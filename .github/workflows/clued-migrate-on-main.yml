@@ -1,0 +1,94 @@
+name: Clued migrate on main
+
+# Task 7ed7aa16 (PLAN-migrate-on-merge-20261201 §1): a migration that lands on main is applied to production without
+# anyone dispatching migrate mode. On every push to main, plan reads production's applied history read-only and lists
+# what the release gate's own ledger judgement leaves pending; a non-empty list calls the release workflow's migrate
+# mode, which backs up first and consumes the release door's grant as a dispatch does. A file whose SQL failed halts
+# the list until its text changes (clued-migrate-halt). A push to main is the only trigger (addendum §1.1): admission
+# exempts exactly that from its gate, and the next landing makes up for a run that was lost.
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+# One plan at a time; the called release job queues in its own group behind any release or migration.
+concurrency:
+  group: clued-migrate-on-main
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: hosted-migrate-plan
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: clued-release
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      migrations: ${{ steps.plan.outputs.migrations }}
+    defaults:
+      run:
+        working-directory: apps/clued-cloud
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        timeout-minutes: 5
+        with:
+          node-version: 24.19.0
+      - name: Configure job temporary storage
+        timeout-minutes: 2
+        uses: ./.github/actions/ci-temporary-storage
+      # Read-only: the attestation login in a read-only transaction, the query the release workflow's export runs.
+      # The newest clued-migrate-halt record, if any, counts only when a run of this repository on main wrote it: any
+      # run, a pull request's included, can upload an artifact under that name. Anything it cannot read leaves no
+      # list: the next push plans again.
+      - name: Plan the pending migrations
+        id: plan
+        timeout-minutes: 5
+        env:
+          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -n "$CLUED_ATTESTATION_DATABASE_URL"
+          work=$(mktemp -d "$RUNNER_TEMP/clued-migrate-plan-XXXXXX")
+          database_url=$(node -e 'const url = new URL(process.env.CLUED_ATTESTATION_DATABASE_URL); url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
+          docker run --rm -i --user "$(id -u):$(id -g)" \
+            -v "$PWD/supabase/production-schema:/work/supabase/production-schema:ro" -w /work \
+            postgres@sha256:00bc86618629af00d2937fdc5a5d63db3ff8450acf52f0636ec813c7f4902929 \
+            psql "$database_url" -v ON_ERROR_STOP=1 -X -q -tA -c 'begin read only' -f supabase/production-schema/applied.sql -c 'commit' \
+            > "$work/history.json"
+          halt=()
+          run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=clued-migrate-halt&per_page=100" \
+            --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_branch == "main" and .workflow_run.head_repository_id == .workflow_run.repository_id)] | sort_by(.created_at) | last | .workflow_run.id // empty')
+          if [ -n "$run_id" ]; then
+            [[ "$run_id" =~ ^[0-9]+$ ]]
+            gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name clued-migrate-halt --dir "$work/halt"
+            halt=(--halt "$work/halt/migrate-halt.json")
+          fi
+          list=$(node scripts/migration-ledger.mjs plan --history "$work/history.json" "${halt[@]}")
+          [[ "$list" =~ ^[0-9a-z_.,]*$ ]]
+          echo "Pending migrations: ${list:-none}"
+          echo "migrations=$list" >> "$GITHUB_OUTPUT"
+
+  migrate:
+    needs: plan
+    if: github.ref == 'refs/heads/main' && needs.plan.outputs.migrations != ''
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
+    uses: ./.github/workflows/clued-cloud-production-release.yml
+    with:
+      mode: migrate
+      migrations: ${{ needs.plan.outputs.migrations }}
+    secrets:
+      CLUED_PRODUCTION_BACKUP_KEY: ${{ secrets.CLUED_PRODUCTION_BACKUP_KEY }}
+      CLUED_ATTESTATION_DATABASE_URL_V2: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
+      CLUED_MIGRATION_DATABASE_URL: ${{ secrets.CLUED_MIGRATION_DATABASE_URL }}

@@ -6,7 +6,7 @@ import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 // step-1 Agent RPCs. The database side is covered by owner-grants-db.test.mjs;
 // here every RPC is mocked.
 
-const assets = { ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
+const assets = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
 const enabled = { ...assets, PROJECT_VIEWS_V2: 'true', CLUED_OWNER_REQUESTS_V1: 'true' };
 const disabled = { ...assets, PROJECT_VIEWS_V2: 'true' };
 const ctx = { waitUntil() {}, passThroughOnException() {} };
@@ -59,6 +59,11 @@ test('the tool is advertised only behind CLUED_OWNER_REQUESTS_V1, with context:r
   assert.deepEqual(tool._meta['clued/requiredScopes'], ['context:read']);
   assert.match(tool.description, /Required Clued scope: context:read\.$/);
   assert.match(tool.description, /connection\.permission/);
+  assert.match(tool.description, /permission:contexts:\*\/full/);
+  assert.match(tool.description, /For this new contexts:\* syntax only, developer means read\/write/);
+  assert.match(tool.description, /project:\* keeps its original meaning/);
+  assert.match(tool.description, /does not include shared projects automatically/);
+  assert.match(tool.description, /Existing exact restrictions and revocations remain/);
   assert.match(tool.description, /Other actions require context:write\./);
   assert.match(tool.description, /cannot approve/);
   assert.equal(tool.annotations.readOnlyHint, false);
@@ -67,6 +72,10 @@ test('the tool is advertised only behind CLUED_OWNER_REQUESTS_V1, with context:r
   assert.equal(tool.inputSchema.additionalProperties, false);
   assert.equal(tool.inputSchema.properties.suggested_grant.additionalProperties, false);
   assert.equal(tool.inputSchema.properties.suggested_grant.properties.expires_seconds.maximum, 604800);
+  // The Owner's answer comes back to the session that asked (§13).
+  assert.equal(tool.inputSchema.properties.session_ref.maxLength, 200);
+  assert.match(tool.description, /the answer comes to that session by itself/);
+  assert.match(tool.description, /owner_answers/);
   // Nothing in the schema lets an Agent approve, grant or widen.
   for (const key of ['choice', 'grantee', 'confirmation_token', 'view_digest', 'grant_id', 'approve']) {
     assert.ok(!(key in tool.inputSchema.properties), key);
@@ -106,6 +115,42 @@ test('create goes to clued_owner_request_v1 with the Binding hash and returns an
   } finally { restore(); }
 });
 
+test('all-contexts permission requests stay pending on the requesting connection and preserve the exact macro', async () => {
+  const worker = await loadContinuityWorker();
+  const args = { action: 'connection.permission', resources: ['permission:contexts:*/full'],
+    idempotency_key: 'all-contexts-native-consent-1', session_ref: 'owner-current-host' };
+  const { calls, restore } = mockFetch(() => Response.json({ status: 'committed', replayed: false,
+    receipt_id: 'r-all-contexts', request: { ...publicRequest(), action: args.action, resources: args.resources } }));
+  try {
+    const response = await worker.fetch(mcp(bindingToken, TOOL, args), enabled, ctx);
+    const result = (await response.json()).result;
+    assert.equal(result.isError, false);
+    assert.equal(calls.length, 1, 'the request asks for consent; it does not approve or reconnect');
+    assert.equal(calls[0].rpc, 'clued_owner_request_v1');
+    assert.deepEqual(calls[0].body.p_input, args);
+    assert.match(calls[0].body.p_token_hash, /^[0-9a-f]{64}$/);
+    assert.equal(result.structuredContent.request.status, 'pending');
+    assert.equal(result.structuredContent.request.confirm_url, `https://clued.test/confirm/${REQUEST_ID}`);
+  } finally { restore(); }
+});
+
+test('a request the auto-approval switch approved comes back decided, with its grant and no confirm_url (OwnerCredential §12)', async () => {
+  const worker = await loadContinuityWorker();
+  const grant = { grant_id: '44444444-4444-4444-8444-444444444444', expires_at: '2026-10-04T00:00:00Z', max_uses: 1,
+    uses: 0, revoked: false, any_agent: false, auto_approved: true };
+  const { restore } = mockFetch(() => Response.json({
+    status: 'committed', replayed: false, receipt_id: 'r-1', request: { ...publicRequest('approved_once'), grant },
+  }));
+  try {
+    const result = (await (await worker.fetch(mcp(bindingToken, TOOL, { action: 'release.production',
+      resources: ['repo:tdoljyj/cross-memory-system/abc'], idempotency_key: 'auto-approved-1' }), enabled, ctx)).json()).result;
+    assert.equal(result.isError, false);
+    assert.equal(result.structuredContent.request.status, 'approved_once');
+    assert.equal(result.structuredContent.request.grant.auto_approved, true);
+    assert.equal(result.structuredContent.request.confirm_url, undefined);
+  } finally { restore(); }
+});
+
 test('actions creates one bundle through clued_owner_request_bundle_v1 (PermissionSimplification §3.3)', async () => {
   const worker = await loadContinuityWorker();
   const MEMBER = '44444444-4444-4444-8444-444444444444';
@@ -134,9 +179,14 @@ test('actions creates one bundle through clued_owner_request_bundle_v1 (Permissi
     // actions with action or resources is refused before the database.
     const mixed = (await (await worker.fetch(mcp(bindingToken, TOOL, { ...args, action: 'release.production' }), enabled, ctx)).json()).result;
     assert.equal(mixed.isError, true);
-    assert.deepEqual(mixed.structuredContent, { status: 'rejected', error_code: 'owner_request_bundle_invalid' });
+    assert.deepEqual(mixed.structuredContent, { status: 'rejected', error_code: 'owner_request_bundle_invalid',
+      error: { code: 'owner_request_bundle_invalid', category: 'canonical_result', status: 'rejected' } });
+    assert.deepEqual(JSON.parse(mixed.content[0].text), mixed.structuredContent);
     const status = (await (await worker.fetch(mcp(bindingToken, TOOL, { request_id: REQUEST_ID, actions: args.actions }), enabled, ctx)).json()).result;
-    assert.deepEqual(status.structuredContent, { status: 'rejected', error_code: 'owner_request_status_fields_invalid' });
+    assert.equal(status.isError, true);
+    assert.deepEqual(status.structuredContent, { status: 'rejected', error_code: 'owner_request_status_fields_invalid',
+      error: { code: 'owner_request_status_fields_invalid', category: 'canonical_result', status: 'rejected' } });
+    assert.deepEqual(JSON.parse(status.content[0].text), status.structuredContent);
     assert.equal(calls.length, 1);
   } finally { restore(); }
 });
@@ -154,8 +204,31 @@ test('request_id alone reads status; mixing it with create fields is refused bef
 
     const mixed = (await (await worker.fetch(mcp(bindingToken, TOOL, { request_id: REQUEST_ID, action: 'release.production' }), enabled, ctx)).json()).result;
     assert.equal(mixed.isError, true);
-    assert.deepEqual(mixed.structuredContent, { status: 'rejected', error_code: 'owner_request_status_fields_invalid' });
+    assert.deepEqual(mixed.structuredContent, { status: 'rejected', error_code: 'owner_request_status_fields_invalid',
+      error: { code: 'owner_request_status_fields_invalid', category: 'canonical_result', status: 'rejected' } });
+    assert.deepEqual(JSON.parse(mixed.content[0].text), mixed.structuredContent);
     assert.equal(calls.length, 1);
+
+    // session_ref with request_id is a status read; the session is dropped.
+    const withSession = (await (await worker.fetch(mcp(bindingToken, TOOL, { request_id: REQUEST_ID, session_ref: 'session-b' }), enabled, ctx)).json()).result;
+    assert.equal(withSession.isError, false);
+    assert.equal(calls[1].rpc, 'clued_owner_request_status_v1');
+    assert.deepEqual(calls[1].body.p_input, { request_id: REQUEST_ID });
+  } finally { restore(); }
+});
+
+test('session_ref on create goes to the database so the answer reaches that session (OwnerCredential §13)', async () => {
+  const worker = await loadContinuityWorker();
+  const args = { action: 'release.production', resources: ['repo:tdoljyj/cross-memory-system/abc'],
+    session_ref: 'session_01AmLsxZYKrKSjpN9b7J1q4f', idempotency_key: 'answer-session-1' };
+  const { calls, restore } = mockFetch(() => Response.json({
+    status: 'committed', replayed: false, receipt_id: 'r-1', request: publicRequest(),
+  }));
+  try {
+    const result = (await (await worker.fetch(mcp(bindingToken, TOOL, args), enabled, ctx)).json()).result;
+    assert.equal(result.isError, false);
+    assert.equal(calls[0].rpc, 'clued_owner_request_v1');
+    assert.deepEqual(calls[0].body.p_input, args);
   } finally { restore(); }
 });
 
@@ -179,7 +252,9 @@ test('database contract rejections become tool errors naming the rule; other fai
     const args = { action: 'deploy.anything', resources: ['repo:x/y/**'], idempotency_key: 'unknown-action' };
     const rejected = (await (await worker.fetch(mcp(bindingToken, TOOL, args), enabled, ctx)).json()).result;
     assert.equal(rejected.isError, true);
-    assert.deepEqual(rejected.structuredContent, { status: 'rejected', error_code: 'owner_grant_action_unknown' });
+    assert.deepEqual(rejected.structuredContent, { status: 'rejected', error_code: 'owner_grant_action_unknown',
+      error: { code: 'owner_grant_action_unknown', category: 'canonical_result', status: 'rejected' } });
+    assert.deepEqual(JSON.parse(rejected.content[0].text), rejected.structuredContent);
 
     reply = () => Response.json({ code: '22023', message: 'work_claim_resource_kind_unknown' }, { status: 400 });
     const kind = (await (await worker.fetch(mcp(bindingToken, TOOL, { ...args, action: 'release.production', resources: ['zz:x'] }), enabled, ctx)).json()).result;

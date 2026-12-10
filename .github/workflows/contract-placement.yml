@@ -1,0 +1,113 @@
+name: contract-placement
+
+# Work-only candidate, NOT REGISTERED / NOT INSTALLED.
+# Owner Decisions 325717a6, 22b0e0ed and bc6fdad1: the same complete placement checks run on a GitHub-hosted
+# runner (free minutes, $0 Actions budget cap) as an execution-only run. Its job name is not a required check
+# name. contract-placement is never relayed: this job runs PR code, so App 5368905 always publishes the
+# required contract-placement check from its formal local role, whatever this run concludes.
+# Candidate PR code never runs on the controller secret-bearing principal.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  admission-gate:
+    name: admission-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      pull-requests: read
+    outputs:
+      admitted: ${{ steps.gate.outputs.admitted }}
+      enforced: ${{ steps.gate.outputs.enforced }}
+      verdict: ${{ steps.gate.outputs.verdict }}
+      automation_self_hosted: ${{ steps.gate.outputs.automation_self_hosted }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.19.0
+      - name: Configure job temporary storage
+        uses: ./.github/actions/ci-temporary-storage
+      # Owner Decision 22b0e0ed: admit on the independent CI's own App 5368905 kooyumi-work-admission
+      # check for this exact head, polled for at most 10 minutes; never on another App's check.
+      - id: gate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CLUED_ADMISSION_GATE_SOURCE: independent-ci-native-work-admission
+          CLUED_ADMISSION_GATE_WAIT_SECONDS: "600"
+        run: node scripts/ci/clued-work-admission.mjs --mode gate
+
+  contract-placement:
+    name: contract-placement-hosted-executor
+    needs: admission-gate
+    if: needs.admission-gate.outputs.admitted == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: >-
+          (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true'))
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.19.0
+      - name: Require a qualified ordinary CI subject before candidate execution
+        env:
+          CLUED_AUTOMATION_SELF_HOSTED: ${{ needs.admission-gate.outputs.automation_self_hosted }}
+        run: |
+          node --input-type=module - <<'NODE'
+          import fs from 'node:fs';
+          const e=JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));
+          const own=process.env.GITHUB_REPOSITORY==='tdoljyj/cross-memory-system' && e.repository?.full_name===process.env.GITHUB_REPOSITORY;
+          const trustedPush=process.env.GITHUB_EVENT_NAME==='push' && process.env.GITHUB_REF==='refs/heads/main';
+          const trustedPr=process.env.GITHUB_EVENT_NAME==='pull_request' && e.pull_request?.base?.ref==='main' && e.pull_request?.head?.repo?.full_name===process.env.GITHUB_REPOSITORY && (process.env.GITHUB_ACTOR===process.env.GITHUB_REPOSITORY_OWNER || process.env.CLUED_AUTOMATION_SELF_HOSTED==='true');
+          if(!own || (!trustedPush && !trustedPr)){console.error('contract-placement: subject is not qualified for the persistent internal CI pool');process.exit(1);}
+          NODE
+      - name: Configure job temporary storage
+        uses: ./.github/actions/ci-temporary-storage
+      - name: Placement and renderer fixtures
+        run: |
+          python3 -I -B -m unittest discover -s scripts/ci -p test_check_contract_placement.py -v
+          node --test apps/clued-cloud/tests/agent-contract-bootstrap.test.mjs
+      - name: Build actual public bootstrap without the application dependency tree
+        env:
+          CANDIDATE: ${{ github.sha }}
+        run: |
+          npm install --prefix "$RUNNER_TEMP/contract-build" --no-save --package-lock=false --ignore-scripts esbuild@0.28.1
+          node "$RUNNER_TEMP/contract-build/node_modules/esbuild/bin/esbuild" apps/clued-cloud/worker/continuity.ts \
+            --bundle --platform=node --format=esm --external:js-tiktoken/* \
+            --define:__CLUED_BUILD_SHA__="\"$CANDIDATE\"" --outfile="$RUNNER_TEMP/contract-bootstrap.mjs"
+      - name: Render all actual and synthetic contract parts
+        run: node apps/clued-cloud/scripts/render-agent-contract-budget.mjs --worker-module "$RUNNER_TEMP/contract-bootstrap.mjs" --output "$RUNNER_TEMP/contract-responses.json"
+      - name: Enforce placement and one-time production gate
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          CANDIDATE: ${{ github.sha }}
+        run: python3 -I -B scripts/ci/check_contract_placement.py --base "$BASE" --head "$CANDIDATE" --minimum-service-version 0.4.5 --rendered-responses "$RUNNER_TEMP/contract-responses.json"
+      - name: Emit relay identity
+        run: |
+          set -eu
+          jwt="$(curl -fsS --max-time 30 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=clued-hosted-relay-v1" \
+            | python3 -I -B -c 'import json,sys; print(json.load(sys.stdin)["value"])')"
+          echo "::notice title=clued-hosted-relay-v1::$jwt"

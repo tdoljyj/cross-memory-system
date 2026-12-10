@@ -1,37 +1,33 @@
+import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import EmbeddedPostgres from 'embedded-postgres';
+import { newCluster } from './pg-cluster-fixture.mjs';
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { setWorkerGatewayCaller, findGatewayCloseoutMigration, assertGatewayCloseoutBoundary } from './worker-gateway-caller-fixture.mjs';
 
 // S2a-2 (Cross-Host v0.2.6 §21.1 CC-1, CC-3): a default search covers every
 // readable scope and matches reworded (including Chinese) queries.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
-async function freePort() {
-  const socket = net.createServer();
-  await new Promise((resolve) => socket.listen(0, '127.0.0.1', resolve));
-  const { port } = socket.address();
-  await new Promise((resolve) => socket.close(resolve));
-  return port;
-}
 
 test('context search covers readable scopes and non-literal queries', { timeout: 600000 }, async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-search-scope-'));
-  const server = new EmbeddedPostgres({
-    databaseDir: directory, user: 'postgres', password: hash(), port: await freePort(),
-    persistent: false, postgresFlags: ['-c', 'io_method=sync'],
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: hash(), 
+    // The token-order assertions use Unicode byte ordering, not host locale collation.
+    initdbFlags: [...EPHEMERAL_INITDB_FLAGS, '--locale=C', '--encoding=UTF8'],
+    persistent: false, postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
   });
   const clients = [];
   try {
-    await server.initialise();
-    await server.start();
+    await startCluster(server);
     const admin = server.getPgClient();
     clients.push(admin);
     await admin.connect();
@@ -51,6 +47,10 @@ test('context search covers readable scopes and non-literal queries', { timeout:
       try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }
+    // The complete migration chain must include the formal G6 closeout.
+    await findGatewayCloseoutMigration(root);
+    await assertGatewayCloseoutBoundary(admin);
+    await allowRawTestBindings(admin);
     for (const fn of ['search_terms_v1(text)', 'search_min_score_v1(text[])',
       'search_score_v1(text,text,text[])', 'search_scope_allowed_v1(text,text,text,text[])']) {
       for (const role of ['anon', 'authenticated', 'service_role']) {
@@ -93,11 +93,11 @@ test('context search covers readable scopes and non-literal queries', { timeout:
       values($1,'synthetic','Project only',$2,array['context:read','context:write'],array[$4]),
             ($1,'synthetic','Global and profile',$3,array['context:read','context:write'],array['global','profile'])`,
       [userId, projectToken, profileToken, projectScope]);
-    const anon = server.getPgClient();
-    clients.push(anon);
-    await anon.connect();
-    await anon.query('set role anon');
-    const rpc = async (token, name, input) => (await anon.query(`select public.${name}($1,$2) v`, [token, input])).rows[0].v;
+    const gateway = server.getPgClient();
+    clients.push(gateway);
+    await gateway.connect();
+    await setWorkerGatewayCaller(gateway);
+    const rpc = async (token, name, input) => (await gateway.query(`select public.${name}($1,$2) v`, [token, input])).rows[0].v;
     const create = async (scope, type, title, content, typeFields) => {
       const r = await rpc(allToken, 'clued_record_mutate', { operation: 'create', record_type: type,
         record_schema_version: 1, lifecycle_status: 'active', scope, idempotency_key: uuid(),
@@ -218,7 +218,7 @@ test('context search covers readable scopes and non-literal queries', { timeout:
     await assert.rejects(() => search({ query: 'x', scope: 'everything' }), /invalid_search_scope/);
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
-    await server.stop().catch(() => {});
-    await fs.rm(directory, { recursive: true, force: true });
+    await stopCluster(server);
+    await removeTestDirectory(directory);
   }
 });

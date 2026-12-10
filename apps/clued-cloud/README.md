@@ -1,6 +1,6 @@
-# Clued Cloud
+# BeamingFace Cloud
 
-Clued Cloud is the production-service implementation for Clued continuity, Canonical context and the signed-in account surface. The deployed service uses Cloudflare Workers and a Supabase/PostgreSQL-backed Canonical Store.
+BeamingFace Cloud is the production-service implementation for BeamingFace (formerly Clued) continuity, Canonical context and the signed-in account surface. The deployed service uses Cloudflare Workers and a Supabase/PostgreSQL-backed Canonical Store.
 
 This directory is an engineering source tree. Repository source, tests and documentation do **not** by themselves prove what is currently deployed in production.
 
@@ -16,7 +16,7 @@ This directory is an engineering source tree. Repository source, tests and docum
 
 ## Runtime authority boundary
 
-The authenticated Clued service is the online Canonical Authority.
+The authenticated BeamingFace service is the online Canonical Authority.
 
 ```text
 App / Web / Agent / MCP
@@ -63,7 +63,7 @@ Do **not** treat that physical compatibility field as the long-term product orga
 
 The accepted successor direction is implemented in a reviewable v2 candidate:
 
-- Clued creates a Project when it determines the item is a Project.
+- BeamingFace creates a Project when it determines the item is a Project.
 - Recognition confidence/reason remain backend metadata/evidence.
 - Project progress remains separate from recognition.
 - The v2 public/product Project contract removes certainty as a lifecycle/filter axis.
@@ -113,7 +113,9 @@ Bundle/import compatibility contracts remain versioned. Bundle v2 and Snapshot v
 
 The production service target is the Cloudflare Worker `clued-cloud` at:
 
-<https://clued.pixelgrav.com>
+<https://kooyomi.com>
+
+The public site and Connect links use `kooyomi.com`. The existing `https://kooyumi.pixelgrav.com/mcp` issuer/resource and legacy `clued.pixelgrav.com` connections remain separate technical identities; changing the public brand does not migrate their credentials or Bindings.
 
 ChatGPT/Sites publishing surfaces are separate targets. A successful Sites build or preview must not be used as evidence that the production Worker, Supabase migrations, secrets or bindings were changed.
 
@@ -151,6 +153,8 @@ npm run test:unit    # every tests/*.test.mjs that needs no database
 npm run test:db      # every test that starts embedded PostgreSQL (needs a non-root user and libicu)
 npm run test:select  # print how each test file is classified
 ```
+
+`supabase/ledger/production-history.json` is the committed record of production's `supabase_migrations.schema_migrations`: one row per production migration with its version, name, the md5 of its single `statements` element and the repository file that carries its text (`supabase/migrations/` or, for text no migration file holds, `supabase/ledger/history-only/`). A new migration file needs no ledger edit until it is applied, as long as the release workflow's `migrate` mode can apply it (14-digit timestamp, a new short name, LF text ending with a newline). `npm run ledger:verify` checks the ledger against the files offline and runs in `clued-cloud-quality`; the production release gate runs the same check and compares the ledger with the live history. How to read and refresh it: `docs/maintenance/migration-ledger.md`.
 
 Database suites use the pinned local Supabase tooling:
 

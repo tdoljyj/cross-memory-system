@@ -1,30 +1,23 @@
+import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import EmbeddedPostgres from 'embedded-postgres';
+import { newCluster } from './pg-cluster-fixture.mjs';
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
-async function port() {
-  const socket = net.createServer();
-  await new Promise(resolve => socket.listen(0, '127.0.0.1', resolve));
-  const value = socket.address().port;
-  await new Promise(resolve => socket.close(resolve));
-  return value;
-}
 
 test('approved legacy successor requires live whole-table owner proof and exact CAS', { timeout: 180000 }, async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-approved-successor-'));
-  const server = new EmbeddedPostgres({ databaseDir: dir, user: 'postgres', password: hash(), port: await port(), persistent: false, postgresFlags: ['-c', 'io_method=sync'], onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });
+  const server = newCluster({ databaseDir: dir, user: 'postgres', password: hash(), persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });
   try {
-    await server.initialise();
-    await server.start();
+    await startCluster(server);
     const admin = server.getPgClient();
     await admin.connect();
     await admin.query(`create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls; create role authenticator nologin noinherit;
@@ -38,6 +31,7 @@ test('approved legacy successor requires live whole-table owner proof and exact 
       try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }
+    await allowRawTestBindings(admin);
     const userId = uuid();
     const activationId = '0d09405e-f918-43c3-b476-6e3c4465eef4';
     const approvalReceiptId = '58d4dce0-92c1-4245-ab1b-af3712a4009f';
@@ -125,7 +119,7 @@ test('approved legacy successor requires live whole-table owner proof and exact 
     await assert.rejects(() => admin.query('select clued_private.reconcile_approved_legacy_successor_v1($1,637,638)', [userId]), /approved_successor_adjudication_invalid|approved_successor_owner_proof_invalid/);
     await admin.end();
   } finally {
-    await server.stop().catch(() => {});
-    await fs.rm(dir, { recursive: true, force: true });
+    await stopCluster(server);
+    await removeTestDirectory(dir);
   }
 });

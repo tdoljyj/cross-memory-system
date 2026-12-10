@@ -43,7 +43,10 @@ if(process.env.CLUED_QUALIFICATION_RUNTIME_CHILD!=='1') {
         init.signal.addEventListener('abort',()=>{aborted=true;reject(init.signal.reason);},{once:true});
       }))});
       let timeout=false;
-      try{await createGoogleDriveDirectoryProbe({trusted_layout:layout,get_file:hanging.getFile,list_folder:hanging.listFolder,timeout_ms:10})();}
+      // Long enough that the first read reaches the hanging fetch before the
+      // deadline even on a busy runner: with 10 ms the probe could expire
+      // while the credential was still awaited, and the abort never reached it.
+      try{await createGoogleDriveDirectoryProbe({trusted_layout:layout,get_file:hanging.getFile,list_folder:hanging.listFolder,timeout_ms:1000})();}
       catch(error){timeout=error.message==='DRIVE_QUALIFICATION_OBSERVATION_EXPIRED';}
       const vaultConfig={current_key_id:'fixture',keys:{fixture:btoa(String.fromCharCode(...new Uint8Array(32).fill(7))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')}};
       const vault=await createStorageCredentialVault(vaultConfig);
@@ -67,7 +70,7 @@ if(process.env.CLUED_QUALIFICATION_RUNTIME_CHILD!=='1') {
     }};`},bundle:true,platform:'node',format:'esm',write:false});stop();
   let outbound=0;
   const runtime=new Miniflare({host:'127.0.0.1',port:0,cf:false,telemetry:{enabled:false},workers:[{
-    config:{name:'qualification-runtime-fixture',type:'worker',compatibilityDate:'2026-08-23',compatibilityFlags:['nodejs_compat'],
+    config:{name:'qualification-runtime-fixture',compatibilityDate:'2026-08-23',compatibilityFlags:['nodejs_compat'],
       manifest:{mainModule:'worker.js',modules:{'worker.js':{type:'esm',contents:outputFiles[0].text}}}},
     dev:{outboundService:{type:'fetcher',handler:async request=>{
       outbound++;

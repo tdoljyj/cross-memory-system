@@ -1,19 +1,20 @@
+import { stopCluster, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import EmbeddedPostgres from 'embedded-postgres';
+import { newCluster } from './pg-cluster-fixture.mjs';
 
 // S2c Integration Runtime PR-1 (IntegrationRuntime v0.1.8 §14.1): registries and the pure
 // derivation functions. Covers the pure-function / property layer of G-A3 and G-A7
 // (T-A3-1…6, T-A7-3…9 function layer, P1, P2, P3, P5), T-A7-10 and T-S-1/2/3.
 //
 // Sample counts. §13.2 P2 (c) states two separate obligations, and both are met verbatim:
-//   CI      — 250,000 fixed-seed random facts, the default of this file;
+//   CI      — 250,000 fixed-seed random facts, the default of this file, run by the required check
+//             migration-verify (suite production-schema in scripts/ci/ci-required-selection.mjs);
 //   nightly — 2,000,000, run by CLUED_INTEGRATION_RUNTIME_PROPERTY_FULL=1, which
 //             .github/workflows/clued-integration-runtime-nightly.yml sets once a day.
 // The seed is mulberry32(20260924) (§13.0) and is printed with every failing sample.
@@ -43,13 +44,6 @@ const TABLES = ['integration_binding_domains_v1', 'integration_capability_vocabu
   'integration_compatibility_rules_v1', 'integration_host_surfaces_v1', 'integration_hosts_v1', 'integration_policy_v1',
   'integration_providers_v1', 'integration_scope_capability_map_v1'];
 
-async function freePort() {
-  const socket = net.createServer();
-  await new Promise((resolve) => socket.listen(0, '127.0.0.1', resolve));
-  const { port } = socket.address();
-  await new Promise((resolve) => socket.close(resolve));
-  return port;
-}
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -1120,9 +1114,9 @@ function* p2Samples() {
 
 test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_000 }, async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-integration-derivation-'));
-  const server = new EmbeddedPostgres({
-    databaseDir: directory, user: 'postgres', password: hash(), port: await freePort(),
-    persistent: false, postgresFlags: ['-c', 'io_method=sync'],
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: hash(), 
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
   });
   const clients = [];
@@ -1133,8 +1127,7 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
     return client;
   };
   try {
-    await server.initialise();
-    await server.start();
+    await startCluster(server);
     const admin = await connect();
     await admin.query(`create role anon nologin; create role authenticated nologin;
       create role service_role nologin bypassrls; create role authenticator nologin noinherit;
@@ -2205,6 +2198,6 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
     });
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
-    await server.stop();
+    await stopCluster(server);
   }
 });

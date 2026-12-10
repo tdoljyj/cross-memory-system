@@ -1,0 +1,300 @@
+{
+ "_source": [
+  "Synthetic, in the shape of 丁′ (PLAN-s6v3-ding-followup-20261130 第 3 节): no run of any workflow on clued-train/staging existed when this was written (gh api actions/runs?branch=clued-train/staging read total_count 0, 2026-12-01 北京时间). A run's fields are those of the real main push run 46408465384 and a job's those of its job list (read 2026-11-30 for PR #1430); job names and the job table follow the B+C workflows (284b1babe): place, then each required name.",
+  "runs: the reply of /actions/workflows/<file>/runs?event=push&head_sha=<sha>&per_page=100 at the main push of S (no branch filter): the train's staging push of S (executor bot, passed) and this very main push, still in progress. jobs: the staging run's latest attempt job list. Tests vary the staging run (actor, branch, status, a job) from here.",
+  "The train App 5368905 bot has no recorded run yet, so its user id is not known; the judgement reads the login and type only."
+ ],
+ "repository": "tdoljyj/cross-memory-system",
+ "owner": "tdoljyj",
+ "sha": "a78e275c242ddfa132f57b00571174b4edc865a5",
+ "workflows": {
+  "clued-required-tests.yml": {
+   "runs": {
+    "total_count": 2,
+    "workflow_runs": [
+     {
+      "conclusion": null,
+      "created_at": "2026-12-01T02:32:00Z",
+      "event": "push",
+      "head_branch": "main",
+      "head_sha": "a78e275c242ddfa132f57b00571174b4edc865a5",
+      "id": 47000000051,
+      "path": ".github/workflows/clued-required-tests.yml",
+      "run_attempt": 1,
+      "run_number": 1602,
+      "status": "in_progress",
+      "updated_at": "2026-12-01T02:32:05Z",
+      "actor": {
+       "id": 337003645,
+       "login": "clued-admission[bot]",
+       "type": "Bot"
+      },
+      "triggering_actor": {
+       "id": 337003645,
+       "login": "clued-admission[bot]",
+       "type": "Bot"
+      },
+      "head_repository": {
+       "full_name": "tdoljyj/cross-memory-system"
+      },
+      "repository": {
+       "full_name": "tdoljyj/cross-memory-system"
+      },
+      "pull_requests": []
+     },
+     {
+      "conclusion": "success",
+      "created_at": "2026-12-01T02:10:00Z",
+      "event": "push",
+      "head_branch": "clued-train/staging",
+      "head_sha": "a78e275c242ddfa132f57b00571174b4edc865a5",
+      "id": 47000000001,
+      "path": ".github/workflows/clued-required-tests.yml",
+      "run_attempt": 1,
+      "run_number": 1601,
+      "status": "completed",
+      "updated_at": "2026-12-01T02:31:00Z",
+      "actor": {
+       "id": 337003645,
+       "login": "clued-admission[bot]",
+       "type": "Bot"
+      },
+      "triggering_actor": {
+       "id": 337003645,
+       "login": "clued-admission[bot]",
+       "type": "Bot"
+      },
+      "head_repository": {
+       "full_name": "tdoljyj/cross-memory-system"
+      },
+      "repository": {
+       "full_name": "tdoljyj/cross-memory-system"
+      },
+      "pull_requests": []
+     }
+    ]
+   },
+   "jobs": {
+    "total_count": 7,
+    "jobs": [
+     {
+      "id": 470000000010,
+      "name": "place",
+      "run_id": 47000000001,
+      "run_attempt": 1,
+      "head_sha": "a78e275c242ddfa132f57b00571174b4edc865a5",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-01T02:10:02Z",
+      "started_at": "2026-12-01T02:10:05Z",
+      "completed_at": "2026-12-01T02:30:55Z",
+      "runner_name": "GitHub Actions 1",
+      "labels": [
+       "ubuntu-slim"
+      ]
+     },
+     {
+      "id": 470000000011,
+      "name": "clued-cloud-tests",
+      "run_id": 47000000001,
+      "run_attempt": 1,
+      "head_sha": "a78e275c242ddfa132f57b00571174b4edc865a5",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-01T02:10:02Z",
+      "started_at": "2026-12-01T02:10:05Z",
+      "completed_at": "2026-12-01T02:30:55Z",
+      "runner_name": "GitHub Actions 2",
+      "labels": [
+       "ubuntu-24.04"
+      ]
+     },
+     {
+      "id": 470000000012,
+      "name": "ci-suites",
+      "run_id": 47000000001,
+      "run_attempt": 1,
+      "head_sha": "a78e275c242ddfa132f57b00571174b4edc865a5",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-01T02:10:02Z",
+      "started_at": "2026-12-01T02:10:05Z",
+      "completed_at": "2026-12-01T02:30:55Z",
+      "runner_name": "GitHub Actions 2",
+      "labels": [
+       "ubuntu-24.04"
+      ]
+     },
+     {
+      "id": 470000000013,
+      "name": "migration-verify",
+      "run_id": 47000000001,
+      "run_attempt": 1,
+      "head_sha": "a78e275c242ddfa132f57b00571174b4edc865a5",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-01T02:10:02Z",
+      "started_at": "2026-12-01T02:10:05Z",
+      "completed_at": "2026-12-01T02:30:55Z",
+      "runner_name": "GitHub Actions 2",
+      "labels": [
+       "ubuntu-24.04"
+      ]
+     },
+     {
+      "id": 470000000014,
+      "name": "gitleaks",
+      "run_id": 47000000001,
+      "run_attempt": 1,
+      "head_sha": "a78e275c242ddfa132f57b00571174b4edc865a5",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-01T02:10:02Z",
+      "started_at": "2026-12-01T02:10:05Z",
+      "completed_at": "2026-12-01T02:30:55Z",
+      "runner_name": "GitHub Actions 2",
+      "labels": [
+       "ubuntu-24.04"
+      ]
+     },
+     {
+      "id": 470000000015,
+      "name": "trivy",
+      "run_id": 47000000001,
+      "run_attempt": 1,
+      "head_sha": "a78e275c242ddfa132f57b00571174b4edc865a5",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-01T02:10:02Z",
+      "started_at": "2026-12-01T02:10:05Z",
+      "completed_at": "2026-12-01T02:30:55Z",
+      "runner_name": "GitHub Actions 2",
+      "labels": [
+       "ubuntu-24.04"
+      ]
+     },
+     {
+      "id": 470000000016,
+      "name": "contract-placement",
+      "run_id": 47000000001,
+      "run_attempt": 1,
+      "head_sha": "a78e275c242ddfa132f57b00571174b4edc865a5",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-01T02:10:02Z",
+      "started_at": "2026-12-01T02:10:05Z",
+      "completed_at": "2026-12-01T02:30:55Z",
+      "runner_name": "GitHub Actions 2",
+      "labels": [
+       "ubuntu-24.04"
+      ]
+     }
+    ]
+   }
+  },
+  "clued-required-tests-windows.yml": {
+   "runs": {
+    "total_count": 2,
+    "workflow_runs": [
+     {
+      "conclusion": null,
+      "created_at": "2026-12-01T02:32:00Z",
+      "event": "push",
+      "head_branch": "main",
+      "head_sha": "a78e275c242ddfa132f57b00571174b4edc865a5",
+      "id": 47000000151,
+      "path": ".github/workflows/clued-required-tests-windows.yml",
+      "run_attempt": 1,
+      "run_number": 1602,
+      "status": "in_progress",
+      "updated_at": "2026-12-01T02:32:05Z",
+      "actor": {
+       "id": 337003645,
+       "login": "clued-admission[bot]",
+       "type": "Bot"
+      },
+      "triggering_actor": {
+       "id": 337003645,
+       "login": "clued-admission[bot]",
+       "type": "Bot"
+      },
+      "head_repository": {
+       "full_name": "tdoljyj/cross-memory-system"
+      },
+      "repository": {
+       "full_name": "tdoljyj/cross-memory-system"
+      },
+      "pull_requests": []
+     },
+     {
+      "conclusion": "success",
+      "created_at": "2026-12-01T02:10:00Z",
+      "event": "push",
+      "head_branch": "clued-train/staging",
+      "head_sha": "a78e275c242ddfa132f57b00571174b4edc865a5",
+      "id": 47000000101,
+      "path": ".github/workflows/clued-required-tests-windows.yml",
+      "run_attempt": 1,
+      "run_number": 1601,
+      "status": "completed",
+      "updated_at": "2026-12-01T02:31:00Z",
+      "actor": {
+       "id": 337003645,
+       "login": "clued-admission[bot]",
+       "type": "Bot"
+      },
+      "triggering_actor": {
+       "id": 337003645,
+       "login": "clued-admission[bot]",
+       "type": "Bot"
+      },
+      "head_repository": {
+       "full_name": "tdoljyj/cross-memory-system"
+      },
+      "repository": {
+       "full_name": "tdoljyj/cross-memory-system"
+      },
+      "pull_requests": []
+     }
+    ]
+   },
+   "jobs": {
+    "total_count": 2,
+    "jobs": [
+     {
+      "id": 470000001010,
+      "name": "place",
+      "run_id": 47000000101,
+      "run_attempt": 1,
+      "head_sha": "a78e275c242ddfa132f57b00571174b4edc865a5",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-01T02:10:02Z",
+      "started_at": "2026-12-01T02:10:05Z",
+      "completed_at": "2026-12-01T02:30:55Z",
+      "runner_name": "GitHub Actions 1",
+      "labels": [
+       "ubuntu-slim"
+      ]
+     },
+     {
+      "id": 470000001011,
+      "name": "ci-suites-windows",
+      "run_id": 47000000101,
+      "run_attempt": 1,
+      "head_sha": "a78e275c242ddfa132f57b00571174b4edc865a5",
+      "status": "completed",
+      "conclusion": "success",
+      "created_at": "2026-12-01T02:10:02Z",
+      "started_at": "2026-12-01T02:10:05Z",
+      "completed_at": "2026-12-01T02:30:55Z",
+      "runner_name": "GitHub Actions 2",
+      "labels": [
+       "windows-2025"
+      ]
+     }
+    ]
+   }
+  }
+ }
+}

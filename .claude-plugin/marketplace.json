@@ -1,0 +1,14 @@
+{
+  "name": "clued-private",
+  "owner": {
+    "name": "tdoljyj"
+  },
+  "description": "Private BeamingFace plugins for trial. Not published.",
+  "plugins": [
+    {
+      "name": "clued",
+      "source": "./integrations/claude-code/clued",
+      "description": "The BeamingFace Skill and the BeamingFace capture Stop hook for Claude Code and Cowork."
+    }
+  ]
+}

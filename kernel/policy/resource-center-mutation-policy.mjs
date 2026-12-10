@@ -3,6 +3,8 @@ export const RESOURCE_CENTER_POLICY_VERSION = "clued.resource-center-mutation-po
 // "restore" (StorageFullCapability P5) takes a trashed file out of the trash: source only, like delete.
 // "adopt" (P7) registers one existing item where it is: source only, nothing written.
 const MUTATIONS = new Set(["create", "write", "move", "rename", "replace", "delete", "restore", "adopt"]);
+const NAVIGATION_DIRECTORY = "00_从这里开始";
+const NAVIGATION_ENTRY = "Clued_资料中心使用前必读.md";
 const DEFAULT_STATUS_DIRECTORY_NAMES = [
   "current",
   "current baseline",
@@ -70,12 +72,6 @@ function relativeSegments(path, root) {
   return path.slice(root.length + 1).split("/").filter(Boolean);
 }
 
-function directorySegments(path, root, targetKind) {
-  const segments = relativeSegments(path, root);
-  if (targetKind === "directory") return segments;
-  return segments.slice(0, -1);
-}
-
 export function evaluateResourceCenterMutation(input) {
   const profile = input?.profile ?? {};
   const operation = input?.operation;
@@ -139,18 +135,30 @@ export function evaluateResourceCenterMutation(input) {
     if (!isWithin(path, managedRoot)) continue;
     const segments = relativeSegments(path, managedRoot);
     if (segments.length === 0) return deny("MANAGED_ROOT_MUTATION_FORBIDDEN");
+    // The existing live navigation entry is a reserved maintenance target,
+    // never a writable track. P7 adoption and P4 in-place replacement still
+    // require the Host's online authority, registered parent, provider identity,
+    // grants and CAS. No caller field or profile allowlist can widen this slot.
+    if (segments[0] === NAVIGATION_DIRECTORY) {
+      if (targetKind !== "file" || segments.length !== 2 || segments[1] !== NAVIGATION_ENTRY ||
+          (operation !== "adopt" && operation !== "replace")) {
+        return deny("RESOURCE_CENTER_NAVIGATION_ENTRY_PROTECTED");
+      }
+      continue;
+    }
     if (!allowedChildren.has(segments[0])) {
       return deny("RESOURCE_CENTER_ROOT_CHILD_FORBIDDEN", { root_child: segments[0] });
     }
   }
 
-  // Status semantics are forbidden at the mutation destination. The source is
-  // intentionally not blocked so an admitted move/rename can remediate an
-  // already-illegal status folder by moving material back into a legal topic;
-  // adopting an item there (P7) writes nothing and is what makes that possible.
-  if (destination && isWithin(destination, managedRoot)) {
-    const forbidden = directorySegments(destination, managedRoot, targetKind)
-      .find((segment) => statusNames.has(foldName(segment)));
+  // No status-semantic directory hierarchy grows: a directory may not be
+  // created, moved or renamed to, or under, a status-named folder. A file
+  // written into a status-named folder that already exists is allowed (Owner
+  // Decision f382c494: the rules stay, ordinary writes are not refused). The
+  // source is never blocked, so material can be moved back into a legal topic;
+  // adopting an item there (P7) writes nothing.
+  if (destination && isWithin(destination, managedRoot) && targetKind === "directory") {
+    const forbidden = relativeSegments(destination, managedRoot).find((segment) => statusNames.has(foldName(segment)));
     if (forbidden) {
       return deny("STATUS_SEMANTIC_DIRECTORY_FORBIDDEN", { directory: forbidden });
     }

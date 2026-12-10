@@ -1,41 +1,34 @@
+import { stopCluster, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import EmbeddedPostgres from "embedded-postgres";
+import { newCluster } from "./pg-cluster-fixture.mjs";
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { CLOSEOUT_MIGRATION, assertGatewayCloseoutBoundary, snapshotCallerCatalog, setWorkerGatewayCaller, workerGatewayRpc, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString("hex");
 
-async function freePort() {
-  const listener = net.createServer();
-  await new Promise((resolve) => listener.listen(0, "127.0.0.1", resolve));
-  const value = listener.address().port;
-  await new Promise((resolve) => listener.close(resolve));
-  return value;
-}
 
 test("resume returns resident constraints as an index unless asked for full text", { timeout: 180000 }, async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "clued-constraint-index-"));
-  const server = new EmbeddedPostgres({
+  const server = newCluster({
     databaseDir: directory,
     user: "postgres",
     password: hash(),
-    port: await freePort(),
     persistent: false,
-    postgresFlags: ["-c", "io_method=sync"],
+    initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {},
     onError(message) { process.stderr.write(`${message}\n`); },
   });
   const clients = [];
   try {
-    await server.initialise();
-    await server.start();
+    await startCluster(server);
     const admin = server.getPgClient();
     clients.push(admin);
     await admin.connect();
@@ -49,6 +42,7 @@ test("resume returns resident constraints as an index unless asked for full text
     for (const name of (await fs.readdir(path.join(root, "supabase/migrations"))).filter((name) => name.endsWith(".sql")).sort()) {
       await admin.query(await fs.readFile(path.join(root, "supabase/migrations", name), "utf8"));
     }
+    await allowRawTestBindings(admin);
 
     const userId = uuid();
     const tokenHash = hash();
@@ -60,8 +54,11 @@ test("resume returns resident constraints as an index unless asked for full text
     clients.push(anon);
     await anon.connect();
     await anon.query("set role anon");
+    // Worker transport is distinct from anonymous CI doors and permission-denial probes.
+    const workerCaller=server.getPgClient();clients.push(workerCaller);await workerCaller.connect();
+    await setWorkerGatewayCaller(workerCaller);
     const rpc = async (name, input) =>
-      (await anon.query(`select public.${name}($1,$2) value`, [tokenHash, input])).rows[0].value;
+      await workerGatewayRpc(workerCaller,name,tokenHash,input);
     const create = async (title, content, typeFields) => {
       const result = await rpc("clued_record_mutate", {
         operation: "create", record_type: "decision", record_schema_version: 1, lifecycle_status: "active", scope: "global",
@@ -145,8 +142,17 @@ test("resume returns resident constraints as an index unless asked for full text
     await assert.rejects(rpc("clued_mcp_restore", {
       context_key: "global", constraint_ids: Array.from({ length: 51 }, () => uuid()),
     }), /invalid_constraint_ids/);
+    // The entire current chain was applied above; reapply the real closeout and compare catalog metadata.
+    await assertGatewayCloseoutBoundary(admin);
+    const closedCatalog=await snapshotCallerCatalog(admin);
+    await replayGatewayCloseout(admin, await fs.readFile(path.join(root,'supabase/migrations',CLOSEOUT_MIGRATION),'utf8'));
+    await assertGatewayCloseoutBoundary(admin);
+    assert.deepEqual(await snapshotCallerCatalog(admin),closedCatalog,'actual G6 replay preserves definitions and ACL');
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
-    await server.stop().catch(() => {});
+    await stopCluster(server);
   }
 });
+
+// The current account review policy is part of the same resume/renewal surface.
+import './independent-review-db.test.mjs';

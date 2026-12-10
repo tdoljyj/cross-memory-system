@@ -22,6 +22,7 @@ function fixture({ hash = "", storage = new Map(), extraAuth = {} } = {}) {
   if(name==='react')return React;
   if(name==='react/jsx-runtime')return {jsx:(type,props)=>({type,props}),jsxs:(type,props)=>({type,props}),Fragment:'fragment'};
   if(name.endsWith('/supabase-browser'))return {supabase:{auth},restoreBrowserSession:async()=>({session:null,error:null,authType:null})};
+  if(name==='../imprints/ImprintPanel')return {__esModule:true,default:'imprint-panel'};
   if(name==='./contexts.css')return {};
   if(name==='next/link')return {__esModule:true,default:'a'};throw Error(name);
  },AbortController,Error,TypeError,encodeURIComponent,URL,URLSearchParams,crypto:{randomUUID:()=>"fixture-operation-"+(++seq)},window:{sessionStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},history:{replaceState:(_data,_unused,path)=>histories.push(path)},setInterval:()=>999,clearInterval:()=>{},setTimeout(cb){const id=++seq;timers.set(id,cb);return id;},clearTimeout(id){timers.delete(id);},location:{hash,pathname:'/oauth/projects',search:'',origin:'https://clued.example.test',assign(url){navigations.push(url);}}},
@@ -53,7 +54,7 @@ const create=f=>f.nodes('form')[0].props.onSubmit({preventDefault(){}});
 test('signed-out page has no bearer input or retired publication/bridge controls and sends no requests',t=>{
  const f=fixture();t.after(()=>f.unmount());f.emit('INITIAL_SESSION',null);
  assert.equal(f.requests.length,0);assert.equal(f.nodes('input').length,0);
- assert.ok(f.text().includes('登录 Clued'));
+ assert.ok(f.text().includes('登录 BeamingFace'));
  assert.ok(!/发布|关联到项目|当前会话的连接令牌|接受这版/.test(f.text()));
 });
 
@@ -68,15 +69,17 @@ test('late owner A list cannot populate owner B account',async t=>{
 
 test('create selects an existing owned project, uses current human token, and confirms the actual reloaded context',async t=>{
  const f=await ready(t);fill(f);
- f.emit('TOKEN_REFRESHED',{...session('owner'),access_token:'fixture-refreshed'});create(f);await f.settle();
- assert.equal(f.requests[1].url,'/v1/development/owner');assert.equal(f.requests[1].options.headers.Authorization,'Bearer fixture-refreshed');
- const input=JSON.parse(f.requests[1].options.body);
+ f.emit('TOKEN_REFRESHED',{...session('owner'),access_token:'fixture-refreshed'});f.runTimers();
+ assert.equal(JSON.parse(f.requests[1].options.body).op,'owner_list');
+ f.respond(1,listing);await f.settle();fill(f);create(f);await f.settle();
+ assert.equal(f.requests[2].url,'/v1/development/owner');assert.equal(f.requests[2].options.headers.Authorization,'Bearer fixture-refreshed');
+ const input=JSON.parse(f.requests[2].options.body);
  assert.deepEqual(Object.keys(input).sort(),['environment','idempotency_key','name','op','project_id']);
  assert.equal(input.project_id,'project-A');assert.equal(input.environment,'test');assert.equal(input.op,'context_create');
- f.respond(1,{status:'committed',result:context});await f.settle();assert.ok(!f.text().includes('已创建开发上下文。'));
- assert.equal(JSON.parse(f.requests[2].options.body).op,'owner_list');
- f.respond(2,{...listing,contexts:[context]});await f.settle();
- assert.ok(f.text().includes('已创建开发上下文。'));assert.ok(f.text().includes('Development notes'));assert.equal(f.storage.size,0);
+ f.respond(2,{status:'committed',result:context});await f.settle();assert.ok(!f.text().includes('已创建上下文。'));
+ assert.equal(JSON.parse(f.requests[3].options.body).op,'owner_list');
+ f.respond(3,{...listing,contexts:[context]});await f.settle();
+ assert.ok(f.text().includes('已创建上下文。'));assert.ok(f.text().includes('Development notes'));assert.equal(f.storage.size,0);
 });
 
 test('unknown create survives reload and repeats the exact original operation without another key',async t=>{
@@ -87,20 +90,20 @@ test('unknown create survives reload and repeats the exact original operation wi
  assert.equal(resumed.requests[1].options.body,original);
  resumed.respond(1,{status:'committed',result:context,replayed:true});await resumed.settle();
  resumed.respond(2,{...listing,contexts:[context]});await resumed.settle();assert.equal(storage.size,0);
- assert.ok(resumed.text().includes('已创建开发上下文。'));
+ assert.ok(resumed.text().includes('已创建上下文。'));
 });
 
 test('account change clears pending context UI and prevents an old create response claiming success',async t=>{
  const f=await ready(t);fill(f);create(f);await f.settle();
  f.emit('SIGNED_IN',session('other'));f.runTimers();assert.equal(f.requests[1].options.signal.aborted,true);
  f.respond(1,{status:'committed',result:context});await f.settle();
- assert.equal(f.requests.length,3);assert.ok(!f.text().includes('已创建开发上下文。'));assert.ok(!f.text().includes('Development notes'));
+ assert.equal(f.requests.length,3);assert.ok(!f.text().includes('已创建上下文。'));assert.ok(!f.text().includes('Development notes'));
  f.respond(2,{status:'ok',projects:[],contexts:[]});await f.settle();assert.ok(!f.text().includes('核对原操作'));
 });
 
 test('mismatched reloaded result does not claim success and blocks another creation',async t=>{
  const f=await ready(t);fill(f);create(f);await f.settle();
  f.respond(1,{status:'committed',result:context});await f.settle();f.respond(2,listing);await f.settle();
- assert.ok(!f.text().includes('已创建开发上下文。'));assert.ok(f.text().includes('创建结果尚未确认'));
+ assert.ok(!f.text().includes('已创建上下文。'));assert.ok(f.text().includes('创建结果尚未确认'));
  assert.equal(f.button('创建上下文').props.disabled,true);assert.equal(f.storage.size,1);
 });

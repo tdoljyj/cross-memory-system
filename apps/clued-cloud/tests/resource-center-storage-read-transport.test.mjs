@@ -19,7 +19,7 @@ const vaultKeys = { current_key_id: "test", keys: { test: btoa("v".repeat(32)).r
 const OWNER = "10000000-0000-4000-8000-0000000000a1", CONNECTION = "20000000-0000-4000-8000-0000000000a1";
 const ROOT = "rootFolderId0001", OUTSIDE = "outsideFolder0001", MYDRIVE = "myDriveRoot00001";
 const FOLDER = "application/vnd.google-apps.folder";
-const env = {
+const env = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway",
   CLUED_STORAGE_ACCOUNT_V1: "true", CLUED_STORAGE_GOOGLE_V1: "true", CLUED_STORAGE_READ_V1: "true",
   CLUED_STORAGE_CONNECTOR_ISSUER: "i".repeat(40), CLUED_STORAGE_VAULT_KEYS: JSON.stringify(vaultKeys),
   CLUED_STORAGE_GOOGLE_CLIENT_ID: "read-client", CLUED_STORAGE_READ_CURSOR_KEY: btoa("c".repeat(32)),
@@ -30,8 +30,8 @@ const env = {
 };
 const vault = await createStorageCredentialVault(vaultKeys);
 const context = { owner_id: OWNER, connection_id: CONNECTION, provider: "google-drive", provider_subject: "subject-1", oauth_client_id: "read-client", credential_version: 3 };
-const envelope = async (overrides = {}) => vault.seal(JSON.stringify({ token_type: "Bearer", access_token: "fixture-read-access-token",
-  scope: "https://www.googleapis.com/auth/drive.metadata.readonly https://www.googleapis.com/auth/drive.file", expires_at_ms: Date.now() + 3600000, ...overrides }), context);
+const envelope = async (overrides = {},version=3) => vault.seal(JSON.stringify({ token_type: "Bearer", access_token: "fixture-read-access-token",
+  scope: "https://www.googleapis.com/auth/drive.metadata.readonly https://www.googleapis.com/auth/drive.file", expires_at_ms: Date.now() + 3600000, ...overrides }), {...context,credential_version:version});
 
 function tree() {
   const files = new Map();
@@ -58,6 +58,9 @@ function harness(options = {}) {
   const drive = options.drive ?? tree(), calls = [];
   const state = { calls, drive, googleRequests: 0, admitError: options.admitError, direct: [], batchPaths: [], fullText: [],
     textPagesLeft: options.textPages ?? 0 };
+  let credentialVersion=3,demandEnvelope;
+  const currentEnvelope=async()=>demandEnvelope??=await envelope({refresh_token:'fixture-refresh-token',
+    ...(options.expiredRenewal?{expires_at_ms:Date.now()-1000}:{})},credentialVersion);
   const reply = parts => {
     const boundary = "batch_" + randomUUID();
     const body = parts.map(({ id, status, json }) => `--${boundary}\r\nContent-Type: application/http\r\nContent-ID: <response-${id}>\r\n\r\n` +
@@ -66,18 +69,39 @@ function harness(options = {}) {
   };
   state.fetch = async (url, init = {}) => {
     const u = new URL(String(url));
+    if(options.renewal&&u.origin==='https://oauth2.googleapis.com'){
+      state.tokenExchanges=(state.tokenExchanges??0)+1;
+      return Response.json({token_type:'Bearer',access_token:'fixture-read-access-token',expires_in:3600});
+    }
+    if(options.renewal&&u.pathname==='/drive/v3/about')return Response.json({user:{me:true,permissionId:'subject-1'}});
+    if(options.renewal&&u.pathname==='/drive/v3/files/'+ROOT&&u.searchParams.get('fields')?.includes('canAddChildren'))
+      return Response.json({id:ROOT,mimeType:FOLDER,parents:[MYDRIVE],trashed:false,isAppAuthorized:true,capabilities:{canAddChildren:true}});
     if (u.origin === env.SUPABASE_URL) {
-      assert.equal(u.pathname, "/rest/v1/rpc/clued_storage_read_v1");
       const body = JSON.parse(init.body);
       calls.push(body);
       assert.equal(body.p_issuer_hash, sha(env.CLUED_STORAGE_CONNECTOR_ISSUER));
+      if(options.renewal&&u.pathname.endsWith('/clued_storage_refresh_worker_v1')){
+        assert.equal(new Headers(init.headers).get('authorization'),'Bearer test-worker-gateway');
+        if(body.p_input.action==='observe_credential')return Response.json({status:'current'});
+        if(body.p_input.action==='claim')return Response.json({...context,credential_version:credentialVersion,credential_envelope:await currentEnvelope(),
+          status:'acquired',attempt_id:body.p_input.attempt_id,root_folder_id:ROOT,root_parent_id:MYDRIVE,expires_at:new Date(Date.now()+120000).toISOString()});
+        if(body.p_input.action==='commit'){credentialVersion++;demandEnvelope=body.p_input.credential_envelope;return Response.json({status:'committed'});}
+        throw Error('unexpected demand refresh RPC');
+      }
+      assert.equal(u.pathname, "/rest/v1/rpc/clued_storage_read_v1");
       assert.ok(BINDINGS[body.p_token_hash], "only a real Binding hash reaches the RPC");
+      if(options.renewal&&body.p_input.action==='prepare_credential'){
+        if(options.preflightDenied)return new Response(JSON.stringify({message:'storage_read_denied'}),{status:403});
+        return Response.json({contract:'clued.storage-demand-preflight/1',...context,credential_version:credentialVersion,
+          credential_envelope:await currentEnvelope(),provider_scope_profile:'legacy',delegation_version:1,
+          renewal_enabled:options.renewalEnabled!==false,refresh_state:'idle',proof:'clued_srp_'+'e'.repeat(64)});
+      }
       if (body.p_input.action === "admit") {
         if (state.admitError) return new Response(JSON.stringify({ message: options.admitMessage ?? "storage_read_denied" }), { status: 403 });
         return Response.json({ contract: "clued.storage-read-admission/1", receipt_id: randomUUID(),
           class: options.admitClass ?? (body.p_input.operation === "read" ? "read_content" : "read"), owner_id: OWNER,
           connection_id: body.p_input.connection_id, binding_id: BINDINGS[body.p_token_hash], provider: "google-drive", provider_subject: "subject-1", oauth_client_id: "read-client",
-          credential_version: 3, credential_envelope: options.envelope ?? await envelope(), root_folder_id: ROOT, read_generation: options.generation ?? 1,
+          credential_version: credentialVersion, credential_envelope: options.renewal?await currentEnvelope():options.envelope ?? await envelope(), root_folder_id: ROOT, read_generation: options.generation ?? 1,
           ...("admitScopeProfile" in options ? (options.admitScopeProfile === undefined ? {} : { provider_scope_profile: options.admitScopeProfile })
             : { provider_scope_profile: "legacy" }),
           ...("admitContentProfile" in options ? (options.admitContentProfile === undefined ? {} : { content_profile: options.admitContentProfile })
@@ -144,8 +168,15 @@ function harness(options = {}) {
         // Empty extra pages on one folder's full-text query, shared across calls.
         if (text !== undefined && parent === options.pagedTextParent && state.textPagesLeft > 0)
           return { id, status: 200, json: { files: [], nextPageToken: "page-" + state.textPagesLeft-- } };
-        return { id, status: 200, json: { files: [...drive.files.values()].filter(f => f.parents.includes(parent) && !f.trashed &&
-          (needle === undefined || (drive.contents.get(f.id) ?? "").includes(needle))) } };
+        const all = [...drive.files.values()].filter(f => f.parents.includes(parent) && !f.trashed &&
+          (needle === undefined || (drive.contents.get(f.id) ?? "").includes(needle)));
+        // Drive pages with pageSize and an opaque pageToken (here an offset).
+        if (request.searchParams.get("orderBy") === "folder,name") all.sort((a, b) =>
+          Number(b.mimeType === FOLDER) - Number(a.mimeType === FOLDER) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+        const token = request.searchParams.get("pageToken") ?? "";
+        const size = Number(request.searchParams.get("pageSize") ?? 1000), from = token.startsWith("off-") ? Number(token.slice(4)) : 0;
+        const files = all.slice(from, from + size);
+        return { id, status: 200, json: { files, ...(from + size < all.length ? { nextPageToken: "off-" + (from + size) } : {}) } };
       }
       const found = drive.files.get(request.pathname.split("/").at(-1));
       return found ? { id, status: 200, json: found } : { id, status: 404, json: { error: { code: 404 } } };
@@ -179,6 +210,26 @@ async function readBody(args, options = {}, config = env, bearer = token) {
   } finally { globalThis.fetch = before; }
 }
 const names = value => value.items.map(item => item.name);
+
+test('real MCP first use renews an expired permitted credential once and then obtains a fresh admission',async()=>{
+  const h=harness({renewal:true,expiredRenewal:true});
+  const result=await browse({operation:'list'},{harness:h},{...env,CLUED_STORAGE_REFRESH_V1:'true',CLUED_STORAGE_GOOGLE_CLIENT_SECRET:'fixture-client-secret'});
+  assert.equal(result.isError,false,JSON.stringify(result.value));assert.equal(h.tokenExchanges,1);
+  const actions=h.calls.map(call=>call.p_input.action);assert.ok(actions.indexOf('admit')>actions.indexOf('commit'));
+  assert.equal(h.calls.filter(call=>call.p_input.action==='admit').length,1,'preflight is not a second charged admission');
+  assert.doesNotMatch(JSON.stringify(result.value),/clued_srp_|credential_envelope|fixture-read-access-token|fixture-refresh-token/);
+});
+
+test('real MCP preflight rejects unpermitted use before exchange; valid use and renewal off avoid renewal',async()=>{
+  const config={...env,CLUED_STORAGE_REFRESH_V1:'true',CLUED_STORAGE_GOOGLE_CLIENT_SECRET:'fixture-client-secret'};
+  for(const options of [{renewal:true,preflightDenied:true},{renewal:true,expiredRenewal:true,renewalEnabled:false}]){
+    const h=harness(options),result=await browse({operation:'list'},{harness:h},config);
+    assert.equal(result.isError,true);assert.equal(h.tokenExchanges??0,0);assert.equal(h.googleRequests,0);
+    assert.equal(h.calls.some(call=>call.p_input.action==='admit'),false);
+  }
+  const h=harness({renewal:true}),result=await browse({operation:'list'},{harness:h},config);
+  assert.equal(result.isError,false);assert.equal(h.tokenExchanges??0,0);
+});
 
 test("discovery needs account, Google and read flags; the write tools are unaffected", async () => {
   const list = async flags => (await (await worker.fetch(new Request(origin + "/mcp", { method: "POST",
@@ -313,11 +364,12 @@ test("a transient Drive failure that survives the retry after round 1 ends searc
   assert.equal(partial.isError, false);
   assert.equal(partial.value.complete, false); assert.ok(partial.value.next_cursor);
   assert.deepEqual(names(partial.value), ["Readme.md"]);
-  assert.equal(partial.h.googleRequests, 3, "round 1, then the failed round 2 and its one retry");
+  assert.equal(partial.h.googleRequests, 4, "round 1, then the failed round 2 and its two backed-off retries (Decision 24422a98)");
   const fin = partial.h.calls.at(-1).p_input;
   assert.equal(fin.action, "finalize"); assert.equal(fin.complete, false);
   fixedWarnings(warnings);
-  assert.deepEqual(warnings.map(w => [w.code, w.outcome]), [["DRIVE_BATCH_HTTP_500", "retried"], ["DRIVE_BATCH_HTTP_500", "absorbed"]]);
+  assert.deepEqual(warnings.map(w => [w.code, w.outcome]), [["DRIVE_BATCH_HTTP_500", "retried"], ["DRIVE_BATCH_HTTP_500", "retried"],
+    ["DRIVE_BATCH_HTTP_500", "absorbed"]]);
   // The requeued folder is searched on the next page once Drive recovers.
   const resumed = await browse({ operation: "search", mime_type: "text/markdown", cursor: partial.value.next_cursor }, { drive });
   assert.equal(resumed.isError, false); assert.equal(resumed.value.complete, true);
@@ -327,9 +379,9 @@ test("a transient Drive failure that survives the retry after round 1 ends searc
     const { result: failed, warnings: logged } = await withWarnings(() => browse(args,
       { drive, batchFault: () => new Response("unavailable", { status: 503 }) }));
     assert.equal(failed.value.error, "storage_read_unavailable", args.operation);
-    assert.equal(failed.h.googleRequests, 2, "one retry only");
+    assert.equal(failed.h.googleRequests, 3, "two backed-off retries only");
     fixedWarnings(logged);
-    assert.deepEqual(logged.map(w => w.outcome), ["retried", "fatal"]);
+    assert.deepEqual(logged.map(w => w.outcome), ["retried", "retried", "fatal"]);
   }
 });
 
@@ -374,6 +426,12 @@ test("credential scope, subject and expiry are rechecked; failures still finaliz
     const { h, value } = await browse({ operation: "list" }, { envelope: await envelope(override) });
     assert.equal(value.error, "storage_read_unavailable"); assert.equal(h.googleRequests, 0);
     assert.equal(h.calls.at(-1).p_input.action, "finalize");
+    // Insufficient sealed validity does not establish why renewal was not ready.
+    if (override.expires_at_ms) {
+      assert.match(value.hint, /does not have enough remaining validity/);
+      assert.doesNotMatch(value.hint, /unfinished|same root|has expired|check.*jobs/);
+    }
+    else assert.equal(value.hint, undefined);
   }
   const wrong = await vault.seal(JSON.stringify({ token_type: "Bearer", access_token: "fixture-read-access-token", scope: "x", expires_at_ms: Date.now() + 3600000 }),
     { ...context, provider_subject: "someone-else" });
@@ -1200,4 +1258,53 @@ test("§4.5 tool description states PDF page ranges, the 20 MiB limit, no OCR an
     assert.ok(tool.description.includes(phrase), phrase);
   assert.equal(tool.description.includes("PDF text extraction is not available yet"), false);
   assert.deepEqual([tool.inputSchema.properties.page_start.minimum, tool.inputSchema.properties.page_count.minimum, tool.inputSchema.properties.page_count.maximum], [1, 1, 20]);
+});
+
+// Drive alignment item 10 (Decision 24422a98): a folder larger than one call
+// can list whole is paged with Drive's own page token instead of failing, and
+// a search skips only that folder (and says it is incomplete).
+test("a folder with more than 10000 children is listed page by page in Drive's order, and search skips only it", async () => {
+  const drive = tree();
+  drive.add("hugeFolder000001", "huge", ["trackFolder00001"], FOLDER);
+  for (let i = 0; i < 10050; i++) drive.add(`hugeFile${String(i).padStart(8, "0")}`, `item ${String(i).padStart(5, "0")}.txt`, ["hugeFolder000001"]);
+  const first = await browse({ operation: "list", folder_id: "hugeFolder000001" }, { drive });
+  assert.equal(first.isError, false, JSON.stringify(first.value));
+  assert.equal(first.value.order, "drive"); assert.equal(first.value.items.length, 200); assert.equal(first.value.complete, false);
+  assert.equal(first.value.items[0].name, "item 00000.txt");
+  assert.ok(first.h.batchPaths.some(p => /orderBy=folder%2Cname/.test(p) && /pageSize=200/.test(p)));
+  const second = await browse({ operation: "list", folder_id: "hugeFolder000001", cursor: first.value.next_cursor }, { drive });
+  assert.equal(second.isError, false); assert.equal(second.value.items[0].name, "item 00200.txt");
+  // The page token is sealed into the cursor; the sealed cursor cannot be forged.
+  assert.equal(JSON.stringify(first.value).includes("off-200"), false);
+  // Search over the track still answers; the huge folder makes it incomplete, never an error.
+  const found = await browse({ operation: "search", name_contains: "plan" }, { drive });
+  assert.equal(found.isError, false, JSON.stringify(found.value));
+  assert.ok(found.value.items.some(item => item.name === "Plan A.md"));
+  assert.equal(found.value.complete, false); assert.equal(found.value.limit_reached, true);
+  // An ordinary folder still lists whole, sorted by name, with an offset cursor.
+  const small = await browse({ operation: "list", folder_id: "trackFolder00001" }, { drive });
+  assert.equal(small.isError, false); assert.equal(small.value.order, undefined);
+});
+
+// Review r1 MAJOR: an oversized folder first in a full chunk is skipped by itself
+// within the subrequest budget; every page answers and the search finishes.
+test("an oversized folder first in a chunk of 40 is skipped within the budget, page after page", async () => {
+  const drive = tree();
+  drive.add("aaHugeFolder0001", "aa huge", ["trackFolder00001"], FOLDER);
+  for (let i = 0; i < 10050; i++) drive.add(`hugeF${String(i).padStart(11, "0")}`, `x ${i}.txt`, ["aaHugeFolder0001"]);
+  for (let i = 0; i < 40; i++) {
+    drive.add(`small${String(i).padStart(11, "0")}`, `small ${String(i).padStart(2, "0")}`, ["trackFolder00001"], FOLDER);
+    drive.add(`note${String(i).padStart(12, "0")}`, `plan ${i}.md`, [`small${String(i).padStart(11, "0")}`], "text/markdown");
+  }
+  let cursor, pages = 0, found = 0, limited = false;
+  do {
+    const page = await browse({ operation: "search", name_contains: "plan", ...(cursor ? { cursor } : {}) }, { drive });
+    assert.equal(page.isError, false, JSON.stringify(page.value));
+    assert.ok(page.h.googleRequests <= 50, String(page.h.googleRequests));
+    found += page.value.items.length; limited ||= page.value.limit_reached === true;
+    cursor = page.value.next_cursor; pages++;
+  } while (cursor && pages < 10);
+  assert.equal(cursor, null, "the search finishes");
+  assert.equal(limited, true, "and says it skipped the oversized folder");
+  assert.ok(found >= 42, String(found));
 });

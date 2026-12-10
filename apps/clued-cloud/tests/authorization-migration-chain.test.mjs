@@ -1,22 +1,79 @@
+import { stopCluster, startCluster, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS } from './cluster-cleanup.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import net from 'node:net';
 import crypto from 'node:crypto';
 import test from 'node:test';
-import EmbeddedPostgres from 'embedded-postgres';
+import { newCluster } from './pg-cluster-fixture.mjs';
+
+// Production's authenticator preloads safeupdate: through PostgREST an UPDATE or DELETE without WHERE is refused with
+// "UPDATE requires a WHERE clause" (hosted train run 46597984120, Task cd7bb659). The test cluster does not load it, so
+// every function body in public and clued_private is read here instead: comments and literals out (the function body
+// itself kept, quoted literals inside it out), then each update ... set / delete from statement up to its ';' or its
+// enclosing ')' must carry a top-level WHERE. "on conflict ... do update set" and "for update" are not statements.
+function sqlCode(def) {
+  let out = '', i = 0, bodyTag = null, bodyDone = false;
+  while (i < def.length) {
+    const c = def[i], n = def[i + 1];
+    if (c === '-' && n === '-') { const e = def.indexOf('\n', i); i = e < 0 ? def.length : e; continue; }
+    if (c === '/' && n === '*') {
+      let depth = 1; i += 2;
+      while (i < def.length && depth) {
+        if (def.startsWith('/*', i)) { depth++; i += 2; } else if (def.startsWith('*/', i)) { depth--; i += 2; } else i++;
+      }
+      out += ' '; continue;
+    }
+    if (c === "'") {
+      const escaped = /(^|[^\w$])[eE]$/.test(out);
+      i++;
+      while (i < def.length) {
+        if (escaped && def[i] === '\\') { i += 2; continue; }
+        if (def[i] === "'") { if (def[i + 1] === "'") { i += 2; continue; } i++; break; }
+        i++;
+      }
+      out += "''"; continue;
+    }
+    if (c === '"') { const e = def.indexOf('"', i + 1); const end = e < 0 ? def.length : e + 1; out += def.slice(i, end); i = end; continue; }
+    if (c === '$' && !/[\w$]/.test(def[i - 1] ?? '')) {
+      const tag = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(def.slice(i, i + 64))?.[0];
+      if (tag) {
+        if (bodyTag === null && !bodyDone) { bodyTag = tag; i += tag.length; out += ' '; continue; }
+        if (tag === bodyTag) { bodyTag = null; bodyDone = true; i += tag.length; out += ' '; continue; }
+        const e = def.indexOf(tag, i + tag.length);
+        i = e < 0 ? def.length : e + tag.length; out += "''"; continue;
+      }
+    }
+    out += c; i++;
+  }
+  return out;
+}
+function writesWithoutWhere(def) {
+  const code = sqlCode(def).toLowerCase(), found = [];
+  const start = /\b(?:update\s+(?:only\s+)?[\w."]+(?:\s+(?:as\s+)?(?!set\b)[\w"]+)?\s+set\b|delete\s+from\b)/g;
+  for (let m; (m = start.exec(code));) {
+    if (/\bdo\s*$/.test(code.slice(Math.max(0, m.index - 16), m.index))) continue;
+    let depth = 0, top = '', j = m.index;
+    for (; j < code.length; j++) {
+      const ch = code[j];
+      if (ch === '(') depth++;
+      else if (ch === ')') { if (depth === 0) break; depth--; }
+      else if (ch === ';' && depth === 0) break;
+      top += depth === 0 ? ch : ' ';
+    }
+    if (!/\bwhere\b/.test(top)) found.push(code.slice(m.index, j).replace(/\s+/g, ' ').trim().slice(0, 80));
+  }
+  return found;
+}
 
 // Compatibility of the complete committed migration order, separate from the
 // authorization suite's deliberately small M1 fixture. Never targets a service.
-for (const profile of ['complete-repository', 'production-installed-shape']) test(profile + ': retired baseline upgrades to successor without reviving old surfaces', { timeout: 180000 }, async () => {
-  const listener = net.createServer(); await new Promise(r => listener.listen(0, '127.0.0.1', r));
-  const port = listener.address().port; await new Promise(r => listener.close(r));
+for (const profile of ['complete-repository', 'production-installed-shape']) test(profile + ': retired baseline upgrades to successor without reviving old surfaces', { timeout: 180000 }, async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-migration-chain-'));
-  const server = new EmbeddedPostgres({ databaseDir: directory, user: 'postgres', password: crypto.randomBytes(32).toString('hex'), port, persistent: false, postgresFlags: ['-c', 'io_method=sync'], onLog() {}, onError(message) { process.stderr.write(message + '\n'); } });
+  const server = newCluster({ databaseDir: directory, user: 'postgres', password: crypto.randomBytes(32).toString('hex'), persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {}, onError(message) { process.stderr.write(message + '\n'); } });
   let db;
   try {
-    await server.initialise(); await server.start(); db = server.getPgClient(); await db.connect();
+    await startCluster(server); db = server.getPgClient(); await db.connect();
     await db.query(`create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls; create role authenticator nologin noinherit;
       create schema auth; create schema extensions; create extension pgcrypto with schema extensions;
       create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);
@@ -39,8 +96,18 @@ for (const profile of ['complete-repository', 'production-installed-shape']) tes
       to_regprocedure('public.clued_development_owner_v14(jsonb)') is not null successor_owner_present`)).rows[0];
     for (const [name, valid] of Object.entries(shape)) assert.equal(valid, true, name);
     assert.ok((await db.query("select to_regprocedure('public.clued_authorization_status_v12(text)') is not null ready")).rows[0].ready);
+    await t.test('no function updates or deletes without WHERE (production safeupdate)', async () => {
+      const functions = (await db.query(`select p.oid::regprocedure::text as name, pg_get_functiondef(p.oid) as def
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace join pg_language l on l.oid = p.prolang
+        where n.nspname in ('public', 'clued_private') and l.lanname in ('plpgsql', 'sql') and p.prokind in ('f', 'p')
+        order by 1`)).rows;
+      assert.ok(functions.length > 0);
+      const hits = functions.flatMap(({ name, def }) => writesWithoutWhere(def).map(statement => `${name}: ${statement}`));
+      assert.deepEqual(hits, [], `refused under safeupdate (${hits.length}):
+${hits.join('\n')}`);
+    });
   } finally {
     if (db) await db.end();
-    await server.stop();
+    await stopCluster(server);
   }
 });

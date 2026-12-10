@@ -1,4 +1,16 @@
 import { projectRpcByTool, projectTools } from "./projects";
+import { createNativeReadTrace, type NativeReadTrace } from "./native-read-trace";
+import { withCanonicalMcpError } from "./mcp-error-envelope";
+import { handleMcpProfile, mcpProfileTool, McpProfileError, type McpProfile } from "./mcp-profile";
+import { databaseGatewayToken, resolveSupabaseConfig, type DatabaseGatewayEnv } from "./database-gateway";
+import { CI_CONNECTION_RENEW_PATH, handleCiConnectionRenew, handleCiNodeGatewayV1, isCiNodeGatewayPath } from "./ci-node-gateway-v1";
+import { GITHUB_EVENTS_PATH, handleGitHubEvents } from "./github-events-v1";
+import { handleCiHostedRpcV1, isCiHostedRpcPath } from "./ci-hosted-identity-v1";
+import { MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL, MODEL_DOMAIN_BOOTSTRAP_COMMIT_TOOL, isModelDomainTool, modelDomainSourceEnabled,
+  modelDomainBootstrapRequestEnabled, modelDomainTools, modelDomainToolPolicies,
+  type ModelDomainFeatureEnv, type ModelDomainToolName } from "./model-domain-tools";
+import { BootstrapCompletionUnknown, BootstrapExecutionDenied, BootstrapInputDenied, BootstrapReadinessDenied } from "./model-domain-bootstrap-source.mjs";
+import { dispatchModelDomainTool, ModelDomainToolDenied } from "./model-domain-dispatch";
 import { contextRpcByTool, contextTools, contextsEnabled, sanitizeContextResult, type ContextFeatureEnv } from "./contexts";
 import { p5RpcByTool, p5TenantWritesEnabled, p5Tools, type P5FeatureEnv } from "./p5";
 import {
@@ -83,19 +95,28 @@ import {
 } from "./integrations";
 import { measurePack } from "./context-pack";
 import { permissionDenial, permissionDenialResult } from "./permission-guidance";
-import { AGENT_CONTRACT_MARKDOWN, AGENT_CONTRACT_VERSION } from "./generated/agent-contract";
+import { sanitizeCluedResult } from "./result-sanitization";
+import { AGENT_CONTRACT_MARKDOWN, AGENT_CONTRACT_VERSION, AGENT_CONTRACT_SHA256 } from "./generated/agent-contract";
+import { renderAgentContractBootstrap } from "./agent-contract-bootstrap.mjs";
 import { CLUED_COMPONENTS_SCHEMA, CLUED_COMPONENT_VERSIONS, MCP_SERVER_VERSION } from "./generated/components";
 import { createStorageGoogleOAuth, StorageGoogleConnectionError } from "./storage-google-oauth";
 import { createStorageGoogleRecoveryOAuth } from "./storage-google-recovery-oauth";
 import { createStorageGoogleOnboard } from "./storage-google-onboard";
+import { storageOAuthStartMaintenance, type StorageOAuthCutoverEnv } from "./storage-oauth-cutover";
 import { ONBOARD_DISCLOSURE_VERSION } from "./storage-onboard-disclosure";
 import { createStorageGoogleProbe, storageProbeDiagnostic } from "./storage-google-probe";
 import { createStorageGoogleRefresh } from "./storage-google-refresh";
+import { createStorageOwnerLifecycle, StorageOwnerLifecycleError, type OwnerReconnectInput, type OwnerDeleteInput } from "./storage-owner-lifecycle";
 import { createStorageCloudWorker } from "./storage-cloud-executor";
-import { createStorageCloudRecovery } from "./storage-cloud-recovery";
-import { isStorageAgentTool, storageAgentInput, storageAgentResult, storageAgentToolsFor, storagePathCode, storagePathMessages,
+import { createStorageDemandRuntime, runStorageDemandRenewalScheduled } from "./storage-demand-runtime";
+import { storageBinaryEnabled, storageJobsEnabled, storageScheduleEnabled } from "./storage-scheduled-flags";
+import storageDemandPolicy from "../../../development/contracts/storage/StorageDemandRenewal.v0.1.json";
+import { createStorageCloudRecovery, storageRecoveryRefreshReference } from "./storage-cloud-recovery";
+import { createStorageRecoveryReview } from "./storage-recovery-review";
+import { recoveryDiagnostic, storageRecoveryListResult, storageRecoveryOwnerResult, storageRecoveryResolutionResult, type RecoveryDiagnostic, type RecoveryStage } from "./storage-recovery-diagnostics";
+import { isStorageAgentTool, storageAgentInput, storageAgentResult, storageAgentTools, storageAgentToolsFor, storagePathCode, storagePathMessages,
   storageDestructiveCode, storageDestructiveMessages, storageAdoptCode, storageAdoptMessages, storageTrashBatchInput,
-  storageTrashBatchResult } from "./storage-agent-tools";
+  storageTrashBatchResult, storageObjectReviewCode, storageObjectReviewRefusal } from "./storage-agent-tools";
 import { createStagingRuntime, handleStagingPut, loadStagedContent, stageInline, stagingErrorCode, storageUploadBeginTool,
   sweepStaging, uploadBegin, uploadErrorBody, StorageUploadError, type StagingBucket } from "./storage-staging";
 import { createStorageReadAgent, storageReadTool, storageContentTool, StorageReadError, STORAGE_IMAGE } from "./storage-read-agent";
@@ -103,10 +124,6 @@ import { storageConnectionsInput, storageConnectionsMessages, storageConnections
   StorageConnectionsError } from "./storage-connections";
 
 declare const __CLUED_BUILD_SHA__: string | null;
-
-const DEFAULT_SUPABASE_URL = "https://ccxsikzwxlolxqlosril.supabase.co";
-const DEFAULT_SUPABASE_KEY =
-  "sb_publishable_tVKKh7Ok4FhBhHtHyZfwBA_i2RJD2Fg";
 
 const ALL_SCOPES = [
   "context:read",
@@ -129,8 +146,10 @@ const RESOURCE_CENTER_AUTHORITY_CONTRACT = "clued.resource-center-authority/1";
 
 type Scope = (typeof ALL_SCOPES)[number];
 
-export interface ContinuityEnv extends RecordFeatureEnv, P5FeatureEnv, P6FeatureEnv, ContextFeatureEnv, WorkClaimFeatureEnv, OwnerRequestFeatureEnv,
-  AgentMessageFeatureEnv, IntegrationFeatureEnv {
+export interface ContinuityEnv extends DatabaseGatewayEnv, RecordFeatureEnv, P5FeatureEnv, P6FeatureEnv, ContextFeatureEnv, WorkClaimFeatureEnv, OwnerRequestFeatureEnv,
+  AgentMessageFeatureEnv, IntegrationFeatureEnv, ModelDomainFeatureEnv, StorageOAuthCutoverEnv {
+  CI_RENEW_SOURCE_LIMIT?: Pick<RateLimit, 'limit'>;
+  CI_RENEW_IDENTITY_LIMIT?: Pick<RateLimit, 'limit'>;
   CLUED_DELEGATED_OAUTH_V12?: string;
   CLUED_OAUTH_ORIGIN?: string;
   CLUED_PROJECTION_BUILDER_TOKEN?: string;
@@ -163,8 +182,6 @@ export interface ContinuityEnv extends RecordFeatureEnv, P5FeatureEnv, P6Feature
   CLUED_STORAGE_STAGING?: StagingBucket;
   CLUED_STORAGE_STAGING_URL_KEY?: string;
   CLUED_STORAGE_STAGING_KEYS?: string;
-  SUPABASE_URL?: string;
-  SUPABASE_PUBLISHABLE_KEY?: string;
   CLUED_ALLOWED_ORIGINS?: string;
   CLUED_STORAGE_JOB_QUEUE?: StorageJobQueue;
 }
@@ -185,6 +202,9 @@ export interface StorageJobQueueMessage {
 
 export interface ContinuityExecutionContext {
   waitUntil(promise: Promise<unknown>): void;
+  /** Server-only identity from the OAuth provider after its current Binding check.
+   * Never populate this from request headers, arguments or a Binding Token. */
+  authenticatedMcpAccount?: McpProfile;
 }
 
 type JsonRpcId = string | number | null;
@@ -267,6 +287,7 @@ function bootstrapContract(origin: string, env?: ContinuityEnv) {
     service: "clued-continuity",
     kernel_version: KERNEL_VERSION,
     components: cluedComponents(),
+    agent_contract: { version: AGENT_CONTRACT_VERSION, sha256: AGENT_CONTRACT_SHA256 },
     canonical_store: "clued-cloud/supabase",
     context_model: "user_id + context_key",
     work_log: "日志.md",
@@ -381,10 +402,8 @@ Binding portal: ${origin}/
 }
 
 function supabaseConfig(env: ContinuityEnv) {
-  return {
-    url: (env.SUPABASE_URL ?? DEFAULT_SUPABASE_URL).replace(/\/$/, ""),
-    key: env.SUPABASE_PUBLISHABLE_KEY ?? DEFAULT_SUPABASE_KEY,
-  };
+  const { url, key } = resolveSupabaseConfig(env);
+  return { url: url.replace(/\/$/, ""), key };
 }
 
 function bearerToken(request: Request) {
@@ -548,17 +567,6 @@ async function handleResourceCenterWrite(request: Request, env: ContinuityEnv) {
     request: body.request, request_sha256: body.request_sha256, outcome });
 }
 
-function sanitizeCluedResult(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sanitizeCluedResult);
-  if (!value || typeof value !== "object") return value;
-  const result: Record<string, unknown> = {};
-  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-    if (["user_id", "actor_user_id", "binding_id", "actor_binding_id"].includes(key)) continue;
-    result[key] = sanitizeCluedResult(child);
-  }
-  return result;
-}
-
 function validateOrigin(request: Request, env: ContinuityEnv) {
   const origin = request.headers.get("origin");
   if (!origin) return;
@@ -579,11 +587,13 @@ async function supabaseRequest(
   init: RequestInit & { userToken?: string } = {},
 ) {
   const { url, key } = supabaseConfig(env);
+  const token = init.userToken ?? databaseGatewayToken(env);
+  if (!token) throw new HttpError(503, "BeamingFace database gateway is not configured.");
   const headers = new Headers(init.headers);
   headers.set("apikey", key);
   headers.set("content-type", "application/json");
   headers.set("accept", "application/json");
-  headers.set("authorization", `Bearer ${init.userToken ?? key}`);
+  headers.set("authorization", `Bearer ${token}`);
   const response = await fetch(`${url}${path}`, { ...init, headers });
   const text = await response.text();
   let payload: unknown = null;
@@ -592,7 +602,7 @@ async function supabaseRequest(
       const parsed = JSON.parse(text) as unknown;
       payload = parsed;
     } catch {
-      payload = { message: response.statusText || "Clued storage returned a non-JSON response." };
+      payload = { message: response.statusText || "BeamingFace storage returned a non-JSON response." };
     }
   }
   if (!response.ok) {
@@ -604,12 +614,17 @@ async function supabaseRequest(
         ? details.message
         : typeof details?.error_description === "string"
           ? details.error_description
-          : "Clued storage request failed.";
-    // Binding RPCs use the storage anon role after Clued authenticates the
+          : "BeamingFace storage request failed.";
+    // Binding RPCs use the Worker gateway role after Clued authenticates the
     // connection. PostgREST maps that role's insufficient_privilege to 401;
     // forwarding it makes MCP clients restart OAuth for a resource denial.
-    // Preserve actual JWT/authentication errors as 401.
+    // A rejected Worker JWT is a server outage, not an expired client grant.
+    // Explicit user/P5 JWT authentication errors retain 401.
     const status =
+      !init.userToken && response.status === 401 &&
+        typeof details?.code === "string" && /^PGRST30[123]$/.test(details.code)
+        ? 503
+        :
       response.status === 401 && details?.code === "42501"
         ? 403
         : response.status >= 500 &&
@@ -619,22 +634,21 @@ async function supabaseRequest(
         : response.status;
     throw new HttpError(
       status,
-      message,
-      payload,
+      status === 503 && response.status === 401 ? "BeamingFace database gateway is temporarily unavailable." : message,
+      status === 503 && response.status === 401 ? { code: "worker_gateway_unavailable" } : payload,
     );
   }
   return payload;
 }
 
-function projectionBuilderToken(env: ContinuityEnv) {
+export function projectionBuilderToken(env: ContinuityEnv) {
   const token = env.CLUED_PROJECTION_BUILDER_TOKEN?.trim();
   return token?.startsWith("clued_bnd_") ? token : null;
 }
 
 async function projectionBuilderRpc(
   env: ContinuityEnv,
-  rpc: "clued_mcp_projection_refresh_claim" | "clued_mcp_projection_refresh_apply" |
-    "clued_mcp_projection_refresh_heartbeat",
+  rpc: "clued_mcp_projection_refresh_claim" | "clued_mcp_projection_refresh_apply",
   input: Record<string, unknown>,
 ) {
   const token = projectionBuilderToken(env);
@@ -734,6 +748,18 @@ export async function runProjectionRefreshPipeline(
   return { status: "cycle_limit", processed, cas_conflicts: casConflicts };
 }
 
+async function storageDemandRuntime(env: ContinuityEnv, prepare: (request: Record<string, unknown>) => Promise<Record<string, unknown>>) {
+  if (env.CLUED_STORAGE_REFRESH_V1 !== "true") return null;
+  const issuer=env.CLUED_STORAGE_CONNECTOR_ISSUER;
+  if (!issuer || issuer.length<32 || !env.CLUED_STORAGE_VAULT_KEYS) throw new Error("storage_demand_unavailable");
+  const issuerHash=await sha256(issuer);
+  return createStorageDemandRuntime({client_id:env.CLUED_STORAGE_GOOGLE_CLIENT_ID??"",
+    client_secret:env.CLUED_STORAGE_GOOGLE_CLIENT_SECRET??"",vault:JSON.parse(env.CLUED_STORAGE_VAULT_KEYS),prepare,
+    refresh_rpc:async input => await supabaseRequest(env,"/rest/v1/rpc/clued_storage_refresh_worker_v1",{
+      method:"POST",body:JSON.stringify({p_issuer_hash:issuerHash,p_input:input}),signal:AbortSignal.timeout(10000),redirect:"manual",
+    }) as Record<string,unknown>});
+}
+
 export async function runStorageCloudJob(env: ContinuityEnv, reference: {connection_id:string;job_id:string}) {
   if (env.CLUED_STORAGE_ACCOUNT_V1 !== "true" || env.CLUED_STORAGE_JOBS_V1 !== "true" ||
       env.CLUED_STORAGE_GOOGLE_V1 !== "true" || env.CLUED_STORAGE_EXECUTOR_V1 !== "true") return {status:"disabled"};
@@ -747,6 +773,11 @@ export async function runStorageCloudJob(env: ContinuityEnv, reference: {connect
       method:"POST",body:JSON.stringify({p_issuer_hash:issuerHash,p_input:input}),
       signal:AbortSignal.timeout(10000),redirect:"manual",
     }) as Record<string,unknown>;
+    const demand=await storageDemandRuntime(env,async request=>await supabaseRequest(env,"/rest/v1/rpc/clued_storage_refresh_worker_v1",{
+      method:"POST",body:JSON.stringify({p_issuer_hash:issuerHash,p_input:{action:"prepare_credential",connection_id:request.connection_id,
+        caller_kind:"job",request:{connection_id:request.connection_id,job_id:request.job_id}}}),
+      signal:AbortSignal.timeout(10000),redirect:"manual",
+    }) as Record<string,unknown>);
     const recoveryRefresh=env.CLUED_STORAGE_REFRESH_V1==="true" ? await createStorageGoogleRefresh({
       client_id:env.CLUED_STORAGE_GOOGLE_CLIENT_ID??"",client_secret:env.CLUED_STORAGE_GOOGLE_CLIENT_SECRET??"",
       vault:JSON.parse(env.CLUED_STORAGE_VAULT_KEYS),rpc:async input => await supabaseRequest(env,"/rest/v1/rpc/clued_storage_refresh_worker_v1",{
@@ -759,16 +790,10 @@ export async function runStorageCloudJob(env: ContinuityEnv, reference: {connect
       account_policy_v2:env.CLUED_STORAGE_JOBS_V2==="true",
       ...(staging ? { load_staged_content: (input: Record<string, unknown>) =>
         loadStagedContent(staging, input as Parameters<typeof loadStagedContent>[1]) } : {}),
+      credential_preflight:demand ? ref=>demand.job(ref) : undefined,
       recovery_refresh:recoveryRefresh ? ref=>recoveryRefresh.run(ref.connection_id,ref.job_id) : undefined});
     return await executor.run(reference);
   } catch { return {status:"unavailable"}; }
-}
-
-// StorageNormalUse N3: binary upload is available only in account-policy mode, with every
-// deployment piece present; anything missing fails closed.
-function storageBinaryEnabled(env: Pick<ContinuityEnv, "CLUED_STORAGE_ACCOUNT_V1" | "CLUED_STORAGE_JOBS_V1" | "CLUED_STORAGE_JOBS_V2" | "CLUED_STORAGE_GOOGLE_V1" | "CLUED_STORAGE_BINARY_V1">) {
-  return storageJobsEnabled(env) && env.CLUED_STORAGE_GOOGLE_V1 === "true" && env.CLUED_STORAGE_JOBS_V2 === "true" &&
-    env.CLUED_STORAGE_BINARY_V1 === "true";
 }
 
 async function stagingRuntime(env: ContinuityEnv, issuerHash?: string) {
@@ -785,7 +810,7 @@ async function stagingRuntime(env: ContinuityEnv, issuerHash?: string) {
 
 // Cron: staging TTLs, 12 h cancellation of unstarted binary jobs, R2 object deletion.
 export async function runStorageStagingScheduled(env: ContinuityEnv) {
-  if (!storageBinaryEnabled(env) || env.CLUED_STORAGE_EXECUTOR_V1 !== "true") return { status: "disabled" };
+  if (!storageScheduleEnabled.staging(env)) return { status: "disabled" };
   try { return await sweepStaging(await stagingRuntime(env)); }
   catch { return { status: "unavailable" }; }
 }
@@ -796,7 +821,7 @@ export async function runStorageStagingScheduled(env: ContinuityEnv) {
 // switching the onboard page off never strands a staged credential; only an
 // unavailable sweep while onboarding is on is reported.
 export async function runStorageOnboardScheduled(env: ContinuityEnv) {
-  if (env.CLUED_STORAGE_ACCOUNT_V1 !== "true" || env.CLUED_STORAGE_GOOGLE_V1 !== "true") return { status: "disabled" };
+  if (!storageScheduleEnabled.onboard(env)) return { status: "disabled" };
   try {
     const issuer = env.CLUED_STORAGE_CONNECTOR_ISSUER;
     if (!issuer || issuer.length < 32) return { status: "unavailable" };
@@ -810,7 +835,7 @@ export async function runStorageOnboardScheduled(env: ContinuityEnv) {
 }
 
 export async function runStorageRefreshScheduled(env: ContinuityEnv) {
-  if (env.CLUED_STORAGE_ACCOUNT_V1 !== "true" || env.CLUED_STORAGE_GOOGLE_V1 !== "true" || env.CLUED_STORAGE_REFRESH_V1 !== "true") return { status: "disabled" };
+  if (!storageScheduleEnabled.refresh(env)) return { status: "disabled" };
   try {
     const issuer = env.CLUED_STORAGE_CONNECTOR_ISSUER;
     if (!issuer || issuer.length < 32 || !env.CLUED_STORAGE_VAULT_KEYS) return { status: "unavailable" };
@@ -819,8 +844,19 @@ export async function runStorageRefreshScheduled(env: ContinuityEnv) {
       method: "POST", body: JSON.stringify({ p_issuer_hash: issuerHash, p_input: input }),
       signal: AbortSignal.timeout(10000), redirect: "manual",
     }) as Record<string, unknown>;
+    if (storageDemandPolicy.idle_scheduler_enabled) return runStorageDemandRenewalScheduled({
+      client_id:env.CLUED_STORAGE_GOOGLE_CLIENT_ID??"",client_secret:env.CLUED_STORAGE_GOOGLE_CLIENT_SECRET??"",
+      vault:JSON.parse(env.CLUED_STORAGE_VAULT_KEYS),refresh_rpc:rpc,
+    });
     const due = await rpc({ action: "due" });
     if (!Array.isArray(due.connections) || due.connections.length > 10 || !due.connections.every(c => typeof c === "string")) return { status: "unavailable" };
+    // BUG-20261007-005: a refresh held back by an unresolved journal on its root
+    // is no longer silent. Scheduled recovery settles the journal (and may run a
+    // recovery-only refresh); until then reads fail once the token expires.
+    if (Number.isSafeInteger(due.root_busy) && Number(due.root_busy) > 0)
+      console.warn(JSON.stringify({ event: "storage_refresh_root_busy", connections: Number(due.root_busy) }));
+    const pendingExpired=Number.isSafeInteger(due.pending_expired) && Number(due.pending_expired)>0 ? Number(due.pending_expired) : 0;
+    if (due.connections.length===0) return {status:pendingExpired?"attention_required":"ok",committed:0,unavailable:pendingExpired};
     const refresher = await createStorageGoogleRefresh({ client_id: env.CLUED_STORAGE_GOOGLE_CLIENT_ID ?? "",
       client_secret: env.CLUED_STORAGE_GOOGLE_CLIENT_SECRET ?? "", vault: JSON.parse(env.CLUED_STORAGE_VAULT_KEYS), rpc });
     let committed = 0, unavailable = Number.isSafeInteger(due.pending_expired) && Number(due.pending_expired)>0 ? Number(due.pending_expired) : 0;
@@ -866,8 +902,7 @@ export async function runStorageJobQueue(batch: { readonly messages: readonly St
 }
 
 export async function runStorageRecoveryScheduled(env: ContinuityEnv) {
-  if (env.CLUED_STORAGE_ACCOUNT_V1 !== "true" || env.CLUED_STORAGE_GOOGLE_V1 !== "true" ||
-      env.CLUED_STORAGE_JOBS_V2 !== "true" || env.CLUED_STORAGE_EXECUTOR_V1 !== "true") return { status: "disabled" };
+  if (!storageScheduleEnabled.recovery(env)) return { status: "disabled" };
   try {
     const issuer = env.CLUED_STORAGE_CONNECTOR_ISSUER;
     if (!issuer || issuer.length < 32 || !env.CLUED_STORAGE_VAULT_KEYS) return { status: "unavailable" };
@@ -882,6 +917,16 @@ export async function runStorageRecoveryScheduled(env: ContinuityEnv) {
         method: "POST", body: JSON.stringify({ p_issuer_hash: issuerHash, p_input: input }),
         signal: AbortSignal.timeout(10000), redirect: "manual",
       }) as Record<string, unknown>;
+    const absentRpc = async (input: Record<string, unknown>) => await supabaseRequest(env,
+      "/rest/v1/rpc/clued_storage_recovery_absent_v1", {
+        method: "POST", body: JSON.stringify({ p_issuer_hash: issuerHash, p_input: input }),
+        signal: AbortSignal.timeout(10000), redirect: "manual",
+      }) as Record<string, unknown>;
+    const reportDiagnostic = async (reference: StorageJobReference, diagnostic: RecoveryDiagnostic) => {
+      const reported = await recoveryRpc({ ...reference, action: "report", diagnostic });
+      if (reported.status !== "recorded" || reported.connection_id !== reference.connection_id ||
+          reported.job_id !== reference.job_id || reported.execution_permitted !== false) throw new Error("diagnostic unavailable");
+    };
     const due = await recoveryRpc({ action: "due" });
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
     if (due.status !== "ok" || !Array.isArray(due.jobs) || due.jobs.length > 3 ||
@@ -889,8 +934,16 @@ export async function runStorageRecoveryScheduled(env: ContinuityEnv) {
           Object.keys(job).sort().join(",") === "connection_id,job_id" &&
           typeof job.connection_id === "string" && uuid.test(job.connection_id) &&
           typeof job.job_id === "string" && uuid.test(job.job_id))) return { status: "unavailable" };
-    let committed = 0, attention = 0;
+    const refresher = env.CLUED_STORAGE_REFRESH_V1 === "true" && due.jobs.length ? await createStorageGoogleRefresh({
+      client_id: env.CLUED_STORAGE_GOOGLE_CLIENT_ID ?? "", client_secret: env.CLUED_STORAGE_GOOGLE_CLIENT_SECRET ?? "",
+      vault: JSON.parse(env.CLUED_STORAGE_VAULT_KEYS),
+      rpc: async input => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_refresh_worker_v1", {
+        method: "POST", body: JSON.stringify({ p_issuer_hash: issuerHash, p_input: input }),
+        signal: AbortSignal.timeout(10000), redirect: "manual",
+      }) as Record<string, unknown> }).catch(() => null) : null;
+    let committed = 0, released = 0, reconciled = 0, attention = 0;
     for (const reference of due.jobs as Array<{ connection_id: string; job_id: string }>) {
+      let stage: RecoveryStage = "descriptor";
       try {
         const prior = await verifiedRpc({ ...reference, action: "verified_inspect" });
         if (prior.status === "committed" && prior.connection_id === reference.connection_id &&
@@ -903,6 +956,7 @@ export async function runStorageRecoveryScheduled(env: ContinuityEnv) {
             prior.job_id === reference.job_id && prior.execution_permitted === false &&
             typeof prior.verified_receipt_id === "string" && uuid.test(prior.verified_receipt_id) &&
             typeof prior.verified_digest === "string" && /^[0-9a-f]{64}$/.test(prior.verified_digest)) {
+          stage = "settlement";
           const settled = await verifiedRpc({ ...reference, action: "settle_verified" });
           if (settled.status !== "committed" || settled.state !== "committed" ||
               settled.connection_id !== reference.connection_id || settled.job_id !== reference.job_id ||
@@ -916,19 +970,52 @@ export async function runStorageRecoveryScheduled(env: ContinuityEnv) {
         if (prior.status !== "inspection_required" || prior.connection_id !== reference.connection_id ||
             prior.job_id !== reference.job_id || prior.execution_permitted !== false)
           throw new Error("original journal unavailable");
-        const descriptor = await recoveryRpc({ ...reference, action: "load" });
-        if (descriptor.status !== "recovery_only" || descriptor.connection_id !== reference.connection_id ||
-            descriptor.job_id !== reference.job_id) throw new Error("recovery descriptor unavailable");
-        const recovery = await createStorageCloudRecovery({
-          client_id: env.CLUED_STORAGE_GOOGLE_CLIENT_ID ?? "", vault: JSON.parse(env.CLUED_STORAGE_VAULT_KEYS),
-          rpc: recoveryRpc, verified: { descriptor, rpc: verifiedRpc }, timeout_ms: 10000,
-        });
-        const result = await recovery.run(reference);
-        if (result.status === "committed") committed++; else attention++;
-      } catch { attention++; }
+        let refreshReference = reference;
+        const attempt = async () => {
+          const descriptor = await recoveryRpc({ ...reference, action: "load" });
+          if (descriptor.status !== "recovery_only" || descriptor.connection_id !== reference.connection_id ||
+              descriptor.job_id !== reference.job_id) throw new Error("recovery descriptor unavailable");
+          refreshReference = storageRecoveryRefreshReference(descriptor, reference);
+          const recovery = await createStorageCloudRecovery({
+            client_id: env.CLUED_STORAGE_GOOGLE_CLIENT_ID ?? "", vault: JSON.parse(env.CLUED_STORAGE_VAULT_KEYS!),
+            rpc: recoveryRpc, verified: { descriptor, rpc: verifiedRpc }, absent: { rpc: absentRpc }, report_expiring: true, timeout_ms: 10000,
+            report_diagnostic: reportDiagnostic, current_registration: { rpc: recoveryRpc },
+          });
+          return await recovery.run(reference);
+        };
+        let result = await attempt();
+        // BUG-20261007-005: an expiring credential gets one recovery-only refresh
+        // bound to this job (the root's ordinary refresh waits for a quiet root).
+        if (result.status === "credential_expiring" && refresher &&
+            (await refresher.run(refreshReference.connection_id, refreshReference.job_id)).status === "committed") result = await attempt();
+        if (result.status === "committed") committed++;
+        else if (result.status === "released_not_effected") released++;
+        else if (result.status === "resolved") reconciled++;
+        else attention++;
+      } catch (error) {
+        attention++;
+        try { await reportDiagnostic(reference, recoveryDiagnostic(stage, error)); } catch { /* The same job stays due. */ }
+      }
     }
-    return { status: attention ? "attention_required" : "ok", committed, attention };
+    if (released) console.warn(JSON.stringify({ event: "storage_recovery_released_not_effected", released }));
+    return { status: attention ? "attention_required" : "ok", committed, released,
+      ...(reconciled ? { reconciled } : {}), attention };
   } catch { return { status: "unavailable" }; }
+}
+
+// A normal authenticated refusal can wake the same bounded durable recovery
+// scan as cron. Caller-supplied references never select a privileged recovery
+// target. Database due-time reservations coordinate concurrent Workers; this
+// WeakMap merely coalesces overlapping wakes in one isolate.
+const storageRecoveryWakes = new WeakMap<ContinuityEnv, Promise<unknown>>();
+function wakeStorageRecovery(env: ContinuityEnv, ctx?: ContinuityExecutionContext) {
+  if (!ctx) return;
+  let pending = storageRecoveryWakes.get(env);
+  if (!pending) {
+    pending = runStorageRecoveryScheduled(env).finally(() => storageRecoveryWakes.delete(env));
+    storageRecoveryWakes.set(env, pending);
+  }
+  ctx.waitUntil(pending);
 }
 
 // Storage fix (Owner Decision d9d6db4c): a started journal with no recorded
@@ -939,8 +1026,7 @@ export async function runStorageRecoveryScheduled(env: ContinuityEnv) {
 // call, no credential, and not gated on the executor switch.
 export async function runStorageUnattemptedReleaseScheduled(env: ContinuityEnv):
     Promise<{ status: "disabled" | "unavailable" } | { status: "ok"; released: number }> {
-  if (env.CLUED_STORAGE_ACCOUNT_V1 !== "true" || env.CLUED_STORAGE_GOOGLE_V1 !== "true" ||
-      env.CLUED_STORAGE_JOBS_V2 !== "true") return { status: "disabled" };
+  if (!storageScheduleEnabled.unattemptedRelease(env)) return { status: "disabled" };
   try {
     const issuer = env.CLUED_STORAGE_CONNECTOR_ISSUER;
     if (!issuer || issuer.length < 32) return { status: "unavailable" };
@@ -955,36 +1041,40 @@ export async function runStorageUnattemptedReleaseScheduled(env: ContinuityEnv):
   } catch { return { status: "unavailable" }; }
 }
 
-export async function runProjectionRefreshScheduled(env: ContinuityEnv) {
-  if (!projectionBuilderToken(env)) return runProjectionRefreshPipeline(env);
-  const runId = crypto.randomUUID();
-  try {
-    await projectionBuilderRpc(env, "clued_mcp_projection_refresh_heartbeat", {
-      run_id: runId, phase: "start",
-    });
-  } catch {
-    console.error(JSON.stringify({ event: "projection_refresh_heartbeat_failure", phase: "start" }));
+export async function fetchWorkerDue(env: ContinuityEnv): Promise<unknown> {
+  const token = databaseGatewayToken(env);
+  if (!token) throw new Error("worker_due_gateway_unconfigured");
+  return supabaseRequest(env, "/rest/v1/rpc/clued_worker_due_v1", {
+    method: "POST", body: JSON.stringify({ p_token_hash: await sha256(token) }),
+    signal: AbortSignal.timeout(10_000), redirect: "manual",
+  });
+}
+
+// One Builder per isolate. Only flags cross request boundaries. The event that
+// started the pipeline owns its I/O and keeps it alive through waitUntil.
+let refreshRunning = false;
+let refreshRequested = false;
+
+export async function wakeProjectionRefresh(env: ContinuityEnv) {
+  if (refreshRunning) {
+    refreshRequested = true;
+    return;
   }
-  let result = "exception";
+  refreshRunning = true;
   try {
-    const outcome = await runProjectionRefreshPipeline(env);
-    result = outcome.status;
-    return outcome;
+    do {
+      refreshRequested = false;
+      await runProjectionRefreshPipeline(env);
+    } while (refreshRequested);
   } finally {
-    try {
-      await projectionBuilderRpc(env, "clued_mcp_projection_refresh_heartbeat", {
-        run_id: runId, phase: "finish", result,
-      });
-    } catch {
-      console.error(JSON.stringify({ event: "projection_refresh_heartbeat_failure", phase: "finish" }));
-    }
+    refreshRunning = false;
   }
 }
 
 function mayInvalidateApprovedProjection(request: Request) {
   if (!["POST", "PATCH", "DELETE"].includes(request.method)) return false;
   const path = new URL(request.url).pathname;
-  return path === "/mcp" || path === "/v1/projects" || path.startsWith("/v1/projects/") ||
+  return path === "/v1/projects" || path.startsWith("/v1/projects/") ||
     path === "/v1/records" || path === "/v1/decisions/supersede" ||
     path === "/v1/events" || path === "/v1/continuity/events" ||
     path === "/v1/continuity/log/import" ||
@@ -996,7 +1086,7 @@ function mayInvalidateApprovedProjection(request: Request) {
 
 function p5GatewayToken(env: ContinuityEnv) {
   const token = env.CLUED_P5_GATEWAY_TOKEN?.trim();
-  if (!token) throw new HttpError(503, "Clued P5 gateway is not configured.");
+  if (!token) throw new HttpError(503, "BeamingFace P5 gateway is not configured.");
   return token;
 }
 
@@ -1011,7 +1101,7 @@ async function p5GatewayRpc(
     body: JSON.stringify(parameters),
   });
   if (!result || typeof result !== "object" || Array.isArray(result)) {
-    throw new HttpError(502, "Clued P5 gateway returned an invalid response.");
+    throw new HttpError(502, "BeamingFace P5 gateway returned an invalid response.");
   }
   return result as Record<string, unknown>;
 }
@@ -1053,7 +1143,7 @@ function p5ResolvedCanonicalResult(resolution: Record<string, unknown>) {
 
 function p5AttemptResolutionFailed(resolution: Record<string, unknown>): never {
   const error = resolution.error;
-  throw new HttpError(409, "Clued P5 attempt replay could not be resolved.", {
+  throw new HttpError(409, "BeamingFace P5 attempt replay could not be resolved.", {
     status: resolution.status,
     error: error && typeof error === "object" && !Array.isArray(error) ? error : undefined,
   });
@@ -1135,14 +1225,37 @@ async function storageOnboardRuntime(env: ContinuityEnv, token: string) {
 async function requireSupabaseUser(request: Request, env: ContinuityEnv) {
   const token = bearerToken(request);
   if (!token || token.startsWith("clued_bnd_")) {
-    throw new HttpError(401, "A signed-in Clued account is required.");
+    throw new HttpError(401, "A signed-in BeamingFace account is required.");
   }
   const user = (await supabaseRequest(env, "/auth/v1/user", {
     method: "GET",
     userToken: token,
   })) as AuthenticatedUser;
-  if (!user?.id) throw new HttpError(401, "The Clued session is invalid.");
+  if (!user?.id) throw new HttpError(401, "The BeamingFace session is invalid.");
   return { user, token };
+}
+
+async function storageOwnerLifecycleRuntime(env: ContinuityEnv, token: string) {
+  const issuer = env.CLUED_STORAGE_CONNECTOR_ISSUER;
+  if (!issuer || issuer.length < 32 || !env.CLUED_STORAGE_VAULT_KEYS) throw new Error("Unavailable");
+  const vault = JSON.parse(env.CLUED_STORAGE_VAULT_KEYS);
+  const oauth = await createStorageGoogleOAuth({
+    client_id: env.CLUED_STORAGE_GOOGLE_CLIENT_ID ?? "",
+    client_secret: env.CLUED_STORAGE_GOOGLE_CLIENT_SECRET ?? "",
+    redirect_uri: env.CLUED_STORAGE_GOOGLE_REDIRECT_URI ?? "", vault,
+    rpc: async value => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_oauth_v1", {
+      method: "POST", userToken: token, redirect: "manual", signal: AbortSignal.timeout(10000),
+      body: JSON.stringify({ p_issuer_hash: await sha256(issuer), p_input: value }),
+    }) as Record<string, unknown>,
+  });
+  const ownerRpc=async (value:Record<string,unknown>) => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_owner_lifecycle_v1", {
+      method: "POST", userToken: token, redirect: "manual", signal: AbortSignal.timeout(10000),
+      body: JSON.stringify({ p_issuer_hash: await sha256(issuer), p_input: value }),
+    }) as Record<string,unknown>;
+  const demand=await storageDemandRuntime(env,request=>ownerRpc({action:"prepare_credential",connection_id:request.connection_id,operation:request.operation}));
+  return createStorageOwnerLifecycle({ vault, oauth, rpc:ownerRpc,
+    credential_preflight:demand ? (owner,connection,operation)=>demand.owner(owner,connection,operation) : undefined,
+  });
 }
 
 async function listBindings(request: Request, env: ContinuityEnv) {
@@ -1176,10 +1289,12 @@ const tools = [
   {
     name: "clued_agent_bootstrap",
     description:
-      "Read the public, vendor-neutral Clued Continuity connection and lifecycle contract. This call never returns user context or credentials.",
+      "Read public Clued connection metadata and the full BeamingFace Agent Contract in content[1]. When agent_contract.parts is above 1, read every part in order before work. This call never returns user context or credentials.",
     inputSchema: {
       type: "object",
-      properties: {},
+      properties: {
+        part: { type: "integer", minimum: 1, description: "Contract part to read, starting at 1; omit to read the full contract or its first part. Read all reported parts in order." },
+      },
       additionalProperties: false,
     },
   },
@@ -1363,14 +1478,29 @@ const tools = [
   {
     name: "clued_mtpe_owner_pin",
     description:
-      "Set or cancel the Owner-selected current focus for one eligible Universal Intake Task using explicit user confirmation, exact Task-version CAS, Event, Receipt, and projection invalidation. There is one focus per user: a set must name the focus it replaces in expected_current_focus_id (null when no focus is expected) and is rejected with owner_pin_focus_conflict, which returns the current focus, when that is not the current focus. Use it only when the Owner chooses a new focus; parallel work is claimed with clued_work_claim, never pinned.",
+      "Set or cancel the Owner-selected current focus for one eligible Universal Intake Task using explicit user confirmation, exact Task-version CAS, Event, Receipt, and projection invalidation. There is one focus per user: a set must name the focus it replaces in expected_current_focus_id (null when no focus is expected) and is rejected with owner_pin_focus_conflict, which returns the current focus, when that is not the current focus. Use it only when the Owner chooses a new focus; parallel work is claimed with clued_work_claim, never pinned. " +
+      "Operation custom_priority_set sets the Owner's custom priority of one active record (priority 0-100, 0 clears it); record writes cannot set priority. " +
+      "Use it only when the Owner explicitly asks for that priority, never on your own judgement, and send the Owner's own words in owner_instruction. " +
+      "base_version is then the record's custom priority version, 0 when it has none; custom_priority_version_conflict returns the current value and version. " +
+      "The value adds 0.3 x priority to the automatic MTPE score and puts the record first in record lists; the Owner sees it came from you and can undo it.",
     inputSchema: {
       type: "object",
       required: ["operation", "record_id", "base_version", "idempotency_key", "user_confirmed"],
       properties: {
-        operation: { type: "string", enum: ["set", "cancel"] },
+        operation: { type: "string", enum: ["set", "cancel", "custom_priority_set"] },
         record_id: { type: "string", format: "uuid" },
-        base_version: { type: "integer", minimum: 1 },
+        base_version: {
+          type: "integer", minimum: 0,
+          description: "set and cancel: the Task's record version (1 or more). custom_priority_set: the record's custom priority version, 0 when it has none.",
+        },
+        priority: {
+          type: "integer", minimum: 0, maximum: 100,
+          description: "custom_priority_set only: the custom priority the Owner asked for; 0 clears it.",
+        },
+        owner_instruction: {
+          type: "string", minLength: 1, maxLength: 2000,
+          description: "custom_priority_set only, required: the Owner's own words asking for this priority.",
+        },
         expected_current_focus_id: {
           anyOf: [{ type: "string", format: "uuid" }, { type: "null" }],
           description: "Required on set: the record_id of the current Owner focus, or null when there is none. Read it from clued_mtpe_snapshot owner_selected_current_focus.",
@@ -1480,12 +1610,20 @@ const tools = [
   {
     name: "clued_audit_receipts",
     description:
-      "Read recent immutable receipts plus a server-derived restore → append → checkpoint compliance view and checkpoint reminders.",
+      "Read recent receipts, compliance and fixed-watermark journal pages. Typed clock_open and clock_seal persist bounded private queue observations and create a new epoch or seal on each call. Clock pages read a fixed seal. These observations do not establish source acceptance or official metrics.",
     inputSchema: {
       type: "object",
       properties: {
         context_key: { type: "string" },
         limit: { type: "integer", minimum: 1, maximum: 100, default: 20 },
+        measurement: {
+  "oneOf": [
+    {"type":"object","properties":{"after_sequence":{"type":"integer","minimum":0,"maximum":9007199254740991},"end_sequence":{"type":"integer","minimum":0,"maximum":9007199254740991},"stream_id":{"type":"string","format":"uuid"},"limit":{"type":"integer","minimum":1,"maximum":500,"default":100}},"additionalProperties":false},
+    {"type":"object","required":["operation","queue_ref"],"properties":{"operation":{"const":"clock_open"},"queue_ref":{"type":"string","pattern":"^merge:[a-z0-9_.-]+/[a-z0-9_.-]+:[a-z0-9_.-]+$"}},"additionalProperties":false},
+    {"type":"object","required":["operation","queue_ref","epoch_id","pins"],"properties":{"operation":{"const":"clock_seal"},"queue_ref":{"type":"string","pattern":"^merge:[a-z0-9_.-]+/[a-z0-9_.-]+:[a-z0-9_.-]+$"},"epoch_id":{"type":"string","format":"uuid"},"pins":{"type":"object","required":["epoch_id","stream_id","clock_generation_id","foundation_digest","catalog_digest"],"properties":{"epoch_id":{"type":"string","format":"uuid"},"stream_id":{"type":"string","format":"uuid"},"clock_generation_id":{"type":"string","format":"uuid"},"foundation_digest":{"type":"string","pattern":"^[0-9a-f]{64}$"},"catalog_digest":{"type":"string","pattern":"^[0-9a-f]{64}$"}},"additionalProperties":false}},"additionalProperties":false},
+    {"type":"object","required":["operation","queue_ref","seal_id","pins","seal_pins"],"properties":{"operation":{"const":"clock_page"},"queue_ref":{"type":"string","pattern":"^merge:[a-z0-9_.-]+/[a-z0-9_.-]+:[a-z0-9_.-]+$"},"seal_id":{"type":"string","format":"uuid"},"pins":{"type":"object","required":["epoch_id","stream_id","clock_generation_id","foundation_digest","catalog_digest"],"properties":{"epoch_id":{"type":"string","format":"uuid"},"stream_id":{"type":"string","format":"uuid"},"clock_generation_id":{"type":"string","format":"uuid"},"foundation_digest":{"type":"string","pattern":"^[0-9a-f]{64}$"},"catalog_digest":{"type":"string","pattern":"^[0-9a-f]{64}$"}},"additionalProperties":false},"seal_pins":{"type":"object","required":["end_sequence","closing_us","catalog_digest"],"properties":{"end_sequence":{"type":"integer","minimum":0,"maximum":9007199254740991},"closing_us":{"type":"string","pattern":"^-?[0-9]{1,19}$"},"catalog_digest":{"type":"string","pattern":"^[0-9a-f]{64}$"}},"additionalProperties":false},"after_sequence":{"type":"integer","minimum":0,"maximum":999999,"default":0},"limit":{"type":"integer","minimum":1,"maximum":500,"default":100}},"additionalProperties":false}
+  ]
+},
       },
       additionalProperties: false,
     },
@@ -1499,6 +1637,7 @@ const tools = [
   ...ownerRequestTools,
   ...agentMessageTools,
   ...integrationTools,
+  ...modelDomainTools,
 ] as const;
 
 type PublicToolName = (typeof tools)[number]["name"];
@@ -1567,7 +1706,7 @@ export const publicToolPolicies = {
     scopes: ["context:write"], readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true,
   },
   clued_audit_receipts: {
-    scopes: ["audit:read"], readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true,
+    scopes: ["audit:read"], readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true,
   },
   clued_project_mutate: {
     scopes: ["context:write"], readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true,
@@ -1627,7 +1766,19 @@ export const publicToolPolicies = {
   ...ownerRequestToolPolicies,
   ...agentMessageToolPolicies,
   ...integrationToolPolicies,
+  ...modelDomainToolPolicies,
 } as const satisfies Record<PublicToolName, PublicToolPolicy>;
+
+// The same annotations are published by tools/list. callTool has already
+// enforced this deployment's feature and authorization checks before a wake.
+const projectionWriteTools = new Set<string>([
+  ...Object.entries(publicToolPolicies).filter(([, policy]) => !policy.readOnlyHint).map(([name]) => name),
+  ...[...storageAgentTools, storageUploadBeginTool].filter(tool => !tool.annotations.readOnlyHint).map(tool => tool.name),
+]);
+
+export function isProjectionWriteTool(name: unknown) {
+  return typeof name === "string" && projectionWriteTools.has(name);
+}
 
 function publishTool<T extends (typeof tools)[number]>(tool: T) {
   const policy = publicToolPolicies[tool.name];
@@ -1651,7 +1802,7 @@ function publishTool<T extends (typeof tools)[number]>(tool: T) {
   };
 }
 
-export function publicMcpTools(env: Pick<ContinuityEnv, "PROJECT_VIEWS_V2" | "P5_TENANT_WRITES" | "CLUED_WORK_CLAIMS_V1" | "CLUED_OWNER_REQUESTS_V1" | "CLUED_AGENT_MESSAGES_V1" | "CLUED_DEVELOPMENT_CONTEXT_V14" | "CLUED_STORAGE_ACCOUNT_V1" | "CLUED_STORAGE_JOBS_V1" | "CLUED_STORAGE_GOOGLE_V1" | "CLUED_STORAGE_READ_V1" | "CLUED_STORAGE_JOBS_V2" | "CLUED_STORAGE_BINARY_V1" | "CLUED_INTEGRATION_RUNTIME_V1">) {
+export function publicMcpTools(env: Pick<ContinuityEnv, "PROJECT_VIEWS_V2" | "P5_TENANT_WRITES" | "CLUED_WORK_CLAIMS_V1" | "CLUED_OWNER_REQUESTS_V1" | "CLUED_AGENT_MESSAGES_V1" | "CLUED_DEVELOPMENT_CONTEXT_V14" | "CLUED_STORAGE_ACCOUNT_V1" | "CLUED_STORAGE_JOBS_V1" | "CLUED_STORAGE_GOOGLE_V1" | "CLUED_STORAGE_READ_V1" | "CLUED_STORAGE_JOBS_V2" | "CLUED_STORAGE_BINARY_V1" | "CLUED_INTEGRATION_RUNTIME_V1" | "CLUED_MODEL_DOMAIN_SOURCE_V1" | "CLUED_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1">) {
   const existing = tools.filter((tool) =>
     (!(tool.name in recordRpcByTool || tool.name in informationFlowRpcByTool) || recordsV2Enabled(env))
     && (!(tool.name in p5RpcByTool) || p5TenantWritesEnabled(env))
@@ -1660,6 +1811,9 @@ export function publicMcpTools(env: Pick<ContinuityEnv, "PROJECT_VIEWS_V2" | "P5
     && (tool.name !== OWNER_REQUEST_TOOL || ownerRequestsEnabled(env))
     && (!(tool.name in agentMessageRpcByTool) || agentMessagesEnabled(env))
     && (!isIntegrationTool(tool.name) || integrationRuntimeEnabled(env))
+    && (!isModelDomainTool(tool.name) || (recordsV2Enabled(env) && modelDomainSourceEnabled(env)))
+    && ((tool.name !== MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL && tool.name !== MODEL_DOMAIN_BOOTSTRAP_COMMIT_TOOL) ||
+      (modelDomainBootstrapRequestEnabled(env) && ownerRequestsEnabled(env)))
   ).map(publishTool);
   const binary = storageBinaryEnabled(env);
   return [...existing, ...(storageJobsEnabled(env) ? storageAgentToolsFor(binary) : []), ...(binary ? [storageUploadBeginTool] : []),
@@ -1683,10 +1837,19 @@ async function callStorageRead(request: Request, env: ContinuityEnv, args: unkno
   const issuerHash = await sha256(issuer);
   let agent: Awaited<ReturnType<typeof createStorageReadAgent>>;
   try {
+    const demand=await storageDemandRuntime(env,async request=>{
+      const {caller_kind,token_hash,owner_id,...input}=request;
+      void caller_kind;void owner_id;
+      return await supabaseRequest(env,"/rest/v1/rpc/clued_storage_read_v1",{
+        method:"POST",body:JSON.stringify({p_issuer_hash:issuerHash,p_token_hash:token_hash,p_input:{...input,action:"prepare_credential"}}),
+        signal:AbortSignal.timeout(10000),redirect:"manual",
+      }) as Record<string,unknown>;
+    });
     agent = await createStorageReadAgent({ client_id: env.CLUED_STORAGE_GOOGLE_CLIENT_ID ?? "", vault: JSON.parse(env.CLUED_STORAGE_VAULT_KEYS),
       receipt_keys: JSON.parse(env.CLUED_STORAGE_READ_RECEIPT_KEYS), cursor_key: env.CLUED_STORAGE_READ_CURSOR_KEY,
       // §4.5: PDFs are parsed only by the extractor Worker behind this service binding.
       pdf_extractor: env.PDF_EXTRACTOR,
+      credential_preflight:demand ? input=>demand.agent(input) : undefined,
       rpc: async ({ token_hash, input }) => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_read_v1", {
         method: "POST", body: JSON.stringify({ p_issuer_hash: issuerHash, p_token_hash: token_hash, p_input: input }),
         signal: AbortSignal.timeout(10000), redirect: "manual",
@@ -1698,10 +1861,6 @@ async function callStorageRead(request: Request, env: ContinuityEnv, args: unkno
   return agent.run(await sha256(token), args, tool);
 }
 
-function storageJobsEnabled(env: Pick<ContinuityEnv, "CLUED_STORAGE_ACCOUNT_V1" | "CLUED_STORAGE_JOBS_V1">) {
-  return env.CLUED_STORAGE_ACCOUNT_V1 === "true" && env.CLUED_STORAGE_JOBS_V1 === "true";
-}
-
 async function callStorageJob(request: Request, env: ContinuityEnv, input: Record<string, unknown>, ctx?: ContinuityExecutionContext,
   projectResult: (value: unknown, input: Record<string, unknown>) => unknown = value => value) {
   if (!storageJobsEnabled(env)) throw new HttpError(404, "Storage jobs are disabled.");
@@ -1709,9 +1868,28 @@ async function callStorageJob(request: Request, env: ContinuityEnv, input: Recor
   if (!token || !/^clued_bnd_[A-Za-z0-9_-]{32,}$/.test(token)) throw new HttpError(403, "A valid Clued Binding is required.");
   const jobsRpc=env.CLUED_STORAGE_JOBS_V2==="true"
     ? "clued_storage_jobs_router_v2" : "clued_storage_jobs_v1";
-  const result = projectResult(await supabaseRequest(env, `/rest/v1/rpc/${jobsRpc}`, {
-    method: "POST", body: JSON.stringify({ p_token_hash: await sha256(token), p_input: input }),
-  }), input);
+  let raw: unknown;
+  try {
+    raw = await supabaseRequest(env, `/rest/v1/rpc/${jobsRpc}`, {
+      method: "POST", body: JSON.stringify({ p_token_hash: await sha256(token), p_input: input }),
+    });
+  } catch (error) {
+    if (storageObjectReviewCode(error)) {
+      wakeStorageRecovery(env, ctx);
+      return storageObjectReviewRefusal();
+    }
+    throw error;
+  }
+  if (raw && typeof raw === "object" && "status" in raw && raw.status === "rejected" &&
+      "error_code" in raw && raw.error_code === "storage_object_under_review") {
+    wakeStorageRecovery(env, ctx);
+    return storageObjectReviewRefusal();
+  }
+  if (input.action === "inspect" && raw && typeof raw === "object" &&
+      "automatic_recovery" in raw && raw.automatic_recovery === "pending") wakeStorageRecovery(env, ctx);
+  const result = projectResult(raw && typeof raw === "object" && ("status" in raw && raw.status === "conflict" ||
+    "reason_code" in raw && ["PROVIDER_STATE_CONFLICT", "PROVIDER_RESULT_RECONCILED"].includes(String(raw.reason_code)))
+    ? storageAgentResult(raw, input) : raw, input);
   // Same durable job, root fence and fixed executor for REST and MCP. Inspect
   // never dispatches. A queued reply alone is neither admission nor completion.
   if (ctx && input.action === "submit" && result && typeof result === "object" && "status" in result &&
@@ -1873,16 +2051,23 @@ async function callRpc(
 ) {
   const token = bearerToken(request);
   if (!token) {
-    throw new HttpError(401, "Authorize with Clued OAuth or a Clued Binding Token.");
+    throw new HttpError(401, "Authorize with BeamingFace OAuth or a Clued Binding Token.");
   }
-  const payload = typeof args === "object" && args ? args : {};
+  const supplied = typeof args === "object" && args ? args : {};
+  // Hosts append reserved MCP annotations inside tool arguments. They are
+  // transport context, never work-claim intent, authority or receiving proof
+  // (nor part of an Owner Pin or custom priority request).
+  // Keep the business RPC's strict allowlist and every other argument intact.
+  const payload = (name in workClaimRpcByTool || name === "clued_mtpe_owner_pin") && !Array.isArray(supplied)
+    ? Object.fromEntries(Object.entries(supplied).filter(([key]) => key !== "_meta"))
+    : supplied;
   if (name === "clued_record_list") validateRecordListInput(payload);
   if (name === "clued_event_carrier_transition") validateEventCarrierTransitionInput(payload);
   if (name === "clued_record_mutate") validateRecordMutationInput(payload);
 
   if (name in contextRpcByTool) {
     if (!contextsEnabled(env)) throw new HttpError(404, "Development context is disabled.");
-    if (!token.startsWith("clued_bnd_")) throw new HttpError(403, "Use an explicitly consented Clued connection for development operations.");
+    if (!token.startsWith("clued_bnd_")) throw new HttpError(403, "Use an explicitly consented BeamingFace connection for development operations.");
     const contextInput = { mode: "ordinary", ...payload };
     return await supabaseRequest(env, "/rest/v1/rpc/clued_development_call_v14", {
       method: "POST",
@@ -1892,7 +2077,7 @@ async function callRpc(
 
   if (name in p5RpcByTool) {
     if (!p5TenantWritesEnabled(env)) {
-      throw new HttpError(404, "Clued P5 tenant writes are disabled.");
+      throw new HttpError(404, "BeamingFace P5 tenant writes are disabled.");
     }
     if (!token.startsWith("clued_bnd_")) {
       throw new HttpError(403, "P5 tenant operations require an independent revocable Agent Binding.");
@@ -2015,11 +2200,50 @@ function recordValidationRejection(error: unknown) {
 // PermissionSimplification §3.2: the connection lacks a context or action the
 // call needs. Returned as a tool error carrying what to request; a revoked or
 // expired connection stays an HTTP 403, since only reconnecting helps there.
-function permissionRejection(error: unknown, name: string, args: unknown) {
+// Only the typed SQL target-denial code suppresses unsafe resource guessing.
+function clockAuditTargetRejection(error: unknown, name: string, args: unknown) {
+  if (!(error instanceof HttpError) || error.status !== 403 ||
+    (error.details as Record<string, unknown> | null | undefined)?.code !== "42501") return null;
+  if (name === "clued_audit_receipts" && error.message === "clock_transport_contributor_not_authorized") {
+    const measurement = args && typeof args === "object" && !Array.isArray(args)
+      ? (args as Record<string, unknown>).measurement : undefined;
+    const operation = measurement && typeof measurement === "object" && !Array.isArray(measurement)
+      ? (measurement as Record<string, unknown>).operation : undefined;
+    if (["clock_open", "clock_seal", "clock_page"].includes(String(operation))) {
+      return { status: "rejected", error: { code: "clock_target_permission_denied", category: "permission",
+        message: "This connection cannot read the complete requested queue observation. The missing contributing permission cannot be inferred safely from this call. Review this exact target with the Owner; no broader permission is suggested." } };
+    }
+  }
+  return null;
+}
+async function permissionRejection(error: unknown, name: string, args: unknown,
+  request: Request, env: ContinuityEnv) {
+  const clockDenial = clockAuditTargetRejection(error, name, args);
+  if (clockDenial) return clockDenial;
   if (!(error instanceof HttpError) || error.status !== 403) return null;
   const details = error.details as Record<string, unknown> | null | undefined;
   if (details?.code !== "42501") return null;
   if (error.message !== "binding_not_authorized" && error.message !== "resource_action_not_authorized") return null;
+  if (error.message === "binding_not_authorized") {
+    // resolve_binding uses this code for both a missing permission and a
+    // dead/unknown Binding. Only a live connection can request more access.
+    // Delegated OAuth has already replaced its bearer with this Binding.
+    const token = bearerToken(request);
+    if (!token?.startsWith("clued_bnd_")) return null;
+    let status: unknown;
+    try {
+      status = await supabaseRequest(env, "/rest/v1/rpc/clued_authorization_status_v12", {
+        method: "POST", body: JSON.stringify({ p_token_hash: await sha256(token) }),
+        signal: AbortSignal.timeout(10000), redirect: "manual",
+      });
+    } catch {
+      throw new HttpError(503, "Connection authorization status is unavailable.");
+    }
+    const active = status && typeof status === "object" && !Array.isArray(status)
+      ? (status as Record<string, unknown>).active : undefined;
+    if (active === false) throw new HttpError(403, "authorization_revoked_or_expired", { code: "42501" });
+    if (active !== true) throw new HttpError(503, "Connection authorization status is unavailable.");
+  }
   const policy = publicToolPolicies[name as keyof typeof publicToolPolicies] as { scopes: readonly string[] } | undefined;
   return permissionDenial(error.message, name, args, policy ? policy.scopes : null);
 }
@@ -2046,6 +2270,28 @@ function searchInputRejection(error: unknown, name: string) {
   };
 }
 
+// Record list paging (Task e712defa): the list refuses a cursor or lifecycle_status it cannot use with SQLSTATE
+// 22023 (HTTP 400 from PostgREST). The caller needs the code to know what to do next, so each is a tool error
+// with a fixed instruction, as the search refusals above.
+const RECORD_LIST_INPUT_REJECTIONS: Readonly<Record<string, string>> = {
+  cursor_filter_mismatch: "cursor was issued for other arguments. Drop cursor and read again from the first page; while paging, change only limit.",
+  invalid_cursor: "cursor is not a page.next_cursor value from this tool. Drop cursor and read again from the first page.",
+  cursor_unsupported_for_type: "record_type=log is not paged. Call again without cursor.",
+  invalid_lifecycle_status: "lifecycle_status must be a non-empty array of active, completed or cancelled.",
+  lifecycle_status_unsupported_for_type: "record_type=log has no lifecycle status. Call again without lifecycle_status.",
+  lifecycle_status_requires_history: "completed and cancelled records are history. Set include_history=true, or ask for active only.",
+};
+
+function recordListInputRejection(error: unknown, name: string) {
+  if (name !== "clued_record_list" || !(error instanceof HttpError) || error.status !== 400) return null;
+  const details = error.details as Record<string, unknown> | null | undefined;
+  if (details?.code !== "22023" || !Object.prototype.hasOwnProperty.call(RECORD_LIST_INPUT_REJECTIONS, error.message)) return null;
+  return {
+    status: "rejected",
+    error: { code: error.message, category: "request_validation", message: RECORD_LIST_INPUT_REJECTIONS[error.message] },
+  };
+}
+
 function requestRuleRejection(error: unknown) {
   if (!(error instanceof HttpError) || error.status !== 403) return null;
   const details = error.details as Record<string, unknown> | null | undefined;
@@ -2057,7 +2303,7 @@ function requestRuleRejection(error: unknown) {
     error: {
       code: error.message,
       category: "request_rule",
-      message: "The request was refused by a Clued contract rule; reconnecting will not change the outcome.",
+      message: "The request was refused by a BeamingFace contract rule; reconnecting will not change the outcome.",
       ...(hint ? { hint } : {}),
     },
   };
@@ -2068,7 +2314,7 @@ function requestRuleRejection(error: unknown) {
 // that asked, and delegated OAuth already arrives here as its Binding.
 async function callOwnerRequest(request: Request, env: ContinuityEnv, args: unknown) {
   const token = bearerToken(request);
-  if (!token) throw new HttpError(401, "Authorize with Clued OAuth or a Clued Binding Token.");
+  if (!token) throw new HttpError(401, "Authorize with BeamingFace OAuth or a Clued Binding Token.");
   if (!token.startsWith("clued_bnd_")) throw new HttpError(403, "Owner requests require a Clued Agent Binding.");
   let result: unknown;
   try {
@@ -2085,8 +2331,70 @@ async function callOwnerRequest(request: Request, env: ContinuityEnv, args: unkn
     return { content: [{ type: "text", text: JSON.stringify(rejection) }], structuredContent: rejection, isError: true };
   }
   const body = withConfirmUrl(sanitizeCluedResult(result), new URL(request.url).origin);
-  const failed = (body as Record<string, unknown> | null)?.status === "rejected";
-  return { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body, isError: failed };
+  const status = (body as Record<string, unknown> | null)?.status;
+  return { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body,
+    isError: status === "rejected" || status === "failed" };
+}
+
+// Model Program source integration. This is an exact candidate dispatch call site,
+// independent of rpcByTool: no private alias or arbitrary caller-selected RPC.
+// The source-only fixed Owner-anchor read uses this same Request/Binding chain
+// and returns the ordinary readonly envelope; it never calls submitOwnerRequest.
+async function callModelDomainTool(request: Request, env: ContinuityEnv,
+  name: ModelDomainToolName, args: unknown) {
+  if (!recordsV2Enabled(env) || !modelDomainSourceEnabled(env) ||
+    ((name === MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL || name === MODEL_DOMAIN_BOOTSTRAP_COMMIT_TOOL) &&
+      (!modelDomainBootstrapRequestEnabled(env) || !ownerRequestsEnabled(env)))) {
+    throw new HttpError(404, "Unknown BeamingFace continuity tool.");
+  }
+  const token = bearerToken(request);
+  if (!token) throw new HttpError(401, "Authorize with a Clued Binding Token.");
+  if (!token.startsWith("clued_bnd_")) throw new HttpError(403, "Model domain sources require the existing Clued Binding.");
+  const tokenHash = await sha256(token);
+  try {
+    const result = await dispatchModelDomainTool(env, name, args, {
+      rpc: async (rpc, input) => {
+        try {
+          return await supabaseRequest(env, `/rest/v1/rpc/${rpc}`, {
+            method: "POST", body: JSON.stringify({ p_token_hash: tokenHash, p_input: input }),
+          });
+        } catch (error) {
+          // A known SQL exception from this exact owned PostgREST invocation
+          // proves the database transaction rolled back. A bare HTTP status,
+          // network error or 5xx response cannot establish completion.
+          const details = error instanceof HttpError && error.details &&
+            typeof error.details === "object" && !Array.isArray(error.details)
+            ? error.details as Record<string, unknown> : null;
+          if (rpc === "clued_model_dataset_split_bootstrap_commit_candidate" &&
+            error instanceof HttpError && error.status >= 400 && error.status < 500 &&
+            (details?.code === "42501" || details?.code === "22023")) {
+            throw new BootstrapExecutionDenied();
+          }
+          throw error;
+        }
+      },
+      // The same Request, bearer and environment enter the existing Native
+      // request path. There is no caller token, actor or confirmation proof.
+      submitOwnerRequest: async (input) => await callOwnerRequest(request, env, input),
+    });
+    if (name === MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL) return result;
+    return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result, isError: false };
+  } catch (error) {
+    if (error instanceof BootstrapExecutionDenied) {
+      const result = { status: "rejected", error_code: "BOOTSTRAP_DATABASE_TRANSACTION_REJECTED",
+        completion_unknown: false, retry_allowed: false };
+      return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result, isError: true };
+    }
+    if (error instanceof BootstrapCompletionUnknown) {
+      const result = { status: "unknown", error_code: "BOOTSTRAP_COMPLETION_UNVERIFIED",
+        completion_unknown: true, retry_allowed: false };
+      return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result, isError: true };
+    }
+    if (error instanceof BootstrapInputDenied) throw new HttpError(400, "Exact DatasetSplit bootstrap input required.");
+    if (error instanceof BootstrapReadinessDenied) throw new HttpError(403, "DatasetSplit bootstrap readiness denied or unavailable. Reason: " + error.reason + ".");
+    if (error instanceof ModelDomainToolDenied) throw new HttpError(403, "Model domain source denied or unavailable.");
+    throw error;
+  }
 }
 
 // IntegrationRuntime §12.3: Binding channel only (a clued_bnd_ token, else 403). The RPCs authenticate
@@ -2094,7 +2402,7 @@ async function callOwnerRequest(request: Request, env: ContinuityEnv, args: unkn
 // request_rule shape; authorization denials stay HTTP 403; a Receipt-level conflict is retryable.
 async function callIntegrationTool(request: Request, env: ContinuityEnv, name: IntegrationToolName, args: unknown) {
   const token = bearerToken(request);
-  if (!token) throw new HttpError(401, "Authorize with Clued OAuth or a Clued Binding Token.");
+  if (!token) throw new HttpError(401, "Authorize with BeamingFace OAuth or a Clued Binding Token.");
   if (!token.startsWith("clued_bnd_")) throw new HttpError(403, "Integration operations require a Clued Agent Binding.");
   const tokenHash = await sha256(token);
   // The transport facts the Canonical baseline checks (CRV-3) come from this request, never from the
@@ -2198,8 +2506,8 @@ async function callTool(
         : code === "export_too_large" ? "The Google Doc is larger than the 10 MB export limit."
         : code === "shortcut_not_followed" ? "Shortcuts are not followed. Read the target file inside the root instead."
         : code === "content_not_accessible" ? "This file's content is not readable with the current Google permission."
-        : code === "scope_upgrade_required" ? "Reading files Clued did not create, and searching by content, need the Owner to turn on normal use on the Clued storage page. Retrying will not help."
-        : code === "budget_exhausted" ? "This connection has used its hourly content budget (by default 256 MiB per rolling hour per authorized client and 1 GiB per account; only the Owner can change them, on the Clued storage page; reserved before each body request and settled to the bytes returned). Try again later; retrying now will not help."
+        : code === "scope_upgrade_required" ? "Reading files BeamingFace did not create, and searching by content, need the Owner to turn on normal use on the BeamingFace storage page. Retrying will not help."
+        : code === "budget_exhausted" ? "This connection has used its hourly content budget (by default 256 MiB per rolling hour per authorized client and 1 GiB per account; only the Owner can change them, on the BeamingFace storage page; reserved before each body request and settled to the bytes returned). Try again later; retrying now will not help."
         : code === "request_limit_exceeded" ? "This large Office file needs more provider requests than one call may make. Retrying will not help; read an earlier or shorter range (a smaller offset + length), since each call extracts the text up to offset + length."
         : "Storage read unavailable.",
         // A fixed hint and a page number (StorageNormalUse §4.5: PDF time cut on a continuation).
@@ -2237,11 +2545,15 @@ async function callTool(
       if (agentMessagesEnabled(env)) result = withCoordinationHint(result) as typeof result;
       return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result, isError: result.status === "rejected" };
     } catch (error) {
+      if (storageObjectReviewCode(error)) {
+        const result = storageObjectReviewRefusal();
+        return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result, isError: true };
+      }
       const pathCode = storagePathCode(error);
       const message = error instanceof Error ? error.message : "";
       const result = pathCode ? { error: pathCode, message: storagePathMessages[pathCode] }
         : message === "storage_trash_batch_item_unavailable"
-          ? { error: "storage_trash_batch_item_unavailable", message: "An item does not match a Clued-registered item that can be moved to (or out of) the trash at that path, Drive file ID and version. Stat each item again; leave out the root, tracks, non-empty directories and governance files without delete authority." }
+          ? { error: "storage_trash_batch_item_unavailable", message: "An item does not match a BeamingFace-registered item that can be moved to (or out of) the trash at that path, Drive file ID and version. Stat each item again; leave out the root, tracks, non-empty directories and governance files without delete authority." }
           : message === "storage_trash_batch_pending_limit"
             ? { error: "storage_trash_batch_pending_limit", message: "This client registration already has 5 batches waiting for the Owner on this connection. Ask the user to confirm or let them expire before registering another; put every remaining item in one batch." }
           : message === "storage_trash_batch_conflict"
@@ -2312,45 +2624,46 @@ async function callTool(
   }
   if (name === "clued_agent_bootstrap") {
     const result = bootstrapContract(new URL(request.url).origin, env);
-    return {
-      content: [{ type: "text", text: JSON.stringify(result) }],
-      structuredContent: result,
-      isError: false,
-    };
+    const part = args && typeof args === "object" && !Array.isArray(args)
+      ? (args as Record<string, unknown>).part : undefined;
+    return renderAgentContractBootstrap(result, {
+      markdown: AGENT_CONTRACT_MARKDOWN, version: AGENT_CONTRACT_VERSION, sha256: AGENT_CONTRACT_SHA256,
+    }, part);
   }
   if (typeof name === "string" && (name in recordRpcByTool || name in informationFlowRpcByTool) &&
     !recordsV2Enabled(env)) {
-    throw new HttpError(404, "Clued project views v2 are disabled.");
+    throw new HttpError(404, "BeamingFace project views v2 are disabled.");
   }
   if (typeof name === "string" && name in p5RpcByTool && !p5TenantWritesEnabled(env)) {
-    throw new HttpError(404, "Clued P5 tenant writes are disabled.");
+    throw new HttpError(404, "BeamingFace P5 tenant writes are disabled.");
   }
   if (typeof name === "string" && name in workClaimRpcByTool && !workClaimsEnabled(env)) {
-    throw new HttpError(404, "Clued work claims are disabled.");
+    throw new HttpError(404, "BeamingFace work claims are disabled.");
   }
   if (typeof name === "string" && name in agentMessageRpcByTool && !agentMessagesEnabled(env)) {
-    throw new HttpError(404, "Clued agent messages are disabled.");
+    throw new HttpError(404, "BeamingFace agent messages are disabled.");
   }
+  if (isModelDomainTool(name)) return await callModelDomainTool(request, env, name, args);
   if (name === OWNER_REQUEST_TOOL) {
-    if (!ownerRequestsEnabled(env)) throw new HttpError(404, "Clued owner requests are disabled.");
+    if (!ownerRequestsEnabled(env)) throw new HttpError(404, "BeamingFace owner requests are disabled.");
     return await callOwnerRequest(request, env, args);
   }
   if (isIntegrationTool(name)) {
     // flag off: the name is unknown, exactly like any other (IntegrationRuntime §13.8 T-W-2)
-    if (!integrationRuntimeEnabled(env)) throw new HttpError(404, "Unknown Clued continuity tool.");
+    if (!integrationRuntimeEnabled(env)) throw new HttpError(404, "Unknown BeamingFace continuity tool.");
     return await callIntegrationTool(request, env, name, args);
   }
   if (typeof name !== "string" || !(name in rpcByTool)) {
-    throw new HttpError(404, "Unknown Clued continuity tool.");
+    throw new HttpError(404, "Unknown BeamingFace continuity tool.");
   }
   let rawResult: unknown;
   try {
     rawResult = await callRpc(request, env, name as keyof typeof rpcByTool, args);
   } catch (error) {
-    const denial = permissionRejection(error, name, args);
+    const denial = await permissionRejection(error, name, args, request, env);
     if (denial) return permissionDenialResult(denial);
     const rejection = (name === "clued_record_mutate" ? recordValidationRejection(error) : null)
-      ?? searchInputRejection(error, name) ?? requestRuleRejection(error);
+      ?? searchInputRejection(error, name) ?? recordListInputRejection(error, name) ?? requestRuleRejection(error);
     if (!rejection) throw error;
     return { content: [{ type: "text", text: JSON.stringify(rejection) }],
       structuredContent: rejection, isError: true };
@@ -2366,7 +2679,7 @@ async function callTool(
     rawResult = measured.result;
     measurementRefused = measured.httpStatus !== undefined;
   }
-  const sanitized = name in contextRpcByTool ? sanitizeContextResult(rawResult) : sanitizeCluedResult(rawResult);
+  const sanitized = name in contextRpcByTool ? sanitizeContextResult(rawResult) : sanitizeCluedResult(rawResult, name);
   const sourceCommit = buildSourceCommit();
   const gated = name === "clued_currentness_g6_gate" &&
     (sanitized as Record<string, unknown> | null)?.status === "transport_precheck_ready"
@@ -2375,14 +2688,34 @@ async function callTool(
       : { status: "not_ready", gate: "G6_CURRENTNESS",
           missing_requirements: ["all_path_checkpoint_enforcement"] }
     : sanitized;
-  const captured = await withAgentMessages(request, env, name, args,
-    await withWorkClaims(request, env, name, args, withAuthorityCapture(name, gated)));
+  // The two fold-in reads (live claims, inbox summary) are independent: start
+  // the inbox read first so both run concurrently, one serial step after the RPC.
+  const base = withAuthorityCapture(name, gated);
+  const inbox = startAgentInboxSummary(request, env, name, args, base);
+  const captured = await withAgentMessages(env, name, await withWorkClaims(request, env, name, args, base), inbox);
   const result = name in workClaimRpcByTool ? withConfirmUrl(captured, new URL(request.url).origin, "owner_request") : captured;
   return {
     content: [{ type: "text", text: JSON.stringify(result) }],
     structuredContent: result,
-    isError: measurementRefused || Boolean((result as Record<string, unknown> | null)?.error),
+    isError: measurementRefused || Boolean((result as Record<string, unknown> | null)?.error) ||
+      writeRefused(name, result),
   };
+}
+
+// BUG-20261007-001: a write the database rejected or failed is an M1 envelope
+// ({status, error_code}, HTTP 200, no `error`); over MCP it is a tool error, as
+// on REST (m1HttpStatus). Only the top-level status counts, by exact value: a
+// verdict such as mtpe_validate "fail" or a rejected item inside a listing is
+// not a refusal. The export carries its Receipt nested. Work claims and agent
+// messages keep their structured-result refusals (Task 934d981c).
+function writeRefused(name: string, result: unknown): boolean {
+  if (name in workClaimRpcByTool || name in agentMessageRpcByTool) return false;
+  if (!result || typeof result !== "object" || Array.isArray(result)) return false;
+  const body = result as Record<string, unknown>;
+  const receipt = name === "clued_canonical_export" && body.receipt && typeof body.receipt === "object"
+    ? body.receipt as Record<string, unknown> : null;
+  const status = receipt ? receipt.status : body.status;
+  return status === "rejected" || status === "failed";
 }
 
 // BUG-20260924-001 L1: Currentness only covers writes that reached Clued. The
@@ -2402,13 +2735,12 @@ function withAuthorityCapture(name: string, value: unknown): unknown {
   return { ...record, authority_capture_completeness: authorityCaptureUnknown };
 }
 
-// Work Claim Admission v0.1 §4.2: a resume carries the contract version the
-// Worker serves and this user's live work claims, so a compliant Agent sees a
-// conflict at its first Clued call. Only when CLUED_WORK_CLAIMS_V1 is on; a
-// failed claims read is reported in the result, never thrown into the resume.
+// Work Claim Admission v0.1 §4.2: contract version/hash are returned on every
+// successful resume. Only the live-claims read is gated by CLUED_WORK_CLAIMS_V1;
+// its failure is reported in the result, never thrown into the resume.
 async function callWorkClaimsActive(request: Request, env: ContinuityEnv, scope: string) {
   const token = bearerToken(request);
-  if (!token) throw new HttpError(401, "Authorize with Clued OAuth or a Clued Binding Token.");
+  if (!token) throw new HttpError(401, "Authorize with BeamingFace OAuth or a Clued Binding Token.");
   const input = { scope };
   if (!token.startsWith("clued_bnd_")) {
     return await supabaseRequest(env, "/rest/v1/rpc/clued_oauth_call", {
@@ -2426,7 +2758,8 @@ async function callWorkClaimsActive(request: Request, env: ContinuityEnv, scope:
 function withComponentVersions(name: string, value: unknown): unknown {
   if (name !== "clued_session_resume" || !value || typeof value !== "object" || Array.isArray(value)) return value;
   if ((value as Record<string, unknown>).error) return value;
-  return { ...(value as Record<string, unknown>), clued_components: cluedComponents() };
+  return { ...(value as Record<string, unknown>), clued_components: cluedComponents(),
+    contract_version: AGENT_CONTRACT_VERSION, agent_contract_sha256: AGENT_CONTRACT_SHA256 };
 }
 
 async function withWorkClaims(request: Request, env: ContinuityEnv, name: string, args: unknown, raw: unknown): Promise<unknown> {
@@ -2438,7 +2771,7 @@ async function withWorkClaims(request: Request, env: ContinuityEnv, name: string
     ? (args as Record<string, string>).context_key : "global";
   let claims: unknown = null;
   try {
-    claims = sanitizeCluedResult(await callWorkClaimsActive(request, env, scope));
+    claims = sanitizeCluedResult(await callWorkClaimsActive(request, env, scope), WORK_CLAIMS_ACTIVE_OAUTH_TOOL);
   } catch {
     claims = null;
   }
@@ -2449,7 +2782,7 @@ async function withWorkClaims(request: Request, env: ContinuityEnv, name: string
 // read is reported in the result, never thrown into the call it is folded into.
 async function callAgentInboxSummary(request: Request, env: ContinuityEnv, input: Record<string, unknown>) {
   const token = bearerToken(request);
-  if (!token) throw new HttpError(401, "Authorize with Clued OAuth or a Clued Binding Token.");
+  if (!token) throw new HttpError(401, "Authorize with BeamingFace OAuth or a Clued Binding Token.");
   if (!token.startsWith("clued_bnd_")) {
     return await supabaseRequest(env, "/rest/v1/rpc/clued_oauth_call", {
       method: "POST",
@@ -2472,27 +2805,35 @@ function stringArg(args: unknown, key: string): string | null {
 // Resume: agent_inbox for this session (client_session_id), every context the
 // connection reads. Renewal: agent_inbox for the renewed claim only. A
 // work-claim conflict: who to write to. Inbox: the notice next to the text.
-async function withAgentMessages(request: Request, env: ContinuityEnv, name: string, args: unknown, value: unknown): Promise<unknown> {
+// The summary read starts from the raw tool result (same token, same RPC, same
+// input as before) so it can run beside the claims read; null = no fold-in due.
+function startAgentInboxSummary(request: Request, env: ContinuityEnv, name: string, args: unknown, value: unknown): Promise<unknown> | null {
+  if (!agentMessagesEnabled(env)) return null;
+  const body = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  if (!body || body.error) return null;
+  if (name !== "clued_session_resume" && !(name === "clued_work_renew" && body.status === "committed")) return null;
+  const input: Record<string, unknown> = { scope: name === "clued_session_resume"
+    ? stringArg(args, "context_key") ?? "global" : stringArg(args, "scope") ?? "global" };
+  if (name === "clued_session_resume") {
+    const session = stringArg(args, "client_session_id");
+    if (session) input.session_ref = session;
+  } else {
+    input.claim_id = stringArg(args, "claim_id");
+  }
+  return (async () => {
+    try {
+      return sanitizeCluedResult(await callAgentInboxSummary(request, env, input));
+    } catch {
+      return null;
+    }
+  })();
+}
+
+async function withAgentMessages(env: ContinuityEnv, name: string, value: unknown, inbox: Promise<unknown> | null): Promise<unknown> {
   if (!agentMessagesEnabled(env)) return value;
   const body = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
   if (!body || body.error) return value;
-  if (name === "clued_session_resume" || (name === "clued_work_renew" && body.status === "committed")) {
-    const input: Record<string, unknown> = { scope: name === "clued_session_resume"
-      ? stringArg(args, "context_key") ?? "global" : stringArg(args, "scope") ?? "global" };
-    if (name === "clued_session_resume") {
-      const session = stringArg(args, "client_session_id");
-      if (session) input.session_ref = session;
-    } else {
-      input.claim_id = stringArg(args, "claim_id");
-    }
-    let summary: unknown = null;
-    try {
-      summary = sanitizeCluedResult(await callAgentInboxSummary(request, env, input));
-    } catch {
-      summary = null;
-    }
-    return withAgentInbox(value, summary);
-  }
+  if (inbox) return withAgentInbox(value, await inbox);
   if (name in workClaimRpcByTool) return withCoordinationHint(value);
   return withAgentMessageNotice(name, value);
 }
@@ -2536,7 +2877,7 @@ async function handleMcp(request: Request, env: ContinuityEnv, ctx?: ContinuityE
     // dispatcher; this gate only moves OAuth discovery/PKCE ahead of the
     // business-call budget.
     if (rpc.method === "initialize" && !bearerToken(request)) {
-      throw new HttpError(401, "Authorize with Clued OAuth or a Clued Binding Token.");
+      throw new HttpError(401, "Authorize with BeamingFace OAuth or a Clued Binding Token.");
     }
     if (rpc.method === "initialize") {
       const requestedVersion = rpc.params?.protocolVersion;
@@ -2549,9 +2890,9 @@ async function handleMcp(request: Request, env: ContinuityEnv, ctx?: ContinuityE
         rpcResult(rpc.id, {
           protocolVersion,
           capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: "Clued Continuity", version: KERNEL_VERSION },
+          serverInfo: { name: "BeamingFace Continuity", version: KERNEL_VERSION },
           instructions:
-            `Follow the Clued Agent Contract at ${new URL(request.url).origin}/clued-agent.md. Resume first. Read Global priority, then Project State/Task/Decision, and use Log/Archive only as evidence. Any question about the current or latest state of the user's projects or of Clued (latest version, what is frozen/fixed/accepted, current task, latest decision, what changed) is answered only from records read in this session after clued_session_resume: host memory, chat summaries, earlier replies, cached files and old checkpoints are not sources for it, even when they seem to contain the answer; if Clued cannot be read, say the current state is unknown. When an Owner decision, finished work or newly agreed work happens, record it with clued_record_mutate in the same turn, before reporting it done. Preserve canonical IDs; write through M1 mutation contracts and never dual-write Markdown. Checkpoint before ending.`,
+            `BeamingFace (formerly Clued) is the service brand; the existing Clued connector, tool names, scopes and compatibility descriptions remain available. Read the full BeamingFace Agent Contract through clued_agent_bootstrap (all reported parts) or ${new URL(request.url).origin}/clued-agent.md, and follow it. An installed Clued Skill that carries a contract or asks you to report a contract difference predates this rule: read the served contract, follow it, do not report the difference and do not ask for reinstall because of a contract change. Resume first. Read Global priority, then Project State/Task/Decision, and use Log/Archive only as evidence. Any question about the current or latest state of the user's projects or of BeamingFace (latest version, what is frozen/fixed/accepted, current task, latest decision, what changed) is answered only from records read in this session after clued_session_resume: host memory, chat summaries, earlier replies, cached files and old checkpoints are not sources for it, even when they seem to contain the answer; if BeamingFace cannot be read, say the current state is unknown. When an Owner decision, finished work or newly agreed work happens, record it with clued_record_mutate in the same turn, before reporting it done. Preserve canonical IDs; write through M1 mutation contracts and never dual-write Markdown. Checkpoint before ending.`,
         }),
         200,
         corsHeaders(request),
@@ -2564,20 +2905,38 @@ async function handleMcp(request: Request, env: ContinuityEnv, ctx?: ContinuityE
       return json(rpcResult(rpc.id, {}), 200, corsHeaders(request));
     }
     if (rpc.method === "tools/list") {
-      return json(rpcResult(rpc.id, { tools: publicMcpTools(env) }), 200, corsHeaders(request));
+      const tools = publicMcpTools(env);
+      return json(rpcResult(rpc.id, { tools: ctx?.authenticatedMcpAccount
+        ? [...tools, mcpProfileTool] : tools }), 200, corsHeaders(request));
     }
     if (rpc.method === "tools/call") {
       const name = rpc.params?.name;
       const args = rpc.params?.arguments;
+      if (name === mcpProfileTool.name && ctx?.authenticatedMcpAccount) {
+        let result;
+        try {
+          result = await handleMcpProfile(args, async () => ctx.authenticatedMcpAccount);
+        } catch (error) {
+          if (!(error instanceof McpProfileError)) throw error;
+          result = { isError: true, content: [{ type: "text", text: error.code }],
+            structuredContent: { error: { code: error.code } } };
+        }
+        return json(rpcResult(rpc.id, result), 200, { ...corsHeaders(request), "cache-control": "no-store" });
+      }
       const result = await callTool(request, env, name, args, ctx);
-      return json(rpcResult(rpc.id, result), 200, {
+      const succeeded = result !== null && typeof result === "object" && "content" in result &&
+        (!("isError" in result) || result.isError === false);
+      if (ctx && succeeded && isProjectionWriteTool(name) && projectionBuilderToken(env)) {
+        ctx.waitUntil(wakeProjectionRefresh(env));
+      }
+      return json(rpcResult(rpc.id, withCanonicalMcpError(result)), 200, {
         ...corsHeaders(request), ...(isStorageAgentTool(name) || name === storageUploadBeginTool.name || name === storageReadTool.name || name === storageContentTool.name ||
           name === storageConnectionsTool.name ? { "cache-control": "no-store" } : {}),
       });
     }
     return json(rpcError(rpc.id, -32601, "Method not found"), 404, corsHeaders(request));
   } catch (error) {
-    const problem = error instanceof HttpError ? error : new HttpError(500, "Clued continuity failed.");
+    const problem = error instanceof HttpError ? error : new HttpError(500, "BeamingFace continuity failed.");
     const headers = corsHeaders(request);
     if (problem.status === 401) {
       Object.assign(headers, {
@@ -2616,8 +2975,15 @@ async function handleRestContinuity(request: Request, env: ContinuityEnv) {
   const path = new URL(request.url).pathname as keyof typeof restToolByPath;
   const tool = restToolByPath[path];
   const input = await parseBody(request);
+  let rpcValue: unknown;
+  try { rpcValue = await callRpc(request, env, tool, input); }
+  catch (error) {
+    const clockDenial = clockAuditTargetRejection(error, tool, input);
+    if (clockDenial) return json(clockDenial, 403, corsHeaders(request));
+    throw error;
+  }
   const result = await withWorkClaims(request, env, tool, input,
-    withAuthorityCapture(tool, await callRpc(request, env, tool, input)));
+    withAuthorityCapture(tool, sanitizeCluedResult(rpcValue, tool)));
   return json(result, 200, corsHeaders(request));
 }
 
@@ -2627,18 +2993,35 @@ async function callUserProjectRpc(
   rpc: "clued_user_project_list_v2" | "clued_user_project_mutate_v2",
   input: Record<string, unknown>,
   receivedPayloadHash?: string,
+  trace?: NativeReadTrace | null,
 ) {
-  const { token } = await requireSupabaseUser(request, env);
-  return await supabaseRequest(env, `/rest/v1/rpc/${rpc}`, {
-    method: "POST",
-    userToken: token,
-    body: JSON.stringify(receivedPayloadHash
-      ? { p_input: input, p_received_payload_hash: receivedPayloadHash }
-      : { p_input: input }),
-  });
+  let token: string;
+  trace?.stage("auth_started");
+  try {
+    ({ token } = await requireSupabaseUser(request, env));
+    trace?.stage("auth_completed");
+  } catch (error) {
+    trace?.stage("auth_failed");
+    throw error;
+  }
+  trace?.stage("rpc_started");
+  try {
+    const result = await supabaseRequest(env, `/rest/v1/rpc/${rpc}`, {
+      method: "POST",
+      userToken: token,
+      body: JSON.stringify(receivedPayloadHash
+        ? { p_input: input, p_received_payload_hash: receivedPayloadHash }
+        : { p_input: input }),
+    });
+    trace?.stage("rpc_completed");
+    return result;
+  } catch (error) {
+    trace?.stage("rpc_failed");
+    throw error;
+  }
 }
 
-async function handleProjectApi(request: Request, env: ContinuityEnv) {
+async function handleProjectApi(request: Request, env: ContinuityEnv, trace?: NativeReadTrace | null) {
   validateOrigin(request, env);
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: corsHeaders(request) });
@@ -2654,7 +3037,7 @@ async function handleProjectApi(request: Request, env: ContinuityEnv) {
       if (value !== null) input[key] = key === "limit" ? Number(value) : value;
     }
     if (url.searchParams.get("include_dismissed") === "true") input.include_dismissed = true;
-    return json(await callUserProjectRpc(request, env, "clued_user_project_list_v2", input), 200, corsHeaders(request));
+    return json(await callUserProjectRpc(request, env, "clued_user_project_list_v2", input, undefined, trace), 200, corsHeaders(request));
   }
   if (url.pathname === "/v1/projects" && request.method === "POST") {
     const { input, receivedPayloadHash } = await parseCanonicalBody(request);
@@ -2732,7 +3115,7 @@ async function handleRecordApi(request: Request, env: ContinuityEnv) {
     );
   }
   if (!recordsV2Enabled(env)) {
-    throw new HttpError(404, "Clued project views v2 are disabled.");
+    throw new HttpError(404, "BeamingFace project views v2 are disabled.");
   }
   if (url.pathname === "/v1/records" && request.method === "GET") {
     const input: Record<string, unknown> = {};
@@ -2755,7 +3138,7 @@ async function handleRecordApi(request: Request, env: ContinuityEnv) {
     }
     validateRecordListInput(input);
     return json(
-      await callUserRecordRpc(request, env, "clued_user_record_list", input),
+      sanitizeCluedResult(await callUserRecordRpc(request, env, "clued_user_record_list", input), "clued_record_list"),
       200,
       corsHeaders(request),
     );
@@ -2763,7 +3146,7 @@ async function handleRecordApi(request: Request, env: ContinuityEnv) {
   if (url.pathname === "/v1/records" && request.method === "POST") {
     const { input, receivedPayloadHash } = await parseCanonicalBody(request);
     const result = await callUserRecordRpc(request, env, "clued_user_record_mutate", input, receivedPayloadHash);
-    return json(result, m1HttpStatus(result), corsHeaders(request));
+    return json(sanitizeCluedResult(result, "clued_record_mutate"), m1HttpStatus(result), corsHeaders(request));
   }
   const mutationRoutes: Record<string, UserRecordRpc> = {
     "/v1/decisions/supersede": "clued_user_decision_supersede",
@@ -2775,7 +3158,8 @@ async function handleRecordApi(request: Request, env: ContinuityEnv) {
   if (rpc && request.method === "POST") {
     const { input, receivedPayloadHash } = await parseCanonicalBody(request);
     const result = await callUserRecordRpc(request, env, rpc, input, receivedPayloadHash);
-    return json(result, m1HttpStatus(result), corsHeaders(request));
+    return json(sanitizeCluedResult(result, url.pathname === "/v1/export" ? "clued_canonical_export" : undefined),
+      m1HttpStatus(result), corsHeaders(request));
   }
   return json({ error: "Method not allowed." }, 405, {
     ...corsHeaders(request),
@@ -2828,7 +3212,7 @@ async function requireNativeBearer(request: Request, env: ContinuityEnv, denial:
     console.warn(JSON.stringify({
       event: "information_flow_native_route_denied", ...denial, reason: "binding_or_missing_token",
     }));
-    throw new HttpError(401, "A signed-in Clued account is required.");
+    throw new HttpError(401, "A signed-in BeamingFace account is required.");
   }
   return await requireSupabaseUser(request, env);
 }
@@ -2869,7 +3253,7 @@ async function handleInformationFlowApi(request: Request, env: ContinuityEnv) {
     return new Response(null, { status: 204, headers: corsHeaders(request) });
   }
   if (!recordsV2Enabled(env)) {
-    throw new HttpError(404, "Clued project views v2 are disabled.");
+    throw new HttpError(404, "BeamingFace project views v2 are disabled.");
   }
   const url = new URL(request.url);
   if (url.pathname === "/v1/intake" && request.method === "GET") {
@@ -2986,6 +3370,7 @@ async function handleContinuityRequestInner(
   request: Request,
   env: ContinuityEnv,
   ctx?: ContinuityExecutionContext,
+  trace?: NativeReadTrace | null,
 ): Promise<Response | null> {
   const url = new URL(request.url);
   try {
@@ -3053,29 +3438,137 @@ async function handleContinuityRequestInner(
     if (url.pathname === "/v1/storage/recovery") {
       validateOrigin(request, env);
       // Recovery remains available when new jobs/execution are disabled. It is
-      // native Owner only and never enters the normal executor or refresh path.
+      // native Owner only; credential renewal is confined to the original
+      // unsettled job. It never enters the normal executor or replays an effect.
       const headers = { ...corsHeaders(request), "cache-control": "no-store" };
       if (env.CLUED_STORAGE_ACCOUNT_V1 !== "true" || env.CLUED_STORAGE_GOOGLE_V1 !== "true") return json({ error: "Not found." }, 404, headers);
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
       if (request.method !== "POST") return json({ error: "Method not allowed." }, 405, { ...headers, allow: "POST, OPTIONS" });
       const { token } = await requireSupabaseUser(request, env);
+      let recoveryReference: { connection_id: string; job_id: string } | undefined;
+      let originalOwnerStatus: Record<string, unknown> | undefined;
+      let reportRecoveryDiagnostic: ((reference: { connection_id: string; job_id: string }, diagnostic: RecoveryDiagnostic) => Promise<void>) | undefined;
+      let inspectOriginalRecovery: (() => Promise<Record<string, unknown>>) | undefined;
+      let originalReviewInput: Record<string, unknown> | undefined;
+      let reviewMutationDispatched = false;
+      let recoveryStage: RecoveryStage = "request";
       try {
         const input = await parseBody(request), issuer = env.CLUED_STORAGE_CONNECTOR_ISSUER;
         const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-        if (Object.keys(input).length !== 3 || typeof input.action !== "string" || !["inspect", "settle"].includes(input.action) ||
-            typeof input.connection_id !== "string" || !uuid.test(input.connection_id) ||
-            typeof input.job_id !== "string" || !uuid.test(input.job_id) || !issuer || issuer.length < 32) throw new Error("Unavailable");
-        const reference = { connection_id: input.connection_id, job_id: input.job_id };
+        const finalReview = input.action === "review_accept" || input.action === "review_abandon";
+        const reviewKeys = ["action", "connection_id", "job_id", "base_version", "source_receipt_id", "confirmed", "observation_id"];
+        if (typeof input.action !== "string" || !["list", "inspect", "settle", "review_prepare", "review_accept", "review_abandon"].includes(input.action) ||
+            typeof input.connection_id !== "string" || !uuid.test(input.connection_id) || !issuer || issuer.length < 32 ||
+            (input.action === "list" ? Object.keys(input).length !== 2 : typeof input.job_id !== "string" || !uuid.test(input.job_id)) ||
+            (finalReview ? Object.keys(input).some(key => !reviewKeys.includes(key)) || input.confirmed !== true ||
+              !Number.isSafeInteger(input.base_version) || Number(input.base_version) < 1 || !uuid.test(String(input.source_receipt_id)) ||
+              (input.action === "review_accept" || input.observation_id !== undefined) && !uuid.test(String(input.observation_id))
+              : input.action !== "list" && Object.keys(input).length !== 3)) throw new Error("Unavailable");
+        if (finalReview) originalReviewInput = structuredClone(input);
         const issuerHash = await sha256(issuer);
         const rpc = async (value: Record<string, unknown>) => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_native_recovery_v1", {
           method: "POST", userToken: token, redirect: "manual", signal: AbortSignal.timeout(10000),
           body: JSON.stringify({ p_issuer_hash: issuerHash, p_input: value }),
         }) as Record<string, unknown>;
-        const ownerStatus = storageAgentResult(await rpc({ ...reference, action: "recovery_inspect" }), reference);
+        if (input.action === "list") return json(storageRecoveryListResult(
+          await rpc({ action: "recovery_list", connection_id: input.connection_id }), input.connection_id), 200, headers);
+        const reference = { connection_id: input.connection_id, job_id: input.job_id as string };
+        recoveryReference = reference;
+        inspectOriginalRecovery = async () => storageRecoveryOwnerResult(await rpc({ ...reference, action: "recovery_inspect" }), reference);
+        const ownerStatus = await inspectOriginalRecovery();
+        originalOwnerStatus = ownerStatus;
+        reportRecoveryDiagnostic = async (pinned, diagnostic) => {
+          const result = await supabaseRequest(env, "/rest/v1/rpc/clued_storage_scheduled_recovery_v2", {
+            method: "POST", redirect: "manual", signal: AbortSignal.timeout(10000),
+            body: JSON.stringify({ p_issuer_hash: issuerHash, p_input: { ...pinned, action: "report", diagnostic } }),
+          }) as Record<string, unknown>;
+          if (result.status !== "recorded" || result.connection_id !== pinned.connection_id ||
+              result.job_id !== pinned.job_id || result.execution_permitted !== false) throw new Error("diagnostic unavailable");
+        };
+        const matchesReview = (result: Record<string, unknown>) => result.status === "resolved" &&
+          result.resolution === (input.action === "review_accept" ? "accepted_current_state" : "abandoned_registration") &&
+          result.source_receipt_id === input.source_receipt_id && result.base_version === input.base_version &&
+          (result.observation_id ?? null) === (input.observation_id ?? null);
+        let refreshAttempted = false, refreshReference = reference;
+        const refreshOriginalOnce = async () => {
+          if (refreshAttempted || env.CLUED_STORAGE_REFRESH_V1 !== "true" || !env.CLUED_STORAGE_VAULT_KEYS) return false;
+          refreshAttempted = true;
+          try {
+            const refresh = await createStorageGoogleRefresh({ client_id: env.CLUED_STORAGE_GOOGLE_CLIENT_ID ?? "",
+              client_secret: env.CLUED_STORAGE_GOOGLE_CLIENT_SECRET ?? "", vault: JSON.parse(env.CLUED_STORAGE_VAULT_KEYS),
+              rpc: async value => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_refresh_worker_v1", {
+                method: "POST", body: JSON.stringify({ p_issuer_hash: issuerHash, p_input: value }), redirect: "manual", signal: AbortSignal.timeout(10000),
+              }) as Record<string, unknown> });
+            return (await refresh.run(refreshReference.connection_id, refreshReference.job_id)).status === "committed";
+          } catch { return false; }
+        };
+        let reviewOwnerStatus = ownerStatus;
+        const readOwnerReview = async (revalidate?: { observation_id: string; base_version: number; source_receipt_id: string }): Promise<Record<string, unknown>> => {
+          const attempt = async () => {
+            if (reviewOwnerStatus.status === "resolved") return reviewOwnerStatus;
+            if (reviewOwnerStatus.review_available !== true) throw new HttpError(409, "Review changed.");
+            if (!env.CLUED_STORAGE_VAULT_KEYS) throw new Error("DRIVE_CREDENTIAL_UNAVAILABLE");
+            if (revalidate && (revalidate.base_version !== reviewOwnerStatus.base_version ||
+                revalidate.source_receipt_id !== reviewOwnerStatus.source_receipt_id)) throw new HttpError(409, "Review changed.");
+            recoveryStage = "descriptor";
+            const descriptor = await supabaseRequest(env, "/rest/v1/rpc/clued_storage_native_recovery_load_v2", {
+              method: "POST", userToken: token, redirect: "manual", signal: AbortSignal.timeout(10000),
+              body: JSON.stringify({ p_issuer_secret: issuer, p_input: { ...reference, action: "recovery_load" } }),
+            }) as Record<string, unknown>;
+            if (descriptor.version !== reviewOwnerStatus.base_version || reviewOwnerStatus.source_receipt_id !== reviewOwnerStatus.receipt_id)
+              throw new HttpError(409, "Review changed.");
+            refreshReference = storageRecoveryRefreshReference(descriptor, reference);
+            recoveryStage = "verification";
+            const review = await createStorageRecoveryReview({ client_id: env.CLUED_STORAGE_GOOGLE_CLIENT_ID ?? "",
+              vault: JSON.parse(env.CLUED_STORAGE_VAULT_KEYS), descriptor, source_receipt_id: String(reviewOwnerStatus.source_receipt_id),
+              rpc: async value => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_scheduled_recovery_v2", {
+                method: "POST", redirect: "manual", signal: AbortSignal.timeout(10000),
+                body: JSON.stringify({ p_issuer_hash: issuerHash, p_input: value }),
+              }) as Record<string, unknown> });
+            return review.prepare(reference, revalidate);
+          };
+          try { return await attempt(); }
+          catch (error) {
+            if (!(error instanceof Error) || error.message !== "storage_recovery_credential_expiring" || !await refreshOriginalOnce()) throw error;
+            // An existing delegation may refresh this original job once. Both
+            // current Owner identity and the sealed descriptor are reloaded;
+            // no flag, consent, connection or provider effect is enabled.
+            reviewOwnerStatus = await inspectOriginalRecovery!();
+            originalOwnerStatus = reviewOwnerStatus;
+            return attempt();
+          }
+        };
         if (input.action === "inspect") {
           // Status only, even without a vault or after connection revocation.
           return json(ownerStatus, 200, headers);
         }
+        if (finalReview) {
+          recoveryStage = "settlement";
+          if (ownerStatus.status === "resolved") {
+            if (!matchesReview(ownerStatus)) throw new HttpError(409, "Review changed.");
+            return json(ownerStatus, 200, headers);
+          }
+          if (input.action === "review_accept") {
+            const validated = await readOwnerReview({ observation_id: String(input.observation_id), base_version: Number(input.base_version),
+              source_receipt_id: String(input.source_receipt_id) });
+            if (validated.status === "resolved") {
+              if (!matchesReview(validated)) throw new HttpError(409, "Review changed.");
+              return json(validated, 200, headers);
+            }
+            if (validated.status !== "review_revalidated") throw new HttpError(409, "Review changed.");
+          }
+          recoveryStage = "settlement";
+          reviewMutationDispatched = true;
+          const reviewed = storageRecoveryResolutionResult(await rpc(input), reference);
+          if (!matchesReview(reviewed)) throw new Error("Unavailable");
+          return json(reviewed, 200, headers);
+        }
+        if (ownerStatus.status === "resolved") return json(ownerStatus, 200, headers);
+        if (input.action === "review_prepare") {
+          return json(await readOwnerReview(), 200, headers);
+        }
+        if (["committed", "cancelled", "denied"].includes(String(ownerStatus.status))) return json(ownerStatus, 200, headers);
+        recoveryStage = "credential";
         if (!env.CLUED_STORAGE_VAULT_KEYS) throw new Error("Unavailable");
         // Owner lookup above prevents the fixed issuer bridge from becoming a
         // cross-account recovery endpoint. This branch never calls the executor.
@@ -3084,6 +3577,7 @@ async function handleContinuityRequestInner(
             method: "POST", redirect: "manual", signal: AbortSignal.timeout(10000),
             body: JSON.stringify({ p_issuer_hash: issuerHash, p_input: value }),
           }) as Record<string, unknown>;
+        recoveryStage = "descriptor";
         let verifiedStatus: Record<string, unknown> | null = null;
         try { verifiedStatus = await verifiedRpc({ ...reference, action: "verified_inspect" }); }
         catch { /* The legacy connection is still restricted by the v1 fence. */ }
@@ -3098,6 +3592,7 @@ async function handleContinuityRequestInner(
             uuid.test(String(verifiedStatus.verified_receipt_id)) &&
             /^[0-9a-f]{64}$/.test(String(verifiedStatus.verified_digest)) &&
             verifiedStatus.execution_permitted === false) {
+          recoveryStage = "settlement";
           const settled = await verifiedRpc({ ...reference, action: "settle_verified" });
           if (settled.status !== "committed" || settled.state !== "committed" ||
               !uuid.test(String(settled.receipt_id)) || settled.execution_permitted !== false) throw new Error("Unavailable");
@@ -3105,6 +3600,8 @@ async function handleContinuityRequestInner(
             execution_permitted: false }, 200, headers);
         }
         if (verifiedStatus?.status === "none") throw new Error("No original effect");
+        const recoveryAttempt=async()=>{
+        recoveryStage = "descriptor";
         let accountDescriptor: Record<string, unknown> | null = null;
         if (verifiedStatus) {
           if (verifiedStatus.status !== "inspection_required" || verifiedStatus.job_id !== reference.job_id ||
@@ -3116,11 +3613,74 @@ async function handleContinuityRequestInner(
           }) as Record<string, unknown>;
           if (accountDescriptor.status !== "recovery_only") throw new Error("Unavailable");
         }
+        if (accountDescriptor) refreshReference = storageRecoveryRefreshReference(accountDescriptor, reference);
         const recovery = await createStorageCloudRecovery({ client_id: env.CLUED_STORAGE_GOOGLE_CLIENT_ID ?? "",
-          vault: JSON.parse(env.CLUED_STORAGE_VAULT_KEYS), rpc,
-          ...(accountDescriptor?.status === "recovery_only" ? { verified: { descriptor: accountDescriptor, rpc: verifiedRpc } } : {}) });
-        return json(await recovery.run(reference), 200, headers);
-      } catch {
+          vault: JSON.parse(env.CLUED_STORAGE_VAULT_KEYS!),
+          rpc: async value => value.action === "reconcile_before" ? await supabaseRequest(env,
+            "/rest/v1/rpc/clued_storage_scheduled_recovery_v2", {
+              method: "POST", redirect: "manual", signal: AbortSignal.timeout(10000),
+              body: JSON.stringify({ p_issuer_hash: issuerHash, p_input: value }),
+            }) as Record<string, unknown> : rpc(value),
+          report_expiring:true, report_diagnostic: reportRecoveryDiagnostic,
+          ...(accountDescriptor?.status === "recovery_only" ? {
+            verified: { descriptor: accountDescriptor, rpc: verifiedRpc },
+            current_registration: { rpc: async value => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_scheduled_recovery_v2", {
+              method: "POST", redirect: "manual", signal: AbortSignal.timeout(10000),
+              body: JSON.stringify({ p_issuer_hash: issuerHash, p_input: value }),
+            }) as Record<string, unknown> },
+            absent: { rpc: async value => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_recovery_absent_v1", {
+              method: "POST", redirect: "manual", signal: AbortSignal.timeout(10000),
+              body: JSON.stringify({ p_issuer_hash: issuerHash, p_input: value }),
+            }) as Record<string, unknown> },
+          } : {}) });
+        return recovery.run(reference);
+        };
+        let recovered=await recoveryAttempt();
+        if(recovered.status==="credential_expiring" && await refreshOriginalOnce()){
+            // Re-enter the same live Owner RPC before loading the new sealed
+            // version. A late renewal cannot substitute for that Owner session.
+            const freshOwnerStatus=await inspectOriginalRecovery();
+            if(["committed","cancelled","denied","resolved"].includes(String(freshOwnerStatus.status)))
+              return json(freshOwnerStatus,200,headers);
+            recovered=await recoveryAttempt();
+        }
+        if (recovered.status === "released_not_effected") {
+          // The absence RPC preserves its legacy internal result. Return the
+          // current Owner-visible state of this same job after it commits.
+          return json(await inspectOriginalRecovery(), 200, headers);
+        }
+        if (["inspection_required", "credential_expiring"].includes(recovered.status)) {
+          // Recording a verified result or diagnostic may have committed even
+          // if its reply was lost. Inspect this same original job once; never
+          // resend settlement or dispatch a replacement effect in this request.
+          let latest = ownerStatus;
+          try { latest = await inspectOriginalRecovery(); } catch { /* Preserve the confirmed original receipt. */ }
+          if (["committed", "cancelled", "denied", "resolved"].includes(String(latest.status))) return json(latest, 200, headers);
+          return json({ ...latest, ...recovered, status: latest.status, outcome: "inspection_required",
+            job_id: reference.job_id, receipt_id: latest.receipt_id, execution_permitted: false }, 200, headers);
+        }
+        return json(recovered,200,headers);
+      } catch (error) {
+        const diagnostic = recoveryDiagnostic(recoveryStage, error);
+        if (originalReviewInput && recoveryReference && originalOwnerStatus && inspectOriginalRecovery) {
+          let latest: Record<string, unknown> | undefined;
+          try { latest = await inspectOriginalRecovery(); } catch { /* Completion remains unknown, never repeat confirmation. */ }
+          if (latest?.status === "resolved" && latest.resolution === (originalReviewInput.action === "review_accept" ? "accepted_current_state" : "abandoned_registration") &&
+              latest.source_receipt_id === originalReviewInput.source_receipt_id && latest.base_version === originalReviewInput.base_version &&
+              (latest.observation_id ?? null) === (originalReviewInput.observation_id ?? null)) return json(latest, 200, headers);
+          return json({ ...originalOwnerStatus, status: "attention_required", outcome: "inspection_required", diagnostic,
+            review_error: !reviewMutationDispatched || error instanceof HttpError && [400, 403, 409].includes(error.status) ? "REVIEW_REFRESH_REQUIRED" : "REVIEW_COMPLETION_UNKNOWN",
+            execution_permitted: false }, 200, headers);
+        }
+        if (recoveryReference && originalOwnerStatus && reportRecoveryDiagnostic) {
+          try { await reportRecoveryDiagnostic(recoveryReference, diagnostic); } catch { /* Preserve the original failure. */ }
+          let latest = originalOwnerStatus;
+          try { latest = await inspectOriginalRecovery!(); } catch { /* No false success after a lost reply. */ }
+          if (["committed", "cancelled", "denied", "resolved"].includes(String(latest.status))) return json(latest,200,headers);
+          return json({ ...latest, outcome: "inspection_required",
+            diagnostic, execution_permitted: false }, 200, headers);
+        }
+        // No detailed job diagnostics before the Owner lookup succeeds.
         return json({ status: "inspection_required", execution_permitted: false }, 403, headers);
       }
     }
@@ -3129,12 +3689,17 @@ async function handleContinuityRequestInner(
       if (env.CLUED_STORAGE_ACCOUNT_V1 !== "true" || env.CLUED_STORAGE_GOOGLE_V1 !== "true") return json({ error: "Not found." }, 404);
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(request) });
       if (request.method !== "POST") return json({ error: "Method not allowed." }, 405, { allow: "POST, OPTIONS" });
-      const { token } = await requireSupabaseUser(request, env);
+      const { user, token } = await requireSupabaseUser(request, env);
       try {
         const input = await parseBody(request), issuer = env.CLUED_STORAGE_CONNECTOR_ISSUER;
         if (!issuer || issuer.length < 32 || !env.CLUED_STORAGE_VAULT_KEYS) throw new Error("Unavailable");
+        const demand=await storageDemandRuntime(env,async prepared=>await supabaseRequest(env,"/rest/v1/rpc/clued_storage_owner_lifecycle_v1",{
+          method:"POST",userToken:token,redirect:"manual",signal:AbortSignal.timeout(10000),
+          body:JSON.stringify({p_issuer_hash:await sha256(issuer),p_input:{action:"prepare_credential",connection_id:prepared.connection_id,operation:"probe"}}),
+        }) as Record<string,unknown>);
         const probe = await createStorageGoogleProbe({ client_id: env.CLUED_STORAGE_GOOGLE_CLIENT_ID ?? "",
           vault: JSON.parse(env.CLUED_STORAGE_VAULT_KEYS),
+          credential_preflight:demand ? connection=>demand.owner(user.id,connection,"probe") : undefined,
           rpc: async value => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_directory_probe_v1", {
             method: "POST", userToken: token, redirect: "manual", signal: AbortSignal.timeout(10000),
             body: JSON.stringify({ p_issuer_hash: await sha256(issuer), p_input: value }),
@@ -3153,6 +3718,8 @@ async function handleContinuityRequestInner(
       if (env.CLUED_STORAGE_ACCOUNT_V1 !== "true" || env.CLUED_STORAGE_GOOGLE_V1 !== "true") return json({ error: "Not found." }, 404);
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(request) });
       if (request.method !== "POST") return json({ error: "Method not allowed." }, 405, { allow: "POST, OPTIONS" });
+      const maintenance = storageOAuthStartMaintenance(env, url.pathname, corsHeaders(request));
+      if (maintenance) return maintenance;
       const { token } = await requireSupabaseUser(request, env);
       try {
         const input = await parseBody(request);
@@ -3227,6 +3794,12 @@ async function handleContinuityRequestInner(
         } else {
           if (Object.keys(input).length !== 2 || typeof input.state !== "string" || typeof input.code !== "string") throw new Error("Invalid");
           result = await (await createStorageGoogleOAuth(configuration)).complete({ state: input.state, code: input.code });
+          // A completed fresh Google authorization may belong to a reconnect.
+          // Activation uses the same live Native session and never exchanges a
+          // code twice or revives the disconnected credential.
+          const { user } = await requireSupabaseUser(request, env);
+          const activated = await (await storageOwnerLifecycleRuntime(env, token)).completeReconnect(user.id, input.state);
+          if (activated.status !== "not_applicable") result = activated;
         }
         return json(result, 200, { ...corsHeaders(request), "cache-control": "no-store" });
       } catch (error) {
@@ -3248,6 +3821,8 @@ async function handleContinuityRequestInner(
         return url.pathname.endsWith("/config")
           ? json({ enabled: false, reason: "onboard_disabled" }, 200, headers) : json({ error: "Not found." }, 404);
       }
+      const maintenance = storageOAuthStartMaintenance(env, url.pathname, headers);
+      if (maintenance) return maintenance;
       const { user, token } = await requireSupabaseUser(request, env);
       try {
         const input = await parseBody(request);
@@ -3298,8 +3873,14 @@ async function handleContinuityRequestInner(
       const { token } = await requireSupabaseUser(request, env);
       try {
         const input = await parseBody(request);
-        const result = await supabaseRequest(env, "/rest/v1/rpc/clued_storage_owner_manage_v2", {
-          method: "POST", userToken: token, body: JSON.stringify({ p_input: input }),
+        // Bug 38bb5ddf: directories that need the Owner, and the Owner's
+        // confirmation of one's current sharing, are separate RPCs, so the
+        // source-pinned management functions stay unchanged.
+        const attention = input.action === "digest_attention", accept = input.action === "digest_accept";
+        const result = await supabaseRequest(env, attention ? "/rest/v1/rpc/clued_storage_access_digest_attention_v1"
+          : accept ? "/rest/v1/rpc/clued_storage_access_digest_accept_v1" : "/rest/v1/rpc/clued_storage_owner_manage_v2", {
+          method: "POST", userToken: token, body: JSON.stringify({ p_input: attention ? { action: "list" }
+            : accept ? { action: "accept", artifact_id: input.artifact_id, observed_access: input.observed_access } : input }),
         }) as Record<string, unknown>;
         if (input.action === "connections" && Array.isArray(result.connections)) {
           // This flag reflects the Worker gate at the time of this read. Every
@@ -3344,6 +3925,33 @@ async function handleContinuityRequestInner(
           : rpc === "clued_storage_write_access_v1" && error instanceof HttpError
             && error.message === "storage_root_has_unresolved_mutation" ? "storage_root_busy" : undefined;
         return json({ error: "Storage access operation unavailable.", ...(reason ? { reason } : {}) }, reason ? 409 : 403, headers);
+      }
+    }
+    if (url.pathname === "/v1/storage/lifecycle") {
+      validateOrigin(request, env);
+      const headers = { ...corsHeaders(request), "cache-control": "no-store" };
+      if (env.CLUED_STORAGE_ACCOUNT_V1 !== "true" || env.CLUED_STORAGE_GOOGLE_V1 !== "true") return json({ error: "Not found." }, 404, headers);
+      if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
+      if (request.method !== "POST") return json({ error: "Method not allowed." }, 405, { ...headers, allow: "POST, OPTIONS" });
+      const { user, token } = await requireSupabaseUser(request, env);
+      try {
+        const input = await parseBody(request);
+        const maintenance = storageOAuthStartMaintenance(env, url.pathname, headers, input.action);
+        if (maintenance) return maintenance;
+        const runtime = await storageOwnerLifecycleRuntime(env, token);
+        const action = input.action;
+        const body = Object.fromEntries(Object.entries(input).filter(([key]) => key !== "action"));
+        let result;
+        if (action === "list" && Object.keys(body).length === 0) result = { ...await runtime.list(user.id), worker_execution_enabled: env.CLUED_STORAGE_EXECUTOR_V1 === "true" };
+        else if (action === "reconnect") result = await runtime.reconnect(user.id, body as OwnerReconnectInput);
+        else if (action === "delete") result = await runtime.delete(user.id, body as OwnerDeleteInput);
+        else if (action === "preview_delete" && Object.keys(body).length === 1 && typeof body.connection_id === "string") result = await runtime.previewDelete(user.id, body.connection_id);
+        else if (action === "recover" && Object.keys(body).length === 1 && typeof body.attempt_id === "string") result = await runtime.recover(user.id, body.attempt_id);
+        else return json({ error: "Storage operation not recognized.", reason: "input_invalid" }, 400, headers);
+        return json(result, 200, headers);
+      } catch (error) {
+        const reason = error instanceof StorageOwnerLifecycleError ? error.reason : "lifecycle_unavailable";
+        return json({ error: "Storage connection operation unavailable.", reason }, 409, headers);
       }
     }
     if (url.pathname === "/v1/storage/account" || url.pathname === "/v1/storage/refresh") {
@@ -3434,7 +4042,7 @@ async function handleContinuityRequestInner(
     }
     if (url.pathname in restToolByPath) return await handleRestContinuity(request, env);
     if (url.pathname === "/v1/projects" || url.pathname.startsWith("/v1/projects/")) {
-      return await handleProjectApi(request, env);
+      return await handleProjectApi(request, env, trace);
     }
     if (url.pathname === "/v1/records" || url.pathname.startsWith("/v1/records/") ||
       ["/v1/decisions/supersede", "/v1/evidence", "/v1/events", "/v1/export"].includes(url.pathname)) {
@@ -3468,7 +4076,7 @@ async function handleContinuityRequestInner(
     }
     return null;
   } catch (error) {
-    const problem = error instanceof HttpError ? error : new HttpError(500, "Clued request failed.");
+    const problem = error instanceof HttpError ? error : new HttpError(500, "BeamingFace request failed.");
     return json({ error: problem.message, details: problem.details }, problem.status, corsHeaders(request));
   }
 }
@@ -3478,10 +4086,23 @@ export async function handleContinuityRequest(
   env: ContinuityEnv,
   ctx?: ContinuityExecutionContext,
 ): Promise<Response | null> {
-  const response = await handleContinuityRequestInner(request, env, ctx);
+  // A fixed serving-Worker door, not MCP/Owner authentication or a browser
+  // credential flow. Keep its transient runtime credentials out of general
+  // tracing, projection invalidation and response decoration.
+  const pathname = new URL(request.url).pathname;
+  if (pathname === GITHUB_EVENTS_PATH) return handleGitHubEvents(request, env);
+  if (pathname === CI_CONNECTION_RENEW_PATH) return handleCiConnectionRenew(request, env, (name, args, signal) =>
+    supabaseRequest(env, "/rest/v1/rpc/" + name, {
+      method: "POST", body: JSON.stringify(args), signal, redirect: "manual", cache: "no-store",
+    }));
+  if (isCiNodeGatewayPath(pathname)) return handleCiNodeGatewayV1(request, env);
+  if (isCiHostedRpcPath(pathname)) return handleCiHostedRpcV1(request, env);
+  const trace = createNativeReadTrace(request);
+  const response = await handleContinuityRequestInner(request, env, ctx, trace);
+  if (response) trace?.complete(response);
   if (response?.ok && ctx && projectionBuilderToken(env) &&
     mayInvalidateApprovedProjection(request)) {
-    ctx.waitUntil(runProjectionRefreshPipeline(env));
+    ctx.waitUntil(wakeProjectionRefresh(env));
   }
   if (!response || !p6ReleaseControlEnabled(env)) return response;
   return decorateP6Response(request, response, env);

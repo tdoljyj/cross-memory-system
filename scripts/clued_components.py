@@ -1,27 +1,36 @@
 #!/usr/bin/env python3
-"""Clued component versions: one manifest, content-bound, checked in CI.
+"""BeamingFace component versions: one manifest, content-bound, checked in CI.
 
 config/clued-components.json lists every self-developed Clued component (the
 Skill, the Agent contract, the Claude Code hooks, the local scripts, the MCP
-service) with its version. A component that ships files also records
-content_sha256, a digest of those files, and may name a version marker: a line
-in one of its files that repeats the version, so a copy installed elsewhere
-still says which version it is.
+service) with its version and the files it covers, and may name a version
+marker: a line in one of its files that repeats the version, so a copy
+installed elsewhere still says which version it is.
 
     python3 scripts/clued_components.py versions [--json]
     python3 scripts/clued_components.py check [--base <git ref>]
     python3 scripts/clued_components.py bump <component id> <new version>
-    python3 scripts/clued_components.py update
 
-`check` fails when a component's files no longer match its recorded digest or
-its marker, and, with --base, when a component changed against the base
-manifest without a higher version. `bump` raises a version and rewrites its
-marker; `update` re-records the digests. A content change therefore ships as:
-edit -> bump -> update -> commit. Task 6dfd7560 (Owner Decision 967df3da).
+A version is a release label someone raises on purpose (`bump`). What a
+component's files are is their content digest, computed from the files whenever
+it is needed (`versions`, the version-check hook) and never stored: a value
+derived from every pull request's content, kept in the repository, makes any two
+queued pull requests that touch a component conflict, and every merge of main
+needs a builder to recompute it (defect C, 2026-11-15). For the same reason no
+pull request is required to raise a version: that per-PR counter made the next
+queued PR re-bump after every merge. Main still takes in exactly the tree that
+was tested (strict); `source_commit` identifies it.
+
+`check` fails when a marker or the generated version module disagrees with the
+manifest, when a digest is stored again, and, with --base, when a version went
+down or a component was dropped while its files remain. A --base that does not
+resolve to a commit (not fetched, misspelled, all zeros or empty) is an error
+and a non-zero exit, never a skipped comparison (Task 18af3b76).
 """
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import hashlib
 import json
 import re
@@ -29,13 +38,14 @@ import subprocess
 import sys
 from pathlib import Path
 
-__version__ = "1.0.1"
+__version__ = "1.1.0"
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = Path("config/clued-components.json")
 # The Worker reports the versions it was built from; this module must match the manifest.
 GENERATED = Path("apps/clued-cloud/worker/generated/components.ts")
 GENERATED_VERSIONS = re.compile(r"CLUED_COMPONENT_VERSIONS[^=]*=\s*(\{.*?\});", re.DOTALL)
+MECHANICAL_FILES = Path("config/clued-mechanical-files.json")
 SCHEMA = "clued.components/1"
 SKIP_PARTS = {"__pycache__", ".DS_Store"}
 VERSION_TEXT = re.compile(r"^\d+(?:\.\d+)*$")
@@ -62,8 +72,15 @@ def load_manifest(root: Path = ROOT) -> dict:
     return data
 
 
+def write_lf(path: Path, text: str) -> None:
+    """Write text with LF only. The repository is eol=lf and the R9 helper refuses CRLF,
+    so Windows must not translate. (Path.write_text takes newline= only from Python 3.10.)"""
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
+
+
 def save_manifest(data: dict, root: Path = ROOT) -> None:
-    (root / MANIFEST).write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    write_lf(root / MANIFEST, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
 def component_files(base: Path, patterns: list[str]) -> list[Path]:
@@ -112,16 +129,15 @@ def component_status(component: dict, root: Path = ROOT) -> dict:
         parse_version(component["version"])
     except ValueError as error:
         status["problems"].append(str(error))
+    if "content_sha256" in component:
+        status["problems"].append("stores content_sha256: the digest is computed from the files, never stored "
+                                  "(a stored digest makes queued pull requests conflict)")
     patterns = component.get("files")
     if patterns:
         digest = content_digest(root / component["root"], patterns)
         status["content_sha256"] = digest
         if digest is None:
             status["problems"].append(f"no files match {component['root']}/{patterns}")
-        elif digest != component.get("content_sha256"):
-            status["problems"].append(
-                "files changed since the recorded digest: bump the version "
-                f"(clued_components.py bump {component['id']} <version>) and run clued_components.py update")
     marker = component.get("version_marker")
     if marker:
         try:
@@ -136,16 +152,63 @@ def component_status(component: dict, root: Path = ROOT) -> dict:
     return status
 
 
-def base_manifest(ref: str, root: Path = ROOT) -> dict | None:
+class BaseRefError(Exception):
+    """The --base ref cannot be used, so no comparison can be made."""
+
+
+def git_failure(done: subprocess.CompletedProcess) -> str:
+    detail = (done.stderr or "").strip()
+    return f" (git: {detail})" if detail else ""
+
+
+def resolve_base(ref: str, root: Path = ROOT) -> str:
+    """The commit a --base ref names; anything else is an error, never a skipped comparison."""
+    if not ref.strip():
+        raise BaseRefError("base ref is empty; pass a git ref such as origin/main")
+    if ref.startswith("-"):
+        raise BaseRefError(f"base ref {ref!r} looks like an option, not a git ref")
     try:
-        text = subprocess.run(["git", "show", f"{ref}:{MANIFEST.as_posix()}"], cwd=root,
-                              capture_output=True, text=True, check=True).stdout
-    except (OSError, subprocess.CalledProcessError):
-        return None
-    return json.loads(text)
+        done = subprocess.run(["git", "rev-parse", "--verify", "--quiet", "--end-of-options", f"{ref}^{{commit}}"],
+                              cwd=root, capture_output=True, text=True)
+    except OSError as error:
+        raise BaseRefError(f"cannot run git to resolve base ref {ref!r}: {error}") from error
+    commit = done.stdout.strip()
+    if done.returncode != 0 or not commit:
+        raise BaseRefError(f"base ref {ref!r} does not resolve to a commit "
+                           f"(not fetched, misspelled, or all zeros); nothing was compared{git_failure(done)}")
+    return commit
 
 
-def against_base(data: dict, base: dict) -> list[str]:
+def base_manifest(ref: str, root: Path = ROOT) -> dict | None:
+    """The manifest at the base ref; None only when that commit exists and holds no manifest file."""
+    commit = resolve_base(ref, root)
+    where = f"{MANIFEST.as_posix()} at base ref {ref!r}"
+    try:
+        # ls-tree separates "the path is not in that tree" (exit 0, no output) from a git failure.
+        listed = subprocess.run(["git", "ls-tree", "--name-only", commit, "--", MANIFEST.as_posix()], cwd=root,
+                                capture_output=True, text=True, encoding="utf-8")
+        if listed.returncode != 0:
+            raise BaseRefError(f"cannot read the tree of base ref {ref!r}{git_failure(listed)}")
+        if not listed.stdout.strip():
+            return None
+        shown = subprocess.run(["git", "show", f"{commit}:{MANIFEST.as_posix()}"], cwd=root, capture_output=True,
+                               text=True, encoding="utf-8")
+    except OSError as error:
+        raise BaseRefError(f"cannot read {where}: {error}") from error
+    if shown.returncode != 0:
+        raise BaseRefError(f"cannot read {where}{git_failure(shown)}")
+    try:
+        data = json.loads(shown.stdout)
+    except ValueError as error:
+        raise BaseRefError(f"{where} is not valid JSON: {error}") from error
+    components = data.get("components") if isinstance(data, dict) else None
+    if not isinstance(components, list) or not all(isinstance(c, dict) and "id" in c and "version" in c
+                                                    for c in components):
+        raise BaseRefError(f"{where} is not a component manifest (an object with a components list)")
+    return data
+
+
+def against_base(data: dict, base: dict, root: Path | None = None) -> list[str]:
     problems = []
     old = by_id(base)
     for component in data["components"]:
@@ -158,10 +221,10 @@ def against_base(data: dict, base: dict) -> list[str]:
             continue  # reported by component_status
         if order < 0:
             problems.append(f"{component['id']}: version went down from {before['version']} to {component['version']}")
-        elif order == 0 and component.get("content_sha256") != before.get("content_sha256"):
-            problems.append(f"{component['id']}: files changed but the version is still {component['version']}; "
-                            f"bump it (clued_components.py bump {component['id']} <version>)")
     for removed in sorted(set(old) - set(by_id(data))):
+        # Retired: allowed only together with every file it covered.
+        if root is not None and not component_files(root / old[removed].get("root", "."), old[removed].get("files", [])):
+            continue
         problems.append(f"{removed}: removed from the manifest")
     return problems
 
@@ -185,11 +248,71 @@ def check(root: Path = ROOT, base_ref: str | None = None) -> list[str]:
         problems.append("duplicate component ids")
     for component in data["components"]:
         problems += [f"{component['id']}: {p}" for p in component_status(component, root)["problems"]]
-    if base_ref:
-        base = base_manifest(base_ref, root)
-        if base is not None:
-            problems += against_base(data, base)
+    if base_ref is not None:  # an empty --base is an error too, not "no base"
+        try:
+            base = base_manifest(base_ref, root)
+        except BaseRefError as error:
+            problems.append(str(error))
+        else:
+            if base is None:
+                print(f"clued-components: base ref {base_ref!r} holds no {MANIFEST.as_posix()}; "
+                      "nothing was compared", file=sys.stderr)
+            else:
+                problems += against_base(data, base, root)
     return problems
+
+
+def released_at(component_id: str, root: Path = ROOT) -> str | None:
+    """The first commit on HEAD's first-parent line that carries the component's current version.
+
+    That commit's files are what this version means. None when the checkout has no commit with the current
+    version (an uncommitted bump). Raises BaseRefError on a shallow checkout: its history may end inside the
+    version and name a later commit than the release."""
+    if str(_git_output(root, ["rev-parse", "--is-shallow-repository"])).strip() != "false":
+        raise BaseRefError("the checkout is shallow; publishing needs the full history to find the release commit")
+    version = by_id(load_manifest(root))[component_id]["version"]
+    released = None
+    for commit in str(_git_output(root, ["log", "--first-parent", "--format=%H", "HEAD", "--", MANIFEST.as_posix()])).split():
+        try:
+            prior = by_id(json.loads(str(_git_output(root, ["show", f"{commit}:{MANIFEST.as_posix()}"])))).get(component_id)
+        except (BaseRefError, ValueError, KeyError, TypeError):
+            break
+        if prior is None or prior.get("version") != version:
+            break
+        released = commit
+    return released
+
+
+def committed_digest(commit: str, component: dict, root: Path = ROOT) -> str | None:
+    """content_digest of the component's files as that commit has them (same formula, read from git)."""
+    prefix = _safe_component_path(component.get("root", "."))
+    listed = str(_git_output(root, ["ls-tree", "-r", "-z", "--name-only", commit, "--", "." if prefix == "." else prefix]))
+    lines = []
+    for name in sorted(n for n in listed.split("\0") if n):
+        rel = name if prefix == "." else name[len(prefix) + 1:]
+        parts = rel.split("/")
+        if SKIP_PARTS.intersection(parts) or not any(_glob_matches(rel, p) for p in component.get("files", [])):
+            continue
+        data = bytes(_git_output(root, ["show", f"{commit}:{name}"], binary=True)).replace(b"\r\n", b"\n")
+        lines.append(f"{hashlib.sha256(data).hexdigest()}  {rel}\n")
+    return hashlib.sha256("".join(lines).encode()).hexdigest() if lines else None
+
+
+def unreleased_change(component_id: str, root: Path = ROOT) -> str | None:
+    """Why the component's files may not be published under their version, or None (ComponentVersioning v0.4).
+
+    A host without a checkout (claude.ai, Codex) can only compare version numbers. A version is raised on
+    purpose, never per pull request, so a publishing entry refuses files that differ from what the version
+    meant when it first reached this line of history: same number, different content would look current."""
+    component = by_id(load_manifest(root))[component_id]
+    commit = released_at(component_id, root)
+    bump_hint = f"bump it first (clued_components.py bump {component_id} <version>) and publish from that commit"
+    if commit is None:
+        return f"{component_id} {component['version']} is in no commit of this checkout; {bump_hint}"
+    if committed_digest(commit, component, root) != content_digest(root / component["root"], component["files"]):
+        return (f"{component_id} {component['version']}: its files differ from version {component['version']} as released "
+                f"in {commit[:12]}; {bump_hint}")
+    return None
 
 
 def bump(component_id: str, version: str, root: Path = ROOT) -> None:
@@ -207,22 +330,212 @@ def bump(component_id: str, version: str, root: Path = ROOT) -> None:
         if not regex.search(text):
             raise SystemExit(f"{path} has no version marker {marker['pattern']!r}")
         line = marker["pattern"].replace("{version}", version)
-        path.write_text(regex.sub(lambda _: line, text, count=1), encoding="utf-8")
+        write_lf(path, regex.sub(lambda _: line, text, count=1))
     component["version"] = version
     save_manifest(data, root)
 
 
-def update(root: Path = ROOT) -> list[str]:
+def _safe_component_path(value: str, *, pattern: bool = False) -> str:
+    if not isinstance(value, str) or not value or "\\" in value or value.startswith("/"):
+        raise ValueError(f"unsafe component path: {value!r}")
+    if value == ".":
+        return value
+    if any(part in ("", ".", "..") for part in value.split("/")) or ":" in value:
+        raise ValueError(f"unsafe component path: {value!r}")
+    if not pattern and any(char in value for char in "*?["):
+        raise ValueError(f"unsafe component path: {value!r}")
+    return value
+
+
+def _glob_matches(name: str, pattern: str) -> bool:
+    """Path.glob-style ** matching without reading an old tree into the checkout."""
+    parts, patterns = name.split("/"), pattern.split("/")
+
+    def matches(i: int, j: int) -> bool:
+        if j == len(patterns):
+            return i == len(parts)
+        if patterns[j] == "**":
+            return any(matches(k, j + 1) for k in range(i, len(parts) + 1))
+        return i < len(parts) and fnmatch.fnmatchcase(parts[i], patterns[j]) and matches(i + 1, j + 1)
+
+    return matches(0, 0)
+
+
+def mechanical_policy(root: Path = ROOT) -> dict:
+    """config/clued-mechanical-files.json, the only list of generated files.
+
+    mechanical_paths are wholly generated; marker_paths are hand-written files
+    in which only generated lines (declared version markers, digests) may change.
+    """
+    path = root / MECHANICAL_FILES
+    if not path.exists():
+        return {"mechanical_paths": [], "marker_paths": []}  # A historical base/fixture may predate the policy.
+    policy = json.loads(path.read_text(encoding="utf-8"))
+    if (set(policy) - {"marker_paths"} != {"schema", "repository", "context_keys", "mechanical_paths"}
+            or policy["schema"] != 1
+            or not isinstance(policy["repository"], str)
+            or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", policy["repository"])
+            or not isinstance(policy["context_keys"], list) or not policy["context_keys"]
+            or any(not isinstance(scope, str) or not re.fullmatch(
+                r"global|project:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", scope)
+                for scope in policy["context_keys"])):
+        raise ValueError("invalid mechanical file policy")
+    paths, markers = policy["mechanical_paths"], policy.setdefault("marker_paths", [])
+    for group in (paths, markers):
+        if not isinstance(group, list) or len(group) != len(set(group)):
+            raise ValueError("invalid mechanical file policy paths")
+    for name in paths:
+        _safe_component_path(name, pattern=True)
+        if "*" in name and not (name.endswith("/**") and "*" not in name[:-3]):
+            raise ValueError("mechanical file policy permits only a bounded directory /**")
+    for name in markers:
+        _safe_component_path(name)
+        if any(_glob_matches(name, pattern) for pattern in paths):
+            raise ValueError(f"{name} is both wholly generated and a marker file")
+    return policy
+
+
+def mechanical_paths(root: Path = ROOT) -> list[str]:
+    return mechanical_policy(root)["mechanical_paths"]
+
+
+def marker_paths(root: Path = ROOT) -> list[str]:
+    return mechanical_policy(root)["marker_paths"]
+
+
+_DIGEST = re.compile(rb"\b[0-9a-f]{40}(?:[0-9a-f]{24})?\b")
+
+
+def generated_only(name: str, before: bytes | None, after: bytes | None, markers: dict[str, set[str]]) -> bool:
+    """Whether a marker_paths file changed only in its generated lines."""
+    if before is None or after is None:
+        return False
+    if name == MANIFEST.as_posix():
+        def hand_written(data: bytes):
+            manifest = json.loads(data)
+            return {**manifest, "components": [{k: v for k, v in c.items() if k not in ("version", "content_sha256")}
+                                               for c in manifest["components"]]}
+        try:
+            return hand_written(before) == hand_written(after)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return False
+    def mask(data: bytes) -> bytes:
+        return _DIGEST.sub(b"<digest>", _without_versions(name, data, markers))
+    return mask(before) == mask(after)
+
+
+def _component_patterns(component: dict) -> list[str]:
+    prefix = _safe_component_path(component.get("root", "."))
+    patterns = component.get("files", [])
+    if not isinstance(patterns, list):
+        raise ValueError("component files must be a list")
+    result = []
+    for pattern in patterns:
+        _safe_component_path(pattern, pattern=True)
+        result.append(pattern if prefix == "." else prefix + "/" + pattern)
+    marker = component.get("version_marker")
+    if marker:
+        _safe_component_path(marker["file"])
+        if marker["pattern"].count("{version}") != 1:
+            raise ValueError("component marker must have one {version}")
+    return result
+
+
+def _git_output(root: Path, args: list[str], *, binary: bool = False) -> str | bytes:
+    done = subprocess.run(["git", *args], cwd=root, capture_output=True,
+                          text=not binary, encoding=None if binary else "utf-8")
+    if done.returncode:
+        raise BaseRefError(f"git {' '.join(args[:2])} failed{git_failure(done) if not binary else ''}")
+    return done.stdout
+
+
+def _checked_file(root: Path, relative: str) -> Path:
+    _safe_component_path(relative)
+    target = root / relative
+    cursor = target
+    while cursor != root:
+        if cursor.is_symlink():
+            raise ValueError(f"unsafe component path (symlink): {relative}")
+        cursor = cursor.parent
+    return target
+
+
+def _marker_map(*manifests: dict) -> dict[str, set[str]]:
+    result: dict[str, set[str]] = {}
+    for data in manifests:
+        for component in data["components"]:
+            _component_patterns(component)
+            marker = component.get("version_marker")
+            if marker:
+                prefix = component.get("root", ".")
+                name = marker["file"] if prefix == "." else prefix + "/" + marker["file"]
+                result.setdefault(name, set()).add(marker["pattern"])
+    return result
+
+
+def _without_versions(name: str, data: bytes | None, markers: dict[str, set[str]]) -> bytes | None:
+    if data is None:
+        return None
+    data = data.replace(b"\r\n", b"\n")
+    if name not in markers:
+        return data
+    text = data.decode("utf-8")
+    for pattern in sorted(markers[name]):
+        text = marker_regex(pattern).sub(lambda _: pattern.replace("{version}", "@VERSION@"), text)
+    return text.encode("utf-8")
+
+
+def integration_plan(base_ref: str, root: Path = ROOT, *, expected_head: str | None = None) -> dict:
+    """Read-only exact-base checks for the integration builder; it computes no versions.
+
+    The candidate's manifest must be sound against the base (no duplicate, no
+    version going down, no component dropped while its files remain, explicit
+    service coverage, safe paths). input_state_sha256 binds the builder's run to
+    the exact component bytes it started from.
+    """
+    root = root.resolve()
+    base = resolve_base(base_ref, root)
+    head = resolve_base("HEAD", root)
+    if expected_head is not None and head != expected_head:
+        raise ValueError("head changed before component integration")
+    before = base_manifest(base, root)
+    if before is None:
+        raise ValueError("integration base has no component manifest")
     data = load_manifest(root)
-    changed = []
     for component in data["components"]:
-        if component.get("files"):
-            digest = content_digest(root / component["root"], component["files"])
-            if digest != component.get("content_sha256"):
-                component["content_sha256"] = digest
-                changed.append(component["id"])
-    save_manifest(data, root)
-    return changed
+        if component.get("kind") != "service":
+            continue
+        if (not isinstance(component.get("root"), str) or not component["root"]
+                or not isinstance(component.get("files"), list) or not component["files"]):
+            raise ValueError(f"{component['id']}: service has no explicit source coverage; "
+                             "declare root/files before automatic component integration")
+        _component_patterns(component)
+        if not component_files(root / component["root"], component["files"]):
+            raise ValueError(f"{component['id']}: service source coverage matches no files")
+    old, current = by_id(before), by_id(data)
+    if len(current) != len(data["components"]):
+        raise ValueError("component integration refuses duplicate components")
+    # A component retires only together with every file it covered (nothing it shipped is left unversioned).
+    for cid in sorted(set(old) - set(current)):
+        if component_files(root / old[cid].get("root", "."), old[cid].get("files", [])):
+            raise ValueError(f"{cid}: a component is removed only together with all its files")
+    rows, snapshot = [], {"manifest": data, "files": []}
+    for component in data["components"]:
+        _component_patterns(component)
+        prior = old.get(component["id"])
+        version = component["version"]
+        parse_version(version)
+        if prior and compare_versions(version, prior["version"]) < 0:
+            raise ValueError(f"{component['id']}: version went down")
+        for rel in component_files(root / component.get("root", "."), component.get("files", [])):
+            prefix = component.get("root", ".")
+            name = rel.as_posix() if prefix == "." else prefix + "/" + rel.as_posix()
+            path = _checked_file(root, name)
+            snapshot["files"].append([name, hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()])
+        rows.append({"id": component["id"], "base_version": prior["version"] if prior else None, "version": version})
+    state = hashlib.sha256(json.dumps(snapshot, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
+    return {"schema": "clued.component-integration/2", "base_commit": base, "head_commit": head,
+            "input_state_sha256": state, "components": rows}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -230,12 +543,11 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     versions = sub.add_parser("versions", help="list component versions and whether the files match")
     versions.add_argument("--json", action="store_true")
-    checker = sub.add_parser("check", help="fail on a changed component without a version bump")
+    checker = sub.add_parser("check", help="fail on a marker, module or base version that disagrees")
     checker.add_argument("--base", help="git ref of the base manifest, for example origin/main")
     bumper = sub.add_parser("bump", help="raise a component's version and rewrite its marker")
     bumper.add_argument("component")
     bumper.add_argument("version")
-    sub.add_parser("update", help="re-record content digests")
     args = parser.parse_args(argv)
 
     if args.command == "versions":
@@ -256,11 +568,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if problems else 0
     if args.command == "bump":
         bump(args.component, args.version)
-        print(f"{args.component} -> {args.version}; now run: python3 scripts/clued_components.py update")
+        print(f"{args.component} -> {args.version}; now run node apps/clued-cloud/scripts/generate-agent-contract.mjs")
         return 0
-    changed = update()
-    print("updated digests: " + (", ".join(changed) if changed else "none"))
-    return 0
+    return 2
 
 
 if __name__ == "__main__":

@@ -1,0 +1,98 @@
+{
+  "contract": "clued.independent-ci.resident-policy/8",
+  "repo": "tdoljyj/cross-memory-system",
+  "baseBranch": "main",
+  "sourceManifestSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "ciSourceManifestSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "residentManifestSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "ownerAcceptance": {
+    "decisionRef": "0d84ddbb-ec1f-49c3-bbd0-953f72d53584",
+    "installReceiptRef": null
+  },
+  "validUntil": null,
+  "limits": {
+    "maxBatchesPer24h": 72,
+    "maxEvaluationsPer24h": 96,
+    "perPrBatchesPer24h": 6,
+    "waitingRetriesPer24h": 48,
+    "reevaluationsPerPrHeadPer24h": 6,
+    "releasesPerHeadPer24h": 2,
+    "queueDepth": 100,
+    "maxConcurrent": 1,
+    "inboxMaxFiles": 16,
+    "unexecutedCooldownMs": 600000,
+    "stageMarginMs": 180000
+  },
+  "breaker": {
+    "consecutive": 3,
+    "windowCount": 4,
+    "windowMs": 3600000,
+    "backoffMs": [
+      1800000,
+      3600000,
+      7200000
+    ]
+  },
+  "stage8": {
+    "mode": "park"
+  },
+  "park": {
+    "maxParked": 4,
+    "maxParkedOutsideTop2": 8,
+    "maxMs": 86400000,
+    "stage8MaxTries": 12,
+    "stage8RetriesPer24h": 100
+  },
+  "train": {
+    "enabled": "shadow",
+    "nonFrontRuns": true,
+    "maintenanceEveryMs": 600000,
+    "maintenanceMaxPerDay": 200,
+    "slotHardCapMinutes": 120,
+    "frontBatchBudgetMs": 3600000,
+    "sweepFreshMs": 900000,
+    "fullSweepMaxMs": 21600000
+  },
+  "companion": {
+    "userSid": "S-1-5-21-20-21-22-1001",
+    "heartbeatMaxAgeMs": 60000
+  },
+  "stageRunMilliseconds": [
+    900000,
+    2700000,
+    900000,
+    1800000,
+    900000,
+    600000,
+    900000,
+    2700000,
+    900000,
+    300000
+  ],
+  "linux": {
+    "distribution": "Ubuntu-24.04",
+    "workerUnit": "clued-ci-worker@.service",
+    "wsprepUnit": "clued-ci-wsprep@.service",
+    "archiveUnit": "clued-ci-archive@.service"
+  },
+  "automaticAttempt2": {
+    "enabled": true,
+    "delayMs": 600000
+  },
+  "retention": {
+    "reminderBytes": 53687091200,
+    "checkEveryMs": 3600000
+  },
+  "node": {
+    "contract": "clued.independent-ci.node-profile/1",
+    "controllerSid": "S-1-5-21-20-21-22-1015",
+    "hostname": "NODE-B",
+    "mutationMutex": "Global\\CluedControlControllerMutationV1-NODE-B-1015",
+    "nodeName": "node-b",
+    "ownerProfileDirectory": "C:\\Users\\owner-b",
+    "ownerSid": "S-1-5-21-20-21-22-1001",
+    "runnerService": "actions.runner.tdoljyj-cross-memory-system.clued-ci-node-b",
+    "wslDistribution": "Ubuntu-24.04"
+  },
+  "nodeProfileSha256": "b47a313e05f471de6d70de84cefc7e275f0fb79a65a8252db941bcc5f8ab54ce"
+}

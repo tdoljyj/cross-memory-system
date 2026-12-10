@@ -1,35 +1,30 @@
+import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
+import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import EmbeddedPostgres from 'embedded-postgres';
+import { newCluster } from './pg-cluster-fixture.mjs';
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { AUTHORIZATION_SUCCESSOR_MIGRATIONS, snapshotAuthorizationCallerBoundary, assertAuthorizationSuccessorBoundary, setWorkerGatewayCaller, workerGatewayRpc, CLOSEOUT_MIGRATION, findGatewayCloseoutMigration, snapshotCallerCatalog, assertGatewayCloseoutBoundary, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
-async function freePort() {
-  const listener = net.createServer();
-  await new Promise((resolve) => listener.listen(0, '127.0.0.1', resolve));
-  const port = listener.address().port;
-  await new Promise((resolve) => listener.close(resolve));
-  return port;
-}
 
 test('Retained T-CUR currentness contracts: supplemental database matrix', { timeout: 240000 }, async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-cur-retained-'));
-  const server = new EmbeddedPostgres({
-    databaseDir: directory, user: 'postgres', password: hash(), port: await freePort(),
-    persistent: false, postgresFlags: ['-c', 'io_method=sync'],
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: hash(), 
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
   });
   const clients = [];
   try {
-    await server.initialise();
-    await server.start();
+    await startCluster(server);
     const admin = server.getPgClient();
     clients.push(admin);
     await admin.connect();
@@ -45,14 +40,22 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       grant usage on schema auth,extensions to anon,authenticated,service_role;
       grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
     for (const name of (await fs.readdir(path.join(root, 'supabase/migrations')))
-      .filter((name) => name.endsWith('.sql')).sort()) {
+      .filter((name) => name.endsWith('.sql') && name !== CLOSEOUT_MIGRATION && !AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(name)).sort()) {
+      // This matrix deliberately replays historical entrypoints. Apply the
+      // formal closeout after that historical phase, then verify its replay.
       try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }
+    await allowRawTestBindings(admin);
+    await allowTestIssuerCredentials(admin);
     const anon = server.getPgClient();
     clients.push(anon);
     await anon.connect();
     await anon.query('set role anon');
+    const workerCaller = server.getPgClient();
+    clients.push(workerCaller);
+    await workerCaller.connect();
+    await setWorkerGatewayCaller(workerCaller);
 
     async function fixture() {
       const userId = uuid();
@@ -63,7 +66,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
         (user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic','T-CUR retained',$2,array['context:read','context:write','audit:read'],array['*'])
         returning id`, [userId, token])).rows[0].id;
-      const rpc = async (name, input) => (await anon.query(`select public.${name}($1,$2) value`, [token, input])).rows[0].value;
+      const rpc = async (name, input) => await workerGatewayRpc(workerCaller, name, token, input);
       // Decision-class Events are rejected by the public adapter; fixtures seed
       // them through the unguarded body, as rows written before that guard.
       const legacyAppend = async (input) => (await admin.query(
@@ -123,8 +126,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
             values($1,$2,'global','global.priority_frontier','test-worker'),
                   ($1,$2,'global','global.__aggregate__','test-worker')`, [workerId, userId]);
         }
-        const worker = async (name, input = {}) => (await anon.query(
-          `select public.${name}($1,$2) value`, [workerToken, input])).rows[0].value;
+        const worker = async (name, input = {}) => await workerGatewayRpc(workerCaller, name, workerToken, input);
         for (let round = 0; round < 6; round += 1) {
           await admin.query(`update clued_private.projection_refresh_jobs set next_attempt_at=now()
             where user_id=$1 and status in ('queued','failed')`, [userId]);
@@ -197,7 +199,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       const lowToken = hash();
       await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic','Project-only resume',$2,array['context:read'],array[$3])`, [f.userId, lowToken, p.scope]);
-      const lowRpc = async (name, input) => (await anon.query(`select public.${name}($1,$2) value`, [lowToken, input])).rows[0].value;
+      const lowRpc = async (name, input) => await workerGatewayRpc(workerCaller, name, lowToken, input);
       const limited = await lowRpc('clued_mcp_restore', { context_key: p.scope, response_view: 'work_log' });
       assert.deepEqual(limited.active_constraints, []);
       assert.doesNotMatch(limited.work_log.split('## Events not yet absorbed')[0], /AUTHORIZED_GLOBAL_CONSTRAINT|SHADOWED_RESIDENT_CONSTRAINT/);
@@ -221,7 +223,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       const sessionId = (await admin.query(`select id from public.clued_continuity_sessions
         where token_hash=encode(extensions.digest($1,'sha256'),'hex')`, [session.session_token])).rows[0].id;
       const writer = server.getPgClient(), reader = server.getPgClient(); clients.push(writer, reader);
-      await writer.connect(); await reader.connect(); await reader.query('set role anon');
+      await writer.connect(); await reader.connect(); await setWorkerGatewayCaller(reader);
       const readerPid = (await reader.query('select pg_backend_pid() pid')).rows[0].pid;
       let pending;
       try {
@@ -404,8 +406,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
         (user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic','No audit',$2,array['context:read','context:write'],array['global'])`,
       [f.userId, lowToken]);
-      const lowRpc = async (name, input) => (await anon.query(`select public.${name}($1,$2) value`,
-        [lowToken, input])).rows[0].value;
+      const lowRpc = async (name, input) => await workerGatewayRpc(workerCaller, name, lowToken, input);
       const lowSession = await lowRpc('clued_mcp_restore', { context_key: 'global', response_view: 'structured' });
       const lowSearch = await lowRpc('clued_mcp_search_context', {
         context_key: 'global', session_token: lowSession.session_token, query: 'SECRET',
@@ -444,7 +445,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       });
       assert.equal(admitted.admission_eligible, true);
       await admin.query(`update public.clued_agent_bindings set revoked_at=now()
-        where token_hash=$1`, [lowToken]);
+        where token_hash=clued_private.credential_verifier_v1($1)`, [lowToken]);
       await assert.rejects(() => lowRpc('clued_mcp_commit_checkpoint', {
         ...hiddenInput, coverage: { ...hiddenInput.coverage, event_ids: [] },
         idempotency_key: uuid(),
@@ -770,24 +771,16 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       JSON.stringify(historicalSearch.results));
     });
 
-    await t.test('T-CUR-32: ambiguous now Tasks expose sources and never pick a winner', async () => {
+    await t.test('T-CUR-32: several now Tasks resolve to the most recently updated one with a notice', async () => {
       const f = await fixture();
-      const p = await f.project('Ambiguous action project');
-      const first = await f.record(p.scope, 'task', 'Now task one',
-        { execution_bucket: 'now', priority: 50 });
-      const second = await f.record(p.scope, 'task', 'Imported task two',
-        { execution_bucket: 'next', priority: 50 });
-      // A legacy imported row can bypass the M1 single-now authoring rule.
-      // The resolver still has to fail closed when it reads this real data.
-      await admin.query('drop index public.clued_now_project_uidx');
-      await admin.query(`update public.clued_memories set
-        type_fields=jsonb_set(type_fields,'{execution_bucket}','"now"'::jsonb),
-        version=version+1,updated_at=now() where id=$1`, [second]);
-      const response = await f.restore(p.scope);
-      assert.equal(response.authoritative_current_action.status, 'AMBIGUOUS');
-      assert.equal(response.effective_next_action, null);
-      assert.deepEqual(new Set(response.authoritative_current_action.source_refs
-        .map((ref) => ref.id)), new Set([first, second]));
+      const p = await f.project('Several now project');
+      const first = await f.record(p.scope, 'task', 'Now task one', { execution_bucket: 'now' });
+      const second = await f.record(p.scope, 'task', 'Now task two', { execution_bucket: 'now' });
+      const action = (await f.restore(p.scope)).authoritative_current_action;
+      assert.equal(action.status, 'RESOLVED', JSON.stringify(action));
+      assert.deepEqual(action.source_refs.map((ref) => ref.id), [second]);
+      assert.equal(action.notices[0].code, 'multiple_now');
+      assert.deepEqual(action.notices[0].record_ids, [second, first]);
     });
 
     await t.test('T-CUR-18: account HTTP and Binding core parity; retired OAuth fails closed', async () => {
@@ -1052,8 +1045,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
         values($1,'synthetic','Second host fixture',$2,
           array['context:read','context:write'],array['global'])`,
       [f.userId, secondToken]);
-      const secondRpc = async (name, input) => (await anon.query(`select public.${name}($1,$2) value`,
-        [secondToken, input])).rows[0].value;
+      const secondRpc = async (name, input) => await workerGatewayRpc(workerCaller, name, secondToken, input);
       const decision = await f.record('global', 'decision', 'Before append',
         { rationale: 'two host fixture' });
       const read = (rpc) => rpc('clued_record_list', {
@@ -1164,7 +1156,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
       const firstClient = server.getPgClient(), secondClient = server.getPgClient();
       clients.push(firstClient, secondClient);
       await firstClient.connect(); await secondClient.connect();
-      await firstClient.query('set role anon'); await secondClient.query('set role anon');
+      await setWorkerGatewayCaller(firstClient); await setWorkerGatewayCaller(secondClient);
       const commandA = make(intentA), competingA = make(intentA);
       const [first, duplicate] = await Promise.all([
         firstClient.query('select public.clued_record_mutate($1,$2) value', [f.token, commandA]),
@@ -1273,14 +1265,14 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
         (user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic','Restricted Frontier',$2,array['context:read'],array['global'])`, [f.userId, restricted]);
       await admin.query(`update public.clued_agent_bindings set scopes=array['context:read','context:write']
-        where token_hash=$1`, [restricted]);
+        where token_hash=clued_private.credential_verifier_v1($1)`, [restricted]);
       await admin.query(`insert into clued_private.projection_builder_grants
         (binding_id,user_id,target_scope,projection_key,granted_by)
         select id,user_id,'global','global.priority_frontier','synthetic-negative'
-        from public.clued_agent_bindings where token_hash=$1`, [restricted]);
+        from public.clued_agent_bindings where token_hash=clued_private.credential_verifier_v1($1)`, [restricted]);
       await assert.rejects(async () => anon.query('select public.clued_mcp_projection_rebuild($1,$2)',
         [restricted, await rebuildInput()]), /frontier_source_coverage_not_authorized/);
-      const readRestricted = async () => (await anon.query('select public.clued_mcp_restore($1,$2) value',
+      const readRestricted = async () => (await workerCaller.query('select public.clued_mcp_restore($1,$2) value',
         [restricted, { context_key: 'global' }])).rows[0].value.authoritative_current_action;
       const hiddenBefore = await readRestricted();
       assert.equal(hiddenBefore.status, 'PROJECTION_REQUIRED');
@@ -1321,8 +1313,7 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
         values($1,'synthetic','Fresh Binding B',$2,
           array['context:read','context:write'],array[$3])`,
       [f.userId, secondToken, p.scope]);
-      const secondRpc = async (name, input) => (await anon.query(
-        `select public.${name}($1,$2) value`, [secondToken, input])).rows[0].value;
+      const secondRpc = async (name, input) => await workerGatewayRpc(workerCaller, name, secondToken, input);
       const fresh = await secondRpc('clued_mcp_restore', {
         context_key: p.scope, response_view: 'structured',
       });
@@ -1405,15 +1396,17 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
           [issuer, prepared.request_id, prepared.version, JSON.stringify([{
             resource_kind: 'scope', resource_id: p.scope, environment: 'canonical', actions: ['read'],
           }]), delegatedToken, new Date(Date.now() + 3600000).toISOString()]);
-        const delegatedRead = async (value) => (await anon.query(
+        const delegatedRead = async (value) => (await workerCaller.query(
           'select public.clued_record_list($1,$2) value', [delegatedToken, value])).rows[0].value;
         assert.deepEqual((await delegatedRead(input)).records, []);
         assert.equal((await delegatedRead({ ...input, include_history: true })).records[0].id, task);
         const otherProject = await f.project('Unauthorized project');
-        const hidden = await f.record(otherProject.scope, 'task', 'Private live task',
-          { execution_bucket: 'next', priority: 99 });
+        // Lists order by the Owner's custom priority, then most recent first
+        // (20261031070000): the later hidden Task would lead an unauthorized list.
         const allowed = await f.record(p.scope, 'task', 'Allowed live task',
-          { execution_bucket: 'next', priority: 1 });
+          { execution_bucket: 'next' });
+        const hidden = await f.record(otherProject.scope, 'task', 'Private live task',
+          { execution_bucket: 'next' });
         await admin.query('update public.clued_projects set merged_into_project_id=$1 where id=$2',
           [p.id, otherProject.id]);
         assert.equal((await f.rpc('clued_record_list', { ...input, limit: 1 })).records[0].id, hidden);
@@ -1429,9 +1422,24 @@ test('Retained T-CUR currentness contracts: supplemental database matrix', { tim
         await admin.query(entrypointMigration);
       }
     });
+    // Reapply the actual formal closeout after all fixture scenarios; no skip.
+    const closeoutMigration = await findGatewayCloseoutMigration(root);
+    await replayGatewayCloseout(admin, await fs.readFile(path.join(root, 'supabase/migrations', closeoutMigration), 'utf8'));
+    const closeoutBefore = await snapshotCallerCatalog(admin);
+    await replayGatewayCloseout(admin, await fs.readFile(path.join(root, 'supabase/migrations', closeoutMigration), 'utf8'));
+    assert.deepEqual(await snapshotCallerCatalog(admin), closeoutBefore, 'formal closeout replay preserves definitions and caller ACLs');
+    await assertGatewayCloseoutBoundary(admin);
+    // The unchanged closeout above seals all actual historical scenarios.
+    // The current pair has its own identity, caller ACL and early-entry proof.
+    const authorizationBefore = await snapshotAuthorizationCallerBoundary(admin);
+    for (const name of AUTHORIZATION_SUCCESSOR_MIGRATIONS) {
+      await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8'));
+    }
+    await assertAuthorizationSuccessorBoundary(admin, authorizationBefore);
+
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
-    await server.stop().catch(() => {});
-    await fs.rm(directory, { recursive: true, force: true });
+    await stopCluster(server);
+    await removeTestDirectory(directory);
   }
 });

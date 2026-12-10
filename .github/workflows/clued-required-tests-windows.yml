@@ -1,0 +1,368 @@
+name: clued-required-tests-windows
+
+# Required check ci-suites-windows (resident ADR 0032): the Windows side of
+# ci-suites, on the Windows runner of a resident node's host (self-hosted only,
+# Owner Decision 9eb313f8).
+#
+# The resident and Source v2 code runs on Windows in production, and
+# clued-required-tests.yml tests on Linux alone. This workflow runs the same
+# selection for the same change (scripts/ci/ci-required-selection.mjs from the
+# trusted base checkout), kept to the suites the selection declares for Windows
+# (SUITE_PLATFORMS), so a change that breaks only on Windows fails a check
+# (#1092 was the mirror case: green on Windows, broken on Linux). A suite of
+# one platform only is not selected on the other; nothing selected is a pass.
+#
+# It is a workflow of its own so that this side can be disabled alone. Its
+# first job, place, is the same job as in clued-required-tests.yml (丁′,
+# PLAN-cicd-endstate-v3-20261130 1.4、2.2): main pushes and the train's S only,
+# no PR run; runs-on by repository visibility (and clued-train/staging-hosted).
+#
+# The job carries its required name only when it runs, as in
+# clued-required-tests.yml: a push place did not accept gives
+# ci-suites-windows-skipped, so the required check stays missing (fail closed).
+# Never rerun failed or single jobs.
+#
+# The train App's push to clued-train/staging runs it too (ADR 0018 §8, D6 N1),
+# exactly as clued-required-tests.yml: ci-suites-windows is required on main, so
+# a batch lands only when it succeeded on S. The trusted base is T, the root
+# of S's member chain on main (S^1 for one member), resolved before any
+# trusted command loads.
+on:
+  push:
+    branches: [main, clued-train/staging, clued-train/staging-hosted]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ (startsWith(github.ref, 'refs/heads/clued-train/') && github.sha) || github.ref }}
+  # Staging has one group per S, so later batches cannot replace queued CI.
+  # Main pushes never cancel a running main run.
+  cancel-in-progress: false
+
+jobs:
+  # 丁′ 单池放置（PLAN-cicd-endstate-v3-20261130 1.4、2.2；PLAN-s6v3-ding-followup-20261130 第 2 条）：首个作业
+  # 公开时在托管 slim、私有时在节点 Linux 池（列车一拍判定没有在线节点、把 S 推到 clued-train/staging-hosted 时在托管
+  # slim），用 main 上的 scripts/ci/clued-place.mjs 判定这次推送该不该跑（main 推送，或列车登录名单里的 bot 推 S），并按
+  # 仓库可见性与引用给出各组 runs-on：公开或 staging-hosted → 托管机；其余私有 → 节点 runner。place 不读 runner 列表。
+  # 不再有 PR 运行，也不再有等节点准入的门作业：PR head 的准入是托管准入，S 由 runner 钩子逐成员核准入。
+  place:
+    name: place
+    runs-on: ${{ (github.event.repository.visibility == 'public' || github.ref == 'refs/heads/clued-train/staging-hosted') && 'ubuntu-slim' || fromJSON('["self-hosted","Linux","X64","clued","pool-general","trust-internal"]') }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.place.outputs.run }}
+      reuse: ${{ steps.place.outputs.reuse }}
+      reuse_source: ${{ steps.place.outputs.reuse_source }}
+      linux: ${{ steps.place.outputs.linux }}
+      linux_docker: ${{ steps.place.outputs.linux_docker }}
+      windows: ${{ steps.place.outputs.windows }}
+      shard_seconds: ${{ steps.shard_seconds.outputs.shard_seconds }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.19.0
+      - name: Configure job temporary storage
+        uses: ./.github/actions/ci-temporary-storage
+      - id: place
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci/clued-place.mjs
+      - id: shard_seconds
+        # 块 G（PLAN-train-v3-converged-20261202 第 1 节第 2 条）：各分片按 main 最近一次全绿运行的实测时长装箱；辅助步骤，出错只是不做。
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          wf="${GITHUB_WORKFLOW_REF%@*}"; export CLUED_SHARD_WORKFLOW="${wf##*/}"
+          if [ -f scripts/ci/shard-seconds-latest.mjs ]; then node scripts/ci/shard-seconds-latest.mjs; else echo "shard_seconds=" >> "$GITHUB_OUTPUT"; fi
+
+  # One step selects and runs, on a node runner's own Node 24 and Python 3.12
+  # (cap-node24, cap-python312; nothing is downloaded), after the push baseline
+  # (git, and the runner hook's chain walk read from main). On a hosted machine
+  # (place chose it) the same two versions are set up first.
+  ci-suites-windows:
+    name: ${{ format('ci-suites-windows-shard-{0}', matrix.shard) }}
+    needs: place
+    if: needs.place.outputs.run == 'true'
+    runs-on: ${{ fromJSON(needs.place.outputs.windows) }}
+    timeout-minutes: 90
+    # place 的答案是托管机型（JSON 字符串）就分 7 片；是节点标签组（JSON 数组，以 [ 开头）就 1 片。
+    # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上取 GitHub 的默认值（一片红，同一矩阵其余分片取消），失败组的汇总作业
+    # 随即出结论；两条暂存引用（staging、staging-hosted）同一规则；main 推送不 fail-fast，保留完整报告。
+    strategy:
+      fail-fast: ${{ (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
+      matrix:
+        shard: ${{ fromJSON(startsWith(needs.place.outputs.windows, '[') && '[1]' || '[1,2,3,4,5,6,7]') }}
+    outputs:
+      terminal_1: ${{ steps.test_verdict.outputs.terminal_1 }}
+      terminal_2: ${{ steps.test_verdict.outputs.terminal_2 }}
+      terminal_3: ${{ steps.test_verdict.outputs.terminal_3 }}
+      terminal_4: ${{ steps.test_verdict.outputs.terminal_4 }}
+      terminal_5: ${{ steps.test_verdict.outputs.terminal_5 }}
+      terminal_6: ${{ steps.test_verdict.outputs.terminal_6 }}
+      terminal_7: ${{ steps.test_verdict.outputs.terminal_7 }}
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check out the candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          path: candidate
+      - name: Set up Node 24 on a hosted machine
+        if: runner.environment == 'github-hosted'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.19.0
+      - name: Set up Python 3.12 on a hosted machine
+        if: runner.environment == 'github-hosted'
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Resolve push baseline before loading trusted commands
+        id: train-base
+        working-directory: candidate
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # CI_BASE_SHA and the staging trusted ref, for every event, from the one rule in scripts/ci/ci-base.mjs read from main
+          # (the candidate copy only while main has none: the change that adds it). Later steps read CI_BASE_SHA from GITHUB_ENV.
+          node --input-type=module -e "
+            const { execFileSync } = await import('node:child_process');
+            const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
+            const onMain = git('ls-tree', '--name-only', 'origin/main', 'scripts/ci/ci-base.mjs').trim() !== '';
+            if (!onMain) console.log('::warning title=CI base::main has no scripts/ci/ci-base.mjs yet; the candidate copy resolves the base');
+            const source = onMain ? git('show', 'origin/main:scripts/ci/ci-base.mjs') : (await import('node:fs')).readFileSync('scripts/ci/ci-base.mjs', 'utf8');
+            const { writeCiBase } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+            process.exitCode = await writeCiBase();"
+          exit $LASTEXITCODE
+      - name: Export the trusted base (selection and commands)
+        shell: bash
+        env:
+          TRUSTED_REF: ${{ steps.train-base.outputs.sha || github.event.pull_request.base.sha || github.sha }}
+          GIT_NO_LAZY_FETCH: "1"
+          GIT_NO_REPLACE_OBJECTS: "1"
+        run: |
+          set -euo pipefail
+          cd -P -- "$GITHUB_WORKSPACE"
+          ref="$TRUSTED_REF"
+          [[ "$ref" =~ ^[0-9a-fA-F]{40}$ ]] || ref="refs/remotes/origin/$ref"
+          if ! base="$(git -C candidate rev-parse --verify --quiet --end-of-options "${ref}^{commit}")"; then
+            echo "::error title=Trusted base::trusted baseline commit is missing from the candidate checkout ($TRUSTED_REF)"
+            exit 1
+          fi
+          rm -rf -- trusted
+          mkdir -- trusted
+          git -C candidate archive "$base" -- scripts/ci config .github | tar -xf - -C trusted
+      - name: Configure job temporary storage
+        uses: ./trusted/.github/actions/ci-temporary-storage
+      # Task 5f2ab233: on a hosted machine (place chose it) the selection's entry refuses any Git but the declared one, so
+      # the next three steps prepare it (hosted-runner-steps.test.mjs); a node skips them.
+      # Cache only the vendor archive, and verify the declared digest on hits and misses alike.
+      - name: Cache declared MinGit archive
+        if: runner.environment == 'github-hosted'
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/clued-ci-mingit.zip
+          key: clued-ci-mingit-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('trusted/config/ci-toolchain.json') || hashFiles('candidate/config/ci-toolchain.json') }}
+      - name: Prepare declared Git
+        if: runner.environment == 'github-hosted'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          try {
+            $policyPath = 'trusted/config/ci-toolchain.json'
+            if (!(Test-Path -LiteralPath $policyPath)) { $policyPath = 'candidate/config/ci-toolchain.json' }
+            $policy = (Get-Content -Raw -Encoding UTF8 -LiteralPath $policyPath | ConvertFrom-Json).windows
+            if ($policy.git -cnotmatch '^\d+\.\d+\.\d+$' -or $policy.mingitRevision -notmatch '^[1-9]\d*$' -or
+                $policy.mingitSha256 -notmatch '^[0-9a-f]{64}$') {
+              throw 'config/ci-toolchain.json 的 Git 或 MinGit 声明无效'
+            }
+            $version = $policy.git
+            $release = "$version.windows.$($policy.mingitRevision)"
+            $archive = Join-Path $env:RUNNER_TEMP 'clued-ci-mingit.zip'
+            if (!(Test-Path -LiteralPath $archive -PathType Leaf)) {
+              $url = "https://github.com/git-for-windows/git/releases/download/v$release/MinGit-$version.$($policy.mingitRevision)-64-bit.zip"
+              & curl.exe --fail --location --silent --show-error --retry 2 --output $archive $url
+              if ($LASTEXITCODE -ne 0) { throw "MinGit 下载退出 $LASTEXITCODE" }
+            }
+            if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $policy.mingitSha256) {
+              throw 'MinGit SHA-256 与声明不符'
+            }
+            $install = Join-Path $env:RUNNER_TEMP 'clued-ci-mingit'
+            Expand-Archive -LiteralPath $archive -DestinationPath $install
+            $bin = Join-Path $install 'cmd'
+            $actual = & (Join-Path $bin 'git.exe') --version
+            if ($LASTEXITCODE -ne 0 -or $actual -cne "git version $release") {
+              throw "声明 git version $release，安装得到 $actual"
+            }
+            Write-Output $actual
+            Add-Content -LiteralPath $env:GITHUB_PATH -Encoding utf8 -Value $bin
+          } catch {
+            throw "工具准备失败：$($_.Exception.Message)"
+          }
+      # The image warms Windows PowerShell's module analysis cache only at the machine-level PSModuleAnalysisCachePath. A
+      # PowerShell a test starts with its own minimal environment (the service's three variables) does not get that variable
+      # and uses the default cache under LocalApplicationData, which is cold: 45-56 s per process re-analysing the image's
+      # modules (task 3435f8bf block 1; whether the job is fast is judged by hosted-ci-suites-windows-duration). Copy the
+      # warmed file there. Auxiliary: when the file is missing or the copy fails it says so and does nothing
+      # (hosted-runner-steps.test.mjs).
+      - name: Warm the default PowerShell module analysis cache
+        if: runner.environment == 'github-hosted'
+        shell: powershell
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = [Environment]::GetEnvironmentVariable('PSModuleAnalysisCachePath', 'Machine')
+          $target = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Microsoft\Windows\PowerShell\ModuleAnalysisCache'
+          try {
+            if (-not $source -or -not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "no warmed cache at the machine-level PSModuleAnalysisCachePath ($source)" }
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) | Out-Null
+            Copy-Item -LiteralPath $source -Destination $target -Force
+            Write-Output "warmed $target from $source ($((Get-Item -LiteralPath $target).Length) bytes)"
+          } catch { Write-Output "::notice title=PowerShell analysis cache not warmed::$($_.Exception.Message)" }
+          exit 0
+      # Task 976a131c: the fleet node contract (fleet-contract, Windows only) runs on embedded PostgreSQL and needs
+      # apps/clued-cloud's dependencies (SUITE_APP_DEPENDENCIES). The same two steps as clued-required-tests.yml: the trusted
+      # selection writes app_deps, and the reviewed script installs them (ci-deps.mjs, offline from this host's package cache;
+      # it prepares the cache only when the lockfile's packages are missing) and sets the marker. A selection without
+      # app_deps installs nothing. Both run every time (the execution proof requires each registered step to succeed).
+      - name: Select suites
+        id: select
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node trusted/scripts/ci/ci-required-selection.mjs --check ci-suites --root candidate
+      - name: Install the application dependencies the selected suites need
+        shell: bash
+        env:
+          APP_DEPS: ${{ steps.select.outputs.app_deps }}
+        run: |
+          apps=$(node -e 'for (const a of JSON.parse(process.env.APP_DEPS || "[]")) console.log(a)')
+          if [ -z "$apps" ]; then
+            echo "No selected suite needs application dependencies; nothing installed."
+            exit 0
+          fi
+          for app in $apps; do
+            node trusted/scripts/ci/ci-deps.mjs install "candidate/$app"
+          done
+          echo "CLUED_CI_APP_DEPS=1" >> "$GITHUB_ENV"
+      - name: Select and run the suites declared for Windows
+        id: test_verdict
+        shell: powershell
+        env:
+          CLUED_TRAIN_TERMINAL_EXIT: "1"
+          GITHUB_TOKEN: ${{ github.token }}
+          PYTHONDONTWRITEBYTECODE: "1"
+          # Clued Task fe8a2cbf: the test marker, set here as well, because the trusted base selector may predate it.
+          CLUED_UNDER_TEST: "1"
+          # A hosted job process is an elevated administrator: the tests marked [needs:non-elevated] run on the nodes only
+          # (ci-required-selection.mjs HOST_CAPABILITIES). Empty on a node runner, which runs them all.
+          CLUED_CI_HOST_LACKS: ${{ runner.environment == 'github-hosted' && 'non-elevated' || '' }}
+          CLUED_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & node trusted/scripts/ci/ci-required-selection.mjs --run-selected ci-suites --root candidate ${{ strategy.job-total > 1 && format('--shard {0}/{1}', matrix.shard, strategy.job-total) || '' }}
+          $status = $LASTEXITCODE
+          "terminal=$($status -eq 86)".ToLowerInvariant() | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "terminal_${{ matrix.shard }}=$($status -eq 86)".ToLowerInvariant() | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          exit $status
+      - name: Confirm merge train test failure
+        if: >-
+          ${{ failure() && steps.test_verdict.outputs.terminal == 'true' &&
+              github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
+        shell: powershell
+        run: Write-Output "Trusted selector confirmed a terminal test failure"
+      - name: Keep the flaky record
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: clued-flaky-record-${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/clued-flaky-record
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The required check ci-suites-windows: green only when every shard succeeded. A terminal failure in any shard is the
+  # check's terminal failure: this job repeats the confirm step and the annotation, because train landing reads them from
+  # the check run that carries the required name.
+  ci-suites-windows-verdict:
+    name: ${{ (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true') && 'ci-suites-windows' || 'ci-suites-windows-skipped' }}
+    needs: [place, ci-suites-windows]
+    if: always() && (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true')
+    runs-on: ${{ fromJSON(needs.place.outputs.linux) }}
+    timeout-minutes: 5
+    # actions: write 只为最后一步派发列车的一拍；这个作业不检出、不跑候选代码（分片作业跑候选代码，没有这个权限）。
+    permissions:
+      actions: write
+    steps:
+      - name: Every shard succeeded
+        id: test_verdict
+        env:
+          RESULT: ${{ needs.ci-suites-windows.result }}
+          REUSE: ${{ needs.place.outputs.reuse }}
+          REUSE_SOURCE: ${{ needs.place.outputs.reuse_source }}
+          TERMINAL: ${{ contains(needs.ci-suites-windows.outputs.*, 'true') }}
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          echo "ci-suites-windows shards: $RESULT; terminal: $TERMINAL"
+          if [ "$RESULT" = success ]; then exit 0; fi
+          # K9: place found a staging run of this very tree (run id/attempt in REUSE_SOURCE) that passed this check; the shards were skipped.
+          if [ "$REUSE" = true ] && [ "$RESULT" = skipped ]; then
+            echo "ci-suites-windows: reused the result of run ${REUSE_SOURCE%/*}, attempt ${REUSE_SOURCE##*/}, same tree"
+            echo "ci-suites-windows reused the same tree's result: run ${REUSE_SOURCE%/*}, attempt ${REUSE_SOURCE##*/}" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "terminal=$TERMINAL" >> "$GITHUB_OUTPUT"
+          if [ "$TERMINAL" = true ] && [ "$GITHUB_EVENT_NAME" = push ] && { [ "$GITHUB_REF" = refs/heads/clued-train/staging ] || [ "$GITHUB_REF" = refs/heads/clued-train/staging-hosted ]; }; then
+            echo "::error title=Merge train test failure::ci-suites-windows $GITHUB_SHA"
+          fi
+          exit 1
+      - name: Confirm merge train test failure
+        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: echo "A shard's trusted selector confirmed a terminal test failure"
+      # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上的终结红叫醒一拍列车，不等整条运行结束。拍的代码只从 main 来；
+      # 出错只是不叫醒（运行结束事件与十分钟定时拍兜底），不改这个检查的结论。
+      - name: Wake the merge train
+        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          curl --fail --silent --show-error --request POST \
+            --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+            --header "X-GitHub-Api-Version: 2022-11-28" --data '{"ref":"main"}' \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/clued-train-hosted.yml/dispatches"

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Claude Code hooks that tell the session whether its Clued components are current.
+"""Claude Code hooks that tell the session whether its BeamingFace components are current.
 
-config/clued-components.json (scripts/clued_components.py) gives every Clued
+config/clued-components.json (scripts/clued_components.py) gives every BeamingFace
 component a version. This script compares what this machine holds with what
-the Clued service reports, at the two moments a session actually starts work;
+the BeamingFace service reports, at the two moments a session actually starts work;
 it never runs on a schedule (AGENTS.md: version checks are request-triggered).
 
 * SessionStart: reads the service's /.well-known/clued-continuity
   (`components.versions`, `lifecycle.contract.version`) and compares it with
-  this checkout's manifest and with every installed copy of the Clued Skill it
+  this checkout's manifest and with every installed copy of the BeamingFace Skill it
   can find (~/.claude/skills, synced claude.ai Skills, $CODEX_HOME/skills).
   A copy without a version, older than the latest, or whose files differ from
   its version is reported with the fix.
@@ -28,13 +28,13 @@ import sys
 import urllib.request
 from pathlib import Path
 
-__version__ = "1.0.0"
+__version__ = "1.0.5"
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
 import clued_components as cc  # noqa: E402
 
-DEFAULT_ORIGIN = "https://clued.pixelgrav.com"
+DEFAULT_ORIGIN = "https://kooyumi.pixelgrav.com"
 SKILL_ID = "skill.clued"
 CONTRACT_ID = "agent-contract"
 TIMEOUT_SECONDS = 3
@@ -117,18 +117,21 @@ def describe_copy(path: Path, skill: dict, root: Path, newest: str) -> str | Non
         version = cc.read_marker((path / "SKILL.md").read_text(encoding="utf-8"), marker["pattern"])
     except OSError:
         version = None
-    if version is None:
+    if (path / "references" / "agent-contract.md").is_file():
+        state = "carries a bundled agent contract (an older Skill package)"
+    elif version is None:
         state = "has no version (it predates component versioning)"
     elif older(version, newest):
         state = f"is version {version}, the latest is {newest}"
-    elif cc.content_digest(path, skill["files"]) != skill["content_sha256"] and version == skill["version"]:
+    elif (version == skill["version"]
+          and cc.content_digest(path, skill["files"]) != cc.content_digest(root / skill["root"], skill["files"])):
         source = root / skill["root"]
         missing = [p.as_posix() for p in cc.component_files(source, skill["files"]) if not (path / p).exists()]
         state = (f"is version {version} but its files differ"
                  + (f" (missing: {', '.join(missing[:5])})" if missing else ""))
     else:
         return None
-    return f"- Clued Skill at {path} {state}."
+    return f"- BeamingFace Skill at {path} {state}."
 
 
 def session_report(payload: dict) -> str:
@@ -151,7 +154,7 @@ def session_report(payload: dict) -> str:
 
     behind = [f"{cid} {local[cid]} < {served[cid]}" for cid in sorted(served) if older(local.get(cid), served[cid])]
     if behind:
-        lines.append("- This checkout is older than the Clued service: " + ", ".join(behind)
+        lines.append("- This checkout is older than the BeamingFace service: " + ", ".join(behind)
                      + ". Fetch origin/main and merge it before relying on these hooks, scripts or the Skill.")
     if older(served.get(CONTRACT_ID), local.get(CONTRACT_ID)):
         lines.append(f"- This checkout's agent contract ({local[CONTRACT_ID]}) is newer than the one the service "
@@ -169,8 +172,8 @@ def session_report(payload: dict) -> str:
     summary = ", ".join(f"{cid} {local[cid]}" for cid in (SKILL_ID, CONTRACT_ID) if cid in local)
     source = f"service: {note}" if note else "compared with the service"
     if not lines:
-        return f"Clued components current ({summary}; {source})."
-    return "\n".join([f"Clued component versions ({summary}; {source}):"] + lines)
+        return f"BeamingFace components current ({summary}; {source})."
+    return "\n".join([f"BeamingFace component versions ({summary}; {source}):"] + lines)
 
 
 def response_body(response) -> dict | None:
@@ -203,11 +206,11 @@ def resume_report(payload: dict) -> str | None:
     lines = []
     contract_local, contract_served = local.get(CONTRACT_ID), served.get(CONTRACT_ID)
     if contract_served and contract_local and contract_served != contract_local:
-        if older(contract_local, contract_served):
-            lines.append(f"- Agent contract: the service serves version {contract_served}, this checkout has "
-                         f"{contract_local}. Read the served contract (/clued-agent.md) and follow it before any "
-                         "work (agent-contract §1.6); if you cannot, tell the Owner which versions differ and stop.")
-        else:
+        lines.append("- Read the current served contract through clued_agent_bootstrap (all parts) "
+                     "or /clued-agent.md and follow it before work (agent-contract §1.6). "
+                     "A contract change needs no Skill reinstall; if neither path delivers the full text, "
+                     "tell the Owner and stop.")
+        if older(contract_served, contract_local):
             lines.append(f"- Agent contract: this checkout ({contract_local}) is newer than the served one "
                          f"({contract_served}), which is not released yet; the service behaves per {contract_served}.")
     behind = [f"{cid} {local[cid]} < {served[cid]}" for cid in sorted(served)
@@ -215,7 +218,7 @@ def resume_report(payload: dict) -> str | None:
     if behind:
         lines.append("- This checkout is older than the service: " + ", ".join(behind)
                      + ". Fetch origin/main and merge it before relying on it.")
-    return "\n".join(["Clued version check on resume:"] + lines) if lines else None
+    return "\n".join(["BeamingFace version check on resume:"] + lines) if lines else None
 
 
 def main() -> int:
@@ -236,7 +239,7 @@ def main() -> int:
         else:
             text = None
     except Exception as error:  # noqa: BLE001 - a broken check must not break the session
-        text = f"Clued version check could not run ({type(error).__name__}: {error})."
+        text = f"BeamingFace version check could not run ({type(error).__name__}: {error})."
     if text:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}}))
     return 0

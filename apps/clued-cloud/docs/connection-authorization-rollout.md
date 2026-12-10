@@ -1,4 +1,4 @@
-# Unified Clued Skill and connection authorization — candidate rollout
+# Unified KooYomi Skill and connection authorization — candidate rollout
 
 Status: implementation candidate. This document does not activate production,
 accept the entire A01–A24 suite, publish a TM19 subject, or restart P6.
@@ -28,21 +28,84 @@ the production-installed migration shape require an isolated upgrade check.
 
 ## Ownership and identity
 
+### Issuer credential successor (P0-4 step 2b, implementation candidate)
+
+Owner Decision `818a9b05-4115-4143-8874-da7bdf6f9c4b` selects identity/credential separation, a new
+registration digest version, and independent rotation of the two issuer keys. Migration
+`20261009070001_issuer_identity_credentials_v1.sql` is the implementation candidate, not evidence of production application.
+
+`issuer_identities_v1` assigns a stable UUID to each existing authorization/storage issuer. Existing 64-hex
+`token_hash`/`issuer_hash` PKs and FKs remain historical identity keys; they are not converted to cv1 and must not
+be described as current credentials after cutover. Every old issuer-hash RPC authenticates through a dedicated
+deterministic verifier resolver before reaching the existing private identity-only business implementation.
+Raw-secret RPCs hash their secret and use the same resolver. Binding transaction-local internal proofs are not
+issuer proofs. Existing RPC names, parameters and grants remain; private identity entries have no API grants.
+The wrappers preserve the existing entry's denial vocabulary (including `authorization_issuer_required`);
+the private resolver reports `issuer_credential_required`.
+
+Two closed, fixed storage resolvers preserve existing recovery behavior without weakening fresh-operation
+guards. Native policy transition still requires the current Native Owner and an active credential, but can
+return only an exact historical Receipt after issuer revocation; changed input or a fresh operation remains
+denied. Its transition table SHARE precedes the app-row SHARE lock. Onboarding sweep can use an active
+credential of a revoked issuer only to expire that issuer's staged attempts under the original cleanup body;
+it starts no onboarding or provider operation. Both recheck expiry after locks, reject retired credentials,
+and expose no public bypass flag. Other entry points keep the strict resolver.
+
+The first application gives existing issuers one legacy credential generation with a 24-hour maximum cutover
+window. It is a backstop, not a grace period after successful rotation: retire the old generation immediately
+after validating its replacement. Reapplication does not extend or revive it. New issuer provisioning creates
+identity only; the offline database operator must explicitly stage and activate a separately generated verifier.
+The legacy proof remains usable only while that initial credential generation is active and unexpired;
+retirement or expiry removes its authentication capability even though its historical identity bytes remain.
+This maximum 24-hour cutover window is independent of C1's minimum 24-hour observation after successful
+gateway cutover. The resolver checks the wall clock after acquiring credential and issuer SHARE locks;
+retirement waits for admitted transactions to release those locks. This is not a commit-time expiry check
+after every later business lock wait. C1's observation and withdrawal order is defined in
+DatabaseCallerAuthentication.v0.1 §6.2.
+`issuer_function_sources_v1` is the versioned implementation source needed for deterministic reapplication;
+it contains function definitions, not credential material or a seven-day rollback backup.
+
+Requests present at migration keep their `/2` registration digest byte for byte. New requests use
+`clued.storage-client-registration/3` with `issuer_id`; the private immutable request-version sidecar selects
+the formula. Existing registrations and request links remain untouched. Redirect identity is computed on both
+sides using `clued.storage-client-redirect-identity/2` and the stable UUID, retaining exact resource, scopes,
+HTTPS redirect and ambiguity checks. A new DCR request can still inherit the one qualified old lineage.
+
+Rotate `CLUED_AUTHORIZATION_ISSUER_TOKEN` first, then `CLUED_STORAGE_CONNECTOR_ISSUER`, each as a separate
+operation under the applicable production approval. Generate a fresh random secret in the approved secret
+store; compute its proof and `cv1:` verifier there. Pass only the verifier to the offline operator's
+`issuer_credential_stage_v1(issuer_uuid, verifier)`, keep its returned generation, and call
+`issuer_credential_activate_v1(issuer_uuid, generation)`. Update the matching Worker secret; verify prepare,
+approval/replay/revoke for authorization, or refresh/onboard/queued recovery for storage. Then immediately call
+`issuer_credential_retire_v1(issuer_uuid, previous_generation)` and prove the old credential is refused.
+Do not proceed to the second key until the first key's positive and negative checks pass. Never set the
+underlying issuer row's `revoked_at` in `authorization_issuers_v12` or `storage_oauth_apps_v1` for ordinary key
+rotation: that would invalidate its existing authorizations. The UUID identity table has no `revoked_at`.
+Each migration, Worker secret update and release needs its own exact production authorization. C1's
+Owner-imported independent ES256 signing key is separate from both issuer secrets.
+
+If verification fails, stop that key's cutover. Keep the new generation and the bounded old generation's
+observed state, diagnose once, and repair forward. Do not reactivate a retired generation, recover a proof
+from historical receipts, or return to direct identity-as-proof authentication. Record exact generations,
+Worker deployment and rejection evidence through KooYomi without storing either secret or proof.
+
 `skills/clued/SKILL.md` is the single maintained entry, with operation-specific
 references. It grants no privileges. A human retains their existing Supabase
-identity. Each independently consented OAuth grant has its own Clued Binding,
+identity. Each independently consented OAuth grant has its own KooYomi Binding,
 even when the same client identifier is reused. Permissions are exact
 resource/action/environment tuples, and a workflow label never expands them.
 
 The maintained OAuth component is pinned to
 `@cloudflare/workers-oauth-provider` 0.10.3. Human Supabase sessions stay on the
-Clued account/consent path. The component encrypts the per-connection internal
-Binding secret in provider props. Only a hash is stored by the Clued database.
+KooYomi account/consent path. The component encrypts the per-connection internal
+Binding secret in provider props. Only a hash is stored by the KooYomi database.
 
 ## Actual targets and prerequisites
 
-Production is Worker `clued-cloud` at `https://clued.pixelgrav.com`, backed by
-Supabase project `ccxsikzwxlolxqlosril` (`clued-prod`). The repository Sites project
+Production is Worker `clued-cloud`, with its public site at `https://kooyomi.com`, backed by
+Supabase project `ccxsikzwxlolxqlosril` (`clued-prod`). The compatible
+`kooyumi.pixelgrav.com` and `clued.pixelgrav.com` MCP/OAuth origins retain their
+own resource, issuer and Binding identities. The repository Sites project
 `appgprj_6a8a7bff59548191b5250e5c28b8c80c` is a different publishing target.
 Do not deploy this change to Sites as a substitute for the production Worker.
 
@@ -56,10 +119,18 @@ installed migrations by content and dependency, and select only the reviewed
 new successor migrations. Do not run P5/P6 workflows or copy production private
 records into a test project.
 
-The approved hosted test environment is now Supabase project
-`uscrdifznmlvczcekqpw` and Worker `clued-auth-test` at
-`https://clued-auth-test.tdoljef.workers.dev`. Its 19 reviewed migrations and
-separate Auth, OAuth KV, issuer and callback configuration are installed.
+The hosted test environment approved for this rollout (September 2026) was
+Supabase project `uscrdifznmlvczcekqpw` (clued-auth-test) and Worker
+`clued-auth-test` at `https://clued-auth-test.tdoljef.workers.dev`, with 19
+reviewed migrations and separate Auth, OAuth KV, issuer and callback
+configuration. That is no longer its state. The Supabase project is now the
+node drill's test project: the drill host runs `scripts/drill-test-sync.mjs`
+before a drill, which rebuilds its application schema from production's
+applied migration list (exported by every production release run) and brings
+it up to date; its accounts in `auth` are kept, everything the September
+migrations created is not. The Worker `clued-auth-test` still holds
+its September version, is not used by anything and does not match the rebuilt
+database.
 The inactive restore project remains a separate resource; it was not resumed
 or repurposed for these tests. Local PostgreSQL fixtures remain distinct from
 the hosted and real ChatGPT evidence recorded below. Production activation
@@ -78,7 +149,8 @@ configure these on the same reviewed Worker version:
 | `SUPABASE_PUBLISHABLE_KEY` | Publishable key for that same environment; never a service-role key |
 | `OAUTH_KV` | Dedicated OAuth provider namespace for that environment |
 | `CLUED_AUTHORIZATION_ISSUER_TOKEN` | Fresh server-only random credential, generated and stored through the approved secret channel; never commit it or paste it into chat |
-| Private issuer row | SHA256 of that credential, exact `{origin}/mcp` resource, descriptive name, active status |
+| Private issuer identity | Independent nonsecret 64-hex identity key in `authorization_issuers_v12.token_hash`, exact `{origin}/mcp` resource, descriptive name and active status; never store a new credential proof as its identity |
+| Issuer credential generation | After the identity/credential successor is installed, stage and activate only `cv1:` + SHA256(`clued.credential-verifier.v1:` + SHA256(secret)); use the offline database operator, never an API-role bypass. See [KooYomi provisioning](kooyumi-issuer-provision.md) |
 | `CLUED_DEVELOPMENT_CONTEXT_V14` | Explicitly enable the new development tools; the retired `CONTEXT_OWNERSHIP_V11` flag does not enable them |
 | Auth redirect allowlist | Include the exact approved origin `/?type=recovery` and the reviewed account/invitation verification callbacks |
 
@@ -175,7 +247,7 @@ Restoring Skill files affects instructions only and must never restore revoked
 business permissions. Previously returned data cannot be recalled by revocation.
 
 A standard OAuth token revocation conservatively revokes the entire associated
-Clued connection. The provider validates the client/token first; Clued commits
+KooYomi connection. The provider validates the client/token first; KooYomi commits
 its immediate database denial before KV deletion or a success response. A
 missing trusted grant reference or failed database revocation produces an error,
 not a success acknowledgement. Other independently consented connections remain

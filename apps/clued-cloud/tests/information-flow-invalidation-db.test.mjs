@@ -1,14 +1,17 @@
+import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
+import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import EmbeddedPostgres from 'embedded-postgres';
+import { newCluster } from './pg-cluster-fixture.mjs';
 import { serialize } from '../../../scripts/phase2-qualification/minimum-context-compiler/compiler.mjs';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { setWorkerGatewayCaller, workerGatewayRpc, findGatewayCloseoutMigration, snapshotCallerCatalog, assertGatewayCloseoutBoundary, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
 
 // Information Flow M0-D slice S5 (contract M0DCloseout.v0.1 sections 4.1,
 // 4.3.3, 5.1, 6.3, 6.4, 7 E2E-03/04/05/14, 8 gates M0D-B01 and M0D-B05):
@@ -33,13 +36,6 @@ let keyCounter = 0;
 // Short, patterned synthetic idempotency keys.
 const key = (label) => `if-s5-${label}-${String(++keyCounter).padStart(4, '0')}`;
 
-async function freePort() {
-  const listener = net.createServer();
-  await new Promise((resolve) => listener.listen(0, '127.0.0.1', resolve));
-  const port = listener.address().port;
-  await new Promise((resolve) => listener.close(resolve));
-  return port;
-}
 
 const TEXT = 'Qingshi withdrawal fixture confirmed by the owner.';
 const segment = (segmentId) => ({
@@ -72,15 +68,14 @@ const noteInput = (id, title, { scope = 'global', content = title, sources = [],
 
 test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out', { timeout: 900000 }, async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-if-s5-'));
-  const server = new EmbeddedPostgres({
-    databaseDir: directory, user: 'postgres', password: hash(), port: await freePort(),
-    persistent: false, postgresFlags: ['-c', 'io_method=sync'],
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: hash(), 
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
   });
   const clients = [];
   try {
-    await server.initialise();
-    await server.start();
+    await startCluster(server);
     const admin = server.getPgClient();
     clients.push(admin);
     await admin.connect();
@@ -123,6 +118,7 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
     clients.push(anon);
     await anon.connect();
     await anon.query('set role anon');
+    let workerCaller; // The pre-S5 historical phase predates the C1 role.
     const human = server.getPgClient();
     clients.push(human);
     await human.connect();
@@ -130,8 +126,9 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
     const as = async (claims) => human.query(
       "select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",
       [claims.sub ?? '', JSON.stringify(claims)]);
-    const agent = async (token, name, input) =>
-      (await anon.query(`select public.${name}($1,$2) v`, [token, input])).rows[0].v;
+    const agent = async (token, name, input) => workerCaller
+      ? await workerGatewayRpc(workerCaller, name, token, input)
+      : (await anon.query(`select public.${name}($1,$2) v`, [token,input])).rows[0].v;
     const native = async (name, input, claims = fresh(userId)) => {
       await as(claims);
       return (await human.query(`select public.${name}($1,$2) v`, [input, sha256(JSON.stringify(input))])).rows[0].v;
@@ -197,6 +194,12 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
 
     await apply(S5_MIGRATION);
     for (const name of migrations.slice(s5Index + 1)) await apply(name);
+    workerCaller = server.getPgClient();
+    clients.push(workerCaller);
+    await workerCaller.connect();
+    await setWorkerGatewayCaller(workerCaller);
+    await allowRawTestBindings(admin);
+    await allowTestIssuerCredentials(admin);
 
     // Backfill: live lineage for K0, backfill_source_changed for K0b.
     assert.deepEqual((await lineage(k0)).map((row) => [row.source_record_id, row.source_version, row.lineage_stale,
@@ -289,7 +292,14 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
 
     // ---- Worker transport. Only the PostgREST hop is shimmed.
     const worker = await loadContinuityWorker();
+    const gatewayToken = 'synthetic-information-flow-invalidation-worker-gateway';
+    const gateway = server.getPgClient();
+    clients.push(gateway);
+    await gateway.connect();
+    await gateway.query('set session authorization authenticator; set role clued_worker_gateway');
+    await gateway.query(`select set_config('request.jwt.claims','{"role":"clued_worker_gateway"}',false)`);
     const workerEnv = { PROJECT_VIEWS_V2: 'true', SUPABASE_URL: 'https://storage.clued.test',
+      CLUED_DB_GATEWAY_TOKEN: gatewayToken,
       ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
     const rawBinding = `clued_bnd_${'s'.repeat(43)}`;
     const rawDeleted = `clued_bnd_${'d'.repeat(43)}`;
@@ -323,10 +333,13 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
       }
       const rpc = /^\/rest\/v1\/rpc\/([a-z0-9_]+)$/.exec(url.pathname)?.[1];
       assert.ok(rpc, url.pathname);
+      if (!claims && token !== gatewayToken) {
+        return Response.json({ code: 'PGRST301', message: 'invalid JWT' }, { status: 401 });
+      }
       rpcLog.push(rpc);
       const body = JSON.parse(init.body);
       const keys = Object.keys(body);
-      const client = claims ? human : anon;
+      const client = claims ? human : gateway;
       if (claims) await as(claims);
       try {
         const value = (await client.query(`select public.${rpc}(${keys.map((name, i) => `${name}=>$${i + 1}`).join(',')}) v`,
@@ -358,9 +371,9 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
     };
     const project = async (name) => {
       const id = uuid();
-      const created = await agent(tokenA, 'clued_project_mutate', { operation: 'create', canonical_project_id: id,
-        project_schema_version: 1, base_version: null, idempotency_key: key('proj'), mutation: { name: `S5 ${name}`,
-          progress_status: 'active', certainty_status: 'confirmed', aliases: [] } });
+      const created = await agent(tokenA, 'clued_project_mutate_v2', { operation: 'create', canonical_project_id: id,
+        project_schema_version: 2, base_version: null, idempotency_key: key('proj'), mutation: { name: `S5 ${name}`,
+          progress_status: 'active', aliases: [] } });
       assert.equal(created.status, 'committed', JSON.stringify(created));
       return `project:${id}`;
     };
@@ -854,14 +867,53 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
         await as(fresh(userId));
         return (await human.query('select public.clued_authorization_manage_v12($1) v', [input])).rows[0].v;
       };
+      const removeSource = async (bindingId, removedScope, proveFlatRefusal = false) => {
+        const view = async () => (await manage({ op: 'list' })).bindings.find((binding) => binding.binding_id === bindingId);
+        const current = await view();
+        assert.equal(current.selection_format, 'sources_v1');
+        const targets = current.sources.filter((source) => source.kind === 'direct' && source.contributions.length === 1
+          && source.contributions[0].resource_kind === 'scope' && source.contributions[0].resource_id === removedScope
+          && source.contributions[0].environment === 'canonical');
+        assert.equal(targets.length, 1, 'the Native DTO identifies one exact direct consent for the removed scope');
+        const [target] = targets;
+        if (proveFlatRefusal) {
+          const bindingAndAuthorization = async () => (await admin.query(`select to_jsonb(b) binding,to_jsonb(a) authorization
+            from public.clued_agent_bindings b join clued_private.authorizations_v12 a on a.binding_id=b.id
+            where b.id=$1`, [bindingId])).rows[0];
+          const beforeFlat = await bindingAndAuthorization();
+          await assert.rejects(manage({ op: 'reduce', binding_id: bindingId, base_version: current.version,
+            selected: [scopeEntry(p5a)] }),
+          (error) => error.code === '22023' && error.message === 'authorization_source_selection_required_sources_v1');
+          assert.deepEqual(await bindingAndAuthorization(), beforeFlat, 'refused flat selection changes no Binding or Authorization body/version');
+          assert.deepEqual(await view(), current, 'refused flat selection changes no source, grant or limit DTO');
+        }
+        const reduced = await manage({ op: 'reduce', binding_id: bindingId, base_version: current.version,
+          selection_format: 'sources_v1', sources: [{ source_id: target.source_id, base_version: target.version, action_cap: [] }],
+          exceptions: [] });
+        assert.equal(reduced.binding_id, bindingId);
+        assert.equal(Number(reduced.version), Number(current.version) + 1);
+        const after = await view();
+        assert.equal(after.selection_format, 'sources_v1');
+        assert.deepEqual(after.sources.map((source) => source.source_id).sort(),
+          current.sources.filter((source) => source.source_id !== target.source_id).map((source) => source.source_id).sort(),
+          'only the submitted source is removed and no replacement consent is invented');
+        for (const source of current.sources.filter((source) => source.source_id !== target.source_id)) {
+          assert.deepEqual(after.sources.find((kept) => kept.source_id === source.source_id), source,
+            'an unsubmitted source retains its complete identity, version and consent DTO');
+        }
+        const keptScopes = current.grants.filter((grant) => grant.resource_id !== removedScope).map((grant) => grant.resource_id).sort();
+        assert.deepEqual(after.grants.map((grant) => grant.resource_id).sort(), keptScopes);
+        assert.deepEqual(reduced.selected.map((entry) => entry.resource_id).sort(), keptScopes);
+        assert.deepEqual(after.overrides, current.overrides, 'source reduction does not invent precise exceptions');
+        return reduced;
+      };
       const approved = await authorize(rawAuthorized, [p5a, p5b], 's5-client');
       await accept(policyDoc('e05.check', [p5a, p5b], { allowed_record_types: ['note'] }));
       const e05First = packOk(await call('clued_context_pack', { scope: p5a, task_class: 'e05.check' }, rawAuthorized),
         'E2E-05 before');
       const me = e05First.manifest.id;
       assert.deepEqual((await manifest(me)).effective_scopes, [p5a, p5b].sort());
-      const reduced = await manage({ op: 'reduce', binding_id: approved.binding_id, base_version: approved.version,
-        selected: [scopeEntry(p5a)] });
+      const reduced = await removeSource(approved.binding_id, p5b, true);
       const meRow = await manifest(me);
       assert.deepEqual([meRow.stale, meRow.stale_reason, meRow.version], [true, 'binding_scope_reduced', 2],
         'stale immediately, before any recompile or revalidation');
@@ -880,15 +932,13 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
       const approved2 = await authorize(rawAuthorized2, [p5a, p5b, p5c], 's5-client-two');
       const me2 = packOk(await call('clued_context_pack', { scope: p5a, task_class: 'e05.check' }, rawAuthorized2),
         'E2E-05 second').manifest.id;
-      const outside = await manage({ op: 'reduce', binding_id: approved2.binding_id, base_version: approved2.version,
-        selected: [scopeEntry(p5a), scopeEntry(p5b)] });
+      const outside = await removeSource(approved2.binding_id, p5c);
       assert.equal((await manifest(me2)).stale, false, 'removing a scope outside effective_scopes does not stale');
       await admin.query('begin');
       await admin.query('select 1 from clued_private.context_pack_manifests where id=$1 for update', [me2]);
       await human.query("set lock_timeout='2s'");
       try {
-        const probed = await manage({ op: 'reduce', binding_id: approved2.binding_id, base_version: outside.version,
-          selected: [scopeEntry(p5a)] });
+        const probed = await removeSource(approved2.binding_id, p5b);
         assert.equal(probed.version, outside.version + 1, 'the reduction does not wait on a locked manifest');
       } finally {
         await human.query('reset lock_timeout');
@@ -901,17 +951,17 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
       // Raw Binding deletion and raw context_keys narrowing (widening does not stale).
       const md = packOk(await call('clued_context_pack', { scope: p5a, task_class: 'e05.check' }, rawDeleted),
         'raw deleted').manifest.id;
-      await admin.query('delete from public.clued_agent_bindings where token_hash=$1', [sha256(rawDeleted)]);
+      await admin.query('delete from public.clued_agent_bindings where token_hash=clued_private.credential_verifier_v1($1)', [sha256(rawDeleted)]);
       assert.deepEqual([(await manifest(md)).stale, (await manifest(md)).stale_reason], [true, 'binding_deleted']);
       const mn = packOk(await call('clued_context_pack', { scope: p5a, task_class: 'e05.check' }, rawNarrowed),
         'raw narrowed').manifest.id;
       assert.deepEqual((await manifest(mn)).effective_scopes, [p5a, p5b].sort());
-      await admin.query('update public.clued_agent_bindings set context_keys=array[$2] where token_hash=$1',
+      await admin.query('update public.clued_agent_bindings set context_keys=array[$2] where token_hash=clued_private.credential_verifier_v1($1)',
         [sha256(rawNarrowed), p5a]);
       assert.deepEqual([(await manifest(mn)).stale, (await manifest(mn)).stale_reason], [true, 'binding_scope_reduced']);
       const mn2 = packOk(await call('clued_context_pack', { scope: p5a, task_class: 'e05.check' }, rawNarrowed),
         'raw narrowed again').manifest.id;
-      await admin.query("update public.clued_agent_bindings set context_keys=array['*'] where token_hash=$1",
+      await admin.query("update public.clued_agent_bindings set context_keys=array['*'] where token_hash=clued_private.credential_verifier_v1($1)",
         [sha256(rawNarrowed)]);
       assert.equal((await manifest(mn2)).stale, false, 'widening does not stale');
 
@@ -970,13 +1020,13 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
       await admin.query('begin');
       await admin.query('select 1 from public.clued_memories where id=$1 for update', [lockA]);
       await admin.query('select 1 from clued_private.knowledge_lineage where knowledge_record_id=$1 for update', [lockK]);
-      await anon.query("set lock_timeout='2s'");
+      await workerCaller.query("set lock_timeout='2s'");
       try {
         const locked = await agent(tokenA, 'clued_context_pack', { scope: pLock, task_class: 'lock.check' });
         assert.equal(locked.status, 'ok', JSON.stringify(locked));
         assert.deepEqual(locked.pack.items.map((row) => row.canonical_id).sort(), [lockA, lockK].sort());
       } finally {
-        await anon.query('reset lock_timeout');
+        await workerCaller.query('reset lock_timeout');
         await admin.query('rollback');
       }
     } finally {
@@ -1002,9 +1052,16 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
       /invalidation_row_immutable/);
     await assert.rejects(admin.query("update clued_private.record_evidence_status set flagged_by='withdrawal'"),
       /invalidation_row_immutable/);
+    // Reapply the actual formal closeout after all fixture scenarios; no skip.
+    const closeoutMigration = await findGatewayCloseoutMigration(root);
+    const closeoutBefore = await snapshotCallerCatalog(admin);
+    await replayGatewayCloseout(admin, await fs.readFile(path.join(root, 'supabase/migrations', closeoutMigration), 'utf8'));
+    assert.deepEqual(await snapshotCallerCatalog(admin), closeoutBefore, 'formal closeout replay preserves definitions and caller ACLs');
+    await assertGatewayCloseoutBoundary(admin);
+
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
-    await server.stop().catch(() => {});
-    await fs.rm(directory, { recursive: true, force: true });
+    await stopCluster(server);
+    await removeTestDirectory(directory);
   }
 });

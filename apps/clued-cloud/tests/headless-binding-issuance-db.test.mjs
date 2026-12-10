@@ -1,12 +1,15 @@
+import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
+import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import EmbeddedPostgres from 'embedded-postgres';
+import { newCluster } from './pg-cluster-fixture.mjs';
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { fitNode } from './fit-node-fixture.mjs';
 
 // Headless Binding issuance (migration 20261004120000, Task 364212a1, Owner
 // Decision 6e0371e3): the Owner issues a least-privilege, expiring Binding
@@ -22,25 +25,17 @@ const nowEpoch = () => Math.floor(Date.now() / 1000);
 const fresh = (sub, session = 'sess-main') =>
   ({ sub, role: 'authenticated', session_id: session, aal: 'aal1', amr: [{ method: 'password', timestamp: nowEpoch() }] });
 
-async function freePort() {
-  const listener = net.createServer();
-  await new Promise((resolve) => listener.listen(0, '127.0.0.1', resolve));
-  const port = listener.address().port;
-  await new Promise((resolve) => listener.close(resolve));
-  return port;
-}
 
 test('headless Binding issuance: Native two steps, least privilege, expiry, rotation', { timeout: 300000 }, async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-headless-binding-'));
-  const server = new EmbeddedPostgres({
-    databaseDir: directory, user: 'postgres', password: hex(), port: await freePort(),
-    persistent: false, postgresFlags: ['-c', 'io_method=sync'],
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: hex(), 
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
   });
   const clients = [];
   try {
-    await server.initialise();
-    await server.start();
+    await startCluster(server);
     const admin = server.getPgClient();
     clients.push(admin);
     await admin.connect();
@@ -60,6 +55,8 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
       try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }
+    await allowRawTestBindings(admin);
+    await allowTestIssuerCredentials(admin);
 
     const userId = uuid();
     const otherUser = uuid();
@@ -156,7 +153,8 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
     const binding = (await admin.query(`select b.*,a.issuance,a.request_id,a.expires_at auth_expires,a.client_id
       from public.clued_agent_bindings b join clued_private.authorizations_v12 a on a.binding_id=b.id where b.id=$1`,
     [result.binding_id])).rows[0];
-    assert.equal(binding.token_hash, sha256(result.token));
+    assert.equal(binding.token_hash, (await admin.query('select clued_private.credential_verifier_v1($1) v', [sha256(result.token)])).rows[0].v,
+      'the Binding stores the verifier of sha256(token)');
     assert.equal(binding.vendor, 'Headless');
     assert.equal(binding.issuance, 'headless');
     assert.equal(binding.request_id, null);
@@ -212,7 +210,9 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
     assert.equal(entry.client_id, 'clued-headless');
     assert.equal(entry.active, true);
     const reduced = await native('clued_authorization_manage_v12', { op: 'reduce', binding_id: result.binding_id,
-      base_version: 1, selected: readGlobal });
+      base_version: 1, selection_format: 'sources_v1', exceptions: [],
+      sources: entry.sources.map((source) => ({ source_id: source.source_id, base_version: source.version,
+        action_cap: source.contributions.some((row) => row.resource_id === 'global') ? ['read'] : [] })) });
     assert.equal(reduced.version, 2);
     await assert.rejects(() => resolve(tokenHash, 'context:read', `project:${projectId}`), /resource_action_not_authorized/);
 
@@ -224,9 +224,29 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
     assert.ok(!listed.eligible.some((e) => e.resource_id === `project:${otherProject}`));
 
     // --- Rotation of the legacy CI Binding, which holds the ci-admission role. ---
-    const role = await native('clued_binding_role_confirmation_issue_v1', { binding_id: legacyId, role: 'ci-admission', enabled: true });
+    // Marked as a resident node, the role starts 5 minutes later (C10, Task bb13efb5); the connection's node must be fit
+    // to hold it (20261114120000).
+    await fitNode(admin, { userId, bindingId: legacyId, projectId });
+    const role = await native('clued_binding_role_confirmation_issue_v1',
+      { binding_id: legacyId, role: 'ci-admission', enabled: true, purpose: 'resident-node' });
     assert.equal((await native('clued_binding_role_set_v1',
       { confirmation_token: role.confirmation_token, view_digest: role.view_digest })).status, 'committed');
+    const markedRow = (await admin.query(`select effective_at,purpose from clued_private.binding_roles_v1
+      where binding_id=$1 and role='ci-admission' and revoked_at is null`, [legacyId])).rows[0];
+    assert.ok(markedRow.effective_at.getTime() > Date.now(), 'the marked row has not started yet');
+    // --- A node's connection is not rotated from this page (Task 77208505). ---
+    listed = await native('clued_headless_binding_list_v1', {});
+    const useOf = (id) => listed.bindings.find((b) => b.binding_id === id).node_use;
+    assert.equal(useOf(legacyId), 'ci');
+    assert.equal(useOf(result.binding_id), null);
+    assert.equal(await step1Error({ label: 'CI admission', days: 90, selected: readGlobal, replaces_binding_id: legacyId }),
+      'headless_binding_replace_target_node_connection');
+    // The hosted train executor's node row is the exception: its connection is still rotated here.
+    await admin.query(`insert into clued_private.ci_train_executor_v1(user_id,project_id,node_id)
+      select user_id,project_id,node_id from clued_private.ci_nodes_v1 where binding_id=$1
+      on conflict (user_id,project_id) do update set node_id=excluded.node_id`, [legacyId]);
+    listed = await native('clued_headless_binding_list_v1', {});
+    assert.equal(useOf(legacyId), null);
     // The new Binding must hold each moving role's scope.
     assert.equal(await step1Error({ label: 'CI admission', days: 90, replaces_binding_id: legacyId,
       selected: [{ resource_kind: 'scope', resource_id: 'global', environment: 'canonical', actions: ['audit'] }] }),
@@ -235,9 +255,14 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
     assert.deepEqual(rotated.confirmation.confirmation_view.replaces.roles, ['ci-admission']);
     assert.equal(rotated.result.status, 'committed', JSON.stringify(rotated.result));
     assert.deepEqual(rotated.result.replaced.roles_moved, ['ci-admission']);
-    const roles = (await admin.query(`select binding_id from clued_private.binding_roles_v1
-      where role='ci-admission' and revoked_at is null`)).rows.map((r) => r.binding_id);
-    assert.deepEqual(roles, [rotated.result.binding_id]);
+    const roles = (await admin.query(`select binding_id,effective_at,purpose from clued_private.binding_roles_v1
+      where role='ci-admission' and revoked_at is null`)).rows;
+    assert.deepEqual(roles.map((r) => r.binding_id), [rotated.result.binding_id]);
+    // The moved row keeps its start and purpose: a rotation never shortens the wait.
+    assert.equal(roles[0].effective_at.getTime(), markedRow.effective_at.getTime());
+    assert.equal(roles[0].purpose, 'resident-node');
+    assert.equal((await admin.query(`select clued_private.binding_role_admits_v1(b,'ci-admission') ok
+      from public.clued_agent_bindings b where b.id=$1`, [rotated.result.binding_id])).rows[0].ok, false);
     // The old token keeps working for the one-hour grace period; then the sweep revokes it.
     const retirement = (await admin.query(`select r.retire_at,r.replaced_by,b.revoked_at from clued_private.binding_retirements_v1 r
       join public.clued_agent_bindings b on b.id=r.binding_id where r.binding_id=$1`, [legacyId])).rows[0];
@@ -255,8 +280,11 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
       'headless_binding_replace_target_invalid');
 
     // A rotation confirmed against a Binding that changed in between is stale.
+    const sourceState = (await native('clued_authorization_manage_v12', { op: 'list' })).bindings.find((row) => row.binding_id === result.binding_id);
     pending = await native('clued_headless_binding_confirmation_issue_v1',
-      { label: 'stale', days: 7, selected: readGlobal, replaces_binding_id: result.binding_id });
+      { label: 'stale', days: 7, selected: [], replaces_binding_id: result.binding_id, selection_format: 'sources_v1',
+        sources: sourceState.sources.map((s) => ({ source_id: s.source_id, base_version: s.version, action_cap: s.actions })),
+        exceptions: sourceState.overrides.map((o) => ({ override_id: o.override_id, base_version: o.version })) });
     await native('clued_authorization_manage_v12', { op: 'revoke', binding_id: result.binding_id, base_version: 2 });
     refused = await native('clued_headless_binding_issue_v1',
       { confirmation_token: pending.confirmation_token, view_digest: pending.view_digest });
@@ -279,8 +307,9 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
     assert.equal(revoked.find((r) => r.id === rotated.result.binding_id).a_revoked, true);
     assert.equal((await admin.query('select clued_private.binding_expiry_sweep_v1() n')).rows[0].n, 0);
     // OAuth Bindings and legacy Bindings never replaced are not swept.
+    const untouchedHash = hex();
     const untouched = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
-      values($1,'Other','untouched',$2,array['context:read'],array['*']) returning id`, [userId, hex()])).rows[0].id;
+      values($1,'Other','untouched',$2,array['context:read'],array['*']) returning id`, [userId, untouchedHash])).rows[0].id;
     const oauthLike = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'OAuth','expired oauth',$2,array['context:read'],array['global']) returning id`, [userId, hex()])).rows[0].id;
     const issuer = hex();
@@ -308,10 +337,10 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
     await assert.rejects(() => revokeLegacy({ binding_id: oauthLike }), /headless_binding_revoke_target_invalid/);
     await assert.rejects(() => revokeLegacy({ binding_id: rotated.result.binding_id }), /headless_binding_revoke_target_invalid/);
     await assert.rejects(() => revokeLegacy({ binding_id: legacyId }), /headless_binding_revoke_target_invalid/);
-    const untouchedRole = await native('clued_binding_role_confirmation_issue_v1', { binding_id: untouched, role: 'ci-admission', enabled: true });
+    const untouchedRole = await native('clued_binding_role_confirmation_issue_v1',
+      { binding_id: untouched, role: 'ci-admission', enabled: true, purpose: 'other' });
     assert.equal((await native('clued_binding_role_set_v1',
       { confirmation_token: untouchedRole.confirmation_token, view_digest: untouchedRole.view_digest })).status, 'committed');
-    const untouchedHash = (await admin.query('select token_hash from public.clued_agent_bindings where id=$1', [untouched])).rows[0].token_hash;
     assert.equal((await resolve(untouchedHash, 'context:read', 'global')).rows[0].id, untouched);
     const legacyRevoked = await revokeLegacy({ binding_id: untouched });
     assert.equal(legacyRevoked.status, 'committed', JSON.stringify(legacyRevoked));
@@ -349,7 +378,7 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
       values($1,null,$2,'c','c','https://x',now()+interval '1 day')`, [untouched, userId]), /authorizations_v12_issuance_request/);
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
-    await server.stop().catch(() => {});
-    await fs.rm(directory, { recursive: true, force: true });
+    await stopCluster(server);
+    await removeTestDirectory(directory);
   }
 });

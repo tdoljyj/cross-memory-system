@@ -4,11 +4,9 @@
 // contract is live without a manual readback.
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-export const PRODUCTION_ORIGIN = 'https://clued.pixelgrav.com';
-const contractSource = new URL('../../../skills/clued/references/agent-contract.md', import.meta.url);
+export const PRODUCTION_ORIGIN = 'https://kooyumi.pixelgrav.com';
+const contractSource = new URL('../../../protocol/agent/agent-contract.md', import.meta.url);
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
 
 export function contractVersionOf(markdown) {
@@ -18,6 +16,7 @@ export function contractVersionOf(markdown) {
 
 export function verifyServedAgentContract({ contract, served, bootstrap }) {
   const errors = [];
+  contract = typeof contract === 'string' ? contract.replace(/\r\n/g, '\n') : contract;
   const version = contractVersionOf(contract);
   if (version === null) errors.push('repository_contract_version_missing');
   if (typeof served !== 'string' || !served.startsWith(contract)) {
@@ -27,6 +26,10 @@ export function verifyServedAgentContract({ contract, served, bootstrap }) {
   if (live?.version !== version) errors.push('bootstrap_contract_version_mismatch');
   if (typeof live?.url !== 'string' || !live.url.endsWith('/clued-agent.md')) {
     errors.push('bootstrap_contract_url_invalid');
+  }
+  if (bootstrap?.agent_contract?.version !== version) errors.push('bootstrap_agent_contract_version_mismatch');
+  if (typeof contract !== 'string' || bootstrap?.agent_contract?.sha256 !== sha256(contract)) {
+    errors.push('bootstrap_agent_contract_sha256_mismatch');
   }
   return errors;
 }
@@ -43,7 +46,7 @@ async function fetchLive(url, accept) {
 async function main() {
   const commit = process.env.GITHUB_SHA ?? '';
   if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error('source_commit_missing');
-  const contract = await readFile(contractSource, 'utf8');
+  const contract = (await readFile(contractSource, 'utf8')).replace(/\r\n/g, '\n');
   // The query only bypasses caches between the runner and the Worker; the
   // Worker routes on the path alone.
   const served = await (await fetchLive(
@@ -68,7 +71,7 @@ async function main() {
   process.stdout.write(`${JSON.stringify(result)}\n`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+if (import.meta.main ?? process.argv[1]?.split(/[\\/]/).pop() === decodeURIComponent(import.meta.url.split('/').pop())) {
   main().catch((error) => {
     process.stderr.write(`${error instanceof Error ? error.message : 'served_agent_contract_unexpected_error'}\n`);
     process.exitCode = 1;

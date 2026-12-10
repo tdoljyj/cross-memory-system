@@ -1,0 +1,2324 @@
+{
+  "schema": "clued.gated-proof-role-specs/2",
+  "audit_source": "d21f15888a8a0656e8f594c0ac619b6f4cda01f9",
+  "workflows": {
+    ".github/workflows/clued-cloud-node22-install.yml": {
+      "sources": {
+        "033aeb3af58a3913b53b7580abc3e3fe805dffed": [
+          {
+            "job_id": "trusted-self-hosted",
+            "definition_sha256": "6eeb3fdc96a9bb8d585021abcefd59f30ad1c95f2ea2c11413aacb310d3e9925"
+          },
+          {
+            "job_id": "untrusted-hosted",
+            "definition_sha256": "dbebc120b727c1fb8692f5853318a728e8ea8a2d03f5f9ec37c367cde0556831"
+          }
+        ],
+        "2b836707f42381079f0a08cb2085b1db762bdc5f": [
+          {
+            "job_id": "trusted-self-hosted",
+            "definition_sha256": "ac0e3a0793f44a7bcb7bc3b3c500a27809a9cc82d71a2c811d34f55b9d9fff1e"
+          },
+          {
+            "job_id": "untrusted-hosted",
+            "definition_sha256": "10670f508fda86a0c9ef484c8fa91a4191a92075a2a8ff719b0fc91954cc2178"
+          }
+        ],
+        "30e783feb7ab54a578b5ed3b692fa664e00207d1": [
+          {
+            "job_id": "trusted-self-hosted",
+            "definition_sha256": "35092809ef3b298dc5056e4390db632f49498c4b59f3b6066982fdcb2f0df3c3"
+          },
+          {
+            "job_id": "untrusted-hosted",
+            "definition_sha256": "dbebc120b727c1fb8692f5853318a728e8ea8a2d03f5f9ec37c367cde0556831"
+          }
+        ],
+        "a07a290c763654a7aaa749a1c2088d484afc4eed": [
+          {
+            "job_id": "trusted-self-hosted",
+            "definition_sha256": "6eeb3fdc96a9bb8d585021abcefd59f30ad1c95f2ea2c11413aacb310d3e9925"
+          },
+          {
+            "job_id": "untrusted-hosted",
+            "definition_sha256": "dbebc120b727c1fb8692f5853318a728e8ea8a2d03f5f9ec37c367cde0556831"
+          }
+        ]
+      }
+    },
+    ".github/workflows/clued-g4-database.yml": {
+      "sources": {
+        "b9c4a48fecc6bdf3b65359de25c5547fd17342b6": [
+          {
+            "job_id": "database-gate-trusted-self-hosted",
+            "definition_sha256": "419fa92df2abbf61c4a0e52bc0790eb4bcee29ac6f87aca2393334c3c84f4d89"
+          },
+          {
+            "job_id": "database-gate-untrusted-hosted",
+            "definition_sha256": "02b6711a85a6e27d14a6c5a1ca3187137a6f0d770637e33ac189ebf9ed06bad8"
+          }
+        ],
+        "e5a4e4dccc6924d0eb492bf4cebd303ea62d47e9": [
+          {
+            "job_id": "database-gate-trusted-self-hosted",
+            "definition_sha256": "26ff702764b918266b925430f8c748fe8c807b81dbabd74fb10d357db3be11f2"
+          },
+          {
+            "job_id": "database-gate-untrusted-hosted",
+            "definition_sha256": "e27b4973c288bef1b272d9b3d12160fb405deaa67ec660af4185a426330da818"
+          }
+        ],
+        "3600b05da1be32ea15ffaaa18aa4497d67414feb": [
+          {
+            "job_id": "database-gate-trusted-self-hosted",
+            "definition_sha256": "ffa28967725a3ed90d7643bf9097be1e1fd29f24041911471c9166c8ca33fc8e"
+          },
+          {
+            "job_id": "database-gate-untrusted-hosted",
+            "definition_sha256": "5e7cf82312a36a98310477815f9ae1c0d21c9d228e7d254b7e83f8fc4de1469a"
+          }
+        ],
+        "ef34d4a26cd5748e14b1f15d3fac5e8a9d6011e1": [
+          {
+            "job_id": "database-gate-trusted-self-hosted",
+            "definition_sha256": "776e51160d1f44fc130901772f0f1a9e70faf95aeb8ea659555d0a208b817cba"
+          },
+          {
+            "job_id": "database-gate-untrusted-hosted",
+            "definition_sha256": "0850eb10981390c730b6b0256b83bba54d572954764a560658f0366eb9158d11"
+          }
+        ],
+        "ec4d7a59985f903b8670b6b3f5971b4ebb1098f0": [
+          {
+            "job_id": "database-gate-trusted-self-hosted",
+            "definition_sha256": "e2b3bdab96a8118bba27ee859f143ed4bde45d4cae506c68f69e95bc4dfd0f24"
+          },
+          {
+            "job_id": "database-gate-untrusted-hosted",
+            "definition_sha256": "bdc4bea6284a195384ae2763f2930a1e1c5aa848da3176f397f3a3ab5391909c"
+          }
+        ],
+        "7b22b5360603b2a1985a564da319f77da4e2b23d": [
+          {
+            "job_id": "database-gate-trusted-self-hosted",
+            "definition_sha256": "7991b8d4f69d52c7b100711a6b16459e4425a6edc506b71f7a810bf7b5c0e788"
+          },
+          {
+            "job_id": "database-gate-untrusted-hosted",
+            "definition_sha256": "5165f33fbe7eff4878a7144a20c95f77a95c847b24f92ba65d887c7a75a9f8a1"
+          }
+        ],
+        "a09cfc44e506a9672e5221a7fa6737747ddcb787": [
+          {
+            "job_id": "database-gate-trusted-self-hosted",
+            "definition_sha256": "d7f7624fd0e3cb83689f564c856a8776749672e405ab6e1f468498d8390ecbd0"
+          },
+          {
+            "job_id": "database-gate-untrusted-hosted",
+            "definition_sha256": "6e407992a1bb7d813e6889eca118138c80af561e005a51b5c4259fe3686fc3ed"
+          }
+        ],
+        "d7876890a4df616fddae675c4d66737a70eb7045": [
+          {
+            "job_id": "database-gate-trusted-self-hosted",
+            "definition_sha256": "d7f7624fd0e3cb83689f564c856a8776749672e405ab6e1f468498d8390ecbd0"
+          },
+          {
+            "job_id": "database-gate-untrusted-hosted",
+            "definition_sha256": "6e407992a1bb7d813e6889eca118138c80af561e005a51b5c4259fe3686fc3ed"
+          }
+        ],
+        "9d81933776a2646bdf0ff77f6ee2621cda551ec2": [
+          {
+            "job_id": "database-gate-trusted-self-hosted",
+            "definition_sha256": "0fa93fb5c2971639ab6ce63fcc40e661b6c86242b069513f6bab3b2e14dd5294"
+          },
+          {
+            "job_id": "database-gate-untrusted-hosted",
+            "definition_sha256": "5bc34c9167c890b0b1923a82fa546932db1c0dd179265ce851c069ab788cb29d"
+          }
+        ]
+      }
+    },
+    ".github/workflows/contract-placement.yml": {
+      "sources": {
+        "90c632e917de5c84a3d8fb49e634f624703139cd": [
+          {
+            "job_id": "contract-placement",
+            "definition_sha256": "7c78109f3c1d4448a33147ed28ef048ae6578fe96bc4abaf4ce0ecf032c05f98"
+          }
+        ],
+        "606e2179c957c1537320a71673a2c572cf1a037d": [
+          {
+            "job_id": "contract-placement",
+            "definition_sha256": "35757ddc910a5ded5198796626f290c5ffc1cb0b8e26fd066d88fbde7d987d2b",
+            "definition": {
+              "name": "contract-placement",
+              "needs": "admission-gate",
+              "if": "needs.admission-gate.outputs.admitted == 'true'",
+              "runs-on": [
+                "self-hosted",
+                "Linux",
+                "X64",
+                "clued",
+                "pool-general",
+                "trust-internal"
+              ],
+              "timeout-minutes": 5,
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "if": "(github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && github.actor == github.repository_owner)",
+                  "with": {
+                    "persist-credentials": false,
+                    "fetch-depth": 0
+                  }
+                },
+                {
+                  "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+                  "with": {
+                    "node-version": "24.19.0"
+                  }
+                },
+                {
+                  "name": "Require a qualified ordinary CI subject before candidate execution",
+                  "run": "node --input-type=module - <<'NODE'\nimport fs from 'node:fs';\nconst e=JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));\nconst own=process.env.GITHUB_REPOSITORY==='tdoljyj/cross-memory-system' && e.repository?.full_name===process.env.GITHUB_REPOSITORY;\nconst trustedPush=process.env.GITHUB_EVENT_NAME==='push' && process.env.GITHUB_REF==='refs/heads/main';\nconst trustedPr=process.env.GITHUB_EVENT_NAME==='pull_request' && e.pull_request?.base?.ref==='main' && e.pull_request?.head?.repo?.full_name===process.env.GITHUB_REPOSITORY && process.env.GITHUB_ACTOR===process.env.GITHUB_REPOSITORY_OWNER;\nif(!own || (!trustedPush && !trustedPr)){console.error('contract-placement: subject is not qualified for the persistent internal CI pool');process.exit(1);}\nNODE\n"
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Placement and renderer fixtures",
+                  "run": "python3 -m unittest scripts/ci/test_check_contract_placement.py -v\nnode --test apps/clued-cloud/tests/agent-contract-bootstrap.test.mjs\n"
+                },
+                {
+                  "name": "Build actual public bootstrap without the application dependency tree",
+                  "env": {
+                    "CANDIDATE": "${{ github.sha }}"
+                  },
+                  "run": "npm install --prefix \"$RUNNER_TEMP/contract-build\" --no-save --package-lock=false --ignore-scripts esbuild@0.28.1\nnode \"$RUNNER_TEMP/contract-build/node_modules/esbuild/bin/esbuild\" apps/clued-cloud/worker/continuity.ts \\\n  --bundle --platform=node --format=esm --external:js-tiktoken/* \\\n  --define:__CLUED_BUILD_SHA__=\"\\\"$CANDIDATE\\\"\" --outfile=\"$RUNNER_TEMP/contract-bootstrap.mjs\"\n"
+                },
+                {
+                  "name": "Render all actual and synthetic contract parts",
+                  "run": "node apps/clued-cloud/scripts/render-agent-contract-budget.mjs --worker-module \"$RUNNER_TEMP/contract-bootstrap.mjs\" --output \"$RUNNER_TEMP/contract-responses.json\""
+                },
+                {
+                  "name": "Enforce placement and one-time production gate",
+                  "env": {
+                    "BASE": "${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}",
+                    "CANDIDATE": "${{ github.sha }}"
+                  },
+                  "run": "python3 scripts/ci/check_contract_placement.py --base \"$BASE\" --head \"$CANDIDATE\" --minimum-service-version 0.4.5 --rendered-responses \"$RUNNER_TEMP/contract-responses.json\""
+                }
+              ]
+            }
+          }
+        ],
+        "54ee2f11cc0f52d7cd9c0f6a63b75da8ef3e2b3a": [
+          {
+            "job_id": "contract-placement",
+            "definition_sha256": "2901b0b053e4064b557bbd958e48c4c07aab8bc42dff6fb501b9f94ab8da7377",
+            "definition": {
+              "name": "contract-placement",
+              "needs": "admission-gate",
+              "if": "needs.admission-gate.outputs.admitted == 'true'",
+              "runs-on": [
+                "self-hosted",
+                "Linux",
+                "X64",
+                "clued",
+                "pool-general",
+                "trust-internal"
+              ],
+              "timeout-minutes": 5,
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "if": "(github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true'))",
+                  "with": {
+                    "persist-credentials": false,
+                    "fetch-depth": 0
+                  }
+                },
+                {
+                  "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+                  "with": {
+                    "node-version": "24.19.0"
+                  }
+                },
+                {
+                  "name": "Require a qualified ordinary CI subject before candidate execution",
+                  "env": {
+                    "CLUED_AUTOMATION_SELF_HOSTED": "${{ needs.admission-gate.outputs.automation_self_hosted }}"
+                  },
+                  "run": "node --input-type=module - <<'NODE'\nimport fs from 'node:fs';\nconst e=JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));\nconst own=process.env.GITHUB_REPOSITORY==='tdoljyj/cross-memory-system' && e.repository?.full_name===process.env.GITHUB_REPOSITORY;\nconst trustedPush=process.env.GITHUB_EVENT_NAME==='push' && process.env.GITHUB_REF==='refs/heads/main';\nconst trustedPr=process.env.GITHUB_EVENT_NAME==='pull_request' && e.pull_request?.base?.ref==='main' && e.pull_request?.head?.repo?.full_name===process.env.GITHUB_REPOSITORY && (process.env.GITHUB_ACTOR===process.env.GITHUB_REPOSITORY_OWNER || process.env.CLUED_AUTOMATION_SELF_HOSTED==='true');\nif(!own || (!trustedPush && !trustedPr)){console.error('contract-placement: subject is not qualified for the persistent internal CI pool');process.exit(1);}\nNODE\n"
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Placement and renderer fixtures",
+                  "run": "python3 -m unittest scripts/ci/test_check_contract_placement.py -v\nnode --test apps/clued-cloud/tests/agent-contract-bootstrap.test.mjs\n"
+                },
+                {
+                  "name": "Build actual public bootstrap without the application dependency tree",
+                  "env": {
+                    "CANDIDATE": "${{ github.sha }}"
+                  },
+                  "run": "npm install --prefix \"$RUNNER_TEMP/contract-build\" --no-save --package-lock=false --ignore-scripts esbuild@0.28.1\nnode \"$RUNNER_TEMP/contract-build/node_modules/esbuild/bin/esbuild\" apps/clued-cloud/worker/continuity.ts \\\n  --bundle --platform=node --format=esm --external:js-tiktoken/* \\\n  --define:__CLUED_BUILD_SHA__=\"\\\"$CANDIDATE\\\"\" --outfile=\"$RUNNER_TEMP/contract-bootstrap.mjs\"\n"
+                },
+                {
+                  "name": "Render all actual and synthetic contract parts",
+                  "run": "node apps/clued-cloud/scripts/render-agent-contract-budget.mjs --worker-module \"$RUNNER_TEMP/contract-bootstrap.mjs\" --output \"$RUNNER_TEMP/contract-responses.json\""
+                },
+                {
+                  "name": "Enforce placement and one-time production gate",
+                  "env": {
+                    "BASE": "${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}",
+                    "CANDIDATE": "${{ github.sha }}"
+                  },
+                  "run": "python3 scripts/ci/check_contract_placement.py --base \"$BASE\" --head \"$CANDIDATE\" --minimum-service-version 0.4.5 --rendered-responses \"$RUNNER_TEMP/contract-responses.json\""
+                }
+              ]
+            }
+          }
+        ],
+        "3640f0895cc72caffb8b2bc0c1df21b76b4b5340": [
+          {
+            "job_id": "contract-placement",
+            "definition_sha256": "01d8c96aed0a55154156254899bd2e08dffaf7ec7ea8041acfaf6b2be5307e78",
+            "definition": {
+              "name": "contract-placement-hosted-executor",
+              "needs": "admission-gate",
+              "if": "needs.admission-gate.outputs.admitted == 'true'",
+              "runs-on": "ubuntu-latest",
+              "timeout-minutes": 5,
+              "permissions": {
+                "contents": "read",
+                "id-token": "write"
+              },
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "if": "(github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true'))",
+                  "with": {
+                    "persist-credentials": false,
+                    "fetch-depth": 0
+                  }
+                },
+                {
+                  "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+                  "with": {
+                    "node-version": "24.19.0"
+                  }
+                },
+                {
+                  "name": "Require a qualified ordinary CI subject before candidate execution",
+                  "env": {
+                    "CLUED_AUTOMATION_SELF_HOSTED": "${{ needs.admission-gate.outputs.automation_self_hosted }}"
+                  },
+                  "run": "node --input-type=module - <<'NODE'\nimport fs from 'node:fs';\nconst e=JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH,'utf8'));\nconst own=process.env.GITHUB_REPOSITORY==='tdoljyj/cross-memory-system' && e.repository?.full_name===process.env.GITHUB_REPOSITORY;\nconst trustedPush=process.env.GITHUB_EVENT_NAME==='push' && process.env.GITHUB_REF==='refs/heads/main';\nconst trustedPr=process.env.GITHUB_EVENT_NAME==='pull_request' && e.pull_request?.base?.ref==='main' && e.pull_request?.head?.repo?.full_name===process.env.GITHUB_REPOSITORY && (process.env.GITHUB_ACTOR===process.env.GITHUB_REPOSITORY_OWNER || process.env.CLUED_AUTOMATION_SELF_HOSTED==='true');\nif(!own || (!trustedPush && !trustedPr)){console.error('contract-placement: subject is not qualified for the persistent internal CI pool');process.exit(1);}\nNODE\n"
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Placement and renderer fixtures",
+                  "run": "python3 -I -B -m unittest discover -s scripts/ci -p test_check_contract_placement.py -v\nnode --test apps/clued-cloud/tests/agent-contract-bootstrap.test.mjs\n"
+                },
+                {
+                  "name": "Build actual public bootstrap without the application dependency tree",
+                  "env": {
+                    "CANDIDATE": "${{ github.sha }}"
+                  },
+                  "run": "npm install --prefix \"$RUNNER_TEMP/contract-build\" --no-save --package-lock=false --ignore-scripts esbuild@0.28.1\nnode \"$RUNNER_TEMP/contract-build/node_modules/esbuild/bin/esbuild\" apps/clued-cloud/worker/continuity.ts \\\n  --bundle --platform=node --format=esm --external:js-tiktoken/* \\\n  --define:__CLUED_BUILD_SHA__=\"\\\"$CANDIDATE\\\"\" --outfile=\"$RUNNER_TEMP/contract-bootstrap.mjs\"\n"
+                },
+                {
+                  "name": "Render all actual and synthetic contract parts",
+                  "run": "node apps/clued-cloud/scripts/render-agent-contract-budget.mjs --worker-module \"$RUNNER_TEMP/contract-bootstrap.mjs\" --output \"$RUNNER_TEMP/contract-responses.json\""
+                },
+                {
+                  "name": "Enforce placement and one-time production gate",
+                  "env": {
+                    "BASE": "${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}",
+                    "CANDIDATE": "${{ github.sha }}"
+                  },
+                  "run": "python3 -I -B scripts/ci/check_contract_placement.py --base \"$BASE\" --head \"$CANDIDATE\" --minimum-service-version 0.4.5 --rendered-responses \"$RUNNER_TEMP/contract-responses.json\""
+                },
+                {
+                  "name": "Emit relay identity",
+                  "run": "set -eu\njwt=\"$(curl -fsS --max-time 30 -H \"Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN\" \\\n  \"$ACTIONS_ID_TOKEN_REQUEST_URL&audience=clued-hosted-relay-v1\" \\\n  | python3 -I -B -c 'import json,sys; print(json.load(sys.stdin)[\"value\"])')\"\necho \"::notice title=clued-hosted-relay-v1::$jwt\"\n"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    ".github/workflows/design-refs.yml": {
+      "sources": {
+        "8ff267e0a83f068280a8e0317597a40c1fd95bce": [
+          {
+            "job_id": "design-refs-trusted-self-hosted",
+            "definition_sha256": "5ecc628ffdfd0ff03a02a25e3bf1895f15f73e6bbb806deec548109813c0524f"
+          },
+          {
+            "job_id": "design-refs-untrusted-hosted",
+            "definition_sha256": "7b6618632196ea0b9e89a001a8ff126b8248ffb7c6d03920546c0f002ebfcc09"
+          }
+        ],
+        "67ca1d530eac321b2f5b316fae45e0b23d2b4914": [
+          {
+            "job_id": "design-refs-trusted-self-hosted",
+            "definition_sha256": "b1da4014d7bf6ab692067937512735b0af69cc417863033f531cf89aa2dee661",
+            "definition": {
+              "name": "${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true'))) && 'design-refs' || 'design-refs-self-hosted-skipped' }}",
+              "needs": "admission-gate",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true')))",
+              "runs-on": [
+                "self-hosted",
+                "Linux",
+                "X64",
+                "clued",
+                "pool-general",
+                "trust-internal"
+              ],
+              "timeout-minutes": 5,
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "run": "python3 -m unittest scripts/ci/test_check_design_refs.py"
+                },
+                {
+                  "run": "python3 scripts/ci/check_design_refs.py"
+                }
+              ]
+            }
+          },
+          {
+            "job_id": "design-refs-untrusted-hosted",
+            "definition_sha256": "9159f2a515553cd999f280df9fbab44faa10d1b0730e36ae3ffcfe9d0f034d57",
+            "definition": {
+              "name": "${{ false && 'design-refs' || 'design-refs-hosted-skipped' }}",
+              "needs": "admission-gate",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && (false && (github.event_name == 'pull_request' && needs.admission-gate.outputs.automation_self_hosted != 'true' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor != github.repository_owner)))",
+              "runs-on": "ubuntu-24.04",
+              "timeout-minutes": 5,
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "run": "python3 -m unittest scripts/ci/test_check_design_refs.py"
+                },
+                {
+                  "run": "python3 scripts/ci/check_design_refs.py"
+                }
+              ]
+            }
+          }
+        ],
+        "0d5575fdabf9f2e811b893d6a09eb4b36d2e7600": [
+          {
+            "job_id": "design-refs-trusted-self-hosted",
+            "definition_sha256": "5ecc628ffdfd0ff03a02a25e3bf1895f15f73e6bbb806deec548109813c0524f"
+          },
+          {
+            "job_id": "design-refs-untrusted-hosted",
+            "definition_sha256": "7b6618632196ea0b9e89a001a8ff126b8248ffb7c6d03920546c0f002ebfcc09"
+          }
+        ]
+      }
+    },
+    ".github/workflows/gitleaks.yml": {
+      "sources": {
+        "cbe2f69ddabb49cd91cd26664a88d47859696fa5": [
+          {
+            "job_id": "gitleaks-trusted-self-hosted",
+            "definition_sha256": "37fd01c0faff9785a944600a5752985161b8ffd6639cce768b0447bcbd767534"
+          },
+          {
+            "job_id": "gitleaks-untrusted-hosted",
+            "definition_sha256": "2cd1646ce2ee525e6d4af7d396e06af0c006e982897124a3bcf1e1cc6d96cbcf"
+          }
+        ],
+        "74043d68d20dbee9f9404a66f0a02d3285fea0aa": [
+          {
+            "job_id": "gitleaks-trusted-self-hosted",
+            "definition_sha256": "900524a57416a36bf8627d9fb65dc98bf1cf726db9dd4828196ea4c3dc0b0672",
+            "definition": {
+              "needs": "admission-gate",
+              "timeout-minutes": 25,
+              "name": "${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true'))) && 'gitleaks' || 'gitleaks-self-hosted-skipped' }}",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true')))",
+              "runs-on": [
+                "self-hosted",
+                "Linux",
+                "X64",
+                "clued",
+                "pool-general",
+                "trust-internal",
+                "cap-docker-linux"
+              ],
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "fetch-depth": 0,
+                    "persist-credentials": true
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Drop refs of deleted branches and of other PRs' earlier runs",
+                  "run": "git remote prune origin\ngit for-each-ref --format='%(refname)' refs/remotes/pull |\n  while read -r ref; do git update-ref -d \"$ref\"; done\n"
+                },
+                {
+                  "name": "Validate exact historical exceptions and detection regressions",
+                  "run": "python3 scripts/ci/reviewed_gitleaks.py \\\n  --config .gitleaks.toml \\\n  --output \"$RUNNER_TEMP/clued-reviewed.ignore\" \\\n  --self-test\n"
+                },
+                {
+                  "name": "Scan complete history with Gitleaks 8.30.1",
+                  "run": "docker run --rm \\\n  -v \"$PWD:/repo\" \\\n  -v \"$RUNNER_TEMP/clued-reviewed.ignore:/reviewed.ignore:ro\" \\\n  ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \\\n  git /repo --config /repo/.gitleaks.toml \\\n  --gitleaks-ignore-path /reviewed.ignore --redact --exit-code 1\n"
+                }
+              ]
+            }
+          },
+          {
+            "job_id": "gitleaks-untrusted-hosted",
+            "definition_sha256": "72e630fef3abc4acac7fd9280a7a2bd1c70b409570bef1833f7471907619c135",
+            "definition": {
+              "needs": "admission-gate",
+              "timeout-minutes": 25,
+              "name": "${{ false && 'gitleaks' || 'gitleaks-hosted-skipped' }}",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && (false && ((github.event_name == 'pull_request' && needs.admission-gate.outputs.automation_self_hosted != 'true' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor != github.repository_owner))))",
+              "runs-on": "ubuntu-latest",
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "fetch-depth": 0,
+                    "persist-credentials": true
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Drop refs of deleted branches and of other PRs' earlier runs",
+                  "run": "git remote prune origin\ngit for-each-ref --format='%(refname)' refs/remotes/pull |\n  while read -r ref; do git update-ref -d \"$ref\"; done\n"
+                },
+                {
+                  "name": "Validate exact historical exceptions and detection regressions",
+                  "run": "python3 scripts/ci/reviewed_gitleaks.py \\\n  --config .gitleaks.toml \\\n  --output \"$RUNNER_TEMP/clued-reviewed.ignore\" \\\n  --self-test\n"
+                },
+                {
+                  "name": "Scan complete history with Gitleaks 8.30.1",
+                  "run": "docker run --rm \\\n  -v \"$PWD:/repo\" \\\n  -v \"$RUNNER_TEMP/clued-reviewed.ignore:/reviewed.ignore:ro\" \\\n  ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \\\n  git /repo --config /repo/.gitleaks.toml \\\n  --gitleaks-ignore-path /reviewed.ignore --redact --exit-code 1\n"
+                }
+              ]
+            }
+          }
+        ],
+        "95f4527be27d02889892d029b398ab1cf2e71429": [
+          {
+            "job_id": "gitleaks-trusted-self-hosted",
+            "definition_sha256": "a4aeb5d5ab4d38eac6bff4dcd68b19f0c7874ef009a17483d8e4375f3af4bfda",
+            "definition": {
+              "needs": "admission-gate",
+              "timeout-minutes": 25,
+              "name": "${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true'))) && 'gitleaks-hosted-executor' || 'gitleaks-hosted-executor-skipped' }}",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true')))",
+              "runs-on": "ubuntu-latest",
+              "permissions": {
+                "contents": "read",
+                "id-token": "write"
+              },
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false,
+                    "ref": "${{ github.event.pull_request.base.sha || github.sha }}"
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Prepare the required history",
+                  "env": {
+                    "FETCH_TOKEN": "${{ github.token }}",
+                    "HEAD_SHA": "${{ github.event.pull_request.head.sha || github.sha }}",
+                    "BASE_SHA": "${{ github.event.pull_request.base.sha || '' }}"
+                  },
+                  "run": "set -eu\numask 022\nexport LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_NO_REPLACE_OBJECTS=1\nscan=\"$RUNNER_TEMP/clued-gitleaks\"; repo=\"$scan/repo\"; control=\"$scan/control\"\nmkdir \"$scan\" \"$repo\" \"$control\"\necho \"cf631812810d997f42496af561f44930b51087737f146c4a7541c5dbc0a994cd  .gitleaks.toml\" | sha256sum -c --quiet -\necho \"433b24137a7d3430990b69e61c0b4ebcd9dad47d770c5df62d6e1fef28b7f7a9  scripts/ci/reviewed_gitleaks.py\" | sha256sum -c --quiet -\nsed -n 's/^# clued-reviewed-finding: {\"fingerprint\":\"\\([0-9a-f]\\{40\\}\\):.*$/\\1/p' .gitleaks.toml | sort -u > \"$control/reviewed-commits\"\necho \"fcb2cc04ee35e01fbfc4bfc3dc9b0bb0ba78a6c4083ab5e17433c549450d59bb  $control/reviewed-commits\" | sha256sum -c --quiet -\ngit init --quiet --template= \"$repo\"\nauth=\"$(printf 'x-access-token:%s' \"$FETCH_TOKEN\" | base64 -w0)\"\nfetch() {\n  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0=\"AUTHORIZATION: basic $auth\" \\\n    git -C \"$repo\" -c core.logAllRefUpdates=false -c core.hooksPath=/nonexistent-clued-hooks -c protocol.allow=never \\\n    -c protocol.https.allow=always fetch --quiet --no-tags --no-recurse-submodules --no-auto-gc --update-head-ok \\\n    \"https://github.com/$GITHUB_REPOSITORY\" \"$@\"\n}\nfetch '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'\nfetch \"$HEAD_SHA\" \"$GITHUB_SHA\" $(cat \"$control/reviewed-commits\")\nrm -f \"$repo/.git/FETCH_HEAD\"\ngit -C \"$repo\" -c core.logAllRefUpdates=false update-ref --no-deref HEAD \"$HEAD_SHA\"\ntest \"$(git -C \"$repo\" cat-file -t \"$HEAD_SHA\")\" = commit\n# The scanned head is the second parent of the merge commit this run belongs to.\ntest \"$GITHUB_EVENT_NAME\" != pull_request || test \"$(git -C \"$repo\" rev-parse --verify --quiet \"$GITHUB_SHA^2\")\" = \"$HEAD_SHA\"\ntest -z \"$BASE_SHA\" || test \"$(git -C \"$repo\" rev-parse --verify --quiet refs/heads/main)\" = \"$BASE_SHA\"\ntest \"$(git -C \"$repo\" cat-file --batch-check='%(objecttype)' < \"$control/reviewed-commits\" | sort -u)\" = commit\ntest -z \"$(git -C \"$repo\" for-each-ref --format='%(refname)' | grep -Ev '^refs/(heads|tags)/' || true)\"\nfor indirect in shallow info/grafts objects/info/alternates objects/info/http-alternates logs; do test ! -e \"$repo/.git/$indirect\"; done\ngit -C \"$repo\" fsck --full --strict --no-reflogs --no-progress\ninstall -m 0444 .gitleaks.toml \"$repo/.gitleaks.toml\"\nprintf '[safe]\\n\\tdirectory = /repo\\n\\tdirectory = /test\\n' > \"$control/git-safe.config\"\nchmod -R a+rX \"$repo\" && chmod 0444 \"$control/git-safe.config\"\n"
+                },
+                {
+                  "name": "Validate exact historical exceptions and detection regressions",
+                  "run": "python3 -I -B scripts/ci/reviewed_gitleaks.py \\\n  --config \"$RUNNER_TEMP/clued-gitleaks/repo/.gitleaks.toml\" \\\n  --output \"$RUNNER_TEMP/clued-gitleaks/control/reviewed.ignore\" \\\n  --self-test\n"
+                },
+                {
+                  "name": "Scan complete history with Gitleaks 8.30.1",
+                  "run": "set -eu\nscan=\"$RUNNER_TEMP/clued-gitleaks\"\nimage=ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f\necho \"d599f6b9733e68370f7353114600f9939d675202de828d68cc761f3153aa2abe  $scan/control/reviewed.ignore\" | sha256sum -c --quiet -\nchmod 0444 \"$scan/control/reviewed.ignore\"\ndocker pull --quiet \"$image\" > /dev/null\ndocker run --rm --pull=never --network=none --ipc=private --cgroupns=private --user=65532:65532 --read-only \\\n  --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \\\n  --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \\\n  --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \\\n  --mount \"type=bind,src=$scan/repo,dst=/repo,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$scan/control/reviewed.ignore,dst=/reviewed.ignore,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$scan/control/git-safe.config,dst=/etc/gitconfig,readonly,bind-propagation=rprivate\" \\\n  --workdir=/repo --entrypoint /usr/bin/gitleaks \"$image\" \\\n  git /repo --config /repo/.gitleaks.toml --gitleaks-ignore-path /reviewed.ignore --redact --exit-code 1\n"
+                },
+                {
+                  "name": "Emit relay identity",
+                  "run": "set -eu\njwt=\"$(curl -fsS --max-time 30 -H \"Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN\" \\\n  \"$ACTIONS_ID_TOKEN_REQUEST_URL&audience=clued-hosted-relay-v1\" \\\n  | python3 -I -B -c 'import json,sys; print(json.load(sys.stdin)[\"value\"])')\"\necho \"::notice title=clued-hosted-relay-v1::$jwt\"\n"
+                }
+              ]
+            }
+          }
+        ],
+        "d0fe73eeabc9c163d3216e57ca6a7633288262c5": [
+          {
+            "job_id": "gitleaks-trusted-self-hosted",
+            "definition_sha256": "ce19a253d56ca6b81ad83cb6d86045f30e679397e815f14a632fe8aada46dacc",
+            "definition": {
+              "needs": "admission-gate",
+              "timeout-minutes": 25,
+              "name": "${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true'))) && 'gitleaks-hosted-executor' || 'gitleaks-hosted-executor-skipped' }}",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true')))",
+              "runs-on": "ubuntu-latest",
+              "permissions": {
+                "contents": "read",
+                "id-token": "write"
+              },
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false,
+                    "ref": "${{ github.event.pull_request.base.sha || github.sha }}"
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Prepare the required history",
+                  "env": {
+                    "FETCH_TOKEN": "${{ github.token }}",
+                    "HEAD_SHA": "${{ github.event.pull_request.head.sha || github.sha }}",
+                    "BASE_SHA": "${{ github.event.pull_request.base.sha || '' }}"
+                  },
+                  "run": "set -eu\numask 022\nexport LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_NO_REPLACE_OBJECTS=1\nscan=\"$RUNNER_TEMP/clued-gitleaks\"; repo=\"$scan/repo\"; control=\"$scan/control\"\nmkdir \"$scan\" \"$repo\" \"$control\"\necho \"167600934018e4761d80057321789a1c50486f35c32aa15eebc00ee53cf9aeec  .gitleaks.toml\" | sha256sum -c --quiet -\necho \"ce262ae31a44cfd486e9c8b56e6bc912e7259f18bf5b3b7bebcaf60f26206e4d  scripts/ci/reviewed_gitleaks.py\" | sha256sum -c --quiet -\nsed -n 's/^# clued-reviewed-finding: {\"fingerprint\":\"\\([0-9a-f]\\{40\\}\\):.*$/\\1/p' .gitleaks.toml | sort -u > \"$control/reviewed-commits\"\necho \"37fcdae7442b1235f75f2325c13e508a0189443a24e62627bf338fa8285488bf  $control/reviewed-commits\" | sha256sum -c --quiet -\ngit init --quiet --template= \"$repo\"\nauth=\"$(printf 'x-access-token:%s' \"$FETCH_TOKEN\" | base64 -w0)\"\nfetch() {\n  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0=\"AUTHORIZATION: basic $auth\" \\\n    git -C \"$repo\" -c core.logAllRefUpdates=false -c core.hooksPath=/nonexistent-clued-hooks -c protocol.allow=never \\\n    -c protocol.https.allow=always fetch --quiet --no-tags --no-recurse-submodules --no-auto-gc --update-head-ok \\\n    \"https://github.com/$GITHUB_REPOSITORY\" \"$@\"\n}\nfetch '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'\nfetch \"$HEAD_SHA\" \"$GITHUB_SHA\" $(cat \"$control/reviewed-commits\")\nrm -f \"$repo/.git/FETCH_HEAD\"\ngit -C \"$repo\" -c core.logAllRefUpdates=false update-ref --no-deref HEAD \"$HEAD_SHA\"\ntest \"$(git -C \"$repo\" cat-file -t \"$HEAD_SHA\")\" = commit\n# The scanned head is the second parent of the merge commit this run belongs to.\ntest \"$GITHUB_EVENT_NAME\" != pull_request || test \"$(git -C \"$repo\" rev-parse --verify --quiet \"$GITHUB_SHA^2\")\" = \"$HEAD_SHA\"\ntest -z \"$BASE_SHA\" || test \"$(git -C \"$repo\" rev-parse --verify --quiet refs/heads/main)\" = \"$BASE_SHA\"\ntest \"$(git -C \"$repo\" cat-file --batch-check='%(objecttype)' < \"$control/reviewed-commits\" | sort -u)\" = commit\ntest -z \"$(git -C \"$repo\" for-each-ref --format='%(refname)' | grep -Ev '^refs/(heads|tags)/' || true)\"\nfor indirect in shallow info/grafts objects/info/alternates objects/info/http-alternates logs; do test ! -e \"$repo/.git/$indirect\"; done\ngit -C \"$repo\" fsck --full --strict --no-reflogs --no-progress\ninstall -m 0444 .gitleaks.toml \"$repo/.gitleaks.toml\"\nprintf '[safe]\\n\\tdirectory = /repo\\n\\tdirectory = /test\\n' > \"$control/git-safe.config\"\nchmod -R a+rX \"$repo\" && chmod 0444 \"$control/git-safe.config\"\n"
+                },
+                {
+                  "name": "Validate exact historical exceptions and detection regressions",
+                  "run": "python3 -I -B scripts/ci/reviewed_gitleaks.py \\\n  --config \"$RUNNER_TEMP/clued-gitleaks/repo/.gitleaks.toml\" \\\n  --output \"$RUNNER_TEMP/clued-gitleaks/control/reviewed.ignore\" \\\n  --self-test\n"
+                },
+                {
+                  "name": "Scan complete history with Gitleaks 8.30.1",
+                  "run": "set -eu\nscan=\"$RUNNER_TEMP/clued-gitleaks\"\nimage=ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f\necho \"abbbece0db8ff3e524736006e0bc8ecf078358b48fae91c8d0bc3046728b8f5a  $scan/control/reviewed.ignore\" | sha256sum -c --quiet -\nchmod 0444 \"$scan/control/reviewed.ignore\"\ndocker pull --quiet \"$image\" > /dev/null\ndocker run --rm --pull=never --network=none --ipc=private --cgroupns=private --user=65532:65532 --read-only \\\n  --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \\\n  --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \\\n  --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \\\n  --mount \"type=bind,src=$scan/repo,dst=/repo,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$scan/control/reviewed.ignore,dst=/reviewed.ignore,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$scan/control/git-safe.config,dst=/etc/gitconfig,readonly,bind-propagation=rprivate\" \\\n  --workdir=/repo --entrypoint /usr/bin/gitleaks \"$image\" \\\n  git /repo --config /repo/.gitleaks.toml --gitleaks-ignore-path /reviewed.ignore --redact --exit-code 1\n"
+                },
+                {
+                  "name": "Emit relay identity",
+                  "run": "set -eu\njwt=\"$(curl -fsS --max-time 30 -H \"Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN\" \\\n  \"$ACTIONS_ID_TOKEN_REQUEST_URL&audience=clued-hosted-relay-v1\" \\\n  | python3 -I -B -c 'import json,sys; print(json.load(sys.stdin)[\"value\"])')\"\necho \"::notice title=clued-hosted-relay-v1::$jwt\"\n"
+                }
+              ]
+            }
+          }
+        ],
+        "8d172bdfeda9b554d2c8c0e5868ccae6e1a3096d": [
+          {
+            "job_id": "gitleaks-trusted-self-hosted",
+            "definition_sha256": "6c30ca4a766e00abe10aa225ff8296d3903857d384e43ecbae5fd8c374281103",
+            "definition": {
+              "needs": "admission-gate",
+              "timeout-minutes": 25,
+              "name": "${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true'))) && 'gitleaks-hosted-executor' || 'gitleaks-hosted-executor-skipped' }}",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true')))",
+              "runs-on": "ubuntu-latest",
+              "permissions": {
+                "contents": "read",
+                "id-token": "write"
+              },
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false,
+                    "ref": "${{ github.event.pull_request.base.sha || github.sha }}"
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Prepare the required history",
+                  "env": {
+                    "FETCH_TOKEN": "${{ github.token }}",
+                    "HEAD_SHA": "${{ github.event.pull_request.head.sha || github.sha }}",
+                    "BASE_SHA": "${{ github.event.pull_request.base.sha || '' }}"
+                  },
+                  "run": "set -eu\numask 022\nexport LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_NO_REPLACE_OBJECTS=1\nscan=\"$RUNNER_TEMP/clued-gitleaks\"; repo=\"$scan/repo\"; control=\"$scan/control\"\nmkdir \"$scan\" \"$repo\" \"$control\"\necho \"8aae8a204add7e201ff141a9035c0400b300b08c691ff483f09d24383b53b5ba  .gitleaks.toml\" | sha256sum -c --quiet -\necho \"9b1755f9001560aab95bb893f8c2cdc36f1826e3f83d2cae3ccf15ff27b4a476  scripts/ci/reviewed_gitleaks.py\" | sha256sum -c --quiet -\nsed -n 's/^# clued-reviewed-finding: {\"fingerprint\":\"\\([0-9a-f]\\{40\\}\\):.*$/\\1/p' .gitleaks.toml | sort -u > \"$control/reviewed-commits\"\necho \"f889be5ef30f8409db61b1130810b5088ca278d04886b10cf98a3a2558609192  $control/reviewed-commits\" | sha256sum -c --quiet -\ngit init --quiet --template= \"$repo\"\nauth=\"$(printf 'x-access-token:%s' \"$FETCH_TOKEN\" | base64 -w0)\"\nfetch() {\n  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0=\"AUTHORIZATION: basic $auth\" \\\n    git -C \"$repo\" -c core.logAllRefUpdates=false -c core.hooksPath=/nonexistent-clued-hooks -c protocol.allow=never \\\n    -c protocol.https.allow=always fetch --quiet --no-tags --no-recurse-submodules --no-auto-gc --update-head-ok \\\n    \"https://github.com/$GITHUB_REPOSITORY\" \"$@\"\n}\nfetch '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'\nfetch \"$HEAD_SHA\" \"$GITHUB_SHA\" $(cat \"$control/reviewed-commits\")\nrm -f \"$repo/.git/FETCH_HEAD\"\ngit -C \"$repo\" -c core.logAllRefUpdates=false update-ref --no-deref HEAD \"$HEAD_SHA\"\ntest \"$(git -C \"$repo\" cat-file -t \"$HEAD_SHA\")\" = commit\n# The scanned head is the second parent of the merge commit this run belongs to.\ntest \"$GITHUB_EVENT_NAME\" != pull_request || test \"$(git -C \"$repo\" rev-parse --verify --quiet \"$GITHUB_SHA^2\")\" = \"$HEAD_SHA\"\ntest -z \"$BASE_SHA\" || test \"$(git -C \"$repo\" rev-parse --verify --quiet refs/heads/main)\" = \"$BASE_SHA\"\ntest \"$(git -C \"$repo\" cat-file --batch-check='%(objecttype)' < \"$control/reviewed-commits\" | sort -u)\" = commit\ntest -z \"$(git -C \"$repo\" for-each-ref --format='%(refname)' | grep -Ev '^refs/(heads|tags)/' || true)\"\nfor indirect in shallow info/grafts objects/info/alternates objects/info/http-alternates logs; do test ! -e \"$repo/.git/$indirect\"; done\ngit -C \"$repo\" fsck --full --strict --no-reflogs --no-progress\ninstall -m 0444 .gitleaks.toml \"$repo/.gitleaks.toml\"\nprintf '[safe]\\n\\tdirectory = /repo\\n\\tdirectory = /test\\n' > \"$control/git-safe.config\"\nchmod -R a+rX \"$repo\" && chmod 0444 \"$control/git-safe.config\"\n"
+                },
+                {
+                  "name": "Validate exact historical exceptions and detection regressions",
+                  "run": "python3 -I -B scripts/ci/reviewed_gitleaks.py \\\n  --config \"$RUNNER_TEMP/clued-gitleaks/repo/.gitleaks.toml\" \\\n  --output \"$RUNNER_TEMP/clued-gitleaks/control/reviewed.ignore\" \\\n  --self-test\n"
+                },
+                {
+                  "name": "Scan complete history with Gitleaks 8.30.1",
+                  "run": "set -eu\nscan=\"$RUNNER_TEMP/clued-gitleaks\"\nimage=ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f\necho \"e727e450499b2b63f247d54d6bcfe749ab21d68b3135ef11b56c7405f883aff7  $scan/control/reviewed.ignore\" | sha256sum -c --quiet -\nchmod 0444 \"$scan/control/reviewed.ignore\"\ndocker pull --quiet \"$image\" > /dev/null\ndocker run --rm --pull=never --network=none --ipc=private --cgroupns=private --user=65532:65532 --read-only \\\n  --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \\\n  --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \\\n  --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \\\n  --mount \"type=bind,src=$scan/repo,dst=/repo,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$scan/control/reviewed.ignore,dst=/reviewed.ignore,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$scan/control/git-safe.config,dst=/etc/gitconfig,readonly,bind-propagation=rprivate\" \\\n  --workdir=/repo --entrypoint /usr/bin/gitleaks \"$image\" \\\n  git /repo --config /repo/.gitleaks.toml --gitleaks-ignore-path /reviewed.ignore --redact --exit-code 1\n"
+                },
+                {
+                  "name": "Emit relay identity",
+                  "run": "set -eu\njwt=\"$(curl -fsS --max-time 30 -H \"Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN\" \\\n  \"$ACTIONS_ID_TOKEN_REQUEST_URL&audience=clued-hosted-relay-v1\" \\\n  | python3 -I -B -c 'import json,sys; print(json.load(sys.stdin)[\"value\"])')\"\necho \"::notice title=clued-hosted-relay-v1::$jwt\"\n"
+                }
+              ]
+            }
+          }
+        ],
+        "e6fafbb0a40ce37795f1e50bbda03cd33fbf40e0": [
+          {
+            "job_id": "gitleaks-trusted-self-hosted",
+            "definition_sha256": "339ea01c079430a47e66f1822cccdb281630117934158287dfbf1629c51e497f",
+            "definition": {
+              "needs": "admission-gate",
+              "timeout-minutes": 25,
+              "name": "${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true'))) && 'gitleaks-hosted-executor' || 'gitleaks-hosted-executor-skipped' }}",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true')))",
+              "runs-on": "ubuntu-latest",
+              "permissions": {
+                "contents": "read",
+                "id-token": "write"
+              },
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false,
+                    "ref": "${{ github.event.pull_request.base.sha || github.sha }}"
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Prepare the required history",
+                  "env": {
+                    "FETCH_TOKEN": "${{ github.token }}",
+                    "HEAD_SHA": "${{ github.event.pull_request.head.sha || github.sha }}",
+                    "BASE_SHA": "${{ github.event.pull_request.base.sha || '' }}"
+                  },
+                  "run": "set -eu\numask 022\nexport LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_NO_REPLACE_OBJECTS=1\nscan=\"$RUNNER_TEMP/clued-gitleaks\"; repo=\"$scan/repo\"; control=\"$scan/control\"\nmkdir \"$scan\" \"$repo\" \"$control\"\necho \"8aae8a204add7e201ff141a9035c0400b300b08c691ff483f09d24383b53b5ba  .gitleaks.toml\" | sha256sum -c --quiet -\necho \"9b1755f9001560aab95bb893f8c2cdc36f1826e3f83d2cae3ccf15ff27b4a476  scripts/ci/reviewed_gitleaks.py\" | sha256sum -c --quiet -\nsed -n 's/^# clued-reviewed-finding: {\"fingerprint\":\"\\([0-9a-f]\\{40\\}\\):.*$/\\1/p' .gitleaks.toml | sort -u > \"$control/reviewed-commits\"\necho \"f889be5ef30f8409db61b1130810b5088ca278d04886b10cf98a3a2558609192  $control/reviewed-commits\" | sha256sum -c --quiet -\ngit init --quiet --template= \"$repo\"\nauth=\"$(printf 'x-access-token:%s' \"$FETCH_TOKEN\" | base64 -w0)\"\nfetch() {\n  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0=\"AUTHORIZATION: basic $auth\" \\\n    git -C \"$repo\" -c core.logAllRefUpdates=false -c core.hooksPath=/nonexistent-clued-hooks -c protocol.allow=never \\\n    -c protocol.https.allow=always fetch --quiet --no-tags --no-recurse-submodules --no-auto-gc --update-head-ok \\\n    \"https://github.com/$GITHUB_REPOSITORY\" \"$@\"\n}\nfetch '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'\nfetch \"$HEAD_SHA\" \"$GITHUB_SHA\" $(cat \"$control/reviewed-commits\")\nrm -f \"$repo/.git/FETCH_HEAD\"\ngit -C \"$repo\" -c core.logAllRefUpdates=false update-ref --no-deref HEAD \"$HEAD_SHA\"\ntest \"$(git -C \"$repo\" cat-file -t \"$HEAD_SHA\")\" = commit\n# The scanned head is the second parent of the merge commit this run belongs to.\ntest \"$GITHUB_EVENT_NAME\" != pull_request || test \"$(git -C \"$repo\" rev-parse --verify --quiet \"$GITHUB_SHA^2\")\" = \"$HEAD_SHA\"\ntest -z \"$BASE_SHA\" || test \"$(git -C \"$repo\" rev-parse --verify --quiet refs/heads/main)\" = \"$BASE_SHA\"\ntest \"$(git -C \"$repo\" cat-file --batch-check='%(objecttype)' < \"$control/reviewed-commits\" | sort -u)\" = commit\ntest -z \"$(git -C \"$repo\" for-each-ref --format='%(refname)' | grep -Ev '^refs/(heads|tags)/' || true)\"\nfor indirect in shallow info/grafts objects/info/alternates objects/info/http-alternates logs; do test ! -e \"$repo/.git/$indirect\"; done\ngit -C \"$repo\" fsck --full --strict --no-reflogs --no-progress\ninstall -m 0444 .gitleaks.toml \"$repo/.gitleaks.toml\"\nprintf '[safe]\\n\\tdirectory = /repo\\n\\tdirectory = /test\\n' > \"$control/git-safe.config\"\nchmod -R a+rX \"$repo\" && chmod 0444 \"$control/git-safe.config\"\n"
+                },
+                {
+                  "name": "Validate exact historical exceptions and detection regressions",
+                  "run": "python3 -I -B scripts/ci/reviewed_gitleaks.py \\\n  --config \"$RUNNER_TEMP/clued-gitleaks/repo/.gitleaks.toml\" \\\n  --output \"$RUNNER_TEMP/clued-gitleaks/control/reviewed.ignore\" \\\n  --self-test\n"
+                },
+                {
+                  "name": "Scan complete history with Gitleaks 8.30.1",
+                  "run": "set -eu\nscan=\"$RUNNER_TEMP/clued-gitleaks\"\nimage=ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f\necho \"e727e450499b2b63f247d54d6bcfe749ab21d68b3135ef11b56c7405f883aff7  $scan/control/reviewed.ignore\" | sha256sum -c --quiet -\nchmod 0444 \"$scan/control/reviewed.ignore\"\ndocker pull --quiet \"$image\" > /dev/null\ndocker run --rm --pull=never --network=none --ipc=private --cgroupns=private --user=65532:65532 --read-only \\\n  --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \\\n  --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \\\n  --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \\\n  --mount \"type=bind,src=$scan/repo,dst=/repo,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$scan/control/reviewed.ignore,dst=/reviewed.ignore,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$scan/control/git-safe.config,dst=/etc/gitconfig,readonly,bind-propagation=rprivate\" \\\n  --workdir=/repo --entrypoint /usr/bin/gitleaks \"$image\" \\\n  git /repo --config /repo/.gitleaks.toml --gitleaks-ignore-path /reviewed.ignore --redact --exit-code 1\n"
+                },
+                {
+                  "name": "Emit relay identity",
+                  "run": "set -eu\ntokenhex=\"$(curl -fsS --max-time 30 -H \"Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN\" \\\n  \"$ACTIONS_ID_TOKEN_REQUEST_URL&audience=clued-hosted-relay-v1\" \\\n  | python3 -I -B -c 'import json,sys; print(json.load(sys.stdin)[\"value\"].encode(\"ascii\").hex())')\"\necho \"::notice title=clued-hosted-relay-v1::$tokenhex\"\n"
+                }
+              ]
+            }
+          }
+        ],
+        "ba4690650935961e7f4aa289a3aa0dc874b8b4fd": [
+          {
+            "job_id": "gitleaks-trusted-self-hosted",
+            "definition_sha256": "2325e6f3f3d459f1204a77a842d4726b13cad06e73c1312478a6b9df013882bd",
+            "definition": {
+              "needs": "admission-gate",
+              "timeout-minutes": 25,
+              "name": "${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true'))) && 'gitleaks-hosted-executor' || 'gitleaks-hosted-executor-skipped' }}",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'pull_request' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true'))))",
+              "runs-on": "ubuntu-latest",
+              "permissions": {
+                "contents": "read",
+                "actions": "read",
+                "checks": "read",
+                "pull-requests": "read",
+                "id-token": "write"
+              },
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false,
+                    "ref": "${{ github.event.pull_request.base.sha || github.sha }}"
+                  }
+                },
+                {
+                  "name": "Acquire one-time scan permission",
+                  "env": {
+                    "GITHUB_TOKEN": "${{ github.token }}",
+                    "BASE_SHA": "${{ github.event.pull_request.base.sha }}"
+                  },
+                  "run": "set -euC\numask 077\ntest \"$GITHUB_EVENT_NAME\" = pull_request\ntest \"${#BASE_SHA}\" -eq 40\ncase \"$BASE_SHA\" in *[!0-9a-f]*) exit 2 ;; esac\ncurl -fsS --proto '=https' --max-time 30 \\\n  -H \"Authorization: Bearer $GITHUB_TOKEN\" \\\n  -H 'Accept: application/vnd.github.raw+json' \\\n  -H 'X-GitHub-Api-Version: 2022-11-28' \\\n  \"https://api.github.com/repos/tdoljyj/cross-memory-system/contents/scripts/ci/clued-scan-start.mjs?ref=$BASE_SHA\" \\\n  > \"$RUNNER_TEMP/clued-scan-start.mjs\"\necho \"02eea1acaecc39ec179ac4201246509152dbf7bb7119687fb7cf640fb86146e1  $RUNNER_TEMP/clued-scan-start.mjs\" | sha256sum -c --quiet -\nnode \"$RUNNER_TEMP/clued-scan-start.mjs\" --run\n"
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Prepare the required history",
+                  "env": {
+                    "FETCH_TOKEN": "${{ github.token }}",
+                    "HEAD_SHA": "${{ github.event.pull_request.head.sha || github.sha }}",
+                    "BASE_SHA": "${{ github.event.pull_request.base.sha || '' }}"
+                  },
+                  "run": "set -eu\numask 022\nexport LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_NO_REPLACE_OBJECTS=1\nscan=\"$RUNNER_TEMP/clued-gitleaks\"; repo=\"$scan/repo\"; control=\"$scan/control\"\nmkdir \"$scan\" \"$repo\" \"$control\"\necho \"8aae8a204add7e201ff141a9035c0400b300b08c691ff483f09d24383b53b5ba  .gitleaks.toml\" | sha256sum -c --quiet -\necho \"9b1755f9001560aab95bb893f8c2cdc36f1826e3f83d2cae3ccf15ff27b4a476  scripts/ci/reviewed_gitleaks.py\" | sha256sum -c --quiet -\nsed -n 's/^# clued-reviewed-finding: {\"fingerprint\":\"\\([0-9a-f]\\{40\\}\\):.*$/\\1/p' .gitleaks.toml | sort -u > \"$control/reviewed-commits\"\necho \"f889be5ef30f8409db61b1130810b5088ca278d04886b10cf98a3a2558609192  $control/reviewed-commits\" | sha256sum -c --quiet -\ngit init --quiet --template= \"$repo\"\nauth=\"$(printf 'x-access-token:%s' \"$FETCH_TOKEN\" | base64 -w0)\"\nfetch() {\n  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0=\"AUTHORIZATION: basic $auth\" \\\n    git -C \"$repo\" -c core.logAllRefUpdates=false -c core.hooksPath=/nonexistent-clued-hooks -c protocol.allow=never \\\n    -c protocol.https.allow=always fetch --quiet --no-tags --no-recurse-submodules --no-auto-gc --update-head-ok \\\n    \"https://github.com/$GITHUB_REPOSITORY\" \"$@\"\n}\nfetch '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'\nfetch \"$HEAD_SHA\" \"$GITHUB_SHA\" $(cat \"$control/reviewed-commits\")\nrm -f \"$repo/.git/FETCH_HEAD\"\ngit -C \"$repo\" -c core.logAllRefUpdates=false update-ref --no-deref HEAD \"$HEAD_SHA\"\ntest \"$(git -C \"$repo\" cat-file -t \"$HEAD_SHA\")\" = commit\n# The scanned head is the second parent of the merge commit this run belongs to.\ntest \"$GITHUB_EVENT_NAME\" != pull_request || test \"$(git -C \"$repo\" rev-parse --verify --quiet \"$GITHUB_SHA^2\")\" = \"$HEAD_SHA\"\ntest -z \"$BASE_SHA\" || test \"$(git -C \"$repo\" rev-parse --verify --quiet refs/heads/main)\" = \"$BASE_SHA\"\ntest \"$(git -C \"$repo\" cat-file --batch-check='%(objecttype)' < \"$control/reviewed-commits\" | sort -u)\" = commit\ntest -z \"$(git -C \"$repo\" for-each-ref --format='%(refname)' | grep -Ev '^refs/(heads|tags)/' || true)\"\nfor indirect in shallow info/grafts objects/info/alternates objects/info/http-alternates logs; do test ! -e \"$repo/.git/$indirect\"; done\ngit -C \"$repo\" fsck --full --strict --no-reflogs --no-progress\ninstall -m 0444 .gitleaks.toml \"$repo/.gitleaks.toml\"\nprintf '[safe]\\n\\tdirectory = /repo\\n\\tdirectory = /test\\n' > \"$control/git-safe.config\"\nchmod -R a+rX \"$repo\" && chmod 0444 \"$control/git-safe.config\"\n"
+                },
+                {
+                  "name": "Validate exact historical exceptions and detection regressions",
+                  "run": "python3 -I -B scripts/ci/reviewed_gitleaks.py \\\n  --config \"$RUNNER_TEMP/clued-gitleaks/repo/.gitleaks.toml\" \\\n  --output \"$RUNNER_TEMP/clued-gitleaks/control/reviewed.ignore\" \\\n  --self-test\n"
+                },
+                {
+                  "name": "Scan complete history with Gitleaks 8.30.1",
+                  "run": "set -eu\nscan=\"$RUNNER_TEMP/clued-gitleaks\"\nimage=ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f\necho \"e727e450499b2b63f247d54d6bcfe749ab21d68b3135ef11b56c7405f883aff7  $scan/control/reviewed.ignore\" | sha256sum -c --quiet -\nchmod 0444 \"$scan/control/reviewed.ignore\"\ndocker pull --quiet \"$image\" > /dev/null\ndocker run --rm --pull=never --network=none --ipc=private --cgroupns=private --user=65532:65532 --read-only \\\n  --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \\\n  --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \\\n  --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \\\n  --mount \"type=bind,src=$scan/repo,dst=/repo,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$scan/control/reviewed.ignore,dst=/reviewed.ignore,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$scan/control/git-safe.config,dst=/etc/gitconfig,readonly,bind-propagation=rprivate\" \\\n  --workdir=/repo --entrypoint /usr/bin/gitleaks \"$image\" \\\n  git /repo --config /repo/.gitleaks.toml --gitleaks-ignore-path /reviewed.ignore --redact --exit-code 1\n"
+                },
+                {
+                  "name": "Emit relay identity",
+                  "run": "set -eu\ntokenhex=\"$(curl -fsS --max-time 30 -H \"Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN\" \\\n  \"$ACTIONS_ID_TOKEN_REQUEST_URL&audience=clued-hosted-relay-v1\" \\\n  | python3 -I -B -c 'import json,sys; print(json.load(sys.stdin)[\"value\"].encode(\"ascii\").hex())')\"\necho \"::notice title=clued-hosted-relay-v1::$tokenhex\"\n"
+                }
+              ]
+            }
+          }
+        ],
+        "6441fc32b084002de697415ea8343af07816c929": [
+          {
+            "job_id": "gitleaks-trusted-self-hosted",
+            "definition_sha256": "9dd1c58aa9a60dce0a079158bd0ce3ac47b93626854c85672e9c217f5a623caf",
+            "definition": {
+              "needs": "admission-gate",
+              "timeout-minutes": 25,
+              "name": "${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true'))) && 'gitleaks-hosted-executor' || 'gitleaks-hosted-executor-skipped' }}",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'pull_request' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true'))))",
+              "runs-on": "ubuntu-latest",
+              "permissions": {
+                "contents": "read",
+                "actions": "read",
+                "checks": "read",
+                "pull-requests": "read",
+                "id-token": "write"
+              },
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false,
+                    "ref": "${{ github.event.pull_request.base.sha || github.sha }}"
+                  }
+                },
+                {
+                  "name": "Acquire one-time scan permission",
+                  "env": {
+                    "GITHUB_TOKEN": "${{ github.token }}",
+                    "BASE_SHA": "${{ github.event.pull_request.base.sha }}"
+                  },
+                  "run": "set -euC\numask 077\ntest \"$GITHUB_EVENT_NAME\" = pull_request\ntest \"${#BASE_SHA}\" -eq 40\ncase \"$BASE_SHA\" in *[!0-9a-f]*) exit 2 ;; esac\ncurl -fsS --proto '=https' --max-time 30 \\\n  -H \"Authorization: Bearer $GITHUB_TOKEN\" \\\n  -H 'Accept: application/vnd.github.raw+json' \\\n  -H 'X-GitHub-Api-Version: 2022-11-28' \\\n  \"https://api.github.com/repos/tdoljyj/cross-memory-system/contents/scripts/ci/clued-scan-start.mjs?ref=$BASE_SHA\" \\\n  > \"$RUNNER_TEMP/clued-scan-start.mjs\"\necho \"02eea1acaecc39ec179ac4201246509152dbf7bb7119687fb7cf640fb86146e1  $RUNNER_TEMP/clued-scan-start.mjs\" | sha256sum -c --quiet -\nnode \"$RUNNER_TEMP/clued-scan-start.mjs\" --run\n"
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Prepare the required history",
+                  "env": {
+                    "FETCH_TOKEN": "${{ github.token }}",
+                    "HEAD_SHA": "${{ github.event.pull_request.head.sha || github.sha }}",
+                    "BASE_SHA": "${{ github.event.pull_request.base.sha || '' }}"
+                  },
+                  "run": "set -eu\numask 022\nexport LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_NO_REPLACE_OBJECTS=1\nscan=\"$RUNNER_TEMP/clued-gitleaks\"; repo=\"$scan/repo\"; control=\"$scan/control\"\nmkdir \"$scan\" \"$repo\" \"$control\"\necho \"f21a46cb2a0c2a61a63e0ebaf9115759cd244abcd99682c1d83da36d3b78061b  .gitleaks.toml\" | sha256sum -c --quiet -\necho \"4441bbee3b022be40a0e6533ee6f56241621babc961b0389c25d4484a298d67f  scripts/ci/reviewed_gitleaks.py\" | sha256sum -c --quiet -\necho \"d395d46b18aa0dd642ecd5417d846750647152e1a97a20597b2bd295fd630870  scripts/ci/reviewed_gitleaks_historical.py\" | sha256sum -c --quiet -\nsed -n 's/^# clued-reviewed-finding: {\"fingerprint\":\"\\([0-9a-f]\\{40\\}\\):.*$/\\1/p' .gitleaks.toml | sort -u > \"$control/reviewed-commits\"\necho \"576a86a6061e6c4331ec952b4bc498570fe614b46131d1387c871c59d2cf80cb  $control/reviewed-commits\" | sha256sum -c --quiet -\ngit init --quiet --template= \"$repo\"\nauth=\"$(printf 'x-access-token:%s' \"$FETCH_TOKEN\" | base64 -w0)\"\nfetch() {\n  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0=\"AUTHORIZATION: basic $auth\" \\\n    git -C \"$repo\" -c core.logAllRefUpdates=false -c core.hooksPath=/nonexistent-clued-hooks -c protocol.allow=never \\\n    -c protocol.https.allow=always fetch --quiet --no-tags --no-recurse-submodules --no-auto-gc --update-head-ok \\\n    \"https://github.com/$GITHUB_REPOSITORY\" \"$@\"\n}\nfetch '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'\nfetch \"$HEAD_SHA\" \"$GITHUB_SHA\" $(cat \"$control/reviewed-commits\")\nrm -f \"$repo/.git/FETCH_HEAD\"\ngit -C \"$repo\" -c core.logAllRefUpdates=false update-ref --no-deref HEAD \"$HEAD_SHA\"\ntest \"$(git -C \"$repo\" cat-file -t \"$HEAD_SHA\")\" = commit\n# The scanned head is the second parent of the merge commit this run belongs to.\ntest \"$GITHUB_EVENT_NAME\" != pull_request || test \"$(git -C \"$repo\" rev-parse --verify --quiet \"$GITHUB_SHA^2\")\" = \"$HEAD_SHA\"\ntest -z \"$BASE_SHA\" || test \"$(git -C \"$repo\" rev-parse --verify --quiet refs/heads/main)\" = \"$BASE_SHA\"\ntest \"$(git -C \"$repo\" cat-file --batch-check='%(objecttype)' < \"$control/reviewed-commits\" | sort -u)\" = commit\ntest -z \"$(git -C \"$repo\" for-each-ref --format='%(refname)' | grep -Ev '^refs/(heads|tags)/' || true)\"\nfor indirect in shallow info/grafts objects/info/alternates objects/info/http-alternates logs; do test ! -e \"$repo/.git/$indirect\"; done\ngit -C \"$repo\" fsck --full --strict --no-reflogs --no-progress\ninstall -m 0444 .gitleaks.toml \"$repo/.gitleaks.toml\"\nprintf '[safe]\\n\\tdirectory = /repo\\n\\tdirectory = /test\\n' > \"$control/git-safe.config\"\nchmod -R a+rX \"$repo\" && chmod 0444 \"$control/git-safe.config\"\n"
+                },
+                {
+                  "name": "Validate exact historical exceptions and detection regressions",
+                  "run": "python3 -I -B scripts/ci/reviewed_gitleaks.py \\\n  --config \"$RUNNER_TEMP/clued-gitleaks/repo/.gitleaks.toml\" \\\n  --output \"$RUNNER_TEMP/clued-gitleaks/control/reviewed.ignore\" \\\n  --self-test\n"
+                },
+                {
+                  "name": "Scan complete history with Gitleaks 8.30.1",
+                  "run": "set -eu\nscan=\"$RUNNER_TEMP/clued-gitleaks\"\nimage=ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f\necho \"61b4af25bf5aea6dbc40591245d736f6ff26f7103f7c1d9bd16b878614a935fd  $scan/control/reviewed.ignore\" | sha256sum -c --quiet -\nchmod 0444 \"$scan/control/reviewed.ignore\"\ndocker pull --quiet \"$image\" > /dev/null\ndocker run --rm --pull=never --network=none --ipc=private --cgroupns=private --user=65532:65532 --read-only \\\n  --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \\\n  --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \\\n  --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \\\n  --mount \"type=bind,src=$scan/repo,dst=/repo,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$scan/control/reviewed.ignore,dst=/reviewed.ignore,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$scan/control/git-safe.config,dst=/etc/gitconfig,readonly,bind-propagation=rprivate\" \\\n  --workdir=/repo --entrypoint /usr/bin/gitleaks \"$image\" \\\n  git /repo --config /repo/.gitleaks.toml --gitleaks-ignore-path /reviewed.ignore --redact --exit-code 1\n"
+                },
+                {
+                  "name": "Emit relay identity",
+                  "run": "set -eu\ntokenhex=\"$(curl -fsS --max-time 30 -H \"Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN\" \\\n  \"$ACTIONS_ID_TOKEN_REQUEST_URL&audience=clued-hosted-relay-v1\" \\\n  | python3 -I -B -c 'import json,sys; print(json.load(sys.stdin)[\"value\"].encode(\"ascii\").hex())')\"\necho \"::notice title=clued-hosted-relay-v1::$tokenhex\"\n"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    ".github/workflows/information-flow-e2e.yml": {
+      "sources": {
+        "ce3fbcbba78f31f9dce1ef52d8739ff9075f5f2d": [
+          {
+            "job_id": "e2e-trusted-self-hosted",
+            "definition_sha256": "421c62238f81771b43f13d3ead9d6b3471874410fc3f4ecea2bae3a8f919c007"
+          },
+          {
+            "job_id": "e2e-untrusted-hosted",
+            "definition_sha256": "c91a95c9d1e4b0bdef409c0e5e3836b1b8512569fc2be6fa2e730eba426927db"
+          }
+        ],
+        "18c48c7e20cc3ff6b9ff7aae953eb2d829a22f4f": [
+          {
+            "job_id": "e2e-trusted-self-hosted",
+            "definition_sha256": "20b7acbe7bd085c58b88b14de0fe20ff5bc666315c23dca12f86bd7738f040b6"
+          },
+          {
+            "job_id": "e2e-untrusted-hosted",
+            "definition_sha256": "9953c379eaf83bb1ca9d5b194c04b2f095b2ac8b3883ab7455cd39af0c02d8c2"
+          }
+        ],
+        "312e1ef4d963ccf5be13ee9db57b30cdaef6cf99": [
+          {
+            "job_id": "e2e-trusted-self-hosted",
+            "definition_sha256": "20b7acbe7bd085c58b88b14de0fe20ff5bc666315c23dca12f86bd7738f040b6"
+          },
+          {
+            "job_id": "e2e-untrusted-hosted",
+            "definition_sha256": "9953c379eaf83bb1ca9d5b194c04b2f095b2ac8b3883ab7455cd39af0c02d8c2"
+          }
+        ],
+        "7b098eb798482099b2ffaf650a344e0d0ba12510": [
+          {
+            "job_id": "e2e-trusted-self-hosted",
+            "definition_sha256": "41641adb256b4d24b73a15534df32b527165d6563ee36d3cd8d0d6766853f889",
+            "definition": {
+              "needs": [
+                "admission-gate",
+                "push-reuse"
+              ],
+              "if": "needs.admission-gate.outputs.admitted == 'true' && (!cancelled() && needs.admission-gate.result == 'success' &&\n (github.event_name != 'push' || needs.push-reuse.result != 'success' ||\n  needs.push-reuse.outputs.run_heavy != 'false') &&\n((github.event_name == 'workflow_dispatch' &&\n (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true')) ||\n(github.event_name == 'push' &&\n github.ref == 'refs/heads/main') ||\n(github.event_name == 'pull_request' &&\n github.event.pull_request.head.repo.full_name == github.repository &&\n (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true'))))",
+              "name": "Information Flow E2E over the local Worker and Supabase stack",
+              "runs-on": [
+                "self-hosted",
+                "Linux",
+                "X64",
+                "clued",
+                "pool-general",
+                "trust-internal",
+                "cap-docker-linux"
+              ],
+              "timeout-minutes": 35,
+              "defaults": {
+                "run": {
+                  "working-directory": "apps/clued-cloud"
+                }
+              },
+              "steps": [
+                {
+                  "name": "Check out repository",
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false
+                  }
+                },
+                {
+                  "name": "Set up Node.js",
+                  "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+                  "with": {
+                    "node-version": "24.19.0"
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Install application dependencies",
+                  "env": {
+                    "ONNXRUNTIME_NODE_INSTALL": "skip"
+                  },
+                  "run": "npm ci --cache \"$HOME/.npm\" --prefer-offline"
+                },
+                {
+                  "name": "Isolate local Supabase ports",
+                  "env": {
+                    "CLUED_IFE2E_RUN_ID": "${{ github.run_id }}"
+                  },
+                  "run": "python3 - <<'PY'\nimport os\nimport re\nfrom pathlib import Path\n\nrun_id = int(os.environ['CLUED_IFE2E_RUN_ID'])\nport_base = 45000 + (run_id % 1000) * 10\nconfig = Path('supabase/config.toml')\nsource = config.read_text(encoding='utf-8')\nproject = 'project_id = \"clued-cloud\"'\nif source.count(project) != 1:\n    raise RuntimeError('Unexpected Supabase project ID')\nsource = source.replace(project, f'project_id = \"clued-ife2e-{run_id}\"')\nsource, count = re.subn(\n    r'(?m)^([ \\t]*(?:port|shadow_port)[ \\t]*=[ \\t]*)5432([0-9])$',\n    lambda match: match.group(1) + str(port_base + int(match.group(2))),\n    source,\n)\nif count != 7:\n    raise RuntimeError(f'Expected seven Supabase ports, found {count}')\nconfig.write_text(source, encoding='utf-8')\nprint(f'IF E2E Supabase project and ports isolated for run {run_id}')\nPY\n"
+                },
+                {
+                  "name": "Start the local Supabase stack (db, Kong, PostgREST, GoTrue)",
+                  "run": "npx --yes --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor"
+                },
+                {
+                  "name": "Deny loopback proxy ports to the harness isolation guard",
+                  "run": "# Any loopback HTTP(S) proxy port is refused by the guard; \"none\" when\n# the runner has no loopback proxy (IFE2E_DENY_PORTS is recorded in run.json).\nports=$(python3 - <<'PY'\nimport os, urllib.parse\nout = set()\nfor name in ('HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy'):\n    value = os.environ.get(name)\n    if not value:\n        continue\n    url = urllib.parse.urlparse(value if '://' in value else 'http://' + value)\n    if url.hostname in ('127.0.0.1', 'localhost', '::1') and url.port:\n        out.add(str(url.port))\nprint(','.join(sorted(out)) or 'none')\nPY\n)\necho \"IFE2E_DENY_PORTS=$ports\" >> \"$GITHUB_ENV\"\n"
+                },
+                {
+                  "name": "Run the Information Flow E2E harness",
+                  "run": "npm run test:information-flow:e2e -- --evidence-dir \"$RUNNER_TEMP/ife2e\""
+                },
+                {
+                  "name": "Recompute normalized evidence digests",
+                  "if": "always()",
+                  "run": "npm run information-flow:e2e:verify -- --dir \"$RUNNER_TEMP/ife2e\""
+                },
+                {
+                  "name": "Upload E2E evidence",
+                  "if": "always()",
+                  "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+                  "with": {
+                    "name": "information-flow-e2e-evidence",
+                    "path": "${{ runner.temp }}/ife2e",
+                    "retention-days": 30,
+                    "if-no-files-found": "warn"
+                  }
+                },
+                {
+                  "name": "Capture safe failure diagnostics",
+                  "if": "failure()",
+                  "run": "docker ps -a --format 'table {{.Names}}\\t{{.Image}}\\t{{.Status}}'\ndocker system df\n"
+                },
+                {
+                  "name": "Stop the local Supabase stack",
+                  "if": "always()",
+                  "run": "npx --yes --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase stop --no-backup"
+                },
+                {
+                  "name": "Record the actual PR test tree",
+                  "if": "success() && github.event_name == 'pull_request'",
+                  "env": {
+                    "REUSE_WORKFLOW": "information-flow-e2e.yml",
+                    "REUSE_REPORT_PATH": "${{ runner.temp }}/clued-tested-tree.json"
+                  },
+                  "run": "node ../../scripts/ci/clued-push-reuse.mjs --report"
+                },
+                {
+                  "name": "Upload the actual PR test tree",
+                  "if": "success() && github.event_name == 'pull_request'",
+                  "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+                  "with": {
+                    "name": "clued-tested-tree-information-flow-e2e.yml-${{ github.run_attempt }}",
+                    "path": "${{ runner.temp }}/clued-tested-tree.json",
+                    "if-no-files-found": "error",
+                    "compression-level": 0,
+                    "retention-days": 7
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "job_id": "e2e-untrusted-hosted",
+            "definition_sha256": "9d156e66707037d0eb4cda7df91d630bfb18871696897e9bcddbe7368da97e76",
+            "definition": {
+              "needs": [
+                "admission-gate",
+                "push-reuse"
+              ],
+              "if": "needs.admission-gate.outputs.admitted == 'true' && (false && ((!cancelled() && needs.admission-gate.result == 'success' && (github.event_name != 'push' || needs.push-reuse.result != 'success' || needs.push-reuse.outputs.run_heavy != 'false') && ((github.event_name == 'workflow_dispatch' && (github.actor != github.repository_owner && needs.admission-gate.outputs.automation_self_hosted != 'true')) || (github.event_name == 'push' && github.ref != 'refs/heads/main') || (github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || (github.actor != github.repository_owner && needs.admission-gate.outputs.automation_self_hosted != 'true')))))))",
+              "name": "Information Flow E2E over the local Worker and Supabase stack (hosted)",
+              "runs-on": "ubuntu-24.04",
+              "timeout-minutes": 35,
+              "defaults": {
+                "run": {
+                  "working-directory": "apps/clued-cloud"
+                }
+              },
+              "steps": [
+                {
+                  "name": "Check out repository",
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false
+                  }
+                },
+                {
+                  "name": "Set up Node.js",
+                  "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+                  "with": {
+                    "node-version": "24.19.0",
+                    "cache": "npm",
+                    "cache-dependency-path": "apps/clued-cloud/package-lock.json"
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Install application dependencies",
+                  "env": {
+                    "ONNXRUNTIME_NODE_INSTALL": "skip"
+                  },
+                  "run": "npm ci"
+                },
+                {
+                  "name": "Start the local Supabase stack (db, Kong, PostgREST, GoTrue)",
+                  "run": "npx --yes --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor"
+                },
+                {
+                  "name": "Deny loopback proxy ports to the harness isolation guard",
+                  "run": "# Any loopback HTTP(S) proxy port is refused by the guard; \"none\" when\n# the runner has no loopback proxy (IFE2E_DENY_PORTS is recorded in run.json).\nports=$(python3 - <<'PY'\nimport os, urllib.parse\nout = set()\nfor name in ('HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'ALL_PROXY', 'all_proxy'):\n    value = os.environ.get(name)\n    if not value:\n        continue\n    url = urllib.parse.urlparse(value if '://' in value else 'http://' + value)\n    if url.hostname in ('127.0.0.1', 'localhost', '::1') and url.port:\n        out.add(str(url.port))\nprint(','.join(sorted(out)) or 'none')\nPY\n)\necho \"IFE2E_DENY_PORTS=$ports\" >> \"$GITHUB_ENV\"\n"
+                },
+                {
+                  "name": "Run the Information Flow E2E harness",
+                  "run": "npm run test:information-flow:e2e -- --evidence-dir \"$RUNNER_TEMP/ife2e\""
+                },
+                {
+                  "name": "Recompute normalized evidence digests",
+                  "if": "always()",
+                  "run": "npm run information-flow:e2e:verify -- --dir \"$RUNNER_TEMP/ife2e\""
+                },
+                {
+                  "name": "Upload E2E evidence",
+                  "if": "always()",
+                  "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+                  "with": {
+                    "name": "information-flow-e2e-evidence",
+                    "path": "${{ runner.temp }}/ife2e",
+                    "retention-days": 30,
+                    "if-no-files-found": "warn"
+                  }
+                },
+                {
+                  "name": "Capture safe failure diagnostics",
+                  "if": "failure()",
+                  "run": "docker ps -a --format 'table {{.Names}}\\t{{.Image}}\\t{{.Status}}'\ndocker system df\n"
+                },
+                {
+                  "name": "Stop the local Supabase stack",
+                  "if": "always()",
+                  "run": "npx --yes --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase stop --no-backup"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    ".github/workflows/model-program-m2-scoped-consumer.yml": {
+      "sources": {
+        "bb50a418de6c064584a2e13431e2f39ac20cb955": [
+          {
+            "job_id": "trusted-windows",
+            "definition_sha256": "7f6c5f8d933ebfea52bc765c4867c2b1ad461c5a715c8da0046bf182158437a8"
+          },
+          {
+            "job_id": "untrusted-linux",
+            "definition_sha256": "64d577a93366bfde9622d48c8c4f59171181dd8770dc3be93c27a890afbae2e6"
+          }
+        ],
+        "da6c77d5758f8f3e7a124fc3ab667fceebe235f8": [
+          {
+            "job_id": "trusted-windows",
+            "definition_sha256": "7f6c5f8d933ebfea52bc765c4867c2b1ad461c5a715c8da0046bf182158437a8"
+          },
+          {
+            "job_id": "untrusted-linux",
+            "definition_sha256": "64d577a93366bfde9622d48c8c4f59171181dd8770dc3be93c27a890afbae2e6"
+          }
+        ],
+        "fbae19b9afee314358c82a781d889e2041c7798e": [
+          {
+            "job_id": "trusted-windows",
+            "definition_sha256": "7f6c5f8d933ebfea52bc765c4867c2b1ad461c5a715c8da0046bf182158437a8"
+          },
+          {
+            "job_id": "untrusted-linux",
+            "definition_sha256": "64d577a93366bfde9622d48c8c4f59171181dd8770dc3be93c27a890afbae2e6"
+          }
+        ]
+      }
+    },
+    ".github/workflows/public-mcp-behavior.yml": {
+      "sources": {
+        "0ec7b02e3842c3a9635fed01cd8dbcf5731886d3": [
+          {
+            "job_id": "trusted-self-hosted",
+            "definition_sha256": "eeaebb95becdf8527eae226e8e3947737322a4241a121a805d2ef1ba578d3470"
+          },
+          {
+            "job_id": "untrusted-hosted",
+            "definition_sha256": "8d82691a23b560f6b2f2577dadda0820f6fd58af9582d2633d661b88763b4f39"
+          }
+        ],
+        "3cb4a7bc0f87d9d4a1d6ec8eac08519b4ee01bfc": [
+          {
+            "job_id": "trusted-self-hosted",
+            "definition_sha256": "03a1960869920b29f1ea83500790a22fa46aa71325dac9eb4974d3c115a167fa"
+          },
+          {
+            "job_id": "untrusted-hosted",
+            "definition_sha256": "930cd4c203021cd82e02628dbf3b274749a10cc837e5d8a18a1fc807b87942b6"
+          }
+        ],
+        "05aaf31c642cee6be608b4aa1f635f6f1f9df5ec": [
+          {
+            "job_id": "trusted-self-hosted",
+            "definition_sha256": "03a1960869920b29f1ea83500790a22fa46aa71325dac9eb4974d3c115a167fa"
+          },
+          {
+            "job_id": "untrusted-hosted",
+            "definition_sha256": "f9b5c84406e3a2bd075186db67f2959b5aead109bc9c458cb8a39139e688d984"
+          }
+        ],
+        "f21fc0ebc64d6ddef684c496ffd98a663564ed5d": [
+          {
+            "job_id": "trusted-self-hosted",
+            "definition_sha256": "14b1c2ca529f017e926d28082009c5c3d3390894a1e8bb70d78639e0c9eaa8f4",
+            "definition": {
+              "name": "${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true'))) && 'public-mcp-behavior' || 'public-mcp-behavior-self-hosted-skipped' }}",
+              "needs": "admission-gate",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true')))",
+              "runs-on": [
+                "self-hosted",
+                "Linux",
+                "X64",
+                "clued",
+                "pool-general",
+                "trust-internal",
+                "cap-docker-linux",
+                "site-company"
+              ],
+              "timeout-minutes": 25,
+              "defaults": {
+                "run": {
+                  "working-directory": "apps/clued-cloud"
+                }
+              },
+              "env": {
+                "PROMPTFOO_DISABLE_TELEMETRY": "true",
+                "MCP_BEARER_TOKEN": "clued_bnd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "MCP_NEG_OWNER_A_TOKEN": "clued_bnd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "MCP_SESSION_TOKEN": "clued_ses_cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+              },
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false
+                  }
+                },
+                {
+                  "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+                  "with": {
+                    "node-version": "24.19.0"
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage",
+                  "with": {
+                    "isolate-promptfoo": "true"
+                  }
+                },
+                {
+                  "run": "npm ci --cache \"$HOME/.npm\" --prefer-offline --fetch-retries=5"
+                },
+                {
+                  "name": "Serialize fixed public MCP ports with other runners on this host",
+                  "run": "\"$GITHUB_WORKSPACE/scripts/ci/self-hosted/host-port-lock.sh\" acquire public-mcp-ports\n"
+                },
+                {
+                  "name": "Isolate this run's Supabase project and ports",
+                  "run": "node --test ../../scripts/ci/public-mcp-supabase-isolation.test.mjs\nnode ../../scripts/ci/public-mcp-supabase-isolation.mjs prepare\n"
+                },
+                {
+                  "run": "npx --yes --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase start"
+                },
+                {
+                  "run": "npx --yes --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase db reset --local --no-seed"
+                },
+                {
+                  "run": "npm run mcp:isolated:fixture"
+                },
+                {
+                  "name": "Allocate a behavior-only loopback port",
+                  "run": "mcp_port=\"$(node evals/public-mcp/start-isolated.mjs allocate)\"\necho \"MCP_ISOLATED_PORT=$mcp_port\" >> \"$GITHUB_ENV\"\necho \"MCP_ISOLATED_URL=http://127.0.0.1:$mcp_port/mcp\" >> \"$GITHUB_ENV\"\n"
+                },
+                {
+                  "name": "Start isolated MCP",
+                  "timeout-minutes": 2,
+                  "run": "setsid node evals/public-mcp/start-isolated.mjs &\nnode evals/public-mcp/start-isolated.mjs record \"$!\" > \"$RUNNER_TEMP/public-mcp.pid\"\nnode evals/public-mcp/start-isolated.mjs ready \"$(cat \"$RUNNER_TEMP/public-mcp.pid\")\"\n"
+                },
+                {
+                  "run": "npm run mcp:eval:positive"
+                },
+                {
+                  "run": "npm run mcp:isolated:fixture"
+                },
+                {
+                  "run": "npm run mcp:eval:negative"
+                },
+                {
+                  "run": "npm run test:p5:postgres"
+                },
+                {
+                  "name": "Stop isolated services",
+                  "if": "always()",
+                  "timeout-minutes": 2,
+                  "run": "cleanup_result=0\nif [ -f \"$RUNNER_TEMP/public-mcp.pid\" ]; then\n  mcp_pid=\"$(cat \"$RUNNER_TEMP/public-mcp.pid\")\"\n  node evals/public-mcp/start-isolated.mjs stop \"$mcp_pid\" || cleanup_result=1\nfi\nif [ -f \"$RUNNER_TEMP/public-mcp-supabase-isolation.json\" ]; then\n  if node ../../scripts/ci/public-mcp-supabase-isolation.mjs verify; then\n    npx --yes --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase stop --no-backup || cleanup_result=1\n  else\n    cleanup_result=1\n  fi\nfi\n\"$GITHUB_WORKSPACE/scripts/ci/self-hosted/host-port-lock.sh\" release public-mcp-ports\nexit \"$cleanup_result\"\n"
+                }
+              ]
+            }
+          },
+          {
+            "job_id": "untrusted-hosted",
+            "definition_sha256": "7d7d11171c286b45a64096d36bdd9f064ec5573a60ac12d16f26683f59b565c0",
+            "definition": {
+              "name": "${{ false && 'public-mcp-behavior' || 'public-mcp-behavior-hosted-skipped' }}",
+              "needs": "admission-gate",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && (false && ((github.event_name == 'pull_request' && needs.admission-gate.outputs.automation_self_hosted != 'true' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor != github.repository_owner))))",
+              "runs-on": "ubuntu-latest",
+              "defaults": {
+                "run": {
+                  "working-directory": "apps/clued-cloud"
+                }
+              },
+              "env": {
+                "PROMPTFOO_DISABLE_TELEMETRY": "true",
+                "MCP_BEARER_TOKEN": "clued_bnd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "MCP_NEG_OWNER_A_TOKEN": "clued_bnd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "MCP_SESSION_TOKEN": "clued_ses_cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+              },
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false
+                  }
+                },
+                {
+                  "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+                  "with": {
+                    "node-version": "24.19.0",
+                    "cache": "npm",
+                    "cache-dependency-path": "apps/clued-cloud/package-lock.json"
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage",
+                  "with": {
+                    "isolate-promptfoo": "true"
+                  }
+                },
+                {
+                  "name": "Prepare hosted Docker capacity",
+                  "run": "node --test ../../scripts/ci/public-mcp-hosted-space.test.mjs\nnode ../../scripts/ci/public-mcp-hosted-space.mjs\n"
+                },
+                {
+                  "run": "npm ci"
+                },
+                {
+                  "name": "Isolate this run's Supabase project and ports",
+                  "run": "node --test ../../scripts/ci/public-mcp-supabase-isolation.test.mjs\nnode ../../scripts/ci/public-mcp-supabase-isolation.mjs prepare\n"
+                },
+                {
+                  "run": "npx --yes --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase start"
+                },
+                {
+                  "run": "npx --yes --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase db reset --local --no-seed"
+                },
+                {
+                  "run": "npm run mcp:isolated:fixture"
+                },
+                {
+                  "name": "Allocate a behavior-only loopback port",
+                  "run": "mcp_port=\"$(node evals/public-mcp/start-isolated.mjs allocate)\"\necho \"MCP_ISOLATED_PORT=$mcp_port\" >> \"$GITHUB_ENV\"\necho \"MCP_ISOLATED_URL=http://127.0.0.1:$mcp_port/mcp\" >> \"$GITHUB_ENV\"\n"
+                },
+                {
+                  "name": "Start isolated MCP",
+                  "timeout-minutes": 2,
+                  "run": "setsid node evals/public-mcp/start-isolated.mjs &\nnode evals/public-mcp/start-isolated.mjs record \"$!\" > \"$RUNNER_TEMP/public-mcp.pid\"\nnode evals/public-mcp/start-isolated.mjs ready \"$(cat \"$RUNNER_TEMP/public-mcp.pid\")\"\n"
+                },
+                {
+                  "run": "npm run mcp:eval:positive"
+                },
+                {
+                  "run": "npm run mcp:isolated:fixture"
+                },
+                {
+                  "run": "npm run mcp:eval:negative"
+                },
+                {
+                  "run": "npm run test:p5:postgres"
+                },
+                {
+                  "name": "Stop isolated services",
+                  "if": "always()",
+                  "timeout-minutes": 2,
+                  "run": "cleanup_result=0\nif [ -f \"$RUNNER_TEMP/public-mcp.pid\" ]; then\n  mcp_pid=\"$(cat \"$RUNNER_TEMP/public-mcp.pid\")\"\n  node evals/public-mcp/start-isolated.mjs stop \"$mcp_pid\" || cleanup_result=1\nfi\nif [ -f \"$RUNNER_TEMP/public-mcp-supabase-isolation.json\" ]; then\n  if node ../../scripts/ci/public-mcp-supabase-isolation.mjs verify; then\n    npx --yes --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase stop --no-backup || cleanup_result=1\n  else\n    cleanup_result=1\n  fi\nfi\nexit \"$cleanup_result\"\n"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    ".github/workflows/public-mcp-protocol.yml": {
+      "sources": {
+        "c62873ae4a666830d4ea399a06ee426a52bdfb7f": [
+          {
+            "job_id": "trusted-self-hosted",
+            "definition_sha256": "51ecdcc63e3ca08ebbb0d752f42c6c5b464a71012e89d0cbfa265131cb9a92cb"
+          },
+          {
+            "job_id": "untrusted-hosted",
+            "definition_sha256": "3a6fa39122d2af8665d3167b3faf6714c56a60b5fe8b4a6121a6bd9e4a655245"
+          }
+        ],
+        "cdd4a4a1e55c3e59b933b8617fdd9c44310f2078": [
+          {
+            "job_id": "trusted-self-hosted",
+            "definition_sha256": "51ecdcc63e3ca08ebbb0d752f42c6c5b464a71012e89d0cbfa265131cb9a92cb"
+          },
+          {
+            "job_id": "untrusted-hosted",
+            "definition_sha256": "3a6fa39122d2af8665d3167b3faf6714c56a60b5fe8b4a6121a6bd9e4a655245"
+          }
+        ],
+        "482185df0d258a968bee7eb3500cdf1847ac6287": [
+          {
+            "job_id": "trusted-self-hosted",
+            "definition_sha256": "446fd76242ded564e057f395419329b222bde354e258442999bf4555252399b1",
+            "definition": {
+              "name": "${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true'))) && 'public-mcp-protocol' || 'public-mcp-protocol-self-hosted-skipped' }}",
+              "needs": "admission-gate",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true')))",
+              "runs-on": [
+                "self-hosted",
+                "Linux",
+                "X64",
+                "clued",
+                "pool-general",
+                "trust-internal"
+              ],
+              "timeout-minutes": 25,
+              "defaults": {
+                "run": {
+                  "working-directory": "apps/clued-cloud"
+                }
+              },
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false
+                  }
+                },
+                {
+                  "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+                  "with": {
+                    "node-version": "24.19.0"
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Verify gate terminal-state and timeout regressions",
+                  "run": "npm run mcp:gate-receipt:test"
+                },
+                {
+                  "name": "Install dependencies from runner cache",
+                  "env": {
+                    "ONNXRUNTIME_NODE_INSTALL": "skip"
+                  },
+                  "run": "timeout --signal=TERM --kill-after=15s 8m npm ci --cache \"$HOME/.npm\" --prefer-offline --fetch-retries=2 --fetch-timeout=30000"
+                },
+                {
+                  "name": "Verify governed Resource Center mutation contract",
+                  "run": "node --test tests/resource-center-mutation-policy.test.mjs tests/resource-center-host-qualification.test.mjs tests/resource-center-online-tool-host.test.mjs tests/resource-center-authority-client.test.mjs tests/resource-center-google-drive-identity.test.mjs tests/resource-center-google-drive-metadata.test.mjs tests/resource-center-storage-read-transport.test.mjs tests/resource-center-storage-read-formats.test.mjs tests/resource-center-zip-reader.test.mjs tests/resource-center-ooxml-text.test.mjs tests/stage6-contract.test.mjs tests/k-cont-contract.test.mjs"
+                },
+                {
+                  "name": "Allocate a protocol-only loopback port",
+                  "run": "rm -f \"$RUNNER_TEMP/public-mcp.pid\"\nnode --input-type=module <<'NODE'\nimport net from 'node:net';\nimport fs from 'node:fs';\nconst server = net.createServer();\nawait new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });\nconst port = server.address().port;\nawait new Promise((resolve) => server.close(resolve));\nfs.appendFileSync(process.env.GITHUB_ENV, `MCP_ISOLATED_PORT=${port}\\nMCP_ISOLATED_URL=http://127.0.0.1:${port}/mcp\\n`);\nNODE\n"
+                },
+                {
+                  "name": "Start isolated MCP",
+                  "run": "printf 'SUPABASE_PUBLISHABLE_KEY=ci-public-placeholder\\n' > evals/public-mcp/.dev.vars.public-mcp\nsetsid node node_modules/wrangler/bin/wrangler.js dev --config evals/public-mcp/wrangler.jsonc --env public-mcp --ip 127.0.0.1 --port \"$MCP_ISOLATED_PORT\" --inspector-port 0 --define \"__CLUED_BUILD_SHA__:\\\"$GITHUB_SHA\\\"\" --local --show-interactive-dev-session false --log-level error &\necho $! > \"$RUNNER_TEMP/public-mcp.pid\"\nfor attempt in $(seq 1 30); do\n  kill -0 \"$(cat \"$RUNNER_TEMP/public-mcp.pid\")\" 2>/dev/null || exit 1\n  if node --input-type=module <<'NODE'\nimport assert from 'node:assert/strict';\nconst response = await fetch(new URL('/.well-known/clued-continuity', process.env.MCP_ISOLATED_URL), { signal: AbortSignal.timeout(1000) });\nassert.equal(response.status, 200);\nassert.equal((await response.json()).components.source_commit, process.env.GITHUB_SHA);\nNODE\n  then exit 0; fi\n  sleep 1\ndone\nexit 1\n"
+                },
+                {
+                  "name": "Inspector strict schema validation",
+                  "run": "npx mcp-inspector --cli --server-url \"$MCP_ISOLATED_URL\" --transport http --header \"Authorization: Bearer clued_bnd_$(printf 'a%.0s' {1..43})\" --method tools/list --format json --strict"
+                },
+                {
+                  "run": "npm run mcp:protocol:verify"
+                },
+                {
+                  "run": "npm run mcp:tools:verify"
+                },
+                {
+                  "run": "npm run mcp:flags:verify"
+                },
+                {
+                  "name": "Stop isolated MCP",
+                  "if": "always()",
+                  "run": "if [ -f \"$RUNNER_TEMP/public-mcp.pid\" ]; then\n  mcp_pid=\"$(cat \"$RUNNER_TEMP/public-mcp.pid\")\"\n  kill -- \"-$mcp_pid\" 2>/dev/null || true\nfi\nrm -f evals/public-mcp/.dev.vars.public-mcp\n"
+                }
+              ]
+            }
+          },
+          {
+            "job_id": "untrusted-hosted",
+            "definition_sha256": "f968f1e82055b40013ef4bb560b0b11bd7af6bc90b0817f821c59db273dc794a",
+            "definition": {
+              "name": "${{ false && 'public-mcp-protocol' || 'public-mcp-protocol-hosted-skipped' }}",
+              "needs": "admission-gate",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && (false && ((github.event_name == 'pull_request' && needs.admission-gate.outputs.automation_self_hosted != 'true' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor != github.repository_owner))))",
+              "runs-on": "ubuntu-latest",
+              "defaults": {
+                "run": {
+                  "working-directory": "apps/clued-cloud"
+                }
+              },
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false
+                  }
+                },
+                {
+                  "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+                  "with": {
+                    "node-version": "24.19.0",
+                    "cache": "npm",
+                    "cache-dependency-path": "apps/clued-cloud/package-lock.json"
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Verify gate terminal-state and timeout regressions",
+                  "run": "npm run mcp:gate-receipt:test"
+                },
+                {
+                  "run": "npm ci",
+                  "env": {
+                    "ONNXRUNTIME_NODE_INSTALL": "skip"
+                  }
+                },
+                {
+                  "name": "Verify governed Resource Center mutation contract",
+                  "run": "node --test tests/resource-center-mutation-policy.test.mjs tests/resource-center-host-qualification.test.mjs tests/resource-center-online-tool-host.test.mjs tests/resource-center-authority-client.test.mjs tests/resource-center-google-drive-identity.test.mjs tests/resource-center-google-drive-metadata.test.mjs tests/resource-center-storage-read-transport.test.mjs tests/resource-center-storage-read-formats.test.mjs tests/resource-center-zip-reader.test.mjs tests/resource-center-ooxml-text.test.mjs tests/stage6-contract.test.mjs tests/k-cont-contract.test.mjs"
+                },
+                {
+                  "name": "Allocate a protocol-only loopback port",
+                  "run": "rm -f \"$RUNNER_TEMP/public-mcp.pid\"\nnode --input-type=module <<'NODE'\nimport net from 'node:net';\nimport fs from 'node:fs';\nconst server = net.createServer();\nawait new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });\nconst port = server.address().port;\nawait new Promise((resolve) => server.close(resolve));\nfs.appendFileSync(process.env.GITHUB_ENV, `MCP_ISOLATED_PORT=${port}\\nMCP_ISOLATED_URL=http://127.0.0.1:${port}/mcp\\n`);\nNODE\n"
+                },
+                {
+                  "name": "Start the allocated protocol instance",
+                  "run": "printf 'SUPABASE_PUBLISHABLE_KEY=ci-public-placeholder\\n' > evals/public-mcp/.dev.vars.public-mcp\nsetsid node node_modules/wrangler/bin/wrangler.js dev --config evals/public-mcp/wrangler.jsonc --env public-mcp --ip 127.0.0.1 --port \"$MCP_ISOLATED_PORT\" --inspector-port 0 --define \"__CLUED_BUILD_SHA__:\\\"$GITHUB_SHA\\\"\" --local --show-interactive-dev-session false --log-level error &\necho $! > \"$RUNNER_TEMP/public-mcp.pid\"\nfor attempt in $(seq 1 30); do\n  kill -0 \"$(cat \"$RUNNER_TEMP/public-mcp.pid\")\" 2>/dev/null || exit 1\n  if node --input-type=module <<'NODE'\nimport assert from 'node:assert/strict';\nconst response = await fetch(new URL('/.well-known/clued-continuity', process.env.MCP_ISOLATED_URL), { signal: AbortSignal.timeout(1000) });\nassert.equal(response.status, 200);\nassert.equal((await response.json()).components.source_commit, process.env.GITHUB_SHA);\nNODE\n  then exit 0; fi\n  sleep 1\ndone\nexit 1\n"
+                },
+                {
+                  "name": "Inspector strict schema validation",
+                  "run": "npx mcp-inspector --cli --server-url \"$MCP_ISOLATED_URL\" --transport http --header \"Authorization: Bearer clued_bnd_$(printf 'a%.0s' {1..43})\" --method tools/list --format json --strict"
+                },
+                {
+                  "run": "npm run mcp:protocol:verify"
+                },
+                {
+                  "run": "npm run mcp:tools:verify"
+                },
+                {
+                  "run": "npm run mcp:flags:verify"
+                },
+                {
+                  "name": "Stop isolated MCP",
+                  "if": "always()",
+                  "run": "if [ -f \"$RUNNER_TEMP/public-mcp.pid\" ]; then\n  mcp_pid=\"$(cat \"$RUNNER_TEMP/public-mcp.pid\")\"\n  kill -- \"-$mcp_pid\" 2>/dev/null || true\nfi\nrm -f evals/public-mcp/.dev.vars.public-mcp\n"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    ".github/workflows/trivy.yml": {
+      "sources": {
+        "024f88452142c2e01daec1e201caa64704f2c3bc": [
+          {
+            "job_id": "trivy-trusted-self-hosted",
+            "definition_sha256": "f32f0334e7bdab2313e5f06346d99f96eed51974a631d778cdf8d5197240ba46"
+          },
+          {
+            "job_id": "trivy-untrusted-hosted",
+            "definition_sha256": "f56385fee7bb60ae1f4b80615cb83a460eead28cd2ce58b2304a456e289cb3e0"
+          }
+        ],
+        "f7f8d075d1a0f314a7c5eb295e459599288d538c": [
+          {
+            "job_id": "trivy-trusted-self-hosted",
+            "definition_sha256": "be50edb275909634522fa8cdcaffcf59e5c17bfeaf7edc96afa91b7d479c09f9",
+            "definition": {
+              "needs": "admission-gate",
+              "name": "${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true'))) && 'trivy' || 'trivy-self-hosted-skipped' }}",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true')))",
+              "runs-on": [
+                "self-hosted",
+                "Linux",
+                "X64",
+                "clued",
+                "pool-general",
+                "trust-internal",
+                "cap-docker-linux"
+              ],
+              "timeout-minutes": 25,
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Prepare persistent Trivy cache",
+                  "run": "TRIVY_CACHE_DIR=\"${XDG_CACHE_HOME:-$HOME/.cache}/clued-trivy\"\nmkdir -p \"$TRIVY_CACHE_DIR\"\necho \"TRIVY_CACHE_DIR=$TRIVY_CACHE_DIR\" >> \"$GITHUB_ENV\"\n"
+                },
+                {
+                  "name": "Download vulnerability database through runner network",
+                  "timeout-minutes": 22,
+                  "env": {
+                    "TRIVY_IMAGE": "ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9",
+                    "TRIVY_DB_FALLBACK_MAX_AGE_HOURS": "72"
+                  },
+                  "run": "# Only the pinned scanner and its cache use the runner network. No\n# checkout or Docker socket is mounted during this download. A host\n# loopback proxy is otherwise unreachable from the container bridge.\ndb_dir=\"$TRIVY_CACHE_DIR/db\"\nmetadata_epoch() {\n  value=\"$(sed -n \"s/.*\\\"$1\\\" *: *\\\"\\([^\\\"]*\\)\\\".*/\\1/p\" \"$db_dir/metadata.json\" 2>/dev/null | head -n 1)\"\n  if [ -n \"$value\" ]; then date -u -d \"$value\" +%s 2>/dev/null || true; fi\n}\nnow=\"$(date -u +%s)\"\nnext_update=\"$(metadata_epoch NextUpdate)\"\nif [ -f \"$db_dir/trivy.db\" ] && [ -n \"$next_update\" ] && [ \"$now\" -lt \"$next_update\" ]; then\n  echo \"Cached vulnerability database is current; no download needed.\"\n  exit 0\nfi\n\n# Trivy deletes the cached metadata before it downloads, so a failed\n# in-place download destroys the last good database. Download into a\n# per-run staging cache and swap it in only after success. The cache\n# is root-owned by the container, so file operations run in it too.\nstaging=\"trivy-db-staging-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT\"\nin_cache() {\n  docker run --rm --network none --entrypoint sh \\\n    -v \"$TRIVY_CACHE_DIR:/cache\" \"$TRIVY_IMAGE\" -ec \"$1\" sh \"$staging\"\n}\n# Also drop staging caches abandoned by cancelled runs.\ncleanup_staging() {\n  in_cache 'rm -rf \"/cache/$1\"\n    find /cache -maxdepth 1 -name \"trivy-db-staging-*\" -mmin +120 -exec rm -rf {} \\;' || true\n}\ntrap cleanup_staging EXIT\n\ndownloaded=false\nfor repository in ghcr.io/aquasecurity/trivy-db:2 mirror.gcr.io/aquasec/trivy-db:2; do\n  for attempt in 1 2; do\n  if docker run --rm --network host \\\n    -e HTTP_PROXY -e HTTPS_PROXY -e NO_PROXY \\\n    -e http_proxy -e https_proxy -e no_proxy \\\n    -v \"$TRIVY_CACHE_DIR:/root/.cache/trivy\" \\\n    \"$TRIVY_IMAGE\" \\\n    fs --download-db-only --timeout 5m --cache-dir \"/root/.cache/trivy/$staging\" --db-repository \"$repository\"; then\n    downloaded=true\n    break 2\n  fi\n  sleep \"$attempt\"\n  done\ndone\nif [ \"$downloaded\" = true ]; then\n  in_cache 'rm -rf /cache/db.previous\n    if [ -d /cache/db ]; then mv /cache/db /cache/db.previous; fi\n    mv \"/cache/$1/db\" /cache/db\n    rm -rf /cache/db.previous'\n  exit 0\nfi\n\nupdated_at=\"$(metadata_epoch UpdatedAt)\"\nif [ -f \"$db_dir/trivy.db\" ] && [ -n \"$updated_at\" ]; then\n  age_hours=$(( (now - updated_at) / 3600 ))\n  if [ \"$age_hours\" -le \"$TRIVY_DB_FALLBACK_MAX_AGE_HOURS\" ]; then\n    echo \"::warning title=Trivy DB download failed::Using the cached vulnerability database built ${age_hours}h ago (limit ${TRIVY_DB_FALLBACK_MAX_AGE_HOURS}h).\"\n    exit 0\n  fi\n  echo \"::error title=Trivy DB download failed::Cached vulnerability database is ${age_hours}h old, over the ${TRIVY_DB_FALLBACK_MAX_AGE_HOURS}h fallback limit.\"\nelse\n  echo \"::error title=Trivy DB download failed::No usable cached vulnerability database.\"\nfi\nexit 1\n"
+                },
+                {
+                  "name": "Vulnerabilities (HIGH/CRITICAL)",
+                  "run": "# The previous step prepared the database; never re-download here.\ndocker run --rm -v \"$PWD:/repo\" -v \"$TRIVY_CACHE_DIR:/root/.cache/trivy\" \\\n  ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9 \\\n  fs --skip-db-update --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 /repo\n"
+                },
+                {
+                  "name": "Secrets",
+                  "run": "docker run --rm -v \"$PWD:/repo\" -v \"$TRIVY_CACHE_DIR:/root/.cache/trivy\" \\\n  ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9 \\\n  fs --scanners secret --exit-code 1 /repo\n"
+                },
+                {
+                  "name": "Misconfiguration (HIGH/CRITICAL)",
+                  "run": "docker run --rm -v \"$PWD:/repo\" -v \"$TRIVY_CACHE_DIR:/root/.cache/trivy\" \\\n  ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9 \\\n  fs --checks-bundle-repository ghcr.io/aquasecurity/trivy-checks:2 --scanners misconfig --severity HIGH,CRITICAL --exit-code 1 /repo\n"
+                }
+              ]
+            }
+          },
+          {
+            "job_id": "trivy-untrusted-hosted",
+            "definition_sha256": "d349c2c0d00afa00b7b9cb09e461940e3e016840108c9e1e07ee3aad9d9742cd",
+            "definition": {
+              "needs": "admission-gate",
+              "name": "${{ false && 'trivy' || 'trivy-hosted-skipped' }}",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && (false && ((github.event_name == 'pull_request' && needs.admission-gate.outputs.automation_self_hosted != 'true' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor != github.repository_owner))))",
+              "runs-on": "ubuntu-latest",
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Vulnerabilities (HIGH/CRITICAL)",
+                  "run": "docker run --rm -v \"$PWD:/repo\" \\\n  ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9 \\\n  fs --db-repository ghcr.io/aquasecurity/trivy-db:2 --db-repository mirror.gcr.io/aquasec/trivy-db:2 --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 /repo\n"
+                },
+                {
+                  "name": "Secrets",
+                  "run": "docker run --rm -v \"$PWD:/repo\" \\\n  ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9 \\\n  fs --scanners secret --exit-code 1 /repo\n"
+                },
+                {
+                  "name": "Misconfiguration (HIGH/CRITICAL)",
+                  "run": "docker run --rm -v \"$PWD:/repo\" \\\n  ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9 \\\n  fs --checks-bundle-repository ghcr.io/aquasecurity/trivy-checks:2 --scanners misconfig --severity HIGH,CRITICAL --exit-code 1 /repo\n"
+                }
+              ]
+            }
+          }
+        ],
+        "300ad19a59bf529ccebd45ae7fbb76189f806316": [
+          {
+            "job_id": "trivy-trusted-self-hosted",
+            "definition_sha256": "c7b119873990af82908377518126526da392fb7aa351c4b00841d30970062625",
+            "definition": {
+              "needs": "admission-gate",
+              "name": "${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true'))) && 'trivy-hosted-executor' || 'trivy-hosted-executor-skipped' }}",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true')))",
+              "runs-on": "ubuntu-latest",
+              "timeout-minutes": 25,
+              "permissions": {
+                "contents": "read",
+                "id-token": "write"
+              },
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Refuse symlinks, submodules and other non-regular tree entries",
+                  "run": "set -eu\ngit ls-tree -r -z --full-tree HEAD > \"$RUNNER_TEMP/clued-trivy-tree\"\nif tr '\\0' '\\n' < \"$RUNNER_TEMP/clued-trivy-tree\" | grep -Ev '^(100644|100755) blob [0-9a-f]{40}[[:space:]]' | grep -q .; then\n  echo \"::error title=trivy-hosted-executor::the tree has a symlink, submodule or other non-regular entry\"\n  exit 1\nfi\ngit ls-files -z > \"$RUNNER_TEMP/clued-trivy-paths\"\nif grep -qzE '[\\\\:[:cntrl:]]|.{4096,}' \"$RUNNER_TEMP/clued-trivy-paths\"; then\n  echo \"::error title=trivy-hosted-executor::a path has a backslash, colon or control character, or is too long\"\n  exit 1\nfi\nif grep -qziE '\\.(jar|war|ear|par)$' \"$RUNNER_TEMP/clued-trivy-paths\"; then\n  echo \"::error title=trivy-hosted-executor::a Java archive needs the Java DB the local role does not prepare\"\n  exit 1\nfi\ntest \"$(tr -cd '\\0' < \"$RUNNER_TEMP/clued-trivy-paths\" | wc -c)\" -le 100000\n"
+                },
+                {
+                  "name": "Snapshot the tree for the scanners",
+                  "run": "set -eu\nsnap=\"$RUNNER_TEMP/clued-trivy-snapshot\"\nmkdir \"$snap\"\ngit ls-files -z | tar --null --no-recursion -T - -cf - | tar -xf - -C \"$snap\"\nchmod -R a+rX \"$snap\"\n"
+                },
+                {
+                  "name": "Prepare the vulnerability DB and the pinned checks bundle",
+                  "timeout-minutes": 10,
+                  "env": {
+                    "TRIVY_IMAGE": "ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9",
+                    "CHECKS_DIGEST": "sha256:b0e12d009b01dcc8ca2ebbc199b9caf3922491978d21c17b61c1d7f6dc75220b"
+                  },
+                  "run": "set -eu\ndocker pull --quiet \"$TRIVY_IMAGE\" > /dev/null\ncache_run() {\n  docker run --rm --pull=never --network=host --ipc=private --cgroupns=private --user=65532:65532 --read-only \\\n    --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \\\n    --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \\\n    --env=TMPDIR=/scratch --env=GODEBUG=http2client=0 \\\n    --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \"$@\"\n}\nread_back() {\n  docker run --rm --pull=never --network=none --user=65532:65532 --read-only --cap-drop=ALL \\\n    --security-opt=no-new-privileges:true --mount \"type=bind,src=$1,dst=/cache,readonly\" --entrypoint \"$2\" \"$TRIVY_IMAGE\" \"$3\"\n}\ndb=\"\"\nn=0\nfor repository in ghcr.io/aquasecurity/trivy-db:2 mirror.gcr.io/aquasec/trivy-db:2; do\n  for attempt in 1 2; do\n    n=$((n + 1)); stage=\"$RUNNER_TEMP/clued-trivy-db-$n\"\n    mkdir -m 0777 \"$stage\"\n    if cache_run --mount \"type=bind,src=$stage,dst=/cache,bind-propagation=rprivate\" --workdir=/scratch \\\n      --entrypoint /usr/local/bin/trivy \"$TRIVY_IMAGE\" \\\n      fs --download-db-only --timeout 5m --cache-dir /cache --db-repository \"$repository\"; then\n      db=\"$stage\"; break 2\n    fi\n  done\ndone\ntest -n \"$db\"\nread_back \"$db\" /bin/cat /cache/db/metadata.json | python3 -I -B -c 'import json,sys,time; m=json.load(sys.stdin); now=time.strftime(\"%Y-%m-%dT%H:%M:%S\", time.gmtime()); u, n = m[\"UpdatedAt\"], m[\"NextUpdate\"]; sys.exit(0 if m.get(\"Version\") == 2 and u.endswith(\"Z\") and n.endswith(\"Z\") and u[:19] <= now < n[:19] else 1)'\nchecks=\"$RUNNER_TEMP/clued-trivy-checks\"; empty=\"$RUNNER_TEMP/clued-trivy-empty\"\nmkdir -m 0777 \"$checks\"\nmkdir \"$empty\"\ncache_run --mount \"type=bind,src=$checks,dst=/cache,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$empty,dst=/empty,readonly,bind-propagation=rprivate\" --workdir=/scratch \\\n  --entrypoint /usr/local/bin/trivy \"$TRIVY_IMAGE\" \\\n  fs --cache-dir /cache --checks-bundle-repository \"ghcr.io/aquasecurity/trivy-checks@$CHECKS_DIGEST\" \\\n  --scanners misconfig --severity HIGH,CRITICAL --exit-code 1 /empty\nread_back \"$checks\" /bin/cat /cache/policy/metadata.json | python3 -I -B -c 'import json,sys; m=json.load(sys.stdin); sys.exit(0 if m.get(\"Digest\") == sys.argv[1] and m.get(\"MajorVersion\") == 2 and m.get(\"CustomBuild\") is not True else 1)' \"$CHECKS_DIGEST\"\nread_back \"$checks\" /bin/ls -R /cache/policy/content | grep -q '\\.rego$'\necho \"CLUED_TRIVY_DB=$db/db\" >> \"$GITHUB_ENV\"\necho \"CLUED_TRIVY_POLICY=$checks/policy\" >> \"$GITHUB_ENV\"\n"
+                },
+                {
+                  "name": "Vulnerabilities (HIGH/CRITICAL)",
+                  "timeout-minutes": 5,
+                  "run": "set -eu\ndocker run --rm --pull=never --network=none --ipc=private --cgroupns=private --user=65532:65532 --read-only \\\n  --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \\\n  --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \\\n  --env=TMPDIR=/scratch --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \\\n  --mount \"type=bind,src=$RUNNER_TEMP/clued-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$CLUED_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$CLUED_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate\" \\\n  --workdir=/scratch --entrypoint /usr/local/bin/trivy \\\n  ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9 \\\n  fs --skip-db-update --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \\\n  --cache-dir /scratch --skip-check-update --skip-version-check --disable-telemetry /repo\n"
+                },
+                {
+                  "name": "Secrets",
+                  "timeout-minutes": 5,
+                  "run": "set -eu\ndocker run --rm --pull=never --network=none --ipc=private --cgroupns=private --user=65532:65532 --read-only \\\n  --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \\\n  --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \\\n  --env=TMPDIR=/scratch --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \\\n  --mount \"type=bind,src=$RUNNER_TEMP/clued-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$CLUED_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$CLUED_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate\" \\\n  --workdir=/scratch --entrypoint /usr/local/bin/trivy \\\n  ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9 \\\n  fs --scanners secret --exit-code 1 \\\n  --cache-dir /scratch --skip-check-update --skip-version-check --disable-telemetry /repo\n"
+                },
+                {
+                  "name": "Misconfiguration (HIGH/CRITICAL)",
+                  "timeout-minutes": 5,
+                  "run": "set -eu\ndocker run --rm --pull=never --network=none --ipc=private --cgroupns=private --user=65532:65532 --read-only \\\n  --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \\\n  --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \\\n  --env=TMPDIR=/scratch --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \\\n  --mount \"type=bind,src=$RUNNER_TEMP/clued-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$CLUED_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$CLUED_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate\" \\\n  --workdir=/scratch --entrypoint /usr/local/bin/trivy \\\n  ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9 \\\n  fs --checks-bundle-repository ghcr.io/aquasecurity/trivy-checks:2 --scanners misconfig --severity HIGH,CRITICAL --exit-code 1 \\\n  --cache-dir /scratch --skip-check-update --skip-version-check --disable-telemetry /repo\n"
+                },
+                {
+                  "name": "Emit relay identity",
+                  "run": "set -eu\njwt=\"$(curl -fsS --max-time 30 -H \"Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN\" \\\n  \"$ACTIONS_ID_TOKEN_REQUEST_URL&audience=clued-hosted-relay-v1\" \\\n  | python3 -I -B -c 'import json,sys; print(json.load(sys.stdin)[\"value\"])')\"\necho \"::notice title=clued-hosted-relay-v1::$jwt\"\n"
+                }
+              ]
+            }
+          }
+        ],
+        "50bd4ae3312ea3c5b1896a9ec81922b0b392343b": [
+          {
+            "job_id": "trivy-trusted-self-hosted",
+            "definition_sha256": "55d8a4d90ceb55f6abdd4ce583d0a0481987b28b9fbc7ba80372a455c48bdde8",
+            "definition": {
+              "needs": "admission-gate",
+              "name": "${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true'))) && 'trivy-hosted-executor' || 'trivy-hosted-executor-skipped' }}",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true')))",
+              "runs-on": "ubuntu-latest",
+              "timeout-minutes": 25,
+              "permissions": {
+                "contents": "read",
+                "id-token": "write"
+              },
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Refuse symlinks, submodules and other non-regular tree entries",
+                  "run": "set -eu\ngit ls-tree -r -z --full-tree HEAD > \"$RUNNER_TEMP/clued-trivy-tree\"\nif tr '\\0' '\\n' < \"$RUNNER_TEMP/clued-trivy-tree\" | grep -Ev '^(100644|100755) blob [0-9a-f]{40}[[:space:]]' | grep -q .; then\n  echo \"::error title=trivy-hosted-executor::the tree has a symlink, submodule or other non-regular entry\"\n  exit 1\nfi\ngit ls-files -z > \"$RUNNER_TEMP/clued-trivy-paths\"\nif grep -qzE '[\\\\:[:cntrl:]]|.{4096,}' \"$RUNNER_TEMP/clued-trivy-paths\"; then\n  echo \"::error title=trivy-hosted-executor::a path has a backslash, colon or control character, or is too long\"\n  exit 1\nfi\nif grep -qziE '\\.(jar|war|ear|par)$' \"$RUNNER_TEMP/clued-trivy-paths\"; then\n  echo \"::error title=trivy-hosted-executor::a Java archive needs the Java DB the local role does not prepare\"\n  exit 1\nfi\ntest \"$(tr -cd '\\0' < \"$RUNNER_TEMP/clued-trivy-paths\" | wc -c)\" -le 100000\n"
+                },
+                {
+                  "name": "Snapshot the tree for the scanners",
+                  "run": "set -eu\nsnap=\"$RUNNER_TEMP/clued-trivy-snapshot\"\nmkdir \"$snap\"\ngit ls-files -z | tar --null --no-recursion -T - -cf - | tar -xf - -C \"$snap\"\nchmod -R a+rX \"$snap\"\n"
+                },
+                {
+                  "name": "Prepare the vulnerability DB and the pinned checks bundle",
+                  "timeout-minutes": 10,
+                  "env": {
+                    "TRIVY_IMAGE": "ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9",
+                    "CHECKS_DIGEST": "sha256:b0e12d009b01dcc8ca2ebbc199b9caf3922491978d21c17b61c1d7f6dc75220b"
+                  },
+                  "run": "set -eu\ndocker pull --quiet \"$TRIVY_IMAGE\" > /dev/null\ncache_run() {\n  docker run --rm --pull=never --network=host --ipc=private --cgroupns=private --user=65532:65532 --read-only \\\n    --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \\\n    --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \\\n    --env=TMPDIR=/scratch --env=GODEBUG=http2client=0 \\\n    --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \"$@\"\n}\nread_back() {\n  docker run --rm --pull=never --network=none --user=65532:65532 --read-only --cap-drop=ALL \\\n    --security-opt=no-new-privileges:true --mount \"type=bind,src=$1,dst=/cache,readonly\" --entrypoint \"$2\" \"$TRIVY_IMAGE\" \"$3\"\n}\ndb=\"\"\nn=0\nfor repository in ghcr.io/aquasecurity/trivy-db:2 mirror.gcr.io/aquasec/trivy-db:2; do\n  for attempt in 1 2; do\n    n=$((n + 1)); stage=\"$RUNNER_TEMP/clued-trivy-db-$n\"\n    mkdir -m 0777 \"$stage\"\n    if cache_run --mount \"type=bind,src=$stage,dst=/cache,bind-propagation=rprivate\" --workdir=/scratch \\\n      --entrypoint /usr/local/bin/trivy \"$TRIVY_IMAGE\" \\\n      fs --download-db-only --timeout 5m --cache-dir /cache --db-repository \"$repository\"; then\n      db=\"$stage\"; break 2\n    fi\n  done\ndone\ntest -n \"$db\"\nread_back \"$db\" /bin/cat /cache/db/metadata.json | python3 -I -B -c 'import json,sys,time; m=json.load(sys.stdin); now=time.strftime(\"%Y-%m-%dT%H:%M:%S\", time.gmtime()); u, n = m[\"UpdatedAt\"], m[\"NextUpdate\"]; sys.exit(0 if m.get(\"Version\") == 2 and u.endswith(\"Z\") and n.endswith(\"Z\") and u[:19] <= now < n[:19] else 1)'\nchecks=\"$RUNNER_TEMP/clued-trivy-checks\"; empty=\"$RUNNER_TEMP/clued-trivy-empty\"\nmkdir -m 0777 \"$checks\"\nmkdir \"$empty\"\ncache_run --mount \"type=bind,src=$checks,dst=/cache,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$empty,dst=/empty,readonly,bind-propagation=rprivate\" --workdir=/scratch \\\n  --entrypoint /usr/local/bin/trivy \"$TRIVY_IMAGE\" \\\n  fs --cache-dir /cache --checks-bundle-repository \"ghcr.io/aquasecurity/trivy-checks@$CHECKS_DIGEST\" \\\n  --scanners misconfig --severity HIGH,CRITICAL --exit-code 1 /empty\nread_back \"$checks\" /bin/cat /cache/policy/metadata.json | python3 -I -B -c 'import json,sys; m=json.load(sys.stdin); sys.exit(0 if m.get(\"Digest\") == sys.argv[1] and m.get(\"MajorVersion\") == 2 and m.get(\"CustomBuild\") is not True else 1)' \"$CHECKS_DIGEST\"\nread_back \"$checks\" /bin/ls -R /cache/policy/content | grep -q '\\.rego$'\necho \"CLUED_TRIVY_DB=$db/db\" >> \"$GITHUB_ENV\"\necho \"CLUED_TRIVY_POLICY=$checks/policy\" >> \"$GITHUB_ENV\"\n"
+                },
+                {
+                  "name": "Vulnerabilities (HIGH/CRITICAL)",
+                  "timeout-minutes": 5,
+                  "run": "set -eu\ndocker run --rm --pull=never --network=none --ipc=private --cgroupns=private --user=65532:65532 --read-only \\\n  --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \\\n  --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \\\n  --env=TMPDIR=/scratch --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \\\n  --mount \"type=bind,src=$RUNNER_TEMP/clued-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$CLUED_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$CLUED_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate\" \\\n  --workdir=/scratch --entrypoint /usr/local/bin/trivy \\\n  ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9 \\\n  fs --skip-db-update --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \\\n  --cache-dir /scratch --skip-check-update --skip-version-check --disable-telemetry /repo\n"
+                },
+                {
+                  "name": "Secrets",
+                  "timeout-minutes": 5,
+                  "run": "set -eu\ndocker run --rm --pull=never --network=none --ipc=private --cgroupns=private --user=65532:65532 --read-only \\\n  --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \\\n  --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \\\n  --env=TMPDIR=/scratch --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \\\n  --mount \"type=bind,src=$RUNNER_TEMP/clued-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$CLUED_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$CLUED_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate\" \\\n  --workdir=/scratch --entrypoint /usr/local/bin/trivy \\\n  ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9 \\\n  fs --scanners secret --exit-code 1 \\\n  --cache-dir /scratch --skip-check-update --skip-version-check --disable-telemetry /repo\n"
+                },
+                {
+                  "name": "Misconfiguration (HIGH/CRITICAL)",
+                  "timeout-minutes": 5,
+                  "run": "set -eu\ndocker run --rm --pull=never --network=none --ipc=private --cgroupns=private --user=65532:65532 --read-only \\\n  --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \\\n  --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \\\n  --env=TMPDIR=/scratch --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \\\n  --mount \"type=bind,src=$RUNNER_TEMP/clued-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$CLUED_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$CLUED_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate\" \\\n  --workdir=/scratch --entrypoint /usr/local/bin/trivy \\\n  ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9 \\\n  fs --checks-bundle-repository ghcr.io/aquasecurity/trivy-checks:2 --scanners misconfig --severity HIGH,CRITICAL --exit-code 1 \\\n  --cache-dir /scratch --skip-check-update --skip-version-check --disable-telemetry /repo\n"
+                },
+                {
+                  "name": "Emit relay identity",
+                  "run": "set -eu\ntokenhex=\"$(curl -fsS --max-time 30 -H \"Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN\" \\\n  \"$ACTIONS_ID_TOKEN_REQUEST_URL&audience=clued-hosted-relay-v1\" \\\n  | python3 -I -B -c 'import json,sys; print(json.load(sys.stdin)[\"value\"].encode(\"ascii\").hex())')\"\necho \"::notice title=clued-hosted-relay-v1::$tokenhex\"\n"
+                }
+              ]
+            }
+          }
+        ],
+        "9867c4c847a61aa33761e27b793e0928bc6cbfdc": [
+          {
+            "job_id": "trivy-trusted-self-hosted",
+            "definition_sha256": "7745a8c7286ffba75761d8ee00fbb099809318a9bdc6bf52760064d040cefa8f",
+            "definition": {
+              "needs": "admission-gate",
+              "name": "${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true'))) && 'trivy-hosted-executor' || 'trivy-hosted-executor-skipped' }}",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'pull_request' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.actor == github.repository_owner || needs.admission-gate.outputs.automation_self_hosted == 'true'))))",
+              "runs-on": "ubuntu-latest",
+              "timeout-minutes": 25,
+              "permissions": {
+                "contents": "read",
+                "actions": "read",
+                "checks": "read",
+                "pull-requests": "read",
+                "id-token": "write"
+              },
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false
+                  }
+                },
+                {
+                  "name": "Acquire one-time scan permission",
+                  "env": {
+                    "GITHUB_TOKEN": "${{ github.token }}",
+                    "BASE_SHA": "${{ github.event.pull_request.base.sha }}"
+                  },
+                  "run": "set -euC\numask 077\ntest \"$GITHUB_EVENT_NAME\" = pull_request\ntest \"${#BASE_SHA}\" -eq 40\ncase \"$BASE_SHA\" in *[!0-9a-f]*) exit 2 ;; esac\ncurl -fsS --proto '=https' --max-time 30 \\\n  -H \"Authorization: Bearer $GITHUB_TOKEN\" \\\n  -H 'Accept: application/vnd.github.raw+json' \\\n  -H 'X-GitHub-Api-Version: 2022-11-28' \\\n  \"https://api.github.com/repos/tdoljyj/cross-memory-system/contents/scripts/ci/clued-scan-start.mjs?ref=$BASE_SHA\" \\\n  > \"$RUNNER_TEMP/clued-scan-start.mjs\"\necho \"02eea1acaecc39ec179ac4201246509152dbf7bb7119687fb7cf640fb86146e1  $RUNNER_TEMP/clued-scan-start.mjs\" | sha256sum -c --quiet -\nnode \"$RUNNER_TEMP/clued-scan-start.mjs\" --run\n"
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Refuse symlinks, submodules and other non-regular tree entries",
+                  "run": "set -eu\ngit ls-tree -r -z --full-tree HEAD > \"$RUNNER_TEMP/clued-trivy-tree\"\nif tr '\\0' '\\n' < \"$RUNNER_TEMP/clued-trivy-tree\" | grep -Ev '^(100644|100755) blob [0-9a-f]{40}[[:space:]]' | grep -q .; then\n  echo \"::error title=trivy-hosted-executor::the tree has a symlink, submodule or other non-regular entry\"\n  exit 1\nfi\ngit ls-files -z > \"$RUNNER_TEMP/clued-trivy-paths\"\nif grep -qzE '[\\\\:[:cntrl:]]|.{4096,}' \"$RUNNER_TEMP/clued-trivy-paths\"; then\n  echo \"::error title=trivy-hosted-executor::a path has a backslash, colon or control character, or is too long\"\n  exit 1\nfi\nif grep -qziE '\\.(jar|war|ear|par)$' \"$RUNNER_TEMP/clued-trivy-paths\"; then\n  echo \"::error title=trivy-hosted-executor::a Java archive needs the Java DB the local role does not prepare\"\n  exit 1\nfi\ntest \"$(tr -cd '\\0' < \"$RUNNER_TEMP/clued-trivy-paths\" | wc -c)\" -le 100000\n"
+                },
+                {
+                  "name": "Snapshot the tree for the scanners",
+                  "run": "set -eu\nsnap=\"$RUNNER_TEMP/clued-trivy-snapshot\"\nmkdir \"$snap\"\ngit ls-files -z | tar --null --no-recursion -T - -cf - | tar -xf - -C \"$snap\"\nchmod -R a+rX \"$snap\"\n"
+                },
+                {
+                  "name": "Prepare the vulnerability DB and the pinned checks bundle",
+                  "timeout-minutes": 10,
+                  "env": {
+                    "TRIVY_IMAGE": "ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9",
+                    "CHECKS_DIGEST": "sha256:b0e12d009b01dcc8ca2ebbc199b9caf3922491978d21c17b61c1d7f6dc75220b"
+                  },
+                  "run": "set -eu\ndocker pull --quiet \"$TRIVY_IMAGE\" > /dev/null\ncache_run() {\n  docker run --rm --pull=never --network=host --ipc=private --cgroupns=private --user=65532:65532 --read-only \\\n    --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \\\n    --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \\\n    --env=TMPDIR=/scratch --env=GODEBUG=http2client=0 \\\n    --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \"$@\"\n}\nread_back() {\n  docker run --rm --pull=never --network=none --user=65532:65532 --read-only --cap-drop=ALL \\\n    --security-opt=no-new-privileges:true --mount \"type=bind,src=$1,dst=/cache,readonly\" --entrypoint \"$2\" \"$TRIVY_IMAGE\" \"$3\"\n}\ndb=\"\"\nn=0\nfor repository in ghcr.io/aquasecurity/trivy-db:2 mirror.gcr.io/aquasec/trivy-db:2; do\n  for attempt in 1 2; do\n    n=$((n + 1)); stage=\"$RUNNER_TEMP/clued-trivy-db-$n\"\n    mkdir -m 0777 \"$stage\"\n    if cache_run --mount \"type=bind,src=$stage,dst=/cache,bind-propagation=rprivate\" --workdir=/scratch \\\n      --entrypoint /usr/local/bin/trivy \"$TRIVY_IMAGE\" \\\n      fs --download-db-only --timeout 5m --cache-dir /cache --db-repository \"$repository\"; then\n      db=\"$stage\"; break 2\n    fi\n  done\ndone\ntest -n \"$db\"\nread_back \"$db\" /bin/cat /cache/db/metadata.json | python3 -I -B -c 'import json,sys,time; m=json.load(sys.stdin); now=time.strftime(\"%Y-%m-%dT%H:%M:%S\", time.gmtime()); u, n = m[\"UpdatedAt\"], m[\"NextUpdate\"]; sys.exit(0 if m.get(\"Version\") == 2 and u.endswith(\"Z\") and n.endswith(\"Z\") and u[:19] <= now < n[:19] else 1)'\nchecks=\"$RUNNER_TEMP/clued-trivy-checks\"; empty=\"$RUNNER_TEMP/clued-trivy-empty\"\nmkdir -m 0777 \"$checks\"\nmkdir \"$empty\"\ncache_run --mount \"type=bind,src=$checks,dst=/cache,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$empty,dst=/empty,readonly,bind-propagation=rprivate\" --workdir=/scratch \\\n  --entrypoint /usr/local/bin/trivy \"$TRIVY_IMAGE\" \\\n  fs --cache-dir /cache --checks-bundle-repository \"ghcr.io/aquasecurity/trivy-checks@$CHECKS_DIGEST\" \\\n  --scanners misconfig --severity HIGH,CRITICAL --exit-code 1 /empty\nread_back \"$checks\" /bin/cat /cache/policy/metadata.json | python3 -I -B -c 'import json,sys; m=json.load(sys.stdin); sys.exit(0 if m.get(\"Digest\") == sys.argv[1] and m.get(\"MajorVersion\") == 2 and m.get(\"CustomBuild\") is not True else 1)' \"$CHECKS_DIGEST\"\nread_back \"$checks\" /bin/ls -R /cache/policy/content | grep -q '\\.rego$'\necho \"CLUED_TRIVY_DB=$db/db\" >> \"$GITHUB_ENV\"\necho \"CLUED_TRIVY_POLICY=$checks/policy\" >> \"$GITHUB_ENV\"\n"
+                },
+                {
+                  "name": "Vulnerabilities (HIGH/CRITICAL)",
+                  "timeout-minutes": 5,
+                  "run": "set -eu\ndocker run --rm --pull=never --network=none --ipc=private --cgroupns=private --user=65532:65532 --read-only \\\n  --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \\\n  --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \\\n  --env=TMPDIR=/scratch --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \\\n  --mount \"type=bind,src=$RUNNER_TEMP/clued-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$CLUED_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$CLUED_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate\" \\\n  --workdir=/scratch --entrypoint /usr/local/bin/trivy \\\n  ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9 \\\n  fs --skip-db-update --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \\\n  --cache-dir /scratch --skip-check-update --skip-version-check --disable-telemetry /repo\n"
+                },
+                {
+                  "name": "Secrets",
+                  "timeout-minutes": 5,
+                  "run": "set -eu\ndocker run --rm --pull=never --network=none --ipc=private --cgroupns=private --user=65532:65532 --read-only \\\n  --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \\\n  --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \\\n  --env=TMPDIR=/scratch --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \\\n  --mount \"type=bind,src=$RUNNER_TEMP/clued-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$CLUED_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$CLUED_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate\" \\\n  --workdir=/scratch --entrypoint /usr/local/bin/trivy \\\n  ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9 \\\n  fs --scanners secret --exit-code 1 \\\n  --cache-dir /scratch --skip-check-update --skip-version-check --disable-telemetry /repo\n"
+                },
+                {
+                  "name": "Misconfiguration (HIGH/CRITICAL)",
+                  "timeout-minutes": 5,
+                  "run": "set -eu\ndocker run --rm --pull=never --network=none --ipc=private --cgroupns=private --user=65532:65532 --read-only \\\n  --cap-drop=ALL --security-opt=no-new-privileges:true --pids-limit=128 --cpus=2 --memory=2147483648 \\\n  --memory-swap=2147483648 --ulimit=nofile=1024:1024 --env=NODE_OPTIONS= --env=NODE_PATH= --env=HOME=/scratch \\\n  --env=TMPDIR=/scratch --tmpfs=/scratch:rw,nosuid,nodev,noexec,size=536870912,mode=0700,uid=65532,gid=65532 \\\n  --mount \"type=bind,src=$RUNNER_TEMP/clued-trivy-snapshot,dst=/repo,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$CLUED_TRIVY_DB,dst=/scratch/db,readonly,bind-propagation=rprivate\" \\\n  --mount \"type=bind,src=$CLUED_TRIVY_POLICY,dst=/scratch/policy,readonly,bind-propagation=rprivate\" \\\n  --workdir=/scratch --entrypoint /usr/local/bin/trivy \\\n  ghcr.io/aquasecurity/trivy:0.74.0@sha256:ee940acbf1f58ebadb42d01434ce4609530bf1b52536afbd1eee66cd7123c5c9 \\\n  fs --checks-bundle-repository ghcr.io/aquasecurity/trivy-checks:2 --scanners misconfig --severity HIGH,CRITICAL --exit-code 1 \\\n  --cache-dir /scratch --skip-check-update --skip-version-check --disable-telemetry /repo\n"
+                },
+                {
+                  "name": "Emit relay identity",
+                  "run": "set -eu\ntokenhex=\"$(curl -fsS --max-time 30 -H \"Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN\" \\\n  \"$ACTIONS_ID_TOKEN_REQUEST_URL&audience=clued-hosted-relay-v1\" \\\n  | python3 -I -B -c 'import json,sys; print(json.load(sys.stdin)[\"value\"].encode(\"ascii\").hex())')\"\necho \"::notice title=clued-hosted-relay-v1::$tokenhex\"\n"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    ".github/workflows/clued-handover-external-qualification.yml": {
+      "sources": {
+        "ac90bc2f7e34a94be3c50c4581ba49cc139b3980": [
+          {
+            "job_id": "qualify",
+            "definition_sha256": "d95fe3e0a197a5bf7b9448733eafaa32a80be20f47b47b9cf734e60cb8f6e24e",
+            "definition": {
+              "name": "clued-handover-external2",
+              "needs": "admission-gate",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && ((github.event_name == 'pull_request') ||\n (github.event_name == 'workflow_dispatch' &&\n  github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))",
+              "runs-on": "ubuntu-24.04",
+              "timeout-minutes": 25,
+              "environment": "${{ github.event_name == 'workflow_dispatch' && 'clued-admission' || 'clued-handover-source-only' }}",
+              "env": {
+                "QUALIFICATION_PHASE": "${{ inputs.phase }}",
+                "QUALIFICATION_OPERATOR_MODE": "${{ github.event_name == 'workflow_dispatch' && inputs.phase == 'register' && 'register-empty-disposable' || '' }}",
+                "QUALIFICATION_PUBLISHER_RUN_ID": "${{ inputs.publisher_run_id }}",
+                "CLUED_HANDOVER_ACCEPTANCE_SHA256": "${{ vars.CLUED_HANDOVER_ACCEPTANCE_SHA256 }}"
+              },
+              "permissions": {
+                "contents": "read",
+                "actions": "write",
+                "checks": "read",
+                "pull-requests": "read"
+              },
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "ref": "${{ github.event.pull_request.head.sha || github.event.repository.default_branch }}",
+                    "fetch-depth": 0,
+                    "persist-credentials": false
+                  }
+                },
+                {
+                  "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+                  "with": {
+                    "node-version": "24.19.0"
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Verify declared Source path before dependencies",
+                  "run": "if [ \"$GITHUB_EVENT_NAME\" = pull_request ]; then\n  node scripts/ci/clued-handover-external-source-check.mjs --candidate-check\nelif [ \"$GITHUB_EVENT_NAME\" = workflow_dispatch ]; then\n  node scripts/ci/clued-handover-external-source-check.mjs --accepted-check\nelse\n  exit 1\nfi\n"
+                },
+                {
+                  "name": "Prepare declared Source runtime",
+                  "env": {
+                    "ONNXRUNTIME_NODE_INSTALL": "skip"
+                  },
+                  "run": "if [ \"$GITHUB_EVENT_NAME\" = pull_request ]; then\n  node scripts/ci/clued-handover-external-source-check.mjs --candidate-check\nelse\n  npm ci --prefix apps/clued-cloud\nfi\n"
+                },
+                {
+                  "name": "Revalidate exact Source after runtime preparation",
+                  "run": "if [ \"$GITHUB_EVENT_NAME\" = pull_request ]; then\n  node scripts/ci/clued-handover-external-source-check.mjs --candidate-check\nelse\n  node scripts/ci/clued-handover-external-source-check.mjs --accepted-check\nfi\n"
+                },
+                {
+                  "name": "Execute declared source-only or actual External2 path",
+                  "env": {
+                    "GITHUB_TOKEN": "${{ github.event_name == 'workflow_dispatch' && inputs.phase != 'register' && github.token || '' }}",
+                    "CLUED_ADMISSION_APP_ID": "${{ github.event_name == 'workflow_dispatch' && inputs.phase != 'register' && secrets.CLUED_ADMISSION_APP_ID || '' }}",
+                    "CLUED_ADMISSION_APP_PRIVATE_KEY": "${{ github.event_name == 'workflow_dispatch' && inputs.phase != 'register' && secrets.CLUED_ADMISSION_APP_KEY || '' }}",
+                    "QUALIFICATION_DISPOSABLE_PG_URL": "${{ github.event_name == 'workflow_dispatch' && secrets.CLUED_HANDOVER_DISPOSABLE_PG_URL || '' }}",
+                    "QUALIFICATION_TEST_CI_PROOF": "${{ github.event_name == 'workflow_dispatch' && inputs.phase != 'register' && secrets.CLUED_HANDOVER_TEST_CI_PROOF || '' }}"
+                  },
+                  "run": "if [ \"$GITHUB_EVENT_NAME\" = pull_request ]; then\n  node scripts/ci/clued-handover-external-source-check.mjs --candidate-check\nelif [ \"$QUALIFICATION_PHASE\" = register ]; then\n  node scripts/ci/clued-handover-external-register.mjs\nelse\n  node scripts/ci/clued-handover-external-driver.mjs --execute\nfi\n"
+                },
+                {
+                  "name": "Preserve secret-free actual qualification evidence",
+                  "if": "${{ always() && github.event_name == 'workflow_dispatch' }}",
+                  "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+                  "with": {
+                    "name": "clued-disposable-handover-${{ github.run_id }}-${{ github.run_attempt }}",
+                    "path": "${{ runner.temp }}/clued-handover-evidence/*.json",
+                    "if-no-files-found": "error",
+                    "retention-days": 30
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "b8fee41077d854e906244b9fa2d374f058dbd4a3": [
+          {
+            "job_id": "qualify",
+            "definition_sha256": "fab079be15c3b25abe44ff6bcc2af3ff86161db853b0017ae92cb3f5ececb074",
+            "definition": {
+              "name": "clued-handover-external2",
+              "needs": "admission-gate",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && ((github.event_name == 'pull_request') ||\n (github.event_name == 'workflow_dispatch' &&\n  github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))",
+              "runs-on": "ubuntu-24.04",
+              "timeout-minutes": 25,
+              "environment": "${{ github.event_name == 'workflow_dispatch' && 'clued-admission' || 'clued-handover-source-only' }}",
+              "env": {
+                "QUALIFICATION_PHASE": "${{ inputs.phase }}",
+                "QUALIFICATION_IDLE_RUN_ID": "${{ inputs.idle_run_id }}",
+                "QUALIFICATION_OPERATOR_MODE": "${{ github.event_name == 'workflow_dispatch' && inputs.phase == 'register' && 'register-empty-disposable' || '' }}",
+                "QUALIFICATION_PUBLISHER_RUN_ID": "${{ inputs.publisher_run_id }}",
+                "CLUED_HANDOVER_ACCEPTANCE_SHA256": "${{ vars.CLUED_HANDOVER_ACCEPTANCE_SHA256 }}"
+              },
+              "permissions": {
+                "contents": "read",
+                "actions": "write",
+                "checks": "read",
+                "pull-requests": "read"
+              },
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "ref": "${{ github.event.pull_request.head.sha || github.event.repository.default_branch }}",
+                    "fetch-depth": 0,
+                    "persist-credentials": false
+                  }
+                },
+                {
+                  "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+                  "with": {
+                    "node-version": "24.19.0"
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Verify declared Source path before dependencies",
+                  "run": "if [ \"$GITHUB_EVENT_NAME\" = pull_request ]; then\n  node scripts/ci/clued-handover-external-source-check.mjs --candidate-check\nelif [ \"$GITHUB_EVENT_NAME\" = workflow_dispatch ]; then\n  node scripts/ci/clued-handover-external-source-check.mjs --accepted-check\nelse\n  exit 1\nfi\n"
+                },
+                {
+                  "name": "Prepare declared Source runtime",
+                  "env": {
+                    "ONNXRUNTIME_NODE_INSTALL": "skip"
+                  },
+                  "run": "if [ \"$GITHUB_EVENT_NAME\" = pull_request ]; then\n  node scripts/ci/clued-handover-external-source-check.mjs --candidate-check\nelse\n  npm ci --prefix apps/clued-cloud\nfi\n"
+                },
+                {
+                  "name": "Revalidate exact Source after runtime preparation",
+                  "run": "if [ \"$GITHUB_EVENT_NAME\" = pull_request ]; then\n  node scripts/ci/clued-handover-external-source-check.mjs --candidate-check\nelse\n  node scripts/ci/clued-handover-external-source-check.mjs --accepted-check\nfi\n"
+                },
+                {
+                  "name": "Execute declared source-only or actual External2 path",
+                  "env": {
+                    "GITHUB_TOKEN": "${{ github.event_name == 'workflow_dispatch' && inputs.phase != 'register' && github.token || '' }}",
+                    "CLUED_ADMISSION_APP_ID": "${{ github.event_name == 'workflow_dispatch' && inputs.phase != 'register' && secrets.CLUED_ADMISSION_APP_ID || '' }}",
+                    "CLUED_ADMISSION_APP_PRIVATE_KEY": "${{ github.event_name == 'workflow_dispatch' && inputs.phase != 'register' && secrets.CLUED_ADMISSION_APP_KEY || '' }}",
+                    "QUALIFICATION_DISPOSABLE_PG_URL": "${{ github.event_name == 'workflow_dispatch' && secrets.CLUED_HANDOVER_DISPOSABLE_PG_URL || '' }}",
+                    "QUALIFICATION_TEST_CI_PROOF": "${{ github.event_name == 'workflow_dispatch' && inputs.phase != 'register' && secrets.CLUED_HANDOVER_TEST_CI_PROOF || '' }}"
+                  },
+                  "run": "if [ \"$GITHUB_EVENT_NAME\" = pull_request ]; then\n  node scripts/ci/clued-handover-external-source-check.mjs --candidate-check\nelif [ \"$QUALIFICATION_PHASE\" = register ]; then\n  node scripts/ci/clued-handover-external-register.mjs\nelse\n  node scripts/ci/clued-handover-external-driver.mjs --execute\nfi\n"
+                },
+                {
+                  "name": "Preserve secret-free actual qualification evidence",
+                  "if": "${{ always() && github.event_name == 'workflow_dispatch' }}",
+                  "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+                  "with": {
+                    "name": "clued-disposable-handover-${{ github.run_id }}-${{ github.run_attempt }}",
+                    "path": "${{ runner.temp }}/clued-handover-evidence/*.json",
+                    "if-no-files-found": "error",
+                    "retention-days": 30
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    ".github/workflows/clued-handover-disposable-idle.yml": {
+      "sources": {
+        "3c94569a38f27ba34ac53ff3bb207d9ccd674f35": [
+          {
+            "job_id": "disposable-idle",
+            "definition_sha256": "c26bfb67a0637206f3a26ad72bc9d9e45c039005e53602416df57871735d3647",
+            "definition": {
+              "name": "disposable-idle",
+              "needs": "admission-gate",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && ((github.event_name == 'pull_request') ||\n (github.event_name == 'workflow_dispatch' &&\n  startsWith(github.ref, 'refs/heads/clued-handover-disposable-')))",
+              "runs-on": "ubuntu-24.04",
+              "timeout-minutes": 45,
+              "environment": "clued-handover-source-only",
+              "permissions": {
+                "contents": "read"
+              },
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "ref": "${{ github.event.pull_request.head.sha || github.ref }}",
+                    "persist-credentials": false
+                  }
+                },
+                {
+                  "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+                  "with": {
+                    "node-version": "24.19.0"
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Bounded idle process to prove real provider cancellation",
+                  "run": "if [ \"$GITHUB_EVENT_NAME\" = pull_request ]; then\n  node scripts/ci/clued-handover-external-source-check.mjs --candidate-check\nelse\n  sleep 2400\nfi\n"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "future_workflows": [],
+  "external2_future_workflows": [],
+  "native617_pending_sources": [
+    {
+      "file": ".github/workflows/clued-native617-admission-dispatch.yml",
+      "workflow_blob": "b3bac281913f30e0a30ad2adba28e1c9e822e5a5",
+      "roles": [
+        {
+          "job_id": "admit",
+          "definition_sha256": "9cfb9fb59855803c42ba4f554be031265e86425eadc1d2ecdbda74fb1e5c2467",
+          "definition": {
+            "name": "clued-native617-admission-dispatch",
+            "if": "needs.admission-gate.outputs.admitted == 'true' && (github.ref == 'refs/heads/main')",
+            "runs-on": [
+              "self-hosted",
+              "Linux",
+              "X64",
+              "clued",
+              "trust-internal",
+              "handover-native-control-once"
+            ],
+            "timeout-minutes": 5,
+            "environment": "clued-admission",
+            "steps": [
+              {
+                "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                "with": {
+                  "ref": "${{ github.event.repository.default_branch || 'main' }}",
+                  "persist-credentials": false
+                }
+              },
+              {
+                "name": "Refuse until independent Native E1 qualification",
+                "run": "node scripts/ci/clued-handover-native-entry.mjs --check"
+              },
+              {
+                "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+                "with": {
+                  "node-version": "22"
+                }
+              },
+              {
+                "name": "Configure job temporary storage",
+                "uses": "./.github/actions/ci-temporary-storage"
+              },
+              {
+                "name": "Verify the work claim with Clued",
+                "env": {
+                  "ADMIT_WORKFLOW": "${{ inputs.workflow }}",
+                  "ADMIT_REF": "${{ inputs.ref }}",
+                  "ADMIT_CLAIM_ID": "${{ inputs.claim_id }}",
+                  "ADMIT_SCOPE": "${{ inputs.scope }}",
+                  "CLUED_DEFAULT_BRANCH": "${{ github.event.repository.default_branch }}",
+                  "CLUED_CONTEXT_READ_TOKEN": "${{ secrets.CLUED_ADMISSION_CLUED_TOKEN }}",
+                  "GITHUB_TOKEN": "${{ github.token }}"
+                },
+                "run": "node scripts/ci/clued-work-admission.mjs --mode dispatch-admit"
+              },
+              {
+                "name": "Export the closed local natural R9 packet",
+                "if": "${{ always() }}",
+                "run": "node scripts/ci/merge-admission-source-producer.mjs --export admission"
+              },
+              {
+                "name": "Preserve natural R9 source observations",
+                "if": "${{ always() }}",
+                "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+                "with": {
+                  "name": "clued-r9-natural-source-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}",
+                  "path": ".clued-r9-source-events/sealed/${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}/natural-packet.json",
+                  "if-no-files-found": "warn",
+                  "retention-days": 90
+                }
+              }
+            ],
+            "needs": "admission-gate"
+          }
+        }
+      ]
+    },
+    {
+      "file": ".github/workflows/clued-handover-external-qualification.yml",
+      "workflow_blob": "689a1c5fcdbefa5353715f55e39c0fc08a9f5230",
+      "roles": [
+        {
+          "job_id": "qualify",
+          "definition_sha256": "a77530f06f94f08370d3fe759d31042687f4f34430d60849f520a2b0526d2ef9",
+          "definition": {
+            "name": "clued-handover-external2",
+            "needs": "admission-gate",
+            "if": "needs.admission-gate.outputs.admitted == 'true' && ((github.event_name == 'pull_request' &&\n  github.event.pull_request.head.repo.full_name == github.repository &&\n  github.actor_id == '52366662' && github.triggering_actor == github.repository_owner) ||\n (github.event_name == 'workflow_dispatch' &&\n  github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))",
+            "runs-on": [
+              "self-hosted",
+              "Linux",
+              "X64",
+              "clued",
+              "trust-internal",
+              "handover-native-task617-once"
+            ],
+            "timeout-minutes": 25,
+            "environment": "${{ github.event_name == 'workflow_dispatch' && 'clued-admission' || 'clued-handover-source-only' }}",
+            "env": {
+              "QUALIFICATION_PHASE": "${{ inputs.phase }}",
+              "QUALIFICATION_IDLE_RUN_ID": "${{ inputs.idle_run_id }}",
+              "QUALIFICATION_OPERATOR_MODE": "${{ github.event_name == 'workflow_dispatch' && inputs.phase == 'register' && 'register-empty-disposable' || '' }}",
+              "QUALIFICATION_PUBLISHER_RUN_ID": "${{ inputs.publisher_run_id }}",
+              "CLUED_HANDOVER_ACCEPTANCE_SHA256": "${{ vars.CLUED_HANDOVER_ACCEPTANCE_SHA256 }}"
+            },
+            "permissions": {
+              "contents": "read",
+              "actions": "write",
+              "checks": "read",
+              "pull-requests": "read"
+            },
+            "steps": [
+              {
+                "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                "with": {
+                  "ref": "${{ github.event.pull_request.head.sha || github.event.repository.default_branch }}",
+                  "fetch-depth": 0,
+                  "persist-credentials": false
+                }
+              },
+              {
+                "name": "Refuse until independent Native E1 qualification",
+                "run": "node scripts/ci/clued-handover-native-entry.mjs --check"
+              },
+              {
+                "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+                "with": {
+                  "node-version": "24.19.0"
+                }
+              },
+              {
+                "name": "Configure job temporary storage",
+                "uses": "./.github/actions/ci-temporary-storage"
+              },
+              {
+                "name": "Verify declared Source path before dependencies",
+                "run": "if [ \"$GITHUB_EVENT_NAME\" = pull_request ]; then\n  node scripts/ci/clued-handover-external-source-check.mjs --candidate-check\nelif [ \"$GITHUB_EVENT_NAME\" = workflow_dispatch ]; then\n  node scripts/ci/clued-handover-external-source-check.mjs --accepted-check\nelse\n  exit 1\nfi\n"
+              },
+              {
+                "name": "Prepare declared Source runtime",
+                "env": {
+                  "ONNXRUNTIME_NODE_INSTALL": "skip"
+                },
+                "run": "if [ \"$GITHUB_EVENT_NAME\" = pull_request ]; then\n  node scripts/ci/clued-handover-external-source-check.mjs --candidate-check\nelse\n  npm ci --prefix apps/clued-cloud\nfi\n"
+              },
+              {
+                "name": "Revalidate exact Source after runtime preparation",
+                "run": "if [ \"$GITHUB_EVENT_NAME\" = pull_request ]; then\n  node scripts/ci/clued-handover-external-source-check.mjs --candidate-check\nelse\n  node scripts/ci/clued-handover-external-source-check.mjs --accepted-check\nfi\n"
+              },
+              {
+                "name": "Execute declared source-only or actual External2 path",
+                "env": {
+                  "GITHUB_TOKEN": "${{ github.event_name == 'workflow_dispatch' && inputs.phase != 'register' && github.token || '' }}",
+                  "CLUED_ADMISSION_APP_ID": "${{ github.event_name == 'workflow_dispatch' && inputs.phase != 'register' && secrets.CLUED_ADMISSION_APP_ID || '' }}",
+                  "CLUED_ADMISSION_APP_PRIVATE_KEY": "${{ github.event_name == 'workflow_dispatch' && inputs.phase != 'register' && secrets.CLUED_ADMISSION_APP_KEY || '' }}",
+                  "QUALIFICATION_DISPOSABLE_PG_URL": "${{ github.event_name == 'workflow_dispatch' && secrets.CLUED_HANDOVER_DISPOSABLE_PG_URL || '' }}",
+                  "QUALIFICATION_TEST_CI_PROOF": "${{ github.event_name == 'workflow_dispatch' && inputs.phase != 'register' && secrets.CLUED_HANDOVER_TEST_CI_PROOF || '' }}"
+                },
+                "run": "if [ \"$GITHUB_EVENT_NAME\" = pull_request ]; then\n  node scripts/ci/clued-handover-external-source-check.mjs --candidate-check\nelif [ \"$QUALIFICATION_PHASE\" = register ]; then\n  node scripts/ci/clued-handover-external-register.mjs\nelse\n  node scripts/ci/clued-handover-external-driver.mjs --execute\nfi\n"
+              },
+              {
+                "name": "Preserve secret-free actual qualification evidence",
+                "if": "${{ always() && github.event_name == 'workflow_dispatch' }}",
+                "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
+                "with": {
+                  "name": "clued-disposable-handover-${{ github.run_id }}-${{ github.run_attempt }}",
+                  "path": "${{ runner.temp }}/clued-handover-evidence/*.json",
+                  "if-no-files-found": "error",
+                  "retention-days": 30
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "file": ".github/workflows/clued-handover-disposable-idle.yml",
+      "workflow_blob": "ade9f16435b6426bad9d9752d5c92ef5bc3fc930",
+      "roles": [
+        {
+          "job_id": "disposable-idle",
+          "definition_sha256": "d6dce50d38f3a75a290776243f8065ad69cbfd4fa68327f75a8ce3055965fd3d",
+          "definition": {
+            "name": "disposable-idle",
+            "needs": "admission-gate",
+            "if": "needs.admission-gate.outputs.admitted == 'true' && ((github.event_name == 'pull_request' &&\n  github.event.pull_request.head.repo.full_name == github.repository &&\n  github.actor_id == '52366662' && github.triggering_actor == github.repository_owner) ||\n (github.event_name == 'workflow_dispatch' &&\n  startsWith(github.ref, 'refs/heads/clued-handover-disposable-')))",
+            "runs-on": [
+              "self-hosted",
+              "Linux",
+              "X64",
+              "clued",
+              "trust-internal",
+              "handover-native-task617-once"
+            ],
+            "timeout-minutes": 45,
+            "environment": "clued-handover-source-only",
+            "permissions": {
+              "contents": "read"
+            },
+            "steps": [
+              {
+                "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                "with": {
+                  "ref": "${{ github.event.pull_request.head.sha || github.ref }}",
+                  "persist-credentials": false
+                }
+              },
+              {
+                "name": "Refuse until independent Native E1 qualification",
+                "run": "node scripts/ci/clued-handover-native-entry.mjs --check"
+              },
+              {
+                "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+                "with": {
+                  "node-version": "24.19.0"
+                }
+              },
+              {
+                "name": "Configure job temporary storage",
+                "uses": "./.github/actions/ci-temporary-storage"
+              },
+              {
+                "name": "Bounded idle process to prove real provider cancellation",
+                "run": "if [ \"$GITHUB_EVENT_NAME\" = pull_request ]; then\n  node scripts/ci/clued-handover-external-source-check.mjs --candidate-check\nelse\n  sleep 2400\nfi\n"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

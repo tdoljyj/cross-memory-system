@@ -1,4 +1,5 @@
 import { createStorageCredentialVault, type StorageCredentialContext, type StorageCredentialEnvelope } from "./storage-credential-vault";
+import type { StorageDemandResult } from "./storage-demand-refresh";
 import { createStorageGoogleMetadataBatch, isDriveTransient } from "./storage-google-metadata-batch";
 import { createStorageFetch } from "./storage-fetch";
 import { isStorageScopeProfile, scopeProfile, scopeProfileCovers } from "./storage-google-scopes";
@@ -72,6 +73,15 @@ const READ_HINTS: Record<string, string> = {
   image_too_large: "The image is larger than 5 MiB or 8000 px on its long edge; downscaling is not available yet. Only metadata is returned.",
 };
 const encoder = new TextEncoder(), decoder = new TextDecoder("utf-8", { fatal: true });
+/** Insufficient sealed validity is observed here; its cause is not known. */
+export const CREDENTIAL_RENEWAL_HINT = "The admitted Google credential does not have enough remaining validity for this read. " +
+  "The read stopped before requesting Drive.";
+const CREDENTIAL_PENDING_HINT = "BeamingFace could not confirm Google access readiness within this read's bounded wait.";
+const CREDENTIAL_DISABLED_HINT = "Google access preparation could not continue because renewal was disabled or its authorization settings changed.";
+const CREDENTIAL_UNAVAILABLE_HINT = "BeamingFace could not confirm Google access readiness for this read.";
+const CREDENTIAL_UNKNOWN_HINT = "BeamingFace received an unrecognized Google access readiness result. This read was not started.";
+// StorageDemandRenewal caller_wait_max_seconds, shared by all preflight checks.
+const CREDENTIAL_WAIT_MS = 30_000, CREDENTIAL_CHECKS = 3;
 
 export class StorageReadError extends Error {
   constructor(readonly code: "storage_read_input_invalid" | "storage_read_unavailable" | "not_found_in_scope" | "cursor_invalid" |
@@ -232,13 +242,17 @@ const valid = (raw: unknown): raw is Data => object(raw) && typeof raw.id === "s
 export async function createStorageReadAgent(config: {
   client_id: string; vault: Parameters<typeof createStorageCredentialVault>[0];
   rpc: (input: Data) => Promise<Data>; receipt_keys: unknown; cursor_key: unknown;
+  credential_preflight?: (input: Data) => Promise<StorageDemandResult>;
   fetch?: typeof fetch; clock?: () => number;
+  /** Internal wait adapter for deterministic tests; callers cannot change limits. */
+  pause?: (milliseconds: number) => Promise<void>;
   /** The PDF_EXTRACTOR service binding (clued-storage-pdf); PDF reads fail closed without it. */
   pdf_extractor?: unknown;
 }) {
   if (!/^[A-Za-z0-9._-]{1,255}$/.test(config.client_id)) fail("storage_read_unavailable");
   const vault = await createStorageCredentialVault(config.vault);
   const clock = config.clock ?? Date.now;
+  const pause = config.pause ?? (milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)));
   const ring = config.receipt_keys;
   if (!object(ring) || typeof ring.current !== "string" || !/^[A-Za-z0-9._-]{1,64}$/.test(ring.current) || !object(ring.keys)) fail("storage_read_unavailable");
   const receiptRing = ring as { current: string; keys: Data };
@@ -266,6 +280,53 @@ export async function createStorageReadAgent(config: {
     return state as Data;
   };
 
+  // Only preparation is repeatable. Every check reauthorizes the original
+  // request in Native; ready is never cached or used as operation admission.
+  const prepareCredential = async (request: Data) => {
+    if (!config.credential_preflight) return;
+    const started = clock(), deadline = started + CREDENTIAL_WAIT_MS;
+    let lastTime = started;
+    const pending = Symbol("storage-read-preflight-wait-ended");
+    const stopped = Symbol("storage-read-preflight-stopped");
+    let hint = CREDENTIAL_UNAVAILABLE_HINT;
+    const stop = (reason: string): never => { hint = reason; throw stopped; };
+    const time = () => {
+      const now = clock();
+      if (!Number.isFinite(started) || !Number.isFinite(now) || now < lastTime)
+        stop(CREDENTIAL_UNAVAILABLE_HINT);
+      lastTime = now;
+      return now;
+    };
+    const bounded = async <T>(operation: () => Promise<T>): Promise<T> => {
+      const remaining = deadline - time();
+      if (remaining <= 0) throw pending;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        return await Promise.race([operation(), new Promise<T>((_resolve, reject) => {
+          timer = setTimeout(() => reject(pending), remaining);
+        })]);
+      } finally { if (timer !== undefined) clearTimeout(timer); }
+    };
+    try {
+      for (let check = 0; check < CREDENTIAL_CHECKS; check++) {
+        const result: unknown = await bounded(() => config.credential_preflight!(request));
+        const status = object(result) ? result.status : undefined;
+        if (status === "renewal_disabled") stop(CREDENTIAL_DISABLED_HINT);
+        if (status === "unavailable") stop(CREDENTIAL_UNAVAILABLE_HINT);
+        if (status !== "ready" && status !== "pending")
+          stop(CREDENTIAL_UNKNOWN_HINT);
+        if (time() >= deadline) throw pending;
+        if (status === "ready") return;
+        if (check + 1 === CREDENTIAL_CHECKS) throw pending;
+        await bounded(() => pause(Math.min(200 * 2 ** check, deadline - time())));
+      }
+    } catch (error) {
+      // Provider errors, private proofs and credential details never escape.
+      throw new StorageReadError("storage_read_unavailable", { hint: error === pending ? CREDENTIAL_PENDING_HINT
+        : error === stopped ? hint : CREDENTIAL_UNAVAILABLE_HINT });
+    }
+  };
+
   // tool "browse" = clued_storage_browse (read class); "content" = clued_storage_read (read_content class).
   return Object.freeze({ async run(token_hash: string, raw: unknown, tool: "browse" | "content" = "browse") {
     const input = tool === "content" ? storageContentInput(raw) : storageReadInput(raw);
@@ -275,6 +336,10 @@ export async function createStorageReadAgent(config: {
     const hmac = Object.values(condition).some(v => v !== undefined) ? await conditionHmac(input.connection_id, condition) : null;
     const objectId = input.operation === "stat" || input.operation === "read" ? input.object_id : input.operation === "list" ? input.folder_id : input.operation === "search" ? input.within : undefined;
     const expectedClass = input.operation === "read" ? "read_content" : "read";
+    await prepareCredential({ token_hash, input: { connection_id: input.connection_id,
+        operation: input.operation, ...(objectId ? { object_id: objectId } : {}),
+        ...(hmac ? { condition_hmac: hmac, key_id: receiptRing.current } : {}),
+        ...(input.operation === "search" && input.text ? { content_search: true } : {}) } });
     let admitted: Data = {};
     try {
       admitted = await config.rpc({ token_hash, input: { action: "admit", connection_id: input.connection_id, operation: input.operation,
@@ -309,16 +374,20 @@ export async function createStorageReadAgent(config: {
         // The sealed set must have an allowed profile equal to the connection
         // row's recorded profile (StorageNormalUse §2.2 item 6).
         scopeProfile(token.scope) === null || scopeProfile(token.scope) !== admitted.provider_scope_profile ||
-        !Number.isFinite(token.expires_at_ms) || Number(token.expires_at_ms) - clock() <= 60000) fail("storage_read_unavailable");
+        !Number.isFinite(token.expires_at_ms)) fail("storage_read_unavailable");
+      // Admission may observe a different sealed version after preparation.
+      // Never reenter preflight here; this intent must reach its own finalize.
+      if (Number(token.expires_at_ms) - clock() <= 60000) throw new StorageReadError("storage_read_unavailable", { hint: CREDENTIAL_RENEWAL_HINT });
       let used = 0;
       const base = createStorageFetch(config.fetch);
       const budgeted: typeof fetch = async (url, init) => {
         if (++used > SUBREQUEST_BUDGET) throw new Error("DRIVE_READ_BUDGET");
         return base(url, init);
       };
-      // §5.3: one bounded retry of a transient batch, counted in `used`.
+      // §5.3: bounded retries of a transient batch with exponential backoff
+      // (Decision 24422a98), each counted in `used`.
       const drive = createStorageGoogleMetadataBatch({ access_token: String(token.access_token), fetch: budgeted, signal: AbortSignal.timeout(25000),
-        transient_retry: true });
+        transient_retries: 2 });
 
       // Parent-chain root scope (§5.2): every chain of every object must reach
       // the root by provider ID within MAX_DEPTH; otherwise out of scope. A
@@ -384,9 +453,15 @@ export async function createStorageReadAgent(config: {
       // (list/stat/resolve fail closed). `lastTransient` tells the search loop
       // which, so a round-1 failure is still logged as fatal.
       let lastTransient: unknown = null;
+      // Folders a search skipped because they hold more than one call can list.
+      const oversized = new Set<string>();
       const listChildren = async (folders: string[], fullText?: string, search = false): Promise<unknown[][] | null> => {
         lastTransient = null;
-        try { return await drive.listFolders(folders, fullText === undefined ? {} : { fullText }); }
+        try {
+          // Search skips a folder too large to list whole, by itself, and says so.
+          const lists = await drive.listFolders(folders, { ...(fullText === undefined ? {} : { fullText }), ...(search ? { skipOversized: true } : {}) });
+          return lists.map((list, index) => { if (list === null) { oversized.add(folders[index]); return []; } return list; });
+        }
         catch (error) {
           if (error instanceof Error && error.message === "DRIVE_READ_BUDGET") return null;
           if (search && error instanceof Error && isDriveTransient(error.message)) { lastTransient = error; return null; }
@@ -727,10 +802,32 @@ export async function createStorageReadAgent(config: {
 
       if (input.operation === "list") {
         const folder = input.folder_id ?? rootId;
-        const state = input.cursor ? await open(input.cursor, bind) : { offset: 0 };
+        const state: Data = input.cursor ? await open(input.cursor, bind) : { offset: 0 };
         if (folder !== rootId && !(await inRoot([folder])).has(folder)) fail("not_found_in_scope");
         if (folder !== rootId && known.get(folder)?.mimeType !== FOLDER) fail("not_found_in_scope");
-        const [list] = await scopedChildren(await children([folder]));
+        // A folder too large to list whole is paged in Drive's own order with
+        // Drive's page token, as Drive does (Decision 24422a98).
+        const drivePage = async (pageToken?: string) => {
+          if (pageToken !== undefined && (typeof pageToken !== "string" || !pageToken || pageToken.length > 4096)) fail("cursor_invalid");
+          let page: { files: unknown[]; nextPageToken: string | null };
+          try { page = await drive.listFolderPage(folder, { pageToken, pageSize: PAGE }); }
+          catch (error) { driveTransient(error, "fatal"); return fail("storage_read_unavailable"); }
+          const [list] = await scopedChildren([page.files]);
+          const items = list.map(raw => item(raw, rootId));
+          count = items.length; complete = page.nextPageToken === null;
+          return { folder_id: folder, items, complete, provider_errors: [], order: "drive",
+            next_cursor: page.nextPageToken === null ? null : await seal(bind, { page_token: page.nextPageToken }) };
+        };
+        if (state.page_token !== undefined) return await drivePage(state.page_token as string);
+        let whole: (unknown[] | null)[];
+        try { whole = await drive.listFolders([folder]); }
+        catch (error) {
+          if (error instanceof Error && error.message === "DRIVE_ENUMERATION_LIMIT" && Number(state.offset) === 0) return await drivePage();
+          if (error instanceof Error && error.message === "DRIVE_READ_BUDGET") return fail("storage_read_unavailable");
+          driveTransient(error, "fatal");
+          return fail("storage_read_unavailable");
+        }
+        const [list] = await scopedChildren(whole as unknown[][]);
         const items = list.map(raw => item(raw, rootId)).sort(byName);
         const offset = Number(state.offset);
         if (!Number.isSafeInteger(offset) || offset < 0 || offset > items.length) fail("cursor_invalid");
@@ -801,6 +898,7 @@ export async function createStorageReadAgent(config: {
           }
         }
         matches.sort(byName);
+        if (oversized.size) lossy = true;
         count = matches.length; complete = !queue.length && !lossy;
         return { items: matches, complete, next_cursor: queue.length ? await seal(bind, { queue, lossy }) : null,
           ...(lossy ? { limit_reached: true } : {}), ...(input.text ? { text_index: "provider" } : {}) };

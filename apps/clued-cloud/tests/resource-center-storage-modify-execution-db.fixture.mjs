@@ -1,8 +1,12 @@
+import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
+import { setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { createResourceCenterCloudExecutor } from "../../../kernel/host/resource-center-cloud-executor.mjs";
 import { createGoogleDriveMetadataApi } from "../../../kernel/host/resource-center-google-drive-metadata.mjs";
 import { createGoogleDriveModifyPostconditionVerifier } from "../../../kernel/host/resource-center-google-drive-modify-postcondition.mjs";
+import { googleDriveAccessDigest } from "../../../kernel/host/resource-center-google-drive-sharing.mjs";
+import { EMPTY_PROVIDER_VERSION } from "../../../kernel/host/resource-center-google-drive-identity.mjs";
 
 const sha = value => createHash("sha256").update(value).digest("hex");
 const ACTIONS = ["inspect", "create_file", "create_topic"];
@@ -15,7 +19,8 @@ const TRACK = "20_P_产品与体验";
 // StorageFullCapability.v0.1 P3 part B: rename and file move through the real
 // cloud executor (verified-result mode) against disposable PostgreSQL and an
 // in-memory Drive. Never Google, never a disk.
-export async function testStorageModifyExecution(t, admin, server, user, decision) {
+export async function testStorageModifyExecution(t, admin, server, user, decision, options = {}) {
+  await allowTestIssuerCredentials(admin);
   const issuerSecret = randomUUID() + randomUUID();
   const clients = [], session = randomUUID(), issuer = sha(issuerSecret), clientIssuer = sha(randomUUID());
   const oauthClient = `modify-exec-${randomUUID()}`, resource = "https://modify-exec.invalid/mcp";
@@ -28,6 +33,10 @@ export async function testStorageModifyExecution(t, admin, server, user, decisio
     return database;
   };
   const native = await connect("authenticated"), caller = await connect("anon"), competing = await connect("anon"), operator = await connect();
+  if (options.gateway) {
+    await setWorkerGatewayCaller(caller);
+    await setWorkerGatewayCaller(competing);
+  }
   await admin.query("insert into auth.sessions(id,user_id) values($1,$2)", [session, user]);
   await native.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",
     [user, JSON.stringify({ sub: user, session_id: session })]);
@@ -85,7 +94,10 @@ export async function testStorageModifyExecution(t, admin, server, user, decisio
     } catch (error) { await admin.query("rollback"); throw error; }
     return { ...target, policy };
   };
-  const cloud = async (input, database = caller) => (await database.query(`select ${CLOUD}($1,$2::jsonb) value`, [issuer, JSON.stringify(input)])).rows[0].value;
+  const cloud = async (input, database = caller) => {
+    try { return (await database.query(`select ${CLOUD}($1,$2::jsonb) value`, [issuer, JSON.stringify(input)])).rows[0].value; }
+    catch (error) { options.on_cloud_error?.(error, input); throw error; }
+  };
   const submit = async (target, client, suffix = randomUUID()) => {
     const reference = { connection_id: target.connection, job_id: randomUUID() };
     const mutation = { operation: "create", target_kind: "file", destination_path: target.root + `/20_P_产品与体验/${suffix}.txt`, content: "isolated account cloud UTF-8 fixture" };
@@ -119,7 +131,7 @@ export async function testStorageModifyExecution(t, admin, server, user, decisio
   const jobRow = async job => (await admin.query("select * from clued_private.storage_jobs_v1 where owner_id=$1 and job_id=$2", [user, job.reference.job_id])).rows[0];
   const journal = async job => (await admin.query("select m.* from clued_private.storage_jobs_v1 j join clued_private.resource_center_mutations_v1 m on m.id=j.intent_id where j.owner_id=$1 and j.job_id=$2", [user, job.reference.job_id])).rows[0];
   const provider = target => {
-    const directory = (id, name, parent) => ({ id, name, parents: parent ? [parent] : [], version: "1", trashed: false, mimeType: "application/vnd.google-apps.folder" });
+    const directory = (id, name, parent) => ({ id, name, parents: parent ? [parent] : [], version: "1", trashed: false, explicitlyTrashed: false, permissions: [{ id: "fixture-owner", type: "user", role: "owner" }], mimeType: "application/vnd.google-apps.folder" });
     const files = new Map([[target.parentId, directory(target.parentId, target.root.split("/").at(-2))],
       [target.rootId, directory(target.rootId, "Clued_资料中心", target.parentId)], [target.trackId, directory(target.trackId, "20_P_产品与体验", target.rootId)],
       // The Owner's own Clued-named doc beside the root (StorageNormalUse §3.1): listed, not app-authorized.
@@ -135,6 +147,7 @@ export async function testStorageModifyExecution(t, admin, server, user, decisio
         const recorded = (await admin.query("select count(*)::int n from clued_private.resource_center_mutations_v1 where state='started' and provider_attempt->>'provider_file_id'=$1 and provider_attempt->>'contract'='clued.storage-modify-attempt/1'", [id])).rows[0].n;
         assert.equal(recorded, 1, "the exact attempt is durable before the update");
         if (body.name) file.name = body.name;
+        if (body.appProperties) file.appProperties = { ...file.appProperties, ...body.appProperties };
         const add = u.searchParams.get("addParents"), remove = u.searchParams.get("removeParents");
         if (add) { assert.deepEqual(file.parents, [remove]); file.parents = [add]; }
         file.version = String(Number(file.version) + 3); // Drive may jump by more than one.
@@ -146,8 +159,9 @@ export async function testStorageModifyExecution(t, admin, server, user, decisio
         const raw = init.body, match = /\{[^\r\n]+"appProperties":\{[^\r\n]+\}\}/.exec(raw), metadata = JSON.parse(match?.[0] ?? raw);
         const attempt = (await admin.query("select provider_attempt from clued_private.resource_center_mutations_v1 where id=$1", [metadata.appProperties.clued_intent_id])).rows[0].provider_attempt;
         assert.equal(attempt.provider_file_id, metadata.id);
-        const created = { ...metadata, version: "1", trashed: false, size: attempt.size, sha256Checksum: attempt.sha256,
-          md5Checksum: "f".repeat(32), headRevisionId: "rev-" + randomUUID() };
+        const created = { ...metadata, version: "1", trashed: false, explicitlyTrashed: false,
+          ...(metadata.mimeType === "application/vnd.google-apps.folder" ? { permissions: [{ id: "fixture-owner", type: "user", role: "owner" }] } : { size: attempt.size, sha256Checksum: attempt.sha256,
+            md5Checksum: "f".repeat(32), headRevisionId: "rev-" + randomUUID() }) };
         files.set(metadata.id, created);
         if (state.losePost) throw new Error("synthetic lost provider response");
         return Response.json(created);
@@ -157,19 +171,22 @@ export async function testStorageModifyExecution(t, admin, server, user, decisio
       const query = u.searchParams.get("q");
       if (query) {
         const parent = /'([^']+)' in parents/.exec(query)?.[1], name = /name = '([^']+)'/.exec(query)?.[1];
-        return Response.json({ files: [...files.values()].filter(file => file.parents.includes(parent) && (!name || name === file.name)), incompleteSearch: false });
+        return Response.json({ files: [...files.values()].filter(file => file.parents.includes(parent) && !file.trashed && (!name || name === file.name)), incompleteSearch: false });
       }
       const found = files.get(u.pathname.split("/").at(-1));
       return found ? Response.json(found) : new Response("", { status: 404 });
     };
     return state;
   };
-  const executor = (target, storage, database = caller, observe = async () => {}) => {
+  // legacy: a Worker from before storage step 3 ignores load's ancestor_match.
+  const executor = (target, storage, database = caller, observe = async () => {}, { legacy = false, semantic = false } = {}) => {
     let loaded;
     return createResourceCenterCloudExecutor({ verified_result_mode: true,
+      ...(semantic ? { semantic_recovery_client_id: oauthClient } : {}),
       load_job: async ref => {
         loaded = await cloud({ action: "load", ...ref }, database);
         const descriptor = { ...loaded }; delete descriptor.credential_envelope; delete descriptor.oauth_client_id;
+        if (legacy) delete descriptor.ancestor_match;
         return descriptor;
       },
       get_credential: async expected => ({ ...expected, access_token: "fixture-modify-exec-access", scope: SCOPES, expires_at_ms: Date.now() + 3600000 }),
@@ -218,6 +235,11 @@ export async function testStorageModifyExecution(t, admin, server, user, decisio
   const modify = (operation, source, destination, version) => ({ operation, target_kind: "file", source_path: source, destination_path: destination, source_file_version: version });
 
   try {
+    if (options.extra_cases) await options.extra_cases({
+      setup, createFile, directoryIn, cloud, submitJob, modify, executor, journal, artifact, account,
+      oauth_client_id: oauthClient, owner_id: user, provider_subject: "modify-exec-subject", access_token: "fixture-modify-exec-access",
+    });
+    if (options.only_extra) return;
     await t.test("rename then move a Clued-created file; the registry follows by CAS and keeps the Artifact", async () => {
       const { target, client, storage } = await setup();
       const created = await createFile(target, client, storage, "draft.txt");
@@ -249,6 +271,90 @@ export async function testStorageModifyExecution(t, admin, server, user, decisio
       assert.equal((await journal(move)).verified_result_v2.proof.contract, "clued.storage-move-verified/1");
     });
 
+    await t.test("storage step 3: a sibling change during a create no longer fails it; a changed role on the track does", async () => {
+      const OWNER = [{ id: "owner", type: "user", role: "owner" }];
+      const prepared = async ({ digests }) => {
+        const { target, client, storage } = await setup();
+        for (const id of [target.rootId, target.trackId]) storage.files.get(id).permissions = structuredClone(OWNER);
+        if (digests) await admin.query(`update clued_private.resource_center_artifacts_v1 set provider_access_digest=$2
+          where profile_id=$1 and path in ($3,$4) and state='active'`,
+          [target.profile, googleDriveAccessDigest({ permissions: OWNER }), target.root, `${target.root}/${TRACK}`]);
+        return { target, client, storage };
+      };
+      const createWith = async ({ target, client, storage }, name, during) => {
+        const job = await submitJob(target, client, { operation: "create", target_kind: "file", destination_path: `${target.root}/${TRACK}/${name}`, content: "step 3 fixture" });
+        const result = await executor(target, storage, caller, async request => { if (request.action === "provider_attempt") during(storage.files, target); }).run(job.reference);
+        return { job, result };
+      };
+      const sibling = (files, target) => {
+        for (const id of [target.rootId, target.trackId]) files.get(id).version = String(Number(files.get(id).version) + 5);
+        const id = `sibling-${randomUUID()}`;
+        files.set(id, { id, name: "other.txt", parents: [target.trackId], version: "1", trashed: false, mimeType: "text/plain" });
+      };
+      // Digest-matched ancestors: the job completes and settles.
+      const matched = await prepared({ digests: true });
+      const done = await createWith(matched, "with-sibling.txt", sibling);
+      assert.equal(done.result.status, "committed", JSON.stringify(done.result));
+      const identity = (await journal(done.job)).authority_request.provider_identity;
+      assert.deepEqual(identity.ancestors.map(entry => [entry.path, entry.match]),
+        [[matched.target.root, "access"], [`${matched.target.root}/${TRACK}`, "access"]]);
+      assert.equal(identity.provider_version, EMPTY_PROVIDER_VERSION);
+      assert.equal(identity.root_folder_version, null);
+      assert.ok(await artifact(matched.target, `${matched.target.root}/${TRACK}/with-sibling.txt`));
+      // Version-matched ancestors (no digest): the same change still stops the job before any write.
+      const legacy = await prepared({ digests: false });
+      const posts = legacy.storage.posts;
+      const stopped = await createWith(legacy, "stopped.txt", sibling);
+      assert.notEqual(stopped.result.status, "committed");
+      assert.equal(legacy.storage.posts, posts);
+      assert.equal((await journal(stopped.job)).authority_request.provider_identity.ancestors[1].match, "version");
+      // A changed role on the track stops the job before any write.
+      const role = await prepared({ digests: true });
+      const before = role.storage.posts;
+      const refused = await createWith(role, "role.txt", (files, target) => {
+        files.get(target.trackId).permissions = [...OWNER, { id: "anyone", type: "anyone", role: "reader" }];
+      });
+      assert.notEqual(refused.result.status, "committed");
+      assert.equal(role.storage.posts, before);
+
+      // A digest changed between the verified record and the settlement is a registry change: nothing is registered.
+      const raced = await prepared({ digests: true });
+      const racedJob = await submitJob(raced.target, raced.client, { operation: "create", target_kind: "file",
+        destination_path: `${raced.target.root}/${TRACK}/raced.txt`, content: "step 3 fixture" });
+      const racedResult = await executor(raced.target, raced.storage, caller, async request => {
+        if (request.action === "settle_verified") await admin.query(`update clued_private.resource_center_artifacts_v1 set provider_access_digest=$2
+          where profile_id=$1 and path=$3 and state='active'`, [raced.target.profile, "e".repeat(64), `${raced.target.root}/${TRACK}`]);
+      }).run(racedJob.reference);
+      assert.notEqual(racedResult.status, "committed");
+      const racedIntent = await journal(racedJob);
+      assert.ok(racedIntent.verified_result_v2, "the verification was recorded");
+      assert.notEqual(racedIntent.state, "committed");
+      assert.equal(await artifact(raced.target, `${raced.target.root}/${TRACK}/raced.txt`), undefined);
+    });
+
+    await t.test("storage step 3: a Worker from before step 3 keeps working against the new database", async () => {
+      const { target, client, storage } = await setup();
+      await admin.query(`update clued_private.resource_center_artifacts_v1 set provider_access_digest=$2 where profile_id=$1 and path=$3 and state='active'`,
+        [target.profile, "a".repeat(64), target.root]);
+      const old = { legacy: true };
+      const create = await submitJob(target, client, { operation: "create", target_kind: "file", destination_path: `${target.root}/${TRACK}/old.txt`, content: "legacy Worker" });
+      assert.equal((await executor(target, storage, caller, undefined, old).run(create.reference)).status, "committed");
+      const created = await artifact(target, create.mutation.destination_path);
+      const topic = await directoryIn(target, storage, "legacy-topic");
+      const renamedPath = `${target.root}/${TRACK}/old-renamed.txt`;
+      const rename = await submitJob(target, client, modify("rename", created.path, renamedPath, storage.files.get(created.provider_file_id).version));
+      assert.equal((await executor(target, storage, caller, undefined, old).run(rename.reference)).status, "committed");
+      const move = await submitJob(target, client, modify("move", renamedPath, `${topic.path}/old-renamed.txt`, storage.files.get(created.provider_file_id).version));
+      assert.equal((await executor(target, storage, caller, undefined, old).run(move.reference)).status, "committed");
+      for (const job of [create, rename, move]) {
+        const intent = await journal(job);
+        assert.equal(intent.state, "committed");
+        assert.ok(intent.verified_result_v2);
+        assert.equal("ancestors" in intent.authority_request.provider_identity, false);
+        assert.match(intent.authority_request.provider_identity.root_folder_version, /^\d+$/);
+      }
+    });
+
     await t.test("a content edit racing the update is never settled into the registry", async () => {
       const { target, client, storage } = await setup();
       const created = await createFile(target, client, storage, "raced.txt");
@@ -266,7 +372,7 @@ export async function testStorageModifyExecution(t, admin, server, user, decisio
       assert.equal((await artifact(target, created.path)).provider_file_version, created.provider_file_version, "the registry keeps the version Clued saw");
     });
 
-    await t.test("a stale source version, a name conflict or a status-directory destination is refused with zero provider updates", async () => {
+    await t.test("a stale source version or a name conflict is refused with zero provider updates; a status folder that exists takes a file", async () => {
       const { target, client, storage } = await setup();
       const first = await createFile(target, client, storage, "one.txt"), second = await createFile(target, client, storage, "two.txt");
       const status = await directoryIn(target, storage, "当前");
@@ -274,7 +380,6 @@ export async function testStorageModifyExecution(t, admin, server, user, decisio
       const cases = [
         modify("rename", first.path, `${target.root}/${TRACK}/renamed.txt`, String(Number(version) + 1)),
         modify("rename", first.path, second.path, version),
-        modify("move", first.path, `${status.path}/one.txt`, version),
       ];
       for (const mutation of cases) {
         const before = await counters(), job = await submitJob(target, client, mutation);
@@ -284,6 +389,11 @@ export async function testStorageModifyExecution(t, admin, server, user, decisio
         assert.equal((await counters()).intents, before.intents, "no durable reservation was made");
       }
       assert.equal((await artifact(target, first.path)).id, first.id);
+      // Owner Decision f382c494: the layout rules stay, but a file moved into a
+      // status-named folder that already exists is not refused.
+      const moved = await submitJob(target, client, modify("move", second.path, `${status.path}/two.txt`,
+        storage.files.get(second.provider_file_id).version));
+      assert.equal((await executor(target, storage).run(moved.reference)).status, "committed");
     });
 
     await t.test("without the modify level, or in another shape, submit is refused", async () => {

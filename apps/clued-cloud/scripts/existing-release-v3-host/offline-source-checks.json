@@ -1,0 +1,18 @@
+{
+  "contract": "clued.existing-release-v3-host-source-checks/1",
+  "revision": 8,
+  "packageManifestSha256": "eb668ec2cfa52e26a4fdd27ea7a5d51e3a712d82c9682b0d24a640d948ec4556",
+  "checks": {
+    "offlineChecksScript": "offline-checks-v7.mjs",
+    "offlineChecksScriptSha256": "925af90946b4e4c04b1bf55bc5c79262c3caa2cbf1ce7af23841cbf4183ed2f6",
+    "result": "NOT_RUN: v8 安装后由获授权的发布身份在真实 Host 验证",
+    "rootInstallExecuted": false,
+    "credentialsRead": false,
+    "productionExecuted": false
+  },
+  "requiredBeforeFirstRelease": [
+    "offline-checks-v7.mjs PASS as the publisher in a transient unit with every [Service] setting of the installed release unit except ExecStart, given the /run/WSL/*_interop paths listed by root",
+    "the fixed tests operation through the manager as the publisher settles with exit code 0, and clued-currentness@tests.service is stopped afterwards",
+    "no other uid 994 or 995 process runs outside a sandbox that makes /run/WSL and /dev/shm inaccessible while the release runs"
+  ]
+}

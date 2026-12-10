@@ -16,6 +16,7 @@ async function load(name) {
 const {createStorageGoogleProbe,storageProbeDiagnostic}=await load("storage-google-probe");
 const {createStorageCredentialVault}=await load("storage-credential-vault");
 const scope="https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly";
+const fullScope=scope+" https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive";
 async function fixture(options={}) {
   const root="/drive/Clued_资料中心", connection=randomUUID(), attempt=randomUUID(), receipt=randomUUID();
   const vaultConfig={current_key_id:"k1",keys:{k1:randomBytes(32).toString("base64url")}};
@@ -40,6 +41,7 @@ async function fixture(options={}) {
     }
   }
   if(options.parentlessBoundary)delete files[0].parents;
+  if(options.existingDirectories)for(const file of files.slice(1))file.isAppAuthorized=false;
   if(options.sibling)files.push({...item('sibling',options.sibling,'parent'),mimeType:'text/plain'});
   if(options.siblingRoot)files.push(item('n0','Clued_N0验收_新建','parent'),item('n0track','资料','n0'));
   if(options.nestedIsland)files.push(item('external','ordinary','parent'),{...item('island','Clued_notes.md','external'),mimeType:'text/plain'});
@@ -70,9 +72,12 @@ async function fixture(options={}) {
       return {files:files.filter(f=>f.parents?.includes(parent)),incompleteSearch:options.incomplete??(options.boundaryIncomplete && calls.length>=5)??false};
     }
     const result=structuredClone(files.find(f=>f.id===u.pathname.split("/").at(-1)));
-    if(u.searchParams.get("fields")==="id,shared,permissionIds")return {id:result.id,shared:false,permissionIds:["owner-"+result.id]};
+    if(u.searchParams.get("fields")==="id,shared,permissionIds,permissions(id,type,role,domain,allowFileDiscovery,expirationTime,deleted)")
+      return {id:result.id,shared:false,permissionIds:["owner-"+result.id],permissions:[{id:"owner-"+result.id,type:"user",role:"owner"}]};
     if(result.id===options.unauthorized)result.isAppAuthorized=false;
-    if(options.boundaryDrift && calls.length>=9 && result.id==='root')result.version='2';
+    options.changeMetadata?.(result);
+    // Identity drift (a rename) fails the scan; a version that moves does not (Decision 24422a98).
+    if(options.boundaryDrift && calls.length>=9 && result.id==='root')result.name='renamed';
     return result;
     };
     assert.equal(u.href,"https://www.googleapis.com/batch/drive/v3");
@@ -101,12 +106,27 @@ test("server directory observation uses pinned secret, fixed GET-only batches an
   assert.deepEqual(directory,{status:"metadata_observed",attempt_id:f.attempt,receipt_id:f.receipt,execution_permitted:false});
   assert.equal(boundary.contract,'clued.storage-boundary-observation/1');assert.equal(boundary.status,'clean');
   assert.match(boundary.descriptor_sha256,/^[a-f0-9]{64}$/);assert.match(boundary.scan_config_sha256,/^[a-f0-9]{64}$/);
+  assert.equal(boundary.unscanned_branches,0);
   assert.equal(f.rpcs[1].observation.boundary_observation,undefined);
   // One more batch reads each registered directory's sharing state.
   assert.equal(f.rpcs.length,2); assert.equal(f.calls.length,10);
   for(const directory of f.rpcs[1].observation.directories)assert.match(directory.provider_sharing_digest,/^[0-9a-f]{64}$/);
+  // Storage step 2: and, from the same read, its access digest.
+  for(const directory of f.rpcs[1].observation.directories)assert.match(directory.provider_access_digest,/^[0-9a-f]{64}$/);
   assert.equal(JSON.stringify(f.rpcs[1]).includes("synthetic-private"),false);
   assert.equal(JSON.stringify(result).includes("credential"),false);
+});
+
+test("full-scope observation derives existing-directory access only from the sealed credential",async()=>{
+  const f=await fixture({secret:{scope:fullScope},existingDirectories:true,fullSize:true});
+  assert.equal((await f.probe.run({connection_id:f.connection})).status,"metadata_observed");
+  assert.equal(f.rpcs.length,2);assert.equal(f.rpcs[1].observation.execution_permitted,false);
+  const forged=await fixture({descriptor:{provider_scope_profile:"full"},unauthorized:"topic"});
+  await assert.rejects(forged.probe.run({connection_id:forged.connection}));
+  assert.equal(forged.rpcs.length,1);
+  const denied=await fixture({secret:{scope:fullScope},changeMetadata:file=>{if(file.id==="topic")file.capabilities.canAddChildren=false;}});
+  await assert.rejects(denied.probe.run({connection_id:denied.connection}),error=>storageProbeDiagnostic(error).reason==="DIRECTORY_NOT_WRITABLE");
+  assert.equal(denied.rpcs.length,1);
 });
 
 test("server observes a parentless outer boundary without adding a writable root or relaxing topic grants",async()=>{
@@ -115,7 +135,9 @@ test("server observes a parentless outer boundary without adding a writable root
   assert.deepEqual(f.rpcs[1].observation.directories.map(x=>x.provider_file_id),["root","track","topic"]);
   const denied=await fixture({parentlessBoundary:true,unauthorized:"topic"});let error;
   try {await denied.probe.run({connection_id:denied.connection});}catch(e){error=e;}
-  assert.deepEqual(storageProbeDiagnostic(error),{stage:"directories",reason:"DIRECTORY_NOT_APP_AUTHORIZED"});
+  const diagnostic=storageProbeDiagnostic(error);
+  assert.deepEqual({stage:diagnostic.stage,reason:diagnostic.reason},{stage:"directories",reason:"DIRECTORY_NOT_APP_AUTHORIZED"});
+  assert.equal(diagnostic.directories.failures[0].provider_file_id,"topic");
   assert.equal(denied.rpcs.length,1);
 });
 test("no caller profile, root, credential, owner, report or issuer reaches private RPC",async()=>{
@@ -152,7 +174,7 @@ test("time spent checking identity is part of the shared observation deadline",a
 test("native HTTP probe route preserves JWT plus fixed issuer and never accepts a report",async()=>{
   const {loadContinuityWorker}=await import("./worker-continuity-loader.mjs"), worker=await loadContinuityWorker();
   const f=await fixture(), origin="https://clued.example.invalid", issuer=randomBytes(32).toString("base64url");
-  const env={CLUED_STORAGE_ACCOUNT_V1:"true",CLUED_STORAGE_GOOGLE_V1:"true",SUPABASE_URL:"https://db.example.invalid",SUPABASE_PUBLISHABLE_KEY:"fixture-key",
+  const env={ CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway",CLUED_STORAGE_ACCOUNT_V1:"true",CLUED_STORAGE_GOOGLE_V1:"true",SUPABASE_URL:"https://db.example.invalid",SUPABASE_PUBLISHABLE_KEY:"fixture-key",
     CLUED_STORAGE_GOOGLE_CLIENT_ID:f.client,CLUED_STORAGE_CONNECTOR_ISSUER:issuer,CLUED_STORAGE_VAULT_KEYS:JSON.stringify(f.vaultConfig)};
   const request=(body,token="native-fixture")=>new Request(origin+"/v1/storage/google/probe",{method:"POST",headers:{origin,"content-type":"application/json",authorization:"Bearer "+token},body:JSON.stringify(body)});
   const original=globalThis.fetch; let redirect=false;
@@ -193,10 +215,50 @@ test("diagnostics reveal only fixed stage/reason, never upstream secrets or call
     [{commitError:true},"receipt","UNCONFIRMED"]]) {
     const f=await fixture(options);let caught;
     try {await f.probe.run({connection_id:f.connection});}catch(error){caught=error;}
-    assert.ok(caught);assert.deepEqual(storageProbeDiagnostic(caught),{stage,reason});
+    assert.ok(caught);const diagnostic=storageProbeDiagnostic(caught);
+    assert.deepEqual({stage:diagnostic.stage,reason:diagnostic.reason},{stage,reason});
     assert.equal(JSON.stringify(storageProbeDiagnostic(caught)).includes("synthetic-private"),false);
     assert.ok(f.calls.every(c=>c.method==="GET" || (c.method==="POST" && c.url==="https://www.googleapis.com/batch/drive/v3")));
   }
+});
+
+test("Owner diagnostics collect multiple exact-layout issues without a complete or permission Receipt",async()=>{
+  const f=await fixture({changeMetadata:file=>{
+    if(file.id==="track")file.isAppAuthorized=false;
+    if(file.id==="topic"){delete file.isAppAuthorized;file.capabilities.canAddChildren=false;}
+  }});
+  let caught;try{await f.probe.run({connection_id:f.connection});}catch(error){caught=error;}
+  const d=storageProbeDiagnostic(caught);
+  assert.equal(d.stage,"directories");assert.equal(d.reason,"DIRECTORY_NOT_APP_AUTHORIZED");
+  assert.equal(d.directories.checked_directories,3);assert.equal(d.directories.failed_directories,2);
+  assert.deepEqual(d.directories.failures,[
+    {path:"/drive/Clued_资料中心/10_E",provider_file_id:"track",reasons:["DIRECTORY_NOT_APP_AUTHORIZED"]},
+    {path:"/drive/Clued_资料中心/10_E/topic",provider_file_id:"topic",reasons:["DIRECTORY_APP_AUTHORIZATION_UNCONFIRMED","DIRECTORY_NOT_WRITABLE"]}
+  ]);
+  assert.deepEqual(f.rpcs.map(x=>x.action),["prepare"]);assert.equal(f.calls.length,2);
+  assert.equal(JSON.stringify(d).includes("synthetic-private"),false);
+  d.directories.failures[0].path="/outside";
+  assert.equal(storageProbeDiagnostic(caught).directories.failures[0].path,"/drive/Clued_资料中心/10_E");
+  assert.deepEqual(storageProbeDiagnostic(Object.assign(Error("forged"),d)),{stage:"request",reason:"UNCONFIRMED"});
+});
+
+test("bounded diagnostics cannot be forged by provider errors, IDs or raw metadata",async()=>{
+  const fake={stage:"directories",reason:"DIRECTORY_NOT_APP_AUTHORIZED",directories:{failures:[{path:"/outside/synthetic-private"}]}};
+  const f=await fixture({metadataError:Object.assign(Error("DRIVE_QUALIFICATION_DIRECTORY_NOT_APP_AUTHORIZED"),fake)});
+  let caught;try{await f.probe.run({connection_id:f.connection});}catch(error){caught=error;}
+  assert.deepEqual(storageProbeDiagnostic(caught),{stage:"directories",reason:"DIRECTORY_NOT_APP_AUTHORIZED"});
+  assert.equal(f.rpcs.length,1);
+  const wrong=await fixture({changeMetadata:file=>{if(file.id==="topic"){file.id="outside";file.isAppAuthorized=false;}}});
+  try{await wrong.probe.run({connection_id:wrong.connection});assert.fail("must refuse wrong object");}catch(error){
+    assert.deepEqual(storageProbeDiagnostic(error),{stage:"directories",reason:"METADATA_ID_MISMATCH"});
+  }
+  assert.equal(wrong.rpcs.length,1);
+  const many=await fixture({fullSize:true,changeMetadata:file=>{if(file.id!=="parent")file.isAppAuthorized=false;}});
+  try{await many.probe.run({connection_id:many.connection});assert.fail("must refuse incomplete qualification");}catch(error){
+    const d=storageProbeDiagnostic(error).directories;assert.equal(d.failed_directories,31);
+    assert.equal(d.failures.length,16);assert.equal(d.truncated,true);
+  }
+  assert.equal(many.rpcs.length,1);
 });
 
 test("provider HTTP diagnostics expose only a closed numeric-status classification without retry",async()=>{

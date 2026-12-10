@@ -17,14 +17,36 @@ const SUBREQUEST_LIMIT_HINT = "Too many subrequests by single Worker invocation.
 const subrequestLimit = (error) => error instanceof Error &&
   (SUBREQUEST_LIMIT_MESSAGE.test(error.message) || error.message === SUBREQUEST_LIMIT_HINT);
 
+class TransientReadError extends Error {}
+const RATE_LIMIT_REASONS = new Set(["userRateLimitExceeded", "rateLimitExceeded"]);
+async function rateLimited(response) {
+  try {
+    const body = await response.json();
+    return Array.isArray(body?.error?.errors) && body.error.errors.some((item) => RATE_LIMIT_REASONS.has(item?.reason));
+  } catch { return false; }
+}
+function abortableSleep(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(new Error("DRIVE_METADATA_ABORTED")); return; }
+    const timer = setTimeout(() => { signal?.removeEventListener("abort", onAbort); resolve(); }, ms);
+    const onAbort = () => { clearTimeout(timer); reject(new Error("DRIVE_METADATA_ABORTED")); };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 /** Host-held Drive metadata-only access; never accepts a caller credential. */
-/** @param {{get_credential?: Function, get_access_token?: Function, fetch?: typeof fetch, timeout_ms?: number, authorization_details?: boolean}} config */
+/** @param {{get_credential?: Function, get_access_token?: Function, fetch?: typeof fetch, timeout_ms?: number, authorization_details?: boolean, semantic_details?: boolean, registration_details?: boolean, transient_retries?: number, sleep?: (ms: number, signal?: AbortSignal) => Promise<void>, random?: () => number}} config */
 export function createGoogleDriveMetadataApi({
   get_access_token: getAccessToken,
   get_credential: getCredential,
   fetch: fetchImpl = globalThis.fetch,
   timeout_ms: timeoutMs = 5000,
   authorization_details: authorizationDetails = false,
+  semantic_details: semanticDetails = false,
+  registration_details: registrationDetails = false,
+  transient_retries: transientRetries = 0,
+  sleep = abortableSleep,
+  random = Math.random,
 } = {}) {
   if ((typeof getAccessToken !== "function" && typeof getCredential !== "function") ||
     (getAccessToken !== undefined && getCredential !== undefined) || typeof fetchImpl !== "function") {
@@ -34,7 +56,22 @@ export function createGoogleDriveMetadataApi({
     throw new TypeError("timeout_ms must be 1..10000.");
   }
   if (typeof authorizationDetails !== "boolean") throw new TypeError("authorization_details must be boolean.");
-  const fields = FIELDS + (authorizationDetails ? ",isAppAuthorized,capabilities(canAddChildren)" : "");
+  if (typeof semanticDetails !== "boolean") throw new TypeError("semantic_details must be boolean.");
+  if (typeof registrationDetails !== "boolean") throw new TypeError("registration_details must be boolean.");
+  if (!Number.isInteger(transientRetries) || transientRetries < 0 || transientRetries > 3 ||
+    typeof sleep !== "function" || typeof random !== "function") {
+    throw new TypeError("transient_retries must be 0..3.");
+  }
+  const capabilities = [...(authorizationDetails ? ["canAddChildren"] : []),
+    ...(registrationDetails ? ["canListChildren", "canShare"] : [])];
+  // Empty list responses can also mean metadata-only access. Registration
+  // recovery must separately prove ownership, complete ACL visibility and
+  // canListChildren before it interprets a complete scan as an empty folder.
+  // Default callers retain exactly their existing metadata projection.
+  const fields = FIELDS + (authorizationDetails ? ",isAppAuthorized" : "") +
+    (capabilities.length ? `,capabilities(${capabilities.join(",")})` : "") +
+    (semanticDetails || registrationDetails ? `,explicitlyTrashed,appProperties,permissions(id,type,role,domain,allowFileDiscovery,expirationTime,deleted${registrationDetails ? ",pendingOwner,view" : ""})` : "") +
+    (registrationDetails ? ",shared,permissionIds,ownedByMe,driveId,inheritedPermissionsDisabled" : "");
 
   async function credential(requireNamespace) {
     // The token and its granted scope must be obtained together from the
@@ -51,7 +88,26 @@ export function createGoogleDriveMetadataApi({
     return token;
   }
 
-  async function read(url, token, signal) {
+  // Storage step 1 (Task ce5c725e): a read is idempotent, so a rate limit
+  // (429, or 403 with a rate-limit reason), a 5xx or a transport failure is
+  // retried up to transient_retries times, waiting min(2^n s + up to 1 s, 32 s)
+  // as Google's Drive error guide recommends. Off by default; an abort, a
+  // subrequest limit or any other status is never retried.
+  async function read(url, token, signal, allowMissing = false) {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await readOnce(url, token, signal, allowMissing);
+      } catch (error) {
+        if (attempt >= transientRetries || !(error instanceof TransientReadError)) {
+          throw error instanceof TransientReadError ? new Error(error.message) : error;
+        }
+      }
+      await sleep(Math.min(2 ** attempt * 1000 + Math.floor(random() * 1000), 32_000), signal);
+      signal?.throwIfAborted();
+    }
+  }
+
+  async function readOnce(url, token, signal, allowMissing) {
     signal?.throwIfAborted();
     let response;
     try {
@@ -63,13 +119,25 @@ export function createGoogleDriveMetadataApi({
       });
     } catch (error) {
       // Keep provider text out of post-write diagnostics while preserving the transport category.
-      if (error?.name === "TimeoutError") throw new Error("DRIVE_METADATA_TIMEOUT");
+      // Only this request's own timeout is transient; the caller's abort never is.
+      if (error?.name === "TimeoutError") {
+        if (signal?.aborted) throw new Error("DRIVE_METADATA_TIMEOUT");
+        throw new TransientReadError("DRIVE_METADATA_TIMEOUT");
+      }
       if (error?.name === "AbortError" || signal?.aborted) throw new Error("DRIVE_METADATA_ABORTED");
       if (subrequestLimit(error)) throw new Error("DRIVE_METADATA_SUBREQUEST_LIMIT");
-      throw new Error("DRIVE_METADATA_REQUEST_FAILED");
+      throw new TransientReadError("DRIVE_METADATA_REQUEST_FAILED");
     }
     signal?.throwIfAborted();
-    if (!response.ok) throw new Error("DRIVE_METADATA_UNAVAILABLE");
+    if (!response.ok) {
+      // An exact-ID 404 is an observation, never namespace absence proof.
+      // Only the explicitly opted-in semantic target read may return it.
+      if (allowMissing && response.status === 404) return null;
+      if (response.status === 429 || response.status >= 500 || (response.status === 403 && await rateLimited(response))) {
+        throw new TransientReadError("DRIVE_METADATA_UNAVAILABLE");
+      }
+      throw new Error("DRIVE_METADATA_UNAVAILABLE");
+    }
     try {
       return await response.json();
     } catch (error) {
@@ -79,15 +147,19 @@ export function createGoogleDriveMetadataApi({
     }
   }
 
-  async function getFile(id, {signal} = {}) {
+  /** @param {string} id @param {{signal?: AbortSignal, allow_missing?: boolean}} [options] */
+  async function getFile(id, {signal, allow_missing: allowMissing = false} = {}) {
+    if (typeof allowMissing !== "boolean") throw new TypeError("allow_missing must be boolean.");
     if (typeof id !== "string" || !/^[A-Za-z0-9_-]+$/.test(id)) {
       throw new TypeError("Invalid Drive file ID.");
     }
     const url = new URL(`${DRIVE_API}/${encodeURIComponent(id)}`);
     url.searchParams.set("fields", fields);
+    if (registrationDetails) url.searchParams.set("includePermissionsForView", "published");
     url.searchParams.set("supportsAllDrives", "true");
     signal?.throwIfAborted();
-    const result = await read(url.href, await credential(false), signal);
+    const result = await read(url.href, await credential(false), signal, allowMissing);
+    if (allowMissing && result === null) return null;
     if (!result || result.id !== id) throw new Error("DRIVE_METADATA_MISMATCH");
     return result;
   }
@@ -120,6 +192,22 @@ export function createGoogleDriveMetadataApi({
     const result = await read(url.href, await credential(false), signal);
     if (!result || result.id !== id) throw new Error("DRIVE_METADATA_MISMATCH");
     return { id: result.id, permissions: result.permissions };
+  }
+
+  // Version and every permission from one response (storage step 2 access
+  // digest backfill): the digest is stored only when this version equals the
+  // registered one, so both must describe the same state of the folder.
+  async function getVersionedAccess(id, {signal} = {}) {
+    if (typeof id !== "string" || !/^[A-Za-z0-9_-]+$/.test(id)) {
+      throw new TypeError("Invalid Drive file ID.");
+    }
+    const url = new URL(`${DRIVE_API}/${encodeURIComponent(id)}`);
+    url.searchParams.set("fields", "id,version,permissions(id,type,role,domain,allowFileDiscovery,expirationTime,deleted)");
+    url.searchParams.set("supportsAllDrives", "true");
+    signal?.throwIfAborted();
+    const result = await read(url.href, await credential(false), signal);
+    if (!result || result.id !== id) throw new Error("DRIVE_METADATA_MISMATCH");
+    return { id: result.id, version: result.version, permissions: result.permissions };
   }
 
   // Ownership and trash capabilities of one file (P5 trash/untrash, §3.4 item 6).
@@ -171,6 +259,8 @@ export function createGoogleDriveMetadataApi({
 
   // The bytes of one revision, at most maxBytes (P4 revert). Read-only.
   async function downloadRevision(fileId, revisionId, maxBytes, {signal} = {}) {
+    // A download above 1 MiB (a binary revert, up to 5 MiB) gets a longer window than a metadata read.
+    const downloadTimeout = maxBytes > 1024 * 1024 ? Math.max(timeoutMs, 60_000) : timeoutMs;
     if (typeof fileId !== "string" || !/^[A-Za-z0-9_-]+$/.test(fileId) ||
       typeof revisionId !== "string" || !/^[A-Za-z0-9_-]{1,200}$/.test(revisionId) ||
       !Number.isInteger(maxBytes) || maxBytes < 1 || maxBytes > 10 * 1024 * 1024) throw new TypeError("Invalid Drive revision download.");
@@ -180,7 +270,7 @@ export function createGoogleDriveMetadataApi({
     let response;
     try {
       response = await fetchImpl(url.href, { method: "GET", headers: { authorization: `Bearer ${token}`, "cache-control": "no-store" },
-        cache: "no-store", redirect: "error", signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs) });
+        cache: "no-store", redirect: "error", signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(downloadTimeout)]) : AbortSignal.timeout(downloadTimeout) });
     } catch (error) {
       if (error?.name === "TimeoutError") throw new Error("DRIVE_METADATA_TIMEOUT");
       if (subrequestLimit(error)) throw new Error("DRIVE_METADATA_SUBREQUEST_LIMIT");
@@ -250,12 +340,15 @@ export function createGoogleDriveMetadataApi({
       const url = new URL(DRIVE_API);
       url.searchParams.set("q", q);
       url.searchParams.set("fields", `nextPageToken,incompleteSearch,files(${withAppAuthorization ? scanFields : fields})`);
+      if (registrationDetails) url.searchParams.set("includePermissionsForView", "published");
       url.searchParams.set("pageSize", "1000");
       url.searchParams.set("supportsAllDrives", "true");
       url.searchParams.set("includeItemsFromAllDrives", "true");
       if (pageToken) url.searchParams.set("pageToken", pageToken);
       const result = await read(url.href, token, signal);
-      if (!Array.isArray(result?.files) || result.incompleteSearch === true) {
+      if (!Array.isArray(result?.files) || result.incompleteSearch === true || registrationDetails &&
+          ((result.incompleteSearch !== undefined && typeof result.incompleteSearch !== "boolean") ||
+           (result.nextPageToken !== undefined && (typeof result.nextPageToken !== "string" || !result.nextPageToken)))) {
         throw new Error("DRIVE_LIST_INVALID");
       }
       matches.push(...result.files);
@@ -283,11 +376,14 @@ export function createGoogleDriveMetadataApi({
     url.searchParams.set("supportsAllDrives", "true");
     url.searchParams.set("includeItemsFromAllDrives", "true");
     const result = await read(url.href, token, signal);
-    if (!Array.isArray(result?.files) || result.incompleteSearch === true) throw new Error("DRIVE_LIST_INVALID");
+    if (!Array.isArray(result?.files) || result.incompleteSearch === true || registrationDetails &&
+        ((result.incompleteSearch !== undefined && typeof result.incompleteSearch !== "boolean") ||
+         (result.nextPageToken !== undefined && (typeof result.nextPageToken !== "string" || !result.nextPageToken))))
+      throw new Error("DRIVE_LIST_INVALID");
     return result.files.length > 0 || (typeof result.nextPageToken === "string" && result.nextPageToken.length > 0);
   }
 
-  return Object.freeze({ getFile, getSharing, getAccess, getOwnership, getAppAuthorization, hasChildren, getRevision, countKeptRevisions, downloadRevision, listChildren: (input, {signal} = {}) => list(input, false, signal),
+  return Object.freeze({ getFile, getSharing, getAccess, getVersionedAccess, getOwnership, getAppAuthorization, hasChildren, getRevision, countKeptRevisions, downloadRevision, listChildren: (input, {signal} = {}) => list(input, false, signal),
     listFolder: (parentId, {signal, app_authorized: appAuthorized = false} = {}) => {
       if (typeof appAuthorized !== "boolean") throw new TypeError("app_authorized must be boolean.");
       return list({ parent_id: parentId }, true, signal, appAuthorized);

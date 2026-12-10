@@ -1,37 +1,31 @@
+import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import EmbeddedPostgres from "embedded-postgres";
+import { newCluster } from "./pg-cluster-fixture.mjs";
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { CLOSEOUT_MIGRATION, assertGatewayCloseoutBoundary, snapshotCallerCatalog, setWorkerGatewayCaller, workerGatewayRpc, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString("hex");
 
-async function freePort() {
-  const listener = net.createServer();
-  await new Promise((resolve) => listener.listen(0, "127.0.0.1", resolve));
-  const port = listener.address().port;
-  await new Promise((resolve) => listener.close(resolve));
-  return port;
-}
 
 test("terminal restore binds explicit intent to the exact closeout Receipt", { timeout: 180000 }, async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "clued-v2-restore-"));
-  const server = new EmbeddedPostgres({
+  const server = newCluster({
     databaseDir: directory, user: "postgres", password: hash(),
-    port: await freePort(), persistent: false,
-    postgresFlags: ["-c", "io_method=sync"],
+    persistent: false,
+    initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
   });
   const clients = [];
   try {
-    await server.initialise();
-    await server.start();
+    await startCluster(server);
     const admin = server.getPgClient();
     clients.push(admin);
     await admin.connect();
@@ -54,6 +48,7 @@ test("terminal restore binds explicit intent to the exact closeout Receipt", { t
         throw new Error(`Migration ${name}: ${error.message}`, { cause: error });
       }
     }
+    await allowRawTestBindings(admin);
 
     const userId = uuid();
     const tokenHash = hash();
@@ -68,9 +63,10 @@ test("terminal restore binds explicit intent to the exact closeout Receipt", { t
     clients.push(anon);
     await anon.connect();
     await anon.query("set role anon");
-    const rpc = async (input) =>
-      (await anon.query("select public.clued_record_mutate($1,$2) value",
-        [tokenHash, input])).rows[0].value;
+    // Worker transport is distinct from anonymous CI doors and permission-denial probes.
+    const workerCaller=server.getPgClient();clients.push(workerCaller);await workerCaller.connect();
+    await setWorkerGatewayCaller(workerCaller);
+    const rpc = input => workerGatewayRpc(workerCaller,'clued_record_mutate',tokenHash,input);
     const base = {
       record_type: "task", record_schema_version: 1, scope: "global",
       authority: "user_explicit", user_confirmed: true,
@@ -157,7 +153,7 @@ test("terminal restore binds explicit intent to the exact closeout Receipt", { t
     const connections = [];
     for (let i = 0; i < 3; i++) {
       const client = server.getPgClient(); clients.push(client);
-      await client.connect(); await client.query('set role anon');
+      await client.connect(); await setWorkerGatewayCaller(client);
       await client.query('begin'); connections.push(client);
     }
     const [a, c, b] = connections;
@@ -220,9 +216,15 @@ test("terminal restore binds explicit intent to the exact closeout Receipt", { t
     await admin.query('update auth.users set banned_until=null,deleted_at=now() where id=$1', [userId]);
     await assert.rejects(ownerWrite, /account/);
     assert.equal(await countReceipts(), receiptCount);
+    // The entire current chain was applied above; reapply the real closeout and compare catalog metadata.
+    await assertGatewayCloseoutBoundary(admin);
+    const closedCatalog=await snapshotCallerCatalog(admin);
+    await replayGatewayCloseout(admin, await fs.readFile(path.join(root,'supabase/migrations',CLOSEOUT_MIGRATION),'utf8'));
+    await assertGatewayCloseoutBoundary(admin);
+    assert.deepEqual(await snapshotCallerCatalog(admin),closedCatalog,'actual G6 replay preserves definitions and ACL');
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
-    await server.stop().catch(() => {});
-    await fs.rm(directory, { recursive: true, force: true });
+    await stopCluster(server);
+    await removeTestDirectory(directory);
   }
 });

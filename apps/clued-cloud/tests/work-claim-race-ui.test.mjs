@@ -37,6 +37,8 @@ function fixture(compiled, { search = '' } = {}) {
     if (name.endsWith('/supabase-browser')) return { supabase };
     if (name.endsWith('.css')) return {};
     if (name === 'next/link') return { __esModule: true, default: 'a' };
+    // Grants navigation only; automatic approval behavior has its own tests.
+    if (name === './AutoApprovalSwitch') return { __esModule: true, default: 'auto-approval-switch', isAutoApprovalState: () => false };
     throw Error(name);
   }, Error, URLSearchParams, Date, Number, String, Array,
   window: { location: { search } },
@@ -69,7 +71,7 @@ function fill(f) { f.type('份数', ' 3 '); f.type('共享资源', '  apps/site/
 
 test('signed-out page makes no calls and offers sign-in', t => {
   const f = fixture(RACE); t.after(() => f.unmount()); f.emit('INITIAL_SESSION', null);
-  assert.equal(f.calls.length, 0); assert.ok(f.text().includes('登录 Clued'));
+  assert.equal(f.calls.length, 0); assert.ok(f.text().includes('登录 BeamingFace'));
 });
 
 test('a link fills the Task; preview then confirm call the two Native RPCs with the exact inputs', async t => {

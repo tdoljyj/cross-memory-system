@@ -1,15 +1,17 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { createResourceCenterOnlineToolHost } from "./resource-center-online-tool-host.mjs";
+import { resourceCenterReservationFailure, sanitizeReservationDiagnostic } from "./resource-center-write-client.mjs";
 import { createGoogleDriveMetadataApi } from "./resource-center-google-drive-metadata.mjs";
 import { scopeProfile, scopeProfileCovers } from "./resource-center-google-scopes.mjs";
-import { createGoogleDriveProviderIdentityResolver } from "./resource-center-google-drive-identity.mjs";
+import { createGoogleDriveSemanticAttempt, observeGoogleDriveSemanticAttempt } from "./resource-center-google-drive-semantic-recovery.mjs";
+import { createGoogleDriveProviderIdentityResolver, ancestorMatchShape } from "./resource-center-google-drive-identity.mjs";
 import { createGoogleDriveBoundaryScanner } from "./resource-center-google-drive-boundary.mjs";
 import { createGoogleDriveNativeCreateEffect, contentRefShape, contentSourceShape } from "./resource-center-google-drive-create-effect.mjs";
 import { createGoogleDriveCreatePostconditionVerifier } from "./resource-center-google-drive-postcondition.mjs";
 import { createGoogleDriveNativeModifyEffect, modifyShape } from "./resource-center-google-drive-modify-effect.mjs";
 import { createGoogleDriveModifyPostconditionVerifier } from "./resource-center-google-drive-modify-postcondition.mjs";
-import { createGoogleDriveNativeReplaceEffect, replaceShape, sha256Hex, md5Hex } from "./resource-center-google-drive-replace-effect.mjs";
+import { createGoogleDriveNativeReplaceEffect, replaceShape, sha256Hex, md5Hex, BINARY_REPLACE_MAX_BYTES } from "./resource-center-google-drive-replace-effect.mjs";
 import { createGoogleDriveReplacePostconditionVerifier } from "./resource-center-google-drive-replace-postcondition.mjs";
 import { createGoogleDriveNativeDestructiveEffect, destructiveShape, destructiveOwnershipAllowed,
   DESTRUCTIVE_PROOF_CONTRACTS } from "./resource-center-google-drive-destructive-effect.mjs";
@@ -39,7 +41,9 @@ const reasonCode = /^[A-Z][A-Z0-9_]{2,63}$/;
 const findingReason = /^[a-z][a-z0-9_]{2,63}$/;
 export function cloudDispatchOutcome(result) {
   const status = result?.status==="deny" ? "denied" : "attention_required";
-  const code = result?.error_code;
+  const diagnostic = ["DURABLE_WRITE_PREPARATION_FAILED", "DURABLE_WRITE_RESERVATION_FAILED"].includes(result?.error_code)
+    ? sanitizeReservationDiagnostic(result.reservation_diagnostic) : null;
+  const code = diagnostic?.reason_code ?? result?.error_code;
   if (typeof code!=="string" || !reasonCode.test(code)) return {status};
   const findings = status==="denied" && Array.isArray(result.findings) ? result.findings
     .filter(f=>typeof f?.path==="string" && f.path.length>0 && !f.path.includes("\u0000") &&
@@ -80,10 +84,14 @@ const authorityDenialReasons = new Set([
   "root_version_mismatch", "root_unregistered", "root_path_not_current", "operation_shape_invalid",
   "root_sharing_changed", "root_sharing_unavailable", "parent_sharing_changed", "parent_sharing_unavailable",
   "source_mismatch", "destination_outside_root", "parent_version_mismatch", "parent_unregistered",
-  "parent_path_not_current", "destination_mismatch", "destination_exists", "artifact_decision_not_current",
+  "parent_path_not_current", "destination_mismatch", "destination_version_mismatch", "destination_exists", "artifact_decision_not_current",
   "delete_authority_required", "restore_name_conflict", "directory_not_empty", "track_forbidden",
   "destination_inside_source", "sharing_differs", "subtree_too_large", "already_registered", "governance_forbidden",
   "internal_error",
+  // Storage step 3: ancestors matched by identity and digest.
+  "ancestors_invalid", "ancestor_set_mismatch", "ancestor_identity_mismatch",
+  ...["root", "parent", "ancestor"].flatMap(prefix => ["access_changed", "access_unavailable", "match_changed",
+    "sharing_changed", "sharing_unavailable", "version_mismatch"].map(reason => `${prefix}_${reason}`)),
 ]);
 const logAuthorityFailure = (phase,stage,errorCode,reason) => {
   // Emit only fixed labels. In particular, never serialize an exception, RPC response or provider identity.
@@ -130,15 +138,17 @@ const logPostWriteFailure = (stage,error) => {
  * load_staged_content, when supplied, opens a binary create job's staged object (StorageNormalUse
  * §6.2) as a bounded-memory source {size, sha256, verify(), stream()}; the executor runs verify()
  * (full decrypt + sha256) before any reservation. Without it binary jobs are refused.
- * @param {{load_job: Function, rpc: Function, get_credential: Function, drive_fetch?: typeof fetch, clock?: () => number, verified_result_mode?: boolean, metadata_batch?: Function, load_staged_content?: Function}} config
+ * @param {{load_job: Function, rpc: Function, get_credential: Function, drive_fetch?: typeof fetch, clock?: () => number, verified_result_mode?: boolean, metadata_batch?: Function, load_staged_content?: Function, semantic_recovery_client_id?: string}} config
  */
 export function createResourceCenterCloudExecutor({load_job:loadJob,rpc,get_credential:getCredential,
   drive_fetch:driveFetch=globalThis.fetch,clock=Date.now,verified_result_mode:verifiedResultMode=false,
-  metadata_batch:metadataBatch,load_staged_content:loadStagedContent}={}){
+  metadata_batch:metadataBatch,load_staged_content:loadStagedContent,semantic_recovery_client_id:semanticClient}={}){
   if([loadJob,rpc,getCredential,driveFetch,clock].some(fn=>typeof fn!=="function") ||
     (metadataBatch!==undefined && typeof metadataBatch!=="function") ||
     (loadStagedContent!==undefined && typeof loadStagedContent!=="function") ||
-    typeof verifiedResultMode!=="boolean") throw new TypeError("Private server dependencies required.");
+    typeof verifiedResultMode!=="boolean" ||
+    (semanticClient!==undefined && (!verifiedResultMode || !/^[A-Za-z0-9._-]{1,255}$/.test(semanticClient))))
+      throw new TypeError("Private server dependencies required.");
   const seen=new Set();
   return Object.freeze({async run(reference){
     if(!reference || Object.keys(reference).sort().join(",")!=="connection_id,job_id" ||
@@ -180,7 +190,10 @@ export function createResourceCenterCloudExecutor({load_job:loadJob,rpc,get_cred
         // not a file Clued registered: the Agent adopts it first.
         if(descriptor.revision_releases===null) fail("CLOUD_REPLACE_TARGET_UNREGISTERED");
         if(!verifiedResultMode || !replaceShape(mutation) || mutation.target_kind!=="file" ||
-          Object.keys(mutation).some(k=>!["operation","destination_path","target_kind","destination_file_version","content","restore_job_id"].includes(k)) ||
+          Object.keys(mutation).some(k=>!["operation","destination_path","target_kind","destination_file_version","content","restore_job_id","content_ref"].includes(k)) ||
+          // A binary replace (Decision 06aba6c5) carries the staged object exactly as a binary create does.
+          (mutation.content_ref!==undefined && (!loadStagedContent || !contentRefShape(mutation.content_ref) ||
+            descriptor.staging?.staging_id!==mutation.content_ref.staging_id)) ||
           !Array.isArray(descriptor.revision_releases) || descriptor.revision_releases.length>200 || !descriptor.revision_releases.every(revisionIdOk) ||
           (mutation.restore_job_id===undefined ? descriptor.restore!=null :
             (!descriptor.restore || !revisionIdOk(descriptor.restore.revision_id) ||
@@ -226,11 +239,22 @@ export function createResourceCenterCloudExecutor({load_job:loadJob,rpc,get_cred
           !Number.isFinite(c.expires_at_ms)||c.expires_at_ms-clock()<=60000) fail();
         return c;
       };
-      const metadata=createGoogleDriveMetadataApi({get_credential:credential,fetch:driveFetch});
+      // Storage step 3: in the verified-result mode a database that describes
+      // the ancestors (load's ancestor_match) has them matched by identity
+      // and digest; otherwise the identity is the legacy one.
+      let ancestorMatch;
+      // Adopt and a directory move keep their legacy identity (§4.2).
+      if(verifiedResultMode && !subtree && !adopt && descriptor.ancestor_match!==undefined){
+        ancestorMatch=ancestorMatchShape(descriptor.ancestor_match,profile.managed_root);
+        if(ancestorMatch===null) fail("CLOUD_DESCRIPTOR_INVALID");
+      }
+      const semanticEnabled=semanticClient!==undefined && !subtree && !adopt;
+      const metadata=createGoogleDriveMetadataApi({get_credential:credential,fetch:driveFetch,semantic_details:semanticEnabled});
       const resolveProvider=createGoogleDriveProviderIdentityResolver({managed_root:profile.managed_root,root_folder_id:descriptor.root_folder_id,
         root_parent_id:descriptor.root_parent_id,get_file:metadata.getFile,list_children:metadata.listChildren,
         get_sharing:metadata.getSharing,
-        ...(subtree ? {get_access:metadata.getAccess} : {}),
+        ...(subtree || ancestorMatch ? {get_access:metadata.getAccess} : {}),
+        ...(ancestorMatch ? {ancestor_match:ancestorMatch} : {}),
         ...(mutation.operation==="restore" ? {restore_source_id:descriptor.untrash_source.provider_file_id} : {})});
       let batched={};
       if(metadataBatch){
@@ -282,6 +306,7 @@ export function createResourceCenterCloudExecutor({load_job:loadJob,rpc,get_cred
           if(result?.status==="denied"){
             logAuthorityFailure(phase,"canonical_result","AUTHORITY_RPC_DENIED",result.reason);
             if(phase==="initial" && result.reason==="parent_unregistered") authorityRefusal="PARENT_UNREGISTERED";
+            if(phase==="initial" && result.reason==="destination_version_mismatch") authorityRefusal="ARTIFACT_VERSION_MISMATCH";
           }
           else logAuthorityFailure(phase,"canonical_result","AUTHORITY_RESPONSE_INVALID");
           fail();
@@ -310,27 +335,48 @@ export function createResourceCenterCloudExecutor({load_job:loadJob,rpc,get_cred
           logAuthorityFailure(phase,"provider_identity","REVISION_KEEP_LIMIT");
           fail();
         }
-        // The level covers text files whose kept content can be reverted:
-        // a text type, at most 1 MiB, with a sha256 to check a restore by.
+        // The level covers files whose kept content can be reverted, with a
+        // sha256 to check a restore by: new text replaces a text type of at
+        // most 1 MiB; a staged binary file replaces a file of its own type of
+        // at most 5 MiB (Decision 06aba6c5); a revert restores either kind.
         if(replace && phase==="initial"){
           const target=await metadata.getFile(request.provider_identity.destination_file_id);
-          if(!/^(text\/[a-z0-9.+-]+|application\/(json|xml))$/.test(target?.mimeType??"") ||
-            !/^[0-9a-f]{64}$/.test(target.sha256Checksum??"") || !/^(0|[1-9]\d{0,19})$/.test(target.size??"") ||
-            Number(target.size)>1024*1024){
+          const type=target?.mimeType??"", textType=/^(text\/[a-z0-9.+-]+|application\/(json|xml))$/.test(type);
+          const typeOk=input.content!==undefined ? textType
+            : input.content_ref!==undefined ? type===input.content_ref.mime_type
+            : !!type && !type.startsWith("application/vnd.google-apps.");
+          if(!typeOk || !/^[0-9a-f]{64}$/.test(target.sha256Checksum??"") || !/^(0|[1-9]\d{0,19})$/.test(target.size??"") ||
+            Number(target.size)>(input.content!==undefined ? 1024*1024 : BINARY_REPLACE_MAX_BYTES)){
             logAuthorityFailure(phase,"provider_identity","REPLACE_TARGET_UNSUPPORTED");
             fail();
           }
         }
         return Object.freeze({...result.authority,workspace_version:"provider+canonical:"+hash([result.authority.workspace_version,request.provider_identity])});
       };
-      let startedProvider=null, saved=null, scopeRefusal=null;
-      const effectConfig={trusted_profile:profile,get_credential:credential,resolve_provider_identity:resolveProvider,
+      let startedProvider=null, saved=null, scopeRefusal=null, semanticRecovery=null, semanticProviderAttempt=null;
+      const effectConfig={trusted_profile:profile,get_credential:credential,resolve_provider_identity:resolveProvider,intent_marker:semanticEnabled,
         fetch:driveFetch,clock,consume_started_provider:binding=>{
           const current=startedProvider;startedProvider=null;
           return current?.request_sha256===binding.request_sha256?current:null;
         },persist_provider_attempt:async attempt=>{
-          const result=await invoke({action:"provider_attempt",attempt});
+          let semanticPacket;
+          if(semanticEnabled){
+            const current=await metadata.getFile(attempt.provider_file_id,{allow_missing:mutation.operation==="create"});
+            if(mutation.operation==="create" ? current!==null
+              : !current || current.version!==(attempt.source_file_version??attempt.destination_file_version))
+              fail("CLOUD_SEMANTIC_BEFORE_CHANGED");
+            semanticPacket={evidence:createGoogleDriveSemanticAttempt({oauth_client_id:semanticClient,mutation,attempt,file:current}),
+              observed_file_version:current?.version??null};
+          }
+          const result=await invoke({action:"provider_attempt",attempt,...(semanticPacket?{semantic_attempt:semanticPacket}:{})});
           if(result?.status!=="committed" || result.attempt_recorded!==true || !uuid(result.receipt_id) || !isDeepStrictEqual(result.attempt,attempt)) fail();
+          if(semanticPacket){
+            const semantic=result.semantic_recovery;
+            if(!semantic || !uuid(semantic.receipt_id) || semantic.receipt_id!==result.semantic_attempt_receipt_id ||
+              !Number.isSafeInteger(semantic.no_effect_after_ms) || !isDeepStrictEqual(semantic.evidence,semanticPacket.evidence))
+                fail("CLOUD_SEMANTIC_ATTEMPT_UNCONFIRMED");
+            semanticRecovery=structuredClone(semantic);semanticProviderAttempt=structuredClone(attempt);
+          }
         }};
       // The replacement bytes are fixed before any reservation: the new text,
       // or a restored revision read back and checked against its pin.
@@ -355,9 +401,20 @@ export function createResourceCenterCloudExecutor({load_job:loadJob,rpc,get_cred
       }
       let replacement=null;
       if(replace && mutation.content!==undefined) replacement=new Uint8Array(Buffer.from(mutation.content,"utf8"));
+      else if(replace && binary){
+        // A binary replace is one media upload: the verified staged object, read
+        // into memory (at most 5 MiB) and checked again against its reference.
+        try{
+          replacement=new Uint8Array(await new Response(staged.stream()).arrayBuffer());
+          if(replacement.byteLength!==mutation.content_ref.size || sha256Hex(replacement)!==mutation.content_ref.sha256) throw new Error("mismatch");
+        }catch{
+          logDiagnostic("deny","STORAGE_CONTENT_STAGING_MISMATCH");
+          return {status:"deny",error_code:"STORAGE_CONTENT_STAGING_MISMATCH",side_effects:0,execution_permitted:false};
+        }
+      }
       else if(replace){
         const restore=descriptor.restore;
-        replacement=await metadata.downloadRevision(restore.provider_file_id,restore.revision_id,1024*1024);
+        replacement=await metadata.downloadRevision(restore.provider_file_id,restore.revision_id,BINARY_REPLACE_MAX_BYTES);
         if(String(replacement.byteLength)!==restore.size || (restore.sha256!=null && sha256Hex(replacement)!==restore.sha256) ||
           (restore.md5!=null && md5Hex(replacement)!==restore.md5)) fail();
       }
@@ -375,14 +432,14 @@ export function createResourceCenterCloudExecutor({load_job:loadJob,rpc,get_cred
         root_parent_id:descriptor.root_parent_id,get_file:metadata.getFile,list_children:metadata.listChildren,
         include_verified_proof:verifiedResultMode,clock};
       const verify=adopt ? createGoogleDriveAdoptPostconditionVerifier({...verifierConfig,get_ownership:metadata.getOwnership,
-          get_sharing:metadata.getSharing})
+          get_sharing:metadata.getSharing,get_access:metadata.getAccess})
         : subtree ? createGoogleDriveDirectoryMovePostconditionVerifier({...verifierConfig,get_sharing:metadata.getSharing,
           get_access:metadata.getAccess,...(batched.get_files ? {get_files:batched.get_files} : {})})
         : destructive ? createGoogleDriveDestructivePostconditionVerifier({...verifierConfig,has_children:metadata.hasChildren})
         : replace ? createGoogleDriveReplacePostconditionVerifier({...verifierConfig,get_revision:metadata.getRevision})
         : modify ? createGoogleDriveModifyPostconditionVerifier(verifierConfig)
         : createGoogleDriveCreatePostconditionVerifier({...verifierConfig,require_effect_provider_id:true,
-          get_sharing:metadata.getSharing});
+          get_sharing:metadata.getSharing,get_access:metadata.getVersionedAccess});
       const proofContract=adopt ? "clued.storage-adopt-verified/1"
         : subtree ? "clued.storage-directory-move-verified/1"
         : destructive ? DESTRUCTIVE_PROOF_CONTRACTS[mutation.operation]
@@ -392,6 +449,8 @@ export function createResourceCenterCloudExecutor({load_job:loadJob,rpc,get_cred
       const host=createResourceCenterOnlineToolHost({trusted_profile:profile,resolve_artifact_online:resolveAuthority,
         mutation_effect:effect,scan_boundary:scan,clock,qualified_operations:modify||replace||destructive||subtree||adopt?[mutation.operation]:["create"],
         prepare_write:async({mutation:input,binding})=>{
+          let stage="provider_identity";
+          try {
           const request=await authorityRequest(input);
           // P7: without the full credential Drive refuses writes to an item this
           // app did not create or open. Changing one that Drive reports as such
@@ -409,9 +468,11 @@ export function createResourceCenterCloudExecutor({load_job:loadJob,rpc,get_cred
               fail("SCOPE_UPGRADE_REQUIRED");
             }
           }
+          stage="begin_rpc";
           const result=await invoke({action:"begin",prepare:{action:"prepare",request_key:"account-job:"+ref.job_id,
             idempotency_key:"account-job:"+ref.job_id+":prepare",request_sha256:binding.request_sha256,
             exact_request:{mutation:input,binding},authority_request:request}});
+          stage="begin_result";
           if(result?.status!=="committed" || result.state!=="started" || result.execution_permitted!==true || !uuid(result.intent_id) ||
             result.job_id!==ref.job_id || result.job_request_digest!==descriptor.request_digest || result.request_sha256!==binding.request_sha256 ||
             !Number.isSafeInteger(result.version)) fail();
@@ -420,6 +481,7 @@ export function createResourceCenterCloudExecutor({load_job:loadJob,rpc,get_cred
             // P6: the descendants to re-read, chosen by the durable start under its locks.
             ...(subtree ? {subtree_sample:result.subtree_sample,subtree_registry:result.subtree_registry} : {})};
           return {status:"started",execution_permitted:true,intent_id:result.intent_id,request_sha256:result.request_sha256};
+          } catch(error) { throw resourceCenterReservationFailure(stage,error); }
         },commit_post_write:async({mutation:input,binding,reservation,effect_result:result})=>{
           let stage="reservation";
           try{
@@ -435,7 +497,17 @@ export function createResourceCenterCloudExecutor({load_job:loadJob,rpc,get_cred
               stage="proof";
               if(proof?.contract!==proofContract) fail();
               stage="verified_record_rpc";
-              const recorded=await invoke({action:"verified_record",finish,proof});
+              let semanticObservation;
+              if(semanticRecovery){
+                const observed=await observeGoogleDriveSemanticAttempt({semantic:semanticRecovery,oauth_client_id:semanticClient,
+                  mutation:input,provider_attempt:semanticProviderAttempt,provider_before:saved.provider,profile,
+                  root_folder_id:descriptor.root_folder_id,root_parent_id:descriptor.root_parent_id,
+                  get_file:metadata.getFile,list_children:metadata.listChildren,clock});
+                if(observed.outcome!=="after" || observed.proof.second.provider_file_version!==proof.provider_file_version)
+                  fail("CLOUD_SEMANTIC_AFTER_UNCONFIRMED");
+                semanticObservation=observed.proof;
+              }
+              const recorded=await invoke({action:"verified_record",finish,proof,...(semanticObservation?{semantic_observation:semanticObservation}:{})});
               stage="verified_record_result";
               if(recorded?.status!=="verified" || recorded.intent_id!==reservation.intent_id ||
                 !uuid(recorded.verified_receipt_id) || !/^[0-9a-f]{64}$/.test(recorded.verified_digest??"") ||
@@ -553,12 +625,16 @@ export function createResourceCenterCloudExecutor({load_job:loadJob,rpc,get_cred
       }
       if(result.status==="unreconciled" || result.status==="deny") {
         // Keep the original journal fenced, but leave a stable diagnostic.
+        const diagnostic=sanitizeReservationDiagnostic(result.reservation_diagnostic);
+        if(diagnostic) console.warn(JSON.stringify({event:"storage_cloud_prepare_failed",...diagnostic}));
         logDiagnostic(result.status,result.error_code);
       }
       // Keep the internal admission, binding and provider result out of the
       // public job result. Recovery reads the original durable service state.
       return result.status==="committed" ? {status:"committed",job_id:ref.job_id,receipt_id:result.canonical_receipt_id,execution_permitted:false} :
-        {status:result.status,error_code:result.error_code,side_effects:result.side_effects,execution_permitted:false};
+        {status:result.status,error_code:result.error_code,side_effects:result.side_effects,execution_permitted:false,
+          ...(sanitizeReservationDiagnostic(result.reservation_diagnostic) ?
+            {reservation_diagnostic:sanitizeReservationDiagnostic(result.reservation_diagnostic)} : {})};
     }catch(error){
       const code=unavailableCode(error);
       logDiagnostic("unavailable",code);

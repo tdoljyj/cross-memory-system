@@ -1,9 +1,10 @@
 import { createStorageCredentialVault, type StorageCredentialContext, type StorageCredentialEnvelope } from "./storage-credential-vault";
 import { createStorageFetch } from "./storage-fetch";
+import { googleDriveAccessDigest } from "../../../kernel/host/resource-center-google-drive-sharing.mjs";
 import { bytesToBase64Url } from "./storage-base64";
-import { isStorageScopeProfile, scopeProfile, scopeString, type StorageScopeProfile } from "./storage-google-scopes";
+import { isStorageScopeProfile, scopeProfile, scopeProfileCovers, scopeString, type StorageScopeProfile } from "./storage-google-scopes";
 import { StorageGoogleConnectionError } from "./storage-google-oauth";
-import { ONBOARD_DISCLOSURE_VERSION, onboardChoiceValid, renderOnboardDisclosure, type OnboardChoice } from "./storage-onboard-disclosure";
+import { ONBOARD_DISCLOSURE_VERSION, ONBOARD_LEGACY_DISCLOSURE_VERSION, onboardChoiceValid, renderOnboardDisclosure, type OnboardChoice } from "./storage-onboard-disclosure";
 
 /** StorageNormalUse.v0.1 N0 (§8.1): self-service onboarding, Worker side.
  *
@@ -31,6 +32,7 @@ const id = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const fileId = /^[A-Za-z0-9_-]{1,160}$/;
 const FOLDER = "application/vnd.google-apps.folder";
 const DRIVE = "https://www.googleapis.com/drive/v3/files";
+const PERMISSIONS = "permissions(id,type,role,domain,allowFileDiscovery,expirationTime,deleted)";
 const MAX_DEPTH = 32;
 type RecordValue = Record<string, unknown>;
 
@@ -71,6 +73,7 @@ export type OnboardResult = {
   status: "completed"; purpose: "onboard"; receipt_id: string; onboard_attempt_id: string; connection_id: string;
   provider_scope_profile: StorageScopeProfile; requested_scope_profile: StorageScopeProfile;
   normal_use_enabled: boolean; refresh_enabled: boolean;
+  master_state?: "on" | "off" | "partial";
 };
 type Staged = {
   onboard_attempt_id: string; run_token: string; root: { mode: "new" | "picked"; name: string; folder_id?: string }; tracks: string[];
@@ -80,11 +83,14 @@ type Staged = {
 export function onboardResult(raw: RecordValue): OnboardResult {
   if (raw.status !== "completed" || raw.purpose !== "onboard" || !id.test(String(raw.receipt_id)) || !id.test(String(raw.onboard_attempt_id)) ||
     !id.test(String(raw.connection_id)) || !isStorageScopeProfile(raw.provider_scope_profile) || !isStorageScopeProfile(raw.requested_scope_profile) ||
-    typeof raw.normal_use_enabled !== "boolean" || typeof raw.refresh_enabled !== "boolean") refuse("activation_unconfirmed");
+    typeof raw.normal_use_enabled !== "boolean" || typeof raw.refresh_enabled !== "boolean" ||
+    (raw.master_state !== undefined && !["on", "off", "partial"].includes(String(raw.master_state))) ||
+    (raw.master_state === "on" && raw.provider_scope_profile !== "full")) refuse("activation_unconfirmed");
   return { status: "completed", purpose: "onboard", receipt_id: String(raw.receipt_id), onboard_attempt_id: String(raw.onboard_attempt_id),
     connection_id: String(raw.connection_id), provider_scope_profile: raw.provider_scope_profile as StorageScopeProfile,
     requested_scope_profile: raw.requested_scope_profile as StorageScopeProfile, normal_use_enabled: raw.normal_use_enabled as boolean,
-    refresh_enabled: raw.refresh_enabled as boolean };
+    refresh_enabled: raw.refresh_enabled as boolean,
+    ...(raw.master_state === undefined ? {} : { master_state: raw.master_state as "on" | "off" | "partial" }) };
 }
 function staged(raw: RecordValue): Staged {
   const root = raw.root as RecordValue | undefined;
@@ -141,11 +147,11 @@ export async function createStorageGoogleOnboard(configuration: {
         request(`${DRIVE}/${encodeURIComponent(file)}?fields=${encodeURIComponent(fields)}&supportsAllDrives=false`, { headers }, reason, true),
       list: async (q: string, reason: string) => {
         const result = await request(`${DRIVE}?${new URLSearchParams({ q, spaces: "drive", pageSize: "10", corpora: "user",
-          fields: "files(id,name,mimeType,parents,trashed,version,appProperties)" })}`, { headers }, reason);
+          fields: `files(id,name,mimeType,parents,trashed,version,appProperties,${PERMISSIONS})` })}`, { headers }, reason);
         if (!Array.isArray(result.files)) refuse(reason);
         return result.files as RecordValue[];
       },
-      create: (body: RecordValue) => request(`${DRIVE}?fields=${encodeURIComponent("id,name,mimeType,parents,trashed,version")}`,
+      create: (body: RecordValue) => request(`${DRIVE}?fields=${encodeURIComponent(`id,name,mimeType,parents,trashed,version,${PERMISSIONS}`)}`,
         { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) }, "onboard_effect_unconfirmed"),
     };
   }
@@ -153,7 +159,10 @@ export async function createStorageGoogleOnboard(configuration: {
   const folder = (raw: RecordValue, reason: string) => {
     if (!fileId.test(String(raw.id)) || raw.mimeType !== FOLDER || raw.trashed !== false || !/^[0-9]{1,40}$/.test(String(raw.version)) ||
       !Array.isArray(raw.parents) || raw.parents.length !== 1 || !fileId.test(String(raw.parents[0]))) refuse(reason);
-    return { id: String(raw.id), version: String(raw.version), parents: [String((raw.parents as unknown[])[0])] };
+    // Storage step 2 (Task e2eb07d1): the folder's access digest from the same
+    // read as its version; null when Drive returned no usable permission list.
+    return { id: String(raw.id), version: String(raw.version), parents: [String((raw.parents as unknown[])[0])],
+      access_digest: googleDriveAccessDigest(raw) as string | null };
   };
   // Parent chain up to My Drive (≤ 32 levels): [parent, grandparent, ...].
   async function ancestors(api: Drive, start: string): Promise<string[]> {
@@ -177,7 +186,7 @@ export async function createStorageGoogleOnboard(configuration: {
     try {
       const object = folder(raw, "onboard_effect_unconfirmed");
       const recorded = await rpc({ action: "effect_result", onboard_attempt_id: attempt, run_token, role, provider_file_id: object.id,
-        version: object.version, parents: object.parents, created: true });
+        version: object.version, parents: object.parents, created: true, access_digest: object.access_digest });
       if (recorded.status !== "recorded" || (recorded.effect as RecordValue | undefined)?.provider_file_id !== object.id) refuse("onboard_effect_ambiguous");
       return object;
     } catch (error) {
@@ -194,7 +203,7 @@ export async function createStorageGoogleOnboard(configuration: {
 
   async function run(s: Staged, token: string): Promise<OnboardResult> {
     const api = drive(token), attempt = s.onboard_attempt_id, run_token = s.run_token;
-    let root: { id: string; version: string; parents: string[] };
+    let root: { id: string; version: string; parents: string[]; access_digest: string | null };
     if (s.root.mode === "new") {
       const recorded = s.effects.root as RecordValue | undefined;
       root = await effect(s, "root", await api.list(marker(attempt, "root"), "onboard_effect_unconfirmed"), () => api.create({
@@ -203,7 +212,7 @@ export async function createStorageGoogleOnboard(configuration: {
     } else {
       // m-b: the picked folder, read with the server credential.
       const meta = await api.get(String(s.root.folder_id),
-        "id,name,mimeType,trashed,driveId,ownedByMe,parents,isAppAuthorized,capabilities(canAddChildren),version");
+        `id,name,mimeType,trashed,driveId,ownedByMe,parents,isAppAuthorized,capabilities(canAddChildren),version,${PERMISSIONS}`);
       if (meta.id !== s.root.folder_id || meta.mimeType !== FOLDER) refuse("root_not_folder");
       if (meta.trashed !== false) refuse("root_trashed");
       if (meta.driveId) refuse("root_shared_drive");
@@ -214,7 +223,7 @@ export async function createStorageGoogleOnboard(configuration: {
       if (meta.name !== s.root.name) refuse("root_name_changed");
       root = folder(meta, "root_metadata_unavailable");
       await rpc({ action: "effect_result", onboard_attempt_id: attempt, run_token, role: "root", provider_file_id: root.id, version: root.version,
-        parents: root.parents, created: false });
+        parents: root.parents, created: false, access_digest: root.access_digest });
     }
     // Overlap: the root equals, is inside, or contains an active root of this Google account.
     const chain = await ancestors(api, root.parents[0]);
@@ -263,11 +272,11 @@ export async function createStorageGoogleOnboard(configuration: {
       try {
         if (!id.test(owner) || !input || typeof input !== "object") refuse("onboard_input_invalid");
         const { disclosure_version: version, ...choice } = input;
-        if (version !== ONBOARD_DISCLOSURE_VERSION) refuse("onboard_disclosure_changed");
+        if (version !== ONBOARD_DISCLOSURE_VERSION && version !== ONBOARD_LEGACY_DISCLOSURE_VERSION) refuse("onboard_disclosure_changed");
         if (!onboardChoiceValid(choice)) refuse("onboard_input_invalid");
         if (choice.root.mode === "picked" && !configuration.picker_configured) refuse("picker_unconfigured");
         if (choice.default_refresh && !configuration.refresh_available) refuse("refresh_unavailable");
-        const text = renderOnboardDisclosure(choice);
+        const text = renderOnboardDisclosure(choice, version);
         const attempt = crypto.randomUUID(), oauthAttempt = crypto.randomUUID(), connection = crypto.randomUUID();
         const state = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)));
         const verifier = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)));
@@ -282,7 +291,8 @@ export async function createStorageGoogleOnboard(configuration: {
         } catch (error) { return refuse(known(error) ?? "onboard_unavailable"); }
         if (begun.status !== "begun" || begun.onboard_attempt_id !== attempt || begun.oauth_client_id !== client || begun.redirect_uri !== redirect)
           refuse("onboard_unavailable");
-        const requested: StorageScopeProfile = choice.normal_use ? "normal" : "legacy";
+        const requested: StorageScopeProfile = choice.normal_use
+          ? version === ONBOARD_DISCLOSURE_VERSION ? "full" : "normal" : "legacy";
         if (begun.requested_scope_profile !== requested) refuse("onboard_unavailable");
         const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
         url.search = new URLSearchParams({ client_id: client, redirect_uri: redirect, response_type: "code", scope: scopeString(requested),
@@ -320,7 +330,7 @@ export async function createStorageGoogleOnboard(configuration: {
         // §8.1 step 4: an allowed profile; normal requested may come back legacy (§2.3).
         stage = "scope_mismatch";
         const granted = scopeProfile(tokens.scope);
-        if (granted === null || (granted !== requested && granted !== "legacy")) refuse(stage);
+        if (granted === null || !scopeProfileCovers(requested, granted)) refuse(stage);
         stage = "provider_identity_unconfirmed";
         const about = await request("https://www.googleapis.com/drive/v3/about?fields=user(permissionId,me)",
           { headers: { authorization: "Bearer " + tokens.access_token } }, stage);

@@ -1,16 +1,18 @@
-# Clued continuity and memory contract (v1.6)
+# BeamingFace continuity and memory contract (v1.6)
+
+The current product brand is BeamingFace. Existing Clued/clued protocol, Skill, schema, component, repository and storage identifiers remain compatible; see [the branding maintenance note](docs/maintenance/beamingface-branding.md).
 
 This repository follows `Clued_单一数据源与两级五视图架构方案_v1.6`.
 
 ## Agent contract
 
-Every Agent working in this repository follows [skills/clued/references/agent-contract.md](skills/clued/references/agent-contract.md), the single normative contract for using Clued: start, read order, capture of material outcomes, write discipline, error handling and checkpoint. The Clued service serves the same text at `/clued-agent.md`. This file adds repository rules only; do not restate the contract here.
+Every Agent working in this repository follows [protocol/agent/agent-contract.md](protocol/agent/agent-contract.md), the single normative contract for using BeamingFace: start, read order, capture of material outcomes, write discipline, error handling and checkpoint. The BeamingFace service serves the same text at `/clued-agent.md`. This file adds repository rules only; do not restate the contract here.
 
-In Claude Code, `.claude/settings.json` runs `scripts/hooks/clued_capture_guard.py` as a Stop hook that enforces the contract's §3 and §5 (BUG-20260924-001 L3). It blocks a stop once per finding and state: a material outcome (merged PR, including through `gh api`, push to main, applied migration, deployed edge function), also inside a subagent, with no committed Clued write about it after it, committed Clued writes with no checkpoint after them, a human message since the last committed write that looks like an Owner decision, or an Owner answer to a question (AskUserQuestion, the channel for Owner decisions) with no committed Clued write after it. A rejected, failed or unanswered write settles nothing, an Event (`clued_append_event`, `clued_event_append`) never settles an Owner decision or answer, and a write about an outcome names its PR number or merge commit, migration or function. `CLUED_CAPTURE_GUARD=off` disables it.
+In Claude Code, `.claude/settings.json` runs `scripts/hooks/clued_capture_guard.py` as a Stop hook that enforces the contract's §3 and §5 (BUG-20260924-001 L3). It blocks a stop once per finding and state: a material outcome (merged PR, including through `gh api`, push to main, applied migration, deployed edge function), also inside a subagent, with no committed BeamingFace write about it after it, committed BeamingFace writes with no checkpoint after them, a human message since the last committed write that looks like an Owner decision, or an Owner answer to a question (AskUserQuestion, the channel for Owner decisions) with no committed BeamingFace write after it. A rejected, failed or unanswered write settles nothing, an Event (`clued_append_event`, `clued_event_append`) never settles an Owner decision or answer, and a write about an outcome names its PR number or merge commit, migration or function. `CLUED_CAPTURE_GUARD=off` disables it.
 
 ## Authority and storage
 
-- The authenticated Clued service backed by Supabase is the only online Canonical Store.
+- The authenticated BeamingFace service backed by Supabase is the only online Canonical Store.
 - Repository `memory/` is a read-only, versioned export of one canonical snapshot. It is never a write target.
 - `memory/manifest.json` and the files it hashes are one atomic publication unit. A snapshot proves only its recorded as-of boundary. A current-claimed snapshot requires `baseline_claim=current`, `source_verification=live_rechecked`, `views_complete=true`, and `status=ready`, but still does not establish online Current Truth. A legitimate historical/offline or incomplete snapshot follows its own manifest, authorization and integrity contract and must retain its historical/incomplete qualification.
 - `memory/index.json` is the only derived lookup index. Canonical Records, Projects, Events, Evidence and Receipts retain their stable service IDs.
@@ -21,7 +23,7 @@ In Claude Code, `.claude/settings.json` runs `scripts/hooks/clued_capture_guard.
 - Repository `memory/` is a single-user snapshot, not a system-wide or multi-user export.
 - Expected owner identity and bundle scope come only from the committed endpoint trust policy `config/clued-endpoint-trust.json`; do not duplicate account hints or owner identifiers in active instructions.
 - Readers must verify the snapshot Manifest against that independent trust policy before using the snapshot.
-- Other users must be accessed through authenticated Clued APIs or separate user-scoped exports; never treat or overwrite this root snapshot as another user's data.
+- Other users must be accessed through authenticated BeamingFace APIs or separate user-scoped exports; never treat or overwrite this root snapshot as another user's data.
 
 ## Memory Router
 
@@ -31,7 +33,7 @@ Default access is `NONE`. Decide before reading.
 - T1: identity, preferences, cross-session history, or memory-system maintenance. Read the smallest relevant part of `memory/profile.md` and the required views.
 - T2: active project work. Read Global priority, then exact Project `state.md`, `task.md`, and `decision.md`.
 - T3: uncertain relevance. Light-read only State/Task/Decision.
-- T4: writes. A material outcome (an Owner decision, finished or newly agreed work, a correction) or an explicit “remember this” is written once through authenticated Clued M1 tools in the same turn, with the record type and authority the contract's Capture section assigns. `authority=user_explicit` goes with `user_confirmed: true` when the claim is the Owner's own words in this conversation; the flag records that source and is not a step to ask the Owner again. Do not edit Markdown.
+- T4: writes. A material outcome (an Owner decision, finished or newly agreed work, a correction) or an explicit “remember this” is written once through authenticated BeamingFace M1 tools in the same turn, with the record type and authority the contract's Capture section assigns. `authority=user_explicit` goes with `user_confirmed: true` when the claim is the Owner's own words in this conversation; the flag records that source and is not a step to ask the Owner again. Do not edit Markdown.
 
 For online current work, resolve the effective Project by canonical project ID through the authenticated service and its Currentness contract. The deployed v1 Project schema may still expose legacy `certainty_status`; treat it as compatibility metadata, not as the product's organization model. The approved successor direction is `development/contracts/project-lifecycle/ProjectLifecycleSuccessor.v0.1.md` and is not production until its migration is reviewed, deployed and attested. The paths below are read-only snapshot lookup locations, not online Current Truth:
 
@@ -92,10 +94,19 @@ Superseded and archived facts remain in Canonical history. Do not delete them to
 - Dirty-worktree gates remain mandatory for repository implementation, commit, push, and every write path. Only the isolated read-only Mirror path may bypass a dirty development worktree, and it must not read, copy, stage, or modify dirty worktree files.
 - Each endpoint edits only its own consumer configuration. Cross-endpoint exchange goes through the Canonical Store and versioned repository snapshot.
 - `sync-memory.ps1` / `sync-memory.py` only pull and atomically mirror the read-only snapshot. Their business-memory push path must fail closed.
-- Every change reaches `main` through a merged pull request, whatever its size or type (tdoljyj/cross-memory-system#292). Nobody pushes `main` directly, and nobody merges locally and pushes the merge commit: merge the PR on GitHub (web UI or merge API) after its CI passes. The platform enforces this with the `main` ruleset described in `development/contracts/repository/GitConnectorWriteContract.v0.1.md`, and no Agent or automation is on its bypass list.
+- 合入 main 只有两条路：一是经 PR 由 GitHub 合并（`train.landing=github-merge` 时）；二是合并列车以 App 5368905 把它测过、并在推送前逐项实时准入过的提交快进推上 main（`train.landing=push` 时）。main 主规则集的 bypass 名单只含 App 5368905；“main 只许快进”规则集的 bypass 名单为空；其它任何人或自动化都不得直接推 main。此为 ADR 0018 §8 第 5 条对 #292 的修订；push 仅在该节上线前提齐备后启用，所有改动仍经 PR 审核。规则集合同见 `development/contracts/repository/GitConnectorWriteContract.v0.1.md`。
+- 每个进 main 的变更仍必须是一个打开的、准入过的 PR 的 head；变的只是谁执行合并。任何 bypass 名单永不含 Owner、Admin 或任何 Agent 可用的身份；App 5368905 的私钥不得供 Agent 使用，其私钥泄露等同 main 写权限泄露，须立即撤销该 App 的 bypass 和 Contents/Workflows 权限。
 - Local-worktree Git writes push feature branches only. They use normal commits, fetch+merge before push, and post-push `merge-base --is-ancestor` verification. Local endpoints author as `AI@machine`; hosted agents are identified by their authenticated host identity and attribution trailers.
 - GitHub/API connector writes follow `development/contracts/repository/GitConnectorWriteContract.v0.1.md`: bind the exact remote head, write through a branch with blob-SHA CAS, fail closed on conflict, review the exact diff, and open a PR. Connector-authored commits are identified by the authenticated GitHub actor rather than a fabricated `AI@machine` author.
 - `artifacts/clued-two-level-snapshots/published/{snapshot_version}` is immutable. Formal readers follow `artifacts/clued-two-level-snapshots/current.json`; repository `memory/` must byte-match that pointed Bundle at its cutover commit.
+
+## Development costs and execution
+
+Existing and future development, CI, checks, merge/release controls and operations follow the [cost and migration rules in the Runner Runbook, section 2.4](docs/maintenance/runner-configuration-and-operations.md#24-现有与未来任务的费用原则迁移与防回流). Read that section before adding or changing an execution route, automation, artifact, cache, package, storage or transfer dependency.
+
+New jobs must use qualified self-hosted resources. Prefer self-owned or verified non-billable alternatives for every potentially chargeable official capability; never silently fall back to paid execution because of queues or failures. Existing hosted routes are migration debt, and historical hosted-only notes do not authorize new charges. Any unavoidable paid item needs its specific reason, cost and explicit prior Owner authorization under that Runbook.
+
+Keep development, checks, merge, release, recovery, isolation and retained evidence working while migrating. Complete the affected validation before retiring the old path or setting budgets to zero; this policy does not itself grant production, billing or Source/Role changes.
 
 ## External document placement
 

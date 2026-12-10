@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { loadContinuityWorker as loadWorker } from "./worker-continuity-loader.mjs";
 
 // Task 6dfd7560: every resume reports the component versions the build was made from.
@@ -10,8 +11,11 @@ const CLUED_COMPONENTS = {
     .components.map((c) => [c.id, String(c.version)])),
   source_commit: null,
 };
+const CONTRACT_SOURCE = readFileSync(new URL("../../../protocol/agent/agent-contract.md", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+const CONTRACT_IDENTITY = { contract_version: Number(/^Contract version: (\d+)$/m.exec(CONTRACT_SOURCE)[1]),
+  agent_contract_sha256: createHash("sha256").update(CONTRACT_SOURCE).digest("hex") };
 
-const env = {
+const env = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway",
   PROJECT_VIEWS_V2: "true",
   ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) },
 };
@@ -38,7 +42,7 @@ test("M-LIVE-01: resume and log transport preserve omitted constraints and separ
   try {
     for (const [tool, pathname, expected] of [
       // BUG-20260924-001 L1: resume reports capture completeness next to currentness.
-      ["clued_session_resume", "/v1/continuity/resume", { ...resume, clued_components: CLUED_COMPONENTS, authority_capture_completeness: {
+      ["clued_session_resume", "/v1/continuity/resume", { ...resume, ...CONTRACT_IDENTITY, clued_components: CLUED_COMPONENTS, authority_capture_completeness: {
         state: "unknown", basis: "server_observes_only_writes_that_reached_clued", independent_of: "currentness" } }],
       ["clued_read_log", "/v1/continuity/log", log],
     ]) {
@@ -83,6 +87,49 @@ test("MCP advertises an explicit boolean history switch and keeps default curren
     description: "Explicit history/diagnostic view; shadowed records are non-authoritative.",
   });
   assert.equal(recordList.inputSchema.additionalProperties, false);
+  // Task e712defa: a list longer than one page is read through cursor, and narrowed by lifecycle status.
+  assert.equal(recordList.inputSchema.properties.cursor.type, "string");
+  assert.deepEqual(recordList.inputSchema.properties.lifecycle_status.items, {
+    type: "string", enum: ["active", "completed", "cancelled"],
+  });
+  assert.match(recordList.description, /total_count/);
+  assert.match(recordList.description, /next_cursor/);
+  // Summing page sizes is not the completeness check: a row that moves between pages can be missed and another
+  // read twice, and the two cancel out.
+  assert.match(recordList.description, /distinct ids equals total_count and every page reported the same total_count/);
+  assert.match(recordList.inputSchema.properties.lifecycle_status.description, /lifecycle_status_requires_history/);
+});
+
+test("each record list input refusal is a tool error that carries its code", async () => {
+  const worker = await loadWorker();
+  const previousFetch = globalThis.fetch;
+  try {
+    for (const code of ["cursor_filter_mismatch", "invalid_cursor", "cursor_unsupported_for_type", "invalid_lifecycle_status",
+      "lifecycle_status_unsupported_for_type", "lifecycle_status_requires_history"]) {
+      for (const token of [bindingToken, "oauth-access-token"]) {
+        globalThis.fetch = async (input) => String(input).endsWith("/auth/v1/user")
+          ? Response.json({ id: "11111111-1111-4111-8111-111111111111" })
+          : Response.json({ code: "22023", message: code, details: "raw detail", hint: null }, { status: 400 });
+        const response = await worker.fetch(mcpRequest(token, { record_type: "task", cursor: "x" }), env, ctx);
+        assert.equal(response.status, 200, code);
+        const { result } = await response.json();
+        assert.equal(result.isError, true, code);
+        assert.equal(result.structuredContent.status, "rejected");
+        assert.equal(result.structuredContent.error.code, code);
+        assert.equal(result.structuredContent.error.category, "request_validation");
+        assert.ok(result.structuredContent.error.message.length > 10);
+        assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+        assert.ok(!JSON.stringify(result).includes("raw detail"), "no raw database detail");
+      }
+    }
+    // Any other 22023 from the list, and the same codes from another tool, stay what they were.
+    globalThis.fetch = async () => Response.json({ code: "22023", message: "invalid_record_type" }, { status: 400 });
+    const other = await (await worker.fetch(mcpRequest(bindingToken, { record_type: "task" }), env, ctx)).json();
+    assert.equal(other.result?.structuredContent?.error?.code, undefined);
+    globalThis.fetch = async () => Response.json({ code: "22023", message: "invalid_cursor" }, { status: 400 });
+    const otherTool = await (await worker.fetch(mcpRequest(bindingToken, { context_key: "global" }, "clued_session_resume"), env, ctx)).json();
+    assert.equal(otherTool.result?.structuredContent?.error?.code, undefined);
+  } finally { globalThis.fetch = previousFetch; }
 });
 
 test("account HTTP, Binding MCP, and OAuth MCP forward the same history flag to protected record-list routes", async () => {

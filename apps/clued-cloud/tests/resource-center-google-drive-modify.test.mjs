@@ -51,6 +51,22 @@ function effectFixture(mutation, d = drive(), overrides = {}) {
     request: { mutation, admission: { binding, expires_at_ms: Date.now() + 30000 }, profile_identity: profile } };
 }
 
+test("semantic cloud writes put the intent marker in the same single rename/move update", async () => {
+  for (const mutation of [renameMutation, moveMutation]) {
+    const d = drive(); let body, updates = 0;
+    const f = effectFixture(mutation, d, { intent_marker: true, fetch: async (url, options) => {
+      updates += 1; body = JSON.parse(options.body);
+      assert.deepEqual(body.appProperties, { clued_intent_id: intent });
+      const u = new URL(url), item = d.files.get("file");
+      if (body.name) item.name = body.name;
+      if (u.searchParams.get("addParents")) item.parents = [u.searchParams.get("addParents")];
+      item.version = "7"; return Response.json(item);
+    } });
+    await f.effect(f.request); assert.equal(updates, 1);
+    assert.equal(f.events[0], "persist");
+  }
+});
+
 test("modifyShape accepts only a same-parent rename or a same-name move of one file", () => {
   assert.ok(modifyShape(renameMutation)); assert.ok(modifyShape(moveMutation));
   for (const bad of [{ ...renameMutation, destination_path: TRACK + "/topic/b.txt" }, { ...renameMutation, destination_path: renameMutation.source_path },
@@ -192,4 +208,26 @@ test("scope profiles: rename accepts legacy and normal grants and refuses every 
     await assert.rejects(f.effect(f.request), /DRIVE_NATIVE_GRANT_UNAVAILABLE/, String(scope));
     assert.equal(f.events.includes("patch"), false, String(scope));
   }
+});
+
+test("step 3: with ancestors the verifier walks the folders by Drive ID", async () => {
+  const ancestors = [{ path: ROOT, id: "root", parent_id: "container", match: "access", value: "a".repeat(64) },
+    { path: TRACK, id: "track", parent_id: "root", match: "version", value: "1" }];
+  const newBefore = { ...before(), root_folder_version: null, ancestors };
+  // A same-named folder next to the track no longer makes the chain ambiguous;
+  // folder versions are not pinned, even when matched by version.
+  const d = drive(); Object.assign(d.files.get("file"), { name: "b.txt", version: "8" });
+  d.files.set("twin", folder("twin", "20_P_产品与体验", "root")); d.files.get("track").version = "4";
+  const result = await verifier(d)({ profile, mutation: renameMutation, provider_before: newBefore, effect_result: effectResult(renameMutation, "8") });
+  assert.equal(result.verified_proof.provider_before.ancestors.length, 2);
+  await assert.rejects(verifier(d)({ profile, mutation: renameMutation, provider_before: before(), effect_result: effectResult(renameMutation, "8") }),
+    /DRIVE_POSTCONDITION_PARENT_AMBIGUOUS/);
+  // A moved or renamed ancestor fails; a chain that does not reach the destination folder is a request mismatch.
+  for (const change of [files => { files.get("track").parents = ["elsewhere"]; }, files => { files.get("track").name = "renamed"; }]) {
+    const changed = drive(); Object.assign(changed.files.get("file"), { name: "b.txt" }); change(changed.files);
+    await assert.rejects(verifier(changed)({ profile, mutation: renameMutation, provider_before: newBefore, effect_result: effectResult(renameMutation, "8") }),
+      /DRIVE_POSTCONDITION_ANCESTOR_CHANGED/);
+  }
+  await assert.rejects(verifier(drive())({ profile, mutation: moveMutation, provider_before: { ...newBefore, destination_parent_id: "topic" },
+    effect_result: effectResult(moveMutation, "8") }), /DRIVE_POSTCONDITION_REQUEST_MISMATCH/);
 });

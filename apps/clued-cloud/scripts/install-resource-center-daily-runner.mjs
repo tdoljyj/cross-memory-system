@@ -2,7 +2,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { loadDailyHostConfig } from "./resource-center-daily-runner.mjs";
 import { isDeepStrictEqual } from "node:util";
@@ -81,7 +80,8 @@ export async function installDailyHost({ destination, consumer_runtime_directory
   // Pin node, bundle and config before process startup. No caller-selected config,
   // command arguments, NODE_OPTIONS/preload hooks or inherited TLS bypass.
   const invoke = `& ${ps(nodePath)} --use-env-proxy ${ps(bundlePath)} ${ps(configPath)} '${hash(configBytes)}'`;
-  const launcher = `# Reviewed fixed Clued daily entry. One UTF-8 JSON job on stdin.\n$ErrorActionPreference = 'Stop'\nif ($args.Count -ne 0) { throw 'DAILY_LAUNCHER_ARGUMENTS_FORBIDDEN' }\n[Console]::InputEncoding = [Text.UTF8Encoding]::new($false)\n[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)\n$OutputEncoding = [Text.UTF8Encoding]::new($false)\nforeach ($pin in @(\n  @{ Path = ${ps(nodePath)}; Hash = '${nodeHash}' },\n  @{ Path = ${ps(bundlePath)}; Hash = '${artifacts.bundle.sha256}' },\n  @{ Path = ${ps(configPath)}; Hash = '${hash(configBytes)}' },\n  @{ Path = ${ps(c.activation_path)}; Hash = '${c.activation_sha256}' }\n)) {\n  $item = Get-Item -LiteralPath $pin.Path\n  if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or (Get-FileHash -LiteralPath $pin.Path -Algorithm SHA256).Hash.ToLowerInvariant() -ne $pin.Hash) { throw 'DAILY_LAUNCHER_PIN_MISMATCH' }\n}\nforeach ($key in @('NODE_OPTIONS','NODE_PATH','NODE_EXTRA_CA_CERTS','NODE_TLS_REJECT_UNAUTHORIZED','SSL_CERT_FILE','SSL_CERT_DIR')) { [Environment]::SetEnvironmentVariable($key, $null, 'Process') }\nif ($MyInvocation.ExpectingInput) {\n  $jobText = ($input | ForEach-Object { [string]$_ }) -join [Environment]::NewLine\n  $jobText | ${invoke}\n} else {\n  ${invoke}\n}\nexit $LASTEXITCODE\n`;
+  // Never write a literal $input token in the launcher: pwsh -File then pre-reads OS stdin with the startup (system code page) encoding and garbles UTF-8.
+  const launcher = `# Reviewed fixed Clued daily entry. One UTF-8 JSON job on stdin.\n$ErrorActionPreference = 'Stop'\nif ($args.Count -ne 0) { throw 'DAILY_LAUNCHER_ARGUMENTS_FORBIDDEN' }\n[Console]::InputEncoding = [Text.UTF8Encoding]::new($false)\n[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)\n$OutputEncoding = [Text.UTF8Encoding]::new($false)\nforeach ($pin in @(\n  @{ Path = ${ps(nodePath)}; Hash = '${nodeHash}' },\n  @{ Path = ${ps(bundlePath)}; Hash = '${artifacts.bundle.sha256}' },\n  @{ Path = ${ps(configPath)}; Hash = '${hash(configBytes)}' },\n  @{ Path = ${ps(c.activation_path)}; Hash = '${c.activation_sha256}' }\n)) {\n  $item = Get-Item -LiteralPath $pin.Path\n  if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or (Get-FileHash -LiteralPath $pin.Path -Algorithm SHA256).Hash.ToLowerInvariant() -ne $pin.Hash) { throw 'DAILY_LAUNCHER_PIN_MISMATCH' }\n}\nforeach ($key in @('NODE_OPTIONS','NODE_PATH','NODE_EXTRA_CA_CERTS','NODE_TLS_REJECT_UNAUTHORIZED','SSL_CERT_FILE','SSL_CERT_DIR')) { [Environment]::SetEnvironmentVariable($key, $null, 'Process') }\nif ($MyInvocation.ExpectingInput) {\n  $jobText = (@($ExecutionContext.SessionState.PSVariable.GetValue('input')) | ForEach-Object { [string]$_ }) -join [Environment]::NewLine\n  $jobText | ${invoke}\n} else {\n  ${invoke}\n}\nexit $LASTEXITCODE\n`;
   // Deliberately inactive until the operator completes provision/readback checks.
   await freshFile(path.join(destination, "Invoke-CluedResourceCenter.disabled.ps1"), launcher);
   const settlementLauncher = launcher.replace("# Reviewed fixed Clued daily entry.", "# Operator-only committed-intent settlement. No provider writes.")
@@ -108,7 +108,7 @@ export async function installDailyHost({ destination, consumer_runtime_directory
   await freshFile(path.join(destination, "installation.json"), JSON.stringify(manifest, null, 2) + "\n");
   return manifest;
 }
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (import.meta.main ?? process.argv[1]?.split(/[\\/]/).pop() === decodeURIComponent(import.meta.url.split('/').pop())) {
   const request = JSON.parse(await fs.readFile(process.argv[2], "utf8"));
   installDailyHost(request).then(result => process.stdout.write(JSON.stringify(result) + "\n")).catch(() => {
     process.stderr.write("INSTALL_FAILED_CLOSED\n");process.exitCode = 2;

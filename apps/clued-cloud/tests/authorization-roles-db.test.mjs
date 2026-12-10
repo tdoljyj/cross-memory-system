@@ -1,12 +1,14 @@
+import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import EmbeddedPostgres from 'embedded-postgres';
+import { newCluster } from './pg-cluster-fixture.mjs';
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { CI_SIGNATURES, CLOSEOUT_MIGRATION, assertGatewayCloseoutBoundary, snapshotCallerCatalog, setWorkerGatewayCaller, workerGatewayRpc, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
 
 // Permission simplification step 4 (migration 20261004210000_authorization_roles;
 // PermissionSimplification.v0.1 §3.1, Decision b32fc5b9, Task 0756c748):
@@ -22,26 +24,18 @@ const session = (sub, sessionId = 'sess-main', extra = {}) =>
   ({ sub, role: 'authenticated', session_id: sessionId, aal: 'aal1',
     amr: [{ method: 'password', timestamp: nowEpoch() - 60 }], ...extra });
 
-async function freePort() {
-  const listener = net.createServer();
-  await new Promise((resolve) => listener.listen(0, '127.0.0.1', resolve));
-  const port = listener.address().port;
-  await new Promise((resolve) => listener.close(resolve));
-  return port;
-}
 
 test('authorization roles: project:* covers the Owner\'s projects, including later ones; roles in requests',
   { timeout: 300000 }, async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-authorization-roles-'));
-  const server = new EmbeddedPostgres({
-    databaseDir: directory, user: 'postgres', password: hash(), port: await freePort(),
-    persistent: false, postgresFlags: ['-c', 'io_method=sync'],
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: hash(), 
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
   });
   const clients = [];
   try {
-    await server.initialise();
-    await server.start();
+    await startCluster(server);
     const admin = server.getPgClient();
     clients.push(admin);
     await admin.connect();
@@ -58,9 +52,17 @@ test('authorization roles: project:* covers the Owner\'s projects, including lat
       grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
     for (const name of (await fs.readdir(path.join(root, 'supabase/migrations')))
       .filter((name) => name.endsWith('.sql')).sort()) {
+      if (name === '20261014044323_all_contexts_authorization_v2.sql') {
+        await assertGatewayCloseoutBoundary(admin);
+        const originalCatalog = await snapshotCallerCatalog(admin);
+        await replayGatewayCloseout(admin, await fs.readFile(path.join(root, 'supabase/migrations', CLOSEOUT_MIGRATION), 'utf8'));
+        await assertGatewayCloseoutBoundary(admin);
+        assert.deepEqual(await snapshotCallerCatalog(admin), originalCatalog, 'original source closeout replay keeps OIDs and ACL');
+      }
       try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }
+    await allowRawTestBindings(admin);
 
     const owner = uuid();
     const other = uuid();
@@ -96,6 +98,13 @@ test('authorization roles: project:* covers the Owner\'s projects, including lat
       for (const [resourceId, actions] of entries) {
         await admin.query(`insert into clued_private.authorization_entries_v12(binding_id,resource_kind,resource_id,environment,actions)
           values($1,'scope',$2,'canonical',$3)`, [id, resourceId, actions]);
+      }
+      // This is an explicitly seeded pre-source Binding. The old deferred
+      // projection-entry trigger is retired; fixtures call the source-aware
+      // legacy expander under the real early Owner writer guard.
+      if (entries.some(([resourceId]) => resourceId === 'project:*')) {
+        await admin.query('select clued_private.authorization_writer_guard_v2($1)', [owner]);
+        await admin.query('select clued_private.authorization_all_projects_expand_v1($1)', [id]);
       }
       await admin.query('commit');
       return id;
@@ -138,7 +147,7 @@ test('authorization roles: project:* covers the Owner\'s projects, including lat
     assert.equal((await entries(dev))[P(otherLater)], undefined);
     const audit = (await admin.query(`select operation from clued_private.authorization_audit_v12
       where binding_id=$1 order by recorded_at`, [dev])).rows.map((r) => r.operation);
-    assert.deepEqual(audit, ['all_projects_expand', 'all_projects_expand']);
+    assert.ok(audit.includes('sources_projection'), 'legacy project policy uses the same source projection');
 
     // --- A revoked connection gets nothing new. ---
     const gone = await connect('gone', ['context:read'], ['project:*'], [['project:*', ['read']]]);
@@ -171,15 +180,19 @@ test('authorization roles: project:* covers the Owner\'s projects, including lat
     clients.push(anon);
     await anon.connect();
     await anon.query('set role anon');
-    const agent = async (who, name, input) =>
-      (await anon.query(`select public.${name}($1,$2) v`, [tokens[who], input])).rows[0].v;
+    // Worker transport is distinct from anonymous CI doors and permission-denial probes.
+    const workerCaller=server.getPgClient();clients.push(workerCaller);await workerCaller.connect();
+    await setWorkerGatewayCaller(workerCaller);
+    const agent = async (who, name, input) => CI_SIGNATURES.includes(name+'(text,jsonb)')
+      ? (await anon.query(`select public.${name}($1,$2) v`, [tokens[who], input])).rows[0].v
+      : workerGatewayRpc(workerCaller,name,tokens[who],input);
     const asked = await agent('reader', 'clued_owner_request_v1', { action: 'connection.permission',
       resources: ['permission:project:*/developer', 'permission:global/reader'], idempotency_key: 'reader:roles' });
     assert.equal(asked.status, 'committed', JSON.stringify(asked));
     const issued = await native('clued_owner_grant_confirmation_issue_v1', { request_id: asked.request.request_id, choice: 'once' });
     assert.equal(issued.status, 'issued', JSON.stringify(issued));
     assert.deepEqual(issued.confirmation_view.permissions.map((p) => [p.context, p.context_name, p.action, p.role]), [
-      ['global', '个人记忆', 'read', 'reader'],
+      ['global', '个人记录', 'read', 'reader'],
       ['project:*', '我的全部项目（含以后新建的）', 'read', 'developer'],
       ['project:*', '我的全部项目（含以后新建的）', 'write', 'developer'],
       ['project:*', '我的全部项目（含以后新建的）', 'close', 'developer'],
@@ -199,9 +212,13 @@ test('authorization roles: project:* covers the Owner\'s projects, including lat
     // The materializer is not callable from the API roles.
     await assert.rejects(() => anon.query('select clued_private.authorization_all_projects_expand_v1($1,null)', [dev]),
       /permission denied/);
+    // The old closeout source replay was qualified before the successors;
+    // new early writers keep the same actual gateway/CI privilege boundary.
+    await assertGatewayCloseoutBoundary(admin);
+    assert.equal((await admin.query('select clued_private.authorization_serialization_ready_v2() ready')).rows[0].ready, true);
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
-    await server.stop().catch(() => {});
-    await fs.rm(directory, { recursive: true, force: true });
+    await stopCluster(server);
+    await removeTestDirectory(directory);
   }
 });

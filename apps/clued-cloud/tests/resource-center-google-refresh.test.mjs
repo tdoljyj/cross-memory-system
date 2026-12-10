@@ -17,7 +17,7 @@ const { createStorageCredentialVault } = await load("storage-credential-vault");
 const scope = "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly";
 const initial = 1700000000000;
 async function fixture(changes = {}) {
-  let now = initial, commitCount = 0;
+  let now = initial, commitCount = 0, claimCount = 0;
   const requests = [], calls = [];
   const context = { owner_id: randomUUID(), connection_id: randomUUID(), provider: "google-drive", provider_subject: "fixture-user",
     oauth_client_id: "fixture.apps.googleusercontent.com", credential_version: 1 };
@@ -29,6 +29,7 @@ async function fixture(changes = {}) {
     rpc: async input => {
       requests.push(structuredClone(input));
       if (input.action === "claim") {
+        if (++claimCount <= (changes.busyClaims ?? 0)) return {status:'busy',connection_id:input.connection_id,attempt_id:input.attempt_id};
         if (changes.claimError) throw new Error("unavailable");
         return { ...context, attempt_id: input.attempt_id, status: "acquired", credential_envelope: envelope,
           root_folder_id: "fixture-root", root_parent_id: "fixture-parent", expires_at: new Date(initial+120000).toISOString(), ...(changes.claim ?? {}) };
@@ -47,12 +48,13 @@ async function fixture(changes = {}) {
         return Response.json({ access_token: "fixture-new-access-token", token_type: "Bearer", expires_in: 3600, ...(changes.tokens ?? {}) });
       }
       assert.equal(init.headers.authorization, "Bearer fixture-new-access-token");
+      if (changes.metadataError) throw new Error('synthetic-upstream-body-token-must-not-leak');
       if (String(url).includes("/about?")) return Response.json({ user: { me: true, permissionId: "fixture-user", ...(changes.user ?? {}) } });
       return Response.json({ id: "fixture-root", mimeType: "application/vnd.google-apps.folder", trashed: false, parents: ["fixture-parent"],
         isAppAuthorized: true, capabilities: { canAddChildren: true }, ...(changes.root ?? {}) });
     },
   });
-  return { calls, requests, run: () => refresher.run(context.connection_id), plain: async () => JSON.parse(await vault.open(requests.find(x => x.action === "commit").credential_envelope,
+  return { calls, requests, run: (demandProof) => refresher.run(context.connection_id,undefined,demandProof), plain: async () => JSON.parse(await vault.open(requests.find(x => x.action === "commit").credential_envelope,
     { ...context, credential_version: 2 })) };
 }
 test("account refresh inherits exact scope, preserves omitted refresh token and seals the next revision", async () => {
@@ -72,6 +74,29 @@ test("rotated refresh token persists; lost commit reply retries identical cipher
   const commits = f.requests.filter(x => x.action === "commit"); assert.equal(commits.length, 2); assert.deepEqual(commits[0], commits[1]);
   assert.equal(f.calls.filter(x => x.url.endsWith("/token")).length, 1);
 });
+
+test("demand proof stays server-only and binds the same single claim and identical result retry",async()=>{
+  const proof='clued_srp_'+'a'.repeat(64),f=await fixture({lostCommits:1});
+  const result=await f.run(proof);assert.deepEqual(result,{status:'committed'});
+  assert.ok(f.requests.every(request=>request.demand_proof===proof));
+  const commits=f.requests.filter(request=>request.action==='commit');assert.equal(commits.length,2);assert.deepEqual(commits[0],commits[1]);
+  assert.equal(f.calls.filter(call=>call.url.endsWith('/token')).length,1);
+  assert.doesNotMatch(JSON.stringify(result),/clued_srp_|credential_envelope|token/);
+  const denied=await fixture();assert.equal((await denied.run('forged')).status,'unavailable');
+  assert.equal(denied.requests.length,0);assert.equal(denied.calls.length,0);
+});
+
+test('only definite no-attempt Native busy replies permit bounded identical claim retry',async()=>{
+  const proof='clued_srp_'+'b'.repeat(64),f=await fixture({busyClaims:2});
+  assert.deepEqual(await f.run(proof),{status:'committed'});
+  const claims=f.requests.filter(request=>request.action==='claim');assert.equal(claims.length,3);
+  assert.ok(claims.every(request=>JSON.stringify(request)===JSON.stringify(claims[0])));
+  assert.equal(f.calls.filter(call=>call.url.endsWith('/token')).length,1);
+  const blocked=await fixture({busyClaims:10});assert.equal((await blocked.run(proof)).status,'not_acquired');
+  assert.equal(blocked.requests.length,4);assert.equal(blocked.calls.length,0);
+  const unknown=await fixture({claimError:true});await unknown.run(proof);
+  assert.equal(unknown.requests.length,1);assert.equal(unknown.calls.length,0);
+});
 test("unacquired or failed claim performs no provider request", async () => {
   for (const changes of [{ claimError: true }, { claim: { status: "claimed" } }, { claim: { status: "committed" } }]) {
     const f = await fixture(changes); assert.notEqual((await f.run()).status, "committed"); assert.equal(f.calls.length, 0);
@@ -87,6 +112,23 @@ test("explicit provider rejection and temporary failure use distinct bounded set
   for (const error of ["invalid_grant", "invalid_client", "server_error", "temporarily_unavailable"]) {
     const f = await fixture({ providerError: error }); assert.deepEqual(await f.run(), { status: "unavailable" });
     assert.equal(f.requests.at(-1).reason, error.startsWith("invalid") ? "provider_rejected" : "provider_unavailable"); assert.equal(f.calls.length, 1);
+  }
+});
+test('definite refresh failures retain fixed stage codes without upstream text or credentials',async()=>{
+  for(const [changes,code] of [
+    [{providerError:'invalid_grant'},'token_invalid_grant'],[{providerError:'invalid_client'},'token_invalid_client'],
+    [{providerError:'server_error'},'token_server_error'],[{providerError:'temporarily_unavailable'},'token_temporarily_unavailable'],
+    [{tokens:{expires_in:'3600'}},'token_response_invalid'],[{tokens:{scope:'changed'}},'scope_changed'],
+    [{user:{permissionId:'other'}},'drive_identity_mismatch'],[{metadataError:true},'drive_identity_fetch'],
+    [{root:{trashed:true}},'root_identity_changed'],[{root:{capabilities:{canAddChildren:false}}},'root_access_changed'],
+    [{root:{parents:['other']}},'root_parent_changed'],[{delay:120000},'refresh_deadline'],
+    [{previous:{refresh_token:'short'}},'credential_validation'],
+  ]){
+    const f=await fixture(changes);assert.equal((await f.run()).status,'unavailable');
+    const failure=f.requests.at(-1);assert.equal(failure.action,'fail');assert.equal(failure.failure_code,code);
+    assert.deepEqual(Object.keys(failure).sort(),['action','attempt_id','connection_id','failure_code','reason']);
+    assert.doesNotMatch(JSON.stringify(failure),/fixture-|synthetic-upstream|access_token|refresh_token|https:/);
+    assert.equal(f.calls.filter(call=>call.url.endsWith('/token')).length,changes.previous?0:1);
   }
 });
 test("scope, provider identity, parent, app grant, clock deadline and expiry changes fail closed", async () => {
@@ -108,6 +150,20 @@ test("invalid stored credentials and forged claim identity never leave the serve
 
 // StorageNormalUse.v0.1 §2.2 item 4: a refresh never changes the sealed profile.
 const normalScope = scope + " https://www.googleapis.com/auth/drive.readonly";
+
+test("automatic refresh preserves full scope for an existing root without an app-opened marker",async()=>{
+  const fullScope=normalScope+" https://www.googleapis.com/auth/drive";
+  const f=await fixture({previous:{scope:fullScope},root:{isAppAuthorized:false}});
+  assert.deepEqual(await f.run(),{status:"committed"});
+  assert.equal((await f.plain()).scope.split(" ").sort().join(" "),fullScope.split(" ").sort().join(" "));
+  assert.equal(f.calls.filter(x=>x.url.endsWith("/token")).length,1);
+  for(const root of [{capabilities:{canAddChildren:false}},{parents:["other-parent"]},{trashed:true}]){
+    const denied=await fixture({previous:{scope:fullScope},root:{isAppAuthorized:false,...root}});
+    assert.equal((await denied.run()).status,"unavailable");assert.equal(denied.requests.some(x=>x.action==="commit"),false);
+  }
+  const normal=await fixture({previous:{scope:normalScope},root:{isAppAuthorized:false}});
+  assert.equal((await normal.run()).status,"unavailable");
+});
 test("scope profiles: refresh keeps the sealed profile and seals its normalized set", async () => {
   for (const [previous, tokens, sealed] of [
     [scope, {}, scope], [normalScope, {}, normalScope], [normalScope, { scope: normalScope }, normalScope],

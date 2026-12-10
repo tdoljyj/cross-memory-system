@@ -8,14 +8,6 @@ on:
       - ".github/workflows/node-profile-policy.yml"
       - ".github/workflows/clued-ci-health.yml"
       - ".github/workflows/clued-ci-runner-heartbeat.yml"
-  push:
-    branches: [main]
-    paths:
-      - "scripts/ci/self-hosted/**"
-      - "tests/test_ci_health.py"
-      - ".github/workflows/node-profile-policy.yml"
-      - ".github/workflows/clued-ci-health.yml"
-      - ".github/workflows/clued-ci-runner-heartbeat.yml"
 
 permissions:
   contents: read
@@ -44,6 +36,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Configure job temporary storage
+        uses: ./.github/actions/ci-temporary-storage
       - run: python scripts/ci/self-hosted/validate_node_profiles.py
       - run: python tests/test_ci_health.py
       - name: Parse PowerShell onboarding scripts
@@ -52,7 +46,8 @@ jobs:
           $files = @(
             'scripts/ci/self-hosted/bootstrap-windows-runner.ps1',
             'scripts/ci/self-hosted/apply-wsl-capacity-profile.ps1',
-            'scripts/ci/self-hosted/render-host-watchdog.ps1'
+            'scripts/ci/self-hosted/node-governance/render.ps1',
+            'scripts/ci/self-hosted/node-governance/install.ps1'
           )
           foreach ($file in $files) {
             $tokens = $null
@@ -83,6 +78,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Configure job temporary storage
+        uses: ./.github/actions/ci-temporary-storage
       - run: python3 scripts/ci/self-hosted/validate_node_profiles.py
       - run: python3 tests/test_ci_health.py
       - run: bash -n scripts/ci/self-hosted/bootstrap-linux-runner.sh
@@ -106,6 +103,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Configure job temporary storage
+        uses: ./.github/actions/ci-temporary-storage
       - run: python3 scripts/ci/self-hosted/validate_node_profiles.py
       - run: python3 tests/test_ci_health.py
       - run: bash -n scripts/ci/self-hosted/bootstrap-linux-runner.sh

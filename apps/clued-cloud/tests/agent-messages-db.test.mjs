@@ -1,12 +1,14 @@
+import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import EmbeddedPostgres from 'embedded-postgres';
+import { newCluster } from './pg-cluster-fixture.mjs';
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { CI_SIGNATURES, setWorkerGatewayCaller, workerGatewayRpc, findGatewayCloseoutMigration, snapshotCallerCatalog, assertGatewayCloseoutBoundary, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
 
 // Agent Messaging v0.1 (migration 20261006090000, Task 3f6fb219, Owner
 // Decision 24077bba): Agents of one account write to each other through
@@ -17,26 +19,18 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
 
-async function freePort() {
-  const listener = net.createServer();
-  await new Promise((resolve) => listener.listen(0, '127.0.0.1', resolve));
-  const port = listener.address().port;
-  await new Promise((resolve) => listener.close(resolve));
-  return port;
-}
 
 test('agent messages: claim-addressed requests, replies, inbox, summary and their limits',
   { timeout: 300000 }, async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-agent-messages-'));
-  const server = new EmbeddedPostgres({
-    databaseDir: directory, user: 'postgres', password: hash(), port: await freePort(),
-    persistent: false, postgresFlags: ['-c', 'io_method=sync'],
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: hash(), 
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
   });
   const clients = [];
   try {
-    await server.initialise();
-    await server.start();
+    await startCluster(server);
     const admin = server.getPgClient();
     clients.push(admin);
     await admin.connect();
@@ -51,11 +45,22 @@ test('agent messages: claim-addressed requests, replies, inbox, summary and thei
         $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
       grant usage on schema auth,extensions to anon,authenticated,service_role;
       grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
+    const recipientMigration = '20261017201529_agent_inbox_recipient_prefilter_v1.sql';
+    let recipientPredecessors;
     for (const name of (await fs.readdir(path.join(root, 'supabase/migrations')))
       .filter((name) => name.endsWith('.sql')).sort()) {
+      if (name === recipientMigration) {
+        recipientPredecessors = (await admin.query(`select pg_get_functiondef(p.oid) definition
+          from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public'
+          and p.proname in ('clued_agent_inbox_v1','clued_agent_inbox_summary_v1') order by p.proname`))
+          .rows.map((row) => row.definition);
+        assert.equal(recipientPredecessors.length, 2);
+      }
       try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }
+    assert.ok(recipientPredecessors, 'the full chain must apply the recipient migration');
+    await allowRawTestBindings(admin);
 
     const userId = uuid();
     const otherUser = uuid();
@@ -81,8 +86,43 @@ test('agent messages: claim-addressed requests, replies, inbox, summary and thei
     clients.push(anon);
     await anon.connect();
     await anon.query('set role anon');
-    const agent = async (who, name, input) =>
-      (await anon.query(`select public.${name}($1,$2) v`, [tokens[who], input])).rows[0].v;
+    const workerCaller = server.getPgClient();
+    clients.push(workerCaller);
+    await workerCaller.connect();
+    await setWorkerGatewayCaller(workerCaller);
+    const invokeAgent = async (who, name, input) =>
+      CI_SIGNATURES.includes(name + '(text,jsonb)')
+        ? (await anon.query(`select public.${name}($1,$2) v`, [tokens[who],input])).rows[0].v
+        : await workerGatewayRpc(workerCaller, name, tokens[who], input);
+    let equivalentRecipientCalls = 0;
+    const agent = async (who, name, input) => {
+      if (!['clued_agent_inbox_v1','clued_agent_inbox_summary_v1'].includes(name)) {
+        return invokeAgent(who, name, input);
+      }
+      // Use the real Gateway in both cases. Roll back the predecessor's
+      // definitions and read effects before running the installed successor.
+      let before, beforeError, after, afterError;
+      await workerCaller.query('begin');
+      try {
+        await workerCaller.query('reset role');
+        for (const definition of recipientPredecessors) await workerCaller.query(definition);
+        await setWorkerGatewayCaller(workerCaller);
+        before = await workerGatewayRpc(workerCaller, name, tokens[who], input);
+      } catch (error) { beforeError = error; }
+      finally { await workerCaller.query('rollback'); }
+      try { after = await invokeAgent(who, name, input); }
+      catch (error) { afterError = error; }
+      const errorValue = (error) => error ? { code: error.code, message: error.message } : null;
+      assert.deepEqual(errorValue(afterError), errorValue(beforeError), `${name}/${who}: same rejection`);
+      const normalize = (value) => {
+        if (!value || typeof value !== 'object') return value;
+        const copy = structuredClone(value); delete copy.observed_at; return copy;
+      };
+      assert.deepEqual(normalize(after), normalize(before), `${name}/${who}: complete recipient response`);
+      equivalentRecipientCalls++;
+      if (afterError) throw afterError;
+      return after;
+    };
     const committed = (result) => { assert.equal(result.status, 'committed', JSON.stringify(result)); return result; };
     const ok = (result) => { assert.equal(result.status, 'ok', JSON.stringify(result)); return result; };
     const rejected = (result, code) => { assert.deepEqual([result.status, result.error_code], ['rejected', code], JSON.stringify(result)); return result; };
@@ -340,9 +380,48 @@ test('agent messages: claim-addressed requests, replies, inbox, summary and thei
     assert.equal(limited.limit, 'sends_per_binding_per_hour');
     assert.ok(limited.retry_after > 0 && limited.retry_after <= 3600, JSON.stringify(limited));
     committed(await send('claude', { to: { binding_id: bindingIds.codex }, subject: 'x', body: 'y', kind: 'info' }));
+    // The real formal migration is installed by the full chain and replays
+    // unchanged after the original business/concurrency/negative matrix.
+    const closeoutMigration = await findGatewayCloseoutMigration(root);
+    const closeoutBefore = await snapshotCallerCatalog(admin);
+    await replayGatewayCloseout(admin, await fs.readFile(path.join(root, 'supabase/migrations', closeoutMigration), 'utf8'));
+    assert.deepEqual(await snapshotCallerCatalog(admin), closeoutBefore, 'formal closeout replay preserves definitions and caller ACLs');
+    await assertGatewayCloseoutBoundary(admin);
+
+    // The safe prefilter must retain current-holder and expired-claim fallback
+    // semantics, including null sessions, under a generic Gateway plan.
+    const moved = (await claim(await createTask('recipient migration transferred holder'),
+      'codex','claim-before',['recipient-migration/**'])).claim;
+    const transferred = committed(await send('claude',{to:{claim_id:moved.claim_id},
+      session_ref:'recipient-sender',kind:'info',subject:'isolated handover',body:'synthetic fixture'}))
+      .message.message_id;
+    await workerCaller.query('set plan_cache_mode=force_generic_plan');
+    const contains = async (who, session) => ok(await inbox(who,{view:'all',
+      ...(session === null ? {} : {session_ref:session}),mark_read:false}))
+      .messages.some((message) => message.message_id === transferred);
+    assert.equal(await contains('codex','claim-before'), true);
+    await admin.query(`update clued_private.work_claims_v1 set holder_binding_id=$2,
+      holder_session_ref='claim-after' where claim_id=$1`,[moved.claim_id,bindingIds.bystander]);
+    assert.equal(await contains('codex','claim-before'), false);
+    assert.equal(await contains('bystander','claim-after'), true);
+    assert.equal(await contains('bystander','other-session'), false);
+    await admin.query('update clued_private.work_claims_v1 set holder_session_ref=null where claim_id=$1',[moved.claim_id]);
+    assert.equal(await contains('bystander','other-session'), true);
+    await admin.query(`update clued_private.work_claims_v1 set issued_at=clock_timestamp()-interval '1 minute',
+      expires_at=clock_timestamp()-interval '1 second' where claim_id=$1`,[moved.claim_id]);
+    assert.equal(await contains('codex','claim-before'), true);
+    assert.equal(await contains('codex','claim-after'), false);
+    assert.equal(await contains('codex',null), true);
+    assert.equal(await contains('bystander',null), false);
+    await workerCaller.query('reset plan_cache_mode');
+    assert.ok(equivalentRecipientCalls >= 30, 'existing business and transferred/expired/null-session calls compared');
+
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
-    await server.stop().catch(() => {});
-    await fs.rm(directory, { recursive: true, force: true }).catch(() => {});
+    await stopCluster(server);
+    const resolved = path.resolve(directory);
+    assert.equal(path.dirname(resolved), path.resolve(os.tmpdir()));
+    assert.ok(path.basename(resolved).startsWith('clued-agent-messages-'));
+    await removeTestDirectory(resolved).catch(() => {});
   }
 });

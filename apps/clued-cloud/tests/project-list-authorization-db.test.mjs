@@ -1,26 +1,28 @@
+// issuer-credentials: this historical test selects a migration chain before step 2b.
+import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import EmbeddedPostgres from 'embedded-postgres';
+import { newCluster } from './pg-cluster-fixture.mjs';
+
+// raw-binding-grants: applies only migrations before 20261009050000, where raw Bindings still pass.
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const migration='20260908073933_clued_project_list_authorized_scope.sql';
 const key=()=>crypto.randomUUID(), hash=()=>crypto.randomBytes(32).toString('hex');
 const future=()=>new Date(Date.now()+3600000).toISOString();
 const scope=(id,actions=['read'])=>({resource_kind:'scope',resource_id:id,environment:'canonical',actions});
-async function port(){const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const p=s.address().port;await new Promise(r=>s.close(r));return p;}
 
 test('project list uses current explicit Canonical project consent in real PostgreSQL',{timeout:180000},async(t)=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'clued-project-list-'));
- const server=new EmbeddedPostgres({databaseDir:dir,user:'postgres',password:hash(),port:await port(),persistent:false,postgresFlags:['-c','io_method=sync'],onLog(){},onError(m){process.stderr.write(m+'\n');}});
+ const server=newCluster({databaseDir:dir,user:'postgres',password:hash(),persistent:false,initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags:[...EPHEMERAL_POSTGRES_FLAGS],onLog(){},onError(m){process.stderr.write(m+'\n');}});
  const clients=[];let admin;
  try {
-  await server.initialise();await server.start();admin=server.getPgClient();clients.push(admin);await admin.connect();
+  await startCluster(server);admin=server.getPgClient();clients.push(admin);await admin.connect();
   await admin.query("create role anon nologin;create role authenticated nologin;create role service_role nologin bypassrls;create role authenticator nologin noinherit;create schema auth;create schema extensions;create extension pgcrypto with schema extensions;create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,banned_until timestamptz,deleted_at timestamptz);create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;grant usage on schema auth,extensions to anon,authenticated,service_role;grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;");
   const names=(await fs.readdir(path.join(root,'supabase/migrations'))).filter(n=>n.endsWith('.sql')&&(n<'20260826000000'||n.startsWith('20260907123955_')||n.startsWith('20260907131834_')||n.startsWith('20260907172309_')||n.startsWith('2026090717303')||n===migration)).sort();
   assert.ok(names.includes(migration));
@@ -33,7 +35,7 @@ test('project list uses current explicit Canonical project consent in real Postg
   async function client(role,u){const db=server.getPgClient();clients.push(db);await db.connect();await db.query('set role '+role);await db.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",[u??'',JSON.stringify(u?{sub:u}:{})]);return db;}
   const owner=await client('authenticated',U),member=await client('authenticated',V),anon=await client('anon');
   const rpc=async(db,name,args)=>(await db.query('select public.'+name+'('+args.map((_,n)=>'$'+(n+1)).join(',')+') value',args.map(a=>Array.isArray(a)?JSON.stringify(a):a))).rows[0].value;
-  const denied=p=>assert.rejects(p,e=>['42501','28000'].includes(e.code));
+  const denied=(p,label)=>assert.rejects(p,e=>['42501','28000'].includes(e.code),label);
   async function grant(selected,db=owner){
    const r=await rpc(db,'clued_authorization_prepare_v12',[issuer,{request_digest:hash(),client_id:'fixture-client',client_name:'Fixture client',redirect_uri:'https://client.example.invalid/callback',resource,requested_scopes:['context:read','context:write','audit:read']}]);
    const h=hash();return {h,...await rpc(db,'clued_authorization_approve_v12',[issuer,r.request_id,r.version,selected,h,future()])};
@@ -72,7 +74,17 @@ test('project list uses current explicit Canonical project consent in real Postg
    // The existing resolver supports endpoints with and without this optional column.
    await admin.query('alter table public.clued_agent_bindings add column expires_at timestamptz');
    for(const [table,column,value] of [['public.clued_agent_bindings','revoked_at','now()'],['public.clued_agent_bindings','expires_at',"now()-interval '1 second'"],['clued_private.authorizations_v12','revoked_at','now()'],['clued_private.authorizations_v12','expires_at',"now()-interval '1 second'"]]){
-    const g=await grant([scope('project:'+A)]);await admin.query(`update ${table} set ${column}=${value} where ${table.startsWith('public')?'id':'binding_id'}=$1`,[g.binding_id]);await denied(list(g));
+    const label=`${table}.${column}`;
+    const g=await grant([scope('project:'+A)]);
+    const predicate=table.startsWith('public')?'id':'binding_id';
+    const changed=await admin.query(`update ${table} set ${column}=${value} where ${predicate}=$1`,[g.binding_id]);
+    assert.equal(changed.rowCount,1,`${label}: exactly one fixture row changed`);
+    const observed=(await admin.query(`select ${column} as actual_value,clock_timestamp() as db_clock,
+      ${column}<=clock_timestamp() as not_future from ${table} where ${predicate}=$1`,[g.binding_id])).rows[0];
+    t.diagnostic(JSON.stringify({case:label,row_count:changed.rowCount,...observed}));
+    assert.ok(observed.actual_value,`${label}: the mutated field is present`);
+    if(column==='expires_at')assert.equal(observed.not_future,true,`${label}: the fixture is already expired on the database clock`);
+    await denied(list(g),`${label}: current project list rejects the changed fixture`);
    }
    await denied(list({h:hash()}));await denied(list({h:'invalid'}));
    await admin.query("update auth.users set banned_until=now()+interval '1 hour' where id=$1",[U]);await denied(list(selected));
@@ -104,8 +116,8 @@ test('project list uses current explicit Canonical project consent in real Postg
    await denied(anon.query('select * from clued_private.authorization_entries_v12'));
   });
  } finally {
-  for(const db of clients.reverse())await db.end().catch(()=>{});await server.stop().catch(()=>{});
+  for(const db of clients.reverse())await db.end().catch(()=>{});await stopCluster(server);
   const target=path.resolve(dir);if(path.dirname(target)!==path.resolve(os.tmpdir())||!path.basename(target).startsWith('clued-project-list-'))throw Error('Unsafe test cleanup');
-  await fs.rm(target,{recursive:true,force:true});
+  await removeTestDirectory(target);
  }
 });

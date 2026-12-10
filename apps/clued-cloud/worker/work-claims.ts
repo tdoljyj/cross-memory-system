@@ -32,12 +32,12 @@ const uuid = { type: "string", format: "uuid" } as const;
 const writeSet = {
   type: "array", minItems: 1, maxItems: 200, uniqueItems: true,
   items: { type: "string", minLength: 1, maxLength: 400 },
-  description: "Repository paths or globs this work will change (\"*\" within a segment, \"**\" across segments), or typed resources kind:value: storage:<connection_id>/<path under the registered root> (checked by the Clued storage write tools), repo:<owner>/<name>/<path>, record:<canonical id>. No whitespace; cover names with spaces by a glob. Normalized and sorted by the server.",
+  description: "Repository paths or globs this work will change (\"*\" within a segment, \"**\" across segments), or typed resources kind:value: storage:<connection_id>/<path under the registered root> (checked by the BeamingFace storage write tools), repo:<owner>/<name>/<path>, record:<canonical id>. No whitespace; cover names with spaces by a glob. Normalized and sorted by the server.",
 } as const;
 const triggerRefs = {
   type: "array", maxItems: 50, uniqueItems: true,
   items: { type: "string", pattern: "^[A-Za-z][A-Za-z0-9_-]{0,31}:\\S{1,200}$" },
-  description: "What set this work off, as kind:value (for example ghsa:GHSA-xxxx, ci:trivy@<base_sha>, issue:<n>, pr:<n>). Two claims that share a ref conflict whatever their titles.",
+  description: "What set this work off, as kind:value (for example ghsa:GHSA-xxxx, ci:trivy@<base_sha>, issue:<n>, pr:<n>). Two claims that share a ref conflict whatever their titles, except a merge slot ref (merge:<owner>/<name>:<branch>), which names that branch's merge queue; in a repository the resident CI serves only the CI joins it, and a merge ref you send does not join it.",
 } as const;
 const idempotencyKey = { type: "string", minLength: 8, maxLength: 160 } as const;
 const baseCommit = { type: "string", pattern: "^[0-9a-f]{7,64}$" } as const;
@@ -46,20 +46,109 @@ const budget = { type: "object", description: "Declared estimates (model tokens,
 const leaseSeconds = { type: "integer", minimum: 60, maximum: 7200, description: "Shorter than the profile default (7200) if the work is small." } as const;
 const holderLabel = {
   type: "string", minLength: 1, maxLength: 200,
-  description: "One line for people, shown to the Owner on the Clued work claims page as self-reported: what you are doing, which client, which machine (for example \"C-3 baseline refreeze · Claude Code · office laptop\"). Send it with every claim and takeover.",
+  description: "One line for people, shown to the Owner on the BeamingFace work claims page as self-reported: what you are doing, which client, which machine (for example \"C-3 baseline refreeze · Claude Code · office laptop\"). Send it with every claim and takeover.",
 } as const;
 const holderClient = { type: "string", minLength: 1, maxLength: 80, description: "Your client, as people know it: Claude Code, Codex, ChatGPT, claude.ai… Self-reported." } as const;
 const holderSessionTitle = { type: "string", minLength: 1, maxLength: 200, description: "Your session's title as the Owner sees it in your client, when you can read it. Self-reported." } as const;
 const leaseKey = {
   type: "string", pattern: "^clued_lk_[0-9a-f]{64}$",
-  description: "The claim's private lease key, from the clued_work_claim or clued_work_takeover answer. Only needed when your Binding is not the holder (after a reconnect, or when the Owner handed the claim to you). Never write it to a file, commit, pull request, record or log.",
+  description: "The claim's current private lease key. Required for verify_edit, offer_handover, authorize_head and every renew/release after a handover, even on the same Binding. Keep it only in this session. Never send it to another Agent or put it in a file, commit, pull request, Record, Event, Receipt, checkpoint or log.",
 } as const;
+
+const headAuthorization = {
+  action: { type: "string", enum: ["authorize_head", "prepare_handover", "offer_handover", "accept_handover", "cancel_handover", "finish_handover"], description: "Optional command through the existing authenticated RPC. For a page-free handover, the receiver prepares and keeps receiver_key private; the holder offers with its current lease_key; the receiver accepts with request_id and receiver_key. Only a public request_id is communicated. These commands do not spend a renewal. No Task, production or broader connection permission is granted." },
+  request_id: uuid,
+  delivery_id: uuid,
+  receiver_key: { type: "string", pattern: "^clued_lk_[0-9a-f]{64}$", description: "Private receiving capability from prepare_handover. Keep only in this session; never send it to another Agent, or put it in a file, record, Event, Receipt, checkpoint or log." },
+  repository: { type: "string", pattern: "^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$" },
+  head_sha: { type: "string", pattern: "^[0-9a-f]{40}$", description: "Full exact commit SHA. No wildcard or future head is authorized." },
+  target_branch: { type: "string", minLength: 1, maxLength: 200, pattern: "^\\S+$", description: "Omit it for a pull request: the server decides the branch a pull request merges into (main). Any other branch, such as the PR's own head branch, is refused with work_claim_target_branch_not_served. For a workflow dispatch, the exact ref the workflow runs on." },
+  pr_ref: { type: "string", pattern: "^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}#[0-9]{1,10}$" },
+  pr_number: { type: "integer", minimum: 1, maximum: 9999999999, description: "Optional known PR number for authorize_head. The holder-authorized call atomically binds this PR to the claim's Task; it must agree with pr_ref when both are given. A new relation has unknown PR lifecycle until the existing qualified CI observes it open; holder authorization never reopens a closed relation." },
+  workflow: { type: "string", pattern: "^[A-Za-z0-9_.-]{1,200}\\.ya?ml$", description: "Exact manually dispatched workflow file. Omit for a pull request." },
+  idempotency_key: idempotencyKey,
+} as const;
+
+const renewProperties = {
+  scope, claim_id: uuid, fence: { type: "integer", minimum: 1 }, lease_version: { type: "integer", minimum: 1 },
+  progress_ref: { type: "string", minLength: 1, maxLength: 200 }, write_set: writeSet, trigger_refs: triggerRefs,
+  lease_key: leaseKey, holder_session_ref: { ...holderSessionRef, description: "Host session id, audit only; recorded when lease_key moves the claim to your Binding." },
+  holder_label: { ...holderLabel, description: "Replaces the claim's label (see clued_work_claim); omit to keep it." },
+  holder_client: holderClient, holder_session_title: holderSessionTitle,
+  ...headAuthorization,
+} as const;
+// Each alternative is a complete object: Hosts that normalize alternatives
+// independently must preserve the surrounding business properties. anyOf
+// also tolerates a Host that cannot apply `not`, without an ambiguous oneOf.
+// SQL remains the command validator and authority boundary.
+const renewCommand = (action: string, required: readonly string[]) => ({
+  type: "object", properties: { ...renewProperties, action: { type: "string", const: action } },
+  required, additionalProperties: false,
+});
+
+// Hosts may build a form from outer properties before selecting an alternative.
+// Keep the complete union there, with no global default on the resolve path;
+// each alternative independently remains closed and fully validates its input.
+const verifyScope = {
+  type: "string", pattern: "^(global|project:[0-9a-fA-F-]{36})$",
+  description: "Optional fixed context constraint; omitted means derive and authorize the Task's actual context, never default global.",
+} as const;
+const verifyNormalProperties = {
+  scope, claim_id: uuid,
+  changed_paths: { type: "array", maxItems: 2000, items: { type: "string", minLength: 1, maxLength: 400 } },
+  mechanical_paths_proven: {
+    type: "array", maxItems: 2000,
+    description: "CI-admission Binding only: declared mechanical literal paths independently verified against the exact PR base/head bytes; every entry must occur in changed_paths. Other callers cannot assert this proof. Without it full write-set coverage applies.",
+    items: { type: "string", minLength: 1, maxLength: 400 },
+  },
+  mechanical_policy: {
+    type: "object", additionalProperties: false, required: ["text", "sha256", "base_sha", "base_committed_at"],
+    description: "CI-admission Binding only: the exact bytes of config/clued-mechanical-files.json at the trusted main commit the gate runs from. Native keeps the newest commit's list and reads only it; other callers cannot publish.",
+    properties: {
+      text: { type: "string", maxLength: 65536 }, sha256: { type: "string", pattern: "^[0-9a-f]{64}$" },
+      base_sha: { type: "string", pattern: "^[0-9a-f]{40}$" }, base_committed_at: { type: "string", minLength: 20, maxLength: 40, pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T" },
+    },
+  },
+  head_sha: { type: "string", pattern: "^[0-9a-f]{7,64}$" }, base_sha: { type: "string", pattern: "^[0-9a-f]{7,64}$" },
+  pr_ref: { type: "string", pattern: "^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}#[0-9]{1,10}$" },
+} as const;
+const verifyResolveProperties = {
+  action: { type: "string", const: "resolve_pr_claim" },
+  scope: verifyScope,
+  pr_ref: { type: "string", pattern: "^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}#[1-9][0-9]{0,9}$" },
+  head_sha: { type: "string", pattern: "^[0-9a-f]{40}$" }, base_sha: { type: "string", pattern: "^[0-9a-f]{40}$" },
+  target_branch: { type: "string", minLength: 1, maxLength: 200, pattern: "^\\S+$" },
+  read_only: { type: "boolean", description: "True only narrows authority: do not bind or reactivate even for CI; ordinary Agents are always read-only." },
+} as const;
+const verifyEditProperties = {
+  action: { type: "string", const: "verify_edit" },
+  scope: { ...verifyScope, description: "Required actual Task context for holder editing; never inferred or defaulted." }, claim_id: uuid,
+  fence: { type: "integer", minimum: 1 }, execution_epoch: { type: "integer", minimum: 1 },
+  lease_version: { type: "integer", minimum: 1 },
+  changed_paths: verifyNormalProperties.changed_paths, lease_key: leaseKey,
+} as const;
+const verifyProperties = {
+  ...verifyNormalProperties, ...verifyResolveProperties, ...verifyEditProperties, scope: verifyScope,
+  action: { type: "string", enum: ["resolve_pr_claim", "verify_edit"] },
+  head_sha: verifyNormalProperties.head_sha, base_sha: verifyNormalProperties.base_sha,
+  pr_ref: verifyNormalProperties.pr_ref,
+} as const;
+
+
+// Keep every known field name in every alternative. A Host that removes
+// additional properties while trying an earlier alternative must not erase
+// another command's discriminator, CAS or private proof. False schemas reject
+// mode-inapplicable fields without treating them as removable extra fields.
+// The outer object remains closed; the database remains the authority boundary.
+const verifyAlternativeProperties = (allowed: Readonly<Record<string, unknown>>) =>
+  Object.fromEntries(Object.keys(verifyProperties).map((name) =>
+    [name, Object.hasOwn(allowed, name) ? allowed[name] : false]));
 
 export const workClaimTools = [
   {
     name: "clued_work_claim",
     description:
-      "Claim one existing active Task for execution before spending anything on it: before model calls, installs, builds, tests, CI or subtasks. Declares the write set (paths or globs) and trigger refs. Rejected with work_claim_conflict when another live claim names the same task, intersects the write set, or shares a trigger ref; the conflict names the holder so you stop, not retry under another title. One session (holder_session_ref) holds at most 3 live claims and one Binding at most 10 across its sessions. Each new claim or takeover takes a token from the Task's bucket (8, one back per hour) and the Binding's bucket (30, one back per 15 minutes); claiming per step or keeping one claim are both fine. A continuation takes none: claiming a Task again within 15 minutes after your Binding released its latest claim as completed with a new evidence_ref, unless someone else waited for that claim (the answer names continued_from). work_claim_budget_exhausted names the limit hit, with retry_after for a rate bucket and continuation.reason when the claim did not continue. The claim carries a fence and a lease (profile: 2 h, hard deadline 24 h). The answer's lease_key is the claim's private key: keep it in this session only, never in a file, commit, pull request, record or log; it lets this work continue after a reconnect gives you a new Binding. Idempotent by idempotency_key; a replay returns a new lease_key and the earlier one stops working.",
+      "Claim one existing active Task for execution before spending anything on it: before model calls, installs, builds, tests, CI or subtasks. Declares the write set (paths or globs) and trigger refs. Rejected with work_claim_conflict when another live claim names the same task, intersects the write set, or shares a trigger ref (a merge slot ref merge:<owner>/<name>:<branch> never conflicts; in a repository the resident CI serves sending it does not join the queue, the CI joins once it has tested the pull request through); the conflict names the holder so you stop, not retry under another title. One session (holder_session_ref) holds at most 3 claims in hand (a claim whose Task has an open pull request, confirmed by the CI or named by your own authorize_head with its PR number, does not count) and one Binding at most 10 live claims across its sessions. Each new claim or takeover takes a token from the Task's bucket (8, one back per hour) and the Binding's bucket (30, one back per 15 minutes); claiming per step or keeping one claim are both fine. A continuation takes none: claiming a Task again within 15 minutes after your Binding released its latest claim as completed with a new evidence_ref, unless someone else waited for that claim (the answer names continued_from). work_claim_budget_exhausted names the limit hit, with retry_after for a rate bucket and continuation.reason when the claim did not continue. The claim carries a fence and a lease (profile: 2 h, hard deadline 24 h). The answer's lease_key is the claim's private key: keep it in this session only, never in a file, commit, pull request, record or log; it lets this work continue after a reconnect gives you a new Binding. Idempotent by idempotency_key; a replay returns a new lease_key and the earlier one stops working.",
     inputSchema: {
       type: "object",
       required: ["task_id", "write_set", "idempotency_key", "holder_label"],
@@ -74,24 +163,27 @@ export const workClaimTools = [
   {
     name: "clued_work_renew",
     description:
-      "Extend a claim's lease. Requires a new progress_ref (a head SHA or Receipt id you did not send before): a heartbeat without progress is refused with work_claim_no_progress. Bumps lease_version, never the fence. Bounded by the profile's renewal count and hard deadline. A changed write_set or trigger_refs re-runs conflict detection before it is accepted, and a renewal that keeps a merge slot ref (merge:<owner>/<name>:<branch>) is checked against the other claims' live slots; the slot lapses 45 minutes after it was last taken or renewed (merge_slot_until). When your Binding is not the holder (a reconnect gave you a new one), pass the claim's lease_key with a new progress_ref (for example reconnect:<session id>): the renewal then moves the claim to your Binding (transferred: true; fence unchanged), holder_session_ref names your session, and the answer carries a new lease_key that replaces the one you sent; keep it private. Without the right key it is work_claim_not_holder; a wrong key from the holder is work_claim_lease_key_invalid. After the Owner hands a claim over on the Clued page (new fence, new key), every renew and release must carry the current key, even from the holder Binding; without it they are refused with work_claim_lease_key_required.",
+      "Extend a claim's lease. Requires a new progress_ref (a head SHA or Receipt id you did not send before): a heartbeat without progress is refused with work_claim_no_progress. Bumps lease_version, never the fence. Bounded by the profile's renewal count and hard deadline. A changed write_set or trigger_refs re-runs conflict detection before it is accepted. A merge slot ref (merge:<owner>/<name>:<branch>) never conflicts. In a repository the resident CI serves you do not join the merge queue yourself: the CI joins once it has tested the pull request's current head through, and a merge ref you send never puts you into the queue and is not an error; once the CI has put you in, a trigger_refs list without that ref leaves the queue and omitting trigger_refs keeps your place. merge_queue shows your state (head, waiting, lapsed, out), position and who is ahead. Only the head holds the slot (merge_slot_until, merge_slot_ci); you need not renew to keep a waiting place. The head's slot starts when it becomes head and lapses 45 minutes after that or its last renewal, later while CI reports on its pull request, and never after the hard cap; then the next entry becomes head, and a renewal that keeps the ref joins again at the back. The resident CI (the Owner's CI admission Binding) may also, for a live claim bound to a pull request whose current head it admitted, put the claim into that repository's merge:<owner>/<name>:main queue at the back (adding the ref, or joining again after a lapse, as such a renewal would) and extend its lease while CI runs, never past the hard deadline. It joins only a head that the resident's stage 8 has evaluated again and that passed the Owner review where one is required; joining is not merging, which still needs the required checks, and those require the Owner Grant where one is needed. Neither changes your fence, lease_version, progress_ref or renewal count, so your renewals stay valid. An explicit trigger_refs list replaces the whole list, including CI-added merge refs: leaving the ref out leaves the queue and keeps the work claim active. Omitting trigger_refs preserves the current refs and queue place. A confirmed latest required-check failure prevents the resident joining or extending and returns an already queued PR's slot. A renewal sets the later of the current expiry and the 2 h lease from now, within the hard deadline, so it never shortens a longer lease the CI gave; when a CI extension or a pull-request authorize_head already reached the hard deadline, a renewal is still accepted and the expiry stays at the deadline. When your Binding is not the holder (a reconnect gave you a new one), pass the claim's lease_key with a new progress_ref (for example reconnect:<session id>): the renewal then moves the claim to your Binding (transferred: true; fence unchanged), holder_session_ref names your session, and the answer carries a new lease_key that replaces the one you sent; keep it private. Without the right key it is work_claim_not_holder; a wrong key from the holder is work_claim_lease_key_invalid. After the Owner hands a claim over on the BeamingFace page (new fence, new key), every renew and release must carry the current key, even from the holder Binding; without it they are refused with work_claim_lease_key_required." + " Page-free voluntary handover uses action prepare_handover at the receiver, offer_handover at the current private-key holder, then accept_handover at the receiver. Only request_id is shared; receiver_key stays private. After execution protection is active, a reconnect or handover may return pending without a new key until all old executions are revoked; use the original receiving proof to finish or recover, and do not spend while pending. authorize_head approves one exact target with the current key; it is not a renewal and grants no CI/production permission, but for a pull-request target (not a workflow) it pins the lease to the claim's unchanged hard deadline, so the claim does not lapse while the PR waits; when the Task's last active PR is merged or closed the lease returns to 2 h from then. An authorized claim can hold its resources until the 24 h hard deadline. If you are dropping an open pull request this claim served, close it so the service can release the claim under the PR-end rules. See work_claim_release_pr_open before releasing it yourself. The Owner setting defaults On; Off blocks new exchanges, and staged rollout returns work_claim_handover_not_ready. Read Agent Contract Appendix A.2 before these commands. Claim views, including the one returned by authorize_head, list the Task's open pull requests in open_prs with pr_ref, status, covered and served. covered describes current head authorization coverage. served means this claim authorized with that pull request or was admitted for it.",
     inputSchema: {
       type: "object",
-      required: ["claim_id", "fence", "lease_version", "progress_ref"],
-      properties: {
-        scope, claim_id: uuid, fence: { type: "integer", minimum: 1 }, lease_version: { type: "integer", minimum: 1 },
-        progress_ref: { type: "string", minLength: 1, maxLength: 200 }, write_set: writeSet, trigger_refs: triggerRefs,
-        lease_key: leaseKey, holder_session_ref: { ...holderSessionRef, description: "Host session id, audit only; recorded when lease_key moves the claim to your Binding." },
-        holder_label: { ...holderLabel, description: "Replaces the claim's label (see clued_work_claim); omit to keep it." },
-        holder_client: holderClient, holder_session_title: holderSessionTitle,
-      },
+      anyOf: [
+        renewCommand("authorize_head", ["action", "claim_id", "fence", "lease_version", "lease_key", "repository", "head_sha", "idempotency_key"]),
+        renewCommand("prepare_handover", ["action", "claim_id", "fence", "holder_label", "idempotency_key"]),
+        renewCommand("offer_handover", ["action", "request_id", "lease_key"]),
+        renewCommand("accept_handover", ["action", "request_id", "receiver_key"]),
+        renewCommand("cancel_handover", ["action", "request_id", "receiver_key"]),
+        renewCommand("finish_handover", ["action", "delivery_id", "lease_key"]),
+        { type: "object", properties: renewProperties, additionalProperties: false,
+          not: { required: ["action"] }, required: ["claim_id", "fence", "lease_version", "progress_ref"] },
+      ],
+      properties: renewProperties,
       additionalProperties: false,
     },
   },
   {
     name: "clued_work_release",
     description:
-      "Release a claim you hold. completed or abandoned ends it; draining keeps it blocking conflicts while an already-dispatched, uncancellable action settles, and accepts no further renewal. When your Binding is not the holder, pass the claim's lease_key.",
+      "Release a claim you hold. completed or abandoned ends it; draining keeps it blocking conflicts while an already-dispatched, uncancellable action settles, and accepts no further renewal. When your Binding is not the holder, pass the claim's lease_key. Refused with work_claim_release_pr_open when there is an open pull request of the Task that this claim served (authorized with that pull request or admitted for it), unless another active claim of the Task is live or less than two hours remain before the hard deadline. Read open_prs for the list and served flags. Close a pull request if you are dropping it.",
     inputSchema: {
       type: "object",
       required: ["claim_id", "fence", "outcome"],
@@ -107,17 +199,17 @@ export const workClaimTools = [
   {
     name: "clued_work_verify",
     description:
-      "Check a CI gate or reviewer runs: ADMITTED only when the claim is live, holds the task's current fence, and its write set covers every changed path. Reasons are listed (claim_not_found, claim_not_current, fence_superseded, paths_outside_write_set, claim_bound_to_other_pr, copy_not_adopted, task_ci_head_cap_reached, admission_binding_required). Without pr_ref it is read-only, and that is how an Agent checks a claim. With pr_ref (\"owner/repo#123\") the first admitting verify binds the claim to that pull request (one receipt) and any other pull request is then refused; once the Owner has marked a CI admission Binding, only that Binding may pass pr_ref (others get admission_binding_required). Each distinct head_sha it admits counts once toward the Task's GitHub CI meter: at most 40 heads per Task in any 24 hours, across all of its claims; a refusal gives ci_retry_after.",
+      "Check a CI gate, read the single Native PR-to-Task projection, or verify actual holder editing authority. Normal verify requires claim_id and preserves the live Task/fence, write-set, head authorization and CI-role checks; it never binds from PR prose. action=resolve_pr_claim takes an exact pr_ref/head_sha/base_sha/target_branch and derives the Task's current claim/scope/fence/epoch. Scope is optional only for this action: omission means unknown, never global; actual context permission is checked after deriving the Task. Ordinary Agents read existing bindings only. The existing explicit CI-admission Binding may discover an unbound PR from one unique current holder-key-authorized exact repo/head/target; read_only=true prohibits that write even for CI. read_only=false gives no extra authority. Resolution is not execution admission, never consumes the CI head meter and returns no private key. One PR belongs to one Task; a Task may have multiple PRs. action=verify_edit instead requires explicit scope, claim_id, fence, execution_epoch, lease_version, changed_paths and the current private lease_key. The server additionally checks context:write, the actual current holder, live Task and exact CAS/key/coverage; only success returns holder_edit_authorized:true. It creates no PR binding, execution admission, head-meter use or renewal; normal/resolve never accept a lease key or prove editing authority. Normal admitting verify still meters distinct heads per Task and requires the original CI identity and protected gates.",
     inputSchema: {
-      type: "object",
-      required: ["claim_id"],
-      properties: {
-        scope, claim_id: uuid,
-        changed_paths: { type: "array", maxItems: 2000, items: { type: "string", minLength: 1, maxLength: 400 } },
-        head_sha: { type: "string", pattern: "^[0-9a-f]{7,64}$" }, base_sha: { type: "string", pattern: "^[0-9a-f]{7,64}$" },
-        pr_ref: { type: "string", pattern: "^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}#[0-9]{1,10}$" },
-      },
-      additionalProperties: false,
+      type: "object", properties: verifyProperties, additionalProperties: false,
+      anyOf: [
+        { type: "object", required: ["claim_id"], not: { required: ["action"] },
+          properties: verifyAlternativeProperties(verifyNormalProperties), additionalProperties: false },
+        { type: "object", required: ["action", "pr_ref", "head_sha", "base_sha", "target_branch"],
+          properties: verifyAlternativeProperties(verifyResolveProperties), additionalProperties: false },
+        { type: "object", required: ["action", "scope", "claim_id", "fence", "execution_epoch", "lease_version", "changed_paths", "lease_key"],
+          properties: verifyAlternativeProperties(verifyEditProperties), additionalProperties: false },
+      ],
     },
   },
   {
@@ -148,7 +240,7 @@ export const workClaimToolPolicies = {
     scopes: ["context:write"], readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true,
   },
   clued_work_verify: {
-    // With pr_ref the first admitting verify binds the claim (one receipt), so not read-only.
+    // Qualified CI resolve may bind or reactivate a relation; ordinary Agents remain read-only.
     scopes: ["context:read"], readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
   clued_work_takeover: {

@@ -1,16 +1,19 @@
+import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
+import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import EmbeddedPostgres from 'embedded-postgres';
+import { newCluster } from './pg-cluster-fixture.mjs';
 import { Tiktoken } from 'js-tiktoken/lite';
 import o200kBase from 'js-tiktoken/ranks/o200k_base';
 import { serialize } from '../../../scripts/phase2-qualification/minimum-context-compiler/compiler.mjs';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { setWorkerGatewayCaller, workerGatewayRpc, findGatewayCloseoutMigration, snapshotCallerCatalog, assertGatewayCloseoutBoundary, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
 
 // Information Flow M0-D slice S4 (contract M0DCloseout.v0.1 sections 6.1-6.3,
 // 7, 8 gates M0D-B01 and M0D-B04): Context Policy acceptance, the service
@@ -36,13 +39,6 @@ let keyCounter = 0;
 // Short, patterned synthetic idempotency keys.
 const key = (label) => `if-s4-${label}-${String(++keyCounter).padStart(4, '0')}`;
 
-async function freePort() {
-  const listener = net.createServer();
-  await new Promise((resolve) => listener.listen(0, '127.0.0.1', resolve));
-  const port = listener.address().port;
-  await new Promise((resolve) => listener.close(resolve));
-  return port;
-}
 
 const TEXT = 'Qingshi risk list confirmed by the owner.';
 const segment = (segmentId) => ({
@@ -69,15 +65,14 @@ const policyDoc = (taskClass, scopes, overrides = {}) => ({
 
 test('Information Flow S4: Context Policy, service Compiler and MSCP manifests', { timeout: 900000 }, async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-if-s4-'));
-  const server = new EmbeddedPostgres({
-    databaseDir: directory, user: 'postgres', password: hash(), port: await freePort(),
-    persistent: false, postgresFlags: ['-c', 'io_method=sync'],
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: hash(), 
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
   });
   const clients = [];
   try {
-    await server.initialise();
-    await server.start();
+    await startCluster(server);
     const admin = server.getPgClient();
     clients.push(admin);
     await admin.connect();
@@ -108,6 +103,8 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }
+    await allowRawTestBindings(admin);
+    await allowTestIssuerCredentials(admin);
 
     const userId = uuid();
     const otherUser = uuid();
@@ -127,6 +124,10 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
     clients.push(anon);
     await anon.connect();
     await anon.query('set role anon');
+    const workerCaller = server.getPgClient();
+    clients.push(workerCaller);
+    await workerCaller.connect();
+    await setWorkerGatewayCaller(workerCaller);
     const human = server.getPgClient();
     clients.push(human);
     await human.connect();
@@ -135,7 +136,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       "select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",
       [claims.sub ?? '', JSON.stringify(claims)]);
     const agent = async (token, name, input) =>
-      (await anon.query(`select public.${name}($1,$2) v`, [token, input])).rows[0].v;
+      await workerGatewayRpc(workerCaller, name, token, input);
     const native = async (name, input, claims = fresh(userId)) => {
       await as(claims);
       return (await human.query(`select public.${name}($1,$2) v`, [input, sha256(JSON.stringify(input))])).rows[0].v;
@@ -205,11 +206,12 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
     for (const [sig, expected] of [
       ['public.clued_context_policy_confirmation_issue_v1(jsonb)', [false, true, false]],
       ['public.clued_context_policy_accept_v1(jsonb,text)', [false, true, false]],
-      ['public.clued_context_pack(text,jsonb)', [true, false, false]],
+      ['public.clued_context_pack(text,jsonb)', [false, false, false]],
       ['public.clued_user_context_pack(jsonb)', [false, true, false]]]) {
       const grants = await entryGrants(sig);
       assert.deepEqual([grants.anon, grants.authenticated, grants.service_role, grants.definer], [...expected, true], sig);
       assert.deepEqual(grants.config, ['search_path=""'], sig);
+      assert.equal((await admin.query("select has_function_privilege('clued_worker_gateway',$1::regprocedure,'execute') gateway",[sig])).rows[0].gateway, sig === 'public.clued_context_pack(text,jsonb)');
     }
     assert.deepEqual((await admin.query(`select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace
       where n.nspname='public' and p.proname like 'clued\\_context\\_polic%' order by 1`)).rows.map((row) => row.proname),
@@ -220,7 +222,14 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
 
     // ---- Worker transport. Only the PostgREST hop is shimmed.
     const worker = await loadContinuityWorker();
+    const gatewayToken = 'synthetic-information-flow-context-worker-gateway';
+    const gateway = server.getPgClient();
+    clients.push(gateway);
+    await gateway.connect();
+    await gateway.query('set session authorization authenticator; set role clued_worker_gateway');
+    await gateway.query(`select set_config('request.jwt.claims','{"role":"clued_worker_gateway"}',false)`);
     const workerEnv = { PROJECT_VIEWS_V2: 'true', SUPABASE_URL: 'https://storage.clued.test',
+      CLUED_DB_GATEWAY_TOKEN: gatewayToken,
       ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
     const rawBinding = `clued_bnd_${'s'.repeat(43)}`;
     const rawBindingB = `clued_bnd_${'b'.repeat(43)}`;
@@ -257,10 +266,13 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       }
       const rpc = /^\/rest\/v1\/rpc\/([a-z0-9_]+)$/.exec(url.pathname)?.[1];
       assert.ok(rpc, url.pathname);
+      if (!claims && token !== gatewayToken) {
+        return Response.json({ code: 'PGRST301', message: 'invalid JWT' }, { status: 401 });
+      }
       rpcLog.push(rpc);
       const body = JSON.parse(init.body);
       const keys = Object.keys(body);
-      const client = claims ? human : anon;
+      const client = claims ? human : gateway;
       if (claims) await as(claims);
       try {
         const value = (await client.query(`select public.${rpc}(${keys.map((name, i) => `${name}=>$${i + 1}`).join(',')}) v`,
@@ -293,11 +305,19 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       const envelope = await mcp('tools/call', { name, arguments: args }, token);
       return envelope.result?.structuredContent ?? envelope.error ?? envelope;
     };
+    const assertMcpPolicyRefusal = async (args, reason) => {
+      const envelope = await mcp('tools/call', { name: 'clued_context_pack', arguments: args });
+      assert.equal(envelope.result.isError, true);
+      assert.deepEqual(envelope.result.structuredContent, { ...S2_OBJECT,
+        ...(reason === undefined ? {} : { reason }),
+        error: { code: 'CONTEXT_POLICY_REQUIRED', category: 'canonical_result', status: 'rejected' } }, reason);
+      assert.deepEqual(JSON.parse(envelope.result.content[0].text), envelope.result.structuredContent);
+    };
     const project = async (name) => {
       const id = uuid();
-      const created = await agent(tokenA, 'clued_project_mutate', { operation: 'create', canonical_project_id: id,
-        project_schema_version: 1, base_version: null, idempotency_key: key('proj'), mutation: { name: `S4 ${name}`,
-          progress_status: 'active', certainty_status: 'confirmed', aliases: [] } });
+      const created = await agent(tokenA, 'clued_project_mutate_v2', { operation: 'create', canonical_project_id: id,
+        project_schema_version: 2, base_version: null, idempotency_key: key('proj'), mutation: { name: `S4 ${name}`,
+          progress_status: 'active', aliases: [] } });
       assert.equal(created.status, 'committed', JSON.stringify(created));
       return `project:${id}`;
     };
@@ -333,13 +353,14 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
     };
 
     try {
-      // ---- No-policy compatibility (S2 response kept byte-identical).
+      // ---- Raw and REST S2 responses stay byte-identical; MCP also carries
+      // the canonical code through connector error normalization.
       for (const result of [await agent(tokenA, 'clued_context_pack', { scope: 'global' }),
-        await nativeOne('clued_user_context_pack', { scope: 'global' }),
-        await call('clued_context_pack', { scope: 'global' }),
-        await call('clued_context_pack', { scope: 'global', task_class: 'no.policy.yet' })]) {
+        await nativeOne('clued_user_context_pack', { scope: 'global' })]) {
         assert.deepEqual(result, S2_OBJECT);
       }
+      await assertMcpPolicyRefusal({ scope: 'global' });
+      await assertMcpPolicyRefusal({ scope: 'global', task_class: 'no.policy.yet' });
       const restNoPolicy = await post('/v1/context/pack', { scope: 'global' });
       assert.deepEqual([restNoPolicy.status, restNoPolicy.body], [422, S2_OBJECT]);
       assert.equal(await count('clued_private.context_pack_manifests'), 0, 'a refused compile stores no manifest');
@@ -347,7 +368,13 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
         'a Binding without context:read is denied by resolve_binding');
       const noReadMcp = await call('clued_context_pack', { scope: 'global' }, rawNoRead);
       assert.notEqual(noReadMcp.status, 'ok');
-      assert.match(JSON.stringify(noReadMcp), /not authorized|denied|401|403|binding/i);
+      // This raw fixture has no v12 authorization lifecycle. Status lookup
+      // must refuse it without suggesting permissions for an unknown grant.
+      assert.deepEqual(noReadMcp, {
+        code: -32000,
+        message: 'authorization_revoked_or_expired',
+        data: { code: '42501' },
+      });
 
       // ---- Policy validation at issue (22023 codes, no token row).
       const issue = async (input, claims = fresh(userId)) =>
@@ -563,7 +590,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
             task_class: 'tc.forged', policy_version: 1, policy_digest: 'd'.repeat(64) } }, relations: {} } });
       assert.equal(forgedDecision.status, 'committed', JSON.stringify(forgedDecision));
       assert.equal(await count('clued_private.context_policies'), 1);
-      assert.deepEqual(await call('clued_context_pack', { scope: 'global', task_class: 'tc.forged' }), S2_OBJECT);
+      await assertMcpPolicyRefusal({ scope: 'global', task_class: 'tc.forged' });
 
       // ---- E2E-01: Native capture -> Candidate -> token -> Authority
       // Information -> policy -> MSCP consumed by the third-party Agent.
@@ -646,8 +673,8 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
         [userId, 'context_pack%']), 0, 'compiles write no Receipt');
       // A foreign policy id reads like no policy (no existence oracle).
       const otherPolicy = await accept(policyDoc('other.user', ['global']), 0, 'other-jwt');
-      assert.deepEqual(await call('clued_context_pack', { scope: p1, policy_id: otherPolicy.policyId }), S2_OBJECT);
-      assert.deepEqual(await call('clued_context_pack', { scope: p1, policy_id: uuid() }), S2_OBJECT);
+      await assertMcpPolicyRefusal({ scope: p1, policy_id: otherPolicy.policyId });
+      await assertMcpPolicyRefusal({ scope: p1, policy_id: uuid() });
       // A Binding cannot revalidate a manifest through MCP.
       const bindingRevalidate = await call('clued_context_pack', { manifest_id: e01Pack.manifest.id });
       assert.equal(bindingRevalidate.error_code, 'manifest_revalidation_native_only');
@@ -846,12 +873,12 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       // Review m1: the compile path takes no row locks.
       await admin.query('begin');
       await admin.query('select 1 from public.clued_memories where id=$1 for update', [ls2]);
-      await anon.query("set lock_timeout='2s'");
+      await workerCaller.query("set lock_timeout='2s'");
       try {
         assert.equal((await agent(tokenA, 'clued_context_pack', { scope: pLin, task_class: 'lineage.change' })).status,
           'ok', 'a compile does not wait on source row locks');
       } finally {
-        await anon.query('reset lock_timeout');
+        await workerCaller.query('reset lock_timeout');
         await admin.query('rollback');
       }
       assert.equal((await post('/v1/records', { operation: 'update', id: ls1, record_type: 'note', record_schema_version: 1,
@@ -956,7 +983,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       const doomedId = uuid();
       assert.equal((await agent(tokenDoomed, 'clued_record_mutate', noteInput(doomedId, 'Doomed agent write',
         { scope: p13 }))).status, 'committed');
-      await admin.query('delete from public.clued_agent_bindings where token_hash=$1', [tokenDoomed]);
+      await admin.query('delete from public.clued_agent_bindings where token_hash=clued_private.credential_verifier_v1($1)', [tokenDoomed]);
       for (const id of [maintenanceId, doomedId]) {
         assert.equal(await confirmed(id, 1), false);
         assert.equal((await writer(id, 1)).writer_principal, 'unknown', id);
@@ -1053,8 +1080,42 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       assert.equal((await manifest(e05Manifest)).token_measurement, 'not_measured');
       // The owner reduces the Binding (Native authorization management).
       await as(fresh(userId));
-      await human.query('select public.clued_authorization_manage_v12($1)', [{ op: 'reduce',
-        binding_id: approved.binding_id, base_version: approved.version, selected: [scopeEntry(p5a)] }]);
+      const manage = async (input) => (await human.query('select public.clued_authorization_manage_v12($1) v',
+        [input])).rows[0].v;
+      const authorizationView = async () => (await manage({ op: 'list' })).bindings
+        .find((binding) => binding.binding_id === approved.binding_id);
+      const currentAuthorization = await authorizationView();
+      assert.equal(currentAuthorization.selection_format, 'sources_v1');
+      const exactSource = (scope) => currentAuthorization.sources.filter((source) => source.kind === 'direct'
+        && source.contributions.length === 1 && source.contributions[0].resource_kind === 'scope'
+        && source.contributions[0].resource_id === scope && source.contributions[0].environment === 'canonical');
+      assert.equal(exactSource(p5a).length, 1);
+      assert.equal(exactSource(p5b).length, 1);
+      const [sourceA] = exactSource(p5a), [sourceB] = exactSource(p5b);
+      const bindingAndAuthorization = async () => (await admin.query(`select to_jsonb(b) binding,to_jsonb(a) authorization
+        from public.clued_agent_bindings b join clued_private.authorizations_v12 a on a.binding_id=b.id
+        where b.id=$1`, [approved.binding_id])).rows[0];
+      const beforeFlat = await bindingAndAuthorization();
+      await assert.rejects(manage({ op: 'reduce', binding_id: approved.binding_id,
+        base_version: currentAuthorization.version, selected: [scopeEntry(p5a)] }),
+      (error) => error.code === '22023' && error.message === 'authorization_source_selection_required_sources_v1');
+      assert.deepEqual(await bindingAndAuthorization(), beforeFlat, 'rejected flat reduction changes no Binding or Authorization version or body');
+      assert.deepEqual(await authorizationView(), currentAuthorization, 'rejected flat reduction changes no source, grant or limit DTO');
+      // Omitted sources keep their consent. Revoke the exact B source using
+      // its actual Native identity/version rather than resubmitting projection A.
+      const reduced = await manage({ op: 'reduce', binding_id: approved.binding_id,
+        base_version: currentAuthorization.version, selection_format: 'sources_v1',
+        sources: [{ source_id: sourceB.source_id, base_version: sourceB.version, action_cap: [] }], exceptions: [] });
+      assert.equal(reduced.binding_id, approved.binding_id);
+      assert.equal(Number(reduced.version), Number(currentAuthorization.version) + 1);
+      assert.deepEqual(reduced.selected.map((entry) => entry.resource_id), [p5a]);
+      const afterReduction = await authorizationView();
+      assert.equal(afterReduction.selection_format, 'sources_v1');
+      assert.deepEqual(afterReduction.sources.find((source) => source.source_id === sourceA.source_id), sourceA,
+        'the unsubmitted A source retains its complete identity, version and consent DTO');
+      assert.equal(afterReduction.sources.some((source) => source.source_id === sourceB.source_id), false);
+      assert.deepEqual(afterReduction.grants.map((entry) => entry.resource_id), [p5a], 'Native effective grants retain only A');
+      assert.deepEqual(afterReduction.overrides, currentAuthorization.overrides, 'source removal invents no precise override');
       const e05After = packOk(await call('clued_context_pack', { scope: p5a, task_class: 'e05.check' }, rawAuthorized),
         'E2E-05 after');
       assert.deepEqual(e05After.pack.scopes, [p5a], 'the next compile omits the reduced scope');
@@ -1105,8 +1166,8 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       const pDos = await project('dos');
       await nativeNote('DoS scope note', { scope: pDos });
       const compileDos = async (taskClass = 'dos.check') => call('clued_context_pack', { scope: pDos, task_class: taskClass });
-      const refusedWith = async (reason, taskClass) =>
-        assert.deepEqual(await compileDos(taskClass), { ...S2_OBJECT, reason }, reason);
+      const refusedWith = async (reason, taskClass = 'dos.check') =>
+        assertMcpPolicyRefusal({ scope: pDos, task_class: taskClass }, reason);
       const decisionOf = async (policyId) => {
         const row = (await admin.query('select decision_record_id id from clued_private.context_policies where id=$1',
           [policyId])).rows[0];
@@ -1128,8 +1189,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       assert.equal(dos.accepted.supplemental.decision_version, 3);
       packOk(await compileDos(), 'dos v2');
       // (h) The v1 policy id now fails; its manifests are stale.
-      assert.deepEqual(await call('clued_context_pack', { scope: pDos, policy_id: dosV1.pack.policy.id }),
-        { ...S2_OBJECT, reason: 'policy_superseded' });
+      await assertMcpPolicyRefusal({ scope: pDos, policy_id: dosV1.pack.policy.id }, 'policy_superseded');
       const v1Manifest = await manifest(dosV1.manifest.id);
       assert.deepEqual([v1Manifest.stale, v1Manifest.stale_reason], [true, 'policy_version_changed']);
       assert.equal(dos.accepted.supplemental.stale_manifests, 1);
@@ -1254,9 +1314,16 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       [anyToken]), /confirmation_token_immutable/);
     await assert.rejects(admin.query('update clued_private.native_confirmation_tokens set consumed_at=null,consumed_receipt_id=null,consume_outcome=null where id=$1',
       [anyToken]), /confirmation_token_immutable/);
+    // Reapply the actual formal closeout after all fixture scenarios; no skip.
+    const closeoutMigration = await findGatewayCloseoutMigration(root);
+    const closeoutBefore = await snapshotCallerCatalog(admin);
+    await replayGatewayCloseout(admin, await fs.readFile(path.join(root, 'supabase/migrations', closeoutMigration), 'utf8'));
+    assert.deepEqual(await snapshotCallerCatalog(admin), closeoutBefore, 'formal closeout replay preserves definitions and caller ACLs');
+    await assertGatewayCloseoutBoundary(admin);
+
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
-    await server.stop().catch(() => {});
-    await fs.rm(directory, { recursive: true, force: true });
+    await stopCluster(server);
+    await removeTestDirectory(directory);
   }
 });

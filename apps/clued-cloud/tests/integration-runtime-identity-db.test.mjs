@@ -1,12 +1,15 @@
+import { stopCluster, startCluster, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS } from './cluster-cleanup.mjs';
+import { setWorkerGatewayCaller, workerGatewayRpc, findGatewayCloseoutMigration, snapshotCallerCatalog, assertGatewayCloseoutBoundary, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
+import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import EmbeddedPostgres from 'embedded-postgres';
+import { newCluster } from './pg-cluster-fixture.mjs';
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 
 // S2c Integration Runtime PR-2 (IntegrationRuntime v0.1.8 §14.1): Integration identity, Installation
 // Requests, the Claim Store, connections and explicit Binding ownership, normalization and the PR-2
@@ -36,14 +39,6 @@ const sha = (text) => crypto.createHash('sha256').update(text).digest('hex');
 const uid = () => crypto.randomUUID();
 const key = (label = 'k') => `${label}-${crypto.randomUUID()}`;
 
-async function freePort() {
-  const socket = net.createServer();
-  await new Promise((resolve) => socket.listen(0, '127.0.0.1', resolve));
-  const { port } = socket.address();
-  await new Promise((resolve) => socket.close(resolve));
-  return port;
-}
-
 async function expectCode(promise, code) {
   try {
     const result = await promise;
@@ -56,9 +51,9 @@ async function expectCode(promise, code) {
 
 test('S2c PR-2: identity, Installation Requests, claims, connections and ownership', { timeout: 1_800_000 }, async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-integration-identity-'));
-  const server = new EmbeddedPostgres({
-    databaseDir: directory, user: 'postgres', password: sha(uid()), port: await freePort(),
-    persistent: false, postgresFlags: ['-c', 'io_method=sync', '-c', 'max_connections=60'],
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: sha(uid()),
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS, '-c', 'max_connections=60'],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
   });
   const clients = [];
@@ -69,8 +64,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
     return client;
   };
   try {
-    await server.initialise();
-    await server.start();
+    await startCluster(server);
     const admin = await connect();
     await admin.query(`create role anon nologin; create role authenticated nologin;
       create role service_role nologin bypassrls; create role authenticator nologin noinherit;
@@ -92,6 +86,20 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
     for (const name of migrations.filter((name) => name < MIGRATION)) await apply(name);
 
     // ---- fixtures ----------------------------------------------------------------------------
+    let earlyWriterInstalled = false;
+    const withOwnerWriter = async (owner, write) => {
+      // The historical S2c snapshot precedes this protocol. Only fixtures in
+      // the subsequently installed full chain acquire its real Owner mutex.
+      if (!earlyWriterInstalled) return write(false);
+      await admin.query('begin');
+      try {
+        await admin.query('select clued_private.authorization_writer_guard_v2($1)', [owner]);
+        assert.equal((await admin.query('select clued_private.authorization_writer_guard_held_v2($1) held', [owner])).rows[0].held, true);
+        const result = await write(true);
+        await admin.query('commit');
+        return result;
+      } catch (error) { await admin.query('rollback'); throw error; }
+    };
     const newUser = async () => {
       const id = uid();
       await admin.query('insert into auth.users(id, email) values ($1, $2)', [id, `${id}@clued.test`]);
@@ -116,7 +124,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
       values ($1, 'https://clued.test/mcp', 'test issuer')`, [issuer]);
     const DEFAULT_ENTRIES = [{ resource_kind: 'scope', resource_id: 'global', environment: 'canonical', actions: ['read', 'write'] }];
     const oauthBinding = async (user, { client = 'client-a', scopes = ['context:read', 'context:write'],
-      entries = DEFAULT_ENTRIES, createdAt = null, expiresAt = null, issuance = 'oauth' } = {}) => {
+      entries = DEFAULT_ENTRIES, createdAt = null, expiresAt = null, issuance = 'oauth' } = {}) => withOwnerWriter(user, async (currentProtocol) => {
       const binding = await rawBinding(user, { scopes });
       let request = null;
       if (issuance === 'oauth') {
@@ -135,8 +143,22 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
             environment, actions) values ($1, $2, $3, $4, $5)`,
         [binding.id, entry.resource_kind, entry.resource_id, entry.environment, entry.actions]);
       }
+      if (currentProtocol && entries.some((entry) => entry.resource_kind === 'scope' && entry.resource_id === 'project:*')) {
+        // This seed is historical flat consent. The retired deferred trigger
+        // is replaced by its explicit guarded legacy expander, which uses
+        // initialize_sources(..., false); it does not create contexts:* consent.
+        const prior = (await admin.query('select scopes from public.clued_agent_bindings where id=$1', [binding.id])).rows[0];
+        const priorAuthorization = (await admin.query('select to_jsonb(a) v from clued_private.authorizations_v12 a where binding_id=$1', [binding.id])).rows[0].v;
+        await admin.query('select clued_private.authorization_all_projects_expand_v1($1)', [binding.id]);
+        assert.deepEqual((await admin.query('select scopes from public.clued_agent_bindings where id=$1', [binding.id])).rows[0], prior);
+        assert.deepEqual((await admin.query('select to_jsonb(a) v from clued_private.authorizations_v12 a where binding_id=$1', [binding.id])).rows[0].v, priorAuthorization);
+        assert.equal((await admin.query('select source_protocol from clued_private.authorization_source_bindings_v2 where binding_id=$1', [binding.id])).rows[0].source_protocol, false);
+        for (const entry of entries) assert.deepEqual((await admin.query(`select actions from clued_private.authorization_entries_v12
+          where binding_id=$1 and resource_kind=$2 and resource_id=$3 and environment=$4`,
+        [binding.id, entry.resource_kind, entry.resource_id, entry.environment])).rows[0].actions, entry.actions);
+      }
       return { ...binding, client, request };
-    };
+    });
 
     // pre-migration Bindings for T-S-4 / T-A9-11
     const preUser = await newUser();
@@ -178,8 +200,10 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
     const before = await snapshot();
     await apply(MIGRATION);
     const after = await snapshot();
+    // Production order: the migrations up to the grant migration now, the grant migration and every later one
+    // (the security hygiene migration 20261007120000 among them) once T-S-2 has checked the database before it.
     assert.ok(migrations.includes(GRANTS));
-    for (const name of migrations.filter((name) => name > MIGRATION && name !== GRANTS)) await apply(name);
+    for (const name of migrations.filter((name) => name > MIGRATION && name < GRANTS)) await apply(name);
 
     await t.test('T-S-3 applying the migration leaves every existing object unchanged', () => {
       for (const kind of ['functions', 'relations', 'policies', 'schemas']) {
@@ -212,7 +236,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
           (select count(*) from pg_policies p where p.schemaname = 'clued_private' and p.tablename = c.relname) policies,
           bool_or(has_table_privilege(r.rolname, c.oid, 'select,insert,update,delete,truncate,references,trigger')) any_privilege
         from pg_class c join pg_namespace n on n.oid = c.relnamespace
-        cross join (values ('anon'), ('authenticated'), ('service_role')) r(rolname)
+        cross join (select rolname::text as rolname from pg_roles where rolname in ('anon','authenticated','service_role','clued_worker_gateway','clued_p5_gateway')) r
         where n.nspname = 'clued_private' and c.relname = any($1) group by c.oid, c.relname, c.relkind, c.relrowsecurity,
           c.relacl, c.relowner order by c.relname`, [TABLES]);
       assert.deepEqual(rows.map((r) => r.relname), [...TABLES].sort());
@@ -232,7 +256,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
       const { rows } = await admin.query(`select p.oid::regprocedure::text f,
           bool_or(has_function_privilege(r.rolname, p.oid, 'execute')) any_execute
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-        cross join (values ('anon'), ('authenticated'), ('service_role')) r(rolname)
+        cross join (select rolname::text as rolname from pg_roles where rolname in ('anon','authenticated','service_role','clued_worker_gateway','clued_p5_gateway')) r
         where (n.nspname = 'clued_private' and p.proname like 'integration\\_%')
            or (n.nspname = 'public' and (p.proname like 'clued\\_integration\\_%' or p.proname = 'clued_user_integration_v1'))
         group by p.oid`);
@@ -246,17 +270,36 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
 
     // the §5.13 target grants: the stage C grant migration itself (§13.0)
     await apply(GRANTS);
+    const executors = async () => (await admin.query(`select p.proname, array_agg(r.rolname order by r.rolname) filter (where
+        has_function_privilege(r.rolname, p.oid, 'execute')) roles
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+      cross join (select rolname::text as rolname from pg_roles where rolname in ('anon','authenticated','service_role','clued_worker_gateway','clued_p5_gateway')) r
+      where n.nspname = 'public' and p.proname = any($1)
+      group by p.proname order by p.proname`, [[...BINDING_RPCS, 'clued_user_integration_v1']])).rows;
 
     await t.test('T-S-2 after the target grants: exactly §5.13', async () => {
-      const { rows } = await admin.query(`select p.proname, array_agg(r.rolname order by r.rolname) filter (where
-          has_function_privilege(r.rolname, p.oid, 'execute')) roles
-        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-        cross join (values ('anon'), ('authenticated'), ('service_role')) r(rolname)
-        where n.nspname = 'public' and p.proname = any($1)
-        group by p.proname order by p.proname`, [[...BINDING_RPCS, 'clued_user_integration_v1']]);
+      const rows = await executors();
       assert.equal(rows.length, BINDING_RPCS.length + 1);
       for (const row of rows) {
         assert.deepEqual(row.roles, row.proname === 'clued_user_integration_v1' ? ['authenticated'] : ['anon', 'authenticated'], row.proname);
+      }
+    });
+
+    // every later migration, in production order
+    for (const name of migrations.filter((name) => name > GRANTS)) await apply(name);
+    assert.equal((await admin.query('select clued_private.authorization_serialization_ready_v2() ready')).rows[0].ready, true);
+    earlyWriterInstalled = true;
+    const gateway=await connect();
+    await gateway.query('set session authorization authenticator');
+    await setWorkerGatewayCaller(gateway);
+    await findGatewayCloseoutMigration(root);
+    await assertGatewayCloseoutBoundary(admin);
+
+    await t.test('T-S-2 after the security hygiene migration: the current Binding path is gateway only after full-chain G6 closeout', async () => {
+      const rows = await executors();
+      assert.equal(rows.length, BINDING_RPCS.length + 1);
+      for (const row of rows) {
+        assert.deepEqual(row.roles, row.proname === 'clued_user_integration_v1' ? ['authenticated'] : ['clued_worker_gateway'], row.proname);
       }
     });
 
@@ -273,10 +316,30 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
         from unnest(array['test.complete','test.noauth','test.tenant']) h`, [FULL]);
 
     // ---- channel helpers -------------------------------------------------------------------------
-    const rpc = async (client, name, binding, input) =>
-      (await client.query(`select public.${name}($1, $2::jsonb) r`, [binding.hash ?? binding, JSON.stringify(input)])).rows[0].r;
+    // Concurrent compound fixtures seed rows and hold locks on their original
+    // backend. Switch only that public call's real role, retaining its transaction/PID.
+    // A failed SQL statement leaves an open transaction aborted; its existing outer
+    // rollback restores the transactional SET and the original SQLSTATE is preserved.
+    const roleQueues=new WeakMap();
+    const requestRole = (client,role,body) => {
+      const next=(roleQueues.get(client) ?? Promise.resolve()).catch(()=>{}).then(async()=>{
+      const prior=(await client.query("select current_setting('role') role,current_setting('request.jwt.claims',true) claims")).rows[0];
+      await client.query("select set_config('role',$1,false),set_config('request.jwt.claims',$2,false)",[role,JSON.stringify({role})]);
+      try { return await body(); }
+      finally {
+        try { await client.query("select set_config('role',$1,false),set_config('request.jwt.claims',$2,false)",[prior.role,prior.claims ?? '']); }
+        catch(error) { if(error.code!=='25P02') throw error; }
+      }
+      });
+      roleQueues.set(client,next);
+      return next;
+    };
+    const rpc = async (client, name, binding, input) => client===admin
+      ? workerGatewayRpc(gateway,name,binding.hash ?? binding,input)
+      : requestRole(client,'clued_worker_gateway',async() => (await client.query(`select public.${name}($1, $2::jsonb) r`,[binding.hash ?? binding,JSON.stringify(input)])).rows[0].r);
     const native = async (client, user, input) => {
       await client.query('begin');
+      await client.query('set local role authenticated');
       try {
         await client.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', '{}', true)`, [user]);
         const result = (await client.query('select public.clued_user_integration_v1($1::jsonb) r', [JSON.stringify(input)])).rows[0].r;
@@ -499,8 +562,8 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
       const ba = await oauthBinding(user, { client: 'det' }); const bb = await oauthBinding(user, { client: 'det' });
       const ra = await open(ba, {}); const rb = await open(bb, {});
       await c1.query('begin');
-      const a = (await c1.query('select public.clued_integration_create_or_bind_v1($1, $2::jsonb) r', [ba.hash,
-        JSON.stringify({ idempotency_key: key(), request_id: ra.request_id, binding_intent: 'CREATE_OR_BIND' })])).rows[0].r;
+      const a = await rpc(c1,'clued_integration_create_or_bind_v1',ba,
+        { idempotency_key: key(), request_id: ra.request_id, binding_intent: 'CREATE_OR_BIND' });
       const pid = (await c2.query('select pg_backend_pid() p')).rows[0].p;
       const pending = bind(bb, rb.request_id, 'CREATE_OR_BIND', c2);
       let waiting = null;
@@ -518,8 +581,8 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
       const bc = await oauthBinding(user, { client: 'rollback' }); const bd = await oauthBinding(user, { client: 'rollback' });
       const rc = await open(bc, {}); const rd = await open(bd, {});
       await c1.query('begin');
-      await c1.query('select public.clued_integration_create_or_bind_v1($1, $2::jsonb) r', [bc.hash,
-        JSON.stringify({ idempotency_key: key(), request_id: rc.request_id, binding_intent: 'CREATE_OR_BIND' })]);
+      await rpc(c1,'clued_integration_create_or_bind_v1',bc,
+        { idempotency_key: key(), request_id: rc.request_id, binding_intent: 'CREATE_OR_BIND' });
       const pendingD = bind(bd, rd.request_id, 'CREATE_OR_BIND', c2);
       await new Promise((resolve) => setTimeout(resolve, 100));
       await c1.query('rollback');
@@ -598,8 +661,8 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
       const k1 = (await integration(id)).claim_key_sha256;
       const c1 = await connect(); const observer = await connect(); const c3 = await connect();
       await c1.query('begin');
-      const moved = (await c1.query('select public.clued_integration_identity_update_v1($1, $2::jsonb) r', [b.hash,
-        JSON.stringify({ idempotency_key: key(), integration_id: id, base_version: (await integration(id)).version, tenant: tenant('K2') })])).rows[0].r;
+      const moved = await rpc(c1,'clued_integration_identity_update_v1',b,
+        { idempotency_key: key(), integration_id: id, base_version: (await integration(id)).version, tenant: tenant('K2') });
       assert.equal(moved.status, 'committed', JSON.stringify(moved));
       const seen = (await observer.query(`select claim_key_sha256 from clued_private.integration_claims_v1
         where integration_id = $1 and claim_status = 'CURRENT'`, [id])).rows;
@@ -961,11 +1024,14 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
         assert.equal(opened.error_code ?? opened.status, 'identity_dimension_evidence_unverified');
       }
       // identity_update never accepts a provider connection id
-      const ok = await install(await oauthBinding(user, { client: `reg2-${uid()}` }), { host: 'test.complete' });
+      const installer = await oauthBinding(user, { client: `reg2-${uid()}` });
+      const ok = await install(installer, { host: 'test.complete' });
       const id = ok.supplemental.integration_id;
-      const cur = (await admin.query(`select b.token_hash from clued_private.integration_connections_v1 c join public.clued_agent_bindings b
-        on b.id = c.binding_id where c.integration_id = $1 and c.link_status = 'CURRENT'`, [id])).rows[0].token_hash;
-      const r = await rpc(admin, 'clued_integration_identity_update_v1', cur, { idempotency_key: key(), integration_id: id,
+      // The column holds the verifier, so the call presents the installing Binding's own proof.
+      const cur = (await admin.query(`select b.id from clued_private.integration_connections_v1 c join public.clued_agent_bindings b
+        on b.id = c.binding_id where c.integration_id = $1 and c.link_status = 'CURRENT'`, [id])).rows[0].id;
+      assert.equal(cur, installer.id, 'the CURRENT connection is the installing Binding');
+      const r = await rpc(admin, 'clued_integration_identity_update_v1', installer, { idempotency_key: key(), integration_id: id,
         base_version: (await integration(id)).version, provider_connection_id: sha('x') });
       assert.equal(r.error_code, 'invalid_identity_update');
     });
@@ -1249,6 +1315,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
       const id = (await install(b, { host: 'anthropic.claude', host_surface: 'chat' })).supplemental.integration_id;
       // the Owner revokes the connection in Clued's connection page (manage_v12 revoke)
       await admin.query('begin');
+      await admin.query('set local role authenticated');
       await admin.query(`select set_config('request.jwt.claim.sub', $1, true)`, [user]);
       await admin.query(`select public.clued_authorization_manage_v12($1::jsonb)`, [JSON.stringify({ op: 'revoke', binding_id: b.id, base_version: 1 })]);
       await admin.query('commit');
@@ -1315,6 +1382,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
         environment: 'canonical', actions: ['read', 'write'] }] });
       // the Owner reduces b1 to read while it is the CURRENT connection
       await admin.query('begin');
+      await admin.query('set local role authenticated');
       await admin.query(`select set_config('request.jwt.claim.sub', $1, true)`, [user]);
       await admin.query(`select public.clued_authorization_manage_v12($1::jsonb)`, [JSON.stringify({ op: 'reduce', binding_id: b1.id, base_version: 1,
         selected: [{ resource_kind: 'scope', resource_id: 'global', environment: 'canonical', actions: ['read'] }] })]);
@@ -1376,8 +1444,8 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
       const user = await newUser();
       const project = async () => {
         const id = uid();
-        await admin.query('insert into public.clued_projects(id, user_id, name, normalized_name, context_key) values ($1, $2, $3, $3, $4)',
-          [id, user, `p-${id.slice(0, 8)}`, `project:${id}`]);
+        await withOwnerWriter(user, () => admin.query('insert into public.clued_projects(id, user_id, name, normalized_name, context_key) values ($1, $2, $3, $3, $4)',
+          [id, user, `p-${id.slice(0, 8)}`, `project:${id}`]));
         return id;
       };
       const p1 = await project();
@@ -1590,6 +1658,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
       await expectCode(native(admin, user, { op: 'declare', integration_id: id }), 'invalid_integration_operation');
       // an OAuth client JWT is not a Native session
       await admin.query('begin');
+      await admin.query('set local role authenticated');
       try {
         await admin.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', '{"client_id":"x"}', true)`, [user]);
         await expectCode(admin.query(`select public.clued_user_integration_v1('{"op":"list"}'::jsonb)`), 'direct_human_session_required');
@@ -1597,9 +1666,14 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
         await admin.query('rollback');
       }
     });
+    const closeout=await findGatewayCloseoutMigration(root);
+    const callerCatalog=await snapshotCallerCatalog(admin);
+    await replayGatewayCloseout(admin, await fs.readFile(path.join(root, 'supabase/migrations', closeout), 'utf8'));
+    assert.deepEqual(await snapshotCallerCatalog(admin),callerCatalog,'G6 replay preserves current Native/Binding definitions and ACL');
+    await assertGatewayCloseoutBoundary(admin);
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
-    await server.stop();
+    await stopCluster(server);
   }
 });
 
@@ -1608,14 +1682,13 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
 // PR-2 functions must run on that shape, not only compile.
 test('S2c PR-2 runs on the production-installed shape (no P5 migrations)', { timeout: 600_000 }, async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-integration-prodshape-'));
-  const server = new EmbeddedPostgres({
-    databaseDir: directory, user: 'postgres', password: sha(uid()), port: await freePort(),
-    persistent: false, postgresFlags: ['-c', 'io_method=sync'], onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: sha(uid()),
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS], onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
   });
-  let db;
+  let db, gateway;
   try {
-    await server.initialise();
-    await server.start();
+    await startCluster(server);
     db = server.getPgClient();
     await db.connect();
     await db.query(`create role anon nologin; create role authenticated nologin;
@@ -1634,6 +1707,12 @@ test('S2c PR-2 runs on the production-installed shape (no P5 migrations)', { tim
       try { await db.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }
+    gateway=server.getPgClient();await gateway.connect();
+    await gateway.query('set session authorization authenticator');
+    await setWorkerGatewayCaller(gateway);
+    await assertGatewayCloseoutBoundary(db);
+    await allowRawTestBindings(db);
+    await allowTestIssuerCredentials(db);
     const columns = (await db.query(`select array_agg(attname::text) c from pg_attribute
       where attrelid = 'public.clued_agent_bindings'::regclass and attnum > 0 and not attisdropped`)).rows[0].c;
     assert.equal(columns.includes('organization_id'), false, 'the shape under test has no P5 columns');
@@ -1645,7 +1724,7 @@ test('S2c PR-2 runs on the production-installed shape (no P5 migrations)', { tim
         values ($1, 'Test', $2, $3) returning id`, [user, name, sha(token)]);
       return { id: rows[0].id, hash: sha(token) };
     };
-    const call = async (name, b, input) => (await db.query(`select public.${name}($1, $2::jsonb) r`, [b.hash, JSON.stringify(input)])).rows[0].r;
+    const call = async (name,b,input) => workerGatewayRpc(gateway,name,b.hash,input);
     const b1 = await binding('first');
     const b2 = await binding('second');
     const opened = await call('clued_integration_request_open_v1', b1, { request_key: key('request'), intent: 'create_or_bind',
@@ -1658,6 +1737,7 @@ test('S2c PR-2 runs on the production-installed shape (no P5 migrations)', { tim
     assert.equal(status.integration.evaluation.valid, true);
     const native = async (input) => {
       await db.query('begin');
+      await db.query('set local role authenticated');
       try {
         await db.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', '{}', true)`, [user]);
         const result = (await db.query('select public.clued_user_integration_v1($1::jsonb) r', [JSON.stringify(input)])).rows[0].r;
@@ -1673,8 +1753,14 @@ test('S2c PR-2 runs on the production-installed shape (no P5 migrations)', { tim
       host_surface: 'default', adapter_family: 'legacy', adapter_version: '0.1', installation_phase: 'COMPLETED' });
     assert.equal(adopted.status, 'committed', JSON.stringify(adopted));
     assert.equal((await native({ op: 'list' })).integrations.length, 2);
+    const closeout=await findGatewayCloseoutMigration(root);
+    const callerCatalog=await snapshotCallerCatalog(db);
+    await replayGatewayCloseout(db, await fs.readFile(path.join(root,'supabase/migrations',closeout),'utf8'));
+    assert.deepEqual(await snapshotCallerCatalog(db),callerCatalog,'G6 replay preserves the no-P5 shape');
+    await assertGatewayCloseoutBoundary(db);
   } finally {
+    if (gateway) await gateway.end().catch(()=>{});
     if (db) await db.end().catch(() => {});
-    await server.stop();
+    await stopCluster(server);
   }
 });

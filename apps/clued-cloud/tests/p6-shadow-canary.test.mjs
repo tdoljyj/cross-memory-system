@@ -1,12 +1,12 @@
+import { stopCluster, startCluster } from './cluster-cleanup.mjs';
 import assert from "node:assert/strict";
 import { cp, mkdtemp, readFile, readdir, utimes } from "node:fs/promises";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build, stop as stopEsbuild } from "esbuild";
-import EmbeddedPostgres from "embedded-postgres";
+import { newCluster } from "./pg-cluster-fixture.mjs";
 
 import {
   buildSnapshot,
@@ -23,6 +23,7 @@ import {
   verifyEvidenceSet,
   writeImmutableEvidenceSet,
 } from "../scripts/p6-shadow-canary.mjs";
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 
 const BUILD_EPOCH = "2026-08-27T00:00:00.000Z";
 const HASH = "a".repeat(64);
@@ -58,28 +59,17 @@ function recordEvidence(file, row) {
   frozenEvidence.get(file).push({ contract: "clued.p6.validation-result.v1", ...row });
 }
 
-async function unusedPort() {
-  const socket = net.createServer();
-  await new Promise((resolve, reject) => socket.listen(0, "127.0.0.1", resolve).once("error", reject));
-  const { port } = socket.address();
-  await new Promise((resolve) => socket.close(resolve));
-  return port;
-}
-
 async function createP6Database(root, label) {
-  const port = await unusedPort();
   const databaseDir = path.join(root, label);
-  const server = new EmbeddedPostgres({
+  const server = newCluster({
     databaseDir,
     user: "postgres",
     password: "p6-local-password",
-    port,
     persistent: true,
     onLog: () => {},
     onError: () => {},
   });
-  await server.initialise();
-  await server.start();
+  await startCluster(server);
   const client = server.getPgClient();
   await client.connect();
   await client.query(`
@@ -102,6 +92,7 @@ async function createP6Database(root, label) {
   `);
   const migrations = (await readdir(MIGRATIONS)).filter((name) => name.endsWith(".sql")).sort();
   for (const name of migrations) await client.query(await readFile(path.join(MIGRATIONS, name), "utf8"));
+  await allowRawTestBindings(client);
   await client.query(`insert into auth.users(id,email) values
     ('${DB_IDS.owner}','owner@p6.invalid'),('${DB_IDS.tenantBUser}','tenant-b@p6.invalid')`);
   await client.query(`
@@ -937,20 +928,19 @@ test("G6-3A/G6-4 rebuild two same-seed PostgreSQL databases, replay writes, dry-
     assert.deepEqual(leftFingerprint.unsafe_public_grants, []);
     await Promise.all([assertTenantBRlsDenied(left.server), assertTenantBRlsDenied(right.server)]);
 
-    await right.server.stop();
+    await stopCluster(right.server);
     rightStopped = true;
     const backupDirectory = path.join(root, "backup-restore-copy");
     await cp(right.databaseDir, backupDirectory, { recursive: true, force: false, errorOnExist: true });
-    restored = new EmbeddedPostgres({
+    restored = newCluster({
       databaseDir: backupDirectory,
       user: "postgres",
       password: "p6-local-password",
-      port: await unusedPort(),
       persistent: true,
       onLog: () => {},
       onError: () => {},
     });
-    await restored.start();
+    await startCluster(restored, { initialise: false });
     const restoredFingerprint = await databaseFingerprint(restored);
     assert.deepEqual(restoredFingerprint, rightFingerprint);
 
@@ -973,12 +963,12 @@ test("G6-3A/G6-4 rebuild two same-seed PostgreSQL databases, replay writes, dry-
       result: "PASS",
     });
 
-    await left.server.stop();
+    await stopCluster(left.server);
     leftStopped = true;
   } finally {
-    if (restored) await restored.stop().catch(() => {});
-    if (!leftStopped) await left.server.stop().catch(() => {});
-    if (!rightStopped) await right.server.stop().catch(() => {});
+    if (restored) await stopCluster(restored);
+    if (!leftStopped) await stopCluster(left.server);
+    if (!rightStopped) await stopCluster(right.server);
   }
 });
 

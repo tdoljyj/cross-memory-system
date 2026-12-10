@@ -1,11 +1,12 @@
+import { EPHEMERAL_INITDB_FLAGS, EPHEMERAL_POSTGRES_FLAGS, stopCluster, removeTestDirectory, startCluster } from './cluster-cleanup.mjs';
+import { createPhaseClock } from './phase-clock.fixture.mjs';
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import EmbeddedPostgres from "embedded-postgres";
+import { newCluster } from "./pg-cluster-fixture.mjs";
 
 import { createResourceCenterGoogleDriveOnlineToolHost, createResourceCenterGoogleDriveWriterToolHost,
   createResourceCenterGoogleDriveNativeWriterToolHost } from "../../../kernel/host/resource-center-online-tool-host.mjs";
@@ -39,6 +40,16 @@ import { testStorageOnboard } from "./resource-center-storage-onboard-db.fixture
 import { testStorageBudget } from "./resource-center-storage-budget-db.fixture.mjs";
 import { testStorageConnections } from "./resource-center-storage-connections-db.fixture.mjs";
 import { seedRefreshUpgrade, verifyRefreshUpgrade } from "./resource-center-refresh-upgrade-db.fixture.mjs";
+import { allowRawTestBindings } from "./raw-binding-grants-fixture.mjs";
+import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
+import { AUTHORIZATION_SUCCESSOR_MIGRATIONS, snapshotAuthorizationCallerBoundary, assertAuthorizationSuccessorBoundary, findGatewayCloseoutMigration, setWorkerGatewayCaller, workerGatewayRpc,
+  snapshotCallerCatalog, assertGatewayCloseoutBoundary, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
+
+const DATABASE_SETUP_LIMIT_MS = 60000;
+const FIXTURE_LIMIT_MS = 75000;
+const LEGACY_EXPIRY_FIXTURES = {
+  "resource-center-account-db.fixture.mjs": testStorageAccount,
+};
 
 const USER = "10000000-0000-4000-8000-000000000071";
 const PROJECT = "20000000-0000-4000-8000-000000000071";
@@ -49,12 +60,93 @@ const TRACK = ROOT + "/20_P_产品与体验";
 const TRACK_ID = "drive-track-id";
 const tokenHash = crypto.createHash("sha256").update("clued_rcb_test_token").digest("hex");
 
-async function freePort() {
-  const listener = net.createServer();
-  await new Promise((resolve) => listener.listen(0, "127.0.0.1", resolve));
-  const port = listener.address().port;
-  await new Promise((resolve) => listener.close(resolve));
-  return port;
+// The imported resource fixtures retain historical upgrade and retired-alias
+// assertions. Close that history with the actual current G6 migration, then
+// exercise current callers; historical PASS is not current-chain qualification.
+async function qualifyCurrentCallers(t, admin, client, closeoutSql) {
+  await t.test("historical resource setup closes with actual G6 apply/replay and exact GW80/CI8", async () => {
+    await replayGatewayCloseout(admin, closeoutSql);
+    await assertGatewayCloseoutBoundary(admin);
+    const catalog = await snapshotCallerCatalog(admin);
+    await replayGatewayCloseout(admin, closeoutSql);
+    assert.deepEqual(await snapshotCallerCatalog(admin), catalog);
+    await assertGatewayCloseoutBoundary(admin);
+  });
+  await t.test("current authorization successors preserve actual OIDs, caller ACLs and early entrances", async () => {
+    const authorizationBefore = await snapshotAuthorizationCallerBoundary(admin);
+    for (const name of AUTHORIZATION_SUCCESSOR_MIGRATIONS) {
+      await admin.query(await fs.readFile(path.join(process.cwd(), "supabase", "migrations", name), "utf8"));
+    }
+    await assertAuthorizationSuccessorBoundary(admin, authorizationBefore);
+  });
+  const gateway = client(), native = client(), ci = client();
+  await gateway.connect(); await native.connect(); await ci.connect();
+  await setWorkerGatewayCaller(gateway);
+  const nonce = crypto.randomUUID(), proof = crypto.createHash("sha256").update(nonce).digest("hex");
+  const managedRoot = "/g6-" + nonce + "/Clued_资料中心", track = managedRoot + "/20_P_产品与体验";
+  const rootId = "g6-root-" + nonce, parentId = "g6-parent-" + nonce, trackId = "g6-track-" + nonce;
+  const register = async input => (await admin.query("select public.clued_resource_center_admin_v1($1,$2::jsonb) value",
+    [USER, JSON.stringify({ source_decision_id: DECISION, idempotency_key: crypto.randomUUID(), ...input })])).rows[0].value;
+  const profile = await register({ action: "profile_register", project_id: PROJECT, profile_version: "g6/1",
+    managed_root: managedRoot, root_folder_id: rootId, root_parent_id: parentId, root_folder_version: "1" });
+  assert.equal(profile.status, "committed");
+  const profileId = profile.target_refs.find(ref => ref.role === "primary").id;
+  assert.equal((await register({ action: "artifact_register", profile_id: profileId, path: track,
+    provider_file_id: trackId, provider_file_version: "1", target_kind: "directory",
+    governance_class: "ordinary", delete_authority: false })).status, "committed");
+  assert.equal((await register({ action: "binding_issue", profile_id: profileId, token_hash: proof,
+    expires_at: new Date(Date.now() + 3600000).toISOString() })).status, "committed");
+  const request = { contract: "clued.resource-center-authority/1", nonce: crypto.randomUUID(),
+    policy_version: "clued.resource-center-mutation-policy/1", profile_id: profileId, profile_version: "g6/1",
+    provider_identity: { root_folder_id: rootId, root_parent_id: parentId, root_folder_version: "1",
+      source_file_id: null, source_file_version: null, destination_parent_id: trackId, destination_parent_version: "1",
+      destination_file_id: null, destination_file_version: null, provider_version: "a".repeat(64) },
+    mutation: { operation: "create", source_path: null, destination_path: track + "/current.txt", artifact_role: "clued_resource",
+      target_kind: "file", directory_semantics: null, artifact_id: null, governance_class: null,
+      delete_authority: false, artifact_authority_version: null, duplicate_bytes: false,
+      currentness_identity: null, workspace_version: null } };
+  await t.test("current gateway resolves real registered authority while invalid proof and old callers remain denied", async () => {
+    const result = await workerGatewayRpc(gateway, "clued_resource_center_authority_v1", proof, request);
+    assert.equal(result.status, "resolved");
+    assert.match(result.authority.currentness_identity, /^decision:/);
+    const before = (await admin.query("select count(*)::int n from public.clued_audit_receipts")).rows[0].n;
+    assert.equal((await workerGatewayRpc(gateway, "clued_resource_center_authority_v1", "f".repeat(64), request)).status, "denied");
+    for (const role of ["anon", "authenticated"]) {
+      await ci.query(`set role ${role}`);
+      await assert.rejects(ci.query("select public.clued_resource_center_authority_v1($1,$2::jsonb)", [proof, JSON.stringify(request)]), /permission denied/);
+    }
+    assert.equal((await admin.query("select count(*)::int n from public.clued_audit_receipts")).rows[0].n, before);
+  });
+  await t.test("current Native account list and scoped anon CI holders are legal without gateway impersonation", async () => {
+    const session = crypto.randomUUID(), ciProof = crypto.createHash("sha256").update(crypto.randomUUID()).digest("hex");
+    await admin.query("insert into auth.sessions(id,user_id) values($1,$2)", [session, USER]);
+    await native.query("set role authenticated");
+    await native.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",
+      [USER, JSON.stringify({ sub: USER, role: "authenticated", session_id: session })]);
+    const listed = (await native.query("select public.clued_storage_account_v1($1::jsonb) value", [JSON.stringify({ action: "list" })])).rows[0].value;
+    assert.ok(Array.isArray(listed.connections));
+    const binding = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+      values($1,'synthetic','Current G6 CI fixture',$2,array['context:read','context:write'],array['*']) returning id`, [USER, ciProof])).rows[0].id;
+    const receipt = (await admin.query(`insert into public.clued_audit_receipts(user_id,context_key,operation,object_type,object_id,metadata)
+      values($1,'global','binding_role_set','binding',$2,'{}') returning id`, [USER, binding])).rows[0].id;
+    await admin.query("insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id) values($1,$2,'ci-admission',now(),$3)",
+      [USER, binding, receipt]);
+    await ci.query("set role anon");
+    const before = (await admin.query("select count(*)::int n from public.clued_audit_receipts")).rows[0].n;
+    const holders = (await ci.query("select public.clued_work_merge_slot_holders_v1($1,$2::jsonb) value",
+      [ciProof, JSON.stringify({ scope: "global", repository: "synthetic/resource-center-g6" })])).rows[0].value;
+    assert.equal(holders.status, "ok"); assert.deepEqual(holders.holders, []);
+    assert.equal(holders.reason, undefined, "a real CI-admission Binding must pass authority, not return a denied empty result");
+    assert.equal((await admin.query("select count(*)::int n from public.clued_audit_receipts")).rows[0].n, before);
+  });
+  await t.test("retired jobs_v2 and project aliases stay inaccessible to every API role after closeout", async () => {
+    for (const signature of ["public.clued_storage_jobs_v2(text,jsonb)", "public.clued_project_mutate(text,jsonb)"]) {
+      for (const role of ["anon", "authenticated", "service_role", "clued_worker_gateway"])
+        assert.equal((await admin.query("select has_function_privilege($1,$2,'EXECUTE') yes", [role, signature])).rows[0].yes, false);
+    }
+    await assert.rejects(gateway.query("select public.clued_storage_jobs_v2($1,'{}'::jsonb)", [proof]), /permission denied/);
+    await assertGatewayCloseoutBoundary(admin);
+  });
 }
 
 const focusedCloud = process.env.CLUED_RESOURCE_CENTER_DB_FOCUS === "account-cloud";
@@ -65,138 +157,215 @@ const focusedDirectoryMove = process.env.CLUED_RESOURCE_CENTER_DB_FOCUS === "sto
 const focusedAdopt = process.env.CLUED_RESOURCE_CENTER_DB_FOCUS === "storage-adopt";
 const focusedWorkClaim = process.env.CLUED_RESOURCE_CENTER_DB_FOCUS === "storage-work-claim";
 const focusedConnections = process.env.CLUED_RESOURCE_CENTER_DB_FOCUS === "storage-connections";
-for (const bindingSchema of focusedCloud || focusedAdmin || focusedRead || focusedOnboard || focusedDirectoryMove || focusedAdopt || focusedWorkClaim || focusedConnections ? ["legacy-expiry"] : ["legacy-expiry", "production-no-legacy-expiry"]) test(`Canonical Resource Center registration and exact read-only authority (${bindingSchema})`, { timeout: 180000 }, async (t) => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "clued-resource-center-db-"));
-  const server = new EmbeddedPostgres({
-    databaseDir: directory, user: "postgres", password: crypto.randomBytes(32).toString("hex"),
-    port: await freePort(), persistent: false, postgresFlags: ["-c", "io_method=sync"],
-    onLog() {}, onError(message) { process.stderr.write(message + "\n"); },
-  });
-  let admin;
-  let anon;
-  try {
-    await server.initialise();
-    await server.start();
-    admin = server.getPgClient();
-    await admin.connect();
-    await admin.query("create role anon nologin; create role authenticated nologin;" +
-      "create role service_role nologin bypassrls; create role authenticator nologin noinherit;" +
-      "create schema auth; create schema extensions; create extension pgcrypto with schema extensions;" +
-      "create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);" +
-      "create table auth.sessions(id uuid primary key,user_id uuid not null,not_after timestamptz);" +
-      "create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;" +
-      "create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;" +
-      "grant usage on schema auth,extensions to anon,authenticated,service_role;" +
-      "grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;");
-    const migrationDir = path.join(process.cwd(), "supabase", "migrations");
-    let refreshUpgrade;
-    for (const name of (await fs.readdir(migrationDir)).filter((name) => name.endsWith(".sql")).sort()) {
-      try {
-        if (name === "20260927145426_resource_center_default_refresh_consent_v1.sql") refreshUpgrade = await seedRefreshUpgrade(admin,server);
-        if (name === "20260927232454_resource_center_binding_expiry_compat_v1.sql" && bindingSchema === "production-no-legacy-expiry") {
-          // Model the deployed shape only in this ephemeral database. Prove the
-          // native readback fails before this successor and works after it.
-          await admin.query("alter table public.clued_agent_bindings drop column expires_at restrict");
-          const native = server.getPgClient(); await native.connect();
-          try {
-            await native.query("set role authenticated");
-            await native.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",
-              [refreshUpgrade.user,JSON.stringify({sub:refreshUpgrade.user,session_id:refreshUpgrade.session})]);
-            const read = () => native.query("select public.clued_storage_account_v1($1::jsonb) value",
-              [JSON.stringify({action:"client_grants",connection_id:refreshUpgrade.connections[0].id})]);
-            const before = (await admin.query("select count(*)::int n from public.clued_audit_receipts")).rows[0].n;
-            await t.test("deployed missing-column readback reproduces before the exact successor",async()=>{
-              await assert.rejects(read(),/column b\.expires_at does not exist/);
-            });
-            await admin.query(await fs.readFile(path.join(migrationDir,name),"utf8"));
-            await t.test("the same native readback succeeds after the successor without a receipt or schema expansion",async()=>{
-              assert.deepEqual((await read()).rows[0].value.grants,[]);
-              assert.equal((await admin.query("select count(*)::int n from public.clued_audit_receipts")).rows[0].n,before);
-            });
-          } finally {await native.end();}
-          continue;
-        }
-        await admin.query(await fs.readFile(path.join(migrationDir, name), "utf8"));
-      } catch (error) {
-        throw new Error("Migration " + name + ": " + error.message, { cause: error });
-      }
+const focusedAncestors = process.env.CLUED_RESOURCE_CENTER_DB_FOCUS === "storage-ancestors";
+const focused = focusedCloud || focusedAdmin || focusedRead || focusedOnboard
+  || focusedDirectoryMove || focusedAdopt || focusedWorkClaim || focusedConnections || focusedAncestors;
+const bindingSchemas = focused ? ["production-no-legacy-expiry"] : ["legacy-expiry", "production-no-legacy-expiry"];
+for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center registration and exact read-only authority (${bindingSchema})`, async (t) => {
+  const legacyExpiry = bindingSchema === "legacy-expiry";
+  const clock = createPhaseClock(bindingSchema);
+  const { phase } = clock;
+  const fixture = (fn, ...args) => phase(fn.name, FIXTURE_LIMIT_MS, () => fn(t, ...args));
+  const check = (name, title, fn) => phase(name, FIXTURE_LIMIT_MS, (signal) => t.test(title, { signal }, fn));
+  let assertionFailed = false;
+  t.afterEach((child) => {
+    if (child.error) {
+      assertionFailed = true;
+      clock.noteFailure();
     }
-    await t.test("Binding schema explicitly covers deployed missing-column and optional legacy shapes",async()=>{
-      const has=(await admin.query("select exists(select 1 from information_schema.columns where table_schema='public' and table_name='clued_agent_bindings' and column_name='expires_at') present")).rows[0].present;
-      assert.equal(has,bindingSchema==="legacy-expiry");
-    });
-    await t.test("actual upgrade never opts in pre-existing connections or old attempts, including a pre-delegation stop",async()=>{
-      assert.ok(refreshUpgrade);
-      await verifyRefreshUpgrade(admin,server,refreshUpgrade);
-    });
-    await admin.query("insert into auth.users(id,email) values($1,'owner@example.invalid')", [USER]);
-    await admin.query("insert into public.clued_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at)" +
-      " values($1,$2,'Resource Center','resource center',$3,'confirmed',now())",
-    [PROJECT, USER, "project:" + PROJECT]);
-    await admin.query("insert into public.clued_memories(" +
-      "id,user_id,title,content,scope,project_id,record_type,status,record_schema_version,lifecycle_status," +
-      "canonical_scope,type_fields,relations,source_refs,authority,confidence_reason)" +
-      " values($1,$2,'Owner approval','Temporary test objects only','project',$3,'decision','active',1,'active'," +
-      "$4,'{\"rationale\":\"Test registration\"}','{}','{}','user_explicit','Owner confirmed')",
-    [DECISION, USER, PROJECT, "project:" + PROJECT]);
+  });
 
-    // Fast local diagnosis only. CI leaves this unset and runs both complete
-    // schema shapes plus every existing Resource Center regression.
+  let directory, server, admin, anon;
+  let preparingServer = false;
+  let cleanupDeferred = false;
+  let bodyFailed = false;
+  const clients = [];
+  const client = () => {
+    const connection = server.getPgClient();
+    clients.push(connection);
+    return connection;
+  };
+  const cleanCluster = () => clock.measure("clusterCleanup", async () => {
+    if (!directory) return;
+    if (!await stopCluster(server, { directory, removeDirectory: true, mark: clock.mark })) {
+      throw new Error("Resource Center DB cluster cleanup failed");
+    }
+  });
+
+  try {
+    const closeoutSql = await phase("databaseSetup", DATABASE_SETUP_LIMIT_MS, async (signal) => {
+      preparingServer = true;
+      try {
+        directory = await fs.mkdtemp(path.join(os.tmpdir(), "clued-resource-center-db-"));
+        signal.throwIfAborted();
+        // Keep directory removal separate from the library's stop promise.
+        server = newCluster({
+          databaseDir: directory, user: "postgres", password: crypto.randomBytes(32).toString("hex"),
+          persistent: true, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: EPHEMERAL_POSTGRES_FLAGS,
+          onLog: clock.postgresLog, onError: clock.postgresLog,
+        });
+        // startCluster reports "initialise" and every "start" (retries add to it) to the clock, as stopCluster
+        // reports its steps.
+        await startCluster(server, { mark: clock.mark });
+      } finally {
+        preparingServer = false;
+        // Never remove the directory while initdb or a late start still owns it.
+        if (cleanupDeferred) {
+          try { await cleanCluster(); } catch (error) { t.diagnostic(String(error)); }
+        }
+      }
+      signal.throwIfAborted();
+      return clock.measure("migrationReplay", async () => {
+        admin = client();
+        await admin.connect();
+        await admin.query("create role anon nologin; create role authenticated nologin;" +
+          "create role service_role nologin bypassrls; create role authenticator nologin noinherit;" +
+          "create schema auth; create schema extensions; create extension pgcrypto with schema extensions;" +
+          "create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);" +
+          "create table auth.sessions(id uuid primary key,user_id uuid not null,not_after timestamptz);" +
+          "create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;" +
+          "create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;" +
+          "grant usage on schema auth,extensions to anon,authenticated,service_role;" +
+          "grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;");
+        const migrationDir = path.join(process.cwd(), "supabase", "migrations");
+        const closeout = await findGatewayCloseoutMigration(process.cwd());
+        const closeoutSql = await fs.readFile(path.join(migrationDir, closeout), "utf8");
+        let refreshUpgrade;
+        for (const name of (await fs.readdir(migrationDir)).filter((name) => name.endsWith(".sql") && name !== closeout && !AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(name)).sort()) {
+          signal.throwIfAborted();
+          try {
+            if (!legacyExpiry && name === "20260927145426_resource_center_default_refresh_consent_v1.sql") {
+              refreshUpgrade = await seedRefreshUpgrade(admin,server);
+            }
+            if (!legacyExpiry && name === "20260927232454_resource_center_binding_expiry_compat_v1.sql") {
+              // Model the deployed shape only in this ephemeral database. Prove the
+              // native readback fails before this successor and works after it.
+              await admin.query("alter table public.clued_agent_bindings drop column expires_at restrict");
+              const native = server.getPgClient();
+              try {
+                await native.connect();
+                await native.query("set role authenticated");
+                await native.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",
+                  [refreshUpgrade.user,JSON.stringify({sub:refreshUpgrade.user,session_id:refreshUpgrade.session})]);
+                const read = () => native.query("select public.clued_storage_account_v1($1::jsonb) value",
+                  [JSON.stringify({action:"client_grants",connection_id:refreshUpgrade.connections[0].id})]);
+                const before = (await admin.query("select count(*)::int n from public.clued_audit_receipts")).rows[0].n;
+                await t.test("deployed missing-column readback reproduces before the exact successor",async()=>{
+                  await assert.rejects(read(),/column b\.expires_at does not exist/);
+                });
+                await admin.query(await fs.readFile(path.join(migrationDir,name),"utf8"));
+                await t.test("the same native readback succeeds after the successor without a receipt or schema expansion",async()=>{
+                  assert.deepEqual((await read()).rows[0].value.grants,[]);
+                  assert.equal((await admin.query("select count(*)::int n from public.clued_audit_receipts")).rows[0].n,before);
+                });
+              } finally {await native.end();}
+              continue;
+            }
+            await admin.query(await fs.readFile(path.join(migrationDir, name), "utf8"));
+          } catch (error) {
+            throw new Error("Migration " + name + ": " + error.message, { cause: error });
+          }
+        }
+        signal.throwIfAborted();
+        await allowRawTestBindings(admin);
+        await allowTestIssuerCredentials(admin);
+        await t.test("Binding schema explicitly covers deployed missing-column and optional legacy shapes",async()=>{
+          const has=(await admin.query("select exists(select 1 from information_schema.columns where table_schema='public' and table_name='clued_agent_bindings' and column_name='expires_at') present")).rows[0].present;
+          assert.equal(has,legacyExpiry);
+        });
+        if (!legacyExpiry) {
+          await t.test("actual upgrade never opts in pre-existing connections or old attempts, including a pre-delegation stop",async()=>{
+            assert.ok(refreshUpgrade);
+            await verifyRefreshUpgrade(admin,server,refreshUpgrade);
+          });
+        }
+        await admin.query("insert into auth.users(id,email) values($1,'owner@example.invalid')", [USER]);
+        await admin.query("insert into public.clued_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at)" +
+          " values($1,$2,'Resource Center','resource center',$3,'confirmed',now())",
+        [PROJECT, USER, "project:" + PROJECT]);
+        await admin.query("insert into public.clued_memories(" +
+          "id,user_id,title,content,scope,project_id,record_type,status,record_schema_version,lifecycle_status," +
+          "canonical_scope,type_fields,relations,source_refs,authority,confidence_reason)" +
+          " values($1,$2,'Owner approval','Temporary test objects only','project',$3,'decision','active',1,'active'," +
+          "$4,'{\"rationale\":\"Test registration\"}','{}','{}','user_explicit','Owner confirmed')",
+        [DECISION, USER, PROJECT, "project:" + PROJECT]);
+        return closeoutSql;
+      });
+    });
+
+    if (legacyExpiry) {
+      // Each registered fixture prepares its own account data from the shared
+      // user, project and Decision seeded above.
+      for (const run of Object.values(LEGACY_EXPIRY_FIXTURES)) {
+        await fixture(run, admin, server, USER, DECISION);
+      }
+      return;
+    }
+
+    // Focused runs diagnose selected fixtures on the production schema.
     if (focusedCloud) {
-      await testAccountCloud(t, admin, server, USER, DECISION);
+      await fixture(testAccountCloud, admin, server, USER, DECISION,{demandRenewal:true});
+      await fixture(qualifyCurrentCallers, admin, client, closeoutSql);
       return;
     }
 
     if (focusedRead) {
-      await testStorageRead(t, admin, server, USER, DECISION);
-      await testStorageClientRedirectIdentity(t, admin, server, USER, DECISION);
-      await testStorageReadContent(t, admin, server, USER, DECISION);
-      await testStorageModifyLevel(t, admin, server, USER, DECISION);
-      await testStorageModifyExecution(t, admin, server, USER, DECISION);
-      await testStorageReplace(t, admin, server, USER, DECISION);
-      await testStorageDestructive(t, admin, server, USER, DECISION);
-      await testStorageDirectoryMove(t, admin, server, USER, DECISION);
-      await testStorageAdopt(t, admin, server, USER, DECISION);
-      await testStorageWorkClaim(t, admin, server, USER, DECISION);
-      await testStorageNormalUse(t, admin, server, USER, DECISION);
-      await testStorageBinaryUpload(t, admin, server, USER, DECISION);
-      await testStorageBudget(t, admin, server, USER);
-      await testStorageOnboard(t, admin, server, USER, DECISION);
-      await testStorageConnections(t, admin, server);
+      await fixture(testStorageRead, admin, server, USER, DECISION,{demandRenewal:true});
+      await fixture(testStorageClientRedirectIdentity, admin, server, USER, DECISION);
+      await fixture(testStorageReadContent, admin, server, USER, DECISION);
+      await fixture(testStorageModifyLevel, admin, server, USER, DECISION);
+      await fixture(testStorageModifyExecution, admin, server, USER, DECISION);
+      await fixture(testStorageReplace, admin, server, USER, DECISION);
+      await fixture(testStorageDestructive, admin, server, USER, DECISION);
+      await fixture(testStorageDirectoryMove, admin, server, USER, DECISION);
+      await fixture(testStorageAdopt, admin, server, USER, DECISION);
+      await fixture(testStorageWorkClaim, admin, server, USER, DECISION);
+      await fixture(testStorageNormalUse, admin, server, USER, DECISION);
+      await fixture(testStorageBinaryUpload, admin, server, USER, DECISION);
+      await fixture(testStorageBudget, admin, server, USER);
+      await fixture(testStorageOnboard, admin, server, USER, DECISION);
+      await fixture(testStorageConnections, admin, server);
+      await fixture(qualifyCurrentCallers, admin, client, closeoutSql);
       return;
     }
 
     if (focusedDirectoryMove) {
-      await testStorageDirectoryMove(t, admin, server, USER, DECISION);
+      await fixture(testStorageDirectoryMove, admin, server, USER, DECISION);
+      await fixture(qualifyCurrentCallers, admin, client, closeoutSql);
       return;
     }
 
     if (focusedWorkClaim) {
-      await testStorageWorkClaim(t, admin, server, USER, DECISION);
+      await fixture(testStorageWorkClaim, admin, server, USER, DECISION);
+      await fixture(qualifyCurrentCallers, admin, client, closeoutSql);
       return;
     }
 
     if (focusedConnections) {
-      await testStorageConnections(t, admin, server);
+      await fixture(testStorageConnections, admin, server);
+      await fixture(qualifyCurrentCallers, admin, client, closeoutSql);
       return;
     }
 
     if (focusedAdopt) {
-      await testStorageAdopt(t, admin, server, USER, DECISION);
-      await testStorageNormalUse(t, admin, server, USER, DECISION);
+      await fixture(testStorageAdopt, admin, server, USER, DECISION);
+      await fixture(testStorageNormalUse, admin, server, USER, DECISION);
+      await fixture(qualifyCurrentCallers, admin, client, closeoutSql);
       return;
     }
 
     if (focusedOnboard) {
-      await testStorageOnboard(t, admin, server, USER, DECISION);
+      await fixture(testStorageOnboard, admin, server, USER, DECISION);
+      await fixture(qualifyCurrentCallers, admin, client, closeoutSql);
       return;
     }
 
     if (focusedAdmin) {
-      await testStorageAdmin(t, admin, server, USER, PROJECT);
-      await testStorageClientCapability(t, admin, server, USER, DECISION);
-      await testStorageSourceReader(t, admin);
-      await testStoragePolicyTransition(t, admin, server, USER, DECISION);
+      await fixture(testStorageAdmin, admin, server, USER, PROJECT);
+      await fixture(testStorageClientCapability, admin, server, USER, DECISION);
+      await fixture(testStorageSourceReader, admin);
+      await fixture(testStoragePolicyTransition, admin, server, USER, DECISION);
+      await fixture(qualifyCurrentCallers, admin, client, closeoutSql);
       return;
     }
 
@@ -206,35 +375,38 @@ for (const bindingSchema of focusedCloud || focusedAdmin || focusedRead || focus
         idempotency_key: crypto.randomUUID(), source_decision_id: DECISION, ...input,
       })],
     )).rows[0].value;
-    const registered = await adminCall({
-      action: "profile_register", project_id: PROJECT, profile_version: "test/1",
-      managed_root: ROOT, root_folder_id: ROOT_ID, root_parent_id: "my-drive",
-      root_folder_version: "1",
-    });
-    assert.equal(registered.status, "committed");
-    assert.equal(registered.event_ids.length, 1);
-    const profileId = registered.target_refs.find((ref) => ref.role === "primary").id;
-    assert.ok(profileId);
-    assert.equal((await admin.query(
-      "select status from public.clued_audit_receipts where id=$1", [registered.receipt_id],
-    )).rows[0].status, "committed");
+    const { profileId, bindingId, trackId } = await phase("registerAuthority", FIXTURE_LIMIT_MS, async () => {
+      const registered = await adminCall({
+        action: "profile_register", project_id: PROJECT, profile_version: "test/1",
+        managed_root: ROOT, root_folder_id: ROOT_ID, root_parent_id: "my-drive",
+        root_folder_version: "1",
+      });
+      assert.equal(registered.status, "committed");
+      assert.equal(registered.event_ids.length, 1);
+      const profileId = registered.target_refs.find((ref) => ref.role === "primary").id;
+      assert.ok(profileId);
+      assert.equal((await admin.query(
+        "select status from public.clued_audit_receipts where id=$1", [registered.receipt_id],
+      )).rows[0].status, "committed");
 
-    const track = await adminCall({
-      action: "artifact_register", profile_id: profileId, path: TRACK,
-      provider_file_id: TRACK_ID, provider_file_version: "2",
-      target_kind: "directory", governance_class: "ordinary", delete_authority: false,
-    });
-    assert.equal(track.status, "committed");
-    const issued = await adminCall({
-      action: "binding_issue", profile_id: profileId, token_hash: tokenHash,
-      expires_at: new Date(Date.now() + 3600000).toISOString(),
-    });
-    assert.equal(issued.status, "committed");
-    const bindingId = issued.target_refs.find((ref) => ref.role === "primary").id;
+      const track = await adminCall({
+        action: "artifact_register", profile_id: profileId, path: TRACK,
+        provider_file_id: TRACK_ID, provider_file_version: "2",
+        target_kind: "directory", governance_class: "ordinary", delete_authority: false,
+      });
+      assert.equal(track.status, "committed");
+      const issued = await adminCall({
+        action: "binding_issue", profile_id: profileId, token_hash: tokenHash,
+        expires_at: new Date(Date.now() + 3600000).toISOString(),
+      });
+      assert.equal(issued.status, "committed");
+      const bindingId = issued.target_refs.find((ref) => ref.role === "primary").id;
 
-    anon = server.getPgClient();
-    await anon.connect();
-    await anon.query("set role anon");
+      anon = client();
+      await anon.connect();
+      await setWorkerGatewayCaller(anon);
+      return { profileId, bindingId, trackId: track.target_refs.find((ref) => ref.role === "primary").id };
+    });
     const providerIdentity = {
       root_folder_id: ROOT_ID, root_parent_id: "my-drive", root_folder_version: "1",
       source_file_id: null, source_file_version: null,
@@ -262,12 +434,15 @@ for (const bindingSchema of focusedCloud || focusedAdmin || focusedRead || focus
         [tokenHash, JSON.stringify(request)],
       )).rows[0].value;
     };
-    const allowed = await resolve();
-    assert.equal(allowed.status, "resolved");
-    assert.equal(allowed.authority.artifact_id, null);
-    assert.equal(allowed.authority.governance_class, "ordinary");
-    assert.match(allowed.authority.currentness_identity, /^decision:/);
-    assert.match(allowed.authority.authority_version, /:1:1$/);
+    const allowed = await phase("initialAuthority", FIXTURE_LIMIT_MS, async () => {
+      const result = await resolve();
+      assert.equal(result.status, "resolved");
+      assert.equal(result.authority.artifact_id, null);
+      assert.equal(result.authority.governance_class, "ordinary");
+      assert.match(result.authority.currentness_identity, /^decision:/);
+      assert.match(result.authority.authority_version, /:1:1$/);
+      return result;
+    });
     const exactRequest = (digest) => ({ mutation, binding: {
       ...mutation, profile_id: profileId, profile_version: "test/1",
       policy_version: "clued.resource-center-mutation-policy/1", request_sha256: digest,
@@ -276,7 +451,159 @@ for (const bindingSchema of focusedCloud || focusedAdmin || focusedRead || focus
       governance_class: allowed.authority.governance_class,
     } });
 
-    await t.test("durable journal fences restart, start replay and uncertain effects", async () => {
+    // Storage step 3 (Task 469700eb): a request that carries
+    // provider_identity.ancestors is matched by identity and digest.
+    const ancestorIdentity = () => check("ancestorIdentity", "a new-shape request matches its ancestors by identity and digest, not by Drive version", async () => {
+      const ACCESS = "a1".repeat(32), OTHER = "b2".repeat(32), SHARED = "c3".repeat(32);
+      const MID = TRACK + "/中间", MID_ID = "drive-mid-id";
+      const query = async (sql, args) => (await admin.query(sql, args)).rows[0];
+      const rowOf = path => query(`select * from clued_private.resource_center_artifacts_v1
+        where profile_id=$1 and path=$2 and state='active'`, [profileId, path]);
+      const update = async (path, extra) => {
+        const row = await rowOf(path);
+        const result = await adminCall({ action: "artifact_update", profile_id: profileId, artifact_id: row.id, base_version: Number(row.version),
+          path, provider_file_id: row.provider_file_id, provider_file_version: row.provider_file_version,
+          governance_class: row.governance_class, delete_authority: row.delete_authority, ...extra });
+        assert.equal(result.status, "committed", JSON.stringify(result));
+      };
+      const match2 = async (...args) => (await query(
+        "select clued_private.resource_center_directory_match_v2($1,$2,$3,$4,$5) value", args)).value;
+      assert.equal(await match2("3", null, null, "version", "3"), "match");
+      assert.equal(await match2("3", null, null, "version", "4"), "version_mismatch");
+      assert.equal(await match2("3", null, null, "version", null), "version_mismatch");
+      assert.equal(await match2(null, null, null, "version", null), "version_mismatch");
+      assert.equal(await match2("3", SHARED, null, "sharing", SHARED), "match");
+      assert.equal(await match2("3", SHARED, null, "sharing", OTHER), "sharing_changed");
+      assert.equal(await match2("3", SHARED, null, "sharing", null), "sharing_unavailable");
+      assert.equal(await match2("3", SHARED, null, "version", "3"), "match_changed");
+      assert.equal(await match2("3", SHARED, ACCESS, "access", ACCESS), "match");
+      assert.equal(await match2("3", SHARED, ACCESS, "access", OTHER), "access_changed");
+      assert.equal(await match2("3", SHARED, ACCESS, "access", null), "access_unavailable");
+      assert.equal(await match2("3", SHARED, ACCESS, "sharing", SHARED), "match_changed");
+      assert.equal(await match2("3", null, ACCESS, "version", "3"), "match_changed");
+
+      const parents = async value => (await query("select clued_private.resource_center_ancestor_parents_v1($1::jsonb) value",
+        [JSON.stringify(value)])).value;
+      assert.deepEqual(await parents({ operation: "create", destination_path: MID + "/x" }), [MID]);
+      assert.deepEqual(await parents({ operation: "move", source_path: TRACK + "/a", destination_path: MID + "/a" }), [TRACK, MID].sort());
+      assert.deepEqual(await parents({ operation: "delete", source_path: MID + "/a" }), [MID]);
+      assert.deepEqual(await parents({ operation: "restore", source_path: MID + "/a" }), [MID]);
+      assert.deepEqual(await parents({ operation: "restore", source_path: MID + "/a", destination_path: TRACK + "/a" }), [TRACK]);
+      assert.deepEqual(await parents({ operation: "rename", source_path: MID + "/a", destination_path: MID + "/b" }), [MID]);
+
+      const midRegistered = await adminCall({ action: "artifact_register", profile_id: profileId, path: MID, provider_file_id: MID_ID,
+        provider_file_version: "5", target_kind: "directory", governance_class: "ordinary", delete_authority: false });
+      assert.equal(midRegistered.status, "committed");
+      await update(TRACK, { provider_access_digest: ACCESS });
+      const root = await rowOf(ROOT);
+      const createMutation = { ...mutation, destination_path: MID + "/新目录" };
+      const descriptor = (await query(`select clued_private.storage_ancestor_match_v1(p,$2,$3::jsonb) value
+        from clued_private.resource_center_profiles_v1 p where id=$1`, [profileId, USER, JSON.stringify(createMutation)])).value;
+      assert.deepEqual(descriptor, [
+        { path: ROOT, provider_file_id: ROOT_ID, match: "version" },
+        { path: TRACK, provider_file_id: TRACK_ID, match: "access" },
+        { path: MID, provider_file_id: MID_ID, match: "version" },
+      ]);
+      const chain = () => [
+        { path: ROOT, id: ROOT_ID, parent_id: "my-drive", match: "version", value: root.provider_file_version },
+        { path: TRACK, id: TRACK_ID, parent_id: ROOT_ID, match: "access", value: ACCESS },
+        { path: MID, id: MID_ID, parent_id: TRACK_ID, match: "version", value: "5" },
+      ];
+      const withChain = (ancestors, extra = {}) => resolve({ mutation: createMutation, provider_identity: { ...providerIdentity,
+        destination_parent_id: MID_ID, root_folder_version: null, destination_parent_version: null, ancestors, ...extra } });
+      const edit = (index, change) => chain().map((entry, i) => i === index ? { ...entry, ...change } : entry);
+      // Root and destination folder versions are not consulted for a new-shape request.
+      assert.equal((await withChain(chain())).status, "resolved");
+      assert.equal((await withChain(chain(), { root_folder_version: "999", destination_parent_version: "999" })).status, "resolved");
+      // Each ancestor by its own mode.
+      assert.deepEqual(await withChain(edit(1, { value: OTHER })), { status: "denied", reason: "ancestor_access_changed" });
+      assert.deepEqual(await withChain(edit(1, { value: null })), { status: "denied", reason: "ancestor_access_unavailable" });
+      assert.deepEqual(await withChain(edit(1, { match: "version", value: "3" })), { status: "denied", reason: "ancestor_match_changed" });
+      assert.deepEqual(await withChain(edit(2, { value: "6" })), { status: "denied", reason: "parent_version_mismatch" });
+      assert.deepEqual(await withChain(edit(0, { value: "999" })), { status: "denied", reason: "root_version_mismatch" });
+      // Identity and set.
+      assert.deepEqual(await withChain(edit(1, { id: "another-id" })), { status: "denied", reason: "ancestor_identity_mismatch" });
+      assert.deepEqual(await withChain(edit(2, { parent_id: ROOT_ID })), { status: "denied", reason: "ancestor_identity_mismatch" });
+      assert.deepEqual(await withChain(edit(0, { parent_id: "elsewhere" })), { status: "denied", reason: "ancestor_identity_mismatch" });
+      assert.deepEqual(await withChain(chain().slice(1)), { status: "denied", reason: "ancestor_set_mismatch" });
+      assert.deepEqual(await withChain(chain().slice(0, 2)), { status: "denied", reason: "ancestor_set_mismatch" });
+      assert.deepEqual(await withChain([...chain(), { path: MID + "/外", id: "x", parent_id: MID_ID, match: "version", value: "1" }]),
+        { status: "denied", reason: "ancestor_set_mismatch" });
+      for (const malformed of [{}, [], "x", [...chain(), chain()[0]], edit(1, { extra: 1 }), edit(1, { match: "name" }),
+        edit(1, { value: 7 }), edit(1, { id: "bad id" }), chain().map(entry => Object.fromEntries(Object.entries(entry).filter(([key]) => key !== "parent_id")))])
+        assert.deepEqual(await withChain(malformed), { status: "denied", reason: "ancestors_invalid" }, JSON.stringify(malformed));
+      // Without ancestors the request is checked exactly as before.
+      assert.deepEqual(await resolve({ mutation: createMutation, provider_identity: { ...providerIdentity, destination_parent_id: MID_ID,
+        destination_parent_version: "6", root_folder_version: root.provider_file_version } }), { status: "denied", reason: "parent_version_mismatch" });
+      assert.equal((await resolve({ mutation: createMutation, provider_identity: { ...providerIdentity, destination_parent_id: MID_ID,
+        destination_parent_version: "5", root_folder_version: root.provider_file_version } })).status, "resolved");
+      // Adopt and a directory move keep their version checks: ancestors are refused.
+      for (const shape of [{ operation: "adopt", target_kind: "file", directory_semantics: null, source_path: MID + "/外来.txt", destination_path: null },
+        { operation: "move", target_kind: "directory", source_path: MID, destination_path: TRACK + "/另一处" }]) {
+        const request = { mutation: { ...mutation, ...shape }, provider_identity: { ...providerIdentity, destination_parent_id: null,
+          destination_parent_version: null, source_file_id: "x", source_file_version: "1" } };
+        assert.deepEqual(await resolve({ ...request, provider_identity: { ...request.provider_identity, ancestors: chain() } }),
+          { status: "denied", reason: "request_invalid" });
+        assert.notEqual((await resolve(request)).reason, "request_invalid");
+      }
+      // A version-matched directory between the root and the destination
+      // folder is not compared with its registered version (as today); a
+      // sharing-matched one is compared by sharing.
+      await update(TRACK, { provider_access_digest: null });
+      assert.equal((await withChain(edit(1, { match: "version", value: "777" }))).status, "resolved");
+      assert.deepEqual(await withChain(edit(1, { match: "access", value: ACCESS })), { status: "denied", reason: "ancestor_match_changed" });
+      await update(TRACK, { provider_sharing_digest: SHARED });
+      assert.equal((await withChain(edit(1, { match: "sharing", value: SHARED }))).status, "resolved");
+      assert.deepEqual(await withChain(edit(1, { match: "sharing", value: OTHER })), { status: "denied", reason: "ancestor_sharing_changed" });
+      // The root and the destination folder by access digest.
+      await update(ROOT, { provider_access_digest: ACCESS });
+      await update(MID, { provider_access_digest: OTHER });
+      const digestChain = [{ ...chain()[0], match: "access", value: ACCESS }, { ...chain()[1], match: "sharing", value: SHARED },
+        { ...chain()[2], match: "access", value: OTHER }];
+      assert.equal((await withChain(digestChain)).status, "resolved");
+      assert.deepEqual(await withChain([{ ...digestChain[0], value: OTHER }, ...digestChain.slice(1)]),
+        { status: "denied", reason: "root_access_changed" });
+      assert.deepEqual(await withChain([...digestChain.slice(0, 2), { ...digestChain[2], value: ACCESS }]),
+        { status: "denied", reason: "parent_access_changed" });
+      // A file move works in both folders; the source folder is a parent_.
+      const move = { ...mutation, operation: "move", target_kind: "file", directory_semantics: null,
+        source_path: TRACK + "/文件.txt", destination_path: MID + "/文件.txt" };
+      assert.deepEqual((await query(`select clued_private.storage_ancestor_match_v1(p,$2,$3::jsonb) value
+        from clued_private.resource_center_profiles_v1 p where id=$1`, [profileId, USER, JSON.stringify(move)])).value.map(e => e.path), [ROOT, TRACK, MID]);
+      const moveMatch = async ancestors => (await query(`select clued_private.resource_center_ancestors_match_v1(p,$2::jsonb,$3::jsonb) value
+        from clued_private.resource_center_profiles_v1 p where id=$1`, [profileId, JSON.stringify({ ancestors }), JSON.stringify(move)])).value;
+      assert.equal(await moveMatch(digestChain), "match");
+      assert.equal(await moveMatch([digestChain[0], { ...digestChain[1], value: OTHER }, digestChain[2]]), "parent_sharing_changed");
+
+      // settle_verified compares registry ancestors by identity, mode and value.
+      const identity = async rows => (await query("select clued_private.resource_center_ancestor_rows_identity_v1($1::jsonb) value",
+        [JSON.stringify(rows)])).value;
+      const saved = [await rowOf(ROOT), await rowOf(TRACK), await rowOf(MID)].map(row => JSON.parse(JSON.stringify(row)));
+      const same = saved.map(row => ({ ...row, version: Number(row.version) + 1, updated_at: "2026-10-08T00:00:00Z", receipt_id: crypto.randomUUID(),
+        provider_file_version: row.provider_file_version + "0" }));
+      assert.deepEqual(await identity(same), await identity(saved));
+      assert.notDeepEqual(await identity(saved.map((row, i) => i === 1 ? { ...row, provider_sharing_digest: OTHER } : row)), await identity(saved));
+      assert.notDeepEqual(await identity(saved.map((row, i) => i === 0 ? { ...row, provider_access_digest: null } : row)), await identity(saved));
+      assert.notDeepEqual(await identity(saved.map((row, i) => i === 2 ? { ...row, path: MID + "x" } : row)), await identity(saved));
+      const versionRow = { ...saved[1], provider_sharing_digest: null, provider_access_digest: null };
+      assert.notDeepEqual(await identity([{ ...versionRow, provider_file_version: "8" }]), await identity([versionRow]));
+      assert.equal(await identity(null), null);
+
+      // Leave the registry as the later checks expect it.
+      await update(ROOT, { provider_access_digest: null });
+      await update(TRACK, { provider_sharing_digest: null });
+      const mid = await rowOf(MID);
+      assert.equal((await adminCall({ action: "artifact_revoke", profile_id: profileId, artifact_id: mid.id,
+        base_version: Number(mid.version) })).status, "committed");
+    });
+    if (focusedAncestors) {
+      await ancestorIdentity();
+      await fixture(testStorageModifyExecution, admin, server, USER, DECISION);
+      await fixture(qualifyCurrentCallers, admin, client, closeoutSql);
+      return;
+    }
+
+    await check("journalRecovery", "durable journal fences restart, start replay and uncertain effects", async () => {
       const journal = async (input, client = admin) => (await client.query(
         "select public.clued_resource_center_mutation_journal_v1($1,$2::jsonb) value",
         [USER, JSON.stringify({ profile_id: profileId, source_decision_id: DECISION,
@@ -341,7 +668,7 @@ for (const bindingSchema of focusedCloud || focusedAdmin || focusedRead || focus
         artifact_id: artifact.id, base_version: artifact.version })).status, "committed");
     });
 
-    await t.test("expired unstarted journal can cancel but cannot execute", async () => {
+    await check("expiredJournal", "expired unstarted journal can cancel but cannot execute", async () => {
       const journal = async (input) => (await admin.query(
         "select public.clued_resource_center_mutation_journal_v1($1,$2::jsonb) value",
         [USER, JSON.stringify({ profile_id: profileId, source_decision_id: DECISION,
@@ -358,14 +685,14 @@ for (const bindingSchema of focusedCloud || focusedAdmin || focusedRead || focus
       assert.equal((await journal({ ...bound, action: "cancel" })).state, "cancelled");
     });
 
-    await t.test("a second profile cannot bypass the fence for the same provider root", async () => {
+    await check("providerRootFence", "a second profile cannot bypass the fence for the same provider root", async () => {
       const alias = await adminCall({ action: "profile_register", project_id: PROJECT,
         profile_version: "alias/1", managed_root: "G:/Alias/Clued_资料中心",
         root_folder_id: ROOT_ID, root_parent_id: "my-drive", root_folder_version: "1" });
       assert.equal(alias.status, "rejected");
     });
 
-    await t.test("writer revocation wins a waiting start and exact fenced recovery releases no-effect intent", async () => {
+    await check("writerRevocation", "writer revocation wins a waiting start and exact fenced recovery releases no-effect intent", async () => {
       const writerHash = crypto.createHash("sha256").update("revocation-race").digest("hex");
       const issue = (await admin.query("select public.clued_resource_center_writer_admin_v1($1,$2::jsonb) value",
         [USER, JSON.stringify({ action: "issue", authority_binding_id: bindingId,
@@ -385,7 +712,7 @@ for (const bindingSchema of focusedCloud || focusedAdmin || focusedRead || focus
       const competitor = server.getPgClient();
       await competitor.connect();
       const pid = (await competitor.query("select pg_backend_pid() pid")).rows[0].pid;
-      await competitor.query("set role anon");
+      await setWorkerGatewayCaller(competitor);
       let pendingStart;
       try {
         await admin.query("begin");
@@ -457,7 +784,7 @@ for (const bindingSchema of focusedCloud || focusedAdmin || focusedRead || focus
       }
     });
 
-    await t.test("new Owner authority can cancel prepared intent after original profile and Decision revocation", async () => {
+    await check("cancelPreparedIntent", "new Owner authority can cancel prepared intent after original profile and Decision revocation", async () => {
       const recoveryId = crypto.randomUUID();
       await admin.query("insert into public.clued_memories(id,user_id,title,content,scope,project_id,record_type,status," +
         "record_schema_version,lifecycle_status,canonical_scope,type_fields,relations,source_refs,authority,confidence_reason)" +
@@ -487,7 +814,7 @@ for (const bindingSchema of focusedCloud || focusedAdmin || focusedRead || focus
       }
     });
 
-    await t.test("file registration and CAS update bind current provider version", async () => {
+    await check("fileRegistration", "file registration and CAS update bind current provider version", async () => {
       const filePath = TRACK + "/logo.svg";
       const file = await adminCall({
         action: "artifact_register", profile_id: profileId, path: filePath,
@@ -517,7 +844,7 @@ for (const bindingSchema of focusedCloud || focusedAdmin || focusedRead || focus
       });
       assert.equal(updated.status, "committed");
       assert.deepEqual(await resolve({ mutation: replacement, provider_identity: identity }),
-        { status: "denied", reason: "destination_mismatch" });
+        { status: "denied", reason: "destination_version_mismatch" });
       const next = await resolve({ mutation: replacement, provider_identity: {
         ...identity, destination_file_version: "6",
       } });
@@ -532,7 +859,7 @@ for (const bindingSchema of focusedCloud || focusedAdmin || focusedRead || focus
       assert.equal(stale.status, "rejected");
     });
 
-    await t.test("registration is receipt-backed, idempotent and rejects ambiguous paths", async () => {
+    await check("profileRegistration", "registration is receipt-backed, idempotent and rejects ambiguous paths", async () => {
       const input = {
         action: "artifact_register", profile_id: profileId,
         path: ROOT + "/30_R_基础研究", provider_file_id: "drive-research-id",
@@ -560,7 +887,7 @@ for (const bindingSchema of focusedCloud || focusedAdmin || focusedRead || focus
       });
       assert.equal(missingParent.status, "rejected");
     });
-    await t.test("Canonical Decision version changes the returned Currentness identity", async () => {
+    await check("decisionCurrentness", "Canonical Decision version changes the returned Currentness identity", async () => {
       await admin.query("update public.clued_memories set version=version+1 where id=$1", [DECISION]);
       const changed = await resolve();
       assert.equal(changed.status, "resolved");
@@ -572,7 +899,7 @@ for (const bindingSchema of focusedCloud || focusedAdmin || focusedRead || focus
       assert.equal((await resolve()).status, "resolved");
     });
 
-    await t.test("unregistered paths, wrong IDs/versions and profile fail closed", async () => {
+    await check("denyInvalidAuthority", "unregistered paths, wrong IDs/versions and profile fail closed", async () => {
       assert.deepEqual(await resolve({ profile_version: "other" }), { status: "denied", reason: "profile_mismatch" });
       assert.deepEqual(await resolve({ provider_identity: {
         ...providerIdentity, destination_parent_id: "same-name-other-id",
@@ -593,7 +920,7 @@ for (const bindingSchema of focusedCloud || focusedAdmin || focusedRead || focus
         ...mutation, destination_path: "/elsewhere/topic",
       } }), { status: "denied", reason: "destination_outside_root" });
     });
-    await t.test("a generic Clued hash cannot substitute for the dedicated Binding", async () => {
+    await check("bindingProof", "a generic Clued hash cannot substitute for the dedicated Binding", async () => {
       const generic = crypto.randomBytes(32).toString("hex");
       const denied = (await anon.query(
         "select public.clued_resource_center_authority_v1($1,$2::jsonb) value",
@@ -601,14 +928,13 @@ for (const bindingSchema of focusedCloud || focusedAdmin || focusedRead || focus
       )).rows[0].value;
       assert.deepEqual(denied, { status: "denied", reason: "request_invalid" });
     });
-    await t.test("administrative writes and tables are inaccessible to anon", async () => {
+    await check("anonWritesDenied", "administrative writes and tables are inaccessible to anon", async () => {
       assert.equal((await admin.query("select has_function_privilege('anon'," +
         "'public.clued_resource_center_admin_v1(uuid,jsonb)','EXECUTE') allowed")).rows[0].allowed, false);
       assert.equal((await admin.query("select has_table_privilege('anon'," +
         "'clued_private.resource_center_bindings_v1','SELECT') allowed")).rows[0].allowed, false);
     });
-    const trackId = track.target_refs.find((ref) => ref.role === "primary").id;
-    await t.test("directory metadata can refresh without permitting a subtree move", async () => {
+    await check("directoryMetadata", "directory metadata can refresh without permitting a subtree move", async () => {
       const moved = await adminCall({
         action: "artifact_update", profile_id: profileId, artifact_id: trackId,
         base_version: 1, path: ROOT + "/another-track",
@@ -628,9 +954,9 @@ for (const bindingSchema of focusedCloud || focusedAdmin || focusedRead || focus
         ...providerIdentity, destination_parent_version: "3",
       } })).status, "resolved");
     });
-    await t.test("temporary Host/Worker/DB chain denies read-only then atomically finalizes qualified create", async (child) => {
+    await check("hostWorkerChain", "temporary Host/Worker/DB chain denies read-only then atomically finalizes qualified create", async (child) => {
       const tempParent = await fs.mkdtemp(path.join(os.tmpdir(), "clued-rc-acceptance-"));
-      child.after(() => fs.rm(tempParent, { recursive: true, force: true }));
+      child.after(() => removeTestDirectory(tempParent));
       const nativeRoot = path.join(tempParent, "Clued_资料中心");
       const nativeTrack = path.join(nativeRoot, "20_P_产品与体验");
       const nativeTopic = path.join(nativeTrack, "视觉探索");
@@ -657,13 +983,25 @@ for (const bindingSchema of focusedCloud || focusedAdmin || focusedRead || focus
       });
       assert.equal(tempBinding.status, "committed");
       const worker = await loadContinuityWorker();
+      const gatewayToken = "synthetic-resource-center-authority-worker-gateway";
+      const gateway = server.getPgClient();
+      await gateway.connect();
+      await gateway.query("set session authorization authenticator; set role clued_worker_gateway");
+      await gateway.query(`select set_config('request.jwt.claims','{"role":"clued_worker_gateway"}',false)`);
+      const workerEnv = { SUPABASE_URL: "https://storage.clued.test",
+        CLUED_DB_GATEWAY_TOKEN: gatewayToken,
+        ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) } };
       const originalFetch = globalThis.fetch;
       globalThis.fetch = async (url, options) => {
+        assert.equal(new URL(String(url)).host, "storage.clued.test", "no external call");
         assert.match(String(url), /\/rpc\/clued_resource_center_(authority|write)_v1$/);
+        if (new Headers(options.headers).get("authorization") !== `Bearer ${gatewayToken}`) {
+          return Response.json({ code: "PGRST301", message: "invalid JWT" }, { status: 401 });
+        }
         const body = JSON.parse(options.body);
         const rpcName = String(url).endsWith("/clued_resource_center_write_v1")
           ? "clued_resource_center_write_v1" : "clued_resource_center_authority_v1";
-        const result = (await anon.query(
+        const result = (await gateway.query(
           `select public.${rpcName}($1,$2::jsonb) value`,
           [body.p_token_hash, JSON.stringify(body.p_request)],
         )).rows[0].value;
@@ -716,7 +1054,7 @@ for (const bindingSchema of focusedCloud || focusedAdmin || focusedRead || focus
           authority_binding_token: rawToken,
           authority_fetch: (url, options) => worker.fetch(
             new Request(url, options),
-            { ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) } },
+            workerEnv,
             { waitUntil() {}, passThroughOnException() {} },
           ),
         };
@@ -840,35 +1178,36 @@ for (const bindingSchema of focusedCloud || focusedAdmin || focusedRead || focus
         await assert.rejects(fs.stat(deniedTopic), { code: "ENOENT" });
       } finally {
         globalThis.fetch = originalFetch;
+        await gateway.end();
       }
     });
-    await testRenewalDatabase(t, admin, server, USER, DECISION);
-    await testStorageAccount(t, admin, server, USER, DECISION);
-    await testStorageOAuth(t, admin, server, USER, DECISION);
-    await testAccountRefresh(t, admin, server, USER, DECISION);
-    await testDirectoryProbe(t, admin, server, USER, DECISION);
-    await testAccountPolicy(t, admin, server, USER, DECISION);
-    await testStorageAdmin(t, admin, server, USER, PROJECT);
-    await testStorageClientCapability(t, admin, server, USER, DECISION);
-    await testStorageSourceReader(t, admin);
-    await testStoragePolicyTransition(t, admin, server, USER, DECISION);
-    await testAccountCloud(t, admin, server, USER, DECISION);
-    await testStorageRead(t, admin, server, USER, DECISION);
-    await testStorageClientRedirectIdentity(t, admin, server, USER, DECISION);
-    await testStorageReadContent(t, admin, server, USER, DECISION);
-    await testStorageModifyLevel(t, admin, server, USER, DECISION);
-    await testStorageModifyExecution(t, admin, server, USER, DECISION);
-    await testStorageReplace(t, admin, server, USER, DECISION);
-    await testStorageDestructive(t, admin, server, USER, DECISION);
-    await testStorageDirectoryMove(t, admin, server, USER, DECISION);
-    await testStorageAdopt(t, admin, server, USER, DECISION);
-    await testStorageWorkClaim(t, admin, server, USER, DECISION);
-    await testStorageNormalUse(t, admin, server, USER, DECISION);
-    await testStorageBinaryUpload(t, admin, server, USER, DECISION);
-    await testStorageBudget(t, admin, server, USER);
-    await testStorageOnboard(t, admin, server, USER, DECISION);
-    await testStorageConnections(t, admin, server);
-    await t.test("a directory with a recorded sharing digest is matched by sharing, not Drive version", async () => {
+    await fixture(testRenewalDatabase, admin, server, USER, DECISION);
+    await fixture(testStorageAccount, admin, server, USER, DECISION);
+    await fixture(testStorageOAuth, admin, server, USER, DECISION);
+    await fixture(testAccountRefresh, admin, server, USER, DECISION);
+    await fixture(testDirectoryProbe, admin, server, USER, DECISION);
+    await fixture(testAccountPolicy, admin, server, USER, DECISION);
+    await fixture(testStorageAdmin, admin, server, USER, PROJECT);
+    await fixture(testStorageClientCapability, admin, server, USER, DECISION);
+    await fixture(testStorageSourceReader, admin);
+    await fixture(testStoragePolicyTransition, admin, server, USER, DECISION);
+    await fixture(testAccountCloud, admin, server, USER, DECISION,{demandRenewal:true});
+    await fixture(testStorageRead, admin, server, USER, DECISION,{demandRenewal:true});
+    await fixture(testStorageClientRedirectIdentity, admin, server, USER, DECISION);
+    await fixture(testStorageReadContent, admin, server, USER, DECISION);
+    await fixture(testStorageModifyLevel, admin, server, USER, DECISION);
+    await fixture(testStorageModifyExecution, admin, server, USER, DECISION);
+    await fixture(testStorageReplace, admin, server, USER, DECISION);
+    await fixture(testStorageDestructive, admin, server, USER, DECISION);
+    await fixture(testStorageDirectoryMove, admin, server, USER, DECISION);
+    await fixture(testStorageAdopt, admin, server, USER, DECISION);
+    await fixture(testStorageWorkClaim, admin, server, USER, DECISION);
+    await fixture(testStorageNormalUse, admin, server, USER, DECISION);
+    await fixture(testStorageBinaryUpload, admin, server, USER, DECISION);
+    await fixture(testStorageBudget, admin, server, USER);
+    await fixture(testStorageOnboard, admin, server, USER, DECISION);
+    await fixture(testStorageConnections, admin, server);
+    await check("directorySharingDigest", "a directory with a recorded sharing digest is matched by sharing, not Drive version", async () => {
       const shared = "d".repeat(64), changed = "e".repeat(64);
       const rowVersion = async (id) => Number((await admin.query(
         "select version from clued_private.resource_center_artifacts_v1 where id=$1", [id])).rows[0].version);
@@ -929,31 +1268,55 @@ for (const bindingSchema of focusedCloud || focusedAdmin || focusedRead || focus
           { provider_sharing_digest: shared })).status, "rejected");
       }
     });
-    const removed = await adminCall({
-      action: "artifact_revoke", profile_id: profileId, artifact_id: trackId,
-      base_version: Number((await admin.query(
-        "select version from clued_private.resource_center_artifacts_v1 where id=$1", [trackId])).rows[0].version),
+    await ancestorIdentity();
+    await phase("revokeAuthority", FIXTURE_LIMIT_MS, async () => {
+      const removed = await adminCall({
+        action: "artifact_revoke", profile_id: profileId, artifact_id: trackId,
+        base_version: Number((await admin.query(
+          "select version from clued_private.resource_center_artifacts_v1 where id=$1", [trackId])).rows[0].version),
+      });
+      assert.equal(removed.status, "committed");
+      assert.equal((await resolve()).status, "denied");
+      assert.equal((await resolve({
+        mutation: {
+          ...mutation, operation: "replace", destination_path: TRACK + "/logo.svg",
+          target_kind: "file", directory_semantics: null,
+        },
+        provider_identity: {
+          ...providerIdentity, destination_parent_version: "3",
+          destination_file_id: "drive-logo-id", destination_file_version: "6",
+        },
+      })).status, "denied");
+      const revoked = await adminCall({
+        action: "binding_revoke", profile_id: profileId, binding_id: bindingId,
+      });
+      assert.equal(revoked.status, "committed");
+      assert.equal((await resolve()).status, "denied");
     });
-    assert.equal(removed.status, "committed");
-    assert.equal((await resolve()).status, "denied");
-    assert.equal((await resolve({
-      mutation: {
-        ...mutation, operation: "replace", destination_path: TRACK + "/logo.svg",
-        target_kind: "file", directory_semantics: null,
-      },
-      provider_identity: {
-        ...providerIdentity, destination_parent_version: "3",
-        destination_file_id: "drive-logo-id", destination_file_version: "6",
-      },
-    })).status, "denied");
-    const revoked = await adminCall({
-      action: "binding_revoke", profile_id: profileId, binding_id: bindingId,
-    });
-    assert.equal(revoked.status, "committed");
-    assert.equal((await resolve()).status, "denied");
+    await fixture(qualifyCurrentCallers, admin, client, closeoutSql);
+  } catch (error) {
+    bodyFailed = true;
+    clock.noteFailure();
+    throw error;
   } finally {
-    if (anon) await anon.end();
-    if (admin) await admin.end();
-    await server.stop();
+    let cleanupFailed = false;
+    try {
+      try {
+        await clock.measure("closeConnections", async () => {
+          const results = await Promise.allSettled(clients.map(async (connection) => connection.end()));
+          const errors = results.filter((result) => result.status === "rejected").map((result) => result.reason);
+          if (errors.length) throw new AggregateError(errors, "Resource Center DB connection cleanup failed");
+        });
+      } finally {
+        if (preparingServer && !server?.process) cleanupDeferred = true;
+        else await cleanCluster();
+      }
+    } catch (error) {
+      cleanupFailed = true;
+      if (!bodyFailed) throw error;
+      t.diagnostic(String(error));
+    } finally {
+      clock.report(bodyFailed || assertionFailed || cleanupFailed);
+    }
   }
 });

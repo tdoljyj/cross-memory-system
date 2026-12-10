@@ -2,7 +2,7 @@
 // Work Claim Admission v0.1, step 3 (development/contracts/execution-admission/
 // WorkClaimAdmission.v0.1.md §4.6 L0a/L0b). One script, four modes:
 //
-//   --mode required   the unfiltered `clued-work-admission` check on every PR
+//   --mode required   the unfiltered `kooyumi-work-admission` check on every PR
 //   --mode gate       the `admission-gate` job that heavy self-hosted workflows
 //                     run first; they `needs:` it and run only on admitted=true.
 //                     It does not call Clued and holds no Clued token: it reads
@@ -16,53 +16,92 @@
 //                     re-run when its claim no longer admits the PR (expired,
 //                     released, superseded, or bound to another PR), so a
 //                     green check does not outlive its claim
-//   --mode adopt      the run on a closed pull request: reports a merge to
-//                     Clued so that, when the Task runs as a multi-copy race,
-//                     the copy on this pull request is adopted (adoptMerged()),
-//                     and returns the merge slot of a merged or closed one
 //
-// The admission run also posts the clued-merge-slot check (mergeSlotState()):
-// a pull request that contains the base branch's tip can merge only while its
-// claim holds the merge slot (agent contract §1.7).
+// The admission run no longer posts the kooyumi-merge-slot check (块 C,
+// PLAN-train-f-leftovers-20261203 项 C: the github-merge route is gone; the
+// train lands main by push). mergeSlotState() still reports the slot in the
+// outcome and the step outputs.
 //
 // The required check runs on `pull_request_target`: the workflow file and this
 // script come from the base branch, and no code of the PR is checked out or
 // executed. The PR is read through the API only, fetched fresh on every run so
-// an edited body or a re-run sees the current trailer and head.
+// a re-run sees the current PR head and target.
 //
-// Each verify call carries pr_ref "<owner>/<repo>#<number>". The first verify
-// that admits binds the claim to that pull request in Clued; any other PR
-// naming the same claim is REJECTED (claim_bound_to_other_pr).
+// Native owns PR -> Task identity. A CI resolve may discover a previously
+// unknown PR only from one current holder-key-authorized exact head/target.
+// One Task can have several PRs; text never selects their Task or claim.
+// The following full verification still checks the current generation,
+// scope, paths, head, role, Owner approval and all existing CI limits.
 //
 // The required and reverify modes ask Clued whether the PR's work claim admits
-// the PR's head, base and changed files: clued_work_verify_v1 (read-only, no receipt), called on
+// the PR's head, base and changed files: clued_work_verify_v1, called on
 // the Clued database's PostgREST endpoint with the public publishable key and
 // the SHA-256 of the read-only Binding token in CLUED_CONTEXT_READ_TOKEN. The
 // database resolves the Binding and its scope itself, exactly as it does for
 // the Worker. The public /mcp route cannot be used here: in production it is
 // owned by the delegated OAuth provider and accepts OAuth access tokens only.
 //
-// Enforcement is the Owner's explicit switch, the repository variable
-// CLUED_WORK_ADMISSION_ENFORCE=true. Until it is on, the check is advisory: a
-// PR that names a claim gets its verdict in the summary, a PR without one is
-// reported NOT_ENFORCED, and both are admitted, so nothing changes while the
-// migrations, Worker flag and Agent-side claiming are still rolling out. Once
-// it is on, a missing trailer, a REJECTED verdict, a missing RPC, a refused
-// token or a transport error all fail closed. Non-PR events (push to main,
-// dispatch) are not admission subjects and are admitted.
+// Admission is always enforced: a missing Native binding, a REJECTED verdict, a
+// missing RPC, a refused token or a transport error all fail closed, except
+// where the merge admission policy itself only advises the claim (below).
+// Until Merge Admission step 6 (2026-10-09) the repository variables
+// CLUED_WORK_ADMISSION_ENFORCE and CLUED_OWNER_REVIEW_ENFORCE could turn the
+// check into an advisory one; they are no longer read. The rollback is the
+// frozen state and the main ruleset's Owner emergency steps
+// (MergeAdmission.v0.1.md §13). Non-PR events (push to main, dispatch) are
+// not admission subjects and are admitted.
 //
 // CLUED_CONTEXT_READ_TOKEN is read only by the jobs that run default-branch
 // code (the pull_request_target check, the scheduled re-verification and the
 // dispatch admission), all in the `clued-admission` environment. No `pull_request` job, whose code the PR
 // controls, is given it.
 //
+// Merge Admission v0.1 (MergeAdmission.v0.1.md, Owner Decision d130195e): what
+// a pull request needs besides its claim is no longer a set of constants here
+// but the merge admission policy (merge-admission-policy.mjs and
+// config/merge-admission-policy.json, read from the default branch's
+// checkout). The pull request's paths give its layer (protected, code or
+// docs), the Owner's variable CLUED_MERGE_ADMISSION_STATE the state (normal,
+// efficiency or frozen), and the two give the rules: whether the claim is
+// enforced or only advised, whether an Owner Grant and the base branch's tip
+// are needed, whether the merge slot is required and whether auto-merge is
+// allowed. The summary and the App check's title show the mode a head was
+// judged in.
+//
 // No dependencies: Node 20+ fetch, crypto and fs only, so a hosted runner
 // finishes in seconds without an install.
 
-import { createHash, createSign } from "node:crypto";
+import { createHash, createSign, randomUUID } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import { computeMechanicalPathsProven, parseMechanicalPolicy } from './component-version-integration-policy.mjs';
+import {isDeepStrictEqual} from "node:util";
+import {ACTOR_WORKFLOW,registeredActorTransition as actorSourceTransition} from './clued-standard-runner-actor-source.mjs';
+import {PUBLISHER_FILES,registeredPublisherTransition} from "./clued-production-publisher-source.mjs";
+import {PUBLISHER_PR_QUALIFICATION_FILES,registeredPublisherPrQualificationTransition} from "./clued-publisher-qualification-source.mjs";
+import {compileRegisteredWorkflow,registeredWorkflowSource,rolesForSource,roleDefinitionDigest,workflowBlob,parseWorkflowProfiles,WORKFLOW_PROFILES_MAX_BYTES} from "./clued-workflow-profile.mjs";
+import {createNaturalRecorder,observeEvaluation} from "./merge-admission-source-producer.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { proxyBootstrapArguments } from "../runner/clued-runner-job-started.mjs";
+// The one failure rule (Fable 11-20, 单一判定): the classifier and the repair history, in the protected scripts/ci/** path.
+import { MAX_LOG_CHARS, requiredTestsRepairHistory } from "./required-tests-failure-rule.mjs";
+export { SETUP_STEPS, MAX_LOG_CHARS, failedSteps, diedInSetup, neverAssigned, jobFailureKind, requiredTestsRepairHistory } from "./required-tests-failure-rule.mjs";
+import { resolvePRTaskBinding, claimReferenceFromBinding, PRTaskBindingError } from './clued-pr-task-binding.mjs';
+
+import {
+  effectiveProtectedPaths,
+  effectiveRules,
+  globToRegExp,
+  layerOf,
+  loadPolicy,
+  modeLabel,
+  parseModeLabel,
+  POLICY_PATH,
+  resolveMode,
+} from "./merge-admission-policy.mjs";
+
+export { globToRegExp };
 
 // The public project URL and publishable key come from the repository's single
 // source for them, app/supabase-public-config.ts (the web app and the Worker
@@ -84,12 +123,25 @@ export function resolvePublicSupabaseConfig(env, workspace, readFile = fs.readFi
   if (!match) throw new Error(`${PUBLIC_CONFIG_SOURCE} has no recognizable public default; set CLUED_SUPABASE_URL and CLUED_SUPABASE_PUBLISHABLE_KEY.`);
   return { url: match[1].replace(/\/$/, ""), key: match[2], source: PUBLIC_CONFIG_SOURCE };
 }
+
+// Read only the current epoch of a target whose GitHub gate has already
+// qualified it. A public observation cannot create or refresh an admission.
+// No CI Binding, lease key, or GitHub App private key is needed on a runner.
+export async function executionEpochCurrent(fetchImpl, env, workspace, input) {
+  const config = resolvePublicSupabaseConfig(env, workspace);
+  const response = await fetchImpl(`${config.url}/rest/v1/rpc/clued_work_verify_v1`, {
+    method: "POST", signal: AbortSignal.timeout(10000), headers: { apikey: config.key, authorization: `Bearer ${config.key}`, "content-type": "application/json" },
+    body: JSON.stringify({ p_token_hash: null, p_input: { action: "execution_current", ...input } }),
+  });
+  if (response.status !== 200) throw new Error(`Clued execution epoch unavailable (${response.status})`);
+  const result = await response.json();
+  if (result?.status !== "ok" || typeof result.guard_required !== "boolean"
+    || (result.guard_required && typeof result.epoch_current !== "boolean"))
+    throw new Error("Clued execution epoch observation is invalid");
+  return !result.guard_required || result.epoch_current === true;
+}
 const CLAIM_TRAILER = /^Clued-Work-Claim:[ \t]*([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})[ \t]*$/m;
 const SCOPE_TRAILER = /^Clued-Work-Scope:[ \t]*(global|project:[0-9a-fA-F-]{36})[ \t]*$/m;
-
-export function enforcementEnabled(env) {
-  return /^(1|true|on|enabled)$/i.test((env.CLUED_WORK_ADMISSION_ENFORCE ?? "").trim());
-}
 
 // ---------------------------------------------------------------------------
 // Claim reference: PR body first, then the head commit message.
@@ -106,29 +158,8 @@ export function parseClaimReference(text) {
 // Workflow path filters (GitHub `on.pull_request.paths` / `paths-ignore`).
 // A line-based reader is enough for this repository's workflows and keeps the
 // script dependency-free; it is exercised against the real files in the test.
-
-export function globToRegExp(glob) {
-  let source = "";
-  for (let i = 0; i < glob.length; i += 1) {
-    const ch = glob[i];
-    if (ch === "*") {
-      if (glob[i + 1] === "*") {
-        source += ".*";
-        i += 1;
-        if (glob[i + 1] === "/") i += 1; // `**/` also matches zero directories
-      } else {
-        source += "[^/]*";
-      }
-    } else if (ch === "?") {
-      source += "[^/]";
-    } else if ("\\^$.|+()[]{}".includes(ch)) {
-      source += `\\${ch}`;
-    } else {
-      source += ch;
-    }
-  }
-  return new RegExp(`^${source}$`);
-}
+// globToRegExp lives in merge-admission-policy.mjs, which matches the policy's
+// layers with the same semantics.
 
 function unquote(value) {
   const trimmed = value.trim();
@@ -252,7 +283,7 @@ export function readWorkflowTriggers(workspace, readDir = fs.readdirSync, readFi
 // ---------------------------------------------------------------------------
 // GitHub REST (GITHUB_TOKEN of the run; read-only).
 
-async function githubJson(fetchImpl, env, route, { allowMissing = false } = {}) {
+export async function githubJson(fetchImpl, env, route, { allowMissing = false } = {}) {
   const base = (env.GITHUB_API_URL ?? "https://api.github.com").replace(/\/$/, "");
   const response = await fetchImpl(`${base}${route}`, {
     headers: {
@@ -267,7 +298,19 @@ async function githubJson(fetchImpl, env, route, { allowMissing = false } = {}) 
   return await response.json();
 }
 
-async function githubPaged(fetchImpl, env, route, key) {
+// A job's log is plain text behind a redirect; fetch follows it (and drops the token for the other host).
+export async function githubText(fetchImpl, env, route) {
+  const base = (env.GITHUB_API_URL ?? "https://api.github.com").replace(/\/$/, "");
+  const response = await fetchImpl(`${base}${route}`, {
+    headers: { accept: "application/vnd.github+json", authorization: `Bearer ${env.GITHUB_TOKEN}`,
+      "x-github-api-version": "2022-11-28", "user-agent": "clued-work-admission" },
+  });
+  if (!response.ok) throw new Error(`GitHub API ${route} returned ${response.status}`);
+  const text = await response.text();
+  return typeof text === "string" && text.length <= MAX_LOG_CHARS ? text : "";
+}
+
+export async function githubPaged(fetchImpl, env, route, key) {
   const items = [];
   for (let page = 1; page <= 50; page += 1) {
     const sep = route.includes("?") ? "&" : "?";
@@ -277,6 +320,80 @@ async function githubPaged(fetchImpl, env, route, key) {
     if (chunk.length < 100) break;
   }
   return items;
+}
+
+// Task 6c49037d (PLAN-ci-transient-self-recover-20261205 §2, §3): the one bounded retry of a passing fault, shared by the
+// GitHub reads (withGithubReadRetry) and the Clued calls whose server side may be sent again (cluedRpc, CLUED_RETRY_CALLS).
+// A passing fault is a network failure or timeout (fetch rejected with a TypeError or a TimeoutError; an abort or any
+// refusal of the caller's own is thrown at once) or an answer 408, 429, 500, 502, 503 or 504. Three attempts in all, 1s
+// then 2s apart (the AWS SDK standard mode's default count); a 429 or 503 that names Retry-After (RFC 9110 §10.2.3) waits
+// that long instead. Each attempt keeps fetch's own default timeout; the job's timeout-minutes bounds the whole. Every
+// other answer, each other 4xx included, is final at once. The pauses are added to `budget.spentMs`, which the gate counts
+// into its wait. A fault the retry absorbed is one line, `::notice title=transient-retry::<call> HTTP 503 → 第 2 次成功`.
+// Returns { response } (the last answer, a passing fault too when the attempts ran out) or { failure } (the last error),
+// with the number of attempts made.
+export const TRANSIENT_RETRY_ATTEMPTS = 3;
+export const TRANSIENT_RETRY_BASE_MS = 1000;
+export const TRANSIENT_STATUSES = Object.freeze([408, 429, 500, 502, 503, 504]);
+const RETRY_AFTER_STATUSES = Object.freeze([429, 503]);
+const sleepMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+export const transientFailure = (error) => error instanceof TypeError || error?.name === "TimeoutError";
+// A test switch scales the first pause (CLUED_GITHUB_RETRY_BASE_MS, CLUED_RPC_RETRY_BASE_MS); unset, 1s.
+export function retryBaseMs(value) {
+  const configured = Number.parseInt(value ?? "", 10);
+  return Number.isInteger(configured) && configured >= 0 ? Math.min(configured, 10000) : TRANSIENT_RETRY_BASE_MS;
+}
+export function retryAfterMs(headers, now = Date.now()) {
+  const value = headers && typeof headers.get === "function" ? headers.get("retry-after") : null;
+  if (typeof value !== "string" || !value.trim()) return null;
+  if (/^[0-9]+$/.test(value.trim())) return Number(value.trim()) * 1000;
+  const at = Date.parse(value);
+  return Number.isFinite(at) ? Math.max(0, at - now) : null;
+}
+export async function withTransientRetry(attempt, { sleep = sleepMs, budget = null, baseMs = TRANSIENT_RETRY_BASE_MS, label = "request",
+  log = (line) => console.error(line) } = {}) {
+  const faults = [];
+  for (let n = 1; ; n += 1) {
+    let response = null;
+    let failure = null;
+    try { response = await attempt(); } catch (error) { failure = error; }
+    const transient = failure !== null ? transientFailure(failure) : TRANSIENT_STATUSES.includes(response?.status);
+    if (!transient || n >= TRANSIENT_RETRY_ATTEMPTS) {
+      if (!transient && faults.length) {
+        const ended = failure !== null ? ` ${failure instanceof Error ? failure.message : String(failure)}`
+          : response.status >= 200 && response.status < 300 ? "成功" : ` HTTP ${response.status}`;
+        log(`::notice title=transient-retry::${label} ${faults.join(", ")} → 第 ${n} 次${ended}`.replace(/[\r\n]+/g, " "));
+      }
+      return { response, failure, attempts: n };
+    }
+    faults.push(failure !== null ? (failure instanceof Error ? failure.message : String(failure)) : `HTTP ${response.status}`);
+    const after = failure === null && RETRY_AFTER_STATUSES.includes(response.status) ? retryAfterMs(response.headers) : null;
+    const pause = after ?? baseMs * 2 ** (n - 1);
+    if (budget) budget.spentMs += pause;
+    await sleep(pause);
+  }
+}
+
+// The read-only GitHub API calls through withTransientRetry: nothing but a GET to the GitHub API is ever repeated, so the
+// App's writes are untouched. When the attempts run out the last response is returned (the caller throws its usual
+// `GitHub API <route> returned 5xx`), or, for a network failure, an error `GitHub API <route> could not be reached`.
+const RETRY_ORIGINAL = Symbol("githubReadRetryOriginal");
+export function withGithubReadRetry(fetchImpl, env = {}, { sleep = sleepMs, budget = null } = {}) {
+  if (typeof fetchImpl !== "function") return fetchImpl;
+  const inner = fetchImpl[RETRY_ORIGINAL] ?? fetchImpl;
+  const base = (env.GITHUB_API_URL ?? "https://api.github.com").replace(/\/$/, "");
+  const baseMs = retryBaseMs(env.CLUED_GITHUB_RETRY_BASE_MS);
+  const wrapped = async (url, init = {}) => {
+    const target = String(url);
+    if ((init.method ?? "GET") !== "GET" || !target.startsWith(`${base}/`)) return inner(url, init);
+    const route = target.slice(base.length);
+    const { response, failure, attempts } = await withTransientRetry(() => inner(url, init), { sleep, budget, baseMs, label: `GitHub GET ${route}` });
+    if (failure === null) return response;
+    if (!transientFailure(failure)) throw failure;
+    throw new Error(`GitHub API ${route} could not be reached after ${attempts} attempts (${failure instanceof Error ? failure.message : String(failure)})`);
+  };
+  wrapped[RETRY_ORIGINAL] = inner;
+  return wrapped;
 }
 
 // The files endpoint stops at 3000 entries. Callers compare file_count with
@@ -310,8 +427,441 @@ export const GATE_JOB_SHA256 = new Set([
   // runs on the self-hosted Linux pool with a pinned Node, so it spends no
   // hosted minutes. The hosted variant (62f231ef…) is no longer accepted.
   "41e789754b90dcb27c8297bf83169194b7aaab2659d909859ddd8618d0fa07c4",
+  // Task fb97ebd5: the same gate with Pull requests: read for private-PR
+  // re-runs. Register this exact version before updating the workflows.
+  "4136409cf9440c3e8755ed03014cd3c39f90a169f4f8a2ce3d83af2e4a0111cd",
+  // Merge Admission step 6 (Task 958f8ed7): the same gate without the
+  // CLUED_WORK_ADMISSION_ENFORCE line, once enforcement no longer reads it.
+  "37620beee0357ddf3b46f145e170ea7819db0fbbaded1156d656b9bbfbf2e7dc",
+  // BUG-20261010-CI-TMP-001: exactly the same enforced gate, plus the
+  // checked-out temporary-storage bootstrap immediately before its command.
+  // Register on trusted main first; workflow rollout is a separate PR.
+  "d6d96a1eef2f756770304c25b1bf0aab3b8ec72408553ceb141edc0230a995c9",
+  // Stage C: the same trusted-base gate exports the independently observed
+  // main-refresh route. Register these exact bytes before consumer rollout.
+  "542e34a7c9c11bb713ff3db7e1b57e681e091e6716b29c9a016a86429a590bcb",
+  // Owner Decisions 325717a6 and 22b0e0ed: the Stage C gate on
+  // ubuntu-latest for the gitleaks, trivy and contract-placement hosted
+  // executors on free minutes ($0 Actions budget cap). The hosted relay
+  // these served is removed (resident DESIGN §76, §77). Admitting on the
+  // independent CI's own admission (CLUED_ADMISSION_GATE_SOURCE, a
+  // 600-second bounded wait, a 15-minute job). Registered here (PR-A)
+  // before the workflows change (PR-B).
+  "3f48159e97624c9dd17f6d3e3ae626bc145c69124e4f7e3fbe4de20474d0dfe9",
+  // Owner Decision b30b1b79 (Task 52157cac): the d6d96a1e… gate on any runner of the self-hosted
+  // pool, Linux or Windows, at any site (runs-on without `Linux`), still self-hosted with the
+  // pinned Node of Decision f86179b3, so the compute panel keeps alerting while the company's
+  // Linux runners are offline. Registered here (PR-A) before clued-compute-panel.yml changes (PR-B).
+  "b000e5a2bc4b0ca76de4beb7dfc3001dca7a428dde79578e457057081e1109ce",
+  // Task 2a5fdb66 (Owner Decision 9eb313f8: new execution self-hosted only): the
+  // 3f48159e… gate, admitting on the independent CI's own admission, with only
+  // runs-on moved from ubuntu-latest to the self-hosted Linux pool, for the
+  // required test checks of clued-required-tests.yml. Registered here (PR-A)
+  // before that workflow is added (PR-B, #971).
+  "9c582144f424d1bc9ef7d3b048d3b7771c7b639ef5544bc04a8a80515c52b2f2",
+  // Task 3576b29c: cancel-only PR close skips this exact otherwise unchanged gate.
+  "94c304b8aef3e7ce3e3919e5a86ac627ae7a79ba6c0a8b607a7be3f14e38a384",
+  // PLAN-cicd-endstate-s6-s8-20261130 PR-戊 1 (Decision 7bfed3c9): the 9c582144… gate of the required test workflows moved to a
+  // hosted machine (runs-on: ubuntu-slim), admitting on either admission (CLUED_ADMISSION_GATE_SOURCE: either-admission), with
+  // the two outputs that say where the heavy jobs run (runner, node_shadow). Registered here first; the workflows change in the
+  // pull request after this one.
+  "d32a62b46e757409b06f6b855eb98023570db537629764741fc65a01cc2f27e6",
 ]);
 const WORKFLOW_FILE = /^\.github\/workflows\/[^/]+\.ya?ml$/;
+export const PRODUCTION_PUBLISHER_WORKFLOW = ".github/workflows/clued-cloud-production-release.yml";
+export const PLACEMENT_WORKFLOW = ".github/workflows/contract-placement.yml";
+const PLACEMENT_PREDECESSOR_BLOB = "90c632e917de5c84a3d8fb49e634f624703139cd";
+// Prior local candidate only; never represented as a published main generation.
+const PLACEMENT_DRAFT_V1_BLOB = "606e2179c957c1537320a71673a2c572cf1a037d";
+// The self-hosted successor now on main. Owner Decisions 325717a6, 22b0e0ed
+// and bc6fdad1 replace it with the exact PR-B hosted executor
+// (contract-placement-hosted-executor, same checks). Its relay identity step
+// is inert: contract-placement is never relayed (it runs PR code while it
+// holds id-token: write); App 5368905 publishes contract-placement only from
+// its formal local role, as the PR-B workflow comment states.
+const PLACEMENT_SELF_HOSTED_SUCCESSOR_BLOB = "54ee2f11cc0f52d7cd9c0f6a63b75da8ef3e2b3a";
+const PLACEMENT_SUCCESSOR_BLOB = "3640f0895cc72caffb8b2bc0c1df21b76b4b5340";
+const PLACEMENT_SUCCESSOR_SHA256 = "4898299bee3e804a19acfef51d15b582e5a52526a655a290cf09bb56c39de84b";
+const PLACEMENT_ROLE_SHA256 = "01d8c96aed0a55154156254899bd2e08dffaf7ec7ea8041acfaf6b2be5307e78";
+const PLACEMENT_GATE_SHA256 = "3f48159e97624c9dd17f6d3e3ae626bc145c69124e4f7e3fbe4de20474d0dfe9";
+
+// Only this independently reviewed Source/FullRole can cross the old ungated
+// boundary. Keep checking later gated edits: a retained gate cannot authorize
+// removing the ordinary-CI subject check or moving it onto another workflow.
+export function registeredPlacementSuccessor({file,headText,baseText,profiles,roleSpecs}={}) {
+  const no=reason=>({passed:false,registeredPlacementTransition:false,reason});
+  try {
+    if(file?.filename!==PLACEMENT_WORKFLOW || file.status!=="modified" ||
+      file.previous_filename && file.previous_filename!==PLACEMENT_WORKFLOW ||
+      typeof baseText!=="string" || typeof headText!=="string")return no("placement exact modified path/base required");
+    const baseBlob=workflowBlob(baseText),headBlob=workflowBlob(headText);
+    if(![PLACEMENT_PREDECESSOR_BLOB,PLACEMENT_DRAFT_V1_BLOB,PLACEMENT_SELF_HOSTED_SUCCESSOR_BLOB,PLACEMENT_SUCCESSOR_BLOB].includes(baseBlob) ||
+      headBlob!==PLACEMENT_SUCCESSOR_BLOB || sha256Hex(headText)!==PLACEMENT_SUCCESSOR_SHA256)
+      return no("placement exact predecessor/successor bytes required");
+    const before=registeredWorkflowSource(profiles,PLACEMENT_WORKFLOW,baseBlob),
+      after=registeredWorkflowSource(profiles,PLACEMENT_WORKFLOW,headBlob);
+    if(!before.passed || !after.passed || before.profile.source_yaml!==baseText || after.profile.source_yaml!==headText)
+      return no("placement Sources must already be registered on main");
+    const profile=after.profile,roles=rolesForSource(roleSpecs,PLACEMENT_WORKFLOW,headBlob),role=roles?.[0];
+    if(roles?.length!==1 || role.job_id!=="contract-placement" || !role.definition ||
+      role.definition_sha256!==PLACEMENT_ROLE_SHA256 || roleDefinitionDigest(role.definition)!==PLACEMENT_ROLE_SHA256)
+      return no("placement independent complete Role required");
+    // The exact Source hash binds the complete YAML. Recompile route/command
+    // metadata from its separately accepted FullRole without executing a PR
+    // parser or importing any candidate code.
+    const compiled=compileRegisteredWorkflow(headText,{primary_ids:["contract-placement"],accepted_roles:roles,
+      parseYaml:()=>({name:"contract-placement",on:{pull_request:null},jobs:{"admission-gate":{},"contract-placement":role.definition}})});
+    if(!isDeepStrictEqual(compiled,profile) ||
+      sha256Hex(workflowJobs(headText).find(job=>job.name===GATE_JOB)?.lines.join("\n")??"")!==PLACEMENT_GATE_SHA256)
+      return no("placement compiled Source/FrozenGate differs");
+    return {passed:true,registeredPlacementTransition:before.profile.gated===false,profile,role};
+  }catch{return no("placement Source/Role invalid");}
+}
+
+function trustedPlacementCatalogues() {
+  const read=(name,limit)=>{
+    const location=new URL(name,import.meta.url),info=fs.lstatSync(location);
+    if(!info.isFile() || info.isSymbolicLink() || info.size>limit)throw Error("trusted placement catalogue unavailable");
+    const bytes=fs.readFileSync(location),text=bytes.toString("utf8");
+    if(bytes.length>limit || !Buffer.from(text,"utf8").equals(bytes))throw Error("trusted placement catalogue invalid");
+    return name.endsWith("clued-gated-proof-profiles.json")?parseWorkflowProfiles(bytes):JSON.parse(text);
+  };
+  try{return {profiles:read("./clued-gated-proof-profiles.json",WORKFLOW_PROFILES_MAX_BYTES),
+    roleSpecs:read("./clued-gated-proof-role-specs.json",524288)};}
+  catch{return {profiles:null,roleSpecs:null};}
+}
+
+// BEGIN exact bootstrap ordinary Source integration; no runtime work inputs.
+const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze([
+  {
+    "file": ".github/workflows/clued-cloud-quality-gate.yml",
+    "predecessor_blob": "a811a0128db82fb23f78b51fefea73288a103223",
+    "candidate_blob": "f00faf1d60179780f26f25dd338f591c4319b352",
+    "candidate_sha256": "dd05c39a6dee035a500d4ba56c5d49a7f5f784ddfa7aa2f2032493d7d809739d",
+    "gate_sha256": "542e34a7c9c11bb713ff3db7e1b57e681e091e6716b29c9a016a86429a590bcb",
+    "roles": [
+      {
+        "job_id": "trusted-self-hosted",
+        "definition_sha256": "fcdeb46431eb70d29f3027b9f99f3de2de9da3982594c62594eced64e5adf254"
+      },
+      {
+        "job_id": "untrusted-hosted",
+        "definition_sha256": "b6d8f88b6fde77d47735e9680d9c0e4418fcdffaf3d7f444c14ab855aaa1ded1"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/clued-components.yml",
+    "predecessor_blob": "c1d5649e420263e313ff5d52247b09d27920536f",
+    "candidate_blob": "c146ce2f79ab4f6228c079d31a3dd2b9cfb4ae07",
+    "candidate_sha256": "e652630eb5048a28eccfb02aa272ff5cfcb2267932272ba0e2a6705b06e53b49",
+    "gate_sha256": "542e34a7c9c11bb713ff3db7e1b57e681e091e6716b29c9a016a86429a590bcb",
+    "roles": [
+      {
+        "job_id": "trusted-self-hosted",
+        "definition_sha256": "2df1e615ebc6a51510530d43bcfa96c4cd3e42d9bb5d61c4d64a65daedda09af"
+      },
+      {
+        "job_id": "untrusted-hosted",
+        "definition_sha256": "86f9463a0bb3f8c23e3e03499ce9cf171ec4a1e2562053c14a7a5b7f27e970bb"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/gitleaks.yml",
+    "predecessor_blob": "74043d68d20dbee9f9404a66f0a02d3285fea0aa",
+    "candidate_blob": "95f4527be27d02889892d029b398ab1cf2e71429",
+    "candidate_sha256": "688073ac1281c4322c90673816b761852989f6849083c07eca2cbd8f4e424091",
+    "gate_sha256": "3f48159e97624c9dd17f6d3e3ae626bc145c69124e4f7e3fbe4de20474d0dfe9",
+    "roles": [
+      {
+        "job_id": "gitleaks-trusted-self-hosted",
+        "definition_sha256": "a4aeb5d5ab4d38eac6bff4dcd68b19f0c7874ef009a17483d8e4375f3af4bfda"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/gitleaks.yml",
+    "predecessor_blob": "95f4527be27d02889892d029b398ab1cf2e71429",
+    "candidate_blob": "d0fe73eeabc9c163d3216e57ca6a7633288262c5",
+    "candidate_sha256": "46627f909229d06a6b5c35112f7619b28c6aa9f0a196a526b067e3a962d9da2b",
+    "gate_sha256": "3f48159e97624c9dd17f6d3e3ae626bc145c69124e4f7e3fbe4de20474d0dfe9",
+    "roles": [
+      {
+        "job_id": "gitleaks-trusted-self-hosted",
+        "definition_sha256": "ce19a253d56ca6b81ad83cb6d86045f30e679397e815f14a632fe8aada46dacc"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/gitleaks.yml",
+    "predecessor_blob": "d0fe73eeabc9c163d3216e57ca6a7633288262c5",
+    "candidate_blob": "8d172bdfeda9b554d2c8c0e5868ccae6e1a3096d",
+    "candidate_sha256": "6f61572b6cd7550772925b8ad3b26e129cf010901f04122662ceeb00d01c7cd1",
+    "gate_sha256": "3f48159e97624c9dd17f6d3e3ae626bc145c69124e4f7e3fbe4de20474d0dfe9",
+    "roles": [
+      {
+        "job_id": "gitleaks-trusted-self-hosted",
+        "definition_sha256": "6c30ca4a766e00abe10aa225ff8296d3903857d384e43ecbae5fd8c374281103"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/gitleaks.yml",
+    "predecessor_blob": "8d172bdfeda9b554d2c8c0e5868ccae6e1a3096d",
+    "candidate_blob": "e6fafbb0a40ce37795f1e50bbda03cd33fbf40e0",
+    "candidate_sha256": "9d6c23d2ae4769d123f7ddcd3a25810878d36a85efc2403c07ecec5ecd17cdab",
+    "gate_sha256": "3f48159e97624c9dd17f6d3e3ae626bc145c69124e4f7e3fbe4de20474d0dfe9",
+    "roles": [
+      {
+        "job_id": "gitleaks-trusted-self-hosted",
+        "definition_sha256": "339ea01c079430a47e66f1822cccdb281630117934158287dfbf1629c51e497f"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/trivy.yml",
+    "predecessor_blob": "f7f8d075d1a0f314a7c5eb295e459599288d538c",
+    "candidate_blob": "300ad19a59bf529ccebd45ae7fbb76189f806316",
+    "candidate_sha256": "94e9ac722e3a3e0c4f924ce3b27371803dc2a04b5e177a7b0bcffd2bdf28b810",
+    "gate_sha256": "3f48159e97624c9dd17f6d3e3ae626bc145c69124e4f7e3fbe4de20474d0dfe9",
+    "roles": [
+      {
+        "job_id": "trivy-trusted-self-hosted",
+        "definition_sha256": "c7b119873990af82908377518126526da392fb7aa351c4b00841d30970062625"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/trivy.yml",
+    "predecessor_blob": "300ad19a59bf529ccebd45ae7fbb76189f806316",
+    "candidate_blob": "50bd4ae3312ea3c5b1896a9ec81922b0b392343b",
+    "candidate_sha256": "8ec20479b6a7bbf3cc3c2b085271c9a7ed4dc06a16ea9e39c05900428adfa0d2",
+    "gate_sha256": "3f48159e97624c9dd17f6d3e3ae626bc145c69124e4f7e3fbe4de20474d0dfe9",
+    "roles": [
+      {
+        "job_id": "trivy-trusted-self-hosted",
+        "definition_sha256": "55d8a4d90ceb55f6abdd4ce583d0a0481987b28b9fbc7ba80372a455c48bdde8"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/runner-budget-policy.yml",
+    "predecessor_blob": "9a5f46cdb30f2fb0394f0ea3c0fdb91a7539cb13",
+    "candidate_blob": "5619452aa4e616a992861fa3f7f154f4b484f6a4",
+    "candidate_sha256": "dda08be0e13d271d495a625d0ad25d4c60646ccc805bcc0542056b1c46fc778d",
+    "gate_sha256": "542e34a7c9c11bb713ff3db7e1b57e681e091e6716b29c9a016a86429a590bcb",
+    "roles": [
+      {
+        "job_id": "trusted-self-hosted",
+        "definition_sha256": "0c9bde9a02ccb317e593614441f564e522e98401597f6fd74b8be37096d0681c"
+      },
+      {
+        "job_id": "untrusted-hosted",
+        "definition_sha256": "6ef6e62469265c9d9222876fa029164e88661dbbccd8a3f8c3221fa74334d0d0"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/clued-connection-authorization.yml",
+    "predecessor_blob": "3d20ba406c8397cfa86bf29be6904bf9fb6ba287",
+    "candidate_blob": "90cac082bf246af83377b19669d21ea82abd026f",
+    "candidate_sha256": "0de704b484c993d5a9d9759d4c17d1644e2035d9e71172b0259ad2b3c3519ba9",
+    "gate_sha256": "542e34a7c9c11bb713ff3db7e1b57e681e091e6716b29c9a016a86429a590bcb",
+    "roles": [
+      {
+        "job_id": "isolated-candidate-trusted-self-hosted",
+        "definition_sha256": "023ff3555032c89046d457851c3d467cb29bbe9bc5d71c82292717c152cfe6c7"
+      },
+      {
+        "job_id": "isolated-candidate-untrusted-hosted",
+        "definition_sha256": "122289e1c2c3b0e2c32dceec654ab878043fa6b36f69017ae7e5ff53ff68d29c"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/information-flow-e2e.yml",
+    "predecessor_blob": "312e1ef4d963ccf5be13ee9db57b30cdaef6cf99",
+    "candidate_blob": "7b098eb798482099b2ffaf650a344e0d0ba12510",
+    "candidate_sha256": "dfbe58c1edf4caacda109dfdf39b19fc66526bcb503ea10992472f8e9c086e1c",
+    "gate_sha256": "542e34a7c9c11bb713ff3db7e1b57e681e091e6716b29c9a016a86429a590bcb",
+    "roles": [
+      {
+        "job_id": "e2e-trusted-self-hosted",
+        "definition_sha256": "41641adb256b4d24b73a15534df32b527165d6563ee36d3cd8d0d6766853f889"
+      },
+      {
+        "job_id": "e2e-untrusted-hosted",
+        "definition_sha256": "9d156e66707037d0eb4cda7df91d630bfb18871696897e9bcddbe7368da97e76"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/public-mcp-behavior.yml",
+    "predecessor_blob": "05aaf31c642cee6be608b4aa1f635f6f1f9df5ec",
+    "candidate_blob": "f21fc0ebc64d6ddef684c496ffd98a663564ed5d",
+    "candidate_sha256": "644d79d52f4b3e376300461f8260f25715bfa254ed75b990bbb279f0f7cedc38",
+    "gate_sha256": "542e34a7c9c11bb713ff3db7e1b57e681e091e6716b29c9a016a86429a590bcb",
+    "roles": [
+      {
+        "job_id": "trusted-self-hosted",
+        "definition_sha256": "14b1c2ca529f017e926d28082009c5c3d3390894a1e8bb70d78639e0c9eaa8f4"
+      },
+      {
+        "job_id": "untrusted-hosted",
+        "definition_sha256": "7d7d11171c286b45a64096d36bdd9f064ec5573a60ac12d16f26683f59b565c0"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/public-mcp-protocol.yml",
+    "predecessor_blob": "cdd4a4a1e55c3e59b933b8617fdd9c44310f2078",
+    "candidate_blob": "482185df0d258a968bee7eb3500cdf1847ac6287",
+    "candidate_sha256": "17fb876b9ef5b0f169b4601eb633381a677b9c9b02b5e23678ddba1a794daca9",
+    "gate_sha256": "542e34a7c9c11bb713ff3db7e1b57e681e091e6716b29c9a016a86429a590bcb",
+    "roles": [
+      {
+        "job_id": "trusted-self-hosted",
+        "definition_sha256": "446fd76242ded564e057f395419329b222bde354e258442999bf4555252399b1"
+      },
+      {
+        "job_id": "untrusted-hosted",
+        "definition_sha256": "f968f1e82055b40013ef4bb560b0b11bd7af6bc90b0817f821c59db273dc794a"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/gitleaks.yml",
+    "predecessor_blob": "e6fafbb0a40ce37795f1e50bbda03cd33fbf40e0",
+    "candidate_blob": "ba4690650935961e7f4aa289a3aa0dc874b8b4fd",
+    "candidate_sha256": "d8daffb6f35d572ada3028f1b372bc9e728edb9d757a6442a702ae423645ff77",
+    "gate_sha256": "3f48159e97624c9dd17f6d3e3ae626bc145c69124e4f7e3fbe4de20474d0dfe9",
+    "roles": [
+      {
+        "job_id": "gitleaks-trusted-self-hosted",
+        "definition_sha256": "2325e6f3f3d459f1204a77a842d4726b13cad06e73c1312478a6b9df013882bd"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/trivy.yml",
+    "predecessor_blob": "50bd4ae3312ea3c5b1896a9ec81922b0b392343b",
+    "candidate_blob": "9867c4c847a61aa33761e27b793e0928bc6cbfdc",
+    "candidate_sha256": "ef85f4ad53e75d2105c1892600b83b8b70b198dc1518ff856ba53fb6c4053ccb",
+    "gate_sha256": "3f48159e97624c9dd17f6d3e3ae626bc145c69124e4f7e3fbe4de20474d0dfe9",
+    "roles": [
+      {
+        "job_id": "trivy-trusted-self-hosted",
+        "definition_sha256": "7745a8c7286ffba75761d8ee00fbb099809318a9bdc6bf52760064d040cefa8f"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/gitleaks.yml",
+    "predecessor_blob": "ba4690650935961e7f4aa289a3aa0dc874b8b4fd",
+    "candidate_blob": "6441fc32b084002de697415ea8343af07816c929",
+    "candidate_sha256": "116e6b201e30251b0f702ff4416dcfd015d2b311cbd2f000cdcd3e81e6d29966",
+    "gate_sha256": "3f48159e97624c9dd17f6d3e3ae626bc145c69124e4f7e3fbe4de20474d0dfe9",
+    "roles": [
+      {
+        "job_id": "gitleaks-trusted-self-hosted",
+        "definition_sha256": "9dd1c58aa9a60dce0a079158bd0ce3ac47b93626854c85672e9c217f5a623caf"
+      }
+    ]
+  }
+]);
+const bootstrapOrdinarySame=(a,b)=>roleDefinitionDigest(a)===roleDefinitionDigest(b);
+const bootstrapOrdinaryRefusal=reason=>({passed:false,registeredBootstrapOrdinaryTransition:false,reason});
+export function bootstrapOrdinaryKnownFile(file){return BOOTSTRAP_ORDINARY_SOURCES.some(source=>source.file===file);}
+
+export function bootstrapOrdinaryRegistryView(profiles,roleSpecs){
+  const file='.github/workflows/runner-budget-policy.yml',source=profiles?.bootstrap_ordinary_sources,
+    roles=roleSpecs?.bootstrap_ordinary_sources,descriptor=BOOTSTRAP_ORDINARY_SOURCES.find(row=>row.file===file);
+  if(source===undefined&&roles===undefined)return {profiles,roleSpecs,staged:false};
+  const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&bootstrapOrdinarySame(Object.keys(value).sort(),keys.sort());
+  if(!exact(source,['schema','workflows'])||!exact(roles,['schema','workflows'])||
+    source.schema!=='clued.bootstrap-ordinary-source-stage/1'||roles.schema!=='clued.bootstrap-ordinary-role-stage/1'||
+    !exact(source.workflows,[file])||!exact(roles.workflows,[file])||profiles.workflows?.[file]||roleSpecs.workflows?.[file])
+    throw Error('bounded staged ordinary catalogue identity');
+  const entry=source.workflows[file],roleEntry=roles.workflows[file];
+  if(!exact(entry,['registration_status','predecessor','successor'])||entry.registration_status!=='accepted_not_installed'||
+    entry.predecessor?.workflow_blob!==descriptor.predecessor_blob||entry.successor?.workflow_blob!==descriptor.candidate_blob||
+    !exact(roleEntry,['sources'])||!exact(roleEntry.sources,[descriptor.predecessor_blob,descriptor.candidate_blob]))
+    throw Error('bounded staged ordinary Source/Role identity');
+  const view={...profiles,workflows:{...profiles.workflows,[file]:{...entry.predecessor,accepted_sources:[entry.successor]}}},
+    specs={...roleSpecs,workflows:{...roleSpecs.workflows,[file]:roleEntry}};
+  for(const blob of [descriptor.predecessor_blob,descriptor.candidate_blob])if(!registeredWorkflowSource(view,file,blob).passed||
+    !rolesForSource(specs,file,blob))throw Error('staged ordinary Source/Role integrity');
+  return {profiles:view,roleSpecs:specs,staged:true};
+}
+
+export function registeredBootstrapOrdinarySuccessor({file,headText,baseText,profiles,roleSpecs}={}){
+  try{
+    const candidates=BOOTSTRAP_ORDINARY_SOURCES.filter(row=>row.file===file?.filename);
+    if(!candidates.length||file.status!=='modified'||file.previous_filename!==undefined&&file.previous_filename!==file.filename||
+      typeof headText!=='string'||typeof baseText!=='string')return bootstrapOrdinaryRefusal('exact modified ordinary-CI identity');
+    const beforeBlob=workflowBlob(baseText),headBlob=workflowBlob(headText);
+    // Each exact successor keeps its own predecessor and already-installed self-pair.
+    // A catalogue entry alone cannot permit a skipped generation or rollback.
+    const matches=candidates.filter(row=>headBlob===row.candidate_blob&&
+      [row.predecessor_blob,row.candidate_blob].includes(beforeBlob));
+    if(matches.length!==1||sha256Hex(headText)!==matches[0].candidate_sha256)
+      return bootstrapOrdinaryRefusal('exact ordinary-CI Source bytes');
+    const descriptor=matches[0];
+    ({profiles,roleSpecs}=bootstrapOrdinaryRegistryView(profiles,roleSpecs));
+    const before=registeredWorkflowSource(profiles,descriptor.file,beforeBlob),after=registeredWorkflowSource(profiles,descriptor.file,headBlob);
+    if(!before.passed||!after.passed||before.profile.source_yaml!==baseText||after.profile.source_yaml!==headText)
+      return bootstrapOrdinaryRefusal('ordinary-CI Source must be registered on trusted main');
+    const roles=rolesForSource(roleSpecs,descriptor.file,headBlob);
+    if(!roles||roles.length!==descriptor.roles.length||!bootstrapOrdinarySame(roles.map(({job_id,definition_sha256})=>({job_id,definition_sha256})),descriptor.roles)||
+      roles.some(role=>!role.definition||roleDefinitionDigest(role.definition)!==role.definition_sha256))return bootstrapOrdinaryRefusal('independent full ordinary-CI Roles');
+    const profile=after.profile,compiled=compileRegisteredWorkflow(headText,{primary_ids:descriptor.roles.map(role=>role.job_id),accepted_roles:roles,
+      parseYaml:()=>({name:descriptor.file==='.github/workflows/clued-cloud-quality-gate.yml'?'clued-cloud-quality':descriptor.file.split('/').pop().replace(/\.yml$/,''),
+        on:{pull_request:profile.pull_request},jobs:{'admission-gate':{},...Object.fromEntries(roles.map(role=>[role.job_id,role.definition]))}})});
+    if(!bootstrapOrdinarySame(compiled,profile)||sha256Hex(workflowJobs(headText).find(job=>job.name==='admission-gate')?.lines.join('\n')??'')!==descriptor.gate_sha256)
+      return bootstrapOrdinaryRefusal('compiled ordinary-CI Source/FrozenGate differs');
+    return {passed:true,scope:'exact_ordinary_ci_source_only',registeredBootstrapOrdinaryTransition:before.profile.gated===false,
+      profile,roles,execution_authority:false,host_qualification:'separate_required'};
+  }catch{return bootstrapOrdinaryRefusal('ordinary-CI Source invalid');}
+}
+// END exact bootstrap ordinary Source integration.
+
+// A publisher conversion is registered on trusted main before its workflow
+// changes. PR-provided profiles, flags and environment variables are not inputs.
+// Unknown or ambiguous sources keep the original ungated-workflow refusal.
+export function registeredPublisherGatedSuccessor(file, headText, baseText, profiles) {
+  const workflowPath = file?.filename;
+  if (workflowPath !== PRODUCTION_PUBLISHER_WORKFLOW || file.status !== "modified" ||
+      workflowBasePath(file) !== PRODUCTION_PUBLISHER_WORKFLOW || baseText === null ||
+      workflowIsGated(baseText) || !workflowIsGated(headText)) return false;
+  return registeredPublisherTransition(profiles, workflowPath, headText, baseText).passed;
+}
+
+function trustedPublisherProfiles() {
+  // The fixed adjacent default-branch catalogue is not a PR proof registry.
+  // A caller workspace, environment variable or PR file cannot select it.
+  const location = new URL("./clued-production-publisher-sources.json", import.meta.url);
+  try {
+    const info = fs.lstatSync(location);
+    if (!info.isFile() || info.isSymbolicLink() || info.size > 524288) return null;
+    const bytes = fs.readFileSync(location);
+    if (bytes.length > 524288) return null;
+    return JSON.parse(bytes.toString("utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function trustedPublisherPrQualificationProfiles() {
+  const location = new URL("./clued-publisher-qualification-sources.json", import.meta.url);
+  try {
+    const info=fs.lstatSync(location);
+    if(!info.isFile()||info.isSymbolicLink()||info.size>524288)return null;
+    const bytes=fs.readFileSync(location),text=bytes.toString('utf8');
+    if(bytes.length>524288||!Buffer.from(text,'utf8').equals(bytes))return null;
+    return JSON.parse(text);
+  }catch{return null;}
+}
 
 export function workflowJobs(text) {
   const lines = String(text ?? "").replace(/\r\n/g, "\n").split("\n");
@@ -413,16 +963,203 @@ export function workflowFormFindings(text) {
     if (started && /^(---|\.\.\.)\s*$/.test(line)) findings.push(`workflow_not_canonical:document:${i + 1}`);
     if (/^\S/.test(line) && !/^#/.test(line)) started = true;
   });
+  const jobsStart = jobsLines[0][1];
+  let jobsEnd = jobsStart + 1;
+  while (jobsEnd < lines.length && !/^[^\s#]/.test(lines[jobsEnd])) jobsEnd += 1;
+  findings.push(...layoutFindings(lines, jobsStart, jobsEnd));
+  // Task b5234943, P4: every top-level line is a plain (or simply quoted) key
+  // or a bare document marker, so none can be a tagged, anchored, explicit or
+  // differently cased second `jobs` key, a merge key or a directive.
+  lines.forEach((line, i) => {
+    if (!/^[^\s#]/.test(line) || i === jobsStart || /^(---|\.\.\.)(\s+#.*|\s*)$/.test(line)) return;
+    const key = /^(?:([A-Za-z0-9_-]+)|"([A-Za-z0-9_-]+)"|'([A-Za-z0-9_-]+)'):(?:\s|$)/.exec(line);
+    if (!key || /^jobs$/i.test(key[1] ?? key[2] ?? key[3])) findings.push(`workflow_not_canonical:top_level:${i + 1}`);
+  });
   let inJob = false;
-  for (let i = jobsLines[0][1] + 1; i < lines.length; i += 1) {
+  const jobNames = new Set();
+  let jobKeys = new Set();
+  for (let i = jobsStart + 1; i < jobsEnd; i += 1) {
     const line = lines[i];
-    if (/^[^\s#]/.test(line)) break;
     if (/^\s*(#.*)?$/.test(line)) continue;
-    if (/^  [A-Za-z0-9_-]+:\s*(#.*)?$/.test(line)) { inJob = true; continue; }
-    if (inJob && /^ {4,}\S/.test(line)) continue;
+    const job = /^  ([A-Za-z0-9_-]+):\s*(#.*)?$/.exec(line);
+    if (job) {
+      // A second job of the same name replaces the first in lenient parsers.
+      if (jobNames.has(job[1])) findings.push(`workflow_not_canonical:duplicate_job:${i + 1}`);
+      jobNames.add(job[1]);
+      jobKeys = new Set();
+      inJob = true;
+      continue;
+    }
+    if (inJob && /^ {4}\S/.test(line)) {
+      // Task b5234943, P1, P6 and 7: a job key is plain and written once
+      // (`strategy :`, `"strategy":`, `? strategy`, `!!str runs-on:`,
+      // `&a needs:` and `!!merge <<:` are refused). A bare `<<:` merge key
+      // stays readable here; jobIsHosted and the strategy check refuse it.
+      // An indentless `- ` item belongs to the key above it.
+      if (/^ {4}-(?: |$)/.test(line)) continue;
+      const key = /^ {4}([A-Za-z0-9_-]+|<<):(?:\s|$)/.exec(line);
+      if (!key) findings.push(`workflow_not_canonical:job_key:${i + 1}`);
+      else if (jobKeys.has(key[1])) findings.push(`workflow_not_canonical:duplicate_job_key:${i + 1}`);
+      else jobKeys.add(key[1]);
+      continue;
+    }
+    if (inJob && /^ {5,}\S/.test(line)) continue;
     findings.push(`workflow_not_canonical:job_line:${i + 1}`);
   }
   return [...new Set(findings)];
+}
+
+// Task b5234943, P2 to P4: the line reader takes a line's indentation as its
+// place in the YAML tree. A quoted scalar or a flow collection written over
+// several lines breaks that: YAML reads its later lines as text of the one
+// value (lenient parsers at any indentation), so such a line could pass for a
+// job, a job key or the end of the jobs block, and one indented four spaces or
+// less ends jobField's and strategyRegion's view of a strategy that YAML reads
+// on. Inside the jobs block such a line must be indented five spaces or more,
+// so it stays inside the job key it started under; elsewhere at least one, so
+// it cannot pass for a top-level key. Block scalars and plain multi-line
+// scalars are followed as YAML reads them (their lines are text). Explicit
+// keys (`? `), block scalars with an indentation indicator, a quote inside an
+// unquoted flow item and anything after a closed quote or flow collection
+// other than a comment (or a key's `:`) are not read and are refused.
+function quoteEnd(line, from, quote) {
+  for (let i = from; i < line.length; i += 1) {
+    if (quote === '"' && line[i] === "\\") { i += 1; continue; }
+    if (line[i] !== quote) continue;
+    if (quote === "'" && line[i + 1] === "'") { i += 1; continue; }
+    return i + 1;
+  }
+  return -1;
+}
+function layoutFindings(lines, jobsStart, jobsEnd) {
+  const unread = (i, what) => [`workflow_not_canonical:${what}:${i + 1}`];
+  const isComment = (line, i) => line[i] === "#" && (i === 0 || line[i - 1] === " ");
+  const restIsEmpty = (line, i) => { while (line[i] === " ") i += 1; return i >= line.length || isComment(line, i); };
+  let block = null; // { n, content }: the lines of a block scalar.
+  let plain = null; // n: a plain scalar that may go on below.
+  let flow = null; // { depth, start, quote, quoted, threshold }: an open quoted scalar or flow collection.
+  // Reads a flow collection from line[i] on; returns the index after it, or -1 at the end of the line.
+  const scanFlow = (line, i, lineNo) => {
+    while (i < line.length) {
+      if (flow.quote) {
+        const end = quoteEnd(line, i, flow.quote);
+        if (end < 0) return -1;
+        flow.quote = null;
+        flow.start = false;
+        flow.quoted = true;
+        i = end;
+        if (flow.depth === 0) return i;
+        continue;
+      }
+      const ch = line[i];
+      if (ch === " ") { i += 1; continue; }
+      if (isComment(line, i)) return -1;
+      const quoted = flow.quoted;
+      flow.quoted = false;
+      if (ch === "[" || ch === "{") { flow.depth += 1; flow.start = true; i += 1; continue; }
+      if (ch === "]" || ch === "}") {
+        flow.depth -= 1;
+        flow.start = false;
+        i += 1;
+        if (flow.depth === 0) return i;
+        continue;
+      }
+      if (ch === ",") { flow.start = true; i += 1; continue; }
+      if (ch === '"' || ch === "'") {
+        if (!flow.start) throw unread(lineNo, "flow_quote");
+        flow.quote = ch;
+        i += 1;
+        continue;
+      }
+      if ((ch === ":" || ch === "?") && (quoted || i + 1 >= line.length || /[ ,[\]{}]/.test(line[i + 1]))) {
+        flow.start = true;
+        i += 1;
+        continue;
+      }
+      if (flow.start && (ch === "|" || ch === ">" || ch === "%" || ch === "@" || ch === "`")) throw unread(lineNo, "flow_item");
+      if (flow.start && (ch === "&" || ch === "!" || ch === "*")) {
+        while (i < line.length && !/[ ,[\]{}]/.test(line[i])) i += 1;
+        flow.start = ch !== "*";
+        continue;
+      }
+      flow.start = false;
+      i += 1;
+    }
+    return -1;
+  };
+  // Reads one node of a block line from line[i] on; n is the indentation it belongs to.
+  const scanNode = (line, i, n, lineNo) => {
+    for (;;) {
+      while (line[i] === " ") i += 1;
+      if (i >= line.length || isComment(line, i)) return;
+      const ch = line[i];
+      if (ch === "-" && (i + 1 >= line.length || line[i + 1] === " ")) { n = i; i += 1; continue; }
+      if ((ch === "?" || ch === ":") && (i + 1 >= line.length || line[i + 1] === " ")) throw unread(lineNo, "explicit_key");
+      if (ch === "&" || ch === "!") { while (i < line.length && line[i] !== " ") i += 1; continue; }
+      if (ch === "|" || ch === ">") {
+        const header = /^[|>]([+-]?)(?:\s+#.*|\s*)$/.exec(line.slice(i));
+        if (!header) throw unread(lineNo, "block_scalar");
+        block = { n, content: null };
+        return;
+      }
+      if (ch === '"' || ch === "'" || ch === "[" || ch === "{") {
+        flow = { depth: 0, start: true, quote: null, quoted: false };
+        if (ch === '"' || ch === "'") flow.quote = ch; else flow.depth = 1;
+        const end = scanFlow(line, i + 1, lineNo);
+        if (end < 0) {
+          flow.threshold = lineNo > jobsStart && lineNo < jobsEnd ? 5 : 1;
+          return;
+        }
+        flow = null;
+        let j = end;
+        while (line[j] === " ") j += 1;
+        if (line[j] === ":" && (j + 1 >= line.length || line[j + 1] === " ")) { n = i; i = j + 1; continue; }
+        if (!restIsEmpty(line, j)) throw unread(lineNo, "after_value");
+        return;
+      }
+      // A plain scalar, or a plain key when `: ` follows.
+      let j = i;
+      while (j < line.length && !(line[j] === ":" && (j + 1 >= line.length || line[j + 1] === " ")) && !isComment(line, j)) j += 1;
+      if (j < line.length && line[j] === ":") { n = i; i = j + 1; continue; }
+      if (j >= line.length) plain = n;
+      return;
+    }
+  };
+  try {
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i];
+      const indent = line.length - line.trimStart().length;
+      const blank = line.trim() === "";
+      if (block) {
+        if (blank) continue;
+        if (block.content === null ? indent > block.n : indent >= block.content) { block.content ??= indent; continue; }
+        block = null;
+      }
+      if (flow) {
+        if (blank) continue;
+        if (indent < flow.threshold) return unread(i, "continuation");
+        const end = scanFlow(line, 0, i);
+        if (end < 0) continue;
+        flow = null;
+        if (!restIsEmpty(line, end)) return unread(i, "after_value");
+        continue;
+      }
+      if (blank) continue;
+      if (plain !== null) {
+        if (line.trimStart().startsWith("#")) { plain = null; continue; }
+        if (indent > plain) {
+          if (/ #/.test(line)) plain = null;
+          continue;
+        }
+        plain = null;
+      }
+      scanNode(line, 0, indent, i);
+    }
+  } catch (error) {
+    if (Array.isArray(error)) return error;
+    throw error;
+  }
+  return flow ? unread(lines.length - 1, "continuation") : [];
 }
 
 // A job's literal timeout-minutes, or null when it has none or an expression.
@@ -434,35 +1171,233 @@ export function jobTimeout(job) {
   return match && value.split("\n").slice(1).every((line) => /^\s*(#.*)?$/.test(line)) ? Number(match[1]) : null;
 }
 
-// A job counts as GitHub-hosted only when its runs-on is one literal
-// ubuntu-*, windows-* or macos-* label and it neither calls a reusable
-// workflow nor merges YAML anchors; anything else may reach a self-hosted
-// runner, so it is treated as one.
+// A job counts as GitHub-hosted with one literal ubuntu-*, windows-* or
+// macos-* label, or the exact state_change choice between two fixed hosted
+// labels below. It must neither call a reusable workflow nor merge YAML
+// anchors. Every other expression may reach a self-hosted runner.
 const HOSTED_LABEL = /^(ubuntu|windows|macos)-[A-Za-z0-9.-]+$/;
+const HOSTED_STATE_CHANGE_RUNNER = "${{ inputs.reason == 'state_change' && 'ubuntu-latest' || 'ubuntu-slim' }}";
 export function jobIsHosted(job) {
   if (job.lines.some((line) => /^ {4}uses:/.test(line) || /^\s*<<\s*:/.test(line))) return false;
+  // Task b5234943: one runs-on key in its own spelling; a second one in
+  // another case, a uses key in another case, or a job key that is not plain
+  // (tagged, anchored, quoted, explicit or a tagged merge) is not hosted.
+  const runners = job.lines.filter((line) => /^ {4}(?:runs-on|uses)\s*:/i.test(line));
+  if (runners.length !== 1 || !runners[0].startsWith("    runs-on:") ||
+    job.lines.some((line) => /^ {4}[^\sA-Za-z0-9_#-]/.test(line) || /!!merge|tag:yaml\.org,2002:merge/.test(line))) return false;
   const value = jobField(job, "runs-on");
   if (value === null) return false;
   const text = value.replace(/(^|\s)#.*$/gm, "").trim();
   if (text.includes("\n")) return false;
-  return HOSTED_LABEL.test(unquote(text));
+  return HOSTED_LABEL.test(unquote(text)) || text === HOSTED_STATE_CHANGE_RUNNER;
+}
+
+// A job's strategy as a tree, or null when it is not in the one plain block
+// form read here: mapping keys, `- ` items, and one-line values that are a
+// plain or simply quoted scalar or a flow list of simple scalars. Blank and
+// whole-line comment lines carry no value and are dropped (at any indent, as
+// in YAML). Anchors, aliases, tags, merge keys, block or multi-line scalars,
+// flow mappings, inline comments, a bare `-`, a duplicate key, uneven
+// indentation and whitespace other than spaces are not read, nor is a job
+// with a strategy key written in another case or given twice, or any job key
+// that does not start with a plain key character (quoted, tagged, anchored).
+const STRATEGY_KEY = /^([A-Za-z0-9_-]+):(?: +(.+))?$/;
+const STRATEGY_MAX_DEPTH = 32;
+const STRATEGY_PLAIN = /^(?:[^ [\]{},#&*!|>'"%@`?:-]|-[^ ])/;
+const STRATEGY_FLOW_ITEM = /^(?:(?!-$)[A-Za-z0-9_./+-]+|"[^"\\,[\]{}]*"|'[^',[\]{}]*')$/;
+function strategyValue(text) {
+  if (/^"[^"\\]*"$|^'[^']*'$/.test(text)) return { scalar: text };
+  const flow = /^\[(.*)\]$/.exec(text);
+  if (flow) {
+    const items = flow[1].split(",").map((item) => item.trim());
+    return items.every((item) => STRATEGY_FLOW_ITEM.test(item)) ? { flow: items } : null;
+  }
+  return STRATEGY_PLAIN.test(text) && !/:( |$)| #/.test(text) ? { scalar: text } : null;
+}
+function strategyTree(job) {
+  const keyLines = job.lines.filter((line) => /^ {4}(?:[^\sA-Za-z0-9_#-]|strategy\s*:)/i.test(line));
+  if (keyLines.length !== 1 || !/^ {4}strategy: *$/.test(keyLines[0]) ||
+    job.lines.some((line) => /^ *(?:- +)?<<\s*:/.test(line))) return null;
+  const rows = [];
+  for (const line of job.lines.slice(job.lines.indexOf(keyLines[0]) + 1)) {
+    if (/[^\S ]/.test(line) || HIDDEN_LINE_BREAK.test(line)) return null;
+    if (/^ *(#.*)?$/.test(line)) continue;
+    if (!line.startsWith("     ")) break;
+    // Only spaces are left as whitespace here, so trim() strips exactly those
+    // (a / +$/ replace is quadratic on a long run of spaces).
+    const text = line.trimEnd();
+    const indent = text.length - text.trimStart().length;
+    rows.push({ indent, text: text.slice(indent) });
+  }
+  let i = 0;
+  const unread = new Error("strategy not read");
+  // Task b5234943, item 8: nesting is read to a fixed depth (a strategy has a
+  // few levels), so a deep one is unread rather than a stack overflow.
+  let depth = 0;
+  const block = (indent) => {
+    if (++depth > STRATEGY_MAX_DEPTH) throw unread;
+    const node = rows[i].text.startsWith("- ") ? { seq: [] } : { map: [] };
+    const names = new Set();
+    while (i < rows.length && rows[i].indent === indent) {
+      if (node.seq) {
+        if (!rows[i].text.startsWith("- ")) throw unread;
+        const rest = rows[i].text.slice(2);
+        if (STRATEGY_KEY.test(rest)) {
+          // `- key: ...` opens a mapping whose keys sit two columns in.
+          rows[i] = { indent: indent + 2, text: rest };
+          node.seq.push(block(indent + 2));
+        } else {
+          const value = strategyValue(rest);
+          if (!value) throw unread;
+          node.seq.push(value);
+          i += 1;
+        }
+      } else {
+        const key = STRATEGY_KEY.exec(rows[i].text);
+        if (!key || names.has(key[1])) throw unread;
+        names.add(key[1]);
+        i += 1;
+        if (key[2] === undefined) {
+          if (i >= rows.length || rows[i].indent <= indent) throw unread;
+          node.map.push([key[1], block(rows[i].indent)]);
+        } else {
+          const value = strategyValue(key[2]);
+          if (!value) throw unread;
+          node.map.push([key[1], value]);
+        }
+      }
+      if (i < rows.length && rows[i].indent > indent) throw unread;
+    }
+    depth -= 1;
+    return node;
+  };
+  try {
+    if (!rows.length) return null;
+    const tree = block(rows[0].indent);
+    return i === rows.length && tree.map ? tree : null;
+  } catch (error) {
+    if (error === unread || error instanceof RangeError) return null;
+    throw error;
+  }
+}
+
+// Task b5234943, P1, 5, 6 and 7: every place a job could hold a strategy that
+// YAML reads and jobField or strategyRegion do not: each job key that is not
+// a plain key (a merge key above all) or is `strategy` in any spelling or
+// case, with the lines that belong to it as in strategyRegion, and indentless
+// `- ` items after it. workflowFormFindings refuses most of these spellings
+// at the head; the base may still hold them.
+const STRATEGY_KEY_LINE = /^ {4}(?:[^\sA-Za-z0-9_#-]|strategy\s*:)/i;
+function strategyRegions(job) {
+  const regions = [];
+  for (let start = 0; start < job.lines.length; start += 1) {
+    if (!STRATEGY_KEY_LINE.test(job.lines[start])) continue;
+    let end = start + 1;
+    while (end < job.lines.length && (/^\s*(#.*)?$/.test(job.lines[end]) || job.lines[end].startsWith("     ") ||
+      /^ {4}-(?: |$)/.test(job.lines[end]))) end += 1;
+    while (end > start + 1 && /^\s*(#.*)?$/.test(job.lines[end - 1])) end -= 1;
+    regions.push(job.lines.slice(start, end).join("\n"));
+  }
+  return regions.join("\n\u0000\n");
+}
+
+// Item 5: an alias in a strategy region names a node written elsewhere in the
+// file, so equal text does not mean an equal strategy. Any `*name` that may be
+// an alias (outside whole-line comments) counts.
+function strategyHasAlias(regions) {
+  return regions.split("\n").some((line) => !/^\s*#/.test(line) && /(?:^|[\s[{,:])\*[^\s,[\]{}]/.test(line));
+}
+
+// The lines of a job's strategy as YAML reads them, or null without one.
+// Bootstrap review 11af4710, finding 1: jobField ends the field at the first
+// comment line indented four spaces or less, but YAML ignores the indentation
+// of comments, so entries after such a line still belong to the strategy. The
+// region runs from the strategy key to the first other line indented less
+// than five spaces, comment and blank lines inside it included; trailing ones
+// carry nothing and are left out.
+function strategyRegion(job) {
+  const start = job.lines.findIndex((line) => line.startsWith("    strategy:"));
+  if (start < 0) return null;
+  let end = start + 1;
+  while (end < job.lines.length && (/^\s*(#.*)?$/.test(job.lines[end]) || job.lines[end].startsWith("     "))) end += 1;
+  while (end > start + 1 && /^\s*(#.*)?$/.test(job.lines[end - 1])) end -= 1;
+  return job.lines.slice(start, end).join("\n");
+}
+
+// Owner Decision 586181ec: true only when the head job's strategy is the base
+// job's with entries removed and nothing else changed. Entries may go from
+// matrix.include, or from a matrix axis list when the matrix has no include:
+// a removed axis value could turn an include entry that extended its
+// combinations into new combinations of its own. Each changed list keeps at
+// least one entry and the rest in their order (an include entry may overwrite
+// values an earlier one added, so a reorder is a change). Keys, their order,
+// every other value, exclude, fail-fast and max-parallel stay as they are. A
+// change of comments or blank lines alone removes nothing and stays a change.
+function strategyShrinks(job, old) {
+  const head = strategyTree(job);
+  const base = strategyTree(old);
+  if (!head || !base) return false;
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const keys = (node) => node.map.map(([key]) => key);
+  if (!same(keys(head), keys(base))) return false;
+  let removed = 0;
+  for (const [i, [key, was]] of base.map.entries()) {
+    const now = head.map[i][1];
+    if (same(was, now)) continue;
+    if (key !== "matrix" || !was.map || !now.map || !same(keys(was), keys(now))) return false;
+    // `Include` or `EXCLUDE` would be an axis to GitHub; refuse rather than guess.
+    if (keys(was).some((name) => /^(?:in|ex)clude$/i.test(name) && name !== name.toLowerCase())) return false;
+    const hasInclude = keys(was).includes("include");
+    for (const [j, [list, entries]] of was.map.entries()) {
+      const kept = now.map[j][1];
+      if (same(entries, kept)) continue;
+      if (list === "exclude" || (list !== "include" && hasInclude)) return false;
+      const kind = entries.seq ? "seq" : entries.flow ? "flow" : null;
+      const from = kind && entries[kind];
+      const to = kind && kept[kind];
+      if (!to || to.length < 1 || to.length >= from.length) return false;
+      // The kept entries, in their order, are a subsequence of the base's.
+      // Each entry is serialized once, so a large one is not compared again and again.
+      const fromText = from.map((entry) => JSON.stringify(entry));
+      let k = 0;
+      for (const entry of to.map((item) => JSON.stringify(item))) {
+        while (k < fromText.length && fromText[k] !== entry) k += 1;
+        if (k === fromText.length) return false;
+        k += 1;
+      }
+      removed += from.length - to.length;
+    }
+  }
+  return removed > 0;
 }
 
 // Findings for one workflow at the PR head; baseText is its base-branch
 // version, or null when the PR adds it. Existing ungated workflows (the
 // short checks of Owner Decision 75abfe80) stay ungated.
-export function gateFindings(headText, baseText) {
+export function gateFindings(headText, baseText, { registeredPublisherTransition = false, registeredPlacementTransition = false, registeredBootstrapOrdinaryTransition = false, registeredActorTransition = false } = {}) {
   const form = workflowFormFindings(headText);
   if (form.length) return form;
+  if(registeredActorTransition===true&&actorSourceTransition(ACTOR_WORKFLOW,headText).passed)return [];
+  // 丁′ (PLAN-cicd-endstate-v3-20261130 1.4, 2.2): a workflow that only a push to main or to the train's staging branch
+  // starts never runs a PR head, so it needs no admission gate. 丁′ 豁免对新增、有门、无门三种 base 一律适用：main is
+  // merged code, and the runner hook admits S on the train login and every member's admission. Any other trigger or
+  // branch keeps the gate (or, for an existing ungated workflow, its short checks).
+  if (triggersArePushToTrustedBranches(workflowTriggers(headText))) return [];
   const jobs = workflowJobs(headText);
   const selfHosted = jobs.some((job) => !jobIsHosted(job));
-  const required = baseText === null ? selfHosted : workflowIsGated(baseText);
+  const required = baseText === null ? selfHosted : workflowIsGated(baseText) ||
+    ((registeredPublisherTransition === true || registeredPlacementTransition === true || registeredBootstrapOrdinaryTransition === true) && workflowIsGated(headText));
   if (!required) {
     // An existing ungated workflow (a short check) may not grow a job that can
     // reach a self-hosted runner: no new one, no hosted job moved to a
     // self-hosted runner, and (re-review 3, N-R5) no self-hosted job that
     // drops or raises its timeout-minutes.
     if (baseText === null) return [];
+    // Task b5234943, P3: a base the line reader does not follow (a flow or
+    // quoted value running over lines indented four spaces or less, say) may
+    // hold a strategy it does not see, so no self-hosted strategy counts as
+    // unchanged against it.
+    const baseUnread = workflowFormFindings(baseText).length > 0;
     const before = new Map(workflowJobs(baseText).map((job) => [job.name, job]));
     const findings = [];
     for (const job of jobs) {
@@ -475,8 +1410,19 @@ export function gateFindings(headText, baseText) {
         const now = jobTimeout(job);
         if (now === null || (was !== null && now > was)) findings.push(`self_hosted_timeout_raised_ungated:${job.name}`);
         // Re-review 4, m3: a new or changed strategy (a matrix) multiplies the
-        // job; one admitted head would buy many self-hosted runs.
-        if ((jobField(job, "strategy") ?? "").trim() !== (jobField(old, "strategy") ?? "").trim()) {
+        // job; one admitted head would buy many self-hosted runs. Owner
+        // Decision 586181ec: a strategy that only loses matrix entries runs the
+        // job fewer times and passes (strategyShrinks). A change counts in
+        // jobField's view or in the whole region (strategyRegion).
+        // Task b5234943: also every other spelling of a strategy key and every
+        // merge key (strategyRegions), a strategy that names an alias, and any
+        // strategy against a base not read with certainty.
+        const regions = strategyRegions(job);
+        // Review of b5234943 (M1): a base not read with certainty, or a strategy naming an alias, is never
+        // excused as a shrink: the line reader may have seen a matrix the base never had.
+        if (baseUnread || strategyHasAlias(regions) ||
+          (((jobField(job, "strategy") ?? "").trim() !== (jobField(old, "strategy") ?? "").trim() ||
+          strategyRegion(job) !== strategyRegion(old) || regions !== strategyRegions(old)) && !strategyShrinks(job, old))) {
           findings.push(`self_hosted_strategy_changed_ungated:${job.name}`);
         }
       }
@@ -503,6 +1449,70 @@ async function fileAt(fetchImpl, env, repository, path, ref) {
   return Buffer.from(body.content, "base64").toString("utf8");
 }
 
+// The one generated-file list, as bytes of the accepted gate's own checkout
+// (the default branch), never PR input. Native reads exactly these bytes.
+const MECHANICAL_POLICY_FILE = new URL('../../config/clued-mechanical-files.json', import.meta.url);
+export const readMechanicalPolicyText = () => fs.readFileSync(MECHANICAL_POLICY_FILE, 'utf8');
+
+// What CI admission publishes to Native: the list and the trusted main commit it
+// belongs to. Without that commit (no Git checkout) nothing is published and
+// Native keeps the list it has.
+export function trustedMechanicalPolicy({ text = readMechanicalPolicyText(), git = args => spawnSync('git', args,
+  { cwd: path.resolve(path.dirname(fileURLToPath(MECHANICAL_POLICY_FILE)), '..'), encoding: 'utf8' }) } = {}) {
+  parseMechanicalPolicy(text);
+  const head = git(['log', '-1', '--format=%H %cI', 'HEAD']);
+  const match = head.status === 0 && /^([0-9a-f]{40}) (\S+)\s*$/.exec(head.stdout ?? '');
+  if (!match) return null;
+  return { text, sha256: createHash('sha256').update(text, 'utf8').digest('hex'), base_sha: match[1], base_committed_at: match[2] };
+}
+
+export async function mechanicalProofForPull(fetchImpl, env, repository, pr, paths) {
+  const policy = parseMechanicalPolicy(readMechanicalPolicyText());
+  if (repository.toLowerCase() !== policy.repository) return [];
+  const trees = new Map(), entries = new Map(), blobs = new Map();
+  const sha = value => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value);
+  const treeAt = ref => {
+    if (!sha(ref)) return Promise.resolve(null);
+    if (!trees.has(ref)) trees.set(ref, githubJson(fetchImpl, env, `/repos/${repository}/git/trees/${ref}`));
+    return trees.get(ref);
+  };
+  const readFileEntryAt = (file, ref) => {
+    const key = `${ref}:${file}`;
+    if (!entries.has(key)) entries.set(key, (async () => {
+      const parts = file.split('/');
+      if (!parts.length || parts.some(p => !p || p === '.' || p === '..')) return null;
+      let current = ref;
+      for (let i = 0; i < parts.length; i += 1) {
+        const tree = await treeAt(current);
+        if (!tree || tree.truncated !== false || !Array.isArray(tree.tree)) return null;
+        const matches = tree.tree.filter(entry => entry.path === parts[i]);
+        if (matches.length !== 1 || !sha(matches[0].sha)) return null;
+        const entry = matches[0];
+        if (i === parts.length - 1) return entry;
+        if (entry.type !== 'tree' || entry.mode !== '040000') return null;
+        current = entry.sha;
+      }
+      return null;
+    })());
+    return entries.get(key);
+  };
+  return computeMechanicalPathsProven({ policy, changedPaths: paths,
+    baseSha: pr.base.sha, headSha: pr.head.sha,
+    readFileEntryAt,
+    readFileAt: async (file, ref) => {
+      const entry = await readFileEntryAt(file, ref);
+      if (!entry || entry.type !== 'blob' || !['100644', '100755'].includes(entry.mode)) return null;
+      if (!blobs.has(entry.sha)) blobs.set(entry.sha, githubJson(fetchImpl, env, `/repos/${repository}/git/blobs/${entry.sha}`));
+      const body = await blobs.get(entry.sha);
+      if (!body || body.encoding !== 'base64' || typeof body.content !== 'string' || body.content.length > 3 * 2 ** 20) return null;
+      const encoded = body.content.replace(/\s/g, '');
+      const bytes = Buffer.from(encoded, 'base64');
+      const text = bytes.toString('utf8');
+      if (bytes.length > 2 ** 21 || bytes.toString('base64') !== encoded || !Buffer.from(text, 'utf8').equals(bytes)) return null;
+      return text;
+    } });
+}
+
 // The base version a changed workflow is compared with. Re-review 7, MAJOR-2:
 // a file renamed into .github/workflows/ from anywhere else, or copied, is a
 // new workflow; only a rename between two workflow files keeps its base.
@@ -514,7 +1524,10 @@ export function workflowBasePath(file) {
 
 // Workflow findings of a pull request: `gate` are refused outright (the gate
 // guard above), `owner` need an Owner Grant on the head commit (ownerReviewFindings).
-export async function workflowFindings(fetchImpl, env, repository, files, headSha, baseSha) {
+// Framework revision 15 (Decision 7bfed3c9): a control workflow has no byte
+// registry here; it is a protected path, and the Owner Grant on the exact head
+// covers its bytes, so it is judged like any other workflow.
+async function collectWorkflowFindings(fetchImpl, env, repository, files, headSha, baseSha) {
   const gate = [];
   const owner = [];
   for (const file of files) {
@@ -523,7 +1536,32 @@ export async function workflowFindings(fetchImpl, env, repository, files, headSh
     if (head === null) throw new Error(`${file.filename} is missing at ${headSha}.`);
     const basePath = workflowBasePath(file);
     const base = basePath === null ? null : await fileAt(fetchImpl, env, repository, basePath, baseSha);
-    for (const finding of gateFindings(head, base)) gate.push(`workflow_gate:${file.filename}:${finding}`);
+    if(Object.hasOwn(PUBLISHER_PR_QUALIFICATION_FILES,file.filename)&&
+      (!['added','modified'].includes(file.status)||
+        file.status==='modified'&&basePath!==file.filename||
+        !registeredPublisherPrQualificationTransition(trustedPublisherPrQualificationProfiles(),file.filename,head,base,{repository}).passed)) {
+      gate.push(`workflow_gate:${file.filename}:publisher_PR_qualification_Source_not_registered`);
+    }
+    const actorKnown=file.filename===ACTOR_WORKFLOW||file.previous_filename===ACTOR_WORKFLOW;
+    const actorSource=actorKnown&&file.filename===ACTOR_WORKFLOW&&['added','modified'].includes(file.status)&&
+      (file.status==='added'||basePath===file.filename)?actorSourceTransition(file.filename,head):null;
+    if(actorKnown&&!actorSource?.passed)gate.push(`workflow_gate:${file.filename}:actor_Source_FullRoles_not_registered`);
+    const registeredPublisherTransition = file.filename === PRODUCTION_PUBLISHER_WORKFLOW &&
+      registeredPublisherGatedSuccessor(file, head, base, trustedPublisherProfiles());
+    const placement=(file.filename===PLACEMENT_WORKFLOW || file.previous_filename===PLACEMENT_WORKFLOW) &&
+      (workflowIsGated(head) || base!==null && workflowIsGated(base));
+    const placementSource=placement?registeredPlacementSuccessor({file,headText:head,baseText:base,
+      ...trustedPlacementCatalogues()}):null;
+    if(placement && !placementSource.passed)gate.push(`workflow_gate:${file.filename}:placement_Source_not_registered`);
+    const ordinaryKnown=bootstrapOrdinaryKnownFile(file.filename)||bootstrapOrdinaryKnownFile(file.previous_filename);
+    const ordinaryRequired=ordinaryKnown&&(workflowIsGated(head)||base!==null&&workflowIsGated(base));
+    const ordinarySource=ordinaryRequired?registeredBootstrapOrdinarySuccessor({file,headText:head,baseText:base,...trustedPlacementCatalogues()}):null;
+    if(ordinaryRequired&&!ordinarySource.passed)gate.push(`workflow_gate:${file.filename}:bootstrap_ordinary_Source_not_registered`);
+    for (const finding of gateFindings(head, base, { registeredActorTransition:actorSource?.passed===true, registeredPublisherTransition,
+      registeredPlacementTransition:placementSource?.registeredPlacementTransition===true,
+      registeredBootstrapOrdinaryTransition:ordinarySource?.registeredBootstrapOrdinaryTransition===true })) {
+      gate.push(`workflow_gate:${file.filename}:${finding}`);
+    }
     for (const finding of ownerReviewFindings(head, base)) owner.push(`${file.filename}:${finding}`);
   }
   // A workflow the pull request deletes or renames away may be the one that
@@ -537,8 +1575,35 @@ export async function workflowFindings(fetchImpl, env, repository, files, headSh
   return { gate, owner };
 }
 
+export async function workflowFindings(fetchImpl, env, repository, files, headSha, baseSha) {
+  return collectWorkflowFindings(fetchImpl, env, repository, files, headSha, baseSha);
+}
+
 export async function workflowGateFindings(fetchImpl, env, repository, files, headSha, baseSha) {
   return (await workflowFindings(fetchImpl, env, repository, files, headSha, baseSha)).gate;
+}
+
+// Merge Admission v0.1 §3.3, review MAJOR-1: a broken policy file on the
+// default branch judges every pull request as frozen. A pull request that
+// changes the file is refused outright, as the workflow guard refuses a
+// workflow, when its head's file would not load or when it removes the file.
+// The head's file is checked with the default branch's loadPolicy, so a new
+// schema is a two-step change: first a loader that accepts it, then the file.
+export async function policyFileFindings(fetchImpl, env, repository, files, headSha) {
+  const findings = [];
+  for (const file of files) {
+    if (file.filename !== POLICY_PATH && file.previous_filename !== POLICY_PATH) continue;
+    // A copy of the file elsewhere leaves it as it is.
+    if (file.status === "copied" && file.filename !== POLICY_PATH) continue;
+    if (file.status === "removed" || file.filename !== POLICY_PATH) {
+      findings.push(`policy_file_removed:${POLICY_PATH}`);
+      continue;
+    }
+    const text = await fileAt(fetchImpl, env, repository, POLICY_PATH, headSha);
+    const { errors } = text === null ? { errors: ["missing at the head"] } : loadPolicy(text);
+    if (errors.length) findings.push(`policy_file_invalid:${errors[0]}${errors.length > 1 ? ` (and ${errors.length - 1} more)` : ""}`);
+  }
+  return findings;
 }
 
 // ---------------------------------------------------------------------------
@@ -551,8 +1616,8 @@ export async function workflowGateFindings(fetchImpl, env, repository, files, he
 // schedule. A pull request that changes any PROTECTED_PATHS entry is admitted
 // only with an Owner Grant of repo.protected_change on its exact head commit
 // (OwnerCredential §6.3), asked of Clued's admission door with the admission
-// Binding. Enforced when CLUED_OWNER_REVIEW_ENFORCE=true (the Owner's switch,
-// set once migration 20261005120000 is applied); until then it is reported.
+// Binding. Always enforced (until Merge Admission step 6 the Owner's switch
+// CLUED_OWNER_REVIEW_ENFORCE could reduce it to a notice).
 // Re-review 8, MAJOR-1/2: the decision is by path only. Reading a workflow's
 // environments, secrets and triggers line by line missed YAML escapes,
 // explicit keys and aliases, and the admission job's own tests ran with its
@@ -565,37 +1630,14 @@ export async function workflowGateFindings(fetchImpl, env, repository, files, he
 
 export const OWNER_REVIEW_ACTION = "repo.protected_change";
 export const OWNER_REVIEW_RPC = "clued_owner_grant_admission_door_v1";
-export const PROTECTED_PATHS = [
-  // Every workflow, and what the jobs holding secrets run: the CI and release
-  // scripts (including the admission job's own self-tests), the runner check,
-  // the release scripts and the dependencies they load, the Worker deploy
-  // configuration, and where admission asks Clued.
-  ".github/**",
-  "scripts/ci/**",
-  "scripts/runner/**",
-  "apps/clued-cloud/scripts/**",
-  "apps/clued-cloud/package.json",
-  "apps/clued-cloud/package-lock.json",
-  "apps/clued-cloud/wrangler*.jsonc",
-  PUBLIC_CONFIG_SOURCE,
-  // Re-review 9, MINOR-2: checkout attributes can re-encode or filter what
-  // every later job runs (working-tree-encoding, filters), and submodules
-  // bring in code from elsewhere.
-  ".gitattributes",
-  "**/.gitattributes",
-  ".gitmodules",
-  // Re-review 11, NIT: npm configuration decides where the dependencies
-  // that run with production credentials come from.
-  ".npmrc",
-  "**/.npmrc",
-];
+// The protected paths: the merge admission policy's CORE_PROTECTED_PATHS
+// (merge-admission-policy.mjs) and the policy file itself. The policy can add
+// more (effectiveProtectedPaths), never remove any; the name stays for the
+// references to it.
+export const PROTECTED_PATHS = Object.freeze(effectiveProtectedPaths(null));
 
-export function ownerReviewEnforced(env) {
-  return /^(1|true|on|enabled)$/i.test((env.CLUED_OWNER_REVIEW_ENFORCE ?? "").trim());
-}
-
-export function protectedPathFindings(paths) {
-  const patterns = PROTECTED_PATHS.map((pattern) => [pattern, globToRegExp(pattern)]);
+export function protectedPathFindings(paths, protectedPaths = effectiveProtectedPaths(null)) {
+  const patterns = protectedPaths.map((pattern) => [pattern, globToRegExp(pattern)]);
   const findings = [];
   for (const changed of paths) {
     const hit = patterns.find(([, regex]) => regex.test(changed));
@@ -655,6 +1697,19 @@ export function workflowTriggers(text) {
   return block.join("\n");
 }
 
+const TRUSTED_PUSH_BRANCHES = new Set(["main", "clued-train/staging", "clued-train/staging-hosted"]);
+// 丁′ (Decision 3ba39ac0): the trigger block is exactly a push to main and/or the train's staging refs (clued-train/staging,
+// and clued-train/staging-hosted, where the train beat pushes S when no node runner is online: PLAN-s6v3-ding-followup-20261130
+// 第 2 条); such a workflow never runs on a pull request. Any other spelling reads as "not only these pushes".
+export const workflowRunsOnlyOnTrustedPushes = (text) => triggersArePushToTrustedBranches(workflowTriggers(text));
+function triggersArePushToTrustedBranches(triggers) {
+  const lines = triggers.split("\n");
+  if (lines.length !== 3 || lines[0] !== "on:" || lines[1] !== "  push:") return false;
+  const list = /^    branches: \[([a-z0-9/_-]+(?:, [a-z0-9/_-]+)*)\]$/.exec(lines[2]);
+  const branches = list ? list[1].split(", ") : [];
+  return branches.length > 0 && new Set(branches).size === branches.length && branches.every((branch) => TRUSTED_PUSH_BRANCHES.has(branch));
+}
+
 const PR_ONLY_TRIGGERS = /^(on|true)\s*:\s*(\[\s*)?(pull_request|workflow_dispatch)(\s*,\s*(pull_request|workflow_dispatch))*(\s*\])?\s*$/;
 function triggersArePrOnly(triggers) {
   const [first, ...rest] = triggers.split("\n");
@@ -682,30 +1737,14 @@ export function ownerReviewFindings(headText, baseText) {
   return findings;
 }
 
-export async function ownerReviewDoor(fetchImpl, env, repository, headSha, workspace, note) {
-  const { url: base, key } = resolvePublicSupabaseConfig(env, workspace);
+// Task 2b2359da: the door can exceed the anon role's 3 s statement timeout (500, code 57014) on a fresh database connection.
+// A cancelled call rolls back as a whole and the door is idempotent (it reuses the pending request and replays a grant use),
+// so a passing fault is retried like every call of CLUED_RETRY_CALLS (Task 6c49037d: 57014 is a 500, in the set).
+export async function ownerReviewDoor(fetchImpl, env, repository, headSha, workspace, note, { sleep = sleepMs } = {}) {
   const resource = `repo:${repository}/${headSha}`;
-  const response = await fetchImpl(`${base}/rest/v1/rpc/${OWNER_REVIEW_RPC}`, {
-    method: "POST",
-    headers: {
-      apikey: key,
-      authorization: `Bearer ${key}`,
-      "content-type": "application/json",
-      accept: "application/json",
-      "user-agent": "clued-work-admission",
-    },
-    body: JSON.stringify({ p_token_hash: sha256Hex(env.CLUED_CONTEXT_READ_TOKEN),
-      p_input: { action: OWNER_REVIEW_ACTION, resources: [resource], ...(note ? { note } : {}) } }),
-  });
-  let text = "";
-  let body = null;
-  try {
-    text = await response.text();
-    body = text ? JSON.parse(text) : null;
-  } catch {
-    body = null;
-  }
-  const detail = describe(response.status, body, text, response.headers);
+  const response = await cluedRpc(fetchImpl, env, workspace, OWNER_REVIEW_RPC,
+    { action: OWNER_REVIEW_ACTION, resources: [resource], ...(note ? { note } : {}) }, { sleep });
+  const { body, detail } = response;
   if (response.status === 404 && body && body.code === "PGRST202") return { kind: "rpc_unavailable", detail, resource };
   // Re-review 9, MINOR-4: a server or gateway error says nothing about the
   // pull request; the hourly re-verification must not turn a check red for it.
@@ -716,7 +1755,7 @@ export async function ownerReviewDoor(fetchImpl, env, repository, headSha, works
     ? (env.CLUED_CONFIRM_ORIGIN ?? DEFAULT_CONFIRM_ORIGIN).replace(/\/$/, "") + request.confirm_path : null;
   return { kind: body.admitted === true ? "granted" : "pending", resource, grant: body.grant ?? null, confirm_url: confirmUrl };
 }
-const DEFAULT_CONFIRM_ORIGIN = "https://clued.pixelgrav.com";
+const DEFAULT_CONFIRM_ORIGIN = "https://kooyumi.pixelgrav.com";
 
 // ---------------------------------------------------------------------------
 // Clued database RPC (PostgREST, publishable key, Binding token hash).
@@ -747,27 +1786,8 @@ function describe(status, body, text, headers) {
 //   { kind: "refused", detail }           the database refused the Binding or input
 // and throws on transport failures or unexpected answers.
 export async function verifyClaim(fetchImpl, env, args, workspace) {
-  const { url: base, key } = resolvePublicSupabaseConfig(env, workspace);
-  const response = await fetchImpl(`${base}/rest/v1/rpc/${VERIFY_RPC}`, {
-    method: "POST",
-    headers: {
-      apikey: key,
-      authorization: `Bearer ${key}`,
-      "content-type": "application/json",
-      accept: "application/json",
-      "user-agent": "clued-work-admission",
-    },
-    body: JSON.stringify({ p_token_hash: sha256Hex(env.CLUED_CONTEXT_READ_TOKEN), p_input: args }),
-  });
-  let text = "";
-  let body = null;
-  try {
-    text = await response.text();
-    body = text ? JSON.parse(text) : null;
-  } catch {
-    body = null;
-  }
-  const detail = describe(response.status, body, text, response.headers);
+  const response = await cluedRpc(fetchImpl, env, workspace, VERIFY_RPC, args);
+  const { body, detail } = response;
   if (response.status === 404 && body && body.code === "PGRST202") return { kind: "rpc_unavailable", detail };
   if (response.status === 401 || response.status === 403 || (response.status === 400 && body && typeof body.code === "string")) {
     return { kind: "refused", detail };
@@ -783,11 +1803,13 @@ export async function verifyClaim(fetchImpl, env, args, workspace) {
 // ---------------------------------------------------------------------------
 // Evaluation.
 
-function emptyOutcome(eventName, enforced) {
+// enforced is always true since Merge Admission step 6; it stays in the
+// outcome for the `enforced` output of the registered admission-gate job.
+function emptyOutcome(eventName) {
   return {
-    mode: null, event: eventName, admitted: false, enforced, verdict: null, reasons: [], notices: [],
-    claim_id: null, scope: null, head_sha: null, base_sha: null, pr_ref: null, changed_paths: [],
-    applicable_workflows: [], error: null,
+    mode: null, event: eventName, admitted: false, enforced: true, verdict: null, reasons: [], notices: [],
+    claim_id: null, scope: null, task_id: null, claim_binding: null, head_sha: null, base_sha: null, pr_ref: null, changed_paths: [],
+    applicable_workflows: [], error: null, admission_mode: null,
   };
 }
 
@@ -815,32 +1837,30 @@ async function summarizeWorkflows(fetchImpl, env, repository, headSha, changedPa
 }
 
 // Re-review 7, MAJOR-3: a pull request with owner-review findings needs an
-// Owner Grant on its head commit. Enforced, anything short of a grant rejects
-// it. Re-review 9, NIT: until the Owner turns enforcement on, the door is not
-// asked at all (it would open an Owner request for every such head); the
-// summary only says that the Owner would be asked.
+// Owner Grant on its head commit; anything short of a grant rejects it.
 // Path names come from the pull request: only plain characters reach the
 // summary, the Owner's note and the check (re-review 10 MINOR-1, re-review 11 NIT).
 export function plainFinding(finding) {
   return String(finding).replace(/[^A-Za-z0-9._/*:() -]/g, "?").slice(0, 160);
 }
 
-async function ownerReview(fetchImpl, env, repository, pr, workspace, findings, outcome, tipCompare) {
+// Merge Admission v0.1: asked whenever the rules say owner_grant: required. In
+// frozen a pull request outside the protected layer is asked too (frozenLayer
+// names its layer in the Owner's note), and no approval is carried over
+// (carryOver false), so every head needs its own grant.
+async function ownerReview(fetchImpl, env, repository, pr, workspace, findings, outcome, tipCompare,
+  { protectedPaths, carryOver = true, frozenLayer = null } = {}) {
   const baseTip = tipCompare ? tipCompare.tip : null;
-  const enforced = ownerReviewEnforced(env);
   const headSha = pr.head.sha;
   const summary = findings.slice(0, 10).map(plainFinding).join(", ") + (findings.length > 10 ? `, and ${findings.length - 10} more` : "");
-  if (!enforced) {
-    outcome.owner_review = { enforced, kind: "not_asked", resource: `repo:${repository}/${headSha}`, confirm_url: null, grant_id: null };
-    outcome.notices.push(`not enforced (CLUED_OWNER_REVIEW_ENFORCE is not set): an Owner Grant on ${headSha} would be needed (${summary})`);
-    return;
-  }
   // Owner Decision a0d93cd0: the base branch merged into an approved head.
   let source = null;
-  try {
-    source = await carriedApprovalSource(fetchImpl, env, repository, headSha, tipCompare);
-  } catch (error) {
-    outcome.notices.push(`owner_review_carry_over_unavailable: ${error instanceof Error ? error.message : String(error)}`);
+  if (carryOver) {
+    try {
+      source = await carriedApprovalSource(fetchImpl, env, repository, headSha, tipCompare, protectedPaths);
+    } catch (error) {
+      outcome.notices.push(`owner_review_carry_over_unavailable: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
   if (source) {
     const carryNote = `${outcome.pr_ref ?? repository} @ ${source.slice(0, 12)}: earlier head of this pull request; its approval would carry over to ${headSha.slice(0, 12)}, which only merged ${pr.base.ref} into it`.slice(0, 2000);
@@ -851,7 +1871,7 @@ async function ownerReview(fetchImpl, env, repository, pr, workspace, findings, 
       carried = { kind: "transient", detail: error instanceof Error ? error.message : String(error) };
     }
     if (carried.kind === "granted" || carried.kind === "transient") {
-      outcome.owner_review = { enforced, kind: carried.kind, resource: carried.resource ?? null, confirm_url: null,
+      outcome.owner_review = { kind: carried.kind, resource: carried.resource ?? null, confirm_url: null,
         grant_id: carried.grant && carried.grant.grant_id ? carried.grant.grant_id : null, carried_from: source };
       if (carried.kind === "granted") {
         outcome.notices.push(`owner_review_carried:${outcome.owner_review.grant_id} from ${source} (${summary})`);
@@ -874,14 +1894,16 @@ async function ownerReview(fetchImpl, env, repository, pr, workspace, findings, 
     .map((finding) => finding.replace(/^protected_path:/, "").replace(/[^A-Za-z0-9._/*-]/g, "?").slice(0, 120)).join(", ");
   // Re-review 11, NIT: compared with the tip the pull request must contain.
   const compare = `https://github.com/${repository}/compare/${baseTip ?? pr.base.sha}...${headSha}`;
-  const note = `${outcome.pr_ref ?? repository} @ ${headSha.slice(0, 12)}: ${findings.length} protected path(s) changed, see ${compare} (${listed}${findings.length > 10 ? `, and ${findings.length - 10} more` : ""})`.slice(0, 2000);
+  const note = (frozenLayer
+    ? `${outcome.pr_ref ?? repository} @ ${headSha.slice(0, 12)}: merge admission is frozen, so this ${frozenLayer}-layer change of ${outcome.changed_paths.length} path(s) needs an Owner Grant too, see ${compare}`
+    : `${outcome.pr_ref ?? repository} @ ${headSha.slice(0, 12)}: ${findings.length} protected path(s) changed, see ${compare} (${listed}${findings.length > 10 ? `, and ${findings.length - 10} more` : ""})`).slice(0, 2000);
   let door;
   try {
     door = await ownerReviewDoor(fetchImpl, env, repository, headSha, workspace, note);
   } catch (error) {
     door = { kind: "transient", detail: error instanceof Error ? error.message : String(error) };
   }
-  outcome.owner_review = { enforced, kind: door.kind, resource: door.resource ?? null, confirm_url: door.confirm_url ?? null,
+  outcome.owner_review = { kind: door.kind, resource: door.resource ?? null, confirm_url: door.confirm_url ?? null,
     grant_id: door.grant && door.grant.grant_id ? door.grant.grant_id : null };
   if (door.kind === "granted") {
     outcome.notices.push(`owner_review_granted:${outcome.owner_review.grant_id} (${summary})`);
@@ -927,6 +1949,118 @@ export async function baseTipCompare(fetchImpl, env, repository, pr) {
   };
 }
 
+// The train front brought up to date with main (Owner Decisions 9e2511fe item 3
+// and 78a3052f item 2; resident DESIGN §80; migration 20261116090000). One fact
+// links the two halves: the clued-admission App's check kooyumi-main-merge on
+// the new head, which scripts/ci/clued-train-bring-up.mjs posts only after
+// its own update-branch of the PR (expected head = the authorized head) made a
+// GitHub merge commit whose parents are exactly [authorized head, main]. Nobody
+// else holds that App's key (clued-admission environment, main only). Kept in
+// this file: a new imported file would widen the pinned Source closure.
+export const MAIN_MERGE_CHECK = "kooyumi-main-merge";
+export function mainMergeExternalId({ pr, from, main }) {
+  if (!Number.isSafeInteger(pr) || pr < 1 || !/^[0-9a-f]{40}$/.test(from ?? "") || !/^[0-9a-f]{40}$/.test(main ?? ""))
+    throw new Error("main merge attestation subject invalid");
+  return `main-merge:1:${pr}:${from}:${main}`;
+}
+export function parseMainMergeExternalId(value) {
+  const m = /^main-merge:1:([1-9][0-9]{0,9}):([0-9a-f]{40}):([0-9a-f]{40})$/.exec(String(value ?? ""));
+  return m ? { pr: Number(m[1]), from: m[2], main: m[3] } : null;
+}
+
+// The authorized head this head only merged main into, { from, main }, or null
+// whenever anything is missing or different (the holder's own authorize_head is
+// then needed, as before): the newest successful kooyumi-main-merge check of
+// the clued-admission App on this head names this PR, the head's parents are
+// exactly [from, main], and main (tip) still contains main.
+export async function mainMergeSource(fetchImpl, env, repository, prNumber, headSha, tip, { proof = false } = {}) {
+  if (!/^[0-9a-f]{40}$/.test(headSha ?? "") || !/^[0-9a-f]{40}$/.test(tip ?? "")) return null;
+  const listed = await githubJson(fetchImpl, env, `/repos/${repository}/commits/${headSha}/check-runs?check_name=${MAIN_MERGE_CHECK}&filter=all`);
+  const attested = (Array.isArray(listed?.check_runs) ? listed.check_runs : [])
+    .filter((c) => c?.name === MAIN_MERGE_CHECK && c.head_sha === headSha && Number(c.app?.id) === ADMISSION_APP_ID
+      && c.status === "completed" && c.conclusion === "success")
+    .sort((a, b) => Number(b.id) - Number(a.id))
+    .map((c) => ({ ...parseMainMergeExternalId(c.external_id), checkRunId: Number(c.id) }))
+    .find((a) => a.pr === prNumber);
+  if (!attested) return null;
+  const commit = await githubJson(fetchImpl, env, `/repos/${repository}/commits/${headSha}`);
+  const parents = Array.isArray(commit?.parents) ? commit.parents.map((p) => p?.sha) : [];
+  if (commit?.sha !== headSha || parents.length !== 2 || parents[0] !== attested.from || parents[1] !== attested.main) return null;
+  let compare = 'identical';
+  if (attested.main !== tip) {
+    const onMain = await githubJson(fetchImpl, env, `/repos/${repository}/compare/${attested.main}...${tip}`);
+    if (onMain?.status !== "ahead" && onMain?.status !== "identical") return null;
+    if (proof && (onMain.status !== 'ahead' || onMain.base_commit?.sha !== attested.main
+      || onMain.merge_base_commit?.sha !== attested.main || onMain.behind_by !== 0
+      || !Number.isSafeInteger(onMain.ahead_by) || onMain.ahead_by < 1)) return null;
+    compare = onMain.status;
+  }
+  const { checkRunId, ...source } = attested;
+  if (!proof) return source;
+  return Number.isSafeInteger(checkRunId) && checkRunId > 0
+    ? { ...source, checkRunId, headSha, tip, compare, parents } : null;
+}
+
+// For a head the PR's claim has not authorized: when it only merged main into
+// an authorized head, Native carries that authorization (carry_main_merge; the
+// on-duty issuer only). Returns the source or null; never throws (an
+// unavailable read or refusal leaves the head unauthorized, as before).
+//
+// Task 30643342 (#1220): main can move again before the node on duty ever
+// admits a merge commit, so the newest attestation names a merge commit that
+// has no authorization row of its own. The admission therefore follows the
+// attested merges back from the head (mainMergeSource for every hop, checked
+// exactly as for one) at most MAIN_MERGE_CHAIN_DEPTH hops; the first hop that
+// is unreadable or does not qualify ends the chain there. It then asks Native
+// for each hop, the oldest first, with the same one-hop carry: Native still
+// trusts one hop at a time, only from a head this claim authorized (a hop
+// already carried answers replayed). An unauthorized source does not stop
+// later hops: a middle head the holder authorized directly can still carry
+// onwards. Any other refusal stops the chain.
+export const MAIN_MERGE_CHAIN_DEPTH = 8;
+
+async function carryMainMerge(fetchImpl, env, workspace, pr, binding, tip, outcome) {
+  const notCarried = (why) => outcome.notices.push(`main_merge_not_carried: ${plainFinding(why)}`);
+  const message = (error) => error instanceof Error ? error.message : String(error);
+  const chain = [];
+  for (let head = pr.head.sha, seen = new Set([head]); chain.length < MAIN_MERGE_CHAIN_DEPTH;) {
+    let source;
+    try {
+      source = await mainMergeSource(fetchImpl, env, env.GITHUB_REPOSITORY, pr.number, head, tip);
+    } catch (error) {
+      notCarried(chain.length ? `chain cut at ${head.slice(0, 12)}: ${message(error)}` : message(error));
+      break;
+    }
+    if (!source || seen.has(source.from)) break;
+    chain.unshift({ head, ...source });
+    seen.add(source.from);
+    head = source.from;
+  }
+  let carried = null;
+  for (const hop of chain) {
+    let reply;
+    try {
+      reply = await cluedRpc(fetchImpl, env, workspace, VERIFY_RPC, { action: "carry_main_merge",
+        ...(binding.scope == null ? {} : { scope: binding.scope }),
+        pr_ref: `${env.GITHUB_REPOSITORY}#${pr.number}`, from_head_sha: hop.from, head_sha: hop.head, main_sha: hop.main,
+        target_branch: pr.base.ref });
+    } catch (error) {
+      notCarried(message(error));
+      return null;
+    }
+    if (reply.status !== 200 || reply.body?.status !== "committed") {
+      const code = reply.body?.error_code ?? reply.detail ?? reply.status;
+      notCarried(code);
+      carried = null;
+      if (code === "source_head_not_authorized" || code === "head_authorization_required") continue;
+      return null;
+    }
+    outcome.notices.push(`main_merge_carried: ${hop.from.slice(0, 12)} + main ${hop.main.slice(0, 12)}${reply.body.replayed === true ? " (already carried)" : ""}`);
+    carried = hop;
+  }
+  return carried && carried.head === pr.head.sha ? { from: carried.from, main: carried.main } : null;
+}
+
 // Owner Decision a0d93cd0: merging the base branch into a head the Owner
 // approved keeps that approval when the protected change stays the one the
 // Owner saw. Each step back from the head must be a two-parent merge whose
@@ -940,10 +2074,13 @@ export async function baseTipCompare(fetchImpl, env, repository, pr) {
 // which makes the head's protected diff against the tip the approved head's
 // diff against its own base. Any protected file a merge brought in differs
 // from the tip in nothing (it is not in the head's diff): it is main's.
-// Only an earlier head whose clued-admission-verified check passed is asked
-// about, the deepest one first (a head admitted this way leads back to the
-// head the Owner approved), and the Owner review door stays the authority: it
-// admits a head again only while the grant that admitted it is not revoked.
+// Only an earlier head whose trusted admission check ever passed is
+// asked about, the deepest one first (a head admitted this way leads back to
+// the head the Owner approved), and the Owner review door stays the authority:
+// it admits a head again only while the grant that admitted it is not revoked.
+// A later failing check on that head does not count against it: once main
+// moves, the re-verification posts "RE-VERIFIED: REJECTED" on the approved head
+// (it no longer contains the tip), which is exactly why the author merges main.
 export const CARRY_OVER_DEPTH = 10;
 
 async function compareSummary(fetchImpl, env, repository, from, to) {
@@ -959,11 +2096,10 @@ async function compareSummary(fetchImpl, env, repository, from, to) {
   return { status: body.status, mergeBase, paths: [...paths] };
 }
 
-const protectedOf = (paths) => protectedPathFindings(paths).map((finding) => finding.replace(/^protected_path:/, ""));
-
 // The earlier head whose Owner Grant the head may keep, or null.
-export async function carriedApprovalSource(fetchImpl, env, repository, headSha, tipCompare) {
+export async function carriedApprovalSource(fetchImpl, env, repository, headSha, tipCompare, protectedPaths = effectiveProtectedPaths(null)) {
   if (tipCompare.truncated || !tipCompare.upToDate) return null;
+  const protectedOf = (paths) => protectedPathFindings(paths, protectedPaths).map((finding) => finding.replace(/^protected_path:/, ""));
   const changedNow = new Set(protectedOf(tipCompare.paths));
   const untouched = (paths) => !protectedOf(paths).some((path) => changedNow.has(path));
   let source = null;
@@ -981,16 +2117,30 @@ export async function carriedApprovalSource(fetchImpl, env, repository, headSha,
     if (!earlierToTip || !earlierToTip.mergeBase) break;
     const onBase = await compareSummary(fetchImpl, env, repository, earlierToTip.mergeBase, tipCompare.tip);
     if (!onBase || !untouched(onBase.paths)) break;
-    const checks = await appChecksOnHead(fetchImpl, env, repository, earlier);
-    if (checks[0] && checks[0].status === "completed" && checks[0].conclusion === "success") source = earlier;
+    // Historical proof may predate the display-name cutover. The live Owner
+    // door still revalidates the original Grant; current gates use new names.
+    const checks = await appChecksOnHead(fetchImpl, env, repository, earlier, null);
+    if (checks.some((check) => check.status === "completed" && check.conclusion === "success")) source = earlier;
     current = earlier;
   }
   return source;
 }
 
-export async function evaluate({ env, event, eventName, fetchImpl, workspace, withSummary }) {
-  const enforced = enforcementEnabled(env);
-  const outcome = emptyOutcome(eventName, enforced);
+// The mode as the summary and the outputs report it; layer, rules and label
+// are added once the pull request's paths are known.
+function modeOutcome(mode) {
+  return { state: mode.state, requested: mode.requested, source: mode.source, policy_version: mode.policy_version,
+    errors: mode.errors, layer: null, rules: null, label: null };
+}
+
+// readPolicyFile reads config/merge-admission-policy.json of the workspace;
+// the self-tests pass a fixed table so that they never depend on the
+// repository's copy (review MAJOR-1).
+async function evaluateCore({ env, event, eventName, fetchImpl, workspace, withSummary, bindingScope,
+  readPolicyFile = fs.readFileSync, observation_recorder, evaluation_id, observation_entry = "required" }) {
+  const mode = resolveMode({ env, workspace, readFile: readPolicyFile });
+  const outcome = emptyOutcome(eventName);
+  outcome.admission_mode = modeOutcome(mode);
   if (!PR_EVENTS.has(eventName)) {
     outcome.admitted = true;
     outcome.verdict = "NOT_APPLICABLE";
@@ -1008,191 +2158,275 @@ export async function evaluate({ env, event, eventName, fetchImpl, workspace, wi
   outcome.head_sha = pr.head.sha;
   outcome.base_sha = pr.base.sha;
   outcome.pr_ref = `${env.GITHUB_REPOSITORY}#${pr.number}`;
-
-  // Advisory mode must never fail the job for a reason unrelated to the PR:
-  // whatever goes wrong below is reported and the PR is admitted.
-  const notEnforced = (reason) => {
-    outcome.admitted = true;
-    if (outcome.verdict === null || outcome.verdict === "ERROR") outcome.verdict = "NOT_ENFORCED";
-    outcome.reasons.push(reason);
+  observation_recorder?.record("admission_selected",{evaluation_id,pr,entry:observation_entry});
+  // Merge Admission step 2: auto_merge_disabled can arrive for a pull request
+  // that was just merged or closed. It is not judged, and nothing passes.
+  if (typeof pr.state === "string" && pr.state !== "open") {
+    outcome.verdict = "PR_NOT_OPEN";
+    outcome.reasons.push(`pull request #${pr.number} is ${plainFinding(pr.state)}; nothing to judge`);
     return outcome;
-  };
+  }
+
+  if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is not set.");
+  const repository = env.GITHUB_REPOSITORY;
+  const changed = await changedPathsOfPullRequest(fetchImpl, env, repository, pr.number);
+  outcome.changed_paths = changed.paths;
+  const truncated = Number.isInteger(pr.changed_files) && changed.file_count < pr.changed_files;
+  const workflowResult = await collectWorkflowFindings(fetchImpl, env, repository, changed.files, pr.head.sha, pr.base.sha);
+  const gateFindingsOfPr = [...workflowResult.gate, ...await policyFileFindings(fetchImpl, env, repository, changed.files, pr.head.sha)];
+  if (gateFindingsOfPr.length) outcome.workflow_gate_findings = gateFindingsOfPr;
+  const tipCompare = await baseTipCompare(fetchImpl, env, repository, pr);
+  const allPaths = [...new Set([...changed.paths, ...tipCompare.paths])].sort();
+  const protectedPaths = effectiveProtectedPaths(mode.policy);
+  const ownerFindings = protectedPathFindings(allPaths, protectedPaths);
+  // A long compare may hide a protected path: the Owner is asked.
+  if (tipCompare.truncated) ownerFindings.push(`protected_path_unknown:the compare of ${tipCompare.tip} with the head is unavailable or lists ${BASE_COMPARE_LIMIT} or more files`);
+  if (ownerFindings.length) outcome.owner_review_findings = ownerFindings;
+  // Merge Admission v0.1 §3.2: the strictest layer of all paths decides,
+  // and the rules follow from it and the state (protected exactly when
+  // ownerFindings is not empty).
+  const layer = layerOf(allPaths, mode.policy, { unknown: tipCompare.truncated });
+  const rules = effectiveRules(mode.policy, mode.state, layer);
+  Object.assign(outcome.admission_mode, { layer, rules, label: modeLabel(mode.state, layer, rules) });
+  const claimAdvisory = rules.work_claim === "advise";
+  for (const hint of workflowResult.owner) outcome.notices.push(`workflow_review_hint:${hint}`);
+  if (withSummary && workspace) {
+    await summarizeWorkflows(fetchImpl, env, repository, pr.head.sha, outcome.changed_paths, workspace, outcome);
+  }
+
+  if (!env.CLUED_CONTEXT_READ_TOKEN) throw new Error("CLUED_CONTEXT_READ_TOKEN is not set; admission cannot be verified.");
+
+  // Resolving under a CI identity may create the Task relation. An incomplete
+  // file packet must refuse before even that first Native side effect.
+  if (truncated) {
+    outcome.verdict = "REJECTED";
+    outcome.reasons.push(`changed_files_truncated:${pr.changed_files}`);
+    return outcome;
+  }
+
+  let reference = null;
   try {
-    if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is not set.");
-    const repository = env.GITHUB_REPOSITORY;
-    const changed = await changedPathsOfPullRequest(fetchImpl, env, repository, pr.number);
-    outcome.changed_paths = changed.paths;
-    const truncated = Number.isInteger(pr.changed_files) && changed.file_count < pr.changed_files;
-    const workflowResult = await workflowFindings(fetchImpl, env, repository, changed.files, pr.head.sha, pr.base.sha);
-    const gateFindingsOfPr = workflowResult.gate;
-    if (gateFindingsOfPr.length) outcome.workflow_gate_findings = gateFindingsOfPr;
-    const tipCompare = await baseTipCompare(fetchImpl, env, repository, pr);
-    const ownerFindings = protectedPathFindings([...new Set([...changed.paths, ...tipCompare.paths])].sort());
-    // A long compare may hide a protected path: the Owner is asked.
-    if (tipCompare.truncated) ownerFindings.push(`protected_path_unknown:the compare of ${tipCompare.tip} with the head is unavailable or lists ${BASE_COMPARE_LIMIT} or more files`);
-    if (ownerFindings.length) outcome.owner_review_findings = ownerFindings;
-    for (const hint of workflowResult.owner) outcome.notices.push(`workflow_review_hint:${hint}`);
-    if (withSummary && workspace) {
-      await summarizeWorkflows(fetchImpl, env, repository, pr.head.sha, outcome.changed_paths, workspace, outcome);
+    outcome.claim_binding = await resolvePullRequestBinding(fetchImpl, env, pr,
+      { workspace, scope: bindingScope, readOnly: gateFindingsOfPr.length > 0 });
+    // DESIGN §80: a head that only merged main into the authorized head keeps
+    // that authorization (never in frozen, never for a read-only verification).
+    const { binding_status, reason } = outcome.claim_binding;
+    const needsCarry = binding_status === 'head_not_authorized'
+      || (binding_status === 'unbound' && reason === 'head_authorization_required');
+    if (needsCarry && !gateFindingsOfPr.length && mode.state !== 'frozen'
+      && await carryMainMerge(fetchImpl, env, workspace, pr, outcome.claim_binding, tipCompare.tip, outcome))
+      outcome.claim_binding = await resolvePullRequestBinding(fetchImpl, env, pr, { workspace, scope: bindingScope, readOnly: false });
+    if (outcome.claim_binding.binding_status === 'bound') reference = claimReferenceFromBinding(outcome.claim_binding);
+  } catch (error) {
+    if (!claimAdvisory) throw error;
+    outcome.notices.push(`claim_advisory_unverified: ${error.code ?? 'pr_binding_unavailable'}`);
+  }
+  if (!reference) {
+    if (!claimAdvisory) {
+      outcome.verdict = "REJECTED";
+      outcome.reasons.push(`pr_task_binding_${outcome.claim_binding?.binding_status ?? 'unknown'}`, ...gateFindingsOfPr);
+      return outcome;
     }
-
-    if (!env.CLUED_CONTEXT_READ_TOKEN) {
-      if (enforced) throw new Error("CLUED_CONTEXT_READ_TOKEN is not set; admission cannot be verified.");
-      return notEnforced("CLUED_CONTEXT_READ_TOKEN is not set; advisory verification skipped");
-    }
-
-    let reference = parseClaimReference(pr.body);
-    if (!reference) {
-      const commit = await githubJson(fetchImpl, env, `/repos/${repository}/commits/${pr.head.sha}`);
-      reference = parseClaimReference(commit && commit.commit && commit.commit.message);
-    }
-    if (!reference) {
-      if (enforced) {
-        outcome.verdict = "REJECTED";
-        outcome.reasons.push("claim_trailer_missing");
-        return outcome;
-      }
-      return notEnforced("no Clued-Work-Claim trailer in the PR body or head commit");
-    }
+    // Merge Admission v0.1 §5.1: work_claim: advise admits it and says so.
+    outcome.notices.push(`claim_advisory_missing: no current Native PR Task binding (the ${layer} layer only advises a claim in ${mode.state})`);
+  } else {
     outcome.claim_id = reference.claim_id;
     outcome.scope = reference.scope;
-    if (truncated) {
-      // Paths past the API limit cannot be checked against the write set.
-      if (enforced) {
-        outcome.verdict = "REJECTED";
-        outcome.reasons.push(`changed_files_truncated:${pr.changed_files}`);
-        return outcome;
-      }
-      return notEnforced(`changed file list truncated (${pr.changed_files} files); advisory verification skipped`);
-    }
-
+    outcome.task_id = reference.task_id;
+  }
+  let verified = null;
+  if (reference) {
     // Re-review N8: a PR the workflow guard already refuses is verified
     // read-only, so it neither binds the claim nor uses the Task's CI budget.
-    const verified = await verifyClaim(fetchImpl, env, gateFindingsOfPr.length ? {
-      scope: reference.scope,
-      claim_id: reference.claim_id,
-      changed_paths: outcome.changed_paths,
-    } : {
-      scope: reference.scope,
-      claim_id: reference.claim_id,
-      changed_paths: outcome.changed_paths,
-      head_sha: pr.head.sha,
-      base_sha: pr.base.sha,
-      pr_ref: outcome.pr_ref,
-    }, workspace);
-    if (verified.kind === "rpc_unavailable") {
-      if (enforced) throw new Error(`Clued ${VERIFY_RPC} is not deployed (${verified.detail}); enforcement is on, so admission cannot be verified.`);
-      return notEnforced(`${VERIFY_RPC} is not deployed yet (${verified.detail})`);
+    const reasonsBefore = outcome.reasons.length;
+    let result;
+    try {
+      const mechanicalProof = gateFindingsOfPr.length ? []
+        : await mechanicalProofForPull(fetchImpl, env, repository, pr, outcome.changed_paths);
+      const mechanicalList = gateFindingsOfPr.length ? null : trustedMechanicalPolicy();
+      result = await verifyClaim(fetchImpl, env, gateFindingsOfPr.length ? {
+        scope: reference.scope,
+        claim_id: reference.claim_id,
+        changed_paths: outcome.changed_paths,
+      } : {
+        scope: reference.scope,
+        claim_id: reference.claim_id,
+        changed_paths: outcome.changed_paths,
+        head_sha: pr.head.sha,
+        base_sha: pr.base.sha,
+        pr_ref: outcome.pr_ref,
+        mechanical_paths_proven: mechanicalProof,
+        ...(pr.base.ref === 'main' && mechanicalList ? { mechanical_policy: mechanicalList } : {}),
+        target_branch: pr.base.ref,
+        // Merge Admission v0.1 §10 (step 3): the Receipts of the binding and
+        // of a newly admitted head name the mode it was judged in. A service
+        // before migration 20261009010000 ignores the key.
+        admission_mode: { state: mode.state, layer, reruns_per_head: rules.reruns_per_head },
+      }, workspace);
+    } catch (error) {
+      if (!claimAdvisory) throw error;
+      result = { kind: "unavailable", detail: error instanceof Error ? error.message : String(error) };
     }
-    if (verified.kind === "refused") {
-      if (enforced) throw new Error(`Clued refused the verification request (${verified.detail}).`);
-      return notEnforced(`Clued refused the verification request (${verified.detail})`);
-    }
-
-    outcome.verdict = verified.verdict;
-    outcome.reasons.push(...verified.reasons);
-    const outside = verified.payload.paths_outside_write_set;
-    if (Array.isArray(outside) && outside.length) outcome.paths_outside_write_set = outside;
-    if (Number.isInteger(verified.payload.admitted_heads)) {
-      outcome.admitted_heads = verified.payload.admitted_heads;
-      outcome.max_heads_per_claim = verified.payload.max_heads_per_claim ?? null;
-    }
-    // GitHub CI per Task in 24 hours (GenericWorkClaim §10.4, Task bb9f1e36).
-    if (Number.isInteger(verified.payload.task_ci_heads_24h)) {
-      outcome.task_ci_heads_24h = verified.payload.task_ci_heads_24h;
-      outcome.task_ci_head_cap = verified.payload.task_ci_head_cap ?? null;
-      outcome.ci_retry_after = verified.payload.ci_retry_after ?? null;
-    }
-    if (verified.payload.claim && typeof verified.payload.claim === "object") {
-      const { claim } = verified.payload;
-      outcome.claim = {
-        task_id: claim.task_id ?? null, status: claim.status ?? null, fence: claim.fence ?? null,
-        expires_at: claim.expires_at ?? null, base_commit: claim.base_commit ?? null,
-        bound_pr: claim.bound_pr ?? null,
-        write_set: Array.isArray(claim.write_set) ? claim.write_set : [],
-      };
-    }
-    // The claim's base must name a commit of this repository. A claim taken on
-    // a newer main than the PR's base is only reported (Owner Decision
-    // 36b50981): base_commit is declared by the Agent, so the comparison
-    // cannot catch a wrong claim, and rejecting it only forced re-pushes.
-    const claimBase = outcome.claim && outcome.claim.base_commit;
-    if (outcome.verdict === "ADMITTED" && typeof claimBase === "string" && claimBase) {
-      const compare = await githubJson(fetchImpl, env, `/repos/${repository}/compare/${claimBase}...${pr.base.sha}`, { allowMissing: true });
-      if (!compare) {
-        outcome.verdict = "REJECTED";
-        outcome.reasons.push(`claim_base_unknown:${claimBase}`);
-      } else if (compare.status !== "ahead" && compare.status !== "identical") {
-        outcome.notices.push(`base_behind_claim:${compare.status} (the claim's base_commit ${claimBase} is newer than this PR's base ${pr.base.sha}; merge main into the branch or claim with the branch's merge-base)`);
-      }
-    }
-    if (gateFindingsOfPr.length) {
-      outcome.verdict = "REJECTED";
-      outcome.reasons.push(...gateFindingsOfPr);
-    }
-    if (ownerFindings.length && outcome.verdict === "ADMITTED") {
-      if (!tipCompare.upToDate && ownerReviewEnforced(env)) {
-        outcome.verdict = "REJECTED";
-        outcome.reasons.push(`protected_change_not_up_to_date:${tipCompare.tip} (merge ${pr.base.ref} into the branch first; ${ownerFindings.slice(0, 10).map(plainFinding).join(", ")}${ownerFindings.length > 10 ? `, and ${ownerFindings.length - 10} more` : ""})`);
+    if (result.kind !== "verdict") {
+      const what = result.kind === "rpc_unavailable" ? `${VERIFY_RPC} is not deployed (${result.detail})`
+        : result.kind === "refused" ? `Clued refused the verification request (${result.detail})`
+          : `the verification is unavailable (${result.detail})`;
+      if (claimAdvisory) {
+        outcome.notices.push(`claim_advisory_unverified: ${what}`);
+      } else if (result.kind === "rpc_unavailable") {
+        throw new Error(`Clued ${VERIFY_RPC} is not deployed (${result.detail}); admission cannot be verified.`);
       } else {
-        if (!tipCompare.upToDate) outcome.notices.push(`not enforced (CLUED_OWNER_REVIEW_ENFORCE is not set): the branch would first need ${pr.base.ref} at ${tipCompare.tip}`);
-        await ownerReview(fetchImpl, env, repository, pr, workspace, ownerFindings, outcome, tipCompare);
+        throw new Error(`Clued refused the verification request (${result.detail}).`);
       }
-    }
-    // Re-review 7, m2: the file list was read after the head, so a push in
-    // between would pair this head's verdict with another head's files.
-    if (outcome.verdict === "ADMITTED") {
-      const now = await githubJson(fetchImpl, env, `/repos/${repository}/pulls/${pr.number}`);
-      if (!now || !now.head || now.head.sha !== pr.head.sha) {
-        throw new Error(`the pull request's head moved from ${pr.head.sha} to ${now && now.head ? now.head.sha : "(unknown)"} during admission; the next run judges the new head`);
-      }
-    }
-    // Owner Decision 2ea795e4: a head that contains the base branch's tip can
-    // merge, so only the claim holding the merge slot may have it.
-    // Advisory admission does not enforce it either (review MINOR-4).
-    const slot = mergeSlotState({ repository, branch: pr.base.ref, tip: tipCompare.tip,
-      upToDate: tipCompare.upToDate, claim: verified.payload.claim, verifiedAt: verified.payload.verified_at });
-    outcome.merge_slot = enforced ? slot : { ...slot, observed: slot.state, state: "not_checked" };
-    if (enforced) {
-      outcome.admitted = outcome.verdict === "ADMITTED";
     } else {
-      outcome.advisory = true;
-      outcome.admitted = true;
-      outcome.reasons.push("advisory only: CLUED_WORK_ADMISSION_ENFORCE is not set");
+      verified = result;
+      observation_recorder?.record("claim_verification",{evaluation_id,input:{scope:reference.scope,claim_id:reference.claim_id,head_sha:pr.head.sha},result});
+      outcome.verdict = verified.verdict;
+      outcome.reasons.push(...verified.reasons);
+      if (verified.verdict === 'ADMITTED') {
+        const current = verified.payload.claim;
+        if (!current || current.claim_id !== reference.claim_id || current.task_id !== reference.task_id
+          || current.context_key !== reference.scope || current.fence !== reference.fence
+          || current.execution_epoch !== reference.execution_epoch
+          || (verified.payload.current_fence !== undefined && verified.payload.current_fence !== reference.fence)
+          || (verified.payload.execution_epoch !== undefined && verified.payload.execution_epoch !== reference.execution_epoch)) {
+          outcome.verdict = 'REJECTED';
+          outcome.reasons.push('pr_task_binding_changed');
+        }
+        // C4（方案 W）：托管列车的入队结果是准入判据之一——verify 答 ADMITTED
+        // 但 train_queue=not_queued 就判 REJECTED，原因原样含 train_not_queued
+        // 这个词（C6 的定时拍凭它找要重跑的准入运行）。
+        if (verified.payload.train_queue === 'not_queued') {
+          outcome.verdict = 'REJECTED';
+          outcome.reasons.push('train_not_queued:' + (verified.payload.reason ?? 'unknown'));
+        }
+      }
+      const outside = verified.payload.paths_outside_write_set;
+      if (Array.isArray(outside) && outside.length) outcome.paths_outside_write_set = outside;
+      if (Number.isInteger(verified.payload.admitted_heads)) {
+        outcome.admitted_heads = verified.payload.admitted_heads;
+        outcome.max_heads_per_claim = verified.payload.max_heads_per_claim ?? null;
+      }
+      // GitHub CI per Task in 24 hours (GenericWorkClaim §10.4, Task bb9f1e36).
+      if (Number.isInteger(verified.payload.task_ci_heads_24h)) {
+        outcome.task_ci_heads_24h = verified.payload.task_ci_heads_24h;
+        outcome.task_ci_head_cap = verified.payload.task_ci_head_cap ?? null;
+        outcome.ci_retry_after = verified.payload.ci_retry_after ?? null;
+      }
+      if (verified.payload.claim && typeof verified.payload.claim === "object") {
+        const { claim } = verified.payload;
+        outcome.claim = {
+          task_id: claim.task_id ?? null, status: claim.status ?? null, fence: claim.fence ?? null,
+          expires_at: claim.expires_at ?? null, base_commit: claim.base_commit ?? null,
+          bound_pr: claim.bound_pr ?? null,
+          write_set: Array.isArray(claim.write_set) ? claim.write_set : [],
+        };
+      }
+      // Owner Decision 36b50981: the Agent declares base_commit, so the comparison
+      // cannot catch a wrong claim. An unknown or newer claim base is a notice.
+      const claimBase = outcome.claim && outcome.claim.base_commit;
+      if (outcome.verdict === "ADMITTED" && typeof claimBase === "string" && claimBase) {
+        let compare;
+        try {
+          compare = await githubJson(fetchImpl, env, `/repos/${repository}/compare/${claimBase}...${pr.base.sha}`, { allowMissing: true });
+        } catch (error) {
+          if (!claimAdvisory) throw error;
+          outcome.notices.push(`claim_advisory_unverified: the claim's base_commit could not be compared (${error instanceof Error ? error.message : String(error)})`);
+        }
+        if (compare === undefined) {
+          // work_claim: advise and the compare failed: noted above.
+        } else if (!compare) {
+          outcome.notices.push(`claim_base_unknown:${claimBase}`);
+        } else if (compare.status !== "ahead" && compare.status !== "identical") {
+          outcome.notices.push(`base_behind_claim:${compare.status} (the claim's base_commit ${claimBase} is newer than this PR's base ${pr.base.sha}; merge main into the branch or claim with the branch's merge-base)`);
+        }
+      }
     }
-    return outcome;
-  } catch (error) {
-    if (enforced) throw error;
-    return notEnforced(`advisory verification unavailable: ${error instanceof Error ? error.message : String(error)}`);
+    // Merge Admission v0.1 §5.1: work_claim: advise admits a claim that does
+    // not admit the pull request, and moves its reasons to the notices.
+    if (claimAdvisory && outcome.verdict !== "ADMITTED") {
+      if (outcome.verdict) outcome.claim_verdict = outcome.verdict;
+      for (const reason of outcome.reasons.splice(reasonsBefore)) outcome.notices.push(`claim_advisory:${reason}`);
+    }
   }
+  if (claimAdvisory) outcome.verdict = "ADMITTED";
+  if (gateFindingsOfPr.length) {
+    outcome.verdict = "REJECTED";
+    outcome.reasons.push(...gateFindingsOfPr);
+  }
+  // Merge Admission v0.1 §5.1 owner_grant (WorkClaimAdmission §4.6, re-review
+  // 10): the protected layer's, and every layer's in frozen. up_to_date is not
+  // judged here any more (PLAN-cicd-endstate-v3-20261130 §6 卡点一, 戊′): a
+  // protected head need not contain main's tip; the train, composing S, sends
+  // a member back when a protected file it changed is in S otherwise than in
+  // the head its Grant approved (K/ train-maintenance.mjs).
+  const reviewFindings = ownerFindings.length ? ownerFindings : [`state_frozen:${layer}`];
+  // Review MINOR-1: in frozen every head needs its own grant (§4.2), the
+  // protected layer's too, so no approval is carried over.
+  const frozen = mode.state === "frozen";
+  if (rules.owner_grant === "required" && outcome.verdict === "ADMITTED") {
+    await ownerReview(fetchImpl, env, repository, pr, workspace, reviewFindings, outcome, tipCompare,
+      { protectedPaths, carryOver: !frozen, frozenLayer: frozen && layer !== "protected" ? layer : null });
+  }
+  // Re-review 7, m2: the file list was read after the head, so a push in
+  // between would pair this head's verdict with another head's files.
+  if (outcome.verdict === "ADMITTED") {
+    const now = await githubJson(fetchImpl, env, `/repos/${repository}/pulls/${pr.number}`);
+    if (!now || !now.head || now.head.sha !== pr.head.sha) {
+      throw new Error(`the pull request's head moved from ${pr.head.sha} to ${now && now.head ? now.head.sha : "(unknown)"} during admission; the next run judges the new head`);
+    }
+  }
+  // Owner Decision 2ea795e4: a head that contains the base branch's tip can
+  // merge, so only the claim holding the merge slot may have it.
+  // Merge Admission v0.1: merge_slot: advise passes it as not_required, and
+  // auto_merge: forbidden (frozen) fails it while auto-merge is on.
+  const slot = mergeSlotState({ repository, branch: pr.base.ref, tip: tipCompare.tip,
+    upToDate: tipCompare.upToDate, claim: verified ? verified.payload.claim : null,
+    verifiedAt: verified ? verified.payload.verified_at : null, claimless: !verified });
+  if (rules.auto_merge === "forbidden" && pr.auto_merge) outcome.merge_slot = { ...slot, observed: slot.state, state: "auto_merge_forbidden" };
+  else if (rules.merge_slot === "advise") outcome.merge_slot = { ...slot, observed: slot.state, state: "not_required" };
+  else outcome.merge_slot = slot;
+  outcome.admitted = outcome.verdict === "ADMITTED";
+  return outcome;
 }
 
 // ---------------------------------------------------------------------------
 // Merge slot (agent contract v33 §1.7; Owner Decisions 0edf7889, 2ea795e4).
 // The default branch requires a pull request to contain its tip before it
 // merges, so a merge by another session during a CI run wastes that run. The
-// merge slot, the trigger ref merge:<owner>/<name>:<branch>, is held by one
-// live claim at a time (Clued's conflict check) and lapses 45 minutes after it
-// was last taken or refreshed (migration 20261006120000). The admission run
-// posts the clued-merge-slot check as the clued-admission App: it fails while
+// merge slot, the trigger ref merge:<owner>/<name>:<branch>, is a first-in,
+// first-out queue whose head holds the slot (migration 20261009080000, Merge
+// Admission step 4); merge_slot_until is set only for the head. The admission run
+// posts the kooyumi-merge-slot check as the clued-admission App: it fails while
 // the head contains the base branch's tip and the claim does not hold the slot,
 // so once the Owner makes the check required, nobody can merge without it.
 // A head that does not contain the tip passes: GitHub blocks its merge anyway.
 // It is a check of its own because the heavy workflows' gates follow
-// clued-admission-verified, and they must still run on a head that merely
+// kooyumi-admission-verified, and they must still run on a head that merely
 // happens to contain the tip.
-export const MERGE_SLOT_CHECK_NAME = "clued-merge-slot";
+
+// Observe the original evaluator; no permission/result/return-code change.
+export async function evaluate(args) {
+  const recorder=args.observation_recorder??createNaturalRecorder({env:args.env,workspace:args.workspace,sourceUrl:import.meta.url,sourcePath:"scripts/ci/clued-work-admission.mjs"});
+  return observeEvaluation(evaluateCore,{...args,observation_close_owned:!args.observation_recorder},recorder);
+}
+
+export const MERGE_SLOT_CHECK_NAME = "kooyumi-merge-slot";
 
 export function mergeSlotRef(repository, branch) {
   return `merge:${repository}:${branch}`;
 }
 
 // states: held, not_needed (the head does not contain the tip), not_reported
-// (the Clued service predates merge slots), missing.
-export function mergeSlotState({ repository, branch, tip, upToDate, claim, verifiedAt }) {
+// (the Clued service predates merge slots), missing. A pull request admitted
+// with no verified claim (work_claim: advise) holds no slot (claimless).
+// evaluate() adds not_required (merge_slot: advise) and auto_merge_forbidden
+// (frozen with auto-merge on).
+export function mergeSlotState({ repository, branch, tip, upToDate, claim, verifiedAt, claimless = false }) {
   const ref = mergeSlotRef(repository, branch);
   const base = { ref, tip: tip ?? null, until: null };
   if (!upToDate) return { ...base, state: "not_needed" };
+  if (claimless) return { ...base, state: "missing" };
   if (!claim || typeof claim !== "object" || !Object.hasOwn(claim, "merge_slot_until")) return { ...base, state: "not_reported" };
   const refs = Array.isArray(claim.trigger_refs) ? claim.trigger_refs : [];
   const named = refs.some((value) => typeof value === "string" && value.toLowerCase() === ref.toLowerCase());
@@ -1203,15 +2437,24 @@ export function mergeSlotState({ repository, branch, tip, upToDate, claim, verif
 }
 
 // The check for one admission result: admitted and holding (or not needing)
-// the slot passes; everything else fails.
-export function mergeSlotCheck({ admitted, state, ref, until, tip, claimId, branch }) {
+// the slot passes; everything else fails. mode is the admission's mode label
+// ("<state> · <layer> · reruns <n>", Merge Admission v0.1 §10).
+export function mergeSlotCheck({ admitted, state, ref, until, tip, claimId, branch, mode }) {
   const slot = ref || "merge:<owner>/<name>:<branch>";
   const target = branch || "the base branch";
+  const [modeState, modeLayer] = String(mode ?? "").split(" · ");
   if (!admitted) {
     return { success: false, title: "Not admitted",
-      summary: "clued-work-admission did not admit this head, so it cannot hold the merge slot." };
+      summary: "kooyumi-work-admission did not admit this head, so it cannot hold the merge slot." };
   }
   switch (state) {
+    case "not_required":
+      return { success: true, title: `not_required(${modeLayer || "layer"}, ${modeState || "state"})`,
+        summary: `The merge admission policy only advises the merge slot for the ${modeLayer || "pull request's"} layer in the ${modeState || "current"} state, so this check does not require \`${slot}\` (Merge Admission v0.1 §5).` };
+    case "auto_merge_forbidden":
+      return { success: false, title: "Auto-merge is not allowed while merge admission is frozen",
+        summary: "Merge admission is frozen: only the Owner merges, and auto-merge is forbidden (Merge Admission v0.1 §4.2). "
+          + "Turn auto-merge off for this pull request; then push, or edit the pull request body, to run this check again." };
     case "held":
       return { success: true, title: `Merge slot held until ${until}`,
         summary: `The claim holds \`${slot}\` until ${until}. Merge, then give the slot back (renew without the ref, or release the claim).` };
@@ -1221,13 +2464,10 @@ export function mergeSlotCheck({ admitted, state, ref, until, tip, claimId, bran
     case "not_reported":
       return { success: true, title: "Not checked: Clued does not report merge slots yet",
         summary: "The Clued service does not report merge_slot_until yet (migration 20261006120000 is not applied), so the merge slot is not checked." };
-    case "not_checked":
-      return { success: true, title: "Not checked: admission is advisory",
-        summary: "CLUED_WORK_ADMISSION_ENFORCE is not set, so the merge slot is not checked." };
     case "missing":
       return { success: false, title: "Merge slot not held",
         summary: `This head contains the tip of ${target}, so it could merge now, and only the session holding the merge slot may merge. `
-          + `Renew the claim${claimId ? ` \`${claimId}\`` : ""} with \`${slot}\` added to its trigger_refs (agent contract §1.7; on work_claim_conflict another session holds it: wait and try again). `
+          + `Join the merge queue by renewing the claim${claimId ? ` \`${claimId}\`` : ""} with \`${slot}\` added to its trigger_refs, or, if it is already there, wait until its merge_queue shows it as head (agent contract §1.7). `
           + "Then push, or edit the pull request body, to run this check again." };
     default:
       return { success: false, title: "Merge slot unknown",
@@ -1239,7 +2479,7 @@ export function mergeSlotCheck({ admitted, state, ref, until, tip, claimId, bran
 // Re-verification. A check run is a verdict at one moment; the claim behind it
 // can expire, be released or be taken over afterwards. Every hour, for every
 // open, non-draft pull request into the default branch whose newest
-// clued-admission-verified App check (the one the ruleset reads) is a success,
+// kooyumi-admission-verified App check (the one the ruleset reads) is a success,
 // the pull request is evaluated again; when it is no longer admitted, a failing
 // App check is posted on its head, which blocks the merge until a new event
 // re-admits it.
@@ -1256,20 +2496,61 @@ export function mergeSlotCheck({ admitted, state, ref, until, tip, claimId, bran
 export const ADMISSION_WORKFLOW = "clued-work-admission.yml";
 
 export async function appChecksOnHead(fetchImpl, env, repository, headSha, name = APP_CHECK_NAME) {
+  // This selector grants no authority: the concrete installed reader obtains
+  // a private proof from the protected journal, Source lease and fresh Native.
+  if(env.CLUED_EXECUTION_PROVIDER==='independent-control-checks-v1'&&name!==null){
+    const {readIndependentControlChecksOnHead}=await import('../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v1/consumer.mjs');
+    return readIndependentControlChecksOnHead({repository,headSha,name});
+  }
+  // Source v2 (resident executor): the same selector over the v2 control pair (external id
+  // independent-ci:control:<role>:v2:..., journal state2\effects-control); fails closed off the
+  // installed clued-control principal.
+  if(env.CLUED_EXECUTION_PROVIDER==='independent-control-checks-v2'&&name!==null){
+    const {readIndependentControlChecksOnHeadV2}=await import('../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/consumer.mjs');
+    return readIndependentControlChecksOnHeadV2({repository,headSha,name});
+  }
+
+  const historical = name === null;
+  const names = new Set(historical ? [APP_CHECK_NAME, "clued-admission-verified"] : [name]);
   const checks = await githubPaged(fetchImpl, env,
-    `/repos/${repository}/commits/${headSha}/check-runs?check_name=${name}&filter=all`, "check_runs");
+    `/repos/${repository}/commits/${headSha}/check-runs?${historical ? "" : `check_name=${name}&`}filter=all`, "check_runs");
   return checks
-    .filter((check) => check && check.name === name && check.head_sha === headSha
+    .filter((check) => check && names.has(check.name) && check.head_sha === headSha
       && check.app && Number(check.app.id) === ADMISSION_APP_ID)
     .sort((a, b) => Number(b.id) - Number(a.id));
 }
 
-export async function reverify({ env, fetchImpl, workspace, now = () => Date.now() }) {
-  const result = { enforced: enforcementEnabled(env), checked: [], blocked: [], errors: [] };
-  if (!result.enforced) {
-    result.skipped = "CLUED_WORK_ADMISSION_ENFORCE is not set; checks are advisory";
-    return result;
+// Merge Admission v0.1 §4.1 item 3 (step 3): after the Owner switches the
+// state, the Owner dispatches this workflow with reason=state_change. Every
+// open, non-draft pull request into the default branch is then judged again
+// and gets both App checks anew, passing or failing, with the new mode in the
+// title, since a switch back from frozen must turn its red checks green. The
+// hourly run keeps posting failures only.
+export const STATE_CHANGE_REASON = "state_change";
+const STATE_CHANGE_PREFIX = "RE-VERIFIED (state change): ";
+
+async function rejudge({ env, fetchImpl, now, pr, outcome, result }) {
+  const label = outcome.admission_mode && outcome.admission_mode.label;
+  // A transient Owner review door leaves both checks as they are (review MINOR-2).
+  if (outcome.owner_review && outcome.owner_review.kind === "transient") {
+    throw new Error(`Clued's Owner review door is unavailable (${outcome.reasons.join("; ")}); the checks stay as they are until the next run`);
   }
+  const verdict = outcome.verdict ?? (outcome.admitted ? "ADMITTED" : "NOT ADMITTED");
+  const admission = await postAppCheck({
+    env, fetchImpl, now, headSha: pr.head.sha, success: outcome.admitted, prNumber: pr.number,
+    title: `${STATE_CHANGE_PREFIX}${verdict}${label ? ` [${label}]` : ""}`,
+    summary: `Merge admission state changed; #${pr.number} was judged again${label ? ` in mode ${label}` : ""}: `
+      + (outcome.admitted ? "admitted." : `not admitted: ${outcome.reasons.join("; ") || "no reason given"}.`),
+  });
+  if (!admission.posted) throw new Error(`no ${APP_CHECK_NAME} check could be posted: ${admission.error ?? admission.reason}`);
+  result.rejudged.push({ pr: pr.number, verdict, admitted: outcome.admitted, check_run_id: admission.check_run_id });
+}
+
+async function reverifyCore({ env, fetchImpl, workspace, now = () => Date.now(), readPolicyFile = fs.readFileSync, observation_recorder }) {
+  const mode = resolveMode({ env, workspace, readFile: readPolicyFile });
+  const stateChange = (env.CLUED_REVERIFY_REASON ?? "").trim() === STATE_CHANGE_REASON;
+  const result = { mode: { state: mode.state, source: mode.source, errors: mode.errors },
+    reason: stateChange ? STATE_CHANGE_REASON : "scheduled", checked: [], blocked: [], rejudged: [], errors: [] };
   if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is not set.");
   // Re-review 8, NIT: without the App nothing can be blocked, and the App
   // checks this reads would not exist; say so instead of passing quietly.
@@ -1278,66 +2559,100 @@ export async function reverify({ env, fetchImpl, workspace, now = () => Date.now
     return result;
   }
   const repository = env.GITHUB_REPOSITORY;
+  const recorder=observation_recorder;
+  const batch_id=recorder.newId(),selected=[];
   const pulls = await githubPaged(fetchImpl, env, `/repos/${repository}/pulls?state=open`);
+  recorder.record("batch_initial",{batch_id,pulls,entry:stateChange?"rejudge":"reverify"});
   for (const pr of pulls) {
-    if (pr.draft || !pr.head || !pr.base) continue;
+    if (pr.draft || !pr.head || !pr.base) {
+      recorder.record("batch_candidate",{batch_id,pr,selection_state:pr.draft?"excluded":"unknown",reason_code:pr.draft?"DRAFT":"NATIVE_PR_IDENTITY_UNAVAILABLE"});
+      continue;
+    }
     const defaultBranch = pr.base.repo && pr.base.repo.default_branch;
-    if (defaultBranch && pr.base.ref !== defaultBranch) continue;
+    if (defaultBranch && pr.base.ref !== defaultBranch) {recorder.record("batch_candidate",{batch_id,pr,selection_state:"excluded",reason_code:"OTHER_BASE"});continue;}
+    if (stateChange) {
+      try {
+        const observation_evaluation_id=recorder.newId();selected.push({pr,evaluation_id:observation_evaluation_id});
+        recorder.record("batch_selection",{batch_id,pr,evaluation_id:observation_evaluation_id,entry:"rejudge",criterion:"state_change"});
+        const outcome = await evaluate({ env, event: { pull_request: pr }, eventName: "pull_request_target", fetchImpl, workspace, withSummary: false, readPolicyFile,observation_recorder:recorder,observation_evaluation_id,observation_entry:"rejudge" });
+        if (outcome.verdict === "PR_NOT_OPEN") continue;
+        await rejudge({ env, fetchImpl, now, pr, outcome, result });
+      } catch (error) {
+        result.errors.push({ pr: pr.number, error: error instanceof Error ? error.message : String(error) });
+      }
+      continue;
+    }
     try {
       const green = (checks) => Boolean(checks[0]) && checks[0].status === "completed" && checks[0].conclusion === "success";
       const admissionGreen = green(await appChecksOnHead(fetchImpl, env, repository, pr.head.sha));
-      // A merge slot that lapsed or was given back since its check passed
-      // (Owner Decision 2ea795e4).
-      const slotGreen = green(await appChecksOnHead(fetchImpl, env, repository, pr.head.sha, MERGE_SLOT_CHECK_NAME));
-      if (!admissionGreen && !slotGreen) continue;
-      const outcome = await evaluate({ env, event: { pull_request: pr }, eventName: "pull_request_target", fetchImpl, workspace, withSummary: false });
+      if (!admissionGreen) {recorder.record("batch_candidate",{batch_id,pr,selection_state:"excluded",reason_code:"NO_PRIOR_GREEN",admission_green:admissionGreen});continue;}
+      const observation_evaluation_id=recorder.newId();selected.push({pr,evaluation_id:observation_evaluation_id});
+      recorder.record("batch_selection",{batch_id,pr,evaluation_id:observation_evaluation_id,entry:"reverify",criterion:"prior_app_green",admission_green:admissionGreen});
+      const outcome = await evaluate({ env, event: { pull_request: pr }, eventName: "pull_request_target", fetchImpl, workspace, withSummary: false, readPolicyFile,observation_recorder:recorder,observation_evaluation_id,observation_entry:"reverify" });
+      // Closed between the list and the fresh read: nothing to re-verify.
+      if (outcome.verdict === "PR_NOT_OPEN") continue;
+      const label = outcome.admission_mode && outcome.admission_mode.label;
       result.checked.push({ pr: pr.number, verdict: outcome.verdict, reasons: outcome.reasons,
+        ...(label ? { mode: label } : {}),
         ...(outcome.merge_slot ? { merge_slot: outcome.merge_slot.state } : {}) });
-      // A transient Owner review door leaves both checks as they are (review MINOR-2).
-      const transient = Boolean(outcome.owner_review && outcome.owner_review.kind === "transient");
-      if (slotGreen && !transient && (!outcome.admitted || (outcome.merge_slot && outcome.merge_slot.state === "missing"))) {
-        const slot = mergeSlotCheck({ admitted: outcome.admitted, state: outcome.merge_slot ? outcome.merge_slot.state : "unknown",
-          ref: outcome.merge_slot ? outcome.merge_slot.ref : mergeSlotRef(repository, pr.base.ref),
-          tip: outcome.merge_slot ? outcome.merge_slot.tip : null, claimId: outcome.claim_id, branch: pr.base.ref });
-        const posted = await postAppCheck({
-          env, fetchImpl, now, headSha: pr.head.sha, success: false, title: `RE-VERIFIED: ${slot.title}`, prNumber: pr.number,
-          name: MERGE_SLOT_CHECK_NAME, summary: slot.summary,
-        });
-        // Reported, and the admission check below is still handled (review MINOR-3).
-        if (!posted.posted) {
-          result.errors.push({ pr: pr.number, error: `no failing ${MERGE_SLOT_CHECK_NAME} check could be posted: ${posted.error ?? posted.reason}` });
-        } else {
-          result.blocked.push({ pr: pr.number, check: MERGE_SLOT_CHECK_NAME, check_run_id: posted.check_run_id,
-            verdict: slot.title, reasons: [outcome.merge_slot ? outcome.merge_slot.ref : outcome.verdict ?? "not admitted"] });
-        }
-      }
-      if (!admissionGreen || outcome.admitted) continue;
+      if (outcome.admitted) continue;
       // The Owner review runs only on an otherwise admitted pull request, so a
       // transient door error is the only thing standing against it (re-review 10, NIT).
       if (outcome.owner_review && outcome.owner_review.kind === "transient") {
         throw new Error(`Clued's Owner review door is unavailable (${outcome.reasons.join("; ")}); the check stays as it is until the next run`);
       }
-      const verdict = `RE-VERIFIED: ${outcome.verdict ?? "NOT ADMITTED"}`;
+      const verdict = `RE-VERIFIED: ${outcome.verdict ?? "NOT ADMITTED"}${label ? ` [${label}]` : ""}`;
       const posted = await postAppCheck({
         env, fetchImpl, now, headSha: pr.head.sha, success: false, title: verdict, prNumber: pr.number,
         summary: `The re-verification no longer admits #${pr.number}: ${outcome.reasons.join("; ") || "no reason given"}. `
-          + (outcome.reasons.some((reason) => reason.startsWith("protected_change_not_up_to_date:"))
-            ? `Merge ${pr.base.ref} into the branch and push; the new head needs its own Owner Grant.`
-            : "Push a commit or edit the pull request once it is admitted again."),
+          + "Push a commit or edit the pull request once it is admitted again.",
       });
       if (!posted.posted) throw new Error(`not admitted (${outcome.verdict}) and no failing check could be posted: ${posted.error ?? posted.reason}`);
       result.blocked.push({ pr: pr.number, check_run_id: posted.check_run_id, verdict: outcome.verdict, reasons: outcome.reasons });
     } catch (error) {
+      recorder.record("batch_candidate",{batch_id,pr,selection_state:"unknown",reason_code:"SELECTION_READ_FAILED"});
       result.errors.push({ pr: pr.number, error: error instanceof Error ? error.message : String(error) });
     }
   }
+  // PR-戊 2: the list of the admission mode's current generation, cleared by the same code as the hosted admission's own run.
+  try {
+    const subject = admissionModeSubject(env);
+    const admissionMode = await readAdmissionMode({ env, fetchImpl, workspace, now, subject });
+    if (admissionMode) {
+      result.admission_mode = { mode: admissionMode.mode, generation: admissionMode.generation };
+      result.mode_rejudged = await clearAdmissionRejudge({ env, fetchImpl, now, workspace, readPolicyFile, mode: admissionMode, subject });
+      for (const row of result.mode_rejudged) if (row.done === "error") result.errors.push({ pr: row.pr, error: `admission mode list: ${row.error}` });
+    }
+  } catch (error) {
+    // The mode could not be read: its list is not cleared this hour (the next run or the next hosted admission does it); the
+    // re-verification itself is not failed by it.
+    result.mode_error = error instanceof Error ? error.message : String(error);
+  }
+  recorder.record("batch_closing",{batch_id,selected,completion:"normal"});
   return result;
 }
 
+export async function reverify(args) {
+  const recorder=args.observation_recorder??createNaturalRecorder({env:args.env,workspace:args.workspace,sourceUrl:import.meta.url,sourcePath:"scripts/ci/clued-work-admission.mjs"});
+  let completion="exception";
+  try {const result=await reverifyCore({...args,observation_recorder:recorder});completion="returned";return result;}
+  finally {if(!args.observation_recorder)recorder.finish(completion);}
+}
+
 export function renderReverifySummary(result) {
-  const lines = ["## clued-work-admission re-verification", ""];
-  if (result.skipped) {
-    lines.push(`Skipped: ${result.skipped}.`, "");
+  const lines = ["## kooyumi-work-admission re-verification", ""];
+  if (result.mode) {
+    lines.push(`**Mode:** \`${result.mode.state}\` · source \`${result.mode.source}\``);
+    for (const error of result.mode.errors ?? []) lines.push(`- fail closed to frozen: ${error}`);
+    lines.push("");
+  }
+  if (result.reason === STATE_CHANGE_REASON) {
+    lines.push(`State change: open PRs judged again: ${result.rejudged.length} · errors: ${result.errors.length}`);
+    for (const pr of result.rejudged) {
+      lines.push(`- #${pr.pr}: ${pr.verdict} (check ${pr.check_run_id})`);
+    }
+    for (const error of result.errors) lines.push(`- ${error.pr === null ? "re-verification" : `#${error.pr}`}: error ${error.error}`);
+    lines.push("");
     return lines.join("\n");
   }
   lines.push(`Open PRs with a passing admission check checked: ${result.checked.length} · failing checks posted: ${result.blocked.length} · errors: ${result.errors.length}`);
@@ -1351,7 +2666,7 @@ export function renderReverifySummary(result) {
 // Gate. The admission-gate jobs run inside `pull_request` workflows, whose
 // workflow file and checkout come from the PR, so they must not hold the Clued
 // token. They do not ask Clued. They read the verdict of the trusted check:
-// the clued-admission-verified check of the clued-admission App that main's
+// the kooyumi-admission-verified check of the clued-admission App that main's
 // admission run of the same event posts on this head (eventAdmissionCheck
 // below); only main's admission run can post it, so neither a look-alike job in a PR workflow nor an admission run of
 // a pull request into another branch satisfies the gate. Both start on the
@@ -1359,18 +2674,416 @@ export function renderReverifySummary(result) {
 // its gate job changes only its own cost gating; the required check, which
 // merging needs, is unaffected.
 
-export const GATE_WAIT_SECONDS = 480;
+// R1: release the gate's self-hosted slot after three minutes of polling.
+// A late App check never changes this attempt's admitted=false output. The
+// executor must qualify a current-head gate-only attempt and run all jobs
+// once, within the live admission's rerun allowance, before considering merge.
+export const GATE_WAIT_SECONDS = 180;
 export const GATE_POLL_SECONDS = 10;
+
+// Owner Decision 22b0e0ed (PR-B hosted executors): a gate whose job names
+// this source admits on the independent CI's own admission. The
+// clued-admission App no longer runs on pull requests (its workflow is
+// disabled), so the gate reads App 5368905's kooyumi-work-admission check of
+// the exact head, which the resident executor's stage 1 publishes before it
+// waits for hosted results. It polls every INDEPENDENT_GATE_POLL_SECONDS for
+// at most INDEPENDENT_GATE_WAIT_SECONDS. Only the newest check of App 5368905
+// counts: success, the exact head, the independent CI's native-work-admission
+// external_id and a summary that names this pull request. A same-name check
+// of any other App is never read. Task f79929d9 (框架修订 12; PLAN-f79929d9-
+// 20261210 §B): the hosted admission of this event (kooyumi-admission-verified
+// of App 5164952, as read under EITHER_GATE_SOURCE below) admits as well, so
+// this source is judged as either-admission is (FABLE-scaffold-open-qs 问题 1
+// 改法 2, Native alone, is withdrawn: a protected workflow change admitted only
+// by the hosted admission was refused by this gate). It differs in two points:
+// a Native check that settles first still decides at once, and the outcome
+// keeps this source and names no runner. The job is digest-pinned, so a pull
+// request cannot select this source for another workflow.
+export const INDEPENDENT_GATE_SOURCE = "independent-ci-native-work-admission";
+export const INDEPENDENT_ADMISSION_APP_ID = 5368905;
+export const INDEPENDENT_ADMISSION_CHECK = "kooyumi-work-admission";
+export const INDEPENDENT_GATE_WAIT_SECONDS = 600;
+export const INDEPENDENT_GATE_POLL_SECONDS = 30;
+// CLUED_ADMISSION_GATE_WAIT_SECONDS may lower the wait or raise it up to this
+// ceiling. The gate job holds one runner while it polls, and the registered
+// job's timeout-minutes (15) must still cover checkout, setup and the wait, so
+// a longer wait is a workflow change (the env value, and the timeout beyond
+// this ceiling) that registers a new gate digest.
+export const INDEPENDENT_GATE_WAIT_CEILING_SECONDS = 780;
+// PLAN-cicd-endstate-s6-s8-20261130 §1.2, PR-戊 1: the gate that reads both admissions, for the final ruleset. It runs on a hosted
+// machine and says where the heavy jobs run (outcome.runner) and whether the nodes run them once more as a shadow
+// (outcome.node_shadow):
+//   the hosted admission (kooyumi-admission-verified of App 5164952) green  -> "hosted"; the shadow when the node admission is green too
+//   it is not green and the node admission (kooyumi-work-admission of App 5368905) is   -> "self-hosted", no shadow
+//   neither                                                                             -> not admitted
+// In node mode the hosted admission is the unfinished "由列车落地" check (appCheck below): not green, so the node admission decides.
+// The gate waits for the node admission only when the hosted check says one is coming (its mode line: node-shadow=expected, or the
+// unfinished check), within the wait of the independent source; hosted mode with no node waits for nothing.
+export const EITHER_GATE_SOURCE = "either-admission";
+// The admission mode (§4.2): one fact Clued holds, with a generation that grows on every turn. The hosted admission asks for it
+// before it posts, through the verify endpoint (PR-甲, migration 20261130120000_admission_mode_v1, ci_admission_inquiry_v1):
+//   clued_work_verify_v1 { action: "admission_mode", scope: "project:<id>", repository_id, [pr, head_sha, [claim_id, claim_fence,
+//     execution_epoch]], [rejudged: [head_sha]], [visibility] }
+//     -> { status: "ok", admission_mode, mode_generation, node_admission, ask_again_at?, rejudge: [{ pr, head_sha, mode_generation, mode }] }
+//        node_admission "leased" | "issued": a node is admitting this head. ask_again_at: ask again then (Clued counts the lease
+//        cycles in which nobody claimed this head's node admission by being asked, and turns the mode back itself).
+//        rejudge: the in-flight heads this generation has not judged yet; rejudged: the heads of it that are done.
+// Fail closed (review of a2040e3ae): only an answer with status ok and a mode is a mode. A refusal, a service that does not know the
+// action, any 4xx or 5xx, a value that is no mode, a lost connection: unread, and the hosted admission is not posted. The order is
+// kept outside this file: PR-甲 is in force before the workflow hands ADMISSION_SCOPE to the step that posts (PR-戊 2).
+export const ADMISSION_MODE_ACTION = "admission_mode";
+// PLAN-public-train-parallel-20261130 §1: the third mode, the train on hosted machines (the repository is public). A head the
+// hosted admission admits gets the same unfinished check as in node mode, its mode line ending in " admitted"; the gate takes that
+// for the admission and names the hosted machines. A head it does not admit gets the completed failure.
+export const HOSTED_TRAIN_MODE = "hosted_train";
+export const TRAIN_ADMITTED_TITLE = "已准入，由列车落地";
+export const ADMISSION_MODES = Object.freeze(["hosted", "node", HOSTED_TRAIN_MODE]);
+export const TRAIN_LANDS_TITLE = "由列车落地";
+const ADMISSION_MODE_LINE = /^admission-mode: (hosted|node|hosted_train) generation=(0|[1-9][0-9]{0,14}) node-shadow=(expected|none)( admitted)?$/m;
+// The mode a hosted admission check was posted in, as one line of its summary: the gate reads node-shadow from it, and the list
+// of a generation is cleared once by it (clearAdmissionRejudge).
+export const admissionModeLine = (mode, admitted = false) => `admission-mode: ${mode.mode} generation=${mode.generation} node-shadow=${mode.node_expected ? "expected" : "none"}${admitted ? " admitted" : ""}`;
+// The unfinished hosted admission of a head the hosted train mode admitted.
+export const trainAdmittedCheck = (check) => {
+  if (!check || check.status === "completed") return false;
+  const line = parseAdmissionModeLine(check.output && check.output.summary);
+  return Boolean(line) && line.mode === HOSTED_TRAIN_MODE && line.admitted;
+};
+export function parseAdmissionModeLine(summary) {
+  const match = ADMISSION_MODE_LINE.exec(typeof summary === "string" ? summary : "");
+  return match ? { mode: match[1], generation: Number(match[2]), node_expected: match[3] === "expected", admitted: match[4] !== undefined } : null;
+}
+// The one job of the workflow that is the gate; every other job of the run is
+// a heavy job (independentRepairRerun).
+export const INDEPENDENT_GATE_JOB_NAME = "admission-gate";
+// The independent CI's native-work-admission ids: v1 (<job id>:f<fence>:e<epoch>:a<attempt>) and
+// Source v2 (src/job-v2.mjs admissionExternalIdV2: v2:<job id>:a<1|2>:c<claim prefix>:f<fence>:e<epoch>).
+const INDEPENDENT_NATIVE_ADMISSION_ID = /^independent-ci:native-work-admission:(?:[a-f0-9]{64}:f[1-9][0-9]{0,9}:e[1-9][0-9]{0,9}:a[1-9][0-9]{0,9}|v2:[a-f0-9]{64}:a[12]:c[a-f0-9]{8}:f[1-9][0-9]{0,9}:e[1-9][0-9]{0,9})$/;
+export async function independentAdmissionCheck(fetchImpl, env, repository, headSha, prNumber) {
+  let checks;
+  try {
+    checks = await githubPaged(fetchImpl, env,
+      `/repos/${repository}/commits/${headSha}/check-runs?check_name=${INDEPENDENT_ADMISSION_CHECK}&filter=all`, "check_runs");
+  } catch (error) {
+    if (/ returned 403$/.test(String(error && error.message))) throw new Error(`${error.message}: the admission-gate job needs \`checks: read\``);
+    throw error;
+  }
+  const newest = (Array.isArray(checks) ? checks : [])
+    .filter((check) => check && check.name === INDEPENDENT_ADMISSION_CHECK && check.head_sha === headSha
+      && check.app && Number(check.app.id) === INDEPENDENT_ADMISSION_APP_ID)
+    .sort((a, b) => Number(b.id) - Number(a.id))[0] ?? null;
+  if (!newest || newest.status !== "completed") return { settled: false, check: newest };
+  const named = [...String((newest.output && newest.output.summary) ?? "").matchAll(/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)#([0-9]{1,10})(?![0-9])/g)]
+    .filter((match) => match[1].toLowerCase() === String(repository).toLowerCase()).map((match) => Number(match[2]));
+  const bound = INDEPENDENT_NATIVE_ADMISSION_ID.test(String(newest.external_id ?? "")) &&
+    named.length > 0 && named.every((number) => number === Number(prNumber));
+  return { settled: true, check: newest, bound, admitted: bound && newest.conclusion === "success" };
+}
+
+// Task 2fb32dc7 (PLAN-train-full-and-gate-poll-20261125 §2.3): the admission side says on the PR page, under its
+// resident-queue/<node> status, when it will not propose this head (behind main under github-merge landing, or a stale PR base;
+// the resident package's src/pr-status.mjs#describe). The head is fixed and main only moves on, so that admission is not
+// coming: the gate stops polling and ends not admitted instead of holding its runner for the whole wait; the robot's new head runs
+// again. Only ever stricter, so who posted the status does not matter: it can end a wait, never admit. The newest resident-queue/
+// status decides (GitHub lists a commit's statuses newest first). One read without retries per poll: an error or any other text
+// (another node's, an older or a newer sentence) keeps the wait as before.
+// The held texts: pr-status.mjs writes them and holds the block between the held-texts marks byte for byte (the gate imports nothing
+// outside scripts/ci, that package nothing from scripts/ci); the admission self-tests lock the two.
+// held-texts: begin
+const HELD_TEXTS = Object.freeze({
+  'merge-main': behindBy => `落后 main ${behindBy} 个提交：轮到时机器人合入 main，不用手工合（没开自动合入的先开）`,
+  'push-any-commit': () => '已包含 main，但 PR 的基准还是旧的：推一个任意提交即可',
+});
+const HELD_NUMBER = '\u0000';
+const HELD_PATTERNS = Object.entries(HELD_TEXTS).map(([hint, text]) =>
+  [hint, new RegExp(`^${text(HELD_NUMBER).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(HELD_NUMBER, '[0-9]{1,10}')}$`, 'u')]);
+// { hint, text }: the held part of a PR page text (text is that part alone: a fixed sentence and digits), or null.
+export function heldPartOf(description) {
+  if (typeof description !== 'string' || description.length > 1000) return null;
+  for (const part of description.split('；')) for (const [hint, pattern] of HELD_PATTERNS) if (pattern.test(part)) return { hint, text: part };
+  return null;
+}
+// held-texts: end
+export const RESIDENT_STATUS_CONTEXT_PREFIX = "resident-queue/";
+export async function residentHeldHint(fetchImpl, env, repository, headSha) {
+  try {
+    const statuses = await githubJson(fetchImpl[RETRY_ORIGINAL] ?? fetchImpl, env, `/repos/${repository}/commits/${headSha}/statuses?per_page=100`);
+    if (!Array.isArray(statuses)) return null;
+    const newest = statuses.find((status) => status && typeof status.context === "string" && status.context.startsWith(RESIDENT_STATUS_CONTEXT_PREFIX));
+    return heldPartOf(newest && newest.description);
+  } catch {
+    return null;
+  }
+}
+// 提交 D (PLAN-claim-pr-binding-20261125 §3): a gate that ends with no Native check at all quotes why, in the admission side's own
+// words: each resident-queue/<node>'s newest text on the head (CLAIM_NOT_CURRENT and what to do, a wait, a stop), into the reason,
+// so the annotation and the step summary say it. Text only, like residentHeldHint: never admits, never ends a wait; one read
+// without retries; a failure or no such status leaves the reason word for word. scripts/runner/clued-runner-job-started.mjs holds
+// the same residentSaying (a test compares them).
+export function residentSaying(statuses) {
+  if (!Array.isArray(statuses)) return "";
+  const oneLine = (value, max) => { const text = value.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
+    return text.length <= max ? text : `${text.slice(0, max - 1)}…`; };
+  const newest = new Map();
+  for (const status of statuses.filter((s) => s && typeof s.context === "string" && s.context.startsWith(RESIDENT_STATUS_CONTEXT_PREFIX))
+    .sort((a, b) => (Number(b.id) || 0) - (Number(a.id) || 0))) if (!newest.has(status.context)) newest.set(status.context, status.description);
+  return [...newest].filter(([, description]) => typeof description === "string" && description.trim()).slice(0, 3)
+    .map(([context, description]) => `${oneLine(context, 80)}: ${oneLine(description, 200)}`).join("; ");
+}
+export async function residentStatusSaying(fetchImpl, env, repository, headSha) {
+  try {
+    return residentSaying(await githubJson(fetchImpl[RETRY_ORIGINAL] ?? fetchImpl, env, `/repos/${repository}/commits/${headSha}/statuses?per_page=100`));
+  } catch {
+    return "";
+  }
+}
+
+export async function independentRepairRerun({ fetchImpl, env, pr, head = pr?.head.sha, attempt, self }) {
+  const repository = env.GITHUB_REPOSITORY;
+  const runId = env.GITHUB_RUN_ID;
+  if (!/^[0-9a-f]{40}$/.test(head ?? "") || self?.head_sha !== head || Number(self.run_attempt) !== attempt)
+    return { allowed: false, reason: `run ${runId} is not attempt ${attempt} of a run of ${head}` };
+  return requiredTestsRepairHistory({ repository, runId, head, attempt, workflowId: self.workflow_id,
+    read: route => githubJson(fetchImpl, env, route), readLog: route => githubText(fetchImpl, env, route) });
+}
+
+async function independentGateOutcome({ env, event, fetchImpl, outcome, pr, attempt, independent, limit, self, held = null }) {
+  const what = `${INDEPENDENT_ADMISSION_CHECK} of App ${INDEPENDENT_ADMISSION_APP_ID} for #${pr.number} on ${pr.head.sha}`;
+  outcome.admission_source = INDEPENDENT_GATE_SOURCE;
+  outcome.automation_self_hosted = false;
+  const check = independent && independent.check;
+  let repair = null;
+  if (check) outcome.admission_run = { id: check.id, status: check.status, conclusion: check.conclusion ?? null,
+    html_url: check.html_url ?? null, source: what };
+  if (!independent || !independent.settled) {
+    outcome.verdict = "ADMISSION_PENDING";
+    if (held) outcome.reasons.push(`${what}: 准入方不提议（${held.hint}）：${held.text}；机器人带上来后新 head 重新跑`);
+    else {
+      // 提交 D: no check at all; the admission side's own words say why (residentStatusSaying). Text only.
+      const saying = check ? "" : await residentStatusSaying(fetchImpl, env, env.GITHUB_REPOSITORY, pr.head.sha);
+      outcome.reasons.push(`${what}: ${check ? `check ${check.id} still ${check.status}` : "has posted no check"} after ${limit}s`
+        + `${saying ? `; admission side's status: ${saying}` : ""}`);
+    }
+  } else if (!independent.bound) {
+    outcome.verdict = "REJECTED";
+    outcome.reasons.push(`${what}: check ${check.id} does not bind this pull request (external_id or summary)`);
+  } else if (!independent.admitted) {
+    outcome.verdict = "REJECTED";
+    outcome.reasons.push(`${what} ${check.id} concluded ${check.conclusion}`);
+  } else if (!pr.base || !pr.base.repo || pr.base.ref !== pr.base.repo.default_branch) {
+    outcome.verdict = "REJECTED";
+    outcome.reasons.push("the independent CI admits only pull requests into the default branch");
+  } else if (attempt && !(repair = await independentRepairRerun({ fetchImpl, env, pr, attempt, self })).allowed) {
+    outcome.verdict = "RERUN_REFUSED";
+    outcome.reasons.push(`run attempt ${attempt}: required-tests repair refused (${repair.reason})`);
+  } else if (!await executionEpochCurrent(fetchImpl, env, env.GITHUB_WORKSPACE, {
+    repository: env.GITHUB_REPOSITORY, head_sha: pr.head.sha, pr_ref: outcome.pr_ref, target_branch: pr.base.ref,
+  })) {
+    outcome.verdict = "REJECTED";
+    outcome.reasons.push("work_claim_execution_epoch_stale");
+  } else {
+    outcome.verdict = "ADMITTED";
+    outcome.admitted = true;
+    if (repair) outcome.repair_rerun = { attempt, earlier_attempts: repair.attempts };
+  }
+  if (outcome.admitted && automationRouteRequested({ env, run: self })) {
+    const route = await qualifyTrustedAutomationRoute({ env, event: { ...event, pull_request: pr }, run: self,
+      currentAdmission: check, read: route => githubJson(fetchImpl, env, route) });
+    outcome.automation_route = route;
+    if (!route.qualified) {
+      outcome.admitted = false;
+      outcome.verdict = "REJECTED";
+      outcome.reasons.push(`trusted_automation_route:${route.reason}`);
+    } else if (!await executionEpochCurrent(fetchImpl, env, env.GITHUB_WORKSPACE, {
+      repository: env.GITHUB_REPOSITORY, head_sha: pr.head.sha, pr_ref: outcome.pr_ref, target_branch: pr.base.ref,
+    })) {
+      outcome.automation_route = { ...route, qualified: false, reason: "execution_epoch_changed" };
+      outcome.admitted = false;
+      outcome.verdict = "REJECTED";
+      outcome.reasons.push("work_claim_execution_epoch_stale");
+    } else outcome.automation_self_hosted = true;
+  }
+  return outcome;
+}
 
 // Re-review 2, N3c: the pull_requests list of a run names every open pull
 // request with that head, not the one that triggered it, so a pull request
 // into another branch, whose copy of the admission workflow passes anything,
-// could stand in. The trusted signal is the clued-admission-verified check of
+// could stand in. The trusted signal is the kooyumi-admission-verified check of
 // the clued-admission App on the head: its key lives in the clued-admission
 // environment, which deploys from main only, and main's admission job checks
 // out main and runs only for pull requests into main (re-review 6, B1). The
 // gate job needs `checks: read` to read it.
 export const ADMISSION_APP_ID = 5164952;
+
+// A GitHub App login alone never qualifies candidate code for the internal
+// pool. This observer is called only after the ordinary exact-head admission,
+// execution epoch and rerun checks; it adds bounded main-refresh provenance.
+export const AUTOMATION_BOT = Object.freeze({ id: 337003645, login: 'clued-admission[bot]', type: 'Bot' });
+const WEB_FLOW = Object.freeze({ id: 19864447, login: 'web-flow', type: 'User' });
+const APP_ID = ADMISSION_APP_ID;
+const SHA = /^[a-f0-9]{40}$/;
+const positive = value => Number.isSafeInteger(value) && value > 0;
+const identity = (value, expected) => value?.id === expected.id && value?.login === expected.login && value?.type === expected.type;
+const timestamp = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? Date.parse(value) : null;
+const denied = reason => ({ qualified: false, reason });
+class RouteRefusal extends Error {}
+const requireProof = (condition, reason) => { if (!condition) throw new RouteRefusal(reason); };
+
+export function automationRouteRequested({ env, run }) {
+  return run?.actor?.type === 'Bot' || run?.actor?.id === AUTOMATION_BOT.id ||
+    run?.actor?.login === AUTOMATION_BOT.login || /\[bot\]$/.test(env.GITHUB_ACTOR ?? '');
+}
+
+function checkFor(check, head, prNumber) {
+  const externalId = String(check?.external_id ?? '');
+  const match = EXTERNAL_ID.exec(externalId);
+  return positive(check?.id) && check.name === APP_CHECK_NAME && check.app?.id === APP_ID &&
+    check.app?.slug === 'clued-admission' && check.head_sha === head &&
+    match !== null && match[0] === externalId && positive(prNumber) &&
+    Number(match[1]) === prNumber && positive(Number(match[2]));
+}
+// Native admission has no GitHub Actions origin run. Bind its registered App,
+// immutable Native external id, exact head and every named PR instead.
+function nativeCheckFor(check, head, repository, prNumber) {
+  const named = [...String(check?.output?.summary ?? '').matchAll(/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)#([0-9]{1,10})(?![0-9])/g)]
+    .filter(match => match[1].toLowerCase() === repository.toLowerCase()).map(match => Number(match[2]));
+  return positive(check?.id) && check.name === INDEPENDENT_ADMISSION_CHECK && check.app?.id === INDEPENDENT_ADMISSION_APP_ID &&
+    check.head_sha === head && INDEPENDENT_NATIVE_ADMISSION_ID.test(String(check.external_id ?? '')) &&
+    positive(prNumber) && named.length > 0 && named.every(number => number === prNumber);
+}
+function successful(check) { return check.status === 'completed' && check.conclusion === 'success'; }
+function boundedChecks(value) {
+  requireProof(Number.isSafeInteger(value?.total_count) && value.total_count >= 0 && value.total_count < 100 &&
+    Array.isArray(value.check_runs) && value.check_runs.length === value.total_count, 'check_listing_incomplete');
+  return value.check_runs;
+}
+function samePRFields(pr, { repository, number, head, base, branch, owner }) {
+  return pr?.number === number && identity(pr.user, owner) &&
+    pr.head?.sha === head && pr.head.ref === branch && pr.head.repo?.full_name === repository &&
+    pr.base?.sha === base && pr.base.ref === 'main' && pr.base.repo?.full_name === repository;
+}
+function samePR(pr, context) { return pr?.state === 'open' && samePRFields(pr, context); }
+// 戊 (FABLE-main-push-same-tree-parallel-20261123 §7): the same PR, merged with this very head.
+function mergedAsIs(pr, context) {
+  return pr?.state === 'closed' && pr.merged === true && SHA.test(pr.merge_commit_sha ?? '') && samePRFields(pr, context);
+}
+// The PR as it is now. Open: null, and the caller compares main's tip with the base as before. Merged with this very
+// head (when the admission is the last required check, GitHub merges within seconds, while the gate polls every
+// 30 s): its merge commit must have exactly the parents [base, head]; that is the after-the-fact proof of "open, and
+// main's tip at the base", since the first parent of GitHub's merge commit is main's tip when it merged. Anything
+// else (closed unmerged, another head, a squash, a first parent that is not the base) is refused as before.
+async function livePR(read, repository, context) {
+  const live = await read(`/repos/${repository}/pulls/${context.number}`);
+  if (samePR(live, context)) return null;
+  requireProof(mergedAsIs(live, context), 'live_pr_changed');
+  const merge = await read(`/repos/${repository}/commits/${live.merge_commit_sha}`);
+  const parents = merge?.parents?.map(parent => parent?.sha);
+  requireProof(merge?.sha === live.merge_commit_sha && parents?.length === 2 && parents[1] === context.head, 'live_pr_changed');
+  requireProof(parents[0] === context.base, 'main_tip_changed');
+  return live.merge_commit_sha;
+}
+
+// read is the gate's authenticated, GET-only GitHub JSON reader. Returned
+// evidence contains identifiers only; payloads, credentials and exception text
+// never enter route diagnostics. An unavailable observation is a refusal.
+export async function qualifyTrustedAutomationRoute({ env, event, run, currentAdmission, read }) {
+  let reason = 'automation_route_unavailable';
+  try {
+    const repository = env.GITHUB_REPOSITORY;
+    requireProof(typeof repository === 'string' && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository) &&
+      env.GITHUB_REPOSITORY_OWNER === repository.split('/')[0] && typeof read === 'function', 'repository_identity');
+    const native = env.CLUED_ADMISSION_GATE_SOURCE === INDEPENDENT_GATE_SOURCE &&
+      currentAdmission?.name === INDEPENDENT_ADMISSION_CHECK && currentAdmission?.app?.id === INDEPENDENT_ADMISSION_APP_ID;
+    const admissionName = native ? INDEPENDENT_ADMISSION_CHECK : APP_CHECK_NAME;
+    const validCheck = (check, head, number) => native ? nativeCheckFor(check, head, repository, number) : checkFor(check, head, number);
+    const pr = event?.pull_request;
+    requireProof(env.GITHUB_EVENT_NAME === 'pull_request' && event?.action === 'synchronize' &&
+      positive(pr?.number) && SHA.test(pr.head?.sha ?? '') && SHA.test(pr.base?.sha ?? '') &&
+      typeof pr.head?.ref === 'string' && pr.head.ref.length > 0, 'refresh_event_identity');
+    const attempt = Number(env.GITHUB_RUN_ATTEMPT ?? '1');
+    requireProof(positive(run?.id) && String(run.id) === env.GITHUB_RUN_ID && positive(attempt) &&
+      run.run_attempt === attempt && run.event === 'pull_request' && run.head_sha === pr.head.sha &&
+      run.head_branch === pr.head.ref && run.repository?.full_name === repository &&
+      run.head_repository?.full_name === repository && /^\.github\/workflows\/[A-Za-z0-9_.-]+\.ya?ml$/.test(run.path ?? '') &&
+      env.GITHUB_REF === `refs/pull/${pr.number}/merge` && env.GITHUB_HEAD_REF === pr.head.ref &&
+      env.GITHUB_BASE_REF === 'main', 'native_run_identity');
+    requireProof(identity(run.actor, AUTOMATION_BOT) && env.GITHUB_ACTOR === AUTOMATION_BOT.login,
+      'automation_actor_identity');
+    requireProof(validCheck(currentAdmission, pr.head.sha, pr.number) && successful(currentAdmission), 'current_admission_identity');
+    const repo = await read(`/repos/${repository}`);
+    const owner = repo?.owner;
+    requireProof(repo?.full_name === repository && repo.default_branch === 'main' && positive(owner?.id) &&
+      owner.login === env.GITHUB_REPOSITORY_OWNER && owner.type === 'User', 'repository_owner_identity');
+    const context = { repository, number: pr.number, head: pr.head.sha, base: pr.base.sha, branch: pr.head.ref, owner };
+    requireProof(samePR(pr, context), 'owner_pr_identity');
+    requireProof(run.triggering_actor?.login === env.GITHUB_TRIGGERING_ACTOR &&
+      (attempt === 1 ? identity(run.triggering_actor, AUTOMATION_BOT) :
+        identity(run.triggering_actor, AUTOMATION_BOT) || identity(run.triggering_actor, owner)), 'triggering_actor_identity');
+    if (await livePR(read, repository, context) === null) {
+      const main = await read(`/repos/${repository}/branches/main`);
+      requireProof(main?.name === 'main' && main.commit?.sha === pr.base.sha, 'main_tip_changed');
+    }
+    const commit = await read(`/repos/${repository}/commits/${pr.head.sha}`);
+    const parents = commit?.parents?.map(parent => parent?.sha);
+    requireProof(commit?.sha === pr.head.sha && parents?.length === 2 && parents.every(parent => SHA.test(parent ?? '')) &&
+      parents[0] !== parents[1] && !parents.includes(pr.head.sha) && parents[1] === pr.base.sha, 'refresh_parents');
+    requireProof(identity(commit.author, AUTOMATION_BOT) && identity(commit.committer, WEB_FLOW), 'refresh_platform_identity');
+    const verification = commit.commit?.verification;
+    requireProof(SHA.test(commit.commit?.tree?.sha ?? '') && verification?.verified === true && verification.reason === 'valid' &&
+      typeof verification.signature === 'string' && verification.signature.length > 0 &&
+      typeof verification.payload === 'string' && verification.payload.startsWith(
+        `tree ${commit.commit.tree.sha}\nparent ${parents[0]}\nparent ${parents[1]}\n`), 'refresh_signature');
+    const mergedAt = timestamp(commit.commit?.committer?.date), createdAt = timestamp(run.created_at);
+    requireProof(mergedAt !== null && createdAt !== null && mergedAt <= createdAt, 'refresh_time');
+    const checksPath = head => `/repos/${repository}/commits/${head}/check-runs?check_name=${admissionName}&filter=all&per_page=100`;
+    // FABLE-scaffold-shadow-fix-20261122 §2 A: under Native the earlier head's
+    // admission is not read. The current head's exact Native admission (claim,
+    // authorization, write_set, Grant of this head) and the main-only
+    // attestation below decide, as for a head the author refreshed and pushed;
+    // a behind protected head is never admitted, so requiring it refused every
+    // bot refresh of one. The legacy branch keeps the earlier-head proof.
+    const prior = native ? null : boundedChecks(await read(checksPath(parents[0]))).filter(check => {
+      const finished = timestamp(check.completed_at);
+      return validCheck(check, parents[0], pr.number) && successful(check) && finished !== null && finished <= mergedAt;
+    }).sort((a, b) => b.id - a.id)[0];
+    // This earlier successful check proves provenance only. It cannot replace
+    // the current head's live admission, epoch or rerun authorization.
+    if (!native) requireProof(prior, 'prior_pr_admission_missing');
+    let priorRunId = null;
+    if (native) {
+      // The existing main-only App attests the exact two-parent refresh. A
+      // Native check is not an Actions run and must never be parsed as one.
+      const attestations = boundedChecks(await read(`/repos/${repository}/commits/${pr.head.sha}/check-runs?check_name=${MAIN_MERGE_CHECK}&filter=all&per_page=100`));
+      const attestation = attestations.filter(check => check.name === MAIN_MERGE_CHECK &&
+        check.app?.id === APP_ID && check.head_sha === pr.head.sha).sort((a, b) => b.id - a.id)[0];
+      const subject = parseMainMergeExternalId(attestation?.external_id);
+      requireProof(successful(attestation ?? {}) && subject?.pr === pr.number && subject.from === parents[0] && subject.main === parents[1],
+        'main_refresh_attestation_missing');
+    } else {
+      priorRunId = Number(EXTERNAL_ID.exec(prior.external_id)?.[2]);
+      requireProof(positive(priorRunId), 'prior_admission_origin');
+      const priorRun = await read(`/repos/${repository}/actions/runs/${priorRunId}`);
+      requireProof(positive(priorRunId) && priorRun?.id === priorRunId && priorRun.event === 'pull_request_target' &&
+        priorRun.path === '.github/workflows/clued-work-admission.yml' && priorRun.status === 'completed' &&
+        priorRun.conclusion === 'success' && priorRun.repository?.full_name === repository &&
+        priorRun.head_repository?.full_name === repository && timestamp(priorRun.created_at) !== null &&
+        timestamp(priorRun.created_at) <= timestamp(prior.completed_at) &&
+        (identity(priorRun.actor, owner) || identity(priorRun.actor, AUTOMATION_BOT)), 'prior_admission_origin');
+    }
+    const latest = boundedChecks(await read(checksPath(pr.head.sha))).filter(check =>
+      (native ? check?.name === admissionName && check?.app?.id === INDEPENDENT_ADMISSION_APP_ID && check?.head_sha === pr.head.sha : validCheck(check, pr.head.sha, pr.number))).sort((a, b) => b.id - a.id)[0];
+    requireProof(latest?.id === currentAdmission.id && validCheck(latest, pr.head.sha, pr.number) && successful(latest), 'current_admission_changed');
+    await livePR(read, repository, context);
+    return { qualified: true, reason: 'admitted_owner_pr_signed_main_refresh', run_id: run.id, run_attempt: attempt,
+      pr_number: pr.number, head_sha: pr.head.sha, previous_head_sha: parents[0], main_sha: parents[1],
+      actor_id: AUTOMATION_BOT.id, prior_check_id: prior?.id ?? null, prior_admission_run_id: priorRunId,
+      current_check_id: currentAdmission.id };
+  } catch (error) {
+    if (error instanceof RouteRefusal) reason = error.message;
+    return denied(reason);
+  }
+}
 
 // Re-review 3, N-R1: the App check is posted when an admission run ends, so
 // until then an older success on the same head (a force-push back to an
@@ -1389,7 +3102,7 @@ export const ADMISSION_APP_ID = 5164952;
 // nothing, the gate waits. The run list only locates the run: the authority
 // stays the App check, which only main's admission run can post.
 export const SAME_EVENT_MS = 15_000;
-const EXTERNAL_ID = /^pr:([0-9]{1,10}):run:([0-9]{1,20})$/;
+const EXTERNAL_ID = /^pr:([0-9]{1,10}):run:([0-9]{1,20})(?::publication:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?$/;
 export function checkNamesPullRequest(check, prNumber) {
   const match = EXTERNAL_ID.exec(String((check && check.external_id) ?? ""));
   return Boolean(match) && Number(match[1]) === Number(prNumber);
@@ -1411,8 +3124,11 @@ export async function eventAdmissionCheck(fetchImpl, env, repository, headSha, s
   }
   if (!response.ok) throw new Error(`GitHub API ${route} returned ${response.status}`);
   const body = await response.json();
-  // The newest App check of each admission run, with the pull request it names.
+  // The newest App check of each admission run, with the pull request it names,
+  // and the newest naming this pull request from any run (re-verification
+  // included), which a re-run also has to pass (Merge Admission step 2).
   const posted = new Map();
+  let newestForPr = null;
   for (const check of (body && body.check_runs) || []) {
     if (check.name !== APP_CHECK_NAME || check.head_sha !== headSha) continue;
     if (!check.app || Number(check.app.id) !== ADMISSION_APP_ID) continue;
@@ -1420,6 +3136,7 @@ export async function eventAdmissionCheck(fetchImpl, env, repository, headSha, s
     if (!match) continue;
     const prior = posted.get(match[2]);
     if (!prior || Number(check.id) > Number(prior.check.id)) posted.set(match[2], { check, pr: Number(match[1]) });
+    if (Number(match[1]) === Number(prNumber) && (!newestForPr || Number(check.id) > Number(newestForPr.id))) newestForPr = check;
   }
   const runs = (await githubJson(fetchImpl, env,
     `/repos/${repository}/actions/workflows/${ADMISSION_WORKFLOW}/runs?head_sha=${headSha}&event=pull_request_target&per_page=100`)).workflow_runs ?? [];
@@ -1430,26 +3147,91 @@ export async function eventAdmissionCheck(fetchImpl, env, repository, headSha, s
   for (const run of fresh) {
     const entry = posted.get(String(run.id));
     if (entry && entry.pr !== Number(prNumber)) continue;
-    return { run, check: entry ? entry.check : null };
+    return { run, check: entry ? entry.check : null, newestForPr };
   }
-  return { run: null, check: null };
+  return { run: null, check: null, newestForPr };
 }
 
 // Re-review 3, N-R3: a re-run replays the run's own workflow file and event,
 // so one of a run from before the gates existed has no gate, and "re-run
 // failed jobs" keeps the gate's earlier output. The gate refuses re-runs of
-// pull request and branch dispatch runs; push a new commit instead (the
-// runner check refuses them before any job, including "re-run failed jobs").
+// branch dispatch runs; push a new commit instead.
+// Merge Admission v0.1 §8 (step 2, Owner Decisions 77216370, 1b93760d): a
+// pull request run's "Re-run all jobs" runs this gate again, which admits it
+// only on the pull request's current head and only while the attempt is at
+// most 1 + the reruns_per_head in the admission check's title. "Re-run failed
+// jobs" does not run the gate again; the runner check refuses its heavy jobs.
 export function rerunAttempt(env) {
   const attempt = Number.parseInt(String(env.GITHUB_RUN_ATTEMPT ?? "1"), 10);
   return Number.isInteger(attempt) && attempt > 1 ? attempt : null;
 }
 const RERUN_HOWTO = "re-runs are not admitted; push a new commit";
+const PR_RERUN_HOWTO = "only \"Re-run all jobs\" of the current head's run, as many times as the kooyumi-admission-verified title allows; push a new commit otherwise";
+
+// The pull request as it is now, for a re-run (the event payload is the
+// original one). GitHub lets a token with contents: read read it.
+async function currentHeadOf(fetchImpl, env, pr) {
+  let now;
+  try {
+    now = await githubJson(fetchImpl, env, `/repos/${env.GITHUB_REPOSITORY}/pulls/${pr.number}`);
+  } catch (error) {
+    return `pull request #${pr.number} could not be read (${error instanceof Error ? error.message : String(error)})`;
+  }
+  if (!now || now.state !== "open") return `pull request #${pr.number} is ${now && now.state ? now.state : "unreadable"}`;
+  if (!now.head || now.head.sha !== pr.head.sha) return `${pr.head.sha} is no longer the head of #${pr.number} (now ${now.head && now.head.sha})`;
+  if (!now.base || now.base.ref !== pr.base.ref) return `#${pr.number} now targets ${now.base && now.base.ref}, not ${pr.base.ref}`;
+  return null;
+}
 
 export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now() }) {
-  let enforced = enforcementEnabled(env);
-  const outcome = emptyOutcome(eventName, enforced);
+  if(env.CLUED_EXECUTION_PROVIDER==='independent-control-checks-v1'){
+    const {consumeIndependentGate}=await import('../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v1/consumer.mjs');
+    const pr=event?.pull_request;
+    return consumeIndependentGate({repository:env.GITHUB_REPOSITORY,pr:pr?.number,headSha:pr?.head?.sha,baseSha:pr?.base?.sha});
+  }
+  if(env.CLUED_EXECUTION_PROVIDER==='independent-control-checks-v2'){
+    const {consumeIndependentGateV2}=await import('../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/consumer.mjs');
+    const pr=event?.pull_request;
+    return consumeIndependentGateV2({repository:env.GITHUB_REPOSITORY,pr:pr?.number,headSha:pr?.head?.sha,baseSha:pr?.base?.sha});
+  }
+
+  const outcome = emptyOutcome(eventName);
+  const retryBudget = { spentMs: 0 };
+  fetchImpl = withGithubReadRetry(fetchImpl, env, { sleep, budget: retryBudget });
+  if (eventName === "workflow_dispatch" && workflowFileOf(env) === 'clued-required-tests.yml')
+    return requiredTestsDispatchGate({ env, event, fetchImpl, sleep, now, outcome });
   if (eventName === "workflow_dispatch") return dispatchGate({ env, event, fetchImpl, now, outcome });
+  const attempt = rerunAttempt(env);
+  if (attempt && eventName === "push" && env.GITHUB_REF === "refs/heads/clued-train/staging"
+    && workflowFileOf(env) === "clued-required-tests.yml")
+    return stagingRepairGate({ env, fetchImpl, outcome, attempt });
+  if (!attempt && eventName === "push" && env.GITHUB_REF === "refs/heads/main") {
+    const reused = await mainPushTreeReuse({ env, fetchImpl, sleep });
+    if (reused && reused.run_heavy === false) {
+      outcome.verdict = "TREE_ALREADY_TESTED";
+      outcome.head_sha = env.GITHUB_SHA;
+      outcome.tree_reuse = reused;
+      outcome.reasons = [`main push ${env.GITHUB_SHA}: tree ${reused.tested_tree} already passed ${workflowFileOf(env)} `
+        + `in run ${reused.source_run_id} attempt ${reused.source_attempt} of PR #${reused.source_pr}; `
+        + `prior PR evidence only, the skipped heavy jobs do not qualify this main commit; "Re-run all jobs" runs them`];
+      return outcome;
+    }
+    // 甲2 (FABLE-same-tree-main-push-redesign-20261123 §3): the merged head's run of this very tree is still going
+    // and its gate was seen to admit it (scaffold: its heavy jobs start after the merge). That run is the tree's one
+    // real run; this push runs no heavy job. Not a pass: run_heavy stays true and nothing here claims one. A gate
+    // still deciding, a refusal or a failed job comes back as another code and takes the notice below.
+    if (reused && reused.run_heavy === true && reused.reason === "pr_run_in_flight") {
+      outcome.verdict = "TREE_RUN_IN_FLIGHT";
+      outcome.head_sha = env.GITHUB_SHA;
+      outcome.tree_reuse = reused;
+      outcome.reasons = [`main push ${env.GITHUB_SHA}: tree ${reused.tested_tree} is being tested by ${workflowFileOf(env)} `
+        + `in run ${reused.source_run_id} attempt ${reused.source_attempt} of PR #${reused.source_pr} `
+        + `(${reused.source_status}; its gate admitted, ${reused.source_jobs} jobs listed); `
+        + `that run is this tree's one real run, so the heavy jobs do not run here; "Re-run all jobs" runs them`];
+      return outcome;
+    }
+    if (reused) outcome.notices.push(`main push tree reuse: ${reused.reason}; the heavy jobs run`);
+  }
   if (!PR_EVENTS.has(eventName)) {
     outcome.admitted = true;
     outcome.verdict = "NOT_APPLICABLE";
@@ -1461,39 +3243,105 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
   outcome.head_sha = pr.head.sha;
   outcome.base_sha = pr.base.sha;
   outcome.pr_ref = `${env.GITHUB_REPOSITORY}#${pr.number}`;
-  // A fork pull request may not receive repository variables, so an unset
-  // CLUED_WORK_ADMISSION_ENFORCE here proves nothing. The gate then follows
-  // the App check, which main's admission run posts after reading the
-  // variable in the base repository; it succeeds whenever admission is advisory.
-  const headRepo = pr.head.repo && pr.head.repo.full_name;
-  const baseRepo = (pr.base.repo && pr.base.repo.full_name) || env.GITHUB_REPOSITORY;
-  if (!enforced && headRepo && baseRepo && headRepo !== baseRepo) {
-    enforced = true;
-    outcome.enforced = true;
-    outcome.notices.push(`fork pull request from ${headRepo}: following the ${ADMISSION_WORKFLOW} result whatever this run sees of CLUED_WORK_ADMISSION_ENFORCE`);
-  }
+  // A fork pull request, like any other, follows the App check that main's
+  // admission run posts; the gate reads no repository variable.
+  const source = env.CLUED_ADMISSION_GATE_SOURCE;
+  if (source !== undefined && source !== "" && source !== INDEPENDENT_GATE_SOURCE && source !== EITHER_GATE_SOURCE)
+    throw new Error(`unknown admission gate source ${JSON.stringify(String(source)).slice(0, 80)}`);
+  const independentSource = source === INDEPENDENT_GATE_SOURCE;
+  const eitherSource = source === EITHER_GATE_SOURCE;
+  const nodeWait = independentSource || eitherSource;
+  const maxWait = nodeWait ? INDEPENDENT_GATE_WAIT_SECONDS : GATE_WAIT_SECONDS;
+  const pollSeconds = nodeWait ? INDEPENDENT_GATE_POLL_SECONDS : GATE_POLL_SECONDS;
   const waitSeconds = Number.parseInt(env.CLUED_ADMISSION_GATE_WAIT_SECONDS ?? "", 10);
-  const limit = Number.isInteger(waitSeconds) && waitSeconds >= 0 ? waitSeconds : GATE_WAIT_SECONDS;
+  // The independent source may be configured above its default, up to the
+  // ceiling its registered job can hold; the default gate only lowers its wait.
+  const ceiling = nodeWait ? INDEPENDENT_GATE_WAIT_CEILING_SECONDS : maxWait;
+  const limit = Number.isInteger(waitSeconds) && waitSeconds >= 0
+    ? Math.min(waitSeconds, ceiling) : maxWait;
   try {
     if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is not set.");
-    const attempt = rerunAttempt(env);
     if (attempt) {
-      outcome.verdict = "RERUN_REFUSED";
-      outcome.reasons.push(`run attempt ${attempt}: ${RERUN_HOWTO}`);
-      throw Object.assign(new Error("refused"), { refused: true });
+      const stale = await currentHeadOf(fetchImpl, env, pr);
+      if (stale) {
+        outcome.verdict = "RERUN_REFUSED";
+        outcome.reasons.push(`run attempt ${attempt}: ${stale}; ${PR_RERUN_HOWTO}`);
+        throw Object.assign(new Error("refused"), { refused: true });
+      }
     }
     if (!/^[0-9]{1,20}$/.test(String(env.GITHUB_RUN_ID ?? ""))) throw new Error("GITHUB_RUN_ID is not set.");
     const self = await githubJson(fetchImpl, env, `/repos/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`);
     const since = Date.parse(self && self.created_at);
     if (!Number.isFinite(since)) throw new Error(`run ${env.GITHUB_RUN_ID} has no created_at.`);
     let found = { run: null, check: null };
+    let independent = null;
+    let held = null;
+    let hostedGreen = false;
     const what = `${APP_CHECK_NAME} of App ${ADMISSION_APP_ID} for #${pr.number} from the admission run of this event (created since ${self.created_at} less ${SAME_EVENT_MS / 1000}s)`;
-    for (let waited = 0; ; waited += GATE_POLL_SECONDS) {
-      found = await eventAdmissionCheck(fetchImpl, env, env.GITHUB_REPOSITORY, pr.head.sha, since, pr.number);
-      if ((found.check && found.check.status === "completed") || waited >= limit) break;
-      await sleep(GATE_POLL_SECONDS * 1000);
+    for (let waited = 0; ;) {
+      let settled;
+      if (independentSource || eitherSource) {
+        // Task f79929d9 (修订 12): the independent source reads the hosted admission of this event as the either source does. Its read
+        // is an addition there: one that fails counts as no hosted admission yet (noted once), and Native decides as before.
+        if (eitherSource) found = await eventAdmissionCheck(fetchImpl, env, env.GITHUB_REPOSITORY, pr.head.sha, since, pr.number);
+        else {
+          try { found = await eventAdmissionCheck(fetchImpl, env, env.GITHUB_REPOSITORY, pr.head.sha, since, pr.number); } catch (error) {
+            found = { run: null, check: null };
+            const notice = `hosted_admission_unread: ${error instanceof Error ? error.message : String(error)}`;
+            if (!outcome.notices.includes(notice)) outcome.notices.push(notice);
+          }
+        }
+        independent = await independentAdmissionCheck(fetchImpl, env, env.GITHUB_REPOSITORY, pr.head.sha, pr.number);
+        const hosted = found.check;
+        // Hosted train mode: the unfinished check of an admitted head is the admission (no node is waited for).
+        const trainAdmitted = trainAdmittedCheck(hosted);
+        const unfinished = Boolean(hosted) && hosted.status !== "completed" && !trainAdmitted;
+        const hostedDone = Boolean(hosted) && !unfinished && (trainAdmitted || !attempt || !found.run || found.run.status === "completed");
+        hostedGreen = hostedDone && (trainAdmitted || hosted.conclusion === "success");
+        const nodeExpected = unfinished || (Boolean(hosted) && parseAdmissionModeLine(hosted.output && hosted.output.summary)?.node_expected === true);
+        const hostedSettled = (hostedDone || unfinished) && !nodeExpected;
+        // Either: the hosted admission always comes and is waited for. Independent: Native settling still decides at once, as before.
+        settled = eitherSource ? (hostedDone || unfinished) && (independent.settled || !nodeExpected) : independent.settled || hostedSettled;
+      } else {
+        found = await eventAdmissionCheck(fetchImpl, env, env.GITHUB_REPOSITORY, pr.head.sha, since, pr.number);
+        // On a re-run the admission run may itself be running again under its
+        // old id, with its previous attempt's check posted: wait for it to end.
+        settled = found.check && found.check.status === "completed" && (!attempt || !found.run || found.run.status === "completed");
+      }
+      // The pauses of retried GitHub reads count into the wait.
+      const used = waited + retryBudget.spentMs / 1000;
+      if (settled || used >= limit) break;
+      // The admission side said it will not propose this head: no admission is coming (residentHeldHint).
+      if (nodeWait && (held = await residentHeldHint(fetchImpl, env, env.GITHUB_REPOSITORY, pr.head.sha))) break;
+      const delay = Math.min(pollSeconds, limit - used);
+      await sleep(delay * 1000);
+      waited += delay;
     }
-    const run = found.check;
+    // The hosted admission not green: the node admission decides (independentGateOutcome), and under the either source the heavy
+    // jobs run on the nodes. A finished hosted refusal with no green node admission is the refusal. Task f79929d9: the independent
+    // source is judged the same way; it only keeps its own admission_source and never sets runner or node_shadow.
+    if ((independentSource || eitherSource) && !hostedGreen) {
+      const hosted = found.check;
+      if (hosted && hosted.status === "completed" && !(independent && independent.settled && independent.admitted)) {
+        outcome.admission_source = eitherSource ? EITHER_GATE_SOURCE : INDEPENDENT_GATE_SOURCE;
+        outcome.admission_run = { id: hosted.id, status: hosted.status, conclusion: hosted.conclusion ?? null, html_url: hosted.html_url ?? null, source: what };
+        outcome.verdict = "REJECTED";
+        outcome.reasons.push(`${what} ${hosted.id} concluded ${hosted.conclusion}`);
+        return outcome;
+      }
+      const decided = await independentGateOutcome({ env, event, fetchImpl, outcome, pr, attempt, independent, limit, self, held });
+      if (eitherSource && decided.admitted) { decided.runner = "self-hosted"; decided.node_shadow = false; }
+      return decided;
+    }
+    // Merge Admission step 2 (review MINOR-3/4): on a re-run, the newest
+    // check for this pull request on this head decides, whichever admission
+    // run (or re-verification) posted it: every later check is a later
+    // judgement of the same head.
+    // (postAppCheck only ever posts completed checks, so an unfinished newer
+    // one does not occur.)
+    const newer = attempt && found.check && found.newestForPr && found.newestForPr.status === "completed"
+      && Number(found.newestForPr.id) > Number(found.check.id) ? found.newestForPr : null;
+    const run = newer ?? found.check;
     if (run) {
       outcome.admission_run = { id: run.id, status: run.status, conclusion: run.conclusion ?? null, html_url: run.html_url ?? null,
         workflow_run_id: found.run.id, source: what };
@@ -1501,9 +3349,15 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
     if (!found.run) {
       outcome.verdict = "NO_ADMISSION_RUN";
       outcome.reasons.push(`no ${what} on ${pr.head.sha} within ${limit}s`);
+    } else if ((independentSource || eitherSource) && trainAdmittedCheck(run)) {
+      outcome.verdict = "ADMITTED";
+      outcome.admitted = true;
     } else if (!run || run.status !== "completed") {
       outcome.verdict = "ADMISSION_PENDING";
       outcome.reasons.push(`${what}: run ${found.run.id} ${run ? `check ${run.id} still ${run.status}` : "has posted no check"} after ${limit}s`);
+    } else if (attempt && !newer && found.run.status !== "completed") {
+      outcome.verdict = "ADMISSION_PENDING";
+      outcome.reasons.push(`${what}: run ${found.run.id} is running again (${found.run.status}) after ${limit}s; its check ${run.id} is from an earlier attempt`);
     } else if (run.conclusion === "success") {
       outcome.verdict = "ADMITTED";
       outcome.admitted = true;
@@ -1511,17 +3365,55 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
       outcome.verdict = "REJECTED";
       outcome.reasons.push(`${what} ${run.id} concluded ${run.conclusion}`);
     }
-  } catch (error) {
-    if (!(error && error.refused)) {
-      if (enforced) throw error;
-      outcome.verdict = "NOT_ENFORCED";
-      outcome.reasons.push(`advisory gate unavailable: ${error instanceof Error ? error.message : String(error)}`);
+    if (outcome.admitted && !await executionEpochCurrent(fetchImpl, env, env.GITHUB_WORKSPACE, {
+      repository: env.GITHUB_REPOSITORY, head_sha: pr.head.sha, pr_ref: outcome.pr_ref, target_branch: pr.base.ref,
+    })) {
+      outcome.admitted = false;
+      outcome.verdict = "REJECTED";
+      outcome.reasons.push("work_claim_execution_epoch_stale");
     }
-  }
-  if (!outcome.admitted && !enforced) {
-    outcome.advisory = true;
-    outcome.admitted = true;
-    outcome.reasons.push("advisory only: CLUED_WORK_ADMISSION_ENFORCE is not set");
+    // Merge Admission v0.1 §10: the gate does not read the policy; it reads
+    // the mode main's admission run put in the check's title.
+    const label = run && run.status === "completed" ? parseModeLabel(run.output && run.output.title) : null;
+    if (label) {
+      outcome.admission_mode = { state: label.state, layer: label.layer, reruns_per_head: label.reruns_per_head, source: "admission check title",
+        label: `${label.state} · ${label.layer} · reruns ${label.reruns_per_head}` };
+    }
+    if (attempt && outcome.admitted) {
+      const allowed = label ? label.reruns_per_head : 0;
+      if (attempt > 1 + allowed) {
+        outcome.admitted = false;
+        outcome.verdict = "RERUN_REFUSED";
+        outcome.reasons.push(`run attempt ${attempt}: ${label ? `the ${label.layer} layer allows ${allowed} re-run(s) per head in ${label.state}` : "the admission check names no re-run allowance"}; ${PR_RERUN_HOWTO}`);
+      }
+    }
+    if (outcome.admitted && automationRouteRequested({ env, run: self })) {
+      const route = await qualifyTrustedAutomationRoute({ env, event, run: self, currentAdmission: run,
+        read: (route) => githubJson(fetchImpl, env, route) });
+      outcome.automation_route = route;
+      outcome.automation_self_hosted = false;
+      if (!route.qualified) {
+        outcome.admitted = false;
+        outcome.verdict = "REJECTED";
+        outcome.reasons.push(`trusted_automation_route:${route.reason}`);
+      } else if (!await executionEpochCurrent(fetchImpl, env, env.GITHUB_WORKSPACE, {
+        repository: env.GITHUB_REPOSITORY, head_sha: pr.head.sha, pr_ref: outcome.pr_ref, target_branch: pr.base.ref,
+      })) {
+        outcome.automation_route = { ...route, qualified: false, reason: "execution_epoch_changed" };
+        outcome.admitted = false;
+        outcome.verdict = "REJECTED";
+        outcome.reasons.push("work_claim_execution_epoch_stale");
+      } else outcome.automation_self_hosted = true;
+    }
+    if (eitherSource) {
+      outcome.admission_source = EITHER_GATE_SOURCE;
+      if (outcome.admitted) {
+        outcome.runner = "hosted";
+        outcome.node_shadow = Boolean(independent && independent.settled && independent.admitted);
+      }
+    } else if (independentSource) outcome.admission_source = INDEPENDENT_GATE_SOURCE;
+  } catch (error) {
+    if (!(error && error.refused)) throw error;
   }
   return outcome;
 }
@@ -1545,9 +3437,29 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
 // environment's branch policy keeps the token from it anyway.
 
 export const DISPATCH_ADMISSION_WORKFLOW = "clued-work-admission-dispatch.yml";
-export const DISPATCH_GATED_WORKFLOWS = ["clued-connection-authorization.yml", "clued-g4-database.yml", "information-flow-e2e.yml"];
+export const DISPATCH_GATED_WORKFLOWS = ["clued-connection-authorization.yml", "clued-g4-database.yml", "information-flow-e2e.yml", "clued-handover-external-qualification.yml", "clued-handover-disposable-idle.yml", "clued-standard-runner-actor-qualification.yml"];
 export const DISPATCH_ADMISSION_TTL_SECONDS = 1800;
 export const ADMITTED_HEAD_TITLE = "clued-admitted-head";
+export const DISPATCH_NATIVE_VERDICT_TITLE = "clued-dispatch-native-verdict-v1";
+// Only the real Native response is projected; a missing field stays null.
+// This carrier records an existing admission, never creates an OS permission.
+export function closeNativeDispatchVerdict(payload,request){
+  const uuid=v=>typeof v==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
+  const positive=v=>Number.isSafeInteger(v)&&v>0;
+  const claim=payload?.claim;
+  const expiry=typeof claim?.expires_at==='string'&&claim.expires_at.length<=64&&Number.isFinite(Date.parse(claim.expires_at))?claim.expires_at:null;
+  const fields={verdict:payload?.verdict==='ADMITTED'?'ADMITTED':null,
+    execution_authorized:typeof payload?.execution_authorized==='boolean'?payload.execution_authorized:null,
+    execution_epoch:positive(payload?.execution_epoch)?payload.execution_epoch:null,
+    execution_policy:['active','staged'].includes(payload?.execution_policy)?payload.execution_policy:null,
+    head_authorization_id:uuid(payload?.head_authorization_id)?payload.head_authorization_id:null,
+    task_id:uuid(claim?.task_id)?claim.task_id:null,fence:positive(claim?.fence)?claim.fence:null,
+    claim_status:['ACTIVE','DRAINING'].includes(claim?.status)?claim.status:null,expires_at:expiry};
+  return {contract:'clued.native-ci-dispatch-verdict/1',subject:{scope:request.scope,claim_id:request.claim_id,
+    repository:request.repository,head_sha:request.head_sha,target_branch:request.target_branch,workflow:request.workflow},
+    native:fields,complete:fields.verdict==='ADMITTED'&&fields.execution_authorized===true&&fields.execution_epoch!==null&&fields.execution_policy!==null&&fields.task_id!==null&&fields.fence!==null&&fields.claim_status!==null&&fields.expires_at!==null};
+}
+
 
 // The head the admission run verified, from its own notice annotation. The
 // run executes default-branch code only, so the annotation is that code's.
@@ -1576,11 +3488,118 @@ function workflowFileOf(env) {
   return match ? match[1] : null;
 }
 
+// Rule 41ab823a by tree (FABLE-main-push-tree-reuse §2.2): the first attempt of a main push of a required-test
+// workflow in the reuse table (proof "ancestry") reuses the merged PR head's passing run of the same tree.
+// scripts/ci/clued-tree-reuse.mjs decides (no repository imports); it reads only GitHub's own records with this job's token and
+// returns run_heavy=true on anything it cannot prove. Null: not a subject, nothing was read.
+async function mainPushTreeReuse({ env, fetchImpl, sleep }) {
+  const workflow = workflowFileOf(env);
+  let reuse;
+  try {
+    reuse = await import("./clued-tree-reuse.mjs");
+  } catch (error) {
+    return { run_heavy: true, reason: `reuse table unreadable (${error instanceof Error ? error.message : String(error)})` };
+  }
+  if (!workflow || !Object.hasOwn(reuse.TARGETS, workflow) || reuse.TARGETS[workflow].proof !== "ancestry") return null;
+  return reuse.evaluatePush({ ...env, REUSE_WORKFLOW: workflow }, fetchImpl, { sleep });
+}
+
+async function stagingRepairGate({ env, fetchImpl, outcome, attempt }) {
+  const refuse = reason => Object.assign(outcome, { verdict: "RERUN_REFUSED", reasons: [`staging run attempt ${attempt}: ${reason}`] });
+  const repository = env.GITHUB_REPOSITORY;
+  const head = env.GITHUB_SHA;
+  const runId = env.GITHUB_RUN_ID;
+  if (!/^[a-f0-9]{40}$/.test(head ?? "") || !/^[0-9]{1,20}$/.test(runId ?? "")
+    || !env.GITHUB_TOKEN || env.GITHUB_ACTOR !== "clued-ci-checks-turing-20261018[bot]")
+    return refuse("the S, run ID, token or train App actor is missing or invalid");
+  let self;
+  try {
+    self = await githubJson(fetchImpl, env, `/repos/${repository}/actions/runs/${runId}`);
+  } catch (error) {
+    return refuse(`the staging run could not be read (${error instanceof Error ? error.message : String(error)})`);
+  }
+  if (String(self?.id) !== runId || self.event !== "push" || self.head_branch !== "clued-train/staging"
+    || self.path !== ".github/workflows/clued-required-tests.yml" || self.actor?.login !== env.GITHUB_ACTOR)
+    return refuse("the run does not bind the staging ref, workflow and train App");
+  const repair = await independentRepairRerun({ fetchImpl, env, head, attempt, self });
+  if (!repair.allowed) return refuse(repair.reason);
+  return Object.assign(outcome, { admitted: true, verdict: "ADMITTED", head_sha: head,
+    repair_rerun: { attempt, earlier_attempts: repair.attempts } });
+}
+
+// A missing or entirely skipped PR run is a PR admission subject, never a generic hand dispatch.
+// Dispatch on the PR branch so Actions reports its checks on this exact head.
+// No token, App, rerun allowance or automation identity is added here.
+async function requiredTestsDispatchGate({ env, event, fetchImpl, sleep, now, outcome }) {
+  const refuse = reason => Object.assign(outcome, { admitted: false, verdict: 'REJECTED', reasons: [reason] });
+  const { pr: number, head } = event?.inputs ?? {};
+  if (!/^[1-9][0-9]{0,9}$/.test(String(number ?? '')) || !/^[a-f0-9]{40}$/.test(head ?? '')
+    || env.GITHUB_ACTOR !== env.GITHUB_REPOSITORY_OWNER || !env.GITHUB_REPOSITORY_OWNER
+    || env.CLUED_ADMISSION_GATE_SOURCE !== INDEPENDENT_GATE_SOURCE
+    || String(env.GITHUB_RUN_ATTEMPT ?? '1') !== '1' || env.GITHUB_SHA !== head)
+    return refuse('required_tests_dispatch_invalid_target_actor_or_attempt');
+  const repository = env.GITHUB_REPOSITORY;
+  const defaultBranch = event?.repository?.default_branch;
+  const live = pr => pr?.number === Number(number) && pr.state === 'open' && pr.head?.sha === head
+    && pr.head?.repo?.full_name === repository && pr.base?.repo?.full_name === repository
+    && pr.base?.ref === defaultBranch && defaultBranch === 'main'
+    && env.GITHUB_REF === `refs/heads/${pr.head.ref}` && env.GITHUB_REF_NAME === pr.head.ref;
+  const pr = await githubJson(fetchImpl, env, `/repos/${repository}/pulls/${number}`);
+  if (!live(pr)) return refuse('required_tests_dispatch_pr_closed_or_moved');
+  if (!/^[1-9][0-9]{0,19}$/.test(String(env.GITHUB_RUN_ID ?? '')))
+    return refuse('required_tests_dispatch_run_missing');
+  const self = await githubJson(fetchImpl, env, `/repos/${repository}/actions/runs/${env.GITHUB_RUN_ID}`);
+  if (self?.id !== Number(env.GITHUB_RUN_ID) || self.event !== 'workflow_dispatch' || self.head_sha !== head
+    || self.head_branch !== pr.head.ref || self.run_attempt !== 1
+    || self.path?.split('@')[0] !== '.github/workflows/clued-required-tests.yml')
+    return refuse('required_tests_dispatch_run_mismatch');
+  const list = await githubJson(fetchImpl, env,
+    `/repos/${repository}/actions/workflows/clued-required-tests.yml/runs?head_sha=${head}&per_page=100`);
+  // The complete head inventory must contain this dispatch exactly once. Older
+  // PR runs may exist only if every attempt completed without running a heavy
+  // job. A prior dispatch still consumes this recovery, whatever its outcome.
+  const runs = list?.workflow_runs;
+  if (!Array.isArray(runs) || list.total_count !== runs.length || runs.length > 100
+    || runs.some(r => !r || typeof r !== 'object')
+    || runs.filter(r => r?.id === self.id && r.head_sha === head).length !== 1
+    || new Set(runs.map(r => r?.id)).size !== runs.length)
+    return refuse('required_tests_dispatch_run_not_missing_or_unknown');
+  for (const run of runs.filter(r => r.id !== self.id)) {
+    if (!Number.isSafeInteger(run.id) || run.id <= 0 || run.head_sha !== head || run.event !== 'pull_request'
+      || run.status !== 'completed' || !Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1 || run.run_attempt > 100)
+      return refuse('required_tests_dispatch_prior_run_not_completed_pr');
+    for (let attempt = 1; attempt <= run.run_attempt; attempt += 1) {
+      const body = await githubJson(fetchImpl, env,
+        `/repos/${repository}/actions/runs/${run.id}/attempts/${attempt}/jobs?per_page=100`);
+      const jobs = body?.jobs;
+      if (!Array.isArray(jobs) || body.total_count !== jobs.length || jobs.length > 100
+        || jobs.some(j => !j || j.head_sha !== head || j.status !== 'completed')
+        || jobs.filter(j => j.name === INDEPENDENT_GATE_JOB_NAME).length !== 1
+        || !jobs.some(j => j.name !== INDEPENDENT_GATE_JOB_NAME)
+        || jobs.some(j => j.name !== INDEPENDENT_GATE_JOB_NAME && j.conclusion !== 'skipped'))
+        return refuse('required_tests_dispatch_prior_jobs_ran_or_unknown');
+    }
+  }
+  // Fable 11-20 补“补跑上限的范围”: the re-run budget is per run ID; this dispatch is a new run (its own first attempt), and a re-run of it
+  // is judged by required-tests-failure-rule.mjs on its own attempts. Earlier runs bound it only as above: one dispatch a head, none after a
+  // heavy job ran.
+  const admitted = await gate({ env, event: { ...event, pull_request: pr }, eventName: 'pull_request', fetchImpl, sleep, now });
+  if (!live(await githubJson(fetchImpl, env, `/repos/${repository}/pulls/${number}`)))
+    return refuse('required_tests_dispatch_pr_changed_during_gate');
+  return { ...admitted, event: 'workflow_dispatch' };
+}
+
 const DISPATCH_HOWTO = `dispatch ${DISPATCH_ADMISSION_WORKFLOW} on the default branch with workflow, ref and claim_id first, then pass its run id as admission_run_id`;
 
 async function dispatchGate({ env, event, fetchImpl, now, outcome }) {
   const workflow = workflowFileOf(env);
   const ref = env.GITHUB_REF_NAME ?? "";
+  if(workflow && Object.hasOwn(PUBLISHER_FILES,`.github/workflows/${workflow}`) &&
+    !DISPATCH_GATED_WORKFLOWS.includes(workflow)) {
+    outcome.verdict="REJECTED";
+    outcome.reasons=["publisher_dispatch_not_installed: a qualified self-hosted admission control is required"];
+    return outcome;
+  }
   if (!workflow || !DISPATCH_GATED_WORKFLOWS.includes(workflow)) {
     outcome.admitted = true;
     outcome.verdict = "NOT_APPLICABLE";
@@ -1590,69 +3609,62 @@ async function dispatchGate({ env, event, fetchImpl, now, outcome }) {
   const defaultBranch = (event && event.repository && event.repository.default_branch) || "main";
   const runId = String((event && event.inputs && event.inputs.admission_run_id) ?? "").trim();
   const attempt = rerunAttempt(env);
-  try {
-    if (attempt) {
-      outcome.verdict = "RERUN_REFUSED";
-      outcome.reasons.push(`run attempt ${attempt}: ${RERUN_HOWTO}`);
-    } else if (!/^[0-9]{1,20}$/.test(runId)) {
+  if (attempt) {
+    outcome.verdict = "RERUN_REFUSED";
+    outcome.reasons.push(`run attempt ${attempt}: ${RERUN_HOWTO}`);
+  } else if (!/^[0-9]{1,20}$/.test(runId)) {
+    outcome.verdict = "REJECTED";
+    outcome.reasons.push(`admission_run_missing: ${DISPATCH_HOWTO}`);
+  } else {
+    if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is not set.");
+    const run = await githubJson(fetchImpl, env, `/repos/${env.GITHUB_REPOSITORY}/actions/runs/${runId}`, { allowMissing: true });
+    if (!run) {
       outcome.verdict = "REJECTED";
-      outcome.reasons.push(`admission_run_missing: ${DISPATCH_HOWTO}`);
+      outcome.reasons.push(`admission_run_not_found:${runId}`);
     } else {
-      if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is not set.");
-      const run = await githubJson(fetchImpl, env, `/repos/${env.GITHUB_REPOSITORY}/actions/runs/${runId}`, { allowMissing: true });
-      if (!run) {
-        outcome.verdict = "REJECTED";
-        outcome.reasons.push(`admission_run_not_found:${runId}`);
+      outcome.admission_run = { id: run.id, status: run.status, conclusion: run.conclusion ?? null, html_url: run.html_url ?? null };
+      const title = String(run.display_title ?? "").split(" ");
+      const expectedPath = `.github/workflows/${DISPATCH_ADMISSION_WORKFLOW}`;
+      const runPath = String(run.path ?? "");
+      const checks = [
+        [runPath === expectedPath || runPath.startsWith(`${expectedPath}@`), `admission_run_wrong_workflow:${runPath}`],
+        [run.event === "workflow_dispatch", `admission_run_wrong_event:${run.event}`],
+        [run.head_branch === defaultBranch, `admission_run_not_on_default_branch:${run.head_branch}`],
+        [run.status === "completed" && run.conclusion === "success", `admission_run_not_successful:${run.status}/${run.conclusion}`],
+        [now() - Date.parse(run.created_at) <= DISPATCH_ADMISSION_TTL_SECONDS * 1000, `admission_run_expired:${run.created_at}`],
+        [title.length === 4 && title[0] === "admit" && title[1] === workflow && title[2] === ref && CLAIM_ID.test(title[3]),
+          `admission_run_other_target:${run.display_title}`],
+      ];
+      for (const [ok, reason] of checks) if (!ok) outcome.reasons.push(reason);
+      if (title.length === 4 && CLAIM_ID.test(title[3])) outcome.claim_id = title[3];
+      if (outcome.reasons.length === 0) {
+        // Re-review N3: the admission covers the commit it verified, not
+        // whatever the ref points at later.
+        const admitted = await admittedHeadOf(fetchImpl, env, run.id);
+        outcome.head_sha = env.GITHUB_SHA ?? null;
+        if (!admitted) outcome.reasons.push("admission_run_head_unknown");
+        else if (admitted !== String(env.GITHUB_SHA ?? "").toLowerCase()) outcome.reasons.push(`admission_run_other_head:${admitted}`);
+      }
+      if (outcome.reasons.length === 0) {
+        if (!await executionEpochCurrent(fetchImpl, env, env.GITHUB_WORKSPACE, {
+          repository: env.GITHUB_REPOSITORY, head_sha: env.GITHUB_SHA, target_branch: ref, workflow,
+        })) outcome.reasons.push("work_claim_execution_epoch_stale");
+      }
+      if (outcome.reasons.length === 0) {
+        outcome.verdict = "ADMITTED";
+        outcome.admitted = true;
       } else {
-        outcome.admission_run = { id: run.id, status: run.status, conclusion: run.conclusion ?? null, html_url: run.html_url ?? null };
-        const title = String(run.display_title ?? "").split(" ");
-        const expectedPath = `.github/workflows/${DISPATCH_ADMISSION_WORKFLOW}`;
-        const runPath = String(run.path ?? "");
-        const checks = [
-          [runPath === expectedPath || runPath.startsWith(`${expectedPath}@`), `admission_run_wrong_workflow:${runPath}`],
-          [run.event === "workflow_dispatch", `admission_run_wrong_event:${run.event}`],
-          [run.head_branch === defaultBranch, `admission_run_not_on_default_branch:${run.head_branch}`],
-          [run.status === "completed" && run.conclusion === "success", `admission_run_not_successful:${run.status}/${run.conclusion}`],
-          [now() - Date.parse(run.created_at) <= DISPATCH_ADMISSION_TTL_SECONDS * 1000, `admission_run_expired:${run.created_at}`],
-          [title.length === 4 && title[0] === "admit" && title[1] === workflow && title[2] === ref && CLAIM_ID.test(title[3]),
-            `admission_run_other_target:${run.display_title}`],
-        ];
-        for (const [ok, reason] of checks) if (!ok) outcome.reasons.push(reason);
-        if (title.length === 4 && CLAIM_ID.test(title[3])) outcome.claim_id = title[3];
-        if (outcome.reasons.length === 0) {
-          // Re-review N3: the admission covers the commit it verified, not
-          // whatever the ref points at later.
-          const admitted = await admittedHeadOf(fetchImpl, env, run.id);
-          outcome.head_sha = env.GITHUB_SHA ?? null;
-          if (!admitted) outcome.reasons.push("admission_run_head_unknown");
-          else if (admitted !== String(env.GITHUB_SHA ?? "").toLowerCase()) outcome.reasons.push(`admission_run_other_head:${admitted}`);
-        }
-        if (outcome.reasons.length === 0) {
-          outcome.verdict = "ADMITTED";
-          outcome.admitted = true;
-        } else {
-          outcome.verdict = "REJECTED";
-        }
+        outcome.verdict = "REJECTED";
       }
     }
-  } catch (error) {
-    if (outcome.enforced) throw error;
-    outcome.verdict = "NOT_ENFORCED";
-    outcome.reasons.push(`advisory gate unavailable: ${error instanceof Error ? error.message : String(error)}`);
-  }
-  if (!outcome.admitted && !outcome.enforced) {
-    outcome.advisory = true;
-    outcome.admitted = true;
-    outcome.reasons.push("advisory only: CLUED_WORK_ADMISSION_ENFORCE is not set");
   }
   return outcome;
 }
 
 // The dispatch admission run (step 1 above). Inputs arrive as environment
 // variables; the run must be on the default branch.
-export async function dispatchAdmit({ env, fetchImpl, workspace }) {
-  const enforced = enforcementEnabled(env);
-  const outcome = emptyOutcome("workflow_dispatch", enforced);
+async function dispatchAdmitCore({ env, fetchImpl, workspace }) {
+  const outcome = emptyOutcome("workflow_dispatch");
   const workflow = String(env.ADMIT_WORKFLOW ?? "").trim();
   const ref = String(env.ADMIT_REF ?? "").trim();
   const claimId = String(env.ADMIT_CLAIM_ID ?? "").trim();
@@ -1666,56 +3678,34 @@ export async function dispatchAdmit({ env, fetchImpl, workspace }) {
   if (!env.GITHUB_TOKEN) throw new Error("GITHUB_TOKEN is not set.");
   outcome.claim_id = claimId;
   outcome.scope = scope;
-  const notEnforced = (reason) => {
-    outcome.admitted = true;
-    if (outcome.verdict === null || outcome.verdict === "ERROR") outcome.verdict = "NOT_ENFORCED";
-    outcome.reasons.push(reason);
-    return outcome;
-  };
-  try {
-    const commit = await githubJson(fetchImpl, env, `/repos/${env.GITHUB_REPOSITORY}/commits/${encodeURIComponent(ref)}`, { allowMissing: true });
-    if (!commit || typeof commit.sha !== "string") throw new Error(`ref ${ref} was not found.`);
-    outcome.head_sha = commit.sha;
-    if (!env.CLUED_CONTEXT_READ_TOKEN) {
-      if (enforced) throw new Error("CLUED_CONTEXT_READ_TOKEN is not set; admission cannot be verified.");
-      return notEnforced("CLUED_CONTEXT_READ_TOKEN is not set; advisory verification skipped");
-    }
-    // The dispatched head is metered against the Task's CI budget like a pull
-    // request head (re-review MAJOR-6), and the run records the head it
-    // admitted, which the heavy workflow's gate compares with its own commit.
-    const verified = await verifyClaim(fetchImpl, env, { scope, claim_id: claimId, head_sha: commit.sha, ci_dispatch: true }, workspace);
-    if (verified.kind === "rpc_unavailable") {
-      if (enforced) throw new Error(`Clued ${VERIFY_RPC} is not deployed (${verified.detail}).`);
-      return notEnforced(`${VERIFY_RPC} is not deployed yet (${verified.detail})`);
-    }
-    if (verified.kind === "refused") {
-      if (enforced) throw new Error(`Clued refused the verification request (${verified.detail}).`);
-      return notEnforced(`Clued refused the verification request (${verified.detail})`);
-    }
-    outcome.verdict = verified.verdict;
-    outcome.reasons.push(...verified.reasons);
-    if (verified.payload.claim && typeof verified.payload.claim === "object") {
-      const { claim } = verified.payload;
-      outcome.claim = {
-        task_id: claim.task_id ?? null, status: claim.status ?? null, fence: claim.fence ?? null,
-        expires_at: claim.expires_at ?? null, base_commit: claim.base_commit ?? null,
-        bound_pr: claim.bound_pr ?? null,
-        write_set: Array.isArray(claim.write_set) ? claim.write_set : [],
-      };
-    }
-    if (enforced) {
-      outcome.admitted = outcome.verdict === "ADMITTED";
-    } else {
-      outcome.advisory = true;
-      outcome.admitted = true;
-      outcome.reasons.push("advisory only: CLUED_WORK_ADMISSION_ENFORCE is not set");
-    }
-    if (outcome.admitted) console.log(`::notice title=${ADMITTED_HEAD_TITLE}::${commit.sha}`);
-    return outcome;
-  } catch (error) {
-    if (enforced) throw error;
-    return notEnforced(`advisory verification unavailable: ${error instanceof Error ? error.message : String(error)}`);
+  const commit = await githubJson(fetchImpl, env, `/repos/${env.GITHUB_REPOSITORY}/commits/${encodeURIComponent(ref)}`, { allowMissing: true });
+  if (!commit || typeof commit.sha !== "string") throw new Error(`ref ${ref} was not found.`);
+  outcome.head_sha = commit.sha;
+  if (!env.CLUED_CONTEXT_READ_TOKEN) throw new Error("CLUED_CONTEXT_READ_TOKEN is not set; admission cannot be verified.");
+  // The dispatched head is metered against the Task's CI budget like a pull
+  // request head (re-review MAJOR-6), and the run records the head it
+  // admitted, which the heavy workflow's gate compares with its own commit.
+  const verified = await verifyClaim(fetchImpl, env, { scope, claim_id: claimId, head_sha: commit.sha,
+    ci_dispatch: true, repository: env.GITHUB_REPOSITORY, target_branch: ref, workflow }, workspace);
+  if (verified.kind === "rpc_unavailable") throw new Error(`Clued ${VERIFY_RPC} is not deployed (${verified.detail}).`);
+  if (verified.kind === "refused") throw new Error(`Clued refused the verification request (${verified.detail}).`);
+  outcome.verdict = verified.verdict;
+  outcome.reasons.push(...verified.reasons);
+  outcome.dispatch_admission = closeNativeDispatchVerdict(verified.payload,{scope,claim_id:claimId,head_sha:commit.sha,repository:env.GITHUB_REPOSITORY,target_branch:ref,workflow});
+  if(outcome.dispatch_admission.complete) console.log(`::notice title=${DISPATCH_NATIVE_VERDICT_TITLE}::${JSON.stringify(outcome.dispatch_admission)}`);
+
+  if (verified.payload.claim && typeof verified.payload.claim === "object") {
+    const { claim } = verified.payload;
+    outcome.claim = {
+      task_id: claim.task_id ?? null, status: claim.status ?? null, fence: claim.fence ?? null,
+      expires_at: claim.expires_at ?? null, base_commit: claim.base_commit ?? null,
+      bound_pr: claim.bound_pr ?? null,
+      write_set: Array.isArray(claim.write_set) ? claim.write_set : [],
+    };
   }
+  outcome.admitted = outcome.verdict === "ADMITTED";
+  if (outcome.admitted) console.log(`::notice title=${ADMITTED_HEAD_TITLE}::${commit.sha}`);
+  return outcome;
 }
 
 // ---------------------------------------------------------------------------
@@ -1723,10 +3713,23 @@ export async function dispatchAdmit({ env, fetchImpl, workspace }) {
 
 export function renderSummary(outcome) {
   const lines = [];
-  lines.push("## clued-work-admission");
+  lines.push("## kooyumi-work-admission");
   lines.push("");
-  const mode = outcome.enforced ? "enforced" : "advisory (CLUED_WORK_ADMISSION_ENFORCE is not set)";
-  lines.push(`**Verdict:** \`${outcome.verdict}\` · admitted: \`${outcome.admitted}\` · ${mode}`);
+  // Merge Admission v0.1 §10: the mode first, then the rules it gave.
+  const admission = outcome.admission_mode;
+  if (admission) {
+    lines.push(`**Mode:** \`${admission.state}\`${admission.layer ? ` · layer \`${admission.layer}\`` : ""} · source \`${admission.source}\`${admission.policy_version ? ` · policy v${admission.policy_version}` : ""}`);
+    for (const error of admission.errors ?? []) lines.push(`- fail closed to frozen: ${error}`);
+  }
+  lines.push(`**Verdict:** \`${outcome.verdict}\` · admitted: \`${outcome.admitted}\` · enforced`);
+  if (admission && admission.rules) {
+    const columns = ["work_claim", "owner_grant", "up_to_date", "merge_slot", "reruns_per_head", "auto_merge", "merge_actor"];
+    lines.push("");
+    lines.push(`| ${columns.join(" | ")} |`);
+    lines.push(`| ${columns.map(() => "---").join(" | ")} |`);
+    lines.push(`| ${columns.map((column) => admission.rules[column]).join(" | ")} |`);
+    lines.push("");
+  }
   if (outcome.claim_id) lines.push(`**Claim:** \`${outcome.claim_id}\` (scope \`${outcome.scope}\`)`);
   if (outcome.claim) {
     lines.push(`**Claim state:** task \`${outcome.claim.task_id}\` · ${outcome.claim.status} · fence ${outcome.claim.fence} · expires ${outcome.claim.expires_at}${outcome.claim.base_commit ? ` · base \`${outcome.claim.base_commit}\`` : ""}`);
@@ -1785,14 +3788,14 @@ function appendFile(file, text) {
 
 // ---------------------------------------------------------------------------
 // App-posted check (Owner Decision 37e01bb1). Any job can be named
-// clued-work-admission, so a pull request could add one that passes. This
+// kooyumi-work-admission, so a pull request could add one that passes. This
 // mode posts the admission result once more as the Owner's dedicated GitHub
 // App, whose private key lives only in the clued-admission environment
 // (deployment branches: main). The main ruleset can then require
 // APP_CHECK_NAME from that App, which no pull-request workflow can post.
 // Without the App's id and key it posts nothing and says so.
 
-export const APP_CHECK_NAME = "clued-admission-verified";
+export const APP_CHECK_NAME = "kooyumi-admission-verified";
 
 function base64url(input) {
   return Buffer.from(input).toString("base64").replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
@@ -1823,9 +3826,196 @@ async function appRequest(fetchImpl, env, method, route, bearer, body) {
   return response.json();
 }
 
-// Posts one completed clued-admission-verified check as the App. externalId
+// Posts one completed kooyumi-admission-verified check as the App. externalId
 // names the pull request and the run that decided ("pr:<n>:run:<run id>").
-export async function postAppCheck({ env, fetchImpl, now = () => Date.now(), headSha, success, title, summary, prNumber, name = APP_CHECK_NAME }) {
+export async function postAppCheckCore({ env, fetchImpl, now = () => Date.now(), headSha, success, title, summary, prNumber, name = APP_CHECK_NAME,
+  readPolicyFile = fs.readFileSync }) {
+  const appId = (env.CLUED_ADMISSION_APP_ID ?? "").trim();
+  const key = (env.CLUED_ADMISSION_APP_PRIVATE_KEY ?? "").trim();
+  if (!appId || !key) return { posted: false, reason: "the clued-admission App is not configured (CLUED_ADMISSION_APP_ID / CLUED_ADMISSION_APP_PRIVATE_KEY)" };
+  const repository = env.GITHUB_REPOSITORY;
+  let publication = null;
+  let publicationSettlement = null;
+  let publicationScope = null;
+  let publicationPostStarted = false;
+  try {
+    if (success) {
+      if (!env.CLUED_CONTEXT_READ_TOKEN || !env.GITHUB_TOKEN || !/^[0-9]{1,10}$/.test(String(prNumber ?? ""))) {
+        throw new Error("live publication verification credentials or pull request are missing");
+      }
+      const pr = await githubJson(fetchImpl, env, `/repos/${repository}/pulls/${prNumber}`);
+      if (pr?.state !== "open" || pr?.head?.sha !== headSha) throw new Error("the publication head is no longer current");
+      const binding = await resolvePullRequestBinding(fetchImpl, env, pr, { readOnly: true });
+      const reference = binding.binding_status === 'bound' ? claimReferenceFromBinding(binding) : null;
+      const unbound = binding.binding_status === 'unbound' && binding.task_id === null && binding.claim === null;
+      if (!reference && !unbound) throw new PRTaskBindingError('pr_binding_current_claim_required');
+      publicationScope = reference?.scope ?? null;
+      const paths = await changedPathsOfPullRequest(fetchImpl, env, repository, prNumber);
+      if (paths.file_count !== pr.changed_files) throw new Error("publication changed paths are incomplete");
+      if (!reference) {
+        // Preserve the existing Owner-policy advisory case. The trusted
+        // Source classifies actual paths, including changes against main's
+        // current tip; it does not invent a Task scope or waive Native's
+        // existing publication_begin decision.
+        const mode = resolveMode({ env, workspace: env.GITHUB_WORKSPACE, readFile: readPolicyFile });
+        const comparison = await baseTipCompare(fetchImpl, env, repository, pr);
+        const layer = layerOf([...new Set([...paths.paths, ...comparison.paths])], mode.policy,
+          { unknown: comparison.truncated });
+        if (effectiveRules(mode.policy, mode.state, layer).work_claim !== 'advise')
+          throw new PRTaskBindingError('pr_binding_current_claim_required');
+      }
+      const publicationReply = await cluedRpc(fetchImpl, env, env.GITHUB_WORKSPACE, VERIFY_RPC, {
+        action: "publication_begin", ...(reference ? { scope: reference.scope, claim_id: reference.claim_id } : {}),
+        pr_ref: `${repository}#${prNumber}`, head_sha: headSha, base_sha: pr.base.sha,
+        target_branch: pr.base.ref, changed_paths: paths.paths, run_id: String(env.GITHUB_RUN_ID),
+        publication_key: randomUUID(),
+      });
+      if (publicationReply.status !== 200 || !publicationReply.body || typeof publicationReply.body !== "object") {
+        throw new Error(`live publication verification failed: ${publicationReply.detail}`);
+      }
+      publication = publicationReply.body;
+      if (!reference && !(publication.status === 'ok' && publication.publication_required === false
+        && !publication.publication_id && (!Object.hasOwn(publication, 'verdict') || publication.verdict === 'ADMITTED')))
+        throw new PRTaskBindingError('pr_binding_publication_not_exempt');
+      if (typeof publication.scope === "string") publicationScope = publication.scope;
+      if (publication.publication_required !== false && publication.verdict !== "ADMITTED") {
+        success = false; title = "REJECTED: handover authorization changed";
+        summary = "The live work authorization no longer admits this publication.";
+      }
+    }
+    const jwt = appJwt(appId, key, Math.floor(now() / 1000));
+    const installation = await appRequest(fetchImpl, env, "GET", `/repos/${repository}/installation`, jwt);
+    const token = await appRequest(fetchImpl, env, "POST", `/app/installations/${installation.id}/access_tokens`, jwt,
+      { repositories: [repository.split("/")[1]], permissions: { checks: "write" } });
+    const number = String(prNumber ?? "").trim();
+    const runId = String(env.GITHUB_RUN_ID ?? "").trim();
+    const externalId = /^[0-9]{1,10}$/.test(number) && /^[0-9]{1,20}$/.test(runId)
+      ? `pr:${number}:run:${runId}` + (publication?.publication_id ? `:publication:${publication.publication_id}` : "") : undefined;
+    publicationPostStarted = true;
+    const check = await appRequest(fetchImpl, env, "POST", `/repos/${repository}/check-runs`, token.token, {
+      name, head_sha: headSha, status: "completed", conclusion: success ? "success" : "failure",
+      ...(externalId ? { external_id: externalId } : {}),
+      output: { title, summary },
+    });
+    if (publication?.publication_id) {
+      const finishReply = await cluedRpc(fetchImpl, env, env.GITHUB_WORKSPACE, VERIFY_RPC, {
+        action: "publication_finish", scope: publicationScope,
+        publication_id: publication.publication_id, check_run_id: String(check.id),
+      });
+      if (finishReply.status !== 200 || finishReply.body?.status !== "committed") {
+        throw new Error(`publication settlement failed: ${finishReply.detail}`);
+      }
+      const finished = finishReply.body;
+      publicationSettlement = finished;
+      if (finished.must_revoke) {
+        await appRequest(fetchImpl, env, "PATCH", `/repos/${repository}/check-runs/${check.id}`, token.token, {
+          status: "completed", conclusion: "failure", output: {
+            title: "REJECTED: handover superseded this publication",
+            summary: "This publication finished after its execution epoch was revoked.",
+          },
+        });
+        success = false;
+      }
+    }
+    return { posted: true, head_sha: headSha, conclusion: success ? "success" : "failure", check_run_id: check.id ?? null,
+      ...(publication?.publication_id ? { external_id: externalId, publication_observation: {
+        publication_id: publication.publication_id, begin_receipt_id: publication.receipt_id,
+        begin_execution_epoch: publication.execution_epoch ?? publication.claim?.execution_epoch,
+        finish_receipt_id: publicationSettlement?.receipt_id,
+        finish_execution_epoch: publicationSettlement?.execution_epoch,
+        finish_status: publicationSettlement?.status, must_revoke: publicationSettlement?.must_revoke,
+      }} : {}) };
+  } catch (error) {
+    if (publication?.publication_id && !publicationPostStarted) {
+      // This path knows the check POST was never sent. An uncertain POST
+      // leaves its ticket open until its exact external effect is found.
+      await cluedRpc(fetchImpl, env, env.GITHUB_WORKSPACE, VERIFY_RPC, {
+        action: "publication_abort", scope: publicationScope, publication_id: publication.publication_id, not_sent: true,
+      }).catch(() => {});
+    }
+    return { posted: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+export async function postAppCheck(args) {
+  const recorder=args.observation_recorder??createNaturalRecorder({env:args.env,sourceUrl:import.meta.url,sourcePath:"scripts/ci/clued-work-admission.mjs"});let result=null;
+  try {result=await postAppCheckCore(args);return result;}
+  finally {
+    recorder.record("app_check",{prNumber:args.prNumber,headSha:args.headSha,name:args.name??APP_CHECK_NAME,result,
+      admitStepOutcome:args.env.ADMISSION_OUTCOME,failure_code:!(args.env.CLUED_ADMISSION_APP_ID??"").trim()?"APP_NOT_CONFIGURED":"APP_POST_FAILED"});
+    if(!args.observation_recorder)recorder.finish(result===null?"exception":"returned");
+  }
+}
+
+// PLAN-cicd-endstate-s6-s8-20261130 §14 (S9): the visibility of the repository as the event of this run has it
+// (github.event.repository.visibility), reported to Clued with every read of the mode: "public" | "private", or null when the
+// event does not say (Clued then keeps hosted).
+export function repositoryVisibility(env) {
+  const named = String(env.ADMISSION_REPOSITORY_VISIBILITY ?? "").trim();
+  if (named === "public" || named === "private") return named;
+  try {
+    const repository = JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH, "utf8")).repository;
+    if (repository.visibility === "public" || repository.visibility === "private") return repository.visibility;
+    return repository.private === true ? "private" : repository.private === false ? "public" : null;
+  } catch {
+    return null;
+  }
+}
+
+// Whom the mode is asked about: the scope of the claim of this pull request (global when it has none; Clued tells the mode by the
+// repository id), the repository, and, for the admission of one head, the head and the claim the node admission would be for.
+// null only when the workflow does not hand a scope to this step at all (ADMISSION_SCOPE undefined: before PR-戊 2 the mode is not
+// part of the run). Throws when the scope is no scope or the repository id is missing: nobody to ask about is unread as well.
+const MODE_SCOPE = /^(global|project:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
+const CLAIM_UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const POSITIVE = /^[1-9][0-9]{0,14}$/;
+const modeUnread = (why) => new Error(`the admission mode could not be read (${VERIFY_RPC} ${ADMISSION_MODE_ACTION}: ${why}); nothing is posted`);
+export function admissionModeSubject(env, { headSha = null, prNumber = null } = {}) {
+  if (env.ADMISSION_SCOPE === undefined) return null;
+  const word = (value) => String(value ?? "").trim();
+  const scope = word(env.ADMISSION_SCOPE).toLowerCase() || "global";
+  if (!MODE_SCOPE.test(scope)) throw modeUnread("ADMISSION_SCOPE is neither global nor project:<id>");
+  if (!POSITIVE.test(word(env.GITHUB_REPOSITORY_ID))) throw modeUnread("GITHUB_REPOSITORY_ID is missing");
+  const subject = { scope, repository_id: Number(word(env.GITHUB_REPOSITORY_ID)) };
+  if (/^[0-9a-f]{40}$/.test(word(headSha)) && /^[1-9][0-9]{0,9}$/.test(word(prNumber))) {
+    subject.pr = Number(word(prNumber));
+    subject.head_sha = word(headSha);
+    const claim = word(env.ADMISSION_CLAIM_ID).toLowerCase(), fence = word(env.ADMISSION_CLAIM_FENCE), epoch = word(env.ADMISSION_EXECUTION_EPOCH);
+    if (CLAIM_UUID.test(claim) && POSITIVE.test(fence) && POSITIVE.test(epoch)) Object.assign(subject, { claim_id: claim, claim_fence: Number(fence), execution_epoch: Number(epoch) });
+  }
+  return subject;
+}
+
+// PLAN-cicd-endstate-s6-s8-20261130 §4.2, PR-戊 2: the admission mode as Clued holds it now (see ADMISSION_MODE_ACTION). null only for
+// a null subject (admissionModeSubject). rejudged: the listed heads that are done. Throws whenever the answer is not a mode.
+export async function readAdmissionMode({ env, fetchImpl, workspace = env.GITHUB_WORKSPACE, subject, now = () => Date.now(), rejudged = [] }) {
+  if (!subject) return null;
+  const visibility = repositoryVisibility(env);
+  const reply = await cluedRpc(fetchImpl, env, workspace, VERIFY_RPC, { action: ADMISSION_MODE_ACTION, ...subject,
+    ...(rejudged.length ? { rejudged } : {}), ...(visibility ? { visibility } : {}) });
+  const body = reply.body;
+  if (reply.status !== 200) throw modeUnread(reply.detail || `HTTP ${reply.status}`);
+  if (!body || typeof body !== "object" || body.status !== "ok" || !ADMISSION_MODES.includes(body.admission_mode)
+    || !Number.isSafeInteger(body.mode_generation) || body.mode_generation < 0) {
+    throw modeUnread(body && typeof body === "object" && body.status === "rejected" ? `rejected: ${String(body.error_code ?? "no error code").slice(0, 80)}` : "not a mode");
+  }
+  const rejudge = (Array.isArray(body.rejudge) ? body.rejudge : [])
+    .filter((entry) => entry && Number.isSafeInteger(entry.pr) && entry.pr > 0 && /^[0-9a-f]{40}$/.test(String(entry.head_sha ?? "")))
+    .map((entry) => ({ pr_number: entry.pr, head_sha: entry.head_sha }));
+  const again = Date.parse(typeof body.ask_again_at === "string" ? body.ask_again_at : "");
+  return { mode: body.admission_mode, generation: body.mode_generation, node_expected: body.node_admission === "leased" || body.node_admission === "issued",
+    recheck_after_seconds: Number.isFinite(again) ? Math.max(1, Math.ceil((again - now()) / 1000)) : 0, rejudge };
+}
+
+// The hosted admission of one head as the mode has it. Hosted mode (or no mode interface): the verdict, as a completed check with
+// the mode line. Node mode: one unfinished check, "由列车落地", whatever the verdict; it is never green, so the PR page cannot
+// merge and the train (which reads this required check as the seal) lands the head. A later hosted-mode check on the same head
+// is newer and decides again.
+export async function postModeAdmission({ env, fetchImpl, now = () => Date.now(), observation_recorder, admissionMode, headSha, success, title, summary, prNumber }) {
+  if (!admissionMode) return postAppCheck({ env, fetchImpl, now, observation_recorder, headSha, success, title, summary, prNumber });
+  const line = admissionModeLine(admissionMode);
+  const train = admissionMode.mode === HOSTED_TRAIN_MODE;
+  if (admissionMode.mode !== "node" && !(train && success)) return postAppCheck({ env, fetchImpl, now, observation_recorder, headSha, success, title, summary: `${summary}\n\n${line}`, prNumber });
   const appId = (env.CLUED_ADMISSION_APP_ID ?? "").trim();
   const key = (env.CLUED_ADMISSION_APP_PRIVATE_KEY ?? "").trim();
   if (!appId || !key) return { posted: false, reason: "the clued-admission App is not configured (CLUED_ADMISSION_APP_ID / CLUED_ADMISSION_APP_PRIVATE_KEY)" };
@@ -1839,17 +4029,72 @@ export async function postAppCheck({ env, fetchImpl, now = () => Date.now(), hea
     const runId = String(env.GITHUB_RUN_ID ?? "").trim();
     const externalId = /^[0-9]{1,10}$/.test(number) && /^[0-9]{1,20}$/.test(runId) ? `pr:${number}:run:${runId}` : undefined;
     const check = await appRequest(fetchImpl, env, "POST", `/repos/${repository}/check-runs`, token.token, {
-      name, head_sha: headSha, status: "completed", conclusion: success ? "success" : "failure",
-      ...(externalId ? { external_id: externalId } : {}),
-      output: { title, summary },
+      name: APP_CHECK_NAME, head_sha: headSha, status: "in_progress", ...(externalId ? { external_id: externalId } : {}),
+      output: train ? { title: TRAIN_ADMITTED_TITLE, summary: `${summary}\n\n已准入：这个提交由托管列车成批落地，PR 页面不合入；这条检查不结束。\n\n${admissionModeLine(admissionMode, true)}` }
+        : { title: TRAIN_LANDS_TITLE, summary: `准入模式为节点：这个提交由列车落地，PR 页面不合入；这条检查不结束。\n\n${line}` },
     });
-    return { posted: true, head_sha: headSha, conclusion: success ? "success" : "failure", check_run_id: check.id ?? null };
+    return { posted: true, head_sha: headSha, conclusion: null, check_run_id: check.id ?? null };
   } catch (error) {
     return { posted: false, error: error instanceof Error ? error.message : String(error) };
   }
 }
 
-export async function appCheck({ env, fetchImpl, now = () => Date.now() }) {
+// The in-flight heads a turn of the mode left to judge again (mode.rejudge), each once per generation: the hosted admission's own
+// run, the hourly re-verification and every push to main all come here, and whoever comes first does it. Hosted mode: the head is
+// judged now (judge; by default the admission's own evaluation) and gets the completed check. Node mode: the unfinished check
+// over whatever green stood there. Done is read off the head itself: its newest hosted admission naming the pull request carries
+// this mode and generation, so a lost settlement or two runs at once post nothing twice. The heads that are done are then told to
+// Clued in one more inquiry (rejudged; subject: the project and the repository).
+export async function clearAdmissionRejudge({ env, fetchImpl, now = () => Date.now(), workspace = env.GITHUB_WORKSPACE, readPolicyFile, observation_recorder, mode, judge, subject = null }) {
+  const repository = env.GITHUB_REPOSITORY;
+  judge ??= ({ pr }) => evaluate({ env, event: { pull_request: pr }, eventName: "pull_request_target", fetchImpl, workspace, withSummary: false,
+    ...(readPolicyFile ? { readPolicyFile } : {}) });
+  const rows = [];
+  for (const entry of mode.rejudge) {
+    const row = { pr: entry.pr_number, head: entry.head_sha, done: null };
+    rows.push(row);
+    try {
+      const newest = (await appChecksOnHead(fetchImpl, env, repository, entry.head_sha)).find((check) => checkNamesPullRequest(check, entry.pr_number));
+      const marked = newest ? parseAdmissionModeLine(newest.output && newest.output.summary) : null;
+      if (marked && marked.mode === mode.mode && marked.generation === mode.generation) {
+        row.done = "already";
+        row.check_run_id = newest.id;
+      } else {
+        const pr = await githubJson(fetchImpl, env, `/repos/${repository}/pulls/${entry.pr_number}`);
+        const outcome = pr && pr.state === "open" && pr.head && pr.head.sha === entry.head_sha
+          ? (mode.mode !== "node" ? await judge({ pr }) : { admitted: false, verdict: null, reasons: [] }) : null;
+        if (!outcome || outcome.verdict === "PR_NOT_OPEN") row.done = "stale";
+        else {
+          // A transient Owner review door is no verdict: the entry stays for the next run.
+          if (outcome.owner_review && outcome.owner_review.kind === "transient") throw new Error(`Clued's Owner review door is unavailable (${(outcome.reasons ?? []).join("; ")})`);
+          const label = outcome.admission_mode && outcome.admission_mode.label;
+          const verdict = outcome.verdict ?? (outcome.admitted ? "ADMITTED" : "NOT ADMITTED");
+          const posted = await postModeAdmission({ env, fetchImpl, now, observation_recorder, admissionMode: mode, headSha: entry.head_sha,
+            success: outcome.admitted === true, prNumber: entry.pr_number, title: `${verdict}${label ? ` [${label}]` : ""}`,
+            summary: `The admission mode turned (generation ${mode.generation}); #${entry.pr_number} was judged again: `
+              + (outcome.admitted === true ? "admitted." : `not admitted: ${(outcome.reasons ?? []).join("; ") || "no reason given"}.`) });
+          if (!posted.posted) throw new Error(`no ${APP_CHECK_NAME} check could be posted: ${posted.error ?? posted.reason}`);
+          row.done = "posted";
+          row.check_run_id = posted.check_run_id;
+        }
+      }
+    } catch (error) {
+      row.done = "error";
+      row.error = error instanceof Error ? error.message : String(error);
+    }
+  }
+  const done = [...new Set(rows.filter((row) => row.done !== "error").map((row) => row.head))];
+  if (subject && done.length) {
+    try {
+      await readAdmissionMode({ env, fetchImpl, workspace, now, subject: { scope: subject.scope, repository_id: subject.repository_id }, rejudged: done });
+    } catch (error) {
+      for (const row of rows) if (row.done !== "error") row.settle_error = error instanceof Error ? error.message : String(error);
+    }
+  }
+  return rows;
+}
+
+export async function appCheck({ env, fetchImpl, now = () => Date.now(), observation_recorder, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), judge }) {
   const headSha = (env.ADMISSION_HEAD_SHA ?? "").trim();
   if (!/^[0-9a-f]{40}$/.test(headSha)) {
     const configured = (env.CLUED_ADMISSION_APP_ID ?? "").trim() && (env.CLUED_ADMISSION_APP_PRIVATE_KEY ?? "").trim();
@@ -1858,51 +4103,165 @@ export async function appCheck({ env, fetchImpl, now = () => Date.now() }) {
   }
   const success = env.ADMISSION_OUTCOME === "success";
   const verdict = (env.ADMISSION_VERDICT ?? "").trim() || (success ? "ADMITTED" : "NOT ADMITTED");
-  const result = await postAppCheck({
-    env, fetchImpl, now, headSha, success, title: verdict, prNumber: env.ADMISSION_PR_NUMBER,
-    summary: `clued-work-admission ${success ? "admitted" : "did not admit"} this head (run ${env.GITHUB_RUN_ID ?? "?"}).`,
+  // Merge Admission v0.1 §10: the title names the mode, "ADMITTED [normal · code · reruns 0]".
+  const mode = (env.ADMISSION_MODE ?? "").replace(/[\r\n[\]]/g, " ").trim();
+  // PR-戊 2: the admission mode first. Unread, nothing is posted (in node mode a green check here would open the PR page's merge).
+  let admissionMode, unread = null, subject = null;
+  try {
+    subject = admissionModeSubject(env, { headSha, prNumber: env.ADMISSION_PR_NUMBER });
+    admissionMode = await readAdmissionMode({ env, fetchImpl, now, subject });
+  } catch (error) {
+    unread = { posted: false, error: error instanceof Error ? error.message : String(error) };
+    // The same record a failed post leaves (postAppCheck); the merge slot check below does not depend on the mode.
+    const recorder = observation_recorder ?? createNaturalRecorder({ env, sourceUrl: import.meta.url, sourcePath: "scripts/ci/clued-work-admission.mjs" });
+    recorder.record("app_check", { prNumber: env.ADMISSION_PR_NUMBER, headSha, name: APP_CHECK_NAME, result: unread, admitStepOutcome: env.ADMISSION_OUTCOME, failure_code: "APP_POST_FAILED" });
+    if (!observation_recorder) recorder.finish("returned");
+  }
+  const result = unread ?? await postModeAdmission({
+    env, fetchImpl, now, observation_recorder, admissionMode, headSha, success, title: mode ? `${verdict} [${mode}]` : verdict, prNumber: env.ADMISSION_PR_NUMBER,
+    summary: `kooyumi-work-admission ${success ? "admitted" : "did not admit"} this head (run ${env.GITHUB_RUN_ID ?? "?"})${mode ? ` in mode ${mode}` : ""}.`,
   });
-  // The merge slot check on the same head (Owner Decision 2ea795e4).
-  const slot = mergeSlotCheck({ admitted: success, state: (env.ADMISSION_MERGE_SLOT ?? "").trim(),
-    ref: (env.ADMISSION_MERGE_SLOT_REF ?? "").trim(), until: (env.ADMISSION_MERGE_SLOT_UNTIL ?? "").trim(),
-    tip: (env.ADMISSION_MERGE_SLOT_TIP ?? "").trim(), claimId: (env.ADMISSION_CLAIM_ID ?? "").trim(),
-    branch: (env.ADMISSION_BASE_REF ?? "").trim() });
-  result.merge_slot = await postAppCheck({
-    env, fetchImpl, now, headSha, success: slot.success, title: slot.title, summary: slot.summary,
-    prNumber: env.ADMISSION_PR_NUMBER, name: MERGE_SLOT_CHECK_NAME,
-  });
+  result.admission_mode = admissionMode ? { mode: admissionMode.mode, generation: admissionMode.generation } : null;
+  // The lease cycles nobody claimed are counted by asking again as long as Clued says so; then the list of the generation that
+  // is current by then is cleared. The check of this head is posted already: a failure here is said and left to the next run
+  // (every pull request event, the hourly re-verification, every push to main).
+  if (admissionMode && result.posted) {
+    try {
+      let current = admissionMode;
+      while (current && current.recheck_after_seconds > 0) {
+        await sleep(current.recheck_after_seconds * 1000);
+        current = await readAdmissionMode({ env, fetchImpl, now, subject });
+      }
+      if (current) {
+        result.admission_mode = { mode: current.mode, generation: current.generation };
+        result.rejudged = await clearAdmissionRejudge({ env, fetchImpl, now, observation_recorder, mode: current, judge, subject });
+      }
+    } catch (error) {
+      result.rejudge_error = error instanceof Error ? error.message : String(error);
+    }
+  }
   return result;
 }
 
 // ---------------------------------------------------------------------------
-// Multi-copy write-back (GenericWorkClaim §5.3). When the Owner runs a Task as
-// a race, each copy works on its own pull request and every one is admitted.
-// The first copy's pull request to merge is the adopted copy: this mode runs
-// on `pull_request_target: closed` for a merged pull request and reports it to
-// Clued (clued_work_claim_adopt_v1, same endpoint, key and Binding token hash
-// as verify). Clued adopts the copy bound to this pull request, if any, and
-// puts the other copies out; their pull requests then fail the next
-// verification. A pull request that is not a copy is answered no_copy_for_pr
-// and nothing changes.
+// The pull request's Binding (read by the gate, clued-merge-executor, clued-merge-slot-ci, pr-repush-preflight).
 
-export const ADOPT_RPC = "clued_work_claim_adopt_v1";
-export const ADOPT_QUIET_REASONS = new Set(["no_copy_for_pr", "not_a_copy"]);
-// A pull request closed without a merge gives its merge slot back
-// (migration 20261006120000, Owner Decision 2ea795e4).
-export const MERGE_SLOT_RETURN_RPC = "clued_work_merge_slot_return_v1";
-
-async function claimReferenceOf(fetchImpl, env, pr) {
-  let reference = parseClaimReference(pr.body);
-  if (!reference && env.GITHUB_TOKEN && pr.head && pr.head.sha) {
-    const commit = await githubJson(fetchImpl, env, `/repos/${env.GITHUB_REPOSITORY}/commits/${pr.head.sha}`);
-    reference = parseClaimReference(commit && commit.commit && commit.commit.message);
-  }
-  return reference;
+export async function resolvePullRequestBinding(fetchImpl, env, pr,
+  { workspace = env.GITHUB_WORKSPACE, scope, readOnly = false } = {}) {
+  return resolvePRTaskBinding({ scope, repository: env.GITHUB_REPOSITORY, prNumber: pr?.number,
+    headSha: pr?.head?.sha, baseSha: pr?.base?.sha, targetBranch: pr?.base?.ref, readOnly,
+    command: async input => {
+      const response = await cluedRpc(fetchImpl, env, workspace, VERIFY_RPC, input);
+      // The code stays; the message names the answer (Task 6c49037d: it was lost, so #1532's status is unknown).
+      if (response.status !== 200)
+        throw Object.assign(new PRTaskBindingError('pr_binding_transport_refused'),
+          { httpStatus: response.status, message: `pr_binding_transport_refused (HTTP ${response.detail})` });
+      if (response.body?.status === 'rejected') {
+        const code = response.body.error_code;
+        throw new PRTaskBindingError(typeof code === 'string' && /^[a-z][a-z0-9_]{0,100}$/i.test(code)
+          ? code : 'pr_binding_native_refused');
+      }
+      return response.body;
+    } });
 }
 
-async function cluedRpc(fetchImpl, env, workspace, rpc, input) {
+// Task 6c49037d (PLAN-ci-transient-self-recover-20261205 §1.3, §3.2): the Clued calls ("<rpc>#<action>") whose server side
+// may be sent again, each with its evidence. Only these go through withTransientRetry, the same request body each time.
+// Everything else is sent once: the hosted train's calls (its next tick asks again), the admission mode read (the
+// migrations define no admission_mode action of clued_work_verify_v1: no evidence it only reads), publication_abort (an aid).
+export const CLUED_RETRY_CALLS = Object.freeze([
+  // Takes work_claim_lock before it writes and never writes an existing binding again (20261108161615 :444-511).
+  `${VERIFY_RPC}#resolve_pr_claim`,
+  // The head verification: a head verified again is not counted again (20261003180000 :8-9).
+  `${VERIFY_RPC}#`,
+  // A hop already carried answers replayed.
+  `${VERIFY_RPC}#carry_main_merge`,
+  // unique (claim_id, execution_epoch, publication_key), on conflict do nothing (20261011131755 :661, :922); the key is in the body.
+  `${VERIFY_RPC}#publication_begin`,
+  // The same check_run_id answers replayed (20261031090000 :818-821).
+  `${VERIFY_RPC}#publication_finish`,
+  // The Owner review door reuses the pending request and replays a grant use (Task 2b2359da).
+  `${OWNER_REVIEW_RPC}#${OWNER_REVIEW_ACTION}`,
+]);
+
+// Hosted identity (Task 73ec65dd; PLAN-train-executor-credential-20261205; framework revision 23). A job that GitHub
+// gives identity variables to (permissions id-token: write) asks GitHub for a proof with a fixed audience and sends the
+// call to the Worker's hosted door instead of sending a token hash. The three values below are the contract's
+// (apps/clued-cloud/worker/ci-hosted-identity.contract.json; clued-work-admission.test.mjs compares them). The token is
+// used only when the door answers that nothing ran: the door's own header with an error_code starting HOSTED_IDENTITY_,
+// or, from a Worker that has no such door yet, 404 or 405. Every other answer is final. Callers without the two
+// variables (the resident node, local tools) are unchanged.
+export const HOSTED_IDENTITY_ENDPOINT = "https://kooyumi.pixelgrav.com/v1/ci/hosted/rpc";
+export const HOSTED_IDENTITY_AUDIENCE = "clued-ci-hosted-v1";
+export const HOSTED_IDENTITY_RPCS = Object.freeze(["clued_owner_grant_admission_door_v1", "clued_owner_grant_door_consume_v1",
+  "clued_work_claim_adopt_v1", "clued_work_claims_active_v1", "clued_work_merge_slot_holders_v1", "clued_work_merge_slot_return_v1",
+  "clued_work_merge_slot_touch_v1", "clued_work_verify_v1"]);
+const HOSTED_IDENTITY_ABSENT_STATUSES = Object.freeze([404, 405]);
+const hostedIdentityProofs = new Map();
+let hostedIdentityNoted = "";
+// One line per run and path: which credential the Clued calls used.
+function noteCredentialPath(text) {
+  if (hostedIdentityNoted === text) return;
+  hostedIdentityNoted = text;
+  process.stderr.write(`clued credential path: ${text}\n`);
+}
+async function hostedIdentityProof(fetchImpl, env) {
+  let requestUrl;
+  try { requestUrl = new URL(env.ACTIONS_ID_TOKEN_REQUEST_URL); } catch { return null; }
+  if (requestUrl.protocol !== "https:" || !/^[a-z0-9-]+\.actions\.githubusercontent\.com$/.test(requestUrl.hostname)) return null;
+  requestUrl.searchParams.set("audience", HOSTED_IDENTITY_AUDIENCE);
+  const cached = hostedIdentityProofs.get(requestUrl.href);
+  if (cached && cached.exp - 60 > Date.now() / 1000) return cached.value;
+  try {
+    const response = await fetchImpl(requestUrl.href, { method: "GET",
+      headers: { authorization: `Bearer ${env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}`, accept: "application/json", "user-agent": "clued-work-admission" } });
+    const value = response.status === 200 ? (await response.json())?.value : null;
+    if (typeof value !== "string" || value.split(".").length !== 3) return null;
+    const exp = JSON.parse(Buffer.from(value.split(".")[1], "base64url").toString("utf8")).exp;
+    if (typeof exp === "number") hostedIdentityProofs.set(requestUrl.href, { value, exp });
+    return value;
+  } catch { return null; }
+}
+// The door's reply when it is final, or null when the token is to be used.
+async function hostedIdentityCall(fetchImpl, env, rpc, input, listed) {
+  if (!env.ACTIONS_ID_TOKEN_REQUEST_URL || !env.ACTIONS_ID_TOKEN_REQUEST_TOKEN || !HOSTED_IDENTITY_RPCS.includes(rpc)) return null;
+  const proof = await hostedIdentityProof(fetchImpl, env);
+  let reason = "HOSTED_IDENTITY_PROOF_UNAVAILABLE";
+  let reply = { status: 401, body: { error_code: reason }, detail: `HTTP 401 ${reason} (GitHub issued no identity proof)`, headers: new Headers() };
+  if (proof) {
+    const init = { method: "POST", headers: { authorization: `Bearer ${proof}`, "content-type": "application/json", accept: "application/json",
+      "user-agent": "clued-work-admission" }, body: JSON.stringify({ p_input: input }) };
+    if (listed) init[Symbol.for("clued-read-request-no-retry")] = true;
+    const response = await fetchImpl(`${HOSTED_IDENTITY_ENDPOINT}/${rpc}`, init);
+    let text = "";
+    let body = null;
+    try {
+      text = await response.text();
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      body = null;
+    }
+    reply = { status: response.status, body, detail: describe(response.status, body, text, response.headers), headers: response.headers };
+    const code = typeof body?.error_code === "string" ? body.error_code : "";
+    const door = response.headers?.get?.("x-clued-hosted-identity") === "1";
+    if (!(door ? code.startsWith("HOSTED_IDENTITY_") : HOSTED_IDENTITY_ABSENT_STATUSES.includes(response.status))) {
+      noteCredentialPath("oidc");
+      return reply;
+    }
+    reason = `${code || `HTTP ${response.status}`}${typeof body?.confirm_path === "string"
+      ? `; Owner confirmation: ${DEFAULT_CONFIRM_ORIGIN}${body.confirm_path}` : ""}`;
+  }
+  if (!env.CLUED_CONTEXT_READ_TOKEN) {
+    noteCredentialPath(`none; hosted identity not used (${reason})`);
+    return reply;
+  }
+  noteCredentialPath(`token; hosted identity not used (${reason})`);
+  return null;
+}
+
+export async function cluedRpc(fetchImpl, env, workspace, rpc, input, { sleep = sleepMs } = {}) {
   const { url: base, key } = resolvePublicSupabaseConfig(env, workspace);
-  const response = await fetchImpl(`${base}/rest/v1/rpc/${rpc}`, {
+  const init = {
     method: "POST",
     headers: {
       apikey: key,
@@ -1911,167 +4270,57 @@ async function cluedRpc(fetchImpl, env, workspace, rpc, input) {
       accept: "application/json",
       "user-agent": "clued-work-admission",
     },
-    body: JSON.stringify({ p_token_hash: sha256Hex(env.CLUED_CONTEXT_READ_TOKEN), p_input: input }),
-  });
-  let text = "";
-  let body = null;
-  try {
-    text = await response.text();
-    body = text ? JSON.parse(text) : null;
-  } catch {
-    body = null;
+    // With GitHub's identity variables and no token the hosted door's answer is final and this body is never sent.
+    body: JSON.stringify({ p_token_hash: env.CLUED_CONTEXT_READ_TOKEN || !env.ACTIONS_ID_TOKEN_REQUEST_URL
+      ? sha256Hex(env.CLUED_CONTEXT_READ_TOKEN) : null, p_input: input }),
+  };
+  const action = typeof input?.action === "string" ? input.action : "";
+  const listed = CLUED_RETRY_CALLS.includes(`${rpc}#${action}`);
+  // The one bounded retry (review of Task 6c49037d): a call retried here tells a caller's own read retry (the resident node's
+  // withReadRetry, read-retry.mjs) not to repeat it; that wrapper then sends it once, still with its stage's timeout.
+  if (listed) init[Symbol.for("clued-read-request-no-retry")] = true;
+  const once = async () => {
+    const hosted = await hostedIdentityCall(fetchImpl, env, rpc, input, listed);
+    if (hosted) return hosted;
+    const response = await fetchImpl(`${base}/rest/v1/rpc/${rpc}`, init);
+    let text = "";
+    let body = null;
+    try {
+      text = await response.text();
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      body = null;
+    }
+    return { status: response.status, body, detail: describe(response.status, body, text, response.headers), headers: response.headers };
+  };
+  if (!listed) {
+    const { headers, ...reply } = await once();
+    return reply;
   }
-  return { status: response.status, body, detail: describe(response.status, body, text, response.headers) };
+  const { response, failure } = await withTransientRetry(once, { sleep, baseMs: retryBaseMs(env.CLUED_RPC_RETRY_BASE_MS),
+    label: action ? `${rpc} ${action}` : rpc });
+  if (failure !== null) throw failure;
+  const { headers, ...reply } = response;
+  return reply;
 }
 
-async function returnMergeSlot({ env, pr, fetchImpl, workspace, result }) {
-  result.pr_ref = `${env.GITHUB_REPOSITORY}#${pr.number}`;
-  result.closed_unmerged = true;
-  if (!env.CLUED_CONTEXT_READ_TOKEN) {
-    result.reason = "CLUED_CONTEXT_READ_TOKEN is not set; merge slot not returned";
-    return result;
-  }
-  try {
-    const reference = await claimReferenceOf(fetchImpl, env, pr);
-    if (!reference) {
-      result.reason = "no Clued-Work-Claim trailer; no merge slot to return";
-      return result;
-    }
-    result.claim_id = reference.claim_id;
-    result.scope = reference.scope;
-    const { status, body, detail } = await cluedRpc(fetchImpl, env, workspace, MERGE_SLOT_RETURN_RPC,
-      { scope: reference.scope, pr_ref: result.pr_ref });
-    if (status === 404 && body && body.code === "PGRST202") {
-      result.reason = `${MERGE_SLOT_RETURN_RPC} is not deployed (${detail}); the slot lapses on its own`;
-      return result;
-    }
-    if (status !== 200 || !body || typeof body !== "object" || body.status !== "ok") {
-      throw new Error(`Clued ${MERGE_SLOT_RETURN_RPC} returned ${detail}`);
-    }
-    result.payload = body;
-    if (body.reason === "admission_binding_required") {
-      result.error = "merge slot not returned: admission_binding_required";
-      return result;
-    }
-    const returned = Array.isArray(body.merge_slot_returned) ? body.merge_slot_returned : [];
-    result.merge_slot_returned = returned;
-    result.reason = returned.length ? `closed without a merge; merge slot returned (${returned.join(", ")})` : "closed without a merge; no merge slot held";
-  } catch (error) {
-    result.error = error instanceof Error ? error.message : String(error);
-  }
-  return result;
-}
-
-export async function adoptMerged({ env, event, eventName, fetchImpl, workspace }) {
-  const pr = event && event.pull_request;
-  const result = { adopted: false, pr_ref: null, merge_sha: null, claim_id: null, scope: null, reason: null, error: null, payload: null };
-  if (eventName === "pull_request_target" && event && event.action === "closed" && pr && pr.merged === false) {
-    return returnMergeSlot({ env, pr, fetchImpl, workspace, result });
-  }
-  if (eventName !== "pull_request_target" || !event || event.action !== "closed" || !pr || pr.merged !== true) {
-    result.reason = "not a merged pull request";
-    return result;
-  }
-  result.pr_ref = `${env.GITHUB_REPOSITORY}#${pr.number}`;
-  result.merge_sha = typeof pr.merge_commit_sha === "string" ? pr.merge_commit_sha.toLowerCase() : null;
-  if (!result.merge_sha || !/^[0-9a-f]{40}$/.test(result.merge_sha)) {
-    result.error = "the merged pull request has no merge commit SHA";
-    return result;
-  }
-  if (!env.CLUED_CONTEXT_READ_TOKEN) {
-    result.reason = "CLUED_CONTEXT_READ_TOKEN is not set; adoption skipped";
-    return result;
-  }
-  try {
-    // Only a pull request that names a claim can be a copy; its scope trailer
-    // picks the context the claim lives in.
-    const reference = await claimReferenceOf(fetchImpl, env, pr);
-    if (!reference) {
-      result.reason = "no Clued-Work-Claim trailer; not a copy";
-      return result;
-    }
-    result.claim_id = reference.claim_id;
-    result.scope = reference.scope;
-    const response = await cluedRpc(fetchImpl, env, workspace, ADOPT_RPC,
-      { scope: reference.scope, pr_ref: result.pr_ref, merge_sha: result.merge_sha });
-    const { body, detail } = response;
-    if (response.status === 404 && body && body.code === "PGRST202") {
-      result.reason = `${ADOPT_RPC} is not deployed (${detail}); adoption skipped`;
-      return result;
-    }
-    if (response.status !== 200 || !body || typeof body !== "object") throw new Error(`Clued ${ADOPT_RPC} returned ${detail}`);
-    result.payload = body;
-    if (Array.isArray(body.merge_slot_returned)) result.merge_slot_returned = body.merge_slot_returned;
-    if (body.status === "rejected") {
-      result.reason = `${body.error_code ?? "rejected"}: another copy of this Task was adopted first`;
-      return result;
-    }
-    if (body.status !== "ok") throw new Error(`Clued ${ADOPT_RPC} returned status ${String(body.status)} (${detail})`);
-    result.adopted = body.adopted === true;
-    if (!result.adopted) {
-      result.reason = typeof body.reason === "string" ? body.reason : "not adopted";
-      // Re-review 7, m6: only "this pull request is no copy" is a quiet
-      // outcome. Anything else (admission_binding_required after a rotation,
-      // an unknown answer) leaves the race undecided, so the job fails.
-      if (!ADOPT_QUIET_REASONS.has(result.reason)) result.error = `not adopted: ${result.reason}`;
-    }
-  } catch (error) {
-    result.error = error instanceof Error ? error.message : String(error);
-  }
-  return result;
-}
-
-function renderAdoptSummary(result) {
-  const lines = [result.closed_unmerged ? "## clued-work-admission: merge slot of a closed pull request"
-    : "## clued-work-admission: multi-copy adoption", ""];
-  lines.push(`- Pull request: ${result.pr_ref ?? "n/a"}`);
-  if (result.merge_sha) lines.push(`- Merge commit: \`${result.merge_sha}\``);
-  if (result.claim_id) lines.push(`- Claim: \`${result.claim_id}\` (${result.scope})`);
-  if (result.adopted) {
-    const out = Array.isArray(result.payload?.not_adopted) ? result.payload.not_adopted.length : 0;
-    lines.push(`- Adopted copy ${result.payload?.copy_index ?? "?"} of Task \`${result.payload?.task_id ?? "?"}\`${result.payload?.replayed ? " (already adopted)" : ""}; ${out} other cop${out === 1 ? "y" : "ies"} put out.`);
-  }
-  if (!result.closed_unmerged && Array.isArray(result.merge_slot_returned) && result.merge_slot_returned.length) {
-    lines.push(`- Merge slot returned: ${result.merge_slot_returned.map((id) => `\`${id}\``).join(", ")}`);
-  }
-  if (result.reason) lines.push(`- ${result.reason}`);
-  if (result.error) lines.push(`- Error: ${result.error}`);
-  lines.push("");
-  return lines.join("\n");
-}
-
-// The merge slot state for the app-check step: not_checked whenever admission
-// is advisory; without one (admission stopped before verifying), unknown,
-// which fails the check.
+// The merge slot state for the app-check step; without one (admission
+// stopped before verifying), unknown, which fails the check.
 export function mergeSlotOutputs(outcome) {
   const slot = outcome.merge_slot;
   const clean = (value) => String(value ?? "").replace(/[\r\n]/g, " ");
-  const state = slot ? slot.state : (outcome.admitted && !outcome.enforced ? "not_checked" : "unknown");
+  const state = slot ? slot.state : "unknown";
   return [`merge_slot=${clean(state)}`, `merge_slot_ref=${clean(slot && slot.ref)}`,
     `merge_slot_until=${clean(slot && slot.until)}`, `merge_slot_tip=${clean(slot && slot.tip)}`];
 }
 
-export async function main(argv = process.argv.slice(2), env = process.env, fetchImpl = globalThis.fetch) {
+export async function main(argv = process.argv.slice(2), env = process.env, fetchImpl = globalThis.fetch, { readPolicyFile = fs.readFileSync } = {}) {
+  fetchImpl = withGithubReadRetry(fetchImpl, env);
   const modeIndex = argv.indexOf("--mode");
   const mode = modeIndex >= 0 ? argv[modeIndex + 1] : "required";
-  if (!["required", "gate", "reverify", "dispatch-admit", "app-check", "adopt"].includes(mode)) {
-    console.error("usage: clued-work-admission.mjs --mode required|gate|reverify|dispatch-admit|app-check|adopt");
+  if (!["required", "gate", "reverify", "dispatch-admit", "app-check"].includes(mode)) {
+    console.error("usage: clued-work-admission.mjs --mode required|gate|reverify|dispatch-admit|app-check");
     return 2;
-  }
-  if (mode === "adopt") {
-    let event = null;
-    if (env.GITHUB_EVENT_PATH && fs.existsSync(env.GITHUB_EVENT_PATH)) {
-      event = JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH, "utf8"));
-    }
-    const result = await adoptMerged({ env, event, eventName: env.GITHUB_EVENT_NAME ?? "", fetchImpl, workspace: env.GITHUB_WORKSPACE });
-    console.log(JSON.stringify(result, null, 2));
-    appendFile(env.GITHUB_STEP_SUMMARY, renderAdoptSummary(result));
-    if (result.error) {
-      console.error(`::error title=clued-work-admission adoption::${result.error}`);
-      return 1;
-    }
-    if (result.payload?.status === "rejected") console.error(`::warning title=clued-work-admission adoption::${result.reason}`);
-    return 0;
   }
   if (mode === "app-check") {
     const result = await appCheck({ env, fetchImpl });
@@ -2080,19 +4329,18 @@ export async function main(argv = process.argv.slice(2), env = process.env, fetc
       console.error(`::error title=${APP_CHECK_NAME}::${result.error}`);
       return 1;
     }
-    if (result.merge_slot && result.merge_slot.error) {
-      console.error(`::error title=${MERGE_SLOT_CHECK_NAME}::${result.merge_slot.error}`);
-      return 1;
-    }
     if (!result.posted) console.error(`::notice title=${APP_CHECK_NAME}::${result.reason}`);
+    const unsettled = [...(result.rejudge_error ? [result.rejudge_error] : []),
+      ...(result.rejudged ?? []).filter((row) => row.done === "error").map((row) => `#${row.pr}: ${row.error}`)];
+    if (unsettled.length) console.error(`::warning title=${APP_CHECK_NAME}::admission mode list not cleared (the next run clears it): ${unsettled.join("; ").replace(/[\r\n]+/g, " ")}`);
     return 0;
   }
   if (mode === "reverify") {
-    const result = await reverify({ env, fetchImpl, workspace: env.GITHUB_WORKSPACE });
+    const result = await reverify({ env, fetchImpl, workspace: env.GITHUB_WORKSPACE, readPolicyFile });
     console.log(JSON.stringify(result, null, 2));
     appendFile(env.GITHUB_STEP_SUMMARY, renderReverifySummary(result));
     if (result.errors.length) {
-      console.error(`::error title=clued-work-admission re-verification::${result.errors.length} PR(s) could not be re-verified`);
+      console.error(`::error title=kooyumi-work-admission re-verification::${result.errors.length} PR(s) could not be re-verified`);
       return 1;
     }
     return 0;
@@ -2106,9 +4354,12 @@ export async function main(argv = process.argv.slice(2), env = process.env, fetc
   try {
     if (mode === "gate") outcome = await gate({ env, event, eventName, fetchImpl });
     else if (mode === "dispatch-admit") outcome = await dispatchAdmit({ env, fetchImpl, workspace: env.GITHUB_WORKSPACE });
-    else outcome = await evaluate({ env, event, eventName, fetchImpl, workspace: env.GITHUB_WORKSPACE, withSummary: true });
+    else outcome = await evaluate({ env, event, eventName, fetchImpl, workspace: env.GITHUB_WORKSPACE, withSummary: true, readPolicyFile });
   } catch (error) {
-    outcome = emptyOutcome(eventName, enforcementEnabled(env));
+    // Review MINOR-2: an admission run that fails still says in which mode.
+    const admissionMode = mode === "required" ? resolveMode({ env, workspace: env.GITHUB_WORKSPACE, readFile: readPolicyFile }) : null;
+    outcome = emptyOutcome(eventName);
+    if (admissionMode) outcome.admission_mode = modeOutcome(admissionMode);
     outcome.verdict = "ERROR";
     outcome.error = error instanceof Error ? error.message : String(error);
   }
@@ -2117,30 +4368,49 @@ export async function main(argv = process.argv.slice(2), env = process.env, fetc
   appendFile(env.GITHUB_STEP_SUMMARY, renderSummary(outcome));
   appendFile(env.GITHUB_OUTPUT, [
     `admitted=${outcome.admitted ? "true" : "false"}`,
+    `automation_self_hosted=${outcome.admitted && outcome.automation_self_hosted === true ? "true" : "false"}`,
+    // PR-戊 1 (EITHER_GATE_SOURCE): where the heavy jobs run, and whether the nodes run them once more as a shadow.
+    `runner=${outcome.admitted && (outcome.runner === "hosted" || outcome.runner === "self-hosted") ? outcome.runner : ""}`,
+    `node_shadow=${outcome.admitted && outcome.node_shadow === true ? "true" : "false"}`,
     `enforced=${String(outcome.enforced)}`,
     `verdict=${outcome.verdict ?? ""}`,
     `claim_id=${outcome.claim_id ?? ""}`,
+    // PR-戊 2: whom the admission mode is asked about (admissionModeSubject: ADMISSION_SCOPE, ADMISSION_CLAIM_FENCE, ADMISSION_EXECUTION_EPOCH).
+    `scope=${outcome.scope ?? ""}`,
+    `claim_fence=${(outcome.claim && outcome.claim.fence) ?? (outcome.claim_binding && outcome.claim_binding.fence) ?? ""}`,
+    `execution_epoch=${(outcome.claim_binding && outcome.claim_binding.execution_epoch) ?? ""}`,
     `head_sha=${outcome.head_sha ?? ""}`,
+    `admission_mode=${String((outcome.admission_mode && outcome.admission_mode.label) ?? "").replace(/[\r\n]/g, " ")}`,
     ...mergeSlotOutputs(outcome),
     "",
   ].join("\n"));
   if (outcome.error) {
-    console.error(`::error title=clued-work-admission::${withTokenHint(outcome.error)}`);
+    console.error(`::error title=kooyumi-work-admission::${withTokenHint(outcome.error)}`);
+    return 1;
+  }
+  // PR_NOT_OPEN: the workflow posts no check for it, but the run still fails:
+  // the runner hook admits a workflow-changing pull request's jobs on the
+  // admission run's success alone (confirmation review MAJOR-N1).
+  if (outcome.verdict === "PR_NOT_OPEN") {
+    console.error(`::error title=kooyumi-work-admission::${outcome.reasons.join("; ")}`);
     return 1;
   }
   if (!outcome.admitted) {
     const text = withTokenHint(`${outcome.verdict}: ${outcome.reasons.join("; ")}`);
     if (mode === "required" || mode === "dispatch-admit") {
-      console.error(`::error title=clued-work-admission::${text}`);
+      console.error(`::error title=kooyumi-work-admission::${text}`);
+      return 1;
+    }
+    // Merge Admission step 2 (review MAJOR-1): on attempt 1 a gate that does
+    // not admit succeeds and its heavy jobs are skipped (the admission check
+    // already shows why). A re-run that is not admitted fails instead, so the
+    // run is red and skipped heavy jobs never look like a pass.
+    if (mode === "gate" && rerunAttempt(env)) {
+      console.error(`::error title=admission-gate::${text}; this re-run did not run the heavy jobs.`);
       return 1;
     }
     console.error(`::warning title=admission-gate::${text}; heavy jobs are skipped.`);
     return 0;
-  }
-  if (outcome.verdict === "NOT_ENFORCED") {
-    console.error(`::notice title=clued-work-admission::Not enforced: ${outcome.reasons.join("; ")}`);
-  } else if (outcome.advisory) {
-    console.error(`::notice title=clued-work-admission::Advisory verdict ${outcome.verdict}${outcome.reasons.length ? ` (${outcome.reasons.join("; ")})` : ""}`);
   }
   return 0;
 }
@@ -2157,8 +4427,28 @@ export function withTokenHint(text) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  // Both the trusted publisher and the branch gate use native fetch. Reuse
+  // the installed hook's bounded routing setup without changing credentials,
+  // TLS, admission rules or any machine setting.
+  try {
+    const proxyArguments = proxyBootstrapArguments();
+    if (proxyArguments) {
+      const child = spawnSync(process.execPath, proxyArguments, { env: process.env, stdio: "inherit" });
+      if (child.error) throw new Error("The proxy-enabled admission process could not start.");
+      process.exit(Number.isInteger(child.status) ? child.status : 1);
+    }
+  } catch (error) {
+    console.error(`::error title=admission-gate::${error.message}`);
+    process.exit(1);
+  }
   main().then((code) => process.exit(code), (error) => {
     console.error(error);
     process.exit(1);
   });
+}
+
+// The original dispatch has no per-PR final envelope; retain its real event without assigning a fake target.
+export async function dispatchAdmit(args) {
+  const recorder=createNaturalRecorder({env:args.env,workspace:args.workspace,sourceUrl:import.meta.url,sourcePath:"scripts/ci/clued-work-admission.mjs"});
+  return observeEvaluation(dispatchAdmitCore,{...args,observation_entry:"dispatch_admit",observation_close_owned:true},recorder);
 }

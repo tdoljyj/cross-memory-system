@@ -1,15 +1,16 @@
+import { stopCluster, removeTestDirectory, startCluster } from './cluster-cleanup.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
-import EmbeddedPostgres from 'embedded-postgres';
+import { newCluster } from './pg-cluster-fixture.mjs';
 import { build, stop as stopEsbuild } from 'esbuild';
 import { presentCluedLogCard } from '../app/record-presentation.ts';
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 
 const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
 const CLOUD_ROOT = path.resolve(TEST_DIR, '..');
@@ -112,14 +113,6 @@ function record(file, scenario, details) {
   raw.push({ gate: scenario, result: 'PASS', evidence_file: file });
 }
 
-async function unusedPort() {
-  const socket = net.createServer();
-  await new Promise((resolve, reject) => socket.listen(0, '127.0.0.1', resolve).once('error', reject));
-  const { port } = socket.address();
-  await new Promise((resolve) => socket.close(resolve));
-  return port;
-}
-
 function deployedProductionPr8Sql(repairedMigrationSql) {
   const repairedJoin = `left join public.clued_project_resolution_v2 r
         on r.user_id=e.user_id
@@ -196,6 +189,7 @@ async function applyMigrations(client) {
     await client.query(await fs.readFile(path.join(MIGRATIONS, name), 'utf8'));
     if (name === LOG_ISOLATION_FORWARD_MIGRATION) upgradedAfter = await recordListFunctionIdentity(client);
   }
+  await allowRawTestBindings(client);
   check(productionBefore && upgradedAfter, 'upgrade probe observed both production-old and forward-migrated definitions');
   equal(upgradedAfter.oid, productionBefore.oid,
     'forward migration replaces record_list_core in place without changing its identity');
@@ -584,17 +578,15 @@ async function writeEvidence(summary) {
 }
 
 test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, and RLS', async () => {
-  const port = await unusedPort();
   const databaseDir = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-p5-pg-'));
   const bundleDir = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-p5-worker-'));
   const localPassword = crypto.randomBytes(24).toString('hex');
-  const server = new EmbeddedPostgres({ databaseDir, user: 'postgres', password: localPassword, port,
+  const server = newCluster({ databaseDir, user: 'postgres', password: localPassword,
     persistent: false, onLog: () => {}, onError: (message) => process.stderr.write(`${message}\n`) });
   const clients = [];
   let admin;
   try {
-    await server.initialise();
-    await server.start();
+    await startCluster(server);
     admin = server.getPgClient();
     clients.push(admin);
     await admin.connect();
@@ -685,7 +677,7 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
       await expectRpcPermissionDenied(directAuthenticated, 'authenticated', name, params);
     }
     equal(await row(admin, IDS.recordAuth), { version: '1', content: 'recordAuth-v1' });
-    const advisorOutput = runSupabaseSecurityAdvisors(port, localPassword);
+    const advisorOutput = runSupabaseSecurityAdvisors(server.options.port, localPassword);
     check(typeof advisorOutput === 'string', 'Supabase security advisors executed');
     check(!/clued_p5_[^\n]*(anon|authenticated)[^\n]*(execute|security definer)/i.test(advisorOutput),
       'Supabase advisors report no P5 executable SECURITY DEFINER finding');
@@ -1921,13 +1913,13 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
       // attach an exit listener after the event has already fired.
       server.process = undefined;
       if (path.dirname(databaseDir) === os.tmpdir() && path.basename(databaseDir).startsWith('clued-p5-pg-')) {
-        await fs.rm(databaseDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+        await removeTestDirectory(databaseDir);
       }
     } else {
-      await server.stop().catch(() => {});
+      await stopCluster(server);
     }
     if (path.dirname(bundleDir) === os.tmpdir() && path.basename(bundleDir).startsWith('clued-p5-worker-')) {
-      await fs.rm(bundleDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      await removeTestDirectory(bundleDir);
     }
   }
 });

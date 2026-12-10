@@ -5,7 +5,7 @@ import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 const worker = await loadContinuityWorker();
 const origin = 'https://clued.example.invalid';
 const token = 'clued_bnd_' + 'a'.repeat(40);
-const env = { CLUED_STORAGE_ACCOUNT_V1: 'true', CLUED_STORAGE_JOBS_V1: 'true',
+const env = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", CLUED_STORAGE_ACCOUNT_V1: 'true', CLUED_STORAGE_JOBS_V1: 'true',
   SUPABASE_URL: 'https://db.example.invalid', SUPABASE_PUBLISHABLE_KEY: 'fixture-public-key' };
 const ref = { connection_id: '20000000-0000-4000-8000-000000000001', job_id: '10000000-0000-4000-8000-000000000001' };
 const mutation = { operation: 'create', target_kind: 'file', destination_path: 'G:/My Drive/Clued_资料中心/track/topic/example.md', content: 'fixture' };
@@ -18,7 +18,7 @@ const call = (name, args, config = env, ctx, bearer = token) => worker.fetch(rpc
 const submit = (args = { ...ref, mutation }, config = env, ctx, bearer = token) => call('clued_storage_submit', args, config, ctx, bearer);
 
 test('discovery and guessed calls require both existing account/jobs flags; no private tools', async () => {
-  for (const flags of [{}, { CLUED_STORAGE_ACCOUNT_V1: 'true' }, { CLUED_STORAGE_JOBS_V1: 'true' }, env]) {
+  for (const flags of [{}, { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", CLUED_STORAGE_ACCOUNT_V1: 'true' }, { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", CLUED_STORAGE_JOBS_V1: 'true' }, env]) {
     const result = await (await worker.fetch(rpc('tools/list', {}), flags)).json();
     const tools = result.result.tools.filter(x => x.name.startsWith('clued_storage_'));
     assert.equal(tools.length, flags === env ? 4 : 0);
@@ -97,7 +97,7 @@ test('same existing jobs RPC hashes Binding, uses anon, whitelists response and 
     assert.equal(JSON.stringify(reply).includes('private'), false);
     assert.equal(calls[0].url, env.SUPABASE_URL + '/rest/v1/rpc/clued_storage_jobs_v1');
     assert.deepEqual(calls[0].body, { p_token_hash: createHash('sha256').update(token).digest('hex'), p_input: { ...ref, mutation, action: 'submit' } });
-    assert.equal(calls[0].headers.get('authorization'), 'Bearer fixture-public-key');
+    assert.equal(calls[0].headers.get('authorization'), 'Bearer test-worker-gateway');
   } finally { globalThis.fetch = before; }
 });
 
@@ -271,6 +271,34 @@ test('replace passes with new content or a restore job in its exact shape and re
   } finally { globalThis.fetch = before; }
 });
 
+test('a binary replace (staging_id with the observed version) passes in its exact shape and reaches the jobs RPC unchanged', async () => {
+  const before = globalThis.fetch; const calls = [];
+  globalThis.fetch = async (_url, init) => { calls.push(JSON.parse(init.body)); return Response.json(status()); };
+  const binaryEnv = { ...env, CLUED_STORAGE_JOBS_V2: 'true', CLUED_STORAGE_GOOGLE_V1: 'true', CLUED_STORAGE_BINARY_V1: 'true' };
+  const path = 'G:/My Drive/Clued_资料中心/track/topic/assets.xlsx';
+  const good = { operation: 'replace', target_kind: 'file', destination_path: path, destination_file_version: '7',
+    mime_type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', content_sha256: 'b'.repeat(64), staging_id: ref.job_id };
+  const bad = [
+    { ...good, destination_file_version: undefined }, { ...good, content: 'x' }, { ...good, restore_job_id: ref.job_id },
+    { ...good, content_base64: 'AAAA' }, { ...good, content_sha256: 'nope' }, { ...good, staging_id: 'nope' },
+    { ...good, mime_type: undefined }, { ...good, target_kind: 'directory' }, { ...good, source_path: path },
+  ].map(m => JSON.parse(JSON.stringify(m)));
+  try {
+    for (const input of bad) {
+      const reply = await (await submit({ ...ref, mutation: input }, binaryEnv)).json();
+      assert.ok(reply.result?.isError === true || reply.error, JSON.stringify(input));
+    }
+    assert.equal(calls.length, 0);
+    const reply = (await (await submit({ ...ref, mutation: good }, binaryEnv)).json()).result;
+    assert.equal(reply.isError, false);
+    assert.deepEqual(calls.at(-1).p_input, { ...ref, mutation: good, action: 'submit' });
+    // Without the binary flags the same request is refused before any RPC.
+    const off = await (await submit({ ...ref, mutation: good })).json();
+    assert.ok(off.result?.isError === true || off.error);
+    assert.equal(calls.length, 1);
+  } finally { globalThis.fetch = before; }
+});
+
 test('trash and untrash pass only in their exact shape (Drive ID, path, version) and reach the jobs RPC as delete and restore', async () => {
   const before = globalThis.fetch; const calls = [];
   globalThis.fetch = async (_url, init) => { calls.push(JSON.parse(init.body)); return Response.json(status()); };
@@ -387,7 +415,7 @@ test('adopt refusals before any job and its execution reasons carry fixed guidan
   globalThis.fetch = async () => Response.json({ ...status(reason === 'ADOPT_NOT_SETTLED' ? 'cancelled' : 'denied'), reason_code: reason });
   try {
     const expected = { ADOPT_SCOPE_UPGRADE_REQUIRED: /allow managing existing files/, ADOPT_TARGET_UNSUPPORTED: /shortcut/,
-      ADOPT_NOT_SETTLED: /nothing was registered/, SCOPE_UPGRADE_REQUIRED: /not created by Clued/, PROVIDER_OWNER_REQUIRED: /adopted/ };
+      ADOPT_NOT_SETTLED: /nothing was registered/, SCOPE_UPGRADE_REQUIRED: /not created by BeamingFace/, PROVIDER_OWNER_REQUIRED: /adopted/ };
     for (reason of Object.keys(expected)) {
       const r = (await (await call('clued_storage_inspect', ref, env, { waitUntil: () => {} })).json()).result;
       assert.equal(r.structuredContent.reason_code, reason); assert.match(r.structuredContent.hint, expected[reason], reason);

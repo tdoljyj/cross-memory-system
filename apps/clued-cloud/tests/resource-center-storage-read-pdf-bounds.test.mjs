@@ -33,8 +33,9 @@ const child = path.join(directory, "child.mjs");
 await writeFile(child, `
 import { readFile } from "node:fs/promises";
 import v8 from "node:v8";
+import { pathToFileURL } from "node:url";
 const [bundle, file, maxText, timeMs] = process.argv.slice(2);
-const { extractPdfText } = await import(bundle);
+const { extractPdfText } = await import(pathToFileURL(bundle).href);
 const run = bytes => extractPdfText(bytes, { page_start: 1, page_count: 20, max_text_bytes: Number(maxText), ...(timeMs ? { time_ms: Number(timeMs) } : {}) });
 let peakBuffers = 0, peakHeap = 0, cmapCalls = 0, decoded = 0;
 try { await run(new Uint8Array(await readFile(file + ".warm"))); } catch {}
@@ -256,7 +257,7 @@ test("native workerd: guarded pdf.js reads FlateDecode text and refuses a decode
     format: "esm", write: false, logLevel: "silent", plugins: [pdfDecodeGuardEsbuildPlugin()] });
   stop();
   const runtime = new Miniflare({ host: "127.0.0.1", port: 0, cf: false, telemetry: { enabled: false }, workers: [{
-    config: { name: "pdf-bounds-runtime", type: "worker", compatibilityDate: "2026-08-23", compatibilityFlags: ["nodejs_compat"],
+    config: { name: "pdf-bounds-runtime", compatibilityDate: "2026-08-23", compatibilityFlags: ["nodejs_compat"],
       manifest: { mainModule: "worker.js", modules: { "worker.js": { type: "esm", contents: outputFiles[0].text } } } } }] });
   const read = async pdf => (await runtime.dispatchFetch("http://localhost/", { method: "POST", body: pdf })).json();
   try {

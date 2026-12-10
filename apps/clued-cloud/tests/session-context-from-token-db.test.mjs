@@ -1,45 +1,38 @@
+import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import EmbeddedPostgres from "embedded-postgres";
+import { newCluster } from "./pg-cluster-fixture.mjs";
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { CLOSEOUT_MIGRATION, assertGatewayCloseoutBoundary, snapshotCallerCatalog, setWorkerGatewayCaller, workerGatewayRpc, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString("hex");
 
-async function freePort() {
-  const listener = net.createServer();
-  await new Promise((resolve) => listener.listen(0, "127.0.0.1", resolve));
-  const value = listener.address().port;
-  await new Promise((resolve) => listener.close(resolve));
-  return value;
-}
 
 // 2026-10-01: a project session checkpointed five times without context_key.
 // The server looked the token up as a Global session and answered
 // resume_required_or_session_expired, which no resume could cure.
 test("checkpoint and reconcile take the context from the session token", { timeout: 180000 }, async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "clued-session-context-"));
-  const server = new EmbeddedPostgres({
+  const server = newCluster({
     databaseDir: directory,
     user: "postgres",
     password: hash(),
-    port: await freePort(),
     persistent: false,
     // track_functions lets the test count binding_read_scopes_v2 calls.
-    postgresFlags: ["-c", "io_method=sync", "-c", "track_functions=all"],
+    initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS, "-c", "track_functions=all"],
     onLog() {},
     onError(message) { process.stderr.write(`${message}\n`); },
   });
   const clients = [];
   try {
-    await server.initialise();
-    await server.start();
+    await startCluster(server);
     const admin = server.getPgClient();
     clients.push(admin);
     await admin.connect();
@@ -53,6 +46,7 @@ test("checkpoint and reconcile take the context from the session token", { timeo
     for (const name of (await fs.readdir(path.join(root, "supabase/migrations"))).filter((name) => name.endsWith(".sql")).sort()) {
       await admin.query(await fs.readFile(path.join(root, "supabase/migrations", name), "utf8"));
     }
+    await allowRawTestBindings(admin);
 
     const userId = uuid();
     const tokenHash = hash();
@@ -70,8 +64,11 @@ test("checkpoint and reconcile take the context from the session token", { timeo
     clients.push(anon);
     await anon.connect();
     await anon.query("set role anon");
+    // Worker transport is distinct from anonymous CI doors and permission-denial probes.
+    const workerCaller=server.getPgClient();clients.push(workerCaller);await workerCaller.connect();
+    await setWorkerGatewayCaller(workerCaller);
     const call = async (token, name, input) =>
-      (await anon.query(`select public.${name}($1,$2) value`, [token, input])).rows[0].value;
+      await workerGatewayRpc(workerCaller,name,token,input);
     const rpc = (name, input) => call(tokenHash, name, input);
     const restore = (contextKey, token = tokenHash) =>
       call(token, "clued_mcp_restore", { context_key: contextKey, response_view: "structured" });
@@ -128,12 +125,43 @@ test("checkpoint and reconcile take the context from the session token", { timeo
     await assert.rejects(checkpoint(project.session_token, project.version, "global", "global"),
       /resume_required_or_session_expired/);
 
-    // An expired token too.
+    // Keep the near-past boundary: exactly one second before the actual
+    // Worker's fixed transaction clock, not an arbitrarily old expiry.
     const expiring = await restore(projectContext);
-    await admin.query(`update public.clued_continuity_sessions set expires_at=now()-interval '1 second'
-      where token_hash=encode(extensions.digest(convert_to($1,'UTF8'),'sha256'),'hex')`, [expiring.session_token]);
-    await assert.rejects(checkpoint(expiring.session_token, expiring.version, undefined, projectContext),
-      /resume_required_or_session_expired/);
+    let expiredRow;
+    await workerCaller.query("begin isolation level read committed");
+    try {
+      const reference = (await workerCaller.query("select now()::text as reference_time")).rows[0].reference_time;
+      const expired = await admin.query(`with target as materialized (
+        select id,expires_at::text as previous_expires_at from public.clued_continuity_sessions
+        where user_id=$3 and ended_at is null
+          and token_hash=encode(extensions.digest(convert_to($1,'UTF8'),'sha256'),'hex') for update
+      ) update public.clued_continuity_sessions s set expires_at=$2::timestamptz-interval '1 second'
+        from target t where s.id=t.id
+        returning s.id,t.previous_expires_at,s.expires_at<$2::timestamptz as expired,
+          extract(epoch from ($2::timestamptz-s.expires_at))::text as past_seconds`,
+      [expiring.session_token, reference, userId]);
+      assert.equal(expired.rowCount, 1, "exactly the intended live synthetic session was expired");
+      expiredRow = expired.rows[0];
+      assert.equal(expiredRow.expired, true);
+      assert.equal(Number(expiredRow.past_seconds), 1);
+      // Preserve omitted-context coverage and independently test the real expiry
+      // guard with the correct explicit context, so context mismatch cannot mask grace.
+      for (const contextKey of [undefined, projectContext]) {
+        await workerCaller.query("savepoint expired_session_probe");
+        await assert.rejects(checkpoint(expiring.session_token, expiring.version, contextKey, projectContext),
+          /resume_required_or_session_expired/);
+        await workerCaller.query("rollback to savepoint expired_session_probe");
+        await workerCaller.query("release savepoint expired_session_probe");
+      }
+    } finally {
+      await workerCaller.query("rollback");
+      if (expiredRow) {
+        const restoredExpiry = await admin.query(`update public.clued_continuity_sessions set expires_at=$2::timestamptz
+          where id=$1 returning id`, [expiredRow.id, expiredRow.previous_expires_at]);
+        assert.equal(restoredExpiry.rowCount, 1, "restore the original synthetic expiry after the negative probes");
+      }
+    }
 
     // Another Binding's session token reveals nothing about its context.
     const foreign = await restore(projectContext, otherTokenHash);
@@ -145,10 +173,10 @@ test("checkpoint and reconcile take the context from the session token", { timeo
     // A Binding no longer admitted to its session's context gets the
     // authorization error, not the mismatch.
     const narrowed = await restore(projectContext, otherTokenHash);
-    await admin.query("update public.clued_agent_bindings set context_keys=array['global'] where token_hash=$1", [otherTokenHash]);
+    await admin.query("update public.clued_agent_bindings set context_keys=array['global'] where token_hash=clued_private.credential_verifier_v1($1)", [otherTokenHash]);
     await assert.rejects(checkpoint(narrowed.session_token, narrowed.version, "global", "global", otherTokenHash),
       /binding_not_authorized/);
-    await admin.query("update public.clued_agent_bindings set revoked_at=now() where token_hash=$1", [otherTokenHash]);
+    await admin.query("update public.clued_agent_bindings set revoked_at=now() where token_hash=clued_private.credential_verifier_v1($1)", [otherTokenHash]);
     await assert.rejects(checkpoint(narrowed.session_token, narrowed.version, "global", "global", otherTokenHash),
       /binding_not_authorized/);
 
@@ -168,14 +196,14 @@ test("checkpoint and reconcile take the context from the session token", { timeo
         [userId, `Scope fixture ${index}`, projectContext.slice(8), recordType, projectContext, typeFields]);
     }
     const scopeCalls = async (work) => {
-      await anon.query("begin");
+      await workerCaller.query("begin");
       try {
         const value = await work();
-        const { rows } = await anon.query(`select coalesce(sum(calls),0)::int calls from pg_stat_xact_user_functions
+        const { rows } = await workerCaller.query(`select coalesce(sum(calls),0)::int calls from pg_stat_xact_user_functions
           where schemaname='clued_private' and funcname='binding_read_scopes_v2'`);
         return { value, calls: rows[0].calls };
       } finally {
-        await anon.query("rollback");
+        await workerCaller.query("rollback");
       }
     };
     const busy = await restore(projectContext);
@@ -197,9 +225,15 @@ test("checkpoint and reconcile take the context from the session token", { timeo
     for (const name of ["clued_mcp_commit_checkpoint_explicit_context", "clued_mcp_session_reconcile_explicit_context"]) {
       await assert.rejects(anon.query(`select clued_private.${name}($1,$2)`, [tokenHash, {}]), /permission denied/);
     }
+    // The entire current chain was applied above; reapply the real closeout and compare catalog metadata.
+    await assertGatewayCloseoutBoundary(admin);
+    const closedCatalog=await snapshotCallerCatalog(admin);
+    await replayGatewayCloseout(admin, await fs.readFile(path.join(root,'supabase/migrations',CLOSEOUT_MIGRATION),'utf8'));
+    await assertGatewayCloseoutBoundary(admin);
+    assert.deepEqual(await snapshotCallerCatalog(admin),closedCatalog,'actual G6 replay preserves definitions and ACL');
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
-    await server.stop().catch(() => {});
-    await fs.rm(directory, { recursive: true, force: true });
+    await stopCluster(server);
+    await removeTestDirectory(directory);
   }
 });

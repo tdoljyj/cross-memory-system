@@ -1,39 +1,86 @@
+import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import EmbeddedPostgres from 'embedded-postgres';
+import { newCluster } from './pg-cluster-fixture.mjs';
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { AUTHORIZATION_SUCCESSOR_MIGRATIONS, CLOSEOUT_MIGRATION, assertAuthorizationSuccessorBoundary,
+  assertGatewayCloseoutBoundary, snapshotAuthorizationCallerBoundary, snapshotCallerCatalog, withRetiredWorkerStandIns, workerGatewayRpc } from './worker-gateway-caller-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const migration = '20260924120000_project_lifecycle_successor_v2.sql';
 const currentnessMigration = '20260924121000_project_lifecycle_successor_v2_frontier_invalidation.sql';
+const issuerMigration = '20261009070001_issuer_identity_credentials_v1.sql';
+const gatewayMigration = '20261009070002_worker_gateway_transition_v1.sql';
+const storageMasterMigration = '20261011035952_storage_master_control_v1.sql';
+const storageReconnectRetryMigration = '20261011101500_storage_reconnect_retry_v1.sql';
+const storageReconnectRefreshMigration = '20261012033722_storage_reconnect_refresh_default_v1.sql';
+const storageConflictMigration = '20261016040000_storage_conflict_isolation_v1.sql';
+const storageAutomaticReconcileMigration = '20261016090000_storage_automatic_reconcile_v1.sql';
+const storageRegistrationRecoveryMigration = '20261016133429_storage_registration_recovery_v1.sql';
+const storageSemanticRecoveryMigration = '20261017043050_storage_semantic_recovery_v1.sql';
+const storageRecoveryCoverageMigration = '20261017053535_storage_recovery_coverage_v1.sql';
+const storageRecoveryReaderMigration = '20261017060438_storage_recovery_read_connection_v1.sql';
+const storageRecoveryNativeMigration = '20261017063317_storage_recovery_native_coverage_v1.sql';
+const storageLegacyDirectoryMigration = '20261017074657_storage_legacy_directory_recovery_v1.sql';
+const storageCurrentRegistrationMigration = '20261017102500_storage_registration_reconcile_v1.sql';
+const imprintBulkMigration = '20261017121706_imprint_bulk_backfill_v1.sql';
+const storageLegacyCreateMigration = '20261017131000_storage_legacy_create_adoption_v1.sql';
+const storageDirectoryCurrentRegistrationMigration = '20261017160500_storage_directory_current_registration_v2.sql';
+const imprintClassifierScanMigration = '20261017142000_imprint_classifier_scan_v1.sql';
+const storageDemandRenewalMigrations = [
+  '20261012103238_storage_demand_refresh_prepare_v1.sql',
+  '20261012113128_storage_demand_refresh_runtime_v1.sql',
+];
+// This scenario reconstructs the lifecycle transition before handover support.
+// Defer the exact migration family until the historical lifecycle assertions
+// and gateway/storage prerequisites below have been replayed. The final
+// subtest installs the whole family, including the observation successor,
+// and checks the unchanged caller grants.
+const workClaimHandoverMigration = '20261011131755_work_claim_handover_execution_v1.sql';
+const workClaimHandoverMigrations = [
+  workClaimHandoverMigration,
+  '20261012114500_work_claim_handover_legacy_drain_v1.sql',
+  '20261017215600_work_verify_shared_observation_v1.sql',
+];
+// Freeze the historical scenario before CI admission started patching the
+// deferred handover definitions. Replay every migration from this boundary
+// only after all historical gateway/storage/hash assertions, so new successors
+// join the final timestamp-ordered replay instead of leaking into the past.
+const handoverSuccessorStart = '20261023010000_ci_admission_handover_v1.sql';
+const storageOwnerLifecycleMigrations = [
+  '20261010055701_storage_owner_lifecycle_v1.sql',
+  '20261010150000_storage_owner_root_trash_scope_v2.sql',
+];
+const gatewayProbeMigrations = [
+  '20261009160000_worker_gateway_request_context_probe_v1.sql',
+  '20261009160100_close_worker_gateway_request_context_probe_v1.sql',
+];
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
 
-async function freePort() {
-  const listener = net.createServer();
-  await new Promise((resolve) => listener.listen(0, '127.0.0.1', resolve));
-  const port = listener.address().port;
-  await new Promise((resolve) => listener.close(resolve));
-  return port;
-}
 
 test('Project Lifecycle v2 deterministically disposes legacy rows and preserves authorization/currentness', { timeout: 180000 }, async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-project-v2-'));
-  const server = new EmbeddedPostgres({
-    databaseDir: directory, user: 'postgres', password: hash(), port: await freePort(),
-    persistent: false, postgresFlags: ['-c', 'io_method=sync'],
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: hash(), 
+    persistent: true, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
   });
   const clients = [];
   try {
-    await server.initialise();
-    await server.start();
+    await startCluster(server);
     const admin = server.getPgClient(); clients.push(admin); await admin.connect();
+    t.diagnostic('actual local PostgreSQL '+(await admin.query('show server_version')).rows[0].server_version);
+    const appliedMigrations=new Set();
+    const applyMigration=async name=>{
+      await admin.query(await fs.readFile(path.join(root,'supabase/migrations',name),'utf8'));
+      appliedMigrations.add(name);
+    };
     await admin.query(`create role anon nologin; create role authenticated nologin;
       create role service_role nologin bypassrls; create role authenticator nologin noinherit;
       create schema auth; create schema extensions; create extension pgcrypto with schema extensions;
@@ -47,11 +94,15 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
     const migrationNames = (await fs.readdir(path.join(root, 'supabase/migrations')))
       .filter((name) => name.endsWith('.sql')).sort();
+    const handoverSuccessorMigrations=migrationNames.filter(name=>name>=handoverSuccessorStart);
+    assert.equal(handoverSuccessorMigrations[0],handoverSuccessorStart,'the exact historical boundary is present');
     for (const name of migrationNames.filter((name) =>
-      name !== migration && name !== currentnessMigration)) {
-      try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
+      name !== CLOSEOUT_MIGRATION && name !== storageMasterMigration && name !== storageReconnectRetryMigration && name !== storageReconnectRefreshMigration && name !== storageConflictMigration && name !== storageAutomaticReconcileMigration && name !== storageRegistrationRecoveryMigration && name !== storageSemanticRecoveryMigration && name !== storageRecoveryCoverageMigration && name !== storageRecoveryReaderMigration && name !== storageRecoveryNativeMigration && !workClaimHandoverMigrations.includes(name) && !handoverSuccessorMigrations.includes(name) && name !== migration && name !== currentnessMigration && name !== issuerMigration && name !== gatewayMigration && !storageOwnerLifecycleMigrations.includes(name) &&
+      name !== storageLegacyDirectoryMigration && name !== storageCurrentRegistrationMigration && name !== imprintBulkMigration && name !== storageLegacyCreateMigration && name !== storageDirectoryCurrentRegistrationMigration && name !== imprintClassifierScanMigration && !gatewayProbeMigrations.includes(name) && !storageDemandRenewalMigrations.includes(name) && !AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(name))) {
+      try { await applyMigration(name); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }
+    await allowRawTestBindings(admin);
 
     const userId = uuid();
     const confirmedId = uuid();
@@ -78,8 +129,48 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
         and projection_key='global.priority_frontier'`, [userId])).rows[0];
     const priorFrontierRevision = Number(priorFrontierState.revision);
     const priorFrontierResolved = Number(priorFrontierState.resolved);
-    await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', migration), 'utf8'));
-    await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', currentnessMigration), 'utf8'));
+    await applyMigration(migration);
+    await applyMigration(currentnessMigration);
+    // In production these two ran long before 20261008210000_credential_verifier_v1.sql, which rewrites the
+    // functions they create to compare Binding verifiers; replay it here so the order matches.
+    await applyMigration('20261008210000_credential_verifier_v1.sql');
+    // 2b wraps issuer-authenticated functions only after their strict 2a Binding-verifier
+    // rewrite. Deferring it preserves that historical assertion before installing wrappers.
+    await applyMigration(issuerMigration);
+    // C1 requires the complete real RPC surface, including clued_canonical_export_v2 created by
+    // the deferred lifecycle cutover. Apply it after those targets, the verifier replay and 2b; only
+    // this legacy-row fixture defers them, while production uses normal timestamp order.
+    await applyMigration(gatewayMigration);
+    // Apply the probe opening and mandatory cleanup after their gateway role,
+    // following the same deferred prerequisite sequence as this historical fixture.
+    for (const name of gatewayProbeMigrations) {
+      await applyMigration(name);
+    }
+    // Native storage lifecycle uses the 2b issuer resolver and extends its RPC
+    // inventory. Install it after that exact historical inventory cutover,
+    // matching production, rather than replaying future functions before 2b.
+    // The V2 successor upgrades this exact Native function, so both must follow
+    // the deferred prerequisites in their original timestamp order.
+    for (const name of storageOwnerLifecycleMigrations) {
+      await applyMigration(name);
+    }
+
+    await t.test('deferred Native lifecycle includes its V2 successor with authenticated-only ACL and exact GW80', async () => {
+      const signature = 'public.clued_storage_owner_lifecycle_v1(text,jsonb)';
+      const native = (await admin.query(`select pg_get_userbyid(proowner) as owner,prosecdef,proconfig,
+        encode(sha256(convert_to(prosrc,'UTF8')),'hex') as source_hash
+        from pg_proc where oid=$1::regprocedure`, [signature])).rows[0];
+      assert.equal(native.source_hash, 'a6eb23ee9c69dae6e1f0ac709587f2b46f675478a326b30f2b3a909bf8170017');
+      assert.equal(native.owner, 'postgres');
+      assert.equal(native.prosecdef, true);
+      assert.deepEqual(native.proconfig, ['search_path=""']);
+      for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+        assert.equal((await admin.query("select has_function_privilege($1,$2,'EXECUTE') as allowed", [role, signature])).rows[0].allowed,
+          role === 'authenticated', role);
+      }
+      assert.equal((await admin.query(`select count(*)::int as count from pg_proc
+        where pronamespace='public'::regnamespace and has_function_privilege('clued_worker_gateway',oid,'EXECUTE')`)).rows[0].count, 80);
+    });
 
     await t.test('cutover advances and enqueues the dedicated Frontier currentness revision', async () => {
       const state = (await admin.query(`select h.invalidation_revision,h.resolved_through_revision,
@@ -349,13 +440,326 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
         where user_id=$1 and canonical_scope like 'project:%'`, [userId])).rows;
       assert.ok(revisions.every((row) => Number(row.snapshot_revision) > 0));
     });
+    await t.test('historical legacy assertions are followed by actual G6 closeout, replay and current Worker access',async()=>{
+      const sql=await fs.readFile(path.join(root,'supabase/migrations',CLOSEOUT_MIGRATION),'utf8');
+      const before=await snapshotCallerCatalog(admin);
+      await withRetiredWorkerStandIns(admin,()=>admin.query(sql));appliedMigrations.add(CLOSEOUT_MIGRATION);
+      await assertGatewayCloseoutBoundary(admin);
+      const after=await snapshotCallerCatalog(admin);
+      const fixed=rows=>rows.filter(r=>r.nspname!=='public'||!r.signature.replace(/^public\./,'').startsWith('clued_mcp_currentness_g6_gate(')).map(({acl,...r})=>r);
+      assert.deepEqual(fixed(after),fixed(before),'all original non-G6 business definitions remain');
+      const native=rows=>rows.filter(r=>r.nspname==='auth'||r.nspname==='clued_private'||r.signature.includes('clued_storage_owner_lifecycle_v1('));
+      assert.deepEqual(native(after),native(before),'Native V2 and platform/private ACL preserved');
+      await withRetiredWorkerStandIns(admin,()=>admin.query(sql));
+      assert.deepEqual(await snapshotCallerCatalog(admin),after);
+      await assertGatewayCloseoutBoundary(admin);
+      await assert.rejects(rpc('clued_project_mutate',{operation:'create'}),e=>e.code==='42501');
+      await assert.rejects(rpc('clued_project_list_v2',{limit:200}),e=>e.code==='42501');
+      const gateway=server.getPgClient();clients.push(gateway);await gateway.connect();
+      const listed=await workerGatewayRpc(gateway,'clued_project_list_v2',tokenHash,{limit:200});
+      assert.ok(listed.projects.some(p=>p.id===compatId),'current v2 business reads remain available through GW');
+    });
+    await t.test('storage master follows its deferred historical prerequisites and preserves the Native/GW boundary',async()=>{
+      // Keep the immutable V2 hash and legacy caller assertions above. The new
+      // successor requires their actual production definitions, so install it
+      // only after this fixture has replayed every deferred cutover.
+      await applyMigration(storageMasterMigration);
+      await applyMigration(storageReconnectRetryMigration);
+      await applyMigration(storageReconnectRefreshMigration);
+      assert.equal((await admin.query("select encode(sha256(convert_to(prosrc,'UTF8')),'hex') h from pg_proc where oid='public.clued_storage_owner_lifecycle_v1(text,jsonb)'::regprocedure")).rows[0].h,
+        '5507655146cad446408ddb26136a3c8cbeb84b88ee559aa19114b8f3c03a2238');
+      // Demand renewal depends on the issuer/gateway and all Owner successors;
+      // first preserve the actual old hash assertion, then verify its successor.
+      for(const name of storageDemandRenewalMigrations){
+        await applyMigration(name);
+      }
+      assert.equal((await admin.query("select encode(sha256(convert_to(prosrc,'UTF8')),'hex') h from pg_proc where oid='public.clued_storage_owner_lifecycle_v1(text,jsonb)'::regprocedure")).rows[0].h,
+        'e0637d3279d7f1b6bb77f7b12258f2839c51187f8dbe283a030bbbc694c80740');
+      await assertGatewayCloseoutBoundary(admin);
+      assert.ok((await admin.query("select to_regclass('clued_private.storage_master_controls_v1') as table_id")).rows[0].table_id);
+      const signature='public.clued_storage_owner_lifecycle_v1(text,jsonb)';
+      for(const role of ['anon','authenticated','service_role','clued_worker_gateway'])
+        assert.equal((await admin.query("select has_function_privilege($1,$2,'EXECUTE') as allowed",[role,signature])).rows[0].allowed,role==='authenticated',role);
+    });
+    await t.test('work-claim handover follows the real deferred gateway/storage dependencies without changing caller grants',async()=>{
+      for (const name of workClaimHandoverMigrations)
+        await applyMigration(name);
+      await assertGatewayCloseoutBoundary(admin);
+      assert.ok((await admin.query("select to_regclass('clued_private.work_claim_storage_authorizations_v1') as table_id")).rows[0].table_id);
+      assert.ok((await admin.query("select to_regclass('clued_private.work_claim_activation_drains_v1') as table_id")).rows[0].table_id);
+      assert.equal((await admin.query('select clued_private.work_claim_execution_enabled_v1() as active')).rows[0].active,false);
+      const signature='clued_private.work_claim_ci_command_v1(text,jsonb)';
+      for(const role of ['anon','authenticated','service_role','clued_worker_gateway'])
+        assert.equal((await admin.query("select has_function_privilege($1,$2,'EXECUTE') as allowed",[role,signature])).rows[0].allowed,false,role);
+      for(const role of ['anon','authenticated','service_role','clued_worker_gateway'])
+        assert.equal((await admin.query("select has_function_privilege($1,'clued_private.work_claim_execution_activate_v1(text)','EXECUTE') as allowed",[role])).rows[0].allowed,false,role);
+    });
+    await t.test('authorization successors follow every deferred prerequisite and qualify the actual current caller catalog',async()=>{
+      const before=await snapshotAuthorizationCallerBoundary(admin);
+      for (const name of AUTHORIZATION_SUCCESSOR_MIGRATIONS)
+        await applyMigration(name);
+      await assertAuthorizationSuccessorBoundary(admin,before);
+      const gateway=server.getPgClient();clients.push(gateway);await gateway.connect();
+      const listed=await workerGatewayRpc(gateway,'clued_project_list_v2',tokenHash,{limit:200});
+      assert.ok(listed.projects.some(p=>p.id===compatId),'recognized history remains readable through the actual current gateway');
+      await assert.rejects(rpc('clued_project_list_v2',{limit:200}),e=>e.code==='42501');
+    });
+    await t.test('storage conflict isolation follows its actual deferred prerequisites and preserves current caller grants',async()=>{
+      // I9 patches the issuer-wrapped Worker/recovery functions and the final
+      // demand-renewal implementation. Replay it only after those historical
+      // dependencies, preserving every earlier cutover/hash assertion above.
+      const before=await snapshotAuthorizationCallerBoundary(admin);
+      await applyMigration(storageConflictMigration);
+      // The automatic successor wraps I9 functions; this historical replay
+      // defers it with I9 instead of loading it before its prerequisites.
+      await applyMigration(storageAutomaticReconcileMigration);
+      assert.deepEqual(await snapshotAuthorizationCallerBoundary(admin),before,
+        'I9 preserves every public RPC OID, owner, definer configuration and ACL');
+      await assertGatewayCloseoutBoundary(admin);
+      assert.ok((await admin.query("select to_regclass('clued_private.storage_conflict_isolations_v1') as table_id")).rows[0].table_id,
+        'the actual deferred I9 module is installed');
+      const worker=(await admin.query("select pg_get_functiondef('clued_private.ii_priv_storage_cloud_worker_v2(text,jsonb)'::regprocedure) as body")).rows[0].body;
+      assert.ok(worker.includes('storage_conflict_assert_v1'),'the actual Worker load contains the I9 admission guard');
+      for(const role of ['anon','authenticated','service_role','clued_worker_gateway']){
+        assert.equal((await admin.query("select has_table_privilege($1,'clued_private.storage_conflict_isolations_v1','SELECT,INSERT,UPDATE,DELETE') as allowed",[role])).rows[0].allowed,false,role);
+        for(const signature of ['clued_private.storage_conflict_sweep_v1()','clued_private.storage_conflict_require_scheduler_v1()'])
+          assert.equal((await admin.query("select has_function_privilege($1,$2,'EXECUTE') as allowed",[role,signature])).rows[0].allowed,false,role+' '+signature);
+      }
+    });
+    await t.test('registration recovery follows I9 and automatic reconciliation without widening the caller boundary',async()=>{
+      // The registration successor clones the actual I9 Worker and automatic
+      // status/queue implementations. Install it after their historical hash
+      // and guard assertions above, preserving the production dependency order.
+      const before=await snapshotAuthorizationCallerBoundary(admin);
+      const workerSignature='clued_private.ii_priv_storage_cloud_worker_v2(text,jsonb)';
+      const implementation=async signature=>(await admin.query(`select oid::text oid,
+        pg_get_userbyid(proowner) owner,prosecdef,proconfig,prosrc
+        from pg_proc where oid=$1::regprocedure`,[signature])).rows[0];
+      const original=await implementation(workerSignature);
+      assert.ok(original.prosrc.includes('storage_conflict_assert_v1'),'the source being cloned contains the actual I9 admission guard');
+      await applyMigration(storageRegistrationRecoveryMigration);
+      assert.deepEqual(await snapshotAuthorizationCallerBoundary(admin),before,
+        'registration recovery preserves every public RPC OID, owner, definer configuration and ACL');
+      await assertGatewayCloseoutBoundary(admin);
+      const preserved=await implementation('clued_private.storage_cloud_before_registration_v1(text,jsonb)');
+      assert.equal(preserved.prosrc,original.prosrc,'the private clone preserves the complete original Worker, including its I9 admission guard');
+      for(const key of ['owner','prosecdef','proconfig'])assert.deepEqual(preserved[key],original[key],key);
+      const wrapper=await implementation(workerSignature);
+      assert.equal(wrapper.oid,original.oid,'the existing private Worker keeps its OID');
+      for(const key of ['owner','prosecdef','proconfig'])assert.deepEqual(wrapper[key],original[key],key);
+      assert.ok(wrapper.prosrc.includes('storage_registration_recovery_v1'),'the installed wrapper routes only its new internal recovery actions');
+      assert.ok(wrapper.prosrc.includes('storage_cloud_before_registration_v1'),'ordinary Worker actions retain their original guarded implementation');
+      const privateNames=['ii_priv_storage_cloud_worker_v2','storage_cloud_before_registration_v1',
+        'storage_registration_finish_v1','storage_registration_recovery_v1','storage_delivery_issuer_compatible_v1',
+        'storage_registration_check_audit_v1','storage_registration_job_closed_v1',
+        'storage_job_status_before_registration_v1','storage_queue_before_registration_v1',
+        'storage_job_status_v1','ii_pub_clued_storage_queued_sweep_v1'];
+      const helpers=(await admin.query(`select proname,oid::regprocedure::text signature,
+        pg_get_userbyid(proowner) owner,prosecdef,proconfig from pg_proc
+        where pronamespace='clued_private'::regnamespace and proname=any($1::text[]) order by proname`,[privateNames])).rows;
+      assert.deepEqual(helpers.map(row=>row.proname),[...privateNames].sort(),'every new helper, clone and existing wrapper is checked');
+      for(const helper of helpers){
+        assert.equal(helper.owner,'postgres',helper.signature);assert.equal(helper.prosecdef,true,helper.signature);
+        assert.deepEqual(helper.proconfig,['search_path=""'],helper.signature);
+        for(const role of ['anon','authenticated','service_role','clued_worker_gateway'])
+          assert.equal((await admin.query("select has_function_privilege($1,$2,'EXECUTE') allowed",[role,helper.signature])).rows[0].allowed,false,helper.signature+' '+role);
+      }
+      const table='clued_private.storage_registration_checks_v1';
+      const sidecar=(await admin.query('select pg_get_userbyid(relowner) owner,relrowsecurity from pg_class where oid=$1::regclass',[table])).rows[0];
+      assert.equal(sidecar.owner,'postgres');assert.equal(sidecar.relrowsecurity,true);
+      for(const role of ['anon','authenticated','service_role','clued_worker_gateway'])
+        assert.equal((await admin.query("select has_table_privilege($1,$2,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') allowed",[role,table])).rows[0].allowed,false,table+' '+role);
+    });
+    await t.test('semantic recovery installs after the real gateway and I9 prerequisites without widening caller access', async () => {
+      const before = await snapshotAuthorizationCallerBoundary(admin);
+      await applyMigration(storageSemanticRecoveryMigration);
+      assert.deepEqual(await snapshotAuthorizationCallerBoundary(admin), before);
+      await assertGatewayCloseoutBoundary(admin);
+      for (const table of ['storage_semantic_attempts_v1', 'storage_semantic_verifications_v1']) {
+        const signature = 'clued_private.' + table;
+        assert.equal((await admin.query('select relrowsecurity enabled from pg_class where oid=$1::regclass', [signature])).rows[0].enabled, true);
+        for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway'])
+          assert.equal((await admin.query("select has_table_privilege($1,$2,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') allowed", [role, signature])).rows[0].allowed, false);
+      }
+    });
+    await t.test('recovery coverage follows its semantic predecessor with the same public caller boundary', async () => {
+      const before = await snapshotAuthorizationCallerBoundary(admin);
+      await applyMigration(storageRecoveryCoverageMigration);
+      assert.deepEqual(await snapshotAuthorizationCallerBoundary(admin), before);
+      await assertGatewayCloseoutBoundary(admin);
+    });
+    await t.test('recovery reader installs after its real predecessors without expanding the public caller catalog', async () => {
+      const before = await snapshotAuthorizationCallerBoundary(admin);
+      await applyMigration(storageRecoveryReaderMigration);
+      assert.deepEqual(await snapshotAuthorizationCallerBoundary(admin), before);
+      await assertGatewayCloseoutBoundary(admin);
+      assert.equal((await admin.query("select has_function_privilege('clued_worker_gateway','clued_private.storage_recovery_reader_v1(text,uuid,uuid,uuid)','execute') allowed")).rows[0].allowed, false);
+      assert.equal((await admin.query(`select bool_and(not has_function_privilege(role_name,signature,'execute')) denied
+        from (values('anon'),('authenticated'),('service_role'),('clued_worker_gateway')) roles(role_name)
+        cross join (values('clued_private.storage_recovery_reader_refresh_v1(uuid,uuid,uuid,uuid,boolean,uuid,uuid,text)'),
+          ('clued_private.storage_recovery_refresh_input_guard_v1(jsonb)')) helpers(signature)`)).rows[0].denied,true);
+      assert.equal((await admin.query("select has_function_privilege('clued_worker_gateway','clued_private.storage_recovery_client_input_guard_v1(jsonb)','execute') allowed")).rows[0].allowed, false);
+    });
+    await t.test('Native predecessor recovery listing follows the read-connection migration with unchanged caller grants', async () => {
+      const before = await snapshotAuthorizationCallerBoundary(admin);
+      await applyMigration(storageRecoveryNativeMigration);
+      assert.deepEqual(await snapshotAuthorizationCallerBoundary(admin), before);
+      await assertGatewayCloseoutBoundary(admin);
+      assert.equal((await admin.query("select has_function_privilege('clued_worker_gateway','clued_private.storage_recovery_native_visible_v1(uuid,uuid,uuid,text)','execute') allowed")).rows[0].allowed, false);
+    });
+    await t.test('legacy directory before recovery installs after I9 and the actual reader without widening callers', async () => {
+      const before = await snapshotAuthorizationCallerBoundary(admin);
+      await applyMigration(storageLegacyDirectoryMigration);
+      assert.deepEqual(await snapshotAuthorizationCallerBoundary(admin), before);
+      await assertGatewayCloseoutBoundary(admin);
+      for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway'])
+        assert.equal((await admin.query("select has_function_privilege($1,'clued_private.storage_legacy_directory_reconcile_v1(text,jsonb)','execute') allowed", [role])).rows[0].allowed, false);
+    });
+    await t.test('current registration installs after its actual issuer, master and legacy dependencies with unchanged callers', async () => {
+      const before = await snapshotAuthorizationCallerBoundary(admin);
+      await applyMigration(storageCurrentRegistrationMigration);
+      assert.deepEqual(await snapshotAuthorizationCallerBoundary(admin), before);
+      await assertGatewayCloseoutBoundary(admin);
+      const names = ['storage_registration_program_authority_v1', 'storage_registration_artifact_permitted_v1',
+        'storage_current_registration_node_v1', 'storage_current_registration_plan_v1', 'storage_current_registration_observation_v1',
+        'storage_current_registration_reconcile_v1', 'storage_current_registration_status_v1',
+        'storage_scheduled_before_current_registration_v1', 'ii_pub_clued_storage_scheduled_recovery_v2',
+        'storage_job_status_before_current_registration_v1', 'storage_conflict_public_before_current_registration_v1',
+        'storage_job_status_v1', 'storage_conflict_public_status_v1', 'storage_conflict_exit_allowed_v1', 'storage_conflict_artifact_guard_v1'];
+      const helpers = (await admin.query(`select proname,oid::regprocedure::text signature,
+        pg_get_userbyid(proowner) owner,prosecdef,proconfig from pg_proc
+        where pronamespace='clued_private'::regnamespace and proname=any($1::text[]) order by proname`, [names])).rows;
+      assert.deepEqual(helpers.map(row => row.proname), [...names].sort());
+      for (const helper of helpers) {
+        assert.equal(helper.owner, 'postgres', helper.signature);
+        // This private immutable node projection is an invoker, while the
+        // authority/registry helpers remain definers. Both stay owner-only.
+        assert.equal(helper.prosecdef, helper.proname !== 'storage_current_registration_node_v1', helper.signature);
+        assert.deepEqual(helper.proconfig, ['search_path=""'], helper.signature);
+        for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway'])
+          assert.equal((await admin.query("select has_function_privilege($1,$2,'execute') allowed", [role, helper.signature])).rows[0].allowed, false, helper.signature+' '+role);
+      }
+      for (const table of ['clued_private.storage_current_registration_results_v1', 'clued_private.storage_registration_artifact_permits_v1']) {
+        const catalog = (await admin.query(`select pg_get_userbyid(c.relowner) owner,c.relrowsecurity,
+          not exists(select 1 from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a where a.grantee<>c.relowner or a.grantor<>c.relowner) owner_only,
+          not exists(select 1 from pg_attribute a where a.attrelid=c.oid and a.attnum>0 and a.attacl is not null) no_column_grants,
+          not exists(select 1 from pg_policy p where p.polrelid=c.oid) no_policies
+          from pg_class c where c.oid=$1::regclass`, [table])).rows[0];
+        assert.deepEqual(catalog, {owner:'postgres',relrowsecurity:true,owner_only:true,no_column_grants:true,no_policies:true}, table);
+        for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+          assert.equal((await admin.query("select has_table_privilege($1,$2,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') allowed", [role, table])).rows[0].allowed, false, table+' '+role);
+          assert.equal((await admin.query("select has_any_column_privilege($1,$2,'SELECT,INSERT,UPDATE,REFERENCES') allowed", [role, table])).rows[0].allowed, false, table+' '+role);
+        }
+      }
+    });
+    await t.test('bounded imprint rehearsal installs after its real lifecycle dependency without widening existing callers', async () => {
+      // This historical scenario deliberately defers recognized-project helpers.
+      // Install the actual migration once, after every original assertion and
+      // predecessor; the ordinary full-chain test keeps timestamp order.
+      const before = await snapshotAuthorizationCallerBoundary(admin);
+      await applyMigration(imprintBulkMigration);
+      const after = await snapshotAuthorizationCallerBoundary(admin);
+      assert.deepEqual(after.filter(row => !row.signature.replace(/^public\./, '').startsWith('clued_imprint_bulk_')), before);
+      assert.equal(after.length, before.length + 3);
+      await assertGatewayCloseoutBoundary(admin);
+      const nativeSignatures = ['public.clued_imprint_bulk_preview_v1(jsonb)', 'public.clued_imprint_bulk_status_v1()',
+        'public.clued_imprint_bulk_mutate_v1(jsonb,text)'];
+      for (const signature of nativeSignatures) for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway'])
+        assert.equal((await admin.query("select has_function_privilege($1,$2,'execute') allowed", [role, signature])).rows[0].allowed, role === 'authenticated');
+      const helpers = (await admin.query(`select proname,oid::regprocedure::text signature,pg_get_userbyid(proowner) owner,prosecdef,proconfig
+        from pg_proc where pronamespace='clued_private'::regnamespace and proname like 'imprint_bulk_%' order by proname`)).rows;
+      assert.equal(helpers.length, 7);
+      for (const helper of helpers) {
+        assert.equal(helper.owner, 'postgres'); assert.deepEqual(helper.proconfig, ['search_path=""']);
+        assert.equal(helper.prosecdef, helper.proname !== 'imprint_bulk_domains_v1');
+        for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway'])
+          assert.equal((await admin.query("select has_function_privilege($1,$2,'execute') allowed", [role, helper.signature])).rows[0].allowed, false);
+      }
+      for (const table of ['imprint_bulk_batches_v1', 'imprint_bulk_items_v1', 'imprint_bulk_proof_key_v1']) {
+        const catalog = (await admin.query(`select pg_get_userbyid(c.relowner) owner,c.relrowsecurity,
+          not exists(select 1 from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a where a.grantee<>c.relowner or a.grantor<>c.relowner) owner_only,
+          not exists(select 1 from pg_attribute a where a.attrelid=c.oid and a.attnum>0 and a.attacl is not null) no_column_grants,
+          not exists(select 1 from pg_policy p where p.polrelid=c.oid) no_policies from pg_class c where c.oid=$1::regclass`, ['clued_private.' + table])).rows[0];
+        assert.deepEqual(catalog, { owner: 'postgres', relrowsecurity: true, owner_only: true, no_column_grants: true, no_policies: true });
+      }
+    });
+    await t.test('legacy create registration follows its actual deferred registry dependencies without widening callers', async () => {
+      const before = await snapshotAuthorizationCallerBoundary(admin);
+      await applyMigration(storageLegacyCreateMigration);
+      assert.deepEqual(await snapshotAuthorizationCallerBoundary(admin), before);
+      await assertGatewayCloseoutBoundary(admin);
+      const names = ['storage_legacy_create_registration_authority_v1', 'storage_legacy_create_registration_plan_v1',
+        'storage_legacy_create_registration_observation_v1', 'storage_legacy_create_registration_v1', 'storage_registration_before_create_v1'];
+      const helpers = (await admin.query(`select proname,oid::regprocedure::text signature,
+        pg_get_userbyid(proowner) owner,prosecdef,proconfig from pg_proc
+        where pronamespace='clued_private'::regnamespace and proname=any($1::text[]) order by proname`, [names])).rows;
+      assert.deepEqual(helpers.map(row => row.proname), [...names].sort());
+      for (const helper of helpers) {
+        assert.equal(helper.owner, 'postgres');assert.equal(helper.prosecdef, true);assert.deepEqual(helper.proconfig, ['search_path=""']);
+        for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway'])
+          assert.equal((await admin.query("select has_function_privilege($1,$2,'execute') allowed", [role, helper.signature])).rows[0].allowed, false);
+      }
+    });
+    await t.test('nonempty directory registration follows both deferred helpers and preserves every caller and private function catalog', async () => {
+      const beforeCallers = await snapshotAuthorizationCallerBoundary(admin);
+      const privateCatalog = async () => (await admin.query(`select oid::text,proname,prosrc,
+        pg_get_userbyid(proowner) owner,prosecdef,provolatile,proparallel,proconfig,proacl::text
+        from pg_proc where pronamespace='clued_private'::regnamespace order by oid`)).rows;
+      const before = await privateCatalog();
+      await applyMigration(storageDirectoryCurrentRegistrationMigration);
+      const expected = before.map(row => ['storage_current_registration_observation_v1', 'storage_legacy_create_registration_observation_v1'].includes(row.proname)
+        ? { ...row, prosrc: row.prosrc.replace("p_observation->'target'->'empty' is distinct from 'true'::jsonb",
+          "jsonb_typeof(p_observation->'target'->'empty') is distinct from 'boolean'") } : row);
+      assert.equal(expected.filter((row, index) => row.prosrc !== before[index].prosrc).length, 2);
+      assert.deepEqual(await privateCatalog(), expected, 'only the two current directory child-presence predicates change');
+      assert.deepEqual(await snapshotAuthorizationCallerBoundary(admin), beforeCallers);
+      await assertGatewayCloseoutBoundary(admin);
+    });
+    await t.test('classifier successor follows deferred bulk without changing function identity or caller privileges', async () => {
+      const beforeCallers = await snapshotAuthorizationCallerBoundary(admin);
+      const identity = async () => (await admin.query(`select oid::text,pg_get_userbyid(proowner) owner,
+        prosecdef,provolatile,proparallel,proconfig,proacl::text from pg_proc
+        where oid='clued_private.imprint_auto_domains_v1(text)'::regprocedure`)).rows[0];
+      const before = await identity();
+      const sql = await fs.readFile(path.join(root, 'supabase/migrations', imprintClassifierScanMigration), 'utf8');
+      await admin.query(sql);appliedMigrations.add(imprintClassifierScanMigration);
+      assert.deepEqual(await identity(), before);
+      assert.deepEqual(await snapshotAuthorizationCallerBoundary(admin), beforeCallers);
+      await assertGatewayCloseoutBoundary(admin);
+      const installed = (await admin.query("select md5(prosrc) body from pg_proc where oid='clued_private.imprint_auto_domains_v1(text)'::regprocedure")).rows[0].body;
+      const expected = /as \$\$([\s\S]*)\$\$;/.exec(sql);
+      assert.ok(expected, 'the actual single-function successor is present');
+      assert.equal(installed, crypto.createHash('md5').update(expected[1]).digest('hex'), 'the deferred bulk migration cannot restore an older classifier');
+    });
+    await t.test('complete handover successor chain installs once in timestamp order after every historical assertion',async()=>{
+      assert.deepEqual(handoverSuccessorMigrations,[...handoverSuccessorMigrations].sort());
+      assert.equal((await admin.query("select to_regclass('clued_private.work_claim_head_authorizations_v1') as relation")).rows[0].relation,
+        'clued_private.work_claim_head_authorizations_v1','the scheduling FK has its actual handover prerequisite');
+      for(const name of handoverSuccessorMigrations){
+        assert.equal(appliedMigrations.has(name),false,name+' has not run before its prerequisites');
+        try{await applyMigration(name);}catch(error){throw new Error(`Migration ${name}: ${error.message}`,{cause:error});}
+      }
+      assert.deepEqual([...appliedMigrations].sort(),migrationNames,'every repository migration actually executed; none is skipped');
+      t.diagnostic(`all ${appliedMigrations.size} repository migrations executed, including ${handoverSuccessorMigrations.length} ordered successors`);
+      await assertGatewayCloseoutBoundary(admin);
+      const columns=(await admin.query(`select column_name from information_schema.columns
+        where table_schema='clued_private' and table_name='ci_scan_start_keys_v1' and column_name in ('test_sha','attempt') order by column_name`)).rows;
+      assert.deepEqual(columns.map(x=>x.column_name),['attempt','test_sha'],'the current batch-key successor is installed');
+      const abort=(await admin.query("select pg_get_functiondef('clued_private.work_claim_independent_abort_v1(text,jsonb)'::regprocedure) body")).rows[0].body;
+      assert.ok(abort.includes('r.object_id=p.claim_id::text and r.metadata'),'the real text receipt comparison is repaired');
+      // 20261113090000 removed the UUID-principal verify clone the lint repair also patched: scan start calls the live verifier.
+      assert.equal((await admin.query("select to_regprocedure('clued_private.ci_scan_start_verify_principal_v1(uuid,jsonb)') p")).rows[0].p,null);
+      for(const role of ['anon','authenticated','service_role','clued_worker_gateway'])
+        for(const signature of ['clued_private.work_claim_independent_abort_v1(text,jsonb)'])
+          assert.equal((await admin.query("select has_function_privilege($1,$2,'execute') allowed",[role,signature])).rows[0].allowed,false,role+' '+signature);
+    });
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
-    await server.stop().catch(() => {});
+    await stopCluster(server);
     const target = path.resolve(directory);
     if (path.dirname(target) !== path.resolve(os.tmpdir()) || !path.basename(target).startsWith('clued-project-v2-')) {
       throw new Error('Unsafe test cleanup');
     }
-    await fs.rm(target, { recursive: true, force: true });
+    await removeTestDirectory(target);
   }
 });

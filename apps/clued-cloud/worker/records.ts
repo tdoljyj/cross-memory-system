@@ -1,3 +1,5 @@
+import { taskWorkflowSchema } from "./task-goal-delivery-schema";
+
 export interface RecordFeatureEnv {
   PROJECT_VIEWS_V2?: string;
 }
@@ -62,12 +64,12 @@ export const recordTools = [
   {
     name: "clued_record_list",
     description:
-      "Read canonical records at the Global level or for one effective project. By default, only records proven current by the shared server Currentness Core are returned; an active Event remains a separate search_context current source. Set include_history=true explicitly for historical or diagnostic records, which are not authoritative current rows. Read global priority first, then project State, Task and Decision; use Log or Archive only for history. Every view returns the same canonical id.",
+      "Read canonical records at the overall planning level (compatible level=global) or for one effective project. By default, only records proven current by the shared server Currentness Core are returned; an active Event remains a separate search_context current source. Set include_history=true explicitly for historical or diagnostic records, which are not authoritative current rows. Read overall planning priority first, then project State, Task and Decision; use Log or Archive only for history. Every view returns the same canonical id. Opted-in Tasks additionally return task_workflow metadata (the server goal_version, definition, delivery_refs and authorized file locators/Receipts). Each linked source is permission-checked again; an inaccessible source stays unknown. This projection grants no additional read or execution authority. A record list also returns page: total_count is the number of records readable under these arguments, and next_cursor is null on the last page; to read a whole list, call again with cursor=next_cursor until it is null. The list is complete when the number of distinct ids equals total_count and every page reported the same total_count; otherwise records changed meanwhile, so read again from the first page.",
     inputSchema: {
       type: "object",
       required: ["record_type"],
       properties: {
-        level: { type: "string", enum: ["global", "project"], default: "global" },
+        level: { type: "string", enum: ["global", "project"], default: "global", description: "Use global for overall planning, or project for one effective project." },
         project_id: { type: "string", format: "uuid" },
         record_type: {
           type: "string",
@@ -75,6 +77,11 @@ export const recordTools = [
         },
         limit: { type: "integer", minimum: 1, maximum: 200, default: 100 },
         include_history: { type: "boolean", default: false, description: "Explicit history/diagnostic view; shadowed records are non-authoritative." },
+        lifecycle_status: {
+          type: "array", minItems: 1, uniqueItems: true, items: { type: "string", enum: ["active", "completed", "cancelled"] },
+          description: "Keep only records in one of these lifecycle statuses. completed and cancelled records are history: for state, task and decision a value other than active requires include_history=true, otherwise the call is refused with lifecycle_status_requires_history. Not for record_type=log.",
+        },
+        cursor: { type: "string", description: "page.next_cursor of the previous page, with every other argument except limit unchanged. Not for record_type=log." },
         context_key: { type: "string" },
       },
       additionalProperties: false,
@@ -111,6 +118,7 @@ export const recordTools = [
               state_kind: { description: "Required for state; manual is used for a manual State. No database value enum." },
               fact_kind: { description: "Required for profile_fact; preference is used for a preference. No database value enum." },
               note_kind: { description: "Required for note; log is used for a follow-up note. No database value enum." },
+              task_workflow: taskWorkflowSchema,
             } },
             relations: { type: "object" },
             closure_summary: { type: "string" },

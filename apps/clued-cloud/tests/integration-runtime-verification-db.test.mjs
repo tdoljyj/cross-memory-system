@@ -1,12 +1,15 @@
+import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
+import { setWorkerGatewayCaller, workerGatewayRpc, findGatewayCloseoutMigration, snapshotCallerCatalog, assertGatewayCloseoutBoundary, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
+import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import EmbeddedPostgres from 'embedded-postgres';
+import { newCluster } from './pg-cluster-fixture.mjs';
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 
 // S2c Integration Runtime PR-3 (IntegrationRuntime v0.1.8 §14.1): A / B verification, READY profiles,
 // integration_ready_project_v1 and its Receipt, declare / report / fact_set. Proves G-A8 (T-A8-1…4), the
@@ -34,13 +37,6 @@ const sha = (text) => crypto.createHash('sha256').update(text).digest('hex');
 const uid = () => crypto.randomUUID();
 const key = (label = 'k') => `${label}-${crypto.randomUUID()}`;
 
-async function freePort() {
-  const socket = net.createServer();
-  await new Promise((resolve) => socket.listen(0, '127.0.0.1', resolve));
-  const { port } = socket.address();
-  await new Promise((resolve) => socket.close(resolve));
-  return port;
-}
 
 async function expectCode(promise, code) {
   try {
@@ -54,9 +50,9 @@ async function expectCode(promise, code) {
 
 test('S2c PR-3: verification separation, READY profiles, declare / report / fact_set', { timeout: 1_800_000 }, async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-integration-verification-'));
-  const server = new EmbeddedPostgres({
-    databaseDir: directory, user: 'postgres', password: sha(uid()), port: await freePort(),
-    persistent: false, postgresFlags: ['-c', 'io_method=sync', '-c', 'max_connections=40'],
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: sha(uid()), 
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS, '-c', 'max_connections=40'],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
   });
   const clients = [];
@@ -67,8 +63,7 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
     return client;
   };
   try {
-    await server.initialise();
-    await server.start();
+    await startCluster(server);
     const admin = await connect();
     await admin.query(`create role anon nologin; create role authenticated nologin;
       create role service_role nologin bypassrls; create role authenticator nologin noinherit;
@@ -119,7 +114,10 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
     await apply(MIGRATION);
     const after = await snapshot();
     assert.ok(migrations.includes(GRANTS));
-    for (const name of migrations.filter((name) => name > MIGRATION && name !== GRANTS)) await apply(name);
+    // Production order: the migrations between this one and the grant migration now, the grant migration
+    // after T-S-2 has checked the database without it, then every later migration (among them
+    // 20261007120000_db_security_hygiene.sql, which narrows the grants).
+    for (const name of migrations.filter((name) => name > MIGRATION && name < GRANTS)) await apply(name);
 
     await t.test('T-S-3 the migration adds only PR-3 objects and replaces only the two PR-2 entry points', () => {
       for (const kind of ['relations', 'policies']) {
@@ -149,7 +147,7 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
           (select count(*) from pg_policies p where p.schemaname = 'clued_private' and p.tablename = c.relname) policies,
           bool_or(has_table_privilege(r.rolname, c.oid, 'select,insert,update,delete,truncate,references,trigger')) any_privilege
         from pg_class c join pg_namespace n on n.oid = c.relnamespace
-        cross join (values ('anon'), ('authenticated'), ('service_role')) r(rolname)
+        cross join (select rolname::text as rolname from pg_roles where rolname in ('anon','authenticated','service_role','clued_worker_gateway','clued_p5_gateway')) r
         where n.nspname = 'clued_private' and c.relname = any($1)
         group by c.oid, c.relname, c.relrowsecurity, c.relacl, c.relowner order by c.relname`, [PR3_TABLES]);
       assert.deepEqual(rows.map((r) => r.relname), PR3_TABLES);
@@ -159,15 +157,18 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
         assert.equal(Number(row.policies), 0, row.relname);
         assert.equal(row.any_privilege, false, row.relname);
       }
-      assert.equal(Number((await admin.query(`select count(*) n from clued_private.integration_ready_profiles_v1`)).rows[0].n), 0,
-        'no production READY profile is seeded (§5.1)');
+      // S2c seeds no production READY profile (§5.1); the only rows are the ones S3 defines
+      // (20261007060000_integration_runtime_ready_profiles.sql, tested in integration-runtime-ready-profiles-db).
+      assert.equal(Number((await admin.query(`select count(*) n from clued_private.integration_ready_profiles_v1
+        where profile_id !~ '^(anthropic\\.claude|openai\\.chatgpt)\\.[a-z_]+\\.continuity$'`)).rows[0].n), 0,
+        'no production READY profile other than the S3 continuity profiles');
     });
 
     await t.test('T-S-2 no EXECUTE on any Integration function before the target grants (OQ-21)', async () => {
       const { rows } = await admin.query(`select p.oid::regprocedure::text f,
           bool_or(has_function_privilege(r.rolname, p.oid, 'execute')) any_execute
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-        cross join (values ('anon'), ('authenticated'), ('service_role')) r(rolname)
+        cross join (select rolname::text as rolname from pg_roles where rolname in ('anon','authenticated','service_role','clued_worker_gateway','clued_p5_gateway')) r
         where (n.nspname = 'clued_private' and p.proname like 'integration\\_%')
            or (n.nspname = 'public' and (p.proname like 'clued\\_integration\\_%'
                or p.proname in ('clued_user_integration_v1', 'clued_admin_integration_v1')))
@@ -178,8 +179,16 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
       for (const name of [...BINDING_RPCS, 'clued_user_integration_v1', 'clued_admin_integration_v1']) assert.ok(publicRpcs.includes(name), name);
     });
 
-    // the §5.13 target grants: the stage C grant migration itself (§13.0)
+    // the §5.13 target grants: the stage C grant migration itself (§13.0), then the later migrations
     await apply(GRANTS);
+    for (const name of migrations.filter((name) => name > GRANTS)) await apply(name);
+    const gateway=await connect();
+    await gateway.query('set session authorization authenticator');
+    await setWorkerGatewayCaller(gateway);
+    await findGatewayCloseoutMigration(root);
+    await assertGatewayCloseoutBoundary(admin);
+    await allowRawTestBindings(admin);
+    await allowTestIssuerCredentials(admin);
 
     // ---- fixtures ----------------------------------------------------------------------------
     const newUser = async () => {
@@ -239,10 +248,30 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
     await admin.query('insert into clued_private.platform_admin_v13(subject_id, version) values ($1, 1)', [operatorUser]);
 
     // ---- channel helpers -------------------------------------------------------------------------
-    const rpc = async (client, name, binding, input) =>
-      (await client.query(`select public.${name}($1, $2::jsonb) r`, [binding.hash ?? binding, JSON.stringify(input)])).rows[0].r;
+    // Concurrent compound fixtures seed rows and hold locks on their original
+    // backend. Switch only that public call's real role, retaining its transaction/PID.
+    // A failed SQL statement leaves an open transaction aborted; its existing outer
+    // rollback restores the transactional SET and the original SQLSTATE is preserved.
+    const roleQueues=new WeakMap();
+    const requestRole = (client,role,body) => {
+      const next=(roleQueues.get(client) ?? Promise.resolve()).catch(()=>{}).then(async()=>{
+      const prior=(await client.query("select current_setting('role') role,current_setting('request.jwt.claims',true) claims")).rows[0];
+      await client.query("select set_config('role',$1,false),set_config('request.jwt.claims',$2,false)",[role,JSON.stringify({role})]);
+      try { return await body(); }
+      finally {
+        try { await client.query("select set_config('role',$1,false),set_config('request.jwt.claims',$2,false)",[prior.role,prior.claims ?? '']); }
+        catch(error) { if(error.code!=='25P02') throw error; }
+      }
+      });
+      roleQueues.set(client,next);
+      return next;
+    };
+    const rpc = async (client, name, binding, input) => client===admin
+      ? workerGatewayRpc(gateway,name,binding.hash ?? binding,input)
+      : requestRole(client,'clued_worker_gateway',async() => (await client.query(`select public.${name}($1, $2::jsonb) r`,[binding.hash ?? binding,JSON.stringify(input)])).rows[0].r);
     const asUser = async (fn, user, input, claims = {}) => {
       await admin.query('begin');
+      await admin.query('set local role authenticated');
       try {
         await admin.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`,
           [user, JSON.stringify(claims)]);
@@ -326,16 +355,17 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
       'clued_private.integration_binding_owners_v1', 'clued_private.integration_revocations_v1',
       'clued_private.integration_capability_declarations_v1', 'clued_private.integration_claims_v1'].map(async (table) => [table, await rowHash(table)])));
 
-    await t.test('T-S-2 after the target grants: exactly §5.13', async () => {
+    // Historical §5.13 is followed by the actual G6 closeout: Binding RPCs use GW, Native remains authenticated.
+    await t.test('T-S-2 after the complete migration chain: G6 Binding gateway and Native authenticated only', async () => {
       const { rows } = await admin.query(`select p.proname, array_agg(r.rolname order by r.rolname) filter (where
           has_function_privilege(r.rolname, p.oid, 'execute')) roles
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-        cross join (values ('anon'), ('authenticated'), ('service_role')) r(rolname)
+        cross join (select rolname::text as rolname from pg_roles where rolname in ('anon','authenticated','service_role','clued_worker_gateway','clued_p5_gateway')) r
         where n.nspname = 'public' and p.proname = any($1)
         group by p.proname order by p.proname`, [[...BINDING_RPCS, 'clued_user_integration_v1', 'clued_admin_integration_v1']]);
       assert.equal(rows.length, BINDING_RPCS.length + 2);
       for (const row of rows) {
-        assert.deepEqual(row.roles, row.proname.startsWith('clued_integration_') ? ['anon', 'authenticated'] : ['authenticated'], row.proname);
+        assert.deepEqual(row.roles, row.proname.startsWith('clued_integration_') ? ['clued_worker_gateway'] : ['authenticated'], row.proname);
       }
     });
 
@@ -488,7 +518,9 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
       const { binding, id } = await active();
       await verifyReady(binding, id, 'test.read');
       await verifyReady(binding, id, 'test.audit');
-      const asOf = (await admin.query('select clock_timestamp() t')).rows[0].t;
+      // pg's Date parser truncates microseconds; keep the actual database instant
+      // so a verification in this same millisecond is not excluded by as_of.
+      const asOf = (await admin.query('select clock_timestamp()::text t')).rows[0].t;
       const x = await project(id, 'test.read', asOf);
       const y = await project(id, 'test.audit', asOf);
       assert.equal(x.ready, true, JSON.stringify(x.reasons));
@@ -957,9 +989,51 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
       await assert.rejects(PROFILE('Bad Id', ['context.read'], { 'context.read': RESUME }), /violates check constraint/);
       await assert.rejects(PROFILE('test.zero-ttl', ['context.read'], { 'context.read': RESUME }, { ttl: '0 seconds' }), /violates check constraint/);
     });
+
+    // Plugin line S3 (Cross-Host v0.2.6 §20, §41.0; Task 9966975d): the production READY profiles that
+    // 20261007060000_integration_runtime_ready_profiles.sql seeds, one per registered Host surface. Kept in
+    // this suite, which already applies every migration, so S3 adds no database of its own to CI.
+    await t.test('S3 READY profiles: one continuity profile per registered surface', async () => {
+      const S3_MIGRATION = '20261007060000_integration_runtime_ready_profiles.sql';
+      const S3_FAMILIES = ['record_mutation', 'decision_supersede'];
+      assert.ok(migrations.includes(S3_MIGRATION));
+      const { rows } = await admin.query(`select profile_id, profile_version, required_capabilities, required_qualification,
+          evidence_rules, extract(epoch from freshness_ttl)::bigint ttl,
+          clued_private.integration_ready_rules_valid_v1(required_capabilities, evidence_rules) rules_valid
+        from clued_private.integration_ready_profiles_v1
+        where profile_id like any (array['anthropic.%', 'openai.%']) order by profile_id`);
+      // one profile per surface of the two seeded Hosts (this suite adds test.* hosts of its own)
+      const surfaces = (await admin.query(`select host || '.' || surface || '.continuity' id
+        from clued_private.integration_host_surfaces_v1 where host in ('anthropic.claude', 'openai.chatgpt')
+        order by 1`)).rows.map((r) => r.id);
+      assert.equal(surfaces.length, 7);
+      assert.deepEqual(rows.map((r) => r.profile_id), surfaces);
+      for (const row of rows) {
+        assert.equal(row.profile_version, 1, row.profile_id);
+        assert.deepEqual(row.required_capabilities, ['context.read', 'context.write'], row.profile_id);
+        assert.equal(row.required_qualification, 'ANY', row.profile_id);
+        assert.equal(Number(row.ttl), 30 * 24 * 3600, row.profile_id);
+        assert.equal(row.rules_valid, true, row.profile_id);
+        assert.deepEqual(row.evidence_rules, {
+          'context.read': { kind: 'resume_after_link' },
+          'context.write': { kind: 'committed_receipt_after_link', families: S3_FAMILIES },
+        }, row.profile_id);
+      }
+      // the evidence families are operation families Clued writes for ordinary record and decision writes
+      const older = await Promise.all(migrations.filter((name) => name < S3_MIGRATION)
+        .map((name) => fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')));
+      for (const family of S3_FAMILIES) {
+        assert.ok(older.some((text) => text.includes(`'${family}'`)), `${family} is an operation family`);
+      }
+    });
+    const closeout=await findGatewayCloseoutMigration(root);
+    const callerCatalog=await snapshotCallerCatalog(admin);
+    await replayGatewayCloseout(admin, await fs.readFile(path.join(root, 'supabase/migrations', closeout), 'utf8'));
+    assert.deepEqual(await snapshotCallerCatalog(admin),callerCatalog,'G6 replay preserves current Native/Binding definitions and ACL');
+    await assertGatewayCloseoutBoundary(admin);
   } finally {
     for (const client of clients) await client.end().catch(() => {});
-    await server.stop().catch(() => {});
-    await fs.rm(directory, { recursive: true, force: true }).catch(() => {});
+    await stopCluster(server);
+    await removeTestDirectory(directory).catch(() => {});
   }
 });

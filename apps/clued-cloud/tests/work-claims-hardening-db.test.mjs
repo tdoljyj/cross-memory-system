@@ -1,12 +1,14 @@
+import { stopCluster, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import EmbeddedPostgres from 'embedded-postgres';
+import { newCluster } from './pg-cluster-fixture.mjs';
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { CI_SIGNATURES, setWorkerGatewayCaller, workerGatewayRpc, findGatewayCloseoutMigration, snapshotCallerCatalog, assertGatewayCloseoutBoundary, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
 
 // Work Claim Admission v0.1, step 7 review fixes (migration
 // 20261002050000_work_claims_admission_hardening): glob-against-glob conflicts
@@ -20,26 +22,18 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
 
-async function freePort() {
-  const listener = net.createServer();
-  await new Promise((resolve) => listener.listen(0, '127.0.0.1', resolve));
-  const port = listener.address().port;
-  await new Promise((resolve) => listener.close(resolve));
-  return port;
-}
 
 test('work claims hardening: glob/glob overlap and pull request binding',
   { timeout: 300000 }, async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-work-claims-hardening-'));
-  const server = new EmbeddedPostgres({
-    databaseDir: directory, user: 'postgres', password: hash(), port: await freePort(),
-    persistent: false, postgresFlags: ['-c', 'io_method=sync'],
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: hash(), 
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
   });
   const clients = [];
   try {
-    await server.initialise();
-    await server.start();
+    await startCluster(server);
     const admin = server.getPgClient();
     clients.push(admin);
     await admin.connect();
@@ -59,6 +53,7 @@ test('work claims hardening: glob/glob overlap and pull request binding',
       try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }
+    await allowRawTestBindings(admin);
 
     // --- Glob intersection, pairwise. Overlap must be found whenever one
     // path can match both; disjoint pairs stay disjoint. ---
@@ -114,6 +109,14 @@ test('work claims hardening: glob/glob overlap and pull request binding',
         (user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic',$2,$3,$4,array['*'])`, [userId, name, tokens[name], scopes]);
     }
+    // The verifier is the CI admission Binding, as in production (Owner
+    // Decision 38ddb8cf): only it observes a PR and activates its PR -> Task
+    // relation (20261108161615).
+    const verifierId = (await admin.query("select id from public.clued_agent_bindings where user_id=$1 and agent_name='verifier'", [userId])).rows[0].id;
+    const roleReceipt = (await admin.query(`insert into public.clued_audit_receipts(user_id,context_key,operation,object_type,object_id,version,metadata,status)
+      values($1,'global','fixture_role','binding',$2,1,'{}','committed') returning id`, [userId, verifierId])).rows[0].id;
+    await admin.query(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id)
+      values($1,$2,'ci-admission',now(),$3)`, [userId, verifierId, roleReceipt]);
     const connect = async () => {
       const client = server.getPgClient();
       clients.push(client);
@@ -122,9 +125,20 @@ test('work claims hardening: glob/glob overlap and pull request binding',
       return client;
     };
     const anon = await connect();
-    const anon2 = await connect();
+    // A distinct GW connection for each original transport preserves real
+    // concurrent transactions; CI and permission-negative callers stay anon.
+    const workerClients = new Map();
+    const workerClient = async (transport) => {
+      if (!workerClients.has(transport)) workerClients.set(transport, (async () => {
+        const client = server.getPgClient(); clients.push(client);
+        await client.connect(); await setWorkerGatewayCaller(client); return client;
+      })());
+      return await workerClients.get(transport);
+    };
     const rpc = async (client, token, name, input) =>
-      (await client.query(`select public.${name}($1,$2) value`, [token, input])).rows[0].value;
+      CI_SIGNATURES.includes(name + '(text,jsonb)')
+        ? (await client.query(`select public.${name}($1,$2) value`, [token,input])).rows[0].value
+        : await workerGatewayRpc(await workerClient(client), name, token, input);
     const call = (token, name, input) => rpc(anon, token, name, input);
     const committed = (result) => { assert.equal(result.status, 'committed', JSON.stringify(result)); return result; };
     const createTask = async (title) => committed(await call(tokens.A, 'clued_record_mutate', {
@@ -133,10 +147,36 @@ test('work claims hardening: glob/glob overlap and pull request binding',
       confidence_reason: 'work claim hardening fixture', source_refs: [], source_unavailable_reason: 'fixture',
       mutation: { title, content: 'fixture', type_fields: { execution_bucket: 'next' }, relations: {} },
     })).target_refs[0].id;
-    const claim = (token, input) => call(token, 'clued_work_claim_v1', { scope: 'global', idempotency_key: uuid(), ...input });
+    const holders = new Map();
+    const claim = async (token, input) => {
+      const result = await call(token, 'clued_work_claim_v1', { scope: 'global', idempotency_key: uuid(), ...input });
+      if (result.status === 'committed') holders.set(result.claim.claim_id, { token, lease_key: result.lease_key });
+      return result;
+    };
     const release = (token, c) => call(token, 'clued_work_release_v1', {
       scope: 'global', claim_id: c.claim_id, fence: c.fence, outcome: 'abandoned' });
+    const releaseHeld = async (token, c) => {
+      const result = await release(token, c);
+      assert.deepEqual([result.status, result.error_code], ['rejected', 'work_claim_release_pr_open']);
+      await admin.query(`update clued_private.work_claims_v1 set hard_deadline_at=clock_timestamp()+interval '1 hour',
+        expires_at=clock_timestamp()+interval '1 hour' where claim_id=$1`, [c.claim_id]);
+      return release(token, c);
+    };
     const verify = (input, client = anon) => rpc(client, tokens.verifier, 'clued_work_verify_v1', { scope: 'global', ...input });
+    // A PR verify of a bound PR: the holder authorizes the exact head naming
+    // the PR, the CI Binding observes it, then verifies the exact head and base.
+    const base = 'b'.repeat(40);
+    const prVerify = async (input) => {
+      const { token, lease_key } = holders.get(input.claim_id);
+      const now = (await admin.query('select fence,lease_version from clued_private.work_claims_v1 where claim_id=$1', [input.claim_id])).rows[0];
+      committed(await call(token, 'clued_work_renew_v1', { scope: 'global', action: 'authorize_head', claim_id: input.claim_id,
+        fence: Number(now.fence), lease_version: Number(now.lease_version), lease_key, repository: input.pr_ref.split('#')[0],
+        head_sha: input.head_sha, target_branch: 'main', pr_number: Number(input.pr_ref.split('#')[1]), idempotency_key: uuid() }));
+      const seen = await verify({ action: 'resolve_pr_claim', pr_ref: input.pr_ref, head_sha: input.head_sha, base_sha: base,
+        target_branch: 'main', scope: undefined });
+      assert.equal(seen.binding_status, 'bound', JSON.stringify(seen));
+      return verify({ base_sha: base, target_branch: 'main', ...input });
+    };
 
     // --- Glob/glob conflicts reach the claim RPC. ---
     const lock = committed(await claim(tokens.A, { task_id: await createTask('lockfile A'),
@@ -161,59 +201,33 @@ test('work claims hardening: glob/glob overlap and pull request binding',
     committed(await release(tokens.A, left));
     committed(await release(tokens.B, right));
 
-    // --- One pull request per claim. ---
-    const taskPr = await createTask('bound to one PR');
+    // --- A verify never binds a pull request. ---
+    // Since 20261108161615 a PR belongs to a Task, not to a claim: the
+    // holder's head authorization or the CI Binding's discovery binds it, and
+    // a Task may have several PRs (work-claims-pr-task-binding-db covers the
+    // relation, its conflicts and races). A verify only reads the relation.
+    const taskPr = await createTask('verify does not bind');
     const bound = committed(await claim(tokens.A, { task_id: taskPr, write_set: ['web/**'] })).claim;
     assert.equal(bound.bound_pr, null);
-    const receipts = async () => (await admin.query(`select count(*)::int n from public.clued_audit_receipts
-      where operation='work_claim_bind_pr' and object_id=$1`, [bound.claim_id])).rows[0].n;
-    // A failing verify does not bind.
-    let v = await verify({ claim_id: bound.claim_id, changed_paths: ['api/x.ts'], pr_ref: 'o/r#9' });
-    assert.deepEqual([v.verdict, v.reasons, v.bound_pr], ['REJECTED', ['paths_outside_write_set'], null]);
+    const relations = async () => (await admin.query(`select count(*)::int n from clued_private.work_claim_pr_task_bindings_v1
+      where task_id=$1`, [taskPr])).rows[0].n;
+    const exact = { head_sha: 'a'.repeat(40), base_sha: 'b'.repeat(40), target_branch: 'main' };
+    let v = await verify({ claim_id: bound.claim_id, changed_paths: ['web/a.ts'], pr_ref: 'o/r#1', ...exact });
+    assert.deepEqual([v.verdict, v.reasons, v.claim_binding.binding_status], ['REJECTED', ['pr_task_binding_unbound'], 'unbound']);
     // Without pr_ref nothing changes (the MCP tool's call).
     v = await verify({ claim_id: bound.claim_id, changed_paths: ['web/a.ts'] });
     assert.deepEqual([v.verdict, v.bound_pr], ['ADMITTED', null]);
-    assert.equal(await receipts(), 0);
-    // The first admitting verify with a pr_ref binds; the same PR stays admitted.
-    v = await verify({ claim_id: bound.claim_id, changed_paths: ['web/a.ts'], pr_ref: 'o/r#1', head_sha: 'abc1234' });
-    assert.deepEqual([v.verdict, v.bound_pr, v.claim.bound_pr], ['ADMITTED', 'o/r#1', 'o/r#1']);
-    v = await verify({ claim_id: bound.claim_id, changed_paths: ['web/b.ts'], pr_ref: 'o/r#1' });
-    assert.equal(v.verdict, 'ADMITTED');
-    assert.equal(await receipts(), 1);
-    // Any other PR naming the same claim is rejected, with or without other faults.
-    v = await verify({ claim_id: bound.claim_id, changed_paths: ['web/a.ts'], pr_ref: 'o/r#2' });
-    assert.deepEqual([v.verdict, v.reasons, v.bound_pr], ['REJECTED', ['claim_bound_to_other_pr'], 'o/r#1']);
-    v = await verify({ claim_id: bound.claim_id, changed_paths: ['api/x.ts'], pr_ref: 'other/repo#1' });
-    assert.deepEqual(v.reasons, ['paths_outside_write_set', 'claim_bound_to_other_pr']);
-    assert.equal(await receipts(), 1);
-    // Malformed pr_ref raises instead of silently not binding.
+    assert.equal(await relations(), 0);
+    // A malformed pr_ref, or one without its exact head and base, raises.
     for (const bad of ['', '#1', 'o/r', 'o/r#x', 'o r/x#1', 'o/r#12345678901']) {
-      await assert.rejects(() => verify({ claim_id: bound.claim_id, pr_ref: bad }), /work_claim_pr_ref_invalid/, bad);
+      await assert.rejects(() => verify({ claim_id: bound.claim_id, pr_ref: bad, ...exact }), /work_claim_pr_binding_input_invalid/, bad);
     }
-    // A takeover starts unbound.
-    await admin.query(`update clued_private.work_claims_v1 set issued_at=clock_timestamp()-interval '3 hours',
-      expires_at=clock_timestamp()-interval '1 second' where claim_id=$1`, [bound.claim_id]);
-    const taken = committed(await call(tokens.B, 'clued_work_takeover_v1', { scope: 'global',
-      claim_id: bound.claim_id, idempotency_key: uuid() })).claim;
-    assert.equal(taken.bound_pr, null);
-    v = await verify({ claim_id: taken.claim_id, changed_paths: ['web/a.ts'], pr_ref: 'o/r#2' });
-    assert.deepEqual([v.verdict, v.bound_pr], ['ADMITTED', 'o/r#2']);
-    committed(await release(tokens.B, taken));
-
-    // Two PRs verified at the same moment: exactly one binds.
-    for (let round = 0; round < 5; round += 1) {
-      const c = committed(await claim(tokens.A, { task_id: await createTask(`race ${round}`), write_set: [`race/${round}/**`] })).claim;
-      const answers = await Promise.all([
-        verify({ claim_id: c.claim_id, changed_paths: [`race/${round}/a`], pr_ref: `o/r#${100 + round}` }),
-        verify({ claim_id: c.claim_id, changed_paths: [`race/${round}/a`], pr_ref: `o/r#${200 + round}` }, anon2),
-      ]);
-      const admitted = answers.filter((a) => a.verdict === 'ADMITTED');
-      assert.equal(admitted.length, 1, `round ${round}: ${JSON.stringify(answers)}`);
-      const refused = answers.find((a) => a.verdict === 'REJECTED');
-      assert.deepEqual(refused.reasons, ['claim_bound_to_other_pr']);
-      assert.equal(refused.bound_pr, admitted[0].pr_ref);
-      committed(await release(tokens.A, c));
-    }
+    await assert.rejects(() => verify({ claim_id: bound.claim_id, pr_ref: 'o/r#1', head_sha: 'abc1234', base_sha: 'b'.repeat(40) }),
+      /work_claim_pr_binding_input_invalid/);
+    await assert.rejects(() => verify({ claim_id: bound.claim_id, pr_ref: 'o/r#1', head_sha: 'a'.repeat(40) }),
+      /work_claim_pr_binding_input_invalid/);
+    assert.equal(await relations(), 0);
+    committed(await release(tokens.A, bound));
 
     // --- Concurrency caps (migration 20261002060001): 3 per session, 10 per
     // Binding across sessions; a claim without holder_session_ref counts in
@@ -245,6 +259,117 @@ test('work claims hardening: glob/glob overlap and pull request binding',
     committed(await release(tokens.B, other));
     const profile = (await admin.query('select clued_private.work_claim_profile_v1() p')).rows[0].p;
     assert.deepEqual([profile.max_active_per_session, profile.max_active_per_binding], [3, 10]);
+
+    // --- The session cap counts only claims in hand (Task e642d087): a claim
+    // whose Task has an open PR relation is delivered and waits on the train,
+    // not on the Agent. Open is work_claim_pr_binding_open_v1: 'active' (the
+    // CI admission has seen it) or 'unknown' (only the holder's authorize_head
+    // named it, as for every PR behind the train front, 11-24); 'closed' and
+    // 'merged' are not. The Binding cap still counts every live claim. All
+    // through the real doors, on Binding B. ---
+    const handClaim = async (session, label, task) => committed(await claim(tokens.B, {
+      task_id: task ?? await createTask(`hand ${label}`), write_set: [`hand/${label}`], holder_session_ref: session })).claim;
+    const authorizeHead = async (c, prRef, head) => {
+      const { token, lease_key } = holders.get(c.claim_id);
+      const now = (await admin.query('select fence,lease_version from clued_private.work_claims_v1 where claim_id=$1', [c.claim_id])).rows[0];
+      committed(await call(token, 'clued_work_renew_v1', { scope: 'global', action: 'authorize_head', claim_id: c.claim_id,
+        fence: Number(now.fence), lease_version: Number(now.lease_version), lease_key, repository: prRef.split('#')[0],
+        head_sha: head, target_branch: 'main', pr_number: Number(prRef.split('#')[1]), idempotency_key: uuid() }));
+    };
+    const prStatus = async (c) => (await admin.query(`select array_agg(status order by pr_number) s
+      from clued_private.work_claim_pr_task_bindings_v1 where task_id=$1`, [c.task_id])).rows[0].s;
+    const refusedOver = async (session, name) => {
+      const result = await call(tokens.B, 'clued_work_claim_v1', { scope: 'global', idempotency_key: uuid(),
+        task_id: await createTask(`hand ${name}`), write_set: [`hand/${name}`], holder_session_ref: session });
+      assert.equal(result.error_code, 'work_claim_budget_exhausted', JSON.stringify(result));
+      return result;
+    };
+    const liveOnB = async () => (await admin.query(`select count(*)::int n from clued_private.work_claims_v1 w
+      join public.clued_agent_bindings b on b.id=w.holder_binding_id
+      where b.user_id=$1 and b.agent_name='B' and w.status in ('ACTIVE','DRAINING') and w.expires_at>now()`, [userId])).rows[0].n;
+    const hand = [];
+    // 1. Three claims of u1 whose PRs only the holder named ('unknown'): a
+    // fourth is admitted (11-24 17:3x: three PRs in the train, the fourth
+    // claim was refused).
+    const u1 = [];
+    for (let i = 0; i < 3; i += 1) {
+      const c = await handClaim('u1', `u1-${i}`);
+      await authorizeHead(c, `o/r#${911 + i}`, (0xe100 + i).toString(16).padStart(40, '0'));
+      assert.deepEqual(await prStatus(c), ['unknown']);
+      u1.push(c);
+    }
+    const stillServing = u1.slice(1); // #911 is released by the reconciled PR end below.
+    hand.push(await handClaim('u1', 'u1-3'));
+    // Three claims of d1, each Task's PR seen open by the CI ('active'):
+    // delivered the same way.
+    for (let i = 0; i < 3; i += 1) {
+      const c = await handClaim('d1', `d1-${i}`);
+      const prRef = `o/r#${901 + i}`;
+      const head = (0xd100 + i).toString(16).padStart(40, '0');
+      await authorizeHead(c, prRef, head);
+      const seen = await verify({ action: 'resolve_pr_claim', pr_ref: prRef, head_sha: head, base_sha: base,
+        target_branch: 'main', scope: undefined });
+      assert.equal(seen.binding_status, 'bound', JSON.stringify(seen));
+      assert.deepEqual(await prStatus(c), ['active']);
+      stillServing.push(c);
+    }
+    hand.push(await handClaim('d1', 'd1-3'));
+    // 3. A claim no authorize_head tied to a PR is in hand: u1 fills its
+    // three hands, the next is refused and the refusal says how many of the
+    // session's live claims are delivered.
+    hand.push(await handClaim('u1', 'u1-4'), await handClaim('u1', 'u1-5'));
+    over = await refusedOver('u1', 'u1-over');
+    assert.deepEqual([over.limit, over.active, over.delivered, over.active_binding], ['max_active_per_session', 3, 3, 10]);
+    // 4. The Binding cap counts delivered claims, 'unknown' ones too: with
+    // ten live claims (three of them 'unknown') an empty session is refused.
+    over = await refusedOver('x2', 'x2-over');
+    assert.deepEqual([over.limit, over.active, over.active_session], ['max_active_per_binding', 10, 0]);
+    // 2. A PR that ended no longer delivers its Task. GitHub's closed fact
+    // (the resident's reconcile) ends #911 and releases u1-0; a new claim of
+    // the same Task is in hand again and counts against u1.
+    committed(await release(tokens.B, hand.pop())); // u1-5
+    const reconciled = (await anon.query('select public.clued_work_pr_lifecycle_report_v1($1,$2) value',
+      [tokens.verifier, { scope: 'global', repository: 'o/r', prs: [{ pr_number: 911, state: 'closed' }] }])).rows[0].value;
+    assert.deepEqual([reconciled.status, reconciled.finished, reconciled.released], ['ok', 1, [u1[0].claim_id]],
+      JSON.stringify(reconciled));
+    assert.deepEqual(await prStatus(u1[0]), ['closed']);
+    hand.push(await handClaim('u1', 'u1-again', u1[0].task_id));
+    over = await refusedOver('u1', 'u1-over-2');
+    assert.deepEqual([over.limit, over.active, over.delivered, over.active_binding], ['max_active_per_session', 3, 2, 9]);
+    assert.equal(await liveOnB(), 9);
+    for (const c of stillServing) committed(await releaseHeld(tokens.B, c));
+    for (const c of hand) committed(await release(tokens.B, c));
+
+    // 6. A lease-key transfer counts the receiving session the same way (the
+    // key branch of the renewal, 20261006120000): k1 holds three claims
+    // whose PRs only the holder named and still takes a claim over.
+    const keyed = [];
+    for (let i = 0; i < 3; i += 1) {
+      const c = await handClaim('k1', `k1-${i}`);
+      await authorizeHead(c, `o/r#${941 + i}`, (0xe400 + i).toString(16).padStart(40, '0'));
+      assert.deepEqual(await prStatus(c), ['unknown']);
+      keyed.push(c);
+    }
+    const transfer = async (label) => {
+      const source = committed(await claim(tokens.A, { task_id: await createTask(`key ${label}`),
+        write_set: [`key/${label}`], holder_session_ref: 'ksrc' }));
+      const moved = await call(tokens.B, 'clued_work_renew_v1', { scope: 'global', claim_id: source.claim.claim_id,
+        fence: Number(source.claim.fence), lease_version: Number(source.claim.lease_version), lease_key: source.lease_key,
+        progress_ref: `reconnect:${uuid()}`, holder_session_ref: 'k1' });
+      return { source: source.claim, moved };
+    };
+    const intoKeyed = await transfer('k1-0');
+    assert.deepEqual([intoKeyed.moved.status, intoKeyed.moved.transferred, intoKeyed.moved.claim?.holder_session_ref],
+      ['committed', true, 'k1'], JSON.stringify(intoKeyed.moved));
+    const keyedInHand = [intoKeyed.moved.claim, await handClaim('k1', 'k1-3'), await handClaim('k1', 'k1-4')];
+    // Three in hand: the next transfer is refused, with the numbers a claim refusal gives.
+    const keyFull = await transfer('k1-1');
+    assert.equal(keyFull.moved.error_code, 'work_claim_budget_exhausted', JSON.stringify(keyFull.moved));
+    assert.deepEqual([keyFull.moved.limit, keyFull.moved.active, keyFull.moved.delivered, keyFull.moved.active_binding],
+      ['max_active_per_session', 3, 3, 6]);
+    committed(await release(tokens.A, keyFull.source));
+    for (const c of keyed) committed(await releaseHeld(tokens.B, c));
+    for (const c of keyedInHand) committed(await release(tokens.B, c));
 
     // --- MINOR fixes (migration 20261002072000, Task 27b4f5e8). ---
     // Trigger refs: case-insensitive, and a short SHA matches its full SHA.
@@ -321,34 +446,99 @@ test('work claims hardening: glob/glob overlap and pull request binding',
     const headClaim = committed(await claim(tokens.A, { task_id: await createTask('head cap'), write_set: ['heads/**'] })).claim;
     const sha = (i) => i.toString(16).padStart(40, '0');
     for (let i = 1; i <= 20; i += 1) {
-      v = await verify({ claim_id: headClaim.claim_id, changed_paths: ['heads/a'], pr_ref: 'o/r#77', head_sha: sha(i) });
+      v = await prVerify({ claim_id: headClaim.claim_id, changed_paths: ['heads/a'], pr_ref: 'o/r#77', head_sha: sha(i) });
       assert.deepEqual([v.verdict, v.admitted_heads, v.task_ci_heads_24h, v.task_ci_head_cap], ['ADMITTED', i, i, 40],
         JSON.stringify(v));
     }
     // The same head again (a re-run, the hourly reverify) does not count.
-    v = await verify({ claim_id: headClaim.claim_id, changed_paths: ['heads/a'], pr_ref: 'o/r#77', head_sha: sha(5).toUpperCase() });
+    v = await verify({ claim_id: headClaim.claim_id, changed_paths: ['heads/a'], pr_ref: 'o/r#77', head_sha: sha(5),
+      base_sha: base, target_branch: 'main' });
     assert.deepEqual([v.verdict, v.admitted_heads], ['ADMITTED', 20]);
     // A 21st head is no longer refused per claim.
-    v = await verify({ claim_id: headClaim.claim_id, changed_paths: ['heads/a'], pr_ref: 'o/r#77', head_sha: sha(21) });
+    v = await prVerify({ claim_id: headClaim.claim_id, changed_paths: ['heads/a'], pr_ref: 'o/r#77', head_sha: sha(21) });
     assert.deepEqual([v.verdict, v.reasons, v.admitted_heads], ['ADMITTED', [], 21]);
     // A failing verify does not record its head either.
     const headTwo = committed(await claim(tokens.A, { task_id: await createTask('head fail'), write_set: ['heads2/**'] })).claim;
-    v = await verify({ claim_id: headTwo.claim_id, changed_paths: ['elsewhere/a'], pr_ref: 'o/r#78', head_sha: sha(1) });
+    v = await prVerify({ claim_id: headTwo.claim_id, changed_paths: ['elsewhere/a'], pr_ref: 'o/r#78', head_sha: sha(1) });
     assert.deepEqual([v.verdict, v.admitted_heads], ['REJECTED', 0]);
     // Without pr_ref (a hand dispatch, an Agent's own check) nothing is recorded.
     v = await verify({ claim_id: headClaim.claim_id, changed_paths: ['heads/a'], head_sha: sha(22) });
     assert.deepEqual([v.verdict, v.admitted_heads, v.task_ci_heads_24h], ['ADMITTED', 21, 21]);
-    await assert.rejects(() => verify({ claim_id: headClaim.claim_id, pr_ref: 'o/r#77', head_sha: 'not-a-sha' }),
-      /work_claim_head_sha_invalid/);
-    committed(await release(tokens.A, headClaim));
-    committed(await release(tokens.A, headTwo));
+    await assert.rejects(() => verify({ claim_id: headClaim.claim_id, pr_ref: 'o/r#77', head_sha: 'not-a-sha', base_sha: base }),
+      /work_claim_pr_binding_input_invalid/);
+    committed(await releaseHeld(tokens.A, headClaim));
+    committed(await releaseHeld(tokens.A, headTwo));
+
+    // --- Accepting a handover uses the same session cap, counted the same
+    // way (Task e642d087): through the real prepare/offer/accept doors, the
+    // sender on Binding A, the receiver on Binding B. Last in this test: it
+    // activates the execution policy the free handover needs. ---
+    await admin.query("update clued_private.work_claim_execution_policy_v1 set activated_at=clock_timestamp(),qualification_commit=$1",
+      ['f'.repeat(40)]);
+    const handOver = async (label, session) => {
+      const source = committed(await claim(tokens.A, { task_id: await createTask(`handover ${label}`),
+        write_set: [`handover/${label}`], holder_session_ref: 'src' })).claim;
+      const receiving = (input) => call(tokens.B, 'clued_work_renew_v1', { scope: 'global', claim_id: source.claim_id,
+        fence: source.fence, ...input });
+      const prepared = committed(await receiving({ action: 'prepare_handover', idempotency_key: uuid(),
+        holder_label: `receiver ${label}`, holder_session_ref: session }));
+      committed(await call(tokens.A, 'clued_work_renew_v1', { scope: 'global', claim_id: source.claim_id, fence: source.fence,
+        lease_version: source.lease_version, progress_ref: uuid(), action: 'offer_handover', request_id: prepared.request_id,
+        lease_key: holders.get(source.claim_id).lease_key }));
+      return receiving({ action: 'accept_handover', request_id: prepared.request_id, receiver_key: prepared.receiver_key });
+    };
+    // h1: three claims of B, each Task's PR seen open by the CI.
+    for (let i = 0; i < 3; i += 1) {
+      const c = await handClaim('h1', `h1-${i}`);
+      const prRef = `o/r#${921 + i}`;
+      const head = (0xf100 + i).toString(16).padStart(40, '0');
+      await authorizeHead(c, prRef, head);
+      const seen = await verify({ action: 'resolve_pr_claim', pr_ref: prRef, head_sha: head, base_sha: base,
+        target_branch: 'main', scope: undefined });
+      assert.equal(seen.binding_status, 'bound', JSON.stringify(seen));
+      assert.deepEqual(await prStatus(c), ['active']);
+    }
+    const intoDelivered = await handOver('h1', 'h1');
+    assert.equal(intoDelivered.status, 'committed', JSON.stringify(intoDelivered));
+    assert.equal(intoDelivered.claim.holder_session_ref, 'h1');
+    // 5. h2: three claims whose PRs only the holder named ('unknown') are
+    // delivered too: the handover is accepted, the same reading as a claim.
+    const h2 = [];
+    for (let i = 0; i < 3; i += 1) {
+      const c = await handClaim('h2', `h2-${i}`);
+      await authorizeHead(c, `o/r#${931 + i}`, (0xf200 + i).toString(16).padStart(40, '0'));
+      assert.deepEqual(await prStatus(c), ['unknown']);
+      h2.push(c);
+    }
+    const intoUnknown = await handOver('h2', 'h2');
+    assert.equal(intoUnknown.status, 'committed', JSON.stringify(intoUnknown));
+    assert.equal(intoUnknown.claim.holder_session_ref, 'h2');
+    for (const c of h2) committed(await releaseHeld(tokens.B, c));
+    // h3: three claims in hand refuse a handover into that session.
+    for (let i = 0; i < 3; i += 1) await handClaim('h3', `h3-${i}`);
+    const intoHands = await handOver('h3', 'h3');
+    assert.equal(intoHands.error_code, 'work_claim_budget_exhausted', JSON.stringify(intoHands));
+    // Ten live claims on B (3 h1 + the two handed over + 3 h3 + 2 h4): an
+    // empty session is still refused by the Binding cap.
+    for (let i = 0; i < 2; i += 1) await handClaim('h4', `h4-${i}`);
+    assert.equal(await liveOnB(), 10);
+    const intoFullBinding = await handOver('h5', 'h5');
+    assert.equal(intoFullBinding.error_code, 'work_claim_budget_exhausted', JSON.stringify(intoFullBinding));
 
     // The column is not writable through the client role, and verify is
     // still the only anon entry that touches it.
     await assert.rejects(() => anon.query('update clued_private.work_claims_v1 set bound_pr=null'), /permission denied/);
     await assert.rejects(() => anon.query("select clued_private.work_claim_globs_intersect('a','a')"), /permission denied/);
+    // The real formal migration is installed by the full chain and replays
+    // unchanged after the original business/concurrency/negative matrix.
+    const closeoutMigration = await findGatewayCloseoutMigration(root);
+    const closeoutBefore = await snapshotCallerCatalog(admin);
+    await replayGatewayCloseout(admin, await fs.readFile(path.join(root, 'supabase/migrations', closeoutMigration), 'utf8'));
+    assert.deepEqual(await snapshotCallerCatalog(admin), closeoutBefore, 'formal closeout replay preserves definitions and caller ACLs');
+    await assertGatewayCloseoutBoundary(admin);
+
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
-    await server.stop().catch(() => {});
+    await stopCluster(server);
   }
 });

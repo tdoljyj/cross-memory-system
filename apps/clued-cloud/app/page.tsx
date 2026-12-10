@@ -4,6 +4,8 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { type Session } from "@supabase/supabase-js";
 import { supabase, restoreBrowserSession } from "./supabase-browser";
 import Link from "next/link";
+import ImprintPanel from "./imprints/ImprintPanel";
+import { NativeReadFailure, readNativeJson, runNativeRead } from "./native-read-recovery";
 import {
   formatRecordTime,
   presentCluedLogCard,
@@ -47,19 +49,19 @@ type NoticeKey =
 
 const copy = {
   en: {
-    homeLabel: "Clued home",
-    byline: "Clued by Pixel Gravity",
+    homeLabel: "BeamingFace home",
+    byline: "Discover × Continue",
     languageLabel: "Language",
-    eyebrow: "Private context infrastructure",
-    headlineOne: "One you.",
-    headlineTwo: "Every AI.",
-    lede: "Keep a single, user-controlled memory layer and share only the context each authorized AI needs.",
-    principlesLabel: "Clued principles",
+    eyebrow: "Follow your curiosity",
+    headlineOne: "Good finds.",
+    headlineTwo: "Happy faces.",
+    lede: "Interesting content, useful apps, and new things to try. Follow your interests and see what people have made.",
+    principlesLabel: "BeamingFace principles",
     privateDefault: "Private by default",
     scopedAccess: "Scoped access",
     revocable: "Revocable",
     securingSession: "Securing your session…",
-    accountLabel: "Clued account",
+    accountLabel: "BeamingFace account",
     createTitle: "Create your account",
     welcomeTitle: "Welcome back",
     createDescription: "Start with your email. You’ll confirm it before signing in.",
@@ -71,7 +73,7 @@ const copy = {
     createAccount: "Create account",
     signIn: "Sign in",
     existingAccount: "Already have an account? Sign in",
-    newAccount: "New to Clued? Create an account",
+    newAccount: "New to BeamingFace? Create an account",
     invitationAccepted: "Invitation accepted",
     setPasswordTitle: "Set your password",
     finishActivationBefore: "Finish activating",
@@ -80,14 +82,14 @@ const copy = {
     confirmPassword: "Confirm password",
     confirmPlaceholder: "Repeat your password",
     saving: "Saving…",
-    activateClued: "Activate Clued",
+    activateClued: "Activate BeamingFace",
     accountActive: "Account active",
     accountReadyTitle: "You’re in.",
-    accountReadyCopy: "Your Clued identity is ready.",
+    accountReadyCopy: "Your BeamingFace identity is ready.",
     memoriesTitle: "My memories",
-    memoriesCopy: "Create and manage the private context you want Clued to remember.",
+    memoriesCopy: "Create and manage the private context you want BeamingFace to remember.",
     memoryTitle: "Title",
-    memoryTitlePlaceholder: "What should Clued remember?",
+    memoryTitlePlaceholder: "What should BeamingFace remember?",
     memoryContent: "Memory",
     memoryContentPlaceholder: "Write the useful detail, decision, preference, or context.",
     addMemory: "Add memory",
@@ -99,7 +101,7 @@ const copy = {
     editMemory: "Edit",
     deleteMemory: "Delete",
     confirmDelete: "Delete this memory? The content will be removed, while an audit receipt is retained.",
-    memoryError: "Clued could not update your memories. Please try again.",
+    memoryError: "BeamingFace could not update your memories. Please try again.",
     memoryCreated: "Memory added.",
     memoryUpdated: "Memory updated.",
     memoryDeleted: "Memory deleted.",
@@ -116,13 +118,16 @@ const copy = {
     manageConnections: "Manage connections and issue tokens",
     continuityProtocol: "Automatic protocol: restore → work events → checkpoint",
     projectsTitle: "Projects",
-    projectsCopy: "Once Clued recognizes an item as a Project, it is created here. Recognition confidence stays in private evidence; work progress remains independent.",
+    projectsCopy: "Once BeamingFace recognizes an item as a Project, it is created here. Recognition confidence stays in private evidence; work progress remains independent.",
     newProject: "Project name",
     newProjectPlaceholder: "Add a project",
     addProject: "Create project",
     addingProject: "Adding…",
     projectList: "Your projects",
     noProjects: "No projects yet.",
+    projectsLoading: "Reading projects…",
+    projectsReadUnknown: "The project list could not be confirmed. This does not mean there are no projects.",
+    retryProjectRead: "Read projects again",
     archiveProject: "Archive",
     projectError: "The project change was not confirmed. Your input is kept; please try again.",
     progressNotStarted: "Not started",
@@ -131,8 +136,8 @@ const copy = {
     progressCompleted: "Completed",
     progressArchived: "Archived",
     workViewsTitle: "Current work",
-    workViewsCopy: "Read global priority first, then project State, Tasks and Decisions. Log and Archive are evidence on demand; every view keeps the same canonical ID.",
-    globalLevel: "Global",
+    workViewsCopy: "Read overall priorities and plans first, then each project's State, Tasks and Decisions. Log and Archive provide evidence when needed; each view refers to the same record.",
+    globalLevel: "Overall planning",
     projectLevel: "Project",
     chooseProject: "Choose a project",
     stateView: "State",
@@ -155,35 +160,35 @@ const copy = {
     rawRecordLabel: "Raw record",
     viewFullJson: "View complete JSON",
     addWorkRecord: "Add canonical record",
-    workViewsError: "Clued could not load the unified work views.",
+    workViewsError: "BeamingFace could not load the unified work views.",
     signingOut: "Signing out…",
     signOut: "Sign out",
-    copyright: "© 2026 Pixel Gravity",
-    previewStatus: "Clued · Controlled Public Preview",
+    copyright: "© 2026 BeamingFace",
+    previewStatus: "BeamingFace · Controlled Public Preview",
     invalidLink: "This sign-in link is invalid or has expired. Request a new invitation.",
     invalidCredentials: "Email or password is incorrect.",
     passwordTooShort: "Use at least 8 characters for your password.",
     passwordMismatch: "The passwords do not match.",
     accountExists: "An account with this email already exists. Sign in instead.",
     rateLimited: "Too many attempts. Please wait a moment and try again.",
-    genericAuthError: "Clued could not complete that request. Please try again.",
-    confirmationSent: "Check your email to confirm your Clued account.",
-    passwordSet: "Password set. Your Clued account is ready.",
+    genericAuthError: "BeamingFace could not complete that request. Please try again.",
+    confirmationSent: "Check your email to confirm your BeamingFace account.",
+    passwordSet: "Password set. Your BeamingFace account is ready.",
   },
   "zh-CN": {
-    homeLabel: "Clued 首页",
-    byline: "Clued by Pixel Gravity",
+    homeLabel: "BeamingFace 首页",
+    byline: "发现 × 继续",
     languageLabel: "语言",
-    eyebrow: "私人上下文基础设施",
-    headlineOne: "一个你。",
-    headlineTwo: "每个 AI，都懂你。",
-    lede: "用一个由你掌控的统一记忆层，只向每个已授权的 AI 分享它真正需要的上下文。",
-    principlesLabel: "Clued 原则",
+    eyebrow: "顺着兴趣逛下去",
+    headlineOne: "好的发现，",
+    headlineTwo: "会写在脸上。",
+    lede: "有趣的内容，好用的应用，还有让人眼前一亮的新玩法。",
+    principlesLabel: "BeamingFace 原则",
     privateDefault: "默认私密",
     scopedAccess: "范围可控",
     revocable: "随时撤销",
     securingSession: "正在安全恢复登录状态…",
-    accountLabel: "Clued 账户",
+    accountLabel: "BeamingFace 账户",
     createTitle: "创建账户",
     welcomeTitle: "欢迎回来",
     createDescription: "输入电子邮件并设置密码，确认邮箱后即可登录。",
@@ -195,7 +200,7 @@ const copy = {
     createAccount: "创建账户",
     signIn: "登录",
     existingAccount: "已有账户？登录",
-    newAccount: "第一次使用 Clued？创建账户",
+    newAccount: "第一次使用 BeamingFace？创建账户",
     invitationAccepted: "邀请已接受",
     setPasswordTitle: "设置密码",
     finishActivationBefore: "完成账户激活：",
@@ -204,14 +209,14 @@ const copy = {
     confirmPassword: "确认密码",
     confirmPlaceholder: "再次输入密码",
     saving: "正在保存…",
-    activateClued: "激活 Clued",
+    activateClued: "激活 BeamingFace",
     accountActive: "账户已激活",
     accountReadyTitle: "登录成功",
-    accountReadyCopy: "你的 Clued 身份已经就绪。",
+    accountReadyCopy: "你的 BeamingFace 身份已经就绪。",
     memoriesTitle: "我的记忆",
-    memoriesCopy: "新增并管理你希望 Clued 长期记住的私人上下文。",
+    memoriesCopy: "新增并管理你希望 BeamingFace 长期记住的私人上下文。",
     memoryTitle: "标题",
-    memoryTitlePlaceholder: "希望 Clued 记住什么？",
+    memoryTitlePlaceholder: "希望 BeamingFace 记住什么？",
     memoryContent: "记忆内容",
     memoryContentPlaceholder: "写下有用的细节、决定、偏好或上下文。",
     addMemory: "新增记忆",
@@ -223,7 +228,7 @@ const copy = {
     editMemory: "编辑",
     deleteMemory: "删除",
     confirmDelete: "确定删除这条记忆吗？正文会被移除，但会保留审计回执。",
-    memoryError: "Clued 暂时无法更新你的记忆，请重试。",
+    memoryError: "BeamingFace 暂时无法更新你的记忆，请重试。",
     memoryCreated: "记忆已新增。",
     memoryUpdated: "记忆已更新。",
     memoryDeleted: "记忆已删除。",
@@ -240,13 +245,16 @@ const copy = {
     manageConnections: "管理连接和签发令牌",
     continuityProtocol: "自动协议：恢复 → 工作事件 → 检查点",
     projectsTitle: "项目",
-    projectsCopy: "Clued 识别为项目后会直接在这里创建；识别置信度只保留在后台证据中，工作进度独立管理。",
+    projectsCopy: "BeamingFace 识别为项目后会直接在这里创建；识别置信度只保留在后台证据中，工作进度独立管理。",
     newProject: "项目名称",
     newProjectPlaceholder: "添加一个项目",
     addProject: "创建项目",
     addingProject: "正在添加…",
     projectList: "你的项目",
     noProjects: "暂无项目。",
+    projectsLoading: "正在读取项目…",
+    projectsReadUnknown: "项目列表尚未读到，不能据此判断没有项目。",
+    retryProjectRead: "重新读取项目",
     archiveProject: "归档",
     projectError: "项目变更尚未确认，已保留输入，请重试。",
     progressNotStarted: "未开始",
@@ -255,8 +263,8 @@ const copy = {
     progressCompleted: "已完成",
     progressArchived: "已归档",
     workViewsTitle: "当前工作",
-    workViewsCopy: "先读全局优先级，再读项目状态、任务和决策；日志与归档仅按需作证据，每个视图保留同一个 canonical ID。",
-    globalLevel: "全局",
+    workViewsCopy: "先看整体优先级与安排，再看各项目的状态、任务和决策；需要核对时再查日志与归档，各视图引用同一条记录。",
+    globalLevel: "整体安排",
     projectLevel: "项目",
     chooseProject: "选择一个项目",
     stateView: "状态",
@@ -279,20 +287,20 @@ const copy = {
     rawRecordLabel: "原始记录",
     viewFullJson: "查看完整 JSON",
     addWorkRecord: "新增 canonical 记录",
-    workViewsError: "Clued 暂时无法加载统一工作视图。",
+    workViewsError: "BeamingFace 暂时无法加载统一工作视图。",
     signingOut: "正在退出…",
     signOut: "退出登录",
-    copyright: "© 2026 Pixel Gravity",
-    previewStatus: "Clued · 受控公开预览",
+    copyright: "© 2026 BeamingFace",
+    previewStatus: "BeamingFace · 受控公开预览",
     invalidLink: "此登录链接无效或已过期，请重新申请邀请。",
     invalidCredentials: "电子邮件或密码不正确。",
     passwordTooShort: "密码至少需要 8 个字符。",
     passwordMismatch: "两次输入的密码不一致。",
     accountExists: "该电子邮件已注册，请直接登录。",
     rateLimited: "尝试次数过多，请稍后再试。",
-    genericAuthError: "Clued 暂时无法完成此请求，请重试。",
-    confirmationSent: "确认邮件已发送，请前往邮箱完成 Clued 账户确认。",
-    passwordSet: "密码设置成功，你的 Clued 账户已就绪。",
+    genericAuthError: "BeamingFace 暂时无法完成此请求，请重试。",
+    confirmationSent: "确认邮件已发送，请前往邮箱完成 BeamingFace 账户确认。",
+    passwordSet: "密码设置成功，你的 BeamingFace 账户已就绪。",
   },
 } as const;
 
@@ -355,10 +363,38 @@ export default function Home() {
   const [error, setError] = useState<NoticeKey | "">("");
   const [minimumPasswordError, setMinimumPasswordError] = useState<number>();
   const [projects, setProjects] = useState<Project[]>([]);
+  const [projectsOwner, setProjectsOwner] = useState<object | null>(null);
+  const [projectReload, setProjectReload] = useState(0);
+  const projectSelectionKey = JSON.stringify([session?.user.id, session?.access_token, view, projectReload]);
+  const projectSelectionToken = useMemo(() => ({ key: projectSelectionKey }), [projectSelectionKey]);
+  const projectsConfirmed = !!session && view === "account" && projectsOwner === projectSelectionToken;
+  const visibleProjects = projectsConfirmed ? projects : [];
+  const projectActor = useRef({ subject: "", token: "", epoch: 0 });
+  const projectReadGeneration = useRef(0);
   const [projectName, setProjectName] = useState("");
   const [projectBusy, setProjectBusy] = useState(false);
   const [projectError, setProjectError] = useState(false);
+  const [projectReadError, setProjectReadError] = useState<object | null>(null);
+  const projectReadFailed = projectReadError === projectSelectionToken;
   const pendingProjectCreate = useRef<{ subject: string; name: string; body: string } | null>(null);
+
+  function observeProjectSession(next: Session | null) {
+    const subject = next?.user.id ?? "", token = next?.access_token ?? "";
+    if (projectActor.current.subject !== subject || projectActor.current.token !== token) {
+      if (projectActor.current.subject !== subject) {
+        setProjectName("");
+        setRecordTitle("");
+        setRecordContent("");
+      }
+      projectActor.current = { subject, token, epoch: projectActor.current.epoch + 1 };
+      setProjectsOwner(null);
+      setProjects([]);
+      setProjectBusy(false);
+      setProjectError(false);
+      setProjectReadError(null);
+      if (pendingProjectCreate.current?.subject !== subject) pendingProjectCreate.current = null;
+    }
+  }
 
   useEffect(function clearChangedProjectCreate() {
     const pending = pendingProjectCreate.current;
@@ -411,6 +447,7 @@ export default function Home() {
         return;
       }
 
+      observeProjectSession(nextSession);
       setSession(nextSession);
       if (nextSession && (authType === "invite" || authType === "recovery")) {
         setEmail(nextSession.user.email ?? "");
@@ -424,6 +461,7 @@ export default function Home() {
 
     const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       if (!mounted) return;
+      observeProjectSession(nextSession);
       setSession(nextSession);
     });
 
@@ -436,27 +474,48 @@ export default function Home() {
   useEffect(() => {
     if (!session || view !== "account") return;
     let cancelled = false;
-    Promise.allSettled([
-      fetch("/v1/projects", {
-        headers: { authorization: `Bearer ${session.access_token}` },
-      }).then(async (response) => {
-        if (!response.ok) throw new Error("project-list-failed");
-        return response.json() as Promise<{ projects: Project[] }>;
-      }),
-    ])
-      .then(([projectResult]) => {
-        if (cancelled) return;
-        if (projectResult.status === "fulfilled") {
-          setProjects(projectResult.value.projects);
-          setProjectError(false);
-        } else {
-          setProjectError(true);
-        }
+    const controller = new AbortController();
+    const readGeneration = ++projectReadGeneration.current;
+    const epoch = projectActor.current.epoch;
+    const subject = session.user.id, token = session.access_token;
+    const selection = projectSelectionToken;
+    const current = () => !cancelled && !controller.signal.aborted && projectReadGeneration.current === readGeneration
+      && projectActor.current.epoch === epoch && projectActor.current.subject === subject && projectActor.current.token === token;
+    void runNativeRead("projects.list", async ({ signal, traceId, observe }) => {
+      const response = await fetch("/v1/projects", {
+        headers: { authorization: `Bearer ${token}`, ...(traceId ? { "x-kooyumi-read-trace": traceId } : {}) }, cache: "no-store", signal,
+      });
+      let responseTraceMatched: boolean | undefined;
+      try {
+        if (traceId) responseTraceMatched = response.headers.get("x-kooyumi-read-trace") === traceId;
+      } catch { /* Echo inspection is diagnostic only, never a read precondition. */ }
+      observe("response_headers", response.status, responseTraceMatched);
+      const result = await readNativeJson(response) as { projects?: Project[] } | null;
+      observe("json_decoded", response.status);
+      if (!result || !Array.isArray(result.projects) || !result.projects.every(project => project
+        && typeof project.id === "string" && typeof project.name === "string")) {
+        throw new NativeReadFailure({ category: "payload", phase: "payload", status: response.status, type: "PayloadError" });
+      }
+      observe("payload_validated", response.status);
+      return result.projects;
+    }, { isCurrent: current, signal: controller.signal })
+      .then(rows => {
+        if (!current()) return;
+        setProjects(rows);
+        setProjectsOwner(selection);
+        setProjectReadError(null);
+      })
+      .catch(() => {
+        if (!current()) return;
+        setProjects([]);
+        setProjectsOwner(null);
+        setProjectReadError(selection);
       });
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [session, view]);
+  }, [session, view, projectSelectionToken, projectReload]);
 
   useEffect(() => {
     if (!session || view !== "account") return;
@@ -541,6 +600,7 @@ export default function Home() {
       setError("invalidCredentials");
       return;
     }
+    observeProjectSession(result.data.session);
     setSession(result.data.session);
     setPassword("");
     setView("account");
@@ -603,6 +663,7 @@ export default function Home() {
     setBusy(true);
     await supabase.auth.signOut();
     setBusy(false);
+    observeProjectSession(null);
     setSession(null);
     setEmail("");
     setView("login");
@@ -613,6 +674,10 @@ export default function Home() {
     event.preventDefault();
     if (!session || !projectName.trim()) return;
     const name = projectName.trim();
+    const subject = session.user.id, token = session.access_token;
+    const epoch = projectActor.current.epoch, selection = projectSelectionToken;
+    const current = () => projectActor.current.subject === subject && projectActor.current.token === token
+      && projectActor.current.epoch === epoch;
     if (pendingProjectCreate.current?.subject !== session.user.id || pendingProjectCreate.current?.name !== name) {
       pendingProjectCreate.current = {
         subject: session.user.id,
@@ -651,7 +716,7 @@ export default function Home() {
         target_refs?: { role: string; kind: string; id: string }[];
         supplemental?: { project?: Project };
       };
-      if (pendingProjectCreate.current !== pending) return;
+      if (!current() || pendingProjectCreate.current !== pending) return;
       if (result.status !== "committed") throw new Error("project-create-not-committed");
       let project = result.supplemental?.project;
       if (!project && result.replayed) {
@@ -662,23 +727,29 @@ export default function Home() {
         });
         if (!listed.ok) throw new Error("project-create-reload-failed");
         const data = (await listed.json()) as { projects?: Project[] };
-        if (pendingProjectCreate.current !== pending) return;
+        if (!current() || pendingProjectCreate.current !== pending) return;
         project = data.projects?.find((item) => item.id === projectId);
       }
       if (!project?.id) throw new Error("project-create-not-confirmed");
       const created = project;
-      setProjects((current) => [created, ...current.filter((item) => item.id !== created.id)]);
+      ++projectReadGeneration.current;
+      setProjects((rows) => [created, ...rows.filter((item) => item.id !== created.id)]);
+      setProjectsOwner(selection);
+      setProjectReload(value => value + 1);
       pendingProjectCreate.current = null;
       setProjectName("");
     } catch {
-      if (pendingProjectCreate.current === pending) setProjectError(true);
+      if (current() && pendingProjectCreate.current === pending) setProjectError(true);
     } finally {
-      if (!pendingProjectCreate.current || pendingProjectCreate.current === pending) setProjectBusy(false);
+      if (current() && (!pendingProjectCreate.current || pendingProjectCreate.current === pending)) setProjectBusy(false);
     }
   }
 
   async function updateProject(project: Project, action: "set_progress" | "archive", extra: Record<string, unknown> = {}) {
     if (!session) return;
+    const subject = session.user.id, token = session.access_token, epoch = projectActor.current.epoch;
+    const current = () => projectActor.current.subject === subject && projectActor.current.token === token
+      && projectActor.current.epoch === epoch;
     setProjectBusy(true);
     setProjectError(false);
     try {
@@ -724,11 +795,14 @@ export default function Home() {
       if (result.status !== "committed" || updated?.id !== project.id || updated.version <= project.version) {
         throw new Error("project-update-not-committed");
       }
-      setProjects((current) => current.map((item) => item.id === project.id ? updated : item));
+      if (!current()) return;
+      ++projectReadGeneration.current;
+      setProjects((rows) => rows.map((item) => item.id === project.id ? updated : item));
+      setProjectReload(value => value + 1);
     } catch {
-      setProjectError(true);
+      if (current()) setProjectError(true);
     } finally {
-      setProjectBusy(false);
+      if (current()) setProjectBusy(false);
     }
   }
 
@@ -755,7 +829,7 @@ export default function Home() {
       scope: recordLevel === "project" ? `project:${recordProjectId}` : "global",
       record_type: recordView,
       source_refs: [],
-      source_unavailable_reason: "Direct user entry in Clued",
+      source_unavailable_reason: "Direct user entry in BeamingFace",
       mutation: {
         title: recordTitle.trim(),
         content: recordContent.trim(),
@@ -766,7 +840,7 @@ export default function Home() {
       authority: "user_explicit",
       user_confirmed: true,
       confidence: 1,
-      confidence_reason: "Direct user entry in Clued",
+      confidence_reason: "Direct user entry in BeamingFace",
     };
     if (pendingRecordCreate.current?.key !== recordCreateKey) {
       pendingRecordCreate.current = { key: recordCreateKey, body: JSON.stringify(input) };
@@ -827,16 +901,14 @@ export default function Home() {
 
       <header className="topbar">
         <Link className="brand" href="/" aria-label={t.homeLabel}>
-          <span className="brand-mark" aria-hidden="true">
-            <span />
-            <span />
-            <span />
-          </span>
-          <span>Clued</span>
+          <span className="brand-mark" aria-hidden="true" />
+          <span>BeamingFace</span>
         </Link>
         <div className="header-actions">
           <Link href="/contexts">{locale === "zh-CN" ? "上下文" : "Contexts"}</Link>
           <Link href="/grants">{locale === "zh-CN" ? "我的授权" : "Grants"}</Link>
+          <Link href="/agent-messages">{locale === "zh-CN" ? "Agent 消息" : "Agent messages"}</Link>
+          <Link href="/merge-queue">{locale === "zh-CN" ? "合并排队" : "Merge queue"}</Link>
           <span className="byline">{t.byline}</span>
           <div className="language-switch" role="group" aria-label={t.languageLabel}>
             <button
@@ -1020,10 +1092,14 @@ export default function Home() {
                   </button>
                 </form>
                 {projectError && <p className="notice error">{t.projectError}</p>}
+                {!projectsConfirmed && !projectReadFailed && <p className="notice" role="status">{t.projectsLoading}</p>}
+                {projectReadFailed && <p className="notice error" role="alert">{t.projectsReadUnknown}
+                  <button type="button" onClick={() => setProjectReload(value => value + 1)}>{t.retryProjectRead}</button>
+                </p>}
                 <div className="project-columns">
                   <section className="project-group">
-                      <h4>{t.projectList}<span>{projects.length}</span></h4>
-                      {projects.length === 0 ? <p className="empty-bindings">{t.noProjects}</p> : projects.map((project) => (
+                      <h4>{t.projectList}<span>{projectsConfirmed ? visibleProjects.length : "—"}</span></h4>
+                      {projectsConfirmed && visibleProjects.length === 0 ? <p className="empty-bindings">{t.noProjects}</p> : visibleProjects.map((project) => (
                         <article className="project-item" key={project.id}>
                           <div>
                             <strong>{project.name}</strong>
@@ -1049,7 +1125,10 @@ export default function Home() {
                     </section>
                 </div>
               </div>
+              {recordsEnabled && session && <ImprintPanel key={session.user.id} session={session} projects={visibleProjects} locale={locale} />}
               {recordsEnabled && (
+                <details className="legacy-work-views">
+                  <summary>{locale === "zh-CN" ? "查看原有工作视图" : "Original work views"}</summary>
                 <div className="records-panel">
                   <div className="continuity-heading">
                     <div>
@@ -1077,7 +1156,7 @@ export default function Home() {
                       onChange={(event) => setRecordProjectId(event.target.value)}
                     >
                       <option value="">{t.chooseProject}</option>
-                      {projects.map((project) => (
+                      {visibleProjects.map((project) => (
                         <option value={project.id} key={project.id}>{project.name}</option>
                       ))}
                     </select>
@@ -1212,6 +1291,7 @@ export default function Home() {
                     })}
                   </div>
                 </div>
+                </details>
               )}
               <div className="continuity-panel">
                 <div className="continuity-heading">
@@ -1241,6 +1321,7 @@ export default function Home() {
 
       <footer>
         <span>{t.copyright}</span>
+        <a href="/THIRD-PARTY-NOTICES.txt">{locale === "zh-CN" ? "开源许可" : "Open-source licenses"}</a>
         <span>{t.previewStatus}</span>
       </footer>
     </main>

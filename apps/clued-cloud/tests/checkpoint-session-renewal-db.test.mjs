@@ -1,41 +1,34 @@
+import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import EmbeddedPostgres from "embedded-postgres";
+import { newCluster } from "./pg-cluster-fixture.mjs";
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { CLOSEOUT_MIGRATION, assertGatewayCloseoutBoundary, snapshotCallerCatalog, setWorkerGatewayCaller, workerGatewayRpc, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString("hex");
 
-async function freePort() {
-  const listener = net.createServer();
-  await new Promise((resolve) => listener.listen(0, "127.0.0.1", resolve));
-  const value = listener.address().port;
-  await new Promise((resolve) => listener.close(resolve));
-  return value;
-}
 
 test("a committed checkpoint renews the session without a second resume", { timeout: 180000 }, async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "clued-session-renewal-"));
-  const server = new EmbeddedPostgres({
+  const server = newCluster({
     databaseDir: directory,
     user: "postgres",
     password: hash(),
-    port: await freePort(),
     persistent: false,
-    postgresFlags: ["-c", "io_method=sync"],
+    initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {},
     onError(message) { process.stderr.write(`${message}\n`); },
   });
   const clients = [];
   try {
-    await server.initialise();
-    await server.start();
+    await startCluster(server);
     const admin = server.getPgClient();
     clients.push(admin);
     await admin.connect();
@@ -49,6 +42,7 @@ test("a committed checkpoint renews the session without a second resume", { time
     for (const name of (await fs.readdir(path.join(root, "supabase/migrations"))).filter((name) => name.endsWith(".sql")).sort()) {
       await admin.query(await fs.readFile(path.join(root, "supabase/migrations", name), "utf8"));
     }
+    await allowRawTestBindings(admin);
 
     const userId = uuid();
     const tokenHash = hash();
@@ -66,8 +60,11 @@ test("a committed checkpoint renews the session without a second resume", { time
     clients.push(anon);
     await anon.connect();
     await anon.query("set role anon");
+    // Worker transport is distinct from anonymous CI doors and permission-denial probes.
+    const workerCaller=server.getPgClient();clients.push(workerCaller);await workerCaller.connect();
+    await setWorkerGatewayCaller(workerCaller);
     const call = async (token, name, input) =>
-      (await anon.query(`select public.${name}($1,$2) value`, [token, input])).rows[0].value;
+      await workerGatewayRpc(workerCaller,name,token,input);
     const rpc = (name, input) => call(tokenHash, name, input);
     const checkpoint = (session, base, eventIds, key = uuid()) => rpc("clued_mcp_commit_checkpoint", {
       context_key: "global", session_token: session, base_version: base,
@@ -92,10 +89,25 @@ test("a committed checkpoint renews the session without a second resume", { time
             ($1,$2,'global','global.__aggregate__','test-worker')`, [workerId, userId]);
     const drainProjections = async () => {
       for (let round = 0; round < 6; round += 1) {
-        await admin.query(`update clued_private.projection_refresh_jobs set next_attempt_at=now()
-          where user_id=$1 and status in ('queued','failed')`, [userId]);
+        // Only fixture scheduling is accelerated; real refresh/lease/CAS gates remain.
+        await admin.query(`update clued_private.projection_refresh_jobs set next_attempt_at='-infinity'::timestamptz
+          where user_id=$1 and status in ('queued','retry_wait')`, [userId]);
         const claim = await call(workerToken, "clued_mcp_projection_refresh_claim", {});
-        if (!claim.lease_id) return;
+        if (claim.status === "superseded") continue;
+        if (!claim.lease_id) {
+          assert.equal(claim.status, "idle", JSON.stringify(claim));
+          const pending = await admin.query(`
+            select 'visible' as source,projection_key,invalidation_revision::text,resolved_through_revision::text
+            from clued_private.visible_projection_invalidation_heads
+            where user_id=$1 and target_scope='global' and invalidation_revision>resolved_through_revision
+            union all
+            select 'physical' as source,projection_key,invalidation_revision::text,resolved_through_revision::text
+            from clued_private.projection_invalidation_heads
+            where user_id=$1 and target_scope='global' and invalidation_revision>resolved_through_revision
+            order by source,projection_key`, [userId]);
+          assert.deepEqual(pending.rows, [], JSON.stringify({ claim, pending: pending.rows }));
+          return;
+        }
         const applied = await call(workerToken, "clued_mcp_projection_refresh_apply", {
           projection_key: claim.projection_key, lease_id: claim.lease_id,
           expected_invalidation_revision: claim.expected_invalidation_revision,
@@ -173,7 +185,7 @@ test("a committed checkpoint renews the session without a second resume", { time
     assert.equal("session_renewal" in blocked, false);
     await drainProjections();
     const reconciled = await rpc("clued_mcp_session_reconcile", { context_key: "global", session_token: renewed.session_token });
-    assert.equal(reconciled.admission_eligible, true);
+    assert.equal(reconciled.admission_eligible, true, JSON.stringify(reconciled));
     const afterChange = await checkpoint(renewed.session_token, renewed.version, [], "renewal-replay-key");
     assert.equal(afterChange.status, "committed");
     assert.deepEqual(afterChange.session_renewal.active_constraint_refs, [{ id: constraintId, version: 2 }]);
@@ -261,7 +273,7 @@ test("a committed checkpoint renews the session without a second resume", { time
     // A constraint that becomes visible without changing (here: the Binding
     // gains Global read after its resume) arrives in full.
     const widened = await call(projectToken, "clued_mcp_restore", { context_key: projectContext, response_view: "structured" });
-    await admin.query("update public.clued_agent_bindings set context_keys=array['global',$2] where token_hash=$1",
+    await admin.query("update public.clued_agent_bindings set context_keys=array['global',$2] where token_hash=clued_private.credential_verifier_v1($1)",
       [projectToken, projectContext]);
     let widenedCheckpoint = await call(projectToken, "clued_mcp_commit_checkpoint", {
       context_key: projectContext, session_token: widened.session_token, base_version: widened.version,
@@ -302,14 +314,20 @@ test("a committed checkpoint renews the session without a second resume", { time
 
     // A Binding that lost read admission still checkpoints but gets no renewal.
     const readable = await rpc("clued_mcp_restore", { context_key: "global", response_view: "structured" });
-    await admin.query("update public.clued_agent_bindings set scopes=array['context:write','audit:read'] where token_hash=$1", [tokenHash]);
+    await admin.query("update public.clued_agent_bindings set scopes=array['context:write','audit:read'] where token_hash=clued_private.credential_verifier_v1($1)", [tokenHash]);
     const writeOnly = await checkpoint(readable.session_token, readable.version, []);
     assert.equal(writeOnly.status, "committed");
     assert.equal(writeOnly.session_renewal, null);
     assert.equal(writeOnly.session_renewal_unavailable, "context_read_not_authorized");
+    // The entire current chain was applied above; reapply the real closeout and compare catalog metadata.
+    await assertGatewayCloseoutBoundary(admin);
+    const closedCatalog=await snapshotCallerCatalog(admin);
+    await replayGatewayCloseout(admin, await fs.readFile(path.join(root,'supabase/migrations',CLOSEOUT_MIGRATION),'utf8'));
+    await assertGatewayCloseoutBoundary(admin);
+    assert.deepEqual(await snapshotCallerCatalog(admin),closedCatalog,'actual G6 replay preserves definitions and ACL');
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
-    await server.stop().catch(() => {});
-    await fs.rm(directory, { recursive: true, force: true }).catch(() => {});
+    await stopCluster(server);
+    await removeTestDirectory(directory).catch(() => {});
   }
 });

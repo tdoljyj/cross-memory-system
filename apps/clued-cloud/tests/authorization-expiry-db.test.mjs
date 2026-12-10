@@ -1,12 +1,13 @@
+import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
+import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import EmbeddedPostgres from 'embedded-postgres';
+import { newCluster } from './pg-cluster-fixture.mjs';
 
 // OAuth consent lifetimes (migration 20261004140000, Owner Decision a28a9868):
 // the Owner may choose up to 365 days; the database still refuses anything
@@ -16,25 +17,17 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const hex = () => crypto.randomBytes(32).toString('hex');
 const DAY = 86400000;
 
-async function freePort() {
-  const listener = net.createServer();
-  await new Promise((resolve) => listener.listen(0, '127.0.0.1', resolve));
-  const port = listener.address().port;
-  await new Promise((resolve) => listener.close(resolve));
-  return port;
-}
 
 test('OAuth approval accepts lifetimes up to 365 days and refuses longer ones', { timeout: 300000 }, async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-consent-expiry-'));
-  const server = new EmbeddedPostgres({
-    databaseDir: directory, user: 'postgres', password: hex(), port: await freePort(),
-    persistent: false, postgresFlags: ['-c', 'io_method=sync'],
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: hex(), 
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
   });
   const clients = [];
   try {
-    await server.initialise();
-    await server.start();
+    await startCluster(server);
     const admin = server.getPgClient();
     clients.push(admin);
     await admin.connect();
@@ -55,8 +48,10 @@ test('OAuth approval accepts lifetimes up to 365 days and refuses longer ones', 
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }
 
+    await allowTestIssuerCredentials(admin);
+
     const definition = (await admin.query(`select pg_get_functiondef(
-      'public.clued_authorization_approve_v12(text,uuid,bigint,jsonb,text,timestamptz)'::regprocedure) body`)).rows[0].body;
+      'clued_private.ii_pub_clued_authorization_approve_v12(text,uuid,bigint,jsonb,text,timestamptz)'::regprocedure) body`)).rows[0].body;
     assert.match(definition, /p_expires_at>clock_timestamp\(\)\+interval '365 days'/);
     assert.doesNotMatch(definition, /interval '30 days'/);
     assert.match(definition, /authorization_context_grant_v13/, 'the v13 context-grant adapter is kept');
@@ -95,7 +90,7 @@ test('OAuth approval accepts lifetimes up to 365 days and refuses longer ones', 
     await assert.rejects(tooLong, (error) => error.code === '22023' && /invalid_authorization_expiry/.test(error.message));
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
-    await server.stop().catch(() => {});
-    await fs.rm(directory, { recursive: true, force: true });
+    await stopCluster(server);
+    await removeTestDirectory(directory);
   }
 });

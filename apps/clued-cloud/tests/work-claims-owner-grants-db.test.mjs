@@ -1,3 +1,4 @@
+import { stopCluster, startCluster, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS } from './cluster-cleanup.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -6,7 +7,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import EmbeddedPostgres from 'embedded-postgres';
+import { newCluster } from './pg-cluster-fixture.mjs';
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { enableManualOwnerApprovalFixture } from './manual-owner-approval-fixture.mjs';
+import { CI_SIGNATURES, setWorkerGatewayCaller, workerGatewayRpc, assertGatewayCloseoutBoundary } from './worker-gateway-caller-fixture.mjs';
 
 // Owner Credential v0.1, step 3 (migration 20261003030000): over the per-Task
 // claim cap, a claim or takeover consumes an Owner Grant for
@@ -22,26 +26,83 @@ const nowEpoch = () => Math.floor(Date.now() / 1000);
 const fresh = (sub, session = 'sess-main') =>
   ({ sub, role: 'authenticated', session_id: session, aal: 'aal1', amr: [{ method: 'password', timestamp: nowEpoch() }] });
 
-async function freePort() {
-  const listener = net.createServer();
-  await new Promise((resolve) => listener.listen(0, '127.0.0.1', resolve));
-  const port = listener.address().port;
-  await new Promise((resolve) => listener.close(resolve));
-  return port;
-}
+const ephemeralCluster = async () => newCluster({
+  databaseDir: await fs.mkdtemp(path.join(os.tmpdir(), 'clued-work-claims-owner-grants-')),
+  user: 'postgres', password: hash(),
+  persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
+  onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
+});
+
+// The database suite starts four files' clusters at once (--test-concurrency=4), and a free port is
+// only free until something binds it. Run 45380641278 failed this file 663 ms in with a bare
+// `undefined`: its postmaster exited during start, which embedded-postgres rejects with no reason.
+// Here the port is taken on purpose: the second cluster's first pick is the port a running cluster holds.
+test('a cluster whose port another cluster already holds still starts', async () => {
+  const servers = [];
+  try {
+    const holder = await ephemeralCluster();
+    servers.push(holder);
+    await startCluster(holder);
+    const late = await ephemeralCluster();
+    servers.push(late);
+    const retries = [];
+    let picks = 0;
+    await startCluster(late, {
+      pickPort: (pick) => (picks++ === 0 ? holder.options.port : pick()),
+      log: (line) => { retries.push(line); process.stderr.write(`cluster-cleanup: ${line}\n`); },
+    });
+    assert.notEqual(late.options.port, holder.options.port);
+    assert.equal(retries.length, 1, 'one line for the one retry');
+    assert.match(retries[0], new RegExp(`^端口 ${holder.options.port} 上 postmaster 启动即退出（端口冲突），改用端口 ${late.options.port}：`));
+    const client = late.getPgClient();
+    await client.connect();
+    try { assert.equal((await client.query('select 1 as v')).rows[0].v, 1); } finally { await client.end(); }
+  } finally {
+    for (const server of servers.reverse()) await stopCluster(server);
+  }
+});
+
+// One address family taken is not a taken port to a postmaster that listens on both: it comes up on the
+// other and the test would talk to whoever holds this one. newCluster listens on 127.0.0.1 only, so this
+// is the same retry as above. Without ::1 on the machine the case cannot tell the two apart.
+test('a port held on 127.0.0.1 alone is still a taken port', async () => {
+  const holder = net.createServer();
+  await new Promise((resolve, reject) => { holder.once('error', reject); holder.listen(0, '127.0.0.1', resolve); });
+  const held = holder.address().port;
+  const servers = [];
+  try {
+    const late = await ephemeralCluster();
+    servers.push(late);
+    const retries = [];
+    let picks = 0;
+    await startCluster(late, {
+      pickPort: (pick) => (picks++ === 0 ? held : pick()),
+      log: (line) => { retries.push(line); process.stderr.write(`cluster-cleanup: ${line}
+`); },
+    });
+    assert.notEqual(late.options.port, held);
+    assert.equal(retries.length, 1);
+    assert.match(retries[0], /could not create any TCP\/IP sockets/);
+    const client = late.getPgClient();
+    client.host = '127.0.0.1';
+    await client.connect();
+    try { assert.equal((await client.query('select 1 as v')).rows[0].v, 1); } finally { await client.end(); }
+  } finally {
+    for (const server of servers.reverse()) await stopCluster(server);
+    await new Promise((resolve) => holder.close(resolve));
+  }
+});
+
+test('a cluster is not given a port: startCluster picks it', () => {
+  assert.throws(() => newCluster({ databaseDir: 'unused', port: 5432 }), /端口由 startCluster 选/);
+});
 
 test('work claims over the per-Task cap consume Owner Grants; refusals carry an Owner Request',
   { timeout: 300000 }, async () => {
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-work-claims-owner-grants-'));
-  const server = new EmbeddedPostgres({
-    databaseDir: directory, user: 'postgres', password: hash(), port: await freePort(),
-    persistent: false, postgresFlags: ['-c', 'io_method=sync'],
-    onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
-  });
+  const server = await ephemeralCluster();
   const clients = [];
   try {
-    await server.initialise();
-    await server.start();
+    await startCluster(server);
     const admin = server.getPgClient();
     clients.push(admin);
     await admin.connect();
@@ -64,6 +125,8 @@ test('work claims over the per-Task cap consume Owner Grants; refusals carry an 
         try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
         catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
       }
+      await allowRawTestBindings(admin);
+      await enableManualOwnerApprovalFixture(admin);
     };
     // Everything before step 3 first, so a legacy exemption can be granted
     // the old way; then step 3 and anything after it.
@@ -85,12 +148,15 @@ test('work claims over the per-Task cap consume Owner Grants; refusals carry an 
     clients.push(anon);
     await anon.connect();
     await anon.query('set role anon');
+    let workerCaller; // STEP3 historical setup precedes the C1 gateway role.
     const human = server.getPgClient();
     clients.push(human);
     await human.connect();
     await human.query('set role authenticated');
     const agent = async (who, name, input) =>
-      (await anon.query(`select public.${name}($1,$2) v`, [tokens[who], input])).rows[0].v;
+      !workerCaller || CI_SIGNATURES.includes(name + '(text,jsonb)')
+        ? (await anon.query(`select public.${name}($1,$2) v`, [tokens[who],input])).rows[0].v
+        : await workerGatewayRpc(workerCaller, name, tokens[who], input);
     const native = async (name, input, claims = fresh(userId)) => {
       await human.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",
         [claims.sub ?? '', JSON.stringify(claims)]);
@@ -131,6 +197,10 @@ test('work claims over the per-Task cap consume Owner Grants; refusals carry an 
     assert.equal(inFlight.status, 'issued', JSON.stringify(inFlight));
 
     await apply(migrations.filter((name) => name >= STEP3));
+    workerCaller = server.getPgClient();
+    clients.push(workerCaller);
+    await workerCaller.connect();
+    await setWorkerGatewayCaller(workerCaller);
     // From 20261003050000 the cap is the Task's rate bucket: an empty bucket
     // stands for a Task at its cap.
     const drain = (taskId) => admin.query(`insert into clued_private.work_claim_rate_buckets_v1
@@ -236,8 +306,12 @@ test('work claims over the per-Task cap consume Owner Grants; refusals carry an 
     assert.equal((await admin.query('select uses from clued_private.owner_grants_v1 where id=$1',
       [conflictGrant.grant.grant_id])).rows[0].uses, 1);
     committed(await release('claude', holder));
+    // Qualify the complete current chain's explicit Worker82/CI8 successor.
+    // Historical Worker80 replay remains in its separate phase tests.
+    await assertGatewayCloseoutBoundary(admin);
+
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
-    await server.stop().catch(() => {});
+    await stopCluster(server);
   }
 });

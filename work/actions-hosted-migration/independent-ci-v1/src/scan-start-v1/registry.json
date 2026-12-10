@@ -1,0 +1,427 @@
+{
+  "annotationTitle": "clued-hosted-relay-v1",
+  "audience": "clued-hosted-relay-v1",
+  "baseRef": "main",
+  "contract": "clued.independent-ci.hosted-relay-registry/2",
+  "domain": "production",
+  "eventName": "pull_request",
+  "expectedSubject": "repo:tdoljyj/cross-memory-system:pull_request",
+  "forbiddenChangePaths": [
+    ".gitattributes"
+  ],
+  "forbiddenChangePrefixes": [
+    ".github/"
+  ],
+  "generatedBy": "work/actions-hosted-migration/independent-ci-v1/src/hosted-relay-v1/build-registry.mjs",
+  "hostedAppId": 15368,
+  "iatSkewSeconds": 60,
+  "issuer": "https://token.actions.githubusercontent.com",
+  "publisherAppId": 5368905,
+  "repository": "tdoljyj/cross-memory-system",
+  "repositoryId": 1334673495,
+  "repositoryOwner": "tdoljyj",
+  "repositoryOwnerId": 52366662,
+  "requireCheckRunIdClaim": true,
+  "roles": {
+    "gitleaks": {
+      "checkName": "gitleaks",
+      "closure": [
+        {
+          "blob": "0836158a96c494c2dc9f807a78f5c9ebe7d0e31e",
+          "mode": "100644",
+          "path": ".gitattributes",
+          "sha256": "1fdaf9ef721fc9ec46a7bea0d4857ae04dae456392d9278bf0d87afe5708cf5f"
+        },
+        {
+          "blob": "72a78ada2553dc42a062dbccf310d1b23e65431f",
+          "mode": "100644",
+          "path": ".github/actions/ci-temporary-storage/action.yml",
+          "sha256": "a41e32538ac28a3e28fc482f2e4d93d83223c9f0a10b02103cdea52c86c30106"
+        },
+        {
+          "blob": "bd30bbb8527d86a9e3c2bd2aafe07e0eb1a342fc",
+          "mode": "100644",
+          "path": ".github/actions/ci-temporary-storage/check-workflows.mjs",
+          "sha256": "832ae3eac5a222e9630ca9ff34bb269398a2e284ca3ed9d6e61e870f192bd8fa"
+        },
+        {
+          "blob": "12f0ff5aca09df465aa0461d493485c3ed2c65b1",
+          "mode": "100644",
+          "path": ".github/actions/ci-temporary-storage/coverage.json",
+          "sha256": "55a88fb58198f079d00c2467867b271d850ad198ee0eb1709db04ae2e109f9be"
+        },
+        {
+          "blob": "dd162105b2800d31b9970d25575945a140a69d42",
+          "mode": "100644",
+          "path": ".github/actions/ci-temporary-storage/setup.mjs",
+          "sha256": "dd64d641d040f2036edec99ff1b86d780d12e1b73c5036f839734398946df270"
+        },
+        {
+          "blob": "4e3f82e061162f894e310f6e767bacf8c57a079b",
+          "mode": "100644",
+          "path": ".github/actions/ci-temporary-storage/setup.py",
+          "sha256": "f6288615c4b6fe1e2cb8630405c8c618bd73fbe85d1b5336d331600730d9b1fd"
+        },
+        {
+          "blob": "6441fc32b084002de697415ea8343af07816c929",
+          "mode": "100644",
+          "path": ".github/workflows/gitleaks.yml",
+          "sha256": "116e6b201e30251b0f702ff4416dcfd015d2b311cbd2f000cdcd3e81e6d29966"
+        },
+        {
+          "blob": "6bb024295f1cad6d8d27faa9db61ec61b11fe61a",
+          "mode": "100644",
+          "path": ".gitleaks.toml",
+          "sha256": "55d9299006ddacf2c48cd171edc87b6f00e0e002d43fa0c36e692f7662f01a06"
+        },
+        {
+          "blob": "5717f72c9317a0a2d935fde232bdebe9dd6be3a7",
+          "mode": "100644",
+          "path": ".gitleaksignore",
+          "sha256": "1caa1e9b97c4cae00d0d148e52770f4def734cbbdff60b67faf5f86707c37bae"
+        },
+        {
+          "blob": "e76304383ad74fe0f79e2d04ad29e8ad1d11f470",
+          "mode": "100644",
+          "path": "apps/clued-cloud/scripts/.gitattributes",
+          "sha256": "85909dcccb4f607e861146cc39cf3661ed4ddf235d2c1d64a859b9b307450397"
+        },
+        {
+          "blob": "764a0e474a0aac5e390e2cc3ae04ee83e9398285",
+          "mode": "100644",
+          "path": "artifacts/clued-validation/phase2-entry-preparation-20260908/bootstrap/docker-observation-20260908/.gitattributes",
+          "sha256": "d18cb9b2ba76f617b0f2cd30d1f836bf0adc7fcb07ba27e2b5e5124e92d6d3ab"
+        },
+        {
+          "blob": "0a7def484a365ddc7c5363f9636859bec0a9445a",
+          "mode": "100644",
+          "path": "artifacts/clued-validation/phase2-entry-preparation-20260908/bootstrap/protocol-integration-20260908/.gitattributes",
+          "sha256": "5e0b29d98b583de0960dd26e322bedfdefc19bc81d14fb58fa5792a32a0ff524"
+        },
+        {
+          "blob": "7ad0e4fd1ad3e88d72fef237a77a23d08fd26fec",
+          "mode": "100644",
+          "path": "artifacts/clued-validation/phase2-entry-preparation-20260908/bootstrap/runtime-evidence/evidence-blob-successor-20260909/.gitattributes",
+          "sha256": "d40dba3659d68bf788c3aca1c3dae2d4084e97897014b7dc8d646c1cf8da4c03"
+        },
+        {
+          "blob": "d590ecd2f6cec97228696154f9e10807a1316da7",
+          "mode": "100644",
+          "path": "artifacts/clued-validation/phase2-entry-preparation-20260908/bootstrap/runtime-evidence/intent-response-20260909/.gitattributes",
+          "sha256": "cc9277c7a3165cc0c1b3207a172ca6e46e3ed54477fa940785bbfc744d29b651"
+        },
+        {
+          "blob": "d590ecd2f6cec97228696154f9e10807a1316da7",
+          "mode": "100644",
+          "path": "artifacts/clued-validation/phase2-entry-preparation-20260908/bootstrap/runtime-evidence/recorded-intent-recovery-20260909/.gitattributes",
+          "sha256": "cc9277c7a3165cc0c1b3207a172ca6e46e3ed54477fa940785bbfc744d29b651"
+        },
+        {
+          "blob": "0749cae0bc5ed7c30a30f875770c001fef1b0324",
+          "mode": "100644",
+          "path": "artifacts/clued-validation/phase2-entry-preparation-20260908/checkpoint-idempotency/.gitattributes",
+          "sha256": "c7323613dbdd5f9869651b52aef56eff201e88de6b19a6572ad55ea892eaaed1"
+        },
+        {
+          "blob": "fa1385d99a319b43c06f5309d1aae9fdd3adea46",
+          "mode": "100644",
+          "path": "artifacts/clued-validation/structure-freeze-prep/acceptance-20260907/.gitattributes",
+          "sha256": "705fd4d6451a31d36b3df7de96f83f30ac976c9b4a6d1e51671d8e2f33e2d0da"
+        },
+        {
+          "blob": "fa1385d99a319b43c06f5309d1aae9fdd3adea46",
+          "mode": "100644",
+          "path": "artifacts/clued-validation/structure-freeze-prep/naming/external-20260907/.gitattributes",
+          "sha256": "705fd4d6451a31d36b3df7de96f83f30ac976c9b4a6d1e51671d8e2f33e2d0da"
+        },
+        {
+          "blob": "625449502ba4b4d7c229c6ccee42e3ec41cc780c",
+          "mode": "100644",
+          "path": "artifacts/clued-validation/structure-freeze-prep/naming/retained-step3-20260907/.gitattributes",
+          "sha256": "8b9c3028d6467ff3be7c793141927841d70f47f52d0590677438f488ca154992"
+        },
+        {
+          "blob": "625449502ba4b4d7c229c6ccee42e3ec41cc780c",
+          "mode": "100644",
+          "path": "artifacts/clued-validation/structure-freeze-prep/naming/retained-step3-r2-20260907/.gitattributes",
+          "sha256": "8b9c3028d6467ff3be7c793141927841d70f47f52d0590677438f488ca154992"
+        },
+        {
+          "blob": "625449502ba4b4d7c229c6ccee42e3ec41cc780c",
+          "mode": "100644",
+          "path": "artifacts/clued-validation/structure-freeze-prep/naming/supplement-20260907/.gitattributes",
+          "sha256": "8b9c3028d6467ff3be7c793141927841d70f47f52d0590677438f488ca154992"
+        },
+        {
+          "blob": "fa1385d99a319b43c06f5309d1aae9fdd3adea46",
+          "mode": "100644",
+          "path": "artifacts/clued-validation/structure-freeze-prep/naming/verification-20260907/.gitattributes",
+          "sha256": "705fd4d6451a31d36b3df7de96f83f30ac976c9b4a6d1e51671d8e2f33e2d0da"
+        },
+        {
+          "blob": "897d3727a527a71ea8be4fc1933aa9f419d8291e",
+          "mode": "100644",
+          "path": "docs/execution-plans/kernel-health-surgical-repair/.gitattributes",
+          "sha256": "0d45287ec4a40386b9a80f41569157429abd5ac610e0ca1e0a20ae6c5310cb7d"
+        },
+        {
+          "blob": "776515d5bf898c53e8310c26af22c8d9a03c9d36",
+          "mode": "100644",
+          "path": "docs/execution-plans/kernel-stability-hardening/.gitattributes",
+          "sha256": "c318e4dd732cee7b9eecfc02abaac81e808ea5b86ae1323a3c7142421475b2d4"
+        },
+        {
+          "blob": "fa1385d99a319b43c06f5309d1aae9fdd3adea46",
+          "mode": "100644",
+          "path": "docs/execution-plans/phase2-structure-governance/.gitattributes",
+          "sha256": "705fd4d6451a31d36b3df7de96f83f30ac976c9b4a6d1e51671d8e2f33e2d0da"
+        },
+        {
+          "blob": "07042a02682d818f7e51a8d4e6105d7cc58c4b27",
+          "mode": "100644",
+          "path": "scripts/ci/clued-scan-start.mjs",
+          "sha256": "02eea1acaecc39ec179ac4201246509152dbf7bb7119687fb7cf640fb86146e1"
+        },
+        {
+          "blob": "9ba49feff74b4f24f0c76db9a87f7cd1cf15c96d",
+          "mode": "100644",
+          "path": "scripts/ci/reviewed_gitleaks.py",
+          "sha256": "e7748d751a223403bcf023dd0d8e45813a2c6b07a416d97dc902d924b85fd4e9"
+        },
+        {
+          "blob": "1940f3260ffb39b8d74e3fe90d05fc8079051c50",
+          "mode": "100644",
+          "path": "scripts/ci/reviewed_gitleaks_historical.py",
+          "sha256": "7656040557f4dbc7f04c1439eb99ef45021610ca7698fe2f6eb186a625141595"
+        },
+        {
+          "blob": "19421881d280bc351fc1992b1a6ec1f15a62e8fb",
+          "mode": "100644",
+          "path": "scripts/phase2-qualification/nonproduction-control-store/protocol-successor/.gitattributes",
+          "sha256": "675723a4a99b3a11589765920fa6390c3d55a0f5b1f9c010979662d90865a2b2"
+        },
+        {
+          "blob": "d851c4e059ec5f6f34dd383441e14c20d5466801",
+          "mode": "100644",
+          "path": "scripts/phase2-qualification/windows-isolation/.gitattributes",
+          "sha256": "aa20458a6ba4eab07db3d623a255cecfa367d3e82845ec2440a17302b5f9f32a"
+        },
+        {
+          "blob": "c5192dd54a4e3059078f15942bd10b5ab2ad7726",
+          "mode": "100644",
+          "path": "scripts/runner/standard-runner-actor181/.gitattributes",
+          "sha256": "6d7eb667cead2701eeea1bc95b2d1a141754de0d2403340f1d733bdae19354c0"
+        }
+      ],
+      "closureSha256": "1d4424d6ac464c001a47ef0d2dab075fe32c347c4d81b51d347164fba1bcc2fd",
+      "forbiddenChangePrefixes": [
+        "scripts/ci/"
+      ],
+      "hostedCheckName": "gitleaks-hosted-executor",
+      "hostedJobId": "gitleaks-trusted-self-hosted",
+      "hostedJobTimeoutMinutes": 25,
+      "mustNotExist": [],
+      "runsOn": "ubuntu-latest",
+      "workflowBlob": "6441fc32b084002de697415ea8343af07816c929",
+      "workflowPath": ".github/workflows/gitleaks.yml",
+      "workflowSha256": "116e6b201e30251b0f702ff4416dcfd015d2b311cbd2f000cdcd3e81e6d29966"
+    },
+    "trivy": {
+      "checkName": "trivy",
+      "checksDigest": "sha256:b0e12d009b01dcc8ca2ebbc199b9caf3922491978d21c17b61c1d7f6dc75220b",
+      "closure": [
+        {
+          "blob": "0836158a96c494c2dc9f807a78f5c9ebe7d0e31e",
+          "mode": "100644",
+          "path": ".gitattributes",
+          "sha256": "1fdaf9ef721fc9ec46a7bea0d4857ae04dae456392d9278bf0d87afe5708cf5f"
+        },
+        {
+          "blob": "72a78ada2553dc42a062dbccf310d1b23e65431f",
+          "mode": "100644",
+          "path": ".github/actions/ci-temporary-storage/action.yml",
+          "sha256": "a41e32538ac28a3e28fc482f2e4d93d83223c9f0a10b02103cdea52c86c30106"
+        },
+        {
+          "blob": "bd30bbb8527d86a9e3c2bd2aafe07e0eb1a342fc",
+          "mode": "100644",
+          "path": ".github/actions/ci-temporary-storage/check-workflows.mjs",
+          "sha256": "832ae3eac5a222e9630ca9ff34bb269398a2e284ca3ed9d6e61e870f192bd8fa"
+        },
+        {
+          "blob": "12f0ff5aca09df465aa0461d493485c3ed2c65b1",
+          "mode": "100644",
+          "path": ".github/actions/ci-temporary-storage/coverage.json",
+          "sha256": "55a88fb58198f079d00c2467867b271d850ad198ee0eb1709db04ae2e109f9be"
+        },
+        {
+          "blob": "dd162105b2800d31b9970d25575945a140a69d42",
+          "mode": "100644",
+          "path": ".github/actions/ci-temporary-storage/setup.mjs",
+          "sha256": "dd64d641d040f2036edec99ff1b86d780d12e1b73c5036f839734398946df270"
+        },
+        {
+          "blob": "4e3f82e061162f894e310f6e767bacf8c57a079b",
+          "mode": "100644",
+          "path": ".github/actions/ci-temporary-storage/setup.py",
+          "sha256": "f6288615c4b6fe1e2cb8630405c8c618bd73fbe85d1b5336d331600730d9b1fd"
+        },
+        {
+          "blob": "9867c4c847a61aa33761e27b793e0928bc6cbfdc",
+          "mode": "100644",
+          "path": ".github/workflows/trivy.yml",
+          "sha256": "ef85f4ad53e75d2105c1892600b83b8b70b198dc1518ff856ba53fb6c4053ccb"
+        },
+        {
+          "blob": "e76304383ad74fe0f79e2d04ad29e8ad1d11f470",
+          "mode": "100644",
+          "path": "apps/clued-cloud/scripts/.gitattributes",
+          "sha256": "85909dcccb4f607e861146cc39cf3661ed4ddf235d2c1d64a859b9b307450397"
+        },
+        {
+          "blob": "764a0e474a0aac5e390e2cc3ae04ee83e9398285",
+          "mode": "100644",
+          "path": "artifacts/clued-validation/phase2-entry-preparation-20260908/bootstrap/docker-observation-20260908/.gitattributes",
+          "sha256": "d18cb9b2ba76f617b0f2cd30d1f836bf0adc7fcb07ba27e2b5e5124e92d6d3ab"
+        },
+        {
+          "blob": "0a7def484a365ddc7c5363f9636859bec0a9445a",
+          "mode": "100644",
+          "path": "artifacts/clued-validation/phase2-entry-preparation-20260908/bootstrap/protocol-integration-20260908/.gitattributes",
+          "sha256": "5e0b29d98b583de0960dd26e322bedfdefc19bc81d14fb58fa5792a32a0ff524"
+        },
+        {
+          "blob": "7ad0e4fd1ad3e88d72fef237a77a23d08fd26fec",
+          "mode": "100644",
+          "path": "artifacts/clued-validation/phase2-entry-preparation-20260908/bootstrap/runtime-evidence/evidence-blob-successor-20260909/.gitattributes",
+          "sha256": "d40dba3659d68bf788c3aca1c3dae2d4084e97897014b7dc8d646c1cf8da4c03"
+        },
+        {
+          "blob": "d590ecd2f6cec97228696154f9e10807a1316da7",
+          "mode": "100644",
+          "path": "artifacts/clued-validation/phase2-entry-preparation-20260908/bootstrap/runtime-evidence/intent-response-20260909/.gitattributes",
+          "sha256": "cc9277c7a3165cc0c1b3207a172ca6e46e3ed54477fa940785bbfc744d29b651"
+        },
+        {
+          "blob": "d590ecd2f6cec97228696154f9e10807a1316da7",
+          "mode": "100644",
+          "path": "artifacts/clued-validation/phase2-entry-preparation-20260908/bootstrap/runtime-evidence/recorded-intent-recovery-20260909/.gitattributes",
+          "sha256": "cc9277c7a3165cc0c1b3207a172ca6e46e3ed54477fa940785bbfc744d29b651"
+        },
+        {
+          "blob": "0749cae0bc5ed7c30a30f875770c001fef1b0324",
+          "mode": "100644",
+          "path": "artifacts/clued-validation/phase2-entry-preparation-20260908/checkpoint-idempotency/.gitattributes",
+          "sha256": "c7323613dbdd5f9869651b52aef56eff201e88de6b19a6572ad55ea892eaaed1"
+        },
+        {
+          "blob": "fa1385d99a319b43c06f5309d1aae9fdd3adea46",
+          "mode": "100644",
+          "path": "artifacts/clued-validation/structure-freeze-prep/acceptance-20260907/.gitattributes",
+          "sha256": "705fd4d6451a31d36b3df7de96f83f30ac976c9b4a6d1e51671d8e2f33e2d0da"
+        },
+        {
+          "blob": "fa1385d99a319b43c06f5309d1aae9fdd3adea46",
+          "mode": "100644",
+          "path": "artifacts/clued-validation/structure-freeze-prep/naming/external-20260907/.gitattributes",
+          "sha256": "705fd4d6451a31d36b3df7de96f83f30ac976c9b4a6d1e51671d8e2f33e2d0da"
+        },
+        {
+          "blob": "625449502ba4b4d7c229c6ccee42e3ec41cc780c",
+          "mode": "100644",
+          "path": "artifacts/clued-validation/structure-freeze-prep/naming/retained-step3-20260907/.gitattributes",
+          "sha256": "8b9c3028d6467ff3be7c793141927841d70f47f52d0590677438f488ca154992"
+        },
+        {
+          "blob": "625449502ba4b4d7c229c6ccee42e3ec41cc780c",
+          "mode": "100644",
+          "path": "artifacts/clued-validation/structure-freeze-prep/naming/retained-step3-r2-20260907/.gitattributes",
+          "sha256": "8b9c3028d6467ff3be7c793141927841d70f47f52d0590677438f488ca154992"
+        },
+        {
+          "blob": "625449502ba4b4d7c229c6ccee42e3ec41cc780c",
+          "mode": "100644",
+          "path": "artifacts/clued-validation/structure-freeze-prep/naming/supplement-20260907/.gitattributes",
+          "sha256": "8b9c3028d6467ff3be7c793141927841d70f47f52d0590677438f488ca154992"
+        },
+        {
+          "blob": "fa1385d99a319b43c06f5309d1aae9fdd3adea46",
+          "mode": "100644",
+          "path": "artifacts/clued-validation/structure-freeze-prep/naming/verification-20260907/.gitattributes",
+          "sha256": "705fd4d6451a31d36b3df7de96f83f30ac976c9b4a6d1e51671d8e2f33e2d0da"
+        },
+        {
+          "blob": "897d3727a527a71ea8be4fc1933aa9f419d8291e",
+          "mode": "100644",
+          "path": "docs/execution-plans/kernel-health-surgical-repair/.gitattributes",
+          "sha256": "0d45287ec4a40386b9a80f41569157429abd5ac610e0ca1e0a20ae6c5310cb7d"
+        },
+        {
+          "blob": "776515d5bf898c53e8310c26af22c8d9a03c9d36",
+          "mode": "100644",
+          "path": "docs/execution-plans/kernel-stability-hardening/.gitattributes",
+          "sha256": "c318e4dd732cee7b9eecfc02abaac81e808ea5b86ae1323a3c7142421475b2d4"
+        },
+        {
+          "blob": "fa1385d99a319b43c06f5309d1aae9fdd3adea46",
+          "mode": "100644",
+          "path": "docs/execution-plans/phase2-structure-governance/.gitattributes",
+          "sha256": "705fd4d6451a31d36b3df7de96f83f30ac976c9b4a6d1e51671d8e2f33e2d0da"
+        },
+        {
+          "blob": "07042a02682d818f7e51a8d4e6105d7cc58c4b27",
+          "mode": "100644",
+          "path": "scripts/ci/clued-scan-start.mjs",
+          "sha256": "02eea1acaecc39ec179ac4201246509152dbf7bb7119687fb7cf640fb86146e1"
+        },
+        {
+          "blob": "19421881d280bc351fc1992b1a6ec1f15a62e8fb",
+          "mode": "100644",
+          "path": "scripts/phase2-qualification/nonproduction-control-store/protocol-successor/.gitattributes",
+          "sha256": "675723a4a99b3a11589765920fa6390c3d55a0f5b1f9c010979662d90865a2b2"
+        },
+        {
+          "blob": "d851c4e059ec5f6f34dd383441e14c20d5466801",
+          "mode": "100644",
+          "path": "scripts/phase2-qualification/windows-isolation/.gitattributes",
+          "sha256": "aa20458a6ba4eab07db3d623a255cecfa367d3e82845ec2440a17302b5f9f32a"
+        },
+        {
+          "blob": "c5192dd54a4e3059078f15942bd10b5ab2ad7726",
+          "mode": "100644",
+          "path": "scripts/runner/standard-runner-actor181/.gitattributes",
+          "sha256": "6d7eb667cead2701eeea1bc95b2d1a141754de0d2403340f1d733bdae19354c0"
+        }
+      ],
+      "closureSha256": "7d1c6dde152815422a2d64de4f427b114c5c90088e5393854624880689cc74d3",
+      "forbiddenChangePrefixes": [
+        "scripts/ci/"
+      ],
+      "hostedCheckName": "trivy-hosted-executor",
+      "hostedJobId": "trivy-trusted-self-hosted",
+      "hostedJobTimeoutMinutes": 25,
+      "mustNotExist": [
+        ".trivyignore",
+        ".trivyignore.yaml",
+        "trivy-secret.yaml",
+        "trivy.yaml"
+      ],
+      "runsOn": "ubuntu-latest",
+      "workflowBlob": "9867c4c847a61aa33761e27b793e0928bc6cbfdc",
+      "workflowPath": ".github/workflows/trivy.yml",
+      "workflowSha256": "ef85f4ad53e75d2105c1892600b83b8b70b198dc1518ff856ba53fb6c4053ccb"
+    }
+  },
+  "runnerEnvironment": "github-hosted",
+  "scanStart": {
+    "audience": "clued-ci-scan-start-v1",
+    "contract": "clued.ci-scan-start-workflow-gate/1",
+    "endpoint": "https://kooyumi.pixelgrav.com/v1/ci/scan-start",
+    "scriptPath": "scripts/ci/clued-scan-start.mjs",
+    "scriptSha256": "02eea1acaecc39ec179ac4201246509152dbf7bb7119687fb7cf640fb86146e1",
+    "stepName": "Acquire one-time scan permission"
+  },
+  "sourceCommit": "4905c4c7654eb808a7b65f6fdfdd457bb3f046a8",
+  "sourceTree": "dca40b55b331794a6b50b7050048c4189fc8c0bd",
+  "specSha256": "f85440433df0f8aceba2f490d9e5c6485bc0bf1ed1fdb85efbc77e42fa4270e6"
+}

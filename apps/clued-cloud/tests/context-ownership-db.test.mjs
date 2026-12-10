@@ -1,13 +1,14 @@
+import { stopCluster, removeTestDirectory, startCluster } from './cluster-cleanup.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
-import EmbeddedPostgres from 'embedded-postgres';
+import { newCluster } from './pg-cluster-fixture.mjs';
 import { build, stop } from 'esbuild';
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const migration = '20260907123955_clued_context_ownership_publication_v11.sql';
@@ -21,26 +22,18 @@ const tokens = Array.from({ length: 8 }, () => crypto.randomBytes(32).toString('
 const evidence = [];
 const key = () => crypto.randomUUID();
 const future = () => new Date(Date.now() + 3600000).toISOString();
-async function port() {
-  const s = net.createServer();
-  await new Promise((resolve) => s.listen(0, '127.0.0.1', resolve));
-  const p = s.address().port;
-  await new Promise((resolve) => s.close(resolve));
-  return p;
-}
 
 for (const profile of ['production-m1', 'all-repository-migrations']) {
   test(`Context v1.1 real PostgreSQL: ${profile}`, { timeout: 180000 }, async (t) => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-context-v11-'));
-    const server = new EmbeddedPostgres({ databaseDir: directory, user: 'postgres', password: crypto.randomBytes(24).toString('hex'),
-      port: await port(), persistent: false, onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });
+    const server = newCluster({ databaseDir: directory, user: 'postgres', password: crypto.randomBytes(24).toString('hex'),
+      persistent: false, onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });
     const clients = [];
     let admin;
     let cid;
     const check = (condition, name, details = {}) => { assert.ok(condition, name); evidence.push({ profile, name, result: 'PASS', ...details }); };
     try {
-      await server.initialise();
-      await server.start();
+      await startCluster(server);
       admin = server.getPgClient(); clients.push(admin); await admin.connect();
       await admin.query(`create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;
         create role authenticator nologin noinherit; create schema auth; create schema extensions;
@@ -56,6 +49,7 @@ for (const profile of ['production-m1', 'all-repository-migrations']) {
         try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
         catch (error) { error.message = `${name}: ${error.message}`; throw error; }
       }
+      await allowRawTestBindings(admin);
       await admin.query('insert into auth.users(id,email) values($1,$2),($3,$4)', [U,'owner@example.invalid',V,'other@example.invalid']);
       await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key) values($1,$2,'Clued test','clued test',$3)`, [project,U,`project:${project}`]);
       for (let n = 0; n < bindings.length; n += 1) {
@@ -290,10 +284,10 @@ for (const profile of ['production-m1', 'all-repository-migrations']) {
         migrations:names,migration_sha256:crypto.createHash('sha256').update(await fs.readFile(path.join(root,'supabase/migrations',migration))).digest('hex')});
     } finally {
       for (const db of clients.reverse()) await db.end().catch(()=>{});
-      await server.stop().catch(()=>{});
+      await stopCluster(server);
       const cleanupTarget = path.resolve(directory);
       if (path.dirname(cleanupTarget) !== path.resolve(os.tmpdir()) || !path.basename(cleanupTarget).startsWith('clued-context-v11-')) throw new Error('Unsafe test cleanup target');
-      await fs.rm(cleanupTarget,{recursive:true,force:true});
+      await removeTestDirectory(cleanupTarget);
       if (process.env.CLUED_CONTEXT_EVIDENCE) {
         await fs.mkdir(path.dirname(process.env.CLUED_CONTEXT_EVIDENCE),{recursive:true});
         await fs.writeFile(process.env.CLUED_CONTEXT_EVIDENCE,JSON.stringify({schema:'clued.context-v11.db-evidence/1',results:evidence},null,2));

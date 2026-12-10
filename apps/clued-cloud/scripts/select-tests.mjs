@@ -8,10 +8,10 @@
 // keeps its own suite (test:v2:red) and helper files are never tests.
 //
 // Usage: node scripts/select-tests.mjs <unit|db|all> [--list] [--] [node --test args]
-import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { runNodeTests } from "./run-tests.mjs";
 
 const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const TESTS_DIR = path.join(APP_ROOT, "tests");
@@ -21,7 +21,7 @@ const USAGE = "usage: node scripts/select-tests.mjs <unit|db|all> [--list] [--] 
 
 // Module specifiers of static import / export-from statements, side-effect
 // imports and dynamic import() calls, with single or double quotes.
-const SPECIFIER_PATTERNS = [
+export const SPECIFIER_PATTERNS = [
   /\b(?:import|export)\b[^;'"]*?\bfrom\s*['"]([^'"]+)['"]/g,
   /\bimport\s*['"]([^'"]+)['"]/g,
   /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
@@ -92,7 +92,7 @@ export function classifyTests(testsDir = TESTS_DIR) {
   return result;
 }
 
-function main(argv) {
+async function main(argv) {
   const [mode, ...rest] = argv;
   if (!MODES.has(mode)) {
     console.error(USAGE);
@@ -114,15 +114,35 @@ function main(argv) {
     process.stdout.write(selected.map((file) => `${label(file)}${relative(file)}\n`).join(""));
     return 0;
   }
-  const child = spawnSync(process.execPath, ["--test", "--test-force-exit", ...extraArgs, ...selected.map(relative)], {
-    cwd: APP_ROOT,
-    stdio: "inherit",
-  });
-  if (child.error) {
-    console.error(`select-tests: ${child.error.message}`);
-    return 1;
+  let status = 0;
+  for (const args of nodeTestRuns(mode, { unit, db }, extraArgs, relative)) {
+    let code;
+    try {
+      code = await runNodeTests(args, { cwd: APP_ROOT });
+    } catch (error) {
+      console.error(`select-tests: ${error.message}`);
+      return 1;
+    }
+    if (code !== 0) status = code;
+    if (code >= 128) break; // a cancelled suite must not start another one
   }
-  return child.status ?? 1; // a null status means the child was killed by a signal
+  return status;
+}
+
+// The node --test invocations for a mode. Unit tests run without
+// --test-force-exit: that flag exits once the tests known so far have
+// finished, and under CPU load it silently skipped later tests (a file with
+// 53 tests ran 28). Database tests keep it because embedded PostgreSQL
+// fixtures can hold the event loop open; "all" runs the two sets separately.
+export function nodeTestRuns(mode, { unit, db }, extraArgs = [], toPath = (file) => file) {
+  const runs = [];
+  if ((mode === "unit" || mode === "all") && unit.length > 0) {
+    runs.push(["--test", ...extraArgs, ...unit.map(toPath)]);
+  }
+  if ((mode === "db" || mode === "all") && db.length > 0) {
+    runs.push(["--test", "--test-force-exit", ...extraArgs, ...db.map(toPath)]);
+  }
+  return runs;
 }
 
 // Run the CLI only when this file is the entry point. The ESM loader resolves
@@ -137,5 +157,5 @@ function invokedDirectly() {
 }
 
 if (invokedDirectly()) {
-  process.exitCode = main(process.argv.slice(2));
+  process.exitCode = await main(process.argv.slice(2));
 }

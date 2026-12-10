@@ -1,41 +1,104 @@
+import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
+import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import EmbeddedPostgres from "embedded-postgres";
+import { newCluster } from "./pg-cluster-fixture.mjs";
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { CLOSEOUT_MIGRATION, assertGatewayCloseoutBoundary, snapshotCallerCatalog, setWorkerGatewayCaller, workerGatewayRpc, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+// The sealed G6 closeout qualifies its original sources, before these two
+// authorized successors. Keep its real replay and separately prove the current
+// catalog rather than asking the historical seal to accept a changed body.
+async function applyQualifiedMigrations(admin, names) {
+  const targets = ['public.clued_project_mutate(text,jsonb)',
+    'public.clued_development_owner_v14(jsonb)', 'public.clued_authorization_manage_v12(jsonb)'];
+  const catalog = async () => (await admin.query(`select p.oid, p.oid::regprocedure::text signature,
+    pg_get_userbyid(p.proowner) owner,p.prosecdef,p.proconfig,p.proacl::text acl
+    from pg_proc p where p.oid=any($1::regprocedure[]) order by p.oid`, [targets])).rows;
+  let originalTargets;
+  const successors = new Map([
+    ['20261014044323_all_contexts_authorization_v2.sql', 'b78cb49134f2788c3f1fbc7438c4647a8e89cdcedf3519d540305d1105b845b8'],
+    ['20261014045157_all_contexts_serialization_v2.sql', 'ce8ee42d89240a338cbd229846c397f9626f1445e2dfa832b60c19fecb994e58'],
+  ]);
+  for (const name of names) {
+    if (name === '20261014044323_all_contexts_authorization_v2.sql') {
+      await assertGatewayCloseoutBoundary(admin);
+      const closedCatalog = await snapshotCallerCatalog(admin);
+      await replayGatewayCloseout(admin, await fs.readFile(path.join(root, 'supabase/migrations', CLOSEOUT_MIGRATION), 'utf8'));
+      await assertGatewayCloseoutBoundary(admin);
+      assert.deepEqual(await snapshotCallerCatalog(admin), closedCatalog,
+        'actual sealed G6 replay preserves original definitions and ACL at its bounded stage');
+      originalTargets = await catalog();
+      assert.equal(originalTargets.length, targets.length);
+    }
+    const sql = await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8');
+    if (successors.has(name)) assert.equal(crypto.createHash('sha256').update(sql).digest('hex'), successors.get(name));
+    try { await admin.query(sql); }
+    catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
+    if (name === '20261014044323_all_contexts_authorization_v2.sql') {
+      assert.equal((await admin.query('select clued_private.authorization_serialization_ready_v2() ready')).rows[0].ready, false);
+    }
+  }
+  assert.ok(originalTargets, 'both successors run only after the bounded closeout proof');
+  assert.deepEqual(await catalog(), originalTargets, 'successors preserve existing OIDs, owners, security metadata and ACL');
+  await assertGatewayCloseoutBoundary(admin);
+  assert.equal((await admin.query('select clued_private.authorization_serialization_ready_v2() ready')).rows[0].ready, true);
+  assert.equal((await admin.query("select encode(sha256(convert_to(prosrc,'UTF8')),'hex') source_hash from pg_proc where oid='public.clued_project_mutate(text,jsonb)'::regprocedure")).rows[0].source_hash,
+    '64503257b828c3dcf1405fc378a9d297faf559cec29a373e77e5013e2eb76262', 'retired alias keeps its sealed business body');
+  for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+    assert.equal((await admin.query("select has_function_privilege($1,'public.clued_project_mutate(text,jsonb)','EXECUTE') allowed", [role])).rows[0].allowed,
+      false, role + ' cannot execute the retired alias');
+  }
+  for (const signature of ['clued_private.authorization_writer_guard_v2(uuid)',
+    'clued_private.authorization_writer_require_v2(uuid)', 'clued_private.authorization_sources_view_v2(uuid)']) {
+    for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+      assert.equal((await admin.query("select has_function_privilege($1,$2,'EXECUTE') allowed", [role, signature])).rows[0].allowed,
+        false, `${role} cannot directly call private successor helper ${signature}`);
+    }
+  }
+}
+
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString("hex");
 
-async function freePort() {
-  const listener = net.createServer();
-  await new Promise((resolve) => listener.listen(0, "127.0.0.1", resolve));
-  const value = listener.address().port;
-  await new Promise((resolve) => listener.close(resolve));
-  return value;
+
+async function guardedProjectInsert(admin, owner, sql, values) {
+  await admin.query('begin');
+  try {
+    await admin.query('select clued_private.authorization_writer_guard_v2($1)', [owner]);
+    assert.equal((await admin.query('select clued_private.authorization_writer_guard_held_v2($1) held', [owner])).rows[0].held,
+      true, 'raw fixture setup holds the real granted Owner advisory transaction lock before INSERT');
+    const result = await admin.query(sql, values);
+    await admin.query('commit');
+    return result;
+  } catch (error) {
+    await admin.query('rollback');
+    throw error;
+  }
 }
+
 
 test("K-CONT explicit coverage preserves unabsorbed continuity", { timeout: 180000 }, async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "clued-k-cont-"));
-  const server = new EmbeddedPostgres({
+  const server = newCluster({
     databaseDir: directory,
     user: "postgres",
     password: hash(),
-    port: await freePort(),
     persistent: false,
-    postgresFlags: ["-c", "io_method=sync"],
+    initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {},
     onError(message) { process.stderr.write(`${message}\n`); },
   });
   const clients = [];
   try {
-    await server.initialise();
-    await server.start();
+    await startCluster(server);
     const admin = server.getPgClient();
     clients.push(admin);
     await admin.connect();
@@ -46,15 +109,16 @@ test("K-CONT explicit coverage preserves unabsorbed continuity", { timeout: 1800
       create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
       grant usage on schema auth,extensions to anon,authenticated,service_role;
       grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
-    for (const name of (await fs.readdir(path.join(root, "supabase/migrations"))).filter((name) => name.endsWith(".sql")).sort()) {
-      await admin.query(await fs.readFile(path.join(root, "supabase/migrations", name), "utf8"));
-    }
+    await applyQualifiedMigrations(admin, (await fs.readdir(path.join(root, "supabase/migrations")))
+      .filter((name) => name.endsWith(".sql")).sort());
+    await allowRawTestBindings(admin);
+    await allowTestIssuerCredentials(admin);
 
     const userId = uuid();
     const tokenHash = hash();
     const projectContext = `project:${uuid()}`;
     await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'k-cont@example.invalid',now())", [userId]);
-    await admin.query("insert into public.clued_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at) values($1,$2,'K-CONT project','k-cont project',$3,'confirmed',now())",
+    await guardedProjectInsert(admin, userId, "insert into public.clued_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at) values($1,$2,'K-CONT project','k-cont project',$3,'confirmed',now())",
       [projectContext.slice(8), userId, projectContext]);
     await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','K-CONT database test',$2,array['context:read','context:write','audit:read'],array['global',$3])`,
@@ -63,7 +127,10 @@ test("K-CONT explicit coverage preserves unabsorbed continuity", { timeout: 1800
     clients.push(anon);
     await anon.connect();
     await anon.query("set role anon");
-    const rpc = async (name, input) => (await anon.query(`select public.${name}($1,$2) value`, [tokenHash, input])).rows[0].value;
+    // Worker transport is distinct from anonymous CI doors and permission-denial probes.
+    const workerCaller=server.getPgClient();clients.push(workerCaller);await workerCaller.connect();
+    await setWorkerGatewayCaller(workerCaller);
+    const rpc = async (name, input) => await workerGatewayRpc(workerCaller,name,tokenHash,input);
 
     const restored = await rpc("clued_mcp_restore", { context_key: "global", response_view: "structured", event_limit: 1, event_budget_bytes: 4096 });
     const first = await rpc("clued_mcp_append_event", {
@@ -235,7 +302,7 @@ test("K-CONT explicit coverage preserves unabsorbed continuity", { timeout: 1800
     await admin.query(`update public.clued_context_events set target_refs=jsonb_build_array(jsonb_build_object('kind','unknown','id',$2::text))
       where user_id=$1 and canonical_event_type='extension:kcont:historical_unknown_kind'`, [userId, globalRecordId]);
     const otherProjectId = uuid();
-    await admin.query("insert into public.clued_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at) values($1,$2,'Other project','other project',$3,'confirmed',now())",
+    await guardedProjectInsert(admin, userId, "insert into public.clued_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at) values($1,$2,'Other project','other project',$3,'confirmed',now())",
       [otherProjectId, userId, `project:${otherProjectId}`]);
     assert.equal((await rpc("clued_event_append", {
       event_schema_version: 1, event_type: "extension:kcont:other_project_target", event_scope: projectContext,
@@ -273,7 +340,7 @@ test("K-CONT explicit coverage preserves unabsorbed continuity", { timeout: 1800
       [reducedBinding, requestId, userId]);
     await admin.query(`insert into clued_private.authorization_entries_v12(binding_id,resource_kind,resource_id,environment,actions)
       values($1,'scope',$2,'canonical',array['read'])`, [reducedBinding, projectContext]);
-    const reducedRpc = async (name, input) => (await anon.query(`select public.${name}($1,$2) value`, [reducedTokenHash, input])).rows[0].value;
+    const reducedRpc = async (name, input) => await workerGatewayRpc(workerCaller,name,reducedTokenHash,input);
     const reduced = await reducedRpc("clued_mcp_restore", { context_key: projectContext, response_view: "structured" });
     const auditSearch = await reducedRpc("clued_mcp_search_context", {
       context_key: projectContext, session_token: reduced.session_token, query: "extension:kcont:audit_secret",
@@ -353,8 +420,7 @@ test("K-CONT explicit coverage preserves unabsorbed continuity", { timeout: 1800
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','K-CONT no-audit checkpoint reader',$2,array['context:read','context:write'],array[$3]) returning id`,
       [userId, noAuditTokenHash, projectContext])).rows[0].id;
-    const noAuditRpc = async (name, input) => (await anon.query(`select public.${name}($1,$2) value`,
-      [noAuditTokenHash, input])).rows[0].value;
+    const noAuditRpc = async (name, input) => await workerGatewayRpc(workerCaller,name,noAuditTokenHash,input);
     const noAuditRestore = await noAuditRpc("clued_mcp_restore", { context_key: projectContext, response_view: "structured" });
     assert.equal(noAuditRestore.events_after_checkpoint.some((event) => Number(event.id) === Number(auditOnlyEventId)), false);
     const checkpointInput = (eventId, key) => ({
@@ -405,23 +471,27 @@ test("K-CONT explicit coverage preserves unabsorbed continuity", { timeout: 1800
     await admin.query(`update public.clued_context_events set target_refs=jsonb_build_array(jsonb_build_object('kind','record','id',upper($2::text)))
       where id=(select max(id) from public.clued_context_events where user_id=$1 and canonical_event_type='extension:kcont:page_cost')`,
       [userId, projectRecordId]);
-    await anon.query("set statement_timeout='3s'");
+    await workerCaller.query("set statement_timeout='3s'");
     const pageCursor = (await admin.query(`select min(id)-1 as id from public.clued_context_events
       where user_id=$1 and canonical_event_type='extension:kcont:page_cost'`, [userId])).rows[0].id;
     const fullPage = await reducedRpc("clued_mcp_restore", {
       context_key: projectContext, response_view: "structured", event_order: "oldest", event_cursor: Number(pageCursor), event_limit: 100,
       event_budget_bytes: 262144,
     });
-    await anon.query("reset statement_timeout");
+    await workerCaller.query("reset statement_timeout");
     const pageCostEvents = fullPage.events_after_checkpoint.filter((item) => item.canonical_event_type === "extension:kcont:page_cost");
     assert.equal(pageCostEvents.length, 100);
     assert.ok(pageCostEvents.every((item) =>
       item.record_targets.length === 1 && item.record_targets[0].title === "Project constraint"));
+    // Current-chain behavior above is qualified independently of the bounded
+    // historical closeout replay performed before applying the successors.
+    await assertGatewayCloseoutBoundary(admin);
+    assert.equal((await admin.query('select clued_private.authorization_serialization_ready_v2() ready')).rows[0].ready, true);
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
-    await server.stop().catch(() => {});
+    await stopCluster(server);
     const target = path.resolve(directory);
     if (path.dirname(target) !== path.resolve(os.tmpdir()) || !path.basename(target).startsWith("clued-k-cont-")) throw new Error("Unsafe test cleanup");
-    await fs.rm(target, { recursive: true, force: true });
+    await removeTestDirectory(target);
   }
 });

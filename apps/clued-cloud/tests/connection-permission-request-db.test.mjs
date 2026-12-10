@@ -1,12 +1,14 @@
+import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import EmbeddedPostgres from 'embedded-postgres';
+import { newCluster } from './pg-cluster-fixture.mjs';
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { CI_SIGNATURES, CLOSEOUT_MIGRATION, assertGatewayCloseoutBoundary, snapshotCallerCatalog, setWorkerGatewayCaller, workerGatewayRpc, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
 
 // Connection permission requests (migration 20261004150000; Owner Decision
 // 43ba00e2, Task e86eb58d): a connection that lacks a context or action asks
@@ -21,26 +23,18 @@ const session = (sub, sessionId = 'sess-main', extra = {}) =>
   ({ sub, role: 'authenticated', session_id: sessionId, aal: 'aal1',
     amr: [{ method: 'password', timestamp: nowEpoch() - 60 }], ...extra });
 
-async function freePort() {
-  const listener = net.createServer();
-  await new Promise((resolve) => listener.listen(0, '127.0.0.1', resolve));
-  const port = listener.address().port;
-  await new Promise((resolve) => listener.close(resolve));
-  return port;
-}
 
 test('connection permission requests: ask without the scope, Owner approves once, the same connection gains it',
   { timeout: 300000 }, async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-connection-permission-'));
-  const server = new EmbeddedPostgres({
-    databaseDir: directory, user: 'postgres', password: hash(), port: await freePort(),
-    persistent: false, postgresFlags: ['-c', 'io_method=sync'],
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: hash(), 
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
   });
   const clients = [];
   try {
-    await server.initialise();
-    await server.start();
+    await startCluster(server);
     const admin = server.getPgClient();
     clients.push(admin);
     await admin.connect();
@@ -57,9 +51,20 @@ test('connection permission requests: ask without the scope, Owner approves once
       grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
     for (const name of (await fs.readdir(path.join(root, 'supabase/migrations')))
       .filter((name) => name.endsWith('.sql')).sort()) {
+      // The immutable closeout qualifies its original source bytes. Retain
+      // its real replay at that bounded chain, before authorized successors
+      // intentionally replace an early-entry legacy alias body.
+      if (name === '20261014044323_all_contexts_authorization_v2.sql') {
+        await assertGatewayCloseoutBoundary(admin);
+        const originalCatalog = await snapshotCallerCatalog(admin);
+        await replayGatewayCloseout(admin, await fs.readFile(path.join(root, 'supabase/migrations', CLOSEOUT_MIGRATION), 'utf8'));
+        await assertGatewayCloseoutBoundary(admin);
+        assert.deepEqual(await snapshotCallerCatalog(admin), originalCatalog, 'original closeout replay preserves its qualified source and ACL');
+      }
       try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }
+    await allowRawTestBindings(admin);
 
     const owner = uuid();
     const other = uuid();
@@ -96,12 +101,16 @@ test('connection permission requests: ask without the scope, Owner approves once
     clients.push(anon);
     await anon.connect();
     await anon.query('set role anon');
+    // Worker transport is distinct from anonymous CI doors and permission-denial probes.
+    const workerCaller=server.getPgClient();clients.push(workerCaller);await workerCaller.connect();
+    await setWorkerGatewayCaller(workerCaller);
     const human = server.getPgClient();
     clients.push(human);
     await human.connect();
     await human.query('set role authenticated');
-    const agent = async (who, name, input) =>
-      (await anon.query(`select public.${name}($1,$2) v`, [tokens[who], input])).rows[0].v;
+    const agent = async (who, name, input) => CI_SIGNATURES.includes(name+'(text,jsonb)')
+      ? (await anon.query(`select public.${name}($1,$2) v`, [tokens[who], input])).rows[0].v
+      : workerGatewayRpc(workerCaller,name,tokens[who],input);
     const native = async (name, input, claims = session(owner)) => {
       await human.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",
         [claims.sub ?? '', JSON.stringify(claims)]);
@@ -149,7 +158,7 @@ test('connection permission requests: ask without the scope, Owner approves once
     assert.equal(view.default_choice, 'once');
     assert.equal(view.view.action_title, '给发起请求的连接加权限');
     assert.deepEqual(view.view.permissions.map(({ context, context_name, action }) => [context, context_name, action]),
-      [['global', '个人记忆', 'write'], [P, 'M2', 'write']]);
+      [['global', '个人记录', 'write'], [P, 'M2', 'write']]);
     assert.equal(view.view.connection.binding_id, chatgpt);
     assert.equal(view.view.connection.client_name, 'chatgpt');
     assert.deepEqual(view.view.connection.current,
@@ -190,11 +199,12 @@ test('connection permission requests: ask without the scope, Owner approves once
     // The connection keeps its expiry; the change is audited and the grant used up.
     const audit = (await admin.query(`select operation,version from clued_private.authorization_audit_v12
       where binding_id=$1 order by recorded_at`, [chatgpt])).rows;
-    assert.deepEqual(audit, [{ operation: 'extend', version: '2' }]);
+    assert.ok(audit.some((row) => row.operation === 'sources_projection' && row.version === '1'));
+    assert.deepEqual(audit.filter((row) => row.operation === 'extend'), [{ operation: 'extend', version: '2' }]);
     assert.equal((await admin.query(`select clued_private.owner_grant_consume_v1($1,$2,'connection.permission',$3,null) v`,
       [owner, chatgpt, [`permission:${P}/write`]])).rows[0].v, null);
     // The gateway's status check reports the live scopes.
-    const live = (await anon.query('select public.clued_authorization_status_v12($1) v', [tokens.chatgpt])).rows[0].v;
+    const live = await workerGatewayRpc(workerCaller,'clued_authorization_status_v12',tokens.chatgpt);
     assert.equal(live.active, true);
     assert.deepEqual(live.scopes, ['context:read', 'context:write']);
     // Asking again for what it now has is refused.
@@ -222,9 +232,13 @@ test('connection permission requests: ask without the scope, Owner approves once
       await assert.rejects(() => anon.query(`select clued_private.${fn}`, args), /permission denied/);
       await assert.rejects(() => human.query(`select clued_private.${fn}`, args), /permission denied/);
     }
+    // The complete successor chain keeps the qualified gateway/CI surface;
+    // the source-specific old closeout replay was tested at its own boundary.
+    await assertGatewayCloseoutBoundary(admin);
+    assert.equal((await admin.query('select clued_private.authorization_serialization_ready_v2() ready')).rows[0].ready, true);
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => undefined);
-    await server.stop().catch(() => undefined);
-    await fs.rm(directory, { recursive: true, force: true });
+    await stopCluster(server);
+    await removeTestDirectory(directory);
   }
 });

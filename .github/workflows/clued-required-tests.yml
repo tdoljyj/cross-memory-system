@@ -1,0 +1,748 @@
+name: clued-required-tests
+
+# Required checks clued-cloud-tests, ci-suites and migration-verify (Task
+# 2a5fdb66; work/ci-required-tests-v1/DESIGN.md). Where they run is the place
+# job's answer (scripts/ci/allocation.mjs): GitHub-hosted for a public
+# repository, the self-hosted Linux pool for a private one.
+#
+# - clued-cloud-tests: lint, migration ledger, typecheck, build and unit tests
+#   of apps/clued-cloud on every change. It replaces clued-cloud-quality-gate.yml,
+#   which stays disabled: that file is a registered ordinary-CI Source and
+#   still carries a GitHub-hosted job.
+# - ci-suites: resident and Source v2 tests, offline drill, components, runner
+#   budget policy, admission self-tests and the selection's own tests, chosen
+#   from the changed paths.
+# - migration-verify: replays production's recorded migration history from the
+#   committed schema-only snapshot (apps/clued-cloud/supabase/production-schema),
+#   requires its catalog to equal production's, applies pending migrations the
+#   way release migrate mode does, and fails a pending migration that reads a
+#   column only the repository chain has. No production credential.
+# - gitleaks, trivy, contract-placement are not here (戊′, PLAN-cicd-endstate-v3-
+#   20261130 §1.3, §2.2): they are the boarding gate's light checks, run on the
+#   pull request's head by clued-boarding.yml, never on S.
+#
+# Every check always reports, so each can be a required check under one name.
+# scripts/ci/ci-required-selection.mjs, from the trusted base checkout, decides
+# which suites run, holds their command lines and the known-failure list; the
+# candidate checkout is the code under test (reviewed through the protected
+# paths). A change to the selection or to this workflow runs every suite.
+#
+# 丁′（PLAN-cicd-endstate-v3-20261130 1.4、2.2）：只在 main 推送与列车推 clued-train/staging（或 staging-hosted）的 S
+# 时运行；PR head 上不再跑这一整轮。首个作业 place 判定该不该跑并按仓库可见性与引用给出 runs-on（托管机或节点 runner）。
+# A job carries its required name only when it runs: a push place did not
+# accept gives <name>-skipped, so the required check stays missing (fail
+# closed) instead of a skipped job counting as success. Never rerun failed or
+# single jobs.
+on:
+  push:
+    branches: [main, clued-train/staging, clued-train/staging-hosted]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ (startsWith(github.ref, 'refs/heads/clued-train/') && github.sha) || github.ref }}
+  # Staging has one group per S, so later batches cannot replace queued CI.
+  # Main pushes never cancel a running main run.
+  cancel-in-progress: false
+
+jobs:
+  # 丁′ 单池放置（PLAN-cicd-endstate-v3-20261130 1.4、2.2；PLAN-s6v3-ding-followup-20261130 第 2 条）：首个作业
+  # 公开时在托管 slim、私有时在节点 Linux 池（列车一拍判定没有在线节点、把 S 推到 clued-train/staging-hosted 时在托管
+  # slim），用 main 上的 scripts/ci/clued-place.mjs 判定这次推送该不该跑（main 推送，或列车登录名单里的 bot 推 S），并按
+  # 仓库可见性与引用给出各组 runs-on：公开或 staging-hosted → 托管机；其余私有 → 节点 runner。place 不读 runner 列表。
+  # 不再有 PR 运行，也不再有等节点准入的门作业：PR head 的准入是托管准入，S 由 runner 钩子逐成员核准入。
+  place:
+    name: place
+    runs-on: ${{ (github.event.repository.visibility == 'public' || github.ref == 'refs/heads/clued-train/staging-hosted') && 'ubuntu-slim' || fromJSON('["self-hosted","Linux","X64","clued","pool-general","trust-internal"]') }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.place.outputs.run }}
+      reuse: ${{ steps.place.outputs.reuse }}
+      reuse_source: ${{ steps.place.outputs.reuse_source }}
+      linux: ${{ steps.place.outputs.linux }}
+      linux_docker: ${{ steps.place.outputs.linux_docker }}
+      windows: ${{ steps.place.outputs.windows }}
+      shard_seconds: ${{ steps.shard_seconds.outputs.shard_seconds }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.repository.default_branch }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.19.0
+      - name: Configure job temporary storage
+        uses: ./.github/actions/ci-temporary-storage
+      - id: place
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci/clued-place.mjs
+      - id: shard_seconds
+        # 块 G（PLAN-train-v3-converged-20261202 第 1 节第 2 条）：各分片按 main 最近一次全绿运行的实测时长装箱；辅助步骤，出错只是不做。
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          wf="${GITHUB_WORKFLOW_REF%@*}"; export CLUED_SHARD_WORKFLOW="${wf##*/}"
+          if [ -f scripts/ci/shard-seconds-latest.mjs ]; then node scripts/ci/shard-seconds-latest.mjs; else echo "shard_seconds=" >> "$GITHUB_OUTPUT"; fi
+
+  clued-cloud-tests:
+    name: ${{ format('clued-cloud-tests-shard-{0}', matrix.shard) }}
+    needs: place
+    if: needs.place.outputs.run == 'true'
+    runs-on: ${{ fromJSON(needs.place.outputs.linux) }}
+    timeout-minutes: 30
+    # place 的答案是托管机型（JSON 字符串）就分 2 片；是节点标签组（JSON 数组，以 [ 开头）就 1 片（--shard 1/1 即整套）。
+    # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上取 GitHub 的默认值（一片红，同一矩阵其余分片取消），失败组的汇总作业
+    # 随即出结论；两条暂存引用（staging、staging-hosted）同一规则；main 推送不 fail-fast，保留完整报告。
+    strategy:
+      fail-fast: ${{ (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
+      matrix:
+        shard: ${{ fromJSON(startsWith(needs.place.outputs.linux, '[') && '[1]' || '[1,2]') }}
+    outputs:
+      terminal_1: ${{ steps.test_verdict.outputs.terminal_1 }}
+      terminal_2: ${{ steps.test_verdict.outputs.terminal_2 }}
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check out the candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          # Application tests read pinned historical workflow/role snapshots.
+          fetch-depth: 0
+          path: candidate
+      # K8: on a hosted machine (place answered a machine type, not a node label group) the ~/.npm that npm ci and ci-deps.mjs read
+      # starts empty, so the Actions cache keyed by the lockfile fills it; a node keeps its own persistent store, never restored over.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.19.0
+          cache: ${{ !startsWith(needs.place.outputs.linux, '[') && 'npm' || '' }}
+          cache-dependency-path: candidate/apps/clued-cloud/package-lock.json
+      - name: Resolve push baseline before loading trusted commands
+        id: train-base
+        working-directory: candidate
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        shell: bash
+        run: |
+          set -euo pipefail
+          # CI_BASE_SHA and the staging trusted ref, for every event, from the one rule in scripts/ci/ci-base.mjs read from main
+          # (the candidate copy only while main has none: the change that adds it). Later steps read CI_BASE_SHA from GITHUB_ENV.
+          node --input-type=module -e "
+            const { execFileSync } = await import('node:child_process');
+            const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
+            const onMain = git('ls-tree', '--name-only', 'origin/main', 'scripts/ci/ci-base.mjs').trim() !== '';
+            if (!onMain) console.log('::warning title=CI base::main has no scripts/ci/ci-base.mjs yet; the candidate copy resolves the base');
+            const source = onMain ? git('show', 'origin/main:scripts/ci/ci-base.mjs') : (await import('node:fs')).readFileSync('scripts/ci/ci-base.mjs', 'utf8');
+            const { writeCiBase } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+            process.exitCode = await writeCiBase();"
+      - name: Export the trusted base (selection and commands)
+        shell: bash
+        env:
+          TRUSTED_REF: ${{ steps.train-base.outputs.sha || github.event.pull_request.base.sha || (github.event_name == 'workflow_dispatch' && github.event.repository.default_branch) || github.sha }}
+          GIT_NO_LAZY_FETCH: "1"
+          GIT_NO_REPLACE_OBJECTS: "1"
+        run: |
+          set -euo pipefail
+          cd -P -- "$GITHUB_WORKSPACE"
+          ref="$TRUSTED_REF"
+          [[ "$ref" =~ ^[0-9a-fA-F]{40}$ ]] || ref="refs/remotes/origin/$ref"
+          if ! base="$(git -C candidate rev-parse --verify --quiet --end-of-options "${ref}^{commit}")"; then
+            echo "::error title=Trusted base::trusted baseline commit is missing from the candidate checkout ($TRUSTED_REF)"
+            exit 1
+          fi
+          rm -rf -- trusted
+          mkdir -- trusted
+          git -C candidate archive "$base" -- scripts/ci config .github | tar -xf - -C trusted
+      - name: Configure job temporary storage
+        uses: ./trusted/.github/actions/ci-temporary-storage
+      # Task 5f2ab233: on a hosted machine (place chose it) the selection's entry refuses any Git but the declared one, so
+      # this job prepares it, the same step in every suite job (hosted-runner-steps.test.mjs); a node runner has it already.
+      - &prepare-linux-git
+        name: Prepare declared Git
+        if: runner.environment == 'github-hosted'
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          trap 'echo "::error title=工具准备失败::Git 准备步骤在第 $LINENO 行失败"' ERR
+          policy=trusted/config/ci-toolchain.json
+          # On the PR introducing the declaration the trusted base does not have it yet.
+          if [[ ! -e "$policy" ]]; then policy=candidate/config/ci-toolchain.json; fi
+          version=$(node -e 'const git = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).linux?.git;
+            if (typeof git !== "string" || !/^\d+\.\d+\.\d+$/.test(git)) throw new Error("invalid Git version");
+            console.log(git)' "$policy")
+
+          # The Git package config/ci-toolchain.json pins by SHA-256 (scripts/ci/pinned-deb.mjs, task ae9796a9),
+          # extracted in the job directory without changing system Git.
+          fetch=trusted/scripts/ci/pinned-deb.mjs
+          # On the PR introducing the pin the trusted base does not have it yet.
+          if [[ ! -e "$fetch" ]]; then fetch=candidate/scripts/ci/pinned-deb.mjs; fi
+          tool=$(mktemp -d "$RUNNER_TEMP/clued-ci-git.XXXXXX")
+          node "$fetch" git "$tool/git.deb"
+          cd "$tool"
+          mkdir -p bin
+          dpkg-deb --extract git.deb package
+          # Keep helpers and templates with the binary even when a suite filters its environment.
+          cat >bin/git <<'EOF'
+          #!/bin/sh
+          package=$(CDPATH= cd -- "$(dirname -- "$0")/../package" && pwd) || exit 1
+          export GIT_EXEC_PATH="$package/usr/lib/git-core"
+          export GIT_TEMPLATE_DIR="$package/usr/share/git-core/templates"
+          exec "$package/usr/bin/git" "$@"
+          EOF
+          chmod +x bin/git
+          actual=$(bin/git --version)
+          [[ "$actual" == "git version $version" ]]
+          echo "$actual"
+          printf '%s\n' "$tool/bin" >> "$GITHUB_PATH"
+      - name: Select suites
+        id: select
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          selector=trusted/scripts/ci/ci-required-selection.mjs
+          if [ ! -f "$selector" ]; then
+            echo "::error::Trusted selector is missing: $selector"
+            exit 1
+          fi
+          echo "selector=$selector" >> "$GITHUB_OUTPUT"
+          node "$selector" --check clued-cloud-tests
+      # The runner's persistent ~/.npm serves the lockfile (on a hosted machine setup-node's cache: npm fills it, K8).
+      - name: Install from lockfile
+        if: steps.select.outputs.run_clued_cloud == 'true'
+        working-directory: candidate/apps/clued-cloud
+        env:
+          npm_config_logs_dir: ${{ runner.temp }}/clued-npm-debug-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+        run: |
+          timeout --signal=TERM --kill-after=15s 8m npm ci --ignore-scripts --cache "$HOME/.npm" --prefer-offline --fetch-retries=2 --fetch-timeout=30000
+          timeout --signal=TERM --kill-after=15s 2m npm rebuild @embedded-postgres/linux-x64
+      - name: Lint, ledger, typecheck, build and unit tests
+        id: test_verdict
+        if: steps.select.outputs.run_clued_cloud == 'true'
+        env:
+          CLUED_TRAIN_TERMINAL_EXIT: "1"
+          SELECTOR: ${{ steps.select.outputs.selector }}
+          GITHUB_TOKEN: ${{ github.token }}
+          # Clued Task fe8a2cbf: the test marker, set here as well, because the trusted base selector may predate it.
+          CLUED_UNDER_TEST: "1"
+          CLUED_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}
+        run: |
+          status=0
+          node "$SELECTOR" --run-selected clued-cloud-tests --root candidate --shard ${{ matrix.shard }}/${{ strategy.job-total }} || status=$?
+          terminal=false
+          if [ "$status" -eq 86 ]; then terminal=true; fi
+          echo "terminal=$terminal" >> "$GITHUB_OUTPUT"
+          echo "terminal_${{ matrix.shard }}=$terminal" >> "$GITHUB_OUTPUT"
+          exit "$status"
+      - name: Confirm merge train test failure
+        if: >-
+          ${{ failure() && steps.test_verdict.outputs.terminal == 'true' &&
+              github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
+        run: echo "Trusted selector confirmed a terminal test failure"
+      - name: Keep the flaky record
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: clued-flaky-record-${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/clued-flaky-record
+          if-no-files-found: ignore
+          retention-days: 7
+
+  ci-suites:
+    name: ${{ format('ci-suites-shard-{0}', matrix.shard) }}
+    needs: place
+    if: needs.place.outputs.run == 'true'
+    runs-on: ${{ fromJSON(needs.place.outputs.linux) }}
+    timeout-minutes: 45
+    # place 的答案是托管机型（JSON 字符串）就分 6 片；是节点标签组（JSON 数组，以 [ 开头）就 1 片（--shard 1/1 即整套）。
+    # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上取 GitHub 的默认值（一片红，同一矩阵其余分片取消），失败组的汇总作业
+    # 随即出结论；两条暂存引用（staging、staging-hosted）同一规则；main 推送不 fail-fast，保留完整报告。
+    strategy:
+      fail-fast: ${{ (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
+      matrix:
+        shard: ${{ fromJSON(startsWith(needs.place.outputs.linux, '[') && '[1]' || '[1,2,3,4,5,6]') }}
+    outputs:
+      terminal_1: ${{ steps.test_verdict.outputs.terminal_1 }}
+      terminal_2: ${{ steps.test_verdict.outputs.terminal_2 }}
+      terminal_3: ${{ steps.test_verdict.outputs.terminal_3 }}
+      terminal_4: ${{ steps.test_verdict.outputs.terminal_4 }}
+      terminal_5: ${{ steps.test_verdict.outputs.terminal_5 }}
+      terminal_6: ${{ steps.test_verdict.outputs.terminal_6 }}
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check out the candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          path: candidate
+      # K8: on a hosted machine (place answered a machine type, not a node label group) the ~/.npm that npm ci and ci-deps.mjs read
+      # starts empty, so the Actions cache keyed by the lockfile fills it; a node keeps its own persistent store, never restored over.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.19.0
+          cache: ${{ !startsWith(needs.place.outputs.linux, '[') && 'npm' || '' }}
+          cache-dependency-path: candidate/apps/clued-cloud/package-lock.json
+      - name: Resolve push baseline before loading trusted commands
+        id: train-base
+        working-directory: candidate
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        shell: bash
+        run: |
+          set -euo pipefail
+          # CI_BASE_SHA and the staging trusted ref, for every event, from the one rule in scripts/ci/ci-base.mjs read from main
+          # (the candidate copy only while main has none: the change that adds it). Later steps read CI_BASE_SHA from GITHUB_ENV.
+          node --input-type=module -e "
+            const { execFileSync } = await import('node:child_process');
+            const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
+            const onMain = git('ls-tree', '--name-only', 'origin/main', 'scripts/ci/ci-base.mjs').trim() !== '';
+            if (!onMain) console.log('::warning title=CI base::main has no scripts/ci/ci-base.mjs yet; the candidate copy resolves the base');
+            const source = onMain ? git('show', 'origin/main:scripts/ci/ci-base.mjs') : (await import('node:fs')).readFileSync('scripts/ci/ci-base.mjs', 'utf8');
+            const { writeCiBase } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+            process.exitCode = await writeCiBase();"
+      - name: Export the trusted base (selection and commands)
+        shell: bash
+        env:
+          TRUSTED_REF: ${{ steps.train-base.outputs.sha || github.event.pull_request.base.sha || (github.event_name == 'workflow_dispatch' && github.event.repository.default_branch) || github.sha }}
+          GIT_NO_LAZY_FETCH: "1"
+          GIT_NO_REPLACE_OBJECTS: "1"
+        run: |
+          set -euo pipefail
+          cd -P -- "$GITHUB_WORKSPACE"
+          ref="$TRUSTED_REF"
+          [[ "$ref" =~ ^[0-9a-fA-F]{40}$ ]] || ref="refs/remotes/origin/$ref"
+          if ! base="$(git -C candidate rev-parse --verify --quiet --end-of-options "${ref}^{commit}")"; then
+            echo "::error title=Trusted base::trusted baseline commit is missing from the candidate checkout ($TRUSTED_REF)"
+            exit 1
+          fi
+          rm -rf -- trusted
+          mkdir -- trusted
+          git -C candidate archive "$base" -- scripts/ci config .github | tar -xf - -C trusted
+      - name: Configure job temporary storage
+        uses: ./trusted/.github/actions/ci-temporary-storage
+      - *prepare-linux-git
+      - name: Select suites
+        id: select
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          selector=trusted/scripts/ci/ci-required-selection.mjs
+          if [ ! -f "$selector" ]; then
+            echo "::error::Trusted selector is missing: $selector"
+            exit 1
+          fi
+          echo "selector=$selector" >> "$GITHUB_OUTPUT"
+          node "$selector" --check ci-suites --root candidate
+      # Clued Task 10399304: the applications whose dependencies the selected suites need (SUITE_APP_DEPENDENCIES in the
+      # selection, written as app_deps), installed offline from the runner's store by the trusted ci-deps.mjs. The marker
+      # tells those suites a missing dependency is a failure, not a skip. A base selection without app_deps installs nothing.
+      # The step runs every time (the execution proof requires each registered step to succeed) and decides from app_deps.
+      - name: Install the application dependencies the selected suites need
+        env:
+          APP_DEPS: ${{ steps.select.outputs.app_deps }}
+        run: |
+          apps=$(node -e 'for (const a of JSON.parse(process.env.APP_DEPS || "[]")) console.log(a)')
+          if [ -z "$apps" ]; then
+            echo "No selected suite needs application dependencies; nothing installed."
+            exit 0
+          fi
+          for app in $apps; do
+            node trusted/scripts/ci/ci-deps.mjs install "candidate/$app"
+          done
+          echo "CLUED_CI_APP_DEPS=1" >> "$GITHUB_ENV"
+      - name: Run the selected suites
+        id: test_verdict
+        env:
+          CLUED_TRAIN_TERMINAL_EXIT: "1"
+          SELECTOR: ${{ steps.select.outputs.selector }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PYTHONDONTWRITEBYTECODE: "1"
+          # Clued Task fe8a2cbf: the test marker, set here as well, because the trusted base selector may predate it.
+          CLUED_UNDER_TEST: "1"
+          CLUED_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}
+        run: |
+          status=0
+          node "$SELECTOR" --run-selected ci-suites --root candidate --shard ${{ matrix.shard }}/${{ strategy.job-total }} || status=$?
+          terminal=false
+          if [ "$status" -eq 86 ]; then terminal=true; fi
+          echo "terminal=$terminal" >> "$GITHUB_OUTPUT"
+          echo "terminal_${{ matrix.shard }}=$terminal" >> "$GITHUB_OUTPUT"
+          exit "$status"
+      - name: Confirm merge train test failure
+        if: >-
+          ${{ failure() && steps.test_verdict.outputs.terminal == 'true' &&
+              github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
+        run: echo "Trusted selector confirmed a terminal test failure"
+      - name: Keep the flaky record
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: clued-flaky-record-${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/clued-flaky-record
+          if-no-files-found: ignore
+          retention-days: 7
+
+  migration-verify:
+    name: ${{ format('migration-verify-shard-{0}', matrix.shard) }}
+    needs: place
+    if: needs.place.outputs.run == 'true'
+    runs-on: ${{ fromJSON(needs.place.outputs.linux) }}
+    timeout-minutes: 30
+    # place 的答案是托管机型（JSON 字符串）就分 7 片；是节点标签组（JSON 数组，以 [ 开头）就 1 片（--shard 1/1 即整套）。
+    # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上取 GitHub 的默认值（一片红，同一矩阵其余分片取消），失败组的汇总作业
+    # 随即出结论；两条暂存引用（staging、staging-hosted）同一规则；main 推送不 fail-fast，保留完整报告。
+    strategy:
+      fail-fast: ${{ (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
+      matrix:
+        shard: ${{ fromJSON(startsWith(needs.place.outputs.linux, '[') && '[1]' || '[1,2,3,4,5,6,7]') }}
+    outputs:
+      terminal_1: ${{ steps.test_verdict.outputs.terminal_1 }}
+      terminal_2: ${{ steps.test_verdict.outputs.terminal_2 }}
+      terminal_3: ${{ steps.test_verdict.outputs.terminal_3 }}
+      terminal_4: ${{ steps.test_verdict.outputs.terminal_4 }}
+      terminal_5: ${{ steps.test_verdict.outputs.terminal_5 }}
+      terminal_6: ${{ steps.test_verdict.outputs.terminal_6 }}
+      terminal_7: ${{ steps.test_verdict.outputs.terminal_7 }}
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check out the candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          path: candidate
+      # K8: on a hosted machine (place answered a machine type, not a node label group) the ~/.npm that npm ci and ci-deps.mjs read
+      # starts empty, so the Actions cache keyed by the lockfile fills it; a node keeps its own persistent store, never restored over.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.19.0
+          cache: ${{ !startsWith(needs.place.outputs.linux, '[') && 'npm' || '' }}
+          cache-dependency-path: candidate/apps/clued-cloud/package-lock.json
+      - name: Resolve push baseline before loading trusted commands
+        id: train-base
+        working-directory: candidate
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        shell: bash
+        run: |
+          set -euo pipefail
+          # CI_BASE_SHA and the staging trusted ref, for every event, from the one rule in scripts/ci/ci-base.mjs read from main
+          # (the candidate copy only while main has none: the change that adds it). Later steps read CI_BASE_SHA from GITHUB_ENV.
+          node --input-type=module -e "
+            const { execFileSync } = await import('node:child_process');
+            const git = (...args) => execFileSync('git', args, { encoding: 'utf8' });
+            const onMain = git('ls-tree', '--name-only', 'origin/main', 'scripts/ci/ci-base.mjs').trim() !== '';
+            if (!onMain) console.log('::warning title=CI base::main has no scripts/ci/ci-base.mjs yet; the candidate copy resolves the base');
+            const source = onMain ? git('show', 'origin/main:scripts/ci/ci-base.mjs') : (await import('node:fs')).readFileSync('scripts/ci/ci-base.mjs', 'utf8');
+            const { writeCiBase } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+            process.exitCode = await writeCiBase();"
+      - name: Export the trusted base (selection and commands)
+        shell: bash
+        env:
+          TRUSTED_REF: ${{ steps.train-base.outputs.sha || github.event.pull_request.base.sha || (github.event_name == 'workflow_dispatch' && github.event.repository.default_branch) || github.sha }}
+          GIT_NO_LAZY_FETCH: "1"
+          GIT_NO_REPLACE_OBJECTS: "1"
+        run: |
+          set -euo pipefail
+          cd -P -- "$GITHUB_WORKSPACE"
+          ref="$TRUSTED_REF"
+          [[ "$ref" =~ ^[0-9a-fA-F]{40}$ ]] || ref="refs/remotes/origin/$ref"
+          if ! base="$(git -C candidate rev-parse --verify --quiet --end-of-options "${ref}^{commit}")"; then
+            echo "::error title=Trusted base::trusted baseline commit is missing from the candidate checkout ($TRUSTED_REF)"
+            exit 1
+          fi
+          rm -rf -- trusted
+          mkdir -- trusted
+          git -C candidate archive "$base" -- scripts/ci config .github | tar -xf - -C trusted
+      - name: Configure job temporary storage
+        uses: ./trusted/.github/actions/ci-temporary-storage
+      - *prepare-linux-git
+      - name: Select suites
+        id: select
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          selector=trusted/scripts/ci/ci-required-selection.mjs
+          if [ ! -f "$selector" ]; then
+            echo "::error::Trusted selector is missing: $selector"
+            exit 1
+          fi
+          echo "selector=$selector" >> "$GITHUB_OUTPUT"
+          node "$selector" --check migration-verify
+      # The runner's persistent ~/.npm serves the lockfile (on a hosted machine setup-node's cache: npm fills it, K8).
+      # Install scripts stay off except the embedded PostgreSQL binary
+      # package's own, which links its bundled libraries.
+      - name: Install from lockfile
+        if: steps.select.outputs.run_production_schema == 'true'
+        working-directory: candidate/apps/clued-cloud
+        env:
+          npm_config_logs_dir: ${{ runner.temp }}/clued-npm-debug-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
+        run: |
+          timeout --signal=TERM --kill-after=15s 8m npm ci --ignore-scripts --cache "$HOME/.npm" --prefer-offline --fetch-retries=2 --fetch-timeout=30000
+          timeout --signal=TERM --kill-after=15s 2m npm rebuild @embedded-postgres/linux-x64
+      - name: Verify migrations on the production schema
+        id: test_verdict
+        if: steps.select.outputs.run_production_schema == 'true'
+        env:
+          CLUED_TRAIN_TERMINAL_EXIT: "1"
+          SELECTOR: ${{ steps.select.outputs.selector }}
+          GITHUB_TOKEN: ${{ github.token }}
+          # Clued Task fe8a2cbf: the test marker, set here as well, because the trusted base selector may predate it.
+          CLUED_UNDER_TEST: "1"
+          CLUED_SHARD_SECONDS_JSON: ${{ needs.place.outputs.shard_seconds }}
+        run: |
+          status=0
+          node "$SELECTOR" --run-selected migration-verify --root candidate --shard ${{ matrix.shard }}/${{ strategy.job-total }} || status=$?
+          if [ -f "$RUNNER_TEMP/production-schema-report.json" ]; then
+            node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));
+              const lines=["### migration-verify: "+r.status,"",...r.errors.map(e=>"- error: `"+e+"`"),
+                "- pending migrations: "+((r.pending||[]).join(", ")||"none"),
+                "- repository-only columns and functions (tests see them, production does not): "+((r.repository_only||[]).length)];
+              require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n")+"\n");' "$RUNNER_TEMP/production-schema-report.json"
+          fi
+          terminal=false
+          if [ "$status" -eq 86 ]; then terminal=true; fi
+          echo "terminal=$terminal" >> "$GITHUB_OUTPUT"
+          echo "terminal_${{ matrix.shard }}=$terminal" >> "$GITHUB_OUTPUT"
+          exit "$status"
+      - name: Confirm merge train test failure
+        if: >-
+          ${{ failure() && steps.test_verdict.outputs.terminal == 'true' &&
+              github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
+        run: echo "Trusted selector confirmed a terminal test failure"
+      - name: Not affected
+        if: steps.select.outputs.run_production_schema != 'true'
+        run: echo "No migration, ledger, snapshot or drift-check file changed; nothing to verify." >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the flaky record
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: clued-flaky-record-${{ github.job }}-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/clued-flaky-record
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The required check clued-cloud-tests: green only when every shard succeeded. A terminal failure in any shard is the
+  # check's terminal failure: this job repeats the confirm step and the annotation, because train landing reads them from
+  # the check run that carries the required name.
+  clued-cloud-tests-verdict:
+    name: ${{ (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true') && 'clued-cloud-tests' || 'clued-cloud-tests-skipped' }}
+    needs: [place, clued-cloud-tests]
+    if: always() && (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true')
+    runs-on: ${{ fromJSON(needs.place.outputs.linux) }}
+    timeout-minutes: 5
+    # actions: write 只为最后一步派发列车的一拍；这个作业不检出、不跑候选代码（分片作业跑候选代码，没有这个权限）。
+    permissions:
+      actions: write
+    steps:
+      - name: Every shard succeeded
+        id: test_verdict
+        env:
+          RESULT: ${{ needs.clued-cloud-tests.result }}
+          REUSE: ${{ needs.place.outputs.reuse }}
+          REUSE_SOURCE: ${{ needs.place.outputs.reuse_source }}
+          TERMINAL: ${{ contains(needs.clued-cloud-tests.outputs.*, 'true') }}
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          echo "clued-cloud-tests shards: $RESULT; terminal: $TERMINAL"
+          if [ "$RESULT" = success ]; then exit 0; fi
+          # K9: place found a staging run of this very tree (run id/attempt in REUSE_SOURCE) that passed this check; the shards were skipped.
+          if [ "$REUSE" = true ] && [ "$RESULT" = skipped ]; then
+            echo "clued-cloud-tests: reused the result of run ${REUSE_SOURCE%/*}, attempt ${REUSE_SOURCE##*/}, same tree"
+            echo "clued-cloud-tests reused the same tree's result: run ${REUSE_SOURCE%/*}, attempt ${REUSE_SOURCE##*/}" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "terminal=$TERMINAL" >> "$GITHUB_OUTPUT"
+          if [ "$TERMINAL" = true ] && [ "$GITHUB_EVENT_NAME" = push ] && { [ "$GITHUB_REF" = refs/heads/clued-train/staging ] || [ "$GITHUB_REF" = refs/heads/clued-train/staging-hosted ]; }; then
+            echo "::error title=Merge train test failure::clued-cloud-tests $GITHUB_SHA"
+          fi
+          exit 1
+      - name: Confirm merge train test failure
+        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: echo "A shard's trusted selector confirmed a terminal test failure"
+      # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上的终结红叫醒一拍列车，不等整条运行结束。拍的代码只从 main 来；
+      # 出错只是不叫醒（运行结束事件与十分钟定时拍兜底），不改这个检查的结论。
+      - name: Wake the merge train
+        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          curl --fail --silent --show-error --request POST \
+            --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+            --header "X-GitHub-Api-Version: 2022-11-28" --data '{"ref":"main"}' \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/clued-train-hosted.yml/dispatches"
+
+  # The required check ci-suites: green only when every shard succeeded. A terminal failure in any shard is the
+  # check's terminal failure: this job repeats the confirm step and the annotation, because train landing reads them from
+  # the check run that carries the required name.
+  ci-suites-verdict:
+    name: ${{ (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true') && 'ci-suites' || 'ci-suites-skipped' }}
+    needs: [place, ci-suites]
+    if: always() && (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true')
+    runs-on: ${{ fromJSON(needs.place.outputs.linux) }}
+    timeout-minutes: 5
+    # actions: write 只为最后一步派发列车的一拍；这个作业不检出、不跑候选代码（分片作业跑候选代码，没有这个权限）。
+    permissions:
+      actions: write
+    steps:
+      - name: Every shard succeeded
+        id: test_verdict
+        env:
+          RESULT: ${{ needs.ci-suites.result }}
+          REUSE: ${{ needs.place.outputs.reuse }}
+          REUSE_SOURCE: ${{ needs.place.outputs.reuse_source }}
+          TERMINAL: ${{ contains(needs.ci-suites.outputs.*, 'true') }}
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          echo "ci-suites shards: $RESULT; terminal: $TERMINAL"
+          if [ "$RESULT" = success ]; then exit 0; fi
+          # K9: place found a staging run of this very tree (run id/attempt in REUSE_SOURCE) that passed this check; the shards were skipped.
+          if [ "$REUSE" = true ] && [ "$RESULT" = skipped ]; then
+            echo "ci-suites: reused the result of run ${REUSE_SOURCE%/*}, attempt ${REUSE_SOURCE##*/}, same tree"
+            echo "ci-suites reused the same tree's result: run ${REUSE_SOURCE%/*}, attempt ${REUSE_SOURCE##*/}" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "terminal=$TERMINAL" >> "$GITHUB_OUTPUT"
+          if [ "$TERMINAL" = true ] && [ "$GITHUB_EVENT_NAME" = push ] && { [ "$GITHUB_REF" = refs/heads/clued-train/staging ] || [ "$GITHUB_REF" = refs/heads/clued-train/staging-hosted ]; }; then
+            echo "::error title=Merge train test failure::ci-suites $GITHUB_SHA"
+          fi
+          exit 1
+      - name: Confirm merge train test failure
+        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: echo "A shard's trusted selector confirmed a terminal test failure"
+      # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上的终结红叫醒一拍列车，不等整条运行结束。拍的代码只从 main 来；
+      # 出错只是不叫醒（运行结束事件与十分钟定时拍兜底），不改这个检查的结论。
+      - name: Wake the merge train
+        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          curl --fail --silent --show-error --request POST \
+            --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+            --header "X-GitHub-Api-Version: 2022-11-28" --data '{"ref":"main"}' \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/clued-train-hosted.yml/dispatches"
+
+  # The required check migration-verify: green only when every shard succeeded. A terminal failure in any shard is the
+  # check's terminal failure: this job repeats the confirm step and the annotation, because train landing reads them from
+  # the check run that carries the required name.
+  migration-verify-verdict:
+    name: ${{ (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true') && 'migration-verify' || 'migration-verify-skipped' }}
+    needs: [place, migration-verify]
+    if: always() && (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true')
+    runs-on: ${{ fromJSON(needs.place.outputs.linux) }}
+    timeout-minutes: 5
+    # actions: write 只为最后一步派发列车的一拍；这个作业不检出、不跑候选代码（分片作业跑候选代码，没有这个权限）。
+    permissions:
+      actions: write
+    steps:
+      - name: Every shard succeeded
+        id: test_verdict
+        env:
+          RESULT: ${{ needs.migration-verify.result }}
+          REUSE: ${{ needs.place.outputs.reuse }}
+          REUSE_SOURCE: ${{ needs.place.outputs.reuse_source }}
+          TERMINAL: ${{ contains(needs.migration-verify.outputs.*, 'true') }}
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          echo "migration-verify shards: $RESULT; terminal: $TERMINAL"
+          if [ "$RESULT" = success ]; then exit 0; fi
+          # K9: place found a staging run of this very tree (run id/attempt in REUSE_SOURCE) that passed this check; the shards were skipped.
+          if [ "$REUSE" = true ] && [ "$RESULT" = skipped ]; then
+            echo "migration-verify: reused the result of run ${REUSE_SOURCE%/*}, attempt ${REUSE_SOURCE##*/}, same tree"
+            echo "migration-verify reused the same tree's result: run ${REUSE_SOURCE%/*}, attempt ${REUSE_SOURCE##*/}" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "terminal=$TERMINAL" >> "$GITHUB_OUTPUT"
+          if [ "$TERMINAL" = true ] && [ "$GITHUB_EVENT_NAME" = push ] && { [ "$GITHUB_REF" = refs/heads/clued-train/staging ] || [ "$GITHUB_REF" = refs/heads/clued-train/staging-hosted ]; }; then
+            echo "::error title=Merge train test failure::migration-verify $GITHUB_SHA"
+          fi
+          exit 1
+      - name: Confirm merge train test failure
+        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: echo "A shard's trusted selector confirmed a terminal test failure"
+      # F2（PLAN-train-fail-fast-20261203 第 3 节）：暂存批上的终结红叫醒一拍列车，不等整条运行结束。拍的代码只从 main 来；
+      # 出错只是不叫醒（运行结束事件与十分钟定时拍兜底），不改这个检查的结论。
+      - name: Wake the merge train
+        if: ${{ failure() && steps.test_verdict.outputs.terminal == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/clued-train/staging' || github.ref == 'refs/heads/clued-train/staging-hosted') }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          curl --fail --silent --show-error --request POST \
+            --header "Authorization: Bearer $GH_TOKEN" --header "Accept: application/vnd.github+json" \
+            --header "X-GitHub-Api-Version: 2022-11-28" --data '{"ref":"main"}' \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/clued-train-hosted.yml/dispatches"

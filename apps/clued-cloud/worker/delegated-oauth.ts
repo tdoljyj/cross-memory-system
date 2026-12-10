@@ -1,11 +1,13 @@
-/** OAuth protocol is delegated to the maintained provider; Clued retains live grants. */
+/** OAuth protocol is delegated to the maintained provider; BeamingFace retains live grants. */
 import { OAuthProvider, OAuthError, GrantType, type AuthRequest, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { handleContinuityRequest, publicToolPolicies, type ContinuityEnv } from './continuity';
+import { databaseGatewayToken } from './database-gateway';
 import { isStorageAgentTool } from './storage-agent-tools';
 import { storageReadTool, storageContentTool } from './storage-read-agent';
 import { storageConnectionsTool } from './storage-connections';
 import { OWNER_REQUEST_TOOL } from './owner-requests';
 import { permissionDenial, permissionDenialResult } from './permission-guidance';
+import { mcpProfileEmailSnapshot, mcpProfileTool, type McpProfile } from './mcp-profile';
 
 const SCOPES = ['context:read', 'context:write', 'audit:read'];
 const PENDING_TTL = 600;
@@ -16,15 +18,23 @@ export interface DelegatedOAuthEnv extends ContinuityEnv {
   CLUED_OAUTH_ORIGIN?: string;
   CLUED_AUTHORIZATION_ISSUER_TOKEN?: string;
   OAUTH_KV?: KVNamespace;
+  KOOYUMI_OAUTH_ORIGIN?: string;
+  KOOYUMI_AUTHORIZATION_ISSUER_TOKEN?: string;
+  KOOYUMI_OAUTH_KV?: KVNamespace;
   OAUTH_PROVIDER?: OAuthHelpers;
 }
 // narrowed: false only on an access token whose scopes are the whole grant's
 // (no refresh downscoping); absent on tokens issued before it existed.
-interface AuthProps { userId: string; bindingId: string; bindingToken: string; scopes: string[]; expiresAt: string; narrowed?: boolean }
+interface AuthProps {
+  userId: string; bindingId: string; bindingToken: string; scopes: string[]; expiresAt: string; narrowed?: boolean;
+  // Optional for old tokens; new approvals may carry a verified display snapshot.
+  // Refresh preserves it. Email changes are reflected only by a new authorization.
+  profileSnapshot?: Pick<McpProfile, 'id' | 'email'>;
+}
 interface Pending { auth: AuthRequest; clientName: string; cookieHash: string; createdAt: number }
 type Json = Record<string, unknown>;
 class AuthorizationFailure extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
+  constructor(readonly status: number, message: string, readonly code?: string) { super(message); }
 }
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
 export const delegatedOAuthEnabled = (env: DelegatedOAuthEnv) => env.CLUED_DELEGATED_OAUTH_V12 === 'true';
@@ -40,7 +50,7 @@ function originOf(env: DelegatedOAuthEnv) {
 }
 function userToken(request: Request) {
   const token = request.headers.get('Authorization')?.match(/^Bearer (\S+)$/)?.[1];
-  if (!token) throw new AuthorizationFailure(401, '请先登录 Clued。');
+  if (!token) throw new AuthorizationFailure(401, '请先登录 BeamingFace。');
   return token;
 }
 function transient(status: number) { return status === 429 || status >= 500; }
@@ -67,6 +77,12 @@ async function rpc(env: DelegatedOAuthEnv, token: string, name: string, body: Js
   });
   if (!response.ok) {
     if (transient(response.status)) throw new AuthorizationFailure(503, '服务暂不可用，请稍后重试；现有授权没有因此失效。');
+    if (response.status === 400 && name === 'clued_authorization_manage_v12' && (body.p_input as Json | undefined)?.op === 'reduce') {
+      const problem = await response.json().catch(() => null) as { code?: unknown; message?: unknown } | null;
+      if (problem?.code === '22023' && problem.message === 'authorization_empty_projection_requires_binding_revoke') {
+        throw new AuthorizationFailure(400, '本次修改未保存。要取消此连接的全部权限，请使用“撤销此连接”。', 'authorization_empty_projection_requires_binding_revoke');
+      }
+    }
     // Provider/database diagnostics can contain internal SQL, identifiers or credentials.
     throw new AuthorizationFailure(response.status === 401 ? 401 : response.status === 409 ? 409 : 403,
       response.status === 409 ? '授权请求已处理或版本发生变化，请重新连接。' : '当前账户或授权请求不能执行此操作。');
@@ -74,13 +90,19 @@ async function rpc(env: DelegatedOAuthEnv, token: string, name: string, body: Js
   return await response.json() as Json;
 }
 async function bindingRpc(env: DelegatedOAuthEnv, name: string, bindingToken: string): Promise<Json> {
+  const gatewayToken = databaseGatewayToken(env);
+  if (!gatewayToken) throw new AuthorizationFailure(503, '授权服务暂不可用，请稍后重试。');
   const response = await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/${name}`, {
-    method: 'POST', headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY!, 'Content-Type': 'application/json' },
+    method: 'POST', headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY!, Authorization: `Bearer ${gatewayToken}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ p_token_hash: await hash(bindingToken) }), signal: AbortSignal.timeout(15000),
   });
   if (!response.ok) {
-    if (transient(response.status)) throw new OAuthError('temporarily_unavailable', { description: 'Clued authorization service is temporarily unavailable.', statusCode: 503 });
-    throw new OAuthError('invalid_grant', { description: 'Clued authorization is revoked or unavailable to this connection.' });
+    if (transient(response.status)) throw new OAuthError('temporarily_unavailable', { description: 'BeamingFace authorization service is temporarily unavailable.', statusCode: 503 });
+    const problem = await response.json().catch(() => null) as { code?: unknown } | null;
+    if (response.status === 401 && typeof problem?.code === 'string' && /^PGRST30[123]$/.test(problem.code)) {
+      throw new OAuthError('temporarily_unavailable', { description: 'BeamingFace authorization service is temporarily unavailable.', statusCode: 503 });
+    }
+    throw new OAuthError('invalid_grant', { description: 'BeamingFace authorization is revoked or unavailable to this connection.' });
   }
   return await response.json() as Json;
 }
@@ -91,9 +113,9 @@ async function bindingRpc(env: DelegatedOAuthEnv, name: string, bindingToken: st
 // the flag existed, never exceeds its own scopes.
 async function checkBinding(env: DelegatedOAuthEnv, props: AuthProps): Promise<readonly string[]> {
   const expiry = Date.parse(props?.expiresAt);
-  if (!props || !/^clued_bnd_[a-f0-9]{64}$/.test(props.bindingToken) || !Array.isArray(props.scopes) || !Number.isFinite(expiry) || expiry <= Date.now()) throw new OAuthError('invalid_grant', { description: 'Clued authorization is expired or revoked.' });
+  if (!props || !/^clued_bnd_[a-f0-9]{64}$/.test(props.bindingToken) || !Array.isArray(props.scopes) || !Number.isFinite(expiry) || expiry <= Date.now()) throw new OAuthError('invalid_grant', { description: 'BeamingFace authorization is expired or revoked.' });
   const status = await bindingRpc(env, 'clued_authorization_status_v12', props.bindingToken);
-  if (status.active !== true || status.binding_id !== props.bindingId) throw new OAuthError('invalid_grant', { description: 'Clued authorization is expired or revoked.' });
+  if (status.active !== true || status.binding_id !== props.bindingId) throw new OAuthError('invalid_grant', { description: 'BeamingFace authorization is expired or revoked.' });
   const live = status.scopes;
   if (!Array.isArray(live) || !live.every(scope => typeof scope === 'string')) return props.scopes;
   return props.narrowed === false ? live as string[] : props.scopes.filter(scope => live.includes(scope));
@@ -136,8 +158,10 @@ function terminalRedirect(auth: AuthRequest, error: string) {
   return url.href;
 }
 async function revokeIssuedBinding(env: DelegatedOAuthEnv, bindingId: string) {
+  const gatewayToken = databaseGatewayToken(env);
+  if (!gatewayToken) throw new AuthorizationFailure(503, '撤销尚未确认，请稍后重试。');
   const response = await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/clued_authorization_revoke_issuer_v12`, {
-    method: 'POST', headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY!, 'Content-Type': 'application/json' },
+    method: 'POST', headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY!, Authorization: `Bearer ${gatewayToken}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ p_issuer_hash: await hash(env.CLUED_AUTHORIZATION_ISSUER_TOKEN!), p_binding_id: bindingId }),
     signal: AbortSignal.timeout(15000),
   });
@@ -184,7 +208,7 @@ async function consentRoute(request: Request, env: DelegatedOAuthEnv): Promise<R
       const raw = await request.text();
       if (raw.length > 65536) return json({ error: '请求过大。' }, 413);
       input = JSON.parse(raw) as Json;
-      if (!(projects ? ['invite_inspect', 'invite_create', 'invite_accept', 'invite_revoke', 'member_reduce', 'member_revoke'] : ['revoke', 'reduce']).includes(String(input.op))) return json({ error: 'operation_not_allowed' }, 400);
+      if (!(projects ? ['invite_inspect', 'invite_create', 'invite_accept', 'invite_revoke', 'member_reduce', 'member_revoke'] : ['revoke', 'reduce', 'limit_confirmation_issue', 'limit_confirm']).includes(String(input.op))) return json({ error: 'operation_not_allowed' }, 400);
     }
     return json(await rpc(env, token, projects ? 'clued_project_access_v13' : 'clued_authorization_manage_v12', { p_input: input }));
   }
@@ -236,10 +260,12 @@ async function consentRoute(request: Request, env: DelegatedOAuthEnv): Promise<R
   // The provider encrypts props. Neither the human identity token nor this internal
   // binding secret is included in the browser response or sent to the MCP client.
   try {
+    const profileSnapshot = mcpProfileEmailSnapshot(user);
     const result = await env.OAUTH_PROVIDER!.completeAuthorization({
       request: pending.auth, userId: user.id, metadata: { bindingId: approved.binding_id, clientName: pending.clientName },
       scope: approved.granted_scopes as string[], revokeExistingGrants: false,
-      props: { userId: user.id, bindingId: approved.binding_id, bindingToken, scopes: approved.granted_scopes, expiresAt } satisfies AuthProps,
+      props: { userId: user.id, bindingId: approved.binding_id, bindingToken, scopes: approved.granted_scopes, expiresAt,
+        ...(profileSnapshot.email ? { profileSnapshot } : {}) } satisfies AuthProps,
     });
     await env.OAUTH_KV!.delete(`clued:pending:${id}`);
     return json({ redirect_url: result.redirectTo });
@@ -251,6 +277,8 @@ async function consentRoute(request: Request, env: DelegatedOAuthEnv): Promise<R
   }
 }
 export function requiredToolScopes(name: string, args: Json = {}): readonly string[] | null {
+  // Identity display requires the live OAuth Binding, not business-memory scope.
+  if (name === mcpProfileTool.name) return [];
   // Storage authority is a separate native-Owner grant, not context:write.
   // scopedApi still checks the live v12 Binding before the storage RPC performs
   // its exact connection/action grant check. This does not issue any grant.
@@ -277,9 +305,11 @@ export function requiredToolScopes(name: string, args: Json = {}): readonly stri
 async function scopedApi(request: Request, env: DelegatedOAuthEnv, props: AuthProps, ctx: ExecutionContext): Promise<Response> {
   const scopes = await checkBinding(env, props);
   if (request.method === 'POST') {
-    const payload = await request.clone().json() as Json;
+    let payload: Json | null = null;
+    try { payload = await request.clone().json() as Json; }
+    catch { /* Let the MCP transport return its standard parse-error response. */ }
     if (Array.isArray(payload)) return json({ error: 'batch_not_supported' }, 400);
-    if (payload.method === 'tools/call') {
+    if (payload && typeof payload === 'object' && payload.jsonrpc === '2.0' && payload.method === 'tools/call') {
       const params = payload.params as Json | undefined;
       const required = requiredToolScopes(String(params?.name), (params?.arguments || {}) as Json);
       // A tool error, not an HTTP 403: Hosts drop the body of a 403, and the
@@ -291,9 +321,17 @@ async function scopedApi(request: Request, env: DelegatedOAuthEnv, props: AuthPr
       }
     }
   }
+  const account = mcpProfileEmailSnapshot({ id: props.userId });
+  const authenticatedMcpAccount = props.profileSnapshot === undefined ? account
+    : mcpProfileEmailSnapshot(props.profileSnapshot, account.id);
   const headers = new Headers(request.headers);
   headers.set('Authorization', `Bearer ${props.bindingToken}`);
-  const response = await handleContinuityRequest(new Request(request, { headers }), env, ctx);
+  const response = await handleContinuityRequest(new Request(request, { headers }), env, {
+    waitUntil: promise => ctx.waitUntil(promise),
+    // The provider encrypted this Auth user ID when consent was approved.
+    // checkBinding above revalidates that same grant on every MCP request.
+    authenticatedMcpAccount,
+  });
   return response || json({ error: 'not_found' }, 404);
 }
 /** The feature remains disabled until its database migration and issuer are configured. */
@@ -313,7 +351,7 @@ export async function handleDelegatedOAuth(request: Request, env: DelegatedOAuth
       authorizeEndpoint: '/oauth/authorize', tokenEndpoint: '/oauth/token', clientRegistrationEndpoint: '/oauth/register',
       scopesSupported: SCOPES, clientIdMetadataDocumentEnabled: false, allowPlainPKCE: false, allowImplicitFlow: false,
       accessTokenTTL: 900, refreshTokenTTL: 365 * 86400,
-      resourceMetadata: { resource: `${origin}/mcp`, authorization_servers: [origin], scopes_supported: SCOPES, resource_name: 'Clued' },
+      resourceMetadata: { resource: `${origin}/mcp`, authorization_servers: [origin], scopes_supported: SCOPES, resource_name: 'BeamingFace' },
       tokenExchangeCallback: async ({ grantType, props, scope, requestedScope }) => {
         await checkBinding(env, props);
         const narrowed = scope.some(item => !requestedScope.includes(item));
@@ -329,6 +367,7 @@ export async function handleDelegatedOAuth(request: Request, env: DelegatedOAuth
     return await provider.fetch(request, requestEnv, ctx);
   } catch (error) {
     const status = error instanceof AuthorizationFailure ? error.status : error instanceof OAuthError ? error.statusCode : 503;
-    return json({ error: error instanceof AuthorizationFailure ? error.message : status >= 500 ? '授权服务暂不可用，请稍后重试。' : '授权无效或已撤销。' }, status);
+    return json({ error: error instanceof AuthorizationFailure ? error.code ?? error.message : status >= 500 ? '授权服务暂不可用，请稍后重试。' : '授权无效或已撤销。',
+      ...(error instanceof AuthorizationFailure && error.code ? { message: error.message } : {}) }, status);
   }
 }

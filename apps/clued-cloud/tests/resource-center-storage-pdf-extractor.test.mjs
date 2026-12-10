@@ -280,9 +280,9 @@ test("workerd: the main side reads PDF text through a real service binding and f
   stop();
   const stub = body => `import { WorkerEntrypoint } from "cloudflare:workers";
     export default class extends WorkerEntrypoint { async marker() { return { contract: "clued.storage-pdf-extractor/1", version: 1, decode_guard: true, font_programs: "skipped" }; } ${body} }`;
-  const worker = (name, contents, { flags = config.compatibility_flags, env } = {}) => ({ config: { name, type: "worker", compatibilityDate: config.compatibility_date,
+  const worker = (name, contents, { flags = config.compatibility_flags, env } = {}) => ({ config: { name, compatibilityDate: config.compatibility_date,
     compatibilityFlags: flags, manifest: { mainModule: "index.js", modules: { "index.js": { type: "esm", contents } } }, ...(env ? { env } : {}) } });
-  const service = workerName => ({ type: "worker", workerName });
+  const service = worker => ({ type: "worker", worker });
   const runtime = new Miniflare({ host: "127.0.0.1", port: 0, cf: false, telemetry: { enabled: false }, workers: [
     worker("caller", outputFiles[0].text, { flags: ["nodejs_compat"], env: { PDF_EXTRACTOR: service("clued-storage-pdf"), CRASHING: service("crashing"),
       HANGING: service("hanging"), DEADLOCKED: service("deadlocked"), OLDER: service("older") } }),

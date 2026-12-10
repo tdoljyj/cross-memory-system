@@ -1,12 +1,16 @@
+import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import EmbeddedPostgres from 'embedded-postgres';
+import { newCluster } from './pg-cluster-fixture.mjs';
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { installReleaseIdentityFixture, releaseDoor } from './release-identity-fixture.mjs';
+import { enableManualOwnerApprovalFixture } from './manual-owner-approval-fixture.mjs';
+import { CI_SIGNATURES, CLOSEOUT_MIGRATION, assertGatewayCloseoutBoundary, snapshotCallerCatalog, setWorkerGatewayCaller, workerGatewayRpc, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
 
 // Permission simplification step 3 (migration 20261004200000_owner_request_bundles;
 // PermissionSimplification.v0.1 §3.3, Task 23045c17): one approval for several
@@ -16,6 +20,59 @@ import EmbeddedPostgres from 'embedded-postgres';
 // and each door consumes its own grant once.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+// The sealed G6 closeout qualifies its original sources, before these two
+// authorized successors. Keep its real replay and separately prove the current
+// catalog rather than asking the historical seal to accept a changed body.
+async function applyQualifiedMigrations(admin, names) {
+  const targets = ['public.clued_project_mutate(text,jsonb)',
+    'public.clued_development_owner_v14(jsonb)', 'public.clued_authorization_manage_v12(jsonb)'];
+  const catalog = async () => (await admin.query(`select p.oid, p.oid::regprocedure::text signature,
+    pg_get_userbyid(p.proowner) owner,p.prosecdef,p.proconfig,p.proacl::text acl
+    from pg_proc p where p.oid=any($1::regprocedure[]) order by p.oid`, [targets])).rows;
+  let originalTargets;
+  const successors = new Map([
+    ['20261014044323_all_contexts_authorization_v2.sql', 'b78cb49134f2788c3f1fbc7438c4647a8e89cdcedf3519d540305d1105b845b8'],
+    ['20261014045157_all_contexts_serialization_v2.sql', 'ce8ee42d89240a338cbd229846c397f9626f1445e2dfa832b60c19fecb994e58'],
+  ]);
+  for (const name of names) {
+    if (name === '20261014044323_all_contexts_authorization_v2.sql') {
+      await assertGatewayCloseoutBoundary(admin);
+      const closedCatalog = await snapshotCallerCatalog(admin);
+      await replayGatewayCloseout(admin, await fs.readFile(path.join(root, 'supabase/migrations', CLOSEOUT_MIGRATION), 'utf8'));
+      await assertGatewayCloseoutBoundary(admin);
+      assert.deepEqual(await snapshotCallerCatalog(admin), closedCatalog,
+        'actual sealed G6 replay preserves original definitions and ACL at its bounded stage');
+      originalTargets = await catalog();
+      assert.equal(originalTargets.length, targets.length);
+    }
+    const sql = await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8');
+    if (successors.has(name)) assert.equal(crypto.createHash('sha256').update(sql).digest('hex'), successors.get(name));
+    try { await admin.query(sql); }
+    catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
+    if (name === '20261014044323_all_contexts_authorization_v2.sql') {
+      assert.equal((await admin.query('select clued_private.authorization_serialization_ready_v2() ready')).rows[0].ready, false);
+    }
+  }
+  assert.ok(originalTargets, 'both successors run only after the bounded closeout proof');
+  assert.deepEqual(await catalog(), originalTargets, 'successors preserve existing OIDs, owners, security metadata and ACL');
+  await assertGatewayCloseoutBoundary(admin);
+  assert.equal((await admin.query('select clued_private.authorization_serialization_ready_v2() ready')).rows[0].ready, true);
+  assert.equal((await admin.query("select encode(sha256(convert_to(prosrc,'UTF8')),'hex') source_hash from pg_proc where oid='public.clued_project_mutate(text,jsonb)'::regprocedure")).rows[0].source_hash,
+    '64503257b828c3dcf1405fc378a9d297faf559cec29a373e77e5013e2eb76262', 'retired alias keeps its sealed business body');
+  for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+    assert.equal((await admin.query("select has_function_privilege($1,'public.clued_project_mutate(text,jsonb)','EXECUTE') allowed", [role])).rows[0].allowed,
+      false, role + ' cannot execute the retired alias');
+  }
+  for (const signature of ['clued_private.authorization_writer_guard_v2(uuid)',
+    'clued_private.authorization_writer_require_v2(uuid)', 'clued_private.authorization_sources_view_v2(uuid)']) {
+    for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
+      assert.equal((await admin.query("select has_function_privilege($1,$2,'EXECUTE') allowed", [role, signature])).rows[0].allowed,
+        false, `${role} cannot directly call private successor helper ${signature}`);
+    }
+  }
+}
+
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
 const nowEpoch = () => Math.floor(Date.now() / 1000);
@@ -24,26 +81,18 @@ const session = (sub, sessionId = 'sess-main', extra = {}) =>
   ({ sub, role: 'authenticated', session_id: sessionId, aal: 'aal1',
     amr: [{ method: 'password', timestamp: nowEpoch() - 3 * 86400 }], ...extra });
 
-async function freePort() {
-  const listener = net.createServer();
-  await new Promise((resolve) => listener.listen(0, '127.0.0.1', resolve));
-  const port = listener.address().port;
-  await new Promise((resolve) => listener.close(resolve));
-  return port;
-}
 
 test('owner request bundles: one link for several actions, each member granted and consumed on its own',
   { timeout: 300000 }, async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-owner-request-bundles-'));
-  const server = new EmbeddedPostgres({
-    databaseDir: directory, user: 'postgres', password: hash(), port: await freePort(),
-    persistent: false, postgresFlags: ['-c', 'io_method=sync'],
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: hash(), 
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
   });
   const clients = [];
   try {
-    await server.initialise();
-    await server.start();
+    await startCluster(server);
     const admin = server.getPgClient();
     clients.push(admin);
     await admin.connect();
@@ -58,11 +107,10 @@ test('owner request bundles: one link for several actions, each member granted a
         $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
       grant usage on schema auth,extensions to anon,authenticated,service_role;
       grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
-    for (const name of (await fs.readdir(path.join(root, 'supabase/migrations')))
-      .filter((name) => name.endsWith('.sql')).sort()) {
-      try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
-      catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
-    }
+    await applyQualifiedMigrations(admin, (await fs.readdir(path.join(root, 'supabase/migrations')))
+      .filter((name) => name.endsWith('.sql')).sort());
+    await allowRawTestBindings(admin);
+    await enableManualOwnerApprovalFixture(admin);
 
     const userId = uuid();
     const otherUser = uuid();
@@ -85,12 +133,16 @@ test('owner request bundles: one link for several actions, each member granted a
     clients.push(anon);
     await anon.connect();
     await anon.query('set role anon');
+    // Worker transport is distinct from anonymous CI doors and permission-denial probes.
+    const workerCaller=server.getPgClient();clients.push(workerCaller);await workerCaller.connect();
+    await setWorkerGatewayCaller(workerCaller);
     const human = server.getPgClient();
     clients.push(human);
     await human.connect();
     await human.query('set role authenticated');
-    const agent = async (who, name, input) =>
-      (await anon.query(`select public.${name}($1,$2) v`, [tokens[who], input])).rows[0].v;
+    const agent = async (who, name, input) => CI_SIGNATURES.includes(name+'(text,jsonb)')
+      ? (await anon.query(`select public.${name}($1,$2) v`, [tokens[who], input])).rows[0].v
+      : workerGatewayRpc(workerCaller,name,tokens[who],input);
     const native = async (name, input, claims = session(userId)) => {
       await human.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",
         [claims.sub ?? '', JSON.stringify(claims)]);
@@ -105,7 +157,9 @@ test('owner request bundles: one link for several actions, each member granted a
     const grant = (issued, claims, digest = issued.view_digest) =>
       native('clued_owner_grant_v1', { confirmation_token: issued.confirmation_token, view_digest: digest }, claims);
 
-    const door = (who, input) => agent(who, 'clued_owner_grant_door_consume_v1', input);
+    // The release workflow is the database login (20261119130000_release_door_db_identity_v1).
+    await installReleaseIdentityFixture(admin, bindingIds.release);
+    const door = (_who, input) => releaseDoor(admin, input);
     const bundle = (who, input) => agent(who, 'clued_owner_request_bundle_v1', input);
     const sha = 'a'.repeat(40);
     const commit = `repo:tdoljyj/cross-memory-system/${sha}`;
@@ -207,18 +261,22 @@ test('owner request bundles: one link for several actions, each member granted a
       { action: 'release.production', resources: [commit] }, { action: 'migration.production', resources: migrations }] }),
       /binding_not_authorized/);
     await assert.rejects(() => door('release', { action: 'migration.production', resources: files2,
-      with: [{ action: 'migration.production', resources: files2 }] }), /owner_grant_door_action_invalid/);
+      with: [{ action: 'migration.production', resources: files2 }] }), /release_door_action_invalid/);
     await assert.rejects(() => door('release', { action: 'migration.production', resources: files2,
-      with: [{ action: 'work_claim.extra_claims', resources: ['record:x'] }] }), /owner_grant_door_action_invalid/);
+      with: [{ action: 'work_claim.extra_claims', resources: ['record:x'] }] }), /release_door_action_invalid/);
     await assert.rejects(() => door('release', { action: 'migration.production', resources: files2, with: [] }),
-      /owner_grant_door_input_invalid/);
+      /release_door_input_invalid/);
     await assert.rejects(() => anon.query('select clued_private.owner_request_bundle_join_v1($1,$2)',
       [userId, [lead.request_id]]), /permission denied/);
     await assert.rejects(() => human.query('select public.clued_owner_request_bundle_v1($1,$2)',
       [tokens.claude, { idempotency_key: 'bundle-human', actions: [] }]), /permission denied/);
+    // Current-chain behavior above is qualified independently of the bounded
+    // historical closeout replay performed before applying the successors.
+    await assertGatewayCloseoutBoundary(admin);
+    assert.equal((await admin.query('select clued_private.authorization_serialization_ready_v2() ready')).rows[0].ready, true);
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
-    await server.stop().catch(() => {});
-    await fs.rm(directory, { recursive: true, force: true });
+    await stopCluster(server);
+    await removeTestDirectory(directory);
   }
 });
