@@ -5,6 +5,9 @@ $FleetResources = [ordered]@{
   ciRoot = $FleetProductionCiRoot
   controlRoot = 'C:\ProgramData\CluedControl'
   journalRoot = 'C:\ProgramData\CluedFleetLifecycle'
+  # Admin-only evidence that outlives the round: the journal root and the stage work directory are both removed when
+  # the operation completes, and the copied companion hive must survive the profile rebuild that replaces it.
+  evidenceRoot = 'C:\ProgramData\CluedFleetEvidence'
   services = @('CluedCIResident', 'CluedCISwapBroker', 'CluedCIUpgrader')
   runnerPrefix = 'actions.runner.tdoljyj-cross-memory-system.clued-ci-'
   taskPath = '\Clued\'
@@ -1197,6 +1200,10 @@ namespace Clued {
 # The evidence a copy (or an original retry) was read with, keyed by owner SID; written only when a read walked
 # through the copy fallback or a retry, read by the inventory (COMPANION_HIVE_COPY) and the cleanup preflight.
 $script:FleetHiveCopyReads = @{}
+# The one fact of the read path (d81efffe): the original hive and its protected copy both refuse to load with 1009
+# (ERROR_BADDB), so the SID counts zero rows and the reinstall's cleanup rebuilds the companion profile. Keyed by SID;
+# every read pass sets or clears its own SID's entry, so the fact is never older than the last read.
+$script:FleetHiveUnloadable = @{}
 
 function Invoke-FleetRegLoadAppKey([string]$hive, [int]$desired) {
   # The single seam over RegLoadAppKey: a load that fails (hive loaded elsewhere, path or file not acceptable)
@@ -1206,6 +1213,88 @@ function Invoke-FleetRegLoadAppKey([string]$hive, [int]$desired) {
   $rc = [Clued.FleetHive]::RegLoadAppKey($hive, [ref]$handle, $desired, 0, 0)
   if ($rc -ne 0) { return @{ rc = $rc; handle = $null } }
   @{ rc = 0; handle = $handle }
+}
+
+# The regf base block readings of one registry file: the signature (offset 0), the two sequence numbers
+# (0x4/0x8), the last write time (0xC, FILETIME), the major/minor version (0x14/0x18), and the base block
+# checksum (stored at 0x1FC; recomputed over the first 508 bytes as 127 little-endian uint32 values XOR-ed
+# together; a recomputed 0xFFFFFFFF is recorded as 0xFFFFFFFE and a recomputed 0 as 1, the shapes Windows
+# stores). Every unreadable item stays null; this never throws.
+function Read-FleetRegfHeader([string]$path) {
+  $header = [ordered]@{ signature = $null; primarySeq = $null; secondarySeq = $null; lastWriteUtc = $null
+    majorVersion = $null; minorVersion = $null; checksumStored = $null; checksumComputed = $null; checksumMatch = $null }
+  try {
+    $stream = [IO.File]::Open($path, 'Open', 'Read', ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+    try {
+      $buffer = New-Object byte[] 4096
+      $filled = 0
+      while ($filled -lt 4096) {
+        $read = $stream.Read($buffer, $filled, 4096 - $filled)
+        if ($read -le 0) { break }
+        $filled += $read
+      }
+      if ($filled -ge 4) { $header.signature = [Text.Encoding]::ASCII.GetString($buffer, 0, 4) }
+      if ($filled -ge 8) { $header.primarySeq = [BitConverter]::ToUInt32($buffer, 4) }
+      if ($filled -ge 12) { $header.secondarySeq = [BitConverter]::ToUInt32($buffer, 8) }
+      if ($filled -ge 20) {
+        $fileTime = [BitConverter]::ToInt64($buffer, 12)
+        if ($fileTime -gt 0) {
+          try { $header.lastWriteUtc = [DateTime]::FromFileTimeUtc($fileTime).ToString('o') } catch { }
+        }
+      }
+      if ($filled -ge 28) {
+        $header.majorVersion = [BitConverter]::ToUInt32($buffer, 20)
+        $header.minorVersion = [BitConverter]::ToUInt32($buffer, 24)
+      }
+      if ($filled -ge 512) {
+        $header.checksumStored = [BitConverter]::ToUInt32($buffer, 508)
+        $computed = [int64]0
+        for ($i = 0; $i -lt 127; $i++) { $computed = $computed -bxor [BitConverter]::ToUInt32($buffer, $i * 4) }
+        if ($computed -eq 4294967295) { $computed = 4294967294 } elseif ($computed -eq 0) { $computed = 1 }
+        $header.checksumComputed = $computed
+        $header.checksumMatch = ($computed -eq [BitConverter]::ToUInt32($buffer, 508))
+      }
+    } finally { $stream.Dispose() }
+  } catch { }
+  $header
+}
+
+# The regf readings of one hive file plus the LOG1/LOG2 header readings beside it (signature and the two
+# sequence numbers). The original is read here; the copy is read the same way while the copy exists.
+function Get-FleetHiveRegfEvidence([string]$datFile) {
+  $readings = Read-FleetRegfHeader $datFile
+  $profile = Split-Path -Parent $datFile
+  $readings['log1'] = $null
+  $readings['log2'] = $null
+  foreach ($suffix in @('NTUSER.DAT.LOG1', 'NTUSER.DAT.LOG2')) {
+    $log = Join-Path $profile $suffix
+    if (-not [IO.File]::Exists($log)) { continue }
+    $logHeader = Read-FleetRegfHeader $log
+    $projected = [ordered]@{ signature = $logHeader.signature; primarySeq = $logHeader.primarySeq; secondarySeq = $logHeader.secondarySeq }
+    if ($suffix -ceq 'NTUSER.DAT.LOG1') { $readings['log1'] = $projected } else { $readings['log2'] = $projected }
+  }
+  $readings
+}
+
+# One reading of a failed load from the regf evidence alone. Evidence only: it rides the failure record and the
+# unloadable-hive fact, and no decision reads it.
+# 'regf-bad'                the signature is wrong or the checksum does not match.
+# 'dirty-header-stale-log'  the header is intact, the two sequence numbers differ, and the log's base sequence
+#                           is older than the header's: the crash-without-checkpoint shape.
+# 'clean-header-refused'    the header is intact and the sequence numbers agree, yet the load still failed.
+# Anything else is 'unknown'.
+function Get-FleetHiveRefusalClass($regf) {
+  if ($null -eq $regf) { return 'unknown' }
+  if ($regf.signature -cne 'regf') { return 'regf-bad' }
+  if ($null -eq $regf.checksumStored -or $null -eq $regf.checksumComputed -or -not [bool]$regf.checksumMatch) { return 'regf-bad' }
+  if ($null -eq $regf.primarySeq -or $null -eq $regf.secondarySeq) { return 'unknown' }
+  if ($regf.primarySeq -ne $regf.secondarySeq) {
+    $log = Get-Key $regf 'log1'
+    $logSeq = $(if ($null -ne $log) { Get-Key $log 'primarySeq' } else { $null })
+    if ($null -ne $logSeq -and $logSeq -lt $regf.primarySeq) { return 'dirty-header-stale-log' }
+    return 'unknown'
+  }
+  return 'clean-header-refused'
 }
 
 # Every load-evidence item in one pass, read and write alike: a failed item is recorded, never thrown on, so one
@@ -1252,6 +1341,8 @@ function Get-FleetHiveLoadEvidence([string]$sid, [string]$hive) {
       finally { $key.Dispose() }
     }
   } catch { $evidence.profileListError = $_.Exception.Message }
+  # The regf/LOG readings ride every failure record (evidence only; no decision reads them).
+  $evidence.regf = Get-FleetHiveRegfEvidence $hive
   $evidence
 }
 
@@ -1303,6 +1394,10 @@ function ConvertTo-FleetHiveEvidenceJson($evidence) { ConvertTo-Json -InputObjec
 
 function Invoke-FleetWslRegistry([string]$sid, [scriptblock]$action, [switch]$Writable) {
   if ($sid -cnotmatch '^S-1-5-21-\d+-\d+-\d+-\d+$') { throw 'FLEET_WSL_OWNER_SID_REFUSED' }
+  if (-not $Writable) {
+    if ($null -eq $script:FleetHiveUnloadable) { $script:FleetHiveUnloadable = @{} }
+    $script:FleetHiveUnloadable.Remove($sid)
+  }
   $owner = [Microsoft.Win32.Registry]::Users.OpenSubKey($sid)
   $handle = $null
   $copyDirectory = $null
@@ -1339,6 +1434,8 @@ function Invoke-FleetWslRegistry([string]$sid, [scriptblock]$action, [switch]$Wr
         $evidence['copyDirectory'] = $copyDirectory
         try {
           Copy-FleetHiveForRead $profile $copyDirectory $evidence
+          # The copy's own regf readings, taken while the copy exists: the evidence covers the file that was read.
+          $evidence['copyRegf'] = Get-FleetHiveRegfEvidence (Join-Path $copyDirectory 'NTUSER.DAT')
           $copyLoad = Invoke-FleetRegLoadAppKey (Join-Path $copyDirectory 'NTUSER.DAT') 0xF003F
         } catch {
           # A step that throws must not leave the protected copy directory behind: clean it here and let the
@@ -1352,6 +1449,13 @@ function Invoke-FleetWslRegistry([string]$sid, [scriptblock]$action, [switch]$Wr
           # Dispose first, then remove the directory: a directory that will not go is recorded, never thrown on.
           Remove-FleetHiveCopy $copyDirectory $evidence
           $copyDirectory = $null
+          if ($load.rc -eq 1009 -and $copyLoad.rc -eq 1009) {
+            # Not a lock (the copy is private to this process): the file itself does not load. The fact replaces the
+            # refusal: zero rows for this SID, no copy read, and the reinstall's cleanup rebuilds the profile.
+            $evidence['refusalClass'] = Get-FleetHiveRefusalClass $evidence.regf
+            $script:FleetHiveUnloadable[$sid] = @{ sid = $sid; profileDirectory = $profile; evidence = $evidence }
+            return
+          }
           throw ('FLEET_WSL_OWNER_HIVE_UNAVAILABLE:REG_LOAD_APP_KEY_' + $load.rc + ' evidence=' + (ConvertTo-FleetHiveEvidenceJson $evidence))
         }
         $handle = $copyLoad.handle
@@ -1904,6 +2008,7 @@ function Get-FleetInventory([Collections.Generic.List[object]]$Diagnostics) {
   $companionWslFailure = $null
   $companionWsl = $null
   $companionOwnerSid = $null
+  $companionHiveUnloadable = $null
   $wsl = @()
   try {
     foreach ($service in @(Get-FleetServices)) {
@@ -1920,6 +2025,8 @@ function Get-FleetInventory([Collections.Generic.List[object]]$Diagnostics) {
   try {
     $operator = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $wsl += @(Get-FleetWslInventory $operator (Get-FleetProfileDirectory $operator))
+    # Only the companion profile is rebuilt: an operator hive that does not load is not zero rows, it is unknown.
+    if ($script:FleetHiveUnloadable[$operator]) { throw 'FLEET_WSL_OWNER_HIVE_UNAVAILABLE:REG_LOAD_APP_KEY_1009' }
   } catch { Add-Unknown 'OPERATOR_WSL' $_ }
   try {
     $tasks = @(Get-FleetTasks)
@@ -1954,6 +2061,11 @@ function Get-FleetInventory([Collections.Generic.List[object]]$Diagnostics) {
                 $Diagnostics.Add(@{ name = 'COMPANION_HIVE_COPY'; code = 'FLEET_WSL_OWNER_HIVE_COPY_READ'; evidence = $script:FleetHiveCopyReads[$companionOwnerSid] })
               }
             }
+            # The unloadable fact: zero rows were counted for the companion and the cleanup rebuilds its profile.
+            $companionHiveUnloadable = $script:FleetHiveUnloadable[$companionOwnerSid]
+            if ($companionHiveUnloadable -and $null -ne $Diagnostics) {
+              $Diagnostics.Add(@{ name = 'COMPANION_HIVE_UNLOADABLE'; code = 'FLEET_WSL_OWNER_HIVE_UNLOADABLE'; evidence = $companionHiveUnloadable.evidence })
+            }
         } catch {
           $companionWslFailure = Get-FleetWslInventoryFailureCode $_.Exception
           Add-Unknown 'COMPANION_WSL' $_ $companionWslFailure
@@ -1976,7 +2088,8 @@ function Get-FleetInventory([Collections.Generic.List[object]]$Diagnostics) {
     if ($registration.kind -ceq 'dedicated') { $residue.Add('wsl:' + $registration.ownerSid + ':' + $registration.name) }
   }
   @{ complete = $unknown.Count -eq 0; residue = $residue.ToArray(); unknown = $unknown.ToArray()
-    companionWslFailure = $companionWslFailure; companionWsl = $companionWsl; companionSid = $companionOwnerSid; wsl = $wsl }
+    companionWslFailure = $companionWslFailure; companionWsl = $companionWsl; companionSid = $companionOwnerSid; wsl = $wsl
+    companionHiveUnloadable = $companionHiveUnloadable }
 }
 
 function Test-FleetOldConnectionSidecar {
@@ -2166,6 +2279,326 @@ function Save-FleetConnectionCarriers($context) {
   $carry
 }
 
+# ---- d81efffe: the companion profile rebuild (the hive no longer loads; the account and its SID stay) ----
+# Preflight (before anything is stopped): every refusal in one answer. Write section (after the writers stopped,
+# before the WSL and product steps): evidence copy, companion-gh carried, the registrar's rebuild-profile verb through
+# the context seam, companion-gh placed back and checked offline, the carried copy removed. The carried record makes
+# every step resumable: a run cut anywhere finds the record and goes on from it.
+$FleetCompanionProfileRebuildContract = 'clued.independent-ci.companion-profile-rebuild/1'
+
+function Get-FleetCompanionGhDirectory([string]$profile) {
+  # companionLogin is <companion-gh>\gh\hosts.yml: the carried folder is two levels up (one source for the path).
+  Join-Path $profile (Split-Path -Parent (Split-Path -Parent $FleetResources.companionLogin))
+}
+
+function Get-FleetCompanionProfileCarry($context) { Join-Path (Get-FleetCarryDirectory $context) 'companion-profile' }
+
+function Read-FleetCompanionProfileRebuildRecord($context) {
+  if ([string]$context['operationId'] -cnotmatch '^[0-9a-f]{32}$') { return }
+  $file = Join-Path (Get-FleetCompanionProfileCarry $context) 'rebuild.json'
+  Assert-FleetLocalPath $file
+  $item = Get-FleetPathItem $file
+  if ($null -eq $item) { return }
+  $record = $null
+  if (-not $item.PSIsContainer -and -not $item.LinkType) {
+    try { $record = (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([IO.File]::ReadAllText($file)) } catch { $record = $null }
+  }
+  if ((Get-Key $record 'contract') -cne $FleetCompanionProfileRebuildContract -or
+      [string](Get-Key $record 'sid') -cnotmatch '^S-1-5-21-\d+-\d+-\d+-\d+$' -or
+      [string](Get-Key $record 'profileDirectory') -cnotmatch '^[A-Z]:\\' -or (Get-Key $record 'ghPresent') -isnot [bool]) {
+    throw 'COMPANION_PROFILE_REBUILD_RECORD_REFUSED'
+  }
+  $record
+}
+
+# The account values the registrar's rebuild-profile guard holds (RegistrarCore.RebuildProfileGuard): the comment
+# prepare-account wrote, Administrators membership, the caller, a local account. Tests stand in for this function.
+function Get-FleetCompanionAccountFacts([string]$sid) {
+  $user = Get-LocalUser -SID $sid -ErrorAction Stop
+  $administrator = $false
+  $entry = [ADSI]('WinNT://' + [Environment]::MachineName + '/' + $user.Name + ',user')
+  foreach ($group in @($entry.psbase.Invoke('Groups'))) {
+    $bytes = $group.GetType().InvokeMember('objectSid', 'GetProperty', $null, $group, $null)
+    if ((New-Object Security.Principal.SecurityIdentifier($bytes, 0)).Value -ceq 'S-1-5-32-544') { $administrator = $true }
+  }
+  # Get-LocalUser answers from the local account database only: an account it finds is local.
+  @{ comment = [string]$user.Description; administrator = $administrator; local = $true
+    caller = ($sid -ceq [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) }
+}
+
+# The prefix of the comment prepare-account writes, read from the registrar source in this package (one constant).
+function Get-FleetCompanionPrepareCommentPrefix {
+  $source = Join-Path $PSScriptRoot '..\..\windows\CompanionTaskRegistrar.cs'
+  $found = [regex]::Match([IO.File]::ReadAllText($source), 'public const string PrepareCommentPrefix = "([^"]+)";')
+  if (-not $found.Success) { throw 'COMPANION_PREPARE_PREFIX_UNREADABLE' }
+  $found.Groups[1].Value
+}
+
+# The companion's hive is loaded anywhere: under HKU (a logon) or any hivelist entry whose file lies in the profile.
+function Test-FleetHiveLoaded([string]$sid, [string]$profile) {
+  $users = [Microsoft.Win32.Registry]::Users.OpenSubKey($sid)
+  if ($null -ne $users) { $users.Dispose(); return $true }
+  $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Control\hivelist')
+  if ($null -eq $key) { return $false }
+  try {
+    $inside = $(if ($profile.Length -gt 1 -and $profile[1] -ceq ':') { $profile.Substring(2) } else { $profile }).TrimEnd('\') + '\'
+    foreach ($name in $key.GetValueNames()) {
+      if ($name.StartsWith('\REGISTRY\USER\' + $sid, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+      $file = $key.GetValue($name) -as [string]
+      if ($file -and $file.IndexOf($inside, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
+    }
+  } finally { $key.Dispose() }
+  $false
+}
+
+# Every *.vhdx anywhere in the profile. Links are not followed. Any directory that cannot be listed (access denied
+# included) makes the scan incomplete: an unreadable directory is never read as "no disk there".
+function Get-FleetProfileVhdxScan([string]$root) {
+  $paths = [Collections.Generic.List[string]]::new()
+  $complete = $true
+  $longRoot = '\\?\' + $root.TrimEnd('\')
+  if (-not [IO.Directory]::Exists($longRoot)) { return @{ complete = $true; paths = @() } }
+  $pending = [Collections.Generic.Stack[string]]::new()
+  $pending.Push($longRoot)
+  while ($pending.Count) {
+    $directory = $pending.Pop()
+    try {
+      foreach ($entry in [IO.Directory]::EnumerateFileSystemEntries($directory)) {
+        $attributes = [IO.File]::GetAttributes($entry)
+        if ($attributes -band [IO.FileAttributes]::Directory) {
+          if (-not ($attributes -band [IO.FileAttributes]::ReparsePoint)) { $pending.Push($entry) }
+        } elseif ($entry.EndsWith('.vhdx', [StringComparison]::OrdinalIgnoreCase)) { $paths.Add($entry.Substring(4)) }
+      }
+    } catch { $complete = $false }
+  }
+  @{ complete = $complete; paths = $paths.ToArray() }
+}
+
+# The companion-gh tree as opaque files: relative directories and files, no link anywhere (a link refuses).
+function Get-FleetCompanionGhEntries([string]$gh) {
+  $directories = [Collections.Generic.List[string]]::new()
+  $files = [Collections.Generic.List[string]]::new()
+  $longRoot = '\\?\' + $gh.TrimEnd('\')
+  if ([IO.File]::GetAttributes($longRoot) -band [IO.FileAttributes]::ReparsePoint) { throw 'COMPANION_GH_NOT_CARRIABLE' }
+  $pending = [Collections.Generic.Stack[string]]::new()
+  $pending.Push($longRoot)
+  while ($pending.Count) {
+    $directory = $pending.Pop()
+    foreach ($entry in [IO.Directory]::EnumerateFileSystemEntries($directory)) {
+      $attributes = [IO.File]::GetAttributes($entry)
+      if ($attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'COMPANION_GH_NOT_CARRIABLE' }
+      $relative = $entry.Substring($longRoot.Length + 1)
+      if ($attributes -band [IO.FileAttributes]::Directory) { $directories.Add($relative); $pending.Push($entry) }
+      else { $files.Add($relative) }
+    }
+  }
+  @{ directories = $directories.ToArray(); files = $files.ToArray() }
+}
+
+function Get-FleetSharedReadSha256([string]$path) {
+  $stream = [IO.FileStream]::new($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+  $hash = [Security.Cryptography.SHA256]::Create()
+  try { @{ sha256 = (-join ($hash.ComputeHash($stream) | ForEach-Object { $_.ToString('x2') })); length = $stream.Length } }
+  finally { $hash.Dispose(); $stream.Dispose() }
+}
+
+# Byte copy through a shared read (the source may be open elsewhere), the target created new or replaced; the
+# target's sha256 must equal the source's.
+function Copy-FleetFileVerified([string]$source, [string]$target) {
+  $before = Get-FleetSharedReadSha256 $source
+  $in = [IO.FileStream]::new($source, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+  try {
+    $out = [IO.FileStream]::new($target, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::None, 65536, [IO.FileOptions]::WriteThrough)
+    try { $in.CopyTo($out); $out.Flush($true) } finally { $out.Dispose() }
+  } finally { $in.Dispose() }
+  $after = Get-FleetSharedReadSha256 $target
+  if ($after.sha256 -cne $before.sha256) { throw 'COMPANION_PROFILE_COPY_READBACK_REFUSED' }
+  $before
+}
+
+# The companion-gh folder can be carried whole: absent (nothing to carry), or every entry a plain directory or a
+# file this process can open for reading.
+function Test-FleetCompanionGhCarriage([string]$gh) {
+  try {
+    if (-not [IO.Directory]::Exists('\\?\' + $gh.TrimEnd('\'))) { return $true }
+    $entries = Get-FleetCompanionGhEntries $gh
+    foreach ($relative in $entries.files) { $null = Get-FleetSharedReadSha256 ('\\?\' + (Join-Path $gh $relative)) }
+    $true
+  } catch { $false }
+}
+
+# The profile directory the node profile pins for the companion: the install receipt's node.ownerProfileDirectory, but only
+# while node.ownerSid is the companion's own SID (-ceq). A receipt of another SID is stale: no pin (empty). No receipt: no pin.
+# An unreadable receipt throws.
+function Get-FleetCompanionProfilePin([string]$sid) {
+  $node = Get-Key (Read-FleetInstallReceipt (Join-Path $FleetResources.ciRoot 'resident\install\install-receipt.json')) 'node'
+  if ([string](Get-Key $node 'ownerSid') -cne $sid) { return '' }
+  [string](Get-Key $node 'ownerProfileDirectory')
+}
+
+# Preflight: every item that does not fit, in one answer (nothing has been stopped yet). $record is the carried
+# rebuild record of a cut-off run (or null); its profile path wins over the registry, which may already be empty.
+function Get-FleetCompanionProfileRebuildRefusals($context, [string]$sid, [string]$profile, $record) {
+  $items = [Collections.Generic.List[string]]::new()
+  foreach ($seam in @('rebuildCompanionProfile', 'checkCompanionGhOffline')) {
+    if (-not $context[$seam]) { $items.Add('REBUILD_SEAM_MISSING:' + $seam) }
+  }
+  if (-not $profile) { $items.Add('PROFILE_PATH_UNKNOWN') }
+  try {
+    $account = Get-FleetCompanionAccountFacts $sid
+    if (-not ([string]$account.comment).StartsWith((Get-FleetCompanionPrepareCommentPrefix), [StringComparison]::Ordinal)) { $items.Add('ACCOUNT_NOT_MADE_BY_PREPARE') }
+    if ($account.administrator) { $items.Add('COMPANION_ACCOUNT_IS_ADMINISTRATOR') }
+    if ($account.caller) { $items.Add('COMPANION_ACCOUNT_IS_THE_CALLER') }
+    if (-not $account.local) { $items.Add('COMPANION_ACCOUNT_NOT_LOCAL') }
+  } catch { $items.Add('ACCOUNT_FACTS_UNREADABLE') }
+  # The pin is checked here, before anything is stopped or moved, on first run and resume alike (the verb gets the pin).
+  if ($profile) {
+    try {
+      $pin = Get-FleetCompanionProfilePin $sid
+      if ($pin -and -not [string]::Equals($pin, $profile, [StringComparison]::OrdinalIgnoreCase)) { $items.Add('PROFILE_PIN_DIFFERS') }
+    } catch { $items.Add('PROFILE_PIN_UNREADABLE') }
+  }
+  $rebuilt = $record -and $null -ne (Get-FleetPathItem (Join-Path (Get-FleetCompanionProfileCarry $context) 'rebuilt.json'))
+  if ($profile -and -not $rebuilt) {
+    # Only while the verb still has to delete the profile: what it would delete must hold no disk and no live hive.
+    try { if (Test-FleetHiveLoaded $sid $profile) { $items.Add('HIVE_STILL_LOADED') } } catch { $items.Add('HIVE_STATE_UNREADABLE') }
+    $scan = Get-FleetProfileVhdxScan $profile
+    if (-not $scan.complete) { $items.Add('PROFILE_SCAN_INCOMPLETE') }
+    foreach ($path in @($scan.paths)) { $items.Add('VHDX_IN_PROFILE:' + $path) }
+  }
+  if ($profile -and -not $record -and -not (Test-FleetCompanionGhCarriage (Get-FleetCompanionGhDirectory $profile))) {
+    $items.Add('COMPANION_GH_NOT_CARRIABLE')
+  }
+  $items.ToArray()
+}
+
+function Stop-FleetCompanionProfileRebuild([string]$code, [string[]]$items) {
+  # The failure code names the item codes; the message also names every path (redacted where it must be).
+  $codes = @($items | ForEach-Object { ($_ -split ':', 2)[0] } | Select-Object -Unique)
+  $failure = [InvalidOperationException]::new($code + ':' + ($codes -join ',') + ' items=' +
+    (Protect-FleetDebugText (ConvertTo-Json -InputObject @($items) -Compress)))
+  $failure.Data['StageFailureCode'] = $code + ':' + ($codes -join ',')
+  throw $failure
+}
+
+# Step 1: the hive files exactly as found, with their sha256 and the regf/LOG readings, in an admin-only directory
+# that outlives the round. evidence.json is written last: present means the copy is whole.
+function Save-FleetCompanionHiveEvidence($context, [string]$sid, [string]$profile, $factEvidence) {
+  Assert-FleetJournalRoot $FleetResources.evidenceRoot
+  $directory = Join-Path $FleetResources.evidenceRoot ('companion-hive-' + $context.operationId)
+  Assert-FleetJournalRoot $directory
+  $done = Join-Path $directory 'evidence.json'
+  Assert-FleetLocalPath $done
+  if ($null -ne (Get-FleetPathItem $done)) { return $directory }
+  $files = @()
+  foreach ($name in @('NTUSER.DAT', 'NTUSER.DAT.LOG1', 'NTUSER.DAT.LOG2')) {
+    $source = Join-Path $profile $name
+    Assert-FleetLocalPath $source
+    if (-not [IO.File]::Exists($source)) { $files += @{ name = $name; present = $false }; continue }
+    $copied = Copy-FleetFileVerified $source (Join-Path $directory $name)
+    $files += @{ name = $name; present = $true; sha256 = $copied.sha256; length = $copied.length }
+  }
+  $evidence = [ordered]@{ contract = 'clued.independent-ci.companion-hive-evidence/1'; sid = $sid; profileDirectory = $profile
+    files = $files; regf = (Get-FleetHiveRegfEvidence (Join-Path $directory 'NTUSER.DAT')); fact = $factEvidence }
+  [IO.File]::WriteAllText($done, (ConvertTo-Json -InputObject $evidence -Compress -Depth 8))
+  $directory
+}
+
+# The carried companion-profile folder holds no link and is removed whole.
+function Remove-FleetCompanionProfileCarry([string]$carry) {
+  Assert-FleetLocalPath $carry
+  if (-not [IO.Directory]::Exists($carry)) { return }
+  $null = Get-FleetCompanionGhEntries $carry
+  [IO.Directory]::Delete($carry, $true)
+}
+
+# companion-gh-login.ps1 Get-CompanionGhSddl, the same text: SYSTEM, Administrators and the account, protected.
+function Get-FleetCompanionGhSddl([string]$sid) { 'D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;' + $sid + ')' }
+
+# Step 4: companion-gh back into the rebuilt profile with companion-gh-login's own ACL, every file byte-identical
+# to what was carried.
+function Restore-FleetCompanionGh([string]$carried, [string]$gh, [string]$sid, $record) {
+  Assert-FleetLocalPath $gh
+  $sddl = Get-FleetCompanionGhSddl $sid
+  $security = [Security.AccessControl.DirectorySecurity]::new()
+  if ([IO.Directory]::Exists($gh)) {
+    # A cut-off restore left the folder: set the DACL section only (as companion-gh-login does), never follow a link.
+    if ([IO.File]::GetAttributes($gh) -band [IO.FileAttributes]::ReparsePoint) { throw 'COMPANION_GH_FOLDER_IS_A_LINK' }
+    $security.SetSecurityDescriptorSddlForm($sddl, [Security.AccessControl.AccessControlSections]::Access)
+    [IO.Directory]::SetAccessControl($gh, $security)
+  } else {
+    $security.SetSecurityDescriptorSddlForm($sddl)
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $gh))
+    [void][IO.Directory]::CreateDirectory($gh, $security)
+  }
+  foreach ($relative in @($record.directories)) { [void][IO.Directory]::CreateDirectory((Join-Path $gh $relative)) }
+  foreach ($file in @($record.files)) {
+    $copied = Copy-FleetFileVerified (Join-Path $carried $file.path) (Join-Path $gh $file.path)
+    if ($copied.sha256 -cne $file.sha256) { throw 'COMPANION_PROFILE_REBUILD_RESTORE_REFUSED' }
+  }
+}
+
+function Invoke-FleetCompanionProfileRebuild($context, $plan) {
+  $sid = $plan.sid
+  $carry = Get-FleetCompanionProfileCarry $context
+  $record = Read-FleetCompanionProfileRebuildRecord $context
+  if (-not $record) {
+    $profile = $plan.profileDirectory
+    if (Test-FleetHiveLoaded $sid $profile) { Stop-FleetCompanionProfileRebuild 'COMPANION_PROFILE_REBUILD_REFUSED' @('HIVE_STILL_LOADED') }
+    $null = Save-FleetCompanionHiveEvidence $context $sid $profile $plan.evidence
+    # Step 2: a partial carry of a cut-off run is dropped and carried again; rebuild.json is written last.
+    Remove-FleetCompanionProfileCarry $carry
+    Assert-FleetJournalRoot $carry
+    $gh = Get-FleetCompanionGhDirectory $profile
+    $present = [IO.Directory]::Exists($gh)
+    $entries = @{ directories = @(); files = @() }
+    $files = @()
+    if ($present) {
+      $entries = Get-FleetCompanionGhEntries $gh
+      $carried = Join-Path $carry 'companion-gh'
+      [void][IO.Directory]::CreateDirectory($carried)
+      foreach ($relative in $entries.directories) { [void][IO.Directory]::CreateDirectory((Join-Path $carried $relative)) }
+      foreach ($relative in $entries.files) {
+        $copied = Copy-FleetFileVerified (Join-Path $gh $relative) (Join-Path $carried $relative)
+        $files += @{ path = $relative; sha256 = $copied.sha256; length = $copied.length }
+      }
+    }
+    Write-FleetJournalJson (Join-Path $carry 'rebuild.json') @{ contract = $FleetCompanionProfileRebuildContract; sid = $sid
+      profileDirectory = $profile; ghPresent = $present; directories = @($entries.directories); files = $files }
+    $record = Read-FleetCompanionProfileRebuildRecord $context
+  }
+  if ($record.sid -cne $sid) { throw 'COMPANION_PROFILE_REBUILD_RECORD_REFUSED' }
+  $profile = $record.profileDirectory
+  # Step 3: the registrar verb (through the context seam). Any exit but 0 is a failure; the code is the verb's.
+  $rebuilt = Join-Path $carry 'rebuilt.json'
+  if ($null -eq (Get-FleetPathItem $rebuilt)) {
+    # The verb is handed the profile directory the node profile pins (the install receipt's node.ownerProfileDirectory), never a
+    # value of its own. A resumed run still holds it to the path rebuild.json recorded: they differ, it is PIN_DIFFERS (the preflight already refuses this; this is the second gate). With no
+    # installed receipt (or one without the pin, or of another SID) there is no pin and the recorded path is the one.
+    $pinned = Get-FleetCompanionProfilePin $sid
+    if (-not $pinned) { $pinned = $profile }
+    if (-not [string]::Equals($pinned, [string]$profile, [StringComparison]::OrdinalIgnoreCase)) { Stop-StageWithCause 'COMPANION_PROFILE_REBUILD_PIN_DIFFERS' '' }
+    $answer = & $context.rebuildCompanionProfile $FleetResources.account $pinned
+    $code = [string](Get-Key $answer 'code')
+    if ((Get-Key $answer 'exit') -ne 0 -or $code -cne 'PROFILE_REBUILT') {
+      if ($code -ceq 'COMPANION_PROFILE_REBUILD_PATH_CHANGED') { Stop-StageWithCause 'COMPANION_PROFILE_REBUILD_PATH_CHANGED' '' }
+      Stop-StageWithCause 'COMPANION_PROFILE_REBUILD_FAILED' $(if ($code) { $code } else { 'NO_ANSWER' })
+    }
+    $after = Get-FleetProfileDirectory $sid
+    if (-not $after -or -not [string]::Equals($after, [string]$profile, [StringComparison]::OrdinalIgnoreCase)) { Stop-StageWithCause 'COMPANION_PROFILE_REBUILD_PATH_CHANGED' '' }
+    Write-FleetJournalJson $rebuilt @{ sid = $sid; profileDirectory = $profile }
+  }
+  # Step 4: placed back, then the offline check must say READY before the carried copy may go (step 5).
+  if ($record.ghPresent) {
+    Restore-FleetCompanionGh (Join-Path $carry 'companion-gh') (Get-FleetCompanionGhDirectory $profile) $sid $record
+    $check = & $context.checkCompanionGhOffline $profile $sid
+    if ((Get-Key $check 'exit') -ne 0 -or [string](Get-Key $check 'status') -cne 'COMPANION_GH_LOGIN_READY') {
+      Stop-StageWithCause 'COMPANION_PROFILE_REBUILD_GH_NOT_READY' ([string](Get-Key $check 'status'))
+    }
+  }
+  Remove-FleetCompanionProfileCarry $carry
+}
+
 # The running debug session accepts only one compact cause segment: the unique unknown names, or the companion's
 # own failure code when the companion inventory is what failed. Shared by the preflight and the step state.
 function Get-FleetInventoryCause($facts) {
@@ -2202,9 +2635,21 @@ function Invoke-FleetCleanupPreflight($context) {
   }
   $context.companionWsl = Get-Key $facts 'companionWsl'
   $record = $context.companionWsl
+  # The companion profile rebuild: the hive does not load (the fact), or a cut-off rebuild left its carried record.
+  $context.companionProfileRebuild = $null
+  $unloadable = Get-Key $facts 'companionHiveUnloadable'
+  $rebuildRecord = Read-FleetCompanionProfileRebuildRecord $context
+  if ($companionSid -and ($unloadable -or $rebuildRecord)) {
+    $profile = $(if ($rebuildRecord) { $rebuildRecord.profileDirectory } else { Get-FleetProfileDirectory $companionSid })
+    $refusals = @(Get-FleetCompanionProfileRebuildRefusals $context $companionSid $profile $rebuildRecord)
+    if ($refusals.Count) { Stop-FleetCompanionProfileRebuild 'COMPANION_PROFILE_REBUILD_REFUSED' $refusals }
+    $context.companionProfileRebuild = @{ sid = $companionSid; profileDirectory = $profile; evidence = (Get-Key $unloadable 'evidence') }
+  }
   # Only a qualified record says the disk is a registered distribution this node must not leave behind;
-  # moved or copied (disk there, no registration) is the normal half-finished move.
-  if ($record -and $record.stage -ceq 'qualified' -and
+  # moved or copied (disk there, no registration) is the normal half-finished move. Under the rebuild the zero
+  # rows are the fact itself (the registration lives in the hive being rebuilt): the directory goes to the
+  # cleanup entries below instead.
+  if ($record -and $record.stage -ceq 'qualified' -and -not $context.companionProfileRebuild -and
       -not @($facts.wsl | Where-Object { $_.kind -ceq 'dedicated' -and $_.ownerSid -ceq $record.companionSid }).Count -and
       (Get-FleetPathItem $record.target)) { throw 'FLEET_DEDICATED_WSL_STILL_PRESENT' }
   foreach ($service in @(Get-FleetServices)) { Assert-FleetServiceOwnership $service }
@@ -2229,6 +2674,11 @@ function Invoke-FleetCleanup($context) {
   Stop-FleetWindowsWriters
   if ($context['afterStopWriters']) { & $context.afterStopWriters }
   Write-FleetLifecycleProgress 'cleanup' 'step-end' 'stop-writers'
+  if ($context['companionProfileRebuild']) {
+    Write-FleetLifecycleProgress 'cleanup' 'step-start' 'companion-profile'
+    Invoke-FleetCompanionProfileRebuild $context $context.companionProfileRebuild
+    Write-FleetLifecycleProgress 'cleanup' 'step-end' 'companion-profile'
+  }
   Write-FleetLifecycleProgress 'cleanup' 'step-start' 'wsl'
   Clear-FleetWslScratchTasks $context.operationId
   Remove-FleetWslProducts $facts.wsl $context.operationId $context['terminateCompanionDistribution']
@@ -2261,6 +2711,8 @@ function Get-FleetStepState([string]$step, $context) {
         $context.cleanupStateCause = Get-FleetInventoryCause $facts
         return 'unknown'
       }
+      # A hive that does not load, or a carried rebuild record, is cleanup work still to do.
+      if ((Get-Key $facts 'companionHiveUnloadable') -or (Read-FleetCompanionProfileRebuildRecord $context)) { return 'pending' }
       # The CI root, controller and companion accounts and the App key are
       # routing signals, but can legitimately remain during a clean reinstall.
       if (@($facts.residue -match '^(service|task|firewall|wsl):').Count -or @(Get-FleetProductPaths).Count -or (Test-FleetResidentRootAce)) {

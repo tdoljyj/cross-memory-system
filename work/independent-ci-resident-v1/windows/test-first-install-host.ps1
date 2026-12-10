@@ -501,6 +501,10 @@ try {
     Yes ($body -notmatch 'reg\.exe') 't13:no-reg-exe'
     Yes ($body -notmatch 'FIRST_INSTALL_COMPANION_HIVE_NOT_UNLOADED') 't13:no-unload-stop-code'
     Yes ($body.Contains('Get-FleetWslRegistryRows')) 't13:reads-through-the-fleet-entry'
+    # d81efffe (companion hive 1009): the read stays on the fleet entry with the owner SID, so the host reads the
+    # fleet's one fact: a hive whose original and protected copy both fail with 1009 is companionHiveUnloadable and
+    # counts 0 rows ('absent'), never a reading path of the host's own.
+    Yes ($body -cmatch 'Get-FleetWslRegistryRows \$sid' -and ($body -cnotmatch 'Invoke-FleetWslRegistry' -and $body -cnotmatch 'RegLoadAppKey')) 't13:reads-the-fleet-entry-with-the-owner-sid'
     $CompanionAccountName = 'clued-companion'
     function Get-LocalUser { [pscustomobject]@{ SID = [pscustomobject]@{ Value = $companion } } }
     # the fleet entry names the distribution: present
