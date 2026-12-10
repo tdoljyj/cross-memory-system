@@ -18,11 +18,17 @@ begin
 end $$;
 
 -- (a) 克隆在截短旧授权之前执行（clued_headless_binding_issue_v1 的顺序），此刻读到的就是旧连接完整的原期限。
-create or replace function clued_private.authorization_clone_sources_v2(p_old uuid,p_new uuid,p_expected jsonb,p_receipt uuid)
-returns void language sql volatile security definer set search_path='' as $$
-  select clued_private.ci_renew_clone_sources_v1(p_old,p_new,p_expected,p_receipt,
-    (select a.expires_at from clued_private.authorizations_v12 a where a.binding_id=p_old))
-$$;
+-- 与 20261119033000 同一写法：测试重放全链时后继迁移稍后才装，原函数不在就不建（否则后继的 create function 报已存在）。
+do $wrap$
+begin
+  if to_regprocedure('clued_private.authorization_clone_sources_v2(uuid,uuid,jsonb,uuid)') is not null then
+    execute $wrapper$create or replace function clued_private.authorization_clone_sources_v2(p_old uuid,p_new uuid,p_expected jsonb,p_receipt uuid)
+      returns void language sql volatile security definer set search_path='' as $body$
+        select clued_private.ci_renew_clone_sources_v1(p_old,p_new,p_expected,p_receipt,
+          (select a.expires_at from clued_private.authorizations_v12 a where a.binding_id=p_old))
+      $body$ $wrapper$;
+  end if;
+end $wrap$;
 
 -- (b) 没有对应授予的精确限制：期限不早于旧连接的跟随新连接，已撤销或独立更短的原样照抄。
 select pg_temp.term_patch('clued_private.ci_renew_clone_sources_v1(uuid,uuid,jsonb,uuid,timestamptz)',
@@ -56,9 +62,6 @@ begin
   end if;
   return null;
 end $$;
-create trigger authorization_term_follows_connection_v1 after update of expires_at on clued_private.authorizations_v12
-  for each row when (new.expires_at>old.expires_at and new.revoked_at is null)
-  execute function clued_private.authorization_term_follows_connection_v1();
 
 -- (d) 存量修复。来源写入时一律取连接当时的期限，所以“最晚来源期限早于连接期限”只会是轮换截短或延长滞后留下的；
 -- 恰在最晚时刻到期的那些就是被截的，改回连接期限；独立更短的不等于该时刻，不动。已因来源过期失效的令牌随之恢复：
@@ -96,12 +99,22 @@ begin
   return n;
 end $$;
 
-revoke all on function clued_private.authorization_clone_sources_v2(uuid,uuid,jsonb,uuid),
-  clued_private.ci_renew_clone_sources_v1(uuid,uuid,jsonb,uuid,timestamptz),
+-- authorization_clone_sources_v2 是替换既有函数，权限沿用原有，这里不重授也不收。
+revoke all on function clued_private.ci_renew_clone_sources_v1(uuid,uuid,jsonb,uuid,timestamptz),
   clued_private.authorization_term_follows_connection_v1(),
   clued_private.authorization_term_follow_repair_v1()
   from public,anon,authenticated,service_role;
 
-select clued_private.authorization_term_follow_repair_v1();
+-- 触发器与存量修复都依赖来源表（20261014044323 建）；测试重放全链时会跳过那批后继迁移，表不在则无可跟随、无可修，两者一起不做。
+-- 生产库一定有这些表，行为不变。
+do $guard$
+begin
+  if to_regclass('clued_private.authorization_source_bindings_v2') is not null then
+    create trigger authorization_term_follows_connection_v1 after update of expires_at on clued_private.authorizations_v12
+      for each row when (new.expires_at>old.expires_at and new.revoked_at is null)
+      execute function clued_private.authorization_term_follows_connection_v1();
+    perform clued_private.authorization_term_follow_repair_v1();
+  end if;
+end $guard$;
 
 drop function pg_temp.term_patch(text,text,text,integer);
