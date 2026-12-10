@@ -2408,6 +2408,49 @@ function Get-FleetProfileVhdxScan([string]$root) {
   @{ complete = $complete; paths = $paths.ToArray() }
 }
 
+# d81efffe: WSL2 leaves a paging disk swap.vhdx in a GUID directory under the launching user's %TEMP% when the virtual
+# machine did not shut down cleanly. Inside the companion's own profile that shape -- name exactly swap.vhdx, a GUID
+# parent, a <profile>\AppData\Local\Temp grandparent (case-insensitive; the field's are upper case) -- is a stale
+# residue of the profile's temp, not a data disk: the three shape tests here decide the shape, Get-FleetProfileVhdxState
+# decides stale vs in use. Any other vhdx is data and stays a refusal.
+function Test-FleetStaleSwapVhdx([string]$path, [string]$profile) {
+  if ((Split-Path -Leaf $path) -cne 'swap.vhdx') { return $false }
+  $parent = Split-Path -Parent $path
+  if ([IO.Path]::GetFileName($parent) -notmatch '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') { return $false }
+  $grandparent = Split-Path -Parent $parent
+  [string]::Equals([IO.Path]::GetFullPath($grandparent), [IO.Path]::GetFullPath((Join-Path $profile 'AppData\Local\Temp')),
+    [StringComparison]::OrdinalIgnoreCase)
+}
+
+# The exclusive-open probe, three states: 'free' when nothing holds the disk (a stale residue may go with the
+# profile; opened for reading alone, so no write right and no read-only attribute matters); 'in-use' when a sharing
+# or lock violation (Win32 32/33) shows a process still holds it; 'gone' when the file vanished since the scan
+# (FileNotFound / DirectoryNotFound: no item, not stale); 'probe-failed' for any other error. The handle always
+# closes again, in the finally.
+function Get-FleetProfileVhdxState([string]$path) {
+  $handle = $null
+  try {
+    $handle = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
+    'free'
+  } catch {
+    # In use when the Win32 error is a sharing or lock violation (32/33); gone when the file no longer exists.
+    # PowerShell 5.1 wraps a .NET method failure (MethodInvocationException) and the Win32 code is not always in
+    # the IOException's HResult, so the whole exception chain is searched: the low HRESULT word and the native
+    # code of every IOException, the native code of every Win32Exception. Anything else is a probe failure.
+    $exception = $_.Exception; if ($null -eq $exception) { $exception = $_ }
+    $state = 'probe-failed'
+    $cursor = $exception
+    $depth = 0
+    while ($null -ne $cursor -and $depth -lt 8) {
+      if ($cursor -is [IO.FileNotFoundException] -or $cursor -is [IO.DirectoryNotFoundException]) { $state = 'gone'; break }
+      if ($cursor -is [IO.IOException] -and ((($cursor.HResult -band 0xFFFF) -in @(32, 33)) -or ($cursor.NativeErrorCode -in @(32, 33)))) { $state = 'in-use'; break }
+      if ($cursor -is [ComponentModel.Win32Exception] -and $cursor.NativeErrorCode -in @(32, 33)) { $state = 'in-use'; break }
+      $cursor = $cursor.InnerException; $depth++
+    }
+    $state
+  } finally { if ($null -ne $handle) { $handle.Dispose() } }
+}
+
 # The companion-gh tree as opaque files: relative directories and files, no link anywhere (a link refuses).
 function Get-FleetCompanionGhEntries([string]$gh) {
   $directories = [Collections.Generic.List[string]]::new()
@@ -2474,6 +2517,8 @@ function Get-FleetCompanionProfilePin([string]$sid) {
 # rebuild record of a cut-off run (or null); its profile path wins over the registry, which may already be empty.
 function Get-FleetCompanionProfileRebuildRefusals($context, [string]$sid, [string]$profile, $record) {
   $items = [Collections.Generic.List[string]]::new()
+  # d81efffe: cleared at the top of every preflight, so a rerun of the same context carries no earlier value.
+  $context['staleSwapVhdx'] = $null
   foreach ($seam in @('rebuildCompanionProfile', 'checkCompanionGhOffline')) {
     if (-not $context[$seam]) { $items.Add('REBUILD_SEAM_MISSING:' + $seam) }
   }
@@ -2498,7 +2543,21 @@ function Get-FleetCompanionProfileRebuildRefusals($context, [string]$sid, [strin
     try { if (Test-FleetHiveLoaded $sid $profile) { $items.Add('HIVE_STILL_LOADED') } } catch { $items.Add('HIVE_STATE_UNREADABLE') }
     $scan = Get-FleetProfileVhdxScan $profile
     if (-not $scan.complete) { $items.Add('PROFILE_SCAN_INCOMPLETE') }
-    foreach ($path in @($scan.paths)) { $items.Add('VHDX_IN_PROFILE:' + $path) }
+    # A stale WSL swap.vhdx of the profile's own temp is not a refusal: free to open it goes with the profile and is
+    # recorded for the evidence; held open it is in use and refuses with its own code; gone since the scan adds no
+    # item and is not stale; any other probe error refuses with its own code. Any other vhdx refuses as before.
+    $stale = [Collections.Generic.List[string]]::new()
+    foreach ($path in @($scan.paths)) {
+      if (Test-FleetStaleSwapVhdx $path $profile) {
+        $state = Get-FleetProfileVhdxState $path
+        if ($state -ceq 'free') { $stale.Add($path); continue }                     # stale residue: not refused, it goes with the profile
+        if ($state -ceq 'in-use') { $items.Add('VHDX_IN_USE:' + $path); continue }  # in use: the new code
+        if ($state -ceq 'gone') { continue }                                        # gone since the scan: no item, not stale
+        $items.Add('VHDX_PROBE_FAILED:' + $path); continue                          # any other probe error: its own code
+      }
+      $items.Add('VHDX_IN_PROFILE:' + $path)                                   # anything else: refused as before
+    }
+    if ($stale.Count) { $context['staleSwapVhdx'] = @($stale) }                # recorded in the context for the evidence
   }
   if ($profile -and -not $record -and -not (Test-FleetCompanionGhCarriage (Get-FleetCompanionGhDirectory $profile))) {
     $items.Add('COMPANION_GH_NOT_CARRIABLE')
@@ -2533,7 +2592,8 @@ function Save-FleetCompanionHiveEvidence($context, [string]$sid, [string]$profil
     $files += @{ name = $name; present = $true; sha256 = $copied.sha256; length = $copied.length }
   }
   $evidence = [ordered]@{ contract = 'clued.independent-ci.companion-hive-evidence/1'; sid = $sid; profileDirectory = $profile
-    files = $files; regf = (Get-FleetHiveRegfEvidence (Join-Path $directory 'NTUSER.DAT')); fact = $factEvidence }
+    files = $files; regf = (Get-FleetHiveRegfEvidence (Join-Path $directory 'NTUSER.DAT')); fact = $factEvidence
+    staleSwapVhdx = @($context['staleSwapVhdx'] | Where-Object { $null -ne $_ }) }
   [IO.File]::WriteAllText($done, (ConvertTo-Json -InputObject $evidence -Compress -Depth 8))
   $directory
 }
@@ -2740,7 +2800,8 @@ function Invoke-FleetCleanupPreflight($context) {
     $profile = $(if ($rebuildRecord) { $rebuildRecord.profileDirectory } else { Get-FleetProfileDirectory $companionSid })
     $refusals = @(Get-FleetCompanionProfileRebuildRefusals $context $companionSid $profile $rebuildRecord)
     if ($refusals.Count) { Stop-FleetCompanionProfileRebuild 'COMPANION_PROFILE_REBUILD_REFUSED' $refusals }
-    $context.companionProfileRebuild = @{ sid = $companionSid; profileDirectory = $profile; evidence = (Get-Key $unloadable 'evidence') }
+    $context.companionProfileRebuild = @{ sid = $companionSid; profileDirectory = $profile; evidence = (Get-Key $unloadable 'evidence')
+      staleSwapVhdx = @($context['staleSwapVhdx'] | Where-Object { $null -ne $_ }) }
   }
   # Only a qualified record says the disk is a registered distribution this node must not leave behind;
   # moved or copied (disk there, no registration) is the normal half-finished move. Under the rebuild the zero
