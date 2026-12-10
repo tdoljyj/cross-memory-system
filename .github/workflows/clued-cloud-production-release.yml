@@ -108,6 +108,10 @@ on:
         required: true
       CLUED_MIGRATION_DATABASE_URL:
         required: true
+      # Task 57445713 (PLAN-57445713-3c-open §B3): only the automatic release call passes the deploy token; the migrate
+      # call does not, so it is optional here.
+      CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2:
+        required: false
 
 permissions:
   contents: read
@@ -164,14 +168,15 @@ jobs:
       cancel-in-progress: false
     needs: previous-interfaces
     # A dispatch needs the Owner as actor and trigger. A call carries its caller's event: push comes only from
-    # clued-migrate-on-main.yml on main, and only migrate mode is admitted for it, whoever pushed. !cancelled(): the
+    # clued-migrate-on-main.yml on main: migrate mode is admitted for it whoever pushed, and deploy and release (task
+    # 57445713) only on that run's first attempt, so a re-run never releases the same commit again. !cancelled(): the
     # previous-interfaces job is skipped in every other run and may fail in a fleet preflight; this job's own conditions
     # decide (a failed replay fails the step that requires it, below).
     if: >-
       !cancelled() &&
       github.ref == 'refs/heads/main' &&
       ((github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) ||
-      (github.event_name == 'push' && inputs.mode == 'migrate'))
+      (github.event_name == 'push' && (inputs.mode == 'migrate' || ((inputs.mode == 'deploy' || inputs.mode == 'release') && github.run_attempt == '1'))))
     runs-on: ubuntu-24.04
     # deploy and release: at least every step plus the rollback (each has its
     # own timeout-minutes; tests/production-release-gate.test.mjs checks the sum).
