@@ -889,7 +889,7 @@ test("丁′ gate guard: an existing ungated push-only workflow stays admitted w
   // 3) 修前修后都红（守住口子）：head 多一个触发就不再豁免
   for (const extra of ["  pull_request:\n", "  workflow_dispatch:\n"]) {
     const widened = workflow.replace("on:\n  push:\n    branches: [main]\n", `on:\n  push:\n    branches: [main]\n${extra}`);
-    assert.deepEqual(gateFindings(widened, workflow), ["self_hosted_timeout_raised_ungated:migrate"], extra);
+    assert.deepEqual(gateFindings(widened, workflow), ["self_hosted_timeout_raised_ungated:migrate", "self_hosted_timeout_raised_ungated:release"], extra);
   }
 });
 
