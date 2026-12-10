@@ -4,6 +4,9 @@ name: clued-cloud-node22-install
 # installs on Node 24 (npm 11). npm 10 validates the lockfile more strictly,
 # so a lockfile that npm 11 accepts can still fail `npm ci` on Node 22.
 # This job installs on the declared engines floor to catch that drift.
+# A PR that edits this file has its first attempt refused by the runner hook
+# (hosted admission lands after the hook reads); the hosted train's
+# hostedGateRerun re-runs it once admitted, with no manual re-run.
 
 on:
   pull_request:
