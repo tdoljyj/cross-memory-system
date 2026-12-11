@@ -67,6 +67,8 @@ test('一拍 waiting：拍末经 log 输出恰好一条每步结论 notice，含
     assert.ok(message.includes(`"reason":${JSON.stringify(step.reason)}`), message);
     assert.ok(message.includes(`"stage10":${JSON.stringify(step.stage10)}`), message);
   }
+  // 没组批的原因在 facts.wouldDo（本场景 reason 为 null）：每步那一行带上它，摘要与 notice 同一行。
+  assert.ok(message.includes('"wouldDo":"NO_FRONT"'), message);
   const summary = fs.readFileSync(file, 'utf8').trim().split('\n').map(line => line.replace(/^- /, ''));
   assert.deepEqual(message.split('%0A').map(part => part.replaceAll('%25', '%')), summary, '与摘要同一行 JSON，一步一段');
 });

@@ -512,7 +512,7 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
   }
 }
 
-// 任务 889bc340（PLAN-cebb0699 方案 B）：每一步之后追加一行 {step, action, reason, batch, members}（外加 stage10、stage8、held）到
+// 任务 889bc340（PLAN-cebb0699 方案 B）：每一步之后追加一行 {step, action, reason, wouldDo, batch, members}（外加 stage10、stage8、held）到
 // GITHUB_STEP_SUMMARY，“拍成功但没组批”能从摘要直接读到原因；同一行 JSON 也攒进 lines，拍末由 beatNotice 合成一条 notice。
 // 辅助：没设变量不写文件，写失败只跳过，不改拍的结论。
 function beatSummary(env, step, entry, result, lines) {
@@ -520,8 +520,8 @@ function beatSummary(env, step, entry, result, lines) {
     const front = result.facts?.openFrontBatch;
     const members = front ? (Array.isArray(front.members) ? front.members.map(m => m?.pr) : [front.pr]) : [];
     const held = Array.isArray(result.facts?.held) ? result.facts.held : [];
-    const line = JSON.stringify({ step: step + 1, action: entry.actions, reason: entry.reason, batch: front?.batchId ?? front?.testSha ?? null,
-      members, stage10: entry.stage10, stage8: entry.stage8, ...(held.length ? { held } : {}) });
+    const line = JSON.stringify({ step: step + 1, action: entry.actions, reason: entry.reason, wouldDo: result.facts?.wouldDo ?? null,
+      batch: front?.batchId ?? front?.testSha ?? null, members, stage10: entry.stage10, stage8: entry.stage8, ...(held.length ? { held } : {}) });
     lines.push(line);
     const file = env?.GITHUB_STEP_SUMMARY;
     if (typeof file === 'string' && file) fs.appendFileSync(file, `- ${line}
