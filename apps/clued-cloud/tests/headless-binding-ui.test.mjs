@@ -261,7 +261,8 @@ test('a refusal is shown in plain words', async t => {
   checkbox(f, '个人记录', '查看审计回执').props.onChange({ target: { checked: true } }); f.render();
   f.button('预览').props.onClick();
   f.calls[1].resolve({ data: { status: 'rejected', error_code: 'headless_binding_role_scope_missing' }, error: null }); await f.settle();
-  assert.ok(f.text().includes('新令牌需要保留对应权限'));
+  assert.ok(f.text().includes('新令牌需要保留对应权限（CI 准入要读取）'));
+  assert.ok(!f.text().includes('发布门口'), 'the retired release door is not named');
   f.button('预览').props.onClick();
   f.calls[2].resolve({ data: null, error: { message: 'direct_human_session_required', code: '42501' } }); await f.settle();
   assert.ok(f.text().includes('需要你本人直接登录 BeamingFace'));
@@ -294,6 +295,17 @@ test('a role Binding names its GitHub secret, and a rotation says which secret t
   assert.ok(f.text(alert).includes('旧令牌'));
 });
 
+
+test('a role the database no longer has (release-door, retired 20261211120000) gets no label and names no secret', async t => {
+  const f = fixture(); t.after(() => f.unmount());
+  await open(f, [...ROWS, { binding_id: 'b-door', agent_name: 'release-workflow', vendor: 'GitHub Actions', kind: 'legacy',
+    expires_at: null, version: null, roles: ['release-door'], grants: null }]);
+  const door = f.nodes('article').find(n => f.text(n).includes('release-workflow'));
+  assert.ok(door);
+  assert.ok(!f.text(door).includes('令牌存放在'), 'no secret is named for it');
+  for (const retired of ['发布门口', 'CLUED_RELEASE_TOKEN', '生产发布用的 Binding'])
+    assert.ok(!f.text().includes(retired), `the page no longer says ${retired}`);
+});
 
 test('new issuance with all-context capability preselects only the macro and a range change clears exact choices',async t=>{
  const f=fixture();t.after(()=>f.unmount());f.emit('INITIAL_SESSION',session('owner'));

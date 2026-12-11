@@ -15,14 +15,18 @@ import { enableManualOwnerApprovalFixture } from './manual-owner-approval-fixtur
 import { CI_SIGNATURES, CLOSEOUT_MIGRATION, assertGatewayCloseoutBoundary, snapshotCallerCatalog, setWorkerGatewayCaller, workerGatewayRpc, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
 
 // Owner Credential v0.1 §6.1, the release door (migrations
-// 20261003170000_owner_grants_release_door and, since 11-19,
-// 20261119130000_release_door_db_identity_v1): the production release
+// 20261003170000_owner_grants_release_door, 11-19's
+// 20261119130000_release_door_db_identity_v1 and the role retirement of
+// 20261211120000_binding_role_release_door_retire_v1): the production release
 // workflow consumes an Owner Grant by action and resources only (Owner
 // choice), and when nothing admits it opens or reuses a pending request whose
 // link the run prints. Since the install migration the workflow is identified
 // by its database login, not by a Binding token: clued_private.release_door_v1
 // is callable by that login only, the public door refuses the release actions,
-// and the retired release-door Binding and its role row are revoked.
+// and the install revoked the release-door Binding and its role row. The
+// migrations apply in three stages: before the install (the token-identified
+// release door in use), between the install and the retirement, and from the
+// retirement on, when the release-door role itself is gone.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -88,6 +92,7 @@ const session = (sub, sessionId = 'sess-main', extra = {}) =>
 
 
 const INSTALL = '20261119130000_release_door_db_identity_v1.sql';
+const RETIRE = '20261211120000_binding_role_release_door_retire_v1.sql';
 const REPOSITORY = 'tdoljyj/cross-memory-system';
 const commit = (c) => `repo:${REPOSITORY}/${c.repeat(40)}`;
 const migrationFile = (c, name = INSTALL) => `${commit(c)}/apps/clued-cloud/supabase/migrations/${name}`;
@@ -119,8 +124,8 @@ test('owner grants: the release door is the database login, consumes by action a
       grant usage on schema auth,extensions to anon,authenticated,service_role;
       grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
     // Production's order: every migration before the install file, then the
-    // state the install meets (the token-identified release door in use), then
-    // the install file and anything after it.
+    // state the install meets (the token-identified release door in use), the
+    // install file and everything up to the retirement, then the retirement.
     const names = (await fs.readdir(path.join(root, 'supabase/migrations'))).filter((name) => name.endsWith('.sql')).sort();
     await applyQualifiedMigrations(admin, names.filter((name) => name < INSTALL));
     await allowRawTestBindings(admin);
@@ -198,7 +203,7 @@ test('owner grants: the release door is the database login, consumes by action a
     await assert.rejects(() => publicDoor('release', { action: 'release.production', resources: [commit('0')] }),
       /binding_not_authorized/);
 
-    for (const name of names.filter((name) => name >= INSTALL)) {
+    for (const name of names.filter((name) => name >= INSTALL && name < RETIRE)) {
       const sql = await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8');
       try { await admin.query(sql); } catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }
@@ -219,7 +224,47 @@ test('owner grants: the release door is the database login, consumes by action a
       assert.deepEqual(installed.retired_bindings, [bindingIds.release]);
       assert.equal((await admin.query('select revoked_at from clued_private.binding_roles_v1 where id=$1', [admissionRole])).rows[0].revoked_at,
         null, 'other roles are untouched');
-      await assert.rejects(() => admin.query(`select clued_private.release_door_install_v1('${REPOSITORY}')`), /release_door_already_installed/);
+    });
+
+    // The state the retirement migration meets: a live release-door row again,
+    // as a page click before the migration would have written.
+    await addBinding('release2', userId, ['context:read', 'context:write']);
+    const release2Role = await markRole('release2', 'release-door');
+    for (const name of names.filter((name) => name >= RETIRE)) {
+      const sql = await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8');
+      try { await admin.query(sql); } catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
+    }
+
+    await t.test('8. the release-door role is retired: its rows gone under one receipt, the role refused everywhere', async () => {
+      assert.equal((await admin.query("select count(*)::int c from clued_private.binding_roles_v1 where role='release-door'")).rows[0].c,
+        0, 'no release-door row survives, live or revoked');
+      const retired = (await admin.query(`select metadata from public.clued_audit_receipts
+        where operation='binding_role_retire' and object_type='binding_role' and object_id='release-door'`)).rows;
+      assert.equal(retired.length, 1, 'one retire receipt for the account');
+      assert.equal(retired[0].metadata.receipt_kind, 'BINDING_ROLE_RETIRED');
+      const snapshot = retired[0].metadata.rows;
+      assert.deepEqual(snapshot.map((r) => r.id).sort(), [releaseRole, release2Role].sort(), 'the receipt names exactly the two rows');
+      assert.ok(snapshot.find((r) => r.id === releaseRole).revoked_receipt_id, 'the install-revoked row keeps its end receipt in the snapshot');
+      assert.equal(snapshot.find((r) => r.id === release2Role).revoked_at, null, 'the live row is snapshotted as it was');
+      const admission = (await admin.query('select id,revoked_at from clued_private.binding_roles_v1 where id=$1', [admissionRole])).rows[0];
+      assert.deepEqual([admission.id, admission.revoked_at], [admissionRole, null], 'the ci-admission row is untouched');
+      await assert.rejects(() => admin.query(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id)
+        values($1,$2,'release-door',now(),$3)`, [userId, bindingIds.claude, admissionRole]),
+      (error) => error.code === '23514', 'the tightened role check refuses the role');
+      const issued = await native('clued_binding_role_confirmation_issue_v1',
+        { binding_id: bindingIds.claude, role: 'release-door', enabled: true });
+      assert.deepEqual([issued.status, issued.error_code], ['rejected', 'binding_role_invalid'], JSON.stringify(issued));
+      const listed = await native('clued_binding_roles_list_v1', {});
+      assert.deepEqual(listed.roles.map((r) => r.role), ['ci-admission', 'resident-upgrade'], JSON.stringify(listed.roles));
+      assert.equal((await admin.query("select clued_private.binding_role_title_v1('release-door') t")).rows[0].t, null,
+        'the title function has no release-door branch');
+      assert.equal((await admin.query("select to_regprocedure('clued_private.release_door_install_v1(text)') p")).rows[0].p, null,
+        'the one-shot install is gone');
+      assert.deepEqual((await admin.query(`select p.oid::regprocedure::text signature from pg_proc p
+        join pg_namespace n on n.oid=p.pronamespace
+        where n.nspname in ('public','clued_private')
+          and position(chr(39)||'release-door'||chr(39) in p.prosrc) > 0`)).rows, [],
+        'no function body still quotes the role (the release-door: request prefix does not match)');
     });
 
     await t.test('1. incident: the release token is expired, the switch is on; the database login consumes a migration grant', async () => {
@@ -267,7 +312,7 @@ test('owner grants: the release door is the database login, consumes by action a
 
     await t.test('2. only the database login reaches the door', async () => {
       for (const role of PROTECTED_ROLES) {
-        for (const signature of ['clued_private.release_door_v1(jsonb)', 'clued_private.release_door_install_v1(text)']) {
+        for (const signature of ['clued_private.release_door_v1(jsonb)']) {
           assert.equal((await admin.query("select has_function_privilege($1,$2,'EXECUTE') allowed", [role, signature])).rows[0].allowed,
             false, `${role} cannot execute ${signature}`);
         }
@@ -301,23 +346,21 @@ test('owner grants: the release door is the database login, consumes by action a
       }
     });
 
-    await t.test('4. the public door refuses the release actions to a valid release-door token; resident upgrades unchanged', async () => {
-      await addBinding('release2', userId, ['context:read', 'context:write']);
-      await markRole('release2', 'release-door');
+    await t.test('4. the public door refuses the release actions to any token; resident upgrades unchanged', async () => {
       const before = await counts();
       for (const action of ['release.production', 'migration.production']) {
-        await assert.rejects(() => publicDoor('release2', { action, resources: [commit('4')] }),
+        await assert.rejects(() => publicDoor('claude', { action, resources: [commit('4')] }),
           (error) => error.code === '42501' && /owner_grant_door_release_token_retired/.test(error.message));
       }
       assert.deepEqual(await counts(), before, 'no request, grant use or receipt');
-      await assert.rejects(() => publicDoor('release2', { action: 'repo.protected_change', resources: [commit('4')] }),
+      await assert.rejects(() => publicDoor('claude', { action: 'repo.protected_change', resources: [commit('4')] }),
         /owner_grant_door_action_invalid/);
       await addBinding('node-a', userId, ['context:read']);
       await markRole('node-a', 'resident-upgrade');
       const upgrade = await publicDoor('node-a', { action: 'ci.resident_upgrade',
         resources: [`ci-resident:node-a/${'e'.repeat(64)}`], op_id: uuid() });
       assert.deepEqual([upgrade.status, upgrade.action], ['ok', 'ci.resident_upgrade'], JSON.stringify(upgrade));
-      await assert.rejects(() => publicDoor('release2', { action: 'ci.resident_upgrade',
+      await assert.rejects(() => publicDoor('claude', { action: 'ci.resident_upgrade',
         resources: [`ci-resident:node-a/${'e'.repeat(64)}`], op_id: uuid() }), /owner_grant_door_binding_not_authorized/);
     });
 
