@@ -16,6 +16,10 @@ import { RELEASE_INPUTS, isReleaseInput, main as planMain, planRelease } from '.
 import { HALT_AFTER_ROLLBACKS, HALT_JOB, HALT_STEP, RELEASE_JOB, ROLLBACK_JOB, HANDOFF_STEP, ROLLBACK_STEP, FIRST_DEPLOY_STEP, STATUS_ISSUE_TITLE,
   WORKFLOW_FILE, classifyRun, decide, decideHalt, halt as haltRun } from '../scripts/release-halt.mjs';
 import { WRANGLER_CONFIGS } from '../scripts/release-worker-versions.mjs';
+// Task 6794b63f: what this task adds is read off the modules, so a missing export fails its own tests only.
+import * as haltModule from '../scripts/release-halt.mjs';
+import * as workerVersions from '../scripts/release-worker-versions.mjs';
+import { deflateRawSync, crc32 } from 'node:zlib';
 import { compilePublisherSource } from '../../../scripts/ci/clued-production-publisher-source.mjs';
 import { roleDefinitionDigest } from '../../../scripts/ci/clued-workflow-profile.mjs';
 
@@ -308,7 +312,9 @@ test('every file the Worker sources import is a release input', async () => {
 const job = (name, steps) => ({ name, steps: Object.entries(steps).map(([step, conclusion]) => ({ name: step, conclusion })) });
 const GATE_STEP = "Require main's tip with every required check green";
 // Task 57445713 (方案甲): the release job hands the rollback over (HANDOFF_STEP); the rollback job rolls back (ROLLBACK_STEP).
-const releasedRun = [job(RELEASE_JOB, { [FIRST_DEPLOY_STEP]: 'success', [HANDOFF_STEP]: 'skipped' })];
+// Task 6794b63f: a release passed every verification once G6 reached its verdict.
+const G6 = 'Verify exact live commit and currentness transport';
+const releasedRun = [job(RELEASE_JOB, { [FIRST_DEPLOY_STEP]: 'success', [HANDOFF_STEP]: 'skipped', [G6]: 'success' })];
 const rolledBackRun = [job(RELEASE_JOB, { [FIRST_DEPLOY_STEP]: 'success', [HANDOFF_STEP]: 'success' }),
   job(ROLLBACK_JOB, { [ROLLBACK_STEP]: 'success' })];
 const rollbackFailedRun = [job(RELEASE_JOB, { [FIRST_DEPLOY_STEP]: 'failure', [HANDOFF_STEP]: 'success' }),
@@ -383,7 +389,13 @@ test('a run is classified by its release job: rolled back, rollback failed, rele
   assert.equal(handed('success', null), 'rollback_failed', 'the rollback job never ran');
   assert.equal(handed('success', {}), 'rollback_failed', 'the rollback job ended before its rollback step');
   for (const conclusion of ['failure', 'cancelled']) assert.equal(handed(conclusion, null), 'rollback_failed', conclusion);
-  assert.equal(handed('skipped', null), 'released');
+  // Task 6794b63f (戊): with no hand-over, G6's verdict tells a release from a run cut off half way (a force-cancel or a lost
+  // runner, which runs no always() step): unresolved, recovered by clued-cloud-release-recover.yml.
+  const unhanded = (g6, release = {}) => classifyRun([{ ...job(RELEASE_JOB, { [FIRST_DEPLOY_STEP]: 'success', [HANDOFF_STEP]: 'skipped',
+    ...g6 === undefined ? {} : { [G6]: g6 } }), ...release }]).outcome;
+  for (const g6 of ['success', 'failure']) assert.equal(unhanded(g6), 'released', g6);
+  for (const g6 of [undefined, null, 'skipped', 'cancelled']) assert.equal(unhanded(g6), 'unresolved', String(g6));
+  assert.equal(unhanded(undefined, { conclusion: 'success' }), 'released', 'a release job that succeeded');
   assert.equal(classifyRun(releasedRun).outcome, 'released');
   assert.equal(classifyRun(nothingRun).outcome, 'not_attempted');
   assert.equal(classifyRun([...rolledBackRun, haltedJob('success')]).halted, true);
@@ -455,4 +467,380 @@ test('the dispatch stays the Owner\'s alone', () => {
   const condition = expressionOf(releaseWorkflow.jobs.release.if);
   assert.match(condition, /github\.event_name == 'workflow_dispatch' && github\.actor == github\.repository_owner && github\.triggering_actor == github\.repository_owner/);
   assert.doesNotMatch(JSON.stringify(releaseWorkflow.on.workflow_dispatch.inputs.mode.options), /auto/);
+});
+
+// ---- Task 6794b63f (PLAN-6794b63f-runner-loss-rollback-20261211 §2.2 乙 戊, §3.1) ---------------------------------------
+
+// T5: a run cut off after its first deploy (no hand-over, no G6 verdict) is unresolved: it does not halt by itself (the
+// recovery workflow restores it), and it counts as a rollback in the look back. A release whose opening recovery failed
+// deployed nothing and halts: production may still serve what the earlier run left.
+const RECOVER_STEP = 'Recover production from an unfinished earlier release';
+const unresolvedRun = [job(RELEASE_JOB, { [FIRST_DEPLOY_STEP]: 'success' })];
+const recoveryFailedRun = [job(RELEASE_JOB, { [RECOVER_STEP]: 'failure', [FIRST_DEPLOY_STEP]: 'skipped', [HANDOFF_STEP]: 'skipped' })];
+test('6794b63f T5: a run cut off after its first deploy is unresolved and counts as a rollback; a failed opening recovery halts', () => {
+  assert.equal(haltModule.RECOVER_STEP, RECOVER_STEP);
+  assert.equal(haltModule.G6_STEP, G6);
+  assert.equal(classifyRun(unresolvedRun).outcome, 'unresolved');
+  assert.equal(classifyRun([job(RELEASE_JOB, { [FIRST_DEPLOY_STEP]: 'cancelled', [HANDOFF_STEP]: null, [G6]: null })]).outcome, 'unresolved');
+  assert.deepEqual(decideHalt(classifyRun(unresolvedRun), []), { halt: false }, 'the recovery workflow handles it');
+  assert.deepEqual(decideHalt(classifyRun(unresolvedRun), [classifyRun(rolledBackRun)]), { halt: false });
+  assert.deepEqual(decideHalt(classifyRun(rolledBackRun), [classifyRun(unresolvedRun)]), { halt: true, reason: 'consecutive_rollbacks' });
+  assert.deepEqual(decideHalt(classifyRun(rolledBackRun), [classifyRun(refusedRun), classifyRun(unresolvedRun)]),
+    { halt: true, reason: 'consecutive_rollbacks' });
+  assert.equal(classifyRun(recoveryFailedRun).outcome, 'recovery_failed');
+  assert.deepEqual(decideHalt(classifyRun(recoveryFailedRun), []), { halt: true, reason: 'recovery_failed' });
+  assert.equal(classifyRun([job(RELEASE_JOB, { [RECOVER_STEP]: 'cancelled' })]).outcome, 'recovery_failed');
+  assert.equal(classifyRun([job(RELEASE_JOB, { [RECOVER_STEP]: 'success', [FIRST_DEPLOY_STEP]: 'skipped' })]).outcome, 'not_attempted');
+  // A failed recovery ends the look back as a failed rollback does.
+  assert.deepEqual(decideHalt(classifyRun(rolledBackRun), [classifyRun(recoveryFailedRun), classifyRun(rolledBackRun)]), { halt: false });
+});
+
+test('6794b63f: the recovery workflow\'s halt names its reason and the run it recovered', async () => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'release-halt-recover-'));
+  try {
+    const summary = path.join(directory, 'summary');
+    const calls = [];
+    const fetchImpl = async (url, init = {}) => {
+      calls.push(`${init.method} ${url.replace('https://api.example/repos/o/r', '')}`);
+      const reply = (body, status = 200) => ({ ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
+      if (url.includes('/attempts/1/jobs')) return reply({ jobs: [job('recover', { 'Recover production from the newest record': 'failure' })] });
+      if (url.endsWith('/disable')) return reply(null, 204);
+      if (url.includes('/issues?')) return reply([]);
+      if (url.endsWith('/issues')) return reply({ number: 1 }, 201);
+      throw new Error(`unexpected ${url}`);
+    };
+    await haltRun({ env: { GITHUB_API_URL: 'https://api.example', GITHUB_REPOSITORY: 'o/r', GH_TOKEN: 't', GITHUB_RUN_ID: '31',
+      SOURCE_RUN_ID: '29', GITHUB_SERVER_URL: 'https://github.example', GITHUB_REPOSITORY_OWNER: 'o', GITHUB_SHA: A,
+      HALT_REASON: 'recovery_failed', GITHUB_STEP_SUMMARY: summary }, fetchImpl, readEdges: edges(A) });
+    const text = readFileSync(summary, 'utf8');
+    assert.doesNotMatch(text, /判停：recovery_failed/, 'the reason has its own words');
+    assert.match(text, /https:\/\/github\.example\/o\/r\/actions\/runs\/29/);
+    assert.match(text, /Recover production from the newest record/);
+    assert.equal(calls[0], 'PUT /actions/workflows/clued-migrate-on-main.yml/disable');
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+// ---- recover: the newest record off the runner, judged from the Actions API, restored only when unsettled -----------
+
+const V = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222', '33333333-3333-4333-8333-333333333333'];
+const NEW = ['44444444-1111-4111-8111-111111111111', '55555555-2222-4222-8222-222222222222', '66666666-3333-4333-8333-333333333333'];
+const RECORD_PATH = '.github/workflows/clued-cloud-production-release.yml';
+const CALLER_PATH = '.github/workflows/clued-migrate-on-main.yml';
+const recordOf = (runId, attempt = 1) => ({ contract: 'clued.production-worker-versions.v1', mode: 'release', source_commit: C,
+  recorded_at: '2026-12-11T00:00:00.000Z', run_id: String(runId), run_attempt: String(attempt),
+  workers: workerVersions.WORKERS.map(({ name }, i) => ({ name, version_id: V[i] })),
+  edge: { 'clued-cloud': { source_commit: B }, 'clued-connect': { source_commit: B, revision: 'r' } }, config_identical: true });
+// A zip as upload-artifact v4 writes it: deflated, sizes in a trailing data descriptor (general purpose bit 3).
+function zipOf(name, text) {
+  const data = Buffer.from(text), packed = deflateRawSync(data), file = Buffer.from(name), crc = crc32(data);
+  const local = Buffer.alloc(30); local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(8, 6);
+  local.writeUInt16LE(8, 8); local.writeUInt16LE(file.length, 26);
+  const descriptor = Buffer.alloc(16); descriptor.writeUInt32LE(0x08074b50, 0); descriptor.writeUInt32LE(crc, 4);
+  descriptor.writeUInt32LE(packed.length, 8); descriptor.writeUInt32LE(data.length, 12);
+  const central = Buffer.alloc(46); central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6);
+  central.writeUInt16LE(8, 8); central.writeUInt16LE(8, 10); central.writeUInt32LE(crc, 16); central.writeUInt32LE(packed.length, 20);
+  central.writeUInt32LE(data.length, 24); central.writeUInt16LE(file.length, 28); central.writeUInt32LE(0, 42);
+  const body = Buffer.concat([local, file, packed, descriptor]);
+  const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(1, 8); end.writeUInt16LE(1, 10);
+  end.writeUInt32LE(central.length + file.length, 12); end.writeUInt32LE(body.length, 16);
+  return Buffer.concat([body, central, file, end]);
+}
+const artifactOf = (id, runId, { branch = 'main', repository = 1, expired = false, created = `2026-12-11T00:00:${String(id % 60).padStart(2, '0')}Z` } = {}) =>
+  ({ id, name: 'clued-cloud-worker-versions', expired, created_at: created,
+    workflow_run: { id: runId, repository_id: 1, head_repository_id: repository, head_branch: branch } });
+const runOf = (id, { path: runPath = RECORD_PATH, event = 'workflow_dispatch', status = 'completed', branch = 'main', fork = false,
+  attempt = 1 } = {}) => ({ id, path: runPath, event, status, head_branch: branch, run_attempt: attempt,
+  repository: { full_name: 'o/r' }, head_repository: { full_name: fork ? 'fork/r' : 'o/r' } });
+const lostJobs = [job('release', { [FIRST_DEPLOY_STEP]: 'success', 'Deploy Clued production Worker': null, [HANDOFF_STEP]: null, [G6]: null })];
+const cancelledJobs = [job('release', { [FIRST_DEPLOY_STEP]: 'success', 'Deploy Clued production Worker': 'cancelled', [HANDOFF_STEP]: null, [G6]: null })];
+// The Actions API and the artifact's storage as recover sees them. failing: a path part whose reads answer 500.
+// transient: { part, times = 1, status = 502 | 'network', headers }: the first `times` reads of that part fail so.
+function fakeActions({ artifacts = [], runs = {}, jobs = {}, records = {}, failing = null, transient = null }) {
+  const calls = [];
+  let failures = 0;
+  const fetchImpl = async (url, init = {}) => {
+    calls.push(`${init.method ?? 'GET'} ${url}`);
+    const reply = (body, status = 200, headers = {}) => ({ ok: status < 300, status, headers: new Headers(headers),
+      json: async () => body, text: async () => JSON.stringify(body), arrayBuffer: async () => body });
+    if (failing && url.includes(failing)) return reply({ message: 'boom' }, 500);
+    if (transient && url.includes(transient.part) && failures < (transient.times ?? 1)) {
+      failures += 1;
+      if (transient.status === 'network') throw new TypeError('fetch failed');
+      return reply({ message: 'transient' }, transient.status ?? 502, transient.headers ?? {});
+    }
+    const blob = /^https:\/\/blob\.example\/(\d+)$/.exec(url);
+    if (blob) {
+      assert.equal(init.headers?.authorization, undefined, 'the storage link carries no token');
+      const zip = zipOf('worker-versions.json', JSON.stringify(records[blob[1]]));
+      return reply(zip.buffer.slice(zip.byteOffset, zip.byteOffset + zip.length));
+    }
+    assert.ok(url.startsWith('https://api.example/repos/o/r/'), url);
+    assert.equal(init.headers?.authorization, 'Bearer t');
+    const at = url.slice('https://api.example/repos/o/r'.length);
+    if (at === '/actions/artifacts?name=clued-cloud-worker-versions&per_page=100') return reply({ total_count: artifacts.length, artifacts });
+    const zip = /^\/actions\/artifacts\/(\d+)\/zip$/.exec(at);
+    if (zip) return reply(null, 302, { location: `https://blob.example/${zip[1]}` });
+    const attempt = /^\/actions\/runs\/(\d+)\/attempts\/(\d+)\/jobs\?per_page=100$/.exec(at);
+    if (attempt) return reply({ jobs: jobs[`${attempt[1]}/${attempt[2]}`] ?? [] });
+    const run = /^\/actions\/runs\/(\d+)$/.exec(at);
+    if (run && runs[run[1]]) return reply(runs[run[1]]);
+    return reply({ message: 'Not Found' }, 404);
+  };
+  return { fetchImpl, calls };
+}
+// Production: three Workers and two edges. deployed: whether the failed run's versions are still served.
+function fakeProduction({ deployed = true, rollbackWorks = true } = {}) {
+  const served = Object.fromEntries(workerVersions.WORKERS.map(({ name }, i) => [name, deployed ? NEW[i] : V[i]]));
+  const commands = [];
+  let slept = 0;
+  const wrangler = async (args) => {
+    commands.push(args.slice(0, 2).join(' '));
+    if (args[0] === 'deployments') return { status: 0, stdout: JSON.stringify({ versions: [{ version_id: served[args[3]], percentage: 100 }] }), stderr: '' };
+    if (args[0] === 'rollback') { if (rollbackWorks) served[args[3]] = args[1]; return { status: rollbackWorks ? 0 : 1, stdout: '', stderr: '' }; }
+    throw new Error(`unexpected wrangler ${args.join(' ')}`);
+  };
+  const restored = () => workerVersions.WORKERS.every(({ name }, i) => served[name] === V[i]);
+  const readEdges = async () => restored() ? { 'clued-cloud': { source_commit: B }, 'clued-connect': { source_commit: B, revision: 'r' } }
+    : { 'clued-cloud': { source_commit: C }, 'clued-connect': { source_commit: C, revision: 'r2' } };
+  return { wrangler, readEdges, commands, rollbacks: () => commands.filter((c) => c.startsWith('rollback')).length,
+    sleep: async () => { slept += 1; }, slept: () => slept, wait: async () => {}, restored };
+}
+const ENV = { GITHUB_API_URL: 'https://api.example', GITHUB_REPOSITORY: 'o/r', GH_TOKEN: 't', GITHUB_RUN_ID: '999', GITHUB_SHA: C };
+async function runRecover(actions, production, env = ENV) {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'release-recover-'));
+  try {
+    const out = path.join(directory, 'worker-recover.json');
+    const code = await workerVersions.main(['recover', '--out', out], { env, fetchImpl: actions.fetchImpl, wrangler: production.wrangler,
+      wait: production.wait, sleep: production.sleep, readEdges: production.readEdges, windowMs: 0 });
+    let evidence = null;
+    try { evidence = JSON.parse(readFileSync(out, 'utf8')); } catch { /* none written */ }
+    return { code, evidence };
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+const oneRecord = (jobs, run = {}, record = recordOf(500)) => ({ artifacts: [artifactOf(70, 500)], runs: { 500: runOf(500, run) },
+  jobs: { '500/1': jobs }, records: { 70: record } });
+
+test('6794b63f recover: a lost runner or a force-cancel after the first deploy is rolled back to the newest record', async () => {
+  assert.equal(typeof workerVersions.recover, 'function', 'release-worker-versions.mjs exports no recover');
+  for (const [what, jobs] of [['runner lost', lostJobs], ['force-cancel', cancelledJobs]]) {
+    const production = fakeProduction();
+    const { code, evidence } = await runRecover(fakeActions(oneRecord(jobs)), production);
+    assert.equal(code, 0, what);
+    assert.equal(production.rollbacks(), 3, what);
+    assert.ok(production.restored(), what);
+    assert.equal(evidence.status, 'restored', what);
+    assert.equal(evidence.record.run_id, '500', what);
+  }
+  // A release called by clued-migrate-on-main: its run is the caller's, its jobs "release / <id>".
+  const called = lostJobs.map((entry) => ({ ...entry, name: `release / ${entry.name}` }));
+  const production = fakeProduction();
+  assert.equal((await runRecover(fakeActions(oneRecord(called, { path: CALLER_PATH, event: 'push' })), production)).code, 0);
+  assert.equal(production.rollbacks(), 3);
+  // A rollback that does not restore fails the step, so the recovery workflow halts.
+  const stuck = fakeProduction({ rollbackWorks: false });
+  const failed = await runRecover(fakeActions(oneRecord(lostJobs)), stuck);
+  assert.notEqual(failed.code, 0);
+  assert.equal(failed.evidence.status, 'not_restored');
+});
+
+test('6794b63f recover: a settled run, or production already serving the record, rolls nothing back', async () => {
+  const settled = [
+    ['the release job succeeded', [{ ...job('release', { [FIRST_DEPLOY_STEP]: 'success', [G6]: 'success' }), conclusion: 'success' }]],
+    ['G6 reached its verdict', [job('release', { [FIRST_DEPLOY_STEP]: 'success', [G6]: 'failure' })]],
+    ['the rollback job restored', [job('release', { [FIRST_DEPLOY_STEP]: 'failure', [HANDOFF_STEP]: 'success' }),
+      job('rollback', { [ROLLBACK_STEP]: 'success' })]],
+    ['nothing was deployed', [job('release', { "Require main's tip with every required check green": 'failure', [FIRST_DEPLOY_STEP]: 'skipped' })]],
+  ];
+  for (const [what, jobs] of settled) {
+    const production = fakeProduction();
+    const { code, evidence } = await runRecover(fakeActions(oneRecord(jobs)), production);
+    assert.equal(code, 0, what);
+    assert.deepEqual(production.commands, [], `${what}: no Worker is read or touched`);
+    assert.equal(evidence.status, 'none', what);
+  }
+  // Unsettled, but production already serves the record (the run's own rollback, or a recovery before this one, did it):
+  // one reading, no propagation window, no rollback.
+  const production = fakeProduction({ deployed: false });
+  const { code, evidence } = await runRecover(fakeActions(oneRecord(lostJobs)), production);
+  assert.equal(code, 0);
+  assert.equal(production.rollbacks(), 0);
+  assert.equal(production.slept(), 0, 'no propagation window');
+  assert.equal(evidence.status, 'none');
+  assert.match(evidence.reason, /serves the record/);
+});
+
+test('6794b63f recover: only a main record of this repository from a release entry counts; a run still going is left alone', async () => {
+  const good = artifactOf(60, 400);
+  const ignored = [
+    ['another branch', artifactOf(90, 801, { branch: 'feature' }), runOf(801, { branch: 'feature' })],
+    ['a fork', artifactOf(91, 802, { repository: 2 }), runOf(802, { fork: true })],
+    ['another workflow', artifactOf(92, 803), runOf(803, { path: '.github/workflows/clued-storage-read-config.yml' })],
+    ['a pull request event', artifactOf(93, 804), runOf(804, { event: 'pull_request' })],
+    ['expired', artifactOf(94, 805, { expired: true }), runOf(805)],
+  ];
+  for (const [what, artifact, run] of ignored) {
+    // Newer than the good record, yet ignored: the good record's lost run is recovered.
+    const production = fakeProduction();
+    const { code, evidence } = await runRecover(fakeActions({ artifacts: [artifact, good], runs: { [run.id]: run, 400: runOf(400) },
+      jobs: { '400/1': lostJobs, [`${run.id}/1`]: lostJobs }, records: { 60: recordOf(400), [artifact.id]: recordOf(run.id) } }), production);
+    assert.equal(code, 0, what);
+    assert.equal(evidence.record.run_id, '400', `${what}: the wrong record was used`);
+    assert.equal(production.rollbacks(), 3, what);
+    // Alone, it is no record at all: nothing to do.
+    const alone = fakeProduction();
+    const none = await runRecover(fakeActions({ artifacts: [artifact], runs: { [run.id]: run }, jobs: { [`${run.id}/1`]: lostJobs },
+      records: { [artifact.id]: recordOf(run.id) } }), alone);
+    assert.equal(none.code, 0, what);
+    assert.deepEqual(alone.commands, [], what);
+  }
+  // No record at all (the first release, or every record expired): nothing to do.
+  const empty = fakeProduction();
+  assert.equal((await runRecover(fakeActions({}), empty)).code, 0);
+  assert.deepEqual(empty.commands, []);
+  // The newest record's run is still going and is not this run: that run settles itself (under the lock it cannot be).
+  const going = fakeProduction();
+  const result = await runRecover(fakeActions(oneRecord(lostJobs, { status: 'in_progress' })), going);
+  assert.equal(result.code, 0);
+  assert.deepEqual(going.commands, []);
+  // It is this run (a re-run of a release whose first attempt was cut off): its recorded attempt is judged.
+  const rerun = fakeProduction();
+  const own = await runRecover(fakeActions(oneRecord(lostJobs, { status: 'in_progress', attempt: 2 })), rerun, { ...ENV, GITHUB_RUN_ID: '500' });
+  assert.equal(own.code, 0);
+  assert.equal(rerun.rollbacks(), 3);
+  // A record that names another run than its artifact's is refused, and touches nothing.
+  const forged = fakeProduction();
+  assert.notEqual((await runRecover(fakeActions(oneRecord(lostJobs, {}, recordOf(501))), forged)).code, 0);
+  assert.deepEqual(forged.commands, []);
+});
+
+test('6794b63f recover and decide: an unreadable Actions API fails without touching a Worker', async () => {
+  for (const failing of ['/actions/artifacts?', '/actions/runs/500', '/attempts/1/jobs', '/zip', 'blob.example']) {
+    const production = fakeProduction();
+    const { code } = await runRecover(fakeActions({ ...oneRecord(lostJobs), failing }), production).catch(() => ({ code: 1 }));
+    assert.notEqual(code, 0, failing);
+    assert.deepEqual(production.commands, [], failing);
+  }
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'release-recover-decide-'));
+  try {
+    const output = path.join(directory, 'output');
+    const decideWith = async (jobs, failing = null) => {
+      rmSync(output, { force: true });
+      const code = await workerVersions.main(['decide'], { env: { ...ENV, SOURCE_RUN_ID: '500', SOURCE_RUN_ATTEMPT: '1', GITHUB_OUTPUT: output },
+        fetchImpl: fakeActions({ jobs: { '500/1': jobs }, failing }).fetchImpl, wait: async () => {} }).catch(() => 1);
+      let written = '';
+      try { written = readFileSync(output, 'utf8'); } catch { /* nothing */ }
+      return { code, written };
+    };
+    assert.deepEqual(await decideWith(lostJobs), { code: 0, written: 'needed=true\n' });
+    assert.deepEqual(await decideWith(cancelledJobs), { code: 0, written: 'needed=true\n' });
+    assert.deepEqual(await decideWith(recoveryFailedRun.map((entry) => ({ ...entry, name: 'release' }))), { code: 0, written: 'needed=true\n' });
+    assert.deepEqual(await decideWith([job('release', { [FIRST_DEPLOY_STEP]: 'success', [G6]: 'success' })]), { code: 0, written: 'needed=false\n' });
+    assert.deepEqual(await decideWith(refusedRun.map((entry) => ({ ...entry, name: 'release' }))), { code: 0, written: 'needed=false\n' });
+    const failed = await decideWith(lostJobs, '/attempts/1/jobs');
+    assert.notEqual(failed.code, 0);
+    assert.equal(failed.written, '', 'an unreadable run says nothing');
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+// REVIEW-6794b63f §1: GitHub answers a 5xx or a 429, or drops a connection, now and then. As GitHub's own client does
+// (octokit's retry and throttling plugins), each read is retried three times, after Retry-After when GitHub gives one;
+// any other 4xx is GitHub's answer and is not retried. A blip no longer halts the automatic release.
+const PARTS = ['/actions/artifacts?', '/actions/runs/500', '/attempts/1/jobs', '/zip', 'blob.example'];
+const decideOnce = async (actions, wait) => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'release-recover-decide-'));
+  try {
+    const output = path.join(directory, 'output');
+    const code = await workerVersions.main(['decide'], { env: { ...ENV, SOURCE_RUN_ID: '500', SOURCE_RUN_ATTEMPT: '1', GITHUB_OUTPUT: output },
+      fetchImpl: actions.fetchImpl, wait }).catch(() => 1);
+    let written = '';
+    try { written = readFileSync(output, 'utf8'); } catch { /* nothing */ }
+    return { code, written };
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+};
+const readsOf = (actions, part) => actions.calls.filter((call) => call.includes(part)).length;
+
+test('6794b63f recover and decide: a read that fails once (502, 429, a dropped connection) is retried and judged as usual', async () => {
+  for (const part of PARTS) {
+    const clean = fakeActions(oneRecord(lostJobs));
+    await runRecover(clean, fakeProduction());
+    for (const status of [502, 'network']) {
+      const what = `${part} ${status}`;
+      const production = fakeProduction();
+      const actions = fakeActions({ ...oneRecord(lostJobs), transient: { part, status } });
+      const { code, evidence } = await runRecover(actions, production);
+      assert.equal(code, 0, what);
+      assert.equal(evidence?.status, 'restored', what);
+      assert.equal(production.rollbacks(), 3, what);
+      assert.equal(readsOf(actions, part), readsOf(clean, part) + 1, `${what}: read once more`);
+    }
+  }
+  for (const status of [502, 503, 'network']) {
+    const waits = [];
+    const actions = fakeActions({ jobs: { '500/1': lostJobs }, transient: { part: '/attempts/1/jobs', status } });
+    assert.deepEqual(await decideOnce(actions, async (ms) => { waits.push(ms); }), { code: 0, written: 'needed=true\n' }, String(status));
+    assert.equal(readsOf(actions, '/attempts/1/jobs'), 2, String(status));
+    assert.equal(waits.length, 1, String(status));
+  }
+  // A 429 waits as long as Retry-After says.
+  const waits = [];
+  const limited = fakeActions({ jobs: { '500/1': lostJobs }, transient: { part: '/attempts/1/jobs', status: 429, headers: { 'retry-after': '7' } } });
+  assert.deepEqual(await decideOnce(limited, async (ms) => { waits.push(ms); }), { code: 0, written: 'needed=true\n' });
+  assert.deepEqual(waits, [7000]);
+  // Any other 4xx is an answer: read once, no wait, decide fails and says nothing.
+  for (const status of [401, 403, 404, 422]) {
+    const notFound = [];
+    const actions = fakeActions({ jobs: { '500/1': lostJobs }, transient: { part: '/attempts/1/jobs', status } });
+    assert.deepEqual(await decideOnce(actions, async (ms) => { notFound.push(ms); }), { code: 1, written: '' }, String(status));
+    assert.equal(readsOf(actions, '/attempts/1/jobs'), 1, String(status));
+    assert.deepEqual(notFound, [], String(status));
+  }
+});
+
+test('6794b63f recover and decide: a read that keeps failing is tried four times, then fails without touching a Worker', async () => {
+  for (const part of PARTS) {
+    for (const status of [500, 'network']) {
+      const what = `${part} ${status}`;
+      const production = fakeProduction();
+      const actions = fakeActions({ ...oneRecord(lostJobs), transient: { part, status, times: Infinity } });
+      const { code } = await runRecover(actions, production).catch(() => ({ code: 1 }));
+      assert.notEqual(code, 0, what);
+      assert.deepEqual(production.commands, [], `${what}: a Worker was read or touched`);
+      assert.equal(readsOf(actions, part), 4, `${what}: one read and three retries`);
+    }
+  }
+  const waits = [];
+  const actions = fakeActions({ jobs: { '500/1': lostJobs }, transient: { part: '/attempts/1/jobs', status: 503, times: Infinity } });
+  assert.deepEqual(await decideOnce(actions, async (ms) => { waits.push(ms); }), { code: 1, written: '' });
+  assert.equal(readsOf(actions, '/attempts/1/jobs'), 4);
+  assert.equal(waits.length, 3);
+});
+
+// REVIEW-6794b63f §3: run 46972378866 (12-03): its release job was cancelled before it got a runner (runner_name empty,
+// no step). It never reached a deploy, so nothing is recovered; nor is a job cancelled in the queue or that failed to start.
+test('6794b63f: a release job that never got a runner is not recovered (run 46972378866)', async () => {
+  const neverRan = (conclusion) => [{ id: 1, name: 'release', status: 'completed', conclusion, runner_id: 0, runner_name: '',
+    runner_group_name: '', steps: [] }];
+  for (const conclusion of ['cancelled', 'failure']) {
+    assert.equal(workerVersions.needsRecovery(neverRan(conclusion)), false, conclusion);
+    assert.equal(workerVersions.needsRecovery(neverRan(conclusion).map((entry) => ({ ...entry, runner_name: null }))), false, conclusion);
+    assert.equal(workerVersions.needsRecovery(neverRan(conclusion).map((entry) => ({ ...entry, name: 'release / release' }))), false, conclusion);
+    assert.deepEqual(await decideOnce(fakeActions({ jobs: { '500/1': neverRan(conclusion) } }), async () => {}),
+      { code: 0, written: 'needed=false\n' }, conclusion);
+  }
+});
+
+test('6794b63f: the record names its run and attempt', async () => {
+  const production = fakeProduction({ deployed: false });
+  const record = await workerVersions.recordVersions({ wrangler: production.wrangler, wait: production.wait, mode: 'deploy',
+    env: { GITHUB_SHA: C, GITHUB_RUN_ID: '77', GITHUB_RUN_ATTEMPT: '2' }, readEdges: production.readEdges, gitSameFiles: async () => true });
+  assert.equal(record.run_id, '77');
+  assert.equal(record.run_attempt, '2');
 });

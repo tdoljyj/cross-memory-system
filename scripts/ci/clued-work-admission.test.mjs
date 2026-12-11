@@ -2753,7 +2753,8 @@ test("owner review: the workflows on main that hold an environment are exactly t
   // The hosted train (PR-己) reads the clued-admission App key; task f44b11aa deleted the front main merge workflows.
   // Task 7ed7aa16: the migrate-on-main plan reads production applied history read-only in clued-release.
   // Task cbe653ca: the JIT runner deploy reads the Cloudflare token from clued-ci-jit (main only).
-  assert.deepEqual(holders, ["clued-ci-runner-jit-deploy.yml", "clued-ci-usage-report.yml", "clued-cloud-production-release.yml", "clued-currentness-post-deploy-attestation.yml",
+  // Task 6794b63f: the release recover job rolls production back under the release lock in clued-release.
+  assert.deepEqual(holders, ["clued-ci-runner-jit-deploy.yml", "clued-ci-usage-report.yml", "clued-cloud-production-release.yml", "clued-cloud-release-recover.yml", "clued-currentness-post-deploy-attestation.yml",
     "clued-handover-disposable-idle.yml", "clued-handover-external-qualification.yml", "clued-integration-runtime-config.yml", "clued-merge-reconcile.yml", "clued-migrate-on-main.yml", "clued-native617-admission-dispatch.yml", "clued-release-tags.yml", "clued-storage-executor-window.yml", "clued-storage-read-config.yml", "clued-train-hosted.yml",
     "clued-work-admission.yml"]);
 });

@@ -296,3 +296,24 @@ test('publisher compiler: the rollback job runs only on the hand-over and holds 
   }
   assert.equal(compileFleet(structuredClone(original)).source_kind,'fleet_replay_successor');
 });
+
+// Task 6794b63f: the release job reads the Actions API (the newest Worker record and its run) to recover production
+// from an earlier release cut off after its first deploy; read only, and nothing beyond the workflow's own reads.
+test('publisher compiler: the fleet release job reads Actions and nothing more',()=>{
+  const original=parseYaml(fleetText());
+  const reads={contents:'read',checks:'read','pull-requests':'read',actions:'read'};
+  assert.deepEqual(original.jobs.release.permissions,reads);
+  assert.equal(compileFleet(structuredClone(original)).source_kind,'fleet_replay_successor');
+  const primary=/unregistered publisher Source: primary job/;
+  for (const [name,mutate] of [
+    ['actions write',v=>v.jobs.release.permissions.actions='write'],
+    ['contents write',v=>v.jobs.release.permissions.contents='write'],
+    ['one more scope',v=>v.jobs.release.permissions['id-token']='write'],
+    ['one more read',v=>v.jobs.release.permissions.issues='read'],
+    ['without actions',v=>delete v.jobs.release.permissions.actions],
+    ['read-all',v=>v.jobs.release.permissions='read-all'],
+  ]) {
+    const v=structuredClone(original);mutate(v);
+    assert.throws(()=>compileFleet(v),primary,name);
+  }
+});

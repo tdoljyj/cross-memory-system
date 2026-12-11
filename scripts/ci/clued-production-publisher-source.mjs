@@ -58,11 +58,13 @@ const REQUIRE_REPLAY_SCRIPT=['if [ "$REPLAY_RESULT" != success ]; then',
   '  echo "::error title=上一包接口检查::the '+PUBLISHER_REPLAY_JOB+' job ended $REPLAY_RESULT; its log says why" >&2',
   '  exit 1','fi'].join('\n');
 const PINNED_ACTION=/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+@[0-9a-f]{40}$/,LOCAL_ACTION=/^\.\/\.github\/actions\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/;
-const FLEET_RELEASE_TIMEOUT="${{ (inputs.mode == 'deploy' || inputs.mode == 'release') && 165 || inputs.mode == 'fleet-accept' && 10 || 45 }}";
+const FLEET_RELEASE_TIMEOUT="${{ (inputs.mode == 'deploy' || inputs.mode == 'release') && 207 || inputs.mode == 'fleet-accept' && 10 || 45 }}";
 const hash=text=>createHash('sha256').update(text).digest('hex');
 const sha=/^[a-f0-9]{40}$/,digest=/^[a-f0-9]{64}$/;
 const plain=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 const canonical=x=>Array.isArray(x)?x.map(canonical):plain(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])])):x;
+// Task 6794b63f: the fleet release job reads the Actions API (the newest Worker record, its run's jobs) to recover first.
+const FLEET_RELEASE_PERMISSIONS={contents:'read',checks:'read','pull-requests':'read',actions:'read'};
 const same=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
 const keys=(x,list)=>plain(x)&&same(Object.keys(x).sort(),[...list].sort());
 const condition=x=>String(x??'').replace(/^\$\{\{\s*|\s*\}\}$/g,'').replace(/\s+/g,' ').trim();
@@ -102,7 +104,8 @@ export function compilePublisherSource(file,text,{parseYaml,accepted_roles,sourc
   for(const id of primary_ids) {
     const job=value.jobs[id],probe=id==='host-principal-probe';
     if(!plain(job)||job.uses!==undefined||job.strategy!==undefined||!Array.isArray(job.steps)||!job.steps.length||
-      job.permissions!==undefined&&(!keys(job.permissions,['contents'])||job.permissions.contents!=='read'))bad('primary job');
+      job.permissions!==undefined&&!(fleet&&same(job.permissions,FLEET_RELEASE_PERMISSIONS))&&
+      (!keys(job.permissions,['contents'])||job.permissions.contents!=='read'))bad('primary job');
     if(fleet) {
       if(job['runs-on']!=='ubuntu-24.04'||job['timeout-minutes']!==FLEET_RELEASE_TIMEOUT||
         job.needs!==descriptor.replay_id||condition(job.if)!==PUBLISHER_FLEET_RELEASE_CONDITION)bad('exact fleet release job');
