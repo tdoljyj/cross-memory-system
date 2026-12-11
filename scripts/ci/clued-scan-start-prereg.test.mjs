@@ -243,6 +243,12 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
     assert.equal(rolesBefore.workflows[g4].sources[skip].length, 2);
     profileBefore.workflows[g4].accepted_sources = profileBefore.workflows[g4].accepted_sources.filter(x => x.workflow_blob !== skip);
     delete rolesBefore.workflows[g4].sources[skip];
+    // The same step wiring in information-flow-e2e.yml is one more later Source: drop it, bytes pinned first.
+    const ife2e = '.github/workflows/information-flow-e2e.yml', ifeSkip = '36d6741c86cf7f1e1658a201d900ed747bf1af94';
+    assert.equal(profileBefore.workflows[ife2e].accepted_sources.filter(x => x.workflow_blob === ifeSkip).length, 1);
+    assert.equal(rolesBefore.workflows[ife2e].sources[ifeSkip].length, 2);
+    profileBefore.workflows[ife2e].accepted_sources = profileBefore.workflows[ife2e].accepted_sources.filter(x => x.workflow_blob !== ifeSkip);
+    delete rolesBefore.workflows[ife2e].sources[ifeSkip];
   }
   stripRegisteredG4NodeSuccessor(profileBefore, rolesBefore);
   stripRegisteredG4AutomationSuccessor(profileBefore, rolesBefore);
@@ -253,13 +259,25 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
   const anchor = 'const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze(';
   const start = admission.indexOf(anchor) + anchor.length, end = admission.indexOf(']);', start);
   const descriptors = JSON.parse(admission.slice(start, end + 1));
-  assert.equal(descriptors.length, 16);
+  assert.equal(descriptors.length, 17);
   assert.equal(roleDefinitionDigest(descriptors.slice(0, 13)), 'fd91deb730baa43753ecd06acf169f030ea8be747de65613f3da8d774012b95b');
   assert.deepEqual(descriptors.slice(13,15), SOURCES.map(row => ({
     file: row.file, predecessor_blob: row.before, candidate_blob: row.after, candidate_sha256: row.sha256,
     gate_sha256: GATE_SHA, roles: [{ job_id: row.job, definition_sha256: row.role }],
   })));
   assert.deepEqual(descriptors[15],HISTORY_732);
+  // 9f140413: the IFE2E report-skip bytes follow their registered predecessor 312e1ef4 (not the pre-registered 7b098eb7).
+  assert.deepEqual(descriptors[16], {
+    file: ".github/workflows/information-flow-e2e.yml",
+    predecessor_blob: "312e1ef4d963ccf5be13ee9db57b30cdaef6cf99",
+    candidate_blob: "36d6741c86cf7f1e1658a201d900ed747bf1af94",
+    candidate_sha256: "fe0d58ce35ff948aca28ddcec6b47fe676323f1e2805941b665086549bfe24c3",
+    gate_sha256: "d6d96a1eef2f756770304c25b1bf0aab3b8ec72408553ceb141edc0230a995c9",
+    roles: [
+      { job_id: "e2e-trusted-self-hosted", definition_sha256: "fbc5be6f77fd0f3d2b68a528485a5a2f71644b2117fafe0a8f55d34b68569fe0" },
+      { job_id: "e2e-untrusted-hosted", definition_sha256: "9953c379eaf83bb1ca9d5b194c04b2f095b2ac8b3883ab7455cd39af0c02d8c2" },
+    ],
+  });
 });
 
 test('the G4 automation projection refuses missing, duplicate, altered Source or FullRole', () => {
