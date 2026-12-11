@@ -9,15 +9,13 @@ import "../confirm/owner.css";
 import { type Beat, type FleetNode, type NodeStatus, type Train, type TrainView, isPublic, packageLabelOf, parseTrainView, privateRepository,
   timestamp, trainAlerts, trainWarnings } from "./train-view";
 
-// The account setting carries the version the page showed. The train and compute sections (clued_merge_train_view_v1) are
-// read independently from the merge slot list and setting; their red and yellow lines are the pure functions of ./train-view.
+// The account setting carries the version the page showed. The train and compute sections (clued_merge_train_view_v1) are the
+// page's only queue source (who is queued, who is on the train); their red and yellow lines are the pure functions of ./train-view.
+// clued_merge_queue_v1 is read only for the ordering setting; its merge slot list is not shown.
 type Json = Record<string, unknown>;
 type Ordering = "fifo" | "priority";
 type Setting = { ordering: Ordering; version: number; isDefault: boolean; updatedAt: string | null };
-type Entry = { claimId: string; title: string; state: string; position: number; pr: string | null;
-  holder: string | null; autoPriority: number | null };
-type Queue = { ref: string; entries: Entry[] };
-type View = { setting: Setting; queues: Queue[] };
+type View = { setting: Setting };
 const object = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
 const MESSAGES: Record<string, string> = {
   direct_human_session_required: "需要你本人直接登录 BeamingFace，授权给应用的登录不能查看或切换合并顺序。",
@@ -51,29 +49,8 @@ function parseSetting(value: unknown): Setting {
     updatedAt: typeof value.updated_at === "string" ? value.updated_at : null };
 }
 
-function parseEntry(value: unknown): Entry {
-  if (!object(value) || typeof value.claim_id !== "string" || typeof value.position !== "number")
-    throw new RequestFailure("服务返回了无法识别的结果。");
-  return { claimId: value.claim_id, title: typeof value.task_title === "string" ? value.task_title : "（没有标题的任务）",
-    state: typeof value.state === "string" ? value.state : "", position: value.position,
-    pr: typeof value.bound_pr === "string" ? value.bound_pr : null,
-    holder: typeof value.holder_label === "string" ? value.holder_label : null,
-    autoPriority: typeof value.auto_priority === "number" ? value.auto_priority : null };
-}
-
 function parseView(value: Json): View {
-  if (!Array.isArray(value.queues)) throw new RequestFailure("服务返回了无法识别的结果。");
-  return { setting: parseSetting(value.setting), queues: value.queues.map((queue) => {
-    if (!object(queue) || typeof queue.ref !== "string" || !Array.isArray(queue.entries))
-      throw new RequestFailure("服务返回了无法识别的结果。");
-    return { ref: queue.ref, entries: queue.entries.map(parseEntry) };
-  }) };
-}
-
-// merge:<owner>/<name>:<branch> in plain words.
-function queueName(ref: string): string {
-  const match = /^merge:([^:]+):(.+)$/.exec(ref);
-  return match ? match[1] + " 的 " + match[2] + " 分支" : ref;
+  return { setting: parseSetting(value.setting) };
 }
 
 const ORDERING_TITLE: Record<Ordering, string> = { fifo: "按排队先后", priority: "按任务优先级" };
@@ -116,7 +93,7 @@ function renderTrain(train: Train, now: number) {
     <p><strong>{train.repository} 的 {train.branch} 分支</strong></p>
     {train.beat ? renderBeat(train.beat, now) : <p className="context-muted">还没有收到列车一拍的报告。</p>}
     {train.batches.length > 0 && <ul>{train.batches.map((batch) => <li key={batch.id}>
-      批 {batch.id.slice(0, 8)} · {BATCH_STATE[batch.state] ?? batch.state} · 成员 {batch.members.map((pr) => "#" + pr).join("、")}
+      批 {batch.testSha ? "S=" + batch.testSha.slice(0, 12) : "S 未定"} · {BATCH_STATE[batch.state] ?? batch.state} · 成员 {batch.members.map((pr) => "#" + pr).join("、")}
       {Number.isFinite(batch.since) ? " · 已 " + elapsed(batch.since, now) : ""}
     </li>)}</ul>}
     {train.queue.length === 0 ? <p className="context-muted">现在没有成员排队。</p>
@@ -280,22 +257,6 @@ export default function MergeQueuePage() {
           </div>
         </>}
       </section>
-      {view && <section aria-label="合并位队列">
-        <h2>合并位队列</h2>
-        {view.queues.length === 0 ? <p className="context-muted">现在没有 PR 持有或等待合并位。</p> : view.queues.map((queue) =>
-          <div key={queue.ref}>
-            <p><strong>{queueName(queue.ref)}</strong></p>
-            <ol>
-              {queue.entries.map((entry) => <li key={entry.claimId}>
-                {entry.state === "head" ? "第一位，正在合并" : "第 " + entry.position + " 位，等候"}
-                {" · "}{entry.title}
-                {entry.pr ? " · 拉取请求 " + entry.pr : " · 还没有拉取请求"}
-                {" · 自动优先级 "}{entry.autoPriority === null ? "无" : String(entry.autoPriority)}
-                {entry.holder ? " · " + entry.holder : ""}
-              </li>)}
-            </ol>
-          </div>)}
-      </section>}
       <button type="button" disabled={working} onClick={() => { void load(); void loadTrain(); }}>刷新</button>
       {notice && <p role="status">{notice}</p>}
       {error && <p role="alert">{error}</p>}

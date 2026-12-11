@@ -6040,7 +6040,7 @@ test("5283e7a9 replay 3: every train member since 12-04 that changed a workflow 
   }
 });
 
-test("5283e7a9 full scan: every workflow on this tree judged as changed-but-equal has no gate finding; the registry part is the three bootstrap_ordinary sources", async () => {
+test("5283e7a9 full scan: every workflow on this tree judged as changed-but-equal has no gate finding; the registry part is the two bootstrap_ordinary sources", async () => {
   const dir = path.join(ROOT, ".github", "workflows");
   const files = fs.readdirSync(dir).filter((name) => /\.ya?ml$/.test(name)).sort()
     .map((name) => ({ filename: `.github/workflows/${name}`, status: "modified" }));
@@ -6049,16 +6049,64 @@ test("5283e7a9 full scan: every workflow on this tree judged as changed-but-equa
   const result = await admissionModule.prFileFindings({ readAt, repository: REPLAY.source_repository, files,
     headSha: "live", baseSha: "live", changedFiles: files.length });
   assert.deepEqual(result.gate.filter((finding) => !finding.endsWith("_not_registered")), []);
-  // The three files sit at their registered predecessor blob: changing them to anything but the registered
+  // The two files sit at their registered blob: changing them to anything but the registered
   // successor is refused, which is a real rule, not a false refusal (files that are not changed are never judged).
   const predecessors = {
-    ".github/workflows/information-flow-e2e.yml": "312e1ef4d963ccf5be13ee9db57b30cdaef6cf99",
     ".github/workflows/public-mcp-behavior.yml": "05aaf31c642cee6be608b4aa1f635f6f1f9df5ec",
     ".github/workflows/public-mcp-protocol.yml": "cdd4a4a1e55c3e59b933b8617fdd9c44310f2078",
   };
   const blobOf = (file) => crypto.createHash("sha1").update(Buffer.concat([Buffer.from(`blob ${fs.statSync(path.join(ROOT, file)).size}\0`),
     fs.readFileSync(path.join(ROOT, file))])).digest("hex");
-  for (const [file, blob] of Object.entries(predecessors)) assert.equal(blobOf(file), blob, `${file} is still its registered predecessor`);
+  for (const [file, blob] of Object.entries(predecessors)) assert.equal(blobOf(file), blob, `${file} is still its registered blob`);
   assert.deepEqual(result.gate.filter((finding) => finding.endsWith("_not_registered")),
     Object.keys(predecessors).map((file) => `workflow_gate:${file}:bootstrap_ordinary_Source_not_registered`));
+});
+
+// 9f140413: the IFE2E report-skip bytes (36d6741c8) are a registered Source whose only predecessor is the registered 312e1ef4.
+// Without a catalogue row for that exact pair a PR that makes the change is refused as bootstrap_ordinary_Source_not_registered.
+test("9f140413 IFE2E: the registered predecessor 312e1ef4 to the report-skip bytes 36d6741c8 passes the gate; every other transition stays refused", async () => {
+  const file = ".github/workflows/information-flow-e2e.yml", code = `workflow_gate:${file}:bootstrap_ordinary_Source_not_registered`;
+  const profiles = parseWorkflowProfiles(fs.readFileSync(path.join(ROOT, "scripts/ci/clued-gated-proof-profiles.json")));
+  const registered = (blob) => {
+    const picked = registeredWorkflowSource(profiles, file, blob);
+    assert.equal(picked.passed, true, blob);
+    return picked.profile.source_yaml;
+  };
+  // The candidate text comes from the registry, not from the repository file: this holds before and after the workflow itself changes.
+  const skipText = registered("36d6741c86cf7f1e1658a201d900ed747bf1af94");
+  assert.equal(workflowBlob(skipText), "36d6741c86cf7f1e1658a201d900ed747bf1af94");
+  const text = { generation3: registered("18c48c7e20cc3ff6b9ff7aae953eb2d829a22f4f"), predecessor: registered("312e1ef4d963ccf5be13ee9db57b30cdaef6cf99"),
+    preregistered: registered("7b098eb798482099b2ffaf650a344e0d0ba12510"), skip: skipText };
+  const judge = async (base, head, entry = { filename: file, status: "modified" }) => (await admissionModule.prFileFindings({
+    readAt: async (name, ref) => name === file ? (ref === "BASE" ? base : ref === "HEAD" ? head : null) : null,
+    repository: "tdoljyj/cross-memory-system", files: [entry], headSha: "HEAD", baseSha: "BASE", changedFiles: 1 })).gate;
+  // Forward: the registered report-skip bytes replace their registered predecessor.
+  assert.deepEqual(await judge(text.predecessor, text.skip), []);
+  // The earlier pre-registered successor of the same predecessor keeps passing.
+  assert.deepEqual(await judge(text.predecessor, text.preregistered), []);
+  // Nothing else is widened: skipped generation, rollback, unknown bytes, wrong status, unrelated previous_filename.
+  assert.deepEqual(await judge(text.generation3, text.skip), [code]);
+  assert.deepEqual(await judge(text.skip, text.predecessor), [code]);
+  assert.deepEqual(await judge(text.predecessor, `${text.skip}# unregistered\n`), [code]);
+  assert.deepEqual(await judge(text.predecessor, text.skip, { filename: file, status: "added" }), [code]);
+  assert.deepEqual(await judge(text.predecessor, text.skip, { filename: file, status: "modified", previous_filename: ".github/workflows/other.yml" }), [code]);
+});
+
+// 9f140413: the repository workflow itself is the registered report-skip bytes, and replacing its registered predecessor by it passes the gate.
+test("9f140413 IFE2E: the real repository workflow is 36d6741c8 and replaces its registered predecessor 312e1ef4 without a gate finding", async () => {
+  const file = ".github/workflows/information-flow-e2e.yml";
+  const profiles = parseWorkflowProfiles(fs.readFileSync(path.join(ROOT, "scripts/ci/clued-gated-proof-profiles.json")));
+  const registered = (blob) => {
+    const picked = registeredWorkflowSource(profiles, file, blob);
+    assert.equal(picked.passed, true, blob);
+    return picked.profile.source_yaml;
+  };
+  const live = fs.readFileSync(path.join(ROOT, file), "utf8");
+  assert.equal(workflowBlob(live), "36d6741c86cf7f1e1658a201d900ed747bf1af94");
+  assert.equal(live, registered("36d6741c86cf7f1e1658a201d900ed747bf1af94"));
+  const base = registered("312e1ef4d963ccf5be13ee9db57b30cdaef6cf99");
+  const gate = (await admissionModule.prFileFindings({
+    readAt: async (name, ref) => name === file ? (ref === "BASE" ? base : ref === "HEAD" ? live : null) : null,
+    repository: "tdoljyj/cross-memory-system", files: [{ filename: file, status: "modified" }], headSha: "HEAD", baseSha: "BASE", changedFiles: 1 })).gate;
+  assert.deepEqual(gate, []);
 });

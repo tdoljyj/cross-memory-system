@@ -165,62 +165,116 @@ public static class CluedFleetProcessImage {
   try { [CluedFleetProcessImage]::Read($Id) } catch { $null }
 }
 
-# Every process that still belongs to the product, in listing order. reason 'image': its real image is under the resident
-# root. 'descendant': it descends from such a process. 'runner-image' and 'command-line' are reported and never ended:
-# a runner is stopped through its service, and a command line alone proves no ownership. Never decided by name.
-function Get-FleetResidualProcesses {
-  $prefix = Join-Path $FleetResources.ciRoot 'resident\'
-  $runner = Join-Path $FleetResources.controlRoot 'runner\'
-  $all = @(Get-CimInstance Win32_Process -ErrorAction Stop)
+# The one judgment of which processes of the product are in the way (task 11c4f590). The probe before the elevation
+# (reinstall/tools/file-locks.ps1, through Get-FleetProbeClearance) and the clearance after it (Get-FleetResidualProcesses,
+# Assert-FleetWindowsWritersStopped) both call only this pure function. Never decided by name.
+# $Processes: rows @{ pid; parent; image; command; created } (image '' when unreadable). $ResidentRoot, $RunnerRoot: directories.
+# reason 'image': the real image is under the resident root. 'descendant': it descends from such a process. 'lock': it holds a
+# file of the product through Restart Manager ($LockedIds). 'runner-image': the image is under the runner root. 'command-line':
+# the command line mentions a root, which proves no ownership: information, never blocks and never ended.
+# willEnd: the cleanup ends it (image, descendant, not the cleanup's own chain $SelfIds, not $UnendableIds).
+# blocks: it is still in the way. $AfterStop $false (the probe, nothing stopped yet): an image or descendant that is not going to
+# end, and a lock holder. $AfterStop $true (after the services were stopped and the ending was tried): every image, descendant,
+# lock holder and runner-image still alive. A runner is stopped through its service, so it only blocks after that.
+function Get-FleetProcessClearance($Processes, [string]$ResidentRoot, [string]$RunnerRoot, [bool]$AfterStop,
+    [int[]]$SelfIds = @(), [int[]]$LockedIds = @(), [int[]]$UnendableIds = @()) {
+  $prefix = $ResidentRoot.TrimEnd('\') + '\'
+  $runner = $RunnerRoot.TrimEnd('\') + '\'
+  $all = @($Processes)
   $byId = @{}
-  foreach ($process in $all) { $byId[[int]$process.ProcessId] = $process }
-  # The cleanup never ends itself or a process it runs under.
-  $self = @{}
-  $at = [int]$PID
-  while ($byId.ContainsKey($at) -and -not $self.ContainsKey($at)) { $self[$at] = $true; $at = [int]$byId[$at].ParentProcessId }
+  foreach ($process in $all) { $byId[[int]$process.pid] = $process }
+  $self = @{}; foreach ($id in $SelfIds) { $self[[int]$id] = $true }
+  $locked = @{}; foreach ($id in $LockedIds) { $locked[[int]$id] = $true }
+  $unendable = @{}; foreach ($id in $UnendableIds) { $unendable[[int]$id] = $true }
   $reason = @{}
-  $images = @{}
   foreach ($process in $all) {
-    $id = [int]$process.ProcessId
-    $image = [string]$process.ExecutablePath
-    if (-not $image) { $image = Get-FleetProcessImage $id; if (-not $image) { $image = '' } }
-    $images[$id] = $image
-    if ($image.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { $reason[$id] = 'image' }
+    if (([string]$process.image).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { $reason[[int]$process.pid] = 'image' }
   }
   do {
     $added = $false
     foreach ($process in $all) {
-      $id = [int]$process.ProcessId
-      $parent = [int]$process.ParentProcessId
+      $id = [int]$process.pid
+      $parent = [int]$process.parent
       if ($id -eq $parent -or $reason.ContainsKey($id) -or -not $reason.ContainsKey($parent)) { continue }
       # A parent id that was reused by a younger process is not a parent.
-      if ($process.CreationDate -lt $byId[$parent].CreationDate) { continue }
+      if ($process.created -lt $byId[$parent].created) { continue }
       $reason[$id] = 'descendant'
       $added = $true
     }
   } while ($added)
   foreach ($process in $all) {
-    $id = [int]$process.ProcessId
+    $id = [int]$process.pid
     if ($reason.ContainsKey($id)) { continue }
-    $command = [string]$process.CommandLine
-    if ($images[$id].StartsWith($runner, [StringComparison]::OrdinalIgnoreCase)) { $reason[$id] = 'runner-image' }
+    $command = [string]$process.command
+    if ($locked.ContainsKey($id)) { $reason[$id] = 'lock' }
+    elseif (([string]$process.image).StartsWith($runner, [StringComparison]::OrdinalIgnoreCase)) { $reason[$id] = 'runner-image' }
     elseif ($command.IndexOf($prefix, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
         $command.IndexOf($runner, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $reason[$id] = 'command-line' }
   }
   foreach ($process in $all) {
-    $id = [int]$process.ProcessId
+    $id = [int]$process.pid
     if (-not $reason.ContainsKey($id)) { continue }
-    @{ pid = $id; parent = [int]$process.ParentProcessId; image = $images[$id]; command = [string]$process.CommandLine
-      started = $(if ($process.CreationDate) { ([DateTime]$process.CreationDate).ToUniversalTime().ToString('o') } else { '' })
-      reason = $reason[$id]; end = ($reason[$id] -cin @('image','descendant') -and -not $self.ContainsKey($id)) }
+    $kind = $reason[$id]
+    $willEnd = ($kind -cin @('image', 'descendant')) -and -not $self.ContainsKey($id) -and -not $unendable.ContainsKey($id)
+    $blocks = switch ($kind) {
+      'command-line' { $false }
+      'runner-image' { $AfterStop }
+      'lock' { $true }
+      default { $AfterStop -or -not $willEnd }
+    }
+    @{ pid = $id; parent = [int]$process.parent; image = [string]$process.image; command = [string]$process.command
+      started = $(if ($process.created) { ([DateTime]$process.created).ToUniversalTime().ToString('o') } else { '' })
+      reason = $kind; willEnd = $willEnd; blocks = [bool]$blocks }
   }
+}
+
+# Every process the shared clearance classifies, in listing order (task 11c4f590): the snapshot is taken here, after the
+# services were stopped and the ending was tried, so every image and descendant that is still alive blocks. 'end' is willEnd:
+# only an image or descendant is ever ended, never by name. Process facts that are informational (command-line) are listed
+# and never block.
+function Get-FleetProcessSnapshot {
+  $all = @(Get-CimInstance Win32_Process -ErrorAction Stop)
+  $rows = foreach ($process in $all) {
+    $id = [int]$process.ProcessId
+    $image = [string]$process.ExecutablePath
+    if (-not $image) { $image = Get-FleetProcessImage $id; if (-not $image) { $image = '' } }
+    @{ pid = $id; parent = [int]$process.ParentProcessId; image = [string]$image; command = [string]$process.CommandLine; created = $process.CreationDate }
+  }
+  $byId = @{}
+  foreach ($row in @($rows)) { $byId[$row.pid] = $row }
+  # The cleanup never ends itself or a process it runs under.
+  $self = New-Object Collections.Generic.List[int]
+  $seen = @{}
+  $at = [int]$PID
+  while ($byId.ContainsKey($at) -and -not $seen.ContainsKey($at)) { $seen[$at] = $true; $self.Add($at); $at = [int]$byId[$at].parent }
+  @{ rows = @($rows); self = $self.ToArray() }
+}
+
+function Get-FleetResidualProcesses {
+  $snapshot = Get-FleetProcessSnapshot
+  foreach ($row in @(Get-FleetProcessClearance @($snapshot.rows) (Join-Path $FleetResources.ciRoot 'resident') (Join-Path $FleetResources.controlRoot 'runner') $true $snapshot.self)) {
+    $row['end'] = $row.willEnd
+    $row
+  }
+}
+
+# Task 11c4f590 PR-2, before anything is stopped: the same shared judgement as after the stop, with nothing stopped yet
+# ($AfterStop $false: only what the cleanup can never end, or a lock holder, is in the way). A refusal here has changed nothing.
+function Assert-FleetWritersMayBeStopped {
+  $snapshot = Get-FleetProcessSnapshot
+  $blocking = @(Get-FleetProcessClearance @($snapshot.rows) (Join-Path $FleetResources.ciRoot 'resident') (Join-Path $FleetResources.controlRoot 'runner') $false $snapshot.self |
+    Where-Object { $_.blocks })
+  if (-not $blocking.Count) { return }
+  $failure = [Exception]::new('FLEET_WINDOWS_PRODUCT_PROCESS_STILL_PRESENT')
+  $failure.Data['FleetResidualWriters'] = @{ services = @(); tasks = @(); processes = $blocking }
+  throw $failure
 }
 
 # Reports everything that is still in the way at once: services, tasks and processes.
 function Assert-FleetWindowsWritersStopped {
   $services = @(Get-FleetServices | Where-Object { $_.State -ine 'Stopped' -or $_.ProcessId -ne 0 })
   $tasks = @(Get-FleetTasks | Where-Object { $_.State -ine 'Disabled' })
-  $processes = @(Get-FleetResidualProcesses)
+  $processes = @(Get-FleetResidualProcesses | Where-Object { $_.blocks })
   if (-not ($services.Count -or $tasks.Count -or $processes.Count)) { return }
   $code = if ($services.Count -or $tasks.Count) { 'FLEET_WINDOWS_WRITERS_NOT_STOPPED' } else { 'FLEET_WINDOWS_PRODUCT_PROCESS_STILL_PRESENT' }
   $failure = [Exception]::new($code)
@@ -3111,11 +3165,97 @@ function Invoke-FleetCleanupPreflight($context) {
   $facts
 }
 
+# Task 11c4f590 PR-2: what Stop-FleetWindowsWriters changes, read before it runs. A service's start type is the sc.exe word
+# (a delayed automatic one is 'delayed-auto': Set-Service -StartupType Disabled loses that flag and Windows PowerShell 5.1 cannot set it
+# again); $null for a type this cannot put back (boot, system).
+function Get-FleetServiceStartMode($service) {
+  $mode = $service.PSObject.Properties['StartMode']
+  $delayed = $service.PSObject.Properties['DelayedAutoStart']
+  switch ($(if ($mode) { [string]$mode.Value } else { '' })) {
+    'Auto' { if ($delayed -and [bool]$delayed.Value) { 'delayed-auto' } else { 'auto' } }
+    'Manual' { 'demand' }
+    'Disabled' { 'disabled' }
+    default { $null }
+  }
+}
+
+function Get-FleetWritersSnapshot {
+  @{
+    services = @(Get-FleetServices | ForEach-Object { @{ name = [string]$_.Name; state = [string]$_.State; startMode = (Get-FleetServiceStartMode $_) } })
+    tasks = @(Get-FleetTasks | ForEach-Object { @{ name = [string]$_.TaskName; state = [string]$_.State; enabled = ($_.State -ine 'Disabled') } })
+  }
+}
+
+# The snapshot is logged before the stop (an aid: it never throws): the stage's console line, the debug stage log, and the context.
+function Write-FleetWritersSnapshotLog($context, $snapshot) {
+  try {
+    $context['writersBeforeStop'] = $snapshot
+    if (-not (Get-Command -Name Out-Step -CommandType Function -ErrorAction SilentlyContinue)) { return }
+    $line = Out-Step 'writers-before-stop' 'ok' $null $snapshot
+    [Console]::Out.WriteLine($line)
+    if (Get-Key $context 'debugStageLog') { Add-ResultLine (Get-Key $context 'debugStageLog') $line }
+  } catch { }
+}
+
+# Puts back what the stop changed, from the snapshot: the same way the stale reinstall fence puts back the services it stopped
+# (Exit-FleetStaleReinstallFence: the upgrader first, as its start checks an empty inbox that a resident started before it could fill,
+# then the resident), plus the start type the stop disabled and the tasks it disabled. Only a difference from the snapshot is
+# touched, so a stop that changed nothing changes nothing here. Returns what could not be put back; never throws.
+function Restore-FleetWriters($snapshot) {
+  $failed = [Collections.Generic.List[string]]::new()
+  $live = @{}
+  try { foreach ($service in @(Get-FleetServices)) { $live[[string]$service.Name] = $service } } catch { $failed.Add('services-unreadable') }
+  $ordered = @(@($snapshot.services | Where-Object { $_.name -ceq 'CluedCIUpgrader' }) + @($snapshot.services | Where-Object { $_.name -ceq 'CluedCIResident' }) +
+    @($snapshot.services | Where-Object { $_.name -cne 'CluedCIUpgrader' -and $_.name -cne 'CluedCIResident' }))
+  foreach ($row in $ordered) {
+    try {
+      $now = $live[$row.name]
+      if ($null -eq $now) { continue }
+      if ($row.startMode -and (Get-FleetServiceStartMode $now) -cne $row.startMode) {
+        $child = Invoke-NativeChild 'C:\Windows\System32\sc.exe' @('config', $row.name, 'start=', $row.startMode) 120
+        if ($child.exit -ne 0) { throw 'FLEET_SERVICE_START_TYPE_NOT_RESTORED' }
+      }
+      if ($row.state -ieq 'Running' -and $now.State -ine 'Running') { Start-Service -Name $row.name -ErrorAction Stop }
+    } catch { $failed.Add($row.name) }
+  }
+  try {
+    $tasks = @(Get-FleetTasks)
+    foreach ($row in @($snapshot.tasks | Where-Object { $_.enabled })) {
+      try {
+        $task = @($tasks | Where-Object { $_.TaskName -ieq $row.name })
+        if ($task.Count -eq 1 -and $task[0].State -ieq 'Disabled') { Enable-ScheduledTask -InputObject $task[0] -ErrorAction Stop | Out-Null }
+      } catch { $failed.Add($row.name) }
+    }
+  } catch { $failed.Add('tasks-unreadable') }
+  @{ failed = @($failed) }
+}
+
 function Invoke-FleetCleanup($context) {
   Write-FleetLifecycleProgress 'cleanup' 'step-start' 'stop-writers'   # with the preflight before it
   $facts = Invoke-FleetCleanupPreflight $context
   if ($context['verifyRemovalSubject']) { & $context.verifyRemovalSubject $context }
-  Stop-FleetWindowsWriters
+  # Judge first, stop second (task 11c4f590 PR-2): a refusal here has stopped nothing.
+  Assert-FleetWritersMayBeStopped
+  $before = Get-FleetWritersSnapshot
+  Write-FleetWritersSnapshotLog $context $before
+  # Until the first deletion the stop is undone as a whole: a failed judgement after it puts the services, their start
+  # types and the tasks back, so the node (the Broker first) is available again; the failure is the original one. That is the
+  # recovery: the claim is not rewritten as a retry (the operation is spent, the preflight does not take it again), the Broker
+  # publishes again from the failed result. A put-back that is not complete is its own failure with the list of what is
+  # still not as it was (it is not the original one: the next round must not take a half-stopped node for the state before
+  # the stop). Once the deletion has begun (below) there is only forward.
+  try { Stop-FleetWindowsWriters }
+  catch {
+    $failure = $_
+    $restored = Restore-FleetWriters $before
+    if (@($restored.failed).Count) {
+      $incomplete = [InvalidOperationException]::new('FLEET_WRITERS_ROLLBACK_INCOMPLETE:' + (@($restored.failed) -join ','), $failure.Exception)
+      $incomplete.Data['FleetWritersRestoreFailed'] = @($restored.failed)
+      $incomplete.Data['FleetWritersStopFailure'] = [string]$failure.Exception.Message
+      throw $incomplete
+    }
+    throw $failure
+  }
   if ($context['afterStopWriters']) { & $context.afterStopWriters }
   Write-FleetLifecycleProgress 'cleanup' 'step-end' 'stop-writers'
   if ($context['companionProfileRebuild']) {

@@ -14,7 +14,8 @@ export type Beat = {
   at: number; outcome: string; visibility: string | null; placement: Placement | null;
   runnersRead: boolean; runnersReason: string | null; hostedRefused: boolean | null; park: string | null;
 };
-export type Batch = { id: string; state: string; members: number[]; since: number };
+// testSha 是 PR 上给人看的 S；batch_id 是服务端哈希，不是 git sha，不进页面。组批中 S 未定为 null。
+export type Batch = { id: string; testSha: string | null; state: string; members: number[]; since: number };
 export type Member = { pr: number; state: string; queuedAt: number };
 export type Train = { repository: string; branch: string; beat: Beat | null; batches: Batch[]; queue: Member[] };
 export type NodeStatus = "in_shift" | "not_installed" | "delisted" | "off";
@@ -63,7 +64,7 @@ function parseBeat(value: unknown): Beat | null {
 function parseTrain(value: unknown): Train {
   if (!object(value) || !text(value.repository) || !text(value.target_branch)) throw new TrainViewInvalid();
   const batches = Array.isArray(value.batches) ? value.batches.filter(object).map((batch) => ({
-    id: String(batch.batch_id ?? ""), state: String(batch.state ?? ""),
+    id: String(batch.batch_id ?? ""), testSha: text(batch.test_sha), state: String(batch.state ?? ""),
     members: Array.isArray(batch.members) ? batch.members.filter(object).map((member) => Number(member.pr)).filter(Number.isFinite) : [],
     since: timestamp(batch.checks_started_at),
   })) : [];
