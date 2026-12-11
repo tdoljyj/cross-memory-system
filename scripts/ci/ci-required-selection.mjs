@@ -614,7 +614,7 @@ function recordTests(id, kind, events, warningOf, { env, log }) {
 }
 
 export function unitTestFiles(cwd, spawn = spawnSync, env = process.env) {
-  const result = spawn('node', ['scripts/select-tests.mjs', 'unit', '--list'], { cwd, encoding: 'utf8', env: testEnv(env) });
+  const result = spawn(process.execPath, ['scripts/select-tests.mjs', 'unit', '--list'], { cwd, encoding: 'utf8', env: testEnv(env) });
   if (result.status !== 0 || typeof result.stdout !== 'string') throw new Error('select-tests --list failed');
   return result.stdout.split('\n').map((line) => line.trim()).filter(Boolean);
 }

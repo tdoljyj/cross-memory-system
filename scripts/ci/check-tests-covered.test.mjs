@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { SPECIFIER_PATTERNS } from '../../apps/clued-cloud/scripts/select-tests.mjs';
 import { coverage, isTestFile, OPAQUE_SCOPES, planTargetedFiles, suiteFiles, TABLE_PATH, trackedFiles } from './check-tests-covered.mjs';
-import { CI_SCRIPT_TEST_DIRS, IMPORT_PATTERNS, SUITES, SUITE_COMMANDS, ciScriptTests, commandArgv, planFiles, requiredCommands } from './ci-required-selection.mjs';
+import { CI_SCRIPT_TEST_DIRS, IMPORT_PATTERNS, SUITES, SUITE_COMMANDS, ciScriptTests, commandArgv, planFiles, requiredCommands, unitTestFiles } from './ci-required-selection.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TASK = '700f2b68-b355-4edb-95c1-be97f04ea8de';
@@ -703,6 +703,17 @@ test('T7b a nested document a test lists by name and reads through a joined path
   put(doc, '# Guide, revised\n');
   const result = plan();
   assert.match(result.group('resident-node')?.reasons.join('\n') ?? '', /GUIDE\.md 缺少可静态定位的引用边/);
+});
+
+// d23c91c7 (T8 on Linux): the unit-test listing runs under the suite environment, which carries PATH only when the caller had it
+// (a caller with env {} has none). On Linux a bare 'node' is then looked up in the default path and not found (ENOENT, status null:
+// 'select-tests --list failed'); Windows looks it up in the parent's PATH and hides it. The listing starts the running node itself.
+test('T8b the unit-test listing starts the running node by its path, not by a name looked up in PATH', () => {
+  let seen = null;
+  const files = unitTestFiles(ROOT, (command, args, options) => { seen = { command, env: options.env }; return { status: 0, stdout: 'a.test.mjs\n' }; }, {});
+  assert.deepEqual(files, ['a.test.mjs']);
+  assert.equal(seen.command, process.execPath);
+  assert.equal(Object.keys(seen.env).some((name) => name.toUpperCase() === 'PATH'), false);
 });
 
 // #1660 as it landed: ten files of the resident fleet. Planned in a shared clone of this checkout's HEAD (no ref of this
