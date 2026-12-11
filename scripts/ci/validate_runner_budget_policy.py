@@ -423,6 +423,7 @@ LONG_TERM_HOSTED_JOBS = {
     # clued-release 环境，contents: read，只有回滚命令那步带部署令牌，条件 always() 且 release 交出回滚决定）；它与
     # previous-interfaces 一样是本文件的长期托管作业，不记为遗留债务（债务只减不增）。工作流顶层加 concurrency，
     # rollback_drill 改选项，控制段随之变（was control 3631b600…；previous-interfaces 不变）。
+    # Task 57445713（PR-C）：回滚步清 BASH_ENV（BASH_ENV: ''），控制段不变（was rollback 0412bf22…）。
     "clued-cloud-production-release.yml": {
         "control_sha256": "3177a32f258c1318c9aaa3b62c9d2abce536018107ca06aa86714468c5a56a0b",
         "jobs": {
@@ -527,13 +528,17 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # release 作业加 outputs，作业级并发组改按入口分开，工作流顶层加 concurrency，rollback_drill 改选项 none/fail/cancel；
  # 回滚本身在新的长期托管作业 rollback 里（LONG_TERM_HOSTED_JOBS）。遗留债务行逐字不动，release 作业数、路由与权限不变
  # （was d984a243… / 3631b600… / d9397748…）。
+ # Task 57445713（PR-C）：删旧授权脚本与发布门安装分支，回滚步清 BASH_ENV；遗留债务行逐字不动，控制段不变、作业数不增
+ # （was 6e7ab6a6… / 控制段不变 / 3f62a0fe…）。
+ # Task 57445713（PR-C 返修）：缺门提示改为“查门为什么不在、不要重跑”，依赖安装之后带生产密钥的步骤一律清 BASH_ENV；
+ # 遗留债务行逐字不动，控制段不变、作业数不增（was 10a9881d… / 控制段不变 / f7e4d027…）。
  'clued-cloud-production-release.yml': {'kind': 'legacy',
                                        'predecessor_commit': 'd7da5f5926f8720d1c2675c7224f417a1da359c2',
-                                       'workflow_sha256': '10a9881d892369d60a57ca1ad53a578547720f20f8f5cfc190e84246d4db193c',
+                                       'workflow_sha256': 'ae4592a4f99b1d799cc3c54ab64b8ed442e2a87822fd763f64614aef9407a46b',
                                        'predecessor': {'control_sha256': '5fe5907c67e557a5ffdae9ffc7b3da3b724e015ae11b5945a1cb5564d932e58f',
                                                        'jobs': {'release': 'a595f8ca810d915fd2921a6ba43d277f51da0e65b9def36679c0dea3ca120626'}},
                                        'successor': {'control_sha256': '3177a32f258c1318c9aaa3b62c9d2abce536018107ca06aa86714468c5a56a0b',
-                                                     'jobs': {'release': 'f7e4d0277cf040eedcaa8b9f6f1ebbb6d667e06ed5a2f9b917a2f22bc511ad45'}}},
+                                                     'jobs': {'release': '1a183e8d03e9ca4ee7c23d2e7707d24933b9a6f97deb4d53dac43692aff56947'}}},
  # Task ae9796a9（PLAN-ae9796a9-pinned-deb-20261210）：ICU 兼容包改经 scripts/ci/pinned-deb.mjs 按钉住的 SHA-256 取；
  # 遗留债务行逐字不动，控制段不变、作业数不增（verify-and-attest was e0a68828…）。
  'clued-currentness-post-deploy-attestation.yml': {'kind': 'legacy',

@@ -72,7 +72,8 @@ const REFUSALS = [
   [/release_grant_not_consumed/, () => "门没有消费到授权，这次的事务已整体回滚，生产没有变化。"],
   [/release_door_probe_failed/, () => "这条迁移执行后发布门不可用（探门失败），整条迁移已回滚，生产没有变化。修改这条迁移，不要动发布门。"],
   [/function clued_private\.release_door_v1\(jsonb\) does not exist|schema "clued_private" does not exist/, () =>
-    "发布门 clued_private.release_door_v1 不在这个数据库里。先触发一次 mode=migrate，migrations 只填安装迁移（*_release_door_db_identity_v1.sql）完成自举，再重跑本次。"],
+    // The install branch is gone (Task 57445713); the apply step's ::error says the same words.
+    "发布门 clued_private.release_door_v1 不在生产库里（CLUED_MIGRATION_DATABASE_URL 连到的这个数据库）。安装分支已删，迁移不会把门装回来。生产没有变化。先查门为什么不在：库是否被还原、是否连错了库；不要重跑。"],
   [/\baccount_not_available\b/, () =>
     "发布身份登记的账号当前不可用（已停用或已删除），发布门拒绝了这次调用，生产没有变化。账号恢复可用后重跑。"],
   [/permission denied for (function|schema)/, () =>

@@ -2671,26 +2671,45 @@ test('the release workflow has no release door install branch', () => {
 });
 
 // Task 57445713 hardening: a BASH_ENV a dependency or an earlier step put into
-// GITHUB_ENV would be sourced by bash before the step's own script, next to the
-// Cloudflare deploy token. Every step in the workflow, in any job, that carries
-// that token clears it in its own env, the way NODE_OPTIONS is cleared (a step's
-// env wins over GITHUB_ENV). A job-level env carrying the token counts for each
-// of the job's steps, and is refused outright: only a step's env can clear BASH_ENV
-// for exactly the steps that hold the token.
-test('every workflow step that carries the Cloudflare deploy token clears BASH_ENV', () => {
-  const carriesToken = (env) => Object.values(env ?? {})
-    .some((value) => /secrets\.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2\b/.test(String(value)));
-  const { jobs } = createRequire(import.meta.url)('yaml').parse(productionWorkflow);
-  const jobLevel = Object.entries(jobs).filter(([, job]) => carriesToken(job.env)).map(([id]) => id);
+// GITHUB_ENV would be sourced by bash before the step's own script, next to a
+// production secret. Every step in the workflow, in any job, that runs after the
+// job's dependency install (npm ci, or the one install entry ci-deps.mjs) and
+// carries any secret clears it in its own env, the way NODE_OPTIONS is cleared
+// (a step's env wins over GITHUB_ENV). A secret counts wherever the yaml puts it:
+// the workflow env, the job env, the step's env, its run text or its with. The
+// Cloudflare deploy token itself is only ever a step's env, in release and rollback.
+test('every workflow step after npm ci that carries a production secret clears BASH_ENV', () => {
+  const SECRET = /\bsecrets\.[A-Za-z_][A-Za-z0-9_]*/;
+  const carries = (value, pattern = SECRET) => value != null && pattern.test(typeof value === 'string' ? value : JSON.stringify(value));
+  const DEPLOY_TOKEN = /\bsecrets\.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2\b/;
+  const workflow = createRequire(import.meta.url)('yaml').parse(productionWorkflow);
+  const { jobs } = workflow;
+  const jobLevel = Object.entries(jobs).filter(([, job]) => carries(job.env, DEPLOY_TOKEN)).map(([id]) => id);
   assert.deepEqual(jobLevel, [], `these jobs carry the deploy token in the job env: ${jobLevel.join(', ')}`);
   const deploySteps = Object.entries(jobs).flatMap(([id, job]) => (job.steps ?? [])
-    .filter((step) => carriesToken(step.env)).map((step) => ({ ...step, job: id })));
+    .filter((step) => carries(step.env, DEPLOY_TOKEN)).map((step) => ({ ...step, job: id })));
   const jobsWithToken = [...new Set(deploySteps.map((step) => step.job))];
   assert.deepEqual(jobsWithToken, ['release', 'rollback'], deploySteps.map((step) => `${step.job}: ${step.name}`).join(', '));
   assert.ok(deploySteps.length >= 7, deploySteps.map((step) => `${step.job}: ${step.name}`).join(', '));
-  const missing = deploySteps.filter((step) => step.env.BASH_ENV !== '').map((step) => `${step.job}: ${step.name}`);
-  assert.deepEqual(missing, [], `these steps carry the deploy token without BASH_ENV: '': ${missing.join(', ')}`);
   for (const step of deploySteps) assert.equal(typeof step.run, 'string', `${step.job}: ${step.name} is a bash run step`);
+  const install = (step) => typeof step.run === 'string' && /\bnpm ci\b|\bci-deps\.mjs install\b/.test(step.run);
+  const installed = [];
+  const secretSteps = Object.entries(jobs).flatMap(([id, job]) => {
+    const steps = job.steps ?? [];
+    const first = steps.findIndex(install);
+    if (first < 0) return [];
+    installed.push(id);
+    const inherited = carries(workflow.env) || carries(job.env);
+    return steps.slice(first + 1)
+      .filter((step) => inherited || carries(step.env) || carries(step.run) || carries(step.with))
+      .map((step) => ({ ...step, job: id }));
+  });
+  assert.deepEqual(installed, ['previous-interfaces', 'release', 'rollback'], 'every job that installs dependencies');
+  for (const step of deploySteps) {
+    assert.ok(secretSteps.some((other) => other.job === step.job && other.name === step.name), `${step.job}: ${step.name} runs after the install`);
+  }
+  const missing = secretSteps.filter((step) => step.env?.BASH_ENV !== '').map((step) => `${step.job}: ${step.name ?? step.run ?? step.uses}`);
+  assert.deepEqual(missing, [], `these steps carry a secret after npm ci without BASH_ENV: '': ${missing.join(', ')}`);
 });
 
 // Migrate on main (Task 7ed7aa16, PLAN-migrate-on-merge-20261201 §1.1, §1.3, §1.4). Every push to main and every hour,
