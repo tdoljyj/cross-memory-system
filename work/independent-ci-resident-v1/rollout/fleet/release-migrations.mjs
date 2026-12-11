@@ -172,6 +172,9 @@ const probes = {
       and ${bodyContains("or (p_input ? 'commit' and (jsonb_typeof(p_input->'commit') is distinct from 'string'")}
       and ${bodyContains("set subject=jsonb_build_object('commit',p_input->>'commit')")}`)}
     and to_regprocedure('public.clued_fleet_accept_notice_v1(text)') is not null`,
+  // The hosted train executor: its node row per project, and the test whether a node is that executor.
+  trainExecutor: `${relation('ci_train_executor_v1', { user_id: 'uuid', project_id: 'uuid', node_id: 'uuid', receipt_id: 'uuid' })}
+    and ${procedure('ci_train_is_executor_v1(uuid)', 'boolean', "p.provolatile = 's' and not p.prosecdef")}`,
   // Targeted-test admissions: the row table, the issuing rule read from the node registration, and the connection's entry.
   targetedAdmission: `${relation('ci_targeted_admissions_v1', { admission_id: 'uuid', user_id: 'uuid', project_id: 'uuid', node_id: 'uuid',
     binding_id: 'uuid', repository_id: 'bigint', repository_name: 'text', head_sha: 'text', issued_at: 'timestamptz' })}
