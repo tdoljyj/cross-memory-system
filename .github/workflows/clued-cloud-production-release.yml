@@ -557,9 +557,13 @@ jobs:
       # SQL text. No grant: the transaction rolls back, a request_only call
       # leaves the pending request and its link, and the run fails. Every file's
       # transaction probes the door before it commits, so a file that breaks the
-      # door cannot commit. Only while the door does not exist may a first file
-      # whose md5 is RELEASE_DOOR_INSTALL_MD5 (the install migration) run first;
-      # its transaction must then hold the door and consume through it.
+      # door cannot commit. Without the door no file runs: the one-time install
+      # (20261119130000, migrate 44480053587) is done and has no branch here.
+      #
+      # Task 57445713: a short name counts as applied only when it is recorded
+      # exactly once with this file's text, and as not applied only when it is
+      # not recorded at all; after its commit it must be recorded exactly once.
+      # Anything else is refused and every recorded md5 is named.
       - name: Apply the named migrations
         id: apply_migrations
         if: ${{ inputs.mode == 'migrate' }}
@@ -567,9 +571,6 @@ jobs:
           CLUED_MIGRATION_DATABASE_URL: ${{ secrets.CLUED_MIGRATION_DATABASE_URL }}
           MIGRATIONS: ${{ inputs.migrations }}
           CLUED_CONFIRM_ORIGIN: https://kooyumi.pixelgrav.com
-          # md5 of 20261119130000_release_door_db_identity_v1.sql (PR-A, 4f4e7f6ee);
-          # production-release-gate.test.mjs checks it against the file.
-          RELEASE_DOOR_INSTALL_MD5: '7eedb34f524fb01e621815cea9901346'
         run: |
           set -euo pipefail
           evidence_dir=.sites-runtime/release-evidence
@@ -603,20 +604,24 @@ jobs:
             fi
             expected=$(md5sum "$file" | cut -d' ' -f1)
             [[ "$expected" =~ ^[0-9a-f]{32}$ ]] || { echo "::error::no md5 for $name"; exit 1; }
-            recorded=$(psql -tA -c "select coalesce(string_agg(md5(array_to_string(statements,'')), ',' order by version), '') from supabase_migrations.schema_migrations where name='$short'")
-            if [ "$recorded" = "$expected" ]; then
+            # count|md5,md5,... in version order; a row without statements reads as null.
+            recorded=$(psql -tA -c "select count(*), coalesce(string_agg(coalesce(md5(array_to_string(statements,'')), 'null'), ',' order by version), '') from supabase_migrations.schema_migrations where name='$short'")
+            recorded_count=${recorded%%|*}; recorded_md5=${recorded#*|}
+            [[ "$recorded" == *'|'* && "$recorded_count" =~ ^[0-9]+$ ]] || { echo "::error::Unexpected migration ledger answer for $short; nothing changed"; exit 1; }
+            if [ "$recorded_count" = 1 ] && [ "$recorded_md5" = "$expected" ]; then
               echo "$short is already applied (md5 $expected); passed over"
               continue
             fi
-            [ -z "$recorded" ] || { echo "::error::$short is recorded in production with other text (md5 $recorded); not re-applied"; exit 1; }
+            if [ "$recorded_count" = 1 ]; then
+              echo "::error::$short is recorded in production with other text (md5 $recorded_md5); not re-applied"; exit 1
+            fi
+            [ "$recorded_count" = 0 ] || { echo "::error::$short is recorded in production $recorded_count times (md5 $recorded_md5); it must be recorded at most once; not re-applied"; exit 1; }
             # consume: the door exists; the first file consumes before it runs.
-            # install: no door yet; only the pinned install migration, which must
-            # bring the door and consume through it. probe: every later file.
+            # probe: every later file.
             if [ "$first" = no ]; then order=probe
             elif [ "$door" = t ]; then order=consume
-            elif [ "$expected" = "$RELEASE_DOOR_INSTALL_MD5" ]; then order=install
             else
-              echo "::error title=发布门::发布门 clued_private.release_door_v1 不在生产库里。只有钉死的安装迁移（md5 $RELEASE_DOOR_INSTALL_MD5）能作为第一条完成自举；$name 的 md5 是 $expected。生产没有变化。"
+              echo "::error title=发布门::发布门 clued_private.release_door_v1 不在生产库里，迁移不能执行；$name 没有执行，生产没有变化。"
               exit 1
             fi
             version=$(date -u +%Y%m%d%H%M%S)
@@ -648,12 +653,6 @@ jobs:
               if sqlstate like '40%' or sqlstate like '53%' or sqlstate like '57%' or sqlstate like '08%' or sqlstate = '55P03' then raise; end if;
               raise exception 'migration_sql_failed: %', sqlerrm using errcode = sqlstate;
             end;
-            if '$order' = 'install' then
-              if to_regprocedure('clued_private.release_door_v1(jsonb)') is null then raise exception 'release_door_not_installed'; end if;
-              answer := clued_private.release_door_v1(door_input);
-              insert into door_answer values (answer);
-              if answer->>'consumed' is distinct from 'true' then raise exception 'release_grant_not_consumed'; end if;
-            end if;
             -- Scheduler readiness is an activation dependency of storage I9.
             -- Check inside this same transaction, before the migration ledger
             -- can record success. Earlier schemas have no such dependency.
@@ -696,8 +695,9 @@ jobs:
             fi
             cat -- "$err" >&2
             if [ "$first" = yes ]; then printf '%s\n' "$answer" | grant report --mode migrate; fi
-            stored=$(psql -tA -c "select md5(array_to_string(statements,'')) from supabase_migrations.schema_migrations where version='$version' and name='$short'")
-            [ "$stored" = "$expected" ] || { echo "::error::$short md5 $stored differs from the file $expected"; exit 1; }
+            # This run's row is committed: the name must now be recorded exactly once, with this text.
+            stored=$(psql -tA -c "select count(*), coalesce(string_agg(coalesce(md5(array_to_string(statements,'')), 'null'), ',' order by version), '') from supabase_migrations.schema_migrations where name='$short'")
+            [ "$stored" = "1|$expected" ] || { echo "::error::$short is recorded ${stored%%|*} times after this run (md5 ${stored#*|}); expected exactly once with md5 $expected"; exit 1; }
             echo "Applied $short as $version (md5 $expected)"
             applied=$(node -e 'const a=JSON.parse(process.argv[1]);a.push({file:process.argv[2],name:process.argv[3],version:process.argv[4],md5:process.argv[5]});process.stdout.write(JSON.stringify(a))' "$applied" "$name" "$short" "$version" "$expected")
             first=no
@@ -833,6 +833,9 @@ jobs:
         if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 1
         env:
+          # Task 57445713: bash sources BASH_ENV before the step's own script; one put into
+          # GITHUB_ENV by earlier dependency code must not run next to the deploy token.
+          BASH_ENV: ''
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
         run: |
@@ -852,6 +855,7 @@ jobs:
         timeout-minutes: 8
         env:
           RELEASE_MODE: ${{ inputs.mode }}
+          BASH_ENV: ''
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
         run: node scripts/release-worker-versions.mjs record --mode "$RELEASE_MODE" --out .sites-runtime/release-evidence/worker-versions.json
@@ -890,6 +894,7 @@ jobs:
         timeout-minutes: 3
         env:
           RELEASE_MODE: ${{ inputs.mode }}
+          BASH_ENV: ''
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
         run: |
@@ -908,6 +913,7 @@ jobs:
         if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 5
         env:
+          BASH_ENV: ''
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
         # StorageNormalUse §4.5 (Owner decision 7210e5a5): clued-storage-pdf parses
@@ -920,6 +926,7 @@ jobs:
         timeout-minutes: 8
         env:
           CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
+          BASH_ENV: ''
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
         run: npx wrangler deploy --config wrangler.production.jsonc --keep-vars
@@ -944,6 +951,7 @@ jobs:
         if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 5
         env:
+          BASH_ENV: ''
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
         run: >-

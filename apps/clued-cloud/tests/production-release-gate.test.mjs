@@ -1074,12 +1074,12 @@ test('deploy and migrate consume an Owner Grant before they change production', 
   // The door's input is the first COPY line, the file follows: neither is SQL text.
   assert.match(apply, /\{ printf '%s\\n' "\$door_input"; cat -- "\$file"; \} \| psql /);
   // One transaction per file, in this order: md5, consume (first file, door
-  // present), execute, consume (bootstrap install), activation readiness,
-  // probe, ledger. A file that breaks the door, or a missing grant, rolls back.
+  // present), execute, activation readiness, probe, ledger. There is no install
+  // branch. A file that breaks the door, or a missing grant, rolls back.
   const order = ["if md5(s) is distinct from '$expected' then raise exception",
     "if '$order' = 'consume' then", 'answer := clued_private.release_door_v1(door_input);', 'execute s;',
     "raise exception 'migration_sql_failed: %', sqlerrm using errcode = sqlstate;",
-    "if '$order' = 'install' then", "to_regprocedure('clued_private.storage_conflict_require_scheduler_v1()')",
+    "to_regprocedure('clued_private.storage_conflict_require_scheduler_v1()')",
     "perform clued_private.storage_conflict_require_scheduler_v1();", "raise exception 'release_door_probe_failed'",
     "raise exception 'release_door_probe_failed: %', sqlerrm using errcode = sqlstate;",
     'insert into supabase_migrations.schema_migrations', 'commit;'];
@@ -2661,27 +2661,30 @@ test('the release-path guard fails every use of a configuration path but readWra
   assert.deepEqual(configPathFindings(allowed), []);
 });
 
-// Release door v1 bootstrap (FABLE-release-identity-autonomous-20261119 §2):
-// while the door does not exist, only a first file whose md5 equals
-// RELEASE_DOOR_INSTALL_MD5 may run. The value is the md5 of the one install
-// migration, 20261119130000_release_door_db_identity_v1.sql (PR-A), as LF
-// bytes the way the runner checks them out. Wherever that file is in the
-// repository this test holds the pin to it; a changed file needs a new pin.
-test('the release workflow pins the md5 of the release door install migration', async () => {
-  const pins = [...productionWorkflow.matchAll(/^ {10}RELEASE_DOOR_INSTALL_MD5: '([0-9a-f]{32})'$/gm)].map((match) => match[1]);
-  assert.equal(pins.length, 1, 'exactly one pin, on the apply step');
+// Release door v1 (FABLE-release-identity-autonomous-20261119 §3, PR-C): the
+// one-time bootstrap is done (migrate 44480053587, 2026-11-19), so the apply
+// step has no install branch any more: without clued_private.release_door_v1
+// no migration runs, whatever its md5.
+test('the release workflow has no release door install branch', () => {
   const applyStep = productionWorkflow.split(/\n      - /).find((step) => step.startsWith('name: Apply the named migrations\n'));
-  assert.ok(applyStep.includes(`RELEASE_DOOR_INSTALL_MD5: '${pins[0]}'`));
-  assert.notEqual(pins[0], '0'.repeat(32), 'a real md5, not a placeholder');
-  const installs = migrationFiles.filter((name) => name.endsWith('_release_door_db_identity_v1.sql'));
-  assert.ok(installs.length <= 1, installs.join(', '));
-  // Before PR-A is merged into this checkout there is no file to compare with.
-  if (installs.length === 0) return;
-  assert.equal(installs[0], '20261119130000_release_door_db_identity_v1.sql');
-  const bytes = Buffer.from((await readFile(new URL(`../supabase/migrations/${installs[0]}`, import.meta.url), 'utf8'))
-    .replace(/\r\n/g, '\n'), 'utf8');
-  assert.equal(pins[0], createHash('md5').update(bytes).digest('hex'),
-    `set RELEASE_DOOR_INSTALL_MD5 in .github/workflows/clued-cloud-production-release.yml to the md5 of ${installs[0]}`);
+  assert.ok(applyStep, 'the apply step');
+  assert.doesNotMatch(productionWorkflow, /RELEASE_DOOR_INSTALL_MD5/);
+  assert.doesNotMatch(applyStep, /order=install|'\$order' = 'install'|release_door_not_installed/);
+  assert.match(applyStep, /elif \[ "\$door" = t \]; then order=consume\n\s+else\n\s+echo "::error title=发布门::/);
+});
+
+// Task 57445713 hardening: a BASH_ENV a dependency or an earlier step put into
+// GITHUB_ENV would be sourced by bash before the step's own script, next to the
+// Cloudflare deploy token. Every step that carries that token clears it in its
+// own env, the way NODE_OPTIONS is cleared (a step's env wins over GITHUB_ENV).
+test('every release step that carries the Cloudflare deploy token clears BASH_ENV', () => {
+  const steps = createRequire(import.meta.url)('yaml').parse(productionWorkflow).jobs.release.steps;
+  const deploySteps = steps.filter((step) => Object.values(step.env ?? {})
+    .some((value) => /secrets\.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2\b/.test(String(value))));
+  assert.ok(deploySteps.length >= 6, deploySteps.map((step) => step.name).join(', '));
+  const missing = deploySteps.filter((step) => step.env.BASH_ENV !== '').map((step) => step.name);
+  assert.deepEqual(missing, [], `these steps carry the deploy token without BASH_ENV: '': ${missing.join(', ')}`);
+  for (const step of deploySteps) assert.equal(typeof step.run, 'string', `${step.name} is a bash run step`);
 });
 
 // Migrate on main (Task 7ed7aa16, PLAN-migrate-on-merge-20261201 §1.1, §1.3, §1.4). Every push to main and every hour,
