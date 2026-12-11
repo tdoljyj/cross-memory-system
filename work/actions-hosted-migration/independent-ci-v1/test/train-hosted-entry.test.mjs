@@ -2019,6 +2019,33 @@ test('9fa79920 ⑥ 聚合已完成且红：照旧按聚合判（不写“分份�
   assert.equal(plain.failed, false);
 });
 
+// 9fa79920 rework: multiple entries for the same check are alternatives (any one passing = pass). The early-red verdict
+// must only fire when EVERY entry is definitely red. These two fixtures prove that a single incomplete entry blocks the verdict.
+const pEntriesAlt = [
+  { check: 'affected-tests', workflow: BOARDING_WF, job: 'affected-tests-a', app: ACTIONS, parts: 'affected-part-' },
+  { check: 'affected-tests', workflow: BOARDING_WF, job: 'affected-tests-b', app: ACTIONS, parts: 'affected-alt-' },
+  { check: 'gitleaks', workflow: BOARDING_WF, job: 'gitleaks', app: ACTIONS }];
+
+test('9fa79920 ⑦ (a) entry A aggregate running with red part, entry B running -> failed:false, line says incomplete', () => {
+  // Entry A's aggregate is pending but has a red part; entry B's aggregate is also pending with no red parts.
+  // Since entry B is not definitely red, the check as a whole is still "incomplete".
+  const run = pRun({ 'affected-part-3': 'failure', 'affected-tests-a': 'pending', 'affected-tests-b': 'pending' });
+  const v = hostedEntry.boardingVerdict({ boarding: pEntriesAlt, runs: { [BOARDING_WF]: run }, executorAppId: EXECUTOR,
+    checks: pChecks, pull: { state: 'open', draft: false, head: { sha: T7_HEAD } } });
+  assert.equal(v.failed, false, JSON.stringify(v));
+  assert.ok(v.lines.some(line => /affected-tests/.test(line) && /未完成/.test(line)), JSON.stringify(v.lines));
+});
+
+test('9fa79920 ⑧ (b) entry A aggregate red-done, entry B running -> failed:false, line says incomplete', () => {
+  // Entry A's aggregate is completed with failure; entry B's aggregate is still pending with no red parts.
+  // Since entry B is not definitely red, the check as a whole is still "incomplete".
+  const run = pRun({ 'affected-part-3': 'failure', 'affected-tests-a': 'failure', 'affected-tests-b': 'pending' });
+  const v = hostedEntry.boardingVerdict({ boarding: pEntriesAlt, runs: { [BOARDING_WF]: run }, executorAppId: EXECUTOR,
+    checks: pChecks, pull: { state: 'open', draft: false, head: { sha: T7_HEAD } } });
+  assert.equal(v.failed, false, JSON.stringify(v));
+  assert.ok(v.lines.some(line => /affected-tests/.test(line) && /未完成/.test(line)), JSON.stringify(v.lines));
+});
+
 // T5（任务 caa4e357，设计 §3.1 T5）端到端：上车门判红时 head 上的 kooyumi-train-status 写 completed/failure（boarding_failed，
 // 成员留队），重跑未完成写新的 queued“未完成”，转绿照常组批，读不全不写。运行取 clued-boarding 的第 1 / 2 次尝试
 // （runId 47323013285，#1514 现场的形状：affected-part-6 与 affected-tests 失败）。

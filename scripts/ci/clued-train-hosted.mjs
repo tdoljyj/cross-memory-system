@@ -162,15 +162,48 @@ export function boardingVerdict({ boarding, runs, checks, pull, executorAppId })
     if (jobs.some(({ job }) => job.status !== 'completed')) {
       // 9fa79920（框架修订 33）：条目带 parts（分份作业名前缀）、聚合作业还没完成时，同一运行同一最新尝试里已有分份完成且非 success/skipped
       // ——聚合规则保证任一分份红聚合必红（测试对照 clued-boarding.yml）——就提前判红；其余分份照跑，运行结束时补齐完整红单。
-      const [{ entry, run, job }] = jobs;
-      const partsRed = typeof entry.parts === 'string' && entry.parts
-        ? run.jobs.filter(row => row.name.startsWith(entry.parts) && row.status === 'completed' && row.conclusion !== 'success' && row.conclusion !== 'skipped') : [];
-      if (partsRed.length === 0) lines.push(`${check} 未完成`);
-      else {
-        lines.push(`${check} 未通过（分份红：${partsRed.map(row => `${row.name} ${row.conclusion}`).join('、')}）`);
+      // 返修 1：同一检查的多个条目互为替代（merge-admission-policy.mjs:183），只有每个条目都"确定红"才判 failed。
+      // 确定红 = 聚合作业已完成且结论不是 success，或聚合未完成但该条目带 parts 且它自己那次运行里有分份作业已完成且结论不是 success/skipped。
+      // 任一条目未完成且没有红分份，仍写"未完成"。red.jobs 汇总所有红条目。
+      const allRed = jobs.every(({ entry, run, job }) => {
+        if (job.status === 'completed' && job.conclusion !== 'success') return true;
+        if (typeof entry.parts === 'string' && entry.parts) {
+          const partsRed = run.jobs.filter(row => row.name.startsWith(entry.parts) && row.status === 'completed' && row.conclusion !== 'success' && row.conclusion !== 'skipped');
+          if (partsRed.length > 0) return true;
+        }
+        return false;
+      });
+      if (!allRed) {
+        lines.push(`${check} 未完成`);
+      } else {
+        // Collect all red evidence from every entry for the red record.
+        const allPartsRed = [];
+        let firstConclusion = null;
+        let firstWorkflow = jobs[0].entry.workflow;
+        let firstRunId = jobs[0].run.runId ?? null;
+        let firstAttempt = jobs[0].run.runAttempt ?? null;
+        for (const { entry, run, job } of jobs) {
+          if (job.status === 'completed' && job.conclusion !== 'success') {
+            firstConclusion = firstConclusion ?? job.conclusion;
+            allPartsRed.push({ name: job.name, url: job.url ?? null });
+          } else if (typeof entry.parts === 'string' && entry.parts) {
+            const partsRed = run.jobs.filter(row => row.name.startsWith(entry.parts) && row.status === 'completed' && row.conclusion !== 'success' && row.conclusion !== 'skipped');
+            for (const row of partsRed) {
+              firstConclusion = firstConclusion ?? row.conclusion;
+              allPartsRed.push({ name: row.name, url: row.url ?? null });
+            }
+          }
+        }
+        const isAllAggregateDone = jobs.every(({ job }) => job.status === 'completed');
+        if (isAllAggregateDone) {
+          // All aggregates completed and non-success — standard finished-red path.
+          lines.push(`${check} 未通过（${jobs[0].job.conclusion}）`);
+        } else {
+          lines.push(`${check} 未通过（分份红：${allPartsRed.map(row => `${row.name}`).join('、')}）`);
+        }
         failed = true;
-        red.push({ check, workflow: entry.workflow, runId: run.runId ?? null, attempt: run.runAttempt ?? null, conclusion: partsRed[0].conclusion ?? null,
-          jobs: partsRed.map(row => ({ name: row.name, url: row.url ?? null })) });
+        red.push({ check, workflow: firstWorkflow, runId: firstRunId, attempt: firstAttempt, conclusion: firstConclusion,
+          jobs: allPartsRed });
       }
     } else if (jobs.length) {
       // T5/T7（caa4e357）：这一支是确定性红（finished red verdict），除了 lines / failed 之外把红的检查、运行与作业收进 red

@@ -303,8 +303,20 @@ test("boarding: the affected-tests parts prefix matches clued-boarding.yml's mat
   }
   const aggregate = blocks.find((block) => idOf(block) === "affected-tests");
   assert.ok(aggregate, "affected-tests job exists");
+  // 9fa79920 rework: the aggregate block must not swallow its own failure (no continue-on-error at any indentation),
+  // and each matrix job's result must be read into an env var that appears in the `for pair in` list.
+  assert.ok(!/^\s*continue-on-error:/m.test(aggregate), "aggregate block never uses continue-on-error");
   const needs = /needs: \[([^\]]*)\]/.exec(aggregate)?.[1].split(",").map((item) => item.trim());
   for (const block of matrixJobs) assert.ok(needs.includes(idOf(block)), `affected-tests needs ${idOf(block)}`);
+  // Each matrix job id has an env var taking ${{ needs.<id>.result }}, and that var is in the `for pair in` list.
+  const forPairLine = /for pair in ([^\n]+)/.exec(aggregate)?.[1] ?? "";
+  for (const block of matrixJobs) {
+    const id = idOf(block);
+    const envVar = new RegExp(`([A-Z_]+): \\$\\{\\{ needs\\.${id}\\.result \\}\\}`).exec(aggregate)?.[1];
+    assert.ok(envVar, "affected-tests reads the matrix job result into an env var");
+    assert.ok(forPairLine.includes(envVar), `for pair in list includes ${envVar} (from needs.${id}.result)`);
+  }
+  assert.match(aggregate, /exit "\$status"/, "aggregate block exits with the status variable");
   assert.match(aggregate, /if: always\(\)/);
   assert.match(aggregate, /success\|skipped\) ;;\s*\n\s*\*\) .*status=1/, "only success or skipped is green; anything else fails the aggregate");
   for (const block of blocks) {
