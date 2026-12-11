@@ -79,6 +79,8 @@ const relativeReferences = (source, accept = () => true) => [...source.matchAll(
   .filter(accept).map((match) => ({ spec: match[1] ?? match[2] ?? match[3], style: match[3] ? 'require' : 'import' }))
   .filter(({ spec }) => spec.startsWith('./') || spec.startsWith('../'));
 const relativeSpecifiers = (source) => relativeReferences(source).map(({ spec }) => spec);
+// A file a test starts as a child process is named by new URL('./x.mjs', import.meta.url); it only marks a runner file as reached.
+const urlSpecifiers = (source) => [...source.matchAll(/\bnew\s+URL\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*,\s*import\.meta\.url\s*\)/g)].map((match) => match[1]);
 const RUNNER = 'node:' + 'test';
 const importsRunner = (file, source) => (NODE_SOURCE.test(file)
   ? [...source.matchAll(/\b(?:from\s*|import\s*\(?\s*|require\(\s*)['"]([^'"]+)['"]/g)].some((match) => match[1] === RUNNER)
@@ -967,7 +969,7 @@ export function coverage({ root = DEFAULT_ROOT, tracked = trackedFiles(root), re
   const walk = [...tests, ...bySuite.keys()].filter((file) => NODE_SOURCE.test(file));
   while (walk.length > 0) {
     const file = walk.pop();
-    for (const target of relativeSpecifiers(source(file)).map((spec) => resolve(file, spec))) {
+    for (const target of [...relativeSpecifiers(source(file)), ...urlSpecifiers(source(file))].map((spec) => resolve(file, spec))) {
       if (!trackedSet.has(target) || reached.has(target)) continue;
       reached.add(target);
       if (NODE_SOURCE.test(target)) walk.push(target);

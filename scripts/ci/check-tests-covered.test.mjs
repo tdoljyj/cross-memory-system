@@ -333,6 +333,15 @@ test('a file that imports a test runner under another name fails unless a test i
     .includes('u/plain.mjs: neither a test file nor a file that imports a test runner; remove the entry'));
 });
 
+test('a runner file a test reaches by new URL(relative, import.meta.url) is its fixture; the same file nobody references still fails', (t) => {
+  const runner = `import test from '${RUNNER}';\n`;
+  const files = { 't/a.test.mjs': "const f = fileURLToPath(new URL('./fixtures/x.mjs', import.meta.url));\n", 't/fixtures/x.mjs': runner,
+    'u/orphan.mjs': runner };
+  const commands = { unit: [{ cwd: '.', argv: ['node', '--test', '{tests:t}'] }] };
+  const misnamed = (problem) => problem.endsWith('rename it (*.test.mjs, test_*.py) or list it');
+  assert.deepEqual(fixture(t, files, { commands }).problems.filter(misnamed).map((problem) => problem.split(':')[0]), ['u/orphan.mjs']);
+});
+
 test('the CI-script tests run each in clued-cloud, which every change runs: the check\'s own test among them', () => {
   assert.deepEqual(SUITES['clued-cloud-tests']['clued-cloud'], ['**']);
   const { steps } = planFiles('clued-cloud', { root: ROOT, files: ['scripts/ci/check-tests-covered.test.mjs'], env: {} });
