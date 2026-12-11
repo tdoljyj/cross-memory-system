@@ -365,8 +365,8 @@ test('preregistered complete G4 YAML keeps Owner, proven bot, unknown bot, fork 
 });
 
 
-test('live G4 consumes the exact independently preregistered bot-routing successor',()=>{
-  const file='.github/workflows/clued-g4-database.yml',afterBlob='e82fdeb4c17c803e945ce1a3b3767c22494194ea',
+test('live G4 consumes the exact registered report-skip successor of the Node 24.21.0 gate',()=>{
+  const file='.github/workflows/clued-g4-database.yml',afterBlob='31bfb891fef5b407b8914b8d12f844d9541a3ac4',beforeBlob='0d6d85aee624a113074f1cc37e1af12ba6f22361',
     profiles=parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url))),
     roles=JSON.parse(fs.readFileSync(new URL('./clued-gated-proof-role-specs.json',import.meta.url))),
     actual=fs.readFileSync(new URL('../../'+file,import.meta.url),'utf8'),
@@ -377,7 +377,25 @@ test('live G4 consumes the exact independently preregistered bot-routing success
   assert.equal(workflowBlob(actual),afterBlob);
   assert.equal(picked.passed,true);assert.deepEqual(picked.profile,after);
   assert.equal(actual,after.source_yaml);
-  assert.equal(after.source_sha256,'21f52b7ee6756489f0434fa5fd3f784ff8abe0d72a23a0fa0d21629bd3efadd0');
+  assert.equal(after.source_sha256,'7ddaefcfa4ab73498d47d2e7ac91aaa99786433a39a2e1c99d6304a5c5a71b07');
+  assert.equal(registeredWorkflowSource(profiles,file,beforeBlob).passed,true);
+  const definition=yaml.parse(actual);
+  for(const role of accepted) assert.equal(roleDefinitionDigest(definition.jobs[role.job_id]),role.definition_sha256);
+  assert.deepEqual(compileRegisteredWorkflow(actual,{primary_ids:after.primary_ids,accepted_roles:accepted,parseYaml:yaml.parse}),after);
+});
+
+test('registered Node 24.21.0 G4 successor',,()=>{
+  const file='.github/workflows/clued-g4-database.yml',afterBlob='0d6d85aee624a113074f1cc37e1af12ba6f22361',beforeBlob='9d81933776a2646bdf0ff77f6ee2621cda551ec2',
+    profiles=parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url))),
+    roles=JSON.parse(fs.readFileSync(new URL('./clued-gated-proof-role-specs.json',import.meta.url))),
+    after=registeredWorkflowSource(profiles,file,afterBlob).profile,
+    actual=after.source_yaml,
+    accepted=rolesForSource(roles,file,afterBlob),
+    yaml=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url))('yaml');
+  assert.equal(workflowBlob(actual),afterBlob);
+  const strip=({workflow_blob,source_sha256,source_yaml,...rest})=>rest,before=registeredWorkflowSource(profiles,file,beforeBlob).profile;
+  assert.deepEqual(strip(after),strip(before),'only the Node version differs from the predecessor');
+  assert.equal(after.source_sha256,'90a90a8276bb5d5158ca810d369be4848768342a02a768503d1189f0b69049cc');
   const definition=yaml.parse(actual);
   for(const role of accepted) assert.equal(roleDefinitionDigest(definition.jobs[role.job_id]),role.definition_sha256);
   assert.deepEqual(compileRegisteredWorkflow(actual,{primary_ids:after.primary_ids,accepted_roles:accepted,parseYaml:yaml.parse}),after);

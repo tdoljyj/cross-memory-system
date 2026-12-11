@@ -7,11 +7,13 @@
 //
 // 契约（clued.independent-ci.fleet-facts/1；门按它读，改形状必须升 contract 与 collectorVersion）：
 // {
-//   contract: 'clued.independent-ci.fleet-facts/1', collectorVersion: 1, observedAt: ISO 时间（采集完成时刻）,
+//   contract: 'clued.independent-ci.fleet-facts/1', collectorVersion: 2, observedAt: ISO 时间（采集完成时刻）,
 //   nodeId: uuid | null                               install-receipt.json 的 node.nodeId（读不到为 null）
 //   inventory: { ok, code, complete, residue: [string], unknown: [string], companionWslFailure, companionSid,
 //                companionHiveUnloadable: null | { sid, profileDirectory, originalRc, retryRc, copyRc, refusalClass },
-//                wsl: [{ name, kind, ownerSid, basePath }] }
+//                wsl: [{ name, kind, ownerSid, basePath }], operatorSid, operatorWslFailure }
+//                                                    operatorSid：探针按 install\companion-account.json 的 operatorSid 读谁的 WSL 注册
+//                                                    （v2，25282558 PR-B；读不到或不是 S-1-5-21 就不传，探针以 SYSTEM 跑读到的是 S-1-5-18，门记未演算）
 //                                                    Get-FleetNodeFacts 的 inventory 节（来自 Get-FleetInventory；抛错时 ok=false、code=异常消息，其余为 null）
 //   hive: { ok, code, sid, profileDirectory, rc }     Invoke-FleetRegLoadAppKey(<profile>\NTUSER.DAT, KEY_READ) 只读试载，
 //                                                    载上即释放句柄卸载；rc 是 RegLoadAppKey 的 Win32 返回值（0 成功，1009 坏库）
@@ -41,7 +43,7 @@ import { freshDeliveryTime } from './fleet-delivery-evidence.mjs';
 import { readBounded } from './store.mjs';
 
 export const FLEET_FACTS_CONTRACT = 'clued.independent-ci.fleet-facts/1';
-export const FLEET_FACTS_COLLECTOR_VERSION = 1;
+export const FLEET_FACTS_COLLECTOR_VERSION = 2;
 // 相对 resident 根：Broker 写、伴随进程读（伴随进程读不了 broker\）。
 export const FLEET_FACTS_FILE = 'state/fleet-facts.json';
 // 读一份事实用同一读法、同一上限（readFleetDeliveryEvidence 的 256 KiB）。
@@ -57,12 +59,13 @@ export const READ_NODE_INPUTS = Object.freeze([
 const INSTALL_RECORDS = Object.freeze(['companion-account.json', 'companion-wsl.json', 'backfill-manifest.json']);
 // readNode 认的保留根名（install.mjs：resident-uninstalled-<时间>-<hex>）。
 const KEPT_ROOT = /^resident-uninstalled-[0-9]{8}T[0-9]{6}Z-[0-9a-f]+$/;
+const USER_SID = /^S-1-5-21-\d{1,10}-\d{1,10}-\d{1,10}-\d{1,10}$/;
 const KEPT_ROOT_IN_TEXT = /resident-uninstalled-[0-9]{8}T[0-9]{6}Z-[0-9a-f]+/g;
 
 // 以 SYSTEM 跑的 PowerShell 探针：点源已装的 package-lifecycle.ps1，只调它现成的 Get-FleetNodeFacts（d81efffe K1-K9，每项自带 {ok, code}），
 // 返回值原样作探针结果，不另写判定；点源或调用本身失败时只返回 { probeError }。
 // bootstrap.ps1 里定义、生命周期函数要用的四个小工具缺了才补（与 bootstrap.ps1 同义）。
-export const FLEET_FACTS_PROBE_PS = String.raw`param([Parameter(Mandatory=$true)][string]$Lifecycle)
+export const FLEET_FACTS_PROBE_PS = String.raw`param([Parameter(Mandatory=$true)][string]$Lifecycle, [string]$OperatorSid = '')
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
@@ -78,22 +81,23 @@ if (-not (Get-Command Get-FleetDebugErrorDetails -ErrorAction SilentlyContinue))
 function Get-FactsCode($record) { $m = [string]$record.Exception.Message; if ($m -cmatch '^[A-Z][A-Z0-9_:./-]{1,199}$') { $m } else { $record.Exception.GetType().FullName } }
 try {
   . $Lifecycle
-  $facts = Get-FleetNodeFacts
+  $facts = Get-FleetNodeFacts -OperatorSid $OperatorSid
 } catch { $facts = [ordered]@{ probeError = (Get-FactsCode $_) } }
 [Console]::Out.Write((ConvertTo-Json $facts -Depth 8 -Compress))
 `;
 
 const POWERSHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
 // 生产的探针执行：探针脚本写成临时 .ps1 由 Windows PowerShell 5.1 跑（-File 才能带参数），stdout 是一行 JSON。
+// operatorSid：有才带 -OperatorSid（空串不带，探针里缺省为空，Get-FleetInventory 才回落到本进程身份）。
 // 超时沿用 execFile 默认（不设）；Broker 每轮一次，由 Broker 的轮次节拍约束。
 export function powershellProbe({ powershell = POWERSHELL, tempDir, execFileImpl = execFile } = {}) {
-  return async lifecycle => {
+  return async (lifecycle, { operatorSid = '' } = {}) => {
     const dir = await fs.mkdtemp(path.join(tempDir, 'fleet-facts-'));
     const script = path.join(dir, 'probe.ps1');
     try {
       await fs.writeFile(script, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(FLEET_FACTS_PROBE_PS, 'utf8')]));
       const stdout = await new Promise((resolve, reject) => execFileImpl(powershell,
-        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Lifecycle', lifecycle],
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Lifecycle', lifecycle, ...(operatorSid ? ['-OperatorSid', operatorSid] : [])],
         { windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (error, out) => (error ? reject(error) : resolve(out))));
       return JSON.parse(String(stdout).replace(/^\uFEFF/, ''));
     } finally { await fs.rm(dir, { recursive: true, force: true }).catch(() => {}); }
@@ -153,17 +157,21 @@ async function upgradeFacts(residentRoot, refusal, fsImpl) {
 
 const failed = (code, keys) => ({ ok: false, code, ...Object.fromEntries(keys.map(k => [k, null])) });
 const PROBE_PARTS = Object.freeze({
-  inventory: ['complete', 'residue', 'unknown', 'companionWslFailure', 'companionSid', 'companionHiveUnloadable', 'wsl'],
+  inventory: ['complete', 'residue', 'unknown', 'companionWslFailure', 'companionSid', 'companionHiveUnloadable', 'wsl', 'operatorSid', 'operatorWslFailure'],
   hive: ['sid', 'profileDirectory', 'rc'], profileVhdx: ['complete', 'paths'],
   companionAccount: ['comment', 'administrator', 'local', 'caller'], profilePin: ['profileDirectory'], hiveLoaded: ['loaded'],
 });
 
 // 采集一次。ciRoot：$FleetResources.ciRoot（生产 C:\ProgramData\CluedIndependentCI）；journalRoot：operation.json 所在；
-// lifecycle：已装的 package-lifecycle.ps1；runProbe(lifecycle) -> 探针 JSON（生产 powershellProbe()）；fsImpl 只供测试替换目录读取。
+// lifecycle：已装的 package-lifecycle.ps1；runProbe(lifecycle, { operatorSid }) -> 探针 JSON（生产 powershellProbe()）；fsImpl 只供测试替换目录读取。
+// operatorSid：install\companion-account.json 记的操作者（安装时以它的身份建的 WSL），读不到或不是 S-1-5-21 用户 SID 就是空串。
 export async function collectFleetFacts({ ciRoot, journalRoot, lifecycle, runProbe, now = Date.now, fsImpl = fs }) {
   const residentRoot = path.join(ciRoot, 'resident');
   let probe = null, probeCode = null;
-  try { probe = await runProbe(lifecycle); } catch (error) { probeCode = `PROBE_FAILED:${codeOf(error)}`; }
+  const account = await fileFact(path.join(residentRoot, 'install', 'companion-account.json'), fsImpl);
+  const accountOperator = account.bytes ? parseJson(account.bytes)?.operatorSid : null;
+  const operatorSid = typeof accountOperator === 'string' && USER_SID.test(accountOperator) ? accountOperator : '';
+  try { probe = await runProbe(lifecycle, { operatorSid }); } catch (error) { probeCode = `PROBE_FAILED:${codeOf(error)}`; }
   // 探针自己报的失败（点源或 Get-FleetNodeFacts 抛了）：与跑不起来同样只记码。
   if (probe && typeof probe.probeError === 'string') { probeCode = `PROBE_FAILED:${probe.probeError}`; probe = null; }
   const part = name => (probe && probe[name] && typeof probe[name].ok === 'boolean' ? probe[name] : failed(probeCode ?? 'PROBE_MISSING', PROBE_PARTS[name]));

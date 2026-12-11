@@ -122,7 +122,7 @@ jobs:
       # starts empty, so the Actions cache keyed by the lockfile fills it; a node keeps its own persistent store, never restored over.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 24.19.0
+          node-version: 24.21.0
           cache: ${{ !startsWith(needs.place.outputs.linux, '[') && 'npm' || '' }}
           cache-dependency-path: candidate/apps/clued-cloud/package-lock.json
       - name: Resolve push baseline before loading trusted commands
@@ -221,11 +221,11 @@ jobs:
       # The runner's persistent ~/.npm serves the lockfile (on a hosted machine setup-node's cache: npm fills it, K8).
       - name: Install from lockfile
         if: steps.select.outputs.run_clued_cloud == 'true'
-        working-directory: candidate/apps/clued-cloud
         env:
           npm_config_logs_dir: ${{ runner.temp }}/clued-npm-debug-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
         run: |
-          timeout --signal=TERM --kill-after=15s 8m npm ci --ignore-scripts --cache "$HOME/.npm" --prefer-offline --fetch-retries=2 --fetch-timeout=30000
+          node trusted/scripts/ci/ci-deps.mjs install candidate/apps/clued-cloud
+          cd candidate/apps/clued-cloud
           timeout --signal=TERM --kill-after=15s 2m npm rebuild @embedded-postgres/linux-x64
       - name: Lint, ledger, typecheck, build and unit tests
         id: test_verdict
@@ -294,7 +294,7 @@ jobs:
       # starts empty, so the Actions cache keyed by the lockfile fills it; a node keeps its own persistent store, never restored over.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 24.19.0
+          node-version: 24.21.0
           cache: ${{ !startsWith(needs.place.outputs.linux, '[') && 'npm' || '' }}
           cache-dependency-path: candidate/apps/clued-cloud/package-lock.json
       - name: Resolve push baseline before loading trusted commands
@@ -437,7 +437,7 @@ jobs:
       # starts empty, so the Actions cache keyed by the lockfile fills it; a node keeps its own persistent store, never restored over.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 24.19.0
+          node-version: 24.21.0
           cache: ${{ !startsWith(needs.place.outputs.linux, '[') && 'npm' || '' }}
           cache-dependency-path: candidate/apps/clued-cloud/package-lock.json
       - name: Resolve push baseline before loading trusted commands
@@ -500,11 +500,11 @@ jobs:
       # package's own, which links its bundled libraries.
       - name: Install from lockfile
         if: steps.select.outputs.run_production_schema == 'true'
-        working-directory: candidate/apps/clued-cloud
         env:
           npm_config_logs_dir: ${{ runner.temp }}/clued-npm-debug-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
         run: |
-          timeout --signal=TERM --kill-after=15s 8m npm ci --ignore-scripts --cache "$HOME/.npm" --prefer-offline --fetch-retries=2 --fetch-timeout=30000
+          node trusted/scripts/ci/ci-deps.mjs install candidate/apps/clued-cloud
+          cd candidate/apps/clued-cloud
           timeout --signal=TERM --kill-after=15s 2m npm rebuild @embedded-postgres/linux-x64
       - name: Verify migrations on the production schema
         id: test_verdict
