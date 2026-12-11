@@ -395,15 +395,12 @@ export async function qualifyDelivery(input, database, clock = Date.now, { inter
     refuse('FLEET_DELIVERY_PREFLIGHT_REFUSED', reason);
   }
   // 25282558 出包前逐环演算（PLAN-ringwalk §1、§5）：预检放行的收件节点按名册行 facts 用候选的同一份判定逐节点演算，多项一次报全。
-  const ringwalk = await fleetRingwalk({ registry: last, recipients: result.nodes, now: clock(),
+  const ringwalk = await fleetRingwalk({ registry: last, recipients: result.nodes,
     judge: judge ?? pwshRingwalkJudge({ readCandidateFile: readCandidateFile ?? candidateFileReader(candidate.commit) }) });
   for (const { node, detail } of ringwalk.unjudged) note(`FLEET_RINGWALK_UNJUDGED ${node}: ${detail}（未演算，只能真跑）`);
   for (const { id, notEvaluated = [] } of ringwalk.verdicts) {
     const node = result.nodes.find(row => row.id === id)?.node ?? id;
     for (const item of notEvaluated) note(`FLEET_RINGWALK_NOT_EVALUATED ${node}: ${item}（facts 不带，节点真跑时判）`);
-  }
-  if (ringwalk.status === 'RECORDED') {
-    for (const problem of ringwalk.problems) note(`FLEET_RINGWALK_RECORDED ${problemLine(problem)}（首次引入采集的那一代，只记录不拒）`);
   }
   if (ringwalk.status === 'REFUSED') {
     throw new Error(['FLEET_DELIVERY_PREFLIGHT_REFUSED: FLEET_RINGWALK_REFUSED', ...ringwalk.problems.map(problemLine)].join('\n'));

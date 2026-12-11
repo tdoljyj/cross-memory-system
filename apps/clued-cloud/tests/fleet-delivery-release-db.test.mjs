@@ -2112,3 +2112,29 @@ test('登记快照的节点行带 facts（值、观测时刻、是否最新一�
   assert.deepEqual(stale.value, facts, '没带事实的一拍不该抹掉上一份');
   assert.equal(stale.currentHeartbeat, false, '之后的心跳没带事实，currentHeartbeat 应为 false');
 });
+
+// R3（任务 25282558 返修）：名册节点行带 lastHeartbeatAt（ci_node_liveness_v1.last_heartbeat_at，库时钟）：门用它判心跳新不新鲜，
+// 不用 facts.receivedAt（节点照发心跳却不带 facts 时，receivedAt 停在旧拍）。没有 liveness 行的节点是 null。
+test('登记快照的节点行带 lastHeartbeatAt：等于 liveness 表的最后心跳时刻，没有 liveness 行为 null，心跳不带 facts 也照常前进', async t => {
+  const { d, holder, standby, report } = await factsFleet(t);
+  await report(holder, 'ACTIVE');
+  await seedSealedPackage(d.db, 25, sha('uninstalled-g25'));
+  await seedSealedPackage(d.db, 27, sha('heartbeat-g27'), { commit: d.sha('source') });
+  const candidate = { version: 'g000028', repository: repo, scope: 'global', commit: sha('commit g000028').slice(0, 40),
+    sourceSha256: d.source, archiveSha256: sha('g000028'), requestSha256: sha('requestg000028'), kitSha256: sha('kit') };
+  const registry = () => dbValue(d.db.admin, 'select clued_private.fleet_delivery_registry_v1($1) v', [candidate]);
+  const rowOf = (doc, node) => doc.nodes.find(row => row.id === node.id);
+  const liveness = async node => (await d.db.admin.query(
+    'select last_heartbeat_at from clued_private.ci_node_liveness_v1 where node_id=$1', [node.id])).rows[0]?.last_heartbeat_at ?? null;
+
+  const first = rowOf(await registry(), holder);
+  assert.ok(Object.hasOwn(first, 'lastHeartbeatAt'), `名册节点行没有 lastHeartbeatAt：${JSON.stringify(first)}`);
+  assert.equal(Date.parse(first.lastHeartbeatAt), (await liveness(holder)).getTime());
+  assert.equal(await liveness(standby), null, '没报过心跳的节点不该有 liveness 行');
+  assert.equal(rowOf(await registry(), standby).lastHeartbeatAt, null, '没有 liveness 行的节点 lastHeartbeatAt 应为 null');
+
+  await report(holder, 'ACTIVE');
+  const second = rowOf(await registry(), holder);
+  assert.equal(Date.parse(second.lastHeartbeatAt), (await liveness(holder)).getTime());
+  assert.ok(Date.parse(second.lastHeartbeatAt) >= Date.parse(first.lastHeartbeatAt));
+});
