@@ -753,6 +753,12 @@ jobs:
           set -euo pipefail
           database_url=$(node -e 'let url; try { url = new URL(process.env.CLUED_MIGRATION_DATABASE_URL) } catch { console.error("::error::CLUED_MIGRATION_DATABASE_URL is not a valid URL"); process.exit(1) } url.searchParams.delete("uselibpqcompat"); if (url.searchParams.get("sslmode") === "no-verify") url.searchParams.set("sslmode", "require"); process.stdout.write(url.toString())')
           delivery=$(node -e 'const input = JSON.parse(require("node:fs").readFileSync(process.argv[1])); process.stdout.write(input.delivery ? "yes" : "no")' "$RUNNER_TEMP/clued-fleet-accept-input.json")
+          # 25282558: the delivery branch walks each node's facts through the candidate's package-lifecycle.ps1 under pwsh
+          # (the hosted ubuntu image has it); without pwsh it refuses here, named, instead of failing inside the walk.
+          if [ "$delivery" = yes ] && ! command -v pwsh > /dev/null; then
+            echo "::error title=节点交付预检::FLEET_DELIVERY_PREFLIGHT_REFUSED: FLEET_RINGWALK_PWSH_MISSING"
+            exit 1
+          fi
           if [ "$delivery" = yes ]; then
             CLUED_FLEET_DATABASE_URL="$database_url" node scripts/ci/clued-fleet-accept.mjs delivery < "$RUNNER_TEMP/clued-fleet-accept-input.json"
             exit
