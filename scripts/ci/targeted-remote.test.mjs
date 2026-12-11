@@ -328,8 +328,7 @@ function zipOf(entries) {
   return Buffer.concat([...locals, directory, end]);
 }
 function fakeRelease(exeText = 'fake gitleaks') {
-  const zip = zipOf([['README.md', 'readme
-'], ['gitleaks.exe', exeText]]);
+  const zip = zipOf([['README.md', 'readme'], ['gitleaks.exe', exeText]]);
   const pin = { version: 'test', assets: { [PLATFORM]: { archive: 'gitleaks_test.zip', archiveSha256: sha256(zip), exe: 'gitleaks.exe',
     exeSha256: sha256(exeText) } } };
   return { zip, pin };
