@@ -4,11 +4,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { crc32, deflateRawSync } from 'node:zlib';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -485,6 +486,40 @@ test('用例 5b：本机没有任何 gitleaks 设置时，推送前检查自取�
   assert.ok(!existsSync(cachedExe(otherHome)), '缓存路径上没有文件');
   const otherDir = path.dirname(cachedExe(otherHome));
   assert.ok(!existsSync(otherDir) || readdirSync(otherDir).length === 0, '临时文件不留');
+});
+
+test('用例 5d：落位时写入和删临时文件都抛 EPERM（杀软占用、只读）→ preflight 返回“核不了”不抛；CLI 遇到异常也报“核不了”、退出 2', async (t) => {
+  const { preflight } = await preflightModule();
+  const { dir, range } = scannedRepository(t);
+  const home = tempDir(t, 'targeted-gitleaks-home-');
+  const { zip, pin } = fakeRelease();
+  const { spawn, calls } = gitleaksStub(cachedExe(home));
+  const denied = (name) => Object.assign(new Error(`EPERM: operation not permitted, ${name}`), { code: 'EPERM' });
+  const original = { writeFileSync: fs.writeFileSync, rmSync: fs.rmSync };
+  const ours = (file) => String(file).startsWith(home) && String(file).endsWith('.tmp');
+  fs.writeFileSync = (file, ...rest) => { if (ours(file)) throw denied(`open '${file}'`); return original.writeFileSync(file, ...rest); };
+  fs.rmSync = (file, ...rest) => { if (ours(file)) throw denied(`unlink '${file}'`); return original.rmSync(file, ...rest); };
+  syncBuiltinESMExports();
+  let result;
+  try {
+    result = await preflight(dir, range, { env: { PATH: '' }, home, pin, spawn, fetch: async () => new Response(zip) });
+  } finally {
+    Object.assign(fs, original);
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual(result.refused, []);
+  assert.equal(result.errors.length, 1, result.errors.join('\n'));
+  assert.match(result.errors[0], /落位 .* 失败：EPERM/);
+  assert.equal(calls.length, 0, '没落位就不扫');
+  // CLI：preflight 里冒出任何异常（这里让 os.homedir 抛）都是“核不了”，退出 2，不是 1（拒推）。
+  const alone = tempDir(t, 'targeted-preflight-alone-');
+  copyFileSync(path.join(ROOT, 'scripts/ci/push-preflight.mjs'), path.join(alone, 'push-preflight.mjs'));
+  const preload = path.join(alone, 'throw-home.mjs');
+  writeFileSync(preload, "import os from 'node:os';\nos.homedir = () => { throw Object.assign(new Error('EPERM: operation not permitted, uv_os_homedir'), { code: 'EPERM' }); };\n");
+  const cli = spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, path.join(alone, 'push-preflight.mjs'), '--root', alone,
+    '--range', `${'a'.repeat(40)}..${'b'.repeat(40)}`], { encoding: 'utf8' });
+  assert.equal(cli.status, 2, cli.stderr);
+  assert.match(cli.stderr, /核不了：.*EPERM/);
 });
 
 test('用例 5（真 gitleaks，缓存里有钉死版本时跑）：被扫的提交和工作树改规则、加忽略表都盖不住它带进来的密钥', async (t) => {

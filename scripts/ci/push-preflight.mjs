@@ -120,7 +120,8 @@ export async function resolveGitleaks({ home = os.homedir(), fetch = globalThis.
       // 两个进程同时取：rename 输了但目标已在、摘要对，就算成功。
       if (digestOf(exe) !== asset.exeSha256) return failed(attempt, `落位 ${exe} 失败：${error.message}`);
     } finally {
-      rmSync(temp, { force: true });
+      // 删临时文件尽力而为：杀软占用、只读时 rmSync 抛 EPERM/EBUSY，不能盖掉上面的结果。
+      try { rmSync(temp, { force: true }); } catch { /* 留下的 .tmp 不影响缓存判定 */ }
     }
     return { exe };
   }
@@ -222,7 +223,8 @@ export async function preflight(root, range, { spawn = spawnSync, env = process.
     const octopus = octopusMerges(root, range, { spawn });
     if (octopus.length) refused.push(`有章鱼合并 ${octopus[0]}，gitleaks 扫不到它解冲突写的行`);
   } catch (error) { errors.push(`核不了章鱼合并：${error.message}`); }
-  const result = await scan(root, range, { spawn, env, home, fetch, pin, sleep });
+  let result;
+  try { result = await scan(root, range, { spawn, env, home, fetch, pin, sleep }); } catch (error) { result = { error: `gitleaks 跑不成：${error.message}` }; }
   if (result.finding !== undefined) refused.push(`gitleaks 有发现：${result.finding}`);
   if (result.error) errors.push(result.error);
   return { refused, errors };
@@ -236,7 +238,13 @@ async function main(argv) {
     console.error('用法：node scripts/ci/push-preflight.mjs --root <工作树> --range <基准>..<提交>');
     return 2;
   }
-  const { refused, errors } = await preflight(path.resolve(root), range);
+  let refused;
+  let errors;
+  try { ({ refused, errors } = await preflight(path.resolve(root), range)); } catch (error) {
+    // 任何异常都是“核不了”（退出 2），不能落成 1（拒推）。
+    console.error(`核不了：${error.message}`);
+    return 2;
+  }
   for (const line of refused) console.error(`被拒：${line}`);
   for (const line of errors) console.error(`核不了：${line}`);
   return errors.length ? 2 : refused.length ? 1 : 0;
