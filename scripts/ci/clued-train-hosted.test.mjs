@@ -80,3 +80,23 @@ test('notice 消息按工作流命令规则转义：% -> %25，回车 -> %0D，�
   assert.equal(line, '::notice title=列车拍每步结论::{"step":1,"reason":"100%25 等"}%0Aa%0D%0Ab%250Ac');
   assert.ok(!line.includes('\n') && !line.includes('\r'), '一条命令就是一行');
 });
+
+// 独审返修问题 1：runner 把注解消息截到 4096 字符（actions/runner _maxIssueMessageLength），截掉的是尾部即最后一步。
+// 转义前按未转义长度控在 4096 内：从最前面的步骤开始丢，用一行“前 N 步略（见步骤摘要）”代替，最后一步完整保留。
+test('notice 超 4096：从最前面的步骤丢，首段是“前 N 步略”，最后一步完整，反转义后不超过 4096', () => {
+  const held = Array.from({ length: 20 }, (_, i) => ({ pr: 1700 + i, headSha: String(i % 10).repeat(40),
+    hardDeadlineAt: '2026-12-11T12:00:00.000Z' }));
+  const lines = Array.from({ length: 8 }, (_, i) => JSON.stringify({ step: i + 1, action: ['work_pending'], reason: null,
+    wouldDo: 'NO_FRONT', batch: null, members: [], stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null, held }));
+  const prefix = '::notice title=列车拍每步结论::';
+  const line = hostedEntry.beatNotice(lines);
+  assert.ok(line.startsWith(prefix));
+  const decode = text => text.replace(/%(25|0D|0A)/g, (_, code) => ({ 25: '%', '0D': '\r', '0A': '\n' })[code]);
+  const escaped = line.slice(prefix.length);
+  assert.ok(decode(escaped).length <= 4096, String(decode(escaped).length));
+  const parts = escaped.split('%0A').map(decode);
+  assert.equal(parts.at(-1), lines.at(-1), '最后一步完整');
+  assert.match(parts[0], /^前 \d+ 步略（见步骤摘要）$/);
+  const skipped = Number(parts[0].match(/\d+/)[0]);
+  assert.deepEqual(parts.slice(1), lines.slice(skipped), '留下的各行与摘要逐行一致');
+});

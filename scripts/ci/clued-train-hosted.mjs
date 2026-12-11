@@ -532,9 +532,16 @@ function beatSummary(env, step, entry, result, lines) {
 // 任务 889bc340：本拍各步那一行（beatSummary 的同一个 JSON）合成恰好一条 GitHub 工作流命令 notice（只一条，避开每步 10 条注解的
 // 上限）。步骤摘要只有网页能看，notice 进 check-run 的 annotations，经 API 读得到（#1652 合入后首拍 48724145928 的 output 为空）。
 // 消息按工作流命令规则转义：% -> %25，回车 -> %0D，换行 -> %0A，各步以 %0A 连接。没有步骤 -> null（不输出）。
+// 独审返修问题 1：runner 把注解消息截到前 4096 个字符，截掉的是最后一步。转义前按未转义长度控在上限内：从最前面的步骤丢，
+// 用一行“前 N 步略（见步骤摘要）”代替，最后一步完整保留。
+const NOTICE_MESSAGE_MAX = 4096; // actions/runner 注解消息上限（ExecutionContext.cs _maxIssueMessageLength）
 export function beatNotice(lines) {
   if (!Array.isArray(lines) || !lines.length) return null;
-  const message = lines.join('\n').replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+  const kept = [...lines];
+  let skipped = 0;
+  const body = () => (skipped ? [`前 ${skipped} 步略（见步骤摘要）`, ...kept] : kept).join('\n');
+  while (kept.length > 1 && body().length > NOTICE_MESSAGE_MAX) { kept.shift(); skipped++; }
+  const message = body().replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
   return `::notice title=列车拍每步结论::${message}`;
 }
 
