@@ -6,8 +6,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { SPECIFIER_PATTERNS } from '../../apps/clued-cloud/scripts/select-tests.mjs';
-import { coverage, isTestFile, planTargetedFiles, TABLE_PATH, trackedFiles } from './check-tests-covered.mjs';
-import { CI_SCRIPT_TEST_DIRS, IMPORT_PATTERNS, SUITES, SUITE_COMMANDS, ciScriptTests, planFiles } from './ci-required-selection.mjs';
+import { coverage, isTestFile, planTargetedFiles, suiteFiles, TABLE_PATH, trackedFiles } from './check-tests-covered.mjs';
+import { CI_SCRIPT_TEST_DIRS, IMPORT_PATTERNS, SUITES, SUITE_COMMANDS, ciScriptTests, commandArgv, planFiles, requiredCommands } from './ci-required-selection.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TASK = '700f2b68-b355-4edb-95c1-be97f04ea8de';
@@ -461,7 +461,7 @@ test('a changed line of the clock debt list or allowlist selects the reverse clo
   const allow = JSON.stringify([{ file: other, kind: 'sleep', count: 1, reason: 'fixture', ruling: 'fixture' }], null, 2) + '\n';
   put(helper, 'export const at = 0;\n');
   put(listed, "import './fixtures/clock-debt/helper.mjs';\n");
-  // A dynamic import that could load any file: a changed file widens its reader's suites; a list line changes no file's
+  // A dynamic import that could load any file: a changed file selects its reader; a list line changes no file's
   // text, so the file it names does not.
   put(other, 'const name = process.argv[2];' + String.fromCharCode(10) + 'if (name) await import(name);' + String.fromCharCode(10));
   // The candidate's own selector adds no suite (candidateSuites reads it from a checkout that has scripts/ci).
@@ -488,4 +488,193 @@ test('a changed line of the clock debt list or allowlist selects the reverse clo
   const allowLine = plan();
   assert.deepEqual(allowLine.reasons, []);
   assert.deepEqual(allowLine.files, [other]);
+});
+
+// d23c91c7 (PLAN-d23c91c7-affected-plan-narrow-20261211 §3): a dynamic load selects the tests that reach its reader, file by
+// file, instead of widening every suite that owns the reader; PowerShell Join-Path literals, const directories and nested
+// documents get the edges that keep a narrow change narrow. The fallbacks the plan keeps stay.
+const GOV = 'scripts/ci/self-hosted/node-governance/';
+const RES = 'work/independent-ci-resident-v1/';
+const DYNAMIC = '（动态加载）';
+function plannedCheckout(t, files) {
+  const checkout = cliCheckout(t);
+  // The candidate's own selector adds no suite (candidateSuites reads it from a checkout that has scripts/ci).
+  checkout.put('scripts/ci/ci-required-selection.mjs', 'export const SUITE_COMMANDS = {};\n');
+  // The seed every case changes, read statically by a test of another suite: rule B has its edge.
+  checkout.put('lib/item.mjs', 'export const item = 1;\n');
+  checkout.put('scripts/ci/retrigger-counter.test.mjs', "import '../../lib/item.mjs';\n");
+  for (const [file, text] of Object.entries(files)) checkout.put(file, text);
+  checkout.commit();
+  assert.equal(checkout.git('update-ref', 'refs/remotes/origin/main', 'HEAD').status, 0);
+  const plan = (options = {}) => {
+    const result = planTargetedFiles(checkout.root, 'clued-cloud', new Set(), { platform: 'linux', ...options });
+    const groups = [...result.groups, ...result.deferred];
+    return { ...result, all: groups, reasons: groups.flatMap((group) => group.reasons.map((reason) => group.suite + ': ' + reason)),
+      group: (suite) => groups.find((group) => group.suite === suite), chain: (suite, file) => result.matches.find((match) =>
+        match.suite === suite && match.file === file)?.chain };
+  };
+  return { ...checkout, plan };
+}
+
+test('T1 a data: URL import reads no checkout file: no dynamic-load reason and no edge', (t) => {
+  const { put, plan } = plannedCheckout(t, {
+    [GOV + 'x.test.mjs']: "await import('data:text/javascript,' + encodeURIComponent('export default 1'));\n",
+  });
+  put('lib/item.mjs', 'export const item = 2;\n');
+  const result = plan();
+  assert.deepEqual(result.reasons.filter((reason) => reason.includes('动态加载')), []);
+  assert.deepEqual(result.matches.filter(({ chain }) => chain.some((link) => link.includes('动态加载'))), []);
+  assert.ok(!result.group('node-governance')?.files.includes(GOV + 'x.test.mjs'));
+});
+
+test('T1b a vm sandbox require(name) { ... } method is no load; a require(name) call still is', (t) => {
+  const { put, plan } = plannedCheckout(t, {
+    [GOV + 'x.test.mjs']: "import vm from 'node:vm';\nvm.runInNewContext('1', { exports: {}, require(name) { throw Error(name); } });\n",
+    [GOV + 'y.test.mjs']: 'const name = process.argv[2];\nexport const load = () => require(name);\n',
+  });
+  put('lib/item.mjs', 'export const item = 2;\n');
+  const result = plan();
+  assert.deepEqual(result.group('node-governance'), { suite: 'node-governance', files: [GOV + 'y.test.mjs'], reasons: [] });
+});
+
+test('T2 an opaque import selects only the test that reaches its reader, its chain marks the dynamic hop', (t) => {
+  const { put, plan } = plannedCheckout(t, {
+    'lib/loader.mjs': 'export const load = (name) => import(name);\n',
+    [GOV + 'x.test.mjs']: "import '../../../../lib/loader.mjs';\n",
+    [GOV + 'y.test.mjs']: 'export const y = 1;\n',
+  });
+  put('lib/item.mjs', 'export const item = 2;\n');
+  const result = plan();
+  assert.deepEqual(result.group('node-governance'), { suite: 'node-governance', files: [GOV + 'x.test.mjs'], reasons: [] });
+  assert.deepEqual(result.chain('node-governance', GOV + 'x.test.mjs'), ['lib/item.mjs', 'lib/loader.mjs' + DYNAMIC, GOV + 'x.test.mjs']);
+});
+
+test('T3 a synthetic edge is no static edge: a seed only it reaches keeps its path-rule fallback', (t) => {
+  const seed = 'scripts/ci/fixtures/retrigger-counter/dyn.mjs';
+  const { put, plan } = plannedCheckout(t, {
+    'lib/loader.mjs': 'export const load = (name) => import(name);\n',
+    [GOV + 'x.test.mjs']: "import '../../../../lib/loader.mjs';\n",
+    [seed]: 'export const dyn = 1;\n',
+  });
+  put(seed, 'export const dyn = 2;\n');
+  const result = plan();
+  assert.match(result.group('retrigger-counter')?.reasons.join('\n') ?? '', /dyn\.mjs 缺少可静态定位的引用边/);
+});
+
+test('T4 OPAQUE_SCOPES bounds a registered reader; a registration whose reader lost its opaque load fails the plan', (t) => {
+  const reader = GOV + 'x.test.mjs';
+  const { put, plan } = plannedCheckout(t, {
+    [reader]: "const dir = mkdtempSync(path.join(os.tmpdir(), 'h-'));\nawait import(pathToFileURL(path.join(dir, 'h.mjs')).href);\n",
+    [GOV + 'y.test.mjs']: 'export const y = 1;\n',
+  });
+  put('lib/item.mjs', 'export const item = 2;\n');
+  const result = plan({ opaqueScopes: new Map([[reader, []]]) });
+  assert.deepEqual(result.reasons, []);
+  assert.ok(!result.all.some((group) => group.files.includes(reader)), JSON.stringify(result.all));
+  assert.throws(() => plan({ opaqueScopes: new Map([[GOV + 'y.test.mjs', []]]) }), /OPAQUE_SCOPES 过时登记：scripts\/ci\/self-hosted\/node-governance\/y\.test\.mjs/);
+});
+
+test('T5 PowerShell Join-Path literals from $PSScriptRoot are edges; a bare variable dot-source still falls back', (t) => {
+  const { put, plan } = plannedCheckout(t, {
+    [RES + 'test/a.test.mjs']: "const script = fileURLToPath(new URL('../ps/test-x.ps1', import.meta.url));\n",
+    [RES + 'ps/test-x.ps1']: "$here = $PSScriptRoot\n. (Join-Path (Split-Path -Parent $here) 'lib.ps1')\n" +
+      "$m = Join-Path $PSScriptRoot 'b.ps1'\n. $m\n. $other\n",
+    [RES + 'lib.ps1']: '', [RES + 'ps/b.ps1']: '', [RES + 'ps/c.ps1']: '',
+  });
+  for (const file of ['lib.ps1', 'ps/b.ps1', 'ps/c.ps1']) put(RES + file, '# revised\n');
+  const result = plan();
+  const about = (file) => result.reasons.filter((reason) => reason.includes(RES + file + ' '));
+  for (const file of ['lib.ps1', 'ps/b.ps1']) {
+    assert.deepEqual(about(file), ['powershell-count: ' + RES + file + ' 命中 PowerShell 全仓扫描']);
+  }
+  assert.ok(about('ps/c.ps1').some((reason) => reason.includes('缺少可静态定位的引用边')), about('ps/c.ps1').join('\n'));
+  assert.deepEqual(result.chain('resident-node', RES + 'test/a.test.mjs')?.slice(1), [RES + 'ps/test-x.ps1', RES + 'test/a.test.mjs']);
+});
+
+test('T6 a path joined on a const directory inside a template string is a resource edge; a mkdtemp directory is not', (t) => {
+  const { put, plan } = plannedCheckout(t, {
+    [RES + 'test/a.test.mjs']: 'export function run(q) {\n' +
+      "  const ps = fileURLToPath(new URL('../lib/', import.meta.url));\n" +
+      "  const program = String.raw`\n    . ${q(path.join(ps, 'a.ps1'))}\n  `;\n  return program;\n}\n",
+    [RES + 'test/b.test.mjs']: "const dir = mkdtempSync(path.join(os.tmpdir(), 'x-'));\nconst script = `. ${path.join(dir, 'c.ps1')}`;\n",
+    [RES + 'lib/a.ps1']: '', [RES + 'test/c.ps1']: '',
+  });
+  put(RES + 'lib/a.ps1', '# revised\n');
+  put(RES + 'test/c.ps1', '# revised\n');
+  const result = plan();
+  assert.deepEqual(result.chain('resident-node', RES + 'test/a.test.mjs'), [RES + 'lib/a.ps1', RES + 'test/a.test.mjs']);
+  assert.ok(!result.reasons.some((reason) => reason.includes('lib/a.ps1 缺少')), result.reasons.join('\n'));
+  assert.ok(result.reasons.some((reason) => reason.includes('test/c.ps1 缺少可静态定位的引用边')), result.reasons.join('\n'));
+});
+
+test('T7a a nested document only a comment names is no input: no group, no reason', (t) => {
+  const doc = RES + 'docs/architecture.md';
+  const { put, plan } = plannedCheckout(t, {
+    [RES + 'test/a.test.mjs']: '// The layout follows ../docs/architecture.md.\nexport const a = 1;\n',
+    [doc]: '# Architecture\n',
+  });
+  put(doc, '# Architecture, revised\n');
+  const result = plan();
+  assert.deepEqual(result.reasons, []);
+  assert.deepEqual(result.all.filter((group) => group.files.length), []);
+});
+
+test('T7b a nested document a test lists by name and reads through a joined path keeps its fallback', (t) => {
+  const doc = RES + 'a/GUIDE.md';
+  const { put, plan } = plannedCheckout(t, {
+    [RES + 'test/a.test.mjs']: "for (const doc of ['a/GUIDE.md']) readFileSync(path.join(ROOT, doc), 'utf8');\n",
+    [doc]: '# Guide\n',
+  });
+  put(doc, '# Guide, revised\n');
+  const result = plan();
+  assert.match(result.group('resident-node')?.reasons.join('\n') ?? '', /GUIDE\.md 缺少可静态定位的引用边/);
+});
+
+// #1660 as it landed: ten files of the resident fleet. Planned in a shared clone of this checkout's HEAD (no ref of this
+// checkout moves): only PowerShell's whole-tree scan runs whole, each targeted group runs a proper subset of its suite.
+test('T8 the ten files of #1660 plan as targeted groups on win32 and linux, only powershell-count runs whole', (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'affected-1660-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const clone = path.join(dir, 'clone');
+  const run = (cwd, ...args) => {
+    const result = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-c', 'core.longpaths=true', ...args],
+      { cwd, encoding: 'utf8', maxBuffer: 1 << 26 });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  const head = run(ROOT, 'rev-parse', 'HEAD');
+  run(dir, 'clone', '-q', '--shared', '--no-checkout', ROOT, clone);
+  run(clone, 'checkout', '-q', '--detach', head);
+  run(clone, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const changed = ['reinstall/launcher/generate.py', 'reinstall/launcher/template.ps1', 'reinstall/test/test_launcher_fleet_linux.py',
+    'rollout/fleet/bootstrap.ps1', 'rollout/fleet/install.mjs', 'rollout/fleet/package-lifecycle.ps1', 'rollout/fleet/test/install.test.mjs',
+    'rollout/fleet/test/test-debug-install.ps1', 'rollout/fleet/upgrade.mjs', 'test/preserved-install-diagnostics.test.mjs'].map((file) => RES + file);
+  for (const file of changed) {
+    const at = path.join(clone, file);
+    writeFileSync(at, readFileSync(at, 'utf8') + (file.endsWith('.mjs') ? '\n// d23c91c7\n' : '\n# d23c91c7\n'));
+  }
+  run(clone, 'commit', '-qam', '#1660 probe');
+  const tracked = trackedFiles(clone);
+  const whole = new Map();
+  const wholeFiles = (suite) => {
+    if (!whole.has(suite)) {
+      const { runs } = suiteFiles(clone, { tracked, commands: { [suite]: [...requiredCommands(suite, clone, { env: {}, base: head, log: () => {} })] },
+        argvFor: (command, cwd) => commandArgv(command, { cwd, root: clone, base: head, report: path.join(dir, suite + '-report.json'), hosted: false }) });
+      whole.set(suite, runs.size);
+    }
+    return whole.get(suite);
+  };
+  for (const platform of ['win32', 'linux']) {
+    const result = planTargetedFiles(clone, '', new Set(), { platform, env: {} });
+    const groups = result.groups.filter((group) => group.files.length || group.reasons.length);
+    console.log(`T8 ${platform}: graphMs=${result.graphMs} ` + groups.map((group) =>
+      `${group.suite}=${group.reasons.length ? 'whole(' + group.reasons.length + ')' : group.files.length + '/' + wholeFiles(group.suite)}`).join(' '));
+    for (const group of groups.filter((one) => one.files.length <= 3 && !one.reasons.length)) console.log(`  ${group.suite}: ${group.files.join(', ')}`);
+    const reasons = groups.flatMap((group) => group.reasons.map((reason) => group.suite + ': ' + reason));
+    assert.deepEqual(reasons.filter((reason) => !/^powershell-count: \S+\.ps1 命中 PowerShell 全仓扫描$/.test(reason)), [], platform);
+    if (platform === 'win32') assert.deepEqual(groups.filter(({ suite }) => ['resident-python', 'offline-drill'].includes(suite)), []);
+    for (const group of groups.filter((one) => !one.reasons.length)) {
+      assert.ok(group.files.length < wholeFiles(group.suite), `${platform} ${group.suite}: ${group.files.length}/${wholeFiles(group.suite)}`);
+    }
+  }
 });
