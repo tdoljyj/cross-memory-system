@@ -8,6 +8,9 @@ import crypto from 'node:crypto';
 import { schedulingFixture, uuid } from './ci-scheduling-stage1-fixture.mjs';
 import { setWorkerGatewayCaller, workerGatewayRpc } from './worker-gateway-caller-fixture.mjs';
 
+// raw-binding-grants: every Binding inserted here is inserted after schedulingFixture(), which calls
+// allowRawTestBindings; its trigger grants each later insert.
+
 const keyPair = () => {
   const k = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ format: 'jwk' });
   return { kty: k.kty, crv: k.crv, x: k.x, y: k.y };
