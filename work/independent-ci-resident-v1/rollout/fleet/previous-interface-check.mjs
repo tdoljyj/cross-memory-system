@@ -166,8 +166,9 @@ export async function previousContractCheck({ commit, previous, timeoutMs, root 
   const tree = path.join(stage, 'tree');
   // No limit of its own: the workflow step's timeout-minutes and the selector's own hang guard stop a hang. A caller may still pass one.
   const signal = timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs);
-  // The isolated cluster and the previous contract receive no publisher credentials or database configuration.
-  const allowed = /^(PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|HOME|USERPROFILE|LOCALAPPDATA|PROGRAMDATA|PUBLIC|TEMP|TMP|TMPDIR|LANG|LC_ALL)$/i;
+  // The isolated cluster and the previous contract receive no publisher credentials or database configuration. The three CLUED_ names
+  // are only where the dependency store and local-verify's cache are (paths), so the replay reads what the node already holds.
+  const allowed = /^(PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|HOME|USERPROFILE|LOCALAPPDATA|PROGRAMDATA|PUBLIC|TEMP|TMP|TMPDIR|LANG|LC_ALL|CLUED_CI_NPM_CACHE|CLUED_LOCAL_VERIFY_HOME|CLUED_DEV_ROOT)$/i;
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => allowed.test(name)));
   const options = { cwd: root, env, ...(signal ? { signal } : {}), windowsHide: true, maxBuffer: 64 * 1024 * 1024 };
   // Progress on stderr, so a slow or stuck replay says which stage it is in.
