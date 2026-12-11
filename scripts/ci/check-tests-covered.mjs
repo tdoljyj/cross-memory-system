@@ -603,8 +603,8 @@ const CLOUD_BUNDLE_READERS = `
   storage-recovery-review storage-semantic-recovery-db worker-scheduled
 `.trim().split(/\s+/).map((name) => APP_TESTS + name + '.test.mjs').concat(APP_TESTS + 'worker-continuity-loader.mjs');
 export const OPAQUE_SCOPES = new Map([
-  // 393: helper.mjs written into a mkdtemp fixture directory.
-  ['scripts/ci/ci-required-selection-runfiles.test.mjs', []],
+  // 393: helper.mjs written into a mkdtemp fixture directory (the dynamic import stays in this file; rework 09841669).
+  ['scripts/ci/ci-required-selection.test.mjs', []],
   ...CLOUD_BUNDLE_READERS.map((reader) => [reader, ['apps/clued-cloud/', 'kernel/']]),
 ]);
 
