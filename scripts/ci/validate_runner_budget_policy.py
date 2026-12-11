@@ -427,7 +427,7 @@ LONG_TERM_HOSTED_JOBS = {
         "control_sha256": "3177a32f258c1318c9aaa3b62c9d2abce536018107ca06aa86714468c5a56a0b",
         "jobs": {
             "previous-interfaces": "7b43321b04a44a964c9ab039b7f64c6c2d643eb3bcbbc375184b251e97971b0c",
-            "rollback": "2ac5bf38bc0a4251f7c79138f992164ae38743fbe9d202e73e840a80baa7d903"
+            "rollback": "0412bf2299721fd13165c1edd0f629bd9342fd3d37d9b1d24cb7997de9dc5f48"
         }
     },
     # E1（PLAN-pr-to-merge-latency-20261202 §2）: the daily whole-tree registration of main's known dependency
@@ -529,7 +529,7 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # （was d984a243… / 3631b600… / d9397748…）。
  'clued-cloud-production-release.yml': {'kind': 'legacy',
                                        'predecessor_commit': 'd7da5f5926f8720d1c2675c7224f417a1da359c2',
-                                       'workflow_sha256': '475429a9cf8f02f4173cb70a41781a4ae28efcb3a969082b45f2b987fde41b90',
+                                       'workflow_sha256': '6e7ab6a6b4cc1c4a14194cd8f005c2496d2885f5ffc2bb7fdddc2970b468b0d3',
                                        'predecessor': {'control_sha256': '5fe5907c67e557a5ffdae9ffc7b3da3b724e015ae11b5945a1cb5564d932e58f',
                                                        'jobs': {'release': 'a595f8ca810d915fd2921a6ba43d277f51da0e65b9def36679c0dea3ca120626'}},
                                        'successor': {'control_sha256': '3177a32f258c1318c9aaa3b62c9d2abce536018107ca06aa86714468c5a56a0b',
