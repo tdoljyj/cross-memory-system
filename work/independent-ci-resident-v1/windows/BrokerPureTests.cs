@@ -207,6 +207,26 @@ public static class BrokerPureTests
             Console.WriteLine(new JavaScriptSerializer().Serialize(reasons));
             return 0;
         }
+        // 25282558：节点安装事实一轮（once）或连起两轮（twice：第二轮须结束第一轮还没完的采集）。fixture 用普通读代替受保护读。
+        if (args.Length==6 && args[0]=="--fleet-facts-fixture") {
+            var facts=typeof(SwapBroker).Assembly.GetType("FleetFacts");
+            var start=facts==null ? null : facts.GetMethod("Start",BindingFlags.Static|BindingFlags.NonPublic);
+            if (start==null) { Console.WriteLine("{\"code\":\"FLEET_FACTS_MISSING\"}"); return 0; }
+            Func<string,string> read=File.ReadAllText;
+            Func<System.Threading.Thread> round=()=>(System.Threading.Thread)start.Invoke(null,new object[]{args[1],args[2],args[3],args[4],read});
+            bool threw=false; System.Threading.Thread first=null, second=null; bool ended=false;
+            try {
+                first=round();
+                if (args[5]=="twice" && first!=null) {
+                    // 子进程在 Start 返回前已进作业对象：第二轮关掉作业就结束它，回收线程随之退出（不设等待时限，入口兜底）。
+                    second=round();
+                    first.Join(); ended=true;
+                } else if (first!=null) first.Join();
+            } catch { threw=true; }
+            Console.WriteLine(new JavaScriptSerializer().Serialize(new Dictionary<string,object>{
+                {"started",first!=null},{"threw",threw},{"previousEnded",ended},{"secondStarted",second!=null}}));
+            return 0;
+        }
         if (args.Length==2 && args[0]=="--fleet-lock-json-fixture") {
             FleetLockCases(File.ReadAllText(args[1]));
             return 0;

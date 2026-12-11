@@ -93,6 +93,9 @@ public sealed class SwapBroker : ServiceBase
                         nextProbe=DateTime.UtcNow.AddMinutes(9);
                     } finally {Interlocked.Exchange(ref renewalBusy,0);}
                 }
+                // 节点安装事实：每轮一次，不等它、不抛（FleetFacts）；不受续期钥匙有无约束，坏掉的节点也照报。
+                FleetFacts.Start(root,Path.Combine(root,"runtime","node.exe"),Path.GetDirectoryName(FleetPull.LifecycleJournal),
+                    Path.GetTempPath(),file => RenewalFiles.ReadProtected(file,262144,false,null,false));
                 if(stopped.WaitOne(TimeSpan.FromMinutes(10))) return;
             }
         }) {IsBackground=true}.Start();
@@ -1108,7 +1111,7 @@ internal static class FleetPull {
     const string ReinstallContract="clued.independent-ci.fleet-reinstall/1";
     const string ResultContract="clued.independent-ci.fleet-reinstall-result/1";
     const string LaunchContract="clued.independent-ci.fleet-reinstall-launch/1";
-    const string LifecycleJournal=@"C:\ProgramData\CluedFleetLifecycle\operation.json";
+    internal const string LifecycleJournal=@"C:\ProgramData\CluedFleetLifecycle\operation.json";
 
     static Dictionary<string,object> Child(Dictionary<string,object> value,string key) {
         object item;
@@ -1606,6 +1609,103 @@ internal static class FleetPull {
 }
 
 // Both production adapters below are fixed by the installation. The resident can select only a lane.
+// 节点安装事实（任务 25282558，PLAN-ringwalk §2）：观测线程每轮调一次 Start，用已装 runtime\node.exe 跑已装的 src/fleet-facts.mjs
+// （collectFleetFacts，以本服务 LocalSystem 身份）；子进程的一行 JSON 由回收线程原子写到 state\fleet-facts.json，伴随进程随心跳带上。
+// 不等子进程：上一轮的采集到这一轮还没完，就关掉它的作业对象结束它，轮次节拍就是它的时限，不另设。任何一步失败都只是这一轮不写，
+// 伴随进程读到缺失或过期（15 分钟）的事实就不带 fleet_facts。Start 从不抛，不挡 Broker 别的职责。
+internal static class FleetFacts {
+    internal const string Entry="src/fleet-facts.mjs", Lifecycle="rollout/fleet/package-lifecycle.ps1";
+    internal const string Contract="clued.independent-ci.fleet-facts/1";
+    // 与伴随进程读这份文件的上限一致（fleet-facts.mjs READ_LIMIT、Renewal.Object 的 MaxJsonLength）。
+    const int MaxBytes=262144;
+    // 子进程从标准输入读这段 ES 模块。参数：ciRoot、入口、生命周期脚本（空串＝清单里没有，探针各节记 LIFECYCLE_NOT_INSTALLED）、
+    // operation.json 所在目录、探针临时目录。
+    const string Script=
+        "import { pathToFileURL } from 'node:url';\n"+
+        "const [ciRoot, entry, lifecycle, journalRoot, tempDir] = process.argv.slice(2);\n"+
+        "const { collectFleetFacts, powershellProbe } = await import(pathToFileURL(entry).href);\n"+
+        "const missing = async () => { throw Object.assign(new Error('LIFECYCLE_NOT_INSTALLED'), { code: 'LIFECYCLE_NOT_INSTALLED' }); };\n"+
+        "const facts = await collectFleetFacts({ ciRoot, journalRoot, lifecycle, runProbe: lifecycle ? powershellProbe({ tempDir }) : missing });\n"+
+        "process.stdout.write(JSON.stringify(facts) + '\\n');\n";
+    static readonly object gate=new object();
+    static IntPtr job=IntPtr.Zero;
+    static long round;
+    [DllImport("kernel32.dll", SetLastError=true)] static extern IntPtr CreateJobObjectW(IntPtr security, IntPtr name);
+    [DllImport("kernel32.dll", SetLastError=true)] static extern bool SetInformationJobObject(IntPtr job, int kind, byte[] info, int length);
+    [DllImport("kernel32.dll", SetLastError=true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+
+    // root：resident 根；readProtected：读已装清单（生产 RenewalFiles.ReadProtected）。返回这一轮的回收线程（起不来是 null）。
+    internal static Thread Start(string root,string runtime,string journalRoot,string tempDir,Func<string,string> readProtected) {
+        try {
+            lock(gate) {
+                long mine=++round;
+                if (job!=IntPtr.Zero) { CloseHandle(job); job=IntPtr.Zero; } // KILL_ON_JOB_CLOSE：结束上一轮还没完的采集
+                string manifest=readProtected(Path.Combine(root,@"config\resident-installed-manifest.json"));
+                string installed=Path.Combine(root,"resident",Renewal.Digest(manifest));
+                string entry=Installed(manifest,installed,Entry);
+                bool listed=Renewal.List(Renewal.Object(manifest),"files").Cast<Dictionary<string,object>>()
+                    .Any(row=>Renewal.Str(row,"path")==Lifecycle);
+                string lifecycle=listed ? Installed(manifest,installed,Lifecycle) : "";
+                var start=new ProcessStartInfo(runtime,"--input-type=module - "+Quote(Path.GetDirectoryName(root))+" "+Quote(entry)+" "+
+                    Quote(lifecycle)+" "+Quote(journalRoot)+" "+Quote(tempDir)) {
+                    WorkingDirectory=installed, UseShellExecute=false, CreateNoWindow=true,
+                    RedirectStandardInput=true, RedirectStandardOutput=true, RedirectStandardError=true, StandardOutputEncoding=Encoding.UTF8
+                };
+                var env=start.EnvironmentVariables;
+                env.Clear();
+                string windows=Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+                env["SystemRoot"]=windows; env["WINDIR"]=windows; env["PATH"]=Environment.SystemDirectory;
+                env["TEMP"]=env["TMP"]=tempDir.TrimEnd('\\');
+                IntPtr created=CreateJobObjectW(IntPtr.Zero,IntPtr.Zero);
+                if (created==IntPtr.Zero) return null;
+                var limits=new byte[IntPtr.Size==8 ? 144 : 112];
+                limits[17]=0x20; // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE at offset 16
+                if (!SetInformationJobObject(created,9,limits,limits.Length)) { CloseHandle(created); return null; }
+                Process child;
+                try { child=Process.Start(start); } catch { CloseHandle(created); throw; }
+                if (!AssignProcessToJobObject(created,child.Handle)) {
+                    try { child.Kill(); } catch { }
+                    child.Dispose(); CloseHandle(created); return null;
+                }
+                job=created;
+                var output=child.StandardOutput.ReadToEndAsync();
+                child.BeginErrorReadLine();
+                child.StandardInput.Write(Script);
+                child.StandardInput.Close();
+                string target=Path.Combine(root,"state","fleet-facts.json");
+                var reaper=new Thread(() => Reap(child,output,mine,target)) { IsBackground=true };
+                reaper.Start();
+                return reaper;
+            }
+        } catch { return null; } // 这一轮不采：清单、入口或子进程起不来
+    }
+    static string Installed(string manifest,string installed,string relative) {
+        var row=SwapBroker.FleetManifestEntry(manifest,relative);
+        string file=Path.Combine(installed,relative.Replace('/','\\'));
+        Renewal.Require(SwapBroker.ShaFile(file)==Renewal.Str(row,"sha256"),"FLEET_FACTS_SOURCE_CHANGED");
+        return file;
+    }
+    static string Quote(string value) { return "\""+value.TrimEnd('\\')+"\""; }
+    static void Reap(Process child,System.Threading.Tasks.Task<string> output,long mine,string target) {
+        try {
+            using (child) {
+                child.WaitForExit();
+                string text=output.Result;
+                lock(gate) {
+                    if (mine!=round) return; // 已被下一轮取代：它的作业对象由下一轮持有
+                    if (job!=IntPtr.Zero) { CloseHandle(job); job=IntPtr.Zero; }
+                    if (child.ExitCode!=0) return;
+                    string line=text.TrimEnd('\r','\n');
+                    if (line.Length==0 || line.IndexOfAny(new[]{'\r','\n'})>=0 || Renewal.Utf8.GetByteCount(line)>MaxBytes) return;
+                    if (Renewal.Str(Renewal.Object(line),"contract")!=Contract) return;
+                    SwapBroker.WritePublicRecord(target,line);
+                }
+            }
+        } catch { /* 这一轮不写 */ }
+    }
+}
+
 internal static class Renewal
 {
     internal sealed class Connection {
