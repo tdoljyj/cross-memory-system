@@ -895,6 +895,7 @@ jobs:
           name: clued-cloud-worker-versions
           path: apps/clued-cloud/.sites-runtime/release-evidence/worker-versions.json
           overwrite: true
+          if-no-files-found: error
           retention-days: 30
       # OwnerCredential §6.1, release door v1: consume one use of the Owner's
       # grant for this commit before anything changes production, through

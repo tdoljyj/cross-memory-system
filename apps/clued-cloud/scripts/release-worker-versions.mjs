@@ -315,8 +315,10 @@ export function needsRecovery(jobs) {
     return !!step && (TOUCHED.has(step.conclusion) || (step.conclusion == null && step === firstNull));
   };
   const conclusion = (name) => steps.find((entry) => entry?.name === name)?.conclusion ?? null;
+  // A job with no step listed may still have been cut off on its runner before it reported one; a job that never got a
+  // runner (cancelled in the queue, a startup failure: run 46972378866) ran nothing (REVIEW-6794b63f §3).
   const attempted = reached(FIRST_DEPLOY_STEP) || (reached(RECOVER_STEP) && conclusion(RECOVER_STEP) !== 'success') ||
-    (!steps.length && (release.conclusion === 'failure' || release.conclusion === 'cancelled'));
+    (!steps.length && !!release.runner_name && (release.conclusion === 'failure' || release.conclusion === 'cancelled'));
   const rolledBack = (jobs ?? []).some((job) => isRollbackJob(job?.name) &&
     job.steps?.some((step) => step?.name === ROLLBACK_STEP && step.conclusion === 'success'));
   const settled = release.conclusion === 'success' || conclusion(G6_STEP) === 'success' || conclusion(G6_STEP) === 'failure' ||
@@ -324,27 +326,48 @@ export function needsRecovery(jobs) {
   return attempted && !settled;
 }
 
-function actionsApi(env, fetchImpl) {
+// A read GitHub fails on the way (a network error, a 5xx, a 429) is retried as GitHub's own client does: octokit's retry
+// plugin three times, the n-th after n² seconds, and after Retry-After when GitHub gives one (its throttling plugin). Any
+// other 4xx is GitHub's answer and is not retried (REVIEW-6794b63f §1).
+export const API_RETRIES = 3;
+const retryAfterMs = (response) => {
+  const value = String(response?.headers?.get?.('retry-after') ?? '').trim();
+  if (/^\d+$/.test(value)) return Number(value) * 1000;
+  const at = value ? Date.parse(value) : Number.NaN;
+  return Number.isNaN(at) ? null : Math.max(0, at - Date.now());
+};
+const unanswered = (response) => ({ failure: `HTTP ${response.status}`, transient: response.status === 429 || response.status >= 500,
+  response });
+async function readRetrying(at, wait, once) {
+  for (let retry = 1; ; retry += 1) {
+    let outcome;
+    try { outcome = await once(); } catch (error) { outcome = { failure: error?.message ?? String(error), transient: true }; }
+    if ('value' in outcome) return outcome.value;
+    if (!outcome.transient || retry > API_RETRIES) throw new Error(`GET ${at}: ${outcome.failure}`);
+    await wait(retryAfterMs(outcome.response) ?? retry ** 2 * 1000);
+  }
+}
+
+function actionsApi(env, fetchImpl, wait = pause) {
   if (!env.GITHUB_REPOSITORY || !env.GH_TOKEN) throw new Error('GITHUB_REPOSITORY and GH_TOKEN are needed to read the Actions API');
   const base = `${env.GITHUB_API_URL || 'https://api.github.com'}/repos/${env.GITHUB_REPOSITORY}`;
   const headers = { accept: 'application/vnd.github+json', authorization: `Bearer ${env.GH_TOKEN}`, 'x-github-api-version': '2022-11-28' };
-  const json = async (at) => {
+  const json = (at) => readRetrying(at, wait, async () => {
     const response = await fetchImpl(`${base}${at}`, { method: 'GET', headers });
-    if (!response.ok) throw new Error(`GET ${at}: HTTP ${response.status}`);
-    return response.json();
-  };
-  // The artifact zip answers with a redirect to short-lived storage; the token stays with GitHub.
-  const download = async (at) => {
+    return response.ok ? { value: await response.json() } : unanswered(response);
+  });
+  // The artifact zip answers with a redirect to short-lived storage; the token stays with GitHub. A retry asks GitHub
+  // again, for a fresh link.
+  const download = (at) => readRetrying(at, wait, async () => {
     const response = await fetchImpl(`${base}${at}`, { method: 'GET', headers, redirect: 'manual' });
     let body = response;
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers?.get?.('location');
-      if (!location) throw new Error(`GET ${at}: HTTP ${response.status} without a location`);
+      if (!location) return { failure: `HTTP ${response.status} without a location`, transient: false };
       body = await fetchImpl(location, { method: 'GET' });
     }
-    if (!body.ok) throw new Error(`GET ${at}: HTTP ${body.status}`);
-    return Buffer.from(await body.arrayBuffer());
-  };
+    return body.ok ? { value: Buffer.from(await body.arrayBuffer()) } : unanswered(body);
+  });
   return { json, download };
 }
 
@@ -394,7 +417,7 @@ export async function recover({ env = process.env, fetchImpl = globalThis.fetch,
   readEdges = readEdgeCommits, windowMs, sleep = pause, onProgress = () => {} } = {}) {
   const base = { contract: 'clued.production-worker-recover.v1', run_id: env.GITHUB_RUN_ID ?? null };
   const none = (reason, record = null) => ({ ...base, ok: true, status: 'none', reason, record });
-  const api = actionsApi(env, fetchImpl);
+  const api = actionsApi(env, fetchImpl, wait);
   const { artifacts = [] } = await api.json(`/actions/artifacts?name=${RECORD_ARTIFACT}&per_page=100`);
   const candidates = artifacts.filter((artifact) => artifact?.name === RECORD_ARTIFACT && !artifact.expired &&
     artifact.workflow_run?.head_branch === 'main' && Number.isSafeInteger(artifact.workflow_run?.id) &&
@@ -437,11 +460,11 @@ export async function recover({ env = process.env, fetchImpl = globalThis.fetch,
 }
 
 /** decide: needed=true|false to GITHUB_OUTPUT for the completed run SOURCE_RUN_ID, attempt SOURCE_RUN_ATTEMPT. */
-export async function decide({ env = process.env, fetchImpl = globalThis.fetch } = {}) {
+export async function decide({ env = process.env, fetchImpl = globalThis.fetch, wait = pause } = {}) {
   if (!/^[1-9]\d*$/.test(env.SOURCE_RUN_ID ?? '') || !/^[1-9]\d*$/.test(env.SOURCE_RUN_ATTEMPT ?? '')) {
     throw new Error('decide needs SOURCE_RUN_ID and SOURCE_RUN_ATTEMPT');
   }
-  const { jobs = [] } = await actionsApi(env, fetchImpl)
+  const { jobs = [] } = await actionsApi(env, fetchImpl, wait)
     .json(`/actions/runs/${env.SOURCE_RUN_ID}/attempts/${env.SOURCE_RUN_ATTEMPT}/jobs?per_page=100`);
   const needed = needsRecovery(jobs);
   console.log(`run ${env.SOURCE_RUN_ID} attempt ${env.SOURCE_RUN_ATTEMPT}: ${needed ? 'unsettled after its first deploy; recover' : 'settled'}`);
@@ -488,7 +511,7 @@ export async function main(argv = process.argv.slice(2), { wrangler, wait, env =
   const out = option(argv, '--out');
   const mode = option(argv, '--mode');
   if (command === 'decide') {
-    await decide({ env, fetchImpl });
+    await decide({ env, fetchImpl, wait });
     return 0;
   }
   if (command === 'recover' && out) {

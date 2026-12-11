@@ -556,13 +556,20 @@ const runOf = (id, { path: runPath = RECORD_PATH, event = 'workflow_dispatch', s
 const lostJobs = [job('release', { [FIRST_DEPLOY_STEP]: 'success', 'Deploy Clued production Worker': null, [HANDOFF_STEP]: null, [G6]: null })];
 const cancelledJobs = [job('release', { [FIRST_DEPLOY_STEP]: 'success', 'Deploy Clued production Worker': 'cancelled', [HANDOFF_STEP]: null, [G6]: null })];
 // The Actions API and the artifact's storage as recover sees them. failing: a path part whose reads answer 500.
-function fakeActions({ artifacts = [], runs = {}, jobs = {}, records = {}, failing = null }) {
+// transient: { part, times = 1, status = 502 | 'network', headers }: the first `times` reads of that part fail so.
+function fakeActions({ artifacts = [], runs = {}, jobs = {}, records = {}, failing = null, transient = null }) {
   const calls = [];
+  let failures = 0;
   const fetchImpl = async (url, init = {}) => {
     calls.push(`${init.method ?? 'GET'} ${url}`);
     const reply = (body, status = 200, headers = {}) => ({ ok: status < 300, status, headers: new Headers(headers),
       json: async () => body, text: async () => JSON.stringify(body), arrayBuffer: async () => body });
     if (failing && url.includes(failing)) return reply({ message: 'boom' }, 500);
+    if (transient && url.includes(transient.part) && failures < (transient.times ?? 1)) {
+      failures += 1;
+      if (transient.status === 'network') throw new TypeError('fetch failed');
+      return reply({ message: 'transient' }, transient.status ?? 502, transient.headers ?? {});
+    }
     const blob = /^https:\/\/blob\.example\/(\d+)$/.exec(url);
     if (blob) {
       assert.equal(init.headers?.authorization, undefined, 'the storage link carries no token');
@@ -723,7 +730,7 @@ test('6794b63f recover and decide: an unreadable Actions API fails without touch
     const decideWith = async (jobs, failing = null) => {
       rmSync(output, { force: true });
       const code = await workerVersions.main(['decide'], { env: { ...ENV, SOURCE_RUN_ID: '500', SOURCE_RUN_ATTEMPT: '1', GITHUB_OUTPUT: output },
-        fetchImpl: fakeActions({ jobs: { '500/1': jobs }, failing }).fetchImpl }).catch(() => 1);
+        fetchImpl: fakeActions({ jobs: { '500/1': jobs }, failing }).fetchImpl, wait: async () => {} }).catch(() => 1);
       let written = '';
       try { written = readFileSync(output, 'utf8'); } catch { /* nothing */ }
       return { code, written };
@@ -738,6 +745,95 @@ test('6794b63f recover and decide: an unreadable Actions API fails without touch
     assert.equal(failed.written, '', 'an unreadable run says nothing');
   } finally {
     rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+// REVIEW-6794b63f §1: GitHub answers a 5xx or a 429, or drops a connection, now and then. As GitHub's own client does
+// (octokit's retry and throttling plugins), each read is retried three times, after Retry-After when GitHub gives one;
+// any other 4xx is GitHub's answer and is not retried. A blip no longer halts the automatic release.
+const PARTS = ['/actions/artifacts?', '/actions/runs/500', '/attempts/1/jobs', '/zip', 'blob.example'];
+const decideOnce = async (actions, wait) => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'release-recover-decide-'));
+  try {
+    const output = path.join(directory, 'output');
+    const code = await workerVersions.main(['decide'], { env: { ...ENV, SOURCE_RUN_ID: '500', SOURCE_RUN_ATTEMPT: '1', GITHUB_OUTPUT: output },
+      fetchImpl: actions.fetchImpl, wait }).catch(() => 1);
+    let written = '';
+    try { written = readFileSync(output, 'utf8'); } catch { /* nothing */ }
+    return { code, written };
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+};
+const readsOf = (actions, part) => actions.calls.filter((call) => call.includes(part)).length;
+
+test('6794b63f recover and decide: a read that fails once (502, 429, a dropped connection) is retried and judged as usual', async () => {
+  for (const part of PARTS) {
+    const clean = fakeActions(oneRecord(lostJobs));
+    await runRecover(clean, fakeProduction());
+    for (const status of [502, 'network']) {
+      const what = `${part} ${status}`;
+      const production = fakeProduction();
+      const actions = fakeActions({ ...oneRecord(lostJobs), transient: { part, status } });
+      const { code, evidence } = await runRecover(actions, production);
+      assert.equal(code, 0, what);
+      assert.equal(evidence?.status, 'restored', what);
+      assert.equal(production.rollbacks(), 3, what);
+      assert.equal(readsOf(actions, part), readsOf(clean, part) + 1, `${what}: read once more`);
+    }
+  }
+  for (const status of [502, 503, 'network']) {
+    const waits = [];
+    const actions = fakeActions({ jobs: { '500/1': lostJobs }, transient: { part: '/attempts/1/jobs', status } });
+    assert.deepEqual(await decideOnce(actions, async (ms) => { waits.push(ms); }), { code: 0, written: 'needed=true\n' }, String(status));
+    assert.equal(readsOf(actions, '/attempts/1/jobs'), 2, String(status));
+    assert.equal(waits.length, 1, String(status));
+  }
+  // A 429 waits as long as Retry-After says.
+  const waits = [];
+  const limited = fakeActions({ jobs: { '500/1': lostJobs }, transient: { part: '/attempts/1/jobs', status: 429, headers: { 'retry-after': '7' } } });
+  assert.deepEqual(await decideOnce(limited, async (ms) => { waits.push(ms); }), { code: 0, written: 'needed=true\n' });
+  assert.deepEqual(waits, [7000]);
+  // Any other 4xx is an answer: read once, no wait, decide fails and says nothing.
+  for (const status of [401, 403, 404, 422]) {
+    const notFound = [];
+    const actions = fakeActions({ jobs: { '500/1': lostJobs }, transient: { part: '/attempts/1/jobs', status } });
+    assert.deepEqual(await decideOnce(actions, async (ms) => { notFound.push(ms); }), { code: 1, written: '' }, String(status));
+    assert.equal(readsOf(actions, '/attempts/1/jobs'), 1, String(status));
+    assert.deepEqual(notFound, [], String(status));
+  }
+});
+
+test('6794b63f recover and decide: a read that keeps failing is tried four times, then fails without touching a Worker', async () => {
+  for (const part of PARTS) {
+    for (const status of [500, 'network']) {
+      const what = `${part} ${status}`;
+      const production = fakeProduction();
+      const actions = fakeActions({ ...oneRecord(lostJobs), transient: { part, status, times: Infinity } });
+      const { code } = await runRecover(actions, production).catch(() => ({ code: 1 }));
+      assert.notEqual(code, 0, what);
+      assert.deepEqual(production.commands, [], `${what}: a Worker was read or touched`);
+      assert.equal(readsOf(actions, part), 4, `${what}: one read and three retries`);
+    }
+  }
+  const waits = [];
+  const actions = fakeActions({ jobs: { '500/1': lostJobs }, transient: { part: '/attempts/1/jobs', status: 503, times: Infinity } });
+  assert.deepEqual(await decideOnce(actions, async (ms) => { waits.push(ms); }), { code: 1, written: '' });
+  assert.equal(readsOf(actions, '/attempts/1/jobs'), 4);
+  assert.equal(waits.length, 3);
+});
+
+// REVIEW-6794b63f §3: run 46972378866 (12-03): its release job was cancelled before it got a runner (runner_name empty,
+// no step). It never reached a deploy, so nothing is recovered; nor is a job cancelled in the queue or that failed to start.
+test('6794b63f: a release job that never got a runner is not recovered (run 46972378866)', async () => {
+  const neverRan = (conclusion) => [{ id: 1, name: 'release', status: 'completed', conclusion, runner_id: 0, runner_name: '',
+    runner_group_name: '', steps: [] }];
+  for (const conclusion of ['cancelled', 'failure']) {
+    assert.equal(workerVersions.needsRecovery(neverRan(conclusion)), false, conclusion);
+    assert.equal(workerVersions.needsRecovery(neverRan(conclusion).map((entry) => ({ ...entry, runner_name: null }))), false, conclusion);
+    assert.equal(workerVersions.needsRecovery(neverRan(conclusion).map((entry) => ({ ...entry, name: 'release / release' }))), false, conclusion);
+    assert.deepEqual(await decideOnce(fakeActions({ jobs: { '500/1': neverRan(conclusion) } }), async () => {}),
+      { code: 0, written: 'needed=false\n' }, conclusion);
   }
 });
 

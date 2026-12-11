@@ -3341,7 +3341,8 @@ test('6794b63f T1: the record leaves the runner under one fixed artifact name be
   assert.ok(upload, 'no step uploads worker-versions.json before the grant; the only upload is the always() evidence at the end');
   assert.equal(upload.uses, UPLOAD_ARTIFACT, 'the same locked upload-artifact v4.6.2');
   assert.deepEqual(upload.with, { name: RECORD_ARTIFACT, path: 'apps/clued-cloud/.sites-runtime/release-evidence/worker-versions.json',
-    overwrite: true, 'retention-days': 30 }, 'fixed name, overwrite on a re-run, no if-no-files-found: ignore');
+    overwrite: true, 'if-no-files-found': 'error', 'retention-days': 30 },
+    'fixed name, overwrite on a re-run; no file is an error (the default only warns), so no record off the runner, no deploy');
   assert.equal(upload['continue-on-error'], undefined);
   assert.ok(Number.isInteger(upload['timeout-minutes']) && upload['timeout-minutes'] > 0);
   for (const mode of ['deploy', 'release']) {
@@ -3429,10 +3430,20 @@ test('6794b63f T2: the recovery workflow follows every unsuccessful release run,
   assert.equal(runsAfter('false'), false);
   assert.equal(runsAfter('true', 'refs/heads/other'), false);
 
-  // halt: when the recovery did not restore, the automatic release stops (release-halt.mjs halt, recovery_failed).
+  // halt: when the recovery did not restore, or decide could not read the run (REVIEW-6794b63f §2: production may be
+  // left half deployed, and no later release need come), the automatic release stops (release-halt.mjs halt).
   const halt = workflow.jobs.halt;
-  assert.equal(halt.needs, 'recover');
-  assert.equal(expressionOf(halt.if), "failure() && needs.recover.result == 'failure'");
+  assert.deepEqual(halt.needs, ['decide', 'recover']);
+  assert.equal(expressionOf(halt.if), "failure() && (needs.decide.result == 'failure' || needs.recover.result == 'failure')");
+  const haltRuns = (decideResult, recoverResult) => evaluateCondition(expressionOf(halt.if), { inputs: {}, github: {}, outcomes: {},
+    failed: decideResult === 'failure' || recoverResult === 'failure', needs: { decide: { result: decideResult, outputs: {} },
+      recover: { result: recoverResult, outputs: {} } } });
+  assert.equal(haltRuns('failure', 'skipped'), true, 'decide failed: recover is skipped, and the halt must still run');
+  assert.equal(haltRuns('success', 'failure'), true, 'the recovery did not restore');
+  assert.equal(haltRuns('success', 'success'), false);
+  assert.equal(haltRuns('success', 'skipped'), false, 'nothing to recover');
+  assert.equal(haltRuns('cancelled', 'skipped'), false);
+  assert.equal(haltRuns('success', 'cancelled'), false);
   assert.equal(halt.environment, undefined);
   assert.deepEqual(halt.permissions, { contents: 'read', actions: 'write', issues: 'write' });
   assert.doesNotMatch(JSON.stringify(halt), /secrets\./);
