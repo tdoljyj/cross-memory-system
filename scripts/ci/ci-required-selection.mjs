@@ -1806,7 +1806,8 @@ async function runTargetedFiles(id, { root, env, files, onlyNamed, runtimeReader
 
 // --run-files, then the real-clock scan (CLOCK_SCAN_COMMAND) on the whole tree, run as --run-prepush runs it (Task 77e88395,
 // PLAN-targeted-balanced-allocation-20261130 §15). Its base is the run's: read before the tests start, as the targeted run
-// reads its own. Exit code: a run that is not 0 keeps its code; a green run with a red scan is 1. Interrupted, no base, or a
+// reads its own. Exit code: a run that is not 0 keeps its code and is not scanned (the scan is also in the push check and
+// the clued-cloud suite; Task 7938efeb PR-2); a green run with a red scan is 1. Interrupted, no base, or a
 // scan that does not run (a tree without the scan) leaves the run's code and says so. Outside the suite slot: seconds.
 const pinnedBase = async (root) => (await import('./check-tests-covered.mjs')).namedTargetInputs(root, []).base;
 function scanClock(root, base, log) {
@@ -1827,8 +1828,12 @@ export async function withClockScan(root, run, { log = console.log, pinBase = pi
   }
   const status = await run();
   if (base === null || status === LOCAL_INTERRUPTED_EXIT) return status;
+  if (status !== 0) {
+    log('run-files 测试已红，跳过时钟扫描（推送前检查和 CI 仍会扫）');
+    return status;
+  }
   const scanned = scan(root, base, log);
-  if (scanned === 1) return status === 0 ? 1 : status;
+  if (scanned === 1) return 1;
   if (scanned !== 0) log('run-files 时钟扫描没跑成，退出码只看测试');
   return status;
 }

@@ -109,10 +109,12 @@ function slotFixture(t) {
       });
     }
     registerHooks({ resolve(specifier, context, next) {
-      if (specifier === './check-tests-covered.mjs' && process.env.SLOT_FIXTURE_PLAN_LINUX === '1') {
+      if (specifier === './check-tests-covered.mjs' && process.env.SLOT_FIXTURE_PLAN_PLATFORM) {
+        // The plan is made for this platform whatever the host is: which suites a platform runs locally is the planner's own
+        // table, not what these fixtures check (7938efeb PR-2).
         const planner = JSON.stringify(${JSON.stringify(plannerModule)});
         const source = 'export * from ' + planner + '; import { planTargetedFiles as plan } from ' + planner +
-          '; export const planTargetedFiles = (root, suite, named, options) => plan(root, suite, named, { ...options, platform: "linux" });';
+          '; export const planTargetedFiles = (root, suite, named, options) => plan(root, suite, named, { ...options, platform: ' + JSON.stringify(process.env.SLOT_FIXTURE_PLAN_PLATFORM) + ' });';
         return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true };
       }
       if (specifier !== './local-suite-slots.mjs') return next(specifier, context);
@@ -3515,7 +3517,7 @@ test('77e88395 prepush: a listed file whose real-clock uses grew against --base 
   assert.match(bare.text, /--base <commit>/);
 });
 
-test('77e88395 withClockScan: the base is pinned before the run; a red scan makes a green run 1, a red run keeps its code', async () => {
+test('77e88395 withClockScan: the base is pinned before the run; a red scan makes a green run 1, a red run keeps its code (and skips the scan)', async () => {
   const base = 'b'.repeat(40);
   const once = async (ran, scanned, { pin = async () => base } = {}) => {
     const events = [];
@@ -3530,7 +3532,7 @@ test('77e88395 withClockScan: the base is pinned before the run; a red scan make
     const result = await once(ran, scanned);
     assert.equal(result.status, expected, `${ran}/${scanned}: ${result.text}`);
     assert.deepEqual(result.events.slice(0, 2), ['pin TREE', 'run'], 'the base is read before the tests start');
-    assert.ok(result.events.includes(`scan TREE ${base}`), result.text);
+    assert.equal(result.events.includes(`scan TREE ${base}`), ran === 0, `only a green run scans (7938efeb PR-2): ${result.text}`);
   }
   for (const notRun of [selection.PREPUSH_ERROR_EXIT, null]) {
     const result = await once(0, notRun);
@@ -3544,6 +3546,32 @@ test('77e88395 withClockScan: the base is pinned before the run; a red scan make
   assert.equal(noBase.status, 0, noBase.text);
   assert.ok(!noBase.events.some((event) => event.startsWith('scan')), noBase.text);
   assert.match(noBase.text, /时钟扫描未跑[^\n]*没有唯一共同祖先/);
+});
+
+test('7938efeb PR-2 withClockScan: a red run (not interrupted) skips the scan, says so and keeps its code; a green run with a red scan is still 1', async () => {
+  const base = 'b'.repeat(40);
+  const once = async (ran) => {
+    const events = [];
+    const status = await selection.withClockScan('TREE', async () => ran, {
+      log: (line) => events.push(`log ${line}`),
+      pinBase: async () => base,
+      scan: (root, at) => { events.push(`scan ${root} ${at}`); return 1; },
+    });
+    return { status, events, text: events.join('\n') };
+  };
+  for (const ran of [1, 2,selection.LOCAL_TIMEOUT_EXIT]) {
+    const red = await once(ran);
+    assert.equal(red.status, ran, red.text);
+    assert.ok(!red.events.some((event) => event.startsWith('scan')), `a red run does not scan: ${red.text}`);
+    assert.match(red.text, /测试已红，跳过时钟扫描/);
+  }
+  const green = await once(0);
+  assert.equal(green.status, 1, green.text);
+  assert.ok(green.events.includes(`scan TREE ${base}`), green.text);
+  assert.doesNotMatch(green.text, /跳过时钟扫描/);
+  const interrupted = await once(130);
+  assert.equal(interrupted.status, 130);
+  assert.doesNotMatch(interrupted.text, /跳过时钟扫描/);
 });
 
 // Task 137c2c7d (PLAN-137c2c7d-prepush-tests-covered-20261211 §4): the coverage check ran only in the clued-cloud suite, so
@@ -3608,15 +3636,18 @@ test('77e88395 run-files: the named tests pass but a listed file gained a real-c
     fixtureBase(root);
     fixtureWrite(root, TARGET_RETRIGGER, clockUse('first') + clockUse('second'));
   };
+  // Planned as win32 on every host: the changed test file also reaches the clued-cloud suite, a Linux-local group that this
+  // fixture tree cannot run (no apps/clued-cloud/scripts/run-tests.mjs), and a group that is red skips the scan (7938efeb PR-2).
+  // The named tests are then the only group that runs, on Linux and on Windows alike.
   for (const onlyNamed of [false, true]) {
-    const run = start(`clock-grew-${onlyNamed}`, { mode: '--run-files', body: clockUse('first'), extraFiles: CLOCK_FILES, prepare: grown, onlyNamed });
+    const run = start(`clock-grew-${onlyNamed}`, { mode: '--run-files', body: clockUse('first'), extraFiles: CLOCK_FILES, prepare: grown, onlyNamed, extraEnv: { SLOT_FIXTURE_PLAN_PLATFORM: 'win32' } });
     assert.deepEqual(await run.done, [1, null], run.output());
     assert.match(run.output(), CLOCK_GREW);
     assert.match(run.output(), /retrigger-counter\.test\.mjs: real-clock uses grew from 1 to 2/);
   }
 });
 
-test('77e88395 run-files: a clean scan leaves the tests\' exit code; a red test with a red scan prints both', async (t) => {
+test('77e88395 run-files: a clean scan leaves the tests\' exit code; a red test skips the scan (7938efeb PR-2)', async (t) => {
   const start = slotFixture(t);
   const clean = start('clock-clean', { mode: '--run-files', body: clockUse('first'), extraFiles: CLOCK_FILES });
   assert.deepEqual(await clean.done, [0, null], clean.output());
@@ -3627,5 +3658,6 @@ test('77e88395 run-files: a clean scan leaves the tests\' exit code; a red test 
   } });
   assert.deepEqual(await both.done, [1, null], both.output());
   assert.match(both.output(), /the named test fails/);
-  assert.match(both.output(), CLOCK_GREW);
+  assert.match(both.output(), /测试已红，跳过时钟扫描/);
+  assert.doesNotMatch(both.output(), CLOCK_GREW, 'a red run is not scanned: the push check and the clued-cloud suite scan it');
 });
