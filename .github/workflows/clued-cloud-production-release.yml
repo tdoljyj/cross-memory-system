@@ -1101,8 +1101,8 @@ jobs:
     needs: release
     if: always() && needs.release.outputs.rollback == 'needed'
     runs-on: ubuntu-24.04
-    # The steps' own timeouts (61) plus five minutes for the runner's set-up and post steps.
-    timeout-minutes: 66
+    # The steps' own timeouts (71) plus five minutes for the runner's set-up and post steps.
+    timeout-minutes: 76
     # The deploy token is this environment's secret (deployment branches main only).
     environment: clued-release
     permissions:
@@ -1125,8 +1125,10 @@ jobs:
         timeout-minutes: 2
         uses: ./.github/actions/ci-temporary-storage
       - name: Install the rollback dependencies
-        timeout-minutes: 10
-        run: npm ci --ignore-scripts
+        timeout-minutes: 20
+        # The one install entry, run from the checkout's root as in the previous-interfaces job above.
+        working-directory: .
+        run: node scripts/ci/ci-deps.mjs install apps/clued-cloud
       - name: Write the recorded Worker versions
         timeout-minutes: 1
         env:
