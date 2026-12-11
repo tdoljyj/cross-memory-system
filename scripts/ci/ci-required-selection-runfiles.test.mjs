@@ -9,7 +9,7 @@ import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { SUITES, SUITE_COMMANDS, readReport, executeSuite, unitTestFiles } from './ci-required-selection.mjs';
 import * as selection from './ci-required-selection.mjs';
-import { ROOT, TARGET_ACCEPTANCE, TARGET_EXPANSIONS, TARGET_FLEET, TARGET_PUBLISH_FIXTURE, TARGET_RESIDENT, TARGET_RETRIGGER, asQuarantine, candidateSelector, fixtureBase, fixtureGit, fixtureWrite, log, slotFixture, targetShard, waitForSlotFixture } from './ci-required-selection-fixtures.mjs';
+import { ROOT, TARGET_ACCEPTANCE, TARGET_EXPANSIONS, TARGET_FLEET, TARGET_PUBLISH_FIXTURE, TARGET_RESIDENT, TARGET_RETRIGGER, asQuarantine, candidateSelector, fixtureBase, fixtureGit, fixtureWrite, log, targetShard } from './ci-required-selection-fixtures.mjs';
 
 const TARGET_SELECTOR = 'scripts/ci/ci-required-selection.mjs';
 
@@ -55,48 +55,7 @@ test('定向 #1362：选择器改动补跑预算测试的同套引用者', async
   ]);
 });
 
-test('定向跨套件：两跳、环和多条路径只执行每个入口一次，第二组的失败保留', async (t) => {
-  const marksDir = mkdtempSync(path.join(os.tmpdir(), 'clued-reverse-deps-cross-'));
-  t.after(() => rmSync(marksDir, { recursive: true, force: true }));
-  const marks = path.join(marksDir, 'ran');
-  const mark = (label) => "import { appendFileSync } from 'node:fs'; appendFileSync(" + JSON.stringify(marks) + ", '" + label + "\\n');\n";
-  const run = slotFixture(t)('two-groups', { mode: '--run-files', suite: 'cron-budget', named: [TARGET_CRON],
-    extraFiles: {
-      ...TARGET_EXPANSIONS,
-      [TARGET_CRON]: "import '../../fixtures/outer.mjs';\n" + mark('cron'),
-      [TARGET_RETRIGGER]: "import('../../fixtures/outer.mjs'); import '../../fixtures/second.mjs';\n" + mark('retrigger') + "throw Error('SECOND_SUITE_FAILURE');",
-      'fixtures/outer.mjs': "import './inner.mjs';\n",
-      'fixtures/inner.mjs': "export * from './root.mjs'; import './outer.mjs';\n",
-      'fixtures/second.mjs': "import './root.mjs';\n",
-      'fixtures/root.mjs': 'export const before = true;\n',
-    },
-    prepare(root) {
-      fixtureBase(root);
-      fixtureWrite(root, 'fixtures/root.mjs', 'export const before = false;\n');
-    } });
-  assert.deepEqual(await run.done, [1, null], run.output());
-  assert.deepEqual(readFileSync(marks, 'utf8').trim().split('\n'), ['cron', 'retrigger']);
-  assert.match(run.output(), /cron-budget.*退出 0[\s\S]+retrigger-counter.*退出 1/);
-  assert.match(run.output(), /fixtures\/root\.mjs -> fixtures\/second\.mjs -> scripts\/ci\/retrigger-counter\.test\.mjs/);
-  assert.match(run.output(), /SECOND_SUITE_FAILURE/);
-});
-
-test('定向缺边：候选独有套件的 npm run 命令实际执行', { skip: process.platform !== 'win32' }, async (t) => {
-  const run = slotFixture(t)('candidate-npm', { mode: '--run-files', body: '', extraFiles: {
-    ...TARGET_EXPANSIONS,
-    [TARGET_SELECTOR]: "export const SUITES = { 'ci-suites': { 'fixture-candidate-npm': ['fixtures/**'] } };\n" +
-      "export const SUITE_COMMANDS = { 'fixture-candidate-npm': [{ cwd: '.', argv: ['npm', 'run', 'verify-fixture'] }] };",
-    '.npmrc': 'cache=${TEMP}/npm-cache\n',
-    'package.json': JSON.stringify({ scripts: { 'verify-fixture': 'node verify-fixture.cjs' } }),
-    'verify-fixture.cjs': "if (require('./fixtures/unknown.json').updated) console.log('CANDIDATE_NPM_EXECUTED');\n",
-    'fixtures/unknown.json': '{}',
-  }, prepare(root) {
-    fixtureBase(root);
-    fixtureWrite(root, 'fixtures/unknown.json', '{"updated":true}');
-  } });
-  assert.deepEqual(await run.done, [0, null], run.output());
-  assert.match(run.output(), /^CANDIDATE_NPM_EXECUTED$/m);
-});
+// 定向跨套件/定向缺边 两个用例随 slotFixture 移回 ci-required-selection.test.mjs（返修 09841669 第 2 点：留债）。
 
 test('定向规划边界', async (t) => {
   const { planTargetedFiles } = await import('./check-tests-covered.mjs');
@@ -448,94 +407,7 @@ test('run-files 7: command line refuses GitHub Actions and a missing file list a
   assert.match(help.stdout, /--run-files <suite> <file>/);
 });
 
-test('run-files 9: the named test file decides the exit code in a real run', async (t) => {
-  const start = slotFixture(t);
-  const red = start('red', { mode: '--run-files', body: 'throw new Error("fails before the fix");\n' });
-  assert.deepEqual(await red.done, [1, null]);
-  assert.match(red.output(), /scripts\/ci\/retrigger-counter\.test\.mjs/);
-  assert.match(red.output(), /不是套件结论/);
-  const green = start('green', { mode: '--run-files', body: 'process.exitCode = 0;\n' });
-  assert.deepEqual(await green.done, [0, null]);
-  assert.match(green.output(), /不是套件结论/);
-});
-
-// The base is the commit read when the run starts (CI_BASE_SHA: plan.base). Another worktree's fetch moves the shared
-// refs/remotes/origin/main while the tests run; that is not an input of this run and must not turn a result into exit 2.
-const fixtureCommitIdentity = ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid'];
-
-const advanceOriginMain = (root) => {
-  const next = fixtureGit(root, ...fixtureCommitIdentity, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'fetched main');
-  fixtureGit(root, 'update-ref', 'refs/remotes/origin/main', next);
-};
-
-for (const onlyNamed of [false, true]) {
-  test(`run-files 9a${onlyNamed ? ' --only-named' : ''}: origin/main fetched forward during the run keeps the test result`,
-    { skip: onlyNamed && process.platform !== 'win32' }, async (t) => {
-      const start = slotFixture(t);
-      for (const [name, fail, code] of [['main-moved-green', false, 0], ['main-moved-red', true, 1]]) {
-        const run = start(name + (onlyNamed ? '-only' : ''), { mode: '--run-files', onlyNamed, fail });
-        await waitForSlotFixture(run, run.ready);
-        advanceOriginMain(run.root);
-        run.release();
-        assert.deepEqual(await run.done, [code, null], run.output());
-        assert.doesNotMatch(run.output(), /输入已变/);
-      }
-    });
-}
-
-test('run-files 9b: HEAD moved, named bytes changed or a file added during the run still exits 2', async (t) => {
-  const start = slotFixture(t);
-  const changes = {
-    'head-moved': (root) => fixtureGit(root, ...fixtureCommitIdentity, 'commit', '--quiet', '--no-gpg-sign', '--allow-empty', '-m', 'moved'),
-    'bytes-changed': (root) => fixtureWrite(root, 'scripts/ci/retrigger-counter.test.mjs', '// changed\n'),
-    'file-added': (root) => fixtureWrite(root, 'scripts/ci/added-during-run.txt', 'new\n'),
-  };
-  for (const [name, change] of Object.entries(changes)) {
-    const run = start(name, { mode: '--run-files' });
-    await waitForSlotFixture(run, run.ready);
-    change(run.root);
-    run.release();
-    assert.deepEqual(await run.done, [2, null], name + '\n' + run.output());
-    assert.match(run.output(), /输入已变，请重算/, name);
-  }
-});
-
-test('run-files 10: only the named file of a multi-file suite reaches the worker and runs', async (t) => {
-  const start = slotFixture(t);
-  const marker = (name) => `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(name)}, '');
-`;
-  const run = start('multi', { mode: '--run-files', suite: 'ci-deps-entry', named: ['scripts/ci/ci-deps.test.mjs'],
-    extraFiles: { 'scripts/ci/ci-deps.test.mjs': marker('ran-named'), 'scripts/ci/check-ci-deps-entry.test.mjs': marker('ran-other') } });
-  assert.deepEqual(await run.done, [0, null]);
-  assert.ok(existsSync(path.join(run.root, 'ran-named')), 'the named file ran');
-  assert.ok(!existsSync(path.join(run.root, 'ran-other')), 'the other file of the suite did not run');
-});
-
-// R2 review (11-21): a database test named for a local targeted run, in a fresh worktree, failed on its first import
-// (ERR_MODULE_NOT_FOUND): nothing gave the checkout the application's dependencies, which CI installs in the job and
-// local-verify links from its store. The entry links them from that same store before the run.
-test('run-files 11: a local run links the application dependencies a fresh checkout lacks before its database test runs', async (t) => {
-  const start = slotFixture(t);
-  const home = mkdtempSync(path.join(os.tmpdir(), 'clued-run-files-deps-'));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
-  const packageJson = JSON.stringify({ name: 'fixture-app', private: true, dependencies: { 'fixture-dep': '1.0.0' } });
-  const lock = JSON.stringify({ name: 'fixture-app', lockfileVersion: 3, packages: { '': {}, 'node_modules/fixture-dep': { version: '1.0.0' } } });
-  const { dependencyKey } = await import('./local-verify.mjs');
-  // A store local-verify installed for this lockfile: complete, nothing to install or rebuild.
-  const ready = path.join(home, 'node_modules', dependencyKey({ lock: Buffer.from(lock), packageJson: Buffer.from(packageJson) }));
-  const dep = path.join(ready, 'node_modules', 'fixture-dep');
-  mkdirSync(dep, { recursive: true });
-  writeFileSync(path.join(dep, 'package.json'), JSON.stringify({ name: 'fixture-dep', version: '1.0.0', main: 'index.js' }));
-  writeFileSync(path.join(dep, 'index.js'), 'module.exports = 42;\n');
-  writeFileSync(path.join(ready, 'package-lock.json'), lock);
-  writeFileSync(path.join(ready, 'complete'), '');
-  const file = 'apps/clued-cloud/tests/ci-scan-start-native-db.test.mjs';
-  const run = start('deps', { mode: '--run-files', suite: 'production-schema', named: [file], extraEnv: { CLUED_LOCAL_VERIFY_HOME: home },
-    extraFiles: { 'apps/clued-cloud/package.json': packageJson, 'apps/clued-cloud/package-lock.json': lock,
-      [file]: "import assert from 'node:assert/strict';\nimport value from 'fixture-dep';\nassert.equal(value, 42);\n" } });
-  assert.deepEqual(await run.done, [0, null], run.output());
-  assert.equal(realpathSync(path.join(run.root, 'apps/clued-cloud/node_modules')), realpathSync(path.join(ready, 'node_modules')));
-});
+// run-files 9/9a/9b/10/11 随 slotFixture 移回 ci-required-selection.test.mjs（返修 09841669 第 2 点：留债）。
 
 // R2 review (11-21): database tests named to clued-cloud were refused with a list of what clued-cloud runs, and
 // migration-verify was refused as an unknown suite; production-schema runs them, and nothing said so.
