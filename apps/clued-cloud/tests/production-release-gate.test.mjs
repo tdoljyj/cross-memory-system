@@ -745,7 +745,8 @@ test('预检模式回放作业失败或跳过：Require 失败、不落表、仍
 });
 
 test('舰队交付 DB 回放文件不注册会被跳过的平台和本地资产用例', async () => {
-  const source = await readFile(new URL('./fleet-delivery-release-db.test.mjs', import.meta.url), 'utf8');
+  const parts = ['./fleet-delivery-release-db.test.mjs', './fleet-delivery-release-db-2.test.mjs', './fleet-delivery-release-db-fixtures.mjs'];
+  const source = (await Promise.all(parts.map(part => readFile(new URL(part, import.meta.url), 'utf8')))).join('\n');
   const skips = [...source.matchAll(/\bskip\s*:\s*([^\n}]+)|\btest\.skip\s*\(/g)].map(match => match[0].trim());
   assert.deepEqual(skips, [], '上一代接口回放要求测试报告的 skipped 为 0');
 });
