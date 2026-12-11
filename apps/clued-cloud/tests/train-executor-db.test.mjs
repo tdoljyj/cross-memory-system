@@ -2,7 +2,7 @@
 // 全部走真实签名网关与真实托管入口（clued_work_verify_v1 的 hosted_train_command），库为隔离库。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { drill, probe, landReadyBatch, batchOf } from './merge-train-rollout-db.test.mjs';
+import { drill, landReadyBatch, batchOf } from './merge-train-rollout-db.test.mjs';
 import { leaseOf, membersOf, hostedVerify, subject, claimed, setup } from './train-executor-db-fixtures.mjs';
 
 // ①

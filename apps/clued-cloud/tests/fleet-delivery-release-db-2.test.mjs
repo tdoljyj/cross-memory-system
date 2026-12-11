@@ -9,7 +9,6 @@ import { qualifyDelivery } from '../../../scripts/ci/clued-fleet-accept.mjs';
 import { fleetDeliveryPreflight } from '../../../work/independent-ci-resident-v1/rollout/fleet/delivery-preflight.mjs';
 import { main as acceptMain, SEAL_SEALED } from '../../../work/independent-ci-resident-v1/rollout/fleet/accept.mjs';
 import { REQUEST_CONTRACT } from '../../../work/independent-ci-resident-v1/src/fleet-acceptance.mjs';
-import { seal } from '../../../work/independent-ci-resident-v1/rollout/fleet/publish.mjs';
 import { missingMigrations, readbackSql, releaseRequirements, requirementsDigest, INTERFACES_LABEL, SNAPSHOT_LABEL } from '../../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs';
 import { RELEASE_OWNER } from '../../../work/independent-ci-resident-v1/rollout/fleet/release-admission.mjs';
 import { fleetReleaseWorkflow, reconcileFleetRelease } from '../../../work/independent-ci-resident-v1/rollout/fleet/release-migration-workflow.mjs';
@@ -18,7 +17,7 @@ import { fixtureId as id } from '../../../work/independent-ci-resident-v1/rollou
 import { FLEET_FACTS_CONTRACT, FLEET_FACTS_COLLECTOR_VERSION } from '../../../work/independent-ci-resident-v1/src/fleet-facts.mjs';
 import { removeTestDirectory } from './cluster-cleanup.mjs';
 import { drill as sharedTrainFixture, landReadyBatch } from './merge-train-rollout-db.test.mjs';
-import { dbValue, fixtureInterfaceEvidence, installedSource, migrations, owner, primary, project, repo, retired, revoked, scope, seedPreviousSchema, seedSealedPackage, standby, testDelivery } from './fleet-delivery-db-fixture.mjs';
+import { dbValue, fixtureInterfaceEvidence, installedSource, migrations, owner, primary, project, repo, seedPreviousSchema, seedSealedPackage, standby, testDelivery } from './fleet-delivery-db-fixture.mjs';
 import { installReleaseDoor } from './fleet-delivery-release-db-fixtures.mjs';
 
 // 已删 classify.mjs 的瞬时失败码表，原样内联（服务端 fleet_node_fault_v1 的输入就是这份名单；常驻现在只读，不再分类）。

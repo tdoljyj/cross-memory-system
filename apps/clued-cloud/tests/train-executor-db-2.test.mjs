@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { drill, probe, landReadyBatch, batchOf } from './merge-train-rollout-db.test.mjs';
-import { limits, digest as sha256 } from './ci-scheduling-stage1-fixture.mjs';
+import { limits } from './ci-scheduling-stage1-fixture.mjs';
 import { workerGatewayRpc } from './worker-gateway-caller-fixture.mjs';
 import { membersOf, hostedVerify, subject, claimed, setup, LIVE_REPOSITORY, LIVE_REPOSITORY_ID, production } from './train-executor-db-fixtures.mjs';
 
