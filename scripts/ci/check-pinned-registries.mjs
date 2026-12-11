@@ -16,7 +16,6 @@
 //   plugin     integrations/claude-code/clued/ (copies of skills/hooks)  build_claude_code_plugin.py
 //   pdf-cmaps  worker/generated/pdf-cmaps.ts                    generate-pdf-cmaps.mjs (needs npm ci in apps/clued-cloud)
 //   imprint-rules the imprint-rules block of a supabase migration   generate-imprint-domain-rules.mjs (needs npm ci)
-//   publisher-pin the Host publisher package's gate pins and source freeze   prepare-v8.mjs --write, then the SOURCE_FREEZE of its test
 // The last four are generated files, not pinned hashes: each generator has a --check mode and a test in CI that fails
 // when the committed output is out of date, so they fail the same way and are listed here for the same reason.
 // Looked at and deliberately not covered (no regeneration command, or not changed by editing a file): the
@@ -35,7 +34,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { POLICY, readMechanicalPolicy } from './component-version-integration-policy.mjs';
 import { appDependencyGap } from './ci-required-selection.mjs';
@@ -119,66 +117,6 @@ function checkMechanicalPolicy(root) {
   }
 }
 
-// The Host publisher package pins the gate files it may release (PINNED in existing-stages.mjs), freezes every file of
-// itself (source-freeze.json, package-manifest.json) and its test pins the freeze. Same bytes and same reading as
-// apps/clued-cloud/tests/existing-release-v3-host.test.mjs. Only reports; the pins are a security boundary and are
-// never rewritten here.
-const PUBLISHER_DIR = 'apps/clued-cloud/scripts/existing-release-v3-host';
-const PUBLISHER_STAGES = `${PUBLISHER_DIR}/payload/release/existing-release-entry-v1/v3/existing-stages.mjs`;
-const PUBLISHER_TEST = 'apps/clued-cloud/tests/existing-release-v3-host.test.mjs';
-export const PUBLISHER_FIX = `node ${PUBLISHER_DIR}/prepare-v8.mjs --write   (then put the source freeze it prints into SOURCE_FREEZE in ${PUBLISHER_TEST})`;
-function checkPublisherPin(root) {
-  const sha = (b) => createHash('sha256').update(b).digest('hex');
-  const bytesOf = (rel) => { try { return fs.readFileSync(path.join(root, rel)); } catch { return null; } };
-  const issues = [];
-  const stale = () => ({ id: 'publisher-pin', status: 'stale', registry: `${PUBLISHER_DIR}/`, details: issues, fix: PUBLISHER_FIX });
-  const compare = (rel, pin, size, label) => {
-    const b = bytesOf(rel);
-    if (b === null) issues.push(`${label}: ${rel} is missing`);
-    else if (sha(b) !== pin || (size !== undefined && b.length !== size)) issues.push(`${label}: ${rel} no longer matches its pin`);
-  };
-  const json = (rel) => {
-    const b = bytesOf(rel);
-    if (b === null) { issues.push(`${rel} is missing`); return { b: null, v: null }; }
-    try { return { b, v: JSON.parse(b) }; } catch (error) { issues.push(`${rel} is not valid JSON: ${error.message}`); return { b, v: null }; }
-  };
-  const listFiles = (dir) => fs.readdirSync(path.join(root, dir), { withFileTypes: true })
-    .flatMap((e) => (e.isDirectory() ? listFiles(`${dir}/${e.name}`) : [`${dir}/${e.name}`]));
-  const stages = bytesOf(PUBLISHER_STAGES);
-  const block = stages?.toString('utf8').match(/const PINNED=Object\.freeze\(\{([^}]*)\}\);/);
-  const pinned = block ? [...block[1].matchAll(/'([^']+)':'([a-f0-9]{64})'/g)] : [];
-  if (pinned.length !== 3) issues.push(`${PUBLISHER_STAGES} must pin exactly 3 files, found ${pinned.length}`);
-  if (!block) return stale();
-  for (const [, file, pin] of pinned) compare(file, pin, undefined, 'release gate pin (PINNED in existing-stages.mjs)');
-  const { b: freezeBytes, v: freeze } = json(`${PUBLISHER_DIR}/source-freeze.json`);
-  const { b: manifestBytes, v: manifest } = json(`${PUBLISHER_DIR}/package-manifest.json`);
-  const sourceFiles = freeze?.sourceFiles ?? {};
-  if (freeze && (typeof freeze.sourceFiles !== 'object' || freeze.sourceFiles === null)) issues.push('source-freeze.json has no sourceFiles');
-  for (const [file, { bytes, sha256 }] of Object.entries(sourceFiles)) compare(`${PUBLISHER_DIR}/${file}`, sha256, bytes, 'source-freeze.json');
-  if (freeze) {
-    let have = [];
-    try { have = listFiles(PUBLISHER_DIR).map((f) => f.slice(PUBLISHER_DIR.length + 1)).sort(); } catch (error) { issues.push(`${PUBLISHER_DIR} cannot be listed: ${error.message}`); }
-    const want = [...Object.keys(sourceFiles), 'source-freeze.json'].sort();
-    const extra = have.filter((f) => !want.includes(f)), absent = want.filter((f) => !have.includes(f));
-    if (extra.length) issues.push(`package files not in source-freeze.json: ${extra.join(', ')}`);
-    if (absent.length) issues.push(`source-freeze.json lists files that are not in the package: ${absent.join(', ')}`);
-    if (manifestBytes && sha(manifestBytes) !== freeze.packageManifestSha256) issues.push('source-freeze.json: package-manifest.json does not match packageManifestSha256');
-  }
-  for (const [file, { bytes, sha256 }] of Object.entries(manifest?.files ?? {})) compare(`${PUBLISHER_DIR}/${file}`, sha256, bytes, 'package-manifest.json');
-  const { v: offline } = json(`${PUBLISHER_DIR}/offline-source-checks.json`);
-  if (offline) {
-    if (manifest && offline.revision !== manifest.revision) issues.push('offline-source-checks.json: revision differs from package-manifest.json');
-    if (freeze && offline.packageManifestSha256 !== freeze.packageManifestSha256) issues.push('offline-source-checks.json: packageManifestSha256 differs from source-freeze.json');
-    const script = offline.checks?.offlineChecksScript;
-    const scriptBytes = typeof script === 'string' ? bytesOf(`${PUBLISHER_DIR}/${script}`) : null;
-    if (scriptBytes === null || sha(scriptBytes) !== offline.checks?.offlineChecksScriptSha256) issues.push('offline-source-checks.json: offlineChecksScriptSha256 does not match the offline checks script');
-  }
-  const frozen = bytesOf(PUBLISHER_TEST)?.toString('utf8').match(/const SOURCE_FREEZE = '([a-f0-9]{64})'/)?.[1];
-  if (!frozen) issues.push(`${PUBLISHER_TEST} has no SOURCE_FREEZE`);
-  else if (freezeBytes && sha(freezeBytes) !== frozen) issues.push(`SOURCE_FREEZE in ${PUBLISHER_TEST} does not match source-freeze.json (now ${sha(freezeBytes)})`);
-  return issues.length === 0 ? { id: 'publisher-pin', status: 'ok' } : stale();
-}
-
 const CONTROL_SOURCE_FIX = 'node scripts/ci/clued-control-source-pins.mjs --base <main commit> --write';
 async function checkControlPins(root, base) {
   try {
@@ -199,7 +137,7 @@ async function checkControlPins(root, base) {
   }
 }
 
-export const CHECK_IDS = ['reconcile', 'components', ...GENERATED.map((g) => g.id), 'mechanical-policy', 'publisher-pin', 'control-source-pins'];
+export const CHECK_IDS = ['reconcile', 'components', ...GENERATED.map((g) => g.id), 'mechanical-policy', 'control-source-pins'];
 
 export async function checkAll({ root = DEFAULT_ROOT, base = null, only = [], env = process.env, knownMainRefs } = {}) {
   const refs = knownMainRefs ?? defaultMainRefs;
@@ -210,7 +148,6 @@ export async function checkAll({ root = DEFAULT_ROOT, base = null, only = [], en
   if (want('components')) results.push(checkComponents(root, resolved));
   for (const g of GENERATED) if (want(g.id)) results.push(checkGenerated(root, g, env));
   if (want('mechanical-policy')) results.push(checkMechanicalPolicy(root));
-  if (want('publisher-pin')) results.push(checkPublisherPin(root));
   if (want('control-source-pins')) results.push(await checkControlPins(root, resolved));
   return { base: resolved, results };
 }
@@ -230,7 +167,6 @@ export function render({ base, results }) {
     let n = 1;
     if (stale.some((r) => r.id === 'control-source-pins')) out.push(`  ${n++}. ${CONTROL_SOURCE_FIX.replace('<main commit>', base ?? '<main commit>')}`);
     if (stale.some((r) => r.id === 'components')) out.push(`  ${n++}. ${COMPONENTS_FIX.replace('<main commit>', base ?? '<main commit>')}   (commit generated outputs before testing the final candidate)`);
-    if (stale.some((r) => r.id === 'publisher-pin')) out.push(`  ${n++}. ${PUBLISHER_FIX}`);
     for (const g of GENERATED) if (stale.some((r) => r.id === g.id)) out.push(`  ${n++}. ${g.fix.replace(CLOUD_DEPS_HINT, '')}`);
     out.push(`  ${n}. node scripts/ci/check-pinned-registries.mjs --base ${base ?? '<main commit>'}`);
   }
