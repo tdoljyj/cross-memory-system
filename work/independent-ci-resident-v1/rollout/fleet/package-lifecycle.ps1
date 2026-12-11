@@ -3230,38 +3230,30 @@ function Restore-FleetWriters($snapshot) {
   @{ failed = @($failed) }
 }
 
-# Task 11c4f590 PR-2: the delivery claim of this operation is written back as a retry ('RETRY_PREFLIGHT' with a retryAt: the
-# preflight takes it again) with the code that stopped the cleanup. The retry shape is the one Get-FleetPreflightState gives a
-# waiting code; only the delivery lane has such a claim file. An aid: it never throws.
-function Write-FleetCleanupRetryClaim($context, [string]$code) {
-  try {
-    $operation = [string]$context['reinstallOperation']
-    if ($operation -cnotmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$') { return }
-    $file = Join-Path $FleetDeliveryRoot ('claims\' + $operation + '.json')
-    if (-not [IO.File]::Exists($file)) { return }
-    $state = Get-FleetPreflightState $operation 'FLEET_WAITING_FOR_IDLE' ([DateTimeOffset]::UtcNow)
-    $state.phase = 'RETRY_PREFLIGHT'
-    $state.code = $code
-    Write-FleetOperatorRecord $file $state
-  } catch { }
-}
-
 function Invoke-FleetCleanup($context) {
   Write-FleetLifecycleProgress 'cleanup' 'step-start' 'stop-writers'   # with the preflight before it
   $facts = Invoke-FleetCleanupPreflight $context
   if ($context['verifyRemovalSubject']) { & $context.verifyRemovalSubject $context }
-  # Judge first, stop second (task 11c4f590 PR-2): a refusal here has stopped nothing and is a retry.
-  try { Assert-FleetWritersMayBeStopped } catch { Write-FleetCleanupRetryClaim $context ([string]$_.Exception.Message); throw }
+  # Judge first, stop second (task 11c4f590 PR-2): a refusal here has stopped nothing.
+  Assert-FleetWritersMayBeStopped
   $before = Get-FleetWritersSnapshot
   Write-FleetWritersSnapshotLog $context $before
   # Until the first deletion the stop is undone as a whole: a failed judgement after it puts the services, their start
-  # types and the tasks back, and the operation is retried. Once the deletion has begun (below) there is only forward.
+  # types and the tasks back, so the node (the Broker first) is available again; the failure is the original one. That is the
+  # recovery: the claim is not rewritten as a retry (the operation is spent, the preflight does not take it again), the Broker
+  # publishes again from the failed result. A put-back that is not complete is its own failure with the list of what is
+  # still not as it was (it is not the original one: the next round must not take a half-stopped node for the state before
+  # the stop). Once the deletion has begun (below) there is only forward.
   try { Stop-FleetWindowsWriters }
   catch {
     $failure = $_
     $restored = Restore-FleetWriters $before
-    $failure.Exception.Data['FleetWritersRestoreFailed'] = @($restored.failed) -join ','
-    Write-FleetCleanupRetryClaim $context ([string]$failure.Exception.Message)
+    if (@($restored.failed).Count) {
+      $incomplete = [InvalidOperationException]::new('FLEET_WRITERS_ROLLBACK_INCOMPLETE:' + (@($restored.failed) -join ','), $failure.Exception)
+      $incomplete.Data['FleetWritersRestoreFailed'] = @($restored.failed)
+      $incomplete.Data['FleetWritersStopFailure'] = [string]$failure.Exception.Message
+      throw $incomplete
+    }
     throw $failure
   }
   if ($context['afterStopWriters']) { & $context.afterStopWriters }
