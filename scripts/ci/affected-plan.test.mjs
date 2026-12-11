@@ -796,7 +796,7 @@ test('有无超线文件：计划 JSON 与退出码一致，超线文件只在 s
     assert.equal(without.status, 0, without.stderr);
     assert.deepEqual(withLong.plan, without.plan);
     assert.match(withLong.stderr, /^::warning title=长测试文件::x\/slow\.test\.mjs 121s 超过 120s，请拆分$/m);
-    assert.doesNotMatch(withLong.stderr, /fast\.test/.source.replace(/\/g, '') && /::warning[^\n]*fast\.test/);
+    assert.doesNotMatch(withLong.stderr, /::warning[^\n]*fast\.test/);
     assert.doesNotMatch(without.stderr, /::warning/);
     assert.match(readFileSync(summary, 'utf8'), /x\/slow\.test\.mjs.*121/);
     // summary 路径不可写：只跳过，退出码与计划不变。
