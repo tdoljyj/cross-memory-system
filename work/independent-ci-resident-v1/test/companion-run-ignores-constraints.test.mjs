@@ -31,12 +31,14 @@ const q = s => `'${String(s).replace(/'/g, "''")}'`;
 const rel = p => path.relative(RES, p).split(path.sep).join('/');
 
 // ---- T7: the static list ----
-function ps1Files(dir, out = []) {
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+// A directory another test removes while this one walks (production-root-guard's .guard-scratch-*) is skipped; any other error throws.
+function ps1Files(dir, out = [], readdir = fs.readdirSync) {
+  for (const e of readdir(dir, { withFileTypes: true })) {
     if (e.name === 'node_modules' || e.name === '.git') continue;
     const p = path.join(dir, e.name);
-    if (e.isDirectory()) ps1Files(p, out);
-    else if (/\.ps1$/i.test(e.name)) out.push(p);
+    if (e.isDirectory()) {
+      try { ps1Files(p, out, readdir); } catch (err) { if (err?.code !== 'ENOENT') throw err; }
+    } else if (/\.ps1$/i.test(e.name)) out.push(p);
   }
   return out;
 }
