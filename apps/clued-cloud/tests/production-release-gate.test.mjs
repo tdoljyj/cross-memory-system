@@ -339,18 +339,15 @@ test('积压始终未追平时只等三分钟，最后一帧的过期或失败�
   }
 });
 
-test('发布门不依赖心跳，两个发布入口使用部署后状态模式', async () => {
+test('发布门不依赖心跳，发布入口使用部署后状态模式', async () => {
   const gate = await readFile(new URL('../scripts/production-release-gate.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(gate, /heartbeat/i);
-  const host = await readFile(new URL('../scripts/existing-release-v3-host/payload/release/' +
-    'existing-release-entry-v1/v3-host/release-once.mjs', import.meta.url), 'utf8');
   const postflight = await readFile(new URL('../scripts/projection-postflight.mjs', import.meta.url), 'utf8');
   // The workflow reaches the gate's --post-deploy through the projection postflight.
   assert.match(productionWorkflow, /node scripts\/projection-postflight\.mjs/);
-  assert.match(host, /production-release-gate\.mjs[' ,]+--post-deploy/);
   assert.match(postflight, /production-release-gate\.mjs/);
   assert.match(postflight, /'--post-deploy'/);
-  for (const caller of [productionWorkflow, host, postflight]) assert.doesNotMatch(caller, /--min-heartbeat-at/);
+  for (const caller of [productionWorkflow, postflight]) assert.doesNotMatch(caller, /--min-heartbeat-at/);
 });
 
 test('libpq tools get sslmode=require where the node-postgres URL says no-verify', () => {
@@ -2675,16 +2672,25 @@ test('the release workflow has no release door install branch', () => {
 
 // Task 57445713 hardening: a BASH_ENV a dependency or an earlier step put into
 // GITHUB_ENV would be sourced by bash before the step's own script, next to the
-// Cloudflare deploy token. Every step that carries that token clears it in its
-// own env, the way NODE_OPTIONS is cleared (a step's env wins over GITHUB_ENV).
-test('every release step that carries the Cloudflare deploy token clears BASH_ENV', () => {
-  const steps = createRequire(import.meta.url)('yaml').parse(productionWorkflow).jobs.release.steps;
-  const deploySteps = steps.filter((step) => Object.values(step.env ?? {})
-    .some((value) => /secrets\.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2\b/.test(String(value))));
-  assert.ok(deploySteps.length >= 6, deploySteps.map((step) => step.name).join(', '));
-  const missing = deploySteps.filter((step) => step.env.BASH_ENV !== '').map((step) => step.name);
+// Cloudflare deploy token. Every step in the workflow, in any job, that carries
+// that token clears it in its own env, the way NODE_OPTIONS is cleared (a step's
+// env wins over GITHUB_ENV). A job-level env carrying the token counts for each
+// of the job's steps, and is refused outright: only a step's env can clear BASH_ENV
+// for exactly the steps that hold the token.
+test('every workflow step that carries the Cloudflare deploy token clears BASH_ENV', () => {
+  const carriesToken = (env) => Object.values(env ?? {})
+    .some((value) => /secrets\.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2\b/.test(String(value)));
+  const { jobs } = createRequire(import.meta.url)('yaml').parse(productionWorkflow);
+  const jobLevel = Object.entries(jobs).filter(([, job]) => carriesToken(job.env)).map(([id]) => id);
+  assert.deepEqual(jobLevel, [], `these jobs carry the deploy token in the job env: ${jobLevel.join(', ')}`);
+  const deploySteps = Object.entries(jobs).flatMap(([id, job]) => (job.steps ?? [])
+    .filter((step) => carriesToken(step.env)).map((step) => ({ ...step, job: id })));
+  const jobsWithToken = [...new Set(deploySteps.map((step) => step.job))];
+  assert.deepEqual(jobsWithToken, ['release', 'rollback'], deploySteps.map((step) => `${step.job}: ${step.name}`).join(', '));
+  assert.ok(deploySteps.length >= 7, deploySteps.map((step) => `${step.job}: ${step.name}`).join(', '));
+  const missing = deploySteps.filter((step) => step.env.BASH_ENV !== '').map((step) => `${step.job}: ${step.name}`);
   assert.deepEqual(missing, [], `these steps carry the deploy token without BASH_ENV: '': ${missing.join(', ')}`);
-  for (const step of deploySteps) assert.equal(typeof step.run, 'string', `${step.name} is a bash run step`);
+  for (const step of deploySteps) assert.equal(typeof step.run, 'string', `${step.job}: ${step.name} is a bash run step`);
 });
 
 // Migrate on main (Task 7ed7aa16, PLAN-migrate-on-merge-20261201 §1.1, §1.3, §1.4). Every push to main and every hour,

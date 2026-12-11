@@ -71,7 +71,6 @@ export function doorInput(env, mode, { requestOnly = false } = {}) {
 const REFUSALS = [
   [/release_grant_not_consumed/, () => "门没有消费到授权，这次的事务已整体回滚，生产没有变化。"],
   [/release_door_probe_failed/, () => "这条迁移执行后发布门不可用（探门失败），整条迁移已回滚，生产没有变化。修改这条迁移，不要动发布门。"],
-  [/release_door_not_installed/, () => "第一条文件的 md5 与钉死的安装迁移相同，执行后发布门却仍不存在；已回滚，生产没有变化。查安装迁移。"],
   [/function clued_private\.release_door_v1\(jsonb\) does not exist|schema "clued_private" does not exist/, () =>
     "发布门 clued_private.release_door_v1 不在这个数据库里。先触发一次 mode=migrate，migrations 只填安装迁移（*_release_door_db_identity_v1.sql）完成自举，再重跑本次。"],
   [/\baccount_not_available\b/, () =>

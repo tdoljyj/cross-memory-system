@@ -28,8 +28,8 @@ test("release door v1: no release token, no PostgREST door, no advisory mode", (
     }
   }
   assert.equal(DOOR_FUNCTION, "clued_private.release_door_v1(jsonb)");
-  // clued-release-grant.mjs (token, PostgREST) stays only for the frozen Host
-  // publisher package that pins its bytes; the release workflow never calls it.
+  // The old token-and-PostgREST script clued-release-grant.mjs is deleted with
+  // the Host publisher package (Task 57445713); the workflow must not name it.
   assert.doesNotMatch(WORKFLOW, /clued-release-grant\.mjs/);
   // The script runs after npm ci with NODE_OPTIONS='' and loads only Node's own modules.
   const imports = [...SCRIPT.matchAll(/^import .* from "([^"]+)";$/gm)].map((match) => match[1]);
@@ -83,7 +83,6 @@ test("release door v1: a consumed grant admits, a pending request prints its lin
     ["ERROR:  function clued_private.release_door_v1(jsonb) does not exist", /发布门.*不在这个数据库里.*自举/],
     ["ERROR:  permission denied for function release_door_v1", /登录角色无权调用发布门/],
     ["ERROR:  release_door_probe_failed", /探门失败.*回滚/],
-    ["ERROR:  release_door_not_installed", /发布门却仍不存在/],
     ["psql: error: connection to server failed: password authentication failed", /连不上生产库/],
     ["ERROR:  release_door_resources_invalid", /发布门拒绝了这次调用：release_door_resources_invalid/],
     // PR-A 4f4e7f6ee: the door refuses an account resolve_binding would refuse.

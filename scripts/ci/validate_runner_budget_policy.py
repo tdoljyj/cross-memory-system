@@ -427,7 +427,7 @@ LONG_TERM_HOSTED_JOBS = {
         "control_sha256": "3177a32f258c1318c9aaa3b62c9d2abce536018107ca06aa86714468c5a56a0b",
         "jobs": {
             "previous-interfaces": "7b43321b04a44a964c9ab039b7f64c6c2d643eb3bcbbc375184b251e97971b0c",
-            "rollback": "0412bf2299721fd13165c1edd0f629bd9342fd3d37d9b1d24cb7997de9dc5f48"
+            "rollback": "31326d0d32d8e384530f2e19f1fb9459f0bf1c7615da7e052f998702066343cf"
         }
     },
     # E1（PLAN-pr-to-merge-latency-20261202 §2）: the daily whole-tree registration of main's known dependency
@@ -529,11 +529,11 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # （was d984a243… / 3631b600… / d9397748…）。
  'clued-cloud-production-release.yml': {'kind': 'legacy',
                                        'predecessor_commit': 'd7da5f5926f8720d1c2675c7224f417a1da359c2',
-                                       'workflow_sha256': '6e7ab6a6b4cc1c4a14194cd8f005c2496d2885f5ffc2bb7fdddc2970b468b0d3',
+                                       'workflow_sha256': '10a9881d892369d60a57ca1ad53a578547720f20f8f5cfc190e84246d4db193c',
                                        'predecessor': {'control_sha256': '5fe5907c67e557a5ffdae9ffc7b3da3b724e015ae11b5945a1cb5564d932e58f',
                                                        'jobs': {'release': 'a595f8ca810d915fd2921a6ba43d277f51da0e65b9def36679c0dea3ca120626'}},
                                        'successor': {'control_sha256': '3177a32f258c1318c9aaa3b62c9d2abce536018107ca06aa86714468c5a56a0b',
-                                                     'jobs': {'release': '3f62a0fe1d114f4b88c7e73d9ab893bf684ed01c2e47cf490155856c4f985dcd'}}},
+                                                     'jobs': {'release': 'f7e4d0277cf040eedcaa8b9f6f1ebbb6d667e06ed5a2f9b917a2f22bc511ad45'}}},
  # Task ae9796a9（PLAN-ae9796a9-pinned-deb-20261210）：ICU 兼容包改经 scripts/ci/pinned-deb.mjs 按钉住的 SHA-256 取；
  # 遗留债务行逐字不动，控制段不变、作业数不增（verify-and-attest was e0a68828…）。
  'clued-currentness-post-deploy-attestation.yml': {'kind': 'legacy',
