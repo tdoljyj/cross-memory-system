@@ -191,7 +191,27 @@ export async function upgradeNode({ artifactPath, artifactSha256, acceptance, ro
   need(sourcePin === undefined || HEX64.test(sourcePin), 'COMPANION_SUPERVISOR_RECEIPT_REFUSED');
   const companionSupervisor = sourcePin === undefined || exePin === undefined ? 'UNPROVEN'
     : sourcePin === sha(supervisorSource) ? 'SATISFIED' : 'NEEDS_REPLACEMENT';
-  base.capabilities = { companionSupervisor, complete: companionSupervisor === 'SATISFIED' };
+  // The runner slot supervisor (CluedRunnerSlots, a LocalSystem service: cbe653ca step 3) arrives only by the reinstall that installs
+  // the service; its receipt pins the exe it compiled and the sources it compiled it from (RunnerSlotSupervisor.cs with
+  // CompanionJobHost.cs, runnerSlotSourcesSha256). A package without it asks for nothing.
+  const slotSupervisorSource = byPath.get('tree/' + RESIDENT + '/windows/RunnerSlotSupervisor.cs');
+  let runnerSlots = 'NOT_IN_PACKAGE';
+  if (slotSupervisorSource) {
+    const jobHostSource = byPath.get('tree/' + RESIDENT + '/windows/CompanionJobHost.cs');
+    need(jobHostSource, 'FLEET_ARCHIVE_REFUSED', 'no companion job host source');
+    const slotExePin = receipt.runnerSlotSupervisorSha256;
+    if (slotExePin !== undefined) {
+      const slotExe = await readOrNull(at('bin', 'CluedRunnerSlots.exe'));
+      if (!HEX64.test(slotExePin) || !slotExe || slotExePin !== sha(slotExe)) return route('RUNNER_SLOT_SUPERVISOR_EXE_CHANGED', base);
+    }
+    const slotSourcePin = receipt.runnerSlotSupervisorSourceSha256;
+    need(slotSourcePin === undefined || HEX64.test(slotSourcePin), 'RUNNER_SLOT_SUPERVISOR_RECEIPT_REFUSED');
+    runnerSlots = slotSourcePin === undefined || slotExePin === undefined ? 'UNPROVEN'
+      : slotSourcePin === runnerSlotSourcesSha256(slotSupervisorSource, jobHostSource) ? 'SATISFIED' : 'NEEDS_REPLACEMENT';
+  }
+  const runnerSlotsReady = runnerSlots === 'SATISFIED' || runnerSlots === 'NOT_IN_PACKAGE';
+  base.capabilities = { companionSupervisor, runnerSlots, complete: companionSupervisor === 'SATISFIED' && runnerSlotsReady };
+  if (!runnerSlotsReady) return route('RUNNER_SLOT_SUPERVISOR_NEEDS_REINSTALL', base);
   if (!base.capabilities.complete) {
     if (packageGenerationOf(acceptance.version) >= 25) return route('COMPANION_SUPERVISOR_NEEDS_REINSTALL', base);
   }
@@ -333,6 +353,12 @@ export async function upgradeNode({ artifactPath, artifactSha256, acceptance, ro
 }
 
 export const OK_STATUSES = Object.freeze(['FLEET_NODE_UPGRADE_REQUESTED', 'FLEET_NODE_UPGRADE_IN_PROGRESS', 'FLEET_NODE_ALREADY_AT_THIS_PACKAGE', 'FLEET_NODE_UPGRADE_PREPARED_NOT_REQUESTED']);
+// The runner slot supervisor's source pin: the SHA-256 of the lines '<file> <sha256>' (each ending in LF) of the two files
+// CluedRunnerSlots.exe is compiled from, in this order (install-resident.ps1 step runner-slots writes the same into the receipt).
+export function runnerSlotSourcesSha256(supervisorSource, jobHostSource) {
+  return sha(Buffer.from(`RunnerSlotSupervisor.cs ${sha(supervisorSource)}\nCompanionJobHost.cs ${sha(jobHostSource)}\n`, 'utf8'));
+}
+
 const REINSTALL_HINT = 'This package requires a reinstall. Keep the same sealed package and use its bootstrap entry (rollout/fleet/README.md).';
 
 // `upgrade fetch`: fetch (resumable, hash-checked), unpack, then the unpacked package's own upgrade.mjs does the upgrade. `deps` is for

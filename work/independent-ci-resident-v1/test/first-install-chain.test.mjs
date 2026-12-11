@@ -85,6 +85,7 @@ const SEAMS = {
   'upgrader-host': 'csc.exe compiles the upgrader host',
   'upgrader-service': 'sc.exe creates the upgrader service',
   'node-secrets': 'the node\'s secrets (TPM, tokens)',
+  'runner-slots': 'csc.exe compiles the runner slot supervisor, sc.exe creates its service, machine deny-write entries',
   'runner-unchanged': 'reads the runner service',
 };
 

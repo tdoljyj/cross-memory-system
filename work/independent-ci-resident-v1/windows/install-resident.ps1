@@ -112,6 +112,7 @@ $CiRoot = 'C:\ProgramData\CluedIndependentCI'   # the parent of $Root; it exists
 $Root = 'C:\ProgramData\CluedIndependentCI\resident'
 $ServiceName = 'CluedCIResident'
 $BrokerName = 'CluedCISwapBroker'
+$RunnerSlotsName = 'CluedRunnerSlots'   # the runner slot supervisor (RunnerSlotSupervisor.cs)
 $RunnerService = $null   # the node profile's runnerService (Get-PackageNodeProfile, below)
 $OriginalBinary = '"C:\ProgramData\CluedControl\runner\bin\RunnerService.exe"'
 $Sc = 'C:\Windows\System32\sc.exe'
@@ -197,6 +198,8 @@ $ServiceSddl = 'D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;B
 # own node child (anonymous Release reads, verified by the signed target digests). Every sc.exe call is exit-code checked.
 $ResidentPrivileges = @('SeChangeNotifyPrivilege')
 $BrokerPrivileges = @('SeChangeNotifyPrivilege', 'SeCreateGlobalPrivilege')
+# LoadUserProfile needs backup and restore; CreateProcessAsUser needs assign-primary-token and increase-quota (RunnerSlotSupervisor.cs).
+$RunnerSlotsPrivileges = @('SeAssignPrimaryTokenPrivilege', 'SeBackupPrivilege', 'SeChangeNotifyPrivilege', 'SeIncreaseQuotaPrivilege', 'SeRestorePrivilege')
 $FirewallRuleName = 'CluedCIResident-BlockOutbound'
 function Invoke-Sc([string]$failureCode, [string[]]$scArgs) {
   $out = & $Sc @scArgs | Out-String
@@ -1756,6 +1759,40 @@ Step 'node-secrets' {
     $script:receipt.heartbeatToken = [ordered]@{ target = $ht.target; placed = $did; fingerprint = $(if ($did) { $ht.fingerprint } else { $null }); bindingId = $(if ($did) { $ht.bindingId } else { $null }) }
   } finally { Clear-SecretBytes }
 }
+# 6c. The runner slot supervisor (task cbe653ca step 3): CluedRunnerSlots, LocalSystem, compiled from the installed resident copy
+#     (RunnerSlotSupervisor.cs with CompanionJobHost.cs). It does nothing while no slot is on (the generation's runner-slot.mjs decides);
+#     the receipt pins the exe and its two sources (rollout/fleet/upgrade.mjs runnerSlotSourcesSha256 reads the same lines).
+Step 'runner-slots' {
+  $w = Join-Path $Root ('resident\' + $plan.residentManifestSha256 + '\windows')
+  $fw = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\'
+  $exe = Join-Path $Root 'bin\CluedRunnerSlots.exe'
+  $sup = Join-Path $w 'RunnerSlotSupervisor.cs'; $job = Join-Path $w 'CompanionJobHost.cs'
+  Push-Location (Join-Path $Root 'bin')
+  try {
+    & $Csc /nologo /noconfig /target:exe /platform:x64 /optimize+ /main:CluedRunnerSlots "/reference:$($fw)System.dll" "/reference:$($fw)System.Core.dll" "/reference:$($fw)System.ServiceProcess.dll" "/reference:$($fw)System.Web.Extensions.dll" ("/out:" + $exe) $sup $job | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'RUNNER_SLOT_SUPERVISOR_COMPILE_FAILED' }
+  } finally { Pop-Location }
+  $script:receipt['runnerSlotSupervisorSha256'] = Sha256File $exe
+  $script:receipt['runnerSlotSupervisorSourceSha256'] = Sha256Text ('RunnerSlotSupervisor.cs ' + (Sha256File $sup) + "`nCompanionJobHost.cs " + (Sha256File $job) + "`n")
+  # The slots root: SYSTEM and Administrators only (each job root under it gets its own ACL from the supervisor); kept across reinstalls.
+  $slots = 'C:\clued-ci\slots'
+  if (-not (Test-Path -LiteralPath $slots)) { New-DirectoryWithAcl $slots 'O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' }
+  $bin = '"' + $exe + '" "' + $Root + '"'
+  $null = Invoke-Sc 'RUNNER_SLOT_SERVICE_CREATE_FAILED' @('create', $RunnerSlotsName, 'binPath=', $bin.Replace('"', '\"'), 'start=',
+    $(if ($CarriedCiPlan) { 'demand' } else { 'auto' }), 'type=', 'own')
+  Assert-ServiceBinary $RunnerSlotsName $bin
+  $null = Invoke-Sc 'RUNNER_SLOT_SERVICE_PRIVS_FAILED' @('privs', $RunnerSlotsName, ($RunnerSlotsPrivileges -join '/'))
+  $null = Invoke-Sc 'RUNNER_SLOT_SERVICE_FAILURE_FAILED' @('failure', $RunnerSlotsName, 'reset=', '86400', 'actions=', 'restart/60000/restart/300000//300000')
+  $null = Invoke-Sc 'RUNNER_SLOT_SERVICE_FAILUREFLAG_FAILED' @('failureflag', $RunnerSlotsName, '1')
+  $null = Invoke-Sc 'RUNNER_SLOT_SERVICE_SDSET_FAILED' @('sdset', $RunnerSlotsName, $plan.services.broker.sddl)
+  $have = ConvertFrom-ScPrivs (Invoke-Sc 'SERVICE_QPRIVS_FAILED' @('qprivs', $RunnerSlotsName, '8192'))
+  if (($have -join '/') -cne ((@($RunnerSlotsPrivileges) | Sort-Object -CaseSensitive) -join '/')) { throw ('SERVICE_PRIVILEGES_READBACK_MISMATCH:' + $RunnerSlotsName) }
+  # The three deny-write entries for clued-runner (Windows\Temp, ProgramData, Users\Public); uninstall-resident.ps1 removes them.
+  $deny = (& $exe --deny-machine-writes add | Out-String)
+  if ($LASTEXITCODE -ne 0) { throw ('RUNNER_SLOT_DENY_WRITES_FAILED:' + $deny.Trim()) }
+  $script:receipt.runnerSlots = [ordered]@{ service = $RunnerSlotsName; binaryPath = $bin; slotsRoot = $slots; requiredPrivileges = $have
+    sddl = (Get-DaclPart (Invoke-Sc 'SERVICE_SDSHOW_FAILED' @('sdshow', $RunnerSlotsName))) }
+}
 # 7. The runner service must be byte-for-byte what it was (this install never touches it).
 Step 'runner-unchanged' { if ((Read-RunnerState).sddl -cne $r.sddl) { throw 'RUNNER_SDDL_CHANGED_DURING_INSTALL' } }
 $receipt.completedAt = [DateTimeOffset]::UtcNow.ToString('o')
@@ -1807,8 +1844,10 @@ if ($StartAfterInstall) {
     $null = Invoke-Sc 'BROKER_SERVICE_START_MODE_FAILED' @('config', $BrokerName, 'start=', 'auto')
     $null = Invoke-Sc 'RESIDENT_SERVICE_START_MODE_FAILED' @('config', $ServiceName, 'start=', 'delayed-auto')
     $null = Invoke-Sc 'UPGRADER_SERVICE_START_MODE_FAILED' @('config', $UpgraderName, 'start=', 'delayed-auto')
+    $null = Invoke-Sc 'RUNNER_SLOT_SERVICE_START_MODE_FAILED' @('config', $RunnerSlotsName, 'start=', 'auto')
   }
   $null = Invoke-Sc 'UPGRADER_SERVICE_START_FAILED' @('start', $UpgraderName)
+  $null = Invoke-Sc 'RUNNER_SLOT_SERVICE_START_FAILED' @('start', $RunnerSlotsName)
   $file = Join-Path $Root $plan.upgrader.tokenRecord; $until = [DateTime]::UtcNow.AddSeconds(30)
   while (-not (Test-Path -LiteralPath $file) -and [DateTime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 500 }
   $upgraderTokenPrivileges = @((Get-Content -LiteralPath $file -Raw | ConvertFrom-Json).privileges)
