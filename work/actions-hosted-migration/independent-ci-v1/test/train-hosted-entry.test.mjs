@@ -296,7 +296,8 @@ test('己′ ② 两拍同时起：只一拍动手；另一拍读到批被持有
   w.landing.mergeIntoBatchTmp = async input => { merges.push(input); return merge(input); };
   const second = await hostedTick(w, [], { strictLog: false });
   assert.deepEqual(second, { stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null });
-  assert.deepEqual(w.log.slice(before.log), ['role_probe', 'work_pending']);
+  // 任务 889bc340：有批在跑的拍多一次只读 batch_read（读批视图写进 facts.wait.batch），不写任何东西。
+  assert.deepEqual(w.log.slice(before.log), ['role_probe', 'work_pending', 'batch_read']);
   assert.deepEqual([w.effects.batches.length, merges.length, w.effects.staging.length], [before.batches, 0, 0]);
   assert.deepEqual(w.refs, before.refs);
   release();
@@ -1838,6 +1839,62 @@ test('E2 ② 队首上车门还在等：跳过本批，本拍组成 [B]', async 
   assert.deepEqual(w.effects.batches, [[42]]);
   assert.deepEqual(w.effects.returned, []);
   assert.ok(w.queued.some(m => m.pr === 41), 'A 仍在队里');
+});
+
+// 任务 30cd4cbe：组批窗口不被没过门的成员占满。修前红：先截前 max 个再逐个过门，没过门的占着名额，窗口之外的绿成员看不到。
+const manyMembers = (from, n) => Object.freeze(Array.from({ length: n }, (_, i) => Object.freeze({ pr: from + i, headSha: sha('head ' + (from + i)),
+  claimId: `0000000${i + 1}-2222-4333-8444-555555555555`, fence: 3, epoch: 1 })));
+const gateOf = (w, members, red, pending = []) => {
+  for (const m of members) w.boarding.get(m.headSha).runs = [boardingRun(red.includes(m.pr) ? { gitleaks: 'failure' } : pending.includes(m.pr) ? { gitleaks: 'pending' } : {})];
+};
+
+test('30cd4cbe ① 窗口占满：前 5 个没过门（3 红 2 等），后 2 个过门，组成 [56, 57]，前 5 个留队', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const members = manyMembers(51, 7);
+  const w = world({ app: EXECUTOR, members });
+  gateOf(w, members, [51, 52, 53], [54, 55]);
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.batches, [[56, 57]]);
+  assert.deepEqual(w.effects.returned, []);
+  for (const pr of [51, 52, 53, 54, 55]) assert.ok(w.queued.some(m => m.pr === pr), `${pr} 仍在队里`);
+});
+
+test('30cd4cbe ② 部分占位：6 个成员前 3 个没过门，后 3 个过门，组成 [54, 55, 56]', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const members = manyMembers(51, 6);
+  const w = world({ app: EXECUTOR, members });
+  gateOf(w, members, [51, 52], [53]);
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.batches, [[54, 55, 56]]);
+  assert.deepEqual(w.effects.returned, []);
+});
+
+test('30cd4cbe ③ 窗口之外：后 6 个都过门，只收名次最靠前的 5 个', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const members = manyMembers(51, 8);
+  const w = world({ app: EXECUTOR, members });
+  gateOf(w, members, [51, 52]);
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.batches, [[53, 54, 55, 56, 57]]);
+});
+
+test('30cd4cbe ④ 对照：队首过门时批头仍是队首，只收前 5 个', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const members = manyMembers(51, 7);
+  const w = world({ app: EXECUTOR, members });
+  gateOf(w, members, []);
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.batches, [[51, 52, 53, 54, 55]]);
+});
+
+test('30cd4cbe ⑤ 队中有一个红：跳过它，收满 5 个 [51, 52, 54, 55, 56]', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const members = manyMembers(51, 7);
+  const w = world({ app: EXECUTOR, members });
+  gateOf(w, members, [53]);
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.batches, [[51, 52, 54, 55, 56]]);
+  assert.ok(w.queued.some(m => m.pr === 53), '53 仍在队里');
 });
 
 // 队首名次（任务 92483ad3，PLAN-train-head-rank-stall-20261203 §3.4、§4.4）：替身的 batch_reserve 与服务端

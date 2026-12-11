@@ -398,7 +398,7 @@ export async function hostedTrainTick({ transport: given, github, landing, job, 
 // carries the seal, so K/ parks before it forms anything (TRAIN_SOURCE_UNREADABLE with landing.route park and landing.missing exactly
 // main_ruleset_unidentified: train-landing.mjs#landingRoute). The train waits for the final rules; any other park (the final rules
 // lacking something) and a TRAIN_SOURCE_UNREADABLE without these landing facts stay failures.
-const HOSTED_TICK_WORKING = Object.freeze(['NO_FRONT', 'TRAIN_FRONT_BATCH_RUNNING', 'OPEN_FRONT_BATCH']);
+const HOSTED_TICK_WORKING = Object.freeze(['NO_FRONT', 'TRAIN_FRONT_BATCH_RUNNING', 'TRAIN_QUEUE_WAITING', 'OPEN_FRONT_BATCH']);
 const HOSTED_LANDING_WAITING = Object.freeze(['TRAIN_LANDING_CHECKS_PENDING', 'RESIDENT_BASE_MOVED']);
 // 待命：脚手架规则集下 park 且恰缺 main_ruleset_unidentified（PLAN-train-not-configured-20261201 §2.2）。
 export const hostedStandby = result => result?.stage10 === 'TRAIN_SOURCE_UNREADABLE' && result?.facts?.landing?.route === 'park'
@@ -558,16 +558,18 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
   }
 }
 
-// 任务 889bc340（PLAN-cebb0699 方案 B）：每一步之后追加一行 {step, action, reason, wouldDo, batch, members}（外加 stage10、stage8、held）到
+// 任务 889bc340（PLAN-cebb0699 方案 B）：每一步之后追加一行 {step, action, reason, wait, batch, members}（外加 stage10、stage8、held）到
 // GITHUB_STEP_SUMMARY，“拍成功但没组批”能从摘要直接读到原因；同一行 JSON 也攒进 lines，拍末由 beatNotice 合成一条 notice。
 // 辅助：没设变量不写文件，写失败只跳过，不改拍的结论。
 function beatSummary(env, step, entry, result, lines) {
   try {
     const front = result.facts?.openFrontBatch;
-    const members = front ? (Array.isArray(front.members) ? front.members.map(m => m?.pr) : [front.pr]) : [];
+    const wait = result.facts?.wait ?? null;
+    const members = front ? (Array.isArray(front.members) ? front.members.map(m => m?.pr) : [front.pr]) : (wait?.batch?.members ?? []);
     const held = Array.isArray(result.facts?.held) ? result.facts.held : [];
-    const line = JSON.stringify({ step: step + 1, action: entry.actions, reason: entry.reason, wouldDo: result.facts?.wouldDo ?? null,
-      batch: front?.batchId ?? front?.testSha ?? null, members, stage10: entry.stage10, stage8: entry.stage8, ...(held.length ? { held } : {}) });
+    const line = JSON.stringify({ step: step + 1, action: entry.actions, reason: entry.reason,
+      wait: wait ? { code: wait.code, prs: wait.prs ?? [], red: wait.red ?? [] } : null,
+      batch: front?.batchId ?? front?.testSha ?? wait?.batch?.batchId ?? null, members, stage10: entry.stage10, stage8: entry.stage8, ...(held.length ? { held } : {}) });
     lines.push(line);
     const file = env?.GITHUB_STEP_SUMMARY;
     if (typeof file === 'string' && file) fs.appendFileSync(file, `- ${line}

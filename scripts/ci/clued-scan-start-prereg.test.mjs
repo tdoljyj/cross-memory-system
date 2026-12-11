@@ -78,6 +78,28 @@ function stripRegisteredG4AutomationSuccessor(profileBefore, rolesBefore) {
   profileBefore.workflows[file].accepted_sources = profileBefore.workflows[file].accepted_sources.filter(x => x.workflow_blob !== blob);
   delete rolesBefore.workflows[file].sources[blob];
 }
+function stripRegisteredG4NodeSuccessor(profileBefore, rolesBefore) {
+  const file = '.github/workflows/clued-g4-database.yml';
+  const blob = '0d6d85aee624a113074f1cc37e1af12ba6f22361';
+  assert.equal(profileBefore.workflows[file].accepted_sources.filter(x => x.workflow_blob === blob).length, 1);
+  const result = registeredWorkflowSource(profileBefore, file, blob);
+  assert.equal(result.passed, true, result.reason);
+  const text = result.profile.source_yaml, definition = parseYaml(text);
+  assert.equal(workflowBlob(text), blob);
+  assert.equal(sha256Hex(text), '90a90a8276bb5d5158ca810d369be4848768342a02a768503d1189f0b69049cc');
+  const roles = rolesForSource(rolesBefore, file, blob);
+  const expected = [
+    ['database-gate-trusted-self-hosted', '5093d1849e78f5689693f3f2adc5d533abe7cea4a879633c1674049d00d2dc81'],
+    ['database-gate-untrusted-hosted', '503ed6a669e30378ac53df1f9342cafdde945573f30dc7e689260a2ed6d1bfe9'],
+  ];
+  assert.deepEqual(roles, expected.map(([job_id, definition_sha256]) => ({ job_id, definition_sha256 })));
+  for (const role of roles) assert.equal(roleDefinitionDigest(definition.jobs[role.job_id]), role.definition_sha256);
+  assert.deepEqual(compileRegisteredWorkflow(text, {
+    primary_ids: result.profile.primary_ids, parseYaml, accepted_roles: roles,
+  }), result.profile);
+  profileBefore.workflows[file].accepted_sources = profileBefore.workflows[file].accepted_sources.filter(x => x.workflow_blob !== blob);
+  delete rolesBefore.workflows[file].sources[blob];
+}
 function stripRegisteredG4Successor(profileBefore, rolesBefore) {
   const file = '.github/workflows/clued-g4-database.yml';
   const blob = 'd7876890a4df616fddae675c4d66737a70eb7045';
@@ -214,6 +236,7 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
   // Authenticate its full Source and unchanged roles before projecting history.
   // Verify the later automation route's exact bytes and both complete roles,
   // then remove only that addition from this older historical projection.
+  stripRegisteredG4NodeSuccessor(profileBefore, rolesBefore);
   stripRegisteredG4AutomationSuccessor(profileBefore, rolesBefore);
   stripRegisteredG4Successor(profileBefore, rolesBefore);
   assert.equal(roleDefinitionDigest(profileBefore), 'ee9f3a94a83bb9dbfa0b02c5c7d2c9daaa7c48019bf98302a9f48877c7130c87');

@@ -151,6 +151,8 @@ export async function runTrain(ports) {
 
 // The kinds of pending work one tick may walk (activate, compose, stage, reconcile, adopt): T2's step cap per tick.
 const MAINTENANCE_STEPS_MAX = 5;
+// 组批一拍最多按名次过门的成员数（任务 30cd4cbe；与 held 前 N 项同取 20，长队列不放大本拍读量）。
+const BOARDING_SCAN_LIMIT = 20;
 
 async function runSharedLandingMaintenance({ job, github, landing, trainLanding, trainV2: native, clock = Date.now, assertLive = () => {} }, fx, startedAt) {
   const facts = (onDuty, decision, actions = NO_ACTIONS) => ({ facts: trainFacts({ mode: job.mode, at: isoOf(startedAt),
@@ -259,6 +261,8 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
   const scope = train?.scope;
   let onDuty = false, mainSha = null, rules = null, route = null, appScans = null, openFrontBatch = null;
   let holderPackage, fleetNodes = null, nodesDropped = 0, sourceStop = null, held = [];
+  // 任务 889bc340：这一拍在等什么（facts.wait），与 held 一样在 validate 之前写入。lastActive、activeIds：本拍最后一次读到的待办里的批。
+  let wait = null, lastActive = false, activeIds = [], lastView = null;
   const facts = (decision, recheck = true) => {
     const out = {
       facts: validateTrainFacts({ ...trainFacts({ mode: job.mode, at: isoOf(startedAt), onDuty, holders: [],
@@ -266,6 +270,7 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
         nodes: fleetNodes, holderPackage, nodesDropped,
         ...(job.mode !== 'shadow' ? { decision } : {}) }),
         ...(held.length ? { held } : {}),
+        ...(wait ? { wait } : {}),
         sharedWork: sharedTrainSchedule(clock(), recheck) }),
       sideEffects: fx.n,
     };
@@ -290,7 +295,27 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
     return reply?.result ?? reply;
   };
   const idle = () => facts('NO_FRONT', false);
-  const waiting = () => facts('TRAIN_FRONT_BATCH_RUNNING');
+  // 等待的原因（TRAIN_WAIT_CODES）；有批在跑（最后读到的待办里 active_batch 为真，或原因就是 ACTIVE_BATCH）报 TRAIN_FRONT_BATCH_RUNNING，
+  // 否则报 TRAIN_QUEUE_WAITING。批视图只是显示：读不到就不填，不改这一拍的结论。
+  const batchWait = async view => {
+    try {
+      let v = view ?? (lastView && activeIds.includes(lastView.batchId) ? lastView : null);
+      if (!v && activeIds[0]) v = await command('batch_read', { batchId: activeIds[0] });
+      if (!(typeof v?.batchId === 'string' && v.batchId && Array.isArray(v.members))) return null;
+      return { batchId: v.batchId, members: v.members.map(m => m?.pr).filter(n => Number.isSafeInteger(n) && n > 0).slice(0, 10) };
+    } catch { return null; }
+  };
+  // 返修 2（889bc340）：退回原因只认固定码格式（与 train-facts.mjs#validWait 的 CODE），自由文本不进 wait。
+  const WAIT_REASON_CODE = /^[A-Z][A-Z0-9_]{1,79}$/;
+  const waiting = async (code, { prs, red, view, notReady, reason } = {}) => {
+    const running = lastActive || code === 'ACTIVE_BATCH';
+    wait = { code, ...(prs ? { prs: prs.slice(0, 10), ...(red ? { red: red.filter(n => prs.slice(0, 10).includes(n)) } : {}) } : {}),
+      // 返修 1（889bc340）：成员被上车门跳过、后面还有未就绪成员时，notReady 带那个未就绪 PR 的号（正整数）。
+      ...(Number.isSafeInteger(notReady) && notReady > 0 ? { notReady } : {}),
+      ...(typeof reason === 'string' && WAIT_REASON_CODE.test(reason) ? { reason } : {}),
+      batch: code === 'ACTIVE_BATCH' ? await batchWait(view) : null };
+    return facts(running ? 'TRAIN_FRONT_BATCH_RUNNING' : 'TRAIN_QUEUE_WAITING');
+  };
   const pendingWork = async () => {
     const pending = await command('work_pending');
     if (pending?.status !== 'ok' || !Array.isArray(pending.work) || pending.work.length > 32
@@ -299,6 +324,8 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       || !Number.isSafeInteger(pending.batch_max) || pending.batch_max < 1 || pending.batch_max > BATCH_MAX_LIMIT
       || typeof pending.policy_version !== 'string' || !pending.policy_version)
       fail('TRAIN_SOURCE_UNREADABLE');
+    lastActive = pending.active_batch;
+    activeIds = Array.isArray(pending.active_batch_ids) ? pending.active_batch_ids.filter(id => typeof id === 'string') : [];
     held = Array.isArray(pending.held) ? pending.held.slice(0, 20).filter(h => Number.isSafeInteger(h?.pr))
       .map(h => ({ pr: h.pr, headSha: h.headSha ?? null, hardDeadlineAt: h.hardDeadlineAt ?? null })) : [];
     if (Object.hasOwn(pending, 'holder_package')) {
@@ -328,7 +355,7 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
     route = await (train.readRoute ?? readLandingRoute)({ github, appId: executorAppId, rules: read.rules });
     if (route?.route !== 'push') return facts('TRAIN_SOURCE_UNREADABLE');
     if (!pending.active_batch && pending.work.length === 0 && pending.queue.length === 0)
-      return pending.more_work === true ? waiting() : idle();
+      return pending.more_work === true ? await waiting('MORE_WORK') : idle();
     mainSha = (await github.readBranchHead('main')).sha;
     if (!SHA.test(mainSha ?? '')) { mainSha = null; return facts('TRAIN_SOURCE_UNREADABLE'); }
     // S6：给队列前 10 项续租（在批成员在下面取到批之后续）。
@@ -349,7 +376,7 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
     const batchKey = (baseSha, members, batch, round = batch?.round) => trainBatchKey({ ...scope, baseSha, members,
       sourceSha256: sourceOf(batch), policyVersion, round });
     const reconcile = pending.work.find(item => item.reconcile === true && item.action !== 'batch_acquire');
-    if (reconcile && typeof train.resumeHead === 'function') { fx.n++; await train.resumeHead(reconcile); return waiting(); }
+    if (reconcile && typeof train.resumeHead === 'function') { fx.n++; await train.resumeHead(reconcile); return await waiting('HEAD_RESUME'); }
     const dueBatches = pending.work.filter(item => item.action === 'batch_acquire');
     const receiveMax = trainLanding.batchChain === true ? BATCH_MAX_LIMIT : 1;
     const seenBatches = new Set();
@@ -360,6 +387,7 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       seenBatches.add(dueBatch.batchId);
       const batch = await command('batch_acquire', { batchId: dueBatch.batchId });
       if (!(batch?.batchId === dueBatch.batchId && batch?.generation > 0)) continue;
+      lastView = batch;
       if (typeof train.keepMember === 'function') for (const member of sharedTrainMembers(batch.members) ?? []) await train.keepMember(member);
       await processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command,
         policyVersion: pending.policy_version, clock, live, fx, ready: batch => {
@@ -370,7 +398,7 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
         } });
       if (openFrontBatch) return facts('OPEN_FRONT_BATCH');
       const refreshed = await pendingWork();
-      if (refreshed.policy_version !== policyVersion) return waiting();
+      if (refreshed.policy_version !== policyVersion) return await waiting('POLICY_CHANGED');
       // 项 A（PLAN-train-f-leftovers-20261203）：循环后按最后一次读到的待办走，不再凡有进展就收手。前批在这一步结清（落地收尾、
       // 作废、踢出）时 active_batch 已为假，同一次调用接着组下一批；批仍未结（发起重跑、重跑读不到、推暂存前 main 已动）时
       // active_batch 仍为真，照旧等待。
@@ -380,37 +408,48 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
     const firstQueue = pending.work.find(item => item.action === 'merge_queue_join');
     if (firstQueue) {
       await evaluateSharedQueue({ item: firstQueue, job, github, admission, train, command, live, clock });
-      if (pending.active_batch) return waiting();
+      if (pending.active_batch) return await waiting('ACTIVE_BATCH');
       pending = await pendingWork();
-      if (pending.policy_version !== policyVersion) return waiting();
+      if (pending.policy_version !== policyVersion) return await waiting('POLICY_CHANGED');
     }
-    if (holderPackage?.drainNewBatch === true) return waiting();
+    if (holderPackage?.drainNewBatch === true) return await waiting('DRAIN');
     // 叠批块 1（PLAN-train-overlap-batch-20261203 §3，乙′）：有批在跑也核队里的成员，只是不组批。这是提前量，不是放行判定：
     // 出错只能不做，不让这一拍变红（批照常由上面的循环推进）。
     if (pending.active_batch && pending.queue.length)
       await checkQueueBehindBatch({ pending, command, job, github, train, mainSha, fx }).catch(() => {});
     if (pending.active_batch || !pending.queue.length)
-      return pending.active_batch || pending.work.length || pending.more_work === true ? waiting() : idle();
+      return pending.active_batch ? await waiting('ACTIVE_BATCH') : pending.work.length || pending.more_work === true ? await waiting('MORE_WORK') : idle();
     if (typeof train.stageBatch !== 'function' || typeof train.inspectBatch !== 'function') return facts('TRAIN_SOURCE_UNREADABLE');
     const ordered = [...pending.queue].sort((a, b) => a.position - b.position || a.sequence - b.sequence);
     if (ordered[0]?.position !== 1 || !ordered.every(row => Number.isSafeInteger(row.position) && row.position > 0
-      && Number.isSafeInteger(row.sequence) && row.sequence >= 0)) return waiting();
+      && Number.isSafeInteger(row.sequence) && row.sequence >= 0)) return await waiting('POSITION_GAP');
     const ready = [];
+    // 任务 889bc340：被上车门跳过的成员（red：其中门已终结红的）与停在“未就绪”的成员，ready 为空时据此报等待原因。
+    const skipped = [], skippedRed = [];
+    let notReady = null;
     // 叠批块 2（PLAN-train-overlap-batch-20261203 §3，丙）：本批已收成员改的受保护文件。
     const takenProtected = new Set();
-    for (const row of ordered.slice(0, max)) {
+    // 任务 30cd4cbe：不先截前 max 个再过门——没过门的成员（门红、门在等）不收，却会占掉窗口名额，窗口之外已过门的成员就看不到。
+    // 改为按名次逐个过门，收满 max 个或扫满 BOARDING_SCAN_LIMIT 个即停；没过门的留在原位、跳过本批（修订 13）。
+    let scanned = 0;
+    for (const row of ordered) {
+      if (ready.length >= max || scanned >= BOARDING_SCAN_LIMIT) break;
+      scanned++;
       const [member] = sharedTrainMembers([row]) ?? [];
       if (!member || ready.some(m => m.pr === member.pr || m.headSha === member.headSha)) break;
       if (row.solo === true && ready.length) break;
       const observation = await observeSharedMember({ member, job, github, train, baseSha: mainSha, boarding: true });
       // E2 (PLAN-pr-to-merge-latency-20261202 §2): a member still waiting at the gate, or judged red on it, stays in the queue and
       // is skipped this tick: not in this batch, never returned, the batch keeps forming behind it.
-      if (observation.boarding) continue;
+      if (observation.boarding) { skipped.push(member.pr); if (observation.red === true) skippedRed.push(member.pr); continue; }
       if (observation.reason) {
         if (typeof train.returnMember === 'function') { fx.n++; await train.returnMember({ member, baseSha: mainSha, reason: observation.reason }); }
-        return waiting();
+        // 返修 2（889bc340）：设计第 39 行要求带原因。observation.reason 的来源都是固定码
+        // （PR_NOT_OPEN_OR_CHANGED / FRONT_NEEDS_MAIN_MERGE / OWNER_REVIEW_REQUIRED，见 observeSharedMember 与 verifyMember；
+        // 托管上车门只回 lines 不回 reason），waiting() 只认固定码格式，其余不填。
+        return await waiting('QUEUE_RETURNED', { prs: [member.pr], reason: observation.reason });
       }
-      if (!observation.ready) break;
+      if (!observation.ready) { notReady = member.pr; break; }
       // 丙：受保护层成员不再一进批就截断。观察结果带受保护路径数组时（托管路线），与本批已收成员的受保护路径不相交就继续收；
       // 相交的留队、不退回（跳过它，后面的照收）。合成后的逐文件核对（processSharedBatch 的 protectedFilesChanged）照旧兜底。
       // 不带路径数组的（节点路线）照旧：受保护成员进批即截断。
@@ -420,17 +459,28 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       for (const file of protectedPaths ?? []) takenProtected.add(file);
       if (row.solo === true || observation.protectedLayer === true && protectedPaths === null) break;
     }
-    if (!ready.length || (await github.readBranchHead('main')).sha !== mainSha) return waiting();
+    if (!ready.length) {
+      // 返修 1（889bc340）：报码仍按被跳过的成员；后面还有未就绪成员时 notReady 带那个 PR 的号，
+      // 读的人不会以为队里只剩门红的成员。
+      if (skipped.length) return await waiting(skippedRed.length === skipped.length ? 'QUEUE_GATE_RED' : 'QUEUE_BOARDING',
+        { prs: skipped, red: skippedRed, notReady });
+      return await waiting('QUEUE_NOT_READY', notReady === null ? {} : { prs: [notReady] });
+    }
+    if ((await github.readBranchHead('main')).sha !== mainSha) return await waiting('MAIN_MOVED');
     const batch = await command('batch_reserve', { baseSha: mainSha, members: ready });
+    let code = 'ACTIVE_BATCH', view = null;
     if (batch?.batchId === batchKey(mainSha, ready, batch) && batch?.state === 'forming') {
+      view = batch;
       await processSharedBatch({ batch, batchKey, mainSha, train, github, job, landing, command, policyVersion: pending.policy_version,
         clock, live, fx });
     } else if (batch?.status === 'rejected' && batch.error_code !== 'ci_head_lease_held') {
       // 任务 92483ad3（PLAN-train-head-rank-stall-20261203 §3.2）：组批被拒不是“在等”，这一拍带原因判红（入口 hostedTickFailure）。
       // 有别的未结批（ci_head_lease_held）才是等待。名次规则改对之后（M/20261204010000）只剩竞态偶发，下一拍重读待办即自愈。
       fx.stall = `TRAIN_BATCH_RESERVE_REJECTED:${batch.error_code ?? batch.reason ?? 'unknown'}`;
+      code = 'RESERVE_REJECTED';
     }
-    return waiting();
+    if (!view && batch?.status === 'rejected' && typeof batch.batchId === 'string') activeIds = [batch.batchId];
+    return await waiting(code, { view });
   } catch (error) {
     // 每次写入都绑定稳定的 Native 对象。回复丢失后，下轮先签名读回。
     const out = facts('TRAIN_SOURCE_UNREADABLE');
@@ -574,7 +624,8 @@ async function observeSharedMember({ member, job, github, train, baseSha, boardi
     return { reason: 'PR_NOT_OPEN_OR_CHANGED' };
   if (boarding && typeof train.boardMember === 'function' && pull.state === 'open') {
     const gate = await train.boardMember({ member, pull });
-    if (gate?.ready !== true) return { ready: false, boarding: true, ...(gate?.reason ? { reason: gate.reason } : {}) };
+    if (gate?.ready !== true) return { ready: false, boarding: true, ...(gate?.reason ? { reason: gate.reason } : {}),
+      ...(Array.isArray(gate?.red) && gate.red.length ? { red: true } : {}) };
   }
   // 块 B′ ③：已在批里的成员（非上车）转回草稿或改了目标分支：这批里它落不了地，带原因作废（PR_NOT_OPEN_OR_CHANGED，成员留队；
   // 草稿在上车门被跳过）。修前它只得 ready:false，批永远停在 waiting_checks。读不全的形状仍按未就绪等下一拍。

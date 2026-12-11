@@ -45,7 +45,7 @@ import { acceptResourceOf, noticeOf, noticeReader, readAnswer, statusReader } fr
 import { migrationTreeDigest, previousContractCheck } from '../../work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs';
 import { checkLines, checksOf } from '../../work/independent-ci-resident-v1/rollout/fleet/release-admission.mjs';
 import { INTERFACES_LABEL } from '../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs';
-import { deliveryBound, deliverySubject, fleetDeliveryPreflight, readFailureDetail } from '../../work/independent-ci-resident-v1/rollout/fleet/delivery-preflight.mjs';
+import { deliveryBound, deliverySubject, fleetDeliveryPreflight, fleetRingwalk, pwshRingwalkJudge, readFailureDetail } from '../../work/independent-ci-resident-v1/rollout/fleet/delivery-preflight.mjs';
 import { verifyDeliveryTree } from '../../work/independent-ci-resident-v1/rollout/fleet/delivery-reader.mjs';
 import { deliveryWorkflowPacket, STAGED_PAYLOAD_MAX_LENGTH, STAGED_REQUEST_MAX_BYTES } from '../../work/independent-ci-resident-v1/rollout/fleet/delivery-workflow.mjs';
 import { sourceHashOf, validateAcceptance } from '../../work/independent-ci-resident-v1/rollout/fleet/install.mjs';
@@ -60,6 +60,12 @@ export const REQUEST_CONTRACT = "clued.independent-ci.fleet-node-acceptance-requ
 const DEFAULT_ORIGIN = "https://kooyumi.pixelgrav.com";
 const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 const HEX64 = /^[0-9a-f]{64}$/;
+// 25282558：逐环演算用候选提交里的判定代码；本作业检出的是工作流的 ref，不是 candidate.commit，故按提交从 git 取。
+const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
+const candidateFileReader = commit => async rel => {
+  if (!/^[0-9a-f]{40}$/.test(commit ?? '')) refuse('FLEET_DELIVERY_INPUT_REFUSED');
+  return execFileSync('git', ['show', `${commit}:work/independent-ci-resident-v1/${rel}`], { cwd: REPO_ROOT, maxBuffer: 64 << 20 });
+};
 const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const MAX_ASSET_BYTES = 1024 * 1024;
 const RUN_ID = /^[1-9][0-9]{0,19}$/;
@@ -358,7 +364,8 @@ async function deliveryInput(env, request, run, sumsBytes, fetchImpl, isPinned =
     acceptanceSha256: expected, acceptedAt: accepted.acceptedAt };
 }
 
-export async function qualifyDelivery(input, database, clock = Date.now, { interfaceEvidence, fetchImpl = fetch } = {}) {
+export async function qualifyDelivery(input, database, clock = Date.now, { interfaceEvidence, fetchImpl = fetch, readCandidateFile,
+  judge, note = () => {} } = {}) {
   const { delivery, ...door } = input;
   const { operation, candidate } = delivery;
   const read = () => database('project', candidate);
@@ -386,6 +393,17 @@ export async function qualifyDelivery(input, database, clock = Date.now, { inter
       throw new Error([`FLEET_DELIVERY_PREFLIGHT_REFUSED: ${reason}`, ...result.problems.map(problemLine)].join('\n'));
     }
     refuse('FLEET_DELIVERY_PREFLIGHT_REFUSED', reason);
+  }
+  // 25282558 出包前逐环演算（PLAN-ringwalk §1、§5）：预检放行的收件节点按名册行 facts 用候选的同一份判定逐节点演算，多项一次报全。
+  const ringwalk = await fleetRingwalk({ registry: last, recipients: result.nodes,
+    judge: judge ?? pwshRingwalkJudge({ readCandidateFile: readCandidateFile ?? candidateFileReader(candidate.commit) }) });
+  for (const { node, detail } of ringwalk.unjudged) note(`FLEET_RINGWALK_UNJUDGED ${node}: ${detail}（未演算，只能真跑）`);
+  for (const { id, notEvaluated = [] } of ringwalk.verdicts) {
+    const node = result.nodes.find(row => row.id === id)?.node ?? id;
+    for (const item of notEvaluated) note(`FLEET_RINGWALK_NOT_EVALUATED ${node}: ${item}（facts 不带，节点真跑时判）`);
+  }
+  if (ringwalk.status === 'REFUSED') {
+    throw new Error(['FLEET_DELIVERY_PREFLIGHT_REFUSED: FLEET_RINGWALK_REFUSED', ...ringwalk.problems.map(problemLine)].join('\n'));
   }
   const snapshotToken = last.snapshotToken;
   if (operation === 'open') return database('open', { ...door, delivery: { candidate, snapshotToken } });
@@ -637,7 +655,8 @@ export async function main(argv = process.argv.slice(2), env = process.env,
       const interfaceEvidence = input.delivery.operation === 'confirm'
         ? { migrationsSha256: migrationTreeDigest(input.delivery.candidate.commit) }
         : undefined;
-      const result = await qualifyDelivery(input, database, deps.clock, { interfaceEvidence, fetchImpl: deps.fetchImpl });
+      const result = await qualifyDelivery(input, database, deps.clock, { interfaceEvidence, fetchImpl: deps.fetchImpl,
+        readCandidateFile: deps.readCandidateFile, note: line => io.error(`::notice title=出包前逐环演算::${line}\n`) });
       if (input.delivery.operation === 'open') return main(['report'], env, { ...io, stdin: JSON.stringify(result) });
       io.write(deliveryWorkflowPacket({ operation: input.delivery.operation, candidate: input.delivery.candidate, result },
         input.delivery.transportKey, input.delivery.candidate.requestSha256) + '\n');
