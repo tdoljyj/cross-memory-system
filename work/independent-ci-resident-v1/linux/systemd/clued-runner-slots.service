@@ -1,0 +1,16 @@
+# Linux runner slots (cbe653ca step 4; PLAN-cbe653ca-jit-runner-20261211 §2.2 Linux, §2.3): the slots' shared state and the two
+# registry pull-through mirrors the jobs' rootless dockerd pulls through. Never enabled: clued-runner-slots --launch starts it (no
+# block) before each job, so a node whose slots are off runs none of it. Each job is a transient unit of its own (systemd-run,
+# made by --launch), not a unit here.
+[Unit]
+Description=Clued CI Linux runner slots: state and registry mirrors
+Wants=clued-ci-registry-mirror@docker.io.service clued-ci-registry-mirror@ghcr.io.service
+After=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=root
+Group=root
+ExecStart=/usr/bin/install -d -o root -g root -m 0755 /var/lib/clued-runner-slots /var/lib/clued-runner-slots/cache /var/lib/clued-runner-slots/cache/npm /var/lib/clued-runner-slots/cache/tool
+ExecStart=/usr/bin/install -d -o root -g root -m 0700 /var/lib/clued-runner-slots/credentials /var/lib/clued-runner-slots/mirror

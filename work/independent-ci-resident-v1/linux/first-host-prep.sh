@@ -87,6 +87,8 @@ if [ "$missing" = 1 ]; then
   done
 fi
 [ -x /usr/bin/python3.12 ] && [ -x /usr/bin/git ] && [ -x /usr/bin/docker ] || refuse EXECUTABLES_MISSING
+# the user-namespace tools of rootless docker for the Linux runner slots (cbe653ca step 4, framework I-3a; uidmap, slirp4netns .debs above)
+[ -x /usr/bin/newuidmap ] && [ -x /usr/bin/newgidmap ] && [ -x /usr/bin/slirp4netns ] || refuse ROOTLESS_EXECUTABLES_MISSING
 
 # 4. docker: systemd's manager answering first, then the containerd image store, then enabled and active
 #    On a cold boot of this distribution systemd may not answer yet (its bus not up), and every systemctl below would fail on that

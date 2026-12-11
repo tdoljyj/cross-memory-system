@@ -2412,7 +2412,8 @@ Case 'assets:role image from the shared store' {
 }
 
 # ---- the prerequisite manifest: the committed one pins what the drill VM proved (WSL MSI, rootfs, the 16 docker .debs and the five
-#      python3.12 .debs whose /usr/bin/python3.12 is the fleet's pin) and refuses the rest until
+#      python3.12 .debs whose /usr/bin/python3.12 is the fleet's pin, and the four user-namespace .debs of rootless docker for the Linux
+#      runner slots, cbe653ca step 4: uidmap, libsubid4, slirp4netns, libslirp0) and refuses the rest until
 #      the coordinator pins it (M6, M7)
 $committed = $js.DeserializeObject([IO.File]::ReadAllText((Join-Path (Split-Path -Parent $here) 'prereq-manifest.json')))
 $c = Test-PrereqManifest $committed
@@ -2420,7 +2421,7 @@ $unpinned = @($c | Where-Object { $_ -like 'PREREQ_NOT_PINNED:*' } | ForEach-Obj
 Yes ($c.Count -eq 0 -and @($committed['items'] | Where-Object { [string]$_['sha256'] -cnotmatch '^[0-9a-f]{64}$' -or -not ($_['bytes'] -gt 0) -or [string]::IsNullOrEmpty([string]$_['url']) }).Count -eq 0) ('prereq:committed-pins-every-item ' + ($c -join ','))
 $wslItem = @($committed['items'] | Where-Object { $_['name'] -ceq 'wsl' })[0]
 Yes ($wslItem['sha256'] -ceq 'a3505a50f4cc585551d11d9de824ba4375448d7a68f2e71d3fb315fa986fc754' -and $wslItem['version'] -ceq '2.7.13.0' -and $wslItem['kind'] -ceq 'msi') 'prereq:wsl-msi-pinned'
-Yes (@($committed['debs']).Count -eq 21 -and @($committed['debs'] | Where-Object { [string]$_['sha256'] -cnotmatch '^[0-9a-f]{64}$' }).Count -eq 0 -and @($committed['debs'] | Where-Object { $_['package'] -ceq 'docker.io' }).Count -eq 1 -and @($committed['debs'] | Where-Object { [string]$_['package'] -cmatch '^(lib)?python3\.12' -and [string]$_['version'] -ceq '3.12.3-1ubuntu0.17' }).Count -eq 5) 'prereq:21-debs-pinned'
+Yes (@($committed['debs']).Count -eq 25 -and @($committed['debs'] | Where-Object { [string]$_['sha256'] -cnotmatch '^[0-9a-f]{64}$' }).Count -eq 0 -and @($committed['debs'] | Where-Object { $_['package'] -ceq 'docker.io' }).Count -eq 1 -and @($committed['debs'] | Where-Object { [string]$_['package'] -cmatch '^(lib)?python3\.12' -and [string]$_['version'] -ceq '3.12.3-1ubuntu0.17' }).Count -eq 5) 'prereq:25-debs-pinned'
 Yes ($null -eq (Get-Key $committed 'aptPins')) 'prereq:no-apt-resolution'
 # 4d2db214: PowerShell 7's MSI is one more pinned item, installed in the host preparation's one UAC (first-install-host.ps1, tools step)
 $pwshItems = @($committed['items'] | Where-Object { $_['name'] -ceq 'pwsh' })

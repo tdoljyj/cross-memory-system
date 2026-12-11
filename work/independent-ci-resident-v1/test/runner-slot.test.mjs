@@ -22,8 +22,8 @@ import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { JIT_VARIABLE, LAUNCH_CONTRACT, backoffSeconds, decide, generationMoved, hookEnvironment, launchSpec, runSlot, runnerEnvironment, slotLayout }
-  from '../src/runner-slot.mjs';
+import { JIT_VARIABLE, LAUNCH_CONTRACT, LINUX_SLOTS_ROOT, WSL_EXE, backoffSeconds, decide, generationMoved, hookEnvironment, launchSpec, linuxPorts,
+  linuxSlotLayout, runLinuxSlots, runSlot, runnerEnvironment, slotLayout } from '../src/runner-slot.mjs';
 import { sourceHashOf } from '../rollout/fleet/install.mjs';
 import { buildUniversal } from '../rollout/fleet/universal.mjs';
 import { upgradeNode } from '../rollout/fleet/upgrade.mjs';
@@ -131,6 +131,59 @@ test('runSlot: a carrier body that cannot be prepared leaves the old service run
     sleep: async () => {}, log: () => {},
   }, { slotsRoot: 'C:\\clued-ci\\slots' });
   assert.deepEqual(calls, ['body', 'body']);
+});
+
+// ---- the Linux slots (cbe653ca step 4): the same loop, the verbs of linux/bin/clued-runner-slots as root in CluedCI-Linux through wsl.exe
+const LINUX_SLOT = 'clued-ci-company-linux-01';
+const LINUX_SERVICE = `actions.runner.tdoljyj-cross-memory-system.${LINUX_SLOT}.service`;
+const LINUX_HOOKS = ['ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/clued-runner-hook/clued-runner-job-started.sh', 'CLUED_RUNNER_HOOK_ENFORCE=1'];
+
+test('Linux slot: the JIT config goes to wsl.exe on stdin, never in its arguments; the paths are inside the distribution', async () => {
+  const seen = [];
+  let state = { ok: true, slot: LINUX_SLOT, service: LINUX_SERVICE, state: 'running', startType: 'auto', busy: false, disabledBySupervisor: false, environment: LINUX_HOOKS };
+  const replies = [refused('RUNNER_ONLINE'), issued('c2VjcmV0LWppdA=='), refused('SLOT_DISABLED')];
+  let turn = 0;
+  const exec = async (exe, args, input) => {
+    seen.push({ exe, args, input });
+    if (exe.endsWith('SwapBroker.exe')) return replies[turn++];
+    const verbName = args[8];
+    if (verbName === '--old-service') return state;
+    if (verbName === '--prepare-body') return { ok: true, body: `${LINUX_SLOTS_ROOT}/runner-bin/${'c'.repeat(64)}` };
+    if (verbName === '--old-service-disable') { state = { ...state, state: 'stopped', startType: 'disabled', disabledBySupervisor: true }; return { ok: true }; }
+    if (verbName === '--old-service-restore') { state = { ...state, state: 'running', startType: 'auto', disabledBySupervisor: false }; return { ok: true }; }
+    if (verbName === '--launch') return { ok: true, treeZero: true, rootRemoved: true, profileRemoved: true, exitCode: 0 };
+    throw new Error(`unexpected ${args.join(' ')}`);
+  };
+  const ports = linuxPorts({ root: 'C:\r', slot: LINUX_SLOT, exec, stopped: () => turn >= replies.length, sleep: async () => {}, log: () => {} });
+  await runSlot(ports, { slotsRoot: LINUX_SLOTS_ROOT, layout: linuxSlotLayout });
+  const wsl = seen.filter(s => s.exe === WSL_EXE);
+  for (const s of wsl) assert.deepEqual(s.args.slice(0, 8), ['--distribution', 'CluedCI-Linux', '--user', 'root', '--exec', '/usr/bin/python3.12', '-I',
+    '/opt/clued-independent-ci/resident-v1/bin/clued-runner-slots']);
+  assert.deepEqual(wsl.map(s => s.args[8]), ['--old-service', '--prepare-body', '--old-service-disable', '--old-service', '--prepare-body', '--launch',
+    '--old-service', '--old-service-restore']);
+  for (const s of seen) assert.ok(!s.args.some(a => a.includes('c2VjcmV0LWppdA')), s.args.join(' '));
+  const launched = wsl.find(s => s.args[8] === '--launch').input;
+  assert.equal(launched.environment[JIT_VARIABLE], 'c2VjcmV0LWppdA==');
+  assert.equal(launched.environment.TEMP, `${LINUX_SLOTS_ROOT}/${LINUX_SLOT}/1/_work/_tmp`);
+  assert.equal(launched.environment.npm_config_cache, `${LINUX_SLOTS_ROOT}/${LINUX_SLOT}/1/_work/_npm-cache`);
+  assert.equal(launched.environment.RUNNER_TOOL_CACHE, `${LINUX_SLOTS_ROOT}/cache/tool`);
+  assert.equal(launched.environment.ACTIONS_RUNNER_HOOK_JOB_STARTED, '/opt/clued-runner-hook/clued-runner-job-started.sh');
+  // the JIT request is SwapBroker's, for this slot
+  assert.deepEqual(seen.filter(s => s.exe.endsWith('SwapBroker.exe')).map(s => s.input.slot), [LINUX_SLOT, LINUX_SLOT, LINUX_SLOT]);
+  assert.throws(() => linuxPorts({ root: 'C:\r', slot: 'clued-ci-company-win-01', exec }), /RUNNER_SLOT_NO_SLOT/);
+});
+
+test('Linux slots: found by the tool --slots; no wsl.exe or no slot: nothing runs', async () => {
+  const none = await runLinuxSlots({ root: 'C:\r', exec: async () => { throw Object.assign(new Error('x'), { cause: { code: 'ENOENT' } }); }, sleep: async () => {}, log: () => {} });
+  assert.deepEqual(none, []);
+  const asked = [];
+  const empty = await runLinuxSlots({ root: 'C:\r', exec: async (exe, args) => { asked.push(args[8]); return { ok: true, slots: [] }; }, sleep: async () => {}, log: () => {} });
+  assert.deepEqual([empty, asked], [[], ['--slots']]);
+  // unanswered once (the distribution not up yet): asked again after the back-off; a Windows slot name is never a Linux slot
+  let n = 0;
+  const found = await runLinuxSlots({ root: 'C:\r', stopped: () => n > 1, sleep: async () => {}, log: () => {},
+    exec: async () => { n += 1; if (n === 1) throw Object.assign(new Error('no answer'), { code: 'RUNNER_SLOT_VERB_UNANSWERED' }); return { ok: true, slots: [LINUX_SLOT, 'clued-ci-company-win-01'] }; } });
+  assert.deepEqual(found, [LINUX_SLOT]);
 });
 
 // ---- the supervisor's own code, compiled ----
