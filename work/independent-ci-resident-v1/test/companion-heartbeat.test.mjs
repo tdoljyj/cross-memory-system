@@ -906,3 +906,67 @@ test('node_binding_id and via_link are read tolerantly; heartbeat_connection_onl
   const sent = await ok.hb.step();
   assert.deepEqual([sent.sent, sent.nodeBindingId, sent.viaLink, ok.hb.nodeBindingId, ok.hb.viaLink], [true, NODE.toLowerCase(), true, NODE.toLowerCase(), true]);
 });
+
+// 重装弹 UAC 前的告警（任务 01c80946；D:/w/tmp/PLAN-01c80946-uac-owner-notice-20261211.md 第三节）：节点只读状态快照里的
+// versions.fleetPull.reinstall.phase，在“等桌面、预检、等 UAC、被拒后等回来”时随心跳报 fleet-reinstall，其余阶段清掉。
+const REQUEST_SHA = 'd'.repeat(64);
+const fleetPullStatus = (phase, o = {}) => status({ versions: { windows: { ciSourceManifestSha256: SRC }, fleetPull: {
+  grantId: RECEIPT, targetVersion: '27.3.0', phase: 'NEEDS_REINSTALL', code: null,
+  reinstall: { repository: 'o/r', bootstrapAsset: 'fleet-node-27.3.0.bootstrap.ps1', archiveSha256: null, requestSha256: REQUEST_SHA, acceptanceSha256: null,
+    ...(phase ? { phase, code: null, at: NOW - 5_000 } : {}), ...o } } } });
+async function reinstallBeat(t) {
+  const { ReinstallNotice } = await import('../src/reinstall-notice.mjs');
+  const root = await tempRoot(t);
+  let now = NOW, current = fleetPullStatus('WAITING_FOR_OWNER_SESSION');
+  const sent = [];
+  const sources = [];
+  const hb = companionHeartbeat({ root, nodeName: 'node-b', ghExe: 'gh', repo: 'r/r', run: async () => ({ code: 0 }), store: { data: { notified: {} }, save: async () => {} },
+    clock: () => now, alertSources: sources, readJson: async () => HEARTBEAT_INSTALLATION });
+  hb.readToken = async () => TOKEN;
+  hb.readStatus = async () => { if (current instanceof Error) throw current; return { ...current, writtenAt: now }; };
+  hb.serviceRunning = async () => true;
+  hb.readDeliveryEvidence = async () => null;
+  hb.transport = async ({ payload }) => { sent.push(payload); return { ok: true, autoHandovers: [], watchdogTickAt: now, watchdogStale: false }; };
+  // companion-main.mjs 的接线：写者读同一份快照，active() 做心跳的告警源。
+  const notice = new ReinstallNotice({ readStatus: () => hb.readStatus(), clock: () => now });
+  sources.push(() => notice.active());
+  return { sent, set: s => { current = s; }, beat: async () => { now += NODE_HEARTBEAT_EVERY_MS; await notice.step(); await hb.step(); return sent.at(-1); } };
+}
+const reinstallAlerts = p => (p.alerts ?? []).filter(a => a.kind === 'fleet-reinstall');
+
+test('重装等桌面：心跳带 fleet-reinstall 告警，写明哪一步、UAC、目标版本；key 按请求，阶段推进 key 不变', async t => {
+  const f = await reinstallBeat(t);
+  const first = reinstallAlerts(await f.beat());
+  assert.equal(first.length, 1, JSON.stringify(first));
+  assert.equal(first[0].key, `fleet-reinstall:${REQUEST_SHA}`);
+  assert.ok(first[0].text.includes('UAC') && first[0].text.includes('27.3.0'), first[0].text);
+  for (const phase of ['PREFLIGHT', 'RETRY_PREFLIGHT', 'PENDING_UAC', 'WAITING_FOR_OWNER_RETURN']) {
+    f.set(fleetPullStatus(phase));
+    const alerts = reinstallAlerts(await f.beat());
+    assert.deepEqual(alerts.map(a => a.key), [first[0].key], phase);
+  }
+  f.set(fleetPullStatus('PENDING_UAC'));
+  assert.notEqual(reinstallAlerts(await f.beat())[0].text, first[0].text, '文字随步骤变');
+});
+
+test('重装进入 INSTALLING、VERIFYING、COMPLETE、FAILED 或 fleetPull 消失：告警清掉', async t => {
+  const f = await reinstallBeat(t);
+  for (const phase of ['INSTALLING', 'VERIFYING', 'COMPLETE', 'FAILED', 'DOWNLOADING']) {
+    f.set(fleetPullStatus('PENDING_UAC'));
+    assert.equal(reinstallAlerts(await f.beat()).length, 1);
+    f.set(fleetPullStatus(phase));
+    assert.equal(reinstallAlerts(await f.beat()).length, 0, phase);
+  }
+  f.set(fleetPullStatus('PENDING_UAC'));
+  assert.equal(reinstallAlerts(await f.beat()).length, 1);
+  f.set(status());
+  assert.equal(reinstallAlerts(await f.beat()).length, 0, 'fleetPull 消失');
+});
+
+test('读状态抛错：心跳照发，不带 fleet-reinstall', async t => {
+  const f = await reinstallBeat(t);
+  f.set(new Error('unreadable'));
+  const p = await f.beat();
+  assert.ok(p, '心跳照发');
+  assert.equal(reinstallAlerts(p).length, 0);
+});
