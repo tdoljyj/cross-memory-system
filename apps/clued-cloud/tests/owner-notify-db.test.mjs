@@ -173,7 +173,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
 
     await t.test('1. 每个动作都带三句话；提醒五件事齐全；时间写北京时间', async () => {
       const rows = await actions();
-      assert.equal(rows.length, 13, 'the thirteen registered actions');
+      assert.equal(rows.length, 14, 'the fourteen registered actions');
       for (const row of rows) {
         for (const key of ['owner_why', 'if_approved', 'if_ignored']) {
           assert.ok(typeof row[key] === 'string' && row[key].length >= 1 && row[key].length <= 200, `${row.action} ${key}`);
