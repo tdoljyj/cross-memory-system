@@ -122,7 +122,7 @@ jobs:
       # starts empty, so the Actions cache keyed by the lockfile fills it; a node keeps its own persistent store, never restored over.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 24.19.0
+          node-version: 24.21.0
           cache: ${{ !startsWith(needs.place.outputs.linux, '[') && 'npm' || '' }}
           cache-dependency-path: candidate/apps/clued-cloud/package-lock.json
       - name: Resolve push baseline before loading trusted commands
@@ -294,7 +294,7 @@ jobs:
       # starts empty, so the Actions cache keyed by the lockfile fills it; a node keeps its own persistent store, never restored over.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 24.19.0
+          node-version: 24.21.0
           cache: ${{ !startsWith(needs.place.outputs.linux, '[') && 'npm' || '' }}
           cache-dependency-path: candidate/apps/clued-cloud/package-lock.json
       - name: Resolve push baseline before loading trusted commands
@@ -437,7 +437,7 @@ jobs:
       # starts empty, so the Actions cache keyed by the lockfile fills it; a node keeps its own persistent store, never restored over.
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 24.19.0
+          node-version: 24.21.0
           cache: ${{ !startsWith(needs.place.outputs.linux, '[') && 'npm' || '' }}
           cache-dependency-path: candidate/apps/clued-cloud/package-lock.json
       - name: Resolve push baseline before loading trusted commands
