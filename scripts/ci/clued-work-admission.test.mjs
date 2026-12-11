@@ -6062,3 +6062,33 @@ test("5283e7a9 full scan: every workflow on this tree judged as changed-but-equa
   assert.deepEqual(result.gate.filter((finding) => finding.endsWith("_not_registered")),
     Object.keys(predecessors).map((file) => `workflow_gate:${file}:bootstrap_ordinary_Source_not_registered`));
 });
+
+// 9f140413: the IFE2E report-skip bytes (36d6741c8) are a registered Source whose only predecessor is the registered 312e1ef4.
+// Without a catalogue row for that exact pair a PR that makes the change is refused as bootstrap_ordinary_Source_not_registered.
+test("9f140413 IFE2E: the registered predecessor 312e1ef4 to the report-skip bytes 36d6741c8 passes the gate; every other transition stays refused", async () => {
+  const file = ".github/workflows/information-flow-e2e.yml", code = `workflow_gate:${file}:bootstrap_ordinary_Source_not_registered`;
+  const profiles = parseWorkflowProfiles(fs.readFileSync(path.join(ROOT, "scripts/ci/clued-gated-proof-profiles.json")));
+  const registered = (blob) => {
+    const picked = registeredWorkflowSource(profiles, file, blob);
+    assert.equal(picked.passed, true, blob);
+    return picked.profile.source_yaml;
+  };
+  // The candidate text comes from the registry, not from the repository file: this holds before and after the workflow itself changes.
+  const skipText = registered("36d6741c86cf7f1e1658a201d900ed747bf1af94");
+  assert.equal(workflowBlob(skipText), "36d6741c86cf7f1e1658a201d900ed747bf1af94");
+  const text = { generation3: registered("18c48c7e20cc3ff6b9ff7aae953eb2d829a22f4f"), predecessor: registered("312e1ef4d963ccf5be13ee9db57b30cdaef6cf99"),
+    preregistered: registered("7b098eb798482099b2ffaf650a344e0d0ba12510"), skip: skipText };
+  const judge = async (base, head, entry = { filename: file, status: "modified" }) => (await admissionModule.prFileFindings({
+    readAt: async (name, ref) => name === file ? (ref === "BASE" ? base : ref === "HEAD" ? head : null) : null,
+    repository: "tdoljyj/cross-memory-system", files: [entry], headSha: "HEAD", baseSha: "BASE", changedFiles: 1 })).gate;
+  // Forward: the registered report-skip bytes replace their registered predecessor.
+  assert.deepEqual(await judge(text.predecessor, text.skip), []);
+  // The earlier pre-registered successor of the same predecessor keeps passing.
+  assert.deepEqual(await judge(text.predecessor, text.preregistered), []);
+  // Nothing else is widened: skipped generation, rollback, unknown bytes, wrong status, unrelated previous_filename.
+  assert.deepEqual(await judge(text.generation3, text.skip), [code]);
+  assert.deepEqual(await judge(text.skip, text.predecessor), [code]);
+  assert.deepEqual(await judge(text.predecessor, `${text.skip}# unregistered\n`), [code]);
+  assert.deepEqual(await judge(text.predecessor, text.skip, { filename: file, status: "added" }), [code]);
+  assert.deepEqual(await judge(text.predecessor, text.skip, { filename: file, status: "modified", previous_filename: ".github/workflows/other.yml" }), [code]);
+});
