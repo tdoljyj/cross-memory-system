@@ -344,9 +344,10 @@ HOSTED_SCAFFOLD_JOBS = {
         # Task 242c07a6: hosted takes clued-boarding.yml affected-part-windows' two application-dependency steps for the
         # dispatched suite (fleet-contract needs apps/clued-cloud) (was hosted 43d25ed1…; control keeps its bytes).
         # S8 癸′-1 (task 1a84f92a): the job's comment no longer points at the deleted scaffold test (was hosted 9a43c3ff…).
+        # 任务 eb3152a9：hosted 的 setup-node 从 24.19.0 升到 24.21.0，修测试运行器帧后文本反序列化崩 (was hosted f78203d6…).
         "control_sha256": "b76f27612e89dca65e573c3b6fe271ba6817e402a44937c7f01d79284e9f07ac",
         "jobs": {
-            "hosted": "f78203d63af04b73887116dc48fc81523074b5929ab44524b5ad179dccf4f0ec"
+            "hosted": "dac19ad63eb2e4275dcc589c85b78749c57e6a4403c238f598cedb9dfddfb165"
         }
     }
 }
@@ -405,17 +406,18 @@ LONG_TERM_HOSTED_JOBS = {
         # 癸′（任务 1a84f92a）: comments only, the header and the gitleaks job no longer name the deleted scaffold workflow.
         # Task ae9796a9（PLAN-ae9796a9-pinned-deb-20261210）: affected-part's declared Git step takes the pinned .deb through
         # scripts/ci/pinned-deb.mjs instead of apt (was affected-part 5120b5cc…; control and the other jobs keep their bytes).
+        # 任务 eb3152a9：五个作业的 setup-node 从 24.19.0 升到 24.21.0，修测试运行器帧后文本反序列化崩（was gitleaks d3c02db7…, contract-placement 0e6ddfe2…, affected-plan ed8fa1ef…, affected-part bbd7e9f3…, affected-part-windows e28aacea…; control, trivy and affected-tests keep their bytes).
         # 任务 33670baf（PLAN-33670baf-shard-critical-path-20261211 块 A+B）：affected-plan 输出 <平台>_seconds，affected-part 与
         # affected-part-windows 带 CLUED_SHARD_SECONDS_JSON（原 affected-plan ed8fa1ef…、affected-part bbd7e9f3…、
         # affected-part-windows e28aacea…；control 与其余作业字节不变）。
         "control_sha256": "06cc53c62d5c272fcc31e984a0774f9badc8152f5c39c0e664a81940239bace5",
         "jobs": {
-            "gitleaks": "d3c02db7e59fba3e98781735d9f0042eef2696a93928af42d0856e9f211a6f0b",
+            "gitleaks": "5812e3a79b9608de62a195fc5d8f69aaba75a1809fa3e25a4ee598dced24e001",
             "trivy": "8e467e8cc8bd499574916a8c92c2a3a20b0d03efb91da3d0592911abfa299938",
-            "contract-placement": "0e6ddfe2a02e48dccc185a2780061c8d448b5b42046853b2a88ddaf8982527ee",
-            "affected-plan": "d07326b095b4247cb52afcec8b117c85d80754ea02e202ac51838b4b957c9fe4",
-            "affected-part": "8f3ea4c92e7aa773732fe21cbfd4df38c3e21bd5bc665b361e3867181966eb6d",
-            "affected-part-windows": "18e4d8bc802d1592bdf0f7b4f542153ddacde1fe9c96a43e65e325f392a4bace",
+            "contract-placement": "47ff0769ad21e36c740cd40bcabb3505987236e33d5be3ac6cdbacedfc16c0a0",
+            "affected-plan": "7a80f1942623cc058bef0afbfb17f91d6beace92814ba6c60d392928d6d964e8",
+            "affected-part": "d30eeda539d9de5b3a312d3aeb4fb0258579e948e3ae7bc4620f168087426979",
+            "affected-part-windows": "83c5b04008ee4923a0f0f7a29121e713705ddde1e57b14aae55d51581ef6484d",
             "affected-tests": "21932cf400d63baface6597350de44d2046e3b4dbfa6e4ea3fc5bfc1b3017902"
         }
     },
@@ -554,13 +556,15 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # Task 6794b63f（PLAN-6794b63f-runner-loss-rollback-20261211 2.2）：release 作业开头先恢复未完成的上一次发布，记录后上传
  # Worker 版本记录（artifact），作业级 permissions 只读（含 actions: read），时限 165→207；遗留债务行逐字不动，控制段不变、
  # 作业数不增（was ae4592a4… / 控制段不变 / 1a183e8d…）。
+ # 任务 25282558（PR-A 逐环演算门）：fleet-accept 交付分支先核 pwsh 在场，缺则以 FLEET_RINGWALK_PWSH_MISSING 拒；
+ # 遗留债务行逐字不动，控制段不变、作业数不增（was 85efdd61… / 控制段不变 / 6d47eba2…）。
  'clued-cloud-production-release.yml': {'kind': 'legacy',
                                        'predecessor_commit': 'd7da5f5926f8720d1c2675c7224f417a1da359c2',
-                                       'workflow_sha256': '85efdd612a06f83e35e1aa92caedb376c1f917bac7735212806495eae86e94e8',
+                                       'workflow_sha256': 'a8067f1d9b92976893d5f8f73a155dd710b1be0232b3d3d965e5c117cc8bd826',
                                        'predecessor': {'control_sha256': '5fe5907c67e557a5ffdae9ffc7b3da3b724e015ae11b5945a1cb5564d932e58f',
                                                        'jobs': {'release': 'a595f8ca810d915fd2921a6ba43d277f51da0e65b9def36679c0dea3ca120626'}},
                                        'successor': {'control_sha256': '3177a32f258c1318c9aaa3b62c9d2abce536018107ca06aa86714468c5a56a0b',
-                                                     'jobs': {'release': '6d47eba28eba63662b2bf4186cf14e18a7875fe16753e5f135a89656ab0df760'}}},
+                                                     'jobs': {'release': '8fb08705433d04193c33a7d48a4adfbe227db9320aa771a2f10bb20ee492327a'}}},
  # Task ae9796a9（PLAN-ae9796a9-pinned-deb-20261210）：ICU 兼容包改经 scripts/ci/pinned-deb.mjs 按钉住的 SHA-256 取；
  # 遗留债务行逐字不动，控制段不变、作业数不增（verify-and-attest was e0a68828…）。
  'clued-currentness-post-deploy-attestation.yml': {'kind': 'legacy',
