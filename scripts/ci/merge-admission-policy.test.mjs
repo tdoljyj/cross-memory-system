@@ -248,6 +248,15 @@ test("I3: a state value that is not exactly one of the three, a missing, unreada
     assert.equal(loaded.policy, null, name);
     assert.match(loaded.errors.join("\n"), /policy\.boarding/, name);
   }
+  // 9fa79920: the optional `parts` key (job-name prefix of the entry's matrix parts): a non-empty name is kept, anything else fails the file.
+  const withParts = [{ ...own[0], parts: "affected-part-" }];
+  assert.deepEqual(loadPolicy(mutate((d) => { d.boarding = withParts; })).policy.boarding, withParts);
+  assert.equal(BOARDING_DEFAULT.find((e) => e.check === "affected-tests").parts, "affected-part-");
+  for (const [name, value] of [["empty", ""], ["a number", 3], ["a list", ["affected-part-"]], ["bad characters", "a b/"]]) {
+    const loaded = loadPolicy(mutate((d) => { d.boarding = [{ ...own[0], parts: value }]; }));
+    assert.equal(loaded.policy, null, `parts ${name}`);
+    assert.match(loaded.errors.join("\n"), /policy\.boarding\[0\]\.parts/, `parts ${name}`);
+  }
   const missing = resolveMode({ env: {}, workspace: "/w", readFile: () => { throw Object.assign(new Error("gone"), { code: "ENOENT" }); } });
   assert.deepEqual([missing.state, missing.errors], ["frozen", [`${POLICY_PATH} cannot be read: ENOENT`]]);
   assert.match(resolveMode({ env: {}, workspace: undefined }).errors[0], /GITHUB_WORKSPACE is not set/);
@@ -273,6 +282,35 @@ test("boarding: no check or job of BOARDING_DEFAULT collides with a ruleset requ
   assert.equal(affected.length, 1, "BOARDING_DEFAULT holds exactly one affected-tests entry (K7b)");
   assert.equal(affected[0].workflow, ".github/workflows/clued-boarding.yml",
     "affected-tests boards on clued-boarding.yml, never on a ruleset workflow");
+});
+
+// 9fa79920 (framework revision 33): the early-red verdict rests on "any part red -> the aggregate is red". The parts prefix of the
+// affected-tests entry is the single source; this keeps it equal to what clued-boarding.yml's affected-tests actually aggregates.
+test("boarding: the affected-tests parts prefix matches clued-boarding.yml's matrix jobs and the aggregate's needs and rule", () => {
+  const text = fs.readFileSync(new URL("../../.github/workflows/clued-boarding.yml", import.meta.url), "utf8");
+  const prefix = BOARDING_DEFAULT.find((entry) => entry.check === "affected-tests").parts;
+  assert.ok(prefix, "affected-tests entry carries parts");
+  const jobsBlock = text.slice(text.search(/^jobs:/m));
+  const blocks = jobsBlock.split(/\n(?=  [A-Za-z0-9_-]+:\n)/).map((block) => block.replace(/^\n/, ""));
+  const idOf = (block) => /^\s*([A-Za-z0-9_-]+):/.exec(block)?.[1];
+  const matrixJobs = blocks.filter((block) => /name: \$\{\{ format\('affected-part/.test(block));
+  assert.equal(matrixJobs.length, 2, "two part matrices (Linux and Windows)");
+  for (const block of matrixJobs) {
+    const format = /name: \$\{\{ format\('([^']*)\{0\}', matrix\.part\) \}\}/.exec(block)?.[1];
+    assert.ok(format?.startsWith(prefix), `matrix job name ${format} starts with ${prefix}`);
+    assert.match(block, /fail-fast: false/);
+    assert.ok(!/^    continue-on-error:/m.test(block), "a part job never swallows its own failure (step-level warm-ups may)");
+  }
+  const aggregate = blocks.find((block) => idOf(block) === "affected-tests");
+  assert.ok(aggregate, "affected-tests job exists");
+  const needs = /needs: \[([^\]]*)\]/.exec(aggregate)?.[1].split(",").map((item) => item.trim());
+  for (const block of matrixJobs) assert.ok(needs.includes(idOf(block)), `affected-tests needs ${idOf(block)}`);
+  assert.match(aggregate, /if: always\(\)/);
+  assert.match(aggregate, /success\|skipped\) ;;\s*\n\s*\*\) .*status=1/, "only success or skipped is green; anything else fails the aggregate");
+  for (const block of blocks) {
+    const name = /^\s*name: (.*)$/m.exec(block)?.[1] ?? "";
+    if (name.includes(`'${prefix}`) || name.startsWith(prefix)) assert.ok(matrixJobs.includes(block), `${name} is an aggregated matrix`);
+  }
 });
 
 // ---------------------------------------------------------------------------

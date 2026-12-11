@@ -138,7 +138,8 @@ export async function hostedVerifyMember({ github, layerOfPaths, repository, mem
 //   - admission: the newest kooyumi-admission-verified check run on the head by the executor App, success;
 //   - each light check of the boarding list (entries grouped by check: one green source suffices): in the newest pull_request run of the entry's workflow on the head, the job of the entry's name, success. A job of a
 //     workflow run is GitHub Actions' (App 15368): an entry naming another App is never met here. A same-named check of another
-//     workflow or another App is not read at all;
+//     workflow or another App is not read at all; an entry with parts (matrix part-name prefix, 9fa79920) whose job is not yet done is red
+//     as soon as one of its parts is done and neither success nor skipped（分份红）;
 //   - the PR open and not a draft.
 export function boardingVerdict({ boarding, runs, checks, pull, executorAppId }) {
   const lines = [];
@@ -158,8 +159,20 @@ export function boardingVerdict({ boarding, runs, checks, pull, executorAppId })
       return { entry, run, job: run.jobs.find(job => job?.name === entry.job) ?? null };
     }).filter(row => row?.job);
     if (jobs.some(({ job }) => job.status === 'completed' && job.conclusion === 'success')) continue;
-    if (jobs.some(({ job }) => job.status !== 'completed')) lines.push(`${check} 未完成`);
-    else if (jobs.length) {
+    if (jobs.some(({ job }) => job.status !== 'completed')) {
+      // 9fa79920（框架修订 33）：条目带 parts（分份作业名前缀）、聚合作业还没完成时，同一运行同一最新尝试里已有分份完成且非 success/skipped
+      // ——聚合规则保证任一分份红聚合必红（测试对照 clued-boarding.yml）——就提前判红；其余分份照跑，运行结束时补齐完整红单。
+      const [{ entry, run, job }] = jobs;
+      const partsRed = typeof entry.parts === 'string' && entry.parts
+        ? run.jobs.filter(row => row.name.startsWith(entry.parts) && row.status === 'completed' && row.conclusion !== 'success' && row.conclusion !== 'skipped') : [];
+      if (partsRed.length === 0) lines.push(`${check} 未完成`);
+      else {
+        lines.push(`${check} 未通过（分份红：${partsRed.map(row => `${row.name} ${row.conclusion}`).join('、')}）`);
+        failed = true;
+        red.push({ check, workflow: entry.workflow, runId: run.runId ?? null, attempt: run.runAttempt ?? null, conclusion: partsRed[0].conclusion ?? null,
+          jobs: partsRed.map(row => ({ name: row.name, url: row.url ?? null })) });
+      }
+    } else if (jobs.length) {
       // T5/T7（caa4e357）：这一支是确定性红（finished red verdict），除了 lines / failed 之外把红的检查、运行与作业收进 red
       // （{ check, workflow, runId, attempt, conclusion, jobs: [{ name, url }] }），由状态计划写成 boarding_failed 的运行段。
       // jobs 只列 completed 非 success 的作业；准入未通过不进 red（上面那一支）。

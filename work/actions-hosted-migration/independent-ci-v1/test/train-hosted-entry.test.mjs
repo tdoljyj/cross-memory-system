@@ -1959,6 +1959,66 @@ test('T7 ③ 表驱动：六种输入的 lines 是否为空、failed 值改前�
   }
 });
 
+// 任务 9fa79920（上车门分份早红，PLAN-9fa79920 第 4 节，框架修订 33）：affected-tests 条目带 parts 前缀时，聚合作业还没完成、
+// 但同一运行最新尝试里已有分份完成且非 success/skipped，就判红（行文“分份红：…”，red.jobs 列出当时所有已红分份）。修前红：判 wait。
+const P_RUN = 47323013999;
+const pEntries = [{ check: 'affected-tests', workflow: BOARDING_WF, job: 'affected-tests', app: ACTIONS, parts: 'affected-part-' },
+  { check: 'gitleaks', workflow: BOARDING_WF, job: 'gitleaks', app: ACTIONS }];
+// states: name -> 'success' | 'failure' | 'cancelled' | 'skipped' | 'pending'（未完成）
+const pRun = (states, attempt = 1) => ({ event: 'pull_request', runNumber: 1, runId: P_RUN, runAttempt: attempt,
+  jobs: [['gitleaks', 'success'], ...Object.entries(states)].map(([name, st], i) => ({ name, id: 500 + i,
+    url: `https://github.com/${REPO}/actions/runs/${P_RUN}/attempts/${attempt}/job/${500 + i}`,
+    status: st === 'pending' ? 'in_progress' : 'completed', conclusion: st === 'pending' ? null : st })) });
+const pChecks = [{ id: 91, name: 'kooyumi-admission-verified', head_sha: T7_HEAD, app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }];
+const pVerdict = (run, boarding = pEntries) => hostedEntry.boardingVerdict({ boarding, runs: { [BOARDING_WF]: run }, executorAppId: EXECUTOR,
+  checks: pChecks, pull: { state: 'open', draft: false, head: { sha: T7_HEAD } } });
+
+test('9fa79920 ① 早红：分份 3 已红、windows 分份在跑、聚合排队 -> failed，red.jobs 含分份链接，行文“分份红”', () => {
+  const v = pVerdict(pRun({ 'affected-part-1': 'success', 'affected-part-3': 'failure', 'affected-part-windows-2': 'pending', 'affected-tests': 'pending' }));
+  assert.equal(v.failed, true, JSON.stringify(v));
+  assert.ok(v.lines.some(line => /affected-tests/.test(line) && /分份红/.test(line)), JSON.stringify(v.lines));
+  assert.equal(v.red.length, 1);
+  assert.equal(v.red[0].check, 'affected-tests');
+  assert.deepEqual(v.red[0].jobs.map(job => job.name), ['affected-part-3']);
+  assert.match(v.red[0].jobs[0].url, /\/job\/\d+$/);
+});
+
+test('9fa79920 ② red.jobs 列出当时所有已红分份（Linux 与 Windows 都红）', () => {
+  const v = pVerdict(pRun({ 'affected-part-3': 'failure', 'affected-part-windows-1': 'timed_out', 'affected-part-4': 'pending', 'affected-tests': 'pending' }));
+  assert.equal(v.failed, true);
+  assert.deepEqual(v.red[0].jobs.map(job => job.name).sort(), ['affected-part-3', 'affected-part-windows-1']);
+});
+
+test('9fa79920 ③ 重跑尝试：新尝试里分份 queued（旧尝试的红不在读取范围）-> 不判红，写“未完成”', () => {
+  const v = pVerdict(pRun({ 'affected-part-3': 'pending', 'affected-tests': 'pending' }, 2));
+  assert.equal(v.failed, false, JSON.stringify(v));
+  assert.deepEqual(v.red, []);
+  assert.ok(v.lines.some(line => /affected-tests 未完成/.test(line)), JSON.stringify(v.lines));
+});
+
+test('9fa79920 ④ 分份 cancelled 也判红', () => {
+  const v = pVerdict(pRun({ 'affected-part-2': 'cancelled', 'affected-tests': 'pending' }));
+  assert.equal(v.failed, true, JSON.stringify(v));
+  assert.deepEqual(v.red[0].jobs.map(job => job.name), ['affected-part-2']);
+});
+
+test('9fa79920 ⑤ 分份全绿（含 skipped）、聚合未完成 -> 仍等，不判红', () => {
+  const v = pVerdict(pRun({ 'affected-part-1': 'success', 'affected-part-windows-1': 'skipped', 'affected-part-2': 'pending', 'affected-tests': 'pending' }));
+  assert.equal(v.failed, false, JSON.stringify(v));
+  assert.deepEqual(v.red, []);
+  const green = pVerdict(pRun({ 'affected-part-1': 'success', 'affected-part-windows-1': 'skipped', 'affected-tests': 'pending' }));
+  assert.equal(green.failed, false);
+  assert.ok(green.lines.some(line => /affected-tests 未完成/.test(line)));
+});
+
+test('9fa79920 ⑥ 聚合已完成且红：照旧按聚合判（不写“分份红”）；条目无 parts：分份红也不早判', () => {
+  const done = pVerdict(pRun({ 'affected-part-3': 'failure', 'affected-tests': 'failure' }));
+  assert.equal(done.failed, true);
+  assert.ok(done.lines.some(line => /affected-tests 未通过（failure）/.test(line)), JSON.stringify(done.lines));
+  const plain = pVerdict(pRun({ 'affected-part-3': 'failure', 'affected-tests': 'pending' }), pEntries.map(({ parts, ...rest }) => rest));
+  assert.equal(plain.failed, false);
+});
+
 // T5（任务 caa4e357，设计 §3.1 T5）端到端：上车门判红时 head 上的 kooyumi-train-status 写 completed/failure（boarding_failed，
 // 成员留队），重跑未完成写新的 queued“未完成”，转绿照常组批，读不全不写。运行取 clued-boarding 的第 1 / 2 次尝试
 // （runId 47323013285，#1514 现场的形状：affected-part-6 与 affected-tests 失败）。
