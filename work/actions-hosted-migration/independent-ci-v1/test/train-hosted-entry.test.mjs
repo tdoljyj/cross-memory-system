@@ -222,6 +222,40 @@ test('己″ ⑤ 顶层批封批后那一拍断在推暂存前：下一拍重取
   assert.equal(w.refs.staging, w.effects.staging[0]);
 });
 
+// C10（任务 8cc0bb57）：入口级证据。推暂存已生效（S 已在暂存分支上）、批上意图已是 sent，这一拍随即抛错；
+// 租约到期后下一拍完整 hostedTick 只对账：不二次推送、不再 send，批进 waiting_checks，全程无人手。
+test('C10 推暂存之后这一拍被中断、意图停在 sent：租约过后下一拍只对账、不二次推送、批进 waiting_checks', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR });
+  const stage = w.landing.stageIntent;
+  let pushes = 0, crash = true;
+  w.landing.stageIntent = async intent => { pushes++; return stage(intent); };
+  // 这一拍在推暂存生效之后、把结果写回服务端（staging_publish）之前被杀：意图停在 sent。
+  const server = w.server;
+  w.server = async payload => {
+    if (crash && payload.action === 'staging_publish') { crash = false; throw new Error('hosted_train_rpc_500'); }
+    return server(payload);
+  };
+  await hostedTick(w, [], { strictLog: false }).catch(() => {});
+  assert.equal(pushes, 1, '第一拍推了一次');
+  assert.equal(w.batch.stagingState, 'sent', '意图停在 sent');
+  assert.notEqual(w.batch.state, 'waiting_checks');
+  assert.equal(w.effects.staging.length, 1);
+  const staged = w.refs.staging;
+  const mark = w.log.length;
+  t.mock.timers.tick(91_000);
+  const result = await hostedTick(w, [], { strictLog: false });
+  assert.equal(pushes, 1, '不二次推送');
+  assert.equal(w.effects.staging.length, 1);
+  assert.equal(w.refs.staging, staged);
+  const after = w.log.slice(mark);
+  assert.equal(after.includes('staging_send'), false, JSON.stringify(after));
+  assert.equal(w.batch.stagingState, 'settled');
+  assert.equal(w.batch.state, 'waiting_checks');
+  assert.equal(result.stage10, 'TRAIN_FRONT_BATCH_RUNNING');
+  assert.equal(w.effects.batches.length, 1, '没有第二个批');
+});
+
 test('己″ PR-B 前绿后红：前半落地、后半拆两半，#3 被踢出、#4 改基后落地', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR, members: FOUR, parallel: true });
