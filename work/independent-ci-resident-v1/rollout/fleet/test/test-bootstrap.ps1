@@ -1298,6 +1298,34 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
       @($left.tasks).Count -eq 1 -and @($left.processes).Count -eq 5) 'lifecycle:writers-assert-reports-services-tasks-and-processes'
   }
 
+  # Task 11c4f590: the probe before the elevation and the clearance after it are ONE judgment. A process that only mentions the
+  # product's path on its command line (its image is elsewhere) is information, never a reason to refuse: the probe lets it pass,
+  # so the cleanup must not refuse it either (before the fix the probe passed and Assert-FleetWindowsWritersStopped refused).
+  Case 'lifecycle:probe-and-clearance-agree-on-command-line-only' {
+    $node = Join-Path $FleetResources.ciRoot 'resident\runtime\node.exe'
+    $runnerExe = Join-Path $FleetResources.controlRoot 'runner\bin\RunnerService.exe'
+    $t0 = [DateTime]::new(2026, 12, 1, 0, 0, 0)
+    $running = @(
+      @{ ProcessId = 51; ParentProcessId = 9999; ExecutablePath = 'D:\elsewhere\editor.exe'; CommandLine = ('editor ' + $node); CreationDate = $t0 },
+      @{ ProcessId = 52; ParentProcessId = 9999; ExecutablePath = 'D:\elsewhere\git.exe'; CommandLine = ('git -C ' + (Join-Path $FleetResources.controlRoot 'runner\_work')); CreationDate = $t0 })
+    function Get-CimInstance($ClassName, $ErrorAction) { $running }
+    function Get-FleetProcessImage([int]$Id) { $null }
+    function Get-FleetServices { @() }
+    function Get-FleetTasks { @() }
+    $allowed = $true; $why = ''
+    try { Assert-FleetWindowsWritersStopped } catch { $allowed = $false; $why = $_.Exception.Message }
+    Yes $allowed ('lifecycle:clearance-allows-command-line-only (got: ' + $why + ')')
+    $locks = Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $here))) 'reinstall\tools\file-locks.ps1'
+    $probeBlocks = $null
+    & {
+      . $locks -LibraryOnly
+      if (-not (Get-Command Get-FleetProbeClearance -ErrorAction SilentlyContinue)) { throw 'Get-FleetProbeClearance is missing from file-locks.ps1' }
+      $rows = @($running | ForEach-Object { @{ pid = [int]$_.ProcessId; parent = [int]$_.ParentProcessId; image = [string]$_.ExecutablePath; command = [string]$_.CommandLine; created = $_.CreationDate } })
+      $script:probeBlocks = @(Get-FleetProbeClearance -Snapshot $rows -Root (Join-Path $FleetResources.ciRoot 'resident') | Where-Object { $_.blocks })
+    }
+    Yes ($null -ne $probeBlocks -and $probeBlocks.Count -eq 0) 'lifecycle:probe-allows-command-line-only'
+  }
+
   Case 'failure:residual writers are listed in the stage failure' {
     $e = [Exception]::new('FLEET_WINDOWS_PRODUCT_PROCESS_STILL_PRESENT')
     $e.Data['FleetResidualWriters'] = @{ services = @(); tasks = @(); processes = @(
