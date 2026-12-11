@@ -762,3 +762,88 @@ test('33670baf 装依赖秒数接实测：jobs 里 Install 步的用时 → shar
   const holding = (one) => targeted.parts.findIndex((part) => part.some((entry) => entry.files?.includes(one)));
   assert.equal(holding(a), holding(b), `fleet-contract 的两个文件分在第 ${holding(a) + 1}、${holding(b) + 1} 份`);
 });
+
+// d23c91c7 T10（PR-2 可观测性）：stdout 计划 JSON 带组级 groups：整跑组 {suite, files:null, reasons}，定向组 {suite, files:<文件数>}；
+// 组级原因同时写 stderr。修前必红：stdout 没有 groups。
+test('d23c91c7 T10：main 的 stdout JSON 带 groups（整跑组 files:null+reasons，定向组 files 为文件数），原因写 stderr', async () => {
+  const dir = mkdtempSync(path.join(process.env.TEMP ?? os.tmpdir(), 'affected-groups-'));
+  const list = path.join(dir, 'files.txt');
+  writeFileSync(list, SRC + '\n');
+  const deps = {
+    selectSuites: () => ({ suites: ['clued-cloud', 'clued-web'], reason: 'test' }),
+    planTargetedFiles: async () => ({
+      graphMs: 1,
+      groups: [
+        { suite: 'clued-cloud', files: [TEST_FILE], reasons: ['x 的命令只能整条执行'] },
+        { suite: 'clued-web', files: ['apps/clued-web/test/a.test.mjs', 'apps/clued-web/test/b.test.mjs'], reasons: [] },
+      ],
+      matches: [],
+    }),
+  };
+  const realWrite = process.stdout.write;
+  const realLog = console.log;
+  const realError = console.error;
+  let out = '';
+  const err = [];
+  process.stdout.write = (chunk) => { out += String(chunk); return true; };
+  console.error = (...args) => { err.push(args.join(' ')); };
+  try {
+    await affectedPlanModule.main(['--platform', 'linux', '--files-from', list, '--seconds-json', path.join(dir, 'none.json')], deps);
+  } finally {
+    process.stdout.write = realWrite;
+    console.log = realLog;
+    console.error = realError;
+    rmSync(dir, { recursive: true, force: true });
+  }
+  const json = JSON.parse(out.trim().split('\n').at(-1));
+  assert.deepEqual(json.groups, [
+    { suite: 'clued-cloud', files: null, reasons: ['x 的命令只能整条执行'] },
+    { suite: 'clued-web', files: 2 },
+  ]);
+  assert.ok(err.some((line) => line.includes('clued-cloud') && line.includes('x 的命令只能整条执行')), 'stderr 应写出整跑组的原因');
+});
+
+// 任务 8e6e8330（PR-C）：超过 120 秒的单文件只出缺陷信号，不进门、不改计划。
+test('longFiles：只报超过 120 秒的文件，按用时降序', () => {
+  assert.equal(typeof affectedPlanModule.longFiles, 'function', 'longFiles 未导出');
+  assert.deepEqual(affectedPlanModule.longFiles({ a: 121, b: 119 }), [['a', 121]]);
+  assert.deepEqual(affectedPlanModule.longFiles({ a: 120, b: 130, c: 300, 'install x': 999 }), [['c', 300], ['b', 130]]);
+  assert.deepEqual(affectedPlanModule.longFiles(new Map([['a', 121]])), [['a', 121]]);
+  assert.deepEqual(affectedPlanModule.longFiles(null), []);
+});
+
+test('有无超线文件：计划 JSON 与退出码一致，超线文件只在 stderr 和 step summary 出信号', () => {
+  const dir = mkdtempSync(path.join(process.env.TEMP ?? os.tmpdir(), 'affected-long-'));
+  try {
+    const list = path.join(dir, 'files.txt');
+    writeFileSync(list, '');
+    const script = path.join(ROOT, 'scripts/ci/affected-plan.mjs');
+    const run = (table, summary) => {
+      const seconds = path.join(dir, 'seconds.json');
+      writeFileSync(seconds, JSON.stringify(table));
+      const env = { ...process.env };
+      delete env.GITHUB_STEP_SUMMARY;
+      if (summary) env.GITHUB_STEP_SUMMARY = summary;
+      const child = spawnSync(process.execPath, [script, '--platform', 'linux', '--files-from', list, '--seconds-json', seconds], { encoding: 'utf8', env });
+      const plan = JSON.parse(child.stdout);
+      delete plan.seconds; // 回显的实测表本身不同，其余字段必须一致
+      return { status: child.status, plan, stderr: child.stderr };
+    };
+    const summary = path.join(dir, 'summary.md');
+    const withLong = run({ 'x/slow.test.mjs': 121, 'x/fast.test.mjs': 119 }, summary);
+    const without = run({ 'x/slow.test.mjs': 119, 'x/fast.test.mjs': 119 }, summary);
+    assert.equal(withLong.status, 0, withLong.stderr);
+    assert.equal(without.status, 0, without.stderr);
+    assert.deepEqual(withLong.plan, without.plan);
+    assert.match(withLong.stderr, /^::warning title=长测试文件::x\/slow\.test\.mjs 121s 超过 120s，请拆分$/m);
+    assert.doesNotMatch(withLong.stderr, /::warning[^\n]*fast\.test/);
+    assert.doesNotMatch(without.stderr, /::warning/);
+    assert.match(readFileSync(summary, 'utf8'), /x\/slow\.test\.mjs.*121/);
+    // summary 路径不可写：只跳过，退出码与计划不变。
+    const broken = run({ 'x/slow.test.mjs': 121 }, path.join(dir, 'no-such-dir', 'summary.md'));
+    assert.equal(broken.status, 0, broken.stderr);
+    assert.deepEqual(broken.plan, without.plan);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

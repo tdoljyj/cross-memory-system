@@ -412,12 +412,13 @@ LONG_TERM_HOSTED_JOBS = {
         # 任务 33670baf（PLAN-33670baf-shard-critical-path-20261211 块 A+B）：affected-plan 输出 <平台>_seconds，affected-part 与
         # affected-part-windows 带 CLUED_SHARD_SECONDS_JSON（原 affected-plan ed8fa1ef…、affected-part bbd7e9f3…、
         # affected-part-windows e28aacea…；control 与其余作业字节不变）。
+        # 任务 d23c91c7（块 C）：affected-plan 的 summary 步列组级原因（整跑组、定向组），其余作业不变（原 affected-plan 7a80f194…）。
         "control_sha256": "06cc53c62d5c272fcc31e984a0774f9badc8152f5c39c0e664a81940239bace5",
         "jobs": {
             "gitleaks": "5812e3a79b9608de62a195fc5d8f69aaba75a1809fa3e25a4ee598dced24e001",
             "trivy": "8e467e8cc8bd499574916a8c92c2a3a20b0d03efb91da3d0592911abfa299938",
             "contract-placement": "47ff0769ad21e36c740cd40bcabb3505987236e33d5be3ac6cdbacedfc16c0a0",
-            "affected-plan": "7a80f1942623cc058bef0afbfb17f91d6beace92814ba6c60d392928d6d964e8",
+            "affected-plan": "ce5405dff9f44b970e2ad60ffdc86bb828c26c4921b31bda92a7c89f4c30b768",
             "affected-part": "d30eeda539d9de5b3a312d3aeb4fb0258579e948e3ae7bc4620f168087426979",
             "affected-part-windows": "83c5b04008ee4923a0f0f7a29121e713705ddde1e57b14aae55d51581ef6484d",
             "affected-tests": "21932cf400d63baface6597350de44d2046e3b4dbfa6e4ea3fc5bfc1b3017902"

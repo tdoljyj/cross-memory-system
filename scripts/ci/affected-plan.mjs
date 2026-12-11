@@ -2,7 +2,7 @@
 // 受影响测试计划：PR 只跑改动波及的测试（规划 PLAN-pr-to-merge-latency-20261202 §2 A1、§3 K7a）。
 // 绝不返回空计划，除非只改了不属于任何套件的文件（mode=empty）。
 // --root 指定被计划的候选工作树（工作流里可信副本对候选树出计划）。
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os, { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
@@ -16,6 +16,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
 const MAX_PARTS = { linux: 8, win32: 4 };
 const WHOLE_SECONDS = 600; // 估不出秒数的整跑套件按 600 秒算、不拆
+const LONG_FILE_SECONDS = 120; // 单文件超过这条线只出缺陷信号（任务 8e6e8330），不进任何门
 const FILE_SECONDS = 30; // 未知文件按 30 秒算
 const PART_SECONDS = 300; // 目标每份约 5 分钟
 // 墙钟模型的两项固定开销（任务 33670baf 块 B），都取实测，不另设：
@@ -201,6 +202,24 @@ export function partWallSeconds(parts, { seconds, root = ROOT, env = { ...proces
   return parts.map((part) => model.partWall(part));
 }
 
+// 秒数表里用时超过 limit 的文件，按用时降序：[[文件, 秒数], …]。表里 "install <应用>"、命令键这类带空格的键不是文件，不算。
+export function longFiles(seconds, limit = LONG_FILE_SECONDS) {
+  return [...tableOf(seconds)].filter(([key, value]) => !/\s/.test(key) && Number.isFinite(value) && value > limit).sort((a, b) => b[1] - a[1]);
+}
+
+// 缺陷信号：每个超线文件一条 ::warning 写 stderr（runner 的 ScriptHandler 对 stdout、stderr 都解析 workflow command；stdout 留给计划 JSON），
+// 有 $GITHUB_STEP_SUMMARY 再追加一行。只读表、只写这两处；出任何错都跳过，不改退出码和计划。
+function warnLongFiles(table) {
+  try {
+    for (const [file, value] of longFiles(table)) {
+      console.error(`::warning title=长测试文件::${file} ${value}s 超过 ${LONG_FILE_SECONDS}s，请拆分`);
+      try {
+        if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- 长测试文件：${file} ${value}s 超过 ${LONG_FILE_SECONDS}s，请拆分\n`);
+      } catch { /* 写不了 summary 只跳过 */ }
+    }
+  } catch { /* 辅助信号出错只跳过 */ }
+}
+
 export function pack(items, options) {
   return packWithLoads(items, options).parts;
 }
@@ -308,7 +327,7 @@ export function parseArgs(argv) {
   return options;
 }
 
-async function main(argv) {
+export async function main(argv, deps = {}) {
   const options = parseArgs(argv);
   const { platform, filesFrom, base } = options;
   const root = options.root ?? ROOT;
@@ -326,7 +345,8 @@ async function main(argv) {
     seconds = loaded.table;
     console.log(`affected-plan: ${platform} ` + (seconds ? `按实测秒数装份（${loaded.reason}）` : `没用实测秒数，用仓库表：${loaded.reason}`));
   }
-  const plan = await affectedPlan({ files, platform, root, seconds });
+  const plan = await affectedPlan({ files, platform, root, seconds, deps });
+  try { warnLongFiles(seconds ?? readShardSeconds(path.join(root, 'scripts/ci/ci-shard-seconds.json')).table); } catch { /* 只跳过 */ }
   const include = [];
   plan.parts.forEach((part, at) => {
     for (const entry of part) {
@@ -335,7 +355,14 @@ async function main(argv) {
   });
   // seconds：装份用的实测表（任务 33670baf 块 A），工作流交给分份作业的 CLUED_SHARD_SECONDS_JSON，执行端按同一张表分片；
   // 用的是仓库表时为 null，执行端拿到空值也用仓库表（两端都是候选树那份）。
-  process.stdout.write(JSON.stringify({ matrix: { include }, mode: plan.mode, reasons: plan.reasons, graphMs: plan.graphMs,
+  // groups（任务 d23c91c7 块 C）：组级可观测。files 为文件数，null 表示整跑；整跑组的原因同时写 stderr，工作流 summary 据此列“整跑组”。
+  const groups = plan.groups.map((group) => (group.files === null
+    ? { suite: group.suite, files: null, reasons: group.reasons }
+    : { suite: group.suite, files: group.files.length }));
+  for (const group of plan.groups) {
+    if (group.files === null) console.error(`affected-plan: ${platform} 整跑组 ${group.suite}（${group.reasons.length} 条原因）：${group.reasons.join('；')}`);
+  }
+  process.stdout.write(JSON.stringify({ matrix: { include }, mode: plan.mode, reasons: plan.reasons, graphMs: plan.graphMs, groups,
     seconds: seconds ? Object.fromEntries(seconds) : null }) + '\n');
 }
 if (import.meta.main) {

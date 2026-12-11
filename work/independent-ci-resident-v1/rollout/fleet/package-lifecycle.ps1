@@ -165,54 +165,91 @@ public static class CluedFleetProcessImage {
   try { [CluedFleetProcessImage]::Read($Id) } catch { $null }
 }
 
-# Every process that still belongs to the product, in listing order. reason 'image': its real image is under the resident
-# root. 'descendant': it descends from such a process. 'runner-image' and 'command-line' are reported and never ended:
-# a runner is stopped through its service, and a command line alone proves no ownership. Never decided by name.
-function Get-FleetResidualProcesses {
-  $prefix = Join-Path $FleetResources.ciRoot 'resident\'
-  $runner = Join-Path $FleetResources.controlRoot 'runner\'
-  $all = @(Get-CimInstance Win32_Process -ErrorAction Stop)
+# The one judgment of which processes of the product are in the way (task 11c4f590). The probe before the elevation
+# (reinstall/tools/file-locks.ps1, through Get-FleetProbeClearance) and the clearance after it (Get-FleetResidualProcesses,
+# Assert-FleetWindowsWritersStopped) both call only this pure function. Never decided by name.
+# $Processes: rows @{ pid; parent; image; command; created } (image '' when unreadable). $ResidentRoot, $RunnerRoot: directories.
+# reason 'image': the real image is under the resident root. 'descendant': it descends from such a process. 'lock': it holds a
+# file of the product through Restart Manager ($LockedIds). 'runner-image': the image is under the runner root. 'command-line':
+# the command line mentions a root, which proves no ownership: information, never blocks and never ended.
+# willEnd: the cleanup ends it (image, descendant, not the cleanup's own chain $SelfIds, not $UnendableIds).
+# blocks: it is still in the way. $AfterStop $false (the probe, nothing stopped yet): an image or descendant that is not going to
+# end, and a lock holder. $AfterStop $true (after the services were stopped and the ending was tried): every image, descendant,
+# lock holder and runner-image still alive. A runner is stopped through its service, so it only blocks after that.
+function Get-FleetProcessClearance($Processes, [string]$ResidentRoot, [string]$RunnerRoot, [bool]$AfterStop,
+    [int[]]$SelfIds = @(), [int[]]$LockedIds = @(), [int[]]$UnendableIds = @()) {
+  $prefix = $ResidentRoot.TrimEnd('\') + '\'
+  $runner = $RunnerRoot.TrimEnd('\') + '\'
+  $all = @($Processes)
   $byId = @{}
-  foreach ($process in $all) { $byId[[int]$process.ProcessId] = $process }
-  # The cleanup never ends itself or a process it runs under.
-  $self = @{}
-  $at = [int]$PID
-  while ($byId.ContainsKey($at) -and -not $self.ContainsKey($at)) { $self[$at] = $true; $at = [int]$byId[$at].ParentProcessId }
+  foreach ($process in $all) { $byId[[int]$process.pid] = $process }
+  $self = @{}; foreach ($id in $SelfIds) { $self[[int]$id] = $true }
+  $locked = @{}; foreach ($id in $LockedIds) { $locked[[int]$id] = $true }
+  $unendable = @{}; foreach ($id in $UnendableIds) { $unendable[[int]$id] = $true }
   $reason = @{}
-  $images = @{}
   foreach ($process in $all) {
-    $id = [int]$process.ProcessId
-    $image = [string]$process.ExecutablePath
-    if (-not $image) { $image = Get-FleetProcessImage $id; if (-not $image) { $image = '' } }
-    $images[$id] = $image
-    if ($image.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { $reason[$id] = 'image' }
+    if (([string]$process.image).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { $reason[[int]$process.pid] = 'image' }
   }
   do {
     $added = $false
     foreach ($process in $all) {
-      $id = [int]$process.ProcessId
-      $parent = [int]$process.ParentProcessId
+      $id = [int]$process.pid
+      $parent = [int]$process.parent
       if ($id -eq $parent -or $reason.ContainsKey($id) -or -not $reason.ContainsKey($parent)) { continue }
       # A parent id that was reused by a younger process is not a parent.
-      if ($process.CreationDate -lt $byId[$parent].CreationDate) { continue }
+      if ($process.created -lt $byId[$parent].created) { continue }
       $reason[$id] = 'descendant'
       $added = $true
     }
   } while ($added)
   foreach ($process in $all) {
-    $id = [int]$process.ProcessId
+    $id = [int]$process.pid
     if ($reason.ContainsKey($id)) { continue }
-    $command = [string]$process.CommandLine
-    if ($images[$id].StartsWith($runner, [StringComparison]::OrdinalIgnoreCase)) { $reason[$id] = 'runner-image' }
+    $command = [string]$process.command
+    if ($locked.ContainsKey($id)) { $reason[$id] = 'lock' }
+    elseif (([string]$process.image).StartsWith($runner, [StringComparison]::OrdinalIgnoreCase)) { $reason[$id] = 'runner-image' }
     elseif ($command.IndexOf($prefix, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
         $command.IndexOf($runner, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $reason[$id] = 'command-line' }
   }
   foreach ($process in $all) {
-    $id = [int]$process.ProcessId
+    $id = [int]$process.pid
     if (-not $reason.ContainsKey($id)) { continue }
-    @{ pid = $id; parent = [int]$process.ParentProcessId; image = $images[$id]; command = [string]$process.CommandLine
-      started = $(if ($process.CreationDate) { ([DateTime]$process.CreationDate).ToUniversalTime().ToString('o') } else { '' })
-      reason = $reason[$id]; end = ($reason[$id] -cin @('image','descendant') -and -not $self.ContainsKey($id)) }
+    $kind = $reason[$id]
+    $willEnd = ($kind -cin @('image', 'descendant')) -and -not $self.ContainsKey($id) -and -not $unendable.ContainsKey($id)
+    $blocks = switch ($kind) {
+      'command-line' { $false }
+      'runner-image' { $AfterStop }
+      'lock' { $true }
+      default { $AfterStop -or -not $willEnd }
+    }
+    @{ pid = $id; parent = [int]$process.parent; image = [string]$process.image; command = [string]$process.command
+      started = $(if ($process.created) { ([DateTime]$process.created).ToUniversalTime().ToString('o') } else { '' })
+      reason = $kind; willEnd = $willEnd; blocks = [bool]$blocks }
+  }
+}
+
+# Every process the shared clearance classifies, in listing order (task 11c4f590): the snapshot is taken here, after the
+# services were stopped and the ending was tried, so every image and descendant that is still alive blocks. 'end' is willEnd:
+# only an image or descendant is ever ended, never by name. Process facts that are informational (command-line) are listed
+# and never block.
+function Get-FleetResidualProcesses {
+  $all = @(Get-CimInstance Win32_Process -ErrorAction Stop)
+  $rows = foreach ($process in $all) {
+    $id = [int]$process.ProcessId
+    $image = [string]$process.ExecutablePath
+    if (-not $image) { $image = Get-FleetProcessImage $id; if (-not $image) { $image = '' } }
+    @{ pid = $id; parent = [int]$process.ParentProcessId; image = [string]$image; command = [string]$process.CommandLine; created = $process.CreationDate }
+  }
+  $byId = @{}
+  foreach ($row in @($rows)) { $byId[$row.pid] = $row }
+  # The cleanup never ends itself or a process it runs under.
+  $self = New-Object Collections.Generic.List[int]
+  $seen = @{}
+  $at = [int]$PID
+  while ($byId.ContainsKey($at) -and -not $seen.ContainsKey($at)) { $seen[$at] = $true; $self.Add($at); $at = [int]$byId[$at].parent }
+  foreach ($row in @(Get-FleetProcessClearance @($rows) (Join-Path $FleetResources.ciRoot 'resident') (Join-Path $FleetResources.controlRoot 'runner') $true $self.ToArray())) {
+    $row['end'] = $row.willEnd
+    $row
   }
 }
 
@@ -220,7 +257,7 @@ function Get-FleetResidualProcesses {
 function Assert-FleetWindowsWritersStopped {
   $services = @(Get-FleetServices | Where-Object { $_.State -ine 'Stopped' -or $_.ProcessId -ne 0 })
   $tasks = @(Get-FleetTasks | Where-Object { $_.State -ine 'Disabled' })
-  $processes = @(Get-FleetResidualProcesses)
+  $processes = @(Get-FleetResidualProcesses | Where-Object { $_.blocks })
   if (-not ($services.Count -or $tasks.Count -or $processes.Count)) { return }
   $code = if ($services.Count -or $tasks.Count) { 'FLEET_WINDOWS_WRITERS_NOT_STOPPED' } else { 'FLEET_WINDOWS_PRODUCT_PROCESS_STILL_PRESENT' }
   $failure = [Exception]::new($code)
