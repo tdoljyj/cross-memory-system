@@ -85,10 +85,12 @@ function slotFixture(t) {
       });
     }
     registerHooks({ resolve(specifier, context, next) {
-      if (specifier === './check-tests-covered.mjs' && process.env.SLOT_FIXTURE_PLAN_LINUX === '1') {
+      if (specifier === './check-tests-covered.mjs' && process.env.SLOT_FIXTURE_PLAN_PLATFORM) {
+        // The plan is made for this platform whatever the host is: which suites a platform runs locally is the planner's own
+        // table, not what these fixtures check (7938efeb PR-2).
         const planner = JSON.stringify(${JSON.stringify(plannerModule)});
         const source = 'export * from ' + planner + '; import { planTargetedFiles as plan } from ' + planner +
-          '; export const planTargetedFiles = (root, suite, named, options) => plan(root, suite, named, { ...options, platform: "linux" });';
+          '; export const planTargetedFiles = (root, suite, named, options) => plan(root, suite, named, { ...options, platform: ' + JSON.stringify(process.env.SLOT_FIXTURE_PLAN_PLATFORM) + ' });';
         return { url: 'data:text/javascript,' + encodeURIComponent(source), shortCircuit: true };
       }
       if (specifier !== './local-suite-slots.mjs') return next(specifier, context);
@@ -5434,8 +5436,11 @@ test('77e88395 run-files: the named tests pass but a listed file gained a real-c
     fixtureBase(root);
     fixtureWrite(root, TARGET_RETRIGGER, clockUse('first') + clockUse('second'));
   };
+  // Planned as win32 on every host: the changed test file also reaches the clued-cloud suite, a Linux-local group that this
+  // fixture tree cannot run (no apps/clued-cloud/scripts/run-tests.mjs), and a group that is red skips the scan (7938efeb PR-2).
+  // The named tests are then the only group that runs, on Linux and on Windows alike.
   for (const onlyNamed of [false, true]) {
-    const run = start(`clock-grew-${onlyNamed}`, { mode: '--run-files', body: clockUse('first'), extraFiles: CLOCK_FILES, prepare: grown, onlyNamed });
+    const run = start(`clock-grew-${onlyNamed}`, { mode: '--run-files', body: clockUse('first'), extraFiles: CLOCK_FILES, prepare: grown, onlyNamed, extraEnv: { SLOT_FIXTURE_PLAN_PLATFORM: 'win32' } });
     assert.deepEqual(await run.done, [1, null], run.output());
     assert.match(run.output(), CLOCK_GREW);
     assert.match(run.output(), /retrigger-counter\.test\.mjs: real-clock uses grew from 1 to 2/);
