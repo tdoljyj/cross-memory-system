@@ -176,6 +176,6 @@ export async function main(argv) {
   await runSlot(servicePorts({ root, slotsRoot }), { slotsRoot });
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (import.meta.main) {
   main(process.argv.slice(2)).catch(error => { process.stdout.write(JSON.stringify({ event: 'exit', code: error?.code ?? 'RUNNER_SLOT_FAILED' }) + '\n'); process.exitCode = 1; });
 }
