@@ -400,6 +400,27 @@ ConvertTo-Json -Compress @((Test-OldRootQuiet).codes)
             CONTINUE.build(str(self.s.launcher), ci_root=str(self.s.ci))
         self.assertEqual((caught.exception.code, caught.exception.detail), ('PRIOR_LAUNCHER_REFUSED', 'NOT_A_CONTINUATION_OF_THIS_TEMPLATE'))
 
+    def test_the_main_region_is_the_line_alone_not_any_text_that_names_it(self):
+        # a launcher whose text before the real #region main names the marker (a comment) and repeats right after it a line starting with a
+        # main-region step prefix: the cut must be the marker's own line alone, so both stay ahead of the real main region and the
+        # a-timeout step count is not thrown off (the old split cut at the comment and counted that line into the main region)
+        fragment, finish = CONTINUE.reviewed_sources()
+        self.s.write()
+        raw = self.s.launcher.read_bytes()
+        source, block, _ = CONTINUE.RESUME.parse_original(raw, sha(raw))   # the prior launcher as build() reads it
+        marker = '#region main'
+        head, rest = source.split(marker, 1)
+        self.assertEqual(head.count(marker), 0)   # the template's own marker is the only one before it
+        prefix_line = '    $linux = Step-LinuxRoot\n'   # a main-region line, as a-timeout counts lines by its prefix
+        self.assertEqual(rest.count(prefix_line), 1)   # the real main region holds it exactly once, on the cut's own side
+        note = '# see ' + marker + ' below\n'
+        source = source.replace(head + marker, head + note + prefix_line + marker, 1)
+        result = CONTINUE.transform(source, block, block, '', 'a-timeout', None, fragment, finish)   # the old split cut at the comment and refused
+        self.assertIn(note + prefix_line, result)   # the comment and the line are carried over unchanged, together
+        self.assertLess(result.index(note), result.index(marker + '\n'))   # ahead of the real marker: where the old split cut
+        main = result.split(marker + '\n', 1)[1]
+        self.assertEqual(main.count('$continue = Step-Continue'), 1)   # the continuation's own step, once, in the real main region
+
     def test_the_command_is_generate_py_with_two_paths_and_no_node_value(self):
         generate = str(LAUNCHER / 'generate.py')
         missing = str(self.s.root / 'no-such-launcher.ps1')
