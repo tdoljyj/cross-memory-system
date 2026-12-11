@@ -364,10 +364,11 @@ public static class BrokerPureTests
             var delivery=Path.Combine(root,"fleet-delivery");
             var pending=Renewal.Object(File.ReadAllText(Path.Combine(delivery,"pending.json")));
             var operation=Path.Combine(delivery,Renewal.Str(pending,"requestSha256"),Renewal.Str(pending,"operationId"));
+            FleetPull.LaunchRequest launch=null;
             try {
                 switch (args[3]) {
                     case "launch":
-                        var launch=FleetPull.ReadReinstallLaunch(delivery,now);
+                        launch=FleetPull.ReadReinstallLaunch(delivery,now);
                         if (launch==null) { Console.WriteLine("NO_REQUEST"); return 0; }
                         var reads=0;
                         FleetPull.AuthorizeReinstallLaunch(root,launch,()=> {
@@ -389,7 +390,12 @@ public static class BrokerPureTests
                     default: return 2;
                 }
                 Console.WriteLine("OK");
-            } catch (BrokerRefusal e) { Console.WriteLine(e.Code); }
+            } catch (BrokerRefusal e) {
+                // 7ff9b7b6 T3：同 StartReinstallLaunch 一样把拒绝写进 launch-response.json，并把全部不符项打到 stderr。
+                Console.WriteLine(e.Code);
+                Console.Error.WriteLine("problems:"+string.Join(",",e.Reasons ?? new[]{e.Code}));
+                if (launch!=null) FleetPull.RefuseReinstallLaunch(launch,e.Code,e.Reasons);
+            }
             return 0;
         }
         string dir = Path.Combine(Path.GetTempPath(), "clued-broker-pure-" + Guid.NewGuid().ToString("N"));

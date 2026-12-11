@@ -228,6 +228,7 @@ function Get-StageFailure([string]$stage, $exception) {
     elseif ($message -cmatch '^([A-Z][A-Z0-9_]+)(?::|$)') { $Matches[1] }
     else { 'BOOTSTRAP_STAGE_FAILED' }
   $failure = [ordered]@{ status = 'BOOTSTRAP_STAGE_FAILED'; stage = $stage; code = $code; message = $message; type = $exception.GetType().FullName }
+  if ($exception.Data.Contains('problems')) { $failure.problems = @($exception.Data['problems']) }
   if ($code -ceq 'FLEET_WSL_CLEANUP_ENTRY_REFUSED' -and $exception.Data.Contains('FleetWslCleanupEntries')) {
     $names = $exception.Data['FleetWslCleanupEntries']
     $failure.detail = @{ found = @($names | Select-Object -First 30 | ForEach-Object { Protect-FleetDebugText $_ }); foundCount = $names.Count }
@@ -699,6 +700,58 @@ function Get-FleetEntryFunctions([string]$path) {
   }
   [scriptblock]::Create(($parts -join [Environment]::NewLine))
 }
+# 7ff9b7b6: this bootstrap's one check of its Broker delivery (the installed entry is older code). Every mismatch is named at once
+# (Data['problems']); expiry alone is FLEET_REINSTALL_DELIVERY_EXPIRED (retried). After the spent record (-AfterSpent, the UAC
+# answered) expiry is no reason: the protected stage checks the server itself.
+function Get-FleetDeliverySubject([string]$operatorSid, [string]$operationId, [string]$bootstrap, [string]$archive, [string]$acceptance,
+    [string]$from, [switch]$AfterSpent) {
+  $has = $PSBoundParameters
+  $p = Read-FleetDeliveryJson (Join-Path $FleetDeliveryRoot 'pending.json') 16384
+  $c = Read-FleetDeliveryJson (Join-Path $FleetResidentRoot 'upgrade\current.json')
+  $now = [DateTimeOffset]::UtcNow
+  $f = try { $p.targetFingerprint } catch { $null }
+  $d = try { Join-Path $FleetDeliveryRoot ([string]$p.requestSha256 + '\' + $p.operationId + '\assets') } catch { '' }
+  $problems = New-Object Collections.Generic.List[string]
+  foreach ($t in @(@('contract', { $p.contract -ceq 'clued.independent-ci.fleet-reinstall/1' }), @('operatorSid', { $p.operatorSid -ceq $operatorSid }),
+      @('operationId', { $p.operationId -cmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -and (-not $operationId -or $p.operationId -ceq $operationId) }),
+      @('requestSha256', { $p.requestSha256 -cmatch '^[0-9a-f]{64}$' }), @('version', { $f.version -cmatch '^[A-Za-z0-9][A-Za-z0-9._+-]*$' }),
+      @('installGeneration', { $c.generation -eq $p.installGeneration }), @('installReceiptSha256', { $c.installReceiptSha256 -ceq $p.installReceiptSha256 }),
+      @('from', { -not $has.ContainsKey('from') -or $from -ceq $d }),
+      @('bootstrap', { -not $has.ContainsKey('bootstrap') -or $bootstrap -ceq (Join-Path $d ('fleet-node-' + $f.version + '.bootstrap.ps1')) }),
+      @('bootstrapSha256', { -not $has.ContainsKey('bootstrap') -or (Sha256File $bootstrap) -ceq $p.bootstrapSha256 }),
+      @('archive_sha256', { -not $has.ContainsKey('archive') -or $archive -ceq $f.archive_sha256 }),
+      @('acceptance_sha256', { -not $has.ContainsKey('acceptance') -or $acceptance -ceq $f.acceptance_sha256 }),
+      @('paused', { -not [IO.File]::Exists((Join-Path $FleetResidentRoot 'state\PAUSED.json')) -or
+        ((Test-Path -LiteralPath 'function:Test-FleetOwnInstallHold') -and (Test-FleetOwnInstallHold $FleetResidentRoot)) }),
+      @('upgrade', { $u = Read-FleetDeliveryJson (Join-Path $FleetResidentRoot 'upgrade\status.json'); -not $u.op -or $u.op.state -cin @('SUCCEEDED',
+        'SUCCEEDED_STILL_PAUSED','REFUSED','GRANT_REJECTED','GRANT_EXPIRED','CANCELLED','STALE','ROLLED_BACK_PAUSED') }),
+      @('expiresAt', { $AfterSpent -or ([DateTimeOffset]$p.expiresAt) -gt $now }))) {
+    if (-not $(try { [bool](& $t[1]) } catch { $false })) { $problems.Add($t[0]) }
+  }
+  if ($problems.Count) {
+    $e = [InvalidOperationException]::new($(if (@($problems | Where-Object { $_ -cnotin @('paused','upgrade','expiresAt') }).Count) { 'FLEET_REINSTALL_SUBJECT_CHANGED' }
+      elseif ($problems.Contains('paused')) { 'FLEET_REINSTALL_PAUSED' } elseif ($problems.Contains('upgrade')) { 'FLEET_REINSTALL_UPGRADE_IN_PROGRESS' }
+      else { 'FLEET_REINSTALL_DELIVERY_EXPIRED' }))
+    $e.Data['problems'] = @($problems)
+    throw $e
+  }
+  $p
+}
+# 048768df: the Owner's window keeps no quick edit, so a click cannot select in it and hold every write. Best effort only.
+function Disable-FleetConsoleQuickEdit {
+  try {
+    $t = Add-Type -Name ConsoleMode -Namespace CluedBootstrap -PassThru -MemberDefinition @'
+[DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr CreateFileW(string n, uint a, uint s, IntPtr p, uint d, uint f, IntPtr t);
+[DllImport("kernel32.dll")] public static extern bool GetConsoleMode(IntPtr h, out uint m);
+[DllImport("kernel32.dll")] public static extern bool SetConsoleMode(IntPtr h, uint m);
+[DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
+'@
+    $h = $t::CreateFileW('CONIN$', [uint32]3221225472, 3, [IntPtr]::Zero, 3, 0, [IntPtr]::Zero)
+    if ($h -eq [IntPtr]::Zero -or $h -eq [IntPtr](-1)) { return }
+    try { $m = [uint32]0; if ($t::GetConsoleMode($h, [ref]$m)) { $null = $t::SetConsoleMode($h, [uint32](($m -bor 0x80) - ($m -band 0x40))) } }
+    finally { $null = $t::CloseHandle($h) }
+  } catch { }
+}
 
 function Get-FleetManualReinstallRecovery($context, [string]$entryScript, [switch]$CheckActiveStage) {
   $journal = Join-Path $FleetResources.journalRoot 'operation.json'
@@ -1113,80 +1166,6 @@ function Stop-Bootstrap([string]$step, [string]$code, $detail) {
   # install child result named $stage must never shadow the entry's mode.
   if ($script:Stage -cin @('debug-round','debug-worker')) { throw 'FLEET_DEBUG_BOOTSTRAP_REFUSED' }
   exit 1
-}
-# One elevated stage of this same file (-File, arguments one by one). Returns its exit, its last JSON object and the output file;
-# declined: { declined = $true } (the caller decides what follows).
-function Invoke-Elevated([string]$step, [string[]]$named, [int]$limitSeconds, [string[]]$switches = @()) {
-  $result = Join-Path $script:Work ('elevated-' + $step + '-' + [Guid]::NewGuid().ToString('N') + '.txt')
-  $arguments = try { Get-ElevatedArguments $script:Self (@('-Stage', $step, '-Result', $result) + @($named)) $switches } catch { Stop-Bootstrap $step 'ELEVATED_ARGUMENT_REFUSED' ([string]$_.Exception.Message) }
-  $p = $null
-  $launch = $null
-  if ($script:ReinstallPreflight) {
-    try {
-      $launch = Request-FleetReinstallLaunchPermit $script:ReinstallPreflight
-      if (-not (Test-FleetInteractiveDesktop)) { throw 'FLEET_WAITING_FOR_OWNER_SESSION' }
-      $latest = Get-FleetReinstallDelivery $script:ReinstallPreflight.operatorSid $ReinstallOperation
-      Assert-FleetReinstallLaunchPermit $script:ReinstallPreflight $launch
-      $spent = Join-Path $FleetDeliveryRoot ('claims\' + $ReinstallOperation + '.spent.json')
-      Write-FleetOperatorRecord $spent @{ operationId = $ReinstallOperation; nonce = $launch.nonce } -Create
-      $script:ReinstallClaimed = $true
-      try {
-        Write-FleetReinstallClaim $ReinstallOperation 'PENDING_UAC' ''
-        if (-not (Test-FleetInteractiveDesktop)) { throw 'FLEET_WAITING_FOR_OWNER_SESSION' }
-        Assert-FleetReinstallLaunchPermit $latest $launch
-      } catch {
-        $failure = [string]$_.Exception.Message
-        if ($failure -cin @('FLEET_WAITING_FOR_OWNER_SESSION','FLEET_REINSTALL_PERMIT_EXPIRED')) {
-          # The preflight lock is still held, and this branch has never invoked RunAs.
-          Write-FleetReinstallClaim $ReinstallOperation 'PREFLIGHT' $failure
-          [IO.File]::Delete($spent)
-          $script:ReinstallClaimed = $false
-        }
-        throw
-      }
-    } catch {
-      $code = [string]$_.Exception.Message
-      if ($code -cnotmatch '^[A-Z][A-Z0-9_]{1,79}$') { $code = 'FLEET_REINSTALL_PERMIT_REFUSED' }
-      Stop-Bootstrap $step $code $null
-    }
-  }
-  try { $p = Start-ShellRunAs $PowerShellExe $arguments }
-  catch {
-    if (Test-UacDeclined $_.Exception) {
-      # Win32 1223 says ShellExecuteEx created no process: no elevated run happened. The marker lets the owner's return
-      # ask once more (through a new operation); a write that fails leaves this an unknown interruption, the safe side.
-      if ($launch) {
-        try { Write-FleetOperatorRecord (Join-Path $FleetDeliveryRoot ('claims\' + $ReinstallOperation + '.declined.json')) @{
-          operationId = $ReinstallOperation; nonce = $launch.nonce
-          sessionId = [Diagnostics.Process]::GetCurrentProcess().SessionId; at = [DateTimeOffset]::UtcNow.ToString('o')
-        } -Create } catch { }
-      }
-      return [ordered]@{ declined = $true; exit = $null; last = $null; output = $null }
-    }
-    throw
-  }
-  finally {
-    if ($launch) {
-      try { Write-FleetOperatorRecord (Join-Path $FleetDeliveryRoot ('claims\' + $ReinstallOperation + '.launched.json')) @{
-        operationId = $ReinstallOperation; nonce = $launch.nonce
-      } } catch { }
-    }
-  }
-  if ($script:ReinstallClaimed) { try { Write-FleetReinstallClaim $ReinstallOperation 'INSTALLING' $null } catch {} }
-  $watch = if (Test-Path -LiteralPath 'function:Show-InstallProgress') { @{ pid = $p.Id; n = 0 } }
-  $deadline = [DateTime]::UtcNow.AddSeconds($limitSeconds)
-  $ended = $false
-  while (-not $ended -and [DateTime]::UtcNow -lt $deadline) { $ended = $p.WaitForExit(2000); if ($watch) { Show-InstallProgress $watch } }
-  if (-not $ended) { $ended = $p.WaitForExit(0) }
-  if (-not $ended) {
-    foreach ($l in @((Read-StageResult $result).lines)) { [Console]::Out.WriteLine($l) }   # what the stage printed so far, as it is (never this function's value)
-    Stop-Bootstrap $step 'ELEVATED_RUN_STILL_RUNNING' ([ordered]@{ pid = $p.Id; output = $result; note = 'nothing was killed' })
-  }
-  if ($launch) { $script:ReinstallFinished = $true }
-  $read = Read-StageResult $result
-  foreach ($l in @($read.lines)) { [Console]::Out.WriteLine($l) }   # the stage's lines, as they are (the child's step lines, the stage's notes, its verdict)
-  if ($null -eq $read.last) { Stop-Bootstrap $step 'STAGE_GAVE_NO_VERDICT' ([ordered]@{ exit = $p.ExitCode; output = $result; lines = @($read.lines).Count }) }
-  [ordered]@{ declined = $false; exit = $p.ExitCode; last = $read.last; output = $result }
 }
 function Set-FleetChildEnvironment([Diagnostics.ProcessStartInfo]$startInfo, [hashtable]$overrides) {
   foreach ($name in $overrides.Keys) {
@@ -3095,10 +3074,7 @@ function Invoke-Stage {
       Assert-FleetDeliveryTrust 'C:\ProgramData\CluedFleetDelivery'
       Assert-FleetDeliveryTrust $FleetDeliveryEntry
       . (Get-FleetEntryFunctions $FleetDeliveryEntry)
-      $delivery = Get-FleetReinstallDelivery $me.User.Value $ReinstallOperation
-      if ($ArchiveSha256 -cne $delivery.targetFingerprint.archive_sha256 -or $AcceptanceSha256 -cne $delivery.targetFingerprint.acceptance_sha256 -or
-          $PSCommandPath -cne (Join-Path (Get-FleetReinstallAssetDirectory $delivery) ('fleet-node-' + $delivery.targetFingerprint.version + '.bootstrap.ps1')) -or
-          (Sha256File $PSCommandPath) -cne $delivery.bootstrapSha256) { throw 'FLEET_REINSTALL_SUBJECT_CHANGED' }
+      $delivery = Get-FleetDeliverySubject $me.User.Value $ReinstallOperation $PSCommandPath $ArchiveSha256 $AcceptanceSha256 -AfterSpent
       $deliveryResult = Join-Path (Split-Path -Parent (Get-FleetReinstallAssetDirectory $delivery)) 'result.json'
       $resultDelivery = $delivery
     }
@@ -3700,10 +3676,10 @@ function Invoke-Bootstrap([switch]$DebugRound) {
     Assert-FleetDeliveryTrust 'C:\ProgramData\CluedFleetDelivery'
     Assert-FleetDeliveryTrust $FleetDeliveryEntry
     . (Get-FleetEntryFunctions $FleetDeliveryEntry)
-    $delivery = Get-FleetReinstallDelivery $operator $ReinstallOperation
-    if ($script:From -cne (Get-FleetReinstallAssetDirectory $delivery) -or
-        $script:Self -cne (Join-Path $script:From ('fleet-node-' + $delivery.targetFingerprint.version + '.bootstrap.ps1')) -or
-        (Sha256File $script:Self) -cne $delivery.bootstrapSha256) { Stop-Bootstrap 'arguments' 'FLEET_REINSTALL_SUBJECT_CHANGED' $null }
+    $delivery = try { Get-FleetDeliverySubject $operator $ReinstallOperation $script:Self -from $script:From } catch {
+      if ([string]$_.Exception.Message -cnotmatch '^FLEET_REINSTALL_') { throw }
+      Stop-Bootstrap 'arguments' ([string]$_.Exception.Message) $(if ($_.Exception.Data.Contains('problems')) { @{ problems = @($_.Exception.Data['problems']) } })
+    }
     $lockFile = Join-Path $FleetDeliveryRoot ('claims\' + $ReinstallOperation + '.preflight.lock')
     $script:ReinstallPreflightLock = [IO.File]::Open($lockFile, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
     if (-not (Test-FleetPreflightDue $ReinstallOperation)) { Stop-Bootstrap 'arguments' 'FLEET_REINSTALL_ALREADY_CLAIMED' $null }
@@ -3913,7 +3889,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
   if ($mode -cin @('Probe','Reinstall','Retire','Rollback') -and -not $Reset) {
     $context = New-FleetContext $acceptLocal $archiveSha $operator $Action
     $preview = if ($delivery) {
-      $latest = Get-FleetReinstallDelivery $operator $ReinstallOperation
+      $latest = Get-FleetDeliverySubject $operator $ReinstallOperation
       if ($latest.hasPeer -ne $delivery.hasPeer -or $context.archiveSha256 -cne $latest.targetFingerprint.archive_sha256 -or
           $context.acceptanceSha256 -cne $latest.targetFingerprint.acceptance_sha256 -or $context.grantId -cne $latest.grantId) {
         Stop-Bootstrap 'host' 'FLEET_REINSTALL_PREVIEW_CHANGED' $null
@@ -3978,6 +3954,7 @@ if ($MyInvocation.InvocationName -ne '.') {
   }
   elseif ($Stage) { Invoke-Stage }
   else {
+    Disable-FleetConsoleQuickEdit
     $script:BootstrapBound = $PSBoundParameters   # the same command again (Invoke-HostElevation, entry B)
     try { Invoke-Bootstrap }
     catch {

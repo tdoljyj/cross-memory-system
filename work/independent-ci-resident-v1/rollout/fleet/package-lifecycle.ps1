@@ -3744,7 +3744,7 @@ function New-FleetStaleReinstallApproval([string]$from, [string]$bootstrap, [str
 }
 
 # The host stage's elevation (moved from bootstrap.ps1, which the first-generation residents download under a size limit): loaded with this file by
-# Invoke-Bootstrap; Invoke-Elevated and Test-UacDeclined are bootstrap's own.
+# Invoke-Bootstrap; Invoke-Elevated is here too (7ff9b7b6), Test-UacDeclined is bootstrap's own.
 # The same command again: this run's bound parameters (a switch only when set), every value inside the elevated whitelist.
 function Get-BootstrapRerunArguments([string]$scriptFile, $bound) {
   $named = @(); $switches = @()
@@ -3810,11 +3810,87 @@ function Invoke-HostElevation([string]$entryScript, [string[]]$named, [int]$limi
   Restart-Bootstrap $rerun
 }
 
+# One elevated stage of this same file (moved from bootstrap.ps1 for its size limit, 7ff9b7b6) (-File, arguments one by one). Returns its exit, its last JSON object and the output file;
+# declined: { declined = $true } (the caller decides what follows).
+function Invoke-Elevated([string]$step, [string[]]$named, [int]$limitSeconds, [string[]]$switches = @()) {
+  $result = Join-Path $script:Work ('elevated-' + $step + '-' + [Guid]::NewGuid().ToString('N') + '.txt')
+  $arguments = try { Get-ElevatedArguments $script:Self (@('-Stage', $step, '-Result', $result) + @($named)) $switches } catch { Stop-Bootstrap $step 'ELEVATED_ARGUMENT_REFUSED' ([string]$_.Exception.Message) }
+  $p = $null
+  $launch = $null
+  if ($script:ReinstallPreflight) {
+    try {
+      $launch = Request-FleetReinstallLaunchPermit $script:ReinstallPreflight
+      if (-not (Test-FleetInteractiveDesktop)) { throw 'FLEET_WAITING_FOR_OWNER_SESSION' }
+      $latest = Get-FleetDeliverySubject $script:ReinstallPreflight.operatorSid $ReinstallOperation
+      Assert-FleetReinstallLaunchPermit $script:ReinstallPreflight $launch
+      $spent = Join-Path $FleetDeliveryRoot ('claims\' + $ReinstallOperation + '.spent.json')
+      Write-FleetOperatorRecord $spent @{ operationId = $ReinstallOperation; nonce = $launch.nonce } -Create
+      $script:ReinstallClaimed = $true
+      try {
+        Write-FleetReinstallClaim $ReinstallOperation 'PENDING_UAC' ''
+        if (-not (Test-FleetInteractiveDesktop)) { throw 'FLEET_WAITING_FOR_OWNER_SESSION' }
+        Assert-FleetReinstallLaunchPermit $latest $launch
+      } catch {
+        $failure = [string]$_.Exception.Message
+        if ($failure -cin @('FLEET_WAITING_FOR_OWNER_SESSION','FLEET_REINSTALL_PERMIT_EXPIRED')) {
+          # The preflight lock is still held, and this branch has never invoked RunAs.
+          Write-FleetReinstallClaim $ReinstallOperation 'PREFLIGHT' $failure
+          [IO.File]::Delete($spent)
+          $script:ReinstallClaimed = $false
+        }
+        throw
+      }
+    } catch {
+      $code = [string]$_.Exception.Message
+      if ($code -cnotmatch '^[A-Z][A-Z0-9_]{1,79}$') { $code = 'FLEET_REINSTALL_PERMIT_REFUSED' }
+      Stop-Bootstrap $step $code $(if ($_.Exception.Data.Contains('problems')) { @{ problems = @($_.Exception.Data['problems']) } })
+    }
+  }
+  try { $p = Start-ShellRunAs $PowerShellExe $arguments }
+  catch {
+    if (Test-UacDeclined $_.Exception) {
+      # Win32 1223 says ShellExecuteEx created no process: no elevated run happened. The marker lets the owner's return
+      # ask once more (through a new operation); a write that fails leaves this an unknown interruption, the safe side.
+      if ($launch) {
+        try { Write-FleetOperatorRecord (Join-Path $FleetDeliveryRoot ('claims\' + $ReinstallOperation + '.declined.json')) @{
+          operationId = $ReinstallOperation; nonce = $launch.nonce
+          sessionId = [Diagnostics.Process]::GetCurrentProcess().SessionId; at = [DateTimeOffset]::UtcNow.ToString('o')
+        } -Create } catch { }
+      }
+      return [ordered]@{ declined = $true; exit = $null; last = $null; output = $null }
+    }
+    throw
+  }
+  finally {
+    if ($launch) {
+      try { Write-FleetOperatorRecord (Join-Path $FleetDeliveryRoot ('claims\' + $ReinstallOperation + '.launched.json')) @{
+        operationId = $ReinstallOperation; nonce = $launch.nonce
+      } } catch { }
+    }
+  }
+  if ($script:ReinstallClaimed) { try { Write-FleetReinstallClaim $ReinstallOperation 'INSTALLING' $null } catch {} }
+  $watch = if (Test-Path -LiteralPath 'function:Show-InstallProgress') { @{ pid = $p.Id; n = 0 } }
+  $deadline = [DateTime]::UtcNow.AddSeconds($limitSeconds)
+  $ended = $false
+  while (-not $ended -and [DateTime]::UtcNow -lt $deadline) { $ended = $p.WaitForExit(2000); if ($watch) { Show-InstallProgress $watch } }
+  if (-not $ended) { $ended = $p.WaitForExit(0) }
+  if (-not $ended) {
+    foreach ($l in @((Read-StageResult $result).lines)) { [Console]::Out.WriteLine($l) }   # what the stage printed so far, as it is (never this function's value)
+    Stop-Bootstrap $step 'ELEVATED_RUN_STILL_RUNNING' ([ordered]@{ pid = $p.Id; output = $result; note = 'nothing was killed' })
+  }
+  if ($launch) { $script:ReinstallFinished = $true }
+  $read = Read-StageResult $result
+  foreach ($l in @($read.lines)) { [Console]::Out.WriteLine($l) }   # the stage's lines, as they are (the child's step lines, the stage's notes, its verdict)
+  if ($null -eq $read.last) { Stop-Bootstrap $step 'STAGE_GAVE_NO_VERDICT' ([ordered]@{ exit = $p.ExitCode; output = $result; lines = @($read.lines).Count }) }
+  [ordered]@{ declined = $false; exit = $p.ExitCode; last = $read.last; output = $result }
+}
 # One ShellExecuteEx start (verb runas): unlike Start-Process -Verb, whose error keeps only the message, a failure here keeps its
 # Win32Exception (1223: the prompt declined or expired) for Test-UacDeclined. The arguments are joined with blanks, as Start-Process did.
+# 048768df: the stage's window is hidden. Its lines go to the -Result file and the Owner's window shows them; a visible one could only
+# be clicked into a selection that holds every write (the UAC prompt itself is shown as before).
 function Start-ShellRunAs([string]$file, [string[]]$arguments, [string]$verb = 'runas') {
   $si = New-Object Diagnostics.ProcessStartInfo
   $si.FileName = $file; $si.Arguments = (@($arguments) -join ' ')
-  $si.UseShellExecute = $true; $si.Verb = $verb; $si.WindowStyle = [Diagnostics.ProcessWindowStyle]::Normal
+  $si.UseShellExecute = $true; $si.Verb = $verb; $si.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
   [Diagnostics.Process]::Start($si)
 }
