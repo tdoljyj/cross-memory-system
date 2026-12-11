@@ -6,32 +6,124 @@
 //   node scripts/ci/push-preflight.mjs --root <工作树> --range <基准>..<提交>
 //
 // 退出 0：全部通过；1：拒推（原因逐条打印，一次报全）；2：核不了（git 或 gitleaks 跑不成），同样不推。
+// 只引 node: 内置模块：推送钩子把这一个文件单独取出来跑（任务 ba2837ec）。
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { inflateRawSync } from 'node:zlib';
 
 // 代理留下的日志/结果文件：一旦进历史，删掉也还在（11-17）。与 push.sh 的 JUNK_RE 逐字同义。
 export const JUNK_PATTERN = /\.log$|(^|\/)(outputs|gitleaks-verification|\.task-evidence|[^/]*-evidence|\.sites-runtime)\/|(^|\/)-o(\.md)?$|(^|\/)[^/]*(-o\.md|\.result\.md)$|(^|\/)(RESULT|REPORT)-[^/]*\.md$/;
 
-// 钉死的 gitleaks：版本与 Windows 可执行文件的 SHA-256（官方发行包）。位置不写死：CLUED_GITLEAKS 或 PATH，摘要不能改。
+// 钉死的 gitleaks：gitleaks 在哪、是什么的唯一来源（任务 ba2837ec）。键是“平台-架构”；官方发行包与包里 exe 的 SHA-256
+// 都钉死（包摘要与官方 checksums.txt 一致）。路径由它推出：<家目录>/.cache/clued-tools/gitleaks-<版本>/<exe>，第一次用时自取。
+// 只钉 win32-x64：推送前检查只在 Windows 的发起节点和 DESK 上跑（远端作业不走这里）。
 export const GITLEAKS = {
   version: '8.30.1',
-  sha256: '17157e2ee8b76fc8b1d8bee607a250e34b8a8023c8bc81822d4b5ee4d78fcb7c',
+  assets: {
+    'win32-x64': {
+      archive: 'gitleaks_8.30.1_windows_x64.zip',
+      archiveSha256: 'd29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e',
+      exe: 'gitleaks.exe',
+      exeSha256: '17157e2ee8b76fc8b1d8bee607a250e34b8a8023c8bc81822d4b5ee4d78fcb7c',
+    },
+  },
 };
 
-// gitleaks 在哪：先 CLUED_GITLEAKS（原样），再按 PATH 顺序找（Windows 上环境变量名不分大小写）。找不到为 null。
-export function gitleaksPath(env = process.env) {
-  if (env.CLUED_GITLEAKS) return env.CLUED_GITLEAKS;
-  const windows = process.platform === 'win32';
-  const key = Object.keys(env).find((name) => (windows ? name.toUpperCase() === 'PATH' : name === 'PATH'));
-  const name = windows ? 'gitleaks.exe' : 'gitleaks';
-  for (const dir of String(key ? env[key] : '').split(path.delimiter).filter(Boolean)) {
-    const candidate = path.join(dir, name);
-    if (existsSync(candidate)) return candidate;
+const assetOf = (pin, platform, arch) => pin.assets?.[`${platform}-${arch}`] ?? null;
+const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const digestOf = (file) => { try { return sha256(readFileSync(file)); } catch { return null; } };
+
+// 缓存在家目录下：打包的 Windows 应用看到的 AppData 会被重定向（同 local-verify.mjs 的缓存）。本平台没钉死的为 null。
+export function gitleaksCachePath({ home = os.homedir(), pin = GITLEAKS, platform = process.platform, arch = process.arch } = {}) {
+  const asset = assetOf(pin, platform, arch);
+  return asset ? path.join(home, '.cache', 'clued-tools', `gitleaks-${pin.version}`, asset.exe) : null;
+}
+
+// 只查不取：缓存里有、摘要对才返回路径，否则 null（测试用，不访问网络）。
+export function cachedGitleaks({ home = os.homedir(), pin = GITLEAKS, platform = process.platform, arch = process.arch } = {}) {
+  const exe = gitleaksCachePath({ home, pin, platform, arch });
+  return exe && digestOf(exe) === assetOf(pin, platform, arch).exeSha256 ? exe : null;
+}
+
+// 从 zip 里只取一项（中央目录按名找，deflate 或存储），纯 node，不调 tar、不看 PATH。zip64 不认。
+function unzipOne(zip, name) {
+  const floor = Math.max(0, zip.length - 22 - 0xffff);
+  let end = -1;
+  for (let at = zip.length - 22; at >= floor; at--) if (zip.readUInt32LE(at) === 0x06054b50) { end = at; break; }
+  if (end < 0) throw new Error('不是 zip（找不到中央目录结尾）');
+  const count = zip.readUInt16LE(end + 10);
+  let at = zip.readUInt32LE(end + 16);
+  for (let index = 0; index < count; index++) {
+    if (zip.readUInt32LE(at) !== 0x02014b50) throw new Error('zip 中央目录损坏');
+    const method = zip.readUInt16LE(at + 10);
+    const size = zip.readUInt32LE(at + 20);
+    const nameLength = zip.readUInt16LE(at + 28);
+    const local = zip.readUInt32LE(at + 42);
+    const entry = zip.toString('utf8', at + 46, at + 46 + nameLength);
+    at += 46 + nameLength + zip.readUInt16LE(at + 30) + zip.readUInt16LE(at + 32);
+    if (entry !== name) continue;
+    if (size === 0xffffffff || local === 0xffffffff) throw new Error(`${name} 是 zip64 项，不认`);
+    if (zip.readUInt32LE(local) !== 0x04034b50) throw new Error('zip 本地头损坏');
+    const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+    const data = zip.subarray(start, start + size);
+    if (method === 8) return inflateRawSync(data);
+    if (method === 0) return Buffer.from(data);
+    throw new Error(`${name} 的压缩方式 ${method} 不认`);
   }
-  return null;
+  throw new Error(`包里没有 ${name}`);
+}
+
+// 网络类失败（连不上、5xx、读包体断开）才重试，同 push.sh 的 retry：共 3 次，间隔 3、6 秒。摘要不符、404 不重试。
+const TRIES = 3;
+class NetworkError extends Error {}
+
+async function download(url, fetch) {
+  let response;
+  try { response = await fetch(url, { redirect: 'follow' }); } catch (error) { throw new NetworkError(error.cause?.message ? `${error.message}（${error.cause.message}）` : error.message); }
+  if (response.status >= 500) throw new NetworkError(`HTTP ${response.status}`);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  try { return Buffer.from(await response.arrayBuffer()); } catch (error) { throw new NetworkError(`读包体失败：${error.message}`); }
+}
+
+// 解析钉死的 gitleaks：缓存在、摘要对就用；不在或坏了就从 GitHub Release 取，核包摘要、只解 exe、核 exe 摘要，
+// 写临时名后原子 rename 落位（坏缓存被覆盖，不用人去删）。返回 { exe } 或 { error }（带原因与第几次），临时文件不留。
+export async function resolveGitleaks({ home = os.homedir(), fetch = globalThis.fetch, pin = GITLEAKS, platform = process.platform,
+  arch = process.arch, sleep = delay } = {}) {
+  const asset = assetOf(pin, platform, arch);
+  if (!asset) return { error: `本平台（${platform}-${arch}）没有钉死的 gitleaks 发行包` };
+  const exe = gitleaksCachePath({ home, pin, platform, arch });
+  if (digestOf(exe) === asset.exeSha256) return { exe };
+  const url = `https://github.com/gitleaks/gitleaks/releases/download/v${pin.version}/${asset.archive}`;
+  const failed = (attempt, reason) => ({ error: `取不到钉死的 gitleaks ${pin.version}（${url}，第 ${attempt} 次）：${reason}` });
+  for (let attempt = 1; ; attempt++) {
+    let zip;
+    try { zip = await download(url, fetch); } catch (error) {
+      if (error instanceof NetworkError && attempt < TRIES) { await sleep(attempt * 3000); continue; }
+      return failed(attempt, error.message);
+    }
+    const archiveDigest = sha256(zip);
+    if (archiveDigest !== asset.archiveSha256) return failed(attempt, `发行包摘要不符：${asset.archive} 的 SHA-256 是 ${archiveDigest}，钉死的是 ${asset.archiveSha256}`);
+    let bytes;
+    try { bytes = unzipOne(zip, asset.exe); } catch (error) { return failed(attempt, `解不出 ${asset.exe}：${error.message}`); }
+    const exeDigest = sha256(bytes);
+    if (exeDigest !== asset.exeSha256) return failed(attempt, `${asset.exe} 摘要不符：SHA-256 是 ${exeDigest}，钉死的是 ${asset.exeSha256}`);
+    const temp = `${exe}.${process.pid}-${randomUUID()}.tmp`;
+    try {
+      mkdirSync(path.dirname(exe), { recursive: true });
+      writeFileSync(temp, bytes, { mode: 0o755 });
+      renameSync(temp, exe);
+    } catch (error) {
+      // 两个进程同时取：rename 输了但目标已在、摘要对，就算成功。
+      if (digestOf(exe) !== asset.exeSha256) return failed(attempt, `落位 ${exe} 失败：${error.message}`);
+    } finally {
+      rmSync(temp, { force: true });
+    }
+    return { exe };
+  }
 }
 
 const RANGE = /^[0-9a-f]{40}\.\.[0-9a-f]{40}$/;
@@ -83,13 +175,12 @@ function writeBaseRules(root, base, dir, spawn) {
 }
 
 // gitleaks 和生成忽略表的脚本都在临时规则目录里跑（gitleaks 从被扫目录读 .gitleaksignore，脚本按 --config 的目录
-// 找自己的 git 仓库），提交历史经 GIT_DIR 读被扫的仓库。pin：钉死的版本与摘要（测试替换）。
-export function scanGitleaks(root, range, { spawn = spawnSync, env = process.env, pin = GITLEAKS } = {}) {
-  const exe = gitleaksPath(env);
-  if (!exe) return { error: '找不到 gitleaks（CLUED_GITLEAKS 未设、PATH 上也没有）' };
-  if (!existsSync(exe)) return { error: `找不到 gitleaks：CLUED_GITLEAKS 指的 ${exe} 不存在` };
-  const digest = createHash('sha256').update(readFileSync(exe)).digest('hex');
-  if (digest !== pin.sha256) return { error: `${exe} 的 SHA-256 是 ${digest}，不是钉死的 gitleaks ${pin.version}` };
+// 找自己的 git 仓库），提交历史经 GIT_DIR 读被扫的仓库。gitleaks 本身由 resolveGitleaks 按钉死表解析
+// （home、fetch、pin、sleep 原样交给它，测试替换）。
+export async function scanGitleaks(root, range, { spawn = spawnSync, env = process.env, home, fetch, pin, sleep } = {}) {
+  const resolved = await resolveGitleaks({ home, fetch, pin, sleep });
+  if (resolved.error) return { error: resolved.error };
+  const { exe } = resolved;
   const [base] = String(range).split('..');
   const ignore = path.join(os.tmpdir(), `push-preflight-${randomUUID()}.ignore`);
   const rules = mkdtempSync(path.join(os.tmpdir(), 'push-preflight-rules-'));
@@ -119,7 +210,7 @@ export function scanGitleaks(root, range, { spawn = spawnSync, env = process.env
 }
 
 // 全部规则一次跑完、一次报全：refused 是拒推的原因，error 是核不了的原因；两者都空才可推。
-export function preflight(root, range, { spawn = spawnSync, env = process.env, scan = scanGitleaks } = {}) {
+export async function preflight(root, range, { spawn = spawnSync, env = process.env, home, fetch, pin, sleep, scan = scanGitleaks } = {}) {
   const refused = [];
   const errors = [];
   if (!RANGE.test(range)) return { refused, errors: [`区间须是 <40 位基准>..<40 位提交>：${range}`] };
@@ -131,13 +222,13 @@ export function preflight(root, range, { spawn = spawnSync, env = process.env, s
     const octopus = octopusMerges(root, range, { spawn });
     if (octopus.length) refused.push(`有章鱼合并 ${octopus[0]}，gitleaks 扫不到它解冲突写的行`);
   } catch (error) { errors.push(`核不了章鱼合并：${error.message}`); }
-  const result = scan(root, range, { spawn, env });
+  const result = await scan(root, range, { spawn, env, home, fetch, pin, sleep });
   if (result.finding !== undefined) refused.push(`gitleaks 有发现：${result.finding}`);
   if (result.error) errors.push(result.error);
   return { refused, errors };
 }
 
-function main(argv) {
+async function main(argv) {
   const at = (flag) => { const index = argv.indexOf(flag); return index >= 0 ? argv[index + 1] : undefined; };
   const root = at('--root');
   const range = at('--range');
@@ -145,10 +236,10 @@ function main(argv) {
     console.error('用法：node scripts/ci/push-preflight.mjs --root <工作树> --range <基准>..<提交>');
     return 2;
   }
-  const { refused, errors } = preflight(path.resolve(root), range);
+  const { refused, errors } = await preflight(path.resolve(root), range);
   for (const line of refused) console.error(`被拒：${line}`);
   for (const line of errors) console.error(`核不了：${line}`);
   return errors.length ? 2 : refused.length ? 1 : 0;
 }
 
-if (import.meta.main) process.exitCode = main(process.argv.slice(2));
+if (import.meta.main) process.exitCode = await main(process.argv.slice(2));

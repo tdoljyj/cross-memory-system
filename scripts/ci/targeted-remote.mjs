@@ -301,7 +301,7 @@ export async function startRemote({ root, suite, files, base, env = process.env,
   try { await cleanupStale({ gh, git }); } catch { /* 清旧 ref 是顺手，出错不做 */ }
   let snap;
   try { snap = snapshot(root, { env }); } catch (error) { return skip(`打快照失败（${oneLine(error.message)}）`); }
-  const { refused, errors } = preflight(root, `${base}..${snap.sha}`, { env });
+  const { refused, errors } = await preflight(root, `${base}..${snap.sha}`, { env });
   if (refused.length || errors.length) return skip(`推送前检查未过（${[...refused, ...errors].map(oneLine).join('；')}）`);
   const pushed = await git(['push', REPOSITORY_URL, refspecFor(snap.sha)]);
   if (pushed.status !== 0) return skip(`推送快照失败（${oneLine(pushed.stderr)}）`);

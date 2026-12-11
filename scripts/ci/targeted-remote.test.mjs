@@ -412,9 +412,9 @@ test('用例 5：gitleaks 只有一个来源——钉死表推出的缓存路径
   const { gitleaksCachePath, preflight, resolveGitleaks, GITLEAKS } = await preflightModule();
   for (const file of ['scripts/ci/push-preflight.mjs', 'scripts/ci/targeted-remote.mjs', 'scripts/ci/gitleaks-range.test.mjs']) {
     const source = readFileSync(path.join(ROOT, file), 'utf8');
-    assert.doesNotMatch(source, /[A-Za-z]:[\\/]w[\\/]tools/, `${file}：不写死某台机器上的路径`);
-    assert.doesNotMatch(source, /CLUED_GITLEAKS/, `${file}：不认 CLUED_GITLEAKS`);
-    assert.doesNotMatch(source, /process\.env\.GITLEAKS/, `${file}：不认 GITLEAKS 环境变量`);
+    assert.ok(!/[A-Za-z]:[\\/]w[\\/]tools/.test(source), `${file}：不写死某台机器上的路径`);
+    assert.ok(!/CLUED_GITLEAKS/.test(source), `${file}：不认 CLUED_GITLEAKS`);
+    assert.ok(!/process\.env\.GITLEAKS/.test(source), `${file}：不认 GITLEAKS 环境变量`);
   }
   // 推送钩子把这一个文件单独取出来跑：它只能引 node: 内置模块。
   const source = readFileSync(path.join(ROOT, 'scripts/ci/push-preflight.mjs'), 'utf8');
