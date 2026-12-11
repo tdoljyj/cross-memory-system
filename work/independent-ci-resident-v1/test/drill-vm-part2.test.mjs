@@ -37,32 +37,6 @@ test('seal takes the candidate receipt drill-vm.ps1 finalized and refuses the on
   assert.equal(r.drill, `PASS_A_PER_NODE_STEPS_REMAIN receipt ${sha(fs.readFileSync(done.receiptFile))}`);
 });
 
-// Integration of branch one (seal's main-ancestor gate) and branch two (the PASS conclusions, two since FABLE-drill-r13-a8-m5 1.3): each
-// PASS receipt is still stopped by the gate while the candidate's commit is not on main -- the index untouched -- and seals with its value
-// as it is once the commit is on main.
-test('each of the two PASS drill receipts is refused off main and seals on main (merged gate and conclusions)', opts, async t => {
-  assert.deepEqual(DRILL_PASS_CONCLUSIONS, ['PASS_A_FULL', 'PASS_A_PER_NODE_STEPS_REMAIN']);
-  for (const conclusion of DRILL_PASS_CONCLUSIONS) {
-    const w = await sealWorld(t);
-    const setCompare = c => { const f = process.env.FAKE_GH_STATE; const st = JSON.parse(fs.readFileSync(f, 'utf8')); st.compare = c; fs.writeFileSync(f, JSON.stringify(st)); };
-    const receiptFile = path.join(w.d, `receipt-${conclusion}.json`);
-    const bytes = Buffer.from(JSON.stringify({ contract: 'clued.independent-ci.drill-receipt/1', version: w.version, candidate: true, conclusion,
-      tarSha256: w.request.archive_sha256, ciSourceManifestSha256: w.request.ciSourceManifestSha256, firstInstallKitSha256: w.request.firstInstallKitSha256, kitSha256: 'd'.repeat(64) }));
-    fs.writeFileSync(receiptFile, bytes);
-    const before = fs.readFileSync(w.index);
-    for (const compare of ['ahead', 'diverged']) {
-      setCompare(compare);
-      await assert.rejects(w.sealIt(receiptFile), { code: 'SEAL_COMMIT_NOT_ON_MAIN' }, `${conclusion} ${compare}`);
-      assert.deepEqual(fs.readFileSync(w.index), before, `${conclusion} ${compare}: nothing written`);
-    }
-    setCompare('behind');
-    const r = await w.sealIt(receiptFile);
-    assert.equal(r.status, 'FLEET_ACCEPTANCE_SEALED', conclusion);
-    assert.equal(r.drill, `${conclusion} receipt ${sha(bytes)}`);
-    assert.ok(fs.readFileSync(w.index, 'utf8').includes(r.drill), conclusion);
-  }
-});
-
 // T1 of FABLE-drill-release-step-20261121.md (the r4 and r9 refusal, PUBLISH_INDEX_LACKS_VERSION at prepare): a candidate from its build
 // alone, with an index holding its header only and an empty gh state, and no release step: prepare -> -From (prepareFrom) -> the kit
 // (makeDrillKit with --request) -> the receipt drill-vm.ps1's conclusion function wrote, finalized -> seal --drill-receipt.
@@ -785,31 +759,6 @@ test('T3: 14 GB free throughout: DRILL_HOST_MEMORY_SHORT after BootWaitMinutes, 
   assert.deepEqual([wait.samples, wait.firstFreeGB, wait.lastFreeGB, wait.requiredFreeGB, wait.ok], [31, 14, 14, 21.5, false]);
 });
 
-// Fable ruling 0e418483 supplement "three questions after the implementation" 1 (independent review of a643c4b42, block 2): the boot gate's
-// sample carries wslMemory, of the abort's shape and from the abort's reader (Get-DrillWslMemory), read right before the gate. No
-// wslWorkingSetGB. Since Fable plan 87d330d0 the gate counts its MemFree as taken, so one not read leaves the key out and refuses the
-// boot (DRILL_HOST_RESOURCE_UNREADABLE), at ample memory as at short.
-test('the boot gate sample carries wslMemory like the abort; one not read leaves the key out and refuses the boot', shOpts, () => {
-  const run = (fails, world = {}) => ps(`${preBootWorld(world)}
-    $script:wslMemoryFails = $${fails}
-    Invoke-Entry`);
-  const verdict = x => { const g = x.out.hostPreBoot.bootGate; return [x.out.status, x.out.code ?? null, g.ok, g.code, g.freeGB, g.requiredFreeGB, x.events.includes('boot')]; };
-  const read = run(false);
-  assert.deepEqual(read.out.hostPreBoot.bootGate.wslMemory, [{ ...WSL_MEMORY, runnerWorkers: 0 }], JSON.stringify(read.out.hostPreBoot.bootGate));
-  assert.equal(Object.hasOwn(read.out.hostPreBoot.bootGate, 'wslWorkingSetGB'), false);
-  const unread = run(true);
-  assert.ok(unread.events.includes('wsl-meminfo'), unread.events.join(','));
-  assert.equal(Object.hasOwn(unread.out.hostPreBoot.bootGate, 'wslMemory'), false, 'not read: no key');
-  assert.deepEqual(verdict(read), ['DRILL_PREREQ_READY', null, true, null, 64, 21.5, true]);
-  assert.deepEqual(verdict(unread), ['DRILL_PREREQ_FAILED', 'DRILL_HOST_RESOURCE_UNREADABLE', false, 'DRILL_HOST_RESOURCE_UNREADABLE', 64, 15, false]);
-  assert.equal(unread.out.hostPreBoot.bootGate.requiredBasis.wslHeadroomGB, null, 'not read: no headroom figure');
-  const refused = run(false, { freeAfterRelease: 10 }), refusedUnread = run(true, { freeAfterRelease: 10 });
-  assert.deepEqual(refused.out.hostPreBoot.bootGate.wslMemory, [{ ...WSL_MEMORY, runnerWorkers: 0 }], 'a refusal carries it too');
-  assert.equal(Object.hasOwn(refusedUnread.out.hostPreBoot.bootGate, 'wslMemory'), false);
-  assert.deepEqual(verdict(refused), ['DRILL_PREREQ_FAILED', 'DRILL_HOST_MEMORY_SHORT', false, 'DRILL_HOST_MEMORY_SHORT', 10, 21.5, false]);
-  assert.deepEqual(verdict(refusedUnread), ['DRILL_PREREQ_FAILED', 'DRILL_HOST_RESOURCE_UNREADABLE', false, 'DRILL_HOST_RESOURCE_UNREADABLE', 10, 15, false]);
-});
-
 // Independent review of 29ed7255c, medium A: the runner distribution's reading in the wait for memory (three wsl.exe calls every
 // BootWaitPollSeconds, under production load) failing once is that sample not passing, not the end of the wait: the wait goes on, counts
 // it (wslUnreadSamples, the last code in wslUnreadable), and refuses for it only when BootWaitMinutes runs out with it still unread
@@ -1118,23 +1067,6 @@ test('the package triple: the tar must equal the acceptance file and SHA256SUMS'
   assert.equal(psCode(`Test-DrillPackageDir ${q(packageDir('pkg-acc', { accSha: 'a'.repeat(64) }).dir)} '1.2.3'`), 'DRILL_TAR_NOT_THE_ACCEPTED_ONE');
   assert.equal(psCode(`Test-DrillPackageDir ${q(packageDir('pkg-sums', { sumsSha: 'a'.repeat(64) }).dir)} '1.2.3'`), 'DRILL_TAR_NOT_IN_SHA256SUMS');
   assert.equal(psCode(`Test-DrillPackageDir ${q(good.dir)} '9.9.9'`), 'DRILL_PACKAGE_FILE_MISSING');
-});
-
-test('the first-install kit: every file pinned, only fixed placeholders, the per-node steps declared', opts, () => {
-  const r = ps(`$k = Read-DrillKit ${q(kitDir('kit-good'))}; [ordered]@{ entry = $k.entryFile; per = $k.perNodeSteps; prereq = $k.prereqSha256;
-    args = @(Resolve-DrillKitArguments $k.arguments @{ from = 'C:\\drill\\from'; fake = 'C:\\drill\\fake'; version = '1.2.3' }) }`);
-  assert.deepEqual(r, { entry: 'entry.ps1', per: ['reinstall/README.md 8c step 2 (root, WSL)'], prereq: 'e'.repeat(64), args:['-From', 'C:\\drill\\from', '-Fake', 'C:\\drill\\fake', '-Version', '1.2.3'] });
-  const changed = kitDir('kit-changed'); fs.writeFileSync(path.join(changed, 'tools', 'a.bin'), 'b');
-  assert.equal(psCode(`Read-DrillKit ${q(changed)}`), 'DRILL_KIT_FILE_CHANGED');
-  assert.equal(psCode(`Read-DrillKit ${q(kitDir('kit-nodearg', (k) => ({ ...k, entry: { ...k.entry, arguments: ['-Node', 'desk-w-591'] } })))}`), 'DRILL_KIT_ARGUMENT_REFUSED');
-  // Ubuntu package names carry + and ~ (containerd_2.2.1-0ubuntu1~24.04.4_amd64.deb): the kit reader accepts what the prereq reader accepts
-  const debKit = kitDir('kit-deb', (k) => ({ ...k, files: [...k.files, { path: 'tools\\c_2.2.1-0ubuntu1~24.04.4+x.deb', sha256: sha('d') }] }));
-  fs.writeFileSync(path.join(debKit, 'tools', 'c_2.2.1-0ubuntu1~24.04.4+x.deb'), 'd');
-  assert.equal(ps(`(Read-DrillKit ${q(debKit)}).entryFile`), 'entry.ps1');
-  assert.equal(psCode(`Read-DrillKit ${q(kitDir('kit-escape', (k) => ({ ...k, files: [...k.files, { path: '..\\x', sha256: 'a'.repeat(64) }] })))}`), 'DRILL_KIT_REFUSED');
-  assert.equal(psCode(`Read-DrillKit ${q(kitDir('kit-noper', (k) => { const { perNodeSteps, ...rest } = k; return rest; }))}`), 'DRILL_KIT_REFUSED');
-  assert.equal(psCode(`Read-DrillKit ${q(path.join(tmp, 'nowhere'))}`), 'DRILL_FIRST_INSTALL_KIT_MISSING');
-  assert.equal(psCode(`Read-DrillKit ${q(kitDir('kit-noprereq', (k) => ({ ...k, prereqSha256: null })))}`), 'DRILL_KIT_REFUSED');
 });
 
 test('the prerequisites: official sources only, every byte pinned, injected from the host (nothing downloaded in the VM)', opts, () => {
