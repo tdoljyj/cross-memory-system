@@ -105,7 +105,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { setTimeout as sleepFor } from 'node:timers/promises';
 import os from 'node:os';
-import { acceptResourceOf, OPEN_RUN_ID, openRequest, openRunFailed, readAnswer, RELEASE_WORKFLOW, statusReader } from './accept-door.mjs';
+import { acceptResourceOf, OPEN_RUN_ID, openRequest, openRunFailed, readAnswer, RELEASE_WORKFLOW, runFailureAnnotations, statusReader } from './accept-door.mjs';
 import { checkCandidateBytes, fetchCandidatePrerequisites, PREREQ_CACHE_ROOT, takeByDigest } from './candidate-preflight.mjs';
 import { checkDeliveryAssets, deliveryAssetManifestName, KIT_CONTRACT, localImagesOf, NODE_ENTRY, NODE_ENTRY_LIMIT_BEFORE_G37, PREREQ_STORE_TAG, prereqStoreName, sumsText } from './delivery-assets.mjs';
 import { deliverySubject } from './delivery-preflight.mjs';
@@ -1823,7 +1823,7 @@ export async function seal(options) {
       const confirmEnd = Math.min(sealEnd - CONFIRM_READBACK_MS, clock() + CONFIRM_WAIT_MS);
       const marker = stagedRelease ? path.join(durable, `confirm-${acceptanceSha256}`) : null;
       const dispatch = await beginDispatch(marker, clock);
-      let runId = dispatch.runId, key = dispatch.key, terminalFailure = false, reason = 'FLEET_CONFIRM_DISPATCH_UNRESOLVED';
+      let runId = dispatch.runId, key = dispatch.key, terminalFailure = false, reason = 'FLEET_CONFIRM_DISPATCH_UNRESOLVED', annotation = null;
       // marker 有键无运行号：派出结果不明。先按键查回（§4.2）；查到就认领，查不到就当作没派出，重新派——不再只能手删 marker。
       if (!dispatch.fresh && runId === undefined && isDispatchKey(key)) {
         const claimed = await findRunByKey({ runGh: preflightGh, repository: repo, workflow: RELEASE_WORKFLOW, key });
@@ -1861,7 +1861,12 @@ export async function seal(options) {
           terminalFailure = await openRunFailed({ runGh: boundedGh(runCheckEnd), repository: repo, runId });
         } catch (error) { reason = error?.code ?? error?.message; }
       }
-      if (!stagedRelease) fail('FLEET_DELIVERY_SEAL_NOT_CONFIRMED', { ...details, reason });
+      // 53326f79：运行终态失败时 reason 不再停在 UNRESOLVED，并把失败 job 的 error 级注解放进 detail；注解读不到只是不做。
+      if (terminalFailure && runId !== undefined) {
+        reason = 'FLEET_CONFIRM_RUN_FAILED';
+        annotation = await runFailureAnnotations({ runGh: preflightGh, repository: repo, runId });
+      }
+      if (!stagedRelease) fail('FLEET_DELIVERY_SEAL_NOT_CONFIRMED', { ...details, reason, ...(annotation ? { annotation } : {}) });
       // An unreadable reply can follow a committed seal. Reconcile the exact request before any index update or redispatch.
       const back = await Promise.resolve().then(() => readStatus(resource, { timeoutMs: remaining(sealEnd) }))
         .then(value => readAnswer(value, { resource, requestSha256 })).catch(() => null);
@@ -1869,7 +1874,7 @@ export async function seal(options) {
         back.acceptedAt === answer.acceptedAt;
       if (sameGrant && terminalFailure && back.sealedAcceptanceSha256 == null) await fs.unlink(marker);
       check(sameGrant && back.sealedAcceptanceSha256 === acceptanceSha256,
-        'FLEET_DELIVERY_SEAL_NOT_CONFIRMED', { ...details, reason, ...(runId ? { runId } : {}) });
+        'FLEET_DELIVERY_SEAL_NOT_CONFIRMED', { ...details, reason, ...(runId ? { runId } : {}), ...(annotation ? { annotation } : {}) });
     } : null;
     const attached = await attachAcceptance({ version: r.version, acceptance: staged, repo, index, drill,
       confirmUploaded: stagedRelease ? confirmUploaded : null,

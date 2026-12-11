@@ -125,7 +125,12 @@ test('真实舰队资产和迁移贯通预检、接受、封存与节点入口',
       const indexBefore = await fs.readFile(release.index);
       const outputBefore = (await fs.readdir(release.out)).sort();
       await assert.rejects(publish(true, release), error => {
-        assert.equal(error.message, `FLEET_DELIVERY_PREFLIGHT_REFUSED: ${reason}`);
+        // 53326f79：拒绝可以带 problems 明细行，第一行仍是 FLEET_DELIVERY_PREFLIGHT_REFUSED: <reason>。
+        const [first] = String(error.message).split('\n');
+        assert.equal(first, `FLEET_DELIVERY_PREFLIGHT_REFUSED: ${reason}`);
+        if (reason === 'FLEET_REGISTRY_READ_FAILED') {
+          assert.match(error.message, /42883|function_missing/, '缺迁移要带函数缺失的分类');
+        }
         return true;
       });
       assert.deepEqual(release.timeline.splice(0), ['dispatch:open', ...reads], '开单运行在开门事务前按登记拒绝');
@@ -136,7 +141,7 @@ test('真实舰队资产和迁移贯通预检、接受、封存与节点入口',
       assert.deepEqual((await fs.readdir(release.out)).sort(), outputBefore);
     };
     await t.test('缺 20261127120000 时开单运行的只读投影即报缺迁移，尚未开门', async () => {
-      await refuseAtOpen('FLEET_REGISTRY_INCOMPLETE', { reads: ['sql:project'] });
+      await refuseAtOpen('FLEET_REGISTRY_READ_FAILED', { reads: ['sql:project'] });
       assert.equal(dbErrors.length, 1);
       assert.equal(dbErrors[0].code, '42883');
       assert.match(dbErrors[0].message, /function clued_private\.fleet_delivery_registry_v1\(.*\) does not exist/);

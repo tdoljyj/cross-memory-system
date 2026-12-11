@@ -1106,7 +1106,10 @@ test('确认超时后只读回精确运行和封存，已知终局失败才允�
   const runsRead = [];
   let dispatches = 0, conclusion = null;
   const ghCommand = args => {
-    if (args[0] !== 'api' || !args[1].includes('/actions/runs/')) return deps.ghCommand(args);
+    if (args[0] !== 'api') return deps.ghCommand(args);
+    // 53326f79：终局失败后会多读一次失败 job 的注解；这个夹具不供应注解，读不到只是不做。
+    if (args[1].includes('/jobs') || args[1].includes('/check-runs/')) return { status: 1, stdout: '', stderr: 'annotations unavailable in this fixture' };
+    if (!args[1].includes('/actions/runs/')) return deps.ghCommand(args);
     const id = args[1].split('/').at(-1);
     runsRead.push(id);
     return { status: 0, stdout: JSON.stringify({ id: Number(id), path: '.github/workflows/clued-cloud-production-release.yml',
@@ -1396,6 +1399,39 @@ test('确认派出结果不明：按键查回已建的运行，不重派，按�
   assert.equal(error.detail.runId, '902');
   assert.equal(dispatches, 1);
   assert.ok(lists.length >= 1, '修后必须按键查回列表');
+});
+
+// 53326f79（PLAN-53326f79 T8）：confirm 运行终态失败时 reason 不再停在 UNRESOLVED，带上失败 job 的 error 级注解。
+test('T8 confirm 运行终态失败：reason 为 FLEET_CONFIRM_RUN_FAILED 并带失败 job 的 error 注解', async t => {
+  const { w, run, approve, deps } = await publishWorld(t);
+  assert.equal((await run()).status, 'FLEET_ACCEPTANCE_WAITING_OWNER');
+  approve();
+  const repository = fixtureKit().record.repository;
+  const ghCommand = args => {
+    if (args[0] === 'api' && args[1].includes('/check-runs/')) {
+      return { status: 0, stdout: JSON.stringify([
+        { level: 'error', message: 'FLEET_DELIVERY_PREFLIGHT_REFUSED: FLEET_REGISTRY_READ_FAILED' },
+        { level: 'warning', message: 'warning annotation must not be read' }]) };
+    }
+    if (args[0] === 'api' && args[1].includes('/jobs')) return { status: 0, stdout: JSON.stringify({ jobs: [{ id: 77, conclusion: 'failure' }] }) };
+    if (args[0] === 'api' && args[1].includes('/actions/runs/')) {
+      return { status: 0, stdout: JSON.stringify({ id: Number(args[1].split('/').at(-1)),
+        path: '.github/workflows/clued-cloud-production-release.yml', repository: { full_name: repository },
+        head_repository: { full_name: repository }, head_branch: 'main', event: 'workflow_dispatch',
+        run_attempt: 1, status: 'completed', conclusion: 'failure' }) };
+    }
+    return deps.ghCommand(args);
+  };
+  const fleetWorkflow = async (operation, candidate, details, options) => {
+    if (operation !== 'confirm') return deps.fleetWorkflow(operation, candidate, details);
+    await options.onDispatch('950');
+    throw Object.assign(new Error('FLEET_DELIVERY_WORKFLOW_REFUSED'), { workflowCompleted: true });
+  };
+  const error = await run({ ghCommand, fleetWorkflow }).then(() => null, e => e);
+  assert.equal(error?.code, 'FLEET_DELIVERY_SEAL_NOT_CONFIRMED');
+  assert.equal(error.detail.reason, 'FLEET_CONFIRM_RUN_FAILED');
+  assert.match(error.detail.annotation, /FLEET_DELIVERY_PREFLIGHT_REFUSED: FLEET_REGISTRY_READ_FAILED/);
+  assert.doesNotMatch(error.detail.annotation, /warning annotation/);
 });
 
 test('开单派出结果不明：同一命令再跑会重派一次，不再每次空等 15 分钟', async t => {
@@ -2342,6 +2378,63 @@ test('登记范围、重复身份和登记并发改变继续阻断发布', async
   assert.equal((await check([row, { ...row, bindingGeneration: 3 }])).reason, 'FLEET_REGISTRY_INCOMPLETE');
   assert.equal((await check([row], [{ ...row, bindingGeneration: 3 }])).reason, 'FLEET_REGISTRY_CHANGED');
   assert.equal((await check([row], [row], 'another/repo')).reason, 'FLEET_REGISTRY_INCOMPLETE');
+});
+
+// 53326f79（PLAN-53326f79 T1–T4）：读调用抛错报 READ_FAILED 并带分类；整份快照的问题一次收全；observedAt 容差 60 秒；
+// 第二次读失败按它自己的 reason 报，CHANGED 只留给两次都读到但不同。
+test('T1 登记读抛错报 FLEET_REGISTRY_READ_FAILED，detail 带 error.code 且不带主机名', async () => {
+  const { fleetDeliveryPreflight } = await import('../fleet/delivery-preflight.mjs');
+  const candidate = { repository: 'fixture/repo', scope: 'global', version: 'g000026' };
+  const result = await fleetDeliveryPreflight({ candidate, clock: () => Date.parse('2026-11-25T01:00:00Z'),
+    readFleetRegistry: async () => { throw Object.assign(new Error('docker run failed'), { code: 'ETIMEDOUT', stderr: 'host=db.internal.example.com' }); } });
+  assert.equal(result.status, 'UNKNOWN');
+  assert.equal(result.reason, 'FLEET_REGISTRY_READ_FAILED');
+  assert.equal(result.problems.length, 1);
+  assert.equal(result.problems[0].reason, 'FLEET_REGISTRY_READ_FAILED');
+  assert.match(result.problems[0].detail, /ETIMEDOUT/);
+  assert.doesNotMatch(result.problems[0].detail, /db\.internal\.example\.com|docker run failed/);
+});
+
+test('T2 整份快照的多项不符一次收全：complete、未来时钟、范围、nodes 四项都列出', async () => {
+  const { fleetDeliveryPreflight } = await import('../fleet/delivery-preflight.mjs');
+  const at = '2026-11-25T01:00:00Z';
+  const candidate = { repository: 'fixture/repo', scope: 'global', version: 'g000026' };
+  const result = await fleetDeliveryPreflight({ candidate, clock: () => Date.parse(at),
+    readFleetRegistry: async () => ({ ...candidate, candidate, complete: false, repository: 'other/repo', nodes: {},
+      observedAt: new Date(Date.parse(at) + 120_000).toISOString() }) });
+  assert.equal(result.status, 'UNKNOWN');
+  assert.equal(result.reason, 'FLEET_REGISTRY_INCOMPLETE');
+  assert.deepEqual(result.problems.map(p => [p.id, p.node, p.reason]), [
+    [null, null, 'FLEET_REGISTRY_NOT_COMPLETE'],
+    [null, null, 'FLEET_REGISTRY_FROM_FUTURE'],
+    [null, null, 'FLEET_REGISTRY_SCOPE_MISMATCH'],
+    [null, null, 'FLEET_REGISTRY_NODES_INVALID'],
+  ]);
+  assert.match(result.problems.find(p => p.reason === 'FLEET_REGISTRY_SCOPE_MISMATCH').field, /repository/);
+});
+
+test('T3 observedAt 比 runner 时钟快 30 秒在 60 秒容差内，照常 PASS', async () => {
+  const { fleetDeliveryPreflight } = await import('../fleet/delivery-preflight.mjs');
+  const at = '2026-11-25T01:00:00Z';
+  const candidate = { repository: 'fixture/repo', scope: 'global', version: 'g000026' };
+  const result = await fleetDeliveryPreflight({ candidate, clock: () => Date.parse(at),
+    readFleetRegistry: async () => ({ ...candidate, candidate, complete: true, nodes: [],
+      observedAt: new Date(Date.parse(at) + 30_000).toISOString() }) });
+  assert.equal(result.status, 'PASS');
+});
+
+test('T4 第一次读正常、第二次读抛错时报 READ_FAILED，不再报 CHANGED', async () => {
+  const { fleetDeliveryPreflight } = await import('../fleet/delivery-preflight.mjs');
+  const at = '2026-11-25T01:00:00Z';
+  const candidate = { repository: 'fixture/repo', scope: 'global', version: 'g000026' };
+  let reads = 0;
+  const result = await fleetDeliveryPreflight({ candidate, clock: () => Date.parse(at),
+    readFleetRegistry: async () => {
+      if (++reads === 1) return { ...candidate, candidate, complete: true, nodes: [], snapshotToken: 'a'.repeat(64), observedAt: at };
+      throw Object.assign(new Error('psql: error: connection refused'), { status: 1, signal: null });
+    } });
+  assert.equal(result.reason, 'FLEET_REGISTRY_READ_FAILED');
+  assert.match(result.problems[0].detail, /exit 1|connection/);
 });
 
 // PLAN-seal-preflight-dryrun-20261204 T3: every bad registry row is named at once (node and reason), the reason code stays the same.
