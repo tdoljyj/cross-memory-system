@@ -21,7 +21,10 @@ const PART_SECONDS = 300; // 目标每份约 5 分钟
 // 墙钟模型的两项固定开销（任务 33670baf 块 B），都取实测，不另设：
 // - 每套件固定开销：#1660（运行 48744994384）四个 Windows 分份作业日志里，每个套件 clued-affected-begin 到 clued-affected-exit
 //   扣掉其命令用时后余 0.5–3.6 秒，中位 2 秒。
-// - 装依赖开销：表里有 "install <应用>" 键（实测秒数）就用它；没有时用分份作业 "Install the application dependencies" 步的实测中位数：
+// - 装依赖开销（块 B2）：读秒数表的 "install <应用>" 键。键由 shard-seconds-latest.mjs 写：取最近一次全绿 staging 运行里各分份
+//   作业 "Install the application dependencies the selected suites need" 步的 started_at/completed_at，只算日志里 ci-deps 真装了
+//   该应用的作业，取中位数（每个工作流一个平台，即该平台的中位数）；工作流经 --seconds-json 交到这里。
+//   INSTALL_SECONDS 只是读不到该键时（没取到实测表、该运行没有装依赖的作业）的兜底，取自 12-11 手工统计的实测中位数：
 //   Windows 9 次（#1660 的 132、114 秒等）中位 131 秒，Linux 7 次中位 49 秒。
 const SUITE_START_SECONDS = 2;
 const INSTALL_SECONDS = { linux: 49, win32: 131 };
@@ -78,7 +81,7 @@ function wholeSeconds(suite, total, { root, env, seconds, cores }) {
 const tableOf = (seconds) => (seconds instanceof Map ? seconds : new Map(Object.entries(seconds ?? {})));
 
 // 墙钟模型（任务 33670baf 块 B，PLAN-33670baf-shard-critical-path-20261211）：一份的墙钟 = 份里各应用依赖各装一次
-// （appDependencies，表里 "install <应用>" 或 INSTALL_SECONDS）+ 每个条目（SUITE_START_SECONDS + 条目墙钟）。整跑条目的墙钟是
+// （appDependencies，表里实测的 "install <应用>"，读不到才用兜底 INSTALL_SECONDS）+ 每个条目（SUITE_START_SECONDS + 条目墙钟）。整跑条目的墙钟是
 // 套件分片计划里该片的 walls（每条命令 max(最长单元, 单元和 / 并发数)，命令间相加）；定向条目同一套件的文件同一条命令跑，
 // 按该套件第一条 node --test 命令的并发数（commandConcurrency）算。估不出的整跑条目按 600 秒。
 function wallModel({ seconds, root, env, cores, platform }) {

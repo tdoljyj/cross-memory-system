@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { affectedPlan, hitsSelectAll, suitesFor, pack } from './affected-plan.mjs';
 // parseArgs 经命名空间取：它在修前不导出，这样修前只红新用例，不拖垮同文件的老用例。
 import * as affectedPlanModule from './affected-plan.mjs';
+import { latestShardSeconds } from './shard-seconds-latest.mjs';
 import { selectSuites as realSelectSuites, requiredCommands, commandArgv, filterCommand, readShardSeconds, SUITE_COMMANDS, SUITES } from './ci-required-selection.mjs';
 
 const SRC = 'apps/clued-cloud/src/a.mjs';
@@ -680,35 +681,84 @@ test('33670baf 墙钟均衡：#1660 的 Windows 输入装出的最慢份 / 平�
   }
 });
 
-// 用例 4（块 B）：份里有要装依赖的套件（SUITE_APP_DEPENDENCIES：fleet-contract 依赖 apps/clued-cloud）时代价含一次装依赖；
-// 同依赖的单元在负载允许时放进同一份，不让两份各装一次。
-test('33670baf 装依赖开销：含 fleet-contract 的份算一次装依赖，同依赖的单元优先同份', () => {
+// 用例 4（块 B2）：装依赖开销从实测运行读，读不到才用兜底中位数。从模拟的最近一次全绿运行一路走到规划：
+// 作业列表里四个分份作业的 "Install the application dependencies the selected suites need" 步，三个真装了 apps/clued-cloud
+// （日志有 ci-deps 的 installed 行），用时 25、30、41 秒；第四个那步什么都没装（2 秒，不是装依赖的样本）。
+// shard-seconds-latest 产出的表里 install apps/clued-cloud 是中位数 30；经工作流同一条路（写成文件、--seconds-json、
+// secondsFromFile）交给 affectedPlan，含 fleet-contract 的份按 30 秒计装依赖，分份随之变化（兜底 131 秒时分两份，实测 30 秒时一份）。
+test('33670baf 装依赖秒数接实测：jobs 里 Install 步的用时 → shard-seconds-latest 的 install 键 → affected-plan 分份随之变', async (t) => {
   const partWallSeconds = affectedPlanModule.partWallSeconds;
   assert.equal(typeof partWallSeconds, 'function', 'affected-plan.mjs 没导出 partWallSeconds（按墙钟评估各份）');
   const fleetFile = 'apps/clued-cloud/tests/fleet-node-contract-db.test.mjs';
   const plainFile = 'scripts/ci/retrigger-counter.test.mjs';
-  const table = { [fleetFile]: 100, [plainFile]: 100, 'install apps/clued-cloud': 77 };
+  const INSTALL_STEP = 'Install the application dependencies the selected suites need';
+  const at = (base, seconds) => new Date(Date.parse(base) + seconds * 1000).toISOString();
+  const START = '2026-12-10T02:00:05Z';
+  const job = (id, installSeconds) => ({ id, name: `ci-suites-windows-shard-${id}`, conclusion: 'success', steps: [
+    { name: 'Select suites', conclusion: 'success', started_at: '2026-12-10T02:00:00Z', completed_at: START },
+    { name: INSTALL_STEP, conclusion: 'success', started_at: START, completed_at: at(START, installSeconds) },
+    { name: 'Select and run the suites declared for Windows', conclusion: 'success', started_at: at(START, installSeconds), completed_at: at(START, 600) },
+  ] });
+  const installed = '2026-12-10T02:00:20.0000000Z ci-deps: installed D:\\a\\clued\\clued\\candidate\\apps\\clued-cloud offline from the dependency store (clued-cloud)\n';
+  const timed = `2026-12-10T02:05:00.0000000Z ci-suites: file-seconds {"${fleetFile}":100,"${plainFile}":100} metronome null\n`;
+  const nothing = '2026-12-10T02:00:06.0000000Z No selected suite needs application dependencies; nothing installed.\n';
+  const runs = '/actions/workflows/clued-required-tests-windows.yml/runs?';
+  const routes = [
+    [runs, { workflow_runs: [{ id: 300, created_at: '2026-12-10T02:00:00Z' }] }],
+    ['/actions/runs/300/jobs', { jobs: [job(1, 25), job(2, 41), job(3, 30), job(4, 2)] }],
+    ['/actions/jobs/1/logs', installed + timed], ['/actions/jobs/2/logs', installed + timed],
+    ['/actions/jobs/3/logs', installed + timed], ['/actions/jobs/4/logs', nothing + timed],
+  ];
+  const fetchImpl = async (url) => {
+    const hit = routes.find(([needle]) => String(url).includes(needle));
+    if (!hit) throw new Error(`unexpected request: ${url}`);
+    const body = typeof hit[1] === 'string' ? hit[1] : JSON.stringify(hit[1]);
+    return { ok: true, status: 200, json: async () => JSON.parse(body), text: async () => body };
+  };
+  const { table, reason } = await latestShardSeconds({ repo: 'clued/clued', workflow: 'clued-required-tests-windows.yml', token: 't',
+    fetchImpl, baseTable: {}, log: () => {} });
+  assert.ok(table, reason);
+  assert.equal(table['install apps/clued-cloud'], 30,
+    `shard-seconds-latest 的表应有 install apps/clued-cloud = 三次真装 25/30/41 秒的中位数 30（没装的那步不算），实际表：${JSON.stringify(table)}`);
+
+  // 工作流同一条路：place 的 shard_seconds 输出写成文件，affected-plan --seconds-json 经 secondsFromFile 读回。
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'affected-install-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'seconds-windows.json');
+  writeFileSync(file, JSON.stringify(table));
+  const loaded = affectedPlanModule.secondsFromFile(file);
+  assert.ok(loaded.table, loaded.reason);
+  const deps = {
+    selectSuites: () => ({ suites: ['fleet-contract', 'retrigger-counter'], reason: 'test' }),
+    planTargetedFiles: async () => ({ graphMs: 0, matches: [],
+      groups: [{ suite: 'fleet-contract', files: [fleetFile], reasons: [] }, { suite: 'retrigger-counter', files: [plainFile], reasons: [] }] }),
+  };
+  const planWith = (seconds) => affectedPlan({ files: [fleetFile, plainFile], platform: 'win32', seconds, cores: HOSTED_CORES, deps });
+  const measured = await planWith(loaded.table);
+  const withoutInstall = new Map([...loaded.table].filter(([key]) => !key.startsWith('install ')));
+  const fallback = await planWith(withoutInstall);
+  const sum = (loads) => loads.reduce((total, load) => total + load, 0);
+  // 读不到实测键时按 Windows 兜底 131 秒：102 + 102 + 131 = 335 秒超过一份 300 秒，分两份；实测 30 秒时 234 秒，一份装下。
+  assert.equal(fallback.parts.length, 2, `兜底时各份 ${fallback.partSeconds.join('/')}`);
+  assert.equal(measured.parts.length, 1, `按实测装依赖 30 秒应一份装下，实际各份 ${measured.partSeconds.join('/')}`);
+  assert.equal(sum(fallback.partSeconds) - sum(measured.partSeconds), 131 - 30, '两种计划只差装依赖的秒数（兜底 131 换成实测 30）');
   const [withDeps, without] = partWallSeconds([[{ suite: 'fleet-contract', files: [fleetFile] }], [{ suite: 'retrigger-counter', files: [plainFile] }]],
-    wallOptions(table));
-  assert.equal(withDeps - without, 77, `含 fleet-contract 的份 ${withDeps} 秒，不含的 ${without} 秒：差的应是表里的装依赖 77 秒`);
-  // 表里没有装依赖的实测键时用默认实测值，也大于 0。
-  const [noKeyWith, noKeyWithout] = partWallSeconds([[{ suite: 'fleet-contract', files: [fleetFile] }], [{ suite: 'retrigger-counter', files: [plainFile] }]],
-    wallOptions({ [fleetFile]: 100, [plainFile]: 100 }));
-  assert.ok(noKeyWith - noKeyWithout > 0, '表里没有装依赖键时也要计装依赖开销');
+    wallOptions(loaded.table));
+  assert.equal(withDeps - without, 30, `含 fleet-contract 的份 ${withDeps} 秒，不含的 ${without} 秒：差的应是实测装依赖 30 秒`);
   // 两份都装依赖时各算一次。
-  const twice = partWallSeconds([[{ suite: 'fleet-contract', files: [fleetFile] }], [{ suite: 'fleet-contract', files: [fleetFile] }]], wallOptions(table));
+  const twice = partWallSeconds([[{ suite: 'fleet-contract', files: [fleetFile] }], [{ suite: 'fleet-contract', files: [fleetFile] }]], wallOptions(loaded.table));
   assert.deepEqual(twice, [withDeps, withDeps]);
 
   // #1660 的输入：fleet-contract 只在一份里（整套或它的各片都在同一份）。
   const items = SUITES_1660_WIN.map((suite) => ({ suite, files: null }));
   const { parts } = affectedPlanModule.packWithLoads(items, { ...wallOptions(SECONDS_1660_WIN), maxParts: 4 });
-  const fleetParts = parts.map((part, at) => (part.some((entry) => entry.suite === 'fleet-contract') ? at : -1)).filter((at) => at >= 0);
-  assert.equal(fleetParts.length, 1, `fleet-contract 分在第 ${fleetParts.map((at) => at + 1).join('、')} 份`);
+  const fleetParts = parts.map((part, index) => (part.some((entry) => entry.suite === 'fleet-contract') ? index : -1)).filter((index) => index >= 0);
+  assert.equal(fleetParts.length, 1, `fleet-contract 分在第 ${fleetParts.map((index) => index + 1).join('、')} 份`);
 
   // 定向：fleet-contract 的两个文件各 150 秒、另一套件一个 100 秒文件，分两份时 fleet-contract 的两个文件同份（一次装依赖）。
   const [a, b] = ['apps/clued-cloud/tests/fleet-node-contract-db.test.mjs', 'apps/clued-cloud/tests/fleet-previous-contract-db.test.mjs'];
   const targeted = affectedPlanModule.packWithLoads([{ suite: 'fleet-contract', files: [a, b] }, { suite: 'retrigger-counter', files: [plainFile] }],
     { ...wallOptions({ [a]: 150, [b]: 150, [plainFile]: 100 }), maxParts: 4 });
-  const holding = (file) => targeted.parts.findIndex((part) => part.some((entry) => entry.files?.includes(file)));
+  const holding = (one) => targeted.parts.findIndex((part) => part.some((entry) => entry.files?.includes(one)));
   assert.equal(holding(a), holding(b), `fleet-contract 的两个文件分在第 ${holding(a) + 1}、${holding(b) + 1} 份`);
 });
