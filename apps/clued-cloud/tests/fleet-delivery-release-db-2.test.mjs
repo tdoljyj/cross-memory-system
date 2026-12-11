@@ -192,6 +192,8 @@ test('到位规则 6：撤销预演按节点已装的包，全员在本包时提
 // 托管执行者在节点表里占的那一行（任务 51ef72f2）。到位夹具的 legacy 当班用的就是夹具主连接，真实入口
 // （hosted_train_command 的 role_probe）会在同项目同连接上撞 ci_node_binding_live_v1，故照 20261130150000_train_executor_v1.sql
 // 托管入口登记时的原样插这两行（节点行、执行者行），连接另起一条。
+// raw-binding-grants: 本函数只在 sharedTrainFixture（merge-train-rollout-db.test.mjs 的 drill）建出的库上跑；
+// 该库由 schedulingFixture（ci-scheduling-stage1-fixture.mjs）在应用迁移后调用 allowRawTestBindings(admin) 授权，故这里直接插 Binding 无需另授权。
 async function seedHostedExecutor(d, projectId) {
   const { admin, user } = d.db;
   const binding = await dbValue(admin, `insert into public.clued_agent_bindings
