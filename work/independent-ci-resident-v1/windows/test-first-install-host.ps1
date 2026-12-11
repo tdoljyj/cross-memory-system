@@ -483,6 +483,39 @@ try {
     $compiled = try { if (-not ('CluedFirstInstallCredUi' -as [type])) { Add-Type -TypeDefinition $src }; [CluedFirstInstallCredUi]::PasswordChars -eq 257 } catch { $false }
     Yes $compiled 'c1:the-dialog-type-compiles'
   }
+  # 7ff9b7b6 T6 (PLAN-7ff9b7b6 3): the elevated stage's console is hidden (Start-ShellRunAs), so the credential dialog's owner is the
+  # console window only while that window is visible, otherwise none (a top-level dialog). A child in a hidden console of its own
+  # compiles the dialog type as shipped and reports its console window and the owner the dialog would get (no dialog is opened).
+  Case 't6:the-credential-dialog-is-never-owned-by-a-hidden-window' {
+    $src = [regex]::Match($text, "(?s)\`$CredUiSource = @'\r?\n(.*?)\r?\n'@").Groups[1].Value
+    Yes ($src -match 'i\.hwndParent = Owner\(\);') 't6:the-prompt-uses-the-visible-owner'
+    $dir = Join-Path ([IO.Path]::GetTempPath()) ('credui-owner-' + [Guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory($dir)
+    try {
+      $source = Join-Path $dir 'credui.cs'; $child = Join-Path $dir 'child.ps1'; $out = Join-Path $dir 'owner.txt'
+      [IO.File]::WriteAllText($source, $src)
+      [IO.File]::WriteAllText($child, @'
+param([string]$Source, [string]$Out)
+Add-Type -TypeDefinition ([IO.File]::ReadAllText($Source))
+Add-Type -Namespace CluedT6 -Name W -MemberDefinition @"
+[DllImport("kernel32.dll")] public static extern System.IntPtr GetConsoleWindow();
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h);
+"@
+$h = [CluedT6.W]::GetConsoleWindow()
+$owner = $(if ([CluedFirstInstallCredUi].GetMethod('Owner')) { [string][long][CluedFirstInstallCredUi]::Owner() } else { 'missing' })
+[IO.File]::WriteAllText($Out, ('{0} {1} {2}' -f [long]$h, [CluedT6.W]::IsWindowVisible($h), $owner))
+exit 0
+'@)
+      $si = New-Object Diagnostics.ProcessStartInfo
+      $si.FileName = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+      $si.Arguments = ('-NoProfile -ExecutionPolicy Bypass -File "' + $child + '" -Source "' + $source + '" -Out "' + $out + '"')
+      $si.UseShellExecute = $true; $si.Verb = 'open'; $si.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
+      $p = [Diagnostics.Process]::Start($si)
+      if (-not $p.WaitForExit(120000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+      $got = $(if ([IO.File]::Exists($out)) { [IO.File]::ReadAllText($out) -split ' ' } else { @('0', 'unknown', 'no-result') })
+      Yes ($got[0] -cne '0' -and $got[1] -ceq 'False' -and $got[2] -ceq '0') ('t6:hidden-console-gives-no-owner (console, visible, owner: ' + ($got -join ' ') + ')')
+    } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+  }
   Case 't2:one-serializer-in-the-script' {
     $calls = [regex]::Matches($text, '\.Serialize\(').Count
     $inWriter = if ($functions.ContainsKey('ConvertTo-JsonLine')) { [regex]::Matches($functions['ConvertTo-JsonLine'], '\.Serialize\(').Count } else { 0 }
