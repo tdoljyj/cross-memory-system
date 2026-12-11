@@ -539,7 +539,8 @@ for (const [reader, inputs] of [
   [APP_TESTS + 'worker-source-pins-current.test.mjs', [APP_TESTS + 'merge-admission-clock-audit-transport-db.test.mjs']],
   [APP_TESTS + 'storage-zip-packaging.test.mjs', ['tests/test_storage_zip.py']],
   ['scripts/ci/ci-required-selection.test.mjs', ['scripts/ci/main-entry-realpath.test.mjs',
-    ...['local-dev-tools', 'storage-semantic-recovery-db', 'integration-runtime-derivation-db'].map((name) => APP_TESTS + name + '.test.mjs')]],
+    ...['local-dev-tools', 'integration-runtime-derivation-db'].map((name) => APP_TESTS + name + '.test.mjs')]],
+  ['scripts/ci/ci-required-selection-runfiles.test.mjs', [APP_TESTS + 'storage-semantic-recovery-db.test.mjs']],
   ['scripts/ci/clued-control-workflow-reconcile-source.test.mjs', ['clued-pr-task-binding', 'clued-pr-write-set']
     .map((name) => 'scripts/ci/' + name + '.test.mjs')],
   [QUALIFICATION + '/docker-engineering-observation/test_observation.py', [QUALIFICATION + '/linux-docker-driver/test_candidate.py']],
@@ -603,7 +604,7 @@ const CLOUD_BUNDLE_READERS = `
 `.trim().split(/\s+/).map((name) => APP_TESTS + name + '.test.mjs').concat(APP_TESTS + 'worker-continuity-loader.mjs');
 export const OPAQUE_SCOPES = new Map([
   // 393: helper.mjs written into a mkdtemp fixture directory.
-  ['scripts/ci/ci-required-selection.test.mjs', []],
+  ['scripts/ci/ci-required-selection-runfiles.test.mjs', []],
   ...CLOUD_BUNDLE_READERS.map((reader) => [reader, ['apps/clued-cloud/', 'kernel/']]),
 ]);
 
