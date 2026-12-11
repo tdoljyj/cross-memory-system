@@ -1878,13 +1878,23 @@ test('30cd4cbe ③ 窗口之外：后 6 个都过门，只收名次最靠前的 
   assert.deepEqual(w.effects.batches, [[53, 54, 55, 56, 57]]);
 });
 
-test('30cd4cbe ④ 对照：队首过门时批头仍是队首', async t => {
+test('30cd4cbe ④ 对照：队首过门时批头仍是队首，只收前 5 个', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const members = manyMembers(51, 7);
+  const w = world({ app: EXECUTOR, members });
+  gateOf(w, members, []);
+  await hostedTick(w, []);
+  assert.deepEqual(w.effects.batches, [[51, 52, 53, 54, 55]]);
+});
+
+test('30cd4cbe ⑤ 队中有一个红：跳过它，收满 5 个 [51, 52, 54, 55, 56]', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const members = manyMembers(51, 7);
   const w = world({ app: EXECUTOR, members });
   gateOf(w, members, [53]);
   await hostedTick(w, []);
   assert.deepEqual(w.effects.batches, [[51, 52, 54, 55, 56]]);
+  assert.ok(w.queued.some(m => m.pr === 53), '53 仍在队里');
 });
 
 // 队首名次（任务 92483ad3，PLAN-train-head-rank-stall-20261203 §3.4、§4.4）：替身的 batch_reserve 与服务端
