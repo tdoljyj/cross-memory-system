@@ -759,6 +759,16 @@ test('T3: 14 GB free throughout: DRILL_HOST_MEMORY_SHORT after BootWaitMinutes, 
   assert.deepEqual([wait.samples, wait.firstFreeGB, wait.lastFreeGB, wait.requiredFreeGB, wait.ok], [31, 14, 14, 21.5, false]);
 });
 
+// Independent review of 29ed7255c, medium A: the runner distribution's reading in the wait for memory (three wsl.exe calls every
+// BootWaitPollSeconds, under production load) failing once is that sample not passing, not the end of the wait: the wait goes on, counts
+// it (wslUnreadSamples, the last code in wslUnreadable), and refuses for it only when BootWaitMinutes runs out with it still unread
+// (DRILL_HOST_RESOURCE_UNREADABLE, as the boot gate would). The host's own reading failing still ends the wait (unreadable), as before.
+const failFirstMeminfo = n => `
+    $script:innerWsl = $script:DrillWslRunner; $script:meminfoFailsLeft = ${n}
+    $script:DrillWslRunner = { param($a)
+      if (($a -join ' ') -ceq '--distribution Fixture-CI --exec cat /proc/meminfo' -and $script:meminfoFailsLeft -gt 0) {
+        $script:meminfoFailsLeft--; $script:events.Add('wsl-meminfo'); return @{ exit = 1; stdout = ''; stderr = 'cat: /proc/meminfo: Input/output error' } }
+      & $script:innerWsl $a }`;
 test('wait A1: the WSL reading fails on the first sample, 14, 14, then 22 GB free: the wait goes on and boots at 22, the failure counted', shOpts, () => {
   const r = ps(`${bootWaitWorld([14, 14, 22])}${failFirstMeminfo(1)}
     $out = Invoke-DrillMain

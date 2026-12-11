@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import * as drillKit from '../drill/make-drill-kit.mjs';
 import { drillKitManifest, prepareFrom, makeDrillKit } from '../drill/make-drill-kit.mjs';
 import { DRILL_PASS_CONCLUSIONS, prepare, seal } from '../rollout/fleet/publish.mjs';
-import { script, tmp, sha, q, PACKAGE_CREDENTIALS, ps, psCode, opts, firstInstallAssets, at, m5DrillReceipt, sealWorld, shOpts, preBootWorld, kitDir, guestWorkDir, evidence, verdictOf, pass, windows, T0, entryPs, STEP_LOGS, DONE_ENTRY_OUT, decisionsOf, planOf, WSL_COLD_START, startedAt, EARLY_ENTRY_LOG, earlyHostLine, earlyStopRun, LADDER_VERSION, LADDER_KIT, ladderStubs, ladderReceipt, foregroundStop, ladderMain, entryAccepted, timelineOf, stoppedResult, rows } from './drill-vm-fixtures.mjs';
+import { script, tmp, sha, q, PACKAGE_CREDENTIALS, ps, psCode, opts, firstInstallAssets, at, m5DrillReceipt, sealWorld, shOpts, preBootWorld, WSL_MEMORY, kitDir, guestWorkDir, evidence, verdictOf, pass, windows, T0, entryPs, STEP_LOGS, DONE_ENTRY_OUT, decisionsOf, planOf, WSL_COLD_START, startedAt, EARLY_ENTRY_LOG, earlyHostLine, earlyStopRun, LADDER_VERSION, LADDER_KIT, ladderStubs, ladderReceipt, foregroundStop, ladderMain, entryAccepted, timelineOf, stoppedResult, rows } from './drill-vm-fixtures.mjs';
 
 // Integration of branch one (seal's main-ancestor gate) and branch two (the PASS conclusions, two since FABLE-drill-r13-a8-m5 1.3): each
 // PASS receipt is still stopped by the gate while the candidate's commit is not on main -- the index untouched -- and seals with its value
@@ -60,17 +60,6 @@ test('the boot gate sample carries wslMemory like the abort; one not read leaves
   assert.deepEqual(verdict(refused), ['DRILL_PREREQ_FAILED', 'DRILL_HOST_MEMORY_SHORT', false, 'DRILL_HOST_MEMORY_SHORT', 10, 21.5, false]);
   assert.deepEqual(verdict(refusedUnread), ['DRILL_PREREQ_FAILED', 'DRILL_HOST_RESOURCE_UNREADABLE', false, 'DRILL_HOST_RESOURCE_UNREADABLE', 10, 15, false]);
 });
-
-// Independent review of 29ed7255c, medium A: the runner distribution's reading in the wait for memory (three wsl.exe calls every
-// BootWaitPollSeconds, under production load) failing once is that sample not passing, not the end of the wait: the wait goes on, counts
-// it (wslUnreadSamples, the last code in wslUnreadable), and refuses for it only when BootWaitMinutes runs out with it still unread
-// (DRILL_HOST_RESOURCE_UNREADABLE, as the boot gate would). The host's own reading failing still ends the wait (unreadable), as before.
-const failFirstMeminfo = n => `
-    $script:innerWsl = $script:DrillWslRunner; $script:meminfoFailsLeft = ${n}
-    $script:DrillWslRunner = { param($a)
-      if (($a -join ' ') -ceq '--distribution Fixture-CI --exec cat /proc/meminfo' -and $script:meminfoFailsLeft -gt 0) {
-        $script:meminfoFailsLeft--; $script:events.Add('wsl-meminfo'); return @{ exit = 1; stdout = ''; stderr = 'cat: /proc/meminfo: Input/output error' } }
-      & $script:innerWsl $a }`;
 
 test('the first-install kit: every file pinned, only fixed placeholders, the per-node steps declared', opts, () => {
   const r = ps(`$k = Read-DrillKit ${q(kitDir('kit-good'))}; [ordered]@{ entry = $k.entryFile; per = $k.perNodeSteps; prereq = $k.prereqSha256;
