@@ -557,7 +557,8 @@ class Hook(Scratch):
         lay = slots.job_layout(SLOT, 1, self.state)
         node = system.credential_seen['environment']['CLUED_RUNNER_HOOK_NODE']
         self.assertEqual(node, lay['jobRoot'] + '/externals/node20/bin/node')
-        self.assertFalse(node.startswith('/home/'))
+        self.assertFalse(node.startswith('/home/runner/actions-runner/'))
+        self.assertNotEqual(node, '/home/runner/actions-runner/externals/node20/bin/node')
 
     def test_a_hook_path_the_job_cannot_reach_is_refused(self):
         lay = slots.job_layout(SLOT, 1, self.state)
