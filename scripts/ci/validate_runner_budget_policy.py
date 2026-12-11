@@ -344,9 +344,10 @@ HOSTED_SCAFFOLD_JOBS = {
         # Task 242c07a6: hosted takes clued-boarding.yml affected-part-windows' two application-dependency steps for the
         # dispatched suite (fleet-contract needs apps/clued-cloud) (was hosted 43d25ed1…; control keeps its bytes).
         # S8 癸′-1 (task 1a84f92a): the job's comment no longer points at the deleted scaffold test (was hosted 9a43c3ff…).
+        # 任务 eb3152a9：hosted 的 setup-node 从 24.19.0 升到 24.21.0，修测试运行器帧后文本反序列化崩 (was hosted f78203d6…).
         "control_sha256": "b76f27612e89dca65e573c3b6fe271ba6817e402a44937c7f01d79284e9f07ac",
         "jobs": {
-            "hosted": "f78203d63af04b73887116dc48fc81523074b5929ab44524b5ad179dccf4f0ec"
+            "hosted": "dac19ad63eb2e4275dcc589c85b78749c57e6a4403c238f598cedb9dfddfb165"
         }
     }
 }
