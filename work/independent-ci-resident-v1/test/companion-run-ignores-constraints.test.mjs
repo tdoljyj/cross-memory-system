@@ -40,6 +40,18 @@ function ps1Files(dir, out = []) {
   }
   return out;
 }
+test('T7 scan: a directory that vanishes after it was listed is skipped, other errors still throw', () => {
+  const d = name => ({ name, isDirectory: () => true });
+  const f = name => ({ name, isDirectory: () => false });
+  const fake = (gone, other) => dir => {
+    if (dir === path.join('r', 'gone')) throw Object.assign(new Error('x'), { code: gone ? 'ENOENT' : other });
+    if (dir === 'r') return [f('a.ps1'), d('gone'), d('sub'), f('b.txt')];
+    if (dir === path.join('r', 'sub')) return [f('c.PS1')];
+    throw new Error('unexpected ' + dir);
+  };
+  assert.deepEqual(ps1Files('r', [], fake(true)).sort(), [path.join('r', 'a.ps1'), path.join('r', 'sub', 'c.PS1')]);
+  assert.throws(() => ps1Files('r', [], fake(false, 'EACCES')), { code: 'EACCES' });
+});
 // What starts a task: a COM Run (not RunEx), the ScheduledTasks cmdlet (it has no ignore-constraints switch), schtasks /Run without /I.
 const STARTS = [
   { kind: 'Run', hit: line => /\.Run\s*\(/.test(line) },
