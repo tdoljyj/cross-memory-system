@@ -5316,7 +5316,7 @@ test('77e88395 prepush: a listed file whose real-clock uses grew against --base 
   assert.match(bare.text, /--base <commit>/);
 });
 
-test('77e88395 withClockScan: the base is pinned before the run; a red scan makes a green run 1, a red run keeps its code', async () => {
+test('77e88395 withClockScan: the base is pinned before the run; a red scan makes a green run 1, a red run keeps its code (and skips the scan)', async () => {
   const base = 'b'.repeat(40);
   const once = async (ran, scanned, { pin = async () => base } = {}) => {
     const events = [];
@@ -5331,7 +5331,7 @@ test('77e88395 withClockScan: the base is pinned before the run; a red scan make
     const result = await once(ran, scanned);
     assert.equal(result.status, expected, `${ran}/${scanned}: ${result.text}`);
     assert.deepEqual(result.events.slice(0, 2), ['pin TREE', 'run'], 'the base is read before the tests start');
-    assert.ok(result.events.includes(`scan TREE ${base}`), result.text);
+    assert.equal(result.events.includes(`scan TREE ${base}`), ran === 0, `only a green run scans (7938efeb PR-2): ${result.text}`);
   }
   for (const notRun of [selection.PREPUSH_ERROR_EXIT, null]) {
     const result = await once(0, notRun);
@@ -5345,6 +5345,32 @@ test('77e88395 withClockScan: the base is pinned before the run; a red scan make
   assert.equal(noBase.status, 0, noBase.text);
   assert.ok(!noBase.events.some((event) => event.startsWith('scan')), noBase.text);
   assert.match(noBase.text, /时钟扫描未跑[^\n]*没有唯一共同祖先/);
+});
+
+test('7938efeb PR-2 withClockScan: a red run (not interrupted) skips the scan, says so and keeps its code; a green run with a red scan is still 1', async () => {
+  const base = 'b'.repeat(40);
+  const once = async (ran) => {
+    const events = [];
+    const status = await selection.withClockScan('TREE', async () => ran, {
+      log: (line) => events.push(`log ${line}`),
+      pinBase: async () => base,
+      scan: (root, at) => { events.push(`scan ${root} ${at}`); return 1; },
+    });
+    return { status, events, text: events.join('\n') };
+  };
+  for (const ran of [1, 2,selection.LOCAL_TIMEOUT_EXIT]) {
+    const red = await once(ran);
+    assert.equal(red.status, ran, red.text);
+    assert.ok(!red.events.some((event) => event.startsWith('scan')), `a red run does not scan: ${red.text}`);
+    assert.match(red.text, /测试已红，跳过时钟扫描/);
+  }
+  const green = await once(0);
+  assert.equal(green.status, 1, green.text);
+  assert.ok(green.events.includes(`scan TREE ${base}`), green.text);
+  assert.doesNotMatch(green.text, /跳过时钟扫描/);
+  const interrupted = await once(130);
+  assert.equal(interrupted.status, 130);
+  assert.doesNotMatch(interrupted.text, /跳过时钟扫描/);
 });
 
 // Task 137c2c7d (PLAN-137c2c7d-prepush-tests-covered-20261211 §4): the coverage check ran only in the clued-cloud suite, so
@@ -5416,7 +5442,7 @@ test('77e88395 run-files: the named tests pass but a listed file gained a real-c
   }
 });
 
-test('77e88395 run-files: a clean scan leaves the tests\' exit code; a red test with a red scan prints both', async (t) => {
+test('77e88395 run-files: a clean scan leaves the tests\' exit code; a red test skips the scan (7938efeb PR-2)', async (t) => {
   const start = slotFixture(t);
   const clean = start('clock-clean', { mode: '--run-files', body: clockUse('first'), extraFiles: CLOCK_FILES });
   assert.deepEqual(await clean.done, [0, null], clean.output());
@@ -5427,7 +5453,8 @@ test('77e88395 run-files: a clean scan leaves the tests\' exit code; a red test 
   } });
   assert.deepEqual(await both.done, [1, null], both.output());
   assert.match(both.output(), /the named test fails/);
-  assert.match(both.output(), CLOCK_GREW);
+  assert.match(both.output(), /测试已红，跳过时钟扫描/);
+  assert.doesNotMatch(both.output(), CLOCK_GREW, 'a red run is not scanned: the push check and the clued-cloud suite scan it');
 });
 
 // 任务 33670baf 块 A（修前必红用例 1）：上车门的整跑项 --run <suite> --shard i/n 按 CLUED_SHARD_SECONDS_JSON 分片，
