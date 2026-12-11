@@ -191,8 +191,10 @@ if ($guard.Count -ne 1) {throw 'GUARD_NOT_FOUND'}
 test('Linux B 和卸装前，未归属锁须限次重采并停止', { skip }, t => {
   const root = tempDir(t, 'verify-locks-');
   fs.writeFileSync(path.join(root, 'file-locks.ps1'), 'fixture');
+  fs.writeFileSync(path.join(root, 'package-lifecycle.ps1'), 'fixture');
   const [result] = ps(`${load(['Read-VerifiedResidentLocks'], ['Js'])}
 $Stage = ${psLiteral(root)}; $ResidentRoot = $Stage; $FleetFileLocksSha256 = 'fixture'; $InstalledReceiptSha256 = 'receipt'; $OwnerSid = 'owner'
+$FleetPackageLifecycleSha256 = 'fixture'
 function Get-FileSha { 'fixture' }; function Write-Json {}; function Tail { '' }; function Start-Sleep {}; function Stop-Launch($code,$report) { throw $code }
 $row = @{pid=4; startedFileTime=0; expected=$false; application=''}
 $v = @{contract='clued.independent-ci.rehearsal-file-locks/1';status='OBSERVED';coverage='installed-public-binaries-only';fileCount=1;directoryHandlesCovered=$false;secretsEnumerated=$false;unknownProcesses=@();rootProcesses=@();lockers=@($row);external=@($row)}

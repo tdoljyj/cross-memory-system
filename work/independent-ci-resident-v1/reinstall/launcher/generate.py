@@ -169,7 +169,7 @@ LAUNCH_DIR = os.path.abspath(opt('--launch-dir', os.path.join(R4, 'launch-' + GE
 assert not os.path.exists(LAUNCH_DIR), ('LAUNCH_DIR_EXISTS_NEVER_REUSED', LAUNCH_DIR)
 
 TEMPLATE = os.path.join(HERE, 'template.ps1')
-TEMPLATE_SHA = '3f6664018a7b7064247098a4d2b478d9746647508d62e497b3432cfa65dbdd01'
+TEMPLATE_SHA = 'd63b04b5b2664fbfc35b7c3ae8f1cfffbba681a3f41fc4b3f7420600423a4c3c'
 EXPECTED_PLAN = os.path.join(HERE, 'expected-plan.ps1')
 POWERSHELL = BS.join(['C:', 'Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'])
 LIVE_ROOT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI', 'resident'])
@@ -322,9 +322,13 @@ if FLEET_PLAN:
                 and rconfig.VHDX_DIR.fullmatch(_wslr['target'][:-len(BS + 'ext4.vhdx')])), 'COMPANION_WSL_RECORD_REFUSED'
         OPERATOR, VHDX_DIR = _acct['operatorSid'], _wslr['target'][:-len(BS + 'ext4.vhdx')]
     _locks = os.path.abspath(os.path.join(HERE, '..', 'tools', 'file-locks.ps1'))
+    # task 11c4f590: the launcher stages the package's rollout/fleet/package-lifecycle.ps1 beside file-locks.ps1 in $Stage,
+    # where Get-FleetProbeClearance reads its one definition by AST; the universal tree carries it, and its absence refuses.
+    _lifecycle = os.path.abspath(os.path.join(HERE, '..', '..', 'rollout', 'fleet', 'package-lifecycle.ps1'))
+    assert os.path.isfile(_lifecycle), 'PACKAGE_HAS_NO_PACKAGE_LIFECYCLE'
     FLEET = {'planSha256': CFG['_sha256'], 'companionAccount': PLAN['companionAccount'], 'distribution': _L['distribution'], 'inDir': _to_win(_wsl_in), 'outDir': _to_win(_wsl_out),
              'wslOutDir': _wsl_out, 'scripts': {_k: (_L['scripts'][_k]['path'], _L['scripts'][_k]['sha256']) for _k in ('A', 'B', 'BResume')}, 'timeouts': {'A': _T['A'], 'B': _T['B']},
-             'fileLocks': (_locks, sha(_locks)), 'headlessSha256': None, 'registrarSha256': None}
+             'fileLocks': (_locks, sha(_locks)), 'lifecycle': (_lifecycle, sha(_lifecycle)), 'headlessSha256': None, 'registrarSha256': None}
     if PLAN['companionAccount']:
         # the package's own registrar must have the root-run mode, and its companion-headless.ps1 the build from the package
         for _name, _needle, _slot in (('companion-headless.ps1', 'function New-CompanionBuildFromPackage(', 'headlessSha256'), ('CompanionTaskRegistrar.cs', 'ParseRootRun(', 'registrarSha256')):
@@ -763,6 +767,8 @@ lines += [
     '$FleetLinuxManifestSha256 = ' + _fq(FLEET and pkg['linux']['manifestSha256']) + '   # the version facts B writes must name it (and $CiSourceManifestSha256, generation 1)',
     '$FleetFileLocks = ' + _fq(FLEET and FLEET['fileLocks'][0]) + '   # reinstall/tools/file-locks.ps1 of the unpacked package, run elevated',
     '$FleetFileLocksSha256 = ' + _fq(FLEET and FLEET['fileLocks'][1]),
+    '$FleetPackageLifecycle = ' + _fq(FLEET and FLEET['lifecycle'][0]) + '   # rollout/fleet/package-lifecycle.ps1 of the unpacked package, staged beside file-locks.ps1 in $Stage (task 11c4f590)',
+    '$FleetPackageLifecycleSha256 = ' + _fq(FLEET and FLEET['lifecycle'][1]),
     '$FleetUpgradeTokenFingerprint = ' + _fq(FLEET and PLAN['secrets']['upgradeToken']['fingerprint']) + '   # the installed resident-upgrade token (current public pin or install receipt): carried over by the launcher ($UpgradeTokenFile is set at run time)',
     '$FleetHeartbeatTokenFingerprint = ' + _fq(FLEET and PLAN['secrets']['heartbeatToken'] and PLAN['secrets']['heartbeatToken']['fingerprint']) + '   # the installed heartbeat token, when there is one ($HeartbeatTokenFile is set at run time)',
     '$FleetW1PauseReason = ' + _fq(FLEET and CFG['launcher']['w1PauseReason']) + '   # with $InstalledPausedSha256: the W1 pause of this launch, lifted again by a stop before anything changed',

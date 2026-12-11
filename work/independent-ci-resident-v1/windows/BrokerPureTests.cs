@@ -77,7 +77,7 @@ public static class BrokerPureTests
         Yes(Renewal.Number(entry,"bytes")==20736,"manifest reinstall entry");
         const string empty=@"{""contract"":""clued.independent-ci.rehearsal-file-locks/1"",""status"":""OBSERVED"",
           ""rootProcesses"":[],""coverage"":""installed-public-binaries-only"",""directoryHandlesCovered"":false,
-          ""secretsEnumerated"":false,""fileCount"":6,""lockers"":[],""external"":[],""unknownProcesses"":[],
+          ""secretsEnumerated"":false,""fileCount"":6,""lockers"":[],""external"":[],""unknownProcesses"":[],""clearance"":[],
           ""companionTaskObservation"":{""before"":""UNREADABLE"",""after"":""UNREADABLE"",""beforeCode"":""COMPANION_TASK_ACCESS_DENIED"",
           ""afterCode"":""COMPANION_TASK_ACCESS_DENIED"",""unverifiedTaskLockersRemainExternal"":true}}";
         Action<string,bool?,string,string> check=(output,clear,code,refusals)=> {
@@ -98,6 +98,26 @@ public static class BrokerPureTests
         check(empty.Replace(@"""secretsEnumerated"":false",@"""secretsEnumerated"":true"),null,"LOCKS_OUTPUT_REFUSED","[]");
         check("{",null,"LOCKS_OUTPUT_REFUSED","[]");
         Console.WriteLine("Fleet lock JSON: "+n+" cases");
+    }
+
+    // 11c4f590: the probe's verdict is the shared process clearance. `clearance` lists every classified process with its reason and
+    // whether it blocks; only blocks refuse. A process that merely mentions the product path on its command line is information.
+    static void FleetClearanceCases() {
+        var evaluate=typeof(SwapBroker).GetMethod("EvaluateFleetLockOutput",BindingFlags.Static|BindingFlags.NonPublic);
+        Yes(evaluate!=null,"fleet clearance evaluation must be callable without host access");
+        const string empty=@"{""contract"":""clued.independent-ci.rehearsal-file-locks/1"",""status"":""OBSERVED"",
+          ""rootProcesses"":[],""coverage"":""installed-public-binaries-only"",""directoryHandlesCovered"":false,
+          ""secretsEnumerated"":false,""fileCount"":6,""lockers"":[],""external"":[],""unknownProcesses"":[],""clearance"":[]}";
+        Func<string,object[]> run=output=> { object[] call={output,null,null}; call[0]=output; var r=evaluate.Invoke(null,call); return new object[]{r,call[1],new JavaScriptSerializer().Serialize(call[2])}; };
+        const string commandLineOnly=@"{""pid"":51,""image"":""D:/elsewhere/editor.exe"",""reason"":""command-line"",""willEnd"":false,""blocks"":false}";
+        var r1=run(empty.Replace(@"""clearance"":[]",@"""clearance"":["+commandLineOnly+"]"));
+        Yes(Equals(r1[0],true) && r1[1]==null && (string)r1[2]=="[]","command-line-only process does not refuse the probe");
+        const string blocking=@"{""pid"":52,""image"":""C:/ProgramData/CluedIndependentCI/resident/runtime/node.exe"",""reason"":""image"",""willEnd"":false,""blocks"":true}";
+        var r2=run(empty.Replace(@"""clearance"":[]",@"""clearance"":["+commandLineOnly+","+blocking+"]"));
+        Yes(Equals(r2[0],false) && (string)r2[1]=="LOCKS_UNKNOWN_PROCESS" && ((string)r2[2]).Contains("\"pid\":52") && !((string)r2[2]).Contains("\"pid\":51"),
+          "a blocking clearance row refuses the probe and is named with its reason");
+        var r3=run(empty.Replace(@",""clearance"":[]",""));
+        Yes(r3[0]==null && (string)r3[1]=="LOCKS_OUTPUT_REFUSED","output without the clearance list is refused");
     }
 
     // efe16194 T6: CheckLaunch counts the node's own hold-after-install (the reason of its current receipt's installed version) as
@@ -424,6 +444,7 @@ public static class BrokerPureTests
         {
             ProfileConfigCases();
             InstallHoldLaunchCases(dir);
+            FleetClearanceCases();
             var stageCaps=(long[])typeof(SwapBroker).GetField("StageMilliseconds",System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic).GetValue(null);
             Yes(stageCaps.Length==12&&stageCaps[10]==60000,"C2-probe-cap");
             Yes(stageCaps[11]==300000&&SwapBroker.RuntimeStageValid(12)&&!SwapBroker.RuntimeStageValid(13)&&!SwapBroker.RuntimeStageValid(0),"revocation-maintenance-cap-and-range");
