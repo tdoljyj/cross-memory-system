@@ -97,7 +97,7 @@ const GENERATED_OUTPUTS = [...new Set([...PINNED_REGISTRY_PATHS, ...generatedFil
 // §13.2 P2 (c) (the nightly 2,000,000 is clued-integration-runtime-nightly.yml); the database security hygiene,
 // which stops its own embedded PostgreSQL servers and so runs without --test-force-exit.
 const MIGRATION_DB_TESTS = ['apps/clued-cloud/tests/ci-scan-start-native-db.test.mjs', 'apps/clued-cloud/tests/ci-scan-start-batch-key-db.test.mjs',
-  'apps/clued-cloud/tests/fleet-delivery-release-db.test.mjs',
+  'apps/clued-cloud/tests/fleet-delivery-release-db.test.mjs', 'apps/clued-cloud/tests/fleet-delivery-release-db-2.test.mjs',
   'apps/clued-cloud/tests/ci-node-binding-rebind-db.test.mjs', 'apps/clued-cloud/tests/ci-connection-self-db.test.mjs',
   'apps/clued-cloud/tests/binding-role-single-reader-db.test.mjs', 'apps/clued-cloud/tests/integration-runtime-derivation-db.test.mjs',
   'apps/clued-cloud/tests/db-security-hygiene-db.test.mjs',
@@ -108,7 +108,8 @@ const MIGRATION_DB_TESTS = ['apps/clued-cloud/tests/ci-scan-start-native-db.test
   'apps/clued-cloud/tests/merge-train-rollout-db.test.mjs',
   'apps/clued-cloud/tests/merge-train-handover-db.test.mjs',
   'apps/clued-cloud/tests/merge-train-landing-db.test.mjs',
-  'apps/clued-cloud/tests/train-executor-db.test.mjs', 'apps/clued-cloud/tests/ci-flaky-quarantine-db.test.mjs',
+  'apps/clued-cloud/tests/train-executor-db.test.mjs', 'apps/clued-cloud/tests/train-executor-db-2.test.mjs',
+  'apps/clued-cloud/tests/train-executor-db-3.test.mjs', 'apps/clued-cloud/tests/train-executor-db-4.test.mjs', 'apps/clued-cloud/tests/ci-flaky-quarantine-db.test.mjs',
   'apps/clued-cloud/tests/train-parallel-bisect-db.test.mjs', 'apps/clued-cloud/tests/merge-train-view-db.test.mjs',
   'apps/clued-cloud/tests/hosted-identity-db.test.mjs',
   'apps/clued-cloud/tests/fleet-package-generation-unbounded-db.test.mjs'];
