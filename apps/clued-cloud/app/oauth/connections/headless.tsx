@@ -26,7 +26,7 @@ type Issued = { token: string; binding_id: string; expires_at: string; replaced:
 
 const object = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
 const strings = (value: unknown) => Array.isArray(value) ? value.map(String) : [];
-const ROLES: Record<string, string> = { "ci-admission": "CI 准入", "release-door": "发布门口" };
+const ROLES: Record<string, string> = { "ci-admission": "CI 准入" };
 const SCOPE_LABELS: Record<string, string> = { 'context:read': '读取内容', 'context:write': '新增和修改内容', 'audit:read': '读取审计回执',
   'ci:heartbeat': '仅发送常驻节点心跳（不能读取任何资料）' };
 // A heartbeat token (Task f2e9a8c6) carries only ci:heartbeat: it reads nothing and
@@ -36,7 +36,6 @@ const heartbeatOnly = (row: Row) => row.scopes !== null && row.scopes.length ===
 // rotation moves the role at once, but the stored secret does not follow.
 const ROLE_SECRETS: Record<string, string> = {
   "ci-admission": "GitHub 环境 clued-admission 的 secret CLUED_ADMISSION_CLUED_TOKEN",
-  "release-door": "GitHub 环境 clued-release 的 secret CLUED_RELEASE_TOKEN",
 };
 const secretsFor = (roles: string[]) => roles.map(r => ROLE_SECRETS[r]).filter(Boolean);
 const DAYS = [7, 30, 90];
@@ -53,7 +52,7 @@ const MESSAGES: Record<string, string> = {
   headless_binding_expiry_invalid: "有效期需要在 1 到 90 天之间。",
   headless_binding_replace_target_invalid: "要替换的令牌已撤销、已过期或不能替换，请刷新页面。",
   headless_binding_replace_target_node_connection: "这是节点正在使用的连接，只能由节点自续期或换绑更换，不能在此轮换。",
-  headless_binding_role_scope_missing: "被替换的令牌带有专用角色，新令牌需要保留对应权限（CI 准入要读取，发布门口要新增和修改）。",
+  headless_binding_role_scope_missing: "被替换的令牌带有专用角色，新令牌需要保留对应权限（CI 准入要读取）。",
   headless_binding_limit_reached: "有效的无头令牌已达 50 个，请先撤销不用的。",
   headless_binding_revoke_target_invalid: "这个令牌已撤销或不能在这里撤销，请刷新页面。",
 };

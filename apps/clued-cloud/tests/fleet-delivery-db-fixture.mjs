@@ -16,6 +16,7 @@ import { fixtureId as id } from '../../../work/independent-ci-resident-v1/rollou
 import { EPHEMERAL_INITDB_FLAGS, EPHEMERAL_POSTGRES_FLAGS, removeTestDirectory, startCluster, stopCluster } from './cluster-cleanup.mjs';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { installReleaseIdentityFixture } from './release-identity-fixture.mjs';
 
 export const repo = DEFAULT_REPO;
 export const sealMigration = '20261127120000_fleet_delivery_seal_v1.sql';
@@ -268,8 +269,7 @@ export async function seedPreviousSchema(t) {
         (user_id,binding_id,role,granted_at,granted_receipt_id) values($1,$2,$3,now(),$4)`, [owner, binding, name, receipt]);
     };
     await bind(id(10), 'fixture-release');
-    await role(id(10), 'release-door');
-    await admin.query('select clued_private.release_door_install_v1($1)', [repo]);
+    await installReleaseIdentityFixture(admin, id(10), repo);
     const registerNode = async (node, binding, name, state, home) => {
       await bind(binding, name);
       if (state === 'revoked') await admin.query('update public.clued_agent_bindings set revoked_at=now() where id=$1', [binding]);

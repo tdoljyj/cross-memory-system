@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { installReleaseIdentityFixture } from './release-identity-fixture.mjs';
 import { GATEWAY_ROLE, FLAKY_QUARANTINE_SIGNATURE, assertGatewayCloseoutBoundary } from './worker-gateway-caller-fixture.mjs';
 
 // Flaky tests on the server (migration 20261130160000_ci_flaky_quarantine_v1, Task 53bab9eb, plan
@@ -108,16 +109,12 @@ test('ci flaky quarantine: three days in, three quiet days out, a defect each wa
     assert.equal((await entry(lone)).defect_problem, 'release_identity_missing');
     assert.equal((await entry(lone)).defect_record_id, null);
 
-    // The identity of 20261119130000: the account that holds the release-door role.
+    // The identity of 20261119130000, written directly (20261211120000 retired the role it came from).
     const owner = uuid();
     await admin.query(`insert into auth.users(id,email,email_confirmed_at) values($1,'ci-flaky@example.invalid',now())`, [owner]);
     const release = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','old-release',$2,array['context:write'],array['*']) returning id`, [owner, hash()])).rows[0].id;
-    const roleReceipt = (await admin.query(`insert into public.clued_audit_receipts(user_id,binding_id,context_key,operation,object_type,object_id,version,metadata)
-      values($1,null,'global','binding_role_set','binding_role','fixture',1,'{}'::jsonb) returning id`, [owner])).rows[0].id;
-    await admin.query(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id)
-      values($1,$2,'release-door',now(),$3)`, [owner, release, roleReceipt]);
-    await admin.query('select clued_private.release_door_install_v1($1)', [REPO]);
+    await installReleaseIdentityFixture(admin, release, REPO);
 
     // --- ① Red then green on 3 different days, the last within 3 days: in the list, a defect opened. ---
     const k = key('flaky-one');

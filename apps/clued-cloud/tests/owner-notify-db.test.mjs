@@ -9,6 +9,7 @@ import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { GATEWAY_ROLE, assertGatewayCloseoutBoundary, setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
+import { installReleaseIdentityFixture } from './release-identity-fixture.mjs';
 // 包名显示规则在节点侧只有一处（selfcheck.packageLabelOf），合并队列页锁的是同一个函数：库里的文字要对上它。
 import { packageLabelOf } from '../../../work/independent-ci-resident-v1/src/selfcheck.mjs';
 
@@ -98,12 +99,8 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       values($1,'owner-notify@example.invalid',now()),($2,'owner-notify-other@example.invalid',now())`, [owner, stranger]);
     const oldRelease = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','old-release',$2,array['context:write'],array['*']) returning id`, [owner, hash()])).rows[0].id;
-    // The release identity of 20261119130000, as the fleet acceptance test registers it.
-    const roleReceipt = (await admin.query(`insert into public.clued_audit_receipts(user_id,binding_id,context_key,operation,object_type,object_id,version,metadata)
-      values($1,null,'global','binding_role_set','binding_role','fixture',1,'{}'::jsonb) returning id`, [owner])).rows[0].id;
-    await admin.query(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id)
-      values($1,$2,'release-door',now(),$3)`, [owner, oldRelease, roleReceipt]);
-    await admin.query('select clued_private.release_door_install_v1($1)', [REPO]);
+    // The release identity of 20261119130000, written directly (20261211120000 retired the role it came from).
+    await installReleaseIdentityFixture(admin, oldRelease, REPO);
 
     const anon = await connect('anon');
     const human = await connect('authenticated');

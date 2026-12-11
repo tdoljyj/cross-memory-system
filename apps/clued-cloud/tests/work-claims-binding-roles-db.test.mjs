@@ -14,9 +14,10 @@ import { fitNode } from './fit-node-fixture.mjs';
 
 // Binding roles (migration 20261003200000, Task 869d2db7, Owner Decision
 // 38ddb8cf): once the Owner marks a CI admission Binding, only it binds claims
-// to pull requests, meters heads, admits hand dispatches and reports merges;
-// the release-door role is still marked and listed, but since 20261119130000 no token, marked or not,
-// consumes release grants: the release workflow is its database login.
+// to pull requests, meters heads, admits hand dispatches and reports merges.
+// The release-door role was retired on 20261211120000: since 20261119130000 no
+// token, marked or not, consumes release grants — the release workflow is its
+// database login — and the role itself is gone.
 // Before a role is marked, every Binding keeps the earlier behaviour.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -27,7 +28,7 @@ const fresh = (sub, session = 'sess-main') =>
   ({ sub, role: 'authenticated', session_id: session, aal: 'aal1', amr: [{ method: 'password', timestamp: nowEpoch() }] });
 
 
-test('binding roles: CI admission and release-door Bindings, set by the Owner in two Native steps',
+test('binding roles: CI admission Bindings, set by the Owner in two Native steps',
   { timeout: 300000 }, async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-binding-roles-'));
   const server = newCluster({
@@ -223,7 +224,8 @@ test('binding roles: CI admission and release-door Bindings, set by the Owner in
     assert.equal(await issueErr({ binding_id: bindingIds.ci, role: 'merge', enabled: true }), 'binding_role_invalid');
     assert.equal(await issueErr({ binding_id: bindingIds.ci, role: 'ci-admission', enabled: 'yes' }), 'binding_role_input_invalid');
     assert.equal(await issueErr({ binding_id: bindingIds.ci, role: 'ci-admission', enabled: true, x: 1 }), 'binding_role_input_invalid');
-    assert.equal(await issueErr({ binding_id: bindingIds.reader, role: 'release-door', enabled: true }), 'binding_role_scope_missing');
+    // The release-door role is retired (20261211120000): issuing it is refused before any scope check.
+    assert.equal(await issueErr({ binding_id: bindingIds.reader, role: 'release-door', enabled: true }), 'binding_role_invalid');
     assert.equal(await issueErr({ binding_id: bindingIds.ci, role: 'ci-admission', enabled: false }), 'binding_role_unchanged');
     assert.equal(await issueErr({ binding_id: bindingIds.ci, role: 'ci-admission', enabled: true },
       fresh(otherUser)), 'binding_role_binding_invalid', "another user's Binding");
@@ -250,7 +252,7 @@ test('binding roles: CI admission and release-door Bindings, set by the Owner in
     const listed = await native('clued_binding_roles_list_v1', {});
     assert.deepEqual(listed.bindings.find((b) => b.binding_id === bindingIds.ci).roles, ['ci-admission']);
     assert.deepEqual(listed.bindings.find((b) => b.binding_id === bindingIds.claude).roles, []);
-    assert.deepEqual(listed.roles.map((r) => r.role), ['ci-admission', 'release-door', 'resident-upgrade']);
+    assert.deepEqual(listed.roles.map((r) => r.role), ['ci-admission', 'resident-upgrade']);
 
     // --- N2: once marked, only the CI Binding binds, meters and admits dispatches. ---
     const task = await createTask('roles');
@@ -318,15 +320,8 @@ test('binding roles: CI admission and release-door Bindings, set by the Owner in
     const retired = /owner_grant_door_release_token_retired/;
     await assert.rejects(() => door('codex'), retired, 'no write Binding reaches the release actions');
     await assert.rejects(() => door('reader'), retired);
-    committed(await setRole(bindingIds.release, 'release-door', true));
-    await assert.rejects(() => door('codex'), retired);
     await assert.rejects(() => door('claude'), retired);
-    await assert.rejects(() => door('release'), retired, 'the marked Binding is refused too');
-
-    // --- Ending a role explicitly returns to the earlier behaviour. ---
-    committed(await setRole(bindingIds.release, 'release-door', false));
-    await assert.rejects(() => door('codex'), retired);
-    assert.equal(await issueErr({ binding_id: bindingIds.release, role: 'release-door', enabled: false }), 'binding_role_unchanged');
+    await assert.rejects(() => door('release'), retired, 'the unmarked Binding is refused too');
 
     // --- Re-review 2, finding A: a revoked or expired holder keeps the role locked. ---
     const t2 = await createTask('roles revoked');
@@ -338,20 +333,16 @@ test('binding roles: CI admission and release-door Bindings, set by the Owner in
       'a revoked CI Binding does not open binding to every Binding');
     const stillLocked = await agent('codex', 'clued_work_claim_adopt_v1', { scope: 'global', pr_ref: 'o/r#12', merge_sha: sha(13) });
     assert.deepEqual([stillLocked.adopted, stillLocked.reason], [false, 'admission_binding_required']);
-    committed(await setRole(bindingIds.release, 'release-door', true));
     await admin.query("update public.clued_agent_bindings set expires_at=now()-interval '1 minute' where id=$1", [bindingIds.release]);
     await assert.rejects(() => door('release'), retired, 'the expired holder itself is refused');
     await assert.rejects(() => door('codex'), retired);
     // The Owner sees the dead holders and can end their roles, but cannot mark a dead Binding.
     const held = (await native('clued_binding_roles_list_v1', {})).bindings;
     assert.deepEqual(held.filter((b) => !b.live).map((b) => [b.binding_id, b.roles]).sort(),
-      [[bindingIds.ci, ['ci-admission']], [bindingIds.release, ['release-door']]].sort());
-    assert.ok(held.filter((b) => b.live).every((b) => ![bindingIds.ci, bindingIds.release].includes(b.binding_id)));
-    assert.equal(await issueErr({ binding_id: bindingIds.ci, role: 'release-door', enabled: true }), 'binding_role_binding_invalid');
-    // Rotation: mark a new live Binding; the dead one keeps nothing open.
-    committed(await setRole(bindingIds.codex, 'release-door', true));
-    await assert.rejects(() => door('codex'), retired, 'the new holder is refused too');
-    await assert.rejects(() => door('claude'), retired);
+      [[bindingIds.ci, ['ci-admission']]].sort());
+    assert.ok(held.filter((b) => b.live).every((b) => b.binding_id !== bindingIds.ci));
+    assert.equal(await issueErr({ binding_id: bindingIds.release, role: 'ci-admission', enabled: true, purpose: 'other' }),
+      'binding_role_binding_invalid', 'a dead Binding cannot be marked');
     // Ending the dead CI holder's role, the last one, reopens binding to every Binding.
     committed(await setRole(bindingIds.ci, 'ci-admission', false));
     const v2 = await verifyAs('claude', c2, { pr_ref: 'o/r#12', head_sha: sha(13) });

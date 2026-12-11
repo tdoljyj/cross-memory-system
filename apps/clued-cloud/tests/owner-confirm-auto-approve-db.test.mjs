@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import test from 'node:test';
 import { digest, schedulingFixture } from './ci-scheduling-stage1-fixture.mjs';
 import { setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
+import { installReleaseIdentityFixture } from './release-identity-fixture.mjs';
 
 // Task 76b9825e, migration 20261207010000_owner_confirm_auto_approve_v1: two kinds of request that
 // used to wait for the Owner join the automatic approval switch.
@@ -57,16 +58,12 @@ test('owner confirm: fleet.accept and the ci.connection_renew exception follow t
       where action='ci.hosted_identity'`), /owner_grant_actions_auto_approvable_check/);
     assert.equal((await switchState()).on, true, 'the switch is on by default');
 
-    // --- The release door's identity, as in 20261125100000: the account holding the release-door role. ---
+    // --- The release door's identity, as in 20261125100000, written directly (20261211120000 retired the role). ---
     // raw-binding-grants: schedulingFixture 已通过 allowRawTestBindings 配置了隔离库。
     const anchor = (await f.admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','release-anchor',$2,array['context:read','context:write'],array['*']) returning id`,
     [f.user, hash()])).rows[0].id;
-    const roleReceipt = (await f.admin.query(`insert into public.clued_audit_receipts(user_id,binding_id,context_key,operation,object_type,object_id,version,metadata)
-      values($1,null,'global','binding_role_set','binding_role','fixture',1,'{}'::jsonb) returning id`, [f.user])).rows[0].id;
-    await f.admin.query(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id)
-      values($1,$2,'release-door',now(),$3)`, [f.user, anchor, roleReceipt]);
-    await f.admin.query('select clued_private.release_door_install_v1($1)', [REPO]);
+    await installReleaseIdentityFixture(f.admin, anchor, REPO);
     const door = async (res) => (await f.admin.query('select clued_private.fleet_accept_door_v1($1) v',
       [JSON.stringify({ action: 'fleet.accept', resources: [res], run_id: '4242', run_attempt: '1' })])).rows[0].v;
 

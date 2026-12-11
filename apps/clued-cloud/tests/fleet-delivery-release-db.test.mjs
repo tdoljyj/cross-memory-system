@@ -32,6 +32,7 @@ import {
   seedPreviousSchema, seedSealedPackage, standby, testDelivery,
 } from './fleet-delivery-db-fixture.mjs';
 import { setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
+import { installReleaseIdentityFixture } from './release-identity-fixture.mjs';
 // 已删 classify.mjs 的瞬时失败码表，原样内联（服务端 fleet_node_fault_v1 的输入就是这份名单；常驻现在只读，不再分类）。
 const TRANSIENT_CODES = Object.freeze(['NATIVE_ADMISSION_UNAVAILABLE', 'GITHUB_TRANSIENT_UNAVAILABLE', 'BRIDGE_TRANSPORT_TIMEOUT',
   'REMOTE_REFS_CHANGED_SINCE_BUNDLE', 'ARCHIVE_PRECONDITION_NOT_MET', 'ADMISSION_VERIFICATION_UNAVAILABLE', 'HEAD_INTERRUPTED_ON_GITHUB', 'ADMISSION_AUTHORIZATION_CHANGED']);
@@ -1105,13 +1106,12 @@ async function previousReleaseCompatibility(t) {
 
 // raw-binding-grants: installReleaseDoor only runs on schedulingFixture databases (directly or via sharedTrainFixture), which call
 // allowRawTestBindings(admin) after applying the migrations; seedPreviousSchema grants in fleet-delivery-db-fixture.mjs.
-async function installReleaseDoor({ admin, user, claimResult }) {
+// The release identity is written directly (20261211120000 retired the release-door role the install read).
+async function installReleaseDoor({ admin, user }) {
   const release = await dbValue(admin,`insert into public.clued_agent_bindings
     (user_id,vendor,agent_name,token_hash,scopes,context_keys) values($1,'synthetic','release fixture',$2,
       array['context:read','context:write'],array['*']) returning id v`,[user,sha('release fixture')]);
-  await admin.query(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id)
-    values($1,$2,'release-door',now(),$3)`,[user,release,claimResult.receipt_id]);
-  await admin.query('select clued_private.release_door_install_v1($1)',[repo]);
+  await installReleaseIdentityFixture(admin, release, repo);
 }
 
 async function arrivalFleet(t) {
