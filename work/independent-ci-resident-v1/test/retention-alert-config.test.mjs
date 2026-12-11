@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { RetentionWatch, RETENTION_RULE } from '../src/retention.mjs';
-import { NotifyQueue, queueNotify } from '../src/notify-queue.mjs';
 import { rawPolicy, tempRoot } from './helpers.mjs';
 import { validatePolicy } from '../src/policy.mjs';
 import { SETTINGS_CONTRACT, parseRetentionSettings, readRetentionSettings } from '../src/retention-settings.mjs';
@@ -24,28 +23,27 @@ const START = Date.parse('2026-11-08T08:00:00Z');
 const missing = () => ({ rule: RETENTION_RULE, refused: 'RETENTION_KEEP_LIST_UNREADABLE', classes: null, protected: null,
   deferred: 0, deleted: [], deletedBytes: 0, stopped: null });
 
-test('unreadable keep lists below the size threshold reach the normal notification queue, once per spool/day', async t => {
-  const root = await tempRoot(t), dir = path.join(root, 'notifications');
+test('unreadable keep lists below the size threshold write one alert receipt per spool/day', async t => {
+  await tempRoot(t);
   let now = START;
-  const rows = [], queue = new NotifyQueue({ dir, clock: () => now });
+  const rows = [];
   const watch = new RetentionWatch({ policy: validatePolicy(rawPolicy()), clock: () => now,
-    receipts: { append: async (type, body) => { rows.push({ type, body }); } }, notify: queueNotify(queue),
+    receipts: { append: async (type, body) => { rows.push({ type, body }); } },
     companionReady: async () => true, idle: async () => ({ ok: true }),
     pruneWindows: async () => missing(), pruneLinux: async () => ({ ok: false, code: 'RETENTION_KEEP_LIST_UNREADABLE' }),
     measureWindows: async () => ({ bytes: 1, directories: 1, complete: true }),
     measureLinux: async () => ({ ok: true, bytes: 1, directories: 1 }),
   });
+  const alerts = () => rows.filter(n => n.type === 'archive-retention-alert');
   assert.equal((await watch.maybeCheck()).reminded, false, 'archive size reminder is not the missing-list alert');
-  assert.equal((await fs.readdir(dir)).length, 2, 'both spool refusals must notify the Owner');
+  assert.equal(alerts().length, 2, 'both spool refusals must be reported');
   now += 3_600_000;
   await watch.maybeCheck();
-  assert.equal((await fs.readdir(dir)).length, 2, 'same problem is bounded to once/day');
+  assert.equal(alerts().length, 2, 'same problem is bounded to once/day');
   now += DAY;
   await watch.maybeCheck();
-  assert.equal((await fs.readdir(dir)).length, 4);
-  const notices = await Promise.all((await fs.readdir(dir)).map(n => fs.readFile(path.join(dir, n), 'utf8').then(JSON.parse)));
-  assert.ok(notices.every(n => n.body.includes('RETENTION_KEEP_LIST_UNREADABLE')));
-  assert.ok(rows.filter(n => n.type === 'archive-retention-alert').every(n => n.body.deletesAnything === false));
+  assert.equal(alerts().length, 4);
+  assert.ok(alerts().every(n => n.body.code === 'RETENTION_KEEP_LIST_UNREADABLE' && n.body.deletesAnything === false));
 });
 
 // PLAN-d324c74e-alerts-remind-20261210 方案丙: the companion reports what the receipts of the last 24 hours say on every heartbeat

@@ -45,11 +45,33 @@ function operationalIntakePause(pause, protocolVersion = 1) {
   return { until, holders };
 }
 import { fleetEvidencePayload, freshDeliveryTime } from './fleet-delivery-evidence.mjs';
-import { NOTIFY_KEY_MAX, clip, notifyText } from './notify-queue.mjs';
 
 // The CI command door (clued_work_verify_v1 -> work_claim_ci_command_v1) and its heartbeat action.
 export const HEARTBEAT_RPC = 'clued_work_verify_v1';
 export const HEARTBEAT_ACTION = 'ci_node_heartbeat';
+
+// The alert text filter and limits, moved here from the retired node notification queue module (d324c74e; framework revision 27).
+export const NOTIFY_TEXT_MAX = 400;
+export const NOTIFY_KEY_MAX = 160;
+// Clipped to n UTF-16 units and made well-formed: a cut through a surrogate pair (an emoji at the limit) would leave a lone
+// surrogate, which the cloud's jsonb refuses (and with it the whole heartbeat; REVIEW-d324c74e-node A). U+FFFD keeps the length.
+export const clip = (s, n) => String(s ?? '').slice(0, n).toWellFormed();
+
+// A text that asks for a password or credential is never shown as it is (a forged entry; ADR 0022 §4.3, T8).
+// A request to type, give or confirm a password or credential (either word order); a mention alone (for example "令牌没有问题") is
+// not one, so today's texts pass unchanged.
+const SECRET_WORD = '(?:密码|口令|凭据|凭证|password|passwd|passphrase|passcode|credentials?|PIN\\b)';
+const ASK_WORD = '(?:输入|填写|填入|键入|提供|告诉|发送|粘贴|确认|验证|enter|type|provide|paste|submit|confirm|verify|re-?enter)';
+const SUSPICIOUS = new RegExp(`${ASK_WORD}[^。.!！?？\\n]{0,24}${SECRET_WORD}|${SECRET_WORD}[^。.!！?？\\n]{0,24}${ASK_WORD}`, 'i');
+export function suspiciousText(...texts) { return texts.some(t => SUSPICIOUS.test(String(t ?? ''))); }
+export const SUSPICIOUS_TITLE = 'Clued：拦下一条可疑通知';
+export const SUSPICIOUS_BODY = '这条通知的内容提到了密码或凭据，已丢弃。Clued 从不在通知里要求输入密码；只在你自己启动的提权命令里、安全桌面上的 Windows 凭据框中输入（运维手册 M5 第 0 节）。';
+// One notification as one text (title, line break, body) under the same filter and limit: what the heartbeat
+// carries up in its alerts (companion-heartbeat.mjs#alert).
+export function notifyText(title, body) {
+  const safe = suspiciousText(title, body) ? { title: SUSPICIOUS_TITLE, body: SUSPICIOUS_BODY } : { title, body };
+  return clip(`${clip(safe.title, NOTIFY_TEXT_MAX)}\n${clip(safe.body, NOTIFY_TEXT_MAX)}`, NOTIFY_TEXT_MAX);
+}
 export const HEARTBEAT_INPUT_KEYS = Object.freeze(['action', 'scope', 'state', 'mode', 'probe', 'intake_paused_until', 'halt', 'ci_source_manifest_sha256',
   'service_running', 'snapshot_age_seconds', 'node_name', 'fleet_delivery', 'fleet_runtime', 'alerts']);
 // Node alerts ride the heartbeat to the cloud, which pushes them to the Owner (framework revision 27; Owner 12-10, PLAN-notify-delivery
@@ -644,7 +666,7 @@ export class CompanionHeartbeat {
   }
 
   // What is wrong now, for this beat: every writer's active() read afresh (a writer that throws gives nothing this beat), one per
-  // (kind, key) (the first), kind the key's prefix and one of HEARTBEAT_ALERT_KINDS, text through notify-queue's filter and limit
+  // (kind, key) (the first), kind the key's prefix and one of HEARTBEAT_ALERT_KINDS, text through the credential filter and limit below
   // (well-formed), at the writer's own time (ms or ISO; now when it has none). What the server refused with this very text is held back; a
   // (kind, key) no longer reported is forgotten, so it is tried again when it comes back.
   currentAlerts() {
