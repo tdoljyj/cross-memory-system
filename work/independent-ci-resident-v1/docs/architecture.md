@@ -571,7 +571,7 @@ companion 单实例锁。现装版本由 Owner 登录时启动；第 29 代起�
 |---|---|---|
 | 信箱 | 持续 | 打 bundle（第 0 段）、refs 闸门、建工作区、Linux 归档与静止证明、泵（第 2/4/6 段）、`pr-head` 实时读、内存读数 |
 | 轮询 | 15 秒 | 用 Owner 的 gh 登录，带 ETag 条件请求读 `git/ref/heads/main` 和 open PR（没变就是两次 304，不计速率额度），只提议已跟上 main 的 head；顺带观察停靠批次。读 `status.json` 取排队表代次最多等 5 秒，读不到按“代次未知”走。自己的 Runner：咨询通道里任何一步卡住，都不推迟发现新 head（任务 f79929d9） |
-| 咨询 | 2 秒检查，PR 页面每 1 分钟 | 保留通知；每小时清旧 bundle；写 PR 页面状态（`resident-queue/<node> (info only)`，只读轮询通道的上一轮结果）；发 Windows 通知；每 5 分钟做一次规则集兜底 |
+| 咨询 | 2 秒检查，PR 页面每 1 分钟 | 保留通知；每小时清旧 bundle；写 PR 页面状态（`resident-queue/<node> (info only)`，只读轮询通道的上一轮结果）；每 5 分钟做一次规则集兜底 |
 | 升级信箱 | 5 秒 | 把升级代理的请求交给冻结的 Linux 升级工具；刷新 Linux 版本事实和角色公开副本 |
 | 心跳 | 30 秒检查，每 1 分钟发一次（ADR 0026） | 用本节点专用的心跳令牌上报自身状态（§10.3） |
 | 面板触发 | 30 秒 | 当班节点每 5 分钟对算力面板发一次 `workflow_dispatch` |
@@ -590,7 +590,7 @@ companion 单实例锁。现装版本由 Owner 登录时启动；第 29 代起�
 现在的限制：现装版本的 companion 要靠 Owner 登录才运行（AtLogOn，Interactive），无人登录时冷启动链没有闭合。Owner 已决定改为 B2 方案（[ADR 0011](adr/0011-companion-without-logon.md)），第 29 代已实施，未安装（[ADR 0022](adr/0022-companion-headless-implementation.md)）：
 
 - companion 任务：Owner 本人、密码登录、LUA；触发器只有开机加 30 秒和每 15 分钟一次；SDDL 里 Owner 只有读。密码由 `CluedCompanionTaskRegistrar.exe` 在安全桌面上收取，切换后 8 分钟内由提权一侧实测，不通过就自动退回 InteractiveToken。
-- 通知：6 处 Windows 通知改为写 `%LOCALAPPDATA%\CluedIndependentCI\notify-queue\`，由登录时运行的 `\Clued\CluedCIResidentNotifier`（`src/notifier-main.mjs`）显示；它还提示登录失败码、无心跳、反复重启。
+- 通知：节点不弹吐司（框架修订 27，任务 d324c74e）。Owner 该知道的节点告警（内核池到线、节点落后、归档检查）由 companion 心跳载荷的 `alerts` 上云，云端并入 Owner 的同一条网页推送，送达记 `owner_notify_deliveries_v1`；节点失联由云端按心跳新鲜度报。通知队列与吐司脚本已删。`CluedCluedCIResidentNotifier` 仍由冻结的升级通道每代注册，它指向的 `src/notifier-main.mjs` 是立即退出的空壳，随下一次因别的原因必须的重装删注册。
 - 升级通道：升级、回滚、Recover 不再注册 companion 任务，只写 launch 文件并重启子进程（`upgrader/src/machine.mjs` 的 `write-companion-launch`）。
 - GitHub：companion 用只限本仓库的细粒度令牌，放在 `%LOCALAPPDATA%\CluedIndependentCI\companion-gh\`，读不到就不启动。
 - 状态：`executor.companion.firstBeatAfterServiceStartMs`；服务启动 10 分钟仍无心跳时出 `companion-absent`。
@@ -610,8 +610,8 @@ companion 单实例锁。现装版本由 Owner 登录时启动；第 29 代起�
 
 - 绝不重启：本通道只运行 `read-pool-tags.ps1` 这一条只读命令；不关机、不重启、不暂停接新、不等空闲。常驻包（`src`、`tools`、`windows`）和升级代理里不出现任何重启或关机命令、接口和权限名，由 `test/pool-alert.test.mjs` 扫描把关。
 - 阈值与开关：`companion.json` 的可选键 `poolAlert: { enabled, softBytes, hardBytes }`，缺省开、取上表默认值；`tools/build-package.mjs` 校验。连续 2 次过线才算；量不出就什么都不做。
-- 节流（固定，不可配）：从第一次到线起算一轮，每条线每轮只通知一次；先到硬线就只发硬线；连续 2 次低于软线这一轮才结束，再到线算新一轮。通知没写进队列就在下一次读数时重发。轮次存在 companion 自己的 `%LOCALAPPDATA%\CluedIndependentCI\pool-alert\state.json`，companion 重启不重发。
-- 通知内容（走通知队列 `notify-queue.mjs`，由通知任务弹给 Owner）：分页池总量与最大标签、离提交上限还有多少、本次开机近 6 小时（至少 1 小时）的增速，以及按此增速几小时到硬线、几小时用完提交余量；建议重启时刻（北京时间）：软线为到硬线或用完余量中较早的时刻之前，硬线为今天尽快、最迟用完余量之前。增速不足 1 小时或不增长时照实写“估不出”。代码 `POOL_ALERT_SOFT` / `POOL_ALERT_HARD`。
+- 节流（固定，不可配）：从第一次到线起算一轮，每条线每轮只通知一次；先到硬线就只发硬线；连续 2 次低于软线这一轮才结束，再到线算新一轮。轮次存在 companion 自己的 `%LOCALAPPDATA%\CluedIndependentCI\pool-alert\state.json`，companion 重启后这一轮下一拍照报。
+- 告警内容（随心跳上云，云端推给 Owner）：分页池总量与最大标签、离提交上限还有多少、本次开机近 6 小时（至少 1 小时）的增速，以及按此增速几小时到硬线、几小时用完提交余量；建议重启时刻（北京时间）：软线为到硬线或用完余量中较早的时刻之前，硬线为今天尽快、最迟用完余量之前。增速不足 1 小时或不增长时照实写“估不出”。代码 `POOL_ALERT_SOFT` / `POOL_ALERT_HARD`。
 
 ---
 
@@ -737,7 +737,7 @@ companion 单实例锁。现装版本由 Owner 登录时启动；第 29 代起�
 | 账本 | `<root>\state\ledger\<key>\` | 一批的权威记录 |
 | 排队表 | `<root>\state\queue\queue.json` | 每个 PR 一行 |
 | PR 页面 | commit status `resident-queue/<node> (info only)` | 当班、停摆码、排第几、停靠原因。不是必需检查 |
-| Windows 通知 | Owner 桌面 | HALT、状态超过 5 分钟没更新、熔断、源码不一致、strict 被关等，每个事件键只弹一次 |
+| 网页推送 | Owner 订阅过的设备 | 节点告警（内核池、节点落后、归档检查）与节点失联，云端按节点、类别、键去重；送达记 `owner_notify_deliveries_v1` |
 | companion 日志 | `%LOCALAPPDATA%\CluedIndependentCI\companion-log\relay-YYYYMMDD.jsonl` | 每次中继尝试、bundle 拒绝。代理账户读不到，只能在 Owner 会话里看 |
 | 只读查看 | `rearm-resident.ps1`（不带参数、不提权）→ `rearm-tool.mjs inspect` | HALT 内容和摘要、未终结批次的 `abortTargets`、熔断、暂停接新、升级状态 |
 

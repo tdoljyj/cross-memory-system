@@ -252,7 +252,6 @@ export class RetentionWatch {
     const key = `${spool}:${code}`;
     if (now - (this.lastAlert.get(key) ?? -Infinity) < DAY) return;
     await this.receipts.append(ALERT_RECEIPT, { spool, code, action: 'owner-review-retention', deletesAnything: false });
-    if (typeof this.notify === 'function') await this.notify(`retention:${key}`, 'Clued：归档保留需要检查', `${spool}: ${code}。请检查归档保留配置；未自动放宽清理条件。`);
     this.lastAlert.set(key, now);
   }
 
