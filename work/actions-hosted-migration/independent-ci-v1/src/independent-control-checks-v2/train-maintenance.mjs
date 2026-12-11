@@ -303,9 +303,14 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       return { batchId: v.batchId, members: v.members.map(m => m?.pr).filter(n => Number.isSafeInteger(n) && n > 0).slice(0, 10) };
     } catch { return null; }
   };
-  const waiting = async (code, { prs, red, view } = {}) => {
+  // 返修 2（889bc340）：退回原因只认固定码格式（与 train-facts.mjs#validWait 的 CODE），自由文本不进 wait。
+  const WAIT_REASON_CODE = /^[A-Z][A-Z0-9_]{1,79}$/;
+  const waiting = async (code, { prs, red, view, notReady, reason } = {}) => {
     const running = lastActive || code === 'ACTIVE_BATCH';
     wait = { code, ...(prs ? { prs: prs.slice(0, 10), ...(red ? { red: red.filter(n => prs.slice(0, 10).includes(n)) } : {}) } : {}),
+      // 返修 1（889bc340）：成员被上车门跳过、后面还有未就绪成员时，notReady 带那个未就绪 PR 的号（正整数）。
+      ...(Number.isSafeInteger(notReady) && notReady > 0 ? { notReady } : {}),
+      ...(typeof reason === 'string' && WAIT_REASON_CODE.test(reason) ? { reason } : {}),
       batch: code === 'ACTIVE_BATCH' ? await batchWait(view) : null };
     return facts(running ? 'TRAIN_FRONT_BATCH_RUNNING' : 'TRAIN_QUEUE_WAITING');
   };
@@ -432,7 +437,10 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       if (observation.boarding) { skipped.push(member.pr); if (observation.red === true) skippedRed.push(member.pr); continue; }
       if (observation.reason) {
         if (typeof train.returnMember === 'function') { fx.n++; await train.returnMember({ member, baseSha: mainSha, reason: observation.reason }); }
-        return await waiting('QUEUE_RETURNED', { prs: [member.pr] });
+        // 返修 2（889bc340）：设计第 39 行要求带原因。observation.reason 的来源都是固定码
+        // （PR_NOT_OPEN_OR_CHANGED / FRONT_NEEDS_MAIN_MERGE / OWNER_REVIEW_REQUIRED，见 observeSharedMember 与 verifyMember；
+        // 托管上车门只回 lines 不回 reason），waiting() 只认固定码格式，其余不填。
+        return await waiting('QUEUE_RETURNED', { prs: [member.pr], reason: observation.reason });
       }
       if (!observation.ready) { notReady = member.pr; break; }
       // 丙：受保护层成员不再一进批就截断。观察结果带受保护路径数组时（托管路线），与本批已收成员的受保护路径不相交就继续收；
@@ -445,7 +453,10 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       if (row.solo === true || observation.protectedLayer === true && protectedPaths === null) break;
     }
     if (!ready.length) {
-      if (skipped.length) return await waiting(skippedRed.length === skipped.length ? 'QUEUE_GATE_RED' : 'QUEUE_BOARDING', { prs: skipped, red: skippedRed });
+      // 返修 1（889bc340）：报码仍按被跳过的成员；后面还有未就绪成员时 notReady 带那个 PR 的号，
+      // 读的人不会以为队里只剩门红的成员。
+      if (skipped.length) return await waiting(skippedRed.length === skipped.length ? 'QUEUE_GATE_RED' : 'QUEUE_BOARDING',
+        { prs: skipped, red: skippedRed, notReady });
       return await waiting('QUEUE_NOT_READY', notReady === null ? {} : { prs: [notReady] });
     }
     if ((await github.readBranchHead('main')).sha !== mainSha) return await waiting('MAIN_MOVED');

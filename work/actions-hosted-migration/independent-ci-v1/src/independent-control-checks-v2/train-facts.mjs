@@ -371,10 +371,14 @@ const validLanding = l => plain(l) && Object.keys(l).every(k => ['error', 'mainS
 // R3 lean: the rules' optional appScans (train-rules.mjs#rulesetFacts): the scans this App must still publish, RULE_SCAN_NAMES order, each once.
 const validAppScans = v => Array.isArray(v) && v.length <= RULE_SCAN_NAMES.length && v.every(n => RULE_SCAN_NAMES.includes(n))
   && v.every((n, i) => i === 0 || RULE_SCAN_NAMES.indexOf(v[i - 1]) < RULE_SCAN_NAMES.indexOf(n));
-// facts.wait (mode on only, optional): why this run is waiting. { code, prs: <=10 PR numbers, red: subset of prs, batch: null | { batchId, members: PR numbers } }
+// facts.wait (mode on only, optional): why this run is waiting. { code, prs: <=10 PR numbers, red: subset of prs,
+// notReady: the one not-ready PR number (返修 889bc340 条 1: skipped members and a not-ready member at once), reason: a
+// fixed-code return reason (返修 条 2, CODE format), batch: null | { batchId, members: PR numbers } }
 const validWait = (w, mode) => mode === 'on' && plain(w) && TRAIN_WAIT_CODES.includes(w.code)
   && (w.prs === undefined || (Array.isArray(w.prs) && w.prs.length <= 10 && w.prs.every(n => Number.isSafeInteger(n) && n > 0)))
   && (w.red === undefined || (Array.isArray(w.red) && Array.isArray(w.prs) && w.red.every(n => w.prs.includes(n))))
+  && (w.notReady === undefined || (Number.isSafeInteger(w.notReady) && w.notReady > 0))
+  && (w.reason === undefined || (typeof w.reason === 'string' && CODE.test(w.reason)))
   && (w.batch === null || (plain(w.batch) && typeof w.batch.batchId === 'string' && w.batch.batchId.length > 0 && w.batch.batchId.length <= 200
     && Array.isArray(w.batch.members) && w.batch.members.length <= 10 && w.batch.members.every(n => Number.isSafeInteger(n) && n > 0)));
 const validRules = r => r === null || (plain(r) && typeof r.strict === 'boolean' && typeof r.mergeOnly === 'boolean'

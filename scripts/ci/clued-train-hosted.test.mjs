@@ -157,6 +157,42 @@ test('R4 hostedTickFailure：TRAIN_QUEUE_WAITING 且 stage8 为空是在等，�
   assert.equal(hostedEntry.hostedTickFailure({ stage10: 'TRAIN_QUEUE_WAITING', stage8: null }), null);
 });
 
+// 返修 1（889bc340 审查）：A 被上车门跳过（门红），B 未就绪（PR 的 base.sha 不是合法提交，eligibleBindingPull 不过）。
+// 报码仍按被跳过的成员报 QUEUE_GATE_RED，但 wait.notReady 带 B 的号，读的人不会以为队里只剩门红的成员。
+// 修前红：wait 里没有 notReady（B 和它真正的等待原因被漏报）。
+test('返修 1 A 门红 B 未就绪：QUEUE_GATE_RED 带被跳过 PR，wait.notReady 带未就绪 PR，拍不红', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, memberBaseSha: 'not-a-sha' });
+  w.boarding.get(MEMBERS[0].headSha).runs = [boardingRun({ gitleaks: 'failure' })];
+  const lines = [];
+  const result = await beatOf(w, { log: line => lines.push(String(line)) });
+  const line = lastStepLine(lines);
+  assert.equal(line.wait?.code, 'QUEUE_GATE_RED', JSON.stringify(line));
+  assert.deepEqual(line.wait.prs, [MEMBERS[0].pr]);
+  assert.deepEqual(line.wait.red, [MEMBERS[0].pr]);
+  assert.equal(result.facts.wait?.notReady, MEMBERS[1].pr, JSON.stringify(result.facts.wait));
+  assert.equal(result.stage10, 'TRAIN_QUEUE_WAITING');
+  assert.equal(hostedEntry.hostedTickFailure(result), null);
+});
+
+// 返修 2（889bc340 审查）：成员被退回（mergeable false -> FRONT_NEEDS_MAIN_MERGE），wait 带该 PR 号和退回原因（固定码）。
+// 修前红：wait 只有 code 和 prs，没有 reason。notice 一行仍只有固定码，不带自由文本。
+test('返修 2 成员被退回（mergeable false）：QUEUE_RETURNED 带 PR 号与固定码原因', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [a] = MEMBERS;
+  const w = world({ app: EXECUTOR, members: [a] });
+  const read = w.github.readPullRequest;
+  w.github.readPullRequest = async pr => ({ ...await read(pr), ...(pr === a.pr ? { mergeable: false } : {}) });
+  const lines = [];
+  const result = await beatOf(w, { log: line => lines.push(String(line)) });
+  const line = lastStepLine(lines);
+  assert.equal(line.wait?.code, 'QUEUE_RETURNED', JSON.stringify(line));
+  assert.deepEqual(line.wait.prs, [a.pr]);
+  assert.equal(result.facts.wait?.reason, 'FRONT_NEEDS_MAIN_MERGE', JSON.stringify(result.facts.wait));
+  assert.ok(w.effects.returned.includes(a.pr), JSON.stringify(w.effects));
+  assert.equal(hostedEntry.hostedTickFailure(result), null);
+});
+
 // 护栏（修前修后都绿）：组批被拒且不是 ci_head_lease_held，这一拍照旧红；队空且无事可做照旧 NO_FRONT。
 test('护栏：batch_reserve 被拒（非 ci_head_lease_held）这一拍照旧判红', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
