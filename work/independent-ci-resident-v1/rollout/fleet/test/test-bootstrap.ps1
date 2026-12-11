@@ -1150,8 +1150,8 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
   }
 
   # While the Owner's approval is pending (task 5639a11b) the wait asks again at the server's own interval, holds the wait in the install
-  # progress as one step (DESK reads where the install stands), and prints the confirm link once. The sleep and the progress record are
-  # recorded here, never taken.
+  # progress as one step that carries the request's confirm link (DESK reads where the install stands and what to confirm from the
+  # progress alone), and prints the link once. The sleep and the progress record are recorded here, never taken.
   Case 'lifecycle:exchange-pending-follows-server-interval-and-records-owner-approval' {
     . (Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1')
     if (-not (Get-Command -Name Wait-FleetConnectionExchange -CommandType Function -ErrorAction SilentlyContinue)) {
@@ -1172,8 +1172,9 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
     $result = Wait-FleetConnectionExchange $ask 'https://kooyumi.pixelgrav.com'
     Yes ($null -eq $result) ('lifecycle:exchange-pending-returns-null-once-approved (got: ' + $result + ')')
     Yes (($sleeps -join ',') -ceq '120,120') ('lifecycle:exchange-pending-sleeps-the-server-interval (got: ' + ($sleeps -join ',') + ')')
-    $starts = @($steps | Where-Object { $_ -ceq 'connect/step-start/owner-approval-A' })
-    $ends = @($steps | Where-Object { $_ -ceq 'connect/step-end/owner-approval-A' })
+    $step = 'owner-approval-A confirm=https://kooyumi.pixelgrav.com/confirm/A'
+    $starts = @($steps | Where-Object { $_ -ceq ('connect/step-start/' + $step) })
+    $ends = @($steps | Where-Object { $_ -ceq ('connect/step-end/' + $step) })
     Yes ($steps.Count -eq 2 -and $starts.Count -eq 1 -and $ends.Count -eq 1) (
       'lifecycle:exchange-pending-records-owner-approval (got: ' + ($steps -join '|') + ')')
     Yes ($printed.Count -eq 1 -and $printed[0] -like '*request=A*retry_seconds=120*confirm=https://kooyumi.pixelgrav.com/confirm/A*') (
@@ -1201,7 +1202,7 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
     $result = Wait-FleetConnectionExchange $ask 'https://kooyumi.pixelgrav.com'
     Yes ($result -ceq 'RENEW_PENDING_APPROVAL') ('lifecycle:exchange-new-request-reports-the-code (got: ' + $result + ')')
     Yes (($sleeps -join ',') -ceq '120') ('lifecycle:exchange-new-request-sleeps-once (got: ' + ($sleeps -join ',') + ')')
-    Yes ($steps.Count -eq 2 -and @($steps | Where-Object { $_ -ceq 'connect/step-end/owner-approval-A' }).Count -eq 1) (
+    Yes ($steps.Count -eq 2 -and @($steps | Where-Object { $_ -ceq 'connect/step-end/owner-approval-A confirm=https://kooyumi.pixelgrav.com/confirm/A' }).Count -eq 1) (
       'lifecycle:exchange-new-request-closes-the-step (got: ' + ($steps -join '|') + ')')
   }
 
