@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { FLEET_FACTS_CONTRACT } from '../../src/fleet-facts.mjs';
 import { packageGenerationOf } from '../../src/selfcheck.mjs';
 
@@ -177,9 +178,10 @@ export async function fleetDeliveryPreflight({ candidate, readFleetRegistry, clo
 const ringwalkEnforced = sealed => (packageGenerationOf(sealed?.version) ?? 0n) > 20261211130659n;
 
 // 判定脚本：只补 bootstrap.ps1 里判定用到的三个函数（不 dot-source bootstrap：它顶层改 PSModulePath、开 StrictMode），再 dot-source 候选的
-// package-lifecycle.ps1，按 Invoke-FleetCleanupPreflight 的同一顺序与同一过滤调纯判定：清单（Test-FleetCleanupInventory）、伴随配置
-// 目录重建（Test-FleetCompanionProfileRebuildFacts）。拒绝码取各自 Stop-* 抛出的 StageFailureCode，与节点本地一字不差。
-// facts 里没有的事实（swap.vhdx 的占用、gh 可否搬、受保护副本读法）按不拒的一边代入并记入 notEvaluated，留给节点真跑时的首个动作前判定。
+// package-lifecycle.ps1，只调 Invoke-FleetCleanupPreflight 自己调的同一个纯函数 Test-FleetCleanupPreflightFacts（25282558 PR-B (c)：顺序、
+// 过滤、拒绝码都在它里面，与节点本地一字不差）。这里只把 facts 摆成它的入参。
+// facts 里没有的事实（swap.vhdx 的占用、gh 可否搬、受保护副本读法）按不拒的一边代入并记入 notEvaluated，留给节点真跑时的首个动作前判定；
+// 探针没拿到操作者（inventory.operatorSid 不是 S-1-5-21 用户 SID：SYSTEM 自己）时读的不是操作者的 WSL，OPERATOR_WSL 记未演算、不拒。
 export const RINGWALK_JUDGE_PS = String.raw`param([Parameter(Mandatory=$true)][string]$Lifecycle, [Parameter(Mandatory=$true)][string]$InputPath)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -193,10 +195,6 @@ function Stop-StageWithCause([string]$code, [string]$cause) {
 }
 function Protect-FleetDebugText([string]$text) { '[redacted]' }
 . $Lifecycle
-function Get-RingwalkCode($record) {
-  $code = $record.Exception.Data['StageFailureCode']
-  if ($code) { [string]$code } else { 'FLEET_RINGWALK_JUDGE_FAILED:' + $record.Exception.GetType().Name }
-}
 function Get-RingwalkSection($facts, [string]$name) { $section = Get-Key $facts $name; if ($section -is [Collections.IDictionary]) { $section } else { @{ ok = $false } } }
 $verdicts = foreach ($node in @(Get-Content -LiteralPath $InputPath -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable)) {
   $refusals = [Collections.Generic.List[object]]::new()
@@ -205,11 +203,14 @@ $verdicts = foreach ($node in @(Get-Content -LiteralPath $InputPath -Raw -Encodi
     $facts = $node.facts
     $inventory = Get-RingwalkSection $facts 'inventory'
     $judged = @{ complete = [bool]$inventory['complete']; unknown = @($inventory['unknown'] | Where-Object { $_ }); companionWslFailure = $inventory['companionWslFailure']
-      companionSid = $inventory['companionSid']; wsl = @($inventory['wsl'] | Where-Object { $_ }) }
-    if (@($judged.wsl | Where-Object { $_['kind'] -ceq 'dedicated' -and $_['ownerSid'] -ceq $judged.companionSid }).Count) { $notEvaluated.Add('COMPANION_HIVE_COPY_READ') }
-    foreach ($cause in @(Test-FleetCleanupInventory $judged $false)) {
-      try { Stop-StageWithCause 'FLEET_LOCAL_INVENTORY_INCOMPLETE' $cause } catch { $refusals.Add([ordered]@{ code = (Get-RingwalkCode $_); items = @() }) }
+      operatorWslFailure = $inventory['operatorWslFailure']; companionSid = $inventory['companionSid']; wsl = @($inventory['wsl'] | Where-Object { $_ }) }
+    if ([string]$inventory['operatorSid'] -cnotmatch '^S-1-5-21-' -and $judged.unknown -ccontains 'OPERATOR_WSL') {
+      $notEvaluated.Add('OPERATOR_WSL')
+      $judged.unknown = @($judged.unknown | Where-Object { $_ -cne 'OPERATOR_WSL' })
+      $judged.complete = $judged.unknown.Count -eq 0
     }
+    if (@($judged.wsl | Where-Object { $_['kind'] -ceq 'dedicated' -and $_['ownerSid'] -ceq $judged.companionSid }).Count) { $notEvaluated.Add('COMPANION_HIVE_COPY_READ') }
+    $rebuild = $null
     $sid = [string]$judged.companionSid
     if ($sid -and $inventory['companionHiveUnloadable']) {
       $hive = Get-RingwalkSection $facts 'hive'
@@ -230,11 +231,8 @@ $verdicts = foreach ($node in @(Get-Content -LiteralPath $InputPath -Raw -Encodi
         profileVhdx = [ordered]@{ complete = [bool]($scan['ok'] -and $scan['complete']); entries = $entries }
         ghCarriable = $true }
       if ($profile) { $notEvaluated.Add('COMPANION_GH_NOT_CARRIABLE') }
-      $items = @(Test-FleetCompanionProfileRebuildFacts $rebuild)
-      if (@($items | Where-Object { $_ -cnotlike 'VHDX_IN_USE:*' -and $_ -cne 'HIVE_STILL_LOADED' }).Count) {
-        try { Stop-FleetCompanionProfileRebuild 'COMPANION_PROFILE_REBUILD_REFUSED' $items } catch { $refusals.Add([ordered]@{ code = (Get-RingwalkCode $_); items = $items }) }
-      }
     }
+    foreach ($r in @(Test-FleetCleanupPreflightFacts $judged $false $rebuild)) { $refusals.Add([ordered]@{ code = [string]$r.code; items = @($r.items) }) }
     [ordered]@{ id = $node.id; refusals = $refusals.ToArray(); notEvaluated = $notEvaluated.ToArray() }
   } catch {
     [ordered]@{ id = $node.id; failed = [string]$_.Exception.GetType().Name }
@@ -244,8 +242,10 @@ $verdicts = foreach ($node in @(Get-Content -LiteralPath $InputPath -Raw -Encodi
 `;
 
 // 候选包的判定文件：Get-FleetCompanionPrepareCommentPrefix 按 $PSScriptRoot\..\..\windows 读，故照原相对位置摆。
-const RINGWALK_FILES = ['rollout/fleet/package-lifecycle.ps1', 'windows/CompanionTaskRegistrar.cs'];
-// 判定执行：一次 pwsh 判全部节点。readCandidateFile(rel) 给候选提交里 work/independent-ci-resident-v1/<rel> 的字节。超时沿用 execFile 默认。
+// companion-wsl-record.mjs：伴随 WSL 记录的同一份纯判定（25282558 PR-B (b)，install.mjs judgeNode 调的那份），叶子模块，单独 import。
+const RINGWALK_FILES = ['rollout/fleet/package-lifecycle.ps1', 'windows/CompanionTaskRegistrar.cs', 'rollout/fleet/companion-wsl-record.mjs'];
+// 判定执行：一次 pwsh 判全部节点，再用候选的 judgeCompanionWslRecordFacts 判各节点的伴随 WSL 记录（拒绝接在清理前置之后，与 readNode 在
+// 清理前置之后读记录同序）。readCandidateFile(rel) 给候选提交里 work/independent-ci-resident-v1/<rel> 的字节。超时沿用 execFile 默认。
 export function pwshRingwalkJudge({ readCandidateFile, pwsh = 'pwsh', tempDir = os.tmpdir(), execFileImpl = execFile } = {}) {
   return async nodes => {
     const dir = await fs.mkdtemp(path.join(tempDir, 'fleet-ringwalk-'));
@@ -261,7 +261,16 @@ export function pwshRingwalkJudge({ readCandidateFile, pwsh = 'pwsh', tempDir = 
       const stdout = await new Promise((resolve, reject) => execFileImpl(pwsh,
         ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Lifecycle', path.join(dir, ...RINGWALK_FILES[0].split('/')), '-InputPath', input],
         { windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (error, out) => (error ? reject(error) : resolve(out))));
-      return JSON.parse(String(stdout).replace(/^\uFEFF/, ''));
+      const verdicts = JSON.parse(String(stdout).replace(/^\uFEFF/, ''));
+      const { judgeCompanionWslRecordFacts } = await import(pathToFileURL(path.join(dir, ...RINGWALK_FILES[2].split('/'))).href);
+      const factsOf = new Map(nodes.map(({ id, facts }) => [id, facts]));
+      for (const verdict of Array.isArray(verdicts) ? verdicts : []) {
+        if (!verdict || verdict.failed || !Array.isArray(verdict.refusals)) continue;
+        const { refusals, notEvaluated } = judgeCompanionWslRecordFacts(factsOf.get(verdict.id));
+        for (const { code, items } of refusals) verdict.refusals.push({ code, items: items ?? [] });
+        verdict.notEvaluated = [...(Array.isArray(verdict.notEvaluated) ? verdict.notEvaluated : []), ...notEvaluated];
+      }
+      return verdicts;
     } finally { await fs.rm(dir, { recursive: true, force: true }).catch(() => {}); }
   };
 }
