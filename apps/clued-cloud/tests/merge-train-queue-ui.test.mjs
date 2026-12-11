@@ -113,18 +113,12 @@ test('signed out: no calls, a link to sign in', async t => {
   assert.ok(f.text().includes('登录 BeamingFace'));
 });
 
-test('the default is join order; the queue shows each claim with its automatic priority', async t => {
+test('the default is join order; the page shows the setting only, not the merge slot list', async t => {
   const f = fixture(PAGE); t.after(() => f.unmount());
   await open(f);
   assert.ok(f.text().includes('现在：按排队先后（默认）'));
-  assert.ok(f.text().includes('tdoljyj/cross-memory-system 的 main 分支'));
-  const rows = f.nodes('li').map(n => f.text(n));
-  assert.deepEqual(rows, [
-    '第一位，正在合并 · 修复登录 · 拉取请求 tdoljyj/cross-memory-system#7 · 自动优先级 12 · Claude',
-    '第 2 位，等候 · 合并列车 · 还没有拉取请求 · 自动优先级 64',
-    '第 3 位，等候 · 旧任务 · 拉取请求 tdoljyj/cross-memory-system#9 · 自动优先级 无',
-  ]);
-  for (const word of ['claim', 'front', 'fifo', 'priority', 'merge:']) assert.ok(!f.text().includes(word), word);
+  assert.deepEqual(f.nodes('li').map(n => f.text(n)), []);
+  for (const word of ['claim', 'front', 'fifo', 'priority', 'merge:', '修复登录']) assert.ok(!f.text().includes(word), word);
   assert.equal(f.fetches.length, 0, 'the page never goes through a Worker route');
 });
 
@@ -168,10 +162,9 @@ test('a delegated login is refused in plain words', async t => {
   assert.equal(f.nodes('button').some(n => f.text(n).startsWith('改为')), false, 'no switch without a read setting');
 });
 
-test('the merge slot list and stored setting explain their scope', async t => {
+test('the stored setting explains its scope', async t => {
   const f = fixture(PAGE); t.after(() => f.unmount());
   await open(f, page('fifo', 0, []));
-  assert.ok(f.text().includes('现在没有 PR 持有或等待合并位。'));
   assert.ok(f.text().includes('这里只保存你的设置；托管列车实际按入队先后合入，不读这个开关。'));
 });
 
@@ -320,7 +313,7 @@ test('node rows carry status, generation, selfcheck, heartbeat and runner facts'
   const f = fixture(PAGE); t.after(() => f.unmount());
   await open(f, page('fifo', 0, []));
   await resolveTrain(f, trainView({
-    trains: [train({ batches: [{ batch_id: 'ab'.repeat(32), state: 'waiting_checks', members: [{ pr: 1367 }, { pr: 1368 }],
+    trains: [train({ batches: [{ batch_id: 'ab'.repeat(32), test_sha: 'cd'.repeat(20), state: 'waiting_checks', members: [{ pr: 1367 }, { pr: 1368 }],
       checks_started_at: minutesAgo(4) }], queue: waiting })],
     nodes: [trainNode(), trainNode({ name: 'NEW', status: 'not_installed', heartbeat_at: null, generation: null, selfcheck_at: null,
       runner_online: null, qualified: false })],
@@ -330,7 +323,7 @@ test('node rows carry status, generation, selfcheck, heartbeat and runner facts'
     '合入由托管列车执行，不常驻',
     'DESK · 在班 · 通用包 g000036 · 自检 10:29（3 分钟前） · 心跳 10:31（1 分钟前） · 合格 runner 在线',
     'NEW · 未装 · 尚无心跳 · runner 读不到',
-    '批 abababab · 等检查 · 成员 #1367、#1368 · 已 4 分钟',
+    '批 S=cdcdcdcdcdcd · 等检查 · 成员 #1367、#1368 · 已 4 分钟',
     '最近一拍 10:31（1 分钟前） · 结果 ok · 仓库公开',
   ]) assert.ok(text.includes(expected), expected);
   assert.deepEqual(alerts(f), []);
@@ -385,6 +378,47 @@ test('before the first beat report the train is a muted line, not red', async t 
   await resolveTrain(f, trainView({ trains: [], nodes: [] }));
   assert.ok(f.text().includes('还没有收到列车一拍的报告'));
   assert.deepEqual(alerts(f), []);
+});
+
+// 任务 5fb01d08（PLAN-5fb01d08-queue-display-20261211 §三 A）：批号写 PR 上能核对的 S（test_sha），不写 batch_id 前 8 位。
+test('a batch shows S (test_sha, first 12) and its members, never the batch_id prefix', async t => {
+  const f = fixture(PAGE); t.after(() => f.unmount());
+  await open(f);
+  const testSha = '3459992c5428' + 'a'.repeat(28);
+  await resolveTrain(f, trainView({ trains: [train({ queue: [],
+    batches: [{ batch_id: 'd30493a4' + 'e'.repeat(56), test_sha: testSha, state: 'waiting_checks',
+      members: [{ pr: 1682 }, { pr: 1683 }], checks_started_at: minutesAgo(4) }] })] }));
+  const text = f.text();
+  for (const expected of ['3459992c5428', '#1682', '#1683']) assert.ok(text.includes(expected), expected);
+  assert.ok(!text.includes(testSha), 'only the first 12 characters of S are shown');
+  assert.ok(!text.includes('d30493a4'), 'the batch_id prefix is gone from the page');
+  assert.match(text, /S=3459992c5428 · 等检查 · 成员 #1682、#1683/);
+});
+
+test('a batch without test_sha (still forming) says S is not fixed yet', async t => {
+  const f = fixture(PAGE); t.after(() => f.unmount());
+  await open(f);
+  await resolveTrain(f, trainView({ trains: [train({
+    batches: [{ batch_id: 'd30493a4' + 'e'.repeat(56), test_sha: null, state: 'forming', members: [{ pr: 1682 }],
+      checks_started_at: null }] })] }));
+  assert.match(f.text(), /S 未定 · 组批中 · 成员 #1682/);
+  assert.ok(!f.text().includes('d30493a4'));
+});
+
+// §三 B：谁在排队、谁在车上只读列车视图一处。服务端 clued_merge_queue_v1 不动，它仍带开关的 setting，页面只取 setting。
+test('the page has one queue source: the train view; the merge slot list is neither read for display nor rendered', async t => {
+  const f = fixture(PAGE); t.after(() => f.unmount());
+  await open(f);
+  await resolveTrain(f, trainView({ trains: [train({ queue: waiting })] }));
+  const text = f.text();
+  assert.ok(!text.includes('合并位队列'), 'no merge slot list section');
+  for (const word of ['修复登录', '合并列车', '旧任务', '没有 PR 持有或等待合并位', '第一位，正在合并', '自动优先级'])
+    assert.ok(!text.includes(word), word);
+  assert.match(text, /#1366 · 队首/);
+  assert.match(text, /#1367 · 等候/);
+  assert.deepEqual([...new Set([...f.calls, ...f.trainCalls].map(call => call.name))].sort(),
+    ['clued_merge_queue_v1', TRAIN_RPC].sort(), 'only the setting read and the train view are called');
+  assert.ok(f.text().includes('现在：按排队先后（默认）'), 'the ordering switch still works from the setting');
 });
 
 test('train view RPC failure leaves the merge ordering switch usable', async t => {
