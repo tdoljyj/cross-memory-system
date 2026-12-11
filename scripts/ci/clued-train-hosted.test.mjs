@@ -225,14 +225,22 @@ test('C11 waiting_checks 里一个成员被撤回准入：S 全绿后落地被�
   w.finish(w.refs.staging, 'green');
   // 服务端：被撤回的成员除豁免命令外一律 ci_work_lease_stale；队列视图（成团前）把被撤回的成员滤掉。
   const exempt = ['batch_acquire', 'landing_reconcile', 'landing_invalidate', 'batch_release', 'batch_cleanup', 'staging_publish'];
+  // 服务端按批成员判：只拒携带 firstBatch batchId 的非豁免命令，或 members 含被撤回成员的非豁免命令；
+  // 清批后同拍给剩下成员重新成团的 batch_reserve 不能被拒（否则拍内永远重组不了，护栏之外的判红只是测试自己造的）。
   const rpcWrap = async command => {
     if (command.action === 'work_pending') {
       const reply = await w.server(command);
-      return { ...reply, queue: reply.queue.filter(m => m.pr !== revoked.pr) };
+      // 服务端的队列视图（20261202120000_train_hosted_queue_v1.sql）里被撤回准入的成员根本不入视图，剩下的在视图内连续编号；
+      // 把原名次挖空（首位 position=2）会被客户端当成 POSITION_GAP（train-maintenance.mjs:424 要求首位 position===1），
+      // 那是替身造出来的假等待，不是产品行为。
+      const queue = reply.queue.filter(m => m.pr !== revoked.pr).map((m, i) => ({ ...m, position: i + 1 }));
+      return { ...reply, queue };
     }
     const batchCommand = /^(batch_|staging_|landing_|required_run)/.test(command.action) && !exempt.includes(command.action)
       && command.action !== 'batch_read';
-    return batchCommand ? { status: 'rejected', error_code: 'ci_work_lease_stale', reason: 'ci_work_lease_stale' } : undefined;
+    const carriesRevoked = batchCommand
+      && (command.batchId === firstBatch || command.members?.some(m => m.pr === revoked.pr) === true);
+    if (carriesRevoked) return { status: 'rejected', error_code: 'ci_work_lease_stale', reason: 'ci_work_lease_stale' };
   };
   const cleanupsBefore = w.effects.cleanups.length;
   const stale = await beatOf(w, { rpcWrap });
