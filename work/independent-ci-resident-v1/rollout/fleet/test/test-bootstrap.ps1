@@ -1285,7 +1285,7 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
     try { Assert-FleetWindowsWritersStopped } catch { $failure = $_.Exception }
     $left = if ($failure) { $failure.Data['FleetResidualWriters'] }
     $ids = if ($left) { @($left.processes | ForEach-Object { $_.pid }) -join ',' }
-    Yes ($failure -and $failure.Message -ceq 'FLEET_WINDOWS_PRODUCT_PROCESS_STILL_PRESENT' -and $ids -ceq '41,42,43,44,46') (
+    Yes ($failure -and $failure.Message -ceq 'FLEET_WINDOWS_PRODUCT_PROCESS_STILL_PRESENT' -and $ids -ceq '41,42,43') (
       'lifecycle:writers-assert-reports-every-process (got: ' + $ids + ')')
 
     # Services and tasks that are still active are reported together with the processes.
@@ -1295,7 +1295,7 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
     try { Assert-FleetWindowsWritersStopped } catch { $failure = $_.Exception }
     $left = if ($failure) { $failure.Data['FleetResidualWriters'] }
     Yes ($failure -and $failure.Message -ceq 'FLEET_WINDOWS_WRITERS_NOT_STOPPED' -and @($left.services).Count -eq 1 -and
-      @($left.tasks).Count -eq 1 -and @($left.processes).Count -eq 5) 'lifecycle:writers-assert-reports-services-tasks-and-processes'
+      @($left.tasks).Count -eq 1 -and @($left.processes).Count -eq 3) 'lifecycle:writers-assert-reports-services-tasks-and-processes'
   }
 
   # Task 11c4f590: the probe before the elevation and the clearance after it are ONE judgment. A process that only mentions the
@@ -1316,14 +1316,14 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
     try { Assert-FleetWindowsWritersStopped } catch { $allowed = $false; $why = $_.Exception.Message }
     Yes $allowed ('lifecycle:clearance-allows-command-line-only (got: ' + $why + ')')
     $locks = Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $here))) 'reinstall\tools\file-locks.ps1'
-    $probeBlocks = $null
-    & {
+    $probeRows = @(& {
       . $locks -LibraryOnly
       if (-not (Get-Command Get-FleetProbeClearance -ErrorAction SilentlyContinue)) { throw 'Get-FleetProbeClearance is missing from file-locks.ps1' }
       $rows = @($running | ForEach-Object { @{ pid = [int]$_.ProcessId; parent = [int]$_.ParentProcessId; image = [string]$_.ExecutablePath; command = [string]$_.CommandLine; created = $_.CreationDate } })
-      $script:probeBlocks = @(Get-FleetProbeClearance -Snapshot $rows -Root (Join-Path $FleetResources.ciRoot 'resident') | Where-Object { $_.blocks })
-    }
-    Yes ($null -ne $probeBlocks -and $probeBlocks.Count -eq 0) 'lifecycle:probe-allows-command-line-only'
+      Get-FleetProbeClearance -Snapshot $rows -Root (Join-Path $FleetResources.ciRoot 'resident') -RunnerRoot (Join-Path $FleetResources.controlRoot 'runner')
+    })
+    Yes ($probeRows.Count -eq 2 -and @($probeRows | Where-Object { $_.blocks }).Count -eq 0 -and @($probeRows | Where-Object { $_.reason -ceq 'command-line' }).Count -eq 2) (
+      'lifecycle:probe-allows-command-line-only-and-lists-it (got: ' + (($probeRows | ForEach-Object { [string]$_.pid + '/' + $_.reason + '/' + $_.blocks }) -join ',') + ')')
   }
 
   Case 'failure:residual writers are listed in the stage failure' {

@@ -77,7 +77,7 @@ public static class BrokerPureTests
         Yes(Renewal.Number(entry,"bytes")==20736,"manifest reinstall entry");
         const string empty=@"{""contract"":""clued.independent-ci.rehearsal-file-locks/1"",""status"":""OBSERVED"",
           ""rootProcesses"":[],""coverage"":""installed-public-binaries-only"",""directoryHandlesCovered"":false,
-          ""secretsEnumerated"":false,""fileCount"":6,""lockers"":[],""external"":[],""unknownProcesses"":[],
+          ""secretsEnumerated"":false,""fileCount"":6,""lockers"":[],""external"":[],""unknownProcesses"":[],""clearance"":[],
           ""companionTaskObservation"":{""before"":""UNREADABLE"",""after"":""UNREADABLE"",""beforeCode"":""COMPANION_TASK_ACCESS_DENIED"",
           ""afterCode"":""COMPANION_TASK_ACCESS_DENIED"",""unverifiedTaskLockersRemainExternal"":true}}";
         Action<string,bool?,string,string> check=(output,clear,code,refusals)=> {
@@ -118,7 +118,6 @@ public static class BrokerPureTests
           "a blocking clearance row refuses the probe and is named with its reason");
         var r3=run(empty.Replace(@",""clearance"":[]",""));
         Yes(r3[0]==null && (string)r3[1]=="LOCKS_OUTPUT_REFUSED","output without the clearance list is refused");
-        Console.WriteLine("Fleet clearance: ok");
     }
 
     // efe16194 T6: CheckLaunch counts the node's own hold-after-install (the reason of its current receipt's installed version) as
