@@ -2084,7 +2084,7 @@ internal static class RunnerJit {
     // The issuing Worker's address is not decided yet (PLAN §六); until it is, every request is refused with
     // RUNNER_JIT_ISSUER_NOT_CONFIGURED, which the slot supervisor reads as "slot off" (the old runner service stays).
     internal static readonly string Issuer=null;
-    internal static readonly Regex SlotName=new Regex(@"\Aclued-ci-[a-z0-9]+(?:-[a-z0-9]+)*-win-[0-9]{2}\z");
+    internal static readonly Regex SlotName=new Regex(@"\Aclued-ci-[a-z0-9]+(?:-[a-z0-9]+)*-(?:win|linux)-[0-9]{2}\z");
     static readonly Regex Code=new Regex(@"\A[A-Z][A-Z0-9_]{1,79}\z");
 
     // The signed body (worker.ts issue): every member but "signature" in canonical (ordinal-sorted) JSON is what is signed.

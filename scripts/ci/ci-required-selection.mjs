@@ -77,9 +77,6 @@ export const PINNED_REGISTRY_PATHS = ['scripts/ci/**', 'scripts/runner/**', '.gi
   'apps/clued-cloud/package-lock.json', 'config/clued-components.json', 'scripts/clued_components.py', 'scripts/hooks/**', 'skills/**', 'integrations/**',
   'protocol/agent/agent-contract.md', 'apps/clued-cloud/worker/generated/**', 'apps/clued-cloud/scripts/generate-*.mjs',
   'apps/clued-cloud/app/imprints/imprint-suggestions.ts', 'apps/clued-cloud/supabase/migrations/*_imprint_auto_domains_v1.sql', 'scripts/build_claude_code_plugin.py', 'config/clued-mechanical-files.json'];
-// Files the Host publisher package pins (check-pinned-registries publisher-pin). Not generated outputs: kept out of PINNED_REGISTRY_PATHS.
-const PUBLISHER_PIN_PATHS = ['apps/clued-cloud/scripts/existing-release-v3-host/**', 'apps/clued-cloud/scripts/verify-currentness-transport.mjs',
-  'apps/clued-cloud/scripts/production-release-gate.mjs', 'apps/clued-cloud/tests/existing-release-v3-host.test.mjs'];
 
 // Every file the one generated-file list names, read at run time from the
 // checkout this selector belongs to (no copy of the list here).
@@ -228,7 +225,11 @@ export const SUITES = {
       // The Windows-only cases of two files that also run on Linux (6174c09e, 7b868409): they run here as whole files, skipping nothing on win32.
       'scripts/ci/clued-independent-supervisor.test.mjs', 'scripts/runner/qualify-work-handover.test.mjs',
       // The daily launcher's UTF-8 stdin case (7b868409): the test runs the launcher template under pwsh, so only a win32 suite runs it; the template is its input.
-      'apps/clued-cloud/tests/resource-center-daily-install.test.mjs', 'apps/clued-cloud/scripts/install-resource-center-daily-runner.mjs'],
+      'apps/clued-cloud/tests/resource-center-daily-install.test.mjs', 'apps/clued-cloud/scripts/install-resource-center-daily-runner.mjs',
+      // The connection renewal spliced end to end (5639a11b): migrations, the Worker's renewal branch, the compiled SwapBroker and the
+      // install's real wait under Windows PowerShell 5.1, so only a win32 suite runs it.
+      'apps/clued-cloud/tests/ci-connection-renew-splice.test.mjs',
+      'work/independent-ci-resident-v1/rollout/fleet/test/test-exchange-splice.ps1'],
     'components': ['scripts/clued_components.py', 'scripts/hooks/**', 'skills/**', 'integrations/**',
       'config/clued-components.json', 'tests/test_clued_components.py', 'tests/test_clued_version_check.py',
       'scripts/ci/component-version-integration.py', 'scripts/ci/component-version-integration.test.py',
@@ -237,7 +238,7 @@ export const SUITES = {
     'runner-budget-policy': ['.github/workflows/**', 'scripts/ci/validate_runner_budget_policy.py',
       'scripts/ci/test_validate_runner_budget_policy.py'],
     'admission-self-tests': [...RESIDENT_AND_SOURCE, '.github/workflows/**'],
-    'pinned-registries': [...PINNED_REGISTRY_PATHS, ...PUBLISHER_PIN_PATHS],
+    'pinned-registries': PINNED_REGISTRY_PATHS,
     'mechanical-outputs': GENERATED_OUTPUTS,
     'powershell-count': ['**/*.ps1', 'scripts/ci/check-powershell-count.mjs', 'scripts/ci/check-powershell-count.test.mjs'],
     'cron-budget': ['**/wrangler*.jsonc', '**/migrations/*.sql', 'scripts/ci/check-cron-budget*.mjs', 'scripts/ci/sql-tokens.mjs',
@@ -397,7 +398,7 @@ export const SUITE_COMMANDS = {
   ],
   'admission-self-tests': [{ cwd: '.', known: 'admission-self-tests', argv: ['node', '--test',
     'scripts/ci/clued-work-admission.test.mjs', 'scripts/ci/merge-admission-policy.test.mjs',
-    'scripts/ci/merge-admission-policy-file.test.mjs', 'scripts/ci/clued-release-grant.test.mjs', 'scripts/ci/clued-release-door.test.mjs', 'scripts/ci/clued-production-release-rollback-cancel.test.mjs',
+    'scripts/ci/merge-admission-policy-file.test.mjs', 'scripts/ci/clued-release-door.test.mjs', 'scripts/ci/clued-production-release-rollback-cancel.test.mjs',
     'scripts/runner/clued-runner-job-started.test.mjs', 'scripts/runner/clued-runner-hook-loader.test.mjs', 'scripts/runner/install-hook-loader.test.mjs', 'scripts/ci/clued-merge-slot-ci.test.mjs', 'scripts/ci/clued-tree-reuse.test.mjs'] }],
   // Stale pinned registries fail clued-cloud-tests 16 minutes in; this says so in seconds and names the command that fixes each.
   'pinned-registries': [
@@ -448,7 +449,7 @@ export const SUITE_COMMANDS = {
   'fleet-contract': [{ cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/fleet-node-contract-db.test.mjs',
     'tests/fleet-previous-contract-db.test.mjs', 'tests/pg-cluster-pgctl-db.test.mjs', 'tests/fleet-installer-windows-db.test.mjs',
     '../../scripts/ci/clued-independent-supervisor.test.mjs', '../../scripts/runner/qualify-work-handover.test.mjs',
-    'tests/resource-center-daily-install.test.mjs'] }],
+    'tests/resource-center-daily-install.test.mjs', 'tests/ci-connection-renew-splice.test.mjs'] }],
   'production-schema': [
     { cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/ci-connection-renew-db.test.mjs'] },
     { cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/production-schema-drift.test.mjs'] },

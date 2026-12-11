@@ -156,8 +156,7 @@ test('release door v1: the release workflow consumes, probes and boots the door 
             GITHUB_RUN_ID: '4242', GITHUB_RUN_ATTEMPT: '1', GITHUB_STEP_SUMMARY: summary, RUNNER_TEMP: checkout.split(path.sep).join('/'), ...env } });
           return { status: result.status, out: `${result.stdout}\n${result.stderr}` };
         };
-        const migrate = (files, { installMd5 = '0'.repeat(32) } = {}) => run('Apply the named migrations',
-          path.join(checkout, 'apps/clued-cloud'), { MIGRATIONS: files.join(','), RELEASE_DOOR_INSTALL_MD5: installMd5 });
+        const migrate = (files) => run('Apply the named migrations', path.join(checkout, 'apps/clued-cloud'), { MIGRATIONS: files.join(',') });
         const deploy = () => run('Consume the Owner Grant for this commit', checkout, {});
         const value = async (sql, params = []) => Object.values((await db.query(sql, params)).rows[0] ?? {})[0];
         const ledger = () => value('select count(*)::int from supabase_migrations.schema_migrations');
@@ -169,44 +168,47 @@ test('release door v1: the release workflow consumes, probes and boots the door 
       }
       const resource = (file) => `repo:${REPOSITORY}/${SHA}/apps/clued-cloud/supabase/migrations/${file}`;
 
-      await t.test('8: bootstrap: only the pinned install migration may run before the door exists, and it consumes in its own transaction', async () => {
-        // md5 matches: the install migration commits together with its consumed grant.
-        let c = await fresh();
+      // PR-C (FABLE-release-identity-autonomous-20261119 §3): the bootstrap is done, the install branch is gone.
+      await t.test('8: without the door no migration runs, not even one that would bring the door', async () => {
+        const c = await fresh();
         await c.write(INSTALL, DOOR_INSTALL);
-        let r = c.migrate([INSTALL], { installMd5: md5(DOOR_INSTALL) });
-        assert.equal(r.status, 0, r.out);
-        assert.equal(await c.doorExists(), true);
-        assert.equal(await c.ledger(), 1);
-        assert.equal(await c.receipts(), 1, 'the install migration consumed a grant before it committed');
-        const receipt = await c.value('select input from clued_private.release_door_fixture_receipts');
-        assert.equal(receipt.action, 'migration.production');
-        assert.deepEqual(receipt.resources, [resource(INSTALL)]);
-        assert.deepEqual(receipt.with, [{ action: 'release.production', resources: [`repo:${REPOSITORY}/${SHA}`] }]);
-        assert.match(await fs.readFile(c.summary, 'utf8'), /已消费授权/);
-
-        // md5 differs: nothing runs, the database is unchanged.
-        c = await fresh();
-        await c.write(INSTALL, DOOR_INSTALL);
-        r = c.migrate([INSTALL], { installMd5: md5('something else\n') });
+        const r = c.migrate([INSTALL]);
         assert.notEqual(r.status, 0, r.out);
-        assert.match(r.out, /发布门/);
+        assert.match(r.out, /发布门 clued_private\.release_door_v1 不在生产库里/);
         assert.deepEqual([await c.doorExists(), await c.ledger()], [false, 0]);
+      });
 
-        // Another file while the pin names the install migration: refused, unchanged.
-        c = await fresh();
-        await c.write(INSTALL, DOOR_INSTALL);
-        await c.write('20990101000001_other.sql', 'create table bootstrap_other(x int);\n');
-        r = c.migrate(['20990101000001_other.sql', INSTALL], { installMd5: md5(DOOR_INSTALL) });
+      // Task 57445713 hardening: a short name counts as applied only when it is recorded exactly once with this text,
+      // and as not applied only when it is not recorded at all; anything else is refused and every md5 it has is named.
+      // The old reading joined the md5s with string_agg, which drops a row with no statements, and read the row back
+      // after the commit by its version alone, which misses a second row of the same name.
+      await t.test('md5: a file must be recorded exactly once, before it runs and after it committed', async () => {
+        const c = await fresh({ door: true });
+        const twice = '20990107000000_twice.sql', twiceText = 'create table twice_table(x int);\n';
+        await c.write(twice, twiceText);
+        await c.db.query(`insert into supabase_migrations.schema_migrations(version, name, statements)
+          values ('20990107000001', 'twice', null), ('20990107000002', 'twice', array[$1])`, [twiceText]);
+        let r = c.migrate([twice]);
         assert.notEqual(r.status, 0, r.out);
-        assert.deepEqual([await c.doorExists(), await c.ledger(), await c.value("select to_regclass('bootstrap_other') is null")], [false, 0, true]);
+        assert.match(r.out, new RegExp(`twice is recorded in production 2 times \\(md5 null,${md5(twiceText)}\\)`));
+        assert.deepEqual([await c.ledger(), await c.receipts(), await c.value("select to_regclass('twice_table') is null")], [2, 0, true]);
 
-        // The pinned text runs but leaves no door: rolled back.
-        c = await fresh();
-        const hollow = 'create table hollow_install(x int);\n';
-        await c.write('20990101000002_hollow.sql', hollow);
-        r = c.migrate(['20990101000002_hollow.sql'], { installMd5: md5(hollow) });
+        // Recorded once without statements: not "not applied", so it is not run a second time.
+        const blank = '20990107000003_blank.sql';
+        await c.write(blank, 'create table blank_table(x int);\n');
+        await c.db.query(`insert into supabase_migrations.schema_migrations(version, name, statements) values ('20990107000004', 'blank', null)`);
+        r = c.migrate([blank]);
         assert.notEqual(r.status, 0, r.out);
-        assert.deepEqual([await c.ledger(), await c.value("select to_regclass('hollow_install') is null")], [0, true]);
+        assert.match(r.out, /blank is recorded in production with other text \(md5 null\)/);
+        assert.deepEqual([await c.ledger(), await c.receipts(), await c.value("select to_regclass('blank_table') is null")], [3, 0, true]);
+
+        // A file that records its own name a second time commits, but the run reads both rows back and fails.
+        const sneaky = '20990107000005_sneaky.sql';
+        await c.write(sneaky, "insert into supabase_migrations.schema_migrations(version, name, statements) values ('20990107000006', 'sneaky', array['x']);\n");
+        r = c.migrate([sneaky]);
+        assert.notEqual(r.status, 0, r.out);
+        assert.match(r.out, /sneaky is recorded 2 times after this run \(md5 [0-9a-f]{32},[0-9a-f]{32}\)/);
+        assert.doesNotMatch(r.out, /Applied sneaky/);
       });
 
       await t.test('9: no grant and auto-approval off: the first migration rolls back and leaves one pending request with its link', async () => {

@@ -6099,7 +6099,12 @@ GitHub 推荐 ephemeral / JIT runner，针对的是 job 步骤直接在 runner �
 
 ### 84.3 步骤开始行（FABLE §3.3）
 
-- launcher 每个 `Step-*` 开始时往 stdout 写一行 `{started, at, ms}`（`Write-StepStart`，调用它的函数名）。第一行就是“首装跳过”的步骤，这一行写在跳过之后。
+- launcher 每个 `Step-*` 都由顶层一行 `Register-LaunchSteps` 统一包装（任务 9caf64ae，在所有函数之后、main 区之前，续装片段里的 `Step-Continue*` 也包在内）。
+  - `Invoke-LaunchStep` 在步骤体之前往 stdout 写开始行 `{started, at, ms}`，`started` 是步骤函数名。
+  - 步骤返回或抛出时，写一行同名的结束行 `{name, result, rejectCode, detail, at, ms}`。返回时是 ok；`Step-Verify` 跑完但没通过时，是 failed 带它留下的码。抛出时是 failed，码取异常消息里 `:` 之前的部分，不合格式就写 `LAUNCHER_EXCEPTION`。
+  - 嵌套的步骤各自成对。提前返回或跳过的步骤也照写一对。
+  - 在任何步骤之外调用的 `Stop-Launch` 自己写一对 `Stop-Launch` 行；在步骤内调用时，由该步骤的 failed 结束行带码。
+  - `$Done` 回调只写进度记录，不再打印。
 - 这一行没有 `name`、`result`：演练把带 `name`+`result` 的行算作步骤，续装只读进度记录（开始行不写进度记录），都不会把它当成完成的步骤。
 - 用处：步骤行只在结束时写，第 16 代最后 3 分钟在跑哪一步没有直接证据；演练的 launcher 段进度门（PR-2）以 launcher.stdout.log 增长为进度。
 

@@ -1150,8 +1150,8 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
   }
 
   # While the Owner's approval is pending (task 5639a11b) the wait asks again at the server's own interval, holds the wait in the install
-  # progress as one step (DESK reads where the install stands), and prints the confirm link once. The sleep and the progress record are
-  # recorded here, never taken.
+  # progress as one step that carries the request's confirm link (DESK reads where the install stands and what to confirm from the
+  # progress alone), and prints the link once. The sleep and the progress record are recorded here, never taken.
   Case 'lifecycle:exchange-pending-follows-server-interval-and-records-owner-approval' {
     . (Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1')
     if (-not (Get-Command -Name Wait-FleetConnectionExchange -CommandType Function -ErrorAction SilentlyContinue)) {
@@ -1172,8 +1172,9 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
     $result = Wait-FleetConnectionExchange $ask 'https://kooyumi.pixelgrav.com'
     Yes ($null -eq $result) ('lifecycle:exchange-pending-returns-null-once-approved (got: ' + $result + ')')
     Yes (($sleeps -join ',') -ceq '120,120') ('lifecycle:exchange-pending-sleeps-the-server-interval (got: ' + ($sleeps -join ',') + ')')
-    $starts = @($steps | Where-Object { $_ -ceq 'connect/step-start/owner-approval-A' })
-    $ends = @($steps | Where-Object { $_ -ceq 'connect/step-end/owner-approval-A' })
+    $step = 'owner-approval-A confirm=https://kooyumi.pixelgrav.com/confirm/A'
+    $starts = @($steps | Where-Object { $_ -ceq ('connect/step-start/' + $step) })
+    $ends = @($steps | Where-Object { $_ -ceq ('connect/step-end/' + $step) })
     Yes ($steps.Count -eq 2 -and $starts.Count -eq 1 -and $ends.Count -eq 1) (
       'lifecycle:exchange-pending-records-owner-approval (got: ' + ($steps -join '|') + ')')
     Yes ($printed.Count -eq 1 -and $printed[0] -like '*request=A*retry_seconds=120*confirm=https://kooyumi.pixelgrav.com/confirm/A*') (
@@ -1201,7 +1202,7 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
     $result = Wait-FleetConnectionExchange $ask 'https://kooyumi.pixelgrav.com'
     Yes ($result -ceq 'RENEW_PENDING_APPROVAL') ('lifecycle:exchange-new-request-reports-the-code (got: ' + $result + ')')
     Yes (($sleeps -join ',') -ceq '120') ('lifecycle:exchange-new-request-sleeps-once (got: ' + ($sleeps -join ',') + ')')
-    Yes ($steps.Count -eq 2 -and @($steps | Where-Object { $_ -ceq 'connect/step-end/owner-approval-A' }).Count -eq 1) (
+    Yes ($steps.Count -eq 2 -and @($steps | Where-Object { $_ -ceq 'connect/step-end/owner-approval-A confirm=https://kooyumi.pixelgrav.com/confirm/A' }).Count -eq 1) (
       'lifecycle:exchange-new-request-closes-the-step (got: ' + ($steps -join '|') + ')')
   }
 
@@ -2412,7 +2413,8 @@ Case 'assets:role image from the shared store' {
 }
 
 # ---- the prerequisite manifest: the committed one pins what the drill VM proved (WSL MSI, rootfs, the 16 docker .debs and the five
-#      python3.12 .debs whose /usr/bin/python3.12 is the fleet's pin) and refuses the rest until
+#      python3.12 .debs whose /usr/bin/python3.12 is the fleet's pin, and the four user-namespace .debs of rootless docker for the Linux
+#      runner slots, cbe653ca step 4: uidmap, libsubid4, slirp4netns, libslirp0) and refuses the rest until
 #      the coordinator pins it (M6, M7)
 $committed = $js.DeserializeObject([IO.File]::ReadAllText((Join-Path (Split-Path -Parent $here) 'prereq-manifest.json')))
 $c = Test-PrereqManifest $committed
@@ -2420,8 +2422,16 @@ $unpinned = @($c | Where-Object { $_ -like 'PREREQ_NOT_PINNED:*' } | ForEach-Obj
 Yes ($c.Count -eq 0 -and @($committed['items'] | Where-Object { [string]$_['sha256'] -cnotmatch '^[0-9a-f]{64}$' -or -not ($_['bytes'] -gt 0) -or [string]::IsNullOrEmpty([string]$_['url']) }).Count -eq 0) ('prereq:committed-pins-every-item ' + ($c -join ','))
 $wslItem = @($committed['items'] | Where-Object { $_['name'] -ceq 'wsl' })[0]
 Yes ($wslItem['sha256'] -ceq 'a3505a50f4cc585551d11d9de824ba4375448d7a68f2e71d3fb315fa986fc754' -and $wslItem['version'] -ceq '2.7.13.0' -and $wslItem['kind'] -ceq 'msi') 'prereq:wsl-msi-pinned'
-Yes (@($committed['debs']).Count -eq 21 -and @($committed['debs'] | Where-Object { [string]$_['sha256'] -cnotmatch '^[0-9a-f]{64}$' }).Count -eq 0 -and @($committed['debs'] | Where-Object { $_['package'] -ceq 'docker.io' }).Count -eq 1 -and @($committed['debs'] | Where-Object { [string]$_['package'] -cmatch '^(lib)?python3\.12' -and [string]$_['version'] -ceq '3.12.3-1ubuntu0.17' }).Count -eq 5) 'prereq:21-debs-pinned'
+Yes (@($committed['debs']).Count -eq 26 -and @($committed['debs'] | Where-Object { [string]$_['sha256'] -cnotmatch '^[0-9a-f]{64}$' }).Count -eq 0 -and @($committed['debs'] | Where-Object { $_['package'] -ceq 'docker.io' }).Count -eq 1 -and @($committed['debs'] | Where-Object { [string]$_['package'] -cmatch '^(lib)?python3\.12' -and [string]$_['version'] -ceq '3.12.3-1ubuntu0.17' }).Count -eq 5) 'prereq:26-debs-pinned'
 Yes ($null -eq (Get-Key $committed 'aptPins')) 'prereq:no-apt-resolution'
+# cbe653ca step 4 rework (PLAN-cbe653ca-s4-blockers item 3): the rootless docker packages (and Ubuntu's rootlesskit) are the Linux runner
+#   slots' distribution's, target runner-host: clued-runner-slots --prepare-host installs them there; first-host-prep.sh (the resident
+#   distribution's) leaves exactly those out of its dpkg -i
+$runnerHost = @($committed['debs'] | Where-Object { [string](Get-Key $_ 'target') -ceq 'runner-host' } | ForEach-Object { [string]$_['package'] } | Sort-Object)
+$prepText = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $here))) 'linux\first-host-prep.sh'))
+$prepSkip = if ($prepText -cmatch '(?m)^RUNNER_HOST_PACKAGES=\(([a-z0-9 .+-]+)\)$') { @($Matches[1] -split ' ' | Where-Object { $_ } | Sort-Object) } else { @() }
+Yes (($runnerHost -join ',') -ceq 'libslirp0,libsubid4,rootlesskit,slirp4netns,uidmap' -and ($prepSkip -join ',') -ceq ($runnerHost -join ',') -and
+  @($committed['debs'] | Where-Object { $null -ne (Get-Key $_ 'target') -and [string](Get-Key $_ 'target') -cne 'runner-host' }).Count -eq 0) ('prereq:runner-host-debs-not-in-first-host-prep ' + ($runnerHost -join ',') + ' / ' + ($prepSkip -join ','))
 # 4d2db214: PowerShell 7's MSI is one more pinned item, installed in the host preparation's one UAC (first-install-host.ps1, tools step)
 $pwshItems = @($committed['items'] | Where-Object { $_['name'] -ceq 'pwsh' })
 $pwshCodes = Test-PrereqManifest $committed $PrereqNames $true

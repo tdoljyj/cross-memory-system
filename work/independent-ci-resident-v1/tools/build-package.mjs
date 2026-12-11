@@ -58,6 +58,10 @@ export const RESIDENT_EXTERNAL = Object.freeze([
   ...['delivery-assets.mjs', 'fetch.mjs', 'tar.mjs'].map(name => Object.freeze({ path: `rollout/fleet/${name}`,
     source: `work/independent-ci-resident-v1/rollout/fleet/${name}` })),
   Object.freeze({ path: 'rollout/fleet/package-lifecycle.ps1', source: 'work/independent-ci-resident-v1/rollout/fleet/package-lifecycle.ps1' }),
+  // The Linux slot tool and the slot profiles (cbe653ca step 4, blockers A and B): runner-slot.mjs reads both by these relative paths,
+  // and the slot supervisor reads the profiles from resident\scripts\ci\self-hosted.
+  Object.freeze({ path: 'linux/bin/clued-runner-slots', source: 'work/independent-ci-resident-v1/linux/bin/clued-runner-slots' }),
+  Object.freeze({ path: 'scripts/ci/self-hosted/node-profiles.json', source: 'scripts/ci/self-hosted/node-profiles.json' }),
 ]);
 // listed: the resident tree's walked paths. Returns [{ path, file }] with file the absolute source under the checkout of `base`.
 export function residentExternal(listed, base = HERE) {
