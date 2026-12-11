@@ -109,12 +109,16 @@ test('P2: verify passed: the pause request is posted and its confirmation waited
 });
 
 // ---------------------------------------------------------------- V1, V2
-// The template's own $Progress, $Done and progress handler (the statement that prints each step's line), and its Step-Verify; the child
-// is a stand-in that answers as verify-resident.ps1 prints.
-const verifyScript = (verdict) => `${load(['Get-Key', 'Parse-Json', 'Step-Verify'], ['Js', 'Progress', 'Done'])}
+// The template's own $Progress, $Done and progress handler (the record of each completed step), its Step-Verify and the wrapper that
+// writes each step's start and end line (Invoke-LaunchStep, registered by the template's own top-level Register-LaunchSteps line, task
+// 9caf64ae); the child is a stand-in that answers as verify-resident.ps1 prints.
+const verifyScript = (verdict) => `${load(['Get-Key', 'Parse-Json', 'Step-Verify', 'Write-StepLine', 'Invoke-LaunchStep', 'Register-LaunchSteps'], ['Js', 'Progress', 'Done'])}
 $h = @($ast.FindAll({ param($x) $x -is [Management.Automation.Language.PipelineAst] -and $x.Parent -is [Management.Automation.Language.NamedBlockAst] -and $x.Extent.Text.StartsWith('$Done.add_CollectionChanged(') }, $false))
 if ($h.Count -ne 1) { throw ('PROGRESS_HANDLER_NOT_ONE:' + $h.Count) }
 . ([scriptblock]::Create($h[0].Extent.Text))
+$register = @($ast.EndBlock.Statements | Where-Object { $_.Extent.Text -ceq 'Register-LaunchSteps' })
+if ($register.Count -ne 1) { throw ('REGISTER_NOT_ONE:' + $register.Count) }
+. ([scriptblock]::Create($register[0].Extent.Text))
 $ResidentRoot = 'C:\\no-such-root'; $ResidentManifestSha256 = ('a' * 64); $R5c = @{ factsStaged = $null }
 function Get-VerifyFactsArgs { , @() }
 function Invoke-Child([string]$name, [string]$file, [string[]]$argList) { [ordered]@{ exit = ${verdict.exit}; stdout = ${psLiteral(verdict.stdout)}; stderr = '' } }
@@ -125,7 +129,7 @@ $v = Step-Verify ('b' * 64)
 test('V1: verify not passed: its step line says failed and carries the verdict; it said ok', { skip }, () => {
   const failed = JSON.stringify({ status: 'RESIDENT_VERIFICATION_FAILED', checks: { 'install-receipt': { ok: true }, 'not-halted': { ok: false, detail: 'HALT.json is there' } } });
   const lines = ps(verifyScript({ exit: 1, stdout: failed }));
-  const answer = lines.at(-1), steps = lines.filter(l => l.name === 'verify');
+  const answer = lines.at(-1), steps = lines.filter(l => l.name === 'Step-Verify');
   assert.equal(steps.length, 1, JSON.stringify(lines));
   assert.equal(steps[0].result, 'failed');
   assert.equal(steps[0].rejectCode, 'RESIDENT_VERIFICATION_FAILED');
@@ -134,17 +138,18 @@ test('V1: verify not passed: its step line says failed and carries the verdict; 
   assert.deepEqual(answer.done, ['verify']);
   assert.deepEqual([answer.verify.status, answer.verify.exit, answer.verify.notOk], ['RESIDENT_VERIFICATION_FAILED', 1, ['not-halted']]);
   // a verify that printed nothing readable is a failure too, under a code of its own
-  const silent = ps(verifyScript({ exit: 3, stdout: 'not json' })).filter(l => l.name === 'verify');
+  const silent = ps(verifyScript({ exit: 3, stdout: 'not json' })).filter(l => l.name === 'Step-Verify');
   assert.deepEqual(silent.map(l => [l.result, l.rejectCode]), [['failed', 'VERIFY_GAVE_NO_VERDICT']]);
 });
 
 test('V2: verify passed: its step line is ok with no reject code, as before', { skip }, () => {
   const passed = JSON.stringify({ status: 'RESIDENT_VERIFIED', checks: { 'install-receipt': { ok: true }, 'not-halted': { ok: true } } });
   const lines = ps(verifyScript({ exit: 0, stdout: passed }));
-  // each line also carries when it was printed (task 87d330d0); the step's own fields are as before
-  const verify = lines.filter(l => l.name === 'verify');
+  // each line also carries when it was printed (task 87d330d0); the line is Step-Verify's own end, after its start line (task 9caf64ae)
+  const verify = lines.filter(l => l.name === 'Step-Verify');
   assert.ok(verify.every(l => /^\d{4}-\d\d-\d\dT[\d:.]+\+00:00$/.test(l.at) && 'ms' in l), JSON.stringify(verify));
-  assert.deepEqual(verify.map(({ at, ms, ...rest }) => rest), [{ name: 'verify', result: 'ok', rejectCode: null, detail: null }]);
+  assert.deepEqual(verify.map(({ at, ms, ...rest }) => rest), [{ name: 'Step-Verify', result: 'ok', rejectCode: null, detail: null }]);
+  assert.deepEqual(lines.filter(l => 'started' in l).map(l => l.started), ['Step-Verify'], JSON.stringify(lines));
   assert.deepEqual(lines.at(-1).done, ['verify']);
 });
 
