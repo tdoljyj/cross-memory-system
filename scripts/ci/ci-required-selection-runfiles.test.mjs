@@ -552,3 +552,15 @@ test('run-files 12: a refused file names the suite that runs it or why none does
   assert.equal(check.status, 2);
   assert.match(check.stdout + check.stderr, /migration-verify is a required check, not a suite; its suites: production-schema/);
 });
+
+// Rework 09841669 point 1: the OPAQUE_SCOPES key names the file that holds an unscoped-scope dynamic load (the helper.mjs
+// import of ci-required-selection.test.mjs); it must not move to a new test file with the cases. The gate's affected plan
+// runs planTargetedFiles, and a stale key throws there (exit 2) even though --only-named runs never reach it.
+test('定向规划不抛：真实 OPAQUE_SCOPES 对四个选择器测试文件各规划一次（返修 09841669）', async () => {
+  const { planTargetedFiles, OPAQUE_SCOPES } = await import('./check-tests-covered.mjs');
+  for (const file of ['scripts/ci/ci-required-selection.test.mjs', 'scripts/ci/ci-required-selection-runfiles.test.mjs',
+    'scripts/ci/ci-required-selection-shard.test.mjs', 'scripts/ci/ci-required-selection-slots.test.mjs']) {
+    const plan = planTargetedFiles(ROOT, 'selection', new Set([file]), { opaqueScopes: OPAQUE_SCOPES });
+    assert.ok(plan, file);
+  }
+});
