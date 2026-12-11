@@ -232,6 +232,12 @@ export const SUITES = {
       // The connection renewal spliced end to end (5639a11b): migrations, the Worker's renewal branch, the compiled SwapBroker and the
       // install's real wait under Windows PowerShell 5.1, so only a win32 suite runs it.
       'apps/clued-cloud/tests/ci-connection-renew-splice.test.mjs',
+      // The splice test loads these at run time (the renewal contract, the loader that bundles the Worker and the Worker's
+      // database gateway it swaps): a change to one of them alone must select this suite (e6d3a6e6).
+      'apps/clued-cloud/worker/ci-connection-renew.contract.json', 'apps/clued-cloud/tests/worker-continuity-loader.mjs',
+      'apps/clued-cloud/worker/continuity.ts', 'apps/clued-cloud/worker/database-gateway.ts',
+      // The same loader's second bundle entry, the extractor Worker's own code.
+      'apps/clued-cloud/worker/storage-pdf-extractor-core.ts',
       'work/independent-ci-resident-v1/rollout/fleet/test/test-exchange-splice.ps1'],
     'components': ['scripts/clued_components.py', 'scripts/hooks/**', 'skills/**', 'integrations/**',
       'config/clued-components.json', 'tests/test_clued_components.py', 'tests/test_clued_version_check.py',
