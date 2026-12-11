@@ -367,6 +367,9 @@ const SOURCE_V2 = 'work/actions-hosted-migration/independent-ci-v1';
 // (Task 77e88395, PLAN-targeted-balanced-allocation-20261130 §15). The whole tree is scanned: a helper a named test
 // imports and a test file nobody named count too.
 export const CLOCK_SCAN_COMMAND = { cwd: '.', argv: ['node', 'scripts/ci/test-clock-scan.mjs', '--check', '--base', '{base}'] };
+// Every test file runs in a required suite or is listed (check-tests-covered.mjs). One object, in the clued-cloud suite and
+// in PREPUSH_COMMANDS (Task 137c2c7d, PLAN-137c2c7d-prepush-tests-covered-20261211 §3).
+export const COVERAGE_COMMAND = { cwd: '.', argv: ['node', 'scripts/ci/check-tests-covered.mjs', '--base', '{base}'] };
 export const SUITE_COMMANDS = {
   'retrigger-counter': [{ cwd: '.', argv: ['node', '--test', 'scripts/ci/retrigger-counter.test.mjs'] }],
   'compute-panel': [{ cwd: '.', argv: [PYTHON, '-I', '-B', 'tests/test_compute_panel.py'] }],
@@ -440,7 +443,7 @@ export const SUITE_COMMANDS = {
     // Every test file runs in a required suite or is listed, and both lists only shrink against the base: a check, so it takes
     // the job's base from here (Task 700f2b68; PLAN-main-red-real-repo-20261124 §4.3). Last, so the units before it keep their
     // shard numbers; one command, run whole, so one shard runs it.
-    { cwd: '.', argv: ['node', 'scripts/ci/check-tests-covered.mjs', '--base', '{base}'] },
+    COVERAGE_COMMAND,
     // The real-clock scan (CLOCK_SCAN_COMMAND): after the coverage check, so the units before it keep their shard numbers.
     CLOCK_SCAN_COMMAND,
   ],
@@ -467,11 +470,13 @@ export const SUITE_COMMANDS = {
 
 // What the push entry runs before a push, on the tree the push would merge into main (--run-prepush; task 3435f8bf,
 // FABLE-ci-one-round-20261124 §3.2 and §3.7 ruling 1). A command joins only when it reads tracked files alone, uses only
-// Node's and Python's standard library, gives one answer on every platform and takes under 120 seconds; and only once the
-// same static check has failed a whole CI round twice. A suite's commands are referenced, never copied: one place each.
+// Node's and Python's standard library, gives one answer on every platform and takes under 120 seconds; and once the
+// same static check has failed a whole CI round. A suite's commands are referenced, never copied: one place each.
 export const PREPUSH_COMMANDS = [
   { cwd: '.', argv: ['node', '--test', 'scripts/ci/main-entry-realpath.test.mjs'] },
   ...SUITE_COMMANDS['runner-budget-policy'],
+  // Red a whole CI round on 12-11 (#1664, task 137c2c7d): about a second, git and the standard library; its {base} is --base.
+  COVERAGE_COMMAND,
   // Red a whole CI round twice on 11-30 (Task 77e88395): seconds, git and the standard library; its {base} is --base.
   CLOCK_SCAN_COMMAND,
 ];
