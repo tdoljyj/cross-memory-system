@@ -432,7 +432,10 @@ export function callDeliveryDatabase(env, operation, input, { exec = execFileSyn
       exec('docker', ['pull', DB_IMAGE], { stdio: 'ignore' });
       dbImage.pulled = true;
     } catch (error) {
-      refuse('FLEET_DELIVERY_DB_IMAGE_UNAVAILABLE', readFailureDetail(error));
+      // 53326f79 审查第 2 条：拒绝码单独作 message，detail 挂固定分类；readFailureDetail 与预检 catch 都认得它。
+      // 旧写法把分类写进 message，预检 catch 收走时会丢失拒绝码、降级成 read_failed。
+      throw Object.assign(new Error('FLEET_DELIVERY_DB_IMAGE_UNAVAILABLE'),
+        { detail: `image_pull_failed ${readFailureDetail(error)}` });
     }
   }
   // 53326f79：每次库调用前打一行，步骤超时也能看出卡在哪次调用。
@@ -621,7 +624,7 @@ export async function main(argv = process.argv.slice(2), env = process.env,
       io.write(`${INTERFACES_LABEL} ${JSON.stringify({ commit, runId, migrationsSha256, recorded })}\n`);
       return 0;
     } catch (error) {
-      const message = /^FLEET_DELIVERY_[A-Z_]+$/.test(error?.message ?? '') ? error.message : 'FLEET_DELIVERY_DATABASE_REFUSED';
+      const message = /^FLEET_DELIVERY_[A-Z_]+(?:: [A-Z_]+)?$/.test(error?.message ?? '') ? error.message : 'FLEET_DELIVERY_DATABASE_REFUSED';
       io.error(`::error title=上一包接口证据::${message}\n`);
       return 1;
     }
@@ -640,10 +643,13 @@ export async function main(argv = process.argv.slice(2), env = process.env,
         input.delivery.transportKey, input.delivery.candidate.requestSha256) + '\n');
       return 0;
     } catch (error) {
-      // 注解只取第一行（拒绝码，沿用原正则校验）；其余行是逐项明细（53326f79），原样写进日志。
+      // 53326f79 审查第 1 条：第一行通过结构化拒绝正则才输出其余明细行；否则只输出 error.detail
+      // （readFailureDetail 的固定分类），不把原始 message 或 stderr 写进日志——psql 错原文带连接串和主机名。
       const [first, ...detail] = String(error?.message ?? '').split('\n');
-      const annotation = /^FLEET_DELIVERY_[A-Z_]+(?:: [A-Z_]+)?$/.test(first) ? first : 'FLEET_DELIVERY_DATABASE_REFUSED';
-      io.error(`::error title=节点交付预检::${annotation}\n${detail.map(line => `${line}\n`).join('')}`);
+      const structured = /^FLEET_DELIVERY_[A-Z_]+(?:: [A-Z_]+)?$/.test(first);
+      const annotation = structured ? first : 'FLEET_DELIVERY_DATABASE_REFUSED';
+      const lines = structured ? detail : (typeof error?.detail === 'string' && error.detail !== '' ? [error.detail] : []);
+      io.error(`::error title=节点交付预检::${annotation}\n${lines.map(line => `${line}\n`).join('')}`);
       return 1;
     }
   }

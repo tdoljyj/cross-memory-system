@@ -48,19 +48,26 @@ function readRegistration(doc, candidate, now) {
     if (observedAt > now + OBSERVED_AT_TOLERANCE_MS) whole('FLEET_REGISTRY_FROM_FUTURE', { detail: `+${observedAt - now}ms` });
     if (now - observedAt > STALE_AFTER_MS) whole('FLEET_REGISTRY_STALE', { detail: `${now - observedAt}ms` });
   }
-  if (doc?.repository !== candidate.repository || doc?.scope !== candidate.scope) {
-    const field = doc?.repository !== candidate.repository ? 'repository' : 'scope';
-    whole('FLEET_REGISTRY_SCOPE_MISMATCH', { field, actual: doc?.[field] ?? null, expected: candidate[field] });
+  // 53326f79 审查第 7 条：repository 与 scope 逐个比较、逐个记录，两项同时不符时两项都报。
+  for (const field of ['repository', 'scope']) {
+    if (doc?.[field] !== candidate[field]) {
+      whole('FLEET_REGISTRY_SCOPE_MISMATCH', { field, actual: doc?.[field] ?? null, expected: candidate[field] });
+    }
   }
   if (!Array.isArray(doc?.nodes)) whole('FLEET_REGISTRY_NODES_INVALID');
   // The candidate binding (task 53326f79): the snapshot echoes its input; a field that differs is named, all fields at once.
-  if (doc?.candidate !== null && typeof doc.candidate === 'object' && !Array.isArray(doc.candidate)) {
+  const echoed = doc?.candidate;
+  if (echoed && typeof echoed === 'object' && !Array.isArray(echoed)) {
     for (const field of CANDIDATE_FIELDS) {
       if (!(field in candidate)) continue;
-      if (doc.candidate[field] !== candidate[field]) {
-        whole('FLEET_REGISTRY_CANDIDATE_MISMATCH', { field, actual: doc.candidate[field] ?? null, expected: candidate[field] });
+      if (echoed[field] !== candidate[field]) {
+        whole('FLEET_REGISTRY_CANDIDATE_MISMATCH', { field, actual: echoed[field] ?? null, expected: candidate[field] });
       }
     }
+  } else {
+    // 53326f79 审查第 4、5 条：null 文档不得在这里抛 TypeError（会误报成 READ_FAILED）；缺 candidate 键
+    // 与绑定不符同样对待：记 FLEET_REGISTRY_CANDIDATE_MISMATCH（field candidate，actual null）。
+    whole('FLEET_REGISTRY_CANDIDATE_MISMATCH', { field: 'candidate', actual: null });
   }
   if (problems.length || !Array.isArray(doc?.nodes)) return { problems };
   const rows = new Map(), names = new Set(), residents = new Map();
@@ -99,6 +106,10 @@ const READ_FAILURE_CLASSES = [
   [/\b42883\b|function .* does not exist/i, 'function_missing'],
   [/pull access denied|failed to resolve image|unable to find image|error pulling|failed to pull/i, 'image_pull_failed'],
   [/psql: error|connection to server|password authentication failed|could not translate host name|connection refused/i, 'database_unreachable'],
+  // 53326f79 审查第 6 条：现有 REFUSALS 的这三类各映射一个固定词。
+  [/release_door_identity_(missing|invalid)/, 'release_door_identity_missing_or_invalid'],
+  [/\baccount_not_available\b/, 'account_not_available'],
+  [/permission denied for (function|schema)/, 'permission_denied'],
 ];
 export function readFailureDetail(error) {
   const parts = [];
@@ -109,6 +120,9 @@ export function readFailureDetail(error) {
   const text = `${error?.stderr ?? ''}\n${error?.message ?? ''}`;
   for (const [pattern, name] of READ_FAILURE_CLASSES) if (pattern.test(text) && !parts.includes(name)) parts.push(name);
   if (typeof error?.detail === 'string' && error.detail !== '' && !parts.includes(error.detail)) parts.push(error.detail);
+  // 53326f79 审查第 2 条：镜像拉取的拒绝码单独认出；detail 已带分类词时不重复加。
+  if (String(error?.message ?? '').startsWith('FLEET_DELIVERY_DB_IMAGE_UNAVAILABLE') &&
+      !parts.some(part => part.includes('image_pull_failed'))) parts.push('image_pull_failed');
   return parts.join(' ') || 'read_failed';
 }
 

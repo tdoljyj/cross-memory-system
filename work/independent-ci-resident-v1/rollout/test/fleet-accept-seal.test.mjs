@@ -2329,7 +2329,7 @@ test('完整的空登记集可以封存，退役和撤销节点不收件', async
   const observedAt = '2026-11-25T01:00:00Z';
   const candidate = { repository: 'fixture/repo', scope: 'global', version: 'g000025' };
   const check = nodes => fleetDeliveryPreflight({ candidate, clock: () => Date.parse(observedAt),
-    readFleetRegistry: async () => ({ ...candidate, complete: true, observedAt, nodes }) });
+    readFleetRegistry: async () => ({ ...candidate, candidate, complete: true, observedAt, nodes }) });
   for (const nodes of [[], [{ id: '22222222-2222-4222-8222-222222222222', name: 'LEFT', state: 'retired' },
     { id: '33333333-3333-4333-8333-333333333333', name: 'REVOKED', state: 'revoked' }]]) {
     const result = await check(nodes);
@@ -2345,7 +2345,7 @@ test('过期或待重绑的节点从收件集排除，空收件集也可以发�
   const healthy = legacyNode('22222222-2222-4222-8222-222222222222', 'TURING', 'ACTIVE', at);
   const other = legacyNode('33333333-3333-4333-8333-333333333333', 'DESK', 'STANDBY', at);
   const check = nodes => fleetDeliveryPreflight({ candidate, clock: () => Date.parse(at),
-    readFleetRegistry: async () => ({ ...candidate, complete: true, observedAt: at, nodes }) });
+    readFleetRegistry: async () => ({ ...candidate, candidate, complete: true, observedAt: at, nodes }) });
   for (const [change, reason] of [
     [{ bindingLive: false }, 'FLEET_RECIPIENT_BINDING_NOT_LIVE'],
     [{ bindingGeneration: null }, 'FLEET_RECIPIENT_BINDING_UNCONFIRMED'],
@@ -2371,7 +2371,7 @@ test('登记范围、重复身份和登记并发改变继续阻断发布', async
   const check = async (nodes, end = nodes, repository = candidate.repository) => {
     let reads = 0;
     return fleetDeliveryPreflight({ candidate, clock: () => Date.parse(at),
-      readFleetRegistry: async () => ({ ...candidate, repository, complete: true, observedAt: at, nodes: reads++ === 0 ? nodes : end }) });
+      readFleetRegistry: async () => ({ ...candidate, candidate, repository, complete: true, observedAt: at, nodes: reads++ === 0 ? nodes : end }) });
   };
   const excluded = { ...row, bindingLive: false };
   assert.equal((await check([excluded], [{ ...excluded, rebindPending: true }])).reason, 'FLEET_REGISTRY_CHANGED');
@@ -2437,6 +2437,61 @@ test('T4 第一次读正常、第二次读抛错时报 READ_FAILED，不再报 C
   assert.match(result.problems[0].detail, /exit 1|connection/);
 });
 
+// 53326f79 审查第 3–7 条：null 文档不再 TypeError；缺 candidate 键记绑定不符；分类补三类固定词；范围逐项报；注解进预检 fail 的 detail。
+test('R4 null 文档报 INCOMPLETE 带 NOT_COMPLETE，不再抛 TypeError 成 READ_FAILED', async () => {
+  const { fleetDeliveryPreflight } = await import('../fleet/delivery-preflight.mjs');
+  const candidate = { repository: 'fixture/repo', scope: 'global', version: 'g000026' };
+  const result = await fleetDeliveryPreflight({ candidate, clock: () => Date.parse('2026-11-25T01:00:00Z'),
+    readFleetRegistry: async () => null });
+  assert.equal(result.status, 'UNKNOWN');
+  assert.equal(result.reason, 'FLEET_REGISTRY_INCOMPLETE');
+  assert.ok(result.problems.some(p => p.reason === 'FLEET_REGISTRY_NOT_COMPLETE'), JSON.stringify(result.problems));
+});
+
+test('R5 快照缺 candidate 键时记 FLEET_REGISTRY_CANDIDATE_MISMATCH（field candidate，actual null）', async () => {
+  const { fleetDeliveryPreflight } = await import('../fleet/delivery-preflight.mjs');
+  const at = '2026-11-25T01:00:00Z';
+  const candidate = { repository: 'fixture/repo', scope: 'global', version: 'g000026' };
+  const result = await fleetDeliveryPreflight({ candidate, clock: () => Date.parse(at),
+    readFleetRegistry: async () => ({ ...candidate, complete: true, observedAt: at, nodes: [] }) });
+  assert.equal(result.reason, 'FLEET_REGISTRY_INCOMPLETE');
+  const mismatch = result.problems.find(p => p.reason === 'FLEET_REGISTRY_CANDIDATE_MISMATCH');
+  assert.ok(mismatch, JSON.stringify(result.problems));
+  assert.equal(mismatch.field, 'candidate');
+  assert.equal(mismatch.actual, null);
+});
+
+test('R6 读失败分类覆盖 release_door_identity、account_not_available 与 permission denied', async () => {
+  const { readFailureDetail } = await import('../fleet/delivery-preflight.mjs');
+  const withText = text => Object.assign(new Error('call failed'), { status: 1, stderr: text });
+  assert.match(readFailureDetail(withText('ERROR: release_door_identity_invalid: identity is not registered')), /release_door_identity_missing_or_invalid/);
+  assert.match(readFailureDetail(withText('ERROR: account_not_available: the account is unavailable')), /account_not_available/);
+  assert.match(readFailureDetail(withText('ERROR: permission denied for function fleet_delivery_registry_v1')), /permission_denied/);
+});
+
+test('R7 repository 与 scope 同时不符时两项都记录', async () => {
+  const { fleetDeliveryPreflight } = await import('../fleet/delivery-preflight.mjs');
+  const at = '2026-11-25T01:00:00Z';
+  const candidate = { repository: 'fixture/repo', scope: 'global', version: 'g000026' };
+  const result = await fleetDeliveryPreflight({ candidate, clock: () => Date.parse(at),
+    readFleetRegistry: async () => ({ ...candidate, candidate, complete: true, observedAt: at, nodes: [],
+      repository: 'other/repo', scope: 'regional' }) });
+  assert.equal(result.reason, 'FLEET_REGISTRY_INCOMPLETE');
+  const fields = result.problems.filter(p => p.reason === 'FLEET_REGISTRY_SCOPE_MISMATCH').map(p => p.field);
+  assert.deepEqual(fields.sort(), ['repository', 'scope']);
+});
+
+test('R8 预检 fail 的 detail 带上工作流错误的注解（有才带）', async () => {
+  const { preflightStaged } = await import('../fleet/publish.mjs');
+  const candidate = { repository: 'fixture/repo', scope: 'global', version: 'g000026' };
+  const error = await preflightStaged({ candidate, requestBytes: Buffer.from('{}'), entryBytes: {}, ghCommand: ['gh'],
+    deps: { fleetWorkflow: async () => { throw Object.assign(new Error('FLEET_DELIVERY_WORKFLOW_REFUSED'),
+      { annotation: 'FLEET_DELIVERY_PREFLIGHT_REFUSED: FLEET_REGISTRY_READ_FAILED' }); } } }).then(() => null, e => e);
+  assert.ok(error, '预检应当拒绝');
+  assert.equal(error.code, 'FLEET_DELIVERY_PREFLIGHT_REFUSED');
+  assert.match(String(error.detail?.annotation), /FLEET_DELIVERY_PREFLIGHT_REFUSED: FLEET_REGISTRY_READ_FAILED/);
+});
+
 // PLAN-seal-preflight-dryrun-20261204 T3: every bad registry row is named at once (node and reason), the reason code stays the same.
 test('登记坏行一次报全：重复名与非法状态两行都列出，合格登记结果不变', async () => {
   const { fleetDeliveryPreflight } = await import('../fleet/delivery-preflight.mjs');
@@ -2447,7 +2502,7 @@ test('登记坏行一次报全：重复名与非法状态两行都列出，合�
   const twin = legacyNode('33333333-3333-4333-8333-333333333333', 'desk', 'STANDBY', at);
   const odd = { ...legacyNode('44444444-4444-4444-8444-444444444444', 'ODD', 'STANDBY', at), state: 'suspended' };
   const check = nodes => fleetDeliveryPreflight({ candidate, clock: () => Date.parse(at),
-    readFleetRegistry: async () => ({ ...candidate, complete: true, observedAt: at, nodes }) });
+    readFleetRegistry: async () => ({ ...candidate, candidate, complete: true, observedAt: at, nodes }) });
   const refused = await check([desk, twin, turing, odd]);
   assert.deepEqual(refused, { status: 'UNKNOWN', reason: 'FLEET_REGISTRY_INCOMPLETE', problems: [
     { id: twin.id, node: 'desk', reason: 'FLEET_REGISTRY_NAME_DUPLICATE' },

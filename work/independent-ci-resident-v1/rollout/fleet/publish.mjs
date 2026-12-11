@@ -1100,7 +1100,7 @@ async function priorOpenAttempt(directory, subject, epoch, clock) {
   return { prior, next };
 }
 
-async function preflightStaged({ candidate, requestBytes, entryBytes, ghCommand, deps }) {
+export async function preflightStaged({ candidate, requestBytes, entryBytes, ghCommand, deps }) {
   const clock = deps.clock ?? Date.now;
   const sleep = deps.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
   const until = clock() + OPEN_WAIT_MS;
@@ -1114,8 +1114,10 @@ async function preflightStaged({ candidate, requestBytes, entryBytes, ghCommand,
   } catch (error) {
     const reason = /^FLEET_DELIVERY_[A-Z_]+$/.test(error?.message ?? '') ? error.message : 'FLEET_REGISTRY_READ_UNAVAILABLE';
     // §4.4: the client's detail says which step, the exit code and the stderr tail, so one log line answers the question.
+    // 53326f79 审查第 3a 条：delivery-workflow 挂在错误上的注解放进 detail（有才带）。
     fail('FLEET_DELIVERY_PREFLIGHT_REFUSED', { phase: 'before-release', candidate, reason,
-      ...(error?.detail !== undefined ? { detail: error.detail } : {}) });
+      ...(error?.detail !== undefined ? { detail: error.detail } : {}),
+      ...(error?.annotation ? { annotation: error.annotation } : {}) });
   }
   check(result?.status === 'PASS' && clock() < until && !signal.aborted && freshDeliveryTime(result.observedAt, clock()) && HEX64.test(result.registrySha256 ?? ''),
     'FLEET_DELIVERY_PREFLIGHT_REFUSED', { phase: 'before-release', candidate, reason: result?.reason ?? 'FLEET_PROJECTION_UNCONFIRMED',
@@ -1864,7 +1866,11 @@ export async function seal(options) {
       // 53326f79：运行终态失败时 reason 不再停在 UNRESOLVED，并把失败 job 的 error 级注解放进 detail；注解读不到只是不做。
       if (terminalFailure && runId !== undefined) {
         reason = 'FLEET_CONFIRM_RUN_FAILED';
-        annotation = await runFailureAnnotations({ runGh: preflightGh, repository: repo, runId });
+        // 53326f79 审查第 3b 条：注解读取单独定界——不占 readback 预算，open 模式过预检界限后也读得到；
+        // 读不到只是不做，不改判定。
+        try {
+          annotation = await runFailureAnnotations({ runGh: boundedGh(Math.min(sealEnd - CONFIRM_READBACK_MS, clock() + 10_000)), repository: repo, runId });
+        } catch { /* 注解只是补充说明，读不到就不做。 */ }
       }
       if (!stagedRelease) fail('FLEET_DELIVERY_SEAL_NOT_CONFIRMED', { ...details, reason, ...(annotation ? { annotation } : {}) });
       // An unreadable reply can follow a committed seal. Reconcile the exact request before any index update or redispatch.

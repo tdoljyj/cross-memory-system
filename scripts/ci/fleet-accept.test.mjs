@@ -156,3 +156,46 @@ test('T7 psql 调用不带 timeout 选项，第一次库调用前恰好一次 do
   assert.equal(calls.filter(c => c.args[0] === 'pull').length, 1);
   assert.ok(logs.some(line => /登记读 1\/2 开始/.test(line)), logs.join('|'));
 });
+
+// 53326f79 审查第 1、2 条：delivery 分支不把 psql 原文写进日志；镜像拉取的拒绝码端到端报出；同一镜像第二次调用不再 pull。
+test('R1 库调用抛带 psql stderr 的错时，delivery 分支不输出主机名，只输出固定分类', async () => {
+  const input = { action: 'fleet.accept', delivery: { operation: 'open', candidate: CANDIDATE } };
+  const errors = [];
+  const database = async operation => {
+    if (operation === 'project') return registryDoc(CANDIDATE);
+    throw Object.assign(new Error(`Command failed: docker run --rm postgres:17-alpine psql postgresql://user@db.example/db\nconnection to server at "db.example" (10.0.0.1), port 5432 failed`),
+      { stderr: 'connection to server at "db.example" (10.0.0.1), port 5432 failed' });
+  };
+  const code = await acceptMain(['delivery'], {}, { stdin: JSON.stringify(input), write: () => {}, error: text => errors.push(text) },
+    { database, clock: () => Date.parse('2026-11-25T01:00:00Z') });
+  assert.equal(code, 1);
+  const joined = errors.join('');
+  assert.doesNotMatch(joined, /db\.example|10\.0\.0\.1/);
+});
+
+test('R2 镜像拉取失败时 delivery 端到端报出拒绝码与固定分类', async () => {
+  const input = { action: 'fleet.accept', delivery: { operation: 'open', candidate: CANDIDATE } };
+  const errors = [];
+  const exec = (cmd, args) => {
+    if (args[0] === 'pull') throw Object.assign(new Error('Command failed: docker pull postgres:17-alpine'), { status: 1 });
+    return JSON.stringify({ status: 'ok' });
+  };
+  const database = (operation, fields) =>
+    callDeliveryDatabase({ CLUED_FLEET_DATABASE_URL: 'postgresql://fixture.invalid/db' }, operation, fields, { exec, dbImage: { pulled: false } });
+  const code = await acceptMain(['delivery'], {}, { stdin: JSON.stringify(input), write: () => {}, error: text => errors.push(text) }, { database });
+  assert.equal(code, 1);
+  const joined = errors.join('');
+  assert.match(joined, /image_pull_failed|DB_IMAGE_UNAVAILABLE/);
+  assert.doesNotMatch(joined, /fixture\.invalid/);
+});
+
+test('R3 同一 dbImage 的第二次库调用不再 pull', () => {
+  const calls = [];
+  const exec = (cmd, args) => { calls.push(args); return args[0] === 'pull' ? '' : JSON.stringify({ status: 'ok' }); };
+  const env = { CLUED_FLEET_DATABASE_URL: 'postgresql://fixture.invalid/db' };
+  const dbImage = { pulled: false };
+  callDeliveryDatabase(env, 'project', { x: 1 }, { exec, log: () => {}, dbImage });
+  callDeliveryDatabase(env, 'project', { x: 1 }, { exec, log: () => {}, dbImage });
+  assert.equal(calls.filter(args => args[0] === 'pull').length, 1);
+  assert.equal(dbImage.pulled, true);
+});
