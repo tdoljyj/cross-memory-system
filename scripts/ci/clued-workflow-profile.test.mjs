@@ -384,7 +384,7 @@ test('live G4 consumes the exact registered report-skip successor of the Node 24
   assert.deepEqual(compileRegisteredWorkflow(actual,{primary_ids:after.primary_ids,accepted_roles:accepted,parseYaml:yaml.parse}),after);
 });
 
-test('registered Node 24.21.0 G4 successor',,()=>{
+test('live G4 consumes the exact registered Node 24.21.0 successor',()=>{
   const file='.github/workflows/clued-g4-database.yml',afterBlob='0d6d85aee624a113074f1cc37e1af12ba6f22361',beforeBlob='9d81933776a2646bdf0ff77f6ee2621cda551ec2',
     profiles=parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url))),
     roles=JSON.parse(fs.readFileSync(new URL('./clued-gated-proof-role-specs.json',import.meta.url))),
