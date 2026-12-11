@@ -122,13 +122,13 @@
           "mode": "no-temp-writes",
           "purpose": "application or repository control",
           "reason": "Only compares the assigned runner name and emits a route observation; no checkout, subprocess or filesystem writer.",
-          "step_sha256": "f49aec9671914f4109fd0d6baaf21511e3bad585f1b590294606c6f1720b6d73"
+          "step_sha256": "6179354a92e098798c2fcf16b9a6f5fceec7e29f822553939adc840d7657a45d"
         },
         "linux-route": {
           "mode": "no-temp-writes",
           "purpose": "application or repository control",
           "reason": "Only compares the assigned runner name and emits a route observation; no checkout, subprocess or filesystem writer.",
-          "step_sha256": "fa3ab6422d227cd8295fda53a27bdffd02f92d550b3e390fafbac720bb70e205"
+          "step_sha256": "9ea027d65afe4939a2cb86e1476f46756db63043cb817c7676346ca3838ba996"
         }
       }
     },
@@ -646,6 +646,98 @@
               "repository": null
             }
           ],
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        }
+      }
+    },
+    "clued-runner-isolation-probe.yml": {
+      "jobs": {
+        "admission-gate": {
+          "mode": "job-temp",
+          "purpose": "application or repository control",
+          "action": "./.github/actions/ci-temporary-storage",
+          "checkout_sources": [
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "if": "true",
+              "path": "",
+              "ref": "${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}",
+              "repository": null
+            }
+          ],
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
+        "leave-company-win-01": {
+          "mode": "step-env",
+          "purpose": "production control/source review only",
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
+        "check-company-win-01": {
+          "mode": "step-env",
+          "purpose": "production control/source review only",
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
+        "leave-home-win-01": {
+          "mode": "step-env",
+          "purpose": "production control/source review only",
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
+        "check-home-win-01": {
+          "mode": "step-env",
+          "purpose": "production control/source review only",
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
+        "leave-company-linux-01": {
+          "mode": "step-env",
+          "purpose": "production control/source review only",
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
+        "check-company-linux-01": {
+          "mode": "step-env",
+          "purpose": "production control/source review only",
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
+        "leave-company-linux-02": {
+          "mode": "step-env",
+          "purpose": "production control/source review only",
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
+        "check-company-linux-02": {
+          "mode": "step-env",
+          "purpose": "production control/source review only",
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
+        "leave-company-linux-03": {
+          "mode": "step-env",
+          "purpose": "production control/source review only",
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
+        "check-company-linux-03": {
+          "mode": "step-env",
+          "purpose": "production control/source review only",
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
+        "leave-company-linux-04": {
+          "mode": "step-env",
+          "purpose": "production control/source review only",
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
+        "check-company-linux-04": {
+          "mode": "step-env",
+          "purpose": "production control/source review only",
           "retained_artifacts": [],
           "persistent_action_caches": []
         }
