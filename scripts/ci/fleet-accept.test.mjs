@@ -2,10 +2,17 @@
 // request was built from, and the pending answer prints the five things the notice function gives plus whether the Owner's devices have
 // been told yet. Red before this task: the input had no commit, and neither explain nor renderSummary said anything about the notice.
 import assert from 'node:assert/strict';
+import { execFile, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { buildInput, callDeliveryDatabase, explain, main as acceptMain, qualifyDelivery, renderSummary } from './clued-fleet-accept.mjs';
 import { noticeOf } from '../../work/independent-ci-resident-v1/rollout/fleet/accept-door.mjs';
+import { DESK_NODE_CODES, DESK_NODE_ID, DESK_PROBE, DESK_VHDX, deskFacts, deskRow }
+  from '../../work/independent-ci-resident-v1/rollout/fleet/test/fixtures/ringwalk-desk-20261210.mjs';
 
 const REPO = 'tdoljyj/cross-memory-system';
 const COMMIT = 'b46f892833f13cc9d0a7d4ca1ad1a37d1e2b0f7a';
@@ -198,4 +205,151 @@ test('R3 同一 dbImage 的第二次库调用不再 pull', () => {
   callDeliveryDatabase(env, 'project', { x: 1 }, { exec, log: () => {}, dbImage });
   assert.equal(calls.filter(args => args[0] === 'pull').length, 1);
   assert.equal(dbImage.pulled, true);
+});
+
+// 25282558 出包前逐环演算（D:/w/tmp/PLAN-ringwalk-20261210.md §5、§6 A 与 D、§8 “门”）。名册行带着 DESK 12-10 现场形态的 facts：
+// A：delivery 开 Owner 请求前逐环演算，一次报全且门拒（不开请求）；修前门不读 facts，照开请求。
+// D：同一 fixture 经 采集 → 心跳载荷 → 名册行 facts → 门 全链往返，门的判定与节点本地判定相同（门 dot-source 同一份 package-lifecycle.ps1）。
+// 判定用工作树里的候选代码（生产按 candidate.commit 从 git 取）；要 pwsh，机器上没有就跳过并说明。
+const RESIDENT = new URL('../../work/independent-ci-resident-v1/', import.meta.url);
+const readCandidateFile = rel => fs.readFile(new URL(rel, RESIDENT));
+const RW_NOW = Date.parse('2026-12-11T05:00:00Z');
+const rwIso = ms => new Date(ms).toISOString();
+const ENFORCED = { version: 'g20261211200000', requestSha256: 'c'.repeat(64) };
+const RECORD_ONLY = { version: 'g20261211130659', requestSha256: 'c'.repeat(64) };
+const noPwsh = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', 'exit 0'], { windowsHide: true }).status === 0
+  ? false : '本机没有 pwsh（门的判定靠它 dot-source package-lifecycle.ps1）';
+const POWERSHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+async function rwScratch(t) {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ringwalk-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+async function ringwalkCaseA(t) {
+  const value = await deskFacts(await rwScratch(t), RW_NOW);
+  // 上一包已带采集器（新于 g20261211130659）：照拒，不是首次引入那一代的只记录。
+  const doc = registryDoc(CANDIDATE, { observedAt: rwIso(RW_NOW), previousSeal: ENFORCED,
+    nodes: [deskRow(value, { receivedAt: rwIso(RW_NOW - 60_000) })] });
+  const calls = [], errors = [];
+  const database = async operation => { calls.push(operation); return operation === 'project' ? doc : { status: 'pending' }; };
+  const input = { action: 'fleet.accept', delivery: { operation: 'open', candidate: CANDIDATE } };
+  const code = await acceptMain(['delivery'], {}, { stdin: JSON.stringify(input), write: () => {}, error: text => errors.push(text) },
+    { database, clock: () => RW_NOW, readCandidateFile });
+  return { code, calls, text: errors.join('') };
+}
+
+test('25282558 A：DESK 12-10 现场的 facts 在名册上时门拒、不开请求，VHDX_IN_PROFILE 带路径报出', { skip: noPwsh }, async t => {
+  const { code, calls, text } = await ringwalkCaseA(t);
+  assert.equal(calls.includes('open'), false, `修前照开 Owner 请求：${calls.join(',')}`);
+  assert.equal(code, 1);
+  assert.match(text, /::error title=节点交付预检::FLEET_DELIVERY_PREFLIGHT_REFUSED: FLEET_RINGWALK_REFUSED\n/);
+  assert.ok(text.includes(`COMPANION_PROFILE_REBUILD_REFUSED DESK: VHDX_IN_PROFILE:${DESK_VHDX}`), text);
+  // 清单不完整一项同一次报出（细节缺 operatorWslFailure 时只能是 OPERATOR_WSL，见下条 todo）
+  assert.ok(text.includes('FLEET_LOCAL_INVENTORY_INCOMPLETE DESK: '), text);
+});
+
+// 阻塞（报告“没做的”）：hive 一项的 1009 细节与伴随 WSL 记录一项的事实不在 facts 里。前者要 Get-FleetNodeFacts 采 operatorWslFailure
+// 并定采谁的库（package-lifecycle.ps1）；后者要 install.mjs 把 judgeNode 里伴随 WSL 记录那段拆成吃 facts 的纯函数。两处都在可改文件之外。
+test('25282558 A（全量）：一次报出 hive 1009、VHDX_IN_PROFILE、伴随 WSL 记录三项',
+  { skip: noPwsh, todo: 'package-lifecycle.ps1 Get-FleetNodeFacts 与 install.mjs judgeNode 要改（可改文件之外）' }, async t => {
+    const { code, text } = await ringwalkCaseA(t);
+    assert.equal(code, 1);
+    for (const item of ['FLEET_WSL_OWNER_HIVE_UNAVAILABLE:REG_LOAD_APP_KEY_1009', `VHDX_IN_PROFILE:${DESK_VHDX}`, 'NODE_COMPANION_WSL_RECORD_REFUSED']) {
+      assert.ok(text.includes(item), `${item} 没报出：${text}`);
+    }
+  });
+
+const runNode = () => new Promise((resolve, reject) => execFile(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+  '-File', fileURLToPath(new URL('work/independent-ci-resident-v1/rollout/fleet/test/ringwalk-node.ps1', new URL('../../', import.meta.url)))],
+{ windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (error, out) => (error ? reject(error) : resolve(JSON.parse(String(out).replace(/^\uFEFF/, ''))))));
+// 节点一侧：有 Windows PowerShell 5.1 就现跑（并核 fixture 的探针与钉住的拒绝码没变），没有就用钉住的那份。
+async function nodeSide() {
+  if (process.platform !== 'win32') return { probe: DESK_PROBE, codes: DESK_NODE_CODES };
+  const local = await runNode();
+  // ciRoot、journalRoot 随跑测试的环境变（套件给每次跑一套临时根），不是现场事实；其余逐项相同。
+  const probe = { ...local.probe, ciRoot: DESK_PROBE.ciRoot, journalRoot: DESK_PROBE.journalRoot };
+  assert.deepEqual(probe, JSON.parse(JSON.stringify(DESK_PROBE)), '节点采集与 fixture 不是同一份现场');
+  assert.deepEqual(local.verdict.codes, [...DESK_NODE_CODES], '节点本地判定与钉住的不同');
+  return { probe, codes: local.verdict.codes };
+}
+const deskRecipient = { id: DESK_NODE_ID, node: 'DESK' };
+const rwRegistry = (rows, previousSeal = ENFORCED) => ({ observedAt: rwIso(RW_NOW), previousSeal, nodes: rows });
+// 动态取：修前没有这两个导出时只红用到它们的用例，本文件其余用例照跑。
+const preflight = () => import('../../work/independent-ci-resident-v1/rollout/fleet/delivery-preflight.mjs');
+const rwGate = async (doc, judge, recipients = [deskRecipient]) =>
+  (await preflight()).fleetRingwalk({ registry: doc, recipients, judge, now: RW_NOW });
+const pwshRingwalkJudge = async options => (await preflight()).pwshRingwalkJudge(options);
+
+async function deskRoundTrip(t) {
+  const local = await nodeSide();
+  const value = await deskFacts(await rwScratch(t), RW_NOW, local.probe);
+  const result = await rwGate(rwRegistry([deskRow(value, { receivedAt: rwIso(RW_NOW - 60_000) })]), await pwshRingwalkJudge({ readCandidateFile }));
+  return { local, result, codes: result.verdicts.find(v => v.id === DESK_NODE_ID)?.refusals.map(r => r.code) ?? [] };
+}
+const head = code => code.split(':')[0];
+
+test('25282558 D：采集 → 心跳载荷 → 名册行 facts → 门 往返，门与节点本地判定拒同样几类，重建一类逐项相同', { skip: noPwsh }, async t => {
+  const { local, result, codes } = await deskRoundTrip(t);
+  assert.equal(result.status, 'REFUSED', JSON.stringify(result));
+  assert.deepEqual(codes.map(head), local.codes.map(head));
+  const rebuild = code => code.startsWith('COMPANION_PROFILE_REBUILD_REFUSED:');
+  assert.deepEqual(codes.filter(rebuild), local.codes.filter(rebuild));
+  assert.ok(result.problems.some(p => p.reason === 'COMPANION_PROFILE_REBUILD_REFUSED' && p.detail === `VHDX_IN_PROFILE:${DESK_VHDX}`),
+    JSON.stringify(result.problems));
+});
+
+// 阻塞（报告“没做的”）：Get-FleetNodeFacts 的 inventory 节不带 operatorWslFailure，门对清单一类只能判出 OPERATOR_WSL，节点本地是
+// FLEET_WSL_OWNER_HIVE_UNAVAILABLE；改它在可改文件之外（package-lifecycle.ps1）。
+test('25282558 D（全量）：门的拒绝码与节点本地拒绝码逐项相同',
+  { skip: noPwsh, todo: 'Get-FleetNodeFacts 不采 operatorWslFailure（package-lifecycle.ps1，可改文件之外）' }, async t => {
+    const { local, codes } = await deskRoundTrip(t);
+    assert.deepEqual(codes, [...local.codes]);
+  });
+
+const OTHER = { id: '0a1b2c3d-0000-4000-8000-0000000012b0', node: 'TURING' };
+const judgeNothing = async nodes => nodes.map(({ id }) => ({ id, refusals: [], notEvaluated: [] }));
+
+test('25282558 §5 心跳不新鲜的节点标未演算、只能真跑，其余节点照常演算放行', async t => {
+  const value = await deskFacts(await rwScratch(t), RW_NOW);
+  const judged = [];
+  const judge = async nodes => { judged.push(...nodes.map(n => n.id)); return judgeNothing(nodes); };
+  const stale = deskRow(value, { receivedAt: rwIso(RW_NOW - 16 * 60_000) });
+  const fresh = { ...deskRow(value, { receivedAt: rwIso(RW_NOW - 60_000) }), id: OTHER.id, name: OTHER.node };
+  const result = await rwGate(rwRegistry([stale, fresh]), judge, [deskRecipient, OTHER]);
+  assert.equal(result.status, 'PASS', JSON.stringify(result));
+  assert.deepEqual(judged, [OTHER.id]);
+  assert.deepEqual(result.unjudged, [{ id: DESK_NODE_ID, node: 'DESK', detail: 'HEARTBEAT_STALE' }]);
+  // 从没见过心跳的节点同样只能真跑
+  const unseen = { ...deskRow(null), residentSeen: false };
+  assert.equal((await rwGate(rwRegistry([unseen]), judge)).status, 'PASS');
+});
+
+test('25282558 §5 在岗节点没有新鲜 facts 一律拒 FLEET_RINGWALK_FACTS_MISSING，多台一次报全', async t => {
+  const value = await deskFacts(await rwScratch(t), RW_NOW);
+  const older = { ...deskRow(value, { receivedAt: rwIso(RW_NOW - 60_000), currentHeartbeat: false }), id: OTHER.id, name: OTHER.node };
+  const result = await rwGate(rwRegistry([deskRow(null), older]), judgeNothing, [deskRecipient, OTHER]);
+  assert.equal(result.status, 'REFUSED');
+  assert.deepEqual(result.problems.map(p => [p.node, p.reason, p.detail]),
+    [['DESK', 'FLEET_RINGWALK_FACTS_MISSING', 'NO_FACTS'], ['TURING', 'FLEET_RINGWALK_FACTS_MISSING', 'NOT_IN_LATEST_HEARTBEAT']]);
+});
+
+test('25282558 §5 首次引入采集的那一代（上一包不带采集器）只记录不拒；之后的代照拒', async t => {
+  const value = await deskFacts(await rwScratch(t), RW_NOW);
+  const judge = async nodes => nodes.map(({ id }) => ({ id, notEvaluated: [],
+    refusals: [{ code: 'COMPANION_PROFILE_REBUILD_REFUSED:VHDX_IN_PROFILE', items: [`VHDX_IN_PROFILE:${DESK_VHDX}`] }] }));
+  const rows = [deskRow(value, { receivedAt: rwIso(RW_NOW - 60_000) })];
+  const recorded = await rwGate(rwRegistry(rows, RECORD_ONLY), judge);
+  assert.deepEqual([recorded.status, recorded.enforced, recorded.problems.length], ['RECORDED', false, 1]);
+  assert.equal((await rwGate(rwRegistry([deskRow(null)], null), judge)).status, 'RECORDED', '没有上一包封印（旧快照）也只记录');
+  const refused = await rwGate(rwRegistry(rows, ENFORCED), judge);
+  assert.deepEqual([refused.status, refused.enforced], ['REFUSED', true]);
+});
+
+test('25282558 判定跑不起来（pwsh 缺、候选文件读不出）按节点报 FLEET_RINGWALK_JUDGE_FAILED，不放行', async t => {
+  const value = await deskFacts(await rwScratch(t), RW_NOW);
+  const judge = await pwshRingwalkJudge({ readCandidateFile, pwsh: path.join(os.tmpdir(), 'no-such-pwsh') });
+  const result = await rwGate(rwRegistry([deskRow(value, { receivedAt: rwIso(RW_NOW - 60_000) })]), judge);
+  assert.equal(result.status, 'REFUSED');
+  assert.deepEqual(result.problems.map(p => p.reason), ['FLEET_RINGWALK_JUDGE_FAILED']);
 });

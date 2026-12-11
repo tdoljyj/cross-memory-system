@@ -1,4 +1,10 @@
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { FLEET_FACTS_CONTRACT } from '../../src/fleet-facts.mjs';
+import { packageGenerationOf } from '../../src/selfcheck.mjs';
 
 const hex = /^[0-9a-f]{64}$/;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -163,4 +169,148 @@ export async function fleetDeliveryPreflight({ candidate, readFleetRegistry, clo
     else nodes.push({ id, node, state });
   }
   return { status: 'PASS', observedAt: new Date(clock()).toISOString(), registrySha256, nodes, excludedNodes, residents };
+}
+
+// 25282558 出包前逐环演算（D:/w/tmp/PLAN-ringwalk-20261210.md §1、§3、§5）：名册行带出的节点 facts（src/fleet-facts.mjs 采集、心跳上报）
+// 喂给候选包里同一份判定（package-lifecycle.ps1 的 Test-*，pwsh dot-source），逐节点演算，多项不符一次报全。
+// 首次引入：采集器不在 g20261211130659 及以前的包里，上一封印包（节点在跑的那一代）不新于它时节点交不出 facts，只记录不拒。
+const ringwalkEnforced = sealed => (packageGenerationOf(sealed?.version) ?? 0n) > 20261211130659n;
+
+// 判定脚本：只补 bootstrap.ps1 里判定用到的三个函数（不 dot-source bootstrap：它顶层改 PSModulePath、开 StrictMode），再 dot-source 候选的
+// package-lifecycle.ps1，按 Invoke-FleetCleanupPreflight 的同一顺序与同一过滤调纯判定：清单（Test-FleetCleanupInventory）、伴随配置
+// 目录重建（Test-FleetCompanionProfileRebuildFacts）。拒绝码取各自 Stop-* 抛出的 StageFailureCode，与节点本地一字不差。
+// facts 里没有的事实（swap.vhdx 的占用、gh 可否搬、受保护副本读法）按不拒的一边代入并记入 notEvaluated，留给节点真跑时的首个动作前判定。
+export const RINGWALK_JUDGE_PS = String.raw`param([Parameter(Mandatory=$true)][string]$Lifecycle, [Parameter(Mandatory=$true)][string]$InputPath)
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+function Get-Key($d, [string]$k) { if ($d -is [Collections.IDictionary] -and ([Collections.IDictionary]$d).Contains($k)) { $d[$k] } else { $null } }
+function Stop-StageWithCause([string]$code, [string]$cause) {
+  if ($cause) { $code += ':' + $cause }
+  $exception = [InvalidOperationException]::new($code)
+  $exception.Data['StageFailureCode'] = $code
+  throw $exception
+}
+function Protect-FleetDebugText([string]$text) { '[redacted]' }
+. $Lifecycle
+function Get-RingwalkCode($record) {
+  $code = $record.Exception.Data['StageFailureCode']
+  if ($code) { [string]$code } else { 'FLEET_RINGWALK_JUDGE_FAILED:' + $record.Exception.GetType().Name }
+}
+function Get-RingwalkSection($facts, [string]$name) { $section = Get-Key $facts $name; if ($section -is [Collections.IDictionary]) { $section } else { @{ ok = $false } } }
+$verdicts = foreach ($node in @(Get-Content -LiteralPath $InputPath -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable)) {
+  $refusals = [Collections.Generic.List[object]]::new()
+  $notEvaluated = [Collections.Generic.List[string]]::new()
+  try {
+    $facts = $node.facts
+    $inventory = Get-RingwalkSection $facts 'inventory'
+    $judged = @{ complete = [bool]$inventory['complete']; unknown = @($inventory['unknown'] | Where-Object { $_ }); companionWslFailure = $inventory['companionWslFailure']
+      companionSid = $inventory['companionSid']; wsl = @($inventory['wsl'] | Where-Object { $_ }) }
+    if (@($judged.wsl | Where-Object { $_['kind'] -ceq 'dedicated' -and $_['ownerSid'] -ceq $judged.companionSid }).Count) { $notEvaluated.Add('COMPANION_HIVE_COPY_READ') }
+    foreach ($cause in @(Test-FleetCleanupInventory $judged $false)) {
+      try { Stop-StageWithCause 'FLEET_LOCAL_INVENTORY_INCOMPLETE' $cause } catch { $refusals.Add([ordered]@{ code = (Get-RingwalkCode $_); items = @() }) }
+    }
+    $sid = [string]$judged.companionSid
+    if ($sid -and $inventory['companionHiveUnloadable']) {
+      $hive = Get-RingwalkSection $facts 'hive'
+      $profile = $(if ($hive['ok'] -and [string]$hive['sid'] -ceq $sid) { [string]$hive['profileDirectory'] } else { '' })
+      $account = Get-RingwalkSection $facts 'companionAccount'
+      $pin = Get-RingwalkSection $facts 'profilePin'
+      $loaded = Get-RingwalkSection $facts 'hiveLoaded'
+      $scan = Get-RingwalkSection $facts 'profileVhdx'
+      $entries = @(@($scan['paths']) | Where-Object { $_ } | ForEach-Object {
+        $swap = [bool](Test-FleetStaleSwapVhdx ([string]$_) $profile)
+        if ($swap) { $notEvaluated.Add('VHDX_SWAP_STATE:' + $_) }
+        [ordered]@{ path = [string]$_; swap = $swap; state = $(if ($swap) { 'free' } else { $null }) } })
+      $rebuild = [ordered]@{ seamsMissing = @(); profile = $profile; record = $false; rebuilt = $false
+        companionAccount = $(if ($account['ok']) { [ordered]@{ ok = $true; comment = [string]$account['comment']; commentPrefix = (Get-FleetCompanionPrepareCommentPrefix)
+          administrator = [bool]$account['administrator']; caller = [bool]$account['caller']; local = [bool]$account['local'] } } else { [ordered]@{ ok = $false } })
+        profilePin = $(if ($pin['ok']) { [ordered]@{ ok = $true; profileDirectory = [string]$pin['profileDirectory'] } } else { [ordered]@{ ok = $false } })
+        hiveLoaded = $(if ($loaded['ok']) { [ordered]@{ ok = $true; loaded = [bool]$loaded['loaded'] } } else { [ordered]@{ ok = $false } })
+        profileVhdx = [ordered]@{ complete = [bool]($scan['ok'] -and $scan['complete']); entries = $entries }
+        ghCarriable = $true }
+      if ($profile) { $notEvaluated.Add('COMPANION_GH_NOT_CARRIABLE') }
+      $items = @(Test-FleetCompanionProfileRebuildFacts $rebuild)
+      if (@($items | Where-Object { $_ -cnotlike 'VHDX_IN_USE:*' -and $_ -cne 'HIVE_STILL_LOADED' }).Count) {
+        try { Stop-FleetCompanionProfileRebuild 'COMPANION_PROFILE_REBUILD_REFUSED' $items } catch { $refusals.Add([ordered]@{ code = (Get-RingwalkCode $_); items = $items }) }
+      }
+    }
+    [ordered]@{ id = $node.id; refusals = $refusals.ToArray(); notEvaluated = $notEvaluated.ToArray() }
+  } catch {
+    [ordered]@{ id = $node.id; failed = [string]$_.Exception.GetType().Name }
+  }
+}
+[Console]::Out.Write((ConvertTo-Json -InputObject @($verdicts) -Depth 8 -Compress))
+`;
+
+// 候选包的判定文件：Get-FleetCompanionPrepareCommentPrefix 按 $PSScriptRoot\..\..\windows 读，故照原相对位置摆。
+const RINGWALK_FILES = ['rollout/fleet/package-lifecycle.ps1', 'windows/CompanionTaskRegistrar.cs'];
+// 判定执行：一次 pwsh 判全部节点。readCandidateFile(rel) 给候选提交里 work/independent-ci-resident-v1/<rel> 的字节。超时沿用 execFile 默认。
+export function pwshRingwalkJudge({ readCandidateFile, pwsh = 'pwsh', tempDir = os.tmpdir(), execFileImpl = execFile } = {}) {
+  return async nodes => {
+    const dir = await fs.mkdtemp(path.join(tempDir, 'fleet-ringwalk-'));
+    try {
+      for (const rel of RINGWALK_FILES) {
+        const target = path.join(dir, ...rel.split('/'));
+        await fs.mkdir(path.dirname(target), { recursive: true });
+        await fs.writeFile(target, await readCandidateFile(rel));
+      }
+      const script = path.join(dir, 'ringwalk.ps1'), input = path.join(dir, 'facts.json');
+      await fs.writeFile(script, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(RINGWALK_JUDGE_PS, 'utf8')]));
+      await fs.writeFile(input, JSON.stringify(nodes.map(({ id, facts }) => ({ id, facts }))));
+      const stdout = await new Promise((resolve, reject) => execFileImpl(pwsh,
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, '-Lifecycle', path.join(dir, ...RINGWALK_FILES[0].split('/')), '-InputPath', input],
+        { windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (error, out) => (error ? reject(error) : resolve(out))));
+      return JSON.parse(String(stdout).replace(/^\uFEFF/, ''));
+    } finally { await fs.rm(dir, { recursive: true, force: true }).catch(() => {}); }
+  };
+}
+
+const RINGWALK_MISSING = 'FLEET_RINGWALK_FACTS_MISSING';
+const RINGWALK_JUDGE_FAILED = 'FLEET_RINGWALK_JUDGE_FAILED';
+// registry：名册快照（qualifyDelivery 的 last，带 nodes 与 previousSeal）；recipients：fleetDeliveryPreflight 放行的收件节点 {id, node}。
+// 每台节点一个去处：心跳不新鲜（名册行收到 facts 已超过 STALE_AFTER_MS，或常驻从没上报）→ unjudged，只能真跑，不挡其余节点；
+// 在岗却没有新鲜 facts（没有、不是最新一拍、契约不对、清单读不出）→ FLEET_RINGWALK_FACTS_MISSING；其余交 judge 一次判完。
+// 返回 PASS（无项）、RECORDED（有项但首次引入那一代只记录）或 REFUSED，problems 是全部节点的全部项。
+export async function fleetRingwalk({ registry, recipients, judge, now }) {
+  const rows = new Map((Array.isArray(registry?.nodes) ? registry.nodes : []).map(row => [row?.id, row]));
+  const problems = [], unjudged = [], toJudge = [];
+  for (const { id, node } of recipients) {
+    const row = rows.get(id);
+    const missing = detail => problems.push({ id, node, reason: RINGWALK_MISSING, detail });
+    const facts = row?.facts ?? null;
+    if (!facts) {
+      if (row?.residentSeen === false) unjudged.push({ id, node, detail: 'NO_HEARTBEAT' });
+      else missing('NO_FACTS');
+      continue;
+    }
+    const receivedAt = Date.parse(facts.receivedAt);
+    if (!Number.isFinite(receivedAt) || now - receivedAt > STALE_AFTER_MS) { unjudged.push({ id, node, detail: 'HEARTBEAT_STALE' }); continue; }
+    if (facts.currentHeartbeat !== true) { missing('NOT_IN_LATEST_HEARTBEAT'); continue; }
+    if (facts.value?.contract !== FLEET_FACTS_CONTRACT) { missing('CONTRACT'); continue; }
+    if (facts.value.inventory?.ok !== true) { missing(`INVENTORY_UNREADABLE:${facts.value.inventory?.code ?? 'null'}`); continue; }
+    toJudge.push({ id, node, facts: facts.value });
+  }
+  const verdicts = [];
+  if (toJudge.length) {
+    let answered = [];
+    try { answered = await judge(toJudge); } catch (error) { answered = toJudge.map(({ id }) => ({ id, failed: readFailureDetail(error) })); }
+    const byId = new Map((Array.isArray(answered) ? answered : []).map(verdict => [verdict?.id, verdict]));
+    for (const { id, node } of toJudge) {
+      const verdict = byId.get(id);
+      if (!verdict || verdict.failed || !Array.isArray(verdict.refusals)) {
+        problems.push({ id, node, reason: RINGWALK_JUDGE_FAILED, detail: verdict?.failed ?? 'NO_VERDICT' });
+        continue;
+      }
+      verdicts.push(verdict);
+      for (const { code, items } of verdict.refusals) {
+        const [reason, rest = ''] = String(code).split(/:(.*)/s);
+        if (Array.isArray(items) && items.length) for (const item of items) problems.push({ id, node, reason, detail: String(item) });
+        else problems.push({ id, node, reason, detail: rest });
+      }
+    }
+  }
+  const enforced = ringwalkEnforced(registry?.previousSeal);
+  const status = !problems.length ? 'PASS' : enforced ? 'REFUSED' : 'RECORDED';
+  return { status, enforced, problems, unjudged, verdicts };
 }
