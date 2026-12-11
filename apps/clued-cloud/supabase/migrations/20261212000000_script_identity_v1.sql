@@ -28,6 +28,14 @@
 --    raised as it is. The anchor is not extended: an OAuth connection keeps the life the Owner chose.
 --
 -- Anchored patches: each replaces one piece of text and fails unless the anchor occurs exactly once.
+--
+-- The first file's transaction consumes the release door before this body runs; with no live grant the
+-- door opens a pending migration.production request in that same transaction, suspending the deferred
+-- owner_notify_wake_v1 trigger events on owner_requests_v1. The ALTER TABLEs below are then refused
+-- with "cannot ALTER TABLE ... because it has pending trigger events", so fire any suspended events
+-- first — the same statement the release workflow applies around the body (task 860d31b8).
+
+set constraints all immediate;
 
 -- 1. Registry -----------------------------------------------------------------
 
