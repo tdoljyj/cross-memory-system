@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const REPO = 'tdoljyj/cross-memory-system';
 const MAIN = 'main';
@@ -37,6 +38,7 @@ const stamp = value => {
   return Date.parse(value);
 };
 const beijing = n => new Date(n + 8 * 3600_000).toISOString().replace(/(?:\.000)?Z$/, '+08:00');
+const clockTime = n => beijing(n).slice(11, 19);
 const pageRoute = route => route + (route.includes('?') ? '&' : '?') + 'per_page=100';
 const activityRoute = ref => '/activity?' + new URLSearchParams({ ref: 'refs/heads/' + ref });
 
@@ -68,25 +70,29 @@ function nextRoute(route, repo, headers) {
   return source.pathname + source.search;
 }
 
-// gh 每次都带 --include，按响应头判撞限。撞限抛 global、rateLimited，不重试、不吞（任务 6f90b7e2）。
-function rateLimited(label, reset) {
-  return Object.assign(new Error('GitHub API 撞限，停止读取：' + label),
-    { readFailure: true, global: true, rateLimited: true, ...(Number.isFinite(reset) ? { reset } : {}) });
+// gh 每次都带 --include，按响应头判撞限。撞限抛 global、rateLimited，由 collect 的 read 等到重置再读同一路由（任务 0f4789cf）。
+// 等多久按 GitHub 文档：有 retry-after 按它；剩余为 0 时到 x-ratelimit-reset；都没有属二级限流，交给调用方退避。
+function rateLimited(label, info) {
+  return Object.assign(new Error('GitHub API 撞限：' + label), { readFailure: true, global: true, rateLimited: true, ...info });
 }
-function limitReset(headers) {
+function limitInfo(headers) {
   const after = Number(headers.get('retry-after')), reset = Number(headers.get('x-ratelimit-reset'));
-  const candidates = [headers.has('retry-after') && Number.isFinite(after) ? Date.now() + after * 1000 : NaN,
-    headers.has('x-ratelimit-reset') && Number.isFinite(reset) ? reset * 1000 : NaN].filter(Number.isFinite);
-  return candidates.length ? Math.max(...candidates) : undefined;
+  return {
+    ...(headers.has('retry-after') && Number.isFinite(after) && after >= 0 ? { retryAfter: after } : {}),
+    ...(headers.get('x-ratelimit-remaining') === '0' && Number.isFinite(reset) ? { reset: reset * 1000 } : {}),
+  };
 }
 
 export function ghReader({ repo = REPO, spawn = spawnSync } = {}) {
   if (!REPO_NAME.test(repo)) fail('仓库名无效');
-  function exec(args, label) {
+  // 各额度桶最近一次响应头里的余量与重置时刻，只供进度行显示。
+  const latest = {};
+  function exec(args, label, bucket = 'core') {
     const r = spawn('gh', args, { encoding: 'utf8', shell: false, timeout: 60_000, maxBuffer: 32 * 1024 * 1024, windowsHide: true });
     // 不回显 gh stderr，避免把本机认证诊断带进报告。
     if (r.error) fail('gh ' + label + ' 未完成');
-    if (r.status === 75 || /GH_RATE_LIMITED/.test(r.stderr ?? '')) throw rateLimited(label);
+    const gate = /GH_RATE_LIMITED\b[^\n]*?:\s*([a-z_]+)/.exec(r.stderr ?? '');
+    if (r.status === 75 || /GH_RATE_LIMITED/.test(r.stderr ?? '')) throw rateLimited(label, { gate: true, resource: gate?.[1] ?? bucket });
     const payload = r.stdout ?? '';
     const boundary = /\r?\n\r?\n/.exec(payload);
     const status = Number(/^HTTP\/[\d.]+ (\d{3})\b/.exec(payload)?.[1]);
@@ -94,10 +100,15 @@ export function ghReader({ repo = REPO, spawn = spawnSync } = {}) {
     const lines = payload.slice(0, boundary.index).split(/\r?\n/);
     const headers = new Map(lines.slice(1).map(line => /^([^:]+):\s*(.*)$/.exec(line)).filter(Boolean)
       .map(([, name, value]) => [name.trim().toLowerCase(), value.trim()]));
+    const resource = headers.get('x-ratelimit-resource') || bucket;
+    const remaining = Number(headers.get('x-ratelimit-remaining')), reset = Number(headers.get('x-ratelimit-reset'));
+    if (headers.has('x-ratelimit-remaining') && Number.isFinite(remaining)) {
+      latest[resource] = { remaining, reset: headers.has('x-ratelimit-reset') && Number.isFinite(reset) ? reset * 1000 : null };
+    }
     let body;
     try { body = JSON.parse(payload.slice(boundary.index + boundary[0].length)); } catch { body = undefined; }
     if ((status === 403 || status === 429) && (headers.get('x-ratelimit-remaining') === '0' || headers.has('retry-after') ||
-        RATE_MESSAGE.test(body?.message ?? ''))) throw rateLimited(label, limitReset(headers));
+        RATE_MESSAGE.test(body?.message ?? ''))) throw rateLimited(label, { resource, ...limitInfo(headers) });
     if (body === undefined) fail('gh ' + label + ' 返回非 JSON');
     return { r, status, lines, headers, body };
   }
@@ -119,17 +130,27 @@ export function ghReader({ repo = REPO, spawn = spawnSync } = {}) {
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || typeof value !== 'string') fail('GraphQL 变量无效：' + name);
       args.push('-f', name + '=' + value);
     }
-    const { r, status, headers, body } = exec(args, 'GraphQL');
+    const { r, status, headers, body } = exec(args, 'GraphQL', 'graphql');
     const errors = Array.isArray(body?.errors) ? body.errors : [];
-    if (errors.some(e => e?.type === 'RATE_LIMITED')) throw rateLimited('GraphQL', limitReset(headers));
+    if (errors.some(e => e?.type === 'RATE_LIMITED')) throw rateLimited('GraphQL', { resource: 'graphql', ...limitInfo(headers) });
     if (r.status !== 0 || status !== 200 || errors.length || !body?.data) fail('gh GraphQL 失败（' + (errors.length ? errors.length + ' 个错误' : 'HTTP ' + status) + '）');
     return body.data;
+  }
+  // 本机 gh 入口拒绝（退出码 75）时不带重置时刻：读一次 rate_limit（GitHub 不计额度，入口直接放行）取该桶的重置时刻。
+  function limitReset(resource) {
+    const { r, status, body } = exec(['api', '--method', 'GET', '-H', 'Accept: application/vnd.github+json',
+      '-H', 'X-GitHub-Api-Version: 2022-11-28', '--include', 'rate_limit'], 'GET rate_limit');
+    const reset = Number(body?.resources?.[resource]?.reset);
+    if (r.status !== 0 || status !== 200 || !positive(reset)) fail('读不到额度重置时刻：' + resource);
+    return reset * 1000;
   }
   return {
     get: async route => read(route).body,
     getPage: async route => read(route, 'page'),
     getStatus: async route => read(route, 'protection'),
     graphql: async (query, variables) => graphql(query, variables),
+    rate: () => structuredClone(latest),
+    limitReset: async resource => limitReset(resource),
   };
 }
 
@@ -231,23 +252,47 @@ function haltSegments(statuses, end) {
   return segments.sort(activityOrder);
 }
 
-// 整轮报错也带 coverage（请求数、按段计数），撞限后据此续跑（任务 6f90b7e2）。
+// 整轮报错也带 coverage（请求数、按段计数），据此定位停在哪一段（任务 6f90b7e2）。
 const coverageOf = state => ({ requests: state.requests, routes: state.routes.size, stages: { ...state.stages }, cache_hits: state.cacheHits });
+const version = () => createHash('sha256').update(readFileSync(fileURLToPath(import.meta.url))).digest('hex').slice(0, 12);
+const realSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const HEARTBEAT_MS = 60_000;
+// progress(line)：进度行（main 接到 stderr）。每行带北京时间、段名、已发请求数、缓存命中数和最近一次响应头里的余量（任务 0f4789cf）。
 export async function collect(options = {}) {
-  const state = { requests: 0, routes: new Set(), stages: {}, stage: 'rules', cacheHits: 0 };
+  const state = { requests: 0, routes: new Set(), stages: {}, stage: 'rules', cacheHits: 0, limitHits: 0, emit: () => {} };
+  const now = options.now ?? Date.now, startedAt = now();
+  const elapsed = () => Math.round((now() - startedAt) / 1000) + ' 秒';
   try {
-    return await collectInner(options, state);
+    const result = await collectInner(options, state);
+    state.emit('结束 ok，用时 ' + elapsed());
+    return result;
   } catch (error) {
+    state.emit('结束 error，用时 ' + elapsed() + '：' + (error?.message ?? String(error)));
     if (error instanceof Error) error.coverage = coverageOf(state);
     throw error;
   }
 }
 
-async function collectInner({ repo = REPO, since, until, exclude = [], api = ghReader({ repo }), maxPages = 1000, maxRequests = 20_000,
-  retryDelayMs = 2000, cacheDir } = {}, state) {
+async function collectInner({ repo = REPO, since, until, exclude = [], api = ghReader({ repo }), retryDelayMs = 2000, cacheDir,
+  progress, now = Date.now, sleep = realSleep } = {}, state) {
+  const quota = () => {
+    const rate = api.rate?.() ?? {};
+    const parts = ['core', 'graphql'].filter(name => Number.isFinite(rate[name]?.remaining)).map(name => name + ' ' + rate[name].remaining +
+      (Number.isFinite(rate[name].reset) ? '（重置 ' + clockTime(rate[name].reset) + '）' : ''));
+    return parts.length ? '余量 ' + parts.join(' ') : '余量未知';
+  };
+  if (progress) {
+    state.emit = message => {
+      const at = now();
+      state.lastLine = at;
+      progress(beijing(at).slice(0, 19).replace('T', ' ') + ' [' + state.stage + '] 请求 ' + state.requests + ' 缓存 ' + state.cacheHits +
+        ' ' + quota() + '：' + message);
+    };
+  }
+  const shown = value => { try { return beijing(stamp(value)); } catch { return String(value); } };
+  if (progress) state.emit('开始 版本 ' + version() + ' 时段 ' + shown(since) + ' 至 ' + shown(until));
   const start = stamp(since), end = stamp(until);
-  if (start >= end || end > Date.now()) fail('窗口须已结束且 since 早于 until');
-  if (!positive(maxPages) || !positive(maxRequests)) fail('读取上限无效');
+  if (start >= end || end > now()) fail('窗口须已结束且 since 早于 until');
   if (!Array.isArray(exclude) || !exclude.every(positive)) fail('排除项须为 PR 编号');
   const exclusions = new Set(exclude);
   const inWindow = at => start <= at && at < end;
@@ -256,7 +301,25 @@ async function collectInner({ repo = REPO, since, until, exclude = [], api = ghR
   const commitLink = id => web + '/commit/' + id;
 
   const cache = new Map(), disk = cacheDir ? diskCache(cacheDir) : null;
-  const enter = stage => { state.stage = stage; };
+  const enter = stage => {
+    state.stage = stage;
+    state.emit('进入 ' + stage);
+  };
+  // 撞限：有 retry-after 按它等；有重置时刻等到重置后 1 秒；入口拒绝时读一次 rate_limit 取重置时刻；
+  // 都没有（二级限流）先等 60 秒，连续再撞按次翻倍（GitHub 文档的做法）。等待不占网络重试名额，主限额每小时重置。
+  async function pause(error) {
+    state.limitHits++;
+    const at = now();
+    let until = NaN;
+    if (Number.isFinite(error.retryAfter)) until = at + error.retryAfter * 1000;
+    else if (Number.isFinite(error.reset)) until = error.reset + 1000;
+    else if (error.gate && api.limitReset) {
+      try { until = await api.limitReset(error.resource ?? 'core') + 1000; } catch { /* 查不到按二级限流退避 */ }
+    }
+    if (!(until > at)) until = at + 60_000 * 2 ** (state.limitHits - 1);
+    state.emit('撞限（' + (error.resource ?? '未知') + '），等到 ' + clockTime(until) + '（北京）');
+    await sleep(until - at);
+  }
   async function read(route, method = 'get', call = () => api[method](route)) {
     const durable = disk ? durableRule(method, route) : null, key = repo + ' ' + method + ' ' + route;
     if (durable) {
@@ -267,21 +330,25 @@ async function collectInner({ repo = REPO, since, until, exclude = [], api = ghR
       }
     }
     let last;
-    for (let retry = 0; retry <= 3; retry++) {
-      // 预算耗尽是全局读取失败：带 global 标记，attempt 不吞，否则剩下样本会悄悄变成 read-unverified。
-      if (state.requests >= maxRequests) throw Object.assign(new Error('达到 API 读取上限，结果不完整'), { readFailure: true, global: true });
+    for (let retry = 0; retry <= 3;) {
+      if (now() - state.lastLine >= HEARTBEAT_MS) state.emit('心跳 ' + route);
       state.requests++;
       state.stages[state.stage] = (state.stages[state.stage] ?? 0) + 1;
       state.routes.add(route);
       try {
         const value = await call();
+        state.limitHits = 0;
         if (durable?.(value)) disk.save(key, value);
         return value;
       } catch (error) {
-        // 撞限不重试：再读只会继续消耗同一额度桶。
-        if (error?.rateLimited) throw error;
+        // 撞限：等到重置再读同一路由，不占重试名额。
+        if (error?.rateLimited) {
+          await pause(error);
+          continue;
+        }
         last = error;
-        if (retry < 3 && retryDelayMs > 0) await new Promise(resolve => setTimeout(resolve, retryDelayMs * (retry + 1)));
+        retry++;
+        if (retry <= 3 && retryDelayMs > 0) await sleep(retryDelayMs * retry);
       }
     }
     // 重试后仍失败：打读取失败标记，交给单样本段降级；TypeError 等代码缺陷不打标记，照样整轮报错。
@@ -306,7 +373,7 @@ async function collectInner({ repo = REPO, since, until, exclude = [], api = ghR
       const rows = [], visited = new Set(), ids = new Set();
       let stable = true;
       while (path !== null) {
-        if (visited.has(path) || visited.size >= maxPages) fail('API 分页循环或达到上限：' + route);
+        if (visited.has(path)) fail('API 分页循环：' + route);
         visited.add(path);
         const { body, next } = await read(path, 'getPage');
         if (next !== null && !nonempty(next)) fail('API 缺少分页证据：' + route);
@@ -316,7 +383,7 @@ async function collectInner({ repo = REPO, since, until, exclude = [], api = ghR
         const shift = newestFirst && Array.isArray(raw) ? appendShift(rows, raw, identities, ids) : 0;
         const page = Array.isArray(raw) ? raw.slice(Math.max(shift, 0)) : raw;
         if (limit && count >= limit) {
-          throw Object.assign(new Error('列表达到 ' + limit + ' 条上限，结果可能被截断：' + route), { readFailure: true, limitReached: true });
+          throw Object.assign(new Error('列表达到 ' + limit + ' 条上限，结果可能被截断：' + route), { readFailure: true });
         }
         if (!Array.isArray(raw) || raw.length > 100 || (next && !raw.length) ||
             identities.some(value => !positive(value) && !nonempty(value)) ||
@@ -477,7 +544,7 @@ async function collectInner({ repo = REPO, since, until, exclude = [], api = ghR
     return finding;
   }
   // 只包只关乎单个（或少数）样本的读取段：读取失败时给 targets 每个样本记 read-unverified，返回 null；
-  // 预算耗尽（global）与未打读取失败标记的代码缺陷原样重抛，整轮报错。
+  // 全局读取失败（global）与未打读取失败标记的代码缺陷原样重抛，整轮报错。
   async function attempt(targets, stage, route, fn) {
     try {
       return await fn();
@@ -489,12 +556,15 @@ async function collectInner({ repo = REPO, since, until, exclude = [], api = ghR
   }
 
   enter('landings');
-  for (const land of main.filter(r => inWindow(r.at))) {
+  const landings = main.filter(r => inWindow(r.at));
+  for (const [index, land] of landings.entries()) {
+    const landed = pr => state.emit('#' + pr.number + ' ' + (index + 1) + '/' + landings.length);
     if (land.activity_type === 'branch_creation' || land.activity_type === 'branch_deletion' || land.before === land.after) fail('main 变化缺少可核实的落地范围：#' + land.id);
     if (land.activity_type === 'pr_merge' || land.activity_type === 'merge_queue_merge') {
       await firstParents(land.after, id => id === land.before);
       const pr = await identify(land.after, p => p.merge_commit_sha === land.after);
       remember(pr, land, land.after);
+      landed(pr);
     } else {
       const chain = await firstParents(land.after, id => id === land.before, true);
       for (const c of chain) {
@@ -502,6 +572,7 @@ async function collectInner({ repo = REPO, since, until, exclude = [], api = ghR
         if (['behind', 'identical'].includes(await ancestry(c.parents[0].sha, head))) fail('落地链再次引入已经在 main 的 PR head：' + commitLink(c.sha));
         const pr = await identify(head, p => p.head?.sha === head);
         remember(pr, land, c.sha);
+        landed(pr);
       }
     }
   }
@@ -551,7 +622,7 @@ async function collectInner({ repo = REPO, since, until, exclude = [], api = ghR
 
   enter('samples');
   const branchCache = new Map(), allStatuses = new Map();
-  for (const sample of samples.values()) {
+  for (const [index, sample] of [...samples.values()].entries()) {
     const { pr, land } = sample;
     const ref = pr.head.ref;
     if (nonempty(ref) && pr.head.repo?.full_name === repo) {
@@ -602,6 +673,7 @@ async function collectInner({ repo = REPO, since, until, exclude = [], api = ghR
         }));
       allStatuses.set(head, rows ?? []);
     }
+    state.emit('#' + pr.number + ' ' + (index + 1) + '/' + samples.size);
   }
 
   const statuses = new Map();
@@ -780,7 +852,6 @@ async function collectInner({ repo = REPO, since, until, exclude = [], api = ghR
       const [owner, name] = repo.split('/');
       const seen = new Map(), cursors = new Set(), rows = [];
       for (let after = null; ;) {
-        if (cursors.size >= maxPages) fail('API 分页循环或达到上限：GraphQL deployments');
         const label = 'graphql:deployments' + (after === null ? '' : '?after=' + after);
         const data = await read(label, 'graphql', () => api.graphql(DEPLOYMENTS_QUERY,
           { owner, name, env: ENVIRONMENT, ...(after === null ? {} : { after }) }));
@@ -820,21 +891,24 @@ async function collectInner({ repo = REPO, since, until, exclude = [], api = ghR
       if (detail?.id !== d.databaseId) fail('部署详情与列表不一致：' + d.databaseId);
       return detail.ref;
     }
-    // 运行详情按创建时刻批量预取进 get 缓存；某段超过 1000 条就二分，二分不开或读不全的段照旧单取。
-    async function prefetchRuns(from, to) {
-      const iso = n => new Date(n).toISOString().replace(/\.\d{3}Z$/, 'Z');
-      const segments = [[Math.floor(from / 1000) * 1000, Math.ceil(to / 1000) * 1000]];
-      while (segments.length) {
-        const [a, b] = segments.pop();
-        const route = '/actions/runs?created=' + iso(a) + '..' + iso(b);
+    // 运行详情按工作流预取进 get 缓存（任务 0f4789cf 甲-C）：单取一个未缓存的持有作业运行得到 workflow_id，
+    // 从新到旧翻该工作流的运行（不带筛选，不受“带筛选最多 1000 条”限制），读到早于 from 的那页即停；
+    // 读不全的工作流不报错，其运行照旧单取。
+    async function prefetchRuns(held, from) {
+      const listed = new Set(), missing = h => positive(h.run) && !cache.has('/actions/runs/' + h.run);
+      for (let h = held.find(missing); h; h = held.find(missing)) {
+        const workflow = (await get('/actions/runs/' + h.run))?.workflow_id;
+        if (!positive(workflow) || listed.has(workflow)) continue;
+        listed.add(workflow);
+        const route = '/actions/workflows/' + workflow + '/runs';
         try {
-          for (const run of await list(route, { key: 'workflow_runs', limit: 1001 })) {
+          const runs = await list(route, { key: 'workflow_runs', newestFirst: run => run?.id,
+            stop: page => page.some(run => !(Date.parse(run?.created_at) >= from)) });
+          for (const run of runs) {
             if (positive(run?.id) && !cache.has('/actions/runs/' + run.id)) cache.set('/actions/runs/' + run.id, run);
           }
         } catch (error) {
           if (!error.readFailure || error.global) throw error;
-          const mid = Math.floor((a + b) / 2000) * 1000 + 1000;
-          if (error.limitReached && mid <= b) segments.push([mid, b], [a, mid - 1000]);
         }
       }
     }
@@ -857,7 +931,7 @@ async function collectInner({ repo = REPO, since, until, exclude = [], api = ghR
         const link = links.size === 1 ? jobLink([...links][0]) : null;
         held.push({ run: link ? Number(link[1]) : null, job: link ? Number(link[2]) : null, from: start, to: ends.length ? Math.min(...ends) : Infinity });
       }
-      if (held.some(h => positive(h.run) && !cache.has('/actions/runs/' + h.run))) await prefetchRuns(from - 3600_000, to);
+      await prefetchRuns(held, from - 3600_000);
       const jobs = [];
       for (const h of held) {
         const who = positive(h.run) && positive(h.job) ? await executorRun(h.run, h.job) : { event: null, attempt: null, manual: null, actor: null };
@@ -966,8 +1040,9 @@ async function collectInner({ repo = REPO, since, until, exclude = [], api = ghR
   };
 }
 
-// 撞限时 reason 为 rate-limited，resume_after 为额度重置的北京时间；用同一 --cache 目录再跑只补缺的读取。
-export async function main(argv, { api, write = line => process.stdout.write(line + '\n'), retryDelayMs } = {}) {
+// stdout 只出一行 JSON；进度写 stderr（log）。撞限等到重置接着读；进程被杀后用同一 --cache 目录再跑只补缺的读取。
+export async function main(argv, { api, write = line => process.stdout.write(line + '\n'), log = line => process.stderr.write(line + '\n'),
+  now, sleep, retryDelayMs } = {}) {
   try {
     const options = { exclude: [] };
     for (let i = 0; i < argv.length; i += 2) {
@@ -980,12 +1055,11 @@ export async function main(argv, { api, write = line => process.stdout.write(lin
     }
     // 注入 api（测试回放）时不落默认缓存目录，避免回放数据混进真实断点。
     if (!api && options.cacheDir === undefined) options.cacheDir = defaultCacheDir(options.repo);
-    write(JSON.stringify(await collect({ ...options, ...(api ? { api } : {}), ...(retryDelayMs === undefined ? {} : { retryDelayMs }) })));
+    write(JSON.stringify(await collect({ ...options, progress: log, ...(api ? { api } : {}), ...(now ? { now } : {}),
+      ...(sleep ? { sleep } : {}), ...(retryDelayMs === undefined ? {} : { retryDelayMs }) })));
     return 0;
   } catch (e) {
-    const limited = e?.rateLimited === true;
-    write(JSON.stringify({ schema_version: 2, status: 'error', reason: limited ? 'rate-limited' : e.reason, error: e.message,
-      ...(limited ? { resume_after: Number.isFinite(e.reset) ? beijing(e.reset) : null } : {}), coverage: e.coverage }));
+    write(JSON.stringify({ schema_version: 2, status: 'error', reason: e.reason, error: e.message, coverage: e.coverage }));
     return 1;
   }
 }

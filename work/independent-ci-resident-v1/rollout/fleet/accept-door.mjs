@@ -93,6 +93,31 @@ export async function openRunFailed({ runGh, repository, runId }) {
     run.status === 'completed' && ['failure', 'cancelled', 'timed_out', 'startup_failure'].includes(run.conclusion);
 }
 
+// The error-level annotations of the failed jobs of one run (task 53326f79; same source as ci-failures.sh: the run's jobs, then
+// each job's check-run annotations). An annotation that cannot be read is null: callers only carry it into their detail, and a
+// refusal or a pass never turns on it.
+export async function runFailureAnnotations({ runGh, repository, runId }) {
+  if (!REPO.test(repository ?? '') || !OPEN_RUN_ID.test(String(runId ?? ''))) return null;
+  try {
+    const jobs = await runGh(['api', `repos/${repository}/actions/runs/${runId}/jobs`, '--hostname', 'github.com']);
+    if (jobs?.status !== 0) return null;
+    const list = JSON.parse(jobs.stdout)?.jobs;
+    if (!Array.isArray(list)) return null;
+    const messages = [];
+    for (const job of list) {
+      if (!Number.isSafeInteger(job?.id) || !job.conclusion || job.conclusion === 'success') continue;
+      const notes = await runGh(['api', `repos/${repository}/check-runs/${job.id}/annotations`, '--hostname', 'github.com']);
+      if (notes?.status !== 0) continue;
+      const annotations = JSON.parse(notes.stdout);
+      if (!Array.isArray(annotations)) continue;
+      for (const note of annotations) {
+        if (note?.level === 'error' && typeof note?.message === 'string' && note.message.trim() !== '') messages.push(note.message.trim());
+      }
+    }
+    return messages.length ? messages.join('\n') : null;
+  } catch { return null; }
+}
+
 // The repository's public Supabase address and publishable key, read from PUBLIC_CONFIG_SOURCE the way scripts/ci/clued-work-admission.mjs
 // resolvePublicSupabaseConfig reads its default (not imported: this file ships in the package, scripts/ci does not). seal runs in a checkout.
 export function publicConfigOf({ root = CHECKOUT, readFile = readFileSync } = {}) {

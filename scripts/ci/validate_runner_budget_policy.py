@@ -410,7 +410,7 @@ LONG_TERM_HOSTED_JOBS = {
             "gitleaks": "d3c02db7e59fba3e98781735d9f0042eef2696a93928af42d0856e9f211a6f0b",
             "trivy": "8e467e8cc8bd499574916a8c92c2a3a20b0d03efb91da3d0592911abfa299938",
             "contract-placement": "0e6ddfe2a02e48dccc185a2780061c8d448b5b42046853b2a88ddaf8982527ee",
-            "affected-plan": "25dc6d44d9d6c65bafd011997904c277e7239e1e8c27d8970171d970acdbcee9",
+            "affected-plan": "ed8fa1ef0771fba3fae30cd20e85a342a79939053bb7fea29d1fc2a0bcca5c3c",
             "affected-part": "bbd7e9f3d5dde7c5db41ab1c1126abfce3b5719dfb1cc69263466b1ec7408f5d",
             "affected-part-windows": "e28aacea337990fd1731f22d6538996e36a7fa1f67a98e391ab9332ff8e03ea2",
             "affected-tests": "21932cf400d63baface6597350de44d2046e3b4dbfa6e4ea3fc5bfc1b3017902"

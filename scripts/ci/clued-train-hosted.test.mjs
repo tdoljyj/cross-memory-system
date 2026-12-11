@@ -1,0 +1,102 @@
+// 任务 889bc340（PLAN-cebb0699 方案 B）：hostedBeat 每一步之后把 {step, action, reason, batch, members} 追加写进 GITHUB_STEP_SUMMARY，
+// “拍成功但没组批”（#1620 空等 15 分钟）能从摘要直接读到原因。写失败只跳过，不改拍的结论；没设 GITHUB_STEP_SUMMARY 不写。
+// 修前：hostedBeat 不写摘要，第一条用例红；护栏两条修前修后都绿。
+// 补缺口（#1652 合入后首拍 48724145928：check-run 的 output 为空，步骤摘要只有网页能看，经 API 读不到）：拍末经 log 输出恰好一条
+// ::notice title=列车拍每步结论::，各步同一行 JSON 以 %0A 连接（工作流命令转义），check-run annotations 能读到。修前这两条红。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import * as hostedEntry from './clued-train-hosted.mjs';
+import { openHostedTransport } from './clued-train-hosted.mjs';
+import { REPO, REPOSITORY_ID, SOURCE, EXECUTOR, NOW, MEMBERS, boardingRun, world, trainJob, clock }
+  from '../../work/actions-hosted-migration/independent-ci-v1/test/train-world.mjs';
+
+// 有候选（队里一个成员）但上车门没过（gitleaks 红）：本拍不组批，停在 NO_FRONT。
+async function waitingBeat(env, log = () => {}) {
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  w.boarding.get(MEMBERS[0].headSha).runs = [boardingRun({ gitleaks: 'failure' })];
+  const rpc = async (name, input) => {
+    if (input.action === 'ci_flaky_pending') return { status: 'ok', pending: [] };
+    return w.server(input.command);
+  };
+  const transport = await openHostedTransport({ rpc, repository: REPO, repositoryId: REPOSITORY_ID, sourceManifestSha256: SOURCE });
+  return hostedEntry.hostedBeat({ transport, github: w.github, landing: w.landing, job: trainJob(SOURCE), layerOfPaths: () => 'code',
+    clock, executorAppId: EXECUTOR, actions: w.flakyActions, rpc, repository: REPO, log, env });
+}
+const tmp = () => fs.mkdtempSync(path.join(process.env.TEMP ?? os.tmpdir(), 'beat-summary-'));
+
+test('一拍 waiting（有候选没组批）：步骤摘要含该步的 step、action、reason、batch、members', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const file = path.join(tmp(), 'summary.md');
+  const result = await waitingBeat({ GITHUB_STEP_SUMMARY: file });
+  const text = fs.readFileSync(file, 'utf8');
+  assert.match(text, /"step":1/, text);
+  for (const key of ['action', 'reason', 'batch', 'members']) assert.match(text, new RegExp(`"${key}"`), text);
+  assert.match(text, new RegExp(JSON.stringify(result.stage10)), text);
+  assert.equal(text.trim().split('\n').length, result.steps.length, '一步一行');
+});
+
+test('摘要文件不可写（路径是目录）：拍的结论不变，不抛', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const dir = tmp();
+  const bad = await waitingBeat({ GITHUB_STEP_SUMMARY: dir });
+  const none = await waitingBeat({});
+  assert.deepEqual([bad.stage10, bad.stage8, bad.reason ?? null], [none.stage10, none.stage8, none.reason ?? null]);
+});
+
+test('没设 GITHUB_STEP_SUMMARY：不写任何文件', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const dir = tmp();
+  await waitingBeat({});
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+test('一拍 waiting：拍末经 log 输出恰好一条每步结论 notice，含该步 reason，与摘要同一行 JSON', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const file = path.join(tmp(), 'summary.md');
+  const lines = [];
+  const result = await waitingBeat({ GITHUB_STEP_SUMMARY: file }, line => lines.push(String(line)));
+  const prefix = '::notice title=列车拍每步结论::';
+  const notices = lines.filter(line => line.startsWith(prefix));
+  assert.equal(notices.length, 1, lines.join('\n'));
+  assert.equal(lines.filter(line => line.startsWith('::notice')).length, 1, '只有一条 notice');
+  const message = notices[0].slice(prefix.length);
+  for (const step of result.steps) {
+    assert.ok(message.includes(`"reason":${JSON.stringify(step.reason)}`), message);
+    assert.ok(message.includes(`"stage10":${JSON.stringify(step.stage10)}`), message);
+  }
+  // 没组批的原因在 facts.wouldDo（本场景 reason 为 null）：每步那一行带上它，摘要与 notice 同一行。
+  assert.ok(message.includes('"wouldDo":"NO_FRONT"'), message);
+  const summary = fs.readFileSync(file, 'utf8').trim().split('\n').map(line => line.replace(/^- /, ''));
+  assert.deepEqual(message.split('%0A').map(part => part.replaceAll('%25', '%')), summary, '与摘要同一行 JSON，一步一段');
+});
+
+test('notice 消息按工作流命令规则转义：% -> %25，回车 -> %0D，换行 -> %0A；没有步骤不输出', () => {
+  assert.equal(typeof hostedEntry.beatNotice, 'function');
+  assert.equal(hostedEntry.beatNotice([]), null);
+  const line = hostedEntry.beatNotice(['{"step":1,"reason":"100% 等"}', 'a\r\nb%0Ac']);
+  assert.equal(line, '::notice title=列车拍每步结论::{"step":1,"reason":"100%25 等"}%0Aa%0D%0Ab%250Ac');
+  assert.ok(!line.includes('\n') && !line.includes('\r'), '一条命令就是一行');
+});
+
+// 独审返修问题 1：runner 把注解消息截到 4096 字符（actions/runner _maxIssueMessageLength），截掉的是尾部即最后一步。
+// 转义前按未转义长度控在 4096 内：从最前面的步骤开始丢，用一行“前 N 步略（见步骤摘要）”代替，最后一步完整保留。
+test('notice 超 4096：从最前面的步骤丢，首段是“前 N 步略”，最后一步完整，反转义后不超过 4096', () => {
+  const held = Array.from({ length: 20 }, (_, i) => ({ pr: 1700 + i, headSha: String(i % 10).repeat(40),
+    hardDeadlineAt: '2026-12-11T12:00:00.000Z' }));
+  const lines = Array.from({ length: 8 }, (_, i) => JSON.stringify({ step: i + 1, action: ['work_pending'], reason: null,
+    wouldDo: 'NO_FRONT', batch: null, members: [], stage10: 'TRAIN_FRONT_BATCH_RUNNING', stage8: null, held }));
+  const prefix = '::notice title=列车拍每步结论::';
+  const line = hostedEntry.beatNotice(lines);
+  assert.ok(line.startsWith(prefix));
+  const decode = text => text.replace(/%(25|0D|0A)/g, (_, code) => ({ 25: '%', '0D': '\r', '0A': '\n' })[code]);
+  const escaped = line.slice(prefix.length);
+  assert.ok(decode(escaped).length <= 4096, String(decode(escaped).length));
+  const parts = escaped.split('%0A').map(decode);
+  assert.equal(parts.at(-1), lines.at(-1), '最后一步完整');
+  assert.match(parts[0], /^前 \d+ 步略（见步骤摘要）$/);
+  const skipped = Number(parts[0].match(/\d+/)[0]);
+  assert.deepEqual(parts.slice(1), lines.slice(skipped), '留下的各行与摘要逐行一致');
+});

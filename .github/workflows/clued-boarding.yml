@@ -383,13 +383,15 @@ jobs:
   affected-plan:
     # K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): the affected tests of a pull request's head. affected-plan (the
     # trusted base's own script) splits the changed files' tests into parts; each part runs its named files as targeted
-    # results and its whole-suite entries as suite runs; affected-tests is the one verdict. No job here takes a token, a
-    # secret, an environment or an id-token (read-only contents permission only), and every action keeps this file's
+    # results and its whole-suite entries as suite runs; affected-tests is the one verdict. The job takes no secret, no
+    # environment and no id-token; its token is read-only (contents, and actions to read the staging workflows' latest
+    # green run for the measured seconds each platform packs by, task cebb0699), and every action keeps this file's
     # pinned sha. This note lives inside the job: a comment between jobs belongs to the previous job's pinned bytes.
     name: affected-plan
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
+      actions: read
       contents: read
     outputs:
       linux: ${{ steps.plan.outputs.linux }}
@@ -415,12 +417,32 @@ jobs:
           path: trusted
       - name: Configure job temporary storage
         uses: ./trusted/.github/actions/ci-temporary-storage
+      - name: Measured shard seconds (linux)
+        id: seconds-linux
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CLUED_SHARD_WORKFLOW: clued-required-tests.yml
+        run: |
+          if [ -f trusted/scripts/ci/shard-seconds-latest.mjs ]; then node trusted/scripts/ci/shard-seconds-latest.mjs; else echo "shard_seconds=" >> "$GITHUB_OUTPUT"; fi
+      - name: Measured shard seconds (windows)
+        id: seconds-windows
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          CLUED_SHARD_WORKFLOW: clued-required-tests-windows.yml
+        run: |
+          if [ -f trusted/scripts/ci/shard-seconds-latest.mjs ]; then node trusted/scripts/ci/shard-seconds-latest.mjs; else echo "shard_seconds=" >> "$GITHUB_OUTPUT"; fi
       - name: Plan the affected tests
         id: plan
         shell: bash
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
+          SECONDS_LINUX: ${{ steps.seconds-linux.outputs.shard_seconds }}
+          SECONDS_WINDOWS: ${{ steps.seconds-windows.outputs.shard_seconds }}
         run: |
           set -euo pipefail
           for sha in "$BASE" "$HEAD"; do
@@ -435,8 +457,15 @@ jobs:
           # before it lands the trusted copy has none and walks its own fallback).
           root_args=()
           if grep -q -- "'--root'" trusted/scripts/ci/affected-plan.mjs; then root_args+=(--root candidate); fi
-          node trusted/scripts/ci/affected-plan.mjs --platform linux "${root_args[@]}" --files-from "$RUNNER_TEMP/files.txt" > "$RUNNER_TEMP/plan-linux.json"
-          node trusted/scripts/ci/affected-plan.mjs --platform win32 "${root_args[@]}" --files-from "$RUNNER_TEMP/files.txt" > "$RUNNER_TEMP/plan-windows.json"
+          # Each platform packs by the seconds its own staging workflow measured (task cebb0699); a trusted copy that does not
+          # take --seconds-json yet, or a measurement that was not fetched (empty), packs by the checked-in table as before.
+          linux_seconds_args=(); windows_seconds_args=()
+          if grep -q -- "'--seconds-json'" trusted/scripts/ci/affected-plan.mjs; then
+            if [ -n "$SECONDS_LINUX" ]; then printf '%s' "$SECONDS_LINUX" > "$RUNNER_TEMP/seconds-linux.json"; linux_seconds_args+=(--seconds-json "$RUNNER_TEMP/seconds-linux.json"); fi
+            if [ -n "$SECONDS_WINDOWS" ]; then printf '%s' "$SECONDS_WINDOWS" > "$RUNNER_TEMP/seconds-windows.json"; windows_seconds_args+=(--seconds-json "$RUNNER_TEMP/seconds-windows.json"); fi
+          fi
+          node trusted/scripts/ci/affected-plan.mjs --platform linux "${root_args[@]}" "${linux_seconds_args[@]}" --files-from "$RUNNER_TEMP/files.txt" > "$RUNNER_TEMP/plan-linux.json"
+          node trusted/scripts/ci/affected-plan.mjs --platform win32 "${root_args[@]}" "${windows_seconds_args[@]}" --files-from "$RUNNER_TEMP/files.txt" > "$RUNNER_TEMP/plan-windows.json"
           export PLAN_LINUX_JSON="$RUNNER_TEMP/plan-linux.json" PLAN_WINDOWS_JSON="$RUNNER_TEMP/plan-windows.json"
           node -e '
             const fs = require("node:fs");
