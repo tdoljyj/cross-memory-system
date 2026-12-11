@@ -494,6 +494,21 @@ jobs:
             const linux = emit("linux", process.env.PLAN_LINUX_JSON);
             const windows = emit("windows", process.env.PLAN_WINDOWS_JSON);
             const lines = ["### affected-plan", "", "mode (linux): " + linux.mode + "; mode (win32): " + windows.mode, ""];
+            // Group-level reasons (task d23c91c7): whole-suite groups first with every reason in a <details> block (never cut),
+            // then the targeted groups. A trusted copy that does not print plan.groups yet gets one line, file-level list kept.
+            // Dependency-edge reasons already carry the (动态加载) mark on a hop that was a dynamic load.
+            for (const [label, plan] of [["linux", linux], ["win32", windows]]) {
+              lines.push("#### " + label);
+              if (!Array.isArray(plan.groups)) { lines.push("可信副本未输出组级原因", ""); continue; }
+              for (const group of plan.groups.filter((entry) => entry.files === null)) {
+                const why = group.reasons || [];
+                lines.push("- 整跑组：" + group.suite + " — " + why.length + " 条原因", "", "<details><summary>" + group.suite + "</summary>", "");
+                for (const reason of why) lines.push("  - " + reason);
+                lines.push("", "</details>", "");
+              }
+              for (const group of plan.groups.filter((entry) => entry.files !== null)) lines.push("- 定向组：" + group.suite + " " + group.files + " 个文件");
+              lines.push("");
+            }
             for (const plan of [linux, windows]) for (const reason of plan.reasons || []) lines.push("- " + reason.file + ": " + reason.why);
             fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
           '
