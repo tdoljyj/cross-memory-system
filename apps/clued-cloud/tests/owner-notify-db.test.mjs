@@ -597,9 +597,11 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       assert.deepEqual(entry.notice, { what: `节点 ${NODE_NAME}：${POOL.text}`, expires_text: `节点报于北京时间 ${hhmm(POOL.at)}`,
         kind: POOL.kind, node: NODE_NAME });
       assert.equal(hhmm(POOL.at), '2026-12-10 09:02');
-      // 缺省、空数组都等于没有告警。
+      // 缺省、空数组都等于没有告警：节点最新一拍已不带这条，不推（任务 e1d617af）；下一拍又带上，照推同一行。
       await beatOk();
       await beatOk({ alerts: [] });
+      assert.deepEqual(await dueAlerts(), [], '最新一拍不带：不推');
+      await beatOk({ alerts: [POOL] });
       assert.deepEqual((await dueAlerts()).map((a) => a.request_id), [poolId]);
     });
 
@@ -795,8 +797,8 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       await sentAgo(remindId, `${windowHours + 1} hours`);
       await seenAgo(remindId, `${silenceMinutes + 1} minutes`);
       assert.deepEqual(await dueAlerts(), []);
-      // 最后一次报还在沉默线之内：算还在报。
-      await seenAgo(remindId, `${silenceMinutes - 1} minutes`);
+      // 节点最新一拍又带着它：算还在报（任务 e1d617af：还在报 = 节点最新一拍带着它）。
+      await beatOk({ alerts: [REMIND] });
       assert.deepEqual((await dueAlerts()).map((a) => a.request_id), [remindId]);
       await report([{ request_id: remindId, ok: [LAPTOP], gone: [], error: null }]);
       assert.deepEqual(await dueAlerts(), []);
@@ -813,6 +815,54 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       assert.deepEqual(alerts.map((a) => a.request_id), [remindId]);
       assert.equal(alerts[0].notice.what, `节点 ${NODE_NAME}：${now.text}`);
       await report([{ request_id: remindId, ok: [LAPTOP], gone: [], error: null }]);
+    });
+
+    // 20：节点最新一拍已不带的告警不推（任务 e1d617af；设计 D:/w/tmp/PLAN-e1d617af-retention-false-alarm-20261211.md
+    // 二.B、三“云端侧”）。现场：升级途中节点报了一条 retention 告警，一分钟后不再报，Worker 定时拍晚几分钟照样推出。
+    // “还在报”= 节点最新一拍带着它（心跳与告警行同一 v_now）；所有告警类通用，失联行另有判法；节点已失联时普通告警不推。
+    await t.test('20. 节点最新一拍已不带这条告警：首推、再推都不推；又带上就推；节点失联时普通告警不推', async () => {
+      const PASSING = [
+        { kind: 'retention', key: 'retention:generations:RETENTION_GENERATIONS_BOUNDARY_UNCONFIRMED',
+          text: '归档复查停住：升级边界确认不了', at: '2026-12-11T01:44:09.000Z' },
+        { kind: 'pool-alert', key: 'pool-alert:hard:20261211T014409000Z',
+          text: 'pool 超过硬线 5 GiB：现在 5.1 GiB', at: '2026-12-11T01:44:09.000Z' },
+      ];
+      const idOf = (a) => value(admin, `select id::text v from clued_private.owner_node_alerts_v1
+        where node_id=$1 and kind=$2 and key=$3`, [nodeId, a.kind, a.key]);
+      for (const alert of PASSING) {
+        // 一拍带着：首推。
+        await beatOk({ alerts: [alert] });
+        const id = await idOf(alert);
+        assert.deepEqual((await dueAlerts()).map((a) => a.request_id), [id], `${alert.kind} 带着：首推`);
+        // 下一拍不带了（升级走完、问题消了）：还没送达过也不推。
+        await beatOk({ alerts: [] });
+        assert.deepEqual(await dueAlerts(), [], `${alert.kind} 最新一拍不带：不首推`);
+        // 又带上：同一行照推。
+        await beatOk({ alerts: [alert] });
+        assert.deepEqual((await dueAlerts()).map((a) => a.request_id), [id], `${alert.kind} 又带上：推`);
+        // 节点最后一次心跳已过沉默线（失联由失联行告知）：这条普通告警不推。
+        await admin.query(`update clued_private.ci_node_liveness_v1 set last_heartbeat_at=clock_timestamp()-$2::interval,
+          heartbeat_previous_at=null,steady_since=null,halted_since=null where node_id=$1`, [nodeId, `${silenceMinutes + 1} minutes`]);
+        await admin.query(`update clued_private.owner_node_alerts_v1 set last_seen_at=l.last_heartbeat_at
+          from clued_private.ci_node_liveness_v1 l where l.node_id=$1 and owner_node_alerts_v1.id=$2`, [nodeId, id]);
+        const silent = await dueAlerts();
+        assert.ok(!silent.some((a) => a.request_id === id), `${alert.kind} 节点失联：不推 ${JSON.stringify(silent)}`);
+        await report(silent.map((a) => ({ request_id: a.request_id, ok: [LAPTOP], gone: [], error: null })));
+        // 节点回来、带着它：推，送达后收口。
+        await beatOk({ alerts: [alert] });
+        assert.deepEqual((await dueAlerts()).map((a) => a.request_id), [id], `${alert.kind} 回来带着：推`);
+        await report([{ request_id: id, ok: [LAPTOP], gone: [], error: null }]);
+        assert.deepEqual(await dueAlerts(), []);
+      }
+      // 再推一样：上次送达已满一个窗口，但最新一拍不带了，不再推。
+      const [retention] = PASSING;
+      const retentionId = await idOf(retention);
+      await sentAgo(retentionId, `${windowHours + 1} hours`);
+      await beatOk({ alerts: [] });
+      assert.deepEqual(await dueAlerts(), [], '再推：最新一拍不带，不推');
+      await beatOk({ alerts: [retention] });
+      assert.deepEqual((await dueAlerts()).map((a) => a.request_id), [retentionId], '再推：又带上就推');
+      await report([{ request_id: retentionId, ok: [LAPTOP], gone: [], error: null }]);
     });
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
