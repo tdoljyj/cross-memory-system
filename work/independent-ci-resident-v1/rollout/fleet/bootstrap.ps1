@@ -257,7 +257,7 @@ function Stop-StageWithCause([string]$code, [string]$cause) {
 }
 
 function Protect-FleetDebugText([string]$text) {
-  # Free-form error messages sometimes contain arguments, headers or opaque credentials.
+  # Free-form error messages can contain arguments, headers or opaque credentials.
   # Keep the type and location even when the message cannot be published.
   if ($text -match '(?im)-----BEGIN |\b(?:bearer|basic)\s+\S|(?:clued_bnd_|clued_hbt_|gh[pousr]_|github_pat_|sb_secret_|sbp_|AKIA|eyJ)[A-Za-z0-9_-]{8,}|\b[a-f0-9]{64}\b|https?://[^\s/]+@|https?://[^\s''"]+\?|\b(?:authorization|apikey|authHash|[A-Za-z0-9_-]*(?:token|password|secret|lease[ _-]?key|private[ _-]?key|app[ _-]?key))["'']?\s*[:=]|^\s*[A-Z_][A-Z0-9_]*=') {
     return '[redacted]'
@@ -479,7 +479,7 @@ function Get-FleetDebugStepRecord($entry) {
       (Protect-FleetDebugText $name) -cne $name -or $result -cnotin @('started','ok','failed')) { return }
   $code = Get-Key $entry 'code'
   if (-not $code) { $code = Get-Key $entry 'rejectCode' }
-  if ($code -isnot [string] -or $code -cnotmatch '\A[A-Z][A-Z0-9_]{1,90}(?::[A-Z][A-Z0-9_]{1,90})?\z' -or
+  if ($code -isnot [string] -or $code -cnotmatch '\A[A-Z][A-Z0-9_]{1,90}(?:[:;,][A-Z][A-Z0-9_]{1,90})*\z' -or
       (Protect-FleetDebugText $code) -cne $code) { $code = $null }
   [ordered]@{name=$name; result=$result; code=$code}
 }
@@ -510,7 +510,7 @@ function Get-FleetDebugChildFailure($run, [string]$step, [string[]]$outputLines 
   $reportedCode = Get-Key $last 'code'
   $code = if ($run.timedOut) { 'FLEET_DEBUG_STAGE_TIMEOUT' }
     elseif ($run.stderrCode) { ($run.stderrCode -split ':', 2)[0] }
-    elseif ($reportedCode -cmatch '\A[A-Z][A-Z0-9_]{1,90}(?::[A-Z][A-Z0-9_]{1,90})?\z' -and
+    elseif ($reportedCode -cmatch '\A[A-Z][A-Z0-9_]{1,90}(?:[:;,][A-Z][A-Z0-9_]{1,90})*\z' -and
         (Protect-FleetDebugText $reportedCode) -ceq $reportedCode) { $reportedCode }
     elseif ($steps.Count -and $steps[-1].result -ceq 'failed') { $steps[-1].code }
   if (-not $code) { $code = 'FLEET_DEBUG_STAGE_UNCONFIRMED' }
@@ -524,7 +524,7 @@ function Test-FleetDebugRoundVerdict($run) {
   if ($run.timedOut -or (Get-Key $last 'step') -cnotmatch '\A[A-Za-z][A-Za-z0-9_-]{0,79}\z') { return $false }
   if ((Get-Key $last 'status') -ceq 'FLEET_DEBUG_INSTALLED') { return $run.exit -eq 0 }
   (Get-Key $last 'status') -cin @('BOOTSTRAP_STAGE_FAILED','BOOTSTRAP_REFUSED','RESTART_THEN_RUN_THE_SAME_COMMAND') -and
-    (Get-Key $last 'code') -cmatch '\A[A-Z][A-Z0-9_]{1,90}(?::[A-Z][A-Z0-9_]{1,90})?\z'
+    (Get-Key $last 'code') -cmatch '\A[A-Z][A-Z0-9_]{1,90}(?:[:;,][A-Z][A-Z0-9_]{1,90})*\z'
 }
 
 function Invoke-FleetDebugRound([scriptblock]$Run = { Invoke-Bootstrap -DebugRound }, [scriptblock]$Cleanup, [switch]$StreamSteps) {
@@ -573,7 +573,7 @@ function Invoke-FleetDebugRound([scriptblock]$Run = { Invoke-Bootstrap -DebugRou
   if (-not (Get-Key $last 'step')) { $last['step'] = $script:FleetDebugStep }
   $code = Get-Key $last 'code'
   if ((Get-Key $last 'status') -ceq 'RESTART_THEN_RUN_THE_SAME_COMMAND') { $code = 'RESTART_THEN_RUN_THE_SAME_COMMAND' }
-  if ($code -cnotmatch '^[A-Z][A-Z0-9_]{1,90}(?::[A-Z][A-Z0-9_]{1,90})?$') { $code = 'FLEET_DEBUG_STAGE_UNCONFIRMED' }
+  if ($code -cnotmatch '^[A-Z][A-Z0-9_]{1,90}(?:[:;,][A-Z][A-Z0-9_]{1,90})*$') { $code = 'FLEET_DEBUG_STAGE_UNCONFIRMED' }
   $installed = $last['status'] -ceq 'FLEET_DEBUG_INSTALLED'
   $result = if ($installed) { $last } else {
     $last['code'] = $code
@@ -1179,10 +1179,10 @@ function Set-FleetChildEnvironment([Diagnostics.ProcessStartInfo]$startInfo, [ha
 function Get-StageChildCode([string]$text) {
   # Only a standalone error code, never a token found in warning text or the
   # PowerShell source excerpt. A suffix is data and needs a separate allowlist.
-  $match = [regex]::Match($text, '(?m)^(?:Error: |(?:[A-Za-z]:\\[^\r\n:]+\.[pP][sS]1|[A-Za-z][A-Za-z0-9-]{0,80})[ \t]+:[ \t]+)?(?<code>[A-Z][A-Z0-9]{0,88}_[A-Z0-9_]{1,89})(?::(?<detail>[^\r\n]*))?\r?$')
+  $match = [regex]::Match($text, '(?m)^(?:Error: |(?:[A-Za-z]:\\[^\r\n:]+\.[pP][sS]1|[A-Za-z][A-Za-z0-9-]{0,80})[ \t]+:[ \t]+)?(?<code>[A-Z][A-Z0-9]{0,88}_[A-Z0-9_]{1,89}(?:;[A-Z][A-Z0-9_]{1,90})*)(?::(?<detail>[^\r\n]*))?\r?$')
   if (-not $match.Success) { return }
   $code = $match.Groups['code'].Value
-  if ($code.Length -gt 91 -or (Protect-FleetDebugText $code) -cne $code) { return }
+  if ($code -cmatch '^[^;]{92}' -or (Protect-FleetDebugText $code) -cne $code) { return }
   $detail = $match.Groups['detail'].Value
   if ($detail -cin @('ciToken','appKey','upgradeToken','heartbeatToken')) { return ($code + ':' + $detail) }
   $names = @(switch -CaseSensitive ($code) {
@@ -1323,7 +1323,7 @@ function Add-ResultLine([string]$path, [string]$line) {
 }
 # ------------------------------------------------------------------ the install progress record (README 5.2; an aid, never throws)
 function Get-InstallProgressSddl { $AdminOnlySddl + '(A;OICI;0x1200a9;;;S-1-5-32-545)' }
-function Get-InstallProgressCode($c) { if ($c -is [string] -and ($c = $c.Split(':')[0]) -cmatch '^[A-Z][A-Z0-9_]{1,90}$') { $c } }
+function Get-InstallProgressCode($c) { if ($c -is [string] -and ($c = $c.Split(':')[0]) -cmatch '^[A-Z][A-Z0-9_]{1,90}(?:;[A-Z][A-Z0-9_]{1,90})*$') { $c } }
 function Read-InstallProgressJson($t) { try { (New-Object Web.Script.Serialization.JavaScriptSerializer).DeserializeObject($t) } catch { } }
 function Initialize-InstallProgressRoot([string]$root) {
   $s = New-Object Security.AccessControl.DirectorySecurity
@@ -2491,54 +2491,6 @@ function Assert-FleetStaleReinstallProbe($probe, $approval, [string]$expectedOpe
   $target
 }
 
-function Enter-FleetStaleReinstallIdle([string]$root, $approval) {
-  $id = [Guid]::NewGuid().ToString('D')
-  $nonce = [Guid]::NewGuid().ToString('D')
-  $responses = Join-Path $root 'broker\responses'
-  $requests = Join-Path $root 'broker\requests'
-  Assert-FleetLocalPath $responses
-  Assert-FleetLocalPath $requests
-  Assert-FleetDeliveryTrust $responses
-  $notice = Join-Path $responses 'reinstall-idle.json'
-  $challenge = Join-Path $responses ($id + '.idle')
-  $reply = Join-Path $requests ($id + '.idle')
-  $clock = [Diagnostics.Stopwatch]::StartNew()
-  $expiresAt = [DateTimeOffset]::UtcNow.AddSeconds(45).ToUnixTimeMilliseconds()
-  foreach ($path in @($notice,$challenge,$reply)) { Assert-FleetLocalPath $path }
-  $existing = Get-Key (Read-FleetRecoveryEvidence $notice -Optional) 'value'
-  if ((Get-Key $existing 'expiresAt') -gt [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) { throw 'FLEET_WAITING_FOR_IDLE' }
-  Write-FleetJournalJson $challenge @{requestId=$id; nonce=$nonce; expiresAt=$expiresAt; targetFingerprint=$approval.targetFingerprint}
-  Write-FleetJournalJson $notice @{requestId=$id; operationId=$approval.maintenanceOperationId; expiresAt=$expiresAt}
-  while ($clock.Elapsed.TotalSeconds -lt 45 -and [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() -lt $expiresAt) {
-    Assert-FleetLocalPath $reply
-    $ack = Read-FleetConnectionJson $reply
-    if ($ack) {
-      if ((Get-Key $ack 'requestId') -cne $id -or (Get-Key $ack 'nonce') -cne $nonce -or
-          (Get-Key $ack 'expiresAt') -ne $expiresAt -or (Get-Key $ack 'idle') -cne $true) { break }
-      $hold = [IO.File]::Open($challenge, 'Open', 'Read', 'None')
-      if ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() -lt $expiresAt) { return $hold }
-      $hold.Dispose()
-      break
-    }
-    Start-Sleep -Milliseconds 250
-  }
-  throw 'FLEET_WAITING_FOR_IDLE'
-}
-
-function Assert-FleetStaleReinstallSource([string]$root, $approval) {
-  $checks = [Collections.Generic.List[object]]::new()
-  Assert-FleetUpgradeQuiescent $root $checks
-  Stop-FleetDebugResumeChecks $checks
-  $inbox = Join-Path $root 'upgrade\inbox'
-  Assert-FleetLocalPath $inbox
-  if (@(Get-ChildItem -LiteralPath $inbox -Force -ErrorAction Stop).Count -or
-      (Get-FleetPathItem (Join-Path $root 'state\PAUSED.json'))) { throw 'FLEET_STALE_REINSTALL_UPGRADER_BUSY' }
-  $current = Read-FleetRecoveryEvidence (Join-Path $root 'upgrade\current.json')
-  $receipt = Read-FleetRecoveryEvidence (Join-Path $root 'install\install-receipt.json') 1MB
-  if ($current.sha256 -cne $approval.replacementCurrentSha256 -or $receipt.sha256 -cne $approval.replacementReceiptSha256 -or
-      (Get-Key $current.value 'opId') -cne $approval.replacementOperationId) { throw 'FLEET_STALE_REINSTALL_SOURCE_CHANGED' }
-}
-
 # A resume past cleanup finds nothing installed, or this package (as installed, whatever its upgrade count). Anything
 # else means the resume is stale: the caller takes it over as a whole reinstall instead of refusing.
 function Test-FleetStaleReinstallRetrySource([string]$root, $context) {
@@ -2564,24 +2516,6 @@ function Assert-FleetStaleReinstallUpgraderStopped {
         ([string]$process.CommandLine).IndexOf($prefix, [StringComparison]::OrdinalIgnoreCase) -ge 0)) {
       throw 'FLEET_STALE_REINSTALL_UPGRADER_BUSY'
     }
-  }
-}
-
-# The old resident's own view (state\status.json, written by its service account) names no batch. It is read for
-# that alone, not trusted as evidence, at the resident's own status size limit.
-function Assert-FleetStaleReinstallResidentIdle([string]$root) {
-  $file = Join-Path $root 'state\status.json'
-  Assert-FleetLocalPath $file
-  $item = Get-FleetPathItem $file
-  if ($null -eq $item -or $item.PSIsContainer -or $item.LinkType -or $item.Length -lt 1 -or $item.Length -gt 262144) {
-    throw 'FLEET_STALE_REINSTALL_RESIDENT_BUSY'
-  }
-  try {
-    $js = New-Object Web.Script.Serialization.JavaScriptSerializer -Property @{ MaxJsonLength = 262144 }
-    $status = $js.DeserializeObject([IO.File]::ReadAllText($item.FullName))
-  } catch { throw 'FLEET_STALE_REINSTALL_RESIDENT_BUSY' }
-  if ($status -isnot [Collections.IDictionary] -or -not $status.ContainsKey('current') -or $null -ne $status['current']) {
-    throw 'FLEET_STALE_REINSTALL_RESIDENT_BUSY'
   }
 }
 

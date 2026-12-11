@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, createPublicKey, diffieHellman, generateKeyPairSync, hkdfSync, randomBytes, randomUUID } from 'node:crypto';
 import { deliveryBound } from './delivery-preflight.mjs';
+import { runFailureAnnotations } from './accept-door.mjs';
 import { DISPATCH_READY_MS, dispatchReleaseRun, isDispatchKey, refusedNow, STATUS_POLL_MS, workflowUnavailable } from './gh-retry.mjs';
 
 const WORKFLOW = 'clued-cloud-production-release.yml';
@@ -103,7 +104,12 @@ export function deliveryWorkflowClient({ runGh, sleep, now = Date.now }) {
     for (;;) {
       const state = await run.status();
       if (state.status === 'completed') {
-        if (state.conclusion !== 'success') throw Object.assign(new Error('FLEET_DELIVERY_WORKFLOW_REFUSED'), { workflowCompleted: true });
+        if (state.conclusion !== 'success') {
+          // 53326f79：终态失败时带上失败 job 的 error 级注解；读不到只是没有，判定不变。
+          const annotation = await runFailureAnnotations({ runGh, repository, runId: dispatched.runId });
+          throw Object.assign(new Error('FLEET_DELIVERY_WORKFLOW_REFUSED'),
+            { workflowCompleted: true, ...(annotation ? { annotation } : {}) });
+        }
         const value = openPacket(await run.log(), privateKey, requestSha256);
         if (value.operation !== operation || !deliveryBound(value.candidate, candidate)) throw new Error('FLEET_DELIVERY_SUBJECT_CHANGED');
         return value.result;

@@ -19,33 +19,206 @@ import { md5 } from '../scripts/migration-ledger.mjs';
 import { pendingBreakingFindings, stripSql } from '../scripts/release-migration-compat.mjs';
 import { readbackSql, releaseRequirements } from '../../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs';
 
-test('舰队发布清单覆盖末项之后的舰队迁移和探针对象变更', () => {
-  const root = new URL('../../../', import.meta.url);
-  const plan = releaseRequirements('a'.repeat(40), file => readFileSync(new URL(file, root)));
+// Release-list coverage (task 0daac5e7): which unregistered migrations touch what the fleet release reads.
+const migrationFile = /^(\d{14})_(.+)\.sql$/;
+const sqlIdentifier = String.raw`(?:"[\w$]+"|[\w$]+)`;
+const sqlObject = String.raw`(${sqlIdentifier}(?:\s*\.\s*${sqlIdentifier})?)`;
+const ddlRule = new RegExp(String.raw`\b(?:create\s+(?:or\s+replace\s+)?(?:unlogged\s+)?|(?:alter|drop)\s+|(?:grant|revoke)\b[^;]*?\bon\s+)(?:function|procedure|table)\s+(?:if\s+(?:not\s+)?exists\s+)?(?:only\s+)?${sqlObject}`, 'g');
+// A patch names the object it rewrites as the first argument, a signature literal: pg_get_functiondef('x(', fleet_patch_v1('x(
+// and every pg_temp.<name>_patch('x(. The patches sit in DO blocks and dollar quotes, which stripSql omits.
+const patchRule = new RegExp(String.raw`\(\s*'${sqlObject}\s*\(`, 'gi');
+const withoutComments = sql => sql.replace(/--[^\r\n]*|\/\*[\s\S]*?\*\//g, ' ');
+// What a registered migration needs from an earlier one: the anchor text its patches replace, the objects it uses.
+const anchorRule = /(?:pg_temp\s*\.\s*\w+|\bfleet_patch_v1)\s*\(\s*'[^']*'\s*,\s*\$(\w*)\$([\s\S]*?)\$\1\$/gi;
+const createRule = /\bcreate\s+(?:or\s+replace\s+)?(?:unique\s+)?(?:unlogged\s+)?(?:table|function|procedure|view|type|index)\s+(?:if\s+not\s+exists\s+)?(\w+\.\w+)/gi;
+const probeRule = /\$probe\$([\s\S]*?)\$probe\$/g;
+const declaredFile = /^\d{14}_[a-z0-9_]+\.sql$/;
+
+// Every migration after the list's first entry that is not registered either touches nothing the release reads (rules name,
+// ddl, patch), is declared not required with a reason, or fails. A registered entry that needs it (rules anchor, object,
+// probe) fails it even when declared: only registering it helps. All findings are reported at once.
+function releaseCoverage({ plan, migrations, exempt }) {
   const registered = new Set(plan.map(row => row.file));
-  const latest = plan.at(-1).version;
+  const first = plan[0].version;
   const interfaces = readbackSql(plan).split("'interfaces', jsonb_build_object(")[1];
   const covered = new Set(Array.from(interfaces.matchAll(/\bto_reg(?:procedure|class)\('([\w.]+)(?:\([^']*\))?'\)/g),
     ([, name]) => name));
   const unqualified = new Set(Array.from(covered, name => name.split('.').at(-1)));
-  const identifier = String.raw`(?:"[\w$]+"|[\w$]+)`;
-  const object = String.raw`(${identifier}(?:\s*\.\s*${identifier})?)`;
-  const ddl = new RegExp(String.raw`\b(?:create\s+(?:or\s+replace\s+)?(?:unlogged\s+)?|(?:alter|drop)\s+|(?:grant|revoke)\b[^;]*?\bon\s+)(?:function|procedure|table)\s+(?:if\s+(?:not\s+)?exists\s+)?(?:only\s+)?${object}`, 'g');
-  // The migration patches also read function definitions inside DO blocks, which stripSql omits.
-  const patch = new RegExp(String.raw`\b(?:pg_get_functiondef|fleet_patch_v1)\s*\(\s*'${object}\s*\(`, 'gi');
-  const migrations = new URL('../supabase/migrations/', import.meta.url);
-  const missing = readdirSync(migrations).sort().filter(file => {
-    const match = /^(\d{14})_(.+)\.sql$/.exec(file);
-    if (!match || match[1] <= latest || registered.has(file)) return false;
-    if (match[2].includes('fleet_')) return true;
-    const sql = readFileSync(new URL(file, migrations), 'utf8');
-    const patchSql = sql.replace(/--[^\r\n]*|\/\*[\s\S]*?\*\//g, ' ');
-    return [...stripSql(sql).matchAll(ddl), ...patchSql.matchAll(patch)].some(([, name]) => {
-      const normalized = name.replace(/[\s"]/g, '').toLowerCase();
-      return normalized.includes('.') ? covered.has(normalized) : unqualified.has(normalized);
-    });
+  const coveredName = name => {
+    const normalized = name.replace(/[\s"]/g, '').toLowerCase();
+    return (normalized.includes('.') ? covered.has(normalized) : unqualified.has(normalized)) ? normalized : null;
+  };
+  const files = [...migrations.keys()].filter(file => migrationFile.test(file)).sort();
+  const versionOf = file => file.slice(0, 14);
+  const candidates = files.filter(file => versionOf(file) > first && !registered.has(file));
+  const text = file => migrations.get(file);
+  const created = file => new Set(Array.from(withoutComments(text(file)).matchAll(createRule), ([, name]) => name.toLowerCase())
+    .filter(name => !name.startsWith('pg_temp.')));
+  const uses = (sql, name) => new RegExp(String.raw`(?<![\w$.])${name.replace('.', String.raw`\s*\.\s*`)}(?![\w$])`, 'i').test(sql);
+
+  const findings = new Map(candidates.map(file => [file, { exemptable: new Map(), needed: new Map() }]));
+  const hit = (file, kind, rule, object) => findings.get(file)[kind].set(`${rule} ${object}`, { rule, object });
+
+  for (const file of candidates) {
+    const name = migrationFile.exec(file)[2];
+    if (name.includes('fleet_')) hit(file, 'exemptable', 'name', name);
+    for (const [rule, found] of [['ddl', stripSql(text(file)).matchAll(ddlRule)], ['patch', withoutComments(text(file)).matchAll(patchRule)]]) {
+      for (const [, object] of found) {
+        const normalized = coveredName(object);
+        if (normalized) hit(file, 'exemptable', rule, normalized);
+      }
+    }
+  }
+
+  const baseline = files.filter(file => versionOf(file) < first);
+  const baselineText = baseline.map(text).join('\n');
+  const baselineCreated = new Set(baseline.flatMap(file => [...created(file)]));
+  const ordered = [...plan].sort((a, b) => a.version.localeCompare(b.version));
+  ordered.forEach((row, index) => {
+    const sql = text(row.file);
+    const earlierRegistered = ordered.slice(0, index).map(entry => text(entry.file)).join('\n');
+    const registeredCreated = new Set(ordered.slice(0, index + 1).flatMap(entry => [...created(entry.file)]));
+    const earlier = candidates.filter(file => versionOf(file) < row.version);
+    for (const [, , anchor] of sql.matchAll(anchorRule)) {
+      if (!anchor || baselineText.includes(anchor) || earlierRegistered.includes(anchor)) continue;
+      for (const file of earlier) if (text(file).includes(anchor)) hit(file, 'needed', 'anchor', row.file);
+    }
+    const body = withoutComments(sql);
+    for (const file of earlier) {
+      for (const object of created(file)) {
+        if (!baselineCreated.has(object) && !registeredCreated.has(object) && uses(body, object)) hit(file, 'needed', 'object', object);
+      }
+    }
+    for (const [, probe] of readbackSql([row]).matchAll(probeRule)) {
+      const origin = files.find(file => text(file).includes(probe));
+      if (findings.has(origin)) hit(origin, 'needed', 'probe', row.probe);
+    }
   });
-  assert.deepEqual(missing, [], `舰队发布迁移未登记：${missing.join(', ')}`);
+
+  const invalid = [], declared = new Set();
+  if (!Array.isArray(exempt)) invalid.push('声明文件不是数组');
+  let previous = null;
+  for (const entry of Array.isArray(exempt) ? exempt : []) {
+    const file = entry?.file;
+    const problems = [];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry) || Object.keys(entry).sort().join() !== 'file,reason') problems.push('只能有 file、reason 两个键');
+    if (typeof file !== 'string' || !declaredFile.test(file)) problems.push('文件名不符');
+    else if (!migrations.has(file)) problems.push('迁移目录里没有这个文件');
+    else if (registered.has(file)) problems.push('已登记');
+    else if (versionOf(file) <= first) problems.push('不晚于首项');
+    if (typeof file === 'string' && declared.has(file)) problems.push('重复');
+    if (typeof file === 'string' && previous !== null && file <= previous && !declared.has(file)) problems.push('未按文件名升序');
+    if (typeof entry?.reason !== 'string' || !entry.reason.trim()) problems.push('理由为空');
+    if (typeof file === 'string') previous = file;
+    if (problems.length) invalid.push(`${typeof file === 'string' ? file : JSON.stringify(entry)}：${problems.join('、')}`);
+    else declared.add(file);
+  }
+
+  const missing = [], stale = [];
+  for (const [file, { exemptable, needed }] of findings) {
+    if (declared.has(file) && !exemptable.size) stale.push(file);
+    const hits = [...(declared.has(file) ? [] : exemptable.values()), ...needed.values()];
+    if (hits.length) missing.push({ file, hits });
+  }
+  return { missing, stale, invalid };
+}
+
+const repositoryRoot = new URL('../../../', import.meta.url);
+const realPlan = () => releaseRequirements('a'.repeat(40), file => readFileSync(new URL(file, repositoryRoot)));
+const migrationsDir = new URL('../supabase/migrations/', import.meta.url);
+const notRequiredPath = new URL('work/independent-ci-resident-v1/rollout/fleet/release-migrations-not-required.json', repositoryRoot);
+const coverageReport = ({ missing, stale, invalid }) => [
+  ...missing.map(({ file, hits }) => `未登记：${file}：${hits.map(({ rule, object }) => `${rule} ${object}`).join('；')}`),
+  ...stale.map(file => `声明过时：${file}`), ...invalid.map(text => `声明无效：${text}`)].join('\n');
+// A synthetic catalogue: the registered files as they are, plus the given files.
+const syntheticMigrations = (plan, extra = {}) => new Map([
+  ...plan.map(row => [row.file, readFileSync(new URL(row.file, migrationsDir), 'utf8')]), ...Object.entries(extra)]);
+const versionAfter = (version, step = 1) => String(BigInt(version) + BigInt(step));
+
+test('舰队发布清单覆盖首项之后的全部未登记迁移', () => {
+  const plan = realPlan();
+  const migrations = new Map(readdirSync(migrationsDir).filter(file => file.endsWith('.sql'))
+    .map(file => [file, readFileSync(new URL(file, migrationsDir), 'utf8')]));
+  const exempt = JSON.parse(readFileSync(notRequiredPath, 'utf8'));
+  const result = releaseCoverage({ plan, migrations, exempt });
+  assert.deepEqual(result, { missing: [], stale: [], invalid: [] }, coverageReport(result));
+});
+
+test('插在清单中间、改了探针对象或名带 fleet_ 的未登记迁移被判缺', () => {
+  const plan = realPlan();
+  const between = versionAfter(plan.at(-2).version);
+  const ddlFile = `${between}_zz_middle_ddl_v1.sql`;
+  const nameFile = `${versionAfter(between)}_zz_fleet_middle_v1.sql`;
+  assert.ok(versionAfter(between) < plan.at(-1).version);
+  const { missing } = releaseCoverage({ plan, migrations: syntheticMigrations(plan, {
+    [ddlFile]: 'alter table clued_private.fleet_node_facts_v1 add column x int;\n', [nameFile]: 'select 1;\n' }), exempt: [] });
+  assert.deepEqual(missing, [
+    { file: ddlFile, hits: [{ rule: 'ddl', object: 'clued_private.fleet_node_facts_v1' }] },
+    { file: nameFile, hits: [{ rule: 'name', object: 'zz_fleet_middle_v1' }] },
+  ]);
+});
+
+test('经 pg_temp 补丁助手改探针对象的未登记迁移被判缺', () => {
+  const plan = realPlan();
+  const file = `${versionAfter(plan.at(-1).version)}_zz_remind_v1.sql`;
+  const { missing } = releaseCoverage({ plan, migrations: syntheticMigrations(plan, {
+    [file]: "select pg_temp.remind_patch('clued_private.ci_node_heartbeat_v1(public.clued_agent_bindings,jsonb)', $a$x$a$, $r$y$r$);\n",
+  }), exempt: [] });
+  assert.deepEqual(missing, [{ file, hits: [{ rule: 'patch', object: 'clued_private.ci_node_heartbeat_v1' }] }]);
+});
+
+test('“不需要发布”声明豁免可豁免的命中；无效声明逐项报出，不再命中的声明为过时', () => {
+  const plan = realPlan();
+  const between = versionAfter(plan.at(-2).version);
+  const ddlFile = `${between}_zz_middle_ddl_v1.sql`;
+  const quietFile = `${versionAfter(between, 2)}_zz_quiet_v1.sql`;
+  const blankFile = `${versionAfter(between, 3)}_zz_blank_reason_v1.sql`;
+  const earlyFile = `${versionAfter(plan[0].version, -1)}_zz_early_v1.sql`;
+  const migrations = syntheticMigrations(plan, {
+    [ddlFile]: 'alter table clued_private.fleet_node_facts_v1 add column x int;\n', [quietFile]: 'select 1;\n',
+    [blankFile]: 'select 1;\n', [earlyFile]: 'select 1;\n' });
+  const declared = { file: ddlFile, reason: '合成：只加一列，发布侧不读' };
+  assert.deepEqual(releaseCoverage({ plan, migrations, exempt: [declared] }), { missing: [], stale: [], invalid: [] });
+  const quiet = { file: quietFile, reason: '合成：什么也不动' };
+  assert.deepEqual(releaseCoverage({ plan, migrations, exempt: [declared, quiet] }).stale, [quietFile]);
+  const { invalid } = releaseCoverage({ plan, migrations, exempt: [
+    { file: earlyFile, reason: '早于首项' },
+    declared,
+    { file: plan.at(-1).file, reason: '已登记' },
+    declared,
+    { file: blankFile, reason: '  ' },
+    quiet,
+  ] });
+  assert.deepEqual(invalid.map(text => text.split('：')[0]), [earlyFile, plan.at(-1).file, ddlFile, blankFile, quietFile]);
+  assert.match(invalid[0], /不晚于首项/);
+  assert.match(invalid[1], /已登记/);
+  assert.match(invalid[2], /重复/);
+  assert.match(invalid[3], /理由为空/);
+  assert.match(invalid[4], /未按文件名升序/);
+});
+
+test('已登记条目依赖的未登记迁移声明了也判缺（锚点、对象）', () => {
+  const plan = realPlan();
+  const between = versionAfter(plan.at(-2).version);
+  const dependency = `${between}_zz_dependency_v1.sql`;
+  const anchor = "'zz_dependency_anchor',v_zz,";
+  const migrations = syntheticMigrations(plan, {
+    [dependency]: `create function clued_private.zz_dep_v1() returns jsonb language sql as $f$ select jsonb_build_object(${anchor}'x',1) $f$;\n`,
+    [plan.at(-1).file]: `select pg_temp.zz_patch('clued_private.zz_other_v1()', $a$${anchor}$a$, $r$'zz',1,$r$);\nselect clued_private.zz_dep_v1();\n`,
+  });
+  const { missing } = releaseCoverage({ plan, migrations, exempt: [{ file: dependency, reason: '合成：声称发布侧不需要' }] });
+  assert.deepEqual(missing, [{ file: dependency, hits: [
+    { rule: 'anchor', object: plan.at(-1).file },
+    { rule: 'object', object: 'clued_private.zz_dep_v1' },
+  ] }]);
+});
+
+test('早于首项的迁移是清单的基线，不在扫描范围', () => {
+  const plan = realPlan();
+  const file = `${versionAfter(plan[0].version, -1)}_zz_baseline_fleet_v1.sql`;
+  const { missing } = releaseCoverage({ plan, migrations: syntheticMigrations(plan, {
+    [file]: 'alter table clued_private.fleet_node_facts_v1 add column x int;\n' }), exempt: [] });
+  assert.deepEqual(missing, []);
 });
 
 const column = (key, type = 'text') => ['column', key, { type, not_null: false, default: null, identity: null, generated: null }];
