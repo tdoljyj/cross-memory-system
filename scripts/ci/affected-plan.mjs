@@ -204,7 +204,7 @@ export function partWallSeconds(parts, { seconds, root = ROOT, env = { ...proces
 
 // 秒数表里用时超过 limit 的文件，按用时降序：[[文件, 秒数], …]。表里 "install <应用>"、命令键这类带空格的键不是文件，不算。
 export function longFiles(seconds, limit = LONG_FILE_SECONDS) {
-  return [...tableOf(seconds)].filter(([key, value]) => !/s/.test(key) && Number.isFinite(value) && value > limit).sort((a, b) => b[1] - a[1]);
+  return [...tableOf(seconds)].filter(([key, value]) => !/\s/.test(key) && Number.isFinite(value) && value > limit).sort((a, b) => b[1] - a[1]);
 }
 
 // 缺陷信号：每个超线文件一条 ::warning 写 stderr（runner 的 ScriptHandler 对 stdout、stderr 都解析 workflow command；stdout 留给计划 JSON），
@@ -214,8 +214,7 @@ function warnLongFiles(table) {
     for (const [file, value] of longFiles(table)) {
       console.error(`::warning title=长测试文件::${file} ${value}s 超过 ${LONG_FILE_SECONDS}s，请拆分`);
       try {
-        if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- 长测试文件：${file} ${value}s 超过 ${LONG_FILE_SECONDS}s，请拆分
-`);
+        if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- 长测试文件：${file} ${value}s 超过 ${LONG_FILE_SECONDS}s，请拆分\n`);
       } catch { /* 写不了 summary 只跳过 */ }
     }
   } catch { /* 辅助信号出错只跳过 */ }
