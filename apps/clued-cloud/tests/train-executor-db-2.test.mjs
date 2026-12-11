@@ -1,7 +1,7 @@
 // 拆自 train-executor-db.test.mjs（任务 09841669 PR-E）：用例原样搬来，共用夹具在 train-executor-db-fixtures.mjs。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { drill, probe, landReadyBatch } from './merge-train-rollout-db.test.mjs';
+import { drill, probe, landReadyBatch, batchOf } from './merge-train-rollout-db.test.mjs';
 import { limits, digest as sha256 } from './ci-scheduling-stage1-fixture.mjs';
 import { workerGatewayRpc } from './worker-gateway-caller-fixture.mjs';
 import { membersOf, hostedVerify, subject, claimed, setup, LIVE_REPOSITORY, LIVE_REPOSITORY_ID, production } from './train-executor-db-fixtures.mjs';
@@ -108,6 +108,62 @@ test('H7：成员准入在 batch_reserve 与 landing_prepare 时由服务端复�
   await assert.rejects(landReadyBatch(d, hx, acquired, staged));
   assert.equal(d.github.totals().mainUpdates, 0);
 });
+
+// C11（任务 8cc0bb57，PLAN-8cc0bb57-c11-20261212）：成员在 waiting_checks 期间被撤回准入时的服务端事实。
+// 现代码应当绿：固定“除豁免命令外一律 ci_work_lease_stale、batch_cleanup 放行、被撤回的成员出队列视图、其余成员可重新成团”，
+// 客户端据此在 waiting_checks 清批（scripts/ci/clued-train-hosted.test.mjs 的 C11）。
+test('H7b：waiting_checks 里一个成员被撤回准入：非豁免命令拒 ci_work_lease_stale，batch_cleanup 放行，被撤回的出队列、另一个可重新成团', async t => {
+  const { d } = await setup(t);
+  const hx = await d.hostedExecutor();
+  // 各自独立认领（夹具主认领是共享的：两个成员共用一条认领只会有一个原生条目）。
+  const gone = await claimed(d, 1787), kept = await claimed(d, 1788);
+  const staged = await d.stage(hx, [gone, kept]);
+  assert.equal(staged.state, 'waiting_checks', JSON.stringify(staged));
+  assert.deepEqual(staged.members.map(member => member.pr), [1787, 1788]);
+  const revoked = await d.admin.query(`update clued_private.work_claim_head_authorizations_v1 set revoked_at=clock_timestamp()
+    where claim_id=$1 and head_sha=$2`, [gone.claim_id, gone.head_sha]);
+  assert.equal(revoked.rowCount, 1);
+  // 服务端事实一（观测值）：撤回之后没人持租约时，待办仍把这批列作 batch_acquire（成员数 2，不因撤回少算），
+  // 队列视图已不含被撤回的成员；此时另组一批被拒 ci_head_lease_held（未完成批占着）。
+  const idle = await d.command(hx, 'work_pending');
+  assert.deepEqual(idle.work.map(item => [item.action, item.state, item.batchId, item.member_count]),
+    [['batch_acquire', 'waiting_checks', staged.batchId, 2]], JSON.stringify(idle.work));
+  assert.deepEqual(idle.queue.map(entry => [entry.pr, entry.headSha]), [[1788, kept.head_sha]], JSON.stringify(idle.queue));
+  const reserveIdle = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(kept) });
+  assert.deepEqual([reserveIdle.status, reserveIdle.error_code], ['rejected', 'ci_head_lease_held'], JSON.stringify(reserveIdle));
+  // 豁免命令仍通：批租约照拿。
+  const acquired = await d.command(hx, 'batch_acquire', { batchId: staged.batchId });
+  assert.ok(acquired.status !== 'rejected' && acquired.generation > staged.generation, JSON.stringify(acquired));
+  // 非豁免命令一律拒：落地准备、必需运行登记。
+  const prepare = await d.command(hx, 'landing_prepare', { ...batchOf(acquired), generationRefOid: staged.generationRefOid,
+    successorRefOid: d.sha('c11 landed'), evidence_digest: d.digest('c11 evidence'), requiredRunsSha256: d.digest('c11 runs') });
+  assert.deepEqual([prepare.status, prepare.error_code], ['rejected', 'ci_work_lease_stale'], JSON.stringify(prepare));
+  const register = await d.command(hx, 'required_run_register', { ...batchOf(acquired), run: staged.runs[0] });
+  assert.deepEqual([register.status, register.error_code], ['rejected', 'ci_work_lease_stale'], JSON.stringify(register));
+  // 拒绝之后批视图照读（batch_read 先于成员核对）。
+  const read = await d.command(hx, 'batch_read', { batchId: staged.batchId });
+  assert.deepEqual([read.batchId, read.state], [staged.batchId, 'waiting_checks'], JSON.stringify(read));
+  // 服务端事实二（观测值）：持租约期间待办不再列这批（work 为空），队列仍只有未撤回的成员。
+  const during = await d.command(hx, 'work_pending');
+  assert.deepEqual(during.work, [], JSON.stringify(during.work));
+  assert.deepEqual(during.queue.map(entry => [entry.pr, entry.headSha]), [[1788, kept.head_sha]], JSON.stringify(during.queue));
+  // 服务端事实三（观测值）：成员核对对被撤回的成员答 REJECTED；批未清之前另组一批仍被拒 ci_head_lease_held。
+  const verdict = await hostedVerify(d, gone);
+  assert.equal(verdict.verdict, 'REJECTED', JSON.stringify(verdict));
+  const reserveDuring = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(kept) });
+  assert.deepEqual([reserveDuring.status, reserveDuring.error_code], ['rejected', 'ci_head_lease_held'], JSON.stringify(reserveDuring));
+  // 批清理放行（有效期为空时只要原因在白名单内），批作废，成员各回队列。
+  const cleaned = await d.command(hx, 'batch_cleanup', { ...batchOf(acquired), reason: 'PR_NOT_OPEN_OR_CHANGED', observedBaseSha: d.sha('base') });
+  assert.equal(cleaned.state, 'invalidated', JSON.stringify(cleaned));
+  const pending = await d.command(hx, 'work_pending');
+  assert.equal(pending.status, 'ok', JSON.stringify(pending));
+  assert.deepEqual(pending.queue.map(entry => [entry.pr, entry.headSha]), [[1788, kept.head_sha]], JSON.stringify(pending.queue));
+  const again = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(kept) });
+  assert.equal(again.state, 'forming', JSON.stringify(again));
+  assert.deepEqual(again.members.map(member => member.pr), [1788]);
+  assert.equal(d.github.totals().mainUpdates, 0);
+});
+
 
 test('T1：池策略写入 merge_train_v2 后再做一次池 apply，路由键仍在', async t => {
   const d = await drill(t);

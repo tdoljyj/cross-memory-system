@@ -240,6 +240,12 @@ function Get-StageFailure([string]$stage, $exception) {
         @{ pid = $_.pid; parent = $_.parent; started = $_.started; reason = $_.reason; ended = $_.end
           image = Protect-FleetDebugText $_.image; command = Protect-FleetDebugText $_.command } }) }
   }
+  if ($exception.Data.Contains('FleetWritersRestoreFailed')) {
+    $detail = if ($failure.Contains('detail') -and $failure.detail -is [hashtable]) { $failure.detail } else { @{} }
+    $detail.restoreFailed = @($exception.Data['FleetWritersRestoreFailed'])
+    if ($exception.Data.Contains('FleetWritersStopFailure')) { $detail.stopFailure = [string]$exception.Data['FleetWritersStopFailure'] }
+    $failure.detail = $detail
+  }
   if ($exception.Data.Contains('FleetWslCleanupRows')) {
     $failure.detail = @{ rows = @($exception.Data['FleetWslCleanupRows'] | Select-Object -First 30 | ForEach-Object {
       @{ owner = $_.owner; name = $_.name; kind = $_.kind; exitCode = $_.exitCode; code = $_.code; path = Protect-FleetDebugText ([string]$_.path) } }) }

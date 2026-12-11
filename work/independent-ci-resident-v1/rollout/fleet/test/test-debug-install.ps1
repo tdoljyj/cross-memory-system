@@ -3762,4 +3762,117 @@ try {
     $reported[0].actual -ceq ('5' * 64) -and $reported[0].expected -ceq $requestSha) 'INDEPENDENT_PAUSE_REFUSAL_HID_A_DIGEST'
 }
 Assert-Test ($script:resumeCalls -eq 1 -and [IO.File]::Exists($pauseFile)) 'INDEPENDENT_PAUSE_REMOVED'
+# 11c4f590 PR-2: the cleanup judges before it stops anything, and a failed re-judgement after the stop puts back what the
+# stop changed. The processes, services, tasks and the delivery claim are a fixture world; Assert's own inputs (the process
+# listing) are what fails, so nothing here names a function the repair adds.
+# P1: a process the cleanup can never end (its own chain, under the resident root) is found before the stop: no service
+#     stopped or disabled, no task disabled, no process ended; the claim is left as it was (no RETRY_PREFLIGHT: a claim whose
+#     operation is spent is not taken again by the preflight, recovery is the services being up).
+# P2: a process the cleanup would end but that survives the ending is found after the stop: the services run again with the
+#     start type they had (delayed ones delayed, the upgrader before the resident), the tasks that were enabled are enabled
+#     again, the one that was disabled stays so, and the claim is left as it was. The failure still carries the original code.
+# P3: the put-back itself fails (sc.exe config exits non-zero for one service, Start-Service throws for another): the failure
+#     is its own code with the list of what was not put back, Get-StageFailure carries the list, and the claim is not a retry.
+& {
+  $failures = [Collections.Generic.List[string]]::new()
+  $keptWait = $script:FleetWriterWaitSeconds
+  # The file is loaded again into this scope: the cleanup under test is the product's, not an earlier stub of the run.
+  . (Join-Path $PSScriptRoot '..\package-lifecycle.ps1')
+  $FleetResources.ciRoot = Join-Path $Work 'rollback-ci'
+  $FleetResources.controlRoot = Join-Path $Work 'rollback-control'
+  $script:FleetWriterWaitSeconds = 0
+  $FleetDeliveryRoot = Join-Path $Work 'rollback-delivery'
+  . (Get-FleetEntryFunctions (Join-Path $PSScriptRoot '..\..\..\windows\fleet-reinstall-interactive.ps1'))
+  $FleetDeliveryRoot = Join-Path $Work 'rollback-delivery'
+  [void][IO.Directory]::CreateDirectory((Join-Path $FleetDeliveryRoot 'claims'))
+  $operation = 'a1000000-0000-4000-8000-0000000000b2'
+  $residentImage = (Join-Path $FleetResources.ciRoot 'resident') + '\bin\node.exe'
+  $world = @{ log = [Collections.Generic.List[string]]::new(); services = [ordered]@{}; tasks = [ordered]@{}; processes = @(); scFails = ''; startFails = '' }
+  function Reset-RollbackWorld($processes) {
+    $world.log.Clear()
+    $world.services.Clear(); $world.tasks.Clear()
+    foreach ($row in @(@('CluedCIResident', 'Auto', $true), @('CluedCISwapBroker', 'Auto', $false), @('CluedCIUpgrader', 'Auto', $true))) {
+      $world.services[$row[0]] = [pscustomobject]@{ Name = $row[0]; State = 'Running'; ProcessId = 4242; StartMode = $row[1]; DelayedAutoStart = $row[2]
+        PathName = ('"' + $residentImage + '"') }
+    }
+    foreach ($row in @(@('CluedCIResidentNotifier', 'Ready'), @('CluedCIFleetReinstall', 'Ready'), @('CluedCIResidentCompanion', 'Disabled'))) {
+      $world.tasks[$row[0]] = [pscustomobject]@{ TaskName = $row[0]; TaskPath = '\Clued\'; State = $row[1] }
+    }
+    $world.processes = @($processes)
+    $claim = Join-Path $FleetDeliveryRoot ('claims\' + $operation + '.json')
+    [IO.File]::Delete($claim)
+    Write-FleetReinstallClaim $operation 'PREFLIGHT' '' -Create
+  }
+  function Get-CimInstance($ClassName, $ErrorAction) {
+    if ($ClassName -ceq 'Win32_Service') { @($world.services.Values) } else { @($world.processes) }
+  }
+  function Get-ScheduledTask($ErrorAction) { @($world.tasks.Values) }
+  function Get-FleetProcessImage([int]$Id) { $null }
+  function Assert-FleetServiceOwnership($service) { }
+  function Invoke-FleetCleanupPreflight($context) { @{ wsl = @() } }
+  function Disable-ScheduledTask($InputObject, $ErrorAction) { $world.log.Add('task-disable:' + $InputObject.TaskName); $world.tasks[$InputObject.TaskName].State = 'Disabled' }
+  function Enable-ScheduledTask($InputObject, $ErrorAction) { $world.log.Add('task-enable:' + $InputObject.TaskName); $world.tasks[$InputObject.TaskName].State = 'Ready' }
+  function Stop-ScheduledTask($InputObject, $ErrorAction) { $world.log.Add('task-stop:' + $InputObject.TaskName) }
+  function Set-Service($Name, $StartupType, $ErrorAction) { $world.log.Add('set-start:' + $Name + ':' + $StartupType); $world.services[$Name].StartMode = [string]$StartupType; $world.services[$Name].DelayedAutoStart = $false }
+  function Stop-Service($Name, $ErrorAction) { $world.log.Add('stop:' + $Name); $world.services[$Name].State = 'Stopped'; $world.services[$Name].ProcessId = 0 }
+  function Start-Service($Name, $ErrorAction) { $world.log.Add('start:' + $Name); if ($Name -ceq $world.startFails) { throw 'injected start failure' }; $world.services[$Name].State = 'Running'; $world.services[$Name].ProcessId = 4243 }
+  function Stop-Process($Id, [switch]$Force, $ErrorAction) { $world.log.Add('kill:' + $Id) }
+  function Invoke-NativeChild([string]$exe, [string[]]$arguments, [int]$seconds) {
+    # sc.exe config <name> start= <auto|delayed-auto|demand|disabled>
+    $world.log.Add('sc:' + ($arguments -join ' '))
+    if ($arguments[0] -ceq 'config' -and $arguments[1] -ceq $world.scFails) { return [ordered]@{ exit = 1060; stdout = ''; stderr = ''; timedOut = $false } }
+    if ($arguments[0] -ceq 'config') {
+      $service = $world.services[$arguments[1]]
+      $service.DelayedAutoStart = $arguments[3] -ceq 'delayed-auto'
+      $service.StartMode = switch ($arguments[3]) { 'delayed-auto' { 'Auto' } 'auto' { 'Auto' } 'demand' { 'Manual' } 'disabled' { 'Disabled' } default { 'Unknown' } }
+    }
+    [ordered]@{ exit = 0; stdout = ''; stderr = ''; timedOut = $false }
+  }
+  function Read-RollbackClaim { $f = Join-Path $FleetDeliveryRoot ('claims\' + $operation + '.json'); New-Object Web.Script.Serialization.JavaScriptSerializer | ForEach-Object { $_.DeserializeObject([IO.File]::ReadAllText($f)) } }
+  function Get-RollbackRefusal {
+    try { Invoke-FleetCleanup @{ reinstallOperation = $operation }; 'ACCEPTED' } catch { $_.Exception.Message }
+  }
+  $mutating = '^(stop|set-start|sc|task-disable|task-stop|kill):'
+  try {
+    # P1: the cleanup's own chain lives under the resident root: it can never be ended, so nothing is stopped.
+    Reset-RollbackWorld @(@{ ProcessId = [int]$PID; ParentProcessId = 0; CommandLine = ''; CreationDate = $null; ExecutablePath = $residentImage })
+    $code = Get-RollbackRefusal
+    $claim = Read-RollbackClaim
+    if ($code -cne 'FLEET_WINDOWS_PRODUCT_PROCESS_STILL_PRESENT') { $failures.Add('P1_CODE ' + $code) }
+    $touched = @($world.log | Where-Object { $_ -cmatch $mutating })
+    if ($touched.Count) { $failures.Add('P1_STOPPED_BEFORE_JUDGING ' + ($touched -join ',')) }
+    if ($claim.phase -cne 'PREFLIGHT' -or $claim.retryAt) { $failures.Add('P1_CLAIM phase=' + $claim.phase + ' retryAt=' + $claim.retryAt + ' code=' + $claim.code) }
+    # P2: a process under the resident root that the cleanup may end (so the judgement before the stop lets it through) and
+    # that survives the ending.
+    Reset-RollbackWorld @(@{ ProcessId = 5000; ParentProcessId = 0; CommandLine = ''; CreationDate = $null; ExecutablePath = $residentImage })
+    $code = Get-RollbackRefusal
+    $claim = Read-RollbackClaim
+    if ($code -cne 'FLEET_WINDOWS_PRODUCT_PROCESS_STILL_PRESENT') { $failures.Add('P2_CODE ' + $code) }
+    if (@($world.log | Where-Object { $_ -cmatch '^stop:' }).Count -ne 3) { $failures.Add('P2_NEVER_STOPPED ' + ($world.log -join ',')) }
+    $modes = @($world.services.Values | ForEach-Object { $_.Name + '=' + $_.State + '/' + $_.StartMode + '/' + $_.DelayedAutoStart }) -join ','
+    if ($modes -cne 'CluedCIResident=Running/Auto/True,CluedCISwapBroker=Running/Auto/False,CluedCIUpgrader=Running/Auto/True') { $failures.Add('P2_SERVICES ' + $modes) }
+    $starts = @($world.log | Where-Object { $_ -cmatch '^start:' }) -join ','
+    if ($starts -cne 'start:CluedCIUpgrader,start:CluedCIResident,start:CluedCISwapBroker') { $failures.Add('P2_START_ORDER ' + $starts) }
+    $tasks = @($world.tasks.Values | ForEach-Object { $_.TaskName + '=' + $_.State }) -join ','
+    if ($tasks -cne 'CluedCIResidentNotifier=Ready,CluedCIFleetReinstall=Ready,CluedCIResidentCompanion=Disabled') { $failures.Add('P2_TASKS ' + $tasks) }
+    if ($claim.phase -cne 'PREFLIGHT' -or $claim.retryAt) { $failures.Add('P2_CLAIM phase=' + $claim.phase + ' retryAt=' + $claim.retryAt + ' code=' + $claim.code) }
+    # P3: the same survivor, but sc.exe will not put the Broker's start type back and the resident will not start.
+    Reset-RollbackWorld @(@{ ProcessId = 5000; ParentProcessId = 0; CommandLine = ''; CreationDate = $null; ExecutablePath = $residentImage })
+    $world.scFails = 'CluedCISwapBroker'; $world.startFails = 'CluedCIResident'
+    $caught = $null
+    try { Invoke-FleetCleanup @{ reinstallOperation = $operation } } catch { $caught = $_.Exception }
+    $claim = Read-RollbackClaim
+    $world.scFails = ''; $world.startFails = ''
+    if ($null -eq $caught) { $failures.Add('P3_ACCEPTED') }
+    else {
+      $verdict = Get-StageFailure 'cleanup' $caught
+      if ($verdict.code -cne 'FLEET_WRITERS_ROLLBACK_INCOMPLETE') { $failures.Add('P3_CODE ' + $verdict.code) }
+      $listed = if ($verdict.Contains('detail') -and $verdict.detail.ContainsKey('restoreFailed')) { (@($verdict.detail.restoreFailed) | Sort-Object) -join ',' } else { 'NO_LIST' }
+      if ($listed -cne 'CluedCIResident,CluedCISwapBroker') { $failures.Add('P3_LIST ' + $listed) }
+    }
+    if ($claim.phase -cne 'PREFLIGHT' -or $claim.retryAt) { $failures.Add('P3_CLAIM phase=' + $claim.phase + ' retryAt=' + $claim.retryAt + ' code=' + $claim.code) }
+  } finally { $script:FleetWriterWaitSeconds = $keptWait }
+  Assert-Test ($failures.Count -eq 0) ('CLEANUP_ROLLBACK ' + ($failures -join ' | '))
+}
+
 'DEBUG_ROUNDS_VERIFIED'

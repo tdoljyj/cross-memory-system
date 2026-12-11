@@ -68,7 +68,7 @@ import { STAGE8_LEASE_MINUTES, extendLeaseIfShort, leaseAfter } from './claim-as
 import { digest } from '../proof.mjs';
 import { freshStamp } from '../clock-skew.mjs';
 import { LANDING_NOT_READY_REASONS, LANDING_FINAL_REASONS, TRAIN_BATCH_CHANGED, TRAIN_BATCH_WITHOUT_PUSH, TRAIN_LANDING_REFUSED, TRAIN_LANDING_UNCONFIRMED,
-  TRAIN_LANDING_RULES_MISSING, TRAIN_LANDING_CHECK_FAILED, readLandingRoute, rehearsalOf, externalChecksDecision, readBatchChain, landMain, landTrainIntent,
+  TRAIN_LANDING_RULES_MISSING, TRAIN_LANDING_CHECK_FAILED, TRAIN_LANDING_CHECKS_PENDING, readLandingRoute, rehearsalOf, externalChecksDecision, readBatchChain, landMain, landTrainIntent,
   reconcileTrainIntent, trainMainContains, validTrainMembers, exactTrainChecksDecision, trainV2RulesValid, fixTrainMarker, ABSENT_OID } from './train-landing.mjs';
 import { TRAIN_CHECK_EFFECT_FIELDS, TRAIN_FAILURE, TRAIN_PROTOCOL_VERSION, trainBatchKey, trainEffectKey, trainLandingSlotKey } from '../merge-train-v2-contract.mjs';
 import { makeJobV2, validateJobV2, subjectOfV2, admissionEffectKeyV2, admissionExternalIdV2, claimGeneration, sameClaimGeneration, CONTROL_ROLES_V2, MAX_ATTEMPT_V2, sameBatchV2, isTrainFrontJobV2, frontJobIdsV2 } from '../job-v2.mjs';
@@ -840,6 +840,9 @@ function engine({ github, journal, admission, assertLive, record, authority, bat
         const evidence = { observedAt, rulesSha256: digest({ rules, bypass }), checkInventorySha256: digest(inventory),
           requiredRunsSha256: digest(verdict.runs) };
         let prepared = await trainV2.prepareLanding({ batch, evidence });
+        // C11（8cc0bb57）：这一批被撤回准入清掉了（prepareLanding 发过 batch_cleanup 且受理）：等下一拍重新成团，
+        // 走既有的 TRAIN_LANDING_CHECKS_PENDING（HOSTED_LANDING_WAITING，不判红）。绝不能返回 SETTLED。
+        if (prepared?.state === 'cleaned') return blocked(TRAIN_LANDING_CHECKS_PENDING);
         intent = prepared?.intent;
         check(matches(intent), TRAIN_FAILURE.LEASE_STALE.resident);
         if (prepared.state === 'reserved') check(intent.generation === batch.generation, TRAIN_FAILURE.LEASE_STALE.resident);
@@ -880,6 +883,7 @@ function engine({ github, journal, admission, assertLive, record, authority, bat
         return blocked(TRAIN_FAILURE.LANDING_REF_MISMATCH.resident);
       return { status: 'UNCERTAIN', effectKey: intent.effectId, reason: result.reason ?? TRAIN_FAILURE.EFFECT_UNKNOWN.resident, sideEffects, productionAuthorized: false };
     } catch (error) {
+
       if (!mayHaveSent && sideEffects === 0) return blocked(safe(error));
       return { status: 'UNCERTAIN', effectKey: intent?.effectId, reason: TRAIN_FAILURE.EFFECT_UNKNOWN.resident, sideEffects, productionAuthorized: false };
     }
