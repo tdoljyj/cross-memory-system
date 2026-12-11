@@ -1165,8 +1165,10 @@ test('all-contexts sources, exact permission inheritance and real transaction ba
       from clued_private.authorization_sources_v2 where binding_id=$1 order by id`, [bindingId])).rows;
     const dbTime = async (interval) => (await admin.query(
       `select to_jsonb(date_trunc('milliseconds',clock_timestamp()+$1::interval))#>>'{}' t`, [interval])).rows[0].t;
-    async function markReleaseDoor(bindingId) {
-      const issued = await native('clued_binding_role_confirmation_issue_v1', { binding_id: bindingId, role: 'release-door', enabled: true });
+    // Marks the Binding ci-admission (purpose 'other'), the role a rotation carries over.
+    async function markRoleHolder(bindingId) {
+      const issued = await native('clued_binding_role_confirmation_issue_v1',
+        { binding_id: bindingId, role: 'ci-admission', enabled: true, purpose: 'other' });
       assert.equal(issued.status, 'issued', JSON.stringify(issued));
       const set = await native('clued_binding_role_set_v1', { confirmation_token: issued.confirmation_token, view_digest: issued.view_digest });
       assert.equal(set.status, 'committed', JSON.stringify(set));
@@ -1191,12 +1193,12 @@ test('all-contexts sources, exact permission inheritance and real transaction ba
     const effective = async (bindingId) => sorted((await admin.query(
       `select clued_private.authorization_effective_no_lock_v2($1,'scope','global','canonical') a`, [bindingId])).rows[0].a);
 
-    await t.test('rotation incident: the rotated release-door token keeps write after the old connection would have ended', async () => {
-      const first = await issueHeadless({ label: 'Release door', days: 30, selected: [scope('global', ['read', 'write'])] });
-      await markReleaseDoor(first.binding_id);
+    await t.test('rotation incident: the rotated role-holding token keeps write after the old connection would have ended', async () => {
+      const first = await issueHeadless({ label: 'Role holder', days: 30, selected: [scope('global', ['read', 'write'])] });
+      await markRoleHolder(first.binding_id);
       await endWithConnectionIn(first.binding_id, '1 minute');
-      const rotated = await rotateHeadless(first.binding_id, 90, 'Release door rotated');
-      assert.deepEqual(rotated.replaced.roles_moved, ['release-door']);
+      const rotated = await rotateHeadless(first.binding_id, 90, 'Role holder rotated');
+      assert.deepEqual(rotated.replaced.roles_moved, ['ci-admission']);
       const newEnd = await connectionEnd(rotated.binding_id);
       const ends = await sourceEnds(rotated.binding_id);
       assert.ok(ends.length > 0);

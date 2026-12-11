@@ -5,6 +5,7 @@ import test from 'node:test';
 import { digest, schedulingFixture, uuid } from './ci-scheduling-stage1-fixture.mjs';
 import { setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
+import { installReleaseIdentityFixture } from './release-identity-fixture.mjs';
 
 // Sign real requests and bridge only the server's two fixed PostgREST calls
 // to the isolated cluster. No network, browser session or production secrets.
@@ -344,8 +345,8 @@ test('connection renewal from serving Worker through the migrated database', {ti
       assert.equal((await send(x,changes)).error_code,'RENEW_UPGRADE_ROLE_REFUSED');
       assert.equal((await send(x,{...changes,kind:'ci'})).error_code,'RENEW_BINDING_UNAVAILABLE');
       await sql("update clued_private.ci_nodes_v1 set name='other-name' where node_id=$1",[x.body.node_id]);
-      await sql(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,effective_at,granted_receipt_id)
-        values($1,$2,'release-door',now(),now(),$3)`,[f.user,other.binding_id,other.receipt_id]);
+      await sql(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,purpose,granted_at,effective_at,granted_receipt_id)
+        values($1,$2,'ci-admission','other',now(),now(),$3)`,[f.user,other.binding_id,other.receipt_id]);
       assert.equal((await send(x,changes)).error_code,'RENEW_UPGRADE_ROLE_REFUSED');
     });
     await t.test('database fences signed time, account availability, authority parity and busy bindings', async () => {
@@ -807,11 +808,7 @@ test('fleet target on the CI probe follows the latest approval and survives an o
   try {
     const repository = 'tdoljyj/cross-memory-system';
     const sql = async (q, args) => (await f.admin.query(q, args)).rows[0];
-    const receipt = await sql(`insert into public.clued_audit_receipts(user_id,binding_id,context_key,operation,object_type,object_id,version,metadata)
-      values($1,$2,'global','binding_role_set','binding_role','fixture',1,'{}') returning id`, [f.user, f.binding]);
-    await sql(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id)
-      values($1,$2,'release-door',now(),$3)`, [f.user, f.binding, receipt.id]);
-    await sql('select clued_private.release_door_install_v1($1)', [repository]);
+    await installReleaseIdentityFixture(f.admin, f.binding, repository);
     // Task 76b9825e: fleet.accept follows the automatic approval switch now. This test walks the Owner's
     // confirmation page and the older door replay, so it turns the switch off first.
     const switchState = (await f.native('clued_owner_grants_list_v1', {})).auto_approve;

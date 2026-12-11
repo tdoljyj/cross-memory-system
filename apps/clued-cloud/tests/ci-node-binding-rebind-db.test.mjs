@@ -307,7 +307,7 @@ test('same-node rebind authorization, CAS, replay, duty, links and expiry remind
       await f.admin.query("update clued_private.binding_roles_v1 set effective_at=clock_timestamp() where binding_id=$1 and revoked_at is null", [x.old.binding_id]);
       await assert.rejects(() => issue(x), /CI_REBIND_DUTY_HANDOVER_REQUIRED/);
       await f.admin.query("update clued_private.binding_roles_v1 set revoked_at=clock_timestamp(),revoked_receipt_id=$2 where binding_id=$1 and revoked_at is null", [x.old.binding_id, x.old.receipt_id]);
-      await f.admin.query("insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id) values($1,$2,'release-door',clock_timestamp(),$3)", [f.user, x.old.binding_id, x.old.receipt_id]);
+      await f.admin.query("insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id) values($1,$2,'resident-upgrade',clock_timestamp(),$3)", [f.user, x.old.binding_id, x.old.receipt_id]);
       await assert.rejects(() => issue(x), /CI_REBIND_ROLE_UNSAFE/);
     });
     await t.test('standby resident purpose, activation delay and failover rank move without acquiring duty', async () => {
