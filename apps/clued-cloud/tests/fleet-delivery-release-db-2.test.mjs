@@ -12,7 +12,7 @@ import { REQUEST_CONTRACT } from '../../../work/independent-ci-resident-v1/src/f
 import { seal } from '../../../work/independent-ci-resident-v1/rollout/fleet/publish.mjs';
 import { missingMigrations, readbackSql, releaseRequirements, requirementsDigest, INTERFACES_LABEL, SNAPSHOT_LABEL } from '../../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs';
 import { RELEASE_OWNER } from '../../../work/independent-ci-resident-v1/rollout/fleet/release-admission.mjs';
-import { reconcileFleetRelease } from '../../../work/independent-ci-resident-v1/rollout/fleet/release-migration-workflow.mjs';
+import { fleetReleaseWorkflow, reconcileFleetRelease } from '../../../work/independent-ci-resident-v1/rollout/fleet/release-migration-workflow.mjs';
 import { sha } from '../../../work/independent-ci-resident-v1/rollout/fleet/test/fleet-fixtures.mjs';
 import { fixtureId as id } from '../../../work/independent-ci-resident-v1/rollout/fleet/test/delivery-release-fixture.mjs';
 import { FLEET_FACTS_CONTRACT, FLEET_FACTS_COLLECTOR_VERSION } from '../../../work/independent-ci-resident-v1/src/fleet-facts.mjs';
