@@ -199,6 +199,16 @@ class FleetLinuxSteps(unittest.TestCase):
         self.assertEqual((r['stopped'], r['report']['codes'], r['stagedSha256']), ('LIVE_LINUX_SOURCE_NOT_THIS_RECORD', ['LIVE_LINUX_SOURCE_NOT_THIS_RECORD'], None))
         self.assertNotIn('linux-output-checked', r['done'])
 
+    def test_output_that_breaks_several_rules_stops_once_with_every_code(self):
+        # 25282558 case C: the rules collect every code; the launcher's one stop names all of them, not only the first.
+        bad_facts = dict(FACTS, generation=2)
+        r = self.drive(files={E_NAME: EVIDENCE.replace(SOURCE, 'e' * 64).replace(PACKAGE, 'e' * 64), F_NAME: json.dumps(bad_facts)})
+        codes = ['LIVE_LINUX_SOURCE_NOT_THIS_RECORD', 'LINUX_ADOPTED_ANOTHER_PACKAGE', 'LINUX_VERSION_FACTS_NOT_THIS_PACKAGE']
+        self.assertEqual(r['report']['codes'], codes)
+        self.assertEqual(r['stopped'], ';'.join(codes))
+        self.assertIsNone(r['stagedSha256'])
+        self.assertNotIn('linux-output-checked', r['done'])
+
     def rules(self, evidence=EVIDENCE, facts=None, raw=None):
         return self.drive(mode='rules', evidence=evidence, facts=raw if raw is not None else json.dumps(FACTS if facts is None else facts))['codes']
 
