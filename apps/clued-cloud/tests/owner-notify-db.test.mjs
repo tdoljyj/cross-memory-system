@@ -861,6 +861,66 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       assert.deepEqual((await dueAlerts()).map((a) => a.request_id), [retentionId], '再推：又带上就推');
       await report([{ request_id: retentionId, ok: [LAPTOP], gone: [], error: null }]);
     });
+
+    // 21：重装等 UAC 的告警插入即唤醒（任务 01c80946；设计 D:/w/tmp/PLAN-01c80946-uac-owner-notice-20261211.md 三.1“云端”、
+    // 三.2 用例 2）。节点从投递到弹 UAC 约 80 秒，等 Worker 定时拍 */10 赶不上，所以 kind='fleet-reinstall' 的告警行一插入、
+    // 事务提交时就唤醒一次，做法同确认请求的 owner_notify_wake_v1；同 key 再报走 on conflict 更新，不再唤醒；其他 kind 照旧
+    // 只等定时拍（retention 一闪而过的误报不当场推，20261211050000 的判断不变）；Owner 没有设备、唤醒出错都只是不唤醒。
+    await t.test('21. fleet-reinstall 告警插入即唤醒一次；同 key 再报、其他 kind、Owner 没有设备都不唤醒；唤醒出错心跳照收', async () => {
+      const REINSTALL = { kind: 'fleet-reinstall', key: `fleet-reinstall:${hex('7')}`,
+        text: '等你点 UAC：重装到 ci-node-20261211T1200Z', at: '2026-12-11T10:53:00.000Z' };
+      const idOf = (a) => value(admin, `select id::text v from clued_private.owner_node_alerts_v1
+        where node_id=$1 and kind=$2 and key=$3`, [nodeId, a.kind, a.key]);
+      assert.deepEqual(await dueAlerts(), [], '前面用例都已收口');
+      const before = (await wakeCalls()).length;
+      await beatOk({ alerts: [REINSTALL] });
+      const calls = await wakeCalls();
+      assert.equal(calls.length, before + 1, '插入即唤醒：正好一次');
+      assert.deepEqual(calls.at(-1), { url: WAKE_URL, body: {} }, '地址就是交入的那个');
+      // 唤醒后 Worker 取待通知就能取到这条（心跳与告警行同一 v_now，“最新一拍还带着”成立）。
+      const id = await idOf(REINSTALL);
+      let alerts = await dueAlerts();
+      assert.deepEqual(alerts.map((a) => a.request_id), [id], JSON.stringify(alerts));
+      assert.equal(alerts[0].notice.what, `节点 ${NODE_NAME}：${REINSTALL.text}`);
+      // 同一次重装目标，阶段推进、换了说法再报：同一行，不再唤醒。
+      await beatOk({ alerts: [{ ...REINSTALL, text: '等你点 UAC：UAC 已弹出，在等你点', at: '2026-12-11T10:54:22.000Z' }] });
+      assert.equal((await wakeCalls()).length, before + 1, '同 key 再报：不再唤醒');
+      // 其他 kind 不唤醒，只等定时拍。
+      await beatOk({ alerts: [REINSTALL, { kind: 'retention', key: 'retention:wake-probe', text: '归档复查停住',
+        at: '2026-12-11T10:55:00.000Z' }, { kind: 'pool-alert', key: 'pool-alert:hard:wake-probe', text: 'pool 超过硬线',
+        at: '2026-12-11T10:55:00.000Z' }] });
+      assert.equal((await wakeCalls()).length, before + 1, 'retention、pool-alert：不唤醒');
+      // Owner 没有设备：没东西可推，不唤醒。
+      assert.deepEqual(await unsubscribe({ endpoint: LAPTOP }), { status: 'committed', removed: 1, devices: 0 });
+      const NO_DEVICE = { ...REINSTALL, key: `fleet-reinstall:${hex('8')}` };
+      await beatOk({ alerts: [NO_DEVICE] });
+      assert.equal((await wakeCalls()).length, before + 1, 'Owner 没有设备：不唤醒');
+      assert.deepEqual(await subscribe(laptop), { status: 'committed', devices: 1 });
+      // 唤醒出错只当没做：心跳照收、告警行照写。
+      await admin.query(`create or replace function net.http_post(url text, body jsonb) returns bigint
+        language plpgsql as $stub$
+        begin raise exception 'wake_push_down'; end $stub$`);
+      const DOWN = { ...REINSTALL, key: `fleet-reinstall:${hex('9')}` };
+      try {
+        await beatOk({ alerts: [DOWN] });
+      } finally {
+        await admin.query(`create or replace function net.http_post(url text, body jsonb) returns bigint
+          language plpgsql as $stub$
+          begin insert into clued_private.owner_notify_wake_calls_v1(url,body) values(url,body); return 1; end $stub$`);
+      }
+      assert.ok(await idOf(DOWN), '唤醒出错：告警行照写');
+      assert.equal((await wakeCalls()).length, before + 1, '出错的那次没有记下任何调用');
+      // 收口：全部送达，待通知为空。
+      await beatOk({ alerts: [REINSTALL, NO_DEVICE, DOWN] });
+      alerts = await dueAlerts();
+      await report(alerts.map((a) => ({ request_id: a.request_id, ok: [LAPTOP], gone: [], error: null })));
+      assert.deepEqual(await dueAlerts(), []);
+      // 触发器函数只在库内跑：哪个角色都不能直接调。
+      for (const role of ['anon', 'authenticated', 'service_role', GATEWAY_ROLE]) {
+        assert.equal(await value(admin, "select has_function_privilege($1,'clued_private.owner_node_alert_wake_v1()','EXECUTE') v",
+          [role]), false, `${role} owner_node_alert_wake_v1`);
+      }
+    });
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
     await stopCluster(server);
