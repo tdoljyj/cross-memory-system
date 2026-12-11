@@ -2159,6 +2159,17 @@ function Read-VerifiedResidentLocks([string]$phase) {
     Write-New $tool $b
   }
   if ((Get-FileSha $tool) -cne $FleetFileLocksSha256) { Stop-Launch 'FILE_LOCKS_TOOL_STAGED_COPY_CHANGED' $null }
+  # Get-FleetProbeClearance reads its one definition (rollout/fleet/package-lifecycle.ps1) by AST from beside the staged
+  # file-locks.ps1, so the package's copy is staged with it, pinned the same way (task 11c4f590). Never dot-sourced: parsed only.
+  $lifecycle = Join-Path $Stage 'package-lifecycle.ps1'
+  if (-not [IO.File]::Exists($lifecycle)) {
+    if (-not $FleetPackageLifecycle) { Stop-Launch 'FLEET_PROCESS_CLEARANCE_SOURCE_MISSING' $null }
+    if (-not $FleetPackageLifecycleSha256) { Stop-Launch 'FLEET_PROCESS_CLEARANCE_HASH_MISSING' $null }
+    $b = [IO.File]::ReadAllBytes($FleetPackageLifecycle)
+    if ((Sha256Bytes $b) -cne $FleetPackageLifecycleSha256) { Stop-Launch 'FILE_LOCKS_TOOL_CHANGED' $null }
+    Write-New $lifecycle $b
+  }
+  if ((Get-FileSha $lifecycle) -cne $FleetPackageLifecycleSha256) { Stop-Launch 'FILE_LOCKS_TOOL_STAGED_COPY_CHANGED' $null }
   for ($attempt = 1; $attempt -le 3; $attempt++) {
     $name = 'file-locks-' + $phase + '-' + $attempt
     $c = Invoke-Child $name $tool @('-Root', $ResidentRoot, '-ExpectedInstallReceiptSha256', $InstalledReceiptSha256, '-CompanionSid', $OwnerSid)

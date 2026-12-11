@@ -176,13 +176,14 @@ function Test-UnderRoot([string]$image, [string]$residentRoot) {
   return [bool]($image -and $image.StartsWith($residentRoot + '\', [StringComparison]::OrdinalIgnoreCase))
 }
 # The one judgment of which processes are in the way, shared with the cleanup after the elevation: Get-FleetProcessClearance in
-# rollout/fleet/package-lifecycle.ps1 (task 11c4f590). Its text is taken from that file by AST, from the installed tree
-# (windows\ beside rollout\fleet\) or from the repository (reinstall\tools\ under the work directory), and never copied here.
+# rollout/fleet/package-lifecycle.ps1 (task 11c4f590). Its text is taken from that file by AST, from the launcher's stage
+# (package-lifecycle.ps1 staged beside file-locks.ps1), from the installed tree (windows\ beside rollout\fleet\) or from the
+# repository (reinstall\tools\ under the work directory), and never copied here.
 # $Snapshot: rows @{ pid; parent; image; command; created }. Nothing is stopped yet, so only what will not end and the lock
 # holders block; a command line that mentions the product's path is reported and never blocks.
 function Get-FleetProbeClearance([object[]]$Snapshot, [string]$Root, [int[]]$LockedIds = @(), [int[]]$UnendableIds = @(), [string]$RunnerRoot = 'C:\ProgramData\CluedControl\runner') {
   $source = $null
-  foreach ($candidate in @((Join-Path $PSScriptRoot '..\rollout\fleet\package-lifecycle.ps1'), (Join-Path $PSScriptRoot '..\..\rollout\fleet\package-lifecycle.ps1'))) {
+  foreach ($candidate in @((Join-Path $PSScriptRoot 'package-lifecycle.ps1'), (Join-Path $PSScriptRoot '..\rollout\fleet\package-lifecycle.ps1'), (Join-Path $PSScriptRoot '..\..\rollout\fleet\package-lifecycle.ps1'))) {
     if ([IO.File]::Exists($candidate)) { $source = $candidate; break }
   }
   if (-not $source) { throw 'FLEET_PROCESS_CLEARANCE_SOURCE_MISSING' }

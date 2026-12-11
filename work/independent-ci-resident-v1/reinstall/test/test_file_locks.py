@@ -121,7 +121,7 @@ foreach ($p in $scenario.processes) {
   $id = [uint32]$p.pid; $start = [long]$p.start
   $script:rows[$id] = [pscustomobject]@{ ProcessId = $id; ParentProcessId = [uint32]$p.ppid
     CreationDate = [DateTime]::FromFileTimeUtc($start - ($start % 10)); ExecutablePath = [string]$p.image
-    CommandLine = ('"' + $p.image + '" "' + $Root + '"') }
+    CommandLine = ('"' + $p.image + '" "' + $Root + '\') }
   $script:starts[$id] = $start; $script:owners[$id] = $p.owner
 }
 $script:denied = @($scenario.nativeDenied | ForEach-Object { [uint32]$_ })
