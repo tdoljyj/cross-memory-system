@@ -274,7 +274,10 @@ const RINGWALK_JUDGE_FAILED = 'FLEET_RINGWALK_JUDGE_FAILED';
 // registry：名册快照（qualifyDelivery 的 last，带 nodes 与 observedAt）；recipients：fleetDeliveryPreflight 放行的收件节点 {id, node}。
 // 每台节点一个去处，先判心跳、再看 facts（心跳时刻 lastHeartbeatAt 与名册 observedAt 同取自库时钟，不跟 runner 时钟比）：
 // 1. 常驻从没上报（residentSeen=false），或最后心跳比名册早过 STALE_AFTER_MS → unjudged（NO_HEARTBEAT / HEARTBEAT_STALE），不论有没有 facts；
-// 2. 心跳新鲜但最后心跳时刻读不出 → FLEET_RINGWALK_FACTS_MISSING（HEARTBEAT_AT_UNKNOWN）；
+// 2. 名册节点行根本不带 lastHeartbeatAt 键（库在 20261212010000 之前，节点行没有这一投影）→ unjudged（HEARTBEAT_NOT_PROJECTED）：
+//    门没有心跳输入，与“从没上报”同类只能真跑（readRegistration 同一约定：缺的字段读作“不知道”，不拒）；库带不带这一投影
+//    由发布门接口探针 residentHeartbeat 判（缺即拒发布，由同一流水线补迁移），这里不重复拒。
+//    带了键、心跳新鲜但时刻读不出 → FLEET_RINGWALK_FACTS_MISSING（HEARTBEAT_AT_UNKNOWN）；
 // 3. 心跳新鲜、没有 facts：节点自己的代没有采集器（packageVersion 空或 ≤g20261211130659）→ unjudged（NO_COLLECTOR），更新的代 → FACTS_MISSING；
 // 4. 有 facts：不是最新一拍、契约不对、清单读不出 → FACTS_MISSING；采集器低于 RINGWALK_MIN_COLLECTOR → unjudged（COLLECTOR_OUTDATED）；其余交 judge 一次判完。
 // 返回 PASS（无项）或 REFUSED，problems 是全部节点的全部项；判出来的项一律拒。now 不再用（心跳新旧只认库时钟）。
@@ -287,6 +290,7 @@ export async function fleetRingwalk({ registry, recipients, judge }) {
     const missing = detail => problems.push({ id, node, reason: RINGWALK_MISSING, detail });
     const skip = detail => unjudged.push({ id, node, detail });
     if (row?.residentSeen === false) { skip('NO_HEARTBEAT'); continue; }
+    if (row && typeof row === 'object' && !Object.hasOwn(row, 'lastHeartbeatAt')) { skip('HEARTBEAT_NOT_PROJECTED'); continue; }
     const heartbeatAt = Date.parse(row?.lastHeartbeatAt);
     if (!Number.isFinite(heartbeatAt) || !Number.isFinite(observedAt)) { missing('HEARTBEAT_AT_UNKNOWN'); continue; }
     if (observedAt - heartbeatAt > STALE_AFTER_MS) { skip('HEARTBEAT_STALE'); continue; }
