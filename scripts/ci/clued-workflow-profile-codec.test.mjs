@@ -39,12 +39,12 @@ test('all original sources and complete successors roundtrip without losing byte
   assert.equal(wire.schema,'clued.gated-proof-profiles/3');
   assert.equal(decoded.schema,'clued.gated-proof-profiles/2');
   // Task b89cb5ae deleted the two required-tests entries (one Source each) when 丁′ made them main and S push workflows.
-  assert.equal(sources(decoded).length,53);
+  assert.equal(sources(decoded).length,54);
   // The original catalogue still registered the ten workflows deleted later and the two required-tests workflows (at their
   // PR-era bytes); restore them before comparing it.
   const original=structuredClone(decoded),oldRoles=structuredClone(specs);
   assert.equal(restoreRetiredEntries(original,oldRoles).length,10);
-  assert.equal(sources(original).length,75);
+  assert.equal(sources(original).length,76);
   delete original.workflows[REQUIRED_TESTS_SOURCE.file];
   // Resident ADR 0032 step 2: the Windows side of the required tests is a later, additive Source with one primary.
   // The current Source exports the trusted base from the local candidate object store (Task 04f9b91b).
@@ -68,6 +68,12 @@ test('all original sources and complete successors roundtrip without losing byte
   for(const role of automationRoles)assert.equal(roleDefinitionDigest(automationDefinition.jobs[role.job_id]),role.definition_sha256);
   original.workflows[G4].accepted_sources=original.workflows[G4].accepted_sources.filter(source=>source.workflow_blob!==G4_AUTOMATION);
   delete oldRoles.workflows[G4].sources[G4_AUTOMATION];
+  // The report-skip successor is one more complete G4 Source; it is removed here too, as the original catalogue lacks it.
+  const G4_REPORT_SKIP='e82fdeb4c17c803e945ce1a3b3767c22494194ea';
+  assert.equal(original.workflows[G4].accepted_sources.filter(source=>source.workflow_blob===G4_REPORT_SKIP).length,1);
+  original.workflows[G4].accepted_sources=original.workflows[G4].accepted_sources.filter(source=>source.workflow_blob!==G4_REPORT_SKIP);
+  assert.equal(oldRoles.workflows[G4].sources[G4_REPORT_SKIP].length,2);
+  delete oldRoles.workflows[G4].sources[G4_REPORT_SKIP];
   const successor=original.workflows['.github/workflows/gitleaks.yml'].accepted_sources
     .filter(source=>source.workflow_blob==='6441fc32b084002de697415ea8343af07816c929');
   assert.equal(successor.length,1);

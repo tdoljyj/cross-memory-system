@@ -247,15 +247,13 @@ jobs:
         run: npx --yes --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase stop --no-backup
 
       - name: Record the actual PR test tree
-        id: tested-tree
         if: success() && github.event_name == 'pull_request'
         env:
           REUSE_WORKFLOW: information-flow-e2e.yml
           REUSE_REPORT_PATH: ${{ runner.temp }}/clued-tested-tree.json
         run: node ../../scripts/ci/clued-push-reuse.mjs --report
       - name: Upload the actual PR test tree
-        if: success() && github.event_name == 'pull_request' && steps.tested-tree.outputs.written == 'true'
-        continue-on-error: true
+        if: success() && github.event_name == 'pull_request'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: clued-tested-tree-information-flow-e2e.yml-${{ github.run_attempt }}

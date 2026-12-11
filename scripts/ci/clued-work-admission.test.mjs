@@ -4111,7 +4111,7 @@ test('live G4 actor-routing successor keeps every heavy job behind the unchanged
   const job = 'database-gate-trusted-self-hosted';
   const region = workflowJobs(text).find(value => value.name === job).lines.join('\n');
   assert.deepEqual(gateFindings(text, text), []);
-  assert.equal(workflowBlob(text), '9d81933776a2646bdf0ff77f6ee2621cda551ec2');
+  assert.equal(workflowBlob(text), 'e82fdeb4c17c803e945ce1a3b3767c22494194ea');
   for (const [changed, expected] of [
     [region.replace('needs: [admission-gate, push-reuse]', 'needs: [push-reuse]'), `job_not_gated:${job}`],
     [region.replace("needs.admission-gate.outputs.admitted == 'true' &&", 'always() ||'), `job_condition_not_gated:${job}`],

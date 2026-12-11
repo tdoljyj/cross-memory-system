@@ -366,7 +366,7 @@ test('preregistered complete G4 YAML keeps Owner, proven bot, unknown bot, fork 
 
 
 test('live G4 consumes the exact independently preregistered bot-routing successor',()=>{
-  const file='.github/workflows/clued-g4-database.yml',afterBlob='9d81933776a2646bdf0ff77f6ee2621cda551ec2',
+  const file='.github/workflows/clued-g4-database.yml',afterBlob='e82fdeb4c17c803e945ce1a3b3767c22494194ea',
     profiles=parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url))),
     roles=JSON.parse(fs.readFileSync(new URL('./clued-gated-proof-role-specs.json',import.meta.url))),
     actual=fs.readFileSync(new URL('../../'+file,import.meta.url),'utf8'),
@@ -377,7 +377,7 @@ test('live G4 consumes the exact independently preregistered bot-routing success
   assert.equal(workflowBlob(actual),afterBlob);
   assert.equal(picked.passed,true);assert.deepEqual(picked.profile,after);
   assert.equal(actual,after.source_yaml);
-  assert.equal(after.source_sha256,'989ce56d8c80f1afb6e1dfee8280fd7347cb91398c219b5b65cd36435d75dfde');
+  assert.equal(after.source_sha256,'21f52b7ee6756489f0434fa5fd3f784ff8abe0d72a23a0fa0d21629bd3efadd0');
   const definition=yaml.parse(actual);
   for(const role of accepted) assert.equal(roleDefinitionDigest(definition.jobs[role.job_id]),role.definition_sha256);
   assert.deepEqual(compileRegisteredWorkflow(actual,{primary_ids:after.primary_ids,accepted_roles:accepted,parseYaml:yaml.parse}),after);

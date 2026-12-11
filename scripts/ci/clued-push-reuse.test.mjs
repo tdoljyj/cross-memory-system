@@ -299,7 +299,8 @@ test('report CLI: any other unexpected error is also only skipped', () => {
 });
 
 test('workflow wiring: the upload runs only when a report was written and never fails the job', () => {
-  for (const name of Object.keys(TARGETS).filter((n) => TARGETS[n].proof === 'tree-report')) {
+  // G4 only: the IFE2E trusted job admits the owner alone, so the bot never reaches its report step.
+  for (const name of ['clued-g4-database.yml']) {
     const text = fs.readFileSync(fixtureFile(`.github/workflows/${name}`), 'utf8');
     const record = text.slice(text.indexOf('- name: Record the actual PR test tree'), text.indexOf('- name: Upload the actual PR test tree'));
     const upload = text.slice(text.indexOf('- name: Upload the actual PR test tree')).split('\n\n')[0];
