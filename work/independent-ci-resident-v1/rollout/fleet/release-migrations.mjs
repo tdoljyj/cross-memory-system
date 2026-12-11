@@ -163,8 +163,7 @@ const probes = {
   trainFleetPackage: procedure('ci_train_fleet_v1(uuid,uuid)', 'jsonb', `p.provolatile = 's' and p.prosecdef
     and ${bodyContains("clued_private.fleet_node_package_v1(n.user_id,n.node_id)->>'version'")}`),
   // The registry snapshot's node rows say whether each node's resident has reported and which package it holds, outside the snapshot token.
-  deliveryResidentRows: `${procedure('fleet_delivery_resident_rows_v1(uuid,jsonb)', 'jsonb', `p.provolatile = 's' and not p.prosecdef
-      and ${bodyContains("'lastHeartbeatAt',l.last_heartbeat_at")}`)}
+  deliveryResidentRows: `${procedure('fleet_delivery_resident_rows_v1(uuid,jsonb)', 'jsonb', "p.provolatile = 's' and not p.prosecdef")}
     and ${procedure('fleet_delivery_registry_v1(jsonb)', 'jsonb', `p.provolatile = 's' and ${callerCanExecute}
       and ${bodyContains("'nodes',clued_private.fleet_delivery_resident_rows_v1(identity.user_id,recipients),")}`)}`,
   // The accept door takes the main commit into the request it opened or found, and the same request answers
@@ -230,8 +229,12 @@ const probes = {
       and ${bodyContains('insert into clued_private.fleet_node_facts_v1 as existing')}`)}
     and ${procedure('fleet_delivery_resident_rows_v1(uuid,jsonb)', 'jsonb', `p.provolatile = 's' and not p.prosecdef
       and ${bodyContains("'facts',case when f.node_id is null then null else jsonb_build_object(")}
-      and ${bodyContains("'lastHeartbeatAt',l.last_heartbeat_at")}
       and ${bodyContains('left join clued_private.fleet_node_facts_v1 f on f.user_id=p_owner')}`)}`,
+  // 登记快照的节点行带最后心跳时刻（20261210200000 已上生产，故另登记，旧探针不动）；原有 facts 与 facts 联接原样保留。
+  residentHeartbeat: procedure('fleet_delivery_resident_rows_v1(uuid,jsonb)', 'jsonb', `p.provolatile = 's' and not p.prosecdef
+      and ${bodyContains("'lastHeartbeatAt',l.last_heartbeat_at")}
+      and ${bodyContains("'facts',case when f.node_id is null then null else jsonb_build_object(")}
+      and ${bodyContains('left join clued_private.fleet_node_facts_v1 f on f.user_id=p_owner')}`),
 };
 
 export function releaseRequirements(commit, read = file => execFileSync('git', ['show', `${commit}:${file}`], {
