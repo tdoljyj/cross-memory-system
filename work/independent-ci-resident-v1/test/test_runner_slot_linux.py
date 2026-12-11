@@ -1,6 +1,8 @@
-"""The Linux runner slots (cbe653ca step 4; PLAN-cbe653ca-jit-runner-20261211 §2.2 Linux, §2.3, §2.5 items 2-3, §三 row 4):
-linux/bin/clued-runner-slots, run as root in CluedCI-Linux through `wsl.exe --user root` with its input on stdin, runs one JIT runner
-per job in a systemd-run transient unit as runner-<slot>, rootless dockerd first.
+"""The Linux runner slots (cbe653ca step 4; PLAN-cbe653ca-jit-runner-20261211 §2.2 Linux, §2.3, §2.5 items 2-3, §三 row 4;
+PLAN-cbe653ca-s4-blockers-20261211 items 3, 4, 7, 8, 9): linux/bin/clued-runner-slots, sent by the Windows side on stdin to a fixed
+loader (src/runner-slot.mjs LINUX_LOADER) that checks its sha256 and keeps it as <state>/tool-<sha256>, run as root in the slot's
+distribution with its input on stdin, runs one JIT runner per job in a systemd-run transient unit as runner-<slot>, rootless dockerd
+(Ubuntu's rootlesskit, the distribution's own dockerd) first.
 
 Offline, any OS (nothing on a host is touched; every command goes through a recording fake):
   - the transient unit's properties (KillMode, ProtectSystem, ProtectHome, PrivateTmp, ReadWritePaths = the job root only);
@@ -9,16 +11,21 @@ Offline, any OS (nothing on a host is touched; every command goes through a reco
   - the JIT config reaches the unit only through a root-only credential file (LoadCredential), never a command line argument,
     and only the runner's environment holds it (not rootless dockerd's);
   - the launch refuses what the Windows supervisor did not set; the old service: off -> nothing, on -> disabled, off again -> back;
-  - the registry pull-through mirrors (docker.io, ghcr.io) and the npm overlay.
+  - the registry pull-through mirror (docker.io) on a fixed private address, in its own transient unit; the npm overlay;
+  - the loader, the host packages (pinned .debs, dpkg -i when an executable is missing), the hook key and node inside the job root,
+    the hook variables in the runner's .env, the subordinate ids.
 
 Node-only (NodeProbe below; real systemd, rootless docker and root, on linux-01 with CLUED_RUNNER_SLOTS_NODE_PROBE=1):
   job 1 leaves a `docker run -d` marker container and a `nohup sleep`, job 2 sees neither; /var/run/docker.sock is refused to the job.
 """
+import hashlib
 import importlib.machinery
 import importlib.util
+import io
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -40,6 +47,7 @@ def load(name, path):
 
 
 slots = load('clued_runner_slots', TOOL)
+TOOL_SHA256 = hashlib.sha256(TOOL.read_bytes()).hexdigest()
 
 SLOT = 'clued-ci-company-linux-01'
 USER = 'runner-' + SLOT
@@ -65,13 +73,21 @@ def props(argv):
 class FakeSystem:
     """Records every command; answers id, systemctl and the credential file as a node would."""
 
-    def __init__(self, groups=('runner-x',), user_exists=True, unit_rc=0, active_after_stop='inactive', subuid=True):
+    def __init__(self, groups=('runner-x',), user_exists=True, unit_rc=0, active_after_stop='inactive', subuid='entry',
+                 useradd_ranges=True, executables=None):
         self.calls, self.inputs = [], []
         self.groups = list(groups)
         self.user_exists = user_exists
         self.unit_rc = unit_rc
         self.active_after_stop = active_after_stop
-        self.subuid = subuid
+        # subuid: 'entry' (the user has its range), 'none' (the files, no line of the user), 'missing' (no /etc/subuid, /etc/subgid)
+        line = (USER + ':165536:65536\n') if subuid == 'entry' else 'other:100000:65536\n'
+        self.files = {} if subuid == 'missing' else {'/etc/subuid': line, '/etc/subgid': line}
+        self.useradd_ranges = useradd_ranges
+        self.executables = set(getattr(slots, 'HOST_EXECUTABLES', ()) if executables is None else executables)
+        self.texts = {}
+        self.dpkg_files = None
+        self.key_seen = None
         self.mounts = set()
         self.credential_seen = None
         self.units = {}
@@ -83,7 +99,21 @@ class FakeSystem:
         if name == 'id':
             return (0, ' '.join(self.groups) + '\n') if self.user_exists else (1, '')
         if name == 'useradd':
-            self.user_exists = True; self.groups = [argv[-1]]; return 0, ''
+            # useradd(8): a new user gets a subordinate range in /etc/subuid and /etc/subgid when those files exist
+            self.user_exists = True; self.groups = [argv[-1]]
+            for f in self.files if self.useradd_ranges else ():
+                self.files[f] += argv[-1] + ':200000:65536\n'
+            return 0, ''
+        if name == 'userdel':
+            self.user_exists = False
+            for f in self.files:
+                self.files[f] = ''.join(l + '\n' for l in self.files[f].splitlines() if l.split(':')[0] != argv[-1])
+            return 0, ''
+        if name == 'install' and '/dev/null' in argv:
+            self.files[argv[-1]] = ''; return 0, ''
+        if name == 'dpkg':
+            self.dpkg_files = [open(f, 'rb').read() for f in argv[2:]]
+            self.executables |= set(getattr(slots, 'HOST_EXECUTABLES', ())); return 0, ''
         if name == 'mount':
             self.mounts.add(argv[-1]); return 0, ''
         if name == 'umount':
@@ -100,6 +130,9 @@ class FakeSystem:
         cred = props(argv)['LoadCredential'][0].split(':', 1)[1]
         with open(cred, encoding='utf-8') as f: self.credential_seen = json.load(f)
         self.credential_mode = os.stat(cred).st_mode & 0o777
+        key = self.credential_seen['environment'].get('CLUED_RUNNER_HOOK_APP_KEY_FILE')
+        if key and os.path.exists(key):
+            with open(key, 'rb') as f: self.key_seen = (key, f.read(), os.stat(key).st_mode & 0o777)
         return self.unit_rc
 
     def is_mount(self, path):
@@ -107,8 +140,14 @@ class FakeSystem:
 
     def read_text(self, path):
         if path in ('/etc/subuid', '/etc/subgid'):
-            return (USER + ':165536:65536\n') if self.subuid else 'other:100000:65536\n'
+            if path not in self.files: raise FileNotFoundError(path)
+            return self.files[path]
+        if path in self.texts:
+            return self.texts[path]
         raise FileNotFoundError(path)
+
+    def exists(self, path):
+        return path in self.executables
 
     def cgroup_commands(self, cgroup):
         return list(self.cgroup)
@@ -140,10 +179,10 @@ class TransientUnit(Scratch):
         system = FakeSystem(groups=[USER])
         report = self.launch(system)
         self.assertTrue(report['ok'], report)
-        units = [c for c in system.calls if os.path.basename(c[0]) == 'systemd-run']
+        lay = slots.job_layout(SLOT, 1, self.state)
+        units = [c for c in system.calls if os.path.basename(c[0]) == 'systemd-run' and '--unit=' + lay['unit'] in c]
         self.assertEqual(len(units), 1)
         p = props(units[0])
-        lay = slots.job_layout(SLOT, 1, self.state)
         self.assertEqual(p['KillMode'], ['control-group'])
         self.assertEqual(p['ProtectSystem'], ['strict'])
         self.assertEqual(p['ProtectHome'], ['tmpfs'])
@@ -154,7 +193,10 @@ class TransientUnit(Scratch):
         argv = units[0]
         self.assertIn('--uid=' + USER, argv)
         self.assertIn('--wait', argv)
-        self.assertEqual(argv[argv.index('--') + 1:], [slots.PYTHON, '-I', slots.TOOL, '--unit-main'])
+        # the unit runs the copy the loader kept, by its own digest: no installed /opt path (the generation has none)
+        self.assertEqual(argv[argv.index('--') + 1:], [slots.PYTHON, '-I', slots.STATE + '/tool-' + TOOL_SHA256, '--unit-main'])
+        self.assertEqual(slots.tool_path(), slots.STATE + '/tool-' + TOOL_SHA256)
+        self.assertFalse(any('/opt/clued-independent-ci' in a for a in argv))
         # home, docker data-root, npm upper layer and TEMP all inside the one writable path
         for key in ('home', 'docker', 'npmUpper', 'npmWork', 'npmCache', 'tmp', 'work', 'diag'):
             self.assertTrue(lay[key].startswith(lay['jobRoot'] + '/'), key)
@@ -167,8 +209,17 @@ class TransientUnit(Scratch):
     def test_rootless_dockerd_starts_before_the_runner_with_its_data_root_in_the_job_root(self):
         lay = slots.job_layout(SLOT, 3, self.state)
         argv = slots.dockerd_argv(lay)
-        self.assertEqual(argv[0], '/usr/bin/dockerd-rootless.sh')
-        self.assertIn('--data-root=' + lay['docker'], argv)
+        # Ubuntu's rootlesskit (docker.io ships no dockerd-rootless.sh), its child this tool, which clears the parent's /run/docker
+        # and execs the distribution's dockerd
+        self.assertEqual(argv[:6], ['/usr/bin/rootlesskit', '--net=slirp4netns', '--copy-up=/etc', '--copy-up=/run', '--propagation=rslave',
+                                    '--disable-host-loopback'])
+        self.assertFalse(any('dockerd-rootless' in a for a in argv))
+        child = argv.index('--rootless-child')
+        self.assertEqual(argv[child - 3:child], [slots.PYTHON, '-I', slots.tool_path()])
+        self.assertIn('--data-root=' + lay['docker'], argv[child:])
+        self.assertIn('--state-dir=' + lay['run'] + '/rootlesskit', argv[:child])
+        self.assertEqual(slots.ROOTLESS_CHILD_REMOVES, ('/run/docker', '/run/containerd', '/run/xtables.lock'))
+        self.assertEqual(slots.DOCKERD, '/usr/bin/dockerd')
         denv = slots.dockerd_environment(lay)
         self.assertEqual(denv['XDG_RUNTIME_DIR'], lay['run'])
         self.assertEqual(denv['HOME'], lay['home'])
@@ -177,9 +228,14 @@ class TransientUnit(Scratch):
         self.assertEqual(renv[slots.JIT_VARIABLE], JIT)
         self.assertEqual(renv['DOCKER_HOST'], 'unix://' + lay['run'] + '/docker.sock')
         self.assertEqual(slots.runner_argv(lay), [lay['jobRoot'] + '/bin/Runner.Listener', 'run'])
-        # the job's dockerd pulls docker.io through the node's mirror (the host loopback as slirp4netns shows it)
-        self.assertEqual(slots.rootless_daemon_config()['registry-mirrors'], ['http://10.0.2.2:5000'])
-        self.assertEqual(denv['DOCKERD_ROOTLESS_ROOTLESSKIT_DISABLE_HOST_LOOPBACK'], 'false')
+        # the job's dockerd pulls docker.io through the node's mirror on its fixed private address (198.18.0.0/15, a dummy link the
+        # mirror's unit makes): the host loopback stays out of the job's reach (rootlesskit's --disable-host-loopback, its default)
+        config = slots.rootless_daemon_config()
+        self.assertEqual(config, {'registry-mirrors': ['http://198.18.0.1:5000'], 'insecure-registries': ['198.18.0.1:5000']})
+        self.assertNotIn('10.0.2.2', json.dumps(config))
+        self.assertNotIn('127.0.0.1', json.dumps(config))
+        self.assertFalse(any('DISABLE_HOST_LOOPBACK' in k for k in denv), denv)
+        self.assertNotIn('--disable-host-loopback=false', argv)
 
 
 class JobUser(Scratch):
@@ -202,8 +258,28 @@ class JobUser(Scratch):
         self.assertNotIn('-G', add[0]); self.assertNotIn('--groups', add[0])
         self.assertIn('--user-group', add[0])
 
-    def test_without_subordinate_ids_rootless_docker_cannot_start_refused(self):
-        report = self.launch(FakeSystem(groups=[USER], subuid=False))
+    def test_missing_subordinate_id_files_are_made_before_the_user_so_useradd_gives_it_a_range(self):
+        system = FakeSystem(user_exists=False, subuid='missing')
+        report = self.launch(system)
+        self.assertTrue(report['ok'], report)
+        names = [os.path.basename(c[0]) for c in system.calls]
+        made = [c for c in system.calls if os.path.basename(c[0]) == 'install']
+        self.assertEqual([c[-1] for c in made], ['/etc/subuid', '/etc/subgid'])
+        for c in made:
+            self.assertEqual(c, ['/usr/bin/install', '-m', '0644', '-o', 'root', '-g', 'root', '/dev/null', c[-1]])
+        self.assertLess(max(i for i, n in enumerate(names) if n == 'install'), names.index('useradd'))
+
+    def test_a_user_without_a_range_is_deleted_and_made_again_not_refused(self):
+        system = FakeSystem(groups=[USER], subuid='none')
+        report = self.launch(system)
+        self.assertTrue(report['ok'], report)
+        names = [os.path.basename(c[0]) for c in system.calls]
+        self.assertIn(['/usr/sbin/userdel', USER], system.calls)
+        self.assertLess(names.index('userdel'), names.index('useradd'))
+        self.assertNotIn('install', names)
+
+    def test_still_no_range_after_useradd_is_refused(self):
+        report = self.launch(FakeSystem(groups=[USER], subuid='none', useradd_ranges=False))
         self.assertEqual(report['code'], 'RUNNER_SLOT_SUBUID_MISSING')
 
     def test_user_name_is_runner_slot(self):
@@ -291,23 +367,81 @@ class JitConfig(Scratch):
             self.assertFalse(system.calls, spec)
         self.assertFalse(os.path.exists(lay['jobRoot']))
 
-    def test_the_windows_side_hands_the_config_on_stdin(self):
+    def test_the_windows_side_hands_the_config_on_stdin_after_the_tool(self):
         node = shutil.which('node')
         if node is None:
             self.skipTest('node not available')
         script = ("import('" + (R / 'src' / 'runner-slot.mjs').as_uri() + "').then(async m => {"
-                  "const seen = []; const p = m.linuxPorts({ root: 'C:\\\\r', slot: '" + SLOT + "', exec: async (exe, args, input) => { seen.push({ exe, args, input }); return { ok: true }; } });"
+                  "const seen = []; const p = m.linuxPorts({ root: 'C:\\\\r', slot: { name: '" + SLOT + "', distro: 'CluedCI-Linux' }, "
+                  "tool: Buffer.from('tool'), exec: async (exe, args, input, head) => { seen.push({ exe, args, input, head: head.toString('hex') }); return { ok: true }; } });"
                   "await p.launch({ contract: m.LAUNCH_CONTRACT, environment: { " + slots.JIT_VARIABLE + ": '" + JIT + "' } });"
                   "process.stdout.write(JSON.stringify(seen)); })")
         out = subprocess.run([node, '--input-type=module', '-e', script], capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stderr)
         seen = json.loads(out.stdout)
         self.assertEqual(len(seen), 1)
-        self.assertTrue(seen[0]['exe'].lower().endswith('wsl.exe'))
-        self.assertEqual(seen[0]['args'][:4], ['--distribution', 'CluedCI-Linux', '--user', 'root'])
+        self.assertTrue(seen[0]['exe'].lower().endswith('cluedrunnerslots.exe'))
+        self.assertEqual(seen[0]['args'][2:6], ['--distribution', 'CluedCI-Linux', '--user', 'root'])
         self.assertIn('--launch', seen[0]['args'])
         self.assertFalse(any(JIT in a for a in seen[0]['args']))
         self.assertEqual(seen[0]['input']['environment'][slots.JIT_VARIABLE], JIT)
+        self.assertEqual(bytes.fromhex(seen[0]['head']), (4).to_bytes(8, 'big') + b'tool')
+
+
+class Loader(unittest.TestCase):
+    """The fixed loader the Windows side runs with `python3.12 -I -c`: the tool's bytes come first on stdin (an 8-byte big-endian
+    length, then the bytes), their sha256 must be the digest in argv, kept as <state>/tool-<sha256> (root's, not writable), then run
+    with the verb and the rest of stdin."""
+
+    def setUp(self):
+        text = (R / 'src' / 'runner-slot.mjs').read_text(encoding='utf-8')
+        m = re.search(r'^export const LINUX_LOADER = `([^`]*)`;$', text, re.M)
+        self.assertIsNotNone(m, 'LINUX_LOADER in src/runner-slot.mjs')
+        self.loader = m.group(1)
+        self.assertNotIn('"', self.loader); self.assertNotIn('\n', self.loader); self.assertNotIn('\\', self.loader)
+        self.assertIn("'" + slots.STATE + "'", self.loader)
+        self.state = tempfile.mkdtemp(prefix='clued-loader-').replace('\\', '/')
+        self.addCleanup(slots.rmtree, self.state)   # the kept tool is read-only
+
+    def run_loader(self, tool, digest, verb, rest=b''):
+        code = self.loader.replace("'" + slots.STATE + "'", repr(self.state))
+        frame = len(tool).to_bytes(8, 'big') + tool
+        return subprocess.run([sys.executable, '-I', '-c', code, digest, verb, 'x'], input=frame + rest, capture_output=True)
+
+    def test_a_digest_mismatch_is_refused_and_nothing_is_kept(self):
+        tool = b'import sys\nprint("ran")\n'
+        out = self.run_loader(tool, hashlib.sha256(b'other').hexdigest(), '--slots')
+        self.assertNotEqual(out.returncode, 0)
+        self.assertEqual(json.loads(out.stdout.decode().strip().splitlines()[-1])['code'], 'RUNNER_SLOT_TOOL_DIGEST')
+        self.assertEqual(os.listdir(self.state), [])
+
+    def test_a_short_stream_is_refused(self):
+        tool = b'print(1)\n'
+        code = self.loader.replace("'" + slots.STATE + "'", repr(self.state))
+        out = subprocess.run([sys.executable, '-I', '-c', code, hashlib.sha256(tool).hexdigest(), '--slots'],
+                             input=(100).to_bytes(8, 'big') + tool, capture_output=True)
+        self.assertNotEqual(out.returncode, 0)
+        self.assertEqual(os.listdir(self.state), [])
+
+    def test_the_tool_is_kept_by_its_digest_and_runs_with_the_verb_and_the_rest_of_stdin(self):
+        tool = b'import json, sys\nprint(json.dumps({"argv": sys.argv, "file": __file__, "stdin": sys.stdin.read()}))\n'
+        digest = hashlib.sha256(tool).hexdigest()
+        for _ in range(2):   # the second time the kept copy is the same bytes
+            out = self.run_loader(tool, digest, '--launch', b'{"contract":"c"}')
+            self.assertEqual(out.returncode, 0, out.stderr)
+            seen = json.loads(out.stdout.decode().strip().splitlines()[-1])
+            kept = self.state + '/tool-' + digest
+            self.assertEqual(seen['argv'], [kept, '--launch', 'x'])
+            self.assertEqual(seen['file'], kept)
+            self.assertEqual(seen['stdin'], '{"contract":"c"}')
+            with open(kept, 'rb') as f: self.assertEqual(f.read(), tool)
+            if os.name == 'posix':
+                self.assertEqual(os.stat(kept).st_mode & 0o777, 0o555)
+        self.assertEqual(sorted(os.listdir(self.state)), ['tool-' + digest])
+
+    def test_the_real_tool_knows_its_own_kept_path(self):
+        # the unit's ExecStart (tool_path) is the loader's file name for these bytes
+        self.assertEqual(slots.TOOL_SHA256, TOOL_SHA256)
 
 
 class OldService(Scratch):
@@ -328,6 +462,21 @@ class OldService(Scratch):
                          (True, SLOT, self.SERVICE, 'running', 'auto', True, False))
         self.assertEqual(sorted(a['environment']), sorted(['ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/clued-runner-hook/clued-runner-job-started.sh',
                                                            'CLUED_RUNNER_HOOK_ENFORCE=1']))
+
+    def test_the_hook_variables_in_the_runners_env_file_are_read_too(self):
+        # scripts/runner/README.md step 3 puts them in the runner directory's .env, not in a drop-in
+        s = self.system(env='CLUED_RUNNER_HOOK_ENFORCE=0')
+        s.texts['/home/runner/actions-runner/.env'] = ('LANG=C.UTF-8\n'
+                                                       'ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/clued-runner-hook/clued-runner-job-started.sh\n'
+                                                       'CLUED_RUNNER_HOOK_APP_KEY_FILE=/opt/clued-runner-hook/app.pem\n'
+                                                       'CLUED_RUNNER_HOOK_ENFORCE=1\n'
+                                                       'CLUED_RUNNER_HOOK_NODE=/home/runner/actions-runner/externals/node20/bin/node\n')
+        a = slots.old_service(SLOT, s, self.state)
+        self.assertEqual(sorted(a['environment']), sorted([
+            'ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/clued-runner-hook/clued-runner-job-started.sh',
+            'CLUED_RUNNER_HOOK_APP_KEY_FILE=/opt/clued-runner-hook/app.pem',
+            'CLUED_RUNNER_HOOK_ENFORCE=1',
+            'CLUED_RUNNER_HOOK_NODE=/home/runner/actions-runner/externals/node20/bin/node']))
 
     def test_disable_then_restore_puts_the_old_service_back_as_it_was(self):
         s = self.system()
@@ -370,24 +519,147 @@ class OldService(Scratch):
         self.assertEqual(slots.list_slots(s)['slots'], ['clued-ci-company-linux-01', 'clued-ci-company-linux-02'])
 
 
-class Mirrors(unittest.TestCase):
-    def test_two_pull_through_mirrors_on_loopback_run_by_root_docker(self):
-        for name, remote, port in (('docker.io', 'https://registry-1.docker.io', '5000'), ('ghcr.io', 'https://ghcr.io', '5001')):
-            argv = slots.mirror_argv(name, '/var/lib/clued-runner-slots')
-            self.assertEqual(argv[:3], ['/usr/bin/docker', 'run', '--rm'])
-            self.assertIn('REGISTRY_PROXY_REMOTEURL=' + remote, argv)
-            self.assertIn('127.0.0.1:' + port + ':5000', argv)
-            self.assertRegex(argv[-1], r'^registry:2\.[0-9.]+@sha256:[0-9a-f]{64}$')
-        with self.assertRaises(slots.Refusal):
-            slots.mirror_argv('quay.io', '/var/lib/clued-runner-slots')
+class Hook(Scratch):
+    """The old runner's hook reads its App key (640 root:runner) and runs its node from the runner directory under /home: neither is
+    in the job's reach (its own group; ProtectHome=tmpfs). The launch copies the key into the job root and points the node there."""
 
-    def test_units_are_in_the_package_tree(self):
-        unit = (R / 'linux' / 'systemd' / 'clued-ci-registry-mirror@.service').read_text(encoding='utf-8')
-        self.assertIn('--mirror %i', unit)
-        self.assertIn('Requires=docker.service', unit)
-        main = (R / 'linux' / 'systemd' / 'clued-runner-slots.service').read_text(encoding='utf-8')
-        self.assertIn('clued-ci-registry-mirror@docker.io.service', main)
-        self.assertIn('clued-ci-registry-mirror@ghcr.io.service', main)
+    def setUp(self):
+        super().setUp()
+        self.key = self.state + '/app.pem'
+        with open(self.key, 'wb') as f: f.write(b'-----BEGIN RSA PRIVATE KEY-----\nk\n-----END RSA PRIVATE KEY-----\n')
+        os.chmod(self.key, 0o640)
+
+    def hooked(self, **extra):
+        spec = self.spec()
+        spec['environment'].update({'CLUED_RUNNER_HOOK_APP_KEY_FILE': self.key,
+                                    'CLUED_RUNNER_HOOK_NODE': '/home/runner/actions-runner/externals/node20/bin/node'}, **extra)
+        return spec
+
+    def test_the_key_is_copied_into_the_job_root_for_the_job_user_only(self):
+        system = FakeSystem(groups=[USER])
+        report = self.launch(system, self.hooked())
+        self.assertTrue(report['ok'], report)
+        lay = slots.job_layout(SLOT, 1, self.state)
+        env = system.credential_seen['environment']
+        self.assertEqual(env['CLUED_RUNNER_HOOK_APP_KEY_FILE'], lay['jobRoot'] + '/_hook/app.pem')
+        path, data, mode = system.key_seen
+        with open(self.key, 'rb') as f: self.assertEqual(data, f.read())
+        if os.name == 'posix':
+            self.assertEqual(mode, 0o400)
+        self.assertIn(['/usr/bin/chown', '--no-dereference', f'{USER}:{USER}', '--', lay['jobRoot'] + '/_hook', path], system.calls)
+        # gone with the job root; the original stays
+        self.assertFalse(os.path.exists(lay['jobRoot']))
+        self.assertTrue(os.path.exists(self.key))
+
+    def test_the_hook_node_is_the_job_roots_own(self):
+        system = FakeSystem(groups=[USER])
+        self.assertTrue(self.launch(system, self.hooked())['ok'])
+        lay = slots.job_layout(SLOT, 1, self.state)
+        node = system.credential_seen['environment']['CLUED_RUNNER_HOOK_NODE']
+        self.assertEqual(node, lay['jobRoot'] + '/externals/node20/bin/node')
+        self.assertFalse(node.startswith('/home/'))
+
+    def test_a_hook_path_the_job_cannot_reach_is_refused(self):
+        lay = slots.job_layout(SLOT, 1, self.state)
+        for extra in ({'CLUED_RUNNER_HOOK_APP_KEY_FILE': self.state + '/no-such.pem'},
+                      {'CLUED_RUNNER_HOOK_NODE': '/home/runner/node'}):
+            system = FakeSystem(groups=[USER])
+            report = self.launch(system, self.hooked(**extra))
+            self.assertFalse(report['ok'], extra)
+            self.assertRegex(report['code'], r'^RUNNER_SLOT_HOOK_[A-Z_]+$')
+            self.assertFalse([c for c in system.calls if '--unit=' + lay['unit'] in c])
+            self.assertFalse(os.path.exists(lay['jobRoot']))
+
+
+class Mirrors(Scratch):
+    def test_one_pull_through_mirror_on_a_fixed_private_address_not_the_loopback(self):
+        argv = slots.mirror_argv('/var/lib/clued-runner-slots')
+        self.assertEqual(argv[:3], ['/usr/bin/docker', 'run', '--rm'])
+        self.assertIn('REGISTRY_PROXY_REMOTEURL=https://registry-1.docker.io', argv)
+        publish = argv[argv.index('--publish') + 1]
+        self.assertEqual(publish, '198.18.0.1:5000:5000')
+        self.assertFalse(any('127.0.0.1' in a for a in argv))
+        self.assertFalse(any('ghcr' in a for a in argv))
+        self.assertRegex(argv[-1], r'^registry:2\.[0-9.]+@sha256:[0-9a-f]{64}$')
+        self.assertFalse(hasattr(slots, 'MIRRORS'))
+        self.assertEqual(slots.mirror_link_argvs(), [
+            ['/usr/sbin/ip', 'link', 'add', 'clued-mirror0', 'type', 'dummy'],
+            ['/usr/sbin/ip', 'addr', 'replace', '198.18.0.1/32', 'dev', 'clued-mirror0'],
+            ['/usr/sbin/ip', 'link', 'set', 'clued-mirror0', 'up']])
+
+    def test_the_launch_starts_the_mirror_in_a_transient_unit_when_it_is_not_running(self):
+        system = FakeSystem(groups=[USER])
+        self.assertTrue(self.launch(system)['ok'])
+        mirror = [c for c in system.calls if os.path.basename(c[0]) == 'systemd-run' and '--unit=clued-ci-registry-mirror.service' in c]
+        self.assertEqual(len(mirror), 1)
+        argv = mirror[0]
+        p = props(argv)
+        self.assertEqual(p['Requires'], ['docker.service']); self.assertEqual(p['After'], ['docker.service'])
+        self.assertEqual(p['ExecStopPost'], ['/usr/sbin/ip link delete clued-mirror0'])
+        self.assertNotIn('--wait', argv)
+        self.assertEqual(argv[argv.index('--') + 1:], [slots.PYTHON, '-I', slots.tool_path(), '--mirror'])
+        # running already: left alone
+        system = FakeSystem(groups=[USER])
+        system.units['clued-ci-registry-mirror.service'] = 'active\n'
+        self.assertTrue(self.launch(system)['ok'])
+        self.assertFalse([c for c in system.calls if '--unit=clued-ci-registry-mirror.service' in c])
+
+    def test_no_installed_units(self):
+        for unit in ('clued-ci-registry-mirror@.service', 'clued-runner-slots.service'):
+            self.assertFalse((R / 'linux' / 'systemd' / unit).exists(), unit)
+        self.assertFalse(hasattr(slots, 'SLOTS_SERVICE'))
+
+
+class PrepareHost(unittest.TestCase):
+    """The host packages rootless docker needs (uidmap, slirp4netns, rootlesskit and their libraries), installed into the slot's
+    distribution by the tool from .debs the Windows side sends on stdin, each pinned by sha256 (the manifest's runner-host debs)."""
+
+    def setUp(self):
+        self.state = tempfile.mkdtemp(prefix='clued-host-').replace('\\', '/')
+        self.addCleanup(shutil.rmtree, self.state, True)
+
+    def frames(self, *items):
+        return io.BytesIO(b''.join(len(b).to_bytes(8, 'big') + b for b in items))
+
+    def test_all_there_nothing_installed(self):
+        system = FakeSystem()
+        a = slots.prepare_host(io.BytesIO(b''), system, self.state)
+        self.assertTrue(a['ok'], a)
+        self.assertFalse([c for c in system.calls if os.path.basename(c[0]) == 'dpkg'])
+
+    def test_a_missing_newuidmap_asks_for_the_pinned_debs(self):
+        system = FakeSystem(executables=[e for e in slots.HOST_EXECUTABLES if e != '/usr/bin/newuidmap'])
+        a = slots.prepare_host(io.BytesIO(b''), system, self.state)
+        self.assertEqual((a['ok'], a['code']), (False, 'RUNNER_SLOT_HOST_PACKAGES_MISSING'))
+        self.assertEqual(a['debs'], [{'fileName': d['fileName'], 'sha256': d['sha256'], 'bytes': d['bytes']} for d in slots.RUNNER_HOST_DEBS])
+        self.assertFalse([c for c in system.calls if os.path.basename(c[0]) == 'dpkg'])
+
+    def test_the_sent_debs_are_checked_then_dpkg_installed_first(self):
+        fake = [b'deb-' + d['package'].encode() for d in slots.RUNNER_HOST_DEBS]
+        pins = [dict(d, sha256=hashlib.sha256(b).hexdigest(), bytes=len(b)) for d, b in zip(slots.RUNNER_HOST_DEBS, fake)]
+        system = FakeSystem(executables=[e for e in slots.HOST_EXECUTABLES if e != '/usr/bin/newuidmap'])
+        a = slots.prepare_host(self.frames(*fake), system, self.state, pins=pins)
+        self.assertTrue(a['ok'], a)
+        dpkg = [c for c in system.calls if os.path.basename(c[0]) == 'dpkg']
+        self.assertEqual(len(dpkg), 1)
+        self.assertEqual(dpkg[0][:2], ['/usr/bin/dpkg', '-i'])
+        self.assertEqual(system.dpkg_files, fake)
+        # a wrong file: nothing installed
+        system = FakeSystem(executables=[])
+        a = slots.prepare_host(self.frames(b'evil', *fake[1:]), system, self.state, pins=pins)
+        self.assertEqual((a['ok'], a['code']), (False, 'RUNNER_SLOT_HOST_DEB_PIN'))
+        self.assertFalse([c for c in system.calls if os.path.basename(c[0]) == 'dpkg'])
+
+    def test_still_missing_after_dpkg_is_refused(self):
+        fake = [b'x' + d['package'].encode() for d in slots.RUNNER_HOST_DEBS]
+        pins = [dict(d, sha256=hashlib.sha256(b).hexdigest(), bytes=len(b)) for d, b in zip(slots.RUNNER_HOST_DEBS, fake)]
+        system = FakeSystem(executables=[])
+        system.run = lambda argv, input=None: (system.calls.append(list(argv)), (0, ''))[1]
+        a = slots.prepare_host(self.frames(*fake), system, self.state, pins=pins)
+        self.assertEqual((a['ok'], a['code']), (False, 'RUNNER_SLOT_HOST_PACKAGES_NOT_INSTALLED'))
+
+    def test_the_executables_are_the_rootless_ones(self):
+        self.assertEqual(slots.HOST_EXECUTABLES, ('/usr/bin/newuidmap', '/usr/bin/newgidmap', '/usr/bin/slirp4netns', '/usr/bin/rootlesskit'))
 
 
 class Pins(unittest.TestCase):
@@ -397,24 +669,27 @@ class Pins(unittest.TestCase):
         self.assertEqual(slots.RUNNER_ARCHIVE_SHA256, pkg['linux_x64_sha256'])
         self.assertEqual(slots.RUNNER_ARCHIVE, f"actions-runner-linux-x64-{pkg['version']}.tar.gz")
 
-    def test_rootless_host_packages_are_pinned_debs(self):
-        # docker-ce-rootless-extras (dockerd-rootless.sh, rootlesskit) is not among them: its file is on download.docker.com and the
-        # prerequisite rule (rollout/fleet/candidate-preflight.mjs) pins every .deb to one snapshot.ubuntu.com timestamp
+    def test_rootless_host_packages_are_the_manifests_runner_host_debs(self):
+        # Ubuntu's rootlesskit at the same snapshot.ubuntu.com timestamp as every prerequisite .deb (docker-ce-rootless-extras is on
+        # download.docker.com); installed into the slot's distribution by --prepare-host, not by first-host-prep (the resident's)
         m = json.loads((R / 'rollout' / 'fleet' / 'prereq-manifest.json').read_text(encoding='utf-8'))
-        have = {d['package'] for d in m['debs']}
-        for p in ('uidmap', 'libsubid4', 'slirp4netns', 'libslirp0'):
-            self.assertIn(p, have)
+        host = [d for d in m['debs'] if d.get('target') == 'runner-host']
+        self.assertEqual(sorted(d['package'] for d in host), ['libslirp0', 'libsubid4', 'rootlesskit', 'slirp4netns', 'uidmap'])
+        self.assertEqual([{k: d[k] for k in ('package', 'fileName', 'sha256', 'bytes')} for d in sorted(host, key=lambda d: d['package'])],
+                         [{k: d[k] for k in ('package', 'fileName', 'sha256', 'bytes')} for d in slots.RUNNER_HOST_DEBS])
+        rootlesskit = next(d for d in host if d['package'] == 'rootlesskit')
+        self.assertTrue(rootlesskit['url'].startswith('https://snapshot.ubuntu.com/ubuntu/20261121T000000Z/pool/universe/r/rootlesskit/'))
         prep = (R / 'linux' / 'first-host-prep.sh').read_text(encoding='utf-8')
         for exe in ('/usr/bin/newuidmap', '/usr/bin/newgidmap', '/usr/bin/slirp4netns'):
-            self.assertIn(exe, prep)
+            self.assertNotIn(exe, prep)
 
 
 def _node_probe_ready():
     return (sys.platform.startswith('linux') and os.environ.get('CLUED_RUNNER_SLOTS_NODE_PROBE') == '1' and hasattr(os, 'geteuid')
-            and os.geteuid() == 0 and os.path.exists(slots.TOOL) and open('/proc/1/comm').read().strip() == 'systemd')
+            and os.geteuid() == 0 and os.path.exists(slots.tool_path()) and open('/proc/1/comm').read().strip() == 'systemd')
 
 
-@unittest.skipUnless(_node_probe_ready(), 'node only: root in CluedCI-Linux with systemd, rootless docker and the installed tool '
+@unittest.skipUnless(_node_probe_ready(), 'node only: root in CluedCI-Linux with systemd, rootless docker and the loader-kept tool '
                      '(CLUED_RUNNER_SLOTS_NODE_PROBE=1); the isolation probe workflow checks the same on linux-01')
 class NodeProbe(unittest.TestCase):
     """Two jobs in a row through the real tool, with a stand-in runner body (no GitHub): job 1 leaves a detached container and a

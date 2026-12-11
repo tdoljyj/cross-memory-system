@@ -1,27 +1,35 @@
 #!/usr/bin/python3.12 -I
-"""The Linux runner slots (cbe653ca step 4; PLAN-cbe653ca-jit-runner-20261211 §2.2 Linux, §2.3, §2.5 items 2-3).
+"""The Linux runner slots (cbe653ca step 4; PLAN-cbe653ca-jit-runner-20261211 §2.2 Linux, §2.3, §2.5 items 2-3;
+PLAN-cbe653ca-s4-blockers-20261211 items 2-4, 7-9).
 
-Root's verbs in CluedCI-Linux, the Linux half of CluedRunnerSlots (windows/RunnerSlotSupervisor.cs). src/runner-slot.mjs runs them
-from Windows as `wsl.exe --distribution CluedCI-Linux --user root --exec /usr/bin/python3.12 -I <this file> <verb> [slot]`, its
-input as JSON on stdin; each verb answers one JSON line on stdout:
+Root's verbs in the slot's distribution (node-profiles.json linux_runner.distro), the Linux half of CluedRunnerSlots
+(windows/RunnerSlotSupervisor.cs). The generation installs nothing of this file into any distribution: src/runner-slot.mjs sends its
+bytes on stdin through `CluedRunnerSlots.exe --operator-wsl` (wsl.exe in the Owner's session: WSL distributions are per user)
+    wsl.exe --distribution <distro> --user root --exec /usr/bin/python3.12 -I -c <LINUX_LOADER> <sha256> <verb> [slot]
+and the fixed loader keeps them, when their sha256 is the one in argv, as <state>/tool-<sha256> (tool_path) and runs that file with
+the verb and the rest of stdin. Each verb answers one JSON line on stdout:
 
   --slots                    the slots of this distribution: its old runner services (actions.runner.<repo>.<slot>.service)
-  --old-service <slot>       that service: state, start type, busy (a Runner.Worker in its cgroup), its hook variables, and whether
-                             this tool disabled it
+  --old-service <slot>       that service: state, start type, busy (a Runner.Worker in its cgroup), its hook variables (the unit's
+                             Environment and its runner directory's .env), and whether this tool disabled it
   --old-service-disable      stdin {service}: its unit file state remembered (once), disabled, stopped when no job of it runs
   --old-service-restore      stdin {service}: back as it was (enabled again when it was), started
+  --prepare-host             stdin: nothing, or the runner-host .debs (each an 8-byte big-endian length, then its bytes): the
+                             rootless executables present, or those .debs checked against their pins and installed with dpkg -i
   --prepare-body <slot>      the pinned runner archive the old service was installed from, unpacked once into a root-owned body
   --launch                   stdin the launch spec (contract runner-slot-launch/1, the JIT config in its environment): one job
   --unit-main                (inside the job's unit, as the job user) rootless dockerd, then the runner
-  --mirror <docker.io|ghcr.io>  (clued-ci-registry-mirror@.service) the registry:2 pull-through proxy on the loopback
+  --rootless-child           (rootlesskit's child, in its namespaces) the parent's /run/docker leftovers cleared, then dockerd
+  --mirror                   (the transient unit clued-ci-registry-mirror.service) the docker.io pull-through proxy on 198.18.0.1
 
-One job (--launch): the fixed user runner-<slot> (never in docker or sudo; created in its own group only), a fresh job root
-<state>/<slot>/<sequence> holding its home, work, TEMP, the rootless docker data-root and the npm cache's upper layer (overlay on the
-shared read-only lower), the runner body hard-linked in; then a systemd-run transient unit (KillMode=control-group,
-ProtectSystem=strict, ProtectHome=tmpfs, PrivateTmp=yes, ReadWritePaths=<job root>) as that user, which starts rootless dockerd and
-then the runner. The JIT config reaches the unit only through a root-only credential file it loads (LoadCredential), never a
-command line; only the runner's environment holds it. After the runner: the unit stopped (every process of it, the job's dockerd and
-containers included), the npm overlay unmounted, the job root deleted.
+One job (--launch): the fixed user runner-<slot> (never in docker or sudo; created in its own group only, with subordinate ids), a
+fresh job root <state>/<slot>/<sequence> holding its home, work, TEMP, the rootless docker data-root, the npm cache's upper layer
+(overlay on the shared read-only lower) and the hook's App key, the runner body hard-linked in; then a systemd-run transient unit
+(KillMode=control-group, ProtectSystem=strict, ProtectHome=tmpfs, PrivateTmp=yes, ReadWritePaths=<job root>) as that user, which
+starts rootless dockerd (Ubuntu's rootlesskit with slirp4netns, the host loopback out of reach) and then the runner. The JIT config
+reaches the unit only through a root-only credential file it loads (LoadCredential), never a command line; only the runner's
+environment holds it. After the runner: the unit stopped (every process of it, the job's dockerd and containers included), the npm
+overlay unmounted, the job root deleted.
 
 The unit's runtime directory (XDG_RUNTIME_DIR: dockerd's and containerd's sockets) is systemd's RuntimeDirectory under /run, removed
 with the unit: a socket path under the job root would pass the 108-byte limit of a unix socket address.
@@ -49,10 +57,10 @@ LAUNCH_KEYS = ('body', 'contract', 'environment', 'sequence', 'slot')
 REQUIRED_ENVIRONMENT = ('TEMP', 'TMP', 'RUNNER_TOOL_CACHE', 'npm_config_cache', JIT_VARIABLE)
 
 STATE = '/var/lib/clued-runner-slots'
-TOOL = '/opt/clued-independent-ci/resident-v1/bin/clued-runner-slots'
 PYTHON = '/usr/bin/python3.12'
 SYSTEMCTL = '/usr/bin/systemctl'
-SLOTS_SERVICE = 'clued-runner-slots.service'
+SYSTEMD_RUN = '/usr/bin/systemd-run'
+IP = '/usr/sbin/ip'
 PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 # The runner package of scripts/ci/self-hosted/node-profiles.json (runner_package; test_runner_slot_linux.py holds them equal); the old
 # service's directory keeps the archive it was installed from (scripts/runner/bootstrap-linux-runner.sh).
@@ -63,14 +71,52 @@ BODY_COMPLETE = '.clued-body-complete'
 PRIVILEGED_GROUPS = ('docker', 'sudo', 'admin', 'wheel', 'root')
 USER_NAME_MAX = 32   # useradd's limit
 
-# rootless dockerd (docker-ce-rootless-extras): slirp4netns shows the distribution's loopback to the job as 10.0.2.2
-DOCKERD_ROOTLESS = '/usr/bin/dockerd-rootless.sh'
-HOST_FROM_JOB = '10.0.2.2'
-# registry:2 is 2.8.3 (Docker Hub, read 2026-12-11); proxy mode (REGISTRY_PROXY_REMOTEURL) serves pulls only, a push is refused
+# These very bytes, as the loader keeps them (src/runner-slot.mjs LINUX_LOADER): <state>/tool-<their sha256>. The units this tool
+# starts run that file; the generation installs no copy of it anywhere.
+with open(__file__, 'rb') as _self:
+    TOOL_SHA256 = hashlib.sha256(_self.read()).hexdigest()
+
+
+def tool_path():
+    return f'{STATE}/tool-{TOOL_SHA256}'
+
+
+# rootless dockerd: Ubuntu's rootlesskit (docker.io ships no dockerd-rootless.sh; docker-ce-rootless-extras is another archive's)
+# around the distribution's own dockerd, the launch dockerd-rootless.sh would make: slirp4netns, /etc and /run copied up, the host
+# loopback out of the job's reach; its child (--rootless-child) clears what the parent's dockerd left in the copied-up /run
+ROOTLESSKIT = '/usr/bin/rootlesskit'
+DOCKERD = '/usr/bin/dockerd'
+ROOTLESS_CHILD_REMOVES = ('/run/docker', '/run/containerd', '/run/xtables.lock')
+# rootlesskit's own defaults for the slirp4netns network as dockerd-rootless.sh passes them
+ROOTLESSKIT_NETWORK = ('--mtu=65520', '--port-driver=builtin', '--slirp4netns-sandbox=auto', '--slirp4netns-seccomp=auto')
+# The docker.io pull-through mirror, one per distribution, on a fixed private address (RFC 2544's 198.18.0.0/15) of a dummy link its
+# transient unit makes: the job's dockerd reaches it through slirp4netns like any outside address, the loopback stays unreachable.
+# registry:2 is 2.8.3 (Docker Hub, read 2026-12-11); proxy mode (REGISTRY_PROXY_REMOTEURL) serves pulls only, a push is refused.
 MIRROR_IMAGE = 'registry:2.8.3@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373'
-MIRRORS = {'docker.io': ('https://registry-1.docker.io', 5000), 'ghcr.io': ('https://ghcr.io', 5001)}
+MIRROR_REMOTE = 'https://registry-1.docker.io'
+MIRROR_ADDRESS = '198.18.0.1'
+MIRROR_PORT = 5000
+MIRROR_LINK = 'clued-mirror0'
+MIRROR_UNIT = 'clued-ci-registry-mirror.service'
 # systemd's DefaultTimeoutStartSec: how long the unit waits for its dockerd's socket
 DOCKERD_START_SECONDS = 90
+
+# The executables rootless docker needs in the slot's distribution, and the .debs that bring them: the prerequisite manifest's debs
+# with target runner-host (rollout/fleet/prereq-manifest.json; test_runner_slot_linux.py holds them equal), sorted by package.
+HOST_EXECUTABLES = ('/usr/bin/newuidmap', '/usr/bin/newgidmap', '/usr/bin/slirp4netns', '/usr/bin/rootlesskit')
+RUNNER_HOST_DEBS = [
+    {'package': 'libslirp0', 'fileName': 'libslirp0_4.7.0-1ubuntu3.1_amd64.deb',
+     'sha256': '4efa2d1c509de4d10fe965e86a3d864bf542996caf476d9111fd882c73857164', 'bytes': 63830},
+    {'package': 'libsubid4', 'fileName': 'libsubid4_4.13+dfsg1-4ubuntu3.2_amd64.deb',
+     'sha256': 'ba97fd28c53560a8d2a2261e8f75a7ab4112535b12f9fe1d50970c30051da0da', 'bytes': 23442},
+    {'package': 'rootlesskit', 'fileName': 'rootlesskit_1.1.1-1ubuntu0.24.04.3_amd64.deb',
+     'sha256': '219b47d9d30a9bcec6890d0572e4a8fa3ec91893158ff42bf9e4006d8c0afbe3', 'bytes': 4494496},
+    {'package': 'slirp4netns', 'fileName': 'slirp4netns_1.2.1-1build2_amd64.deb',
+     'sha256': '3fc72a72a376a3ad3b439434bc87d89d245f9d54a1d540e8a06b74d4e2385e0a', 'bytes': 34894},
+    {'package': 'uidmap', 'fileName': 'uidmap_4.13+dfsg1-4ubuntu3.2_amd64.deb',
+     'sha256': 'a80cb7f72dd18c73cbb0b07b7fbe855504f26bfafae072a9b3d125c89d499b9e', 'bytes': 26006},
+]
+DPKG = '/usr/bin/dpkg'
 
 
 class Refusal(Exception):
@@ -110,17 +156,33 @@ def job_layout(slot, sequence, state=STATE):
 # ---- what runs inside the unit
 
 def rootless_daemon_config():
-    return {'registry-mirrors': [f'http://{HOST_FROM_JOB}:{MIRRORS["docker.io"][1]}'],
-            'insecure-registries': [f'{HOST_FROM_JOB}:{port}' for _, port in MIRRORS.values()]}
+    mirror = f'{MIRROR_ADDRESS}:{MIRROR_PORT}'
+    return {'registry-mirrors': ['http://' + mirror], 'insecure-registries': [mirror]}
 
 
 def dockerd_argv(lay):
-    return [DOCKERD_ROOTLESS, '--data-root=' + lay['docker'], '--config-file=' + lay['home'] + '/.config/docker/daemon.json']
+    """rootlesskit (its state, the child's pid and the api socket, in the unit's runtime directory), its child this tool's
+    --rootless-child with dockerd's arguments."""
+    return [ROOTLESSKIT, '--net=slirp4netns', '--copy-up=/etc', '--copy-up=/run', '--propagation=rslave', '--disable-host-loopback',
+            *ROOTLESSKIT_NETWORK, '--state-dir=' + lay['run'] + '/rootlesskit',
+            PYTHON, '-I', tool_path(), '--rootless-child',
+            '--data-root=' + lay['docker'], '--config-file=' + lay['home'] + '/.config/docker/daemon.json']
+
+
+def rootless_child(args):
+    """In rootlesskit's namespaces: the copied-up /run holds links to the parent's /run/docker, /run/containerd and xtables lock;
+    they go first so this dockerd makes its own (dockerd-rootless.sh's child: rm -f of the same three), then the distribution's
+    dockerd with the given arguments."""
+    for path in ROOTLESS_CHILD_REMOVES:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+    os.execv(DOCKERD, [DOCKERD, *args])
 
 
 def dockerd_environment(lay):
-    return {'PATH': PATH, 'HOME': lay['home'], 'XDG_RUNTIME_DIR': lay['run'], 'LANG': 'C.UTF-8',
-            'DOCKERD_ROOTLESS_ROOTLESSKIT_NET': 'slirp4netns', 'DOCKERD_ROOTLESS_ROOTLESSKIT_DISABLE_HOST_LOOPBACK': 'false'}
+    return {'PATH': PATH, 'HOME': lay['home'], 'XDG_RUNTIME_DIR': lay['run'], 'LANG': 'C.UTF-8'}
 
 
 def runner_argv(lay):
@@ -177,6 +239,9 @@ class System:
         with open(path, encoding='utf-8') as f:
             return f.read()
 
+    def exists(self, path):
+        return os.path.exists(path)
+
     def cgroup_commands(self, cgroup):
         out = []
         for d, _, files in os.walk('/sys/fs/cgroup' + cgroup):
@@ -221,8 +286,37 @@ def parse_launch(text, state):
     return {'slot': d['slot'], 'sequence': sequence, 'body': d['body'], 'environment': env}
 
 
+SUBID_FILES = ('/etc/subuid', '/etc/subgid')
+
+
+def has_ranges(user, system):
+    """The user has its subordinate uid and gid range (rootless docker maps the job's containers into them)."""
+    for path in SUBID_FILES:
+        try:
+            text = system.read_text(path)
+        except OSError:
+            return False
+        if not any(line.split(':', 1)[0] == user for line in text.splitlines()):
+            return False
+    return True
+
+
 def ensure_user(user, system):
+    # useradd(8) gives a new user a subordinate range only when /etc/subuid and /etc/subgid exist (a WSL image may have neither)
+    for path in SUBID_FILES:
+        try:
+            system.read_text(path)
+        except FileNotFoundError:
+            if system.run(['/usr/bin/install', '-m', '0644', '-o', 'root', '-g', 'root', '/dev/null', path])[0] != 0:
+                raise Refusal('RUNNER_SLOT_SUBUID_MISSING')
+        except OSError:
+            pass
     rc, out = system.run(['/usr/bin/id', '-nG', user])
+    if rc == 0 and not set(out.split()) & set(PRIVILEGED_GROUPS) and not has_ranges(user, system):
+        # made before the files were there: no range; nothing of it is kept between jobs, so it is made again
+        if system.run(['/usr/sbin/userdel', user])[0] != 0:
+            raise Refusal('RUNNER_SLOT_USER_NOT_RECREATED')
+        rc = 1
     if rc != 0:
         # its own group only; no home on disk (each job's home is in its job root), no login
         rc, _ = system.run(['/usr/sbin/useradd', '--user-group', '--no-create-home', '--home-dir', '/nonexistent', '--shell', '/usr/sbin/nologin', user])
@@ -233,14 +327,8 @@ def ensure_user(user, system):
             raise Refusal('RUNNER_SLOT_USER_NOT_CREATED')
     if set(out.split()) & set(PRIVILEGED_GROUPS):
         raise Refusal('RUNNER_SLOT_USER_PRIVILEGED')
-    # rootless docker maps the job's containers into the user's subordinate ids (useradd gives a new user its range)
-    for path in ('/etc/subuid', '/etc/subgid'):
-        try:
-            text = system.read_text(path)
-        except OSError:
-            text = ''
-        if not any(line.split(':', 1)[0] == user for line in text.splitlines()):
-            raise Refusal('RUNNER_SLOT_SUBUID_MISSING')
+    if not has_ranges(user, system):
+        raise Refusal('RUNNER_SLOT_SUBUID_MISSING')
 
 
 def unlink(path):
@@ -257,8 +345,23 @@ def remove_root(lay, system):
         if system.is_mount(lay['npmCache']):
             return False
     if os.path.lexists(lay['jobRoot']):
-        shutil.rmtree(lay['jobRoot'], ignore_errors=True)
+        rmtree(lay['jobRoot'])
     return not os.path.lexists(lay['jobRoot'])
+
+
+def rmtree(path):
+    """shutil.rmtree, a read-only entry made writable and tried once more (the hook key is 0400; elsewhere than Linux a
+    read-only file cannot be deleted)."""
+    def again(function, name, _):
+        try:
+            os.chmod(name, 0o700)
+            function(name)
+        except OSError:
+            pass
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=again)
+    else:
+        shutil.rmtree(path, onerror=again)
 
 
 def stop_unit(unit, system):
@@ -313,12 +416,83 @@ def write_credential(lay, environment):
 
 def transient_unit_argv(lay):
     p = lambda k, v: f'--property={k}={v}'
-    return ['/usr/bin/systemd-run', '--quiet', '--wait', '--collect', '--service-type=exec', '--unit=' + lay['unit'],
+    return [SYSTEMD_RUN, '--quiet', '--wait', '--collect', '--service-type=exec', '--unit=' + lay['unit'],
             '--uid=' + lay['user'], '--gid=' + lay['user'],
             p('KillMode', 'control-group'), p('ProtectSystem', 'strict'), p('ProtectHome', 'tmpfs'), p('PrivateTmp', 'yes'),
             p('ReadWritePaths', lay['jobRoot']), p('RuntimeDirectory', lay['runtimeDirectory']), p('RuntimeDirectoryMode', '0700'),
             p('LoadCredential', 'launch:' + lay['credential']), p('WorkingDirectory', lay['jobRoot']),
-            '--', PYTHON, '-I', TOOL, '--unit-main']
+            '--', PYTHON, '-I', tool_path(), '--unit-main']
+
+
+HOOK_KEY = 'CLUED_RUNNER_HOOK_APP_KEY_FILE'
+HOOK_NODE = 'CLUED_RUNNER_HOOK_NODE'
+
+
+def hook_environment(lay, environment, system):
+    """The old runner's hook reads its App key (root:runner 640) and runs the node of its runner directory under /home: the job
+    user is in neither group, ProtectHome=tmpfs hides /home. The key is copied into the job root for the job user alone (gone with
+    the root), the node is the job root's own (the body is the same runner archive)."""
+    env = dict(environment)
+    key = env.get(HOOK_KEY)
+    if key is not None:
+        try:
+            with open(key, 'rb') as f:
+                data = f.read()
+        except OSError:
+            raise Refusal('RUNNER_SLOT_HOOK_KEY_MISSING')
+        directory = lay['jobRoot'] + '/_hook'
+        copy = directory + '/app.pem'
+        os.mkdir(directory, 0o700)
+        with os.fdopen(os.open(copy, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400), 'wb') as f:
+            f.write(data)
+        if system.run(['/usr/bin/chown', '--no-dereference', f'{lay["user"]}:{lay["user"]}', '--', directory, copy])[0] != 0:
+            raise Refusal('RUNNER_SLOT_HOOK_KEY_NOT_OWNED')
+        env[HOOK_KEY] = copy
+    node = env.get(HOOK_NODE)
+    if node is not None:
+        if '/externals/' in node:
+            env[HOOK_NODE] = lay['jobRoot'] + '/externals/' + node.split('/externals/', 1)[1]
+        elif node.startswith(('/home/', '/root/')):
+            raise Refusal('RUNNER_SLOT_HOOK_NODE_UNREACHABLE')
+    return env
+
+
+def mirror_link_argvs():
+    """The dummy link with the mirror's address (made by the mirror's unit, deleted when it stops)."""
+    return [[IP, 'link', 'add', MIRROR_LINK, 'type', 'dummy'],
+            [IP, 'addr', 'replace', MIRROR_ADDRESS + '/32', 'dev', MIRROR_LINK],
+            [IP, 'link', 'set', MIRROR_LINK, 'up']]
+
+
+def mirror_argv(state=STATE):
+    return ['/usr/bin/docker', 'run', '--rm', '--name', 'clued-registry-mirror', '--label', 'clued.role=registry-mirror',
+            '--publish', f'{MIRROR_ADDRESS}:{MIRROR_PORT}:5000', '--volume', f'{state}/mirror/docker.io:/var/lib/registry',
+            '--env', 'REGISTRY_PROXY_REMOTEURL=' + MIRROR_REMOTE, MIRROR_IMAGE]
+
+
+def mirror_unit_argv():
+    return [SYSTEMD_RUN, '--quiet', '--collect', '--unit=' + MIRROR_UNIT,
+            '--property=Requires=docker.service', '--property=After=docker.service',
+            f'--property=ExecStopPost={IP} link delete {MIRROR_LINK}',
+            '--', PYTHON, '-I', tool_path(), '--mirror']
+
+
+def start_mirror(system):
+    """The mirror's transient unit, started when it does not run (best effort)."""
+    _, out = system.run([SYSTEMCTL, 'show', MIRROR_UNIT, '--property=ActiveState', '--value'])
+    if out.strip() not in ('active', 'activating', 'reloading'):
+        system.run(mirror_unit_argv())
+
+
+def mirror_main():
+    for i, argv in enumerate(mirror_link_argvs()):
+        # the link may be there from before (a mirror that ended without its ExecStopPost)
+        if subprocess.run(argv).returncode != 0 and i > 0:
+            print('clued-runner-slots: the mirror address is not set up:', ' '.join(argv), file=sys.stderr)
+            return 1
+    os.makedirs(f'{STATE}/mirror/docker.io', mode=0o700, exist_ok=True)
+    command = mirror_argv()
+    os.execv(command[0], command)
 
 
 def launch(text, system, state=STATE):
@@ -335,9 +509,10 @@ def launch(text, system, state=STATE):
         remove_leftovers(lay, system)
         began = True
         prepare_root(lay, spec['body'], system)
-        # the registry mirrors (best effort: a job without them pulls from the registries themselves)
-        system.run([SYSTEMCTL, 'start', '--no-block', SLOTS_SERVICE])
-        write_credential(lay, spec['environment'])
+        environment = hook_environment(lay, spec['environment'], system)
+        # the registry mirror (best effort: a job without it pulls from the registry itself)
+        start_mirror(system)
+        write_credential(lay, environment)
         exit_code = system.run_unit(transient_unit_argv(lay), lay['unit'])
     except Refusal as r:
         code = r.code
@@ -395,12 +570,28 @@ def old_service(slot, system, state=STATE):
         words = shlex.split(v.get('Environment', ''))
     except ValueError:
         words = []
+    hooks = {}
+    for w in words:
+        k, sep, value = w.partition('=')
+        if sep and HOOK_RE.match(k):
+            hooks[k] = value
+    # the runner directory's .env (the runner reads it at start; scripts/runner/README.md puts the hook variables there): it wins
+    directory = v.get('WorkingDirectory', '')
+    if directory.startswith('/'):
+        try:
+            text = system.read_text(directory.rstrip('/') + '/.env')
+        except (OSError, UnicodeDecodeError):
+            text = ''
+        for line in text.splitlines():
+            k, sep, value = line.partition('=')
+            if sep and HOOK_RE.match(k):
+                hooks[k] = value
     return {'ok': True, 'slot': slot, 'service': service, 'code': None,
             'state': 'running' if active == 'active' else 'stopped' if active in ('inactive', 'failed') else active or 'unknown',
             'startType': 'disabled' if unit_file in ('disabled', 'masked') else 'auto' if unit_file.startswith('enabled') else 'demand',
             'busy': 'Runner.Worker' in system.cgroup_commands(v.get('ControlGroup', '')) if v.get('ControlGroup') else False,
             'disabledBySupervisor': os.path.exists(state_file(state, slot)),
-            'environment': [w for w in words if '=' in w and HOOK_RE.match(w.split('=', 1)[0])]}
+            'environment': [f'{k}={value}' for k, value in hooks.items()]}
 
 
 def named(text, system):
@@ -501,13 +692,51 @@ def prepare_body(slot, system, state=STATE):
     return {'ok': ok, 'body': dest if ok else None, 'code': None if ok else 'RUNNER_SLOT_BODY_FAILED'}
 
 
-def mirror_argv(name, state=STATE):
-    if name not in MIRRORS:
-        raise Refusal('RUNNER_SLOT_MIRROR_UNKNOWN')
-    remote, port = MIRRORS[name]
-    return ['/usr/bin/docker', 'run', '--rm', '--name', 'clued-registry-mirror-' + name, '--label', 'clued.role=registry-mirror',
-            '--publish', f'127.0.0.1:{port}:5000', '--volume', f'{state}/mirror/{name}:/var/lib/registry',
-            '--env', 'REGISTRY_PROXY_REMOTEURL=' + remote, MIRROR_IMAGE]
+def read_frames(stream):
+    """The .debs on stdin: each an 8-byte big-endian length, then that many bytes, to the end; None when a frame is cut short."""
+    frames = []
+    while True:
+        head = stream.read(8)
+        if not head:
+            return frames
+        if len(head) != 8:
+            return None
+        n = int.from_bytes(head, 'big')
+        data = stream.read(n)
+        if len(data) != n:
+            return None
+        frames.append(data)
+
+
+def prepare_host(stream, system, state=STATE, pins=RUNNER_HOST_DEBS):
+    """The rootless executables in this distribution: present, nothing done; missing and no .debs on stdin, the pinned .debs named
+    (the Windows side fetches them and asks again); sent, each held to its pin, then dpkg -i of exactly those files."""
+    missing = [e for e in HOST_EXECUTABLES if not system.exists(e)]
+    if not missing:
+        return {'ok': True, 'code': None}
+    frames = read_frames(stream)
+    if not frames:
+        return {'ok': False, 'code': 'RUNNER_SLOT_HOST_PACKAGES_MISSING' if frames == [] else 'RUNNER_SLOT_HOST_DEB_PIN', 'missing': missing,
+                'debs': [{'fileName': d['fileName'], 'sha256': d['sha256'], 'bytes': d['bytes']} for d in pins]}
+    if len(frames) != len(pins) or any(len(b) != d['bytes'] or hashlib.sha256(b).hexdigest() != d['sha256'] for b, d in zip(frames, pins)):
+        return {'ok': False, 'code': 'RUNNER_SLOT_HOST_DEB_PIN', 'missing': missing}
+    directory = f'{state}/debs'
+    rmtree(directory) if os.path.lexists(directory) else None
+    os.makedirs(directory, mode=0o700)
+    paths = []
+    try:
+        for data, pin in zip(frames, pins):
+            path = directory + '/' + os.path.basename(pin['fileName'])
+            with open(path, 'xb') as f:
+                f.write(data)
+            paths.append(path)
+        system.run([DPKG, '-i', *paths])
+    finally:
+        rmtree(directory)
+    missing = [e for e in HOST_EXECUTABLES if not system.exists(e)]
+    if missing:
+        return {'ok': False, 'code': 'RUNNER_SLOT_HOST_PACKAGES_NOT_INSTALLED', 'missing': missing}
+    return {'ok': True, 'code': None}
 
 
 def main(argv):
@@ -516,9 +745,9 @@ def main(argv):
     if verb == '--unit-main':
         return unit_main()
     if verb == '--mirror':
-        command = mirror_argv(arg)
-        os.makedirs(f'{STATE}/mirror/{arg}', mode=0o700, exist_ok=True)
-        os.execv(command[0], command)
+        return mirror_main()
+    if verb == '--rootless-child':
+        rootless_child(argv[1:])
     system = System()
     stdin = lambda: sys.stdin.read()
     if verb == '--slots':
@@ -529,6 +758,8 @@ def main(argv):
         answer = old_service_disable(stdin(), system)
     elif verb == '--old-service-restore':
         answer = old_service_restore(stdin(), system)
+    elif verb == '--prepare-host':
+        answer = prepare_host(sys.stdin.buffer, system)
     elif verb == '--prepare-body':
         answer = prepare_body(arg, system)
     elif verb == '--launch':

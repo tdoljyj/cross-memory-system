@@ -70,6 +70,17 @@ grep -qvE '^[0-9a-f]{64}  [A-Za-z0-9][A-Za-z0-9._+~-]{0,200}\.deb$' "$LIST" && r
 [ "$(grep -c . "$LIST")" -ge 1 ] || refuse DEBS_LIST_EMPTY
 (cd "$DEBS" && sha256sum --quiet --strict -c "$LIST") >"$LOG" 2>&1 || refuse_tail DEBS_NOT_THE_PINNED_FILES "$LOG"
 mapfile -t FILES < <(cut -d' ' -f3- "$LIST")
+# the runner slots' rootless-docker packages (the manifest's target "runner-host": uidmap, slirp4netns, rootlesskit and their
+# libraries) are not this distribution's: linux/bin/clued-runner-slots --prepare-host installs them into the slot's own distribution
+# (cbe653ca step 4; test_runner_slot_linux.py and test-bootstrap.ps1 hold this list equal to the manifest's)
+RUNNER_HOST_PACKAGES=(libslirp0 libsubid4 rootlesskit slirp4netns uidmap)
+KEEP=()
+for f in "${FILES[@]}"; do
+  pkg=$(dpkg-deb -f "$DEBS/$f" Package) || refuse_tail "DEB_UNREADABLE:$f" "$LOG"
+  case " ${RUNNER_HOST_PACKAGES[*]} " in *" $pkg "*) ;; *) KEEP+=("$f") ;; esac
+done
+FILES=("${KEEP[@]}")
+[ "${#FILES[@]}" -ge 1 ] || refuse DEBS_LIST_EMPTY
 missing=0
 for f in "${FILES[@]}"; do
   pkg=$(dpkg-deb -f "$DEBS/$f" Package) || refuse_tail "DEB_UNREADABLE:$f" "$LOG"
@@ -87,8 +98,6 @@ if [ "$missing" = 1 ]; then
   done
 fi
 [ -x /usr/bin/python3.12 ] && [ -x /usr/bin/git ] && [ -x /usr/bin/docker ] || refuse EXECUTABLES_MISSING
-# the user-namespace tools of rootless docker for the Linux runner slots (cbe653ca step 4, framework I-3a; uidmap, slirp4netns .debs above)
-[ -x /usr/bin/newuidmap ] && [ -x /usr/bin/newgidmap ] && [ -x /usr/bin/slirp4netns ] || refuse ROOTLESS_EXECUTABLES_MISSING
 
 # 4. docker: systemd's manager answering first, then the containerd image store, then enabled and active
 #    On a cold boot of this distribution systemd may not answer yet (its bus not up), and every systemctl below would fail on that

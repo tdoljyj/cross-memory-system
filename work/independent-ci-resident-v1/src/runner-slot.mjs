@@ -14,13 +14,19 @@
 // The runner's environment is the hook variables read from the old service (V7), TEMP/TMP in its work root, the read-only tool
 // cache, a per-job npm cache and the JIT config; the config goes on stdin to --launch and into the runner's environment, never on a
 // command line (待查 8).
-// The Linux slots (cbe653ca step 4, §2.2 Linux): the same loop per slot of CluedCI-Linux, its verbs those of linux/bin/clued-runner-slots
-// run as root in that distribution through wsl.exe, their input (the launch spec with the JIT config) on wsl.exe's stdin, never in its
-// arguments; the JIT request is the same SwapBroker verb.
+// The Linux slots (cbe653ca step 4, §2.2 Linux; PLAN-cbe653ca-s4-blockers): the same loop per Linux slot of this host in
+// node-profiles.json, its verbs those of linux/bin/clued-runner-slots run as root in the slot's own distribution through
+// CluedRunnerSlots.exe --operator-wsl, the tool and its input (the launch spec with the JIT config) on stdin, never in the arguments;
+// the JIT request is the same SwapBroker verb.
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { mkdir, readFile, rm } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DEFAULT_DEADLINE_MS, DEFAULT_REPO, fetchFleetReleaseAsset } from '../rollout/fleet/fetch.mjs';
+import { PREREQ_STORE_TAG, prereqStoreName } from '../rollout/fleet/delivery-assets.mjs';
 
 export const JIT_VARIABLE = 'ACTIONS_RUNNER_INPUT_JITCONFIG';
 export const LAUNCH_CONTRACT = 'clued.independent-ci.runner-slot-launch/1';
@@ -30,10 +36,8 @@ const HOOK = /^(?:ACTIONS_RUNNER_HOOK_|CLUED_RUNNER_HOOK_)[A-Z0-9_]+$/;
 const OFF = ['SLOT_DISABLED', 'SLOT_UNKNOWN', 'RUNNER_JIT_ISSUER_NOT_CONFIGURED'];
 const IDLE_SECONDS = 60;
 const WAIT_SECONDS = 30;
-export const LINUX_DISTRIBUTION = 'CluedCI-Linux';
 export const WSL_EXE = 'C:\\Program Files\\WSL\\wsl.exe';
 export const LINUX_SLOTS_ROOT = '/var/lib/clued-runner-slots';
-export const LINUX_TOOL = '/opt/clued-independent-ci/resident-v1/bin/clued-runner-slots';
 export const LINUX_SLOT = /^clued-ci-[a-z0-9]+(?:-[a-z0-9]+)*-linux-[0-9]{2}$/;
 
 const fail = (code, detail) => { throw Object.assign(new Error(detail ? `${code} ${detail}` : code), { code }); };
@@ -153,7 +157,8 @@ export function generationMoved(currentText, entryFile) {
 }
 
 // ---- the service's child: the ports are the installed binaries' verbs, JSON on stdin and the last stdout line
-function verb(exe, args, input) {
+// head: bytes sent before the JSON input (the Linux tool and its .debs, length-framed)
+function verb(exe, args, input, head) {
   return new Promise((resolve, reject) => {
     const child = execFile(exe, args, { windowsHide: true, maxBuffer: 1 << 20 }, (error, stdout) => {
       const line = String(stdout).trim().split(/\r?\n/).at(-1) ?? '';
@@ -162,7 +167,7 @@ function verb(exe, args, input) {
       if (value && typeof value === 'object') return resolve(value);
       reject(Object.assign(new Error(`${path.win32.basename(exe)} ${args[0]}: no answer`), { code: 'RUNNER_SLOT_VERB_UNANSWERED', cause: error }));
     });
-    child.stdin.end(input === undefined ? '' : JSON.stringify(input));
+    child.stdin.end(Buffer.concat([head ?? Buffer.alloc(0), Buffer.from(input === undefined ? '' : JSON.stringify(input))]));
   });
 }
 
@@ -188,40 +193,109 @@ export function servicePorts({ root, slotsRoot }) {
 const sleepSeconds = seconds => new Promise(resolve => setTimeout(resolve, seconds * 1000));
 const logLine = entry => process.stdout.write(JSON.stringify({ at: new Date().toISOString(), ...entry }) + '\n');
 
-// One Linux slot's ports: the tool's verbs as root in CluedCI-Linux (wsl.exe --exec: no shell between), the input on stdin.
-export const linuxArgs = (verbName, ...rest) => ['--distribution', LINUX_DISTRIBUTION, '--user', 'root', '--exec', '/usr/bin/python3.12', '-I', LINUX_TOOL, verbName, ...rest];
+// One Linux slot's ports: the tool's verbs as root in the slot's own distribution. A distribution is the Owner's (WSL keeps them per
+// user), so the spawn is CluedRunnerSlots.exe --operator-wsl, which starts wsl.exe --exec (no shell between) with the Owner's session
+// token. The tool goes first on stdin (8-byte big-endian length, then its bytes) with its sha256 in the arguments; LINUX_LOADER checks
+// it, keeps it as <state>/tool-<sha256> and runs it with the verb and the rest of stdin (the pinned .debs for --prepare-host, then the
+// JSON input). No installed tool path: the generation in use is the one whose bytes are sent.
+export const LINUX_LOADER = `import hashlib,json,os,runpy,sys;d=sys.argv[1];i=sys.stdin.buffer;n=int.from_bytes(i.read(8),'big');b=i.read(n);ok=len(b)==n and hashlib.sha256(b).hexdigest()==d;ok or (sys.stdout.write(json.dumps({'ok':False,'code':'RUNNER_SLOT_TOOL_DIGEST'})),sys.exit(1));s='/var/lib/clued-runner-slots';os.makedirs(s,0o755,exist_ok=True);p=s+'/tool-'+d;t=p+'.'+str(os.getpid());x=os.path.exists(p) and open(p,'rb').read()==b;x or (o:=os.fdopen(os.open(t,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o555),'wb'),o.write(b),o.close(),os.chmod(t,0o555),os.replace(t,p));sys.argv=[p]+sys.argv[2:];runpy.run_path(p,run_name='__main__')`;
+const DISTRO = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+export const framed = bytes => { const h = Buffer.alloc(8); h.writeBigUInt64BE(BigInt(bytes.length)); return Buffer.concat([h, bytes]); };
+const sha256Of = bytes => createHash('sha256').update(bytes).digest('hex');
 
-export function linuxPorts({ root, slot, exec = verb, stopped = () => false, sleep = sleepSeconds, log = logLine }) {
-  if (!LINUX_SLOT.test(slot ?? '')) fail('RUNNER_SLOT_NO_SLOT', String(slot));
+export const linuxArgs = (distro, sha, verbName, ...rest) =>
+  ['--operator-wsl', WSL_EXE, '--distribution', distro, '--user', 'root', '--exec', '/usr/bin/python3.12', '-I', '-c', LINUX_LOADER, sha, verbName, ...rest];
+
+// fetchDeb(pin) -> the .deb's bytes ({ fileName, sha256, bytes } as the tool names it); each is held to its pin before it is sent.
+export function linuxPorts({ root, slot, tool, exec = verb, fetchDeb = null, stopped = () => false, sleep = sleepSeconds, log = logLine }) {
+  if (!LINUX_SLOT.test(slot?.name ?? '') || !DISTRO.test(slot?.distro ?? '')) fail('RUNNER_SLOT_NO_SLOT', JSON.stringify(slot ?? null));
+  if (!Buffer.isBuffer(tool) || tool.length === 0) fail('RUNNER_SLOT_TOOL_MISSING');
+  const { name, distro } = slot;
+  const exe = path.win32.join(root, 'bin', 'CluedRunnerSlots.exe');
   const broker = path.win32.join(root, 'bin', 'SwapBroker.exe');
+  const sha = sha256Of(tool);
+  const head = framed(tool);
+  const run = (verbName, rest, input, extra = null) => exec(exe, linuxArgs(distro, sha, verbName, ...rest), input, extra ? Buffer.concat([head, extra]) : head);
   const must = (answer, code) => { if (answer?.ok !== true) fail(answer?.code ?? code); return answer; };
+  const prepareHost = async () => {
+    const first = await run('--prepare-host', []);
+    if (first?.ok === true) return;
+    if (first?.code !== 'RUNNER_SLOT_HOST_PACKAGES_MISSING' || !Array.isArray(first.debs) || first.debs.length === 0) fail(first?.code ?? 'RUNNER_SLOT_HOST_FAILED');
+    if (typeof fetchDeb !== 'function') fail('RUNNER_SLOT_HOST_DEB_UNAVAILABLE');
+    const frames = [];
+    for (const pin of first.debs) {
+      const bytes = await fetchDeb(pin);
+      if (!Buffer.isBuffer(bytes) || bytes.length !== pin.bytes || sha256Of(bytes) !== pin.sha256) fail('RUNNER_SLOT_HOST_DEB_PIN', String(pin?.fileName));
+      frames.push(framed(bytes));
+    }
+    must(await run('--prepare-host', [], undefined, Buffer.concat(frames)), 'RUNNER_SLOT_HOST_FAILED');
+  };
   return {
     stopped,
-    oldService: () => exec(WSL_EXE, linuxArgs('--old-service', slot)),
-    requestJit: name => exec(broker, ['--runner-jit'], { contract: JIT_REQUEST_CONTRACT, slot: name }),
-    prepareBody: async () => must(await exec(WSL_EXE, linuxArgs('--prepare-body', slot)), 'RUNNER_SLOT_BODY_FAILED').body,
-    disableOld: async old => must(await exec(WSL_EXE, linuxArgs('--old-service-disable'), { service: old.service }), 'RUNNER_SLOT_DISABLE_FAILED'),
-    restoreOld: async old => must(await exec(WSL_EXE, linuxArgs('--old-service-restore'), { service: old.service }), 'RUNNER_SLOT_RESTORE_FAILED'),
-    launch: spec => exec(WSL_EXE, linuxArgs('--launch'), spec),
+    oldService: () => run('--old-service', [name]),
+    requestJit: slotName => exec(broker, ['--runner-jit'], { contract: JIT_REQUEST_CONTRACT, slot: slotName }),
+    prepareBody: async () => { await prepareHost(); return must(await run('--prepare-body', [name]), 'RUNNER_SLOT_BODY_FAILED').body; },
+    disableOld: async old => must(await run('--old-service-disable', [], { service: old.service }), 'RUNNER_SLOT_DISABLE_FAILED'),
+    restoreOld: async old => must(await run('--old-service-restore', [], { service: old.service }), 'RUNNER_SLOT_RESTORE_FAILED'),
+    launch: spec => run('--launch', [], spec),
     sleep,
-    log: entry => log({ slot, ...entry }),
+    log: entry => log({ slot: name, ...entry }),
   };
 }
 
-// The Linux slots of this node, found once (the tool's --slots: the distribution's old runner services); none, or no wsl.exe: none.
-// An unanswered question is asked again after the back-off (the distribution may not be up yet).
-export async function runLinuxSlots({ root, exec = verb, stopped = () => false, sleep = sleepSeconds, log = logLine }) {
-  let slots = null;
-  for (let failures = 1; slots === null && !stopped(); failures += 1) {
-    try { slots = (await exec(WSL_EXE, linuxArgs('--slots')))?.slots ?? []; } catch (error) {
-      if (error?.cause?.code === 'ENOENT') return [];
-      log({ event: 'linux-slots-unanswered', code: error?.code ?? null, failures });
+// This node's Linux slots and their distributions (scripts/ci/self-hosted/node-profiles.json: the host's linux_runner and
+// additional_linux_runners); no profile or no such host: none.
+export function linuxSlotsOf(profiles, hostname) {
+  const hosts = Array.isArray(profiles?.hosts) ? profiles.hosts : [];
+  const want = String(hostname ?? '').toLowerCase();
+  const host = hosts.find(h => typeof h?.hostname === 'string' && h.hostname.toLowerCase() === want);
+  if (!host) return [];
+  return [host.linux_runner, ...(Array.isArray(host.additional_linux_runners) ? host.additional_linux_runners : [])]
+    .filter(r => r && typeof r.name === 'string' && typeof r.distro === 'string').map(r => ({ name: r.name, distro: r.distro }));
+}
+
+// The slots the profile names that the distribution has (the tool's --slots: its old runner services), asked once per distribution;
+// no tool, no slot or no wsl.exe: none. An unanswered question (the Owner not logged on, the distribution not up) is asked again
+// after the back-off.
+export async function runLinuxSlots({ root, slots, tool, exec = verb, fetchDeb = null, stopped = () => false, sleep = sleepSeconds, log = logLine }) {
+  const wanted = (Array.isArray(slots) ? slots : []).filter(s => LINUX_SLOT.test(s?.name ?? '') && DISTRO.test(s?.distro ?? ''));
+  if (!Buffer.isBuffer(tool) || tool.length === 0 || wanted.length === 0) return [];
+  const sha = sha256Of(tool);
+  const head = framed(tool);
+  const exe = path.win32.join(root, 'bin', 'CluedRunnerSlots.exe');
+  const found = [];
+  for (const distro of [...new Set(wanted.map(s => s.distro))]) {
+    let present = null;
+    for (let failures = 1; present === null && !stopped(); failures += 1) {
+      let answer = null;
+      try { answer = await exec(exe, linuxArgs(distro, sha, '--slots'), undefined, head); } catch (error) {
+        if (error?.cause?.code === 'ENOENT') return [];
+        answer = { ok: false, code: error?.code ?? null };
+      }
+      if (answer?.ok === true) { present = Array.isArray(answer.slots) ? answer.slots : []; break; }
+      log({ event: 'linux-slots-unanswered', distro, code: answer?.code ?? null, failures });
       await sleep(backoffSeconds(failures));
     }
+    for (const s of wanted) if (s.distro === distro && (present ?? []).includes(s.name)) found.push(s);
   }
-  const mine = (Array.isArray(slots) ? slots : []).filter(slot => LINUX_SLOT.test(slot));
-  await Promise.all(mine.map(slot => runSlot(linuxPorts({ root, slot, exec, stopped, sleep, log }), { slotsRoot: LINUX_SLOTS_ROOT, layout: linuxSlotLayout })));
-  return mine;
+  await Promise.all(found.map(slot => runSlot(linuxPorts({ root, slot, tool, exec, fetchDeb, stopped, sleep, log }), { slotsRoot: LINUX_SLOTS_ROOT, layout: linuxSlotLayout })));
+  return found;
+}
+
+// The pinned .debs come from the fleet's shared prerequisite store (rollout/fleet/delivery-assets.mjs PREREQ_STORE_TAG), by sha256.
+function storeDebs(slotsRoot) {
+  return async pin => {
+    if (!/^[0-9a-f]{64}$/.test(pin?.sha256 ?? '') || !Number.isSafeInteger(pin?.bytes)) fail('RUNNER_SLOT_HOST_DEB_PIN', String(pin?.fileName));
+    const dir = path.win32.join(slotsRoot, 'cache', 'debs');
+    await mkdir(dir, { recursive: true });
+    const file = path.win32.join(dir, prereqStoreName(pin.sha256));
+    const there = await fetchFleetReleaseAsset({ repository: DEFAULT_REPO, version: PREREQ_STORE_TAG, tag: PREREQ_STORE_TAG, name: prereqStoreName(pin.sha256),
+      file, maxBytes: pin.bytes, deadline: Date.now() + DEFAULT_DEADLINE_MS });
+    if (!there) fail('RUNNER_SLOT_HOST_DEB_UNAVAILABLE', String(pin.fileName));
+    const bytes = await readFile(file);
+    await rm(file, { force: true });
+    return bytes;
+  };
 }
 
 export async function main(argv) {
@@ -230,7 +304,15 @@ export async function main(argv) {
   const slotsRoot = at('--slots');
   if (!root || !slotsRoot || !path.win32.isAbsolute(root) || !path.win32.isAbsolute(slotsRoot)) fail('USAGE', 'runner-slot.mjs --root <resident root> --slots <slots root>');
   const windows = servicePorts({ root, slotsRoot });
-  await Promise.all([runSlot(windows, { slotsRoot }), runLinuxSlots({ root, stopped: windows.stopped })]);
+  // the Linux tool and the slot profile are this generation's own files; either missing: no Linux slot runs (logged)
+  const own = (relative, code) => { try { return readFileSync(new URL(relative, import.meta.url)); } catch { logLine({ event: 'linux-slots-off', code }); return null; } };
+  const tool = own('../linux/bin/clued-runner-slots', 'RUNNER_SLOT_TOOL_MISSING');
+  const profileBytes = own('../scripts/ci/self-hosted/node-profiles.json', 'RUNNER_SLOT_PROFILES_MISSING');
+  let profiles = null;
+  try { profiles = profileBytes && JSON.parse(profileBytes.toString('utf8')); } catch { logLine({ event: 'linux-slots-off', code: 'RUNNER_SLOT_PROFILES_UNREADABLE' }); }
+  const slots = linuxSlotsOf(profiles, os.hostname());
+  await Promise.all([runSlot(windows, { slotsRoot }),
+    runLinuxSlots({ root, slots, tool, fetchDeb: storeDebs(slotsRoot), stopped: windows.stopped })]);
 }
 
 if (import.meta.main) {

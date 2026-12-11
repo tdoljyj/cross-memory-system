@@ -186,6 +186,46 @@ public static class RunnerSlotPureTests {
     Same("RUNNER_SLOT_ROOT_REFUSED", Refusal(() => RunnerSlotCore.Normalize(@"\\server\share\x")), "UNC root");
   }
 
+  // --operator-wsl (PLAN-cbe653ca-s4-blockers item 3): wsl.exe only, a distribution of this node's Linux slots only, as the Owner's
+  // logged-on session only; each refusal its own code. The new P/Invokes bind (Marshal.Prelink) without running anything.
+  static void Operator() {
+    string wsl = RunnerSlotCore.WslExe;
+    List<string> distros = new List<string> { "CluedCI-Linux" };
+    string[] good = { "--operator-wsl", wsl, "--distribution", "CluedCI-Linux", "--user", "root", "--exec", "/usr/bin/python3.12", "-I", "-c", "import sys;print(1)", new string('a', 64), "--slots" };
+    Same("\"" + wsl + "\" --distribution CluedCI-Linux --user root --exec /usr/bin/python3.12 -I -c \"import sys;print(1)\" " + new string('a', 64) + " --slots",
+      RunnerSlotCore.OperatorCommandLine(good, distros), "operator command line");
+    string[] other = (string[])good.Clone(); other[1] = @"C:\Windows\System32\cmd.exe";
+    Same("RUNNER_SLOT_OPERATOR_PROGRAM", Refusal(() => RunnerSlotCore.OperatorCommandLine(other, distros)), "not wsl.exe");
+    string[] outside = (string[])good.Clone(); outside[3] = "CluedDev-Linux";
+    Same("RUNNER_SLOT_OPERATOR_DISTRIBUTION", Refusal(() => RunnerSlotCore.OperatorCommandLine(outside, distros)), "distribution outside the profile");
+    Same("RUNNER_SLOT_OPERATOR_DISTRIBUTION", Refusal(() => RunnerSlotCore.OperatorCommandLine(good, new List<string>())), "no profile: nothing allowed");
+    string[] user = (string[])good.Clone(); user[4] = "--cd";
+    Same("RUNNER_SLOT_OPERATOR_ARGS", Refusal(() => RunnerSlotCore.OperatorCommandLine(user, distros)), "other wsl arguments");
+    Same("RUNNER_SLOT_OPERATOR_ARGS", Refusal(() => RunnerSlotCore.OperatorCommandLine(new[] { "--operator-wsl", wsl, "--distribution", "CluedCI-Linux" }, distros)), "short");
+
+    string sid = "S-1-5-21-1-2-3-1001";
+    Same(3, RunnerSlotCore.OperatorSession(new[] { 1, 2, 3 }, new[] { "S-1-5-21-1-2-3-1002", sid, sid }, new[] { true, false, true }, sid), "the active session of the Owner");
+    Same(2, RunnerSlotCore.OperatorSession(new[] { 1, 2 }, new[] { "S-1-5-21-1-2-3-1002", sid }, new[] { true, false }, sid), "a disconnected one when none is active");
+    Same("RUNNER_SLOT_OPERATOR_NOT_LOGGED_ON", Refusal(() => RunnerSlotCore.OperatorSession(new[] { 1 }, new[] { "S-1-5-21-1-2-3-1002" }, new[] { true }, sid)), "Owner not logged on");
+    Same("RUNNER_SLOT_OPERATOR_NOT_LOGGED_ON", Refusal(() => RunnerSlotCore.OperatorSession(new int[0], new string[0], new bool[0], sid)), "nobody logged on");
+
+    Same(sid, RunnerSlotCore.OperatorSid("{\"contract\":\"clued.independent-ci.companion-account/1\",\"companionSid\":\"S-1-5-21-1-2-3-1003\",\"operatorSid\":\"" + sid + "\"}"), "operator sid");
+    Same("RUNNER_SLOT_OPERATOR_UNKNOWN", Refusal(() => RunnerSlotCore.OperatorSid("{\"contract\":\"x\",\"operatorSid\":\"" + sid + "\"}")), "other contract");
+    Same("RUNNER_SLOT_OPERATOR_UNKNOWN", Refusal(() => RunnerSlotCore.OperatorSid("{\"contract\":\"clued.independent-ci.companion-account/1\",\"operatorSid\":\"S-1-5-18\"}")), "not a user sid");
+
+    string profiles = "{\"hosts\":[{\"hostname\":\"DESK-W-591\",\"linux_runner\":{\"name\":\"clued-ci-company-linux-01\",\"distro\":\"CluedCI-Linux\"},"
+      + "\"additional_linux_runners\":[{\"name\":\"clued-ci-company-linux-02\",\"distro\":\"CluedCI-Linux\"},{\"name\":\"clued-ci-company-linux-03\",\"distro\":\"Other-Linux\"}]},"
+      + "{\"hostname\":\"Turing\",\"linux_runner\":{\"name\":\"clued-ci-turing-linux-01\",\"distro\":\"Ubuntu-24.04\"}}]}";
+    Same("CluedCI-Linux,Other-Linux", string.Join(",", RunnerSlotCore.OperatorDistributions(profiles, "desk-w-591").ToArray()), "this host's slot distributions");
+    Same("", string.Join(",", RunnerSlotCore.OperatorDistributions(profiles, "elsewhere").ToArray()), "unknown host");
+    Same("", string.Join(",", RunnerSlotCore.OperatorDistributions("not json", "DESK-W-591").ToArray()), "unreadable profiles");
+
+    int bound = 0;
+    foreach (System.Reflection.MethodInfo m in typeof(RunnerSlotOperator).GetMethods(System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public))
+      if (m.IsDefined(typeof(DllImportAttribute), false)) { Marshal.Prelink(m); bound++; }
+    Check(bound >= 6, "the operator's P/Invokes bind (" + bound + ")");
+  }
+
   // The file work: a body deeper than MAX_PATH with a read-only file, hard-linked into a job root and deleted again (the body keeps
   // its files); a junction is deleted, never followed; leftover job roots; the carrier body.
   static void Files() {
@@ -264,7 +304,7 @@ public static class RunnerSlotPureTests {
       return RunnerSlotJob.Launch(Console.In.ReadToEnd(), slots, new CurrentUserIdentity(), Console.Out);
     }
     try {
-      Launch(); Environment(); Services(); Security(); Entry(); Small(); Files();
+      Launch(); Environment(); Services(); Security(); Entry(); Small(); Operator(); Files();
     } catch (Exception e) {
       Console.Out.WriteLine("{\"status\":\"RUNNER_SLOT_PURE_FAIL\",\"assertions\":" + count + ",\"error\":" + new JavaScriptSerializer().Serialize(e.ToString()) + "}");
       return 1;
