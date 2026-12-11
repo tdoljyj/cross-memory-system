@@ -60,9 +60,10 @@ function lifecycleStandIn(site) {
   fs.writeFileSync(file, `\ufeff$FleetResources = [ordered]@{ ciRoot = ${psq(site.ciRoot)}; journalRoot = ${psq(site.journalRoot)}; account = 'clued-companion'
   services = @('CluedCIResident'); firewallRules = @('CluedCIResident-BlockOutbound') }
 ${load(LIFECYCLE, ['Initialize-FleetHiveLoader', 'Invoke-FleetRegLoadAppKey', 'Get-FleetProfileVhdxScan', 'Get-FleetFactsList', 'Get-FleetFactsCode', 'Get-FleetNodeFacts'])}
-function Get-FleetInventory($Diagnostics) {
-  # 现场：伴随账户的库原件与副本都 1009，Get-FleetInventory 记成 companionHiveUnloadable。
-  @{ complete = $true; residue = @('account:clued-companion'); unknown = @(); companionWslFailure = $null; companionWsl = $null
+function Get-FleetInventory($Diagnostics, $OperatorSid) {
+  # 现场：伴随账户的库原件与副本都 1009，Get-FleetInventory 记成 companionHiveUnloadable；操作者的库同样 1009（PR-B (a)：读的是传入的 operatorSid）。
+  @{ complete = $false; residue = @('account:clued-companion'); unknown = @('OPERATOR_WSL'); companionWslFailure = $null; companionWsl = $null
+    operatorSid = $OperatorSid; operatorWslFailure = $(if ($OperatorSid) { 'FLEET_WSL_OWNER_HIVE_UNAVAILABLE' } else { 'FLEET_WSL_OWNER_SID_REFUSED' })
     companionSid = ${psq(COMPANION)}; wsl = @(); companionHiveUnloadable = @{ sid = ${psq(COMPANION)}; profileDirectory = ${psq(site.profile)}
       evidence = [ordered]@{ originalRc = 1009; retryRc = 1009; copyRc = 1009; refusalClass = 'HIVE_CORRUPT' } } }
 }
@@ -93,6 +94,9 @@ test('采集器：12-10 现场形状（库 1009、配置目录里有 .vhdx、ins
   assert.deepEqual({ ...facts.hive }, { ok: true, code: null, sid: COMPANION, profileDirectory: site.profile, rc: 1009 }, JSON.stringify(facts.hive));
   assert.deepEqual(facts.inventory.companionHiveUnloadable, { sid: COMPANION, profileDirectory: site.profile, originalRc: 1009, retryRc: 1009, copyRc: 1009, refusalClass: 'HIVE_CORRUPT' });
   assert.deepEqual([facts.inventory.ok, facts.inventory.companionSid, facts.inventory.residue], [true, COMPANION, ['account:clued-companion']]);
+  // PR-B (a)：Broker 以 SYSTEM 跑，探针读安装记的操作者（companion-account.json 的 operatorSid），不是自己的 S-1-5-18
+  assert.deepEqual([facts.inventory.operatorSid, facts.inventory.operatorWslFailure, facts.inventory.unknown],
+    [OPERATOR, 'FLEET_WSL_OWNER_HIVE_UNAVAILABLE', ['OPERATOR_WSL']], JSON.stringify(facts.inventory));
   assert.deepEqual(facts.profileVhdx, { ok: true, code: null, complete: true, paths: [path.join(site.profile, 'AppData', 'Local', 'wsl', 'data', 'ext4.vhdx')] });
   assert.deepEqual(facts.companionAccount, { ok: true, code: null, comment: 'Clued Independent CI companion', administrator: false, local: true, caller: false });
   assert.deepEqual(facts.profilePin, { ok: true, code: null, profileDirectory: site.profile });
@@ -113,6 +117,27 @@ test('采集器：12-10 现场形状（库 1009、配置目录里有 .vhdx、ins
   assert.deepEqual(Object.keys(present).filter(k => present[k]).sort(), ['install/backfill-manifest.json', 'install/companion-account.json', 'install/install-receipt.json']);
   assert.match(facts.readNode.digest, /^[0-9a-f]{64}$/);
   assert.equal(fleetFactsPayload(facts, NOW), facts, '采集结果本身就合心跳契约');
+});
+
+test('采集器：探针收到 companion-account.json 的 operatorSid；读不到或不是 S-1-5-21 就传空，由门标未演算', async t => {
+  const seen = [];
+  const runProbe = async (lifecycle, options) => { seen.push(options?.operatorSid); return { probeError: 'X' }; };
+  const site = siteOf(t);
+  await collectFleetFacts({ ciRoot: site.ciRoot, journalRoot: site.journalRoot, lifecycle: 'x.ps1', runProbe, now: () => NOW, fsImpl: site.fsImpl });
+  fs.writeFileSync(path.join(site.install, 'companion-account.json'), JSON.stringify({ operatorSid: 'S-1-5-18' }));
+  await collectFleetFacts({ ciRoot: site.ciRoot, journalRoot: site.journalRoot, lifecycle: 'x.ps1', runProbe, now: () => NOW, fsImpl: site.fsImpl });
+  fs.rmSync(path.join(site.install, 'companion-account.json'));
+  await collectFleetFacts({ ciRoot: site.ciRoot, journalRoot: site.journalRoot, lifecycle: 'x.ps1', runProbe, now: () => NOW, fsImpl: site.fsImpl });
+  assert.deepEqual(seen, [OPERATOR, '', '']);
+  // 探针命令行：有 SID 才带 -OperatorSid，空就不带（探针里缺省为空串，Get-FleetInventory 回落到探针自己的 S-1-5-18，门见不是 S-1-5-21 记 OPERATOR_WSL 未演算）
+  const calls = [];
+  const execFileImpl = (file, args, options, done) => { calls.push(args); done(null, '{}'); };
+  const probe = powershellProbe({ tempDir: tempDir(t, 'fleet-facts-probe-'), execFileImpl });
+  await probe('L.ps1', { operatorSid: OPERATOR });
+  await probe('L.ps1', { operatorSid: '' });
+  assert.deepEqual(calls.map(a => a.slice(a.indexOf('-Lifecycle'))), [['-Lifecycle', 'L.ps1', '-OperatorSid', OPERATOR], ['-Lifecycle', 'L.ps1']]);
+  assert.match(FLEET_FACTS_PROBE_PS, /Get-FleetNodeFacts -OperatorSid \$OperatorSid/);
+  assert.equal(FLEET_FACTS_COLLECTOR_VERSION, 2, 'inventory 多了 operatorSid、operatorWslFailure：采集器 v2');
 });
 
 test('采集器：探针跑不起来只记码，文件事实照采', async t => {
@@ -213,7 +238,7 @@ test('心跳可选键 fleet_facts：服务端键表里有，合契约的事实�
   assert.deepEqual(JSON.parse(JSON.stringify(p)).fleet_facts, value, '线上 JSON 往返不变');
   // 快照读不出（UNKNOWN）照样带：坏掉的节点最需要上报事实
   assert.deepEqual(heartbeatPayload({ nodeName: 'node-a', status: null, statusError: true, now: NOW, facts: value }).fleet_facts, value);
-  for (const bad of [facts({ observedAt: new Date(NOW - 16 * 60_000).toISOString() }), facts({ contract: 'x' }), facts({ collectorVersion: 2 }), facts({ hive: null }), null, 'x']) {
+  for (const bad of [facts({ observedAt: new Date(NOW - 16 * 60_000).toISOString() }), facts({ contract: 'x' }), facts({ collectorVersion: FLEET_FACTS_COLLECTOR_VERSION - 1 }), facts({ hive: null }), null, 'x']) {
     assert.equal(Object.hasOwn(heartbeatPayload({ nodeName: 'node-a', status: status(), serviceRunning: true, now: NOW, facts: bad }), 'fleet_facts'), false, JSON.stringify(bad));
   }
   // 伴随进程从 state/fleet-facts.json 读
@@ -231,4 +256,49 @@ test('心跳可选键 fleet_facts：服务端键表里有，合契约的事实�
   await hb.step();
   assert.equal(sent.length, 1);
   assert.deepEqual(sent[0].fleet_facts, value);
+});
+
+// 采集器 v2 (b)（PLAN-25282558-gate-fix-20261211 三 (b)）：伴随 WSL 记录只一份纯判定（rollout/fleet/companion-wsl-record.mjs），install.mjs
+// judgeNode 调它，门从候选提交 import 它。DESK 12-10 的 facts 判出 NODE_COMPANION_WSL_RECORD_REFUSED（节点 readNode 对同一份文件的码，
+// fixtures DESK_INSTALL_CODES）；judgeNode 的 NODE_COMPANION_* 与它对同一输入逐项相同；facts 判不了的记 notEvaluated，不拒。
+// 放在本文件：install.test.mjs 不在任何必需套件里（ci-uncovered-tests.json），修前红挡不住合入。
+test('伴随 WSL 记录：judgeNode 与门同一份纯判定；DESK facts 判出 NODE_COMPANION_WSL_RECORD_REFUSED，判不了的记未演算', async t => {
+  const { judgeCompanionWslRecord, judgeCompanionWslRecordFacts } = await import('../rollout/fleet/companion-wsl-record.mjs');
+  const { DESK_INSTALL_CODES, deskFacts } = await import('../rollout/fleet/test/fixtures/ringwalk-desk-20261210.mjs');
+  const { judgeNode, readNode } = await import('../rollout/fleet/install.mjs');
+  const { fleetFacts, nodeSite } = await import('../rollout/fleet/test/fleet-fixtures.mjs');
+  const desk = judgeCompanionWslRecordFacts(await deskFacts(tempDir(t, 'fleetdesk'), NOW));
+  assert.deepEqual(desk.refusals.map(r => r.code), [...DESK_INSTALL_CODES]);
+  // facts 不带记录里的 profile（ownerSid），也不带 policy 的 distribution：点名未演算，不猜
+  assert.ok(desk.notEvaluated.includes('COMPANION_ACCOUNT_OWNER_SID'), JSON.stringify(desk));
+  const b = await nodeSite(t, 'b', fleetFacts(), { companionAccount: true, now: NOW });
+  const same = async (label, recordState, record) => {
+    const f = await readNode({ root: b.root, now: NOW, factsOnly: true });
+    const fromNode = judgeNode(f, { now: NOW }).needs.filter(n => n.code.startsWith('NODE_COMPANION_')).map(n => [n.code, n.detail]);
+    const pure = judgeCompanionWslRecord({ account: JSON.parse(f.caBytes.toString('utf8')), ownerSid: b.profile.ownerSid, recordState, record,
+      distribution: b.profile.wslDistribution });
+    assert.deepEqual(fromNode, pure.refusals.map(r => [r.code, r.detail]), label);
+    return pure;
+  };
+  const live = path.join(b.root, 'install', 'companion-wsl.json');
+  const qualified = JSON.parse(fs.readFileSync(live, 'utf8'));
+  assert.deepEqual((await same('合格的记录', 'found', qualified)).refusals, []);
+  await fsp.writeFile(live, JSON.stringify({ ...qualified, stage: 'imported' }));
+  assert.deepEqual((await same('还没 qualified 的记录', 'found', { ...qualified, stage: 'imported' })).refusals.map(r => r.items), [['stage']]);
+  await fsp.rm(live);
+  assert.deepEqual((await same('活的、保留根里都没有', 'none')).refusals.map(r => r.code), ['NODE_COMPANION_WSL_RECORD_REFUSED']);
+  // 判不了的：只在 SYSTEM 列父目录时看到的保留根、保留根里记录的内容、policy 的 distribution
+  const account = { contract: 'clued.independent-ci.companion-account/1', companionSid: b.profile.ownerSid, operatorSid: OPERATOR };
+  const noKept = { parentListable: true, code: null, named: [], roots: [] };
+  const kept = source => ({ install: { listable: true, code: null, files: [{ name: 'companion-account.json' }], records: { 'companion-account.json': account } },
+    keptRoots: { ...noKept, roots: [{ name: 'resident-uninstalled-20261201T000000Z-ab', source, companionWsl: { exists: true, sha256: 'a'.repeat(64) } }] } });
+  for (const [source, item] of [['listing', 'COMPANION_WSL_RECORD_KEPT_LISTING_ONLY'], ['backfill', 'COMPANION_WSL_RECORD_CONTENT']]) {
+    const r = judgeCompanionWslRecordFacts(kept(source));
+    assert.deepEqual([r.refusals, r.notEvaluated.includes(item)], [[], true], source);
+  }
+  const r = judgeCompanionWslRecordFacts({ install: { listable: true, code: null, files: [{ name: 'companion-account.json' }, { name: 'companion-wsl.json' }],
+    records: { 'companion-account.json': account, 'companion-wsl.json': { ...qualified, stage: 'imported' } } }, keptRoots: noKept });
+  assert.deepEqual([r.refusals.map(x => x.items), r.notEvaluated.includes('COMPANION_WSL_RECORD_DISTRIBUTION')], [[['stage']], true]);
+  assert.deepEqual(judgeCompanionWslRecordFacts({ install: { listable: true, code: null, files: [], records: {} }, keptRoots: noKept }),
+    { refusals: [], notEvaluated: [] }, '不是伴随账户节点：不判');
 });

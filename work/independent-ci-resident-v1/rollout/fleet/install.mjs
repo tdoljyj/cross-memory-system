@@ -64,6 +64,7 @@ import { BUNDLE_NAME, MANIFEST_NAME, UNIVERSAL_CONTRACT, VERSION, bundleHeads, t
 import { generationJson, packageGenerationOf } from '../../src/selfcheck.mjs';
 import { fleetInstallIdentity } from '../../src/fleet-delivery-evidence.mjs';
 import { defaultWslConfigPath, wslCapacityOfArchive } from './wsl-capacity.mjs';
+import { COMPANION_TARGET, COMPANION_WSL_STAGES, USER_SID, companionWslMismatches, judgeCompanionWslRecord } from './companion-wsl-record.mjs';
 
 export const ACCEPTANCE_CONTRACT = 'clued.independent-ci.fleet-node-acceptance/1';
 export const DEBUG_INPUT_CONTRACT = 'clued.independent-ci.fleet-debug-input/1';
@@ -79,7 +80,7 @@ export const FLEET_REF_KEYS = Object.freeze(['sourceAcceptanceRef', 'hostQualifi
   'ownerPackageAcceptanceRef', 'installationReceiptRef', 'ownerDecisionRef', 'ownerReceiptRef']);
 export const FORMAL_ROLES = Object.freeze(['gitleaks', 'trivy', 'contract-placement']);
 // The modules of this directory that run before the archive is extracted: they must be the archive's bytes.
-export const OWN_MODULES = Object.freeze(['install.mjs', 'facts.mjs', 'fetch.mjs', 'ports.mjs', 'pyjson.mjs', 'tar.mjs', 'universal.mjs', 'wsl-capacity.mjs', 'delivery-preflight.mjs']);
+export const OWN_MODULES = Object.freeze(['install.mjs', 'facts.mjs', 'fetch.mjs', 'ports.mjs', 'pyjson.mjs', 'tar.mjs', 'universal.mjs', 'wsl-capacity.mjs', 'delivery-preflight.mjs', 'companion-wsl-record.mjs']);
 export const LINUX_TIMEOUT_SECONDS = Object.freeze({ A: 1800, B: 7200 });
 export const LINUX_SCRIPTS = Object.freeze({ A: 'A.sh', B: 'B.sh', BResume: 'B-resume.sh' });
 const TOOLCHAIN_NODE = '/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node';
@@ -87,7 +88,6 @@ const FACTS_MAX_AGE_MS = 3_600_000;
 const HEX64 = /^[0-9a-f]{64}$/;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const ISO_Z = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/;
-const USER_SID = /^S-1-5-21-\d{1,10}-\d{1,10}-\d{1,10}-\d{1,10}$/;
 // paths that reach the root shell, cmd.exe and the elevated PowerShell (the registrar's WslPath rule, as prep.py checks it: letters,
 // digits, '.', '_', '-' per part, no blank, no '.' or '..' part, no part ending in '.', which Windows would drop)
 const WIN_PATH = /^[A-Za-z]:(?:\\(?!\.{1,2}(?:\\|$))[A-Za-z0-9._-]*[A-Za-z0-9_-])+$/;
@@ -98,27 +98,10 @@ const sha = b => createHash('sha256').update(b).digest('hex');
 const need = (ok, code, detail) => { if (!ok) throw new Refused(code, detail); };
 const exact = (o, keys) => o !== null && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).length === keys.length && keys.every(k => Object.hasOwn(o, k));
 const jsonOf = b => JSON.parse(Buffer.from(b).toString('utf8').replace(/^\uFEFF/, ''));
+const jsonOrNull = b => { try { return jsonOf(b); } catch { return null; } };
 
-// The stages the companion writer can leave in the record (companion-headless.ps1). Anything else is not a
-// record this product wrote.
-export const COMPANION_WSL_STAGES = Object.freeze(['new', 'exported', 'archive-ready', 'copied', 'moved', 'imported', 'forgotten', 'qualified', 'restored']);
-const COMPANION_TARGET = /^([A-Z]:(?:\\(?!\.\.)[A-Za-z0-9._-]{0,63}[A-Za-z0-9_-]){1,7})\\ext4\.vhdx$/;
-
-// The same judgement as Get-FleetCompanionWslRecordMismatch: the items that do not fit, in that order, so a
-// rule changed on one side alone turns rollout/fleet/test/companion-wsl-record-cases.json red on both.
-// requireQualified: the installed node's own record is its runtime qualification (readNode); the cleanup and
-// first-install readings take any stage the writer can leave as a location hint.
-export function companionWslMismatches(record, sid, distribution, { requireQualified = false } = {}) {
-  const items = [];
-  if (record?.contract !== 'clued.independent-ci.companion-wsl/1') items.push('contract');
-  if (typeof record?.stage !== 'string' || !COMPANION_WSL_STAGES.includes(record.stage) || (requireQualified && record.stage !== 'qualified')) items.push('stage');
-  if (record?.companionSid !== sid) items.push('companionSid');
-  if (typeof distribution !== 'string' || !distribution || record?.distro !== distribution) items.push('distro');
-  const target = typeof record?.target === 'string' ? COMPANION_TARGET.exec(record.target) : null;
-  if (!target) items.push('target');
-  if (!USER_SID.test(sid ?? '')) items.push('sid');
-  return items;
-}
+// The companion WSL record's rule lives in companion-wsl-record.mjs (the delivery gate loads it alone); re-exported for its readers here.
+export { COMPANION_WSL_STAGES, companionWslMismatches };
 
 // The same target rule as Get-FleetCompanionWslDirectory.
 function companionWslDirectory(record, sid, distribution, code = 'NODE_COMPANION_WSL_RECORD_REFUSED', { requireQualified = false } = {}) {
@@ -301,19 +284,13 @@ export function judgeNode(f, { now = Date.now() } = {}) {
   }
   // a companion-account node (M5-b): its record names the profile's owner, its WSL record the distribution's directory
   let companionAccount = null;
+  // 25282558 PR-B: one judgement (companion-wsl-record.mjs) shared with the delivery gate; an unreadable record is that record's refusal.
   if (f.caBytes !== null && profileSha256 !== null) {
-    let ca = null;
-    if (check(() => {
-      ca = jsonOf(f.caBytes);
-      need(ca?.contract === 'clued.independent-ci.companion-account/1' && ca.companionSid === profile.ownerSid && USER_SID.test(ca.companionSid ?? '')
-        && USER_SID.test(ca.operatorSid ?? '') && ca.operatorSid !== ca.companionSid, 'NODE_COMPANION_ACCOUNT_REFUSED');
-      need(f.cwBytes !== null, 'NODE_COMPANION_WSL_RECORD_REFUSED', 'no install\\companion-wsl.json, live or kept');
-    }) && policy !== null) {
-      check(() => {
-        const target = companionWslDirectory(jsonOf(f.cwBytes), ca.companionSid, policy?.linux?.distribution, 'NODE_COMPANION_WSL_RECORD_REFUSED', { requireQualified: true });
-        companionAccount = { companionSid: ca.companionSid, operatorSid: ca.operatorSid, wslVhdxDirectory: target };
-      });
-    }
+    const judged = judgeCompanionWslRecord({ account: jsonOrNull(f.caBytes), ownerSid: profile.ownerSid ?? null,
+      recordState: f.cwBytes === null ? 'none' : 'found', record: policy === null ? undefined : jsonOrNull(f.cwBytes),
+      distribution: policy === null ? undefined : policy?.linux?.distribution ?? null });
+    for (const { code, detail } of judged.refusals) check(() => need(false, code, detail));
+    companionAccount = judged.companionAccount;
   }
   // the Linux half, from its own record: the companion's version facts (a settled generation, at most an hour old) and roles-v3 copy.
   // DESIGN section 73: it need not be the generation current.json names. A launch that stopped after Linux B leaves the Linux side at
