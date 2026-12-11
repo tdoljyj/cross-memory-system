@@ -237,7 +237,7 @@ export const SUITES = {
       'apps/clued-cloud/worker/ci-connection-renew.contract.json', 'apps/clued-cloud/tests/worker-continuity-loader.mjs',
       'apps/clued-cloud/worker/continuity.ts', 'apps/clued-cloud/worker/database-gateway.ts',
       // The same loader's second bundle entry, the extractor Worker's own code.
-      'apps/clued-cloud/worker/storage-pdf-extractor-core.ts',
+      'apps/clued-cloud/worker/storage-pdf-extractor-core.ts', 'apps/clued-cloud/build/pdfjs-decode-guard.mjs',
       'work/independent-ci-resident-v1/rollout/fleet/test/test-exchange-splice.ps1'],
     'components': ['scripts/clued_components.py', 'scripts/hooks/**', 'skills/**', 'integrations/**',
       'config/clued-components.json', 'tests/test_clued_components.py', 'tests/test_clued_version_check.py',

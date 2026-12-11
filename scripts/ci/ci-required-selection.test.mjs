@@ -3075,7 +3075,7 @@ function spliceRuntimeReferences(file) {
   for (const match of text.matchAll(/path\.join\(\s*repo\s*,\s*['"]([^'"]+)['"]\s*\)/g)) {
     if (/^(?:apps|work)\//.test(match[1])) found.add(path.posix.normalize(match[1]));
   }
-  for (const match of text.matchAll(/\bfrom\s*['"](\.\/[^'"]+)['"]/g)) found.add(path.posix.normalize(path.posix.join(directory, match[1])));
+  for (const match of text.matchAll(/\bfrom\s*['"](\.{1,2}\/[^'"]+)['"]/g)) found.add(path.posix.normalize(path.posix.join(directory, match[1])));
   for (const match of text.matchAll(/new URL\(\s*['"]([^'"]+)['"]\s*,\s*import\.meta\.url\s*\)/g)) {
     found.add(path.posix.normalize(path.posix.join(directory, match[1])));
   }
