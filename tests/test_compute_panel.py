@@ -82,6 +82,36 @@ class ClassifyNodeTests(unittest.TestCase):
         self.assertEqual(panel.classify_node(NAME, [other], {}, NOW)["status"], "unknown")
 
 
+class JitRunnerSlotTests(unittest.TestCase):
+    """A one-job runner is named "<slot>-j<digits>" and counts for its slot (cbe653ca step 2)."""
+
+    class Client:
+        def __init__(self, runner_name: str) -> None:
+            self.runner_name = runner_name
+
+        def get(self, path: str, params: dict | None = None):
+            if path == "/actions/runs":
+                return {"workflow_runs": [{"id": 1, "name": "gitleaks", "path": ".github/workflows/x.yml"}]}
+            return {"jobs": [{"status": "in_progress", "runner_name": self.runner_name, "name": "scan",
+                              "started_at": at(5)}]}
+
+    def test_busy_jit_runner_maps_to_its_slot(self) -> None:
+        active = panel.active_jobs(self.Client(NAME + "-j1765000000"))
+        self.assertEqual(list(active), [NAME])
+        row = panel.classify_node(NAME, [], active, NOW)
+        self.assertEqual((row["status"], row["busy"]), ("online", True))
+
+    def test_old_full_name_still_maps(self) -> None:
+        self.assertEqual(list(panel.active_jobs(self.Client(NAME))), [NAME])
+
+    def test_other_slot_names_with_the_same_prefix_do_not_map(self) -> None:
+        slot = "clued-ci-company-linux-01"
+        self.assertEqual(panel.slot_of(slot + "-j17"), slot)
+        for other in (slot + "0-j17", slot + "-0", slot + "-j", slot + "-jx1", slot + "-j17-j18", "x-" + slot + "-j17"):
+            self.assertNotEqual(panel.slot_of(other), slot, other)
+        self.assertEqual(list(panel.active_jobs(self.Client(slot + "0-j17"))), [slot + "0-j17"])
+
+
 class ProbeLineTests(unittest.TestCase):
     def test_parses_the_output_line_and_skips_the_echoed_script(self) -> None:
         log = (
