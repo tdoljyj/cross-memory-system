@@ -54,12 +54,12 @@ function siteOf(t) {
   return { root, ciRoot, journalRoot, profile, install, fsImpl };
 }
 
-// 已装 package-lifecycle.ps1 的替身：试载、扫盘、装载器用真函数（按 AST 从已装文件取出），只把要现场账户与服务的几项换成固定值。
+// 已装 package-lifecycle.ps1 的替身：Get-FleetNodeFacts、试载、扫盘、装载器用真函数（按 AST 从已装文件取出），只把要现场账户与服务的几项换成固定值。
 function lifecycleStandIn(site) {
   const file = path.join(site.root, 'package-lifecycle.ps1');
   fs.writeFileSync(file, `\ufeff$FleetResources = [ordered]@{ ciRoot = ${psq(site.ciRoot)}; journalRoot = ${psq(site.journalRoot)}; account = 'clued-companion'
   services = @('CluedCIResident'); firewallRules = @('CluedCIResident-BlockOutbound') }
-${load(LIFECYCLE, ['Initialize-FleetHiveLoader', 'Invoke-FleetRegLoadAppKey', 'Get-FleetProfileVhdxScan'])}
+${load(LIFECYCLE, ['Initialize-FleetHiveLoader', 'Invoke-FleetRegLoadAppKey', 'Get-FleetProfileVhdxScan', 'Get-FleetFactsList', 'Get-FleetFactsCode', 'Get-FleetNodeFacts'])}
 function Get-FleetInventory($Diagnostics) {
   # 现场：伴随账户的库原件与副本都 1009，Get-FleetInventory 记成 companionHiveUnloadable。
   @{ complete = $true; residue = @('account:clued-companion'); unknown = @(); companionWslFailure = $null; companionWsl = $null
@@ -129,12 +129,61 @@ test('采集器：探针跑不起来只记码，文件事实照采', async t => 
   assert.equal(fleetFactsPayload(facts, NOW), facts);
 });
 
-test('探针只串已装 package-lifecycle.ps1 现成的函数；readNode 原始输入清单与 install.mjs 一致', () => {
+// 已装 package-lifecycle.ps1 只定义 Get-FleetNodeFacts（返回固定的哨兵值）：探针各节必须带出它的事实。
+function nodeFactsOnlyLifecycle(site, body) {
+  const file = path.join(site.root, 'package-lifecycle.ps1');
+  fs.writeFileSync(file, `\ufeff${body}\n`);
+  return file;
+}
+const SENTINEL_PS = `function Get-FleetNodeFacts {
+  [ordered]@{
+    inventory = [ordered]@{ ok = $true; code = $null; complete = $true; residue = @('sentinel-residue'); unknown = @(); companionWslFailure = $null
+      companionSid = 'S-1-5-21-1-2-3-1008'; companionHiveUnloadable = $null; wsl = @([ordered]@{ name = 'wsl-a'; kind = 'k'; ownerSid = 'S-1-5-18'; basePath = 'C:\\x' }) }
+    hive = [ordered]@{ ok = $true; code = $null; sid = 'S-1-5-21-1-2-3-1008'; profileDirectory = 'C:\\Users\\sentinel'; rc = 4242 }
+    profileVhdx = [ordered]@{ ok = $true; code = $null; complete = $true; paths = @() }
+    companionAccount = [ordered]@{ ok = $true; code = $null; comment = 'sentinel'; administrator = $false; local = $true; caller = $false }
+    profilePin = [ordered]@{ ok = $true; code = $null; profileDirectory = 'C:\\Users\\sentinel' }
+    hiveLoaded = [ordered]@{ ok = $true; code = $null; loaded = $false }
+    upgradeRefusal = [ordered]@{ ok = $false; code = 'FLEET_UPGRADE_IN_PROGRESS' }
+    ownership = [ordered]@{ services = @([ordered]@{ name = 'svc'; ok = $true; code = $null }); firewall = @() }
+    ciRoot = 'C:\\sentinel'; journalRoot = 'C:\\sentinel-journal'
+  }
+}`;
+
+test('探针各节带出已装 Get-FleetNodeFacts 的事实，不是 PROBE_FAILED:LIFECYCLE_NOT_INSTALLED 或探针自己拼的', { skip }, async t => {
+  const site = siteOf(t);
+  const lifecycle = nodeFactsOnlyLifecycle(site, SENTINEL_PS);
+  const facts = await collectFleetFacts({ ciRoot: site.ciRoot, journalRoot: site.journalRoot, lifecycle,
+    runProbe: powershellProbe({ tempDir: tempDir(t, 'fleet-facts-probe-') }), now: () => NOW, fsImpl: site.fsImpl });
+  assert.equal(facts.hive.rc, 4242, JSON.stringify(facts.hive));
+  assert.deepEqual(facts.inventory.residue, ['sentinel-residue']);
+  assert.deepEqual(facts.inventory.wsl, [{ name: 'wsl-a', kind: 'k', ownerSid: 'S-1-5-18', basePath: 'C:\\x' }]);
+  assert.equal(facts.companionAccount.comment, 'sentinel');
+  assert.deepEqual(facts.ownership.services, [{ name: 'svc', ok: true, code: null }]);
+  assert.deepEqual([facts.upgrade.ok, facts.upgrade.code, facts.upgrade.inFlight], [true, 'FLEET_UPGRADE_IN_PROGRESS', true]);
+  assert.equal(fleetFactsPayload(facts, NOW), facts);
+});
+
+test('探针：已装脚本没有 Get-FleetNodeFacts 或点源即抛，只记码，不挡文件事实', { skip }, async t => {
+  for (const body of ['# 没有任何函数', 'throw "FLEET_FIXTURE_DOTSOURCE_REFUSED"']) {
+    const site = siteOf(t);
+    const facts = await collectFleetFacts({ ciRoot: site.ciRoot, journalRoot: site.journalRoot, lifecycle: nodeFactsOnlyLifecycle(site, body),
+      runProbe: powershellProbe({ tempDir: tempDir(t, 'fleet-facts-probe-') }), now: () => NOW, fsImpl: site.fsImpl });
+    for (const key of ['inventory', 'hive', 'profileVhdx', 'companionAccount', 'profilePin', 'hiveLoaded']) {
+      assert.equal(facts[key].ok, false, key);
+      assert.match(facts[key].code, /^PROBE_FAILED:(System\.Management\.Automation\.CommandNotFoundException|FLEET_FIXTURE_DOTSOURCE_REFUSED)$/, key);
+    }
+    assert.equal(facts.install.files.length, 3, '文件事实照采');
+    assert.equal(fleetFactsPayload(facts, NOW), facts);
+  }
+});
+
+test('探针只调已装 package-lifecycle.ps1 现成的 Get-FleetNodeFacts；readNode 原始输入清单与 install.mjs 一致', () => {
   const lifecycle = fs.readFileSync(LIFECYCLE, 'utf8');
   // 探针自己垫的帮手（只在 bootstrap.ps1 没先定义时才垫）不算 package-lifecycle.ps1 的函数。
   const shims = new Set([...FLEET_FACTS_PROBE_PS.matchAll(/\bfunction ([A-Za-z-]+)/g)].map(m => m[1]));
   const called = [...new Set(FLEET_FACTS_PROBE_PS.match(/\b(?:Get|Test|Assert|Invoke|Initialize)-Fleet[A-Za-z]+\b/g))].filter(n => !shims.has(n)).sort();
-  assert.ok(called.length >= 12, called.join(','));
+  assert.deepEqual(called, ['Get-FleetNodeFacts'], '探针不另写判定，只调这一个现成函数');
   for (const name of called) {
     const defined = lifecycle.match(new RegExp(`^function ${name}\\b`, 'gm')) ?? [];
     assert.equal(defined.length, 1, `${name} 在 package-lifecycle.ps1 里定义 ${defined.length} 次`);

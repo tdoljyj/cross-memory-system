@@ -10,11 +10,18 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { companionHeartbeat } from '../src/companion-main.mjs';
 import { FLEET_FACTS_COLLECTOR_VERSION, FLEET_FACTS_CONTRACT, FLEET_FACTS_FILE, readFleetFacts } from '../src/fleet-facts.mjs';
+import { nodeProfileSha256 } from '../src/node-profile.mjs';
+import { buildPackage } from '../tools/build-package.mjs';
 import { brokerFixture, tempDir } from '../rollout/fleet/test/fleet-fixtures.mjs';
 import { tempRoot } from './helpers.mjs';
+// 测试专用：Source v2 的记录装配器（常驻本体不导入它），与 package.test.mjs 同一来源。
+import { fixtureRecord } from '../../actions-hosted-migration/independent-ci-v1/test/resident-v2-fixtures.mjs';
+import { writeRecord } from '../../actions-hosted-migration/independent-ci-v1/src/resident-v2/prepare-record.mjs';
 
 const exec = promisify(execFile);
 const SRC = fileURLToPath(new URL('../src/', import.meta.url));
+const RESIDENT = path.resolve(SRC, '..');
+const REPO_ROOT = path.resolve(RESIDENT, '..', '..');
 const BROKER_SOURCE = fileURLToPath(new URL('../windows/SwapBroker.cs', import.meta.url));
 const NODE = '0a1b2c3d-0000-4000-8000-0000000000aa';
 const TOKEN = 'clued_hbt_FixtureHeartbeatToken0123456789abcdefghijkl';
@@ -62,6 +69,34 @@ async function written(node) {
   return readFleetFacts({ root: node.root, now: Date.parse(observedAt) });
 }
 
+// 审查阻塞项（25282558）：探针点源的是已装清单里的 rollout/fleet/package-lifecycle.ps1，
+// 常驻包必须随包带它。这里不再手工造清单：用真 buildPackage 产出的已装清单断言。
+test('真 buildPackage 产出的已装清单列 rollout/fleet/package-lifecycle.ps1，字节等于仓库来源', async t => {
+  const root = await tempRoot(t);
+  const node = path.join(root, 'node.exe');
+  await fs.writeFile(node, 'not really node');
+  const record = path.join(root, 'record');
+  const fx = fixtureRecord();
+  writeRecord(record, { files: fx.files, recordManifest: fx.recordManifest });
+  const profile = JSON.parse(fx.files['acceptance.json']).node;
+  const policyInput = JSON.parse(await fs.readFile(path.join(RESIDENT, 'config', 'policy.example.json'), 'utf8'));
+  policyInput.node = profile; policyInput.nodeProfileSha256 = nodeProfileSha256(profile);
+  policyInput.companion.userSid = profile.ownerSid; policyInput.linux.distribution = profile.wslDistribution;
+  const companionInput = JSON.parse(await fs.readFile(path.join(RESIDENT, 'config', 'companion.example.json'), 'utf8'));
+  Object.assign(companionInput.companion, { node: profile, nodeProfileSha256: nodeProfileSha256(profile), distribution: profile.wslDistribution });
+  const policyFile = path.join(root, 'policy.json'), companionFile = path.join(root, 'companion.json');
+  await fs.writeFile(policyFile, JSON.stringify(policyInput)); await fs.writeFile(companionFile, JSON.stringify(companionInput));
+  const out = path.join(root, 'pkg');
+  await buildPackage({ out, policyFile, companionFile, nodeExe: node, recordDir: record });
+  const manifest = JSON.parse(await fs.readFile(path.join(out, 'config', 'resident-installed-manifest.json'), 'utf8'));
+  const rows = manifest.files.filter(f => f.path === 'rollout/fleet/package-lifecycle.ps1');
+  assert.equal(rows.length, 1, '已装清单里有且只有一行生命周期脚本');
+  const installed = await fs.readFile(path.join(out, 'resident', 'rollout', 'fleet', 'package-lifecycle.ps1'));
+  assert.equal(rows[0].sha256, sha(installed), '清单行钉的是包内文件');
+  const source = await fs.readFile(path.join(REPO_ROOT, 'work', 'independent-ci-resident-v1', 'rollout', 'fleet', 'package-lifecycle.ps1'));
+  assert.equal(sha(source), rows[0].sha256, '包内字节等于仓库来源（探针点源的就是它）');
+});
+
 test('Broker 一轮：用已装 node 跑 collectFleetFacts，原子写 state\\fleet-facts.json，伴随进程读得到', windows, async t => {
   const node = await installedNode(t);
   const round = await brokerRound(t, node, 'once');
@@ -78,19 +113,31 @@ test('Broker 一轮：用已装 node 跑 collectFleetFacts，原子写 state\\fl
   assert.deepEqual(await fs.readdir(path.join(node.root, 'state')), ['fleet-facts.json'], '只留最终文件，没有 .tmp');
 });
 
-test('Broker 一轮：清单列了生命周期脚本就点源它跑探针（清空环境下 PowerShell 照常起）', windows, async t => {
-  // 什么函数也不定义的替身：探针本身跑起来，各节记“找不到命令”一类的码，而不是 PROBE_FAILED。
-  const lifecycle = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('# 替身：不定义任何 Fleet 函数\n', 'utf8')]);
+test('Broker 一轮：清单列了生命周期脚本就点源它、调 Get-FleetNodeFacts，探针各节带出它的事实（清空环境下 PowerShell 照常起）', windows, async t => {
+  const lifecycle = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(`function Get-FleetNodeFacts {
+  [ordered]@{
+    inventory = [ordered]@{ ok = $true; code = $null; complete = $true; residue = @(); unknown = @(); companionWslFailure = $null; companionSid = $null; companionHiveUnloadable = $null; wsl = @() }
+    hive = [ordered]@{ ok = $true; code = $null; sid = 'S-1-5-21-1-2-3-1008'; profileDirectory = 'C:\\p'; rc = 1009 }
+    profileVhdx = [ordered]@{ ok = $true; code = $null; complete = $true; paths = @() }
+    companionAccount = [ordered]@{ ok = $true; code = $null; comment = 'c'; administrator = $false; local = $true; caller = $false }
+    profilePin = [ordered]@{ ok = $true; code = $null; profileDirectory = 'C:\\p' }
+    hiveLoaded = [ordered]@{ ok = $true; code = $null; loaded = $false }
+    upgradeRefusal = [ordered]@{ ok = $true; code = $null }
+    ownership = [ordered]@{ services = @(); firewall = @() }
+  }
+}
+`, 'utf8')]);
   const node = await installedNode(t, { lifecycle });
   const round = await brokerRound(t, node, 'once');
   assert.equal(round.started, true);
   const facts = await written(node);
   assert.ok(facts);
-  t.diagnostic(JSON.stringify(Object.fromEntries(['inventory', 'hive', 'hiveLoaded'].map(k => [k, facts[k].code]))));
+  assert.equal(facts.hive.rc, 1009, '探针节来自 Get-FleetNodeFacts');
   for (const key of ['inventory', 'hive', 'profileVhdx', 'companionAccount', 'profilePin', 'hiveLoaded']) {
-    assert.equal(facts[key].ok, false, `${key} 记失败`);
-    assert.doesNotMatch(String(facts[key].code), /^PROBE_(FAILED|MISSING)/, `${key} 的码来自探针本身：${facts[key].code}`);
+    assert.equal(facts[key].ok, true, `${key}：${facts[key].code}`);
+    assert.doesNotMatch(String(facts[key].code), /^PROBE_/, key);
   }
+  assert.equal(facts.upgrade.inFlight, false);
 });
 
 test('Broker 采集失败只是这一轮不写：入口与清单不符时不起子进程、不抛、旧文件原样', windows, async t => {

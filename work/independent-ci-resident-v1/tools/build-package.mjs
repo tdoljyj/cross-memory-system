@@ -57,6 +57,7 @@ export const RESIDENT_EXTERNAL = Object.freeze([
   Object.freeze({ path: 'windows/fleet-file-locks.ps1', source: 'work/independent-ci-resident-v1/reinstall/tools/file-locks.ps1' }),
   ...['delivery-assets.mjs', 'fetch.mjs', 'tar.mjs'].map(name => Object.freeze({ path: `rollout/fleet/${name}`,
     source: `work/independent-ci-resident-v1/rollout/fleet/${name}` })),
+  Object.freeze({ path: 'rollout/fleet/package-lifecycle.ps1', source: 'work/independent-ci-resident-v1/rollout/fleet/package-lifecycle.ps1' }),
 ]);
 // listed: the resident tree's walked paths. Returns [{ path, file }] with file the absolute source under the checkout of `base`.
 export function residentExternal(listed, base = HERE) {

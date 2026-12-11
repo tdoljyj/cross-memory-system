@@ -374,6 +374,7 @@ test('常驻包按顺序追加外部条目，变更来源即选中节点套件�
     { path: 'rollout/fleet/delivery-assets.mjs', source: 'work/independent-ci-resident-v1/rollout/fleet/delivery-assets.mjs' },
     { path: 'rollout/fleet/fetch.mjs', source: 'work/independent-ci-resident-v1/rollout/fleet/fetch.mjs' },
     { path: 'rollout/fleet/tar.mjs', source: 'work/independent-ci-resident-v1/rollout/fleet/tar.mjs' },
+    { path: 'rollout/fleet/package-lifecycle.ps1', source: 'work/independent-ci-resident-v1/rollout/fleet/package-lifecycle.ps1' },
   ];
   assert.deepEqual(packageTool.RESIDENT_EXTERNAL, external);
   for (const e of packageTool.RESIDENT_EXTERNAL) assert.ok(selectSuites('ci-suites', [e.source]).suites.includes('resident-node'), e.source);

@@ -10,8 +10,9 @@
 //   contract: 'clued.independent-ci.fleet-facts/1', collectorVersion: 1, observedAt: ISO 时间（采集完成时刻）,
 //   nodeId: uuid | null                               install-receipt.json 的 node.nodeId（读不到为 null）
 //   inventory: { ok, code, complete, residue: [string], unknown: [string], companionWslFailure, companionSid,
-//                companionHiveUnloadable: null | { sid, profileDirectory, originalRc, retryRc, copyRc, refusalClass } }
-//                                                    Get-FleetInventory（抛错时 ok=false、code=异常消息，其余为 null）
+//                companionHiveUnloadable: null | { sid, profileDirectory, originalRc, retryRc, copyRc, refusalClass },
+//                wsl: [{ name, kind, ownerSid, basePath }] }
+//                                                    Get-FleetNodeFacts 的 inventory 节（来自 Get-FleetInventory；抛错时 ok=false、code=异常消息，其余为 null）
 //   hive: { ok, code, sid, profileDirectory, rc }     Invoke-FleetRegLoadAppKey(<profile>\NTUSER.DAT, KEY_READ) 只读试载，
 //                                                    载上即释放句柄卸载；rc 是 RegLoadAppKey 的 Win32 返回值（0 成功，1009 坏库）
 //   profileVhdx: { ok, code, complete, paths: [string] }        Get-FleetProfileVhdxScan(<companion profile>)
@@ -58,7 +59,8 @@ const INSTALL_RECORDS = Object.freeze(['companion-account.json', 'companion-wsl.
 const KEPT_ROOT = /^resident-uninstalled-[0-9]{8}T[0-9]{6}Z-[0-9a-f]+$/;
 const KEPT_ROOT_IN_TEXT = /resident-uninstalled-[0-9]{8}T[0-9]{6}Z-[0-9a-f]+/g;
 
-// 以 SYSTEM 跑的 PowerShell 探针：点源已装的 package-lifecycle.ps1，只调它现成的函数，每项单独 try/catch 记码。
+// 以 SYSTEM 跑的 PowerShell 探针：点源已装的 package-lifecycle.ps1，只调它现成的 Get-FleetNodeFacts（d81efffe K1-K9，每项自带 {ok, code}），
+// 返回值原样作探针结果，不另写判定；点源或调用本身失败时只返回 { probeError }。
 // bootstrap.ps1 里定义、生命周期函数要用的四个小工具缺了才补（与 bootstrap.ps1 同义）。
 export const FLEET_FACTS_PROBE_PS = String.raw`param([Parameter(Mandatory=$true)][string]$Lifecycle)
 $ErrorActionPreference = 'Stop'
@@ -73,71 +75,11 @@ if (-not (Get-Command Stop-StageWithCause -ErrorAction SilentlyContinue)) {
 }
 if (-not (Get-Command Protect-FleetDebugText -ErrorAction SilentlyContinue)) { function Protect-FleetDebugText([string]$text) { '[redacted]' } }
 if (-not (Get-Command Get-FleetDebugErrorDetails -ErrorAction SilentlyContinue)) { function Get-FleetDebugErrorDetails($record) { $null } }
-. $Lifecycle
-function Get-FactsList($value) { if ($null -eq $value) { return ,@() }; ,@($value) }
 function Get-FactsCode($record) { $m = [string]$record.Exception.Message; if ($m -cmatch '^[A-Z][A-Z0-9_:./-]{1,199}$') { $m } else { $record.Exception.GetType().FullName } }
-$facts = [ordered]@{}
-$companionSid = $null
 try {
-  $inventory = Get-FleetInventory ([Collections.Generic.List[object]]::new())
-  $unloadable = Get-Key $inventory 'companionHiveUnloadable'
-  $evidence = Get-Key $unloadable 'evidence'
-  $companionSid = [string](Get-Key $inventory 'companionSid')
-  $facts.inventory = [ordered]@{ ok = $true; code = $null; complete = [bool](Get-Key $inventory 'complete')
-    residue = (Get-FactsList (Get-Key $inventory 'residue')); unknown = (Get-FactsList (Get-Key $inventory 'unknown'))
-    companionWslFailure = (Get-Key $inventory 'companionWslFailure'); companionSid = $(if ($companionSid) { $companionSid } else { $null })
-    companionHiveUnloadable = $(if ($unloadable) { [ordered]@{ sid = (Get-Key $unloadable 'sid'); profileDirectory = (Get-Key $unloadable 'profileDirectory')
-      originalRc = (Get-Key $evidence 'originalRc'); retryRc = (Get-Key $evidence 'retryRc'); copyRc = (Get-Key $evidence 'copyRc')
-      refusalClass = (Get-Key $evidence 'refusalClass') } } else { $null }) }
-} catch {
-  $facts.inventory = [ordered]@{ ok = $false; code = (Get-FactsCode $_); complete = $null; residue = $null; unknown = $null
-    companionWslFailure = $null; companionSid = $null; companionHiveUnloadable = $null }
-}
-if (-not $companionSid) {
-  try { $companionSid = [string](Get-LocalUser -Name $FleetResources.account -ErrorAction Stop).SID.Value } catch { $companionSid = $null }
-}
-$profile = $null
-if ($companionSid) { try { $profile = [string](Get-FleetProfileDirectory $companionSid) } catch { $profile = $null } }
-$facts.hive = [ordered]@{ ok = $false; code = 'NO_COMPANION_PROFILE'; sid = $companionSid; profileDirectory = $profile; rc = $null }
-if ($profile) {
-  try {
-    Initialize-FleetHiveLoader
-    $load = Invoke-FleetRegLoadAppKey (Join-Path $profile 'NTUSER.DAT') 0x20019
-    if ($null -ne $load.handle) { $load.handle.Dispose() }
-    $facts.hive.ok = $true; $facts.hive.code = $null; $facts.hive.rc = [int]$load.rc
-  } catch { $facts.hive.code = (Get-FactsCode $_) }
-}
-$facts.profileVhdx = [ordered]@{ ok = $false; code = 'NO_COMPANION_PROFILE'; complete = $null; paths = $null }
-if ($profile) {
-  try { $scan = Get-FleetProfileVhdxScan $profile; $facts.profileVhdx = [ordered]@{ ok = $true; code = $null; complete = [bool]$scan.complete; paths = (Get-FactsList $scan.paths) } }
-  catch { $facts.profileVhdx.code = (Get-FactsCode $_) }
-}
-$facts.companionAccount = [ordered]@{ ok = $false; code = 'NO_COMPANION_ACCOUNT'; comment = $null; administrator = $null; local = $null; caller = $null }
-$facts.profilePin = [ordered]@{ ok = $false; code = 'NO_COMPANION_ACCOUNT'; profileDirectory = $null }
-$facts.hiveLoaded = [ordered]@{ ok = $false; code = 'NO_COMPANION_PROFILE'; loaded = $null }
-if ($companionSid) {
-  try { $a = Get-FleetCompanionAccountFacts $companionSid
-    $facts.companionAccount = [ordered]@{ ok = $true; code = $null; comment = [string]$a.comment; administrator = [bool]$a.administrator; local = [bool]$a.local; caller = [bool]$a.caller } }
-  catch { $facts.companionAccount.code = (Get-FactsCode $_) }
-  try { $facts.profilePin = [ordered]@{ ok = $true; code = $null; profileDirectory = [string](Get-FleetCompanionProfilePin $companionSid) } }
-  catch { $facts.profilePin.code = (Get-FactsCode $_) }
-  if ($profile) {
-    try { $facts.hiveLoaded = [ordered]@{ ok = $true; code = $null; loaded = [bool](Test-FleetHiveLoaded $companionSid $profile) } }
-    catch { $facts.hiveLoaded.code = (Get-FactsCode $_) }
-  }
-}
-try { Assert-FleetNoUpgradeInFlight; $facts.upgradeRefusal = [ordered]@{ ok = $true; code = $null } }
-catch { $facts.upgradeRefusal = [ordered]@{ ok = $false; code = (Get-FactsCode $_) } }
-$services = @(); $firewall = @()
-try { foreach ($s in @(Get-FleetServices)) { try { Assert-FleetServiceOwnership $s; $services += [ordered]@{ name = [string]$s.Name; ok = $true; code = $null } }
-  catch { $services += [ordered]@{ name = [string]$s.Name; ok = $false; code = (Get-FactsCode $_) } } } }
-catch { $services += [ordered]@{ name = $null; ok = $false; code = (Get-FactsCode $_) } }
-try { foreach ($r in @(Get-FleetFirewallRules)) { try { Assert-FleetFirewallOwnership $r; $firewall += [ordered]@{ name = [string]$r.Name; ok = $true; code = $null } }
-  catch { $firewall += [ordered]@{ name = [string]$r.Name; ok = $false; code = (Get-FactsCode $_) } } } }
-catch { $firewall += [ordered]@{ name = $null; ok = $false; code = (Get-FactsCode $_) } }
-$facts.ownership = [ordered]@{ services = $services; firewall = $firewall }
-$facts.ciRoot = [string]$FleetResources.ciRoot
-$facts.journalRoot = [string]$FleetResources.journalRoot
+  . $Lifecycle
+  $facts = Get-FleetNodeFacts
+} catch { $facts = [ordered]@{ probeError = (Get-FactsCode $_) } }
 [Console]::Out.Write((ConvertTo-Json $facts -Depth 8 -Compress))
 `;
 
@@ -211,7 +153,7 @@ async function upgradeFacts(residentRoot, refusal, fsImpl) {
 
 const failed = (code, keys) => ({ ok: false, code, ...Object.fromEntries(keys.map(k => [k, null])) });
 const PROBE_PARTS = Object.freeze({
-  inventory: ['complete', 'residue', 'unknown', 'companionWslFailure', 'companionSid', 'companionHiveUnloadable'],
+  inventory: ['complete', 'residue', 'unknown', 'companionWslFailure', 'companionSid', 'companionHiveUnloadable', 'wsl'],
   hive: ['sid', 'profileDirectory', 'rc'], profileVhdx: ['complete', 'paths'],
   companionAccount: ['comment', 'administrator', 'local', 'caller'], profilePin: ['profileDirectory'], hiveLoaded: ['loaded'],
 });
@@ -222,6 +164,8 @@ export async function collectFleetFacts({ ciRoot, journalRoot, lifecycle, runPro
   const residentRoot = path.join(ciRoot, 'resident');
   let probe = null, probeCode = null;
   try { probe = await runProbe(lifecycle); } catch (error) { probeCode = `PROBE_FAILED:${codeOf(error)}`; }
+  // 探针自己报的失败（点源或 Get-FleetNodeFacts 抛了）：与跑不起来同样只记码。
+  if (probe && typeof probe.probeError === 'string') { probeCode = `PROBE_FAILED:${probe.probeError}`; probe = null; }
   const part = name => (probe && probe[name] && typeof probe[name].ok === 'boolean' ? probe[name] : failed(probeCode ?? 'PROBE_MISSING', PROBE_PARTS[name]));
   const receipt = await fileFact(path.join(residentRoot, 'install', 'install-receipt.json'), fsImpl);
   const nodeId = receipt.bytes ? parseJson(receipt.bytes)?.node?.nodeId : null;
