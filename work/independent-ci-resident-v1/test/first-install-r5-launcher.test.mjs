@@ -315,9 +315,10 @@ test('X2: the install preflight refuses a dry run that says the controller may n
 
 // ---------------------------------------------------------------- step lines with their time (ruling 87d330d0, 1.4)
 // Every step line carries at (UTC, to line up with the other files) and ms (the launcher's own monotonic milliseconds since it started:
-// durations come from ms only, never from at); linux-A's and linux-B's detail carry the run's seconds and the first {"dockerReady":...}
-// line its stdout printed, as printed (never parsed). The real progress handler on the real $Done and the real Write-StepLine, around
-// the real Step-LinuxRoot of a first install; the Linux runs are stand-ins, and the stop at the end prints its line as Stop-Launch does.
+// durations come from ms only, never from at). Step-LinuxRoot writes one start and one end of the same name (task 9caf64ae); the end's
+// detail carries, for A and for B, the run's seconds and the first {"dockerReady":...} line its stdout printed, as printed (never
+// parsed). The real progress handler on the real $Done, the real Write-StepLine, Invoke-LaunchStep and Register-LaunchSteps, around the
+// real Step-LinuxRoot of a first install; the Linux runs are stand-ins, and the stop at the end throws its code as Stop-Launch does.
 function psLines(command) {
   const env = { ...process.env }; delete env.NODE_TEST_CONTEXT; delete env.PSExecutionPolicyPreference;
   const r = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(command, 'utf16le').toString('base64')],
@@ -330,7 +331,8 @@ const READY_A = '{"dockerReady":"active","waitedSeconds":7,"queryFailedSeconds":
 const READY_B = '{"dockerReady":"active","waitedSeconds":0,"queryFailedSeconds":0,"bootSeconds":1300}';
 const STEP_LINES = (ci) => `${PRELUDE}
 ${load(['Sha256Bytes', 'Write-New', 'Write-Json', 'Get-Key', 'Parse-Json', 'Parse-LastLine', 'Tail', 'Get-FileSha', 'Test-FleetLinuxOutput', 'Get-FleetOutFile',
-  'Test-FleetRun', 'Get-FleetRunReport', 'Read-FleetFileChecked', 'Test-FleetRefusedBeforeAnyChange', 'Set-FleetW1PauseKept', 'Step-LinuxRoot', 'Write-StepLine'],
+  'Test-FleetRun', 'Get-FleetRunReport', 'Read-FleetFileChecked', 'Test-FleetRefusedBeforeAnyChange', 'Set-FleetW1PauseKept', 'Step-LinuxRoot', 'Write-StepLine',
+  'Invoke-LaunchStep', 'Register-LaunchSteps'],
   ['U8', 'Strict8', 'Progress', 'Done'], ['Get-FirstInstallResidue', 'Test-FirstInstallResiduePresent'])}
 # the launcher's clock (when the template has one) and the progress handler on $Done, as the template's top level makes them
 foreach ($name in @('LaunchClock')) {
@@ -340,8 +342,8 @@ foreach ($name in @('LaunchClock')) {
 $h = @($ast.FindAll({ param($x) $x -is [Management.Automation.Language.PipelineAst] -and $x.Parent -is [Management.Automation.Language.NamedBlockAst] -and $x.Extent.Text.StartsWith('$Done.add_CollectionChanged(') }, $false))
 if ($h.Count -ne 1) { throw ('HANDLER_NOT_ONE:' + $h.Count) }
 . ([scriptblock]::Create($h[0].Extent.Text))
-function Stop-Launch([string]$code, $detail) { Write-StepLine 'launcher' 'failed' $code $null; $script:stopped = $code; throw ('STOP:' + $code) }
-$ci = ${psLiteral(ci)}
+function Stop-Launch([string]$code, $detail) { $script:stopped = $code; throw $code }   # inside a step: that step's end says failed
+$ci =${psLiteral(ci)}
 $CarryParent = $ci; $ResidentRoot = Join-Path $ci 'resident'
 $Out = Join-Path $ci 'launch'; $Stage = Join-Path $ci 'stage'; $FleetOutDir = Join-Path $ci 'out'
 foreach ($d in @($Out, $Stage, $FleetOutDir)) { [void][IO.Directory]::CreateDirectory($d) }
@@ -358,28 +360,29 @@ function Invoke-FleetLinuxScript([string]$name, [string]$registrar) {
   $stdout = 'staged' + "\`n" + $ready + "\`n" + '{"dockerReady":"active","waitedSeconds":99,"queryFailedSeconds":0,"bootSeconds":1}' + "\`n" + '{"status":"' + $status + '"}' + "\`n"
   [ordered]@{ name = $name; directory = ('run-' + $name); outcome = 'EXITED'; exit = 0; code = $null; captureRefused = $null; stdout = $stdout; stderrTail = $null; registrarStderr = $null; seconds = $(if ($name -ceq 'A') { 5 } else { 9 }) }
 }
+Register-LaunchSteps
 try { $null = Step-LinuxRoot } catch { if (-not $script:stopped) { throw } }
 ConvertTo-Json -Depth 6 -Compress -InputObject ([ordered]@{ final = $true; missing = $Missing; stopped = $script:stopped; done = @($Done) })`;
 
-test('the launcher\'s step lines carry at and a monotonic ms; linux-A and linux-B carry their seconds and dockerReady line', { skip, timeout: 300_000 }, (t) => {
+test('the launcher\'s step lines carry at and a monotonic ms; Step-LinuxRoot\'s end carries A\'s and B\'s seconds and dockerReady line', { skip, timeout: 300_000 }, (t) => {
   const lines = psLines(STEP_LINES(path.join(tempDir(t, 'r5-steps-'), 'ci')));
   const final = lines.find(l => l.final === true);
   assert.ok(final, JSON.stringify(lines));
   assert.deepEqual(final.missing, []);
   assert.deepEqual(final.done, ['linux-A', 'linux-B']);
-  const steps = lines.filter(l => typeof l.name === 'string' && 'result' in l);
-  assert.deepEqual(steps.map(s => `${s.name}:${s.result}`), ['linux-A:ok', 'linux-B:ok', 'launcher:failed'], JSON.stringify(steps));
+  const steps = lines.filter(l => typeof l.started === 'string' || (typeof l.name === 'string' && 'result' in l));
+  assert.deepEqual(steps.map(s => (s.started ? `start:${s.started}` : `${s.name}:${s.result}`)), ['start:Step-LinuxRoot', 'Step-LinuxRoot:failed'], JSON.stringify(steps));
   let before = -1;
   for (const s of steps) {
-    assert.match(String(s.at), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+(Z|\+00:00)$/, `${s.name}: at, UTC: ${JSON.stringify(s)}`);
-    assert.ok(Number.isInteger(s.ms) && s.ms >= 0, `${s.name}: ms, an integer: ${JSON.stringify(s)}`);
-    assert.ok(s.ms >= before, `${s.name}: ms never goes back (${before} -> ${s.ms})`);
+    const name = s.started ?? s.name;
+    assert.match(String(s.at), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+(Z|\+00:00)$/, `${name}: at, UTC: ${JSON.stringify(s)}`);
+    assert.ok(Number.isInteger(s.ms) && s.ms >= 0, `${name}: ms, an integer: ${JSON.stringify(s)}`);
+    assert.ok(s.ms >= before, `${name}: ms never goes back (${before} -> ${s.ms})`);
     before = s.ms;
   }
-  // the run's seconds, and its FIRST dockerReady line, exactly as it printed it
-  assert.deepEqual(steps[0].detail, { seconds: 5, dockerReady: READY_A });
-  assert.deepEqual(steps[1].detail, { seconds: 9, dockerReady: READY_B });
-  assert.equal(steps[2].rejectCode, 'LINUX_OUTPUT_PATHS_NOT_IN_THE_OUT_DIRECTORY');
+  // each run's seconds, and its FIRST dockerReady line, exactly as it printed it
+  assert.deepEqual(steps[1].detail, { A: { seconds: 5, dockerReady: READY_A }, B: { seconds: 9, dockerReady: READY_B } });
+  assert.equal(steps[1].rejectCode, 'LINUX_OUTPUT_PATHS_NOT_IN_THE_OUT_DIRECTORY');
 });
 
 test('the launcher starts its monotonic clock before any step can complete', { skip }, () => {
