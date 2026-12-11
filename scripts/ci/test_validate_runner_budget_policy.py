@@ -295,9 +295,10 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
                 # Legacy debt only shrinks: the successor keeps the one release job, and the replay job is pinned as
                 # long-term hosted on windows-2025 (a job is either legacy debt or long-term hosted, never both).
                 _, jobs, _ = policy.split_workflow(text)
-                self.assertEqual(set(jobs), {"previous-interfaces", "release"})
+                # Task 57445713 (方案甲): and the rollback job, long-term hosted on ubuntu-24.04 like the replay job.
+                self.assertEqual(set(jobs), {"previous-interfaces", "release", "rollback"})
                 self.assertEqual(set(successor["successor"]["jobs"]), {"release"})
-                self.assertEqual(set(policy.LONG_TERM_HOSTED_JOBS[filename]["jobs"]), {"previous-interfaces"})
+                self.assertEqual(set(policy.LONG_TERM_HOSTED_JOBS[filename]["jobs"]), {"previous-interfaces", "rollback"})
                 self.assertEqual(policy.LONG_TERM_HOSTED_JOB_RUNNERS[(filename, "previous-interfaces")], "windows-2025")
                 self.assertEqual(policy.classify_route(filename, "previous-interfaces",
                                                        policy.job_fields(jobs["previous-interfaces"]))[0], "hosted")
@@ -513,7 +514,8 @@ class HostedScaffoldTests(unittest.TestCase):
         # Task 7ed7aa16: the migrate-on-main plan job is the sixteenth. Block F (task 1c677eab): the scaffold workflow's nine heavy
         # suite jobs are gone, seven left. Task f44b11aa: clued-front-main-merge-hosted.yml's two jobs are deleted, five left.
         # Task 1a84f92a (PLAN-cicd-endstate-v3-20261130 §4.3): the scaffold workflow and its three light jobs are deleted, two left.
-        self.assertEqual(report["hosted_scaffold_jobs"], 2)
+        # Task 57445713 (PLAN-57445713-3c-open §B3): migrate-on-main's release halt job (hosted-release-halt) is the third.
+        self.assertEqual(report["hosted_scaffold_jobs"], 3)
         self.assertEqual(set(policy.HOSTED_SCAFFOLD_JOBS), {"clued-targeted-tests.yml", "clued-migrate-on-main.yml"})
         names = set()
         for filename in policy.HOSTED_SCAFFOLD_JOBS:
@@ -523,7 +525,7 @@ class HostedScaffoldTests(unittest.TestCase):
                     continue  # Task 7ed7aa16: a local call runs nothing itself (LocalCallJobTests).
                 self.assertEqual(policy.classify_route(filename, job_id, policy.job_fields(block))[0], "hosted", (filename, job_id))
                 names |= policy.job_check_names(job_id, policy.job_fields(block))
-        self.assertEqual(names, {"hosted-targeted-tests", "hosted-migrate-plan"})
+        self.assertEqual(names, {"hosted-targeted-tests", "hosted-migrate-plan", "hosted-release-halt"})
         self.assertFalse(names & policy.REQUIRED_CHECK_NAMES)
 
     def test_targeted_tests_have_no_self_hosted_route(self):
@@ -598,17 +600,20 @@ class LongTermHostedTests(unittest.TestCase):
                           ("clued-boarding.yml", "contract-placement"), ("clued-boarding.yml", "affected-plan"),
                           ("clued-boarding.yml", "affected-part"), ("clued-boarding.yml", "affected-part-windows"),
                           ("clued-boarding.yml", "affected-tests"), ("clued-vuln-scan.yml", "scan"),
-                          ("clued-cloud-production-release.yml", "previous-interfaces")})
-        self.assertEqual(report["long_term_hosted_jobs"], 10)
+                          ("clued-cloud-production-release.yml", "previous-interfaces"),
+                          ("clued-cloud-production-release.yml", "rollback")})
+        self.assertEqual(report["long_term_hosted_jobs"], 11)
         self.assertEqual(policy.LONG_TERM_HOSTED_RUNNERS,
                          {"clued-boarding.yml": "ubuntu-24.04", "clued-vuln-scan.yml": "ubuntu-24.04"})
         self.assertEqual(policy.LONG_TERM_HOSTED_JOB_RUNNERS,
                          {("clued-boarding.yml", "affected-part-windows"): "windows-2025",
-                          ("clued-cloud-production-release.yml", "previous-interfaces"): "windows-2025"})
+                          ("clued-cloud-production-release.yml", "previous-interfaces"): "windows-2025",
+                          ("clued-cloud-production-release.yml", "rollback"): "ubuntu-24.04"})
         self.assertEqual({(row["job"], row["runs_on"], row["legacy_migration_debt"], row["long_term_hosted"])
                           for row in next(w for w in report["workflows"]
                                           if w["workflow"] == "clued-cloud-production-release.yml")["jobs"]},
-                         {("previous-interfaces", "windows-2025", False, True), ("release", "ubuntu-24.04", True, False)})
+                         {("previous-interfaces", "windows-2025", False, True), ("release", "ubuntu-24.04", True, False),
+                          ("rollback", "ubuntu-24.04", False, True)})
         self.assertEqual({(row["job"], row["runs_on"], row["long_term_hosted"])
                           for row in next(w for w in report["workflows"] if w["workflow"] == "clued-boarding.yml")["jobs"]},
                          {("gitleaks", "ubuntu-24.04", True), ("trivy", "ubuntu-24.04", True),
@@ -913,14 +918,17 @@ class LocalCallJobTests(unittest.TestCase):
 
     def test_the_real_tree_registers_exactly_migrate_on_main(self):
         self.assertEqual(set(policy.LOCAL_CALL_JOBS), {"clued-migrate-on-main.yml"})
+        # Task 57445713 (PLAN-57445713-3c-open §B3): the automatic Worker release is the second call, after migrate.
         self.assertEqual(policy.LOCAL_CALL_JOBS["clued-migrate-on-main.yml"]["calls"],
-                         {"migrate": "./.github/workflows/clued-cloud-production-release.yml"})
+                         {"migrate": "./.github/workflows/clued-cloud-production-release.yml",
+                          "release": "./.github/workflows/clued-cloud-production-release.yml"})
         texts = {p.name: p.read_text(encoding="utf-8") for p in policy.WORKFLOW_DIR.glob("*.yml")}
         report = policy.evaluate_workflows(texts)
         self.assertEqual(report["violations"], [])
         caller = next(row for row in report["workflows"] if row["workflow"] == "clued-migrate-on-main.yml")
         self.assertEqual({row["job"]: (row["kind"], row["hosted_scaffold"], row["local_call"]) for row in caller["jobs"]},
-                         {"plan": ("hosted", True, False), "migrate": ("local-call", False, True)})
+                         {"plan": ("hosted", True, False), "migrate": ("local-call", False, True),
+                          "release": ("local-call", False, True), "halt": ("hosted", True, False)})
 
 
 class SinglePoolPlacementTests(unittest.TestCase):

@@ -123,7 +123,7 @@ const REGISTERED_PRE_BOOTSTRAP = [
     "file": "clued-handover-disposable-idle.yml",
     "job": "disposable-idle",
     "lifecycle": "native617-read-guard-v1",
-    "workflow_sha256": "133554a025b122737198289925920b31992191a96a5321242d3c78cf119acf66",
+    "workflow_sha256": "5029ad99f0bcdd6ae06c76bd6b6c61149a765b2d445408a93f50a9a98c5659e5",
     "definition_sha256": "ed7a2f81f6c43de8b473a60f30a7a155c7c3197fec6c2a3a09c71d49c1b8ba66",
     "guardIndex": 1,
     "bootstrapIndex": 3,

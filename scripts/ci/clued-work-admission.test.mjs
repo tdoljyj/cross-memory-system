@@ -4,7 +4,7 @@ import fs from "node:fs";
 import {parseWorkflowProfiles,registeredWorkflowSource,rolesForSource,roleDefinitionDigest,workflowBlob} from "./clued-workflow-profile.mjs";
 import os from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import {ACTOR_WORKFLOW,registeredActorTransition as actorSourceTransition} from './clued-standard-runner-actor-source.mjs';
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -889,7 +889,37 @@ test("丁′ gate guard: an existing ungated push-only workflow stays admitted w
   // 3) 修前修后都红（守住口子）：head 多一个触发就不再豁免
   for (const extra of ["  pull_request:\n", "  workflow_dispatch:\n"]) {
     const widened = workflow.replace("on:\n  push:\n    branches: [main]\n", `on:\n  push:\n    branches: [main]\n${extra}`);
-    assert.deepEqual(gateFindings(widened, workflow), ["self_hosted_timeout_raised_ungated:migrate"], extra);
+    assert.deepEqual(gateFindings(widened, workflow), ["self_hosted_timeout_raised_ungated:migrate", "self_hosted_timeout_raised_ungated:release"], extra);
+  }
+});
+
+// 任务 812e332f：丁′ 豁免接受 push 下收窄型过滤（paths / paths-ignore），其余写法仍不豁免。
+const narrowedPushWorkflow = (filter) => [
+  "name: jit-deploy", "on:", "  push:", "    branches: [main]", ...filter, "jobs:", "  deploy:",
+  "    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]", "    timeout-minutes: 10",
+  "    steps:", "      - run: echo deploy", "",
+].join("\n");
+test("丁′ 收窄型过滤：push main 加 paths 或 paths-ignore 仍免门", () => {
+  for (const key of ["paths", "paths-ignore"]) {
+    const text = narrowedPushWorkflow([`    ${key}:`, "      - 'scripts/ci/runner-jit/**'", "      - '.github/workflows/x.yml'"]);
+    assert.deepEqual(gateFindings(text, null), [], key);
+    assert.equal(admissionModule.workflowRunsOnlyOnTrustedPushes(text), true, key);
+  }
+});
+test("丁′ 收窄型过滤：守口子，放宽过头的写法仍报 admission_gate_missing", () => {
+  const cases = {
+    tags: ["    paths:", "      - 'a/**'", "    tags:", "      - 'v*'"],
+    "branches-ignore": ["    paths:", "      - 'a/**'", "    branches-ignore:", "      - 'x'"],
+    "paths 与 paths-ignore 并存": ["    paths:", "      - 'a/**'", "    paths-ignore:", "      - 'b/**'"],
+    "多一个 workflow_dispatch": ["    paths:", "      - 'a/**'", "  workflow_dispatch:"],
+    "glob 带 #": ["    paths:", "      - 'a/#b'"],
+    "glob 带 !": ["    paths:", "      - '!a/**'"],
+    "paths 后无条目": ["    paths:"],
+  };
+  for (const [name, filter] of Object.entries(cases)) {
+    const text = narrowedPushWorkflow(filter);
+    assert.deepEqual(gateFindings(text, null), ["admission_gate_missing"], name);
+    assert.equal(admissionModule.workflowRunsOnlyOnTrustedPushes(text), false, name);
   }
 });
 
@@ -2547,6 +2577,22 @@ test("gate guard (Task b5234943, P4): a column-0 continuation or top-level key i
   assert.deepEqual(gateFindings(`${base}  hosted:\n    runs-on: ubuntu-latest\n    steps: [{run: x}]\n`, base), []);
 });
 
+test("gate guard (Task 370d9953): a repeated or non-canonical top-level key is refused everywhere", () => {
+  // GitHub reads the whole file with its template reader and refuses a second
+  // definition of a top-level key, in any spelling, and any key outside its
+  // allow-list. The gate reads only the first `on:` today; refuse both here.
+  const H = "name: x\non:\n  push:\n    branches: [main]\npermissions: {}\n";
+  const J = "jobs:\n  d:\n    runs-on: [self-hosted]\n    steps:\n      - run: echo\n";
+  for (const k of ["on:", "\"on\":", "'on':", "true:", "True:", "On:"]) {
+    const t = H + k + "\n  pull_request_target:\n" + J;
+    assert.match(gateFindings(t, null).join(" "), /workflow_not_canonical:top_level/, k);
+    assert.match(gateFindings(t, historicalUngatedTrivy()).join(" "), /workflow_not_canonical:top_level/, k);
+  }
+  // A repeated key outside `on`, and a key GitHub does not know at all.
+  assert.match(workflowFormFindings(H + "permissions: {}\n" + J).join(" "), /top_level/);
+  assert.match(workflowFormFindings(H + "foo: 1\n" + J).join(" "), /top_level/);
+});
+
 test("gate guard (Task b5234943, 5): a strategy that names an alias is reported though its text is unchanged", () => {
   // The anchor sits outside the strategy, so the head changes the matrix
   // without touching a line of the strategy region.
@@ -2706,7 +2752,8 @@ test("owner review: the workflows on main that hold an environment are exactly t
   // MergeAdmission §12.1 (Owner Decision 00b71629): the usage report reads the measurement App's key from clued-admission.
   // The hosted train (PR-己) reads the clued-admission App key; task f44b11aa deleted the front main merge workflows.
   // Task 7ed7aa16: the migrate-on-main plan reads production applied history read-only in clued-release.
-  assert.deepEqual(holders, ["clued-ci-usage-report.yml", "clued-cloud-production-release.yml", "clued-currentness-post-deploy-attestation.yml",
+  // Task cbe653ca: the JIT runner deploy reads the Cloudflare token from clued-ci-jit (main only).
+  assert.deepEqual(holders, ["clued-ci-runner-jit-deploy.yml", "clued-ci-usage-report.yml", "clued-cloud-production-release.yml", "clued-currentness-post-deploy-attestation.yml",
     "clued-handover-disposable-idle.yml", "clued-handover-external-qualification.yml", "clued-integration-runtime-config.yml", "clued-merge-reconcile.yml", "clued-migrate-on-main.yml", "clued-native617-admission-dispatch.yml", "clued-release-tags.yml", "clued-storage-executor-window.yml", "clued-storage-read-config.yml", "clued-train-hosted.yml",
     "clued-work-admission.yml"]);
 });
@@ -3941,12 +3988,22 @@ test("independent gate repair re-run: an attempt that ended in a GitHub API outa
   }
 });
 
-test("independent gate: the clued-admission App check of this event never decides, even with its workflow running again", async () => {
-  // Before FABLE-scaffold-open-qs 问题 1 改法 2 the legacy check decided when it settled first (the Owner's disaster-recovery switch).
-  const { outcome } = await independentGate([appCheckRun()], { envOverrides: { CLUED_ADMISSION_GATE_WAIT_SECONDS: "0" } });
-  assert.deepEqual([outcome.admitted, outcome.verdict, outcome.admission_source], [false, "ADMISSION_PENDING", INDEPENDENT_GATE_SOURCE]);
+// 任务 f79929d9（PLAN-f79929d9-20261210 §B，修订 12）：Native 准入不再发，independent 来源与 either-admission 同判：本事件的托管准入
+// kooyumi-admission-verified@5164952 也认（G4 门第 2 次尝试等满 600 秒报 ADMISSION_PENDING 即因只认 Native）。来源声明与等待上限不变；
+// 门不说 runner（G4 等 independent 工作流不读它）。修前：托管准入 success 判 ADMISSION_PENDING。
+test("independent gate: the hosted admission of this event (kooyumi-admission-verified of App 5164952) admits as under either-admission", async () => {
+  const { outcome, calls, slept } = await independentGate([appCheckRun({ output: { title: "ADMITTED [normal · protected · reruns 1]" } })]);
+  assert.deepEqual([outcome.admitted, outcome.verdict, outcome.admission_source, slept], [true, "ADMITTED", INDEPENDENT_GATE_SOURCE, []],
+    JSON.stringify(outcome.reasons));
+  assert.equal(outcome.runner, undefined, "the independent gate names no runner");
+  assert.ok(calls.some((call) => call.url.includes("check_name=kooyumi-admission-verified")));
+  // A hosted failure beside a green Native admission still admits; a check of another App or bound to another PR is no admission.
   const failed = (await independentGate([appCheckRun({ conclusion: "failure" }), nativeCheck()])).outcome;
   assert.deepEqual([failed.admitted, failed.verdict], [true, "ADMITTED"]);
+  for (const check of [appCheckRun({ app: { id: 5368905 } }), appCheckRun({ external_id: "pr:453:run:77" }), appCheckRun({ head_sha: BASE })]) {
+    const { outcome: other } = await independentGate([check], { envOverrides: { CLUED_ADMISSION_GATE_WAIT_SECONDS: "0" } });
+    assert.deepEqual([other.admitted, other.verdict], [false, "ADMISSION_PENDING"], JSON.stringify(check));
+  }
 });
 
 test("independent gate: the Source v2 native-work-admission id admits; malformed or foreign v2 ids refuse", async () => {
@@ -4167,7 +4224,9 @@ test('Legacy proof remains valid with Native source configured during disaster r
  const f=legacyFixture();assert.equal((await qualifyTrustedAutomationRoute(f)).qualified,true);
  delete f.env.CLUED_ADMISSION_GATE_SOURCE;assert.equal((await qualifyTrustedAutomationRoute(f)).qualified,true);
 });
-test('Native-source gate does not take a settled legacy check (scaffold open-qs 1.2): without Native it waits, and admits nothing',async()=>{
+// Task f79929d9 (修订 12) withdraws scaffold open-qs 1.2 (Native alone): the Native-source gate now takes the settled hosted admission
+// of its event, as the either source does, with no Native check.
+test('Native-source gate takes the settled hosted admission of its event (task f79929d9, was scaffold open-qs 1.2): admitted without Native',async()=>{
  const f=legacyFixture(),read=f.read;
  f.legacyOrigin.created_at='2026-11-17T07:01:00Z';
  f.read=async route=>{
@@ -4175,7 +4234,7 @@ test('Native-source gate does not take a settled legacy check (scaffold open-qs 
   if(route.includes('/actions/workflows/clued-work-admission.yml/runs'))return {workflow_runs:[f.legacyOrigin]};
   return read(route);
  };
- const r=await gate({...f,eventName:'pull_request'});assert.deepEqual([r.admitted,r.verdict,r.automation_self_hosted],[false,'ADMISSION_PENDING',false],JSON.stringify(r));assert.equal(f.epochReads,0);
+ const r=await gate({...f,eventName:'pull_request'});assert.deepEqual([r.admitted,r.verdict,r.automation_self_hosted,r.admission_source],[true,'ADMITTED',true,'independent-ci-native-work-admission'],JSON.stringify(r));assert.equal(f.epochReads,2);
 });
 // FABLE-scaffold-shadow-fix-20261122 §2 A, §4: under Native the current head's exact admission and the main-only
 // kooyumi-main-merge attestation (from = parent 1, main = parent 2) decide; the earlier head's admission is not
@@ -5129,22 +5188,26 @@ test("independent gate repair re-run: the budget is per run; another run's attem
   assert.equal(dispatched.outcome.admitted, true, `a re-dispatched run's first attempt is admitted: ${JSON.stringify(dispatched.outcome.reasons)}`);
 });
 
-// FABLE-scaffold-open-qs 问题 1 改法 2: a gate with the independent source admits on Native only. Enabling the legacy
-// clued-work-admission.yml again must not let its event-bound App check decide first (it settles in a minute or two, Native's
-// p90 is ten), so every pull request would be judged by the legacy workflow again.
-test("independent gate, Native only (scaffold open-qs 1.2): a legacy failure that settles first does not decide; Native's later success admits", async () => {
+// 任务 f79929d9（PLAN-f79929d9-20261210 §B）取代 FABLE-scaffold-open-qs 问题 1 改法 2 的“只认 Native”：本事件的托管准入先结束就由它判，
+// 与 either-admission 一样；托管准入说节点会来（node-shadow=expected）时等 Native。
+test("independent gate, either admission: a hosted failure that settles first with no Native admission is REJECTED at once", async () => {
+  const { outcome, slept } = await independentGate([appCheckRun({ conclusion: "failure" })]);
+  assert.deepEqual([outcome.admitted, outcome.verdict, outcome.admission_source, slept], [false, "REJECTED", INDEPENDENT_GATE_SOURCE, []]);
+  assert.match(outcome.reasons.join("\n"), /concluded failure/);
+});
+test("independent gate, either admission: a hosted failure that expects a node waits for Native, whose later success admits", async () => {
   let nativeReads = 0;
+  const expecting = appCheckRun({ conclusion: "failure", output: { summary: "admission-mode: hosted generation=5 node-shadow=expected" } });
   const { outcome, calls } = await independentGate((call) => {
     const native = call.url.includes("check_name=kooyumi-work-admission") && ++nativeReads > 1;
-    return { body: { check_runs: [appCheckRun({ conclusion: "failure" }), ...(native ? [nativeCheck()] : [])] } };
+    return { body: { check_runs: [expecting, ...(native ? [nativeCheck()] : [])] } };
   });
   assert.deepEqual([outcome.admitted, outcome.verdict, outcome.admission_source], [true, "ADMITTED", INDEPENDENT_GATE_SOURCE], JSON.stringify(outcome.reasons));
-  assert.equal(calls.some((call) => call.url.includes("/actions/workflows/clued-work-admission.yml/runs")), false, "the legacy run is not read");
+  assert.ok(calls.some((call) => call.url.includes("/actions/workflows/clued-work-admission.yml/runs")), "the event's admission run is read");
 });
-test("independent gate, Native only (scaffold open-qs 1.2): a legacy success without Native in time is ADMISSION_PENDING, not ADMITTED", async () => {
-  const { outcome, calls } = await independentGate([appCheckRun()], { envOverrides: { CLUED_ADMISSION_GATE_WAIT_SECONDS: "0" } });
-  assert.deepEqual([outcome.admitted, outcome.verdict, outcome.admission_source], [false, "ADMISSION_PENDING", INDEPENDENT_GATE_SOURCE]);
-  assert.equal(calls.some((call) => call.url.includes("/actions/workflows/clued-work-admission.yml/runs")), false);
+test("independent gate, either admission: a hosted success admits without waiting for Native", async () => {
+  const { outcome, slept } = await independentGate([appCheckRun()]);
+  assert.deepEqual([outcome.admitted, outcome.verdict, outcome.admission_source, slept], [true, "ADMITTED", INDEPENDENT_GATE_SOURCE, []]);
 });
 
 // --- Task 2fb32dc7 (PLAN-train-full-and-gate-poll-20261125 §2.3, §2.4): the admission side says on the PR page, under
@@ -5185,7 +5248,9 @@ test("G-2 independent gate: a head with a stale PR base (push-any-commit) ends a
 
 test("G-3 independent gate: without a held text the gate waits for the admission as before; a held text never outweighs an admission", async () => {
   let reads = 0;
-  const lateAdmission = () => ({ body: { check_runs: ++reads > 10 ? [nativeCheck()] : [] } });
+  // Task f79929d9: the gate also reads the hosted admission (check_name=kooyumi-admission-verified) on the same route, so only the
+  // Native reads count toward the late admission.
+  const lateAdmission = (call) => ({ body: { check_runs: call.url.includes("check_name=kooyumi-work-admission") && ++reads > 10 ? [nativeCheck()] : [] } });
   const others = [
     { id: 6002, context: "resident-queue/turing (info only)", state: "pending", created_at: "2026-11-25T01:00:00Z", description: "当班：运行中：第 1 段（准入）" },
     { id: 6001, context: "ci/other", state: "pending", created_at: "2026-11-25T00:59:00Z",
@@ -5790,4 +5855,209 @@ test("hosted identity: the two hosted workflows may ask GitHub for an identity p
     assert.match(text, /^permissions:\n(?: {2}[a-z-]+: (?:read|write)\n)* {2}id-token: write$/m, file);
     assert.match(text, /^ {4}environment: clued-admission$/m, file);
   }
+});
+
+// ---------------------------------------------------------------------------
+// 5283e7a9 (PLAN-5283e7a9-prepush-admission-gate-20261211 §2, §3): the push entry asks the main tip's admission code,
+// offline, what admission would refuse in the pull request's files. CI and prepush call the one prFileFindings; only
+// the reader differs (GitHub contents API or git cat-file). The fixture is a git bundle of real admission inputs:
+// per case a synthetic merge-base, the real main tip's blobs (base) and the real head's blobs (head).
+const REPLAY = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/ci/fixtures/prepush-admission-replay.v1.json"), "utf8"));
+const PROBE = ".github/workflows/clued-runner-isolation-probe.yml";
+const PROBE_BLOB = "ce6d7cab356cc635a2f25822ce349ad5b5aa7d18";
+const prepushDirs = [];
+after(() => { for (const dir of prepushDirs) fs.rmSync(dir, { recursive: true, force: true }); });
+function prepushGit(dir) {
+  return (...args) => {
+    const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", maxBuffer: 1 << 26 });
+    assert.equal(r.status, 0, `git ${args.join(" ")}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+}
+let replayRepo = null;
+function replayRepository() {
+  if (replayRepo) return replayRepo;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prepush-replay-"));
+  prepushDirs.push(dir);
+  const git = prepushGit(dir);
+  git("init", "-q");
+  const bundle = path.join(dir, ".git", "replay.bundle");
+  fs.writeFileSync(bundle, Buffer.from(REPLAY.bundle_base64, "base64"));
+  git("fetch", "-q", bundle, "refs/replay/*:refs/replay/*");
+  replayRepo = { dir, git };
+  return replayRepo;
+}
+const replayCase = (id) => {
+  const found = REPLAY.cases.find((c) => c.id === id);
+  assert.ok(found, id);
+  return found;
+};
+async function runPrepushMain(argv) {
+  const out = [], err = [], fetched = [];
+  const log = console.log, error = console.error;
+  console.log = (...a) => { out.push(a.join(" ")); };
+  console.error = (...a) => { err.push(a.join(" ")); };
+  try {
+    const code = await main(argv, {}, async (url) => { fetched.push(String(url)); throw new Error("prepush must not use the network"); });
+    return { code, out: out.join("\n"), err: err.join("\n"), fetched };
+  } finally { console.log = log; console.error = error; }
+}
+const prepushArgs = (dir, base, head) => ["--mode", "prepush", "--git-dir", dir, "--base", base, "--head", head, "--repository", REPLAY.source_repository];
+const findingLines = (text) => text.split("\n").filter((line) => line.startsWith("准入预判红："));
+// A GitHub contents reply for every file of the replay repository, as the CI reader sees it.
+function replayContentsFetch(dir) {
+  const calls = [];
+  const fetchImpl = async (url) => {
+    calls.push(String(url));
+    const m = /^https:\/\/api\.test\/repos\/[^/]+\/[^/]+\/contents\/(.+)\?ref=([0-9a-f]{40})$/.exec(String(url));
+    assert.ok(m, `unexpected read ${url}`);
+    const file = m[1].split("/").map(decodeURIComponent).join("/");
+    const r = spawnSync("git", ["-C", dir, "cat-file", "blob", `${m[2]}:${file}`], { encoding: "buffer", maxBuffer: 1 << 26 });
+    const body = r.status === 0 ? { content: r.stdout.toString("base64"), encoding: "base64" } : { message: "Not Found" };
+    const status = r.status === 0 ? 200 : 404;
+    return { ok: status === 200, status, headers: { get: () => null }, json: async () => body, text: async () => JSON.stringify(body) };
+  };
+  return { fetchImpl, calls };
+}
+
+test("5283e7a9 prepush 1: #1638's head (the probe workflow added) against main c4c86232 exits 1 and prints the finding, offline", async () => {
+  const c = replayCase("pr1638");
+  const { dir, git } = replayRepository();
+  const base = git("rev-parse", c.refs.base), head = git("rev-parse", c.refs.head);
+  assert.equal(git("rev-parse", `${head}:${PROBE}`), PROBE_BLOB, "the fixture is the probe's original text");
+  const r = await runPrepushMain(prepushArgs(dir, base, head));
+  assert.equal(r.code, 1, r.out + r.err);
+  assert.deepEqual(findingLines(r.out), [`准入预判红：workflow_gate:${PROBE}:admission_gate_missing`], r.out + r.err);
+  assert.deepEqual(r.fetched, [], "no network read");
+});
+
+test("5283e7a9 prepush 2: every finding is printed at once; no finding exits 0; a run that cannot judge exits 3", async () => {
+  const { dir: replay } = replayRepository();
+  const probe = spawnSync("git", ["-C", replay, "cat-file", "blob", PROBE_BLOB], { encoding: "utf8" }).stdout;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prepush-many-"));
+  prepushDirs.push(dir);
+  const git = prepushGit(dir);
+  git("init", "-q");
+  const put = (file, text) => { fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true }); fs.writeFileSync(path.join(dir, file), text); };
+  const commit = (message) => { git("add", "-A"); git("-c", "user.name=t", "-c", "user.email=t@invalid", "commit", "-q", "-m", message); return git("rev-parse", "HEAD"); };
+  put("README.md", "base\n");
+  const base = commit("base");
+  put("docs/note.md", "only a note\n");
+  const quiet = commit("no workflow");
+  git("checkout", "-q", "--detach", base);
+  put(".github/workflows/probe-a.yml", probe);
+  put(".github/workflows/probe-b.yml", probe);
+  put("config/merge-admission-policy.json", "{}\n");
+  const loud = commit("two ungated workflows and a broken policy file");
+  const r = await runPrepushMain(prepushArgs(dir, base, loud));
+  assert.equal(r.code, 1, r.out + r.err);
+  const lines = findingLines(r.out);
+  assert.deepEqual(lines.slice(0, 2), ["准入预判红：workflow_gate:.github/workflows/probe-a.yml:admission_gate_missing",
+    "准入预判红：workflow_gate:.github/workflows/probe-b.yml:admission_gate_missing"], r.out);
+  assert.equal(lines.length, 3, r.out);
+  assert.match(lines[2], /^准入预判红：policy_file_invalid:/);
+  const ok = await runPrepushMain(prepushArgs(dir, base, quiet));
+  assert.equal(ok.code, 0, ok.out + ok.err);
+  assert.deepEqual(findingLines(ok.out), []);
+  for (const argv of [prepushArgs(dir, base, "f".repeat(40)), prepushArgs(path.join(dir, "missing"), base, loud),
+    prepushArgs(dir, base, loud).slice(0, -2)]) {
+    const bad = await runPrepushMain(argv);
+    assert.equal(bad.code, 3, JSON.stringify(argv) + bad.out + bad.err);
+    assert.deepEqual(findingLines(bad.out + "\n" + bad.err), []);
+  }
+});
+
+test("5283e7a9 prepush 3: CI's API reader and prepush's git reader give prFileFindings word for word the same result", async () => {
+  const { dir, git } = replayRepository();
+  for (const id of ["pr1638", "train-47a220211", "train-3034b6d2c"]) {
+    const c = replayCase(id);
+    const base = git("rev-parse", c.refs.base), head = git("rev-parse", c.refs.head);
+    const files = admissionModule.gitChangedFiles(dir, base, head);
+    const api = replayContentsFetch(dir);
+    const viaApi = await admissionModule.prFileFindings({ readAt: admissionModule.githubReadAt(api.fetchImpl, env(), "o/r"),
+      repository: REPLAY.source_repository, files, headSha: head, baseSha: base, changedFiles: files.length });
+    const viaGit = await admissionModule.prFileFindings({ readAt: admissionModule.gitReadAt(dir),
+      repository: REPLAY.source_repository, files, headSha: head, baseSha: base, changedFiles: files.length });
+    assert.deepEqual(viaGit, viaApi, id);
+    assert.ok(api.calls.length > 0, id);
+    assert.deepEqual(viaGit.gate, c.expected, id);
+    // The old CI entry points stay the same function underneath.
+    const old = await workflowFindings(api.fetchImpl, env(), "o/r", files, head, base);
+    assert.deepEqual([...old.gate, ...await admissionModule.policyFileFindings(api.fetchImpl, env(), "o/r", files, head)], viaGit.gate, id);
+    assert.deepEqual(old.owner, viaGit.owner, id);
+  }
+  // Truncation keeps CI's meaning: fewer files than the pull request has.
+  const t = await admissionModule.prFileFindings({ readAt: async () => { throw new Error("no read"); }, repository: "o/r",
+    files: [{ filename: "a.txt", status: "added" }], headSha: HEAD, baseSha: BASE, changedFiles: 3001 });
+  assert.deepEqual(t, { gate: [], owner: [], truncated: true });
+});
+
+test("5283e7a9 replay 1: #1638 (94d8ec233 against c4c86232) gives exactly what CI run 48662022807 refused with", async () => {
+  const c = replayCase("pr1638");
+  const { dir, git } = replayRepository();
+  const base = git("rev-parse", c.refs.base), head = git("rev-parse", c.refs.head);
+  const result = await admissionModule.prFileFindings({ readAt: admissionModule.gitReadAt(dir), repository: REPLAY.source_repository,
+    files: admissionModule.gitChangedFiles(dir, base, head), headSha: head, baseSha: base, changedFiles: c.files.length });
+  assert.equal(`REJECTED: ${result.gate.join("; ")}`, c.ci.text);
+  const r = await runPrepushMain(prepushArgs(dir, base, head));
+  assert.equal(`REJECTED: ${findingLines(r.out).map((line) => line.slice("准入预判红：".length)).join("; ")}`, c.ci.text);
+});
+
+test("5283e7a9 replay 2: #1632's two heads against the main of their moment", async () => {
+  const { dir, git } = replayRepository();
+  for (const id of ["pr1632-9ffb1731", "pr1632-8f656bc8"]) {
+    const c = replayCase(id);
+    const base = git("rev-parse", c.refs.base), head = git("rev-parse", c.refs.head);
+    const result = await admissionModule.prFileFindings({ readAt: admissionModule.gitReadAt(dir), repository: REPLAY.source_repository,
+      files: admissionModule.gitChangedFiles(dir, base, head), headSha: head, baseSha: base, changedFiles: c.files.length });
+    assert.deepEqual(result.gate, c.expected, id);
+  }
+  // 9ffb1731's jit-deploy has no gate at all; it is admitted now only because b35df8ede (#1634) exempts a push with
+  // paths. CI refused it at 04:21 under the main code of that moment, which is why prepush runs the main tip's code.
+  const c = replayCase("pr1632-9ffb1731");
+  const text = git("show", `${c.refs.head}:.github/workflows/clued-ci-runner-jit-deploy.yml`);
+  assert.equal(workflowIsGated(text), false);
+  assert.deepEqual(gateFindings(text, null), []);
+  assert.match(c.ci.text, /clued-ci-runner-jit-deploy\.yml:admission_gate_missing$/);
+});
+
+test("5283e7a9 replay 3: every train member since 12-04 that changed a workflow or the policy file replays to zero findings", async () => {
+  const { dir, git } = replayRepository();
+  const members = REPLAY.cases.filter((c) => c.id.startsWith("train-"));
+  assert.ok(members.length >= 20, String(members.length));
+  for (const c of members) {
+    const base = git("rev-parse", c.refs.base), head = git("rev-parse", c.refs.head);
+    const files = admissionModule.gitChangedFiles(dir, base, head);
+    assert.deepEqual(files.map(({ filename, status }) => ({ filename, status })), c.files.map(({ filename, status }) => ({ filename, status })), c.id);
+    for (const f of c.files) {
+      if (f.base_blob) assert.equal(git("rev-parse", `${base}:${f.filename}`), f.base_blob, `${c.id} ${f.filename}`);
+      if (f.head_blob) assert.equal(git("rev-parse", `${head}:${f.filename}`), f.head_blob, `${c.id} ${f.filename}`);
+    }
+    const result = await admissionModule.prFileFindings({ readAt: admissionModule.gitReadAt(dir), repository: REPLAY.source_repository,
+      files, headSha: head, baseSha: base, changedFiles: files.length });
+    assert.deepEqual(result.gate, [], c.id);
+  }
+});
+
+test("5283e7a9 full scan: every workflow on this tree judged as changed-but-equal has no gate finding; the registry part is the three bootstrap_ordinary sources", async () => {
+  const dir = path.join(ROOT, ".github", "workflows");
+  const files = fs.readdirSync(dir).filter((name) => /\.ya?ml$/.test(name)).sort()
+    .map((name) => ({ filename: `.github/workflows/${name}`, status: "modified" }));
+  assert.ok(files.length >= 40, String(files.length));
+  const readAt = async (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
+  const result = await admissionModule.prFileFindings({ readAt, repository: REPLAY.source_repository, files,
+    headSha: "live", baseSha: "live", changedFiles: files.length });
+  assert.deepEqual(result.gate.filter((finding) => !finding.endsWith("_not_registered")), []);
+  // The three files sit at their registered predecessor blob: changing them to anything but the registered
+  // successor is refused, which is a real rule, not a false refusal (files that are not changed are never judged).
+  const predecessors = {
+    ".github/workflows/information-flow-e2e.yml": "312e1ef4d963ccf5be13ee9db57b30cdaef6cf99",
+    ".github/workflows/public-mcp-behavior.yml": "05aaf31c642cee6be608b4aa1f635f6f1f9df5ec",
+    ".github/workflows/public-mcp-protocol.yml": "cdd4a4a1e55c3e59b933b8617fdd9c44310f2078",
+  };
+  const blobOf = (file) => crypto.createHash("sha1").update(Buffer.concat([Buffer.from(`blob ${fs.statSync(path.join(ROOT, file)).size}\0`),
+    fs.readFileSync(path.join(ROOT, file))])).digest("hex");
+  for (const [file, blob] of Object.entries(predecessors)) assert.equal(blobOf(file), blob, `${file} is still its registered predecessor`);
+  assert.deepEqual(result.gate.filter((finding) => finding.endsWith("_not_registered")),
+    Object.keys(predecessors).map((file) => `workflow_gate:${file}:bootstrap_ordinary_Source_not_registered`));
 });

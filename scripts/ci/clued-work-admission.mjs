@@ -398,6 +398,7 @@ export function withGithubReadRetry(fetchImpl, env = {}, { sleep = sleepMs, budg
 
 // The files endpoint stops at 3000 entries. Callers compare file_count with
 // the PR's changed_files and fail closed when the list came back short.
+const PULL_FILES_LIMIT = 3000;
 export async function changedPathsOfPullRequest(fetchImpl, env, repository, number) {
   const files = await githubPaged(fetchImpl, env, `/repos/${repository}/pulls/${number}/files`);
   const paths = new Set();
@@ -950,6 +951,9 @@ export function workflowIsGated(text) {
 // character could hide a whole job from it. Those characters, and the other
 // control characters, are refused anywhere in the file.
 const HIDDEN_LINE_BREAK = /\r(?!\n)|[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u0085\u2028\u2029]/;
+// Task 370d9953: the top-level keys GitHub's workflow schema allows, matched
+// case-sensitively after the key's quotes are removed.
+const TOP_LEVEL_WORKFLOW_KEYS = new Set(["name", "run-name", "on", "permissions", "env", "defaults", "concurrency", "jobs"]);
 export function workflowFormFindings(text) {
   const raw = String(text ?? "");
   if (HIDDEN_LINE_BREAK.test(raw)) return ["workflow_not_canonical:line_break"];
@@ -970,10 +974,20 @@ export function workflowFormFindings(text) {
   // Task b5234943, P4: every top-level line is a plain (or simply quoted) key
   // or a bare document marker, so none can be a tagged, anchored, explicit or
   // differently cased second `jobs` key, a merge key or a directive.
+  // Task 370d9953: GitHub's template reader refuses a whole workflow when a
+  // top-level key is defined twice (any spelling, case-insensitively) or is
+  // outside its allow-list, so the gate refuses the same forms: the key must
+  // be one of TOP_LEVEL_WORKFLOW_KEYS, spelled exactly, and given once.
+  const seenTopLevelKeys = new Set();
   lines.forEach((line, i) => {
     if (!/^[^\s#]/.test(line) || i === jobsStart || /^(---|\.\.\.)(\s+#.*|\s*)$/.test(line)) return;
     const key = /^(?:([A-Za-z0-9_-]+)|"([A-Za-z0-9_-]+)"|'([A-Za-z0-9_-]+)'):(?:\s|$)/.exec(line);
-    if (!key || /^jobs$/i.test(key[1] ?? key[2] ?? key[3])) findings.push(`workflow_not_canonical:top_level:${i + 1}`);
+    const name = key ? (key[1] ?? key[2] ?? key[3]) : null;
+    if (!key || /^jobs$/i.test(name) || !TOP_LEVEL_WORKFLOW_KEYS.has(name) || seenTopLevelKeys.has(name)) {
+      findings.push(`workflow_not_canonical:top_level:${i + 1}`);
+      return;
+    }
+    seenTopLevelKeys.add(name);
   });
   let inJob = false;
   const jobNames = new Set();
@@ -1449,6 +1463,12 @@ async function fileAt(fetchImpl, env, repository, path, ref) {
   return Buffer.from(body.content, "base64").toString("utf8");
 }
 
+// Task 5283e7a9: what the pull request's files are judged with is read through one reader, readAt(path, ref) ->
+// text or null when the path is missing at ref. CI reads the GitHub contents API; the prepush mode reads git.
+export function githubReadAt(fetchImpl, env, repository) {
+  return (file, ref) => fileAt(fetchImpl, env, repository, file, ref);
+}
+
 // The one generated-file list, as bytes of the accepted gate's own checkout
 // (the default branch), never PR input. Native reads exactly these bytes.
 const MECHANICAL_POLICY_FILE = new URL('../../config/clued-mechanical-files.json', import.meta.url);
@@ -1527,15 +1547,15 @@ export function workflowBasePath(file) {
 // Framework revision 15 (Decision 7bfed3c9): a control workflow has no byte
 // registry here; it is a protected path, and the Owner Grant on the exact head
 // covers its bytes, so it is judged like any other workflow.
-async function collectWorkflowFindings(fetchImpl, env, repository, files, headSha, baseSha) {
+async function collectWorkflowFindings(readAt, repository, files, headSha, baseSha) {
   const gate = [];
   const owner = [];
   for (const file of files) {
     if (file.status === "removed" || !WORKFLOW_FILE.test(file.filename ?? "")) continue;
-    const head = await fileAt(fetchImpl, env, repository, file.filename, headSha);
+    const head = await readAt(file.filename, headSha);
     if (head === null) throw new Error(`${file.filename} is missing at ${headSha}.`);
     const basePath = workflowBasePath(file);
-    const base = basePath === null ? null : await fileAt(fetchImpl, env, repository, basePath, baseSha);
+    const base = basePath === null ? null : await readAt(basePath, baseSha);
     if(Object.hasOwn(PUBLISHER_PR_QUALIFICATION_FILES,file.filename)&&
       (!['added','modified'].includes(file.status)||
         file.status==='modified'&&basePath!==file.filename||
@@ -1569,14 +1589,14 @@ async function collectWorkflowFindings(fetchImpl, env, repository, files, headSh
   for (const file of files) {
     const gone = file.status === "removed" ? file.filename : file.status === "renamed" ? file.previous_filename : null;
     if (!gone || !WORKFLOW_FILE.test(gone) || (file.status === "renamed" && WORKFLOW_FILE.test(file.filename ?? ""))) continue;
-    const base = await fileAt(fetchImpl, env, repository, gone, baseSha);
+    const base = await readAt(gone, baseSha);
     if (base !== null && workflowHasEnvironment(base)) owner.push(`${gone}:environment_workflow_removed`);
   }
   return { gate, owner };
 }
 
 export async function workflowFindings(fetchImpl, env, repository, files, headSha, baseSha) {
-  return collectWorkflowFindings(fetchImpl, env, repository, files, headSha, baseSha);
+  return collectWorkflowFindings(githubReadAt(fetchImpl, env, repository), repository, files, headSha, baseSha);
 }
 
 export async function workflowGateFindings(fetchImpl, env, repository, files, headSha, baseSha) {
@@ -1590,6 +1610,10 @@ export async function workflowGateFindings(fetchImpl, env, repository, files, he
 // The head's file is checked with the default branch's loadPolicy, so a new
 // schema is a two-step change: first a loader that accepts it, then the file.
 export async function policyFileFindings(fetchImpl, env, repository, files, headSha) {
+  return policyFindingsAt(githubReadAt(fetchImpl, env, repository), files, headSha);
+}
+
+async function policyFindingsAt(readAt, files, headSha) {
   const findings = [];
   for (const file of files) {
     if (file.filename !== POLICY_PATH && file.previous_filename !== POLICY_PATH) continue;
@@ -1599,11 +1623,86 @@ export async function policyFileFindings(fetchImpl, env, repository, files, head
       findings.push(`policy_file_removed:${POLICY_PATH}`);
       continue;
     }
-    const text = await fileAt(fetchImpl, env, repository, POLICY_PATH, headSha);
+    const text = await readAt(POLICY_PATH, headSha);
     const { errors } = text === null ? { errors: ["missing at the head"] } : loadPolicy(text);
     if (errors.length) findings.push(`policy_file_invalid:${errors[0]}${errors.length > 1 ? ` (and ${errors.length - 1} more)` : ""}`);
   }
   return findings;
+}
+
+// Task 5283e7a9 (PLAN-5283e7a9-prepush-admission-gate-20261211 §2.2): everything admission decides from the pull
+// request's files alone, for CI (evaluateCore) and the push entry's prepush mode alike. `gate` refuses (workflow
+// and policy file findings), `owner` are workflow review hints, `truncated` is a file list shorter than the pull
+// request's changed_files (GitHub's files endpoint stops at PULL_FILES_LIMIT entries). Reads go in CI's order:
+// every workflow, then the policy file.
+export async function prFileFindings({ readAt, repository, files, headSha, baseSha, changedFiles }) {
+  const workflow = await collectWorkflowFindings(readAt, repository, files, headSha, baseSha);
+  const gate = [...workflow.gate, ...await policyFindingsAt(readAt, files, headSha)];
+  return { gate, owner: workflow.owner, truncated: Number.isInteger(changedFiles) && files.length < changedFiles };
+}
+
+// git status letters as GitHub's pull request files report them.
+const GIT_FILE_STATUS = { A: "added", M: "modified", D: "removed", R: "renamed", C: "copied", T: "changed" };
+function gitText(gitDir, args) {
+  const result = spawnSync("git", ["-C", gitDir, ...args], { encoding: "utf8", maxBuffer: 1 << 28 });
+  if (result.error) throw new Error(`git ${args[0]} could not start: ${result.error.message}`);
+  if (result.status !== 0) throw new Error(`git ${args.join(" ")} exited ${result.status}: ${String(result.stderr).trim()}`);
+  return result.stdout;
+}
+
+// The files a pull request from head into base lists: a three-dot comparison from their merge-base, as
+// /pulls/N/files is; a rename keeps its previous_filename for workflowBasePath.
+export function gitChangedFiles(gitDir, base, head) {
+  const mergeBase = gitText(gitDir, ["merge-base", base, head]).trim();
+  const fields = gitText(gitDir, ["-c", "core.quotePath=false", "diff", "--no-ext-diff", "--no-relative", "-M", "--name-status", "-z", mergeBase, head]).split("\0");
+  if (fields.at(-1) === "") fields.pop();
+  const files = [];
+  for (let i = 0; i < fields.length;) {
+    const letter = fields[i++].charAt(0);
+    const status = GIT_FILE_STATUS[letter];
+    if (!status) throw new Error(`git diff reported an unknown status ${letter}.`);
+    if (letter === "R" || letter === "C") {
+      const previous = fields[i++];
+      files.push({ filename: fields[i++], status, previous_filename: previous });
+    } else files.push({ filename: fields[i++], status });
+  }
+  return files;
+}
+
+// The git reader of the prepush mode: a path that is no blob at ref is missing (null), as a contents 404 is.
+export function gitReadAt(gitDir) {
+  return async (file, ref) => {
+    const result = spawnSync("git", ["-C", gitDir, "cat-file", "blob", `${ref}:${file}`], { encoding: "buffer", maxBuffer: 1 << 28 });
+    if (result.error) throw new Error(`git cat-file could not start: ${result.error.message}`);
+    return result.status === 0 ? result.stdout.toString("utf8") : null;
+  };
+}
+
+// --mode prepush (task 5283e7a9): the push entry runs this in a checkout of the remote main tip, so the code and
+// the registries are the ones admission will use, and judges the pushed head's files offline: no network, no
+// token. Exit 0: no finding; 1: findings, one "准入预判红：<finding>" line each, all at once; 3: it could not judge.
+const PREPUSH_ERROR_EXIT = 3;
+export async function prepush(argv) {
+  const value = (name) => { const i = argv.indexOf(name); return i >= 0 && typeof argv[i + 1] === "string" && !argv[i + 1].startsWith("--") ? argv[i + 1] : null; };
+  try {
+    const gitDir = value("--git-dir"), base = value("--base"), head = value("--head"), repository = value("--repository");
+    if (!gitDir || !base || !head || !repository) {
+      throw new Error("usage: clued-work-admission.mjs --mode prepush --git-dir <worktree> --base <main sha> --head <sha> --repository <owner/name>");
+    }
+    const [baseSha, headSha] = [base, head].map((ref) => gitText(gitDir, ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`]).trim());
+    const all = gitChangedFiles(gitDir, baseSha, headSha);
+    // What CI sees: the files endpoint's first PULL_FILES_LIMIT entries of the pull request's changed_files.
+    const result = await prFileFindings({ readAt: gitReadAt(gitDir), repository, files: all.slice(0, PULL_FILES_LIMIT),
+      headSha, baseSha, changedFiles: all.length });
+    const findings = [...result.gate, ...(result.truncated ? [`changed_files_truncated:${all.length}`] : [])];
+    for (const finding of findings) console.log(`准入预判红：${finding}`);
+    if (findings.length) return 1;
+    console.log(`准入预判：无发现（${all.length} 个改动文件，main ${baseSha.slice(0, 12)} 的准入代码）`);
+    return 0;
+  } catch (error) {
+    console.error(`准入预判跑不成：${error instanceof Error ? error.message : String(error)}`);
+    return PREPUSH_ERROR_EXIT;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1704,7 +1803,13 @@ const TRUSTED_PUSH_BRANCHES = new Set(["main", "clued-train/staging", "clued-tra
 export const workflowRunsOnlyOnTrustedPushes = (text) => triggersArePushToTrustedBranches(workflowTriggers(text));
 function triggersArePushToTrustedBranches(triggers) {
   const lines = triggers.split("\n");
-  if (lines.length !== 3 || lines[0] !== "on:" || lines[1] !== "  push:") return false;
+  if (lines.length < 3 || lines[0] !== "on:" || lines[1] !== "  push:") return false;
+  // 任务 812e332f：branches 之后只许零个或恰好一个收窄型过滤（paths / paths-ignore），后跟至少一条安全字符集的 glob；
+  // 在 push 触发下它只会让触发变少，不会让 PR 头的代码运行，也不扩大分支范围。
+  if (lines.length > 3) {
+    if (!/^    paths(-ignore)?:$/.test(lines[3]) || lines.length < 5) return false;
+    if (!lines.slice(4).every((line) => /^      - '[A-Za-z0-9._/*-]+'$/.test(line))) return false;
+  }
   const list = /^    branches: \[([a-z0-9/_-]+(?:, [a-z0-9/_-]+)*)\]$/.exec(lines[2]);
   const branches = list ? list[1].split(", ") : [];
   return branches.length > 0 && new Set(branches).size === branches.length && branches.every((branch) => TRUSTED_PUSH_BRANCHES.has(branch));
@@ -2171,9 +2276,10 @@ async function evaluateCore({ env, event, eventName, fetchImpl, workspace, withS
   const repository = env.GITHUB_REPOSITORY;
   const changed = await changedPathsOfPullRequest(fetchImpl, env, repository, pr.number);
   outcome.changed_paths = changed.paths;
-  const truncated = Number.isInteger(pr.changed_files) && changed.file_count < pr.changed_files;
-  const workflowResult = await collectWorkflowFindings(fetchImpl, env, repository, changed.files, pr.head.sha, pr.base.sha);
-  const gateFindingsOfPr = [...workflowResult.gate, ...await policyFileFindings(fetchImpl, env, repository, changed.files, pr.head.sha)];
+  const fileFindings = await prFileFindings({ readAt: githubReadAt(fetchImpl, env, repository), repository,
+    files: changed.files, headSha: pr.head.sha, baseSha: pr.base.sha, changedFiles: pr.changed_files });
+  const truncated = fileFindings.truncated;
+  const gateFindingsOfPr = fileFindings.gate;
   if (gateFindingsOfPr.length) outcome.workflow_gate_findings = gateFindingsOfPr;
   const tipCompare = await baseTipCompare(fetchImpl, env, repository, pr);
   const allPaths = [...new Set([...changed.paths, ...tipCompare.paths])].sort();
@@ -2189,7 +2295,7 @@ async function evaluateCore({ env, event, eventName, fetchImpl, workspace, withS
   const rules = effectiveRules(mode.policy, mode.state, layer);
   Object.assign(outcome.admission_mode, { layer, rules, label: modeLabel(mode.state, layer, rules) });
   const claimAdvisory = rules.work_claim === "advise";
-  for (const hint of workflowResult.owner) outcome.notices.push(`workflow_review_hint:${hint}`);
+  for (const hint of fileFindings.owner) outcome.notices.push(`workflow_review_hint:${hint}`);
   if (withSummary && workspace) {
     await summarizeWorkflows(fetchImpl, env, repository, pr.head.sha, outcome.changed_paths, workspace, outcome);
   }
@@ -2690,12 +2796,15 @@ export const GATE_POLL_SECONDS = 10;
 // at most INDEPENDENT_GATE_WAIT_SECONDS. Only the newest check of App 5368905
 // counts: success, the exact head, the independent CI's native-work-admission
 // external_id and a summary that names this pull request. A same-name check
-// of any other App is never read, and neither is the clued-admission App's
-// event-bound check: if the clued-admission workflow runs again, this gate is
-// still decided by Native alone (FABLE-scaffold-open-qs 问题 1 改法 2; before,
-// that check decided when it settled first, which it mostly does). The job is
-// digest-pinned, so a pull request cannot select this source for another
-// workflow.
+// of any other App is never read. Task f79929d9 (框架修订 12; PLAN-f79929d9-
+// 20261210 §B): the hosted admission of this event (kooyumi-admission-verified
+// of App 5164952, as read under EITHER_GATE_SOURCE below) admits as well, so
+// this source is judged as either-admission is (FABLE-scaffold-open-qs 问题 1
+// 改法 2, Native alone, is withdrawn: a protected workflow change admitted only
+// by the hosted admission was refused by this gate). It differs in two points:
+// a Native check that settles first still decides at once, and the outcome
+// keeps this source and names no runner. The job is digest-pinned, so a pull
+// request cannot select this source for another workflow.
 export const INDEPENDENT_GATE_SOURCE = "independent-ci-native-work-admission";
 export const INDEPENDENT_ADMISSION_APP_ID = 5368905;
 export const INDEPENDENT_ADMISSION_CHECK = "kooyumi-work-admission";
@@ -3277,12 +3386,17 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
     const what = `${APP_CHECK_NAME} of App ${ADMISSION_APP_ID} for #${pr.number} from the admission run of this event (created since ${self.created_at} less ${SAME_EVENT_MS / 1000}s)`;
     for (let waited = 0; ;) {
       let settled;
-      if (independentSource) {
-        // Native only (FABLE-scaffold-open-qs 问题 1 改法 2): the legacy check is not read.
-        independent = await independentAdmissionCheck(fetchImpl, env, env.GITHUB_REPOSITORY, pr.head.sha, pr.number);
-        settled = independent.settled;
-      } else if (eitherSource) {
-        found = await eventAdmissionCheck(fetchImpl, env, env.GITHUB_REPOSITORY, pr.head.sha, since, pr.number);
+      if (independentSource || eitherSource) {
+        // Task f79929d9 (修订 12): the independent source reads the hosted admission of this event as the either source does. Its read
+        // is an addition there: one that fails counts as no hosted admission yet (noted once), and Native decides as before.
+        if (eitherSource) found = await eventAdmissionCheck(fetchImpl, env, env.GITHUB_REPOSITORY, pr.head.sha, since, pr.number);
+        else {
+          try { found = await eventAdmissionCheck(fetchImpl, env, env.GITHUB_REPOSITORY, pr.head.sha, since, pr.number); } catch (error) {
+            found = { run: null, check: null };
+            const notice = `hosted_admission_unread: ${error instanceof Error ? error.message : String(error)}`;
+            if (!outcome.notices.includes(notice)) outcome.notices.push(notice);
+          }
+        }
         independent = await independentAdmissionCheck(fetchImpl, env, env.GITHUB_REPOSITORY, pr.head.sha, pr.number);
         const hosted = found.check;
         // Hosted train mode: the unfinished check of an admitted head is the admission (no node is waited for).
@@ -3291,7 +3405,9 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
         const hostedDone = Boolean(hosted) && !unfinished && (trainAdmitted || !attempt || !found.run || found.run.status === "completed");
         hostedGreen = hostedDone && (trainAdmitted || hosted.conclusion === "success");
         const nodeExpected = unfinished || (Boolean(hosted) && parseAdmissionModeLine(hosted.output && hosted.output.summary)?.node_expected === true);
-        settled = (hostedDone || unfinished) && (independent.settled || !nodeExpected);
+        const hostedSettled = (hostedDone || unfinished) && !nodeExpected;
+        // Either: the hosted admission always comes and is waited for. Independent: Native settling still decides at once, as before.
+        settled = eitherSource ? (hostedDone || unfinished) && (independent.settled || !nodeExpected) : independent.settled || hostedSettled;
       } else {
         found = await eventAdmissionCheck(fetchImpl, env, env.GITHUB_REPOSITORY, pr.head.sha, since, pr.number);
         // On a re-run the admission run may itself be running again under its
@@ -3307,22 +3423,20 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
       await sleep(delay * 1000);
       waited += delay;
     }
-    // A gate with the independent source is decided by the Native check alone, whether or not the
-    // clued-admission workflow runs again: its event-bound check never stands in.
-    if (independentSource) return await independentGateOutcome({ env, event, fetchImpl, outcome, pr, attempt, independent, limit, self, held });
-    // Either admission, the hosted one not green: the node admission decides as under the independent source, and the heavy jobs
-    // run on the nodes. A finished hosted refusal with no green node admission is the refusal.
-    if (eitherSource && !hostedGreen) {
+    // The hosted admission not green: the node admission decides (independentGateOutcome), and under the either source the heavy
+    // jobs run on the nodes. A finished hosted refusal with no green node admission is the refusal. Task f79929d9: the independent
+    // source is judged the same way; it only keeps its own admission_source and never sets runner or node_shadow.
+    if ((independentSource || eitherSource) && !hostedGreen) {
       const hosted = found.check;
       if (hosted && hosted.status === "completed" && !(independent && independent.settled && independent.admitted)) {
-        outcome.admission_source = EITHER_GATE_SOURCE;
+        outcome.admission_source = eitherSource ? EITHER_GATE_SOURCE : INDEPENDENT_GATE_SOURCE;
         outcome.admission_run = { id: hosted.id, status: hosted.status, conclusion: hosted.conclusion ?? null, html_url: hosted.html_url ?? null, source: what };
         outcome.verdict = "REJECTED";
         outcome.reasons.push(`${what} ${hosted.id} concluded ${hosted.conclusion}`);
         return outcome;
       }
       const decided = await independentGateOutcome({ env, event, fetchImpl, outcome, pr, attempt, independent, limit, self, held });
-      if (decided.admitted) { decided.runner = "self-hosted"; decided.node_shadow = false; }
+      if (eitherSource && decided.admitted) { decided.runner = "self-hosted"; decided.node_shadow = false; }
       return decided;
     }
     // Merge Admission step 2 (review MINOR-3/4): on a re-run, the newest
@@ -3341,7 +3455,7 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
     if (!found.run) {
       outcome.verdict = "NO_ADMISSION_RUN";
       outcome.reasons.push(`no ${what} on ${pr.head.sha} within ${limit}s`);
-    } else if (eitherSource && trainAdmittedCheck(run)) {
+    } else if ((independentSource || eitherSource) && trainAdmittedCheck(run)) {
       outcome.verdict = "ADMITTED";
       outcome.admitted = true;
     } else if (!run || run.status !== "completed") {
@@ -3403,7 +3517,7 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
         outcome.runner = "hosted";
         outcome.node_shadow = Boolean(independent && independent.settled && independent.admitted);
       }
-    }
+    } else if (independentSource) outcome.admission_source = INDEPENDENT_GATE_SOURCE;
   } catch (error) {
     if (!(error && error.refused)) throw error;
   }
@@ -4307,11 +4421,13 @@ export function mergeSlotOutputs(outcome) {
 }
 
 export async function main(argv = process.argv.slice(2), env = process.env, fetchImpl = globalThis.fetch, { readPolicyFile = fs.readFileSync } = {}) {
-  fetchImpl = withGithubReadRetry(fetchImpl, env);
   const modeIndex = argv.indexOf("--mode");
   const mode = modeIndex >= 0 ? argv[modeIndex + 1] : "required";
+  // Offline: neither the fetch nor the environment's tokens are touched.
+  if (mode === "prepush") return prepush(argv);
+  fetchImpl = withGithubReadRetry(fetchImpl, env);
   if (!["required", "gate", "reverify", "dispatch-admit", "app-check"].includes(mode)) {
-    console.error("usage: clued-work-admission.mjs --mode required|gate|reverify|dispatch-admit|app-check");
+    console.error("usage: clued-work-admission.mjs --mode required|gate|reverify|dispatch-admit|app-check|prepush");
     return 2;
   }
   if (mode === "app-check") {
@@ -4423,7 +4539,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   // the installed hook's bounded routing setup without changing credentials,
   // TLS, admission rules or any machine setting.
   try {
-    const proxyArguments = proxyBootstrapArguments();
+    // The prepush mode never uses the network, so it needs no proxy routing.
+    const cliArguments = process.argv.slice(2);
+    const offline = cliArguments.includes("--mode") && cliArguments[cliArguments.indexOf("--mode") + 1] === "prepush";
+    const proxyArguments = offline ? null : proxyBootstrapArguments();
     if (proxyArguments) {
       const child = spawnSync(process.execPath, proxyArguments, { env: process.env, stdio: "inherit" });
       if (child.error) throw new Error("The proxy-enabled admission process could not start.");

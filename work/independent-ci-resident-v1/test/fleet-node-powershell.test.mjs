@@ -47,6 +47,11 @@ test('rollout/fleet/test/test-bootstrap.ps1: the bootstrap\'s offline checks pas
   const kitBytes = Buffer.from(JSON.stringify(await firstInstallKitOf({ root: template.root })));
   assert.ok(kitBytes.length >= 200_000 && kitBytes.length <= 300_000, `kit size: ${kitBytes.length} bytes`);
   fs.writeFileSync(kitFile, kitBytes);
+  // RPC bodies past the former 32768-character caps (task 61927c56): a fleet target that has grown, and a long PostgREST error.
+  const largeTarget = { assets: Array.from({ length: 400 }, (_, i) => ({ path: `assets/fixture-asset-${i}.zip`,
+    sha256: createHash('sha256').update(String(i)).digest('hex') })) };
+  const largeError = JSON.stringify({ code: '42501', message: 'permission denied', details: 'x'.repeat(40_000) });
+  assert.ok(JSON.stringify(largeTarget).length > 32768 && largeError.length > 32768);
   const rpc = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     const scenario = url.searchParams.get('scenario');
@@ -61,6 +66,12 @@ test('rollout/fleet/test/test-bootstrap.ps1: the bootstrap\'s offline checks pas
     } else if (scenario === 'body-code' && first) {
       res.writeHead(400);
       res.end('{"code":"57014"}');
+    } else if (scenario === 'large-error') {
+      res.writeHead(401);
+      res.end(largeError);
+    } else if (scenario === 'large') {
+      res.end(JSON.stringify({ status: 'ok', node_id: input.node_id, binding_generation: input.binding_generation,
+        grant_id: '73f65562-5419-4ca8-bff0-8783ebb1b0d2', has_other_healthy: true, install_ready: false, fleet_target: largeTarget }));
     } else if (scenario === 'denied') {
       res.writeHead(401);
       res.end('{"code":"PGRST301"}');
@@ -462,4 +473,395 @@ Write-StepLine 'launcher' 'failed' 'INSTALL_NOT_COMPLETED' ([ordered]@{ exit = 1
   const tpl = fs.readFileSync(TPL, 'utf8');
   assert.match(tpl, /\$Done\.add_CollectionChanged\(\{[\s\S]{0,1200}name = \[string\]\$step; result = \$lineResult; rejectCode = \$lineReject; detail = \$lineDetail/, 'every completed launcher step prints its line (failed with its reject code when the step left one: test/launcher-verify-not-passed.test.mjs)');
   assert.match(tpl, /function Stop-Launch\(\[string\]\$code, \$detail\) \{\r?\n  if \(Test-Path -LiteralPath 'function:Write-StepLine'\) \{ Write-StepLine 'launcher' 'failed' \$code \$null \}/, 'a stop prints its line first (its detail is the terminal\'s)');
+});
+
+// d81efffe: after the Owner's one UAC the reinstall either installs or refuses before anything is removed, naming every item at once,
+// and the elevated stage writes the node's facts (K1-K9) into its Result file. The real bootstrap.ps1 and package-lifecycle.ps1 run in
+// Windows PowerShell 5.1; every destructive function is stood in and every FleetResources root points into a temporary directory.
+const D81_BOOT = path.join(RES, 'rollout', 'fleet', 'bootstrap.ps1');
+const D81_LIFE = path.join(RES, 'rollout', 'fleet', 'package-lifecycle.ps1');
+const D81_HEADLESS = path.join(RES, 'windows', 'companion-headless.ps1');
+function d81(body, { lifecycle = true } = {}) {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'd81-'));
+  try {
+    const prelude = lifecycle ? `. ${psLiteral(D81_BOOT)}
+. ${psLiteral(D81_LIFE)}
+$Work = ${psLiteral(work)}
+foreach ($k in @('ciRoot', 'controlRoot', 'journalRoot', 'evidenceRoot')) { $FleetResources[$k] = Join-Path $Work $k }
+$script:FleetWriterWaitSeconds = 0
+function Get-LocalUser { throw 'TEST_NO_LOCAL_USER' }` : `. ${psLiteral(D81_HEADLESS)}
+$Work = ${psLiteral(work)}`;
+    const r = psLines(`${prelude}\n${body}`);
+    let last = null;
+    try { last = JSON.parse(r.lines.at(-1)); } catch { /* the caller's assertion shows r.out */ }
+    return { ...r, last };
+  } finally { fs.rmSync(work, { recursive: true, force: true }); }
+}
+
+// The cleanup's stand-ins: the inventory, account, pin, hive and ownership facts are fixtures; every step that stops, removes or writes
+// outside the temporary directory only records its name. The companion profile holds one WSL swap.vhdx of its own temp (stale residue).
+const D81_CLEANUP = String.raw`
+$global:calls = [Collections.Generic.List[string]]::new()
+$global:sid = 'S-1-5-21-1-2-3-1009'
+$global:profileDir = Join-Path $Work 'profile'
+$global:swap = Join-Path $global:profileDir ('AppData\Local\Temp\' + [Guid]::NewGuid().ToString('D') + '\swap.vhdx')
+[void][IO.Directory]::CreateDirectory((Split-Path -Parent $global:swap))
+[IO.File]::WriteAllBytes($global:swap, [byte[]](1, 2, 3))
+[void][IO.Directory]::CreateDirectory((Join-Path $FleetResources.ciRoot 'secrets'))
+$global:unloadable = $false; $global:hiveLoaded = $false; $global:pin = $null; $global:fwBad = $false; $global:record = $null
+$global:hold = $null; $global:keepHold = $false
+$global:standing = @{ standing = @(); refusals = @() }
+function Assert-FleetNoUpgradeInFlight { }
+function Get-FleetInventory($Diagnostics) { @{ complete = $true; wsl = @(); residue = @(); unknown = @(); companionSid = $global:sid
+  companionHiveUnloadable = $(if ($global:unloadable) { @{ sid = $global:sid; profileDirectory = $global:profileDir; evidence = @{ originalRc = 1 } } }) } }
+function Get-FleetProductPaths { @() }
+function Get-FleetProfileDirectory([string]$sid) { $global:profileDir }
+function Get-FleetCompanionAccountFacts([string]$sid) { @{ comment = (Get-FleetCompanionPrepareCommentPrefix) + ' fixture'; administrator = $false; local = $true; caller = $false } }
+function Get-FleetCompanionProfilePin([string]$sid) { $global:pin }
+function Test-FleetHiveLoaded([string]$sid, [string]$profile) { $global:hiveLoaded }
+function Test-FleetCompanionGhCarriage([string]$gh) { $true }
+function Get-FleetServices { @() }
+function Get-FleetFirewallRules { @([pscustomobject]@{ Name = 'fixture-rule' }) }
+function Assert-FleetFirewallOwnership($rule) { if ($global:fwBad) { throw 'FLEET_FIREWALL_OWNERSHIP_REFUSED' } }
+function Save-FleetConnectionCarriers($context) { Join-Path $FleetResources.journalRoot 'carry' }
+function Stop-FleetWindowsWriters { $global:calls.Add('stop-writers') }
+function Clear-FleetWslScratchTasks { $global:calls.Add('wsl-scratch') }
+function Remove-FleetWslProducts { $global:calls.Add('wsl-products') }
+function Remove-FleetWindowsRegistrations { $global:calls.Add('registrations') }
+function Remove-FleetResidentRootAce { $global:calls.Add('ace') }
+function Remove-FleetProductPaths { $global:calls.Add('product-paths') }
+function Write-FleetLifecycleProgress { }
+function Save-FleetCompanionHiveEvidence { $global:calls.Add('evidence') }
+function Assert-FleetJournalRoot([string]$path) { [void][IO.Directory]::CreateDirectory($path) }
+function Write-FleetJournalJson([string]$path, $value) { if ((Split-Path -Leaf $path) -ceq 'rebuild.json') { $global:record = $value } }
+function Read-FleetCompanionProfileRebuildRecord($context) { $global:record }
+$ctx = @{ operationId = ('a' * 32)
+  rebuildCompanionProfile = { param($account, $expected) $global:calls.Add('verb'); throw 'TEST_VERB_REACHED' }
+  checkCompanionGhOffline = { $global:calls.Add('gh-offline') }
+  terminateCompanionDistribution = { param($row) $global:calls.Add('terminate'); if ($global:hold -and -not $global:keepHold) { $global:hold.Dispose(); $global:hold = $null } }
+  checkCompanionSwitchStanding = { param($sid) $global:calls.Add('standing'); $global:standing }
+  afterStopWriters = { $global:calls.Add('after-stop-writers') } }
+# An Allow rule of the resident's service SID, inherited by the CI root from its parent (here the temporary directory).
+function Set-D81InheritedAce {
+  $di = [IO.DirectoryInfo]::new($Work)
+  $acl = $di.GetAccessControl('Access')
+  $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new((Get-FleetResidentSid)),
+    [Security.AccessControl.FileSystemRights]::ReadAndExecute, [Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit',
+    [Security.AccessControl.PropagationFlags]::None, [Security.AccessControl.AccessControlType]::Allow))
+  $di.SetAccessControl($acl)
+  $FleetResources.ciRoot = Join-Path $Work 'ci-inherited'
+  [void][IO.Directory]::CreateDirectory((Join-Path $FleetResources.ciRoot 'secrets'))
+  $rsid = Get-FleetResidentSid
+  if (-not @(([IO.DirectoryInfo]::new($FleetResources.ciRoot)).GetAccessControl('Access').GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) |
+      Where-Object { $_.IdentityReference.Value -ceq $rsid -and $_.IsInherited }).Count) { throw 'TEST_ACE_NOT_INHERITED' }
+}
+function Invoke-D81Cleanup {
+  $r = [ordered]@{ threw = $null; code = $null }
+  try { Invoke-FleetCleanup $ctx } catch { $r.threw = [string]$_.Exception.Message; $r.code = [string]$_.Exception.Data['StageFailureCode']; $r.refusals = @($_.Exception.Data['FleetRefusalLines']) }
+  finally { if ($global:hold) { $global:hold.Dispose(); $global:hold = $null } }
+  $r.calls = @($global:calls); $r.stale = @($ctx['staleSwapVhdx'] | Where-Object { $_ }); $r.swap = $global:swap
+  $r.evidenceRoot = [IO.Directory]::Exists($FleetResources.evidenceRoot)
+  ConvertTo-Json -InputObject $r -Compress -Depth 5
+}`;
+
+test('d81efffe 1: a first install whose companion switch refused names the switch code, its failed stage and every preflight refusal', { skip }, () => {
+  const r = d81(`$a = Get-LauncherVerdict $true @{ status = 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED'; companionHeadless = @{ status = 'COMPANION_HEADLESS_REFUSED'
+  result = @{ failed = 'PREFLIGHT'; preflight = @{ refusals = @('COMPANION_ACCOUNT_BATCH_LOGON_DENIED', 'COMPANION_GH_CONFIG_MISSING') } } } }
+$b = Get-LauncherVerdict $true @{ status = 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED'; companionHeadless = @{ status = 'COMPANION_HEADLESS_FAILED'; error = 'WSL_IMPORT_FAILED: timeout after 600 s' } }
+$c = Get-LauncherVerdict $true @{ status = 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED'; companionHeadless = @{ status = 'COMPANION_HEADLESS_QUALIFIED' } }
+ConvertTo-Json -InputObject @($a.code, $b.code, $c.status) -Compress`);
+  assert.equal(r.status, 0, r.out);
+  assert.deepEqual(r.last, ['COMPANION_HEADLESS_REFUSED:PREFLIGHT:COMPANION_ACCOUNT_BATCH_LOGON_DENIED,COMPANION_GH_CONFIG_MISSING',
+    'COMPANION_HEADLESS_FAILED:WSL_IMPORT_FAILED', 'BOOTSTRAP_DONE'], r.out);
+});
+
+test('d81efffe 3: a preview receipt of the same acceptance under an earlier grant is stale and goes on; another acceptance is refused', { skip }, () => {
+  const r = d81(`function T([string]$receipt, [int]$peers, [bool]$consent) {
+  $preview = @{ archiveSha256 = 'arch'; acceptanceSha256 = 'ACC'; sealed = $true; healthyPeers = $peers; previewReceipt = 'g2.ACC' }
+  $context = @{ archiveSha256 = 'arch'; acceptanceSha256 = 'ACC'; grantId = 'g2'; action = 'Reinstall' }
+  try { Confirm-FleetStagePreview $preview $context $receipt $consent $null; @{ receipt = $context.previewReceipt; consent = $context.zeroNodeConsent } }
+  catch { @{ threw = [string]$_.Exception.Message } }
+}
+ConvertTo-Json -InputObject @((T 'g1.ACC' 1 $false), (T 'g1.ACC' 0 $true), (T 'g1.OTHER' 1 $false), (T 'g2.ACC' 0 $false)) -Compress`);
+  assert.equal(r.status, 0, r.out);
+  assert.deepEqual(r.last, [{ receipt: 'g2.ACC', consent: false }, { receipt: 'g2.ACC', consent: true },
+    { threw: 'FLEET_MAINTENANCE_PREVIEW_REFUSED' }, { threw: 'FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT' }], r.out);
+  // the function moved to package-lifecycle.ps1 (bootstrap.ps1's size guard), one definition only
+  assert.match(fs.readFileSync(D81_LIFE, 'utf8'), /\nfunction Confirm-FleetStagePreview\(/);
+  assert.doesNotMatch(fs.readFileSync(D81_BOOT, 'utf8'), /function Confirm-FleetStagePreview\b/);
+});
+
+test('d81efffe 2: the companion switch\'s account preflight is unchanged by the split into its standing part', { skip }, () => {
+  const r = d81(`function Get-InjectVariables { @() }
+$node = @{ ownerProfileDirectory = (Join-Path $Work 'node-profile') }
+$f1 = ConvertFrom-Json '{"code":"ACCOUNT_FACTS","exists":true,"refusal":null,"rights":["SeBatchLogonRight"],"hardening":["NOT_HIDDEN"],"profileDirectory":"C:/other"}'
+$a = Get-CompanionAccountPreflight $Work $node $f1 'x' 1 @{ threshold = 3; windowMinutes = 30 }
+$b = Get-CompanionAccountPreflight $Work $node $null 'x' 0 @{ threshold = 0; windowMinutes = 0 }
+ConvertTo-Json -InputObject @{ a = @($a.refusals); b = @($b.refusals) } -Compress`, { lifecycle: false });
+  assert.equal(r.status, 0, r.out);
+  const installed = ['COMPANION_GH_CONFIG_MISSING', 'COMPANION_HEADLESS_NOT_INSTALLED:bin\\CluedCompanionSupervisor.exe',
+    'COMPANION_HEADLESS_NOT_INSTALLED:config\\companion-launch.json', 'WSL_TARGET_REFUSED'];
+  assert.deepEqual(r.last, { a: ['COMPANION_HEADLESS_DOMAIN_CREDS_DISABLED', 'COMPANION_LOCKOUT_MARGIN_INSUFFICIENT', 'COMPANION_ACCOUNT_NOT_HARDENED:NOT_HIDDEN',
+    'COMPANION_ACCOUNT_PROFILE_NOT_THE_NODE_PROFILE', ...installed], b: ['COMPANION_ACCOUNT_MISSING', ...installed] }, r.out);
+});
+
+test('d81efffe 2: what prepare repairs is dropped from the standing refusals, the rest kept (NOT_HARDENED item by item)', { skip }, () => {
+  const r = d81(`$f = ConvertFrom-Json '{"code":"ACCOUNT_FACTS","exists":true,"refusal":null,"rights":["SeBatchLogonRight","SeDenyBatchLogonRight"],"hardening":["NOT_HIDDEN","PASSWORD_EXPIRES","NETWORK_LOGON_NOT_DENIED"]}'
+$s = @(Get-CompanionAccountStandingRefusals $f 0 @{ threshold = 0; windowMinutes = 0 })
+$m = @(Get-CompanionAccountStandingRefusals $null 0 @{ threshold = 0; windowMinutes = 0 })
+ConvertTo-Json -InputObject @{ standing = $s; kept = @(Select-CompanionStandingNotRepaired $s); missing = @(Select-CompanionStandingNotRepaired $m)
+  hidden = @(Select-CompanionStandingNotRepaired @('COMPANION_ACCOUNT_NOT_HARDENED:NOT_HIDDEN,GROUPS_NOT_USERS_ONLY', 'COMPANION_HEADLESS_DOMAIN_CREDS_DISABLED')) } -Compress`, { lifecycle: false });
+  assert.equal(r.status, 0, r.out);
+  assert.deepEqual(r.last, {
+    standing: ['COMPANION_ACCOUNT_BATCH_LOGON_DENIED', 'COMPANION_ACCOUNT_NOT_HARDENED:NOT_HIDDEN,PASSWORD_EXPIRES,NETWORK_LOGON_NOT_DENIED'],
+    kept: ['COMPANION_ACCOUNT_BATCH_LOGON_DENIED', 'COMPANION_ACCOUNT_NOT_HARDENED:PASSWORD_EXPIRES'], missing: [],
+    // R2: GROUPS_NOT_USERS_ONLY is not repaired by prepare, so it survives the filter inside its NOT_HARDENED item
+    hidden: ['COMPANION_ACCOUNT_NOT_HARDENED:GROUPS_NOT_USERS_ONLY', 'COMPANION_HEADLESS_DOMAIN_CREDS_DISABLED'] }, r.out);
+  // the table is what PrepareAccountSteps repairs, read against the registrar's own text
+  const cs = fs.readFileSync(path.join(RES, 'windows', 'CompanionTaskRegistrar.cs'), 'utf8');
+  const steps = cs.slice(cs.indexOf('PrepareAccountSteps'));
+  assert.match(steps, /NetLocalGroupAddMembers\(null, GroupName\("S-1-5-32-545"\)/, 'prepare joins the account to Users');
+  assert.match(steps, /AddRights\(sid, new\[\] \{ "SeBatchLogonRight", "SeDenyNetworkLogonRight", "SeDenyRemoteInteractiveLogonRight" \}\)/, 'prepare grants these three rights');
+  assert.match(steps, /problems\.Remove\("NOT_HIDDEN"\)/, 'prepare hides the account itself');
+  assert.match(cs, /if \(!r\.Contains\("SeDenyNetworkLogonRight"\)\) o\.Add\("NETWORK_LOGON_NOT_DENIED"\);/);
+  assert.match(cs, /if \(!r\.Contains\("SeDenyRemoteInteractiveLogonRight"\)\) o\.Add\("RDP_LOGON_NOT_DENIED"\);/);
+  const table = fs.readFileSync(D81_HEADLESS, 'utf8').match(/\n\$CompanionPreflightRepairedByPrepare = @\(([^)]*)\)/);
+  assert.ok(table, 'the table is in companion-headless.ps1');
+  const entries = [...table[1].matchAll(/'([A-Z_]+)'/g)].map(m => m[1]).sort();
+  assert.deepEqual(entries, ['COMPANION_ACCOUNT_BATCH_LOGON_RIGHT_MISSING', 'COMPANION_ACCOUNT_MISSING',
+    'NETWORK_LOGON_NOT_DENIED', 'NOT_HIDDEN', 'RDP_LOGON_NOT_DENIED']);
+  // R2: GROUPS_NOT_USERS_ONLY is refused before the cleanup, so it is not in the table prepare repairs against
+  assert.ok(!entries.includes('GROUPS_NOT_USERS_ONLY'), 'GROUPS_NOT_USERS_ONLY is not in the table');
+});
+
+test('d81efffe 2: the reinstall reads the switch\'s standing through companion-headless.ps1 and refuses it before stopping anything', { skip }, () => {
+  const wired = d81(`$stageDir = Join-Path $Work 'stage'
+$global:seen = @()
+$withCompanionBuild = {
+  param($work)
+  . ${psLiteral(D81_HEADLESS)}
+  function Get-CompanionAccountFacts([string]$root, [string]$sid, [string]$registrar) { $global:seen += ,@($root, $sid, $registrar)
+    ConvertFrom-Json '{"code":"ACCOUNT_FACTS","exists":true,"refusal":null,"rights":["SeBatchLogonRight","SeDenyBatchLogonRight"],"hardening":["NOT_HIDDEN","GROUPS_NOT_USERS_ONLY","PASSWORD_EXPIRES"],"profileDirectory":"C:/x"}' }
+  function Get-CompanionDomainCredsDisabled { 0 }
+  function Get-LockoutPolicy { @{ threshold = 0; windowMinutes = 0 } }
+  & $work @{ registrar = @{ exe = 'fixture-registrar.exe' } }
+}
+$c = @{}
+Set-FleetCompanionLifecycleSeams $c $withCompanionBuild
+$a = & $c.checkCompanionSwitchStanding 'S-1-5-21-1-2-3-1009'
+$b = & $c.checkCompanionSwitchStanding ''
+ConvertTo-Json -InputObject @{ a = $a; b = $b; seen = $global:seen; stage = $stageDir } -Compress -Depth 5`);
+  assert.equal(wired.status, 0, wired.out);
+  assert.deepEqual(wired.last?.a, { standing: ['COMPANION_ACCOUNT_BATCH_LOGON_DENIED', 'COMPANION_ACCOUNT_NOT_HARDENED:NOT_HIDDEN,GROUPS_NOT_USERS_ONLY,PASSWORD_EXPIRES'],
+    refusals: ['COMPANION_ACCOUNT_BATCH_LOGON_DENIED', 'COMPANION_ACCOUNT_NOT_HARDENED:GROUPS_NOT_USERS_ONLY,PASSWORD_EXPIRES'] }, wired.out);
+  assert.deepEqual(wired.last.b, { standing: ['COMPANION_ACCOUNT_MISSING'], refusals: [] }, 'without the account only the machine policies are judged');
+  assert.deepEqual(wired.last.seen, [[wired.last.stage, 'S-1-5-21-1-2-3-1009', 'fixture-registrar.exe']], wired.out);
+
+  const refused = d81(`${D81_CLEANUP}
+$global:standing = @{ standing = @('COMPANION_ACCOUNT_BATCH_LOGON_DENIED'); refusals = @('COMPANION_ACCOUNT_BATCH_LOGON_DENIED') }
+Invoke-D81Cleanup`);
+  assert.equal(refused.status, 0, refused.out);
+  assert.equal(refused.last?.threw, 'COMPANION_SWITCH_STANDING_REFUSED:COMPANION_ACCOUNT_BATCH_LOGON_DENIED', refused.out);
+  assert.deepEqual(refused.last.calls, ['standing'], 'nothing stopped, no distribution ended');
+});
+
+test('d81efffe 9: the cleanup preflight judges every item and refuses once, naming them all, before anything is stopped', { skip }, () => {
+  const r = d81(`${D81_CLEANUP}
+$global:standing = @{ standing = @('COMPANION_HEADLESS_DOMAIN_CREDS_DISABLED'); refusals = @('COMPANION_HEADLESS_DOMAIN_CREDS_DISABLED') }
+$global:unloadable = $true
+$global:pin = 'C:/elsewhere'
+$global:fwBad = $true
+$global:cleanupDir = Join-Path $Work 'companion-wsl-dir'
+[void][IO.Directory]::CreateDirectory($global:cleanupDir)
+[IO.File]::WriteAllBytes((Join-Path $global:cleanupDir 'd81-extra-file.bin'), [byte[]](9))
+function Get-FleetInventory($Diagnostics) { @{ complete = $true; wsl = @(); residue = @(); unknown = @(); companionSid = $global:sid
+  companionWsl = @{ companionSid = $global:sid; stage = 'qualified'; target = (Join-Path $Work 'no-such-target') }
+  companionHiveUnloadable = $(if ($global:unloadable) { @{ sid = $global:sid; profileDirectory = $global:profileDir; evidence = @{ originalRc = 1 } } }) } }
+function Get-FleetRecordedCompanionCleanupDirectory($record, $allowed) { $global:cleanupDir }
+Set-D81InheritedAce
+Invoke-D81Cleanup`);
+  assert.equal(r.status, 0, r.out);
+  assert.equal(r.last?.code, 'FLEET_CLEANUP_PREFLIGHT_REFUSED:COMPANION_PROFILE_REBUILD_REFUSED:PROFILE_PIN_DIFFERS;FLEET_FIREWALL_OWNERSHIP_REFUSED;' +
+    'COMPANION_SWITCH_STANDING_REFUSED:COMPANION_HEADLESS_DOMAIN_CREDS_DISABLED;FLEET_RESIDENT_ACE_INHERITED;FLEET_WSL_CLEANUP_ENTRY_REFUSED', r.out);
+  assert.ok(r.last.threw.startsWith(r.last.code + ' items=['), r.out);
+  // R3: the refused entries the cleanup-entry item carries stay in the one answer, not only its code
+  assert.ok(r.last.refusals.some(l => l.includes('d81-extra-file.bin')), r.out);
+  assert.ok(!r.last.calls.includes('stop-writers') && !r.last.calls.includes('terminate'), r.out);
+});
+
+test('d81efffe 9: an incomplete inventory is one refusal among the rest, the facts-free items still judged, before anything is stopped', { skip }, () => {
+  const r = d81(`${D81_CLEANUP}
+function Get-FleetInventory($Diagnostics) { @{ complete = $false; wsl = @(); residue = @(); unknown = @('COMPANION_WSL'); companionSid = $global:sid } }
+Set-D81InheritedAce
+Invoke-D81Cleanup`);
+  assert.equal(r.status, 0, r.out);
+  assert.equal(r.last?.code, 'FLEET_CLEANUP_PREFLIGHT_REFUSED:FLEET_LOCAL_INVENTORY_INCOMPLETE:COMPANION_WSL;FLEET_RESIDENT_ACE_INHERITED', r.out);
+  assert.ok(r.last.calls.includes('standing'), 'the facts-free standing item was still judged');
+  assert.ok(!r.last.calls.includes('stop-writers') && !r.last.calls.includes('terminate'), r.out);
+});
+
+test('d81efffe 5: a resident rule the CI root inherits refuses in the preflight, before the writers stop and the distribution goes', { skip }, () => {
+  const r = d81(`${D81_CLEANUP}
+Set-D81InheritedAce
+Invoke-D81Cleanup`);
+  assert.equal(r.status, 0, r.out);
+  assert.equal(r.last?.threw, 'FLEET_RESIDENT_ACE_INHERITED', r.out);
+  assert.ok(!r.last.calls.includes('stop-writers') && !r.last.calls.includes('wsl-products'), r.out);
+});
+
+test('d81efffe 4: a swap.vhdx held open is judged again after the writers stop and the companion distribution ends', { skip }, () => {
+  // freed by the terminate: no refusal, the disk goes with the profile as stale residue, the rebuild goes on to its verb
+  const freed = d81(`${D81_CLEANUP}
+$global:unloadable = $true
+$global:hold = [IO.File]::Open($global:swap, 'Open', 'ReadWrite', 'None')
+Invoke-D81Cleanup`);
+  assert.equal(freed.status, 0, freed.out);
+  assert.equal(freed.last?.threw, 'TEST_VERB_REACHED', freed.out);
+  assert.deepEqual(freed.last.calls.filter(c => c !== 'standing'), ['stop-writers', 'after-stop-writers', 'terminate', 'evidence', 'verb'], freed.out);
+  assert.deepEqual(freed.last.stale, [freed.last.swap], freed.out);
+  // still held, and the hive still loaded: one refusal names both, before the evidence and the profile are touched
+  const held = d81(`${D81_CLEANUP}
+$global:unloadable = $true; $global:hiveLoaded = $true; $global:keepHold = $true
+$global:hold = [IO.File]::Open($global:swap, 'Open', 'ReadWrite', 'None')
+Invoke-D81Cleanup`);
+  assert.equal(held.status, 0, held.out);
+  assert.equal(held.last?.code, 'COMPANION_PROFILE_REBUILD_REFUSED:VHDX_IN_USE,HIVE_STILL_LOADED', held.out);
+  assert.ok(held.last.threw.includes(JSON.stringify(held.last.swap).slice(1, -1)), held.out);
+  assert.deepEqual(held.last.calls.filter(c => c !== 'standing'), ['stop-writers', 'after-stop-writers', 'terminate'], held.out);
+  assert.equal(held.last.evidenceRoot, false, held.out);
+});
+
+test('d81efffe 4: a resumed rebuild (rebuild.json carried, rebuilt.json absent) re-judges the loaded hive before the verb runs', { skip }, () => {
+  const r = d81(`${D81_CLEANUP}
+$global:record = @{ sid = $global:sid; profileDirectory = $global:profileDir; ghPresent = $false; directories = @(); files = @() }
+$global:hiveLoaded = $true
+Invoke-D81Cleanup`);
+  assert.equal(r.status, 0, r.out);
+  assert.equal(r.last?.code, 'COMPANION_PROFILE_REBUILD_REFUSED:HIVE_STILL_LOADED', r.out);
+  assert.deepEqual(r.last.calls.filter(c => c !== 'standing'), ['stop-writers', 'after-stop-writers', 'terminate'], r.out);
+  assert.equal(r.last.evidenceRoot, false, r.out);
+});
+
+test('d81efffe 6: an install the switch did not qualify is retried through the cleanup preflight, the removal gate and the cleanup', { skip }, () => {
+  const r = d81(`$global:calls = [Collections.Generic.List[string]]::new()
+$global:cleanupStates = [Collections.Generic.Queue[string]]::new([string[]]@('pending', 'pending', 'complete'))
+$realState = \${function:Get-FleetStepState}
+function Get-FleetStepState([string]$step, $context) { if ($step -ceq 'cleanup') { $global:calls.Add('state-cleanup'); return $global:cleanupStates.Dequeue() }; & $realState $step $context }
+function Invoke-FleetCleanupPreflight($c) { $global:calls.Add('preflight') }
+function Invoke-FleetMaintenance([string]$Phase, $Context) { $global:calls.Add($Phase); @{ ok = $true } }
+function Assert-FleetRemovalGate($gate, $c) { $global:calls.Add('removal-gate') }
+function Invoke-FleetCleanup($c) { $global:calls.Add('cleanup') }
+$ctx = @{ operationId = ('a' * 32); sourceSha256 = 'src'; retryingInstall = $true; cleanupStateCause = $null; drainProgress = $null
+  observeInstall = { param($c) $global:calls.Add('observe'); $null }
+  install = { param($c) $global:calls.Add('install'); @{ sourceSha256 = 'src' } } }
+$state = Get-FleetStepState 'install' $ctx
+Invoke-FleetStep 'install' $ctx
+ConvertTo-Json -InputObject @{ state = $state; calls = @($global:calls); fresh = $ctx['requireFreshDrain'] } -Compress`);
+  assert.equal(r.status, 0, r.out);
+  assert.deepEqual(r.last, { state: 'pending', fresh: true, calls: ['observe', 'state-cleanup', 'preflight', 'before-remove', 'removal-gate', 'state-cleanup', 'cleanup', 'state-cleanup', 'install'] }, r.out);
+});
+
+const D81_THROWING = ['Get-FleetInventory', 'Get-FleetProfileDirectory', 'Get-FleetCompanionAccountFacts', 'Get-FleetCompanionProfilePin', 'Test-FleetHiveLoaded',
+  'Assert-FleetNoUpgradeInFlight', 'Get-FleetServices', 'Get-FleetFirewallRules', 'Get-FleetResidentRootAceRules', 'Get-FleetProfileVhdxScan',
+  'Initialize-FleetHiveLoader', 'Read-FleetConnectionJson', 'Get-LauncherVerdict'];
+test('d81efffe 7: the elevated facts keep every key, each item not ok, when every reading fails', { skip }, () => {
+  const stubs = D81_THROWING.map(n => `function ${n} { throw 'TEST_STUB_THROWS' }`).join('\n');
+  const r = d81(String.raw`${stubs}
+[void][IO.Directory]::CreateDirectory((Join-Path $FleetResources.journalRoot ('connection-' + ('a' * 32))))
+[IO.File]::WriteAllText((Join-Path $FleetResources.journalRoot ('connection-' + ('a' * 32) + '\metadata.json')), '{}')
+[IO.File]::WriteAllText((Join-Path $FleetResources.journalRoot 'launcher-x.jsonl'), '{"status":"R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED"}')
+Get-FleetElevatedFactsLine @{ checkCompanionSwitchStanding = { throw 'TEST_STUB_THROWS' } }`);
+  assert.equal(r.status, 0, r.out);
+  assert.equal(r.lines.length, 1, 'one line');
+  const f = r.last;
+  assert.deepEqual(Object.keys(f), ['contract', 'at', 'node', 'launcher', 'connection', 'swap', 'standing', 'ace', 'gh'], r.out);
+  assert.equal(f.contract, 'clued.independent-ci.elevated-facts/1');
+  assert.ok(!('status' in f), 'Read-StageResult never takes it for a stage result');
+  assert.deepEqual(Object.keys(f.node), ['inventory', 'hive', 'profileVhdx', 'companionAccount', 'profilePin', 'hiveLoaded', 'upgradeRefusal', 'ownership', 'ciRoot', 'journalRoot'], r.out);
+  for (const k of ['inventory', 'hive', 'profileVhdx', 'companionAccount', 'profilePin', 'hiveLoaded', 'upgradeRefusal']) assert.equal(f.node[k].ok, false, k);
+  for (const k of ['launcher', 'connection', 'swap', 'standing', 'ace', 'gh']) assert.equal(f[k].ok, false, k);
+  assert.deepEqual([f.node.inventory.code, f.node.upgradeRefusal.code, f.launcher.code, f.connection.code, f.standing.code, f.ace.code],
+    Array(6).fill('TEST_STUB_THROWS'), r.out);
+  assert.deepEqual([f.node.ownership.services[0].ok, f.node.ownership.firewall[0].ok], [false, false], r.out);
+});
+
+test('d81efffe 7: the elevated facts carry K1-K9 and no token, key or file content', { skip }, () => {
+  const r = d81(String.raw`$sid = 'S-1-5-21-1-2-3-1009'
+$profileDir = Join-Path $Work 'profile'
+$hosts = Join-Path $profileDir $FleetResources.companionLogin
+[void][IO.Directory]::CreateDirectory((Split-Path -Parent $hosts))
+[IO.File]::WriteAllText($hosts, ('github.com:' + [char]10 + '    oauth_token: gho_D81FIXTURESECRETVALUE0001' + [char]10))
+$gitconfig = Join-Path (Get-FleetCompanionGhDirectory $profileDir) 'home\.gitconfig'
+[void][IO.Directory]::CreateDirectory((Split-Path -Parent $gitconfig))
+[IO.File]::WriteAllText($gitconfig, 'D81GITCONFIGCONTENT')
+$swap = Join-Path $profileDir ('AppData\Local\Temp\' + [Guid]::NewGuid().ToString('D') + '\swap.vhdx')
+[void][IO.Directory]::CreateDirectory((Split-Path -Parent $swap))
+[IO.File]::WriteAllBytes($swap, [byte[]](1, 2, 3))
+$carry = Join-Path $FleetResources.journalRoot ('connection-' + ('a' * 32))
+[void][IO.Directory]::CreateDirectory($carry)
+[IO.File]::WriteAllText((Join-Path $carry 'metadata.json'), '{"companionWsl":{"vhdxDirectory":"D:/wsl/companion"},"rpcSite":"site-d81","d81TokenKeyName":"D81TOKENVALUE"}')
+[IO.File]::WriteAllText((Join-Path $carry 'admission.json'), 'D81ADMISSIONCONTENT')
+[IO.File]::WriteAllText((Join-Path $FleetResources.journalRoot 'launcher-x.jsonl'), ('{"name":"install","stdout":"D81STDOUTSECRET"}' + [Environment]::NewLine +
+  '{"status":"R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED","companionHeadless":{"status":"COMPANION_HEADLESS_REFUSED","result":{"failed":"PREFLIGHT","preflight":{"refusals":["COMPANION_GH_CONFIG_MISSING"]}}}}'))
+[void][IO.Directory]::CreateDirectory((Join-Path $FleetResources.ciRoot 'resident-uninstalled-20261207'))
+function Get-FleetInventory($Diagnostics) { @{ complete = $true; residue = @(); unknown = @(); companionSid = $sid
+  wsl = @(@{ name = 'clued-companion'; kind = 'dedicated'; ownerSid = $sid; basePath = 'D:\wsl\companion' }) } }
+function Get-FleetProfileDirectory([string]$s) { $profileDir }
+function Initialize-FleetHiveLoader { }
+function Invoke-FleetRegLoadAppKey([string]$hive, [int]$desired) { @{ rc = 32; handle = $null } }
+function Get-FleetCompanionAccountFacts([string]$s) { @{ comment = 'fixture'; administrator = $false; local = $true; caller = $false } }
+function Get-FleetCompanionProfilePin([string]$s) { $profileDir }
+function Test-FleetHiveLoaded([string]$s, [string]$p) { $false }
+function Assert-FleetNoUpgradeInFlight { }
+function Get-FleetServices { @() }
+function Get-FleetFirewallRules { @() }
+Get-FleetElevatedFactsLine @{ checkCompanionSwitchStanding = { param($s) @{ standing = @('COMPANION_ACCOUNT_BATCH_LOGON_DENIED'); refusals = @('COMPANION_ACCOUNT_BATCH_LOGON_DENIED') } } }`);
+  assert.equal(r.status, 0, r.out);
+  const text = r.lines.at(-1) ?? '';
+  for (const secret of ['gho_D81FIXTURESECRETVALUE0001', 'oauth_token', 'D81GITCONFIGCONTENT', 'D81TokenKeyName', 'D81TOKENVALUE', 'D81ADMISSIONCONTENT', 'D81STDOUTSECRET']) {
+    assert.ok(!text.toLowerCase().includes(secret.toLowerCase()), `${secret} is not in the facts`);
+  }
+  const f = r.last;
+  assert.equal(f?.launcher?.switchCode, 'COMPANION_HEADLESS_REFUSED:PREFLIGHT:COMPANION_GH_CONFIG_MISSING', `K1 ${r.out}`);
+  assert.equal(f.launcher.file, 'launcher-x.jsonl');
+  assert.deepEqual([f.connection.companionWsl, f.connection.rpcSite, [...f.connection.files].sort()],
+    [{ vhdxDirectory: 'D:/wsl/companion' }, 'site-d81', ['admission.json', 'metadata.json']], 'K2');
+  assert.deepEqual(f.swap.paths.map(p => [p.stale, p.state]), [[true, 'free']], 'K3');
+  assert.equal(typeof f.swap.vmmemWsl, 'boolean', 'K3');
+  assert.equal(f.node.profilePin.profileDirectory, f.node.hive.profileDirectory, 'K4');
+  assert.equal(f.node.hive.rc, 32);
+  assert.deepEqual(f.standing.refusals, ['COMPANION_ACCOUNT_BATCH_LOGON_DENIED'], 'K5');
+  assert.deepEqual([f.ace.ok, f.ace.rules, f.ace.keptRoots], [true, [], ['resident-uninstalled-20261207']], 'K6');
+  assert.deepEqual([f.gh.hostsYml, f.gh.gitconfig], [true, true], 'K8');
+  assert.deepEqual(f.node.inventory.wsl, [{ name: 'clued-companion', kind: 'dedicated', ownerSid: 'S-1-5-21-1-2-3-1009', basePath: 'D:\\wsl\\companion' }], 'K9');
+});
+
+test('d81efffe 7: the elevated stage writes the facts line before any routing refusal (FLEET_REINSTALL_REQUIRES_PREVIEW among them)', { skip }, () => {
+  const r = d81(`$tokens = $null; $errors = $null
+$ast = [Management.Automation.Language.Parser]::ParseFile(${psLiteral(D81_BOOT)}, [ref]$tokens, [ref]$errors)
+$d81Fn = $ast.Find({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -ceq 'Invoke-Stage' }, $true)
+$facts = @($d81Fn.FindAll({ param($a) $a -is [Management.Automation.Language.CommandAst] -and $a.GetCommandName() -ceq 'Add-ResultLine' -and $a.Extent.Text -clike '*(Get-FleetElevatedFactsLine $context)*' }, $true))
+$seams = @($d81Fn.FindAll({ param($a) $a -is [Management.Automation.Language.CommandAst] -and $a.GetCommandName() -ceq 'Set-FleetCompanionLifecycleSeams' }, $true))
+$journal = @($d81Fn.FindAll({ param($a) $a -is [Management.Automation.Language.AssignmentStatementAst] -and $a.Left.Extent.Text -ceq '$journalRoot' }, $true))
+$preview = @($d81Fn.FindAll({ param($a) $a -is [Management.Automation.Language.StringConstantExpressionAst] -and $a.Value -ceq 'FLEET_REINSTALL_REQUIRES_PREVIEW' }, $true))
+$out = Join-Path $Work 'result.jsonl'
+$context = @{}
+function Get-FleetNodeFacts { [ordered]@{ fixture = $true } }
+if ($facts.Count -eq 1) { Invoke-Expression $facts[0].Extent.Text }
+$lines = @($(if ([IO.File]::Exists($out)) { [IO.File]::ReadAllLines($out) }))
+ConvertTo-Json -InputObject @{ facts = @($facts | ForEach-Object { $_.Extent.StartOffset }); seams = @($seams | ForEach-Object { $_.Extent.StartOffset })
+  journal = @($journal | ForEach-Object { $_.Extent.StartOffset }); preview = @($preview | ForEach-Object { $_.Extent.StartOffset }); lines = $lines; errors = $errors.Count } -Compress`);
+  assert.equal(r.status, 0, r.out);
+  const p = r.last;
+  assert.equal(p?.errors, 0, r.out);
+  assert.equal(p.facts.length, 1, 'one facts line in Invoke-Stage');
+  assert.equal(p.seams.length, 1, r.out);
+  assert.ok(p.seams[0] < p.facts[0], 'after the lifecycle seams are wired (the standing seam)');
+  assert.ok(p.journal.length >= 1 && p.facts[0] < Math.min(...p.journal), 'before $journalRoot, where the routing refusals start');
+  assert.ok(p.preview.length >= 1 && p.preview.every(o => o > p.facts[0]), 'FLEET_REINSTALL_REQUIRES_PREVIEW is refused after it');
+  assert.equal(p.lines.length, 1, r.out);
+  const line = JSON.parse(p.lines[0]);
+  assert.equal(line.contract, 'clued.independent-ci.elevated-facts/1');
+  assert.deepEqual(line.node, { fixture: true });
+  assert.ok(!('status' in line), r.out);
 });

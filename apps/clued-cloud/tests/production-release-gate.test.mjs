@@ -24,7 +24,10 @@ const postBaselineMigrationSources = Object.fromEntries(await Promise.all(
     `../supabase/migrations/${name}`, import.meta.url), 'utf8')])));
 const productionWorkflow = await readFile(new URL(
   '../../../.github/workflows/clued-cloud-production-release.yml', import.meta.url), 'utf8');
-const productionReleaseJob = productionWorkflow.split('\n  release:\n')[1];
+// One job's text: from its key to the next job's key (task 57445713: the rollback job follows the release job).
+const jobText = (id) => productionWorkflow.split(`\n  ${id}:\n`)[1]?.split(/\n {2}[\w-]+:\n/)[0] ?? '';
+const productionReleaseJob = jobText('release');
+const productionRollbackJob = jobText('rollback');
 // The release job's own concurrency group: the first key of the job, under its one comment line.
 const RELEASE_JOB_GROUP = /\n  release:\r?\n    #[^\n]*\r?\n    concurrency:\r?\n      group: \$\{\{ (.+) \}\}\r?\n      cancel-in-progress: false\r?\n/;
 const now = new Date('2026-09-23T05:12:49Z');
@@ -459,13 +462,14 @@ test('production release deploys only when deploy is chosen explicitly', () => {
     /\n      mode:\n[\s\S]*?type: choice\n        required: true\n        default: preflight\n/);
   assert.doesNotMatch(productionWorkflow, /preflight_only|backup_only|source_capture_only/);
 
-  const steps = productionWorkflow.split(/\n      - /).slice(1);
+  const steps = productionReleaseJob.split(/\n      - /).slice(1);
   const deploySteps = steps.filter((step) =>
     /wrangler deploy|CLUED_CLOUDFLARE_DEPLOY_TOKEN/.test(step));
   assert.ok(deploySteps.length > 0);
-  // Only deploy and release deploy (release: one run from preflight to verification).
+  // Only deploy and release deploy (release: one run from preflight to verification). Task 57445713: the rollback
+  // runs in its own job, which only the hand-off step of a deploy or release starts (T2, T4 below).
   for (const step of deploySteps) {
-    assert.match(step, /\n        if: \$\{\{ (failure\(\) && \()?inputs\.mode == 'deploy' \|\| inputs\.mode == 'release'(\) && steps\.worker_versions\.outcome == 'success'( && \(steps\.first_deploy\.outcome == 'success' \|\| steps\.first_deploy\.outcome == 'failure'\))?)? \}\}\n/, step.split('\n')[0]);
+    assert.match(step, /\n        if: \$\{\{ inputs\.mode == 'deploy' \|\| inputs\.mode == 'release' \}\}\n/, step.split('\n')[0]);
   }
 
   const validate = steps.find((step) => step.startsWith('name: Validate exclusive release mode'));
@@ -495,11 +499,14 @@ test('production release deploys only when deploy is chosen explicitly', () => {
     assert.notEqual(run({ RELEASE_MODE: 'release', MIGRATIONS: migrations }), 0, JSON.stringify(migrations));
   }
   assert.notEqual(run({ RELEASE_MODE: 'release', SOURCE_REQUEST_ID: 'r' }), 0);
-  // The rollback drill exists only in release mode.
-  assert.equal(run({ RELEASE_MODE: 'release', ROLLBACK_DRILL: 'true' }), 0);
-  assert.equal(run({ RELEASE_MODE: 'release', ROLLBACK_DRILL: 'false' }), 0);
-  for (const mode of ['preflight', 'backup', 'deploy']) assert.notEqual(run({ RELEASE_MODE: mode, ROLLBACK_DRILL: 'true' }), 0, mode);
-  assert.notEqual(run({ RELEASE_MODE: 'migrate', MIGRATIONS: '20261003170000_owner_grants_release_door.sql', ROLLBACK_DRILL: 'true' }), 0);
+  // The rollback drill (none, fail or cancel; a call reads it as '') exists only in release mode.
+  for (const drill of ['fail', 'cancel', 'none', '']) assert.equal(run({ RELEASE_MODE: 'release', ROLLBACK_DRILL: drill }), 0, drill);
+  for (const drill of ['true', 'false', 'Fail', 'cancel ']) assert.notEqual(run({ RELEASE_MODE: 'release', ROLLBACK_DRILL: drill }), 0, drill);
+  for (const mode of ['preflight', 'backup', 'deploy']) {
+    for (const drill of ['fail', 'cancel']) assert.notEqual(run({ RELEASE_MODE: mode, ROLLBACK_DRILL: drill }), 0, `${mode} ${drill}`);
+    assert.equal(run({ RELEASE_MODE: mode, ROLLBACK_DRILL: 'none' }), 0, mode);
+  }
+  assert.notEqual(run({ RELEASE_MODE: 'migrate', MIGRATIONS: '20261003170000_owner_grants_release_door.sql', ROLLBACK_DRILL: 'fail' }), 0);
   // fleet-accept names one published package by version and request hash, both
   // of fixed shape; no other mode takes them, and it takes nothing else.
   const fleet = { RELEASE_MODE: 'fleet-accept', FLEET_VERSION: '1.4.0', FLEET_REQUEST_SHA256: 'a'.repeat(64) };
@@ -509,7 +516,7 @@ test('production release deploys only when deploy is chosen explicitly', () => {
   for (const bad of [{ FLEET_VERSION: '' }, { FLEET_VERSION: '-1' }, { FLEET_VERSION: '1.0/x' }, { FLEET_VERSION: "1'; drop" },
     { FLEET_VERSION: '1 0' }, { FLEET_REQUEST_SHA256: '' }, { FLEET_REQUEST_SHA256: 'A'.repeat(64) },
     { FLEET_REQUEST_SHA256: 'a'.repeat(63) }, { FLEET_REQUEST_SHA256: 'a'.repeat(65) }, { MIGRATIONS: 'x.sql' },
-    { SOURCE_REQUEST_ID: 'r' }, { ROLLBACK_DRILL: 'true' }]) {
+    { SOURCE_REQUEST_ID: 'r' }, { ROLLBACK_DRILL: 'fail' }, { ROLLBACK_DRILL: 'cancel' }]) {
     assert.notEqual(run({ ...fleet, ...bad }), 0, JSON.stringify(bad));
   }
   for (const mode of ['preflight', 'backup', 'deploy', 'release']) {
@@ -597,17 +604,29 @@ test('fleet-accept only checks the published request and opens the Owner request
   // Outside the inputs block and the two env lines of the check step, the
   // workflow never expands the two inputs.
   assert.equal(productionWorkflow.match(/\$\{\{ inputs\.fleet_(version|request_sha256) \}\}/g).length, 4);
-  // Its own concurrency group: it neither waits for a release nor holds one up.
-  const group = RELEASE_JOB_GROUP.exec(productionWorkflow)?.[1];
-  assert.ok(group, 'the concurrency group is an expression');
-  const groupOf = (mode) => evaluateExpression(group, { inputs: { mode }, failed: false, outcomes: {} });
+  // Its own concurrency group: it neither waits for a release nor holds one up. Task 57445713: a dispatch's group is the
+  // workflow's (the whole run holds it); the release job's own group is then unique to the run (T3 below).
+  const groupOf = (mode) => concurrencyGroups({ mode }).workflow;
   for (const mode of RELEASE_MODES) {
     assert.equal(groupOf(mode), mode === 'fleet-accept' ? 'clued-cloud-fleet-accept' : 'clued-cloud-production-release', mode);
   }
-  const fleetRun = mode => evaluateExpression(group, { inputs: { mode, fleet_release_run: 'operation' }, failed: false, outcomes: {} });
+  const fleetRun = mode => concurrencyGroups({ mode, fleet_release_run: 'operation' }).workflow;
   assert.equal(fleetRun('preflight'), 'clued-cloud-fleet-migration-read');
   assert.equal(fleetRun('migrate'), 'clued-cloud-production-release');
 });
+
+// Task 57445713 (PLAN-57445713-cancel-grace-20261211 甲 3): the two concurrency groups of one run, the workflow's and the
+// release job's, for its inputs and caller. A dispatch by the Owner on main unless github says otherwise; run_id is the run's
+// (a called workflow reads its caller's).
+const RUN_ID = '4242424242';
+function concurrencyGroups(inputs, github = {}) {
+  const workflow = parseWorkflow(productionWorkflow);
+  const context = { inputs: { migrations: '', fleet_release_run: '', ...inputs }, failed: false, outcomes: {},
+    github: { ref: MAIN, repository_owner: OWNER_LOGIN, actor: OWNER_LOGIN, triggering_actor: OWNER_LOGIN, event_name: 'workflow_dispatch',
+      run_attempt: '1', run_id: RUN_ID, ...github } };
+  const of = (concurrency) => concurrency === undefined ? null : evaluateExpression(expressionOf(concurrency.group), context);
+  return { workflow: of(workflow.concurrency), release: of(workflow.jobs.release.concurrency) };
+}
 
 // Task 976a131c PR-2 (PLAN-replay-contract-placement-20261204 §2): the preflight run replays the previous sealed generation's node
 // contract in its own job, previous-interfaces, on a GitHub-hosted Windows machine with no environment, no Secret and a read-only
@@ -634,7 +653,8 @@ const releaseJobRunsAfter = (inputs, result, { github = {}, cancelled = false } 
 
 test('上一包回放只在发布预检运行的迁移读取前跑一次并落表，确认不再回放', () => {
   const jobs = [...productionWorkflow.split('\njobs:\n')[1].matchAll(/^ {2}([\w-]+):$/gm)].map(match => match[1]);
-  assert.deepEqual(jobs, [REPLAY_JOB_ID, 'release']);
+  // Task 57445713: the rollback job follows the release job (T1, T2 below).
+  assert.deepEqual(jobs, [REPLAY_JOB_ID, 'release', 'rollback']);
   // The release job: needs exactly the replay job, and runs unless the run was cancelled.
   assert.match(productionReleaseJob, /^    needs: previous-interfaces$/m);
   assert.match(productionReleaseJob, /^    runs-on: ubuntu-24\.04$/m);
@@ -783,6 +803,15 @@ test('预检运行回放上一封存包并按同次运行落表，确认只带�
   assert.equal(result.previous.acceptanceSha256, acceptanceSha256);
   await assert.rejects(replayPreviousInterfaces(env, { ...deps, replay: async () => ({ status: 'FAIL' }) }), /INTERFACE_RUN_REFUSED/);
   await assert.rejects(replayPreviousInterfaces({ ...env, GITHUB_RUN_ATTEMPT: '2' }, deps), /INTERFACE_RUN_REFUSED/);
+  // 任务 9d29171f：运行身份多项不符时一次报全：第一行仍是拒绝码（注解只取它），其后每项一行进日志。
+  await assert.rejects(replayPreviousInterfaces({ ...env, GITHUB_RUN_ID: 'x', GITHUB_RUN_ATTEMPT: '2' }, deps), error => {
+    const [first, ...rows] = error.message.split('\n');
+    assert.match(first, /INTERFACE_RUN_REFUSED/);
+    assert.equal(rows.length, 2, error.message);
+    assert.match(rows[0], /^FLEET_DELIVERY_PREVIOUS_INTERFACE_RUN_REFUSED GITHUB_RUN_ID: actual x, expected /);
+    assert.match(rows[1], /^FLEET_DELIVERY_PREVIOUS_INTERFACE_RUN_REFUSED GITHUB_RUN_ATTEMPT: actual 2, expected 1$/);
+    return true;
+  });
 
   const record = async (evidence, database) => {
     const output = [], errors = [];
@@ -1102,15 +1131,22 @@ test('production deploy and attestation secrets are read only by main-only clued
       } else {
         assert.match(job, /^ {4}environment: clued-release$/m, `${name}:${id} declares the clued-release environment`);
       }
-      assert.match(job, /github\.ref == 'refs\/heads\/main'/, `${name}:${id} runs on main only`);
+      // Task 57445713: the rollback job runs only on the release job's hand-off, so only where that job ran (main only).
+      const handedOn = /^ {4}needs: release\n/m.test(job) && /^ {4}if: always\(\) && needs\.release\.outputs\.rollback == 'needed'\n/m.test(job) &&
+        users.includes(`${name}:release`);
+      if (!handedOn) assert.match(job, /github\.ref == 'refs\/heads\/main'/, `${name}:${id} runs on main only`);
     }
   }
   assert.deepEqual(users, [
     'clued-cloud-production-release.yml:release',
+    // Task 57445713 (PLAN-57445713-cancel-grace-20261211 甲 2): the rollback, in its own job so a cancel cannot cut it short.
+    'clued-cloud-production-release.yml:rollback',
     'clued-currentness-post-deploy-attestation.yml:verify-and-attest',
     'clued-integration-runtime-config.yml:configure',
     'clued-migrate-on-main.yml:plan',
     'clued-migrate-on-main.yml:migrate',
+    // Task 57445713 (PLAN-57445713-3c-open §B3): the automatic Worker release call, after migrate in the same run.
+    'clued-migrate-on-main.yml:release',
     'clued-storage-executor-window.yml:open-window',
     'clued-storage-executor-window.yml:open',
     'clued-storage-executor-window.yml:close',
@@ -1131,24 +1167,29 @@ test('the release gate evaluates the committed migration ledger against producti
 // inputs, the earlier failure and the outcomes of steps with an id. It runs
 // the real workflow file, so the order, the grant steps and the rollback
 // below are the ones production runs.
-const releaseSteps = productionReleaseJob.split(/\n      - /).slice(1).map((text) => ({
+const stepsOf = (job) => job.split(/\n      - /).slice(1).map((text) => ({
   text,
   name: /(?:^|\n {8})name: (.+)\n/.exec(text)?.[1] ?? text.split('\n')[0],
   id: /(?:^|\n {8})id: (\S+)\n/.exec(text)?.[1] ?? null,
   condition: ((match) => match?.[1] ?? match?.[2] ?? null)(/(?:^|\n {8})if: (?:\$\{\{ (.+?) \}\}|(.+))\n/.exec(text)),
 }));
+const releaseSteps = stepsOf(productionReleaseJob);
+// Task 57445713 (PLAN-57445713-cancel-grace-20261211 甲 2): the rollback job's steps.
+const rollbackSteps = stepsOf(productionRollbackJob);
 
 // GitHub's && and || yield an operand, not a boolean, so `cond && 165 || 45`
 // is a number; a step's `if` takes the truthiness of the same value.
+// format('…{0}…', a): GitHub's string formatting (task 57445713: per-run concurrency group names).
 function evaluateExpression(source, context) {
-  const tokens = source.match(/'[^']*'|[A-Za-z_][\w.-]*\(\)|[A-Za-z_][\w.-]*|\d+|==|!=|&&|\|\||[()!]/g);
+  const tokens = source.match(/'[^']*'|[A-Za-z_][\w.-]*\(\)|format\(|[A-Za-z_][\w.-]*|\d+|==|!=|&&|\|\||[()!,]/g);
   assert.equal(tokens.join(''), source.replace(/\s+/g, ''), `unsupported condition: ${source}`);
   let at = 0;
   const value = (token) => {
     if (token.startsWith("'")) return token.slice(1, -1);
     if (/^\d+$/.test(token)) return Number(token);
     if (token === 'failure()') return context.failed;
-    if (token === 'success()') return !context.failed;
+    // A cancelled run is not a success: success() is false once the run is cancelled.
+    if (token === 'success()') return !context.failed && !context.cancelled;
     if (token === 'always()') return true;
     if (token === 'cancelled()') return Boolean(context.cancelled);
     if (token.startsWith('inputs.')) return context.inputs[token.slice(7)] ?? '';
@@ -1157,6 +1198,8 @@ function evaluateExpression(source, context) {
     if (need) return (need[3] ? context.needs[need[1]].outputs[need[3]] : context.needs[need[1]].result) ?? '';
     const outcome = /^steps\.([\w-]+)\.outcome$/.exec(token);
     if (outcome) return context.outcomes[outcome[1]] ?? '';
+    const output = /^steps\.([\w-]+)\.outputs\.([\w-]+)$/.exec(token);
+    if (output) return context.stepOutputs?.[output[1]]?.[output[2]] ?? '';
     throw new Error(`unsupported operand ${token} in ${source}`);
   };
   let or;
@@ -1164,7 +1207,15 @@ function evaluateExpression(source, context) {
     const token = tokens[at++];
     if (token === '!') return !primary();
     if (token === '(') { const inner = or(); assert.equal(tokens[at++], ')'); return inner; }
-    const left = value(token);
+    let left;
+    if (token === 'format(') {
+      const args = [or()];
+      while (tokens[at] === ',') { at++; args.push(or()); }
+      assert.equal(tokens[at++], ')', `unparsed format in ${source}`);
+      left = String(args[0]).replace(/\{(\d+)\}/g, (_, index) => String(args[Number(index) + 1] ?? ''));
+    } else {
+      left = value(token);
+    }
     if (tokens[at] === '==' || tokens[at] === '!=') {
       const op = tokens[at++]; const right = value(tokens[at++]);
       return (op === '==') === (String(left).toLowerCase() === String(right).toLowerCase());
@@ -1182,9 +1233,9 @@ const evaluateCondition = (source, context) => Boolean(evaluateExpression(source
 // The release job's timeout-minutes for one dispatch mode, a literal or an
 // expression over the inputs (GitHub allows `inputs` there).
 const RELEASE_MODES = ['preflight', 'backup', 'source-capture', 'deploy', 'migrate', 'release', 'fleet-accept'];
-function jobTimeoutMinutes(mode, fleet_operation = '') {
-  const source = /\n {4}timeout-minutes: (.+)\n/.exec(productionReleaseJob)?.[1];
-  assert.ok(source, 'the release job has no timeout-minutes');
+function jobTimeoutMinutes(mode, fleet_operation = '', job = productionReleaseJob) {
+  const source = /\n {4}timeout-minutes: (.+)\n/.exec(job)?.[1];
+  assert.ok(source, 'the job has no timeout-minutes');
   const expression = /^\$\{\{ (.+) \}\}$/.exec(source)?.[1];
   const minutes = Number(expression ? evaluateExpression(expression, { inputs: { mode, fleet_operation }, failed: false, outcomes: {} }) : source);
   assert.ok(Number.isInteger(minutes) && minutes > 0, `${mode}: ${source}`);
@@ -1192,34 +1243,83 @@ function jobTimeoutMinutes(mode, fleet_operation = '') {
 }
 
 // Runs one step's `run: |` block with bash, as the job's default shell on ubuntu does (bash -e {0}).
-function runStepScript(step, env) {
+function runStepScript(step, env, cwd = undefined) {
   const block = /\n {8}run: \|\n((?: {10}.*\n?|[ \t]*\n)+)/.exec(`${step.text}\n`)?.[1];
   assert.ok(block, `${step.name} has a run block`);
   const script = block.split('\n').map((line) => line.slice(10)).join('\n');
-  const result = spawnSync('bash', ['--noprofile', '--norc', '-e', '-c', script], { env: { ...process.env, ...env }, encoding: 'utf8' });
+  const result = spawnSync('bash', ['--noprofile', '--norc', '-e', '-c', script], { env: { ...process.env, ...env }, encoding: 'utf8', cwd });
   assert.equal(result.error, undefined, String(result.error));
   return result.status;
 }
 
+// Task 57445713: a recorded worker-versions.json as the record step writes it (release-worker-versions.mjs record).
+const RECORDED_VERSIONS = {
+  contract: 'clued.production-worker-versions.v1', mode: 'release', source_commit: 'c'.repeat(40), recorded_at: '2026-12-11T00:00:00.000Z',
+  workers: [{ name: 'clued-storage-pdf', version_id: '11111111-1111-4111-8111-111111111111' },
+    { name: 'clued-cloud', version_id: '22222222-2222-4222-8222-222222222222' },
+    { name: 'kooyumi-connect', version_id: '33333333-3333-4333-8333-333333333333' }],
+  edge: { 'clued-cloud': { source_commit: 'e'.repeat(40) }, 'clued-connect': { source_commit: 'e'.repeat(40), revision: 'r1' } },
+  config_identical: true,
+};
+// A step that writes outputs runs its own script once, in a directory holding that record, with GITHUB_OUTPUT: what it
+// writes (key=value lines) is the step's outputs in every simulated run where it succeeds.
+const stepOutputCache = new Map();
+function stepOutputs(step) {
+  if (!stepOutputCache.has(step.name)) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'release-step-outputs-'));
+    try {
+      fs.mkdirSync(path.join(dir, '.sites-runtime', 'release-evidence'), { recursive: true });
+      fs.writeFileSync(path.join(dir, '.sites-runtime', 'release-evidence', 'worker-versions.json'), `${JSON.stringify(RECORDED_VERSIONS, null, 2)}\n`);
+      const output = path.join(dir, 'github-output');
+      fs.writeFileSync(output, '');
+      assert.equal(runStepScript(step, { GITHUB_OUTPUT: output }, dir), 0, `${step.name} writes its outputs`);
+      stepOutputCache.set(step.name, Object.fromEntries(fs.readFileSync(output, 'utf8').split('\n').filter(Boolean)
+        .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)])));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  return stepOutputCache.get(step.name);
+}
+const workflowJobs = () => parseWorkflow(productionWorkflow).jobs;
+
 // replayResult: the previous-interfaces job's result (task 976a131c PR-2). It runs in a fleet preflight only and is skipped otherwise.
 // A step that reads it as REPLAY_RESULT runs its own script (the require step): it fails unless the result is success.
-function simulateRelease(inputs, failAt = null, replayResult = inputs.mode === 'preflight' && inputs.fleet_release_run ? 'success' : 'skipped') {
-  const context = { inputs: { source_request_id: '', source_request_digest: '', migrations: '', rollback_drill: false, ...inputs }, failed: false, outcomes: {},
+// cancelAt (task 57445713): the run is cancelled while that step runs. The step ends cancelled, the job goes on with
+// cancelled() true and success() false (GitHub's cancellation), and its outputs are what its steps wrote before that.
+// rolledBack: whether the rollback job, which needs the release job, runs on what the release job handed it.
+function simulateRelease(inputs, failAt = null, replayResult = inputs.mode === 'preflight' && inputs.fleet_release_run ? 'success' : 'skipped',
+  { cancelAt = null } = {}) {
+  const context = { inputs: { source_request_id: '', source_request_digest: '', migrations: '', rollback_drill: 'none', ...inputs }, failed: false,
+    cancelled: false, outcomes: {}, stepOutputs: {},
     needs: { 'previous-interfaces': { result: replayResult, outputs: { evidence: replayResult === 'success' ? '{}' : '' } } } };
   const ran = [];
   for (const step of releaseSteps) {
     const condition = step.condition ?? 'success()';
     const runs = /\b(failure|success|always|cancelled)\(\)/.test(condition)
-      ? evaluateCondition(condition, context) : !context.failed && evaluateCondition(condition, context);
+      ? evaluateCondition(condition, context) : !context.failed && !context.cancelled && evaluateCondition(condition, context);
     if (!runs) { if (step.id) context.outcomes[step.id] = 'skipped'; continue; }
     ran.push(step);
+    if (step.name === cancelAt) {
+      if (step.id) context.outcomes[step.id] = 'cancelled';
+      context.cancelled = true;
+      continue;
+    }
     const reads = /\n {10}REPLAY_RESULT: \$\{\{ (needs\.[\w-]+\.result) \}\}\n/.exec(step.text)?.[1];
     const ok = step.name !== failAt && (!reads || runStepScript(step, { REPLAY_RESULT: evaluateExpression(reads, context) }) === 0);
     if (step.id) context.outcomes[step.id] = ok ? 'success' : 'failure';
+    if (ok && step.id && /\$GITHUB_OUTPUT/.test(step.text)) context.stepOutputs[step.id] = stepOutputs(step);
     // A step with continue-on-error keeps its outcome and never fails the job.
     if (!ok && !/\n {8}continue-on-error: true\n/.test(step.text)) context.failed = true;
   }
-  return { mode: context.inputs.mode, ran: ran.map((step) => step.name), steps: ran, conclusion: context.failed ? 'failure' : 'success' };
+  const conclusion = context.cancelled ? 'cancelled' : context.failed ? 'failure' : 'success';
+  const jobs = workflowJobs();
+  const outputs = Object.fromEntries(Object.entries(jobs.release.outputs ?? {}).map(([key, value]) =>
+    [key, String(evaluateExpression(expressionOf(value), context))]));
+  const rollback = jobs.rollback;
+  const rolledBack = Boolean(rollback) && evaluateCondition(expressionOf(rollback.if), { ...context, failed: false,
+    outcomes: {}, needs: { release: { result: conclusion, outputs } } });
+  return { mode: context.inputs.mode, ran: ran.map((step) => step.name), steps: ran, conclusion, outputs, rolledBack };
 }
 
 test('舰队迁移在数据库凭据前核同 SHA，备份失败和准入失败都不会执行迁移', () => {
@@ -1298,6 +1398,10 @@ const RELEASE_ORDER = [
   'Verify projection currentness after deployment', 'Verify exact live commit and currentness transport', 'Preserve release evidence',
 ];
 const ROLLBACK_STEP = 'Roll back the Workers after a failed deploy or verification';
+// Task 57445713 (甲 1): the release job's step that hands the rollback to the rollback job, under the rollback's condition.
+const HANDOFF_STEP = 'Hand the Worker rollback to the rollback job';
+// A step that changes production Workers (or reads them to roll back).
+const touchesWorkers = (step) => /wrangler (deploy|rollback|queues create)|release-worker-versions\.mjs/.test(step.text);
 // Drill test project sync (Task 87d330d0, design §2.1): after everything else,
 // every mode exports production's applied migration list for the test project.
 const APPLIED_EXPORT_STEPS = ['Export the applied production history', 'Publish the applied production history'];
@@ -1329,7 +1433,8 @@ test('release mode runs preflight, deploy and verification in one run and uses i
     'Record migration database login role', 'Apply the named migrations']) {
     assert.ok(!run.ran.includes(name), name);
   }
-  for (const name of [ROLLBACK_STEP, DRILL_STEP, G6_REPORT_STEP]) assert.ok(!run.ran.includes(name), name);
+  for (const name of [HANDOFF_STEP, DRILL_STEP, G6_REPORT_STEP]) assert.ok(!run.ran.includes(name), name);
+  assert.ok(!run.rolledBack, 'a successful release rolled back');
   const [deployGrant] = grantSteps(run);
   // A release consumes as deploy: the step names deploy for both modes.
   assert.match(deployGrant.text, /clued-release-door\.mjs input --mode deploy \|/);
@@ -1342,12 +1447,12 @@ test('release mode runs preflight, deploy and verification in one run and uses i
 
 // Fable 1121 §6.1, review high 2: the G6 attestation is outside the rollback.
 // It runs (and writes) only when everything before it succeeded, after the
-// rollback step; its own failure does not roll production back.
+// step that hands the rollback on; its own failure does not roll production back.
 test('the G6 attestation runs after the rollback step, only when everything succeeded, and its failure rolls nothing back', () => {
   const at = (run, name) => run.ran.indexOf(name);
   const g6 = releaseSteps.find((s) => s.name === G6_STEP);
   assert.equal(releaseSteps.filter(writesAttestation).length, 1);
-  assert.ok(releaseSteps.indexOf(g6) > releaseSteps.findIndex((s) => s.name === ROLLBACK_STEP));
+  assert.ok(releaseSteps.indexOf(g6) > releaseSteps.findIndex((s) => s.name === HANDOFF_STEP));
   // The step is main's verifier unchanged: verify and write in one.
   assert.match(g6.text, /\n {8}run: node scripts\/verify-currentness-transport\.mjs --production --evidence-out \.sites-runtime\/release-evidence\/currentness-attestation\.json(?:\n|$)/);
   assert.match(g6.text, /CLUED_ATTESTATION_DATABASE_URL: \$\{\{ secrets\.CLUED_ATTESTATION_DATABASE_URL_V2 \}\}/);
@@ -1363,13 +1468,13 @@ test('the G6 attestation runs after the rollback step, only when everything succ
       assert.equal(failed.conclusion, 'failure');
       assert.deepEqual(failed.steps.filter(writesAttestation), [], `${mode}: ${failAt} wrote the attestation`);
       // Before the first deploy nothing changed production: no rollback (review M1).
-      assert.equal(failed.ran.includes(ROLLBACK_STEP), !['Consume the Owner Grant for this commit', QUEUE_STEP].includes(failAt), `${mode}: ${failAt}`);
+      assert.equal(failed.rolledBack, !['Consume the Owner Grant for this commit', QUEUE_STEP].includes(failAt), `${mode}: ${failAt}`);
       assert.ok(!failed.ran.includes(G6_REPORT_STEP), `${mode}: ${failAt}`);
     }
     // The G6 step itself fails: the run fails, nothing rolls back, the summary says so.
     const g6Failed = simulateRelease({ mode }, G6_STEP);
     assert.equal(g6Failed.conclusion, 'failure');
-    assert.ok(!g6Failed.ran.includes(ROLLBACK_STEP), `${mode}: a G6 failure rolled back`);
+    assert.ok(!g6Failed.rolledBack, `${mode}: a G6 failure rolled back`);
     assert.ok(at(g6Failed, G6_REPORT_STEP) > at(g6Failed, G6_STEP));
   }
   const report = releaseSteps.find((s) => s.name === G6_REPORT_STEP);
@@ -1381,27 +1486,34 @@ test('the G6 attestation runs after the rollback step, only when everything succ
 
 test('the rollback drill fails a fully verified release before the rollback and the attestation', () => {
   // The model runs no script: the drill step's `exit 1` (pinned below) is its failure.
-  const drill = simulateRelease({ mode: 'release', rollback_drill: true }, DRILL_STEP);
+  const drill = simulateRelease({ mode: 'release', rollback_drill: 'fail' }, DRILL_STEP);
   assert.equal(drill.conclusion, 'failure');
   assert.ok(drill.ran.includes(DRILL_STEP));
+  assert.ok(drill.rolledBack, 'the fail drill did not roll back');
   const at = (name) => drill.ran.indexOf(name);
   for (const name of [...DEPLOY_STEPS, ...VERIFY_STEPS]) assert.ok(at(name) >= 0 && at(name) < at(DRILL_STEP), name);
-  assert.ok(at(DRILL_STEP) < at(ROLLBACK_STEP));
+  assert.ok(at(DRILL_STEP) < at(HANDOFF_STEP));
   assert.deepEqual(drill.steps.filter(writesAttestation), []);
+  // Task 57445713: the cancel drill waits on that step until the run is cancelled, and the rollback job rolls back.
+  const cancelled = simulateRelease({ mode: 'release', rollback_drill: 'cancel' }, null, undefined, { cancelAt: DRILL_STEP });
+  assert.equal(cancelled.conclusion, 'cancelled');
+  assert.ok(cancelled.rolledBack, 'the cancel drill did not roll back');
+  assert.deepEqual(cancelled.steps.filter(writesAttestation), []);
   // Off (the default), and in deploy mode, the drill is not on the path.
   assert.ok(!simulateRelease({ mode: 'release' }).ran.includes(DRILL_STEP));
-  assert.ok(!simulateRelease({ mode: 'deploy', rollback_drill: true }).ran.includes(DRILL_STEP));
+  for (const rollback_drill of ['fail', 'cancel']) assert.ok(!simulateRelease({ mode: 'deploy', rollback_drill }).ran.includes(DRILL_STEP));
   // It can only fail the run: no credential, no other effect.
   const step = releaseSteps.find((s) => s.name === DRILL_STEP);
   assert.ok(step, DRILL_STEP);
   assert.doesNotMatch(step.text, /secrets\.|continue-on-error/);
-  // Its whole script: one message, then exit 1 (the text after it is the next step's comment).
-  assert.match(step.text, /\n {8}run: \|\n {10}echo "[^"\n]*"\n {10}exit 1(?:\n {6}#[^\n]*)*\n?$/);
-  assert.match(productionWorkflow, /\n      rollback_drill:\n[\s\S]*?type: boolean\n        default: false\n/);
+  // Its whole script: one message; cancel waits (until the run is cancelled or the step's 10 minutes fail it), fail exits 1
+  // (the text after it is the next step's comment).
+  assert.match(step.text, /\n {8}timeout-minutes: 10\n/);
+  assert.match(step.text, /\n {8}run: \|\n {10}echo "[^"\n]*"\n {10}if \[ "\$ROLLBACK_DRILL" = cancel \]; then\n {12}echo "[^"\n]*"\n {12}sleep infinity\n {10}fi\n {10}exit 1(?:\n {6}#[^\n]*)*\n?$/);
+  assert.match(productionWorkflow, /\n      rollback_drill:\n[\s\S]*?type: choice\n        options:\n          - none\n          - fail\n          - cancel\n        default: none\n/);
 });
 
 test('only deploy and release reach production Workers; the single-step modes keep their own steps', () => {
-  const touchesWorkers = (step) => /wrangler (deploy|rollback|queues create)|release-worker-versions\.mjs/.test(step.text);
   for (const mode of ['preflight', 'backup', 'migrate', 'source-capture']) {
     const inputs = { mode, migrations: mode === 'migrate' ? MIGRATION : '',
       source_request_id: mode === 'source-capture' ? 'r' : '', source_request_digest: mode === 'source-capture' ? 'd' : '' };
@@ -1423,23 +1535,24 @@ test('a failed deploy or post-deploy verification rolls the Workers back and the
     for (const failAt of [...DEPLOY_STEPS, ...VERIFY_STEPS]) {
       const run = simulateRelease({ mode }, failAt);
       assert.equal(run.conclusion, 'failure', failAt);
-      assert.ok(run.ran.includes(ROLLBACK_STEP), `${mode}: ${failAt} did not roll back`);
-      assert.ok(run.ran.indexOf(ROLLBACK_STEP) > run.ran.indexOf(failAt));
-      assert.ok(run.ran.indexOf(ROLLBACK_STEP) < run.ran.indexOf('Preserve release evidence'));
+      assert.ok(run.rolledBack, `${mode}: ${failAt} did not roll back`);
+      assert.ok(run.ran.indexOf(HANDOFF_STEP) > run.ran.indexOf(failAt));
+      assert.ok(run.ran.indexOf(HANDOFF_STEP) < run.ran.indexOf('Preserve release evidence'));
       if (failAt.startsWith('Wait until')) assert.ok(!run.ran.includes('Deploy Kooyumi Connect Worker'));
     }
     // Nothing was recorded: nothing to roll back to, and no grant was used.
     for (const failAt of ['Verify database prerequisites and record projection state', RECORD_STEP]) {
       const run = simulateRelease({ mode }, failAt);
       assert.equal(run.conclusion, 'failure');
-      assert.ok(!run.ran.includes(ROLLBACK_STEP), failAt);
+      assert.ok(!run.rolledBack && !run.ran.includes(HANDOFF_STEP), failAt);
       assert.deepEqual(grantSteps(run), [], failAt);
       assert.ok(!run.ran.some((name) => /^Deploy |^Ensure Storage/.test(name)), failAt);
     }
   }
   const migrated = simulateRelease({ mode: 'migrate', migrations: MIGRATION }, 'Apply the named migrations');
-  assert.ok(!migrated.ran.includes(ROLLBACK_STEP) && !migrated.ran.some((name) => /^Deploy /.test(name)));
-  const step = releaseSteps.find((s) => s.name === ROLLBACK_STEP);
+  assert.ok(!migrated.rolledBack && !migrated.ran.some((name) => /^Deploy /.test(name)));
+  // Task 57445713: the rollback command is the rollback job's step, word for word.
+  const step = rollbackSteps.find((s) => s.name === ROLLBACK_STEP);
   assert.match(step.text, /node scripts\/release-worker-versions\.mjs rollback --from \.sites-runtime\/release-evidence\/worker-versions\.json --out \.sites-runtime\/release-evidence\/worker-rollback\.json/);
   assert.match(step.text, /CLOUDFLARE_API_TOKEN: \$\{\{ secrets\.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 \}\}/);
   const record = releaseSteps.find((s) => s.name === RECORD_STEP);
@@ -1447,6 +1560,7 @@ test('a failed deploy or post-deploy verification rolls the Workers back and the
   assert.match(record.text, /node scripts\/release-worker-versions\.mjs record --mode "\$RELEASE_MODE" --out \.sites-runtime\/release-evidence\/worker-versions\.json/);
   // Nothing on the release path may fail quietly; the only steps that may are the applied-history export.
   assert.deepEqual(releaseSteps.filter((s) => /continue-on-error/.test(s.text)).map((s) => s.name), APPLIED_EXPORT_STEPS);
+  assert.deepEqual(rollbackSteps.filter((s) => /continue-on-error/.test(s.text)).map((s) => s.name), []);
   for (const file of ['worker-versions', 'worker-rollback']) {
     assert.match(productionWorkflow, new RegExp(`release-evidence/${file}\\.json\\n`));
   }
@@ -1482,8 +1596,11 @@ test('release never creates the Storage job queue; deploy still creates a missin
 });
 
 // Fable 1121 item 6: a step timeout is a failure and reaches the rollback; a
-// job timeout is a cancellation and does not. So every step a deploy or
+// job timeout is a cancellation and now reaches it too (failure() || cancelled()).
+// So every step a deploy or
 // release runs has its own timeout, and the job outlasts the longest path.
+// Task 57445713: the rollback runs in its own job, so the release job's paths
+// end at the hand-off step and the rollback job is summed on its own.
 test('every deploy and release step has a timeout, and the job timeout covers the longest path', async () => {
   const workers = await import('../scripts/release-worker-versions.mjs');
   const postflight = await import('../scripts/projection-postflight.mjs');
@@ -1493,7 +1610,7 @@ test('every deploy and release step has a timeout, and the job timeout covers th
   const paths = [simulateRelease({ mode: 'deploy' }), simulateRelease({ mode: 'release' }),
     simulateRelease({ mode: 'release' }, G6_STEP),
     ...[...RELEASE_ORDER.slice(RELEASE_ORDER.indexOf(RECORD_STEP) + 1, -2)].map((name) => simulateRelease({ mode: 'release' }, name)),
-    simulateRelease({ mode: 'release', rollback_drill: true }, DRILL_STEP)];
+    simulateRelease({ mode: 'release', rollback_drill: 'fail' }, DRILL_STEP)];
   for (const run of paths) {
     const jobTimeout = jobTimeoutMinutes(run.mode);
     for (const step of run.steps) assert.ok(minutes(step) > 0, `${step.name} has no timeout-minutes`);
@@ -1501,7 +1618,10 @@ test('every deploy and release step has a timeout, and the job timeout covers th
     // Five minutes for the runner's own set-up and post steps.
     assert.ok(jobTimeout >= total + 5, JSON.stringify({ jobTimeout, total, last: run.ran.at(-1) }));
   }
-  const step = (name) => releaseSteps.find((s) => s.name === name);
+  for (const step of rollbackSteps) assert.ok(minutes(step) > 0, `rollback job: ${step.name} has no timeout-minutes`);
+  const rollbackTotal = rollbackSteps.reduce((sum, step) => sum + minutes(step), 0);
+  assert.ok(jobTimeoutMinutes('release', '', productionRollbackJob) >= rollbackTotal + 5, String(rollbackTotal));
+  const step = (name) => releaseSteps.find((s) => s.name === name) ?? rollbackSteps.find((s) => s.name === name);
   // The edge window is PROPAGATION_WINDOW_MS (Task df6dc467; its own test
   // fails until main carries it); 120 s is its value there.
   const live = await import('../scripts/currentness-live-build.mjs');
@@ -1542,15 +1662,20 @@ test('a failure before the first deploy step runs no rollback; from the first de
     for (const failAt of ['Consume the Owner Grant for this commit', QUEUE_STEP]) {
       const run = simulateRelease({ mode }, failAt);
       assert.equal(run.conclusion, 'failure', `${mode}: ${failAt}`);
-      assert.ok(!run.ran.includes(ROLLBACK_STEP), `${mode}: ${failAt} rolled back before any deploy`);
+      assert.ok(!run.rolledBack, `${mode}: ${failAt} rolled back before any deploy`);
       assert.ok(!run.ran.some((name) => DEPLOY_STEPS.includes(name)), `${mode}: ${failAt}`);
     }
     // The first deploy failing (a step timeout is a failure too) may have changed production.
     for (const failAt of [...DEPLOY_STEPS, ...VERIFY_STEPS]) {
-      assert.ok(simulateRelease({ mode }, failAt).ran.includes(ROLLBACK_STEP), `${mode}: ${failAt} did not roll back`);
+      assert.ok(simulateRelease({ mode }, failAt).rolledBack, `${mode}: ${failAt} did not roll back`);
     }
   }
-  assert.ok(simulateRelease({ mode: 'release', rollback_drill: true }, DRILL_STEP).ran.includes(ROLLBACK_STEP));
+  assert.ok(simulateRelease({ mode: 'release', rollback_drill: 'fail' }, DRILL_STEP).rolledBack);
+  // A cancelled run (or a job timeout) rolls back too, once the first deploy was reached: the hand-off step keeps the condition.
+  const step = releaseSteps.find((s) => s.name === HANDOFF_STEP);
+  const rolls = (first) => evaluateCondition(step.condition, { inputs: { mode: 'release' }, failed: false, cancelled: true, outcomes: { worker_versions: 'success', first_deploy: first } });
+  for (const first of ['success', 'failure', 'cancelled']) assert.ok(rolls(first), `cancelled, first_deploy ${first}`);
+  assert.ok(!rolls('skipped'));
 });
 
 const HEAD_COMMIT = 'c'.repeat(40), EDGE_COMMIT = 'e'.repeat(40);
@@ -1979,7 +2104,7 @@ test('backup failures stop migrate mode before any grant or production mutation'
       assert.deepEqual(grantSteps(run), []);
       assert.ok(!run.ran.includes('Apply the named migrations'));
       assert.ok(!run.ran.some((name) => /^Deploy /.test(name)));
-      assert.ok(!run.ran.includes(ROLLBACK_STEP));
+      assert.ok(!run.rolledBack);
     }
   }
 });
@@ -2569,55 +2694,211 @@ const releaseJobCondition = () => expressionOf(parseWorkflow(productionWorkflow)
 const MAIN = 'refs/heads/main', OWNER_LOGIN = 'tdoljyj';
 const BOT = { actor: 'kooyumi-train[bot]', triggering_actor: 'kooyumi-train[bot]' };
 const releaseJobRuns = (github, inputs) => evaluateCondition(releaseJobCondition(), { failed: false, outcomes: {},
-  github: { ref: MAIN, repository_owner: OWNER_LOGIN, actor: OWNER_LOGIN, triggering_actor: OWNER_LOGIN, event_name: 'workflow_dispatch', ...github },
+  github: { ref: MAIN, repository_owner: OWNER_LOGIN, actor: OWNER_LOGIN, triggering_actor: OWNER_LOGIN, event_name: 'workflow_dispatch',
+    run_attempt: '1', ...github },
   inputs: { migrations: '', fleet_release_run: '', ...inputs } });
-const releaseGroupFor = (mode) => evaluateExpression(RELEASE_JOB_GROUP.exec(productionWorkflow)[1],
-  { inputs: { mode, fleet_release_run: '' }, failed: false, outcomes: {} });
+// A called migration (a push call from clued-migrate-on-main.yml) shares the release job's group.
+const calledMigrateGroups = () => concurrencyGroups({ mode: 'migrate', migrations: MIGRATION }, { event_name: 'push', ...BOT });
 
-// A called workflow's top-level concurrency is not known to hold for a call; the release job's own group is what
-// queues a called migration behind a dispatched release, so the group lives on the job (addendum §2.1 item 6).
-test('the release concurrency group is the release job\'s own, not the workflow\'s', () => {
+// Task 57445713 (PLAN-57445713-cancel-grace-20261211 甲 3), rewriting "no workflow-level concurrency": the rollback now runs
+// in its own job after the release job ends, so a lock held by the release job alone would let the next release start
+// between the two, or let a newer pending run replace the queued rollback. The whole run holds the lock instead, at the
+// workflow's level. A called migrate keeps the job-level lock (addendum §2.1 item 6, d5ea16be8): whether a called workflow's
+// top-level concurrency holds for a call is not known, so for it the workflow's group is unique to the run and the release
+// job's is the shared one; whichever way the platform behaves, a called migrate neither deadlocks with its caller nor slips
+// the lock. The groups per entry are T3 below.
+test('the release lock is the workflow\'s for a dispatch or a Worker release call, and the release job\'s for a called migrate', () => {
   const release = parseWorkflow(productionWorkflow);
-  assert.equal(release.concurrency, undefined, 'no workflow-level concurrency');
-  assert.doesNotMatch(productionWorkflow, /^concurrency:/m);
-  // Task 976a131c PR-2: the preflight replay job runs beside it, with no concurrency group of its own.
-  assert.deepEqual(Object.keys(release.jobs), ['previous-interfaces', 'release']);
+  assert.match(productionWorkflow, /^concurrency:/m);
+  assert.deepEqual(Object.keys(release.concurrency ?? {}), ['group', 'cancel-in-progress']);
+  assert.equal(release.concurrency['cancel-in-progress'], false);
+  // Task 976a131c PR-2: the preflight replay job runs beside it, with no concurrency group of its own; nor has the rollback job.
+  assert.deepEqual(Object.keys(release.jobs), ['previous-interfaces', 'release', 'rollback']);
   assert.equal(release.jobs['previous-interfaces'].concurrency, undefined);
+  assert.equal(release.jobs.rollback.concurrency, undefined);
   assert.deepEqual(Object.keys(release.jobs.release.concurrency), ['group', 'cancel-in-progress']);
   assert.equal(release.jobs.release.concurrency['cancel-in-progress'], false);
   assert.equal(expressionOf(release.jobs.release.concurrency.group), RELEASE_JOB_GROUP.exec(productionWorkflow)[1]);
-  assert.equal(expressionOf(release.jobs.release.concurrency.group), "inputs.mode == 'fleet-accept' && 'clued-cloud-fleet-accept' || " +
-    "(inputs.mode == 'preflight' && inputs.fleet_release_run != '') && 'clued-cloud-fleet-migration-read' || 'clued-cloud-production-release'");
 });
 
-test('the release job admits a push call only for migrate on main; a dispatch still needs the Owner as actor and trigger', () => {
+// Task 57445713 T3: for every entry, exactly one of the two locks is shared and the other unique to the run; every entry
+// that can reach the rollback shares the workflow's lock, clued-cloud-production-release; a called migrate shares the
+// release job's; the two fleet groups are unchanged.
+test('T3: one lock is shared and the other unique to the run; the runs that can roll back share the workflow lock', () => {
+  const PUSH = { event_name: 'push', ...BOT };
+  const entries = [
+    ...RELEASE_MODES.map((mode) => [`dispatch ${mode}`, { mode, migrations: mode === 'migrate' ? MIGRATION : '' }, {}]),
+    ['dispatch fleet preflight', { mode: 'preflight', fleet_release_run: 'operation' }, {}],
+    ['dispatch fleet migrate', { mode: 'migrate', migrations: MIGRATION, fleet_release_run: 'operation' }, {}],
+    ['3c push, no inputs', {}, PUSH],
+    ['3c push, deploy call', { mode: 'deploy' }, PUSH],
+    ['3c push, release call', { mode: 'release' }, PUSH],
+    ['called migrate', { mode: 'migrate', migrations: MIGRATION }, PUSH],
+  ];
+  const SHARED = ['clued-cloud-production-release', 'clued-cloud-fleet-accept', 'clued-cloud-fleet-migration-read'];
+  for (const [name, inputs, github] of entries) {
+    const groups = concurrencyGroups(inputs, github);
+    const unique = Object.keys(groups).filter((level) => String(groups[level]).includes(RUN_ID));
+    assert.equal(unique.length, 1, `${name}: exactly one lock is the run's own: ${JSON.stringify(groups)}`);
+    const [own] = unique, shared = own === 'workflow' ? 'release' : 'workflow';
+    assert.ok(SHARED.includes(groups[shared]), `${name}: ${JSON.stringify(groups)}`);
+    assert.notEqual(concurrencyGroups(inputs, { ...github, run_id: '17' })[own], groups[own], `${name}: the own lock differs per run`);
+    if (['deploy', 'release'].includes(inputs.mode)) {
+      assert.deepEqual([shared, groups.workflow], ['workflow', 'clued-cloud-production-release'], `${name} can roll back`);
+    }
+  }
+  assert.deepEqual(calledMigrateGroups().release, 'clued-cloud-production-release');
+  assert.match(calledMigrateGroups().workflow, new RegExp(RUN_ID));
+  assert.equal(concurrencyGroups({ mode: 'fleet-accept' }).workflow, 'clued-cloud-fleet-accept');
+  assert.equal(concurrencyGroups({ mode: 'preflight', fleet_release_run: 'operation' }).workflow, 'clued-cloud-fleet-migration-read');
+  assert.equal(parseWorkflow(productionWorkflow).jobs.rollback?.concurrency, undefined);
+});
+
+// Task 57445713 T1: once a run is cancelled, GitHub marks cancelled every job whose `if` is then false (a job with no
+// status function has an implicit success()), and force-kills a marked job still running five minutes later
+// (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-cancellation). The rollback needs up to
+// rollbackWorstCaseMs, longer than that, so no step that touches the Workers may run on in a marked job.
+test('T1: on cancellation no step that touches the Workers runs on in a job the cancellation marks', () => {
+  const jobs = parseWorkflow(productionWorkflow).jobs;
+  const context = { inputs: { mode: 'release', migrations: '', fleet_release_run: '', rollback_drill: 'none' }, failed: false, cancelled: true,
+    github: { ref: MAIN, repository_owner: OWNER_LOGIN, actor: OWNER_LOGIN, triggering_actor: OWNER_LOGIN, event_name: 'workflow_dispatch',
+      run_attempt: '1', run_id: RUN_ID },
+    needs: { 'previous-interfaces': { result: 'skipped', outputs: {} }, release: { result: 'cancelled', outputs: { rollback: 'needed', record: '{}' } } },
+    outcomes: {}, stepOutputs: {} };
+  const runs = (condition, at) => /\b(failure|success|always|cancelled)\(\)/.test(condition)
+    ? evaluateCondition(condition, at) : !at.cancelled && evaluateCondition(condition, at);
+  const offenders = [];
+  for (const [id, job] of Object.entries(jobs)) {
+    if (runs(job.if === undefined ? 'success()' : expressionOf(job.if), context)) continue;
+    for (const step of stepsOf(jobText(id)).filter(touchesWorkers)) {
+      if (['success', 'failure', 'cancelled'].some((first) => runs(step.condition ?? 'success()',
+        { ...context, outcomes: { worker_versions: 'success', first_deploy: first } }))) offenders.push(`${id}: ${step.name}`);
+    }
+  }
+  assert.deepEqual(offenders, [], 'these steps run on after a cancellation in a job GitHub marks cancelled and force-kills after '
+    + '5 minutes (docs: workflow-cancellation); the rollback must run in a job whose if stays true');
+});
+
+// Task 57445713 T2: from the first deploy on, a cancellation at any step is rolled back by the rollback job, which the
+// cancellation does not mark, and its limits cover the rollback's worst case.
+test('T2: a cancellation from the first deploy on is rolled back by the rollback job, within its limits', async () => {
+  for (const mode of ['deploy', 'release']) {
+    for (const cancelAt of [...DEPLOY_STEPS, ...VERIFY_STEPS]) {
+      const run = simulateRelease({ mode }, null, undefined, { cancelAt });
+      assert.equal(run.conclusion, 'cancelled', `${mode}: ${cancelAt}`);
+      assert.ok(run.rolledBack, `${mode}: cancelled at ${cancelAt}, the rollback job does not run`);
+      // After the cancellation the release job deploys nothing more and writes no attestation.
+      assert.deepEqual(run.steps.slice(run.ran.indexOf(cancelAt) + 1).filter(touchesWorkers).map((s) => s.name), [], `${mode}: ${cancelAt}`);
+      assert.deepEqual(run.steps.filter(writesAttestation), [], `${mode}: ${cancelAt}`);
+    }
+    // Before the first deploy production is unchanged: a cancellation rolls nothing back.
+    for (const cancelAt of ['Consume the Owner Grant for this commit', QUEUE_STEP, RECORD_STEP]) {
+      const run = simulateRelease({ mode }, null, undefined, { cancelAt });
+      assert.equal(run.conclusion, 'cancelled', `${mode}: ${cancelAt}`);
+      assert.ok(!run.rolledBack, `${mode}: cancelled at ${cancelAt}, rolled back before any deploy`);
+    }
+  }
+  assert.ok(simulateRelease({ mode: 'release', rollback_drill: 'cancel' }, null, undefined, { cancelAt: DRILL_STEP }).rolledBack,
+    'the cancel drill does not reach the rollback job');
+  const minutes = (step) => Number(/\n {8}timeout-minutes: (\d+)\n/.exec(`\n${step.text}\n`)?.[1]);
+  const step = rollbackSteps.find((s) => s.name === ROLLBACK_STEP);
+  assert.ok(step, 'the rollback job runs the rollback step');
+  const workers = await import('../scripts/release-worker-versions.mjs');
+  const live = await import('../scripts/currentness-live-build.mjs');
+  const rollbackMs = workers.rollbackWorstCaseMs(live.PROPAGATION_WINDOW_MS ?? 120_000);
+  assert.ok(minutes(step) * 60_000 >= rollbackMs, String(rollbackMs));
+  const total = rollbackSteps.reduce((sum, s) => sum + minutes(s), 0);
+  assert.ok(Number.isInteger(total) && jobTimeoutMinutes('release', '', productionRollbackJob) >= total + 5, String(total));
+  // What the release job hands on is the record the rollback reads: the hand-off's output, written back by the rollback job.
+  const run = simulateRelease({ mode: 'release' }, null, undefined, { cancelAt: DEPLOY_STEPS[1] });
+  assert.equal(run.outputs.rollback, 'needed');
+  const write = rollbackSteps.find((s) => /\n {10}RECORD: \$\{\{ needs\.release\.outputs\.record \}\}\n/.test(`${s.text}\n`));
+  assert.ok(write, 'a rollback job step writes the handed-on record');
+  assert.ok(rollbackSteps.indexOf(write) < rollbackSteps.indexOf(step));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'release-rollback-record-'));
+  try {
+    assert.equal(runStepScript(write, { RECORD: run.outputs.record }, dir), 0);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, '.sites-runtime', 'release-evidence', 'worker-versions.json'), 'utf8')),
+      RECORDED_VERSIONS);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  assert.match(step.text, /--from \.sites-runtime\/release-evidence\/worker-versions\.json /);
+});
+
+// Task 57445713 T4: in the rollback job only the rollback command's step reads the deploy token; the job runs on the
+// release job's verdict alone; the release job's hand-off step reads no secret.
+const ROLLBACK_CONDITION = "(failure() || cancelled()) && (inputs.mode == 'deploy' || inputs.mode == 'release') && " +
+  "steps.worker_versions.outcome == 'success' && (steps.first_deploy.outcome == 'success' || " +
+  "steps.first_deploy.outcome == 'failure' || steps.first_deploy.outcome == 'cancelled')";
+test('T4: only the rollback step touches the deploy token, under the release job\'s hand-off alone', () => {
+  const jobs = parseWorkflow(productionWorkflow).jobs;
+  const job = jobs.rollback;
+  assert.ok(job, 'no rollback job');
+  assert.equal(job.if, "always() && needs.release.outputs.rollback == 'needed'");
+  assert.equal(job.needs, 'release');
+  assert.equal(job['runs-on'], 'ubuntu-24.04');
+  assert.equal(job.environment, 'clued-release');
+  assert.deepEqual(job.permissions, { contents: 'read' });
+  assert.deepEqual(rollbackSteps.filter((s) => /secrets\./.test(s.text)).map((s) => s.name), [ROLLBACK_STEP]);
+  assert.match(rollbackSteps.find((s) => s.name === ROLLBACK_STEP).text,
+    /\n {10}CLOUDFLARE_API_TOKEN: \$\{\{ secrets\.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 \}\}\n/);
+  const handoff = releaseSteps.find((s) => s.name === HANDOFF_STEP);
+  assert.ok(handoff, 'no hand-off step');
+  assert.doesNotMatch(handoff.text, /secrets\.|CLOUDFLARE/);
+  assert.equal(handoff.id, 'hand_rollback');
+  assert.match(handoff.text, /\n {8}timeout-minutes: 1\n/);
+  // The rollback's condition is the hand-off's, word for word (task 3c's version on main).
+  assert.equal(handoff.condition, ROLLBACK_CONDITION);
+  assert.ok(!releaseSteps.some((s) => s.name === ROLLBACK_STEP), 'the release job still runs the rollback itself');
+  assert.deepEqual(jobs.release.outputs, { rollback: '${{ steps.hand_rollback.outputs.rollback }}',
+    record: '${{ steps.hand_rollback.outputs.record }}' });
+});
+
+// Task 57445713 (PLAN-57445713-3c-open §B3): the push call from clued-migrate-on-main.yml's release job also admits deploy
+// and release, on the caller's first attempt only: a re-run of that run never releases the same commit again.
+const RELEASE_JOB_CONDITION = "!cancelled() && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && " +
+  "github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) || " +
+  "(github.event_name == 'push' && (inputs.mode == 'migrate' || ((inputs.mode == 'deploy' || inputs.mode == 'release') && github.run_attempt == '1'))))";
+test('the release job admits a push call for migrate, and for deploy or release on the first attempt; a dispatch still needs the Owner', () => {
   // Task 976a131c PR-2: !cancelled() first, so a skipped or failed replay job does not skip this job (its require step decides).
-  assert.equal(releaseJobCondition(), "!cancelled() && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && " +
-    "github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) || " +
-    "(github.event_name == 'push' && inputs.mode == 'migrate'))");
+  assert.equal(releaseJobCondition(), RELEASE_JOB_CONDITION);
   assert.equal(releaseJobRuns({ event_name: 'push', ...BOT }, { mode: 'migrate', migrations: MIGRATION }), true, 'push + migrate');
+  assert.equal(releaseJobRuns({ event_name: 'push', run_attempt: '2', ...BOT }, { mode: 'migrate', migrations: MIGRATION }), true,
+    'a re-run migrate call: the ledger refuses what is already applied');
   // No caller carries a schedule event any more (addendum §1.1), so the condition has no way in for one.
   assert.equal(releaseJobRuns({ event_name: 'schedule', actor: 'github-actions[bot]', triggering_actor: 'github-actions[bot]' },
     { mode: 'migrate', migrations: MIGRATION }), false, 'schedule + migrate');
   assert.equal(releaseJobRuns({ event_name: 'schedule' }, { mode: 'migrate', migrations: MIGRATION }), false, 'schedule + migrate as the Owner');
-  assert.equal(releaseJobRuns({ event_name: 'push', ...BOT }, { mode: 'deploy' }), false, 'push + deploy');
+  for (const mode of ['deploy', 'release']) {
+    assert.equal(releaseJobRuns({ event_name: 'push', ...BOT }, { mode }), true, `push + ${mode}, first attempt`);
+    for (const run_attempt of ['2', '3', '']) {
+      assert.equal(releaseJobRuns({ event_name: 'push', run_attempt, ...BOT }, { mode }), false, `push + ${mode}, attempt ${run_attempt}`);
+    }
+    assert.equal(releaseJobRuns({ event_name: 'schedule', ...BOT }, { mode }), false, `schedule + ${mode}`);
+  }
   assert.equal(releaseJobRuns({ actor: 'someone-else', triggering_actor: 'someone-else' }, { mode: 'migrate', migrations: MIGRATION }), false,
     'a dispatch by anyone but the Owner');
-  // Every other mode stays out of a push or schedule call, whoever pushed: the Owner rule belongs to a dispatch only,
-  // so the Owner's own push to main does not open deploy or release through the call.
+  // Every other mode stays out of a push or schedule call, whoever pushed: the Owner rule belongs to a dispatch only.
   for (const event_name of ['push', 'schedule']) {
-    for (const mode of RELEASE_MODES.filter((m) => m !== 'migrate')) {
+    for (const mode of RELEASE_MODES.filter((m) => !['migrate', 'deploy', 'release'].includes(m))) {
       assert.equal(releaseJobRuns({ event_name, ...BOT }, { mode }), false, `${event_name} + ${mode}`);
       assert.equal(releaseJobRuns({ event_name, actor: OWNER_LOGIN, triggering_actor: OWNER_LOGIN }, { mode }), false, `${event_name} by the Owner + ${mode}`);
     }
   }
-  // The Owner's dispatch is unchanged; a re-run by someone else, another branch or another event is not admitted.
-  for (const mode of RELEASE_MODES) assert.equal(releaseJobRuns({}, { mode }), true, `Owner dispatch: ${mode}`);
+  // The Owner's dispatch is unchanged, re-runs included; a re-run by someone else, another branch or another event is not admitted.
+  for (const mode of RELEASE_MODES) {
+    assert.equal(releaseJobRuns({}, { mode }), true, `Owner dispatch: ${mode}`);
+    assert.equal(releaseJobRuns({ run_attempt: '2' }, { mode }), true, `Owner dispatch re-run: ${mode}`);
+  }
   assert.equal(releaseJobRuns({ triggering_actor: 'someone-else' }, { mode: 'deploy' }), false);
   assert.equal(releaseJobRuns({ event_name: 'push', ref: 'refs/heads/feature', ...BOT }, { mode: 'migrate' }), false);
+  assert.equal(releaseJobRuns({ event_name: 'push', ref: 'refs/heads/feature', ...BOT }, { mode: 'deploy' }), false);
   assert.equal(releaseJobRuns({ event_name: 'schedule', ref: 'refs/heads/feature' }, { mode: 'migrate' }), false);
   for (const event_name of ['pull_request', 'pull_request_target', 'workflow_run', 'workflow_dispatch', 'repository_dispatch']) {
-    assert.equal(releaseJobRuns({ event_name, ...BOT }, { mode: 'migrate', migrations: MIGRATION }), false, event_name);
+    for (const mode of ['migrate', 'deploy', 'release']) {
+      assert.equal(releaseJobRuns({ event_name, ...BOT }, { mode, migrations: MIGRATION }), false, `${event_name} + ${mode}`);
+    }
   }
 });
 
@@ -2632,39 +2913,59 @@ test('the release workflow is called only with mode, migrations and the fleet ru
     fleet_release_run: { type: 'string', default: '' },
   });
   // Environment secrets must still be passed by name; the called job declares the environment and receives their values.
+  // Task 57445713: the deploy token is optional, so the migrate call need not pass it; only the release call does.
   assert.deepEqual(call.secrets, {
     CLUED_PRODUCTION_BACKUP_KEY: { required: true },
     CLUED_ATTESTATION_DATABASE_URL_V2: { required: true },
     CLUED_MIGRATION_DATABASE_URL: { required: true },
+    CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2: { required: false },
   });
-  // The group is the release job's own, so a called run queues behind any release or migration in flight.
-  assert.equal(releaseGroupFor('migrate'), 'clued-cloud-production-release');
+  // A called migrate's shared group is the release job's own, so it queues behind any release or migration in flight.
+  assert.equal(calledMigrateGroups().release, 'clued-cloud-production-release');
 });
 
-test('a called migrate run is passed, by name, every secret its steps can read', async () => {
+test('each local call of the release workflow is passed, by name, every secret its steps can read', async () => {
   const release = parseWorkflow(productionWorkflow);
   const dir = new URL('../../../.github/workflows/', import.meta.url);
-  // The repository has exactly one local caller; a new one must name its credentials here first.
+  // The repository's local callers; a new one must name its credentials here first.
   const calls = [];
   for (const name of (await readdir(dir)).filter((n) => /\.ya?ml$/.test(n)).sort()) {
     const jobs = parseWorkflow(await readFile(new URL(name, dir), 'utf8')).jobs ?? {};
     for (const [id, job] of Object.entries(jobs)) if (typeof job.uses === 'string' && job.uses.startsWith('./')) calls.push(`${name}:${id}`);
   }
-  assert.deepEqual(calls, ['clued-migrate-on-main.yml:migrate']);
-  const call = parseWorkflow(await readFile(MIGRATE_ON_MAIN, 'utf8')).jobs.migrate;
+  // Task 57445713 (PLAN-57445713-3c-open §B3): the release job of clued-migrate-on-main.yml is the second call.
+  assert.deepEqual(calls, ['clued-migrate-on-main.yml:migrate', 'clued-migrate-on-main.yml:release']);
+  const caller = parseWorkflow(await readFile(MIGRATE_ON_MAIN, 'utf8')).jobs;
   // The success path, plus every step that still runs after an earlier step fails.
-  const read = new Set();
-  for (const failAt of [null, ...releaseSteps.map((step) => step.name)]) {
-    for (const step of simulateRelease({ ...call.with, migrations: MIGRATION }, failAt).steps) {
-      for (const [, secret] of step.text.matchAll(/secrets\.(\w+)/g)) read.add(secret);
+  const secretsRead = (modes, migrations) => {
+    const read = new Set();
+    for (const mode of modes) {
+      for (const failAt of [null, ...releaseSteps.map((step) => step.name)]) {
+        // Task 57445713: and the rollback job's steps, when the run hands the rollback on.
+        const run = simulateRelease({ mode, migrations }, failAt);
+        for (const step of [...run.steps, ...(run.rolledBack ? rollbackSteps : [])]) {
+          for (const [, secret] of step.text.matchAll(/secrets\.(\w+)/g)) read.add(secret);
+        }
+      }
     }
-  }
-  const needed = [...read].sort();
-  assert.deepEqual(needed, ['CLUED_ATTESTATION_DATABASE_URL_V2', 'CLUED_MIGRATION_DATABASE_URL', 'CLUED_PRODUCTION_BACKUP_KEY']);
-  assert.deepEqual(Object.keys(release.on.workflow_call.secrets).sort(), needed);
-  for (const name of needed) assert.deepEqual(release.on.workflow_call.secrets[name], { required: true }, name);
-  assert.deepEqual(Object.keys(call.secrets).sort(), needed);
-  for (const name of needed) assert.equal(call.secrets[name], '${{ secrets.' + name + ' }}', name);
+    return [...read].sort();
+  };
+  const passed = (call) => {
+    for (const [name, value] of Object.entries(call.secrets)) assert.equal(value, '${{ secrets.' + name + ' }}', name);
+    return Object.keys(call.secrets).sort();
+  };
+  const migrateNeeds = secretsRead([caller.migrate.with.mode], MIGRATION);
+  assert.deepEqual(migrateNeeds, ['CLUED_ATTESTATION_DATABASE_URL_V2', 'CLUED_MIGRATION_DATABASE_URL', 'CLUED_PRODUCTION_BACKUP_KEY']);
+  assert.deepEqual(passed(caller.migrate), migrateNeeds, 'the migrate call passes exactly what migrate reads, no deploy token');
+  for (const name of migrateNeeds) assert.deepEqual(release.on.workflow_call.secrets[name], { required: true }, name);
+  // The release call carries the plan's deploy or release verdict: it passes what either reads, the deploy token included.
+  const releaseNeeds = secretsRead(['deploy', 'release'], '');
+  assert.ok(releaseNeeds.includes('CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2'), releaseNeeds.join(', '));
+  const releasePassed = passed(caller.release);
+  for (const name of releaseNeeds) assert.ok(releasePassed.includes(name), `the release call passes ${name}`);
+  assert.deepEqual(releasePassed, [...migrateNeeds, 'CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2'].sort());
+  assert.deepEqual(Object.keys(release.on.workflow_call.secrets).sort(), releasePassed);
+  assert.deepEqual(release.on.workflow_call.secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2, { required: false });
 });
 
 test('clued-migrate-on-main runs on every main push, plans read-only and calls migrate only with a non-empty list', async () => {
@@ -2676,15 +2977,22 @@ test('clued-migrate-on-main runs on every main push, plans read-only and calls m
   assert.deepEqual(caller.on.push, { branches: ['main'] });
   assert.deepEqual(caller.permissions, {});
   assert.deepEqual(caller.concurrency, { group: 'clued-migrate-on-main', 'cancel-in-progress': false });
-  for (const mode of RELEASE_MODES) assert.notEqual(releaseGroupFor(mode), caller.concurrency.group, mode);
-  assert.deepEqual(Object.keys(caller.jobs).sort(), ['migrate', 'plan']);
+  for (const mode of RELEASE_MODES) {
+    for (const github of [{}, { event_name: 'push', ...BOT }]) {
+      const groups = concurrencyGroups({ mode, migrations: mode === 'migrate' ? MIGRATION : '' }, github);
+      for (const level of ['workflow', 'release']) assert.notEqual(groups[level], caller.concurrency.group, `${mode} ${level}`);
+    }
+  }
+  // Task 57445713 (PLAN-57445713-3c-open §B3): the automatic Worker release and its halt follow migrate in the same run.
+  assert.deepEqual(Object.keys(caller.jobs).sort(), ['halt', 'migrate', 'plan', 'release']);
 
   const planJob = caller.jobs.plan;
   assert.equal(planJob['runs-on'], 'ubuntu-24.04');
   assert.equal(planJob.environment, 'clued-release');
   assert.equal(expressionOf(planJob.if), "github.ref == 'refs/heads/main'");
   assert.deepEqual(planJob.permissions, { contents: 'read', actions: 'read' });
-  assert.deepEqual(planJob.outputs, { migrations: '${{ steps.plan.outputs.migrations }}' });
+  assert.deepEqual(planJob.outputs, { migrations: '${{ steps.plan.outputs.migrations }}',
+    release_mode: '${{ steps.release_plan.outputs.mode }}' });
   const planText = text.slice(text.indexOf('\n  plan:\n'), text.indexOf('\n  migrate:\n'));
   // Read-only: the attestation login in a read-only transaction, never the migration login.
   assert.deepEqual([...planText.matchAll(/secrets\.(\w+)/g)].map((m) => m[1]), ['CLUED_ATTESTATION_DATABASE_URL_V2']);
@@ -2692,6 +3000,11 @@ test('clued-migrate-on-main runs on every main push, plans read-only and calls m
   assert.match(planStep.run, /-c 'begin read only' -f supabase\/production-schema\/applied\.sql -c 'commit'/);
   assert.match(planStep.run, /node scripts\/migration-ledger\.mjs plan --history /);
   assert.match(planStep.run, /clued-migrate-halt/);
+
+  // The release plan reads no credential (production-release-auto.test.mjs runs it).
+  const releasePlan = planJob.steps.find((step) => step.id === 'release_plan');
+  assert.equal(releasePlan.run, 'node scripts/release-plan.mjs');
+  assert.equal(releasePlan.env, undefined);
 
   const migrate = caller.jobs.migrate;
   assert.equal(migrate.needs, 'plan');
@@ -2712,24 +3025,40 @@ test('clued-migrate-on-main runs on every main push, plans read-only and calls m
   const run = simulateRelease({ mode: 'migrate', migrations: MIGRATION });
   assert.equal(run.conclusion, 'success');
   assert.ok(run.ran.indexOf('Create and verify encrypted pre-migration backup') < run.ran.indexOf('Apply the named migrations'));
+
+  // The release call: the plan's verdict, admitted by the push branch on the first attempt only.
+  const release = caller.jobs.release;
+  assert.equal(release.uses, './.github/workflows/clued-cloud-production-release.yml');
+  assert.deepEqual(release.with, { mode: '${{ needs.plan.outputs.release_mode }}' });
+  assert.deepEqual(release.permissions, { contents: 'read', checks: 'read', 'pull-requests': 'read' });
+  for (const mode of ['deploy', 'release']) {
+    assert.equal(releaseJobRuns({ event_name: 'push', ...BOT }, { mode }), true, mode);
+    assert.equal(releaseJobRuns({ event_name: 'push', run_attempt: '2', ...BOT }, { mode }), false, `${mode} re-run`);
+    const released = simulateRelease({ mode });
+    assert.ok(released.ran.includes('Deploy Clued PDF extractor Worker'), mode);
+    assert.ok(!released.ran.includes('Apply the named migrations'), mode);
+  }
 });
 
 // A called workflow cannot hold more than its calling job grants: asking for more fails the run at start-up, and only
 // after the change is on main, where the caller runs. So a permission the release workflow gains must be granted here
 // in the same change (addendum §2.1 item 7).
-test('the migrate call grants at least every permission the release workflow and its jobs ask for', async () => {
+test('each call grants at least every permission the release workflow and its jobs ask for', async () => {
   const caller = parseWorkflow(await readFile(MIGRATE_ON_MAIN, 'utf8'));
   const release = parseWorkflow(productionWorkflow);
   const rank = { none: 0, read: 1, write: 2 };
-  const granted = caller.jobs.migrate.permissions;
+  // Task 57445713: the release call grants what the migrate call grants, read-only; no called job writes.
+  assert.deepEqual(caller.jobs.release.permissions, caller.jobs.migrate.permissions);
   const asked = [['workflow', release.permissions], ...Object.entries(release.jobs).map(([id, job]) => [`job ${id}`, job.permissions])]
     .filter(([, permissions]) => permissions !== undefined);
   assert.equal(asked[0][0], 'workflow', 'the release workflow states its permissions');
-  for (const [where, permissions] of asked) {
-    assert.equal(typeof permissions, 'object', `${where}: permissions by scope, not read-all or write-all`);
-    for (const [scope, level] of Object.entries(permissions)) {
-      assert.ok(Object.hasOwn(rank, level), `${where}: ${scope}: ${level}`);
-      assert.ok(rank[granted[scope] ?? 'none'] >= rank[level], `${where} asks ${scope}: ${level}; the call grants ${granted[scope] ?? 'none'}`);
+  for (const granted of [caller.jobs.migrate.permissions, caller.jobs.release.permissions]) {
+    for (const [where, permissions] of asked) {
+      assert.equal(typeof permissions, 'object', `${where}: permissions by scope, not read-all or write-all`);
+      for (const [scope, level] of Object.entries(permissions)) {
+        assert.ok(Object.hasOwn(rank, level), `${where}: ${scope}: ${level}`);
+        assert.ok(rank[granted[scope] ?? 'none'] >= rank[level], `${where} asks ${scope}: ${level}; the call grants ${granted[scope] ?? 'none'}`);
+      }
     }
   }
 });

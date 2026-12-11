@@ -10,8 +10,12 @@ export const PUBLISHER_SOURCE_PIN_FIX='node scripts/ci/clued-publisher-source-pi
 // previous sealed generation's node contract on a GitHub-hosted Windows machine, with no environment, no Secret and a read-only
 // token, and hands its evidence to the release job; the release job stays the one job with production credentials.
 export const PUBLISHER_REPLAY_JOB='previous-interfaces';
+// Task 57445713 (方案甲, PLAN-57445713-cancel-grace-20261211): and the rollback job. The release job only hands the rollback
+// over; this job, whose condition is true after a cancellation, so GitHub does not mark it cancelled nor force-kill it after
+// five minutes, rolls back with the deploy token in its rollback step alone.
+export const PUBLISHER_ROLLBACK_JOB='rollback';
 export const PUBLISHER_FILES=Object.freeze({
-  '.github/workflows/clued-cloud-production-release.yml':{purpose:'production_publisher',primary_ids:['release'],replay_id:PUBLISHER_REPLAY_JOB},
+  '.github/workflows/clued-cloud-production-release.yml':{purpose:'production_publisher',primary_ids:['release'],replay_id:PUBLISHER_REPLAY_JOB,rollback_id:PUBLISHER_ROLLBACK_JOB},
   '.github/workflows/clued-production-publisher-qualification.yml':{purpose:'production_publisher_qualification',primary_ids:['host-principal-probe','qualify']},
 });
 export const PUBLISHER_RUN_LABEL="${{ format('clued-publisher-{0}-{1}', github.run_id, github.run_attempt) }}";
@@ -23,16 +27,24 @@ export const PUBLISHER_PROBE_CONDITION=`needs.admission-gate.outputs.admitted ==
 export const PUBLISHER_QUALIFY_CONDITION=`needs.admission-gate.outputs.admitted == 'true' && (${PUBLISHER_OWNER_CONDITION} && (inputs.mode == 'success' || inputs.mode == 'failure' || inputs.mode == 'cancel'))`;
 const FLEET_REPLAY_KIND='fleet_replay_successor';
 // Task 7ed7aa16 (PLAN-migrate-on-merge-20261201 §1.3): the fleet release is also called by clued-migrate-on-main.yml.
-// The Owner rule belongs to a dispatch; a push call is admitted for migrate only (addendum §1.1: push is the caller's
-// one trigger). The call passes exactly these inputs and, by name, every migrate credential; push is never this workflow's own trigger.
-export const PUBLISHER_MIGRATE_ON_MAIN_CONDITION="github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) || (github.event_name == 'push' && inputs.mode == 'migrate'))";
+// The Owner rule belongs to a dispatch; a push call is admitted for migrate, and (task 57445713, PLAN-57445713-3c-open
+// §B3) for deploy or release on the caller run's first attempt only (addendum §1.1: push is the caller's one trigger).
+// The call passes exactly these inputs and, by name, every migrate credential; the deploy token is optional, passed by
+// the release call alone. Push is never this workflow's own trigger.
+export const PUBLISHER_MIGRATE_ON_MAIN_CONDITION="github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) || (github.event_name == 'push' && (inputs.mode == 'migrate' || ((inputs.mode == 'deploy' || inputs.mode == 'release') && github.run_attempt == '1'))))";
 const FLEET_CALL=Object.freeze({inputs:{mode:{type:'string',required:true},migrations:{type:'string',default:''},
   fleet_release_run:{type:'string',default:''}},secrets:{CLUED_PRODUCTION_BACKUP_KEY:{required:true},
-  CLUED_ATTESTATION_DATABASE_URL_V2:{required:true},CLUED_MIGRATION_DATABASE_URL:{required:true}}});
+  CLUED_ATTESTATION_DATABASE_URL_V2:{required:true},CLUED_MIGRATION_DATABASE_URL:{required:true},
+  CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2:{required:false}}});
 // The release job of the fleet source runs after the replay job whatever its result, never after a cancellation: its require
 // step decides (constraint 5). Exactly this text; always() or another spelling is not accepted.
 export const PUBLISHER_FLEET_RELEASE_CONDITION=`!cancelled() && ${PUBLISHER_MIGRATE_ON_MAIN_CONDITION}`;
 export const PUBLISHER_REPLAY_CONDITION="inputs.mode == 'preflight' && inputs.fleet_release_run != '' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner";
+export const PUBLISHER_ROLLBACK_CONDITION="always() && needs.release.outputs.rollback == 'needed'";
+const ROLLBACK_KEYS=Object.freeze(['needs','if','runs-on','timeout-minutes','environment','permissions','defaults','steps']);
+const ROLLBACK_OUTPUTS=Object.freeze({rollback:'${{ steps.hand_rollback.outputs.rollback }}',record:'${{ steps.hand_rollback.outputs.record }}'});
+const ROLLBACK_TOKEN='${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}';
+const ROLLBACK_CREDENTIAL=/\bsecrets\b|id-token|github\.token/i;
 const REPLAY_KEYS=Object.freeze(['if','runs-on','timeout-minutes','permissions','outputs','steps']);
 const REPLAY_RUNNER='windows-2025';
 const REPLAY_OUTPUTS=Object.freeze({evidence:'${{ steps.replay.outputs.evidence }}'});
@@ -73,7 +85,7 @@ export function compilePublisherSource(file,text,{parseYaml,accepted_roles,sourc
   const value=parseYaml(text),production=descriptor.purpose==='production_publisher';
   if(!plain(value)||!(fleet?keys(value.on,['workflow_dispatch','workflow_call'])&&same(value.on.workflow_call,FLEET_CALL):
     keys(value.on,['workflow_dispatch']))||!plain(value.jobs)||
-    !same(Object.keys(value.jobs).sort(),[...primary_ids,...legacy?[]:fleet?[descriptor.replay_id]:['admission-gate']].sort()))bad('dispatch-only concrete jobs');
+    !same(Object.keys(value.jobs).sort(),[...primary_ids,...legacy?[]:fleet?[descriptor.replay_id,descriptor.rollback_id]:['admission-gate']].sort()))bad('dispatch-only concrete jobs');
   const inputs=value.on.workflow_dispatch?.inputs;
   if(!legacy&&!fleet&&(!plain(inputs)||inputs.admission_run_id?.type!=='string'||inputs.admission_run_id?.required!==true))bad('exact dispatch admission input');
   if(!production&&(!same(inputs.mode?.options,['host-principal-probe','success','failure','cancel'])||
@@ -114,6 +126,7 @@ export function compilePublisherSource(file,text,{parseYaml,accepted_roles,sourc
     commands[id]=digests;
   }
   if(fleet)fleetReplayJob(value.jobs[descriptor.replay_id]);
+  if(fleet)fleetRollbackJob(value.jobs[descriptor.rollback_id],value.jobs[primary_ids[0]]);
   // Source hashes are raw UTF-8 Git bytes, including CRLF when present. No
   // normalized-content equivalence can authorize a different Git object.
   return {registration_status:'registered',purpose:descriptor.purpose,operation,source_kind,
@@ -136,6 +149,32 @@ function fleetReplayJob(job) {
     if(step.uses===undefined)continue;
     if(typeof step.uses!=='string'||!(PINNED_ACTION.test(step.uses)||LOCAL_ACTION.test(step.uses)))bad('exact fleet replay job');
     if(step.uses.includes('/checkout@')&&step.with?.['persist-credentials']!==false)bad('exact fleet replay job');
+  }
+}
+
+// Task 57445713 (方案甲): the rollback job runs after the release job only when it handed the rollback over, a cancellation
+// included (always()); on the hosted Ubuntu image, in the production environment, with a read-only token. Its keys are exactly
+// these eight (so no env, concurrency, strategy, container, services or uses). Exactly one step holds a credential, and it is
+// the deploy token as CLOUDFLARE_API_TOKEN; the release job's outputs are exactly the hand-over step's two. Every action is
+// pinned to a full commit or in this repository's .github/actions; checkout keeps no credentials.
+function fleetRollbackJob(job,release) {
+  if(!keys(job,ROLLBACK_KEYS)||job.needs!=='release'||condition(job.if)!==PUBLISHER_ROLLBACK_CONDITION||
+    job['runs-on']!=='ubuntu-24.04'||!Number.isInteger(job['timeout-minutes'])||job['timeout-minutes']<1||
+    job.environment!=='clued-release'||!same(job.permissions,{contents:'read'})||!plain(release)||
+    !same(release.outputs,ROLLBACK_OUTPUTS)||!Array.isArray(job.steps)||!job.steps.length)bad('exact fleet rollback job');
+  const {steps,...rest}=job;
+  if(ROLLBACK_CREDENTIAL.test(JSON.stringify(rest)))bad('exact fleet rollback job');
+  const holders=steps.filter(step=>ROLLBACK_CREDENTIAL.test(JSON.stringify(step)));
+  if(holders.length!==1)bad('exact fleet rollback job');
+  const {env,...holder}=holders[0];
+  if(!plain(env)||ROLLBACK_CREDENTIAL.test(JSON.stringify(holder))||env.CLOUDFLARE_API_TOKEN!==ROLLBACK_TOKEN||
+    Object.entries(env).some(([name,value])=>name!=='CLOUDFLARE_API_TOKEN'&&ROLLBACK_CREDENTIAL.test(String(value))))
+    bad('exact fleet rollback job');
+  for(const step of steps) {
+    if(!plain(step)||step.uses!==undefined&&step.run!==undefined)bad('exact fleet rollback job');
+    if(step.uses===undefined)continue;
+    if(typeof step.uses!=='string'||!(PINNED_ACTION.test(step.uses)||LOCAL_ACTION.test(step.uses)))bad('exact fleet rollback job');
+    if(step.uses.includes('/checkout@')&&step.with?.['persist-credentials']!==false)bad('exact fleet rollback job');
   }
 }
 

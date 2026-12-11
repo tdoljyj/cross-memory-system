@@ -45,7 +45,8 @@
   (New-FleetStaleReinstallApproval, in package-lifecycle.ps1; everything that differs is refused at once, before anything is written), then runs that copy
   of this file with -StaleReinstallApproval, the formal lane, whose checks are the ones that decide. -ZeroNodeConsent is the
   operator's consent to CI being unavailable when this is the only healthy node. Interrupted: the same command again.
-  A declined UAC prompt is UAC_DECLINED (nothing elevated ran); an elevated run that has not ended within its limit is
+  A declined UAC prompt is UAC_DECLINED (nothing elevated ran); in a normal window it waits for the owner to leave and come back, then
+  runs the same command again. An elevated run that has not ended within its limit is
   ELEVATED_RUN_STILL_RUNNING (nothing is killed). A stage's terminating exception is kept in its result with its message (L4) and its
   temporary copies are removed in every case. The last line printed is one JSON object: {status, step, code?, detail?, workDir}.
 #>
@@ -72,7 +73,7 @@ $PowerShellExe = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
 $TarExe = 'C:\Windows\System32\tar.exe'
 $Resident = 'tree/work/independent-ci-resident-v1'
 $PrereqContract = 'clued.independent-ci.fleet-node-prereq-manifest/1'
-$PrereqNames = @('node', 'python', 'git', 'ubuntu-rootfs', 'actions-runner', 'linux-node', 'wsl', 'gh', 'git-for-windows')
+$PrereqNames = @('node', 'python', 'git', 'ubuntu-rootfs', 'actions-runner', 'linux-node', 'wsl', 'gh', 'git-for-windows', 'pwsh')
 $AdminOnlySddl = 'O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
 $InstallProgressRoot = 'C:\ProgramData\CluedInstallProgress'
 $FleetDeliveryEntry = 'C:\ProgramData\CluedFleetDelivery\interactive.ps1'   # the delivery lane's installed entry (one source for its path)
@@ -129,7 +130,7 @@ function Get-AssetSetNames([string[]]$present, $sums, $firstSums, [string]$versi
   if ($null -ne $firstSums) { $known += @($firstSums.Keys) }
   , @(@($present) | Where-Object { $known -ccontains $_ })
 }
-# The prerequisite manifest: exactly the seven items, each pinned (sha256 and bytes), an https URL, a plain file name, a known kind;
+# The prerequisite manifest: exactly the items of $PrereqNames, each pinned (sha256 and bytes), an https URL, a plain file name, a known kind;
 # the WSL package with its exact version; the docker closure as .deb files, each pinned (the drill VM's set, installed by dpkg from
 # these files only: no apt resolution anywhere). Returns the codes; PREREQ_NOT_PINNED:<name> for what a coordinator has not pinned yet.
 #   M6: $needed are the items this run fetches (Get-NeededPrereqs): only those must be pinned; the .debs only when $debsNeeded (a first
@@ -244,6 +245,7 @@ function Get-StageFailure([string]$stage, $exception) {
   }
   if ($exception.Data.Contains('FleetDebugResumeCheck')) { $failure.detail = $exception.Data['FleetDebugResumeCheck'] }
   if ($exception.Data.Contains('FleetDebugResumeChecks')) { $failure.checks = $exception.Data['FleetDebugResumeChecks'] }
+  if ($exception.Data.Contains('FleetRefusalLines')) { $failure.codes = $exception.Data['FleetRefusalCodes']; $failure.refusals = $exception.Data['FleetRefusalLines'] }
   $failure
 }
 function Stop-StageWithCause([string]$code, [string]$cause) {
@@ -932,7 +934,9 @@ function Get-LauncherVerdict([bool]$firstInstall, $terminal) {
     return [ordered]@{ status = 'BOOTSTRAP_LAUNCHER_ENDED'; code = $(if ($code -is [string] -and $code.Length) { $code } else { $null }); companionSwitch = $ch; next = $null }
   }
   if ($firstInstall -and $ch -cne 'COMPANION_HEADLESS_QUALIFIED') {
-    return [ordered]@{ status = 'BOOTSTRAP_FIRST_INSTALL_COMPANION_SWITCH_NOT_DONE'; code = $(if ($ch) { $ch } else { $null }); companionSwitch = $ch
+    $r = Get-Key $chh 'result'; $e = [string](Get-Key $chh 'error')
+    $c = @(@($ch; $(if ($e -cmatch '^[A-Z][A-Z0-9_]+') { $Matches[0] }); [string](Get-Key $r 'failed'); (@(Get-Key (Get-Key $r 'preflight') 'refusals') -join ',')) | ? { $_ } | Select -Unique) -join ':'
+    return [ordered]@{ status = 'BOOTSTRAP_FIRST_INSTALL_COMPANION_SWITCH_NOT_DONE'; code = $(if ($c) { $c } else { $null }); companionSwitch = $ch
       next = 'installed and verified, but the distribution is still the operator''s: the companion switch (the installed rearm-resident.ps1 -CompanionAccount -WslVhdxDirectory <facts.companionWsl.vhdxDirectory>, elevated) has to pass; see companion-headless-report.json of this launch' }
   }
   [ordered]@{ status = 'BOOTSTRAP_DONE'; companionSwitch = $ch; next = $null }
@@ -1146,7 +1150,7 @@ function Invoke-Elevated([string]$step, [string[]]$named, [int]$limitSeconds, [s
       Stop-Bootstrap $step $code $null
     }
   }
-  try { $p = Start-Process -FilePath $PowerShellExe -ArgumentList $arguments -Verb RunAs -PassThru -WindowStyle Normal }
+  try { $p = Start-ShellRunAs $PowerShellExe $arguments }
   catch {
     if (Test-UacDeclined $_.Exception) {
       # Win32 1223 says ShellExecuteEx created no process: no elevated run happened. The marker lets the owner's return
@@ -1901,19 +1905,6 @@ function Get-BootstrapUpgradeRoute($run) {
   if ($upgradeStatus -ceq 'FLEET_NODE_UPGRADE_NEEDS_REINSTALL' -or (Get-Key $run.last 'code') -ceq 'NODE_HAS_NO_INSTALL_FIRST_INSTALL_PATH') { return 'Reinstall' }
   if ($run.exit -eq 0 -and $upgradeStatus -cin @('FLEET_NODE_ALREADY_AT_THIS_PACKAGE','FLEET_NODE_UPGRADE_IN_PROGRESS','FLEET_NODE_UPGRADE_REQUESTED')) { return 'Complete' }
   'Refused'
-}
-
-function Confirm-FleetStagePreview($preview, $context, [string]$receipt, [bool]$zeroNodeConsent, $delivery) {
-  Assert-FleetPreview $preview $context
-  if ($receipt -and $receipt -cne $preview.previewReceipt) { throw 'FLEET_MAINTENANCE_PREVIEW_REFUSED' }
-  if ($delivery -and ($context.nodeConnection.nodeId -cne $delivery.nodeId -or ($preview.healthyPeers -gt 0) -ne $delivery.hasPeer)) {
-    throw 'FLEET_REINSTALL_PREVIEW_CHANGED'
-  }
-  if ($preview.healthyPeers -eq 0 -and (-not $zeroNodeConsent -or $receipt -cne $preview.previewReceipt)) {
-    throw 'FLEET_MAINTENANCE_NEEDS_SOLE_NODE_CONSENT'
-  }
-  $context.previewReceipt = $preview.previewReceipt
-  $context.zeroNodeConsent = $zeroNodeConsent -and $receipt -ceq $preview.previewReceipt
 }
 
 function Get-FleetSealedInstallPins($fingerprint, [string]$assets, [string]$residentTree) {
@@ -3164,6 +3155,8 @@ function Invoke-Stage {
             $context.version -cne $delivery.targetFingerprint.version) { throw 'FLEET_REINSTALL_SUBJECT_CHANGED' }
         $context.reinstallOperation = $ReinstallOperation
       }
+      # d81efffe K1-K9: the node's facts before anything is removed, for the operator (never throws)
+      Add-ResultLine $out (Get-FleetElevatedFactsLine $context)
       $p1 = Join-Path $residentTree 'windows\first-install-host.ps1'
       $p1Args = @('-File', $p1, '-Tree', (Join-Path $stageDir 'tree'), '-PrereqDirectory', $PrereqDirectory,
         '-PrereqManifest', $protected.manifest, '-PrereqManifestSha256', $PrereqManifestSha256, '-KitSha256', $KitSha256, '-ToolchainNodeSha256', $ToolchainNodeSha256,
@@ -3457,7 +3450,7 @@ function Invoke-Stage {
         if (-not $resumingVerified -and -not $DebugBase) {
           Write-InstallProgress 'preview' 'start'
           $preview = Invoke-FleetMaintenance -Phase 'preview' -Context $context
-          if (-not $preview.ok) { throw $preview.code }
+          Assert-FleetGateOk $preview
           if ($recoveryRecord) { Confirm-FleetStagePreview $preview $context $context.previewReceipt $approval.zeroNodeConsent $null }
           else { Confirm-FleetStagePreview $preview $context $PreviewReceipt $ZeroNodeConsent.IsPresent $delivery }
           Write-InstallProgress 'preview' 'end'
@@ -3948,8 +3941,8 @@ function Invoke-Bootstrap([switch]$DebugRound) {
     Write-Host ('Preparing clean reinstall of ' + $context.version + ' on ' + $context.machine + '.')
   }
   if ($recovery) { $hostArgs += @('-RecoveryOperation', $recovery) }
-  $h = Invoke-Elevated 'install' $hostArgs ($HostLimitSeconds + $LauncherLimitSeconds + 5400) $switches
-  if ($h.declined) { Stop-Bootstrap 'host' 'UAC_DECLINED' 'nothing elevated ran; run the same command again to continue' }
+  $entryScript = Join-Path $x ($Resident.Replace('/', '\') + '\windows\fleet-reinstall-interactive.ps1')
+  $h = Invoke-HostElevation $entryScript $hostArgs ($HostLimitSeconds + $LauncherLimitSeconds + 5400) $switches
   $st = [string](Get-Key $h.last 'status')
   if ($delivery -and $st -cne 'FLEET_LIFECYCLE_COMPLETE') {
     $code = ([string](Get-Key $h.last 'code') -split ':', 2)[0]
@@ -3976,7 +3969,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
 
 $script:Work = $null; $script:Self = $null; $script:ReinstallClaimed = $false
 $script:ReinstallPreflight = $null; $script:ReinstallPreflightLock = $null; $script:ReinstallFinished = $false
-$script:InstallProgress = $null
+$script:InstallProgress = $null; $script:BootstrapBound = $null
 if ($MyInvocation.InvocationName -ne '.') {
   if ($DebugFrom) { Invoke-FleetDebugSession }
   elseif ($Stage -ceq 'debug-round') { Invoke-FleetDebugRoundProcess $PSCommandPath $From }
@@ -3985,6 +3978,7 @@ if ($MyInvocation.InvocationName -ne '.') {
   }
   elseif ($Stage) { Invoke-Stage }
   else {
+    $script:BootstrapBound = $PSBoundParameters   # the same command again (Invoke-HostElevation, entry B)
     try { Invoke-Bootstrap }
     catch {
       if (-not $script:ReinstallPreflight) { throw }

@@ -72,15 +72,17 @@ test('publisher compiler: dispatch-only, exact one-shot route, Owner/main gate a
 });
 
 // Migrate on main (Task 7ed7aa16, PLAN-migrate-on-merge-20261201 §1.4): the fleet release may also be called by
-// clued-migrate-on-main.yml; a push call is admitted for migrate only, a dispatch still needs the Owner.
-const MIGRATE_ON_MAIN_CONDITION="github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) || (github.event_name == 'push' && inputs.mode == 'migrate'))";
+// clued-migrate-on-main.yml; a push call is admitted for migrate, and (task 57445713, PLAN-57445713-3c-open §B3) for deploy
+// or release on the caller's first attempt only; a dispatch still needs the Owner.
+const MIGRATE_ON_MAIN_CONDITION="github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) || (github.event_name == 'push' && (inputs.mode == 'migrate' || ((inputs.mode == 'deploy' || inputs.mode == 'release') && github.run_attempt == '1'))))";
 const FLEET_RELEASE_CONDITION='!cancelled() && '+MIGRATE_ON_MAIN_CONDITION;
-test('publisher compiler: the fleet release is dispatched by the Owner or called for migrate on main, nothing else',()=>{
+test('publisher compiler: the fleet release is dispatched by the Owner or called on main for migrate, deploy or release, nothing else',()=>{
   const p=source('fleet_replay_successor'),original=p.workflow_definition;
   assert.deepEqual(Object.keys(original.on).sort(),['workflow_call','workflow_dispatch']);
   assert.deepEqual(original.on.workflow_call,{inputs:{mode:{type:'string',required:true},migrations:{type:'string',default:''},
     fleet_release_run:{type:'string',default:''}},secrets:{CLUED_PRODUCTION_BACKUP_KEY:{required:true},
-    CLUED_ATTESTATION_DATABASE_URL_V2:{required:true},CLUED_MIGRATION_DATABASE_URL:{required:true}}});
+    CLUED_ATTESTATION_DATABASE_URL_V2:{required:true},CLUED_MIGRATION_DATABASE_URL:{required:true},
+    CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2:{required:false}}});
   // Task 976a131c PR-2: the release job also runs after a skipped or failed replay job, never after a cancellation.
   assert.equal(String(original.jobs.release.if).replace(/\s+/g,' ').trim(),FLEET_RELEASE_CONDITION);
   const compile=v=>compilePublisherSource(file,p.source_yaml,{parseYaml:()=>v,source_kind:'fleet_replay_successor',
@@ -89,14 +91,24 @@ test('publisher compiler: the fleet release is dispatched by the Owner or called
   const without=(x,text)=>x.replace(text,'');
   for(const mutate of [v=>v.on.push={branches:['main']},v=>v.on.schedule=[{cron:'0 * * * *'}],v=>v.on.pull_request={},
     v=>delete v.on.workflow_dispatch,v=>v.on.workflow_call.inputs.expected_release_sha={type:'string',default:''},
-    v=>v.on.workflow_call.inputs.mode.default='migrate',v=>v.on.workflow_call.secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2={required:true},
+    v=>v.on.workflow_call.inputs.mode.default='migrate',
+    // The deploy token is optional, so the migrate call need not pass it: required, or not declared, is refused.
+    v=>v.on.workflow_call.secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2={required:true},
+    v=>delete v.on.workflow_call.secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2,
     v=>delete v.on.workflow_call.secrets.CLUED_MIGRATION_DATABASE_URL,
-    v=>v.jobs.release.if=without(FLEET_RELEASE_CONDITION," && inputs.mode == 'migrate'"),
+    v=>v.jobs.release.if=FLEET_RELEASE_CONDITION.replace("(github.event_name == 'push' && (inputs.mode == 'migrate' || ((inputs.mode == 'deploy' || inputs.mode == 'release') && github.run_attempt == '1')))","(github.event_name == 'push')"),
     v=>v.jobs.release.if=without(FLEET_RELEASE_CONDITION,"github.ref == 'refs/heads/main' && "),
     v=>v.jobs.release.if=FLEET_RELEASE_CONDITION.replace("github.event_name == 'push'","github.event_name == 'schedule'"),
     v=>v.jobs.release.if=without(FLEET_RELEASE_CONDITION,"github.event_name == 'workflow_dispatch' && "),
-    v=>v.jobs.release.if=FLEET_RELEASE_CONDITION.replace("inputs.mode == 'migrate'","inputs.mode != ''")]) {
+    v=>v.jobs.release.if=FLEET_RELEASE_CONDITION.replace("inputs.mode == 'migrate'","inputs.mode != ''"),
+    // Task 57445713: deploy and release only on the first attempt, only by push, and a dispatch only by the Owner.
+    v=>v.jobs.release.if=without(FLEET_RELEASE_CONDITION," && github.run_attempt == '1'"),
+    v=>v.jobs.release.if=FLEET_RELEASE_CONDITION.replace("(inputs.mode == 'migrate' || ((inputs.mode == 'deploy' || inputs.mode == 'release') && github.run_attempt == '1'))","inputs.mode != ''"),
+    v=>v.jobs.release.if=FLEET_RELEASE_CONDITION.replace("(inputs.mode == 'deploy' || inputs.mode == 'release')","inputs.mode != ''"),
+    v=>v.jobs.release.if=without(FLEET_RELEASE_CONDITION," && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner"),
+    v=>v.jobs.release.if=without(FLEET_RELEASE_CONDITION," && github.triggering_actor == github.repository_owner")]) {
     const v=structuredClone(original);mutate(v);
+    assert.notDeepEqual(v,original,'each mutation changes the source');
     assert.throws(()=>compile(v),/unregistered publisher Source/);
   }
 });
@@ -129,10 +141,11 @@ const compileFleet=v=>compilePublisherSource(file,fleetText(),{parseYaml:()=>v,s
 
 test('publisher compiler: the fleet release registers with its credential-free Windows replay job',()=>{
   const text=fleetText(),v=parseYaml(text);
-  assert.deepEqual(Object.keys(v.jobs).sort(),[REPLAY_JOB,'release']);
+  // Task 57445713 (方案甲): and the rollback job, which a cancellation does not mark, so GitHub does not force-kill it.
+  assert.deepEqual(Object.keys(v.jobs).sort(),[REPLAY_JOB,'release',ROLLBACK_JOB]);
   const compiled=compileFleet(structuredClone(v));
   assert.equal(compiled.source_kind,'fleet_replay_successor');
-  assert.deepEqual(Object.keys(compiled.role_digests).sort(),[REPLAY_JOB,'release']);
+  assert.deepEqual(Object.keys(compiled.role_digests).sort(),[REPLAY_JOB,'release',ROLLBACK_JOB]);
   // The registered fleet source is this file, byte for byte.
   const r=registry(),fleet=source('fleet_replay_successor');
   assert.equal(fleet.source_yaml,text);
@@ -195,7 +208,8 @@ test('publisher compiler: the fleet replay job cannot gain credentials, another 
     ['action on a short sha',v=>checkout(v).uses='actions/checkout@11bd719',replayJob],
     ['local action outside .github/actions',v=>step(v,s=>String(s.uses??'').startsWith('./')).uses='./scripts/action',replayJob],
     ['local action escaping .github/actions',v=>step(v,s=>String(s.uses??'').startsWith('./')).uses='./.github/actions/../workflows/x',replayJob],
-    ['a third job',v=>v.jobs.extra={'runs-on':'ubuntu-24.04',steps:[{run:'true'}]},jobs],
+    ['a fourth job',v=>v.jobs.extra={'runs-on':'ubuntu-24.04',steps:[{run:'true'}]},jobs],
+    ['no rollback job',v=>delete v.jobs[ROLLBACK_JOB],jobs],
     ['replay job renamed',v=>{v.jobs.replay=v.jobs[REPLAY_JOB];delete v.jobs[REPLAY_JOB];},jobs],
     ['release without needs',v=>delete v.jobs.release.needs,releaseJob],
     ['release needs as a list',v=>v.jobs.release.needs=[REPLAY_JOB],releaseJob],
@@ -234,4 +248,51 @@ test('publisher compiler: the release job requires the replay to have succeeded 
     const v=structuredClone(original);mutate(v);
     assert.throws(()=>compileFleet(v),reason,name);
   }
+});
+
+// Task 57445713 (方案甲): the rollback job runs after the release job whatever its result, a cancellation included, only when the
+// release job handed it the rollback. It holds the deploy token in its rollback step alone and has no other power.
+const ROLLBACK_JOB='rollback';
+const ROLLBACK_CONDITION="always() && needs.release.outputs.rollback == 'needed'";
+test('publisher compiler: the rollback job runs only on the hand-over and holds the deploy token in one step',()=>{
+  const original=parseYaml(fleetText());
+  const exact=/unregistered publisher Source: exact fleet rollback job/;
+  const rb=v=>v.jobs[ROLLBACK_JOB];
+  const tokenAt=v=>rb(v).steps.findIndex(s=>JSON.stringify(s).includes('secrets.'));
+  const checkout=v=>rb(v).steps.find(s=>String(s.uses??'').startsWith('actions/checkout@'));
+  assert.equal(String(rb(original).if).replace(/\s+/g,' ').trim(),ROLLBACK_CONDITION);
+  assert.equal(rb(original).steps.filter(s=>JSON.stringify(s).includes('secrets.')).length,1);
+  for (const [name,mutate] of [
+    ['without its condition',v=>delete rb(v).if],
+    ['with !cancelled()',v=>rb(v).if="!cancelled() && needs.release.outputs.rollback == 'needed'"],
+    ['without always()',v=>rb(v).if="needs.release.outputs.rollback == 'needed'"],
+    ['on any hand-over value',v=>rb(v).if="always() && needs.release.outputs.rollback != ''"],
+    ['needs another job',v=>rb(v).needs='previous-interfaces'],
+    ['needs as a list',v=>rb(v).needs=['release']],
+    ['another runner',v=>rb(v)['runs-on']='ubuntu-latest'],
+    ['a self-hosted runner',v=>rb(v)['runs-on']=['self-hosted','Linux']],
+    ['another environment',v=>rb(v).environment='other'],
+    ['no environment',v=>delete rb(v).environment],
+    ['contents write',v=>rb(v).permissions.contents='write'],
+    ['one more scope',v=>rb(v).permissions['id-token']='write'],
+    ['no permissions',v=>delete rb(v).permissions],
+    ['an expression timeout',v=>rb(v)['timeout-minutes']='${{ 66 }}'],
+    ['its own concurrency',v=>rb(v).concurrency='other'],
+    ['job-level env',v=>rb(v).env={X:'1'}],
+    ['a strategy',v=>rb(v).strategy={matrix:{a:[1,2]}}],
+    ['calls a workflow',v=>rb(v).uses='./.github/workflows/other.yml'],
+    ['a second step with the token',v=>rb(v).steps.splice(tokenAt(v),0,{name:'leak',run:'true',env:{T:'${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}'}})],
+    ['the token step reads another Secret',v=>rb(v).steps[tokenAt(v)].env.DB='${{ secrets.CLUED_MIGRATION_DATABASE_URL }}'],
+    ['another Secret instead of the token',v=>rb(v).steps[tokenAt(v)].env.CLOUDFLARE_API_TOKEN='${{ secrets.CLUED_MIGRATION_DATABASE_URL }}'],
+    ['a Secret by index',v=>rb(v).steps[tokenAt(v)].env.CLOUDFLARE_API_TOKEN="${{ secrets['CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2'] }}"],
+    ['the job token',v=>rb(v).steps[0].env={GH_TOKEN:'${{ github.token }}'}],
+    ['checkout keeps its credentials',v=>checkout(v).with['persist-credentials']=true],
+    ['action on a moving tag',v=>checkout(v).uses='actions/checkout@v4'],
+    ['the release job hands over from another step',v=>v.jobs.release.outputs.rollback='${{ steps.other.outputs.rollback }}'],
+    ['the release job hands over one more output',v=>v.jobs.release.outputs.extra='${{ steps.hand_rollback.outputs.extra }}'],
+  ]) {
+    const v=structuredClone(original);mutate(v);
+    assert.throws(()=>compileFleet(v),exact,name);
+  }
+  assert.equal(compileFleet(structuredClone(original)).source_kind,'fleet_replay_successor');
 });

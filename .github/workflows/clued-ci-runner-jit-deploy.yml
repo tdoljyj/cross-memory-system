@@ -1,0 +1,66 @@
+# Task cbe653ca (PLAN-cbe653ca-jit-runner-20261211 §2.1 and its DESK addendum, framework revision 29): deploys the
+# runner JIT issuer (scripts/ci/runner-jit) to its own Cloudflare account whenever it, or the slot table it embeds from
+# node-profiles.json, changes on main. Its own workflow: the production publisher workflow admits only dispatch and call
+# triggers and its two reviewed jobs (scripts/ci/clued-production-publisher-source.mjs).
+name: clued-ci-runner-jit-deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/ci/runner-jit/**'
+      - 'scripts/ci/self-hosted/node-profiles.json'
+
+permissions:
+  contents: read
+
+jobs:
+  runner-jit:
+    # A literal self-hosted route (the runner budget policy admits no new hosted execution). The deploy token lives in
+    # the clued-ci-jit environment under its own name, so no repository-level Cloudflare token can stand in for it;
+    # until the Owner adds it the job passes without deploying.
+    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]
+    # The steps' own timeouts (36) plus five minutes for the runner's set-up and post steps.
+    timeout-minutes: 41
+    concurrency:
+      group: clued-ci-runner-jit
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    environment: clued-ci-jit
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        timeout-minutes: 5
+        with:
+          node-version: 24.19.0
+      - name: Configure job temporary storage
+        timeout-minutes: 2
+        uses: ./.github/actions/ci-temporary-storage
+      - name: Check the deploy token
+        id: token
+        timeout-minutes: 1
+        env:
+          JIT_DEPLOY_TOKEN: ${{ secrets.CLUED_CI_JIT_CLOUDFLARE_TOKEN }}
+        run: |
+          if [ -n "$JIT_DEPLOY_TOKEN" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::clued-ci-jit has no CLUED_CI_JIT_CLOUDFLARE_TOKEN yet; the runner JIT issuer is not deployed"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install the pinned Wrangler
+        if: ${{ steps.token.outputs.ready == 'true' }}
+        timeout-minutes: 20
+        run: node scripts/ci/ci-deps.mjs install apps/clued-cloud
+      - name: Deploy the runner JIT issuer
+        if: ${{ steps.token.outputs.ready == 'true' }}
+        timeout-minutes: 5
+        working-directory: apps/clued-cloud
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CI_JIT_CLOUDFLARE_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CI_JIT_CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy --config ../../scripts/ci/runner-jit/wrangler.jsonc

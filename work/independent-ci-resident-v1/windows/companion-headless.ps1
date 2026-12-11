@@ -1553,11 +1553,9 @@ function Get-CompanionAccountFacts([string]$root, [string]$sid, [string]$registr
   try { (Invoke-CompanionRegistrar $root @('account-facts', $sid) $registrar) | ConvertFrom-Json } catch { $null }
 }
 function Get-CompanionDomainCredsDisabled { try { [int](Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -Name 'DisableDomainCreds' -ErrorAction Stop).DisableDomainCreds } catch { 0 } }
-# Read-only preflight of the account switch (pure over the facts): the account (local, enabled, not an administrator, not the caller,
-# SeBatchLogonRight held directly and not denied, hardened (review r1 m5), its profile is the node profile's), its own gh configuration,
-# the installed supervisor and launch file, no injection variable, the target's shape, and (review r1 m2) stored domain credentials
-# allowed and the lockout margin: all before anything irreversible.
-function Get-CompanionAccountPreflight([string]$root, $node, $facts, [string]$vhdxDir, [int]$disableDomainCreds, $lockout) {
+# d81efffe: the account's standing part of the preflight (no profile, gh, install or target item): one judgement, used here and, before
+# the reinstall's cleanup deletes anything, by package-lifecycle.ps1's checkCompanionSwitchStanding seam.
+function Get-CompanionAccountStandingRefusals($facts, [int]$disableDomainCreds, $lockout) {
   $refusals = @()
   if ($disableDomainCreds -ne 0) { $refusals += 'COMPANION_HEADLESS_DOMAIN_CREDS_DISABLED' }
   if (-not (Test-LockoutMargin $lockout)) { $refusals += 'COMPANION_LOCKOUT_MARGIN_INSUFFICIENT' }
@@ -1568,8 +1566,32 @@ function Get-CompanionAccountPreflight([string]$root, $node, $facts, [string]$vh
     if (@($facts.rights) -ccontains 'SeDenyBatchLogonRight') { $refusals += 'COMPANION_ACCOUNT_BATCH_LOGON_DENIED' }
     $hard = @($(if ($facts.PSObject.Properties.Name -ccontains 'hardening') { @($facts.hardening) } else { 'UNKNOWN' }) | Where-Object { $_ })
     if ($hard.Count) { $refusals += ('COMPANION_ACCOUNT_NOT_HARDENED:' + ($hard -join ',')) }
-    if (-not [string]::Equals([string]$facts.profileDirectory, [string]$node.ownerProfileDirectory, [StringComparison]::OrdinalIgnoreCase)) { $refusals += 'COMPANION_ACCOUNT_PROFILE_NOT_THE_NODE_PROFILE' }
   }
+  $refusals
+}
+# What the first install's prepare-companion-account (CompanionTaskRegistrar.cs PrepareAccountSteps) repairs on its own: the account is
+# created, joined to Users, given SeBatchLogonRight, SeDenyNetworkLogonRight and SeDenyRemoteInteractiveLogonRight, and hidden. Read
+# against the registrar's text by test/fleet-node-powershell.test.mjs. GROUPS_NOT_USERS_ONLY is not here: prepare only joins the
+# account to Users and never removes it from another group (the registrar records the code when any group besides Users remains),
+# so a node in Users and another group is refused before the cleanup deletes anything, like every other item prepare cannot fix.
+$CompanionPreflightRepairedByPrepare = @('COMPANION_ACCOUNT_MISSING', 'COMPANION_ACCOUNT_BATCH_LOGON_RIGHT_MISSING', 'NETWORK_LOGON_NOT_DENIED', 'RDP_LOGON_NOT_DENIED', 'NOT_HIDDEN')
+# The standing codes prepare does not repair: the NOT_HARDENED items are judged one by one, the rest dropped.
+function Select-CompanionStandingNotRepaired([string[]]$codes) {
+  foreach ($code in @($codes)) {
+    if ($code -cmatch '^COMPANION_ACCOUNT_NOT_HARDENED:(.*)\z') {
+      $left = @($Matches[1] -split ',' | Where-Object { $_ -and $CompanionPreflightRepairedByPrepare -cnotcontains $_ })
+      if ($left.Count) { 'COMPANION_ACCOUNT_NOT_HARDENED:' + ($left -join ',') }
+    } elseif ($code -and $CompanionPreflightRepairedByPrepare -cnotcontains $code) { $code }
+  }
+}
+# Read-only preflight of the account switch (pure over the facts): the account (local, enabled, not an administrator, not the caller,
+# SeBatchLogonRight held directly and not denied, hardened (review r1 m5), its profile is the node profile's), its own gh configuration,
+# the installed supervisor and launch file, no injection variable, the target's shape, and (review r1 m2) stored domain credentials
+# allowed and the lockout margin: all before anything irreversible.
+function Get-CompanionAccountPreflight([string]$root, $node, $facts, [string]$vhdxDir, [int]$disableDomainCreds, $lockout) {
+  $refusals = @(Get-CompanionAccountStandingRefusals $facts $disableDomainCreds $lockout)
+  if (-not ($null -eq $facts -or [string]$facts.code -cne 'ACCOUNT_FACTS' -or -not $facts.exists) -and
+      -not [string]::Equals([string]$facts.profileDirectory, [string]$node.ownerProfileDirectory, [StringComparison]::OrdinalIgnoreCase)) { $refusals += 'COMPANION_ACCOUNT_PROFILE_NOT_THE_NODE_PROFILE' }
   $gh = Get-CompanionGhDirs ([string]$node.ownerProfileDirectory)
   $ghReady = (Test-Path -LiteralPath (Join-Path $gh.gh 'hosts.yml') -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $gh.home '.gitconfig') -PathType Leaf)
   if (-not $ghReady) { $refusals += 'COMPANION_GH_CONFIG_MISSING' }

@@ -209,6 +209,15 @@ def evaluate_runners(
     return anomalies, observations
 
 
+def routed_to_slot(routed_name: str, slot: str) -> bool:
+    """A runner belongs to a slot by its whole name, or as "<slot>-j<digits>" (a one-job runner).
+
+    Same rule as compute_panel.slot_of; the two scripts are loaded standalone, so each keeps its own copy of this line.
+    """
+    head, sep, tail = routed_name.rpartition("-j")
+    return routed_name == slot or (bool(sep) and head == slot and tail.isdigit() and tail.isascii())
+
+
 def heartbeat_runner_name(job: dict[str, Any]) -> str | None:
     name = str(job.get("name") or "")
     if not name.startswith(HEARTBEAT_PREFIX):
@@ -236,7 +245,7 @@ def evaluate_runner_routes(
             continue
         by_runner[expected_name].append(job)
         routed_name = str(job.get("runner_name") or "")
-        if routed_name and routed_name != expected_name:
+        if routed_name and not routed_to_slot(routed_name, expected_name):
             anomalies.append(anomaly(
                 "RUNNER_ROUTE_DRIFT",
                 f"runner:{expected_name}:routed-to:{routed_name}",
@@ -257,7 +266,7 @@ def evaluate_runner_routes(
                 continue
             routed_name = str(job.get("runner_name") or "")
             if (
-                routed_name == name
+                routed_to_slot(routed_name, name)
                 and job.get("status") in {"in_progress", "completed"}
                 and job.get("conclusion") not in {"cancelled", "failure", "timed_out"}
             ):

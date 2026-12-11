@@ -251,8 +251,11 @@ test('Connect joins the existing main production release after its Grant and mai
   assert.match(job.if, /github\.triggering_actor == github\.repository_owner/);
   assert.equal(job.environment, 'clued-release');
   assert.equal(job.defaults.run['working-directory'], 'apps/clued-cloud');
-  // The group is the release job's own (a called workflow's top-level group is not known to hold for a call).
-  assert.equal(workflow.concurrency, undefined);
+  // Task 57445713 (PLAN-57445713-cancel-grace-20261211 甲 3): a dispatched or pushed release holds the workflow's group, so
+  // the rollback job after the release job is inside the lock too; a called migrate keeps the release job's own group (a
+  // called workflow's top-level group is not known to hold for a call). Neither cancels a release in progress.
+  assert.match(workflow.concurrency.group, /\|\| 'clued-cloud-production-release' \}\}$/);
+  assert.equal(workflow.concurrency['cancel-in-progress'], false);
   assert.equal(job.concurrency['cancel-in-progress'], false);
   const ordered = ['Verify and build Kooyumi Connect release source', 'Verify database prerequisites and record projection state',
     'Consume the Owner Grant for this commit', 'Deploy Clued PDF extractor Worker', 'Deploy Clued production Worker',

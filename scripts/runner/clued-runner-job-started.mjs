@@ -98,8 +98,10 @@
 // execution_current observation). Any other answer (401, 403, 404, 429, a
 // malformed body) is final at once. The hook reads Native admission once,
 // including pagination and per-request retries, then refuses if the check is
-// missing or incomplete. The resident lane can re-run the workflow when
-// admission succeeds. The check is judged at the time its pages were read.
+// missing or incomplete. Once the hosted admission succeeds, the hosted
+// train re-runs such a refused first attempt on its next tick
+// (hostedGateRerun, scripts/ci/clued-train-hosted.mjs; task f79929d9).
+// The check is judged at the time its pages were read.
 // While a re-run's heavy job waits for its admission-gate, a transient failure
 // counts as pending until the wait ends. All reads share the hook deadline
 // (twice the configured wait plus READ_ALLOWANCE_MS).

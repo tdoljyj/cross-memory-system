@@ -116,7 +116,8 @@ test('舰队清洁重装预检并保留原连接，安装使用原 Binding 和�
   assert.match(bootstrap.slice(install), /\$args = \$p1Args \+ @\('-PreservedConnectionFile', \$ctx\.preflightInput\.connectionFile, '-PreservedCarrierDirectory', \$carry, '-PreservedNodeExe', \$protected\.node\)\s+\$run = Invoke-FleetHostChild \$args \$out \$protected\.environment/);
   const cleanup = lifecycle.indexOf('function Invoke-FleetCleanup(');
   assert.ok(cleanup > lifecycle.indexOf('function Invoke-FleetCleanupPreflight('));
-  assert.match(lifecycle.slice(0, cleanup), /\$carry = Save-FleetConnectionCarriers \$context\s+if \(\$context\['checkConnection'\]\) \{\s+\$connection = & \$context\.checkConnection \$context \$carry/);
+  // d81efffe：预检把每项不符收齐一次报全——carrier 存不下记一条失败、不再查连接；存下了才用它查原连接。
+  assert.match(lifecycle.slice(0, cleanup), /try \{ \$carry = Save-FleetConnectionCarriers \$context; \$carried = \$true \} catch \{ \$failures\.Add\(\$_\) \}\s+if \(\$carried -and \$context\['checkConnection'\]\) \{\s+try \{\s+\$connection = & \$context\.checkConnection \$context \$carry/);
   assert.match(lifecycle.slice(cleanup), /\$facts = Invoke-FleetCleanupPreflight \$context\s+if \(\$context\['verifyRemovalSubject'\]\) \{ & \$context\.verifyRemovalSubject \$context \}\s+Stop-FleetWindowsWriters/);
 
   assert.match(host, /\$preserved = Read-PreservedConnection \$controller\.SID\.Value/);

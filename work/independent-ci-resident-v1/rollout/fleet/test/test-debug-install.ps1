@@ -2157,21 +2157,82 @@ if ($Incoming) {
   return
 }
 
-# A test process never reaches this host's production root: with ciRoot left at
-# its production default, the Resume door refuses under either test marker
+# 16bedf5a: the four roots of a test process are its own temp roots from the load on, whoever loads the lifecycle file
+# (a product function reloads it), and a root set back to a production one is refused before any read or write.
+# R0: without a marker the production values are unchanged; R1: under either marker every default root lies in the temp
+# directory, away from the production one; R2: under a marker, a root set to the production one is refused by the path
+# check itself (FLEET_PRODUCTION_ROOT_UNDER_TEST), before the read the stubs below turn into a failure. Only strings are
+# compared and the reads are stubs: nothing here touches a production directory. Every case that does not hold is named.
+& {
+  $rootNames = @('ciRoot', 'controlRoot', 'journalRoot', 'evidenceRoot')
+  $failures = [Collections.Generic.List[string]]::new()
+  $keptEnv = @($env:CLUED_UNDER_TEST, $env:NODE_TEST_CONTEXT)
+  $keptScript = @($script:FleetWriterWaitSeconds, $script:FleetHiveCopyReads, $script:FleetHiveUnloadable)
+  $lifecycle = Join-Path $PSScriptRoot '..\package-lifecycle.ps1'
+  try {
+    $env:CLUED_UNDER_TEST = $null; $env:NODE_TEST_CONTEXT = $null
+    . $lifecycle
+    $production = [ordered]@{}
+    foreach ($name in $rootNames) { $production[$name] = [string]$FleetResources[$name] }
+    if ($production.ciRoot -cne 'C:\ProgramData\CluedIndependentCI') { $failures.Add('R0 ciRoot=' + $production.ciRoot) }
+    $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
+    foreach ($marker in @('CLUED_UNDER_TEST', 'NODE_TEST_CONTEXT')) {
+      $env:CLUED_UNDER_TEST = $null; $env:NODE_TEST_CONTEXT = $null
+      Set-Item -Path ('env:' + $marker) -Value 'fixture'
+      . $lifecycle
+      foreach ($name in $rootNames) {
+        $root = [string]$FleetResources[$name]
+        $prod = $production[$name].TrimEnd('\')
+        if (-not $root -or $root.TrimEnd('\') -ieq $prod -or $root.StartsWith($prod + '\', [StringComparison]::OrdinalIgnoreCase) -or
+            -not ([IO.Path]::GetFullPath($root)).StartsWith($temp, [StringComparison]::OrdinalIgnoreCase)) {
+          $failures.Add('R1 ' + $marker + ' ' + $name + '=' + $root)
+        }
+      }
+      function Get-FleetPathItem([string]$path) { throw ('PRODUCTION_ROOT_READ ' + $path) }
+      function Get-FleetLongPathAttributes([string]$longPath) { throw ('PRODUCTION_ROOT_READ ' + $longPath) }
+      foreach ($name in $rootNames) { $FleetResources[$name] = $production[$name] }
+      $calls = [ordered]@{
+        AssertFleetJournalRoot = { Assert-FleetJournalRoot (Join-Path $production.journalRoot ('connection-' + ('a' * 32))) }
+        GetFleetResidentRootAceRules = { $null = Get-FleetResidentRootAceRules }
+        SaveFleetConnectionCarriers = { Save-FleetConnectionCarriers @{ operationId = ('a' * 32) } }
+        # A production root written with '/' (Windows resolves it to the same directory), and one written half and half.
+        SlashJournalRoot = {
+          $FleetResources.journalRoot = $production.journalRoot.Replace('\', '/')
+          try { Assert-FleetJournalRoot $FleetResources.journalRoot }
+          finally { $FleetResources.journalRoot = $production.journalRoot }
+        }
+        MixedCiRootChild = { Assert-FleetJournalRoot ($production.ciRoot + '/resident') }
+      }
+      foreach ($call in $calls.GetEnumerator()) {
+        $outcome = try { & $call.Value; 'NOT_REFUSED' } catch { $_.Exception.Message }
+        if ($outcome -cne 'FLEET_PRODUCTION_ROOT_UNDER_TEST') { $failures.Add('R2 ' + $marker + ' ' + $call.Key + ': ' + $outcome) }
+      }
+    }
+  } finally {
+    $env:CLUED_UNDER_TEST = $keptEnv[0]; $env:NODE_TEST_CONTEXT = $keptEnv[1]
+    $script:FleetWriterWaitSeconds = $keptScript[0]; $script:FleetHiveCopyReads = $keptScript[1]; $script:FleetHiveUnloadable = $keptScript[2]
+  }
+  Assert-Test ($failures.Count -eq 0) ('PRODUCTION_ROOT_ISOLATION: ' + ($failures -join ' | '))
+}
+
+# A test process never reaches this host's production root: with ciRoot set
+# to its production value, the Resume door refuses under either test marker
 # before it reads PAUSED.json, whatever pause the host holds (628cad1b).
 & {
   function Get-FleetConnectionCarrier([string]$path) { throw ('PRODUCTION_ROOT_READ ' + $path) }
   function Get-FleetPathItem([string]$path) { throw ('PRODUCTION_ROOT_READ ' + $path) }
   $keptEnv = @($env:CLUED_UNDER_TEST, $env:NODE_TEST_CONTEXT)
+  $keptRoot = $FleetResources.ciRoot
   try {
+    # The default is a temp root now (16bedf5a): the production value is set here, as a mistaken test would.
+    $FleetResources.ciRoot = $FleetProductionRoots.ciRoot
     foreach ($marker in @('CLUED_UNDER_TEST', 'NODE_TEST_CONTEXT')) {
       $env:CLUED_UNDER_TEST = $null; $env:NODE_TEST_CONTEXT = $null
       Set-Item -Path ('env:' + $marker) -Value 'fixture'
       $outcome = try { Resume-FleetInstallPause @{} ('0' * 64) $null; 'NOT_REFUSED' } catch { $_.Exception.Message }
       Assert-Test ($outcome -ceq 'FLEET_PRODUCTION_ROOT_UNDER_TEST') ('PRODUCTION_ROOT_GUARD ' + $marker + ': ' + $outcome)
     }
-  } finally { $env:CLUED_UNDER_TEST = $keptEnv[0]; $env:NODE_TEST_CONTEXT = $keptEnv[1] }
+  } finally { $env:CLUED_UNDER_TEST = $keptEnv[0]; $env:NODE_TEST_CONTEXT = $keptEnv[1]; $FleetResources.ciRoot = $keptRoot }
 }
 
 $inbox = Join-Path $Work 'inbox'
@@ -2218,13 +2279,21 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   function Assert-FleetLocalPath([string]$path) { throw "access denied: $path" }
   function Assert-FleetNoUpgradeInFlight {}
   function Get-FleetProductPaths { throw 'INCOMPLETE_INVENTORY_REACHED_CLEANUP' }
+  # d81efffe R4: the items that read nothing of the inventory are still judged; the inherited ACE and the carriers pass
+  # here because this fixture cannot carry them: its Assert-FleetLocalPath refuses every path and its context has no
+  # operationId, so they would add refusals this case does not inject (16bedf5a: the roots themselves are temp roots).
+  function Get-FleetResidentRootAceRules {}
+  function Save-FleetConnectionCarriers {}
   $debugContext = @{debugBaseSha256=('a' * 64)}
   try {
     $null = Invoke-FleetCleanupPreflight $debugContext
     throw 'INCOMPLETE_INVENTORY_ACCEPTED'
   } catch {
     $failure = Get-InstallStageVerdict (Get-StageFailure 'install' $_.Exception)
-    Assert-Test ($failure.code -ceq 'FLEET_LOCAL_INVENTORY_INCOMPLETE:SERVICES_DIRECTORY') ("INVENTORY_FAILURE_CODE: " + $failure.code)
+    # d81efffe R4: the incomplete inventory is one entry of the aggregated refusal; the service ownership item
+    # does not depend on the inventory and is still judged (the failing provider), each segment pinned exactly.
+    $expectedCodes = @('FLEET_LOCAL_INVENTORY_INCOMPLETE:SERVICES_DIRECTORY', 'FLEET_CLEANUP_PREFLIGHT_ITEM_FAILED')
+    Assert-Test ($failure.code -ceq ('FLEET_CLEANUP_PREFLIGHT_REFUSED:' + ($expectedCodes -join ';'))) ("INVENTORY_FAILURE_CODE: " + $failure.code)
     $diagnostics = $debugContext.debugInventoryFailures
     Assert-Test ($diagnostics[0].name -ceq 'SERVICES' -and
       $diagnostics[0].error.exceptionChain[0].message -ceq 'service provider unavailable' -and
@@ -2239,6 +2308,9 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
   function Assert-FleetLocalPath {}
   function Get-FleetPathItem {}
   function Get-FleetProductPaths { throw 'INCOMPLETE_INVENTORY_REACHED_CLEANUP' }
+  # d81efffe R4: the carriers are judged even with the inventory unknown; they pass here because the fixture context
+  # has no operationId (FLEET_OPERATION_ID_REFUSED), so the one injected cause stays alone and is thrown as it was.
+  function Save-FleetConnectionCarriers {}
   $companionSid = 'S-1-5-21-1-2-3-1002'
   function Get-LocalUser { @{ Name = $FleetResources.account; SID = @{ Value = $companionSid } } }
   function Get-FleetProfileDirectory([string]$sid) {
@@ -3105,10 +3177,19 @@ Assert-Test ($script:attempts -eq 2 -and $passed.status -ceq 'FLEET_DEBUG_INSTAL
     @{ complete = $true; residue = @(); unknown = @(); companionSid = $companionSid
       wsl = @(@{ kind = 'dedicated'; ownerSid = $companionSid; name = 'CluedFixture'; basePath = (Join-Path $Work 'fixture-dedicated') }) }
   }
+  # d81efffe R4: the unavailable hive joins the one refusal and the items that read nothing of the inventory are still
+  # judged: preflightCleanup (the read-only feature check) is reached and named next to it. The services and firewall
+  # rules would read this machine, and the carriers have no operationId in this context: they pass here, so the refusal
+  # holds only what this case injects.
+  function Get-FleetServices {}
+  function Get-FleetFirewallRules {}
+  function Get-FleetResidentRootAceRules {}
+  function Save-FleetConnectionCarriers {}
   $context = @{ preflightCleanup = { throw 'PREFLIGHT_CLEANUP_REACHED' } }
   $failure = $null
   try { $null = Invoke-FleetCleanupPreflight $context } catch { $failure = $_.Exception }
-  Assert-Test ($null -ne $failure -and [string]$failure.Data['StageFailureCode'] -ceq 'FLEET_LOCAL_INVENTORY_INCOMPLETE:FLEET_WSL_OWNER_HIVE_UNAVAILABLE') ('HIVE_COPY_PREFLIGHT_CAUSE: ' + $(if ($null -ne $failure) { $failure.Message } else { 'no-failure' }))
+  $expectedCodes = @('FLEET_LOCAL_INVENTORY_INCOMPLETE:FLEET_WSL_OWNER_HIVE_UNAVAILABLE', 'PREFLIGHT_CLEANUP_REACHED')
+  Assert-Test ($null -ne $failure -and [string]$failure.Data['StageFailureCode'] -ceq ('FLEET_CLEANUP_PREFLIGHT_REFUSED:' + ($expectedCodes -join ';'))) ('HIVE_COPY_PREFLIGHT_CAUSE: ' + $(if ($null -ne $failure) { $failure.Message } else { 'no-failure' }))
 }
 
 # d81efffe: the cleanup step's bare 'unknown' swallows nothing anymore: the inventory cause (or, for an exception,
