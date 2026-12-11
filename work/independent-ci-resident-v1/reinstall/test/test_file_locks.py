@@ -321,6 +321,51 @@ class FileLocks(unittest.TestCase):
         self.assertEqual([(p['pid'], p['expected'], p['identityPrecisionTicks']) for p in report['lockers']],
                          [(39060, True, 10)])
 
+    def run_isolated_stage_probe(self, stage_files):
+        """The launcher's shape: file-locks.ps1 (and whatever else Read-VerifiedResidentLocks stages) copied into an
+        isolated directory with no rollout sibling, dot-sourced from there so $PSScriptRoot is that directory; the
+        production body then runs with the receipt pin, exactly as the elevated child does."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'bin').mkdir()
+            image = b'fixture supervisor'
+            (root / 'bin/CluedCompanionSupervisor.exe').write_bytes(image)
+            (root / 'install').mkdir()
+            receipt = {'companionSupervisorSha256': hashlib.sha256(image).hexdigest()}
+            (root / 'install/install-receipt.json').write_text(json.dumps(receipt), encoding='ascii')
+            # pid 900: its image is elsewhere but its command line mentions the product's root (information, never blocks).
+            scenario = desk_2104(str(root), extra=[(900, 1, '21:04:31.000', 'C:\\elsewhere\\editor.exe', SYSTEM)])
+            (root / 'scenario.json').write_text(json.dumps(scenario), encoding='ascii')
+            stage = root / 'stage'
+            stage.mkdir()
+            for name, source in stage_files:
+                (stage / name).write_bytes((ROOT / source).read_bytes())
+            script = root / 'window.ps1'
+            script.write_text(WINDOW_PROBE, encoding='ascii')
+            return subprocess.run([str(PS), '-NoProfile', '-NonInteractive', '-File', str(script),
+                                   str(stage / 'file-locks.ps1'), str(root), str(root / 'scenario.json')],
+                                  capture_output=True, text=True, encoding='utf-8', errors='replace')
+
+    def test_probe_clearance_from_isolated_stage_copy(self):
+        """Task 11c4f590: the launcher stages file-locks.ps1 AND package-lifecycle.ps1 into $Stage, so the probe run from
+        the isolated copy finds Get-FleetProcessClearance beside itself and the clearance verdict comes out."""
+        result = self.run_isolated_stage_probe([('file-locks.ps1', 'tools/file-locks.ps1'),
+                                                ('package-lifecycle.ps1', os.path.join('..', 'rollout', 'fleet', 'package-lifecycle.ps1'))])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        by_pid = {int(row['pid']): row for row in report['clearance']}
+        self.assertIn(900, by_pid)
+        self.assertEqual(by_pid[900]['reason'], 'command-line')
+        self.assertEqual(by_pid[900]['blocks'], False)
+        self.assertIn(50952, by_pid)
+
+    def test_probe_clearance_requires_staged_lifecycle_copy(self):
+        """The fail-closed contract: file-locks.ps1 alone in the isolated directory refuses (nonzero, the named code);
+        the launcher must stage package-lifecycle.ps1 beside it."""
+        result = self.run_isolated_stage_probe([('file-locks.ps1', 'tools/file-locks.ps1')])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('FLEET_PROCESS_CLEARANCE_SOURCE_MISSING', result.stderr)
+
     def test_native_facts_from_one_handle_bind_rm_identity(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
