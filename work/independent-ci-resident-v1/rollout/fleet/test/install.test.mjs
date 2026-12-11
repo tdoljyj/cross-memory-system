@@ -15,7 +15,7 @@ import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import test, { after } from 'node:test';
-import { FLEET_REF_KEYS, FORMAL_ROLES, LINUX_SCRIPTS, OWN_MODULES, PLAN_CONTRACT, installedSecretsOf, main, prepareInstall, sourceHashOf, readNode, reasonsOf, recordInputsFor,
+import { FLEET_REF_KEYS, FORMAL_ROLES, LINUX_SCRIPTS, OWN_MODULES, PLAN_CONTRACT, installedSecretsOf, main, prepareInstall, sourceHashOf, judgeNode, readNode, readNodeFacts, reasonsOf, recordInputsFor,
   rolesDerivedReinstall, upgraderConfigFor, validateAcceptance } from '../install.mjs';
 import { rolesDerived } from '../ports.mjs';
 import { readTar, writeTar } from '../tar.mjs';
@@ -642,6 +642,28 @@ test('guard: a node installed before the kit field existed (its record\'s accept
   assert.equal(node.profile.nodeName, w.a.profile.nodeName);
   const r = await prepare(w, w.a, path.join(w.a.dir, 'install-guard'), { python: pythonTools().fn });
   assert.equal(r.status, 'FLEET_NODE_INSTALL_PREPARED');
+});
+
+// 25282558 (PLAN-ringwalk section 6): a node with several faults is told every one in one answer. judgeNode is a pure function of
+// readNodeFacts' bytes; readNode still throws the first need's own error, carrying all of them.
+test('readNode: several needs at once are judged together; judgeNode returns every one, readNode throws the first carrying all', async t => {
+  const w = await getWorld();
+  const root = path.join(await tempDir(t, 'fleetneeds'), 'root');
+  await fs.cp(w.a.root, root, { recursive: true });
+  await fs.appendFile(path.join(root, 'config', 'policy.json'), '\n');
+  await fs.appendFile(path.join(root, 'runtime', 'node.exe'), Buffer.from([0]));
+  const facts = await readNodeFacts({ root });
+  const later = Date.parse(JSON.parse(facts.factsBytes.toString('utf8')).observedAt) + 2 * 3_600_000;   // the facts' own clock, two hours on
+  const { needs, node } = judgeNode(facts, { now: later });
+  assert.equal(node, null);
+  assert.deepEqual(needs.map(n => n.code), ['NODE_POLICY_NOT_THE_INSTALLED_ONE', 'NODE_RUNTIME_NOT_THE_RECORDS', 'LINUX_VERSION_FACTS_NOT_FRESH']);
+  assert.deepEqual(judgeNode(facts, { now: later }).needs.map(n => n.code), needs.map(n => n.code), 'the same facts, the same answer: nothing is read again');
+  await assert.rejects(readNode({ root, now: later }), e => e.code === 'NODE_POLICY_NOT_THE_INSTALLED_ONE' && e.needs.length === 3);
+  // a missing input is a need of its own, in its place; the checks that do not depend on it still answer
+  await fs.rm(path.join(root, 'upgrade', 'current.json'));
+  const gone = judgeNode(await readNodeFacts({ root }), { now: later }).needs.map(n => n.code);
+  assert.deepEqual(gone, ['ENOENT', 'NODE_RUNTIME_NOT_THE_RECORDS', 'LINUX_VERSION_FACTS_NOT_FRESH']);
+  await assert.rejects(readNode({ root, now: later }), { code: 'ENOENT' });
 });
 
 test('the target version\'s acceptance without firstInstallKitSha256 is refused by prepare and by upgrade before anything is written; only the draft source-hash reads may lack it',
