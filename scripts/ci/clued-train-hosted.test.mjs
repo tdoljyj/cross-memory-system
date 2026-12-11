@@ -1,6 +1,8 @@
 // 任务 889bc340（PLAN-cebb0699 方案 B）：hostedBeat 每一步之后把 {step, action, reason, batch, members} 追加写进 GITHUB_STEP_SUMMARY，
 // “拍成功但没组批”（#1620 空等 15 分钟）能从摘要直接读到原因。写失败只跳过，不改拍的结论；没设 GITHUB_STEP_SUMMARY 不写。
 // 修前：hostedBeat 不写摘要，第一条用例红；护栏两条修前修后都绿。
+// 补缺口（#1652 合入后首拍 48724145928：check-run 的 output 为空，步骤摘要只有网页能看，经 API 读不到）：拍末经 log 输出恰好一条
+// ::notice title=列车拍每步结论::，各步同一行 JSON 以 %0A 连接（工作流命令转义），check-run annotations 能读到。修前这两条红。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -12,7 +14,7 @@ import { REPO, REPOSITORY_ID, SOURCE, EXECUTOR, NOW, MEMBERS, boardingRun, world
   from '../../work/actions-hosted-migration/independent-ci-v1/test/train-world.mjs';
 
 // 有候选（队里一个成员）但上车门没过（gitleaks 红）：本拍不组批，停在 NO_FRONT。
-async function waitingBeat(env) {
+async function waitingBeat(env, log = () => {}) {
   const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
   w.boarding.get(MEMBERS[0].headSha).runs = [boardingRun({ gitleaks: 'failure' })];
   const rpc = async (name, input) => {
@@ -21,7 +23,7 @@ async function waitingBeat(env) {
   };
   const transport = await openHostedTransport({ rpc, repository: REPO, repositoryId: REPOSITORY_ID, sourceManifestSha256: SOURCE });
   return hostedEntry.hostedBeat({ transport, github: w.github, landing: w.landing, job: trainJob(SOURCE), layerOfPaths: () => 'code',
-    clock, executorAppId: EXECUTOR, actions: w.flakyActions, rpc, repository: REPO, log: () => {}, env });
+    clock, executorAppId: EXECUTOR, actions: w.flakyActions, rpc, repository: REPO, log, env });
 }
 const tmp = () => fs.mkdtempSync(path.join(process.env.TEMP ?? os.tmpdir(), 'beat-summary-'));
 
@@ -49,4 +51,30 @@ test('没设 GITHUB_STEP_SUMMARY：不写任何文件', async t => {
   const dir = tmp();
   await waitingBeat({});
   assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+test('一拍 waiting：拍末经 log 输出恰好一条每步结论 notice，含该步 reason，与摘要同一行 JSON', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const file = path.join(tmp(), 'summary.md');
+  const lines = [];
+  const result = await waitingBeat({ GITHUB_STEP_SUMMARY: file }, line => lines.push(String(line)));
+  const prefix = '::notice title=列车拍每步结论::';
+  const notices = lines.filter(line => line.startsWith(prefix));
+  assert.equal(notices.length, 1, lines.join('\n'));
+  assert.equal(lines.filter(line => line.startsWith('::notice')).length, 1, '只有一条 notice');
+  const message = notices[0].slice(prefix.length);
+  for (const step of result.steps) {
+    assert.ok(message.includes(`"reason":${JSON.stringify(step.reason)}`), message);
+    assert.ok(message.includes(`"stage10":${JSON.stringify(step.stage10)}`), message);
+  }
+  const summary = fs.readFileSync(file, 'utf8').trim().split('\n').map(line => line.replace(/^- /, ''));
+  assert.deepEqual(message.split('%0A').map(part => part.replaceAll('%25', '%')), summary, '与摘要同一行 JSON，一步一段');
+});
+
+test('notice 消息按工作流命令规则转义：% -> %25，回车 -> %0D，换行 -> %0A；没有步骤不输出', () => {
+  assert.equal(typeof hostedEntry.beatNotice, 'function');
+  assert.equal(hostedEntry.beatNotice([]), null);
+  const line = hostedEntry.beatNotice(['{"step":1,"reason":"100% 等"}', 'a\r\nb%0Ac']);
+  assert.equal(line, '::notice title=列车拍每步结论::{"step":1,"reason":"100%25 等"}%0Aa%0D%0Ab%250Ac');
+  assert.ok(!line.includes('\n') && !line.includes('\r'), '一条命令就是一行');
 });
