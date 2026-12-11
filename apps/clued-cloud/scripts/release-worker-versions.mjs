@@ -15,10 +15,17 @@
 //   only that reading decides "restored". The database is forward-only and is
 //   never touched here. The run still fails: a rollback restores service, it
 //   does not make the release a success.
+// recover (Task 6794b63f): a release cut off after its first deploy (runner lost, force-cancelled) runs neither its
+//   rollback step nor its rollback job. Its record left the runner as the artifact clued-cloud-worker-versions before
+//   the grant. recover takes the newest such record of a main release run of this repository, judges that run from the
+//   Actions API alone (needsRecovery), and when it is unsettled and production no longer serves the record, rolls back
+//   to it as rollback does. It runs first in every deploy or release and in clued-cloud-release-recover.yml.
+// decide: whether a completed release run (SOURCE_RUN_ID, SOURCE_RUN_ATTEMPT) needs recovering: needed=true|false.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inflateRawSync } from 'node:zlib';
 import * as live from './currentness-live-build.mjs';
 import { PUBLIC_ORIGIN } from '../../kooyumi-connect/verify-production.mjs';
 
@@ -36,6 +43,19 @@ export const WORKERS = Object.freeze([
  */
 export const WRANGLER_CONFIGS = Object.freeze(['apps/clued-cloud/wrangler.pdf-extractor.jsonc',
   'apps/clued-cloud/wrangler.production.jsonc', 'apps/kooyumi-connect/wrangler.production.jsonc']);
+/** Step names of clued-cloud-production-release.yml's release and rollback jobs; release-halt.mjs re-exports them. */
+export const FIRST_DEPLOY_STEP = 'Deploy Clued PDF extractor Worker';
+export const HANDOFF_STEP = 'Hand the Worker rollback to the rollback job';
+export const ROLLBACK_STEP = 'Roll back the Workers after a failed deploy or verification';
+export const G6_STEP = 'Verify exact live commit and currentness transport';
+export const RECOVER_STEP = 'Recover production from an unfinished earlier release';
+/** The artifact the release job uploads its record as, before the grant (Task 6794b63f). */
+export const RECORD_ARTIFACT = 'clued-cloud-worker-versions';
+/** The two entries a release runs under: dispatched directly, or called by clued-migrate-on-main on a main push. */
+export const RELEASE_ENTRIES = Object.freeze({
+  '.github/workflows/clued-cloud-production-release.yml': 'workflow_dispatch',
+  '.github/workflows/clued-migrate-on-main.yml': 'push',
+});
 const CONNECT_SMOKE_URL = `${PUBLIC_ORIGIN}/connect/api/smoke`;
 const VERSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SHA = /^[0-9a-f]{40}$/;
@@ -196,23 +216,28 @@ export async function recordVersions({ wrangler = npxWrangler, wait = pause, env
     }
   }
   return { contract: CONTRACT, mode, source_commit: env.GITHUB_SHA ?? null, recorded_at: new Date().toISOString(),
-    workers, edge, config_identical };
+    run_id: env.GITHUB_RUN_ID ?? null, run_attempt: env.GITHUB_RUN_ATTEMPT ?? null, workers, edge, config_identical };
+}
+
+/** Whether a value is a record rollbackVersions can restore. */
+function validRecord(recorded) {
+  return recorded?.contract === CONTRACT && Array.isArray(recorded.workers) &&
+    recorded.workers.map((w) => w?.name).join() === WORKERS.map((w) => w.name).join() &&
+    !recorded.workers.some((w) => !VERSION_ID.test(w.version_id ?? '')) &&
+    !!recorded.edge && typeof recorded.edge === 'object' &&
+    // "restored" compares both public edges; a record without both cannot say it.
+    !EDGE_NAMES.some((name) => !recorded.edge[name] || typeof recorded.edge[name] !== 'object');
 }
 
 const edgeMatches = (recorded, served) => SHA.test(recorded?.source_commit ?? '') &&
   served?.source_commit === recorded.source_commit && (recorded.revision === undefined || served?.revision === recorded.revision);
 
 export async function rollbackVersions({ recorded, wrangler = npxWrangler, wait = pause, env = process.env,
-  readEdges = readEdgeCommits, windowMs, sleep = pause, onProgress = () => {} }) {
-  if (recorded?.contract !== CONTRACT || !Array.isArray(recorded.workers) ||
-      recorded.workers.map((w) => w?.name).join() !== WORKERS.map((w) => w.name).join() ||
-      recorded.workers.some((w) => !VERSION_ID.test(w.version_id ?? '')) ||
-      !recorded.edge || typeof recorded.edge !== 'object' ||
-      // "restored" compares both public edges; a record without both cannot say it.
-      EDGE_NAMES.some((name) => !recorded.edge[name] || typeof recorded.edge[name] !== 'object')) {
+  readEdges = readEdgeCommits, windowMs, sleep = pause, onProgress = () => {}, message: given }) {
+  if (!validRecord(recorded)) {
     throw Object.assign(new Error('recorded Worker versions are not a valid record of this release'), { invalidRecord: true });
   }
-  const message = `Automatic rollback: release ${env.GITHUB_SHA ?? '?'} failed (run ${env.GITHUB_RUN_ID ?? '?'})`;
+  const message = given ?? `Automatic rollback: release ${env.GITHUB_SHA ?? '?'} failed (run ${env.GITHUB_RUN_ID ?? '?'})`;
   const base = { contract: 'clued.production-worker-rollback.v1', source_commit: env.GITHUB_SHA ?? null };
   const workers = [];
   for (const { name, version_id } of [...recorded.workers].reverse()) {
@@ -264,6 +289,166 @@ export async function rollbackVersions({ recorded, wrangler = npxWrangler, wait 
     final_reading: { versions, edge }, mismatches };
 }
 
+// ---- recover and decide (Task 6794b63f) ----------------------------------------------------------------------------
+
+const TOUCHED = new Set(['success', 'failure', 'cancelled']);
+const isReleaseJob = (name) => name === 'release' || name === 'release / release';
+const isRollbackJob = (name) => name === 'rollback' || name === 'release / rollback';
+
+/**
+ * Whether a release run's jobs (one attempt, from the Actions API) leave production unsettled: the first deploy was
+ * reached (or the opening recovery did not succeed) and neither the release job succeeded, nor G6 reached its verdict,
+ * nor the rollback job's rollback step succeeded. A step a kill interrupted keeps a null conclusion, like every step
+ * after it: the first null step is taken as reached. "migrate / release" is a migration and never a release.
+ */
+export function needsRecovery(jobs) {
+  const release = (jobs ?? []).find((job) => isReleaseJob(job?.name));
+  if (!release || release.conclusion === 'skipped') return false;
+  const steps = [...(release.steps ?? [])];
+  if (steps.every((step) => Number.isInteger(step?.number))) steps.sort((a, b) => a.number - b.number);
+  // The step a cut-off left without a conclusion is the first step that neither succeeded nor was skipped; a step
+  // after one that was cancelled or failed never started, whatever conclusion (none) the API gives it.
+  const cut = steps.find((step) => step?.conclusion !== 'success' && step?.conclusion !== 'skipped');
+  const firstNull = cut?.conclusion == null ? cut : undefined;
+  const reached = (name) => {
+    const step = steps.find((entry) => entry?.name === name);
+    return !!step && (TOUCHED.has(step.conclusion) || (step.conclusion == null && step === firstNull));
+  };
+  const conclusion = (name) => steps.find((entry) => entry?.name === name)?.conclusion ?? null;
+  const attempted = reached(FIRST_DEPLOY_STEP) || (reached(RECOVER_STEP) && conclusion(RECOVER_STEP) !== 'success') ||
+    (!steps.length && (release.conclusion === 'failure' || release.conclusion === 'cancelled'));
+  const rolledBack = (jobs ?? []).some((job) => isRollbackJob(job?.name) &&
+    job.steps?.some((step) => step?.name === ROLLBACK_STEP && step.conclusion === 'success'));
+  const settled = release.conclusion === 'success' || conclusion(G6_STEP) === 'success' || conclusion(G6_STEP) === 'failure' ||
+    rolledBack;
+  return attempted && !settled;
+}
+
+function actionsApi(env, fetchImpl) {
+  if (!env.GITHUB_REPOSITORY || !env.GH_TOKEN) throw new Error('GITHUB_REPOSITORY and GH_TOKEN are needed to read the Actions API');
+  const base = `${env.GITHUB_API_URL || 'https://api.github.com'}/repos/${env.GITHUB_REPOSITORY}`;
+  const headers = { accept: 'application/vnd.github+json', authorization: `Bearer ${env.GH_TOKEN}`, 'x-github-api-version': '2022-11-28' };
+  const json = async (at) => {
+    const response = await fetchImpl(`${base}${at}`, { method: 'GET', headers });
+    if (!response.ok) throw new Error(`GET ${at}: HTTP ${response.status}`);
+    return response.json();
+  };
+  // The artifact zip answers with a redirect to short-lived storage; the token stays with GitHub.
+  const download = async (at) => {
+    const response = await fetchImpl(`${base}${at}`, { method: 'GET', headers, redirect: 'manual' });
+    let body = response;
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers?.get?.('location');
+      if (!location) throw new Error(`GET ${at}: HTTP ${response.status} without a location`);
+      body = await fetchImpl(location, { method: 'GET' });
+    }
+    if (!body.ok) throw new Error(`GET ${at}: HTTP ${body.status}`);
+    return Buffer.from(await body.arrayBuffer());
+  };
+  return { json, download };
+}
+
+/** The one file of a zip archive, by name; sizes from the central directory (the local header may defer them). */
+export function unzipEntry(zip, name) {
+  let end = -1;
+  for (let at = zip.length - 22; at >= Math.max(0, zip.length - 22 - 0xffff); at -= 1) {
+    if (zip.readUInt32LE(at) === 0x06054b50) { end = at; break; }
+  }
+  if (end < 0) throw new Error('the artifact is not a zip archive');
+  const count = zip.readUInt16LE(end + 10);
+  let at = zip.readUInt32LE(end + 16);
+  for (let index = 0; index < count; index += 1) {
+    if (zip.readUInt32LE(at) !== 0x02014b50) throw new Error('the artifact zip has a broken central directory');
+    const method = zip.readUInt16LE(at + 10);
+    const packed = zip.readUInt32LE(at + 20);
+    const size = zip.readUInt32LE(at + 24);
+    const nameLength = zip.readUInt16LE(at + 28);
+    const extraLength = zip.readUInt16LE(at + 30);
+    const commentLength = zip.readUInt16LE(at + 32);
+    const local = zip.readUInt32LE(at + 42);
+    const entry = zip.subarray(at + 46, at + 46 + nameLength).toString('utf8');
+    at += 46 + nameLength + extraLength + commentLength;
+    if (entry !== name) continue;
+    if (packed === 0xffffffff || size === 0xffffffff || local === 0xffffffff) throw new Error('the artifact zip needs zip64');
+    if (zip.readUInt32LE(local) !== 0x04034b50) throw new Error('the artifact zip has a broken local header');
+    const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+    const data = zip.subarray(start, start + packed);
+    const text = method === 0 ? data : method === 8 ? inflateRawSync(data) : null;
+    if (!text) throw new Error(`the artifact zip uses compression method ${method}`);
+    if (text.length !== size) throw new Error('the artifact zip entry has the wrong size');
+    return text.toString('utf8');
+  }
+  throw new Error(`the artifact holds no ${name}`);
+}
+
+const entryPath = (run) => String(run?.path ?? '').replace(/@.*$/, '');
+const fromRelease = (run, env) => RELEASE_ENTRIES[entryPath(run)] !== undefined &&
+  (run.event === 'push' || run.event === 'workflow_dispatch') && run.head_branch === 'main' &&
+  run.repository?.full_name === env.GITHUB_REPOSITORY && run.head_repository?.full_name === env.GITHUB_REPOSITORY;
+
+/**
+ * recover -> { status: 'none' | 'restored' | 'not_restored', reason, record?, rollback? }. Throws when the Actions API
+ * cannot be read or the record is not a record of its run: nothing is touched then.
+ */
+export async function recover({ env = process.env, fetchImpl = globalThis.fetch, wrangler = npxWrangler, wait = pause,
+  readEdges = readEdgeCommits, windowMs, sleep = pause, onProgress = () => {} } = {}) {
+  const base = { contract: 'clued.production-worker-recover.v1', run_id: env.GITHUB_RUN_ID ?? null };
+  const none = (reason, record = null) => ({ ...base, ok: true, status: 'none', reason, record });
+  const api = actionsApi(env, fetchImpl);
+  const { artifacts = [] } = await api.json(`/actions/artifacts?name=${RECORD_ARTIFACT}&per_page=100`);
+  const candidates = artifacts.filter((artifact) => artifact?.name === RECORD_ARTIFACT && !artifact.expired &&
+    artifact.workflow_run?.head_branch === 'main' && Number.isSafeInteger(artifact.workflow_run?.id) &&
+    artifact.workflow_run.repository_id === artifact.workflow_run.head_repository_id)
+    .sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')) || b.id - a.id);
+  for (const artifact of candidates) {
+    const runId = artifact.workflow_run.id;
+    const run = await api.json(`/actions/runs/${runId}`);
+    if (!fromRelease(run, env)) continue;
+    if (run.status !== 'completed' && String(runId) !== String(env.GITHUB_RUN_ID)) {
+      return none(`the newest record's run ${runId} is still ${run.status}; it settles itself`);
+    }
+    let record;
+    try {
+      record = JSON.parse(unzipEntry(await api.download(`/actions/artifacts/${artifact.id}/zip`), 'worker-versions.json'));
+    } catch (error) {
+      if (/^GET /.test(error?.message ?? '')) throw error;
+      throw new Error(`the newest record (artifact ${artifact.id}) is unreadable: ${error?.message ?? error}`);
+    }
+    if (!validRecord(record) || record.run_id !== String(runId) || !/^[1-9]\d*$/.test(String(record.run_attempt ?? ''))) {
+      throw new Error(`artifact ${artifact.id} is not a Worker record of run ${runId}`);
+    }
+    const { jobs = [] } = await api.json(`/actions/runs/${runId}/attempts/${record.run_attempt}/jobs?per_page=100`);
+    if (!needsRecovery(jobs)) return none(`run ${runId} attempt ${record.run_attempt} settled production itself`, record);
+    // Unsettled. One reading: production may already serve the record (its rollback ran, or a recovery before this).
+    const served = [];
+    for (const { name } of record.workers) served.push(await readServed(wrangler, name, wait));
+    let edge;
+    try { edge = await readEdges(); } catch { edge = {}; }
+    if (record.workers.every((w, index) => served[index] === w.version_id) &&
+        EDGE_NAMES.every((name) => edgeMatches(record.edge[name], edge?.[name]))) {
+      return none(`run ${runId} did not settle, and production serves the record`, record);
+    }
+    const rollback = await rollbackVersions({ recorded: record, wrangler, wait, env, readEdges, windowMs, sleep,
+      message: `Automatic recovery: release run ${runId} (${record.source_commit ?? '?'}) did not finish (run ${env.GITHUB_RUN_ID ?? '?'})`,
+      onProgress: (partial) => onProgress({ ...base, ok: false, status: 'in_progress', record, rollback: partial }) });
+    return { ...base, ok: rollback.ok, status: rollback.status, reason: `run ${runId} did not settle`, record, rollback };
+  }
+  return none('no record of a main release run');
+}
+
+/** decide: needed=true|false to GITHUB_OUTPUT for the completed run SOURCE_RUN_ID, attempt SOURCE_RUN_ATTEMPT. */
+export async function decide({ env = process.env, fetchImpl = globalThis.fetch } = {}) {
+  if (!/^[1-9]\d*$/.test(env.SOURCE_RUN_ID ?? '') || !/^[1-9]\d*$/.test(env.SOURCE_RUN_ATTEMPT ?? '')) {
+    throw new Error('decide needs SOURCE_RUN_ID and SOURCE_RUN_ATTEMPT');
+  }
+  const { jobs = [] } = await actionsApi(env, fetchImpl)
+    .json(`/actions/runs/${env.SOURCE_RUN_ID}/attempts/${env.SOURCE_RUN_ATTEMPT}/jobs?per_page=100`);
+  const needed = needsRecovery(jobs);
+  console.log(`run ${env.SOURCE_RUN_ID} attempt ${env.SOURCE_RUN_ATTEMPT}: ${needed ? 'unsettled after its first deploy; recover' : 'settled'}`);
+  if (env.GITHUB_OUTPUT) fs.appendFileSync(env.GITHUB_OUTPUT, `needed=${needed}\n`);
+  return needed;
+}
+
 export function renderRollbackSummary(result) {
   const lines = ['## Automatic Worker rollback', '',
     'The release failed after the Workers were recorded. The database is forward-only and was not rolled back.', '',
@@ -298,10 +483,42 @@ function writeJson(file, value, fileSystem = fs) {
 }
 
 export async function main(argv = process.argv.slice(2), { wrangler, wait, env = process.env, readEdges, gitSameFiles, windowMs, sleep,
-  fileSystem = fs } = {}) {
+  fileSystem = fs, fetchImpl } = {}) {
   const [command] = argv;
   const out = option(argv, '--out');
   const mode = option(argv, '--mode');
+  if (command === 'decide') {
+    await decide({ env, fetchImpl });
+    return 0;
+  }
+  if (command === 'recover' && out) {
+    let result;
+    try {
+      result = await recover({ env, fetchImpl, wrangler, wait, readEdges, windowMs, sleep,
+        onProgress: (partial) => writeJson(out, partial, fileSystem) });
+    } catch (error) {
+      // Nothing was touched: the Actions API or the record could not be read. Production state is not known.
+      const message = error?.message ?? String(error);
+      writeJson(out, { contract: 'clued.production-worker-recover.v1', run_id: env.GITHUB_RUN_ID ?? null, ok: false,
+        status: 'unknown', reason: message }, fileSystem);
+      const line = `## Recovery of an unfinished release\n\n**Not judged: ${message}. Nothing was rolled back; check production before releasing again.**\n`;
+      console.log(line);
+      if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, line);
+      console.error(`::error title=Release recovery not judged::${message}`);
+      return 1;
+    }
+    writeJson(out, result, fileSystem);
+    if (result.status === 'none') {
+      console.log(`Recovery: nothing to do; ${result.reason}.`);
+      return 0;
+    }
+    const summary = `## Recovery of an unfinished release\n\n${result.reason}; rolled back to the record of run ${result.record.run_id}.\n\n${
+      renderRollbackSummary(result.rollback)}`;
+    console.log(summary);
+    if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, summary);
+    if (!result.ok) console.error(`::error title=Release not recovered::not restored: ${result.rollback.mismatches.join('; ')}`);
+    return result.ok ? 0 : 1;
+  }
   if (command === 'record' && out && (mode === 'deploy' || mode === 'release')) {
     const recorded = await recordVersions({ wrangler, wait, env, mode, readEdges, gitSameFiles });
     writeJson(out, recorded, fileSystem);
@@ -346,7 +563,7 @@ export async function main(argv = process.argv.slice(2), { wrangler, wait, env =
       result.status === 'restored' ? '' : `; not restored: ${result.mismatches.join('; ')}`}`);
     return result.ok ? 0 : 1;
   }
-  console.error('usage: release-worker-versions.mjs record --mode deploy|release --out FILE | rollback --from FILE --out FILE');
+  console.error('usage: release-worker-versions.mjs record --mode deploy|release --out FILE | rollback --from FILE --out FILE | recover --out FILE | decide');
   return 2;
 }
 

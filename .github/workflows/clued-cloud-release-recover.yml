@@ -1,0 +1,145 @@
+name: Clued Cloud release recovery
+
+# Task 6794b63f (PLAN-6794b63f-runner-loss-rollback-20261211 §2.2 丙): a release cut off after its first deploy (runner
+# lost, force-cancelled) runs neither its always() steps nor its rollback job, and its job outputs are empty. Its record
+# left the runner before the grant as the artifact clued-cloud-worker-versions. This workflow follows every completed run
+# of the two release entries, whatever its conclusion, and needs nothing from that run but the Actions API:
+#   decide  - outside the lock, no environment, no secret: is the run unsettled after its first deploy?
+#   recover - under the release lock, in the release environment: roll back to the newest record when production no
+#             longer serves it (release-worker-versions.mjs recover, the same the next release runs first);
+#   halt    - when the recovery did not restore: stop the automatic release and tell the Owner (recovery_failed).
+on:
+  workflow_run:
+    workflows:
+      - Clued Cloud production release
+      - Clued migrate on main
+    types:
+      - completed
+
+permissions: {}
+
+jobs:
+  decide:
+    if: >-
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      needed: ${{ steps.decide.outputs.needed }}
+    defaults:
+      run:
+        working-directory: apps/clued-cloud
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        timeout-minutes: 5
+        with:
+          node-version: 24.19.0
+      - name: Configure job temporary storage
+        timeout-minutes: 2
+        uses: ./.github/actions/ci-temporary-storage
+      - name: Decide whether the release run left production unsettled
+        id: decide
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+          SOURCE_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: node scripts/release-worker-versions.mjs decide
+  recover:
+    needs: decide
+    # A workflow_run runs on the default branch; the ref test keeps the deploy token's job main-only on its face.
+    if: needs.decide.outputs.needed == 'true' && github.ref == 'refs/heads/main'
+    # The release lock: no release starts between the cut-off run and its recovery. A newer pending release replaces
+    # this job while it waits; that release recovers first itself.
+    concurrency:
+      group: clued-cloud-production-release
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    # The steps' own timeouts (75) plus five minutes for the runner's set-up and post steps.
+    timeout-minutes: 80
+    # The deploy token is this environment's secret (deployment branches main only).
+    environment: clued-release
+    permissions:
+      contents: read
+      actions: read
+    defaults:
+      run:
+        working-directory: apps/clued-cloud
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        timeout-minutes: 5
+        with:
+          node-version: 24.19.0
+          cache: npm
+          cache-dependency-path: apps/clued-cloud/package-lock.json
+      - name: Configure job temporary storage
+        timeout-minutes: 2
+        uses: ./.github/actions/ci-temporary-storage
+      - name: Install the recovery dependencies
+        timeout-minutes: 20
+        # The one install entry, run from the checkout's root as in the release workflow.
+        working-directory: .
+        run: node scripts/ci/ci-deps.mjs install apps/clued-cloud
+      - name: Recover production from the newest record
+        timeout-minutes: 40
+        env:
+          BASH_ENV: ''
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/release-worker-versions.mjs recover --out .sites-runtime/release-evidence/worker-recover.json
+      - name: Preserve recovery evidence
+        if: ${{ always() }}
+        timeout-minutes: 5
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: clued-cloud-release-recover-${{ github.run_id }}
+          path: apps/clued-cloud/.sites-runtime/release-evidence/worker-recover.json
+          if-no-files-found: ignore
+          retention-days: 30
+  halt:
+    needs: recover
+    if: failure() && needs.recover.result == 'failure'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # The only job that writes: Actions, to disable clued-migrate-on-main.yml, and issues, for the fixed status issue.
+    permissions:
+      contents: read
+      actions: write
+      issues: write
+    defaults:
+      run:
+        working-directory: apps/clued-cloud
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        timeout-minutes: 5
+        with:
+          node-version: 24.19.0
+      - name: Configure job temporary storage
+        timeout-minutes: 2
+        uses: ./.github/actions/ci-temporary-storage
+      - name: Disable the automatic release and tell the Owner
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HALT_REASON: recovery_failed
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: node scripts/release-halt.mjs halt

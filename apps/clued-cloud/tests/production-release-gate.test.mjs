@@ -1138,6 +1138,8 @@ test('production deploy and attestation secrets are read only by main-only clued
     'clued-cloud-production-release.yml:release',
     // Task 57445713 (PLAN-57445713-cancel-grace-20261211 甲 2): the rollback, in its own job so a cancel cannot cut it short.
     'clued-cloud-production-release.yml:rollback',
+    // Task 6794b63f: the recovery after a cut-off release, in its own workflow (workflow_run, main only).
+    'clued-cloud-release-recover.yml:recover',
     'clued-currentness-post-deploy-attestation.yml:verify-and-attest',
     'clued-integration-runtime-config.yml:configure',
     'clued-migrate-on-main.yml:plan',
@@ -1285,19 +1287,31 @@ const workflowJobs = () => parseWorkflow(productionWorkflow).jobs;
 // cancelAt (task 57445713): the run is cancelled while that step runs. The step ends cancelled, the job goes on with
 // cancelled() true and success() false (GitHub's cancellation), and its outputs are what its steps wrote before that.
 // rolledBack: whether the rollback job, which needs the release job, runs on what the release job handed it.
+// killAt (task 6794b63f, PLAN-6794b63f-runner-loss-rollback-20261211 §3.1 T3): the run is force-cancelled, or its runner
+// lost, while that step runs. No later step runs, not even always(); the job's outputs, evaluated on the runner, are
+// empty; the job ends killedAs ('cancelled' for a force-cancel, 'failure' for a lost runner) and the step stepKilledAs.
+// apiJobs: the release job as the Actions jobs API lists it, each step with its conclusion (null: never finished).
 function simulateRelease(inputs, failAt = null, replayResult = inputs.mode === 'preflight' && inputs.fleet_release_run ? 'success' : 'skipped',
-  { cancelAt = null } = {}) {
+  { cancelAt = null, killAt = null, killedAs = 'cancelled', stepKilledAs = killedAs === 'cancelled' ? 'cancelled' : null } = {}) {
   const context = { inputs: { source_request_id: '', source_request_digest: '', migrations: '', rollback_drill: 'none', ...inputs }, failed: false,
     cancelled: false, outcomes: {}, stepOutputs: {},
     needs: { 'previous-interfaces': { result: replayResult, outputs: { evidence: replayResult === 'success' ? '{}' : '' } } } };
   const ran = [];
+  const concluded = new Map();
+  let killed = false;
   for (const step of releaseSteps) {
     const condition = step.condition ?? 'success()';
     const runs = /\b(failure|success|always|cancelled)\(\)/.test(condition)
       ? evaluateCondition(condition, context) : !context.failed && !context.cancelled && evaluateCondition(condition, context);
-    if (!runs) { if (step.id) context.outcomes[step.id] = 'skipped'; continue; }
+    if (!runs) { if (step.id) context.outcomes[step.id] = 'skipped'; concluded.set(step.name, 'skipped'); continue; }
     ran.push(step);
+    if (step.name === killAt) {
+      concluded.set(step.name, stepKilledAs);
+      killed = true;
+      break;
+    }
     if (step.name === cancelAt) {
+      concluded.set(step.name, 'cancelled');
       if (step.id) context.outcomes[step.id] = 'cancelled';
       context.cancelled = true;
       continue;
@@ -1305,18 +1319,22 @@ function simulateRelease(inputs, failAt = null, replayResult = inputs.mode === '
     const reads = /\n {10}REPLAY_RESULT: \$\{\{ (needs\.[\w-]+\.result) \}\}\n/.exec(step.text)?.[1];
     const ok = step.name !== failAt && (!reads || runStepScript(step, { REPLAY_RESULT: evaluateExpression(reads, context) }) === 0);
     if (step.id) context.outcomes[step.id] = ok ? 'success' : 'failure';
+    concluded.set(step.name, ok ? 'success' : 'failure');
     if (ok && step.id && /\$GITHUB_OUTPUT/.test(step.text)) context.stepOutputs[step.id] = stepOutputs(step);
     // A step with continue-on-error keeps its outcome and never fails the job.
     if (!ok && !/\n {8}continue-on-error: true\n/.test(step.text)) context.failed = true;
   }
-  const conclusion = context.cancelled ? 'cancelled' : context.failed ? 'failure' : 'success';
+  const conclusion = killed ? killedAs : context.cancelled ? 'cancelled' : context.failed ? 'failure' : 'success';
   const jobs = workflowJobs();
-  const outputs = Object.fromEntries(Object.entries(jobs.release.outputs ?? {}).map(([key, value]) =>
+  const outputs = killed ? {} : Object.fromEntries(Object.entries(jobs.release.outputs ?? {}).map(([key, value]) =>
     [key, String(evaluateExpression(expressionOf(value), context))]));
   const rollback = jobs.rollback;
   const rolledBack = Boolean(rollback) && evaluateCondition(expressionOf(rollback.if), { ...context, failed: false,
-    outcomes: {}, needs: { release: { result: conclusion, outputs } } });
-  return { mode: context.inputs.mode, ran: ran.map((step) => step.name), steps: ran, conclusion, outputs, rolledBack };
+    cancelled: context.cancelled || (killed && killedAs === 'cancelled'), outcomes: {},
+    needs: { release: { result: conclusion, outputs } } });
+  const apiJobs = [{ name: 'release', status: 'completed', conclusion,
+    steps: releaseSteps.map((step) => ({ name: step.name, conclusion: concluded.get(step.name) ?? null })) }];
+  return { mode: context.inputs.mode, ran: ran.map((step) => step.name), steps: ran, conclusion, outputs, rolledBack, apiJobs };
 }
 
 test('舰队迁移在数据库凭据前核同 SHA，备份失败和准入失败都不会执行迁移', () => {
@@ -3044,7 +3062,7 @@ test('clued-migrate-on-main runs on every main push, plans read-only and calls m
     CLUED_ATTESTATION_DATABASE_URL_V2: '${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}',
     CLUED_MIGRATION_DATABASE_URL: '${{ secrets.CLUED_MIGRATION_DATABASE_URL }}',
   });
-  assert.deepEqual(migrate.permissions, { contents: 'read', checks: 'read', 'pull-requests': 'read' });
+  assert.deepEqual(migrate.permissions, { contents: 'read', checks: 'read', 'pull-requests': 'read', actions: 'read' });
   const runs = (migrations) => evaluateCondition(expressionOf(migrate.if), { failed: false, outcomes: {}, github: { ref: MAIN }, needs: { plan: { outputs: { migrations } } } });
   assert.equal(runs(''), false, 'an empty list calls nothing');
   assert.equal(runs(MIGRATION), true);
@@ -3058,7 +3076,7 @@ test('clued-migrate-on-main runs on every main push, plans read-only and calls m
   const release = caller.jobs.release;
   assert.equal(release.uses, './.github/workflows/clued-cloud-production-release.yml');
   assert.deepEqual(release.with, { mode: '${{ needs.plan.outputs.release_mode }}' });
-  assert.deepEqual(release.permissions, { contents: 'read', checks: 'read', 'pull-requests': 'read' });
+  assert.deepEqual(release.permissions, { contents: 'read', checks: 'read', 'pull-requests': 'read', actions: 'read' });
   for (const mode of ['deploy', 'release']) {
     assert.equal(releaseJobRuns({ event_name: 'push', ...BOT }, { mode }), true, mode);
     assert.equal(releaseJobRuns({ event_name: 'push', run_attempt: '2', ...BOT }, { mode }), false, `${mode} re-run`);
@@ -3304,4 +3322,195 @@ test('门的 reason 生成原样放行带路径的单行消息，只把多行消
   assert.equal(failureReason(Object.assign(new Error('x'), { code: 'ENOENT' })),
     'production_release_blocked:ENOENT', '带 code 的错误仍按 code 报');
   assert.equal(failureReason('不是 Error'), 'production_release_blocked:unexpected_error');
+});
+
+// ---- Task 6794b63f (PLAN-6794b63f-runner-loss-rollback-20261211 §2.2, §3.1): a rollback and a halt that do not need the
+// release job to stay alive. A force-cancel or a lost runner runs no always() step and leaves the job's outputs empty,
+// so neither the hand-off nor the rollback job can act; the record leaves the runner before the grant, and the recovery
+// workflow (and the next release, before its own record) restore production from it.
+const RECOVER_WORKFLOW = new URL('../../../.github/workflows/clued-cloud-release-recover.yml', import.meta.url);
+const UPLOAD_RECORD_STEP = 'Upload the recorded Worker versions';
+const RECOVER_STEP = 'Recover production from an unfinished earlier release';
+const CONSUME_STEP = 'Consume the Owner Grant for this commit';
+const RECORD_ARTIFACT = 'clued-cloud-worker-versions';
+const UPLOAD_ARTIFACT = 'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02';
+const parsedReleaseStep = (name) => parseWorkflow(productionWorkflow).jobs.release.steps.find((step) => step.name === name);
+
+test('6794b63f T1: the record leaves the runner under one fixed artifact name before the grant and every deploy', () => {
+  const upload = parsedReleaseStep(UPLOAD_RECORD_STEP);
+  assert.ok(upload, 'no step uploads worker-versions.json before the grant; the only upload is the always() evidence at the end');
+  assert.equal(upload.uses, UPLOAD_ARTIFACT, 'the same locked upload-artifact v4.6.2');
+  assert.deepEqual(upload.with, { name: RECORD_ARTIFACT, path: 'apps/clued-cloud/.sites-runtime/release-evidence/worker-versions.json',
+    overwrite: true, 'retention-days': 30 }, 'fixed name, overwrite on a re-run, no if-no-files-found: ignore');
+  assert.equal(upload['continue-on-error'], undefined);
+  assert.ok(Number.isInteger(upload['timeout-minutes']) && upload['timeout-minutes'] > 0);
+  for (const mode of ['deploy', 'release']) {
+    const run = simulateRelease({ mode });
+    const at = (name) => run.ran.indexOf(name);
+    assert.ok(at(RECORD_STEP) >= 0 && at(RECORD_STEP) < at(UPLOAD_RECORD_STEP), mode);
+    assert.ok(at(UPLOAD_RECORD_STEP) < at(CONSUME_STEP) && at(CONSUME_STEP) < at(DEPLOY_STEPS[0]), mode);
+    // No record off the runner, no change to any Worker: a failed upload uses no grant and deploys nothing.
+    const failed = simulateRelease({ mode }, UPLOAD_RECORD_STEP);
+    assert.equal(failed.conclusion, 'failure');
+    assert.deepEqual(grantSteps(failed), [], mode);
+    assert.ok(!failed.ran.some((name) => /^Deploy |^Ensure Storage/.test(name)), mode);
+    assert.ok(!failed.rolledBack, mode);
+  }
+  for (const mode of ['preflight', 'backup', 'source-capture']) assert.ok(!simulateRelease({ mode }).ran.includes(UPLOAD_RECORD_STEP), mode);
+});
+
+// The recovery workflow's job conditions, evaluated for a completed run of one of the two release entries.
+const recoverWorkflow = async () => parseWorkflow(await readFile(RECOVER_WORKFLOW, 'utf8'));
+const completedRun = (conclusion, extra = {}) => ({ 'event.workflow_run.conclusion': conclusion, 'event.workflow_run.head_branch': 'main',
+  'event.workflow_run.head_repository.full_name': 'o/r', 'event.workflow_run.repository.full_name': 'o/r', repository: 'o/r', ...extra });
+const decideRuns = (workflow, github) => evaluateCondition(expressionOf(workflow.jobs.decide.if), { inputs: {}, failed: false, outcomes: {}, github });
+
+test('6794b63f T2: the recovery workflow follows every unsuccessful release run, under the release lock, from the record', async () => {
+  const text = await readFile(RECOVER_WORKFLOW, 'utf8');
+  const workflow = parseWorkflow(text);
+  const caller = parseWorkflow(await readFile(MIGRATE_ON_MAIN, 'utf8'));
+  // Both entries: a release called by clued-migrate-on-main is a run of that workflow.
+  assert.deepEqual(workflow.on, { workflow_run: { workflows: [parseWorkflow(productionWorkflow).name, caller.name], types: ['completed'] } });
+  assert.deepEqual([parseWorkflow(productionWorkflow).name, caller.name], ['Clued Cloud production release', 'Clued migrate on main']);
+  assert.deepEqual(workflow.permissions, {});
+  assert.equal(workflow.concurrency, undefined, 'only the recover job takes the release lock');
+  assert.deepEqual(Object.keys(workflow.jobs), ['decide', 'recover', 'halt']);
+  assert.doesNotMatch(text, /needs\.release\.outputs/, 'nothing from the release job\'s outputs: they are empty after a force-cancel');
+  for (const [id, job] of Object.entries(workflow.jobs)) {
+    assert.equal(job['runs-on'], 'ubuntu-24.04', id);
+    assert.ok(Number.isInteger(job['timeout-minutes']), id);
+    // The triggering run's values reach a script through env, never through the script's text.
+    for (const step of job.steps) assert.doesNotMatch(String(step.run ?? ''), /\$\{\{/, `${id}: ${step.name ?? step.uses}`);
+  }
+
+  // decide: outside the lock, no environment, no secret; it reads the triggering run's jobs and says whether it is settled.
+  const decide = workflow.jobs.decide;
+  assert.equal(decide.environment, undefined);
+  assert.deepEqual(decide.permissions, { contents: 'read', actions: 'read' });
+  assert.equal(decide.concurrency, undefined);
+  assert.doesNotMatch(JSON.stringify(decide), /secrets\./);
+  assert.deepEqual(decide.outputs, { needed: '${{ steps.decide.outputs.needed }}' });
+  const decideStep = decide.steps.find((step) => step.id === 'decide');
+  assert.equal(decideStep.run, 'node scripts/release-worker-versions.mjs decide');
+  assert.deepEqual(decideStep.env, { GH_TOKEN: '${{ github.token }}', SOURCE_RUN_ID: '${{ github.event.workflow_run.id }}',
+    SOURCE_RUN_ATTEMPT: '${{ github.event.workflow_run.run_attempt }}' });
+  for (const conclusion of ['failure', 'cancelled', 'timed_out', 'startup_failure']) assert.equal(decideRuns(workflow, completedRun(conclusion)), true, conclusion);
+  assert.equal(decideRuns(workflow, completedRun('success')), false, 'a successful run is settled');
+  assert.equal(decideRuns(workflow, completedRun('failure', { 'event.workflow_run.head_branch': 'feature' })), false, 'not main');
+  assert.equal(decideRuns(workflow, completedRun('failure', { 'event.workflow_run.head_repository.full_name': 'fork/r' })), false, 'a fork');
+
+  // recover: the release lock, the release environment, the deploy token in its one step, and the evidence kept.
+  const recover = workflow.jobs.recover;
+  assert.equal(recover.needs, 'decide');
+  assert.equal(expressionOf(recover.if), "needs.decide.outputs.needed == 'true' && github.ref == 'refs/heads/main'");
+  assert.deepEqual(recover.concurrency, { group: 'clued-cloud-production-release', 'cancel-in-progress': false });
+  assert.equal(recover.environment, 'clued-release');
+  assert.deepEqual(recover.permissions, { contents: 'read', actions: 'read' });
+  const step = recover.steps.find((s) => /release-worker-versions\.mjs recover\b/.test(s.run ?? ''));
+  assert.ok(step, 'a step runs release-worker-versions.mjs recover');
+  assert.equal(step.run, 'node scripts/release-worker-versions.mjs recover --out .sites-runtime/release-evidence/worker-recover.json');
+  assert.deepEqual(step.env, { BASH_ENV: '', GH_TOKEN: '${{ github.token }}', CLOUDFLARE_API_TOKEN: '${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}',
+    CLOUDFLARE_ACCOUNT_ID: '${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}' });
+  assert.deepEqual(recover.steps.filter((s) => /secrets\./.test(JSON.stringify(s))).map((s) => s.name), [step.name]);
+  const workers = await import('../scripts/release-worker-versions.mjs');
+  const live = await import('../scripts/currentness-live-build.mjs');
+  assert.ok(step['timeout-minutes'] * 60_000 >= workers.rollbackWorstCaseMs(live.PROPAGATION_WINDOW_MS ?? 120_000));
+  const total = recover.steps.reduce((sum, s) => sum + s['timeout-minutes'], 0);
+  assert.ok(Number.isInteger(total) && recover['timeout-minutes'] >= total + 5, String(total));
+  const evidence = recover.steps.at(-1);
+  assert.equal(evidence.if, '${{ always() }}');
+  assert.equal(evidence.uses, UPLOAD_ARTIFACT);
+  const install = recover.steps.findIndex((s) => /ci-deps\.mjs install apps\/clued-cloud/.test(s.run ?? ''));
+  assert.ok(install >= 0 && install < recover.steps.indexOf(step), 'wrangler is installed before the recovery');
+  // A workflow_run runs on the default branch: github.ref is main there.
+  const runsAfter = (needed, ref = MAIN) => evaluateCondition(expressionOf(recover.if), { inputs: {}, failed: false, outcomes: {},
+    github: { ref }, needs: { decide: { result: 'success', outputs: { needed } } } });
+  assert.equal(runsAfter('true'), true);
+  assert.equal(runsAfter('false'), false);
+  assert.equal(runsAfter('true', 'refs/heads/other'), false);
+
+  // halt: when the recovery did not restore, the automatic release stops (release-halt.mjs halt, recovery_failed).
+  const halt = workflow.jobs.halt;
+  assert.equal(halt.needs, 'recover');
+  assert.equal(expressionOf(halt.if), "failure() && needs.recover.result == 'failure'");
+  assert.equal(halt.environment, undefined);
+  assert.deepEqual(halt.permissions, { contents: 'read', actions: 'write', issues: 'write' });
+  assert.doesNotMatch(JSON.stringify(halt), /secrets\./);
+  const haltStep = halt.steps.find((s) => /release-halt\.mjs halt/.test(s.run ?? ''));
+  assert.equal(haltStep.run, 'node scripts/release-halt.mjs halt');
+  assert.equal(haltStep.env.HALT_REASON, 'recovery_failed');
+  assert.equal(haltStep.env.SOURCE_RUN_ID, '${{ github.event.workflow_run.id }}');
+  for (const [id, job] of Object.entries(workflow.jobs)) {
+    if (id !== 'halt') assert.doesNotMatch(JSON.stringify(job.permissions), /write/, id);
+  }
+});
+
+// T3: a force-cancel or a lost runner at any step from the first deploy on: no always() step runs, the outputs are
+// empty, the rollback job's if is false. The run still ends unsuccessful, so the recovery workflow follows it, and its
+// decide (release-worker-versions.mjs decide, from the jobs API alone) says the run must be recovered.
+test('6794b63f T3: a force-cancel or a lost runner from the first deploy on is recovered outside the run', async () => {
+  const workflow = await recoverWorkflow();
+  const workers = await import('../scripts/release-worker-versions.mjs');
+  assert.equal(typeof workers.needsRecovery, 'function', 'release-worker-versions.mjs exports no needsRecovery');
+  for (const mode of ['deploy', 'release']) {
+    for (const [killedAs, stepKilledAs] of [['cancelled', 'cancelled'], ['cancelled', null], ['failure', null]]) {
+      for (const killAt of [...DEPLOY_STEPS, ...VERIFY_STEPS]) {
+        const what = `${mode}: ${killedAs} at ${killAt}`;
+        const run = simulateRelease({ mode }, null, undefined, { killAt, killedAs, stepKilledAs });
+        assert.equal(run.conclusion, killedAs, what);
+        assert.deepEqual(run.outputs, {}, what);
+        assert.ok(!run.ran.includes(HANDOFF_STEP) && !run.rolledBack, `${what}: the run itself rolls back`);
+        assert.equal(decideRuns(workflow, completedRun(killedAs)), true, `${what}: the recovery workflow does not follow it`);
+        assert.equal(workers.needsRecovery(run.apiJobs), true, `${what}: decide calls it settled`);
+      }
+      // Before the first deploy production is unchanged: nothing to recover.
+      for (const killAt of [CONSUME_STEP, QUEUE_STEP, RECORD_STEP, UPLOAD_RECORD_STEP]) {
+        const run = simulateRelease({ mode }, null, undefined, { killAt, killedAs, stepKilledAs });
+        assert.equal(workers.needsRecovery(run.apiJobs), false, `${mode}: ${killedAs} at ${killAt}`);
+      }
+    }
+    // The paths the run settles itself: success, G6's own verdict, a rollback the rollback job finished.
+    assert.equal(workers.needsRecovery(simulateRelease({ mode }).apiJobs), false, `${mode}: success`);
+    assert.equal(workers.needsRecovery(simulateRelease({ mode }, G6_STEP).apiJobs), false, `${mode}: G6 failed`);
+    const failed = simulateRelease({ mode }, DEPLOY_STEPS[1]);
+    assert.ok(failed.rolledBack);
+    assert.equal(workers.needsRecovery([...failed.apiJobs, { name: 'rollback', conclusion: 'success',
+      steps: [{ name: ROLLBACK_STEP, conclusion: 'success' }] }]), false, `${mode}: rolled back by the rollback job`);
+    assert.equal(workers.needsRecovery([...failed.apiJobs, { name: 'rollback', conclusion: 'failure',
+      steps: [{ name: ROLLBACK_STEP, conclusion: 'failure' }] }]), true, `${mode}: the rollback job did not restore`);
+    assert.equal(workers.needsRecovery(failed.apiJobs), true, `${mode}: the rollback job never ran`);
+  }
+  // The same, called by clued-migrate-on-main: the jobs API names the called jobs "release / <id>".
+  const called = simulateRelease({ mode: 'release' }, null, undefined, { killAt: DEPLOY_STEPS[0] }).apiJobs
+    .map((job) => ({ ...job, name: `release / ${job.name}` }));
+  assert.equal(workers.needsRecovery(called), true);
+  assert.equal(workers.needsRecovery(called.map((job) => ({ ...job, name: 'migrate / release' }))), false, 'a migration is no release');
+});
+
+// T6: the next release first restores what an unfinished earlier one left, before it records its own baseline; it reads
+// the Actions API, so the release job asks for actions: read, and each call grants it.
+test('6794b63f T6: deploy and release recover before the record, and the release job reads the Actions API', async () => {
+  const step = parsedReleaseStep(RECOVER_STEP);
+  assert.ok(step, 'the release job has no recover step');
+  assert.equal(step.if, "${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}");
+  assert.equal(step.run, 'node scripts/release-worker-versions.mjs recover --out .sites-runtime/release-evidence/worker-recover.json');
+  assert.deepEqual(step.env, { BASH_ENV: '', GH_TOKEN: '${{ github.token }}', CLOUDFLARE_API_TOKEN: '${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}',
+    CLOUDFLARE_ACCOUNT_ID: '${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}' });
+  const workers = await import('../scripts/release-worker-versions.mjs');
+  const live = await import('../scripts/currentness-live-build.mjs');
+  assert.ok(step['timeout-minutes'] * 60_000 >= workers.rollbackWorstCaseMs(live.PROPAGATION_WINDOW_MS ?? 120_000));
+  for (const mode of ['deploy', 'release']) {
+    const run = simulateRelease({ mode });
+    assert.ok(run.ran.indexOf(RECOVER_STEP) >= 0 && run.ran.indexOf(RECOVER_STEP) < run.ran.indexOf(RECORD_STEP), mode);
+    const failed = simulateRelease({ mode }, RECOVER_STEP);
+    assert.equal(failed.conclusion, 'failure');
+    assert.deepEqual(grantSteps(failed), [], mode);
+    assert.ok(!failed.ran.includes(RECORD_STEP) && !failed.ran.includes(UPLOAD_RECORD_STEP) && !failed.rolledBack, mode);
+  }
+  const jobs = parseWorkflow(productionWorkflow).jobs;
+  assert.deepEqual(jobs.release.permissions, { contents: 'read', checks: 'read', 'pull-requests': 'read', actions: 'read' });
+  const caller = parseWorkflow(await readFile(MIGRATE_ON_MAIN, 'utf8')).jobs;
+  for (const id of ['migrate', 'release']) {
+    assert.deepEqual(caller[id].permissions, { contents: 'read', checks: 'read', 'pull-requests': 'read', actions: 'read' }, id);
+  }
 });

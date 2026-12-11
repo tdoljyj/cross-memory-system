@@ -180,6 +180,13 @@ jobs:
     concurrency:
       group: ${{ (github.event_name == 'push' && inputs.mode == 'migrate') && 'clued-cloud-production-release' || format('clued-cloud-production-release-job-{0}', github.run_id) }}
       cancel-in-progress: false
+    # Task 6794b63f: the workflow's reads, and actions: read for the opening recovery, which reads the newest Worker record
+    # (an artifact) and its run's jobs. Each call in clued-migrate-on-main.yml grants the same.
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
+      actions: read
     needs: previous-interfaces
     # A dispatch needs the Owner as actor and trigger. A call carries its caller's event: push comes only from
     # clued-migrate-on-main.yml on main: migrate mode is admitted for it whoever pushed, and deploy and release (task
@@ -201,7 +208,7 @@ jobs:
     # Every other mode keeps 45: the migrate steps have no step timeout, and a
     # stalled migration must not hold the concurrency group longer than before.
     # The fleet release preflight reads the previous-interfaces job's replay within the 45.
-    timeout-minutes: ${{ (inputs.mode == 'deploy' || inputs.mode == 'release') && 165 || inputs.mode == 'fleet-accept' && 10 || 45 }}
+    timeout-minutes: ${{ (inputs.mode == 'deploy' || inputs.mode == 'release') && 207 || inputs.mode == 'fleet-accept' && 10 || 45 }}
     # OwnerCredential §6.1: CLUED_MIGRATION_DATABASE_URL lives in this
     # environment (Owner setting: deployment branches main only). Its database
     # login is also the release identity: only it may call the release door.
@@ -845,6 +852,20 @@ jobs:
         run: |
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
+      # Task 6794b63f: an earlier release cut off after its first deploy (runner lost, force-cancelled) ran neither its
+      # rollback step nor its rollback job, and its recovery workflow may not have run yet. Before this run records its
+      # own baseline: take the newest Worker record of a main release run (the artifact below), judge that run from the
+      # Actions API, and when it is unsettled and production no longer serves the record, roll back to it. A failure
+      # here stops the release before the grant; the halt job then stops the automatic release (recovery_failed).
+      - name: Recover production from an unfinished earlier release
+        if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
+        timeout-minutes: 40
+        env:
+          BASH_ENV: ''
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/release-worker-versions.mjs recover --out .sites-runtime/release-evidence/worker-recover.json
       # Before the grant and the first change to the Workers: the version each one
       # serves and the commit the public edge serves (main /healthz, Connect
       # smoke), so a failed deploy or verification below rolls back to exactly
@@ -863,6 +884,18 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
         run: node scripts/release-worker-versions.mjs record --mode "$RELEASE_MODE" --out .sites-runtime/release-evidence/worker-versions.json
+      # Task 6794b63f: the record leaves the runner before the grant and every deploy, under one fixed name, so a run
+      # cut off later (runner lost, force-cancelled) is recovered without it: clued-cloud-release-recover.yml and the
+      # next release's opening recovery read it. No record off the runner, no change to any Worker.
+      - name: Upload the recorded Worker versions
+        if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
+        timeout-minutes: 2
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: clued-cloud-worker-versions
+          path: apps/clued-cloud/.sites-runtime/release-evidence/worker-versions.json
+          overwrite: true
+          retention-days: 30
       # OwnerCredential §6.1, release door v1: consume one use of the Owner's
       # grant for this commit before anything changes production, through
       # clued_private.release_door_v1 with the migration database login (the
@@ -1052,6 +1085,7 @@ jobs:
             apps/clued-cloud/.sites-runtime/release-evidence/production-postflight.json
             apps/clued-cloud/.sites-runtime/release-evidence/worker-versions.json
             apps/clued-cloud/.sites-runtime/release-evidence/worker-rollback.json
+            apps/clued-cloud/.sites-runtime/release-evidence/worker-recover.json
             apps/clued-cloud/.sites-runtime/release-evidence/clued-production-pre-migration.dump.enc
             apps/clued-cloud/.sites-runtime/release-evidence/production-backup-manifest.json
             apps/clued-cloud/.sites-runtime/release-evidence/production-migrations.json

@@ -1,7 +1,7 @@
 // The halt of the automatic production release (task 57445713; FABLE-auto-release-20261122 §4).
 //
 // After the release job of a clued-migrate-on-main.yml run (its first attempt), that workflow's halt job decides from the
-// Actions API alone whether to stop it, in exactly two cases:
+// Actions API alone whether to stop it, in exactly three cases (the third, recovery_failed, from Task 6794b63f below):
 //   - rollback_failed: the release job handed the rollback over and the rollback job's rollback step did not succeed (a
 //     rollback that did not restore, or whose final reading disagreed, fails it; one that never ran or did not finish
 //     counts the same), or the hand-over step itself failed;
@@ -15,8 +15,14 @@
 // that restored leaves the next tip to release itself (PLAN-57445713-3c-open §B3, §B5).
 // The look back reads one page of 100 runs and never pages (§B6): it ends at the first release, failed rollback or
 // halt, and the summary says how many runs it read.
+// Task 6794b63f: a run cut off after its first deploy (runner lost, force-cancelled: no hand-over, no G6 verdict) is
+// unresolved. The recovery workflow (clued-cloud-release-recover.yml) restores it, so it does not halt by itself, and it
+// counts as a rollback in the look back. A release whose opening recovery failed (recovery_failed) halts: production may
+// still serve what the earlier run left. The recovery workflow's own halt job uses halt with HALT_REASON recovery_failed.
 import fs from 'node:fs';
-import { readEdgeCommits } from './release-worker-versions.mjs';
+import { readEdgeCommits, FIRST_DEPLOY_STEP, HANDOFF_STEP, ROLLBACK_STEP, G6_STEP, RECOVER_STEP } from './release-worker-versions.mjs';
+
+export { FIRST_DEPLOY_STEP, HANDOFF_STEP, ROLLBACK_STEP, G6_STEP, RECOVER_STEP };
 
 /**
  * The jobs API names a called job "<caller job id> / <called job name>": the release workflow's release job (no name,
@@ -26,9 +32,6 @@ export const RELEASE_JOB = 'release / release';
 // Task 57445713 (方案甲): the release job only hands the rollback over; the rollback job, which a cancellation does not
 // mark, rolls back. Both are named "release / <job id>" by the jobs API.
 export const ROLLBACK_JOB = 'release / rollback';
-export const HANDOFF_STEP = 'Hand the Worker rollback to the rollback job';
-export const ROLLBACK_STEP = 'Roll back the Workers after a failed deploy or verification';
-export const FIRST_DEPLOY_STEP = 'Deploy Clued PDF extractor Worker';
 export const HALT_STEP = 'Disable this workflow and tell the Owner';
 export const HALT_JOB = 'hosted-release-halt';
 export const HALT_AFTER_ROLLBACKS = 2;
@@ -38,35 +41,46 @@ export const STATUS_ISSUE_TITLE = 'Clued 生产自动发布已停用（clued-mig
 const conclusionOf = (job, step) => job?.steps?.find((entry) => entry.name === step)?.conclusion ?? null;
 const ATTEMPTED = new Set(['success', 'failure', 'cancelled']);
 
-/** classifyRun(jobs) -> { outcome: 'rolled_back' | 'rollback_failed' | 'released' | 'not_attempted', halted } */
+/**
+ * classifyRun(jobs) -> { outcome: 'rolled_back' | 'rollback_failed' | 'recovery_failed' | 'released' | 'unresolved' |
+ * 'not_attempted', halted }. released: the release job succeeded or G6 reached its verdict.
+ */
 export function classifyRun(jobs) {
   const release = jobs.find((job) => job.name === RELEASE_JOB);
   const handoff = conclusionOf(release, HANDOFF_STEP);
   const rollback = conclusionOf(jobs.find((job) => job.name === ROLLBACK_JOB), ROLLBACK_STEP);
   const deploy = conclusionOf(release, FIRST_DEPLOY_STEP);
+  const recovery = conclusionOf(release, RECOVER_STEP);
+  const g6 = conclusionOf(release, G6_STEP);
   const outcome = handoff === 'success' ? (rollback === 'success' ? 'rolled_back' : 'rollback_failed')
     : handoff === 'failure' || handoff === 'cancelled' ? 'rollback_failed'
-      : ATTEMPTED.has(deploy) ? 'released' : 'not_attempted';
+      : recovery === 'failure' || recovery === 'cancelled' ? 'recovery_failed'
+        : !ATTEMPTED.has(deploy) ? 'not_attempted'
+          : release?.conclusion === 'success' || g6 === 'success' || g6 === 'failure' ? 'released' : 'unresolved';
   const halted = conclusionOf(jobs.find((job) => job.name === HALT_JOB), HALT_STEP) === 'success';
   return { outcome, halted };
 }
 
+const ENDS_LOOK_BACK = new Set(['released', 'rollback_failed', 'recovery_failed']);
+
 /** decideHalt(current, previousNewestFirst) -> { halt: true, reason } | { halt: false } */
 export function decideHalt(current, previous) {
   if (current.outcome === 'rollback_failed') return { halt: true, reason: 'rollback_failed' };
+  if (current.outcome === 'recovery_failed') return { halt: true, reason: 'recovery_failed' };
   if (current.outcome !== 'rolled_back') return { halt: false };
   let rollbacks = 1;
   for (const run of previous) {
     if (rollbacks >= HALT_AFTER_ROLLBACKS) break;
-    if (run.halted || run.outcome === 'released' || run.outcome === 'rollback_failed') break;
-    if (run.outcome === 'rolled_back') rollbacks += 1;
+    if (ENDS_LOOK_BACK.has(run.outcome) || run.halted) break;
+    // An unresolved run was rolled back by the recovery that followed it.
+    if (run.outcome === 'rolled_back' || run.outcome === 'unresolved') rollbacks += 1;
   }
   return rollbacks >= HALT_AFTER_ROLLBACKS ? { halt: true, reason: 'consecutive_rollbacks' } : { halt: false };
 }
 
 /** Whether a run can no longer change the decision: it ends the look back, or the count is reached with it. */
 const settles = (current, previous) => decideHalt(current, previous).halt ||
-  previous.some((run) => run.halted || run.outcome === 'released' || run.outcome === 'rollback_failed');
+  previous.some((run) => run.halted || ENDS_LOOK_BACK.has(run.outcome));
 
 function api(env, fetchImpl) {
   const base = `${env.GITHUB_API_URL || 'https://api.github.com'}/repos/${env.GITHUB_REPOSITORY}`;
@@ -107,6 +121,7 @@ export async function decide({ env = process.env, fetchImpl = globalThis.fetch }
 
 const REASONS = {
   rollback_failed: '回滚失败或读回不一致：生产状态不明。',
+  recovery_failed: '未完成的发布（runner 丢失或强制取消）没能恢复到记录的版本，或读不到记录：生产状态不明。',
   consecutive_rollbacks: `连续 ${HALT_AFTER_ROLLBACKS} 个提交的自动发布都以回滚告终。`,
 };
 
@@ -116,7 +131,7 @@ export async function halt({ env = process.env, fetchImpl = globalThis.fetch, re
   let disableError = null;
   try { await call('PUT', `/actions/workflows/${WORKFLOW_FILE}/disable`); } catch (error) { disableError = error; }
   const jobs = await firstAttemptJobs(call, Number(env.GITHUB_RUN_ID)).catch(() => []);
-  const failed = jobs.filter((job) => job.name === RELEASE_JOB || job.name === ROLLBACK_JOB).flatMap((job) => job.steps ?? []).filter((step) => step.conclusion === 'failure' || step.conclusion === 'cancelled').map((step) => step.name);
+  const failed = jobs.filter((job) => job.name === RELEASE_JOB || job.name === ROLLBACK_JOB || job.name === 'recover').flatMap((job) => job.steps ?? []).filter((step) => step.conclusion === 'failure' || step.conclusion === 'cancelled').map((step) => step.name);
   const edge = await readEdges().catch((error) => ({ error: error?.message ?? String(error) }));
   const served = Object.entries(edge).map(([name, value]) => `- ${name}：${value?.source_commit ? `\`${value.source_commit}\`` : `读不到（${value?.error ?? value}）`}`);
   const run = `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`;
@@ -125,6 +140,7 @@ export async function halt({ env = process.env, fetchImpl = globalThis.fetch, re
     `@${env.GITHUB_REPOSITORY_OWNER} 生产自动发布已判停：${REASONS[env.HALT_REASON] ?? env.HALT_REASON}`,
     '',
     `- 运行：${run}`,
+    ...(env.SOURCE_RUN_ID ? [`- 恢复所跟的发布运行：${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.SOURCE_RUN_ID}`] : []),
     `- 提交：\`${env.GITHUB_SHA}\``,
     `- 停在：${failed.length ? failed.map((name) => `\`${name}\``).join('、') : '（未读到失败步骤）'}`,
     `- 工作流停用：${disableError ? `失败（${disableError.message}），工作流仍启用` : '已停用'}`,
