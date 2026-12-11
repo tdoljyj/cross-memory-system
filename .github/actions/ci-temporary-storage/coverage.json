@@ -397,6 +397,24 @@
             "apps/clued-cloud/.sites-runtime/production-applied/production-applied.json"
           ],
           "persistent_action_caches": []
+        },
+        "rollback": {
+          "mode": "job-temp",
+          "purpose": "Worker rollback after a failed or cancelled release (task 57445713)",
+          "action": "./.github/actions/ci-temporary-storage",
+          "checkout_sources": [
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "if": "true",
+              "path": "",
+              "ref": null,
+              "repository": null
+            }
+          ],
+          "retained_artifacts": [
+            "apps/clued-cloud/.sites-runtime/release-evidence/worker-versions.json\napps/clued-cloud/.sites-runtime/release-evidence/worker-rollback.json\n"
+          ],
+          "persistent_action_caches": []
         }
       }
     },
