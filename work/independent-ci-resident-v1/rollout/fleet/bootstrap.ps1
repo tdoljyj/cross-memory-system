@@ -256,7 +256,7 @@ function Stop-StageWithCause([string]$code, [string]$cause) {
 }
 
 function Protect-FleetDebugText([string]$text) {
-  # Free-form error messages sometimes contain arguments, headers or opaque credentials.
+  # Free-form error messages can contain arguments, headers or opaque credentials.
   # Keep the type and location even when the message cannot be published.
   if ($text -match '(?im)-----BEGIN |\b(?:bearer|basic)\s+\S|(?:clued_bnd_|clued_hbt_|gh[pousr]_|github_pat_|sb_secret_|sbp_|AKIA|eyJ)[A-Za-z0-9_-]{8,}|\b[a-f0-9]{64}\b|https?://[^\s/]+@|https?://[^\s''"]+\?|\b(?:authorization|apikey|authHash|[A-Za-z0-9_-]*(?:token|password|secret|lease[ _-]?key|private[ _-]?key|app[ _-]?key))["'']?\s*[:=]|^\s*[A-Z_][A-Z0-9_]*=') {
     return '[redacted]'
@@ -478,7 +478,7 @@ function Get-FleetDebugStepRecord($entry) {
       (Protect-FleetDebugText $name) -cne $name -or $result -cnotin @('started','ok','failed')) { return }
   $code = Get-Key $entry 'code'
   if (-not $code) { $code = Get-Key $entry 'rejectCode' }
-  if ($code -isnot [string] -or $code -cnotmatch '\A[A-Z][A-Z0-9_]{1,90}(?::[A-Z][A-Z0-9_]{1,90})?\z' -or
+  if ($code -isnot [string] -or $code -cnotmatch '\A[A-Z][A-Z0-9_]{1,90}(?:[:;,][A-Z][A-Z0-9_]{1,90})*\z' -or
       (Protect-FleetDebugText $code) -cne $code) { $code = $null }
   [ordered]@{name=$name; result=$result; code=$code}
 }
@@ -509,7 +509,7 @@ function Get-FleetDebugChildFailure($run, [string]$step, [string[]]$outputLines 
   $reportedCode = Get-Key $last 'code'
   $code = if ($run.timedOut) { 'FLEET_DEBUG_STAGE_TIMEOUT' }
     elseif ($run.stderrCode) { ($run.stderrCode -split ':', 2)[0] }
-    elseif ($reportedCode -cmatch '\A[A-Z][A-Z0-9_]{1,90}(?::[A-Z][A-Z0-9_]{1,90})?\z' -and
+    elseif ($reportedCode -cmatch '\A[A-Z][A-Z0-9_]{1,90}(?:[:;,][A-Z][A-Z0-9_]{1,90})*\z' -and
         (Protect-FleetDebugText $reportedCode) -ceq $reportedCode) { $reportedCode }
     elseif ($steps.Count -and $steps[-1].result -ceq 'failed') { $steps[-1].code }
   if (-not $code) { $code = 'FLEET_DEBUG_STAGE_UNCONFIRMED' }
@@ -523,7 +523,7 @@ function Test-FleetDebugRoundVerdict($run) {
   if ($run.timedOut -or (Get-Key $last 'step') -cnotmatch '\A[A-Za-z][A-Za-z0-9_-]{0,79}\z') { return $false }
   if ((Get-Key $last 'status') -ceq 'FLEET_DEBUG_INSTALLED') { return $run.exit -eq 0 }
   (Get-Key $last 'status') -cin @('BOOTSTRAP_STAGE_FAILED','BOOTSTRAP_REFUSED','RESTART_THEN_RUN_THE_SAME_COMMAND') -and
-    (Get-Key $last 'code') -cmatch '\A[A-Z][A-Z0-9_]{1,90}(?::[A-Z][A-Z0-9_]{1,90})?\z'
+    (Get-Key $last 'code') -cmatch '\A[A-Z][A-Z0-9_]{1,90}(?:[:;,][A-Z][A-Z0-9_]{1,90})*\z'
 }
 
 function Invoke-FleetDebugRound([scriptblock]$Run = { Invoke-Bootstrap -DebugRound }, [scriptblock]$Cleanup, [switch]$StreamSteps) {
@@ -572,7 +572,7 @@ function Invoke-FleetDebugRound([scriptblock]$Run = { Invoke-Bootstrap -DebugRou
   if (-not (Get-Key $last 'step')) { $last['step'] = $script:FleetDebugStep }
   $code = Get-Key $last 'code'
   if ((Get-Key $last 'status') -ceq 'RESTART_THEN_RUN_THE_SAME_COMMAND') { $code = 'RESTART_THEN_RUN_THE_SAME_COMMAND' }
-  if ($code -cnotmatch '^[A-Z][A-Z0-9_]{1,90}(?::[A-Z][A-Z0-9_]{1,90})?$') { $code = 'FLEET_DEBUG_STAGE_UNCONFIRMED' }
+  if ($code -cnotmatch '^[A-Z][A-Z0-9_]{1,90}(?:[:;,][A-Z][A-Z0-9_]{1,90})*$') { $code = 'FLEET_DEBUG_STAGE_UNCONFIRMED' }
   $installed = $last['status'] -ceq 'FLEET_DEBUG_INSTALLED'
   $result = if ($installed) { $last } else {
     $last['code'] = $code
