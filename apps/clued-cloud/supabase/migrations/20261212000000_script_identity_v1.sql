@@ -268,7 +268,7 @@ end $$;
 create function public.clued_script_identity_rpc_v1(p_anchor uuid,p_thumbprint text,p_rpc text,p_input jsonb)
 returns jsonb language plpgsql volatile security definer set search_path='' as $$
 declare v_reasons text[]:='{}'; v_row clued_private.script_identity_v1%rowtype; v_registered boolean;
-  v_anchor public.clued_agent_bindings; v_scope text; v_scope_ok boolean; v_proof text; v_result jsonb;
+  v_anchor public.clued_agent_bindings; v_scope text; v_scope_ok boolean; v_proof text; v_result jsonb; v_sqlstate text;
 begin
   if jsonb_typeof(p_input) is distinct from 'object' then
     return jsonb_build_object('script_identity','refused','error_code','SCRIPT_IDENTITY_REQUEST',
@@ -292,15 +292,22 @@ begin
       begin
         perform clued_private.resolve_binding(v_proof,
           case when p_rpc='clued_work_verify_v1' then 'context:read' else 'context:write' end,v_scope);
-      exception when insufficient_privilege or invalid_authorization_specification then
+      -- Any error here is a refusal reason, not an abort: the reasons gathered so far are reported in full.
+      -- An unexpected code is kept as sqlstate so it can be told apart from a plain permission refusal.
+      exception when others then
         v_reasons:=array_append(v_reasons,'anchor_not_authorized');
+        if sqlstate not in ('42501','28000') then v_sqlstate:=sqlstate; end if;
       end;
     end if;
   end if;
   if cardinality(v_reasons)>0 then
     return jsonb_build_object('script_identity','refused',
       'error_code',case when 'key_not_registered'=any(v_reasons) then 'SCRIPT_IDENTITY_NOT_REGISTERED' else 'SCRIPT_IDENTITY_REFUSED' end,
-      'reasons',to_jsonb(v_reasons)); end if;
+      'reasons',to_jsonb(v_reasons))
+      ||case when v_sqlstate is null then '{}'::jsonb else jsonb_build_object('sqlstate',v_sqlstate) end; end if;
+  -- The RPC acts on the scope the door checked. Several RPCs resolve a missing scope from the Task itself
+  -- (resolve_pr_claim, carry_main_merge), which would reach scopes this key was never registered for.
+  p_input:=p_input||jsonb_build_object('scope',v_scope);
   v_result:=case p_rpc
     when 'clued_work_claim_v1' then public.clued_work_claim_v1(v_proof,p_input)
     when 'clued_work_renew_v1' then public.clued_work_renew_v1(v_proof,p_input)

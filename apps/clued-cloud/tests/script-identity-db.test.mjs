@@ -204,6 +204,45 @@ test('脚本身份：登记、自动或页面批准落账、经门调用认领�
         /when 'clued_script_identity_register' then return public\.clued_script_identity_register_v1\(v_binding\.token_hash,v_input\);/);
     });
 
+    // S11、S12 用一条只登记了 global 的锚定连接；它自身能到达 project:X（审查 REVIEW-7a226a65-AB 问题 1、3）。
+    const narrowToken = crypto.randomBytes(32).toString('hex'), key4 = keyPair();
+    const narrow = (await one(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+      values($1,'synthetic','script-identity-narrow',$2,array['context:read','context:write'],array['global',$3]) returning id`,
+    [user, narrowToken, scope])).id;
+
+    await t.test('S11 只登记 global 的钥匙经门调 verify 不带 scope：门核的 scope 就是 RPC 动作的 scope，不越到 project:X', async () => {
+      const reg = await register({ public_jwk: key4, scopes: ['global'] }, narrowToken);
+      assert.deepEqual([reg.status, reg.anchor_binding_id, reg.scopes], ['registered', narrow, ['global']], JSON.stringify(reg));
+      const taskX = await newTask('script identity scope X');
+      const repo = 'clued/script-identity-scope', pr = 4242;
+      await admin.query(`insert into clued_private.work_claim_pr_task_bindings_v1(user_id,repo_id,pr_number,task_id,status)
+        values($1,$2,$3,$4,'active')`, [user, repo, pr, taskX]);
+      const input = { action: 'resolve_pr_claim', pr_ref: `${repo}#${pr}`, head_sha: 'a'.repeat(40), base_sha: 'b'.repeat(40),
+        target_branch: 'main', read_only: true };
+      const reply = await door(thumbprint(key4), 'clued_work_verify_v1', input, narrow);
+      const result = ok(reply);
+      assert.notEqual(result.scope, scope, '门按 global 核过，RPC 不得在 project:X 解析：' + JSON.stringify(result));
+      assert.deepEqual([result.scope, result.task_id, result.binding_status, result.reason],
+        ['global', null, 'conflict', 'scope_not_served'], JSON.stringify(result));
+      // 显式带 project:X：登记里没有，门拒。
+      const explicit = await door(thumbprint(key4), 'clued_work_verify_v1', { ...input, scope }, narrow);
+      assert.deepEqual([explicit.script_identity, explicit.reasons], ['refused', ['scope_not_registered']], JSON.stringify(explicit));
+    });
+
+    await t.test('S12 门检中途遇意外错误码（锚定连接行锁超时）：不抛出，原因一次列全并带 sqlstate', async () => {
+      await admin.query('begin');
+      try {
+        await admin.query('select id from public.clued_agent_bindings where id=$1 for update', [narrow]);
+        await gateway.query(`set lock_timeout='200ms'`);
+        const reply = await door(thumbprint(key4), 'clued_record_mutate', {}, narrow);
+        assert.deepEqual([reply.script_identity, reply.error_code, reply.reasons, reply.sqlstate],
+          ['refused', 'SCRIPT_IDENTITY_REFUSED', ['rpc_not_listed', 'anchor_not_authorized'], '55P03'], JSON.stringify(reply));
+      } finally {
+        await gateway.query('reset lock_timeout');
+        await admin.query('rollback');
+      }
+    });
+
     await t.test('S8 锚定连接过期或吊销：经门调用一律拒', async () => {
       const renew = { scope, claim_id: c2.claim_id, fence: c2.fence, lease_version: c2.lease_version };
       await admin.query(`update public.clued_agent_bindings set expires_at=clock_timestamp()-interval '1 minute' where id=$1`, [binding]);
