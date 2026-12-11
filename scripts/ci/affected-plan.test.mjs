@@ -762,3 +762,43 @@ test('33670baf 装依赖秒数接实测：jobs 里 Install 步的用时 → shar
   const holding = (one) => targeted.parts.findIndex((part) => part.some((entry) => entry.files?.includes(one)));
   assert.equal(holding(a), holding(b), `fleet-contract 的两个文件分在第 ${holding(a) + 1}、${holding(b) + 1} 份`);
 });
+
+// d23c91c7 T10（PR-2 可观测性）：stdout 计划 JSON 带组级 groups：整跑组 {suite, files:null, reasons}，定向组 {suite, files:<文件数>}；
+// 组级原因同时写 stderr。修前必红：stdout 没有 groups。
+test('d23c91c7 T10：main 的 stdout JSON 带 groups（整跑组 files:null+reasons，定向组 files 为文件数），原因写 stderr', async () => {
+  const dir = mkdtempSync(path.join(process.env.TEMP ?? os.tmpdir(), 'affected-groups-'));
+  const list = path.join(dir, 'files.txt');
+  writeFileSync(list, SRC + '\n');
+  const deps = {
+    selectSuites: () => ({ suites: ['clued-cloud', 'clued-web'], reason: 'test' }),
+    planTargetedFiles: async () => ({
+      graphMs: 1,
+      groups: [
+        { suite: 'clued-cloud', files: [TEST_FILE], reasons: ['x 的命令只能整条执行'] },
+        { suite: 'clued-web', files: ['apps/clued-web/test/a.test.mjs', 'apps/clued-web/test/b.test.mjs'], reasons: [] },
+      ],
+      matches: [],
+    }),
+  };
+  const realWrite = process.stdout.write;
+  const realLog = console.log;
+  const realError = console.error;
+  let out = '';
+  const err = [];
+  process.stdout.write = (chunk) => { out += String(chunk); return true; };
+  console.error = (...args) => { err.push(args.join(' ')); };
+  try {
+    await affectedPlanModule.main(['--platform', 'linux', '--files-from', list, '--seconds-json', path.join(dir, 'none.json')], deps);
+  } finally {
+    process.stdout.write = realWrite;
+    console.log = realLog;
+    console.error = realError;
+    rmSync(dir, { recursive: true, force: true });
+  }
+  const json = JSON.parse(out.trim().split('\n').at(-1));
+  assert.deepEqual(json.groups, [
+    { suite: 'clued-cloud', files: null, reasons: ['x 的命令只能整条执行'] },
+    { suite: 'clued-web', files: 2 },
+  ]);
+  assert.ok(err.some((line) => line.includes('clued-cloud') && line.includes('x 的命令只能整条执行')), 'stderr 应写出整跑组的原因');
+});
