@@ -9,13 +9,41 @@
 // An aid that fails only does nothing (FABLE-hosted-win-shard-balance §1.3): no run, a red shard job, an unreadable log or a
 // network error gives { table: null, reason }, the selector falls back to the checked-in table and the shard still runs. No
 // timeout, retry or size limit of its own: it uses fetch as Node gives it, and never throws out of the exported function.
+// The install cost too (task 33670baf B2): affected-plan.mjs counts one install per part for the applications its suites need
+// and reads it as `install <app>` from this table. Each shard job's "Install the application dependencies the selected suites
+// need" step has started_at/completed_at in the jobs list read here; a job whose log says ci-deps installed exactly one known
+// application (SUITE_APP_DEPENDENCIES) is one sample of that application, a job whose step installed nothing is none. The
+// samples go through writeShardSeconds like the log lines (median, whole seconds, validShardKey). One workflow is one
+// platform, so the median is that platform's.
 import { createHash } from 'node:crypto';
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { readShardSeconds, writeShardSeconds } from './ci-required-selection.mjs';
+import { readShardSeconds, SUITE_APP_DEPENDENCIES, writeShardSeconds } from './ci-required-selection.mjs';
 
 export const SHARD_SECONDS_BRANCH = 'clued-train/staging';
+export const INSTALL_STEP = 'Install the application dependencies the selected suites need';
+
+// The application this job's install step installed, or null: ci-deps.mjs logs `ci-deps: installed <absolute app dir> offline`
+// once per application; none (nothing needed) or more than one (the step's time cannot be split) gives no sample.
+function installedApp(text) {
+  const apps = new Set();
+  for (const match of String(text).matchAll(/ci-deps: installed (.+?) offline from the dependency store/g)) {
+    const dir = match[1].replaceAll('\\', '/').replace(/\/+$/, '');
+    const app = [...new Set(Object.values(SUITE_APP_DEPENDENCIES))].find((one) => dir === one || dir.endsWith(`/${one}`));
+    if (!app) return null;
+    apps.add(app);
+  }
+  return apps.size === 1 ? [...apps][0] : null;
+}
+
+// Whole seconds the job's install step took, or null when the step did not succeed or has no usable times.
+function installSeconds(job) {
+  const step = (Array.isArray(job?.steps) ? job.steps : []).find((one) => one?.name === INSTALL_STEP);
+  if (step?.conclusion !== 'success') return null;
+  const took = Date.parse(step.completed_at) - Date.parse(step.started_at);
+  return Number.isFinite(took) && took >= 0 ? Math.round(took / 1000) : null;
+}
 
 const apiHeaders = (token) => ({
   Authorization: `Bearer ${token}`,
@@ -68,12 +96,22 @@ export async function latestShardSeconds({ repo, workflow, token, fetchImpl = fe
       const dir = mkdtempSync(path.join(os.tmpdir(), 'clued-shard-seconds-'));
       try {
         const logs = [];
+        const installs = [];
         for (const job of shards) {
           // fetch follows the 302 to the download by itself.
           const response = await fetchImpl(`${api}/actions/jobs/${job.id}/logs`, { headers: apiHeaders(token) });
           if (!response?.ok) throw new Error(`作业 ${job.id} 的日志取不到（HTTP ${response?.status ?? '?'}）`);
           const file = path.join(dir, `${job.id}.log`);
-          writeFileSync(file, await response.text());
+          const text = await response.text();
+          writeFileSync(file, text);
+          logs.push(file);
+          const app = installedApp(text);
+          const seconds = app ? installSeconds(job) : null;
+          if (seconds !== null) installs.push(`install-step: whole-seconds ${JSON.stringify({ [`install ${app}`]: seconds })}`);
+        }
+        if (installs.length > 0) {
+          const file = path.join(dir, 'install-steps.log');
+          writeFileSync(file, `${installs.join('\n')}\n`);
           logs.push(file);
         }
         const tableFile = path.join(dir, 'ci-shard-seconds.json');

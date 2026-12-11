@@ -40,7 +40,8 @@ export const DESK_NODE_CODES = Object.freeze(['FLEET_LOCAL_INVENTORY_INCOMPLETE:
 export const DESK_INSTALL_CODES = Object.freeze(['NODE_COMPANION_WSL_RECORD_REFUSED']);
 
 // 现场文件写进 dir（测试的临时目录），父目录列不了；probe 缺省用 DESK_PROBE（用例 D 传节点现跑出来的那份）。
-export async function deskFacts(dir, now, probe = DESK_PROBE) {
+// collectorVersion 缺省 2：门只演算 v2 及以后的采集器（v1 读的是 SYSTEM 的 hive，结果不可信）；传 1 造 v1 采集器的事实。
+export async function deskFacts(dir, now, probe = DESK_PROBE, collectorVersion = 2) {
   const ciRoot = path.join(dir, 'ci'), journalRoot = path.join(dir, 'journal');
   const install = path.join(ciRoot, 'resident', 'install');
   await fs.mkdir(install, { recursive: true });
@@ -58,14 +59,15 @@ export async function deskFacts(dir, now, probe = DESK_PROBE) {
   // 心跳只带合契约的事实（伴随进程 readFleetFacts 同一道）；服务端原样存、名册行原样带出。
   const payload = fleetFactsPayload(value, now);
   if (!payload) throw new Error('DESK_FACTS_NOT_A_PAYLOAD');
-  return JSON.parse(JSON.stringify(payload));
+  return { ...JSON.parse(JSON.stringify(payload)), collectorVersion };
 }
 
-// 名册节点行（fleet_delivery_resident_rows_v1 的形状）：facts 来自最新一拍（currentHeartbeat），收到时刻 receivedAt。
-export function deskRow(value, { receivedAt, currentHeartbeat = true, heartbeatSequence = 7 } = {}) {
+// 名册节点行（fleet_delivery_resident_rows_v1 的形状）：facts 来自最新一拍（currentHeartbeat），收到时刻 receivedAt；
+// lastHeartbeatAt 是该节点最后一次心跳的时刻（ci_node_liveness_v1.last_heartbeat_at，库时钟），缺省取 receivedAt。
+export function deskRow(value, { receivedAt, currentHeartbeat = true, heartbeatSequence = 7, lastHeartbeatAt = receivedAt ?? null, packageVersion = DESK_PACKAGE } = {}) {
   return {
     id: DESK_NODE_ID, name: 'DESK', state: 'active', registrationVersion: 1, bindingGeneration: 1, identityFingerprint: 'd'.repeat(64),
-    bindingLive: true, rebindPending: false, recipientExclusion: null, residentSeen: true, packageVersion: DESK_PACKAGE,
+    bindingLive: true, rebindPending: false, recipientExclusion: null, residentSeen: true, packageVersion, lastHeartbeatAt,
     facts: value === null ? null : { value, observedAt: value.observedAt, receivedAt, heartbeatSequence,
       factsSha256: sha256(canonicalJson(value)), currentHeartbeat },
   };

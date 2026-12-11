@@ -160,6 +160,8 @@ const AUTHORIZATION_DB_TESTS = [
   // Repository paths are exclusive until delivery: a claim with a live head authorization does not block another (20261124160000).
   'work-claims-delivered-paths-db',
   'work-claims-release-pr-open-db',
+  // Script identity: a script's P-256 key registered under its anchoring connection, used through /script-identity/v1 (7a226a65).
+  'script-identity-db',
 ].map((name) => `apps/clued-cloud/tests/${name}.test.mjs`);
 // What those tests read besides the migrations: their shared test helpers, the worker code some of them bundle, the
 // Resource Center host and policy modules, the context compiler and the vendored Information Flow and DatasetSplit
@@ -367,6 +369,9 @@ const SOURCE_V2 = 'work/actions-hosted-migration/independent-ci-v1';
 // (Task 77e88395, PLAN-targeted-balanced-allocation-20261130 §15). The whole tree is scanned: a helper a named test
 // imports and a test file nobody named count too.
 export const CLOCK_SCAN_COMMAND = { cwd: '.', argv: ['node', 'scripts/ci/test-clock-scan.mjs', '--check', '--base', '{base}'] };
+// Every test file runs in a required suite or is listed (check-tests-covered.mjs). One object, in the clued-cloud suite and
+// in PREPUSH_COMMANDS (Task 137c2c7d, PLAN-137c2c7d-prepush-tests-covered-20261211 §3).
+export const COVERAGE_COMMAND = { cwd: '.', argv: ['node', 'scripts/ci/check-tests-covered.mjs', '--base', '{base}'] };
 export const SUITE_COMMANDS = {
   'retrigger-counter': [{ cwd: '.', argv: ['node', '--test', 'scripts/ci/retrigger-counter.test.mjs'] }],
   'compute-panel': [{ cwd: '.', argv: [PYTHON, '-I', '-B', 'tests/test_compute_panel.py'] }],
@@ -440,7 +445,7 @@ export const SUITE_COMMANDS = {
     // Every test file runs in a required suite or is listed, and both lists only shrink against the base: a check, so it takes
     // the job's base from here (Task 700f2b68; PLAN-main-red-real-repo-20261124 §4.3). Last, so the units before it keep their
     // shard numbers; one command, run whole, so one shard runs it.
-    { cwd: '.', argv: ['node', 'scripts/ci/check-tests-covered.mjs', '--base', '{base}'] },
+    COVERAGE_COMMAND,
     // The real-clock scan (CLOCK_SCAN_COMMAND): after the coverage check, so the units before it keep their shard numbers.
     CLOCK_SCAN_COMMAND,
   ],
@@ -467,11 +472,13 @@ export const SUITE_COMMANDS = {
 
 // What the push entry runs before a push, on the tree the push would merge into main (--run-prepush; task 3435f8bf,
 // FABLE-ci-one-round-20261124 §3.2 and §3.7 ruling 1). A command joins only when it reads tracked files alone, uses only
-// Node's and Python's standard library, gives one answer on every platform and takes under 120 seconds; and only once the
-// same static check has failed a whole CI round twice. A suite's commands are referenced, never copied: one place each.
+// Node's and Python's standard library, gives one answer on every platform and takes under 120 seconds; and once the
+// same static check has failed a whole CI round. A suite's commands are referenced, never copied: one place each.
 export const PREPUSH_COMMANDS = [
   { cwd: '.', argv: ['node', '--test', 'scripts/ci/main-entry-realpath.test.mjs'] },
   ...SUITE_COMMANDS['runner-budget-policy'],
+  // Red a whole CI round on 12-11 (#1664, task 137c2c7d): about a second, git and the standard library; its {base} is --base.
+  COVERAGE_COMMAND,
   // Red a whole CI round twice on 11-30 (Task 77e88395): seconds, git and the standard library; its {base} is --base.
   CLOCK_SCAN_COMMAND,
 ];
@@ -727,6 +734,27 @@ export function outputLines(check, selection) {
 // limits (two suites at once) assume.
 export function testConcurrency(cores = os.availableParallelism()) {
   return Math.max(2, Math.min(4, Math.floor(cores / 4)));
+}
+
+// The test files one command runs at once (task 33670baf): node --test takes its last --test-concurrency=N, a hosted job's
+// {db-concurrency} or {unit-concurrency} testConcurrency, and otherwise Node's own default, availableParallelism - 1 (at
+// least 1). Every other command (python -m unittest, a script) runs its files one after another. residentFilePool's
+// limit and affected-plan.mjs's wall-clock estimate both read it here.
+export function commandConcurrency(argv, cores = os.availableParallelism()) {
+  if (argv[0] !== 'node' || !argv.includes('--test')) return 1;
+  for (let at = argv.length - 1; at >= 0; at -= 1) {
+    if (argv[at] === '{db-concurrency}' || argv[at] === '{unit-concurrency}') return testConcurrency(cores);
+    const limit = /^--test-concurrency=(\d+)$/.exec(argv[at]);
+    if (limit && Number(limit[1]) >= 1) return Number(limit[1]);
+  }
+  return Math.max(1, cores - 1);
+}
+
+// The wall-clock seconds of files that run `concurrency` at a time (task 33670baf): no less than the longest file, and no
+// less than their sum spread over the slots.
+export function wallSeconds(seconds, concurrency = 1) {
+  if (seconds.length === 0) return 0;
+  return Math.max(Math.max(...seconds), seconds.reduce((sum, value) => sum + value, 0) / Math.max(1, concurrency));
 }
 
 // No base commit: unset, empty, or GitHub's all-zero SHA. expandArgv refuses {base} then, executeSuite refuses the suite.
@@ -1364,12 +1392,12 @@ export function candidateSuites(check, root, { platform = null, trusted = fileUR
 const MONO_SHARD_SECONDS = 200;
 export const monoSecondsFor = (env, platform) => (env.RUNNER_ENVIRONMENT === 'github-hosted' && platform === 'win32' ? MONO_SHARD_SECONDS : null);
 
-function planSuiteShards(ids, { root, env, total, seconds, log = console.log, monoSeconds = null }) {
+function planSuiteShards(ids, { root, env, total, seconds, log = console.log, monoSeconds = null, cores = os.availableParallelism() }) {
   const steps = [];
   const missing = new Map();
   for (const id of ids) {
     const report = path.join(env.RUNNER_TEMP || os.tmpdir(), `${id}-report.json`);
-    const options = { root, base: env.CI_BASE_SHA, report, hosted: env.GITHUB_ACTIONS === 'true', seconds, shardSecondsFile: SHARD_SECONDS_PATH };
+    const options = { root, base: env.CI_BASE_SHA, report, hosted: env.GITHUB_ACTIONS === 'true', cores, seconds, shardSecondsFile: SHARD_SECONDS_PATH };
     try {
       for (const command of requiredCommands(id, root, { env, report, log })) {
         const argv = commandArgv(command, { ...options, cwd: path.join(root, command.cwd) });
@@ -1396,19 +1424,28 @@ export function planShards(check, { root, env = process.env, platform = hostPlat
 // --run <suite> --shard i/n runs), each unit by the table, an untimed one by `untimed`. units counts the units (`every`
 // commands, which run on each shard, are none). Throws for an unknown suite or a list naming a file the checkout lacks
 // (PLAN-affected-whole-suite-timeout-20261203 §二 1: affected-plan.mjs weighs and splits whole-suite entries by it).
-export function suiteShardSeconds(id, { root, env = process.env, total = 1, seconds = new Map(), untimed = 1, log = () => {} } = {}) {
-  const steps = planSuiteShards([id], { root, env, total, seconds, log }).get(id);
+// walls is each shard's wall-clock seconds (task 33670baf): per command, wallSeconds of its units in that shard at the
+// command's concurrency (commandConcurrency on `cores`), summed over the commands, which run one after another.
+export function suiteShardSeconds(id, { root, env = process.env, total = 1, seconds = new Map(), untimed = 1, log = () => {},
+  cores = os.availableParallelism() } = {}) {
+  const steps = planSuiteShards([id], { root, env, total, seconds, log, cores }).get(id);
   const missing = steps.find((step) => step.missing);
   if (missing) throw new ListedFilesMissing(id, missing.missing);
   const loads = new Array(total).fill(0);
+  const walls = new Array(total).fill(0);
   let units = 0;
   for (const step of steps) {
+    const byShard = new Map();
     for (const unit of step.units) {
-      loads[unit.shard - 1] += unit.timed ? unit.weight : untimed;
+      const value = unit.timed ? unit.weight : untimed;
+      loads[unit.shard - 1] += value;
+      byShard.set(unit.shard, [...(byShard.get(unit.shard) ?? []), value]);
       units += 1;
     }
+    const concurrency = commandConcurrency(step.argv, cores);
+    for (const [shard, values] of byShard) walls[shard - 1] += wallSeconds(values, concurrency);
   }
-  return { loads, units };
+  return { loads, walls, units };
 }
 
 function shardTiming(file) {
@@ -1559,7 +1596,7 @@ export function runPrepush(root, { base, env = process.env, spawn = spawnSync, l
 }
 
 export async function runSuite(id, { root, env = process.env, log = console.log, files = null, shard = null,
-  targetedTiming = false, beforeStart, signal, onBlocked } = {}) {
+  shardSecondsFile = null, targetedTiming = false, beforeStart, signal, onBlocked } = {}) {
   // A suite this file does not have may be one the candidate adds (requiredCommands reads it); not in this file's own checkout.
   if (!Object.hasOwn(SUITE_COMMANDS, id) && (files || !candidateSelectorOf(root, fileURLToPath(import.meta.url), id))) {
     throw new Error(`unknown suite: ${id}`);
@@ -1582,7 +1619,8 @@ export async function runSuite(id, { root, env = process.env, log = console.log,
   // job enters through that node's own admission (the slot below), like any targeted run started on that node.
   const onTargetNode = Boolean(files) && targetedOnNode(env);
   if (env.GITHUB_ACTIONS === 'true' && !onTargetNode) {
-    return executeSuite(id, { root, env, log, ...(shard ? { shard } : {}), ...(files ? { files } : {}) });
+    return executeSuite(id, { root, env, log, ...(shard ? { shard } : {}), ...(shardSecondsFile ? { shardSecondsFile } : {}),
+      ...(files ? { files } : {}) });
   }
   // The local suite slot runs the suite whole: a shard of it would pass having run a part.
   if (shard) {
@@ -1801,8 +1839,10 @@ function runCandidateSuite(id, { root, env = process.env, log = console.log, sha
 
   const argv = [real(candidate), '--run', id, '--root', root];
   if (shard) argv.push('--shard', `${shard.index}/${shard.total}`);
+  // The candidate's shard packs by the table this run packs by (task 33670baf).
   const childEnv = { ...testEnv(env), GITHUB_ACTIONS: env.GITHUB_ACTIONS, RUNNER_TEMP: env.RUNNER_TEMP,
-    [HOST_LACKS_VARIABLE]: env[HOST_LACKS_VARIABLE], [QUARANTINE_FILE_VARIABLE]: env[QUARANTINE_FILE_VARIABLE], [CANDIDATE_PASS]: '1' };
+    [HOST_LACKS_VARIABLE]: env[HOST_LACKS_VARIABLE], [QUARANTINE_FILE_VARIABLE]: env[QUARANTINE_FILE_VARIABLE], [CANDIDATE_PASS]: '1',
+    ...(env.CLUED_SHARD_SECONDS_JSON ? { CLUED_SHARD_SECONDS_JSON: env.CLUED_SHARD_SECONDS_JSON } : {}) };
   const logFile = path.join(env.RUNNER_TEMP || os.tmpdir(), `${id}-candidate-${randomUUID()}.log`);
   log(`${id}: 可信入口已通过，开始用候选入口再跑一遍`);
   // A regular file captures both streams in order without waiting on pipes held by a descendant.
@@ -1943,7 +1983,7 @@ function residentFilePool(command, argv, cwd) {
       || !args.every((arg) => !arg.startsWith('-') || LISTED_TEST_SWITCH.test(arg))) return null;
   const limit = args.findLast((arg) => arg.startsWith('--test-concurrency='))?.split('=')[1];
   if (limit !== undefined && (!Number.isSafeInteger(Number(limit)) || Number(limit) < 1)) return null;
-  return { files, concurrency: Number(limit) || Math.max(1, os.availableParallelism() - 1) };
+  return { files, concurrency: commandConcurrency(argv) };
 }
 
 // POSIX signals the file's group from inside its verified session. An exited guard's numeric PID is only
@@ -3249,7 +3289,10 @@ async function main(argv, env = process.env) {
   if (runIndex >= 0) {
     const rootIndex = argv.indexOf('--root');
     const root = rootIndex >= 0 ? path.resolve(argv[rootIndex + 1]) : ROOT;
-    return runSuiteWithCandidate(target, { root, env: await jobStart(env), shard });
+    // A shard packs by the table the plan packed by (task 33670baf): the affected-plan job hands it over as
+    // CLUED_SHARD_SECONDS_JSON; empty or unusable, both ends use the checked-in table.
+    const jobEnv = await jobStart(env);
+    return runSuiteWithCandidate(target, { root, env: jobEnv, shard, ...(shard ? { shardSecondsFile: shardSecondsFileFromEnv(jobEnv) } : {}) });
   }
   const index = selectedIndex >= 0 ? selectedIndex : argv.indexOf('--check');
   const check = index >= 0 ? argv[index + 1] : undefined;

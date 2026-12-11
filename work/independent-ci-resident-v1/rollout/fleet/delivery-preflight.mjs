@@ -174,8 +174,11 @@ export async function fleetDeliveryPreflight({ candidate, readFleetRegistry, clo
 
 // 25282558 出包前逐环演算（D:/w/tmp/PLAN-ringwalk-20261210.md §1、§3、§5）：名册行带出的节点 facts（src/fleet-facts.mjs 采集、心跳上报）
 // 喂给候选包里同一份判定（package-lifecycle.ps1 的 Test-*，pwsh dot-source），逐节点演算，多项不符一次报全。
-// 首次引入：采集器不在 g20261211130659 及以前的包里，上一封印包（节点在跑的那一代）不新于它时节点交不出 facts，只记录不拒。
-const ringwalkEnforced = sealed => (packageGenerationOf(sealed?.version) ?? 0n) > 20261211130659n;
+// 按节点判，不按名册整体（任务 25282558 返修）：节点自己在 ≤g20261211130659（没有采集器）的代、或交上来的 facts 是 v1 采集器的，
+// 都交不出可信的事实，记未演算、不拒——按名册整体的上一封印强制，会把给没升上去的节点升级的那个包也拒掉。
+const RINGWALK_LAST_COLLECTORLESS_GENERATION = 20261211130659n;
+// v1 采集器读的是 SYSTEM 的 hive（OPERATOR_WSL 是假象），v2 起读操作者的；写字面常量，不跟当前采集器版本号走。
+const RINGWALK_MIN_COLLECTOR = 2;
 
 // 判定脚本：只补 bootstrap.ps1 里判定用到的三个函数（不 dot-source bootstrap：它顶层改 PSModulePath、开 StrictMode），再 dot-source 候选的
 // package-lifecycle.ps1，只调 Invoke-FleetCleanupPreflight 自己调的同一个纯函数 Test-FleetCleanupPreflightFacts（25282558 PR-B (c)：顺序、
@@ -277,26 +280,39 @@ export function pwshRingwalkJudge({ readCandidateFile, pwsh = 'pwsh', tempDir = 
 
 const RINGWALK_MISSING = 'FLEET_RINGWALK_FACTS_MISSING';
 const RINGWALK_JUDGE_FAILED = 'FLEET_RINGWALK_JUDGE_FAILED';
-// registry：名册快照（qualifyDelivery 的 last，带 nodes 与 previousSeal）；recipients：fleetDeliveryPreflight 放行的收件节点 {id, node}。
-// 每台节点一个去处：心跳不新鲜（名册行收到 facts 已超过 STALE_AFTER_MS，或常驻从没上报）→ unjudged，只能真跑，不挡其余节点；
-// 在岗却没有新鲜 facts（没有、不是最新一拍、契约不对、清单读不出）→ FLEET_RINGWALK_FACTS_MISSING；其余交 judge 一次判完。
-// 返回 PASS（无项）、RECORDED（有项但首次引入那一代只记录）或 REFUSED，problems 是全部节点的全部项。
-export async function fleetRingwalk({ registry, recipients, judge, now }) {
+// registry：名册快照（qualifyDelivery 的 last，带 nodes 与 observedAt）；recipients：fleetDeliveryPreflight 放行的收件节点 {id, node}。
+// 每台节点一个去处，先判心跳、再看 facts（心跳时刻 lastHeartbeatAt 与名册 observedAt 同取自库时钟，不跟 runner 时钟比）：
+// 1. 常驻从没上报（residentSeen=false），或最后心跳比名册早过 STALE_AFTER_MS → unjudged（NO_HEARTBEAT / HEARTBEAT_STALE），不论有没有 facts；
+// 2. 名册节点行根本不带 lastHeartbeatAt 键（库在 20261212010000 之前，节点行没有这一投影）→ unjudged（HEARTBEAT_NOT_PROJECTED）：
+//    门没有心跳输入，与“从没上报”同类只能真跑（readRegistration 同一约定：缺的字段读作“不知道”，不拒）；库带不带这一投影
+//    由发布门接口探针 residentHeartbeat 判（缺即拒发布，由同一流水线补迁移），这里不重复拒。
+//    带了键、心跳新鲜但时刻读不出 → FLEET_RINGWALK_FACTS_MISSING（HEARTBEAT_AT_UNKNOWN）；
+// 3. 心跳新鲜、没有 facts：节点自己的代没有采集器（packageVersion 空或 ≤g20261211130659）→ unjudged（NO_COLLECTOR），更新的代 → FACTS_MISSING；
+// 4. 有 facts：不是最新一拍、契约不对、清单读不出 → FACTS_MISSING；采集器低于 RINGWALK_MIN_COLLECTOR → unjudged（COLLECTOR_OUTDATED）；其余交 judge 一次判完。
+// 返回 PASS（无项）或 REFUSED，problems 是全部节点的全部项；判出来的项一律拒。now 不再用（心跳新旧只认库时钟）。
+export async function fleetRingwalk({ registry, recipients, judge }) {
   const rows = new Map((Array.isArray(registry?.nodes) ? registry.nodes : []).map(row => [row?.id, row]));
+  const observedAt = Date.parse(registry?.observedAt);
   const problems = [], unjudged = [], toJudge = [];
   for (const { id, node } of recipients) {
     const row = rows.get(id);
     const missing = detail => problems.push({ id, node, reason: RINGWALK_MISSING, detail });
-    const facts = row?.facts ?? null;
+    const skip = detail => unjudged.push({ id, node, detail });
+    if (row?.residentSeen === false) { skip('NO_HEARTBEAT'); continue; }
+    if (row && typeof row === 'object' && !Object.hasOwn(row, 'lastHeartbeatAt')) { skip('HEARTBEAT_NOT_PROJECTED'); continue; }
+    const heartbeatAt = Date.parse(row?.lastHeartbeatAt);
+    if (!Number.isFinite(heartbeatAt) || !Number.isFinite(observedAt)) { missing('HEARTBEAT_AT_UNKNOWN'); continue; }
+    if (observedAt - heartbeatAt > STALE_AFTER_MS) { skip('HEARTBEAT_STALE'); continue; }
+    const facts = row.facts ?? null;
     if (!facts) {
-      if (row?.residentSeen === false) unjudged.push({ id, node, detail: 'NO_HEARTBEAT' });
+      const generation = packageGenerationOf(row.packageVersion);
+      if (generation === null || generation === undefined || generation <= RINGWALK_LAST_COLLECTORLESS_GENERATION) skip('NO_COLLECTOR');
       else missing('NO_FACTS');
       continue;
     }
-    const receivedAt = Date.parse(facts.receivedAt);
-    if (!Number.isFinite(receivedAt) || now - receivedAt > STALE_AFTER_MS) { unjudged.push({ id, node, detail: 'HEARTBEAT_STALE' }); continue; }
     if (facts.currentHeartbeat !== true) { missing('NOT_IN_LATEST_HEARTBEAT'); continue; }
     if (facts.value?.contract !== FLEET_FACTS_CONTRACT) { missing('CONTRACT'); continue; }
+    if (!(facts.value.collectorVersion >= RINGWALK_MIN_COLLECTOR)) { skip('COLLECTOR_OUTDATED'); continue; }
     if (facts.value.inventory?.ok !== true) { missing(`INVENTORY_UNREADABLE:${facts.value.inventory?.code ?? 'null'}`); continue; }
     toJudge.push({ id, node, facts: facts.value });
   }
@@ -319,7 +335,5 @@ export async function fleetRingwalk({ registry, recipients, judge, now }) {
       }
     }
   }
-  const enforced = ringwalkEnforced(registry?.previousSeal);
-  const status = !problems.length ? 'PASS' : enforced ? 'REFUSED' : 'RECORDED';
-  return { status, enforced, problems, unjudged, verdicts };
+  return { status: problems.length ? 'REFUSED' : 'PASS', problems, unjudged, verdicts };
 }
