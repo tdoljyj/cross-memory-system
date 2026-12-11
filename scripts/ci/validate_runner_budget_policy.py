@@ -405,14 +405,17 @@ LONG_TERM_HOSTED_JOBS = {
         # 癸′（任务 1a84f92a）: comments only, the header and the gitleaks job no longer name the deleted scaffold workflow.
         # Task ae9796a9（PLAN-ae9796a9-pinned-deb-20261210）: affected-part's declared Git step takes the pinned .deb through
         # scripts/ci/pinned-deb.mjs instead of apt (was affected-part 5120b5cc…; control and the other jobs keep their bytes).
+        # 任务 33670baf（PLAN-33670baf-shard-critical-path-20261211 块 A+B）：affected-plan 输出 <平台>_seconds，affected-part 与
+        # affected-part-windows 带 CLUED_SHARD_SECONDS_JSON（原 affected-plan ed8fa1ef…、affected-part bbd7e9f3…、
+        # affected-part-windows e28aacea…；control 与其余作业字节不变）。
         "control_sha256": "06cc53c62d5c272fcc31e984a0774f9badc8152f5c39c0e664a81940239bace5",
         "jobs": {
             "gitleaks": "d3c02db7e59fba3e98781735d9f0042eef2696a93928af42d0856e9f211a6f0b",
             "trivy": "8e467e8cc8bd499574916a8c92c2a3a20b0d03efb91da3d0592911abfa299938",
             "contract-placement": "0e6ddfe2a02e48dccc185a2780061c8d448b5b42046853b2a88ddaf8982527ee",
-            "affected-plan": "ed8fa1ef0771fba3fae30cd20e85a342a79939053bb7fea29d1fc2a0bcca5c3c",
-            "affected-part": "bbd7e9f3d5dde7c5db41ab1c1126abfce3b5719dfb1cc69263466b1ec7408f5d",
-            "affected-part-windows": "e28aacea337990fd1731f22d6538996e36a7fa1f67a98e391ab9332ff8e03ea2",
+            "affected-plan": "d07326b095b4247cb52afcec8b117c85d80754ea02e202ac51838b4b957c9fe4",
+            "affected-part": "8f3ea4c92e7aa773732fe21cbfd4df38c3e21bd5bc665b361e3867181966eb6d",
+            "affected-part-windows": "18e4d8bc802d1592bdf0f7b4f542153ddacde1fe9c96a43e65e325f392a4bace",
             "affected-tests": "21932cf400d63baface6597350de44d2046e3b4dbfa6e4ea3fc5bfc1b3017902"
         }
     },
