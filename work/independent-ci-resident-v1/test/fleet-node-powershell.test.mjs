@@ -471,8 +471,13 @@ Write-StepLine 'launcher' 'failed' 'INSTALL_NOT_COMPLETED' ([ordered]@{ exit = 1
     { name: 'launcher', result: 'failed', rejectCode: 'INSTALL_NOT_COMPLETED', detail: { exit: 1 } }], launcher.out);
   assert.equal(launcher.lines.at(-1), 'returned: the function value', 'a step line never becomes part of a function\'s value');
   const tpl = fs.readFileSync(TPL, 'utf8');
-  assert.match(tpl, /\$Done\.add_CollectionChanged\(\{[\s\S]{0,1200}name = \[string\]\$step; result = \$lineResult; rejectCode = \$lineReject; detail = \$lineDetail/, 'every completed launcher step prints its line (failed with its reject code when the step left one: test/launcher-verify-not-passed.test.mjs)');
-  assert.match(tpl, /function Stop-Launch\(\[string\]\$code, \$detail\) \{\r?\n  if \(Test-Path -LiteralPath 'function:Write-StepLine'\) \{ Write-StepLine 'launcher' 'failed' \$code \$null \}/, 'a stop prints its line first (its detail is the terminal\'s)');
+  // every launcher step runs through Invoke-LaunchStep (Register-LaunchSteps, task 9caf64ae): its start line, then an end line of its own
+  // name, failed with its reject code when the step left one (test/launcher-verify-not-passed.test.mjs) or with the code it threw
+  assert.match(tpl, /function Invoke-LaunchStep\(\[string\]\$__lsName\) \{\r?\n  Write-StepLine \$__lsName\r?\n[\s\S]{0,900}?\r?\n    Write-StepLine \$__lsName \$\(if \(\$__lsCode\) \{ 'failed' \} else \{ 'ok' \}\) \$__lsCode \$__lsDetail\r?\n/, 'every launcher step writes its start and an end of its own name');
+  assert.match(tpl, /\nRegister-LaunchSteps\r?\n\r?\n#region main\r?\n/, 'the steps are registered once, after every function and before the main region');
+  assert.doesNotMatch(tpl, /\$Done\.add_CollectionChanged\(\{[\s\S]{0,1200}\[Console\]::Out/, 'the progress handler only records: a step\'s line is its own end line');
+  // a stop outside every step prints a Stop-Launch pair of its own first; inside a step that step's failed end carries the code
+  assert.match(tpl, /function Stop-Launch\(\[string\]\$code, \$detail\) \{\r?\n(?:  #[^\n]*\r?\n)*  if \(-not \(Get-Variable LaunchStepDepth -Scope Script -ValueOnly -ErrorAction SilentlyContinue\) -and \(Test-Path -LiteralPath 'function:Write-StepLine'\)\) \{\r?\n    Write-StepLine 'Stop-Launch'\r?\n    Write-StepLine 'Stop-Launch' 'failed' \$code \$null\r?\n/, 'a stop outside every step prints its pair first');
 });
 
 // d81efffe: after the Owner's one UAC the reinstall either installs or refuses before anything is removed, naming every item at once,
