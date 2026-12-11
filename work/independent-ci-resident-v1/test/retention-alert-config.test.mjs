@@ -14,6 +14,12 @@ import { ReceiptChain } from '../src/receipts.mjs';
 import { main as generationTool } from '../tools/retention-generations.mjs';
 
 const DAY = 86_400_000;
+// e1d617af (PLAN-e1d617af-retention-false-alarm-20261211 二.A): the upgrader carries every operation on to 900-terminal.json, so
+// an operation directory with a UUID name and no (or a not yet written) terminal means one thing only: an upgrade in progress.
+const OP = '0f3a5c2e-6b1d-4e8f-9a7b-1c2d3e4f5a6b';
+const RECORD = n => JSON.stringify({ generation: n, packageManifestSha256: 'a'.repeat(64), filesSha256: 'b'.repeat(64),
+  residentBinPath: 'r', brokerBinPath: 'b', companionTaskArguments: 'c' });
+const TERMINAL = outcome => JSON.stringify({ contract: 'x', opId: OP, seq: 900, step: 'terminal', kind: 'terminal', outcome, code: null, generation: 9, grantId: null, at: '2026-11-08T08:00:00.000Z' });
 const START = Date.parse('2026-11-08T08:00:00Z');
 const missing = () => ({ rule: RETENTION_RULE, refused: 'RETENTION_KEEP_LIST_UNREADABLE', classes: null, protected: null,
   deferred: 0, deleted: [], deletedBytes: 0, stopped: null });
@@ -110,8 +116,71 @@ test('archived generations retain three distinct newest generations and never to
   assert.deepEqual(result.deleted, ['g1', 'g2']);
   assert.deepEqual((await fs.readdir(path.join(root, 'archive'))).sort(), ['g1-1', 'g1-rolled-back-op', 'g3', 'g4', 'g4-1', 'g5']);
   assert.equal((await fs.stat(path.join(root, 'generations/g1'))).isDirectory(), true);
-  await fs.mkdir(path.join(root, 'upgrade/ops/in-flight'));
-  assert.equal((await pruneArchivedGenerations({ root })).code, 'RETENTION_GENERATIONS_BOUNDARY_UNCONFIRMED');
+  // e1d617af: an upgrade operation without its terminal record is an upgrade in progress, not a broken layout: skip, report nothing.
+  await fs.mkdir(path.join(root, 'upgrade/ops', OP));
+  for (const allowDelete of [false, true]) {
+    const busy = await pruneArchivedGenerations({ root, allowDelete });
+    assert.equal(busy.code, null, `in-flight upgrade reports no code (allowDelete ${allowDelete})`);
+    assert.equal(busy.skipped, 'UPGRADE_IN_PROGRESS');
+    assert.deepEqual(busy.deleted, []);
+  }
+  assert.deepEqual((await fs.readdir(path.join(root, 'archive'))).sort(), ['g1-1', 'g1-rolled-back-op', 'g3', 'g4', 'g4-1', 'g5'], 'nothing deleted while in flight');
+});
+
+async function generationsRoot(t, { ops = true } = {}) {
+  const root = await tempRoot(t);
+  await fs.mkdir(path.join(root, ops ? 'upgrade/ops' : 'upgrade'), { recursive: true });
+  await fs.writeFile(path.join(root, 'upgrade/current.json'), JSON.stringify({ generation: 9 }));
+  for (let n = 1; n <= 5; n++) {
+    await fs.mkdir(path.join(root, 'archive', `g${n}`), { recursive: true });
+    await fs.writeFile(path.join(root, 'archive', `g${n}`, 'generation.json'), RECORD(n));
+  }
+  return root;
+}
+
+test('upgrade in flight: review reports nothing, switch gap included', async t => {
+  const root = await generationsRoot(t);
+  let now = START;
+  const clock = () => now, receipts = await ReceiptChain.open(path.join(root, 'receipts'), clock);
+  const notifier = new RetentionNotifier({ receipts, clock, reviewGenerations: () => pruneArchivedGenerations({ root }) });
+  const generationKeys = () => notifier.active().map(a => a.key).filter(k => k.startsWith('retention:generations:'));
+  const step = async () => { now += 60_000; await notifier.step(); };
+  await fs.mkdir(path.join(root, 'upgrade/ops', OP));
+  await fs.rm(path.join(root, 'upgrade/current.json'));
+  await step();
+  assert.deepEqual(generationKeys(), [], 'operation without terminal while current.json is being switched: no alert');
+  assert.equal((await pruneArchivedGenerations({ root, allowDelete: true })).skipped, 'UPGRADE_IN_PROGRESS');
+  await fs.writeFile(path.join(root, 'upgrade/ops', OP, '900-terminal.json'), '');
+  await step();
+  assert.deepEqual(generationKeys(), [], 'terminal created but not yet written: still in flight');
+  assert.equal((await pruneArchivedGenerations({ root })).skipped, 'UPGRADE_IN_PROGRESS');
+  await fs.rm(path.join(root, 'upgrade/ops', OP, '900-terminal.json'));
+  await fs.writeFile(path.join(root, 'upgrade/ops', OP, '900-terminal.json'), TERMINAL('SUCCEEDED'));
+  await fs.writeFile(path.join(root, 'upgrade/current.json'), JSON.stringify({ generation: 9 }));
+  await step();
+  assert.deepEqual(generationKeys(), ['retention:generations:RETENTION_GENERATIONS_MAINTENANCE_REQUIRED'], 'finished upgrade: review resumes');
+  const since = notifier.active().find(a => a.key.startsWith('retention:generations:')).at;
+  await fs.mkdir(path.join(root, 'upgrade/ops', '1a2b3c4d-5e6f-4a8b-9c0d-1e2f3a4b5c6d'));
+  await step();
+  assert.deepEqual(generationKeys(), ['retention:generations:RETENTION_GENERATIONS_MAINTENANCE_REQUIRED'], 'a skipped review keeps the last answer');
+  assert.equal(notifier.active().find(a => a.key.startsWith('retention:generations:')).at, since);
+});
+
+test('real layout problems are still reported, not mistaken for an upgrade in flight', async t => {
+  const noOps = await generationsRoot(t, { ops: false });
+  assert.equal((await pruneArchivedGenerations({ root: noOps })).code, 'RETENTION_GENERATIONS_BOUNDARY_UNCONFIRMED', 'archive without upgrade/ops');
+  const failed = await generationsRoot(t);
+  await fs.mkdir(path.join(failed, 'upgrade/ops', OP));
+  await fs.writeFile(path.join(failed, 'upgrade/ops', OP, '900-terminal.json'), TERMINAL('ROLLBACK_FAILED'));
+  assert.equal((await pruneArchivedGenerations({ root: failed })).code, 'RETENTION_GENERATIONS_BOUNDARY_UNCONFIRMED', 'ROLLBACK_FAILED needs the Owner');
+  const foreign = await generationsRoot(t);
+  await fs.mkdir(path.join(foreign, 'upgrade/ops/in-flight'));
+  assert.equal((await pruneArchivedGenerations({ root: foreign })).code, 'RETENTION_GENERATIONS_BOUNDARY_UNCONFIRMED', 'non-UUID operation without terminal');
+  await fs.writeFile(path.join(foreign, 'upgrade/ops/in-flight/900-terminal.json'), TERMINAL('SUCCEEDED'));
+  assert.equal((await pruneArchivedGenerations({ root: foreign })).code, 'RETENTION_GENERATIONS_BOUNDARY_UNCONFIRMED', 'non-UUID operation with a terminal');
+  const record = await generationsRoot(t);
+  await fs.rm(path.join(record, 'archive/g1/generation.json'));
+  assert.equal((await pruneArchivedGenerations({ root: record })).code, 'RETENTION_GENERATIONS_RECORD_INVALID', 'archive/g1 without generation.json');
 });
 
 test('unconfirmed generation record or changed approval deletes no archived generation', async t => {
