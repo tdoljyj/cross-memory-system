@@ -67,8 +67,12 @@ test('一拍 waiting：拍末经 log 输出恰好一条每步结论 notice，含
     assert.ok(message.includes(`"reason":${JSON.stringify(step.reason)}`), message);
     assert.ok(message.includes(`"stage10":${JSON.stringify(step.stage10)}`), message);
   }
-  // 没组批的原因在 facts.wouldDo（本场景 reason 为 null）：每步那一行带上它，摘要与 notice 同一行。
-  assert.ok(message.includes('"wouldDo":"NO_FRONT"'), message);
+  // 没组批的原因在 facts.wait（本场景 reason 为 null）：每步那一行带上它，摘要与 notice 同一行。
+  // R2：上车门红（gitleaks）= QUEUE_GATE_RED，red 为该 PR；notice 里不再有 wouldDo。
+  const last = JSON.parse(message.split('%0A').at(-1).replaceAll('%25', '%'));
+  assert.equal(last.wait?.code, 'QUEUE_GATE_RED', message);
+  assert.deepEqual(last.wait?.red, [MEMBERS[0].pr], message);
+  assert.ok(!message.includes('wouldDo'), message);
   const summary = fs.readFileSync(file, 'utf8').trim().split('\n').map(line => line.replace(/^- /, ''));
   assert.deepEqual(message.split('%0A').map(part => part.replaceAll('%25', '%')), summary, '与摘要同一行 JSON，一步一段');
 });
@@ -99,4 +103,73 @@ test('notice 超 4096：从最前面的步骤丢，首段是“前 N 步略”�
   assert.match(parts[0], /^前 \d+ 步略（见步骤摘要）$/);
   const skipped = Number(parts[0].match(/\d+/)[0]);
   assert.deepEqual(parts.slice(1), lines.slice(skipped), '留下的各行与摘要逐行一致');
+});
+
+// 任务 889bc340（PLAN-889bc340-train-wait-reason）：每拍 notice 写真实等待原因 wait，而不是常量 wouldDo。
+async function beatOf(w, { log = () => {}, rpcWrap = null, env = {} } = {}) {
+  const rpc = async (name, input) => {
+    if (input.action === 'ci_flaky_pending') return { status: 'ok', pending: [] };
+    const reply = rpcWrap ? await rpcWrap(input.command) : undefined;
+    return reply === undefined ? w.server(input.command) : reply;
+  };
+  const transport = await openHostedTransport({ rpc, repository: REPO, repositoryId: REPOSITORY_ID, sourceManifestSha256: SOURCE });
+  return hostedEntry.hostedBeat({ transport, github: w.github, landing: w.landing, job: trainJob(SOURCE), layerOfPaths: () => 'code',
+    clock, executorAppId: EXECUTOR, actions: w.flakyActions, rpc, repository: REPO, log, env });
+}
+const lastStepLine = lines => {
+  const prefix = '::notice title=列车拍每步结论::';
+  const notice = lines.find(line => line.startsWith(prefix));
+  assert.ok(notice, lines.join('\n'));
+  return JSON.parse(notice.slice(prefix.length).split('%0A').at(-1).replaceAll('%25', '%'));
+};
+
+test('R1 队里一个成员、上车门 affected-tests 还在跑：notice 报 QUEUE_BOARDING 带该 PR，stage10 TRAIN_QUEUE_WAITING，无 wouldDo，拍不红', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  w.boarding.get(MEMBERS[0].headSha).runs = [boardingRun({ 'affected-tests': 'pending' })];
+  const lines = [];
+  const result = await beatOf(w, { log: line => lines.push(String(line)) });
+  const line = lastStepLine(lines);
+  assert.equal(line.wait?.code, 'QUEUE_BOARDING', JSON.stringify(line));
+  assert.deepEqual(line.wait.prs, [MEMBERS[0].pr]);
+  assert.equal(line.stage10, 'TRAIN_QUEUE_WAITING');
+  assert.equal(result.stage10, 'TRAIN_QUEUE_WAITING');
+  assert.ok(!('wouldDo' in line), JSON.stringify(line));
+  assert.equal(hostedEntry.hostedTickFailure(result), null);
+});
+
+test('R3 两个成员上车门都绿，第一拍组批推暂存，第二拍 S 的检查还在跑：ACTIVE_BATCH，那一行的 batch 与 members 是真的', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR });
+  await beatOf(w);
+  const batchId = w.batch.batchId;
+  assert.ok(batchId);
+  const lines = [];
+  const result = await beatOf(w, { log: line => lines.push(String(line)) });
+  const line = lastStepLine(lines);
+  assert.equal(result.stage10, 'TRAIN_FRONT_BATCH_RUNNING');
+  assert.equal(line.wait?.code, 'ACTIVE_BATCH', JSON.stringify(line));
+  assert.equal(line.batch, batchId);
+  assert.deepEqual(line.members, MEMBERS.slice(0, 2).map(m => m.pr));
+});
+
+test('R4 hostedTickFailure：TRAIN_QUEUE_WAITING 且 stage8 为空是在等，不判红', () => {
+  assert.equal(hostedEntry.hostedTickFailure({ stage10: 'TRAIN_QUEUE_WAITING', stage8: null }), null);
+});
+
+// 护栏（修前修后都绿）：组批被拒且不是 ci_head_lease_held，这一拍照旧红；队空且无事可做照旧 NO_FRONT。
+test('护栏：batch_reserve 被拒（非 ci_head_lease_held）这一拍照旧判红', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR });
+  const result = await beatOf(w, { rpcWrap: async command => command.action === 'batch_reserve'
+    ? { status: 'rejected', error_code: 'ci_work_lease_stale', reason: 'ci_work_lease_stale' } : undefined });
+  assert.match(String(hostedEntry.hostedTickFailure(result)), /TRAIN_BATCH_RESERVE_REJECTED:ci_work_lease_stale/);
+});
+
+test('护栏：队空且无事可做仍是 NO_FRONT', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [] });
+  const result = await beatOf(w);
+  assert.equal(result.stage10, 'NO_FRONT');
+  assert.equal(hostedEntry.hostedTickFailure(result), null);
 });

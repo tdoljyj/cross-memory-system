@@ -44,7 +44,11 @@ export const WOULD_DO = Object.freeze(['NOT_ON_DUTY', 'NO_FRONT', 'FRONT_AMBIGUO
 export const DECISIONS_V2 = Object.freeze(['TRAIN_REVOKE_UNCONFIRMED', 'TRAIN_SWEEP_INCOMPLETE', 'TRAIN_TAKEOVER_SWEEP_PENDING', 'TRAIN_SOURCE_MISMATCH',
   'TRAIN_LANDED_TREE_MISMATCH', 'TRAIN_FRONT_BUDGET_SHORT', 'TRAIN_FRONT_ATTEMPTS_USED', 'FRONT_ADOPTED', 'FRONT_RETURNED', 'FRONT_FAILED_REPORTED', 'REVOKE_ONLY_DONE',
   'TRAIN_SOURCE_UNREADABLE', 'TRAIN_FRONT_BATCH_RUNNING', 'TRAIN_STRICT_OFF', 'TRAIN_FRONT_NOT_PROVEN', 'TRAIN_LANDING_STATE_UNREADABLE',
-  'FRONT_CHECKS_MISSING_YIELDED']);
+  'FRONT_CHECKS_MISSING_YIELDED', 'TRAIN_QUEUE_WAITING']);
+// TRAIN_QUEUE_WAITING (任务 889bc340): no open batch and this run could not form one; the reason is in facts.wait (TRAIN_WAIT_CODES).
+// TRAIN_FRONT_BATCH_RUNNING stays the ending while a batch is open.
+export const TRAIN_WAIT_CODES = Object.freeze(['MORE_WORK', 'HEAD_RESUME', 'POLICY_CHANGED', 'ACTIVE_BATCH', 'DRAIN', 'POSITION_GAP',
+  'QUEUE_BOARDING', 'QUEUE_GATE_RED', 'QUEUE_RETURNED', 'QUEUE_NOT_READY', 'MAIN_MOVED', 'RESERVE_REJECTED']);
 // FRONT_CHECKS_MISSING_YIELDED (Fable 11-20 补“车头缺必需检查”): the merge slot was green but a required check was missing when its re-run budget
 // was used up, or at the longest wait (REQUIRED_YIELD_REASONS, in front.required.yieldReason): the front gave the slot to the next claim.
 // D6 §8.4 (b): TRAIN_LANDING_STATE_UNREADABLE, push mode would open the front batch but this node's landing state cannot be read while it
@@ -367,6 +371,12 @@ const validLanding = l => plain(l) && Object.keys(l).every(k => ['error', 'mainS
 // R3 lean: the rules' optional appScans (train-rules.mjs#rulesetFacts): the scans this App must still publish, RULE_SCAN_NAMES order, each once.
 const validAppScans = v => Array.isArray(v) && v.length <= RULE_SCAN_NAMES.length && v.every(n => RULE_SCAN_NAMES.includes(n))
   && v.every((n, i) => i === 0 || RULE_SCAN_NAMES.indexOf(v[i - 1]) < RULE_SCAN_NAMES.indexOf(n));
+// facts.wait (mode on only, optional): why this run is waiting. { code, prs: <=10 PR numbers, red: subset of prs, batch: null | { batchId, members: PR numbers } }
+const validWait = (w, mode) => mode === 'on' && plain(w) && TRAIN_WAIT_CODES.includes(w.code)
+  && (w.prs === undefined || (Array.isArray(w.prs) && w.prs.length <= 10 && w.prs.every(n => Number.isSafeInteger(n) && n > 0)))
+  && (w.red === undefined || (Array.isArray(w.red) && Array.isArray(w.prs) && w.red.every(n => w.prs.includes(n))))
+  && (w.batch === null || (plain(w.batch) && typeof w.batch.batchId === 'string' && w.batch.batchId.length > 0 && w.batch.batchId.length <= 200
+    && Array.isArray(w.batch.members) && w.batch.members.length <= 10 && w.batch.members.every(n => Number.isSafeInteger(n) && n > 0)));
 const validRules = r => r === null || (plain(r) && typeof r.strict === 'boolean' && typeof r.mergeOnly === 'boolean'
   && Object.keys(r).every(k => ['strict', 'mergeOnly', 'appScans'].includes(k)) && (r.appScans === undefined || validAppScans(r.appScans)));
 const quiet = f => f.openFrontBatch === null && f.requestPause === null && f.sweep.revoked === 0 && f.sweep.unconfirmed === 0 && !f.sweep.proofWritten
@@ -386,6 +396,7 @@ export function validateTrainFacts(f) {
     || !DECISIONS.includes(f.decision) || !validSweep(f.sweep, Date.parse(f.at)) || !validActions(f.actions) || !validNodes(f.nodes) || !count(f.nodesDropped)
     || !(f.requestPause === null || (REQUEST_PAUSE_CODES.includes(f.requestPause) && f.decision === f.requestPause && f.mode === 'on'))
     || !(f.openFrontBatch === null || (f.mode === 'on' && validBatch(f.openFrontBatch)))
+    || !(f.wait === undefined || validWait(f.wait, f.mode))
     || (f.mode === 'on' && (f.decision === 'OPEN_FRONT_BATCH') !== (f.openFrontBatch !== null))
     || !(f.frontBind === undefined || (f.mode === 'on' && f.decision === 'TRAIN_TAKEOVER_SWEEP_PENDING' && f.wouldDo === 'FRONT_NOT_BOUND' && validFrontBind(f.frontBind)
       && f.front?.pr === null && f.front.claimId === f.frontBind.claimId))
