@@ -442,7 +442,7 @@ LONG_TERM_HOSTED_JOBS = {
         "jobs": {
             "decide": "55f16337c61faac5bd18ea3511724f87fec39296ce994083cec92a086e5cc722",
             "recover": "2788f89ea97f91664b71a1a89c8246ba3f48dd4a79758115b2c77bea9f88bfdf",
-            "halt": "40643271606a7022c6804996a01c6b361d18a6e4460440482f6c34d824ad398a"
+            "halt": "a27d186544bd480410962336b7647e05b89f184aa52df0f14cffe1dfe22d53e0"
         }
     },
     # E1（PLAN-pr-to-merge-latency-20261202 §2）: the daily whole-tree registration of main's known dependency
@@ -553,11 +553,11 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # 作业数不增（was ae4592a4… / 控制段不变 / 1a183e8d…）。
  'clued-cloud-production-release.yml': {'kind': 'legacy',
                                        'predecessor_commit': 'd7da5f5926f8720d1c2675c7224f417a1da359c2',
-                                       'workflow_sha256': 'c31df9cbe556b5e17e8a6764e20cab7fedeacf546c35f8fc5f68c484dea2d17b',
+                                       'workflow_sha256': '85efdd612a06f83e35e1aa92caedb376c1f917bac7735212806495eae86e94e8',
                                        'predecessor': {'control_sha256': '5fe5907c67e557a5ffdae9ffc7b3da3b724e015ae11b5945a1cb5564d932e58f',
                                                        'jobs': {'release': 'a595f8ca810d915fd2921a6ba43d277f51da0e65b9def36679c0dea3ca120626'}},
                                        'successor': {'control_sha256': '3177a32f258c1318c9aaa3b62c9d2abce536018107ca06aa86714468c5a56a0b',
-                                                     'jobs': {'release': 'e0af686ca28d84f90b641b500542097684310d82a20240683c4ec95ff5393c12'}}},
+                                                     'jobs': {'release': '6d47eba28eba63662b2bf4186cf14e18a7875fe16753e5f135a89656ab0df760'}}},
  # Task ae9796a9（PLAN-ae9796a9-pinned-deb-20261210）：ICU 兼容包改经 scripts/ci/pinned-deb.mjs 按钉住的 SHA-256 取；
  # 遗留债务行逐字不动，控制段不变、作业数不增（verify-and-attest was e0a68828…）。
  'clued-currentness-post-deploy-attestation.yml': {'kind': 'legacy',
