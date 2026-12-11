@@ -400,6 +400,24 @@ ConvertTo-Json -Compress @((Test-OldRootQuiet).codes)
             CONTINUE.build(str(self.s.launcher), ci_root=str(self.s.ci))
         self.assertEqual((caught.exception.code, caught.exception.detail), ('PRIOR_LAUNCHER_REFUSED', 'NOT_A_CONTINUATION_OF_THIS_TEMPLATE'))
 
+    def test_the_main_region_is_the_line_alone_not_any_text_that_names_it(self):
+        # a launcher whose text before the real #region main names the marker (here: a comment above it) must still be cut at the marker's own line
+        fragment, finish = CONTINUE.reviewed_sources()
+        self.s.write()
+        raw = self.s.launcher.read_bytes()
+        source, block, _ = CONTINUE.RESUME.parse_original(raw, sha(raw))   # the prior launcher as build() reads it
+        marker = '#region main'
+        head, _ = source.split(marker, 1)
+        self.assertEqual(head.count(marker), 0)   # the template's own marker is the only one before it
+        note = '# see ' + marker + ' below\n'
+        source = source.replace(head + marker, head + note + marker, 1)
+        result = CONTINUE.transform(source, block, block, '', 'a-timeout', None, fragment, finish)
+        self.assertEqual(result.count(marker), 2)   # the note that names the marker, and the launcher's own
+        self.assertIn(note, result)   # the note is carried over as it is
+        self.assertLess(result.index(note), result.index(marker + '\n'))   # ahead of the real marker: where the old split cut
+        main = result.split(marker + '\n', 1)[1]
+        self.assertEqual(main.count('$continue = Step-Continue'), 1)   # the continuation's own step, once, in the real main region
+
     def test_the_command_is_generate_py_with_two_paths_and_no_node_value(self):
         generate = str(LAUNCHER / 'generate.py')
         missing = str(self.s.root / 'no-such-launcher.ps1')
