@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { SPECIFIER_PATTERNS } from '../../apps/clued-cloud/scripts/select-tests.mjs';
-import { coverage, isTestFile, planTargetedFiles, suiteFiles, TABLE_PATH, trackedFiles } from './check-tests-covered.mjs';
+import { coverage, isTestFile, OPAQUE_SCOPES, planTargetedFiles, suiteFiles, TABLE_PATH, trackedFiles } from './check-tests-covered.mjs';
 import { CI_SCRIPT_TEST_DIRS, IMPORT_PATTERNS, SUITES, SUITE_COMMANDS, ciScriptTests, commandArgv, planFiles, requiredCommands } from './ci-required-selection.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -574,6 +574,81 @@ test('T4 OPAQUE_SCOPES bounds a registered reader; a registration whose reader l
   assert.throws(() => plan({ opaqueScopes: new Map([[GOV + 'y.test.mjs', []]]) }), /OPAQUE_SCOPES 过时登记：scripts\/ci\/self-hosted\/node-governance\/y\.test\.mjs/);
 });
 
+test('T4b a registered prefix bounds the unbounded load to that prefix: a change under it selects the reader, one elsewhere does not', (t) => {
+  const reader = GOV + 'x.test.mjs';
+  const { put, plan } = plannedCheckout(t, {
+    [reader]: "const dir = mkdtempSync(path.join(os.tmpdir(), 'h-'));\nawait import(pathToFileURL(path.join(dir, 'h.mjs')).href);\n",
+    'kernel/x.mjs': 'export const x = 1;\n',
+  });
+  const opaqueScopes = new Map([[reader, ['kernel/']]]);
+  put('kernel/x.mjs', 'export const x = 2;\n');
+  const inside = plan({ opaqueScopes });
+  assert.deepEqual(inside.group('node-governance'), { suite: 'node-governance', files: [reader], reasons: [] });
+  assert.ok(inside.chain('node-governance', reader).includes('kernel/x.mjs'), String(inside.chain('node-governance', reader)));
+  assert.ok(inside.chain('node-governance', reader).some((link) => link.endsWith(DYNAMIC)), String(inside.chain('node-governance', reader)));
+  put('kernel/x.mjs', 'export const x = 1;\n');
+  put('lib/item.mjs', 'export const item = 2;\n');
+  const outside = plan({ opaqueScopes });
+  assert.ok(!outside.all.some((group) => group.files.includes(reader)), JSON.stringify(outside.all));
+});
+
+// What a registered bundle reader loads at run time is the bundle of clued-cloud sources (d23c91c7 A3). OPAQUE_SCOPES says
+// those sources import only apps/clued-cloud/ and kernel/; this is the check that says it stays true.
+const BUNDLE_PREFIXES = ['apps/clued-cloud/', 'kernel/'];
+const SOURCE_FILE = /\.(?:mjs|js|cjs|mts|cts|jsx|ts|tsx)$/;
+export function importsOutside(files, read, prefixes = BUNDLE_PREFIXES) {
+  const known = new Set(files);
+  const found = [];
+  for (const file of files.filter((one) => SOURCE_FILE.test(one) && prefixes.some((prefix) => one.startsWith(prefix)))) {
+    const text = read(file).replace(/\/\*[\s\S]*?\*\/|(^|[^:'"`])\/\/[^\r\n]*/g, '$1');
+    for (const match of text.matchAll(/\b(?:import|export)\b[^;'"]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\s*\(?\s*['"]([^'"]+)['"]/g)) {
+      const spec = match[1] ?? match[2];
+      const base = spec.startsWith('@/') ? 'apps/clued-cloud/' + spec.slice(2) : spec.startsWith('.') ? path.posix.join(path.posix.dirname(file), spec) : null;
+      if (base === null) continue;
+      const target = [base, ...['.ts', '.tsx', '.mjs', '.js', '.mts'].map((ext) => base + ext), ...['index.ts', 'index.mjs', 'index.js'].map((name) => base + '/' + name)]
+        .find((candidate) => known.has(candidate) && SOURCE_FILE.test(candidate));
+      if (target && !prefixes.some((prefix) => target.startsWith(prefix))) found.push(file + ' -> ' + target);
+    }
+  }
+  return found;
+}
+
+test('T9 the sources a registered bundle reader builds import no JavaScript outside the registered prefixes', () => {
+  const planted = importsOutside(['kernel/a.mjs', 'lib/b.mjs', 'apps/clued-cloud/worker/c.ts'],
+    (file) => ({ 'kernel/a.mjs': "import { b } from '../lib/b.mjs';\n", 'lib/b.mjs': '', 'apps/clued-cloud/worker/c.ts': "import { a } from '../../../kernel/a';\nimport x from 'pkg';\n" })[file]);
+  assert.deepEqual(planted, ['kernel/a.mjs -> lib/b.mjs']);
+  const prefixes = new Set([...OPAQUE_SCOPES.values()].flat());
+  assert.deepEqual([...prefixes].sort(), [...BUNDLE_PREFIXES].sort());
+  const files = trackedFiles(ROOT);
+  const sources = files.filter((file) => ['apps/clued-cloud/worker/', 'apps/clued-cloud/app/', 'kernel/'].some((prefix) => file.startsWith(prefix)));
+  assert.ok(sources.length > 100, String(sources.length));
+  assert.deepEqual(importsOutside(sources, (file) => readFileSync(path.join(ROOT, file), 'utf8'), [...prefixes]).slice(0, 20), []);
+});
+
+test('T10 a const directory is a top-level const only: a nested const of the same name in another function is no edge', (t) => {
+  const { put, plan } = plannedCheckout(t, {
+    [RES + 'test/a.test.mjs']: "function find() {\n  const ps = fileURLToPath(new URL('../lib/', import.meta.url));\n  return ps;\n}\n" +
+      "export function run(options) {\n  const { ps } = options;\n  return `. ${path.join(ps, 'a.ps1')}`;\n}\n",
+    [RES + 'lib/a.ps1']: '',
+  });
+  put(RES + 'lib/a.ps1', '# revised\n');
+  const result = plan();
+  assert.equal(result.chain('resident-node', RES + 'test/a.test.mjs'), undefined);
+  assert.ok(result.reasons.some((reason) => reason.includes('lib/a.ps1 缺少')), result.reasons.join('\n'));
+});
+
+test('T11 a nested document a content-bound suite checks keeps that suite on its rule-B fallback beside a narrow group', (t) => {
+  const doc = 'skills/clued/references/engineering.md';
+  const { put, plan } = plannedCheckout(t, { [doc]: '# Engineering\n' });
+  put(doc, '# Engineering, revised\n');
+  put('lib/item.mjs', 'export const item = 2;\n');
+  const result = plan();
+  for (const suite of ['components', 'pinned-registries']) {
+    assert.ok((result.group(suite)?.reasons ?? []).some((reason) => reason.includes('engineering.md 缺少可静态定位的引用边')),
+      suite + ': ' + JSON.stringify(result.all));
+  }
+});
+
 test('T5 PowerShell Join-Path literals from $PSScriptRoot are edges; a bare variable dot-source still falls back', (t) => {
   const { put, plan } = plannedCheckout(t, {
     [RES + 'test/a.test.mjs']: "const script = fileURLToPath(new URL('../ps/test-x.ps1', import.meta.url));\n",
@@ -593,8 +668,8 @@ test('T5 PowerShell Join-Path literals from $PSScriptRoot are edges; a bare vari
 
 test('T6 a path joined on a const directory inside a template string is a resource edge; a mkdtemp directory is not', (t) => {
   const { put, plan } = plannedCheckout(t, {
-    [RES + 'test/a.test.mjs']: 'export function run(q) {\n' +
-      "  const ps = fileURLToPath(new URL('../lib/', import.meta.url));\n" +
+    [RES + 'test/a.test.mjs']: "const ps = fileURLToPath(new URL('../lib/', import.meta.url));\n" +
+      'export function run(q) {\n' +
       "  const program = String.raw`\n    . ${q(path.join(ps, 'a.ps1'))}\n  `;\n  return program;\n}\n",
     [RES + 'test/b.test.mjs']: "const dir = mkdtempSync(path.join(os.tmpdir(), 'x-'));\nconst script = `. ${path.join(dir, 'c.ps1')}`;\n",
     [RES + 'lib/a.ps1']: '', [RES + 'test/c.ps1']: '',

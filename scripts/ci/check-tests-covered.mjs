@@ -312,6 +312,13 @@ function constDirectories(file, text, code) {
     if (code(match)) declared.set(match[1], (declared.get(match[1]) ?? 0) + 1);
   }
   const here = path.posix.dirname(file);
+  // Only a top-level const is trusted: a nested one can share its name with a destructured, catch or other binding elsewhere.
+  let level = 0;
+  const depth = new Int32Array(text.length + 1);
+  for (let index = 0; index < text.length; index++) {
+    depth[index] = level;
+    if (code({ index }) && (text[index] === '{' || text[index] === '}')) level += text[index] === '{' ? 1 : -1;
+  }
   const evaluate = (expression) => {
     if (new RegExp('^(?:' + DIRNAME + ')$').test(expression)) return here;
     const url = /^fileURLToPath\s*\(\s*new\s+URL\s*\(\s*(['"])([^'"]+)\1\s*,\s*import\.meta\.url\s*\)\s*\)$/.exec(expression);
@@ -323,13 +330,16 @@ function constDirectories(file, text, code) {
   };
   for (const match of text.matchAll(/(?:^[ \t]*|[;{}]\s*|\bexport\s+)const\s+([\w$]+)\s*=\s*([^;\r\n]+?)\s*(?=;|\r?\n|$)/gm)) {
     const at = match.index + match[0].indexOf('const');
-    if (excludedAt(code, at) || declared.get(match[1]) !== 1) continue;
+    if (excludedAt(code, at) || depth[at] !== 0 || declared.get(match[1]) !== 1) continue;
     const directory = evaluate(match[2].trim());
     if (directory !== null && !parameterOf(text, match[1])) directories.set(match[1], directory);
   }
   return directories;
 }
 const excludedAt = (code, index) => !code({ index });
+// Suites that check a path tree by its bytes (a component version, a pinned copy): a nested document under that tree is their
+// input whether or not a scanned source names it (d23c91c7 B3), so they keep the rule-B fallback.
+const CONTENT_BOUND_SUITES = new Set(['components', 'pinned-registries']);
 // A parameter of the same name shadows the const inside its function.
 const parameterOf = (text, name) => new RegExp(String.raw`(?:\bfunction\b[^(]*\(|\()[^()]*(?<![\w$.])` + name.replace(/\$/g, '\\$') +
   String.raw`(?![\w$])[^()]*\)\s*(?:=>|\{)|(?<![\w$.])` + name.replace(/\$/g, '\\$') + String.raw`\s*=>`).test(text);
@@ -575,7 +585,7 @@ for (const [reader, inputs] of [
 // temporary directory or a generated file. A prefix-bounded load of the same reader keeps its own prefix. A registered
 // reader without an unbounded opaque load fails the plan: the entry is stale.
 // esbuild outfile readers in the clued-cloud tests: each loads a bundle it built into a mkdtemp directory from clued-cloud
-// sources, which import only apps/clued-cloud (and its @/ alias) and kernel/ (checked by d23c91c7 T8).
+// sources, which import only apps/clued-cloud (and its @/ alias) and kernel/ (check-tests-covered.test.mjs T9 walks the imports).
 const CLOUD_BUNDLE_READERS = `
   authorization-end-to-end ci-scheduling-stage1-worker context-ownership-api context-ownership-db
   currentness-build-attestation delegated-oauth-transport development-context-api integration-runtime-transport
@@ -998,7 +1008,7 @@ export function planTargetedFiles(root, suite, named, { env = process.env, platf
       for (const reader of reverseClosure([file], readers).parent.keys()) {
         for (const command of entries.get(reader) ?? []) ids.delete(command.suite);
       }
-      if (nestedDoc) for (const id of [...ids]) if (!names(id, path.posix.basename(file))) ids.delete(id);
+      if (nestedDoc) for (const id of [...ids]) if (!CONTENT_BOUND_SUITES.has(id) && !names(id, path.posix.basename(file))) ids.delete(id);
       for (const id of ids) {
         if (addedSuites.has(id)) {
           fallback(id, file + ' 缺少可静态定位的引用边，候选独有套件按 CI 选择整套执行');
