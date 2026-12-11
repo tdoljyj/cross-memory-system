@@ -236,6 +236,14 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
   // Authenticate its full Source and unchanged roles before projecting history.
   // Verify the later automation route's exact bytes and both complete roles,
   // then remove only that addition from this older historical projection.
+  {
+    // The report-skip G4 successor is a later addition than this historical projection: drop it, bytes pinned first.
+    const g4 = '.github/workflows/clued-g4-database.yml', skip = '31bfb891fef5b407b8914b8d12f844d9541a3ac4';
+    assert.equal(profileBefore.workflows[g4].accepted_sources.filter(x => x.workflow_blob === skip).length, 1);
+    assert.equal(rolesBefore.workflows[g4].sources[skip].length, 2);
+    profileBefore.workflows[g4].accepted_sources = profileBefore.workflows[g4].accepted_sources.filter(x => x.workflow_blob !== skip);
+    delete rolesBefore.workflows[g4].sources[skip];
+  }
   stripRegisteredG4NodeSuccessor(profileBefore, rolesBefore);
   stripRegisteredG4AutomationSuccessor(profileBefore, rolesBefore);
   stripRegisteredG4Successor(profileBefore, rolesBefore);

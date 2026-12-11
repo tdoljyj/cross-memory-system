@@ -251,13 +251,15 @@ jobs:
           retention-days: 7
 
       - name: Record the actual PR test tree
+        id: tested-tree
         if: success() && github.event_name == 'pull_request'
         env:
           REUSE_WORKFLOW: clued-g4-database.yml
           REUSE_REPORT_PATH: ${{ runner.temp }}/clued-tested-tree.json
         run: node ../../scripts/ci/clued-push-reuse.mjs --report
       - name: Upload the actual PR test tree
-        if: success() && github.event_name == 'pull_request'
+        if: success() && github.event_name == 'pull_request' && steps.tested-tree.outputs.written == 'true'
+        continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: clued-tested-tree-clued-g4-database.yml-${{ github.run_attempt }}
