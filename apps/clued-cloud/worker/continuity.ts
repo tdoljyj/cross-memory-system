@@ -6,6 +6,7 @@ import { databaseGatewayToken, resolveSupabaseConfig, type DatabaseGatewayEnv } 
 import { CI_CONNECTION_RENEW_PATH, handleCiConnectionRenew, handleCiNodeGatewayV1, isCiNodeGatewayPath } from "./ci-node-gateway-v1";
 import { GITHUB_EVENTS_PATH, handleGitHubEvents } from "./github-events-v1";
 import { handleCiHostedRpcV1, isCiHostedRpcPath } from "./ci-hosted-identity-v1";
+import { handleScriptIdentityV1, isScriptIdentityPath } from "./script-identity-v1";
 import { MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL, MODEL_DOMAIN_BOOTSTRAP_COMMIT_TOOL, isModelDomainTool, modelDomainSourceEnabled,
   modelDomainBootstrapRequestEnabled, modelDomainTools, modelDomainToolPolicies,
   type ModelDomainFeatureEnv, type ModelDomainToolName } from "./model-domain-tools";
@@ -140,6 +141,8 @@ const SUPPORTED_MCP_VERSIONS = [
   "2025-03-26",
 ] as const;
 const MAX_JSON_BYTES = 1024 * 1024;
+// Task 7a226a65: registers a local script key (script-identity-v1.ts is its door); gated with work claims.
+const SCRIPT_IDENTITY_TOOL = "clued_script_identity_register" as const;
 // The mcp.server version in config/clued-components.json (Task 6dfd7560).
 const KERNEL_VERSION = MCP_SERVER_VERSION;
 const RESOURCE_CENTER_AUTHORITY_CONTRACT = "clued.resource-center-authority/1";
@@ -1634,6 +1637,38 @@ const tools = [
   ...p5Tools,
   ...contextTools,
   ...workClaimTools,
+  {
+    // Task 7a226a65 (PLAN-7a226a65-auto-credential-20261211 §4 block B): register the public key of a local
+    // script so it can sign /script-identity/v1 requests as this connection. Shown only with work claims on.
+    name: SCRIPT_IDENTITY_TOOL,
+    description:
+      "Register the P-256 public key of a local script for this connection. The script then signs requests to /script-identity/v1 to renew, release, take over and verify its own work claims as this connection, within the listed scopes. Send the public key only (kty, crv, x, y); a private key is refused. Approval follows the owner grant rules; a pending answer carries the confirm link.",
+    inputSchema: {
+      type: "object",
+      required: ["public_jwk", "scopes"],
+      properties: {
+        public_jwk: {
+          type: "object",
+          required: ["kty", "crv", "x", "y"],
+          properties: {
+            kty: { const: "EC" },
+            crv: { const: "P-256" },
+            x: { type: "string", pattern: "^[A-Za-z0-9_-]{43}$" },
+            y: { type: "string", pattern: "^[A-Za-z0-9_-]{43}$" },
+          },
+          additionalProperties: false,
+        },
+        scopes: {
+          type: "array",
+          minItems: 1,
+          maxItems: 20,
+          uniqueItems: true,
+          items: { type: "string", pattern: "^(global|project:[0-9a-f-]{36})$" },
+        },
+      },
+      additionalProperties: false,
+    },
+  },
   ...ownerRequestTools,
   ...agentMessageTools,
   ...integrationTools,
@@ -1763,6 +1798,9 @@ export const publicToolPolicies = {
     scopes: ["audit:read"], readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true,
   },
   ...workClaimToolPolicies,
+  clued_script_identity_register: {
+    scopes: ["context:write"], readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true,
+  },
   ...ownerRequestToolPolicies,
   ...agentMessageToolPolicies,
   ...integrationToolPolicies,
@@ -1807,7 +1845,7 @@ export function publicMcpTools(env: Pick<ContinuityEnv, "PROJECT_VIEWS_V2" | "P5
     (!(tool.name in recordRpcByTool || tool.name in informationFlowRpcByTool) || recordsV2Enabled(env))
     && (!(tool.name in p5RpcByTool) || p5TenantWritesEnabled(env))
     && (!(tool.name in contextRpcByTool) || contextsEnabled(env))
-    && (!(tool.name in workClaimRpcByTool) || workClaimsEnabled(env))
+    && (!(tool.name in workClaimRpcByTool || tool.name === SCRIPT_IDENTITY_TOOL) || workClaimsEnabled(env))
     && (tool.name !== OWNER_REQUEST_TOOL || ownerRequestsEnabled(env))
     && (!(tool.name in agentMessageRpcByTool) || agentMessagesEnabled(env))
     && (!isIntegrationTool(tool.name) || integrationRuntimeEnabled(env))
@@ -1923,6 +1961,7 @@ const rpcByTool = {
   ...informationFlowRpcByTool,
   ...p5RpcByTool,
   ...workClaimRpcByTool,
+  clued_script_identity_register: "clued_script_identity_register_v1",
   ...agentMessageRpcByTool,
 } as const;
 
@@ -2637,7 +2676,7 @@ async function callTool(
   if (typeof name === "string" && name in p5RpcByTool && !p5TenantWritesEnabled(env)) {
     throw new HttpError(404, "BeamingFace P5 tenant writes are disabled.");
   }
-  if (typeof name === "string" && name in workClaimRpcByTool && !workClaimsEnabled(env)) {
+  if (typeof name === "string" && (name in workClaimRpcByTool || name === SCRIPT_IDENTITY_TOOL) && !workClaimsEnabled(env)) {
     throw new HttpError(404, "BeamingFace work claims are disabled.");
   }
   if (typeof name === "string" && name in agentMessageRpcByTool && !agentMessagesEnabled(env)) {
@@ -2693,7 +2732,10 @@ async function callTool(
   const base = withAuthorityCapture(name, gated);
   const inbox = startAgentInboxSummary(request, env, name, args, base);
   const captured = await withAgentMessages(env, name, await withWorkClaims(request, env, name, args, base), inbox);
-  const result = name in workClaimRpcByTool ? withConfirmUrl(captured, new URL(request.url).origin, "owner_request") : captured;
+  const result = name in workClaimRpcByTool ? withConfirmUrl(captured, new URL(request.url).origin, "owner_request")
+    // The script identity register answers a pending request with a top-level confirm_path.
+    : name === SCRIPT_IDENTITY_TOOL ? (withConfirmUrl({ request: captured }, new URL(request.url).origin) as { request: unknown }).request
+      : captured;
   return {
     content: [{ type: "text", text: JSON.stringify(result) }],
     structuredContent: result,
@@ -4097,6 +4139,7 @@ export async function handleContinuityRequest(
     }));
   if (isCiNodeGatewayPath(pathname)) return handleCiNodeGatewayV1(request, env);
   if (isCiHostedRpcPath(pathname)) return handleCiHostedRpcV1(request, env);
+  if (isScriptIdentityPath(pathname)) return handleScriptIdentityV1(request, env);
   const trace = createNativeReadTrace(request);
   const response = await handleContinuityRequestInner(request, env, ctx, trace);
   if (response) trace?.complete(response);
