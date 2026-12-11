@@ -157,3 +157,78 @@ test('G2: requestTickets reads the mode from the ticket name and takes an old ti
   assert.deepEqual([by['req-new-targeted'].suite, by['req-new-targeted'].targeted, by['req-new-targeted'].ticket], ['ci-suites', true, 4]);
   assert.deepEqual([by['req-legacy'].suite, by['req-legacy'].targeted], ['legacy', false]);
 });
+
+// Task c3068630: two tickets of different modes can sample at the same moment. Each reads the holders from its own loop-top
+// snapshot, empty for both, and each then publishes its reservation; the check must read the holders afresh and count only
+// the tickets earlier than itself (or already granted), so that of two such tickets the earlier one passes and the later one waits.
+let requestCount = 0;
+// One request directory as queueSuite leaves it, with the markers requestTickets reads.
+function publish(directory, { ticket, suite = 'clued-cloud', targeted: small = false, need, holding = false, granted = false, name }) {
+  requestCount += 1;
+  const request = name ?? `clued-local-suite-v1-${4000 + requestCount}-aa-00000000-0000-0000-0000-${String(requestCount).padStart(12, '0')}`;
+  mkdirSync(path.join(directory, request));
+  writeFileSync(path.join(directory, request, `ticket-${ticket}-${suite}${small ? '-targeted' : ''}`), '');
+  writeFileSync(path.join(directory, request, `need-${need}`), '');
+  if (holding) writeFileSync(path.join(directory, request, 'holding'), '');
+  if (granted) writeFileSync(path.join(directory, request, 'granted'), '');
+  return { name: request, ticket, need };
+}
+
+// The check as queueSuite builds it for one ticket.
+function checkFor(directory, mine, mode, sample) {
+  const gaps = (need, host, holders) => suiteCapacityGaps(need, host, holders).map(describeCapacityGap);
+  const capacity = { usage: async () => new Map(), sample: async () => sample };
+  const needs = { physical: mine.need, commit: GIB, cpu: 1 };
+  return () => slots.resourceCheck({ directory, name: mine.name, ticket: mine.ticket, need: needs, capacity, shortfalls: gaps,
+    signal: undefined, announce: () => assert.fail(`sample failed for ${mode}`), proven: () => ({ stale: new Set(), jobsGone: new Set() }) });
+}
+
+test('R: two tickets sampling together with empty snapshots let only the earlier one through', async (t) => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'clued-slots-race-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  // 10 GiB free: either ticket fits alone (8 and 4), both together (12) do not.
+  const sample = { physical: 10 * GIB, commit: 64 * GIB, cpu: 8 };
+  const early = publish(directory, { ticket: 1, need: 8 * GIB, holding: true });
+  const late = publish(directory, { ticket: 2, targeted: true, need: 4 * GIB, holding: true });
+  const [first, second] = await Promise.all([checkFor(directory, early, 'full', sample)(), checkFor(directory, late, 'targeted', sample)()]);
+  assert.equal(first, null, 'the earlier ticket is not held by the later, un-granted one');
+  assert.match(second, /^resources: physical memory \(need 4\.0 GiB, have 2\.0 GiB\)/);
+});
+
+test('R2: a tie in ticket number goes by request name, whichever check runs first', async (t) => {
+  const sample = { physical: 10 * GIB, commit: 64 * GIB, cpu: 8 };
+  for (const order of [['a', 'b'], ['b', 'a']]) {
+    const directory = mkdtempSync(path.join(os.tmpdir(), 'clued-slots-tie-'));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const uuid = (letter) => `00000000-0000-0000-0000-00000000000${letter}`;
+    const a = publish(directory, { ticket: 5, need: 8 * GIB, holding: true, name: `clued-local-suite-v1-4001-aa-${uuid('a')}` });
+    const b = publish(directory, { ticket: 5, targeted: true, need: 4 * GIB, holding: true, name: `clued-local-suite-v1-4002-aa-${uuid('b')}` });
+    const checks = { a: checkFor(directory, a, 'full', sample), b: checkFor(directory, b, 'targeted', sample) };
+    const results = {};
+    for (const key of order) results[key] = await checks[key]();
+    assert.equal(results.a, null, order.join());
+    assert.match(results.b, /^resources: physical memory/, order.join());
+  }
+});
+
+test('R3: a later ticket that is already granted still counts, and so does an earlier one that is only holding', async (t) => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'clued-slots-granted-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const sample = { physical: 10 * GIB, commit: 64 * GIB, cpu: 8 };
+  const granted = publish(directory, { ticket: 3, targeted: true, need: 4 * GIB, holding: true, granted: true });
+  const early = publish(directory, { ticket: 1, need: 8 * GIB, holding: true });
+  assert.match(await checkFor(directory, early, 'full', sample)(), /^resources: physical memory \(need 8\.0 GiB, have 6\.0 GiB\)/);
+  const reading = publish(directory, { ticket: 9, targeted: true, need: GIB, holding: false });
+  assert.match(await checkFor(directory, reading, 'targeted', sample)(), /^resources: physical memory \(need 1\.0 GiB, have -2.0 GiB\)/);
+});
+
+test('R4: the holders are read at the check, not taken from the snapshot', async (t) => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), 'clued-slots-fresh-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const sample = { physical: 10 * GIB, commit: 64 * GIB, cpu: 8 };
+  const mine = publish(directory, { ticket: 2, targeted: true, need: 4 * GIB });
+  const check = checkFor(directory, mine, 'targeted', sample);
+  assert.equal(await check(), null);
+  publish(directory, { ticket: 1, need: 8 * GIB, holding: true }); // published after the loop top
+  assert.match(await check(), /^resources: physical memory/);
+});
