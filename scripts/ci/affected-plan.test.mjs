@@ -456,3 +456,54 @@ test('CLI：选择器对候选缺失文件的 ::notice 不进 stdout，stdout �
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// Task cebb0699（方案 A）：上车门按实测秒数装份。外部秒数表由 --seconds-json 文件传入（形状同 CLUED_SHARD_SECONDS_JSON）；
+// secondsFromFile 经命名空间取：它在修前不存在，这样修前只红新用例。
+const MEASURED_FILES = Array.from({ length: 31 }, (_, at) => (at === 0 ? 'apps/clued-cloud/test/slow.test.mjs' : `apps/clued-cloud/test/f${at}.test.mjs`));
+const measuredTable = () => Object.fromEntries(MEASURED_FILES.map((file, at) => [file, at === 0 ? 600 : 60]));
+const measuredPlan = (suite) => ({ graphMs: 1, groups: [{ suite, files: [...MEASURED_FILES], reasons: [] }], matches: [] });
+
+test('cebb0699 外部实测表：600 秒的文件单独占一份，各份实测秒数最大不超过平均的 1.5 倍', async () => {
+  const dir = mkdtempSync(path.join(process.env.TEMP ?? os.tmpdir(), 'affected-seconds-'));
+  try {
+    const file = path.join(dir, 'seconds.json');
+    writeFileSync(file, JSON.stringify(measuredTable()));
+    const loaded = affectedPlanModule.secondsFromFile(file);
+    assert.ok(loaded.table, '读得到的实测表要返回表');
+    const deps = { selectSuites: oneSuite('clued-cloud'), planTargetedFiles: async (root, suite) => measuredPlan(suite) };
+    const plan = await affectedPlan({ files: [SRC], platform: 'win32', seconds: loaded.table, deps });
+    const real = measuredTable();
+    const sums = plan.parts.map((part) => part.flatMap((entry) => entry.files ?? []).reduce((sum, name) => sum + real[name], 0));
+    const slowPart = plan.parts.find((part) => part.some((entry) => (entry.files ?? []).includes(MEASURED_FILES[0])));
+    assert.deepEqual(slowPart.flatMap((entry) => entry.files), [MEASURED_FILES[0]], '600 秒的文件单独一份');
+    const average = sums.reduce((a, b) => a + b, 0) / sums.length;
+    assert.ok(Math.max(...sums) <= average * 1.5, `各份实测秒数 ${sums.join('/')}，最大超过平均 ${average} 的 1.5 倍`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('cebb0699 实测表读不到或不合形状：退回仓库表，计划照常输出（护栏）', async () => {
+  const dir = mkdtempSync(path.join(process.env.TEMP ?? os.tmpdir(), 'affected-seconds-'));
+  try {
+    const bad = path.join(dir, 'bad.json');
+    const empty = path.join(dir, 'empty.json');
+    writeFileSync(bad, '{"a": "x"');
+    writeFileSync(empty, '');
+    for (const file of [path.join(dir, 'missing.json'), bad, empty]) {
+      const loaded = affectedPlanModule.secondsFromFile?.(file) ?? { table: null };
+      assert.equal(loaded.table, null, file);
+      const deps = { selectSuites: oneSuite('clued-cloud'), planTargetedFiles: async (root, suite) => measuredPlan(suite) };
+      const plan = await affectedPlan({ files: [SRC], platform: 'win32', seconds: loaded.table, deps });
+      assert.equal(plan.mode, 'targeted');
+      assert.ok(plan.parts.length > 0);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('cebb0699 parseArgs 认 --seconds-json', () => {
+  assert.equal(affectedPlanModule.parseArgs(['--platform', 'win32', '--seconds-json', 'x.json']).secondsJson, path.resolve('x.json'));
+  assert.equal(affectedPlanModule.parseArgs(['--platform', 'win32']).secondsJson, null);
+});
