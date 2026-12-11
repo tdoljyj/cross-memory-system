@@ -83,7 +83,7 @@ export const HEARTBEAT_INPUT_KEYS = Object.freeze(['action', 'scope', 'state', '
 // An alert the cloud has no word for must never cost the beat: a beat carrying alerts that the server refuses (SERVER_REJECTED) is
 // sent again at once without them, and those (kind, key, text) are held back from then on (tried again once the text changes); a
 // failure on the way (transport, 5xx, an unreadable answer) just carries them again on the next beat.
-export const HEARTBEAT_ALERT_KINDS = Object.freeze(['pool-alert', 'fleet-lag', 'retention']);
+export const HEARTBEAT_ALERT_KINDS = Object.freeze(['pool-alert', 'fleet-lag', 'retention', 'fleet-reinstall']);
 // Every minute (ADR 0026; was 10 minutes): the failover watchdog judges a holder lost after FAILOVER_SILENCE_MINUTES without a beat,
 // so a node that is alive must be heard well inside that. A failed beat is tried again after 30 s, not after a
 // whole interval, so one lost request never looks like silence.
