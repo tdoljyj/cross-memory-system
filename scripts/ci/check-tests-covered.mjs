@@ -388,6 +388,7 @@ const FLEET_POWERSHELL_CALLS = [
 // Runtime paths produced by path composition, directory enumeration or
 // a subprocess call. Each edge points from an input to its actual reader.
 const RUNTIME_READERS = new Map([
+  [APP_TESTS + 'fixtures/node-test-stdout-after-frame.mjs', [APP_TESTS + 'node-test-stdout-after-frame.test.mjs']],
   ['config/node-governance-standard.json', [GOVERNANCE_TEST, RESIDENT + '/test/test_linux_tool.py']],
   [FLEET + '/test/fixtures/clued-decision-mutate-3bc571a6.json', [FLEET + '/test/publish-fixtures.mjs']],
   ['scripts/ci/ci-shard-seconds.json', ['scripts/ci/ci-required-selection.mjs', 'scripts/ci/local-verify.mjs']],
