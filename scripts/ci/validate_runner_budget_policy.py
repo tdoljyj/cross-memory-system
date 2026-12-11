@@ -407,14 +407,17 @@ LONG_TERM_HOSTED_JOBS = {
         # Task ae9796a9（PLAN-ae9796a9-pinned-deb-20261210）: affected-part's declared Git step takes the pinned .deb through
         # scripts/ci/pinned-deb.mjs instead of apt (was affected-part 5120b5cc…; control and the other jobs keep their bytes).
         # 任务 eb3152a9：五个作业的 setup-node 从 24.19.0 升到 24.21.0，修测试运行器帧后文本反序列化崩（was gitleaks d3c02db7…, contract-placement 0e6ddfe2…, affected-plan ed8fa1ef…, affected-part bbd7e9f3…, affected-part-windows e28aacea…; control, trivy and affected-tests keep their bytes).
+        # 任务 33670baf（PLAN-33670baf-shard-critical-path-20261211 块 A+B）：affected-plan 输出 <平台>_seconds，affected-part 与
+        # affected-part-windows 带 CLUED_SHARD_SECONDS_JSON（原 affected-plan ed8fa1ef…、affected-part bbd7e9f3…、
+        # affected-part-windows e28aacea…；control 与其余作业字节不变）。
         "control_sha256": "06cc53c62d5c272fcc31e984a0774f9badc8152f5c39c0e664a81940239bace5",
         "jobs": {
             "gitleaks": "5812e3a79b9608de62a195fc5d8f69aaba75a1809fa3e25a4ee598dced24e001",
             "trivy": "8e467e8cc8bd499574916a8c92c2a3a20b0d03efb91da3d0592911abfa299938",
             "contract-placement": "47ff0769ad21e36c740cd40bcabb3505987236e33d5be3ac6cdbacedfc16c0a0",
-            "affected-plan": "61e9a6117cacd228506fdd837ff0e6964756749f5a0b4680078fb1fcef2b60be",
-            "affected-part": "9e835831c603211ed4db4f9d242d6c70c21f2f4351e8aa13878198b62d287ad5",
-            "affected-part-windows": "2f5dde8497b343d3cfd3bcbfaa2242a0ff09bf8b375663a44a749ad2ec77c7f1",
+            "affected-plan": "7a80f1942623cc058bef0afbfb17f91d6beace92814ba6c60d392928d6d964e8",
+            "affected-part": "d30eeda539d9de5b3a312d3aeb4fb0258579e948e3ae7bc4620f168087426979",
+            "affected-part-windows": "83c5b04008ee4923a0f0f7a29121e713705ddde1e57b14aae55d51581ef6484d",
             "affected-tests": "21932cf400d63baface6597350de44d2046e3b4dbfa6e4ea3fc5bfc1b3017902"
         }
     },
