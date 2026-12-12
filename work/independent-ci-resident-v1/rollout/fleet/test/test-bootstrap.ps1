@@ -33,13 +33,15 @@ $functions = @{}
 foreach ($f in $ast.FindAll({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] }, $true)) { $functions[$f.Name] = $f.Extent.Text }
 # The host stage's elevation functions live in package-lifecycle.ps1 (bootstrap.ps1 has a size limit); they are taken from it by AST too.
 $lifecycleAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1'), [ref]$null, [ref]$null)
+# 1942c168: the "does not elevate" assertions below read the moved functions' text too (they only read bootstrap.ps1's, and passed whatever the lifecycle held).
+$lifecycleText = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1'))
 foreach ($f in $lifecycleAst.FindAll({ param($a) $a -is [Management.Automation.Language.FunctionDefinitionAst] }, $true)) { if ($f.Name -cin @('Start-ShellRunAs','Get-BootstrapRerunArguments','Restart-Bootstrap','Get-BootstrapOwnerNow','Wait-BootstrapOwnerBeat','Invoke-HostElevation','Invoke-Elevated')) { $functions[$f.Name] = $f.Extent.Text } }
 Yes ($functions.ContainsKey('Get-Key')) 'present:Get-Key'
 if ($functions.ContainsKey('Get-Key')) { . ([scriptblock]::Create($functions['Get-Key'])) }
 Case 'first-install:one-UAC' {
   $bootstrap = $functions['Invoke-Bootstrap']
   Yes ($bootstrap -match 'Invoke-HostElevation \$entryScript' -and $functions['Invoke-HostElevation'] -match "Invoke-Elevated 'install'" -and
-    $bootstrap -notmatch "Invoke-Elevated 'host'") 'first-install:host-and-launcher-use-one-elevation'
+    $bootstrap -notmatch "Invoke-Elevated 'host'" -and $lifecycleText -notmatch "Invoke-Elevated 'host'") 'first-install:host-and-launcher-use-one-elevation'
   Yes ($functions['Invoke-Stage'] -match "(?s)FIRST_INSTALL_HOST_READY.*Invoke-FirstInstallLauncher") 'first-install:launcher-starts-only-after-host-ready'
 }
 Case 'lifecycle:OS facts instead of the prior install receipt' {
@@ -1754,6 +1756,24 @@ Case 'delivery: a UAC answered 37 minutes after publication still installs this 
     if ([IO.Directory]::Exists($FleetDeliveryRoot)) { [IO.Directory]::Delete($FleetDeliveryRoot, $true) }
   }
 }
+# 1942c168: the preview recheck's own delivery read (the `$latest =` before the maintenance preview) stops like the first read: a refusal
+# of Get-FleetDeliverySubject (its code, the problems it names) reaches Stop-Bootstrap instead of escaping as a bare exception.
+Case 'preview-recheck: a refused delivery recheck stops with the code and the problems it names' {
+  $recheckAst = [Management.Automation.Language.Parser]::ParseInput($functions['Invoke-Bootstrap'], [ref]$null, [ref]$null)
+  $recheck = $recheckAst.Find({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq '$latest' -and
+    $n.Right.Extent.Text -match 'Get-FleetDeliverySubject' }, $true)
+  Yes ($null -ne $recheck) 'preview-recheck:assignment-found'
+  if ($recheck) {
+    $seen = @{ stops = 0; stage = $null; code = $null; problems = $null }
+    function Get-FleetDeliverySubject { $e = [InvalidOperationException]::new('FLEET_REINSTALL_DELIVERY_EXPIRED'); $e.Data['problems'] = @('expiresAt'); throw $e }
+    function Stop-Bootstrap($stage, $code, $detail) { $seen.stops++; $seen.stage = $stage; $seen.code = $code; $seen.problems = $detail.problems }
+    $operator = 'S-1-5-21-1-2-3-1001'; $ReinstallOperation = '00000000-0000-4000-8000-000000000001'
+    $thrown = ''
+    try { & ([scriptblock]::Create($recheck.Extent.Text)) } catch { $thrown = $_.Exception.Message }
+    Yes ($thrown -ceq '' -and $seen.stops -eq 1 -and $seen.code -ceq 'FLEET_REINSTALL_DELIVERY_EXPIRED' -and @($seen.problems) -ccontains 'expiresAt') (
+      "preview-recheck:stops-with-code-and-problems (threw: $thrown; stops $($seen.stops); code $($seen.code))")
+  }
+}
 Case 'self-pull: stale reinstall resume excuses the task its own stop-writers disabled' {
   $body = $functions['Invoke-Stage']
   $at = $body.IndexOf('$entryEvidence = Get-FleetReinstallEntryEvidence')
@@ -2818,7 +2838,7 @@ $stageBody = $text.Substring($text.IndexOf('function Invoke-Stage '))
 $stageBody = $stageBody.Substring(0, $stageBody.IndexOf("`nfunction "))
 Yes ($stageBody -match 'finally' -and $stageBody -match 'Get-StageFailure' -and $stageBody -match 'Remove-Item -LiteralPath \$stageDir') 'l4:stage-cleans-its-copies'
 Yes ($stageBody -match '(?s)finally.+if \(\$clearCredentials\).+Clear-CredentialDirectory' -and
-  $main -notmatch "Invoke-Elevated 'cleanup'") 'l3:single-stage-clears-credential-staging'
+  $main -notmatch "Invoke-Elevated 'cleanup'" -and $lifecycleText -notmatch "Invoke-Elevated 'cleanup'") 'l3:single-stage-clears-credential-staging'
 # The formal path reports which inventory items failed, exactly as the debug round does:
 # the assignment may not sit under any $DebugBase condition (task 98440358).
 $stageAst = [Management.Automation.Language.Parser]::ParseInput($stageBody, [ref]$null, [ref]$null)
