@@ -59,10 +59,11 @@
   resident-upgrade token): read once, fingerprinted like the ci-admission token, placed create-only at
   resident\secrets\heartbeat\ci-node-heartbeat.token in a folder made only then, SYSTEM and Administrators full control, the Owner
   read-only (the companion in the Owner's session reads it), nobody else. Without it nothing about the companion changes.
-  -HeartbeatBindingId (optional, a UUID, only together with -HeartbeatTokenFile) is that heartbeat connection's id (KooYomi page
-  /bindings/failover, its connection id section), for information only: the plan and the receipt record it and the result prints the
-  Owner's next step (heartbeatNextStep): link that connection to this node on /bindings/failover, two-step confirmation. The install
-  makes no network call for it and uses no token for it (merge train step 2b review).
+  -HeartbeatBindingId (optional, a UUID, only together with -HeartbeatTokenFile) is that heartbeat connection's id (shown when the
+  token is issued on KooYomi's /oauth/connections), for information only: the plan and the receipt record it and the result prints a
+  note (heartbeatNextStep) that the connection was linked to this node when the token was issued (the Owner picks the node in that
+  issuance's two-step confirmation; there is no separate linking step). The install makes no network call for it and uses no token
+  for it (merge train step 2b review; task 53326f79 PR-C repair).
 
   M5, the companion without the Owner's log-on (ADR 0022 section 4): the companion task's action is the fixed supervisor
   bin\CluedCompanionSupervisor.exe "<root>" (compiled here with the task registrar bin\CluedCompanionTaskRegistrar.exe, step
@@ -1307,12 +1308,11 @@ function Get-HeartbeatTokenPlan([switch]$PreviewAfterUninstall) {
   }
   $entry
 }
-# The Owner's next step for the heartbeat connection (merge train step 2b review: the Owner links it on /bindings/failover, two-step
-# confirmation; the install never does): "please, Owner, on KooYomi's /bindings/failover link heartbeat connection <id> to this node
-# <node> (two-step confirmation)", in Chinese. Kept as \u escapes: this file has no BOM and Windows PowerShell 5.1 reads it in the
-# system code page.
+# A note on the heartbeat connection (task 53326f79 PR-C repair: the link to the node is made when the token is issued, in the same
+# two-step confirmation; the install never links anything): "heartbeat connection <id> was linked when it was issued (this node
+# <node>)", in Chinese. Kept as \u escapes: this file has no BOM and Windows PowerShell 5.1 reads it in the system code page.
 function Get-HeartbeatNextStep([string]$nodeName, [string]$bindingId) {
-  $t = [regex]::Unescape('\u8bf7 Owner \u5728 KooYomi \u7684 /bindings/failover \u628a\u5fc3\u8df3\u8fde\u63a5{id}\u6302\u5230\u672c\u8282\u70b9 {node}\uff08\u4e24\u6b65\u786e\u8ba4\uff09')
+  $t = [regex]::Unescape('\u5fc3\u8df3\u8fde\u63a5{id}\u7b7e\u53d1\u65f6\u5df2\u6302\u597d\uff08\u672c\u8282\u70b9 {node}\uff09')
   $t.Replace('{id}', $(if ($bindingId) { ' ' + $bindingId + ' ' } else { '' })).Replace('{node}', $nodeName)
 }
 # The package's upgrader section (A1) and files: one copy, under upgrader\<manifestSha256>\, with its host source, node, entry, the frozen
@@ -1355,10 +1355,10 @@ function Read-InstalledPackageIdentity([string]$encoded, $pkg) {
   try {
     $p = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($encoded)) | ConvertFrom-Json
     $keys = @($p.PSObject.Properties.Name | Sort-Object) -join ','
-    if ($keys -cne 'archiveSha256,ciSourceManifestSha256,commit,packageGeneration,releaseTag,version' -or
-        $p.version -isnot [string] -or $p.version -cnotmatch '^g(?:(?!000000)[0-9]{6}|[1-9][0-9]*(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9])\z' -or
-        -not (($p.packageGeneration -is [int] -or $p.packageGeneration -is [long]) -or ($p.packageGeneration -is [string] -and $p.packageGeneration -cmatch '^[1-9][0-9]{15,}\z')) -or
-        ($p.packageGeneration -isnot [string] -and $p.packageGeneration -lt 23) -or ([string]$p.packageGeneration) -cne $p.version.Substring(1).TrimStart('0') -or
+    if ($keys -cne 'archiveSha256,ciSourceManifestSha256,commit,releaseTag,version' -or
+        $p.version -isnot [string] -or $p.version -cnotmatch '^(?:v[1-9][0-9]{3}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9]|g(?:(?!000000)[0-9]{6}|[1-9][0-9]*(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9]))\z' -or
+        # Lower bound equal to the old numeric >= 23 check: a legacy g + six-digit name below g000023 is refused (timestamp and v names are always above it). This script has no versionOrderOf, so the bound is kept here.
+        ($p.version -cmatch '^g[0-9]{6}\z' -and [int]$p.version.Substring(1) -lt 23) -or
         $p.releaseTag -cne ('fleet-node-' + $p.version) -or $p.archiveSha256 -cnotmatch '^[0-9a-f]{64}\z' -or
         $p.commit -cnotmatch '^[0-9a-f]{40}\z' -or $p.commit -cne $pkg.linux.sourceV2.commit -or
         $p.ciSourceManifestSha256 -cne $pkg.ciSourceManifestSha256) { throw 'identity' }
@@ -1819,8 +1819,10 @@ function Write-ResidentInstallReceipt([string]$root, $receipt, $identity, [strin
   $digest = Sha256File $file
   if ($null -ne $identity) {
     # The service can read config but cannot write it or read the administrator-only receipt.
-    $packageEvidence = [ordered]@{ installedPackage = $identity; packageManifestSha256 = $packageManifestSha; installReceiptSha256 = $digest }
-    Write-New (Join-Path $root 'config\installed-package.json') ($encoding.GetBytes(($packageEvidence | ConvertTo-Json -Compress)))
+    # task b886f783 PR-B (plan 4.2): the installed marker is config\installed-version.json with key installedVersion; the old name installed-package.json is no longer written.
+    # Readers accept both names during the transition (old installs keep the old file until reinstalled).
+    $versionEvidence = [ordered]@{ installedVersion = $identity; packageManifestSha256 = $packageManifestSha; installReceiptSha256 = $digest }
+    Write-New (Join-Path $root 'config\installed-version.json') ($encoding.GetBytes(($versionEvidence | ConvertTo-Json -Compress)))
   }
   $digest
 }

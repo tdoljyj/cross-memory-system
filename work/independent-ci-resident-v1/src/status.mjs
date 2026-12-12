@@ -61,7 +61,7 @@ function reasonCodeList(values, failureCode) {
 const EMPTY_TIMING = Object.freeze({ last: null, current: null, stats: null, pushToGreen: null, train: null, done: [], open: {} });
 import { renewalStatus, parseRenewalStatus } from './connection-renewal.mjs';
 import { acceptanceFromTarget, byTarget, names as fleetNames } from './fleet-self-pull.mjs';
-import { generationJson, installedPackageView, packageGenerationOf, parseInstalledPackage, parseSelfcheckView, readSelfcheck, selfcheckNotice, selfcheckView, withPackageSelfcheck } from './selfcheck.mjs';
+import { installedPackageView, versionOrderOf, parseInstalledPackage, parseSelfcheckView, readSelfcheck, selfcheckNotice, selfcheckView, withPackageSelfcheck } from './selfcheck.mjs';
 import { UPGRADE_ORDINAL_CURRENT_CONTRACT, LINUX_VERSION_FACTS_CONTRACT, UPGRADE_OP_STATES, UPGRADE_STATUS_CONTRACT, VERSION_FACTS_FILE, VERSION_FACTS_MAX_AGE_MS, VERSION_FACTS_FUTURE_MS,
   consistent as versionsConsistent } from './upgrade-mailbox.mjs';
 
@@ -435,7 +435,7 @@ function fleetPullView(v) {
     || !['DOWNLOADING', 'WAITING_FOR_PEERS', 'WAITING_FOR_HANDOVER', 'RESERVE', 'REPAIR', 'PREPARING', 'PREPARE_FAILED', 'REQUESTED', 'REFUSED', 'NEEDS_REINSTALL', 'ROLLED_BACK', 'CURRENT'].includes(v.phase)) return null;
   const view = { grantId: v.grantId, targetVersion: v.targetVersion, phase: v.phase, code: codeOrNull(v.code) };
   const r = v.reinstall;
-  if (v.phase === 'NEEDS_REINSTALL' && packageGenerationOf(v.targetVersion) >= 25n && plain(r)
+  if (v.phase === 'NEEDS_REINSTALL' && versionOrderOf(v.targetVersion) !== null && versionOrderOf(v.targetVersion) >= 25n && plain(r)
     && typeof r.repository === 'string' && /^[A-Za-z0-9_-][A-Za-z0-9_.-]*\/[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(r.repository)
     && [r.archiveSha256, r.requestSha256, r.acceptanceSha256].every(hexOrNull)) {
     const { repository, archiveSha256, requestSha256, acceptanceSha256 } = r;
@@ -461,13 +461,18 @@ export async function readVersionInputs(root) {
     status: plain(status) && status.contract === UPGRADE_STATUS_CONTRACT ? status : null };
 }
 
+// 已装标记（install-resident.ps1 写）：新名 config\installed-version.json（键 installedVersion）；过渡期旧名 installed-package.json
+// （键 installedPackage）照读，两台重装完成后删（方案 §4.2）。新名在就只看新名，读坏就是读坏，不退到旧名上去。
+const INSTALLED_MARKER_FILES = ['installed-version.json', 'installed-package.json'];
 async function readInstalledPackageEvidence(root) {
-  const file = path.join(root, 'config', 'installed-package.json');
-  try {
-    return { marker: JSON.parse((await readBounded(file, VERSION_FILE_MAX_BYTES, 'INSTALLED_PACKAGE_REFUSED')).toString('utf8')) };
-  } catch (error) {
-    return error.code === 'ENOENT' ? null : { marker: null };
+  for (const name of INSTALLED_MARKER_FILES) {
+    try {
+      return { marker: JSON.parse((await readBounded(path.join(root, 'config', name), VERSION_FILE_MAX_BYTES, 'INSTALLED_PACKAGE_REFUSED')).toString('utf8')) };
+    } catch (error) {
+      if (error.code !== 'ENOENT') return { marker: null };
+    }
   }
+  return null;
 }
 
 // A journal and staged package belong to the upgrader. Never follow the operator's packageDirectory.
@@ -516,17 +521,17 @@ async function upgradePackageEvidence(root, { current, status }, policy, now) {
       // Older packages: only the broker's accepted decision + receipt can select the downloaded request bytes.
       const fleet = (await readJsonLenient(path.join(root, 'broker', 'renew-ci.json')))?.fleetTarget;
       if (!fleet || fleet.grant_id !== accepted.decisionRef || fleet.receipt_id !== accepted.installReceiptRef) return null;
-      const generation = packageGenerationOf(fleet.version);
-      if (!generation || !HEX64.test(fleet.request_sha256) || fleet.repository !== policy.repo) return fail;
+      const order = versionOrderOf(fleet.version);
+      if (!order || !HEX64.test(fleet.request_sha256) || fleet.repository !== policy.repo) return fail;
       const bundle = byTarget(root, fleet), names = fleetNames(fleet);
       const request = await readBounded(path.join(bundle, names.request), 256 * 1024, 'UPGRADE_LABEL_REFUSED');
       const sealed = acceptanceFromTarget(fleet, request);
       if (canonicalJson(await read(path.join(bundle, names.acceptance), 256 * 1024)) !== canonicalJson(sealed)) return fail;
-      identity = { packageGeneration: generationJson(generation), version: sealed.version, releaseTag: names.tag, commit: sealed.commit,
+      identity = { version: sealed.version, releaseTag: names.tag, commit: sealed.commit,
         ciSourceManifestSha256: sealed.ciSourceManifestSha256, archiveSha256: sealed.archive_sha256 };
     }
     if (!parseInstalledPackage(identity) || target.linux.sourceCommit !== identity.commit || manifest.linux.sourceV2?.commit !== identity.commit) return fail;
-    return { marker: { installedPackage: identity, packageManifestSha256: current.packageManifestSha256,
+    return { marker: { installedVersion: identity, packageManifestSha256: current.packageManifestSha256,
       installReceiptSha256: current.installReceiptSha256 } };
   } catch (error) { return error.code === 'ENOENT' ? null : fail; }
 }
@@ -534,7 +539,7 @@ async function upgradePackageEvidence(root, { current, status }, policy, now) {
 function currentPackageView(evidence, { current, facts, agreed, policy, policySha256 }) {
   if (evidence === null) return installedPackageView('unmarked');
   const { marker } = evidence;
-  const identity = parseInstalledPackage(marker?.installedPackage);
+  const identity = parseInstalledPackage(marker?.installedVersion ?? marker?.installedPackage);
   const valid = identity && agreed === true && facts.sourceCommit === identity.commit && facts.liveMatchesCurrent !== false
     && facts.staged === null && current.linux.ciSourceManifestSha256 === identity.ciSourceManifestSha256
     && current.ciSourceManifestSha256 === identity.ciSourceManifestSha256 && policy.ciSourceManifestSha256 === identity.ciSourceManifestSha256

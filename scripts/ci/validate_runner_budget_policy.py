@@ -563,13 +563,15 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # 遗留债务行逐字不动，控制段不变、作业数不增（was 85efdd61… / 控制段不变 / 6d47eba2…）。
  # 任务 b9f75f0e（令牌步骤环境隔离）：release 与 rollback 两作业的带令牌步骤置空 NODE_OPTIONS、node 取自步骤输出，各加一个
  # 捕获步骤；遗留债务行逐字不动，控制段不变、作业数不增（was 8fb08705… / 控制段不变 / rollback 31326d0d…）。
+ # 任务 c162b9d6（PR-B 版本字段统一）：release 作业两处注释改词（generation→version/legacy），无语义变化；
+ # 遗留债务行逐字不动，控制段不变、作业数不增（was 4a690492… / 593c11ee…）。
  'clued-cloud-production-release.yml': {'kind': 'legacy',
                                        'predecessor_commit': 'd7da5f5926f8720d1c2675c7224f417a1da359c2',
-                                       'workflow_sha256': '593c11ee48a3f53cf574f42bf7388df1e4bf2b3185c50f8fb23b3da1fb96744d',
+                                       'workflow_sha256': 'a58945587ff480f6f380c39cc8e039db62511c75c87faf43789b95c540730c69',
                                        'predecessor': {'control_sha256': '5fe5907c67e557a5ffdae9ffc7b3da3b724e015ae11b5945a1cb5564d932e58f',
                                                        'jobs': {'release': 'a595f8ca810d915fd2921a6ba43d277f51da0e65b9def36679c0dea3ca120626'}},
                                        'successor': {'control_sha256': '3177a32f258c1318c9aaa3b62c9d2abce536018107ca06aa86714468c5a56a0b',
-                                                     'jobs': {'release': '4a690492eb61f3eee4ff2b9a4e8df0004169d12fb5c589fc010746be3d2c38c5'}}},
+                                                     'jobs': {'release': 'b71f635dc525913dd19e20d6f87e054a7ffba61f3632ca165500c5f1b4b9d1d6'}}},
  # Task ae9796a9（PLAN-ae9796a9-pinned-deb-20261210）：ICU 兼容包改经 scripts/ci/pinned-deb.mjs 按钉住的 SHA-256 取；
  # 遗留债务行逐字不动，控制段不变、作业数不增（verify-and-attest was e0a68828…）。
  'clued-currentness-post-deploy-attestation.yml': {'kind': 'legacy',

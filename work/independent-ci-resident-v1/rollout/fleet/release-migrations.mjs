@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { PACKAGE_VERSION_BODY } from '../../src/selfcheck.mjs';
+import { LEGACY_VERSION_BODY } from '../../src/selfcheck.mjs';
 import { insist, insistEach } from './release-admission.mjs';
 
 const rootUrl = new URL('../../../../', import.meta.url);
@@ -41,7 +41,8 @@ const callerCanExecute = `exists (select 1 from pg_proc door join pg_roles r on 
       and has_schema_privilege(r.oid, p.pronamespace, 'USAGE') and has_function_privilege(r.oid, p.oid, 'EXECUTE'))`;
 const bodyContains = code => `strpos(p.prosrc, $probe$${code}$probe$) > 0`;
 const pendingStates = "n.state in ('pending','active','draining')";
-// Package names (task d8cca54f): the grammar of selfcheck.mjs PACKAGE_VERSION_BODY, read as numeric and compared by number.
+// Package names (task d8cca54f): the grammar of selfcheck.mjs LEGACY_VERSION_BODY (the g form; 20261205030000 put exactly that text in the
+// database functions and the readback text must stay equal to it, or a production already migrated reads false), read as a number.
 const PREVIOUS_BY_GENERATION = 'order by clued_private.fleet_package_generation_v1(version) desc limit 1;';
 const probes = {
   train: `${relation('ci_train_batches_v2', { batch_id: 'text', state: 'text', test_sha: 'text', tree_sha: 'text', receipt_id: 'uuid' })}
@@ -188,8 +189,8 @@ const probes = {
   // Timestamp package names: the generation is numeric and reads the new grammar, the evidence takes the string form, the accept
   // door takes any length and both previous-interface reads order by number. An older database refuses the release here.
   packageTimestamp: `${procedure('fleet_package_generation_v1(text)', 'numeric', `p.provolatile = 'i'
-      and ${bodyContains(`'^${PACKAGE_VERSION_BODY}$'`)}`)}
-    and ${procedure('fleet_package_version_v1(numeric)', 'text', `p.provolatile = 'i' and ${bodyContains(`'^${PACKAGE_VERSION_BODY}$'`)}`)}
+      and ${bodyContains(`'^${LEGACY_VERSION_BODY}$'`)}`)}
+    and ${procedure('fleet_package_version_v1(numeric)', 'text', `p.provolatile = 'i' and ${bodyContains(`'^${LEGACY_VERSION_BODY}$'`)}`)}
     and ${procedure('fleet_delivery_evidence_ok_v1(jsonb)', 'boolean', bodyContains("e->>field !~ '^[1-9][0-9]{15,}$'"))}
     and ${procedure('fleet_accept_resource_ok_v1(text)', 'boolean', bodyContains('/[A-Za-z0-9][A-Za-z0-9._+-]*/[0-9a-f]{64}/[0-9a-f]{64}$'))}
     and ${procedure('fleet_node_package_at_v1(uuid,uuid,uuid)', 'jsonb', bodyContains('clued_private.fleet_package_version_v1(l.generation::numeric)'))}
@@ -235,6 +236,12 @@ const probes = {
       and ${bodyContains("'lastHeartbeatAt',l.last_heartbeat_at")}
       and ${bodyContains("'facts',case when f.node_id is null then null else jsonb_build_object(")}
       and ${bodyContains('left join clued_private.fleet_node_facts_v1 f on f.user_id=p_owner')}`),
+  // 服务端双收节点版本串 g 与 v（任务 b886f783 PR-A）：心跳证据 schemaVersion 2 带 packageVersion、版本比较键与前缀函数、列车节点行带 version 文本。
+  // 旧库的 fleet_delivery_evidence_ok_v1 判 schemaVersion 2 为 false，心跳整条被拒；迁移没应用就发布（或先发新节点版本）会让整队节点掉班，故登记为必需。
+  fleetVersionV2: `${procedure('fleet_version_order_v1(text)', 'numeric', "p.provolatile = 'i'")}
+    and ${procedure('fleet_version_prefix_v1()', 'text', "p.provolatile = 's'")}
+    and ${procedure('fleet_delivery_evidence_ok_v1(jsonb)', 'boolean', `${bodyContains("clued_private.fleet_version_order_v1(e->>'packageVersion')")}`)}
+    and ${procedure('ci_train_fleet_v1(uuid,uuid)', 'jsonb', `p.prosecdef and ${bodyContains("'version',to_jsonb(f.version)")}`)}`,
 };
 
 export function releaseRequirements(commit, read = file => execFileSync('git', ['show', `${commit}:${file}`], {

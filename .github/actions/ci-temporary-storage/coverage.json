@@ -364,7 +364,7 @@
       "jobs": {
         "previous-interfaces": {
           "mode": "job-temp",
-          "purpose": "credential-free replay of the previous sealed generation's node contract (fleet preflight)",
+          "purpose": "credential-free replay of the previous sealed version's node contract (fleet preflight)",
           "action": "./.github/actions/ci-temporary-storage",
           "checkout_sources": [
             {

@@ -102,7 +102,7 @@ test('真实舰队资产和迁移贯通预检、接受、封存与节点入口',
       try {
         return await seal({ request: release.prepared.request, ghCommand: release.ghCommand, index: release.index,
           now: sqlNow, openOnly, deadline: pollNow + 1_200_000,
-          deps: { readStatus: resource => readStatus(release, resource), generationTags: release.generationTags,
+          deps: { readStatus: resource => readStatus(release, resource), versionTags: release.versionTags,
             fleetWorkflow: (...args) => workflow(release, ...args), clock: pollClock,
             sleep: async ms => { if (openError) throw openError; pollNow += ms; } } });
       } catch (error) { throw openError ?? error; }
@@ -572,15 +572,19 @@ test('封存前同源兜底，封存后正常交班只给当前包，旧包能�
     await admin.query(`insert into clued_private.ci_failover_settings_v1 values
       ($1,true,now()-interval '1 hour',1,now(),$2)`, [owner, current.receiptId]);
     await admin.query("update clued_private.ci_node_liveness_v1 set reported_probe='not-held' where node_id=$1", [standby]);
-    const queue = { contract: 'clued.merge-queue-node-view/1', current: null, executor: { state: 'IDLE' }, pending: [] };
-    for (const who of ['fixture-primary', 'fixture-standby']) {
-      const reply = await dbValue(db.anon, 'select public.clued_work_verify_v1($1,$2) v',
-        [sha(who), { action: 'ci_queue_report', scope: 'global', view: queue }]);
-      assert.equal(reply.status, 'ok', JSON.stringify(reply));
-    }
-    await admin.query("update clued_private.ci_node_queue_view_v1 set view=jsonb_set(view,'{current}','{}') where node_id=$1", [primary]);
+    // Task 53326f79 PR-C: the node queue view (ci_queue_report) is gone; a node is idle only when its delivery evidence says
+    // runtime.idle (clued_private.fleet_idle_v1). The old-batch-in-flight case is the same node reporting idle=false.
+    const runtimeIdle = (node, idle) => admin.query(`insert into clued_private.fleet_node_delivery_evidence_v1
+        (node_id,user_id,registration_version,binding_generation,heartbeat_sequence,observed_at,evidence_sha256,evidence,runtime)
+      select n.node_id,n.user_id,n.version,n.binding_generation,l.heartbeat_sequence,l.last_heartbeat_at,$2,'{}'::jsonb,$3::jsonb
+      from clued_private.ci_nodes_v1 n join clued_private.ci_node_liveness_v1 l using(node_id,user_id) where n.node_id=$1
+      on conflict (node_id) do update set runtime=excluded.runtime,heartbeat_sequence=excluded.heartbeat_sequence,
+        observed_at=excluded.observed_at,registration_version=excluded.registration_version,
+        binding_generation=excluded.binding_generation`, [node, sha(`runtime ${node}`), JSON.stringify({ idle })]);
+    for (const node of [primary, standby]) await runtimeIdle(node, true);
+    await runtimeIdle(primary, false);
     assert.equal((await tick()).outcome, 'holder_alive', '在途旧批先收口');
-    await admin.query("update clued_private.ci_node_queue_view_v1 set view=$1 where node_id=$2", [queue, primary]);
+    await runtimeIdle(primary, true);
     await housekeep();
     const alerts = kind => dbValue(admin, `select count(*)::int v from public.clued_audit_receipts
       where user_id=$1 and metadata->>'receipt_kind'=$2`, [owner,kind]);
@@ -884,11 +888,11 @@ test('旧摘牌换封存 Grant 后，等待新回执和验证开始后的同序�
     const delist = (grant, operation, consent = true) => maintenance('delist', { grant_id: grant.grantId,
       operation_id: operation, method: 'reinstall', ...(consent ? { sole_node_agreed: true } : {}) });
     const tick = () => admin.query('select clued_private.fleet_maintenance_tick_v1($1)', [owner]);
-    const beat = async (pkg, source, packageGeneration, options) => {
+    const beat = async (pkg, source, packageVersion, options) => {
       const at = await dbValue(admin, "select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') v");
       const observedAt = options.observationAt ?? Date.parse(at) - (options.observationAgeMs ?? 0);
       if (options.observationAt !== undefined) assert.ok(Date.parse(at) - observedAt < 5 * 60_000);
-      const fixture = await deliveryHeartbeatFixture(t, { now: observedAt, nodeId: standby, source, packageGeneration,
+      const fixture = await deliveryHeartbeatFixture(t, { now: observedAt, nodeId: standby, source, packageVersion,
         target: { grant_id: pkg.grantId, receipt_id: pkg.receiptId, acceptance_sha256: pkg.acceptanceSha256 }, ...options });
       await fixture.relay();
       const { fleet_delivery: delivery, ...heartbeat } = await fixture.heartbeat({ denyBroker: true });
@@ -900,7 +904,7 @@ test('旧摘牌换封存 Grant 后，等待新回执和验证开始后的同序�
       assert.equal((await rpc(payload)).status, 'ok');
       return payload;
     };
-    const oldBeat = await beat(old, installedSource, 33, { installGeneration: 2 });
+    const oldBeat = await beat(old, installedSource, 'g000033', { installGeneration: 2 });
     const oldDrain = await delist(old, oldOp);
     assert.equal(oldDrain.install_ready, true);
     const next = await seedSealedPackage(db, 34, newSource);
@@ -932,11 +936,11 @@ test('旧摘牌换封存 Grant 后，等待新回执和验证开始后的同序�
     for (const options of [{ observationAt: new Date(verifyStartedAt).getTime() - 1000 },
       { selfcheckOnly: true }, { processClearance: null }, { processClearance: false },
       { repeatReceipt: initial }, { observationAgeMs: 6 * 60_000 }]) {
-      await beat(next, newSource, 34, { installGeneration: 1, ...options });
+      await beat(next, newSource, 'g000034', { installGeneration: 1, ...options });
       await tick();
       assert.equal((await status()).state, 'delisted');
     }
-    const complete = await beat(next, newSource, 34, { installGeneration: 1 });
+    const complete = await beat(next, newSource, 'g000034', { installGeneration: 1 });
     assert.notEqual(complete.fleet_delivery.installReceiptSha256, initial);
     assert.ok(complete.fleet_delivery.processClearance);
     await tick();

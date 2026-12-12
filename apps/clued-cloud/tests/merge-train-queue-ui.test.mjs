@@ -1,11 +1,11 @@
-// Merge queue page (/merge-queue, Tasks a3701d3d and d4bd8faa)
+// Merge queue page (/merge-queue, Tasks a3701d3d and d4bd8faa; task 53326f79 PR-C: the page reads only the train view,
+// the ordering setting read/switch and clued_merge_queue_v1 / clued_merge_queue_ordering_set_v1 are gone)
 // under controlled hooks/auth/RPC; no browser or live API calls.
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import ts from 'typescript';
-import { PACKAGE_VERSION_BODY, packageLabelOf } from '../../../work/independent-ci-resident-v1/src/selfcheck.mjs';
 
 const compile = path => ts.transpileModule(readFileSync(new URL(path, import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
@@ -87,22 +87,13 @@ function fixture(compiled) {
 
 const session = id => ({ user: { id, email: id + '@example.test' }, access_token: 'fixture-' + id });
 const plain = value => JSON.parse(JSON.stringify(value));
-const setting = (ordering, version) => ({ ordering, version, default: version === 0,
-  updated_at: version === 0 ? null : '2026-10-31T06:00:00Z', receipt_id: version === 0 ? null : 'r-' + version });
-const QUEUE = [{ ref: 'merge:tdoljyj/cross-memory-system:main', entries: [
-  { claim_id: 'c1', task_id: 't1', task_title: '修复登录', state: 'head', position: 1, bound_pr: 'tdoljyj/cross-memory-system#7',
-    holder_label: 'Claude', auto_priority: 12 },
-  { claim_id: 'c2', task_id: 't2', task_title: '合并列车', state: 'waiting', position: 2, bound_pr: null,
-    holder_label: null, auto_priority: 64 },
-  { claim_id: 'c3', task_id: 't3', task_title: '旧任务', state: 'waiting', position: 3, bound_pr: 'tdoljyj/cross-memory-system#9',
-    holder_label: null, auto_priority: null },
-] }];
-const page = (ordering, version, queues = QUEUE) => ({ data: { status: 'ok', setting: setting(ordering, version), queues }, error: null });
 
-async function open(f, initial = page('fifo', 0)) {
+// Signing in starts the one read the page has: the train view. Nothing else is called.
+async function open(f) {
   f.emit('INITIAL_SESSION', session('owner'));
-  assert.deepEqual(plain([f.calls[0].name, f.calls[0].args]), ['clued_merge_queue_v1', { p_input: {} }]);
-  f.calls[0].resolve(initial); await f.settle();
+  assert.equal(f.calls.length, 0, 'no RPC other than the train view');
+  assert.equal(f.trainCalls.length, 1, 'signing in reads the train view once');
+  await f.settle();
 }
 
 test('signed out: no calls, a link to sign in', async t => {
@@ -113,65 +104,30 @@ test('signed out: no calls, a link to sign in', async t => {
   assert.ok(f.text().includes('登录 BeamingFace'));
 });
 
-test('the default is join order; the page shows the setting only, not the merge slot list', async t => {
+test('the page has no ordering switch and no setting text; it never goes through a Worker route', async t => {
   const f = fixture(PAGE); t.after(() => f.unmount());
   await open(f);
-  assert.ok(f.text().includes('现在：按排队先后（默认）'));
-  assert.deepEqual(f.nodes('li').map(n => f.text(n)), []);
-  for (const word of ['claim', 'front', 'fifo', 'priority', 'merge:', '修复登录']) assert.ok(!f.text().includes(word), word);
+  assert.equal(f.nodes('button').filter(n => f.text(n).startsWith('改为')).length, 0, 'no switch buttons');
+  for (const word of ['现在：按', '已保存设置', '只保存你的设置', '不读这个开关'])
+    assert.ok(!f.text().includes(word), word);
   assert.equal(f.fetches.length, 0, 'the page never goes through a Worker route');
+  const source = readFileSync(new URL('../app/merge-queue/page.tsx', import.meta.url), 'utf8');
+  for (const gone of ['clued_merge_queue_v1', 'clued_merge_queue_ordering_set_v1'])
+    assert.ok(!source.includes(gone), gone + ' is dropped by migration 20261212050000');
 });
 
-test('switching sends the version shown, then reads the queue again', async t => {
-  const f = fixture(PAGE); t.after(() => f.unmount());
-  await open(f);
-  f.button('改为按任务优先级').props.onClick();
-  assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]), ['clued_merge_queue_ordering_set_v1',
-    { p_input: { ordering: 'priority', base_version: 0 } }]);
-  f.render();
-  assert.ok(f.nodes('button').every(n => n.props.disabled), 'no second change while one is in flight');
-  f.calls[1].resolve({ data: { status: 'committed', changed: true, ...setting('priority', 1) }, error: null }); await f.settle();
-  assert.equal(f.calls[2].name, 'clued_merge_queue_v1', 'the queue is read again in the new order');
-  f.calls[2].resolve(page('priority', 1)); await f.settle();
-  assert.ok(f.text().includes('现在：按任务优先级'));
-  assert.ok(!f.text().includes('（默认）'));
-  assert.ok(f.text().includes('已保存设置：按任务优先级。'));
-  f.button('改为按排队先后').props.onClick();
-  assert.deepEqual(plain(f.calls[3].args.p_input), { ordering: 'fifo', base_version: 1 });
-});
-
-test('a stale page is told so and shows the current setting', async t => {
-  const f = fixture(PAGE); t.after(() => f.unmount());
-  await open(f);
-  f.button('改为按任务优先级').props.onClick();
-  f.calls[1].resolve({ data: { status: 'rejected', error_code: 'merge_queue_setting_version_conflict',
-    current: setting('priority', 1) }, error: null });
-  await f.settle();
-  assert.equal(f.calls[2].name, 'clued_merge_queue_v1');
-  f.calls[2].resolve(page('priority', 1)); await f.settle();
-  assert.ok(f.text().includes('被改过'), 'the conflict message stays after the reload');
-  assert.ok(f.text().includes('现在：按任务优先级'));
-  assert.ok(f.nodes('button').some(n => f.text(n) === '改为按排队先后'));
-});
-
-test('a delegated login is refused in plain words', async t => {
+test('a delegated login is refused with a muted line, never a switch', async t => {
   const f = fixture(PAGE); t.after(() => f.unmount());
   f.emit('INITIAL_SESSION', session('owner'));
-  f.calls[0].resolve({ data: null, error: { message: 'direct_human_session_required', code: '42501' } }); await f.settle();
-  assert.ok(f.text().includes('需要你本人直接登录 BeamingFace'));
-  assert.equal(f.nodes('button').some(n => f.text(n).startsWith('改为')), false, 'no switch without a read setting');
-});
-
-test('the stored setting explains its scope', async t => {
-  const f = fixture(PAGE); t.after(() => f.unmount());
-  await open(f, page('fifo', 0, []));
-  assert.ok(f.text().includes('这里只保存你的设置；托管列车实际按入队先后合入，不读这个开关。'));
+  f.trainCalls[0].resolve({ data: null, error: { message: 'direct_human_session_required', code: '42501' } }); await f.settle();
+  assert.ok(f.text().includes('暂时读不到列车与算力'));
+  assert.equal(f.nodes('button').some(n => f.text(n).startsWith('改为')), false, 'no switch');
 });
 
 const minutesAgo = minutes => new Date(NOW - minutes * 60_000).toISOString();
 // 终态视图（PLAN-merge-queue-endstate-20261204 §二、§4.2）：clued_merge_train_view_v1 的答复形状。
 const trainNode = overrides => ({
-  name: 'DESK', status: 'in_shift', heartbeat_at: minutesAgo(1), silent: false, generation: 36,
+  name: 'DESK', status: 'in_shift', heartbeat_at: minutesAgo(1), silent: false, generation: 36, version: 'g000036',
   selfcheck_at: minutesAgo(3), runner_online: true, qualified: true, ...overrides,
 });
 const beat = overrides => ({
@@ -236,7 +192,7 @@ test('public: with every node silent the only red is the stalled beat, no node r
   assert.match(alerts(f)[0], /列车一拍 21 分钟没来/);
   assert.deepEqual(statuses(f), []);
   assert.ok(f.text().includes('在班合格节点 0 台'));
-  assert.match(f.text(), /TURING · 摘牌 · 通用包 g000036 · /);
+  assert.match(f.text(), /TURING · 摘牌 · 版本 g000036 · /);
   assert.match(f.text(), /TURING[^·]*·[^·]*·[^·]*·[^·]*· 已 6289 分钟没有心跳/);
 });
 
@@ -306,22 +262,22 @@ test('members waiting while the train is parked are red with the reason', async 
 });
 async function resolveTrainAgain(f, payload) {
   f.button('刷新').props.onClick();
-  f.calls.at(-1).resolve(page('fifo', 0)); await resolveTrain(f, payload);
+  await resolveTrain(f, payload);
 }
 
 test('node rows carry status, generation, selfcheck, heartbeat and runner facts', async t => {
   const f = fixture(PAGE); t.after(() => f.unmount());
-  await open(f, page('fifo', 0, []));
+  await open(f);
   await resolveTrain(f, trainView({
     trains: [train({ batches: [{ batch_id: 'ab'.repeat(32), test_sha: 'cd'.repeat(20), state: 'waiting_checks', members: [{ pr: 1367 }, { pr: 1368 }],
       checks_started_at: minutesAgo(4) }], queue: waiting })],
-    nodes: [trainNode(), trainNode({ name: 'NEW', status: 'not_installed', heartbeat_at: null, generation: null, selfcheck_at: null,
+    nodes: [trainNode(), trainNode({ name: 'NEW', status: 'not_installed', heartbeat_at: null, generation: null, version: null, selfcheck_at: null,
       runner_online: null, qualified: false })],
   }));
   const text = f.text();
   for (const expected of [
     '合入由托管列车执行，不常驻',
-    'DESK · 在班 · 通用包 g000036 · 自检 10:29（3 分钟前） · 心跳 10:31（1 分钟前） · 合格 runner 在线',
+    'DESK · 在班 · 版本 g000036 · 自检 10:29（3 分钟前） · 心跳 10:31（1 分钟前） · 合格 runner 在线',
     'NEW · 未装 · 尚无心跳 · runner 读不到',
     '批 S=cdcdcdcdcdcd · 等检查 · 成员 #1367、#1368 · 已 4 分钟',
     '最近一拍 10:31（1 分钟前） · 结果 ok · 仓库公开',
@@ -329,47 +285,39 @@ test('node rows carry status, generation, selfcheck, heartbeat and runner facts'
   assert.deepEqual(alerts(f), []);
 });
 
-// 任务 02bdc70a（PLAN-merge-queue-generation-20261204 §2.2）：服务端给不出通用包代号时，装了的节点写“代号未核实”，
-// 不留空、不显示本机计数；未装的节点状态列已写“未装”，不出代号这一项。
-test('a node without a verified package generation says so; a node not installed shows no generation', async t => {
+// 任务 b886f783 PR-A（PLAN-version-naming-20261212-v3 §4.2）：节点行直接显示服务端的 version 文本（v、旧 g、旧日期 tag 原样），
+// 不再经数字回拼；服务端给不出版本时，装了的节点写“版本未核实”，不留空、不显示本机计数；未装的节点状态列已写“未装”，不出这一项。
+test('a node without a verified version says so; a node not installed shows no version', async t => {
   const f = fixture(PAGE); t.after(() => f.unmount());
-  await open(f, page('fifo', 0, []));
+  await open(f);
   await resolveTrain(f, trainView({
-    nodes: [trainNode({ generation: null }),
-      trainNode({ name: 'NEW', status: 'not_installed', heartbeat_at: null, generation: null, selfcheck_at: null,
+    nodes: [trainNode({ generation: null, version: null }),
+      trainNode({ name: 'NEW', status: 'not_installed', heartbeat_at: null, generation: null, version: null, selfcheck_at: null,
         runner_online: null, qualified: false })],
   }));
   const rows = Object.fromEntries(f.nodes('li').map(n => f.text(n)).map(row => [row.split(' · ')[0], row]));
-  assert.ok(rows.DESK.startsWith('DESK · 在班 · 代号未核实 · 自检 '), rows.DESK);
-  assert.ok(!rows.NEW.includes('代号'), rows.NEW);
+  assert.ok(rows.DESK.startsWith('DESK · 在班 · 版本未核实 · 自检 '), rows.DESK);
+  assert.ok(!rows.NEW.includes('版本'), rows.NEW);
   assert.equal(rows.NEW, 'NEW · 未装 · 尚无心跳 · runner 读不到');
 });
 
-// 任务 d8cca54f PR-2（PLAN-fleet-generation-timestamp-20261205 §2.4）：节点代号拼回通用包名（同 fleet_package_version_v1：
-// 不足 10^6 补零到六位；不小于 10^15 时服务端给规范十进制串），按节点侧 selfcheck.mjs 的 packageLabelOf 显示：
-// 时间戳写成北京时间，旧号写原名；不再写“第 N 代”。拼不出包名的值一律写“代号未核实”，不猜。
-test('node generation shows the package by the node-side label rule; timestamps in Beijing time', async t => {
-  assert.ok(readFileSync(new URL('../app/merge-queue/train-view.ts', import.meta.url), 'utf8').includes(PACKAGE_VERSION_BODY),
-    'train-view.ts 带与 selfcheck.mjs 一字不差的包名语法');
-  const year10 = '1' + '0'.repeat(90) + '0101000000';
-  const valid = [[36, 'g000036'], [999999, 'g999999'], [20261205000900, 'g20261205000900'], [99991231235959, 'g99991231235959'],
-    [100000101000000, 'g100000101000000'], ['1000000101000000', 'g1000000101000000'], [year10, 'g' + year10]];
-  const invalid = [1234567, 0, -36, 36.5, '36', '20261205000900', '0100000101000000', 20261305000000, 2 ** 53 + 2, true, {}];
+test('node rows show the server version text: v, legacy g and legacy tag as sent, never rebuilt from the number', async t => {
+  const shown = ['v20261213093000', 'g20261212131941', 'g000040', 'fleet-node-2026.11.13-5444c2ac'];
+  const unverified = [null, '', 36, true, {}, undefined];
   const f = fixture(PAGE); t.after(() => f.unmount());
-  await open(f, page('fifo', 0, []));
-  await resolveTrain(f, trainView({ nodes: [...valid.map(([generation]) => generation), ...invalid]
-    .map((generation, i) => trainNode({ name: `N${i}`, generation })) }));
+  await open(f);
+  await resolveTrain(f, trainView({ nodes: [...shown, ...unverified].map((version, i) => trainNode({ name: `N${i}`, version })) }));
   const rows = Object.fromEntries(f.nodes('li').map(n => f.text(n)).map(row => [row.split(' · ')[0], row]));
-  valid.forEach(([, version], i) => {
-    const label = packageLabelOf(version);
-    const shown = version.length >= 12 ? `${label}（北京时间）` : version;
-    assert.ok(label !== null && rows[`N${i}`].startsWith(`N${i} · 在班 · 通用包 ${shown} · 自检 `), rows[`N${i}`]);
-    assert.ok(!rows[`N${i}`].includes('代'), rows[`N${i}`]);
+  shown.forEach((version, i) => assert.ok(rows[`N${i}`].startsWith(`N${i} · 在班 · 版本 ${version} · 自检 `), rows[`N${i}`]));
+  assert.ok(rows.N0.startsWith('N0 · 在班 · 版本 v20261213093000 · '), rows.N0);
+  // generation 仍是 36，没有 version 文本就不凭它拼：数字回拼已删。
+  unverified.forEach((value, i) => {
+    const name = `N${shown.length + i}`;
+    assert.ok(rows[name].startsWith(`${name} · 在班 · 版本未核实 · 自检 `), `${JSON.stringify(value)}: ${rows[name]}`);
+    assert.ok(!rows[name].includes('g000036'), rows[name]);
   });
-  invalid.forEach((value, i) => {
-    const name = `N${valid.length + i}`;
-    assert.ok(rows[name].startsWith(`${name} · 在班 · 代号未核实 · 自检 `), `${JSON.stringify(value)}: ${rows[name]}`);
-  });
+  const source = readFileSync(new URL('../app/merge-queue/train-view.ts', import.meta.url), 'utf8');
+  assert.ok(!source.includes('packageVersionOf') && !source.includes('PACKAGE_VERSION_BODY'), 'train-view.ts 不再带包名正则与数字回拼');
 });
 
 test('before the first beat report the train is a muted line, not red', async t => {
@@ -405,7 +353,7 @@ test('a batch without test_sha (still forming) says S is not fixed yet', async t
   assert.ok(!f.text().includes('d30493a4'));
 });
 
-// §三 B：谁在排队、谁在车上只读列车视图一处。服务端 clued_merge_queue_v1 不动，它仍带开关的 setting，页面只取 setting。
+// §三 B：谁在排队、谁在车上只读列车视图一处；PR-C 后页面也不再读排队开关。
 test('the page has one queue source: the train view; the merge slot list is neither read for display nor rendered', async t => {
   const f = fixture(PAGE); t.after(() => f.unmount());
   await open(f);
@@ -416,23 +364,24 @@ test('the page has one queue source: the train view; the merge slot list is neit
     assert.ok(!text.includes(word), word);
   assert.match(text, /#1366 · 队首/);
   assert.match(text, /#1367 · 等候/);
-  assert.deepEqual([...new Set([...f.calls, ...f.trainCalls].map(call => call.name))].sort(),
-    ['clued_merge_queue_v1', TRAIN_RPC].sort(), 'only the setting read and the train view are called');
-  assert.ok(f.text().includes('现在：按排队先后（默认）'), 'the ordering switch still works from the setting');
+  assert.deepEqual([...new Set([...f.calls, ...f.trainCalls].map(call => call.name))], [TRAIN_RPC], 'only the train view is called');
+  assert.ok(!text.includes('现在：按'), 'no ordering setting line');
 });
 
-test('train view RPC failure leaves the merge ordering switch usable', async t => {
+test('train view RPC failure says so and the refresh button reads again', async t => {
   const f = fixture(PAGE); t.after(() => f.unmount());
   await open(f);
   assert.ok(f.trainCalls[0], 'the page calls the merge train view RPC');
   f.trainCalls[0].reject(Error('train view RPC unavailable'));
   await f.settle();
   assert.ok(f.text().includes('暂时读不到列车与算力'));
-  const toggle = f.button('改为按任务优先级');
-  assert.equal(toggle.props.disabled, false);
-  toggle.props.onClick();
-  assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]), ['clued_merge_queue_ordering_set_v1',
-    { p_input: { ordering: 'priority', base_version: 0 } }]);
+  const refresh = f.button('刷新');
+  assert.equal(refresh.props.disabled, false);
+  refresh.props.onClick();
+  assert.equal(f.trainCalls.length, 2, 'refresh reads the train view again');
+  assert.equal(f.calls.length, 0, 'and calls nothing else');
+  await resolveTrain(f, trainView());
+  assert.ok(f.text().includes('在班合格节点 1 台'));
 });
 
 test('train view polling runs every minute while visible, pauses when hidden and cleans up on unmount', async () => {
@@ -465,9 +414,12 @@ test('train view polling runs every minute while visible, pauses when hidden and
 
 test('switching accounts drops the previous account’s view', async t => {
   const f = fixture(PAGE); t.after(() => f.unmount());
-  await open(f, page('priority', 3));
-  assert.ok(f.text().includes('按任务优先级'));
+  await open(f);
+  await resolveTrain(f, trainView({ trains: [train({ queue: waiting })] }));
+  assert.match(f.text(), /#1366 · 队首/);
   f.emit('SIGNED_IN', session('someone-else'));
-  assert.ok(!f.text().includes('修复登录'));
-  assert.equal(f.calls.at(-1).name, 'clued_merge_queue_v1');
+  assert.ok(!f.text().includes('#1366'));
+  assert.ok(f.text().includes('正在读取列车与算力'));
+  assert.equal(f.trainCalls.at(-1).name, TRAIN_RPC, 'the new account reads its own train view');
+  assert.equal(f.calls.length, 0);
 });

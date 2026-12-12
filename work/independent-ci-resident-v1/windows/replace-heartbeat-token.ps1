@@ -18,7 +18,7 @@
                                         clued_bnd_ tokens) or another length is refused. Same as the installed token: refused as a
                                         no-op unless -AllowSameToken. The downloaded copy is the Owner's to delete; this tool never
                                         deletes the source.
-    -ConnectionId <uuid>                optional, informational: the heartbeat connection's id (KooYomi /bindings/failover). It is
+    -ConnectionId <uuid>                optional, informational: the heartbeat connection's id (shown when the token is issued on KooYomi's /oauth/connections). It is
                                         recorded in THIS tool's receipt only. The install receipt (install\install-receipt.json) is
                                         NOT updated: upgrade\current.json and the upgrade-ordinal records pin its SHA-256, so editing it
                                         would break the in-place upgrade channel and verify-resident.ps1's upgrade-ordinal-current check.
@@ -52,7 +52,8 @@
   restarted. The result says so (companionRestartNeeded). M5 (ADR 0022 section 4.1): the Owner has read only on the task, so the
   restart is done from an elevated window: Stop-ScheduledTask then Start-ScheduledTask -TaskPath '\Clued\' -TaskName
   'CluedCIResidentCompanion' (logging off and on no longer restarts a password-logon companion).
-  The Owner still links the connection on /bindings/failover (two-step confirmation); this tool makes no network call.
+  The new connection is linked to its node when the Owner issues it on /oauth/connections (the node is chosen in that two-step
+  confirmation); this tool links nothing and makes no network call.
 
   The functions are dot-sourceable for the offline tests (test\test_replace_heartbeat_token.py): their path, owner and descriptor
   parameters exist only for those tests; the script body below never passes them.

@@ -69,6 +69,14 @@ import { clockGuardEnv, recordVerdict } from './test-clock-scan.mjs';
 const RESIDENT_AND_SOURCE = ['work/independent-ci-resident-v1/**', 'work/actions-hosted-migration/independent-ci-v1/**',
   'scripts/ci/**', 'scripts/runner/**', 'config/merge-admission-policy.json', '.gitleaks.toml'];
 
+// The node-version naming test (resident test/node-version-vocabulary.test.mjs, task b886f783) reads these files outside the
+// resident's tree: a change to one runs the resident's Node suite, which lists every file of the resident's test directory.
+// The test's own scan paths are the list (ci-required-selection.test.mjs checks one file of each); the scripts/ci file and
+// .github/actions/** are selected by their own patterns.
+export const NAMING_SCAN_INPUTS = ['.github/workflows/clued-cloud-production-release.yml', 'apps/clued-cloud/app/merge-queue/**',
+  'apps/clued-cloud/tests/fleet-*', 'apps/clued-cloud/tests/fleet-*/**',
+  'apps/clued-cloud/supabase/migrations/*fleet*', 'apps/clued-cloud/supabase/migrations/*merge_train*'];
+
 // Select the registry checks for the reconcile source closure and
 // the component manifest. Generated outputs also select on their generators and inputs.
 // check-pinned-registries.test.mjs checks that every pinned file matches.
@@ -112,7 +120,7 @@ const MIGRATION_DB_TESTS = ['apps/clued-cloud/tests/ci-scan-start-native-db.test
   'apps/clued-cloud/tests/train-executor-db-3.test.mjs', 'apps/clued-cloud/tests/train-executor-db-4.test.mjs', 'apps/clued-cloud/tests/ci-flaky-quarantine-db.test.mjs',
   'apps/clued-cloud/tests/train-parallel-bisect-db.test.mjs', 'apps/clued-cloud/tests/merge-train-view-db.test.mjs',
   'apps/clued-cloud/tests/hosted-identity-db.test.mjs',
-  'apps/clued-cloud/tests/fleet-package-generation-unbounded-db.test.mjs'];
+  'apps/clued-cloud/tests/fleet-package-generation-unbounded-db.test.mjs', 'apps/clued-cloud/tests/fleet-version-order-db.test.mjs'];
 // The database tests clued-connection-authorization.yml ran (authorization, context v2, projection refresh, work
 // claims, Information Flow, records, MTPE, invitations, migration chain, Resource Center authority, end-to-end
 // authorization, DatasetSplit grants); nothing ran them once it was disabled
@@ -156,6 +164,10 @@ const AUTHORIZATION_DB_TESTS = [
   // The merge queue of a served repository is joined only through the CI door (20261122140000).
   'merge-queue-ci-join-only-db',
   'merge-queue-resident-db',
+  // Task 53326f79 PR-C: the node queue view, the takeover page and the merge queue page RPCs are dropped (20261212030000-050000).
+  'pr-c-queue-view-off-db', 'pr-c-merge-queue-page-off',
+  // Task 53326f79 PR-C repair: issuing a heartbeat token links it to the chosen node (20261212070000).
+  'heartbeat-issue-link-db',
   // The drill test project is brought to production's applied list (FABLE-drill-test-project-sync-20261124 §1).
   'drill-test-sync-db',
   // Repository paths are exclusive until delivery: a claim with a live head authorization does not block another (20261124160000).
@@ -209,7 +221,7 @@ export const SUITES = {
       'config/node-governance-standard.json', 'work/independent-ci-resident-v1/src/host-capacity.mjs'],
     // The renewal contract is the server's file; the resident package carries it (build-package.mjs RESIDENT_EXTERNAL) and these
     // tests verify the fixed signature vector against it, so a server-side change runs them (D2c ruling B1; package.test.mjs checks it).
-    'resident-node': [...RESIDENT_AND_SOURCE, 'config/node-governance-standard.json', 'apps/clued-cloud/worker/ci-connection-renew.contract.json'],
+    'resident-node': [...RESIDENT_AND_SOURCE, 'config/node-governance-standard.json', 'apps/clued-cloud/worker/ci-connection-renew.contract.json', ...NAMING_SCAN_INPUTS],
     'resident-python': [...RESIDENT_AND_SOURCE, 'config/node-governance-standard.json'],
     // The reinstall tools' own tests (work/independent-ci-resident-v1/reinstall/test) pin the launcher template, read the resident's
     // windows/linux/rollout files and the Source v2 resident-v2 record code, so they run on the same paths as the resident suites.

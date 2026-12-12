@@ -99,13 +99,12 @@ if FLEET_PLAN:
             assert type(_connection['bindingGeneration']) is int and 0 < _connection['bindingGeneration'] <= 9007199254740991, 'FLEET_CI_CONNECTION_PLAN_REFUSED'
         CI_CONNECTION_B64 = base64.b64encode(json.dumps(_connection, sort_keys=True, separators=(',', ':')).encode('ascii')).decode('ascii')
     _version = PLAN.get('version')
-    _generation = re.fullmatch(r'g(?:(?!000000)[0-9]{6}|[1-9][0-9]*(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9])', _version or '')
+    _generation = re.fullmatch(r'v[1-9][0-9]{3}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9]|g(?:(?!000000)[0-9]{6}|[1-9][0-9]*(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9])', _version or '')
     if _generation:
         _installed = PLAN.get('installedPackage')
         _number = int(_version[1:])
-        _wire = _number if _number < 10 ** 15 else str(_number)   # a JSON number below 10^15, a decimal string above
-        assert isinstance(_installed, dict) and type(_installed.get('packageGeneration')) is type(_wire) \
-            and _installed == {'packageGeneration': _wire, 'version': _version, 'releaseTag': 'fleet-node-' + _version,
+        assert isinstance(_installed, dict) \
+            and _installed == {'version': _version, 'releaseTag': 'fleet-node-' + _version,
                                'commit': PLAN['commit'], 'archiveSha256': PLAN['archive_sha256'],
                                'ciSourceManifestSha256': PLAN['ciSourceManifestSha256']} \
             and _number >= 23 \
@@ -169,7 +168,7 @@ LAUNCH_DIR = os.path.abspath(opt('--launch-dir', os.path.join(R4, 'launch-' + GE
 assert not os.path.exists(LAUNCH_DIR), ('LAUNCH_DIR_EXISTS_NEVER_REUSED', LAUNCH_DIR)
 
 TEMPLATE = os.path.join(HERE, 'template.ps1')
-TEMPLATE_SHA = '8f67a8fcf95f58712ad88f86bf8d6ef0f2ace79dfaa24de15fd815369218ea83'
+TEMPLATE_SHA = '3a6732f8128470c04fae990d9fbe3ed7545373baf4f607acb3969f35128d31d9'
 EXPECTED_PLAN = os.path.join(HERE, 'expected-plan.ps1')
 POWERSHELL = BS.join(['C:', 'Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'])
 LIVE_ROOT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI', 'resident'])
