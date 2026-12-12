@@ -243,7 +243,7 @@ r7 那次三回被拒，都能被预演提前抓到，`test/test_rehearse.py` �
 
 - `assemble.py`：组装 `workDir\linux\<in>`。内容包括：
   - 包里的 record 和 Source v2 安装器；
-  - `linux-pkg/upgrade-v1/**`、`linux-res-pkg/**`；
+  - `linux-pkg/upgrade-v2/**`、`linux-res-pkg/**`；
   - 树里的 install、verify、uninstall-resident-linux.sh；
   - `linux/tools/` 下审过的辅助工具；
   - 一个裸仓库，HEAD 和唯一的 ref 都是 `refs/heads/accepted`。

@@ -583,7 +583,7 @@ if FLEET:
             # an A cut off before it completed left a staging without phaseA.sha256: kept aside whole (never deleted), A again
             'BASE_GATE': '[ ! -e "$BASE" ] || mv -n -T "$BASE" "$BASE.cut-$(date -u +%Y%m%dT%H%M%SZ)" || refuse STAGING_CUT_OFF_NOT_KEPT_ASIDE\n[ ! -e "$BASE" ] || refuse STAGING_EXISTS_PRESERVE\n',
             'VF': '$O/linux-version-facts.$(date -u +%Y%m%dT%H%M%SZ).json',
-            'B_DONE': ('# 留下已核验的源盘 g1，供账户交接在导入后的文件系统复核。\n'
+            'B_DONE': ('# 留下已核验的源盘 o1，供账户交接在导入后的文件系统复核。\n'
                        'install -m 0600 /var/lib/clued-independent-ci/resident/upgrade/o1.json "$T/transfer-o1.json"\n'
                        'if [ -e "$BASE/transfer-o1.json" ]; then cmp -s "$BASE/transfer-o1.json" "$T/transfer-o1.json" || refuse FIRST_INSTALL_TRANSFER_RECORD_CHANGED; '
                        'else mv -T "$T/transfer-o1.json" "$BASE/transfer-o1.json"; fi\n'

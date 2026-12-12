@@ -318,7 +318,7 @@ export function runFakeGh(args, env, { fs, path, createHash }) {
     // add a newline, so an asset would come back one byte longer (or corrupted) than the Release says it is
     return { status: 0, stdout: rest, stderr: '' };
   }
-  // a upgrade ordinal claim on GitHub (publish.mjs githubUpgradeOrdinalTags): the annotated tag object, the ref naming it, and the two create-only
+  // an upgrade ordinal claim on GitHub (publish.mjs githubGenerationTags): the annotated tag object, the ref naming it, and the two create-only
   // POSTs. state.tagClaims[<name>] seeds the claim a read answers with; state.refReadDrops holds back the first N ref reads as a dropped
   // connection does (unexpected EOF), never as an answer.
   const claimTags = () => (log.tags ??= {});

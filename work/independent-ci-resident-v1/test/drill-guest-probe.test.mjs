@@ -393,7 +393,7 @@ test('every reading the two inventories name is in the probe, and the main probe
 test('the inventory holds the 23 paths of the first offline inventory and the 8 of the second', opts, () => {
   const paths = arr(ps(`@(Read-DrillProbeFiles)`));
   for (const p of ['/usr/bin/python3.12', '/usr/bin/git', '/usr/bin/docker', '/run/docker.sock', '/etc/docker/daemon.json', '/var/lib/clued-independent-ci-trivy-cache',
-    '/etc/systemd/system/clued-ci-worker@.service', '/var/lib/clued-independent-ci/resident/upgrade/g1.json',
+    '/etc/systemd/system/clued-ci-worker@.service', '/var/lib/clued-independent-ci/resident/upgrade/o1.json',
     '/usr/bin/systemd-run', '/usr/bin/systemd-analyze', '/usr/bin/systemctl', '/etc/wsl.conf', '/opt/clued-independent-ci/resident-v1/bin/clued-ci-resident-linux',
     '/opt/clued-independent-ci/resident-v1/manifest.json', '/var/lib/clued-independent-ci/formal-spool/incoming', '/var/lib/clued-independent-ci/formal-spool/outgoing']) {
     assert.ok(paths.includes(p), p);
