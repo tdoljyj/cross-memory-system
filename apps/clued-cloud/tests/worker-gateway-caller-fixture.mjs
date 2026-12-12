@@ -44,6 +44,7 @@ export const FLAKY_QUARANTINE_SIGNATURE = 'clued_ci_flaky_quarantine_v1()';
 // of the fleet acceptance request's notice, no token, read only.
 export const OWNER_NOTIFY_GATEWAY_SIGNATURES = ['clued_owner_notify_due_v1(text,jsonb)', 'clued_owner_notify_report_v1(text,jsonb)'];
 export const FLEET_ACCEPT_NOTICE_SIGNATURE = 'clued_fleet_accept_notice_v1(text)';
+export const FLEET_VERSION_PREFIX_SIGNATURE = 'clued_fleet_version_prefix_v1()';
 export const RENEW_SIGNATURES = ['clued_ci_connection_renew_trust_v1(uuid,uuid,text,text)', 'clued_ci_connection_renew_v1(jsonb)'];
 // The hosted CI identity door (20261206090000): one more serving-Worker door, for the Worker gateway only.
 export const HOSTED_RPC_SIGNATURE = 'clued_ci_hosted_rpc_v1(jsonb,text,jsonb)';
@@ -105,6 +106,7 @@ export const CLOSEOUT_SUCCESSOR_GRANTS = [
   ['public.' + FLAKY_QUARANTINE_SIGNATURE, 'anon'],
   ...OWNER_NOTIFY_GATEWAY_SIGNATURES.map(s => ['public.' + s, GATEWAY_ROLE]),
   ['public.' + FLEET_ACCEPT_NOTICE_SIGNATURE, 'anon'],
+  ['public.' + FLEET_VERSION_PREFIX_SIGNATURE, 'anon'],
 ];
 // Replays the sealed closeout SQL unchanged. Where a successor is installed,
 // its own privilege is set aside for the replay and put back afterwards (same
@@ -171,9 +173,11 @@ export async function assertGatewayCloseoutBoundary(db) {
   const targeted = (await db.query('select to_regprocedure($1) is not null present', ['public.' + TARGETED_ADMISSION_SIGNATURE])).rows[0].present;
   const flakyQuarantine = (await db.query('select to_regprocedure($1) is not null present', ['public.' + FLAKY_QUARANTINE_SIGNATURE])).rows[0].present;
   const fleetNotice = (await db.query('select to_regprocedure($1) is not null present', ['public.' + FLEET_ACCEPT_NOTICE_SIGNATURE])).rows[0].present;
+  const fleetPrefix = (await db.query('select to_regprocedure($1) is not null present', ['public.' + FLEET_VERSION_PREFIX_SIGNATURE])).rows[0].present;
   const anonymous = [...CI_SIGNATURES, ...(self ? [CONNECTION_SELF_SIGNATURE] : []), ...(lifecycle ? [PR_LIFECYCLE_REPORT_SIGNATURE] : []),
     ...(fleetAccept ? [FLEET_ACCEPT_STATUS_SIGNATURE] : []), ...(targeted ? [TARGETED_ADMISSION_SIGNATURE] : []),
-    ...(flakyQuarantine ? [FLAKY_QUARANTINE_SIGNATURE] : []), ...(fleetNotice ? [FLEET_ACCEPT_NOTICE_SIGNATURE] : [])].sort();
+    ...(flakyQuarantine ? [FLAKY_QUARANTINE_SIGNATURE] : []), ...(fleetNotice ? [FLEET_ACCEPT_NOTICE_SIGNATURE] : []),
+    ...(fleetPrefix ? [FLEET_VERSION_PREFIX_SIGNATURE] : [])].sort();
   assert.deepEqual(await signatures('anon',true), anonymous, '匿名角色的函数授权必须与该迁移阶段逐项一致');
 }
 
