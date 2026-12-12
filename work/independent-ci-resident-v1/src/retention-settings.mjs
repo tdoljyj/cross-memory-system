@@ -1,5 +1,5 @@
 // Optional Owner settings. Since node governance v1 every number comes from the standard (retention.mjs RETENTION_RULE, the
-// three newest archived generations plus the current one); the file only names archived generations the Owner protects.
+// three newest archived upgrade ordinals plus the current one); the file only names archived upgrade ordinals the Owner protects.
 // Absence is no extra protection; a malformed file stops deletion.
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -7,17 +7,17 @@ import { check } from './canonical.mjs';
 import { readBounded } from './store.mjs';
 
 export const SETTINGS_FILE = 'retention-settings.json';
-export const SETTINGS_CONTRACT = 'clued.independent-ci.retention-settings/1';
+export const SETTINGS_CONTRACT = 'clued.independent-ci.retention-settings/2';
 const object = v => v && typeof v === 'object' && !Array.isArray(v);
 const keys = (v, allowed) => object(v) && Object.keys(v).every(k => allowed.includes(k));
 export function parseRetentionSettings(bytes) {
   const code = 'RETENTION_SETTINGS_INVALID';
   let v;
   try { v = JSON.parse(Buffer.from(bytes).toString('utf8')); } catch { check(false, code); }
-  check(keys(v, ['contract', 'generations']) && v.contract === SETTINGS_CONTRACT, code);
-  if (v.generations !== undefined) check(keys(v.generations, ['protected'])
-    && Array.isArray(v.generations.protected) && v.generations.protected.length <= 2000
-    && v.generations.protected.every(n => typeof n === 'string' && /^g[1-9][0-9]{0,8}(?:-[0-9]{1,8})?$/.test(n)), code);
+  check(keys(v, ['contract', 'upgradeOrdinals']) && v.contract === SETTINGS_CONTRACT, code);
+  if (v.upgradeOrdinals !== undefined) check(keys(v.upgradeOrdinals, ['protected'])
+    && Array.isArray(v.upgradeOrdinals.protected) && v.upgradeOrdinals.protected.length <= 2000
+    && v.upgradeOrdinals.protected.every(n => typeof n === 'string' && /^o[1-9][0-9]{0,8}(?:-[0-9]{1,8})?$/.test(n)), code);
   return v;
 }
 export async function readRetentionSettings(file) {

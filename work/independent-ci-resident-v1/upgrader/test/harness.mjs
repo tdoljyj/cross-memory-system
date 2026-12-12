@@ -1,13 +1,13 @@
-// Drives one upgrade operation over the fixtures: builds packages, installs generation 1, opens the operation and runs the
+// Drives one upgrade operation over the fixtures: builds packages, installs upgrade ordinal 1, opens the operation and runs the
 // machine to its end on a fake clock (time moves only by the waits the machine asks for). A crash is injected by throwing
-// right after the k-th durable write (journal record, rename or create-new of a generation file); the run then goes on
+// right after the k-th durable write (journal record, rename or create-new of a upgrade ordinal file); the run then goes on
 // with a NEW Machine on the same root, as a restarted service would.
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { Machine } from '../src/machine.mjs';
 import { Journal } from '../src/journal.mjs';
-import { Generations, fsOps } from '../src/generations.mjs';
-import { FakeDoor, FakeLinux, FakeResident, FakeWindows, T0, buildTestPackage, fakeClock, installGeneration1, tempDir, testConfig, upgradeRequestBytes } from './fixtures.mjs';
+import { UpgradeOrdinals, fsOps } from '../src/upgrade-ordinals.mjs';
+import { FakeDoor, FakeLinux, FakeResident, FakeWindows, T0, buildTestPackage, fakeClock, installUpgradeOrdinal1, tempDir, testConfig, upgradeRequestBytes } from './fixtures.mjs';
 
 export class Crash extends Error { constructor() { super('INJECTED_CRASH'); this.injected = true; } }
 
@@ -27,7 +27,7 @@ export async function makeEnv(t, { packages = ['n2'], residentOptions = {}, wind
   const root = residentRoot ?? await tempDir(t, 'clued-upg-root-');
   const clock = fakeClock(T0);
   const pkgs = shared ?? await makePackages(t, { packages, packageOptions, base });
-  await installGeneration1(root, pkgs[base], { nodeIdentity: installedIdentity });
+  await installUpgradeOrdinal1(root, pkgs[base], { nodeIdentity: installedIdentity });
   const resident = new FakeResident(clock, residentOptions);
   const env = {
     root, clock, pkgs, resident,
@@ -51,7 +51,7 @@ export function machineFor(env, opId, crash = crashPlan(0)) {
     rename: async (a, b) => { await fsOps.rename(a, b); crash.tick('rename'); },
     writeNew: async (f, b) => { const r = await fsOps.writeNew(f, b); crash.tick('writeNew'); return r; },
   };
-  const m = new Machine({ root: env.root, opId, config: env.config, clock: env.clock.fn, pid: 4242, ports: env.ports, generations: new Generations(env.root, { ops }) });
+  const m = new Machine({ root: env.root, opId, config: env.config, clock: env.clock.fn, pid: 4242, ports: env.ports, upgradeOrdinals: new UpgradeOrdinals(env.root, { ops }) });
   for (const name of ['intent', 'result', 'terminal', 'writePlan']) {
     const real = m.journal[name].bind(m.journal);
     m.journal[name] = async (...a) => { const r = await real(...a); crash.tick(`${name}:${r?.seq ?? ''}`); return r; };

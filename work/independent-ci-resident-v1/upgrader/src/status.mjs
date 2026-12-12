@@ -8,14 +8,14 @@ import { UPGRADE_OP_STATES, UPGRADE_STATUS_CONTRACT } from '../../src/upgrade-ma
 
 export const RECENT_MAX = 10;
 
-export function buildStatus({ clock, pid, current, op = null, recent = [], generations = [] }) {
+export function buildStatus({ clock, pid, current, op = null, recent = [], upgradeOrdinals = [] }) {
   if (op) check(UPGRADE_OP_STATES.includes(op.state), 'UPGRADE_STATUS_STATE_INVALID', op.state);
   return {
     contract: UPGRADE_STATUS_CONTRACT, writtenAt: isoNow(clock), upgraderPid: pid,
-    current: current ? { generation: current.generation, packageManifestSha256: current.packageManifestSha256 } : null,
+    current: current ? { upgradeOrdinal: current.upgradeOrdinal, packageManifestSha256: current.packageManifestSha256 } : null,
     op,
     recent: recent.slice(-RECENT_MAX),
-    generations,
+    upgradeOrdinals,
   };
 }
 

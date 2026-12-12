@@ -37,22 +37,22 @@ import { UPGRADE_RESUME_CONTRACT, validateUpgradeResume } from './upgrade-mailbo
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // The service-start receipt (in-place upgrade channel, Task 018da927, DESIGN §34; frozen observation surface A11: the upgrader reads
-// its body): { policySha256, pid, generation }, generation from upgrade\current.json (null when there is none or it cannot be read).
-// When the previous service-start named a different generation (both known), one 'resident-upgraded' receipt follows:
-// { fromGeneration, toGeneration, opId, packageManifestSha256, policySha256 } (opId and the package from the same current.json; a
-// rollback is a generation change too, toGeneration < fromGeneration). Returns { generation, upgraded }.
+// its body): { policySha256, pid, upgradeOrdinal }, upgradeOrdinal from upgrade\current.json (null when there is none or it cannot be read).
+// When the previous service-start named a different upgrade ordinal (both known), one 'resident-upgraded' receipt follows:
+// { fromUpgradeOrdinal, toUpgradeOrdinal, opId, packageManifestSha256, policySha256 } (opId and the package from the same current.json; a
+// rollback is an upgradeOrdinal change too, toUpgradeOrdinal < fromUpgradeOrdinal). Returns { upgradeOrdinal, upgraded }.
 export async function recordServiceStart({ receipts, root, policySha256, pid = process.pid }) {
   const { current } = await readVersionInputs(root);
-  const generation = Number.isSafeInteger(current?.generation) && current.generation >= 1 ? current.generation : null;
+  const upgradeOrdinal = Number.isSafeInteger(current?.upgradeOrdinal) && current.upgradeOrdinal >= 1 ? current.upgradeOrdinal : null;
   let previous = null;
   try { previous = (await receipts.latest(['service-start'], 1))[0]?.value?.body ?? null; } catch { previous = null; }
-  await receipts.append('service-start', { policySha256, pid, generation });
-  const before = Number.isSafeInteger(previous?.generation) ? previous.generation : null;
-  if (generation === null || before === null || before === generation) return { generation, upgraded: false };
-  await receipts.append('resident-upgraded', { fromGeneration: before, toGeneration: generation,
+  await receipts.append('service-start', { policySha256, pid, upgradeOrdinal });
+  const before = Number.isSafeInteger(previous?.upgradeOrdinal) ? previous.upgradeOrdinal : null;
+  if (upgradeOrdinal === null || before === null || before === upgradeOrdinal) return { upgradeOrdinal, upgraded: false };
+  await receipts.append('resident-upgraded', { fromUpgradeOrdinal: before, toUpgradeOrdinal: upgradeOrdinal,
     opId: typeof current.opId === 'string' && UUID.test(current.opId) ? current.opId : null,
     packageManifestSha256: HEX64.test(current.packageManifestSha256 ?? '') ? current.packageManifestSha256 : null, policySha256 });
-  return { generation, upgraded: true };
+  return { upgradeOrdinal, upgraded: true };
 }
 
 // `ports` is for the tests only (readProcess: what Windows says about a pid); the service passes none.
@@ -210,7 +210,7 @@ export function slimTick({ pauseStore, intakePause, receipts, requests, owner, s
           } else if (v.contract === UPGRADE_RESUME_CONTRACT) {
             validateUpgradeResume(v);
             await pauseStore.resume(v.pausedSha256, UPGRADE_RESUMED_BY);
-            await receipts.append('upgrade-resumed', { requestSha256, pausedSha256: v.pausedSha256, opId: v.opId, generation: v.generation });
+            await receipts.append('upgrade-resumed', { requestSha256, pausedSha256: v.pausedSha256, opId: v.opId, upgradeOrdinal: v.upgradeOrdinal });
           } else {
             check(false, 'OWNER_REQUEST_REFUSED');
           }

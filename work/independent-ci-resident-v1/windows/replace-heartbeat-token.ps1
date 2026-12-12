@@ -7,7 +7,7 @@
   target; the upgrade channel never touches secrets\. So adding a token to an installed node, or renewing an expired one, used
   to mean a full reinstall. This tool changes exactly one file, <Root>\secrets\heartbeat\ci-node-heartbeat.token (plus the
   folder, when it is not there yet, and one receipt of its own). It reads no other secret and touches no service, task, other
-  secret, install receipt or generation record.
+  secret, install receipt or upgrade-ordinal record.
 
   Default mode is a read-only dry run: it checks everything, prints the plan and the plan's SHA-256, writes nothing.
     -Apply -ExpectedPlanSha256 <sha>   performs exactly that plan. It needs the Owner's own account in an elevated token (UAC) on
@@ -20,8 +20,8 @@
                                         deletes the source.
     -ConnectionId <uuid>                optional, informational: the heartbeat connection's id (shown when the token is issued on KooYomi's /oauth/connections). It is
                                         recorded in THIS tool's receipt only. The install receipt (install\install-receipt.json) is
-                                        NOT updated: upgrade\current.json and the generation records pin its SHA-256, so editing it
-                                        would break the in-place upgrade channel and verify-resident.ps1's generation-current check.
+                                        NOT updated: upgrade\current.json and the upgrade-ordinal records pin its SHA-256, so editing it
+                                        would break the in-place upgrade channel and verify-resident.ps1's upgrade-ordinal-current check.
                                         verify-resident.ps1's heartbeat-binding therefore keeps reporting the id of the install.
 
   What it does with -Apply (nothing is deleted, as in the installer):

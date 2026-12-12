@@ -1,15 +1,15 @@
 #!/usr/bin/python3.12 -I
 """Linux execution side of the resident in-place upgrade (DESIGN, task 018da927, spec B3). FROZEN: installed by
-root as /opt/clued-independent-ci/upgrade-v1/bin/clued-ci-upgrade-linux and changed only by a full reinstall;
+root as /opt/clued-independent-ci/upgrade-v2/bin/clued-ci-upgrade-linux and changed only by a full reinstall;
 every rollback is executed by this same frozen code.
 
   clued-ci-upgrade-linux version-facts
-  clued-ci-upgrade-linux stage    --op UUID --package SHA256 --generation N --linux-manifest SHA256
+  clued-ci-upgrade-linux stage    --op UUID --package SHA256 --upgrade-ordinal N --linux-manifest SHA256
   clued-ci-upgrade-linux switch   --op UUID --from N --to M --linux-manifest SHA256
-  clued-ci-upgrade-linux rollback --op UUID --from M --to N        (M = the generation given up, N = the one restored)
-  clued-ci-upgrade-linux verify   --generation N
-  clued-ci-upgrade-linux retain   --op UUID --keep K [--generation N]   (mailbox kind linux-upgrade-retain {keep}; K 2..10)
-  clued-ci-upgrade-linux adopt    --generation 1 --package SHA256  (root, from install-resident-linux.sh: first install and
+  clued-ci-upgrade-linux rollback --op UUID --from M --to N        (M = the upgrade ordinal given up, N = the one restored)
+  clued-ci-upgrade-linux verify   --upgrade-ordinal N
+  clued-ci-upgrade-linux retain   --op UUID --keep K [--upgrade-ordinal N]   (mailbox kind linux-upgrade-retain {keep}; K 2..10)
+  clued-ci-upgrade-linux adopt    --upgrade-ordinal 1 --package SHA256  (root, from install-resident-linux.sh: first install and
                                                                     every full reinstall, after the uninstall archived the old state)
 
 One JSON object on one stdout line; exit 0 only on success. Root on Linux only.
@@ -19,12 +19,12 @@ Layout (spec A6): the active paths never change (loadQualifiedPolicyV2 refuses l
   /etc/systemd/system/clued-ci-{worker,wsprep,archive}@.service
   staging   /opt/clued-independent-ci/.next-<opId>/{package/, source-v2, resident-v1, roles-work/, roles-v3,
             formal-source-manifest-v2.json, units/}
-  parked    /opt/clued-independent-ci/generations/g<N>/<item>     (what generation N had live before it was replaced)
+  parked    /opt/clued-independent-ci/upgrade-ordinals/o<N>/<item>     (what upgrade ordinal N had live before it was replaced)
   archive   /opt/clued-independent-ci/archive/                     (retention and leftovers: renamed, never deleted)
-  state     /var/lib/clued-independent-ci/resident/upgrade/{current.json, g<N>.json}
+  state     /var/lib/clued-independent-ci/resident/upgrade/{current.json, o<N>.json}
 
 Every item is identified by (kind, st_ino) on its file system, which a rename keeps, so a re-run re-observes where each item is:
-"the old one still live / parked under generations / the new one live" (spec A4). g<N>.json is the commit point of
+"the old one still live / parked under upgrade-ordinals / the new one live" (spec A4). o<N>.json is the commit point of
 `stage` (written create-only, last); current.json (whole-file replace) is the commit point of switch and rollback.
 Every move is a rename without replace: the destination is checked absent and renameat2(RENAME_NOREPLACE) is used
 where libc and the file system offer it; otherwise (ENOSYS/EINVAL, or a libc without renameat2) a checked
@@ -53,9 +53,9 @@ import sys
 PACKAGE_CONTRACT = 'clued.independent-ci.resident-package/4'
 LINUX_MANIFEST_CONTRACT = 'clued.independent-ci.resident-linux-manifest/2'
 UPGRADE_TOOL_MANIFEST_CONTRACT = 'clued.independent-ci.linux-upgrade-tool-manifest/1'
-FACTS_CONTRACT = 'clued.independent-ci.linux-version-facts/1'
-CURRENT_CONTRACT = 'clued.independent-ci.linux-upgrade-current/1'
-GENERATION_CONTRACT = 'clued.independent-ci.linux-upgrade-generation/1'
+FACTS_CONTRACT = 'clued.independent-ci.linux-version-facts/2'
+CURRENT_CONTRACT = 'clued.independent-ci.linux-upgrade-current/2'
+ORDINAL_CONTRACT = 'clued.independent-ci.linux-upgrade-ordinal/1'
 ROLES = ('gitleaks', 'trivy', 'contract-placement')
 UNITS = ('clued-ci-worker@.service', 'clued-ci-wsprep@.service', 'clued-ci-archive@.service')
 CI = 'work/actions-hosted-migration/independent-ci-v1/'
@@ -71,8 +71,8 @@ PRODUCTION = {
     'opt': '/opt/clued-independent-ci',
     'source': '/opt/clued-independent-ci/source-v2',
     'resident': '/opt/clued-independent-ci/resident-v1',
-    'upgrade': '/opt/clued-independent-ci/upgrade-v1',
-    'generations': '/opt/clued-independent-ci/generations',
+    'upgrade': '/opt/clued-independent-ci/upgrade-v2',
+    'ordinals': '/opt/clued-independent-ci/upgrade-ordinals',
     'archive': '/opt/clued-independent-ci/archive',
     'etc': '/etc/clued-independent-ci',
     'roles': '/etc/clued-independent-ci/roles-v3',
@@ -91,13 +91,13 @@ SOURCE_ITEMS = ('source-v2', 'formal-source-manifest-v2.json', 'roles-v3')
 RESIDENT_FILES = {'linux/bin/clued-ci-resident-linux': ('resident-v1/bin/clued-ci-resident-linux', 0o755),
                   'linux/manifest.json': ('resident-v1/manifest.json', 0o644),
                   **{f'linux/systemd/{u}': (f'units/{u}', 0o644) for u in UNITS}}
-UPGRADE_FILES = {'linux/upgrade-v1/bin/' + TOOL_NAME: 'bin/' + TOOL_NAME, 'linux/upgrade-v1/bin/' + SIGNER_NAME: 'bin/' + SIGNER_NAME,
-                 'linux/upgrade-v1/manifest.json': 'manifest.json'}
+UPGRADE_FILES = {'linux/upgrade-v2/bin/' + TOOL_NAME: 'bin/' + TOOL_NAME, 'linux/upgrade-v2/bin/' + SIGNER_NAME: 'bin/' + SIGNER_NAME,
+                 'linux/upgrade-v2/manifest.json': 'manifest.json'}
 IGNORED_FILES = ('linux/bin/clued-ci-install-source-v2',)  # run once by root from the package, never installed
 HEX40 = re.compile(r'^[0-9a-f]{40}$')
 HEX64 = re.compile(r'^[0-9a-f]{64}$')
 UUID = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
-GEN = re.compile(r'^[1-9][0-9]{0,8}$')
+ORDINAL = re.compile(r'^[1-9][0-9]{0,8}$')
 SAFE = re.compile(r'^[A-Za-z0-9_.@+-]+(/[A-Za-z0-9_.@+-]+)*$')
 GIT_ENV = {'PATH': '/usr/bin:/bin', 'LANG': 'C', 'LC_ALL': 'C', 'HOME': '/nonexistent', 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull,
            'GIT_CONFIG_SYSTEM': os.devnull, 'GIT_NO_REPLACE_OBJECTS': '1', 'GIT_TERMINAL_PROMPT': '0', 'GIT_OPTIONAL_LOCKS': '0'}
@@ -154,8 +154,8 @@ def next_dir(P, op):
     return f"{P['opt']}/.next-{op}"
 
 
-def gen_dir(P, n):
-    return f"{P['generations']}/g{n}"
+def ordinal_dir(P, n):
+    return f"{P['ordinals']}/o{n}"
 
 
 def sha256(data):
@@ -306,8 +306,8 @@ def same(observed, record):
 
 
 def live_mismatches(P, rec):
-    """The items of generation record `rec` that are not live as recorded: another inode (same), other content where the record
-    has a digest, or (source-v2) another checked-out commit. Empty: the live tree is that generation."""
+    """The items of upgrade ordinal record `rec` that are not live as recorded: another inode (same), other content where the record
+    has a digest, or (source-v2) another checked-out commit. Empty: the live tree is that upgrade ordinal."""
     bad = []
     for name, _, _ in ITEMS:
         r = rec['items'][name]
@@ -412,27 +412,27 @@ def current_path(P):
     return f"{P['state']}/current.json"
 
 
-def gen_record_path(P, n):
-    return f"{P['state']}/g{n}.json"
+def ordinal_record_path(P, n):
+    return f"{P['state']}/o{n}.json"
 
 
 def read_current(P):
-    c = read_json(current_path(P), 'GENERATION_NOT_ADOPTED')
-    need(isinstance(c, dict) and c.get('contract') == CURRENT_CONTRACT and isinstance(c.get('generation'), int) and c['generation'] >= 1, 'GENERATION_NOT_ADOPTED')
+    c = read_json(current_path(P), 'UPGRADE_ORDINAL_NOT_ADOPTED')
+    need(isinstance(c, dict) and c.get('contract') == CURRENT_CONTRACT and isinstance(c.get('upgradeOrdinal'), int) and c['upgradeOrdinal'] >= 1, 'UPGRADE_ORDINAL_NOT_ADOPTED')
     return c
 
 
-def read_gen(P, n):
-    g = read_json(gen_record_path(P, n), 'GENERATION_RECORD_MISSING')
-    need(isinstance(g, dict) and g.get('contract') == GENERATION_CONTRACT and g.get('generation') == n and isinstance(g.get('items'), dict)
-         and all(name in g['items'] for name, _, _ in ITEMS), 'GENERATION_RECORD_MISSING', generation=n)
+def read_ordinal(P, n):
+    g = read_json(ordinal_record_path(P, n), 'UPGRADE_ORDINAL_RECORD_MISSING')
+    need(isinstance(g, dict) and g.get('contract') == ORDINAL_CONTRACT and g.get('upgradeOrdinal') == n and isinstance(g.get('items'), dict)
+         and all(name in g['items'] for name, _, _ in ITEMS), 'UPGRADE_ORDINAL_RECORD_MISSING', upgradeOrdinal=n)
     return g
 
 
-def write_current(P, host, gen_record, op, rolled_back_from=None):
-    body = {'contract': CURRENT_CONTRACT, 'generation': gen_record['generation'], 'opId': op, 'packageManifestSha256': gen_record['packageManifestSha256'],
-            'linuxManifestSha256': gen_record['linuxManifestSha256'], 'ciSourceManifestSha256': gen_record['ciSourceManifestSha256'],
-            'sourceCommit': gen_record['sourceCommit'], 'rolledBackFrom': rolled_back_from, 'at': host.now()}
+def write_current(P, host, ordinal_record, op, rolled_back_from=None):
+    body = {'contract': CURRENT_CONTRACT, 'upgradeOrdinal': ordinal_record['upgradeOrdinal'], 'opId': op, 'packageManifestSha256': ordinal_record['packageManifestSha256'],
+            'linuxManifestSha256': ordinal_record['linuxManifestSha256'], 'ciSourceManifestSha256': ordinal_record['ciSourceManifestSha256'],
+            'sourceCommit': ordinal_record['sourceCommit'], 'rolledBackFrom': rolled_back_from, 'at': host.now()}
     replace_file(current_path(P), canonical_bytes(body), host.as_root)
     return body
 
@@ -597,7 +597,7 @@ def manifest_pins(P, manifest_bytes, contract, resolve=None):
 
 
 def pins_ok(P):
-    """The live resident-linux manifest and the live upgrade-v1 manifest: every pinned file at its installed path."""
+    """The live resident-linux manifest and the live upgrade-v2 manifest: every pinned file at its installed path."""
     try:
         res = manifest_pins(P, read_regular(P['resident'] + '/manifest.json', 1 << 20, 'PIN_MANIFEST_REFUSED'), LINUX_MANIFEST_CONTRACT)
         upg = manifest_pins(P, read_regular(P['upgrade'] + '/manifest.json', 1 << 20, 'PIN_MANIFEST_REFUSED'), UPGRADE_TOOL_MANIFEST_CONTRACT)
@@ -624,22 +624,22 @@ def version_facts(P, host):
             if not op or not UUID.match(op):
                 continue
             for fname in sorted(os.listdir(P['state'])) if os.path.isdir(P['state']) else []:
-                m = re.fullmatch(r'g([1-9][0-9]{0,8})\.json', fname)
-                if not m or int(m.group(1)) <= cur['generation']:
+                m = re.fullmatch(r'o([1-9][0-9]{0,8})\.json', fname)
+                if not m or int(m.group(1)) <= cur['upgradeOrdinal']:
                     continue
                 try:
-                    g = read_gen(P, int(m.group(1)))
+                    g = read_ordinal(P, int(m.group(1)))
                 except Refused:
                     continue
-                if g.get('opId') == op and cur.get('rolledBackFrom') != g['generation'] and (staged is None or g['generation'] > staged['generation']):
-                    staged = {'opId': op, 'generation': g['generation']}
-    facts = {'contract': FACTS_CONTRACT, 'generation': cur['generation'] if cur else None, 'ciSourceManifestSha256': sha_or_none(P['manifest']),
+                if g.get('opId') == op and cur.get('rolledBackFrom') != g['upgradeOrdinal'] and (staged is None or g['upgradeOrdinal'] > staged['upgradeOrdinal']):
+                    staged = {'opId': op, 'upgradeOrdinal': g['upgradeOrdinal']}
+    facts = {'contract': FACTS_CONTRACT, 'upgradeOrdinal': cur['upgradeOrdinal'] if cur else None, 'ciSourceManifestSha256': sha_or_none(P['manifest']),
              'sourceCommit': head_commit(P['source']), 'manifestSha256': sha_or_none(P['resident'] + '/manifest.json'), 'roles': roles,
              'pinsOk': pins_ok(P), 'staged': staged, 'upgradeToolSha256': sha_or_none(P['tool']), 'observedAt': host.now()}
-    # Whether the live tree is the current generation as recorded (stage's own check, read-only): false means no in-place upgrade
-    # can stage from here, and the precheck refuses before the Grant. None: no current generation, or its record unreadable.
+    # Whether the live tree is the current upgrade ordinal as recorded (stage's own check, read-only): false means no in-place upgrade
+    # can stage from here, and the precheck refuses before the Grant. None: no current upgrade ordinal, or its record unreadable.
     try:
-        facts['liveMatchesCurrent'] = (not live_mismatches(P, read_gen(P, cur['generation']))) if cur is not None else None
+        facts['liveMatchesCurrent'] = (not live_mismatches(P, read_ordinal(P, cur['upgradeOrdinal']))) if cur is not None else None
     except (Refused, OSError, KeyError, TypeError, AttributeError):
         facts['liveMatchesCurrent'] = None
     # /1 has no "unknown" digest: an unreadable one is a refusal, never a null the reader could take for a value.
@@ -773,7 +773,7 @@ def live_host_pins(P, policy, role, as_root):
 
 def same_device(P):
     """Every rename stays on one file system (renameat2 cannot cross one): the parents of all live items, the
-    generations and the staging directory."""
+    upgrade ordinals and the staging directory."""
     devs = {os.lstat(os.path.dirname(live_item(P, name))).st_dev for name, _, _ in ITEMS}
     devs |= {os.lstat(live_item(P, name)).st_dev for name, _, _ in ITEMS if os.path.lexists(live_item(P, name))}  # nothing mounted on an item
     devs.add(os.lstat(P['opt']).st_dev)
@@ -793,21 +793,21 @@ def chown_tree(path, as_root, dir_mode=0o755):
                 os.chmod(p, 0o755 if os.access(p, os.X_OK) else 0o644)
 
 
-def stage(P, host, op, pkg_sha, gen, linux_manifest):
+def stage(P, host, op, pkg_sha, ordinal, linux_manifest):
     cur = read_current(P)
-    rec_path = gen_record_path(P, gen)
+    rec_path = ordinal_record_path(P, ordinal)
     given_up = None
-    if os.path.lexists(rec_path):  # the commit point exists: replay; or a generation number given up earlier is reused
-        rec = read_gen(P, gen)
+    if os.path.lexists(rec_path):  # the commit point exists: replay; or an upgrade ordinal number given up earlier is reused
+        rec = read_ordinal(P, ordinal)
         if rec.get('opId') == op:
-            need(rec.get('packageManifestSha256') == pkg_sha and rec.get('linuxManifestSha256') == linux_manifest, 'GENERATION_ALREADY_USED')
-            return {'status': 'LINUX_STAGED', 'replayed': True, 'generation': gen, 'fromGeneration': rec['fromGeneration'], 'opId': op,
+            need(rec.get('packageManifestSha256') == pkg_sha and rec.get('linuxManifestSha256') == linux_manifest, 'UPGRADE_ORDINAL_ALREADY_USED')
+            return {'status': 'LINUX_STAGED', 'replayed': True, 'upgradeOrdinal': ordinal, 'fromUpgradeOrdinal': rec['fromUpgradeOrdinal'], 'opId': op,
                     'switched': [n for n, _, _ in ITEMS if rec['items'][n]['switched']], 'roles': rec['roles']}
-        need(gen > cur['generation'] and rec.get('opId') is not None, 'GENERATION_ALREADY_USED')
-        given_up = give_up(P, host, gen, rec['opId'])
-    need(gen == cur['generation'] + 1, 'GENERATION_NOT_NEXT')
-    frm = cur['generation']
-    rec_from = read_gen(P, frm)
+        need(ordinal > cur['upgradeOrdinal'] and rec.get('opId') is not None, 'UPGRADE_ORDINAL_ALREADY_USED')
+        given_up = give_up(P, host, ordinal, rec['opId'])
+    need(ordinal == cur['upgradeOrdinal'] + 1, 'UPGRADE_ORDINAL_NOT_NEXT')
+    frm = cur['upgradeOrdinal']
+    rec_from = read_ordinal(P, frm)
     nd = next_dir(P, op)
     moved_aside = None
     if os.path.lexists(nd):  # an interrupted earlier attempt without its commit point: kept aside, staged again
@@ -821,10 +821,10 @@ def stage(P, host, op, pkg_sha, gen, linux_manifest):
         if rel in data:
             need(sha_or_none(f"{P['upgrade']}/{inst}") == sha256(data[rel]), 'CHANNEL_CHANGE_NEEDS_REINSTALL', path=rel)
     old_ci = sha_or_none(P['manifest'])
-    need(old_ci is not None and old_ci == rec_from['ciSourceManifestSha256'], 'LIVE_NOT_THE_CURRENT_GENERATION', item='formal-source-manifest-v2.json')
+    need(old_ci is not None and old_ci == rec_from['ciSourceManifestSha256'], 'LIVE_NOT_THE_CURRENT_UPGRADE_ORDINAL', item='formal-source-manifest-v2.json')
     same_device(P)
     bad = live_mismatches(P, rec_from)
-    need(not bad, 'LIVE_NOT_THE_CURRENT_GENERATION', item=bad[0] if bad else None, items=len(bad))
+    need(not bad, 'LIVE_NOT_THE_CURRENT_UPGRADE_ORDINAL', item=bad[0] if bad else None, items=len(bad))
     if sv is None:
         need(m['ciSourceManifestSha256'] == old_ci, 'SOURCE_V2_REQUIRED')
     installed = {}
@@ -920,7 +920,7 @@ def stage(P, host, op, pkg_sha, gen, linux_manifest):
 
     for p, s, r in manifest_pins(P, data['linux/manifest.json'], LINUX_MANIFEST_CONTRACT, resolve):
         need(sha_or_none(r) == s, 'STAGED_PIN_MISMATCH', path=p)
-    # 6. the commit point: the generation record (identities of what will be live in generation `gen`)
+    # 6. the commit point: the upgrade ordinal record (identities of what will be live in upgrade ordinal `ordinal`)
     items = {}
     for name, _, _ in ITEMS:
         if name in staged_set:
@@ -932,31 +932,31 @@ def stage(P, host, op, pkg_sha, gen, linux_manifest):
             items[name] = {**carried, 'fsid': rec_from['items'][name].get('fsid') or live.get('fsid'),
                            'igen': rec_from['items'][name].get('igen') if rec_from['items'][name].get('igen') is not None else live.get('igen'),
                            'switched': False}
-    record = {'contract': GENERATION_CONTRACT, 'generation': gen, 'opId': op, 'fromGeneration': frm, 'packageManifestSha256': pkg_sha,
+    record = {'contract': ORDINAL_CONTRACT, 'upgradeOrdinal': ordinal, 'opId': op, 'fromUpgradeOrdinal': frm, 'packageManifestSha256': pkg_sha,
               'linuxManifestSha256': linux_manifest, 'ciSourceManifestSha256': m['ciSourceManifestSha256'], 'sourceCommit': source_commit,
               'items': items, 'roles': roles_out, 'stagedAt': host.now()}
     ensure_dir(P['state'], 0o700, host.as_root)
     write_new(rec_path, canonical_bytes(record), 0o644, host.as_root)
-    return {'status': 'LINUX_STAGED', 'replayed': False, 'generation': gen, 'fromGeneration': frm, 'opId': op, 'switched': [n for n, _, _ in ITEMS if n in staged_set],
+    return {'status': 'LINUX_STAGED', 'replayed': False, 'upgradeOrdinal': ordinal, 'fromUpgradeOrdinal': frm, 'opId': op, 'switched': [n for n, _, _ in ITEMS if n in staged_set],
             'roles': roles_out, 'movedAsidePartial': moved_aside is not None, 'givenUpKeptAs': given_up}
 
 
-def give_up(P, host, gen, old_op):
-    """A generation number above the live one was given up (rolled back, or staged by an aborted op): its parked items,
+def give_up(P, host, ordinal, old_op):
+    """An upgrade ordinal number above the live one was given up (rolled back, or staged by an aborted op): its parked items,
     its staging leftover and finally its record are renamed into the archive, so the number can be staged again.
     Re-running after an interruption repeats only what is still in place; nothing is deleted."""
     ensure_dir(P['archive'], 0o700, host.as_root)
     kept = []
-    if os.path.lexists(gen_dir(P, gen)):
-        dst = archive_name(P, f'g{gen}-given-up-{old_op}')
-        rename_noreplace(gen_dir(P, gen), dst)
+    if os.path.lexists(ordinal_dir(P, ordinal)):
+        dst = archive_name(P, f'o{ordinal}-given-up-{old_op}')
+        rename_noreplace(ordinal_dir(P, ordinal), dst)
         kept.append(os.path.basename(dst))
     if os.path.lexists(next_dir(P, old_op)):
         dst = archive_name(P, f'next-{old_op}')
         rename_noreplace(next_dir(P, old_op), dst)
         kept.append(os.path.basename(dst))
     ensure_dir(f"{P['state']}/given-up", 0o700, host.as_root)
-    rename_noreplace(gen_record_path(P, gen), f"{P['state']}/given-up/g{gen}-{old_op}.json")
+    rename_noreplace(ordinal_record_path(P, ordinal), f"{P['state']}/given-up/o{ordinal}-{old_op}.json")
     return kept
 
 
@@ -996,23 +996,23 @@ def converge(P, host, plan, rename):
 def switch(P, host, op, frm, to, linux_manifest, rename=rename_noreplace):
     same_device(P)  # identities are compared without st_dev: every live item must be on the one file system of /opt
     cur = read_current(P)
-    rec_to, rec_from = read_gen(P, to), read_gen(P, frm)
-    need(rec_to.get('opId') == op and rec_to.get('fromGeneration') == frm and rec_to.get('linuxManifestSha256') == linux_manifest, 'SWITCH_NOT_THE_STAGED_GENERATION')
-    need(cur['generation'] == frm or (cur['generation'] == to and cur.get('opId') == op and cur.get('rolledBackFrom') is None), 'CURRENT_GENERATION_MISMATCH',
-         current=cur['generation'])
+    rec_to, rec_from = read_ordinal(P, to), read_ordinal(P, frm)
+    need(rec_to.get('opId') == op and rec_to.get('fromUpgradeOrdinal') == frm and rec_to.get('linuxManifestSha256') == linux_manifest, 'SWITCH_NOT_THE_STAGED_UPGRADE_ORDINAL')
+    need(cur['upgradeOrdinal'] == frm or (cur['upgradeOrdinal'] == to and cur.get('opId') == op and cur.get('rolledBackFrom') is None), 'CURRENT_UPGRADE_ORDINAL_MISMATCH',
+         current=cur['upgradeOrdinal'])
     nd = next_dir(P, op)
-    plan = [(name, live_item(P, name), rec_to['items'][name], f'{nd}/{name}', rec_from['items'][name], f'{gen_dir(P, frm)}/{name}')
+    plan = [(name, live_item(P, name), rec_to['items'][name], f'{nd}/{name}', rec_from['items'][name], f'{ordinal_dir(P, frm)}/{name}')
             for name, _, _ in ITEMS if rec_to['items'][name]['switched']]
     states = {p[0]: classify(*p[1:]) for p in plan}
     all_done = all(v == 'done' for v in states.values())
     if not all_done:
         q = host.quiescence()
         need(q.get('linuxUnitsInactive') is True and q.get('containersZero') is True, 'LINUX_QUIESCENCE_UNCONFIRMED', quiescence=q.get('details'))
-        ensure_dir(P['generations'], 0o700, host.as_root)
-        ensure_dir(gen_dir(P, frm), 0o700, host.as_root)
+        ensure_dir(P['ordinals'], 0o700, host.as_root)
+        ensure_dir(ordinal_dir(P, frm), 0o700, host.as_root)
     states, modes = converge(P, host, plan, rename)
-    replayed = all_done and cur['generation'] == to
-    if cur['generation'] != to:
+    replayed = all_done and cur['upgradeOrdinal'] == to
+    if cur['upgradeOrdinal'] != to:
         write_current(P, host, rec_to, op)
     leftover = None
     if os.path.lexists(nd):  # what stays of the staging directory (package copy, roles-work, empty units/) is kept, renamed
@@ -1020,43 +1020,43 @@ def switch(P, host, op, frm, to, linux_manifest, rename=rename_noreplace):
         leftover = archive_name(P, f'next-{op}')
         rename(nd, leftover)
     need(host.daemon_reload(), 'DAEMON_RELOAD_FAILED')
-    return {'status': 'LINUX_SWITCHED', 'replayed': replayed, 'fromGeneration': frm, 'generation': to, 'opId': op, 'items': states,
+    return {'status': 'LINUX_SWITCHED', 'replayed': replayed, 'fromUpgradeOrdinal': frm, 'upgradeOrdinal': to, 'opId': op, 'items': states,
             'renameMode': modes, 'stagingKeptAs': os.path.basename(leftover) if leftover else None}
 
 
 def rollback(P, host, op, frm, to, rename=rename_noreplace):
     same_device(P)
-    """frm: the generation given up (its op is `op`), to: the generation it was staged from. Works after a complete
+    """frm: the upgrade ordinal given up (its op is `op`), to: the upgrade ordinal it was staged from. Works after a complete
     switch and after a switch interrupted anywhere (items never switched are already 'done')."""
     cur = read_current(P)
-    bad, good = read_gen(P, frm), read_gen(P, to)
-    need(bad.get('opId') == op and bad.get('fromGeneration') == to, 'ROLLBACK_NOT_THE_STAGED_PAIR')
-    need(cur['generation'] in (frm, to), 'CURRENT_GENERATION_MISMATCH', current=cur['generation'])
+    bad, good = read_ordinal(P, frm), read_ordinal(P, to)
+    need(bad.get('opId') == op and bad.get('fromUpgradeOrdinal') == to, 'ROLLBACK_NOT_THE_STAGED_PAIR')
+    need(cur['upgradeOrdinal'] in (frm, to), 'CURRENT_UPGRADE_ORDINAL_MISMATCH', current=cur['upgradeOrdinal'])
     plan = []
     for name, _, _ in ITEMS:
         if bad['items'][name]['switched']:
-            plan.append((name, live_item(P, name), good['items'][name], f'{gen_dir(P, to)}/{name}', bad['items'][name], f'{gen_dir(P, frm)}/{name}'))
+            plan.append((name, live_item(P, name), good['items'][name], f'{ordinal_dir(P, to)}/{name}', bad['items'][name], f'{ordinal_dir(P, frm)}/{name}'))
     states = {p[0]: classify(*p[1:]) for p in plan}
     all_done = all(v == 'done' for v in states.values())
     if not all_done:
         q = host.quiescence()
         need(q.get('linuxUnitsInactive') is True and q.get('containersZero') is True, 'LINUX_QUIESCENCE_UNCONFIRMED', quiescence=q.get('details'))
-        ensure_dir(P['generations'], 0o700, host.as_root)
-        ensure_dir(gen_dir(P, frm), 0o700, host.as_root)
+        ensure_dir(P['ordinals'], 0o700, host.as_root)
+        ensure_dir(ordinal_dir(P, frm), 0o700, host.as_root)
     states, modes = converge(P, host, plan, rename)
-    replayed = all_done and cur['generation'] == to and cur.get('rolledBackFrom') == frm
-    if not (cur['generation'] == to and cur.get('rolledBackFrom') == frm):
+    replayed = all_done and cur['upgradeOrdinal'] == to and cur.get('rolledBackFrom') == frm
+    if not (cur['upgradeOrdinal'] == to and cur.get('rolledBackFrom') == frm):
         write_current(P, host, good, op, rolled_back_from=frm)
     need(host.daemon_reload(), 'DAEMON_RELOAD_FAILED')
-    return {'status': 'LINUX_ROLLED_BACK', 'replayed': replayed, 'fromGeneration': frm, 'generation': to, 'opId': op, 'items': states, 'renameMode': modes}
+    return {'status': 'LINUX_ROLLED_BACK', 'replayed': replayed, 'fromUpgradeOrdinal': frm, 'upgradeOrdinal': to, 'opId': op, 'items': states, 'renameMode': modes}
 
 
 # ---------- verify / retain / adopt ----------
 
-def verify(P, host, gen):
+def verify(P, host, ordinal):
     cur = read_current(P)
-    rec = read_gen(P, gen)
-    checks = {'current': cur['generation'] == gen}
+    rec = read_ordinal(P, ordinal)
+    checks = {'current': cur['upgradeOrdinal'] == ordinal}
     try:
         same_device(P)
         checks['oneFileSystem'] = True
@@ -1074,33 +1074,33 @@ def verify(P, host, gen):
     ready = host.readiness() if all(checks.values()) else {}
     checks['qualified'] = isinstance(ready, dict) and all(ready.get(r) is True for r in ROLES)
     failed = sorted(k for k, v in checks.items() if not v)
-    need(not failed, 'LINUX_GENERATION_NOT_VERIFIED', failed=failed, readiness={r: ready.get(r) for r in ROLES} if isinstance(ready, dict) else None)
-    return {'status': 'LINUX_GENERATION_VERIFIED', 'generation': gen, 'checks': checks, 'readiness': ready}
+    need(not failed, 'LINUX_UPGRADE_ORDINAL_NOT_VERIFIED', failed=failed, readiness={r: ready.get(r) for r in ROLES} if isinstance(ready, dict) else None)
+    return {'status': 'LINUX_UPGRADE_ORDINAL_VERIFIED', 'upgradeOrdinal': ordinal, 'checks': checks, 'readiness': ready}
 
 
-def retain(P, host, keep, gen=None, op=None, rename=rename_noreplace):
-    """Same rule as the Windows side (upgrader/src/generations.mjs retain): the parked generations k > current - keep
-    are kept (with the live current one that makes `keep` generations), and every generation above the current one (given
-    up by a rollback, kept as evidence); older parked generations and leftover staging directories other than `op`'s
+def retain(P, host, keep, ordinal=None, op=None, rename=rename_noreplace):
+    """Same rule as the Windows side (upgrader/src/upgrade-ordinals.mjs retain): the parked upgrade ordinals k > current - keep
+    are kept (with the live current one that makes `keep` upgrade ordinals), and every upgrade ordinal above the current one (given
+    up by a rollback, kept as evidence); older parked upgrade ordinals and leftover staging directories other than `op`'s
     are renamed into archive/. Nothing is deleted. Re-running repeats only what is still in place."""
     need(isinstance(keep, int) and 2 <= keep <= 10, 'USAGE_REFUSED')
     cur = read_current(P)
-    gen = cur['generation'] if gen is None else gen
-    need(cur['generation'] == gen, 'CURRENT_GENERATION_MISMATCH', current=cur['generation'])
+    ordinal = cur['upgradeOrdinal'] if ordinal is None else ordinal
+    need(cur['upgradeOrdinal'] == ordinal, 'CURRENT_UPGRADE_ORDINAL_MISMATCH', current=cur['upgradeOrdinal'])
     parked = []
-    if os.path.isdir(P['generations']):
-        for name in os.listdir(P['generations']):
-            mm = re.fullmatch(r'g([1-9][0-9]{0,8})', name)
+    if os.path.isdir(P['ordinals']):
+        for name in os.listdir(P['ordinals']):
+            mm = re.fullmatch(r'o([1-9][0-9]{0,8})', name)
             if mm:
                 parked.append(int(mm.group(1)))
-    kept = sorted(k for k in parked if k > gen - keep)
+    kept = sorted(k for k in parked if k > ordinal - keep)
     archived = []
     for k in sorted(parked):
         if k not in kept:
             ensure_dir(P['archive'], 0o700, host.as_root)
-            dst = archive_name(P, f'g{k}')
-            rename(gen_dir(P, k), dst)
-            archived.append({'from': f'generations/g{k}', 'to': 'archive/' + os.path.basename(dst)})
+            dst = archive_name(P, f'o{k}')
+            rename(ordinal_dir(P, k), dst)
+            archived.append({'from': f'upgrade-ordinals/o{k}', 'to': 'archive/' + os.path.basename(dst)})
     if os.path.isdir(P['opt']):
         for name in sorted(os.listdir(P['opt'])):
             other = name[len('.next-'):] if name.startswith('.next-') else None
@@ -1109,29 +1109,29 @@ def retain(P, host, keep, gen=None, op=None, rename=rename_noreplace):
                 dst = archive_name(P, f'next-{other}')
                 rename(f"{P['opt']}/{name}", dst)
                 archived.append({'from': name, 'to': 'archive/' + os.path.basename(dst)})
-    return {'status': 'LINUX_RETAINED', 'generation': gen, 'keep': keep, 'kept': kept, 'archived': archived, 'deleted': 0}
+    return {'status': 'LINUX_RETAINED', 'upgradeOrdinal': ordinal, 'keep': keep, 'kept': kept, 'archived': archived, 'deleted': 0}
 
 
 def stale_upgrade_state(P):
-    """What an earlier installation left (its generation records, parked generations, given-up records). A full
+    """What an earlier installation left (its upgrade ordinal records, parked upgrade ordinals, given-up records). A full
     reinstall numbers from 1 again only after uninstall-resident-linux.sh renamed all of it into its evidence directory."""
     stale = []
     if os.path.isdir(P['state']):
-        stale += [n for n in sorted(os.listdir(P['state'])) if re.fullmatch(r'g[1-9][0-9]{0,8}\.json|given-up', n) and n != 'g1.json']
-    if os.path.isdir(P['generations']):
-        stale += ['generations/' + n for n in sorted(os.listdir(P['generations']))]
+        stale += [n for n in sorted(os.listdir(P['state'])) if re.fullmatch(r'o[1-9][0-9]{0,8}\.json|given-up', n) and n != 'o1.json']
+    if os.path.isdir(P['ordinals']):
+        stale += ['upgrade-ordinals/' + n for n in sorted(os.listdir(P['ordinals']))]
     return stale
 
 
-def adopt(P, host, gen, pkg_sha):
-    """Generation 1 = what is installed now (first install, or a full reinstall that numbers from 1 again). Writes g1.json
+def adopt(P, host, ordinal, pkg_sha):
+    """Upgrade ordinal 1 = what is installed now (first install, or a full reinstall that numbers from 1 again). Writes o1.json
     and current.json; moves nothing. Refuses while an earlier installation's upgrade state is still in place."""
-    need(gen == 1, 'ADOPT_GENERATION_ONE_ONLY')
+    need(ordinal == 1, 'ADOPT_UPGRADE_ORDINAL_ONE_ONLY')
     if os.path.lexists(current_path(P)):
         cur = read_current(P)
-        need(cur['generation'] == 1 and cur.get('packageManifestSha256') == pkg_sha and cur.get('opId') is None, 'ALREADY_ADOPTED',
-             current=cur['generation'], hint='full reinstall: uninstall-resident-linux.sh archives the old upgrade state first')
-        return {'status': 'LINUX_GENERATION_ADOPTED', 'replayed': True, 'generation': 1}
+        need(cur['upgradeOrdinal'] == 1 and cur.get('packageManifestSha256') == pkg_sha and cur.get('opId') is None, 'ALREADY_ADOPTED',
+             current=cur['upgradeOrdinal'], hint='full reinstall: uninstall-resident-linux.sh archives the old upgrade state first')
+        return {'status': 'LINUX_UPGRADE_ORDINAL_ADOPTED', 'replayed': True, 'upgradeOrdinal': 1}
     stale = stale_upgrade_state(P)
     need(not stale, 'STALE_UPGRADE_STATE_ARCHIVE_FIRST', stale=stale[:20])
     items = {}
@@ -1142,26 +1142,26 @@ def adopt(P, host, gen, pkg_sha):
     manifest_sha = sha_or_none(P['resident'] + '/manifest.json')
     roles = {r: {'policySha256': sha_or_none(f"{P['roles']}/{r}.json"), 'qualificationSha256': sha_or_none(f"{P['roles']}/{r}.qualification.json")} for r in ROLES}
     need(manifest_sha and all(v['policySha256'] and v['qualificationSha256'] for v in roles.values()), 'LIVE_ITEM_MISSING')
-    record = {'contract': GENERATION_CONTRACT, 'generation': 1, 'opId': None, 'fromGeneration': None, 'packageManifestSha256': pkg_sha,
+    record = {'contract': ORDINAL_CONTRACT, 'upgradeOrdinal': 1, 'opId': None, 'fromUpgradeOrdinal': None, 'packageManifestSha256': pkg_sha,
               'linuxManifestSha256': manifest_sha, 'ciSourceManifestSha256': sha_or_none(P['manifest']), 'sourceCommit': head_commit(P['source']),
               'items': items, 'roles': roles, 'stagedAt': host.now()}
     ensure_dir(P['state'], 0o700, host.as_root)
-    if os.path.lexists(gen_record_path(P, 1)):
-        old = read_gen(P, 1)
+    if os.path.lexists(ordinal_record_path(P, 1)):
+        old = read_ordinal(P, 1)
         need(old.get('opId') is None and all(same(items[n], old['items'][n]) for n, _, _ in ITEMS), 'ALREADY_ADOPTED')
         record = old
     else:
-        write_new(gen_record_path(P, 1), canonical_bytes(record), 0o644, host.as_root)
+        write_new(ordinal_record_path(P, 1), canonical_bytes(record), 0o644, host.as_root)
     write_current(P, host, record, None)
-    return {'status': 'LINUX_GENERATION_ADOPTED', 'replayed': False, 'generation': 1, 'linuxManifestSha256': manifest_sha}
+    return {'status': 'LINUX_UPGRADE_ORDINAL_ADOPTED', 'replayed': False, 'upgradeOrdinal': 1, 'linuxManifestSha256': manifest_sha}
 
 
 # ---------- command line ----------
 
-SPEC = {'version-facts': (set(), set()), 'stage': ({'--op', '--package', '--generation', '--linux-manifest'}, {}),
-        'switch': ({'--op', '--from', '--to', '--linux-manifest'}, {}), 'rollback': ({'--op', '--from', '--to'}, {}),
-        'verify': ({'--generation'}, {'--op'}), 'retain': ({'--op', '--keep'}, {'--generation'}), 'adopt': ({'--generation', '--package'}, {})}
-SHAPES = {'--op': UUID, '--package': HEX64, '--linux-manifest': HEX64, '--generation': GEN, '--from': GEN, '--to': GEN, '--keep': re.compile(r'^(?:[2-9]|10)$')}
+SPEC = {'version-facts': (set(), set()), 'stage': ({'--op', '--package', '--upgrade-ordinal', '--linux-manifest'}, {}),
+        'switch': ({'--op', '--from-ordinal', '--to-ordinal', '--linux-manifest'}, {}), 'rollback': ({'--op', '--from-ordinal', '--to-ordinal'}, {}),
+        'verify': ({'--upgrade-ordinal'}, {'--op'}), 'retain': ({'--op', '--keep'}, {'--upgrade-ordinal'}), 'adopt': ({'--upgrade-ordinal', '--package'}, {})}
+SHAPES = {'--op': UUID, '--package': HEX64, '--linux-manifest': HEX64, '--upgrade-ordinal': ORDINAL, '--from-ordinal': ORDINAL, '--to-ordinal': ORDINAL, '--keep': re.compile(r'^(?:[2-9]|10)$')}
 
 
 def parse(argv):
@@ -1172,7 +1172,7 @@ def parse(argv):
     args = dict(zip(keys, values))
     for k, v in args.items():
         need(SHAPES[k].match(v) is not None, 'USAGE_REFUSED', argument=k)
-    for k in ('--generation', '--from', '--to', '--keep'):
+    for k in ('--upgrade-ordinal', '--from-ordinal', '--to-ordinal', '--keep'):
         if k in args:
             args[k] = int(args[k])
     return argv[0], args
@@ -1182,18 +1182,18 @@ def dispatch(sub, a, P, host):
     if sub == 'version-facts':
         return version_facts(P, host)
     if sub == 'stage':
-        return stage(P, host, a['--op'], a['--package'], a['--generation'], a['--linux-manifest'])
+        return stage(P, host, a['--op'], a['--package'], a['--upgrade-ordinal'], a['--linux-manifest'])
     if sub == 'switch':
-        need(a['--to'] > a['--from'], 'USAGE_REFUSED')
-        return switch(P, host, a['--op'], a['--from'], a['--to'], a['--linux-manifest'])
+        need(a['--to-ordinal'] > a['--from-ordinal'], 'USAGE_REFUSED')
+        return switch(P, host, a['--op'], a['--from-ordinal'], a['--to-ordinal'], a['--linux-manifest'])
     if sub == 'rollback':
-        need(a['--from'] > a['--to'], 'USAGE_REFUSED')
-        return rollback(P, host, a['--op'], a['--from'], a['--to'])
+        need(a['--from-ordinal'] > a['--to-ordinal'], 'USAGE_REFUSED')
+        return rollback(P, host, a['--op'], a['--from-ordinal'], a['--to-ordinal'])
     if sub == 'verify':
-        return verify(P, host, a['--generation'])
+        return verify(P, host, a['--upgrade-ordinal'])
     if sub == 'retain':
-        return retain(P, host, a['--keep'], a.get('--generation'), a['--op'])
-    return adopt(P, host, a['--generation'], a['--package'])
+        return retain(P, host, a['--keep'], a.get('--upgrade-ordinal'), a['--op'])
+    return adopt(P, host, a['--upgrade-ordinal'], a['--package'])
 
 
 class Lock:

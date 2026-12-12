@@ -128,7 +128,7 @@ async function inputs(t) {
   const upgraderConfigFile = path.join(root, 'upgrader.json');
   await fs.writeFile(upgraderConfigFile, JSON.stringify({ contract: UPGRADER_CONFIG_CONTRACT, node: profile.nodeName, nodeProfileSha256: nodeProfileSha256(profile), ownerSid: profile.ownerSid,
     root: 'C:\\ProgramData\\CluedIndependentCI\\resident', supabaseUrl: 'https://example.invalid', publishableKey: 'sb_publishable_test', confirmOrigin: 'https://example.invalid',
-    tokenFile: 'C:\\ProgramData\\CluedIndependentCI\\resident\\secrets\\resident-upgrade.token', timeouts: {}, keepGenerations: 3 }));
+    tokenFile: 'C:\\ProgramData\\CluedIndependentCI\\resident\\secrets\\resident-upgrade.token', timeouts: {}, keepUpgradeOrdinals: 3 }));
   const bundle = path.join(root, 'source.bundle');
   await fs.writeFile(bundle, 'a git bundle stand-in');
   return { root, node, record, profile, policyInput, policyFile, companionFile, upgraderConfigFile, bundle };
@@ -305,16 +305,16 @@ test('package /4: layout, state compatibility, acceptance, the Linux section wit
   assert.deepEqual(pkg.linux.sourceV2, { commit: 'f'.repeat(40), bundlePath: 'linux/source-v2/source.bundle', bundleSha256: sha256(await fs.readFile(i.bundle)), rolesDerivedSha256: roles });
   const listed = pkg.linux.files.map(f => f.path).sort();
   assert.deepEqual(listed, ['linux/bin/clued-ci-install-source-v2', 'linux/bin/clued-ci-resident-linux', 'linux/manifest.json', 'linux/systemd/clued-ci-archive@.service',
-    'linux/systemd/clued-ci-worker@.service', 'linux/systemd/clued-ci-wsprep@.service', 'linux/upgrade-v1/bin/clued-ci-sign-qualification-v2.mjs',
-    'linux/upgrade-v1/bin/clued-ci-upgrade-linux', 'linux/upgrade-v1/manifest.json']);
+    'linux/systemd/clued-ci-worker@.service', 'linux/systemd/clued-ci-wsprep@.service', 'linux/upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs',
+    'linux/upgrade-v2/bin/clued-ci-upgrade-linux', 'linux/upgrade-v2/manifest.json']);
   for (const f of pkg.linux.files) {
     const b = await fs.readFile(path.join(out, ...f.path.split('/')));
     assert.deepEqual([sha256(b), b.length], [f.sha256, f.bytes], f.path);
   }
   // the frozen Linux upgrade tool and the signer: the repository's bytes, pinned at their installed paths
-  const tool = JSON.parse(await fs.readFile(path.join(out, 'linux', 'upgrade-v1', 'manifest.json'), 'utf8'));
+  const tool = JSON.parse(await fs.readFile(path.join(out, 'linux', 'upgrade-v2', 'manifest.json'), 'utf8'));
   assert.equal(tool.contract, 'clued.independent-ci.linux-upgrade-tool-manifest/1');
-  assert.deepEqual(tool.files.map(f => f.installedPath).sort(), ['/opt/clued-independent-ci/upgrade-v1/bin/clued-ci-sign-qualification-v2.mjs', '/opt/clued-independent-ci/upgrade-v1/bin/clued-ci-upgrade-linux']);
+  assert.deepEqual(tool.files.map(f => f.installedPath).sort(), ['/opt/clued-independent-ci/upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs', '/opt/clued-independent-ci/upgrade-v2/bin/clued-ci-upgrade-linux']);
   assert.equal(r.linuxSignerSha256, sha256(await fs.readFile(path.join(HERE, 'linux', 'bin', 'clued-ci-sign-qualification-v2.mjs'))));
   assert.equal(r.linuxUpgradeToolSha256, sha256(await fs.readFile(path.join(HERE, 'linux', 'bin', 'clued-ci-upgrade-linux'))));
   // the upgrader section: its manifest over the copy, the same as computed from this tree, its own code and the resident modules it imports only
@@ -418,10 +418,10 @@ test('常驻包按顺序追加外部条目，变更来源即选中节点套件�
   await assert.rejects(build('pkg-duplicate'), { code: 'PACKAGE_RESIDENT_DUPLICATE' });
 });
 
-test('升级器副本与第 19、20 代节点已安装的冻结通道一致', async () => {
+test('升级器副本与节点本机升级序号改名后的冻结通道（命名 PR-C，task b886f783；旧值 5e3589e4…是第 19、20 代节点现装的）一致', async () => {
   const { manifestSha256 } = await upgraderCopy();
   // 改这个值等于改冻结通道，节点只能重装，必须走规划。
-  assert.equal(manifestSha256, '5e3589e46e647836053bc6cbbba270d3495204393edf7c46159dfe3c173669c7');
+  assert.equal(manifestSha256, 'd894cfc64a6aac4b3646391bf4c001caa544374d2a57efd3d842f24c791ef26e');
 });
 
 test('the upgrader copy follows relative imports only inside src/ and upgrader/src/', async t => {
@@ -458,4 +458,15 @@ test('package: the panel trigger is on unless switched off, and only for the pan
   await build('off-other-repo', c => { c.repo = 'tdoljyj/other-repo'; c.panelDispatch = { enabled: false }; });
   const kept = JSON.parse(await fs.readFile(path.join(i.root, 'pkg-off-other-repo', 'config', 'companion.json'), 'utf8'));
   assert.deepEqual(kept.panelDispatch, { enabled: false });
+});
+
+// Naming PR-C: the node-local upgrade ordinal rename changes the frozen upgrader copy, so a node installed with the copy of before the
+// rename meets UPGRADE_CHANNEL_CHANGE_NEEDS_REINSTALL (rollout/fleet/upgrade.mjs, precheck.mjs) and is moved by a full reinstall.
+test('package: the upgrader copy after the upgrade-ordinal rename differs from the pinned old copy (old nodes need a reinstall) and carries the new names only', async () => {
+  const OLD_UPGRADER_MANIFEST_SHA256 = '5e3589e46e647836053bc6cbbba270d3495204393edf7c46159dfe3c173669c7';
+  const copy = await upgraderCopy(HERE);
+  assert.notEqual(copy.manifestSha256, OLD_UPGRADER_MANIFEST_SHA256, 'the frozen copy changed, so installed old copies cannot be upgraded in place');
+  const paths = copy.manifest.files.map(f => f.path);
+  assert.ok(paths.includes('upgrader/src/upgrade-ordinals.mjs'), 'upgrade-ordinals.mjs is in the frozen copy');
+  assert.equal(paths.includes('upgrader/src/generations.mjs'), false, 'generations.mjs is gone from the frozen copy');
 });

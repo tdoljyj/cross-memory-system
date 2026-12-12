@@ -8,15 +8,15 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { canonicalJson, sha256 } from '../../src/canonical.mjs';
 import { upgraderCopy } from '../../tools/build-package.mjs';
-import { DECISION, NODE, buildTestPackage, installGeneration1, tempDir } from '../../upgrader/test/fixtures.mjs';
+import { DECISION, NODE, buildTestPackage, installUpgradeOrdinal1, tempDir } from '../../upgrader/test/fixtures.mjs';
 import { precheck, readSddl, relayParentAclPresence, relayParents as relayParentsOf } from '../precheck.mjs';
 
 const RESIDENT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const ARCHIVE_IMPORT = fileURLToPath(new URL('./fixtures/archive-import.py', import.meta.url));
 const T = Date.parse('2026-11-01T08:00:00.000Z');
-const TOOL = 'linux/upgrade-v1/bin/clued-ci-upgrade-linux';
-const SIGNER = 'linux/upgrade-v1/bin/clued-ci-sign-qualification-v2.mjs';
-const TOOL_MANIFEST = 'linux/upgrade-v1/manifest.json';
+const TOOL = 'linux/upgrade-v2/bin/clued-ci-upgrade-linux';
+const SIGNER = 'linux/upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs';
+const TOOL_MANIFEST = 'linux/upgrade-v2/manifest.json';
 const FROZEN_LINUX = { [TOOL]: '#!/usr/bin/python3.12 -I\n# tool\n', [SIGNER]: '// signer\n', [TOOL_MANIFEST]: '{"files":[]}\n' };
 
 // A package whose `upgrader` is this tree's copy (one copy file changed with `change`, or every copy file AND the manifest list
@@ -51,10 +51,10 @@ async function pkgWithCopy(dir, tag, { change = null, forge = null, linux = {}, 
   return pkg;
 }
 
-// A node root at generation 1 of `base`, whose installed upgrader is this tree's copy, and whose policy names the node.
+// A node root at upgrade ordinal 1 of `base`, whose installed upgrader is this tree's copy, and whose policy names the node.
 async function node(t, base) {
   const root = await tempDir(t, 'clued-precheck-root-');
-  await installGeneration1(root, base, { upgraderManifest: base.manifest.upgrader.manifestSha256 });
+  await installUpgradeOrdinal1(root, base, { upgraderManifest: base.manifest.upgrader.manifestSha256 });
   const policy = JSON.parse(await fs.readFile(path.join(root, 'config', 'policy.json'), 'utf8'));
   await fs.writeFile(path.join(root, 'config', 'policy.json'), JSON.stringify({ ...policy, node: { nodeName: NODE } }));
   return root;
@@ -70,7 +70,7 @@ async function world(t, nextOptions = {}) {
 }
 
 async function writeFacts(root, over) {
-  const facts = { contract: 'clued.independent-ci.linux-version-facts/1', generation: 1, ciSourceManifestSha256: 'a'.repeat(64), sourceCommit: null, manifestSha256: 'b'.repeat(64),
+  const facts = { contract: 'clued.independent-ci.linux-version-facts/2', upgradeOrdinal: 1, ciSourceManifestSha256: 'a'.repeat(64), sourceCommit: null, manifestSha256: 'b'.repeat(64),
     roles: {}, pinsOk: true, staged: null, upgradeToolSha256: sha256(Buffer.from(FROZEN_LINUX[TOOL])), observedAt: new Date(T).toISOString(), ...over };
   await fs.mkdir(path.join(root, 'upgrade', 'mailbox', 'responses'), { recursive: true });
   await fs.writeFile(path.join(root, 'upgrade', 'mailbox', 'responses', 'version-facts.json'), JSON.stringify(facts));
@@ -81,7 +81,7 @@ test('precheck: PASS with the installed upgrader; the plan it reports is the one
   const before = await listing(root);
   const r = await run();
   assert.equal(r.status, 'PRECHECK_PASS', JSON.stringify(r));
-  assert.deepEqual([r.plan.fromGeneration, r.plan.toGeneration, r.plan.grantResource], [1, 2, `ci-resident:${NODE}/${next.sha}`]);
+  assert.deepEqual([r.plan.fromUpgradeOrdinal, r.plan.toUpgradeOrdinal, r.plan.grantResource], [1, 2, `ci-resident:${NODE}/${next.sha}`]);
   assert.equal(r.plan.target.ciSourceManifestSha256, next.ciSource);
   assert.ok(r.plan.newDirs.some(d => d === `resident\\${next.residentSha}`));
   assert.ok(r.warnings.includes('LINUX_VERSION_FACTS_UNREADABLE'));
@@ -162,19 +162,19 @@ test('precheck: identity, compatibility, acceptance and the same package are the
   await assert.rejects(precheck({ root, pkgDir: base.dir, pkgSha: 'a'.repeat(64), acceptance: DECISION, installedPkgDir: base.dir, clock: () => T }), { code: 'PRECHECK_PACKAGE_CHANGED' });
 });
 
-test('precheck: Linux facts that say the live tree is not the current generation are refused before the Grant (reinstall)', async t => {
+test('precheck: Linux facts that say the live tree is not the current upgrade ordinal are refused before the Grant (reinstall)', async t => {
   const { run, root } = await world(t);
   await writeFacts(root, { liveMatchesCurrent: false });
   const r = await run();
-  assert.deepEqual([r.status, r.code], ['PRECHECK_REFUSED', 'LINUX_LIVE_NOT_THE_CURRENT_GENERATION'], JSON.stringify(r));
+  assert.deepEqual([r.status, r.code], ['PRECHECK_REFUSED', 'LINUX_LIVE_NOT_THE_CURRENT_UPGRADE_ORDINAL'], JSON.stringify(r));
   assert.ok(r.advice.includes('此节点需用通用安装包重装'));
   for (const ok of [true, null]) {
     await writeFacts(root, { liveMatchesCurrent: ok });
-    assert.notEqual((await run()).code, 'LINUX_LIVE_NOT_THE_CURRENT_GENERATION');
+    assert.notEqual((await run()).code, 'LINUX_LIVE_NOT_THE_CURRENT_UPGRADE_ORDINAL');
   }
-  // not at rest (a staged generation): the upgrader's to finish or roll back, never "reinstall"
-  await writeFacts(root, { liveMatchesCurrent: false, staged: { opId: '33333333-3333-4333-8333-333333333333', generation: 2 } });
-  assert.notEqual((await run()).code, 'LINUX_LIVE_NOT_THE_CURRENT_GENERATION');
+  // not at rest (a staged upgrade ordinal): the upgrader's to finish or roll back, never "reinstall"
+  await writeFacts(root, { liveMatchesCurrent: false, staged: { opId: '33333333-3333-4333-8333-333333333333', upgradeOrdinal: 2 } });
+  assert.notEqual((await run()).code, 'LINUX_LIVE_NOT_THE_CURRENT_UPGRADE_ORDINAL');
 });
 
 test('调试首装的归档交接完成后，伴随账户发布的 Linux 事实可直接通过正式包预检', { skip: process.platform !== 'win32' }, async t => {
@@ -206,11 +206,11 @@ test('调试首装的归档交接完成后，伴随账户发布的 Linux 事实�
     await writeFacts(root, facts);
     return precheck({ root, pkgDir: next.dir, pkgSha: next.sha, acceptance: DECISION, clock: () => T });
   };
-  assert.equal((await check(before)).code, 'LINUX_LIVE_NOT_THE_CURRENT_GENERATION');
+  assert.equal((await check(before)).code, 'LINUX_LIVE_NOT_THE_CURRENT_UPGRADE_ORDINAL');
   const verdict = await check(after);
   assert.equal(verdict.status, 'PRECHECK_PASS', JSON.stringify(verdict));
   assert.deepEqual(after, { ...before, liveMatchesCurrent: true });
-  assert.deepEqual([verdict.plan.fromGeneration, verdict.plan.toGeneration], [1, 2]);
+  assert.deepEqual([verdict.plan.fromUpgradeOrdinal, verdict.plan.toUpgradeOrdinal], [1, 2]);
 });
 
 function findArchiveBash(gitExecPath, programFiles) {
@@ -256,10 +256,10 @@ test('precheck: the frozen Linux upgrade tool, signer and tool manifest must be 
   await writeFacts(root, { upgradeToolSha256: 'a'.repeat(64) });
   const r = await run();
   assert.deepEqual([r.status, r.code, r.detail], ['PRECHECK_REFUSED', 'UPGRADE_CHANNEL_CHANGE_NEEDS_REINSTALL', 'linux-upgrade-tool']);
-  await writeFacts(root, { staged: { opId: '11111111-1111-4111-8111-111111111111', generation: 2 } });
+  await writeFacts(root, { staged: { opId: '11111111-1111-4111-8111-111111111111', upgradeOrdinal: 2 } });
   const s = await run();
   assert.equal(s.status, 'PRECHECK_PASS');
-  assert.ok(s.warnings.includes('LINUX_HAS_A_STAGED_GENERATION'));
+  assert.ok(s.warnings.includes('LINUX_HAS_A_STAGED_UPGRADE_ORDINAL'));
 });
 
 test('precheck: an installed package that is not the installed upgrader\'s is refused', async t => {
@@ -337,7 +337,7 @@ async function relayWorld(t, { record = RECORD, spool = true, ensures = false } 
   const ci = path.join(dir, 'ci');
   const root = path.join(ci, 'resident');
   await fs.mkdir(root, { recursive: true });
-  await installGeneration1(root, base, { upgraderManifest: base.manifest.upgrader.manifestSha256 });
+  await installUpgradeOrdinal1(root, base, { upgraderManifest: base.manifest.upgrader.manifestSha256 });
   const policy = JSON.parse(await fs.readFile(path.join(root, 'config', 'policy.json'), 'utf8'));
   await fs.writeFile(path.join(root, 'config', 'policy.json'), JSON.stringify({ ...policy, node: { nodeName: NODE } }));
   if (spool) await fs.mkdir(path.join(ci, 'formal-spool'));

@@ -212,16 +212,16 @@ test('fleet-lag 与三类归档检查随心跳上云，不写队列', async t =>
     receipts: { latest: async () => [
       { value: { type: ALERT_RECEIPT, at, body: { spool: 'windows', code: 'RETENTION_FIXTURE' } } },
       { value: { type: REMINDER_RECEIPT, at, body: { totalBytes: 7 * GIB } } }] },
-    reviewGenerations: async () => ({ code: 'GENERATIONS_FIXTURE' }) });
+    reviewUpgradeOrdinals: async () => ({ code: 'UPGRADE_ORDINALS_FIXTURE' }) });
   await retention.step();
   n.sources.push(() => fleet.active(), () => retention.active());
   n.start();
   await n.time.advance(MIN / 2);
   const alerts = n.requests[0]?.alerts ?? [];
   assert.deepEqual(alerts.map(a => [a.kind, a.key]), [['fleet-lag', `fleet-lag:unreadable:${sha}`],
-    ['retention', 'retention:size'], ['retention', 'retention:windows:RETENTION_FIXTURE'], ['retention', 'retention:generations:GENERATIONS_FIXTURE']]);
+    ['retention', 'retention:size'], ['retention', 'retention:windows:RETENTION_FIXTURE'], ['retention', 'retention:upgrade-ordinals:UPGRADE_ORDINALS_FIXTURE']]);
   assert.ok(alerts[0].text.startsWith('节点更新核验不可用\n'), alerts[0].text);
-  assert.ok(alerts[1].text.startsWith('Clued：归档空间需要检查\n') && alerts[3].text.startsWith('Clued：旧代归档需要检查\n'), JSON.stringify(alerts));
+  assert.ok(alerts[1].text.startsWith('Clued：归档空间需要检查\n') && alerts[3].text.startsWith('Clued：旧升级归档需要检查\n'), JSON.stringify(alerts));
   assert.ok(alerts.every(a => a.at === at), JSON.stringify(alerts));
   assert.deepEqual(await queueFiles(n.profile), []);
 });

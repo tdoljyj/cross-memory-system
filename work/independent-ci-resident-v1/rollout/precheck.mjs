@@ -41,8 +41,8 @@ const STAND_IN = 'f'.repeat(64);
 const ZERO_UUID = '00000000-0000-4000-8000-000000000000';
 const sha = b => createHash('sha256').update(b).digest('hex');
 const execFileP = promisify(execFile);
-const LINUX_TOOL = 'linux/upgrade-v1/bin/clued-ci-upgrade-linux';
-const LINUX_FROZEN = Object.freeze([LINUX_TOOL, 'linux/upgrade-v1/bin/clued-ci-sign-qualification-v2.mjs', 'linux/upgrade-v1/manifest.json']);
+const LINUX_TOOL = 'linux/upgrade-v2/bin/clued-ci-upgrade-linux';
+const LINUX_FROZEN = Object.freeze([LINUX_TOOL, 'linux/upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs', 'linux/upgrade-v2/manifest.json']);
 const OP_MOVING = ['WAITING_GRANT', 'WAITING_DRAIN', 'DEFERRED', 'RUNNING', 'ROLLING_BACK'];
 
 // M5-b relay parents (6c536c8c): on a node whose companion runs as its own account (install\companion-account.json), the two fixed
@@ -195,27 +195,27 @@ export async function precheck({ root, pkgDir, pkgSha, acceptance, installedPkgD
   const at = rel => pathToFileURL(path.join(pkgDir, 'upgrader', ...rel.split('/'))).href;
   const { readPackageOnce } = await import(at('upgrader/src/package.mjs'));
   const { ALL_SLOTS, buildPlan } = await import(at('upgrader/src/plan.mjs'));
-  const { Generations } = await import(at('upgrader/src/generations.mjs'));
-  const { parseGenerationCurrent, parseVersionFacts } = await import(at('src/upgrade-mailbox.mjs'));
+  const { UpgradeOrdinals } = await import(at('upgrader/src/upgrade-ordinals.mjs'));
+  const { parseUpgradeOrdinalCurrent, parseVersionFacts } = await import(at('src/upgrade-mailbox.mjs'));
 
   // The node, as ACCEPT reads it (machine.mjs nodeState), with unreadable slots listed instead of failing.
-  const gens = new Generations(root);
-  const currentBytes = await fs.readFile(gens.currentFile);
-  const generation = parseGenerationCurrent(currentBytes);
-  const receiptBytes = await fs.readFile(gens.live('install\\install-receipt.json'));
+  const ords = new UpgradeOrdinals(root);
+  const currentBytes = await fs.readFile(ords.currentFile);
+  const upgradeOrdinal = parseUpgradeOrdinalCurrent(currentBytes);
+  const receiptBytes = await fs.readFile(ords.live('install\\install-receipt.json'));
   const live = {};
   for (const slot of ALL_SLOTS) {
     try {
-      const st = await fs.lstat(gens.live(slot));
-      live[slot] = st.isFile() ? sha(await readSlot(gens.live(slot))) : null;
+      const st = await fs.lstat(ords.live(slot));
+      live[slot] = st.isFile() ? sha(await readSlot(ords.live(slot))) : null;
     } catch (error) {
       if (error?.code === 'ENOENT') live[slot] = null;
       else { live[slot] = STAND_IN; result.unreadableSlots.push(slot); }
     }
   }
-  const dirs = (await gens.inventory([])).dirs;
-  const node = { generation, generationSha256: sha(currentBytes), receipt: JSON.parse(receiptBytes.toString('utf8')), receiptSha256: sha(receiptBytes), live, dirs };
-  result.current = { generation: generation.generation, packageManifestSha256: generation.packageManifestSha256 };
+  const dirs = (await ords.inventory([])).dirs;
+  const node = { currentJson: upgradeOrdinal, currentSha256: sha(currentBytes), receipt: JSON.parse(receiptBytes.toString('utf8')), receiptSha256: sha(receiptBytes), live, dirs };
+  result.current = { upgradeOrdinal: upgradeOrdinal.upgradeOrdinal, packageManifestSha256: upgradeOrdinal.packageManifestSha256 };
 
   const policy = (await readJson(path.join(root, 'config', 'policy.json'))).value;
   const nodeName = policy?.node?.nodeName;
@@ -234,7 +234,7 @@ export async function precheck({ root, pkgDir, pkgSha, acceptance, installedPkgD
     if (typeof error?.code === 'string' && error.code.startsWith('UPGRADE_')) return done('PRECHECK_REFUSED', { code: error.code, detail: error.detail ?? null });
     throw error;
   }
-  result.plan = { fromGeneration: plan.fromGeneration, toGeneration: plan.toGeneration, grantResource: plan.grantResource, node: plan.node,
+  result.plan = { fromUpgradeOrdinal: plan.fromUpgradeOrdinal, toUpgradeOrdinal: plan.toUpgradeOrdinal, grantResource: plan.grantResource, node: plan.node,
     target: { residentManifestSha256: plan.target.residentManifestSha256, ciSourceManifestSha256: plan.target.ciSourceManifestSha256, linux: plan.target.linux },
     newDirs: plan.dirs.filter(d => !d.present).map(d => `${d.kind}\\${d.sha256}`) };
 
@@ -247,17 +247,17 @@ export async function precheck({ root, pkgDir, pkgSha, acceptance, installedPkgD
   }
   if (!facts) result.warnings.push('LINUX_VERSION_FACTS_UNREADABLE');
   else {
-    if (facts.staged !== null) result.warnings.push('LINUX_HAS_A_STAGED_GENERATION');
+    if (facts.staged !== null) result.warnings.push('LINUX_HAS_A_STAGED_UPGRADE_ORDINAL');
     if (facts.pinsOk !== true) result.warnings.push('LINUX_PINS_NOT_OK');
-    if (facts.generation !== generation.linux?.generation) result.warnings.push('LINUX_GENERATION_NOT_CURRENT');
-    // The Linux tool's own stage check, reported read-only in its facts: the live tree is not the current generation as recorded,
-    // so the stage would refuse after the Grant (LIVE_NOT_THE_CURRENT_GENERATION). No in-place upgrade can mend that.
-    // Only at rest: a staged generation or an upgrade op still moving (an interrupted switch the upgrader resumes or rolls back)
+    if (facts.upgradeOrdinal !== upgradeOrdinal.linux?.upgradeOrdinal) result.warnings.push('LINUX_UPGRADE_ORDINAL_NOT_CURRENT');
+    // The Linux tool's own stage check, reported read-only in its facts: the live tree is not the current upgrade ordinal as recorded,
+    // so the stage would refuse after the Grant (LIVE_NOT_THE_CURRENT_UPGRADE_ORDINAL). No in-place upgrade can mend that.
+    // Only at rest: a staged upgrade ordinal or an upgrade op still moving (an interrupted switch the upgrader resumes or rolls back)
     // also shows a live tree that is not the current record, and that one is the upgrader's to finish, not a reinstall.
     let opMoving = false;
     try { opMoving = OP_MOVING.includes(JSON.parse((await fs.readFile(path.join(root, 'upgrade', 'status.json'))).toString('utf8'))?.op?.state); } catch { opMoving = false; }
     if (facts.liveMatchesCurrent === false && facts.staged === null && !opMoving) {
-      return done('PRECHECK_REFUSED', { code: 'LINUX_LIVE_NOT_THE_CURRENT_GENERATION', detail: { generation: facts.generation },
+      return done('PRECHECK_REFUSED', { code: 'LINUX_LIVE_NOT_THE_CURRENT_UPGRADE_ORDINAL', detail: { upgradeOrdinal: facts.upgradeOrdinal },
         advice: 'Linux 侧现装条目与当前代的记录不一致，原地升级会在 stage-linux 被拒。此节点需用通用安装包重装。' });
     }
   }

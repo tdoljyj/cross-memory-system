@@ -9,11 +9,11 @@
 //                              (M5: path/arguments are what config\companion-launch.json makes the supervisor start)
 //   Compile                  writes upgrade\staged\<pkgSha>\compiled\{bin\*.exe, helpers\*.exe, config\broker.json} (idempotent)
 //   StopServices             resident first (it ends by itself), then the broker
-//   SwitchScm -Generation N  binPaths of generation N (N = toGeneration: from the plan; otherwise generations\gN\generation.json)
-//   WriteCompanionLaunch -Generation N   M5 (ADR 0022 §4.4): generation N's launch file and the notifier task; never the companion task
-//   RestartCompanion         ends the companion's node (not the task: the supervisor starts the new generation), waits up to 90 s
+//   SwitchScm -UpgradeOrdinal N  binPaths of upgrade ordinal N (N = toUpgradeOrdinal: from the plan; otherwise upgrade-ordinals\oN\ordinal.json)
+//   WriteCompanionLaunch -UpgradeOrdinal N   M5 (ADR 0022 §4.4): upgrade ordinal N's launch file and the notifier task; never the companion task
+//   RestartCompanion         ends the companion's node (not the task: the supervisor starts the new upgrade ordinal), waits up to 90 s
 //   StartServices
-//   Verify -Generation N [-ExpectPausedSha256 <sha>]   verify-resident.ps1's checks for generation N
+//   Verify -UpgradeOrdinal N [-ExpectPausedSha256 <sha>]   verify-resident.ps1's checks for upgrade ordinal N
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { CODE, HEX64, UUID, check } from '../../src/canonical.mjs';
@@ -29,10 +29,10 @@ const OUTPUT_MAX = 64 * 1024;
 export const APPLY_ENV = Object.freeze({ SystemRoot: process.env.SystemRoot ?? 'C:\\Windows', PATHEXT: '.COM;.EXE;.BAT;.CMD' });
 
 // The argv for one action: fixed names, values checked by shape.
-export function applyArgs(scriptPath, action, { opId, planSha256, generation = null, expectPausedSha256 = null }) {
+export function applyArgs(scriptPath, action, { opId, planSha256, upgradeOrdinal = null, expectPausedSha256 = null }) {
   check(ACTIONS.includes(action) && UUID.test(opId ?? '') && HEX64.test(planSha256 ?? ''), 'UPGRADE_APPLY_ARGS_REFUSED', action);
   const argv = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptPath, '-Action', action, '-OpId', opId, '-PlanSha256', planSha256];
-  if (generation !== null) { check(Number.isSafeInteger(generation) && generation >= 1, 'UPGRADE_APPLY_ARGS_REFUSED', 'generation'); argv.push('-Generation', String(generation)); }
+  if (upgradeOrdinal !== null) { check(Number.isSafeInteger(upgradeOrdinal) && upgradeOrdinal >= 1, 'UPGRADE_APPLY_ARGS_REFUSED', 'upgradeOrdinal'); argv.push('-UpgradeOrdinal', String(upgradeOrdinal)); }
   if (expectPausedSha256 !== null) { check(HEX64.test(expectPausedSha256), 'UPGRADE_APPLY_ARGS_REFUSED', 'paused'); argv.push('-ExpectPausedSha256', expectPausedSha256); }
   return argv;
 }

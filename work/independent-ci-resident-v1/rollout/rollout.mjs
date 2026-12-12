@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { HEX64, UUID, canonicalJson, check, sha256 } from '../src/canonical.mjs';
 import { parseStatus } from '../src/status.mjs';
-import { UPGRADE_STATUS_CONTRACT, parseGenerationCurrent } from '../src/upgrade-mailbox.mjs';
+import { UPGRADE_STATUS_CONTRACT, parseUpgradeOrdinalCurrent } from '../src/upgrade-mailbox.mjs';
 
 export const ROLLOUT_PLAN_CONTRACT = 'clued.independent-ci.rollout-plan/1';
 export const OBSERVATION_CONTRACT = 'clued.independent-ci.rollout-observation/1';
@@ -108,9 +108,9 @@ export async function observe(root, clock = Date.now) {
     } catch { unreadable.push('state/status.json'); }
   } else unreadable.push('state/status.json');
   const cur = await readOrNull(path.join(root, 'upgrade', 'current.json'), 8192);
-  let generation = null;
+  let upgradeOrdinal = null;
   if (cur.bytes) {
-    try { const c = parseGenerationCurrent(cur.bytes); generation = { generation: c.generation, packageManifestSha256: c.packageManifestSha256 }; } catch { unreadable.push('upgrade/current.json'); }
+    try { const c = parseUpgradeOrdinalCurrent(cur.bytes); upgradeOrdinal = { upgradeOrdinal: c.upgradeOrdinal, packageManifestSha256: c.packageManifestSha256 }; } catch { unreadable.push('upgrade/current.json'); }
   } else unreadable.push('upgrade/current.json');
   const up = await readOrNull(path.join(root, 'upgrade', 'status.json'), 256 * 1024);
   let upgrade = null;
@@ -138,7 +138,7 @@ export async function observe(root, clock = Date.now) {
       }
     } catch { unreadable.push('broker/renew-ci.json'); }
   }
-  return { ...(sealedFleet ? { sealedFleet } : {}), contract: OBSERVATION_CONTRACT, observedAt: iso(clock()), node: resident?.node ?? null, resident, generation, upgrade, unreadable };
+  return { ...(sealedFleet ? { sealedFleet } : {}), contract: OBSERVATION_CONTRACT, observedAt: iso(clock()), node: resident?.node ?? null, resident, upgradeOrdinal, upgrade, unreadable };
 }
 
 export function validateObservation(v) {
@@ -146,8 +146,8 @@ export function validateObservation(v) {
   check(v.resident === null || !plain(v.resident) || v.resident.node === v.node, 'ROLLOUT_OBSERVATION_REFUSED', 'node');
   check(v.resident === null || (plain(v.resident) && isIso(v.resident.writtenAt) && (v.resident.mode === null || MODES.includes(v.resident.mode))
     && typeof v.resident.paused === 'boolean' && [true, false, null].includes(v.resident.consistent)), 'ROLLOUT_OBSERVATION_REFUSED', 'resident');
-  check(v.generation === null || (plain(v.generation) && Number.isSafeInteger(v.generation.generation) && (v.generation.packageManifestSha256 === null || HEX64.test(v.generation.packageManifestSha256))),
-    'ROLLOUT_OBSERVATION_REFUSED', 'generation');
+  check(v.upgradeOrdinal === null || (plain(v.upgradeOrdinal) && Number.isSafeInteger(v.upgradeOrdinal.upgradeOrdinal) && (v.upgradeOrdinal.packageManifestSha256 === null || HEX64.test(v.upgradeOrdinal.packageManifestSha256))),
+    'ROLLOUT_OBSERVATION_REFUSED', 'upgradeOrdinal');
   check(v.upgrade === null || (plain(v.upgrade) && (v.upgrade.op === null || plain(v.upgrade.op)) && (v.upgrade.last === null || plain(v.upgrade.last))), 'ROLLOUT_OBSERVATION_REFUSED', 'upgrade');
   return v;
 }
@@ -171,8 +171,8 @@ export function nextStep(plan, observations, now, { allowActiveUpgrade = false, 
   const out = (action, extra = {}) => ({ contract: NEXT_CONTRACT, action, ...extra, nodes: summary });
   const summary = plan.nodes.map(n => {
     const o = byNode.get(n.node) ?? null;
-    return { node: n.node, observedAt: o?.observedAt ?? null, mode: o?.resident?.mode ?? null, atTarget: o?.generation?.packageManifestSha256 === n.packageManifestSha256,
-      generation: o?.generation?.generation ?? null, op: o?.upgrade?.op?.state ?? null, last: o?.upgrade?.last?.outcome ?? null };
+    return { node: n.node, observedAt: o?.observedAt ?? null, mode: o?.resident?.mode ?? null, atTarget: o?.upgradeOrdinal?.packageManifestSha256 === n.packageManifestSha256,
+      upgradeOrdinal: o?.upgradeOrdinal?.upgradeOrdinal ?? null, op: o?.upgrade?.op?.state ?? null, last: o?.upgrade?.last?.outcome ?? null };
   });
   // Every observed node is in the plan, and every node of the plan has a fresh, complete observation (a holder left out of the plan
   // and not observed is caught at DONE: exactly one ACTIVE node among the plan's).
@@ -180,7 +180,7 @@ export function nextStep(plan, observations, now, { allowActiveUpgrade = false, 
   for (const n of plan.nodes) {
     const o = byNode.get(n.node);
     if (!o) return out('WAIT', { code: 'ROLLOUT_OBSERVATION_MISSING', node: n.node });
-    if (o.resident === null || o.generation === null || o.upgrade === null) return out('WAIT', { code: 'ROLLOUT_OBSERVATION_INCOMPLETE', node: n.node, unreadable: o.unreadable ?? [] });
+    if (o.resident === null || o.upgradeOrdinal === null || o.upgrade === null) return out('WAIT', { code: 'ROLLOUT_OBSERVATION_INCOMPLETE', node: n.node, unreadable: o.unreadable ?? [] });
     const seen = Date.parse(o.observedAt);
     if (now - seen > OBSERVATION_FRESH_MS || seen - now > OBSERVATION_FRESH_MS) return out('WAIT', { code: 'ROLLOUT_OBSERVATION_STALE', node: n.node });
     // A resident that stopped writing its status is not observed, whatever the file says.
@@ -189,7 +189,7 @@ export function nextStep(plan, observations, now, { allowActiveUpgrade = false, 
   const rows = plan.nodes.map(n => {
     const o = byNode.get(n.node);
     return { node: n.node, mode: o.resident.mode ?? 'UNCERTAIN', halt: o.resident.halt, paused: o.resident.paused, consistent: o.resident.consistent,
-      atTarget: o.generation.packageManifestSha256 === n.packageManifestSha256, op: o.upgrade.op, last: o.upgrade.last };
+      atTarget: o.upgradeOrdinal.packageManifestSha256 === n.packageManifestSha256, op: o.upgrade.op, last: o.upgrade.last };
   });
   for (const r of rows) if (r.halt) return out('BLOCKED', { code: 'ROLLOUT_NODE_HALTED', node: r.node, halt: r.halt });
   const since = Date.parse(plan.createdAt);

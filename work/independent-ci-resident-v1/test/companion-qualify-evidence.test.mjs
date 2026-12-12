@@ -233,7 +233,7 @@ test('失败的每次采样保留候选匹配结果，并在回落前取本轮�
   const nodeExe = path.join(dir, 'runtime', 'node.exe');
   fs.mkdirSync(path.dirname(entry), { recursive: true });
   fs.writeFileSync(entry, '// fixture');
-  fs.writeFileSync(path.join(dir, 'config', 'companion-launch.json'), JSON.stringify({ generation: 1, configSha256: pin, entry, nodeExe }));
+  fs.writeFileSync(path.join(dir, 'config', 'companion-launch.json'), JSON.stringify({ upgradeOrdinal: 1, configSha256: pin, entry, nodeExe }));
   const journal = path.join(journalDir, 'supervisor.json');
   const got = ps(`${stubs}
 function Get-CompanionProfileForEvidence { ${q(profile)} }
@@ -272,7 +272,7 @@ ${accountSwitch(dir)}
     assert.equal(look.children[0].configSha256Matches, false);
     assert.equal(look.children[0].entryMatches, true);
   }
-  assert.deepEqual(evidence.launch, { generation: 1, configSha256: pin, entry, nodeExe });
+  assert.deepEqual(evidence.launch, { upgradeOrdinal: 1, configSha256: pin, entry, nodeExe });
   assert.equal(evidence.supervisor.lastRefusal, 'LAUNCH_ACL_OWNER');
   assert.deepEqual(evidence.supervisor.exits.map(x => x.exitCode), Array.from({ length: 50 }, (_, i) => i + 6));
   assert.equal(evidence.supervisor.exits[0].failure, 'CHILD_CREATE_FAILED');

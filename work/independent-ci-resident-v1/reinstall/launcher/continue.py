@@ -11,7 +11,7 @@ launcher, its hash must be that one.
 Where a prior launch can be continued from (the last completed step decides; anything else is refused with the reason, never guessed):
 
   before-uninstall   phase B's output was checked and the uninstall had not begun (the Windows preflight refused, or the launch was cut
-                     off there). Linux is the new generation 1, the old resident is still installed: a new `prepare` cannot describe
+                     off there). Linux is the new upgrade ordinal 1, the old resident is still installed: a new `prepare` cannot describe
                      that node, so this is the way on. The continuation skips Linux and runs the launcher from its uninstall preflight.
   b-timeout          phase B ran into the launcher's timeout. The same, except that B's output is looked for, elevated, when the
                      continuation runs: finished and passing the rules -> on; not finished -> LINUX_PHASE_STILL_RUNNING_RETRY (the same
@@ -58,7 +58,7 @@ _spec = importlib.util.spec_from_file_location('resume', HERE / 'resume.py')
 RESUME = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(RESUME)
 BS = chr(92)
 CI_ROOT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI'])
-CONTINUE_FRAGMENT_SHA = '36f967e2a01ba38e5a08c34f3ec69c4508c584a3f880d5d037b2b73151e5c4ae'   # continue-install.ps1, including the generation 25 connection gate ordering
+CONTINUE_FRAGMENT_SHA = 'e42d96d2c29cb3c6e791e7729ebb50633d2f06313a9773984556a81e4f20c6d1'   # continue-install.ps1, including the generation 25 connection gate ordering
 FINISH_FRAGMENT_SHA = '2211dce65916ca9acdee4412016f41d6f913a2c1ccc4fa5e9825d6b22ff81ae2'   # finish-uninstall.ps1, resume.py's fragment + the cut-off evidence branch (independent review 2026-11-13: PASS-WITH-FIXES)
 KEPT = re.compile(r'resident-uninstalled-\d{8}T\d{6}Z-[0-9a-f]{12}')
 LINUX_FILES = ['linux-report.json', 'linux-version-facts.json', 'linux-live-manifest.txt']
@@ -188,7 +188,7 @@ def linux_output_codes(evidence, facts_text, source, package, linux_manifest):
         f = None
     if not isinstance(f, dict):
         codes.append('LINUX_VERSION_FACTS_UNREADABLE')
-    elif not (f.get('contract') == 'clued.independent-ci.linux-version-facts/1' and type(f.get('generation')) is int and f['generation'] == 1 and 'staged' in f and f['staged'] is None
+    elif not (f.get('contract') == 'clued.independent-ci.linux-version-facts/2' and type(f.get('upgradeOrdinal')) is int and f['upgradeOrdinal'] == 1 and 'staged' in f and f['staged'] is None
               and f.get('ciSourceManifestSha256') == source and f.get('manifestSha256') == linux_manifest and f.get('pinsOk') is True):
         codes.append('LINUX_VERSION_FACTS_NOT_THIS_PACKAGE')
     return codes

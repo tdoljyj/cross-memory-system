@@ -400,11 +400,11 @@ if ($CompanionResume -or $StaleResume) {
   Save-FixtureJson $receipt @{packageManifestSha256=$package; residentManifestSha256=(Sha256File $residentManifest)}
   Save-FixtureJson $pause @{source=@{requestSha256=$request}}
   $linuxManifest = '3' * 64
-  $current = @{generation=1; packageManifestSha256=$package; linux=@{generation=1; manifestSha256=$linuxManifest; ciSourceManifestSha256=$source};
+  $current = @{upgradeOrdinal=1; packageManifestSha256=$package; linux=@{upgradeOrdinal=1; manifestSha256=$linuxManifest; ciSourceManifestSha256=$source};
     ciSourceManifestSha256=$source; installReceiptSha256=(Sha256File $receipt)}
   $factsFile = Join-Path $root 'upgrade\mailbox\responses\version-facts.json'
   [void][IO.Directory]::CreateDirectory((Split-Path -Parent $factsFile))
-  $facts = @{contract='clued.independent-ci.linux-version-facts/1'; generation=1; staged=$null; pinsOk=$true
+  $facts = @{contract='clued.independent-ci.linux-version-facts/2'; upgradeOrdinal=1; staged=$null; pinsOk=$true
     ciSourceManifestSha256=$source; sourceCommit=$head; manifestSha256=$linuxManifest; liveMatchesCurrent=$true}
   Save-FixtureJson $factsFile $facts
   $plan = [ordered]@{archive_sha256=$archive; commit=$head; ciSourceManifestSha256=$source; packageManifestSha256=$package;
@@ -472,38 +472,38 @@ if ($CompanionResume -or $StaleResume) {
     [void][IO.Directory]::CreateDirectory((Split-Path -Parent $trustFile))
     Save-FixtureJson $trustFile @{ownerDecisionRef=$sealedGrant}
     $newPackage = 'f' * 64
-    $newReceipt = @{contract='clued.independent-ci.resident-install-receipt/6'; generation=2; inheritedFrom=$oldReceipt;
+    $newReceipt = @{contract='clued.independent-ci.resident-install-receipt/7'; upgradeOrdinal=2; inheritedFrom=$oldReceipt;
       writtenBy='CluedCIUpgrader'; node=@{nodeName=$nodeName}; packageManifestSha256=$newPackage;
       acceptanceSha256=(Sha256File $trustFile); ciSourceManifestSha256=$newSource;
       residentManifestSha256=(Sha256File $residentManifest); upgrade=@{opId=$replacement;requestId=$replacement;
-        grantId=$upgradeGrant; decisionRef=$sealedGrant; fromGeneration=1}; linux=@{generation=2;
+        grantId=$upgradeGrant; decisionRef=$sealedGrant; fromUpgradeOrdinal=1}; linux=@{upgradeOrdinal=2;
         ciSourceManifestSha256=$newSource; manifestSha256=$linuxManifest}}
     $requestFile = Join-Path $op '000-request.json'
     Save-FixtureJson $requestFile @{contract='clued.independent-ci.resident-upgrade-request/1';requestId=$replacement;
       node=$nodeName; packageManifestSha256=$newPackage; acceptanceDecisionRef=$sealedGrant}
-    $upgradePlan = @{contract='clued.independent-ci.resident-upgrade-plan/1';opId=$replacement;node=$nodeName;
-      requestSha256=(Sha256File $requestFile);fromGeneration=1;toGeneration=2;acceptanceDecisionRef=$sealedGrant;
+    $upgradePlan = @{contract='clued.independent-ci.resident-upgrade-plan/2';opId=$replacement;node=$nodeName;
+      requestSha256=(Sha256File $requestFile);fromUpgradeOrdinal=1;toUpgradeOrdinal=2;acceptanceDecisionRef=$sealedGrant;
       packageManifestSha256=$newPackage; current=@{installReceiptSha256=$oldReceipt;packageManifestSha256=$package;
         ciSourceManifestSha256=$source}; target=@{ciSourceManifestSha256=$newSource;
         residentManifestSha256=(Sha256File $residentManifest);linux=@{manifestSha256=$linuxManifest;sourceCommit=$newHead}}}
     $upgradePlanFile = Join-Path $op '010-accept.plan.json'
     Save-FixtureJson $upgradePlanFile $upgradePlan
     Save-FixtureJson $receipt $newReceipt
-    $current = @{contract='clued.independent-ci.resident-generation/1';generation=2;opId=$replacement;
+    $current = @{contract='clued.independent-ci.resident-upgrade-ordinal/1';upgradeOrdinal=2;opId=$replacement;
       installReceiptSha256=(Sha256File $receipt);residentManifestSha256=(Sha256File $residentManifest);
       packageManifestSha256=$newPackage;ciSourceManifestSha256=$newSource;linux=$newReceipt.linux}
     Save-FixtureJson $currentFile $current
-    $facts.generation = 2
+    $facts.upgradeOrdinal = 2
     $facts.ciSourceManifestSha256 = $newSource
     $facts.sourceCommit = $newHead
     Save-FixtureJson $factsFile $facts
     $contract = 'clued.independent-ci.resident-upgrade-journal/1'
     $terminalFile = Join-Path $op '900-terminal.json'
     Save-FixtureJson $terminalFile @{contract=$contract;opId=$replacement;seq=900;step='terminal';kind='terminal';
-      outcome='SUCCEEDED';generation=2;grantId=$upgradeGrant}
+      outcome='SUCCEEDED';upgradeOrdinal=2;grantId=$upgradeGrant}
     foreach ($step in @(@{name='accept';seq=10;detail=@{planSha256=(Sha256File $upgradePlanFile)}},
-                       @{name='switch-windows';seq=85;detail=@{generation=2}},
-                       @{name='verify';seq=100;detail=@{generation=2}},
+                       @{name='switch-windows';seq=85;detail=@{upgradeOrdinal=2}},
+                       @{name='verify';seq=100;detail=@{upgradeOrdinal=2}},
                        @{name='resume';seq=110;detail=@{pausedBy='upgrade';resumed=$true}})) {
       $name = '{0:d3}-{1}.result.json' -f $step.seq,$step.name
       Save-FixtureJson (Join-Path $op $name) @{contract=$contract;opId=$replacement;seq=$step.seq;
@@ -511,7 +511,7 @@ if ($CompanionResume -or $StaleResume) {
         after=@{plan=@{sha256=(Sha256File $upgradePlanFile)}; current=@{sha256=(Sha256File $currentFile)};
           'live:install\install-receipt.json'=@{sha256=(Sha256File $receipt)}}}
     }
-    Save-FixtureJson (Join-Path $root 'upgrade\status.json') @{contract='clued.independent-ci.resident-upgrade-status/1';op=$null}
+    Save-FixtureJson (Join-Path $root 'upgrade\status.json') @{contract='clued.independent-ci.resident-upgrade-status/2';op=$null}
     [IO.File]::Delete($pause)
     function Assert-FleetDebugAttemptIdle($subject) {
       Assert-Test ($subject.operationId -ceq $operation -and $subject.archiveSha256 -ceq $archive) 'STALE_LAUNCH_IDLE_SUBJECT'
@@ -524,7 +524,7 @@ if ($CompanionResume -or $StaleResume) {
       $goodReceipt = [IO.File]::ReadAllText($receipt)
       $goodFacts = [IO.File]::ReadAllText($factsFile)
       [IO.File]::Delete($terminalFile)
-      $current.generation = 3
+      $current.upgradeOrdinal = 3
       Save-FixtureJson $currentFile $current
       $terminal.planSha256 = '0' * 64
       $terminal.pause.confirmed = $false
@@ -756,10 +756,10 @@ if ($CompanionResume -or $StaleResume) {
             journal = (& $plainJournal 'Reinstall' 'complete'); previous = $null }
           'G3_LEGACY' = @{ probe = { param($p) & $available $p; $p.fleetTarget.holder_package = @{maintenance='available'; classification='legacy'} }
             journal = (& $plainJournal 'Fresh' 'launcher'); previous = $null }
-          # G4: upgraded in place (current.json generation 2, as the fixture has it) after a plain reinstall journal.
+          # G4: upgraded in place (current.json upgradeOrdinal 2, as the fixture has it) after a plain reinstall journal.
           'G4' = @{ probe = { param($p) & $available $p; $p.fleetTarget.holder_package = @{maintenance='available'; grantId=$sealedGrant; classification='previous'} }
             journal = (& { $j = & $plainJournal 'Reinstall' 'install'; $j.bindingId = $binding; $j.bindingGeneration = 1; $j }); previous = $null }
-          # G5: the target is what is installed: the same generation again.
+          # G5: the target is what is installed: the same upgrade ordinal again.
           'G5' = @{ probe = { param($p) $p.fleetTarget.holder_package = @{maintenance='delisted'; grantId=$nextGrant; classification='current'; source=('3'*64)} }
             journal = 'same-grant'; previous = $previousOp }
           # Bound to package A's approval, run again with package B: B's own directory, following A's operation.
@@ -816,7 +816,7 @@ if ($CompanionResume -or $StaleResume) {
           $g4Receipt = Join-Path $g4Root 'install\install-receipt.json'
           $g4Context = @{ archiveSha256=('8'*64); sourceSha256=('3'*64); version='g000034'; commit=('7'*40) }
           Save-FixtureJson $g4Receipt @{installedPackage=@{archiveSha256=('8'*64); ciSourceManifestSha256=('3'*64); version='g000034'; commit=('7'*40)}}
-          Save-FixtureJson (Join-Path $g4Root 'upgrade\current.json') @{generation=2; installReceiptSha256=(Sha256File $g4Receipt)}
+          Save-FixtureJson (Join-Path $g4Root 'upgrade\current.json') @{upgradeOrdinal=2; installReceiptSha256=(Sha256File $g4Receipt)}
           & $anyCheck (Test-FleetStaleReinstallRetrySource $g4Root $g4Context) 'G4_UPGRADED_RESUME_REFUSED'
           $g4Context.version = 'g000035'
           & $anyCheck (-not (Test-FleetStaleReinstallRetrySource $g4Root $g4Context)) 'G4_OTHER_PACKAGE_RESUMED'
@@ -1462,12 +1462,12 @@ if ($CompanionResume -or $StaleResume) {
   Assert-ResumeFailure ($subjectCode + 'PLAN_SOURCE_SHA256') 'plan.ciSourceManifestSha256' $head '64 lowercase hex digits'
   $plan.ciSourceManifestSha256 = $source
   Save-LauncherPlan $plan $dryPlanSha
-  # Upgraded in place since this launch (current.generation 2): the resume is stale, given up, not refused.
-  $current.generation = 2
+  # Upgraded in place since this launch (current.upgradeOrdinal 2): the resume is stale, given up, not refused.
+  $current.upgradeOrdinal = 2
   Save-FixtureJson $currentFile $current
   $giveUp = Get-FixtureResumeOutcome { Get-FleetDebugCompanionResume $ctx $progress $log $roundTree }
   Assert-Test ($giveUp -ceq 'NO_RESUME') ('UPGRADED_RESUME_NOT_GIVEN_UP ' + $giveUp)
-  $current.generation = 1
+  $current.upgradeOrdinal = 1
   $current.ciSourceManifestSha256 = '4' * 64
   Save-FixtureJson $currentFile $current
   Assert-ResumeFailure ($subjectCode + 'CURRENT_SOURCE_SHA256') 'current.ciSourceManifestSha256' $current.ciSourceManifestSha256 $source
@@ -2027,7 +2027,7 @@ if ($FailureDetails) {
   $root = 'C:\ProgramData\CluedIndependentCI\resident'
   $entry = "$root\resident\$pin\src\companion-main.mjs"
   $retry = @{status='COMPANION_HEADLESS_FELL_BACK'; result=@{qualification=@{
-    launch=@{generation=1; configSha256=$pin; entry=$entry; nodeExe="$root\runtime\node.exe"; homeDir='fixture-private-home'}
+    launch=@{upgradeOrdinal=1; configSha256=$pin; entry=$entry; nodeExe="$root\runtime\node.exe"; homeDir='fixture-private-home'}
     processLooks=@(1..48 | ForEach-Object { @{index=$_; why='companion-process'; children=@(@{
       pid=42; parentPid=7; created='2026-11-29T00:00:00Z'; configSha256Matches=$false; entryMatches=$true; commandLine='fixture-private-command'
     })} })
@@ -2039,7 +2039,7 @@ if ($FailureDetails) {
     $raw = [IO.File]::ReadAllText((Join-Path $retryDir $reportName))
     $saved = Get-LastJsonLine $raw
     $q = if ($reportName -ceq 'verdict.json') { $saved.verdict.launcherTerminal.companionHeadless.result.qualification } else { $saved.result.qualification }
-    Assert-Test ($q.launch.generation -eq 1 -and $q.launch.configSha256 -ceq $pin -and $q.launch.entry -ceq $entry -and
+    Assert-Test ($q.launch.upgradeOrdinal -eq 1 -and $q.launch.configSha256 -ceq $pin -and $q.launch.entry -ceq $entry -and
       $q.launch.nodeExe -ceq "$root\runtime\node.exe" -and $q.processLooks.Count -eq 48 -and
       $q.processLooks[47].children[0].parentPid -eq 7 -and $q.processLooks[47].children[0].entryMatches -eq $true -and
       $q.processLooks[47].children[0].configSha256Matches -eq $false -and $q.supervisor.exits.Count -eq 50 -and
@@ -3670,7 +3670,7 @@ $CiSourceManifestSha256 = '1' * 64
 $FleetLinuxManifestSha256 = '2' * 64
 $DebugLinuxCheckpoint = Join-Path $Work 'debug-linux.json'
 $evidence = "sha256: $CiSourceManifestSha256`npackage: $PackageManifestSha256`nexit: 0`n"
-$facts = @{contract='clued.independent-ci.linux-version-facts/1'; generation=1; staged=$null; ciSourceManifestSha256=$CiSourceManifestSha256;
+$facts = @{contract='clued.independent-ci.linux-version-facts/2'; upgradeOrdinal=1; staged=$null; ciSourceManifestSha256=$CiSourceManifestSha256;
   sourceCommit=$PackageHead; manifestSha256=$FleetLinuxManifestSha256; pinsOk=$true; liveMatchesCurrent=$true}
 [IO.File]::WriteAllText($DebugLinuxCheckpoint, (ConvertTo-Json -InputObject @{
   packageManifestSha256=$PackageManifestSha256; evidence=$evidence; facts=(ConvertTo-Json -InputObject $facts -Compress)
@@ -3682,7 +3682,7 @@ foreach ($part in @('install','upgrade')) { [void][IO.Directory]::CreateDirector
 $installReceipt = Join-Path $ResidentRoot 'install\install-receipt.json'
 [IO.File]::WriteAllText($installReceipt, '{}')
 $current = Join-Path $ResidentRoot 'upgrade\current.json'
-[IO.File]::WriteAllText($current, (ConvertTo-Json -InputObject @{generation=1; installReceiptSha256=(Sha256File $installReceipt);
+[IO.File]::WriteAllText($current, (ConvertTo-Json -InputObject @{upgradeOrdinal=1; installReceiptSha256=(Sha256File $installReceipt);
   packageManifestSha256=$PackageManifestSha256; ciSourceManifestSha256=$CiSourceManifestSha256} -Compress))
 $windows = Read-DebugWindowsInstall
 Assert-Test ($windows.resumed -eq $true -and $windows.receiptSha256 -ceq (Sha256File $installReceipt)) 'WINDOWS_RESUME'

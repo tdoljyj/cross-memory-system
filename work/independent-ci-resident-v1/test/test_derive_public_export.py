@@ -52,10 +52,10 @@ def make_old_export(d, deadline=OLD_DEADLINE, literal='2026,11,4,16,0', gen_eq=3
 
 def make_facts(root, new=None, generation=6, current_generation=None, observed=OBSERVED, staged=None, pins_ok=True):
     n = new or new_pins()
-    facts = {'generation': generation, 'staged': staged, 'pinsOk': pins_ok, 'ciSourceManifestSha256': n['source'], 'sourceCommit': n['sourceCommit'],
+    facts = {'upgradeOrdinal': generation, 'staged': staged, 'pinsOk': pins_ok, 'ciSourceManifestSha256': n['source'], 'sourceCommit': n['sourceCommit'],
              'manifestSha256': n['linuxManifest'], 'observedAt': observed,
              'roles': {r: {'policySha256': n['files'][f'{r}.json'], 'qualificationSha256': n['files'][f'{r}.qualification.json']} for r in ROLES}}
-    current = {'generation': generation if current_generation is None else current_generation, 'packageManifestSha256': n['package'], 'ciSourceManifestSha256': n['source']}
+    current = {'upgradeOrdinal': generation if current_generation is None else current_generation, 'packageManifestSha256': n['package'], 'ciSourceManifestSha256': n['source']}
     (root / 'version-facts.json').write_text(json.dumps(facts), encoding='utf-8-sig')
     (root / 'current.json').write_text(json.dumps(current), encoding='utf-8')
 
@@ -237,16 +237,16 @@ class DeriveTest(unittest.TestCase):
 
     # ---- facts and deadline sanity
 
-    def test_generation_mismatch_is_refused(self):
+    def test_upgrade_ordinal_mismatch_is_refused(self):
         make_old_export(self.old)
         make_facts(self.tmp, generation=6, current_generation=7)
-        self.assertRefused(self.run_tool(), 'GENERATION_MISMATCH')
+        self.assertRefused(self.run_tool(), 'UPGRADE_ORDINAL_MISMATCH')
         self.assertNoResidue()
 
-    def test_generation_not_newer_is_refused(self):
+    def test_upgrade_ordinal_not_newer_is_refused(self):
         make_old_export(self.old)
         make_facts(self.tmp, generation=5)
-        self.assertRefused(self.run_tool(), 'GENERATION_NOT_NEWER')
+        self.assertRefused(self.run_tool(), 'UPGRADE_ORDINAL_NOT_NEWER')
 
     def test_staged_or_pins_not_ok_is_refused(self):
         make_old_export(self.old)
