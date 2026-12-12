@@ -85,7 +85,7 @@
       "permanent": true,
       "introducedBy": "PR-B",
       "active": false,
-      "inactiveReason": "PR-B 引入；那个 PR 把本条改为 active:true（files、pattern 已写好，按实际落点增删）",
+      "inactiveReason": "名字不含禁词，没有命中可认领，仅作记录，保持未启用",
       "files": [
         "work/independent-ci-resident-v1/src/selfcheck.mjs",
         "apps/clued-cloud/app/merge-queue/train-view.ts",
@@ -172,7 +172,7 @@
       "permanent": false,
       "introducedBy": "PR-B",
       "active": false,
-      "inactiveReason": "PR-B 引入；那个 PR 把本条改为 active:true（files、pattern 已写好，按实际落点增删）",
+      "inactiveReason": "双读逻辑写在 reinstall/launcher/template.ps1，没有独立函数名，没有命中可认领，仅作记录，保持未启用",
       "files": [
         "work/independent-ci-resident-v1/src/fleet-self-pull.mjs",
         "work/independent-ci-resident-v1/windows/install-resident.ps1"
@@ -207,8 +207,7 @@
     }
   ],
   "pending": {
-    ".github/actions/ci-temporary-storage/coverage.json": 1,
-    ".github/workflows/clued-cloud-production-release.yml": 3,
+    ".github/workflows/clued-cloud-production-release.yml": 1,
     "apps/clued-cloud/app/merge-queue/page.tsx": 15,
     "apps/clued-cloud/tests/fleet-delivery-db-fixture.mjs": 9,
     "apps/clued-cloud/tests/fleet-delivery-release-db-2.test.mjs": 19,

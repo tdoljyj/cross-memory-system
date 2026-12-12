@@ -133,7 +133,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Task 976a131c: the prepare-triggered preflight run replays the previous sealed generation's node contract
+  # Task 976a131c: the prepare-triggered preflight run replays the previous sealed version's node contract
   # (apps/clued-cloud/tests/fleet-node-contract-db.test.mjs at that commit: its own clients, its own assertions) against
   # this commit's migrations, before anything is migrated. On a GitHub-hosted Windows machine, because the node clients
   # are Windows PowerShell 5.1 and .NET; with no environment, no secret and a read-only token. The evidence goes to the
@@ -723,7 +723,7 @@ jobs:
         run: node ../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs after-migrate
       # The first step checks the public Release assets and prepares the request
       # without credentials. The second uses the release database login and
-      # passes the checked request as COPY data. Packages before generation 25
+      # passes the checked request as COPY data. Versions before legacy 25
       # use the original request door. Newer packages can also read a private
       # projection or confirm the attached acceptance file. The Owner approves
       # through the confirmation page. Both steps use repository code only.
