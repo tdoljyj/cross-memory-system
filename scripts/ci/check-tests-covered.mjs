@@ -950,7 +950,7 @@ export function planTargetedFiles(root, suite, named, { env = process.env, platf
     // read, by suite; a suite names a file when one of them holds its basename outside comments.
     let forward = null;
     const scanned = new Map();
-    const names = (id, basename) => {
+    const names = (id, nested) => {
       if (!scanned.has(id)) {
         if (!forward) {
           forward = new Map();
@@ -958,11 +958,16 @@ export function planTargetedFiles(root, suite, named, { env = process.env, platf
         }
         const files = new Set([...entries].filter(([, list]) => list.some((command) => command.suite === id)).map(([file]) => file));
         for (const file of files) for (const target of forward.get(file) ?? []) files.add(target);
-        // A graph node can be a directory (a test reading its package directory): it has no text, and is no file input.
-        scanned.set(id, [...files].map((file) => codeText(file, currentFiles.has(file) ? work.read(file)?.text ?? '' : '')));
+        // A graph node can be a directory (a test reading its package directory): it has no text, and is no file input;
+        // the suite reads every file under it, so any file under that directory is named by the suite (full-path prefix).
+        const dirs = [...files].filter((file) => !currentFiles.has(file) && [...currentFiles].some((name) => name.startsWith(file + '/')));
+        scanned.set(id, { dirs, texts: [...files].map((file) => codeText(file, currentFiles.has(file) ? work.read(file)?.text ?? '' : '')) });
       }
+      const { dirs, texts } = scanned.get(id);
+      if (dirs.some((dir) => nested.startsWith(dir + '/'))) return true;
+      const basename = path.posix.basename(nested);
       const pattern = new RegExp('(?<![\\w.-])' + basename.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w.-])', 'i');
-      return scanned.get(id).some((text) => pattern.test(text));
+      return texts.some((text) => pattern.test(text));
     };
     const fallback = (id, reason, on = platforms.get(id)) => {
       groupFor(on.includes(platform) ? groups : deferred, id).reasons.add(reason);
@@ -1010,7 +1015,7 @@ export function planTargetedFiles(root, suite, named, { env = process.env, platf
       for (const reader of reverseClosure([file], readers).parent.keys()) {
         for (const command of entries.get(reader) ?? []) ids.delete(command.suite);
       }
-      if (nestedDoc) for (const id of [...ids]) if (!CONTENT_BOUND_SUITES.has(id) && !names(id, path.posix.basename(file))) ids.delete(id);
+      if (nestedDoc) for (const id of [...ids]) if (!CONTENT_BOUND_SUITES.has(id) && !names(id, file)) ids.delete(id);
       for (const id of ids) {
         if (addedSuites.has(id)) {
           fallback(id, file + ' 缺少可静态定位的引用边，候选独有套件按 CI 选择整套执行');
