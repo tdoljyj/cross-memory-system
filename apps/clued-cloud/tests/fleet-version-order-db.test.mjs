@@ -209,6 +209,10 @@ test('发布探针 fleetVersionV2：迁移应用后读回为真，证据函数�
   const interfaces = async () => (await d.admin.query(readbackSql(plan)))[1].rows[0].jsonb_build_object.interfaces;
   assert.equal((await interfaces()).fleetVersionV2, true);
   const body = (await d.admin.query(`select pg_get_functiondef('clued_private.fleet_delivery_evidence_ok_v1(jsonb)'::regprocedure) v`)).rows[0].v;
+  await d.admin.query(body.replaceAll('packageVersion', 'packageVersionX'));
+  assert.equal((await interfaces()).fleetVersionV2, false);
+});
+
 // b886f783 PR-D（用例 8）：公开匿名读取只包一层私有判定；只给 anon 执行，其余角色一律 permission denied。
 test('public.clued_fleet_version_prefix_v1：anon 得到 { prefix } 且与私有函数一致；其余角色拒绝', async t => {
   const d = await setup(t);
