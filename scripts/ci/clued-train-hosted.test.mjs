@@ -138,6 +138,63 @@ test('R1 队里一个成员、上车门 affected-tests 还在跑：notice 报 QU
   assert.equal(hostedEntry.hostedTickFailure(result), null);
 });
 
+// 框架修订 34（PLAN-fad5fe9b-batching-20261212 §3 方案 b）：组批前队里有成员的轻检查“正在跑且开跑不足 M=6 分钟”，本拍让拍不组批，
+// 让它跑完（下一拍再看）；开跑已 ≥6 分钟、或没有 startedAt、或成员已红，都照旧组批。
+// 修前红：H1（在跑不足 M 分钟仍只载 42 一个 PR 组批）。H2 H3 H4 修前本来就组批，修后照旧。
+const holdRun = (w, pr, verdicts, startedMinutesAgo) => {
+  const member = MEMBERS.find(m => m.pr === pr);
+  w.boarding.get(member.headSha).runs = [boardingRun(verdicts)];
+  if (startedMinutesAgo !== null)
+    w.boarding.get(member.headSha).runs[0].jobs.find(j => j.name === 'affected-tests').startedAt =
+      new Date(NOW - startedMinutesAgo * 60_000).toISOString();
+};
+
+test('H1 41 轻检查在跑且开跑 2 分钟前、42 已绿：本拍让拍不组批，QUEUE_BOARDING 带 41，TRAIN_QUEUE_WAITING，拍不红', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR });
+  holdRun(w, MEMBERS[0].pr, { 'affected-tests': 'pending' }, 2);
+  const lines = [];
+  const result = await beatOf(w, { log: line => lines.push(String(line)) });
+  assert.ok(!w.batch?.batchId, `本拍不应组批：${JSON.stringify(w.effects.batches)}`);
+  const line = lastStepLine(lines);
+  assert.equal(line.wait?.code, 'QUEUE_BOARDING', JSON.stringify(line));
+  assert.deepEqual(line.wait.prs, [MEMBERS[0].pr]);
+  assert.equal(result.stage10, 'TRAIN_QUEUE_WAITING');
+  assert.equal(hostedEntry.hostedTickFailure(result), null);
+});
+
+test('H2 41 在跑但开跑已 ≥6 分钟（恰好 6 分钟与 7 分钟）：不再让，照旧组批 [42]', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  for (const minutes of [6, 7]) {
+    const w = world({ app: EXECUTOR });
+    holdRun(w, MEMBERS[0].pr, { 'affected-tests': 'pending' }, minutes);
+    const result = await beatOf(w);
+    assert.ok(w.batch?.batchId, `开跑 ${minutes} 分钟前应照旧组批`);
+    assert.deepEqual(w.batch.members.map(m => m.pr), [MEMBERS[1].pr]);
+    assert.equal(hostedEntry.hostedTickFailure(result), null);
+  }
+});
+
+test('H3 41 在跑但作业没有 startedAt：没有开跑时刻就不让，照旧组批 [42]', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR });
+  holdRun(w, MEMBERS[0].pr, { 'affected-tests': 'pending' }, null);
+  const result = await beatOf(w);
+  assert.ok(w.batch?.batchId);
+  assert.deepEqual(w.batch.members.map(m => m.pr), [MEMBERS[1].pr]);
+  assert.equal(hostedEntry.hostedTickFailure(result), null);
+});
+
+test('H4 41 已红（gitleaks 红、affected-tests 在跑带 2 分钟前 startedAt）：红的不让，照旧组批 [42]', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR });
+  holdRun(w, MEMBERS[0].pr, { gitleaks: 'failure', 'affected-tests': 'pending' }, 2);
+  const result = await beatOf(w);
+  assert.ok(w.batch?.batchId);
+  assert.deepEqual(w.batch.members.map(m => m.pr), [MEMBERS[1].pr]);
+  assert.equal(hostedEntry.hostedTickFailure(result), null);
+});
+
 test('R3 两个成员上车门都绿，第一拍组批推暂存，第二拍 S 的检查还在跑：ACTIVE_BATCH，那一行的 batch 与 members 是真的', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR });
