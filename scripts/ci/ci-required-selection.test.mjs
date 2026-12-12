@@ -1211,6 +1211,25 @@ test('node governance changes select its suite; the standard also selects the re
   assert.ok(SUITE_COMMANDS['node-governance'].some(c => c.argv.includes('{tests:scripts/ci/self-hosted/node-governance}')));
 });
 
+// Task b886f783 (PR-0): the node-version naming test reads files outside the resident's tree. A change to any of them must run
+// the resident's Node suite, and that suite must list the test (it lists every *.test.mjs of the resident's test directory).
+test('a change to a file the node-version naming test scans selects the resident Node suite on both platforms', () => {
+  const resident = 'work/independent-ci-resident-v1';
+  const scanned = ['scripts/ci/clued-fleet-accept.mjs', '.github/workflows/clued-cloud-production-release.yml',
+    '.github/actions/ci-temporary-storage/coverage.json', 'apps/clued-cloud/app/merge-queue/page.tsx',
+    'apps/clued-cloud/app/merge-queue/train-view.ts', 'apps/clued-cloud/tests/fleet-node-contract-db.test.mjs',
+    'apps/clued-cloud/tests/fleet-sub/helper.mjs', 'apps/clued-cloud/supabase/migrations/20261213000000_fleet_version_v2.sql',
+    'apps/clued-cloud/supabase/migrations/20261213000100_merge_train_view_v9.sql', `${resident}/config/naming-vocabulary.json`,
+    `${resident}/DESIGN.md`];
+  for (const file of scanned) {
+    for (const platform of PLATFORMS) {
+      assert.ok(selectSuites('ci-suites', [file], platform).suites.includes('resident-node'), `${file} on ${platform}`);
+    }
+  }
+  const listed = SUITE_COMMANDS['resident-node'].flatMap(({ cwd, argv }) => (cwd === resident ? expandArgv(argv, { cwd: path.join(ROOT, cwd) }) : []));
+  assert.ok(listed.includes('test/node-version-vocabulary.test.mjs'));
+});
+
 // IntegrationRuntime v0.1.8 §13.2 P2 (c): 250,000 fixed-seed random facts in CI. The file's default count is the CI
 // obligation; clued-connection-authorization.yml ran it until it was disabled (2026-10-17) and then nothing did.
 test('the Integration Runtime 250,000-sample property test runs in a required check, selected by its own paths', () => {
