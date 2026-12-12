@@ -260,6 +260,93 @@ try {
     ['export', 'import', 'qualify', 'qualify', 'unregister']);
 });
 
+// Task 4808b116: the first install's archive switch (wsl --export, then the import) needs room for the tar and the new vhdx on the target
+// volume while the source disk stays until the registration is unregistered. The preflight refuses a short volume before anything moves,
+// together with every other refusal; an export that fails carries the child's exit code, timeout flag and stderr into the result.
+// free: what Get-CompanionVolumeFreeBytes answers; otherRefusal: one more refusal of the real preflight's kind, a fixture; wslExport:
+// what the stand-in wsl.exe answers to --export (a PowerShell expression).
+async function archiveSwitch(name, { free, otherRefusal = false, wslExport = '@{exit=0; timedOut=$false; stderr=\'\'}', length = 1000 }) {
+  const dir = await scratch(name);
+  const root = path.join(dir, 'resident');
+  const source = path.join(dir, 'wsl-first-install', 'CluedResident-Linux', 'ext4.vhdx');
+  const target = path.join(dir, 'target');
+  await fs.mkdir(path.join(root, 'install'), { recursive: true });
+  await fs.mkdir(path.dirname(source), { recursive: true });
+  await fs.writeFile(source, Buffer.alloc(length, 1));
+  await fs.writeFile(path.join(root, 'install', 'install-receipt.json'), JSON.stringify({ residentManifestSha256: 'a'.repeat(64) }));
+  const stubs = accountSwitch(root).split('$r = Invoke-CompanionAccountSwitch')[0].replace(/^function Invoke-CompanionWslMove[\s\S]*?(?=^function Invoke-CompanionRegistrar)/m, '');
+  const got = headlessPs(`$script:realPreflight = \${function:Get-CompanionAccountPreflight}
+` + stubs + `
+$root = ${psq(root)}; $source = ${psq(source)}; $target = ${psq(target)}
+$script:log = New-Object Collections.ArrayList
+$distro = 'CluedResident-Linux'; $sid = 'S-1-5-21-1-2-3-1001'
+$script:registration = [ordered]@{ guid='{00000000-0000-4000-8000-000000000001}'; name=$distro; basePath=(Split-Path -Parent $source); values=@{DefaultUid=1000} }
+$script:encoding = 'none'
+function Get-WslRegistrations { if ($null -ne $script:registration) { $script:registration } }
+function Get-CompanionVolumeFreeBytes($dir) { ${free === null ? '$null' : `[long]${free}`} }
+# the real preflight judges the space; its other items (the host's accounts, gh configuration, files) are not this test's: one fixture refusal stands for them
+function Get-CompanionAccountPreflight { $p = & $script:realPreflight @args; $p.refusals = @(@($p.refusals | Where-Object { $_ -clike 'WSL_TARGET_SPACE_*' }) + $(if (${otherRefusal ? '$true' : '$false'}) { 'FIXTURE_OTHER_REFUSAL' })); $p }
+function Write-CompanionPending { [void]$script:log.Add('pending') }
+function Stop-CompanionTask { [void]$script:log.Add('stop-task') }
+function Export-CompanionLxssKey($guid, $file) { [IO.File]::WriteAllText($file, $guid) }
+function Invoke-CompanionWslTerminate { }
+function Assert-CompanionVhdxParents($dir) { [void][IO.Directory]::CreateDirectory($dir); ,@($dir) }
+function Set-CompanionWslArchiveAcl { }
+function Get-CompanionFileSha256Unbuffered($file) { Get-CompanionFileSha256 $file }
+function Get-CluedMachineWslClient { @{path='mock-wsl.exe'} }
+function Invoke-NativeChild($exe, $arguments, $seconds = 3600, $encoding = $null) {
+  switch -CaseSensitive ($arguments[0]) {
+    '--export' { [void]$script:log.Add('export'); $script:encoding = $(if ($null -eq $encoding) { 'none' } else { $encoding.WebName }); $r = ${wslExport}
+      if ($r.exit -eq 0) { [IO.File]::WriteAllText($arguments[2], 'archive') }; $r }
+    '--unregister' { [void]$script:log.Add('unregister'); $script:registration=$null; @{exit=0; timedOut=$false} }
+    default { throw 'UNEXPECTED_WSL_COMMAND' }
+  }
+}
+function Invoke-CompanionRegistrar($root, $arguments) { $script:registrarArgs = @($arguments); '{"code":"REGISTERED"}' }
+function Invoke-CompanionWslImportTask {
+  [IO.File]::WriteAllText((Join-Path $target 'ext4.vhdx'), 'companion disk')
+  $CompanionImportDoneExitCode
+}
+function Register-CompanionStartTask { }
+function Wait-CompanionQualified { 'FIXTURE_NOT_READY' }
+function Invoke-CompanionFallback { }
+$node = [pscustomobject]@{ ownerSid=$sid; wslDistribution=$distro; ownerProfileDirectory=(Join-Path $root 'profile') }
+$r = Invoke-CompanionAccountSwitch $root $node $target 'account'
+@{ failed=$r.failed; refusals=@($r.preflight.refusals); wslExport=$r['wslExport']; log=@($script:log); encoding=$script:encoding } | ConvertTo-Json -Depth 8 -Compress`);
+  return { got, volume: path.parse(target).root.slice(0, 2).toUpperCase() };
+}
+
+test('首装归档切换：目标卷剩余空间不足时，预检与其他不符一并拒绝，导出前什么都没动', { skip: !windows }, async () => {
+  const short = await archiveSwitch('archive-space-short', { free: 1999, otherRefusal: true });
+  assert.equal(short.got.failed, 'PREFLIGHT', JSON.stringify(short.got));
+  assert.deepEqual(short.got.refusals, [`WSL_TARGET_SPACE_INSUFFICIENT:need=2000:free=1999:volume=${short.volume}`, 'FIXTURE_OTHER_REFUSAL']);
+  assert.deepEqual(short.got.log, [], 'no fallback task, pending, task stop or export before the refusal');
+  // the same shortage alone: refused, nothing moved either
+  const alone = await archiveSwitch('archive-space-short-alone', { free: 1999 });
+  assert.equal(alone.got.failed, 'PREFLIGHT', JSON.stringify(alone.got));
+  assert.deepEqual(alone.got.log, []);
+  // exactly 2L is enough: no margin of our own
+  const enough = await archiveSwitch('archive-space-enough', { free: 2000 });
+  assert.equal(enough.got.failed, 'COMPANION_HEADLESS_QUALIFICATION_FAILED:FIXTURE_NOT_READY', JSON.stringify(enough.got));
+  assert.ok(enough.got.log.includes('export'));
+  // the free space cannot be read: refused with its own code
+  const unreadable = await archiveSwitch('archive-space-unreadable', { free: null });
+  assert.equal(unreadable.got.failed, 'PREFLIGHT', JSON.stringify(unreadable.got));
+  assert.deepEqual(unreadable.got.refusals, ['WSL_TARGET_SPACE_UNREADABLE']);
+});
+
+test('首装归档导出失败时，退出码、超时与 stderr 带进结果，并按 UTF-16 解码', { skip: !windows }, async () => {
+  const failed = await archiveSwitch('archive-export-failed', { free: 1000000000000,
+    wslExport: `@{exit=4294967295; timedOut=$false; stderr='磁盘空间不足 ERROR_DISK_FULL'}` });
+  assert.equal(failed.got.failed, 'COMPANION_WSL_MOVE_FAILED:WSL_ARCHIVE_EXPORT_FAILED', JSON.stringify(failed.got));
+  assert.deepEqual(failed.got.wslExport, { exit: 4294967295, timedOut: false, stderr: '磁盘空间不足 ERROR_DISK_FULL' });
+  assert.equal(failed.got.encoding, 'utf-16', 'wsl.exe writes UTF-16');
+  const timedOut = await archiveSwitch('archive-export-timeout', { free: 1000000000000, wslExport: `@{exit=$null; timedOut=$true; stdout=''; stderr=''}` });
+  assert.equal(timedOut.got.failed, 'COMPANION_WSL_MOVE_FAILED:WSL_ARCHIVE_EXPORT_FAILED', JSON.stringify(timedOut.got));
+  assert.equal(timedOut.got.wslExport.timedOut, true);
+  assert.equal(timedOut.got.wslExport.exit, null);
+});
+
 test('伴随切换回读本轮备用诊断，并拒绝旧诊断和未许可字段', { skip: !windows }, async () => {
   const dir = await scratch('import-diagnostic-fallback');
   const got = headlessPs(

@@ -3415,6 +3415,66 @@ if (-not $CheckPreservedConnection) { exit 7 }
     } finally { $script:From = $keptFrom; $script:ReinstallPreflight = $keptPreflight }
   }
 
+  # Task 4808b116: the plain Install lane made a new 32-hex run directory under C:\ProgramData\CluedBootstrap every run and removed it
+  # never (one node held 33.7 GB of them). Before it makes its own, a run removes the earlier runs' directories; when the install is
+  # done it removes its own. Only 32-hex names directly under the parent; a link (the directory or anything below it) or a directory
+  # a live run holds (.run.lock) is left alone; whatever cannot be removed is skipped and never stops the install.
+  Case 'cleanup:earlier-run-directories' {
+    foreach ($name in @('Remove-BootstrapWork', 'Remove-BootstrapRunDirectories', 'Remove-BootstrapRunWork')) {
+      if (-not $functions.ContainsKey($name)) { throw ($name + ' does not exist') }
+      . ([scriptblock]::Create($functions[$name]))
+    }
+    $base = Join-Path ([IO.Path]::GetTempPath()) ('cb-cleanup-' + [Guid]::NewGuid().ToString('N'))
+    $parent = Join-Path $base 'CluedBootstrap'
+    $outside = Join-Path $base 'outside-canary'
+    try {
+      foreach ($d in @($parent, $outside)) { [void][IO.Directory]::CreateDirectory($d) }
+      [IO.File]::WriteAllText((Join-Path $outside 'keep.txt'), 'canary')
+      $old1 = Join-Path $parent ('a' * 32); $old2 = Join-Path $parent ('0123456789abcdef' * 2)
+      foreach ($d in @($old1, $old2)) { [void][IO.Directory]::CreateDirectory((Join-Path $d 'x\tree')); [IO.File]::WriteAllBytes((Join-Path $d 'x\tree\big.bin'), (New-Object byte[] 65536)) }
+      $keepers = @((Join-Path $parent ('1' * 64)), (Join-Path $parent 'tools'), (Join-Path $parent 'prereq'), (Join-Path $parent 'reinstall-00000000-0000-4000-8000-000000000001'),
+        (Join-Path $parent 'not-a-run'), (Join-Path $parent ('B' * 32)), (Join-Path $parent ('c' * 31)))
+      foreach ($d in $keepers) { [void][IO.Directory]::CreateDirectory($d); [IO.File]::WriteAllText((Join-Path $d 'f.txt'), 'x') }
+      $link = Join-Path $parent ('d' * 32)
+      $made = New-Item -ItemType Junction -Path $link -Target $outside
+      $inner = Join-Path $parent ('e' * 32)
+      [void][IO.Directory]::CreateDirectory($inner)
+      $made = New-Item -ItemType Junction -Path (Join-Path $inner 'inside-link') -Target $outside
+      $held = Join-Path $parent ('f' * 32)
+      [void][IO.Directory]::CreateDirectory($held)
+      $lock = [IO.File]::Open((Join-Path $held '.run.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+      try { $went = try { $null = @(Remove-BootstrapRunDirectories $parent $null); 'on' } catch { 'threw: ' + $_.Exception.Message } } finally { $lock.Dispose() }
+      Yes ($went -ceq 'on') ('cleanup:does-not-throw ' + $went)
+      Yes (-not [IO.Directory]::Exists($old1) -and -not [IO.Directory]::Exists($old2)) 'cleanup:earlier-run-directories-removed'
+      Yes (@($keepers | Where-Object { -not [IO.Directory]::Exists($_) }).Count -eq 0) 'cleanup:other-directories-kept (shared caches, reinstall work, other names)'
+      Yes ([IO.Directory]::Exists($link) -and [IO.Directory]::Exists($inner) -and [IO.File]::Exists((Join-Path $outside 'keep.txt')) -and
+        [IO.File]::ReadAllText((Join-Path $outside 'keep.txt')) -ceq 'canary') 'cleanup:a-link-is-never-followed-or-removed'
+      Yes ([IO.Directory]::Exists($held)) 'cleanup:a-directory-a-live-run-holds-is-kept'
+      # the work directory of this run goes only when the install is done, and only when the run holds its lock (not the delivery lane's)
+      $mine = Join-Path $parent ('9' * 32)
+      [void][IO.Directory]::CreateDirectory($mine); [IO.File]::WriteAllText((Join-Path $mine 'f.txt'), 'x')
+      $script:Work = $mine
+      $script:RunLock = [IO.File]::Open((Join-Path $mine '.run.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+      Yes (-not (Remove-BootstrapWork $mine $true)) 'cleanup:held-by-this-run-while-it-holds-the-lock'
+      Remove-BootstrapRunWork
+      Yes (-not [IO.Directory]::Exists($mine)) 'cleanup:own-work-directory-removed-when-done'
+      $script:Work = $held; $script:RunLock = $null
+      Remove-BootstrapRunWork
+      Yes ([IO.Directory]::Exists($held)) 'cleanup:a-directory-this-run-does-not-hold-is-not-removed-by-the-exit'
+    } finally {
+      $script:Work = $null; $script:RunLock = $null
+      foreach ($j in @((Join-Path $parent ('d' * 32)), (Join-Path (Join-Path $parent ('e' * 32)) 'inside-link'))) { if ([IO.Directory]::Exists($j)) { [IO.Directory]::Delete($j) } }
+      if ([IO.Directory]::Exists($base)) { [IO.Directory]::Delete($base, $true) }
+    }
+    $bootstrap = $functions['Invoke-Bootstrap']
+    Yes ($bootstrap -match '(?s)if \(-not \$delivery\) \{[^}]*Remove-BootstrapRunDirectories \$WorkParent[^}]*\}\s*\$script:Work = if \(\$delivery\)') 'cleanup:earlier-runs-removed-before-this-run-makes-its-directory'
+    Yes ($bootstrap -match '(?s)CreateDirectory\(\$script:Work\).*?\.run\.lock') 'cleanup:this-run-holds-its-lock-from-the-start'
+    Yes ($bootstrap -match '(?s)Out-InstallStageResult \$h \$v.*?Remove-BootstrapRunWork') 'cleanup:removed-when-BOOTSTRAP_DONE'
+    Yes ($bootstrap -match "(?s)Out-Result \`$st 'host' \`$h\.last; Remove-BootstrapRunWork") 'cleanup:removed-when-FLEET_LIFECYCLE_COMPLETE'
+    Yes ($bootstrap -match "(?s)Out-Result \`$last\.status 'host' \`$last; Remove-BootstrapRunWork") 'cleanup:removed-when-the-approved-lane-completes'
+    Yes ($bootstrap -notmatch 'Remove-BootstrapRunWork[^\r\n]*exit 1') 'cleanup:a-failed-run-keeps-its-directory'
+  }
+
   # The one JSON writer (Fable ruling 11-19 renew-key section 4.4a; the same defect as first-install-host.ps1, drill 3bc571a6 A1): under
   # Windows PowerShell 5.1 the Work directory (Join-Path, :459) is a string in a PSObject shell, and every Out-Result after it (each
   # refusal, the reset result, RESTART_THEN_RUN_THE_SAME_COMMAND, the final verdict) threw a PSParameterizedProperty circular reference
