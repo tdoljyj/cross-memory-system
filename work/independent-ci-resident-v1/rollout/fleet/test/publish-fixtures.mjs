@@ -238,7 +238,7 @@ const prepWorld = async (t, { templateSource = 'a'.repeat(64), packageSource = '
       release_tag: tag, commit: '9'.repeat(40), archive_sha256: '9'.repeat(64) });
     const tags = new Map(['fleet-node-2026.11.26-5444c2ac', 'fleet-node-g000023', 'fleet-node-g000024'].map(name => [name, null]));
     deps.isAncestor = () => false;
-    deps.generationTags = { list: async () => [...tags.keys()],
+    deps.versionTags = { list: async () => [...tags.keys()],
       read: async name => tags.get(name) ?? (/^fleet-node-g[0-9]{6}$/.test(name) ? claimOf(name) : null),
       create: async claim => !tags.has(claim.release_tag) && !!tags.set(claim.release_tag, claim) };
   }

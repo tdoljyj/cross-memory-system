@@ -23,8 +23,9 @@ export const DEFAULT_REPO = 'tdoljyj/cross-memory-system';
 export const DEFAULT_DEADLINE_MS = 30 * 60 * 1000;
 const IDLE_MS = 30000;
 const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
-// Copy of src/selfcheck.mjs PACKAGE_VERSION_BODY (this file imports nothing from the package; fleet-package-version.test.mjs keeps them equal).
-const PACKAGE = /^g(?:(?!000000)[0-9]{6}|[1-9][0-9]*(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9])$/;
+// Copy of src/selfcheck.mjs VERSION_BODY / LEGACY_VERSION_BODY (this file imports nothing from the package;
+// fleet-package-version.test.mjs keeps them equal).
+const PACKAGE = /^(?:v(?:(?!000000)[0-9]{6}|[1-9][0-9]*(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9])|g(?:(?!000000)[0-9]{6}|[1-9][0-9]*(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9]))$/;
 const packageOlder = (base, version) => typeof base === 'string' && PACKAGE.test(base) && BigInt(base.slice(1)) > 0n && BigInt(base.slice(1)) < BigInt(version.slice(1));
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const HEX64 = /^[0-9a-f]{64}$/;

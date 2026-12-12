@@ -22,7 +22,7 @@ test('the node reports the constant empty queue view the merge queue page and fl
   const { queueReport, queueStall } = await queue();
   const status = board({ pending: [row(1365)], current: { pr: 1365, headSha: head(1365), stage: 2 }, paused: true,
     intakePause: { until: NOW + MIN, holders: [{ holder: 'owner', since: NOW - MIN, until: NOW + MIN }] },
-    versions: { consistent: true, installedPackage: { status: 'verified', packageGeneration: 8 } },
+    versions: { consistent: true, installedPackage: { status: 'verified', version: 'g000008' } },
     privateText: 'secret source text', confirmUrl: 'secret source text' });
   const view = queueReport({ status, pulls: [pull(1366), pull(1367)], now: NOW });
   assert.equal(view.contract, 'clued.merge-queue-node-view/1');

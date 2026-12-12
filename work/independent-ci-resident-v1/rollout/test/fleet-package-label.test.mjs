@@ -25,7 +25,7 @@ const at = new Date(now).toISOString();
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const hash = c => c.repeat(64);
 const baselineTag = 'fleet-node-2026.11.26-5444c2ac';
-const installedPackage = { packageGeneration: 23, version: 'g000023', releaseTag: 'fleet-node-g000023',
+const installedPackage = { version: 'g000023', releaseTag: 'fleet-node-g000023',
   commit: 'a'.repeat(40), archiveSha256: hash('b'), ciSourceManifestSha256: hash('c') };
 const source = { version: installedPackage.version, release_tag: installedPackage.releaseTag,
   commit: installedPackage.commit, archive_sha256: installedPackage.archiveSha256 };
@@ -47,27 +47,27 @@ function tagStore() {
 test('正式发布从第 22 代接续，两名发布者竞争时只创建一个 tag', async () => {
   const tags = tagStore();
   const candidates = [{ ...source }, { ...source, commit: 'd'.repeat(40) }];
-  assert.deepEqual(await Promise.all(candidates.map(() => publish.allocatePackageGeneration(tags))), ['g000023', 'g000023']);
-  const results = await Promise.allSettled(candidates.map(s => publish.reservePackageGeneration(tags, s)));
+  assert.deepEqual(await Promise.all(candidates.map(() => publish.allocatePackageVersion(tags))), ['g000023', 'g000023']);
+  const results = await Promise.allSettled(candidates.map(s => publish.reservePackageVersion(tags, s)));
   assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
-  assert.equal(results.find(r => r.status === 'rejected').reason.code, 'PUBLISH_GENERATION_CONFLICT');
-  assert.equal(await publish.allocatePackageGeneration(tags, { isAncestor: () => false }), 'g000024');
+  assert.equal(results.find(r => r.status === 'rejected').reason.code, 'PUBLISH_VERSION_CONFLICT');
+  assert.equal(await publish.allocatePackageVersion(tags, { isAncestor: () => false }), 'g000024');
 });
 
 test('同一提交、同一 tar 可续跑，同号替换任一摘要会被拒绝', async () => {
   const tags = tagStore();
-  assert.equal((await publish.reservePackageGeneration(tags, source)).already, false);
-  assert.equal((await publish.reservePackageGeneration(tags, source)).already, true);
+  assert.equal((await publish.reservePackageVersion(tags, source)).already, false);
+  assert.equal((await publish.reservePackageVersion(tags, source)).already, true);
   for (const changed of [{ commit: 'd'.repeat(40) }, { archive_sha256: hash('e') }]) {
-    await assert.rejects(publish.reservePackageGeneration(tags, { ...source, ...changed }), { code: 'PUBLISH_GENERATION_CONFLICT' });
+    await assert.rejects(publish.reservePackageVersion(tags, { ...source, ...changed }), { code: 'PUBLISH_VERSION_CONFLICT' });
   }
 });
 
 test('远端正式 tag 读不全、缺第 22 代迁移基准时拒绝分配', async () => {
-  await assert.rejects(publish.allocatePackageGeneration({ list: async () => [baselineTag, 'fleet-node-g000024'] }),
-    { code: 'PUBLISH_GENERATION_INVENTORY_REFUSED' });
-  await assert.rejects(publish.allocatePackageGeneration({ list: async () => [] }),
-    { code: 'PUBLISH_GENERATION_INVENTORY_REFUSED' });
+  await assert.rejects(publish.allocatePackageVersion({ list: async () => [baselineTag, 'fleet-node-g000024'] }),
+    { code: 'PUBLISH_VERSION_INVENTORY_REFUSED' });
+  await assert.rejects(publish.allocatePackageVersion({ list: async () => [] }),
+    { code: 'PUBLISH_VERSION_INVENTORY_REFUSED' });
 });
 
 // Task d8cca54f PR-2: after the numbered packages, a package is named by the Beijing time the publisher allocates it, to the second.
@@ -92,44 +92,60 @@ function stampStore(versions, { onCreate } = {}) {
   };
 }
 const withParser = { now: () => T0, isAncestor: (ancestor, commit) => ancestor === publish.PARSER_COMMIT && commit === PARSED };
+// task b886f783 PR-B（方案 §2 术语表、§4.2）：新 tag 注释写新合同 fleet-node-version-claim/1；旧 tag 的旧合同只读兼容。
+test('publish：新 tag 注释合同为 fleet-node-version-claim/1，旧 tag 读 fleet-package-generation/1', async () => {
+  const tags = tagStore();
+  assert.equal((await publish.reservePackageVersion(tags, source)).already, false);
+  assert.equal((await tags.read(source.release_tag)).contract, 'clued.independent-ci.fleet-node-version-claim/1');
+  // 旧 tag 上写着旧合同：内容相同就续上，且不改写
+  const legacy = new Map([[source.release_tag, { contract: 'clued.independent-ci.fleet-package-generation/1', ...source }]]);
+  const oldTags = { list: async () => [baselineTag, ...legacy.keys()], read: async tag => legacy.get(tag) ?? null,
+    create: async claim => { if (legacy.has(claim.release_tag)) return false; legacy.set(claim.release_tag, claim); return true; } };
+  assert.deepEqual(await publish.reservePackageVersion(oldTags, source), { already: true });
+  assert.equal(legacy.get(source.release_tag).contract, 'clued.independent-ci.fleet-package-generation/1', '旧合同不改写');
+  // 别的合同名不算同一份认领
+  const other = new Map([[source.release_tag, { contract: 'clued.independent-ci.fleet-node-version-claim/2', ...source }]]);
+  await assert.rejects(publish.reservePackageVersion({ list: async () => [baselineTag, ...other.keys()],
+    read: async tag => other.get(tag) ?? null, create: async () => false }, source), { code: 'PUBLISH_VERSION_CONFLICT' });
+});
 const stampClaim = version => ({ contract: 'clued.independent-ci.fleet-package-generation/1', ...source, version,
   release_tag: `fleet-node-${version}`, commit: 'f'.repeat(40) });
 
 test('切换由机制判定：最新编号包不含解析器时发 g000038，含时发北京时间戳，有了时间戳再不发编号', async () => {
   assert.match(publish.PARSER_COMMIT, /^[0-9a-f]{40}$/);
-  assert.equal(await publish.allocatePackageGeneration(stampStore(numbered), { ...withParser, isAncestor: () => false }), 'g000038');
-  assert.equal(await publish.allocatePackageGeneration(stampStore(numbered), withParser), 'g20261205000900');
+  assert.equal(await publish.allocatePackageVersion(stampStore(numbered), { ...withParser, isAncestor: () => false }), 'g000038');
+  assert.equal(await publish.allocatePackageVersion(stampStore(numbered), withParser), 'g20261205000900');
   const stamped = stampStore([...numbered, 'g20261205000800']);
-  assert.equal(await publish.allocatePackageGeneration(stamped, { ...withParser, isAncestor: () => false }), 'g20261205000900');
-  await assert.rejects(publish.reservePackageGeneration(stamped, { ...source, version: 'g000038', release_tag: 'fleet-node-g000038' }),
-    { code: 'PUBLISH_GENERATION_CONFLICT' });
+  assert.equal(await publish.allocatePackageVersion(stamped, { ...withParser, isAncestor: () => false }), 'g20261205000900');
+  await assert.rejects(publish.reservePackageVersion(stamped, { ...source, version: 'g000038', release_tag: 'fleet-node-g000038' }),
+    { code: 'PUBLISH_VERSION_CONFLICT' });
   // the ancestry cannot be read (the commit is not here): refused, never guessed either way
-  await assert.rejects(publish.allocatePackageGeneration(stampStore(numbered), { ...withParser,
-    isAncestor: () => { throw Object.assign(new Error('PUBLISH_GENERATION_PARSER_UNREADABLE'), { code: 'PUBLISH_GENERATION_PARSER_UNREADABLE' }); } }),
-  { code: 'PUBLISH_GENERATION_PARSER_UNREADABLE' });
+  await assert.rejects(publish.allocatePackageVersion(stampStore(numbered), { ...withParser,
+    isAncestor: () => { throw Object.assign(new Error('PUBLISH_VERSION_PARSER_UNREADABLE'), { code: 'PUBLISH_VERSION_PARSER_UNREADABLE' }); } }),
+  { code: 'PUBLISH_VERSION_PARSER_UNREADABLE' });
 });
 
 test('同一秒两次分配得 +1 秒；两名发布者拿到同名时只建成一个；时钟回拨取上一号 +1 秒', async () => {
   const tags = stampStore([...numbered, 'g20261205000900']);
-  assert.equal(await publish.allocatePackageGeneration(tags, withParser), 'g20261205000901');
-  const both = await Promise.all([0, 1].map(() => publish.allocatePackageGeneration(tags, withParser)));
+  assert.equal(await publish.allocatePackageVersion(tags, withParser), 'g20261205000901');
+  const both = await Promise.all([0, 1].map(() => publish.allocatePackageVersion(tags, withParser)));
   assert.deepEqual(both, ['g20261205000901', 'g20261205000901']);
   const results = await Promise.allSettled([stampClaim(both[0]), { ...stampClaim(both[1]), commit: 'd'.repeat(40) }]
-    .map(claim => publish.reservePackageGeneration(tags, claim)));
+    .map(claim => publish.reservePackageVersion(tags, claim)));
   assert.deepEqual(results.map(r => r.status).sort(), ['fulfilled', 'rejected']);
-  assert.equal(results.find(r => r.status === 'rejected').reason.code, 'PUBLISH_GENERATION_CONFLICT');
-  assert.equal(await publish.allocatePackageGeneration(tags, withParser), 'g20261205000902');
+  assert.equal(results.find(r => r.status === 'rejected').reason.code, 'PUBLISH_VERSION_CONFLICT');
+  assert.equal(await publish.allocatePackageVersion(tags, withParser), 'g20261205000902');
   const back = stampStore([...numbered, 'g20261205001000']);
-  assert.equal(await publish.allocatePackageGeneration(back, { ...withParser, now: () => Date.parse('2026-12-04T16:05:00Z') }), 'g20261205001001');
+  assert.equal(await publish.allocatePackageVersion(back, { ...withParser, now: () => Date.parse('2026-12-04T16:05:00Z') }), 'g20261205001001');
 });
 
 test('清单里的时间戳每个都要合法，编号部分仍须从 23 起连续', async () => {
   for (const bad of ['g20261305000000', 'g020261205000900', 'g1234567']) {
-    await assert.rejects(publish.allocatePackageGeneration(stampStore([...numbered, bad]), withParser),
-      { code: 'PUBLISH_GENERATION_INVENTORY_REFUSED' }, bad);
+    await assert.rejects(publish.allocatePackageVersion(stampStore([...numbered, bad]), withParser),
+      { code: 'PUBLISH_VERSION_INVENTORY_REFUSED' }, bad);
   }
-  await assert.rejects(publish.allocatePackageGeneration(stampStore([...numbered.slice(0, 5), ...numbered.slice(6), 'g20261205000900']), withParser),
-    { code: 'PUBLISH_GENERATION_INVENTORY_REFUSED' });
+  await assert.rejects(publish.allocatePackageVersion(stampStore([...numbered.slice(0, 5), ...numbered.slice(6), 'g20261205000900']), withParser),
+    { code: 'PUBLISH_VERSION_INVENTORY_REFUSED' });
 });
 
 test('建后复读：后建而号小的一方读到大号即出局，死号续跑也不发布', async () => {
@@ -138,22 +154,22 @@ test('建后复读：后建而号小的一方读到大号即出局，死号续�
   const tags = stampStore(numbered, { onCreate: (claim, claims) => {
     if (claim.version === tA) claims.set(`fleet-node-${tB}`, stampClaim(tB));
   } });
-  await assert.rejects(publish.reservePackageGeneration(tags, stampClaim(tA)), { code: 'PUBLISH_GENERATION_SUPERSEDED' });
+  await assert.rejects(publish.reservePackageVersion(tags, stampClaim(tA)), { code: 'PUBLISH_VERSION_SUPERSEDED' });
   // the same prepare run again: the tag is there and the same, but no Release was ever made of it: still out
-  await assert.rejects(publish.reservePackageGeneration(tags, stampClaim(tA)), { code: 'PUBLISH_GENERATION_SUPERSEDED' });
+  await assert.rejects(publish.reservePackageVersion(tags, stampClaim(tA)), { code: 'PUBLISH_VERSION_SUPERSEDED' });
   // a candidate not above the newest name is refused before anything is created
-  await assert.rejects(publish.reservePackageGeneration(tags, stampClaim('g20261205000910')), { code: 'PUBLISH_GENERATION_CONFLICT' });
+  await assert.rejects(publish.reservePackageVersion(tags, stampClaim('g20261205000910')), { code: 'PUBLISH_VERSION_CONFLICT' });
   assert.equal(tags.claims.has('fleet-node-g20261205000910'), false);
   // the newest one resumes; an older one that already has its Release (it reserved as the newest) resumes too
-  assert.deepEqual(await publish.reservePackageGeneration(tags, stampClaim(tB)), { already: true });
+  assert.deepEqual(await publish.reservePackageVersion(tags, stampClaim(tB)), { already: true });
   const later = stampStore([...numbered, tA, tB]);
   later.claims.set(`fleet-node-${tA}`, stampClaim(tA));
-  assert.deepEqual(await publish.reservePackageGeneration(later, stampClaim(tA), undefined, { released: true }), { already: true });
-  await assert.rejects(publish.reservePackageGeneration(later, { ...stampClaim(tA), commit: 'd'.repeat(40) }, undefined, { released: true }),
-    { code: 'PUBLISH_GENERATION_CONFLICT' });
+  assert.deepEqual(await publish.reservePackageVersion(later, stampClaim(tA), undefined, { released: true }), { already: true });
+  await assert.rejects(publish.reservePackageVersion(later, { ...stampClaim(tA), commit: 'd'.repeat(40) }, undefined, { released: true }),
+    { code: 'PUBLISH_VERSION_CONFLICT' });
   // A fresh reservation: created, read back, still the newest
   const fresh = stampStore([...numbered, tB]);
-  assert.deepEqual(await publish.reservePackageGeneration(fresh, stampClaim('g20261205001000')), { already: false });
+  assert.deepEqual(await publish.reservePackageVersion(fresh, stampClaim('g20261205001000')), { already: false });
 });
 
 test('增量基准取清单里小于候选、且已接受的最大号，越过死号；新旧混排按数值', async () => {
@@ -199,7 +215,7 @@ test('正式发布入口只接收提交，构建一次，并用已占号的 tag 
   };
   const dir = path.join(w.d, 'generated');
   const args = ['prepare', '--commit', source.commit, '--dir', dir, '--out', w.out, '--image', w.image, '--index', w.index];
-  const deps = { ...w.deps, generationTags: tags, buildUniversal, release: {
+  const deps = { ...w.deps, versionTags: tags, buildUniversal, release: {
     admit: async () => {}, requirements: async () => [], read: async () => ({ runId: '1', recorded: true, snapshot: { base: true, applied: [], interfaces: {} } }),
   } };
   const entry = { prepareCommit: options => publish.prepareCommit({ ...options, ghCommand, deps }) };
@@ -235,7 +251,7 @@ test('安装入口只从同版本的已验 tar 和接受文件推导包身份', 
   assert.deepEqual(readArchive(tar, digest, acceptance).installedPackage, { ...installedPackage, archiveSha256: digest });
 });
 
-async function installed(t, { legacy = false, local = 1, changedWindows = false, oldLinux = false } = {}) {
+async function installed(t, { legacy = false, local = 1, changedWindows = false, oldLinux = false, marker = 'old' } = {}) {
   const root = await tempRoot(t);
   const policy = { residentManifestSha256: hash('d'), ciSourceManifestSha256: installedPackage.ciSourceManifestSha256 };
   const packageManifestSha256 = hash('e'), policySha256 = hash('f'), installReceiptSha256 = hash('1');
@@ -254,7 +270,13 @@ async function installed(t, { legacy = false, local = 1, changedWindows = false,
   await write('upgrade/current.json', current);
   await write(`upgrade/mailbox/responses/${VERSION_FACTS_FILE}`, facts);
   if (!legacy) {
-    await write('config/installed-package.json', { installedPackage, packageManifestSha256, installReceiptSha256 });
+    // marker：old = 旧名 installed-package.json（键 installedPackage）；new = 新名 installed-version.json（键 installedVersion）；
+    // both-bad = 新名在场但内容不合（旧名完好）：只看新名，不退到旧名上。
+    if (marker === 'new') await write('config/installed-version.json', { installedVersion: installedPackage, packageManifestSha256, installReceiptSha256 });
+    else if (marker === 'both-bad') {
+      await write('config/installed-version.json', { installedVersion: { ...installedPackage, commit: 'f'.repeat(40) }, packageManifestSha256, installReceiptSha256 });
+      await write('config/installed-package.json', { installedPackage, packageManifestSha256, installReceiptSha256 });
+    } else await write('config/installed-package.json', { installedPackage, packageManifestSha256, installReceiptSha256 });
   }
   if (changedWindows || oldLinux) {
     await fs.mkdir(path.join(root, 'state'), { recursive: true });
@@ -273,17 +295,39 @@ test('旧包重装后的本机计数为 1，状态、自检及文本显示同一
   status.setVersions(view);
   const file = path.join(root, 'state', 'status.json');
   await new StatusFile(file).write(status.snapshot());
-  assert.equal((await readStatus(root)).versions.installedPackage.packageGeneration, 23);
+  assert.equal((await readStatus(root)).versions.installedPackage.version, 'g000023');
   assert.equal(Object.hasOwn(JSON.parse(await fs.readFile(file, 'utf8')).versions, 'generation'), false);
   assert.deepEqual((await label()).trimEnd().split(/\r?\n/), [
     'g000023', `Tag: ${installedPackage.releaseTag}`, `Commit: ${installedPackage.commit}`, `Source: ${installedPackage.ciSourceManifestSha256}`,
   ]);
 });
 
+// task b886f783 PR-B（方案 §4.2）：已装标记写入端改名 config\installed-version.json（键 installedVersion）；读的一方过渡期两名都读，
+// 新名在场只看新名。
+test('已装标记：新名 installed-version.json 读得出；旧名 installed-package.json 照读；新名在场只看新名', async t => {
+  const fresh = await installed(t, { marker: 'new' });
+  assert.equal(fresh.view.installedPackage.status, 'verified');
+  assert.equal(fresh.view.installedPackage.version, installedPackage.version);
+  const old = await installed(t, { marker: 'old' });
+  assert.equal(old.view.installedPackage.status, 'verified');
+  assert.equal(old.view.installedPackage.version, installedPackage.version);
+  const bad = await installed(t, { marker: 'both-bad' });
+  assert.equal(bad.view.installedPackage.status, 'failed', '新名内容不合不退到旧名');
+});
+
+test('已装标记写入端：install-resident.ps1 写 config\\installed-version.json（键 installedVersion），不再写旧名', async () => {
+  const text = await fs.readFile(new URL('../../windows/install-resident.ps1', import.meta.url), 'utf8');
+  const writes = text.split(/\r?\n/).filter(line => /Write-New .*config\\installed-(version|package)\.json/.test(line));
+  assert.equal(writes.length, 1, writes.join('\n'));
+  assert.match(writes[0], /config\\installed-version\.json/);
+  assert.match(text, /\$versionEvidence = \[ordered\]@\{ installedVersion = \$identity;/);
+  assert.doesNotMatch(text, /installedPackage = \$identity; packageManifestSha256/);
+});
+
 for (const [caseName, options] of [['当前 Windows 安装已换包', { changedWindows: true }], ['Linux 仍运行旧 Source', { oldLinux: true }]]) {
   test(`${caseName}时收回版本展示`, async t => {
     const { view, label } = await installed(t, options);
-    assert.equal(view.installedPackage.packageGeneration, null);
+    assert.equal(view.installedPackage.version, null);
     assert.equal(view.selfcheck.installedPackage.status, 'failed');
     assert.equal((await label()).trim(), '版本核验失败');
   });
@@ -292,13 +336,12 @@ for (const [caseName, options] of [['当前 Windows 安装已换包', { changedW
 test('旧包的本机计数 23 只显示为本机计数', async t => {
   const { view, label } = await installed(t, { legacy: true, local: 23 });
   assert.equal(view.localInstallGeneration, 23);
-  assert.equal(view.installedPackage.packageGeneration, null);
+  assert.equal(view.installedPackage.version, null);
   assert.equal(view.installedPackage.display, '未标注');
   assert.equal((await label()).trim(), '未标注');
 });
 
-const stamped = version => ({ ...installedPackage, version, releaseTag: `fleet-node-${version}`,
-  packageGeneration: BigInt(version.slice(1)) < 10n ** 15n ? Number(version.slice(1)) : version.slice(1) });
+const stamped = version => ({ ...installedPackage, version, releaseTag: `fleet-node-${version}` });
 for (const pkg of [installedPackage, stamped('g20261205000900'), stamped('g1000000101000000'), stamped(`g1${'0'.repeat(90)}0101000000`)]) {
 test('Windows 安装回执与启动器回读使用同一已校验的包身份 ' + pkg.version, { skip: process.platform !== 'win32' }, async t => {
   const root = await tempRoot(t);
@@ -348,7 +391,7 @@ for (const version of ['g000023', 'g000024']) {
     const { root, current, facts, policy, write, label } = await installed(t, { legacy: true, local: 2 });
     const op = '92431111-1111-4111-8111-111111111111';
     const decision = '12341111-1111-4111-8111-111111111111', receipt = '12342222-2222-4222-8222-222222222222';
-    const identity = { ...installedPackage, version, packageGeneration: Number(version.slice(1)), releaseTag: 'fleet-node-' + version };
+    const identity = { ...installedPackage, version, releaseTag: 'fleet-node-' + version };
     policy.repo = 'tdoljyj/cross-memory-system';
     policy.ownerAcceptance = { decisionRef: decision, installReceiptRef: receipt };
     const req = { contract: REQUEST_CONTRACT, version, commit: source.commit, repository: policy.repo,
@@ -391,10 +434,10 @@ for (const version of ['g000023', 'g000024']) {
     const view = await refresh(), board = new StatusBoard();
     board.setVersions(view);
     await new StatusFile(path.join(root, 'state', 'status.json')).write(board.snapshot());
-    assert.equal((await readStatus(root)).versions.installedPackage.packageGeneration, identity.packageGeneration);
+    assert.equal((await readStatus(root)).versions.installedPackage.version, identity.version);
     assert.equal((await label()).split('\r\n')[0], identity.version);
     await write('config/installed-package.json', { installedPackage, packageManifestSha256: hash('0'), installReceiptSha256: hash('1') });
-    assert.equal((await refresh()).installedPackage.packageGeneration, identity.packageGeneration);
+    assert.equal((await refresh()).installedPackage.version, identity.version);
     const realOpen = fs.open.bind(fs);
     let reads = 0;
     const open = t.mock.method(fs, 'open', async (file, ...args) => {
@@ -403,19 +446,19 @@ for (const version of ['g000023', 'g000024']) {
       }
       return realOpen(file, ...args);
     });
-    try { assert.equal((await refresh()).installedPackage.packageGeneration, null); }
+    try { assert.equal((await refresh()).installedPackage.version, null); }
     finally { open.mock.restore(); await write('upgrade/current.json', current); }
     assert.equal(reads, 2);
-    assert.equal((await refresh(now + 20 * 60_000)).installedPackage.packageGeneration, null);
+    assert.equal((await refresh(now + 20 * 60_000)).installedPackage.version, null);
     await write('upgrade/status.json', { ...status, op: { opId: op, state: 'WAITING_GRANT' } });
-    assert.equal((await refresh()).installedPackage.packageGeneration, null);
+    assert.equal((await refresh()).installedPackage.version, null);
     await write('upgrade/status.json', status);
     for (const outcome of ['WAITING_GRANT', 'ROLLED_BACK_PAUSED']) {
       await write(dir + '/900-terminal.json', { ...terminal, outcome });
-      assert.equal((await refresh()).installedPackage.packageGeneration, null);
+      assert.equal((await refresh()).installedPackage.version, null);
     }
     await write(dir + '/900-terminal.json', terminal);
     await write(dir + '/010-accept.plan.json', { ...plan, packageManifestSha256: hash('0') });
-    assert.equal((await refresh()).installedPackage.packageGeneration, null);
+    assert.equal((await refresh()).installedPackage.version, null);
   });
 }

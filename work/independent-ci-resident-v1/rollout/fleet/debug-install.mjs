@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { check, HEX40, sha256 } from '../../src/canonical.mjs';
-import { PACKAGE_VERSION, PACKAGE_VERSION_BODY } from '../../src/selfcheck.mjs';
+import { LEGACY_VERSION_BODY, VERSION, VERSION_BODY } from '../../src/selfcheck.mjs';
 import { localImagesOf, sumsText } from './delivery-assets.mjs';
 import { DEBUG_INPUT_CONTRACT, readArchive, sourceHashOf, validateAcceptance } from './install.mjs';
 import { readBuild, stageNodeEntry } from './publish.mjs';
@@ -14,7 +14,7 @@ import { readTar } from './tar.mjs';
 import { BUNDLE_NAME, buildUniversal, MANIFEST_NAME, tagOf } from './universal.mjs';
 
 async function acceptedMaterial(base) {
-  const names = (await fs.readdir(base)).filter(n => new RegExp(`^fleet-node-${PACKAGE_VERSION_BODY}\\.acceptance\\.json$`).test(n));
+  const names = (await fs.readdir(base)).filter(n => new RegExp(`^fleet-node-(?:${VERSION_BODY}|${LEGACY_VERSION_BODY})\\.acceptance\\.json$`).test(n));
   check(names.length === 1, 'FLEET_DEBUG_BASE_ACCEPTANCE_REQUIRED');
   const acceptanceBytes = await fs.readFile(path.join(base, names[0]));
   const acceptance = validateAcceptance(JSON.parse(acceptanceBytes));
@@ -125,7 +125,7 @@ async function checkedPayload(file) {
 
 export async function comparePayload(debugTar, formalTar, result = null) {
   const [debug, formal] = await Promise.all([checkedPayload(debugTar), checkedPayload(formalTar)]);
-  check(debug.universal.version === 'debug-' + debug.universal.commit.slice(0, 12) && PACKAGE_VERSION.test(formal.universal.version),
+  check(debug.universal.version === 'debug-' + debug.universal.commit.slice(0, 12) && VERSION.test(formal.universal.version),
     'FLEET_DEBUG_COMPARE_SUBJECT_REFUSED');
   if (result) {
     check(result.status === 'FLEET_DEBUG_INSTALLED' && result.commit === debug.universal.commit &&

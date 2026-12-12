@@ -81,7 +81,7 @@ async function productionHeartbeat(t, options = {}) {
       assert.ok(serverAccepts(report), JSON.stringify(report));
       const confirmation = { ...request, sequence: confirmations.length + 1 };
       confirmations.push(confirmation);
-      if (evidence?.installGeneration === installationGeneration && evidence.packageGeneration === 27 &&
+      if (evidence?.installGeneration === installationGeneration && evidence.packageVersion === 'g000027' &&
           evidence.nodeId === RECEIPT && evidence.bindingGeneration === 6 &&
           evidence.windowsSourceSha256 === payload.ci_source_manifest_sha256 && evidence.linuxSourceSha256 === SRC &&
           evidence.linuxReady && evidence.acl && evidence.connectionCarry && evidence.linuxConsistent &&
@@ -276,8 +276,8 @@ test('迟到的无效凭据立即停止缓存复用，停止时取消在途传�
 
 test('迟到、跨安装代次和过期的交付证据不会确认到位，完整证据恢复后才确认', async t => {
   let release, recovered = false;
-  const evidence = (generation, at) => ({ schemaVersion: 1, nodeId: RECEIPT, bindingGeneration: 6,
-    installGeneration: generation, packageGeneration: 27, brokerObservedAt: at, linuxObservedAt: at,
+  const evidence = (generation, at) => ({ schemaVersion: 2, nodeId: RECEIPT, bindingGeneration: 6,
+    installGeneration: generation, packageVersion: 'g000027', brokerObservedAt: at, linuxObservedAt: at,
     installReceiptSha256: SRC, windowsSourceSha256: SRC, linuxSourceSha256: SRC,
     brokerEvidenceSha256: SRC, linuxFactsSha256: SRC, linuxReady: true, linuxConsistent: true, acl: true, connectionCarry: true,
     operations: true, processClearance: true,
@@ -351,15 +351,33 @@ test('诊断保存和换手通知待决时仍发送 HALTED、停机，并立即�
   assert.equal(f.confirmations.at(-1).tokenHash, createHash('sha256').update(ROTATED_TOKEN).digest('hex'));
 });
 
+// task b886f783 PR-B（双读，过渡期）：旧版证据（schemaVersion 1，带数字副本 packageGeneration）仍读得出，原样按 v1 转发，
+// 不替它拼版本串；v2 与 v1 的字段不混，数字副本坏了就不收。
+test('心跳双读旧版证据：schemaVersion 1 照转发 v1 形状，不混入 packageVersion', () => {
+  const at = new Date(NOW - MIN).toISOString();
+  const old = { schemaVersion: 1, nodeId: RECEIPT, bindingGeneration: 6, packageGeneration: 25, installGeneration: 1,
+    installReceiptSha256: SRC, windowsSourceSha256: SRC, linuxSourceSha256: SRC, brokerEvidenceSha256: SRC, linuxFactsSha256: SRC,
+    brokerObservedAt: at, linuxObservedAt: at, linuxReady: true, acl: true, connectionCarry: true };
+  const input = { nodeName: 'node-b', scope: 'global', status: status(), serviceRunning: true, now: NOW };
+  const sent = heartbeatPayload({ ...input, delivery: old }).fleet_delivery;
+  assert.equal(sent.schemaVersion, 1);
+  assert.equal(sent.packageGeneration, 25);
+  assert.equal(Object.hasOwn(sent, 'packageVersion'), false);
+  assert.equal(heartbeatPayload({ ...input, delivery: { ...old, packageGeneration: 'g25' } }).fleet_delivery, undefined);
+  assert.equal(heartbeatPayload({ ...input, delivery: { ...old, packageGeneration: 0 } }).fleet_delivery, undefined);
+});
+
 test('心跳只转发本代和双端 Source 证据的许可字段', () => {
   const at = new Date(NOW - MIN).toISOString();
-  const delivery = { schemaVersion: 1, nodeId: RECEIPT, bindingGeneration: 6, packageGeneration: 25, installGeneration: 1,
+  const delivery = { schemaVersion: 2, nodeId: RECEIPT, bindingGeneration: 6, packageVersion: 'g000025', installGeneration: 1,
     installReceiptSha256: SRC, windowsSourceSha256: SRC, linuxSourceSha256: SRC, brokerEvidenceSha256: SRC, linuxFactsSha256: SRC,
     brokerObservedAt: at, linuxObservedAt: at, linuxReady: true, acl: true, connectionCarry: true,
     privateRecord: 'must stay local', token: TOKEN };
   const input = { nodeName: 'node-b', scope: 'global', status: status(), serviceRunning: true, now: NOW };
   const payload = heartbeatPayload({ ...input, delivery });
-  assert.equal(payload.fleet_delivery.packageGeneration, 25);
+  assert.equal(payload.fleet_delivery.schemaVersion, 2);
+  assert.equal(payload.fleet_delivery.packageVersion, 'g000025');
+  assert.equal(Object.hasOwn(payload.fleet_delivery, 'packageGeneration'), false);
   assert.equal(payload.fleet_delivery.bindingGeneration, 6);
   assert.equal(payload.fleet_delivery.installGeneration, 1);
   assert.equal(payload.fleet_delivery.processClearance, null);
@@ -442,7 +460,7 @@ test('协议 2 心跳忽略旧双活互锁，仍上报交付证据和 Owner 暂�
   const legacyHold = { holder: 'dual-active', until };
   const ownerHold = { holder: 'owner', until: until - MIN };
   const at = new Date(NOW - MIN).toISOString();
-  const delivery = { schemaVersion: 1, nodeId: RECEIPT, bindingGeneration: 6, packageGeneration: 25, installGeneration: 1,
+  const delivery = { schemaVersion: 2, nodeId: RECEIPT, bindingGeneration: 6, packageVersion: 'g000025', installGeneration: 1,
     installReceiptSha256: SRC, windowsSourceSha256: SRC, linuxSourceSha256: SRC, brokerEvidenceSha256: SRC, linuxFactsSha256: SRC,
     brokerObservedAt: at, linuxObservedAt: at, linuxReady: true, acl: true, connectionCarry: true };
   const st = status({ intakePause: { until, holders: [legacyHold] } });
@@ -451,7 +469,7 @@ test('协议 2 心跳忽略旧双活互锁，仍上报交付证据和 Owner 暂�
   const v2 = beat({ status: st, protocolVersion: 2, readDeliveryEvidence: async () => delivery });
   const first = (await v2.hb.step()).payload;
   assert.equal(first.state, 'NORMAL');
-  assert.equal(first.fleet_delivery.packageGeneration, 25);
+  assert.equal(first.fleet_delivery.packageVersion, 'g000025');
   v2.setStatus(status({ intakePause: { until, holders: [legacyHold, ownerHold] } }));
   const paused = (await v2.hb.step()).payload;
   assert.equal(paused.state, 'INTAKE_PAUSED');

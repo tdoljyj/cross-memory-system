@@ -53,7 +53,7 @@ export async function releaseAssets(t, now, version = 'g000025', sourceFixture =
     if (args[0] === 'release' && args[1] === 'upload' && path.basename(args[3]) === acceptanceName) timeline.push('upload:acceptance');
     return runFakeGh(args, { FAKE_GH_STATE: state }, { fs: fsSync, path, createHash });
   };
-  const generationTags = {
+  const versionTags = {
     list: async () => ['fleet-node-2026.11.26-5444c2ac', 'fleet-node-g000023', 'fleet-node-g000024',
       ...(version === 'g000026' ? ['fleet-node-g000025'] : []),
       ...git(source, 'tag', '--list').toString().trim().split('\n').filter(Boolean)],
@@ -66,7 +66,7 @@ export async function releaseAssets(t, now, version = 'g000025', sourceFixture =
   const kit = await firstInstallKitOf({ root: template.root, now });
   assert.equal(kit.record.scope, scope);
   const prepared = await prepare({ version, dir: path.dirname(build.tar), out, images, index, root: template.root, ghCommand, now,
-    deps: { generationTags, kitOf: options => firstInstallKitOf({ ...options, now }), fleetMaterial: installedFleetMaterial } });
+    deps: { versionTags, kitOf: options => firstInstallKitOf({ ...options, now }), fleetMaterial: installedFleetMaterial } });
   assert.equal(prepared.status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
   const assets = () => JSON.parse(fsSync.readFileSync(state, 'utf8')).assets;
   const asset = name => {
@@ -102,6 +102,6 @@ export async function releaseAssets(t, now, version = 'g000025', sourceFixture =
       } });
     } finally { process.chdir(cwd); }
   };
-  return { version, tag, acceptanceName, sourceRepo, build, prepared, out, assets, asset, input, timeline, generationTags, ghCommand, index, template, fleet,
+  return { version, tag, acceptanceName, sourceRepo, build, prepared, out, assets, asset, input, timeline, versionTags, ghCommand, index, template, fleet,
     takeOpen: () => { const queued = openQueued; openQueued = false; return queued; } };
 }

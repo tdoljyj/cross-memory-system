@@ -1355,10 +1355,8 @@ function Read-InstalledPackageIdentity([string]$encoded, $pkg) {
   try {
     $p = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($encoded)) | ConvertFrom-Json
     $keys = @($p.PSObject.Properties.Name | Sort-Object) -join ','
-    if ($keys -cne 'archiveSha256,ciSourceManifestSha256,commit,packageGeneration,releaseTag,version' -or
-        $p.version -isnot [string] -or $p.version -cnotmatch '^g(?:(?!000000)[0-9]{6}|[1-9][0-9]*(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9])\z' -or
-        -not (($p.packageGeneration -is [int] -or $p.packageGeneration -is [long]) -or ($p.packageGeneration -is [string] -and $p.packageGeneration -cmatch '^[1-9][0-9]{15,}\z')) -or
-        ($p.packageGeneration -isnot [string] -and $p.packageGeneration -lt 23) -or ([string]$p.packageGeneration) -cne $p.version.Substring(1).TrimStart('0') -or
+    if ($keys -cne 'archiveSha256,ciSourceManifestSha256,commit,releaseTag,version' -or
+        $p.version -isnot [string] -or $p.version -cnotmatch '^(?:v(?:(?!000000)[0-9]{6}|[1-9][0-9]*(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9])|g(?:(?!000000)[0-9]{6}|[1-9][0-9]*(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9]))\z' -or
         $p.releaseTag -cne ('fleet-node-' + $p.version) -or $p.archiveSha256 -cnotmatch '^[0-9a-f]{64}\z' -or
         $p.commit -cnotmatch '^[0-9a-f]{40}\z' -or $p.commit -cne $pkg.linux.sourceV2.commit -or
         $p.ciSourceManifestSha256 -cne $pkg.ciSourceManifestSha256) { throw 'identity' }
@@ -1819,8 +1817,10 @@ function Write-ResidentInstallReceipt([string]$root, $receipt, $identity, [strin
   $digest = Sha256File $file
   if ($null -ne $identity) {
     # The service can read config but cannot write it or read the administrator-only receipt.
-    $packageEvidence = [ordered]@{ installedPackage = $identity; packageManifestSha256 = $packageManifestSha; installReceiptSha256 = $digest }
-    Write-New (Join-Path $root 'config\installed-package.json') ($encoding.GetBytes(($packageEvidence | ConvertTo-Json -Compress)))
+    # task b886f783 PR-B (plan 4.2): the installed marker is config\installed-version.json with key installedVersion; the old name installed-package.json is no longer written.
+    # Readers accept both names during the transition (old installs keep the old file until reinstalled).
+    $versionEvidence = [ordered]@{ installedVersion = $identity; packageManifestSha256 = $packageManifestSha; installReceiptSha256 = $digest }
+    Write-New (Join-Path $root 'config\installed-version.json') ($encoding.GetBytes(($versionEvidence | ConvertTo-Json -Compress)))
   }
   $digest
 }

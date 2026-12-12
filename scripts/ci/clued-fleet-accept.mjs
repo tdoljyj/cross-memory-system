@@ -49,7 +49,7 @@ import { deliveryBound, deliverySubject, fleetDeliveryPreflight, fleetRingwalk, 
 import { verifyDeliveryTree } from '../../work/independent-ci-resident-v1/rollout/fleet/delivery-reader.mjs';
 import { deliveryWorkflowPacket, STAGED_PAYLOAD_MAX_LENGTH, STAGED_REQUEST_MAX_BYTES } from '../../work/independent-ci-resident-v1/rollout/fleet/delivery-workflow.mjs';
 import { sourceHashOf, validateAcceptance } from '../../work/independent-ci-resident-v1/rollout/fleet/install.mjs';
-import { compareGeneration, PACKAGE_VERSION_BODY, packageGenerationOf, packageTitleOf } from '../../work/independent-ci-resident-v1/src/selfcheck.mjs';
+import { compareVersion, LEGACY_VERSION_BODY, VERSION_BODY, versionOrderOf, versionTitleOf } from '../../work/independent-ci-resident-v1/src/selfcheck.mjs';
 import { checkDeliveryAssets, checkDeliveryKit, deliveryAssetManifestName, DRILL_RESERVED, namesDrillReserved, readRequest } from '../../work/independent-ci-resident-v1/rollout/fleet/publish.mjs';
 
 export { checkDeliveryKit };
@@ -182,13 +182,13 @@ export async function buildInput(env, { fetchImpl = fetch, isAncestor = gitIsAnc
   if (!isAncestor(commit)) refuse("FLEET_ACCEPT_COMMIT_NOT_ON_MAIN", commit);
   const input = doorInput(env, resource, commit);
   if (gated(run.version)) input.delivery = await deliveryInput(env, JSON.parse(requestBytes), run, sumsBytes, fetchImpl, isPinned, readKit);
-  else if (env.FLEET_OPERATION || env.FLEET_DELIVERY_KEY || env.FLEET_ACCEPTANCE_SHA256) refuse('FLEET_DELIVERY_GENERATION_REFUSED');
+  else if (env.FLEET_OPERATION || env.FLEET_DELIVERY_KEY || env.FLEET_ACCEPTANCE_SHA256) refuse('FLEET_DELIVERY_VERSION_REFUSED');
   return input;
 }
 
 const ID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 // Package names (selfcheck.mjs): g + six digits, or g + Beijing time to the second; compared as BigInt, never as text.
-const gated = version => (packageGenerationOf(version) ?? 0n) >= 25n;
+const gated = version => (versionOrderOf(version) ?? 0n) >= 25n;
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 
 function stagedInput(env, run, isAncestor) {
@@ -209,19 +209,21 @@ function stagedInput(env, run, isAncestor) {
   return { delivery: { operation: 'preflight', candidate: deliverySubject(request, run.requestSha256), transportKey } };
 }
 
-function pinnedGeneration({ version, commit, archive_sha256 }) {
+// 新 tag 注释写新合同；旧 tag 的旧合同只读兼容（旧 tag 不可变，方案 §4.2）。
+const CLAIM_CONTRACTS = ['clued.independent-ci.fleet-node-version-claim/1', 'clued.independent-ci.fleet-package-generation/1'];
+function pinnedVersion({ version, commit, archive_sha256 }) {
   try {
     const tag = tagOf(version);
     const raw = execFileSync('git', ['cat-file', 'tag', `refs/tags/${tag}`], { encoding: 'utf8', timeout: 10_000, maxBuffer: 64 * 1024 });
     const [header, ...messages] = raw.split('\n\n');
     const claim = JSON.parse(messages.join('\n\n'));
     return header.startsWith(`object ${commit}\ntype commit\ntag ${tag}\n`) &&
-      claim.contract === 'clued.independent-ci.fleet-package-generation/1' && claim.version === version &&
+      CLAIM_CONTRACTS.includes(claim.contract) && claim.version === version &&
       claim.release_tag === tag && claim.commit === commit && claim.archive_sha256 === archive_sha256;
   } catch { return false; }
 }
 
-function generationVersions() {
+function versionNames() {
   return execFileSync('git', ['for-each-ref', '--format=%(refname:strip=2)', 'refs/tags/fleet-node-g*'], {
     encoding: 'utf8', timeout: 10_000, maxBuffer: Infinity,
   }).trim().split('\n').map(tag => tag.trim().slice('fleet-node-'.length));
@@ -229,10 +231,10 @@ function generationVersions() {
 
 // Tags supply immutable commits and the published acceptance status selects
 // the sealed predecessor. The seal transaction rechecks the latest row.
-async function readPreviousInterfacePackage(candidate, { fetchImpl = fetch, isPinned = pinnedGeneration,
-  listVersions = generationVersions, readStatus = statusReader() } = {}) {
-  const versions = listVersions().filter(version => gated(version) && (candidate.version === undefined || compareGeneration(version, candidate.version) < 0))
-    .sort(compareGeneration).reverse();
+async function readPreviousInterfacePackage(candidate, { fetchImpl = fetch, isPinned = pinnedVersion,
+  listVersions = versionNames, readStatus = statusReader() } = {}) {
+  const versions = listVersions().filter(version => gated(version) && (candidate.version === undefined || compareVersion(version, candidate.version) < 0))
+    .sort(compareVersion).reverse();
   for (const version of versions) {
     let priorBytes;
     try { priorBytes = await download(assetUrl(candidate.repository, version, requestAssetName(version)), fetchImpl); }
@@ -311,7 +313,7 @@ async function verifyDeliverySource(archive, request, candidate) {
   }
 }
 
-async function deliveryInput(env, request, run, sumsBytes, fetchImpl, isPinned = pinnedGeneration, readKit) {
+async function deliveryInput(env, request, run, sumsBytes, fetchImpl, isPinned = pinnedVersion, readKit) {
   const operation = env.FLEET_OPERATION || 'open';
   const transportKey = env.FLEET_DELIVERY_KEY || null;
   const expected = env.FLEET_ACCEPTANCE_SHA256 || null;
@@ -319,7 +321,7 @@ async function deliveryInput(env, request, run, sumsBytes, fetchImpl, isPinned =
       (operation === 'open' ? transportKey !== null : !/^[A-Za-z0-9_-]{59}$/.test(transportKey ?? '')) ||
       (operation === 'confirm' ? !HEX64.test(expected ?? '') : expected !== null)) refuse('FLEET_DELIVERY_INPUT_REFUSED');
   readRequest(request);
-  if (!isPinned(request)) refuse('FLEET_DELIVERY_GENERATION_NOT_PINNED');
+  if (!isPinned(request)) refuse('FLEET_DELIVERY_VERSION_NOT_PINNED');
   const candidate = deliverySubject(request, run.requestSha256);
   if (operation === 'project') return { operation, candidate, transportKey };
 
@@ -340,7 +342,7 @@ async function deliveryInput(env, request, run, sumsBytes, fetchImpl, isPinned =
     refuse('FLEET_DELIVERY_RELEASE_ASSET_CHANGED', tarName);
   }
   const kit = await download(asset(tag + '.first-install-kit.json'), fetchImpl);
-  if ((packageGenerationOf(run.version) ?? 0n) >= 27n) {
+  if ((versionOrderOf(run.version) ?? 0n) >= 27n) {
     const manifest = await download(asset(deliveryAssetManifestName(run.version)), fetchImpl);
     await checkDeliveryAssets({ request, manifest, kit, assetSha256: name => {
       if (name === tarName) return archiveSha256;
@@ -411,7 +413,7 @@ export async function qualifyDelivery(input, database, clock = Date.now, { inter
   const confirm = { candidate, acceptanceSha256, grantId, receiptId, acceptedAt, snapshotToken, ...interfaceEvidence };
   if (last.previousSeal) {
     const { version, requestSha256 } = last.previousSeal;
-    if (!gated(version) || compareGeneration(version, candidate.version) >= 0 || !HEX64.test(requestSha256 ?? '')) {
+    if (!gated(version) || compareVersion(version, candidate.version) >= 0 || !HEX64.test(requestSha256 ?? '')) {
       refuse('FLEET_DELIVERY_PREVIOUS_SEAL_INVALID');
     }
     const bytes = await download(assetUrl(candidate.repository, version, requestAssetName(version)), fetchImpl);
@@ -553,10 +555,10 @@ export function explain({ answerText, errorText, env, notice = null }) {
 
 export function renderSummary(result) {
   const candidate = result.resources.length === 1
-    ? new RegExp(`^fleet-node:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(${PACKAGE_VERSION_BODY})/([0-9a-f]{64})/([0-9a-f]{64})$`).exec(result.resources[0])
+    ? new RegExp(`^fleet-node:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/((?:${VERSION_BODY}|${LEGACY_VERSION_BODY}))/([0-9a-f]{64})/([0-9a-f]{64})$`).exec(result.resources[0])
     : null;
-  const named = candidate && candidate[3] === result.request_sha256 && packageGenerationOf(candidate[1]) >= 23n ? candidate[1] : null;
-  const lines = [named ? `## 确认通用节点包 ${packageTitleOf(named)}` : "## 接受通用节点包：fleet.accept", ""];
+  const named = candidate && candidate[3] === result.request_sha256 && (versionOrderOf(candidate[1]) ?? 0n) >= 23n ? candidate[1] : null;
+  const lines = [named ? `## 确认通用节点包 ${versionTitleOf(named)}` : "## 接受通用节点包：fleet.accept", ""];
   if (named) lines.push(`- 安装包 SHA-256：\`${candidate[2]}\``, `- 接受请求 SHA-256：\`${candidate[3]}\``);
   lines.push(`- 资源：${result.resources.map((r) => `\`${r}\``).join("，") || "n/a"}`);
   lines.push("- 调用方：发布环境的数据库登录身份（clued_private.fleet_accept_door_v1）；本运行只开请求，不批准、不改生产。");
