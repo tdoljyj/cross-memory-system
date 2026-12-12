@@ -22,7 +22,7 @@ import { readStatus } from './status.mjs';
 import { acquireInstanceLock, processAlive } from './instance-lock.mjs';
 import { readWin32Process } from './resident-lock.mjs';
 import { PANEL_REPO, PanelDispatchState, PanelDispatcher, validatePanelDispatchConfig } from './panel-dispatch.mjs';
-import { CompanionHeartbeat, HEARTBEAT_RETRY_MS, ghHandoverPort, readHeartbeatToken, scQueryArgv, serviceRunningFrom, supabaseCiCommandRequest, supabaseHeartbeatTransport } from './companion-heartbeat.mjs';
+import { CompanionHeartbeat, HEARTBEAT_RETRY_MS, ghHandoverPort, readHeartbeatToken, scQueryArgv, serviceRunningFrom, supabaseHeartbeatTransport } from './companion-heartbeat.mjs';
 // PR-C (task 53326f79): the queue report (queue-report.mjs#QueueReporter, the node's queue view for the merge queue page) is gone
 // with the server-side queue view (migration 20261212040000); the import went with it.
 import { readFleetDeliveryEvidence } from './fleet-delivery-evidence.mjs';
@@ -44,9 +44,6 @@ export const UPGRADE_LANE_EVERY_MS = 5_000;
 // The node heartbeat's lane interval (companion-heartbeat.mjs; main merged the production beat onto heartbeat.start(), which
 // sends every minute, ADR 0026): the one-shot step lane the tests drive looks this often whether what it reports changed.
 export const HEARTBEAT_LANE_EVERY_MS = HEARTBEAT_RETRY_MS;
-// The queue report's own lane (queue-report.mjs: the merge queue page's node queue view) looks this often; it sends at once when
-// what it reports changed and a keepalive every ten minutes.
-// PR-C (task 53326f79): QUEUE_REPORT_LANE_EVERY_MS went with the queue report lane.
 // The companion's instance lock is refreshed this often (instance-lock.mjs: a holder older than ten minutes is not fresh).
 export const COMPANION_LOCK_TOUCH_MS = 60_000;
 // The compute panel's five-minute trigger (DESIGN §43, panel-dispatch.mjs) looks this often whether it is due; it dispatches at most every

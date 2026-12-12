@@ -8,6 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { removeTestDirectory, startCluster, stopCluster } from './cluster-cleanup.mjs';
+import { newCluster } from './pg-cluster-fixture.mjs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const uuid = () => crypto.randomUUID();
 const digest = (value) => crypto.createHash('sha256').update(value).digest('hex');
@@ -25,8 +27,6 @@ const connect = async () => {
 };
 
 before(async () => {
-  // 夹具动态导入的原因见 pr-c-queue-view-off-db.test.mjs 的同一处说明。
-  const { newCluster } = await import('./pg-cluster-fixture.mjs');
   directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-merge-train-failover-'));
   server = newCluster({ databaseDir: directory, user: 'postgres', password: digest(uuid()), persistent: false,
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });
@@ -69,7 +69,6 @@ test('the three takeover RPCs are dropped and the handover RPC stays', async () 
 });
 
 test('the takeover page and its entry are gone from the app', async () => {
-  const { existsSync, readFileSync } = await import('node:fs');
   assert.equal(existsSync(new URL('../app/bindings/failover/page.tsx', import.meta.url)), false);
   const source = readFileSync(new URL('../app/bindings/page.tsx', import.meta.url), 'utf8');
   assert.ok(!/failover/i.test(source), 'no failover entry may remain on /bindings');

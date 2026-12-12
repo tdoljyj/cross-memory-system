@@ -107,7 +107,7 @@ test('换绑或续连接后 qualification_status 为 unverified 的 active 节�
 });
 
 // 任务 02bdc70a（PLAN-merge-queue-generation-20261204 §2.2）：节点代号只取通用包代号，即派活、接班用的同一判定
-// clued_private.fleet_node_package_v1 的 version。本机升级计数（ci_node_queue_view_v1.view.node.generation，重装归 1）
+// clued_private.fleet_node_package_v1 的 version。本机升级计数（节点队列视图曾上报的 node.generation，重装归 1；PR-C 起视图表已删）
 // 不是代号；交付证据按 node_id 覆盖写，上一次登记留下的那行不属于当前登记，也不算。
 test('节点代号取通用包代号：不用本机计数、不用旧登记的交付证据', async t => {
   const d = await setup(t);
@@ -133,10 +133,6 @@ test('节点代号取通用包代号：不用本机计数、不用旧登记的�
     [d.user, d.repository, d.digest('archive 36'), d.digest('request 36'), grant, d.uuid(), d.db.binding, d.digest('acceptance 36'),
       s36, d.sha('commit 36')]);
   } finally { await d.admin.query('set session_replication_role=origin'); }
-  // 节点自己上报的本机升级计数：重装后是 1。
-  await d.admin.query(`insert into clued_private.ci_node_queue_view_v1(node_id,user_id,reported_at,changed_at,view_digest,view)
-    select node_id,user_id,now(),now(),$2,$3 from clued_private.ci_nodes_v1 where node_id=$1`,
-  [desk.id, d.digest('queue view'), { node: { generation: 1 } }]);
   // 上一次登记（registration_version 比当前小）留下的交付证据，自报第 35 代。
   await d.admin.query(`insert into clued_private.fleet_node_delivery_evidence_v1(node_id,user_id,registration_version,binding_generation,
       heartbeat_sequence,observed_at,evidence_sha256,evidence)

@@ -9,10 +9,8 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { removeTestDirectory, startCluster, stopCluster } from './cluster-cleanup.mjs';
+import { newCluster } from './pg-cluster-fixture.mjs';
 
-// 夹具在 before() 里动态导入：select-tests 的分类只追静态导入，静态导入会把这个文件划进 db 类、
-// 而 db 类只由 scripts/ci 里的名单跑（本任务不动 scripts/ci），点名运行就进不来。
-let newCluster;
 
 const uuid = () => crypto.randomUUID();
 const digest = (value) => crypto.createHash('sha256').update(value).digest('hex');
@@ -30,7 +28,6 @@ const connect = async () => {
 };
 
 before(async () => {
-  ({ newCluster } = await import('./pg-cluster-fixture.mjs'));
   directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-pr-c-merge-queue-page-off-'));
   server = newCluster({ databaseDir: directory, user: 'postgres', password: digest(uuid()), persistent: false,
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); } });
@@ -72,7 +69,7 @@ test('the two page RPCs are dropped and the ordering base stays', async () => {
     to_regprocedure('public.clued_merge_queue_ordering_set_v1(jsonb)')::text is null as ordering_set_gone`).then((r) => r.rows[0]);
   assert.equal(gone.queue_gone, true, 'public.clued_merge_queue_v1 must be dropped');
   assert.equal(gone.ordering_set_gone, true, 'public.clued_merge_queue_ordering_set_v1 must be dropped');
-  const base = await admin.query(`select to_regprocedure('clued_private.merge_queue_ordering_v1()') is not null as ordering,
+  const base = await admin.query(`select to_regprocedure('clued_private.merge_queue_ordering_v1(uuid)') is not null as ordering,
     (select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace
       where n.nspname='clued_private' and p.proname='merge_queue_setting_view_v1') > 0 as setting_view`).then((r) => r.rows[0]);
   assert.equal(base.ordering, true, 'clued_private.merge_queue_ordering_v1 must stay');

@@ -559,7 +559,11 @@ test('resident CI assist: merge_queue_join and lease_extend on the CI command do
     await mark(u2, 'knode', 'resident-node');
     const k1 = await claim('k1', 'K1');
     const k2 = await claim('k2', 'K2');
-    committed(await native('clued_merge_queue_ordering_set_v1', { ordering: 'priority', base_version: 0 }, fresh(u2)));
+    // Task 53326f79 PR-C: public.clued_merge_queue_ordering_set_v1 (the setting's only writer) is dropped; the kept ordering reader
+    // still honours the stored setting, so the same state is written as the dropped function wrote it (front started, then the row).
+    await admin.query('select clued_private.work_claim_merge_front_start_v1($1)', [u2]);
+    await admin.query(`insert into clued_private.merge_queue_settings_v1(user_id,ordering,version,updated_at,receipt_id)
+      values($1,'priority',1,clock_timestamp(),$2)`, [u2, uuid()]);
     await admit('knode', k1, `${REPO}#21`, HEAD('1'));
     await admit('knode', k2, `${REPO}#22`, HEAD('2'));
     assert.equal((await join('knode', `${REPO}#21`, HEAD('1'))).joined, true);
