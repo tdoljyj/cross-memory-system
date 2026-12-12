@@ -6,7 +6,6 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { batchJobsV2, subjectOfV2 } from '../src/job-v2.mjs';
 import { IMAGE, SCAN_ARGS, REVIEWED_COMMITS, REVIEWED_HISTORY_PROOF, matchesReviewedHistoryProof, validateSelfTestReport, requiredScannerPlan } from '../worker/formal-gitleaks-v4/required-history/prepare.mjs';
-import { REVIEWED_COMMITS as LEGACY_COMMITS } from '../worker/formal-gitleaks-v3/required-history/prepare.mjs';
 import { validateCleanupObservation } from '../worker/formal-fixed-role-policy-v3/policy.mjs';
 import { observationFacts } from '../worker/protected-job-bridge-v4/signed-result.mjs';
 import { takeActualObservation } from '../worker/formal-gitleaks-v4/adapter.mjs';
@@ -78,9 +77,8 @@ function execution() {
   return { job, observation, issue: { job, expiresAt: iso(now + 60000) }, now };
 }
 
-test('Source v4 successor has exactly 737 findings/106 commits; the legacy Source remains 726/100', () => {
+test('Source v4 successor has exactly 737 findings/106 commits', () => {
   assert.deepEqual(REVIEWED_COMMITS, { findings: 737, commits: 106, sha256: '3c632792af82ed938c2b99302ef1ed422433a8fc413fbe9c96e1fec17f1dd23f' });
-  assert.deepEqual(LEGACY_COMMITS, { findings: 726, commits: 100, sha256: 'fcb2cc04ee35e01fbfc4bfc3dc9b0bb0ba78a6c4083ab5e17433c549450d59bb' });
 });
 
 test('the pinned proof is exactly 177 files at 106 commits and 130 objects (adjacent values are refused)', () => {

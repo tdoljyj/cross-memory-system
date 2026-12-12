@@ -395,7 +395,6 @@ work/actions-hosted-migration/independent-ci-v1/test/ci-scan-start-bridge.test.m
 work/actions-hosted-migration/independent-ci-v1/test/claim-assist-native.test.mjs
 work/actions-hosted-migration/independent-ci-v1/test/clock-skew.test.mjs
 work/actions-hosted-migration/independent-ci-v1/test/formal-fixed-role-gitleaks-successor.test.mjs
-work/actions-hosted-migration/independent-ci-v1/test/formal-gitleaks-v3-required-history.test.mjs
 work/actions-hosted-migration/independent-ci-v1/test/formal-trivy-cache-network.test.mjs
 work/actions-hosted-migration/independent-ci-v1/test/formal-trivy-scan-start-window.test.mjs
 work/actions-hosted-migration/independent-ci-v1/test/frozen-production-port.test.mjs
