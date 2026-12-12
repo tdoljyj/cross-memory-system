@@ -236,6 +236,15 @@ export const SUITES = {
       // database gateway it swaps): a change to one of them alone must select this suite (e6d3a6e6).
       'apps/clued-cloud/worker/ci-connection-renew.contract.json', 'apps/clued-cloud/tests/worker-continuity-loader.mjs',
       'apps/clued-cloud/worker/continuity.ts', 'apps/clued-cloud/worker/database-gateway.ts',
+      // 068fad9e: the loader bundles continuity.ts (bundle:true, no externals), so the entry's whole import
+      // closure is a run-time input: every Worker file (the Worker tree, the generated outputs and the contract
+      // JSONs it imports), the Supabase public config the database gateway reads, the Resource Center host and
+      // policy modules the Worker's storage code bundles, and the storage demand contract it imports. The kernel
+      // patterns follow MIGRATION_DB_TEST_INPUTS's convention (line above); ci-required-selection.test.mjs walks
+      // the closure from the entry and fails on any file these patterns do not cover.
+      'apps/clued-cloud/worker/**', 'apps/clued-cloud/app/supabase-public-config.ts',
+      'kernel/host/resource-center-*.mjs', 'kernel/policy/resource-center-*.mjs',
+      'development/contracts/storage/StorageDemandRenewal.v0.1.json',
       // The same loader's second bundle entry, the extractor Worker's own code.
       'apps/clued-cloud/worker/storage-pdf-extractor-core.ts', 'apps/clued-cloud/build/pdfjs-decode-guard.mjs',
       'work/independent-ci-resident-v1/rollout/fleet/test/test-exchange-splice.ps1'],
