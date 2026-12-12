@@ -20,7 +20,7 @@ Layout (spec A6): the active paths never change (loadQualifiedPolicyV2 refuses l
   staging   /opt/clued-independent-ci/.next-<opId>/{package/, source-v2, resident-v1, roles-work/, roles-v3,
             formal-source-manifest-v2.json, units/}
   parked    /opt/clued-independent-ci/upgrade-ordinals/o<N>/<item>     (what upgrade ordinal N had live before it was replaced)
-  archive   /opt/clued-independent-ci/archive/                     (retention and leftovers: renamed, never deleted)
+  archive   /opt/clued-independent-ci/archive/                     (retention and leftovers: renamed; plain o<N> beyond the newest three removed)
   state     /var/lib/clued-independent-ci/resident/upgrade/{current.json, o<N>.json}
 
 Every item is identified by (kind, st_ino) on its file system, which a rename keeps, so a re-run re-observes where each item is:
@@ -46,6 +46,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -290,7 +291,7 @@ def same(observed, record):
     """The same inode: kind and st_ino equal; the same file system (fsid) and the same inode generation (igen) wherever both sides
     know them. st_dev is not compared: it is the block device number the VM happened to attach the disk under, not an identity.
     A replacement is another inode. While the original exists, no other inode on that file system has its number; once something
-    deleted it (this tool never deletes, but an outside rm/cp/sed -i can), ext4 may hand the same number out again, and then the
+    deleted it (this tool deletes only old archived upgrade ordinals, never a live item, but an outside rm/cp/sed -i can), ext4 may hand the same number out again, and then the
     new inode has another i_generation (igen), so it is still told apart. The file system: every live item is on the one file
     system of /opt (same_device: stage, switch, rollback and verify check it first, each item itself included), and fsid (ext4:
     from the superblock UUID) separates a different file system. Where a side has no fsid/igen (a record from before them, a host
@@ -1078,11 +1079,38 @@ def verify(P, host, ordinal):
     return {'status': 'LINUX_UPGRADE_ORDINAL_VERIFIED', 'upgradeOrdinal': ordinal, 'checks': checks, 'readiness': ready}
 
 
-def retain(P, host, keep, ordinal=None, op=None, rename=rename_noreplace):
+ARCHIVE_KEEP = 3  # Decision 3457378e: the same count as the Windows side (upgrader/src/upgrade-ordinals.mjs)
+ARCHIVE_PLAIN = re.compile(r'[go][1-9][0-9]{0,8}(-[0-9]{1,8})?')
+
+
+def prune_archive(P, remove):
+    """Removes the plain archives beyond the newest ARCHIVE_KEEP (mtime, then name); real directories only, a link is never followed.
+    Returns (removed, failed): a directory that cannot be removed is left for the next retain, the upgrade is done either way."""
+    if not os.path.isdir(P['archive']):
+        return 0, 0
+    found = []
+    for name in os.listdir(P['archive']):
+        if ARCHIVE_PLAIN.fullmatch(name):
+            st = os.lstat(f"{P['archive']}/{name}")
+            if stat.S_ISDIR(st.st_mode):
+                found.append((-st.st_mtime_ns, name))
+    found.sort()
+    removed = 0
+    for _, name in found[ARCHIVE_KEEP:]:
+        try:
+            remove(f"{P['archive']}/{name}")
+            removed += 1
+        except OSError:
+            pass
+    return removed, len(found[ARCHIVE_KEEP:]) - removed
+
+
+def retain(P, host, keep, ordinal=None, op=None, rename=rename_noreplace, remove=shutil.rmtree):
     """Same rule as the Windows side (upgrader/src/upgrade-ordinals.mjs retain): the parked upgrade ordinals k > current - keep
     are kept (with the live current one that makes `keep` upgrade ordinals), and every upgrade ordinal above the current one (given
     up by a rollback, kept as evidence); older parked upgrade ordinals and leftover staging directories other than `op`'s
-    are renamed into archive/. Nothing is deleted. Re-running repeats only what is still in place."""
+    are renamed into archive/. Then the plain archives (o<N>, o<N>-<i>, g<N>) beyond the newest ARCHIVE_KEEP by mtime are removed
+    (task 0c51fb42; given-up o<N>-given-up-<op>, next-<op>, links and anything else stay). Re-running repeats only what is still in place."""
     need(isinstance(keep, int) and 2 <= keep <= 10, 'USAGE_REFUSED')
     cur = read_current(P)
     ordinal = cur['upgradeOrdinal'] if ordinal is None else ordinal
@@ -1109,7 +1137,8 @@ def retain(P, host, keep, ordinal=None, op=None, rename=rename_noreplace):
                 dst = archive_name(P, f'next-{other}')
                 rename(f"{P['opt']}/{name}", dst)
                 archived.append({'from': name, 'to': 'archive/' + os.path.basename(dst)})
-    return {'status': 'LINUX_RETAINED', 'upgradeOrdinal': ordinal, 'keep': keep, 'kept': kept, 'archived': archived, 'deleted': 0}
+    deleted, delete_failed = prune_archive(P, remove)
+    return {'status': 'LINUX_RETAINED', 'upgradeOrdinal': ordinal, 'keep': keep, 'kept': kept, 'archived': archived, 'deleted': deleted, 'deleteFailed': delete_failed}
 
 
 def stale_upgrade_state(P):

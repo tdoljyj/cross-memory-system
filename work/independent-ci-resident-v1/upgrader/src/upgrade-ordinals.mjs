@@ -1,7 +1,7 @@
 // Windows upgrade ordinals (spec A6): the live files of upgrade ordinal N stay where the services read them; an upgrade moves them
 // into upgrade-ordinals\o<N>\ and the staged files of N+1 into their place, a rollback the other way round. Only two primitives
-// are used: a rename that never replaces anything, and a create-new write. Nothing is deleted: upgrade ordinals beyond the
-// newest `keep` are renamed into archive\.
+// are used: a rename that never replaces anything, and a create-new write. Upgrade ordinals beyond the newest `keep` are renamed
+// into archive\; the one deletion is prune(): the plain archives beyond the newest ARCHIVE_KEEP are removed (task 0c51fb42).
 //
 // Every operation is idempotent per item, so a resumed step simply runs again: each item is in exactly one of three states
 // (old in place / moved into upgrade ordinals / new in place) because each move is one atomic rename.
@@ -20,6 +20,9 @@ import { U } from './codes.mjs';
 
 export const UPGRADE_ORDINAL_RECORD_CONTRACT = 'clued.independent-ci.resident-upgrade-ordinal-record/1';
 const O = /^o([1-9][0-9]{0,8})$/;
+// archive\ keeps this many plain archives (Decision 3457378e); rolled-back (o<N>-rolled-back-<label>) and any other name are never deleted.
+export const ARCHIVE_KEEP = 3;
+const ARCHIVE_PLAIN = /^[go][1-9][0-9]{0,8}(-[0-9]{1,8})?$/;
 
 // The default primitives; tests wrap them to cut a step short between two renames.
 export const fsOps = Object.freeze({
@@ -28,6 +31,7 @@ export const fsOps = Object.freeze({
     await fs.mkdir(path.dirname(to), { recursive: true });
     await fs.rename(from, to);
   },
+  rm: target => fs.rm(target, { recursive: true, force: true }),
   writeNew: (file, bytes) => fs.mkdir(path.dirname(file), { recursive: true }).then(() => writeBytesNew(file, bytes)),
 });
 
@@ -47,7 +51,7 @@ const slotPath = (base, slot) => path.join(base, ...slot.split('\\'));
 export class UpgradeOrdinals {
   constructor(root, { ops = fsOps } = {}) {
     this.root = root;
-    this.ops = ops;
+    this.ops = { ...fsOps, ...ops };
     this.ordinalRoot = path.join(root, 'upgrade-ordinals');
     this.archiveRoot = path.join(root, 'archive');
     this.upgradeRoot = path.join(root, 'upgrade');
@@ -211,6 +215,25 @@ export class UpgradeOrdinals {
       archived.push(k);
     }
     return archived;
+  }
+
+  // Removes the plain archives (o<k>, o<k>-<i>, the g<k> left before the rename) beyond the newest ARCHIVE_KEEP, newest by mtime (a
+  // rename keeps it, so it holds across reinstalls that number from 1 again). Only real directories: a link is never followed or removed.
+  // A failure leaves the rest for the next upgrade. Returns { deleted, failed, code }.
+  async prune() {
+    let names = [];
+    try { names = await fs.readdir(this.archiveRoot); } catch { return { deleted: 0, failed: 0, code: null }; }
+    const found = [];
+    for (const name of names.filter(n => ARCHIVE_PLAIN.test(n))) {
+      const st = await fs.lstat(path.join(this.archiveRoot, name)).catch(() => null);
+      if (st && st.isDirectory() && !st.isSymbolicLink()) found.push({ name, mtimeMs: st.mtimeMs });
+    }
+    found.sort((a, b) => b.mtimeMs - a.mtimeMs || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    let deleted = 0, failed = 0, code = null;
+    for (const { name } of found.slice(ARCHIVE_KEEP)) {
+      try { await this.ops.rm(path.join(this.archiveRoot, name)); deleted += 1; } catch (error) { failed += 1; code ??= /^[A-Z][A-Z0-9_]{1,40}$/.test(error?.code ?? '') ? error.code : 'PRUNE_FAILED'; }
+    }
+    return { deleted, failed, code };
   }
 
   async listArchived() {

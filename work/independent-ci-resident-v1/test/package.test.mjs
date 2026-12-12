@@ -418,10 +418,10 @@ test('常驻包按顺序追加外部条目，变更来源即选中节点套件�
   await assert.rejects(build('pkg-duplicate'), { code: 'PACKAGE_RESIDENT_DUPLICATE' });
 });
 
-test('升级器副本与节点本机升级序号改名后的冻结通道（命名 PR-C，task b886f783；旧值 5e3589e4…是第 19、20 代节点现装的）一致', async () => {
+test('升级器副本与节点本机升级序号改名后的冻结通道（命名 PR-C，task b886f783；旧值 5e3589e4…是第 19、20 代节点现装的；归档回收 task 0c51fb42，上一值 d894cfc6…）一致', async () => {
   const { manifestSha256 } = await upgraderCopy();
   // 改这个值等于改冻结通道，节点只能重装，必须走规划。
-  assert.equal(manifestSha256, 'd894cfc64a6aac4b3646391bf4c001caa544374d2a57efd3d842f24c791ef26e');
+  assert.equal(manifestSha256, '026e5944d9350728eaeb010fc13d90eeae314a7b5229de3730c8e8b0bacf5819');
 });
 
 test('the upgrader copy follows relative imports only inside src/ and upgrader/src/', async t => {
