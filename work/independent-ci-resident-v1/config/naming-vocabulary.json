@@ -3,8 +3,8 @@
   "task": "b886f783",
   "plan": "D:/w/tmp/PLAN-version-naming-20261212-v3.md",
   "scan": {
-    "migrationsFrom": "20261213000000",
-    "migrationsNote": "只扫文件名含 fleet 或 merge_train、且文件名日期不早于此值的新迁移；PR-A 合入时把它改成自己的迁移号。旧迁移文件不可改，不在扫描路径。"
+    "migrationsFrom": "20261212020001",
+    "migrationsNote": "只扫文件名含 fleet 或 merge_train、且文件名日期不早于此值的新迁移（现有最后一份迁移 20261212020000 的下一号）；PR-A 合入时把它改成自己的迁移号。旧迁移文件不可改，不在扫描路径。"
   },
   "forbidden": [
     {
@@ -85,7 +85,16 @@
       "permanent": true,
       "introducedBy": "PR-B",
       "active": false,
-      "inactiveReason": "PR-B 引入；那个 PR 把本条改为 active 并写 files、pattern"
+      "inactiveReason": "PR-B 引入；那个 PR 把本条改为 active:true（files、pattern 已写好，按实际落点增删）",
+      "files": [
+        "work/independent-ci-resident-v1/src/selfcheck.mjs",
+        "apps/clued-cloud/app/merge-queue/train-view.ts",
+        "work/independent-ci-resident-v1/windows/install-resident.ps1",
+        "work/independent-ci-resident-v1/reinstall/launcher/generate.py",
+        "work/independent-ci-resident-v1/reinstall/launcher/template.ps1",
+        "work/independent-ci-resident-v1/rollout/fleet/publish.mjs"
+      ],
+      "pattern": "LEGACY_VERSION_BODY"
     },
     {
       "id": "legacy-claim-contract",
@@ -94,7 +103,12 @@
       "permanent": true,
       "introducedBy": "PR-B",
       "active": false,
-      "inactiveReason": "PR-B 引入；那个 PR 把本条改为 active 并写 files、pattern"
+      "inactiveReason": "PR-B 引入；那个 PR 把本条改为 active:true（files、pattern 已写好，按实际落点增删）",
+      "files": [
+        "work/independent-ci-resident-v1/rollout/fleet/publish.mjs",
+        "scripts/ci/clued-fleet-accept.mjs"
+      ],
+      "pattern": "LEGACY_CLAIM_CONTRACT"
     },
     {
       "id": "legacy-reinstall-history-reader",
@@ -103,7 +117,11 @@
       "permanent": true,
       "introducedBy": "PR-C",
       "active": false,
-      "inactiveReason": "该文件的现有命中仍在 pending；PR-C 改成新旧都读时转入本条"
+      "inactiveReason": "该文件的现有命中仍在 pending；PR-C 改成新旧都读时转入本条",
+      "files": [
+        "work/independent-ci-resident-v1/reinstall/linux/tools/check-reinstall-history.py"
+      ],
+      "pattern": "LEGACY_EVIDENCE_LAYOUT"
     },
     {
       "id": "legacy-pre-pr-a-migrations",
@@ -112,7 +130,14 @@
       "permanent": true,
       "introducedBy": "PR-A",
       "active": false,
-      "inactiveReason": "不在扫描路径（scan.migrationsFrom 之前的迁移不扫），本来就没有命中；此条只作记录"
+      "inactiveReason": "不在扫描路径（scan.migrationsFrom 之前的迁移不扫），本来就没有命中；此条只作记录",
+      "outsideScan": true,
+      "files": [
+        "apps/clued-cloud/supabase/migrations/20261127120000_fleet_delivery_seal_v1.sql",
+        "apps/clued-cloud/supabase/migrations/20261205010000_merge_train_fleet_package_v1.sql",
+        "apps/clued-cloud/supabase/migrations/20261205030000_fleet_package_timestamp_v1.sql"
+      ],
+      "pattern": "generation|Generation"
     },
     {
       "id": "legacy-read-install-state",
@@ -121,7 +146,12 @@
       "permanent": false,
       "introducedBy": "PR-C",
       "active": false,
-      "inactiveReason": "PR-C 引入；那个 PR 把本条改为 active 并写 files、pattern"
+      "inactiveReason": "PR-C 引入；那个 PR 把本条改为 active:true（files、pattern 已写好，按实际落点增删）",
+      "files": [
+        "work/independent-ci-resident-v1/rollout/fleet/bootstrap.ps1",
+        "work/independent-ci-resident-v1/windows/fleet-reinstall-interactive.ps1"
+      ],
+      "pattern": "readLegacyInstallState|Read-LegacyInstallState"
     },
     {
       "id": "legacy-linux-uninstall-old-paths",
@@ -130,7 +160,11 @@
       "permanent": false,
       "introducedBy": "PR-C",
       "active": false,
-      "inactiveReason": "PR-C 引入；那个 PR 把本条改为 active 并写 files、pattern"
+      "inactiveReason": "PR-C 引入；那个 PR 把本条改为 active:true（files、pattern 已写好，按实际落点增删）",
+      "files": [
+        "work/independent-ci-resident-v1/linux/uninstall-resident-linux.sh"
+      ],
+      "pattern": "LEGACY_UPGRADE_PATHS|legacy_upgrade_paths"
     },
     {
       "id": "legacy-installed-version-dual-read",
@@ -139,7 +173,12 @@
       "permanent": false,
       "introducedBy": "PR-B",
       "active": false,
-      "inactiveReason": "PR-B 引入；那个 PR 把本条改为 active 并写 files、pattern"
+      "inactiveReason": "PR-B 引入；那个 PR 把本条改为 active:true（files、pattern 已写好，按实际落点增删）",
+      "files": [
+        "work/independent-ci-resident-v1/src/fleet-self-pull.mjs",
+        "work/independent-ci-resident-v1/windows/install-resident.ps1"
+      ],
+      "pattern": "readLegacyInstalledPackage|Read-LegacyInstalledPackage"
     },
     {
       "id": "legacy-server-evidence-v1",
@@ -148,7 +187,11 @@
       "permanent": false,
       "introducedBy": "PR-A",
       "active": false,
-      "inactiveReason": "PR-A 引入；那个 PR 把本条改为 active 并写 files、pattern"
+      "inactiveReason": "PR-A 引入；那个 PR 把本条改为 active:true（files、pattern 已写好，按实际落点增删）",
+      "files": [
+        "work/independent-ci-resident-v1/src/fleet-delivery-evidence.mjs"
+      ],
+      "pattern": "LEGACY_EVIDENCE_V1|legacy_evidence_v1"
     }
   ],
   "pending": {

@@ -4,6 +4,7 @@
 //   - pending 是“每阶段还剩哪些旧词”的唯一来源：改掉旧词的 PR 必须同步减少对应条目，否则本测试红。
 //   - “过渡条目在 PR-G 后为空”那条断言由 PR-G 自己写，不在这里。
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -57,12 +58,12 @@ function loadVocabulary() {
     ids.add(entry.id);
     assert.equal(typeof entry.permanent, 'boolean', `${entry.id}：permanent 必须是布尔`);
     assert.equal(typeof entry.active, 'boolean', `${entry.id}：active 必须是布尔`);
-    if (entry.active) {
-      assert.ok(Array.isArray(entry.files) && entry.files.length > 0 && entry.pattern, `${entry.id}：active 条目要写 files 和 pattern`);
-      entry.regex = new RegExp(entry.pattern);
-    } else {
-      assert.ok(entry.inactiveReason, `${entry.id}：未启用的条目要写 inactiveReason`);
-    }
+    // 启用与否都要写 files 和 pattern：未启用条目的写法是预先登记的，一旦出现命中就逼它改为启用（第 4 条断言）。
+    assert.ok(Array.isArray(entry.files) && entry.files.length > 0 && entry.files.every((file) => typeof file === 'string' && file) && entry.pattern,
+      `${entry.id}：条目（不论是否启用）都要写 files 和 pattern`);
+    entry.regex = new RegExp(entry.pattern);
+    if (!entry.active) assert.ok(entry.inactiveReason, `${entry.id}：未启用的条目要写 inactiveReason`);
+    assert.ok(entry.outsideScan === undefined || (entry.outsideScan === true && !entry.active), `${entry.id}：outsideScan 只能是 true，且该条目不能启用`);
   }
   assert.ok(vocabulary.pending && typeof vocabulary.pending === 'object' && !Array.isArray(vocabulary.pending), 'pending 必须是对象');
   for (const [file, count] of Object.entries(vocabulary.pending)) {
@@ -145,7 +146,7 @@ function scanRepository(vocabulary) {
     }
     if (left.length > 0) remaining.set(file, left);
   }
-  return { files, remaining, claimed };
+  return { files, hitsByFile, remaining, claimed };
 }
 
 const vocabulary = loadVocabulary();
@@ -171,8 +172,41 @@ test('naming: legacy 条目必须仍有命中', () => {
   assert.equal(dead.length, 0, [`有 ${dead.length} 个 legacy 条目已经没有命中：`, ...dead].join('\n'));
 });
 
+// pending 只减不增：和基准提交里的词表比。取基准的方式照 scripts/ci/test-clock-scan.mjs --check --base：
+//   - 基准只来自调用方给的 CI_BASE_SHA（选择器给每个套件、每次 --run-files 注入；这里不猜、不退到别的提交）；
+//   - 没给（空、全零）是问题，不是静默跳过；基准提交读不到（没取到）也是问题，提示去取；
+//   - 只有基准提交里还没有这份词表（引入词表的这次改动本身）才不比；基准里的词表读不出来也是问题。
+function basePending() {
+  const base = process.env.CI_BASE_SHA;
+  if (!base || /^0+$/.test(base)) {
+    return { problem: '没有基准提交（CI_BASE_SHA 未设或全零）：pending 无法和基准比较，不能静默跳过；本机：CI_BASE_SHA=$(git merge-base HEAD origin/main)' };
+  }
+  const git = (...args) => spawnSync('git', ['-C', REPO_ROOT, ...args], { encoding: 'utf8' });
+  if (git('cat-file', '-e', `${base}^{commit}`).status !== 0) return { problem: `基准提交 ${base} 读不到：pending 没有和它比较（先取到它：git fetch origin ${base}）` };
+  const listed = git('ls-tree', '--name-only', base, '--', VOCABULARY_REL);
+  if (listed.status !== 0) return { problem: `基准提交 ${base} 的文件列表读不出（${listed.stderr.trim() || `git 退出 ${listed.status}`}）：不能和它比较` };
+  if (listed.stdout.trim() === '') return { introducing: true, base };
+  const shown = git('show', `${base}:${VOCABULARY_REL}`);
+  try {
+    if (shown.status !== 0) throw new Error(shown.stderr.trim() || `git show 退出 ${shown.status}`);
+    const parsed = JSON.parse(shown.stdout);
+    assert.ok(parsed.pending && typeof parsed.pending === 'object' && !Array.isArray(parsed.pending), 'pending 不是对象');
+    return { base, pending: parsed.pending };
+  } catch (error) {
+    return { problem: `基准提交 ${base} 里的 ${VOCABULARY_REL} 读不出 pending（${error.message}）：不能和它比较` };
+  }
+}
+
 test('naming: pending 计数与现状相等', () => {
   const problems = [];
+  const baseline = basePending();
+  if (baseline.problem) problems.push(baseline.problem);
+  else if (baseline.pending) {
+    for (const [file, count] of Object.entries(pending)) {
+      if (!(file in baseline.pending)) problems.push(`${file}：基准提交 ${baseline.base} 的 pending 没有这个文件，pending 只减不增，不得新增文件键（登记 ${count}）；改写，不要登记`);
+      else if (count > baseline.pending[file]) problems.push(`${file}：pending 登记 ${count}，基准提交 ${baseline.base} 是 ${baseline.pending[file]}；pending 只减不增，改写掉多出的 ${count - baseline.pending[file]} 处，不要调大`);
+    }
+  }
   const actual = new Map([...scan.remaining].map(([file, hits]) => [file, hits.length]));
   for (const file of [...new Set([...Object.keys(pending), ...actual.keys()])].sort()) {
     const want = pending[file] ?? 0;
@@ -184,6 +218,24 @@ test('naming: pending 计数与现状相等', () => {
     else problems.push(`${file}：pending 登记 ${want}，实际 ${have}；多出 ${have - want} 处，改写掉，不要把 pending 调大`);
   }
   assert.equal(problems.length, 0, [`pending 与现状有 ${problems.length} 个文件不相等：`, ...problems].join('\n'));
+});
+
+test('naming: 未启用的 legacy 条目在自己的 files 里不得有命中', () => {
+  const problems = [];
+  for (const entry of vocabulary.legacy.filter((item) => !item.active)) {
+    for (const file of entry.files) {
+      const inScan = scan.files.includes(file);
+      if (entry.outsideScan) {
+        if (inScan) problems.push(`${entry.id}：outsideScan 条目的文件 ${file} 在扫描路径里；它不该被扫，或该条目要改成正常条目`);
+        continue;
+      }
+      if (fs.existsSync(path.join(REPO_ROOT, file)) && !inScan) problems.push(`${entry.id}：files 里的 ${file} 不在扫描路径内，这条永远不会有命中；改成扫描路径内的文件`);
+      for (const hit of scan.hitsByFile.get(file) ?? []) {
+        if (entry.regex.test(hit.text)) problems.push(`${file}:${hit.line}:${hit.word}  属于未启用条目 ${entry.id}（${entry.what}）；改为 active:true`);
+      }
+    }
+  }
+  assert.equal(problems.length, 0, [`有 ${problems.length} 处未启用的 legacy 条目已出现命中或写错：`, ...problems].join('\n'));
 });
 
 function claimedCount(entry) {
