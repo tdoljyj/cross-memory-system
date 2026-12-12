@@ -1406,7 +1406,7 @@ test('a migration selects the production-schema check; ordinary documentation se
     'tests/train-executor-db.test.mjs', 'tests/train-executor-db-2.test.mjs', 'tests/train-executor-db-3.test.mjs',
     'tests/train-executor-db-4.test.mjs', 'tests/ci-flaky-quarantine-db.test.mjs', 'tests/train-parallel-bisect-db.test.mjs',
     'tests/merge-train-view-db.test.mjs', 'tests/hosted-identity-db.test.mjs',
-    'tests/fleet-package-generation-unbounded-db.test.mjs']);
+    'tests/fleet-package-generation-unbounded-db.test.mjs', 'tests/fleet-version-order-db.test.mjs']);
   const docs = selectSuites('migration-verify', ['docs/README.md']);
   assert.deepEqual(docs.suites, []);
   assert.match(docs.reason, /no file this check covers changed/);

@@ -6,7 +6,6 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import ts from 'typescript';
-import { PACKAGE_VERSION_BODY, packageLabelOf } from '../../../work/independent-ci-resident-v1/src/selfcheck.mjs';
 
 const compile = path => ts.transpileModule(readFileSync(new URL(path, import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
@@ -128,7 +127,7 @@ test('a delegated login is refused with a muted line, never a switch', async t =
 const minutesAgo = minutes => new Date(NOW - minutes * 60_000).toISOString();
 // 终态视图（PLAN-merge-queue-endstate-20261204 §二、§4.2）：clued_merge_train_view_v1 的答复形状。
 const trainNode = overrides => ({
-  name: 'DESK', status: 'in_shift', heartbeat_at: minutesAgo(1), silent: false, generation: 36,
+  name: 'DESK', status: 'in_shift', heartbeat_at: minutesAgo(1), silent: false, generation: 36, version: 'g000036',
   selfcheck_at: minutesAgo(3), runner_online: true, qualified: true, ...overrides,
 });
 const beat = overrides => ({
@@ -193,7 +192,7 @@ test('public: with every node silent the only red is the stalled beat, no node r
   assert.match(alerts(f)[0], /列车一拍 21 分钟没来/);
   assert.deepEqual(statuses(f), []);
   assert.ok(f.text().includes('在班合格节点 0 台'));
-  assert.match(f.text(), /TURING · 摘牌 · 通用包 g000036 · /);
+  assert.match(f.text(), /TURING · 摘牌 · 版本 g000036 · /);
   assert.match(f.text(), /TURING[^·]*·[^·]*·[^·]*·[^·]*· 已 6289 分钟没有心跳/);
 });
 
@@ -272,13 +271,13 @@ test('node rows carry status, generation, selfcheck, heartbeat and runner facts'
   await resolveTrain(f, trainView({
     trains: [train({ batches: [{ batch_id: 'ab'.repeat(32), test_sha: 'cd'.repeat(20), state: 'waiting_checks', members: [{ pr: 1367 }, { pr: 1368 }],
       checks_started_at: minutesAgo(4) }], queue: waiting })],
-    nodes: [trainNode(), trainNode({ name: 'NEW', status: 'not_installed', heartbeat_at: null, generation: null, selfcheck_at: null,
+    nodes: [trainNode(), trainNode({ name: 'NEW', status: 'not_installed', heartbeat_at: null, generation: null, version: null, selfcheck_at: null,
       runner_online: null, qualified: false })],
   }));
   const text = f.text();
   for (const expected of [
     '合入由托管列车执行，不常驻',
-    'DESK · 在班 · 通用包 g000036 · 自检 10:29（3 分钟前） · 心跳 10:31（1 分钟前） · 合格 runner 在线',
+    'DESK · 在班 · 版本 g000036 · 自检 10:29（3 分钟前） · 心跳 10:31（1 分钟前） · 合格 runner 在线',
     'NEW · 未装 · 尚无心跳 · runner 读不到',
     '批 S=cdcdcdcdcdcd · 等检查 · 成员 #1367、#1368 · 已 4 分钟',
     '最近一拍 10:31（1 分钟前） · 结果 ok · 仓库公开',
@@ -286,47 +285,39 @@ test('node rows carry status, generation, selfcheck, heartbeat and runner facts'
   assert.deepEqual(alerts(f), []);
 });
 
-// 任务 02bdc70a（PLAN-merge-queue-generation-20261204 §2.2）：服务端给不出通用包代号时，装了的节点写“代号未核实”，
-// 不留空、不显示本机计数；未装的节点状态列已写“未装”，不出代号这一项。
-test('a node without a verified package generation says so; a node not installed shows no generation', async t => {
+// 任务 b886f783 PR-A（PLAN-version-naming-20261212-v3 §4.2）：节点行直接显示服务端的 version 文本（v、旧 g、旧日期 tag 原样），
+// 不再经数字回拼；服务端给不出版本时，装了的节点写“版本未核实”，不留空、不显示本机计数；未装的节点状态列已写“未装”，不出这一项。
+test('a node without a verified version says so; a node not installed shows no version', async t => {
   const f = fixture(PAGE); t.after(() => f.unmount());
   await open(f);
   await resolveTrain(f, trainView({
-    nodes: [trainNode({ generation: null }),
-      trainNode({ name: 'NEW', status: 'not_installed', heartbeat_at: null, generation: null, selfcheck_at: null,
+    nodes: [trainNode({ generation: null, version: null }),
+      trainNode({ name: 'NEW', status: 'not_installed', heartbeat_at: null, generation: null, version: null, selfcheck_at: null,
         runner_online: null, qualified: false })],
   }));
   const rows = Object.fromEntries(f.nodes('li').map(n => f.text(n)).map(row => [row.split(' · ')[0], row]));
-  assert.ok(rows.DESK.startsWith('DESK · 在班 · 代号未核实 · 自检 '), rows.DESK);
-  assert.ok(!rows.NEW.includes('代号'), rows.NEW);
+  assert.ok(rows.DESK.startsWith('DESK · 在班 · 版本未核实 · 自检 '), rows.DESK);
+  assert.ok(!rows.NEW.includes('版本'), rows.NEW);
   assert.equal(rows.NEW, 'NEW · 未装 · 尚无心跳 · runner 读不到');
 });
 
-// 任务 d8cca54f PR-2（PLAN-fleet-generation-timestamp-20261205 §2.4）：节点代号拼回通用包名（同 fleet_package_version_v1：
-// 不足 10^6 补零到六位；不小于 10^15 时服务端给规范十进制串），按节点侧 selfcheck.mjs 的 packageLabelOf 显示：
-// 时间戳写成北京时间，旧号写原名；不再写“第 N 代”。拼不出包名的值一律写“代号未核实”，不猜。
-test('node generation shows the package by the node-side label rule; timestamps in Beijing time', async t => {
-  assert.ok(readFileSync(new URL('../app/merge-queue/train-view.ts', import.meta.url), 'utf8').includes(PACKAGE_VERSION_BODY),
-    'train-view.ts 带与 selfcheck.mjs 一字不差的包名语法');
-  const year10 = '1' + '0'.repeat(90) + '0101000000';
-  const valid = [[36, 'g000036'], [999999, 'g999999'], [20261205000900, 'g20261205000900'], [99991231235959, 'g99991231235959'],
-    [100000101000000, 'g100000101000000'], ['1000000101000000', 'g1000000101000000'], [year10, 'g' + year10]];
-  const invalid = [1234567, 0, -36, 36.5, '36', '20261205000900', '0100000101000000', 20261305000000, 2 ** 53 + 2, true, {}];
+test('node rows show the server version text: v, legacy g and legacy tag as sent, never rebuilt from the number', async t => {
+  const shown = ['v20261213093000', 'g20261212131941', 'g000040', 'fleet-node-2026.11.13-5444c2ac'];
+  const unverified = [null, '', 36, true, {}, undefined];
   const f = fixture(PAGE); t.after(() => f.unmount());
   await open(f);
-  await resolveTrain(f, trainView({ nodes: [...valid.map(([generation]) => generation), ...invalid]
-    .map((generation, i) => trainNode({ name: `N${i}`, generation })) }));
+  await resolveTrain(f, trainView({ nodes: [...shown, ...unverified].map((version, i) => trainNode({ name: `N${i}`, version })) }));
   const rows = Object.fromEntries(f.nodes('li').map(n => f.text(n)).map(row => [row.split(' · ')[0], row]));
-  valid.forEach(([, version], i) => {
-    const label = packageLabelOf(version);
-    const shown = version.length >= 12 ? `${label}（北京时间）` : version;
-    assert.ok(label !== null && rows[`N${i}`].startsWith(`N${i} · 在班 · 通用包 ${shown} · 自检 `), rows[`N${i}`]);
-    assert.ok(!rows[`N${i}`].includes('代'), rows[`N${i}`]);
+  shown.forEach((version, i) => assert.ok(rows[`N${i}`].startsWith(`N${i} · 在班 · 版本 ${version} · 自检 `), rows[`N${i}`]));
+  assert.ok(rows.N0.startsWith('N0 · 在班 · 版本 v20261213093000 · '), rows.N0);
+  // generation 仍是 36，没有 version 文本就不凭它拼：数字回拼已删。
+  unverified.forEach((value, i) => {
+    const name = `N${shown.length + i}`;
+    assert.ok(rows[name].startsWith(`${name} · 在班 · 版本未核实 · 自检 `), `${JSON.stringify(value)}: ${rows[name]}`);
+    assert.ok(!rows[name].includes('g000036'), rows[name]);
   });
-  invalid.forEach((value, i) => {
-    const name = `N${valid.length + i}`;
-    assert.ok(rows[name].startsWith(`${name} · 在班 · 代号未核实 · 自检 `), `${JSON.stringify(value)}: ${rows[name]}`);
-  });
+  const source = readFileSync(new URL('../app/merge-queue/train-view.ts', import.meta.url), 'utf8');
+  assert.ok(!source.includes('packageVersionOf') && !source.includes('PACKAGE_VERSION_BODY'), 'train-view.ts 不再带包名正则与数字回拼');
 });
 
 test('before the first beat report the train is a muted line, not red', async t => {
