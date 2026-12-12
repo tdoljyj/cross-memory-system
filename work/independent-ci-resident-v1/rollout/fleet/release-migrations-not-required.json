@@ -20,5 +20,7 @@
   { "file": "20261207010000_owner_confirm_auto_approve_v1.sql",
     "reason": "出包接受与节点换新连接并入 Owner 自动审批；只补 fleet_accept_door_v1 函数体。探针文本不来自本文件，已登记条目不依赖它（锚点、对象）" },
   { "file": "20261210140000_owner_node_alerts_remind_v1.sql",
-    "reason": "节点告警问题还在就每天再推一次；只补 ci_node_heartbeat_v1 函数体。探针文本不来自本文件，已登记条目不依赖它（锚点、对象）" }
+    "reason": "节点告警问题还在就每天再推一次；只补 ci_node_heartbeat_v1 函数体。探针文本不来自本文件，已登记条目不依赖它（锚点、对象）" },
+  { "file": "20261212060000_fleet_version_v2.sql",
+    "reason": "服务端双收节点版本串 g 与 v；只补 fleet_delivery_evidence_ok_v1、ci_train_fleet_v1 函数体与 fleet_node_package_at_v1 读证据。探针文本不来自本文件，已登记条目不依赖它（锚点、对象）" }
 ]
