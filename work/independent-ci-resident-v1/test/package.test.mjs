@@ -11,6 +11,7 @@ import { selectSuites } from '../../../scripts/ci/ci-required-selection.mjs';
 import { installedIntegrity } from '../src/service-ports.mjs';
 import { FLEET_TRAIN, installedTrainLanding, validatePolicy } from '../src/policy.mjs';
 import { canonicalJson, sha256 } from '../src/canonical.mjs';
+import { readBounded } from '../src/store.mjs';
 import { nodeProfileSha256 } from '../src/node-profile.mjs';
 import { tempRoot } from './helpers.mjs';
 // Test-only use of the Source v2 record assembler and bridge manifest (the resident never imports them).
@@ -421,7 +422,41 @@ test('常驻包按顺序追加外部条目，变更来源即选中节点套件�
 test('升级器副本与节点本机升级序号改名后的冻结通道（命名 PR-C，task b886f783；旧值 5e3589e4…是第 19、20 代节点现装的；归档回收 task 0c51fb42，上一值 d894cfc6…）一致', async () => {
   const { manifestSha256 } = await upgraderCopy();
   // 改这个值等于改冻结通道，节点只能重装，必须走规划。
-  assert.equal(manifestSha256, '026e5944d9350728eaeb010fc13d90eeae314a7b5229de3730c8e8b0bacf5819');
+  // f3333ba4：readBounded 改为按文件实际大小分配（store.mjs 在冻结闭包里），随命名 PR-C 同一次重装上线；上一个值 d894cfc6…（PR-C 的）。
+  // 0c51fb42：升级器自行回收升级序号归档（upgrade-ordinals.mjs、machine.mjs 在闭包里），同一次重装；上一个值 736c3e2f…（f3333ba4 合入后）。
+  assert.equal(manifestSha256, 'bced58a122b35bd60742c75ea4447384eb082412caa5d58ca851edab8cabc2be');
+});
+
+// f3333ba4: store.mjs is in the frozen upgrader copy, so this lands with the reinstall of naming PR-C. readBounded allocates the file's own
+// size + 1, never the bound + 1 (a reinstall's tar is read with a 512 MiB bound); every refusal keeps its code and reason.
+test('readBounded allocates by the actual size of the file, not by the bound, and keeps every refusal', async t => {
+  const dir = await tempRoot(t);
+  const write = async (name, bytes) => { const file = path.join(dir, name); await fs.writeFile(file, bytes); return file; };
+  const small = await write('small.bin', Buffer.from('hello'));
+  const grown = await write('grown.bin', Buffer.alloc(100, 7));
+  const alloc = t.mock.method(Buffer, 'alloc');
+  const bytes = await readBounded(small, 512 * 1024 * 1024, 'T_REFUSED');
+  const sizes = alloc.mock.calls.map(call => call.arguments[0]);
+  alloc.mock.restore();
+  assert.deepEqual([...bytes], [...Buffer.from('hello')]);
+  assert.ok(sizes.every(n => n <= 6), `allocations ${sizes}`);
+  const refused = async (file, maximum, detail) => {
+    const error = await readBounded(file, maximum, 'T_REFUSED').then(() => null, e => e);
+    assert.deepEqual([error?.code, error?.detail], ['T_REFUSED', detail]);
+  };
+  assert.equal((await readBounded(small, 5, 'T_REFUSED')).length, 5, 'size equal to the bound is read');
+  await refused(small, 4, 'size');
+  await refused(await write('empty.bin', ''), 100, 'empty');
+  await refused(dir, 100, 'type');
+  // The file grows between the open and the read (a file still being written): the same refusal as before, 'size-changed'.
+  const real = fs.open;
+  t.mock.method(fs, 'open', async (...args) => {
+    const handle = await real(...args);
+    const read = handle.read.bind(handle);
+    handle.read = async (...a) => { await fs.appendFile(grown, 'more'); return read(...a); };
+    return handle;
+  });
+  await refused(grown, 1000, 'size-changed');
 });
 
 test('the upgrader copy follows relative imports only inside src/ and upgrader/src/', async t => {

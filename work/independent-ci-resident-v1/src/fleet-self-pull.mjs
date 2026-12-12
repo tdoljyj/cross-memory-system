@@ -9,7 +9,6 @@ import { acceptanceBytes, acceptanceOf, REQUEST_CONTRACT, REQUEST_FLEET_REFS } f
 import { freshDeliveryTime } from './fleet-delivery-evidence.mjs';
 import { refuseUnderTest } from './production-root-guard.mjs';
 import { readBounded } from './store.mjs';
-import { readSized } from './read-sized.mjs';
 import { ownInstallHold } from './install-hold.mjs';
 import { versionOrderOf } from './selfcheck.mjs';
 import { fetchFleetReleaseAsset, restoreTransport, sha256File, TRANSPORT } from '../rollout/fleet/fetch.mjs';
@@ -129,7 +128,7 @@ export async function verifyReinstallAssets({ target, requestBytes, dir, supply 
   await supply(files.acceptance, target.acceptance_sha256, METADATA_LIMIT);
   // The tar first: its verified entries give the node-entry assets their exact size before any of them is fetched.
   await supply(files.tar, digests.get(files.tar), TRANSPORT.archiveMax);
-  const tar = await readSized(path.join(dir, files.tar), TRANSPORT.archiveMax, 'FLEET_ARCHIVE_REFUSED');
+  const tar = await readBounded(path.join(dir, files.tar), TRANSPORT.archiveMax, 'FLEET_ARCHIVE_REFUSED');
   check(sha256(tar) === target.archive_sha256, 'FLEET_ARCHIVE_SHA_MISMATCH');
   const entries = readTar(tar);
   const entrySizes = new Map();
@@ -164,7 +163,7 @@ export function releaseReinstallSupply({ target, dir, fetch, fetchStored }) {
       check(await sha256File(file) === hash, 'FLEET_DELIVERY_RELEASE_ASSET_CHANGED');
     }
     return name.endsWith('.candidate.SHA256SUMS') || name.endsWith('.first-install-kit.json')
-      ? readSized(file, limit, 'FLEET_DELIVERY_ASSET_MANIFEST_REFUSED') : undefined;
+      ? readBounded(file, limit, 'FLEET_DELIVERY_ASSET_MANIFEST_REFUSED') : undefined;
   };
 }
 
@@ -257,7 +256,7 @@ export function companionSelfPull({ root, repository, clock = Date.now, download
       if (await sha256File(tar).catch(() => null) !== target.archive_sha256) {
         await fs.rm(ready, { force: true });
         check(await fetch('SHA256SUMS', METADATA_LIMIT), 'FLEET_SUMS_MISSING');
-        const sums = (await readSized(path.join(dir, 'SHA256SUMS'), METADATA_LIMIT, 'FLEET_SUMS_REFUSED')).toString('utf8');
+        const sums = (await readBounded(path.join(dir, 'SHA256SUMS'), METADATA_LIMIT, 'FLEET_SUMS_REFUSED')).toString('utf8');
         check(sums.split(/\r?\n/).some(line => line === `${target.archive_sha256}  ${files.tar}`), 'FLEET_SUMS_MISMATCH');
         const restored = await restoreTransport({ repository, version: target.version, archiveSha256: target.archive_sha256,
           dir, baseFilesOf: baseVersion => previousTars({ root, repository, version: baseVersion, pointer: basePointer }), deadline, now: clock, fetchAsset: (name, file, maxBytes, stop) => fetch(name, maxBytes, file, stop) });
