@@ -567,11 +567,13 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
       if (!advanced || hostedTickFailure(result) !== null) break;
     }
     // 块 V1：拍末对账写列车状态检查。它是显示不是门：写失败不改本拍结论，只记进 statusFailures，下一拍对账自然补上。
-    const statusFailures = status ? await reconcileTrainStatus({ transport: t, github, status, repository, runUrl, clock,
-      reason: typeof result?.reason === 'string' ? result.reason : null, observed }) : [];
+    const reconciled = status ? await reconcileTrainStatus({ transport: t, github, status, repository, runUrl, clock,
+      reason: typeof result?.reason === 'string' ? result.reason : null, observed }) : { failures: [], members: null };
+    const statusFailures = reconciled.failures;
     // 返回最后一步的 result（走到哪、在等什么），steps 记本拍每一步做了什么。
     // 块 A：本拍各步的带起结论跨步合并（最后一步带了 bringUps 时合并后的必非空，同名覆盖它）。
-    return { ...result, steps, ...(statusFailures.length ? { statusFailures } : {}), ...(bringUps.length ? { bringUps } : {}),
+    // 任务 5fb01d08：本拍计划里每个成员的 {pr,state,title}（拍末报告 members 的来源）；对账没跑或读不出服务端状态时为 null。
+    return { ...result, steps, statusMembers: reconciled.members, ...(statusFailures.length ? { statusFailures } : {}), ...(bringUps.length ? { bringUps } : {}),
       ...(hostedJudged ? { hostedRefused: hostedVerdict } : {}) };
   } catch (e) {
     // 块 A 独审返修 2：某一步抛错时，前面各步已做的带起也挂到错误上（入口拒绝分支打印），这一拍照旧抛出。
@@ -681,9 +683,12 @@ async function trainEvidence({ github, repository, batch }) {
 // 块 V2（规划 §2.7，任务 bd07572d）：结清（退队、落地）那一拍写失败时成员已离队离批，下一拍的队列与未结批里都没有它。服务端
 // work_pending 的 settled 带回近 24 小时结清的成员（M/20261203150000）；本拍没见到、head 上最新一条也还不是该终态的，按它重放
 // 当拍的结清事件算出同一条内容补写。已是该终态的只读不写。
+// 任务 5fb01d08：返回 { failures, members }。members 是每个成员 PR 上那条检查现在该有的 {pr, state, title}：取 trainStatusPlan 的同一产物
+// （不另算）；计划没改写的（在队、本拍没判门、上一条是 boarding_*）取它检查上现有的那条。整拍读不出服务端状态时 members 为 null。
 export async function reconcileTrainStatus({ transport, github, status, repository, runUrl = null, clock = Date.now, reason = null,
   observed = { views: new Map(), events: [], gates: new Map(), held: new Map(), landed: [], returning: new Map(), returned: [] } }) {
   const failures = [];
+  let members = null;
   const failed = (pr, e) => failures.push({ pr, reason: String(e?.code ?? e?.message ?? e) });
   try {
     const call = (action, fields = {}) => transport.command({ ...fields, action, scope: transport.scope?.contextKey,
@@ -768,6 +773,13 @@ export async function reconcileTrainStatus({ transport, github, status, reposito
     const healKeys = new Set(healing.map(keyOf));
     if (healKeys.size) plan.push(...trainStatusPlan({ repository, at, runUrl, events: healEvents, evidence, previous })
       .filter(entry => healKeys.has(keyOf(entry))));
+    const reported = new Map(plan.map(entry => [entry.pr, { pr: entry.pr, state: entry.state, title: entry.title }]));
+    for (const [key, { pr }] of candidates) {
+      const line = current[key];
+      if (!reported.has(pr) && typeof previous[key]?.state === 'string' && typeof line?.title === 'string')
+        reported.set(pr, { pr, state: previous[key].state, title: line.title });
+    }
+    members = [...reported.values()].sort((a, b) => a.pr - b.pr);
     for (const entry of plan) {
       const key = `${entry.pr}@${entry.headSha}`;
       if (!Object.hasOwn(current, key) || current[key] === undefined) continue;
@@ -777,8 +789,8 @@ export async function reconcileTrainStatus({ transport, github, status, reposito
           title: entry.title, summary: entry.summary, text: entry.text, detailsUrl: entry.detailsUrl, current: current[key] });
       } catch (e) { failed(entry.pr, e); }
     }
-  } catch (e) { failed(null, e); }
-  return failures;
+  } catch (e) { failed(null, e); members = null; }
+  return { failures, members };
 }
 
 // 块 A 独审返修 2：head 上有执行者 App 发的、从 from 带起出来的 kooyumi-main-merge 成功（clued-train-bring-up.mjs 的证明）。
@@ -1054,6 +1066,9 @@ export async function beatReport({ env, fetchImpl, actions, repository, reposito
     hosted_refused: result && Object.hasOwn(result, 'hostedRefused') ? result.hostedRefused : isPrivate ? false : null,
     park: typeof result?.facts?.park === 'string' && result.facts.park ? clip(result.facts.park) : standby ? 'hostedStandby' : landing?.route === 'park'
       ? clip(`landing_park:${Array.isArray(landing.missing) ? landing.missing.join(',') : 'unknown'}`) : null,
+    // 任务 5fb01d08：成员各自的状态与一句话（取自拍末对账的 trainStatusPlan 产物）；本拍没对账或读不出为 null，页面写“未报”。
+    members: Array.isArray(result?.statusMembers) ? result.statusMembers.slice(0, 200)
+      .map(({ pr, state, title }) => ({ pr, state: String(state), title: String(title ?? '').slice(0, 200) })) : null,
   };
 }
 
