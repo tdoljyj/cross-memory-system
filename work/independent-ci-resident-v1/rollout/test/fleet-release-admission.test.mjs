@@ -642,9 +642,10 @@ test('账本中的后项已应用而前项缺失时拒绝续跑', () => {
 test('25282558：生产现状快照（旧迁移已登记、新迁移未登记）只缺新迁移一条，不因旧探针不符而拒', () => {
   const heartbeat = '20261212010000_fleet_delivery_resident_heartbeat_v1.sql';
   const plan = planOf('a'.repeat(40));
-  assert.equal(plan.at(-1).file, heartbeat);
-  assert.ok(plan.at(-1).requires.includes('20261205203000_fleet_delivery_resident_rows_v1.sql'));
-  assert.ok(plan.at(-1).requires.includes('20261210200000_fleet_node_facts_v1.sql'));
+  const row = plan.find(entry => entry.file === heartbeat);
+  assert.ok(row, '清单里有这条迁移');
+  assert.ok(row.requires.includes('20261205203000_fleet_delivery_resident_rows_v1.sql'));
+  assert.ok(row.requires.includes('20261210200000_fleet_node_facts_v1.sql'));
   const productionNow = {
     base: true,
     applied: plan.filter(row => row.file !== heartbeat).map(({ name, version, digest }) => ({ name, version, digest })),
@@ -655,6 +656,32 @@ test('25282558：生产现状快照（旧迁移已登记、新迁移未登记）
   const after = { base: true, applied: plan.map(({ name, version, digest }) => ({ name, version, digest })),
     interfaces: Object.fromEntries(plan.map(row => [row.probe, true])) };
   assert.deepEqual(missingMigrations(plan, after), []);
+});
+
+// 任务 b886f783 PR-A：服务端双收节点版本串的迁移登记为必需。旧库的证据校验把 schemaVersion 2 判为 false，心跳整条被拒；
+// 迁移没应用就发布，整队节点会静默掉班，所以发布闸门要核到它已应用、探针读回真。去掉登记，这两条都红。
+test('b886f783 PR-A：20261212060000 登记为必需，探针读证据校验函数体；生产没应用时被点名缺，应用后不缺', () => {
+  const file = '20261212060000_fleet_version_v2.sql';
+  const plan = planOf('a'.repeat(40));
+  const row = plan.find(entry => entry.file === file);
+  assert.ok(row, '清单里有这条迁移');
+  assert.equal(row.probe, 'fleetVersionV2');
+  assert.ok(row.requires.includes('20261205030000_fleet_package_timestamp_v1.sql'));
+  const sql = readbackSql(plan);
+  const start = sql.indexOf("'fleetVersionV2', (");
+  assert.ok(start >= 0);
+  const probe = sql.slice(start).split(/\n'[A-Za-z]+', \(/)[0];
+  assert.match(probe, /fleet_delivery_evidence_ok_v1\(jsonb\)/);
+  assert.match(probe, /packageVersion/);
+  assert.match(probe, /fleet_version_order_v1\(text\)/);
+  assert.match(probe, /fleet_version_prefix_v1\(\)/);
+  const applied = plan.filter(entry => entry.file !== file).map(({ name, version, digest }) => ({ name, version, digest }));
+  // 生产现状：别的迁移都在，这条没应用，探针读回假。
+  assert.deepEqual(missingMigrations(plan, { base: true, applied, interfaces: Object.fromEntries(plan.map(entry => [entry.probe, entry.file !== file])) }), [file]);
+  assert.deepEqual(missingMigrations(plan, { base: true, applied: plan.map(({ name, version, digest }) => ({ name, version, digest })),
+    interfaces: Object.fromEntries(plan.map(entry => [entry.probe, true])) }), []);
+  const notRequired = JSON.parse(readFileSync(new URL('../fleet/release-migrations-not-required.json', import.meta.url), 'utf8'));
+  assert.equal(notRequired.some(entry => entry.file === file), false, '登记为必需，不再声明“不需要发布”');
 });
 
 test('25282558：只有 residentHeartbeat 探针检 lastHeartbeatAt，旧探针原样', () => {

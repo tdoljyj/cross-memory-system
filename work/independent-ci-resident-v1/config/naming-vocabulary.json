@@ -181,16 +181,29 @@
     },
     {
       "id": "legacy-server-evidence-v1",
-      "what": "服务端证据 v1 校验分支",
+      "what": "服务端对证据 v1 旧键名的接收与判定：迁移 20261212060000 里的 packageGeneration、installGeneration（心跳证据 schemaVersion 1 的键；v2 过渡期也收 installGeneration）及其 DB 测试",
       "deleteWhen": "两台都报证据 v2 且序号目录为新布局后，PR-G 用迁移删除",
       "permanent": false,
       "introducedBy": "PR-A",
-      "active": false,
-      "inactiveReason": "PR-A 引入；那个 PR 把本条改为 active:true（files、pattern 已写好，按实际落点增删）",
+      "active": true,
       "files": [
-        "work/independent-ci-resident-v1/src/fleet-delivery-evidence.mjs"
+        "apps/clued-cloud/supabase/migrations/20261212060000_fleet_version_v2.sql",
+        "apps/clued-cloud/tests/fleet-version-order-db.test.mjs"
       ],
-      "pattern": "LEGACY_EVIDENCE_V1|legacy_evidence_v1"
+      "pattern": "packageGeneration|installGeneration"
+    },
+    {
+      "id": "legacy-server-train-generation-key",
+      "what": "列车节点视图 ci_train_fleet_v1 输出里保留的旧数字键 generation，及它依赖的旧函数 fleet_package_generation_v1；迁移里对既有函数体的改写锚点必须逐字等于旧函数体，故旧列名 generation 只能原样出现",
+      "deleteWhen": "页面（PR-B 起读 version）与两台节点都换成 v2 证据后，PR-G 用迁移删除旧数字键、旧函数",
+      "permanent": false,
+      "introducedBy": "PR-A",
+      "active": true,
+      "files": [
+        "apps/clued-cloud/supabase/migrations/20261212060000_fleet_version_v2.sql",
+        "apps/clued-cloud/tests/fleet-version-order-db.test.mjs"
+      ],
+      "pattern": "generation"
     }
   ],
   "pending": {
