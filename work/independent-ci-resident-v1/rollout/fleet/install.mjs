@@ -1009,8 +1009,16 @@ export function readKit(bytes) {
   need(exact(k, ['contract', 'template', 'record', 'config', 'images']) && k.contract === KIT_CONTRACT, 'FIRST_INSTALL_KIT_REFUSED', 'shape');
   const t = k.template;
   need(exact(t, ['versionFacts', 'roles', 'formalSourceManifest', 'publicKeyPem', 'keyId', 'toolchainNodeSha256']), 'FIRST_INSTALL_KIT_REFUSED', 'template');
-  const factsBytes = unb64(t.versionFacts, 'FIRST_INSTALL_KIT_REFUSED', 'versionFacts');
-  const facts = pyLoads(factsBytes.toString('utf8'));
+  let factsBytes = unb64(t.versionFacts, 'FIRST_INSTALL_KIT_REFUSED', 'versionFacts');
+  let facts = pyLoads(factsBytes.toString('utf8'));
+  // LEGACY (naming PR-F, task b886f783; deleted with the legacy entry above): the sealed kit of an earlier Release carries its template node's
+  // facts as that node wrote them (linux-version-facts/1, `generation`), and a sealed kit's bytes never change (PREPARE_SEALED_TEMPLATE_REFUSED).
+  // Read here as readNode reads a node's own: the facts and the bytes handed on to the new node (first-install.py and the launcher assert /2)
+  // are the /2 document. Only the old format is let through; a /1 that is not a settled ordinal is refused below like a /2 that is not.
+  if (facts?.contract === LEGACY_FACTS_CONTRACT) {
+    try { facts = readLegacyLinuxFacts(facts); } catch (e) { if (e instanceof Refused) throw new Refused('FIRST_INSTALL_KIT_TEMPLATE_NOT_A_SETTLED_UPGRADE_ORDINAL', e.detail); throw e; }
+    factsBytes = Buffer.from(pyDumps(facts), 'utf8');
+  }
   need(facts?.contract === 'clued.independent-ci.linux-version-facts/2' && facts.staged === null && facts.pinsOk === true && HEX64.test(facts.ciSourceManifestSha256 ?? ''),
     'FIRST_INSTALL_KIT_TEMPLATE_NOT_A_SETTLED_UPGRADE_ORDINAL');
   const manifestBytes = unb64(t.formalSourceManifest, 'FIRST_INSTALL_KIT_REFUSED', 'formalSourceManifest');
