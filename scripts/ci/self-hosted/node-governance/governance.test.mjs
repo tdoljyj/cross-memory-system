@@ -252,7 +252,7 @@ test('a sweep that is not enough stops the runners; the hold goes into the statu
   assert.equal(r.suspended, 'True');
   const hold = JSON.parse(r.hold);
   assert.equal(hold.suspended, true);
-  assert.match(hold.detail, /^D: 9\.5 GB free \(stops below 10, resumes at 15\), memory 30 GB free \(stops below 6, resumes at 10\); cleanup before the stop: 9 -> 9\.5 GB$/);
+  assert.match(hold.detail, /^D: 9\.5 GB free \(stops below 10, resumes at 15\), memory 30 GB free \(stops below 6, resumes at 8\); cleanup before the stop: 9 -> 9\.5 GB$/);
   assert.match(r.log, /ALERT Suspend: Linux runners are stopped for low capacity/);
   assert.equal(r.state.suspended, true);
 });
