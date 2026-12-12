@@ -174,7 +174,8 @@ test('public: a beat 21 minutes ago with members waiting is red', async t => {
   await open(f);
   await resolveTrain(f, trainView({ trains: [train({ beat: beat({ at: minutesAgo(21) }), queue: waiting })] }));
   assert.ok(alerts(f).some(line => line.includes('列车一拍 21 分钟没来')), JSON.stringify(alerts(f)));
-  assert.match(f.text(), /#1366 · 队首/);
+  assert.match(f.text(), /#1366 · 未报/);
+  assert.ok(!f.text().includes('队首'));
 });
 
 // 修前必红（§4.2）公开 ②：同一输入、节点全静默，不出节点红；在班合格节点只作信息。
@@ -362,8 +363,9 @@ test('the page has one queue source: the train view; the merge slot list is neit
   assert.ok(!text.includes('合并位队列'), 'no merge slot list section');
   for (const word of ['修复登录', '合并列车', '旧任务', '没有 PR 持有或等待合并位', '第一位，正在合并', '自动优先级'])
     assert.ok(!text.includes(word), word);
-  assert.match(text, /#1366 · 队首/);
-  assert.match(text, /#1367 · 等候/);
+  assert.match(text, /#1366 · 未报/);
+  assert.match(text, /#1367 · 未报/);
+  for (const word of ['队首', '等候']) assert.ok(!text.includes(word), word);
   assert.deepEqual([...new Set([...f.calls, ...f.trainCalls].map(call => call.name))], [TRAIN_RPC], 'only the train view is called');
   assert.ok(!text.includes('现在：按'), 'no ordering setting line');
 });
@@ -416,10 +418,72 @@ test('switching accounts drops the previous account’s view', async t => {
   const f = fixture(PAGE); t.after(() => f.unmount());
   await open(f);
   await resolveTrain(f, trainView({ trains: [train({ queue: waiting })] }));
-  assert.match(f.text(), /#1366 · 队首/);
+  assert.match(f.text(), /#1366 · 未报/);
   f.emit('SIGNED_IN', session('someone-else'));
   assert.ok(!f.text().includes('#1366'));
   assert.ok(f.text().includes('正在读取列车与算力'));
   assert.equal(f.trainCalls.at(-1).name, TRAIN_RPC, 'the new account reads its own train view');
   assert.equal(f.calls.length, 0);
+});
+
+// 任务 5fb01d08（PLAN-5fb01d08-queue-page-20261213）：“托管列车”段三组——已上车（按批分行，成员并列不编号）、待上车（每 PR 一行，
+// 写缺什么，文字取列车状态检查的 title）、已合入（近 24 小时随批落地）。队首、等候、正在合并、入队分钟数、批号 batch_id 前缀都不出现。
+const S_SHA = '3459992c5428' + 'a'.repeat(28);
+const groupOf = (f, label) => f.nodes('ul').find(n => n.props['aria-label'] === label);
+const threeGroups = overrides => train({
+  batches: [{ batch_id: 'd30493a4' + 'e'.repeat(56), test_sha: S_SHA, state: 'waiting_checks',
+    members: [{ pr: 1682 }, { pr: 1683 }], checks_started_at: minutesAgo(4) }],
+  queue: [{ pr: 1682, state: 'head', queued_at: minutesAgo(30) }, { pr: 1683, state: 'waiting', queued_at: minutesAgo(29) },
+    { pr: 1684, state: 'waiting', queued_at: minutesAgo(20) }],
+  members: [
+    { pr: 1682, state: 'in_batch', title: '在批：S=3459992c5428，必需检查在跑' },
+    { pr: 1683, state: 'in_batch', title: '在批：S=3459992c5428，必需检查在跑' },
+    { pr: 1684, state: 'boarding_wait', title: '等上车门：缺 contract-placement、affected-tests' }],
+  landed: [{ pr: 1681, test_sha: '1111111111aa' + 'b'.repeat(28), at: minutesAgo(90) }], ...overrides,
+});
+
+test('the train section has three groups: on board by batch, waiting to board with what is missing, merged in 24 hours', async t => {
+  const f = fixture(PAGE); t.after(() => f.unmount());
+  await open(f);
+  await resolveTrain(f, trainView({ trains: [threeGroups()] }));
+  const text = f.text();
+  for (const heading of ['已上车', '待上车', '已合入（近 24 小时）'])
+    assert.ok(f.nodes('h3').some(n => f.text(n) === heading), heading);
+  const boarded = groupOf(f, '已上车'), pending = groupOf(f, '待上车'), landed = groupOf(f, '已合入');
+  assert.ok(boarded && pending && landed, 'each group is its own list');
+  // 已上车：一批一行，成员并列、不编号；#1684 不在车上。
+  assert.equal(f.nodes('li', boarded).length, 1);
+  assert.match(f.text(boarded), /批 S=3459992c5428 · 等检查 · 成员 #1682、#1683/);
+  assert.ok(!f.text(boarded).includes('#1684'), 'a waiting member is not on board');
+  // 待上车：每 PR 一行，写缺什么；已在批里的 #1682、#1683 不再出现。
+  assert.deepEqual(f.nodes('li', pending).map(n => f.text(n)), ['#1684 · 等上车门：缺 contract-placement、affected-tests']);
+  // 已合入：近 24 小时随批落地的成员。
+  assert.equal(f.nodes('li', landed).length, 1);
+  assert.match(f.text(landed), /#1681 · 已随批落地（S=1111111111aa）/);
+  for (const word of ['队首', '等候', '正在合并', 'd30493a4', '入队'])
+    assert.ok(!text.includes(word), word);
+  assert.ok(!/#\d+ · \d+/.test(text) && !/^\s*\d+\./m.test(text), 'members are not numbered');
+  assert.ok(f.nodes('ol').length === 0, 'no ordered list');
+  const source = readFileSync(new URL('../app/merge-queue/page.tsx', import.meta.url), 'utf8');
+  for (const gone of ['MEMBER_STATE', '队首', '等候', 'queuedAt']) assert.ok(!source.includes(gone), gone);
+});
+
+test('an old beat report without members says 未报 for each waiting member and does not throw', async t => {
+  const f = fixture(PAGE); t.after(() => f.unmount());
+  await open(f);
+  await resolveTrain(f, trainView({ trains: [threeGroups({ members: undefined })] }));
+  assert.deepEqual(f.nodes('li', groupOf(f, '待上车')).map(n => f.text(n)), ['#1684 · 未报']);
+  assert.ok(!f.text().includes('暂时读不到列车与算力'));
+  // 报了 members 但这个 PR 不在其中：同样写未报，不猜。
+  await resolveTrainAgain(f, trainView({ trains: [threeGroups({ members: [{ pr: 1700, state: 'queued', title: '排队第 1 位，等组批' }] })] }));
+  assert.deepEqual(f.nodes('li', groupOf(f, '待上车')).map(n => f.text(n)), ['#1684 · 未报']);
+});
+
+test('empty groups say so in a muted line', async t => {
+  const f = fixture(PAGE); t.after(() => f.unmount());
+  await open(f);
+  await resolveTrain(f, trainView({ trains: [train()] }));
+  for (const label of ['已上车', '待上车', '已合入']) assert.equal(groupOf(f, label), undefined, label);
+  for (const line of ['没有批在车上', '没有成员在等上车', '近 24 小时没有成员合入'])
+    assert.ok(f.text().includes(line), line);
 });

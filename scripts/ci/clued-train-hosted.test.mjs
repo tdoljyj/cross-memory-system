@@ -409,3 +409,56 @@ test('C11 waiting_checks 里一个成员被撤回准入：S 全绿后落地被�
   assert.equal(hostedEntry.hostedTickFailure(next), null, String(hostedEntry.hostedTickFailure(next)));
   assert.deepEqual(w.effects.main, [], 'main 不动');
 });
+
+// 任务 5fb01d08（PLAN-5fb01d08-queue-page-20261213）：拍末报告带 members:[{pr,state,title}]，取自 trainStatusPlan 同一产物（也就是写到 PR 上
+// kooyumi-train-status 检查里的那条 title），页面“待上车”一行一行读它，不另算。修前 beatReport 没有 members，三例红。
+const statusReader = { profiles: () => ({}), visibility: async () => 'private', runners: async () => ({ runners: null, reason: 'runners_unread' }) };
+const reportOf = result => hostedEntry.beatReport({ env: {}, fetchImpl: null, actions: null, repository: REPO, repositoryId: REPOSITORY_ID,
+  appId: EXECUTOR, key: null, installationId: 1, clock, fleet: [], result, error: null, reader: statusReader });
+async function statusBeat(w) {
+  const rpc = async (name, input) => (input.action === 'ci_flaky_pending' ? { status: 'ok', pending: [] } : w.server(input.command));
+  const transport = await openHostedTransport({ rpc, repository: REPO, repositoryId: REPOSITORY_ID, sourceManifestSha256: SOURCE });
+  return hostedEntry.hostedBeat({ transport, github: w.github, landing: w.landing, job: trainJob(SOURCE), layerOfPaths: () => 'code',
+    clock, executorAppId: EXECUTOR, actions: w.flakyActions, rpc, repository: REPO, log: () => {}, env: {}, status: w.statusPort });
+}
+
+test('beatReport 带 members：每个成员 {pr,state,title}，来自本拍写到 PR 检查里的同一条计划产物', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  w.boarding.get(MEMBERS[0].headSha).runs = [boardingRun({ gitleaks: 'failure', trivy: 'failure' })];
+  const result = await statusBeat(w);
+  const written = w.statusOf(MEMBERS[0].pr, MEMBERS[0].headSha);
+  assert.ok(written, '本拍把状态写到了 PR 检查上');
+  const report = await reportOf(result);
+  assert.deepEqual(report.members, [{ pr: MEMBERS[0].pr, state: written.json.state, title: written.output.title }], JSON.stringify(report.members));
+  assert.match(report.members[0].title, /gitleaks 未通过/);
+  assert.match(report.members[0].title, /trivy 未通过/);
+});
+
+test('对账读不出服务端状态（整拍失败）或拍没有对账：members 为 null，不是空数组', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  const noStatus = await waitingBeat({});
+  assert.equal((await reportOf(noStatus)).members, null, '没有对账端口：没读，不报');
+  const rpc = async (name, input) => (input.action === 'ci_flaky_pending' ? { status: 'ok', pending: [] }
+    : input.command?.action === 'work_pending' ? { status: 'rejected', error_code: 'x' } : w.server(input.command));
+  const failures = await hostedEntry.reconcileTrainStatus({ transport: { command: async fields => rpc('x', { command: fields }) },
+    github: w.github, status: w.statusPort, repository: REPO, clock });
+  assert.equal(failures.members, null);
+  assert.equal(failures.failures.length, 1);
+});
+
+test('reconcileTrainStatus：在队、本拍没判门、上一条是 boarding_wait 的成员计划不改写，members 仍报它检查上现有的那条 title', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const head = 'a'.repeat(40);
+  const existing = { status: 'queued', conclusion: null, title: '等上车门：缺 contract-placement、affected-tests', summary: 's',
+    text: JSON.stringify({ v: 1, pr: 1684, head, state: 'boarding_wait', reason: null }), detailsUrl: null };
+  const writes = [];
+  const out = await hostedEntry.reconcileTrainStatus({
+    transport: { command: async () => ({ status: 'ok', queue: [{ pr: 1684, headSha: head, position: 1 }], active_batch_ids: [] }) },
+    github: {}, status: { readTrainStatus: async () => existing, upsertTrainStatus: async row => writes.push(row) },
+    repository: REPO, clock });
+  assert.deepEqual(writes, [], '计划没有改写它');
+  assert.deepEqual(out.failures, []);
+  assert.deepEqual(out.members, [{ pr: 1684, state: 'boarding_wait', title: existing.title }]);
+});

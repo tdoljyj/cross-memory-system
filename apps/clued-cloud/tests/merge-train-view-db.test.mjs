@@ -178,3 +178,79 @@ test('视图的批带 test_sha，batch_id 原样返回；还没定 S 的批 test
   assert.equal(forming.test_sha, null);
   assert.equal(forming.batch_id, batchId);
 });
+
+// 任务 5fb01d08（PLAN-5fb01d08-queue-page-20261213）：待上车写缺什么靠一拍报来的 members:[{pr,state,title}]，已合入靠
+// ci_train_settled_v1 的 landed 行。beat_report 存 members 并在视图里原样交出；没报（老报告、旧节拍）为 null，不当空数组；
+// 形状不对整条拒、不写半行。
+const members = [
+  { pr: 1682, state: 'in_batch', title: '在批：S=3459992c5428，必需检查在跑' },
+  { pr: 1684, state: 'boarding_wait', title: '等上车门：缺 contract-placement、affected-tests' },
+];
+
+test('beat_report 带 members：视图原样交出；不带（老报告）为 null，后一拍不带会清掉前一拍的', async t => {
+  const d = await setup(t);
+  const hx = await d.hostedExecutor();
+  const old = await d.command(hx, 'beat_report', { report: report() });
+  assert.equal(old.status, 'ok', JSON.stringify(old));
+  assert.equal((await view(d)).trains[0].members, null, 'an old report has no members: null, not []');
+  const reply = await d.command(hx, 'beat_report', { report: report({ members }) });
+  assert.equal(reply.status, 'ok', JSON.stringify(reply));
+  assert.deepEqual((await view(d)).trains[0].members, members);
+  const empty = await d.command(hx, 'beat_report', { report: report({ members: [] }) });
+  assert.equal(empty.status, 'ok', JSON.stringify(empty));
+  assert.deepEqual((await view(d)).trains[0].members, [], 'an empty list is reported, not missing');
+  const again = await d.command(hx, 'beat_report', { report: report({ members: null }) });
+  assert.equal(again.status, 'ok', JSON.stringify(again));
+  assert.equal((await view(d)).trains[0].members, null);
+});
+
+test('beat_report 的 members 形状不对整条拒、不写半行；视图上的列车目标其余字段不变', async t => {
+  const d = await setup(t);
+  const hx = await d.hostedExecutor();
+  const good = { pr: 1682, state: 'queued', title: '排队第 1 位，等组批' };
+  const bad = [
+    'not-an-array', { pr: 1682 }, [{ ...good, pr: '1682' }], [{ ...good, pr: 0 }], [{ ...good, pr: 1.5 }], [{ ...good, state: '' }],
+    [{ ...good, state: 'x'.repeat(65) }], [{ ...good, title: 7 }], [{ ...good, title: 'x'.repeat(201) }], [null], [[good]],
+    Array.from({ length: 201 }, (_, i) => ({ ...good, pr: i + 1 })),
+  ];
+  for (const each of bad)
+    await assert.rejects(d.command(hx, 'beat_report', { report: report({ members: each }) }), /ci_train_beat_report_invalid/, JSON.stringify(each).slice(0, 80));
+  assert.deepEqual(await beatRows(d), []);
+  const edge = await d.command(hx, 'beat_report', { report: report({ members: [{ ...good, title: '' }, { ...good, pr: 1683, title: 'x'.repeat(200) }] }) });
+  assert.equal(edge.status, 'ok', JSON.stringify(edge));
+  assert.equal((await beatRows(d)).length, 1);
+  const [train] = (await view(d)).trains;
+  assert.deepEqual(Object.keys(train).sort(), ['batches', 'beat', 'landed', 'members', 'queue', 'repository', 'target_branch']);
+});
+
+test('视图的 landed 只列随批落地（落地对账已结清）的成员，写 S（该批 test_sha）和落地时刻；落地被撤销的批不列', async t => {
+  const d = await setup(t);
+  const hx = await d.hostedExecutor();
+  const reply = await d.command(hx, 'beat_report', { report: report() });
+  assert.equal(reply.status, 'ok', JSON.stringify(reply));
+  assert.deepEqual((await view(d)).trains[0].landed, [], 'nothing landed: an empty list');
+  const receipt = await d.one(d.admin, `select id from public.clued_audit_receipts where created_at>clock_timestamp()-interval '1 hour' limit 1`);
+  const testSha = d.sha('1111111111aa staging merge');
+  const land = async (name, members, sha, landing) => {
+    const batchId = d.digest(`batch ${name}`);
+    await d.admin.query(`insert into clued_private.ci_train_batches_v2(
+      batch_id,user_id,project_id,repository_id,target_branch,base_sha,source_manifest_sha256,policy_version,members,
+      state,node_id,binding_id,binding_generation,key_version,expires_at,receipt_id,test_sha)
+      values($1,$2,$3,$4,'main',$5,$6,'fixture',$7,'completed',$8,$9,1,1,clock_timestamp()+interval '1 hour',$10,$11)`,
+    [batchId, d.user, d.project, d.repositoryId, d.sha('base'), d.digest('source'), JSON.stringify(members), hx.id, d.db.binding, d.uuid(), sha]);
+    await d.admin.query(`insert into clued_private.ci_train_landing_v2(effect_key,landing_slot_key,batch_id,generation,state,intent,
+        successor_ref_oid,evidence_digest,receipt_id)
+      values($1,$2,$3,1,$4,'{}'::jsonb,$5,$6,$7)`,
+    [d.digest(`effect ${name}`), `slot ${name}`, batchId, landing, d.sha(`ref ${name}`), d.digest(`evidence ${name}`), receipt.id]);
+  };
+  // 外键指向的回执、节点代次不造，写入时关掉外键触发器（同本文件上一例）。
+  await d.admin.query('set session_replication_role=replica');
+  try {
+    await land('settled', [{ pr: 1681, headSha: d.sha('head 1681') }, { pr: 1680, headSha: d.sha('head 1680') }], testSha, 'settled');
+    await land('revoked', [{ pr: 1679, headSha: d.sha('head 1679') }], d.sha('revoked test'), 'revoked');
+  } finally { await d.admin.query('set session_replication_role=origin'); }
+  const [train] = (await view(d)).trains;
+  assert.deepEqual(train.landed.map(row => [row.pr, row.test_sha]), [[1680, testSha], [1681, testSha]], JSON.stringify(train.landed));
+  assert.ok(train.landed.every(row => Number.isFinite(Date.parse(row.at))), JSON.stringify(train.landed));
+  assert.deepEqual(Object.keys(train.landed[0]).sort(), ['at', 'pr', 'test_sha']);
+});
