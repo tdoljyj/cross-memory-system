@@ -1,3 +1,4 @@
+-- clued-release: breaking 删 fleet_package_generation_v1(text)/fleet_package_version_v1(numeric)：仓库内已无调用者，两台线上节点均装 g20261213050845 且证据全为 schemaVersion 2，最新封存代契约回放对本树零跳过；证据校验同迁移起只收 schemaVersion 2
 -- 清理：删证据 schemaVersion 1 的接受分支与随之无用的旧版本数字函数（任务 b886f783 PR-G，PLAN-version-naming-20261212-v3 §6 S6、§8 PR-G）。
 -- 清零前置（2026-12-13 06:30 北京时间核过）：两台在班节点都已装上 g20261213050845、证据全是 schemaVersion 2，fleet_version_prefix_v1() 返回 'v'；
 -- 节点端的 v1 读写与旧键兼容读在同一提交里删除，不再有 schemaVersion 1 的发送方。这条迁移让服务端也不再收：
