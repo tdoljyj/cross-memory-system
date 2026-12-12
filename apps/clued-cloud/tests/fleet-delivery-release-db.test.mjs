@@ -102,7 +102,7 @@ test('真实舰队资产和迁移贯通预检、接受、封存与节点入口',
       try {
         return await seal({ request: release.prepared.request, ghCommand: release.ghCommand, index: release.index,
           now: sqlNow, openOnly, deadline: pollNow + 1_200_000,
-          deps: { readStatus: resource => readStatus(release, resource), generationTags: release.generationTags,
+          deps: { readStatus: resource => readStatus(release, resource), versionTags: release.versionTags,
             fleetWorkflow: (...args) => workflow(release, ...args), clock: pollClock,
             sleep: async ms => { if (openError) throw openError; pollNow += ms; } } });
       } catch (error) { throw openError ?? error; }
@@ -888,11 +888,11 @@ test('旧摘牌换封存 Grant 后，等待新回执和验证开始后的同序�
     const delist = (grant, operation, consent = true) => maintenance('delist', { grant_id: grant.grantId,
       operation_id: operation, method: 'reinstall', ...(consent ? { sole_node_agreed: true } : {}) });
     const tick = () => admin.query('select clued_private.fleet_maintenance_tick_v1($1)', [owner]);
-    const beat = async (pkg, source, packageGeneration, options) => {
+    const beat = async (pkg, source, packageVersion, options) => {
       const at = await dbValue(admin, "select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') v");
       const observedAt = options.observationAt ?? Date.parse(at) - (options.observationAgeMs ?? 0);
       if (options.observationAt !== undefined) assert.ok(Date.parse(at) - observedAt < 5 * 60_000);
-      const fixture = await deliveryHeartbeatFixture(t, { now: observedAt, nodeId: standby, source, packageGeneration,
+      const fixture = await deliveryHeartbeatFixture(t, { now: observedAt, nodeId: standby, source, packageVersion,
         target: { grant_id: pkg.grantId, receipt_id: pkg.receiptId, acceptance_sha256: pkg.acceptanceSha256 }, ...options });
       await fixture.relay();
       const { fleet_delivery: delivery, ...heartbeat } = await fixture.heartbeat({ denyBroker: true });
@@ -904,7 +904,7 @@ test('旧摘牌换封存 Grant 后，等待新回执和验证开始后的同序�
       assert.equal((await rpc(payload)).status, 'ok');
       return payload;
     };
-    const oldBeat = await beat(old, installedSource, 33, { installGeneration: 2 });
+    const oldBeat = await beat(old, installedSource, 'g000033', { installGeneration: 2 });
     const oldDrain = await delist(old, oldOp);
     assert.equal(oldDrain.install_ready, true);
     const next = await seedSealedPackage(db, 34, newSource);
@@ -936,11 +936,11 @@ test('旧摘牌换封存 Grant 后，等待新回执和验证开始后的同序�
     for (const options of [{ observationAt: new Date(verifyStartedAt).getTime() - 1000 },
       { selfcheckOnly: true }, { processClearance: null }, { processClearance: false },
       { repeatReceipt: initial }, { observationAgeMs: 6 * 60_000 }]) {
-      await beat(next, newSource, 34, { installGeneration: 1, ...options });
+      await beat(next, newSource, 'g000034', { installGeneration: 1, ...options });
       await tick();
       assert.equal((await status()).state, 'delisted');
     }
-    const complete = await beat(next, newSource, 34, { installGeneration: 1 });
+    const complete = await beat(next, newSource, 'g000034', { installGeneration: 1 });
     assert.notEqual(complete.fleet_delivery.installReceiptSha256, initial);
     assert.ok(complete.fleet_delivery.processClearance);
     await tick();

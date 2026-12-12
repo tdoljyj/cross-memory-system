@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FLEET_FACTS_CONTRACT } from '../../src/fleet-facts.mjs';
-import { packageGenerationOf } from '../../src/selfcheck.mjs';
+import { versionOrderOf } from '../../src/selfcheck.mjs';
 
 const hex = /^[0-9a-f]{64}$/;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -305,7 +305,7 @@ export async function fleetRingwalk({ registry, recipients, judge }) {
     if (observedAt - heartbeatAt > STALE_AFTER_MS) { skip('HEARTBEAT_STALE'); continue; }
     const facts = row.facts ?? null;
     if (!facts) {
-      const generation = packageGenerationOf(row.packageVersion);
+      const generation = versionOrderOf(row.packageVersion);
       if (generation === null || generation === undefined || generation <= RINGWALK_LAST_COLLECTORLESS_GENERATION) skip('NO_COLLECTOR');
       else missing('NO_FACTS');
       continue;
