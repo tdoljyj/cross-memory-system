@@ -697,6 +697,8 @@ test('b886f783 PR-A2：20261212080000 登记为必需；生产现状快照只缺
   assert.ok(row, '清单里有这条迁移');
   assert.equal(row.probe, 'fleetVersionGates');
   assert.ok(row.requires.includes('20261212060000_fleet_version_v2.sql'));
+  // 通知标题与标签函数的补丁锚点来自 20261208010000：不登记它，A2 在生产上找不到锚点；登记了而不依赖它，顺序无保证。
+  assert.ok(row.requires.includes('20261208010000_owner_notice_package_label_v1.sql'));
   assert.equal(plan.at(-1).file, file, '排在清单末尾');
   const ledger = entries => entries.map(({ name, version, digest }) => ({ name, version, digest }));
   // 生产现状：别的迁移都在、函数体是旧文本。新探针读回假；三个旧探针读回真（旧文本也认）。
@@ -746,6 +748,38 @@ test('b886f783 PR-A2：fleetVersionGates 探针核十处新文本；三个旧探
   for (const name of ['train', 'landing', 'pendingDelivery', 'fleetVersionV2']) {
     assert.equal(probe(name).includes(newPrevious) || probe(name).includes(newGate), false, name);
   }
+});
+
+// 任务 b886f783 PR-A2：A2 迁移用补丁助手改 20261208010000 建的 fleet_package_label_v1 与重建的 owner_request_notice_v1，
+// 所以 20261208010000 必须登记（发布清单覆盖测试把它判为“被登记项的锚点所需”，声明“不需要发布”也不行）。
+// 它的探针只读 A2 补丁之外的文本：生产现状（旧文本）与 A2 应用后（新文本）读回都真，否则发布会被自己的迁移锁死。
+test('b886f783 PR-A2：20261208010000 登记为必需，排在 A2 之前；探针不含 A2 改掉的文本；生产现状只缺 A2 一条', () => {
+  const file = '20261208010000_owner_notice_package_label_v1.sql';
+  const gates = '20261212080000_fleet_version_gates_v1.sql';
+  const plan = planOf('a'.repeat(40));
+  const row = plan.find(entry => entry.file === file);
+  assert.ok(row, '清单里有这条迁移');
+  assert.equal(row.probe, 'ownerNoticePackageLabel');
+  assert.ok(row.requires.includes('20261205030000_fleet_package_timestamp_v1.sql'), '标签函数调 fleet_package_generation_v1');
+  assert.ok(row.requires.includes('20261206100000_owner_request_notify_v1.sql'), '重建的是它建的 owner_request_notice_v1');
+  assert.ok(plan.findIndex(entry => entry.file === file) < plan.findIndex(entry => entry.file === gates));
+  const sql = readbackSql(plan);
+  const start = sql.indexOf("'ownerNoticePackageLabel', (");
+  assert.ok(start >= 0);
+  const probe = sql.slice(start).split(/\n'[A-Za-z]+', \(/)[0];
+  assert.match(probe, /fleet_package_label_v1\(text\)/);
+  assert.match(probe, /owner_request_notice_v1\(clued_private\.owner_requests_v1\)/);
+  // 探针不含 A2 换掉的文本（标签函数开头的 case 判断）与 A2 新写的文本；通知里 coalesce 那一句在 A2 之后仍原样留在 else 分支，所以前后都认。
+  assert.doesNotMatch(probe, /fleet_package_generation_v1\(p_version\)=0/);
+  assert.doesNotMatch(probe, /fleet_version_order_v1|'版本 '/);
+  const ledger = entries => entries.map(({ name, version, digest }) => ({ name, version, digest }));
+  const productionNow = { base: true, applied: ledger(plan.filter(entry => entry.file !== gates)),
+    interfaces: Object.fromEntries(plan.map(entry => [entry.probe, entry.file !== gates])) };
+  assert.deepEqual(missingMigrations(plan, productionNow), [gates]);
+  assert.throws(() => missingMigrations(plan, { ...productionNow, interfaces: { ...productionNow.interfaces, [row.probe]: false } }),
+    { code: 'FLEET_MIGRATION_INTERFACE_MISMATCH' });
+  const notRequired = JSON.parse(readFileSync(new URL('../fleet/release-migrations-not-required.json', import.meta.url), 'utf8'));
+  assert.equal(notRequired.some(entry => entry.file === file), false, '登记为必需，不再声明“不需要发布”');
 });
 
 test('25282558：只有 residentHeartbeat 探针检 lastHeartbeatAt，旧探针原样', () => {

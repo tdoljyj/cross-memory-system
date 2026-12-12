@@ -217,6 +217,13 @@ const probes = {
   staleInPlaceReinstall: `(case when to_regtype('clued_private.fleet_maintenance_v1') is not null then
       ${procedure('fleet_reinstall_eligible_v1(clued_private.fleet_maintenance_v1,uuid)', 'boolean',
     bodyContains("((m).method='in_place' and (m).grant_id is distinct from target)"))} else false end)`,
+  // 通用节点包文案按包名显示（任务 d8cca54f，20261208010000）：包名转人读文字只在 fleet_package_label_v1 一处，通知把 fleet.accept 的 what 换成它。
+  // 20261212080000（b886f783 PR-A2）用补丁助手改这两个函数体：标签函数换掉开头的 case 判断，通知把 coalesce(label,…) 并入 else 分支。
+  // 探针只读两处补丁都不动的文本，迁移前后读回都真；A2 的补丁锚点来自本条，所以 A2 必须依赖本条（发布清单覆盖测试的“锚点”规则）。
+  ownerNoticePackageLabel: `${procedure('fleet_package_label_v1(text)', 'text', `p.provolatile = 'i'
+    and ${bodyContains("else substr(p_version,2,char_length(p_version)-11)||'-'||substr(t,1,2)||'-'||substr(t,3,2)||' '")}`)}
+    and ${procedure('owner_request_notice_v1(clued_private.owner_requests_v1)', 'jsonb', `p.provolatile = 's' and p.prosecdef
+    and ${bodyContains("'通用节点包 '||coalesce(clued_private.fleet_package_label_v1(p.parts[2]),p.parts[2])")}`)}`,
   // 节点告警随心跳上云：告警行落表，心跳校验 alerts 后写行，每日清理按名找到保留规则。
   ownerNodeAlerts: `${relation('owner_node_alerts_v1', { id: 'uuid', user_id: 'uuid', node_id: 'uuid', kind: 'text',
     key: 'text', text: 'text', reported_at: 'timestamptz', created_at: 'timestamptz', last_seen_at: 'timestamptz' })}

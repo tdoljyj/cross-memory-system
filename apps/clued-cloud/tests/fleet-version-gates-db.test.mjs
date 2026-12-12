@@ -106,7 +106,9 @@ test('门槛按版本比较键：登记快照、接受门、previous_seal 收 v�
     assert.deepEqual(await classify(), { [V]: 'current', [G_NEW]: 'previous', g000040: 'outside', [OLD_TAG]: 'outside' });
     assert.deepEqual(await classify(grants[V]), { [V]: 'revoked', [G_NEW]: 'current', g000040: 'previous', [OLD_TAG]: 'outside' },
       '撤销预览：前任顺位补上，旧 tag 仍在所有 g 之后');
-    assert.deepEqual(await classify(grants[G_NEW]), { [V]: 'current', [G_NEW]: 'revoked', g000040: 'previous', [OLD_TAG]: 'outside' });
+    // 撤销夹在中间的一包：封存序列保留相邻关系（fleet_seals_v1 的 first_live+1 是被撤销的那一包本身），不越过它借用更老的 g000040。
+    assert.deepEqual(await classify(grants[G_NEW]), { [V]: 'current', [G_NEW]: 'revoked', g000040: 'outside', [OLD_TAG]: 'outside' },
+      '撤销夹在中间的一包：相邻关系不变，上一封存位被它自己占着，不借用更老的一包');
 
     // 9. 残留引用：除白名单外，任何函数体不再引用 fleet_package_generation_v1。
     // ci_train_fleet_v1 的旧数字列留给清理阶段与旧函数一起删。
