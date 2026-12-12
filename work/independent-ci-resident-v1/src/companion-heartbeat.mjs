@@ -238,8 +238,8 @@ export function parseHeartbeatReply(v) {
 // before the migration, a timeout) is a failed beat. The token itself never leaves the process; no body is ever logged.
 export function supabaseCiCommandRequest({ supabaseUrl, publishableKey, fetchImpl = globalThis.fetch, timeoutMs = HEARTBEAT_TIMEOUT_MS }) {
   if (!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(supabaseUrl ?? '') || !/^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey ?? '')) throw new Error('HEARTBEAT_TRANSPORT_CONFIG_INVALID');
-  // The queue report (queue-report.mjs#QueueReporter, the node's queue view for the merge queue page) shares this raw request:
-  // the same call, the answer as { status, data } (null over REPLY_MAX_BYTES), so a caller can read an error_code out of any
+  // PR-C (task 53326f79): the queue report that used to share this raw request is gone with the node queue view;
+  // the answer stays { status, data } (null over REPLY_MAX_BYTES), so a caller can read an error_code out of any
   // status. The heartbeat's own transport below keeps its own verdicts on the same call shape.
   return async ({ payload }, { token, signal = AbortSignal.timeout(timeoutMs) }) => {
     const r = await fetchImpl(`${supabaseUrl}/rest/v1/rpc/${HEARTBEAT_RPC}`, { method: 'POST', signal,

@@ -7,21 +7,15 @@ import { supabase } from "../supabase-browser";
 import "../contexts/contexts.css";
 import "../confirm/owner.css";
 import { type Beat, type FleetNode, type NodeStatus, type Train, type TrainView, isPublic, packageLabelOf, parseTrainView, privateRepository,
-  timestamp, trainAlerts, trainWarnings } from "./train-view";
+  trainAlerts, trainWarnings } from "./train-view";
 
-// The account setting carries the version the page showed. The train and compute sections (clued_merge_train_view_v1) are the
-// page's only queue source (who is queued, who is on the train); their red and yellow lines are the pure functions of ./train-view.
-// clued_merge_queue_v1 is read only for the ordering setting; its merge slot list is not shown.
+// The train and compute sections (clued_merge_train_view_v1) are the page's only source (who is queued,
+// who is on the train); their red and yellow lines are the pure functions of ./train-view. Task 53326f79
+// PR-C: the page no longer reads the queue ordering setting; those two page RPCs are dropped by
+// migration 20261212050000, so only the train view read stays.
 type Json = Record<string, unknown>;
-type Ordering = "fifo" | "priority";
-type Setting = { ordering: Ordering; version: number; isDefault: boolean; updatedAt: string | null };
-type View = { setting: Setting };
 const object = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
-const MESSAGES: Record<string, string> = {
-  direct_human_session_required: "需要你本人直接登录 BeamingFace，授权给应用的登录不能查看或切换合并顺序。",
-  merge_queue_setting_session_required: "当前登录缺少会话信息，请退出后重新登录。",
-  merge_queue_setting_version_conflict: "合并顺序在你打开页面后被改过，已显示最新状态，请确认后再切换。",
-};
+const MESSAGES: Record<string, string> = {};
 class RequestFailure extends Error {}
 
 async function rpc(name: string, input: Json): Promise<Json> {
@@ -42,18 +36,6 @@ async function rpc(name: string, input: Json): Promise<Json> {
   return value;
 }
 
-function parseSetting(value: unknown): Setting {
-  if (!object(value) || (value.ordering !== "fifo" && value.ordering !== "priority") || typeof value.version !== "number")
-    throw new RequestFailure("服务返回了无法识别的结果。");
-  return { ordering: value.ordering, version: value.version, isDefault: value.default === true,
-    updatedAt: typeof value.updated_at === "string" ? value.updated_at : null };
-}
-
-function parseView(value: Json): View {
-  return { setting: parseSetting(value.setting) };
-}
-
-const ORDERING_TITLE: Record<Ordering, string> = { fifo: "按排队先后", priority: "按任务优先级" };
 const MINUTE = 60_000;
 const SHANGHAI_TIME = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
@@ -142,11 +124,8 @@ function renderTrainView(view: TrainView) {
 export default function MergeQueuePage() {
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
-  const [view, setView] = useState<View | null>(null);
   const [train, setTrain] = useState<TrainView | "unavailable" | null>(null);
   const [working, setWorking] = useState(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const current = useRef<Session | null>(null);
   const epoch = useRef(0);
   const trainRequest = useRef<number | null>(null);
@@ -160,15 +139,10 @@ export default function MergeQueuePage() {
       current.current = next; setSession(next); setReady(true);
       if (!changed) return;
       ++epoch.current;
-      setView(null); setTrain(null); setError(""); setNotice(""); setWorking(false);
+      setTrain(null); setWorking(false);
     });
     return () => { disposed = true; ++lifetime.current; data.subscription.unsubscribe(); };
   }, []);
-
-  useEffect(() => {
-    if (session) void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session?.user.id]);
 
   useEffect(() => {
     if (!session) return;
@@ -204,40 +178,6 @@ export default function MergeQueuePage() {
     }
   }
 
-  async function load(keepMessages = false) {
-    const generation = epoch.current;
-    setWorking(true);
-    if (!keepMessages) { setError(""); setNotice(""); }
-    try {
-      const value = parseView(await rpc("clued_merge_queue_v1", {}));
-      if (epoch.current === generation) setView(value);
-    } catch (failure) {
-      if (epoch.current === generation) setError(failure instanceof RequestFailure ? failure.message : "暂时无法读取合并排队。");
-    } finally { if (epoch.current === generation) setWorking(false); }
-  }
-
-  async function turn(ordering: Ordering) {
-    if (!current.current || working || !view) return;
-    const generation = epoch.current;
-    setWorking(true); setError(""); setNotice("");
-    let reload = false;
-    try {
-      const value = await rpc("clued_merge_queue_ordering_set_v1", { ordering, base_version: view.setting.version });
-      if (epoch.current !== generation) return;
-      const setting = parseSetting(value);
-      setView((previous) => previous ? { ...previous, setting } : previous);
-      setNotice("已保存设置：" + ORDERING_TITLE[setting.ordering] + "。");
-      reload = true;
-    } catch (failure) {
-      if (epoch.current !== generation) return;
-      setError(failure instanceof RequestFailure ? failure.message : "结果未知，请刷新页面核对。");
-      reload = true;
-    } finally { if (epoch.current === generation) setWorking(false); }
-    if (reload && epoch.current === generation) await load(true);
-  }
-
-  const setting = view?.setting ?? null;
-  const other: Ordering = setting?.ordering === "priority" ? "fifo" : "priority";
   return <main className="context-page owner-confirm">
     <header><Link href="/">BeamingFace</Link> <Link href="/work-claims">谁在做哪个任务</Link> <Link href="/agent-messages">Agent 消息</Link></header>
     <h1>合并排队</h1>
@@ -246,20 +186,7 @@ export default function MergeQueuePage() {
       {train === null ? <p role="status">正在读取列车与算力…</p>
         : train === "unavailable" ? <p role="status">暂时读不到列车与算力</p>
         : renderTrainView(train)}
-      <section aria-label="合并顺序" className="owner-note">
-        <h2>合并顺序开关</h2>
-        <p className="context-muted">这里只保存你的设置；托管列车实际按入队先后合入，不读这个开关。</p>
-        {setting === null ? <p role="status">{working ? "正在读取…" : "暂未读到合并顺序。"}</p> : <>
-          <p>现在：<strong>{ORDERING_TITLE[setting.ordering]}</strong>{setting.isDefault ? "（默认）" : ""}</p>
-          {setting.updatedAt && <p className="context-muted">上次更改：{timeLabel(timestamp(setting.updatedAt), Date.now())}</p>}
-          <div className="owner-actions">
-            <button type="button" disabled={working} onClick={() => void turn(other)}>改为{ORDERING_TITLE[other]}</button>
-          </div>
-        </>}
-      </section>
-      <button type="button" disabled={working} onClick={() => { void load(); void loadTrain(); }}>刷新</button>
-      {notice && <p role="status">{notice}</p>}
-      {error && <p role="alert">{error}</p>}
+      <button type="button" disabled={working} onClick={() => { void loadTrain(); }}>刷新</button>
     </>}
   </main>;
 }
