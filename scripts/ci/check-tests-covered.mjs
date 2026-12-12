@@ -958,7 +958,8 @@ export function planTargetedFiles(root, suite, named, { env = process.env, platf
         }
         const files = new Set([...entries].filter(([, list]) => list.some((command) => command.suite === id)).map(([file]) => file));
         for (const file of files) for (const target of forward.get(file) ?? []) files.add(target);
-        scanned.set(id, [...files].map((file) => codeText(file, work.read(file)?.text ?? '')));
+        // A graph node can be a directory (a test reading its package directory): it has no text, and is no file input.
+        scanned.set(id, [...files].map((file) => codeText(file, currentFiles.has(file) ? work.read(file)?.text ?? '' : '')));
       }
       const pattern = new RegExp('(?<![\\w.-])' + basename.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w.-])', 'i');
       return scanned.get(id).some((text) => pattern.test(text));
