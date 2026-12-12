@@ -1742,6 +1742,11 @@ Case 'delivery: a UAC answered 37 minutes after publication still installs this 
     if ([IO.Directory]::Exists($FleetDeliveryRoot)) { [IO.Directory]::Delete($FleetDeliveryRoot, $true) }
   }
 }
+Case 'self-pull: stale reinstall resume excuses the task its own stop-writers disabled' {
+  $body = $functions['Invoke-Stage']
+  $at = $body.IndexOf('$entryEvidence = Get-FleetReinstallEntryEvidence')
+  Yes ($at -ge 0 -and $body.IndexOf('Assert-FleetReinstallEntry $entryEvidence.operatorSid $entryEvidence.entrySha256 -AllowDisabledTask', $at) -gt $at) 'self-pull:stale-resume-allows-disabled-task'
+}
 Case 'self-pull: live one-shot launch gate' {
   $launch = $functions['Invoke-Elevated']
   $gate = $launch.IndexOf('Assert-FleetReinstallLaunchPermit')
@@ -1915,6 +1920,12 @@ Case 'self-pull: the installed entry readback rejects task and script drift' {
     $task = $saved
     $task.Enabled = $false
     Throws { Assert-FleetReinstallEntry $operator $expected } 'FLEET_REINSTALL_TASK_READBACK_MISMATCH' 'self-pull:disabled-task'
+    # A stale reinstall resumes after its own stop-writers step disabled this task: that is old state, not tampering. Only the
+    # disabled flag is excused, every other field is still read back.
+    Assert-FleetReinstallEntry $operator $expected -AllowDisabledTask
+    $principal.UserId = 'S-1-5-21-1-2-3-1002'
+    Throws { Assert-FleetReinstallEntry $operator $expected -AllowDisabledTask } 'FLEET_REINSTALL_TASK_READBACK_MISMATCH' 'self-pull:disabled-excused-still-checks-sid'
+    $principal.UserId = $operator
     $task.Enabled = $true
     $principal.UserId = 'S-1-5-21-1-2-3-1002'
     Throws { Assert-FleetReinstallEntry $operator $expected } 'FLEET_REINSTALL_TASK_READBACK_MISMATCH' 'self-pull:wrong-task-sid'
