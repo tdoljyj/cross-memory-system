@@ -675,13 +675,77 @@ test('b886f783 PR-A：20261212060000 登记为必需，探针读证据校验函�
   assert.match(probe, /packageVersion/);
   assert.match(probe, /fleet_version_order_v1\(text\)/);
   assert.match(probe, /fleet_version_prefix_v1\(\)/);
-  const applied = plan.filter(entry => entry.file !== file).map(({ name, version, digest }) => ({ name, version, digest }));
-  // 生产现状：别的迁移都在，这条没应用，探针读回假。
-  assert.deepEqual(missingMigrations(plan, { base: true, applied, interfaces: Object.fromEntries(plan.map(entry => [entry.probe, entry.file !== file])) }), [file]);
+  // 20261212080000 依赖本条，本条没应用时它也不可能已应用，所以生产现状里两条一起缺。
+  const gates = '20261212080000_fleet_version_gates_v1.sql';
+  const absent = new Set([file, gates]);
+  const applied = plan.filter(entry => !absent.has(entry.file)).map(({ name, version, digest }) => ({ name, version, digest }));
+  // 生产现状：别的迁移都在，这条（和依赖它的 20261212080000）没应用，探针读回假。
+  assert.deepEqual(missingMigrations(plan, { base: true, applied, interfaces: Object.fromEntries(plan.map(entry => [entry.probe, !absent.has(entry.file)])) }), [file, gates]);
   assert.deepEqual(missingMigrations(plan, { base: true, applied: plan.map(({ name, version, digest }) => ({ name, version, digest })),
     interfaces: Object.fromEntries(plan.map(entry => [entry.probe, true])) }), []);
   const notRequired = JSON.parse(readFileSync(new URL('../fleet/release-migrations-not-required.json', import.meta.url), 'utf8'));
   assert.equal(notRequired.some(entry => entry.file === file), false, '登记为必需，不再声明“不需要发布”');
+});
+
+// 任务 b886f783 PR-A2：服务端门槛切到版本比较键的迁移登记为必需，配新探针 fleetVersionGates。三个旧探针（delivery、packageTimestamp、
+// previousInterfaceGate）读的函数体被这条迁移改写，所以它们必须“旧文本或新文本”都认：生产现状（旧文本）读回真、与账本一致，
+// 迁移应用后（新文本）读回仍真；否则发布在迁移前或迁移后其一被 FLEET_MIGRATION_INTERFACE_MISMATCH 拒绝，自己把自己锁死。
+test('b886f783 PR-A2：20261212080000 登记为必需；生产现状快照只缺它一条，不因旧探针不符而拒；应用后不缺', () => {
+  const file = '20261212080000_fleet_version_gates_v1.sql';
+  const plan = planOf('a'.repeat(40));
+  const row = plan.find(entry => entry.file === file);
+  assert.ok(row, '清单里有这条迁移');
+  assert.equal(row.probe, 'fleetVersionGates');
+  assert.ok(row.requires.includes('20261212060000_fleet_version_v2.sql'));
+  assert.equal(plan.at(-1).file, file, '排在清单末尾');
+  const ledger = entries => entries.map(({ name, version, digest }) => ({ name, version, digest }));
+  // 生产现状：别的迁移都在、函数体是旧文本。新探针读回假；三个旧探针读回真（旧文本也认）。
+  const productionNow = { base: true, applied: ledger(plan.filter(entry => entry.file !== file)),
+    interfaces: Object.fromEntries(plan.map(entry => [entry.probe, entry.file !== file])) };
+  assert.deepEqual(missingMigrations(plan, productionNow), [file]);
+  const after = { base: true, applied: ledger(plan), interfaces: Object.fromEntries(plan.map(entry => [entry.probe, true])) };
+  assert.deepEqual(missingMigrations(plan, after), []);
+  // 自锁的样子：迁移已应用，而某个旧探针读回假（旧探针只认旧文本时的情形），发布闸门整条拒。
+  for (const probe of ['delivery', 'packageTimestamp', 'previousInterfaceGate']) {
+    assert.ok(plan.some(entry => entry.probe === probe), probe);
+    assert.throws(() => missingMigrations(plan, { ...after, interfaces: { ...after.interfaces, [probe]: false } }),
+      { code: 'FLEET_MIGRATION_INTERFACE_MISMATCH' }, probe);
+  }
+  const notRequired = JSON.parse(readFileSync(new URL('../fleet/release-migrations-not-required.json', import.meta.url), 'utf8'));
+  assert.equal(notRequired.some(entry => entry.file === file), false, '登记为必需，不再声明“不需要发布”');
+});
+
+test('b886f783 PR-A2：fleetVersionGates 探针核十处新文本；三个旧探针同时认旧文本与新文本', () => {
+  const sql = readbackSql(planOf('a'.repeat(40)));
+  const probe = name => {
+    const start = sql.indexOf(`'${name}', (`);
+    assert.ok(start >= 0, name);
+    return sql.slice(start).split(/\n'[A-Za-z]+', \(/)[0];
+  };
+  const gates = probe('fleetVersionGates');
+  for (const fn of ['fleet_delivery_registry_v1(jsonb)', 'fleet_delivery_seal_v1(jsonb)', 'fleet_accept_door_v1(jsonb)',
+    'fleet_previous_interface_record_v1(jsonb)', 'fleet_require_previous_interface_v1(jsonb,clued_private.fleet_accepted_v1)',
+    'fleet_node_target_v1(uuid,uuid)', 'fleet_seals_v1(uuid,uuid)', 'fleet_previous_seal_v1(uuid,text,text)',
+    'owner_request_notice_v1(clued_private.owner_requests_v1)']) assert.ok(gates.includes(fn), fn);
+  assert.ok(gates.includes("if coalesce(clued_private.fleet_version_order_v1(v_parts[2]),0)>=25 then"));
+  assert.ok(gates.includes('order by coalesce(clued_private.fleet_version_order_v1(version),0) desc limit 1;'));
+  assert.ok(gates.includes('coalesce(clued_private.fleet_version_order_v1(prior.version),0)>=coalesce(clued_private.fleet_version_order_v1(p_accepted.version),0)'));
+  assert.ok(gates.includes("'版本 '||p.parts[2]"));
+  assert.doesNotMatch(gates, /fleet_package_generation_v1/, '新探针不认旧文本：旧文本时读回假');
+  // 旧探针：旧文本与新文本各出现一次，用 or 连接。
+  const oldGate = 'if clued_private.fleet_package_generation_v1(v_parts[2])>=25 then';
+  const newGate = 'if coalesce(clued_private.fleet_version_order_v1(v_parts[2]),0)>=25 then';
+  const delivery = probe('delivery');
+  assert.ok(delivery.includes(oldGate) && delivery.includes(newGate), 'delivery');
+  const oldPrevious = 'order by clued_private.fleet_package_generation_v1(version) desc limit 1;';
+  const newPrevious = 'order by coalesce(clued_private.fleet_version_order_v1(version),0) desc limit 1;';
+  for (const name of ['previousInterfaceGate', 'packageTimestamp']) {
+    assert.ok(probe(name).includes(oldPrevious) && probe(name).includes(newPrevious), name);
+  }
+  // 其余探针不碰这两处文本（只改上面三个旧探针）。
+  for (const name of ['train', 'landing', 'pendingDelivery', 'fleetVersionV2']) {
+    assert.equal(probe(name).includes(newPrevious) || probe(name).includes(newGate), false, name);
+  }
 });
 
 test('25282558：只有 residentHeartbeat 探针检 lastHeartbeatAt，旧探针原样', () => {

@@ -25,7 +25,10 @@ const relation = (name, columns) => `exists (select 1 from pg_class c
       and not exists (select 1 from (values ${Object.entries(columns).map(([column, type]) => `('${column}', '${type}'::regtype)`).join(',')})
         expected(name, type) where not exists (select 1 from pg_attribute a
           where a.attrelid = c.oid and a.attname = expected.name and a.atttypid = expected.type and not a.attisdropped)))`;
-const acceptanceGuard = `if clued_private.fleet_package_generation_v1(v_parts[2])>=25 then
+const ACCEPT_GATE_BY_GENERATION = 'if clued_private.fleet_package_generation_v1(v_parts[2])>=25 then';
+// 20261212080000（b886f783 PR-A2）把门槛换成比较键；旧库与新库的函数体各含其中一种，探针两种都认，应用前后读回都真。
+const ACCEPT_GATE_BY_ORDER = 'if coalesce(clued_private.fleet_version_order_v1(v_parts[2]),0)>=25 then';
+const acceptanceBody = gate => `${gate}
     if p_input->'delivery'->'candidate'->>'repository' is distinct from v_parts[1]
         or p_input->'delivery'->'candidate'->>'version' is distinct from v_parts[2]
         or p_input->'delivery'->'candidate'->>'archiveSha256' is distinct from v_parts[3]
@@ -34,6 +37,8 @@ const acceptanceGuard = `if clued_private.fleet_package_generation_v1(v_parts[2]
     perform clued_private.fleet_delivery_require_snapshot_v1(p_input->'delivery'->'candidate',p_input->'delivery'->>'snapshotToken');
   end if;
   v_req:=clued_private.owner_grant_door_request_v1(v_anchor,'fleet.accept',array[v_resource]);`;
+const acceptanceGuard = acceptanceBody(ACCEPT_GATE_BY_GENERATION);
+const acceptanceGuardV2 = acceptanceBody(ACCEPT_GATE_BY_ORDER);
 // The release door's owner is the migration login by contract. Inspect its
 // privileges through the attestation connection without loading its credential.
 const callerCanExecute = `exists (select 1 from pg_proc door join pg_roles r on r.oid = door.proowner
@@ -43,6 +48,9 @@ const bodyContains = code => `strpos(p.prosrc, $probe$${code}$probe$) > 0`;
 const pendingStates = "n.state in ('pending','active','draining')";
 // Package names (task d8cca54f): the grammar of selfcheck.mjs PACKAGE_VERSION_BODY, read as numeric and compared by number.
 const PREVIOUS_BY_GENERATION = 'order by clued_private.fleet_package_generation_v1(version) desc limit 1;';
+// 20261212080000 换成比较键后的写法：旧库与新库各含其中一种，用到的探针两种都认（previousBy）。
+const PREVIOUS_BY_ORDER = 'order by coalesce(clued_private.fleet_version_order_v1(version),0) desc limit 1;';
+const previousBy = `(${bodyContains(PREVIOUS_BY_GENERATION)} or ${bodyContains(PREVIOUS_BY_ORDER)})`;
 const probes = {
   train: `${relation('ci_train_batches_v2', { batch_id: 'text', state: 'text', test_sha: 'text', tree_sha: 'text', receipt_id: 'uuid' })}
     and ${procedure('ci_train_command_v2(clued_private.ci_nodes_v1,text,jsonb)', 'jsonb')}`,
@@ -58,7 +66,7 @@ const probes = {
       and ${bodyContains("if token is null or token is distinct from fresh->>'snapshotToken' then")}`)}
     and ${procedure('fleet_accept_door_v1(jsonb)', 'jsonb', `p.prosecdef
       and ${bodyContains("k not in ('action','resources','run_id','run_attempt'")}
-      and ${bodyContains(acceptanceGuard)}`)}`,
+      and (${bodyContains(acceptanceGuard)} or ${bodyContains(acceptanceGuardV2)})`)}`,
   pendingDelivery: `${procedure('fleet_node_target_v1(uuid,uuid)', 'jsonb', `p.provolatile = 's'
       and (${bodyContains("n.revoked_at is null and " + pendingStates)}
         or ${bodyContains("from clued_private.fleet_delivery_recipient_rows_v1(p_owner) n")})
@@ -86,7 +94,7 @@ const probes = {
       and ${bodyContains("proof jsonb:=p_input->'previousInterfaceEvidence';")}
       and ${bodyContains("proof->'candidate' is distinct from p_input->'candidate'")}
       and ${bodyContains("proof->>'migrationsSha256' is distinct from p_input->>'migrationsSha256'")}
-      and (${bodyContains('order by version desc limit 1;')} or ${bodyContains(PREVIOUS_BY_GENERATION)})
+      and (${bodyContains('order by version desc limit 1;')} or ${previousBy})
       and ${bodyContains("raise exception 'fleet_previous_interface_predecessor_changed'")}`)} else false end)
     and ${procedure('fleet_delivery_seal_v1(jsonb)', 'jsonb', `${callerCanExecute}
       and ${bodyContains('proof:=clued_private.fleet_require_previous_interface_v1(p_input,a);')}
@@ -193,10 +201,10 @@ const probes = {
     and ${procedure('fleet_delivery_evidence_ok_v1(jsonb)', 'boolean', bodyContains("e->>field !~ '^[1-9][0-9]{15,}$'"))}
     and ${procedure('fleet_accept_resource_ok_v1(text)', 'boolean', bodyContains('/[A-Za-z0-9][A-Za-z0-9._+-]*/[0-9a-f]{64}/[0-9a-f]{64}$'))}
     and ${procedure('fleet_node_package_at_v1(uuid,uuid,uuid)', 'jsonb', bodyContains('clued_private.fleet_package_version_v1(l.generation::numeric)'))}
-    and ${procedure('fleet_previous_interface_record_v1(jsonb)', 'jsonb', bodyContains(PREVIOUS_BY_GENERATION))}
+    and ${procedure('fleet_previous_interface_record_v1(jsonb)', 'jsonb', previousBy)}
     and ${procedure('ci_train_fleet_v1(uuid,uuid)', 'jsonb', bodyContains("when f.generation>=1e15 then to_jsonb(f.generation::text)"))}
     and (case when to_regtype('clued_private.fleet_accepted_v1') is not null then
-      ${procedure('fleet_require_previous_interface_v1(jsonb,clued_private.fleet_accepted_v1)', 'jsonb', bodyContains(PREVIOUS_BY_GENERATION))}
+      ${procedure('fleet_require_previous_interface_v1(jsonb,clued_private.fleet_accepted_v1)', 'jsonb', previousBy)}
       and not exists (select 1 from pg_constraint c where c.conrelid = to_regclass('clued_private.fleet_accepted_v1')
         and pg_get_constraintdef(c.oid) like '%{0,88}%') else false end)`,
   // The in-place delist yields to the unreleased same-target reinstall: the maintenance reply waits it out, and the probe's install_ready is false for reinstall rows.
@@ -241,6 +249,26 @@ const probes = {
     and ${procedure('fleet_version_prefix_v1()', 'text', "p.provolatile = 's'")}
     and ${procedure('fleet_delivery_evidence_ok_v1(jsonb)', 'boolean', `${bodyContains("clued_private.fleet_version_order_v1(e->>'packageVersion')")}`)}
     and ${procedure('ci_train_fleet_v1(uuid,uuid)', 'jsonb', `p.prosecdef and ${bodyContains("'version',to_jsonb(f.version)")}`)}`,
+  // 服务端门槛切到版本比较键（任务 b886f783 PR-A2）：接受门、登记快照、封存入口、previous-interface、封存排序与上一封存、节点目标、通知标题。
+  // 没应用时 v 串被这些门槛读成 0（接受门放行、登记与封存拒绝、永远当不了 current），节点和发布端先发 v 就会出事，所以登记为必需。
+  // 应用前这些函数体都还是旧文本，探针读回假；旧探针（delivery、previousInterfaceGate、packageTimestamp）认旧文本或新文本，应用前后都真。
+  // 封存排序、上一封存、通知标题三个函数别的探针没核过权限，这里只读函数体。
+  fleetVersionGates: `${procedure('fleet_delivery_registry_v1(jsonb)', 'jsonb', `p.provolatile = 's' and ${callerCanExecute}
+      and ${bodyContains("coalesce(clued_private.fleet_version_order_v1(c->>'version'), 0)<25")}`)}
+    and ${procedure('fleet_delivery_seal_v1(jsonb)', 'jsonb', `${callerCanExecute}
+      and ${bodyContains("coalesce(clued_private.fleet_version_order_v1(candidate->>'version'),0)<25")}`)}
+    and ${procedure('fleet_accept_door_v1(jsonb)', 'jsonb', `p.prosecdef and ${bodyContains(ACCEPT_GATE_BY_ORDER)}`)}
+    and ${procedure('fleet_previous_interface_record_v1(jsonb)', 'jsonb', bodyContains(PREVIOUS_BY_ORDER))}
+    and (case when to_regtype('clued_private.fleet_accepted_v1') is not null then
+      ${procedure('fleet_require_previous_interface_v1(jsonb,clued_private.fleet_accepted_v1)', 'jsonb', `${bodyContains(PREVIOUS_BY_ORDER)}
+        and ${bodyContains('coalesce(clued_private.fleet_version_order_v1(prior.version),0)>=coalesce(clued_private.fleet_version_order_v1(p_accepted.version),0)')}`)} else false end)
+    and ${procedure('fleet_node_target_v1(uuid,uuid)', 'jsonb', bodyContains('case when coalesce(clued_private.fleet_version_order_v1(a.version),0)>=25 and a.sealed_at is null'))}
+    and exists (select 1 from pg_proc p where p.oid = to_regprocedure('clued_private.fleet_seals_v1(uuid,uuid)')
+      and ${bodyContains('order by coalesce(clued_private.fleet_version_order_v1(a.version),0) desc,')})
+    and exists (select 1 from pg_proc p where p.oid = to_regprocedure('clued_private.fleet_previous_seal_v1(uuid,text,text)')
+      and ${bodyContains('coalesce(clued_private.fleet_version_order_v1(a.version),0)<coalesce(clued_private.fleet_version_order_v1(v),0)')})
+    and exists (select 1 from pg_proc p where p.oid = to_regprocedure('clued_private.owner_request_notice_v1(clued_private.owner_requests_v1)')
+      and ${bodyContains("'版本 '||p.parts[2]")})`,
 };
 
 export function releaseRequirements(commit, read = file => execFileSync('git', ['show', `${commit}:${file}`], {

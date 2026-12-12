@@ -143,5 +143,10 @@
     "file": "20261212060000_fleet_version_v2.sql",
     "requires": ["20261205030000_fleet_package_timestamp_v1.sql"],
     "probe": "fleetVersionV2"
+  },
+  {
+    "file": "20261212080000_fleet_version_gates_v1.sql",
+    "requires": ["20261212060000_fleet_version_v2.sql"],
+    "probe": "fleetVersionGates"
   }
 ]
