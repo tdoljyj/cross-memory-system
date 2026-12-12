@@ -138,14 +138,14 @@ public static class BrokerPureTests
             string receipt="{\"installedPackage\":{\"version\":\"g000036\"}}";
             File.WriteAllText(Path.Combine(root,"install","install-receipt.json"),receipt);
             string receiptSha=c[0]=="stale-receipt" ? new string('d',64) : NodeProfileV2.HashBytes(Encoding.UTF8.GetBytes(receipt));
-            File.WriteAllText(Path.Combine(root,"upgrade","current.json"),"{\"generation\":1,\"installReceiptSha256\":\""+receiptSha+"\"}");
+            File.WriteAllText(Path.Combine(root,"upgrade","current.json"),"{\"upgradeOrdinal\":1,\"installReceiptSha256\":\""+receiptSha+"\"}");
             if (c[1]!=null) File.WriteAllText(Path.Combine(root,"state","PAUSED.json"),"{\"source\":{\"reason\":\""+c[1]+
                 "\",\"requestSha256\":\""+new string('f',64)+"\"},\"at\":\"2026-12-04T14:34:00.000Z\"}");
             string fp="{\"repository\":\"fixture/repo\",\"version\":\"g000037\",\"grant_id\":\"22222222-0000-4000-8000-000000000001\","+
                 "\"receipt_id\":\"22222222-0000-4000-8000-000000000002\",\"accepted_at\":\"2026-12-05T00:00:00Z\","+
                 "\"request_sha256\":\""+new string('a',64)+"\",\"archive_sha256\":\""+new string('b',64)+"\",\"acceptance_sha256\":\""+new string('c',64)+"\"}";
             string pending="{\"contract\":\"clued.independent-ci.fleet-reinstall/1\",\"nodeId\":\""+node+"\",\"bindingId\":\""+binding+
-                "\",\"bindingGeneration\":1,\"installGeneration\":1,\"installReceiptSha256\":\""+receiptSha+
+                "\",\"bindingGeneration\":1,\"upgradeOrdinal\":1,\"installReceiptSha256\":\""+receiptSha+
                 "\",\"onDuty\":false,\"hasPeer\":false,\"expiresAt\":\"2026-12-05T01:05:00Z\",\"targetFingerprint\":"+fp+"}";
             File.WriteAllText(Path.Combine(delivery,"pending.json"),pending);
             var request=new FleetPull.LaunchRequest { Operation="33333333-0000-4000-8000-000000000001",Nonce="33333333-0000-4000-8000-000000000002",
@@ -180,7 +180,7 @@ public static class BrokerPureTests
             "\"receipt_id\":\"22222222-0000-4000-8000-000000000002\",\"accepted_at\":\"2026-12-05T00:00:00Z\","+
             "\"request_sha256\":\""+new string('a',64)+"\",\"archive_sha256\":\""+new string('b',64)+"\",\"acceptance_sha256\":\""+new string('c',64)+"\"}";
         Func<string,string,string,string> pointer=(op,sha,expires)=>"{\"contract\":\"clued.independent-ci.fleet-reinstall/1\",\"operationId\":\""+op+
-            "\",\"requestSha256\":\""+sha+"\",\"nodeId\":\""+node+"\",\"bindingId\":\""+binding+"\",\"bindingGeneration\":1,\"installGeneration\":1,"+
+            "\",\"requestSha256\":\""+sha+"\",\"nodeId\":\""+node+"\",\"bindingId\":\""+binding+"\",\"bindingGeneration\":1,\"upgradeOrdinal\":1,"+
             "\"installReceiptSha256\":\""+receiptSha+"\",\"onDuty\":false,\"hasPeer\":false,\"expiresAt\":\""+expires+"\",\"targetFingerprint\":"+fp+"}";
         // name, operation on disk, request hash on disk, expiresAt on disk, binding generation live, current.json written, expected reasons
         var cases=new object[][]{
@@ -195,7 +195,7 @@ public static class BrokerPureTests
         foreach (var c in cases) {
             string root=Path.Combine(dir,"renew-"+c[0]), delivery=Path.Combine(root,"fleet-delivery");
             foreach (var d in new[]{"install","upgrade","state","fleet-delivery"}) Directory.CreateDirectory(Path.Combine(root,d));
-            if ((bool)c[5]) File.WriteAllText(Path.Combine(root,"upgrade","current.json"),"{\"generation\":1,\"installReceiptSha256\":\""+receiptSha+"\"}");
+            if ((bool)c[5]) File.WriteAllText(Path.Combine(root,"upgrade","current.json"),"{\"upgradeOrdinal\":1,\"installReceiptSha256\":\""+receiptSha+"\"}");
             string first=pointer(operation,request,"2026-12-05T01:05:00Z");
             File.WriteAllText(Path.Combine(delivery,"pending.json"),pointer((string)c[1],(string)c[2],(string)c[3]));
             var launch=new FleetPull.LaunchRequest { Operation=operation,Nonce="33333333-0000-4000-8000-000000000002",

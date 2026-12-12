@@ -150,8 +150,8 @@ export class ResidentPort {
   }
 
   // owner\ (only administrators create there; the upgrader runs as SYSTEM): the resident compares pausedSha256 and swaps.
-  async requestUpgradeResume({ pausedSha256, opId, generation }) {
-    const value = upgradeResumeRequest({ pausedSha256, opId, generation }, this.clock);
+  async requestUpgradeResume({ pausedSha256, opId, upgradeOrdinal }) {
+    const value = upgradeResumeRequest({ pausedSha256, opId, upgradeOrdinal }, this.clock);
     await writeNew(path.join(this.owner, Inbox.fileName(this.clock())), value);
     return true;
   }

@@ -54,7 +54,7 @@ class VerifyStatus(unittest.TestCase):
     def run_b11(self, ok):
         with tempfile.TemporaryDirectory(prefix='b11-') as tmp:
             root = Path(tmp); (root / 'stg' / 'tools').mkdir(parents=True); (root / 'run').mkdir()
-            fake = ('#!/bin/bash\nok=%d\nout=(\'"root":true\' \'"generation-current":%s\')\n' % (int(ok), 'true' if ok else 'false')
+            fake = ('#!/bin/bash\nok=%d\nout=(\'"root":true\' \'"upgrade-ordinal-current":%s\')\n' % (int(ok), 'true' if ok else 'false')
                     + verdict_lines() + '[ $ok = 1 ]\n')
             (root / 'stg' / 'tools' / 'verify-resident-linux.sh').write_text(fake, encoding='utf-8', newline='\n')
             driver = ('set -euo pipefail\nset -C\nCASE_DIR=$(cd "$CASE_DIR" && pwd)\nSTG=$CASE_DIR/stg; T=$CASE_DIR/run\n'

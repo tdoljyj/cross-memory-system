@@ -48,7 +48,7 @@ function scene(name, { onDuty = false, ending = 'SUCCEEDED', door = 'pending', o
   // the installed record's node profile (install.mjs readNode: record\acceptance.json node; upgrade.mjs answers its nodeName)
   writeJson(path.join(root, 'record', 'acceptance.json'), { node: { nodeName: 'fixture-a' } });
   const current = path.join(root, 'upgrade', 'current.json'), status = path.join(root, 'upgrade', 'status.json');
-  writeJson(current, { generation: 1, ciSourceManifestSha256: OLD, packageManifestSha256: 'c'.repeat(64), linux: { generation: 1, ciSourceManifestSha256: OLD } });
+  writeJson(current, { upgradeOrdinal: 1, ciSourceManifestSha256: OLD, packageManifestSha256: 'c'.repeat(64), linux: { upgradeOrdinal: 1, ciSourceManifestSha256: OLD } });
   const request = path.join(dir, 'accept', `${TAG}.acceptance-request.json`);
   const req = { contract: 'clued.independent-ci.fleet-node-acceptance-request/1', version: VERSION, archive_sha256: 'd'.repeat(64), commit: 'e'.repeat(40),
     repository: 'tdoljyj/cross-memory-system', ciSourceManifestSha256: NEW, firstInstallKitSha256: 'f'.repeat(64),
@@ -78,12 +78,12 @@ function scene(name, { onDuty = false, ending = 'SUCCEEDED', door = 'pending', o
     } else if (s.op?.state === 'WAITING_GRANT') { s.op.state = 'RUNNING'; st.op = { opId: s.op.opId, state: s.op.state }; }
     else if (s.op?.state === 'RUNNING' && (ending !== 'STUCK' || s.op.foreign)) {
       if (s.op.foreign) {
-        st.recent = [...st.recent, { opId: s.op.opId, outcome: 'SUCCEEDED', code: null, generation: 2, at: iso() }];
+        st.recent = [...st.recent, { opId: s.op.opId, outcome: 'SUCCEEDED', code: null, upgradeOrdinal: 2, at: iso() }];
       } else if (ending === 'SUCCEEDED') {
-        writeJson(current, { generation: 2, ciSourceManifestSha256: NEW, packageManifestSha256: s.op.packageManifestSha256, linux: { generation: 2, ciSourceManifestSha256: NEW } });
-        st.recent = [...st.recent, { opId: s.op.opId, outcome: 'SUCCEEDED', code: null, generation: 2, at: iso() }];
+        writeJson(current, { upgradeOrdinal: 2, ciSourceManifestSha256: NEW, packageManifestSha256: s.op.packageManifestSha256, linux: { upgradeOrdinal: 2, ciSourceManifestSha256: NEW } });
+        st.recent = [...st.recent, { opId: s.op.opId, outcome: 'SUCCEEDED', code: null, upgradeOrdinal: 2, at: iso() }];
       } else {
-        st.recent = [...st.recent, { opId: s.op.opId, outcome: 'ROLLED_BACK_PAUSED', code: 'VERIFY_FAILED', generation: 1, at: iso() }];
+        st.recent = [...st.recent, { opId: s.op.opId, outcome: 'ROLLED_BACK_PAUSED', code: 'VERIFY_FAILED', upgradeOrdinal: 1, at: iso() }];
       }
       st.op = null; s.op = null;
     }
@@ -118,7 +118,7 @@ function scene(name, { onDuty = false, ending = 'SUCCEEDED', door = 'pending', o
       const statusFile = status;
       const op = readJson(status).op;
       if (op && MOVING.includes(op.state)) return { status: 'FLEET_NODE_UPGRADE_IN_PROGRESS', statusFile, op: { opId: op.opId, state: op.state } };
-      if (atNew()) return { status: 'FLEET_NODE_ALREADY_AT_THIS_PACKAGE', statusFile, generation: 2 };
+      if (atNew()) return { status: 'FLEET_NODE_ALREADY_AT_THIS_PACKAGE', statusFile, upgradeOrdinal: 2 };
       if (s.refuse) return { status: s.refuse, code: 'UPGRADE_CHANNEL_CHANGE_NEEDS_REINSTALL', node: 'fixture-a', statusFile };
       if (onDuty && !argv.includes('--allow-active-upgrade')) return { status: 'FLEET_NODE_UPGRADE_HAND_OVER_FIRST', node: 'fixture-a', statusFile };
       const requestId = randomUUID(), pkg = '9'.repeat(64);
@@ -434,7 +434,7 @@ test('the same command again after ROLLOUT_DONE changes nothing; a node already 
   assert.equal(s.inboxFiles(), 1);
   // a node already at the package (a reinstall put it there): the command asks, upgrade.mjs answers already, nothing requested
   const at = scene('idempotent-at', { door: 'accepted', other: { ...B_AT_NEW } });
-  writeJson(path.join(at.root, 'upgrade', 'current.json'), { generation: 2, ciSourceManifestSha256: NEW, linux: { generation: 2, ciSourceManifestSha256: NEW } });
+  writeJson(path.join(at.root, 'upgrade', 'current.json'), { upgradeOrdinal: 2, ciSourceManifestSha256: NEW, linux: { upgradeOrdinal: 2, ciSourceManifestSha256: NEW } });
   const r = await at.run();
   assert.equal(r.status, 'ROLLOUT_DONE');
   assert.equal(at.upgrades.length, 1);

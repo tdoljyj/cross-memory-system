@@ -105,9 +105,9 @@ test('d81efffe：VERIFYING 无 Broker 结果、已装达标且 Linux 实况合�
   await fs.writeFile(path.join(root, 'config', 'installed-package.json'),
     json({ installedPackage: { version } }));
   await fs.writeFile(path.join(root, 'upgrade', 'current.json'),
-    json({ generation: 28, ciSourceManifestSha256: sourceSha256, installReceiptSha256: '9'.repeat(64), linux: { generation: 28 } }));
+    json({ upgradeOrdinal: 28, ciSourceManifestSha256: sourceSha256, installReceiptSha256: '9'.repeat(64), linux: { upgradeOrdinal: 28 } }));
   await fs.writeFile(path.join(root, 'upgrade', 'mailbox', 'responses', 'version-facts.json'),
-    json({ contract: 'clued.independent-ci.linux-version-facts/1', ciSourceManifestSha256: sourceSha256, generation: 28,
+    json({ contract: 'clued.independent-ci.linux-version-facts/2', ciSourceManifestSha256: sourceSha256, upgradeOrdinal: 28,
       staged: null, pinsOk: true, liveMatchesCurrent: true, observedAt: new Date(now).toISOString() }));
   await fs.writeFile(path.join(root, 'state', 'fleet-pull.json'), json({ targetVersion: version, grantId: target.grant_id,
     phase: 'NEEDS_REINSTALL', code: 'FLEET_NEEDS_REINSTALL', requestId: null,
@@ -139,13 +139,13 @@ test('d81efffe：VERIFYING 而 Linux 实况缺失或 staged 非空，仍停在 V
   await fs.writeFile(path.join(root, 'config', 'installed-package.json'),
     json({ installedPackage: { version } }));
   await fs.writeFile(path.join(root, 'upgrade', 'current.json'),
-    json({ generation: 28, ciSourceManifestSha256: sourceSha256, installReceiptSha256: '9'.repeat(64), linux: { generation: 28 } }));
+    json({ upgradeOrdinal: 28, ciSourceManifestSha256: sourceSha256, installReceiptSha256: '9'.repeat(64), linux: { upgradeOrdinal: 28 } }));
   const linuxFile = path.join(root, 'upgrade', 'mailbox', 'responses', 'version-facts.json');
   const pull = residentSelfPull({ root, repository, clock: () => now, deliveryRoot: path.join(root, 'delivery') });
   await pull.tick({ queueEmpty: true });
   assert.equal((await read(path.join(root, 'state', 'fleet-pull.json'))).reinstall.phase, 'VERIFYING', 'Linux 实况缺失不得收口');
-  await fs.writeFile(linuxFile, json({ contract: 'clued.independent-ci.linux-version-facts/1', ciSourceManifestSha256: sourceSha256,
-    generation: 28, staged: '2'.repeat(64), pinsOk: true, liveMatchesCurrent: true, observedAt: new Date(now).toISOString() }));
+  await fs.writeFile(linuxFile, json({ contract: 'clued.independent-ci.linux-version-facts/2', ciSourceManifestSha256: sourceSha256,
+    upgradeOrdinal: 28, staged: '2'.repeat(64), pinsOk: true, liveMatchesCurrent: true, observedAt: new Date(now).toISOString() }));
   await pull.tick({ queueEmpty: true });
   assert.equal((await read(path.join(root, 'state', 'fleet-pull.json'))).reinstall.phase, 'VERIFYING', 'staged 非空不得收口');
 });
@@ -259,7 +259,7 @@ test('自拉重启后用已验上一代走增量，坏运输资产和坏完整 t
 test('T1：Broker 解析层拒绝旧式自拉请求形状', { skip: process.platform !== 'win32' }, async t => {
   const broker = await brokerFixture(t);
   const legacy = { kind: 'fleet-pull', grantId: randomUUID(), requestSha256: '1'.repeat(64),
-    sourceSha256: '2'.repeat(64), packageManifestSha256: '3'.repeat(64), fromGeneration: 1,
+    sourceSha256: '2'.repeat(64), packageManifestSha256: '3'.repeat(64), fromUpgradeOrdinal: 1,
     packageDirectory: 'unused-fixture-directory' };
   const { stdout } = await exec(broker, ['--fleet-request-shape-fixture', JSON.stringify(legacy)], { windowsHide: true });
   assert.equal(stdout.trim(), 'FLEET_BROKER_REQUEST_REFUSED');
@@ -287,7 +287,7 @@ test('场景 1：登记目标后，无人发命令，待命节点升到目标 So
   const targetRelease = await release(t, fleet, repo, commit, '2026.11.25-d2');
   const current = path.join(node.root, 'upgrade', 'current.json');
   const before = await read(current);
-  assert.equal(before.generation, 1);
+  assert.equal(before.upgradeOrdinal, 1);
   assert.notEqual(before.ciSourceManifestSha256, targetRelease.request.ciSourceManifestSha256);
 
   // The service ticks with an empty queue. The fake gate advertises a target after the service starts.
@@ -303,14 +303,14 @@ test('场景 1：登记目标后，无人发命令，待命节点升到目标 So
     sleep: async () => { if (ticks === 1) await automatic?.probe(); await automatic?.tick(); },
   });
   const after = await read(current);
-  assert.deepEqual([after.generation, after.ciSourceManifestSha256, after.linux.ciSourceManifestSha256],
-    [before.generation + 1, targetRelease.request.ciSourceManifestSha256, targetRelease.request.ciSourceManifestSha256],
+  assert.deepEqual([after.upgradeOrdinal, after.ciSourceManifestSha256, after.linux.ciSourceManifestSha256],
+    [before.upgradeOrdinal + 1, targetRelease.request.ciSourceManifestSha256, targetRelease.request.ciSourceManifestSha256],
     '目标获批后，节点应自动切换两侧 Source 并增加代次');
   assert.equal(automatic.posted.length, 1);
   assert.deepEqual(automatic.uploaded, [json(acceptanceOf(targetRelease.request,
     { decision: targetRelease.target.grant_id, receipt: targetRelease.target.receipt_id, acceptedAt: '2026-11-01T00:00:00Z' }))]);
-  // current.json 不带包名（fixtures.mjs:98-101 只有 generation 与各 sha），所以诊断只写本机升级序号，不写“第 N 代”。
-  t.diagnostic(`generation ${before.generation} → ${after.generation}，两侧 Source ${after.ciSourceManifestSha256}，请求 ${automatic.posted.length} 条`);
+  // current.json 不带包名（fixtures.mjs:98-101 只有 upgradeOrdinal 与各 sha），所以诊断只写本机升级序号，不写“第 N 代”。
+  t.diagnostic(`upgradeOrdinal ${before.upgradeOrdinal} → ${after.upgradeOrdinal}，两侧 Source ${after.ciSourceManifestSha256}，请求 ${automatic.posted.length} 条`);
   const processed = path.join(node.root, 'upgrade', 'inbox-archive', 'processed');
   const [requestFile] = await fs.readdir(processed);
   const { packageDirectory } = await read(path.join(processed, requestFile));
@@ -437,7 +437,7 @@ test('节点自拉场景 2–6 与旧内容回切', { skip: process.platform !==
       await fs.mkdir(packageDir);
       await fs.writeFile(path.join(packageDir, 'package-manifest.json'), '{}');
       console.log(JSON.stringify({ status: 'FLEET_NODE_UPGRADE_PREPARED_NOT_REQUESTED', packageDir,
-        fromGeneration: 1, packageManifestSha256: createHash('sha256').update('{}').digest('hex') }));
+        fromUpgradeOrdinal: 1, packageManifestSha256: createHash('sha256').update('{}').digest('hex') }));
     `);
     const lane = await fixtureLanes({ node, release: target, broker, onDuty: true, peers: [source(target)],
       runBroker: async args => {
@@ -460,7 +460,7 @@ test('节点自拉场景 2–6 与旧内容回切', { skip: process.platform !==
   await t.test('无需投递的结果也复核目标与本机安装身份', async t => {
     for (const [status, expected] of [
       ['FLEET_NODE_ALREADY_AT_THIS_PACKAGE', 'FLEET_TARGET_CHANGED'],
-      ['FLEET_NODE_UPGRADE_NEEDS_REINSTALL', 'FLEET_GENERATION_CHANGED'],
+      ['FLEET_NODE_UPGRADE_NEEDS_REINSTALL', 'FLEET_UPGRADE_ORDINAL_CHANGED'],
     ]) {
       await t.test(status, async t => {
         const node = await nodeSite(t, 'm', fleet, { now });
@@ -468,9 +468,9 @@ test('节点自拉场景 2–6 与旧内容回切', { skip: process.platform !==
         const currentFile = path.join(node.root, 'upgrade', 'current.json');
         await fs.writeFile(childScript, `import fs from 'node:fs/promises';
           for await (const chunk of process.stdin) {}
-          ${expected === 'FLEET_GENERATION_CHANGED' ? `const file = ${JSON.stringify(currentFile)};
+          ${expected === 'FLEET_UPGRADE_ORDINAL_CHANGED' ? `const file = ${JSON.stringify(currentFile)};
             const current = JSON.parse(await fs.readFile(file, 'utf8'));
-            await fs.writeFile(file, JSON.stringify({ ...current, generation: current.generation + 1 }));` : ''}
+            await fs.writeFile(file, JSON.stringify({ ...current, upgradeOrdinal: current.upgradeOrdinal + 1 }));` : ''}
           console.log(JSON.stringify({ status: ${JSON.stringify(status)} }));
         `);
         const lane = await fixtureLanes({ node, release: target, broker,
@@ -587,7 +587,7 @@ test('节点自拉场景 2–6 与旧内容回切', { skip: process.platform !==
     assert.equal(back.posted.length, 1, JSON.stringify({ state: await back.state(), answers: back.answers,
       upgrade: await read(path.join(b.root, 'upgrade', 'status.json')) }).slice(0, 2000));
     assert.equal(failedUploads, 1);
-    assert.deepEqual([(await current(b)).generation, (await current(b)).ciSourceManifestSha256], [3, source(olderContent)]);
+    assert.deepEqual([(await current(b)).upgradeOrdinal, (await current(b)).ciSourceManifestSha256], [3, source(olderContent)]);
   });
 
   await t.test('场景 4：核验失败回滚并保持暂停，当班继续，重启也不重投', async t => {

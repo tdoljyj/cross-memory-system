@@ -29,8 +29,8 @@
   Upgrade channel (018da927): receipts /5 and /6 are both accepted. A /6 receipt (written by install-resident.ps1 or by CluedCIUpgrader)
   adds upgrader-service (LocalSystem, delayed-auto, SeChangeNotify only, the receipt's DACL, running, its own token record minimal),
   upgrader-pin (host, node, config and entry pins of the command line, upgrade-apply.ps1 present, upgrader\ and the resident-upgrade token
-  for SYSTEM and Administrators only), generation-current (upgrade\current.json and generations\g<N>\generation.json agree with the receipt,
-  the live command lines, the companion task and the generation's files) and two-sides-consistent (the Linux version facts: -LinuxVersionFactsFile,
+  for SYSTEM and Administrators only), upgrade-ordinal-current (upgrade\current.json and upgrade-ordinals\o<N>\ordinal.json agree with the receipt,
+  the live command lines, the companion task and the upgrade ordinal's files) and two-sides-consistent (the Linux version facts: -LinuxVersionFactsFile,
   or upgrade\mailbox\responses\version-facts.json no older than 15 minutes). -ExpectPausedSha256: the resident is expected paused by exactly
   that PAUSED.json (the upgrader verifies a paused resident): 'paused-as-expected' replaces 'not-paused'.
   Prints one JSON verdict; exit 0 only if every check passes. Elevated for the complete check
@@ -469,12 +469,12 @@ function Test-ContentAcl([string]$dir) {
   }
   'ok'
 }
-# ---- The upgrade channel (018da927). Shared with install-resident.ps1: Get-UpgraderBinPath, Get-GenerationFilesSha256 (one text in
+# ---- The upgrade channel (018da927). Shared with install-resident.ps1: Get-UpgraderBinPath, Get-UpgradeOrdinalFilesSha256 (one text in
 # both, held identical by test-upgrade-windows.ps1). ----
 function Get-UpgraderBinPath([string]$root, [string]$configSha, [string]$nodeSha, [string]$manifestSha, [string]$entrySha) {
   '"' + (Join-Path $root 'upgrader\bin\UpgraderServiceHost.exe') + '" "' + $root + '" ' + $configSha + ' "' + (Join-Path $root 'upgrader\runtime\node.exe') + '" ' + $nodeSha + ' "' + (Join-Path $root ('upgrader\' + $manifestSha + '\upgrader\src\upgrader-main.mjs')) + '" ' + $entrySha
 }
-function Get-GenerationFilesSha256([string]$root) {
+function Get-UpgradeOrdinalFilesSha256([string]$root) {
   [string[]]$slots = @('config\policy.json', 'config\companion.json', 'config\resident-installed-manifest.json', 'config\source-installed-manifest.json',
     'record\installation.json', 'record\acceptance.json', 'record\source-manifest.json', 'record\signers.json', 'record\record-manifest.json',
     'bin\ResidentServiceHost.cs', 'bin\SwapBroker.cs', 'runtime\node.exe',
@@ -483,7 +483,7 @@ function Get-GenerationFilesSha256([string]$root) {
   $rows = @(foreach ($s in $slots) {
       $f = Join-Path $root $s
       $item = Get-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue
-      if ($null -ne $item -and (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) { throw ('GENERATION_FILE_LINK_REFUSED:' + $s) }
+      if ($null -ne $item -and (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) { throw ('UPGRADE_ORDINAL_FILE_LINK_REFUSED:' + $s) }
       ($s | ConvertTo-Json -Compress) + ':' + $(if ($null -ne $item -and -not $item.PSIsContainer) { '"' + (Sha256File $f) + '"' } else { 'null' }) })
   Sha256Text ('{' + ($rows -join ',') + '}')
 }
@@ -552,44 +552,44 @@ function Get-HeartbeatBindingState($receipt) {
   if ($id -isnot [string] -or $id -cnotmatch '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z' -or -not $placed) { return [pscustomobject]@{ ok = $false; detail = 'BINDING_ID_INVALID' } }
   [pscustomobject]@{ ok = $true; detail = ('bindingId=' + $id) }
 }
-# generation-current: upgrade\current.json names the receipt being verified and its generation; generations\g<N>\generation.json holds the
-# receipt's command lines, which the SCM and the companion task hold now, and the hash of the generation's files where they are.
-function Test-GenerationCurrent([string]$root, $receipt, [string]$receiptSha) {
+# upgrade-ordinal-current: upgrade\current.json names the receipt being verified and its upgrade ordinal; upgrade-ordinals\o<N>\ordinal.json holds the
+# receipt's command lines, which the SCM and the companion task hold now, and the hash of the upgrade ordinal's files where they are.
+function Test-UpgradeOrdinalCurrent([string]$root, $receipt, [string]$receiptSha) {
   $no = { param([string]$why) [pscustomobject]@{ ok = $false; detail = $why } }
   try {
     $cur = Get-Content -LiteralPath (Join-Path $root 'upgrade\current.json') -Raw | ConvertFrom-Json
-    $g = Get-Field $cur 'generation'
-    if ((Get-Field $cur 'contract') -cne 'clued.independent-ci.resident-generation/1' -or -not (($g -is [int]) -or ($g -is [long])) -or $g -ne (Get-Field $receipt 'generation')) { return & $no 'CURRENT_GENERATION' }
+    $g = Get-Field $cur 'upgradeOrdinal'
+    if ((Get-Field $cur 'contract') -cne 'clued.independent-ci.resident-upgrade-ordinal/1' -or -not (($g -is [int]) -or ($g -is [long])) -or $g -ne (Get-Field $receipt 'upgradeOrdinal')) { return & $no 'CURRENT_UPGRADE_ORDINAL' }
     foreach ($k in @('packageManifestSha256', 'residentManifestSha256', 'policySha256')) { if ((Get-Field $cur $k) -cne (Get-Field $receipt $k)) { return & $no ('CURRENT_' + $k) } }
     if ((Get-Field $cur 'installReceiptSha256') -cne $receiptSha) { return & $no 'CURRENT_RECEIPT' }
-    $gen = Get-Content -LiteralPath (Join-Path $root ('generations\g' + $g + '\generation.json')) -Raw | ConvertFrom-Json
-    if ((Get-Field $gen 'generation') -ne $g -or (Get-Field $gen 'packageManifestSha256') -cne (Get-Field $receipt 'packageManifestSha256')) { return & $no 'GENERATION_RECORD' }
+    $gen = Get-Content -LiteralPath (Join-Path $root ('upgrade-ordinals\o' + $g + '\ordinal.json')) -Raw | ConvertFrom-Json
+    if ((Get-Field $gen 'upgradeOrdinal') -ne $g -or (Get-Field $gen 'packageManifestSha256') -cne (Get-Field $receipt 'packageManifestSha256')) { return & $no 'UPGRADE_ORDINAL_RECORD' }
     if ((Get-Field $gen 'residentBinPath') -cne (Get-Field $receipt 'residentBinaryPath') -or (Get-Field $gen 'brokerBinPath') -cne (Get-Field $receipt 'brokerBinaryPath') -or
-      (Get-Field $gen 'companionTaskArguments') -cne (Get-Field (Get-Field $receipt 'companionTaskAction') 'arguments')) { return & $no 'GENERATION_RECORD_NOT_THE_RECEIPT' }
+      (Get-Field $gen 'companionTaskArguments') -cne (Get-Field (Get-Field $receipt 'companionTaskAction') 'arguments')) { return & $no 'UPGRADE_ORDINAL_RECORD_NOT_THE_RECEIPT' }
     $live = { param([string]$name) $t = & $Sc qc $name 8192 | Out-String; if ($t -match 'BINARY_PATH_NAME\s*:\s*(.+?)\s*(\r?\n|$)') { $Matches[1] } else { $null } }
     if ((& $live 'CluedCIResident') -cne $gen.residentBinPath) { return & $no 'RESIDENT_BINARY_PATH' }
     if ((& $live 'CluedCISwapBroker') -cne $gen.brokerBinPath) { return & $no 'BROKER_BINARY_PATH' }
-    # M5: what the supervisor starts is the launch file's generation (its entry and configuration), not the task's action.
+    # M5: what the supervisor starts is the launch file's upgrade ordinal (its entry and configuration), not the task's action.
     $launch = Get-Content -LiteralPath (Join-Path $root 'config\companion-launch.json') -Raw | ConvertFrom-Json
     $want = if ([string]$launch.entry -cmatch ('^' + [regex]::Escape($root) + '\\resident\\([0-9a-f]{64})\\src\\companion-main\.mjs\z')) { Get-CompanionLaunchArguments $root $Matches[1] ([string]$launch.configSha256) } else { $null }
-    if ($launch.generation -ne $g -or $want -cne $gen.companionTaskArguments) { return & $no 'COMPANION_LAUNCH_NOT_THE_GENERATION' }
-    if ((Get-GenerationFilesSha256 $root) -cne (Get-Field $gen 'filesSha256')) { return & $no 'GENERATION_FILES' }
-    [pscustomobject]@{ ok = $true; detail = ('g' + $g) }
+    if ($launch.upgradeOrdinal -ne $g -or $want -cne $gen.companionTaskArguments) { return & $no 'COMPANION_LAUNCH_NOT_THE_UPGRADE_ORDINAL' }
+    if ((Get-UpgradeOrdinalFilesSha256 $root) -cne (Get-Field $gen 'filesSha256')) { return & $no 'UPGRADE_ORDINAL_FILES' }
+    [pscustomobject]@{ ok = $true; detail = ('o' + $g) }
   } catch { [pscustomobject]@{ ok = 'unreadable'; detail = 'UNREADABLE' } }
 }
-# two-sides-consistent: the rule of src/upgrade-mailbox.mjs consistent(current, facts): the Linux side's own facts name the same generation
+# two-sides-consistent: the rule of src/upgrade-mailbox.mjs consistent(current, facts): the Linux side's own facts name the same upgrade ordinal
 # as upgrade\current.json, the same CI Source, the Linux manifest current.json records, with its pins intact. The companion's file says
 # nothing once older than 15 minutes or more than 5 minutes ahead (VERSION_FACTS_MAX_AGE_MS, VERSION_FACTS_FUTURE_MS); a file given by
 # the caller is taken as it is.
 function Test-VersionFacts($current, $facts, [DateTimeOffset]$now, [bool]$checkAge) {
-  if ((Get-Field $facts 'contract') -cne 'clued.independent-ci.linux-version-facts/1') { return 'FACTS_CONTRACT' }
+  if ((Get-Field $facts 'contract') -cne 'clued.independent-ci.linux-version-facts/2') { return 'FACTS_CONTRACT' }
   if ($checkAge) {
     $at = [DateTimeOffset]::MinValue
     if (-not [DateTimeOffset]::TryParse([string](Get-Field $facts 'observedAt'), [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$at) -or ($now - $at).TotalMinutes -gt 15 -or ($at - $now).TotalMinutes -gt 5) { return 'FACTS_STALE' }
   }
   $linux = Get-Field $current 'linux'
-  $fg = Get-Field $facts 'generation'
-  if ($null -eq $fg -or $null -eq $linux -or $fg -ne (Get-Field $current 'generation')) { return 'GENERATION' }
+  $fg = Get-Field $facts 'upgradeOrdinal'
+  if ($null -eq $fg -or $null -eq $linux -or $fg -ne (Get-Field $current 'upgradeOrdinal')) { return 'UPGRADE_ORDINAL' }
   if ((Get-Field $facts 'ciSourceManifestSha256') -cne (Get-Field $current 'ciSourceManifestSha256')) { return 'CI_SOURCE' }
   if ((Get-Field $facts 'manifestSha256') -cne (Get-Field $linux 'manifestSha256')) { return 'LINUX_MANIFEST' }
   $pins = Get-Field $facts 'pinsOk'
@@ -739,7 +739,7 @@ try {
 $receiptFile = Join-Path $Root 'install\install-receipt.json'
 $receipt = Read-ReviewedPublicJson $receiptFile $ExpectedInstallReceiptSha256
 Record 'install-receipt' $true
-$ReceiptContracts = @('clued.independent-ci.resident-install-receipt/5', 'clued.independent-ci.resident-install-receipt/6')
+$ReceiptContracts = @('clued.independent-ci.resident-install-receipt/5', 'clued.independent-ci.resident-install-receipt/7')
 if ($ReceiptContracts -cnotcontains $receipt.contract -or $receipt.nodeProfileSha256 -cnotmatch '^[0-9a-f]{64}\z' -or $receipt.acceptanceSha256 -cnotmatch '^[0-9a-f]{64}\z') { throw 'INSTALLED_NODE_PROFILE_REFUSED' }
 $acceptancePath=Join-Path $Root 'record\acceptance.json'
 $script:VerifyInputCheck = 'record-acceptance'
@@ -1081,8 +1081,8 @@ $launchProblem = try {
   $entry = Join-Path $Root ('resident\' + $receipt.residentManifestSha256 + '\src\companion-main.mjs')
   if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { 'LAUNCH_LINK' }
   elseif (@('S-1-5-18', 'S-1-5-32-544') -cnotcontains $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -or $writers.Count) { 'LAUNCH_ACL' }
-  elseif ((@($l.PSObject.Properties.Name) -join ',') -cne 'contract,generation,nodeExe,nodeExeSha256,entry,entrySha256,configSha256,ghConfigDir,homeDir,pathDirs' -or $l.contract -cne $CompanionLaunchContract) { 'LAUNCH_SHAPE' }
-  elseif ((Get-Field $receipt 'generation') -and $l.generation -ne $receipt.generation) { 'LAUNCH_GENERATION' }
+  elseif ((@($l.PSObject.Properties.Name) -join ',') -cne 'contract,upgradeOrdinal,nodeExe,nodeExeSha256,entry,entrySha256,configSha256,ghConfigDir,homeDir,pathDirs' -or $l.contract -cne $CompanionLaunchContract) { 'LAUNCH_SHAPE' }
+  elseif ((Get-Field $receipt 'upgradeOrdinal') -and $l.upgradeOrdinal -ne $receipt.upgradeOrdinal) { 'LAUNCH_UPGRADE_ORDINAL' }
   elseif ([string]$l.nodeExe -cne (Join-Path $Root 'runtime\node.exe') -or [string]$l.nodeExeSha256 -cne (Sha256File (Join-Path $Root 'runtime\node.exe'))) { 'LAUNCH_NODE' }
   elseif ([string]$l.entry -cne $entry -or [string]$l.entrySha256 -cne (Sha256File $entry)) { 'LAUNCH_ENTRY' }
   elseif ([string]$l.configSha256 -cne [string]$receipt.companionConfigSha256) { 'LAUNCH_CONFIG' }
@@ -1185,8 +1185,8 @@ $psi.EnvironmentVariables.Clear(); foreach ($kv in @(@('SystemRoot', 'C:\Windows
 $proc = [Diagnostics.Process]::Start($psi); $chain = $proc.StandardOutput.ReadToEnd(); $proc.WaitForExit()
 Record 'receipt-chain' ($proc.ExitCode -eq 0) ($chain.Trim())
 
-# ---- Receipt /6: the upgrade channel (018da927) ----
-if ($receipt.contract -ceq 'clued.independent-ci.resident-install-receipt/6') {
+# ---- Receipt /7: the upgrade channel (018da927) ----
+if ($receipt.contract -ceq 'clued.independent-ci.resident-install-receipt/7') {
   $u = Get-Field $receipt 'upgrader'
   # upgrader-service: the SCM's view and the host's own token record.
   $uq = Get-ScText @('qc', 'CluedCIUpgrader', '8192')
@@ -1205,8 +1205,8 @@ if ($receipt.contract -ceq 'clued.independent-ci.resident-install-receipt/6') {
   }
   $pinOk = if ($null -eq $u) { $false } else { Test-UpgraderPins $Root $u $(if ($uq -eq 'unreadable') { $null } else { $uq }) }
   Record 'upgrader-pin' $pinOk $script:upgraderPinDetail
-  $gc = Test-GenerationCurrent $Root $receipt $ExpectedInstallReceiptSha256
-  Record 'generation-current' $gc.ok $gc.detail
+  $gc = Test-UpgradeOrdinalCurrent $Root $receipt $ExpectedInstallReceiptSha256
+  Record 'upgrade-ordinal-current' $gc.ok $gc.detail
   $tc = Test-TwoSidesConsistent $Root $LinuxVersionFactsFile ([DateTimeOffset]::UtcNow)
   Record 'two-sides-consistent' $tc.ok $tc.detail
 }

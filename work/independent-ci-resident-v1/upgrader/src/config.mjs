@@ -31,7 +31,7 @@ const intIn = (v, lo, hi) => Number.isSafeInteger(v) && v >= lo && v <= hi;
 
 export function validateUpgraderConfig(v) {
   const code = 'UPGRADER_CONFIG_REFUSED';
-  exactKeys(v, ['contract', 'node', 'nodeProfileSha256', 'ownerSid', 'root', 'supabaseUrl', 'publishableKey', 'confirmOrigin', 'tokenFile', 'timeouts', 'keepGenerations'], code);
+  exactKeys(v, ['contract', 'node', 'nodeProfileSha256', 'ownerSid', 'root', 'supabaseUrl', 'publishableKey', 'confirmOrigin', 'tokenFile', 'timeouts', 'keepUpgradeOrdinals'], code);
   check(v.contract === UPGRADER_CONFIG_CONTRACT, code, 'contract');
   check(NODE_NAME.test(v.node ?? '') && HEX64.test(v.nodeProfileSha256 ?? '') && SID.test(v.ownerSid ?? ''), code, 'node');
   check(localAbsolutePath(v.root) && localAbsolutePath(v.tokenFile), code, 'paths');
@@ -45,7 +45,7 @@ export function validateUpgraderConfig(v) {
   check(intIn(t.verifyMaxMs, 60_000, 6 * 3_600_000), code, 'verifyMaxMs');
   check(Array.isArray(t.grantPollMs) && t.grantPollMs.length === 2 && intIn(t.grantPollMs[0], 1_000, 600_000) && intIn(t.grantPollMs[1], t.grantPollMs[0], 600_000), code, 'grantPollMs');
   // The Linux half keeps 3 (the frozen upgrade mailbox's linux-upgrade-retain, UPGRADE_RETAIN_KEEP): both sides the same.
-  check(v.keepGenerations === 3, code, 'keepGenerations');
+  check(v.keepUpgradeOrdinals === 3, code, 'keepUpgradeOrdinals');
   return v;
 }
 

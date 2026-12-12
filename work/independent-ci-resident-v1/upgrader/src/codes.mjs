@@ -2,7 +2,7 @@
 //   refused   no side effect; terminal.
 //   deferred  no lasting side effect; tried again later (DRAIN every drainRetryMinutes, at most deferMaxHours after the Grant).
 //   aborted   the staging is withdrawn and the node restored; terminal (outcome REFUSED).
-//   rollback  back to the previous generation; the node stays paused and the Owner is told.
+//   rollback  back to the previous upgrade ordinal; the node stays paused and the Owner is told.
 //   owner     the Owner looks, elevated (upgrade-apply.ps1 -Recover); the node stays paused.
 //   transient retried inside the step with backoff.
 import { check } from '../../src/canonical.mjs';

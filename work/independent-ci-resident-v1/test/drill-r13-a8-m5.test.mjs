@@ -63,7 +63,7 @@ function a8Tree(name) {
   const fleet = path.join(tree, 'work', 'independent-ci-resident-v1', 'rollout', 'fleet');
   fs.mkdirSync(fleet, { recursive: true });
   fs.copyFileSync(path.join(resident, 'rollout', 'fleet', 'bootstrap.ps1'), path.join(fleet, 'bootstrap.ps1'));
-  fs.writeFileSync(path.join(fleet, 'upgrade.mjs'), "console.log(JSON.stringify({ status: 'FLEET_NODE_ALREADY_AT_THIS_PACKAGE', generation: 1 }));\n");
+  fs.writeFileSync(path.join(fleet, 'upgrade.mjs'), "console.log(JSON.stringify({ status: 'FLEET_NODE_ALREADY_AT_THIS_PACKAGE', upgradeOrdinal: 1 }));\n");
   fs.writeFileSync(path.join(fleet, 'install.mjs'), [
     "import fs from 'node:fs';",
     "const a = JSON.parse(fs.readFileSync(new URL('./answer.json', import.meta.url), 'utf8'));",

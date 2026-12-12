@@ -590,8 +590,8 @@ export function evidence(over = {}) {
   const status = { writtenAt: '2026-11-16T02:59:50Z', node: { mode: 'STANDBY' }, executor: { state: 'PAUSED' }, paused: true, current: null, queue: { live: 0 }, halt: null,
     versions: { selfcheck: { result: 'PASS', observedAt: '2026-11-16T02:50:00Z' } } };
   const e = { now: NOW, entry: { exitCode: 0, status: 'FIRST_INSTALL_DONE', stopCode: null, tree: 'C:\\t', node: 'C:\\n.exe', parsed: true },
-    verify: { status: 'RESIDENT_VERIFIED', expectPausedSha256: '4'.repeat(64), failed: [] }, status, current: { generation: 1, ciSourceManifestSha256: S, linux: { manifestSha256: L } },
-    facts: { generation: 1, staged: null, pinsOk: true, ciSourceManifestSha256: S, manifestSha256: L }, acceptanceSource: S,
+    verify: { status: 'RESIDENT_VERIFIED', expectPausedSha256: '4'.repeat(64), failed: [] }, status, current: { upgradeOrdinal: 1, ciSourceManifestSha256: S, linux: { manifestSha256: L } },
+    facts: { upgradeOrdinal: 1, staged: null, pinsOk: true, ciSourceManifestSha256: S, manifestSha256: L }, acceptanceSource: S,
     launcher: { status: 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED', completed: ['pause-confirmed'], pause: { confirmed: true, requestSha256: PAUSE_REQUEST, paused: { sha256: '4'.repeat(64) } } },
     firstInstallSteps: { missing: false, incomplete: false, incompleteStages: [] },
     pause: { sha256: '4'.repeat(64), requestSha256: PAUSE_REQUEST },

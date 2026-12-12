@@ -9,7 +9,7 @@ roles-v3, README section 8c). Windows, non-elevated, no WSL: writes the two root
           (check-host-r4.py); the resident install plan.
   phase B (root, READS THE NEW PRIVATE KEY through sign-first-qualification.mjs; nothing prints it): signs, verifies the signed set
           (verify-signed-r4.mjs), installs Source v2 (clued-ci-install-source-v2 package / --plan / --apply), verifies it (verify-source-v2,
-          no Source v1), installs the Linux resident half, the upgrade tool, adopts generation 1 with this package, writes the version
+          no Source v1), installs the Linux resident half, the upgrade tool, adopts upgrade ordinal 1 with this package, writes the version
           facts and runs verify-resident-linux. Each step is done once and checked when found done, so running B again continues.
 
 The template: the template node's installed roles-v3 (policies, signed qualifications, formal-source-manifest-v2.json), pinned by that
@@ -27,7 +27,7 @@ review copies only to <out-dir>, which the launcher makes), the template from th
 Then the scripts are <workDir>/linux/A.sh, B.sh and B-resume.sh (B again: B continues where it stopped), take no argument and need no
 clean-environment variable (the registrar's fixed environment has none; the dirty-environment check stays); B ends with the launcher's
 contract: the evidence (linux-live-manifest.<UTC>.txt) and version facts (linux-version-facts.<UTC>.json) in <out-dir> and
-{"status":"LINUX_FIRST_INSTALLED_RESIDENT_UPGRADE_TOOL_GENERATION_1","evidence":...,"versionFacts":...}. Every local role image's
+{"status":"LINUX_FIRST_INSTALLED_RESIDENT_UPGRADE_TOOL_UPGRADE_ORDINAL_1","evidence":...,"versionFacts":...}. Every local role image's
 archive must be in <in-dir>/images (the version's role-image asset): no script is written that would wait for one.
 """
 import datetime, hashlib, json, os, re, shlex, shutil, sys
@@ -102,7 +102,7 @@ for role in ROLES:   # derive-roles-r7.py takes the two refs from the record man
 
 # ---- the template: pinned by the template node's version facts; its public key from the BASE package's record ----
 tf = json.load(open(TFACTS, encoding='utf-8'))
-assert tf.get('contract') == 'clued.independent-ci.linux-version-facts/1' and tf.get('staged') is None and tf.get('pinsOk') is True, 'TEMPLATE_FACTS_NOT_SETTLED'
+assert tf.get('contract') == 'clued.independent-ci.linux-version-facts/2' and tf.get('staged') is None and tf.get('pinsOk') is True, 'TEMPLATE_FACTS_NOT_SETTLED'
 assert sha(os.path.join(TEMPLATE, 'formal-source-manifest-v2.json')) == tf['ciSourceManifestSha256'], 'TEMPLATE_MANIFEST_NOT_THE_FACTS'
 for role in ROLES:
     assert {'policySha256': sha(os.path.join(TEMPLATE, role + '.json')), 'qualificationSha256': sha(os.path.join(TEMPLATE, role + '.qualification.json'))} == \
@@ -177,7 +177,7 @@ for f in ('acceptance.json', 'installation.json', 'record-manifest.json', 'signe
     assert sha(os.path.join(IN, 'record', f)) == sha(os.path.join(PKG, 'record', f)), f
 LINUX_RES_MANIFEST = pkg['linux']['manifestSha256']
 assert LINUX_RES_MANIFEST == sha(os.path.join(PKG, 'linux', 'manifest.json')) == sha(os.path.join(IN, 'linux-res-pkg', 'manifest.json')), 'LINUX_MANIFEST_NOT_THE_PACKAGES'
-UPG_FILES = ['upgrade-v1/bin/clued-ci-upgrade-linux', 'upgrade-v1/bin/clued-ci-sign-qualification-v2.mjs', 'upgrade-v1/manifest.json']
+UPG_FILES = ['upgrade-v2/bin/clued-ci-upgrade-linux', 'upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs', 'upgrade-v2/manifest.json']
 RES_FILES = ['bin/clued-ci-resident-linux', 'manifest.json', 'systemd/clued-ci-worker@.service', 'systemd/clued-ci-wsprep@.service', 'systemd/clued-ci-archive@.service']
 for f in UPG_FILES:
     assert sha(os.path.join(IN, 'linux-pkg', *f.split('/'))) == sha(os.path.join(PKG, 'linux', *f.split('/'))), ('UPGRADE_FILE_NOT_THE_PACKAGES', f)
@@ -195,7 +195,7 @@ res_text = '\n'.join(['install-script.sha256=' + sha(os.path.join(IN, 'tools', '
 INSTALL_PLAN = shab(res_text.encode('utf-8'))
 upg_text = '\n'.join(['install-script.sha256=' + sha(os.path.join(IN, 'tools', 'install-resident-linux.sh'))]
                      + [sha(os.path.join(IN, 'linux-pkg', *f.split('/'))) + '  ' + f for f in UPG_FILES]
-                     + ['resident.exists=yes', 'upgrade-v1.exists=no', 'generation.current.exists=no'])
+                     + ['resident.exists=yes', 'upgrade-v2.exists=no', 'upgrade-ordinal.current.exists=no'])
 UPG_PLAN = shab(upg_text.encode('utf-8'))
 files = (['tools/' + f for f in ('install-resident-linux.sh', 'verify-resident-linux.sh', 'clued-ci-install-source-v2', 'derive-roles-r7.py', 'verify-signed-r4.mjs',
                                  'check-host-r4.py', 'sign-qualification.mjs', 'sign-first-qualification.mjs', 'first-node-facts.py', 'verify-source-v2.sh')]
@@ -356,7 +356,7 @@ INSTALL_PLAN=@@INSTALL_PLAN@@
 KEY_ID=@@KEY_ID@@
 RUNTIME_ID=@@RUNTIME_ID@@
 TEMPLATE_PUB_SHA=@@TEMPLATE_PUB_SHA@@
-UPG=/opt/clued-independent-ci/upgrade-v1
+UPG=/opt/clued-independent-ci/upgrade-v2
 NODE=/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node
 NODE_SHA=@@NODE_SHA@@
 PUB_SHA=@@PUB_SHA@@
@@ -409,13 +409,13 @@ done <<'HOST_TOOLS'
 A = "#!/bin/bash\n" + r"""# First install of this node's Linux half, phase A (root, NO private key, writes only under $BASE). Commit @@C8@@, node @@NODE_NAME@@.
 @@HOW_A@@""" + COMMON + r"""host_ready
 """ + HOST_TOOLS_GATE + r"""@@CONTINUE@@# a first install: nothing of a Linux CI here yet
-for p in /opt/clued-independent-ci/source-v2 /opt/clued-independent-ci/resident-v1 /opt/clued-independent-ci/upgrade-v1 \
+for p in /opt/clued-independent-ci/source-v2 /opt/clued-independent-ci/resident-v1 /opt/clued-independent-ci/upgrade-v2 \
          /etc/clued-independent-ci/roles-v3 /etc/clued-independent-ci/formal-source-manifest-v2.json \
          /var/lib/clued-independent-ci/resident/source-v2-install-receipt.json /var/lib/clued-independent-ci/resident/upgrade/current.json; do
   [ ! -e "$p" ] || refuse "NOT_A_FIRST_INSTALL:$p"
 done
 [ -z "$(ls -A /var/lib/clued-independent-ci/runs 2>/dev/null)" ] || refuse RUNS_NOT_EMPTY
-@@BASE_GATE@@install -d -o root -g root -m 0700 "$BASE" "$STG" "$STG/tools" "$STG/record" "$STG/template" "$STG/linux-pkg" "$STG/linux-pkg/upgrade-v1" "$STG/linux-pkg/upgrade-v1/bin" "$STG/linux-res-pkg" "$STG/linux-res-pkg/bin" "$STG/linux-res-pkg/systemd"
+@@BASE_GATE@@install -d -o root -g root -m 0700 "$BASE" "$STG" "$STG/tools" "$STG/record" "$STG/template" "$STG/linux-pkg" "$STG/linux-pkg/upgrade-v2" "$STG/linux-pkg/upgrade-v2/bin" "$STG/linux-res-pkg" "$STG/linux-res-pkg/bin" "$STG/linux-res-pkg/systemd"
 printf '%s\n' "$PKG_SHA" > "$BASE/package.sha256"
 for f in @@FILES@@; do install -o root -g root -m 0400 "$W/$f" "$STG/$f"; done
 cp -a --no-preserve=ownership "$W/src.git" "$STG/src.git"
@@ -458,7 +458,7 @@ done
 # the resident install plan, exactly as generated on Windows
 bash --noprofile --norc "$STG/tools/install-resident-linux.sh" --plan "$STG/linux-res-pkg" > "$STG/install-plan.A.stdout.txt" || { cat "$STG/install-plan.A.stdout.txt"; refuse INSTALL_PLAN_REFUSED; }
 [ "$(printf '%s' "$(head -n -1 "$STG/install-plan.A.stdout.txt")" | sha256sum | cut -d' ' -f1)" = "$INSTALL_PLAN" ] || { cat "$STG/install-plan.A.stdout.txt"; refuse INSTALL_PLAN_NOT_AS_GENERATED; }
-(cd "$STG" && sha256sum roles-in/* tools/* record/* template/* linux-pkg/upgrade-v1/manifest.json linux-pkg/upgrade-v1/bin/* linux-res-pkg/manifest.json linux-res-pkg/bin/* linux-res-pkg/systemd/* install-plan.A.stdout.txt resident-pins.A.stdout.json > phaseA.sha256)
+(cd "$STG" && sha256sum roles-in/* tools/* record/* template/* linux-pkg/upgrade-v2/manifest.json linux-pkg/upgrade-v2/bin/* linux-res-pkg/manifest.json linux-res-pkg/bin/* linux-res-pkg/systemd/* install-plan.A.stdout.txt resident-pins.A.stdout.json > phaseA.sha256)
 echo "{\"status\":\"PHASE_A_DONE_NOTHING_SIGNED_NOTHING_INSTALLED\",\"phaseAManifestSha256\":\"$(sha256sum "$STG/phaseA.sha256" | cut -d' ' -f1)\"}"
 """
 
@@ -527,20 +527,20 @@ done
 [ "$(sha256sum /opt/clued-independent-ci/resident-v1/manifest.json | cut -d' ' -f1)" = "$LINUX_RES_MANIFEST" ] || refuse LINUX_RESIDENT_MANIFEST_NOT_THIS_PACKAGE
 # B8: the frozen upgrade tool with exactly the plan generated on Windows; found installed, it must have been this plan
 if [ -e "$UPG" ]; then
-  grep -q "\"planSha256\":\"$UPG_PLAN\"" /var/lib/clued-independent-ci/resident/upgrade-v1-install-plan.json || refuse UPGRADE_TOOL_PRESENT_NOT_THIS_PLAN_SEE_RECOVERY
+  grep -q "\"planSha256\":\"$UPG_PLAN\"" /var/lib/clued-independent-ci/resident/upgrade-v2-install-plan.json || refuse UPGRADE_TOOL_PRESENT_NOT_THIS_PLAN_SEE_RECOVERY
 else
-  bash --noprofile --norc "$STG/tools/install-resident-linux.sh" --plan-upgrade-v1 "$STG/linux-pkg" > "$T/upgrade-plan.stdout.txt" || { cat "$T/upgrade-plan.stdout.txt"; refuse UPGRADE_PLAN_REFUSED; }
+  bash --noprofile --norc "$STG/tools/install-resident-linux.sh" --plan-upgrade-v2 "$STG/linux-pkg" > "$T/upgrade-plan.stdout.txt" || { cat "$T/upgrade-plan.stdout.txt"; refuse UPGRADE_PLAN_REFUSED; }
   [ "$(printf '%s' "$(head -n -1 "$T/upgrade-plan.stdout.txt")" | sha256sum | cut -d' ' -f1)" = "$UPG_PLAN" ] || { cat "$T/upgrade-plan.stdout.txt"; refuse UPGRADE_PLAN_NOT_AS_GENERATED; }
-  bash --noprofile --norc "$STG/tools/install-resident-linux.sh" --apply-upgrade-v1 "$STG/linux-pkg" "$UPG_PLAN" > "$T/upgrade-apply.stdout.json" || { cat "$T/upgrade-apply.stdout.json"; refuse UPGRADE_TOOL_INSTALL_FAILED_SEE_RECOVERY; }
+  bash --noprofile --norc "$STG/tools/install-resident-linux.sh" --apply-upgrade-v2 "$STG/linux-pkg" "$UPG_PLAN" > "$T/upgrade-apply.stdout.json" || { cat "$T/upgrade-apply.stdout.json"; refuse UPGRADE_TOOL_INSTALL_FAILED_SEE_RECOVERY; }
   grep -q UPGRADE_TOOL_INSTALLED "$T/upgrade-apply.stdout.json" || refuse UPGRADE_TOOL_INSTALL_FAILED_SEE_RECOVERY
 fi
-# B9: generation 1 = what is live now, with this package (adopt replays when it already recorded it)
-bash --noprofile --norc "$STG/tools/install-resident-linux.sh" --adopt-generation 1 "$PKG_SHA" > "$T/upgrade-adopt.stdout.json" || { cat "$T/upgrade-adopt.stdout.json"; refuse GENERATION_ADOPT_FAILED_SEE_RECOVERY; }
-grep -q LINUX_GENERATION_ADOPTED "$T/upgrade-adopt.stdout.json" || refuse GENERATION_ADOPT_FAILED_SEE_RECOVERY
+# B9: upgrade ordinal 1 = what is live now, with this package (adopt replays when it already recorded it)
+bash --noprofile --norc "$STG/tools/install-resident-linux.sh" --adopt-upgrade-ordinal 1 "$PKG_SHA" > "$T/upgrade-adopt.stdout.json" || { cat "$T/upgrade-adopt.stdout.json"; refuse UPGRADE_ORDINAL_ADOPT_FAILED_SEE_RECOVERY; }
+grep -q LINUX_UPGRADE_ORDINAL_ADOPTED "$T/upgrade-adopt.stdout.json" || refuse UPGRADE_ORDINAL_ADOPT_FAILED_SEE_RECOVERY
 # B10: the version facts for the Windows side, from the installed frozen tool, read-only
 VF="@@VF@@"
 $CLEAN $PY -I "$UPG/bin/clued-ci-upgrade-linux" version-facts > "$VF" || { cat "$VF"; refuse VERSION_FACTS_FAILED; }
-$CLEAN $PY -I -c 'import json,sys; f=json.load(open(sys.argv[1])); sys.exit(not (f.get("contract")=="clued.independent-ci.linux-version-facts/1" and f.get("generation")==1 and f.get("staged") is None and f.get("ciSourceManifestSha256")==sys.argv[2] and f.get("manifestSha256")==sys.argv[3] and f.get("pinsOk") is True and f.get("liveMatchesCurrent") is True))' "$VF" "$NEW_MANIFEST" "$LINUX_RES_MANIFEST" || { cat "$VF"; refuse VERSION_FACTS_NOT_THIS_INSTALL; }
+$CLEAN $PY -I -c 'import json,sys; f=json.load(open(sys.argv[1])); sys.exit(not (f.get("contract")=="clued.independent-ci.linux-version-facts/2" and f.get("upgradeOrdinal")==1 and f.get("staged") is None and f.get("ciSourceManifestSha256")==sys.argv[2] and f.get("manifestSha256")==sys.argv[3] and f.get("pinsOk") is True and f.get("liveMatchesCurrent") is True))' "$VF" "$NEW_MANIFEST" "$LINUX_RES_MANIFEST" || { cat "$VF"; refuse VERSION_FACTS_NOT_THIS_INSTALL; }
 # B11: verify-resident-linux, every check fatal
 bash --noprofile --norc "$STG/tools/verify-resident-linux.sh" > "$T/verify-resident.stdout.json" || true
 cat "$T/verify-resident.stdout.json"
@@ -583,15 +583,15 @@ if FLEET:
             # an A cut off before it completed left a staging without phaseA.sha256: kept aside whole (never deleted), A again
             'BASE_GATE': '[ ! -e "$BASE" ] || mv -n -T "$BASE" "$BASE.cut-$(date -u +%Y%m%dT%H%M%SZ)" || refuse STAGING_CUT_OFF_NOT_KEPT_ASIDE\n[ ! -e "$BASE" ] || refuse STAGING_EXISTS_PRESERVE\n',
             'VF': '$O/linux-version-facts.$(date -u +%Y%m%dT%H%M%SZ).json',
-            'B_DONE': ('# 留下已核验的源盘 g1，供账户交接在导入后的文件系统复核。\n'
-                       'install -m 0600 /var/lib/clued-independent-ci/resident/upgrade/g1.json "$T/transfer-g1.json"\n'
-                       'if [ -e "$BASE/transfer-g1.json" ]; then cmp -s "$BASE/transfer-g1.json" "$T/transfer-g1.json" || refuse FIRST_INSTALL_TRANSFER_RECORD_CHANGED; '
-                       'else mv -T "$T/transfer-g1.json" "$BASE/transfer-g1.json"; fi\n'
+            'B_DONE': ('# 留下已核验的源盘 o1，供账户交接在导入后的文件系统复核。\n'
+                       'install -m 0600 /var/lib/clued-independent-ci/resident/upgrade/o1.json "$T/transfer-o1.json"\n'
+                       'if [ -e "$BASE/transfer-o1.json" ]; then cmp -s "$BASE/transfer-o1.json" "$T/transfer-o1.json" || refuse FIRST_INSTALL_TRANSFER_RECORD_CHANGED; '
+                       'else mv -T "$T/transfer-o1.json" "$BASE/transfer-o1.json"; fi\n'
                        'E="$O/linux-live-manifest.$(date -u +%Y%m%dT%H%M%SZ).txt"\n'
                        '{ echo "source: first-install-linux-B (root, launcher)"; echo "package: $PKG_SHA"; echo "capturedAt: $(date -u +%Y-%m-%dT%H:%M:%SZ)"; '
                        'echo "command: /usr/bin/sha256sum /etc/clued-independent-ci/formal-source-manifest-v2.json"; echo "exit: 0"; '
                        'echo "sha256: $(sha256sum /etc/clued-independent-ci/formal-source-manifest-v2.json | cut -d\' \' -f1)"; } > "$E"\n'
-                       'echo "{\\"status\\":\\"LINUX_FIRST_INSTALLED_RESIDENT_UPGRADE_TOOL_GENERATION_1\\",\\"evidence\\":\\"$E\\",\\"versionFacts\\":\\"$VF\\",\\"node\\":\\"@@NODE_NAME@@\\"}"\n')}
+                       'echo "{\\"status\\":\\"LINUX_FIRST_INSTALLED_RESIDENT_UPGRADE_TOOL_UPGRADE_ORDINAL_1\\",\\"evidence\\":\\"$E\\",\\"versionFacts\\":\\"$VF\\",\\"node\\":\\"@@NODE_NAME@@\\"}"\n')}
 else:
     FORM = {'ENV_GATE': '# The Owner runs this under `/usr/bin/env -i R4_CLEAN_ENV=1 PATH=/usr/bin:/bin HOME=/root LANG=C LC_ALL=C /usr/bin/bash --noprofile --norc`\n'
                         '[ "${R4_CLEAN_ENV:-}" = 1 ] || refuse RUN_UNDER_ENV_I_AS_IN_RUN_ORDER\n',

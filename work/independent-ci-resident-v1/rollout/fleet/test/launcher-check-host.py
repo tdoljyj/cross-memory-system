@@ -89,7 +89,7 @@ def reviewed_dry_run():
     manifest = json.loads(manifest_bytes)
     files = {entry['target']: entry['sha256'] for entry in manifest['files']}
     document = {
-        'contract': 'clued.independent-ci.resident-install-plan/8',
+        'contract': 'clued.independent-ci.resident-install-plan/9',
         'packageManifestSha256': hashlib.sha256(manifest_bytes).hexdigest(),
         'installScriptSha256': hashlib.sha256((package / 'resident' / 'windows' / 'install-resident.ps1').read_bytes()).hexdigest(),
         'startAfterInstall': True, 'ownerSid': node['ownerSid'], 'controllerSid': node['controllerSid'],
@@ -102,7 +102,7 @@ def reviewed_dry_run():
                      'token': {'target': live_resident + r'\secrets\resident-upgrade.token',
                                'supplied': False, 'targetExists': False, 'fingerprint': None}},
         'secretsFingerprintDirectory': None,
-        'generation': {'number': 1, 'linux': {'generation': 1, 'manifestSha256': manifest['linux']['manifestSha256'],
+        'upgradeOrdinal': {'number': 1, 'linux': {'upgradeOrdinal': 1, 'manifestSha256': manifest['linux']['manifestSha256'],
                                                'ciSourceManifestSha256': manifest['ciSourceManifestSha256']}},
         'runnerBefore': {'originalBinary': True, 'stoppedPid0': True, 'manual': True,
                          'accountIsController': True, 'sddl': sddl},

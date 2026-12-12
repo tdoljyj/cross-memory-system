@@ -4,7 +4,7 @@
 //
 // Compiled by install-resident.ps1 (step 'runner-slots') into the admin-only bin\ from the installed resident copy, together with
 // CompanionJobHost.cs, whose job-object code it uses (one source: the same suspended start inside a KILL_ON_JOB_CLOSE job, the same
-// drain). The service starts the generation's src\runner-slot.mjs with runtime\node.exe, after checking it against that generation's
+// drain). The service starts the resident's src\runner-slot.mjs with runtime\node.exe, after checking it against that resident's
 // installed manifest, in a job object of its own, and starts it again after 5, 10, 20, 40, then every 60 s. runner-slot.mjs decides;
 // this program does what needs LocalSystem, through verbs that answer with one JSON line on stdout:
 //   --old-service <slots>           this node's slot and its old runner service (state, start type, busy, hook variables)
@@ -192,14 +192,14 @@ public static class RunnerSlotCore {
       : new FileSystemAccessRule(sid, (FileSystemRights)DenyTreeRights, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Deny);
   }
 
-  // The service's entry: upgrade\current.json names the generation, config\resident-installed-manifest.json is that generation's
-  // manifest (its SHA-256 is the generation) and its src/runner-slot.mjs row pins the file. null: fine; otherwise the refusal code.
-  public static string CheckEntry(string currentJson, byte[] manifest, byte[] entry, out string generation) {
-    generation = null;
+  // The service's entry: upgrade\current.json names the resident, config\resident-installed-manifest.json is that resident's
+  // manifest (its SHA-256 is the resident) and its src/runner-slot.mjs row pins the file. null: fine; otherwise the refusal code.
+  public static string CheckEntry(string currentJson, byte[] manifest, byte[] entry, out string residentSha) {
+    residentSha = null;
     Dictionary<string, object> cur;
-    try { cur = ParseObject(currentJson, "x"); } catch (SlotRefusal) { return "RUNNER_SLOT_GENERATION_UNREADABLE"; }
-    object g; if (!cur.TryGetValue("residentManifestSha256", out g) || !(g is string) || !Hex64.IsMatch((string)g)) return "RUNNER_SLOT_GENERATION_UNREADABLE";
-    if (manifest == null || Sha256(manifest) != (string)g) return "RUNNER_SLOT_MANIFEST_NOT_THE_GENERATION";
+    try { cur = ParseObject(currentJson, "x"); } catch (SlotRefusal) { return "RUNNER_SLOT_RESIDENT_UNREADABLE"; }
+    object g; if (!cur.TryGetValue("residentManifestSha256", out g) || !(g is string) || !Hex64.IsMatch((string)g)) return "RUNNER_SLOT_RESIDENT_UNREADABLE";
+    if (manifest == null || Sha256(manifest) != (string)g) return "RUNNER_SLOT_MANIFEST_NOT_THE_RESIDENT";
     Dictionary<string, object> m;
     try { m = ParseObject(Encoding.UTF8.GetString(manifest), "x"); } catch (SlotRefusal) { return "RUNNER_SLOT_MANIFEST_UNREADABLE"; }
     object files; m.TryGetValue("files", out files);
@@ -211,7 +211,7 @@ public static class RunnerSlotCore {
     if (n != 1) return "RUNNER_SLOT_ENTRY_NOT_IN_MANIFEST";
     object sha, bytes; row.TryGetValue("sha256", out sha); row.TryGetValue("bytes", out bytes);
     if (entry == null || !(sha is string) || Sha256(entry) != (string)sha || !(bytes is int) || (int)bytes != entry.Length) return "RUNNER_SLOT_ENTRY_CHANGED";
-    generation = (string)g;
+    residentSha = (string)g;
     return null;
   }
   public static string Sha256(byte[] b) { using (SHA256 h = SHA256.Create()) return BitConverter.ToString(h.ComputeHash(b)).Replace("-", "").ToLowerInvariant(); }
@@ -753,8 +753,8 @@ public static class MachineDeny {
 }
 
 // --operator-wsl: wsl.exe with the Owner's session token (WTSQueryUserToken: LocalSystem holds SeTcb), this process's stdin, stdout and
-// stderr handed straight to it, its exit code this one's. The checks are RunnerSlotCore's; the slot profile is the generation's own
-// node-profiles.json (upgrade\current.json names the generation), the Owner install\companion-account.json's operatorSid.
+// stderr handed straight to it, its exit code this one's. The checks are RunnerSlotCore's; the slot profile is the resident's own
+// node-profiles.json (upgrade\current.json names the resident), the Owner install\companion-account.json's operatorSid.
 public static class RunnerSlotOperator {
   [StructLayout(LayoutKind.Sequential)] struct SessionInfo { public int SessionId; public IntPtr WinStationName; public int State; }
   [DllImport("wtsapi32.dll", SetLastError = true)] static extern bool WTSEnumerateSessionsW(IntPtr server, int reserved, int version, out IntPtr info, out int count);
@@ -883,17 +883,17 @@ public sealed class CluedRunnerSlots : ServiceBase {
       stopping.WaitOne(wait * 1000);
     }
   }
-  // The generation's runner-slot.mjs, checked against its installed manifest, with the package's node, in a job object of its own.
+  // The resident's runner-slot.mjs, checked against its installed manifest, with the package's node, in a job object of its own.
   string RunOnce() {
-    string generation, entry;
+    string residentSha, entry;
     try {
       byte[] manifest = File.ReadAllBytes(root + @"\config\resident-installed-manifest.json");
       string current = File.ReadAllText(root + @"\upgrade\current.json");
-      Dictionary<string, object> cur = RunnerSlotCore.ParseObject(current, "RUNNER_SLOT_GENERATION_UNREADABLE");
+      Dictionary<string, object> cur = RunnerSlotCore.ParseObject(current, "RUNNER_SLOT_RESIDENT_UNREADABLE");
       object g; cur.TryGetValue("residentManifestSha256", out g);
-      if (!(g is string) || !RunnerSlotCore.Hex64.IsMatch((string)g)) return "RUNNER_SLOT_GENERATION_UNREADABLE";
+      if (!(g is string) || !RunnerSlotCore.Hex64.IsMatch((string)g)) return "RUNNER_SLOT_RESIDENT_UNREADABLE";
       entry = root + @"\resident\" + (string)g + @"\src\runner-slot.mjs";
-      string refused = RunnerSlotCore.CheckEntry(current, manifest, File.Exists(entry) ? File.ReadAllBytes(entry) : null, out generation);
+      string refused = RunnerSlotCore.CheckEntry(current, manifest, File.Exists(entry) ? File.ReadAllBytes(entry) : null, out residentSha);
       if (refused != null) return refused;
       RunnerSlotNative.EnsureDirectory(RunnerSlotCore.SlotsRoot);
     } catch (SlotRefusal r) { return r.Code; } catch { return "RUNNER_SLOT_ENTRY_UNREADABLE"; }

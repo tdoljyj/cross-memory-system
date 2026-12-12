@@ -73,9 +73,14 @@ function Get-GenerationTool {
     $m = [regex]::Match([string]$svc.PathName, '"(?<node>[^"]+\\runtime\\node\.exe)" [0-9a-f]{64} "(?<entry>[^"]+\\resident\\[0-9a-f]{64}\\src\\service-main\.mjs)"')
     if (-not $m.Success) { return $null }
     $node = [IO.Path]::GetFullPath($m.Groups['node'].Value)
-    $tool = [IO.Path]::GetFullPath(($m.Groups['entry'].Value -replace '\\src\\service-main\.mjs$', '\tools\retention-generations.mjs'))
-    foreach ($f in $node, $tool) { if (-not $f.StartsWith($ResidentRoot + '\', [StringComparison]::OrdinalIgnoreCase) -or -not (Test-Path -LiteralPath $f -PathType Leaf)) { return $null } }
-    return @{ Node = $node; Tool = $tool }
+    # The renamed tool first; a node not yet reinstalled from the new package still has the old name (transition only).
+    foreach ($name in 'retention-upgrade-ordinals.mjs', 'retention-generations.mjs') {
+        $tool = [IO.Path]::GetFullPath(($m.Groups['entry'].Value -replace '\\src\\service-main\.mjs$', "\tools\$name"))
+        $ok = $true
+        foreach ($f in $node, $tool) { if (-not $f.StartsWith($ResidentRoot + '\', [StringComparison]::OrdinalIgnoreCase) -or -not (Test-Path -LiteralPath $f -PathType Leaf)) { $ok = $false } }
+        if ($ok) { return @{ Node = $node; Tool = $tool } }
+    }
+    return $null
 }
 function New-TaskAction([string]$extra) {
     New-ScheduledTaskAction -Execute $Conhost -Argument ('--headless "{0}" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{1}"{2}' -f $Powershell, $Script, $extra)
@@ -91,7 +96,7 @@ if ($WhatIf) {
         retireFiles = @($Legacy.Files | Where-Object { Test-Path -LiteralPath $_ })
         retireFolders = @($Legacy.Folders | Where-Object { Test-Path -LiteralPath $_ })
         runValue = $Legacy.RunValue
-        generations = "<resident>\runtime\node.exe <resident>\resident\<sha>\tools\retention-generations.mjs --root $ResidentRoot --apply (elevated, once)"
+        generations = "<resident>\runtime\node.exe <resident>\resident\<sha>\tools\retention-upgrade-ordinals.mjs --root $ResidentRoot --apply (elevated, once)"
     }
     $plan | ConvertTo-Json -Depth 4
     return

@@ -246,7 +246,7 @@ test('first install, the package\'s first-install.py for real: A.sh, B.sh, B-res
     }
     assert.equal(text['B-resume.sh'], text['B.sh'], 'B continues where it stopped: the resume is B');
     assert.ok(text['A.sh'].includes('refuse "NOT_A_FIRST_INSTALL:$p"'));
-    assert.ok(text['B.sh'].includes('LINUX_FIRST_INSTALLED_RESIDENT_UPGRADE_TOOL_GENERATION_1') && text['B.sh'].includes('"$O/linux-version-facts.') && text['B.sh'].includes('"$O/linux-live-manifest.'));
+    assert.ok(text['B.sh'].includes('LINUX_FIRST_INSTALLED_RESIDENT_UPGRADE_TOOL_UPGRADE_ORDINAL_1') && text['B.sh'].includes('"$O/linux-version-facts.') && text['B.sh'].includes('"$O/linux-live-manifest.'));
     assert.ok(text['B.sh'].includes(`KEY_ID=${site.facts.signer.keyId}`) && text['B.sh'].includes(`RUNTIME_ID=${site.facts.signer.runtimeId}`));
     for (const l of w.kit.images.local) {   // every local image from the version's archive, pinned; none waits for a person
       assert.match(text['B.sh'], new RegExp(`^${l.id} ${l.id}\\.tar\\.gz ${sha(await fs.readFile(path.join(w.from, l.asset)))}$`, 'm'));

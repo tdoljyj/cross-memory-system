@@ -97,12 +97,12 @@ function Get-CompanionGhDirs([string]$profileDir) {
 # The directories the child's PATH adds to the system ones: gh's (companion.json ghExe) and Git for Windows' cmd (build-bundle.ps1 $Git).
 function Get-CompanionPathDirs([string]$ghExe) { @((Split-Path -Parent $ghExe), 'C:\Program Files\Git\cmd') }
 # config\companion-launch.json, the one input of the supervisor (contract clued.independent-ci.companion-launch/1), keys in this order.
-function Get-CompanionLaunchJson([string]$root, [int]$generation, [string]$nodeSha, [string]$residentSha, [string]$entrySha, [string]$configSha, [string]$profileDir, [string[]]$pathDirs) {
+function Get-CompanionLaunchJson([string]$root, [int]$upgradeOrdinal, [string]$nodeSha, [string]$residentSha, [string]$entrySha, [string]$configSha, [string]$profileDir, [string[]]$pathDirs) {
   foreach ($h in @($nodeSha, $residentSha, $entrySha, $configSha)) { if ($h -cnotmatch '^[0-9a-f]{64}\z') { throw 'COMPANION_LAUNCH_HASH_REFUSED' } }
-  if ($generation -lt 1) { throw 'COMPANION_LAUNCH_GENERATION_REFUSED' }
+  if ($upgradeOrdinal -lt 1) { throw 'COMPANION_LAUNCH_UPGRADE_ORDINAL_REFUSED' }
   $gh = Get-CompanionGhDirs $profileDir
   $q = { param([string]$s) ConvertTo-Json -InputObject $s -Compress }
-  '{"contract":' + (& $q 'clued.independent-ci.companion-launch/1') + ',"generation":' + $generation + ',"nodeExe":' + (& $q (Join-Path $root 'runtime\node.exe')) +
+  '{"contract":' + (& $q 'clued.independent-ci.companion-launch/1') + ',"upgradeOrdinal":' + $upgradeOrdinal + ',"nodeExe":' + (& $q (Join-Path $root 'runtime\node.exe')) +
   ',"nodeExeSha256":"' + $nodeSha + '","entry":' + (& $q (Join-Path $root ('resident\' + $residentSha + '\src\companion-main.mjs'))) + ',"entrySha256":"' + $entrySha +
   '","configSha256":"' + $configSha + '","ghConfigDir":' + (& $q $gh.gh) + ',"homeDir":' + (& $q $gh.home) + ',"pathDirs":[' + ((@($pathDirs) | ForEach-Object { & $q $_ }) -join ',') + ']}'
 }
@@ -522,7 +522,7 @@ function Test-CompanionQualifiedOnce([string]$root, [string]$ownerSid, [DateTime
     $nodePath = Join-Path $root 'runtime\node.exe'
     $entryPattern = '\A' + [regex]::Escape($root) + '\\resident\\[0-9a-f]{64}\\src\\companion-main\.mjs\z'
     $look['launch'] = [ordered]@{
-      generation = $(if ($launch['generation'] -is [int] -and $launch['generation'] -gt 0) { $launch['generation'] })
+      upgradeOrdinal = $(if ($launch['upgradeOrdinal'] -is [int] -and $launch['upgradeOrdinal'] -gt 0) { $launch['upgradeOrdinal'] })
       configSha256 = $launch.configSha256
       entry = $(if ($launch.entry -imatch $entryPattern) { $launch.entry })
       nodeExe = $(if ($launch.nodeExe -ieq $nodePath) { $launch.nodeExe })

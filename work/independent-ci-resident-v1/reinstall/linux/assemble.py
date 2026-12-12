@@ -1,5 +1,5 @@
 """Assemble linux\\<in-name>\\ for prep.py from one built package: the record files and the Source v2 installer of the package, the
-package's linux/upgrade-v1/** as linux-pkg/upgrade-v1/** and its Linux resident files as linux-res-pkg/**, the tree's
+package's linux/upgrade-v2/** as linux-pkg/upgrade-v2/** and its Linux resident files as linux-res-pkg/**, the tree's
 install/verify/uninstall-resident-linux.sh, the committed helper tools (check-host.py, verify-signed.mjs, derive-roles.py), and a bare
 repo whose HEAD and only ref (refs/heads/accepted) is the accepted commit. Create-only.
   python -I assemble.py <config.json> <package-dir> <repo> <in-name>"""
@@ -16,12 +16,12 @@ COMMIT = json.load(open(os.path.join(PKG, 'record', 'source-manifest.json'), enc
 TREE_LINUX = os.path.join(R, 'tree-' + COMMIT[:8], 'work', 'independent-ci-resident-v1', 'linux')
 IN = os.path.join(R, 'linux', NAME)
 assert not os.path.exists(IN), IN
-for d in ('record', 'tools', os.path.join('linux-pkg', 'upgrade-v1', 'bin'), os.path.join('linux-res-pkg', 'bin'), os.path.join('linux-res-pkg', 'systemd')):
+for d in ('record', 'tools', os.path.join('linux-pkg', 'upgrade-v2', 'bin'), os.path.join('linux-res-pkg', 'bin'), os.path.join('linux-res-pkg', 'systemd')):
     os.makedirs(os.path.join(IN, d))
 for f in ('acceptance.json', 'installation.json', 'record-manifest.json', 'signers.json', 'source-manifest.json'):
     shutil.copyfile(os.path.join(PKG, 'record', f), os.path.join(IN, 'record', f))
 shutil.copyfile(os.path.join(PKG, 'linux', 'bin', 'clued-ci-install-source-v2'), os.path.join(IN, 'tools', 'clued-ci-install-source-v2'))
-for f in ('upgrade-v1/bin/clued-ci-upgrade-linux', 'upgrade-v1/bin/clued-ci-sign-qualification-v2.mjs', 'upgrade-v1/manifest.json'):
+for f in ('upgrade-v2/bin/clued-ci-upgrade-linux', 'upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs', 'upgrade-v2/manifest.json'):
     shutil.copyfile(os.path.join(PKG, 'linux', *f.split('/')), os.path.join(IN, 'linux-pkg', *f.split('/')))
 manifest = json.load(open(os.path.join(PKG, 'package-manifest.json'), encoding='utf-8'))
 sv2 = manifest.get('linux', {}).get('sourceV2')

@@ -23,7 +23,7 @@
     "/etc/systemd/system/clued-ci-wsprep@.service",
     "/etc/systemd/system/clued-ci-archive@.service",
     "/var/lib/clued-independent-ci/resident/upgrade/current.json",
-    "/var/lib/clued-independent-ci/resident/upgrade/g1.json",
+    "/var/lib/clued-independent-ci/resident/upgrade/o1.json",
     "/usr/bin/systemd-run",
     "/usr/bin/systemd-analyze",
     "/usr/bin/systemctl",

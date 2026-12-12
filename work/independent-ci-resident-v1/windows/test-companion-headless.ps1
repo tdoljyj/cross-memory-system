@@ -95,7 +95,7 @@ foreach ($c in @(@('not-protected', ('D:AI' + $aces)), @('no-flags', ('D:' + $ac
 }
 $json = Get-CompanionLaunchJson 'C:\ProgramData\CluedIndependentCI\resident' 3 ('a' * 64) ('b' * 64) ('c' * 64) ('d' * 64) $profileDir (Get-CompanionPathDirs 'C:\Program Files\GitHub CLI\gh.exe')
 $parsed = $json | ConvertFrom-Json
-Yes ((@($parsed.PSObject.Properties.Name) -join ',') -ceq 'contract,generation,nodeExe,nodeExeSha256,entry,entrySha256,configSha256,ghConfigDir,homeDir,pathDirs') 'launch-keys-in-order'
+Yes ((@($parsed.PSObject.Properties.Name) -join ',') -ceq 'contract,upgradeOrdinal,nodeExe,nodeExeSha256,entry,entrySha256,configSha256,ghConfigDir,homeDir,pathDirs') 'launch-keys-in-order'
 Yes ($parsed.ghConfigDir -ceq 'C:\Users\owner\AppData\Local\CluedIndependentCI\companion-gh\gh' -and $parsed.homeDir -ceq 'C:\Users\owner\AppData\Local\CluedIndependentCI\companion-gh\home') 'launch-own-gh-login'
 Yes (((@($parsed.pathDirs)) -join ';') -ceq 'C:\Program Files\GitHub CLI;C:\Program Files\Git\cmd') 'launch-path-dirs'
 $refusedHash = try { $null = Get-CompanionLaunchJson $root 1 ('A' * 64) ('b' * 64) ('c' * 64) ('d' * 64) $profileDir @(); $false } catch { $_.Exception.Message -ceq 'COMPANION_LAUNCH_HASH_REFUSED' }

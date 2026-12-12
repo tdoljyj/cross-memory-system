@@ -132,6 +132,16 @@ function Install-FleetReinstallEntry([string]$operator, [string]$scriptPath) {
   $hash
 }
 
+# LEGACY (delete when both nodes are reinstalled): a node installed before the upgrade-ordinal rename writes current.json 'generation'
+# and pending.json 'installGeneration'; this script reinstalls it, so it reads the old key when the new one is absent and refuses both
+# present and different (FLEET_INSTALL_STATE_ORDINAL_CONFLICT).
+function Get-FleetInstalledUpgradeOrdinal($record, [string]$legacyName) {
+  $new = $record.PSObject.Properties['upgradeOrdinal']; $old = $record.PSObject.Properties[$legacyName]
+  if ($new -and $old -and $new.Value -ne $old.Value) { throw 'FLEET_INSTALL_STATE_ORDINAL_CONFLICT' }
+  if ($new) { return $new.Value }
+  if ($old) { return $old.Value }
+  $null
+}
 function Read-FleetDeliveryJson([string]$file, [long]$limit = 262144) {
   $entry = Get-Item -LiteralPath $file -Force
   if ($entry.PSIsContainer -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $entry.Length -lt 1 -or $entry.Length -gt $limit) {
@@ -231,7 +241,7 @@ function Get-FleetReinstallDelivery([string]$operatorSid, [string]$operationId) 
       @('operationId', { $p.operationId -cmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -and (-not $operationId -or $p.operationId -ceq $operationId) }),
       @('requestSha256', { $p.requestSha256 -cmatch '^[0-9a-f]{64}$' }),
       @('version', { $p.targetFingerprint.version -cmatch '^[A-Za-z0-9][A-Za-z0-9._+-]*$' }),
-      @('installGeneration', { $c.generation -eq $p.installGeneration }), @('installReceiptSha256', { $c.installReceiptSha256 -ceq $p.installReceiptSha256 }),
+      @('upgradeOrdinal', { (Get-FleetInstalledUpgradeOrdinal $c 'generation') -eq (Get-FleetInstalledUpgradeOrdinal $p 'installGeneration') }), @('installReceiptSha256', { $c.installReceiptSha256 -ceq $p.installReceiptSha256 }),
       @('paused', { -not [IO.File]::Exists((Join-Path $FleetResidentRoot 'state\PAUSED.json')) -or (Test-FleetOwnInstallHold $FleetResidentRoot) }),
       @('upgrade', { $u = Read-FleetDeliveryJson (Join-Path $FleetResidentRoot 'upgrade\status.json'); -not $u.op -or $u.op.state -cin @('SUCCEEDED',
         'SUCCEEDED_STILL_PAUSED','REFUSED','GRANT_REJECTED','GRANT_EXPIRED','CANCELLED','STALE','ROLLED_BACK_PAUSED') }),
