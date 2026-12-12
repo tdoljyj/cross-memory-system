@@ -419,11 +419,12 @@ test('常驻包按顺序追加外部条目，变更来源即选中节点套件�
   await assert.rejects(build('pkg-duplicate'), { code: 'PACKAGE_RESIDENT_DUPLICATE' });
 });
 
-test('升级器副本与节点本机升级序号改名后的冻结通道（命名 PR-C，task b886f783；旧值 5e3589e4…是第 19、20 代节点现装的）一致', async () => {
+test('升级器副本与节点本机升级序号改名后的冻结通道（命名 PR-C，task b886f783；旧值 5e3589e4…是第 19、20 代节点现装的；归档回收 task 0c51fb42，上一值 d894cfc6…）一致', async () => {
   const { manifestSha256 } = await upgraderCopy();
   // 改这个值等于改冻结通道，节点只能重装，必须走规划。
   // f3333ba4：readBounded 改为按文件实际大小分配（store.mjs 在冻结闭包里），随命名 PR-C 同一次重装上线；上一个值 d894cfc6…（PR-C 的）。
-  assert.equal(manifestSha256, '736c3e2fa754bb08d0f1231a28c5780fd4b8c0124bf1286d30866ec2d4c5478c');
+  // 0c51fb42：升级器自行回收升级序号归档（upgrade-ordinals.mjs、machine.mjs 在闭包里），同一次重装；上一个值 736c3e2f…（f3333ba4 合入后）。
+  assert.equal(manifestSha256, 'bced58a122b35bd60742c75ea4447384eb082412caa5d58ca851edab8cabc2be');
 });
 
 // f3333ba4: store.mjs is in the frozen upgrader copy, so this lands with the reinstall of naming PR-C. readBounded allocates the file's own
