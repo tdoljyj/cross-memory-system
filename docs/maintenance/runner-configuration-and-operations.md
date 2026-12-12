@@ -58,7 +58,7 @@ Owner 决定容量、受保护变更及停机范围；执行者只在授权机�
 | --- | ---: | ---: |
 | WSL 内存 / CPU / swap | 6 GB / 3 / 2 GB | 17 GB / 16 / 8 GB |
 | 暂停条件 | 空闲内存 < 1.5 GiB **或** runner 盘红线 | < 6 GiB **或** runner 盘红线 |
-| 恢复条件 | 空闲内存 ≥ 2.5 GiB **且** runner 盘恢复 | ≥ 10 GiB **且** runner 盘恢复 |
+| 恢复条件 | 空闲内存 ≥ 2.5 GiB **且** runner 盘恢复 | ≥ 8 GiB **且** runner 盘恢复 |
 
 盘的绿/黄/红与恢复线全网一份：`config/node-governance-standard.json`，固定值、不看盘大小（黄：剩余 < 30 GiB，只告警；红：< 10 GiB；恢复：≥ 15 GiB；可按盘覆盖）。runner 盘指 runner 发行版虚拟磁盘所在的盘（从 WSL 注册取得，DESK-W-591 上 `CluedCI-Linux` 在 D:）：红线时先在该发行版内做一轮压力回收，仍红才停 runner。常驻 CI 虚拟磁盘所在盘红线时暂停接新批；其余情况 C: 只告警。详见 [self-hosted README 的 Node governance 节](../../scripts/ci/self-hosted/README.md#node-governance)。
 
