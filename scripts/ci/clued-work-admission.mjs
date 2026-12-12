@@ -2619,20 +2619,6 @@ export function mergeSlotCheck({ admitted, state, ref, until, tip, claimId, bran
 export const ADMISSION_WORKFLOW = "clued-work-admission.yml";
 
 export async function appChecksOnHead(fetchImpl, env, repository, headSha, name = APP_CHECK_NAME) {
-  // This selector grants no authority: the concrete installed reader obtains
-  // a private proof from the protected journal, Source lease and fresh Native.
-  if(env.CLUED_EXECUTION_PROVIDER==='independent-control-checks-v1'&&name!==null){
-    const {readIndependentControlChecksOnHead}=await import('../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v1/consumer.mjs');
-    return readIndependentControlChecksOnHead({repository,headSha,name});
-  }
-  // Source v2 (resident executor): the same selector over the v2 control pair (external id
-  // independent-ci:control:<role>:v2:..., journal state2\effects-control); fails closed off the
-  // installed clued-control principal.
-  if(env.CLUED_EXECUTION_PROVIDER==='independent-control-checks-v2'&&name!==null){
-    const {readIndependentControlChecksOnHeadV2}=await import('../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/consumer.mjs');
-    return readIndependentControlChecksOnHeadV2({repository,headSha,name});
-  }
-
   const historical = name === null;
   const names = new Set(historical ? [APP_CHECK_NAME, "clued-admission-verified"] : [name]);
   const checks = await githubPaged(fetchImpl, env,
@@ -2860,9 +2846,9 @@ export const ADMISSION_MODE_ACTION = "admission_mode";
 // for the admission and names the hosted machines. A head it does not admit gets the completed failure.
 export const HOSTED_TRAIN_MODE = "hosted_train";
 export const TRAIN_ADMITTED_TITLE = "已准入，由列车落地";
-export const ADMISSION_MODES = Object.freeze(["hosted", "node", HOSTED_TRAIN_MODE]);
+export const ADMISSION_MODES = Object.freeze(["hosted", HOSTED_TRAIN_MODE]);
 export const TRAIN_LANDS_TITLE = "由列车落地";
-const ADMISSION_MODE_LINE = /^admission-mode: (hosted|node|hosted_train) generation=(0|[1-9][0-9]{0,14}) node-shadow=(expected|none)( admitted)?$/m;
+const ADMISSION_MODE_LINE = /^admission-mode: (hosted|hosted_train) generation=(0|[1-9][0-9]{0,14}) node-shadow=(expected|none)( admitted)?$/m;
 // The mode a hosted admission check was posted in, as one line of its summary: the gate reads node-shadow from it, and the list
 // of a generation is cleared once by it (clearAdmissionRejudge).
 export const admissionModeLine = (mode, admitted = false) => `admission-mode: ${mode.mode} generation=${mode.generation} node-shadow=${mode.node_expected ? "expected" : "none"}${admitted ? " admitted" : ""}`;
@@ -3307,17 +3293,6 @@ async function currentHeadOf(fetchImpl, env, pr) {
 }
 
 export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now() }) {
-  if(env.CLUED_EXECUTION_PROVIDER==='independent-control-checks-v1'){
-    const {consumeIndependentGate}=await import('../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v1/consumer.mjs');
-    const pr=event?.pull_request;
-    return consumeIndependentGate({repository:env.GITHUB_REPOSITORY,pr:pr?.number,headSha:pr?.head?.sha,baseSha:pr?.base?.sha});
-  }
-  if(env.CLUED_EXECUTION_PROVIDER==='independent-control-checks-v2'){
-    const {consumeIndependentGateV2}=await import('../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/consumer.mjs');
-    const pr=event?.pull_request;
-    return consumeIndependentGateV2({repository:env.GITHUB_REPOSITORY,pr:pr?.number,headSha:pr?.head?.sha,baseSha:pr?.base?.sha});
-  }
-
   const outcome = emptyOutcome(eventName);
   const retryBudget = { spentMs: 0 };
   fetchImpl = withGithubReadRetry(fetchImpl, env, { sleep, budget: retryBudget });
@@ -4138,7 +4113,7 @@ export async function postModeAdmission({ env, fetchImpl, now = () => Date.now()
   if (!admissionMode) return postAppCheck({ env, fetchImpl, now, observation_recorder, headSha, success, title, summary, prNumber });
   const line = admissionModeLine(admissionMode);
   const train = admissionMode.mode === HOSTED_TRAIN_MODE;
-  if (admissionMode.mode !== "node" && !(train && success)) return postAppCheck({ env, fetchImpl, now, observation_recorder, headSha, success, title, summary: `${summary}\n\n${line}`, prNumber });
+  if (!(train && success)) return postAppCheck({ env, fetchImpl, now, observation_recorder, headSha, success, title, summary: `${summary}\n\n${line}`, prNumber });
   const appId = (env.CLUED_ADMISSION_APP_ID ?? "").trim();
   const key = (env.CLUED_ADMISSION_APP_PRIVATE_KEY ?? "").trim();
   if (!appId || !key) return { posted: false, reason: "the clued-admission App is not configured (CLUED_ADMISSION_APP_ID / CLUED_ADMISSION_APP_PRIVATE_KEY)" };
@@ -4185,7 +4160,7 @@ export async function clearAdmissionRejudge({ env, fetchImpl, now = () => Date.n
       } else {
         const pr = await githubJson(fetchImpl, env, `/repos/${repository}/pulls/${entry.pr_number}`);
         const outcome = pr && pr.state === "open" && pr.head && pr.head.sha === entry.head_sha
-          ? (mode.mode !== "node" ? await judge({ pr }) : { admitted: false, verdict: null, reasons: [] }) : null;
+          ? (await judge({ pr })) : null;
         if (!outcome || outcome.verdict === "PR_NOT_OPEN") row.done = "stale";
         else {
           // A transient Owner review door is no verdict: the entry stays for the next run.

@@ -3249,92 +3249,6 @@ test("evaluate (Owner Decision a0d93cd0): a head that only merged main keeps the
   assert.deepEqual(result.asked, [APPROVED, APPROVED, APPROVED]);
 });
 
-// Source v2 resident executor (PR-A): the merge gate counts the v2 control pair through the v2 consumer.
-// Off the installed clued-control principal the consumer refuses before it opens any file, so the gate
-// can never turn a v2 check into an admission here; the consumption itself runs on the fixture engine below.
-test("independent-control-checks-v2: the gate and the head reader dispatch to the v2 consumer and fail closed off the controller", async () => {
-  const env = { CLUED_EXECUTION_PROVIDER: "independent-control-checks-v2", GITHUB_REPOSITORY: "tdoljyj/cross-memory-system" };
-  const event = { pull_request: { number: 7, head: { sha: "a".repeat(40) }, base: { sha: "b".repeat(40) } } };
-  const noNetwork = async () => { throw new Error("no network in this test"); };
-  await assert.rejects(gate({ env, event, eventName: "pull_request", fetchImpl: noNetwork }), { code: "CONTROL_CONSUMER_V2_PRINCIPAL_REQUIRED" });
-  await assert.rejects(appChecksOnHead(noNetwork, env, "tdoljyj/cross-memory-system", "a".repeat(40), "kooyumi-admission-verified"), { code: "CONTROL_CONSUMER_V2_PRINCIPAL_REQUIRED" });
-  await assert.rejects(appChecksOnHead(noNetwork, env, "tdoljyj/cross-memory-system", "a".repeat(40), "kooyumi-merge-slot"), { code: "CONTROL_CONSUMER_V2_PRINCIPAL_REQUIRED" });
-  // A wrong repository or an unknown check name is refused before the principal is even looked at.
-  await assert.rejects(appChecksOnHead(noNetwork, env, "evil/repo", "a".repeat(40), "kooyumi-admission-verified"), { code: "CONTROL_HEAD_SELECTOR_REQUIRED" });
-  const consumer = await import("../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/consumer.mjs");
-  assert.throws(() => consumer.assertControllerPrincipal({ platform: "linux", username: "clued-control" }), { code: "CONTROL_CONSUMER_V2_PRINCIPAL_REQUIRED" });
-  assert.doesNotThrow(() => consumer.assertControllerPrincipal({ platform: "win32", username: "clued-control" }));
-});
-
-test("independent-control-checks-v2: a settled v2 control pair counts; another claim generation or Source does not, and one head counts one batch", async (t) => {
-  const CI = "../../work/actions-hosted-migration/independent-ci-v1/";
-  const { batchJobsV2, claimGeneration } = await import(CI + "src/job-v2.mjs");
-  const { recordBatchClaim } = await import(CI + "src/batch-claim-v2.mjs");
-  const { EffectJournal } = await import(CI + "src/effect-journal.mjs");
-  const { createFixtureControlPublisherV2 } = await import(CI + "src/independent-control-checks-v2/publisher.mjs");
-  const { controlJobsFor, consumeControlV2 } = await import(CI + "src/independent-control-checks-v2/consumer.mjs");
-  const { admittedFacts } = await import(CI + "test/resident-v2-fixtures.mjs");
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "clued-v2-control-"));
-  try {
-    const repo = "tdoljyj/cross-memory-system", head = "a".repeat(40), base = "b".repeat(40), ci = "d".repeat(64);
-    const now = Date.parse("2026-11-01T00:00:00Z"), iso = ms => new Date(ms).toISOString();
-    t.mock.timers.enable({ apis: ["Date"], now }); // the consumer under test reads Date.now(): hold it at the fixture moment
-    const claim = { claimId: crypto.randomUUID(), fence: 3, epoch: 1, expiresAt: iso(now + 3_600_000) };
-    const jobs = batchJobsV2({ repo, pr: 888, headSha: head, baseSha: base, testSha: head, sourceManifestSha256: ci, createdAt: iso(now - 60_000), attempt: 1 });
-    const claims = path.join(root, "batch-claims");
-    const { record } = await recordBatchClaim(claims, jobs["work-admission"], claim, iso(now - 30_000));
-    const checks = []; let next = 100;
-    // Stage 8 (quota phase 2, step 3a) also reads main's rules and GitHub's test merge: strict on, the six checks pinned
-    // to 5368905, and a test merge of exactly [base, head] with the head's tree (the head contains the base).
-    const tree = "c".repeat(40), testMerge = "e".repeat(40);
-    const six = ["kooyumi-work-admission", "gitleaks", "trivy", "contract-placement", "kooyumi-admission-verified", "kooyumi-merge-slot"];
-    const commits = { [head]: { sha: head, tree, parents: [base] }, [testMerge]: { sha: testMerge, tree, parents: [base, head] } };
-    const github = { fixture: true,
-      async readChangedPaths(j) { return { complete: true, pr: j.pr, headSha: j.headSha, baseSha: j.baseSha, paths: ["a.txt"] }; },
-      async readBranchRules(branch) { return { complete: true, branch, rules: [{ type: "deletion", rulesetId: 24182890, parameters: null },
-        { type: "pull_request", rulesetId: 24182890, parameters: { allowed_merge_methods: ["merge", "squash", "rebase"], required_approving_review_count: 0 } },
-        { type: "required_status_checks", rulesetId: 24182890, parameters: { strict_required_status_checks_policy: true, required_status_checks: six.map(context => ({ context, integration_id: 5368905 })) } }] }; },
-      async readPullRequest(n) { return { number: n, state: "open", merged: false, mergeable: true, merge_commit_sha: testMerge, head: { sha: head, repo: { full_name: repo } }, base: { sha: base, ref: "main", repo: { full_name: repo } } }; },
-      async readGitCommit(sha) { if (!commits[sha]) throw Object.assign(new Error("github_http_404"), { code: "github_http_404" }); return structuredClone(commits[sha]); },
-      async readChecks(h) { return { complete: true, checks: checks.filter(c => c.head_sha === h).map(c => structuredClone(c)) }; },
-      async createCheck(body) { const c = { id: next++, app: { id: 5368905 }, ...structuredClone(body) }; checks.push(c); return structuredClone(c); },
-      async revokeCheck(id, body) { const c = checks.find(x => x.id === id); Object.assign(c, structuredClone(body)); return structuredClone(c); } };
-    let observed = claim;
-    const admission = { fixture: true, async evaluatePr(j, packet, opts) {
-      return admittedFacts(j, observed, packet, { domain: "fixture", mergeQueueHead: true, batchClaim: opts?.batchClaim, observedAt: now, slotUntil: now + 3_600_000 });
-    } };
-    const journal = await EffectJournal.open(path.join(root, "effects-control"));
-    const consumerFor = batchClaim => createFixtureControlPublisherV2({ github, journal, admission, assertLive() {}, record() {}, authority: {}, batchClaim });
-    // stage 8 published the pair under the batch claim generation
-    const pub = consumerFor(claimGeneration(claim));
-    for (const role of ["control-admission", "control-merge-slot"]) assert.equal((await pub.publishOne(jobs[role])).status, "SETTLED");
-    for (const name of ["kooyumi-admission-verified", "kooyumi-merge-slot"]) {
-      const candidates = controlJobsFor([record], { repository: repo, headSha: head, name }, ci);
-      assert.equal(candidates.length, 1);
-      const { proof } = await consumeControlV2({ candidates, consumerFor });
-      assert.equal(proof.contract, "clued.independent-ci.control-consumption/2");
-      assert.equal(proof.check.name, name);
-      assert.match(proof.check.external_id, /^independent-ci:control:control-(admission|merge-slot):v2:[0-9a-f]{64}:a1:c[0-9a-f]{8}:f3:e1$/);
-    }
-    // another CI Source: no candidate, no green check
-    assert.deepEqual(controlJobsFor([record], { repository: repo, headSha: head, name: "kooyumi-admission-verified" }, "e".repeat(64)), []);
-    await assert.rejects(consumeControlV2({ candidates: [], consumerFor }), { code: "CONTROL_HEAD_NOT_CURRENT" });
-    // a takeover (new fence) after publication: the settled check no longer counts and is compensated once
-    observed = { ...claim, fence: 4 };
-    await assert.rejects(consumeControlV2({ candidates: controlJobsFor([record], { repository: repo, pr: 888, headSha: head, name: "kooyumi-admission-verified" }, ci), consumerFor }));
-    assert.equal(checks.find(c => c.name === "kooyumi-admission-verified" && c.external_id.includes(jobs["control-admission"].id)).conclusion, "failure");
-    observed = claim;
-    // the same head under a second PR: the role is already on GitHub for this head (C4, cross-node "already published"),
-    // so that batch never publishes it again; the head's compensated check counts for no batch, under any PR
-    const jobs2 = batchJobsV2({ repo, pr: 889, headSha: head, baseSha: base, testSha: head, sourceManifestSha256: ci, createdAt: iso(now - 60_000), attempt: 1 });
-    const second = (await recordBatchClaim(claims, jobs2["work-admission"], claim, iso(now - 30_000))).record;
-    const again = await pub.publishOne(jobs2["control-admission"]);
-    assert.deepEqual([again.status, again.reason, again.sideEffects], ["BLOCKED", "ROLE_ALREADY_ON_GITHUB", 0]);
-    await assert.rejects(consumeControlV2({ candidates: controlJobsFor([record, second], { repository: repo, headSha: head, name: "kooyumi-admission-verified" }, ci), consumerFor }),
-      { code: "TRUSTED_SETTLED_CONTROL_JOURNAL_REQUIRED" });
-  } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
-
 // --- PR-B hosted executor gate: the independent CI's own admission (Owner Decision 22b0e0ed).
 const NATIVE_ID = `independent-ci:native-work-admission:${"3".repeat(64)}:f9:e1:a1`;
 const nativeCheck = (overrides = {}) => ({ id: 50, name: "kooyumi-work-admission", head_sha: HEAD, status: "completed", conclusion: "success",
@@ -5373,7 +5287,7 @@ const MODE_SCOPE = "project:00000000-0000-4000-8000-0000000000aa";
 const modeCalls = (world) => world.calls.filter((call) => call.body?.p_input?.action === "admission_mode").map((call) => call.body.p_input);
 const modeLine = (mode, generation, shadow = "none") => `admission-mode: ${mode} generation=${generation} node-shadow=${shadow}`;
 const trainCheck = (overrides = {}) => appCheckRun({ id: 2, status: "in_progress", conclusion: null,
-  output: { title: "由列车落地", summary: modeLine("node", 4, "expected") }, ...overrides });
+  output: { title: "由列车落地", summary: modeLine("hosted_train", 4, "expected") }, ...overrides });
 async function eitherGate(checks, { envOverrides = {} } = {}) {
   const { fetchImpl, calls } = fakeFetch({ ...SELF_RUN, [CHECKS]: typeof checks === "function" ? checks : { body: { check_runs: checks } } });
   const slept = [];
@@ -5534,24 +5448,6 @@ test("S9: every read of the admission mode reports the visibility of the reposit
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test("N6 hosted admission in node mode: the check is posted unfinished (由列车落地), never green, and nothing is published", async () => {
-  const world = modeWorld({ mode: modeReply({ mode: "node", generation: 4, node_expected: true }) });
-  const result = await world.run();
-  const [check] = world.admissions();
-  assert.equal(world.admissions().length, 1);
-  assert.deepEqual([check.head_sha, check.status, "conclusion" in check, check.external_id], [HEAD, "in_progress", false, "pr:452:run:77"]);
-  assert.match(check.output.title, /由列车落地/);
-  assert.match(check.output.summary, /^admission-mode: node generation=4 node-shadow=expected$/m);
-  assert.deepEqual([result.posted, result.conclusion, result.admission_mode], [true, null, { mode: "node", generation: 4 }]);
-  assert.ok(!world.calls.some((call) => call.body?.p_input?.action === "publication_begin"), "node mode publishes nothing");
-  assert.deepEqual(modeCalls(world), [{ action: "admission_mode", scope: MODE_SCOPE, repository_id: 4242, pr: 452, head_sha: HEAD }]);
-  // The gate does not take it for green (N5), and a red admission is unfinished just the same.
-  assert.equal((await eitherGate([{ ...check, external_id: "pr:452:run:77" }])).outcome.admitted, false);
-  const red = modeWorld({ mode: modeReply({ mode: "node", generation: 4 }) });
-  await red.run({ ADMISSION_OUTCOME: "failure", ADMISSION_VERDICT: "REJECTED" });
-  assert.deepEqual(red.admissions().map((c) => c.status), ["in_progress"]);
-});
-
 test("N6 hosted admission in hosted train mode: admitted is the unfinished check that says so, not admitted is the failure", async () => {
   const world = modeWorld({ mode: modeReply({ mode: "hosted_train", generation: 6 }) });
   const result = await world.run();
@@ -5602,21 +5498,9 @@ test("N6 hosted admission in hosted mode: the real conclusion, with the mode on 
     assert.match(failed.error, /admission mode/);
   }
   // The workflow does not hand the scope to this step yet (before PR-戊 2 wires ADMISSION_SCOPE): the mode is not part of the run.
-  world = modeWorld({ mode: modeReply({ mode: "node" }) });
+  world = modeWorld({ mode: modeReply({ mode: "hosted_train" }) });
   const unwired = await world.run({ ADMISSION_SCOPE: undefined });
   assert.deepEqual([world.admissions().map((c) => c.conclusion), unwired.admission_mode, modeCalls(world)], [["success"], null, []]);
-});
-
-test("N6 hosted admission: the lease cycles nobody claimed are counted by asking again; when the mode turns back the real conclusion follows", async () => {
-  // Node mode, nobody claims: the server asks to be asked again twice, then has turned back to hosted mode (generation 5)
-  // and lists this head for a new judgement.
-  const world = modeWorld({ mode: (n) => n < 2 ? modeReply({ mode: "node", generation: 4, node_expected: true, recheck_after_seconds: 90 })
-    : modeReply({ generation: 5, rejudge: [{ pr_number: 452, head_sha: HEAD }] }) });
-  await world.run();
-  assert.deepEqual(world.slept, [90_000, 90_000]);
-  assert.deepEqual(world.admissions().map((c) => [c.status, c.conclusion ?? null]), [["in_progress", null], ["completed", "success"]]);
-  assert.deepEqual(world.settled, [HEAD]);
-  assert.deepEqual(modeCalls(world).at(-1), { action: "admission_mode", scope: MODE_SCOPE, repository_id: 4242, rejudged: [HEAD] });
 });
 
 test("N6 hosted admission: a new mode generation judges each in-flight head of the list exactly once, however often it runs", async () => {
@@ -5639,11 +5523,6 @@ test("N6 hosted admission: a new mode generation judges each in-flight head of t
   const third = await admissionModule.clearAdmissionRejudge({ env: world.env(), fetchImpl: world.fetchImpl, now: () => 1_800_000_000_000,
     mode: { mode: "hosted", generation: 5, node_expected: false, rejudge }, judge: async () => { throw new Error("nothing is judged again"); } });
   assert.deepEqual([third.map((entry) => entry.done), listed()], [["already", "already", "already"], once]);
-  // Into node mode the same list turns each listed head's green into the unfinished check, once.
-  const node = modeWorld({ mode: modeReply({ mode: "node", generation: 6, node_expected: true, rejudge }), heads,
-    checks: rejudge.map((entry, i) => appCheckRun({ id: 10 + i, head_sha: entry.head_sha, external_id: `pr:${entry.pr_number}:run:70`, output: { title: "ADMITTED", summary: modeLine("hosted", 5) } })) });
-  await node.run(); await node.run();
-  assert.deepEqual(listed(node).map((row) => row.slice(0, 2)), rejudge.map((entry) => [entry.head_sha, "in_progress"]));
   // A listed head that is no longer its pull request's head gets nothing and is settled.
   const moved = modeWorld({ mode: modeReply({ rejudge: [{ pr_number: 461, head_sha: "9".repeat(40) }] }), heads });
   const stale = await moved.run();

@@ -104,9 +104,8 @@ test('held record: the lease process ran as the controller the record itself pin
   assert.throws(() => decodeHeldRecord(heldBytes({ ...docs, 'acceptance.json': noNode['acceptance.json'] }, 'S-1-5-21-1-2-3-1015')), { code: 'HELD_RECORD_CONTROLLER_REFUSED' });
 });
 
-// C1b moves the current /2 provider's identity to its pinned node. The retained legacy /1
-// provider and eight transitive v2 bridge files remain separately bounded, not silently generalized.
-test('current node consumers contain no host constant; legacy compatibility stays explicit', () => {
+// C1b moves the current /2 provider's identity to its pinned node.
+test('current node consumers contain no host constant', () => {
   const current=[`${RESIDENT}windows/install-resident.ps1`,`${RESIDENT}windows/verify-resident.ps1`,`${RESIDENT}windows/uninstall-resident.ps1`,
     `${CI}src/resident-v2/hold-record.ps1`,`${CI}src/resident-v2/held-record.mjs`,`${CI}src/resident-v2/entry-runtime.mjs`,
     `${CI}runtime/verify-install-acl.ps1`,`${CI}runtime/protected-files.mjs`,`${CI}src/resident-v2/prepare-record.mjs`,`${CI}src/resident-v2/record.mjs`,
@@ -119,7 +118,6 @@ test('current node consumers contain no host constant; legacy compatibility stay
     const code=read(f).split(/\r?\n/).filter(l=>!/^\s*(#|\/\/)/.test(l)).join('\n');
     assert.doesNotMatch(code,/S-1-5-21-\d+-\d+-\d+-\d+|clued-ci-[a-z]+-win-\d+|Ubuntu-24\.04/,f);
   }
-  assert.match(read(`${CI}worker/protected-job-bridge-v2/boundary.mjs`),/accepted-installation\/1/);
 });
 
 test('resident and Source validators use the same actual shared vectors and canonical profile hash', async () => {

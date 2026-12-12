@@ -10,7 +10,6 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { batchJobsV2, batchRefV2, isTrainFrontJobV2, makeJobV2, prBaseAcceptedV2 } from '../src/job-v2.mjs';
 import { BATCH_CLAIM_CONTRACT, BATCH_CLAIM_CONTRACT_FRONT, recordBatchClaim, readBatchClaim, recordTestShaV2, validateBatchClaimRecord } from '../src/batch-claim-v2.mjs';
-import { controlJobsFor } from '../src/independent-control-checks-v2/consumer.mjs';
 import { CONTROL_CHECKS_V2 } from '../src/independent-control-checks-v2/publisher.mjs';
 import { deriveBatch, residentBatchKey, subjectTestSha, validateSubject } from '../src/resident-v2/derive-batch.mjs';
 import { collectCompleteRemoteRefs } from '../worker/protected-controller-ports-v2/refs.mjs';
@@ -54,26 +53,6 @@ test('batch claim: a front batch records S under contract /2; a batch that tests
   const { testSha: _s, ...stripped } = f;
   assert.throws(() => validateBatchClaimRecord({ ...stripped, contract: BATCH_CLAIM_CONTRACT }, front['work-admission']), { code: 'BATCH_CLAIM_RECORD_INVALID' });
   assert.throws(() => validateBatchClaimRecord({ ...f, contract: BATCH_CLAIM_CONTRACT }, front['work-admission']), { code: 'BATCH_CLAIM_RECORD_INVALID' });
-});
-
-test('control consumer: a front record re-derives the jobs on its own S and is matched whatever base.sha the gate passes', async t => {
-  const dir = await tempDir(t), c = claim();
-  const head = batchJobsV2(base()), front = batchJobsV2(base({ testSha: S, pr: 889 }));
-  await recordBatchClaim(dir, head['work-admission'], c, iso(NOW));
-  await recordBatchClaim(dir, front['work-admission'], c, iso(NOW));
-  const records = await Promise.all([head, front].map(async j => JSON.parse(await fs.readFile(path.join(dir, `${batchRefV2(j['work-admission'])}.json`), 'utf8'))));
-  const name = CONTROL_CHECKS_V2['control-admission'].name;
-  const found = (o) => controlJobsFor(records, { repository: REPO, headSha: HEAD, name, ...o }, 'd'.repeat(64));
-  // the front batch: its own S and T, matched on the PR's base.sha GitHub reports (here not T)
-  const f = found({ pr: 889, baseSha: MOVED });
-  assert.equal(f.length, 1);
-  assert.deepEqual([f[0].job.id, f[0].job.testSha, f[0].selector.baseSha], [front['control-admission'].id, S, BASE]);
-  // the batch that tests the head is still matched on T only
-  assert.deepEqual(found({ pr: 888, baseSha: MOVED }), []);
-  assert.equal(found({ pr: 888, baseSha: BASE })[0].job.id, head['control-admission'].id);
-  // a /2 record whose S was swapped is skipped (it no longer validates)
-  const forged = records.map(r => (r.contract === BATCH_CLAIM_CONTRACT_FRONT ? { ...r, testSha: '5'.repeat(40) } : r));
-  assert.deepEqual(controlJobsFor(forged, { repository: REPO, headSha: HEAD, name, pr: 889, baseSha: MOVED }, 'd'.repeat(64)), []);
 });
 
 test('resident subject: S joins the subject and the batch key only for a front batch; the batch and its jobs test S', () => {
