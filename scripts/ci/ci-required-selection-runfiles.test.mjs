@@ -436,3 +436,32 @@ test('定向规划不抛：真实 OPAQUE_SCOPES 对四个选择器测试文件�
     assert.ok(plan, file);
   }
 });
+
+// PR-E #1715: a test that reads its package directory (path.join(here, '..')) makes that directory a graph node. The
+// nested-document scan (names) read every node as a file and threw "依赖不是工作树内的文件" for the directory, so any
+// nested .md under work/independent-ci-resident-v1/ (not README, not docs/) failed planning. A directory is no file input,
+// but the suite that reads it reads every file under it: a nested .md inside the directory selects that suite (the
+// naming-vocabulary test walks the resident package), one outside the directory does not.
+test('定向规划：嵌套文档在读取包目录的测试的目录内才选中该套件（PR-E #1715）', async (t) => {
+  const { planTargetedFiles } = await import('./check-tests-covered.mjs');
+  const outside = 'work/actions-hosted-migration/independent-ci-v1/NOTES.md';
+  const plan = (nested) => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'clued-nested-doc-dir-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    for (const [file, source] of Object.entries({
+      ...TARGET_EXPANSIONS,
+      [TARGET_SELECTOR]: 'export const SUITE_COMMANDS = {};\n',
+      [TARGET_BUDGET]: '',
+      [targetShard(1)]: "const RESIDENT = fileURLToPath(new URL('..', import.meta.url));\nreaddirSync(RESIDENT);\n",
+      [nested]: '设计。\n',
+    })) fixtureWrite(root, file, source);
+    fixtureBase(root);
+    fixtureWrite(root, nested, '设计。\n加一行。\n');
+    return planTargetedFiles(root, 'resident-node', new Set([targetShard(1)]), { platform: 'linux' });
+  };
+  const reasons = (result, nested) => result.groups.filter((group) => group.suite === 'resident-node')
+    .flatMap((group) => group.reasons).filter((reason) => reason.startsWith(nested + ' '));
+  const inside = TARGET_RESIDENT + '/DESIGN.md';
+  assert.equal(reasons(plan(inside), inside).length, 1, '包目录内的嵌套 .md 应选中读该目录的 resident-node');
+  assert.deepEqual(reasons(plan(outside), outside), [], '包目录之外的嵌套 .md 不应选中 resident-node');
+});

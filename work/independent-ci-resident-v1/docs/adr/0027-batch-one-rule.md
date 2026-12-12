@@ -2,7 +2,7 @@
 
 - 状态：已实现（分支 `claude/batch-one-rule`，未安装）
 - 日期：2026-11-13
-- Owner Decision：统领原则（最终系统极简、低耗、高效；Decision `42d5bf8d`：约束最终形态，不限制工程投入）；“节点只有通用升级或通用包重装两条路，无任何按台、手工步骤”。
+- Owner Decision：统领原则（最终系统极简、低耗、高效；Decision `42d5bf8d`：约束最终形态，不限制工程投入）；“节点只有通用升级或通用重装两条路，无任何按台、手工步骤”。
 - 代码：`src/executor.mjs`（`standing`、`liveReadDue`、`endIfNotStanding`、`endParkedIfNotStanding`、`endNotStanding`、`supersededEnd`、`runAttempt2`、`endRestingForFront`）；`reinstall/rehearse.py`；`reinstall/launcher/template.ps1`（与 `generate.py` 的钉值）；`windows/uninstall-resident.ps1`
 - 测试：`test/batch-one-rule.test.mjs`；随之更新 `test/node-mode.test.mjs`、`test/scheduler.test.mjs`、`reinstall/test/test_rehearse.py`
 - 档案：DESIGN §72
@@ -14,7 +14,7 @@
 - 同一 PR 有新提交（`supersededParked`：排队表里出现更新的提交，再一次实时读确认）；
 - 停满 `park.maxMs` = 24 小时（`endParkedB`）。
 
-PR 关闭、节点失去当班都不在其中。结果这个节点的通用包重装被拒三次：预演 `UNINSTALL_PLAN_OPEN_BATCHES`，启动器 `OPEN_BATCH_REARM_FIRST`，卸载 `UNINSTALL_REQUIRES_NO_OPEN_BATCH_REARM_FIRST`。只能 Owner 手动 rearm Abort，这是按台手工补丁。
+PR 关闭、节点失去当班都不在其中。结果这个节点的通用重装被拒三次：预演 `UNINSTALL_PLAN_OPEN_BATCHES`，启动器 `OPEN_BATCH_REARM_FIRST`，卸载 `UNINSTALL_REQUIRES_NO_OPEN_BATCH_REARM_FIRST`。只能 Owner 手动 rearm Abort，这是按台手工补丁。
 
 病根不是少了“PR 关闭”这一条特例，而是批次的去留靠一组并列特例，每条各有各的触发：
 

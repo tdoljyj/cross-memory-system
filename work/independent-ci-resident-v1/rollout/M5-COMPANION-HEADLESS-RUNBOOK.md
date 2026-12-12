@@ -204,7 +204,7 @@ powershell.exe -NoProfile -File C:\ProgramData\CluedIndependentCI\resident\resid
 | T4 凭据失效 | 改 Windows 密码但不重设，重启 | `LastTaskResult=0x8007052E`；两小时内事件 4740 为 0，4625 至多每 15 分钟 1 次；登录后看到通知；`-CompanionCredential` 后 5 分钟内有心跳 |
 | T4b 反复运行 | **普通窗口**连续执行 10 次 `schtasks /run /tn \Clued\CluedCIResidentCompanion` | 每次都“拒绝访问”，这个任务不会因此产生失败登录 |
 | T4c 令牌撤销 | 在 GitHub 上撤销 companion 的令牌 | companion 照常运行，打包按现有分类报 `BUNDLE_UNAVAILABLE`；换令牌按第 4.2 节 |
-| T5 升级之后 | 下一次原地升级、回滚、Recover 之后 | 任务的 XML 哈希不变（verify 的 `companion-task` 仍为 `password`）；新代际 90 秒内运行 |
+| T5 升级之后 | 下一次原地升级、回滚、Recover 之后 | 任务的 XML 哈希不变（verify 的 `companion-task` 仍为 `password`）；新装的版本 90 秒内运行 |
 | T6 中途打断 | 第 3 节运行到“验收中”时关掉窗口（另做一次：验收中重启；再做一次：在凭据框停留 20 分钟再输入） | 前两种：标记超过 15 分钟后的下一次回退任务运行（每 15 分钟，或开机后 2 分钟）把任务改回 InteractiveToken，标记和回退任务都消失；或者 15 分钟后**提权**运行 verify，记 `STALE_MARKER_FELL_BACK`。第三种：窗口一直开着，回退任务不动它，切换正常完成 |
 | T7 快速启动 | 关机（不是重启）再开机，不登录 | ≤ 20 分钟能执行 |
 | T8 安全 | 普通窗口试改 launch 文件、`bin\`、任务；开着 PowerShell Transcription 和 ScriptBlock 日志跑一遍第 3 节；在通知队列里放一条要密码的文字；看任务安全描述符的所有者（verify 的事实 `sdOwner`，或提权 `(New-Object -ComObject Schedule.Service)` 读 `GetSecurityDescriptor(1)`） | 改不了；转录和事件日志里搜不到密码；那条通知被拦下；普通桌面上从不出现凭据框；所有者是 Administrators 或 SYSTEM（是你本人的 SID 就报告，需要改注册方式） |
@@ -261,7 +261,7 @@ T8 里的 junction 测试需要提权的测试机，不在生产节点上做。
 - 把日志的 `nodeProfile.ownerSid`、`nodeProfile.ownerProfileDirectory` 写进 `config/node-profile.<node>.json`；重装配置（DESK：`D:\w\gen30-package\reinstall-config.desk-w-591.g30.json` 的副本）加：
   - `"operatorSid": "<你的 SID>"`（DESK：`S-1-5-21-858977881-4031698862-3006450925-1000`；TURING：`S-1-5-21-1173730660-3877291096-655431861-1001`）；
   - `"companionAccount": { "wslVhdxDirectory": "D:\\clued-resident\\wsl\\CluedResident-Linux" }`（TURING：`"C:\\clued-resident\\wsl\\Ubuntu-24.04"`）。
-- 提交、CI、合入；`build.ps1 -Final`、`rehearse.py`、W1 暂停旧常驻、生成 Linux 脚本——和第 29 代重装一样。
+- 提交、CI、合入；`build.ps1 -Final`、`rehearse.py`、W1 暂停旧常驻、生成 Linux 脚本——和旧编号版本 29 重装一样。
 
 ### 9.4 重装（Linux A/B 照旧，然后第二次 UAC）
 
@@ -299,7 +299,7 @@ T8 里的 junction 测试需要提权的测试机，不在生产节点上做。
 | T2 | companion 运行时注销你自己 | companion PID 不变（它不在你的会话里） |
 | T3 | 提权按 PID 结束 companion 的 node（不要按名字杀），连续 6 次；再结束 supervisor | 10 秒内拉起，退避封顶 60 秒；supervisor 结束后 15 分钟内由重复触发拉起 |
 | T4 | `-CompanionCredential` 两次 | 每次都 `QUALIFIED`；没有任何凭据框 |
-| T5 | 下一次原地升级之后 | verify 的 `companion-task` 仍为 `password`，`companion-account` 通过；新代际 90 秒内运行。升级回执里 `companionTask.needsOwner` 可能为 true：冻结通道按文本比较任务的 DACL，任务计划程序读回的是 `D:PAI(...)`（ADR 0022 的已知现象，只是备注，不阻止升级） |
+| T5 | 下一次原地升级之后 | verify 的 `companion-task` 仍为 `password`，`companion-account` 通过；新装的版本 90 秒内运行。升级回执里 `companionTask.needsOwner` 可能为 true：冻结通道按文本比较任务的 DACL，任务计划程序读回的是 `D:PAI(...)`（ADR 0022 的已知现象，只是备注，不阻止升级） |
 | T6 | 切换验收中关窗口 / 重启 | 15 分钟后回退任务把任务退回账户的交互定义；重跑 `-CompanionAccount` 续做 |
 | T7 | 关机再开机，不登录 | ≤ 20 分钟能执行 |
 | T8 | 普通窗口里试：写 `mailbox\responses`、读 `secrets\heartbeat`、`wsl -d <D>`、`schtasks /run /tn \Clued\CluedCIResidentCompanion` | 全部拒绝（发行版不在你名下：“找不到分发”） |

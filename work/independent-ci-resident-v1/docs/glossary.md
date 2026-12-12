@@ -115,7 +115,7 @@
 | **自动接班** | 服务端看门狗在当班节点失联、或连续 HALT 满 5 分钟时，把 ci-admission 交给一个健康的、Source 一致的备用节点（Decision `199cf3de`；HALT 一条见迁移 `20261116100000`）。PAUSE 不会触发自动接班。 | [ADR 0013](adr/0013-multi-node-failover.md) |
 | **双活停机** | PR 页面上看到别的节点也在当班时，本节点写持有者为 `dual-active` 的暂停接新。 | `node-duty.mjs` |
 | **源码不一致** | `TRAIN_SOURCE_MISMATCH`。封存模式下，当班运行包超出服务端可用集合。无封存记录时仍比较近期节点 Source。列车推迟新批，两分钟后重核。 | `train.mjs#TRAIN_RECHECK_MS` |
-| **版本不一致（version skew）** | 本节点 Windows 和 Linux 两侧装的代或 Source 不同。执行器加持有者为 `version-skew` 的暂停接新，第一个 Linux 段也会拒绝。 | `status.mjs#versions` |
+| **版本不一致（version skew）** | 本节点 Windows 和 Linux 两侧装的版本或 Source 不同。执行器加持有者为 `version-skew` 的暂停接新，第一个 Linux 段也会拒绝。 | `status.mjs#versions` |
 
 ## 安装与升级
 
@@ -124,13 +124,25 @@
 | **Source v2 / CI Source** | 批次实际执行的那套可信代码（`CI/src/`），按清单钉住安装在 `<root>\source\<ciSourceManifestSha256>\`。 | |
 | **常驻层（resident layer）** | `R/src`、`R/windows` 等，安装在 `<root>\resident\<residentManifestSha256>\`。 | |
 | **`sourceManifestSha256` / `ciSourceManifestSha256`** | 两个不同的哈希：<br>- 前者是已安装文件清单的哈希，用于完整性校验；<br>- 后者是安装记录的哈希，同时是作业身份里的 Source 和 Source 目录名。 | `policy.mjs` |
-| **代 / 第 N 代（generation）** | 有两种用法：<br>- 代码代际：一次发布的常驻层加 Source 组合，例如"第 22 代"；<br>- 升级通道代数：`upgrade\current.json` 的 `generation`，每次原地升级加 1。<br>两者不是同一个数。 | |
-| **原地升级** | 节点上已装的升级代理（`CluedCIUpgrader`）按 Owner 对精确包哈希的批准，暂存、切换、校验新的一代，失败自动回滚。 | `upgrader/src/machine.mjs`，[ADR 0014](adr/0014-in-place-upgrade.md) |
+| **版本（version）** | 一次发布的身份。新串写成 `v<北京时间YYYYMMDDHHmmss>`，例如 `v20261213093000`，Release tag 为 `fleet-node-<版本>`；旧串（`g<数字>`、`2026.11.13-<8hex>`）只读兼容。比较大小只用 `versionOrderOf`，显示只用 `versionTitleOf`/`versionLabelOf`。旧文档里用别的说法指称一次发布的，都改写成它。 | `src/selfcheck.mjs` |
+| **旧编号版本 N** | 历史文档引用旧发布序号的唯一写法（N≤40）。N≥23 即 Release tag `fleet-node-g0000NN`。对照见本节下方“旧编号版本对照”。只出现在历史文本里，新文字写版本串。 | |
+| **本机升级序号（`upgradeOrdinal`）** | 本机这套安装的状态编号，`upgrade\current.json` 的 `upgradeOrdinal`：首装和重装为 1，每次原地升级加 1，回滚让号。它不是版本，也不出现在版本串里；目录是 `upgrade-ordinals\o<N>`。 | `upgrader/src/upgrade-ordinals.mjs` |
+| **原地升级** | 节点上已装的升级代理（`CluedCIUpgrader`）按 Owner 对精确包哈希的批准，暂存、切换、校验新版本，失败自动回滚。 | `upgrader/src/machine.mjs`，[ADR 0014](adr/0014-in-place-upgrade.md) |
 | **整套重装** | 卸载再安装，要一次 UAC 加 root。只有改到冻结的升级通道时才需要。 | `reinstall/` |
 | **冻结模块** | 升级代理自己的文件和它导入的常驻模块。改它们就不能原地升级（`UPGRADE_CHANNEL_CHANGE_NEEDS_REINSTALL`）。 | `upgrader/src/plan.mjs` |
 | **Grant** | Owner 在 KooYomi 页面对一个精确资源的一次性批准，例如 `ci.resident_upgrade`、`repo.protected_change`。可以由 Owner 的自动审批开关代批。 | |
-| **装包 / 打包** | 用 `rollout/build-upgrade.ps1`（原地升级）或 `reinstall/build.ps1`（重装）构建一代包。 | runbook §2 |
+| **构建版本** | 用 `rollout/build-upgrade.ps1`（原地升级）或 `reinstall/build.ps1`（重装）构建一个版本的安装文件。 | runbook §2 |
 | **shadow / on** | `train.enabled` 的取值：<br>- shadow：第 10 段只读记录"如果开车会做什么"；<br>- on：真正开车。 | |
+
+### 旧编号版本对照
+
+旧文档按序号编的发布，现在统一称“旧编号版本 N”，与今天的版本串的对应关系：
+
+| 旧编号版本 | 版本 / Release tag |
+|---|---|
+| 22 | `fleet-node-2026.11.26-5444c2ac` |
+| 23–40 | `fleet-node-g0000NN`，例如旧编号版本 23 = `g000023` |
+| ≤ 21 | 没有保留 tag，只写“旧编号版本 N” |
 
 ## 通道与身份
 

@@ -163,7 +163,7 @@ node rollout\rollout.mjs next    --plan rollout.json --observation observation.<
 |---|---|---|
 | `REFUSED` / `GRANT_REJECTED` / `GRANT_EXPIRED` | 不变 | 看 `code`，修好后重新打包请求 |
 | `DEFERRED` | 不变 | 正在排空或有 HALT。Grant 之后 24 小时内会自动重试 |
-| `ROLLED_BACK_PAUSED` | 回到上一代，**保持暂停** | 查原因；修好后重新升级。或者确认上一代可以继续用，就用 `Resume` 解除暂停（§3.3） |
+| `ROLLED_BACK_PAUSED` | 回到上一个版本，**保持暂停** | 查原因；修好后重新升级。或者确认上一个版本可以继续用，就用 `Resume` 解除暂停（§3.3） |
 | `ROLLBACK_FAILED` | 停止或暂停 | Owner 提权运行**已装副本** `<root>\upgrader\<sha>\windows\upgrade-apply.ps1 -Recover -OpId <opId>`：不带 `-Apply` 只是预演，看过输出再加 `-Apply`。它停掉升级代理、常驻服务和交换代理，把两个服务和 companion 任务指回 `upgrade\current.json` 所说的那一代，什么都不启动；服务保持暂停，记录在 `upgrade\ops\<opId>\recover-<UTC>.json`。之后协调者 `--ack-op` |
 
 ### 2.7 装完之后的核对
@@ -309,7 +309,7 @@ $tool = "<res>\tools\rearm-tool.mjs"
 
 ### 5.1 当班包不合格或无法核实
 
-第 10 段出现 `TRAIN_SOURCE_MISMATCH` 或 `TRAIN_SOURCE_UNREADABLE` 时，先读当班的 `holder_package`、拒绝原因和最近心跳。列车推迟新批，每两分钟重核。服务端有封存记录时，当班可运行当前包或未撤销的上一包。用 `fleet_nodes` 查看其它节点、安装代次与维护状态。服务端尚无封存记录时，按原有 24 小时窗口核对节点 Source。
+第 10 段出现 `TRAIN_SOURCE_MISMATCH` 或 `TRAIN_SOURCE_UNREADABLE` 时，先读当班的 `holder_package`、拒绝原因和最近心跳。列车推迟新批，每两分钟重核。服务端有封存记录时，当班可运行当前版本或未撤销的上一个版本。用 `fleet_nodes` 查看其它节点、安装版本与维护状态。服务端尚无封存记录时，按原有 24 小时窗口核对节点 Source。
 
 - **正常轮换**　健康空闲的当前包备班接班后，旧机进入 `reserve` 并保留安装。新当班完成一次主线快进并读回，旧机才能转为摘牌。12 小时无活时可由新当班的新鲜健康自检收口。
 - **故障接管**　当班真失联、服务持续不可用或 HALT 时，健康后备可按原资格和次序接管。当前包当班若因节点自身故障失败，服务端暂停这个包的自动推进，并将故障节点列为 `repair`。Owner 可在授权页撤销当前包，或修复后用维护操作恢复。PR 检查失败和合并冲突沿用原处理。
@@ -351,7 +351,7 @@ $tool = "<res>\tools\rearm-tool.mjs"
   - 租约不足 180 分钟时 CI 自动延长；
   - 第 1 段之后租约不足 90 分钟时也延长；
   - 排队观察在队首变化后约 30 秒内提前尝试第 8 段。
-  - 第 28 代起：已绑定的队首在等车头、或它的车头批次在跑/停靠时，合并位剩余不足 20 分钟，第 10 段就 `touch running` 一次（[ADR 0017](adr/0017-stage10-front-slot-renewal.md)），不必再人手续期。
+  - 旧编号版本 28 起：已绑定的队首在等车头、或它的车头批次在跑/停靠时，合并位剩余不足 20 分钟，第 10 段就 `touch running` 一次（[ADR 0017](adr/0017-stage10-front-slot-renewal.md)），不必再人手续期。
 - **手工处理**：
   1. 回执或日志里出现 `CLAIM_ASSIST_NOT_DEPLOYED`（服务端没有入队、延租动作）时，由认领持有者用 `clued_work_renew` 续租，并带上 merge ref 重新入队。
   2. 车头批次因为合并位剩余时间不够没开（`TRAIN_FRONT_BUDGET_SHORT`）时，PR 页面会请持有者让位子过期后重新入队。每个 head 最多两次车头批次，用完（`TRAIN_FRONT_ATTEMPTS_USED`）就要推新提交。
@@ -420,10 +420,10 @@ $tool = "<res>\tools\rearm-tool.mjs"
 | 现象 | 处理 |
 |---|---|
 | `writtenAt` 不动 | 服务没在跑。看服务状态和事件日志（服务失败后每天最多自动重启一次）；单实例锁拒绝启动时看 `state\locks\` |
-| 执行器 `DEFERRED COMPANION_NOT_READY` | companion 心跳过期。现装版本的 companion 只在 Owner 登录时运行（AtLogOn），先确认 Owner 已登录（锁屏也算），计划任务 `\Clued\CluedCIResidentCompanion` 在运行。装了 M5（第 29 代）并切到密码登录之后不需要登录：看通知或 M5 手册第 5 节的排查表 |
+| 执行器 `DEFERRED COMPANION_NOT_READY` | companion 心跳过期。现装版本的 companion 只在 Owner 登录时运行（AtLogOn），先确认 Owner 已登录（锁屏也算），计划任务 `\Clued\CluedCIResidentCompanion` 在运行。装了 M5（旧编号版本 29）并切到密码登录之后不需要登录：看通知或 M5 手册第 5 节的排查表 |
 | companion 起不来 | 看是否报 `COMPANION_JOB_HOST_UNAVAILABLE`、`COMPANION_SCRIPT_NOT_IN_SOURCE`。在 Owner 会话里跑一次已装的 `test-job-host.ps1 -Wsl` |
 
-无人登录时 companion 不可用，这是现装版本的已知限制。Owner 已选定 B2 方案（[ADR 0011](adr/0011-companion-without-logon.md)），第 29 代已实施、未安装（[ADR 0022](adr/0022-companion-headless-implementation.md)）。上线、改密码、换令牌、排查和真机验收都在运维手册 [`../rollout/M5-COMPANION-HEADLESS-RUNBOOK.md`](../rollout/M5-COMPANION-HEADLESS-RUNBOOK.md)：
+无人登录时 companion 不可用，这是现装版本的已知限制。Owner 已选定 B2 方案（[ADR 0011](adr/0011-companion-without-logon.md)），旧编号版本 29已实施、未安装（[ADR 0022](adr/0022-companion-headless-implementation.md)）。上线、改密码、换令牌、排查和真机验收都在运维手册 [`../rollout/M5-COMPANION-HEADLESS-RUNBOOK.md`](../rollout/M5-COMPANION-HEADLESS-RUNBOOK.md)：
 
 - 上线只能整套重装（R 类，§2.1）：M5 换了冻结的升级通道 `upgrade-apply.ps1` 和 `upgrader/src/machine.mjs`。重装之前先由 Owner 生成并存入 companion 专用的细粒度令牌（手册 §1.3–§1.5），没有它 companion 不启动。
 - Windows 密码只在安全桌面（屏幕变暗、和 UAC 同一画面）的凭据框里输入，而且只在自己刚启动提权命令、点过 UAC 之后。通知从不叫人输密码。
@@ -472,7 +472,7 @@ strict 开着，GitHub 不会合入落后的车头。目前由 PR 持有者自�
 
    只认 App 5368905 的 success。
 3. **分开记录**（DESIGN §62.3）：允许开批的时刻、第 1–7 段用时、第 8 段首绿、实际可合并的时刻。不要只报一个总数。
-4. **冷启动和接管后的首次绿**，两种情形要分别测。参考：第 22 代冷启动首绿是 35 分 09 秒（Note `eea57601`）。
+4. **冷启动和接管后的首次绿**，两种情形要分别测。参考：旧编号版本 22 冷启动首绿是 35 分 09 秒（Note `eea57601`）。
 
 ### 6.2 分段耗时
 
@@ -521,4 +521,4 @@ strict 开着，GitHub 不会合入落后的车头。目前由 PR 持有者自�
 
 - **等待检查或前缀二分**。按页面时间观察进展。调度会接续已有的 S 和检查运行，确认组合失败后自动二分。页面明确报告真实冲突或缺授权时，由 PR 作者处理对应冲突或通过既有 Grant 入口完成授权。
 - **局部 HALT 或 Source 不符**。保留该节点现场。其他合格节点继续处理可领用工作，并在已发送效果裁决后接续未结批次。需要恢复 HALT 节点时，由 Owner 按 §3.2 复位。Source 不符的节点按船队接受的包走通用升级或重装。
-- **落地待核对或全队停止**。落地待核对时由系统读回 main 与代次引用并结清在途意图。Owner 全队急停、`frozen` 或 strict 关闭时，页面显示停止原因，待相应安全门恢复后才可落地。
+- **落地待核对或全队停止**。落地待核对时由系统读回 main 与围栏号引用并结清在途意图。Owner 全队急停、`frozen` 或 strict 关闭时，页面显示停止原因，待相应安全门恢复后才可落地。

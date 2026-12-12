@@ -1,17 +1,17 @@
-# 通用节点包：升级与重装操作说明
+# 通用版本：升级与重装操作说明
 
-节点只有两条路，用的是**同一个通用包、同一份接受文件**：
+节点只有两条路，用的是**同一个版本、同一份接受文件**：
 
 1. **通用升级**（第 0 节）：已装节点原地升级，零 UAC，失败自动回滚。默认走这条。
 2. **Windows 节点入口**（第 5 节）：`fleet-node-<v>.bootstrap.ps1 -From <目录>` 盘点本机，继续已知步骤、使用现有升级通道，或准备首装。维护接口未接通时，重装、退役与回滚在清理前停住。
 
-只构建一个通用包。包里没有任何节点值（无 record 引用、节点档案选择、SID、路径），节点身份全部在节点上从本机记录读。接口细节见 `BATCH1-INTERFACES.md`，升级的设计见 [ADR 0030](../../docs/adr/0030-fleet-generic-upgrade.md)。
+只构建一个版本。安装文件里没有任何节点值（无 record 引用、节点档案选择、SID、路径），节点身份全部在节点上从本机记录读。接口细节见 `BATCH1-INTERFACES.md`，升级的设计见 [ADR 0030](../../docs/adr/0030-fleet-generic-upgrade.md)。
 
 `R = work/independent-ci-resident-v1`。
 
 ## 更换节点的 CI 连接
 
-含自续功能的代次由 LocalSystem Broker 处理 CI 与升级连接。常驻每天向 Broker 投递一次两类连接的续期请求；是否进入窗口、是否当班由 Broker 的新鲜签名探询判断，到达窗口开启时刻后申请同权限续期。CI 节点在本机排空后由服务端核对当班与排空状态。当班先让班；旧连接到期造成角色探测不确定时，仍可走签名探询并续期。升级连接独立处理。查看 `state/status.json` 的 `versions.renewal`，确认新连接编号、到期时刻、签名权限自检和后续心跳。
+含自续功能的版本由 LocalSystem Broker 处理 CI 与升级连接。常驻每天向 Broker 投递一次两类连接的续期请求；是否进入窗口、是否当班由 Broker 的新鲜签名探询判断，到达窗口开启时刻后申请同权限续期。CI 节点在本机排空后由服务端核对当班与排空状态。当班先让班；旧连接到期造成角色探测不确定时，仍可走签名探询并续期。升级连接独立处理。查看 `state/status.json` 的 `versions.renewal`，确认新连接编号、到期时刻、签名权限自检和后续心跳。
 
 已部署签名探询与计划内让班入口的环境中，旧安装可凭机器签名和旧令牌证明定位项目。当班节点在服务端续期窗口内自动请求让班，收到接班回执后停止开新批，由角色探针和本地账本确认待命、排空，再续期。让班被拒时保留原连接与当班能力，状态显示拒绝码；无合格接班者与网关未确认类失败一小时后重试，其余拒绝次日重试。换载体请求照常处理。
 
@@ -83,7 +83,7 @@ node <任一份 upgrade.mjs> fetch --version <version> --work <新目录> [--fro
 
 `<任一份 upgrade.mjs>` 用上一版已解包的包里的（或任何一份 `upgrade.mjs` 加 `fetch.mjs`）；真正执行升级的是新包解出来的那份 `upgrade.mjs`。取包由 `fetch.mjs` 做：按 release 资产分段续传（Range，连接被断就从已收到的字节接着要，退避重试，总时限 30 分钟），令牌只在进程内取自 `gh auth token`，不打印不落盘；也可以把 `fleet-node-<version>.tar`、`.acceptance.json`、`SHA256SUMS` 放进 `--from` 目录（Google Drive、共享盘都行，release 取不下来时用）。两个来源一视同仁，只认哈希：tar 的 sha256 必须等于接受文件的 `archive_sha256` 且等于 `SHA256SUMS` 那行，不符就删掉、不解包、不组装。断了就原样再跑同一条命令（同一个 `--work`），续传。产物：`<新目录>\dl\`（下载）、`<新目录>\unpacked\`（解包）、`<新目录>\upgrade\`（升级的工作目录）。输出是新包 `upgrade.mjs` 的那一行 JSON，多一个 `fetched`（来源、尝试次数、续传次数）。
 
-支持运输附件的取包入口在正式 tar 未命中时，可从 Release 或 `--from` 读取相应运输描述和附件。手动取包时，可把紧邻上一代的正式 tar 放在 `<work>\dl\` 或 `--from`。常驻 companion 优先查上一次通过验包的自拉缓存，也能在既有自拉目录中有界查找。命中旧代的大小和 SHA-256 后尝试增量，缺失、跳代或校验失败时尝试完整 gzip，再按原路径取正式 tar。运输解码限时、限字节，得到同一个正式 tar 的大小和 SHA-256 才解包。
+支持运输附件的取包入口在正式 tar 未命中时，可从 Release 或 `--from` 读取相应运输描述和附件。手动取包时，可把紧邻上一个版本的正式 tar 放在 `<work>\dl\` 或 `--from`。常驻 companion 优先查上一次通过验包的自拉缓存，也能在既有自拉目录中有界查找。命中旧版本的大小和 SHA-256 后尝试增量，缺失、跳版本或校验失败时尝试完整 gzip，再按原路径取正式 tar。运输解码限时、限字节，得到同一个正式 tar 的大小和 SHA-256 才解包。
 
 分步手动做仍可以：`gh release download` + `Get-FileHash` + 解包，再用 `--artifact` 形式（输出相同）：
 
@@ -116,7 +116,7 @@ node <解包目录>\tree\work\independent-ci-resident-v1\rollout\fleet\upgrade.m
 
 - 请求之前的任何失败：节点没动，改正后原样重跑同一条命令。
 - 升级代理拒绝（Grant 被拒或过期、排空超时、暂存或 Linux stage 拒绝）：节点没动。
-- 切换之后核验不过：升级代理把 Windows 与 Linux 两侧一起换回上一代，节点保持暂停，`status.json` 的 `recent` 写着 `ROLLED_BACK_PAUSED` 和原因。生产节点失败一次就停手，先在一次性环境复现。
+- 切换之后核验不过：升级代理把 Windows 与 Linux 两侧一起换回上一个版本，节点保持暂停，`status.json` 的 `recent` 写着 `ROLLED_BACK_PAUSED` 和原因。生产节点失败一次就停手，先在一次性环境复现。
 - `ROLLBACK_FAILED`：走通用重装（它不要求两侧先一致）。
 
 ## 目录（通用重装与首装）
@@ -133,7 +133,7 @@ node <解包目录>\tree\work\independent-ci-resident-v1\rollout\fleet\upgrade.m
 ## 1. 总览与顺序
 
 ```
-发布机   publish prepare（分配代号、构建一次、建 Release、取 kit、备镜像、写接受请求） -> publish seal（开接受请求，等 Owner 批准，封存接受文件并补全索引）
+发布机   publish prepare（分配版本、构建一次、建 Release、取 kit、备镜像、写接受请求） -> publish seal（开接受请求，等 Owner 批准，封存接受文件并补全索引）
 节点     该版资产放进一个目录 -> fleet-node-<v>.bootstrap.ps1 -From <目录>（非提权；它取前置、解包、prepare，在要提权处自己请求 UAC）
 ```
 
@@ -145,7 +145,7 @@ node <解包目录>\tree\work\independent-ci-resident-v1\rollout\fleet\upgrade.m
 node R/rollout/fleet/universal.mjs build --repo <git 目录> --commit <40 位 hex> --version drill-<演练标识> --out <新目录>
 ```
 
-此命令用于独立演练。正式包由 4.1 的 `publish.mjs prepare` 分配代号并构建，输入为选定的 main 提交。构建产出包括：
+此命令用于独立演练。正式版本由 4.1 的 `publish.mjs prepare` 分配版本串并构建，输入为选定的 main 提交。构建产出包括：
 
 - `fleet-node-<version>.tar`：确定性 ustar，含 `tree/`、`bundle/accepted.bundle`、`universal-manifest.json`
 - `fleet-node-<version>.release.json`：合同 `clued.independent-ci.fleet-node-release/1`
@@ -155,9 +155,9 @@ node R/rollout/fleet/universal.mjs build --repo <git 目录> --commit <40 位 he
 
 ## 3. 发布机：Release 与索引行（由 prepare 建）
 
-正式代号以 `fleet-node-2026.11.26-5444c2ac` 为第 22 代迁移基准，从正式 tag 序列接续：编号 `g000023`…；最新编号包已含时间戳解析（`PARSER_COMMIT`）后改用北京时间到秒（`g20261205000900`，取 max(当前, 上一个 + 1 秒)），此后不再回到编号。构建并核对 tar 后，`prepare` 仅创建一次带注解的 tag，其中包含完整提交和 tar SHA-256；时间戳名建后复读并重列清单，已不是最新即为死号（`PUBLISH_GENERATION_SUPERSEDED`），永不发布。之后用 `gh release create --verify-tag` 建 Release，标题为「通用节点包 g000023 · 构建日期-短 SHA」或「通用节点包 2026-12-05 00:09:00（北京时间，g20261205000900） · 构建日期-短 SHA」。回读资产后追加索引行。
+正式版本串以 `fleet-node-2026.11.26-5444c2ac`（旧编号版本 22）为迁移基准，从正式 tag 序列接续：旧编号 `g000023`…；最新的旧编号版本已含时间戳解析（`PARSER_COMMIT`）后改用北京时间到秒（`g20261205000900`，取 max(当前, 上一个 + 1 秒)），此后不再回到编号。构建并核对 tar 后，`prepare` 仅创建一次带注解的 tag，其中包含完整提交和 tar SHA-256；时间戳名建后复读并重列清单，已不是最新即为死号（`PUBLISH_VERSION_SUPERSEDED`），永不发布。之后用 `gh release create --verify-tag` 建 Release，标题由 `versionTitleOf(版本)` 生成，后接“ · 构建日期-短 SHA”。回读资产后追加索引行。
 
-**候选 commit 必须已在远端 main 历史中**。发布入口核对远端后才构建。同一提交与 tar 可用原构建目录续跑。并发争到同一代号且未成功创建的发布者会收到拒绝。已经占用的代号保留，撤回包也继续占号。
+**候选 commit 必须已在远端 main 历史中**。发布入口核对远端后才构建。同一提交与 tar 可用原构建目录续跑。并发争到同一版本且未成功创建的发布者会收到拒绝。已经占用的版本串保留，撤回的版本也继续占用。
 
 索引文件默认：`G:\我的云端硬盘\Clued_资料中心\10_E_工程与平台\CI基础设施\通用节点包_归档索引.md`，表头：版本 | Release | tar sha256 | commit | 接受时间 | Decision | 首装演练。
 
@@ -239,7 +239,7 @@ node R/rollout/fleet/publish.mjs seal --request <目录>\fleet-node-<version>.ac
 - 同样的参数再跑一次：门回放同一行，接受文件字节相同；已挂上、已写索引就什么都不改（`already: true`）；上传后、写索引前断了的，补写索引。同一版本换一个接受请求：Release 上已是另一份，`prepare` 拒绝，`seal` 以 `SEAL_REQUEST_NOT_ON_RELEASE` 拒绝；目录或索引里已有另一份接受：在上传之前拒绝。
 - 门连不上、没上线或答得不成形：`ACCEPT_DOOR_UNAVAILABLE`（`detail` 带 HTTP 状态或网络错误码）/ `ACCEPT_DOOR_ANSWER_REFUSED`，什么都不写，原样重跑；门拒绝读：`ACCEPT_DOOR_REFUSED`。派发被明确拒绝时返回 `ACCEPT_DOOR_OPEN_FAILED`。派发响应丢失时，在本次开单窗口内只读门核实。
 
-正式编号代的 `prepare` 在能节省字节时附上完整 gzip。提供 `--transport-base <上一代正式 tar 路径>` 时，`prepare` 按紧邻上一代的远端编号 tag 和 Release 接受文件核验本地基线，再生成增量。发布小于完整传输且不超过 8,000,000 字节的增量。两种附件各有独立描述文件，绑定仓库、版次、正式 tar 大小和 SHA-256，并列出编码字节的大小和 SHA-256。增量还绑定上一代的版次、大小和 SHA-256。
+正式版本的 `prepare` 在能节省字节时附上完整 gzip。提供 `--transport-base <上一个版本的正式 tar 路径>` 时，`prepare` 按紧邻上一个版本的远端 tag 和 Release 接受文件核验本地基线，再生成增量。发布小于完整传输且不超过 8,000,000 字节的增量。两种附件各有独立描述文件，绑定仓库、版本、正式 tar 大小和 SHA-256，并列出编码字节的大小和 SHA-256。增量还绑定上一个版本的版本串、大小和 SHA-256。
 
 **交付目录**（给新节点 `bootstrap.ps1 -From`，第 5 节）在 `seal` 之后用 `gh release download fleet-node-<version> --dir <新目录>` 把该版 Release 整包取进一个新目录。bootstrap 只按两份校验单核其中列出的文件（缺了或摘要不符就拒），目录里其他文件（接受请求、candidate 清单、运输附件等）不看、不复制。角色镜像不在该版 Release 时，这条命令取不到它（其余资产照常取到）；bootstrap 发现首装校验单列了而目录里没有，就按摘要从共享 Release `fleet-role-images`（资产名 `sha256-<摘要>.tar.gz`）取进前置件缓存，再以原名放进交付目录。
 
@@ -258,7 +258,7 @@ node R/rollout/fleet/publish.mjs seal --request <目录>\fleet-node-<version>.ac
   "firstInstallKitSha256": "<Release 上那份 kit 的 sha256>" }
 ```
 
-规则：凡进入 `record\source-manifest.json`（从而进入 `ciSourceManifestSha256`）的引用，都必须放在 `fleetRefs`，各节点相同，这样同一个包在两台上得到同一个 Source。按节点不同的（CI 连接资格 `ciPrincipalQualificationRef`、App 指纹、binding 等）不放这里，从本机记录读。确切字段清单见 `BATCH1-INTERFACES.md` 第 6 节。`ciSourceManifestSha256` 标识运行 Source；同一 Source 重新打包时，服务端还要按安装代次判定封存资格；每台节点的 `prepare` 都重算一遍，不等即拒绝（`FLEET_SOURCE_NOT_THE_ACCEPTED_ONE`）；`repository` 必须等于节点 record 的仓库。
+规则：凡进入 `record\source-manifest.json`（从而进入 `ciSourceManifestSha256`）的引用，都必须放在 `fleetRefs`，各节点相同，这样同一个版本在两台上得到同一个 Source。按节点不同的（CI 连接资格 `ciPrincipalQualificationRef`、App 指纹、binding 等）不放这里，从本机记录读。确切字段清单见 `BATCH1-INTERFACES.md` 第 6 节。`ciSourceManifestSha256` 标识运行 Source；同一 Source 重新打包时，服务端还要按安装的版本判定封存资格；每台节点的 `prepare` 都重算一遍，不等即拒绝（`FLEET_SOURCE_NOT_THE_ACCEPTED_ONE`）；`repository` 必须等于节点 record 的仓库。
 
 ## 5. 每台节点：唯一入口 bootstrap.ps1（重装与首装）
 
@@ -266,7 +266,7 @@ node R/rollout/fleet/publish.mjs seal --request <目录>\fleet-node-<version>.ac
 
 进度见 `status.json` 的 `versions.fleetPull.reinstall`。例如 `DOWNLOADING`、`WAITING_FOR_HANDOVER`、`WAITING_FOR_OWNER_SESSION`、`WAITING_FOR_OWNER_RETURN`（UAC 没点到，Owner 离开再回来后再问一次）、`PENDING_UAC`、`INSTALLING`、`VERIFYING` 和 `FAILED`。同一操作的安装回执、Linux 实况与服务端回归齐备后才显示 `CURRENT`。入口任务被删除、禁用或定义漂移时返回 `FLEET_REINSTALL_TASK_READBACK_MISMATCH`。已接入节点从普通资产目录发起新重装时，bootstrap 在 UAC 前返回 `FLEET_REINSTALL_BROKER_REQUIRED`。
 
-空机首装、安装回执未登记交互入口的旧代首次接入（`FLEET_REINSTALL_ENTRY_NOT_INSTALLED`），以及已有同操作受保护进度且上一阶段已结束的人工恢复，均使用下面的命令。取消 UAC 或结果不明时先按操作记录判停。人工恢复需匹配原操作员、机器、操作和两个包摘要。用节点上原安装操作员的**普通（非提权）窗口**和系统自带的 Windows PowerShell 5.1：
+空机首装、安装回执未登记交互入口的旧版本首次接入（`FLEET_REINSTALL_ENTRY_NOT_INSTALLED`），以及已有同操作受保护进度且上一阶段已结束的人工恢复，均使用下面的命令。取消 UAC 或结果不明时先按操作记录判停。人工恢复需匹配原操作员、机器、操作和两个包摘要。用节点上原安装操作员的**普通（非提权）窗口**和系统自带的 Windows PowerShell 5.1：
 
 ```
 powershell -NoProfile -ExecutionPolicy Bypass -File <目录>\fleet-node-<v>.bootstrap.ps1 -From <目录>
@@ -340,7 +340,7 @@ bootstrap 依次做（每一步看它所运行程序的最后一个 JSON 对象�
 
 1. 正式封存后先让备班上报当前包、Windows 和 Linux 身份、近期健康和空闲。
 2. 旧当班完成在途批再交班，随后作为后备保留旧装。新当班主线推进读回成功，或无活满 12 小时且新当班自检通过后，服务端才释放后备。
-3. Broker 发启动许可时复查封存目标、交互入口和当前空闲状态。安装器在 UAC 前查询其它健康节点。摘牌操作匹配目标包、节点与 Binding 代次，且 `install_ready=true` 时才能清理。单机删旧重装需要在同一次 UAC 前提示影响并取得同意。
+3. Broker 发启动许可时复查封存目标、交互入口和当前空闲状态。安装器在 UAC 前查询其它健康节点。摘牌操作匹配目标包、节点与 Binding 轮换号，且 `install_ready=true` 时才能清理。单机删旧重装需要在同一次 UAC 前提示影响并取得同意。
 4. 安装流程在回岗前经已装恢复门解除装后暂停；服务端据当前包回执、自检和备班状态恢复节点。安装进程在解除前死掉留下的本机装后暂停（`state\PAUSED.json` 的 reason 是现行回执版本的 hold-after-install）已过时：自拉、Broker 启动检查和交互入口照常放行重装，目标包的升级入口答 `NODE_INSTALL_HOLD_NOT_RETURNED` 转重装，由下一次重装的 cleanup 清除；别的暂停照旧拒（判定见 `src/install-hold.mjs`）。节点故障导致自动推进暂停时，按[运维手册 §5.1](../../docs/runbook.md#51-当班包不合格或无法核实)处理。
 5. 重试需要再次清理时，读回的 `drain_confirmed_at` 必须覆盖本次摘牌请求。换包后以新 Grant、预检回执和维护 UUID 重新摘牌，沿用同一份受保护的凭据暂存。
 6. 升级器在长操作期间独立更新锁心跳。服务仍在运行而心跳无法核实时，安装入口暂停。服务已停止才可将该升级视为已弃。
@@ -394,6 +394,6 @@ node "$fleet/debug-install.mjs" compare --debug-tar <调通轮次的tar> --forma
 - `publish.mjs` 在 gh 失败时不动索引；`prepare` 建 Release 中途断了，原样重跑同一条 `prepare`：它认出已建的那部分，只补缺的资产和索引行，不重复创建同一 tag。
 - 发布路径上的每个 `gh`/`git` 调用都经 `rollout/fleet/gh-retry.mjs` 的同一个执行器（`PLAN-9a53e7c8`）：退避 1 秒起 ×2、单次等待最多 64 秒、累计等待 600 秒、full jitter；读失败直接再读，非幂等写先查回再重做（`gh release create` 先建不带资产的 Release，资产逐个 `gh release upload`；`POST git/refs` 先读回同一 claim 再决定发不发），上传每次失败先 reconcile 再重传，下载用 `gh api -H "Range: bytes=N-"` 从已有字节续传并核 sha256；每次失败向 stderr 写一行 JSON（步骤、第几次、本次耗时、分类、stderr 尾部 300 字符、接下来等待毫秒）。停止以累计 600 秒预算或调用方自己的截止（seal 的剩余时间、预检窗口）先到者为准，不会先睡过截止。
 - `seal` 对已用另一个 Decision 接受的版本拒绝；接受文件写错要由协调者与 Owner 重新决定，不覆盖。`prepare` 或 `seal` 中途断了，原样重跑同一条命令。
-- 第 27 代起，发布命令在封存前取上一封存提交的接口断言，用候选提交的迁移在隔离 PostgreSQL 中回放。缺前包证明、缺本地测试依赖或接口用例失败时停止封存。续传只补缺失资产，任何已发布字节不同就停。
+- 旧编号版本 27 起，发布命令在封存前取上一封存提交的接口断言，用候选提交的迁移在隔离 PostgreSQL 中回放。缺前包证明、缺本地测试依赖或接口用例失败时停止封存。续传只补缺失资产，任何已发布字节不同就停。
 - B 在 Source 切换之后失败：模板自动用 B-resume 续跑一次；仍失败则停手，交协调者。
 - 节点装完 `verify` 不过：不继续装另一台。

@@ -1,8 +1,8 @@
 # ADR 0017：第 10 段为等车头的队首续期合并位
 
-- 状态：生效（第 28 代，未安装）
+- 状态：生效（旧编号版本 28，未安装）
 - 日期：2026-11-08
-- Owner Decision：无单独编号；Owner 在第 28 代任务中要求补这个缺陷（“缺陷必须修”）。
+- Owner Decision：无单独编号；Owner 在旧编号版本 28 的任务中要求补这个缺陷（“缺陷必须修”）。
 - 来源：[ADR 0016](0016-front-requeue-on-new-head.md) 末节“仍然存在的真正 45 分钟窗口”；2026-11-07 夜间现场需要人手续期。
 - 代码：`CI/src/independent-control-checks-v2/train-maintenance.mjs#renewFrontSlot`（`SLOT_RENEW_BELOW_MS` = 20 分钟）。
 - 测试：`CI/test/train-sweep.test.mjs`，“gen 28 field gap”和另外两例 gen 28（修复前三例都失败；第一例修复前第三轮就是 `NO_FRONT`，车头丢了）。

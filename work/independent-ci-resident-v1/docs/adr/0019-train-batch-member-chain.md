@@ -1,7 +1,7 @@
 # ADR 0019：批量真正上生产——描述符 /4 与两侧的成员链核对
 
-- 状态：实现已合入；Owner 于 2026-11-17 决定准备启用 ADR 0018 的 push 落地，仓库侧前提正在补齐。船队统一值 `FLEET_TRAIN` 自 2026-11-20 起为 `push`、1（ADR 0018 §8 第 7 条，随通用包生效）；多人批次仅在 `train.landing=push`、`train.batchMax>1` 且已装同代链核对时生效，生产安装与首批结果须另行核实。
-- 日期：2026-11-08（设计与实现，合入第 28 代）
+- 状态：实现已合入；Owner 于 2026-11-17 决定准备启用 ADR 0018 的 push 落地，仓库侧前提正在补齐。船队统一值 `FLEET_TRAIN` 自 2026-11-20 起为 `push`、1（ADR 0018 §8 第 7 条，随版本生效）；多人批次仅在 `train.landing=push`、`train.batchMax>1` 且已装同版本链核对时生效，生产安装与首批结果须另行核实。
+- 日期：2026-11-08（设计与实现，合入旧编号版本 28）
 - Owner Decision：同 [ADR 0018](0018-bors-landing.md)（`9e2511fe` 第 6 项，Task `7d86cf41`）
 - 来源：分支 `claude/train-bors-chain` 提交 `bf444310d`。原为常驻 DESIGN 的 §67，与冻结档案的 §67（准入往返去掉重复开销）撞号，所以合入时改为本 ADR。代码注释里的 “ADR 0019 §n” 指本文第 n 节。
 
@@ -14,7 +14,7 @@
 
 ## 详细设计（原 DESIGN 草稿 §67，节号改为本文节号）
 
-**一句话。** 一批几个 PR 时，常驻层给打包和工作区准备写描述符 `/4`：`/3` 的全部字段，加上成员表（合并顺序，车头第一）和 S 的树。`build-bundle.ps1`（Windows，companion）和 `prepare-workspaces.py`（Linux root）都在对象上把整条累积合并链 T → S1=merge(T,H1) → S2=merge(S1,H2) → … → S 核对一遍。ADR 0018 的 Source 常量 `BATCH_CHAIN_INSTALLED = false` 改成一个已装事实：常驻层读到“已装 Source 的两个工具和调用器都认得 /4，并且 Linux 一侧跑的是同一代”，才在第 10 段的参数后面加 `:chain`；第 10 段只在阶段文件写了 `batchChain: true` 时才按 `batchMax` 组批。缺任何一项、读不到：仍是一批一个（失败关闭）。`/3`（一个 PR）的核对一字未变。
+**一句话。** 一批几个 PR 时，常驻层给打包和工作区准备写描述符 `/4`：`/3` 的全部字段，加上成员表（合并顺序，车头第一）和 S 的树。`build-bundle.ps1`（Windows，companion）和 `prepare-workspaces.py`（Linux root）都在对象上把整条累积合并链 T → S1=merge(T,H1) → S2=merge(S1,H2) → … → S 核对一遍。ADR 0018 的 Source 常量 `BATCH_CHAIN_INSTALLED = false` 改成一个已装事实：常驻层读到“已装 Source 的两个工具和调用器都认得 /4，并且 Linux 一侧跑的是同一版本”，才在第 10 段的参数后面加 `:chain`；第 10 段只在阶段文件写了 `batchChain: true` 时才按 `batchMax` 组批。缺任何一项、读不到：仍是一批一个（失败关闭）。`/3`（一个 PR）的核对一字未变。
 
 ### 1. ADR 0018 为什么只能一批一个
 
@@ -26,14 +26,14 @@ ADR 0018 第 3 节已经实现了组批、累积合并、二分和推 main，但
 - 作业 id 的公式不变（`/3`，含 testSha）：S 的 SHA 已经钉住整条链（提交不可变，父提交是提交的一部分），所以 C# 边界、作业、签名结果、Linux 归档的 id 都不用改。
 - 只在第 10 段给了成员的车头批次写 `/4`；其余批次照旧写 `/3`。`/3` 不许带 `members` 或 `testTree`（三处读者都拒，`DESCRIPTOR_REFUSED`），免得一个 `/3` 被当成链。
 - 成员从哪来：第 10 段 `openFront` 在 `composeBatch` 得到 N>1 个成员时，把 `members` 放进 `openFrontBatch`（train facts 的 `validBatch` 核对形状）；常驻层 `train.mjs#openFrontBatchOf` 再核一遍形状，`enqueueFront` 把它写进回执 `train-front-enqueued`（重启后 `trainFrontRecover` 从回执恢复绑定；自动第二次尝试的回执也带成员），`executor.mjs#drive` 用 `train.mjs#chainOfFront` 对上主体（pr、H、T、S 都相同）后交给 `engine.derive(subject, key, chain)`。
-- 形状不合时（审查第 6 条更正）：`openFrontBatchOf` 返回 null，整份 train 摘要就是 null；第 10 段这时已 touch running、推过暂存 ref（有副作用），所以这次第 10 段按“有副作用而事实不成立”处理，即 HALT（`TRAIN_STAGE_OUTCOME_UNCONFIRMED`），不是悄悄忽略。只有新旧组件混装才会走到这里（同一代的 Source 与常驻层对形状的规则相同）。`drive` 里成员与主体对不上（按 PR 与 S 取绑定，不应发生）：写回执 `train-front-chain-unbound`，按 `/3` 继续，两侧工具会拒掉这个链式的 S（失败关闭，原因有记录）。
+- 形状不合时（审查第 6 条更正）：`openFrontBatchOf` 返回 null，整份 train 摘要就是 null；第 10 段这时已 touch running、推过暂存 ref（有副作用），所以这次第 10 段按“有副作用而事实不成立”处理，即 HALT（`TRAIN_STAGE_OUTCOME_UNCONFIRMED`），不是悄悄忽略。只有新旧组件混装才会走到这里（同一版本的 Source 与常驻层对形状的规则相同）。`drive` 里成员与主体对不上（按 PR 与 S 取绑定，不应发生）：写回执 `train-front-chain-unbound`，按 `/3` 继续，两侧工具会拒掉这个链式的 S（失败关闭，原因有记录）。
 - **组批时每一步都必须是列车自己合出来的提交**（审查第 3 条）：`composeBatch` 记下每次 `POST /merges` 返回的提交，`readBatchChain` 要求链上第 k 步恰好是第 k 次合并返回的那个。这样，两次合并之间有人强推 `clued-train/staging.tmp`（换成一个父提交形状正确、内容任意的提交）时，组批失败（`FRONT_TEST_MERGE_NOT_READY`），不会把没人准入的内容带进 S。之后两侧工具和第 8 段核对的都是这个 S（它的 SHA 钉住了整条链）。ADR 0018 第 8 节第 2 条的“列车暂存”规则集仍是第二道防线。
 
 ### 3. 两侧的核对
 
 两侧做同一组核对，代码互为孪生（`Chain-Of`/`Chain-Ok` 与 `chain_members_ok`/`chain_ok`）：
 
-| 核对 | build-bundle.ps1（Build-Store，每次尝试、第二代 gen-2 也做） | prepare-workspaces.py（镜像库和两个候选库各做一次） | 拒绝码 |
+| 核对 | build-bundle.ps1（Build-Store，每次尝试、重打的 gen-2 也做） | prepare-workspaces.py（镜像库和两个候选库各做一次） | 拒绝码 |
 |---|---|---|---|
 | 描述符形状 | `Read-Descriptor` → `Chain-Of` | `validate_descriptor` → `chain_members_ok` | `BATCH_CHAIN_DESCRIPTOR_REFUSED` |
 | 每一步的父提交：从 S 沿第一父恰好 N 步到 T，每步恰好两个父提交，第 k 步的第二父是成员 k 的 head（顺序、个数、章鱼合并、换了的父提交都不行） | `Chain-Ok` 读 `rev-list --parents -n 1`（N 次） | `chain_ok` 同上 | `BATCH_CHAIN_REQUIRED` |
@@ -56,7 +56,7 @@ ADR 0018 第 3 节已经实现了组批、累积合并、二分和推 main，但
 
 - **谁判断。** 常驻层的 `engine-windows.mjs#batchChainSupported()`，因为它既是写描述符的一方，又能读到已装 Source 和两侧的版本事实：
   1. 已装 Source v2（`<root>\source\<ciSourceManifestSha256>\…\resident-v2\`，批次开始前 `sourceIntegrity` 按清单逐字节核过）里，`build-bundle.ps1`、`prepare-workspaces.py`、`invoke-stage.mjs` 各含一个固定字面量（`BATCH_CHAIN_SOURCE_MARKERS`：`$ChainContract='…/4'`、`DESCRIPTOR_CHAIN_CONTRACT = '…/4'`、`export const TRAIN_LANDING_CHAIN_ARG = 'chain';`）。与 §56.2 的 `queueWatchSupported` 同一做法：明确的答案（都读到，或文件不存在）在引擎生命期内保留；别的读失败（杀毒、备份占用）当“否”，5 分钟后再读。
-  2. 两侧是同一代：版本视图（`status.mjs#versionsView` → `upgrade-mailbox.mjs#consistent`，即 Linux 版本事实的代次、Source 清单、Linux 清单与 `current.json` 相同、`pinsOk`、事实不超过 15 分钟）`consistent === true`，并且 Linux 一侧的 Source 清单就是本节点 policy 的那个。Linux root 跑的 `prepare-workspaces.py` 来自 `/opt/clued-independent-ci/source-v2`，它运行时还会核对 `HEAD == sourceCommit`；同一代的 Linux 归档工具 `clued-ci-resident-linux` 认得 `/4`。这一半每次都现读。
+  2. 两侧是同一版本：版本视图（`status.mjs#versionsView` → `upgrade-mailbox.mjs#consistent`，即 Linux 版本事实的本机升级序号、Source 清单、Linux 清单与 `current.json` 相同、`pinsOk`、事实不超过 15 分钟）`consistent === true`，并且 Linux 一侧的 Source 清单就是本节点 policy 的那个。Linux root 跑的 `prepare-workspaces.py` 来自 `/opt/clued-independent-ci/source-v2`，它运行时还会核对 `HEAD == sourceCommit`；同一版本的 Linux 归档工具 `clued-ci-resident-linux` 认得 `/4`。这一半每次都现读。
   没有版本端口、视图读不到或为 null/false、Source 不同：否。
   前提（审查第 10 条）：它读的是 `paths.sourceRoot` 下的 `build-bundle.ps1`，companion 配置的 `bundleScript` 按 §33 指向同一个 `source\<ciSourceManifestSha256>\`；万一 companion 留在旧 Source，旧脚本对 `/4` 是 `DESCRIPTOR_REFUSED`，只会拒不会放。
 - **怎么传。** 只在第 10 段、`push`、`batchMax > 1` 时，常驻层把 `--train-landing push:<n>` 改成 `push:<n>:chain`（`stageArgs`）。Source 的调用器 `invoke-stage.mjs#parseLandingArg` 认得 `:chain`，写进阶段文件 `train-landing.json` 一个只在为真时才出现的键 `batchChain: true`（不为真时字节与 ADR 0018 完全相同）。第 8 段永远拿不到 `:chain`（它不组批）。旧的调用器不认 `:chain`，但常驻层只在读到新调用器的字面量后才发，所以不会出现新常驻层配旧 Source 时第 10 段整段被拒。
@@ -94,9 +94,9 @@ ADR 0018 第 3 节已经实现了组批、累积合并、二分和推 main，但
 
 ### 8. 上线要求
 
-1. **新一代通用包原地升级**（不需要整套重装：`upgrader/src` 与冻结 Linux 文件未变）。这一代同时带：新的 Source 清单（`ciSourceManifestSha256`：两个工具、调用器、第 10 段）、新的常驻清单（`residentManifestSha256`）、新的 Linux 清单（`clued-ci-resident-linux` 与 `/opt/.../source-v2`）。policy 里的两个清单哈希随这一代重签，`FLEET_TRAIN` 随通用包下发，取代一次 UAC 写策略；按通用升级流程先待命、后当班，核实两侧同代。
+1. **新版本原地升级**（不需要整套重装：`upgrader/src` 与冻结 Linux 文件未变）。这个版本同时带：新的 Source 清单（`ciSourceManifestSha256`：两个工具、调用器、第 10 段）、新的常驻清单（`residentManifestSha256`）、新的 Linux 清单（`clued-ci-resident-linux` 与 `/opt/.../source-v2`）。policy 里的两个清单哈希随这个版本重签，`FLEET_TRAIN` 随版本下发，取代一次 UAC 写策略；按通用升级流程先待命、后当班，核实两侧同版本。
 2. **重签的角色**：Linux 三个角色 gitleaks、trivy、contract-placement 随新 Source 清单在切代时由 Linux 侧重新派生、重签 policy 与 qualification（每一代都做；§63 装上后打包不再需要 UAC 导出角色副本，没装时仍按 §57.7 导出一次）。Windows 一侧没有新的签名角色；App 权限、规则集不变（ADR 0018 第 8 节的前提照旧）。
-3. **策略**：先按 ADR 0018 §8 配齐前提并通过通用包启用 `FLEET_TRAIN.landing: push`；待单 PR 落地稳定、`status` 里版本一致之后，再以单独 PR 将 `FLEET_TRAIN.batchMax` 改成 3，随下一通用包下发，不直接写节点 policy。顺序反了也安全：常驻层读不到 `/4` 字面量或版本不一致时只发 `push:3`，第 10 段一批一个。
+3. **策略**：先按 ADR 0018 §8 配齐前提并通过版本启用 `FLEET_TRAIN.landing: push`；待单 PR 落地稳定、`status` 里版本一致之后，再以单独 PR 将 `FLEET_TRAIN.batchMax` 改成 3，随下一个版本下发，不直接写节点 policy。顺序反了也安全：常驻层读不到 `/4` 字面量或版本不一致时只发 `push:3`，第 10 段一批一个。
 4. 第一批多 PR 批次跑完后核对：常驻层 outbox 里该批的 `descriptor.json` 是 `/4`，bundle 回执有 `chainMembers`，Linux ws-prep 回执 `RESIDENT_WORKSPACES_PREPARED`，main 一次前进到 S。
 
 ### 9. 残余
