@@ -97,28 +97,28 @@
     "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "1.70.2",
-    "@cloudflare/workers-types": "5.20261129.1",
+    "@cloudflare/vite-plugin": "1.72.0",
+    "@cloudflare/workers-types": "5.20261202.1",
     "@modelcontextprotocol/sdk": "1.32.2",
-    "@modelcontextprotocol/inspector": "2.4.0",
+    "@modelcontextprotocol/inspector": "2.17.0",
     "@tailwindcss/postcss": "4.3.5",
     "@types/node": "22.19.19",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
-    "@vitejs/plugin-react": "6.3.0",
-    "@vitejs/plugin-rsc": "0.5.39",
+    "@vitejs/plugin-react": "6.3.1",
+    "@vitejs/plugin-rsc": "0.5.41",
     "drizzle-kit": "0.31.11",
     "embedded-postgres": "18.4.0-beta.17",
     "esbuild": "0.28.2",
     "eslint": "9.39.4",
-    "eslint-config-next": "16.4.6",
-    "promptfoo": "0.126.0",
+    "eslint-config-next": "16.5.0",
+    "promptfoo": "0.127.0",
     "react-server-dom-webpack": "19.3.1",
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3",
     "vinext": "1.4.7",
-    "vite": "8.4.0",
-    "wrangler": "4.169.1"
+    "vite": "8.4.1",
+    "wrangler": "4.171.0"
   },
   "overrides": {
     "mongodb": {
