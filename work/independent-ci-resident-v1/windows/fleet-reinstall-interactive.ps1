@@ -36,8 +36,9 @@ function Get-FleetReinstallTaskSddl([string]$operator) {
   "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFX;;;$operator)"
 }
 
-function Test-FleetReinstallTaskDefinition($task, [string]$operator) {
-  if (-not $task -or -not $task.Enabled) { return $false }
+function Test-FleetReinstallTaskDefinition($task, [string]$operator, [bool]$allowDisabled = $false) {
+  # allowDisabled excuses only the Enabled flag: a stale reinstall's own stop-writers step leaves this task disabled.
+  if (-not $task -or (-not $task.Enabled -and -not $allowDisabled)) { return $false }
   $def = $task.Definition
   if ($def.Principal.RunLevel -ne 0 -or $def.Principal.LogonType -ne 3 -or $def.Settings.MultipleInstances -ne 2 -or
       $def.Actions.Count -ne 1 -or $def.Triggers.Count -ne 3) { return $false }
@@ -65,7 +66,7 @@ function Get-FleetReinstallScheduledTask {
   $scheduler.GetFolder('\Clued').GetTask($FleetReinstallTask)
 }
 
-function Assert-FleetReinstallEntry([string]$operator, [string]$expectedSha256) {
+function Assert-FleetReinstallEntry([string]$operator, [string]$expectedSha256, [switch]$AllowDisabledTask) {
   if ($operator -cnotmatch '^S-1-5-21-(?:[0-9]+-){3}[0-9]+$') { throw 'FLEET_REINSTALL_OPERATOR_REFUSED' }
   try {
     Assert-FleetDeliveryAcl $FleetDeliveryRoot $operator $false
@@ -90,7 +91,7 @@ function Assert-FleetReinstallEntry([string]$operator, [string]$expectedSha256) 
         }).Count) { throw 'FLEET_REINSTALL_ENTRY_CHANGED' }
   } catch { throw 'FLEET_REINSTALL_ENTRY_CHANGED' }
   try {
-    if (-not (Test-FleetReinstallTaskDefinition (Get-FleetReinstallScheduledTask) $operator)) {
+    if (-not (Test-FleetReinstallTaskDefinition (Get-FleetReinstallScheduledTask) $operator ([bool]$AllowDisabledTask))) {
       throw 'FLEET_REINSTALL_TASK_READBACK_MISMATCH'
     }
   } catch { throw 'FLEET_REINSTALL_TASK_READBACK_MISMATCH' }
