@@ -9,7 +9,7 @@
 | 位置 | 行为 |
 |---|---|
 | `fs_id(path)`（约 237 行） | `os.statvfs(path).f_fsid` 转十六进制；出错（非 Linux 等）返回 None。ext4 上由超级块 UUID 派生，不随 WSL2 虚拟机把同一个 ext4.vhdx 挂成另一个块设备号而变 |
-| `inode_generation(path, kind)`（约 251 行） | `open(O_RDONLY\|O_NOFOLLOW\|O_NONBLOCK[\|O_DIRECTORY])` 后 `fcntl.ioctl(fd, 0x80087601, 8 字节)`，取前 4 字节小端整数（ext4 的 `i_generation`）；不支持则 `OSError` 被吞掉，返回 None |
+| `inode_generation(path, kind)`（约 251 行） | `open(O_RDONLY\|O_NOFOLLOW\|O_NONBLOCK[\|O_DIRECTORY])` 后 `fcntl.ioctl(fd, 0x80087601, 8 字节)`，取前 4 字节小端整数（ext4 inode 的世代字段）；不支持则 `OSError` 被吞掉，返回 None |
 | `same_device(P)`（约 749 行） | 所有活条目的父目录、每个活条目自己、`P['opt']` 的 `st_dev` 必须只有一个值，否则拒绝 `CROSS_DEVICE_LAYOUT`；条目自己被挂载（tmpfs、bind）会被抓到。`stage`、`switch`、`rollback`、`verify` 都先调它 |
 
 `ident()` 记录 `{kind, dev, ino, fsid, igen}`；`same()` 只比较 kind、ino，以及双方都有时的 fsid、igen，**不比较 dev**。
@@ -91,7 +91,7 @@ wsl.exe -d CluedDev-Linux -u root --exec /usr/bin/env -i PATH=/usr/bin:/bin /usr
 - 预期：两次第一列（fsid）相同；第二列（st_dev）可能相同也可能不同。
 - 通过：fsid 相同。st_dev 若变了，正是 `same()` 不比较 dev 的原因，记为额外证据；st_dev 没变不算失败。
 
-## 3. 真实 FS_IOC_GETVERSION（inode 代号）
+## 3. 真实 FS_IOC_GETVERSION（`inode_generation`）
 
 ```bash
 $PY -c "
@@ -103,11 +103,11 @@ print('shm', tool.inode_generation('/dev/shm', 'dir'), 'proc', tool.inode_genera
 lsattr -v "$W/g.txt"; lsattr -d -v "$W/gd"
 ```
 
-- 做什么：对 ext4 的文件和目录读 inode 代号，并与 `lsattr -v`（同一个 ioctl，`EXT2_IOC_GETVERSION`）对照；再对非 ext4 与不存在的路径调用。
+- 做什么：对 ext4 的文件和目录读 `inode_generation`，并与 `lsattr -v`（同一个 ioctl，`EXT2_IOC_GETVERSION`）对照；再对非 ext4 与不存在的路径调用。
 - 预期：`file`、`dir` 是 `0` 到 4294967295 之间的整数（非 None）；它们等于 `lsattr -v` 每行前面的版本号；`shm`、`proc`、`missing` 都是 `None`（不支持的文件系统/不存在，被吞掉而不是抛异常）。
 - 通过：整数与 `lsattr -v` 逐个相等，且不支持的位置都返回 None。若 ext4 上也是 None，说明 ioctl 在这个内核上没有实现或被拒，判不通过并记录 `uname -r`；工具此时降级为只比较 kind 与 ino（见 `same()` 注释），这是已设计的降级，但要如实报告。
 
-### 3b. 重命名保持代号；删后重建得到新代号
+### 3b. 重命名保持 `inode_generation`；删后重建得到新的 `inode_generation`
 
 ```bash
 $PY -c "
@@ -126,7 +126,7 @@ print('inode number reused', hits, 'times; every reuse had another igen and same
 "
 ```
 
-- 做什么：重命名后身份不变；循环删除重建，ext4 常把同一个 inode 号再发一次，此时代号必须变，`same()` 必须判为不同。
+- 做什么：重命名后身份不变；循环删除重建，ext4 常把同一个 inode 号再发一次，此时 `inode_generation` 必须变，`same()` 必须判为不同。
 - 预期：第一行 `rename keeps True True`；第二行次数 `hits` 大于 0 且没有 AssertionError。
 - 通过：第一行两个 True，且无断言失败。`hits` 为 0 时本项只算“未能触发复用”，换一个目录（同目录建删更多次）重试，仍为 0 则记录为未覆盖，不算失败。
 

@@ -42,7 +42,7 @@
 powershell -NoProfile -File build.ps1 -Config <本机生成的配置> -Commit <40hex>                       # DRAFT（占位 ref）
 powershell -NoProfile -File build.ps1 -Config ... -Commit ... -Final -DecisionRef <uuid> -ReceiptRef <uuid> -AcceptedAt <ISO Z> -Tag t
           [-Rehearsal <预演报告> -LinuxEvidence <file> -LinuxVersionFacts <file>]
-powershell -NoProfile -File build.ps1 -Config <本机生成的配置> -Commit ... -PackageOnly           # 只出包
+powershell -NoProfile -File build.ps1 -Config <本机生成的配置> -Commit ... -PackageOnly           # 只构建版本，不安装
 ```
 
 依次执行：
@@ -81,7 +81,7 @@ powershell -NoProfile -File build.ps1 -Config <本机生成的配置> -Commit ..
 - **心跳令牌**（2026-10-31，模板 sha `5ff3a1c1`）：配置了 `heartbeat` 时，带令牌的 dry run 和 `-Apply` 再加 `-HeartbeatTokenFile`，配置了 `bindingId` 时再加 `-HeartbeatBindingId`。审过的计划（非提权、不带令牌）不变，卸载之前的 carry-forward 预览也不带心跳令牌。提权比对时把 `plan.heartbeatToken` 也剥出来逐项核对：目标是本包安装器的 `secrets\heartbeat\ci-node-heartbeat.token`、supplied、目标不存在、目录和两个 SDDL 与审过的计划相同、64 位 hex 指纹、verified、`bindingId` 恰好是配置的值；不对就报 `HEARTBEAT_TOKEN_PLAN_FIELDS_NOT_AS_EXPECTED`。没配置时这一项留在其余字段里，必须与审过的相同，和以前一样。生成器核对包的安装器支持心跳令牌（不支持时报 `PACKAGE_INSTALLER_HAS_NO_HEARTBEAT_TOKEN`），final 缺令牌文件时报 `HEARTBEAT_TOKEN_FILE_MISSING`。`HeartbeatBindingId` 在计划里的位置按 `plan.heartbeatToken.bindingId` 核对。
 - **心跳令牌补装或换新（90 天到期）**：今天没有不重装的办法。`install-resident.ps1` 只做全新安装，目标已存在时拒绝（`HEARTBEAT_TOKEN_TARGET_EXISTS_NOT_OVERWRITTEN`）；升级通道不碰 `secrets`。所以补装或换新都要整套重装一次。要免重装，需要一个新的提权小工具（放在 `windows/`，要审核）：按安装器同样的规则核对目录和文件的 ACL，拒绝 CI 令牌和升级令牌，在同一目录里按文件 SDDL 写新内容再原子替换，写一份回执。新心跳令牌在 `/oauth/connections` 签发时选同一个节点，服务端在同一次确认里把新连接挂到该节点并替换旧的关联。这个工具这里没有做。
 
-### 通用节点包：Linux A/B 在同一次 UAC 内执行（`--fleet-plan`）
+### 通用重装：Linux A/B 在同一次 UAC 内执行（`--fleet-plan`）
 
 接口见 `rollout/fleet/BATCH1-INTERFACES.md` 第 3、4 节。节点上由 `rollout/fleet/install.mjs prepare` 调用，不需要按节点的配置文件：
 
@@ -91,7 +91,7 @@ python -I launcher\generate.py --fleet-plan <install-plan.json> --out <launcher.
 
 - 只出 final。钉住：包、三个 Linux 脚本的路径与哈希、脚本自己写明的入/出目录（`W=`、`O=`，三个脚本必须一致并与 plan 的 `inDir`/`wslInDir` 相符）、生成时 install-plan 的哈希、已装现场。**不钉** B 的输出。plan 的 `launcher` 字段由调用方在本工具返回后才填，所以启动器运行时不再读 plan；所需的值都在启动器自身（由运行命令核哈希）。
 - 节点自己的值从节点读：包的 record（节点档案）；`companionAccount=true` 时读 `install\companion-account.json` 与 `install\companion-wsl.json`（operator、VHDX 目录；plan 与记录是否存在必须一致）；runner 的原始 binPath 取自包内安装器的常量，DACL 取现场 `sc sdshow`。
-- 其余全部来自 plan，缺了即拒绝：`linux.outDir`（必须等于脚本的 `O=`，`FLEET_PLAN_OUT_DIR_NOT_THE_SCRIPTS`）；`secrets`（`source` 必须是 `installed`；`upgradeToken` 为 `{target, fingerprint}`，`heartbeatToken` 为 null 或 `{target, fingerprint, bindingId}`，取自已装回执；target 必须是本包安装器的令牌位置。不指名也不读取任何令牌文件）；`expectedInstalledLinux`（`generation`、`manifestSha256`、`ciSourceManifestSha256`，必须等于 A 脚本里的 `OLD_*` 值，否则 `FLEET_SCRIPTS_NOT_FOR_THE_PLANS_INSTALLED_LINUX`；A 以 root 在暂存任何东西之前核对现场）；`reasons`（恰 `pause`、`rearm`、`w1Pause`）；`launcher` 此时必须为 null。本工具没有令牌相关的命令行参数。
+- 其余全部来自 plan，缺了即拒绝：`linux.outDir`（必须等于脚本的 `O=`，`FLEET_PLAN_OUT_DIR_NOT_THE_SCRIPTS`）；`secrets`（`source` 必须是 `installed`；`upgradeToken` 为 `{target, fingerprint}`，`heartbeatToken` 为 null 或 `{target, fingerprint, bindingId}`，取自已装回执；target 必须是本包安装器的令牌位置。不指名也不读取任何令牌文件）；`expectedInstalledLinux`（`upgradeOrdinal`、`manifestSha256`、`ciSourceManifestSha256`，必须等于 A 脚本里的 `OLD_*` 值，否则 `FLEET_SCRIPTS_NOT_FOR_THE_PLANS_INSTALLED_LINUX`；A 以 root 在暂存任何东西之前核对现场）；`reasons`（恰 `pause`、`rearm`、`w1Pause`）；`launcher` 此时必须为 null。本工具没有令牌相关的命令行参数。
 - 此路径不重建包、不读仓库、不要求预演报告（预演由 prepare 先跑并把关，`prep.py` 仍要求 24 小时内的 PASS 报告）；生成时不要求 W1 已暂停，但已有 `PAUSED.json` 时其 reason 必须是 plan 的 `reasons.w1Pause`（运行时 `Test-OldRootQuiet` 仍要求 `PAUSED.json`）。原有按配置生成的路径不变。
 - 输出一行 JSON：`{status: FLEET_LAUNCHER_GENERATED, launcher: {path, sha256}, elevatedCommand, installPlanSha256, ...}`。
 
@@ -107,13 +107,13 @@ python -I launcher\generate.py --fleet-plan <install-plan.json> --out <launcher.
 | A | `install\linux-run-<32hex>\script.sh`（仅管理员可写，复制后回读核哈希）、`out\`；companion 节点经 registrar `root-run`，其余节点由提权 Owner 直接 `wsl.exe --user root`，命令行相同 | `LINUX_PHASE_A_NOT_COMPLETED` |
 | B | 同上；失败（非超时）时 B-resume 一次 | `LINUX_PHASE_B_NOT_COMPLETED` |
 | 超时 | 任一步超时：只报告并停止，不杀进程，也不再跑后续脚本 | `LINUX_ROOT_RUN_TIMEOUT_NOTHING_KILLED` |
-| 核 B 输出 | B 最后一行给出的 evidence / versionFacts 必须是出目录下的规定文件名；evidence 恰一行 `sha256:` 等于包的 `ciSourceManifestSha256` 且有 `exit: 0`，恰一行 `package:` 等于本包；facts 合同为 `linux-version-facts/1`、`generation` 为整数 1、有 `staged` 且为 null、Source 与 Linux manifest 等于包、`pinsOk` 为 true | `LINUX_EVIDENCE_UNPARSABLE`、`LIVE_LINUX_SOURCE_NOT_THIS_RECORD`、`LINUX_ADOPTED_ANOTHER_PACKAGE`、`LINUX_VERSION_FACTS_NOT_THIS_PACKAGE` 等 |
+| 核 B 输出 | B 最后一行给出的 evidence / versionFacts 必须是出目录下的规定文件名；evidence 恰一行 `sha256:` 等于包的 `ciSourceManifestSha256` 且有 `exit: 0`，恰一行 `package:` 等于本包；facts 合同为 `linux-version-facts/1`、`upgradeOrdinal` 为整数 1、有 `staged` 且为 null、Source 与 Linux manifest 等于包、`pinsOk` 为 true | `LINUX_EVIDENCE_UNPARSABLE`、`LIVE_LINUX_SOURCE_NOT_THIS_RECORD`、`LINUX_ADOPTED_ANOTHER_PACKAGE`、`LINUX_VERSION_FACTS_NOT_THIS_PACKAGE` 等 |
 
 通过规则的 facts 字节复制进暂存目录，之后的 verify `-LinuxVersionFactsFile` 用的就是这份。出目录是 launcher 自己在提权下新建的 `C:\ProgramData\CluedIndependentCI\reinstall-linux-out-<32hex>`（plan 的 `linux.outDir` 必须是这个形状且尚不存在，`prep.py` 不创建它）：路径上没有 Owner 的目录，Owner 会话无法替换它或其中的文件。每次运行的 `linux-run-<hex>\` 里有 `out\` 和 `captured\`：`out\` 下的 `stdout.txt`、`stderr.txt` 由 launcher 预建并各自带受保护 ACL（companion 只有写入/追加，不能删除、替换或改 ACL），`out\` 对 companion 只读；`captured\` 只有 SYSTEM 与 Administrators。进程结束后由 registrar 把两个文件抓进 `captured\`：以不跟随链接的方式打开（`FILE_FLAG_OPEN_REPARSE_POINT`），按句柄核对不是重解析点、不是目录、链接数为 1、不超过 4 MiB，否则拒绝且不读内容。抓取被拒时 registrar 仍输出 `ROOT_RUN_EXITED <code>`，另附一行 `CAPTURE_REFUSED <CODE>`：B 的输出抓不到不算"B 未完成"（不会跑 B-resume），launcher 以 `LINUX_PHASE_B_OUTPUT_NOT_CAPTURED` 停，由续行用 `capture-file`（来源可为运行目录自己的 `out\stdout.txt`/`stderr.txt`，目标为提权新建的 `captured-<32hex>\`）去抓取和核对；A 同理为 `LINUX_PHASE_A_OUTPUT_NOT_CAPTURED`。`Get-FleetRunProcesses <运行目录>`（CIM，只读）列出命令行仍含该运行目录的进程及其是否属于 companion，供续行区分"还没写完"和"进程已不在"。companion 节点上 launcher 只读 `captured\`，不再按路径读 companion 可写的位置；B 的 evidence 与 facts 同样先经 registrar 的 `capture-file` 抓进 `captured\` 再读。非 companion 节点上这些位置本来就只有 SYSTEM 与 Administrators 可写，直接受检读取。
 
 **写入探针（仅 companion 节点，`Step-LinuxOutAclProbe`）**：在 A 之前、任何改动之前，launcher 用与真实运行同一个函数建一个 `install\linux-run-<32hex>-probe\`（目录、预建文件、`captured\`、ACL 逐字相同），由 registrar 的 `write-probe` 以真实的 companion 身份（沿用 root-run 的全部前置）执行 `cmd.exe /d /c "echo x> out\stdout.txt 2> out\stderr.txt"` 并照样抓取。通过条件：退出码 0、抓到的 stdout 恰为 `x`、stderr 为空、`out\` 与两个文件的属主和 DACL 未变。不过即停 `LINUX_OUT_ACL_PROBE_FAILED`，`linux-out-acl-probe-report.json` 写明哪一项；探针目录无论结果都删除。
 
-**停在"节点尚未改动"时自动解除 W1 暂停（`Restore-W1Pause`）**：从进入通用包步骤到 A 启动之前（Windows 预检、令牌带入、文件锁、registrar 构建、写入探针），以及 registrar 在运行任何东西之前就拒绝了 A 的情况，停止时 launcher 通过已装常驻自己的恢复入口（`rearm-resident.ps1 -Request Resume -ExpectedPausedSha256`，服务端自己核对）解除暂停。只在 `state\PAUSED.json` 的 sha 等于钉住的本次 W1 暂停、且 reason 等于 plan 的 `reasons.w1Pause` 时才动，别的暂停绝不碰。结局的 `w1Pause` 写明 `restored` 或原因（`PAUSE_NOT_THIS_LAUNCHS_LEFT_AS_IT_IS`、`INSTALLED_RESUME_DOOR_NOT_AS_REVIEWED`、`RESUME_REQUEST_REFUSED`、`RESUME_REQUESTED_NOT_CONFIRMED_IN_TIME`）。A 启动之后的停止不解除暂停，走续行。两点限制：
+**停在"节点尚未改动"时自动解除 W1 暂停（`Restore-W1Pause`）**：从进入通用重装步骤到 A 启动之前（Windows 预检、令牌带入、文件锁、registrar 构建、写入探针），以及 registrar 在运行任何东西之前就拒绝了 A 的情况，停止时 launcher 通过已装常驻自己的恢复入口（`rearm-resident.ps1 -Request Resume -ExpectedPausedSha256`，服务端自己核对）解除暂停。只在 `state\PAUSED.json` 的 sha 等于钉住的本次 W1 暂停、且 reason 等于 plan 的 `reasons.w1Pause` 时才动，别的暂停绝不碰。结局的 `w1Pause` 写明 `restored` 或原因（`PAUSE_NOT_THIS_LAUNCHS_LEFT_AS_IT_IS`、`INSTALLED_RESUME_DOOR_NOT_AS_REVIEWED`、`RESUME_REQUEST_REFUSED`、`RESUME_REQUESTED_NOT_CONFIRMED_IN_TIME`）。A 启动之后的停止不解除暂停，走续行。两点限制：
 - 只有 registrar 在**改口令之前**的拒绝才算"节点未改动"（`Test-FleetRefusedBeforeAnyChange` 白名单：参数、提权、节点档案、账户、WSL 客户端、`ROOT_RUN_SCRIPT_*`、`ROOT_RUN_DIRECTORY_*`、`ROOT_RUN_PATH_REPARSE_REFUSED`、`TASK_FOLDER_MISSING`、`COMPANION_SWITCH_IN_PROGRESS`、`COMPANION_TASK_*`、`ROOT_RUN_TASK_DEFINITION_DIFFERS`）。任务被停放（`*_PARKED`）、退出码读不到、口令没设上、回读不符等一律不解除，结局写 `w1Pause.reason = NOT_LIFTED:<原因>`；写入探针同样按码区分（探针进程确实跑了、只是写入或 ACL 不过的，属于可解除）。
 - 启动器在清扫旧运行前检查当前连接记录，包校验和暂存完成后再查一次。通用重装计划有连接观测时复验原机连接，在 Linux B 前停稳 Broker 并钉入受保护证明。发现记录而缺少沿用计划时以 `CI_CONNECTION_REINSTALL_BASELINE_REQUIRED` 停止。普通重装首次启动可通过已安装的恢复入口解除本次 W1 暂停。重跑时若已有本轮输出或进度，或使用任一种续作，入口拒绝都保留暂停。包校验、暂存本身失败时，下一次 prepare 可识别并沿用原暂停。
 
@@ -155,7 +155,7 @@ python -I launcher\generate.py --fleet-continue <上次的 launcher.ps1> --out <
 - 卸载半途但不是 `resume.py` 的情形：断电且现场不是上表两种之一（`PRIOR_LAUNCH_CUT_OFF_INSIDE_THE_UNINSTALL_STATE_UNKNOWN`）；在 `-Apply` 之前或之后被检查停下（`PRIOR_LAUNCH_STOPPED_INSIDE_THE_UNINSTALL_NOT_A_FAILED_APPLY`，码在 detail）；终结证据不合 `resume-evidence.py` 的规则（`PRIOR_UNINSTALL_NOT_RESUMES_CASE`，原规则码在 detail）；续行运行时现场不合 §4.1（`RESUME_*`）。
 - 安装之后：全部已过（`PRIOR_LAUNCH_COMPLETED_NOTHING_TO_CONTINUE`）；上次走的是 `-CompanionMaintenance` 路径（`PRIOR_LAUNCH_RAN_COMPANION_MAINTENANCE_NOT_CONTINUED`）；进度与报告互相矛盾（`PRIOR_POST_INSTALL_RECORDS_INCONSISTENT`）；运行时现装不是上次那次安装（`CONTINUE_INSTALL_NOT_THE_PRIOR_LAUNCHS`）、暂停已不在（`CONTINUE_PRIOR_PAUSE_NO_LONGER_IN_FORCE`）、resident 被别人停了（`CONTINUE_RESIDENT_STOPPED_NOT_BY_THE_PRIOR_LAUNCH`）。断电后不知道 companion 是否已启动时从 companion 起（可重复）。
 
-其它拒绝：上次 launcher 不是本模板原样或不是通用包 launcher；进度记录与 `terminal.json` 不一致（`PRIOR_PROGRESS_NOT_THE_TERMINALS`）；卸载报告不是钉住的那次安装的；保留目录不在或不是最新的 `resident-uninstalled-*`（更早的保留目录是正常的）；上次保存的 B 输出不是其报告记的字节或不再过规则。
+其它拒绝：上次 launcher 不是本模板原样或不是通用重装 launcher；进度记录与 `terminal.json` 不一致（`PRIOR_PROGRESS_NOT_THE_TERMINALS`）；卸载报告不是钉住的那次安装的；保留目录不在或不是最新的 `resident-uninstalled-*`（更早的保留目录是正常的）；上次保存的 B 输出不是其报告记的字节或不再过规则。
 
 **续行可以再续行**：`--fleet-continue` 的输入也可以是上一次生成的续行启动器，与原启动器同等工作。生成器把它读回成“原启动器的钉值 + 续行钉值”，并要求用同一段代码对其重新生成得到逐字节相同的内容，否则 `PRIOR_LAUNCHER_REFUSED`（`NOT_A_CONTINUATION_OF_THIS_TEMPLATE`）；进度记录、钉值、证据都跟着上一次续行的 launch 目录走。为此每个续行步骤都把后续续行要读的证据写进自己的 launch 目录（`linux-report.json`、`uninstall-report.json`、安装后沿用的各步报告与 `install-receipt.json`），沿用的安装后步骤也记进度；续行步骤自身的进度记录（`continued-*`）代表它跳过的那些原步骤。上一次续行在它自己的步骤完成之前就停了（A 超时续行：在它的 B 之前）则它什么也没改，直接续它所续的那次（输出 `skippedContinuationLaunchDir`）。`install-plan.json` 若在旁边，核对的是链首原启动器的哈希（`$ContinueRootLauncherSha256`）。上一次续行若已做了不可撤的改名（进度里有 `uninstall-finish-only` 或 `uninstall`，或它是卸载半途续行且根目录已不在），则不跳过它，而按 `after-uninstall` 续它本身：保留目录取它的 `uninstall-report.json`；没有就取 `finish-uninstall-report.json`；都没有（改名后、记录前断电）就取晚于它最后一条记录的最新保留目录，回执按它钉的 `$ResumeUninstallPlanSha256` 在提权侧核对。
 
@@ -219,17 +219,17 @@ python -I rehearse.py <本机生成的配置> --commit <40hex> --package <包目
 节点有 `install\companion-account.json`（`clued.independent-ci.companion-account/1`）或 `install\companion-wsl.json` 任一时，即按 companion 账户节点预演。常驻发行版注册在 companion 账户下，Owner 自己的 WSL 看不到它，所以预演**完全不调用 wsl**（不调用 `wsl_python`，也不调用显式快照的现场复核）。
 
 - 两份记录严格核对，不合即 finding（fail closed，不回退到 Owner 的 WSL）：账户记录恰为 `contract`、`companionSid`、`operatorSid` 三键，无重复键，两个 SID 为本地用户 SID 形状且不相同，`companionSid` 等于节点档案的 `ownerSid`（否则 `COMPANION_ACCOUNT_RECORD_REFUSED`，`reason` 为 `MISSING`/`SHAPE`/`COMPANION_NOT_THE_PROFILE_OWNER`/`UNREADABLE`）；WSL 记录合同为 `clued.independent-ci.companion-wsl/1`、`stage=qualified`、`distro` 等于配置的发行版、`companionSid` 等于账户记录（否则 `COMPANION_WSL_RECORD_REFUSED`，`reason` 为 `MISSING`/`SHAPE`/`NOT_QUALIFIED`/`NOT_THIS_DISTRIBUTION_AND_ACCOUNT`）。配置的 `operatorSid` 不等于记录时为 `COMPANION_ACCOUNT_NOT_THE_CONFIGURED`。
-- linux：facts 仍用默认的 Windows 侧副本，原有检查全部保留。角色文件改取 companion 的公开副本 `upgrade\mailbox\responses\roles-public.json`（`clued.independent-ci.linux-roles-public/1`）：形状、无重复键、规范 base64、每个文件的 sha256 等于其条目（否则 `ROLES_PUBLIC_COPY_INVALID`），`generation` 等于 facts（否则 `ROLES_PUBLIC_COPY_OTHER_GENERATION`），每个文件等于 facts 里的 policy/qualification sha（否则 `ROLES_PUBLIC_COPY_NOT_THE_FACTS`）；缺失或不可读为 `ROLES_PUBLIC_COPY_MISSING`/`UNREADABLE`。配置 `linux.installedRoles` 里有同名文件时必须逐字节相同（否则 `INSTALLED_ROLES_COPY_NOT_THE_COMPANION_COPY`）；`formal-source-manifest-v2.json` 仍取配置目录并照旧比对 facts。报告 `checks.linux.rolesCopySource=companion-roles-public`。
+- linux：facts 仍用默认的 Windows 侧副本，原有检查全部保留。角色文件改取 companion 的公开副本 `upgrade\mailbox\responses\roles-public.json`（`clued.independent-ci.linux-roles-public/1`）：形状、无重复键、规范 base64、每个文件的 sha256 等于其条目（否则 `ROLES_PUBLIC_COPY_INVALID`），`upgradeOrdinal` 等于 facts（否则 `ROLES_PUBLIC_COPY_OTHER_GENERATION`），每个文件等于 facts 里的 policy/qualification sha（否则 `ROLES_PUBLIC_COPY_NOT_THE_FACTS`）；缺失或不可读为 `ROLES_PUBLIC_COPY_MISSING`/`UNREADABLE`。配置 `linux.installedRoles` 里有同名文件时必须逐字节相同（否则 `INSTALLED_ROLES_COPY_NOT_THE_COMPANION_COPY`）；`formal-source-manifest-v2.json` 仍取配置目录并照旧比对 facts。报告 `checks.linux.rolesCopySource=companion-roles-public`。
 - roles：同一个 `linux/tools/derive-roles.py`（字节不改）由本机 Windows Python `-I` 运行，输入是上述公开副本写入的私有临时目录，结束后连同工具的只读输出一起删除。runner 只补工具的 POSIX 专用部分：先拒绝提权令牌（`REHEARSAL_RUNNER_IS_ELEVATED`，对应 WSL 的拒绝 root），再模拟 `geteuid`；Windows 没有 `O_NOFOLLOW`，工具在新建私有目录里的 `O_CREAT|O_EXCL` 改带 `O_BINARY`；工具固定的 `/usr/bin/git` 换成 PATH 上的 Windows git（工具自己的干净环境和参数不变；找不到 git 为 `WINDOWS_GIT_NOT_FOUND`）。成功/拒绝语义和报告字段与原来相同，`checks.roles.runAsUser=windows-non-elevated-operator`。公开副本未通过时不派生，记 `ROLE_DERIVATION_NOT_REHEARSED`。
 - linuxHost：不运行，报告 `{"deferredTo": "launch-phase-A", "reason": "COMPANION_ACCOUNT_DISTRIBUTION"}`，不算 finding：启动时第 A 步以 companion 账户、root 身份在任何改动之前先跑 check-host 和角色派生。
 - 显式快照 `--linux-version-facts` 无法不经 wsl 现场复核，记 `LINUX_FACTS_LIVE_OBSERVATION_UNAVAILABLE`（`reason=COMPANION_ACCOUNT_DISTRIBUTION`）；此类节点用 companion 写的默认 facts。
 - 其余检查不变；文件占用见上文（companion 进程仍为 external）。没有这两份记录的节点行为与之前完全相同。
 
-通用节点包的 prepare 同时传 `--fleet` 和 `--file-locks-in-launcher`，单独传任一开关都是参数错误。通用包中配置的 `linux.installedManifest` 文件可以不存在，这项记为 `checks.linux.installedManifestCopy = {deferredTo: linux-phase-a, expectedSha256}`，不算 finding，由 Linux A 以 root 核对现场 manifest（外部钉值在这里只核"source-v2 条目等于新提交的文件、toolchain node 等于配置值"，形状与其余条目由 A 核）。
+通用重装的 prepare 同时传 `--fleet` 和 `--file-locks-in-launcher`，单独传任一开关都是参数错误。通用重装中配置的 `linux.installedManifest` 文件可以不存在，这项记为 `checks.linux.installedManifestCopy = {deferredTo: linux-phase-a, expectedSha256}`，不算 finding，由 Linux A 以 root 核对现场 manifest（外部钉值在这里只核"source-v2 条目等于新提交的文件、toolchain node 等于配置值"，形状与其余条目由 A 核）。
 
 `--file-locks-in-launcher`：companion 账户节点上，非提权观察到 external 占用或 Restart Manager 调用失败时，记录 `checks.fileLocksFinding = {deferredTo: launch-elevated-file-locks, ...}`，保留观察到的进程或失败原因。启动器在 UAC 内以提权身份重查（`Step-FileLocks`，有 external 或无法取得有效观察即停，早于任何改动）。输出无效或其他探测失败仍是 finding。模板没有该步骤时为 `LAUNCHER_HAS_NO_ELEVATED_FILE_LOCK_STEP`。没有 companion 记录的节点不受此开关影响。
 
-手工 `linux/prep.py` 和非通用包的 `generate.py --final` 遇到含 `checks.fileLocksFinding.deferredTo` 的报告时，返回 `REHEARSAL_FILE_LOCKS_DEFERRED_TO_FLEET_LAUNCHER`。
+手工 `linux/prep.py` 和非通用重装的 `generate.py --final` 遇到含 `checks.fileLocksFinding.deferredTo` 的报告时，返回 `REHEARSAL_FILE_LOCKS_DEFERRED_TO_FLEET_LAUNCHER`。
 
 r7 那次三回被拒，都能被预演提前抓到，`test/test_rehearse.py` 里有对应的回归测试：
 
@@ -250,8 +250,8 @@ r7 那次三回被拒，都能被预演提前抓到，`test/test_rehearse.py` �
 - `prep.py`：生成三个脚本 `reinstall-linux-{A-stage,B-switch,B-resume}.<suffix>.sh`。
   - 当前 BASE 为 `/root/clued-ci-reinstall-<c8>-<suffix>`；重试换后缀和新入口，旧失败目录/日志原位保留，不为重跑移动或删除它们。
   - 升级工具会保留隐藏的 `.tool.lock`，卸载计划的 `ls -1` 不显示它。历史检查只允许这一已知隐藏文件，并以只读打开、非阻塞独占锁确认空闲；占用、链接或未知隐藏文件仍拒绝。锁文件也纳入完整历史快照并随旧目录保留，不删除或重建。
-  - 已做过升级的节点可以保留 `generations/gN`、archive 和 upgrade-state：A 仍要求 staging 为空、facts 当前代一致/pinsOk/staged=null，并核对当前代记录及 Windows 公开升级状态（op=null、5分钟内）。新增只读历史检查器记录各保留目录的完整 lstat 元数据（含 inode/mode/size/mtime，不扫描历史 payload 内容）；B 在任何 Source 切换前核原现场未变，卸载后核证据目录中的完整树。当前已接受的卸载器以 `mv -n` 整体保留这些目录，不修改它、不改变运行 Source；跨文件系统复制或不完整保留会拒绝后续安装。
-  - "已装状态"不再写死，取自节点自己的 version facts 和第 1 代记录（两份文件的副本）。
+  - 已做过升级的节点可以保留 `upgrade-ordinals/oN`、archive 和 upgrade-state：A 仍要求 staging 为空、facts 当前升级序号一致/pinsOk/staged=null，并核对当前升级序号记录及 Windows 公开升级状态（op=null、5分钟内）。新增只读历史检查器记录各保留目录的完整 lstat 元数据（含 inode/mode/size/mtime，不扫描历史 payload 内容）；B 在任何 Source 切换前核原现场未变，卸载后核证据目录中的完整树。当前已接受的卸载器以 `mv -n` 整体保留这些目录，不修改它、不改变运行 Source；跨文件系统复制或不完整保留会拒绝后续安装。
+  - "已装状态"不再写死，取自节点自己的 version facts 和升级序号 1 记录（两份文件的副本）。
   - 非 `draft*` 后缀（即 final）必须附上 24 小时内的 PASS 预演报告。`draft*` 脚本只供审阅，脚本自己一开头就拒绝运行（`DRAFT_SCRIPTS_ARE_FOR_REVIEW_ONLY`）。
   - `<in>` 里的 `check-host`、`verify-signed`、`derive-roles` 副本必须与 `linux/tools/` 中提交的版本相同。
   - toolchain node、结果公钥取自配置的 `linux.host`（节点自己的事实，没有任何节点的常量）。
@@ -260,17 +260,17 @@ r7 那次三回被拒，都能被预演提前抓到，`test/test_rehearse.py` �
     - B1 用 `linux/tools/sign-qualification.mjs` 签名（sha 由 `prep.py` 钉住，和其他字节一起暂存、`sha256sum -c`、进 `phaseA.sha256`），签名的来历是节点已装、已签的 roles-v3 资格。
     - `verify-source-v2.sh` 检查 `no-v1`（三处已被第 A 步移走）。
     - 其余检查全部照旧：已装 Source v2 的 HEAD 和 manifest、已装常驻和升级通道、旧 version facts、check-host 的钉值、verify-signed、三份计划。
-- `prep.py --in-dir <Windows 路径> --out-dir <Windows 路径>`（通用节点包；两项必须同时给，取代 `<in>` 名）：
+- `prep.py --in-dir <Windows 路径> --out-dir <Windows 路径>`（通用重装；两项必须同时给，取代 `<in>` 名）：
   - 脚本只读入目录（`W=`）、只把 review 副本、version facts、evidence 和 out-B 写进出目录（`O=`，不存在即拒绝 `OUT_DIRECTORY_MISSING`）；不再用 `$W/..`。两个路径只许字母、数字、`.`、`_`、`-` 和 `\`，出目录不能在入目录里。
   - 脚本名为 `workDir\linux\A.sh`、`B.sh`、`B-resume.sh`，不带参数、不要求 `R4_CLEAN_ENV`（registrar 的固定环境没有它；脏环境变量检查保留）。B 和 resume 不再比对"审过的第 A 步清单哈希"（一次 UAC 内 A、B 之间没有人工环节），仍逐字节核 `phaseA.sha256`。其余文本与 Owner 手动运行的脚本相同（测试逐行比对）。
   - Linux 工具取自本文件所在的树（解包后的包），不做 `git archive` 校验，不需要仓库。
-  - 通用节点包的 A 另有两项（Owner 手动运行的脚本没有）：一开头，若另有 `/root/clued-ci-reinstall-*/stg` 还没有 `phaseA.sha256`、且有别的进程在跑 `linux-run-<hex>/script.sh`，拒绝 `ANOTHER_PHASE_A_RUNNING`；暂存之后，以 root 读现场已装的 Linux manifest，核对合同与路径列表（含顺序）等于新包的，不等即停 `INSTALLED_LINUX_MANIFEST_NOT_THE_PACKAGES_SHAPE`（`rehearse.py --fleet` 看不到已装 manifest，这项由 A 核）。代价：新包若增删或调换了 Linux 常驻 manifest 里的文件条目，这条路径装不了它，A 会在暂存后、任何切换之前拒绝（节点保持暂停，Windows 侧未动）；那样的包需要先改这条规则并重新审核。
+  - 通用重装的 A 另有两项（Owner 手动运行的脚本没有）：一开头，若另有 `/root/clued-ci-reinstall-*/stg` 还没有 `phaseA.sha256`、且有别的进程在跑 `linux-run-<hex>/script.sh`，拒绝 `ANOTHER_PHASE_A_RUNNING`；暂存之后，以 root 读现场已装的 Linux manifest，核对合同与路径列表（含顺序）等于新包的，不等即停 `INSTALLED_LINUX_MANIFEST_NOT_THE_PACKAGES_SHAPE`（`rehearse.py --fleet` 看不到已装 manifest，这项由 A 核）。代价：新包若增删或调换了 Linux 常驻 manifest 里的文件条目，这条路径装不了它，A 会在暂存后、任何切换之前拒绝（节点保持暂停，Windows 侧未动）；那样的包需要先改这条规则并重新审核。
 - `tools/derive-roles.py`：与冻结工具 `clued-ci-upgrade-linux` 的 `derive_role` 一样，把 5 个 Source 钉值（entry、qualification、worker、proof、job）重钉为新提交的值，其余一律不许变。
 - 其余工具与 r7 审过的相同：`verify-source-v2.template.sh`（不再有 v1 分支）、`check-host.py`（两项钉值改为参数）、`verify-signed.mjs`。
 
 ## 7. 一次整套重装的顺序
 
-多节点用同一个通用包重装（每台一次 UAC）的操作说明见 `../rollout/fleet/README.md`。
+多节点用同一个版本重装（每台一次 UAC）的操作说明见 `../rollout/fleet/README.md`。
 
 1. `build.ps1 -Final`：得到 final 包 W0（final 启动器此时还出不来）。
 2. `rehearse.py`：结果必须是 REHEARSAL_PASS。
@@ -361,7 +361,7 @@ python -I linux/first-install.py <config> <commit> <package> <suffix> <in-dir> <
 - **B**：读本节点私钥签名，不打印。
   1. `sign-first-qualification.mjs`：每份 policy 和 payload 都必须与模板节点同角色的文件相同，只允许本节点值、本 record 值和派生重钉的 Source 钉值不同；keyId 和 runtimeId 必须等于 config 的值；与模板相同的钥被拒绝。
   2. 依次运行 `verify-signed-r4`，建立运行目录 `workspaces/` 和 `runs/`（root，0755），`clued-ci-install-source-v2` package/plan/apply，`verify-source-v2`（同时确认没有 Source v1）。
-  3. 装 resident，准备角色镜像（见第 5 步），装升级工具，采用第 1 代，写 version facts，最后运行 `verify-resident-linux`。
+  3. 装 resident，准备角色镜像（见第 5 步），装升级工具，采用升级序号 1，写 version facts，最后运行 `verify-resident-linux`。
 - **目录权限**：`/etc`、`/opt`、`/var/lib` 下的 `clued-independent-ci` 父目录按设计为 root:root 0700，与模板节点相同，脚本不改。
 - **续跑**：每一步做过的只核对，失败的一步可以重跑，重跑 B 即可续跑。
 - **重启**：如果需要重启，**只能**在 Windows 上运行 `wsl -t <D>`，然后再跑一次 B。绝不能用 `wsl --shutdown`，也不要动其他发行版。
@@ -388,7 +388,7 @@ python -I -m unittest discover -s test -p "test_*.py"      # 在 reinstall/ 下�
 - 卸载计划字段与升级代理；
 - verify 的两种情况；
 - 已装副本过期；
-- facts 与第 1 代记录不一致；
+- facts 与升级序号 1 记录不一致；
 - 包属于别的节点；
 - 配置的秘密拒绝、占位值、节点档案与配置对应；
 - 启动器模板的心跳令牌参数和计划比对（`test_launcher_heartbeat.py`，在 Windows PowerShell 5.1 里跑模板自己的函数，子进程是假的）；

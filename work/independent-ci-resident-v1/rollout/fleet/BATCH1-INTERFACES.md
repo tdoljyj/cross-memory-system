@@ -1,12 +1,12 @@
-# 通用节点包第一批：三块之间的接口（定稿）
+# 第一批通用版本：三块之间的接口（定稿）
 
-目标：只构建一个通用包；两台节点（先 DESK，后 TURING）各用它重装，每台 1 次 UAC；Linux root 步骤在 companion 账户的发行版里执行。第二批（自动升级驱动、服务端已接受 Source、6 项补充）不在本批。
+目标：只构建一个版本；两台节点（先 DESK，后 TURING）各用它重装，每台 1 次 UAC；Linux root 步骤在 companion 账户的发行版里执行。第二批（自动升级驱动、服务端已接受 Source、6 项补充）不在本批。
 
 分支 `claude/fleet-node-package-b1`（main 94d7e034 + 合入 `claude/linux-identity-no-stdev` ee68029c）。根目录简称 `R = work/independent-ci-resident-v1`。
 
-## 1. 通用包（块 1 产出，块 3 归档）
+## 1. 版本（块 1 产出，块 3 归档）
 
-- 正式构建由 `node R/rollout/fleet/publish.mjs prepare --commit <main SHA> --dir <构建目录> --out <请求目录>` 自动分配代号并执行。独立演练可用 `universal.mjs build --version drill-<演练标识>`。
+- 正式构建由 `node R/rollout/fleet/publish.mjs prepare --commit <main SHA> --dir <构建目录> --out <请求目录>` 自动分配版本并执行。独立演练可用 `universal.mjs build --version drill-<演练标识>`。
 - 产出（即 Release 资产，内容不可变）：
   - `fleet-node-<version>.tar`：确定性 ustar，含 `tree/<提交子集>`、`bundle/accepted.bundle`、`universal-manifest.json`；
   - `fleet-node-<version>.release.json`（合同 `clued.independent-ci.fleet-node-release/1`）：版本、commit、tar 的 sha256、各通用哈希、文件清单；
@@ -61,7 +61,7 @@ node <解包目录>\tree\work\independent-ci-resident-v1\rollout\fleet\install.m
   "linux": { "distribution", "inDir", "wslInDir",
              "scripts": { "A": {"path","sha256"}, "B": {"path","sha256"}, "BResume": {"path","sha256"} },
              "timeoutSeconds": { "A": <int>, "B": <int> } },
-  "expectedLinux": { "generation": 1, "ciSourceManifestSha256", "manifestSha256", "packageManifestSha256" },
+  "expectedLinux": { "upgradeOrdinal": 1, "ciSourceManifestSha256", "manifestSha256", "packageManifestSha256" },
   "launcher": { "path", "sha256" } }
 ```
 
@@ -78,7 +78,7 @@ node <解包目录>\tree\work\independent-ci-resident-v1\rollout\fleet\install.m
 - 目录：`<FixedRoot>\install\linux-run-<32hex>\`，由提权的 launcher 建；`script.sh` 先复制进这个仅管理员可写的目录再核哈希；只有 `out\` 给 companion 账户 Modify。
 - registrar 必须从**新包**里钉住的 `CompanionTaskRegistrar.cs` 编译（staged 包的变体，`New-CompanionBuild` 加一个从包字节编译的入口）。
 - `reinstall/launcher/generate.py --fleet-plan <install-plan.json> --out <launcher.ps1>`：只钉 A/B 脚本的路径与哈希、包、install-plan 本身的哈希；不再钉 B 的输出。
-- `reinstall/launcher/template.ps1`，一次 UAC 内的顺序：W1 暂停（已非提权完成）→ 暂存 → A → B（失败时 B-resume 一次）→ 按规则核 B 的输出（`generate.py` 现有 290–335 行的规则：evidence 恰一行 `sha256:` 等于包的 `ciSourceManifestSha256` 且 `exit: 0`、`package:` 是本包；facts 第 1 代、`staged` 为 null、Source 与 Linux manifest 等于包、`pinsOk` 为 true，即 install-plan 的 `expectedLinux`）→ 卸载 → 安装 → verify → rearm。
+- `reinstall/launcher/template.ps1`，一次 UAC 内的顺序：W1 暂停（已非提权完成）→ 暂存 → A → B（失败时 B-resume 一次）→ 按规则核 B 的输出（`generate.py` 现有 290–335 行的规则：evidence 恰一行 `sha256:` 等于包的 `ciSourceManifestSha256` 且 `exit: 0`、`package:` 是本包；facts 升级序号 1、`staged` 为 null、Source 与 Linux manifest 等于包、`pinsOk` 为 true，即 install-plan 的 `expectedLinux`）→ 卸载 → 安装 → verify → rearm。
 - 非 companion 节点（`companionAccount=false`）：同一脚本，由提权 Owner 直接 `wsl.exe -d <发行版> -u root ...` 运行，其余相同。
 - `reinstall/linux/prep.py`：加 `--in-dir <Windows 路径> --out-dir <Windows 路径>`，脚本读写这两个目录（账户可读可写），不再用 `/mnt/d/w/...` 的 Owner 工作目录。
 - rehearse：并入半成品 `claude/rehearse-companion-node`（fae633b2）的 `reinstall/rehearse.py` 与测试，补完审核意见。
@@ -95,7 +95,7 @@ node <解包目录>\tree\work\independent-ci-resident-v1\rollout\fleet\install.m
 - 节点取包：`gh release download fleet-node-<version> --repo tdoljyj/cross-memory-system --pattern "fleet-node-<version>.*" --dir <新目录>`，然后由 `install.mjs prepare` 核哈希。
 - 索引文件：`G:\我的云端硬盘\Clued_资料中心\10_E_工程与平台\CI基础设施\通用节点包_归档索引.md`。表头：版本 | Release | tar sha256 | commit | 接受时间 | Decision | 首装演练。
 - 已并入 Linux 工具修复 ee68029c（合并提交 af02e893）；组件版本在最后统一用 `scripts/ci/component-version-integration.py --base 94d7e0346 --write` 重算。
-- 文档：`R/rollout/fleet/README.md`（通用包重装操作说明），`R/reinstall/README.md` §7 指向它。另写一份 CluedDev-Linux 上验证真实 `statvfs` / `FS_IOC_GETVERSION` 与逐条目挂载检查的命令，只写不跑，交协调者。
+- 文档：`R/rollout/fleet/README.md`（通用重装操作说明），`R/reinstall/README.md` §7 指向它。另写一份 CluedDev-Linux 上验证真实 `statvfs` / `FS_IOC_GETVERSION` 与逐条目挂载检查的命令，只写不跑，交协调者。
 
 ## 6. fleetRefs 字段清单（块 1 填写）
 
@@ -144,5 +144,5 @@ record 各文件：`source-manifest.json` 全体逐字节相同；`installation.
 2. **不依赖已装包目录。** prepare 不再要求任何开发工作区路径。已装 Linux manifest 的字节在 Windows 侧不存在（只有 `version-facts.json` 里的哈希），所以：
    - 外部钉值的路径与顺序从包内 unit 文件推出（块 1 最初的做法）；
    - rehearse 在 fleet 模式下把“已装 Linux manifest 与副本一致”这项延后到 Linux A（与 companion 节点 linuxHost 延后同理），记 `deferredTo: linux-phase-a`，不算 finding；
-   - plan 增加 `expectedInstalledLinux: { generation, manifestSha256, ciSourceManifestSha256 }`（取自 `version-facts.json`：Linux 侧按它自己的记录描述，不要求等于 `current.json` 的 `linux` 块，DESIGN §73；停在 B 之后的节点两者本来就不同），A 在 root 下核对现场 manifest 的 sha 等于它，不等即停。
+   - plan 增加 `expectedInstalledLinux: { upgradeOrdinal, manifestSha256, ciSourceManifestSha256 }`（取自 `version-facts.json`：Linux 侧按它自己的记录描述，不要求等于 `current.json` 的 `linux` 块，DESIGN §73；停在 B 之后的节点两者本来就不同），A 在 root 下核对现场 manifest 的 sha 等于它，不等即停。
 3. **没有旧装的节点**：`install\install-receipt.json` 不存在 → prepare 拒绝 `NODE_HAS_NO_INSTALL_FIRST_INSTALL_PATH`（首次安装走 README §8c，不在本批）。

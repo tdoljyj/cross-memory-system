@@ -58,7 +58,7 @@ test('the acceptance has two commands in the README, prepare before the Owner an
   assert.ok(!/^node [^\n]*first-install-kit/m.test(readme), 'no command line of the README runs a kit step by hand');
   assert.ok(!/^node [^\n]*install\.mjs source-hash/m.test(readme), 'the Source is prepare\'s, nobody fills it in by hand');
   // The regular flow is candidate -> one Owner acceptance -> seal.
-  assert.match(readme, /publish prepare（分配代号、构建一次[^\n]*-> publish seal（开接受请求，等 Owner 批准/);
+  assert.match(readme, /publish prepare（分配版本、构建一次[^\n]*-> publish seal（开接受请求，等 Owner 批准/);
   assert.ok(!/^node [^\n]*publish\.mjs release /m.test(readme), 'the release command is gone from the README');
   assert.match(readme, /候选 commit 必须已在远端/);
 });
