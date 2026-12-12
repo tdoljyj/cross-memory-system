@@ -572,15 +572,19 @@ test('封存前同源兜底，封存后正常交班只给当前包，旧包能�
     await admin.query(`insert into clued_private.ci_failover_settings_v1 values
       ($1,true,now()-interval '1 hour',1,now(),$2)`, [owner, current.receiptId]);
     await admin.query("update clued_private.ci_node_liveness_v1 set reported_probe='not-held' where node_id=$1", [standby]);
-    const queue = { contract: 'clued.merge-queue-node-view/1', current: null, executor: { state: 'IDLE' }, pending: [] };
-    for (const who of ['fixture-primary', 'fixture-standby']) {
-      const reply = await dbValue(db.anon, 'select public.clued_work_verify_v1($1,$2) v',
-        [sha(who), { action: 'ci_queue_report', scope: 'global', view: queue }]);
-      assert.equal(reply.status, 'ok', JSON.stringify(reply));
-    }
-    await admin.query("update clued_private.ci_node_queue_view_v1 set view=jsonb_set(view,'{current}','{}') where node_id=$1", [primary]);
+    // Task 53326f79 PR-C: the node queue view (ci_queue_report) is gone; a node is idle only when its delivery evidence says
+    // runtime.idle (clued_private.fleet_idle_v1). The old-batch-in-flight case is the same node reporting idle=false.
+    const runtimeIdle = (node, idle) => admin.query(`insert into clued_private.fleet_node_delivery_evidence_v1
+        (node_id,user_id,registration_version,binding_generation,heartbeat_sequence,observed_at,evidence_sha256,evidence,runtime)
+      select n.node_id,n.user_id,n.version,n.binding_generation,l.heartbeat_sequence,l.last_heartbeat_at,$2,'{}'::jsonb,$3::jsonb
+      from clued_private.ci_nodes_v1 n join clued_private.ci_node_liveness_v1 l using(node_id,user_id) where n.node_id=$1
+      on conflict (node_id) do update set runtime=excluded.runtime,heartbeat_sequence=excluded.heartbeat_sequence,
+        observed_at=excluded.observed_at,registration_version=excluded.registration_version,
+        binding_generation=excluded.binding_generation`, [node, sha(`runtime ${node}`), JSON.stringify({ idle })]);
+    for (const node of [primary, standby]) await runtimeIdle(node, true);
+    await runtimeIdle(primary, false);
     assert.equal((await tick()).outcome, 'holder_alive', '在途旧批先收口');
-    await admin.query("update clued_private.ci_node_queue_view_v1 set view=$1 where node_id=$2", [queue, primary]);
+    await runtimeIdle(primary, true);
     await housekeep();
     const alerts = kind => dbValue(admin, `select count(*)::int v from public.clued_audit_receipts
       where user_id=$1 and metadata->>'receipt_kind'=$2`, [owner,kind]);
