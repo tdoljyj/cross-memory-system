@@ -844,3 +844,30 @@ test('6794b63f: the record names its run and attempt', async () => {
   assert.equal(record.run_id, '77');
   assert.equal(record.run_attempt, '2');
 });
+
+// f6100558: the callers of the recovery script's Worker-touching modes (the release workflow's recover, record and
+// rollback steps, and the recovery workflow's recover step) are one form: node is the binary a capture step of the
+// same job resolved before the install, NODE_OPTIONS and BASH_ENV are cleared, and the token never reaches a node
+// resolved through PATH.
+test('f6100558: every workflow step running a Worker-touching mode of release-worker-versions takes node from its job\'s capture step', () => {
+  const recoverWorkflow = parseYaml(readFileSync(new URL('../../../.github/workflows/clued-cloud-release-recover.yml', import.meta.url), 'utf8'));
+  const callers = [];
+  for (const [file, workflow] of [['release', releaseWorkflow], ['recover', recoverWorkflow]]) {
+    for (const [id, job] of Object.entries(workflow.jobs)) {
+      for (const step of job.steps ?? []) {
+        if (/release-worker-versions\.mjs (recover|record|rollback)\b/.test(step.run ?? '')) callers.push({ file, id, job, step });
+      }
+    }
+  }
+  assert.deepEqual(callers.map(({ file, id }) => `${file}/${id}`), ['release/release', 'release/release', 'release/rollback', 'recover/recover']);
+  for (const { file, id, job, step } of callers) {
+    const where = `${file}/${id}: ${step.name}`;
+    assert.match(step.run, /^'?"\$CLUED_NODE_BIN" scripts\/release-worker-versions\.mjs /, `${where} must start node as "$CLUED_NODE_BIN"`);
+    assert.equal(step.env?.NODE_OPTIONS, '', where);
+    assert.equal(step.env?.BASH_ENV, '', where);
+    const capture = job.steps.find((s) => s.id && /command -v node/.test(s.run ?? ''));
+    assert.ok(capture, `${where}: the job has a capture step`);
+    assert.equal(step.env?.CLUED_NODE_BIN, `\${{ steps.${capture.id}.outputs.path }}`, where);
+    assert.ok(job.steps.indexOf(capture) < job.steps.indexOf(step), where);
+  }
+});

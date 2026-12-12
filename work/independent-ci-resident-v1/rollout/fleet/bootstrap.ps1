@@ -3252,7 +3252,8 @@ function Invoke-Stage {
             if ($entryEvidence -and -not (Get-Key $entryEvidence 'problem')) {
               if ($entryEvidence.operatorSid -cne $context.operatorSid) { throw 'FLEET_REINSTALL_ENTRY_CHECK_FAILED' }
               . (Get-FleetEntryFunctions $entryScript)
-              Assert-FleetReinstallEntry $entryEvidence.operatorSid $entryEvidence.entrySha256
+              # An unfinished earlier pass of this reinstall stopped the writers, and that disabled this task: old state, not drift.
+              Assert-FleetReinstallEntry $entryEvidence.operatorSid $entryEvidence.entrySha256 -AllowDisabledTask
             }
             Enter-FleetStaleReinstallFence $residentRoot $approval $context $recoveryFence
           }
