@@ -153,8 +153,11 @@ export async function runTrain(ports) {
 const MAINTENANCE_STEPS_MAX = 5;
 // 组批一拍最多按名次过门的成员数（任务 30cd4cbe；与 held 前 N 项同取 20，长队列不放大本拍读量）。
 const BOARDING_SCAN_LIMIT = 20;
-// 框架修订 34，组批前让拍，M=6 分钟：队里有成员的轻检查在跑且开跑不足此刻，本拍不组批（PLAN-fad5fe9b-batching-20261212 §3 方案 b）。
-const BOARDING_HOLD_MS = 6 * 60_000;
+// 让拍规则（PLAN-fad5fe9b-train-batching-20261213 §3，修订 18 第 4 条）：已跑下限——在跑的非红上车门已跑不足此刻不计入让拍
+// （刚开跑的门离结束还远，等它是白等）；等待上限——holding 里有已跑 ≥下限的门时，已就绪成员里最早的就绪时刻距今不足此刻，
+// 本拍不组批（让最早就绪者等在跑的门跑完；满上限就不再等，防卡死）。
+const BOARDING_RUNNING_MIN_MS = 3 * 60_000;
+const BOARDING_HOLD_MS = 5 * 60_000;
 
 async function runSharedLandingMaintenance({ job, github, landing, trainLanding, trainV2: native, clock = Date.now, assertLive = () => {} }, fx, startedAt) {
   const facts = (onDuty, decision, actions = NO_ACTIONS) => ({ facts: trainFacts({ mode: job.mode, at: isoOf(startedAt),
@@ -428,7 +431,9 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
     const ready = [];
     // 任务 889bc340：被上车门跳过的成员（red：其中门已终结红的）与停在“未就绪”的成员，ready 为空时据此报等待原因。
     const skipped = [], skippedRed = [];
-    // 框架修订 34：门还在跑（非红）且开跑不足 BOARDING_HOLD_MS 的持有者——收齐他们之前本拍不组批（见循环后的让拍判定）。
+    // 组批循环里已收成员的（最早就绪者）就绪时刻的最小值（epoch 毫秒）；读不出即 null（不让拍，防卡死）。
+    let earliestReady = null;
+    // 让拍规则（PLAN-fad5fe9b-train-batching-20261213 §3）：已跑 ≥3 分钟的（非红）在跑门持有者——见循环后的让拍判定。
     const holding = [];
     let notReady = null;
     // 叠批块 2（PLAN-train-overlap-batch-20261203 §3，丙）：本批已收成员改的受保护文件。
@@ -446,9 +451,10 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
       // E2 (PLAN-pr-to-merge-latency-20261202 §2): a member still waiting at the gate, or judged red on it, stays in the queue and
       // is skipped this tick: not in this batch, never returned, the batch keeps forming behind it.
       if (observation.boarding) {
-        // 框架修订 34：在跑的持有者（非红、开跑时刻可解析、开跑不足 M）记下来，循环后据此让拍。
+        // PLAN-fad5fe9b-train-batching-20261213 §3：在跑的持有者（非红）按已跑下限筛——开跑不足 3 分钟的刚开跑，不计入让拍。
         if (observation.red !== true && Number.isFinite(Date.parse(observation.running?.startedAt))
-          && clock() - Date.parse(observation.running.startedAt) < BOARDING_HOLD_MS) holding.push(member.pr);
+          && clock() - Date.parse(observation.running.startedAt) >= BOARDING_RUNNING_MIN_MS)
+          holding.push(member.pr);
         skipped.push(member.pr); if (observation.red === true) skippedRed.push(member.pr); continue; }
       if (observation.reason) {
         if (typeof train.returnMember === 'function') { fx.n++; await train.returnMember({ member, baseSha: mainSha, reason: observation.reason }); }
@@ -458,6 +464,9 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
         return await waiting('QUEUE_RETURNED', { prs: [member.pr], reason: observation.reason });
       }
       if (!observation.ready) { notReady = member.pr; break; }
+      // PLAN-fad5fe9b-train-batching-20261213 §3：过门成员的（最早就绪者）就绪时刻透传给让拍判定——读不出即照常，不让拍。
+      if (typeof observation.readyAt === 'string' && !Number.isNaN(Date.parse(observation.readyAt)))
+        earliestReady = earliestReady === null ? Date.parse(observation.readyAt) : Math.min(earliestReady, Date.parse(observation.readyAt));
       // 丙：受保护层成员不再一进批就截断。观察结果带受保护路径数组时（托管路线），与本批已收成员的受保护路径不相交就继续收；
       // 相交的留队、不退回（跳过它，后面的照收）。合成后的逐文件核对（processSharedBatch 的 protectedFilesChanged）照旧兜底。
       // 不带路径数组的（节点路线）照旧：受保护成员进批即截断。
@@ -474,9 +483,11 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
         { prs: skipped, red: skippedRed, notReady });
       return await waiting('QUEUE_NOT_READY', notReady === null ? {} : { prs: [notReady] });
     }
-    // 框架修订 34（PLAN-fad5fe9b-batching-20261212 §3 方案 b）：队里有成员的轻检查在跑且开跑不足 M=6 分钟，本拍让拍不组批，
-    // 让它跑完（检查一结束 clued-boarding 的 workflow_run 事件会触发新拍，下一拍再一起组批）。复用等待码 QUEUE_BOARDING。
-    if (holding.length) return await waiting('QUEUE_BOARDING', { prs: holding });
+    // 让拍规则（PLAN-fad5fe9b-train-batching-20261213 §3，修订 18 第 4 条）：holding 里有已跑 ≥3 分钟的门，且已就绪成员里
+    // 最早的就绪时刻距今不足 5 分钟，本拍不组批（让最早就绪者等在跑的门跑完；clued-boarding 的 workflow_run 事件会触发新拍）。
+    // 就绪时刻读不出（earliestReady 为 null）不让拍，防卡死。复用等待码 QUEUE_BOARDING。
+    if (holding.length && earliestReady !== null && clock() - earliestReady < BOARDING_HOLD_MS)
+      return await waiting('QUEUE_BOARDING', { prs: holding });
     if ((await github.readBranchHead('main')).sha !== mainSha) return await waiting('MAIN_MOVED');
     const batch = await command('batch_reserve', { baseSha: mainSha, members: ready });
     let code = 'ACTIVE_BATCH', view = null;
@@ -629,6 +640,7 @@ export function sharedTrainRuntime({ transport, batchEffects, admission, github,
 // gate (train.boardMember: the hosted entry's) judges each open head first, a draft included, so that its one comment lists every
 // unmet condition at once; a head that has not boarded is not composed. { boarding: true } marks the gate's own refusal.
 async function observeSharedMember({ member, job, github, train, baseSha, boarding = false }) {
+  let readyAt;
   const pull = await github.readPullRequest(member.pr);
   if (pull?.number !== member.pr) return { ready: false };
   if (pull.state === 'closed' || pull.state === 'open' && SHA.test(pull.head?.sha ?? '') && pull.head.sha !== member.headSha)
@@ -639,6 +651,8 @@ async function observeSharedMember({ member, job, github, train, baseSha, boardi
       ...(Array.isArray(gate?.red) && gate.red.length ? { red: true } : {}),
       // 框架修订 34：还在跑的轻检查（带开跑时刻）透传给组批循环的让拍判定。
       ...(typeof gate?.running?.startedAt === 'string' ? { running: gate.running } : {}) };
+    // PLAN-fad5fe9b-train-batching-20261213 §3：过了门的成员把就绪时刻（readyAt）带进最终的 ready，组批循环据此让拍；读不出就不带，不让拍。
+    if (typeof gate?.readyAt === 'string' && !Number.isNaN(Date.parse(gate.readyAt))) readyAt = gate.readyAt;
   }
   // 块 B′ ③：已在批里的成员（非上车）转回草稿或改了目标分支：这批里它落不了地，带原因作废（PR_NOT_OPEN_OR_CHANGED，成员留队；
   // 草稿在上车门被跳过）。修前它只得 ready:false，批永远停在 waiting_checks。读不全的形状仍按未就绪等下一拍。
@@ -648,7 +662,7 @@ async function observeSharedMember({ member, job, github, train, baseSha, boardi
   if (pull.mergeable === false) return { reason: 'FRONT_NEEDS_MAIN_MERGE' };
   const decision = await train.verifyMember?.({ member, pull, baseSha });
   return decision?.ready === true ? { ready: true, protectedLayer: decision.protectedLayer, testMergeSha: pull.merge_commit_sha,
-    ...(Array.isArray(decision.protectedPaths) ? { protectedPaths: decision.protectedPaths } : {}) }
+    ...(Array.isArray(decision.protectedPaths) ? { protectedPaths: decision.protectedPaths } : {}), ...(readyAt ? { readyAt } : {}) }
     : { ready: false, reason: decision?.reason };
 }
 

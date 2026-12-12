@@ -138,21 +138,34 @@ test('R1 队里一个成员、上车门 affected-tests 还在跑：notice 报 QU
   assert.equal(hostedEntry.hostedTickFailure(result), null);
 });
 
-// 框架修订 34（PLAN-fad5fe9b-batching-20261212 §3 方案 b）：组批前队里有成员的轻检查“正在跑且开跑不足 M=6 分钟”，本拍让拍不组批，
-// 让它跑完（下一拍再看）；开跑已 ≥6 分钟、或没有 startedAt、或成员已红，都照旧组批。
-// 修前红：H1（在跑不足 M 分钟仍只载 42 一个 PR 组批）。H2 H3 H4 修前本来就组批，修后照旧。
-const holdRun = (w, pr, verdicts, startedMinutesAgo) => {
+// 新让拍规则（PLAN-fad5fe9b-train-batching-20261213 §3，修订 18 第 4 条）：组批时 holding（在跑的非红上车门）里有已跑 ≥3 分钟的，
+// 且已就绪成员里最早的就绪时刻（该成员上车门各检查 completed_at 的最大值）距今不足 5 分钟，则本拍不组批（QUEUE_BOARDING）；
+// 就绪满 5 分钟（防卡死）、门开跑不足 3 分钟（白等）、或成员已红（红的不等），都照旧组批。
+// H2 按新语义改写（有意的变更）；H5–H9 修前红：现行代码在 H5（已跑 7 分钟、就绪 1 分钟）照常组批、H6（就绪恰 5 分钟）照旧让拍、
+// H7（开跑 1 分钟不足 3 分钟下限）照旧让拍、H9（02:45:36 那一拍）照常组批。
+const holdRun = (w, pr, verdicts, startedMinutesAgo, at = NOW) => {
   const member = MEMBERS.find(m => m.pr === pr);
   w.boarding.get(member.headSha).runs = [boardingRun(verdicts)];
   if (startedMinutesAgo !== null)
     w.boarding.get(member.headSha).runs[0].jobs.find(j => j.name === 'affected-tests').startedAt =
-      new Date(NOW - startedMinutesAgo * 60_000).toISOString();
+      new Date(at - startedMinutesAgo * 60_000).toISOString();
+};
+// 该成员“最早就绪者”的就绪时刻：它的上车门各检查 completed_at 的最大值（hostedBoardMember 的 ready 分支带出）。
+// 就绪时刻经 readChecks 从 boarding.get(headSha).checks 读回（轻检查作业本身不带 completed_at）。
+const holdReady = (w, pr, minutesAgo, at = NOW) => {
+  const member = MEMBERS.find(m => m.pr === pr);
+  const stamp = new Date(at - minutesAgo * 60_000).toISOString();
+  const entry = w.boarding.get(member.headSha);
+  for (const name of ['gitleaks', 'trivy', 'contract-placement'])
+    entry.checks.push({ id: 4_000 + entry.checks.length + 1, name, head_sha: member.headSha,
+      app: { id: 15368 }, status: 'completed', conclusion: 'success', completed_at: stamp });
 };
 
-test('H1 41 轻检查在跑且开跑 2 分钟前、42 已绿：本拍让拍不组批，QUEUE_BOARDING 带 41，TRAIN_QUEUE_WAITING，拍不红', async t => {
+test('H1 41 轻检查在跑且开跑 4 分钟前（≥3 分钟下限）、42 刚就绪（1 分钟前）：本拍让拍不组批，QUEUE_BOARDING 带 41，TRAIN_QUEUE_WAITING，拍不红', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR });
-  holdRun(w, MEMBERS[0].pr, { 'affected-tests': 'pending' }, 2);
+  holdRun(w, MEMBERS[0].pr, { 'affected-tests': 'pending' }, 4);
+  holdReady(w, MEMBERS[1].pr, 1);
   const lines = [];
   const result = await beatOf(w, { log: line => lines.push(String(line)) });
   assert.ok(!w.batch?.batchId, `本拍不应组批：${JSON.stringify(w.effects.batches)}`);
@@ -163,13 +176,14 @@ test('H1 41 轻检查在跑且开跑 2 分钟前、42 已绿：本拍让拍不�
   assert.equal(hostedEntry.hostedTickFailure(result), null);
 });
 
-test('H2 41 在跑但开跑已 ≥6 分钟（恰好 6 分钟与 7 分钟）：不再让，照旧组批 [42]', async t => {
+test('H2 41 在跑（已跑 ≥3 分钟）但 42 的最早就绪者已就绪 ≥5 分钟：不再等，照旧组批 [42]', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
-  for (const minutes of [6, 7]) {
+  for (const ready of [5, 6]) {
     const w = world({ app: EXECUTOR });
-    holdRun(w, MEMBERS[0].pr, { 'affected-tests': 'pending' }, minutes);
+    holdRun(w, MEMBERS[0].pr, { 'affected-tests': 'pending' }, 7);
+    holdReady(w, MEMBERS[1].pr, ready);
     const result = await beatOf(w);
-    assert.ok(w.batch?.batchId, `开跑 ${minutes} 分钟前应照旧组批`);
+    assert.ok(w.batch?.batchId, `就绪已 ${ready} 分钟应照旧组批：${JSON.stringify(w.effects.batches)}`);
     assert.deepEqual(w.batch.members.map(m => m.pr), [MEMBERS[1].pr]);
     assert.equal(hostedEntry.hostedTickFailure(result), null);
   }
@@ -185,14 +199,98 @@ test('H3 41 在跑但作业没有 startedAt：没有开跑时刻就不让，照�
   assert.equal(hostedEntry.hostedTickFailure(result), null);
 });
 
-test('H4 41 已红（gitleaks 红、affected-tests 在跑带 2 分钟前 startedAt）：红的不让，照旧组批 [42]', async t => {
+test('H4 41 已红（gitleaks 红、affected-tests 在跑带 7 分钟前 startedAt）：红的不等，照旧组批 [42]', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR });
-  holdRun(w, MEMBERS[0].pr, { gitleaks: 'failure', 'affected-tests': 'pending' }, 2);
+  holdRun(w, MEMBERS[0].pr, { gitleaks: 'failure', 'affected-tests': 'pending' }, 7);
+  holdReady(w, MEMBERS[1].pr, 1);
   const result = await beatOf(w);
   assert.ok(w.batch?.batchId);
   assert.deepEqual(w.batch.members.map(m => m.pr), [MEMBERS[1].pr]);
   assert.equal(hostedEntry.hostedTickFailure(result), null);
+});
+
+// H5（#1708/#1709 的真实形态）：41 的 affected-tests 已跑 7 分钟仍在跑，而 41 上车门其余检查 1 分钟前就已全绿（最早就绪者就绪
+// 不足 5 分钟）。新规则让拍；现行代码（只按开跑 ≥6 分钟让拍）会照常只载 42 组批——修前红。
+test('H5 41 门已跑 7 分钟、42 最早就绪者 1 分钟前就绪：本拍让拍不组批，QUEUE_BOARDING 带 41，拍不红', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR });
+  holdRun(w, MEMBERS[0].pr, { 'affected-tests': 'pending' }, 7);
+  holdReady(w, MEMBERS[1].pr, 1);
+  const lines = [];
+  const result = await beatOf(w, { log: line => lines.push(String(line)) });
+  assert.ok(!w.batch?.batchId, `本拍不应组批：${JSON.stringify(w.effects.batches)}`);
+  const line = lastStepLine(lines);
+  assert.equal(line.wait?.code, 'QUEUE_BOARDING', JSON.stringify(line));
+  assert.deepEqual(line.wait.prs, [MEMBERS[0].pr]);
+  assert.equal(result.stage10, 'TRAIN_QUEUE_WAITING');
+  assert.equal(hostedEntry.hostedTickFailure(result), null);
+});
+
+// H6：41 的门已跑 4 分钟（≥3 分钟下限、<旧规则 M=6），42 依据的最早就绪检查恰 5 分钟前完成（含等，满 5 分钟不再等）。
+// 现行代码因 41 开跑不足 6 分钟让拍，修前红；新规则下最早就绪者已满 5 分钟，防卡死照旧组批。
+test('H6 41 门已跑 4 分钟、42 最早就绪者就绪恰 5 分钟：防卡死照旧组批 [42]', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR });
+  holdRun(w, MEMBERS[0].pr, { 'affected-tests': 'pending' }, 4);
+  holdReady(w, MEMBERS[1].pr, 5);
+  const result = await beatOf(w);
+  assert.ok(w.batch?.batchId, `就绪满 5 分钟应照旧组批：${JSON.stringify(w.effects.batches)}`);
+  assert.deepEqual(w.batch.members.map(m => m.pr), [MEMBERS[1].pr]);
+  assert.equal(hostedEntry.hostedTickFailure(result), null);
+});
+
+// H7：41 的门刚开跑 1 分钟，不足已跑 3 分钟下限（刚开跑的门离结束还远，等它是白等）——照旧组批。
+// 现行代码（M=6）让拍，修前红。
+test('H7 41 的 affected-tests 刚开跑 1 分钟（不足已跑 3 分钟下限）：不让拍，照旧组批 [42]', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR });
+  holdRun(w, MEMBERS[0].pr, { 'affected-tests': 'pending' }, 1);
+  holdReady(w, MEMBERS[1].pr, 1);
+  const result = await beatOf(w);
+  assert.ok(w.batch?.batchId);
+  assert.deepEqual(w.batch.members.map(m => m.pr), [MEMBERS[1].pr]);
+  assert.equal(hostedEntry.hostedTickFailure(result), null);
+});
+
+// H8：41 已红（gitleaks 红），红的不等，照旧组批（现行代码同样组批，护栏语义不变）。
+test('H8 41 已红（gitleaks 红、affected-tests 在跑 7 分钟前开跑）：红的不等，照旧组批 [42]', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR });
+  holdRun(w, MEMBERS[0].pr, { gitleaks: 'failure', 'affected-tests': 'pending' }, 7);
+  holdReady(w, MEMBERS[1].pr, 1);
+  const result = await beatOf(w);
+  assert.ok(w.batch?.batchId);
+  assert.deepEqual(w.batch.members.map(m => m.pr), [MEMBERS[1].pr]);
+  assert.equal(hostedEntry.hostedTickFailure(result), null);
+});
+
+// H9（重放 12-12 #1704/#1705，2 分钟一拍）：#1705 的门 02:38:51 开跑、02:47:51 完成；#1704 最早就绪者 02:43:32。
+// 02:45:36 那一拍：41（#1705）的门已跑 6 分 45 秒（≥3 分钟），42（#1704）最早就绪者就绪 2 分 04 秒（不足 5 分钟）——
+// 让拍（现行代码照常组批，修前红）。02:47:51 之后那一拍：门已跑完（不在跑），42 就绪已 4 分 19 秒但已无在跑门——
+// 组批 [1704, 1705]。
+const TICK_BASE = Date.parse('2026-12-11T18:41:00.000Z'); // 本地 12-12 02:41 起（世界时钟即时钟，模拟整场用北京时间）。
+test('H9 重放 #1704/#1705：02:45:36 那一拍让拍，02:47:51 之后那一拍组批 [1704, 1705]', async t => {
+  const at45 = TICK_BASE + 4 * 60_000 + 36_000; // 02:45:36
+  const after = TICK_BASE + 9 * 60_000; // 02:50:00
+  // 第一拍：41（#1705）门在跑（02:38:51 开跑），41 其余检查 02:43:32 全绿完（最早就绪者）。
+  {
+    t.mock.timers.enable({ apis: ['Date'], now: at45 });
+    const w = world({ app: EXECUTOR });
+    holdRun(w, MEMBERS[0].pr, { 'affected-tests': 'pending' }, 6.75, at45); // 02:45:36 - 02:38:51 = 6 分 45 秒
+    holdReady(w, MEMBERS[1].pr, 2 + 4 / 60, at45); // 02:45:36 - 02:43:32 = 2 分 04 秒
+    const result = await beatOf(w);
+    assert.ok(!w.batch?.batchId, `02:45:36 那一拍应让拍：${JSON.stringify(w.effects.batches)}`);
+    assert.equal(result.facts.wait?.code, 'QUEUE_BOARDING', JSON.stringify(result.facts.wait));
+    assert.equal(hostedEntry.hostedTickFailure(result), null);
+  // 第二拍：门已跑完（全绿），5 分多前就绪的 41 照旧入批。
+    t.mock.timers.setTime(after);
+    w.boarding.get(MEMBERS[0].headSha).runs = [boardingRun()]; // affected-tests 已完成
+    const next = await beatOf(w);
+    assert.ok(w.batch?.batchId, `02:47:51 之后应组批：${JSON.stringify(w.effects.batches)}`);
+    assert.deepEqual(w.batch.members.map(m => m.pr), [MEMBERS[0].pr, MEMBERS[1].pr]);
+    assert.equal(hostedEntry.hostedTickFailure(next), null);
+  }
 });
 
 test('R3 两个成员上车门都绿，第一拍组批推暂存，第二拍 S 的检查还在跑：ACTIVE_BATCH，那一行的 batch 与 members 是真的', async t => {
