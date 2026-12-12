@@ -231,7 +231,9 @@ const prepWorld = async (t, { templateSource = 'a'.repeat(64), packageSource = '
   // no case reaches the network: a prerequisite the cache lacks is a download that fails
   const downloadPrereq = async url => { throw Object.assign(new Error(`the fixture has no network: ${url}`), { code: 'TEST_NO_NETWORK' }); };
   const deps = { prereqCacheRoot, downloadPrereq, kitOf, readKit: () => ({}), fleetMaterial: async () => ({ formalRoles, installed: { ...carried, ciSourceManifestSha256: templateSource } }),
-    sourceHash: async args => { s.sourceDrafts.push(args); return { ciSourceManifestSha256: s.sourceOf }; }, readStatus };
+    sourceHash: async args => { s.sourceDrafts.push(args); return { ciSourceManifestSha256: s.sourceOf }; }, readStatus,
+    // 发布端的前缀读取（任务 b886f783 PR-D）：夹具不走网络，一律 server g。
+    versionPrefix: async () => ({ prefix: 'g', source: 'server', code: null }) };
   if (version !== VERSION) {
     // A numbered tag no case created reads as a claim made before PARSER_COMMIT (isAncestor false), so the next name is the next number.
     const claimOf = tag => ({ contract: 'clued.independent-ci.fleet-package-generation/1', version: tag.slice('fleet-node-'.length),

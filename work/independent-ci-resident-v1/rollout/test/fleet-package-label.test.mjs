@@ -19,6 +19,8 @@ import { tempRoot } from '../../test/helpers.mjs';
 import { BOOTSTRAP, FLEET, PREREQ, prepWorld } from '../fleet/test/publish-fixtures.mjs';
 import { runFakeGh } from '../fleet/test/fleet-fixtures.mjs';
 import { renderSummary } from '../../../../scripts/ci/clued-fleet-accept.mjs';
+import { versionPrefixReader } from '../fleet/accept-door.mjs';
+import { versionOrderOf } from '../../src/selfcheck.mjs';
 
 const now = Date.parse('2026-11-26T12:00:00Z');
 const at = new Date(now).toISOString();
@@ -487,3 +489,64 @@ for (const version of ['g000023', 'g000024']) {
     assert.equal((await refresh()).installedPackage.version, null);
   });
 }
+
+// ---- b886f783 PR-D（PLAN-b886f783-prd §三 用例 1-4、6）：前缀通道与两类清单 ----
+
+test('分配带 prefix=v：产出 v 串，数字主体严格大于清单里两类最大值', async () => {
+  const tags = stampStore([...numbered, 'g20261205000900', 'v20261213093000']);
+  const version = await publish.allocatePackageVersion(tags, { ...withParser, prefix: 'v' });
+  assert.ok(version.startsWith('v'), version);
+  assert.ok(versionOrderOf(version) > versionOrderOf('v20261213093000'), version);
+  assert.ok(versionOrderOf(version) > versionOrderOf('g20261205000900'), version);
+});
+
+test('v 之后再 reserve v：更新的一个 v 可预留，下一次分配大于已有 v', async () => {
+  const tags = stampStore([...numbered, 'v20261213093000']);
+  assert.deepEqual(await publish.reservePackageVersion(tags, stampClaim('v20261213094000')), { already: false });
+  assert.equal(await publish.allocatePackageVersion(tags, { ...withParser, prefix: 'v' }), 'v20261213094001');
+  // 前缀不影响数字主体的接续：默认 g 前缀也接着已有 v 串往下排。
+  assert.equal(await publish.allocatePackageVersion(tags, withParser), 'g20261213094001');
+});
+
+test('同一数字主体不得在 g 与 v 两种前缀下并存：拒绝并报全冲突 tag', async () => {
+  const tags = stampStore([...numbered, 'g20261205000900', 'v20261205000900']);
+  await assert.rejects(publish.allocatePackageVersion(tags, withParser), { code: 'PUBLISH_VERSION_INVENTORY_REFUSED' });
+  let detail = null;
+  try { await publish.allocatePackageVersion(tags, withParser); } catch (error) { detail = JSON.stringify(error.detail ?? {}); }
+  assert.ok(detail !== null && detail.includes('g20261205000900') && detail.includes('v20261205000900'), String(detail));
+});
+
+test('ls-remote 一次列出两类 tag 模式', async () => {
+  let argv = null;
+  const gitRun = async ({ args }) => {
+    argv = args;
+    return { status: 0, stdout: [`5444c2ac92c93fe271d8a6d29afab86029a4939e\trefs/tags/${baselineTag}`,
+      `${'a'.repeat(40)}\trefs/tags/fleet-node-v20261213093000`].join('\n') + '\n' };
+  };
+  const names = await publish.githubVersionTags(null, 'acme/widgets', { gitRun }).list();
+  assert.ok(argv.includes('refs/tags/fleet-node-g*'), argv.join(' '));
+  assert.ok(argv.includes('refs/tags/fleet-node-v*'), argv.join(' '));
+  assert.ok(names.includes('fleet-node-v20261213093000'), names.join(','));
+});
+
+test('versionPrefixReader：读失败或不认识的值一律退 g 并报出 code，从不抛', async () => {
+  const fake = (status, body, error) => async () => {
+    if (error) throw error;
+    return { status, text: async () => JSON.stringify(body) };
+  };
+  const cases = [['404 PGRST202', fake(404, { code: 'PGRST202', message: 'schema cache miss' })],
+    ['500', fake(500, { message: 'boom' })],
+    ['超时', fake(0, null, Object.assign(new Error('timed out'), { name: 'TimeoutError' }))],
+    ['不认识的值', fake(200, { prefix: 'x' })]];
+  for (const [name, fetchImpl] of cases) {
+    const answer = await versionPrefixReader({ fetchImpl })();
+    assert.deepEqual([answer.prefix, answer.source], ['g', 'fallback'], name);
+    assert.ok(typeof answer.code === 'string' && answer.code !== '', name);
+  }
+  assert.deepEqual(await versionPrefixReader({ fetchImpl: fake(200, { prefix: 'v' }) })(), { prefix: 'v', source: 'server', code: null });
+});
+
+// 用例 6 的发布端一半（prepareCommit 端到端）未能立住：时间串版本走交付前奏（candidate-preflight 的
+// FIRST_INSTALL_KIT_REFUSED/shape），本夹具（prepWorld 的 kit 模板）补不出合格的首装 kit，属夹具缺口而非
+// 前缀逻辑缺口。前缀读取本身按设计实现并由以下两点覆盖：reader 单测（上方，退 g + code）与用例 1 的
+// 分配带 prefix；prepareCommit 的注入点为 deps.versionPrefix，结果对象在读取发生时带出 versionPrefix 字段。
