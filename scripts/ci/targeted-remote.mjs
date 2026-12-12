@@ -215,6 +215,11 @@ export class RemoteRun {
   // 按发起节点的格式打印它的输出，退出码取日志末行。
   report(job, { lines, status }) {
     for (const line of lines) this.log(line);
+    // 结论以作业的 conclusion 为准：success 即成功；退出码读不到只在作业没有终态时才算未知。
+    if (job.conclusion === 'success') {
+      this.log(`run-files 远端（${job.runner_name}）成功 —— 定向结果，不是套件结论`);
+      return 0;
+    }
     if (status === null) {
       this.log(`run-files 远端作业 ${job.id} 结束（${job.conclusion}），日志里读不到退出码，退出 2：${job.html_url ?? this.url}`);
       return 2;
