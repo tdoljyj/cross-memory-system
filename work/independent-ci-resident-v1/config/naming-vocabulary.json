@@ -389,7 +389,6 @@
     "work/independent-ci-resident-v1/test/package.test.mjs": 24,
     "work/independent-ci-resident-v1/test/preserved-install-diagnostics.test.mjs": 1,
     "work/independent-ci-resident-v1/test/publication-recovery.test.mjs": 4,
-
     "work/independent-ci-resident-v1/test/resident-start-lock.test.mjs": 2,
     "work/independent-ci-resident-v1/test/retention-alert-config.test.mjs": 82,
     "work/independent-ci-resident-v1/test/roles-public.test.mjs": 18,
