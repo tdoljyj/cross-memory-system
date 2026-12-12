@@ -386,6 +386,31 @@ test('Windows 安装回执与启动器回读使用同一已校验的包身份 ' 
 });
 }
 
+// task b886f783 PR-B 返修 S3：改名前已装记录的 >= 23 下限由本脚本自己保留（它不 import versionOrderOf）；v 串只认 14 位文法（S1）。
+test('Windows 安装器的已装版本身份：旧编号下限 g000023，v 串只收 14 位', { skip: process.platform !== 'win32' }, async t => {
+  const ps = value => `'${String(value).replaceAll("'", "''")}'`;
+  const installer = fileURLToPath(new URL('../../windows/install-resident.ps1', import.meta.url));
+  const versions = ['g000022', 'g000023', 'g20261205000900', 'v20261213093000', 'v123456', 'v100000101000000'];
+  const encoded = Object.fromEntries(versions.map(v => [v, Buffer.from(JSON.stringify({ ...installedPackage, version: v, releaseTag: 'fleet-node-' + v })).toString('base64')]));
+  const script = [
+    "$ErrorActionPreference = 'Stop'; Set-StrictMode -Version 2.0",
+    '$tokens = $null; $parseErrors = $null',
+    `$a = [Management.Automation.Language.Parser]::ParseFile(${ps(installer)}, [ref]$tokens, [ref]$parseErrors)`,
+    '$fn = $a.Find({param($x) $x -is [Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -ceq "Read-InstalledPackageIdentity"}, $true)',
+    '. ([scriptblock]::Create($fn.Extent.Text))',
+    `$pkg = @{ ciSourceManifestSha256 = ${ps(installedPackage.ciSourceManifestSha256)}; linux = @{sourceV2 = @{commit = ${ps(source.commit)}}} }`,
+    `$answers = [ordered]@{}; $inputs = @{ ${versions.map(v => `${ps(v)} = ${ps(encoded[v])}`).join('; ')} }`,
+    'foreach ($v in $inputs.Keys) { try { [void](Read-InstalledPackageIdentity $inputs[$v] $pkg); $answers[$v] = $true } catch { $answers[$v] = $false } }',
+    '$answers | ConvertTo-Json -Compress',
+  ].join('\n');
+  const run = spawnSync('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
+    { encoding: 'utf8', windowsHide: true });
+  assert.ifError(run.error);
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout), { g000022: false, g000023: true, g20261205000900: true, v20261213093000: true, v123456: false, v100000101000000: false });
+});
+
 for (const version of ['g000023', 'g000024']) {
   test('通用升级以同一操作、双端与接受证据显示 ' + version, async t => {
     const { root, current, facts, policy, write, label } = await installed(t, { legacy: true, local: 2 });

@@ -99,7 +99,7 @@ if FLEET_PLAN:
             assert type(_connection['bindingGeneration']) is int and 0 < _connection['bindingGeneration'] <= 9007199254740991, 'FLEET_CI_CONNECTION_PLAN_REFUSED'
         CI_CONNECTION_B64 = base64.b64encode(json.dumps(_connection, sort_keys=True, separators=(',', ':')).encode('ascii')).decode('ascii')
     _version = PLAN.get('version')
-    _generation = re.fullmatch(r'v(?:(?!000000)[0-9]{6}|[1-9][0-9]*(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9])|g(?:(?!000000)[0-9]{6}|[1-9][0-9]*(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9])', _version or '')
+    _generation = re.fullmatch(r'v[1-9][0-9]{3}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9]|g(?:(?!000000)[0-9]{6}|[1-9][0-9]*(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9])', _version or '')
     if _generation:
         _installed = PLAN.get('installedPackage')
         _number = int(_version[1:])

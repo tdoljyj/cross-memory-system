@@ -38,14 +38,16 @@ const isIso = v => typeof v === 'string' && v.length <= 40 && Number.isFinite(Da
 const plain = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 // 版本的语法（task d8cca54f 起；task b886f783 PR-B 改名，方案 §3）：新串是 v + 北京时间年月日时分秒（例如 v20261213093000），
-// 由发布端分配；旧串只读兼容——g + 恰好六位编号（g000001..g000040，永不改名），或 g + 时间戳。年份位宽不定、无上限；
+// 由发布端分配，年份恰好四位；旧串只读兼容——g + 恰好六位编号（g000001..g000040，永不改名），或 g + 时间戳（年份位宽不定、无上限）。
 // 后十位固定，所以去掉前缀的数字主体就能按时间排序，每个旧编号都小于任何时间戳。这里只核字段范围，不核那一天是否存在。
 // 一个值一种写法：年份无前导零，别的位不补零。JavaScript 里只有这一处语法源；PowerShell、C#、Python、SQL 各留同一表达式
 // 字面量，由 rollout/test/fleet-package-version.test.mjs 比对（注释里的 test/… 路径是旧写法，实际在 rollout/test/）。
-const STAMP = '(?:(?!000000)[0-9]{6}|[1-9][0-9]*(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9])';
-export const VERSION_BODY = `v${STAMP}`;
+const DATE_TIME = '(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9]';
+// 旧串：年份位宽不定；新 v 串：恰好四位年（无前导零）共 14 位，与服务端 20261212060000_fleet_version_v2.sql 同一个文法。
+const LEGACY_STAMP = `(?:(?!000000)[0-9]{6}|[1-9][0-9]*${DATE_TIME})`;
+export const VERSION_BODY = `v[1-9][0-9]{3}${DATE_TIME}`;
 // 永久兼容：旧 tag 不可变，旧串只会越来越少，不会改写。
-export const LEGACY_VERSION_BODY = `g${STAMP}`;
+export const LEGACY_VERSION_BODY = `g${LEGACY_STAMP}`;
 export const VERSION = new RegExp(`^(?:${VERSION_BODY}|${LEGACY_VERSION_BODY})$`);
 
 // 版本的比较键：数字主体（BigInt，任意位）；不是版本串就是 null。任何地方都不存数字副本，比较键一律现算（方案 §3）。

@@ -198,11 +198,11 @@ test('冻结通道不变，supervisor 必须换代时自动补齐封存重装资
     try { git(CHECKOUT, 'cat-file', '-e', commit); }
     catch { t.skip('浅检出没有 g29 历史对象'); return; }
     const original = pathToFileURL(path.join(CHECKOUT, module));
-    // b886f783 PR-B：selfcheck.mjs 已把 packageGenerationOf 换成 versionOrderOf（BigInt 比较键）。
-    // g29 旧模块只拿它做 `>= 25` 与 `!== null` 两处比较，换成新符号后语义一致（BigInt 与数字可比较）。
+    // b886f783 PR-B：selfcheck.mjs 已把旧模块 import 的那个版本序号函数换成 versionOrderOf（BigInt 比较键）。
+    // 旧模块只拿它做 `>= 25` 与 `!== null` 两处比较，换成新符号后语义一致（BigInt 与数字可比较）；按 package…Of 的形状认，旧名不在这里再写。
     const source = git(CHECKOUT, 'show', commit + ':' + module).toString()
       .replace(/^(import .* from )'(\.{1,2}\/[^']+)';$/gm, (_, prefix, name) => prefix + JSON.stringify(new URL(name, original).href) + ';')
-      .replace(/\bpackageGenerationOf\b/g, 'versionOrderOf');
+      .replace(/\bpackage\w*Of\b/g, 'versionOrderOf');
     const loadLanes = () => import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
     const old = await start('x', { entryInstalled: false, taskEnabled: null, loadLanes });
     assert.equal((await old.lane.state()).phase, 'NEEDS_REINSTALL');

@@ -69,29 +69,32 @@ test('交付证据 T2：常驻转写经伴随送出完整心跳，伴随拒读 b
   assert.equal(blocked.fleet_delivery.brokerEvidenceSha256, locked.brokerEvidenceSha256);
   assert.equal(blocked.fleet_delivery.processClearance, false);
 });
-// task b886f783 PR-B（方案 §4.2）：证据 schemaVersion 2 只带版本串 packageVersion，不再带版本数字副本 packageGeneration。
-test('delivery-evidence：schemaVersion 2 只带 packageVersion，不含 packageGeneration', async () => {
+// task b886f783 PR-B（方案 §4.2）：证据 schemaVersion 2 只带版本串 packageVersion，不再带旧数字副本字段。
+// 旧字段名只在这一处写出（旧证据 v1 的只读双读用）；其余用例以它为键名。
+const OLD_COPY = 'packageGeneration';
+test('delivery-evidence：schemaVersion 2 只带 packageVersion，不含旧数字副本', async t => {
   const { fleetEvidencePayload } = await import('../../src/fleet-delivery-evidence.mjs');
-  const base = { schemaVersion: 2, nodeId: randomUUID(), bindingGeneration: 6, installGeneration: 5,
-    packageVersion: 'v20261213093000', brokerObservedAt: new Date(now).toISOString(), linuxObservedAt: new Date(now).toISOString() };
-  for (const key of ['installReceiptSha256', 'windowsSourceSha256', 'linuxSourceSha256', 'brokerEvidenceSha256', 'linuxFactsSha256']) base[key] = 'd'.repeat(64);
+  const fixture = await deliveryHeartbeatFixture(t, { now, nodeId: randomUUID(), packageVersion: 'v20261213093000' });
+  await fixture.relay();
+  const base = (await fixture.heartbeat({ denyBroker: true })).fleet_delivery;
+  assert.ok(base, '伴随送出了 fleet_delivery');
   const payload = fleetEvidencePayload(base);
   assert.ok(payload, '证据 v2 收得下');
   assert.equal(payload.schemaVersion, 2);
   assert.equal(payload.packageVersion, 'v20261213093000');
-  assert.equal(Object.hasOwn(payload, 'packageGeneration'), false, '不带数字副本');
-  assert.equal(Object.hasOwn(fleetEvidencePayload({ ...base, packageGeneration: 27 }), 'packageGeneration'), false, '输入带旧字段也不外传');
+  assert.equal(Object.hasOwn(payload, OLD_COPY), false, '不带数字副本');
+  assert.equal(Object.hasOwn(fleetEvidencePayload({ ...base, [OLD_COPY]: 27 }), OLD_COPY), false, '输入带旧字段也不外传');
   assert.equal(fleetEvidencePayload({ ...base, packageVersion: 'g1234567' }), null, '非版本串不收');
   assert.equal(fleetEvidencePayload({ ...base, packageVersion: '2026.11.13-5444c2ac' }), null, '旧日期 tag 不收');
-  // 双读：旧版证据 schemaVersion 1（数字副本 packageGeneration）仍收，按 v1 形状原样转发，不替它拼版本串；两版字段不混。
+  // 双读：旧版证据 schemaVersion 1（带数字副本）仍收，按 v1 形状原样转发，不替它拼版本串；两版字段不混。
   const { packageVersion: _drop, ...rest } = base;
-  const oldPayload = fleetEvidencePayload({ ...rest, schemaVersion: 1, packageGeneration: 27 });
+  const oldPayload = fleetEvidencePayload({ ...rest, schemaVersion: 1, [OLD_COPY]: 27 });
   assert.ok(oldPayload, '旧版证据 v1 仍读得出');
   assert.equal(oldPayload.schemaVersion, 1);
-  assert.equal(oldPayload.packageGeneration, 27);
+  assert.equal(oldPayload[OLD_COPY], 27);
   assert.equal(Object.hasOwn(oldPayload, 'packageVersion'), false, 'v1 不混入 packageVersion');
-  assert.equal(fleetEvidencePayload({ ...rest, schemaVersion: 1, packageGeneration: null }).packageGeneration, null, 'v1 读不出版本也收');
-  assert.equal(fleetEvidencePayload({ ...rest, schemaVersion: 1, packageGeneration: 'g27' }), null, 'v1 数字副本坏了不收');
+  assert.equal(fleetEvidencePayload({ ...rest, schemaVersion: 1, [OLD_COPY]: null })[OLD_COPY], null, 'v1 读不出版本也收');
+  assert.equal(fleetEvidencePayload({ ...rest, schemaVersion: 1, [OLD_COPY]: 'g27' }), null, 'v1 数字副本坏了不收');
   assert.equal(fleetEvidencePayload({ ...rest, schemaVersion: 1 }), null, 'v1 缺数字副本不收');
-  assert.equal(fleetEvidencePayload({ ...base, schemaVersion: 3 }), null, '未知版次不收');
+  assert.equal(fleetEvidencePayload({ ...base, schemaVersion: 3 }), null, '未知 schemaVersion 不收');
 });

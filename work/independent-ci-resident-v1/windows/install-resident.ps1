@@ -1356,7 +1356,9 @@ function Read-InstalledPackageIdentity([string]$encoded, $pkg) {
     $p = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($encoded)) | ConvertFrom-Json
     $keys = @($p.PSObject.Properties.Name | Sort-Object) -join ','
     if ($keys -cne 'archiveSha256,ciSourceManifestSha256,commit,releaseTag,version' -or
-        $p.version -isnot [string] -or $p.version -cnotmatch '^(?:v(?:(?!000000)[0-9]{6}|[1-9][0-9]*(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9])|g(?:(?!000000)[0-9]{6}|[1-9][0-9]*(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9]))\z' -or
+        $p.version -isnot [string] -or $p.version -cnotmatch '^(?:v[1-9][0-9]{3}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9]|g(?:(?!000000)[0-9]{6}|[1-9][0-9]*(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9]))\z' -or
+        # Lower bound equal to the old numeric >= 23 check: a legacy g + six-digit name below g000023 is refused (timestamp and v names are always above it). This script has no versionOrderOf, so the bound is kept here.
+        ($p.version -cmatch '^g[0-9]{6}\z' -and [int]$p.version.Substring(1) -lt 23) -or
         $p.releaseTag -cne ('fleet-node-' + $p.version) -or $p.archiveSha256 -cnotmatch '^[0-9a-f]{64}\z' -or
         $p.commit -cnotmatch '^[0-9a-f]{40}\z' -or $p.commit -cne $pkg.linux.sourceV2.commit -or
         $p.ciSourceManifestSha256 -cne $pkg.ciSourceManifestSha256) { throw 'identity' }

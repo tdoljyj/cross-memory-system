@@ -336,3 +336,16 @@ test('selfcheck：versionOrderOf(v…) > versionOrderOf(g20261212131941)', async
   assert.equal(typeof s.VERSION_BODY, 'string');
   assert.equal(typeof s.LEGACY_VERSION_BODY, 'string');
 });
+
+// task b886f783 PR-B 返修 S1：新 v 串只认服务端 20261212060000_fleet_version_v2.sql 的文法（v + 恰好四位年 + 月日时分秒，共 14 位）；
+// 修前 v123456（旧 g 编号文法套到 v 上）与 5 位以上年份的 v 串被客户端接受而服务端拒绝。g 旧串文法不动。
+test('selfcheck：v 串文法与服务端同一个（v123456 修前接受、修后拒绝），g 旧串不变', async () => {
+  const s = await import('../src/selfcheck.mjs');
+  for (const bad of ['v123456', 'v000001', 'v100000101000000', 'v02026121309300', 'v2026121309300', 'v20261305000000', 'v20261213240000']) {
+    assert.equal(s.versionOrderOf(bad), null, bad);
+    assert.equal(s.VERSION.test(bad), false, bad);
+  }
+  assert.equal(s.VERSION_BODY, 'v[1-9][0-9]{3}(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9]');
+  assert.ok(s.versionOrderOf('v20261213093000') !== null);
+  for (const legacy of ['g000037', 'g20261212131941', 'g100000101000000']) assert.ok(s.versionOrderOf(legacy) !== null, legacy);
+});
