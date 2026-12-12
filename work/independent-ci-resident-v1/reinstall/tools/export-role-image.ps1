@@ -306,7 +306,7 @@ if ($pin.Count -ne 1 -or $pin[0] -cne $templateSha) { throw 'TEMPLATE_NOT_THE_RE
 $tk = $null; $er = $null; $ast = [Management.Automation.Language.Parser]::ParseFile($templateFile, [ref]$tk, [ref]$er)
 if ($er.Count) { throw 'TEMPLATE_PARSE_ERRORS' }
 foreach ($name in @('Sha256Bytes', 'Write-New', 'Get-Key', 'Tail', 'Get-FileSha', 'Invoke-FleetProcess', 'ConvertFrom-FleetRootRunLine', 'New-FleetCaptureDirectory',
-    'New-FleetRunDirectory', 'Get-FleetScriptPin', 'Read-FleetFileChecked', 'Get-FleetRunOutputDirectory', 'Invoke-FleetLinuxScript', 'Set-FleetLinuxDirectories', 'Remove-FleetRegistrar')) {
+    'New-FleetRunDirectory', 'Get-FleetScriptPin', 'Read-FleetFileChecked', 'Get-FleetRunOutputDirectory', 'Invoke-FleetLinuxScript', 'Set-FleetLinuxDirectories', 'Get-ProtectedDirAclRefusals', 'Remove-FleetRegistrar')) {
   $nodes = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name }, $false))
   if ($nodes.Count -ne 1) { throw ('TEMPLATE_FUNCTION_MISSING:' + $name) }
   . ([scriptblock]::Create($nodes[0].Extent.Text))
