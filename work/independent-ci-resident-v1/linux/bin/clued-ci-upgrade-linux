@@ -1109,7 +1109,7 @@ def retain(P, host, keep, ordinal=None, op=None, rename=rename_noreplace, remove
     """Same rule as the Windows side (upgrader/src/upgrade-ordinals.mjs retain): the parked upgrade ordinals k > current - keep
     are kept (with the live current one that makes `keep` upgrade ordinals), and every upgrade ordinal above the current one (given
     up by a rollback, kept as evidence); older parked upgrade ordinals and leftover staging directories other than `op`'s
-    are renamed into archive/. Then the plain archives (o<N>, o<N>-<i>, g<N>) beyond the newest ARCHIVE_KEEP by mtime are removed
+    are renamed into archive/. Then the plain archives (o<N>, o<N>-<i>, and the older g-prefixed names) beyond the newest ARCHIVE_KEEP by mtime are removed
     (task 0c51fb42; given-up o<N>-given-up-<op>, next-<op>, links and anything else stay). Re-running repeats only what is still in place."""
     need(isinstance(keep, int) and 2 <= keep <= 10, 'USAGE_REFUSED')
     cur = read_current(P)
