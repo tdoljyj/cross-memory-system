@@ -438,11 +438,43 @@ test('install.ps1 -WhatIf: one task for the Owner, Limited, a first read-only ro
   assert.equal(plan.runLevel, 'Limited');
   assert.deepEqual(plan.triggers, ['AtLogOn, repeated every minute', 'Daily 04:00']);
   assert.match(plan.firstRound, /-DryRun -MaxIterations 1/);
-  assert.match(plan.generations, /retention-generations\.mjs --root C:\\ProgramData\\CluedIndependentCI\\resident --apply/);
+  assert.match(plan.generations, /retention-upgrade-ordinals\.mjs --root C:\\ProgramData\\CluedIndependentCI\\resident --apply/);
   for (const key of ['retireTasks', 'retireProcesses', 'retireFiles', 'retireFolders']) assert.ok(Array.isArray(plan[key]), key);
   const text = fs.readFileSync(path.join(HERE, 'install.ps1'), 'utf8');
   assert.equal((text.match(/-Verb RunAs/g) ?? []).length, 1, 'one elevation');
   assert.doesNotMatch(text, /Stop-Process\s+-Name|-RunLevel Highest|taskkill/i, 'never by image name, never a Highest task');
   assert.ok(text.indexOf("Step 'first read-only round'") < text.indexOf("Step 'retire the old mechanisms'"), 'nothing old is retired before the round wrote a status');
   assert.match(text, /\$f\.StartsWith\(\$ResidentRoot \+ '\\'/, 'the elevated generation tool runs only from the resident\'s admin-only root');
+});
+
+test('install.ps1 Get-GenerationTool: finds the renamed tool, falls back to the old name on a not-yet-reinstalled node, and only ever inside the resident root', { skip }, (t) => {
+  const text = fs.readFileSync(path.join(HERE, 'install.ps1'), 'utf8');
+  const fn = text.match(/function Get-GenerationTool \{[\s\S]*?\r?\n\}/)?.[0];
+  assert.ok(fn, 'Get-GenerationTool is in install.ps1');
+  const sha = 'a'.repeat(64);
+  const find = (tools, rootOverride = null) => {
+    const root = tempDir(t, 'gen-tool-');
+    const resident = path.join(root, 'resident');
+    fs.mkdirSync(path.join(root, 'runtime'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'runtime', 'node.exe'), '');
+    fs.mkdirSync(path.join(resident, sha, 'tools'), { recursive: true });
+    for (const name of tools) fs.writeFileSync(path.join(resident, sha, 'tools', name), '');
+    const pathName = `"${path.join(root, 'runtime', 'node.exe')}" ${sha} "${path.join(resident, sha, 'src', 'service-main.mjs')}"`;
+    const script = path.join(root, 'probe.ps1');
+    fs.writeFileSync(script, [
+      `$ResidentRoot = ${quote(rootOverride ?? root)}`,
+      'function Get-CimInstance { param($ClassName, $Filter, $ErrorAction) [pscustomobject]@{ PathName = $env:PROBE_PATHNAME } }',
+      fn,
+      '$r = Get-GenerationTool',
+      "if ($r) { $r.Tool } else { 'none' }",
+    ].join('\n'));
+    const out = powershell(['-File', script], { PROBE_PATHNAME: pathName });
+    assert.equal(out.status, 0, `${out.stdout}${out.stderr}`);
+    return { tool: out.stdout.trim(), root };
+  };
+  assert.match(find(['retention-upgrade-ordinals.mjs']).tool, /tools\\retention-upgrade-ordinals\.mjs$/);
+  assert.match(find(['retention-generations.mjs']).tool, /tools\\retention-generations\.mjs$/, 'a node still on the old package keeps working until it is reinstalled');
+  assert.match(find(['retention-upgrade-ordinals.mjs', 'retention-generations.mjs']).tool, /tools\\retention-upgrade-ordinals\.mjs$/, 'the new name wins');
+  assert.equal(find([]).tool, 'none');
+  assert.equal(find(['retention-upgrade-ordinals.mjs'], 'C:\ProgramData\Somewhere\Else').tool, 'none', 'outside the resident root nothing runs');
 });
