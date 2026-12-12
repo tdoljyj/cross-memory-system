@@ -9,7 +9,7 @@ import path from 'node:path';
 import { canonicalJson } from '../src/canonical.mjs';
 import { COMPANION_CONFIG_CONTRACT, UpgradeLane, argv, validateCompanionConfig } from '../src/companion.mjs';
 import { STATUS_CONTRACT, StatusBoard, parseStatus, readVersionState } from '../src/status.mjs';
-import { LINUX_SELFCHECK_CONTRACT, SELFCHECK_BUSY_RETRY_MS, SELFCHECK_FILE, SELFCHECK_FRESH_MS, SELFCHECK_REFRESH_MS, readSelfcheck } from '../src/selfcheck.mjs';
+import { LINUX_SELFCHECK_CONTRACT, SELFCHECK_BUSY_RETRY_MS, SELFCHECK_DUE_FILE, SELFCHECK_FILE, SELFCHECK_FRESH_MS, SELFCHECK_REFRESH_MS, readSelfcheck } from '../src/selfcheck.mjs';
 import { UpgradeMailbox } from '../src/upgrade-mailbox.mjs';
 import { validatePolicy } from '../src/policy.mjs';
 import { TEST_NODE, TEST_NODE_SHA, rawPolicy, tempRoot } from './helpers.mjs';
@@ -121,6 +121,52 @@ test('selfcheck: BUSY, a refusal, a timeout and torn output write nothing (the o
   // after the last bad answer the next due run (a minute on) succeeds
   Object.assign(h.linux, { exit: 0, answer: done() });
   assert.equal(await h.lane.selfcheckStep(), true);
+});
+
+// Task d9f98014: the installer drops a one-shot "selfcheck due" marker next to selfcheck.json after verify_started's receipt was read
+// back, so a returning node runs the check at once instead of waiting for the next SELFCHECK_REFRESH_MS tick. The marker bypasses the
+// ten-minute gate (the BUSY retry gate still holds) and is cleared only when a run actually wrote a result.
+const marker = dir => path.join(dir, SELFCHECK_DUE_FILE);
+const hasMarker = async dir => fs.stat(marker(dir)).then(() => true, () => false);
+
+test('selfcheck: the due marker makes the check run at once, renews the file and is deleted only by a written result', async t => {
+  const h = await node(t);
+  assert.equal(await h.lane.selfcheckStep(), true);
+  const first = await fs.readFile(path.join(h.box.responses, SELFCHECK_FILE), 'utf8');
+  // less than SELFCHECK_REFRESH_MS since the last result: without the marker the check would not be due
+  h.advance(60_000);
+  await fs.writeFile(marker(h.box.responses), '');
+  assert.equal(await h.lane.selfcheckStep(), true);
+  assert.equal(h.linux.calls.length, 2);
+  const renewed = await fs.readFile(path.join(h.box.responses, SELFCHECK_FILE), 'utf8');
+  assert.notEqual(renewed, first);
+  assert.equal(JSON.parse(renewed).observedAt, new Date(T0 + 60_000).toISOString());
+  assert.equal(await hasMarker(h.box.responses), false, 'the written result clears the marker');
+});
+
+test('selfcheck: a BUSY answer keeps the due marker and the lane retries after SELFCHECK_BUSY_RETRY_MS', async t => {
+  const h = await node(t);
+  assert.equal(await h.lane.selfcheckStep(), true);
+  h.advance(SELFCHECK_BUSY_RETRY_MS + 1);
+  await fs.writeFile(marker(h.box.responses), '');
+  h.linux.answer = busy;
+  assert.equal(await h.lane.selfcheckStep(), false);
+  assert.equal(await hasMarker(h.box.responses), true, 'a BUSY run keeps the marker');
+  const calls = h.linux.calls.length;
+  assert.equal(await h.lane.selfcheckStep(), false, 'the retry gate still holds');
+  assert.equal(h.linux.calls.length, calls);
+  h.advance(SELFCHECK_BUSY_RETRY_MS);
+  h.linux.answer = done();
+  assert.equal(await h.lane.selfcheckStep(), true);
+  assert.equal(await hasMarker(h.box.responses), false, 'the retried result clears the marker');
+});
+
+test('selfcheck: without the marker the regular cadence holds (not due before SELFCHECK_REFRESH_MS)', async t => {
+  const h = await node(t);
+  assert.equal(await h.lane.selfcheckStep(), true);
+  h.advance(SELFCHECK_REFRESH_MS - 1);
+  assert.equal(await h.lane.selfcheckStep(), false);
+  assert.equal(h.linux.calls.length, 1);
 });
 
 test('selfcheck: a result nobody renewed is STALE (never the old verdict) and raises no notice', async t => {

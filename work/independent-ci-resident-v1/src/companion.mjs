@@ -20,7 +20,7 @@ import { JOB_HOST_MIN_TIMEOUT_MS, PR_HEAD_JOB_HOST_GRACE_MS, RUNNER_BUSY_WITH_UN
 import { pinnedNodeProfile } from './node-profile.mjs';
 import { powershellArgv } from './powershell-argv.mjs';
 import { TOOL_NOT_RUN, UPGRADE_TIMEOUT_MS, UPGRADE_TOOL_PATH, VERSION_FACTS_REFRESH_MS, responseFromTool, upgradeMailboxRequest, upgradeToolArgs, validateVersionFacts } from './upgrade-mailbox.mjs';
-import { SELFCHECK_BUSY_RETRY_MS, SELFCHECK_REFRESH_MS, SELFCHECK_TIMEOUT_MS, selfcheckDocument, writeSelfcheck } from './selfcheck.mjs';
+import { SELFCHECK_BUSY_RETRY_MS, SELFCHECK_REFRESH_MS, SELFCHECK_TIMEOUT_MS, clearSelfcheckDue, selfcheckDue, selfcheckDocument, writeSelfcheck } from './selfcheck.mjs';
 import { ROLES_PUBLIC_LINUX_DIR, ROLES_PUBLIC_NAMES, ROLES_PUBLIC_TIMEOUT_MS, readRolesPublic, rolePublicBytes, rolesPublicCurrent, rolesPublicDocument, rolesPublicWanted, writeRolesPublic } from './roles-public.mjs';
 
 export const COMPANION_CONFIG_CONTRACT = 'clued.independent-ci.resident-companion-config/2';
@@ -1113,19 +1113,24 @@ export class UpgradeLane {
     } catch { return false; }
   }
 
-  // Its own pass after step() (companion-main.mjs): due when never written or older than SELFCHECK_REFRESH_MS; a run that wrote nothing is
-  // tried again after SELFCHECK_BUSY_RETRY_MS. Never throws.
+  // Its own pass after step() (companion-main.mjs): due when never written or older than SELFCHECK_REFRESH_MS, or at once when the
+  // installer's one-shot due marker is there (task d9f98014); a run that wrote nothing is tried again after SELFCHECK_BUSY_RETRY_MS.
+  // The marker is deleted only when a result was written (a BUSY, timed-out or refused run keeps it). Never throws.
   async selfcheckStep() {
     try {
-      if (!this.selfcheckWanted(this.clock())) return false;
       const box = await this.box();
-      return box ? await this.refreshSelfcheck(box) : false;
+      const due = await selfcheckDue(box?.responses);
+      if (!this.selfcheckWanted(this.clock(), due)) return false;
+      if (!box) return false;
+      const wrote = await this.refreshSelfcheck(box);
+      if (wrote) await clearSelfcheckDue(box.responses);
+      return wrote;
     } catch { return false; }
   }
 
-  selfcheckWanted(now) {
+  selfcheckWanted(now, dueMarker = false) {
     if (this.selfcheckTriedAt !== null && now - this.selfcheckTriedAt < SELFCHECK_BUSY_RETRY_MS) return false;
-    return this.selfcheckAt === null || now - this.selfcheckAt >= SELFCHECK_REFRESH_MS;
+    return dueMarker || this.selfcheckAt === null || now - this.selfcheckAt >= SELFCHECK_REFRESH_MS;
   }
 
   // Due (never written, or a switch or rollback asked for it) or older than VERSION_FACTS_REFRESH_MS; a failed read waits VERSION_FACTS_RETRY_MS.
