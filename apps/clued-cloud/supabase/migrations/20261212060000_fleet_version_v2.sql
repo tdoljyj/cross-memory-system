@@ -19,14 +19,16 @@ returns numeric language sql immutable set search_path='' as $$
 $$;
 
 -- 在班节点 = 登记状态 active 或 draining、未撤销、不是托管执行者。没有证据的在班节点证明不了自己读得懂 v，按 g。
+-- 证据只认与节点行同一登记版本、同一登记代次的（与 fleet_node_package_at_v1 同一核法）：重装续期后新心跳未到，旧证据不算数。
 create function clued_private.fleet_version_prefix_v1()
 returns text language sql stable set search_path='' as $$
   with fleet as (
-    select n.node_id,n.user_id from clued_private.ci_nodes_v1 n
+    select n.node_id,n.user_id,n.version,n.binding_generation from clued_private.ci_nodes_v1 n
     where n.state in ('active','draining') and n.revoked_at is null and not clued_private.ci_train_is_executor_v1(n.node_id))
   select case when exists(select 1 from fleet)
       and not exists(select 1 from fleet f
         left join clued_private.fleet_node_delivery_evidence_v1 e on e.node_id=f.node_id and e.user_id=f.user_id
+          and e.registration_version=f.version and e.binding_generation=f.binding_generation
         where e.evidence->'schemaVersion' is distinct from '2'::jsonb)
     then 'v' else 'g' end
 $$;

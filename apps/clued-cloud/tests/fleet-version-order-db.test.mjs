@@ -6,7 +6,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { drill } from './merge-train-rollout-db.test.mjs';
+import { readFileSync } from 'node:fs';
 import { testDelivery } from './fleet-delivery-db-fixture.mjs';
+import { readbackSql, releaseRequirements } from '../../../work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs';
 
 async function setup(t) {
   const d = await drill(t);
@@ -102,6 +104,9 @@ test('证据校验：schemaVersion 1 与 2 各收各的字段，混用与坏串�
     'v1 带 upgradeOrdinal': v1(node, source, at, 36, { upgradeOrdinal: 1 }),
     'v2 带 packageGeneration': v2(node, source, at, 'v20261213093000', { packageGeneration: 36 }),
     'v2 两个序号都带': v2(node, source, at, 'v20261213093000', { installGeneration: 2 }),
+    'v2 缺 bindingGeneration': (({ bindingGeneration, ...rest }) => rest)(v2(node, source, at, 'v20261213093000')),
+    'v2 缺 packageVersion': (({ packageVersion, ...rest }) => rest)(v2(node, source, at, 'v20261213093000')),
+    'v2 两个序号都缺': (({ upgradeOrdinal, ...rest }) => rest)(v2(node, source, at, 'v20261213093000')),
     'v2 packageVersion 是数字': v2(node, source, at, 20261213093000),
     'v2 packageVersion 少一位': v2(node, source, at, 'v2026121309300'),
     'v2 packageVersion 多一位': v2(node, source, at, 'v202612130930000'),
@@ -143,4 +148,67 @@ test('fleet_version_prefix_v1：有一台在班节点最新证据 schemaVersion=
   assert.equal(await prefix(d), 'g', '新登记的在班节点还没有证据');
   await d.admin.query(`update clued_private.ci_nodes_v1 set state='retired' where node_id=$1`, [extra.id]);
   assert.equal(await prefix(d), 'v');
+});
+
+// 证据只认与节点行同一登记版本、同一登记代次的：重新登记（版本或登记代次变了）后新心跳还没到，旧 v2 证据不算数，前缀回到 g。
+test('fleet_version_prefix_v1：重新登记后没有新心跳，前缀回到 g；新心跳到了再回 v', async t => {
+  for (const column of ['version', 'binding_generation']) {
+    const d = await setup(t);
+    const desk = await d.addNode('desk');
+    const source = d.digest('desk source');
+    assert.equal((await heartbeat(d, desk, source, at => v2(desk.id, source, at, 'v20261213093000'))).status, 'ok');
+    assert.equal(await prefix(d), 'v', column);
+    await d.admin.query(`update clued_private.ci_nodes_v1 set ${column}=${column}+1 where node_id=$1`, [desk.id]);
+    assert.equal(await prefix(d), 'g', `${column} 变了、新心跳未到：旧证据不算数`);
+    // 与节点持有哪个版本的唯一判定同一结论：旧证据下它也读不出版本。
+    assert.equal((await d.admin.query(`select clued_private.fleet_node_package_v1($1,$2)->>'version' v`, [d.user, desk.id])).rows[0].v, null);
+    await d.admin.query(`update clued_private.fleet_node_delivery_evidence_v1 set ${column === 'version' ? 'registration_version' : 'binding_generation'}=
+      ${column === 'version' ? 'registration_version' : 'binding_generation'}+1 where node_id=$1`, [desk.id]);
+    assert.equal(await prefix(d), 'v', `${column} 对上了（新证据到了）`);
+  }
+});
+
+// 封存匹配按比较键：封存行 v20261213093000 与 v2 证据的 packageVersion 对上，节点是 current，grantId 是那条封存的授权。
+test('证据 v2 与封存版本按比较键对上：节点是 current，grantId 对得上', async t => {
+  const d = await setup(t);
+  const desk = await d.addNode('desk');
+  const source = d.digest('desk source');
+  const REPO = 'acme/widgets';
+  const seal = async version => {
+    const grant = d.uuid(), archive = d.digest(`archive ${version}`), request = d.digest(`request ${version}`);
+    await d.admin.query('set session_replication_role=replica');
+    await d.admin.query(`insert into clued_private.release_identity_v1(user_id,repository,anchor_binding_id,receipt_id) values($1,$2,$3,$4)
+      on conflict do nothing`, [d.user, REPO, d.uuid(), d.uuid()]);
+    await d.admin.query(`insert into clued_private.owner_grants_v1(id,user_id,grantee_binding_id,action,resources,max_uses,granted_at,expires_at,
+        request_id,token_id,receipt_id,granted_session_id)
+      values($1,$2,$3,'fleet.accept',array[$4::text],1,now(),now()+interval '1 hour',$5,$6,$7,'s')`,
+    [grant, d.user, d.uuid(), `fleet-node:${REPO}/${version}/${archive}/${request}`, d.uuid(), d.uuid(), d.uuid()]);
+    await d.admin.query(`insert into clued_private.fleet_accepted_v1(user_id,repository,version,archive_sha256,request_sha256,grant_id,receipt_id,
+        binding_id,accepted_at,sealed_at,acceptance_sha256,source_sha256,source_commit)
+      values($1,$2,$3,$4,$5,$6,$7,$8,now(),now(),$9,$10,$11)`,
+    [d.user, REPO, version, archive, request, grant, d.uuid(), d.uuid(), d.digest(`acceptance ${version}`), source, 'a'.repeat(40)]);
+    await d.admin.query('set session_replication_role=origin');
+    return grant;
+  };
+  const grant = await seal('v20261213093000');
+  assert.equal((await heartbeat(d, desk, source, at => v2(desk.id, source, at, 'v20261213093000'))).status, 'ok');
+  const held = (await d.admin.query('select clued_private.fleet_node_package_v1($1,$2) v', [d.user, desk.id])).rows[0].v;
+  assert.deepEqual([held.classification, held.grantId, held.version], ['current', grant, 'v20261213093000'], JSON.stringify(held));
+  // 证据是别的版本：对不上封存，不是 current；version 仍是证据里的串，不经数字拼回。
+  assert.equal((await heartbeat(d, desk, source, at => v2(desk.id, source, at, 'v20261213093001'))).status, 'ok');
+  const other = (await d.admin.query('select clued_private.fleet_node_package_v1($1,$2) v', [d.user, desk.id])).rows[0].v;
+  assert.notEqual(other.classification, 'current', JSON.stringify(other));
+  assert.equal(other.version, 'v20261213093001');
+});
+
+// 发布闸门的探针（登记为必需，见 release-migrations.json）：迁移应用后在库里读回为真；读回为真才不会把发布永远挡住。
+test('发布探针 fleetVersionV2：迁移应用后读回为真，证据函数体换回旧版则读回为假', async t => {
+  const d = await setup(t);
+  const plan = releaseRequirements('0'.repeat(40), file => readFileSync(new URL(`../../../${file}`, import.meta.url)));
+  await d.admin.query('create schema if not exists supabase_migrations; create table if not exists supabase_migrations.schema_migrations(version text primary key, name text, statements text[])');
+  const interfaces = async () => (await d.admin.query(readbackSql(plan)))[1].rows[0].jsonb_build_object.interfaces;
+  assert.equal((await interfaces()).fleetVersionV2, true);
+  const body = (await d.admin.query(`select pg_get_functiondef('clued_private.fleet_delivery_evidence_ok_v1(jsonb)'::regprocedure) v`)).rows[0].v;
+  await d.admin.query(body.replaceAll('packageVersion', 'packageVersionX'));
+  assert.equal((await interfaces()).fleetVersionV2, false);
 });
