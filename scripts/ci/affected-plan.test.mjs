@@ -591,7 +591,7 @@ const SECONDS_1660_WIN = {
     'multi-duty-contract': 1, 'native-child': 19, 'no-notifications': 1, 'node-identity': 1, 'offline-drill': 1,
     'old-path-freeze-plane': 1, 'old-path-heartbeat': 1, 'old-path-no-publish': 1, 'old-path-structure': 1,
     'package-ps1-ascii': 5, package: 7, 'panel-dispatch': 1, 'pool-alert': 1, 'preserved-install-diagnostics': 15,
-    'production-root-guard': 5, 'ps-comma-return-callers': 9, 'publication-recovery': 1, 'queue-report': 1,
+    'production-root-guard': 5, 'ps-comma-return-callers': 9, 'publication-recovery': 1,
     'receipts-segment': 1, 'relay-parent-acl': 5, 'renewal-key-check': 1, 'resident-start-lock': 3,
     'retention-alert-config': 1, retention: 1, 'roles-public': 1, 'runner-slot': 10, 'scope-isolation-guard': 1,
     'secret-fingerprint': 1, selfcheck: 1, 'service-logon-grant': 1, 'service-main-pause-wiring': 1,

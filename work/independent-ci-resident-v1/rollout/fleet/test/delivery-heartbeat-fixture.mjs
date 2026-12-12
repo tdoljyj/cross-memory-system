@@ -9,7 +9,7 @@ import { tempDir } from './fleet-fixtures.mjs';
 const fixtureRepository = 'tdoljyj/cross-memory-system';
 
 export async function deliveryHeartbeatFixture(t, {
-  now, nodeId, source, packageGeneration = 34, target = {}, deliveryCode = null,
+  now, nodeId, source, packageVersion = 'g000034', target = {}, deliveryCode = null,
   installGeneration = 2, processClearance = deliveryCode === null,
 }) {
   const root = await tempDir(t, 'fleet-delivery-heartbeat-');
@@ -30,7 +30,7 @@ export async function deliveryHeartbeatFixture(t, {
   const delivery = { schemaVersion: 1, nodeId, bindingGeneration: 1, installGeneration, observedAt: at,
     installReceiptSha256, windowsSourceSha256: source, acl: true, connectionCarry: true, operations: true,
     processClearance, supervisorSourceSha256: sha256('supervisor') };
-  const fleetTarget = { repository: fixtureRepository, version: 'g' + String(packageGeneration).padStart(6, '0'),
+  const fleetTarget = { repository: fixtureRepository, version: packageVersion,
     grant_id: '10000000-0000-4000-8000-000000000001', receipt_id: '10000000-0000-4000-8000-000000000002',
     archive_sha256: sha256('archive'), request_sha256: sha256('request'), acceptance_sha256: sha256('acceptance'),
     accepted_at: at, other_sources: [], holder_package: { maintenance: 'delisted' }, ...target };
@@ -47,7 +47,7 @@ export async function deliveryHeartbeatFixture(t, {
     executor: { state: 'DEFERRED' }, current: null, pending: [], versions: {
       localInstallGeneration: installGeneration, windows: { ciSourceManifestSha256: source },
       linux: { localInstallGeneration: installGeneration, ciSourceManifestSha256: source, observedAt: at },
-      installedPackage: { status: 'verified', ciSourceManifestSha256: source, packageGeneration },
+      installedPackage: { status: 'verified', ciSourceManifestSha256: source, version: packageVersion },
       consistent: true, selfcheck: { result: 'PASS', observedAt: at },
     } };
   return {

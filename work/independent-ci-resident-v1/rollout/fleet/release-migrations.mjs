@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { PACKAGE_VERSION_BODY } from '../../src/selfcheck.mjs';
+import { LEGACY_VERSION_BODY } from '../../src/selfcheck.mjs';
 import { insist, insistEach } from './release-admission.mjs';
 
 const rootUrl = new URL('../../../../', import.meta.url);
@@ -25,7 +25,7 @@ const relation = (name, columns) => `exists (select 1 from pg_class c
       and not exists (select 1 from (values ${Object.entries(columns).map(([column, type]) => `('${column}', '${type}'::regtype)`).join(',')})
         expected(name, type) where not exists (select 1 from pg_attribute a
           where a.attrelid = c.oid and a.attname = expected.name and a.atttypid = expected.type and not a.attisdropped)))`;
-const ACCEPT_GATE_BY_GENERATION = 'if clued_private.fleet_package_generation_v1(v_parts[2])>=25 then';
+const ACCEPT_GATE_BY_OLD_SERIAL = 'if clued_private.fleet_package_generation_v1(v_parts[2])>=25 then';
 // 20261212080000（b886f783 PR-A2）把门槛换成比较键；旧库与新库的函数体各含其中一种，探针两种都认，应用前后读回都真。
 const ACCEPT_GATE_BY_ORDER = 'if coalesce(clued_private.fleet_version_order_v1(v_parts[2]),0)>=25 then';
 const acceptanceBody = gate => `${gate}
@@ -37,7 +37,7 @@ const acceptanceBody = gate => `${gate}
     perform clued_private.fleet_delivery_require_snapshot_v1(p_input->'delivery'->'candidate',p_input->'delivery'->>'snapshotToken');
   end if;
   v_req:=clued_private.owner_grant_door_request_v1(v_anchor,'fleet.accept',array[v_resource]);`;
-const acceptanceGuard = acceptanceBody(ACCEPT_GATE_BY_GENERATION);
+const acceptanceGuard = acceptanceBody(ACCEPT_GATE_BY_OLD_SERIAL);
 const acceptanceGuardV2 = acceptanceBody(ACCEPT_GATE_BY_ORDER);
 // The release door's owner is the migration login by contract. Inspect its
 // privileges through the attestation connection without loading its credential.
@@ -46,7 +46,8 @@ const callerCanExecute = `exists (select 1 from pg_proc door join pg_roles r on 
       and has_schema_privilege(r.oid, p.pronamespace, 'USAGE') and has_function_privilege(r.oid, p.oid, 'EXECUTE'))`;
 const bodyContains = code => `strpos(p.prosrc, $probe$${code}$probe$) > 0`;
 const pendingStates = "n.state in ('pending','active','draining')";
-// Package names (task d8cca54f): the grammar of selfcheck.mjs PACKAGE_VERSION_BODY, read as numeric and compared by number.
+// Package names (task d8cca54f): the grammar of selfcheck.mjs LEGACY_VERSION_BODY (the g form; 20261205030000 put exactly that text in the
+// database functions and the readback text must stay equal to it, or a production already migrated reads false), read as a number.
 const PREVIOUS_BY_GENERATION = 'order by clued_private.fleet_package_generation_v1(version) desc limit 1;';
 // 20261212080000 换成比较键后的写法：旧库与新库各含其中一种，用到的探针两种都认（previousBy）。
 const PREVIOUS_BY_ORDER = 'order by coalesce(clued_private.fleet_version_order_v1(version),0) desc limit 1;';
@@ -196,8 +197,8 @@ const probes = {
   // Timestamp package names: the generation is numeric and reads the new grammar, the evidence takes the string form, the accept
   // door takes any length and both previous-interface reads order by number. An older database refuses the release here.
   packageTimestamp: `${procedure('fleet_package_generation_v1(text)', 'numeric', `p.provolatile = 'i'
-      and ${bodyContains(`'^${PACKAGE_VERSION_BODY}$'`)}`)}
-    and ${procedure('fleet_package_version_v1(numeric)', 'text', `p.provolatile = 'i' and ${bodyContains(`'^${PACKAGE_VERSION_BODY}$'`)}`)}
+      and ${bodyContains(`'^${LEGACY_VERSION_BODY}$'`)}`)}
+    and ${procedure('fleet_package_version_v1(numeric)', 'text', `p.provolatile = 'i' and ${bodyContains(`'^${LEGACY_VERSION_BODY}$'`)}`)}
     and ${procedure('fleet_delivery_evidence_ok_v1(jsonb)', 'boolean', bodyContains("e->>field !~ '^[1-9][0-9]{15,}$'"))}
     and ${procedure('fleet_accept_resource_ok_v1(text)', 'boolean', bodyContains('/[A-Za-z0-9][A-Za-z0-9._+-]*/[0-9a-f]{64}/[0-9a-f]{64}$'))}
     and ${procedure('fleet_node_package_at_v1(uuid,uuid,uuid)', 'jsonb', bodyContains('clued_private.fleet_package_version_v1(l.generation::numeric)'))}

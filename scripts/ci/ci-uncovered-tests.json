@@ -36,7 +36,7 @@
       "path": "apps/clued-cloud/tests/ci-duty-holder-db.test.mjs",
       "kind": "stale-or-suspect",
       "task": "5ba48256-3a1d-4297-9936-b0fe257a70a8",
-      "reason": "9 处：7 处 work_claim_pr_binding_input_invalid；1 处期望 open_green_in_ledger 实得 CI_PHASE_CAS_MISMATCH（根因未查）；1 处静态检查 :94 多出 clued_private.work_claim_merge_queue_yield_v1 等函数（期望值过时）"
+      "reason": "已按 PR-C 改写、未运行验证；改写后是否转绿待 CI 实测"
     },
     {
       "path": "apps/clued-cloud/tests/ci-node-gateway-db.test.mjs",
@@ -72,7 +72,7 @@
       "path": "apps/clued-cloud/tests/merge-train-queue-db.test.mjs",
       "kind": "stale-or-suspect",
       "task": "5ba48256-3a1d-4297-9936-b0fe257a70a8",
-      "reason": "1 处 work_claim_legacy_pr_binding_retired：测试仍走按设计退役的旧 PR 绑定"
+      "reason": "已按 PR-C 改写、未运行验证；改写后是否转绿待 CI 实测"
     },
     {
       "path": "apps/clued-cloud/tests/model-domain-successor-db.test.mjs",
@@ -138,7 +138,7 @@
       "path": "apps/clued-cloud/tests/work-claims-ci-queue-assist-db.test.mjs",
       "kind": "stale-or-suspect",
       "task": "5ba48256-3a1d-4297-9936-b0fe257a70a8",
-      "reason": "1 处 work_claim_pr_binding_input_invalid（夹具仍用旧的 PR 绑定入参）"
+      "reason": "已按 PR-C 改写、未运行验证；改写后是否转绿待 CI 实测"
     },
     {
       "path": "apps/clued-cloud/tests/work-claims-pr-task-binding-db.test.mjs",

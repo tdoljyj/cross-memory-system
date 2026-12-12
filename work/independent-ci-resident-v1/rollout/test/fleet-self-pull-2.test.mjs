@@ -137,7 +137,7 @@ test('冻结通道不变，supervisor 必须换代时自动补齐封存重装资
   // d81efffe：真实值——装包脚本已把目标版本写进已装包标记。VERIFYING 不得只凭它收口 CURRENT：还缺 Windows 读回、回归回执与 Linux 实况。
   await fs.mkdir(path.join(node.root, 'config'), { recursive: true });
   await fs.writeFile(path.join(node.root, 'config', 'installed-package.json'),
-    json({ installedPackage: { version: 'g000028', packageGeneration: 28 }, packageManifestSha256: '0'.repeat(64), installReceiptSha256: '0'.repeat(64) }));
+    json({ installedPackage: { version: 'g000028' }, packageManifestSha256: '0'.repeat(64), installReceiptSha256: '0'.repeat(64) }));
   const resultFile = path.join(path.dirname(installedAssets), 'result.json');
   const result = {
     contract: 'clued.independent-ci.fleet-reinstall-result/1', operationId, grantId, requestSha256, sourceSha256,
@@ -198,8 +198,11 @@ test('冻结通道不变，supervisor 必须换代时自动补齐封存重装资
     try { git(CHECKOUT, 'cat-file', '-e', commit); }
     catch { t.skip('浅检出没有 g29 历史对象'); return; }
     const original = pathToFileURL(path.join(CHECKOUT, module));
+    // b886f783 PR-B：selfcheck.mjs 已把旧模块 import 的那个版本序号函数换成 versionOrderOf（BigInt 比较键）。
+    // 旧模块只拿它做 `>= 25` 与 `!== null` 两处比较，换成新符号后语义一致（BigInt 与数字可比较）；按 package…Of 的形状认，旧名不在这里再写。
     const source = git(CHECKOUT, 'show', commit + ':' + module).toString()
-      .replace(/^(import .* from )'(\.{1,2}\/[^']+)';$/gm, (_, prefix, name) => prefix + JSON.stringify(new URL(name, original).href) + ';');
+      .replace(/^(import .* from )'(\.{1,2}\/[^']+)';$/gm, (_, prefix, name) => prefix + JSON.stringify(new URL(name, original).href) + ';')
+      .replace(/\bpackage\w*Of\b/g, 'versionOrderOf');
     const loadLanes = () => import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
     const old = await start('x', { entryInstalled: false, taskEnabled: null, loadLanes });
     assert.equal((await old.lane.state()).phase, 'NEEDS_REINSTALL');

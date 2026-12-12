@@ -165,6 +165,10 @@ const AUTHORIZATION_DB_TESTS = [
   // The merge queue of a served repository is joined only through the CI door (20261122140000).
   'merge-queue-ci-join-only-db',
   'merge-queue-resident-db',
+  // Task 53326f79 PR-C: the node queue view, the takeover page and the merge queue page RPCs are dropped (20261212030000-050000).
+  'pr-c-queue-view-off-db', 'pr-c-merge-queue-page-off',
+  // Task 53326f79 PR-C repair: issuing a heartbeat token links it to the chosen node (20261212070000).
+  'heartbeat-issue-link-db',
   // The drill test project is brought to production's applied list (FABLE-drill-test-project-sync-20261124 §1).
   'drill-test-sync-db',
   // Repository paths are exclusive until delivery: a claim with a live head authorization does not block another (20261124160000).

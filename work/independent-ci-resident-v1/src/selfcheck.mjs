@@ -37,51 +37,43 @@ const ITEM = /^[A-Z][A-Z0-9_]{2,59}(?::[A-Za-z0-9/._-]{1,120})?$/;
 const isIso = v => typeof v === 'string' && v.length <= 40 && Number.isFinite(Date.parse(v));
 const plain = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-// The generic node package's name (task d8cca54f). Old numbered packages: g + exactly six digits (g000001..g000037, never renamed).
-// New packages: g + year + MMDDHHMMSS in Beijing time (UTC+8), taken when the publisher allocates the name. The year has no
-// fixed width and no upper limit; the last ten digits are fixed, so the decimal number after the `g` orders names by time,
-// and every old name is smaller than every new one. Only the field ranges are checked here, not whether the day exists.
-// One spelling per value: no leading zero in the year, no other padding. This is the only source of the syntax in JavaScript;
-// PowerShell, C#, Python and SQL keep the same regular expression as a literal, and test/fleet-package-version.test.mjs
-// compares them.
-export const PACKAGE_VERSION_BODY = 'g(?:(?!000000)[0-9]{6}|[1-9][0-9]*(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9])';
-export const PACKAGE_VERSION = new RegExp(`^${PACKAGE_VERSION_BODY}$`);
-const JSON_LIMIT = 10n ** 15n;
+// 版本的语法（task d8cca54f 起；task b886f783 PR-B 改名，方案 §3）：新串是 v + 北京时间年月日时分秒（例如 v20261213093000），
+// 由发布端分配，年份恰好四位；旧串只读兼容——g + 恰好六位编号（g000001..g000040，永不改名），或 g + 时间戳（年份位宽不定、无上限）。
+// 后十位固定，所以去掉前缀的数字主体就能按时间排序，每个旧编号都小于任何时间戳。这里只核字段范围，不核那一天是否存在。
+// 一个值一种写法：年份无前导零，别的位不补零。JavaScript 里只有这一处语法源；PowerShell、C#、Python、SQL 各留同一表达式
+// 字面量，由 rollout/test/fleet-package-version.test.mjs 比对（注释里的 test/… 路径是旧写法，实际在 rollout/test/）。
+const DATE_TIME = '(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])(?:[01][0-9]|2[0-3])[0-5][0-9][0-5][0-9]';
+// 旧串：年份位宽不定；新 v 串：恰好四位年（无前导零）共 14 位，与服务端 20261212060000_fleet_version_v2.sql 同一个文法。
+const LEGACY_STAMP = `(?:(?!000000)[0-9]{6}|[1-9][0-9]*${DATE_TIME})`;
+export const VERSION_BODY = `v[1-9][0-9]{3}${DATE_TIME}`;
+// 永久兼容：旧 tag 不可变，旧串只会越来越少，不会改写。
+export const LEGACY_VERSION_BODY = `g${LEGACY_STAMP}`;
+export const VERSION = new RegExp(`^(?:${VERSION_BODY}|${LEGACY_VERSION_BODY})$`);
 
-// The generation as a BigInt (arbitrary size), or null when `version` is not a package name (or is g000000).
-export function packageGenerationOf(version) {
-  if (typeof version !== 'string' || !PACKAGE_VERSION.test(version)) return null;
+// 版本的比较键：数字主体（BigInt，任意位）；不是版本串就是 null。任何地方都不存数字副本，比较键一律现算（方案 §3）。
+export function versionOrderOf(version) {
+  if (typeof version !== 'string' || !VERSION.test(version)) return null;
   const n = BigInt(version.slice(1));
   return n > 0n ? n : null;
 }
-
-const asBig = x => (typeof x === 'string' && x.startsWith('g') ? packageGenerationOf(x) : typeof x === 'bigint' ? x : null);
-// -1, 0 or 1 for two names (or two BigInt generations); throws on anything else, so a bad name never sorts silently.
-export function compareGeneration(a, b) {
-  const x = asBig(a), y = asBig(b);
-  if (x === null || y === null) throw new Error('PACKAGE_GENERATION_REFUSED');
+// 旧串（g 前缀）：只读兼容用，新发布的串一律 v 前缀。
+export const isLegacyVersion = version => typeof version === 'string' && version.startsWith('g') && versionOrderOf(version) !== null;
+// -1、0 或 1；不是版本串就抛，坏串绝不静默排序。
+export function compareVersion(a, b) {
+  const x = versionOrderOf(a), y = versionOrderOf(b);
+  if (x === null || y === null) throw new Error('VERSION_ORDER_REFUSED');
   return x < y ? -1 : x > y ? 1 : 0;
 }
 
-// The wire form of a generation: a JSON number below 10^15 (what every node sent before), a canonical decimal string above.
-export function generationJson(generation) {
-  if (typeof generation !== 'bigint' || generation <= 0n) throw new Error('PACKAGE_GENERATION_REFUSED');
-  return generation < JSON_LIMIT ? Number(generation) : generation.toString();
-}
-export function generationFromJson(x) {
-  if (typeof x === 'number') return Number.isSafeInteger(x) && x >= 1 && x < 1e15 ? BigInt(x) : null;
-  return typeof x === 'string' && /^[1-9][0-9]{15,}$/.test(x) ? BigInt(x) : null;
-}
-
 const two = n => String(n).padStart(2, '0');
-// The name for a moment (milliseconds, UTC clock): Beijing time, seconds, no fraction.
+// 某个时刻的版本串（毫秒，UTC 时钟）：北京时间、到秒、不带小数。前缀仍是 g：发布端的前缀切换是 PR-D，不在本 PR。
 export function packageVersionAt(ms) {
-  if (!Number.isFinite(ms)) throw new Error('PACKAGE_GENERATION_REFUSED');
+  if (!Number.isFinite(ms)) throw new Error('VERSION_ORDER_REFUSED');
   const d = new Date(Math.floor(ms / 1000) * 1000 + 8 * 3600_000);
   return `g${d.getUTCFullYear()}${two(d.getUTCMonth() + 1)}${two(d.getUTCDate())}${two(d.getUTCHours())}${two(d.getUTCMinutes())}${two(d.getUTCSeconds())}`;
 }
 
-const isTimestamp = version => packageGenerationOf(version) !== null && version.length >= 12;
+const isTimestamp = version => versionOrderOf(version) !== null && version.length >= 12;
 const leap = year => (year % 4n === 0n && year % 100n !== 0n) || year % 400n === 0n;
 const daysIn = (year, month) => (month === 2 ? (leap(year) ? 29 : 28) : [4, 6, 9, 11].includes(month) ? 30 : 31);
 function plusOneSecond(version) {
@@ -92,42 +84,43 @@ function plusOneSecond(version) {
     if (++day > daysIn(year, month) || day > 31) { day = 1; if (++month > 12) { month = 1; year += 1n; } } } } }
   return `g${year}${two(month)}${two(day)}${two(hour)}${two(minute)}${two(second)}`;
 }
-// max(now, last + 1 second): never the same name twice, never backwards. `last` is the newest name so far (or null / an old number).
+// max(now, last + 1 second)：同号不重发、永不倒退。`last` 是迄今最新的版本串（或 null / 旧编号）。
 export function nextPackageVersion(last, ms) {
   const now = packageVersionAt(ms);
   if (last === null || last === undefined || !isTimestamp(last)) return now;
-  return compareGeneration(now, last) > 0 ? now : plusOneSecond(last);
+  return compareVersion(now, last) > 0 ? now : plusOneSecond(last);
 }
 
-// What a person reads: the time in Beijing time for a new name, the name itself for an old one; null for anything else.
-export function packageLabelOf(version) {
-  if (packageGenerationOf(version) === null) return null;
+// 人看的显示：时间戳版本给北京时间，旧编号给原名；其余为 null。
+export function versionLabelOf(version) {
+  if (versionOrderOf(version) === null) return null;
   if (!isTimestamp(version)) return version;
   const body = version.slice(1), year = body.slice(0, -10), t = body.slice(-10);
   return `${year}-${t.slice(0, 2)}-${t.slice(2, 4)} ${t.slice(4, 6)}:${t.slice(6, 8)}:${t.slice(8, 10)}`;
 }
-// A name with its context, for titles (the Release, the acceptance run summary): the time says it is Beijing time and keeps the name.
-export function packageTitleOf(version) {
-  const label = packageLabelOf(version);
+// 版本标题（Release、封存运行摘要用）：时间说明是北京时间，并保留版本串。
+export function versionTitleOf(version) {
+  const label = versionLabelOf(version);
   return label === null || label === version ? label : `${label}（北京时间，${version}）`;
 }
-export const isTimestampPackage = version => packageGenerationOf(version) !== null && isTimestamp(version);
+export const isTimestampVersion = version => versionOrderOf(version) !== null && isTimestamp(version);
 
+// 已装版本记录（install-receipt.json 与 config\installed-version.json 里的 installedPackage/installedVersion 都是它）。
+// 版本只带串，不再带数字副本（方案 §4.2）。
 export function parseInstalledPackage(v) {
   if (!plain(v)) return null;
-  const packageGeneration = packageGenerationOf(v.version);
-  if (packageGeneration === null || generationFromJson(v.packageGeneration) !== packageGeneration || v.releaseTag !== `fleet-node-${v.version}`
+  if (versionOrderOf(v.version) === null || v.releaseTag !== `fleet-node-${v.version}`
     || typeof v.commit !== 'string' || !HEX40.test(v.commit)
     || typeof v.archiveSha256 !== 'string' || !HEX64.test(v.archiveSha256)
     || typeof v.ciSourceManifestSha256 !== 'string' || !HEX64.test(v.ciSourceManifestSha256)) return null;
-  return { packageGeneration: generationJson(packageGeneration), version: v.version, releaseTag: v.releaseTag, commit: v.commit,
+  return { version: v.version, releaseTag: v.releaseTag, commit: v.commit,
     archiveSha256: v.archiveSha256, ciSourceManifestSha256: v.ciSourceManifestSha256 };
 }
 
 export function installedPackageView(status, identity = null, observedAt = null) {
-  return { packageGeneration: null, version: null, releaseTag: null, commit: null, archiveSha256: null, ciSourceManifestSha256: null,
+  return { version: null, releaseTag: null, commit: null, archiveSha256: null, ciSourceManifestSha256: null,
     ...(status === 'verified' ? identity : null), status,
-    display: status === 'verified' ? packageLabelOf(identity.version) : status === 'failed' ? '版本核验失败' : '未标注', observedAt };
+    display: status === 'verified' ? versionLabelOf(identity.version) : status === 'failed' ? '版本核验失败' : '未标注', observedAt };
 }
 
 // This verdict belongs to the live Windows/Linux comparison. The Linux-only

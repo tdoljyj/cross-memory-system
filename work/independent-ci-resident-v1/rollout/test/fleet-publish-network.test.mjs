@@ -148,12 +148,12 @@ test('a generation tag read that drops is asked again, never read as a conflict'
     commit: w.source.commit, archive_sha256: w.source.archive_sha256 };
   // the tag is on GitHub, and the first ref read of it drops (r3's shape: a read that fails is not an answer)
   await w.setState(state => { state.tagClaims = { [tag]: claim }; state.refReadDrops = 1; });
-  const { generationTags, ...deps } = w.deps;   // seal's own githubGenerationTags: the product's read of the tag, not the fixture's
+  const { versionTags, ...deps } = w.deps;   // seal's own githubVersionTags: the product's read of the tag, not the fixture's
   const time = fakeTime('2026-11-19T12:00:00Z');   // no real waiting: the seal's own budget moves a fake clock
   const outcome = await seal({ request: w.requestFile, index: w.index, ghCommand: w.gh, deps: { ...deps, clock: time.clock, sleep: time.sleep }, now: time.now })
     .then(result => result, error => error);
-  assert.notEqual(outcome?.code, 'PUBLISH_GENERATION_CONFLICT', `read as a conflict: ${JSON.stringify(outcome?.detail ?? outcome?.message)}`);
-  assert.notEqual(outcome?.code, 'PUBLISH_GENERATION_INVENTORY_REFUSED', `read as a refused inventory: ${JSON.stringify(outcome?.detail)}`);
+  assert.notEqual(outcome?.code, 'PUBLISH_VERSION_CONFLICT', `read as a conflict: ${JSON.stringify(outcome?.detail ?? outcome?.message)}`);
+  assert.notEqual(outcome?.code, 'PUBLISH_VERSION_INVENTORY_REFUSED', `read as a refused inventory: ${JSON.stringify(outcome?.detail)}`);
   const reads = (await w.calls()).filter(c => c.args[0] === 'api' && /\/git\/ref\/tags\/[^/]+$/.test(c.args[1] ?? '')).length;
   assert.equal(reads, 2, `the dropped ref read was asked again: ${reads} reads`);
 });

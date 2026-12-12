@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -166,18 +166,18 @@ async function fixture(t, options = {}) {
       await settings.afterRead?.();
       return observed;
     };
-    const generationTags = { ...w.deps.generationTags,
+    const versionTags = { ...w.deps.versionTags,
       list: () => {
         if (settings.advanceDuringInventory) advanceMain = true;
-        return w.deps.generationTags.list();
+        return w.deps.versionTags.list();
       },
       read: name => {
         if (settings.advanceBeforeRelease) advanceMain = true;
-        return w.deps.generationTags.read(name);
+        return w.deps.versionTags.read(name);
       },
-      create: claim => { effects.push(['tag']); return w.deps.generationTags.create(claim); } };
+      create: claim => { effects.push(['tag']); return w.deps.versionTags.create(claim); } };
     return prepareCommit({ commit, dir, out: w.out, images: [w.image], index: w.index, ghCommand,
-      deps: { ...w.deps, release: { ...release, read }, generationTags } });
+      deps: { ...w.deps, release: { ...release, read }, versionTags } });
   };
   // The preflight run's own outcome, read directly (PLAN-seal-preflight-dryrun-20261204 T2): the run's conclusion is no longer the
   // only thing the client looks at, so the snapshot line it logged must come back even when that run failed.
@@ -384,11 +384,11 @@ test('迁移有缺项且备份失败时，正式 prepare 必须零生产写入�
       throw Object.assign(new Error('备份失败'), { code: 'FLEET_MIGRATION_RUN_FAILED' });
     },
   };
-  const tags = w.deps.generationTags;
+  const tags = w.deps.versionTags;
   const ghCommand = args => args[1]?.includes('/compare/main...')
     ? { status: 0, stdout: JSON.stringify({ status: 'identical' }) } : w.gh(args);
   const outcome = await prepareCommit({ commit: w.source.commit, dir: w.build, out: w.out, images: [w.image], index: w.index, ghCommand,
-    deps: { ...w.deps, release, generationTags: { ...tags, create: claim => { effects.push('tag'); return tags.create(claim); } } } })
+    deps: { ...w.deps, release, versionTags: { ...tags, create: claim => { effects.push('tag'); return tags.create(claim); } } } })
     .then(result => ({ status: result.status, effects }), error => ({ code: error.code, effects }));
   assert.deepEqual(outcome, { code: 'FLEET_MIGRATION_RUN_FAILED', effects: [files] });
   assert.deepEqual(await w.assets(), []);
@@ -587,7 +587,7 @@ test('同一发布者从两个构建目录并发，首次迁移只 POST 一次',
   await w.noRelease();
 });
 
-test('976a131c：正式准入后，代号库存读取期间 main 前进（候选仍是祖先）照常占号出包', async t => {
+test('976a131c：正式准入后，版本库存读取期间 main 前进（候选仍是祖先）照常占号出包', async t => {
   const w = await fixture(t, { applied: files, advanceDuringInventory: true });
   assert.equal((await w.prepare()).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
   assert.deepEqual(w.effects, [['read'], ['tag']]);
@@ -793,6 +793,28 @@ test('25282558：只有 residentHeartbeat 探针检 lastHeartbeatAt，旧探针�
   assert.doesNotMatch(probe('nodeFacts'), /lastHeartbeatAt/);
   assert.match(probe('residentHeartbeat'), /lastHeartbeatAt/);
   assert.match(probe('residentHeartbeat'), /'facts',case when f\.node_id is null/);
+});
+
+// task b886f783 PR-B：节点从这一版起心跳证据发 schemaVersion 2，旧服务端（没有 *_fleet_version_v2.sql）会按 fleet_delivery_evidence_invalid
+// 拒收整条心跳。发布门的必需迁移登记与探针由 PR-A 自己带；PR-B 只守一条：树里必须已有这条迁移，PR-B 才合得进去。
+const FLEET_VERSION_MIGRATION = /^[0-9]{14}_fleet_version_v2\.sql$/;
+test('b886f783：树里必须存在 *_fleet_version_v2.sql（PR-A 的迁移），否则节点发 schemaVersion 2 的这一版不得合入', () => {
+  const dir = new URL('apps/clued-cloud/supabase/migrations/', root);
+  const found = readdirSync(dir).filter(file => FLEET_VERSION_MIGRATION.test(file));
+  assert.equal(found.length, 1, `树里没有 PR-A 的 *_fleet_version_v2.sql：先合 PR-A，再合这一版（现有：${found.join(',') || '无'}）`);
+});
+
+test('b886f783：旧探针 packageTimestamp 的文本仍等于 20261205030000 写进库里的 g 正则（不得改成 v|g 联合正则）', () => {
+  const sql = readbackSql(planOf('a'.repeat(40)));
+  const start = sql.indexOf("'packageTimestamp', (");
+  assert.ok(start >= 0);
+  const probe = sql.slice(start).split(/\n'[A-Za-z0-9]+', \(/)[0];
+  // 旧探针读的是已上生产的旧函数体：文本一变，已迁移的生产会读回假而与账本相悖、发布自锁
+  const migrated = readFileSync(new URL('apps/clued-cloud/supabase/migrations/20261205030000_fleet_package_timestamp_v1.sql', root), 'utf8');
+  const literal = /'(\^g\(\?:\(\?!000000\)[^']*\$)'/.exec(migrated)?.[1];
+  assert.ok(literal, '迁移里找得到 g 正则字面量');
+  assert.ok(probe.includes(literal), 'packageTimestamp 探针必须仍是 g 正则原文');
+  assert.ok(!probe.includes('^(?:v'), '旧探针不得改成 v|g 联合正则');
 });
 
 // PLAN-9a53e7c8 §四 case 8 (r3's shape): the admission's reads are reads. A look that drops is asked again, and FLEET_RELEASE_GITHUB_UNREADABLE
