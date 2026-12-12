@@ -125,6 +125,11 @@
     "probe": "staleInPlaceReinstall"
   },
   {
+    "file": "20261208010000_owner_notice_package_label_v1.sql",
+    "requires": ["20261205030000_fleet_package_timestamp_v1.sql", "20261206100000_owner_request_notify_v1.sql"],
+    "probe": "ownerNoticePackageLabel"
+  },
+  {
     "file": "20261210100000_owner_node_alerts_v1.sql",
     "requires": ["20261127210000_fleet_sealed_source_rule_v1.sql", "20261206100000_owner_request_notify_v1.sql"],
     "probe": "ownerNodeAlerts"
@@ -143,5 +148,10 @@
     "file": "20261212060000_fleet_version_v2.sql",
     "requires": ["20261205030000_fleet_package_timestamp_v1.sql"],
     "probe": "fleetVersionV2"
+  },
+  {
+    "file": "20261212080000_fleet_version_gates_v1.sql",
+    "requires": ["20261208010000_owner_notice_package_label_v1.sql", "20261212060000_fleet_version_v2.sql"],
+    "probe": "fleetVersionGates"
   }
 ]

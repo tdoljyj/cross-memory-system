@@ -331,7 +331,7 @@ export async function fixtureInterfaceEvidence(admin, { candidate, acceptanceSha
     checkedAt: (await dbValue(admin, 'select clock_timestamp() v')).getTime() } };
 }
 
-export async function seedSealedPackage({ admin, human }, generation, sourceSha256, identity = {}, confirm) {
+export async function seedSealedPackage({ admin, human }, release, sourceSha256, identity = {}, confirm) {
   // Task 76b9825e: the Owner's page decides these acceptances, so the switch is off before the door:
   // the door below must open a request, and the Owner's own step must be the one that commits.
   await switchOffAutoApprove(admin);
@@ -341,7 +341,8 @@ export async function seedSealedPackage({ admin, human }, generation, sourceSha2
     'live',(select s.id from clued_private.owner_auto_approve_live_v1(
       (select p.user_id from clued_private.owner_auto_approve_settings_v1 p limit 1)) s)) v`);
   assert.deepEqual(off, { enabled: false, autoApproveId: null, live: null }, 'the switch is off before the door');
-  const version = 'g' + String(generation).padStart(6, '0');
+  // A number is the old g0000NN serial; a string is a full version (g000025, v20261213093000) used as given.
+  const version = typeof release === 'string' ? release : 'g' + String(release).padStart(6, '0');
   const candidate = { version, repository: repo, scope: 'global', commit: sha('commit ' + version).slice(0, 40),
     sourceSha256, archiveSha256: sha(version), requestSha256: sha('request' + version), kitSha256: sha('kit'), ...identity };
   const resource = ['fleet-node:' + repo, version, candidate.archiveSha256, candidate.requestSha256].join('/');
@@ -362,9 +363,13 @@ export async function seedSealedPackage({ admin, human }, generation, sourceSha2
   if (confirm) return confirm(input, registry, sealInput);
   if (!await dbValue(admin,`select to_regprocedure(
     'clued_private.fleet_require_previous_interface_v1(jsonb,clued_private.fleet_accepted_v1)') is not null v`)) return sealInput(input);
+  // 20261212060000 added the order function; a database migrated only to an earlier point still orders by text.
+  const order = await dbValue(admin, `select to_regprocedure('clued_private.fleet_version_order_v1(text)') is not null v`)
+    ? 'coalesce(clued_private.fleet_version_order_v1(version),0)' : 'version';
   const previous = await dbValue(admin, `select (select jsonb_build_object('repository',repository,'version',version,
     'commit',source_commit,'archiveSha256',archive_sha256,'requestSha256',request_sha256,'acceptanceSha256',acceptance_sha256)
-    from clued_private.fleet_accepted_v1 where repository=$1 and sealed_at is not null order by version desc limit 1) v`, [repo]);
+    from clued_private.fleet_accepted_v1 where repository=$1 and sealed_at is not null
+    order by ${order} desc limit 1) v`, [repo]);
   if (previous) return sealInput({ ...input, ...await fixtureInterfaceEvidence(admin, input, previous) });
   // The first seal is historical. It predates the requirement to replay a predecessor.
   const sealedAt = await dbValue(admin, `update clued_private.fleet_accepted_v1 set sealed_at=clock_timestamp(),
