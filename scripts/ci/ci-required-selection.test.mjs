@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import childProcess, { spawn, spawnSync } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
-import { copyFileSync, existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, watch, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, watch, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
@@ -1391,7 +1391,10 @@ test('a migration selects the production-schema check; ordinary documentation se
   const docs = selectSuites('migration-verify', ['docs/README.md']);
   assert.deepEqual(docs.suites, []);
   assert.match(docs.reason, /no file this check covers changed/);
-  assert.deepEqual(selectSuites('ci-suites', ['docs/README.md', 'apps/clued-cloud/worker/index.ts']).suites, []);
+  // 068fad9e: a Worker file now selects fleet-contract (the splice test bundles the Worker's closure, registered
+  // under apps/clued-cloud/worker/**); a documentation change alone still selects no ci-suites suite.
+  assert.deepEqual(selectSuites('ci-suites', ['docs/README.md']).suites, []);
+  assert.deepEqual(selectSuites('ci-suites', ['docs/README.md', 'apps/clued-cloud/worker/index.ts']).suites, ['fleet-contract']);
   assert.deepEqual(selectSuites('clued-cloud-tests', ['docs/README.md']).suites, ['clued-cloud']);
   assert.deepEqual(selectSuites('clued-cloud-tests', []).suites, []);
 });
@@ -3082,24 +3085,53 @@ function spliceRuntimeReferences(file) {
   return found;
 }
 
+// 068fad9e: the loader bundles the entry with esbuild bundle:true and no externals, so every file the entry
+// imports, transitively, is a run-time input of the splice test — not just the files it names. Follow every
+// relative specifier (import ... from, export ... from, and a side-effect import) from the entry, resolving
+// like a bundler does (extensionless, then .ts/.mjs/.js/.json, then index.*); declaration files are types
+// only and a bundle never emits them, so they are skipped.
+const BUNDLE_ENTRY = 'apps/clued-cloud/worker/continuity.ts';
+function bundleClosure(entry) {
+  const seen = new Set();
+  const pending = [entry];
+  while (pending.length > 0) {
+    const file = pending.pop();
+    if (seen.has(file)) continue;
+    seen.add(file);
+    if (file.endsWith('.json')) continue; // a bundle emits the JSON, it has no imports of its own
+    const directory = path.posix.dirname(file);
+    const text = readFileSync(path.join(ROOT, file), 'utf8');
+    for (const match of [...text.matchAll(/\bfrom\s*['"](\.{1,2}\/[^'"]+)['"]/g), ...text.matchAll(/\bimport\s*['"](\.{1,2}\/[^'"]+)['"]/g)]) {
+      const base = path.posix.normalize(path.posix.join(directory, match[1]));
+      if (base.includes('/node_modules/')) continue;
+      const candidates = [base, ...['.ts', '.mjs', '.js', '.json'].map((ext) => base + ext),
+        ...['/index.ts', '/index.mjs', '/index.js'].map((ext) => base + ext)];
+      const resolved = candidates.find((candidate) => !candidate.endsWith('.d.ts') && !candidate.endsWith('.d.mts')
+        && existsSync(path.join(ROOT, candidate)) && statSync(path.join(ROOT, candidate)).isFile());
+      if (resolved) pending.push(resolved);
+    }
+  }
+  return seen;
+}
+
 test('e6d3a6e6: every repository file the splice test loads at run time is registered under fleet-contract', () => {
   const references = new Set(SPLICE_TEST_FILES.flatMap((file) => [...spliceRuntimeReferences(file)]));
   assert.ok(references.size > 0, 'no reference was read out of the test files: the patterns no longer match');
-  for (const file of SPLICE_RUNTIME_INPUTS.filter((file) => file !== 'apps/clued-cloud/worker/database-gateway.ts')) {
-    assert.ok(references.has(file), `${file} is read by the splice test but the reference patterns did not find it: ${[...references].join(', ')}`);
+  // 068fad9e: database-gateway.ts needs no exception — the closure walk reaches it through continuity.ts,
+  // and with it the whole Worker closure the loader bundles (esbuild entryPoints above).
+  const closure = bundleClosure(BUNDLE_ENTRY);
+  assert.ok(closure.size > 2, `the bundle closure walk found too little to be real: ${[...closure].join(', ')}`);
+  assert.ok(closure.has('apps/clued-cloud/worker/database-gateway.ts'),
+    'the bundle closure no longer reaches database-gateway.ts: the walk no longer matches the entry imports');
+  for (const file of SPLICE_RUNTIME_INPUTS) {
+    assert.ok(references.has(file) || closure.has(file),
+      `${file} is read by the splice test but neither the reference patterns nor the bundle closure found it`);
   }
   const patterns = SUITES['ci-suites']['fleet-contract'];
-  // database-gateway.ts is not named by these two files: continuity.ts imports it, and the loader bundles that whole Worker
-  // closure (esbuild entryPoints above), so the test reaches it through the swap of the gateway caller. Its registration is
-  // checked here rather than through the reference patterns.
-  for (const file of SPLICE_RUNTIME_INPUTS) {
-    assert.ok(patterns.some((pattern) => globToRegExp(pattern).test(file)),
-      `${file} is loaded at run time by the splice test but no fleet-contract pattern covers it: ${patterns.join(' ')}`);
-  }
-  for (const file of [...references].sort()) {
-    assert.ok(patterns.some((pattern) => globToRegExp(pattern).test(file)),
-      `${file} is loaded at run time by the splice test but no fleet-contract pattern covers it: ${patterns.join(' ')}`);
-  }
+  const uncovered = [...new Set([...closure, ...references])].sort()
+    .filter((file) => !patterns.some((pattern) => globToRegExp(pattern).test(file)));
+  assert.deepEqual(uncovered, [],
+    `files in the splice test's run-time closure have no fleet-contract pattern: ${uncovered.join(', ')}`);
 });
 
 // Task 04f9b91b (FABLE-hosted-windows-suites §2.3): a host says what it lacks (CLUED_CI_HOST_LACKS, set by the hosted
