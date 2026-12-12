@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import test, { after } from 'node:test';
 import { CI_ROOT, DEBUG_INPUT_CONTRACT, FIRST_INSTALL_VHDX_DIRECTORY, RESIDENT_SERVICE_SID, companionWslMismatches, firstInstallCheck, LINUX_SCRIPTS, PLAN_CONTRACT, firstInstallKitOf, imageAssetOf, installedFleetMaterial, main, prepareInstall, readFirstInstallFacts, readKit, sourceHashOf } from '../install.mjs';
 import { buildUniversal } from '../universal.mjs';
+import { pyDumps } from '../pyjson.mjs';
 import { readPackageOnce } from '../../../upgrader/src/package.mjs';
 import { roles } from '../../../../actions-hosted-migration/independent-ci-v1/test/resident-v2-fixtures.mjs';
 import * as publishModule from '../publish.mjs';
@@ -388,6 +389,96 @@ test('first install refuses: residue by name, a kit not accepted, facts not this
     assert.throws(() => readKit(Buffer.from(JSON.stringify(forged))), { code: 'FIRST_INSTALL_KIT_IMAGES_NOT_THE_POLICIES' });
   });
 
+
+// ---- naming PR-F (task b886f783): the sealed kit of the previous Release carries linux-version-facts/1 (`generation`) in its template ----
+// publish's sealedTemplate takes the last sealed Release's kit; its bytes cannot change (PREPARE_SEALED_TEMPLATE_REFUSED), so readKit reads the old
+// facts the way readNode reads a node's own (readLegacyLinuxFacts), and what goes on to the new node's inputs is the /2 form. The refusals are
+// the same: only the old FORMAT is let through, never an unsettled template. The real kit this was found on: g20261211015616 (facts keys as below,
+// sorted, compact, `generation` 19).
+const LEGACY_FACTS = 'clued.independent-ci.linux-version-facts/1';
+const LEGACY_KEY = 'generation';   // LEGACY: the old name of upgradeOrdinal in /1 (vocabulary: legacy-read-install-state)
+function legacyKitBytes(w, over = {}) {
+  const k = JSON.parse(w.kitBytes.toString('utf8'));
+  const { upgradeOrdinal, contract: _c, ...rest } = JSON.parse(Buffer.from(k.template.versionFacts, 'base64').toString('utf8'));
+  const old = { ...rest, contract: LEGACY_FACTS, generation: upgradeOrdinal, ...over };
+  for (const [key, value] of Object.entries(old)) if (value === undefined) delete old[key];
+  k.template.versionFacts = Buffer.from(JSON.stringify(Object.fromEntries(Object.entries(old).sort(([a], [b]) => (a < b ? -1 : 1))))).toString('base64');
+  return Buffer.from(JSON.stringify(k));
+}
+const factsOfKit = bytes => JSON.parse(Buffer.from(JSON.parse(bytes.toString('utf8')).template.versionFacts, 'base64').toString('utf8'));
+
+test('readKit reads a kit whose template facts are linux-version-facts/1: the facts and the bytes handed on are /2 (the sealed bytes are not touched)', async () => {
+  const w = await getWorld();
+  const oldBytes = legacyKitBytes(w);
+  const old = factsOfKit(oldBytes), now = factsOfKit(w.kitBytes);
+  assert.equal(old.contract, LEGACY_FACTS);
+  assert.ok(Object.hasOwn(old, LEGACY_KEY) && !Object.hasOwn(old, 'upgradeOrdinal'), 'the fixture is the old shape');
+  const kit = readKit(oldBytes);
+  assert.equal(kit.facts.contract, 'clued.independent-ci.linux-version-facts/2');
+  assert.equal(kit.facts.upgradeOrdinal, old.generation);
+  assert.ok(!Object.hasOwn(kit.facts, LEGACY_KEY));
+  assert.equal(kit.factsBytes.toString('utf8'), pyDumps(kit.facts), 'the bytes handed on are the /2 document, written as readNode writes a node\'s own');
+  assert.deepEqual(JSON.parse(kit.factsBytes.toString('utf8')), now, 'the same facts the /2 kit of this node carries');
+  // everything else of the kit reads as before
+  const same = readKit(w.kitBytes);
+  assert.deepEqual([kit.record, kit.configCi, kit.images, kit.keyId, kit.toolchainNodeSha256], [same.record, same.configCi, same.images, same.keyId, same.toolchainNodeSha256]);
+});
+
+test('readKit: only the old FORMAT is let through, never an unsettled template or another format', async () => {
+  const w = await getWorld();
+  const REFUSED = { code: 'FIRST_INSTALL_KIT_TEMPLATE_NOT_A_SETTLED_UPGRADE_ORDINAL' };
+  assert.throws(() => readKit(legacyKitBytes(w, { staged: { generation: 20, manifestSha256: 'a'.repeat(64) } })), REFUSED, '/1 with a staged upgrade');
+  assert.throws(() => readKit(legacyKitBytes(w, { pinsOk: false })), REFUSED, '/1 whose pins are not ok');
+  assert.throws(() => readKit(legacyKitBytes(w, { pinsOk: undefined })), REFUSED, '/1 without pinsOk');
+  assert.throws(() => readKit(legacyKitBytes(w, { generation: undefined })), REFUSED, '/1 without a generation');
+  assert.throws(() => readKit(legacyKitBytes(w, { generation: 0 })), REFUSED, '/1 with an ordinal that is not one');
+  assert.throws(() => readKit(legacyKitBytes(w, { contract: 'clued.independent-ci.linux-version-facts/3' })), REFUSED, 'a format that is neither');
+  assert.throws(() => readKit(legacyKitBytes(w, { contract: 'clued.independent-ci.linux-version-facts/0' })), REFUSED, 'a format that is neither');
+  // the later checks still hold on the converted facts
+  assert.throws(() => readKit(legacyKitBytes(w, { ciSourceManifestSha256: 'b'.repeat(64) })), { code: 'FIRST_INSTALL_KIT_MANIFEST_NOT_THE_FACTS' });
+  const rolesOf = factsOfKit(w.kitBytes).roles;
+  assert.throws(() => readKit(legacyKitBytes(w, { roles: { ...rolesOf, gitleaks: { ...rolesOf.gitleaks, policySha256: 'c'.repeat(64) } } })), { code: 'FIRST_INSTALL_KIT_ROLE_NOT_THE_FACTS' });
+  // /2 as it was: staged and pins judged the same
+  const k = JSON.parse(w.kitBytes.toString('utf8'));
+  k.template.versionFacts = Buffer.from(JSON.stringify({ ...factsOfKit(w.kitBytes), pinsOk: false })).toString('base64');
+  assert.throws(() => readKit(Buffer.from(JSON.stringify(k))), REFUSED);
+});
+
+test('the publish side takes the sealed kit of the previous Release with /1 template facts: checkDeliveryKit (sealedTemplate, the candidate gate) passes it', async () => {
+  const w = await getWorld();
+  const oldBytes = legacyKitBytes(w);
+  const candidate = { kitSha256: sha(oldBytes), repository: w.acceptance.repository };
+  assert.doesNotThrow(() => publishModule.checkDeliveryKit(oldBytes, candidate));
+  // the hash of the sealed bytes is still what the gate holds (a converted copy is never what is compared)
+  assert.throws(() => publishModule.checkDeliveryKit(oldBytes, { ...candidate, kitSha256: sha(w.kitBytes) }), { code: 'FLEET_DELIVERY_KIT_REFUSED' });
+});
+
+test('first install from a kit with /1 template facts: the template facts the new node is given are /2 (first-install.py asserts it), the sealed kit is unchanged', async t => {
+  const w = await getWorld();
+  const oldBytes = legacyKitBytes(w);
+  const d = await tempDir(t, 'fleetlegacykit');
+  const from = path.join(d, 'from');
+  await fs.mkdir(from);
+  await fs.writeFile(path.join(from, `fleet-node-${VERSION}.first-install-kit.json`), oldBytes);
+  for (const l of w.kit.images.local) await fs.copyFile(path.join(w.from, l.asset), path.join(from, l.asset));
+  const { ciSourceManifestSha256: _s, ...draft } = w.acceptance;
+  const accepted = { ...draft, firstInstallKitSha256: sha(oldBytes) };
+  const sh = await sourceHashOf({ artifactPath: w.tar, artifactSha256: w.release.source.archive_sha256, acceptance: accepted });
+  const w2 = { ...w, from, kitBytes: oldBytes, acceptance: { ...accepted, ciSourceManifestSha256: sh.ciSourceManifestSha256 } };
+  const chk = await firstInstallCheck({ artifactPath: w.tar, artifactSha256: w.release.source.archive_sha256, acceptance: w2.acceptance, from });
+  assert.equal(chk.status, 'FIRST_INSTALL_INPUTS_ACCEPTED');
+  const site = await freshSite(t, w2), py = pythonTools();
+  const r = await prepareFresh(w2, site, path.join(site.d, 'work'), { python: py.fn });
+  assert.equal(r.status, 'FLEET_NODE_FIRST_INSTALL_PREPARED');
+  const fiArgs = py.calls[0].args;
+  const given = readJson(fiArgs[fiArgs.indexOf('--template-facts') + 1]);
+  assert.equal(given.contract, 'clued.independent-ci.linux-version-facts/2');
+  assert.equal(given.upgradeOrdinal, factsOfKit(oldBytes).generation);
+  assert.ok(!Object.hasOwn(given, LEGACY_KEY));
+  assert.equal(given.staged, null);
+  assert.equal(given.pinsOk, true);
+  assert.equal(sha(await fs.readFile(path.join(from, `fleet-node-${VERSION}.first-install-kit.json`))), sha(oldBytes), 'the kit as sealed is read, not rewritten');
+});
 
 // The acceptance in two halves, end to end on a real installed template node (Fable 3bc571a6 ruling section 3, Task 758989fa): prepare with
 // the node's own kit, readKit, record material and the archive's own source-hash, making the Release it needs (there is no release step:
