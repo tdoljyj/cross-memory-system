@@ -164,6 +164,57 @@ public static class BrokerPureTests
         }
     }
 
+    // 1942c168: a delivery renewed between two CheckLaunch rounds (the Broker rewrites pending.json: same operation, same request, a
+    // new expiresAt) is stale, not changed: the refusal's code is FLEET_REINSTALL_DELIVERY_EXPIRED (the preflight retries), never
+    // SUBJECT_CHANGED (FAILED). A pointer whose operationId or requestSha256 differs is still SUBJECT_CHANGED. Every mismatch is
+    // still reported at once, and a step that cannot be read after an earlier mismatch is named UNREADABLE:<step>, not dropped.
+    static void RenewedDeliveryLaunchCases(string dir) {
+        var check=typeof(FleetPull).GetMethod("CheckLaunch",BindingFlags.Static|BindingFlags.NonPublic);
+        Yes(check!=null,"CheckLaunch callable without host access");
+        var now=new DateTime(2026,12,5,1,10,0,DateTimeKind.Utc);
+        string node="11111111-0000-4000-8000-000000000001", binding="11111111-0000-4000-8000-000000000002";
+        string operation="33333333-0000-4000-8000-000000000001", other="33333333-0000-4000-8000-000000000009";
+        string receipt="{\"installedPackage\":{\"version\":\"g000036\"}}", request=new string('f',64);
+        string receiptSha=NodeProfileV2.HashBytes(Encoding.UTF8.GetBytes(receipt));
+        string fp="{\"repository\":\"fixture/repo\",\"version\":\"g000037\",\"grant_id\":\"22222222-0000-4000-8000-000000000001\","+
+            "\"receipt_id\":\"22222222-0000-4000-8000-000000000002\",\"accepted_at\":\"2026-12-05T00:00:00Z\","+
+            "\"request_sha256\":\""+new string('a',64)+"\",\"archive_sha256\":\""+new string('b',64)+"\",\"acceptance_sha256\":\""+new string('c',64)+"\"}";
+        Func<string,string,string,string> pointer=(op,sha,expires)=>"{\"contract\":\"clued.independent-ci.fleet-reinstall/1\",\"operationId\":\""+op+
+            "\",\"requestSha256\":\""+sha+"\",\"nodeId\":\""+node+"\",\"bindingId\":\""+binding+"\",\"bindingGeneration\":1,\"installGeneration\":1,"+
+            "\"installReceiptSha256\":\""+receiptSha+"\",\"onDuty\":false,\"hasPeer\":false,\"expiresAt\":\""+expires+"\",\"targetFingerprint\":"+fp+"}";
+        // name, operation on disk, request hash on disk, expiresAt on disk, binding generation live, current.json written, expected reasons
+        var cases=new object[][]{
+            new object[]{"renewed",operation,request,"2026-12-05T01:25:00Z",1L,true,"FLEET_REINSTALL_DELIVERY_EXPIRED"},
+            new object[]{"other-operation",other,request,"2026-12-05T01:25:00Z",1L,true,"FLEET_REINSTALL_SUBJECT_CHANGED,FLEET_REINSTALL_DELIVERY_EXPIRED"},
+            new object[]{"other-request",operation,new string('e',64),"2026-12-05T01:25:00Z",1L,true,"FLEET_REINSTALL_SUBJECT_CHANGED,FLEET_REINSTALL_DELIVERY_EXPIRED"},
+            new object[]{"renewed-and-binding",operation,request,"2026-12-05T01:25:00Z",2L,true,"FLEET_REINSTALL_BINDING_CHANGED,FLEET_REINSTALL_DELIVERY_EXPIRED"},
+            new object[]{"other-and-binding",other,request,"2026-12-05T01:25:00Z",2L,true,
+                "FLEET_REINSTALL_BINDING_CHANGED,FLEET_REINSTALL_SUBJECT_CHANGED,FLEET_REINSTALL_DELIVERY_EXPIRED"},
+            new object[]{"unreadable-after-mismatch",operation,request,"2026-12-05T01:25:00Z",2L,false,
+                "FLEET_REINSTALL_BINDING_CHANGED,FLEET_REINSTALL_DELIVERY_EXPIRED,UNREADABLE:current"} };
+        foreach (var c in cases) {
+            string root=Path.Combine(dir,"renew-"+c[0]), delivery=Path.Combine(root,"fleet-delivery");
+            foreach (var d in new[]{"install","upgrade","state","fleet-delivery"}) Directory.CreateDirectory(Path.Combine(root,d));
+            if ((bool)c[5]) File.WriteAllText(Path.Combine(root,"upgrade","current.json"),"{\"generation\":1,\"installReceiptSha256\":\""+receiptSha+"\"}");
+            string first=pointer(operation,request,"2026-12-05T01:05:00Z");
+            File.WriteAllText(Path.Combine(delivery,"pending.json"),pointer((string)c[1],(string)c[2],(string)c[3]));
+            var launch=new FleetPull.LaunchRequest { Operation=operation,Nonce="33333333-0000-4000-8000-000000000002",
+                Directory=delivery,Delivery=delivery,Pending=Renewal.Object(first),PointerHash=Renewal.Digest(first) };
+            var target=Renewal.Object(fp);
+            target["reinstall_eligible"]=true; target["has_other_healthy"]=false; target["reinstall_busy"]=false;
+            var live=new Renewal.Connection { Node=node,Binding=binding,Generation=(long)c[4],Expires=now.AddMinutes(5),OnDuty=false,FleetTarget=target };
+            string code=null, reasons=null;
+            try { check.Invoke(null,new object[]{root,launch,live,(Func<bool>)(()=>true),now}); }
+            catch (TargetInvocationException e) {
+                var refusal=e.InnerException as BrokerRefusal;
+                if (refusal==null) throw;
+                code=refusal.Code; reasons=refusal.Reasons==null ? null : string.Join(",",refusal.Reasons);
+            }
+            string expected=(string)c[6];
+            Yes(code==expected.Split(',')[0] && reasons==expected,"renewed-delivery launch "+c[0]+" -> "+code+" ["+reasons+"]");
+        }
+    }
+
     // a678486c: the server's refusal reasons (upper-cased only) must reach the fleet-pull answer; a server that
     // sends no reason-code-shaped text keeps the old RENEW_GATEWAY_REFUSED. Mirrors the removed RenewalTests case.
     static void FleetDelistCarriesServerReasons() {
@@ -444,6 +495,7 @@ public static class BrokerPureTests
         {
             ProfileConfigCases();
             InstallHoldLaunchCases(dir);
+            RenewedDeliveryLaunchCases(dir);
             FleetClearanceCases();
             var stageCaps=(long[])typeof(SwapBroker).GetField("StageMilliseconds",System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic).GetValue(null);
             Yes(stageCaps.Length==12&&stageCaps[10]==60000,"C2-probe-cap");
