@@ -299,15 +299,15 @@ Yes (-not (Test-HeartbeatDirectoryAcl $hbDir (Get-HeartbeatDirectorySddl $hbSid)
 Yes ($installText.Contains("Record 'heartbeat-token-acl'") -eq $false -and (Get-Content -LiteralPath (Join-Path $here 'verify-resident.ps1') -Raw).Contains("Record 'heartbeat-token-acl' `$hbAcl.ok `$hbAcl.detail")) 'heartbeat-verify-records-the-check'
 
 # 4c-3. The heartbeat connection id (merge train step 2b review): -HeartbeatBindingId is informational, only with -HeartbeatTokenFile; the
-#       plan and the receipt record it, the result prints the Owner's next step (link it on /bindings/failover, two-step confirmation). The
+#       plan and the receipt record it, the result prints the Owner's next step (a note that the connection was linked to the node when it was issued). The
 #       install makes no network call and uses no token for it.
 foreach ($name in @('install-resident.ps1:Get-HeartbeatNextStep', 'install-resident.ps1:Clear-SecretBytes', 'verify-resident.ps1:Get-HeartbeatBindingState', 'verify-resident.ps1:Get-Field')) { Yes ($functions.ContainsKey($name)) ('present:' + $name); . ([scriptblock]::Create($functions[$name])) }
 . ([scriptblock]::Create($hbPlan))
 $zh = { param([int[]]$c) -join @($c | ForEach-Object { [char]$_ }) }
 $hbId = '0a1b2c3d-0000-4000-8000-0000000000cc'
 $stepWith = Get-HeartbeatNextStep 'node-b' $hbId; $stepWithout = Get-HeartbeatNextStep 'node-b' $null
-# "qing Owner zai KooYomi de /bindings/failover ba xin-tiao lian-jie <id> gua-dao ben jie-dian <node> (liang-bu que-ren)"
-$wantWith = (& $zh 0x8bf7) + ' Owner ' + (& $zh 0x5728) + ' KooYomi ' + (& $zh 0x7684) + ' /bindings/failover ' + (& $zh 0x628a, 0x5fc3, 0x8df3, 0x8fde, 0x63a5) + ' ' + $hbId + ' ' + (& $zh 0x6302, 0x5230, 0x672c, 0x8282, 0x70b9) + ' node-b' + (& $zh 0xff08, 0x4e24, 0x6b65, 0x786e, 0x8ba4, 0xff09)
+# "xin-tiao lian-jie <id> qian-fa shi yi gua-hao (ben jie-dian <node>)"
+$wantWith = (& $zh 0x5fc3, 0x8df3, 0x8fde, 0x63a5) + ' ' + $hbId + ' ' + (& $zh 0x7b7e, 0x53d1, 0x65f6, 0x5df2, 0x6302, 0x597d, 0xff08, 0x672c, 0x8282, 0x70b9) + ' node-b' + (& $zh 0xff09)
 Yes ($stepWith -ceq $wantWith) 'heartbeat-next-step:with-the-connection-id'
 Yes ($stepWithout -ceq $wantWith.Replace(' ' + $hbId + ' ', '')) 'heartbeat-next-step:the-same-step-without-an-id'
 $hbInstallCode = @((Get-Content -LiteralPath (Join-Path $here 'install-resident.ps1')) | Where-Object { $_ -notmatch '^\s*#' }) -join "`n"

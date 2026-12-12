@@ -141,7 +141,7 @@
   "apps/clued-cloud/tests/merge-admission-measurement-history-db.test.mjs": 9,
   "apps/clued-cloud/tests/merge-queue-ci-join-only-db.test.mjs": 7,
   "apps/clued-cloud/tests/merge-queue-resident-db.test.mjs": 4,
-  "apps/clued-cloud/tests/merge-train-failover-db.test.mjs": 44,
+  "apps/clued-cloud/tests/merge-train-failover-db.test.mjs": 4,
   "apps/clued-cloud/tests/merge-train-handover-db.test.mjs": 6,
   "apps/clued-cloud/tests/merge-train-landing-db.test.mjs": 5,
   "apps/clued-cloud/tests/merge-train-queue-ui.test.mjs": 1,

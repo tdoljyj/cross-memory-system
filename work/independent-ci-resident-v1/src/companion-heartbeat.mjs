@@ -19,8 +19,8 @@
 // auto_handovers:[{ receipt_id, from_binding_id, to_binding_id, effective_at, trigger, created_at }] } (parseHeartbeatReply, tolerant:
 // a missing or unknown optional part never makes a beat count as failed; node_binding_id is the node's CI connection the beat was
 // recorded on, via_link whether it came through the linked heartbeat connection) or { status:'rejected', error_code:
-// 'ci_node_not_registered' } (the heartbeat connection is not linked to a node, which the Owner does on KooYomi's
-// /bindings/failover) or 'heartbeat_connection_only' (the server took the token for a heartbeat connection and refused the action:
+// 'ci_node_not_registered' } (the heartbeat connection is not linked to a node; the link is made when the token is issued
+// on KooYomi's /oauth/connections, where the Owner picks the node) or 'heartbeat_connection_only' (the server took the token for a heartbeat connection and refused the action:
 // should not happen for ci_node_heartbeat; a misconfiguration, never "token refused"). The server lists only automatic take-overs TO this node's connection (the last 24 hours), by connection id, never by
 // node name (so there is no name to compare: R3 MINOR 9 is moot on the real wire): the companion comments once per receipt on the
 // compute panel's issue with the Owner's gh login, @-mentioning the Owner, marked <!-- clued-auto-handover:<receipt id> --> (the
