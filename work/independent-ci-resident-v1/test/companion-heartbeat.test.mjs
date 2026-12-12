@@ -351,22 +351,18 @@ test('诊断保存和换手通知待决时仍发送 HALTED、停机，并立即�
   assert.equal(f.confirmations.at(-1).tokenHash, createHash('sha256').update(ROTATED_TOKEN).digest('hex'));
 });
 
-// task b886f783 PR-B（双读，过渡期）：旧版证据（schemaVersion 1，带旧数字副本字段）仍读得出，原样按 v1 转发，
-// 不替它拼版本串；v2 与 v1 的字段不混，数字副本坏了就不收。
+// task b886f783 PR-G：旧版证据（schemaVersion 1，带旧数字副本字段）不再转发——服务端也已不收。
 // 旧字段名只在这一处写出。
 const OLD_COPY = 'packageGeneration';
-test('心跳双读旧版证据：schemaVersion 1 照转发 v1 形状，不混入 packageVersion', () => {
+test('心跳不再转发旧版证据：schemaVersion 1 一律不带 fleet_delivery', () => {
   const at = new Date(NOW - MIN).toISOString();
   const old = { schemaVersion: 1, nodeId: RECEIPT, bindingGeneration: 6, [OLD_COPY]: 25, installGeneration: 1,
     installReceiptSha256: SRC, windowsSourceSha256: SRC, linuxSourceSha256: SRC, brokerEvidenceSha256: SRC, linuxFactsSha256: SRC,
     brokerObservedAt: at, linuxObservedAt: at, linuxReady: true, acl: true, connectionCarry: true };
   const input = { nodeName: 'node-b', scope: 'global', status: status(), serviceRunning: true, now: NOW };
-  const sent = heartbeatPayload({ ...input, delivery: old }).fleet_delivery;
-  assert.equal(sent.schemaVersion, 1);
-  assert.equal(sent[OLD_COPY], 25);
-  assert.equal(Object.hasOwn(sent, 'packageVersion'), false);
-  assert.equal(heartbeatPayload({ ...input, delivery: { ...old, [OLD_COPY]: 'g25' } }).fleet_delivery, undefined);
-  assert.equal(heartbeatPayload({ ...input, delivery: { ...old, [OLD_COPY]: 0 } }).fleet_delivery, undefined);
+  assert.equal(heartbeatPayload({ ...input, delivery: old }).fleet_delivery, undefined);
+  assert.equal(heartbeatPayload({ ...input, delivery: { ...old, packageVersion: 'g000025' } }).fleet_delivery, undefined);
+  assert.equal(heartbeatPayload({ ...input, delivery: { ...old, [OLD_COPY]: null } }).fleet_delivery, undefined);
 });
 
 test('心跳只转发本代和双端 Source 证据的许可字段', () => {

@@ -16,26 +16,16 @@ export const freshDeliveryTime = (time, now) => typeof time === 'string' && time
 const hex = value => typeof value === 'string' && HEX64.test(value);
 const time = value => typeof value === 'string' && /^[0-9T:.Z+-]{20,40}$/.test(value) && Number.isFinite(Date.parse(value));
 
-// 交付证据 v2（task b886f783 PR-B，方案 §4.2）：版本只带串 packageVersion，不再带数字副本。
-// installGeneration（本机升级序号）与 bindingGeneration（连接凭据轮换号）不在本 PR 改名。
-//
-// 双读（过渡期，方案 §8 PR-G 清理时删）：旧版证据 schemaVersion 1 带的是数字副本 packageGeneration，仍然读得出、原样（v1 形状）转发，
-// 不替它拼版本串（不凭数字回拼）。本节点自己读出的证据一律 v2；v1 只会来自旧版 Broker 留下的交付文件。
-// 数字副本的线上写法与旧版一致：小于 10^15 写数字，不小于 10^15 写规范十进制串。
-const legacyGenerationOk = x => x === null || (typeof x === 'number'
-  ? Number.isSafeInteger(x) && x >= 1 && x < 1e15
-  : typeof x === 'string' && /^[1-9][0-9]{15,}$/.test(x));
+// 交付证据 v2（task b886f783 PR-B，方案 §4.2）：版本只带串 packageVersion，不带数字副本；服务端只收 schemaVersion 2（PR-G 清理）。
+// installGeneration（本机升级序号的线上键名）与 bindingGeneration（连接凭据轮换号）不在本任务改名。
 export function fleetEvidencePayload(value) {
-  const legacy = plain(value) && value.schemaVersion === 1;
-  if (!plain(value) || (value.schemaVersion !== 2 && !legacy) || !UUID.test(value.nodeId ?? '') ||
+  if (!plain(value) || value.schemaVersion !== 2 || !UUID.test(value.nodeId ?? '') ||
       !int(value.bindingGeneration) || !int(value.installGeneration) ||
-      !(legacy ? legacyGenerationOk(value.packageGeneration)
-        : value.packageVersion === null || versionOrderOf(value.packageVersion) !== null) ||
+      !(value.packageVersion === null || versionOrderOf(value.packageVersion) !== null) ||
       !hashes.every(key => hex(value[key])) || !time(value.brokerObservedAt) || !time(value.linuxObservedAt)) return null;
   return {
-    schemaVersion: legacy ? 1 : 2, nodeId: value.nodeId, bindingGeneration: value.bindingGeneration,
-    ...(legacy ? { packageGeneration: value.packageGeneration } : { packageVersion: value.packageVersion }),
-    installGeneration: value.installGeneration,
+    schemaVersion: 2, nodeId: value.nodeId, bindingGeneration: value.bindingGeneration,
+    packageVersion: value.packageVersion, installGeneration: value.installGeneration,
     brokerObservedAt: value.brokerObservedAt, linuxObservedAt: value.linuxObservedAt,
     ...Object.fromEntries(hashes.map(key => [key, value[key]])),
     ...Object.fromEntries(optionalHashes.map(key => [key, hex(value[key]) ? value[key] : null])),

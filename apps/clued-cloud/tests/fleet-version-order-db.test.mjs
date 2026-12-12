@@ -1,7 +1,7 @@
-// 服务端双收节点版本串 g 与 v（任务 b886f783 PR-A，PLAN-version-naming-20261212-v3 §1.4、§3、§4.2、§8）。
-// 节点交付证据 schemaVersion 2 带 packageVersion（字符串，v 加 14 位时间戳，或旧 g 串）；schemaVersion 1 带旧的数字键（见下 v1 夹具）照收。
+// 服务端对节点版本串 g 与 v 的收取（任务 b886f783 PR-A 加、PR-G 清理，PLAN-version-naming-20261212-v3 §1.4、§3、§4.2、§6 S6、§8）。
+// 节点交付证据只收 schemaVersion 2，带 packageVersion（字符串，v 加 14 位时间戳，或旧 g 串）；schemaVersion 1（旧数字键）整条拒。
 // 版本比较键 fleet_version_order_v1 给 g、v 两类同一把尺；fleet_version_prefix_v1 只在每台在班节点的最新证据都是 2 时才返回 'v'；
-// 列车节点视图 ci_train_fleet_v1 在原有的数字字段之外多给 version 文本，页面直接显示它，不经数字回拼。
+// 列车节点视图 ci_train_fleet_v1 给 version 文本，页面直接显示它，不再有旧数字字段。
 // 全部走真实心跳入口（clued_work_verify_v1 的 ci_node_heartbeat），库为隔离库，库按文件名顺序重放全部迁移。
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -18,11 +18,12 @@ async function setup(t) {
 
 const dbNow = async d => (await d.one(d.admin, 'select clock_timestamp() v')).v.toISOString();
 // 证据 v2：与 v1 同形，旧版本数字键换成 packageVersion（字符串），旧本机序号键换成 upgradeOrdinal。
-const v2 = (node, source, at, packageVersion, extra = {}) => {
-  const { packageGeneration, installGeneration, ...rest } = testDelivery(node, source, 1, at);
-  return { ...rest, schemaVersion: 2, upgradeOrdinal: 1, packageVersion, ...extra };
+const v2 = (node, source, at, packageVersion, extra = {}) => ({ ...testDelivery(node, source, null, at), upgradeOrdinal: 1, packageVersion, ...extra });
+// 证据 v1（旧形状，已无发送方，服务端整条拒）：schemaVersion 1，旧数字副本与旧本机序号键，没有 packageVersion、upgradeOrdinal。
+const v1 = (node, source, at, order, extra = {}) => {
+  const { packageVersion, upgradeOrdinal, ...rest } = testDelivery(node, source, null, at);
+  return { ...rest, schemaVersion: 1, installGeneration: 2, packageGeneration: order, ...extra };
 };
-const v1 = (node, source, at, order, extra = {}) => ({ ...testDelivery(node, source, order, at), ...extra });
 
 async function heartbeat(d, node, source, delivery) {
   const at = await dbNow(d);
@@ -34,6 +35,11 @@ const fleet = async (d, name) => (await d.admin.query('select clued_private.ci_t
 const order = async (d, version) => (await d.admin.query('select clued_private.fleet_version_order_v1($1)::text v', [version])).rows[0].v;
 const evidenceOk = async (d, evidence) => (await d.admin.query('select clued_private.fleet_delivery_evidence_ok_v1($1::jsonb) v',
   [JSON.stringify(evidence)])).rows[0].v;
+// 服务端不再收 v1，但清理前入库的 v1 行可能还在：直接把已存的证据行改回 v1 形态，读的是同一条已存行。
+const storeV1 = async (d, node, source, order) => {
+  const at = await dbNow(d);
+  await d.admin.query('update clued_private.fleet_node_delivery_evidence_v1 set evidence=$2::jsonb where node_id=$1', [node.id, JSON.stringify(v1(node.id, source, at, order))]);
+};
 const prefix = async d => (await d.admin.query('select clued_private.fleet_version_prefix_v1() v')).rows[0].v;
 
 test('fleet_version_order_v1：g000040 < g20261212131941 < v20261213093000，旧日期 tag 与非版本串没有键', async t => {
@@ -54,7 +60,7 @@ test('fleet_version_order_v1：g000040 < g20261212131941 < v20261213093000，旧
   }
 });
 
-test('证据 v2：packageVersion 字符串入库，ci_train_fleet_v1 给出 version 文本；证据 v1 照旧入库', async t => {
+test('证据 v2：packageVersion 字符串入库，ci_train_fleet_v1 给出 version 文本', async t => {
   const d = await setup(t);
   const desk = await d.addNode('desk');
   const source = d.digest('desk source');
@@ -66,7 +72,7 @@ test('证据 v2：packageVersion 字符串入库，ci_train_fleet_v1 给出 vers
   assert.equal(Object.hasOwn(stored, 'packageGeneration'), false);
   const row = await fleet(d, 'desk');
   assert.equal(row.version, 'v20261213093000', JSON.stringify(row));
-  assert.ok(Object.hasOwn(row, 'generation'), '原数字字段保留，只加 version');
+  assert.equal(Object.hasOwn(row, 'generation'), false, '旧数字字段已删，只给 version');
   // 合并排队页的答复把 version 原样带给页面。
   const seen = await d.db.native('clued_merge_train_view_v1', {});
   assert.equal(seen.nodes.find(node => node.name === 'desk').version, 'v20261213093000', JSON.stringify(seen.nodes));
@@ -75,31 +81,43 @@ test('证据 v2：packageVersion 字符串入库，ci_train_fleet_v1 给出 vers
   const old = await heartbeat(d, desk, source, at => v2(desk.id, source, at, 'g20261212131941'));
   assert.equal(old.status, 'ok', JSON.stringify(old));
   const oldRow = await fleet(d, 'desk');
-  assert.deepEqual([oldRow.version, oldRow.generation], ['g20261212131941', 20261212131941], JSON.stringify(oldRow));
-
-  // 反向：证据 v1（旧数字键）照旧入库，version 由数字拼回 g 串。
-  const legacy = await heartbeat(d, desk, source, at => v1(desk.id, source, at, 36));
-  assert.equal(legacy.status, 'ok', JSON.stringify(legacy));
-  const stored1 = (await d.admin.query('select evidence from clued_private.fleet_node_delivery_evidence_v1 where node_id=$1', [desk.id])).rows[0].evidence;
-  assert.equal(stored1.schemaVersion, 1);
-  assert.equal(stored1.packageGeneration, 36);
-  const row1 = await fleet(d, 'desk');
-  assert.deepEqual([row1.version, row1.generation], ['g000036', 36], JSON.stringify(row1));
+  assert.equal(oldRow.version, 'g20261212131941', JSON.stringify(oldRow));
 });
 
-test('证据校验：schemaVersion 1 与 2 各收各的字段，混用与坏串一律拒；被拒的证据不入库', async t => {
+// 清理（PR-G）：schemaVersion 1 不再有发送方，服务端整条拒；被拒的证据让整条心跳拒绝，库里不留 v1 行，已入库的 v2 证据不被改。
+test('证据 v1 被拒：经心跳入口整条拒绝，不入库，不盖掉已有的 v2 证据；带 packageVersion 的 v1 同样拒', async t => {
+  const d = await setup(t);
+  const desk = await d.addNode('desk');
+  const source = d.digest('desk source');
+  assert.equal((await heartbeat(d, desk, source, at => v2(desk.id, source, at, 'v20261213093000'))).status, 'ok');
+  for (const [name, delivery] of Object.entries({
+    '旧数字键 v1': at => v1(desk.id, source, at, 36),
+    '数字副本为 null 的 v1': at => v1(desk.id, source, at, null),
+    'v1 带 packageVersion': at => v1(desk.id, source, at, 36, { packageVersion: 'v20261213093000' }),
+    'v2 形状但 schemaVersion 写 1': at => ({ ...v2(desk.id, source, at, 'v20261213093000'), schemaVersion: 1 }),
+  })) {
+    await assert.rejects(heartbeat(d, desk, source, delivery), /fleet_delivery_evidence_invalid/, name);
+  }
+  const stored = (await d.admin.query('select evidence from clued_private.fleet_node_delivery_evidence_v1 where node_id=$1', [desk.id])).rows;
+  assert.equal(stored.length, 1);
+  assert.equal(stored[0].evidence.schemaVersion, 2);
+  assert.equal(stored[0].evidence.packageVersion, 'v20261213093000');
+  assert.equal((await fleet(d, 'desk')).version, 'v20261213093000');
+});
+
+test('证据校验：只收 schemaVersion 2，旧数字键与混用、坏串一律拒；被拒的证据不入库', async t => {
   const d = await setup(t);
   const node = d.uuid(), source = d.digest('source'), at = '2026-12-12T00:00:00.000Z';
   const ok = await (async () => ({
-    v1: await evidenceOk(d, v1(node, source, at, 36)),
-    v1Null: await evidenceOk(d, v1(node, source, at, null)),
     v2: await evidenceOk(d, v2(node, source, at, 'v20261213093000')),
     v2Old: await evidenceOk(d, v2(node, source, at, 'g000040')),
     v2Null: await evidenceOk(d, v2(node, source, at, null)),
     v2Install: await evidenceOk(d, (({ upgradeOrdinal, ...rest }) => ({ ...rest, installGeneration: 2 }))(v2(node, source, at, 'v20261213093000'))),
   }))();
-  assert.deepEqual(ok, { v1: true, v1Null: true, v2: true, v2Old: true, v2Null: true, v2Install: true });
+  assert.deepEqual(ok, { v2: true, v2Old: true, v2Null: true, v2Install: true });
   const refused = {
+    'v1 旧数字键': v1(node, source, at, 36),
+    'v1 数字副本为 null': v1(node, source, at, null),
     'v1 带 packageVersion': v1(node, source, at, 36, { packageVersion: 'v20261213093000' }),
     'v1 带 upgradeOrdinal': v1(node, source, at, 36, { upgradeOrdinal: 1 }),
     'v2 带 packageGeneration': v2(node, source, at, 'v20261213093000', { packageGeneration: 36 }),
@@ -126,7 +144,7 @@ test('证据校验：schemaVersion 1 与 2 各收各的字段，混用与坏串�
   assert.equal((await d.admin.query('select count(*)::int n from clued_private.fleet_node_delivery_evidence_v1 where node_id=$1', [desk.id])).rows[0].n, 0);
 });
 
-test('fleet_version_prefix_v1：有一台在班节点最新证据 schemaVersion=1 即 g，全部为 2 才 v', async t => {
+test('fleet_version_prefix_v1：有一台在班节点已存的最新证据 schemaVersion=1 即 g，全部为 2 才 v', async t => {
   const d = await setup(t);
   const desk = await d.addNode('desk');
   const turing = await d.addNode('turing');
@@ -134,12 +152,13 @@ test('fleet_version_prefix_v1：有一台在班节点最新证据 schemaVersion=
   assert.equal(await prefix(d), 'g', '没有任何证据：证明不了谁读得懂 v');
   assert.equal((await heartbeat(d, desk, sources.desk, at => v2(desk.id, sources.desk, at, 'g20261212131941'))).status, 'ok');
   assert.equal(await prefix(d), 'g', '另一台没有证据');
-  assert.equal((await heartbeat(d, turing, sources.turing, at => v1(turing.id, sources.turing, at, 40))).status, 'ok');
-  assert.equal(await prefix(d), 'g', '有一台最新证据是 schemaVersion 1');
+  assert.equal((await heartbeat(d, turing, sources.turing, at => v2(turing.id, sources.turing, at, 'g20261212131941'))).status, 'ok');
+  await storeV1(d, turing, sources.turing, 40);
+  assert.equal(await prefix(d), 'g', '有一台已存的最新证据是 schemaVersion 1');
   assert.equal((await heartbeat(d, turing, sources.turing, at => v2(turing.id, sources.turing, at, 'g20261212131941'))).status, 'ok');
   assert.equal(await prefix(d), 'v', '两台都是 schemaVersion 2');
-  // “最新”：同一台回到 v1（例如回滚重装）就不再是 v。
-  assert.equal((await heartbeat(d, desk, sources.desk, at => v1(desk.id, sources.desk, at, 40))).status, 'ok');
+  // “最新”：同一台已存的证据是 v1 就不是 v。
+  await storeV1(d, desk, sources.desk, 40);
   assert.equal(await prefix(d), 'g');
   assert.equal((await heartbeat(d, desk, sources.desk, at => v2(desk.id, sources.desk, at, 'g20261212131941'))).status, 'ok');
   assert.equal(await prefix(d), 'v');
@@ -211,4 +230,16 @@ test('发布探针 fleetVersionV2：迁移应用后读回为真，证据函数�
   const body = (await d.admin.query(`select pg_get_functiondef('clued_private.fleet_delivery_evidence_ok_v1(jsonb)'::regprocedure) v`)).rows[0].v;
   await d.admin.query(body.replaceAll('packageVersion', 'packageVersionX'));
   assert.equal((await interfaces()).fleetVersionV2, false);
+});
+
+// 清理迁移的探针 fleetEvidenceCleanup：迁移应用后读回为真；证据函数体放回接受 schemaVersion 1 的旧分支则读回为假。
+test('发布探针 fleetEvidenceCleanup：迁移应用后读回为真，证据函数体放回 v1 分支则读回为假', async t => {
+  const d = await setup(t);
+  const plan = releaseRequirements('0'.repeat(40), file => readFileSync(new URL(`../../../${file}`, import.meta.url)));
+  await d.admin.query('create schema if not exists supabase_migrations; create table if not exists supabase_migrations.schema_migrations(version text primary key, name text, statements text[])');
+  const interfaces = async () => (await d.admin.query(readbackSql(plan)))[1].rows[0].jsonb_build_object.interfaces;
+  assert.equal((await interfaces()).fleetEvidenceCleanup, true);
+  const body = (await d.admin.query(`select pg_get_functiondef('clued_private.fleet_delivery_evidence_ok_v1(jsonb)'::regprocedure) v`)).rows[0].v;
+  await d.admin.query(body.replace(`if e->'schemaVersion' is distinct from '2'::jsonb then`, `if e->'schemaVersion' not in ('1'::jsonb,'2'::jsonb) then`));
+  assert.equal((await interfaces()).fleetEvidenceCleanup, false);
 });

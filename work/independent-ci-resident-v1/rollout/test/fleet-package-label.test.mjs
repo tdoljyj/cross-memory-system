@@ -251,7 +251,7 @@ test('安装入口只从同版本的已验 tar 和接受文件推导包身份', 
   assert.deepEqual(readArchive(tar, digest, acceptance).installedPackage, { ...installedPackage, archiveSha256: digest });
 });
 
-async function installed(t, { legacy = false, local = 1, changedWindows = false, oldLinux = false, marker = 'old' } = {}) {
+async function installed(t, { legacy = false, local = 1, changedWindows = false, oldLinux = false, marker = 'new' } = {}) {
   const root = await tempRoot(t);
   const policy = { residentManifestSha256: hash('d'), ciSourceManifestSha256: installedPackage.ciSourceManifestSha256 };
   const packageManifestSha256 = hash('e'), policySha256 = hash('f'), installReceiptSha256 = hash('1');
@@ -270,7 +270,7 @@ async function installed(t, { legacy = false, local = 1, changedWindows = false,
   await write('upgrade/current.json', current);
   await write(`upgrade/mailbox/responses/${VERSION_FACTS_FILE}`, facts);
   if (!legacy) {
-    // marker：old = 旧名 installed-package.json（键 installedPackage）；new = 新名 installed-version.json（键 installedVersion）；
+    // marker：new = config/installed-version.json（键 installedVersion）；old = 只有已删的旧名 installed-package.json（不读）；
     // both-bad = 新名在场但内容不合（旧名完好）：只看新名，不退到旧名上。
     if (marker === 'new') await write('config/installed-version.json', { installedVersion: installedPackage, packageManifestSha256, installReceiptSha256 });
     else if (marker === 'both-bad') {
@@ -302,15 +302,14 @@ test('旧包重装后的本机计数为 1，状态、自检及文本显示同一
   ]);
 });
 
-// task b886f783 PR-B（方案 §4.2）：已装标记写入端改名 config\installed-version.json（键 installedVersion）；读的一方过渡期两名都读，
-// 新名在场只看新名。
-test('已装标记：新名 installed-version.json 读得出；旧名 installed-package.json 照读；新名在场只看新名', async t => {
+// 已装标记只有 config\installed-version.json（键 installedVersion）；旧名 installed-package.json 不再读（task b886f783 PR-G）。
+test('已装标记：新名 installed-version.json 读得出；旧名 installed-package.json 不读；新名读坏不退到旧名', async t => {
   const fresh = await installed(t, { marker: 'new' });
   assert.equal(fresh.view.installedPackage.status, 'verified');
   assert.equal(fresh.view.installedPackage.version, installedPackage.version);
   const old = await installed(t, { marker: 'old' });
-  assert.equal(old.view.installedPackage.status, 'verified');
-  assert.equal(old.view.installedPackage.version, installedPackage.version);
+  assert.notEqual(old.view.installedPackage.status, 'verified', '只有旧名：不读');
+  assert.equal(old.view.installedPackage.version, null);
   const bad = await installed(t, { marker: 'both-bad' });
   assert.equal(bad.view.installedPackage.status, 'failed', '新名内容不合不退到旧名');
 });
@@ -461,7 +460,7 @@ for (const version of ['g000023', 'g000024']) {
     await new StatusFile(path.join(root, 'state', 'status.json')).write(board.snapshot());
     assert.equal((await readStatus(root)).versions.installedPackage.version, identity.version);
     assert.equal((await label()).split('\r\n')[0], identity.version);
-    await write('config/installed-package.json', { installedPackage, packageManifestSha256: hash('0'), installReceiptSha256: hash('1') });
+    await write('config/installed-version.json', { installedVersion: installedPackage, packageManifestSha256: hash('0'), installReceiptSha256: hash('1') });
     assert.equal((await refresh()).installedPackage.version, identity.version);
     const realOpen = fs.open.bind(fs);
     let reads = 0;

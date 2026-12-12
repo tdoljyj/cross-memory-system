@@ -720,40 +720,33 @@ test('拒读、代次冲突和旧安装回执发生在 W1 前', async t => {
     assert.equal(py.pauses.length, 0);
   }
 });
-// Naming PR-C (plan 1.4): an installed node's current.json still carries the old key `generation` until the reinstall replaces it.
-// readLegacyInstallState is the one reader of both names; a node that names two different ordinals is refused before W1.
-test('readLegacyInstallState: reads the old `generation` key and the new `upgradeOrdinal` key; two different ordinals are refused', async () => {
-  const { readLegacyInstallState } = await import('../install.mjs');
-  assert.equal(readLegacyInstallState({ generation: 3 }).upgradeOrdinal, 3, 'an installed node of before the rename');
-  assert.equal(readLegacyInstallState({ upgradeOrdinal: 4 }).upgradeOrdinal, 4, 'a node installed after the rename');
-  assert.equal(readLegacyInstallState({ generation: 4, upgradeOrdinal: 4 }).upgradeOrdinal, 4, 'both names, the same number');
-  assert.equal(readLegacyInstallState({ generation: 1, linux: { generation: 2 } }).linuxUpgradeOrdinal, 2);
-  assert.equal(readLegacyInstallState({ upgradeOrdinal: 1, linux: { upgradeOrdinal: 5 } }).linuxUpgradeOrdinal, 5);
-  assert.throws(() => readLegacyInstallState({ generation: 3, upgradeOrdinal: 4 }), { code: 'FLEET_INSTALL_STATE_ORDINAL_CONFLICT' });
-  assert.throws(() => readLegacyInstallState({ upgradeOrdinal: 1, linux: { generation: 1, upgradeOrdinal: 2 } }), { code: 'FLEET_INSTALL_STATE_ORDINAL_CONFLICT' });
-  for (const bad of [{}, { generation: 0 }, { generation: '2' }, { upgradeOrdinal: 1.5 }, null]) {
-    assert.throws(() => readLegacyInstallState(bad), { code: 'FLEET_INSTALL_STATE_ORDINAL_INVALID' }, JSON.stringify(bad));
-  }
-});
-
-test('prepare: an installed current.json that names two different upgrade ordinals is refused before W1; one that still has only the old key is prepared', async t => {
+// Naming PR-G (plan 6 S6): the reads of the old names in an installed node's current.json are deleted. The record names its ordinal
+// `upgradeOrdinal` (and so does its linux record); one that does not is refused before W1, nothing is paused, no tool runs.
+test('prepare: an installed current.json without a valid upgradeOrdinal (or whose linux record has none) is refused before W1', async t => {
   const w = await getWorld(), n = await nodeSite(t, 'a', fleetFacts());
   const file = path.join(n.root, 'upgrade', 'current.json');
   const cur = readJson(file);
-  const ordinal = cur.upgradeOrdinal ?? cur.generation;
-  assert.equal(ordinal, 1);
-  await fs.writeFile(file, JSON.stringify({ ...cur, generation: ordinal, upgradeOrdinal: ordinal + 1 }));
+  assert.equal(cur.upgradeOrdinal, 1);
+  const withoutLinux = key => { const o = { ...cur, linux: { ...cur.linux } }; delete o.linux[key]; return o; };
+  const cases = {
+    'the key is missing': (({ upgradeOrdinal, ...rest }) => rest)(cur),
+    'the key is not an integer': { ...cur, upgradeOrdinal: 1.5 },
+    'the key is zero': { ...cur, upgradeOrdinal: 0 },
+    'the key is a string': { ...cur, upgradeOrdinal: '1' },
+    'the linux record has none': withoutLinux('upgradeOrdinal'),
+  };
+  let i = 0;
+  for (const [name, record] of Object.entries(cases)) {
+    await fs.writeFile(file, JSON.stringify(record));
+    const py = pythonTools();
+    await assert.rejects(prepare(w, n, path.join(n.dir, 'refused-' + i++), { python: py.fn, readCiConnection: async () => fixtureCiConnection(n) }),
+      { code: 'FLEET_INSTALL_STATE_ORDINAL_INVALID' }, name);
+    assert.equal(py.pauses.length, 0, 'nothing was paused');
+    assert.equal(py.calls.length, 0, 'no tool ran');
+  }
+  await fs.writeFile(file, JSON.stringify(cur));
   const py = pythonTools();
-  await assert.rejects(prepare(w, n, path.join(n.dir, 'conflict'), { python: py.fn, readCiConnection: async () => fixtureCiConnection(n) }),
-    { code: 'FLEET_INSTALL_STATE_ORDINAL_CONFLICT' });
-  assert.equal(py.pauses.length, 0, 'nothing was paused');
-  assert.equal(py.calls.length, 0, 'no tool ran');
-  // the node of before the rename: the old key only
-  const legacy = { ...cur }; delete legacy.upgradeOrdinal; legacy.generation = ordinal;
-  if (legacy.linux) { legacy.linux = { ...legacy.linux }; legacy.linux.generation = legacy.linux.upgradeOrdinal ?? legacy.linux.generation; delete legacy.linux.upgradeOrdinal; }
-  await fs.writeFile(file, JSON.stringify(legacy));
-  const py2 = pythonTools();
-  const result = await prepare(w, n, path.join(n.dir, 'legacy'), { python: py2.fn, readCiConnection: async () => fixtureCiConnection(n) });
+  const result = await prepare(w, n, path.join(n.dir, 'settled'), { python: py.fn, readCiConnection: async () => fixtureCiConnection(n) });
   assert.equal(result.status, 'FLEET_NODE_INSTALL_PREPARED');
 });
 test('普通权限 prepare 接受上一代 Source 的 Broker 观测，无需读取专用记录', async t => {

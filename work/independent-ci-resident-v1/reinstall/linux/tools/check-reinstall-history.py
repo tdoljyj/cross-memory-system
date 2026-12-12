@@ -23,8 +23,8 @@ STATE = '/var/lib/clued-independent-ci/resident'
 WINDOWS = '/mnt/c/ProgramData/CluedIndependentCI/resident/upgrade'
 GROUPS = {'upgrade-v2': (OPT + '/upgrade-v2', 'upgrade-v2'),
           'upgrade-ordinals': (OPT + '/upgrade-ordinals', 'upgrade-ordinals'),
-          'upgrade-v1': (OPT + '/upgrade-v1', 'upgrade-v1'),            # LEGACY transition entry (PR-G deletes the V1 lines)
-          'generations': (OPT + '/generations', 'generations'),         # LEGACY transition entry
+          'upgrade-v1': (OPT + '/upgrade-v1', 'upgrade-v1'),            # permanent: legacy-reinstall-history-reader
+          'generations': (OPT + '/generations', 'generations'),         # permanent: legacy-reinstall-history-reader
 
           'archive': (OPT + '/archive', 'opt-archive'),
           'upgrade-state': (STATE + '/upgrade', 'upgrade-state'),
@@ -79,7 +79,11 @@ def parse_plan(text):
         k, sep, v = line.partition('=')
         need(sep and k not in fields, 'UNINSTALL_PLAN_FIELD_INVALID')
         fields[k] = v
-    need(set(fields) == {'active', 'opt', 'units', 'saved-wsl-conf', 'upgrade-v2', 'upgrade-ordinals', 'upgrade-v1', 'generations', 'archive', 'staging', 'upgrade-state', 'saved-plans'}, 'UNINSTALL_PLAN_FIELDS_CHANGED')
+    base = {'active', 'opt', 'units', 'saved-wsl-conf', 'upgrade-v2', 'upgrade-ordinals', 'archive', 'staging', 'upgrade-state', 'saved-plans'}
+    # Permanent: a plan printed by an uninstaller of an older package still carries the two old-layout fields (both or neither).
+    need(set(fields) in (base, base | {'upgrade-v1', 'generations'}), 'UNINSTALL_PLAN_FIELDS_CHANGED')
+    fields.setdefault('upgrade-v1', '')
+    fields.setdefault('generations', '')
     need(fields['active'] == '' and fields['opt'] == 'yes' and 'yes' in (fields['upgrade-v2'], fields['upgrade-v1']), 'UNINSTALL_PLAN_HOST_NOT_QUIET')
     need(fields['staging'] == '', 'UPGRADE_STAGING_PRESENT')
     need(fields['archive'] in ('', 'yes'), 'HISTORY_ARCHIVE_SHAPE')

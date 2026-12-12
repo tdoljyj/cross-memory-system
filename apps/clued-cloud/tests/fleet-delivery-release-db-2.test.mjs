@@ -18,7 +18,7 @@ import { FLEET_FACTS_CONTRACT, FLEET_FACTS_COLLECTOR_VERSION } from '../../../wo
 import { removeTestDirectory } from './cluster-cleanup.mjs';
 import { drill as sharedTrainFixture, landReadyBatch } from './merge-train-rollout-db.test.mjs';
 import { dbValue, fixtureInterfaceEvidence, installedSource, migrations, owner, primary, project, repo, seedPreviousSchema, seedSealedPackage, standby, testDelivery } from './fleet-delivery-db-fixture.mjs';
-import { installReleaseDoor } from './fleet-delivery-release-db-fixtures.mjs';
+import { installReleaseDoor, withRewrittenProbesReady } from './fleet-delivery-release-db-fixtures.mjs';
 
 // 已删 classify.mjs 的瞬时失败码表，原样内联（服务端 fleet_node_fault_v1 的输入就是这份名单；常驻现在只读，不再分类）。
 const TRANSIENT_CODES = Object.freeze(['NATIVE_ADMISSION_UNAVAILABLE', 'GITHUB_TRANSIENT_UNAVAILABLE', 'BRIDGE_TRANSPORT_TIMEOUT',
@@ -863,9 +863,9 @@ test('真库缺两条迁移时一次对账即报全缺项且不派 migrate，补
       const sql = await fs.readFile(new URL(file, migrations), 'utf8');
       await admin.query('insert into supabase_migrations.schema_migrations values ($1, $2, array[$3])', [version, name, sql]);
     };
-    for (const row of plan.slice(0, -2)) await record(row);
     const readSnapshot = async () => (await admin.query(readbackSql(plan)))[1].rows[0].jsonb_build_object;
-    const before = await readSnapshot();
+    for (const row of plan.slice(0, -2)) await record(row);
+    const before = withRewrittenProbesReady(plan, -2, await readSnapshot(), ['delivery', 'packageTimestamp', 'previousInterfaceGate']);
     assert.deepEqual(missingMigrations(plan, before), [lacking.file, last.file]);
     // The real release-migration-workflow; only GitHub is this test's. A refused replay fails the run and records no replay line, but the
     // log still carries the snapshot line the read-migrations step wrote.
