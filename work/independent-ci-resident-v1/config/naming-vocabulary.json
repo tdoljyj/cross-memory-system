@@ -238,7 +238,7 @@
     "apps/clued-cloud/app/merge-queue/page.tsx": 6,
     "apps/clued-cloud/tests/fleet-delivery-db-fixture.mjs": 7,
     "apps/clued-cloud/tests/fleet-delivery-release-db-2.test.mjs": 19,
-    "apps/clued-cloud/tests/fleet-delivery-release-db.test.mjs": 17,
+    "apps/clued-cloud/tests/fleet-delivery-release-db.test.mjs": 14,
     "apps/clued-cloud/tests/fleet-node-contract-db.test.mjs": 5,
     "apps/clued-cloud/tests/fleet-node-contract-fixture.mjs": 1,
     "apps/clued-cloud/tests/fleet-package-generation-unbounded-db.test.mjs": 25,
