@@ -1,3 +1,4 @@
+-- clued-release: breaking 删节点常驻队列视图 ci_node_queue_view_v1 表与 clued_merge_queue_resident_v1/ci_queue_report_v1：常驻旧路 PR-A/PR-B 起已关，新版 companion 不再上报
 -- Task 53326f79 PR-C 迁移 2：节点队列视图退役。顺序是硬约束：先改写两个判定函数并重建 inline 副本，
 -- 再从 CI 命令门去掉 ci_queue_report 分发支，最后才删表、校验函数、上报函数与常驻视图函数。
 -- 心跳、续期、fleet 状态机、托管列车承重的一切（ci_failover_watchdog_view_v1、ci_failover_nodes_status_v1、

@@ -1,3 +1,4 @@
+-- clued-release: breaking 删三个 clued_resident_failover_* RPC：调用者（/bindings/failover 页）与本迁移同 PR 删除，自动接管 PR-A/PR-B 起已关
 -- Task 53326f79 PR-C 迁移 1：节点常驻旧路的服务端接管函数删净。
 -- 三个 public.clued_resident_failover_* RPC 自 PR-A（20261125060000 关掉自动接管）与 PR-B
 -- （20261126110000 删接管执行器）之后再无调用者；/bindings/failover 页与 /bindings 上指向它的
