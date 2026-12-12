@@ -678,6 +678,27 @@ test('T6 readHeadWorkflowJobs 带回 runId、runAttempt 与作业 id、url', asy
     '作业没带 id / html_url 时补 null');
 });
 
+// 任务 fad5fe9b（PLAN-fad5fe9b-batching-20261212 §3 方案(b)）：作业带出 GitHub 的 started_at → startedAt，列车组批前
+// 要知道成员上车门轻检查开跑多久了。修前红：作业对象没有 startedAt。已有字段与顺序不动；作业没带 started_at 时不带这个键。
+test('T6b readHeadWorkflowJobs 的作业带出 startedAt；原始作业没有 started_at 时不带这个键', async () => {
+  const jobUrl = `https://github.com/${REPO}/actions/runs/7/attempts/2/job/71`;
+  const { port } = headJobsPort({
+    listRuns: [runRow(7, 3, { run_attempt: 2 })],
+    jobs: { 7: { total_count: 2, jobs: [
+      { run_id: 7, name: 'affected-tests', status: 'in_progress', conclusion: null, id: 71, html_url: jobUrl,
+        started_at: '2026-12-12T03:00:00Z' },
+      { run_id: 7, name: 'gitleaks', status: 'queued', conclusion: null, id: 72 }] } },
+  });
+  const result = await port.readHeadWorkflowJobs({ headSha: HEAD, workflows: [BOARDING_WORKFLOW] });
+  const run = result.runs[BOARDING_WORKFLOW];
+  const started = run.jobs.find(job => job.name === 'affected-tests');
+  assert.equal(started.startedAt, '2026-12-12T03:00:00Z', '作业带出 started_at');
+  assert.deepEqual([started.name, started.status, started.conclusion, started.id, started.url],
+    ['affected-tests', 'in_progress', null, 71, jobUrl], '已有字段不动');
+  const bare = run.jobs.find(job => job.name === 'gitleaks');
+  assert.equal(Object.hasOwn(bare, 'startedAt'), false, '原始作业没有 started_at 时返回对象里没有 startedAt 这个键');
+});
+
 // 块 V1（任务 ab7ceb75，PLAN-train-verdict-on-pr-20261203 §2.1）：列车状态检查 kooyumi-train-status 的端口。按 external_id（PR 号＋head）
 // 认本 PR 的那几条、读 id 最大的一条；最新一条未完成就 PATCH 它，已完成或没有就 POST 新的一条（带 head_sha）。只有托管执行者有这个端口。
 // 修前红：端口没有 readTrainStatus / upsertTrainStatus。
