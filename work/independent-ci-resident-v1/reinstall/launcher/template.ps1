@@ -591,15 +591,15 @@ function Step-Package {
   $buffers
 }
 # The staging parent is created once with owner BA and a protected SY/BA DACL; an existing parent must carry
-# exactly that (a squatted or re-ACLed one refuses). Each run stages into its own new child directory, so a
+# the same owner and ACEs (a squatted or re-ACLed one refuses, every difference named; the auto-inherited flag Windows adds is not one). Each run stages into its own new child directory, so a
 # stopped run never blocks a later one. Every staged file must be owned by BA (no implicit WRITE_DAC for the Owner).
 function Step-Stage($buffers, [string]$sddl, [string]$owner = 'S-1-5-32-544') {
   $ds = New-Object Security.AccessControl.DirectorySecurity; $ds.SetSecurityDescriptorSddlForm($sddl)
   if ([IO.File]::Exists($StageParent)) { Stop-Launch 'STAGING_PARENT_IS_A_FILE' $StageParent }
   if (-not [IO.Directory]::Exists($StageParent)) { [void][IO.Directory]::CreateDirectory($StageParent, $ds) }
   if (([IO.File]::GetAttributes($StageParent) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { Stop-Launch 'STAGING_PARENT_REPARSE_REFUSED' $StageParent }
-  $back = [IO.Directory]::GetAccessControl($StageParent).GetSecurityDescriptorSddlForm('All')
-  if ($back -cne $ds.GetSecurityDescriptorSddlForm('All')) { Stop-Launch 'STAGING_ACL_READBACK_MISMATCH' $back }
+  $refusals = @(Get-ProtectedDirAclRefusals $StageParent $ds)
+  if ($refusals.Count -gt 0) { Stop-Launch 'STAGING_ACL_READBACK_MISMATCH' ([ordered]@{ refusals = $refusals; sddl = [IO.Directory]::GetAccessControl($StageParent).GetSecurityDescriptorSddlForm('All'); want = $ds.GetSecurityDescriptorSddlForm('All') }) }
   $dir = Join-Path $StageParent ([DateTimeOffset]::UtcNow.ToString('yyyyMMddTHHmmssZ') + '-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
   if ([IO.Directory]::Exists($dir) -or [IO.File]::Exists($dir)) { Stop-Launch 'STAGING_DIRECTORY_EXISTS' $dir }
   [void][IO.Directory]::CreateDirectory($dir)
@@ -613,6 +613,35 @@ function Step-Stage($buffers, [string]$sddl, [string]$owner = 'S-1-5-32-544') {
   }
   $Done.Add('stage')
   $dir
+}
+# The protected directory's security as read back, every difference listed (never the first only); an empty list passes. Identical in continue-install.ps1 (a test locks the two).
+# Not the SDDL text: when the DACL of a directory's parent is rewritten Windows writes the child's back with the auto-inherited flag (D:P read as D:PAI), the same ACEs:
+# that is stale, not tampered. Refused: another owner than $ds's (when it names one), a DACL that is not protected, an ACE added or missing (each in its binary form, the
+# order of them and the control flags ignored; a repeated ACE counts), a reparse point.
+function Get-ProtectedDirAclRefusals([string]$path, $ds) {
+  $refusals = New-Object 'Collections.Generic.List[string]'
+  $back = [IO.Directory]::GetAccessControl($path)
+  $wantOwner = $ds.GetOwner([Security.Principal.SecurityIdentifier]); $gotOwner = $back.GetOwner([Security.Principal.SecurityIdentifier])
+  if ($null -ne $wantOwner -and ($null -eq $gotOwner -or $gotOwner.Value -cne $wantOwner.Value)) { $refusals.Add('owner:' + $(if ($null -eq $gotOwner) { 'none' } else { $gotOwner.Value })) }
+  if (-not $back.AreAccessRulesProtected) { $refusals.Add('dacl-not-protected') }
+  if (([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { $refusals.Add('reparse') }
+  $sets = @(@{}, @{})
+  for ($i = 0; $i -lt 2; $i++) {
+    $raw = New-Object Security.AccessControl.RawSecurityDescriptor($(if ($i -eq 0) { $back } else { $ds }).GetSecurityDescriptorSddlForm('Access'))
+    if ($null -eq $raw.DiscretionaryAcl) { continue }
+    foreach ($a in $raw.DiscretionaryAcl) {
+      $b = New-Object byte[] $a.BinaryLength; $a.GetBinaryForm($b, 0); $key = [BitConverter]::ToString($b).Replace('-', '')
+      if (-not $sets[$i].ContainsKey($key)) { $one = New-Object Security.AccessControl.RawSecurityDescriptor('D:'); $one.DiscretionaryAcl.InsertAce(0, [Security.AccessControl.GenericAce]::CreateFromBinaryForm($b, 0)); $sets[$i][$key] = @(0, $one.GetSddlForm('Access').Substring(2)) }
+      $sets[$i][$key][0]++
+    }
+  }
+  $keys = [string[]]@(@($sets[0].Keys) + @($sets[1].Keys) | Select-Object -Unique); [Array]::Sort($keys, [StringComparer]::Ordinal)
+  foreach ($k in $keys) {
+    $have = $(if ($sets[0].ContainsKey($k)) { $sets[0][$k][0] } else { 0 }); $need = $(if ($sets[1].ContainsKey($k)) { $sets[1][$k][0] } else { 0 })
+    $label = $(if ($sets[0].ContainsKey($k)) { $sets[0][$k][1] } else { $sets[1][$k][1] })
+    if ($have -gt $need) { $refusals.Add('ace-extra:' + $label) } elseif ($have -lt $need) { $refusals.Add('ace-missing:' + $label) }
+  }
+  $refusals.ToArray()   # (callers: @(Get-ProtectedDirAclRefusals ...); an empty list is no output)
 }
 # Identical to Get-DaclPart in install-resident.ps1, verify-resident.ps1 and uninstall-resident.ps1 (b099ecff):
 # sc.exe sdshow also prints the SACL ("S:...") when the caller may read it (elevated); only the DACL is compared.
@@ -1831,8 +1860,8 @@ function Set-FleetLinuxDirectories {
   if (([IO.File]::GetAttributes($FleetOutDir) -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
     Stop-Launch 'LINUX_DIRECTORY_REPARSE_REFUSED' $FleetOutDir
   }
-  $back = [IO.Directory]::GetAccessControl($FleetOutDir)
-  if ($back.GetOwner([Security.Principal.SecurityIdentifier]).Value -cne 'S-1-5-32-544' -or -not $back.AreAccessRulesProtected -or $back.GetSecurityDescriptorSddlForm('Access') -cne $ds.GetSecurityDescriptorSddlForm('Access')) { Stop-Launch 'LINUX_OUT_DIRECTORY_ACL_UNCONFIRMED' $back.GetSecurityDescriptorSddlForm('All') }
+  $refusals = @(Get-ProtectedDirAclRefusals $FleetOutDir $ds)
+  if ($refusals.Count -gt 0) { Stop-Launch 'LINUX_OUT_DIRECTORY_ACL_UNCONFIRMED' ([ordered]@{ refusals = $refusals; sddl = [IO.Directory]::GetAccessControl($FleetOutDir).GetSecurityDescriptorSddlForm('All') }) }
   if ($FleetCompanionAccount) {
     $acl = [IO.Directory]::GetAccessControl($FleetInDir)
     $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier($OwnerSid)), [Security.AccessControl.FileSystemRights]::ReadAndExecute,
@@ -2128,10 +2157,7 @@ function Step-CarryTokens {
   $CarriedTokens.directory = $dir
   $copies = [ordered]@{}; $problem = $null   # (never $out: Stop-Launch, called below, reads the launch directory $Out through this scope)
   try {
-    $back = [IO.Directory]::GetAccessControl($dir)
-    if ($back.GetSecurityDescriptorSddlForm('Access') -cne $ds.GetSecurityDescriptorSddlForm('Access') -or -not $back.AreAccessRulesProtected -or
-        ($StageSddl.StartsWith('O:BA', [StringComparison]::Ordinal) -and $back.GetOwner([Security.Principal.SecurityIdentifier]).Value -cne 'S-1-5-32-544') -or
-        ([IO.File]::GetAttributes($dir) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'CARRY_DIRECTORY_ACL_READBACK_MISMATCH' }
+    if (@(Get-ProtectedDirAclRefusals $dir $ds).Count -gt 0) { throw 'CARRY_DIRECTORY_ACL_READBACK_MISMATCH' }
     foreach ($w in $want) {
       $bytes = $null
       try {
