@@ -1138,8 +1138,25 @@ function ConvertTo-JsonLine($value, [switch]$Progress) {
     $js.Serialize($kept)
   }
 }
+# Run directories (32 hex) are the plain Install lane's, one per run, never reused: a run removes the earlier ones before it makes its own
+# and its own when the install is done. A link, or a directory a live run holds (.run.lock), stays; a failure skips, never stops the install.
+function Remove-BootstrapWork([string]$dir, [bool]$lock) {
+  try {
+    $q = [Collections.Generic.Queue[string]]::new(); $q.Enqueue($dir)
+    while ($q.Count) { $d = $q.Dequeue(); if ([IO.File]::GetAttributes($d) -band [IO.FileAttributes]::ReparsePoint) { return $false }; foreach ($c in [IO.Directory]::EnumerateDirectories($d)) { $q.Enqueue($c) } }
+    if ($lock) { [IO.File]::Open($dir + '\.run.lock', 'OpenOrCreate', 'ReadWrite', 'None').Dispose() }
+    [IO.Directory]::Delete($dir, $true); $true
+  } catch { $false }
+}
+function Remove-BootstrapRunDirectories([string]$parent, [string]$keep) {
+  $long = '\\?\' + $parent
+  try { if ([IO.File]::GetAttributes($long) -band [IO.FileAttributes]::ReparsePoint) { return }; foreach ($d in @([IO.Directory]::EnumerateDirectories($long))) { $n = [IO.Path]::GetFileName($d); if ($n -cmatch '^[0-9a-f]{32}$' -and $n -cne $keep -and (Remove-BootstrapWork $d $true)) { $n } } } catch { }
+}
+function Remove-BootstrapRunWork { if ($script:RunLock) { $script:RunLock.Dispose(); $script:RunLock = $null; [void](Remove-BootstrapWork ('\\?\' + $script:Work) $false) } }
 function Out-Result([string]$status, [string]$step, $extra) {
   $r = [ordered]@{ status = $status; step = $step; workDir = $script:Work }
+  $gone = Get-Variable -Name Cleaned -Scope Script -ValueOnly -ErrorAction SilentlyContinue
+  if ($gone) { $r['cleanedRunDirectories'] = @($gone) }
   if ($null -ne $extra) { foreach ($k in @($extra.Keys)) { $r[$k] = $extra[$k] } }
   ConvertTo-JsonLine $r -Progress
 }
@@ -3686,8 +3703,10 @@ function Invoke-Bootstrap([switch]$DebugRound) {
     Assert-FleetDeliveryTrust $script:Work
   } else {
     if (-not [IO.Directory]::Exists($WorkParent)) { [void][IO.Directory]::CreateDirectory($WorkParent) }
+    if (-not $delivery) { $script:Cleaned = @(Remove-BootstrapRunDirectories $WorkParent) }
     $script:Work = if ($delivery) { Get-FleetPreflightDirectory $WorkParent $ReinstallOperation } else { Join-Path $WorkParent ([Guid]::NewGuid().ToString('N')) }
     [void][IO.Directory]::CreateDirectory($script:Work)
+    if (-not $delivery) { try { $script:RunLock = [IO.File]::Open((Join-Path $script:Work '.run.lock'), 'OpenOrCreate', 'ReadWrite', 'None') } catch { $script:RunLock = $null } }
   }
   $pre = Join-Path $script:Work 'prereq'
   [void][IO.Directory]::CreateDirectory($pre)
@@ -3830,7 +3849,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
     $args = Get-ElevatedArguments $script:Self (@('-Stage','install','-Result',$out,'-StaleReinstallApproval',$StaleReinstallApproval) + $hostArgs)
     $run = Invoke-StageChild $PowerShellExe $args 0 $null $childEnv -ShowProgress
     $last = (Read-StageResult $out).last
-    if ((Get-Key $last 'status') -ceq 'FLEET_LIFECYCLE_COMPLETE' -and $run.exit -eq 0) { Out-Result $last.status 'host' $last; return }
+    if ((Get-Key $last 'status') -ceq 'FLEET_LIFECYCLE_COMPLETE' -and $run.exit -eq 0) { Out-Result $last.status 'host' $last; Remove-BootstrapRunWork; return }
     $code = Get-Key $last 'code'
     if (-not $code) { $code = 'FLEET_STALE_REINSTALL_STAGE_UNCONFIRMED' }
     Stop-Bootstrap 'host' $code $last
@@ -3884,7 +3903,7 @@ function Invoke-Bootstrap([switch]$DebugRound) {
     Out-Result $st 'upgrade' $h.last
     return
   }
-  if ($st -ceq 'FLEET_LIFECYCLE_COMPLETE') { Out-Result $st 'host' $h.last; return }
+  if ($st -ceq 'FLEET_LIFECYCLE_COMPLETE') { Out-Result $st 'host' $h.last; Remove-BootstrapRunWork; return }
   if ($Reset) {
     $resetDone = $st -ceq 'FIRST_INSTALL_HOST_RESET'
     Out-Step 'host' $(if ($resetDone) { 'ok' } else { 'failed' }) $(if ($resetDone) { $null } else { 'BOOTSTRAP_RESET_NOT_DONE' }) $(if ($resetDone) { [ordered]@{ status = $st } } else { $null })
@@ -3894,10 +3913,11 @@ function Invoke-Bootstrap([switch]$DebugRound) {
   $v = Get-InstallStageVerdict $h.last
   Out-InstallStageResult $h $v
   if ($v.status -cne 'BOOTSTRAP_DONE') { exit 1 }
+  Remove-BootstrapRunWork
   return
 }
 
-$script:Work = $null; $script:Self = $null; $script:ReinstallClaimed = $false
+$script:Work = $null; $script:Self = $null; $script:ReinstallClaimed = $false; $script:RunLock = $null
 $script:ReinstallPreflight = $null; $script:ReinstallPreflightLock = $null; $script:ReinstallFinished = $false
 $script:InstallProgress = $null; $script:BootstrapBound = $null
 if ($MyInvocation.InvocationName -ne '.') {
