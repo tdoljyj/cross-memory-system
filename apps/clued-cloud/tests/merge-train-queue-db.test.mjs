@@ -22,9 +22,6 @@ const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
 const REPO = 'tdoljyj/cross-memory-system';
 const SLOT = `merge:${REPO}:main`;
-const nowEpoch = () => Math.floor(Date.now() / 1000);
-const fresh = (sub, extra = {}) =>
-  ({ sub, role: 'authenticated', session_id: 'sess-owner', aal: 'aal1', amr: [{ method: 'password', timestamp: nowEpoch() }], ...extra });
 
 
 test('merge train queue: Owner switch, recorded front, priority order, keepalive and resident-node calls',
@@ -81,16 +78,6 @@ test('merge train queue: Owner switch, recorded front, priority order, keepalive
     clients.push(workerCaller);
     await workerCaller.connect();
     await setWorkerGatewayCaller(workerCaller);
-    const human = server.getPgClient();
-    clients.push(human);
-    await human.connect();
-    await human.query('set role authenticated');
-
-    const native = async (name, input, claims = fresh(userId)) => {
-      await human.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",
-        [claims.sub ?? '', JSON.stringify(claims)]);
-      return (await human.query(`select public.${name}($1) v`, [input])).rows[0].v;
-    };
     const agent = async (who, name, input) =>
       CI_SIGNATURES.includes(name + '(text,jsonb)')
         ? (await anon.query(`select public.${name}($1,$2) v`, [tokens[who], input])).rows[0].v
@@ -153,22 +140,33 @@ test('merge train queue: Owner switch, recorded front, priority order, keepalive
         where user_id=$1`, [user, minutes]);
       await admin.query('commit');
     };
-    const turn = (ordering, base_version, claims) => native('clued_merge_queue_ordering_set_v1', { ordering, base_version }, claims);
-    const page = (claims) => native('clued_merge_queue_v1', {}, claims);
-    const switchReceipts = async () => (await admin.query(`select version,metadata from public.clued_audit_receipts
-      where operation='merge_queue_ordering_set' and user_id=$1 order by version`, [userId])).rows;
+    // Task 53326f79 PR-C (migration 20261212050000): public.clued_merge_queue_ordering_set_v1 (the setting's only writer) and
+    // public.clued_merge_queue_v1 (the page read) are dropped. The kept machinery (merge_queue_ordering_v1, the recorded front, the
+    // priority order) still reads the stored setting, so the switch is written the way the dropped function wrote its state:
+    // start the front (version 0) or re-sync it under the old ordering, then store the setting row.
+    const settingOf = async (user = userId) =>
+      (await admin.query('select clued_private.merge_queue_setting_view_v1($1) v', [user])).rows[0].v;
+    const turn = async (ordering, base_version, user = userId) => {
+      const current = await settingOf(user);
+      assert.equal(Number(current.version), base_version, 'the fixture switch is written from the version it read');
+      if (current.ordering === ordering) return { status: 'committed', changed: false, ...current };
+      if (current.version === 0) await admin.query('select clued_private.work_claim_merge_front_start_v1($1)', [user]);
+      else await admin.query('select clued_private.work_claim_merge_front_sync_all_v1($1,null)', [user]);
+      await admin.query(`insert into clued_private.merge_queue_settings_v1(user_id,ordering,version,updated_at,receipt_id)
+        values($1,$2,$3,clock_timestamp(),$4)
+        on conflict (user_id) do update set ordering=excluded.ordering,version=excluded.version,
+          updated_at=excluded.updated_at,receipt_id=excluded.receipt_id`, [user, ordering, base_version + 1, uuid()]);
+      return { status: 'committed', changed: true, ...(await settingOf(user)) };
+    };
 
-    // --- Nobody but the definer reaches the tables or helpers; the two Owner RPCs go to authenticated only. ---
-    for (const client of [anon, human, workerCaller]) {
+    // --- Nobody but the definer reaches the tables or helpers. ---
+    for (const client of [anon, workerCaller]) {
       await assert.rejects(() => client.query('select * from clued_private.merge_queue_settings_v1'), /permission denied/);
       await assert.rejects(() => client.query('select * from clued_private.work_claim_merge_front_v1'), /permission denied/);
     }
-    const can = async (role, signature) => (await admin.query(
-      `select has_function_privilege($1,$2::regprocedure,'execute') v`, [role, signature])).rows[0].v;
-    for (const fn of ['public.clued_merge_queue_v1(jsonb)', 'public.clued_merge_queue_ordering_set_v1(jsonb)']) {
-      assert.deepEqual([await can('anon', fn), await can('authenticated', fn), await can('service_role', fn),
-        await can('clued_worker_gateway', fn)], [false, true, false, false], fn);
-    }
+    assert.deepEqual((await admin.query(`select to_regprocedure('public.clued_merge_queue_v1(jsonb)') is null as page_gone,
+      to_regprocedure('public.clued_merge_queue_ordering_set_v1(jsonb)') is null as switch_gone`)).rows[0],
+    { page_gone: true, switch_gone: true }, 'the two Owner RPCs are dropped (PR-C)');
     for (const fn of ['work_claim_merge_queue_v2', 'work_claim_merge_queue_current_v1', 'work_claim_merge_front_sync_v1',
       'work_claim_merge_front_start_v1', 'work_claim_merge_queue_keepalive_v1', 'merge_slot_admits_v1', 'merge_queue_rank_v1',
       'merge_queue_ordering_v1', 'merge_queue_recorded_v1', 'merge_queue_setting_view_v1']) {
@@ -195,53 +193,31 @@ test('merge train queue: Owner switch, recorded front, priority order, keepalive
     assert.equal((await queueOf(plainUser)).head.claim_id, p3.claim_id);
     assert.equal((await admin.query(`select (select count(*) from clued_private.work_claim_merge_front_v1 where user_id=$1)
       +(select count(*) from clued_private.work_claim_merge_departed_v1 where user_id=$1) n`, [plainUser])).rows[0].n, '0');
-    assert.deepEqual(await page(fresh(plainUser)).then((p) => p.setting),
+    assert.deepEqual(await settingOf(plainUser),
       { ordering: 'fifo', version: 0, default: true, updated_at: null, receipt_id: null });
 
-    // --- Only the Owner, signed in directly with a session, turns the switch. ---
+    // --- The switch: fifo by default; a no-change turn records nothing. ---
     const a = await claim('a1', 'A');
     const b = await claim('a2', 'B');
     const c = await claim('a3', 'C');
     await setPriority('A', 10); await setPriority('B', 20); await setPriority('C', 50);
     assert.deepEqual(order(await queueOf()), [a.claim_id, b.claim_id, c.claim_id], 'fifo by default');
-    await assert.rejects(() => anon.query('select public.clued_merge_queue_ordering_set_v1($1)', [{ ordering: 'priority', base_version: 0 }]),
-      /permission denied/);
-    await assert.rejects(() => workerCaller.query('select public.clued_merge_queue_ordering_set_v1($1)', [{ ordering: 'priority', base_version: 0 }]),
-      /permission denied/, 'no Binding reaches the switch through the Worker');
-    await assert.rejects(() => turn('priority', 0, fresh(userId, { client_id: 'oauth-client' })), /direct_human_session_required/,
-      'a delegated (OAuth or MCP) login cannot turn it');
-    await assert.rejects(() => page(fresh(userId, { client_id: 'oauth-client' })), /direct_human_session_required/);
-    await assert.rejects(() => turn('priority', 0, { role: 'authenticated' }), /direct_human_session_required/);
-    const noSession = fresh(userId); delete noSession.session_id;
-    await assert.rejects(() => turn('priority', 0, noSession), /merge_queue_setting_session_required/);
-    for (const input of [{ ordering: 'rank', base_version: 0 }, { ordering: 'priority' }, { ordering: 'priority', base_version: -1 },
-      { ordering: 'priority', base_version: 0, extra: 1 }, { ordering: true, base_version: 0 }, []]) {
-      await assert.rejects(() => native('clued_merge_queue_ordering_set_v1', input), /merge_queue_setting_input_invalid/, JSON.stringify(input));
-    }
-    await assert.rejects(() => native('clued_merge_queue_v1', { x: 1 }), /merge_queue_input_invalid/);
     const same = committed(await turn('fifo', 0));
     assert.deepEqual([same.changed, same.ordering, same.version, same.default], [false, 'fifo', 0, true], 'fifo is already in force');
-    assert.deepEqual(await switchReceipts(), [], 'refused attempts and no-change leave no receipt');
     assert.equal(await front(), undefined);
 
     // --- Turning priority on records today's head, with today's start, as the front. ---
     const before = await fifoQueue(userId);
     const on = committed(await turn('priority', 0));
     assert.deepEqual([on.changed, on.ordering, on.version, on.default], [true, 'priority', 1, false]);
-    let receipts = await switchReceipts();
-    assert.deepEqual(receipts.map((r) => [Number(r.version), r.metadata.receipt_kind, r.metadata.session_id, r.metadata.principal]),
-      [[1, 'MERGE_QUEUE_ORDERING_PRIORITY', 'sess-owner', 'native_account_session']]);
     let recorded = await front();
     assert.equal(recorded.claim_id, a.claim_id);
     assert.equal(recorded.since.toISOString(), new Date(before.head.since).toISOString());
     let queue = await queueOf();
     assert.deepEqual(queue.head, before.head, 'the head and its slot are exactly as before');
     assert.deepEqual(order(queue), [a.claim_id, c.claim_id, b.claim_id], 'behind the front: by automatic priority');
-    // A stale page and a repeat change nothing.
-    const stale = rejected(await turn('fifo', 0), 'merge_queue_setting_version_conflict');
-    assert.deepEqual([stale.current.ordering, stale.current.version], ['priority', 1]);
+    // A repeat change changes nothing.
     assert.equal(committed(await turn('priority', 1)).changed, false);
-    assert.equal((await switchReceipts()).length, 1);
 
     // --- A higher priority that joins later never displaces the front. ---
     const d = await claim('a4', 'D', {}, 99);
@@ -252,22 +228,13 @@ test('merge train queue: Owner switch, recorded front, priority order, keepalive
     // A priority change moves an entry at the next write, not before.
     await setPriority('A', 0); await setPriority('B', 100);
     assert.deepEqual(order(await queueOf()), [a.claim_id, d.claim_id, c.claim_id, b.claim_id], 'reads do not move');
-    let shown = await page();
-    assert.deepEqual(shown.setting.ordering, 'priority');
-    assert.deepEqual(shown.queues.map((q) => q.ref), [SLOT]);
-    assert.deepEqual(shown.queues[0].entries.map((x) => [x.claim_id, x.state, x.position, x.auto_priority, x.task_title, x.front_recorded]),
-      [[a.claim_id, 'head', 1, 10, 'A', true], [d.claim_id, 'waiting', 2, 99, 'D', false],
-        [c.claim_id, 'waiting', 3, 50, 'C', false], [b.claim_id, 'waiting', 4, 20, 'B', false]]);
-    assert.equal(shown.queues[0].entries[0].task_id, tasks.get('A'));
+    assert.equal((await settingOf()).ordering, 'priority');
     const queuedAt = async (x) => (await admin.query('select merge_queued_at from clued_private.work_claims_v1 where claim_id=$1',
       [x.claim_id])).rows[0].merge_queued_at.getTime();
     const bQueued = await queuedAt(b);
     await renew('a2', await view(b)); // any write to the queue
     assert.equal(await queuedAt(b), bQueued, 'a waiting entry renewing keeps its place');
     assert.deepEqual(order(await queueOf()), [a.claim_id, b.claim_id, d.claim_id, c.claim_id], 'B (now 100) moved up; A stays front');
-    shown = await page();
-    assert.deepEqual(shown.queues[0].entries.map((x) => [x.claim_id, x.auto_priority]),
-      [[a.claim_id, 10], [b.claim_id, 100], [d.claim_id, 99], [c.claim_id, 50]]);
 
     // --- When the front leaves, the next head is chosen by priority and recorded in the same write. ---
     await renew('a1', a, { trigger_refs: [] });
@@ -323,16 +290,8 @@ test('merge train queue: Owner switch, recorded front, priority order, keepalive
     const back = committed(await turn('fifo', 1));
     assert.deepEqual([back.changed, back.ordering, back.version], [true, 'fifo', 2]);
     assert.deepEqual(order(await queueOf()), [d.claim_id, c.claim_id, e.claim_id, f.claim_id, m.claim_id, g.claim_id, b.claim_id]);
-    receipts = await switchReceipts();
-    assert.deepEqual(receipts.map((r) => [Number(r.version), r.metadata.receipt_kind]),
-      [[1, 'MERGE_QUEUE_ORDERING_PRIORITY'], [2, 'MERGE_QUEUE_ORDERING_FIFO']]);
     committed(await turn('priority', 2));
     assert.deepEqual(order(await queueOf()), [d.claim_id, e.claim_id, f.claim_id, g.claim_id, b.claim_id, m.claim_id, c.claim_id]);
-    // Each change told the merge measurement journal; FIFO markers stop for this account.
-    const policies = (await admin.query(`select payload from clued_private.merge_measurement_events_v1
-      where user_id=$1 and kind='policy' and object_key='merge-train-v1' order by sequence`, [userId])).rows;
-    assert.deepEqual(policies.map((r) => r.payload.ordering), ['priority', 'fifo', 'priority']);
-    assert.ok(policies.every((r) => r.payload.profile && r.payload.front_recorded === true));
     const markers = async () => (await admin.query('select merge_ref from clued_private.work_claim_merge_queue_v1 where user_id=$1', [userId])).rows;
     const markerBefore = await markers();
     await admin.query(`insert into clued_private.work_claim_merge_queue_v1(user_id,merge_ref,head_left_at,left_queued_at,left_claim_id)
@@ -431,7 +390,7 @@ test('merge train queue: Owner switch, recorded front, priority order, keepalive
     const today = await fifoQueue(u3);
     assert.deepEqual(today.entries.map((x) => [x.claim_id, x.state]), [[x1.claim_id, 'out'], [x3.claim_id, 'head']],
       "today's queue has X1 out behind the marker X2 left");
-    committed(await turn('priority', 0, fresh(u3)));
+    committed(await turn('priority', 0, u3));
     let q3 = await queue3();
     assert.deepEqual(q3.entries.map((x) => [x.claim_id, x.state]), [[x1.claim_id, 'out'], [x3.claim_id, 'head']]);
     assert.deepEqual(q3.head, today.head, 'the first flip keeps the head and its start');
