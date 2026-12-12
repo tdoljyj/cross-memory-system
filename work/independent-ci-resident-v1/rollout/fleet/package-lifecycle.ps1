@@ -25,7 +25,7 @@ $FleetResources = [ordered]@{
   # Admin-only evidence that outlives the round: the journal root and the stage work directory are both removed when
   # the operation completes, and the copied companion hive must survive the profile rebuild that replaces it.
   evidenceRoot = $FleetRootDefaults.evidenceRoot
-  services = @('CluedCIResident', 'CluedCISwapBroker', 'CluedCIUpgrader')
+  services = @('CluedCIResident', 'CluedCISwapBroker', 'CluedCIUpgrader', 'CluedRunnerSlots')
   runnerPrefix = 'actions.runner.tdoljyj-cross-memory-system.clued-ci-'
   taskPath = '\Clued\'
   tasks = @('CluedCIResidentCompanion', 'CluedCIResidentCompanionStart', 'CluedCIResidentCompanionFallback', 'CluedCIResidentCompanionWslImport', 'CluedCIResidentNotifier', 'CluedCIFleetReinstall')
