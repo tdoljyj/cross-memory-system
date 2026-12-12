@@ -160,7 +160,7 @@ WSL memory      28 GB
 WSL processors  16
 WSL swap        8 GB
 capacity suspend: host free memory < 6 GB (disk: the governance standard)
-capacity resume:  host free memory >= 10 GB
+capacity resume:  host free memory >= 8 GB
 ```
 
 Capacity suspension attempts to detect idle Linux runners, but its sampling is not atomic with dispatch or service stop. A newly assigned job can be terminated by `KillMode=control-group`; unreadable listener logs do not prevent suspension. Follow the runbook's restrictions on new deployment and safe draining; do not treat this mechanism as a guarantee that active jobs survive.
