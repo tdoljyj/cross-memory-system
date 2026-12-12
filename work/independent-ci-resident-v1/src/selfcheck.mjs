@@ -21,6 +21,18 @@ export const SELFCHECK_TIMEOUT_MS = 150_000;
 export const SELFCHECK_FRESH_MS = 30 * 60_000;
 export const SELFCHECK_REFRESH_MS = 10 * 60_000;
 export const SELFCHECK_BUSY_RETRY_MS = 60_000;
+// Task d9f98014: the one-shot "selfcheck due" marker, kept next to selfcheck.json in the same responses directory. The installer writes
+// it once after the verify_started receipt was read back, so the next self-check's observedAt is later than the server's
+// verify_started_at and a returning node does not wait for the next SELFCHECK_REFRESH_MS tick. The lane consumes it: present -> due now
+// (the BUSY retry gate still holds); it is cleared only when a run actually wrote a result (a BUSY, timed-out or refused run keeps it).
+// A stray marker costs one read-only probe and nothing else; a self-check that FAILs still blocks the return as before.
+export const SELFCHECK_DUE_FILE = 'selfcheck-due';
+export async function selfcheckDue(dir) {
+  try { return typeof dir === 'string' && (await exists(path.join(dir, SELFCHECK_DUE_FILE))); } catch { return false; }
+}
+export async function clearSelfcheckDue(dir) {
+  try { if (typeof dir === 'string') await fs.unlink(path.join(dir, SELFCHECK_DUE_FILE)); } catch { /* absent is fine */ }
+}
 const ITEM = /^[A-Z][A-Z0-9_]{2,59}(?::[A-Za-z0-9/._-]{1,120})?$/;
 const isIso = v => typeof v === 'string' && v.length <= 40 && Number.isFinite(Date.parse(v));
 const plain = v => v !== null && typeof v === 'object' && !Array.isArray(v);
