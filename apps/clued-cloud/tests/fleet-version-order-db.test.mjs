@@ -1,7 +1,7 @@
 // 服务端双收节点版本串 g 与 v（任务 b886f783 PR-A，PLAN-version-naming-20261212-v3 §1.4、§3、§4.2、§8）。
-// 节点交付证据 schemaVersion 2 带 packageVersion（字符串，v 加 14 位时间戳，或旧 g 串）；schemaVersion 1 带 packageGeneration（数字）照收。
+// 节点交付证据 schemaVersion 2 带 packageVersion（字符串，v 加 14 位时间戳，或旧 g 串）；schemaVersion 1 带旧的数字键（见下 v1 夹具）照收。
 // 版本比较键 fleet_version_order_v1 给 g、v 两类同一把尺；fleet_version_prefix_v1 只在每台在班节点的最新证据都是 2 时才返回 'v'；
-// 列车节点视图 ci_train_fleet_v1 在原 generation 之外多给 version 文本，页面直接显示它，不经数字回拼。
+// 列车节点视图 ci_train_fleet_v1 在原有的数字字段之外多给 version 文本，页面直接显示它，不经数字回拼。
 // 全部走真实心跳入口（clued_work_verify_v1 的 ci_node_heartbeat），库为隔离库，库按文件名顺序重放全部迁移。
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -17,12 +17,12 @@ async function setup(t) {
 }
 
 const dbNow = async d => (await d.one(d.admin, 'select clock_timestamp() v')).v.toISOString();
-// 证据 v2：与 v1 同形，packageGeneration 换成 packageVersion（字符串），installGeneration 换成 upgradeOrdinal。
+// 证据 v2：与 v1 同形，旧版本数字键换成 packageVersion（字符串），旧本机序号键换成 upgradeOrdinal。
 const v2 = (node, source, at, packageVersion, extra = {}) => {
   const { packageGeneration, installGeneration, ...rest } = testDelivery(node, source, 1, at);
   return { ...rest, schemaVersion: 2, upgradeOrdinal: 1, packageVersion, ...extra };
 };
-const v1 = (node, source, at, generation, extra = {}) => ({ ...testDelivery(node, source, generation, at), ...extra });
+const v1 = (node, source, at, order, extra = {}) => ({ ...testDelivery(node, source, order, at), ...extra });
 
 async function heartbeat(d, node, source, delivery) {
   const at = await dbNow(d);
@@ -66,18 +66,18 @@ test('证据 v2：packageVersion 字符串入库，ci_train_fleet_v1 给出 vers
   assert.equal(Object.hasOwn(stored, 'packageGeneration'), false);
   const row = await fleet(d, 'desk');
   assert.equal(row.version, 'v20261213093000', JSON.stringify(row));
-  assert.ok(Object.hasOwn(row, 'generation'), '原 generation 字段保留，只加 version');
+  assert.ok(Object.hasOwn(row, 'generation'), '原数字字段保留，只加 version');
   // 合并排队页的答复把 version 原样带给页面。
   const seen = await d.db.native('clued_merge_train_view_v1', {});
   assert.equal(seen.nodes.find(node => node.name === 'desk').version, 'v20261213093000', JSON.stringify(seen.nodes));
 
-  // 旧 g 串在 v2 证据里同样收：数字主体不变，generation 仍给数。
+  // 旧 g 串在 v2 证据里同样收：数字主体不变，旧数字字段仍给数。
   const old = await heartbeat(d, desk, source, at => v2(desk.id, source, at, 'g20261212131941'));
   assert.equal(old.status, 'ok', JSON.stringify(old));
   const oldRow = await fleet(d, 'desk');
   assert.deepEqual([oldRow.version, oldRow.generation], ['g20261212131941', 20261212131941], JSON.stringify(oldRow));
 
-  // 反向：证据 v1（packageGeneration 数字）照旧入库，version 由数字拼回 g 串。
+  // 反向：证据 v1（旧数字键）照旧入库，version 由数字拼回 g 串。
   const legacy = await heartbeat(d, desk, source, at => v1(desk.id, source, at, 36));
   assert.equal(legacy.status, 'ok', JSON.stringify(legacy));
   const stored1 = (await d.admin.query('select evidence from clued_private.fleet_node_delivery_evidence_v1 where node_id=$1', [desk.id])).rows[0].evidence;
@@ -150,7 +150,7 @@ test('fleet_version_prefix_v1：有一台在班节点最新证据 schemaVersion=
   assert.equal(await prefix(d), 'v');
 });
 
-// 证据只认与节点行同一登记版本、同一登记代次的：重新登记（版本或登记代次变了）后新心跳还没到，旧 v2 证据不算数，前缀回到 g。
+// 证据只认与节点行同一登记版本、同一绑定轮换号的：重新登记（版本或绑定轮换号变了）后新心跳还没到，旧 v2 证据不算数，前缀回到 g。
 test('fleet_version_prefix_v1：重新登记后没有新心跳，前缀回到 g；新心跳到了再回 v', async t => {
   for (const column of ['version', 'binding_generation']) {
     const d = await setup(t);

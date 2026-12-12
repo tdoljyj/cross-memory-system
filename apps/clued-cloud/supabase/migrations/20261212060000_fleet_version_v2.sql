@@ -1,14 +1,14 @@
 -- 服务端双收节点版本串 g 与 v（任务 b886f783 PR-A，PLAN-version-naming-20261212-v3 §1.4、§3、§4.2、§7 第 1 步）。
 -- 节点版本串将从 g<时间戳> 改成 v<北京时间 YYYYMMDDHHmmss>：服务端先同时接受新旧两种证据，节点和发布端才能再换。只加不删：
 --   ① 心跳证据 schemaVersion 2：packageVersion（字符串：v 加 14 位时间戳，或旧 g 串；null 表示节点读不出）、upgradeOrdinal（本机升级序号，
---      数字）。过渡期 v2 也收旧键名 installGeneration，二者恰有其一；schemaVersion 1（packageGeneration、installGeneration）照收，两版字段不混。
+--      数字）。过渡期 v2 也收旧的本机序号键名，二者恰有其一；schemaVersion 1（旧的版本数字键与本机序号键）照收，两版字段不混。
 --   ② fleet_version_order_v1(text)：版本串的比较键（numeric），g、v 两类同一把尺：g000040 < g20261212131941 < v20261213093000；
 --      g0000NN 取 NN，g<时间戳>、v<时间戳>取数字主体；旧日期 tag（fleet-node-2026.11.13-<hex>）与任何非版本串没有键（null）。
 --   ③ fleet_version_prefix_v1()：发布端下一次该发什么前缀。每台在班节点的最新证据都是 schemaVersion 2 才 'v'，有一台是 1（或还没有证据）即 'g'。
---   ④ ci_train_fleet_v1 在原 generation 之外多输出 version 文本（取唯一判定 fleet_node_package_v1 的 version），合并排队页直接显示它。
+--   ④ ci_train_fleet_v1 在原有的数字键之外多输出 version 文本（取唯一判定 fleet_node_package_v1 的 version），合并排队页直接显示它。
 --   ⑤ fleet_node_package_at_v1（节点持有哪个版本的唯一判定）读 v2 证据：packageVersion 当证据里的版本，按比较键与封存版本对上，
 --      封存里没有这个版本时 version 原样给证据里的串（不再经数字拼回 g）。
--- 旧函数（fleet_package_generation_v1、fleet_package_version_v1）不动，清理阶段再删。
+-- 旧的版本数字函数与旧版本串函数不动，清理阶段再删。
 
 create function clued_private.fleet_version_order_v1(p_version text)
 returns numeric language sql immutable set search_path='' as $$
@@ -19,7 +19,7 @@ returns numeric language sql immutable set search_path='' as $$
 $$;
 
 -- 在班节点 = 登记状态 active 或 draining、未撤销、不是托管执行者。没有证据的在班节点证明不了自己读得懂 v，按 g。
--- 证据只认与节点行同一登记版本、同一登记代次的（与 fleet_node_package_at_v1 同一核法）：重装续期后新心跳未到，旧证据不算数。
+-- 证据只认与节点行同一登记版本、同一绑定轮换号的（与 fleet_node_package_at_v1 同一核法）：重装续期后新心跳未到，旧证据不算数。
 create function clued_private.fleet_version_prefix_v1()
 returns text language sql stable set search_path='' as $$
   with fleet as (

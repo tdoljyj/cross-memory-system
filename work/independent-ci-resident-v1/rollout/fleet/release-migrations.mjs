@@ -236,7 +236,7 @@ const probes = {
       and ${bodyContains("'facts',case when f.node_id is null then null else jsonb_build_object(")}
       and ${bodyContains('left join clued_private.fleet_node_facts_v1 f on f.user_id=p_owner')}`),
   // 服务端双收节点版本串 g 与 v（任务 b886f783 PR-A）：心跳证据 schemaVersion 2 带 packageVersion、版本比较键与前缀函数、列车节点行带 version 文本。
-  // 旧库的 fleet_delivery_evidence_ok_v1 判 schemaVersion 2 为 false，心跳整条被拒；迁移没应用就发布（或先发新节点包）会让整队节点掉班，故登记为必需。
+  // 旧库的 fleet_delivery_evidence_ok_v1 判 schemaVersion 2 为 false，心跳整条被拒；迁移没应用就发布（或先发新节点版本）会让整队节点掉班，故登记为必需。
   fleetVersionV2: `${procedure('fleet_version_order_v1(text)', 'numeric', "p.provolatile = 'i'")}
     and ${procedure('fleet_version_prefix_v1()', 'text', "p.provolatile = 's'")}
     and ${procedure('fleet_delivery_evidence_ok_v1(jsonb)', 'boolean', `${bodyContains("clued_private.fleet_version_order_v1(e->>'packageVersion')")}`)}
