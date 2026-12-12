@@ -3500,9 +3500,10 @@ test('6794b63f T2: the recovery workflow follows every unsuccessful release run,
   assert.deepEqual(recover.permissions, { contents: 'read', actions: 'read' });
   const step = recover.steps.find((s) => /release-worker-versions\.mjs recover\b/.test(s.run ?? ''));
   assert.ok(step, 'a step runs release-worker-versions.mjs recover');
-  assert.equal(step.run, 'node scripts/release-worker-versions.mjs recover --out .sites-runtime/release-evidence/worker-recover.json');
-  assert.deepEqual(step.env, { BASH_ENV: '', GH_TOKEN: '${{ github.token }}', CLOUDFLARE_API_TOKEN: '${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}',
-    CLOUDFLARE_ACCOUNT_ID: '${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}' });
+  // f6100558: node is the binary captured before the install, and NODE_OPTIONS is cleared, as in the release workflow.
+  assert.equal(step.run, '"$CLUED_NODE_BIN" scripts/release-worker-versions.mjs recover --out .sites-runtime/release-evidence/worker-recover.json');
+  assert.deepEqual(step.env, { BASH_ENV: '', CLUED_NODE_BIN: '${{ steps.capture-node.outputs.path }}', NODE_OPTIONS: '', GH_TOKEN: '${{ github.token }}',
+    CLOUDFLARE_API_TOKEN: '${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}', CLOUDFLARE_ACCOUNT_ID: '${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}' });
   assert.deepEqual(recover.steps.filter((s) => /secrets\./.test(JSON.stringify(s))).map((s) => s.name), [step.name]);
   const workers = await import('../scripts/release-worker-versions.mjs');
   const live = await import('../scripts/currentness-live-build.mjs');
@@ -3587,6 +3588,37 @@ test('6794b63f T3: a force-cancel or a lost runner from the first deploy on is r
     .map((job) => ({ ...job, name: `release / ${job.name}` }));
   assert.equal(workers.needsRecovery(called), true);
   assert.equal(workers.needsRecovery(called.map((job) => ({ ...job, name: 'migrate / release' }))), false, 'a migration is no release');
+});
+
+// f6100558: the recovery workflow's token step runs after the same dependency install as the release workflow's, so
+// the b9f75f0e rule holds there too: every step after the install that carries a secret clears NODE_OPTIONS and
+// BASH_ENV, spawns node only as "$CLUED_NODE_BIN" taken from the id'd capture step that runs once before the install
+// (a step output; a GITHUB_ENV variable a dependency could rewrite), and never resolves a program through npx.
+test('f6100558: the recovery workflow isolates NODE_OPTIONS and pins node for its secret step', async () => {
+  const workflow = await recoverWorkflow();
+  const installed = (step) => typeof step.run === 'string' && /\bnpm ci\b|\bci-deps\.mjs install\b/.test(step.run);
+  let secretSteps = 0;
+  for (const [id, job] of Object.entries(workflow.jobs)) {
+    const steps = job.steps ?? [];
+    const first = steps.findIndex(installed);
+    if (first < 0) continue;
+    const captures = steps.filter((step) => step.id && /command -v node/.test(step.run ?? ''));
+    assert.equal(captures.length, 1, `${id} must capture node exactly once`);
+    assert.equal(captures[0].run.trimEnd(), `printf 'path=%s\\n' "$(command -v node)" >> "$GITHUB_OUTPUT"`);
+    assert.equal(captures[0]['timeout-minutes'], 1);
+    assert.ok(steps.indexOf(captures[0]) < first, `${id}: the capture runs before the dependency install`);
+    for (const step of steps.slice(first + 1).filter((s) => /secrets\./.test(JSON.stringify([s.env, s.run, s.with])))) {
+      const where = `${id}: ${step.name}`;
+      secretSteps += 1;
+      assert.equal(step.env?.NODE_OPTIONS, '', `${where} must clear NODE_OPTIONS`);
+      assert.equal(step.env?.BASH_ENV, '', `${where} must clear BASH_ENV`);
+      assert.doesNotMatch(step.run, /\bnpx\b/, `${where} must not resolve a program through npx`);
+      assert.doesNotMatch(step.run, /(^|\n|\s)node\s/, `${where} must not spawn a PATH-resolved node`);
+      assert.ok(step.run.includes('"$CLUED_NODE_BIN"'), `${where} must spawn node through "$CLUED_NODE_BIN"`);
+      assert.equal(step.env?.CLUED_NODE_BIN, `\${{ steps.${captures[0].id}.outputs.path }}`, `${where} must take CLUED_NODE_BIN from the capture step`);
+    }
+  }
+  assert.equal(secretSteps, 1, 'the recovery workflow has exactly one secret step after an install');
 });
 
 // T6: the next release first restores what an unfinished earlier one left, before it records its own baseline; it reads
