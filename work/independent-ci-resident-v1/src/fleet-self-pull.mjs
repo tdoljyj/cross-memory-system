@@ -331,10 +331,10 @@ async function reinstallProjection(root, deliveryRoot, target, clock) {
     const broker = (await read(path.join(root, 'broker', 'renew-ci.json')))?.delivery;
     const linux = await read(path.join(root, 'upgrade', 'mailbox', 'responses', 'version-facts.json'));
     if (broker?.nodeId === reply.nodeId && broker.bindingGeneration === reply.bindingGeneration &&
-        broker.installReceiptSha256 === current.installReceiptSha256 && broker.installGeneration === current.generation &&
+        broker.installReceiptSha256 === current.installReceiptSha256 && broker.upgradeOrdinal === current.upgradeOrdinal &&
         broker.windowsSourceSha256 === pointer.sourceSha256 && freshDeliveryTime(broker.observedAt, clock()) &&
-        linux?.contract === 'clued.independent-ci.linux-version-facts/1' &&
-        linux.ciSourceManifestSha256 === pointer.sourceSha256 && linux.generation === current.linux?.generation &&
+        linux?.contract === 'clued.independent-ci.linux-version-facts/2' &&
+        linux.ciSourceManifestSha256 === pointer.sourceSha256 && linux.upgradeOrdinal === current.linux?.upgradeOrdinal &&
         linux.staged === null && linux.pinsOk === true && linux.liveMatchesCurrent === true && freshDeliveryTime(linux.observedAt, clock()))
       return { phase: 'COMPLETE', at: reply.at };
   }
@@ -344,8 +344,8 @@ async function reinstallProjection(root, deliveryRoot, target, clock) {
   // 防的是 install-resident.ps1 装包时已把目标版本写进 config\installed-package.json、Linux 还没读回就提前 CURRENT。
   if (reply === null && installed && await installedReached(root, target.version)) {
     const linux = await read(path.join(root, 'upgrade', 'mailbox', 'responses', 'version-facts.json'));
-    if (linux?.contract === 'clued.independent-ci.linux-version-facts/1' &&
-        linux.ciSourceManifestSha256 === pointer.sourceSha256 && linux.generation === current.linux?.generation &&
+    if (linux?.contract === 'clued.independent-ci.linux-version-facts/2' &&
+        linux.ciSourceManifestSha256 === pointer.sourceSha256 && linux.upgradeOrdinal === current.linux?.upgradeOrdinal &&
         linux.staged === null && linux.pinsOk === true && linux.liveMatchesCurrent === true &&
         freshDeliveryTime(linux.observedAt, clock()))
       return { phase: 'COMPLETE', at: linux.observedAt };

@@ -127,7 +127,7 @@ function Remove-FleetRegistrar($build) { $calls.Add('remove') }
 function Invoke-FleetLinuxScript([string]$name, [string]$registrar) {
   $calls.Add('run:' + $name)
   if ($name -ceq 'A' -and ${rootByA ? '$true' : '$false'}) { [void][IO.Directory]::CreateDirectory((Join-Path $ResidentRoot ('install\\linux-run-' + ('e' * 32)))) }
-  $status = $(if ($name -ceq 'A') { 'PHASE_A_DONE_NOTHING_SIGNED_NOTHING_INSTALLED' } else { 'LINUX_FIRST_INSTALLED_RESIDENT_UPGRADE_TOOL_GENERATION_1' })
+  $status = $(if ($name -ceq 'A') { 'PHASE_A_DONE_NOTHING_SIGNED_NOTHING_INSTALLED' } else { 'LINUX_FIRST_INSTALLED_RESIDENT_UPGRADE_TOOL_UPGRADE_ORDINAL_1' })
   [ordered]@{ name = $name; directory = ('run-' + $name); outcome = 'EXITED'; exit = 0; code = $null; captureRefused = $null; stdout = ('{"status":"' + $status + '"}'); stderrTail = $null; registrarStderr = $null; seconds = 1 }
 }
 try { $null = Step-LinuxRoot } catch { if (-not $script:stopped) { throw } }
@@ -355,7 +355,7 @@ function Read-FleetOutFile([string]$leaf, $run, [string]$registrar, [int]$max) {
 function Remove-FleetRegistrar($build) { }
 function Invoke-FleetLinuxScript([string]$name, [string]$registrar) {
   Start-Sleep -Milliseconds 30
-  $status = $(if ($name -ceq 'A') { 'PHASE_A_DONE_NOTHING_SIGNED_NOTHING_INSTALLED' } else { 'LINUX_FIRST_INSTALLED_RESIDENT_UPGRADE_TOOL_GENERATION_1' })
+  $status = $(if ($name -ceq 'A') { 'PHASE_A_DONE_NOTHING_SIGNED_NOTHING_INSTALLED' } else { 'LINUX_FIRST_INSTALLED_RESIDENT_UPGRADE_TOOL_UPGRADE_ORDINAL_1' })
   $ready = $(if ($name -ceq 'A') { ${psLiteral(READY_A)} } else { ${psLiteral(READY_B)} })
   $stdout = 'staged' + "\`n" + $ready + "\`n" + '{"dockerReady":"active","waitedSeconds":99,"queryFailedSeconds":0,"bootSeconds":1}' + "\`n" + '{"status":"' + $status + '"}' + "\`n"
   [ordered]@{ name = $name; directory = ('run-' + $name); outcome = 'EXITED'; exit = 0; code = $null; captureRefused = $null; stdout = $stdout; stderrTail = $null; registrarStderr = $null; seconds = $(if ($name -ceq 'A') { 5 } else { 9 }) }

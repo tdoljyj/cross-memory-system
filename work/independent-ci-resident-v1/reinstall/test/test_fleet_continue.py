@@ -23,7 +23,7 @@ sha = lambda b: hashlib.sha256(b).hexdigest()
 SOURCE, LINUX_MANIFEST, PACKAGE, RECEIPT, UNINSTALL_RECEIPT = 'a' * 64, 'b' * 64, 'c' * 64, 'd' * 64, 'e' * 64
 KEPT_NAME = 'resident-uninstalled-20261112T100000Z-0123456789ab'
 EVIDENCE = 'source: reinstall-linux-B (root, Owner)\npackage: %s\ncapturedAt: 2026-11-12T10:00:00Z\nexit: 0\nsha256: %s\n' % (PACKAGE, SOURCE)
-FACTS = {'contract': 'clued.independent-ci.linux-version-facts/1', 'generation': 1, 'staged': None, 'ciSourceManifestSha256': SOURCE, 'manifestSha256': LINUX_MANIFEST, 'pinsOk': True}
+FACTS = {'contract': 'clued.independent-ci.linux-version-facts/2', 'upgradeOrdinal': 1, 'staged': None, 'ciSourceManifestSha256': SOURCE, 'manifestSha256': LINUX_MANIFEST, 'pinsOk': True}
 LINUX_DONE = ['output', 'package', 'stage', 'windows-preflight-before-linux', 'tokens-carried', 'file-locks', 'linux-A', 'linux-B', 'linux-output-checked']
 UNINSTALLED = LINUX_DONE + ['uninstall-preflight', 'parent-acl-checked', 'quiesce', 'uninstall', 'preflight']
 # stand-ins, assembled here so that no scanner reads a literal token
@@ -365,7 +365,7 @@ ConvertTo-Json -Compress @((Test-OldRootQuiet).codes)
         self.s.linux = {'codes': [], 'planSha256': '9' * 64, 'versionFactsSha256': '0' * 64, 'evidenceSha256': sha(self.s.evidence)}
         self.refused('PRIOR_LINUX_OUTPUT_NOT_THE_REPORTED_BYTES')   # a facts file changed after the launch wrote its report
         self.s.linux = None
-        self.s.facts = json.dumps(dict(FACTS, generation=2)).encode()   # consistent with its report, but not this package's generation 1
+        self.s.facts = json.dumps(dict(FACTS, upgradeOrdinal=2)).encode()   # consistent with its report, but not this package's upgrade ordinal 1
         self.refused('PRIOR_LINUX_OUTPUT_NOT_AS_EXPECTED')
         self.s.facts = json.dumps(FACTS).encode(); self.s.evidence = EVIDENCE.replace(PACKAGE, '0' * 64).encode()
         self.refused('PRIOR_LINUX_OUTPUT_NOT_AS_EXPECTED')
@@ -656,7 +656,7 @@ class ContinueStep(unittest.TestCase):
         return self.run_step(lay, mode='before', completed=LINUX_DONE[:7], linuxFrom='out-directory', priorPinsOverride={}, **case)
 
     def test_a_timed_out_phase_b_continues_only_once_it_has_finished_and_passes(self):
-        done = 'moved x\n' + json.dumps({'status': 'LINUX_REINSTALLED_RESIDENT_UPGRADE_TOOL_GENERATION_1', 'evidence': 'E_PATH', 'versionFacts': 'F_PATH'}) + '\n'
+        done = 'moved x\n' + json.dumps({'status': 'LINUX_REINSTALLED_RESIDENT_UPGRADE_TOOL_UPGRADE_ORDINAL_1', 'evidence': 'E_PATH', 'versionFacts': 'F_PATH'}) + '\n'
         r, produced, _ = self.b_timeout(done)
         self.assertIsNone(r['stopped'])
         self.assertEqual((r['linux']['factsSha256'], r['done']), (sha(json.dumps(FACTS).encode()), ['file-locks', 'tokens-carried', 'continued-before-uninstall']))
@@ -669,7 +669,7 @@ class ContinueStep(unittest.TestCase):
         r, produced, _ = self.b_timeout('{"status":"REFUSED","code":"RESIDENT_INSTALL_FAILED_SEE_RECOVERY"}\n')
         self.assertEqual((r['stopped'], r['done']), ('LINUX_PHASE_B_FAILED_AFTER_ITS_TIMEOUT', []))
         self.assertEqual(json.loads(produced[os.path.join('launch', 'continue-report.json')].decode('utf-8'))['state']['phaseBCode'], 'RESIDENT_INSTALL_FAILED_SEE_RECOVERY')
-        r, _, _ = self.b_timeout(done, facts=json.dumps(dict(FACTS, staged={'generation': 2})).encode())
+        r, _, _ = self.b_timeout(done, facts=json.dumps(dict(FACTS, staged={'upgradeOrdinal': 2})).encode())
         self.assertEqual((r['stopped'], r['done']), ('LINUX_VERSION_FACTS_NOT_THIS_PACKAGE', []))
         r, _, _ = self.b_timeout(done, out_files=False)
         self.assertEqual(r['stopped'], 'LINUX_OUTPUT_UNREADABLE')

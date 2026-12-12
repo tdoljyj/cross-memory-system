@@ -3,7 +3,7 @@
 //   CluedCompanionSupervisor.exe "C:\ProgramData\CluedIndependentCI\resident"
 //
 // Compiled by install-resident.ps1 into the admin-only bin\ (/noconfig, full reference paths, winexe), like the job host (§24). It
-// carries no generation hash: the generation it starts is named by config\companion-launch.json, which only the installer and the
+// carries no resident hash: the upgrade ordinal it starts is named by config\companion-launch.json, which only the installer and the
 // upgrade channel write (atomically). It:
 //   1. refuses an elevated token (SUPERVISOR_ELEVATED_TOKEN_REFUSED): a task set to "highest privileges" never runs the companion
 //      with an administrator token;
@@ -14,7 +14,7 @@
 //      system directories and the launch file's directories; GH_CONFIG_DIR and HOME set to the companion's own gh login), in a job
 //      object of its own (KILL_ON_JOB_CLOSE), without a window;
 //   4. restarts it after 5, 10, 20, 40 s and then every 60 s while the installation is present; a run of 10 minutes clears the
-//      back-off, and a new generation in the launch file starts at once (the upgrade channel ends the child and waits up to 90 s
+//      back-off, and a new upgrade ordinal in the launch file starts at once (the upgrade channel ends the child and waits up to 90 s
 //      for the new one). Removing the launch file retires the supervisor and closes its job before releasing the instance lock.
 // supervisor.json in the Owner's %LOCALAPPDATA%\CluedIndependentCI is for people only (at most 50 exits); nothing decides on it.
 // Only system DLLs are loaded (SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)).
@@ -39,7 +39,7 @@ public sealed class SupervisorRefusal : Exception {
 }
 
 public sealed class LaunchSpec {
-  public int Generation;
+  public int UpgradeOrdinal;
   public string NodeExe, NodeExeSha256, Entry, EntrySha256, ConfigSha256, GhConfigDir, HomeDir;
   public string[] PathDirs;
 }
@@ -48,7 +48,7 @@ public sealed class LaunchSpec {
 public static class SupervisorCore {
   public const string FixedRoot = @"C:\ProgramData\CluedIndependentCI\resident";
   public const string LaunchContract = "clued.independent-ci.companion-launch/1";
-  public static readonly string[] LaunchKeys = { "contract", "generation", "nodeExe", "nodeExeSha256", "entry", "entrySha256", "configSha256", "ghConfigDir", "homeDir", "pathDirs" };
+  public static readonly string[] LaunchKeys = { "contract", "upgradeOrdinal", "nodeExe", "nodeExeSha256", "entry", "entrySha256", "configSha256", "ghConfigDir", "homeDir", "pathDirs" };
   static readonly Regex Hex64 = new Regex(@"\A[0-9a-f]{64}\z");
   static readonly Regex Profile = new Regex(@"\AC:\\Users\\[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9])?\z");
   static readonly Regex PathDir = new Regex(@"\A[A-Z]:\\[^;""%<>|*?\r\n\t\0]{1,200}\z");
@@ -62,9 +62,9 @@ public static class SupervisorCore {
   public const int StableRunSeconds = 600;
   public static int NextConsecutive(int consecutiveExits, double ranSeconds) { return ranSeconds >= StableRunSeconds ? 1 : consecutiveExits + 1; }
   // The wait before the next start: none when the wait for the last exit was already served (a first start, a wait already slept)
-  // or the launch file names a new generation; else the back-off.
-  public static int DelayBeforeStart(bool waitServed, int lastGeneration, int generation, int consecutiveExits) {
-    if (waitServed || generation != lastGeneration) return 0;
+  // or the launch file names a new upgrade ordinal; else the back-off.
+  public static int DelayBeforeStart(bool waitServed, int lastUpgradeOrdinal, int upgradeOrdinal, int consecutiveExits) {
+    if (waitServed || upgradeOrdinal != lastUpgradeOrdinal) return 0;
     return BackoffSeconds(consecutiveExits);
   }
 
@@ -87,9 +87,9 @@ public static class SupervisorCore {
     if (d == null || d.Count != LaunchKeys.Length) throw new SupervisorRefusal("LAUNCH_FILE_KEYS");
     foreach (string k in LaunchKeys) if (!d.ContainsKey(k)) throw new SupervisorRefusal("LAUNCH_FILE_KEYS");
     if (Str(d, "contract") != LaunchContract) throw new SupervisorRefusal("LAUNCH_FILE_CONTRACT");
-    if (!(d["generation"] is int) || (int)d["generation"] < 1) throw new SupervisorRefusal("LAUNCH_FILE_GENERATION");
+    if (!(d["upgradeOrdinal"] is int) || (int)d["upgradeOrdinal"] < 1) throw new SupervisorRefusal("LAUNCH_FILE_UPGRADE_ORDINAL");
     LaunchSpec s = new LaunchSpec();
-    s.Generation = (int)d["generation"];
+    s.UpgradeOrdinal = (int)d["upgradeOrdinal"];
     s.NodeExe = Str(d, "nodeExe"); s.Entry = Str(d, "entry");
     s.NodeExeSha256 = Str(d, "nodeExeSha256"); s.EntrySha256 = Str(d, "entrySha256"); s.ConfigSha256 = Str(d, "configSha256");
     s.GhConfigDir = Str(d, "ghConfigDir"); s.HomeDir = Str(d, "homeDir");
@@ -246,7 +246,7 @@ public static class CluedCompanionSupervisor {
 
   static int Supervise(string root, IntPtr job) {
     string launchPath = Path.Combine(root, @"config\companion-launch.json");
-    int lastGeneration = 0, consecutive = 0;
+    int lastUpgradeOrdinal = 0, consecutive = 0;
     bool waitServed = true;
     List<Dictionary<string, object>> exits = new List<Dictionary<string, object>>();
     while (!InstallationRetired(root)) {
@@ -269,7 +269,7 @@ public static class CluedCompanionSupervisor {
         waitServed = true;
         continue;
       }
-      int delay = SupervisorCore.DelayBeforeStart(waitServed, lastGeneration, spec.Generation, consecutive);
+      int delay = SupervisorCore.DelayBeforeStart(waitServed, lastUpgradeOrdinal, spec.UpgradeOrdinal, consecutive);
       if (delay > 0) {
         // The files are read again after the wait (they may change meanwhile); the wait for this exit is then served.
         foreach (FileStream f in held) f.Dispose();
@@ -278,25 +278,25 @@ public static class CluedCompanionSupervisor {
         continue;
       }
       waitServed = false;
-      lastGeneration = spec.Generation;
+      lastUpgradeOrdinal = spec.UpgradeOrdinal;
       DateTime started = DateTime.UtcNow;
       uint? exitCode;
       string startFailure = null;
       try { exitCode = RunChild(job, spec, root, held); }
       catch (SupervisorRefusal r) { startFailure = r.Code; exitCode = 0xFFFFFFFF; }
-      catch (Win32Exception) { Record(exits, "CHILD_WAIT_FAILED", spec.Generation); return 3; }
+      catch (Win32Exception) { Record(exits, "CHILD_WAIT_FAILED", spec.UpgradeOrdinal); return 3; }
       finally { foreach (FileStream f in held) f.Dispose(); }
       if (!exitCode.HasValue) break;
       double ran = (DateTime.UtcNow - started).TotalSeconds;
       consecutive = SupervisorCore.NextConsecutive(consecutive, ran);
       Dictionary<string, object> e = new Dictionary<string, object>();
-      e["at"] = DateTime.UtcNow.ToString("o"); e["exitCode"] = (long)exitCode.Value; e["ranSeconds"] = (long)ran; e["generation"] = spec.Generation;
+      e["at"] = DateTime.UtcNow.ToString("o"); e["exitCode"] = (long)exitCode.Value; e["ranSeconds"] = (long)ran; e["generation"] = spec.UpgradeOrdinal;
       if (startFailure != null) e["failure"] = startFailure;
       exits = SupervisorCore.AppendExit(exits, e);
-      Record(exits, null, spec.Generation);
-      // The next round reads the launch file again: a new generation starts at once (DelayBeforeStart), the same one after the back-off.
+      Record(exits, null, spec.UpgradeOrdinal);
+      // The next round reads the launch file again: a new upgrade ordinal starts at once (DelayBeforeStart), the same one after the back-off.
     }
-    Record(exits, "SUPERVISOR_RETIRED", lastGeneration == 0 ? (int?)null : lastGeneration);
+    Record(exits, "SUPERVISOR_RETIRED", lastUpgradeOrdinal == 0 ? (int?)null : lastUpgradeOrdinal);
     return 0;
   }
 

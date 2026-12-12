@@ -484,12 +484,12 @@ def parse_retention_settings(raw):
         return isinstance(obj, dict) and set(obj) <= set(allowed)
     def count(n):
         return type(n) is int and 0 <= n <= 9007199254740991
-    # Node governance v1: the numbers are the standard's; the file only names archived generations the Owner protects.
-    need(keys(v, ('contract', 'generations')) and v.get('contract') == 'clued.independent-ci.retention-settings/1', code)
-    if 'generations' in v:
-        g = v['generations']
+    # Node governance v1: the numbers are the standard's; the file only names archived upgrade ordinals the Owner protects.
+    need(keys(v, ('contract', 'upgradeOrdinals')) and v.get('contract') == 'clued.independent-ci.retention-settings/2', code)
+    if 'upgradeOrdinals' in v:
+        g = v['upgradeOrdinals']
         need(keys(g, ('protected',)) and isinstance(g.get('protected'), list) and len(g['protected']) <= 2000
-             and all(isinstance(n, str) and re.fullmatch(r'g[1-9][0-9]{0,8}(?:-[0-9]{1,8})?', n) for n in g['protected']), code)
+             and all(isinstance(n, str) and re.fullmatch(r'o[1-9][0-9]{0,8}(?:-[0-9]{1,8})?', n) for n in g['protected']), code)
     return v
 
 

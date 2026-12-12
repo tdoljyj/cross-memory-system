@@ -151,7 +151,7 @@ class CompanionMaintenanceLocal(unittest.TestCase):
                 'writtenAt': datetime.datetime.now(datetime.timezone.utc).isoformat(),
                 'current': None, 'halt': None, 'paused': True,
                 'executor': {'state': 'PAUSED'}, 'train': {'enabled': 'on'}})
-            put('upgrade/status.json', {'contract': 'clued.independent-ci.resident-upgrade-status/1', 'op': None})
+            put('upgrade/status.json', {'contract': 'clued.independent-ci.resident-upgrade-status/2', 'op': None})
             put(f'state/ledger/{"a" * 64}/90-terminal.json', {'key': 'a' * 64, 'outcome': 'COMPLETED'})
             op = '10000000-0000-0000-0000-000000000001'
             put(f'upgrade/ops/{op}/900-terminal.json', {'contract': 'clued.independent-ci.resident-upgrade-journal/1',

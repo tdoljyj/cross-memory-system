@@ -169,7 +169,7 @@ LAUNCH_DIR = os.path.abspath(opt('--launch-dir', os.path.join(R4, 'launch-' + GE
 assert not os.path.exists(LAUNCH_DIR), ('LAUNCH_DIR_EXISTS_NEVER_REUSED', LAUNCH_DIR)
 
 TEMPLATE = os.path.join(HERE, 'template.ps1')
-TEMPLATE_SHA = 'd63b04b5b2664fbfc35b7c3ae8f1cfffbba681a3f41fc4b3f7420600423a4c3c'
+TEMPLATE_SHA = '8f67a8fcf95f58712ad88f86bf8d6ef0f2ace79dfaa24de15fd815369218ea83'
 EXPECTED_PLAN = os.path.join(HERE, 'expected-plan.ps1')
 POWERSHELL = BS.join(['C:', 'Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'])
 LIVE_ROOT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI', 'resident'])
@@ -258,7 +258,7 @@ if FLEET_PLAN:
     assert PLAN['node'] == node['nodeName'] and _L['distribution'] == node['wslDistribution'] and rconfig.USER_SID.fullmatch(OWNER) and rconfig.USER_SID.fullmatch(CONTROLLER), 'FLEET_PLAN_NOT_THIS_PACKAGE_NODE'
     assert (PLAN['commit'] == COMMIT and PLAN['ciSourceManifestSha256'] == pkg['ciSourceManifestSha256'] and PLAN['linuxManifestSha256'] == pkg['linux']['manifestSha256']
             and os.path.abspath(PLAN['packageDir']) == PKG), 'FLEET_PLAN_NOT_THIS_PACKAGE'
-    assert _X == {'generation': 1, 'ciSourceManifestSha256': pkg['ciSourceManifestSha256'], 'manifestSha256': pkg['linux']['manifestSha256'], 'packageManifestSha256': pkg_sha}, 'FLEET_PLAN_EXPECTED_LINUX_NOT_THIS_PACKAGE'
+    assert _X == {'upgradeOrdinal': 1, 'ciSourceManifestSha256': pkg['ciSourceManifestSha256'], 'manifestSha256': pkg['linux']['manifestSha256'], 'packageManifestSha256': pkg_sha}, 'FLEET_PLAN_EXPECTED_LINUX_NOT_THIS_PACKAGE'
     assert type(PLAN['companionAccount']) is bool and set(_L['scripts']) == {'A', 'B', 'BResume'}, 'FLEET_PLAN_SHAPE'
     _seen = set()
     for _k in ('A', 'B', 'BResume'):
@@ -271,7 +271,7 @@ if FLEET_PLAN:
         assert len(_w) == 1 and len(_o) == 1 and '\nDRAFT=0\n' in _text and 'R4_CLEAN_ENV' not in _text and '${1' not in _text, ('FLEET_SCRIPT_NOT_A_PACKAGE_RUN_SCRIPT', _k)
         _seen.add((_w[0], _o[0]))
     assert len(_seen) == 1, 'FLEET_SCRIPTS_NAME_DIFFERENT_DIRECTORIES'
-    # Linux A itself refuses, as root and before it stages anything, a node whose installed resident manifest, Source or generation is not
+    # Linux A itself refuses, as root and before it stages anything, a node whose installed resident manifest, Source or upgrade ordinal is not
     # what the scripts were generated for; those values must be the plan's expectedInstalledLinux (current.json and the version facts).
     _XI = PLAN.get('expectedInstalledLinux')
     with open(_L['scripts']['A']['path'], 'rb') as _stream:
@@ -279,12 +279,12 @@ if FLEET_PLAN:
     with open(_L['scripts']['B']['path'], 'rb') as _stream:
         _b_text = _stream.read().decode('utf-8')
     # a first install's A refuses, as root and before it stages anything, any Linux CI already on the node; its B names its own status
-    assert not FIRST or ('refuse "NOT_A_FIRST_INSTALL:$p"' in _a_text and 'LINUX_FIRST_INSTALLED_RESIDENT_UPGRADE_TOOL_GENERATION_1' in _b_text
+    assert not FIRST or ('refuse "NOT_A_FIRST_INSTALL:$p"' in _a_text and 'LINUX_FIRST_INSTALLED_RESIDENT_UPGRADE_TOOL_UPGRADE_ORDINAL_1' in _b_text
                          and _L['scripts']['BResume']['sha256'] == _L['scripts']['B']['sha256']), 'FLEET_SCRIPTS_NOT_FIRST_INSTALL_SCRIPTS'
-    _old = {k: re.findall('(?m)^' + k + '=([0-9a-f]{64}|[0-9]+)$', _a_text) for k in ('OLD_LINUX_RES_MANIFEST', 'OLD_MANIFEST', 'OLD_GENERATION')}
-    assert FIRST or (isinstance(_XI, dict) and set(_XI) == {'generation', 'manifestSha256', 'ciSourceManifestSha256'} and type(_XI['generation']) is int
-            and _old == {'OLD_LINUX_RES_MANIFEST': [_XI['manifestSha256']], 'OLD_MANIFEST': [_XI['ciSourceManifestSha256']], 'OLD_GENERATION': [str(_XI['generation'])]}
-            and 'refuse LINUX_RESIDENT_MANIFEST_NOT_THE_INSTALLED_R5C2' in _a_text and 'refuse OLD_VERSION_FACTS_NOT_THE_INSTALLED_GENERATION' in _a_text
+    _old = {k: re.findall('(?m)^' + k + '=([0-9a-f]{64}|[0-9]+)$', _a_text) for k in ('OLD_LINUX_RES_MANIFEST', 'OLD_MANIFEST', 'OLD_UPGRADE_ORDINAL')}
+    assert FIRST or (isinstance(_XI, dict) and set(_XI) == {'upgradeOrdinal', 'manifestSha256', 'ciSourceManifestSha256'} and type(_XI['upgradeOrdinal']) is int
+            and _old == {'OLD_LINUX_RES_MANIFEST': [_XI['manifestSha256']], 'OLD_MANIFEST': [_XI['ciSourceManifestSha256']], 'OLD_UPGRADE_ORDINAL': [str(_XI['upgradeOrdinal'])]}
+            and 'refuse LINUX_RESIDENT_MANIFEST_NOT_THE_INSTALLED_R5C2' in _a_text and 'refuse OLD_VERSION_FACTS_NOT_THE_INSTALLED_UPGRADE_ORDINAL' in _a_text
             and 'refuse INSTALLED_MANIFEST_NOT_SOURCE34' in _a_text), 'FLEET_SCRIPTS_NOT_FOR_THE_PLANS_INSTALLED_LINUX'
     (_wsl_in, _wsl_out), = _seen
     _to_win = lambda x: x[5].upper() + ':' + x[6:].replace('/', BS)
@@ -388,7 +388,7 @@ UCFG_WANT = {'contract': 'clued.independent-ci.resident-upgrader-config/1', 'nod
              'root': LIVE_ROOT, 'supabaseUrl': PKG_INST['supabaseUrl'], 'publishableKey': PKG_INST['publishableKey'],   # the package record's public values
              'confirmOrigin': 'https://kooyumi.pixelgrav.com', 'tokenFile': TOKEN_TARGET,
              'timeouts': {'drainMaxMinutes': 120, 'drainRetryMinutes': 60, 'deferMaxHours': 24, 'pauseConfirmMs': 600000, 'verifyMaxMs': 2700000, 'grantPollMs': [30000, 120000]},
-             'keepGenerations': 3}
+             'keepUpgradeOrdinals': 3}
 assert ucfg == UCFG_WANT, ('UPGRADER_CONFIG_NOT_AS_GENERATED', ucfg)
 assert FLEET_PLAN or re.fullmatch(r'[A-Za-z]:\\[^\s"\']+', TOKEN_FILE), ('UPGRADE_TOKEN_FILE_PATH_SHAPE', TOKEN_FILE)   # Invoke-Child refuses blanks and quotes
 token_file_present = True if FLEET_PLAN else os.path.isfile(TOKEN_FILE)   # stat only: the token's content is never opened here
@@ -503,8 +503,8 @@ plan = dry['plan']
 assert plan['packageManifestSha256'] == pkg_sha and plan['installScriptSha256'] == staged[0][2] and plan['startAfterInstall'] is True
 assert plan['ownerSid'] == OWNER and plan['controllerSid'] == CONTROLLER and plan['rootExists'] is False and plan['servicesExist'] is False and plan['openBatches'] == 0
 assert plan['residentManifestSha256'] == pkg['residentManifestSha256'] and plan['ciSourceManifestSha256'] == pkg['ciSourceManifestSha256']
-# r5c: plan /8, the upgrader, generation 1, and no token in the reviewed (non-elevated) plan
-assert plan['contract'] == 'clued.independent-ci.resident-install-plan/8', plan['contract']
+# r5c: plan /9, the upgrader, upgrade ordinal 1, and no token in the reviewed (non-elevated) plan
+assert plan['contract'] == 'clued.independent-ci.resident-install-plan/9', plan['contract']
 pu = plan['upgrader']
 assert pu['service'] == 'CluedCIUpgrader' and pu['account'] == 'LocalSystem' and pu['manifestSha256'] == UPG_SECTION['manifestSha256'] and pu['configSha256'] == ucfg_entry[0]['sha256'], pu
 assert pu['token']['target'] == TOKEN_TARGET and pu['token']['supplied'] is False and pu['token']['targetExists'] is False and pu['token']['fingerprint'] is None, pu['token']
@@ -512,7 +512,7 @@ assert plan['secretsFingerprintDirectory'] is None
 if HB:   # the reviewed plan's heartbeat entry: not supplied, nothing there yet, no fingerprint, no binding id
     ph = plan.get('heartbeatToken') or {}
     assert ph.get('target') == HB_TARGET and ph.get('supplied') is False and ph.get('targetExists') is False and ph.get('fingerprint') is None and ph.get('bindingId') is None, ph
-assert plan['generation']['number'] == 1 and plan['generation']['linux'] == {'generation': 1, 'manifestSha256': pkg['linux']['manifestSha256'], 'ciSourceManifestSha256': pkg['ciSourceManifestSha256']}, plan['generation']
+assert plan['upgradeOrdinal']['number'] == 1 and plan['upgradeOrdinal']['linux'] == {'upgradeOrdinal': 1, 'manifestSha256': pkg['linux']['manifestSha256'], 'ciSourceManifestSha256': pkg['ciSourceManifestSha256']}, plan['upgradeOrdinal']
 rb = plan['runnerBefore']
 runner_usable = bool(rb['originalBinary'] and rb['stoppedPid0'] and rb['manual'] and rb['accountIsController'] and rb['sddl'] == RUNNER['sddl'])
 
@@ -524,14 +524,14 @@ if LINUX_EVIDENCE:
     assert len(m) == 1 and re.search(r'(?m)^exit: 0$', text), 'LINUX_EVIDENCE_UNPARSABLE'
     linux_live = m[0]; linux_evidence_sha = sha(LINUX_EVIDENCE)
     assert linux_live == pkg['ciSourceManifestSha256'], ('LIVE_LINUX_SOURCE_NOT_THIS_RECORD', linux_live)
-# r5c: the Linux version facts written by Linux phase B (after --apply-upgrade-v1 and --adopt-generation 1): verify's two-sides-consistent
+# r5c: the Linux version facts written by Linux phase B (after --apply-upgrade-v2 and --adopt-upgrade-ordinal 1): verify's two-sides-consistent
 facts_sha = None
 adopted_proven = False
 adopted_pkg_sha = None
-if LINUX_EVIDENCE:   # r5c (review): Linux generation 1 was adopted with THIS package (prep-linux-r5c phase B writes `package:` into the evidence)
+if LINUX_EVIDENCE:   # r5c (review): Linux upgrade ordinal 1 was adopted with THIS package (prep-linux-r5c phase B writes `package:` into the evidence)
     pk = re.findall(r'(?m)^package: ([0-9a-f]{64})$', text)
     if ADOPTED_PKG and pk != [pkg_sha]:
-        # A record-only reinstall (README section 8b: e.g. a replaced App key): Linux keeps generation 1 of the installed package. That
+        # A record-only reinstall (README section 8b: e.g. a replaced App key): Linux keeps upgrade ordinal 1 of the installed package. That
         # package must be the one the evidence names, and its Linux half byte-identical to this one's: the same CI Source manifest,
         # the same Linux resident manifest and every linux/** file. Only the record (Windows side) differs.
         _apm = os.path.join(ADOPTED_PKG, 'package-manifest.json')
@@ -554,7 +554,7 @@ if FACTS:
     FACTS = os.path.abspath(FACTS)
     assert re.fullmatch(r'[A-Za-z]:\\[^\s"\']+', FACTS), ('FACTS_PATH_SHAPE', FACTS)
     facts_doc = json.load(open(FACTS, encoding='utf-8'))
-    assert (facts_doc.get('contract') == 'clued.independent-ci.linux-version-facts/1' and type(facts_doc.get('generation')) is int and facts_doc.get('generation') == 1 and facts_doc.get('staged') is None
+    assert (facts_doc.get('contract') == 'clued.independent-ci.linux-version-facts/2' and type(facts_doc.get('upgradeOrdinal')) is int and facts_doc.get('upgradeOrdinal') == 1 and facts_doc.get('staged') is None
             and facts_doc.get('ciSourceManifestSha256') == pkg['ciSourceManifestSha256'] and facts_doc.get('manifestSha256') == pkg['linux']['manifestSha256']
             and facts_doc.get('pinsOk') is True), ('LINUX_VERSION_FACTS_NOT_THIS_PACKAGE', facts_doc)
     facts_sha = sha(FACTS)

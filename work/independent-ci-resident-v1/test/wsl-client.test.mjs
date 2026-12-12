@@ -14,9 +14,9 @@ const facts = () => ({ contract: WSL_CLIENT_CONTRACT, path: MACHINE_WSL_EXE, sha
 async function fixture(t) {
   const root = await tempRoot(t), bytes = Buffer.from('function Get-CluedMachineWslClient { throw "test only" }\n');
   const manifest = Buffer.from(canonicalJson({ contract: 'clued.independent-ci.resident-installed-manifest/1', root: 'resident', files: [{ path: 'windows/wsl-client.ps1', sha256: sha256(bytes), bytes: bytes.length }] }) + '\n');
-  const generation = sha256(manifest), residentDirectory = path.join(root, 'resident', generation);
-  for (const dir of ['config', 'install', path.join('resident', generation, 'windows')]) await fs.mkdir(path.join(root, dir), { recursive: true });
-  await fs.writeFile(path.join(root, 'install', 'install-receipt.json'), JSON.stringify({ residentManifestSha256: generation }));
+  const residentSha = sha256(manifest), residentDirectory = path.join(root, 'resident', residentSha);
+  for (const dir of ['config', 'install', path.join('resident', residentSha, 'windows')]) await fs.mkdir(path.join(root, dir), { recursive: true });
+  await fs.writeFile(path.join(root, 'install', 'install-receipt.json'), JSON.stringify({ residentManifestSha256: residentSha }));
   await fs.writeFile(path.join(root, 'config', 'resident-installed-manifest.json'), manifest);
   const helper = path.join(residentDirectory, 'windows', 'wsl-client.ps1');
   await fs.writeFile(helper, bytes);
@@ -57,7 +57,7 @@ test('machine WSL: missing, reparse, invalid signature and publisher refuse with
   }
 });
 
-test('machine WSL: validator code is bound to receipt, running generation and exact manifest bytes', async t => {
+test('machine WSL: validator code is bound to receipt, running resident build and exact manifest bytes', async t => {
   const f = await fixture(t);
   assert.equal(await trustedWslValidator(f.root, f), f.helper);
   let called = false;
@@ -88,7 +88,7 @@ test('machine WSL: verifier facts reject alternate paths, wrong types and extra 
 test('machine WSL: every Linux runtime builder uses the derived client, including upgrade, memory and keepalive', async () => {
   const cfg = { wslExe: MACHINE_WSL_EXE, distribution: 'Ubuntu-24.04', linuxTool: '/opt/clued-independent-ci/resident-v1/bin/clued-ci-resident-linux' };
   const a = argv(cfg), id = '1234567890abcdef-1234567890ab', op = '12345678-1234-1234-1234-1234567890ab';
-  const calls = [a.startWait('worker', id), a.startNoBlock('worker', id), a.unitFacts('worker', id), a.linuxTool('quiescence', id), a.archiveUsage(), a.archivePrune(), a.linuxOutgoing(), a.linuxIncoming(), a.linuxRelayProcs(), a.memoryFacts(), a.archiveStatus(id + '_gitleaks'), a.keepalive(), a.upgradeTool(['version-facts']), a.upgradeTool(['verify', '--op', op, '--generation', '1']), ...ROLES_PUBLIC_NAMES.map(n => a.rolePublic(n))];
+  const calls = [a.startWait('worker', id), a.startNoBlock('worker', id), a.unitFacts('worker', id), a.linuxTool('quiescence', id), a.archiveUsage(), a.archivePrune(), a.linuxOutgoing(), a.linuxIncoming(), a.linuxRelayProcs(), a.memoryFacts(), a.archiveStatus(id + '_gitleaks'), a.keepalive(), a.upgradeTool(['version-facts']), a.upgradeTool(['verify', '--op', op, '--upgrade-ordinal', '1']), ...ROLES_PUBLIC_NAMES.map(n => a.rolePublic(n))];
   for (const args of calls) assert.equal(args[0], MACHINE_WSL_EXE);
   const main = await fs.readFile(path.join(HERE, '..', 'src', 'companion-main.mjs'), 'utf8');
   const gate = main.indexOf('const wslClient = await resolveCompanionWslClient(');

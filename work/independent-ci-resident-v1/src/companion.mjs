@@ -378,15 +378,15 @@ export function validateCompanionConfig(c, source = null) {
 // The frozen Linux upgrade tool's arguments (in-place upgrade channel, Task 018da927, DESIGN §34): exactly one of these lines once
 // joined by single spaces, every element a plain token of its own (no space, no quote, no path). upgrade-mailbox.mjs#upgradeToolArgs
 // builds them from a validated request; this is the companion's own second check before anything runs as root.
-const UPGRADE_UUID = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', UPGRADE_SHA = '[0-9a-f]{64}', UPGRADE_GEN = '[1-9][0-9]{0,9}';
+const UPGRADE_UUID = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', UPGRADE_SHA = '[0-9a-f]{64}', UPGRADE_ORD = '[1-9][0-9]{0,9}';
 export const UPGRADE_TOOL_ARGV = Object.freeze([
   new RegExp('^version-facts$'),
-  new RegExp(`^stage --op ${UPGRADE_UUID} --package ${UPGRADE_SHA} --generation ${UPGRADE_GEN} --linux-manifest ${UPGRADE_SHA}$`),
-  new RegExp(`^switch --op ${UPGRADE_UUID} --from ${UPGRADE_GEN} --to ${UPGRADE_GEN} --linux-manifest ${UPGRADE_SHA}$`),
-  new RegExp(`^rollback --op ${UPGRADE_UUID} --from ${UPGRADE_GEN} --to ${UPGRADE_GEN}$`),
-  new RegExp(`^verify --op ${UPGRADE_UUID} --generation ${UPGRADE_GEN}$`),
-  // linux-upgrade-retain { keep, generation }: the root tool keeps 2..10 generations (clued-ci-upgrade-linux retain).
-  new RegExp(`^retain --op ${UPGRADE_UUID} --keep (?:[2-9]|10) --generation ${UPGRADE_GEN}$`),
+  new RegExp(`^stage --op ${UPGRADE_UUID} --package ${UPGRADE_SHA} --upgrade-ordinal ${UPGRADE_ORD} --linux-manifest ${UPGRADE_SHA}$`),
+  new RegExp(`^switch --op ${UPGRADE_UUID} --from-ordinal ${UPGRADE_ORD} --to-ordinal ${UPGRADE_ORD} --linux-manifest ${UPGRADE_SHA}$`),
+  new RegExp(`^rollback --op ${UPGRADE_UUID} --from-ordinal ${UPGRADE_ORD} --to-ordinal ${UPGRADE_ORD}$`),
+  new RegExp(`^verify --op ${UPGRADE_UUID} --upgrade-ordinal ${UPGRADE_ORD}$`),
+  // linux-upgrade-retain { keep, upgradeOrdinal }: the root tool keeps 2..10 upgrade ordinals (clued-ci-upgrade-linux retain).
+  new RegExp(`^retain --op ${UPGRADE_UUID} --keep (?:[2-9]|10) --upgrade-ordinal ${UPGRADE_ORD}$`),
 ]);
 export const upgradeToolArgvOk = args => Array.isArray(args) && args.length >= 1 && args.length <= 11 && args.every(a => typeof a === 'string' && /^[a-z0-9-]{1,64}$/.test(a))
   && UPGRADE_TOOL_ARGV.some(re => re.test(args.join(' ')));

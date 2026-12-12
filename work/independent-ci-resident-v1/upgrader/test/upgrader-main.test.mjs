@@ -33,7 +33,7 @@ test('the service loop: inbox to operation, the grant link in status.json, a sec
   assert.equal(status.op.opId, OP1);
   assert.equal(status.op.state, 'WAITING_GRANT');
   assert.match(status.op.confirmUrl, /^https:\/\/kooyumi\.pixelgrav\.com\/confirm\/[0-9a-f-]{36}$/);
-  assert.equal(status.current.generation, 1);
+  assert.equal(status.current.upgradeOrdinal, 1);
   // Another request meanwhile: its own operation, refused at once.
   env.clock.advance(1_000);
   await drop(env, upgradeRequestBytes(env.pkgs.n2, { requestId: OP2 }));
@@ -53,13 +53,13 @@ test('the service loop: inbox to operation, the grant link in status.json, a sec
   assert.equal(t1.outcome, 'SUCCEEDED');
   await assert.rejects(fs.access(path.join(env.root, 'upgrade', 'ops', OP1, '001-cancel.json')));
   const final = parseUpgradeStatus(await fs.readFile(path.join(env.root, 'upgrade', 'status.json')));
-  assert.equal(final.current.generation, 2);
+  assert.equal(final.current.upgradeOrdinal, 2);
   assert.equal(final.op.state, 'SUCCEEDED', 'the pass that ends an operation shows its outcome');
   await up.tick();
   assert.equal(parseUpgradeStatus(await fs.readFile(path.join(env.root, 'upgrade', 'status.json'))).op, null);
   const raw = JSON.parse(await fs.readFile(path.join(env.root, 'upgrade', 'status.json'), 'utf8'));
   assert.deepEqual(raw.recent.map(r => r.outcome).sort(), ['REFUSED', 'SUCCEEDED']);
-  assert.deepEqual(raw.generations.map(g => [g.generation, g.state]), [[1, 'kept'], [2, 'kept']]);
+  assert.deepEqual(raw.upgradeOrdinals.map(g => [g.upgradeOrdinal, g.state]), [[1, 'kept'], [2, 'kept']]);
 });
 
 test('a cancel before STAGE ends the operation CANCELLED', async t => {

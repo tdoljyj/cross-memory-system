@@ -66,7 +66,7 @@ export const UPGRADE_CONTRACT = 'clued.independent-ci.fleet-node-upgrade/1';
 // upgrade\status.json op states in which the upgrader still owns an operation (rollout/precheck.mjs OP_MOVING)
 export const OP_MOVING = Object.freeze(['WAITING_GRANT', 'WAITING_DRAIN', 'DEFERRED', 'RUNNING', 'ROLLING_BACK']);
 // precheck refusals no in-place upgrade can mend: the node's way is the reinstall
-const PRECHECK_REINSTALL = Object.freeze(['UPGRADE_CHANNEL_CHANGE_NEEDS_REINSTALL', 'LINUX_LIVE_NOT_THE_CURRENT_GENERATION', 'COMPANION_RELAY_PARENT_ACL_REFUSED',
+const PRECHECK_REINSTALL = Object.freeze(['UPGRADE_CHANNEL_CHANGE_NEEDS_REINSTALL', 'LINUX_LIVE_NOT_THE_CURRENT_UPGRADE_ORDINAL', 'COMPANION_RELAY_PARENT_ACL_REFUSED',
   'COMPANION_RELAY_PARENT_ACL_MISSING_TARGET_DOES_NOT_ADD_IT', 'COMPANION_ACCOUNT_RECORD_REFUSED']);
 const SOURCE_REFS = Object.freeze(['sourceAcceptanceRef', 'hostQualificationRef']);
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -177,7 +177,7 @@ export async function upgradeNode({ artifactPath, artifactSha256, acceptance, ro
   need(supervisorSource, 'FLEET_ARCHIVE_REFUSED', 'no companion supervisor source');
   const supervisor = await readOrNull(at('bin', 'CluedCompanionSupervisor.exe'));
   const receiptMatches = receiptBytes && sha(receiptBytes) === cur.installReceiptSha256;
-  if (!receiptMatches) return route('NODE_RECEIPT_NOT_THE_CURRENT_GENERATION', base);
+  if (!receiptMatches) return route('NODE_RECEIPT_NOT_THE_CURRENT_UPGRADE_ORDINAL', base);
   const receipt = parsed(receiptBytes.toString('utf8'));
   if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt)) return route('NODE_INSTALL_RECEIPT_INVALID');
   // The node's own hold-after-install left by an install that died before its return step is stale: the upgrader would
@@ -221,7 +221,7 @@ export async function upgradeNode({ artifactPath, artifactSha256, acceptance, ro
     && cur.linux?.ciSourceManifestSha256 === accepted && liveFacts?.ciSourceManifestSha256 === accepted && liveFacts.staged === null) {
     if (!base.capabilities.complete) return route('COMPANION_SUPERVISOR_NEEDS_REINSTALL');
     if (await matchesInstalledPackage(at('config', 'policy.json'), cur, receipt, installedPackage, acceptance.fleetRefs)) {
-      return { ...base, status: 'FLEET_NODE_ALREADY_AT_THIS_PACKAGE', generation: cur.generation, packageManifestSha256: cur.packageManifestSha256, wslCapacity: applyWslCapacity() };
+      return { ...base, status: 'FLEET_NODE_ALREADY_AT_THIS_PACKAGE', upgradeOrdinal: cur.upgradeOrdinal, packageManifestSha256: cur.packageManifestSha256, wslCapacity: applyWslCapacity() };
     }
   }
 
@@ -231,12 +231,12 @@ export async function upgradeNode({ artifactPath, artifactSha256, acceptance, ro
   if (needs.length) {
     const { error } = needs[0];
     if (error instanceof SyntaxError || error?.code === 'ENOENT' || /^(NODE_|LINUX_VERSION_FACTS_)/.test(error?.code ?? '')) {
-      return route('NODE_INSTALLED_GENERATION_UNCONFIRMED', { ...base, detail: { needs: needs.map(({ code, detail }) => ({ code, detail })) } });
+      return route('NODE_INSTALLED_UPGRADE_ORDINAL_UNCONFIRMED', { ...base, detail: { needs: needs.map(({ code, detail }) => ({ code, detail })) } });
     }
     throw Object.assign(error, { needs: needs.map(({ code, detail }) => ({ code, detail })) });
   }
   need(acceptance.repository === node.inst.repository, 'FLEET_ACCEPTANCE_NOT_THIS_REPOSITORY', { accepted: acceptance.repository, installed: node.inst.repository });
-  if (node.facts.ciSourceManifestSha256 !== node.current.ciSourceManifestSha256 || node.facts.generation !== node.current.linux?.generation) {
+  if (node.facts.ciSourceManifestSha256 !== node.current.ciSourceManifestSha256 || node.facts.upgradeOrdinal !== node.current.linux?.upgradeOrdinal) {
     return route('NODE_SIDES_NOT_ONE_PACKAGE', { ...base, detail: { windows: node.current.ciSourceManifestSha256, linux: node.facts.ciSourceManifestSha256 } });
   }
 
@@ -332,7 +332,7 @@ export async function upgradeNode({ artifactPath, artifactSha256, acceptance, ro
     ...(stagedManifest && sha(stagedManifest) === node.current.packageManifestSha256 ? ['--installed-package', staged] : [])], { deadline });
   const precheck = parsed(pre.last) ?? { status: 'PRECHECK_FAILED', detail: pre.stderr };
   const result = { ...base, node: node.profile.nodeName, workDir: work, packageDir, packageManifestSha256: first.packageManifestSha256,
-    grantResource: `ci-resident:${node.profile.nodeName}/${first.packageManifestSha256}`, fromGeneration: node.current.generation, precheck };
+    grantResource: `ci-resident:${node.profile.nodeName}/${first.packageManifestSha256}`, fromUpgradeOrdinal: node.current.upgradeOrdinal, precheck };
   if (!(pre.status === 0 && typeof precheck.status === 'string' && precheck.status.startsWith('PRECHECK_PASS'))) {
     if (PRECHECK_REINSTALL.includes(precheck.code)) return route(precheck.code, result);
     return { ...result, status: 'FLEET_NODE_UPGRADE_PRECHECK_REFUSED', code: precheck.code ?? null };

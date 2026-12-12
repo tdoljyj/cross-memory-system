@@ -1,7 +1,7 @@
 // Fixtures for the fleet tests: a small git repository whose one commit is this checkout's universal tree subset (plus fixture node
 // profiles), and node sites: a REAL /4 package built by this checkout's build-package.mjs from a fixture record (each node its own
 // profile, identity, signer and policy; the fleet record facts shared), installed as generation 1 into a temporary root
-// (upgrader/test/fixtures.mjs installGeneration1), with the companion's roles-public.json copy and fresh version facts.
+// (upgrader/test/fixtures.mjs installUpgradeOrdinal1), with the companion's roles-public.json copy and fresh version facts.
 // Nothing here touches a real host directory, the network or a secret.
 import { execFile, spawnSync } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
@@ -16,7 +16,7 @@ import { TRUSTED_SOURCE, canonicalBytes } from '../ports.mjs';
 import { PyFloat } from '../pyjson.mjs';
 import { buildPackage } from '../../../tools/build-package.mjs';
 import { nodeProfileSha256 } from '../../../src/node-profile.mjs';
-import { installGeneration1 } from '../../../upgrader/test/fixtures.mjs';
+import { installUpgradeOrdinal1 } from '../../../upgrader/test/fixtures.mjs';
 import { assembleRecord, writeRecord } from '../../../../actions-hosted-migration/independent-ci-v1/src/resident-v2/prepare-record.mjs';
 import { nodeProfile, recordInputs, roles, signerKeys, sourceFiles } from '../../../../actions-hosted-migration/independent-ci-v1/test/resident-v2-fixtures.mjs';
 
@@ -143,7 +143,7 @@ export async function nodeSite(t, letter, fleet, { now = Date.now(), companionAc
   const pkg = { dir: pkgDir, sha: sha(mBytes), manifest: m, files, residentSha: m.residentManifestSha256, ciSource: m.ciSourceManifestSha256,
     policySha: sha(files.get('config/policy.json')), linuxSha: m.linux.manifestSha256 };
   const root = path.join(d, 'root');
-  await installGeneration1(root, pkg, { upgraderManifest: m.upgrader.manifestSha256, nodeProfile: m.nodeProfileSha256, nodeIdentity: m.nodeIdentitySha256 });
+  await installUpgradeOrdinal1(root, pkg, { upgraderManifest: m.upgrader.manifestSha256, nodeProfile: m.nodeProfileSha256, nodeIdentity: m.nodeIdentitySha256 });
   // the companion's copy of the installed roles-v3 and the version facts it sits next to
   const at = new Date(now).toISOString();
   const copy = {}, factsRoles = {};
@@ -155,9 +155,9 @@ export async function nodeSite(t, letter, fleet, { now = Date.now(), companionAc
     factsRoles[role] = { policySha256: sha(pb), qualificationSha256: sha(qb) };
   }
   const responses = path.join(root, 'upgrade', 'mailbox', 'responses');
-  await put(path.join(responses, 'version-facts.json'), JSON.stringify({ contract: 'clued.independent-ci.linux-version-facts/1', generation: 1, ciSourceManifestSha256: m.ciSourceManifestSha256,
+  await put(path.join(responses, 'version-facts.json'), JSON.stringify({ contract: 'clued.independent-ci.linux-version-facts/2', upgradeOrdinal: 1, ciSourceManifestSha256: m.ciSourceManifestSha256,
     sourceCommit: 'c'.repeat(40), manifestSha256: m.linux.manifestSha256, roles: factsRoles, pinsOk: true, staged: null, upgradeToolSha256: sha(await fs.readFile(TOOL)), observedAt: at }));
-  await put(path.join(responses, 'roles-public.json'), JSON.stringify({ contract: 'clued.independent-ci.linux-roles-public/1', generation: 1, factsObservedAt: at, observedAt: at, files: copy }));
+  await put(path.join(responses, 'roles-public.json'), JSON.stringify({ contract: 'clued.independent-ci.linux-roles-public/2', upgradeOrdinal: 1, factsObservedAt: at, observedAt: at, files: copy }));
   if (companionAccount) {
     await put(path.join(root, 'install', 'companion-account.json'), JSON.stringify({ contract: 'clued.independent-ci.companion-account/1',
       companionSid: profile.ownerSid, operatorSid: `S-1-5-21-1-2-3-${3000 + letter.charCodeAt(0)}` }));
@@ -318,7 +318,7 @@ export function runFakeGh(args, env, { fs, path, createHash }) {
     // add a newline, so an asset would come back one byte longer (or corrupted) than the Release says it is
     return { status: 0, stdout: rest, stderr: '' };
   }
-  // a generation claim on GitHub (publish.mjs githubGenerationTags): the annotated tag object, the ref naming it, and the two create-only
+  // a upgrade ordinal claim on GitHub (publish.mjs githubUpgradeOrdinalTags): the annotated tag object, the ref naming it, and the two create-only
   // POSTs. state.tagClaims[<name>] seeds the claim a read answers with; state.refReadDrops holds back the first N ref reads as a dropped
   // connection does (unexpected EOF), never as an answer.
   const claimTags = () => (log.tags ??= {});

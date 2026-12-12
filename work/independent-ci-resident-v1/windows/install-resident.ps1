@@ -45,11 +45,11 @@
   The Linux half is linux/install-resident-linux.sh, run separately as root.
 
   In-place upgrade channel (Task 018da927): the package is /4 and carries the upgrader (package section `upgrader`, targets under
-  upgrader\, accepted ONLY by this fresh install). The plan (/8) adds the upgrader and generation 1; the steps add upgrader-files,
+  upgrader\, accepted ONLY by this fresh install). The plan (/9) adds the upgrader and upgrade ordinal 1; the steps add upgrader-files,
   upgrader-host (UpgraderServiceHost.cs compiled into upgrader\bin), upgrader-service (CluedCIUpgrader: LocalSystem, delayed-auto,
-  SeChangeNotifyPrivilege only, the services' DACL) and, after the receipt (/6) is written, generation-1 (generations\g1\generation.json
+  SeChangeNotifyPrivilege only, the services' DACL) and, after the receipt (/7) is written, upgrade-ordinal-1 (upgrade-ordinals\o1\ordinal.json
   and upgrade\current.json; nothing is moved). The directories of the channel (upgrader\, upgrade\ with its inbox and mailbox,
-  generations\, archive\, secrets\) are created with their final ACLs like every other. -UpgradeTokenFile (optional) is this node's own
+  upgrade-ordinals\, archive\, secrets\) are created with their final ACLs like every other. -UpgradeTokenFile (optional) is this node's own
   resident-upgrade connection token (never the ci-admission token): read once, fingerprinted like the ci-admission token, placed
   create-only at secrets\resident-upgrade.token readable by SYSTEM and Administrators only. Every later version comes through
   CluedCIUpgrader (windows\request-upgrade.ps1); a reinstall is needed only when the channel itself changes.
@@ -66,7 +66,7 @@
 
   M5, the companion without the Owner's log-on (ADR 0022 section 4): the companion task's action is the fixed supervisor
   bin\CluedCompanionSupervisor.exe "<root>" (compiled here with the task registrar bin\CluedCompanionTaskRegistrar.exe, step
-  companion-supervisor); which generation it starts is config\companion-launch.json (step companion-launch, generation 1). The task is
+  companion-supervisor); which upgrade ordinal it starts is config\companion-launch.json (step companion-launch, upgrade ordinal 1). The task is
   registered here with the Owner's interactive token and no password (step companion-task: the node works as before even if nothing
   more is done); the notifier task shows the companion's queued notifications at log-on (step notifier-task). The switch to the password
   logon is the reinstall launcher's last step, rearm-resident.ps1 -CompanionHeadless (the password is typed only into the Windows
@@ -218,7 +218,7 @@ function Get-PrivilegePlan {
 }
 
 # ---- Shared with windows/upgrade-apply.ps1 (018da927): one text in both, held identical by test-upgrade-windows.ps1 ----
-# The two service command lines (the generation records hold exactly these strings; the upgrader switches between them).
+# The two service command lines (the upgrade ordinal records hold exactly these strings; the upgrader switches between them).
 function Get-ResidentBinPath([string]$root, [string]$policySha, [string]$nodeSha, [string]$residentSha, [string]$entrySha) {
   '"' + (Join-Path $root 'bin\ResidentServiceHost.exe') + '" "' + $root + '" ' + $policySha + ' "' + (Join-Path $root 'runtime\node.exe') + '" ' + $nodeSha + ' "' + (Join-Path $root ('resident\' + $residentSha + '\src\service-main.mjs')) + '" ' + $entrySha
 }
@@ -282,7 +282,7 @@ function Test-CompanionTaskDacl([string]$dacl, [string]$ownerSid) {
   }
   $true
 }
-# The companion child's arguments after node.exe, as the supervisor builds them (CompanionSupervisor.cs CommandLine); the generation
+# The companion child's arguments after node.exe, as the supervisor builds them (CompanionSupervisor.cs CommandLine); the upgrade ordinal
 # records keep this string as companionTaskArguments.
 function Get-CompanionLaunchArguments([string]$root, [string]$residentSha, [string]$configSha) {
   '"' + (Join-Path $root ('resident\' + $residentSha + '\src\companion-main.mjs')) + '" --root "' + $root + '" --config-sha256 ' + $configSha
@@ -295,12 +295,12 @@ function Get-CompanionGhDirs([string]$profileDir) {
 # The directories the child's PATH adds to the system ones: gh's (companion.json ghExe) and Git for Windows' cmd (build-bundle.ps1 $Git).
 function Get-CompanionPathDirs([string]$ghExe) { @((Split-Path -Parent $ghExe), 'C:\Program Files\Git\cmd') }
 # config\companion-launch.json, the one input of the supervisor (contract clued.independent-ci.companion-launch/1), keys in this order.
-function Get-CompanionLaunchJson([string]$root, [int]$generation, [string]$nodeSha, [string]$residentSha, [string]$entrySha, [string]$configSha, [string]$profileDir, [string[]]$pathDirs) {
+function Get-CompanionLaunchJson([string]$root, [int]$upgradeOrdinal, [string]$nodeSha, [string]$residentSha, [string]$entrySha, [string]$configSha, [string]$profileDir, [string[]]$pathDirs) {
   foreach ($h in @($nodeSha, $residentSha, $entrySha, $configSha)) { if ($h -cnotmatch '^[0-9a-f]{64}\z') { throw 'COMPANION_LAUNCH_HASH_REFUSED' } }
-  if ($generation -lt 1) { throw 'COMPANION_LAUNCH_GENERATION_REFUSED' }
+  if ($upgradeOrdinal -lt 1) { throw 'COMPANION_LAUNCH_UPGRADE_ORDINAL_REFUSED' }
   $gh = Get-CompanionGhDirs $profileDir
   $q = { param([string]$s) ConvertTo-Json -InputObject $s -Compress }
-  '{"contract":' + (& $q 'clued.independent-ci.companion-launch/1') + ',"generation":' + $generation + ',"nodeExe":' + (& $q (Join-Path $root 'runtime\node.exe')) +
+  '{"contract":' + (& $q 'clued.independent-ci.companion-launch/1') + ',"upgradeOrdinal":' + $upgradeOrdinal + ',"nodeExe":' + (& $q (Join-Path $root 'runtime\node.exe')) +
   ',"nodeExeSha256":"' + $nodeSha + '","entry":' + (& $q (Join-Path $root ('resident\' + $residentSha + '\src\companion-main.mjs'))) + ',"entrySha256":"' + $entrySha +
   '","configSha256":"' + $configSha + '","ghConfigDir":' + (& $q $gh.gh) + ',"homeDir":' + (& $q $gh.home) + ',"pathDirs":[' + ((@($pathDirs) | ForEach-Object { & $q $_ }) -join ',') + ']}'
 }
@@ -335,7 +335,7 @@ function Register-CompanionTaskInteractive([string]$root, [string]$ownerSid) {
   $s = [Security.Cryptography.SHA256]::Create(); try { ([BitConverter]::ToString($s.ComputeHash([Text.Encoding]::UTF8.GetBytes($t.Xml)))).Replace('-', '').ToLowerInvariant() } finally { $s.Dispose() }
 }
 # The notifier task (ADR 0022 section 4.3): the Owner's interactive token, not elevated, at log-on, one instance; no password, so the upgrade
-# channel registers it again for every generation.
+# channel registers it again for every upgrade ordinal.
 function Get-NotifierAction([string]$root, [string]$residentSha) {
   [ordered]@{ path = 'C:\Windows\System32\conhost.exe'
     arguments = '--headless "' + (Join-Path $root 'runtime\node.exe') + '" "' + (Join-Path $root ('resident\' + $residentSha + '\src\notifier-main.mjs')) + '" --root "' + $root + '"' }
@@ -395,7 +395,7 @@ function Get-CompanionTaskFacts([string]$root, [string]$ownerSid) {
   [ordered]@{ exists = $true; mode = $mode; problems = $p; state = [int]$task.State; lastTaskResult = ([int64]$task.LastTaskResult -band 0xFFFFFFFFL); logonType = [int]$d.Principal.LogonType; xmlSha256 = $xmlSha; sdOwner = $sdOwner }
 }
 # The supervisor and the task registrar (ADR 0022 section 4.2, 4.4), compiled like the job host: /noconfig, full reference paths, winexe,
-# into the admin-only bin\. Install only: they carry no generation, and the upgrade channel never replaces them. Returns the hashes.
+# into the admin-only bin\. Install only: they carry no upgrade ordinal, and the upgrade channel never replaces them. Returns the hashes.
 function Invoke-CompanionSupervisorCompile([string]$compiler, [string]$fw, [string]$binOut, [string]$supervisorCs, [string]$registrarCs) {
   $hashes = [ordered]@{}
   Push-Location $binOut
@@ -415,9 +415,9 @@ function Invoke-CompanionSupervisorCompile([string]$compiler, [string]$fw, [stri
 function Get-UpgraderBinPath([string]$root, [string]$configSha, [string]$nodeSha, [string]$manifestSha, [string]$entrySha) {
   '"' + (Join-Path $root 'upgrader\bin\UpgraderServiceHost.exe') + '" "' + $root + '" ' + $configSha + ' "' + (Join-Path $root 'upgrader\runtime\node.exe') + '" ' + $nodeSha + ' "' + (Join-Path $root ('upgrader\' + $manifestSha + '\upgrader\src\upgrader-main.mjs')) + '" ' + $entrySha
 }
-# The files of a generation (A6): everything under config\, record\, bin\ and helpers\, and install\install-receipt.json. The hash is the
-# SHA-256 of [{"path":"<relative, backslashes>","sha256":"<hex>"},...] sorted by path (ordinal), compact, UTF-8: generation.json filesSha256.
-function Get-GenerationFilesSha256([string]$root) {
+# The files of an upgrade ordinal (A6): everything under config\, record\, bin\ and helpers\, and install\install-receipt.json. The hash is the
+# SHA-256 of [{"path":"<relative, backslashes>","sha256":"<hex>"},...] sorted by path (ordinal), compact, UTF-8: ordinal.json filesSha256.
+function Get-UpgradeOrdinalFilesSha256([string]$root) {
   [string[]]$slots = @('config\policy.json', 'config\companion.json', 'config\resident-installed-manifest.json', 'config\source-installed-manifest.json',
     'record\installation.json', 'record\acceptance.json', 'record\source-manifest.json', 'record\signers.json', 'record\record-manifest.json',
     'bin\ResidentServiceHost.cs', 'bin\SwapBroker.cs', 'runtime\node.exe',
@@ -426,7 +426,7 @@ function Get-GenerationFilesSha256([string]$root) {
   $rows = @(foreach ($s in $slots) {
       $f = Join-Path $root $s
       $item = Get-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue
-      if ($null -ne $item -and (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) { throw ('GENERATION_FILE_LINK_REFUSED:' + $s) }
+      if ($null -ne $item -and (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) { throw ('UPGRADE_ORDINAL_FILE_LINK_REFUSED:' + $s) }
       ($s | ConvertTo-Json -Compress) + ':' + $(if ($null -ne $item -and -not $item.PSIsContainer) { '"' + (Sha256File $f) + '"' } else { 'null' }) })
   Sha256Text ('{' + ($rows -join ',') + '}')
 }
@@ -912,7 +912,7 @@ function Get-AclPlan([string]$res) {
     'upgrade\mailbox'           = "$base(A;OICI;$rx;;;$res)(A;OICI;$rx;;;$OwnerSid)$op"
     'upgrade\mailbox\requests'  = "$base(A;OICI;$rx;;;$res)(A;OICI;$rx;;;$OwnerSid)$op"      # the upgrader writes, the companion reads
     'upgrade\mailbox\responses' = "$base(A;OICI;$rx;;;$res)(A;OICI;$mod;;;$OwnerSid)$op"     # the companion answers (and version-facts.json)
-    'generations'               = "$base(A;OICI;$rx;;;$res)(A;OICI;$rx;;;$OwnerSid)$op"      # as config
+    'upgrade-ordinals'         = "$base(A;OICI;$rx;;;$res)(A;OICI;$rx;;;$OwnerSid)$op"      # as config
     'archive'                   = "$base(A;OICI;$rx;;;$OwnerSid)$op"
   }
 }
@@ -1379,7 +1379,7 @@ function Build-Plan {
   Assert-Package4 $pkg
   $installedPackage = Read-InstalledPackageIdentity $InstalledPackageB64 $pkg
   $p = [ordered]@{
-    contract = 'clued.independent-ci.resident-install-plan/8'   # /7 (DESIGN.md section 33): parentAcl; /8 (018da927): package /4, upgrader, generation
+    contract = 'clued.independent-ci.resident-install-plan/9'   # /7 (DESIGN.md section 33): parentAcl; /8 (018da927): package /4, upgrader, upgrade ordinal 1; /9 (task b886f783): upgradeOrdinal keys
     root = $Root; rootExists = (Test-Path -LiteralPath $Root)
     # PR-A review MAJOR 3: never install over a resident with an open batch (also one that waits for hosted
     # signals); like uninstall-resident.ps1, the Owner re-arms or lets it finish first.
@@ -1417,7 +1417,7 @@ function Build-Plan {
     # rearm-resident.ps1 -CompanionHeadless, the reinstall launcher's last step. The Owner may read the task, not run it.
     companionTask = [ordered]@{ path = '\Clued\'; name = 'CluedCIResidentCompanion'; principal = $OwnerSid; runLevel = 'LeastPrivilege'; trigger = 'AtLogOn'; logonType = 'InteractiveToken'
       sddl = (Get-CompanionTaskSddl $OwnerSid); action = (Get-SupervisorAction $Root); passwordLogon = 'rearm-resident.ps1 -CompanionHeadless (the launcher''s last step)' }
-    companionLaunch = [ordered]@{ file = 'config\companion-launch.json'; contract = 'clued.independent-ci.companion-launch/1'; generation = 1
+    companionLaunch = [ordered]@{ file = 'config\companion-launch.json'; contract = 'clued.independent-ci.companion-launch/1'; upgradeOrdinal = 1
       arguments = (Get-CompanionLaunchArguments $Root $pkg.residentManifestSha256 (& $find 'config\companion.json'))
       ghConfig = (Get-CompanionGhDirs $Node.ownerProfileDirectory) }
     notifierTask = [ordered]@{ path = '\Clued\'; name = 'CluedCIResidentNotifier'; principal = $OwnerSid; logonType = 'InteractiveToken'; trigger = 'AtLogOn'; action = (Get-NotifierAction $Root $pkg.residentManifestSha256) }
@@ -1426,15 +1426,15 @@ function Build-Plan {
     # The earlier states are only known after the uninstall renamed the current one, so the plan names the rule, and the
     # install receipt and install\backfill-manifest.json name the files.
     carryForward = 'every resident-uninstalled-* state under the parent directory: ledger-heads, ledger records 00/10/25/80/90, executed-heads -> state\backfill\<n>\, listed with SHA-256 in install\backfill-manifest.json'
-    # plan /8 (018da927): the frozen upgrade channel and the first generation. generation-1 runs after the receipt is written (current.json
-    # pins the receipt's hash) and moves nothing: it only writes generations\g1\generation.json and upgrade\current.json, create-only.
+    # plan /8 (018da927), key renamed in /9: the frozen upgrade channel and the first upgrade ordinal. upgrade-ordinal-1 runs after the receipt is written (current.json
+    # pins the receipt's hash) and moves nothing: it only writes upgrade-ordinals\o1\ordinal.json and upgrade\current.json, create-only.
     windowsLayout = $WindowsLayout; stateCompat = $pkg.stateCompat; acceptanceDecisionRef = $pkg.acceptance.decisionRef
     upgrader = (Get-UpgraderPlan $pkg)
     # DESIGN.md section 41.6a: the node heartbeat token (after the upgrader's, which it must not equal).
     heartbeatToken = (Get-HeartbeatTokenPlan -PreviewAfterUninstall:$PreviewAfterUninstall)
-    generation = [ordered]@{ number = 1; record = 'generations\g1\generation.json'; current = 'upgrade\current.json'; movesFiles = $false; afterReceipt = $true
-      files = 'config\*, record\*, bin\*, helpers\*, install\install-receipt.json (Get-GenerationFilesSha256)'
-      linux = [ordered]@{ generation = 1; manifestSha256 = $pkg.linux.manifestSha256; ciSourceManifestSha256 = $pkg.ciSourceManifestSha256 } }
+    upgradeOrdinal = [ordered]@{ number = 1; record = 'upgrade-ordinals\o1\ordinal.json'; current = 'upgrade\current.json'; movesFiles = $false; afterReceipt = $true
+      files = 'config\*, record\*, bin\*, helpers\*, install\install-receipt.json (Get-UpgradeOrdinalFilesSha256)'
+      linux = [ordered]@{ upgradeOrdinal = 1; manifestSha256 = $pkg.linux.manifestSha256; ciSourceManifestSha256 = $pkg.ciSourceManifestSha256 } }
     deletesAnything = $false
   }
   if (Get-Variable CarriedCiPlan -ValueOnly -ErrorAction SilentlyContinue) { $p['ciConnection'] = $CarriedCiPlan }
@@ -1508,11 +1508,11 @@ if (-not $logon) { Clear-SecretBytes; throw 'CONTROLLER_SERVICE_LOGON_RIGHT_MISS
 # Before anything is written: every earlier state to carry, every file shape, no link anywhere.
 $carry = Get-CarryForwardPlan $CarryParent
 
-# Receipt /6 (018da927, A6) = /5 and: generation, package, layout, state compatibility, the three command lines, the Linux generation, the
+# Receipt /7 (018da927 /6, key renamed in /7) = /5 and: upgradeOrdinal, package, layout, state compatibility, the three command lines, the Linux upgradeOrdinal, the
 # upgrader, who wrote it, what it inherits from (null: a fresh install) and the upgrade that wrote it (null: this install).
-$receipt = [ordered]@{ contract = 'clued.independent-ci.resident-install-receipt/6'; generation = 1; packageManifestSha256 = $ExpectedPackageManifestSha256; windowsLayout = $plan.windowsLayout; stateCompat = $plan.stateCompat
+$receipt = [ordered]@{ contract = 'clued.independent-ci.resident-install-receipt/7'; upgradeOrdinal = 1; packageManifestSha256 = $ExpectedPackageManifestSha256; windowsLayout = $plan.windowsLayout; stateCompat = $plan.stateCompat
   residentBinaryPath = $null; brokerBinaryPath = $null; companionTaskAction = $null
-  linux = [ordered]@{ generation = 1; manifestSha256 = $plan.generation.linux.manifestSha256; ciSourceManifestSha256 = $plan.ciSourceManifestSha256; qualificationsSha256 = $null }
+  linux = [ordered]@{ upgradeOrdinal = 1; manifestSha256 = $plan.upgradeOrdinal.linux.manifestSha256; ciSourceManifestSha256 = $plan.ciSourceManifestSha256; qualificationsSha256 = $null }
   upgrader = $null; writtenBy = 'install-resident.ps1'; inheritedFrom = $null; upgrade = $null
   planSha256 = $planSha; node = $Node; nodeProfileSha256 = $plan.nodeProfileSha256; nodeIdentity = $plan.nodeIdentity; nodeIdentitySha256 = $plan.nodeIdentitySha256; roleAssumption = $plan.roleAssumption; installationSha256 = $plan.installationSha256; acceptanceSha256 = $plan.acceptanceSha256; policySha256 = $plan.policySha256; companionConfigSha256 = $plan.companionConfigSha256; sourceManifestSha256 = $plan.sourceManifestSha256; residentManifestSha256 = $plan.residentManifestSha256; runnerSddlUnchanged = $r.sddl; steps = @(); startedAt = [DateTimeOffset]::UtcNow.ToString('o') }
 function Step([string]$name, [scriptblock]$body) { & $body; $script:receipt.steps += $name }
@@ -1672,9 +1672,9 @@ if ($AccountNode) {
     foreach ($rel in $CompanionSpoolFolders) { Set-CompanionSpoolAcl (Join-Path $CiRoot $rel) $OperatorSid $OwnerSid }
   }
 }
-# 6. M5: the launch file of generation 1 (the supervisor's one input), the notifier task, then the companion task with the interactive
+# 6. M5: the launch file of upgrade ordinal 1 (the supervisor's one input), the notifier task, then the companion task with the interactive
 #    token and the supervisor's fixed action (ADR 0022 section 4.4). The receipt's companionTaskAction is what the supervisor starts:
-#    node.exe and the companion's arguments (the generation record keeps the same string).
+#    node.exe and the companion's arguments (the upgrade ordinal record keeps the same string).
 Step 'companion-launch' {
   $entrySha = Sha256File (Join-Path $Root ('resident\' + $plan.residentManifestSha256 + '\src\companion-main.mjs'))
   $ghExe = [string]((Get-Content -LiteralPath (Join-Path $Root 'config\companion.json') -Raw | ConvertFrom-Json).ghExe)
@@ -1760,7 +1760,7 @@ Step 'node-secrets' {
   } finally { Clear-SecretBytes }
 }
 # 6c. The runner slot supervisor (task cbe653ca step 3): CluedRunnerSlots, LocalSystem, compiled from the installed resident copy
-#     (RunnerSlotSupervisor.cs with CompanionJobHost.cs). It does nothing while no slot is on (the generation's runner-slot.mjs decides);
+#     (RunnerSlotSupervisor.cs with CompanionJobHost.cs). It does nothing while no slot is on (the upgrade ordinal's runner-slot.mjs decides);
 #     the receipt pins the exe and its two sources (rollout/fleet/upgrade.mjs runnerSlotSourcesSha256 reads the same lines).
 Step 'runner-slots' {
   $w = Join-Path $Root ('resident\' + $plan.residentManifestSha256 + '\windows')
@@ -1826,18 +1826,18 @@ function Write-ResidentInstallReceipt([string]$root, $receipt, $identity, [strin
 }
 $out = Join-Path $Root 'install\install-receipt.json'
 $receiptSha256 = Write-ResidentInstallReceipt $Root $receipt $plan['installedPackage'] $ExpectedPackageManifestSha256
-# 8. generation-1 (018da927): after the receipt, because upgrade\current.json pins its hash. Nothing is moved: the record of generation 1 is
+# 8. upgrade-ordinal-1 (018da927): after the receipt, because upgrade\current.json pins its hash. Nothing is moved: the record of upgrade ordinal 1 is
 #    the command lines just registered and the hash of its files where they are; current.json names it. Both create-only.
-$genDir = Join-Path $Root 'generations\g1'
-[void][IO.Directory]::CreateDirectory($genDir)   # inherits generations\ (as config)
-$genRecord = [ordered]@{ generation = 1; packageManifestSha256 = $ExpectedPackageManifestSha256; residentBinPath = $receipt.residentBinaryPath; brokerBinPath = $receipt.brokerBinaryPath
-  companionTaskArguments = $receipt.companionTaskAction.arguments; filesSha256 = (Get-GenerationFilesSha256 $Root) }
-Write-New (Join-Path $genDir 'generation.json') ((New-Object Text.UTF8Encoding($false)).GetBytes(($genRecord | ConvertTo-Json -Compress)))
-$current = [ordered]@{ contract = 'clued.independent-ci.resident-generation/1'; generation = 1; packageManifestSha256 = $ExpectedPackageManifestSha256; residentManifestSha256 = $plan.residentManifestSha256
+$ordinalDir = Join-Path $Root 'upgrade-ordinals\o1'
+[void][IO.Directory]::CreateDirectory($ordinalDir)   # inherits upgrade-ordinals\ (as config)
+$ordinalRecord = [ordered]@{ upgradeOrdinal = 1; packageManifestSha256 = $ExpectedPackageManifestSha256; residentBinPath = $receipt.residentBinaryPath; brokerBinPath = $receipt.brokerBinaryPath
+  companionTaskArguments = $receipt.companionTaskAction.arguments; filesSha256 = (Get-UpgradeOrdinalFilesSha256 $Root) }
+Write-New (Join-Path $ordinalDir 'ordinal.json') ((New-Object Text.UTF8Encoding($false)).GetBytes(($ordinalRecord | ConvertTo-Json -Compress)))
+$current = [ordered]@{ contract = 'clued.independent-ci.resident-upgrade-ordinal/1'; upgradeOrdinal = 1; packageManifestSha256 = $ExpectedPackageManifestSha256; residentManifestSha256 = $plan.residentManifestSha256
   ciSourceManifestSha256 = $plan.ciSourceManifestSha256; policySha256 = $plan.policySha256; installReceiptSha256 = $receiptSha256; stateCompat = $plan.stateCompat
-  linux = $plan.generation.linux; opId = $null; at = [DateTimeOffset]::UtcNow.ToString('o') }
+  linux = $plan.upgradeOrdinal.linux; opId = $null; at = [DateTimeOffset]::UtcNow.ToString('o') }
 Write-New (Join-Path $Root 'upgrade\current.json') ((New-Object Text.UTF8Encoding($false)).GetBytes(($current | ConvertTo-Json -Depth 5 -Compress)))
-# 9. The upgrader starts last, once generation 1 is recorded; it records its own token like the two hosts.
+# 9. The upgrader starts last, once upgrade ordinal 1 is recorded; it records its own token like the two hosts.
 $upgraderTokenPrivileges = $null
 if ($StartAfterInstall) {
   if ($CarriedCiPlan) {
@@ -1855,7 +1855,7 @@ if ($StartAfterInstall) {
 }
 $placedSecrets = @(@($receipt.secrets.Keys | Where-Object { $receipt.secrets[$_].placed }) + @(if ($receipt.upgradeToken.placed) { 'upgradeToken' }) + @(if ($receipt.heartbeatToken.placed) { 'heartbeatToken' }))
 [ordered]@{ status = 'RESIDENT_INSTALLED'; receipt = $out; receiptSha256 = $receiptSha256; started = $receipt.started; nodeName = $Identity.nodeName; nodeIdentitySha256 = $IdentitySha256
-  generation = 1; afterReceipt = @('generation-1') + @(if ($StartAfterInstall) { 'upgrader-start' }); upgraderTokenPrivileges = $upgraderTokenPrivileges
+  upgradeOrdinal = 1; afterReceipt = @('upgrade-ordinal-1') + @(if ($StartAfterInstall) { 'upgrader-start' }); upgraderTokenPrivileges = $upgraderTokenPrivileges
   secretsPlaced = $placedSecrets
   heartbeatBindingId = $receipt.heartbeatToken.bindingId
   heartbeatNextStep = $(if ($receipt.heartbeatToken.placed) { Get-HeartbeatNextStep $Identity.nodeName $receipt.heartbeatToken.bindingId } else { $null })

@@ -150,9 +150,9 @@ export class Journal {
     return value;
   }
 
-  async terminal({ outcome, code = null, generation, grantId = null }) {
-    check(UPGRADE_OUTCOMES.includes(outcome) && (code === null || CODE.test(code)) && Number.isSafeInteger(generation) && (grantId === null || UUID.test(grantId)), 'UPGRADE_TERMINAL_REFUSED');
-    const value = { contract: JOURNAL_CONTRACT, opId: this.opId, seq: TERMINAL_SEQ, step: 'terminal', kind: 'terminal', outcome, code, generation, grantId, at: isoNow(this.clock) };
+  async terminal({ outcome, code = null, upgradeOrdinal, grantId = null }) {
+    check(UPGRADE_OUTCOMES.includes(outcome) && (code === null || CODE.test(code)) && Number.isSafeInteger(upgradeOrdinal) && (grantId === null || UUID.test(grantId)), 'UPGRADE_TERMINAL_REFUSED');
+    const value = { contract: JOURNAL_CONTRACT, opId: this.opId, seq: TERMINAL_SEQ, step: 'terminal', kind: 'terminal', outcome, code, upgradeOrdinal, grantId, at: isoNow(this.clock) };
     await writeBytesNew(this.file(TERMINAL_FILE), jsonBytes(value));
     return value;
   }

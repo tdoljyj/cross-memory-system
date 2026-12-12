@@ -15,12 +15,12 @@ import { ResidentError, check } from '../../src/canonical.mjs';
 import { ensureDir, exists, readBounded } from '../../src/store.mjs';
 import { Inbox } from '../../src/inbox.mjs';
 import { acquireInstanceLock, processAlive } from '../../src/instance-lock.mjs';
-import { parseGenerationCurrent } from '../../src/upgrade-mailbox.mjs';
+import { parseUpgradeOrdinalCurrent } from '../../src/upgrade-mailbox.mjs';
 import { loadUpgraderConfig } from './config.mjs';
 import { parseInboxEntry, REQUEST_MAX_BYTES } from './request.mjs';
 import { Journal, TERMINAL_FILE, CANCEL_FILE } from './journal.mjs';
 import { Machine, stateOf } from './machine.mjs';
-import { Generations } from './generations.mjs';
+import { UpgradeOrdinals } from './upgrade-ordinals.mjs';
 import { buildStatus, writeStatus } from './status.mjs';
 import { ResidentPort } from './resident-ports.mjs';
 import { LinuxPort } from './linux-port.mjs';
@@ -45,13 +45,13 @@ export function lastFailureOf(view, steps) {
 }
 
 export class Upgrader {
-  constructor({ root, config, clock = Date.now, pid = process.pid, ports, generations = null, readPackage }) {
+  constructor({ root, config, clock = Date.now, pid = process.pid, ports, upgradeOrdinals = null, readPackage }) {
     this.root = root;
     this.config = config;
     this.clock = clock;
     this.pid = pid;
     this.ports = ports;
-    this.gens = generations ?? new Generations(root);
+    this.ordinals = upgradeOrdinals ?? new UpgradeOrdinals(root);
     this.readPackage = readPackage;
     this.upgradeRoot = path.join(root, 'upgrade');
     this.opsRoot = path.join(this.upgradeRoot, 'ops');
@@ -76,7 +76,7 @@ export class Upgrader {
   }
 
   noteTerminal(opId, t) {
-    this.recent.push({ opId, outcome: t.outcome, code: t.code, generation: t.generation, at: t.at });
+    this.recent.push({ opId, outcome: t.outcome, code: t.code, upgradeOrdinal: t.upgradeOrdinal, at: t.at });
     this.recent.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
     this.recent = this.recent.slice(-10);
   }
@@ -96,8 +96,8 @@ export class Upgrader {
 
   active() { return this.activeId ? { opId: this.activeId } : null; }
 
-  async currentGeneration() {
-    try { return parseGenerationCurrent(await readBounded(this.gens.currentFile, 8192, 'GENERATION_CURRENT_REFUSED')); } catch { return null; }
+  async currentUpgradeOrdinal() {
+    try { return parseUpgradeOrdinalCurrent(await readBounded(this.ordinals.currentFile, 8192, 'UPGRADE_ORDINAL_CURRENT_REFUSED')); } catch { return null; }
   }
 
   // New requests: an upgrade opens its operation (refused at once when another is active), a cancel is recorded in its
@@ -116,7 +116,7 @@ export class Upgrader {
         else {
           const journal = await Journal.create(this.opsRoot, id, entry.bytes, { clock: this.clock, pid: this.pid });
           this.opened.push(now);
-          if (this.activeId) this.noteTerminal(id, await journal.terminal({ outcome: 'REFUSED', code: U.ANOTHER_OP_ACTIVE, generation: (await this.currentGeneration())?.generation ?? 0 }));
+          if (this.activeId) this.noteTerminal(id, await journal.terminal({ outcome: 'REFUSED', code: U.ANOTHER_OP_ACTIVE, upgradeOrdinal: (await this.currentUpgradeOrdinal())?.upgradeOrdinal ?? 0 }));
           else this.activeId = id;
           disposition = 'processed';
         }
@@ -136,7 +136,7 @@ export class Upgrader {
 
   machine(opId) {
     if (!this.machines.has(opId)) {
-      this.machines.set(opId, new Machine({ root: this.root, opId, config: this.config, clock: this.clock, pid: this.pid, ports: this.ports, generations: this.gens,
+      this.machines.set(opId, new Machine({ root: this.root, opId, config: this.config, clock: this.clock, pid: this.pid, ports: this.ports, upgradeOrdinals: this.ordinals,
         ...(this.readPackage ? { readPackage: this.readPackage } : {}) }));
     }
     return this.machines.get(opId);
@@ -186,7 +186,7 @@ export class Upgrader {
     let state = j.terminal ? j.terminal.outcome : (view.state ?? stateOf(open?.step ?? last?.step ?? null));
     if (!j.terminal && !open && !view.state) state = 'RUNNING';
     return {
-      opId, node: this.config.node, fromGeneration: plan?.fromGeneration ?? null, toGeneration: plan?.toGeneration ?? null,
+      opId, node: this.config.node, fromUpgradeOrdinal: plan?.fromUpgradeOrdinal ?? null, toUpgradeOrdinal: plan?.toUpgradeOrdinal ?? null,
       packageManifestSha256: j.request?.packageManifestSha256 ?? null, state,
       phase: j.terminal ? 'terminal' : (open?.step ?? view.phase ?? last?.step ?? 'accept'),
       phaseSince: (open?.intent.at ?? last?.result?.at ?? j.terminal?.at ?? null),
@@ -202,22 +202,22 @@ export class Upgrader {
   }
 
   async writeStatus(opId, error) {
-    const current = await this.currentGeneration();
+    const current = await this.currentUpgradeOrdinal();
     const recent = this.recent;
-    const generations = [];
-    for (const n of await this.gens.list()) {
+    const upgradeOrdinals = [];
+    for (const n of await this.ordinals.list()) {
       let pkg = null;
-      try { pkg = JSON.parse(await fs.readFile(this.gens.recordFile(n), 'utf8')).packageManifestSha256 ?? null; } catch { pkg = null; }
-      generations.push({ generation: n, packageManifestSha256: pkg, at: current?.generation === n ? current.at : null, state: 'kept' });
+      try { pkg = JSON.parse(await fs.readFile(this.ordinals.recordFile(n), 'utf8')).packageManifestSha256 ?? null; } catch { pkg = null; }
+      upgradeOrdinals.push({ upgradeOrdinal: n, packageManifestSha256: pkg, at: current?.upgradeOrdinal === n ? current.at : null, state: 'kept' });
     }
-    for (const name of await this.gens.listArchived()) {
-      const n = Number(/^g([0-9]+)/.exec(name)[1]);
+    for (const name of await this.ordinals.listArchived()) {
+      const n = Number(/^o([0-9]+)/.exec(name)[1]);
       let pkg = null;
-      try { pkg = JSON.parse(await fs.readFile(path.join(this.gens.archiveRoot, name, 'generation.json'), 'utf8')).packageManifestSha256 ?? null; } catch { pkg = null; }
-      generations.push({ generation: n, packageManifestSha256: pkg, at: null, state: 'archived' });
+      try { pkg = JSON.parse(await fs.readFile(path.join(this.ordinals.archiveRoot, name, 'ordinal.json'), 'utf8')).packageManifestSha256 ?? null; } catch { pkg = null; }
+      upgradeOrdinals.push({ upgradeOrdinal: n, packageManifestSha256: pkg, at: null, state: 'archived' });
     }
     const op = opId ? await this.opView(opId, error) : null;
-    const status = buildStatus({ clock: this.clock, pid: this.pid, current, op, recent, generations });
+    const status = buildStatus({ clock: this.clock, pid: this.pid, current, op, recent, upgradeOrdinals });
     this.lastView = status;
     try { await writeStatus(this.statusFile, status); } catch { /* a view: the next pass writes it again */ }
     return status;

@@ -64,9 +64,9 @@ async function productionHeartbeat(t, options = {}) {
     reads[key]++;
     return stopReading.has(key) ? NEVER : read(...args);
   };
-  let installationGeneration = 1, statusFields = {}, refuseToken = false, tokenValue = TOKEN;
+  let upgradeOrdinal = 1, statusFields = {}, refuseToken = false, tokenValue = TOKEN;
   const currentStatus = () => status({ writtenAt: time.clock(), versions: {
-    windows: { ciSourceManifestSha256: SRC }, localInstallGeneration: installationGeneration,
+    windows: { ciSourceManifestSha256: SRC }, upgradeOrdinal,
   }, ...statusFields });
   const requests = [], confirmations = [], deliveryConfirmations = [];
   const store = { data: { notified: {} }, save: options.save ?? (async () => {}) };
@@ -81,7 +81,7 @@ async function productionHeartbeat(t, options = {}) {
       assert.ok(serverAccepts(report), JSON.stringify(report));
       const confirmation = { ...request, sequence: confirmations.length + 1 };
       confirmations.push(confirmation);
-      if (evidence?.installGeneration === installationGeneration && evidence.packageGeneration === 27 &&
+      if (evidence?.installGeneration === upgradeOrdinal && evidence.packageGeneration === 27 &&
           evidence.nodeId === RECEIPT && evidence.bindingGeneration === 6 &&
           evidence.windowsSourceSha256 === payload.ci_source_manifest_sha256 && evidence.linuxSourceSha256 === SRC &&
           evidence.linuxReady && evidence.acl && evidence.connectionCarry && evidence.linuxConsistent &&
@@ -103,7 +103,7 @@ async function productionHeartbeat(t, options = {}) {
   hb.serviceRunning = sample('scm', probe);
   hb.readDeliveryEvidence = sample('delivery', options.delivery ?? (() => null));
   return { hb, time, reads, requests, confirmations, deliveryConfirmations, stopReading,
-    setGeneration: n => { installationGeneration = n; }, setStatus: fields => { statusFields = fields; },
+    setUpgradeOrdinal: n => { upgradeOrdinal = n; }, setStatus: fields => { statusFields = fields; },
     setToken: value => { tokenValue = value; }, refuse: value => { refuseToken = value; },
     start() { const stop = startCloudHeartbeat(hb, time); t.after(stop); return stop; },
   };
@@ -283,15 +283,15 @@ test('迟到、跨安装代次和过期的交付证据不会确认到位，完�
     operations: true, processClearance: true,
     runtime: { selfcheckAt: at, idle: true, failures: [] } });
   const f = await productionHeartbeat(t, { delivery({ status: sample, now }) {
-    const value = evidence(sample.versions.localInstallGeneration, new Date(now).toISOString());
+    const value = evidence(sample.versions.upgradeOrdinal, new Date(now).toISOString());
     if (!release) return new Promise(resolve => { release = () => resolve(value); });
-    return recovered ? value : evidence(sample.versions.localInstallGeneration, new Date(NOW - 16 * MIN).toISOString());
+    return recovered ? value : evidence(sample.versions.upgradeOrdinal, new Date(NOW - 16 * MIN).toISOString());
   } });
   f.start();
   await f.time.advance(MIN / 2);
   assert.ok(f.confirmations.length, '交付读待决时，先收到降级心跳');
   assert.equal(f.confirmations[0].payload.fleet_delivery, undefined);
-  f.setGeneration(2);
+  f.setUpgradeOrdinal(2);
   await f.time.advance(MIN);
   release();
   await f.time.advance(2 * MIN);
@@ -303,12 +303,12 @@ test('迟到、跨安装代次和过期的交付证据不会确认到位，完�
   assert.equal(f.deliveryConfirmations[0].payload.fleet_delivery.installGeneration, 2);
   assert.ok(f.deliveryConfirmations[0].payload.fleet_runtime);
   const beforeChange = f.confirmations.length;
-  f.setGeneration(3);
+  f.setUpgradeOrdinal(3);
   f.stopReading.add('delivery');
   await f.time.advance(2 * MIN);
-  const newGeneration = f.confirmations.slice(beforeChange);
-  assert.ok(newGeneration.length);
-  assert.ok(newGeneration.every(({ payload }) => !Object.hasOwn(payload, 'fleet_delivery') && !Object.hasOwn(payload, 'fleet_runtime')));
+  const newOrdinalConfirmations = f.confirmations.slice(beforeChange);
+  assert.ok(newOrdinalConfirmations.length);
+  assert.ok(newOrdinalConfirmations.every(({ payload }) => !Object.hasOwn(payload, 'fleet_delivery') && !Object.hasOwn(payload, 'fleet_runtime')));
 });
 
 test('诊断保存和换手通知待决时仍发送 HALTED、停机，并立即停止复用拒绝或无效的凭据', async t => {

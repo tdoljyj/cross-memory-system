@@ -3,7 +3,7 @@
 // A mailbox of its own, apart from the resident's (mailbox.mjs needs a batchId in every request): upgrade\mailbox\requests\
 // is written by the upgrader (SYSTEM), read by the companion in the Owner's session; upgrade\mailbox\responses\ is written
 // by the companion and read by the upgrader and the resident. The companion only carries a request to the one frozen root
-// tool (/opt/clued-independent-ci/upgrade-v1/bin/clued-ci-upgrade-linux) with the fixed argv built here and hands its one
+// tool (/opt/clued-independent-ci/upgrade-v2/bin/clued-ci-upgrade-linux) with the fixed argv built here and hands its one
 // line of JSON back as is: no path, command or script travels in a request, and every argument is checked by kind.
 //
 // Every later companion must answer /1 exactly as here (compatibility duty, spec A7): the upgrader that reads it is frozen
@@ -19,12 +19,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { CODE, HEX40, HEX64, UUID, canonicalJson, check, exactKeys, isoNow, parseBoundedJson } from './canonical.mjs';
 import { TEMP_PREFIX, ensureDir, exists, nonce, readBounded, sweepTemp, writeNewAtomic } from './store.mjs';
 
-export const UPGRADE_MAILBOX_REQUEST_CONTRACT = 'clued.independent-ci.upgrade-mailbox-request/1';
-export const UPGRADE_MAILBOX_RESPONSE_CONTRACT = 'clued.independent-ci.upgrade-mailbox-response/1';
-export const LINUX_VERSION_FACTS_CONTRACT = 'clued.independent-ci.linux-version-facts/1';
-export const GENERATION_CURRENT_CONTRACT = 'clued.independent-ci.resident-generation/1';
-export const UPGRADE_STATUS_CONTRACT = 'clued.independent-ci.resident-upgrade-status/1';
-export const UPGRADE_RESUME_CONTRACT = 'clued.independent-ci.resident-upgrade-resume/1';
+export const UPGRADE_MAILBOX_REQUEST_CONTRACT = 'clued.independent-ci.upgrade-mailbox-request/2';
+export const UPGRADE_MAILBOX_RESPONSE_CONTRACT = 'clued.independent-ci.upgrade-mailbox-response/2';
+export const LINUX_VERSION_FACTS_CONTRACT = 'clued.independent-ci.linux-version-facts/2';
+export const UPGRADE_ORDINAL_CURRENT_CONTRACT = 'clued.independent-ci.resident-upgrade-ordinal/1';
+export const UPGRADE_STATUS_CONTRACT = 'clued.independent-ci.resident-upgrade-status/2';
+export const UPGRADE_RESUME_CONTRACT = 'clued.independent-ci.resident-upgrade-resume/2';
 
 const MIN = 60_000;
 // linux-upgrade-retain (added with the review of PR-1): the RETENTION step's Linux half, the tool's `retain` (it keeps 3).
@@ -45,7 +45,7 @@ export const UPGRADE_TOOL_SUBCOMMANDS = Object.freeze({
   'linux-version-facts': 'version-facts', 'linux-upgrade-stage': 'stage', 'linux-upgrade-switch': 'switch',
   'linux-upgrade-rollback': 'rollback', 'linux-upgrade-verify': 'verify', 'linux-upgrade-retain': 'retain',
 });
-export const UPGRADE_TOOL_PATH = '/opt/clued-independent-ci/upgrade-v1/bin/clued-ci-upgrade-linux';
+export const UPGRADE_TOOL_PATH = '/opt/clued-independent-ci/upgrade-v2/bin/clued-ci-upgrade-linux';
 export const UPGRADE_STAGED_PREFIX = '/mnt/c/ProgramData/CluedIndependentCI/resident/upgrade/staged/';
 
 export const UPGRADE_REQUEST_MAX_BYTES = 2048;
@@ -59,15 +59,15 @@ export const VERSION_FACTS_REFRESH_MS = 5 * MIN;
 export const VERSION_FACTS_MAX_AGE_MS = 15 * MIN;
 // Facts dated further ahead than this are unknown too (the writer's clock is wrong).
 export const VERSION_FACTS_FUTURE_MS = 5 * MIN;
-export const GENERATION_CURRENT_MAX_BYTES = 8 * 1024;
+export const UPGRADE_ORDINAL_CURRENT_MAX_BYTES = 8 * 1024;
 export const UPGRADE_STATUS_MAX_BYTES = 64 * 1024;
 
 export const UPGRADE_OUTCOMES = Object.freeze(['SUCCEEDED', 'SUCCEEDED_STILL_PAUSED', 'ROLLED_BACK_PAUSED', 'REFUSED', 'GRANT_REJECTED', 'GRANT_EXPIRED',
   'CANCELLED', 'STALE', 'ROLLBACK_FAILED']);
 export const UPGRADE_OP_STATES = Object.freeze(['WAITING_GRANT', 'WAITING_DRAIN', 'DEFERRED', 'RUNNING', 'ROLLING_BACK', ...UPGRADE_OUTCOMES]);
 
-const GENERATION_MAX = 999_999_999; // the root tool's GEN: [1-9][0-9]{0,8}
-export const isGeneration = n => Number.isSafeInteger(n) && n >= 1 && n <= GENERATION_MAX;
+const UPGRADE_ORDINAL_MAX = 999_999_999; // the root tool's GEN: [1-9][0-9]{0,8}
+export const isUpgradeOrdinal = n => Number.isSafeInteger(n) && n >= 1 && n <= UPGRADE_ORDINAL_MAX;
 const ROLE = /^[a-z][a-z0-9-]{0,39}$/;
 const TOOL_STATUS = /^[A-Za-z0-9_.:-]{1,64}$/;
 const NONCE = /^[0-9a-f]{12,32}$/;
@@ -85,25 +85,25 @@ export function validateUpgradeArgs(kind, args) {
       exactKeys(args, [], code);
       break;
     case 'linux-upgrade-stage':
-      exactKeys(args, ['packageManifestSha256', 'generation', 'linuxManifestSha256'], code);
-      check(HEX64.test(args.packageManifestSha256) && isGeneration(args.generation) && args.generation >= 2 && HEX64.test(args.linuxManifestSha256), code);
+      exactKeys(args, ['packageManifestSha256', 'upgradeOrdinal', 'linuxManifestSha256'], code);
+      check(HEX64.test(args.packageManifestSha256) && isUpgradeOrdinal(args.upgradeOrdinal) && args.upgradeOrdinal >= 2 && HEX64.test(args.linuxManifestSha256), code);
       break;
     case 'linux-upgrade-switch':
-      exactKeys(args, ['fromGeneration', 'toGeneration', 'linuxManifestSha256'], code);
-      check(isGeneration(args.fromGeneration) && isGeneration(args.toGeneration) && args.toGeneration === args.fromGeneration + 1 && HEX64.test(args.linuxManifestSha256), code);
+      exactKeys(args, ['fromUpgradeOrdinal', 'toUpgradeOrdinal', 'linuxManifestSha256'], code);
+      check(isUpgradeOrdinal(args.fromUpgradeOrdinal) && isUpgradeOrdinal(args.toUpgradeOrdinal) && args.toUpgradeOrdinal === args.fromUpgradeOrdinal + 1 && HEX64.test(args.linuxManifestSha256), code);
       break;
     case 'linux-upgrade-rollback':
-      exactKeys(args, ['fromGeneration', 'toGeneration'], code);
-      check(isGeneration(args.fromGeneration) && isGeneration(args.toGeneration) && args.toGeneration === args.fromGeneration - 1, code);
+      exactKeys(args, ['fromUpgradeOrdinal', 'toUpgradeOrdinal'], code);
+      check(isUpgradeOrdinal(args.fromUpgradeOrdinal) && isUpgradeOrdinal(args.toUpgradeOrdinal) && args.toUpgradeOrdinal === args.fromUpgradeOrdinal - 1, code);
       break;
     case 'linux-upgrade-verify':
-      exactKeys(args, ['generation'], code);
-      check(isGeneration(args.generation), code);
+      exactKeys(args, ['upgradeOrdinal'], code);
+      check(isUpgradeOrdinal(args.upgradeOrdinal), code);
       break;
     case 'linux-upgrade-retain':
       // keep goes to the tool as --keep (it takes 2..10); this channel always asks for 3.
-      exactKeys(args, ['generation', 'keep'], code);
-      check(isGeneration(args.generation) && args.keep === UPGRADE_RETAIN_KEEP, code);
+      exactKeys(args, ['upgradeOrdinal', 'keep'], code);
+      check(isUpgradeOrdinal(args.upgradeOrdinal) && args.keep === UPGRADE_RETAIN_KEEP, code);
       break;
     default:
       check(false, 'UPGRADE_MAILBOX_KIND_REFUSED');
@@ -138,11 +138,11 @@ export function upgradeToolArgs(request) {
   const sub = UPGRADE_TOOL_SUBCOMMANDS[request.kind];
   switch (request.kind) {
     case 'linux-version-facts': return [sub];
-    case 'linux-upgrade-stage': return [sub, '--op', request.opId, '--package', a.packageManifestSha256, '--generation', String(a.generation), '--linux-manifest', a.linuxManifestSha256];
-    case 'linux-upgrade-switch': return [sub, '--op', request.opId, '--from', String(a.fromGeneration), '--to', String(a.toGeneration), '--linux-manifest', a.linuxManifestSha256];
-    case 'linux-upgrade-rollback': return [sub, '--op', request.opId, '--from', String(a.fromGeneration), '--to', String(a.toGeneration)];
-    case 'linux-upgrade-verify': return [sub, '--op', request.opId, '--generation', String(a.generation)];
-    case 'linux-upgrade-retain': return [sub, '--op', request.opId, '--keep', String(a.keep), '--generation', String(a.generation)];
+    case 'linux-upgrade-stage': return [sub, '--op', request.opId, '--package', a.packageManifestSha256, '--upgrade-ordinal', String(a.upgradeOrdinal), '--linux-manifest', a.linuxManifestSha256];
+    case 'linux-upgrade-switch': return [sub, '--op', request.opId, '--from-ordinal', String(a.fromUpgradeOrdinal), '--to-ordinal', String(a.toUpgradeOrdinal), '--linux-manifest', a.linuxManifestSha256];
+    case 'linux-upgrade-rollback': return [sub, '--op', request.opId, '--from-ordinal', String(a.fromUpgradeOrdinal), '--to-ordinal', String(a.toUpgradeOrdinal)];
+    case 'linux-upgrade-verify': return [sub, '--op', request.opId, '--upgrade-ordinal', String(a.upgradeOrdinal)];
+    case 'linux-upgrade-retain': return [sub, '--op', request.opId, '--keep', String(a.keep), '--upgrade-ordinal', String(a.upgradeOrdinal)];
     default: return check(false, 'UPGRADE_MAILBOX_KIND_REFUSED');
   }
 }
@@ -206,12 +206,12 @@ export function responseFromTool(request, { exit, stdout }, clock = Date.now) {
 
 export function validateVersionFacts(v) {
   const code = 'LINUX_VERSION_FACTS_REFUSED';
-  // liveMatchesCurrent (optional; a tool from before it has none): whether the live Linux tree is the current generation as recorded.
-  const keys = ['contract', 'generation', 'ciSourceManifestSha256', 'sourceCommit', 'manifestSha256', 'roles', 'pinsOk', 'staged', 'upgradeToolSha256', 'observedAt'];
+  // liveMatchesCurrent (optional; a tool from before it has none): whether the live Linux tree is the current upgrade ordinal as recorded.
+  const keys = ['contract', 'upgradeOrdinal', 'ciSourceManifestSha256', 'sourceCommit', 'manifestSha256', 'roles', 'pinsOk', 'staged', 'upgradeToolSha256', 'observedAt'];
   exactKeys(v, v !== null && typeof v === 'object' && Object.hasOwn(v, 'liveMatchesCurrent') ? [...keys, 'liveMatchesCurrent'] : keys, code);
   check(v.liveMatchesCurrent === undefined || v.liveMatchesCurrent === null || typeof v.liveMatchesCurrent === 'boolean', code, 'liveMatchesCurrent');
   check(v.contract === LINUX_VERSION_FACTS_CONTRACT, code, 'contract');
-  check(v.generation === null || isGeneration(v.generation), code, 'generation');
+  check(v.upgradeOrdinal === null || isUpgradeOrdinal(v.upgradeOrdinal), code, 'upgradeOrdinal');
   check(HEX64.test(v.ciSourceManifestSha256 ?? '') && (v.sourceCommit === null || HEX40.test(v.sourceCommit)) && HEX64.test(v.manifestSha256 ?? ''), code, 'digests');
   check(isObject(v.roles) && Object.keys(v.roles).length <= 8, code, 'roles');
   for (const [role, r] of Object.entries(v.roles)) {
@@ -221,8 +221,8 @@ export function validateVersionFacts(v) {
   }
   check(typeof v.pinsOk === 'boolean', code, 'pinsOk');
   if (v.staged !== null) {
-    exactKeys(v.staged, ['opId', 'generation'], code);
-    check(UUID.test(v.staged.opId ?? '') && isGeneration(v.staged.generation), code, 'staged');
+    exactKeys(v.staged, ['opId', 'upgradeOrdinal'], code);
+    check(UUID.test(v.staged.opId ?? '') && isUpgradeOrdinal(v.staged.upgradeOrdinal), code, 'staged');
   }
   check(HEX64.test(v.upgradeToolSha256 ?? '') && isIso(v.observedAt), code, 'tool');
   return v;
@@ -232,17 +232,17 @@ export const parseVersionFacts = bytes => validateVersionFacts(parseBoundedJson(
 
 // ---- upgrade\current.json (spec A6) ----
 
-export function validateGenerationCurrent(v) {
-  const code = 'GENERATION_CURRENT_REFUSED';
-  exactKeys(v, ['contract', 'generation', 'packageManifestSha256', 'residentManifestSha256', 'ciSourceManifestSha256', 'policySha256', 'installReceiptSha256',
+export function validateUpgradeOrdinalCurrent(v) {
+  const code = 'UPGRADE_ORDINAL_CURRENT_REFUSED';
+  exactKeys(v, ['contract', 'upgradeOrdinal', 'packageManifestSha256', 'residentManifestSha256', 'ciSourceManifestSha256', 'policySha256', 'installReceiptSha256',
     'stateCompat', 'linux', 'opId', 'at'], code);
-  check(v.contract === GENERATION_CURRENT_CONTRACT && isGeneration(v.generation), code, 'generation');
+  check(v.contract === UPGRADE_ORDINAL_CURRENT_CONTRACT && isUpgradeOrdinal(v.upgradeOrdinal), code, 'upgradeOrdinal');
   check((v.packageManifestSha256 === null || HEX64.test(v.packageManifestSha256)) && HEX64.test(v.residentManifestSha256 ?? '') && HEX64.test(v.ciSourceManifestSha256 ?? '')
     && HEX64.test(v.policySha256 ?? '') && HEX64.test(v.installReceiptSha256 ?? ''), code, 'digests');
   validateStateCompat(v.stateCompat, code);
   if (v.linux !== null) {
-    exactKeys(v.linux, ['generation', 'manifestSha256', 'ciSourceManifestSha256'], code);
-    check(isGeneration(v.linux.generation) && HEX64.test(v.linux.manifestSha256 ?? '') && HEX64.test(v.linux.ciSourceManifestSha256 ?? ''), code, 'linux');
+    exactKeys(v.linux, ['upgradeOrdinal', 'manifestSha256', 'ciSourceManifestSha256'], code);
+    check(isUpgradeOrdinal(v.linux.upgradeOrdinal) && HEX64.test(v.linux.manifestSha256 ?? '') && HEX64.test(v.linux.ciSourceManifestSha256 ?? ''), code, 'linux');
   }
   check((v.opId === null || UUID.test(v.opId)) && isIso(v.at), code, 'op');
   return v;
@@ -255,22 +255,22 @@ export function validateStateCompat(s, code = 'STATE_COMPAT_REFUSED') {
   return s;
 }
 
-export const parseGenerationCurrent = bytes => validateGenerationCurrent(parseBoundedJson(bytes, GENERATION_CURRENT_MAX_BYTES, 'GENERATION_CURRENT_REFUSED'));
+export const parseUpgradeOrdinalCurrent = bytes => validateUpgradeOrdinalCurrent(parseBoundedJson(bytes, UPGRADE_ORDINAL_CURRENT_MAX_BYTES, 'UPGRADE_ORDINAL_CURRENT_REFUSED'));
 
 // ---- the consistency of both halves ----
 
-// true: both halves run the same generation and the same CI Source, the Linux manifest is the one current.json names and the
+// true: both halves run the same upgrade ordinal and the same CI Source, the Linux manifest is the one current.json names and the
 // pins hold. false: the facts are fresh and say otherwise. null: unknown (no facts, facts older than VERSION_FACTS_MAX_AGE_MS or
 // dated ahead, no or unreadable current, no Linux half recorded). Never throws.
 export function consistent(current, facts, now = Date.now()) {
   try {
     if (!current || !facts) return null;
-    validateGenerationCurrent(current);
+    validateUpgradeOrdinalCurrent(current);
     validateVersionFacts(facts);
     const observed = Date.parse(facts.observedAt);
     if (!Number.isFinite(now) || now - observed > VERSION_FACTS_MAX_AGE_MS || observed - now > VERSION_FACTS_FUTURE_MS) return null;
     if (current.linux === null) return null;
-    return facts.generation === current.generation && facts.ciSourceManifestSha256 === current.ciSourceManifestSha256
+    return facts.upgradeOrdinal === current.upgradeOrdinal && facts.ciSourceManifestSha256 === current.ciSourceManifestSha256
       && facts.manifestSha256 === current.linux.manifestSha256 && facts.pinsOk === true;
   } catch {
     return null;
@@ -280,14 +280,14 @@ export function consistent(current, facts, now = Date.now()) {
 // ---- the Owner-directory upgrade-resume request (spec A11) ----
 
 export function validateUpgradeResume(v) {
-  exactKeys(v, ['contract', 'pausedSha256', 'opId', 'generation', 'requestedAt', 'nonce'], 'OWNER_REQUEST_REFUSED');
-  check(v.contract === UPGRADE_RESUME_CONTRACT && HEX64.test(v.pausedSha256 ?? '') && UUID.test(v.opId ?? '') && isGeneration(v.generation)
+  exactKeys(v, ['contract', 'pausedSha256', 'opId', 'upgradeOrdinal', 'requestedAt', 'nonce'], 'OWNER_REQUEST_REFUSED');
+  check(v.contract === UPGRADE_RESUME_CONTRACT && HEX64.test(v.pausedSha256 ?? '') && UUID.test(v.opId ?? '') && isUpgradeOrdinal(v.upgradeOrdinal)
     && isIso(v.requestedAt) && NONCE.test(v.nonce ?? ''), 'OWNER_REQUEST_REFUSED');
   return v;
 }
 
-export function upgradeResumeRequest({ pausedSha256, opId, generation, nonce: n = nonce(8) }, clock = Date.now) {
-  return validateUpgradeResume({ contract: UPGRADE_RESUME_CONTRACT, pausedSha256, opId, generation, requestedAt: isoNow(clock), nonce: n });
+export function upgradeResumeRequest({ pausedSha256, opId, upgradeOrdinal, nonce: n = nonce(8) }, clock = Date.now) {
+  return validateUpgradeResume({ contract: UPGRADE_RESUME_CONTRACT, pausedSha256, opId, upgradeOrdinal, requestedAt: isoNow(clock), nonce: n });
 }
 
 // ---- a lenient reader of upgrade\status.json (spec A5) for the resident's status /7 ----
@@ -299,8 +299,8 @@ export function parseUpgradeStatus(bytes) {
   const op = isObject(v.op) && UUID.test(v.op.opId ?? '') && UPGRADE_OP_STATES.includes(v.op.state) ? v.op : null;
   return {
     writtenAt: Date.parse(v.writtenAt),
-    current: isObject(v.current) && isGeneration(v.current.generation)
-      ? { generation: v.current.generation, packageManifestSha256: HEX64.test(v.current.packageManifestSha256 ?? '') ? v.current.packageManifestSha256 : null } : null,
+    current: isObject(v.current) && isUpgradeOrdinal(v.current.upgradeOrdinal)
+      ? { upgradeOrdinal: v.current.upgradeOrdinal, packageManifestSha256: HEX64.test(v.current.packageManifestSha256 ?? '') ? v.current.packageManifestSha256 : null } : null,
     op: op ? {
       opId: op.opId, state: op.state,
       phase: typeof op.phase === 'string' && /^[a-z][a-z0-9-]{0,39}$/.test(op.phase) ? op.phase : null,

@@ -18,10 +18,10 @@ const cfg = validateCompanionConfig({ contract: COMPANION_CONFIG_CONTRACT, node:
   bundleScript: 'C:\\ProgramData\\CluedIndependentCI\\resident\\source\\x\\build-bundle.ps1', windowsSpool: 'C:\\ProgramData\\CluedIndependentCI\\formal-spool',
   distribution: 'Ubuntu-24.04', bridgeManifestSha256: '9'.repeat(64), linuxTool: '/opt/clued-independent-ci/resident-v1/bin/clued-ci-resident-linux' });
 
-// The live roles-v3 of one generation: six files of public JSON.
-const liveRoles = generation => Object.fromEntries(ROLES_PUBLIC_NAMES.map(n => [n, Buffer.from(canonicalJson(n.endsWith('.qualification.json')
-  ? { payload: { role: n.split('.')[0], generation }, signature: 'c2lnbmVk' } : { role: n.split('.')[0], generation, sourceManifestSha256: 'a'.repeat(64) }) + '\n')]));
-const factsOf = (generation, files, at) => ({ contract: 'clued.independent-ci.linux-version-facts/1', generation, ciSourceManifestSha256: 'b'.repeat(64),
+// The live roles-v3 of one upgrade ordinal: six files of public JSON.
+const liveRoles = upgradeOrdinal => Object.fromEntries(ROLES_PUBLIC_NAMES.map(n => [n, Buffer.from(canonicalJson(n.endsWith('.qualification.json')
+  ? { payload: { role: n.split('.')[0], upgradeOrdinal }, signature: 'c2lnbmVk' } : { role: n.split('.')[0], upgradeOrdinal, sourceManifestSha256: 'a'.repeat(64) }) + '\n')]));
+const factsOf = (upgradeOrdinal, files, at) => ({ contract: 'clued.independent-ci.linux-version-facts/2', upgradeOrdinal, ciSourceManifestSha256: 'b'.repeat(64),
   sourceCommit: 'c'.repeat(40), manifestSha256: 'd'.repeat(64), pinsOk: true, staged: null, upgradeToolSha256: 'e'.repeat(64), observedAt: new Date(at).toISOString(),
   roles: Object.fromEntries(['gitleaks', 'trivy', 'contract-placement'].map(r => [r, { policySha256: sha256(files[`${r}.json`]), qualificationSha256: sha256(files[`${r}.qualification.json`]) }])) });
 
@@ -29,14 +29,14 @@ const factsOf = (generation, files, at) => ({ contract: 'clued.independent-ci.li
 async function host(t) {
   const root = await tempRoot(t);
   let now = T0;
-  const linux = { generation: 2, live: liveRoles(2), tamper: null, failRead: null };
+  const linux = { upgradeOrdinal: 2, live: liveRoles(2), tamper: null, failRead: null };
   const roots = [];
   const box = await UpgradeMailbox.open(path.join(root, 'upgrade', 'mailbox'), () => now);
   const run = async (a, o) => {
     assert.deepEqual(a.slice(0, 11), [cfg.wslExe, '--distribution', cfg.distribution, '--user', 'root', '--exec', '/usr/bin/env', '-i', 'PATH=/usr/bin:/bin', 'LANG=C', 'LC_ALL=C']);
     const linuxArgv = a.slice(11);
     roots.push(linuxArgv);
-    if (linuxArgv[0] === UPGRADE_TOOL_PATH && linuxArgv[1] === 'version-facts') return { code: 0, stdout: JSON.stringify(factsOf(linux.generation, linux.live, now)) + '\n' };
+    if (linuxArgv[0] === UPGRADE_TOOL_PATH && linuxArgv[1] === 'version-facts') return { code: 0, stdout: JSON.stringify(factsOf(linux.upgradeOrdinal, linux.live, now)) + '\n' };
     if (linuxArgv[0] === '/usr/bin/base64') {
       assert.equal(o.timeoutMs, 60_000);
       const name = linuxArgv[4].slice(ROLES_PUBLIC_LINUX_DIR.length + 1);
@@ -69,7 +69,7 @@ test('roles-public: right after an install the first facts bring the copy, every
   assert.deepEqual(h.reads().map(r => r[4]), ROLES_PUBLIC_NAMES.map(n => `${ROLES_PUBLIC_LINUX_DIR}/${n}`));
   const copy = await readRolesPublic(h.box.responses);
   assert.equal(copy.contract, ROLES_PUBLIC_CONTRACT);
-  assert.equal(copy.generation, 2);
+  assert.equal(copy.upgradeOrdinal, 2);
   for (const n of ROLES_PUBLIC_NAMES) assert.deepEqual(Buffer.from(copy.files[n].base64, 'base64'), h.linux.live[n], n);
   assert.equal(rolesPublicCurrent(copy, await h.box.readVersionFacts()), true);
   // the periodic facts: the copy is current, no root read at all
@@ -80,12 +80,12 @@ test('roles-public: right after an install the first facts bring the copy, every
   assert.deepEqual(h.roots.map(r => r[1]), ['version-facts']);
 });
 
-test('roles-public: the next generation (a switch) rewrites the copy; a file that does not hash to the facts leaves the old copy', async t => {
+test('roles-public: the next upgradeOrdinal (a switch) rewrites the copy; a file that does not hash to the facts leaves the old copy', async t => {
   const h = await host(t);
   await h.lane.step();
   const before = await fs.readFile(h.copyFile);
   // generation 3 is live; one read returns other bytes than the facts name (a change between the facts and the read)
-  h.linux.generation = 3; h.linux.live = liveRoles(3);
+  h.linux.upgradeOrdinal = 3; h.linux.live = liveRoles(3);
   h.linux.tamper = { name: 'trivy.json', bytes: liveRoles(2)['trivy.json'] };
   h.advance(VERSION_FACTS_REFRESH_MS);
   await h.lane.step();
@@ -106,7 +106,7 @@ test('roles-public: the next generation (a switch) rewrites the copy; a file tha
   await h.lane.step();
   assert.equal(h.lane.rolesPublic, 'written');
   const copy = await readRolesPublic(h.box.responses);
-  assert.equal(copy.generation, 3);
+  assert.equal(copy.upgradeOrdinal, 3);
   for (const n of ROLES_PUBLIC_NAMES) assert.equal(copy.files[n].sha256, sha256(h.linux.live[n]));
   assert.deepEqual((await fs.readdir(h.box.responses)).filter(n => n.startsWith('.tmp-')), [], 'no temporary file left');
 });
@@ -117,7 +117,7 @@ test('roles-public: facts that do not name all six files, or a mailbox without a
   delete facts.roles['contract-placement'];
   assert.equal(await h.lane.refreshRolesPublic(h.box, facts), 'skipped');
   assert.equal(await h.lane.refreshRolesPublic({}, factsOf(2, h.linux.live, T0)), 'skipped');
-  assert.equal(await h.lane.refreshRolesPublic(h.box, { ...factsOf(2, h.linux.live, T0), generation: null }), 'skipped');
+  assert.equal(await h.lane.refreshRolesPublic(h.box, { ...factsOf(2, h.linux.live, T0), upgradeOrdinal: null }), 'skipped');
   assert.deepEqual(h.roots, []);
   assert.equal(await readRolesPublic(h.box.responses), null);
 });
@@ -125,14 +125,14 @@ test('roles-public: facts that do not name all six files, or a mailbox without a
 test('roles-public: the document is refused when changed (bytes, entry sha, keys, contract, size)', () => {
   const live = liveRoles(4);
   const doc = rolesPublicDocument(factsOf(4, live, T0), live, T0);
-  assert.equal(validateRolesPublic(structuredClone(doc)).generation, 4);
+  assert.equal(validateRolesPublic(structuredClone(doc)).upgradeOrdinal, 4);
   const changed = [
     d => { d.files['gitleaks.json'].base64 = Buffer.from('{"role":"gitleaks","x":1}\n').toString('base64'); },
     d => { d.files['gitleaks.json'].sha256 = 'f'.repeat(64); },
     d => { delete d.files['trivy.json']; },
     d => { d.files['extra.json'] = d.files['trivy.json']; },
-    d => { d.contract = 'clued.independent-ci.linux-roles-public/2'; },
-    d => { d.generation = 0; },
+    d => { d.contract = 'clued.independent-ci.linux-roles-public/1'; },
+    d => { d.upgradeOrdinal = 0; },
     d => { d.files['trivy.json'].base64 += '\n'; },
     d => { d.files['trivy.json'].base64 = Buffer.alloc(16 * 1024 + 1, 0x20).toString('base64'); },
     d => { d.path = '/etc/shadow'; },
@@ -141,7 +141,7 @@ test('roles-public: the document is refused when changed (bytes, entry sha, keys
     const d = structuredClone(doc); change(d);
     assert.throws(() => validateRolesPublic(d), { code: 'ROLES_PUBLIC_COPY_REFUSED' }, String(i));
   }
-  // facts of another generation, or other bytes: not current
+  // facts of another upgrade ordinal, or other bytes: not current
   assert.equal(rolesPublicCurrent(doc, factsOf(4, live, T0)), true);
   assert.equal(rolesPublicCurrent(doc, factsOf(5, live, T0)), false);
   assert.equal(rolesPublicCurrent(doc, factsOf(4, liveRoles(5), T0)), false);

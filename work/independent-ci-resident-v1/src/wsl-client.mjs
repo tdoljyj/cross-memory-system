@@ -34,8 +34,8 @@ export function parseMachineWslClient(value) {
 }
 
 // The helper is executable code: bind it to the current receipt, the exact
-// content-addressed running generation, and its manifest entry before invoking
-// it. Never load it from a configurable path or a different installed generation.
+// content-addressed running resident build, and its manifest entry before invoking
+// it. Never load it from a configurable path or a different installed resident build.
 export async function trustedWslValidator(root, { residentDirectory = RESIDENT_DIRECTORY, fsImpl = fs } = {}) {
   try {
     const ancestors = [];
@@ -48,15 +48,15 @@ export async function trustedWslValidator(root, { residentDirectory = RESIDENT_D
       check(st.isDirectory() && !st.isSymbolicLink(), 'WSL_CLIENT_VALIDATOR_UNTRUSTED');
     }
     const receipt = parseBoundedJson(await plainFile(path.join(root, 'install', 'install-receipt.json'), 1024 * 1024, fsImpl), 1024 * 1024, 'WSL_CLIENT_VALIDATOR_UNTRUSTED');
-    const generation = path.basename(residentDirectory);
-    check(HEX64.test(generation) && receipt.residentManifestSha256 === generation, 'WSL_CLIENT_VALIDATOR_UNTRUSTED');
-    check(path.resolve(residentDirectory) === path.resolve(root, 'resident', generation), 'WSL_CLIENT_VALIDATOR_UNTRUSTED');
+    const residentSha = path.basename(residentDirectory);
+    check(HEX64.test(residentSha) && receipt.residentManifestSha256 === residentSha, 'WSL_CLIENT_VALIDATOR_UNTRUSTED');
+    check(path.resolve(residentDirectory) === path.resolve(root, 'resident', residentSha), 'WSL_CLIENT_VALIDATOR_UNTRUSTED');
     for (const directory of [root, path.join(root, 'install'), path.join(root, 'config'), path.join(root, 'resident'), residentDirectory, path.join(residentDirectory, 'windows')]) {
       const st = await fsImpl.lstat(directory);
       check(st.isDirectory() && !st.isSymbolicLink(), 'WSL_CLIENT_VALIDATOR_UNTRUSTED');
     }
     const manifestBytes = await plainFile(path.join(root, 'config', 'resident-installed-manifest.json'), 4 * 1024 * 1024, fsImpl);
-    check(sha256(manifestBytes) === generation, 'WSL_CLIENT_VALIDATOR_UNTRUSTED');
+    check(sha256(manifestBytes) === residentSha, 'WSL_CLIENT_VALIDATOR_UNTRUSTED');
     const manifest = parseBoundedJson(manifestBytes, 4 * 1024 * 1024, 'WSL_CLIENT_VALIDATOR_UNTRUSTED');
     exactKeys(manifest, ['contract', 'root', 'files'], 'WSL_CLIENT_VALIDATOR_UNTRUSTED');
     check(manifest.contract === INSTALLED_MANIFEST && manifest.root === 'resident' && Array.isArray(manifest.files), 'WSL_CLIENT_VALIDATOR_UNTRUSTED');

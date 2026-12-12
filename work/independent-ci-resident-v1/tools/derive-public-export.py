@@ -97,13 +97,13 @@ def derive(a):
     current = read_json(a.current, 'CURRENT_UNREADABLE')
     old = read_json(old_dir / f'expected-public{ol}.json', 'OLD_EXPECTED_UNREADABLE')
     try:
-        gen_new, gen_old = facts['generation'], old['generation']
+        gen_new, gen_old = facts['upgradeOrdinal'], old['generation']   # facts /2 and current.json name the ordinal upgradeOrdinal; the reviewed export's own key stays 'generation' (an external artifact format)
         if not (isinstance(gen_new, int) and isinstance(gen_old, int)) or isinstance(gen_new, bool):
-            raise Refuse('FACTS_SHAPE', 'generation')
-        if gen_new != current['generation']:
-            raise Refuse('GENERATION_MISMATCH', f'facts {gen_new} current {current["generation"]}')
+            raise Refuse('FACTS_SHAPE', 'upgradeOrdinal')
+        if gen_new != current['upgradeOrdinal']:
+            raise Refuse('UPGRADE_ORDINAL_MISMATCH', f'facts {gen_new} current {current["upgradeOrdinal"]}')
         if gen_new <= gen_old:
-            raise Refuse('GENERATION_NOT_NEWER', f'{gen_old} -> {gen_new}')
+            raise Refuse('UPGRADE_ORDINAL_NOT_NEWER', f'{gen_old} -> {gen_new}')
         if facts['staged'] is not None:
             raise Refuse('FACTS_STAGED')
         if facts['pinsOk'] is not True:

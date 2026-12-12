@@ -1,16 +1,16 @@
-// Windows generations (spec A6): the live files of generation N stay where the services read them; an upgrade moves them
-// into generations\g<N>\ and the staged files of N+1 into their place, a rollback the other way round. Only two primitives
-// are used: a rename that never replaces anything, and a create-new write. Nothing is deleted: generations beyond the
+// Windows upgrade ordinals (spec A6): the live files of upgrade ordinal N stay where the services read them; an upgrade moves them
+// into upgrade-ordinals\o<N>\ and the staged files of N+1 into their place, a rollback the other way round. Only two primitives
+// are used: a rename that never replaces anything, and a create-new write. Nothing is deleted: upgrade ordinals beyond the
 // newest `keep` are renamed into archive\.
 //
 // Every operation is idempotent per item, so a resumed step simply runs again: each item is in exactly one of three states
-// (old in place / moved into generations / new in place) because each move is one atomic rename.
+// (old in place / moved into upgrade ordinals / new in place) because each move is one atomic rename.
 //   live:      <root>\<slot>                                    (config\policy.json, bin\SwapBroker.exe, ...)
-//   kept:      <root>\generations\g<N>\<slot>
+//   kept:      <root>\upgrade-ordinals\o<N>\<slot>
 //   staged:    <root>\upgrade\staged\<pkgSha>\<package path>      package files, as the package lays them out
 //              <root>\upgrade\staged\<pkgSha>\compiled\<slot>     what upgrade-apply.ps1 Compile wrote
-//   current:   <root>\upgrade\current.json, kept as generations\g<N>\current.json when N is replaced
-//   record:    <root>\generations\g<N>\generation.json
+//   current:   <root>\upgrade\current.json, kept as upgrade-ordinals\o<N>\current.json when N is replaced
+//   record:    <root>\upgrade-ordinals\o<N>\ordinal.json
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { check, sha256 } from '../../src/canonical.mjs';
@@ -18,13 +18,13 @@ import { exists } from '../../src/store.mjs';
 import { writeBytesNew } from './journal.mjs';
 import { U } from './codes.mjs';
 
-export const GENERATION_RECORD_CONTRACT = 'clued.independent-ci.resident-generation-record/1';
-const G = /^g([1-9][0-9]{0,8})$/;
+export const UPGRADE_ORDINAL_RECORD_CONTRACT = 'clued.independent-ci.resident-upgrade-ordinal-record/1';
+const O = /^o([1-9][0-9]{0,8})$/;
 
 // The default primitives; tests wrap them to cut a step short between two renames.
 export const fsOps = Object.freeze({
   async rename(from, to) {
-    check(!(await exists(to)), 'GENERATION_TARGET_EXISTS', path.basename(to));
+    check(!(await exists(to)), 'UPGRADE_ORDINAL_TARGET_EXISTS', path.basename(to));
     await fs.mkdir(path.dirname(to), { recursive: true });
     await fs.rename(from, to);
   },
@@ -44,23 +44,23 @@ export async function fileSha(file) {
 
 const slotPath = (base, slot) => path.join(base, ...slot.split('\\'));
 
-export class Generations {
+export class UpgradeOrdinals {
   constructor(root, { ops = fsOps } = {}) {
     this.root = root;
     this.ops = ops;
-    this.genRoot = path.join(root, 'generations');
+    this.ordinalRoot = path.join(root, 'upgrade-ordinals');
     this.archiveRoot = path.join(root, 'archive');
     this.upgradeRoot = path.join(root, 'upgrade');
     this.currentFile = path.join(this.upgradeRoot, 'current.json');
   }
 
-  gen(n) { return path.join(this.genRoot, `g${n}`); }
+  ordinalDir(n) { return path.join(this.ordinalRoot, `o${n}`); }
   live(slot) { return slotPath(this.root, slot); }
-  kept(n, slot) { return slotPath(this.gen(n), slot); }
+  kept(n, slot) { return slotPath(this.ordinalDir(n), slot); }
   staged(pkgSha) { return path.join(this.upgradeRoot, 'staged', pkgSha); }
   stagedSource(plan, s) { return s.kind === 'package' ? path.join(this.staged(plan.packageManifestSha256), ...s.from.split('/')) : slotPath(path.join(this.staged(plan.packageManifestSha256), 'compiled'), s.target); }
-  keptCurrent(n) { return path.join(this.gen(n), 'current.json'); }
-  recordFile(n) { return path.join(this.gen(n), 'generation.json'); }
+  keptCurrent(n) { return path.join(this.ordinalDir(n), 'current.json'); }
+  recordFile(n) { return path.join(this.ordinalDir(n), 'ordinal.json'); }
 
   // The live inventory for the plan: the sha of each slot (null: missing) and the content-addressed directories present.
   async inventory(slots) {
@@ -72,7 +72,7 @@ export class Generations {
 
   // ---- forward: N -> N+1 ----
 
-  // One slot: the live file of N moves to g<N> unless it is already there or the new one is already in place.
+  // One slot: the live file of N moves to o<N> unless it is already there or the new one is already in place.
   async snapshotItem(n, s) {
     const kept = await fileSha(this.kept(n, s.target));
     // Already kept: the live file (if any) is the new one, which may have the very same bytes as the old.
@@ -110,7 +110,7 @@ export class Generations {
 
   async snapshot(n, plan, slots = plan.slots) { for (const s of slots) await this.snapshotItem(n, s); }
 
-  // The content-addressed directories: moved in whole when absent; never moved out (generations share them).
+  // The content-addressed directories: moved in whole when absent; never moved out (upgrade ordinals share them).
   async placeDirs(plan) {
     for (const d of plan.dirs) {
       const target = path.join(this.root, d.kind, d.sha256);
@@ -126,7 +126,7 @@ export class Generations {
     await this.placeDirs(plan);
   }
 
-  // Create-new writes of one generation's own files (record, receipt, current): an existing file with the same bytes is the
+  // Create-new writes of one upgrade ordinal's own files (record, receipt, current): an existing file with the same bytes is the
   // same write; with other bytes it is refused.
   async writeOnce(file, bytes) {
     const have = await fileSha(file);
@@ -135,7 +135,7 @@ export class Generations {
     await this.putNew(file, bytes);
   }
 
-  // upgrade\current.json of N is kept in g<N>, then the one of N+1 is created.
+  // upgrade\current.json of N is kept in o<N>, then the one of N+1 is created.
   async switchCurrent(n, bytes) {
     const live = await fileSha(this.currentFile);
     if (live === sha256(bytes)) return;
@@ -145,12 +145,12 @@ export class Generations {
 
   // ---- back: N+1 -> N ----
 
-  // One slot: whatever of N+1 is live goes to g<N+1>, then N's file comes back from g<N>.
+  // One slot: whatever of N+1 is live goes to o<N+1>, then N's file comes back from o<N>.
   async restoreItem(n, n1, s) {
     let live = await fileSha(this.live(s.target));
     if (live === s.oldSha256) {
-      // N's bytes are live. When N+1 brought the very same bytes, N's own copy is still kept in g<N> (snapshot moved it there
-      // and place put an identical copy back): it goes with N+1's files into g<N+1> (archived by retire), so that g<N> holds
+      // N's bytes are live. When N+1 brought the very same bytes, N's own copy is still kept in o<N> (snapshot moved it there
+      // and place put an identical copy back): it goes with N+1's files into o<N+1> (archived by retire), so that o<N> holds
       // no leftover a later upgrade from N would take for "already kept".
       const kept = await fileSha(this.kept(n, s.target));
       if (kept === null) return;
@@ -168,7 +168,7 @@ export class Generations {
   }
 
   async restore(n, plan) {
-    for (const s of plan.slots) await this.restoreItem(n, plan.toGeneration, s);
+    for (const s of plan.slots) await this.restoreItem(n, plan.toUpgradeOrdinal, s);
   }
 
   async restoreCurrent(n, n1, currentSha) {
@@ -179,12 +179,12 @@ export class Generations {
     await this.ops.rename(this.keptCurrent(n), this.currentFile);
   }
 
-  // A generation that was rolled back keeps its files (for the Owner to look at) but gives its number back: generations\g<n>
-  // moves to archive\g<n>-rolled-back-<label>, so the next upgrade can be generation n again. Idempotent.
+  // An upgrade ordinal that was rolled back keeps its files (for the Owner to look at) but gives its number back: upgrade-ordinals\o<n>
+  // moves to archive\o<n>-rolled-back-<label>, so the next upgrade can be upgrade ordinal n again. Idempotent.
   async retire(n, label) {
-    const from = this.gen(n);
+    const from = this.ordinalDir(n);
     if (!(await exists(from))) return false;
-    const to = path.join(this.archiveRoot, `g${n}-rolled-back-${label}`);
+    const to = path.join(this.archiveRoot, `o${n}-rolled-back-${label}`);
     check(!(await exists(to)), U.ROLLBACK_FAILED, 'retire');
     await this.ops.rename(from, to);
     return true;
@@ -194,26 +194,26 @@ export class Generations {
 
   async list() {
     let names = [];
-    try { names = await fs.readdir(this.genRoot); } catch { return []; }
-    return names.map(n => G.exec(n)).filter(Boolean).map(m => Number(m[1])).sort((a, b) => a - b);
+    try { names = await fs.readdir(this.ordinalRoot); } catch { return []; }
+    return names.map(n => O.exec(n)).filter(Boolean).map(m => Number(m[1])).sort((a, b) => a - b);
   }
 
-  // Keeps the newest `keep` generations up to and including the current one; older ones are renamed into archive\g<k>
-  // (archive\g<k>-<i> if a g<k> was archived before). Returns the archived numbers.
-  async retain(keep, currentGeneration) {
-    check(Number.isSafeInteger(keep) && keep >= 2, 'GENERATIONS_KEEP_INVALID');
+  // Keeps the newest `keep` upgrade ordinals up to and including the current one; older ones are renamed into archive\o<k>
+  // (archive\o<k>-<i> if a o<k> was archived before). Returns the archived numbers.
+  async retain(keep, currentUpgradeOrdinal) {
+    check(Number.isSafeInteger(keep) && keep >= 2, 'UPGRADE_ORDINALS_KEEP_INVALID');
     const archived = [];
     for (const k of await this.list()) {
-      if (k > currentGeneration - keep) continue;
-      let to = path.join(this.archiveRoot, `g${k}`);
-      for (let i = 1; await exists(to); i += 1) to = path.join(this.archiveRoot, `g${k}-${i}`);
-      await this.ops.rename(this.gen(k), to);
+      if (k > currentUpgradeOrdinal - keep) continue;
+      let to = path.join(this.archiveRoot, `o${k}`);
+      for (let i = 1; await exists(to); i += 1) to = path.join(this.archiveRoot, `o${k}-${i}`);
+      await this.ops.rename(this.ordinalDir(k), to);
       archived.push(k);
     }
     return archived;
   }
 
   async listArchived() {
-    try { return (await fs.readdir(this.archiveRoot)).filter(n => /^g[0-9]+(?:-[0-9a-z-]+)?$/.test(n)).sort(); } catch { return []; }
+    try { return (await fs.readdir(this.archiveRoot)).filter(n => /^o[0-9]+(?:-[0-9a-z-]+)?$/.test(n)).sort(); } catch { return []; }
   }
 }

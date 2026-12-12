@@ -6,7 +6,7 @@
 // the real package, its real plan) runs to SUCCEEDED: generation 2 on the accepted Source. The command again answers
 // FLEET_NODE_ALREADY_AT_THIS_PACKAGE and requests nothing. An open operation is not requested twice; the node on duty is not requested
 // without the Owner's acceptance of the CI pause. A node the package cannot upgrade
-// in place (upgrader changed, Linux tool changed, a Source-entering fleet reference changed, Linux live tree not its generation) is
+// in place (upgrader changed, Linux tool changed, a Source-entering fleet reference changed, Linux live tree not its upgrade ordinal) is
 // routed to reinstall with nothing requested; the same acceptance file's source-hash (what a reinstall
 // installs) is the Source the upgrade installed.
 import assert from 'node:assert/strict';
@@ -157,9 +157,9 @@ test('fleet upgrade: generation 1 of a universal reinstall, no installed package
     const r = await upgrade(w, n, { request: q.request });
     assert.equal(r.status, 'FLEET_NODE_UPGRADE_REQUESTED', JSON.stringify(r).slice(0, 3000));
     assert.match(r.precheck.status, /^PRECHECK_PASS/);
-    assert.deepEqual([r.node, r.fromGeneration, r.ciSourceManifestSha256, r.grantResource],
+    assert.deepEqual([r.node, r.fromUpgradeOrdinal, r.ciSourceManifestSha256, r.grantResource],
       [n.profile.nodeName, 1, w.acceptance.ciSourceManifestSha256, `ci-resident:${n.profile.nodeName}/${r.packageManifestSha256}`]);
-    // one request, by the INSTALLED generation's tool, for exactly this package and the acceptance's decision
+    // one request, by the INSTALLED upgrade ordinal's tool, for exactly this package and the acceptance's decision
     assert.deepEqual(q.calls, [{ script: path.join(n.root, 'resident', n.pkg.residentSha, 'windows', 'request-upgrade.ps1'), packageDir: r.packageDir,
       packageManifestSha256: r.packageManifestSha256, decisionRef: w.acceptance.fleetRefs.ownerDecisionRef }]);
     const m = await readJson(path.join(r.packageDir, 'package-manifest.json'));
@@ -186,13 +186,13 @@ test('fleet upgrade: generation 1 of a universal reinstall, no installed package
     const { terminal } = await runUpgrader(n, call, m);
     assert.equal(terminal.outcome, 'SUCCEEDED', JSON.stringify(terminal));
     const cur = await readJson(path.join(n.root, 'upgrade', 'current.json'));
-    assert.deepEqual([cur.generation, cur.packageManifestSha256, cur.ciSourceManifestSha256, cur.linux.ciSourceManifestSha256, cur.residentManifestSha256],
+    assert.deepEqual([cur.upgradeOrdinal, cur.packageManifestSha256, cur.ciSourceManifestSha256, cur.linux.ciSourceManifestSha256, cur.residentManifestSha256],
       [2, r.packageManifestSha256, w.acceptance.ciSourceManifestSha256, w.acceptance.ciSourceManifestSha256, w.release.source.resident_manifest_sha256]);
     // the companion's facts after the switch (the fixture's Linux stand-in keeps them in fake-linux.json)
     const responses = path.join(n.root, 'upgrade', 'mailbox', 'responses');
     const facts = await readJson(path.join(responses, 'version-facts.json'));
     const clock = fakeClock(Date.parse(terminal.at));
-    await fs.writeFile(path.join(responses, 'version-facts.json'), JSON.stringify({ ...facts, generation: 2, ciSourceManifestSha256: cur.linux.ciSourceManifestSha256,
+    await fs.writeFile(path.join(responses, 'version-facts.json'), JSON.stringify({ ...facts, upgradeOrdinal: 2, ciSourceManifestSha256: cur.linux.ciSourceManifestSha256,
       manifestSha256: cur.linux.manifestSha256, sourceCommit: w.commit, observedAt: terminal.at }));
     await fs.writeFile(path.join(n.root, 'upgrade', 'status.json'), JSON.stringify(buildStatus({ clock: clock.fn, pid: 1,
       current: cur, recent: [{ opId: terminal.opId, outcome: terminal.outcome, code: null, at: terminal.at }] })));
@@ -203,7 +203,7 @@ test('fleet upgrade: generation 1 of a universal reinstall, no installed package
     // the same command again: done, nothing requested, nothing written
     const q = requester();
     const again = await upgrade(w, n, { request: q.request, workDir: path.join(n.dir, 'again'), now: clock.now });
-    assert.deepEqual([again.status, again.generation, again.packageManifestSha256, q.calls.length], ['FLEET_NODE_ALREADY_AT_THIS_PACKAGE', 2, r.packageManifestSha256, 0]);
+    assert.deepEqual([again.status, again.upgradeOrdinal, again.packageManifestSha256, q.calls.length], ['FLEET_NODE_ALREADY_AT_THIS_PACKAGE', 2, r.packageManifestSha256, 0]);
     await assert.rejects(fs.access(path.join(n.dir, 'again')));
   }
 });
@@ -226,7 +226,7 @@ test('fleet upgrade: safe to run again, and the nodes it cannot take in place go
   const dryManifest = await fs.readFile(path.join(dry.packageDir, 'package-manifest.json'));
 
   // an operation the upgrader still owns: not requested twice (and nothing is read or written beyond the status)
-  await fs.writeFile(at('upgrade', 'status.json'), JSON.stringify({ contract: 'clued.independent-ci.resident-upgrade-status/1', writtenAt: new Date().toISOString(),
+  await fs.writeFile(at('upgrade', 'status.json'), JSON.stringify({ contract: 'clued.independent-ci.resident-upgrade-status/2', writtenAt: new Date().toISOString(),
     op: { opId: randomUUID(), state: 'WAITING_GRANT', phase: 'grant', code: null, grant: { confirmUrl: 'https://kooyumi.pixelgrav.com/confirm/x' } } }));
   const busy = await upgrade(w, n, { request: q.request });
   assert.deepEqual([busy.status, busy.op.state, busy.op.confirmUrl, q.calls.length], ['FLEET_NODE_UPGRADE_IN_PROGRESS', 'WAITING_GRANT', 'https://kooyumi.pixelgrav.com/confirm/x', 0]);
@@ -266,11 +266,11 @@ test('fleet upgrade: safe to run again, and the nodes it cannot take in place go
   assert.equal(r3.detail.what, 'upgrader');
   await fs.writeFile(receiptFile, receiptOld); await fs.writeFile(currentFile, currentOld);
 
-  // 4. the precheck's own refusal (the Linux live tree is not the generation on record): assembled, never requested
+  // 4. the precheck's own refusal (the Linux live tree is not the upgrade ordinal on record): assembled, never requested
   undo = await rewrite(at('upgrade', 'mailbox', 'responses', 'version-facts.json'), f => ({ ...f, liveMatchesCurrent: false }));
   const r4 = await viaMain(w.acceptance);
   assert.deepEqual([r4.status, r4.code, r4.precheck.status, q.calls.length],
-    ['FLEET_NODE_UPGRADE_NEEDS_REINSTALL', 'LINUX_LIVE_NOT_THE_CURRENT_GENERATION', 'PRECHECK_REFUSED', 0], JSON.stringify(r4).slice(0, 2000));
+    ['FLEET_NODE_UPGRADE_NEEDS_REINSTALL', 'LINUX_LIVE_NOT_THE_CURRENT_UPGRADE_ORDINAL', 'PRECHECK_REFUSED', 0], JSON.stringify(r4).slice(0, 2000));
   await undo();
 
   // 5. the two sides are not one package (a reinstall that stopped half way): the reinstall finishes it, never an upgrade
@@ -444,7 +444,7 @@ test('fleet upgrade: --no-request, an open operation, a refusal and a reinstall 
   await untouched('--no-request');
 
   const statusFile = path.join(n.root, 'upgrade', 'status.json');
-  await fs.writeFile(statusFile, JSON.stringify({ contract: 'clued.independent-ci.resident-upgrade-status/1', writtenAt: new Date().toISOString(),
+  await fs.writeFile(statusFile, JSON.stringify({ contract: 'clued.independent-ci.resident-upgrade-status/2', writtenAt: new Date().toISOString(),
     op: { opId: randomUUID(), state: 'WAITING_GRANT', phase: 'grant', code: null, grant: { confirmUrl: null } } }));
   const busy = await upgrade(w, n, { request: q.request, ...desk });
   assert.deepEqual([busy.status, busy.wslCapacity?.status, busy.wslCapacity?.reason], ['FLEET_NODE_UPGRADE_IN_PROGRESS', 'skipped', 'NOT_REQUESTED']);
@@ -497,7 +497,7 @@ test('安装回执与当前代次不符时结束升级，零投递', async t => 
   const q = requester();
   const r = await upgrade(w, n, { request: q.request });
   assert.deepEqual([r.status, r.code, q.calls.length],
-    ['FLEET_NODE_UPGRADE_NEEDS_REINSTALL', 'NODE_RECEIPT_NOT_THE_CURRENT_GENERATION', 0]);
+    ['FLEET_NODE_UPGRADE_NEEDS_REINSTALL', 'NODE_RECEIPT_NOT_THE_CURRENT_UPGRADE_ORDINAL', 0]);
 });
 
 
@@ -518,10 +518,10 @@ test('WSL 半装和 Windows 回滚失败都转交给清洁重装且零投递', a
   const w = await getWorld(), n = await nodeSite(t, 'a', w.fleet);
   const factsFile = path.join(n.root, 'upgrade', 'mailbox', 'responses', 'version-facts.json');
   const facts = await readJson(factsFile);
-  await fs.writeFile(factsFile, JSON.stringify({ ...facts, staged: { generation: facts.generation + 1 } }));
+  await fs.writeFile(factsFile, JSON.stringify({ ...facts, staged: { upgradeOrdinal: facts.upgradeOrdinal + 1 } }));
   const q = requester();
   const half = await upgrade(w, n, { request: q.request });
-  assert.deepEqual([half.status, half.code], ['FLEET_NODE_UPGRADE_NEEDS_REINSTALL', 'NODE_INSTALLED_GENERATION_UNCONFIRMED']);
+  assert.deepEqual([half.status, half.code], ['FLEET_NODE_UPGRADE_NEEDS_REINSTALL', 'NODE_INSTALLED_UPGRADE_ORDINAL_UNCONFIRMED']);
   await fs.writeFile(path.join(n.root, 'upgrade', 'status.json'), JSON.stringify({ op: { state: 'ROLLBACK_FAILED' } }));
   const switched = await upgrade(w, n, { request: q.request });
   assert.deepEqual([switched.status, switched.code], ['FLEET_NODE_UPGRADE_NEEDS_REINSTALL', 'NODE_UPGRADE_WITHOUT_TRUSTED_TERMINAL']);

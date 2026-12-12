@@ -522,7 +522,7 @@ function Confirm-FleetCiAfterInstall([string]$receiptSha256, [string]$requestSha
     if (-not $bytes -or (Sha256Bytes $bytes) -cne $receiptSha256) { throw 'CI_CONNECTION_INSTALL_RECEIPT_CHANGED' }
     $actual = $Strict8.GetString($bytes) | ConvertFrom-Json
     $carry = $actual.ciConnectionReinstall
-    if ($actual.contract -cne 'clued.independent-ci.resident-install-receipt/6' -or
+    if ($actual.contract -cne 'clued.independent-ci.resident-install-receipt/7' -or
         $actual.packageManifestSha256 -cne $PackageManifestSha256 -or $actual.nodeIdentitySha256 -cne $proof.newIdentitySha256 -or
         $actual.installationSha256 -cne $proof.newInstallationSha256 -or $carry.previousInstallReceiptSha256 -cne $proof.connection.receiptSha256 -or
         $carry.previousRecordSha256 -cne $proof.connection.recordSha256 -or $carry.recordSha256 -cne $proof.newRecordSha256 -or
@@ -1561,8 +1561,8 @@ function Test-FleetLinuxOutput([string]$evidenceText, [string]$factsText) {
   if ($pk.Count -ne 1 -or $pk[0] -cne $PackageManifestSha256) { $codes += 'LINUX_ADOPTED_ANOTHER_PACKAGE' }
   $f = $null; try { $f = $Js.DeserializeObject([string]$factsText) } catch { $f = $null }
   if ($f -isnot [Collections.Generic.IDictionary[string, object]]) { $codes += 'LINUX_VERSION_FACTS_UNREADABLE' }
-  elseif (-not ($f.ContainsKey('contract') -and $f['contract'] -is [string] -and $f['contract'] -ceq 'clued.independent-ci.linux-version-facts/1' -and
-      $f.ContainsKey('generation') -and $f['generation'] -is [int] -and $f['generation'] -eq 1 -and $f.ContainsKey('staged') -and $null -eq $f['staged'] -and
+  elseif (-not ($f.ContainsKey('contract') -and $f['contract'] -is [string] -and $f['contract'] -ceq 'clued.independent-ci.linux-version-facts/2' -and
+      $f.ContainsKey('upgradeOrdinal') -and $f['upgradeOrdinal'] -is [int] -and $f['upgradeOrdinal'] -eq 1 -and $f.ContainsKey('staged') -and $null -eq $f['staged'] -and
       $f.ContainsKey('ciSourceManifestSha256') -and $f['ciSourceManifestSha256'] -is [string] -and $f['ciSourceManifestSha256'] -ceq $CiSourceManifestSha256 -and
       $f.ContainsKey('manifestSha256') -and $f['manifestSha256'] -is [string] -and $f['manifestSha256'] -ceq $FleetLinuxManifestSha256 -and
       $f.ContainsKey('pinsOk') -and $f['pinsOk'] -is [bool] -and $f['pinsOk'])) { $codes += 'LINUX_VERSION_FACTS_NOT_THIS_PACKAGE' }
@@ -1595,7 +1595,7 @@ function Read-DebugWindowsInstall {
   $receipt = Join-Path $ResidentRoot 'install\install-receipt.json'
   $sha = Get-FileSha $receipt
   if ($sha -cnotmatch '^[0-9a-f]{64}$' -or (Get-Key $current 'installReceiptSha256') -cne $sha -or
-      (Get-Key $current 'generation') -ne 1 -or (Get-Key $current 'packageManifestSha256') -cne $PackageManifestSha256 -or
+      (Get-Key $current 'upgradeOrdinal') -ne 1 -or (Get-Key $current 'packageManifestSha256') -cne $PackageManifestSha256 -or
       (Get-Key $current 'ciSourceManifestSha256') -cne $CiSourceManifestSha256) {
     Stop-Launch 'FLEET_DEBUG_WINDOWS_RECEIPT_CHANGED' $null
   }
@@ -2319,7 +2319,7 @@ function Step-LinuxRoot {
   }
   $report = [ordered]@{ companionAccount = [bool]$FleetCompanionAccount; distribution = $FleetDistribution; planSha256 = $FleetPlanSha256; registrar = $null; runs = @(); evidence = $null; versionFacts = $null; codes = @() }
   # B's final status: a first install's B (reinstall/linux/first-install.py --in-dir) names itself; the rules for its output are the same
-  $bDone = $(if ($FleetFirstInstall) { 'LINUX_FIRST_INSTALLED_RESIDENT_UPGRADE_TOOL_GENERATION_1' } else { 'LINUX_REINSTALLED_RESIDENT_UPGRADE_TOOL_GENERATION_1' })
+  $bDone = $(if ($FleetFirstInstall) { 'LINUX_FIRST_INSTALLED_RESIDENT_UPGRADE_TOOL_UPGRADE_ORDINAL_1' } else { 'LINUX_REINSTALLED_RESIDENT_UPGRADE_TOOL_UPGRADE_ORDINAL_1' })
   $stop = { param([string]$code) $report.codes = @($code); Write-Json 'linux-report.json' $report; Stop-Launch $code $report }
   # what a run leaves for the step's line (task 87d330d0, 1.4), by run (detail.A, detail.B): its seconds and the first {"dockerReady":...}
   # line it printed, as printed (never parsed: a passing run's own readings of the cold boot), or null. An aid: it never stops the launch.

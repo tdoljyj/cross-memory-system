@@ -16,7 +16,7 @@
 // qualifiedAt is set to the signing instant (the only field the signer adds). Each signature is verified with the
 // public key before anything is written; files are created, never replaced.
 //
-// In-place upgrade (task 018da927, installed frozen as /opt/clued-independent-ci/upgrade-v1/bin/clued-ci-sign-qualification-v2.mjs
+// In-place upgrade (task 018da927, installed frozen as /opt/clued-independent-ci/upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs
 // and run by clued-ci-upgrade-linux stage):
 //
 //   node clued-ci-sign-qualification-v2.mjs --in DIR --out NEW_DIR --against-installed-v2 <gitleaks>,<trivy>,<contract-placement>

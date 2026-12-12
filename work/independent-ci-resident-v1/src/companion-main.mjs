@@ -30,7 +30,7 @@ import { ReceiptChain } from './receipts.mjs';
 import { RetentionNotifier } from './retention-notify.mjs';
 import { ReinstallNotice } from './reinstall-notice.mjs';
 import { FleetLagNotifier, fleetLagReader, githubFleetChanges } from './fleet-lag-alert.mjs';
-import { pruneArchivedGenerations } from './generation-retention.mjs';
+import { pruneArchivedUpgradeOrdinals } from './upgrade-ordinal-retention.mjs';
 import { SETTINGS_FILE, readRetentionSettings } from './retention-settings.mjs';
 import { assertGhIsolation, assertNotElevated, sessionFacts, writeSessionFacts } from './companion-session.mjs';
 import { companionKeyWatch } from './connection-renewal.mjs';
@@ -392,9 +392,9 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
   const trainDispatch = { trainProtocolVersion: null, dispatchTrainEffect };
   // Read receipts only: never open/seal/append the service's chain from the companion.
   const retentionNotifier = new RetentionNotifier({ receipts: new ReceiptChain(path.join(values.root, 'state', 'receipts'), Date.now),
-    reviewGenerations: async () => {
+    reviewUpgradeOrdinals: async () => {
       const settings = await readRetentionSettings(path.join(values.root, 'owner', SETTINGS_FILE));
-      return settings.ok ? pruneArchivedGenerations({ root: values.root, settings: settings.settings }) : { code: settings.code };
+      return settings.ok ? pruneArchivedUpgradeOrdinals({ root: values.root, settings: settings.settings }) : { code: settings.code };
     } });
   // The upgrade mailbox lane (DESIGN §34): upgrade\mailbox\ is opened once it exists (an install before the channel has none; the
   // lane then tries again each pass and the companion runs as before). The companion never creates it.
