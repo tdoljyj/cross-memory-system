@@ -255,6 +255,8 @@ export async function reservePackageVersion(tags, source, verifyMain, { released
 // The delta base of `version`: the newest name below it that has an acceptance (a dead name never has one); null when there is none.
 export async function transportBaseOf(tags, version, isAccepted) {
   const { versions } = await packageInventory(tags);
+  // 定不了序的版本没有"低于它"的上一版：不是基线，也不拿坏串去比（compareVersion 对不可比的串抛 VERSION_ORDER_REFUSED，绝不静默排序）。
+  if (versionOrderOf(version) === null) return null;
   for (const candidate of versions.filter(v => compareVersion(v, version) < 0).reverse()) {
     if (await isAccepted(candidate)) return candidate;
   }
