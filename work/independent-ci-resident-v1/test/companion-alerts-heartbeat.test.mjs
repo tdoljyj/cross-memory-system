@@ -203,9 +203,9 @@ test('notifier-main.mjs 是立即以 0 退出的空壳（冻结通道仍注册�
 // 任务 01c42b11：新版本超 12 小时没装齐改由云端按自己的节点表判（kind='fleet-behind' 由云端写），节点不再有 fleet-lag 写者
 // （它读的 train.nodes 自 PR-A 起无人写，装了含 PR-A 的包的节点都在误报“核验不可用”）。三类归档检查（retention-notify）仍随心跳上云。
 // 这里跑真实的 retention 写者，按 companion-main.mjs 的同一接线交给心跳；再给一个会出旧误报的告警源（key 是 fleet-lag:unreadable:<sha>，
-// 与旧写者在 status 没有 train.nodes、main 上节点路径有超过 12 小时的改动时给出的一模一样）：心跳的 alerts 只能在三个 kind 之内。
-test('心跳 alerts 的 kind 只在 pool-alert、retention、fleet-reinstall 之内：fleet-lag 误报不再上云；三类归档检查照常随心跳上云，不写队列', async t => {
-  const ALLOWED = ['pool-alert', 'retention', 'fleet-reinstall'];
+// 与旧写者在 status 没有 train.nodes、main 上节点路径有超过 12 小时的改动时给出的一模一样）：心跳的 alerts 只能在四个 kind 之内。
+test('心跳 alerts 的 kind 只在 pool-alert、retention、fleet-reinstall、upgrade-op 之内：fleet-lag 误报不再上云；归档检查与升级操作告警照常随心跳上云，不写队列', async t => {
+  const ALLOWED = ['pool-alert', 'retention', 'fleet-reinstall', 'upgrade-op'];
   assert.deepEqual([...HEARTBEAT_ALERT_KINDS].sort(), [...ALLOWED].sort());
   const main = await fs.readFile(path.join(SRC, 'companion-main.mjs'), 'utf8');
   assert.doesNotMatch(main, /fleet-lag|FleetLag|fleetLag/, 'companion-main 不再接 fleet-lag 写者');
@@ -220,14 +220,16 @@ test('心跳 alerts 的 kind 只在 pool-alert、retention、fleet-reinstall 之
     reviewUpgradeOrdinals: async () => ({ code: 'UPGRADE_ORDINALS_FIXTURE' }) });
   await retention.step();
   n.sources.push(() => [{ key: `fleet-lag:unreadable:${sha}`, title: '节点更新核验不可用', body: '新版本超 12 小时没装齐', at: NOW }],
-    () => retention.active());
+    () => retention.active(),
+    () => [{ key: 'upgrade-op:0f3a5c2e-6b1d-4e8f-9a7b-1c2d3e4f5a6b', title: 'Clued：升级回滚失败，节点需重装', body: 'ROLLBACK_FAILED。升级操作 0f3a5c2e 需要处理。', at: NOW }]);
   n.start();
   await n.time.advance(MIN / 2);
   const alerts = n.requests[0]?.alerts ?? [];
   assert.ok(alerts.length > 0, JSON.stringify(n.requests));
   assert.deepEqual([...new Set(alerts.map(a => a.kind))].filter(kind => !ALLOWED.includes(kind)), [], JSON.stringify(alerts));
   assert.deepEqual(alerts.map(a => [a.kind, a.key]), [
-    ['retention', 'retention:size'], ['retention', 'retention:windows:RETENTION_FIXTURE'], ['retention', 'retention:upgrade-ordinals:UPGRADE_ORDINALS_FIXTURE']]);
+    ['retention', 'retention:size'], ['retention', 'retention:windows:RETENTION_FIXTURE'], ['retention', 'retention:upgrade-ordinals:UPGRADE_ORDINALS_FIXTURE'],
+    ['upgrade-op', 'upgrade-op:0f3a5c2e-6b1d-4e8f-9a7b-1c2d3e4f5a6b']]);
   assert.ok(alerts[0].text.startsWith('Clued：归档空间需要检查\n') && alerts[2].text.startsWith('Clued：旧升级归档需要检查\n'), JSON.stringify(alerts));
   assert.ok(alerts.every(a => a.at === at), JSON.stringify(alerts));
   assert.deepEqual(await queueFiles(n.profile), []);
