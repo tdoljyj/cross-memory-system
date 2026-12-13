@@ -42,6 +42,11 @@ async function terminalOf(dir) {
     return v !== null && typeof v === 'object' && !Array.isArray(v) ? v : null;
   } catch { return null; }
 }
+// bef039a5: what the retention sweep ranks a history directory by: the terminal's own at and the request file's mtime (ms or null).
+async function facts(dir, terminal) {
+  const s = await fs.lstat(path.join(dir, REQUEST)).catch(() => null);
+  return { at: time(terminal.at), createdMs: s?.isFile() ? s.mtimeMs : null };
+}
 // One entry per directory in <root>\upgrade\ops: { opId, class, code? }. null when the ops directory is not a plain directory.
 export async function readUpgradeOps(root) {
   const ops = path.join(root, 'upgrade', 'ops');
@@ -49,6 +54,7 @@ export async function readUpgradeOps(root) {
   const out = [];
   for (const name of await fs.readdir(ops)) {
     const dir = path.join(ops, name);
+    try {
     if (!UUID.test(name) || !await plain(dir)) { out.push({ opId: name, class: 'foreign' }); continue; }
     // The terminal: missing, or the create-only file still empty (writeBytesNew creates, then writes), or content.
     let bytes = null, missing = false, broken = false;
@@ -89,10 +95,15 @@ export async function readUpgradeOps(root) {
           if (when !== null && when > at) { superseded = true; break; }
         }
       }
-      out.push(superseded ? { opId: name, class: 'history' } : { opId: name, class: 'held', code: 'ROLLBACK_FAILED' });
+      out.push(superseded ? { opId: name, class: 'history', ...await facts(dir, terminal) } : { opId: name, class: 'held', code: 'ROLLBACK_FAILED' });
       continue;
     }
-    out.push({ opId: name, class: 'history' });
+    out.push({ opId: name, class: 'history', ...await facts(dir, terminal) });
+    } catch (e) {
+      // bef039a5: the Broker moves a history directory out of ops; one that vanished between the listing and its read is not listed.
+      if (e.code === 'ENOENT' && !await fs.lstat(dir).then(() => true, () => false)) continue;
+      throw e;
+    }
   }
   return out;
 }

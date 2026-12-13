@@ -163,3 +163,51 @@ async function review({ root, settings = {}, allowDelete = false, remove = remov
     return { ...result, code: 'RETENTION_UPGRADE_ORDINALS_UNCONFIRMED' };
   }
 }
+
+// bef039a5：upgrade\ops 的历史操作目录只增不减，升级自拉顺手清。只删 history 类，三条都不命中才删：终态 at 最新的 OPS_KEEP_NEWEST 个
+// （升级代理自己 recent 的窗口，upgrader-main.mjs 的 slice(-10)）、current.json.opId 指向的、请求文件 mtime 在 24 小时内的（升级代理
+// 48/天限流用的同一个来源与时长）。at 或 mtime 读不出就保留。held/stuck/inFlight 整轮暂停，foreign/bad 本轮不删。
+// 先把目录整个改名移出 ops（同一个卷，原子），再删，读的一方不会看到删了一半的目录。删不动只返回 code，不抛。
+export const OPS_KEEP_NEWEST = 10;
+const OPS_WINDOW_MS = 24 * 3_600_000;
+export async function pruneUpgradeOps({ root, trash, remove = removeTree, clock = Date.now } = {}) {
+  const result = { keep: [], candidates: [], deleted: [], partial: null, code: null };
+  try {
+    const before = await boundary(root);
+    if (before?.busy) return { ...result, skipped: UPGRADE_IN_PROGRESS };
+    if (before?.skipped) return { ...result, skipped: before.skipped };
+    if (!before) return { ...result, code: BOUNDARY };
+    const history = (await readUpgradeOps(root)).filter(op => op.class === 'history');
+    const currentOp = (() => { try { return JSON.parse(before.current)?.opId; } catch { return null; } })();
+    const newest = new Set(history.filter(op => op.at !== null).sort((a, b) => b.at - a.at || a.opId.localeCompare(b.opId))
+      .slice(0, OPS_KEEP_NEWEST).map(op => op.opId));
+    const since = clock() - OPS_WINDOW_MS;
+    const kept = op => op.at === null || newest.has(op.opId) || op.opId === currentOp || op.createdMs === null || op.createdMs > since;
+    result.keep = history.filter(kept).map(op => op.opId).sort();
+    const candidates = history.filter(op => !kept(op)).sort((a, b) => a.at - b.at || a.opId.localeCompare(b.opId));
+    result.candidates = candidates.map(op => op.opId);
+    const ops = path.join(root, 'upgrade', 'ops');
+    for (const { opId } of candidates) {
+      const p = path.join(ops, opId), original = await fs.lstat(p), facts = await treeFacts(p);
+      const now = await boundary(root), again = await fs.lstat(p);
+      if (now?.busy) return { ...result, skipped: UPGRADE_IN_PROGRESS };
+      if (now?.skipped) return { ...result, skipped: now.skipped };
+      if (!now || now.current !== before.current || !await plain(p) || !facts.complete || facts.links
+        || original.ino !== again.ino || original.dev !== again.dev || original.mtimeMs !== again.mtimeMs)
+        return { ...result, code: 'RETENTION_UPGRADE_ORDINALS_CHANGED' };
+      const moved = path.join(trash, opId);
+      try {
+        await fs.mkdir(trash, { recursive: true });
+        await fs.rename(p, moved);
+        await remove(moved);
+      } catch {
+        return { ...result, partial: opId, code: 'RETENTION_UPGRADE_OPS_DELETE_UNCONFIRMED' };
+      }
+      result.deleted.push(opId);
+    }
+    return result;
+  } catch (e) {
+    if (e.code === 'ENOENT') return { ...result, code: BOUNDARY };
+    return { ...result, code: 'RETENTION_UPGRADE_OPS_UNCONFIRMED' };
+  }
+}
