@@ -30,7 +30,6 @@ import { readFleetFacts } from './fleet-facts.mjs';
 import { ReceiptChain } from './receipts.mjs';
 import { RetentionNotifier } from './retention-notify.mjs';
 import { ReinstallNotice } from './reinstall-notice.mjs';
-import { FleetLagNotifier, fleetLagReader, githubFleetChanges } from './fleet-lag-alert.mjs';
 import { pruneArchivedUpgradeOrdinals } from './upgrade-ordinal-retention.mjs';
 import { SETTINGS_FILE, readRetentionSettings } from './retention-settings.mjs';
 import { assertGhIsolation, assertNotElevated, sessionFacts, writeSessionFacts } from './companion-session.mjs';
@@ -391,16 +390,6 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
       check(await exists(path.join(dir, 'requests')) && await exists(path.join(dir, 'responses')), 'UPGRADE_MAILBOX_ABSENT');
       return UpgradeMailbox.open(dir, Date.now);
     } });
-  const fleetRunner = new Runner({ env: { ...process.env }, jobHost });
-  let fleetLag = null;
-  const openFleetLag = async () => {
-    try {
-      const fleetStore = await NotifiedStore.open(path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI', 'companion-fleet-lag.json'));
-      return new FleetLagNotifier({ clock: Date.now,
-        read: fleetLagReader({ root: values.root, readStatus: () => readStatus(values.root), observationStore: fleetStore,
-          github: githubFleetChanges({ ghExe: raw.ghExe, repo: raw.repo, run: (a, o) => fleetRunner.run(a, o) }) }) });
-    } catch { return null; } // Failure to initialize an advisory store never blocks the companion.
-  };
   // Node governance v1 used to colour the PR page; with the PR page gone (PR-A) the companion reads nothing of it.
   // The panel trigger (DESIGN §43, Decision 7eb98011): on unless companion.json says panelDispatch.enabled false; it dispatches only while
   // this node's status says ACTIVE, and the slimmed node is never ACTIVE, so it stays quiet.
@@ -421,7 +410,7 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
   const poolAlert = new PoolAlert({ config: poolConfig, a: companionArgv(cfg), run: (a, o) => poolRunner.run(a, o),
     dir: poolAlertDir(cfg.node.ownerProfileDirectory), clock: Date.now, uptimeMs: () => os.uptime() * 1000, node: cfg.node.nodeName });
   const reinstallNotice = new ReinstallNotice({ readStatus: () => readStatus(values.root) });
-  alertSources.push(() => poolAlert.active(), () => fleetLag?.active() ?? [], () => retentionNotifier.active(), () => reinstallNotice.active());
+  alertSources.push(() => poolAlert.active(), () => retentionNotifier.active(), () => reinstallNotice.active());
   keepalive(companionArgv(cfg).keepalive());
   // M5 (ADR 0022 §6 Q1, Q2): the WSL instance this session sees, for the Owner's read-only probe. In the background; never blocks.
   sessionFacts({ wsl: (...l) => [cfg.wslExe, '--distribution', cfg.distribution, '--user', 'root', '--exec', '/usr/bin/env', '-i', 'PATH=/usr/bin:/bin', 'LANG=C', 'LC_ALL=C', ...l],
@@ -464,7 +453,6 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
       // the service times out and classifies a request the companion did not answer; never retried here
       lane({ runner, work: () => companion.step() }),
       lane({ runner: upgradeRunner, work: async () => { const r = await upgradeLane.step(); await upgradeLane.selfcheckStep(); return r; }, everyMs: UPGRADE_LANE_EVERY_MS }),
-      lane({ runner: fleetRunner, work: async () => { fleetLag ??= await openFleetLag(); await fleetLag?.step(); }, everyMs: 60000 }),
       lane({ runner: selfPullRunner, work: selfPull, everyMs: 15_000 }),
       ...(panelDispatch ? [lane({ runner: panelRunner, work: () => panelDispatch.step(), everyMs: PANEL_DISPATCH_LANE_EVERY_MS })] : []),
       lane({ runner: poolRunner, work: () => poolAlert.step(), everyMs: POOL_ALERT_EVERY_MS }),

@@ -32,7 +32,7 @@ node rollout\precheck.mjs --root C:\ProgramData\CluedIndependentCI\resident --pa
 - 包里带的升级代理副本与已装的不同：`PRECHECK_REFUSED` / `UPGRADE_CHANNEL_CHANGE_NEEDS_REINSTALL`，与现装包逐文件比较，列出变化（`changedFrozenFiles`）。冻结的 Linux 升级工具、签名器和工具清单与现装包不同，或工具不是 version facts 里的 `upgradeToolSha256`，同样是通道变更。
 - 都相同：先逐文件核对副本，再用**本检出**的 `canonical.mjs` 算出副本清单的哈希，必须等于已装的；之后才从包里的副本（与节点上冻结的那份逐字节相同）import `readPackageOnce`、`buildPlan`，对节点现场跑一遍 ACCEPT。非提权读不到的槽列在 `unreadableSlots`，结论为 `PRECHECK_PASS_EXCEPT_UNREADABLE_SLOTS`。
 - `warnings`：进行中的 op、HALT、两侧不一致、Linux 有暂存代、本节点当班（要先移交）。这些会变，只提醒。
-- 本机预检核对 Windows 与 Linux 的安装身份。跨节点轮换由服务端依据封存记录、实时心跳及维护状态判定。本机缓存的 `train.nodes` 可供排障。
+- 本机预检核对 Windows 与 Linux 的安装身份。跨节点轮换由服务端依据封存记录、实时心跳及维护状态判定。
 - 构建汇总带出 `precheckWarnings` 和 `precheckAdvice`。
 
 ## 4. 滚动升级：`rollout.mjs`
