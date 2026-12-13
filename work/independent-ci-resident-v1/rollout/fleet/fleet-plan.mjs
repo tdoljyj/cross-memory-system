@@ -17,8 +17,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { acceptResourceOf, readAnswer, statusReader } from './accept-door.mjs';
 import { selectTree, tagOf } from './universal.mjs';
 import { compareVersion } from '../../src/selfcheck.mjs';
@@ -183,6 +182,6 @@ export async function main(argv, env = process.env, io = null) {
   return result;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+if (import.meta.main) {
   main(process.argv.slice(2)).catch(e => { process.stderr.write(`${e.code ?? 'ERROR'}: ${e.message}\n`); process.exitCode = 1; });
 }
