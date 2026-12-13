@@ -159,14 +159,14 @@ import { mkdtempSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { main } from '../fleet/fleet-plan.mjs';
+import { captureOutput } from '../../../../scripts/ci/test-output-capture.mjs';
 
 async function haltedRun(w, argv, env = {}) {
-  const out = [], write = process.stdout.write;
-  process.stdout.write = chunk => { out.push(String(chunk)); return true; };
-  try { await main(argv, { GITHUB_REPOSITORY: 'o/r', GH_TOKEN: 't', ...env }, w.io); } finally { process.stdout.write = write; }
-  assert.equal(out.length, 1);
-  assert.ok(out[0].endsWith('\n'));
-  return JSON.parse(out[0]);
+  // captureOutput 只吞字符串、放行 Buffer（测试运行器的汇报由此存活），并在 finally 恢复原函数。
+  const { text } = await captureOutput(() => main(argv, { GITHUB_REPOSITORY: 'o/r', GH_TOKEN: 't', ...env }, w.io));
+  assert.ok(text.endsWith('\n'));
+  assert.equal(text.split('\n').length, 2, '只输出一行 JSON');
+  return JSON.parse(text);
 }
 
 test('halted：同一个 key 有失败 job，输出 halted:true 并带 run_id', async () => {
