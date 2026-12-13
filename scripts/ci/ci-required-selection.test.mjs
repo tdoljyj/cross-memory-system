@@ -275,6 +275,13 @@ function slotFixture(t) {
   return start;
 }
 
+// Task db810e43: a suite's whole output goes to the log file the entry names ("local suite <id>: full log <path>"); the
+// terminal only gets the failing lines. A test that needs the suite's raw output reads the files the entry named.
+function suiteOutput(run) {
+  return [...run.output().matchAll(/^local suite .*: full log (.+)$/gm)]
+    .map((match) => readFileSync(match[1], 'utf8')).join('\n');
+}
+
 // The cases below moved back from the split test files (rework 09841669 point 2, 留债): they use slotFixture or the
 // wall-clock delay, so the clock guard must see them in this listed file.
 
@@ -305,7 +312,7 @@ test('定向跨套件：两跳、环和多条路径只执行每个入口一次�
   assert.deepEqual(readFileSync(marks, 'utf8').trim().split('\n'), ['cron', 'retrigger']);
   assert.match(run.output(), /cron-budget.*退出 0[\s\S]+retrigger-counter.*退出 1/);
   assert.match(run.output(), /fixtures\/root\.mjs -> fixtures\/second\.mjs -> scripts\/ci\/retrigger-counter\.test\.mjs/);
-  assert.match(run.output(), /SECOND_SUITE_FAILURE/);
+  assert.match(suiteOutput(run), /SECOND_SUITE_FAILURE/);
 });
 
 test('定向缺边：候选独有套件的 npm run 命令实际执行', { skip: process.platform !== 'win32' }, async (t) => {
@@ -322,14 +329,14 @@ test('定向缺边：候选独有套件的 npm run 命令实际执行', { skip: 
     fixtureWrite(root, 'fixtures/unknown.json', '{"updated":true}');
   } });
   assert.deepEqual(await run.done, [0, null], run.output());
-  assert.match(run.output(), /^CANDIDATE_NPM_EXECUTED$/m);
+  assert.match(suiteOutput(run), /^CANDIDATE_NPM_EXECUTED$/m);
 });
 
 test('run-files 9: the named test file decides the exit code in a real run', async (t) => {
   const start = slotFixture(t);
   const red = start('red', { mode: '--run-files', body: 'throw new Error("fails before the fix");\n' });
   assert.deepEqual(await red.done, [1, null]);
-  assert.match(red.output(), /scripts\/ci\/retrigger-counter\.test\.mjs/);
+  assert.match(suiteOutput(red), /scripts\/ci\/retrigger-counter\.test\.mjs/);
   assert.match(red.output(), /不是套件结论/);
   const green = start('green', { mode: '--run-files', body: 'process.exitCode = 0;\n' });
   assert.deepEqual(await green.done, [0, null]);
@@ -480,7 +487,7 @@ test('共享发布夹具改成进程内模式，只点发布分片也必须执�
       const expanded = name !== 'only-named';
       assert.deepEqual({ status, executions }, { status: code, executions: expanded ? ['acceptance', 'publish'] : ['publish'] }, run.output());
       assert.equal(run.output().includes(TARGET_PUBLISH_FIXTURE + ' -> ' + TARGET_ACCEPTANCE), expanded, run.output());
-      assert.match(run.output(), code ? /FLEET_ACCEPTANCE_DEADLINE/ : /定向结果/);
+      assert.match(code ? suiteOutput(run) : run.output(), code ? /FLEET_ACCEPTANCE_DEADLINE/ : /定向结果/);
       targetTiming(t, '#1363 ' + name, run);
     }
   });
@@ -765,7 +772,7 @@ test('L1: Unix local --run times out without starting its suite and returns a de
 test('a command that exits 75 is still a suite failure rather than a slot timeout', async (t) => {
   const run = slotFixture(t)('failed-command', { suite: 'pinned-registries' });
   assert.deepEqual(await run.done, [1, null]);
-  assert.match(run.output(), /exited 75/);
+  assert.match(suiteOutput(run), /exited 75/);
 });
 
 test('run-files 8: a targeted run takes a slot and queues behind two holders', async (t) => {
@@ -3037,7 +3044,7 @@ test('a local --run without a base commit runs its suite', async (t) => {
   const start = slotFixture(t);
   const run = start('local-no-base', { body: "console.log('ran without a base');\n", extraEnv: { CI_BASE_SHA: undefined } });
   assert.deepEqual(await run.done, [0, null], run.output());
-  assert.match(run.output(), /ran without a base/);
+  assert.match(suiteOutput(run), /ran without a base/);
 });
 
 // The release door flow test runs the release workflow's steps and the grant script against a database, so a change to
@@ -3806,7 +3813,7 @@ test('77e88395 run-files: a clean scan leaves the tests\' exit code; a red test 
     fixtureWrite(root, TARGET_RETRIGGER, `${clockUse('first')}${clockUse('second')}throw new Error('the named test fails');\n`);
   } });
   assert.deepEqual(await both.done, [1, null], both.output());
-  assert.match(both.output(), /the named test fails/);
+  assert.match(suiteOutput(both), /the named test fails/);
   assert.match(both.output(), /测试已红，跳过时钟扫描/);
   assert.doesNotMatch(both.output(), CLOCK_GREW, 'a red run is not scanned: the push check and the clued-cloud suite scan it');
 });

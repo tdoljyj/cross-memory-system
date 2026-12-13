@@ -5,6 +5,7 @@ import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, rea
 import { rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { QUEUE_REPORT_MS, YIELD_TIMEOUT_MS, describeCapacityGap, suiteCapacityGaps } from './local-suite-capacity.mjs';
@@ -34,20 +35,57 @@ export const LOCAL_INTERRUPTED_EXIT = 130;
 const PREEMPTED = Symbol('preempted');
 
 // The suite's whole output goes to one log file, named by the unique request (the directory is the one the entry's other logs
-// use: RUNNER_TEMP, else the temp directory). The terminal gets only the failing lines and the file's path.
+// use: RUNNER_TEMP, else the temp directory). The terminal gets only the failing lines and the file's path. In a CI job
+// (GITHUB_ACTIONS) the job's log IS the output: no file, the output is piped through as it was before.
 const FAILURE_LINE = /^\s*(?:not ok\b|✖|LOCAL_SUITE_|local suite guard:)/;
+// A line starting with `::` is an Actions annotation (the entry prints ::error/::notice/::group with it): even on the local
+// path, where only the failing lines are shown, it is passed through.
+const ACTION_LINE = /^\s*::/;
 function teeSuiteOutput(child, suite, requestPath, env) {
+  if (process.env.GITHUB_ACTIONS === 'true') {
+    child.stdout.pipe(process.stdout, { end: false });
+    child.stderr.pipe(process.stderr, { end: false });
+    return () => {};
+  }
   const file = path.join(env?.RUNNER_TEMP || os.tmpdir(), `${suite}-local-${path.basename(requestPath)}.log`);
-  const fd = openSync(file, 'a');
+  let fd;
+  try {
+    fd = openSync(file, 'a');
+  } catch {
+    // A log the disk will not open must not stand between the suite and its verdict: forward as before.
+    child.stdout.pipe(process.stdout, { end: false });
+    child.stderr.pipe(process.stderr, { end: false });
+    return () => {};
+  }
+  const decoder = new StringDecoder('utf8');
   let text = '';
+  let pending = '';
+  let writable = true;
+  let reported = false;
   const keep = (chunk) => {
-    writeSync(fd, chunk);
-    text += chunk.toString('utf8');
+    if (writable) {
+      try {
+        writeSync(fd, chunk);
+      } catch {
+        writable = false; // A failed write stops the file only; the output still goes on below.
+      }
+    }
+    const decoded = pending + decoder.write(chunk);
+    const lines = decoded.split('\n');
+    pending = lines.pop();
+    for (const line of lines) if (ACTION_LINE.test(line)) process.stdout.write(line + '\n');
+    text += decoded;
   };
   child.stdout.on('data', keep);
   child.stderr.on('data', keep);
+  // Idempotent: every path that ends the run calls it, so the fd is closed exactly once.
   return (code) => {
-    closeSync(fd);
+    if (reported) return;
+    reported = true;
+    const tail = pending + decoder.end();
+    if (ACTION_LINE.test(tail)) process.stdout.write(tail + '\n');
+    text += tail;
+    try { closeSync(fd); } catch { /* the fd is already gone */ }
     const failed = code !== 0 ? text.split(/\r?\n/).filter((line) => FAILURE_LINE.test(line)) : [];
     for (const line of failed) console.log(line);
     console.log(`local suite ${suite}: full log ${file}`);
@@ -201,30 +239,38 @@ async function runGuard(suite, { root, env, timeoutExit, work }, requestPath, ho
   });
   child.stdin.on('error', () => {}); // A guard that failed to start can close its pipe first.
   const report = teeSuiteOutput(child, suite, requestPath, env);
-  await once(child, 'spawn');
-  const exited = once(child, 'close');
-  for (;;) {
-    const ready = readdirSync(requestPath).some((name) => GROUP.test(name));
-    if (performance.now() >= deadline) {
-      child.kill('SIGKILL');
-      console.error(`LOCAL_SUITE_HOLD_TIMEOUT: ${suite} (PID ${process.pid}) held a slot before the process guard became ready`);
-      await exited;
-      return timeoutExit;
+  try {
+    await once(child, 'spawn');
+    const exited = once(child, 'close');
+    for (;;) {
+      const ready = readdirSync(requestPath).some((name) => GROUP.test(name));
+      if (performance.now() >= deadline) {
+        child.kill('SIGKILL');
+        console.error(`LOCAL_SUITE_HOLD_TIMEOUT: ${suite} (PID ${process.pid}) held a slot before the process guard became ready`);
+        const [code] = await exited;
+        report(code ?? 1);
+        return timeoutExit;
+      }
+      if (ready) break;
+      const exit = await Promise.race([exited, delay(50)]);
+      if (exit) {
+        report(exit[0] ?? 1);
+        throw new Error(`process guard for ${suite} exited (${exit[0] ?? exit[1]}) before it was ready`);
+      }
     }
-    if (ready) break;
-    const exit = await Promise.race([exited, delay(50)]);
-    if (exit) throw new Error(`process guard for ${suite} exited (${exit[0] ?? exit[1]}) before it was ready`);
+    // The guard publishes its lifetime witness before any test can start.
+    writeFileSync(path.join(requestPath, 'granted'), '');
+    child.stdin.write(Buffer.of(1));
+    const [code, signal] = await exited;
+    child.stdin.end();
+    report(code ?? 1);
+    if (!existsSync(path.join(requestPath, 'drained'))) {
+      throw new Error(`process guard for ${suite} exited (${code ?? signal}) without confirming its process tree stopped`);
+    }
+    return code ?? 1;
+  } finally {
+    report(1); // Idempotent: every early return and every throw closes the log fd.
   }
-  // The guard publishes its lifetime witness before any test can start.
-  writeFileSync(path.join(requestPath, 'granted'), '');
-  child.stdin.write(Buffer.of(1));
-  const [code, signal] = await exited;
-  child.stdin.end();
-  report(code ?? 1);
-  if (!existsSync(path.join(requestPath, 'drained'))) {
-    throw new Error(`process guard for ${suite} exited (${code ?? signal}) without confirming its process tree stopped`);
-  }
-  return code ?? 1;
 }
 
 async function runWindowsGuard(suite, { root, env, timeoutExit, work, beforeStart }, requestPath, recheck, signal, guardTimeoutMs,
@@ -296,10 +342,14 @@ async function runWindowsGuard(suite, { root, env, timeoutExit, work, beforeStar
     return signal.aborted ? LOCAL_INTERRUPTED_EXIT : code ?? 2;
   } finally {
     signal.removeEventListener('abort', cancel);
-    if (granted) child.stdin.end();
-    else if (!forced) {
-      if (signal.aborted) await terminateGuard();
-      else await finishGuard();
+    try {
+      if (granted) child.stdin.end();
+      else if (!forced) {
+        if (signal.aborted) await terminateGuard();
+        else await finishGuard();
+      }
+    } finally {
+      report(1); // Idempotent: interrupted, blocked, timed out and thrown paths all close the log fd.
     }
   }
 }

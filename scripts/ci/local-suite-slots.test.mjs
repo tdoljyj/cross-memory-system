@@ -285,3 +285,48 @@ test('L: a failing suite writes its full output to a log file; the terminal show
   assert.doesNotMatch(terminal, /NOISE-LINE-/);
   assert.doesNotMatch(terminal, /STDERR-NOISE/);
 });
+
+// Task db810e43 review 2: a log directory the disk will not open must not stand between the suite and its verdict: the open
+// fails, the output falls back to being piped to the terminal, and the verdict and the exit code are unchanged.
+test('M: a log directory that does not exist falls back to piping; the verdict and the exit code are unaffected', async (t) => {
+  const base = mkdtempSync(path.join(os.tmpdir(), 'clued-slots-nolog-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const queue = path.join(base, 'queue');
+  mkdirSync(queue);
+  const selector = path.join(base, 'fake-selector.mjs');
+  writeFileSync(selector, `export function executeSuite() {
+    console.log('PIPED-OUT');
+    console.log('not ok 1 - the one that failed');
+    return 1;
+  }\n`);
+  const capacity = { needsFor: () => ({ physical: 1, commit: 1, cpu: 1 }), usage: async () => new Map(),
+    sample: async () => ({ physical: 64 * GIB, commit: 64 * GIB, cpu: 8 }) };
+  // The fallback is the local path's business whatever the job kind says: force it even inside a CI job.
+  const actions = process.env.GITHUB_ACTIONS;
+  process.env.GITHUB_ACTIONS = '';
+  let terminal = '';
+  const { write: outWrite } = process.stdout;
+  const { write: errWrite } = process.stderr;
+  const capture = (chunk, ...rest) => {
+    terminal += String(chunk);
+    for (const arg of rest) if (typeof arg === 'function') arg();
+    return true;
+  };
+  let status;
+  process.stdout.write = capture;
+  process.stderr.write = capture;
+  try {
+    status = await slots.withLocalSuiteSlot('ci-suites', {
+      root: base, env: { ...process.env, RUNNER_TEMP: path.join(base, 'no-such-dir') }, timeoutExit: 124,
+      work: { selectorUrl: pathToFileURL(selector).href },
+    }, { directory: queue, capacity });
+  } finally {
+    process.stdout.write = outWrite;
+    process.stderr.write = errWrite;
+    if (actions === undefined) delete process.env.GITHUB_ACTIONS;
+    else process.env.GITHUB_ACTIONS = actions;
+  }
+  assert.equal(status, 1, 'the suite verdict survives a log directory that cannot be opened');
+  assert.match(terminal, /PIPED-OUT/, 'the output falls back to the terminal');
+  assert.match(terminal, /not ok 1 - the one that failed/);
+});
