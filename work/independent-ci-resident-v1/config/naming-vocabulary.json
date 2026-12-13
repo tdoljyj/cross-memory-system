@@ -84,6 +84,13 @@
       ],
       "where": "rollout/fleet/bootstrap.ps1",
       "meaning": "CI 连接记录里的 generation 键，值就是 bindingGeneration（连接凭据轮换号），与版本无关"
+    },
+    {
+      "tokens": [
+        "job_id,generation,holder_node_id"
+      ],
+      "where": "apps/clued-cloud/tests/fleet-evidence-window-db.test.mjs",
+      "meaning": "作业租约表 ci_job_leases_v1 的列名 generation（租约轮次，非空无默认值，插入必须点名），与版本无关"
     }
   ],
   "legacy": [
