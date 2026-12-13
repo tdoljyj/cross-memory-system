@@ -28,5 +28,5 @@
   { "file": "20261213200000_ci_node_alerts_reject_named_v1.sql",
     "reason": "坏告警逐条跳过、回执点名并落拒绝日志表，节点列表每节点带最近 10 条拒绝；只补 ci_node_heartbeat_v1、retention_rule_owner_node_alerts_v1、public.clued_ci_nodes_v1 的函数体，新建拒绝日志表与判定函数。ownerNodeAlerts 探针钉住的文本（v_alerts 声明、raise、insert 列清单）原样保留，探针文本不来自本文件，已登记条目不依赖它（锚点、对象）" },
   { "file": "20261213210000_fleet_delist_unused_put_back_v1.sql",
-    "reason": "摘牌后被拒无人推进的节点由服务端 tick 放回并告警；只补 fleet_maintenance_tick_v1 与 fleet_maintenance_request_v1 的函数体，新建 clued_private 私有函数 fleet_delist_put_back_v1，节点包不调用。探针文本不来自本文件，已登记条目不依赖它（锚点、对象）" }
+    "reason": "摘牌后被拒无人推进的节点由服务端 tick 放回并告警；只补 fleet_maintenance_tick_v1 与 fleet_maintenance_request_v1 的函数体，新建 clued_private 私有函数 fleet_delist_put_back_v1，节点端不调用。探针文本不来自本文件，已登记条目不依赖它（锚点、对象）" }
 ]
