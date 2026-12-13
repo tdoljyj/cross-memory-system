@@ -18,7 +18,7 @@ const cfg = validateCompanionConfig({ contract: COMPANION_CONFIG_CONTRACT, node:
   distribution: 'Ubuntu-24.04', bridgeManifestSha256: '9'.repeat(64), linuxTool: '/opt/clued-independent-ci/resident-v1/bin/clued-ci-resident-linux' });
 const TERMINAL = op => JSON.stringify({ contract: 'x', opId: op, seq: 900, step: 'terminal', kind: 'terminal', outcome: 'SUCCEEDED', code: null,
   upgradeOrdinal: 3, grantId: null, at: '2026-12-13T07:00:00.000Z' });
-const FAIL_FIELDS = { ok: false, code: 'X', tool: { exit: 1, status: null }, result: null };
+const FAIL_FIELDS = { ok: false, code: 'UPGRADE_TEST_REFUSED', tool: { exit: 1, status: null }, result: null };
 
 async function addOp(root, opId, { terminal = true, request = true, recover = false } = {}) {
   const dir = path.join(root, 'upgrade', 'ops', opId);

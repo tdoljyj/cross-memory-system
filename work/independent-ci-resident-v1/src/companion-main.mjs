@@ -385,7 +385,7 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
     } });
   // The upgrade mailbox lane (DESIGN §34): upgrade\mailbox\ is opened once it exists (an install before the channel has none; the
   // lane then tries again each pass and the companion runs as before). The companion never creates it.
-  const upgradeLane = new UpgradeLane({ cfg, run: (a, o) => upgradeRunner.run(a, o), clock: Date.now,
+  const upgradeLane = new UpgradeLane({ cfg, root: values.root, run: (a, o) => upgradeRunner.run(a, o), clock: Date.now,
     openMailbox: async () => {
       const dir = path.join(values.root, 'upgrade', 'mailbox');
       check(await exists(path.join(dir, 'requests')) && await exists(path.join(dir, 'responses')), 'UPGRADE_MAILBOX_ABSENT');
@@ -414,7 +414,7 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
   // PLAN-839cd26a: held/stuck upgrade operations (a rollback failure the log still carries, a recovered-without-terminal or
   // request-less operation) ride the heartbeat under their own name; the archive review pauses on them instead of naming the archive.
   const upgradeOpsNotice = new UpgradeOpsNotice({ root: values.root, clock: Date.now });
-  alertSources.push(() => poolAlert.active(), () => retentionNotifier.active(), () => upgradeOpsNotice.active(), () => reinstallNotice.active());
+  alertSources.push(() => poolAlert.active(), () => retentionNotifier.active(), () => upgradeOpsNotice.active(), () => upgradeLane.retentionAlerts(), () => reinstallNotice.active());
   keepalive(companionArgv(cfg).keepalive());
   // M5 (ADR 0022 §6 Q1, Q2): the WSL instance this session sees, for the Owner's read-only probe. In the background; never blocks.
   sessionFacts({ wsl: (...l) => [cfg.wslExe, '--distribution', cfg.distribution, '--user', 'root', '--exec', '/usr/bin/env', '-i', 'PATH=/usr/bin:/bin', 'LANG=C', 'LC_ALL=C', ...l],
