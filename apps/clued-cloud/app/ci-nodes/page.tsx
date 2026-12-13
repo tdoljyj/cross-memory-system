@@ -13,7 +13,8 @@ type NodeAction = "approve" | "drain" | "retire" | "revoke";
 type Node = { node_id: string; name: string; state: string; version: number; binding_id: string; binding_generation?: number;
   profile_sha256: string; identity_fingerprint: string; encryption_fingerprint: string;
   qualification_status: string; publisher_approved: boolean; scan_signing_approved: boolean; connection_expires_at: string | null;
-  eligible_until?: string | null; hardening_observed?: boolean; preference?: string; profile?: Json };
+  eligible_until?: string | null; hardening_observed?: boolean; preference?: string; profile?: Json;
+  recent_alert_rejects?: { at?: string; index?: number; kind?: string; key?: string; reason?: string }[] };
 type Pool = Json & { version: number; mode: "prepared" | "active"; status: "UNCONFIGURED" | "CONFIGURED_PREPARED" | "ACTIVE"; limits: Json | null };
 type NodeList = { version: number; sha256: string | null };
 type PhaseMove = { target_phase: number; attestations: string[]; unmet: string[] };
@@ -549,6 +550,10 @@ export default function CiNodesPage() {
                 <dt>扫描签名登记</dt><dd>{node.scan_signing_approved ? "已批准登记" : "未批准"}</dd>
                 <dt>领作业偏好</dt><dd>{PREFERENCES[node.preference ?? "primary"] ?? PREFERENCES.primary}</dd>
                 <dt>可用时段</dt><dd>{availabilityText(node.profile)}</dd></dl>
+              {Array.isArray(node.recent_alert_rejects) && node.recent_alert_rejects.length > 0 &&
+                <section aria-label="告警被拒"><h4>告警被拒 · 最近 {node.recent_alert_rejects.length} 条</h4>
+                  <ul>{node.recent_alert_rejects.map((reject, index) =>
+                    <li key={index}>{str(reject.reason)}{reject.kind ? " · " + str(reject.kind) : ""}{reject.key ? " · " + str(reject.key) : ""} · {localTime(str(reject.at))}</li>)}</ul></section>}
               <div className="owner-actions">
                 {node.state === "pending" && <button type="button" disabled={blocked} onClick={() => void prepareNode(node, "approve")}>批准登记</button>}
                 {node.state === "active" && <button type="button" disabled={blocked} onClick={() => void prepareNode(node, "drain")}>开始排空</button>}

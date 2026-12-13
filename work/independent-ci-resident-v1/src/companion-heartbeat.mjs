@@ -228,7 +228,15 @@ export function parseHeartbeatReply(v) {
       to: UUID.test(h.to_binding_id ?? '') ? h.to_binding_id.toLowerCase() : null, at, trigger: typeof h.trigger === 'string' && h.trigger.length <= 64 ? h.trigger : null,
       createdAt: isoOf(h.created_at) }));
   }
-  return { ok: true, receivedAt: isoOf(v.received_at), tokenRefused: false, notRegistered: false, serverNotReady: false, connectionOnly: false, autoHandovers: Object.freeze(autoHandovers), watchdogTickAt, watchdogStale,
+  // 任务 c15fd2d4：服务端跳过单条坏 alert 时在回执里点名（alerts_rejected [{index,kind,key,reason}]）。容错：缺省、不是数组、
+  // 条目不合形状都只让这一部分为空，拍照样算 ok；旧服务端没有这个键，隔离回退照旧（recordReply 的 SERVER_REJECTED 一支）。
+  const alertsRejected = [];
+  for (const r of Array.isArray(v.alerts_rejected) ? v.alerts_rejected.slice(0, 50) : []) {
+    if (!plain(r) || !Number.isSafeInteger(r.index)) continue;
+    alertsRejected.push(Object.freeze({ index: r.index, kind: typeof r.kind === 'string' ? r.kind : null,
+      key: typeof r.key === 'string' ? r.key : null, reason: typeof r.reason === 'string' ? r.reason : null }));
+  }
+  return { ok: true, receivedAt: isoOf(v.received_at), tokenRefused: false, notRegistered: false, serverNotReady: false, connectionOnly: false, autoHandovers: Object.freeze(autoHandovers), alertsRejected: Object.freeze(alertsRejected), watchdogTickAt, watchdogStale,
     nodeBindingId: UUID.test(v.node_binding_id ?? '') ? v.node_binding_id.toLowerCase() : null, viaLink: typeof v.via_link === 'boolean' ? v.via_link : null };
 }
 
@@ -570,6 +578,8 @@ export class CompanionHeartbeat {
       return { sent: false, payload, failures: this.failures, ...(alertsRefused ? { alertsRefused } : {}) };
     }
     this.failures = 0; this.failingSince = null; this.lastFingerprint = fingerprint(payload);
+    // 任务 c15fd2d4：服务端点名了被跳过的 alerts（拍本身 ok、不计 failures）：哪条为何记进 diagnostics，随 recordDiagnostics 落盘可见。
+    if (r.alertsRejected?.length) this.updateDiagnostics({ lastAlertRejections: { at: iso(now), items: r.alertsRejected } });
     // Informational (node_binding_id, via_link): which node's CI connection the server recorded the beat on, and whether it came
     // through the linked heartbeat connection. Never required; an answer without them leaves them null.
     this.nodeBindingId = r.nodeBindingId ?? null; this.viaLink = r.viaLink ?? null;
