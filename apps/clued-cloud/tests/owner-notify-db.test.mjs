@@ -690,7 +690,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       const RULE = 'retention_rule_owner_node_alerts_v1';
       const windowHours = await value(admin, "select (clued_private.ci_failover_rules_v1()->>'source_window_hours')::int v");
       const STALE = { kind: 'retention', key: 'retention:archive:stale', text: '归档检查失败', at: '2026-12-08T00:00:00.000Z' };
-      const ONGOING = { kind: 'fleet-lag', key: 'fleet-lag:pkg-1', text: '出包超 12 小时没装齐', at: '2026-12-08T00:00:00.000Z' };
+      const ONGOING = { kind: 'retention', key: 'retention:pkg-1', text: '出包超 12 小时没装齐', at: '2026-12-08T00:00:00.000Z' };
       const FRESH = { kind: 'retention', key: 'retention:archive:fresh', text: '归档检查失败', at: '2026-12-10T02:00:00.000Z' };
       // 一行按 (kind, key) 认：前面用例里同一个 key 有两个 kind。
       const tag = (a) => `${a.kind} ${a.key}`;
@@ -780,7 +780,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       await beatOk({ alerts: [REMIND] });
       assert.deepEqual(await dueAlerts(), [], '再推之后：又要满一个窗口');
       // 从没送到过、建于窗口外、节点还在报的，也按“已满一个窗口”推。
-      const NEVER = { kind: 'fleet-lag', key: 'fleet-lag:pkg-never', text: '出包超 12 小时没装齐', at: '2026-12-09T00:00:00.000Z' };
+      const NEVER = { kind: 'retention', key: 'retention:pkg-never', text: '出包超 12 小时没装齐', at: '2026-12-09T00:00:00.000Z' };
       await beatOk({ alerts: [NEVER] });
       const neverId = (await dueAlerts())[0].request_id;
       await admin.query(`update clued_private.owner_node_alerts_v1 set created_at=clock_timestamp()-$2::interval where id=$1`,
@@ -920,6 +920,144 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
         assert.equal(await value(admin, "select has_function_privilege($1,'clued_private.owner_node_alert_wake_v1()','EXECUTE') v",
           [role]), false, `${role} owner_node_alert_wake_v1`);
       }
+    });
+
+    // 22：新版本超 12 小时没装齐，由云端按自己的节点表判（任务 01c42b11；设计 D:/w/tmp/PLAN-01c42b11-fleet-lag-alert-source-20261213.md
+    // 方案甲）。节点侧的 fleet-lag 读的 train.nodes 已无人写，旧包节点仍会把它当误报上报：云端在推送时滤掉，心跳照收。
+    // 在册节点持有的包不是最新封存包、且那一包封存已满 12 小时，就写一行 kind='fleet-behind'（key=目标版本:节点号）；
+    // 这一拍仍落后才推；节点装上新包就不再推。
+    await t.test('22. 落后的节点：封存满 12 小时才推一条（带目标版本）；装上新包不再推；节点报的 fleet-lag 永不推', async () => {
+      const OLD = 'g20261212000000';
+      const NEW = 'g20261213000000';
+      const sources = { old: sha('fleet-behind source old'), new: sha('fleet-behind source new') };
+      const tokenA = hash();
+      const nodeA = await (async () => {
+        const project = uuid();
+        await admin.query('begin');
+        await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key,project_schema_version,project_recognized_v2)
+          values($1,$2,'Owner notify node A','owner notify node a',$3,2,true)`, [project, owner, `project:${project}`]);
+        await admin.query(`insert into clued_private.project_lifecycle_v2_dispositions(project_id,user_id,disposition,disposition_reason,
+          recognition_confidence,recognition_source,basis,disposition_hash)
+          values($1,$2,'recognized_project','Synthetic database fixture',1,'v2_explicit_create','{}',$3)`, [project, owner, sha('project a')]);
+        await admin.query('commit');
+        const binding = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+          values($1,'synthetic','owner notify node a',$2,array['context:read'],array['*']) returning id`, [owner, tokenA])).rows[0].id;
+        const jwk = () => crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ format: 'jwk' });
+        return (await admin.query(`insert into clued_private.ci_nodes_v1
+          (user_id,project_id,binding_id,name,profile,profile_sha256,identity_public_jwk,encryption_public_jwk,
+            identity_fingerprint,encryption_fingerprint,registration_digest,idempotency_key)
+          values($1,$2,$3,'已装最新包的节点','{}'::jsonb,$4,$5,$6,$7,$8,$9,$10) returning node_id`,
+        [owner, project, binding, sha('profile a'), jwk(), jwk(), sha('identity a'), sha('encryption a'), sha('registration a'), uuid()])).rows[0].node_id;
+      })();
+      const beatA = async (extra = {}) => {
+        const result = await value(anon, 'select public.clued_work_verify_v1($1,$2) v', [tokenA,
+          { scope: 'global', action: 'ci_node_heartbeat', state: 'NORMAL', mode: 'ACTIVE', service_running: true,
+            snapshot_age_seconds: 5, ...extra }]);
+        assert.equal(result.status, 'ok', JSON.stringify(result));
+      };
+      // 两台节点都先有心跳行；封存之后心跳不带 Source 会清掉已报的 Source，所以每次心跳后都重新写一次持有的包。
+      await beatOk();
+      await beatA();
+      // 接受与封存各有自己的门和测试，这里只要结果行：外键指向的批准与回执不造，写入时关掉外键触发器。
+      const grants = { old: uuid(), new: uuid() };
+      await admin.query('set session_replication_role=replica');
+      try {
+        for (const [which, version] of [['old', OLD], ['new', NEW]]) {
+          await admin.query(`insert into clued_private.owner_grants_v1(id,user_id,grantee_binding_id,action,resources,expires_at,
+              auto_approve_id,receipt_id,granted_session_id)
+            values($1,$2,$3,'fixture.seal',array['fixture'],clock_timestamp()+interval '1 day',$4,$5,'fixture')`,
+          [grants[which], owner, oldRelease, uuid(), uuid()]);
+          await admin.query(`insert into clued_private.fleet_accepted_v1(user_id,repository,version,archive_sha256,request_sha256,grant_id,
+              receipt_id,binding_id,accepted_at,sealed_at,acceptance_sha256,source_sha256,source_commit)
+            values($1,$2,$3,$4,$5,$6,$7,$8,clock_timestamp(),clock_timestamp()-interval '30 hours',$9,$10,$11)`,
+          [owner, REPO, version, sha(`archive ${version}`), sha(`request ${version}`), grants[which], uuid(), oldRelease,
+            sha(`acceptance ${version}`), sources[which], sha(`commit ${version}`).slice(0, 40)]);
+        }
+      } finally { await admin.query('set session_replication_role=origin'); }
+      const hold = (node, which) => admin.query('update clued_private.ci_node_liveness_v1 set reported_source_sha256=$2 where node_id=$1',
+        [node, sources[which]]);
+      const sealedAgo = (interval) => admin.query('update clued_private.fleet_accepted_v1 set sealed_at=clock_timestamp()-$2::interval where grant_id=$1',
+        [grants.new, interval]);
+      await hold(nodeId, 'old');
+      await hold(nodeA, 'new');
+      assert.equal(await value(admin, `select clued_private.fleet_node_package_v1($1,$2)->>'grantId' v`, [owner, nodeId]), grants.old);
+      assert.equal(await value(admin, `select clued_private.fleet_node_package_v1($1,$2)->>'grantId' v`, [owner, nodeA]), grants.new);
+      // 托管执行者在节点表占一行（active）但不装包、不上报封存 Source：登记在 ci_train_executor_v1，永远不算落后。
+      const executorNode = await (async () => {
+        const project = uuid();
+        await admin.query('begin');
+        await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key,project_schema_version,project_recognized_v2)
+          values($1,$2,'Owner notify hosted executor','owner notify hosted executor',$3,2,true)`, [project, owner, `project:${project}`]);
+        await admin.query(`insert into clued_private.project_lifecycle_v2_dispositions(project_id,user_id,disposition,disposition_reason,
+          recognition_confidence,recognition_source,basis,disposition_hash)
+          values($1,$2,'recognized_project','Synthetic database fixture',1,'v2_explicit_create','{}',$3)`, [project, owner, sha('project executor')]);
+        await admin.query('commit');
+        const binding = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+          values($1,'synthetic','hosted train executor',$2,array['context:read'],array['*']) returning id`, [owner, hash()])).rows[0].id;
+        const jwk = () => crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ format: 'jwk' });
+        const node = (await admin.query(`insert into clued_private.ci_nodes_v1
+          (user_id,project_id,binding_id,name,profile,profile_sha256,identity_public_jwk,encryption_public_jwk,
+            identity_fingerprint,encryption_fingerprint,state,registration_digest,idempotency_key)
+          values($1,$2,$3,'托管执行者','{}'::jsonb,$4,$5,$6,$7,$8,'active',$9,$10) returning node_id`,
+        [owner, project, binding, sha('profile executor'), jwk(), jwk(), sha('identity executor'), sha('encryption executor'),
+          sha('registration executor'), uuid()])).rows[0].node_id;
+        await admin.query('insert into clued_private.ci_train_executor_v1(user_id,project_id,node_id) values($1,$2,$3)', [owner, project, node]);
+        return node;
+      })();
+      assert.equal(await value(admin, `select clued_private.fleet_node_package_v1($1,$2)->>'grantId' v`, [owner, executorNode]), null,
+        '执行者不持有任何包');
+      const executorRows = () => value(admin, `select count(*)::int v from clued_private.owner_node_alerts_v1 where node_id=$1`, [executorNode]);
+
+      // 封存才 11 小时：不推。
+      await sealedAgo('11 hours');
+      assert.deepEqual(await dueAlerts(), [], '封存未满 12 小时');
+      assert.equal(await value(admin, `select count(*)::int v from clued_private.owner_node_alerts_v1 where kind='fleet-behind'`), 0);
+      // 封存已满 12 小时零 1 分钟：只有停在旧包的那台，恰一条，正文带目标版本。
+      await sealedAgo('12 hours 1 minute');
+      const alerts = await dueAlerts();
+      assert.equal(alerts.length, 1, JSON.stringify(alerts));
+      assert.equal(await executorRows(), 0, '托管执行者不写 fleet-behind 行');
+      const behindId = alerts[0].request_id;
+      assert.deepEqual(alerts[0].devices, [pushed(laptop)]);
+      assert.equal(alerts[0].notice.kind, 'fleet-behind');
+      assert.equal(alerts[0].notice.node, NODE_NAME);
+      assert.equal(alerts[0].notice.what, `节点 ${NODE_NAME}：新版本超 12 小时未装上 ${versionLabelOf(NEW)}（北京时间）`);
+      assert.deepEqual((await dueAlerts()).map((a) => a.request_id), [behindId], '每一拍算一次：还是那一行');
+      // 没送达就换到新包：不再推（这一拍已不落后）；换回旧包又推，还是同一行。
+      await hold(nodeId, 'new');
+      assert.deepEqual(await dueAlerts(), [], '节点换到新包：不再推');
+      await hold(nodeId, 'old');
+      assert.deepEqual((await dueAlerts()).map((a) => a.request_id), [behindId]);
+      await report([{ request_id: behindId, ok: [LAPTOP], gone: [], error: null }]);
+      assert.deepEqual(await dueAlerts(), [], '送达一次：不再推');
+      assert.equal(await value(admin, `select count(*)::int v from clued_private.owner_node_alerts_v1 where kind='fleet-behind'`), 1);
+      // 仍落后、上次推送已满一个窗口：再推一次（同一行）。
+      await sentAgo(behindId, `${windowHours + 1} hours`);
+      assert.deepEqual((await dueAlerts()).map((a) => a.request_id), [behindId], '仍落后：每个窗口再推一次');
+      await report([{ request_id: behindId, ok: [LAPTOP], gone: [], error: null }]);
+      // 节点换到新包后，再满一个窗口也不再推。
+      await sentAgo(behindId, `${windowHours + 1} hours`);
+      await hold(nodeId, 'new');
+      assert.deepEqual(await dueAlerts(), [], '节点已在新包：不再推');
+
+      // 旧包节点升级前上报的 fleet-lag：心跳照收，行照写，但推送永不带它（首推、再推都不推）。
+      const LAG = { kind: 'fleet-lag', key: 'fleet-lag:unreadable:' + 'a'.repeat(40), text: '新版本超 12 小时没装齐：核验不可用',
+        at: '2026-12-13T02:00:00.000Z' };
+      await beatOk({ alerts: [LAG] });
+      await hold(nodeId, 'new');
+      await hold(nodeA, 'new');
+      assert.equal(await value(admin, `select count(*)::int v from clued_private.owner_node_alerts_v1 where kind='fleet-lag'`), 1,
+        '心跳入口不拒：这一拍照收');
+      assert.deepEqual(await dueAlerts(), [], 'fleet-lag 首推：不推');
+      await admin.query(`update clued_private.owner_node_alerts_v1 set created_at=clock_timestamp()-$1::interval where kind='fleet-lag'`,
+        [`${windowHours + 1} hours`]);
+      await beatOk({ alerts: [LAG] });
+      await hold(nodeId, 'new');
+      await hold(nodeA, 'new');
+      assert.deepEqual(await dueAlerts(), [], 'fleet-lag 再推：不推');
+      await beatA({ alerts: [{ ...LAG, key: LAG.key + ':a' }] });
+      await hold(nodeA, 'new');
+      assert.deepEqual(await dueAlerts(), [], '另一台节点报的 fleet-lag 一样不推');
     });
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});

@@ -1,6 +1,6 @@
 // 节点告警随心跳上云（任务 d324c74e；框架修订 27；D:/w/tmp/PLAN-notify-delivery-20261210.md 第二节测试 1；
 // D:/w/tmp/PLAN-d324c74e-alerts-remind-20261210.md 方案丙）。companion 不再写 ownerProfileDirectory 下的通知队列：心跳每拍向各告警源
-// （pool-alert、fleet-lag、retention 的 active()）现取当前成立的告警，放进载荷可选的 alerts [{ kind, key, text, at }]；还成立就每拍都带，
+// （pool-alert、retention、fleet-reinstall 的 active()）现取当前成立的告警，放进载荷可选的 alerts [{ kind, key, text, at }]；还成立就每拍都带，
 // 云端按 (node, kind, key) 首推、每天提醒一次，所以节点不记“已通知”，重启后照样报。这里对着一台假的心跳服务器跑真实的
 // pool 通道（PoolAlert）和真实的生产心跳（companionHeartbeat + startCloudHeartbeat），时钟和定时器都由测试推进。
 import test from 'node:test';
@@ -10,10 +10,9 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as companionMain from '../src/companion-main.mjs';
-import { NOTIFY_KEY_MAX, NOTIFY_TEXT_MAX, SUSPICIOUS_TITLE, heartbeatPayload, notifyText } from '../src/companion-heartbeat.mjs';
+import { HEARTBEAT_ALERT_KINDS, NOTIFY_KEY_MAX, NOTIFY_TEXT_MAX, SUSPICIOUS_TITLE, heartbeatPayload, notifyText } from '../src/companion-heartbeat.mjs';
 import { GIB, POOL_ALERT_DEFAULTS, POOL_ALERT_EVERY_MS, PoolAlert, poolAlertDir } from '../src/pool-alert.mjs';
 import { POOL_TAGS_TOOL, argv } from '../src/companion.mjs';
-import { FleetLagNotifier } from '../src/fleet-lag-alert.mjs';
 import { RetentionNotifier } from '../src/retention-notify.mjs';
 import { ALERT_RECEIPT, REMINDER_RECEIPT } from '../src/retention.mjs';
 import { NOTICE_KINDS, readVersionState } from '../src/status.mjs';
@@ -99,7 +98,7 @@ test('pool 越硬线：告警随下一拍心跳上云，越线期间每拍都带
   await n.time.advance(MIN / 2);
   const withAlert = n.requests.find(p => Array.isArray(p.alerts) && p.alerts.length);
   assert.ok(withAlert, `心跳请求体应带 alerts：${JSON.stringify(n.requests)}`);
-  // kind 取 key 的前缀（pool-alert / fleet-lag / retention），与云侧用例一致；硬线看 key。
+  // kind 取 key 的前缀（pool-alert / retention / fleet-reinstall），与云侧用例一致；硬线看 key。
   const alert = withAlert.alerts.find(a => a.kind === 'pool-alert' && a.key.startsWith('pool-alert:hard:'));
   assert.ok(alert, JSON.stringify(withAlert.alerts));
   assert.deepEqual(Object.keys(alert).sort(), ['at', 'key', 'kind', 'text']);
@@ -199,14 +198,18 @@ test('notifier-main.mjs 是立即以 0 退出的空壳（冻结通道仍注册�
   assert.deepEqual(await fs.readdir(root), []);
 });
 
-// Owner 12-10（PLAN 末尾“Owner 决定”）：出包超 12 小时没装齐（fleet-lag）和三类归档检查（retention-notify）保留，随心跳上云。
-// 这里跑真实的两个写者，按 companion-main.mjs 的同一接线把它们的 active() 交给心跳。
-test('fleet-lag 与三类归档检查随心跳上云，不写队列', async t => {
+// 任务 01c42b11：新版本超 12 小时没装齐改由云端按自己的节点表判（kind='fleet-behind' 由云端写），节点不再有 fleet-lag 写者
+// （它读的 train.nodes 自 PR-A 起无人写，装了含 PR-A 的包的节点都在误报“核验不可用”）。三类归档检查（retention-notify）仍随心跳上云。
+// 这里跑真实的 retention 写者，按 companion-main.mjs 的同一接线交给心跳；再给一个会出旧误报的告警源（key 是 fleet-lag:unreadable:<sha>，
+// 与旧写者在 status 没有 train.nodes、main 上节点路径有超过 12 小时的改动时给出的一模一样）：心跳的 alerts 只能在三个 kind 之内。
+test('心跳 alerts 的 kind 只在 pool-alert、retention、fleet-reinstall 之内：fleet-lag 误报不再上云；三类归档检查照常随心跳上云，不写队列', async t => {
+  const ALLOWED = ['pool-alert', 'retention', 'fleet-reinstall'];
+  assert.deepEqual([...HEARTBEAT_ALERT_KINDS].sort(), [...ALLOWED].sort());
+  const main = await fs.readFile(path.join(SRC, 'companion-main.mjs'), 'utf8');
+  assert.doesNotMatch(main, /fleet-lag|FleetLag|fleetLag/, 'companion-main 不再接 fleet-lag 写者');
+  await assert.rejects(fs.access(path.join(SRC, 'fleet-lag-alert.mjs')), { code: 'ENOENT' });
   const n = await node(t);
   const sha = 'a'.repeat(40);
-  const fleet = new FleetLagNotifier({ clock: n.time.clock,
-    read: async () => ({ changes: [{ sha, at: NOW - 13 * 60 * MIN, paths: ['work/independent-ci-resident-v1/src/x.mjs'] }], fleet: null }) });
-  await fleet.step();
   const at = new Date(NOW).toISOString();
   const retention = new RetentionNotifier({ clock: n.time.clock,
     receipts: { latest: async () => [
@@ -214,14 +217,16 @@ test('fleet-lag 与三类归档检查随心跳上云，不写队列', async t =>
       { value: { type: REMINDER_RECEIPT, at, body: { totalBytes: 7 * GIB } } }] },
     reviewUpgradeOrdinals: async () => ({ code: 'UPGRADE_ORDINALS_FIXTURE' }) });
   await retention.step();
-  n.sources.push(() => fleet.active(), () => retention.active());
+  n.sources.push(() => [{ key: `fleet-lag:unreadable:${sha}`, title: '节点更新核验不可用', body: '新版本超 12 小时没装齐', at: NOW }],
+    () => retention.active());
   n.start();
   await n.time.advance(MIN / 2);
   const alerts = n.requests[0]?.alerts ?? [];
-  assert.deepEqual(alerts.map(a => [a.kind, a.key]), [['fleet-lag', `fleet-lag:unreadable:${sha}`],
+  assert.ok(alerts.length > 0, JSON.stringify(n.requests));
+  assert.deepEqual([...new Set(alerts.map(a => a.kind))].filter(kind => !ALLOWED.includes(kind)), [], JSON.stringify(alerts));
+  assert.deepEqual(alerts.map(a => [a.kind, a.key]), [
     ['retention', 'retention:size'], ['retention', 'retention:windows:RETENTION_FIXTURE'], ['retention', 'retention:upgrade-ordinals:UPGRADE_ORDINALS_FIXTURE']]);
-  assert.ok(alerts[0].text.startsWith('节点更新核验不可用\n'), alerts[0].text);
-  assert.ok(alerts[1].text.startsWith('Clued：归档空间需要检查\n') && alerts[3].text.startsWith('Clued：旧升级归档需要检查\n'), JSON.stringify(alerts));
+  assert.ok(alerts[0].text.startsWith('Clued：归档空间需要检查\n') && alerts[2].text.startsWith('Clued：旧升级归档需要检查\n'), JSON.stringify(alerts));
   assert.ok(alerts.every(a => a.at === at), JSON.stringify(alerts));
   assert.deepEqual(await queueFiles(n.profile), []);
 });
