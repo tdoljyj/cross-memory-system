@@ -256,7 +256,7 @@ test('only a change to a release input is something to release', () => {
     'apps/clued-cloud/worker/generated/components.ts', 'config/clued-components.json', 'apps/clued-cloud/scripts/production-release-gate.mjs',
     'apps/clued-cloud/scripts/release-plan.mjs', 'apps/clued-cloud/supabase/ledger/production-history.json', MIGRATION_FILE,
     'apps/kooyumi-connect/tests/worker.test.mjs', 'apps/kooyumi-connect/README.md', '.github/workflows/clued-cloud-production-release.yml',
-    '.github/workflows/clued-migrate-on-main.yml', 'scripts/ci/clued-release-grant.mjs', 'development/contracts/storage/StorageNormalUse.v0.1.md']) {
+    '.github/workflows/clued-migrate-on-main.yml', 'scripts/ci/affected-plan.mjs', 'development/contracts/storage/StorageNormalUse.v0.1.md']) {
     assert.equal(isReleaseInput(file), false, file);
   }
   assert.ok(RELEASE_INPUTS.length > 0 && Object.isFrozen(RELEASE_INPUTS));
