@@ -21,6 +21,8 @@
     "reason": "出包接受与节点换新连接并入 Owner 自动审批；只补 fleet_accept_door_v1 函数体。探针文本不来自本文件，已登记条目不依赖它（锚点、对象）" },
   { "file": "20261210140000_owner_node_alerts_remind_v1.sql",
     "reason": "节点告警问题还在就每天再推一次；只补 ci_node_heartbeat_v1 函数体。探针文本不来自本文件，已登记条目不依赖它（锚点、对象）" },
+  { "file": "20261212040000_pr_c_queue_view_off_v1.sql",
+    "reason": "删节点常驻队列视图；改写 fleet_selfcheck_v1 与 fleet_idle_v1 的函数体并重建 inline 副本。已登记的 20261213150000 之后整体重定义 fleet_selfcheck_v1 并重建 inline 版，探针只认后者的文本（窗口函数调用），不读本文件的文本；其余函数不在探针里（锚点、对象）" },
   { "file": "20261213140000_fleet_behind_owner_notify_v1.sql",
     "reason": "新版本超 12 小时没装齐改由云端按节点表判并写告警，推送时滤掉节点上报的 fleet-lag；只补 Owner 通知到期判定的函数体。探针文本不来自本文件，已登记条目不依赖它（锚点、对象）" }
 ]
