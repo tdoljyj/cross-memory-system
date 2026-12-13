@@ -206,6 +206,134 @@ Case 'progress:formal lifecycle writes every step and both server gates' {
     Remove-Item -LiteralPath $directory -Recurse -Force -ErrorAction SilentlyContinue
   }
 }
+# Task 0756e88d test 5, the bootstrap's side: the run that waited the whole pass limit at the return gate (no server terminal yet) ends
+# as pending, not failed, and says so on the screen; a real failure stays failed; the same command again resumes at the return
+# gate without installing again.
+Case 'progress:return-wait with no server terminal ends the run as pending, a rerun resumes at return' {
+  . (Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1')
+  foreach ($name in @('ConvertTo-PlainData', 'ConvertTo-JsonLine', 'Get-InstallProgressCode', 'Read-InstallProgressJson', 'Add-InstallProgressLine', 'Open-InstallProgress',
+      'Write-InstallProgress', 'Read-InstallProgressLines', 'Get-InstallProgressState', 'Get-LauncherVerdict',
+      'Get-InstallStageVerdict', 'Get-InstallOutcome', 'Close-InstallProgress', 'Show-InstallProgress', 'Sha256File')) {
+    if (-not $functions.ContainsKey($name)) { throw ('missing ' + $name) }
+    . ([scriptblock]::Create($functions[$name]))
+  }
+  $directory = Join-Path $env:TEMP ('clued-pending-test-' + [Guid]::NewGuid().ToString('N'))
+  [void][IO.Directory]::CreateDirectory($directory)
+  $InstallProgressRoot = $directory
+  $file = Join-Path $directory 'operation.json'
+  $context = @{ machine = 'FIXTURE'; operatorSid = 'S-1-5-21-1-2-3-1001'; archiveSha256 = 'a' * 64; acceptanceSha256 = 'b' * 64; action = 'Install' }
+  $context.grantId = '71000000-0000-4000-8000-000000000023'
+  $context.sourceSha256 = 'e' * 64
+  $context.nodeConnection = @{nodeId='71000000-0000-4000-8000-000000000024'}
+  function Invoke-FleetCleanupPreflight { }
+  function Resume-FleetInstallPause($proof, [string]$rearmSha, [string]$out) { }
+  $server = @{ terminal = $false }
+  function Invoke-FleetMaintenance([string]$Phase, $Context) {
+    if ($Phase -ceq 'before-return' -and -not $server.terminal) {
+      return @{ ok = $false; code = 'FLEET_MAINTENANCE_VERIFY_PENDING'
+        checks = @(New-FleetRefusalCheck 'FLEET_MAINTENANCE_EVIDENCE_TIME' 'verify_started_at' '2026-12-13T05:34:19.0000000+00:00' $null) }
+    }
+    @{ ok = $true; sealed = $true; archiveSha256 = $Context.archiveSha256; acceptanceSha256 = $Context.acceptanceSha256
+      operationId = $Context.operationId; ownerUac = $true; drained = $true; hasDuty = $false; returnReceiptId = '71000000-0000-4000-8000-000000000025' }
+  }
+  $done = @{}; $applied = New-Object Collections.Generic.List[string]
+  $observe = { param($step, $context) if ($done[$step] -or $step -ceq 'verify') { if ($step -cin @('install','verify')) { $context.installed = @{receiptSha256='d'*64} }; 'complete' } else { 'pending' } }
+  $apply = { param($step, $context) $done[$step] = $true; $applied.Add($step) }
+  $js = New-Object Web.Script.Serialization.JavaScriptSerializer
+  $lastLine = { @(Read-InstallProgressLines (Join-Path $directory 'current.jsonl') | ForEach-Object { $js.DeserializeObject($_) })[-1] }
+  $console = [Console]::Out
+  try {
+    Yes (Open-InstallProgress $directory 'g000037' 'bootstrap') 'progress:pending:opened'
+    $message = $null
+    try { $null = Invoke-FleetLifecycle $context 'Reinstall' $file $observe $apply } catch { $message = $_.Exception.Message }
+    Yes ($message -ceq 'FLEET_MAINTENANCE_VERIFY_PENDING') ('progress:pending:the-gate-answer-stops-the-lifecycle-with-its-code (got: ' + $message + ')')
+    $verdict = @{ status = 'BOOTSTRAP_STAGE_FAILED'; stage = 'install'; code = $message }
+    Close-InstallProgress $verdict
+    $end = & $lastLine
+    Yes ($end['event'] -ceq 'end' -and $end['result'] -ceq 'pending' -and $end['code'] -ceq 'FLEET_MAINTENANCE_VERIFY_PENDING' -and
+      $end['failedStep'] -ceq 'return-wait') ('progress:pending:run-ends-pending-not-failed (got: ' + $end['result'] + '/' + $end['code'] + '/' + $end['failedStep'] + ')')
+    $text = New-Object IO.StringWriter
+    try { [Console]::SetOut($text); Show-InstallProgress @{ pid = 0; n = 0; follow = $true; skip = ''; run = '' } } finally { [Console]::SetOut($console) }
+    Yes ($text.ToString() -clike '*RUN PENDING*' -and $text.ToString() -cnotlike '*FAILED*') ('progress:pending:screen-has-no-RUN-FAILED (got: ' + $text.ToString().Trim() + ')')
+    foreach ($other in @('FLEET_MAINTENANCE_NOT_RESTORED', 'FLEET_MAINTENANCE_DRAIN_TIMEOUT', 'FLEET_STEP_NOT_CONFIRMED')) {
+      $o = Get-InstallOutcome @{ status = 'BOOTSTRAP_STAGE_FAILED'; code = $other }
+      Yes ($o.result -ceq 'failed' -and $o.code -ceq $other) ('progress:pending:other-codes-stay-failed ' + $other + ' (got: ' + $o.result + ')')
+    }
+    Yes ((Get-InstallOutcome @{ status = 'FLEET_LIFECYCLE_COMPLETE' }).result -ceq 'ok') 'progress:pending:complete-stays-ok'
+    # the same command again: the journal's cursor is the verify step, nothing is cleaned or installed twice
+    $server.terminal = $true
+    Yes (Open-InstallProgress $directory 'g000037' 'bootstrap') 'progress:pending:reopened'
+    $verdict = Invoke-FleetLifecycle $context 'Reinstall' $file $observe $apply
+    Close-InstallProgress $verdict
+    $end = & $lastLine
+    Yes ($verdict.status -ceq 'FLEET_LIFECYCLE_COMPLETE' -and $end['result'] -ceq 'ok') 'progress:pending:rerun-completes-and-ends-ok'
+    Yes (($applied -join ',') -ceq 'cleanup,install,return') ('progress:pending:rerun-does-not-reinstall (cleanup and install once, the return step is the rerun) (applied: ' + ($applied -join ',') + ')')
+  } finally {
+    [Console]::SetOut($console)
+    if (Get-Variable -Name InstallProgress -Scope Script -ErrorAction SilentlyContinue) { Close-InstallProgress $null }
+    Remove-Item -LiteralPath $directory -Recurse -Force -ErrorAction SilentlyContinue
+  }
+}
+# Task 0756e88d test 4: a delivery directory (deliver-<version>, from rollout/fleet/deliver.mjs) is taken only with its ready.json
+# { version, assets: [ { name, sha256, size } ] } and every asset as listed; the assets step of the real Invoke-Bootstrap refuses
+# (FLEET_DELIVERY_NOT_READY) a half directory. Other -From directories (the fixtures, a first-install kit) do not need a ready.json.
+Case 'delivery:the assets step takes a deliver-<version> directory only with a ready.json that holds' {
+  foreach ($name in @('Sha256File', 'Get-DeliveryReadyProblems')) {
+    if (-not $functions.ContainsKey($name)) { throw ('missing ' + $name) }
+    . ([scriptblock]::Create($functions[$name]))
+  }
+  $root = Join-Path $env:TEMP ('clued-delivery-ready-' + [Guid]::NewGuid().ToString('N'))
+  [void][IO.Directory]::CreateDirectory((Join-Path $root 'work'))
+  $version = 'g20261213102036'; $tar = "fleet-node-$version.tar"
+  $make = {
+    param([string]$leaf, $ready)   # a directory with the archive; $ready: $null (no ready.json) or a scriptblock giving its text
+    $dir = Join-Path $root $leaf
+    [void][IO.Directory]::CreateDirectory($dir)
+    [IO.File]::WriteAllText((Join-Path $dir $tar), 'archive bytes')
+    [IO.File]::WriteAllText((Join-Path $dir 'SHA256SUMS'), ((Sha256File (Join-Path $dir $tar)) + "  $tar`n"))
+    if ($ready) { [IO.File]::WriteAllText((Join-Path $dir 'ready.json'), (& $ready $dir)) }
+    $dir
+  }
+  $js = New-Object Web.Script.Serialization.JavaScriptSerializer
+  $readyOf = { param($v, $sha, $size) $js.Serialize(@{ version = $v; assets = @(@{ name = $tar; sha256 = $sha; size = $size }) }) }
+  try {
+    $good = & $make 'deliver-ok' { param($d) & $readyOf $version (Sha256File (Join-Path $d $tar)) ([IO.FileInfo](Join-Path $d $tar)).Length }
+    $hashes = @{}
+    Yes (@(Get-DeliveryReadyProblems $good $version $hashes).Count -eq 0 -and $hashes[$tar] -ceq (Sha256File (Join-Path $good $tar))) 'delivery:whole-directory-has-no-problem'
+    $none = & $make 'deliver-none' $null
+    Yes (((Get-DeliveryReadyProblems $none $version @{}) -join ',') -clike 'READY*') ('delivery:no-ready-json-is-a-problem (got: ' + ((Get-DeliveryReadyProblems $none $version @{}) -join ',') + ')')
+    $other = & $make 'deliver-other' { param($d) & $readyOf 'g20260101000000' (Sha256File (Join-Path $d $tar)) ([IO.FileInfo](Join-Path $d $tar)).Length }
+    Yes (@(Get-DeliveryReadyProblems $other $version @{}).Count -ge 1) 'delivery:ready-json-of-another-version-is-a-problem'
+    $junk = & $make 'deliver-junk' { param($d) '{ not json' }
+    Yes (@(Get-DeliveryReadyProblems $junk $version @{}).Count -ge 1) 'delivery:unreadable-ready-json-is-a-problem'
+    $wrongSize = & $make 'deliver-size' { param($d) & $readyOf $version (Sha256File (Join-Path $d $tar)) 3 }
+    Yes (((Get-DeliveryReadyProblems $wrongSize $version @{}) -join ',') -ceq "SIZE:$tar") 'delivery:other-size-is-named'
+    $wrongSha = & $make 'deliver-sha' { param($d) & $readyOf $version ('0' * 64) ([IO.FileInfo](Join-Path $d $tar)).Length }
+    Yes (((Get-DeliveryReadyProblems $wrongSha $version @{}) -join ',') -ceq "SHA256:$tar") 'delivery:other-digest-is-named'
+    $gone = & $make 'deliver-gone' { param($d) & $readyOf $version ('0' * 64) 13 }
+    [IO.File]::Delete((Join-Path $gone 'SHA256SUMS')); [IO.File]::Delete((Join-Path $gone $tar))
+    Yes (((Get-DeliveryReadyProblems $gone $version @{}) -join ',') -ceq "ASSET_MISSING:$tar") 'delivery:listed-asset-missing-is-named'
+
+    # the real Invoke-Bootstrap, as test-debug-install.ps1 -DeliveryNotReady runs it (its Stop-Bootstrap prints the refusal and exits 1)
+    $fixture = Join-Path $here 'test-debug-install.ps1'
+    $run = {
+      param([string]$dir)
+      $out = & (Join-Path $PSHOME 'powershell.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $fixture -Work (Join-Path $root 'work') -DeliveryNotReady $dir 2>&1
+      $line = @($out | ForEach-Object { [string]$_ } | Where-Object { $_ -like '{*' })[-1]
+      @{ exit = $LASTEXITCODE; result = $(try { $js.DeserializeObject($line) } catch { $null }); text = ($out -join "`n") }
+    }
+    $r = & $run $none
+    Yes ($r.exit -eq 1 -and (Get-Key $r.result 'code') -ceq 'FLEET_DELIVERY_NOT_READY') ('delivery:assets-step-refuses-a-directory-without-ready-json (got: ' + $r.exit + ' ' + (Get-Key $r.result 'code') + ' ' + $r.text + ')')
+    $r = & $run $wrongSha
+    Yes ($r.exit -eq 1 -and (Get-Key $r.result 'code') -ceq 'FLEET_DELIVERY_NOT_READY' -and (@(Get-Key $r.result 'detail') -join ',') -ceq "SHA256:$tar") ('delivery:assets-step-refuses-a-digest-that-does-not-match (got: ' + $r.exit + ' ' + (Get-Key $r.result 'code') + ' ' + $r.text + ')')
+    # past the ready check the fixture has no other asset: the next refusal is a different one, so the check let these through
+    $r = & $run $good
+    Yes ((Get-Key $r.result 'code') -cne 'FLEET_DELIVERY_NOT_READY') ('delivery:assets-step-lets-a-ready-directory-on (got: ' + (Get-Key $r.result 'code') + ' ' + $r.text + ')')
+    $plain = & $make 'staged-assets' $null
+    $r = & $run $plain
+    Yes ((Get-Key $r.result 'code') -cne 'FLEET_DELIVERY_NOT_READY') ('delivery:a-directory-not-named-deliver-needs-no-ready-json (got: ' + (Get-Key $r.result 'code') + ' ' + $r.text + ')')
+  } finally { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue }
+}
 Case 'lifecycle:paths and native credential carriers' {
   . (Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1')
   $directory = Join-Path $env:TEMP ('clued-lifecycle-paths-' + [Guid]::NewGuid().ToString('N'))
@@ -524,6 +652,9 @@ Case 'lifecycle:maintenance RPC status, consent and replay' {
       'stale' { $r.drain_confirmed_at = $wire.clock.AddMinutes(-10).ToString('o') }
       'verify' { $r.install_ready = $false; $r.verify_started_at = $start.ToString('o') }
       'returned' { $r.install_ready = $false; $r.state = 'returned' }
+      # Task 0756e88d: the server alerts at verify_started_at + 45 minutes and still returns the node later (the 12-13 TURING run: 53 minutes).
+      'verify-late' { $r.install_ready = $false; $r.verify_started_at = $start.ToString('o'); $r.verify_alerted_at = $start.AddMinutes(45).ToString('o')
+        if ($wire.clock -ge $start.AddMinutes(80)) { $r.state = 'returned' } }
       'wrong-node' { $r.node_id = $r.receipt_id }
     }
     if ($wire.mode -ceq 'ready' -and $wire.writes -eq 0) {
@@ -556,11 +687,23 @@ Case 'lifecycle:maintenance RPC status, consent and replay' {
   $FleetResources.ciRoot = $fakeCi
   $responses = Join-Path $fakeCi 'resident\upgrade\mailbox\responses'
   [void][IO.Directory]::CreateDirectory($responses)
+  # Task 0756e88d test 5: the local wait has no 45-minute deadline of its own. The server alerts at 45 minutes and returns the node
+  # later: the clock passes 45 minutes of this call and the node is returned at 50, the answer is ok, never VERIFY_TIMEOUT.
+  $wire.mode = 'verify-late'
   $answer = Invoke-FleetMaintenance 'before-return' $ctx -Send $send -Wait $wait -Now $clock
-  # The server's verify_started_at + 45 minutes only alerts; each call waits its own window (a rerun is not refused at once).
-  Yes ($answer.code -ceq 'FLEET_MAINTENANCE_VERIFY_TIMEOUT' -and $wire.clock -eq $start.AddMinutes(75)) 'lifecycle:return-wait-is-this-call-not-the-server-verify-start'
+  Yes ($answer.ok -eq $true -and $answer.restored -eq $true -and $wire.clock -eq $start.AddMinutes(90)) (
+    'lifecycle:return-wait-passes-45-minutes-and-ends-at-the-server-return (got: ' + (Get-Key $answer 'code') + ' at ' + $wire.clock.ToString('HH:mm') + ')')
   Yes ([IO.File]::Exists((Join-Path $responses 'selfcheck-due'))) 'lifecycle:accepted-verify-started-arms-the-selfcheck-marker'
   [IO.File]::Delete((Join-Path $responses 'selfcheck-due'))
+  # No server terminal inside the whole pass limit (120 minutes of this call): pending, not failed, with the evidence times it last read.
+  $wire.mode = 'verify'; $wire.clock = $start.AddMinutes(30)
+  $answer = Invoke-FleetMaintenance 'before-return' $ctx -Send $send -Wait $wait -Now $clock
+  $evidence = @(Get-Key $answer 'checks' | ForEach-Object { [string](Get-Key $_ 'field') + '=' + [string](Get-Key $_ 'actual') })
+  Yes ($answer.ok -eq $false -and $answer.code -ceq 'FLEET_MAINTENANCE_VERIFY_PENDING' -and $wire.clock -eq $start.AddMinutes(150)) (
+    'lifecycle:return-wait-without-server-terminal-is-pending-not-timeout (got: ' + (Get-Key $answer 'code') + ' at ' + $wire.clock.ToString('HH:mm') + ')')
+  Yes (($evidence -join ',') -clike '*verify_started_at=*') ('lifecycle:pending-carries-the-last-evidence-times (got: ' + ($evidence -join ',') + ')')
+  Yes ($answer.code -cne 'FLEET_MAINTENANCE_VERIFY_TIMEOUT') 'lifecycle:no-local-verify-timeout-code'
+  Remove-Item -LiteralPath (Join-Path $responses 'selfcheck-due') -Force -ErrorAction SilentlyContinue   # the pending call's accepted verify_started armed it again
   $wire.mode = 'refuse-write'
   $answer = Invoke-FleetMaintenance 'before-return' $ctx -Send $send -Wait $wait -Now $clock
   Yes ($answer.code -ceq 'FLEET_MAINTENANCE_REQUEST_FAILED' -and -not [IO.File]::Exists((Join-Path $responses 'selfcheck-due'))) 'lifecycle:refused-verify-started-leaves-no-marker'
