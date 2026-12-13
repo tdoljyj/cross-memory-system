@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import childProcess, { spawn, spawnSync } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
-import { copyFileSync, existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, watch, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, watch, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
@@ -3448,7 +3448,7 @@ test('PREPUSH_COMMANDS: every file a command names exists, and its runner budget
   }
   assert.deepEqual(PREPUSH_COMMANDS[0], { cwd: '.', argv: ['node', '--test', 'scripts/ci/main-entry-realpath.test.mjs'] });
   const budget = SUITE_COMMANDS['runner-budget-policy'];
-  assert.equal(PREPUSH_COMMANDS.length, 3 + budget.length);
+  assert.equal(PREPUSH_COMMANDS.length, 4 + budget.length);
   budget.forEach((command, index) => assert.equal(PREPUSH_COMMANDS[1 + index], command, 'the same object, not a copy'));
   // Task 77e88395: the real-clock scan, last; the clued-cloud suite's own object, written in one place.
   const scan = selection.CLOCK_SCAN_COMMAND;
@@ -3464,6 +3464,52 @@ test('PREPUSH_COMMANDS: every file a command names exists, and its runner budget
   const covered = SUITE_COMMANDS['clued-cloud'].filter((command) => command.argv.includes('scripts/ci/check-tests-covered.mjs'));
   assert.equal(covered.length, 1);
   assert.equal(covered[0], coverage, 'the suite holds the same object');
+});
+
+// Task bdf94f6c: the migration ledger check was red a whole CI round (#1742, no final newline). It is the clued-cloud suite's
+// own object, read by its argv, never a copy. production-schema-drift.test.mjs stays out: one of its tests imports
+// async-exit-hook, an npm dependency, and --run-prepush links none (the push tree has no node_modules).
+test('PREPUSH_COMMANDS: the migration ledger check is the clued-cloud suite\'s own object; the drift test is not in it', () => {
+  const { PREPUSH_COMMANDS } = selection;
+  const inSuite = SUITE_COMMANDS['clued-cloud'].filter((command) => command.argv.join(' ') === 'npm run ledger:verify');
+  assert.equal(inSuite.length, 1);
+  assert.equal(inSuite[0].cwd, 'apps/clued-cloud');
+  assert.equal(PREPUSH_COMMANDS.filter((command) => command === inSuite[0]).length, 1, 'the same object, not a copy');
+  assert.equal(PREPUSH_COMMANDS.filter((command) => command.argv.join(' ') === 'npm run ledger:verify').length, 1);
+  assert.ok(!PREPUSH_COMMANDS.some((command) => command.argv.some((arg) => arg.includes('production-schema-drift'))));
+});
+
+test('runPrepush: the ledger check is red (1) naming no_final_newline for a new migration without a final newline', (t) => {
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'clued-prepush-ledger-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const app = path.join(temp, 'apps/clued-cloud');
+  mkdirSync(path.join(app, 'scripts'), { recursive: true });
+  for (const file of ['package.json', 'scripts/migration-ledger.mjs', 'scripts/production-release-baseline.json']) {
+    copyFileSync(path.join(ROOT, 'apps/clued-cloud', file), path.join(app, file));
+  }
+  for (const directory of ['supabase/migrations', 'supabase/ledger']) {
+    cpSync(path.join(ROOT, 'apps/clued-cloud', directory), path.join(app, directory), { recursive: true });
+  }
+  spawnSync('git', ['init', '-q', temp]);
+  const ledger = SUITE_COMMANDS['clued-cloud'].find((command) => command.argv.join(' ') === 'npm run ledger:verify');
+  assert.ok(ledger, 'the clued-cloud suite has the ledger command');
+  assert.ok(selection.PREPUSH_COMMANDS.includes(ledger));
+  const run = () => {
+    const lines = [];
+    const spawn = (command, args, options) => {
+      const result = spawnSync(command, args, { ...options, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' });
+      lines.push(`${result.stdout ?? ''}${result.stderr ?? ''}`);
+      return result;
+    };
+    const status = selection.runPrepush(temp, { env: { ...process.env, CLUED_TEST_IDENTITY_DIR: temp }, spawn, log: (line) => lines.push(String(line)), commands: [ledger] });
+    return { status, text: lines.join('\n') };
+  };
+  const green = run();
+  assert.equal(green.status, 0, green.text);
+  writeFileSync(path.join(app, 'supabase/migrations/29991231235959_prepush_fixture_v1.sql'), 'select 1;');
+  const red = run();
+  assert.equal(red.status, 1, red.text);
+  assert.match(red.text, /no_final_newline/);
 });
 
 test('runPrepush: 0 when all pass; 1 naming the failed tests of a red command; 3 for a timeout; no slot, no dependencies', (t) => {
@@ -3576,8 +3622,8 @@ function clockTree(t, { grow }) {
 
 // The real command line. Its other commands need the whole repository: the loader answers them as passed without running
 // them, so the exit code is the scan's (and, on a selector without the scan, what an old tree's selector gives). pass names
-// the commands answered so; the one a case judges stays out of it.
-function prepushCli(t, root, extra, { pass = /main-entry-realpath|runner_budget_policy|check-tests-covered/ } = {}) {
+// the commands answered so; the one a case judges stays out of it (the ledger check needs apps/clued-cloud, which these trees lack).
+function prepushCli(t, root, extra, { pass = /main-entry-realpath|runner_budget_policy|check-tests-covered|ledger:verify/ } = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'clued-prepush-cli-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const loader = path.join(dir, 'loader.mjs');
@@ -3718,7 +3764,7 @@ function coverageTree(t, { orphan }) {
 }
 
 test('137c2c7d prepush: a runner file under a non-test name is a red 1 from the coverage check; the same tree without it passes', (t) => {
-  const pass = /main-entry-realpath|runner_budget_policy|test-clock-scan/;
+  const pass = /main-entry-realpath|runner_budget_policy|test-clock-scan|ledger:verify/;
   // Green first: the fixture alone passes, so the red below is the orphan's, not an incomplete tree's.
   const clean = coverageTree(t, { orphan: false });
   const green = prepushCli(t, clean.root, ['--base', clean.base], { pass });
