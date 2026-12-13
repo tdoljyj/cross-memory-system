@@ -3753,7 +3753,7 @@ if (-not $CheckPreservedConnection) { exit 7 }
 # companion-gh-login.ps1 -Check -Offline for the companion account with the kit's ghExe and answers its exit and status.
 # Stand-ins only: a compiled stand-in registrar and a stand-in login script; nothing on the host is touched.
 Case 'd81efffe: the companion profile rebuild seams on the lifecycle context' {
-  # The three seam helpers live in package-lifecycle.ps1 (bootstrap.ps1 is the node entry asset under the 256 KiB download cap);
+  # The three seam helpers live in package-lifecycle.ps1 (bootstrap.ps1 is the node entry asset, kept small);
   # Invoke-Stage dot-sources that file, so the context wiring below sees them.
   $moduleFile = Join-Path (Split-Path -Parent $here) 'package-lifecycle.ps1'
   $moduleTokens = $null; $moduleErrors = $null

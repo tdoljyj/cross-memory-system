@@ -67,6 +67,29 @@ public static class BrokerPureTests
         // The validated object copies strings and does not retain caller-owned mutable dictionaries.
         map["hostname"]="CHANGED";Yes(node.Hostname=="COMPANY-01"&&NodeProfileV2.Current.Hostname=="COMPANY-01","immutable-profile-after-input-mutation");
     }
+    // c8e981aa R4: CheckPeers reads the downloaded acceptance-request.json under the metadata limit (16 MiB), not 256 KiB; the digest
+    // pins its bytes. A request over 256 KiB whose digest matches passes; one whose bytes differ from the digest is refused.
+    static void PeerRequestOver256KiB() {
+        string root=Path.Combine(Path.GetTempPath(),"peer-request-"+Guid.NewGuid().ToString("N"));
+        try {
+            string source=new string('a',64);
+            var bytes=new UTF8Encoding(false).GetBytes("{\"ciSourceManifestSha256\":\""+source+"\",\"pad\":\""+new string('x',300*1024)+"\"}");
+            string sha=NodeProfileV2.HashBytes(bytes);
+            string bundle=Path.Combine(root,"bundles","fleet-pull",sha);
+            Directory.CreateDirectory(bundle);
+            File.WriteAllBytes(Path.Combine(bundle,"fleet-node-g000037.acceptance-request.json"),bytes);
+            var check=typeof(FleetPull).GetMethod("CheckPeers",BindingFlags.Static|BindingFlags.NonPublic);
+            Yes(check!=null,"check-peers-callable");
+            var target=new Dictionary<string,object>{{"version","g000037"},{"request_sha256",sha},{"other_sources",new System.Collections.ArrayList{source}}};
+            try { check.Invoke(null,new object[]{root,target}); }
+            catch (TargetInvocationException e) { throw new Exception("FAILED:check-peers-request-over-256KiB:"+(e.InnerException is BrokerRefusal ? ((BrokerRefusal)e.InnerException).Code : ""+e.InnerException)); }
+            Yes(true,"check-peers-request-over-256KiB");
+            bytes[bytes.Length-3]=(byte)'y';
+            File.WriteAllBytes(Path.Combine(bundle,"fleet-node-g000037.acceptance-request.json"),bytes);
+            try { check.Invoke(null,new object[]{root,target}); throw new Exception("NOT_REFUSED:check-peers-changed-bytes"); }
+            catch (TargetInvocationException e) { Yes(e.InnerException is BrokerRefusal && ((BrokerRefusal)e.InnerException).Code=="FLEET_BROKER_FILE_CHANGED","check-peers-changed-bytes:"+e.InnerException); }
+        } finally { try { Directory.Delete(root,true); } catch (IOException) { } }
+    }
     static void FleetLockCases(string manifest) {
         var manifestEntry=typeof(SwapBroker).GetMethod("FleetManifestEntry",BindingFlags.Static|BindingFlags.NonPublic);
         var evaluate=typeof(SwapBroker).GetMethod("EvaluateFleetLockOutput",BindingFlags.Static|BindingFlags.NonPublic);
@@ -550,6 +573,7 @@ public static class BrokerPureTests
             FleetDelistCarriesServerReasons();
             BackgroundProbeWaitsForBusyHolder();
             RunnerJitCases();
+            PeerRequestOver256KiB();
             Console.WriteLine("{\"status\":\"BROKER_PURE_PASS\",\"assertions\":" + n + "}");
             return 0;
         }

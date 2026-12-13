@@ -58,7 +58,7 @@ function reasonCodeList(values, failureCode) {
 // The empty stage-timing view (status /8 keeps the key; nothing writes it any more).
 const EMPTY_TIMING = Object.freeze({ last: null, current: null, stats: null, pushToGreen: null, train: null, done: [], open: {} });
 import { renewalStatus, parseRenewalStatus } from './connection-renewal.mjs';
-import { acceptanceFromTarget, byTarget, names as fleetNames } from './fleet-self-pull.mjs';
+import { acceptanceFromTarget, byTarget, METADATA_LIMIT, names as fleetNames } from './fleet-self-pull.mjs';
 import { installedPackageView, versionOrderOf, parseInstalledPackage, parseSelfcheckView, readSelfcheck, selfcheckNotice, selfcheckView, withPackageSelfcheck } from './selfcheck.mjs';
 import { UPGRADE_ORDINAL_CURRENT_CONTRACT, LINUX_VERSION_FACTS_CONTRACT, UPGRADE_OP_STATES, UPGRADE_STATUS_CONTRACT, VERSION_FACTS_FILE, VERSION_FACTS_MAX_AGE_MS, VERSION_FACTS_FUTURE_MS,
   consistent as versionsConsistent } from './upgrade-mailbox.mjs';
@@ -517,9 +517,9 @@ async function upgradePackageEvidence(root, { current, status }, policy, now) {
       const order = versionOrderOf(fleet.version);
       if (!order || !HEX64.test(fleet.request_sha256) || fleet.repository !== policy.repo) return fail;
       const bundle = byTarget(root, fleet), names = fleetNames(fleet);
-      const request = await readBounded(path.join(bundle, names.request), 256 * 1024, 'UPGRADE_LABEL_REFUSED');
+      const request = await readBounded(path.join(bundle, names.request), METADATA_LIMIT, 'UPGRADE_LABEL_REFUSED');
       const sealed = acceptanceFromTarget(fleet, request);
-      if (canonicalJson(await read(path.join(bundle, names.acceptance), 256 * 1024)) !== canonicalJson(sealed)) return fail;
+      if (canonicalJson(await read(path.join(bundle, names.acceptance), METADATA_LIMIT)) !== canonicalJson(sealed)) return fail;
       identity = { version: sealed.version, releaseTag: names.tag, commit: sealed.commit,
         ciSourceManifestSha256: sealed.ciSourceManifestSha256, archiveSha256: sealed.archive_sha256 };
     }
