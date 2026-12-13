@@ -1,22 +1,20 @@
 // 9aa556fc: upgrade\mailbox\responses\ only grew. The companion's upgrade lane (the only role that may delete there) retires old
 // requests - it neither answers them nor runs their tools - and deletes their answers, keeping the newest UPGRADE_RETAIN_KEEP pairs.
-// requests\ is create-only for everyone but SYSTEM/admin (install-resident.ps1 ACL plan): its file is tried once and a refusal is
-// only reported (UPGRADE_MAILBOX_REQUESTS_UNCONFIRMED). Not part of the upgrader's frozen import closure; nothing here is imported by it.
+// requests\ is create-only for everyone but SYSTEM/admin (install-resident.ps1 ACL plan): this round never touches it, only reads it.
+// Not part of the upgrader's frozen import closure; nothing here is imported by it.
 // One predicate serves both the deletion and the lane's filter, so a deleted answer is never written again by the lane.
 // Retired = not among the newest 3 requests (by createdAt) AND deadline passed AND (opId null OR that operation is history).
 // Gate (as upgrade-ordinal-retention.mjs): an operation in flight, held, stuck, foreign or bad pauses the whole round.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { UPGRADE_RETAIN_KEEP, UPGRADE_MAILBOX_REQUEST_CONTRACT, validateUpgradeRequest } from './upgrade-mailbox.mjs';
+import { UPGRADE_RETAIN_KEEP, UPGRADE_REQUEST_MAX_BYTES, UPGRADE_MAILBOX_REQUEST_CONTRACT, validateUpgradeRequest } from './upgrade-mailbox.mjs';
 import { readBounded } from './store.mjs';
 import { readUpgradeOps } from './upgrade-ops.mjs';
 import { UPGRADE_IN_PROGRESS, UPGRADE_OP_HELD } from './upgrade-ordinal-retention.mjs';
 
-export const UPGRADE_MAILBOX_REQUESTS_UNCONFIRMED = 'UPGRADE_MAILBOX_REQUESTS_UNCONFIRMED';
 export const UPGRADE_MAILBOX_RESPONSES_DELETE_UNCONFIRMED = 'UPGRADE_MAILBOX_RESPONSES_DELETE_UNCONFIRMED';
 export const UPGRADE_MAILBOX_BOUNDARY_UNCONFIRMED = 'UPGRADE_MAILBOX_BOUNDARY_UNCONFIRMED';
 const PAIR_FILE = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.json$/;
-const REQUEST_MAX_BYTES = 2048;
 
 // Pure. request: a validated request; view: { newest: Set<requestId>, opClass: Map<opId, class> }; now: ms.
 export function upgradeRequestRetired(request, { newest, opClass }, now) {
@@ -39,7 +37,7 @@ export async function readRetentionView({ root, box }) {
       const m = PAIR_FILE.exec(name);
       if (!m) continue;
       try {
-        const v = JSON.parse((await readBounded(path.join(box.requests, name), REQUEST_MAX_BYTES, 'UPGRADE_MAILBOX_REQUEST_REFUSED')).toString('utf8'));
+        const v = JSON.parse((await readBounded(path.join(box.requests, name), UPGRADE_REQUEST_MAX_BYTES, 'UPGRADE_MAILBOX_REQUEST_REFUSED')).toString('utf8'));
         if (v?.contract === UPGRADE_MAILBOX_REQUEST_CONTRACT && v.requestId === m[1]) requests.push(validateUpgradeRequest(v));
       } catch { /* unreadable or invalid: neither counted nor retired */ }
     }
@@ -69,8 +67,6 @@ export async function pruneUpgradeMailbox({ root, box, now = Date.now(), remove 
       try { await remove(path.join(box.responses, `${id}.json`)); }
       catch { return { ...result, partial: id, code: UPGRADE_MAILBOX_RESPONSES_DELETE_UNCONFIRMED }; }
       result.deleted.push(id);
-      // The request is tried once, here, right after its answer went; create-only for this account, so a refusal is the usual case.
-      try { await remove(path.join(box.requests, `${id}.json`)); } catch { result.code = UPGRADE_MAILBOX_REQUESTS_UNCONFIRMED; }
     }
     return result;
   } catch { return { ...result, code: UPGRADE_MAILBOX_BOUNDARY_UNCONFIRMED }; }

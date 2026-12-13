@@ -1,12 +1,12 @@
 // 9aa556fc: upgrade\mailbox\responses\ only grew. The companion's upgrade lane retires old requests (no answer, no tool run) and deletes
-// their answers, keeping the newest three pairs. requests\ is create-only for the companion's account, so the tests make its deletes fail.
+// their answers, keeping the newest three pairs. requests\ is create-only for everyone but SYSTEM/admin, so this round never deletes there.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { COMPANION_CONFIG_CONTRACT, UPGRADE_REQUEST_EXPIRED, UpgradeLane, validateCompanionConfig } from '../src/companion.mjs';
 import { UpgradeMailbox } from '../src/upgrade-mailbox.mjs';
-import { UPGRADE_MAILBOX_REQUESTS_UNCONFIRMED, pruneUpgradeMailbox, upgradeRequestRetired } from '../src/upgrade-mailbox-retention.mjs';
+import { pruneUpgradeMailbox, upgradeRequestRetired } from '../src/upgrade-mailbox-retention.mjs';
 import { TEST_NODE, TEST_NODE_SHA, tempRoot } from './helpers.mjs';
 
 const T0 = Date.parse('2026-12-13T08:00:00Z');
@@ -54,9 +54,8 @@ test('keeps the newest three answered pairs, deletes only older answers', async 
   const h = await node(t);
   const result = await pruneUpgradeMailbox({ root: h.root, box: h.box, now: h.now(), remove: h.refuseRequests });
   assert.deepEqual(result.deleted, [h.ids[0], h.ids[1]]);
-  assert.equal(result.code, UPGRADE_MAILBOX_REQUESTS_UNCONFIRMED);
   assert.deepEqual(await h.names('responses'), h.ids.slice(2).map(i => `${i}.json`).sort());
-  assert.equal((await h.names('requests')).length, 5, 'requests stay: this account cannot delete them');
+  assert.equal((await h.names('requests')).length, 5, 'requests stay: this round never deletes them');
 });
 
 test('an in-flight upgrade pauses the whole round', async t => {
