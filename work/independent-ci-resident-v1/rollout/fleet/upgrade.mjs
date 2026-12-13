@@ -58,6 +58,7 @@ import { DEFAULT_REPO, fetchPackage } from './fetch.mjs';
 import { versionOrderOf, parseInstalledPackage } from '../../src/selfcheck.mjs';
 import { sourceRefsOf } from '../../src/fleet-delivery-evidence.mjs';
 import { ownInstallHold } from '../../src/install-hold.mjs';
+import { readUpgradeOps } from '../../src/upgrade-ops.mjs';
 import { extractTar } from './tar.mjs';
 import { BUNDLE_NAME, bundleHeads } from './universal.mjs';
 import { defaultWslConfigPath, wslCapacityNotApplied, wslCapacityOfArchive } from './wsl-capacity.mjs';
@@ -165,6 +166,10 @@ export async function upgradeNode({ artifactPath, artifactSha256, acceptance, ro
     statusAt = status?.writtenAt ?? null;
   } catch { /* installed status is optional */ }
   if (op?.state === 'ROLLBACK_FAILED') return route('NODE_UPGRADE_WITHOUT_TRUSTED_TERMINAL');
+  // 281ec901: the upgrader writes its terminal and leaves status.json with op = null (the result is only in recent and in the operation
+  // log), so the rollback failure is read where it lives: the same classifier every node-side reader of upgrade\ops uses. A current
+  // ROLLBACK_FAILED (no later successful upgrade) goes to the reinstall; one a later success superseded does not.
+  if (((await readUpgradeOps(root).catch(() => null)) ?? []).some(o => o.class === 'held' && o.code === 'ROLLBACK_FAILED')) return route('NODE_UPGRADE_ROLLBACK_FAILED');
   if (OP_MOVING.includes(op?.state)) {
     return { ...base, status: 'FLEET_NODE_UPGRADE_IN_PROGRESS', statusAt, op: { opId: op.opId ?? null, state: op.state, phase: op.phase ?? null, code: op.code ?? null, confirmUrl: op.grant?.confirmUrl ?? null } };
   }

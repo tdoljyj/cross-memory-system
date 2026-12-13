@@ -11,6 +11,8 @@ import { acceptanceBytes } from '../../src/fleet-acceptance.mjs';
 import { serviceLoop } from '../../src/service-main.mjs';
 import { reasonsOf } from '../fleet/install.mjs';
 import { installHoldReason, ownInstallHold } from '../../src/install-hold.mjs';
+import { canonicalJson } from '../../src/canonical.mjs';
+import { PAUSE_CONTRACT } from '../../src/pause-kind.mjs';
 import { acceptanceOf, REQUEST_CONTRACT } from '../fleet/publish.mjs';
 import { CHECKOUT, RES, brokerFixture, fixtureRepo, fleetFacts, git, nodeSite, sha, tempDir } from '../fleet/test/fleet-fixtures.mjs';
 import { sha256File } from '../fleet/fetch.mjs';
@@ -956,6 +958,52 @@ test('T8：装后暂停 reason 三语言一致：src、C#、PS 与 install.mjs r
     const { stdout } = await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
       { windowsHide: true, env: { ...process.env, CLUED_HOLD_VERSIONS: JSON.stringify(all) } });
     assert.deepEqual(JSON.parse(stdout), expected, stdout);
+  });
+  // 281ec901：升级器自己的暂停（reason `resident-upgrade <opId> <seq>`，摘要为其规范字节）在其操作是当前 ROLLBACK_FAILED 时，
+  // 重装会把它连 resident 一起删掉，不算别人的暂停；被更晚成功取代的历史、别的操作的暂停、摘要不对的都照旧拒。三份实现同表同值。
+  const OP_A = '0f3a5c2e-6b1d-4e8f-9a7b-1c2d3e4f5a6b', OP_B = '1f3a5c2e-6b1d-4e8f-9a7b-1c2d3e4f5a6c';
+  const upgradeHold = (reason, requestSha256) => json({ source: { reason, requestSha256: requestSha256
+    ?? sha(Buffer.from(canonicalJson({ contract: PAUSE_CONTRACT, reason }) + '\n')) }, at: '2026-12-13T00:00:00.000Z' });
+  const failed = [[OP_A, 'ROLLBACK_FAILED', '2026-12-13T00:00:10.000Z']];
+  const rollbackScenarios = [
+    ['当前 ROLLBACK_FAILED 的升级类暂停', failed, upgradeHold(`resident-upgrade ${OP_A} 3`), true],
+    ['被更晚成功取代', [...failed, [OP_B, 'SUCCEEDED', '2026-12-13T00:00:20.000Z']], upgradeHold(`resident-upgrade ${OP_A} 3`), false],
+    ['暂停属于别的操作', [...failed, [OP_B, 'REFUSED', '2026-12-13T00:00:05.000Z']], upgradeHold(`resident-upgrade ${OP_B} 3`), false],
+    ['操作是 ROLLED_BACK_PAUSED', [[OP_A, 'ROLLED_BACK_PAUSED', '2026-12-13T00:00:10.000Z']], upgradeHold(`resident-upgrade ${OP_A} 3`), false],
+    ['摘要不是升级器的规范字节', failed, upgradeHold(`resident-upgrade ${OP_A} 3`, 'f'.repeat(64)), false],
+    ['Owner 暂停', failed, upgradeHold('owner-maintenance'), false],
+  ];
+  const rollbackRoot = async (t, ops, pause) => {
+    const root = await tempDir(t, 'rollback-hold');
+    for (const [opId, outcome, at] of ops) {
+      await fs.mkdir(path.join(root, 'upgrade', 'ops', opId), { recursive: true });
+      await fs.writeFile(path.join(root, 'upgrade', 'ops', opId, '000-request.json'), json({ opId }));
+      await fs.writeFile(path.join(root, 'upgrade', 'ops', opId, '900-terminal.json'), json({ kind: 'terminal', outcome, at }));
+    }
+    await fs.mkdir(path.join(root, 'state'), { recursive: true });
+    await fs.writeFile(path.join(root, 'state', 'PAUSED.json'), pause);
+    return root;
+  };
+  await t.test('回滚失败的升级类暂停 src/install-hold.mjs', async t => {
+    for (const [name, ops, pause, own] of rollbackScenarios)
+      assert.deepEqual(await ownInstallHold(await rollbackRoot(t, ops, pause)), { paused: true, own }, name);
+  });
+  await t.test('回滚失败的升级类暂停 windows/SwapBroker.cs', { skip: process.platform !== 'win32' }, async t => {
+    const broker = await brokerFixture(t);
+    for (const [name, ops, pause, own] of rollbackScenarios) {
+      const { stdout } = await exec(broker, ['--own-install-hold', await rollbackRoot(t, ops, pause)], { windowsHide: true });
+      assert.equal(JSON.parse(stdout), own, `${name}: ${stdout}`);
+    }
+  });
+  await t.test('回滚失败的升级类暂停 windows/fleet-reinstall-interactive.ps1', { skip: process.platform !== 'win32' }, async t => {
+    const entry = path.join(RES, 'windows', 'fleet-reinstall-interactive.ps1').replaceAll("'", "''");
+    for (const [name, ops, pause, own] of rollbackScenarios) {
+      const root = await rollbackRoot(t, ops, pause);
+      const { stdout } = await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
+        `. '${entry}'; if (Test-FleetOwnInstallHold $env:CLUED_HOLD_ROOT) { 'true' } else { 'false' }`],
+        { windowsHide: true, env: { ...process.env, CLUED_HOLD_ROOT: root } });
+      assert.equal(stdout.trim(), String(own), name);
+    }
   });
 });
 
