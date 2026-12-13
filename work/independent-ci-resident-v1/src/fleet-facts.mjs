@@ -164,13 +164,15 @@ const PROBE_PARTS = Object.freeze({
 
 // 采集一次。ciRoot：$FleetResources.ciRoot（生产 C:\ProgramData\CluedIndependentCI）；journalRoot：operation.json 所在；
 // lifecycle：已装的 package-lifecycle.ps1；runProbe(lifecycle, { operatorSid }) -> 探针 JSON（生产 powershellProbe()）；fsImpl 只供测试替换目录读取。
-// operatorSid：install\companion-account.json 记的操作者（安装时以它的身份建的 WSL），读不到或不是 S-1-5-21 用户 SID 就是空串。
+// operatorSid：install\companion-account.json 记的操作者（安装时以它的身份建的 WSL），读不到或不是 S-1-5-21 用户 SID 就是空串（来源记在 inventory.operatorSidSource）。
 export async function collectFleetFacts({ ciRoot, journalRoot, lifecycle, runProbe, now = Date.now, fsImpl = fs }) {
   const residentRoot = path.join(ciRoot, 'resident');
   let probe = null, probeCode = null, probeRan = false;
   const account = await fileFact(path.join(residentRoot, 'install', 'companion-account.json'), fsImpl);
   const accountOperator = account.bytes ? parseJson(account.bytes)?.operatorSid : null;
   const operatorSid = typeof accountOperator === 'string' && USER_SID.test(accountOperator) ? accountOperator : '';
+  // 来源：record 记录值可用；malformed 记了但不是 S-1-5-21 用户 SID；missing 没记（无文件、读不出或没有该字段）。门的判定不看它，只让现场看得出为什么 OPERATOR_WSL 未演算。
+  const operatorSidSource = operatorSid ? 'record' : accountOperator === undefined || accountOperator === null ? 'missing' : 'malformed';
   try { probe = await runProbe(lifecycle, { operatorSid }); probeRan = true; } catch (error) { probeCode = `PROBE_FAILED:${codeOf(error)}`; }
   // 探针结果不是对象（PowerShell 管道里混进别的输出，结果塌成数组或标量；空输出解析成 null）：与跑不起来同样只记码，带形状。
   if (probeRan && (probe === null || probe === undefined || typeof probe !== 'object' || Array.isArray(probe))) {
@@ -195,7 +197,7 @@ export async function collectFleetFacts({ ciRoot, journalRoot, lifecycle, runPro
     contract: FLEET_FACTS_CONTRACT, collectorVersion: FLEET_FACTS_COLLECTOR_VERSION,
     observedAt: new Date(now()).toISOString(),
     nodeId: typeof nodeId === 'string' && UUID.test(nodeId) ? nodeId : null,
-    inventory: part('inventory'), hive: part('hive'), profileVhdx: part('profileVhdx'),
+    inventory: { ...part('inventory'), operatorSidSource }, hive: part('hive'), profileVhdx: part('profileVhdx'),
     companionAccount: part('companionAccount'), profilePin: part('profilePin'), hiveLoaded: part('hiveLoaded'),
     upgrade: await upgradeFacts(residentRoot, probe?.upgradeRefusal, fsImpl),
     ownership,

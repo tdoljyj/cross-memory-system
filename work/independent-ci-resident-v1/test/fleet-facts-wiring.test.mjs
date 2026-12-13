@@ -140,14 +140,27 @@ test('Broker 一轮：清单列了生命周期脚本就点源它、调 Get-Fleet
   assert.equal(facts.upgrade.inFlight, false);
 });
 
-test('Broker 采集失败只是这一轮不写：入口与清单不符时不起子进程、不抛、旧文件原样', windows, async t => {
+test('Broker 入口与清单摘要不符：不起子进程、不抛，写合契约的失败记录，每节 FLEET_FACTS_SOURCE_CHANGED（fail-closed，门读到原因不是 NO_FACTS）', windows, async t => {
   const node = await installedNode(t);
   await fs.writeFile(path.join(node.installed, 'src', 'fleet-facts.mjs'), '// 被改过的入口\n');
   await fs.writeFile(factsFile(node), 'OLD');
   const round = await brokerRound(t, node, 'once');
   assert.equal(round.started, false);
   assert.equal(round.threw, false, '失败不外抛，不挡 Broker 别的职责');
-  assert.equal(await fs.readFile(factsFile(node), 'utf8'), 'OLD');
+  const facts = await written(node);
+  assert.ok(facts, '失败记录合契约，伴随进程的读法读得出');
+  assert.equal(facts.nodeId, null);
+  for (const key of SECTIONS) assert.deepEqual(facts[key], { ok: false, code: 'FLEET_FACTS_SOURCE_CHANGED' }, key);
+  assert.deepEqual(await fs.readdir(path.join(node.root, 'state')), ['fleet-facts.json'], '只留最终文件，没有 .tmp');
+});
+
+test('Broker 清单列的生命周期脚本被改过：同样写 FLEET_FACTS_SOURCE_CHANGED 失败记录', windows, async t => {
+  const node = await installedNode(t, { lifecycle: Buffer.from('function Get-FleetNodeFacts { }\n') });
+  await fs.writeFile(path.join(node.installed, 'rollout', 'fleet', 'package-lifecycle.ps1'), '# 被改过\n');
+  const round = await brokerRound(t, node, 'once');
+  assert.equal(round.started, false);
+  const facts = await written(node);
+  assert.equal(facts?.inventory.code, 'FLEET_FACTS_SOURCE_CHANGED');
 });
 
 test('Broker 采集子进程失败或输出不合契约都不写', windows, async t => {

@@ -27,12 +27,6 @@
       "reason": "1 处 permission denied for function clued_agent_inbox_summary_v1（测试以 anon 直连已收回执行权的旧函数）"
     },
     {
-      "path": "apps/clued-cloud/tests/ci-admission-handover-db.test.mjs",
-      "kind": "stale-or-suspect",
-      "task": "0f86addc-55a4-4906-8dc1-5311b0a70137",
-      "reason": "1 处 :116：交接后 release-door 角色 live 期望 true 实为 false；角色是否现役的判定变了，待查是预期变化还是回归"
-    },
-    {
       "path": "apps/clued-cloud/tests/ci-duty-holder-db.test.mjs",
       "kind": "stale-or-suspect",
       "task": "5ba48256-3a1d-4297-9936-b0fe257a70a8",
@@ -79,12 +73,6 @@
       "kind": "stale-or-suspect",
       "task": "5ba48256-3a1d-4297-9936-b0fe257a70a8",
       "reason": "1 处 permission denied for function clued_project_mutate（测试以 anon 直连已收回执行权的旧函数）"
-    },
-    {
-      "path": "apps/clued-cloud/tests/owner-auto-approve-db.test.mjs",
-      "kind": "stale-or-suspect",
-      "task": "5ba48256-3a1d-4297-9936-b0fe257a70a8",
-      "reason": "1 处：自动批准种类清单多出 ci.connection_renew（期望值过时）"
     },
     {
       "path": "apps/clued-cloud/tests/p5-real-postgres.test.mjs",
