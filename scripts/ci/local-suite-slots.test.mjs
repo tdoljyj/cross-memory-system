@@ -261,6 +261,12 @@ test('L: a failing suite writes its full output to a log file; the terminal show
     return true;
   };
   let status;
+  // The summary path is the local path's business whatever the job kind says: force it even inside a CI job, and drop any
+  // explicit full-output request, so the test hits the same branch on a machine and in a CI job.
+  const actions = process.env.GITHUB_ACTIONS;
+  const fullOutput = process.env.CLUED_LOCAL_SUITE_FULL_OUTPUT;
+  process.env.GITHUB_ACTIONS = '';
+  delete process.env.CLUED_LOCAL_SUITE_FULL_OUTPUT;
   process.stdout.write = capture;
   process.stderr.write = capture;
   try {
@@ -270,6 +276,10 @@ test('L: a failing suite writes its full output to a log file; the terminal show
   } finally {
     process.stdout.write = outWrite;
     process.stderr.write = errWrite;
+    if (actions === undefined) delete process.env.GITHUB_ACTIONS;
+    else process.env.GITHUB_ACTIONS = actions;
+    if (fullOutput === undefined) delete process.env.CLUED_LOCAL_SUITE_FULL_OUTPUT;
+    else process.env.CLUED_LOCAL_SUITE_FULL_OUTPUT = fullOutput;
   }
   assert.equal(status, 1);
   const files = readdirSync(logs);
@@ -329,4 +339,60 @@ test('M: a log directory that does not exist falls back to piping; the verdict a
   assert.equal(status, 1, 'the suite verdict survives a log directory that cannot be opened');
   assert.match(terminal, /PIPED-OUT/, 'the output falls back to the terminal');
   assert.match(terminal, /not ok 1 - the one that failed/);
+});
+
+// Task db810e43 (plan v2, option d): a programmatic reader declares itself. CLUED_LOCAL_SUITE_FULL_OUTPUT=1 makes the entry
+// pipe the suite's whole output through even outside a CI job: no log file, every line on the terminal (the nested replay
+// reads the ℹ summaries and the failing block from the same stream).
+test('N: CLUED_LOCAL_SUITE_FULL_OUTPUT=1 pipes the whole output through with no log file', async (t) => {
+  const base = mkdtempSync(path.join(os.tmpdir(), 'clued-slots-full-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const queue = path.join(base, 'queue');
+  const logs = path.join(base, 'logs');
+  mkdirSync(queue);
+  mkdirSync(logs);
+  const selector = path.join(base, 'fake-selector.mjs');
+  writeFileSync(selector, `export function executeSuite() {
+    console.log('ℹ pass 1');
+    console.log('ℹ skipped 0');
+    console.log('✖ failing tests:');
+    console.log('test at fake/fleet-node-contract-db.test.mjs:5:3');
+    return 1;
+  }\n`);
+  const capacity = { needsFor: () => ({ physical: 1, commit: 1, cpu: 1 }), usage: async () => new Map(),
+    sample: async () => ({ physical: 64 * GIB, commit: 64 * GIB, cpu: 8 }) };
+  // The full-output contract is explicit intent, not a job attribute: force the job flag off and set the variable.
+  const actions = process.env.GITHUB_ACTIONS;
+  const fullOutput = process.env.CLUED_LOCAL_SUITE_FULL_OUTPUT;
+  process.env.GITHUB_ACTIONS = '';
+  process.env.CLUED_LOCAL_SUITE_FULL_OUTPUT = '1';
+  let terminal = '';
+  const { write: outWrite } = process.stdout;
+  const { write: errWrite } = process.stderr;
+  const capture = (chunk, ...rest) => {
+    terminal += String(chunk);
+    for (const arg of rest) if (typeof arg === 'function') arg();
+    return true;
+  };
+  let status;
+  process.stdout.write = capture;
+  process.stderr.write = capture;
+  try {
+    status = await slots.withLocalSuiteSlot('ci-suites', {
+      root: base, env: { ...process.env, RUNNER_TEMP: logs }, timeoutExit: 124, work: { selectorUrl: pathToFileURL(selector).href },
+    }, { directory: queue, capacity });
+  } finally {
+    process.stdout.write = outWrite;
+    process.stderr.write = errWrite;
+    if (actions === undefined) delete process.env.GITHUB_ACTIONS;
+    else process.env.GITHUB_ACTIONS = actions;
+    if (fullOutput === undefined) delete process.env.CLUED_LOCAL_SUITE_FULL_OUTPUT;
+    else process.env.CLUED_LOCAL_SUITE_FULL_OUTPUT = fullOutput;
+  }
+  assert.equal(status, 1);
+  assert.deepEqual(readdirSync(logs), [], `no log file when the caller asked for the full output, found ${readdirSync(logs)}`);
+  assert.match(terminal, /ℹ pass 1/);
+  assert.match(terminal, /ℹ skipped 0/);
+  assert.match(terminal, /✖ failing tests:/);
+  assert.match(terminal, /test at fake\/fleet-node-contract-db\.test\.mjs:5:3/);
 });

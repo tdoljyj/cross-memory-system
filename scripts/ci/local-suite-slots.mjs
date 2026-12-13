@@ -35,14 +35,16 @@ export const LOCAL_INTERRUPTED_EXIT = 130;
 const PREEMPTED = Symbol('preempted');
 
 // The suite's whole output goes to one log file, named by the unique request (the directory is the one the entry's other logs
-// use: RUNNER_TEMP, else the temp directory). The terminal gets only the failing lines and the file's path. In a CI job
-// (GITHUB_ACTIONS) the job's log IS the output: no file, the output is piped through as it was before.
+// use: RUNNER_TEMP, else the temp directory). The terminal gets only the failing lines and the file's path: the summary is the
+// display for a human at a local terminal. A CI job (GITHUB_ACTIONS) pipes the output through as it was before — the job's log
+// IS the output — and so does any programmatic caller that explicitly asks for the whole output
+// (CLUED_LOCAL_SUITE_FULL_OUTPUT=1, e.g. the fleet's nested replay, which reads the ℹ summaries and the failing block).
 const FAILURE_LINE = /^\s*(?:not ok\b|✖|LOCAL_SUITE_|local suite guard:)/;
 // A line starting with `::` is an Actions annotation (the entry prints ::error/::notice/::group with it): even on the local
 // path, where only the failing lines are shown, it is passed through.
 const ACTION_LINE = /^\s*::/;
 function teeSuiteOutput(child, suite, requestPath, env) {
-  if (process.env.GITHUB_ACTIONS === 'true') {
+  if (process.env.GITHUB_ACTIONS === 'true' || process.env.CLUED_LOCAL_SUITE_FULL_OUTPUT === '1') {
     child.stdout.pipe(process.stdout, { end: false });
     child.stderr.pipe(process.stderr, { end: false });
     return () => {};
