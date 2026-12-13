@@ -90,7 +90,7 @@
 | **单绿** | 任意时刻只有车头的当前 head 有合并位的绿。strict 永久开以后，它不再是"落地的树等于测过的树"的前提（[ADR 0007](adr/0007-strict-permanent.md)）。 | |
 | **撤绿** | 按 check run id 把一条合并位的绿改成 failure，两次读回确认后才记 `revoked`。 | `train-maintenance.mjs` |
 | **清扫（sweep）** | 找出并撤掉不该存在的绿：<br>- 增量清扫：每次第 10 段都做；<br>- 全量清扫：枚举所有 PR，分 `scope current` 和 `scope all`；<br>- 在 `train.sweep=audit` 下，全量清扫每天最多一轮，只作后台审计。 | `train-sweep.mjs` |
-| **`train.sweep`** | 取值 `gate` / `audit` / `off`，默认 `audit`：<br>- `audit`：strict 永久开，全量清扫不挡任何事；<br>- `off`：同 `audit`，但不跑全量；<br>- `gate`：回退路径，接管全量清扫挡住一切普通批次。 | `policy.mjs#TRAIN_SWEEP_DEFAULT` |
+| **`train.sweep`**（已删的旧键，读到即丢弃） | 取值 `gate` / `audit` / `off`，默认 `audit`：<br>- `audit`：strict 永久开，全量清扫不挡任何事；<br>- `off`：同 `audit`，但不跑全量；<br>- `gate`：回退路径，接管全量清扫挡住一切普通批次。 | `policy.mjs#TRAIN_SWEEP_DEFAULT` |
 | **strict** | GitHub 规则集里的 `strict_required_status_checks_policy`，即"分支必须是最新的"。按 Owner 决定 `9e2511fe` 永久开。 | [ADR 0007](adr/0007-strict-permanent.md) |
 | **strict-front 观察 / 证明** | 第 10 段写下的"当前车头可以发绿"的观察（合同 `train-strict-front-readiness/1`），有效期 `sweepFreshMs`（15 分钟）。第 8 段写前写后都会复核它。 | `strictFrontHeadDecision` |
 | **frontProofShort** | 车头批次在第 8 段之前，如果证明剩余有效期不足 3 分钟（`FRONT_PROOF_MARGIN_MS`），先跑一次第 10 段刷新。 | `executor.mjs` |

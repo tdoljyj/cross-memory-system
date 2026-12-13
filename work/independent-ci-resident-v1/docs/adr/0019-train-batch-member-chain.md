@@ -1,5 +1,6 @@
 # ADR 0019：批量真正上生产——描述符 /4 与两侧的成员链核对
 
+- 后记：策略 `train` 段与 `FLEET_TRAIN` 已删，读到即丢弃。
 - 状态：实现已合入；Owner 于 2026-11-17 决定准备启用 ADR 0018 的 push 落地，仓库侧前提正在补齐。船队统一值 `FLEET_TRAIN` 自 2026-11-20 起为 `push`、1（ADR 0018 §8 第 7 条，随版本生效）；多人批次仅在 `train.landing=push`、`train.batchMax>1` 且已装同版本链核对时生效，生产安装与首批结果须另行核实。
 - 日期：2026-11-08（设计与实现，合入旧编号版本 28）
 - Owner Decision：同 [ADR 0018](0018-bors-landing.md)（`9e2511fe` 第 6 项，Task `7d86cf41`）

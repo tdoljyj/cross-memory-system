@@ -300,7 +300,7 @@ test('fleet upgrade: safe to run again, and the nodes it cannot take in place go
   assert.deepEqual(await fs.readFile(path.join(dry.packageDir, 'package-manifest.json')), dryManifest, "the earlier run's package is untouched");
 });
 
-// Task 0b1516c0 (field 2026-11-23, TURING): the node on duty, a target with the train on, a fresh nodes list (5 minutes old) in which the
+// Task 0b1516c0 (field 2026-11-23, TURING): the node on duty, a target policy without the train block, a fresh nodes list (5 minutes old) in which the
 // other node still runs an older Source. "The other node has been upgraded since, the list is behind" and "it really is older" are the same
 // input here, so the precheck compares no Source across nodes: it passes on this node's own checks. The order (standby first) is step 8's
 // hand-over gate; one Source across the fleet is stage 10's TRAIN_SOURCE_MISMATCH at run time (source v2 train-sweep.test.mjs).
@@ -317,7 +317,7 @@ test('fleet upgrade: the node on duty is not refused on a nodes list that shows 
       { node: n.profile.nodeName, sourceManifestSha256: current.ciSourceManifestSha256, state: 'ACTIVE', lastHeartbeatAt: ago(60_000) },
       { node: 'desk', sourceManifestSha256: older, state: 'STANDBY', lastHeartbeatAt: ago(60_000) }] } } }));
   const r = await upgrade(w, n, { request: q.request, allowActiveUpgrade: true, noRequest: true });
-  assert.equal((await readJson(path.join(r.packageDir, 'config', 'policy.json'))).train.enabled, 'on', 'the target turns the train on');
+  assert.equal(Object.hasOwn(await readJson(path.join(r.packageDir, 'config', 'policy.json')), 'train'), false, 'the target policy has no train block');
   assert.deepEqual([r.status, r.code ?? null, r.ciPause, q.calls.length], ['FLEET_NODE_UPGRADE_PREPARED_NOT_REQUESTED', null, true, 0],
     JSON.stringify({ status: r.status, code: r.code, precheck: r.precheck }).slice(0, 3000));
   assert.match(r.precheck.status, /^PRECHECK_PASS/);
@@ -325,6 +325,33 @@ test('fleet upgrade: the node on duty is not refused on a nodes list that shows 
   // the same scene without the Owner's acceptance of the CI pause: the order gate answers, nothing requested
   const duty = await upgrade(w, n, { request: q.request });
   assert.deepEqual([duty.status, q.calls.length], ['FLEET_NODE_UPGRADE_HAND_OVER_FIRST', 0], JSON.stringify(duty).slice(0, 2000));
+});
+
+// task a423a4fe: the train block of the policy contract is gone. An installed node still carries it; the generic upgrade hands the installed
+// policy back to build-package (configInputsFor), which drops it: the new package's policy has no train, and the package is the new Source's.
+test('fleet upgrade: an installed policy that still carries the train block upgrades to a package whose policy has none', async t => {
+  const w = await getWorld();
+  const n = await nodeSite(t, 'e', w.fleet, { policyContract: POLICY_CONTRACT_V8 });
+  const at = (...p) => path.join(n.root, ...p);
+  const installedTrain = { enabled: 'on', nonFrontRuns: true, maintenanceEveryMs: 600_000, maintenanceMaxPerDay: 200, slotHardCapMinutes: 120,
+    frontBatchBudgetMs: 3_600_000, sweepFreshMs: 900_000, fullSweepMaxMs: 21_600_000, sweep: 'audit', landing: 'push' };
+  const policy = await readJson(at('config', 'policy.json'));
+  const policyBytes = JSON.stringify({ ...policy, train: installedTrain });
+  await fs.writeFile(at('config', 'policy.json'), policyBytes);
+  const receiptFile = at('install', 'install-receipt.json'), currentFile = at('upgrade', 'current.json');
+  const receipt = await readJson(receiptFile), cur = await readJson(currentFile);
+  receipt.policySha256 = cur.policySha256 = sha(policyBytes);
+  const receiptBytes = JSON.stringify(receipt);
+  await fs.writeFile(receiptFile, receiptBytes);
+  await fs.writeFile(currentFile, JSON.stringify({ ...cur, installReceiptSha256: sha(receiptBytes) }));
+  assert.deepEqual((await readJson(at('config', 'policy.json'))).train, installedTrain, 'the installed node carries the old train block');
+  const q = requester();
+  const r = await upgrade(w, n, { request: q.request, noRequest: true, allowActiveUpgrade: true });
+  assert.equal(r.status, 'FLEET_NODE_UPGRADE_PREPARED_NOT_REQUESTED', JSON.stringify({ status: r.status, code: r.code }).slice(0, 2000));
+  const built = await readJson(path.join(r.packageDir, 'config', 'policy.json'));
+  assert.equal(Object.hasOwn(built, 'train'), false, 'the package policy has no train block');
+  assert.equal(built.residentManifestSha256, w.release.source.resident_manifest_sha256, 'the package is the new Source\'s');
+  assert.equal(built.ciSourceManifestSha256, w.acceptance.ciSourceManifestSha256);
 });
 
 test('fleet upgrade fetch: one command takes the tar from the second source, checks its sha256, unpacks it and runs the UNPACKED upgrade.mjs; a wrong tar is never unpacked', { timeout: 900_000 }, async t => {
