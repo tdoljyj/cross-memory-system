@@ -736,7 +736,7 @@ test('b886f783 PR-D：20261213130000 登记为必需，排在清单末尾；生�
   assert.ok(row, '清单里有这条迁移');
   assert.equal(row.probe, 'fleetVersionPrefixPublic');
   assert.deepEqual(row.requires, ['20261212060000_fleet_version_v2.sql']);
-  assert.equal(plan.at(-1).file, file, '排在清单末尾');
+  assert.equal(plan.at(-2).file, file, '排在清单倒数第二（末尾是 b684bc4d 的证据窗口）');
   const sql = readbackSql(plan);
   const start = sql.indexOf("'fleetVersionPrefixPublic', (");
   assert.ok(start >= 0);
@@ -838,8 +838,8 @@ test('b886f783 PR-G：20261213120000 登记为必需、排在 PR-D 条目之前�
   assert.ok(row, '清单里有这条迁移');
   assert.equal(row.probe, 'fleetEvidenceCleanup');
   assert.deepEqual(row.requires, ['20261212060000_fleet_version_v2.sql', '20261212080000_fleet_version_gates_v1.sql']);
-  assert.equal(plan.at(-2).file, file, '排在 PR-D 的 20261213130000 之前、紧挨其前');
-  assert.equal(plan.at(-1).file, '20261213130000_fleet_version_prefix_public_v1.sql', '清单末尾是 PR-D 的前缀入口');
+  assert.equal(plan.at(-3).file, file, '排在 PR-D 的 20261213130000 之前、紧挨其前');
+  assert.equal(plan.at(-2).file, '20261213130000_fleet_version_prefix_public_v1.sql', 'PR-D 的前缀入口在 PR-G 之后');
   const sql = readbackSql(plan);
   const start = sql.indexOf("'fleetEvidenceCleanup', (");
   assert.ok(start >= 0);
@@ -1050,4 +1050,35 @@ test('9d29171f：publish 准入回执三项都不符时一次报全', async t =>
   assert.equal(refused?.code, 'FLEET_RELEASE_ADMISSION_REFUSED', JSON.stringify({ code: error?.code, rings: error?.rings }));
   assert.deepEqual(refused.detail?.checks?.map(row => [row.field, row.actual, row.expected]),
     [['status', 'FAIL', 'PASS'], ['repository', 'x/y', DEFAULT_REPO], ['commit', '0'.repeat(40), w.source.commit]], JSON.stringify(refused));
+});
+
+// 任务 b684bc4d：回岗证据窗口迁移登记为必需，配探针 fleetEvidenceWindow。没应用时旧库三处证据窗口硬写 5 分钟，回岗与维护准入会空等或误拒。
+// 探针读窗口函数的函数体是 20 分钟（不直接调用，旧库没有该函数）、主函数与 inline 版都读它、窗口函数不对任何角色开放。
+test('b684bc4d：20261213150000 登记为必需，排在清单末尾；生产现状只缺它一条，应用后不缺', () => {
+  const file = '20261213150000_fleet_evidence_window_v1.sql';
+  const plan = planOf('a'.repeat(40));
+  const row = plan.find(entry => entry.file === file);
+  assert.ok(row, '清单里有这条迁移');
+  assert.equal(row.probe, 'fleetEvidenceWindow');
+  assert.deepEqual(row.requires, ['20261130150000_train_executor_v1.sql']);
+  assert.equal(plan.at(-1).file, file, '排在清单末尾');
+  const sql = readbackSql(plan);
+  const start = sql.indexOf("'fleetEvidenceWindow', (");
+  assert.ok(start >= 0);
+  const probe = sql.slice(start).split(/\n'[A-Za-z]+', \(/)[0];
+  assert.match(probe, /fleet_evidence_max_age_v1\(\)/);
+  assert.ok(probe.includes("select interval '20 minutes'"));
+  assert.ok(probe.includes('statement_timestamp()-clued_private.fleet_evidence_max_age_v1()'));
+  assert.ok(probe.includes('clock_timestamp()-clued_private.fleet_evidence_max_age_v1()'));
+  assert.match(probe, /has_function_privilege\(r\.oid, p\.oid, 'EXECUTE'\)/, '窗口函数不对任何角色开放');
+  const ledger = entries => entries.map(({ name, version, digest }) => ({ name, version, digest }));
+  const productionNow = { base: true, applied: ledger(plan.filter(entry => entry.file !== file)),
+    interfaces: Object.fromEntries(plan.map(entry => [entry.probe, entry.file !== file])) };
+  assert.deepEqual(missingMigrations(plan, productionNow), [file]);
+  const after = { base: true, applied: ledger(plan), interfaces: Object.fromEntries(plan.map(entry => [entry.probe, true])) };
+  assert.deepEqual(missingMigrations(plan, after), []);
+  assert.throws(() => missingMigrations(plan, { ...after, interfaces: { ...after.interfaces, fleetEvidenceWindow: false } }),
+    { code: 'FLEET_MIGRATION_INTERFACE_MISMATCH' });
+  const notRequired = JSON.parse(readFileSync(new URL('../fleet/release-migrations-not-required.json', import.meta.url), 'utf8'));
+  assert.equal(notRequired.some(entry => entry.file === file), false, '登记为必需，不再声明“不需要发布”');
 });
