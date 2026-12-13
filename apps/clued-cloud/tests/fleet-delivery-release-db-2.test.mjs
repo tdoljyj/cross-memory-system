@@ -865,7 +865,8 @@ test('真库缺两条迁移时一次对账即报全缺项且不派 migrate，补
     };
     const readSnapshot = async () => (await admin.query(readbackSql(plan)))[1].rows[0].jsonb_build_object;
     for (const row of plan.slice(0, -2)) await record(row);
-    const before = withRewrittenProbesReady(plan, -2, await readSnapshot(), ['delivery', 'packageTimestamp', 'previousInterfaceGate']);
+    // 清单末两条现为 PR-G 的 120000 与 PR-D 的 130000，它们改写的函数没有更早的登记行再探：停在中途的库里不该有读回为假的探针。
+    const before = withRewrittenProbesReady(plan, -2, await readSnapshot(), []);
     assert.deepEqual(missingMigrations(plan, before), [lacking.file, last.file]);
     // The real release-migration-workflow; only GitHub is this test's. A refused replay fails the run and records no replay line, but the
     // log still carries the snapshot line the read-migrations step wrote.
