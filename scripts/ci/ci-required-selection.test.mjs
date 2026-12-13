@@ -3455,8 +3455,8 @@ test('PREPUSH_COMMANDS: every file a command names exists, and its runner budget
   }
   assert.deepEqual(PREPUSH_COMMANDS[0], { cwd: '.', argv: ['node', '--test', 'scripts/ci/main-entry-realpath.test.mjs'] });
   const budget = SUITE_COMMANDS['runner-budget-policy'];
-  assert.equal(PREPUSH_COMMANDS.length, 4 + budget.length);
-  budget.forEach((command, index) => assert.equal(PREPUSH_COMMANDS[1 + index], command, 'the same object, not a copy'));
+  assert.equal(PREPUSH_COMMANDS.length, 3 + selection.REPO_GUARD_TESTS.length + budget.length);
+  budget.forEach((command, index) => assert.equal(PREPUSH_COMMANDS[selection.REPO_GUARD_TESTS.length + index], command, 'the same object, not a copy'));
   // Task 77e88395: the real-clock scan, last; the clued-cloud suite's own object, written in one place.
   const scan = selection.CLOCK_SCAN_COMMAND;
   assert.deepEqual(scan, { cwd: '.', argv: ['node', 'scripts/ci/test-clock-scan.mjs', '--check', '--base', '{base}'] });
@@ -3630,7 +3630,7 @@ function clockTree(t, { grow }) {
 // The real command line. Its other commands need the whole repository: the loader answers them as passed without running
 // them, so the exit code is the scan's (and, on a selector without the scan, what an old tree's selector gives). pass names
 // the commands answered so; the one a case judges stays out of it (the ledger check needs apps/clued-cloud, which these trees lack).
-function prepushCli(t, root, extra, { pass = /main-entry-realpath|runner_budget_policy|check-tests-covered|ledger:verify/ } = {}) {
+function prepushCli(t, root, extra, { pass = /main-entry-realpath|test-output-capture|clued-release-door|runner_budget_policy|check-tests-covered|ledger:verify/ } = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'clued-prepush-cli-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const loader = path.join(dir, 'loader.mjs');
@@ -3771,7 +3771,7 @@ function coverageTree(t, { orphan }) {
 }
 
 test('137c2c7d prepush: a runner file under a non-test name is a red 1 from the coverage check; the same tree without it passes', (t) => {
-  const pass = /main-entry-realpath|runner_budget_policy|test-clock-scan|ledger:verify/;
+  const pass = /main-entry-realpath|test-output-capture|clued-release-door|runner_budget_policy|test-clock-scan|ledger:verify/;
   // Green first: the fixture alone passes, so the red below is the orphan's, not an incomplete tree's.
   const clean = coverageTree(t, { orphan: false });
   const green = prepushCli(t, clean.root, ['--base', clean.base], { pass });
