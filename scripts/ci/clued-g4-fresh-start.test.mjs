@@ -221,7 +221,40 @@ test('both G4 routes prove freshness before start, keep every database test, and
     assert.equal(route.includes('supabase stop'), false, 'cleanup must never invoke the CLI global prune');
     assert.match(route, /Preserve this attempt's safe allocation and cleanup diagnostics/);
     assert.match(route, /uses: \.\/\.github\/actions\/ci-temporary-storage/);
+    // A one-shot slot exports its own rootless socket; the route must not overwrite it.
+    assert.equal(route.includes('export DOCKER_HOST=unix:///var/run/docker.sock'), false);
   }
+});
+
+test('a one-shot slot\'s local rootless socket qualifies, remote and foreign contexts still do not', async () => {
+  const socket = 'unix:///run/clued-runner-slots/clued-ci-company-linux-01-07/docker.sock';
+  const f = workflowFixture(135);
+  try {
+    const env2 = { ...f.e, DOCKER_HOST: socket };
+    const seen = [];
+    // The slot's default context still points at /var/run while the job environment is authoritative.
+    const runtime = { ...f.runtime, docker: (...args) => { seen.push(args); return f.runtime.docker(...args); } };
+    assert.equal((await prepare(env2, runtime)).fresh_inventory, true);
+    for (const args of seen) {
+      const at = args.indexOf('--host');
+      assert.ok(at < 0 || args[at + 1] === socket, `docker must not be pinned to another host: ${JSON.stringify(args)}`);
+      assert.equal(args.includes('unix:///var/run/docker.sock'), false, 'the system socket is refused to the job');
+    }
+    const written = fs.readFileSync(env2.GITHUB_ENV, 'utf8');
+    assert.ok(written.includes(`DOCKER_HOST=${socket}\n`), 'the accepted endpoint is echoed back');
+    assert.equal(written.includes('unix:///var/run/docker.sock'), false);
+    assert.equal(verify(env2, runtime).history_matches, true);
+    for (const host of ['tcp://127.0.0.1:2375', 'ssh://user@host', 'unix://relative'])
+      await assert.rejects(() => prepare({ ...f.e, DOCKER_HOST: host }, f.runtime), /fresh_local_docker_only/);
+    await assert.rejects(() => prepare({ ...env2, DOCKER_CONTEXT: 'remote' }, f.runtime), /fresh_local_docker_only/);
+    // The old path keeps its default-context check.
+    await assert.rejects(() => prepare(f.e, { ...f.runtime, docker: (...args) =>
+      args[0] === 'context' ? JSON.stringify('tcp://1.2.3.4:2375') : f.runtime.docker(...args) }), /fresh_default_context_not_local/);
+  } finally { f.dispose(); }
+  const legacy = workflowFixture(136);
+  try {
+    assert.equal((await prepare(legacy.e, legacy.runtime)).fresh_inventory, true);
+  } finally { legacy.dispose(); }
 });
 
 const listen = async (port, host = '0.0.0.0') => {
