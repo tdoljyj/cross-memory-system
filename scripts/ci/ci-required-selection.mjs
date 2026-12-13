@@ -516,6 +516,10 @@ export const SUITE_COMMANDS = {
 export const PREPUSH_COMMANDS = [
   { cwd: '.', argv: ['node', '--test', 'scripts/ci/main-entry-realpath.test.mjs'] },
   ...SUITE_COMMANDS['runner-budget-policy'],
+  // Red a whole CI round (#1742, a migration without a final newline; task bdf94f6c): node scripts/migration-ledger.mjs verify reads
+  // tracked files and Node's standard library only, seconds, no database. The clued-cloud suite's own object. (production-schema-drift.test.mjs
+  // stays out: one test imports async-exit-hook, an npm dependency, and --run-prepush links none.)
+  SUITE_COMMANDS['clued-cloud'].find((command) => command.argv.join(' ') === 'npm run ledger:verify'),
   // Red a whole CI round on 12-11 (#1664, task 137c2c7d): about a second, git and the standard library; its {base} is --base.
   COVERAGE_COMMAND,
   // Red a whole CI round twice on 11-30 (Task 77e88395): seconds, git and the standard library; its {base} is --base.
