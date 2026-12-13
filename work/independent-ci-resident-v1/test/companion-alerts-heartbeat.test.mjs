@@ -55,7 +55,8 @@ function manualTime() {
 
 // 一台节点：生产心跳对着假服务器（answers 依次给出 HTTP 状态，用完后一直 200；reject(payload) 为真时回 400），pool 通道读一个
 // 分页池（w.pool，起始越过硬线），按 companion-main.mjs 的接线作为告警源交给心跳。profile 给定时 pool 通道用它的状态目录（模拟重启）。
-async function node(t, { answers = [], reject = null, profile = null } = {}) {
+// namedAlerts 给定时：载荷带 alerts 的 200 回执附 alerts_rejected（任务 c15fd2d4 的新服务端逐条点名）。
+async function node(t, { answers = [], reject = null, profile = null, namedAlerts = null } = {}) {
   const root = await tempRoot(t), time = manualTime();
   profile ??= await tempRoot(t);
   await fs.mkdir(path.join(root, 'secrets', 'heartbeat'), { recursive: true });
@@ -65,7 +66,8 @@ async function node(t, { answers = [], reject = null, profile = null } = {}) {
     const { p_input: payload } = JSON.parse(init.body);
     requests.push(payload);
     const code = reject?.(payload) ? 400 : answers.length ? answers.shift() : 200;
-    return { status: code, text: async () => (code === 200 ? JSON.stringify({ status: 'ok', received_at: new Date(time.clock()).toISOString() }) : '{"code":"fixture"}') };
+    return { status: code, text: async () => (code === 200 ? JSON.stringify({ status: 'ok', received_at: new Date(time.clock()).toISOString(),
+      ...(namedAlerts && payload.alerts?.length ? { alerts_rejected: namedAlerts } : {}) }) : '{"code":"fixture"}') };
   };
   const sources = [];
   const hb = companionHeartbeat({ root, nodeName: 'node-b', ghExe: 'gh', repo: 'r/r', fetchImpl, clock: time.clock,
@@ -282,6 +284,30 @@ test('单次 step 接口同样：带告警被拒即改发不带 alerts 的一拍
   await n.hb.step();
   assert.equal(n.requests.length, 3, JSON.stringify(n.requests.map(p => p.alerts ?? null)));
   assert.ok(!('alerts' in n.requests[2]));
+  assert.equal(n.hb.failures, 0);
+});
+
+// 任务 c15fd2d4：服务端把单条坏元素改为跳过并在回执点名（alerts_rejected），整拍照旧 ok：节点不改发、failures 不涨，
+// diagnostics 记下哪条为何（lastAlertRejections，随 recordDiagnostics 落 companion-heartbeat.json）。旧服务端整拍拒
+// （SERVER_REJECTED）的隔离回退照旧（上面两条），不受本条影响。
+test('服务端点名 alerts_rejected：拍 ok、failures 不涨、diagnostics 记下哪条为何', async t => {
+  const named = Object.freeze([{ index: 1, kind: 'retention', key: 'retention:archive:bad', reason: 'at_invalid' }]);
+  const n = await node(t, { namedAlerts: named });
+  await n.readings(2);
+  n.start();
+  await n.time.advance(MIN / 2);
+  assert.equal(n.requests.length, 1, JSON.stringify(n.requests.map(keysOf)));
+  assert.ok(n.requests[0]?.alerts?.length, 'alerts 照发');
+  assert.equal(n.hb.failures, 0, '拍 ok 不计 failures');
+  assert.equal(n.hb.diagnostics.lastErrorKind, null);
+  const diag = n.hb.diagnostics.lastAlertRejections;
+  assert.ok(Number.isFinite(Date.parse(diag.at)) && diag.at >= new Date(NOW).toISOString(), diag.at);
+  assert.deepEqual(diag.items, named);
+  // 不隔离：下一拍照样带同一条告警（云端收下了好的，坏的节点继续报）。
+  const sent = n.requests.length;
+  await n.time.advance(3 * MIN);
+  assert.ok(n.requests.length >= sent + 2, '心跳照常每分钟一拍');
+  assert.ok(n.requests.slice(sent).every(p => p.alerts?.length), JSON.stringify(n.requests.slice(sent).map(keysOf)));
   assert.equal(n.hb.failures, 0);
 });
 

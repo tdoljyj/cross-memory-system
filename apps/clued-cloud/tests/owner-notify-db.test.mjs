@@ -543,7 +543,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
     // 待通知并入未送达的告警行，送达照记 owner_notify_deliveries_v1；节点失联由云端按心跳沉默规则判，同一条推送发出。
     const NODE_NAME = 'TURING 测试节点';
     const nodeToken = hash();
-    const { nodeId } = await (async () => {
+    const { nodeId, project } = await (async () => {
       const project = uuid();
       await admin.query('begin');
       await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key,project_schema_version,project_recognized_v2)
@@ -561,7 +561,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
         values($1,$2,$3,$4,'{}'::jsonb,$5,$6,$7,$8,$9,$10,$11) returning node_id`,
       [owner, project, nodeBinding, NODE_NAME, sha('profile'), jwk(), jwk(), sha('identity'), sha('encryption'),
         sha('registration'), uuid()])).rows[0];
-      return { nodeId: row.node_id };
+      return { nodeId: row.node_id, project };
     })();
     // 节点的 CI 连接发心跳（命令门 ci_node_heartbeat），与节点侧 heartbeatPayload 同一组键，外加可选 alerts。
     const beat = (extra = {}) => value(anon, 'select public.clued_work_verify_v1($1,$2) v', [nodeToken,
@@ -663,23 +663,66 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       await beatOk();
     });
 
-    await t.test('15. 坏 alerts 被拒（未知键照旧拒）；失联只由云端判；告警表只给库内函数', async () => {
+    await t.test('15. 坏 alerts 逐条点名（只有 alerts 不是数组整拍拒；未知键照旧拒）；失联只由云端判；告警表只给库内函数', async () => {
       const good = { ...POOL, key: 'pool-alert:soft:x' };
       const { kind: _kind, ...noKind } = good;
-      for (const alerts of [null, {}, 'x', 1, [1], [null], [[]], [noKind], [{ ...good, extra: 1 }], [{ ...good, kind: '' }],
+      for (const alerts of [null, {}, 'x', 1]) {
+        await fails(beat({ alerts }), '22023', /ci_node_alerts_invalid/);
+      }
+      // 单条元素坏只跳过该条：整拍照收，回执点名（逐条断言见 15b）。
+      for (const alerts of [[1], [null], [[]], [noKind], [{ ...good, extra: 1 }], [{ ...good, kind: '' }],
         [{ ...good, key: '' }], [{ ...good, text: '' }], [{ ...good, kind: 1 }], [{ ...good, text: null }],
         [{ ...good, at: 'yesterday' }], [{ ...good, at: '2026-12-10' }], [{ ...good, at: 1765328523000 }],
-        [{ ...good, kind: 'node-silent' }], [good, { ...good, at: 'x' }]]) {
-        await fails(beat({ alerts }), '22023', /ci_node_alerts_invalid/);
+        [{ ...good, kind: 'node-silent' }], [{ ...good, kind: 'node-silent' }, { ...good, at: 'x' }]]) {
+        const heard = await beatOk({ alerts });
+        assert.ok(Array.isArray(heard.alerts_rejected), JSON.stringify(heard));
       }
       await fails(beat({ alert: [good] }), '22023', /work_claim_ci_command_invalid/);
       assert.equal(await value(admin, `select count(*)::int v from clued_private.owner_node_alerts_v1
-        where node_id=$1 and key=$2`, [nodeId, good.key]), 0, '一条坏的，整拍不落');
+        where node_id=$1 and key=$2`, [nodeId, good.key]), 0, '坏元素跳过，不落告警行');
       for (const role of ['anon', 'authenticated', 'service_role', GATEWAY_ROLE]) {
         assert.equal(await value(admin, "select has_table_privilege($1,'clued_private.owner_node_alerts_v1','SELECT,INSERT,UPDATE,DELETE') v",
           [role]), false, role);
       }
       await assertGatewayCloseoutBoundary(admin);
+    });
+
+    await t.test('15b. 一拍带一坏一好 alert：整拍 status ok、好告警落表、alerts_rejected 点名 index/kind/key/reason，拒绝落日志表', async () => {
+      const GOOD = { kind: 'retention', key: 'retention:reject:good', text: '好告警照收', at: '2026-12-10T03:00:00.000Z' };
+      const BAD = { kind: 'retention', key: 'retention:reject:bad', text: '', at: '2026-12-10T03:00:00.000Z' };
+      const heard = await beatOk({ alerts: [BAD, GOOD] });
+      assert.deepEqual(heard.alerts_rejected, [{ index: 0, kind: 'retention', key: 'retention:reject:bad', reason: 'text_empty' }]);
+      assert.equal(await value(admin, `select count(*)::int v from clued_private.owner_node_alerts_v1
+        where node_id=$1 and key=$2`, [nodeId, GOOD.key]), 1, '合法条照收');
+      assert.equal(await value(admin, `select count(*)::int v from clued_private.owner_node_alerts_v1
+        where node_id=$1 and key=$2`, [nodeId, BAD.key]), 0, '坏条跳过');
+      const log = (await admin.query(`select idx,kind,key,reason from clued_private.ci_node_alert_reject_log_v1
+        where node_id=$1 and key=$2 and reason='text_empty'`, [nodeId, BAD.key])).rows;
+      assert.deepEqual(log, [{ idx: 0, kind: 'retention', key: 'retention:reject:bad', reason: 'text_empty' }]);
+      // 节点列表每节点带 recent_alert_rejects（最近 10 条，最新的在前）；/ci-nodes 页读它点名。
+      // 原生会话门要一个 uuid 会话号且 auth.sessions 里有在期记录（照 ci-scheduling-stage1-fixture 的做法补一条）。
+      const sid = uuid();
+      await admin.query(`create table if not exists auth.sessions(id uuid primary key,user_id uuid not null references auth.users(id),not_after timestamptz)`);
+      await admin.query(`insert into auth.sessions(id,user_id) values($1,$2)`, [sid, owner]);
+      const listing = await native('clued_ci_nodes_v1', { project_id: project },
+        { sub: owner, role: 'authenticated', session_id: sid, aal: 'aal1',
+          amr: [{ method: 'password', timestamp: Number(await value(admin, "select floor(extract(epoch from clock_timestamp()))::bigint v")) }] });
+      const listed = listing.nodes.find((entry) => entry.node_id === nodeId);
+      assert.ok(listed, '节点在列表里');
+      const rejects = listed.recent_alert_rejects;
+      assert.ok(Array.isArray(rejects) && rejects.length > 0 && rejects.length <= 10, JSON.stringify(rejects));
+      const named = rejects.find((entry) => entry.key === BAD.key && entry.reason === 'text_empty');
+      assert.ok(named, JSON.stringify(rejects));
+      assert.deepEqual([named.index, named.kind], [0, 'retention']);
+      assert.equal(typeof named.at, 'string'); assert.ok(named.at.length > 0, JSON.stringify(named));
+      // 没有拒绝时回执带空数组。
+      const clean = await beatOk({ alerts: [GOOD] });
+      assert.deepEqual(clean.alerts_rejected, []);
+      // 拒绝日志表只给库内函数：任何业务角色都读不得。
+      for (const role of ['anon', 'authenticated', 'service_role', GATEWAY_ROLE]) {
+        assert.equal(await value(admin, "select has_table_privilege($1,'clued_private.ci_node_alert_reject_log_v1','SELECT,INSERT,UPDATE,DELETE') v",
+          [role]), false, role);
+      }
     });
 
     // 16：告警表的保留规则（retention-classes.json 里 class=rule；FABLE-prod-db-shrink-v2-20261124 §7）。每段失联一行、每个新 key

@@ -794,7 +794,7 @@ test('the reply is read tolerantly; the wire call posts the CI command door with
       effective_at: '2026-11-01T10:05:00+00:00', trigger: 'silent', created_at: '2026-11-01T10:00:00+00:00' }, { receipt_id: 'x' }, 'junk'] };
   assert.deepEqual(parseHeartbeatReply(ok), { ok: true, receivedAt: '2026-11-01T10:00:00.123Z', tokenRefused: false, notRegistered: false, serverNotReady: false, connectionOnly: false, watchdogTickAt: Date.parse('2026-11-01T09:59:00Z'), watchdogStale: false,
     nodeBindingId: null, viaLink: null, autoHandovers: [{ receiptId: RECEIPT, from: '0a1b2c3d-0000-4000-8000-0000000000aa', to: '0a1b2c3d-0000-4000-8000-0000000000ee', at: '2026-11-01T10:05:00.000Z', trigger: 'silent',
-      createdAt: '2026-11-01T10:00:00.000Z' }] });
+      createdAt: '2026-11-01T10:00:00.000Z' }], alertsRejected: [] });
   // missing or odd optional parts never fail the beat
   for (const v of [{ status: 'ok' }, { status: 'ok', watchdog: 'x', auto_handovers: {} }, { status: 'ok', watchdog: { last_tick_at: null, stale: 'yes' }, auto_handovers: null }]) {
     const r = parseHeartbeatReply(v);
