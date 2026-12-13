@@ -10,6 +10,14 @@ on:
     paths:
       - 'scripts/ci/runner-jit/**'
       - 'scripts/ci/self-hosted/node-profiles.json'
+  # The first deploy: scripts/ci/runner-jit/bootstrap.mjs dispatches it (first_deploy=true) once it has written the
+  # environment secret and var; the Worker has no GitHub App secrets yet, so that run may still see 503 NOT_CONFIGURED.
+  workflow_dispatch:
+    inputs:
+      first_deploy:
+        description: 'The Worker does not hold its GitHub App secrets yet (set by bootstrap.mjs right after this run)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -28,6 +36,8 @@ jobs:
     permissions:
       contents: read
     environment: clued-ci-jit
+    # A dispatch from any other ref must not reach the environment's secrets.
+    if: ${{ github.event_name == 'push' || github.ref == 'refs/heads/main' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         timeout-minutes: 3
@@ -64,3 +74,25 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CI_JIT_CLOUDFLARE_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CI_JIT_CLOUDFLARE_ACCOUNT_ID }}
         run: npx wrangler deploy --config ../../scripts/ci/runner-jit/wrangler.jsonc
+      - name: Smoke the runner JIT issuer
+        if: ${{ steps.token.outputs.ready == 'true' }}
+        timeout-minutes: 3
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CI_JIT_CLOUDFLARE_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CI_JIT_CLOUDFLARE_ACCOUNT_ID }}
+          FIRST_DEPLOY: ${{ inputs.first_deploy }}
+        run: |
+          set -eu
+          sub=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" |
+            node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>process.stdout.write(JSON.parse(d).result.subdomain))')
+          url="https://clued-ci-runner-jit.${sub}.workers.dev/v1/runner/jit"
+          # An empty body must be refused as malformed (400 INPUT_INVALID); 503 NOT_CONFIGURED means the GitHub App
+          # secrets are missing, which only the first deploy (before bootstrap.mjs writes them) may report.
+          status=$(curl -sS -o "$RUNNER_TEMP/smoke.json" -w '%{http_code}' -X POST "$url")
+          cat "$RUNNER_TEMP/smoke.json"; echo
+          if [ "$status" = 400 ] && grep -q INPUT_INVALID "$RUNNER_TEMP/smoke.json"; then exit 0; fi
+          if [ "$status" = 503 ] && grep -q NOT_CONFIGURED "$RUNNER_TEMP/smoke.json" && [ "$FIRST_DEPLOY" = true ]; then
+            echo "::notice::first deploy: the Worker is not configured yet"; exit 0
+          fi
+          echo "::error::runner JIT issuer smoke failed: HTTP $status"; exit 1
