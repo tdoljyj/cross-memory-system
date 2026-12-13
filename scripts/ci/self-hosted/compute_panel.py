@@ -71,9 +71,6 @@ LOW_MEMORY_GB = 1.0
 # swings far more than free disk between probes, so it gets the larger share.
 DISK_CLEAR_GB = LOW_DISK_GB + 5.0
 MEMORY_CLEAR_GB = LOW_MEMORY_GB + 0.5
-# CI stall (resident_stall): the resident's DUTY_WINDOW_MS, and the word its node on duty starts each status with.
-STALL_AFTER = timedelta(minutes=30)
-DUTY_WORD = "当班"
 # The per-PR hint the resident writes on a behind head (pr-status.mjs describe): pending while the robot
 # (clued-front-main-merge) has yet to take main in, failure in older packages; never a batch result nor a stall.
 BEHIND_HINT = "落后 main"
@@ -547,65 +544,11 @@ def resident_latest(combined: list[tuple[int, dict]]) -> dict[str, dict]:
     return latest
 
 
-def resident_rows(status: dict) -> list[dict]:
-    """The resident-queue rows of one head (its latest per node, or its history), newest first."""
-    rows = [row for row in status.get("statuses") or [] if RESIDENT_CONTEXT.match(str(row.get("context", "")))]
-    return sorted(rows, key=lambda row: row.get("updated_at") or row.get("created_at") or "", reverse=True)
-
-
-def row_time(row: dict | None) -> datetime | None:
-    return parse_time(row.get("updated_at") or row.get("created_at")) if row else None
-
-
-def is_duty(row: dict) -> bool:
-    return str(row.get("description", "")).startswith(DUTY_WORD)
-
-
-def waiting_since(client: GitHub, sha: str) -> datetime | None:
-    """When a node was last on duty for this head, from its newest 100 statuses; never on duty: its first resident row."""
-    history = resident_rows({"statuses": client.get(f"/commits/{sha}/statuses", {"per_page": 100}) or []})
-    return row_time(next((row for row in history if is_duty(row)), history[-1] if history else None))
-
-
-def resident_stall(client: GitHub, pulls: list[dict], combined: list[tuple[int, dict]], now: datetime) -> list[dict]:
-    """The open PRs whose resident work nobody moves (board row 26, gap 2): CI is stalled.
-
-    A head waits on the residents when its newest resident row is pending or error (success and failure are
-    results, such as 已完成). A 落后 main hint (BEHIND_HINT, pending since Task 484bddac) waits on the robot that
-    takes main in, not on the residents, so it is never a stall (Task bc982192). It is stalled when no node has been on duty for it for STALL_AFTER:
-    a node on duty rewrites 当班 on every queued commit at least every 14 minutes (the resident's
-    DUTY_REFRESH_MS), so STALL_AFTER is its DUTY_WINDOW_MS. An error row (HALT, or a status no longer updated)
-    is a stall at once: a HALT never hands over (Decision 199cf3de) and waits for the Owner. Only a head whose
-    newest row is neither 当班 nor error costs a read (its history: since when nobody was on duty).
-    """
-    drafts = {pull.get("number") for pull in pulls if pull.get("draft")}
-    stalled = []
-    for number, status in combined:
-        rows = resident_rows(status)
-        if number in drafts or not rows or rows[0].get("state") not in ("pending", "error"):
-            continue
-        if str(rows[0].get("description", "")).startswith(BEHIND_HINT):
-            continue  # behind main: waits for the robot's merge of main, the residents have nothing to do
-        since = row_time(next((row for row in rows if is_duty(row)), None))
-        if since is not None and now - since < STALL_AFTER:
-            continue  # a node is on duty for it and alive
-        if rows[0].get("state") != "error":
-            if since is None and status.get("sha"):
-                since = waiting_since(client, status["sha"])
-            if since is None or now - since < STALL_AFTER:
-                continue
-        stalled.append({"pr": number, "node": RESIDENT_CONTEXT.match(rows[0]["context"]).group(1),
-                        "description": rows[0].get("description"), "since": iso(since) if since else None})
-    return stalled[:RESIDENT_PULLS]
-
-
-def collect_residents(client: GitHub, now: datetime,
-                      limit: int = RESIDENT_PULLS) -> tuple[dict[str, dict], dict[str, str], list[dict]]:
-    """The resident state per node, the failed batches on the open PRs' current heads, and the stalled ones."""
+def collect_residents(client: GitHub, limit: int = RESIDENT_PULLS) -> tuple[dict[str, dict], dict[str, str]]:
+    """The resident state per node, and the failed batches on the open PRs' current heads."""
     pulls = client.get("/pulls", {"state": "open", "sort": "updated", "direction": "desc", "per_page": limit}) or []
     combined = [(pull["number"], client.get(f"/commits/{pull['head']['sha']}/status") or {}) for pull in pulls[:limit]]
-    return (resident_latest(combined), batch_failures(pulls[:limit], combined),
-            resident_stall(client, pulls[:limit], combined, now))
+    return resident_latest(combined), batch_failures(pulls[:limit], combined)
 
 
 def batch_failures(pulls: list[dict], combined: list[tuple[int, dict]]) -> dict[str, str]:
@@ -1071,23 +1014,8 @@ def scan_duplicates(client: GitHub, now: datetime, previous: dict) -> dict:
             "settled": settled}
 
 
-def alerts_for(pool: dict[str, dict], residents: dict[str, dict], stall: list[dict] | None = None) -> dict[str, str]:
+def alerts_for(pool: dict[str, dict], residents: dict[str, dict]) -> dict[str, str]:
     alerts = {}
-    # A HALTed node's alert already names the node and its reason, and exists before any PR queues; the PRs its HALT
-    # holds up are added to it rather than said again as a stall. Keyed by node, it is not announced again (nor
-    # "recovered") when PRs come or go. Only a stall no HALT explains (a pause, a silent node) is its own alert.
-    halted = {node for node, row in residents.items() if row["halted"]}
-    held_up: dict[str, list[int]] = {}
-    for item in stall or []:
-        if item["node"] in halted:
-            held_up.setdefault(item["node"], []).append(item["pr"])
-    stall = [item for item in stall or [] if item["node"] not in halted]
-    if stall:
-        # One key for the whole stall: more PRs or newer texts during it are not a new alert.
-        shown = "；".join(f"PR #{item['pr']}（{item['node']}：{cell(item.get('description'))}）" for item in stall[:3])
-        alerts["stall"] = (f"CI 停摆：{len(stall)} 个 PR 在等常驻执行器，没有节点当班推进"
-                           f"（停机，或 {int(STALL_AFTER.total_seconds() // 60)} 分钟无人当班）：{shown}"
-                           + ("；……" if len(stall) > 3 else ""))
     for name, node in pool.items():
         if node["status"] == "offline":
             alerts[f"offline:{name}"] = f"{name} 离线（最近一次探测成功：{node['last_probe'] or '无'}）"
@@ -1097,9 +1025,7 @@ def alerts_for(pool: dict[str, dict], residents: dict[str, dict], stall: list[di
                 if flag == "governance" else f"{name} {'磁盘' if flag == 'disk' else '内存'}不足")
     for node, row in residents.items():
         if row["halted"]:
-            prs = held_up.get(node, [])
-            alerts[f"halt:{node}"] = (f"常驻执行器 {node} 停机或未更新：{cell(row.get('description'))}（PR #{row.get('pr')}）"
-                                      + (f"；CI 停摆，{len(prs)} 个 PR 在等：" + "、".join(f"#{pr}" for pr in prs) if prs else ""))
+            alerts[f"halt:{node}"] = f"常驻执行器 {node} 停机或未更新：{cell(row.get('description'))}（PR #{row.get('pr')}）"
     return alerts
 
 
@@ -1318,21 +1244,20 @@ def build(client: GitHub, now: datetime, state: dict) -> dict:
         said = "；".join(part for part in (f"另有 {bad} 项违规" if bad else "",
                                          f"另有 {len(extra) - bad} 项旧记录未记类别（不算违规）" if len(extra) - bad else "") if part)
         events[f"dup-more:{duplicates.get('as_of')}"] = f"重复执行：{said}，见面板“重复执行”表"
-    stall = None
     if client.low():
         errors.append("residents: 额度不足，沿用上一轮常驻状态")
         residents = None
     else:
-        collected = attempt("residents", lambda: collect_residents(client, now), None)
-        residents, stall = (collected[0], collected[2]) if collected else (None, None)
+        collected = attempt("residents", lambda: collect_residents(client), None)
+        residents = collected[0] if collected else None
         events.update(collected[1] if collected else {})
         merges = attempt("merges", lambda: recent_merges(client, parse_time(state.get("events_at"))), None)
         if merges is not None:  # a failed read keeps the window open, so its merges are announced next run
             events.update(merges)
             state["events_at"] = iso(now)
-    if residents is None:  # keep the last known resident state (and its HALT and stall alerts) rather than clearing it
-        residents, stall = state.get("residents") or {}, state.get("stall") or []
-    state["residents"], state["stall"] = residents, stall
+    if residents is None:  # keep the last known resident state (and its HALT alerts) rather than clearing it
+        residents = state.get("residents") or {}
+    state["residents"] = residents
     return {
         "schema": SCHEMA,
         "generated_at": iso(now),
@@ -1343,7 +1268,7 @@ def build(client: GitHub, now: datetime, state: dict) -> dict:
         "metrics": metrics,
         "duplicates": {**{key: duplicates[key] for key in ("as_of", "window_days", "heads_read", "skipped", "total", "totals", "omitted") if key in duplicates},
                        "found": (duplicates.get("found") or [])[:DUP_ROWS]},
-        "alerts": alerts_for(pool, residents, stall),
+        "alerts": alerts_for(pool, residents),
         "events": events,
         "errors": errors,
     }
