@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 const { identity, freshConfig, requireUnused, verifyHistory, migrationSources, verifySourceState, verifyContainer,
   prepare, verify, verifyConfiguration, cleanup, freshPortMap, parsePortPolicy, publishedPorts,
-  startupLockPath, verifyStartupLock, portCandidates, probePorts, PORT_BLOCK_LIMIT } = await import(process.env.CLUED_G4_TEST_MODULE_PATH ?
+  startupLockPath, verifyStartupLock, portCandidates, probePorts, PORT_BLOCK_LIMIT, dockerArgv } = await import(process.env.CLUED_G4_TEST_MODULE_PATH ?
     pathToFileURL(process.env.CLUED_G4_TEST_MODULE_PATH).href : new URL('./clued-g4-fresh-start.mjs', import.meta.url));
 const fixtureFile = relative => process.env.CLUED_G4_TEST_REPO_ROOT ? path.join(process.env.CLUED_G4_TEST_REPO_ROOT, relative) : new URL('../../' + relative, import.meta.url);
 
@@ -255,6 +255,12 @@ test('a one-shot slot\'s local rootless socket qualifies, remote and foreign con
   try {
     assert.equal((await prepare(legacy.e, legacy.runtime)).fresh_inventory, true);
   } finally { legacy.dispose(); }
+});
+
+test('the real docker adapter is pinned to the accepted endpoint, not the system socket', () => {
+  const socket = 'unix:///run/clued-runner-slots/clued-ci-company-linux-01-07/docker.sock';
+  assert.deepEqual(dockerArgv(socket, ['info']), ['--host', socket, 'info']);
+  assert.deepEqual(dockerArgv('unix:///var/run/docker.sock', ['ps']), ['--host', 'unix:///var/run/docker.sock', 'ps']);
 });
 
 const listen = async (port, host = '0.0.0.0') => {

@@ -186,7 +186,7 @@ jobs:
           flock --exclusive --timeout 300 9 || { echo '::error::fresh_start_lock_timeout'; exit 1; }
           export CLUED_G4_START_LOCK_FD=9
           export CLUED_G4_FRESH_PROJECT="clued-g4-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          export DOCKER_HOST=unix:///var/run/docker.sock DOCKER_CONTEXT=default
+          export DOCKER_CONTEXT=default
           node ../../scripts/ci/clued-g4-fresh-start.mjs --prepare
           npx --yes --cache "$HOME/.npm" --prefer-offline --fetch-retries=5 --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase start
           # start applies the full migration chain once to a proven empty project.
@@ -325,7 +325,7 @@ jobs:
           flock --exclusive --timeout 300 9 || { echo '::error::fresh_start_lock_timeout'; exit 1; }
           export CLUED_G4_START_LOCK_FD=9
           export CLUED_G4_FRESH_PROJECT="clued-g4-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          export DOCKER_HOST=unix:///var/run/docker.sock DOCKER_CONTEXT=default
+          export DOCKER_CONTEXT=default
           node ../../scripts/ci/clued-g4-fresh-start.mjs --prepare
           npx --yes --cache "$HOME/.npm" --prefer-offline --fetch-retries=5 --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase start
           node ../../scripts/ci/clued-g4-fresh-start.mjs --verify

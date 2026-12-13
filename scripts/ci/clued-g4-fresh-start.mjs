@@ -11,7 +11,10 @@ const SHA = /^[a-f0-9]{40}$/;
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 const need = (value, code) => { if (!value) throw new Error(code); };
 const defaultGit = (...args) => execFileSync('git', args, { encoding: 'utf8' });
-const defaultDocker = (...args) => execFileSync('docker', ['--host', SOCKET, ...args], {
+// The job environment's DOCKER_HOST is the one endpoint source; SOCKET is only the default.
+const endpointOf = (env) => env.DOCKER_HOST || SOCKET;
+export const dockerArgv = (endpoint, args) => ['--host', endpoint, ...args];
+export const defaultDocker = (endpoint = SOCKET) => (...args) => execFileSync('docker', dockerArgv(endpoint, args), {
   encoding: 'utf8', timeout: 30_000, maxBuffer: 2 * 1024 * 1024,
 });
 
@@ -233,10 +236,13 @@ export function verifyPreparedConfiguration(source, actual, env, marker = readMa
 function configAt(root) { return path.join(root, CONFIG); }
 
 function requireLocal(env, runtime) {
-  need(runtime.platform === 'linux' && (!env.DOCKER_HOST || env.DOCKER_HOST === SOCKET) &&
+  // Any absolute unix socket is local by definition (a one-shot slot's rootless dockerd); tcp/ssh never is.
+  need(runtime.platform === 'linux' && /^unix:\/\/\/[^\0]+$/.test(endpointOf(env)) &&
     (!env.DOCKER_CONTEXT || env.DOCKER_CONTEXT === 'default'), 'fresh_local_docker_only');
-  const endpoint = JSON.parse(runtime.docker('context', 'inspect', 'default', '--format', '{{json .Endpoints.docker.Host}}').trim());
-  need(endpoint === SOCKET, 'fresh_default_context_not_local');
+  if (!env.DOCKER_HOST) {
+    const endpoint = JSON.parse(runtime.docker('context', 'inspect', 'default', '--format', '{{json .Endpoints.docker.Host}}').trim());
+    need(endpoint === SOCKET, 'fresh_default_context_not_local');
+  }
   const daemon = JSON.parse(runtime.docker('info', '--format', '{{json .ID}}').trim());
   startupLockPath(daemon); // Validate before this value can select a host lock.
   return daemon;
@@ -251,14 +257,14 @@ function defaultApplyMigrations(root) {
 }
 
 // Test-only command boundaries; the CLI always uses these fixed host defaults.
-const adapters = (overrides = {}) => ({ git: defaultGit, docker: defaultDocker, fs, portProbe: probePorts,
+const adapters = (overrides = {}, env = process.env) => ({ git: defaultGit, docker: defaultDocker(endpointOf(env)), fs, portProbe: probePorts,
   startLock: verifyStartupLock, applyMigrations: defaultApplyMigrations,
   portPolicy: () => parsePortPolicy(fs.readFileSync('/proc/sys/net/ipv4/ip_local_port_range', 'utf8'),
     fs.readFileSync('/proc/sys/net/ipv4/ip_local_reserved_ports', 'utf8')),
   platform: process.platform, ...overrides });
 
 export async function prepare(env = process.env, overrides) {
-  const runtime = adapters(overrides);
+  const runtime = adapters(overrides, env);
   const { git, docker, fs } = runtime;
   const daemon = requireLocal(env, runtime);
   runtime.startLock(daemon, env, fs);
@@ -304,14 +310,14 @@ export async function prepare(env = process.env, overrides) {
   fs.writeFileSync(markerPath(env), JSON.stringify(marker) + '\n', { flag: 'wx' });
   fs.writeFileSync(configAt(root), config);
   need(env.GITHUB_ENV, 'fresh_github_environment_required');
-  fs.appendFileSync(env.GITHUB_ENV, `CLUED_G4_FRESH_PROJECT=${id.project}\nDOCKER_HOST=${SOCKET}\nDOCKER_CONTEXT=default\n`);
+  fs.appendFileSync(env.GITHUB_ENV, `CLUED_G4_FRESH_PROJECT=${id.project}\nDOCKER_HOST=${endpointOf(env)}\nDOCKER_CONTEXT=default\n`);
   marker.prepared = true;
   fs.writeFileSync(markerPath(env), JSON.stringify(marker) + '\n');
   return { project: id.project, fresh_inventory: true, migrations: migrations.length, port_base: base, ports };
 }
 
 export function verifyConfiguration(env, overrides) {
-  const runtime = adapters(overrides);
+  const runtime = adapters(overrides, env);
   const { git, fs } = runtime;
   const daemon = requireLocal(env, runtime);
   const root = git('rev-parse', '--show-toplevel').trim();
@@ -326,7 +332,7 @@ export function verifyConfiguration(env, overrides) {
 }
 
 export function verify(env = process.env, overrides) {
-  const runtime = adapters(overrides);
+  const runtime = adapters(overrides, env);
   const { docker } = runtime;
   const { root, marker } = verifyConfiguration(env, runtime);
   runtime.startLock(marker.daemon_id, env, runtime.fs);
@@ -415,7 +421,7 @@ const cleanupAction = (code, action) => {
 /** No Supabase global prune, forced removal, name glob deletion or foreign
  * stop. Unknown identity/exit leaves the remaining resources and diagnostics. */
 export function cleanup(env = process.env, overrides) {
-  const runtime = adapters(overrides), { docker, fs } = runtime;
+  const runtime = adapters(overrides, env), { docker, fs } = runtime;
   const { marker } = verifyConfiguration(env, runtime);
   try {
     const resources = cleanupAction('fresh_cleanup_inventory_unknown', () => cleanupSnapshot(docker, marker.project));
