@@ -77,6 +77,16 @@ export async function deliverRelease({ version, dir, repository = DEFAULT_REPO, 
     const stat = await deliverAsset({ fetch: () => fetch(name), file: path.join(target, name), hash });
     assets.push({ name, sha256: hash, size: stat.size });
   }
+  // acceptance.json 不在 candidate 清单里：它是发布后单独上传的 Owner 验收记录，清单没点它的名，也不因“不在清单”被拒。
+  // bootstrap.ps1 的 Get-RequiredAssets 点名 fleet-node-<v>.acceptance.json，所以用同一个匿名 fetch 把它下到同一目录，
+  // 摘要与大小照下到的字节算，一起进 ready.json。下不到就按现有错误码抛出，不吞。
+  const acceptanceName = `${tag}.acceptance.json`;
+  const acceptanceFile = path.join(target, acceptanceName);
+  check(await fetch(acceptanceName), 'FETCH_ASSET_MISSING', acceptanceName);
+  const acceptanceStat = await fs.stat(acceptanceFile);
+  assets.push({ name: acceptanceName, sha256: await sha256File(acceptanceFile), size: acceptanceStat.size });
+  // assets 按名字字节序：与 candidate 资产同一次排序，不依赖下成的先后。
+  assets.sort((a, b) => Buffer.compare(Buffer.from(a.name), Buffer.from(b.name)));
   // 字段名与 bootstrap 的校验一致（另一个执行在写）：version + assets[{name, sha256, size}]，不要改。
   await fs.writeFile(path.join(target, 'ready.json'), `${JSON.stringify({ version, assets }, null, 2)}\n`);
   return { ok: true, version, dir: target, assets };
