@@ -27,10 +27,10 @@
   - 都没有就拒绝，拒绝里带上这个 Binding 对该 Task 的待确认请求（没有就新建，建议 24 小时、5 次），Worker 补上绝对链接 `owner_request.confirm_url`；原来的 `owner_exemption_path` 不再返回。
   - 新豁免停发：`clued_work_claim_exemption_confirmation_issue_v1` 返回 `work_claim_exemption_retired`；迁移前已发出的第 1 步令牌仍可确认。`/work-claims/exemption` 改为说明页，指向 `/grants`。
   - 已上线（2026-10-03）：生产迁移版本 `20261003035202`（Decision `a9cb070a`），发布 run 37094621010。
-- 第 4 步（Owner 授权 2026-10-03，Task `2a31ca2a`）：迁移 `20261003170000_owner_grants_release_door.sql`，测试 `tests/owner-grants-release-door-db.test.mjs`、`scripts/ci/clued-release-grant.test.mjs`、`tests/production-release-gate.test.mjs`。
+- 第 4 步（Owner 授权 2026-10-03，Task `2a31ca2a`；已由 2026-11-19 数据库身份取代，令牌、标 Binding、提示开关均已退役，现行做法见 §6.1）：迁移 `20261003170000_owner_grants_release_door.sql`，测试 `tests/owner-grants-release-door-db.test.mjs`、`tests/production-release-gate.test.mjs`（原令牌脚本的测试随脚本删除，现为 `scripts/ci/clued-release-door.test.mjs`）。
   - 门口函数 `clued_owner_grant_door_consume_v1`（Binding，`context:write`）：只接受登记了 `release-workflow` 门口的动作；按动作与资源找授权，不看受权方和 Task（Owner 选择）。用掉一次记 `OWNER_GRANT_USED` Receipt（`door: release-workflow`）。没有授权就复用或新建这个 Binding 的待确认请求（建议 1 次、24 小时）并返回。
-  - 发布 workflow：job 进 `clued-release` environment；新增 `migrate` 模式（输入 `migrations`，逗号分隔的文件名）；`deploy` 与 `migrate` 先跑 `scripts/ci/clued-release-grant.mjs`。
-  - 授权检查先只提示（Owner 选择）：Owner 设仓库变量 `CLUED_RELEASE_GRANT_ENFORCE=true` 后才拦。
+  - 发布 workflow：job 进 `clued-release` environment；新增 `migrate` 模式（输入 `migrations`，逗号分隔的文件名）；`deploy` 与 `migrate` 先跑 `scripts/ci/clued-release-door.mjs`（原令牌脚本已删除）。
+  - 授权检查先只提示（Owner 选择）：当时靠一个仓库变量打开拦截；该提示模式与变量已随 2026-11-19 的数据库身份取代而退役，现在没有授权一律拦下（§6.1）。
   - Agent 合同升到第 20 版，§6.6 写明发布与迁移前按提交申请授权。
 - 自动审批开关（§12，后继 Owner Decision `78388e18`，Task `9b560d13`）：持久设置迁移 `20261013023000_owner_auto_approve_persistent_switch.sql`，测试 `tests/owner-auto-approve-db.test.mjs`、`tests/owner-auto-approve-persistent-db.test.mjs`、`tests/owner-auto-approve-ui.test.mjs`、`tests/owner-grants-ui.test.mjs`。后继需正式迁移与 Worker 发布后生效；原限时实施（Decision `5ce219c6`、Task `8eb340c7`、迁移 `20261008170000_owner_auto_approve_v1.sql`）保留为已完成历史。
 - 批完自动告诉 Agent（§13，Owner Decision `973e1b5b`，Task `d5bd604e`）：迁移 `20261009020000_owner_request_answers_v1.sql`，测试 `tests/owner-request-answers-db.test.mjs`、`tests/owner-requests-transport.test.mjs`、`tests/agent-messages-transport.test.mjs`。需生产迁移与 Worker 发布后生效。
@@ -207,15 +207,13 @@ Owner 同一天内同类的确认，只需要在第一次时选"管一段时间"
   应用后的行以应用时刻为 `version`，不是文件时间戳；行与文件的对应关系记录在 `apps/clued-cloud/supabase/ledger/production-history.json`（迁移账本，`docs/maintenance/migration-ledger.md`）。新增迁移文件不用改账本（文件须是 `migrate` 模式能应用的：14 位时间戳、新的短名、LF 正文且以换行结尾）；`migrate` 跑完后，下一个 PR 把新行补进账本并更新 `history_through`。发布前门先校验账本本身，再与生产历史比对：`history_through` 及之前账本缺的行一律拦下；之后的行只有正好是 `migrate` 模式为待应用文件记下的样子（14 位版本号、行名等于文件短名、正文就是文件原文、账本里没有同名行、生产里也没有其他同名行）才只提示，其他对不上的行一律拦下。
 - **`deploy` 与 `migrate` 改动生产之前先做授权检查**（传话口）：`migrate` 在迁移凭据检查之后、应用之前；`deploy` 在发布前门与部署凭据检查都通过之后、第一个改动生产的步骤之前，所以被门拦下的发布不消耗授权（2026-10-05，run 37329072487 消耗了授权后才被门拦下）。
   - 调用 Clued 的 `clued_private.release_door_v1`，动作分别是 `release.production`、`migration.production`，资源是 `repo:tdoljyj/cross-memory-system/<40 位提交>`（迁移是该提交下的 `apps/clued-cloud/supabase/migrations/<文件>`），只认登记仓库下这两种形状。
-  - 发布身份是数据库登录，不是令牌（2026-11-19，迁移 `20261119130000_release_door_db_identity_v1`）：工作流用 `clued-release` environment 里本来就有的 `CLUED_MIGRATION_DATABASE_URL` 直连调用；该函数只有这个登录角色能执行，不在 PostgREST 上。发布身份登记在 `clued_private.release_identity_v1`（账号、仓库、门口请求挂靠的连接行；没有密钥、没有到期），所以没有签发、轮换和到期。另有 `probe`（只查门可用，不写任何行）与 `request_only`（只复用或新开待确认请求，不消费）两个模式；回执记下工作流自述的 `run_id`、`run_attempt`，标为未验证。公开的 `clued_owner_grant_door_consume_v1` 对这两个动作一律拒绝（`owner_grant_door_release_token_retired`）；原 `CLUED_RELEASE_TOKEN` 与"发布门口"连接、角色行已由该迁移撤销。下面 Owner 设置里的令牌与标"发布门口"两条随之作废。
+  - 发布身份是数据库登录，不是令牌（2026-11-19，迁移 `20261119130000_release_door_db_identity_v1`）：工作流用 `clued-release` environment 里本来就有的 `CLUED_MIGRATION_DATABASE_URL` 直连调用；该函数只有这个登录角色能执行，不在 PostgREST 上。发布身份登记在 `clued_private.release_identity_v1`（账号、仓库、门口请求挂靠的连接行；没有密钥、没有到期），所以没有签发、轮换和到期。另有 `probe`（只查门可用，不写任何行）与 `request_only`（只复用或新开待确认请求，不消费）两个模式；回执记下工作流自述的 `run_id`、`run_attempt`，标为未验证。公开的 `clued_owner_grant_door_consume_v1` 对这两个动作一律拒绝（`owner_grant_door_release_token_retired`）；原发布令牌、发布门连接与角色行已由该迁移撤销；`release-door` 角色名本身在迁移 `20261211120000_binding_role_release_door_retire_v1` 退役。
   - 门口只看动作和提交，不看是哪个 Agent 申请的、挂在哪个 Task 上（Owner 选择 2026-10-03）。
-  - 没有授权时在运行摘要里给出确认链接；Owner 设 `CLUED_RELEASE_GRANT_ENFORCE=true` 之后才失败，之前只提示（Owner 选择 2026-10-03）。
+  - 没有授权时在运行摘要里给出确认链接并失败；原先“只提示、设变量后才失败”的模式已于 2026-11-19 退役（Owner 选择 2026-10-03 的提示期已结束）。
 - **`backup` 与 `preflight` 不需要授权**：它们不改变生产。
 
 **Owner 需要做的设置**：
-- 新建 `clued-release` environment（部署分支只限 `main`），放入 `CLUED_RELEASE_TOKEN`（一个有 `context:write` 的 Binding token）和 `CLUED_MIGRATION_DATABASE_URL`。
-- 在 `/bindings` 页面把这个 Binding 标为"发布门口"（Task `869d2db7`，Decision `38ddb8cf`）。标出后只有它能在发布门口消费授权，其他 Agent 的 Binding 不能抢先用掉。
-- 试跑一次确认能消费授权后，设仓库变量 `CLUED_RELEASE_GRANT_ENFORCE=true`。
+- `clued-release` environment（部署分支只限 `main`）里放 `CLUED_MIGRATION_DATABASE_URL`。这是唯一的设置；令牌、标 Binding、开关变量三项已于 2026-11-19 被数据库身份取代，不再需要。
 - 建议把 Agent 使用的 Supabase 连接改为只读（Supabase MCP 支持只读模式）。否则 Agent 仍能绕过 workflow 直接改生产，§9 写明了这一点。
 
 ### 6.2 认领豁免
@@ -262,9 +260,9 @@ Clued 维护一张"受信宿主公钥"表，由 Owner 在 Native 页面登记。
 
 - 没有门口的动作，例如 Agent 直接调用的外部工具，或本机命令。
 - Agent 绕过发布 workflow、直接用有写权限的数据库连接修改生产。需要 Owner 把该连接设为只读才能堵上（§6.1）。
-- Agent 合并改动发布门口本身的 PR（复审 7 MAJOR-3）：ruleset 不要求审批，合并后的 workflow 就是下一次发布运行的 workflow，删掉授权步骤即不再需要授权。§6.3 的 Owner 复核在准入时拦下这类 PR（Merge Admission 第 6 步起始终生效，此前要 Owner 打开 `CLUED_OWNER_REVIEW_ENFORCE`）；发布脚本加载的应用源码不在保护路径内（WorkClaimAdmission §4.7）。
+- Agent 合并改动发布门本身的 PR（复审 7 MAJOR-3）：ruleset 不要求审批，合并后的 workflow 就是下一次发布运行的 workflow，删掉授权步骤即不再需要授权。§6.3 的 Owner 复核在准入时拦下这类 PR（Merge Admission 第 6 步起始终生效，此前要 Owner 打开 `CLUED_OWNER_REVIEW_ENFORCE`）；发布脚本加载的应用源码不在保护路径内（WorkClaimAdmission §4.7）。
 - Owner 复核的门口与授权表在 Clued 数据库里，Agent 若有生产数据库写权限，就能改掉它们（复审 9，见 WorkClaimAdmission §4.7）。
-- 持有仓库管理权限的凭据（复审 7 m7）：Agent 用 Owner 的 GitHub 身份时，能改 `CLUED_RELEASE_GRANT_ENFORCE`（Merge Admission 第 6 步之前还有 `CLUED_OWNER_REVIEW_ENFORCE`）、environment 与 ruleset，所有授权检查都可被关掉。
+- 持有仓库管理权限的凭据（复审 7 m7）：Agent 用 Owner 的 GitHub 身份时，能改 environment 与 ruleset（Merge Admission 第 6 步之前还有 `CLUED_OWNER_REVIEW_ENFORCE`），所有授权检查都可被关掉。
 - Owner 自己在确认页上批准了不该批准的事。系统生成的主体能减少误导，但无法替 Owner 判断。
 - 授权期内的滥用：在授权覆盖的范围和时长内，Agent 的每次使用都会放行。授权越宽，风险越大，所以默认 4 小时、最长 7 天，并且可以随时撤销。
 - 对话弹窗与 `user_explicit` 记录：仍只是 Agent 的声明（§1.2）。
@@ -326,7 +324,7 @@ Clued 维护一张"受信宿主公钥"表，由 Owner 在 Native 页面登记。
 申请在下面四处打开，开关有效时都在同一事务里批准，调用方拿到的就是已决定的申请和授权，这就是回执：
 
 1. `clued_owner_request`（Agent 申请；一次申请多个动作时逐个批准）：结果的 `status` 为 `approved_once` 或 `granted`，`grant.auto_approved` 为 true，不再带 `confirm_url`。
-2. 发布门口（`release.production`、`migration.production`）：批准后当场用掉这次授权，返回 `consumed: true`、`auto_approved: true`，运行直接继续。
+2. 发布门（`release.production`、`migration.production`）：批准后当场用掉这次授权，返回 `consumed: true`、`auto_approved: true`，运行直接继续。
 3. 准入门口（`repo.protected_change`）：同样当场准入，返回 `admitted: true`、`auto_approved: true`。
 4. 认领超出每 Task 上限（`work_claim.extra_claims`）：批准后用掉一次，认领照常签发。
 

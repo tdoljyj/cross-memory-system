@@ -22,7 +22,7 @@
     - 已修好：BLOCKER-1（准入跑 PR 代码）、MAJOR-4（glob 相交）。合并这一关成立：base 代码、environment 持有 token、App 限定来源的必需检查。
     - 新发现（MAJOR）：N1 多份模式的采纳可伪造；N2 任何 Agent 可把别人的认领绑到假 PR、或撑满其 CI 额度；N3 自托管 CI 花费闸可绕过（改过的分支手动触发、旧分支 push、发往非 main 的 PR 冒充准入），且文档夸大；N4 workflow 守卫的 YAML 读法可被引号、flow 写法、4 空格缩进与非字面标签绕过。另有 MINOR N5–N8。
     - 修复（迁移 `20261003200000_work_claims_binding_roles.sql`、`scripts/ci/clued-work-admission.mjs`、`scripts/runner/`）：
-      - N1/N2/N5：Owner 在 `/bindings` 页面（Native 两步）标出 CI 准入 Binding 与发布门口 Binding；标出后，带 `pr_ref` 或 `ci_dispatch` 的 verify、合并后采纳只认 CI 准入 Binding（其他返回 `admission_binding_required`），发布门口只认发布门口 Binding。未标出时保持原行为。
+      - N1/N2/N5：Owner 在 `/bindings` 页面（Native 两步）标出 CI 准入 Binding；标出后，带 `pr_ref` 或 `ci_dispatch` 的 verify、合并后采纳只认 CI 准入 Binding（其他返回 `admission_binding_required`）。未标出时保持原行为。发布门口 Binding 已退役：发布身份改为数据库登录，见 OwnerCredential §6.1。
       - N3：去掉旧分支的 push 触发；PR 内的 gate 只认本 PR 的准入运行；手动触发的准入记下所核验的提交并计入 CI 额度，重任务只在同一提交上放行。
       - N3 硬拦截：自托管 runner 的开工前检查（`scripts/runner/README.md`，Decision `b0c53143`）。装在 runner 机器上、不在仓库里：改了任何 workflow 的运行要有 base 代码的准入结果，非 main 的 push、发往其他分支的 PR、改了 workflow 的手动触发一律拒绝（复审 7 m1 起，`pull_request_target` 也按 PR 的 base 判断）。由 Owner 在每台 runner 上安装、并按 README 第 6 步加固后生效（复审 7 MAJOR-4）。
       - N4：workflow 必须是守卫能读的写法（否则拒绝）；只有单个字面 `ubuntu-*`/`windows-*`/`macos-*` 标签才算托管 runner；已有的不设闸检查不能新增自托管 job。

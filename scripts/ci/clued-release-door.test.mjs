@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 import { ACTIONS, DOOR_FUNCTION, commitResource, doorInput, explain, main, migrationResources, renderSummary } from "./clued-release-door.mjs";
@@ -134,4 +135,53 @@ test("release door v1: main prints the input, reports the answer and exits 0 onl
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// 76476d30: the release door itself stays; only the names of the retired
+// token, advisory switch, grant script and "release-door" binding role are gone
+// from tracked files. Every hit is reported at once as file:line:word.
+const RETIRED_WORDS = ["CLUED_RELEASE_GRANT_ENFORCE", "CLUED_RELEASE_TOKEN", "clued-release-grant", "发布门口", "'release-door'"];
+const RETIRED_EXEMPT_PREFIXES = [
+  "apps/clued-cloud/supabase/migrations/", // history, never rewritten
+  "apps/clued-cloud/supabase/ledger/",
+  "apps/clued-cloud/supabase/production-schema/", // production catalog snapshot (role check constraint, migration-owned)
+  "artifacts/",
+  "docs/execution-plans/",
+  "docs/clued-two-level-views/",
+  "scripts/ci/fixtures/", // frozen profile snapshots
+];
+const RETIRED_EXEMPT_FILES = [
+  "config/clued-handover-external-acceptance.json", // hash-pinned
+  "scripts/ci/clued-handover-external-source-pins.json",
+  "scripts/ci/clued-control-workflow-source.mjs", // frozen source snapshots
+  "scripts/ci/clued-control-workflow-sources.json",
+  "scripts/ci/clued-production-publisher-sources.json",
+  "scripts/ci/clued-production-publisher-source.test.mjs", // negative case injects the old token on purpose
+  "development/contracts/execution-admission/WorkClaimAdmission.v0.1.md", // review history
+  "development/contracts/connection-authorization/PermissionSimplification.v0.1.md", // superseded design record, outside this cleanup
+  "apps/clued-cloud/tests/binding-roles-ui.test.mjs", // retirement assertions
+  "apps/clued-cloud/tests/headless-binding-ui.test.mjs",
+  "apps/clued-cloud/tests/ci-admission-handover-db.test.mjs",
+  "apps/clued-cloud/tests/work-claims-binding-roles-db.test.mjs",
+  "apps/clued-cloud/tests/owner-grants-release-door-db.test.mjs",
+  "scripts/ci/clued-release-door.test.mjs",
+];
+
+test("release door v1: no tracked file still names the retired token, switch, grant script or release-door role", () => {
+  for (const exempt of [...RETIRED_EXEMPT_PREFIXES, ...RETIRED_EXEMPT_FILES]) {
+    assert.ok(fs.existsSync(path.join(ROOT, exempt)), `exempt path does not exist: ${exempt}`);
+  }
+  const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 28 }).split("\0").filter(Boolean);
+  const hits = [];
+  for (const file of tracked) {
+    if (RETIRED_EXEMPT_FILES.includes(file) || RETIRED_EXEMPT_PREFIXES.some((prefix) => file.startsWith(prefix))) continue;
+    if (/\/evidence\//.test(file) && file.startsWith("development/contracts/")) continue;
+    let text;
+    try { text = fs.readFileSync(path.join(ROOT, file), "utf8"); } catch { continue; }
+    if (text.includes("\0")) continue;
+    text.split("\n").forEach((line, index) => {
+      for (const word of RETIRED_WORDS) if (line.includes(word)) hits.push(`${file}:${index + 1}:${word}`);
+    });
+  }
+  assert.deepEqual(hits, [], `retired names still present:\n${hits.join("\n")}`);
 });
