@@ -20,6 +20,7 @@ import { JOB_HOST_MIN_TIMEOUT_MS, PR_HEAD_JOB_HOST_GRACE_MS, RUNNER_BUSY_WITH_UN
 import { pinnedNodeProfile } from './node-profile.mjs';
 import { powershellArgv } from './powershell-argv.mjs';
 import { TOOL_NOT_RUN, UPGRADE_TIMEOUT_MS, UPGRADE_TOOL_PATH, VERSION_FACTS_REFRESH_MS, responseFromTool, upgradeMailboxRequest, upgradeToolArgs, validateVersionFacts } from './upgrade-mailbox.mjs';
+import { pruneUpgradeMailbox, readRetentionView, retiredIds } from './upgrade-mailbox-retention.mjs';
 import { SELFCHECK_BUSY_RETRY_MS, SELFCHECK_REFRESH_MS, SELFCHECK_TIMEOUT_MS, clearSelfcheckDue, selfcheckDue, selfcheckDocument, writeSelfcheck } from './selfcheck.mjs';
 import { ROLES_PUBLIC_LINUX_DIR, ROLES_PUBLIC_NAMES, ROLES_PUBLIC_TIMEOUT_MS, readRolesPublic, rolePublicBytes, rolesPublicCurrent, rolesPublicDocument, rolesPublicWanted, writeRolesPublic } from './roles-public.mjs';
 
@@ -1140,6 +1141,20 @@ export class UpgradeLane {
     return retryOk && now - this.factsAt >= VERSION_FACTS_REFRESH_MS;
   }
 
+  // Best effort, never throws: the last result is kept in this.retention (retentionAlerts() reads it).
+  async pruneMailbox(box) {
+    try { this.retention = await pruneUpgradeMailbox({ root: this.root, box, now: this.clock(), ...(this.removeFile ? { remove: this.removeFile } : {}) }); }
+    catch { /* the next pass */ }
+  }
+
+  // Heartbeat alert source: only a failed delete of an answer. A refused delete of a request is the normal case for this account.
+  retentionAlerts() {
+    const r = this.retention;
+    if (!r?.partial) return [];
+    return [{ key: 'upgrade-mailbox-retention', at: this.clock(), title: 'Clued：升级信箱应答清理失败',
+      body: `${r.code}。升级信箱旧应答 ${String(r.partial).slice(0, 8)} 删不掉；应答会继续堆积，不影响升级。` }];
+  }
+
   // One pass: every unanswered request, oldest first, then the facts when they are due. Returns what it did (for tests and logs).
   async step() {
     const box = await this.box();
@@ -1147,8 +1162,13 @@ export class UpgradeLane {
     const answered = [];
     let pending = [];
     try { pending = await box.pending(); } catch { pending = []; }
+    // 9aa556fc: a retired request (old, past its deadline, its operation over) is neither answered nor run; its answer may be gone.
+    let view = null, retired = new Set();
+    if (this.root) {
+      try { view = await readRetentionView({ root: this.root, box }); retired = retiredIds(view, this.clock()); } catch { /* no retirement this pass */ }
+    }
     for (const request of pending) {
-      if (request.refused) continue;
+      if (request.refused || retired.has(request.requestId)) continue;
       const left = Date.parse(request.deadline) - this.clock();
       let fields;
       if (left <= 0) fields = { ok: false, code: UPGRADE_REQUEST_EXPIRED, tool: { exit: null, status: null }, result: null };
@@ -1167,6 +1187,7 @@ export class UpgradeLane {
     let facts = false;
     if (this.factsWanted(this.clock())) facts = await this.refreshFacts(box);
     try { await box.sweep('responses'); } catch { /* best effort */ }
+    if (this.root && [...retired].some(id => view.responseIds.has(id))) await this.pruneMailbox(box);
     return { answered, facts };
   }
 }
