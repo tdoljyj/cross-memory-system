@@ -187,19 +187,16 @@ class ResidentTests(unittest.TestCase):
             row = {"desk": {"halted": True, "activity": "halted", "description": description, "pr": 3, "at": at(9)}}
             self.assertIn(f"| 常驻 desk | {shown} |", panel.render({**report, "residents": row}, {}))
 
-    def test_halt_row_rewritten_after_the_reset_is_neither_halt_nor_stall(self) -> None:
+    def test_halt_row_rewritten_after_the_reset_is_no_longer_a_halt(self) -> None:
         # Follow-up 2026-11-23: after the Owner's reset the node rewrites its HALT rows (node-duty.mjs#extra) as a
-        # success row without a duty word. The panel then shows no HALT for the node and no stalled PR; while the
-        # error rows are still there it shows both.
+        # success row without a duty word. The panel then shows no HALT for the node; while the error rows are
+        # still there it shows the HALT.
         halt = "执行器已停机（PUBLICATION_UNCERTAIN），等 Owner 复位"
         before = [(1240, {"sha": "a" * 40, "statuses": [status(30, "error", halt, "desk")]})]
         after = [(1240, {"sha": "a" * 40, "statuses": [status(1, "success", "执行器已复位", "desk")]})]
-        pulls = [{"number": 1240, "draft": False}]
         self.assertTrue(panel.resident_latest(before)["desk"]["halted"])
-        self.assertEqual([row["pr"] for row in panel.resident_stall(None, pulls, before, NOW)], [1240])
         row = panel.resident_latest(after)["desk"]
         self.assertEqual((row["halted"], row["activity"]), (False, "idle"))
-        self.assertEqual(panel.resident_stall(None, pulls, after, NOW), [])
 
     def test_error_row_wins_as_halt(self) -> None:
         combined = [
@@ -354,101 +351,32 @@ class AlertAndStateTests(unittest.TestCase):
         self.assertIn("控制机", body)
 
 
-class StallTests(unittest.TestCase):
-    """CI stall (board row 26, gap 2): work waits on the resident executors and no node is on duty for it."""
+class StallGoneTests(unittest.TestCase):
+    """The resident rows are 旧路残留：停摆链已删，开放 PR head 上旧的“当班”或 error 行不再产生停摆告警。"""
 
-    class History:
-        """A client that serves one commit's status history (newest first) and counts the reads."""
+    def alerts(self, rows: list[dict]) -> dict:
+        class Client(BuildClient):  # BuildClient is defined further down the module, so resolve it at call time
+            def get(self, path: str, params: dict | None = None):
+                if path == "/pulls" and (params or {}).get("state") != "all":
+                    return [{"number": 5, "draft": False, "title": "stale", "head": {"sha": "5" * 40}}]
+                if path == "/commits/" + "5" * 40 + "/status":
+                    return {"sha": "5" * 40, "statuses": rows}
+                return super().get(path, params)
 
-        def __init__(self, rows: list[dict] | None = None) -> None:
-            self.rows = rows or []
-            self.paths: list[str] = []
+        return panel.build(Client([], {}), NOW, {})["alerts"]
 
-        def get(self, path: str, params: dict | None = None):
-            self.paths.append(path)
-            return self.rows
+    def test_a_stale_duty_row_on_an_open_pr_is_not_a_stall(self) -> None:
+        # 旧路残留：head 上是 31 分钟前的“当班：排队第 1 位”pending 行，停摆判定已删，不再告警。
+        self.assertNotIn("stall", self.alerts([status(31, "pending", "当班：排队第 1 位")]))
 
-    def stall(self, combined, pulls=None, client=None):
-        pulls = pulls if pulls is not None else [{"number": number} for number, _ in combined]
-        return panel.resident_stall(client or self.History(), pulls, combined, NOW)
+    def test_a_stale_error_row_on_an_open_pr_is_not_a_stall(self) -> None:
+        # error 行是停机：halt:turing 仍要有，只是不再附带 stall。
+        alerts = self.alerts([status(31, "error", "执行器已停机（X），等 Owner 复位")])
+        self.assertNotIn("stall", alerts)
+        self.assertIn("halt:turing", alerts)
 
-    def test_halt_with_a_queued_pr_alerts_once_and_recovers_once(self) -> None:
-        # 2026-11-14 03:31 (Beijing): TURING HALTed on PR #1095's head; nobody else took the work.
-        halted = [(1095, {"sha": "a9e717d" + "0" * 33,
-                          "statuses": [status(2, "error", "执行器停机（PUBLICATION_UNCERTAIN），等 Owner 复位")]})]
-        stall = self.stall(halted)
-        self.assertEqual([item["pr"] for item in stall], [1095])
-        alerts = panel.alerts_for({}, {}, stall)
-        self.assertIn("stall", alerts)
-        self.assertIn("PR #1095", alerts["stall"])
-        # The same stall seen again (more PRs, newer text) is the same alert: it is not announced again.
-        again = panel.alerts_for({}, {}, stall + [{**stall[0], "pr": 1096}])
-        self.assertEqual(set(again), set(alerts))
-        self.assertEqual(panel.alerts_for({}, {}, []), {})
 
-    def test_a_node_on_duty_is_no_stall(self) -> None:
-        on_duty = [(1, {"sha": "1" * 40, "statuses": [status(10, "pending", "当班：排队第 2 位"),
-                                                      status(1, "pending", "停摆（PAUSED）：执行器已暂停，等 Owner 恢复", node="desk")]})]
-        self.assertEqual(self.stall(on_duty), [])
-
-    def test_finished_hinted_and_draft_heads_are_no_work(self) -> None:
-        combined = [(1, {"sha": "1" * 40, "statuses": [status(90, "success", "已完成：常驻执行器跑完八段，检查已发布")]}),
-                    (2, {"sha": "2" * 40, "statuses": [status(90, "pending", "落后 main 1 个提交：轮到时机器人合入 main，不用手工合（没开自动合入的先开）")]}),
-                    # A node on an older package still writes the hint as failure.
-                    (9, {"sha": "9" * 40, "statuses": [status(90, "failure", "落后 main 1 个提交：请合入最新 main 并推送")]}),
-                    (3, {"sha": "3" * 40, "statuses": [status(90, "error", "执行器停机（X），等 Owner 复位")]}),
-                    (4, {"sha": "4" * 40, "statuses": [{"context": "gitleaks", "state": "pending", "created_at": at(90)}]})]
-        pulls = [{"number": 1}, {"number": 2}, {"number": 3, "draft": True}, {"number": 4}, {"number": 9}]
-        self.assertEqual(self.stall(combined, pulls), [])
-
-    def test_a_behind_head_waiting_for_the_robot_is_no_stall(self) -> None:
-        # Task bc982192: a behind head is pending now, "落后 main …" with no 当班 prefix, until the robot
-        # (clued-front-main-merge) takes main in; waiting past the duty window for its turn is not a stall.
-        line = "落后 main 3 个提交：轮到时机器人合入 main，不用手工合（没开自动合入的先开）"
-        behind = [(8, {"sha": "8" * 40, "statuses": [status(90, "pending", line)]})]
-        client = self.History([status(90, "pending", line), status(120, "pending", "当班：排队第 1 位")])
-        self.assertEqual(self.stall(behind, client=client), [])
-        self.assertEqual(client.paths, [])
-
-    def test_a_silent_node_is_a_stall_after_the_duty_window(self) -> None:
-        # The node stopped writing (machine off, companion gone): its last 当班 ages past the window.
-        late = [(5, {"sha": "5" * 40, "statuses": [status(31, "pending", "当班：运行中：第 2 段（gitleaks 扫描）")]})]
-        early = [(5, {"sha": "5" * 40, "statuses": [status(20, "pending", "当班：运行中：第 2 段（gitleaks 扫描）")]})]
-        self.assertEqual([item["pr"] for item in self.stall(late)], [5])
-        self.assertEqual(self.stall(early), [])
-
-    def test_a_pause_is_a_stall_once_nobody_was_on_duty_for_the_window(self) -> None:
-        # A paused node rewrites its 停摆 text every 14 minutes, so the time comes from the commit's history.
-        paused = [(6, {"sha": "6" * 40, "statuses": [status(1, "pending", "停摆（PAUSED）：执行器已暂停，等 Owner 恢复")]})]
-        long_ago = self.History([status(1, "pending", "停摆（PAUSED）：执行器已暂停，等 Owner 恢复"),
-                                 status(45, "pending", "当班：排队第 1 位")])
-        self.assertEqual([item["pr"] for item in self.stall(paused, client=long_ago)], [6])
-        self.assertEqual(long_ago.paths, ["/commits/" + "6" * 40 + "/statuses"])
-        just_now = self.History([status(1, "pending", "停摆（BREAKER_OPEN）：执行器熔断中"),
-                                 status(8, "pending", "当班：运行中：第 1 段（准入）")])
-        self.assertEqual(self.stall(paused, client=just_now), [])
-        # Never on duty on this commit: it has waited since its first resident row.
-        never = self.History([status(1, "pending", "已提议，等待执行器读取"), status(40, "pending", "已提议，等待执行器读取")])
-        self.assertEqual([item["pr"] for item in self.stall(paused, client=never)], [6])
-
-    def test_healthy_heads_cost_no_history_read(self) -> None:
-        client = self.History()
-        busy = [(7, {"sha": "7" * 40, "statuses": [status(1, "pending", "当班：运行中：第 4 段（trivy 扫描）")]})]
-        self.assertEqual(self.stall(busy, client=client), [])
-        self.assertEqual(client.paths, [])
-
-    def test_halt_with_a_queued_pr_is_one_alert(self) -> None:
-        # The HALT alert names the node and its reason; the PRs it holds up are added to it, not a second alert.
-        residents = {"turing": {"halted": True, "description": "执行器停机（PUBLICATION_UNCERTAIN），等 Owner 复位", "pr": 1095}}
-        stall = [{"pr": 1095, "node": "turing", "description": "执行器停机（PUBLICATION_UNCERTAIN），等 Owner 复位", "since": None}]
-        alerts = panel.alerts_for({}, residents, stall)
-        self.assertEqual(list(alerts), ["halt:turing"])
-        self.assertIn("PUBLICATION_UNCERTAIN", alerts["halt:turing"])
-        self.assertIn("1 个 PR 在等：#1095", alerts["halt:turing"])
-        # A stall no HALT explains (a pause, a silent node) stays its own alert.
-        paused = [{"pr": 7, "node": "desk", "description": "停摆（PAUSED）：执行器已暂停，等 Owner 恢复", "since": at(40)}]
-        self.assertEqual(sorted(panel.alerts_for({}, residents, stall + paused)), ["halt:turing", "stall"])
-
+class AnnounceTests(unittest.TestCase):
     def test_a_failed_alert_comment_is_recorded_and_said_again_next_run(self) -> None:
         class Channel:
             def __init__(self, fail: bool) -> None:
