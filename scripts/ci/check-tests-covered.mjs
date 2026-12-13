@@ -113,20 +113,34 @@ export function suiteFiles(root, { commands = SUITE_COMMANDS, tracked, listUnit,
   return { runs, collects };
 }
 
+// The files a test executes as subprocesses, from the execution edges whose call its source (and the file the call goes
+// through) still makes: an edge whose call is gone is not an edge.
+function executedBy(file, files, source) {
+  return EXECUTION_EDGES.filter((edge) => edge.caller === file && edge.call.test(source(file)) &&
+    (!edge.via || edge.via.call.test(source(edge.via.file)))).flatMap((edge) => edgeScripts(edge, files));
+}
+
 // Map each running test, including transitive imports and invocations, to the test file the suite command takes.
-function runningTests(bySuite, trackedSet, source) {
+function runningTests(bySuite, trackedSet, source, spawned = new Map()) {
   const direct = [...bySuite.keys()].filter(isTestFile);
-  const runs = new Map(direct.map((file) => [file, file]));
+  const directSet = new Set(direct);
+  // file -> the test files a suite command takes that run it (itself, or every running test that imports or executes it)
+  const runs = new Map(direct.map((file) => [file, [file]]));
   const pending = [...direct];
   while (pending.length > 0) {
     const file = pending.pop();
     const imports = NODE_SOURCE.test(file) ? topLevelImports(source(file) ?? '').map((spec) => resolve(file, spec)) : [];
-    const invoked = FLEET_POWERSHELL_CALLS.filter(({ caller, call, via }) => caller === file && call.test(source(file)) &&
-      (!via || via.call.test(source(via.file))))
-      .map(({ script }) => script);
-    for (const target of [...imports, ...invoked]) {
-      if (!isTestFile(target) || !trackedSet.has(target) || runs.has(target)) continue;
-      runs.set(target, runs.get(file));
+    const invoked = executedBy(file, trackedSet, source);
+    for (const [target, executes] of [...imports.map((target) => [target, false]), ...invoked.map((target) => [target, true])]) {
+      if (!isTestFile(target) || !trackedSet.has(target) || directSet.has(target)) continue;
+      const have = runs.get(target) ?? [];
+      const sub = spawned.get(target) ?? new Set();
+      // spawned: the running tests that reach target across at least one subprocess execution edge
+      const fresh = runs.get(file).filter((through) => !have.includes(through) || ((executes || spawned.get(file)?.has(through)) && !sub.has(through)));
+      if (fresh.length === 0) continue;
+      runs.set(target, [...have, ...fresh.filter((through) => !have.includes(through))]);
+      for (const through of fresh) if (executes || spawned.get(file)?.has(through)) sub.add(through);
+      spawned.set(target, sub);
       pending.push(target);
     }
   }
@@ -134,13 +148,18 @@ function runningTests(bySuite, trackedSet, source) {
 }
 
 // Where each of files runs, read as the check reads it, for files --run-files refused (ci-required-selection.mjs): the
-// suites and the file a suite command takes (the file itself, or the running test that imports it); null for none.
+// suites and the files a suite command takes (the file itself, or every running test that imports or executes it); null for none.
 export function whereTestsRun(root, files, { tracked = trackedFiles(root), read = (file) => readOr(root, file) } = {}) {
   const { runs: bySuite } = suiteFiles(root, { tracked });
-  const runs = runningTests(bySuite, new Set(tracked), read);
+  const spawned = new Map();
+  const runs = runningTests(bySuite, new Set(tracked), read, spawned);
   return new Map(files.map((file) => {
-    const through = runs.get(file) ?? (bySuite.has(file) ? file : null);
-    return [file, through ? { suites: [...new Set(bySuite.get(through))], through } : null];
+    const through = [...(runs.get(file) ?? (bySuite.has(file) ? [file] : []))].sort();
+    return [file, through.length > 0 ? {
+      suites: [...new Set(through.flatMap((test) => bySuite.get(test) ?? []))], through,
+      spawnedBy: through.filter((test) => spawned.get(file)?.has(test)),
+      suitesOf: Object.fromEntries(through.map((test) => [test, [...new Set(bySuite.get(test) ?? [])]])),
+    } : null];
   }));
 }
 
@@ -504,20 +523,33 @@ const MODEL_TEST = 'tests/test_model_';
 const FLEET_DELIVERY = APP_TESTS + 'fleet-delivery-release-db.test.mjs';
 const FLEET_CHILDREN = new RegExp('^' + FLEET + '/test/[^/]+\\.test\\.mjs$');
 const FLEET_WRAPPERS = [1, 2, 3].map((part) => RESIDENT + '/test/fleet-node-children-' + part + '.test.mjs');
-const FLEET_POWERSHELL_CALLS = [
-  { caller: RESIDENT + '/test/fleet-node-powershell.test.mjs', script: FLEET + '/test/test-bootstrap.ps1',
+// Subprocess execution edges, the one place that says which test runs which file: { caller, scripts | children, call, via? }.
+// The caller's source must still make the call (call, and via when the call goes through another file's source), or the
+// edge does not exist: the coverage check, the entry's --run-files, RUNTIME_READERS and the dependency graph all read it.
+// children (a pattern) are the tracked files the caller runs by directory enumeration.
+const FLEET_RUNNER = RESIDENT + '/test/fleet-node-children.test.mjs';
+const RELAY_PS1 = ['test-companion-relay-parent-acl', 'test-verify-relay-parents-ensure'];
+const EXECUTION_EDGES = [
+  { caller: RESIDENT + '/test/fleet-node-powershell.test.mjs', scripts: [FLEET + '/test/test-bootstrap.ps1'],
     call: /^\s*const r = powershellFile\(path\.join\(FLEET_TESTS, 'test-bootstrap\.ps1'\)(?:, \[[^\]]*\])?\);\s*$/m },
-  { caller: FLEET + '/test/test-bootstrap.ps1', script: FLEET + '/test/test-clean-reinstall.ps1',
+  { caller: FLEET + '/test/test-bootstrap.ps1', scripts: [FLEET + '/test/test-clean-reinstall.ps1'],
     call: /^\s*\. \(Join-Path \$here 'test-clean-reinstall\.ps1'\)\s*$/m },
-  { caller: RESIDENT + '/rollout/test/fleet-debug-install.test.mjs', script: FLEET + '/test/test-debug-install.ps1',
+  { caller: RESIDENT + '/rollout/test/fleet-debug-install.test.mjs', scripts: [FLEET + '/test/test-debug-install.ps1'],
     call: /const fixture = fileURLToPath\(new URL\('\.\.\/fleet\/test\/test-debug-install\.ps1', import\.meta\.url\)\);[\s\S]*?spawnSync\(ps, \[[^\]]*'-File', fixture\b/ },
-  { caller: RESIDENT + '/rollout/test/fleet-delivery-windows.test.mjs', script: FLEET + '/test/test-preserved-preflight.ps1',
+  { caller: RESIDENT + '/rollout/test/fleet-delivery-windows.test.mjs', scripts: [FLEET + '/test/test-preserved-preflight.ps1'],
     call: /test\([^\n]+, checkOfflinePreservedPreflight\);/,
     via: { file: FLEET + '/test/windows-delivery-fixture.mjs',
       call: /const psScript = fileURLToPath\(new URL\('\.\/test-preserved-preflight\.ps1', import\.meta\.url\)\);[\s\S]*?run\('powershell\.exe', \[[^\]]*'-File', psScript\b/ } },
-  { caller: APP_TESTS + 'ci-connection-renew-splice.test.mjs', script: FLEET + '/test/test-exchange-splice.ps1',
+  { caller: APP_TESTS + 'ci-connection-renew-splice.test.mjs', scripts: [FLEET + '/test/test-exchange-splice.ps1'],
     call: /const fleetTest = path\.join\(repo, 'work\/independent-ci-resident-v1\/rollout\/fleet\/test\/test-exchange-splice\.ps1'\);[\s\S]*?run\('powershell\.exe', \[[^\]]*'-File', fleetTest\b/ },
+  ...FLEET_WRAPPERS.map((caller) => ({ caller, children: FLEET_CHILDREN, call: /^runFleetChildren\(/m,
+    via: { file: FLEET_RUNNER, call: /spawnSync\(process\.execPath, \['--test', path\.join\(FLEET_TESTS, name\)\]/ } })),
+  { caller: APP_TESTS + 'storage-zip-packaging.test.mjs', scripts: ['tests/test_storage_zip.py'],
+    call: /spawnSync\([\s\S]*?\["-B", "tests\/test_storage_zip\.py"/ },
+  ...RELAY_PS1.map((name) => ({ caller: RESIDENT + '/test/relay-parent-acl.test.mjs', scripts: [RESIDENT + '/windows/' + name + '.ps1'],
+    call: new RegExp("'" + name + "\\.ps1'[\\s\\S]*?spawnSync\\(POWERSHELL, \\[[^\\]]*'-File', path\\.join\\(RES, 'windows', file\\)") })),
 ];
+const edgeScripts = (edge, files) => edge.scripts ?? [...files].filter((file) => edge.children.test(file));
 // Runtime paths produced by path composition, directory enumeration or
 // a subprocess call. Each edge points from an input to its actual reader.
 const RUNTIME_READERS = new Map([
@@ -526,7 +558,7 @@ const RUNTIME_READERS = new Map([
   ['scripts/ci/ci-shard-seconds.json', ['scripts/ci/ci-required-selection.mjs', 'scripts/ci/local-verify.mjs']],
   ['scripts/ci/ci-required-selection.mjs', ['scripts/ci/local-suite-slot-guard.mjs', 'scripts/ci/local-verify.mjs']],
   [FLEET + '/bootstrap.ps1', [FLEET + '/test/test-bootstrap.ps1']],
-  ...FLEET_POWERSHELL_CALLS.map(({ caller, script }) => [script, [caller]]),
+  ...EXECUTION_EDGES.filter((edge) => edge.scripts).flatMap((edge) => edge.scripts.map((script) => [script, [edge.caller]])),
 ]);
 
 // Runtime test references include replay, direct subprocesses, dynamic fixture
@@ -537,7 +569,6 @@ for (const [reader, inputs] of [
   [APP_TESTS + 'independent-review-ui.test.mjs', [APP_TESTS + 'resume-constraint-index-db.test.mjs']],
   [APP_TESTS + 'resource-center-binding-expiry-coverage.test.mjs', [APP_TESTS + 'resource-center-authority-db.test.mjs']],
   [APP_TESTS + 'worker-source-pins-current.test.mjs', [APP_TESTS + 'merge-admission-clock-audit-transport-db.test.mjs']],
-  [APP_TESTS + 'storage-zip-packaging.test.mjs', ['tests/test_storage_zip.py']],
   ['scripts/ci/ci-required-selection.test.mjs', ['scripts/ci/main-entry-realpath.test.mjs',
     ...['local-dev-tools', 'integration-runtime-derivation-db'].map((name) => APP_TESTS + name + '.test.mjs')]],
   ['scripts/ci/ci-required-selection-runfiles.test.mjs', [APP_TESTS + 'storage-semantic-recovery-db.test.mjs']],
@@ -571,8 +602,6 @@ for (const [reader, inputs] of [
   [RESIDENT + '/test/drill-vm-part4.test.mjs', [1, 2, 3].map((part) => RESIDENT + '/test/drill-vm-part' + part + '.test.mjs')],
   [RESIDENT + '/test/fleet-node-powershell.test.mjs', [RESIDENT + '/windows/test-first-install-host.ps1']],
   [RESIDENT + '/test/m5b-reinstall-regressions.test.mjs', [RESIDENT + '/windows/test-m5b-wsl-release.ps1']],
-  [RESIDENT + '/test/relay-parent-acl.test.mjs', ['test-companion-relay-parent-acl', 'test-verify-relay-parents-ensure']
-    .map((name) => RESIDENT + '/windows/' + name + '.ps1')],
   [RESIDENT + '/test/test_upgrade_system_script.py', [RESIDENT + '/windows/test-upgrade-system.ps1']],
   [RESIDENT + '/test/verify-verdict.test.mjs', [RESIDENT + '/windows/test-resident-windows.ps1']],
   [RESIDENT + '/windows/test-companion-headless.ps1', ['test-companion-maintenance-switch', 'test-vhdx-file-acl']
@@ -608,8 +637,8 @@ export const OPAQUE_SCOPES = new Map([
   ...CLOUD_BUNDLE_READERS.map((reader) => [reader, ['apps/clued-cloud/', 'kernel/']]),
 ]);
 
-const registeredRuntimeReaders = (file) => [
-  ...(RUNTIME_READERS.get(file) ?? []), ...(FLEET_CHILDREN.test(file) ? FLEET_WRAPPERS : []),
+export const registeredRuntimeReaders = (file) => [
+  ...(RUNTIME_READERS.get(file) ?? []), ...EXECUTION_EDGES.filter((edge) => edge.children?.test(file)).map((edge) => edge.caller),
 ];
 
 // 核对选择器已解析的执行路径。回放在历史检出中执行，读取者仍来自选择器所在的检出。
@@ -754,13 +783,13 @@ function targetedEntries(root, state, env, work) {
 function dependencyGraph(state, old, work, entries, opaqueScopes = OPAQUE_SCOPES) {
   const readers = new Map();
   const opaque = new Map();
-  const fleetChildren = [...new Set([...state.files, ...old.ids.keys()])].filter((file) => FLEET_CHILDREN.test(file));
+  const knownFiles = [...new Set([...state.files, ...old.ids.keys()])];
   const fixedInputs = new Map();
   const lookupCurrent = fileLookup(state.files);
   const lookupOld = fileLookup(old.ids.keys());
   const addInputs = (reader, files) => fixedInputs.set(reader, [...(fixedInputs.get(reader) ?? []), ...files]);
   for (const [file, consumers] of RUNTIME_READERS) consumers.forEach((reader) => addInputs(reader, [file]));
-  for (const wrapper of FLEET_WRAPPERS) addInputs(wrapper, fleetChildren);
+  for (const edge of EXECUTION_EDGES.filter(({ children }) => children)) addInputs(edge.caller, edgeScripts(edge, knownFiles));
 
   const parsed = new Map();
   const scan = (file, text) => {
@@ -1122,7 +1151,7 @@ function registeredPlatformGaps(runs, bySuite, source, commands, platformsOf) {
   const gaps = [];
   for (const [file, through] of runs) {
     if (!NODE_SOURCE.test(file)) continue;
-    const suites = [...new Set(bySuite.get(through) ?? [])];
+    const suites = [...new Set(through.flatMap((test) => bySuite.get(test) ?? []))];
     const runsOn = [...new Set(suites.flatMap((id) => platformsOf(id)))];
     const text = source(file) ?? '';
     for (const { pattern, only } of PLATFORM_GATES) {

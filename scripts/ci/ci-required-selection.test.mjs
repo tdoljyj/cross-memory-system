@@ -3827,3 +3827,29 @@ test('9ec3af0c migration-verify: every file the shard plan packs has a key in ci
   assert.ok([...plan.values()].flat().some((step) => step.accepts?.some((file) => file.endsWith('train-executor-db-4.test.mjs'))), 'the plan lists the split files');
   assert.deepEqual(untimed, [], 'files the plan packs without a key in ci-shard-seconds.json');
 });
+
+// 0c6f1017: --run-files names a file only a running test starts as a child process (publish.test.mjs, run by the fleet-node-children
+// wrappers of resident-node): the entry runs its executors, as CI's affected job does, instead of refusing it.
+const FLEET_PUBLISH = 'work/independent-ci-resident-v1/rollout/fleet/test/publish.test.mjs';
+const FLEET_WRAPPER_FILES = [1, 2, 3].map((part) => `work/independent-ci-resident-v1/test/fleet-node-children-${part}.test.mjs`);
+
+test('0c6f1017 run-files: a child test of a wrapper is replaced by the wrappers that run it, with one line saying so', async () => {
+  const result = await selection.resolveRunFiles('resident-node', { root: ROOT, files: [FLEET_PUBLISH], env: process.env });
+  assert.deepEqual([...result.named].sort(), FLEET_WRAPPER_FILES);
+  assert.deepEqual(result.notes, [`${FLEET_PUBLISH} 由 resident-node 的 ${FLEET_WRAPPER_FILES.join(', ')} 子进程执行，改跑：--run-files resident-node ${FLEET_WRAPPER_FILES.join(' ')}（与 CI affected 同）`]);
+  // a wrapper named beside it is not run twice
+  const both = await selection.resolveRunFiles('resident-node', { root: ROOT, files: [FLEET_PUBLISH, FLEET_WRAPPER_FILES[1]], env: process.env });
+  assert.deepEqual([...both.named].sort(), FLEET_WRAPPER_FILES);
+});
+
+test('0c6f1017 run-files: a suite that does not run the executor still refuses, and names every executor', async () => {
+  await assert.rejects(selection.resolveRunFiles('clued-cloud', { root: ROOT, files: [FLEET_PUBLISH], env: process.env }), (error) => {
+    assert.ok(error instanceof selection.RunFilesError);
+    assert.deepEqual(error.unmatched, [FLEET_PUBLISH]);
+    assert.ok(error.hints.includes(`${FLEET_PUBLISH} runs in resident-node imported by ${FLEET_WRAPPER_FILES.join(', ')}: --run-files resident-node ${FLEET_WRAPPER_FILES.join(' ')}`), error.hints.join('\n'));
+    return true;
+  });
+  // a file no suite runs at all is never replaced, even beside one that is
+  await assert.rejects(selection.resolveRunFiles('resident-node', { root: ROOT, files: [FLEET_PUBLISH, 'scripts/ci/ci-required-selection.test.mjs'], env: process.env }),
+    (error) => error instanceof selection.RunFilesError && error.unmatched.includes('scripts/ci/ci-required-selection.test.mjs') && error.hints.some((line) => line.startsWith(FLEET_PUBLISH + ' runs in resident-node')));
+});
