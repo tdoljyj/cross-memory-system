@@ -35,13 +35,25 @@
 
 ## 部署
 
-`wrangler deploy --config scripts/ci/runner-jit/wrangler.jsonc`，在 apps/clued-cloud 下用其 wrangler 运行。要在发布工作流中自动部署（只在 `scripts/ci/runner-jit/**` 或 `node-profiles.json` 变动时跑；environment 为 `clued-ci-jit`，缺 secret 时跳过），还需要改 runner 预算策略的钉值和覆盖表，见 cbe653ca 第 1 步报告。
+`wrangler deploy --config scripts/ci/runner-jit/wrangler.jsonc`，在 apps/clued-cloud 下用其 wrangler 运行。要在发布工作流中自动部署（只在 `scripts/ci/runner-jit/**` 或 `node-profiles.json` 变动时跑；environment 为 `clued-ci-jit`，缺 secret 时跳过；也可手动 dispatch），还需要改 runner 预算策略的钉值和覆盖表，见 cbe653ca 第 1 步报告。
 
 ## Owner 动手清单
 
-1. 建 GitHub App，只给本仓库 Administration 读写权限，并装到仓库上。这一步要账号所有者亲自批。
-2. 在 Cloudflare 上为该 Worker 设置 secret `GITHUB_APP_ID` 和 `GITHUB_APP_PRIVATE_KEY`（PKCS#1 PEM）。凭据只经原生界面填写。
-3. 在 GitHub environment `clued-ci-jit` 中设置 secret `CLUED_CI_JIT_CLOUDFLARE_TOKEN`（只能部署这个 Worker），并按需设置 var `CLUED_CI_JIT_CLOUDFLARE_ACCOUNT_ID`。
+由 `bootstrap.mjs` 自动完成，Owner 只在引导页点三下、粘贴一次（框架修订 36）：
+
+```
+node scripts/ci/runner-jit/bootstrap.mjs
+```
+
+1. Cloudflare：在预填好的创建令牌页点 Continue、Create Token，把令牌粘贴进 Windows 原生输入框（令牌值只在创建页显示一次；凭据只走原生界面）。
+2. GitHub：在本机引导页自动提交的 manifest 页点 Create GitHub App（权限恰为 Administration 读写，无 webhook）。
+3. GitHub：点 Install，只选本仓库。
+
+其余全由脚本做：读账户 ID、写环境 `clued-ci-jit` 的 secret `CLUED_CI_JIT_CLOUDFLARE_TOKEN` 与 var `CLUED_CI_JIT_CLOUDFLARE_ACCOUNT_ID`、`gh workflow run` 首次部署（`first_deploy=true`）并轮询到成功、用回调 code 换出 App id 与私钥并立即写 Worker secret `GITHUB_APP_ID`、`GITHUB_APP_PRIVATE_KEY`、读 workers 子域名得签发地址、冒烟、输出签发地址。私钥与令牌只在进程内存，不打印、不落盘、不进命令行参数。
+
+每步幂等：状态文件（默认 `%LOCALAPPDATA%\clued-ci-jit-bootstrap\state.json`）只记哪步已完成与非机密标识，失败后重跑同一条命令，从失败那步续跑。
+
+部署工作流 `clued-ci-runner-jit-deploy.yml` 另有 `workflow_dispatch` 入口，且部署后冒烟：对 Worker POST 空体，期望 400 `INPUT_INVALID`，回 503 `NOT_CONFIGURED` 则作业失败（只有首次部署，即 Worker 还没拿到 App secret 时，允许 503）。
 
 ## 待定
 
