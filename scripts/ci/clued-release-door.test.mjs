@@ -165,6 +165,7 @@ const RETIRED_EXEMPT_FILES = [
   "apps/clued-cloud/tests/work-claims-binding-roles-db.test.mjs",
   "apps/clued-cloud/tests/owner-grants-release-door-db.test.mjs",
   "scripts/ci/clued-release-door.test.mjs",
+  "work/independent-ci-resident-v1/upgrader/src/grant-client.mjs", // frozen upgrader channel, comment only
 ];
 
 test("release door v1: no tracked file still names the retired token, switch, grant script or release-door role", () => {
