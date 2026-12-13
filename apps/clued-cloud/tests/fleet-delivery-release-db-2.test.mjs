@@ -1059,3 +1059,85 @@ test('登记快照的节点行带 lastHeartbeatAt：等于 liveness 表的最后
   assert.equal(Date.parse(second.lastHeartbeatAt), (await liveness(holder)).getTime());
   assert.ok(Date.parse(second.lastHeartbeatAt) >= Date.parse(first.lastHeartbeatAt));
 });
+
+// 任务 d218dd64（PLAN-d218dd64-delist-put-back-20261213 §3）：摘牌后无人推进（被拒）时，服务端 tick 放回或告警。
+// 修前 D1、D2、D5 必红；D3、D4 修前修后都绿。回拨时钟沿用 fleet-evidence-window-db.test.mjs 的写法。
+const putBackAgo = (nowMs, minutes) => new Date(nowMs - Math.round(minutes * 60_000)).toISOString();
+async function putBackBeat(db, node, token, { selfcheck = 1, receipt = sha('fresh receipt') } = {}) {
+  const nowMs = (await dbValue(db.admin, 'select clock_timestamp() v')).getTime();
+  return dbValue(db.anon, 'select public.clued_work_verify_v1($1,$2) v', [token, {
+    action: 'ci_node_heartbeat', scope: 'global', state: 'NORMAL', mode: 'STANDBY', probe: 'not-held',
+    ci_source_manifest_sha256: installedSource, snapshot_age_seconds: 0, service_running: true,
+    fleet_delivery: { ...testDelivery(node, installedSource, 25, new Date(nowMs).toISOString()),
+      installReceiptSha256: receipt, brokerObservedAt: putBackAgo(nowMs, 1), linuxObservedAt: putBackAgo(nowMs, 1) },
+    fleet_runtime: { idle: true, selfcheckAt: putBackAgo(nowMs, selfcheck) },
+  }]);
+}
+// 摘牌（同回执新鲜心跳在先，initial_receipt 取那拍）→ 回拨 started_at → 再发一拍 → tick。
+async function putBackCase(t, { method, minutes, selfcheck = 1, receipt }) {
+  const db = await seedPreviousSchema(t);
+  await db.upgrade();
+  const { admin } = db;
+  const pkg = await seedSealedPackage(db, 25, installedSource);
+  const token = sha('fixture-standby');
+  const call = (command, fields) => dbValue(db.anon, 'select public.clued_work_verify_v1($1,$2) v', [token, {
+    action: 'fleet_maintenance', scope: 'global', command, node_id: standby, binding_generation: 1, grant_id: pkg.grantId, ...fields }]);
+  assert.equal((await putBackBeat(db, standby, token)).status, 'ok');
+  assert.equal((await call('delist', { method, operation_id: id(751) })).state, 'delisted');
+  await admin.query(`update clued_private.fleet_maintenance_v1 set started_at=clock_timestamp()-make_interval(mins=>$2) where node_id=$1`, [standby, minutes]);
+  assert.equal((await putBackBeat(db, standby, token, { selfcheck, receipt })).status, 'ok');
+  await admin.query('select clued_private.fleet_maintenance_tick_v1($1)', [owner]);
+  const count = (operation, kind) => dbValue(admin, `select count(*)::int v from public.clued_audit_receipts
+    where user_id=$1 and operation=$2 and ($3::text is null or metadata->>'receipt_kind'=$3)`, [owner, operation, kind ?? null]);
+  return { db, state: (await call('status')).state,
+    cancels: await count('fleet_delist_cancel'), returned: await count('ci_admission_failover_alert', 'FLEET_DELIST_RETURNED_UNUSED'),
+    stuck: await count('ci_admission_failover_alert', 'FLEET_DELIST_STUCK') };
+}
+
+test('d218dd64 D1 被拒后放回并告警：in_place 摘牌 125 分钟、回执未变、自检通过，tick 放回在岗', async t => {
+  const r = await putBackCase(t, { method: 'in_place', minutes: 125 });
+  try {
+    assert.equal(r.state, 'returned');
+    assert.equal(r.cancels, 1);
+    assert.equal(r.returned, 1);
+    assert.equal(r.stuck, 0);
+  } finally { await r.db.close(); }
+});
+
+test('d218dd64 D2 放不回也告警：自检不过，仍 delisted 且发 FLEET_DELIST_STUCK', async t => {
+  const r = await putBackCase(t, { method: 'in_place', minutes: 125, selfcheck: 60 });
+  try {
+    assert.equal(r.state, 'delisted');
+    assert.equal(r.cancels, 0);
+    assert.equal(r.returned, 0);
+    assert.equal(r.stuck, 1);
+  } finally { await r.db.close(); }
+});
+
+test('d218dd64 D3 不到 2 小时不动：回拨 110 分钟，仍 delisted 无放回无告警', async t => {
+  const r = await putBackCase(t, { method: 'in_place', minutes: 110 });
+  try {
+    assert.equal(r.state, 'delisted');
+    assert.equal(r.cancels, 0);
+    assert.equal(r.returned, 0);
+    assert.equal(r.stuck, 0);
+  } finally { await r.db.close(); }
+});
+
+test('d218dd64 D4 回执已变不放回：现装包回执不同于摘牌时，不走被拒放回', async t => {
+  const r = await putBackCase(t, { method: 'in_place', minutes: 125, receipt: sha('changed receipt') });
+  try {
+    assert.equal(r.state, 'delisted');
+    assert.equal(r.cancels, 0);
+    assert.equal(r.returned, 0);
+  } finally { await r.db.close(); }
+});
+
+test('d218dd64 D5 重装被拒同样放回：method=reinstall 同 D1', async t => {
+  const r = await putBackCase(t, { method: 'reinstall', minutes: 125 });
+  try {
+    assert.equal(r.state, 'returned');
+    assert.equal(r.cancels, 1);
+    assert.equal(r.returned, 1);
+  } finally { await r.db.close(); }
+});
