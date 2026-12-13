@@ -1725,7 +1725,24 @@ internal static class FleetFacts {
                 reaper.Start();
                 return reaper;
             }
+        } catch (BrokerRefusal refusal) {
+            // 已装文件与清单行摘要不符：不采，但把原因写成合契约的失败记录，发布门读到 INVENTORY_UNREADABLE:FLEET_FACTS_SOURCE_CHANGED，不是过期后的 NO_FACTS（fail-closed）。
+            if (refusal.Code==SourceChanged) WriteSourceChanged(root);
+            return null;
         } catch { return null; } // 这一轮不采：清单、入口或子进程起不来
+    }
+    internal const string SourceChanged="FLEET_FACTS_SOURCE_CHANGED";
+    static readonly string[] Sections={"inventory","hive","profileVhdx","companionAccount","profilePin","hiveLoaded","upgrade","ownership","install","keptRoots","progress","readNode"};
+    // collectorVersion 与 fleet-facts.mjs FLEET_FACTS_COLLECTOR_VERSION 同值（伴随进程的读法按它核）。
+    static void WriteSourceChanged(string root) {
+        try {
+            var record=new Dictionary<string,object>{{"contract",Contract},{"collectorVersion",2},
+                {"observedAt",DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'",System.Globalization.CultureInfo.InvariantCulture)},{"nodeId",null}};
+            foreach (string section in Sections) record[section]=new Dictionary<string,object>{{"ok",false},{"code",SourceChanged}};
+            lock(gate) {
+                SwapBroker.WritePublicRecord(Path.Combine(root,"state","fleet-facts.json"),new JavaScriptSerializer().Serialize(record));
+            }
+        } catch { /* 写不出就是这一轮不写 */ }
     }
     static string Installed(string manifest,string installed,string relative) {
         var row=SwapBroker.FleetManifestEntry(manifest,relative);
