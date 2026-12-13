@@ -5,11 +5,13 @@
 //   app      本机页 POST manifest 到 GitHub，回调拿 code，换出 App id 与私钥（只在内存），立即写 Worker secret
 //   install  打开 App 安装页，等安装回调
 //   issuer   读 workers 子域名得签发地址，冒烟（POST 空体应回 400 INPUT_INVALID，503 即失败），输出签发地址
-// 每步幂等：状态文件只记“哪步已完成”与非机密标识；失败从失败那步续跑。私钥与令牌只在进程内存，不打印、不落盘、不进命令行参数。
+// 每步幂等：状态文件只记“哪步已完成”与非机密标识；失败从失败那步续跑。私钥只在进程内存，不打印、不落盘、不进命令行参数。
+// 令牌在内存之外只以一份 DPAPI 密文（状态目录里的 token.enc，绑当前用户）留存，供失败后续跑免二次粘贴；全流程成功即删除。
+// 建 GitHub App 之前先拿同一个令牌探测 Worker secrets 接口是否可写：Cloudflare 不认就到此为止，GitHub 上不会多出孤儿 App。
 // 只用 Node 内置模块。网络、子进程、浏览器、令牌输入都经 run(deps) 注入，测试不碰真网络。
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -24,11 +26,19 @@ const TOKEN_SECRET = 'CLUED_CI_JIT_CLOUDFLARE_TOKEN';
 const ACCOUNT_VAR = 'CLUED_CI_JIT_CLOUDFLARE_ACCOUNT_ID';
 const OWNER_WAIT_MS = 30 * 60 * 1000;
 const DEPLOY_POLLS = 720; // 每 5 秒一次，一小时；工作流自己的超时是 41 分钟。
+const TOKEN_FILE = 'token.enc'; // 状态目录里的令牌密文（当前用户 DPAPI），全流程成功后删掉。
+const PROBE_SECRET = 'CLUED_CI_JIT_PROBE'; // 建 App 前对 Worker secrets 接口的可写探测。
+const PUT_BACKOFF_MS = [1000, 2000, 4000, 8000, 16000, 32000]; // 写 Worker secret 的指数退避，累计约一分钟。
+const CONVERT_BACKOFF_MS = [1000, 2000, 4000, 8000]; // manifest 换 App 的重试（code 一小时有效，重试无妨）。
 
-export function buildManifest(port, repoUrl) {
+export function newAppName() {
+  return `${WORKER}-${randomBytes(4).toString('hex')}`; // GitHub App 名全局唯一；随机后缀避开上一次的孤儿 App。
+}
+
+export function buildManifest(port, repoUrl, appName = newAppName()) {
   const base = `http://127.0.0.1:${port}`;
   return {
-    name: WORKER, url: repoUrl, redirect_url: `${base}/created`, setup_url: `${base}/installed`, public: false,
+    name: appName, url: repoUrl, redirect_url: `${base}/created`, setup_url: `${base}/installed`, public: false,
     default_permissions: { administration: 'write' }, default_events: [],
   };
 }
@@ -92,19 +102,51 @@ function realOpenUrl(url) {
   child.unref();
 }
 // Windows 原生凭据输入框：令牌只经子进程的标准输出回到本进程内存，不回显、不落盘。
-function realReadToken() {
+// 不带 -NonInteractive：Get-Credential 要弹原生窗口，非交互模式下它根本弹不出来。
+export function readTokenViaCredential(spawnFn = spawnSync) {
   const script = "$c = Get-Credential -UserName 'Cloudflare API token' -Message 'Paste the Cloudflare API token in the password box';" +
     'if ($null -eq $c) { exit 2 }; [Console]::Out.Write($c.GetNetworkCredential().Password)';
-  const r = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: false });
+  const r = spawnFn('powershell.exe', ['-NoProfile', '-Command', script], { encoding: 'utf8', windowsHide: false });
   const token = (r.stdout ?? '').trim();
-  if (r.status !== 0 || !token) throw new Error('没有读到令牌（输入框被取消或为空）');
+  if (r.status !== 0 || !token) {
+    throw new Error(`读取 Cloudflare 令牌的输入框没有返回令牌（Get-Credential 退出码 ${r.status ?? '未知'}，${String(r.stderr).trim().slice(0, 200)}）：` +
+      '请在有桌面的会话里重跑本脚本，并在弹出的输入框里粘贴令牌');
+  }
   return token;
 }
+function realReadToken() {
+  return readTokenViaCredential();
+}
+
+// 令牌密文：PowerShell 的 ConvertTo-SecureString / ConvertFrom-SecureString（DPAPI，绑当前用户账户）。
+// 脚本经 -EncodedCommand 传入，令牌本身只走标准输入，既不在命令行参数里也不在脚本里。
+export function runPowerShell(script, input, spawnFn = spawnSync) {
+  const args = ['-NoProfile', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')];
+  const r = spawnFn('powershell.exe', args, { input, encoding: 'utf8', windowsHide: true });
+  return { status: r.status ?? 1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
+}
+const dpapiCheck = (what, r) => {
+  if (r.status !== 0) throw new Error(`${what}失败（powershell 退出码 ${r.status}）：${String(r.stderr).trim().slice(0, 200)}`);
+  return r.stdout.trim();
+};
+export function encryptTokenWith(spawnFn, token) {
+  const script = '$t = [Console]::In.ReadLine(); $s = ConvertTo-SecureString -AsPlainText -Force -String $t;' +
+    '[Console]::Out.Write((ConvertFrom-SecureString -SecureString $s))';
+  return dpapiCheck('加密令牌', runPowerShell(script, token, spawnFn));
+}
+export function decryptTokenWith(spawnFn, cipher) {
+  const script = '$c = [Console]::In.ReadLine(); $s = ConvertTo-SecureString -String $c;' +
+    '[Console]::Out.Write((New-Object -TypeName System.Management.Automation.PSCredential -ArgumentList @("dummy", $s)).GetNetworkCredential().Password)';
+  return dpapiCheck('解密令牌', runPowerShell(script, cipher, spawnFn));
+}
+const realEncryptToken = (token) => encryptTokenWith(spawnSync, token);
+const realDecryptToken = (cipher) => decryptTokenWith(spawnSync, cipher);
 
 export async function run(overrides = {}) {
   const repoFromProfiles = () => JSON.parse(readFileSync(path.join(HERE, '..', 'self-hosted', 'node-profiles.json'), 'utf8')).repository;
   const deps = {
     fetch: globalThis.fetch, exec: realExec, openUrl: realOpenUrl, readToken: realReadToken, sleep: (ms) => delay(ms),
+    encryptToken: realEncryptToken, decryptToken: realDecryptToken,
     log: (line) => console.log(line), statePath: path.join(process.env.LOCALAPPDATA ?? process.env.TEMP ?? '.', 'clued-ci-jit-bootstrap', 'state.json'),
     waitMs: OWNER_WAIT_MS, ...overrides,
   };
@@ -121,7 +163,19 @@ export async function run(overrides = {}) {
     return r.stdout;
   };
   let token = null;
-  const getToken = async () => { token ??= (await deps.readToken())?.trim(); if (!token) throw new Error('没有令牌'); return token; };
+  const tokenFile = path.join(path.dirname(deps.statePath), TOKEN_FILE);
+  // 令牌只在内存与这份 DPAPI 密文里：续跑（部署失败、超时之后重跑）不必再让 Owner 粘贴一次。
+  const getToken = async () => {
+    if (token) return token;
+    try { token = (await deps.decryptToken(readFileSync(tokenFile, 'utf8')))?.trim() || null; } catch { token = null; }
+    if (!token) {
+      token = (await deps.readToken())?.trim();
+      if (!token) throw new Error('没有读到令牌');
+      writeFileSync(tokenFile, await deps.encryptToken(token), { mode: 0o600 });
+    }
+    return token;
+  };
+  const dropTokenFile = () => { try { rmSync(tokenFile, { force: true }); } catch { /* 已经没了 */ } };
   const cf = async (method, pathname, body) => {
     const res = await deps.fetch(`${CF}${pathname}`, {
       method, headers: { authorization: `Bearer ${await getToken()}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body),
@@ -129,9 +183,20 @@ export async function run(overrides = {}) {
     const payload = await res.json().catch(() => ({}));
     if (!res.ok || payload.success === false) {
       const codes = (payload.errors ?? []).map((e) => e?.code).filter((c) => c !== undefined).join(',');
-      throw new Error(`Cloudflare ${method} ${pathname.replace(/\/accounts\/[^/]+/, '/accounts/<id>')} 失败：HTTP ${res.status}${codes ? ` code ${codes}` : ''}`);
+      const error = new Error(`Cloudflare ${method} ${pathname.replace(/\/accounts\/[^/]+/, '/accounts/<id>')} 失败：HTTP ${res.status}${codes ? ` code ${codes}` : ''}`);
+      error.statusCode = res.status;
+      throw error;
     }
     return payload.result;
+  };
+  // 写 Worker secret：指数退避约一分钟；4xx（令牌不认）不重试，网络错误与 5xx 重试。
+  const putSecret = async (name, text) => {
+    for (let i = 0; ; i += 1) {
+      try { return await cf('PUT', `/accounts/${account}/workers/scripts/${WORKER}/secrets`, { name, text, type: 'secret_text' }); } catch (error) {
+        if (i >= PUT_BACKOFF_MS.length || (error.statusCode !== undefined && error.statusCode < 500)) throw error;
+        await deps.sleep(PUT_BACKOFF_MS[i]);
+      }
+    }
   };
 
   // 1. 令牌与环境
@@ -176,44 +241,64 @@ export async function run(overrides = {}) {
     log('部署成功');
   }
 
-  // 3. GitHub App：创建、换私钥、立即写 Worker secret（私钥只在这一段的内存里）
+  // 3. GitHub App：先探测 Cloudflare 可写，再创建、换私钥、立即写 Worker secret（私钥只在这一段的内存里）
   let server = null;
   try {
-    if (!done('app')) {
+    if (done('app')) {
+      // 什么都不做：状态里记着 appId/appSlug，说明 App 已建好且私钥已写进 Worker。
+    } else if (state.appId && state.appSlug) {
+      // 续跑复用：App 与私钥的记录在状态里，绝不再新建一个（新建会撞名、留孤儿）。
+      log(`步骤 3/5：复用已有的 GitHub App ${state.appSlug}（id ${state.appId}）`);
+      mark('app');
+    } else {
       log('步骤 3/5：GitHub App（在打开的页面点 Create GitHub App）');
+      // 先拿同一个令牌探一次 Worker secrets 接口：Cloudflare 不认这个令牌就到此为止，GitHub 上不会多出孤儿 App。
+      try { await putSecret(PROBE_SECRET, 'probe'); } catch (error) {
+        throw new Error(`Cloudflare Worker secrets 接口不可写，没有创建 GitHub App：${error.message}`);
+      }
+      const appName = newAppName();
+      state.appName = appName; save();
       server = await startLocalServer(state.port);
       state.port = server.port; save();
-      const manifest = buildManifest(server.port, `https://github.com/${deps.repo}`);
+      const manifest = buildManifest(server.port, `https://github.com/${deps.repo}`, appName);
       const appState = randomBytes(16).toString('hex');
       server.setPage(`<!doctype html><meta charset="utf-8"><title>clued-ci-runner-jit</title>` +
         `<form id="f" method="post" action="https://github.com/settings/apps/new?state=${appState}">` +
         `<input type="hidden" name="manifest" value="${escapeHtml(JSON.stringify(manifest))}"><button>前往 GitHub 创建 App</button></form>` +
         `<script>document.getElementById('f').submit()</script>`);
       const callback = server.expect('/created', appState, deps.waitMs);
+      callback.catch(() => { /* openUrl 抛错时不让这个回调变成未处理拒绝 */ });
       await deps.openUrl(`http://127.0.0.1:${server.port}/`);
       const code = (await callback).get('code');
       if (!code) throw new Error('GitHub 回调里没有 code');
-      const res = await deps.fetch(`https://api.github.com/app-manifests/${encodeURIComponent(code)}/conversions`, {
-        method: 'POST', headers: { accept: 'application/vnd.github+json', 'user-agent': 'clued-ci-jit-bootstrap', 'x-github-api-version': '2022-11-28' },
-      });
-      if (!res.ok) throw new Error(`manifest 换 App 失败：HTTP ${res.status}`);
-      const app = await res.json();
-      if (!app.id || !app.pem || !app.slug) throw new Error('manifest 换回的内容缺 id、slug 或 pem');
-      state.appId = app.id; state.appSlug = app.slug; save();
-      const put = async (name, text) => {
-        for (let attempt = 1; ; attempt += 1) {
-          try { await cf('PUT', `/accounts/${account}/workers/scripts/${WORKER}/secrets`, { name, text, type: 'secret_text' }); return; } catch (error) {
-            if (attempt >= 3) {
-              log(`Worker secret ${name} 写入失败；GitHub 上已建 App ${app.slug}（id ${app.id}）但私钥没能存下，续跑会新建一个，请在 GitHub 设置里删掉这个孤儿 App`);
-              throw error;
-            }
-            await deps.sleep(1000);
-          }
+      // code 一小时有效：5xx 与网络错误都重试。
+      let app = null;
+      for (let i = 0; ; i += 1) {
+        let res;
+        try {
+          res = await deps.fetch(`https://api.github.com/app-manifests/${encodeURIComponent(code)}/conversions`, {
+            method: 'POST', headers: { accept: 'application/vnd.github+json', 'user-agent': 'clued-ci-jit-bootstrap', 'x-github-api-version': '2022-11-28' },
+          });
+        } catch (error) {
+          if (i >= CONVERT_BACKOFF_MS.length) throw new Error(`manifest 换 App 失败（网络错误，已重试 ${i} 次）：${error.message}`);
+          await deps.sleep(CONVERT_BACKOFF_MS[i]);
+          continue;
         }
-      };
-      await put('GITHUB_APP_ID', String(app.id));
-      await put('GITHUB_APP_PRIVATE_KEY', app.pem);
-      mark('app');
+        if (res.status >= 500) {
+          if (i >= CONVERT_BACKOFF_MS.length) throw new Error(`manifest 换 App 失败：HTTP ${res.status}（已重试 ${i} 次）`);
+          await deps.sleep(CONVERT_BACKOFF_MS[i]);
+          continue;
+        }
+        if (!res.ok) throw new Error(`manifest 换 App 失败：HTTP ${res.status}`);
+        app = await res.json();
+        break;
+      }
+      if (!app.id || !app.pem || !app.slug) throw new Error('manifest 换回的内容缺 id、slug 或 pem');
+      await putSecret('GITHUB_APP_ID', String(app.id));
+      await putSecret('GITHUB_APP_PRIVATE_KEY', app.pem);
+      await cf('DELETE', `/accounts/${account}/workers/scripts/${WORKER}/secrets/${PROBE_SECRET}`).catch(() => { /* 探测用的 secret 留着也无害 */ });
+      state.appId = app.id; state.appSlug = app.slug;
+      mark('app'); // appId/appSlug 与“这一步完成”一次落盘：状态里有 appId 就意味着私钥已写进 Worker。
       log('Worker secret 已写入');
     }
 
@@ -242,6 +327,7 @@ export async function run(overrides = {}) {
     mark('issuer');
   }
   log(`签发地址：${state.issuer}`);
+  dropTokenFile(); // 全流程成功，令牌密文不再需要（失败时留着，续跑不必再粘贴）。
   return { issuer: state.issuer };
 }
 

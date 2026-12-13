@@ -205,7 +205,8 @@ test('令牌只用于写环境 secret/var 与写 Worker secret、读账户与子
   const w = world();
   try {
     await run(w.deps());
-    const allowed = [`${CF}/accounts`, `${CF}/accounts/${ACCOUNT}/workers/subdomain`, `${CF}/accounts/${ACCOUNT}/workers/scripts/${WORKER}/secrets`];
+    const allowed = [`${CF}/accounts`, `${CF}/accounts/${ACCOUNT}/workers/subdomain`,
+      `${CF}/accounts/${ACCOUNT}/workers/scripts/${WORKER}/secrets`, `${CF}/accounts/${ACCOUNT}/workers/scripts/${WORKER}/secrets/CLUED_CI_JIT_PROBE`];
     const withToken = w.fetches.filter((f) => JSON.stringify(f).includes(TOKEN));
     assert.ok(withToken.length >= 4);
     for (const f of withToken) {
@@ -320,8 +321,11 @@ test('返修 1：加解密走 powershell 的 DPAPI，令牌只经标准输入，
   assert.equal(calls[0].opts.input, TOKEN, 'the token goes in on stdin');
   const decoded = Buffer.from(calls[0].args.at(-1), 'base64').toString('utf16le');
   assert.match(decoded, /ConvertTo-SecureString/);
+  assert.match(decoded, /ConvertFrom-SecureString/, 'the ciphertext is DPAPI-bound to this user');
   assert.ok(!decoded.includes(TOKEN), 'the script itself carries no token');
-  assert.match(Buffer.from(calls[1].args.at(-1), 'base64').toString('utf16le'), /ConvertFrom-SecureString/);
+  const back = Buffer.from(calls[1].args.at(-1), 'base64').toString('utf16le');
+  assert.match(back, /ConvertTo-SecureString/);
+  assert.equal(calls[1].opts.input, 'cipher', 'the ciphertext goes in on stdin too');
 });
 
 test('返修 2：App 名带随机后缀并记进状态；状态里已有 appId/slug 时续跑复用，不新建 App', async () => {
@@ -342,8 +346,10 @@ test('返修 2：状态里已记下 appId 与 slug，续跑就复用那个 App�
   const { run } = await boot();
   const w = world();
   try {
+    // app 步没打完成标记，但 appId 与 slug 已经在状态里：续跑只能复用，绝不能再建一个（会撞名、留孤儿）。
     writeFileSync(w.statePath, JSON.stringify({
-      version: 1, steps: { token: true, deploy: true }, accountId: ACCOUNT, appId: 777, appSlug: 'clued-ci-runner-jit-app', appName: 'clued-ci-runner-jit-deadbeef',
+      version: 1, steps: { token: true, deploy: true, install: true }, accountId: ACCOUNT,
+      appId: 777, appSlug: 'clued-ci-runner-jit-app', appName: 'clued-ci-runner-jit-deadbeef',
     }, null, 2));
     const result = await run(w.deps());
     assert.equal(result.issuer, ISSUER);
@@ -351,7 +357,7 @@ test('返修 2：状态里已记下 appId 与 slug，续跑就复用那个 App�
     assert.equal(w.conversions, 0);
     assert.equal(w.secretPuts.length, 0, 'the recorded App is reused as it is');
     assert.ok(w.logs.some((l) => l.includes('clued-ci-runner-jit-app')), 'says which App it reuses');
-    assert.ok(!w.opened.some((u) => /^https:\/\/github\.com\/settings\/apps/.test(u)));
+    assert.ok(!w.opened.some((u) => /^https:\/\/github\.com\/(settings\/apps|apps)/.test(u)), 'no App or install page is opened');
   } finally { w.cleanup(); }
 });
 
