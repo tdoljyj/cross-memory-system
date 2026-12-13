@@ -366,7 +366,7 @@ test('preregistered complete G4 YAML keeps Owner, proven bot, unknown bot, fork 
 
 
 test('live G4 consumes the exact registered one-shot-slot DOCKER_HOST successor of the report-skip gate',()=>{
-  const file='.github/workflows/clued-g4-database.yml',afterBlob='60b3b1964b77ee8efd4f7f12516a75e85a84895d',beforeBlob='31bfb891fef5b407b8914b8d12f844d9541a3ac4',
+  const file='.github/workflows/clued-g4-database.yml',afterBlob='167d55d8f1881126e4b91b9fd667af0c7c12eb76',beforeBlob='31bfb891fef5b407b8914b8d12f844d9541a3ac4',
     profiles=parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url))),
     roles=JSON.parse(fs.readFileSync(new URL('./clued-gated-proof-role-specs.json',import.meta.url))),
     actual=fs.readFileSync(new URL('../../'+file,import.meta.url),'utf8'),
@@ -377,7 +377,7 @@ test('live G4 consumes the exact registered one-shot-slot DOCKER_HOST successor 
   assert.equal(workflowBlob(actual),afterBlob);
   assert.equal(picked.passed,true);assert.deepEqual(picked.profile,after);
   assert.equal(actual,after.source_yaml);
-  assert.equal(after.source_sha256,'e27ad186e3efcd63b7f73aa3376284b2504e59ae052e770809b459df20b9d451');
+  assert.equal(after.source_sha256,'e8f2e72fb364485c758d74bbb7a1f790477c70eff262f58f97a2af5fee7f408e');
   assert.equal(registeredWorkflowSource(profiles,file,beforeBlob).passed,true);
   const definition=yaml.parse(actual);
   for(const role of accepted) assert.equal(roleDefinitionDigest(definition.jobs[role.job_id]),role.definition_sha256);

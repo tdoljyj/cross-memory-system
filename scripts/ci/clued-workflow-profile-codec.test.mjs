@@ -75,7 +75,7 @@ test('all original sources and complete successors roundtrip without losing byte
   assert.equal(oldRoles.workflows[G4].sources[G4_REPORT_SKIP].length,2);
   delete oldRoles.workflows[G4].sources[G4_REPORT_SKIP];
   // The one-shot-slot DOCKER_HOST successor is one more complete G4 Source, removed the same way.
-  const G4_SLOT_HOST='60b3b1964b77ee8efd4f7f12516a75e85a84895d';
+  const G4_SLOT_HOST='167d55d8f1881126e4b91b9fd667af0c7c12eb76';
   assert.equal(original.workflows[G4].accepted_sources.filter(source=>source.workflow_blob===G4_SLOT_HOST).length,1);
   original.workflows[G4].accepted_sources=original.workflows[G4].accepted_sources.filter(source=>source.workflow_blob!==G4_SLOT_HOST);
   assert.equal(oldRoles.workflows[G4].sources[G4_SLOT_HOST].length,2);

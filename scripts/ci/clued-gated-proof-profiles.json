@@ -6748,7 +6748,7 @@
                   "faa38834a8c61cbabcf678343769212517ce98a5f80ffaec48c977115445c60c"
                 ],
                 "Prepare, start and verify one fresh isolated Supabase runtime": [
-                  "641956692641af47054074b894e3eb8da29a0e6deb697cada30ecf6420e182ea"
+                  "446cb4108fc1b2c40b4a551cb18ccbc5b0d98db31f7ee6cd8b744ebb2685bc04"
                 ],
                 "Run Project Lifecycle Successor v2 database and surface tests": [
                   "f4480b8c8982d88efe02d14430aa50199012adde524ad6992084b6ade9d45e65"
@@ -6786,7 +6786,7 @@
               "self_hosted": false
             }
           ],
-          "source_sha256": "e27ad186e3efcd63b7f73aa3376284b2504e59ae052e770809b459df20b9d451",
+          "source_sha256": "e8f2e72fb364485c758d74bbb7a1f790477c70eff262f58f97a2af5fee7f408e",
           "source_yaml_lines": [
 "name: Clued G4 Database Gate",
 "",
@@ -7115,7 +7115,7 @@
 "          flock --exclusive --timeout 300 9 || { echo '::error::fresh_start_lock_timeout'; exit 1; }",
 "          export CLUED_G4_START_LOCK_FD=9",
 "          export CLUED_G4_FRESH_PROJECT=\"clued-g4-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}\"",
-"          export DOCKER_CONTEXT=default",
+"          export DOCKER_HOST=unix:///var/run/docker.sock DOCKER_CONTEXT=default",
 "          node ../../scripts/ci/clued-g4-fresh-start.mjs --prepare",
 "          npx --yes --cache \"$HOME/.npm\" --prefer-offline --fetch-retries=5 --package=supabase@2.115.0 --package=@supabase/cli-linux-x64@2.115.0 supabase start",
 "          node ../../scripts/ci/clued-g4-fresh-start.mjs --verify",
@@ -7180,7 +7180,7 @@
 "",
 ""
           ],
-          "workflow_blob": "60b3b1964b77ee8efd4f7f12516a75e85a84895d"
+          "workflow_blob": "167d55d8f1881126e4b91b9fd667af0c7c12eb76"
         }
       ],
       "gated": true,
