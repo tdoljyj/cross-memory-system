@@ -15,7 +15,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CF = 'https://api.cloudflare.com/client/v4';
@@ -341,6 +341,6 @@ function parseArgs(argv) {
   return out;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main) {
   run(parseArgs(process.argv.slice(2))).catch((error) => { console.error(`失败：${error.message}\n修好后重跑同一条命令，会从失败那步续跑。`); process.exitCode = 1; });
 }
