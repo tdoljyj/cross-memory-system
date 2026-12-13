@@ -831,14 +831,15 @@ test('b886f783 PR-A2：20261208010000 登记为必需，排在 A2 之前；探�
 // 任务 b886f783 PR-G：删证据 schemaVersion 1 接受分支与旧版本数字函数的迁移登记为必需，配新探针 fleetEvidenceCleanup。
 // 旧库的证据校验仍收 v1，节点端已不再发 v1 却不影响旧库；迁移没应用就发布，旧版本数字函数还在、读回假，闸门点名缺它。
 // 它的补丁锚点来自 20261212060000 与 20261212080000，所以必须依赖这两条。
-test('b886f783 PR-G：20261213120000 登记为必需、排在末尾；探针读新文本与旧函数已 drop；生产现状只缺它一条；应用后不缺', () => {
+test('b886f783 PR-G：20261213120000 登记为必需、排在 PR-D 条目之前；探针读新文本与旧函数已 drop；生产现状只缺它一条；应用后不缺', () => {
   const file = '20261213120000_drop_fleet_evidence_v1_branch.sql';
   const plan = planOf('a'.repeat(40));
   const row = plan.find(entry => entry.file === file);
   assert.ok(row, '清单里有这条迁移');
   assert.equal(row.probe, 'fleetEvidenceCleanup');
   assert.deepEqual(row.requires, ['20261212060000_fleet_version_v2.sql', '20261212080000_fleet_version_gates_v1.sql']);
-  assert.equal(plan.at(-1).file, file, '排在清单末尾');
+  assert.equal(plan.at(-2).file, file, '排在 PR-D 的 20261213130000 之前、紧挨其前');
+  assert.equal(plan.at(-1).file, '20261213130000_fleet_version_prefix_public_v1.sql', '清单末尾是 PR-D 的前缀入口');
   const sql = readbackSql(plan);
   const start = sql.indexOf("'fleetEvidenceCleanup', (");
   assert.ok(start >= 0);
