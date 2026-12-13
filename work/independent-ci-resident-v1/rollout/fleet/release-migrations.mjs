@@ -316,6 +316,12 @@ export function releaseRequirements(commit, read = file => execFileSync('git', [
     return { file, version: match[1], name: match[2], digest: sha256(bytes), requires, probe };
   });
   insist(Object.keys(probes).every(probe => seenProbes.has(probe)), 'FLEET_MIGRATION_REQUIREMENTS_REFUSED');
+  // 顺序（任务 aca4ffd1）：清单按版本升序，每条 requires 的版本小于依赖方；违反的各项判完一次报全。
+  const versionOf = new Map(requirements.map(row => [row.file, row.version]));
+  insistEach('FLEET_MIGRATION_REQUIREMENTS_REFUSED', requirements.flatMap((row, i) => [
+    [i === 0 || requirements[i - 1].version < row.version, 'MIGRATION_ORDER', row.file, row.version, `> ${requirements[i - 1]?.version ?? ''}`],
+    ...row.requires.map(dep => [versionOf.get(dep) < row.version, 'MIGRATION_REQUIRES_NOT_EARLIER', row.file, versionOf.get(dep), `< ${row.version} (${dep})`]),
+  ]));
   return requirements;
 }
 
