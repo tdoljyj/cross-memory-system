@@ -129,7 +129,7 @@ export { checkDeliveryAssets, deliveryAssetManifestName, KIT_CONTRACT, NODE_ENTR
 export const DEFAULT_REPO = 'tdoljyj/cross-memory-system';
 // The index is a convenience copy on the maintainer's drive: where its directory is not there (a hosted runner), no index is kept (null),
 // and nothing reads one: the Release (with its acceptance.json) and the acceptance door are the record.
-const defaultIndex = () => existsSync(path.dirname(DEFAULT_INDEX)) ? DEFAULT_INDEX : null;
+const defaultIndex = () => existsSync(path.win32.dirname(DEFAULT_INDEX)) ? DEFAULT_INDEX : null;   // platform-neutral: DEFAULT_INDEX is a Windows path
 export const DEFAULT_INDEX = 'G:\\我的云端硬盘\\Clued_资料中心\\10_E_工程与平台\\CI基础设施\\通用节点包_归档索引.md';
 // the drill column (seal): the candidate drill's conclusion and receipt sha256, or 首装未演练; an older table is completed with an empty cell
 export const INDEX_HEADER = ['版本', 'Release', 'tar sha256', 'commit', '接受时间', 'Decision', '首装演练'];
@@ -2196,6 +2196,8 @@ export async function main(argv, deps = {}) {
   check(positionals.length === 0, 'USAGE');
   if (values.workflow) {
     check(['prepare', 'publish', 'seal'].includes(sub), 'USAGE');
+    check(values.index === undefined, 'USAGE', { note: '--workflow keeps no index' });   // the job reads and writes no index (PLAN-51776de0 2.1)
+    values.index = null;
     deps = workflowDeps(deps);
     delete values.workflow;
   }
