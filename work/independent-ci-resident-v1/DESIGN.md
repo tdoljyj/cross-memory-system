@@ -3566,7 +3566,7 @@ Owner 要做的全部事情：① 授权服务端迁移（发布流程：备份 
 **已经有、并且装在 TURING 上的**（升级代理 `upgrader/`、`windows/upgrade-apply.ps1`、`UpgraderServiceHost.cs`、`request-upgrade.ps1`、Linux `clued-ci-upgrade-linux`、常驻层接线 §34）：
 
 - 一次升级的完整状态机（`upgrader/src/machine.mjs` 文件头）：ACCEPT（核包、白名单 plan）→ Grant（KooYomi 页面批准 `ci.resident_upgrade`，资源 `ci-resident:<node>/<包 sha>`）→ intake hold → 等批次自然结束 → 暂停并确认 → 两侧增量暂存 → 停服 → 两侧切换 → 启动 → verify → 恢复 → 保留 3 代。
-- verify、启动或切换失败自动回滚到上一个版本（`ROLLED_BACK_PAUSED`，节点保持暂停并通知，Decision `dda41297` 第 3 项）；回滚也失败才要 Owner（`ROLLBACK_FAILED`）。
+- verify、启动或切换失败自动回滚到上一个版本（`ROLLED_BACK_PAUSED`，节点保持暂停并通知，Decision `dda41297` 第 3 项）；回滚也失败（`ROLLBACK_FAILED`）自动走通用重装，Owner 只点重装弹出的那次 UAC。
 - 每一步只新建 journal 记录，断电、重启后从 journal 续跑；包只当数据读一次；签名 Source、包哈希、policy 的三个 manifest 钉值、SCM binPath 钉值全部保留（§34.8）。
 - 唯一一次真机使用（op `8c5efb1a`，第 3 批）因为调用 PowerShell 时缺 `PATHEXT` 在 stage-windows 被拒并干净撤回（Note `ee73b1a0`）；修复 `a0e15a91` 已随 r7 和 10-31 的整套重装装上。
 
@@ -3724,7 +3724,7 @@ node rollout/rollout.mjs next    --plan <rollout.json> --observation <file> [...
 | 排空、暂停、HALT | DEFERRED，自动重试至 Grant 后 24 小时（之后 STALE） | 不变 | 进行中：WAIT；STALE：BLOCKED `ROLLOUT_NODE_UPGRADE_REFUSED` |
 | 暂存被拒 | REFUSED（暂存撤回） | 不变 | BLOCKED `ROLLOUT_NODE_UPGRADE_REFUSED` |
 | 停服之后的切换、启动、verify、两侧不一致 | **自动回滚到上一个版本**，ROLLED_BACK_PAUSED | 上一个版本，保持暂停并通知 | BLOCKED `ROLLOUT_NODE_ROLLED_BACK`；其余节点不动 |
-| 回滚也失败 | ROLLBACK_FAILED | 停止或暂停 | BLOCKED；Owner 提权 `upgrade-apply.ps1 -Recover`，看过后协调者 `--ack-op` |
+| 回滚也失败 | ROLLBACK_FAILED | 停止或暂停 | BLOCKED；节点自动走通用重装，Owner 只点 UAC（旧版本节点仍用 `upgrade-apply.ps1 -Recover`，看过后协调者 `--ack-op`） |
 
 一个 rollout 中途停下时，已经升级的节点留在新版本、没升级的留在旧版本。影子模式下 Source 不同没关系；on 模式下第 10 段在 Source 不一致时不运行并通知（§41.9）。要整体退回，就对旧包再做一次 rollout（新的 Owner 接受、新的 Grant）。
 

@@ -348,3 +348,53 @@ test('越线结束（连续两次低于软线）后下一拍不再带', async t 
   await n.time.advance(2 * MIN);
   assert.ok(n.requests.length > sent && n.requests.slice(sent).every(p => !('alerts' in p)), JSON.stringify(n.requests.slice(sent).map(keysOf)));
 });
+
+// 281ec901 T7：升级回滚失败后每台节点同时只有一条告警。回滚失败时报 upgrade-op（节点名、“回滚失败”、“系统将自动重装”）；
+// 重装进入 NEEDS_REINSTALL 后由 fleet-reinstall 替换（原因：回滚失败）；重装失败时 fleet-reinstall 保持“需人工”，直到下一个新目标。
+test('281ec901 T7：回滚失败一条告警，进入重装后被 fleet-reinstall 替换，重装失败保持需人工，新目标出现后收回', async t => {
+  const { UpgradeOpsNotice } = await import('../src/upgrade-ops-notice.mjs');
+  const { ReinstallNotice } = await import('../src/reinstall-notice.mjs');
+  const n = await node(t);
+  const opsRoot = await tempRoot(t);
+  const OP = '0f3a5c2e-6b1d-4e8f-9a7b-1c2d3e4f5a6b';
+  await fs.mkdir(path.join(opsRoot, 'upgrade', 'ops', OP), { recursive: true });
+  await fs.writeFile(path.join(opsRoot, 'upgrade', 'ops', OP, '000-request.json'), '{}');
+  await fs.writeFile(path.join(opsRoot, 'upgrade', 'ops', OP, '900-terminal.json'), JSON.stringify({ contract: 'x', opId: OP, seq: 900,
+    step: 'terminal', kind: 'terminal', outcome: 'ROLLBACK_FAILED', code: null, upgradeOrdinal: 9, grantId: null, at: '2026-12-10T01:00:00.000Z' }));
+  const REQUEST = 'e'.repeat(64);
+  let pull = null;
+  const statusOf = () => ({ writtenAt: n.time.clock(), versions: { fleetPull: pull } });
+  const ops = new UpgradeOpsNotice({ root: opsRoot, node: 'node-b', clock: n.time.clock });
+  const reinstall = new ReinstallNotice({ readStatus: async () => statusOf(), clock: n.time.clock, cause: () => ops.rollbackFailed() });
+  // companion-main.mjs 的接线：重装告警在场时升级操作告警让位。
+  ops.yieldTo = () => reinstall.active();
+  n.sources.splice(0, n.sources.length, () => ops.active(), () => reinstall.active());
+  const beat = async () => {
+    await n.time.advance(MIN);
+    await ops.step(); await reinstall.step();
+    const before = n.requests.length;
+    await n.hb.step();
+    return (n.requests.slice(before).at(-1)?.alerts ?? []).filter(a => a.kind === 'upgrade-op' || a.kind === 'fleet-reinstall');
+  };
+  const view = (phase, requestSha256 = REQUEST) => ({ grantId: 'g', targetVersion: '27.3.0', phase: 'NEEDS_REINSTALL', code: null,
+    reinstall: { requestSha256, phase, code: null, at: NOW } });
+
+  let alerts = await beat();
+  assert.deepEqual(alerts.map(a => a.key), [`upgrade-op:${OP}`], JSON.stringify(alerts));
+  assert.ok(alerts[0].text.includes('node-b') && alerts[0].text.includes('回滚失败') && alerts[0].text.includes('自动重装'), alerts[0].text);
+
+  pull = view('PENDING_UAC');
+  alerts = await beat();
+  assert.deepEqual(alerts.map(a => a.key), [`fleet-reinstall:${REQUEST}`], '进入重装后只剩 fleet-reinstall：' + JSON.stringify(alerts));
+  assert.ok(alerts[0].text.includes('UAC') && alerts[0].text.includes('原因：回滚失败'), alerts[0].text);
+
+  pull = view('FAILED');
+  alerts = await beat();
+  assert.deepEqual(alerts.map(a => a.key), [`fleet-reinstall:${REQUEST}`], '重装失败仍有一条：' + JSON.stringify(alerts));
+  assert.ok(alerts[0].text.includes('需人工') && alerts[0].text.includes('回滚失败'), alerts[0].text);
+  assert.equal((await beat()).length, 1, '失败告警每拍都带，直到新目标');
+
+  pull = view('DOWNLOADING', 'f'.repeat(64));
+  alerts = await beat();
+  assert.deepEqual(alerts.map(a => a.key), [`upgrade-op:${OP}`], '新目标开始下载：失败告警收回，回滚失败告警回来：' + JSON.stringify(alerts));
+});

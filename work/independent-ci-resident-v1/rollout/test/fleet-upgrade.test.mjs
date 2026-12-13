@@ -555,3 +555,38 @@ test('T5：本节点自己的装后暂停时转重装 NODE_INSTALL_HOLD_NOT_RETU
     assert.deepEqual([r.status, r.code ?? null, q.calls.length], expected, JSON.stringify(r).slice(0, 1500));
   });
 });
+
+// 281ec901 T1、T2：升级器写完终态后 status.json 的 op 为 null，回滚失败只留在 upgrade\ops 的终态日志（和 recent）里。
+// 目标包的 upgrade.mjs 用 src/upgrade-ops.mjs 的同一个分类器读它：当前故障转重装，被更晚成功取代的不拒。
+const OPS_FAILED_OP = '0f3a5c2e-6b1d-4e8f-9a7b-1c2d3e4f5a6b', OPS_LATER_OP = '1f3a5c2e-6b1d-4e8f-9a7b-1c2d3e4f5a6c';
+const opTerminal = (opId, outcome, at) => JSON.stringify({ contract: 'x', opId, seq: 900, step: 'terminal', kind: 'terminal', outcome,
+  code: null, upgradeOrdinal: 9, grantId: null, at });
+async function writeOps(n, ops) {
+  for (const [opId, outcome, at] of ops) {
+    const dir = path.join(n.root, 'upgrade', 'ops', opId);
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, '000-request.json'), '{}');
+    await fs.writeFile(path.join(dir, '900-terminal.json'), opTerminal(opId, outcome, at));
+  }
+  await fs.writeFile(path.join(n.root, 'upgrade', 'status.json'), JSON.stringify({ op: null, writtenAt: '2026-11-27T00:00:30.000Z',
+    recent: ops.map(([opId, outcome]) => ({ opId, outcome })) }));
+}
+
+test('281ec901 T1：status.op 为 null、日志里有当前 ROLLBACK_FAILED 时转重装 NODE_UPGRADE_ROLLBACK_FAILED，零投递', async t => {
+  const now = Date.parse('2026-11-27T00:01:00Z');
+  const w = await getWorld(), n = await nodeSite(t, 'a', w.fleet, { now });
+  await writeOps(n, [[OPS_FAILED_OP, 'ROLLBACK_FAILED', '2026-11-27T00:00:10.000Z']]);
+  const q = requester();
+  const r = await upgrade(w, n, { now, request: q.request });
+  assert.deepEqual([r.status, r.code ?? null, q.calls.length], ['FLEET_NODE_UPGRADE_NEEDS_REINSTALL', 'NODE_UPGRADE_ROLLBACK_FAILED', 0], JSON.stringify(r).slice(0, 1500));
+  assert.ok(r.reinstall);
+});
+
+test('281ec901 T2：ROLLBACK_FAILED 被更晚的成功升级取代时不拒，照常投递', async t => {
+  const now = Date.parse('2026-11-27T00:01:00Z');
+  const w = await getWorld(), n = await nodeSite(t, 'a', w.fleet, { now });
+  await writeOps(n, [[OPS_FAILED_OP, 'ROLLBACK_FAILED', '2026-11-27T00:00:10.000Z'], [OPS_LATER_OP, 'SUCCEEDED', '2026-11-27T00:00:20.000Z']]);
+  const q = requester();
+  const r = await upgrade(w, n, { now, request: q.request });
+  assert.deepEqual([r.status, r.code ?? null, q.calls.length], ['FLEET_NODE_UPGRADE_REQUESTED', null, 1], JSON.stringify(r).slice(0, 1500));
+});

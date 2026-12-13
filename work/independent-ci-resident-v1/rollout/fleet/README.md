@@ -117,7 +117,7 @@ node <解包目录>\tree\work\independent-ci-resident-v1\rollout\fleet\upgrade.m
 - 请求之前的任何失败：节点没动，改正后原样重跑同一条命令。
 - 升级代理拒绝（Grant 被拒或过期、排空超时、暂存或 Linux stage 拒绝）：节点没动。
 - 切换之后核验不过：升级代理把 Windows 与 Linux 两侧一起换回上一个版本，节点保持暂停，`status.json` 的 `recent` 写着 `ROLLED_BACK_PAUSED` 和原因。生产节点失败一次就停手，先在一次性环境复现。
-- `ROLLBACK_FAILED`：走通用重装（它不要求两侧先一致）。
+- `ROLLBACK_FAILED`：自动走通用重装（它不要求两侧先一致），只留 UAC。判定读 `upgrade\ops` 日志（`status.json` 的 `op` 此时已是空），不读 `op.state`；已被更晚的成功升级取代的不算。
 
 ## 目录（通用重装与首装）
 
