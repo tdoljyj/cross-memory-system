@@ -848,14 +848,16 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
     # 方案甲 (PLAN-9ed84866-release-pins-20261214): registered workflows take their pins from the publisher source
     # registry at runtime. An unreadable registry fails closed (the drift guard of clued-publisher-source-pins.mjs).
     registry_sources = publisher_sources()
-    if registry_sources is None:
-        reject("<publisher-source-registry>", "publisher source registry unreadable or malformed; restore "
-               "scripts/ci/clued-production-publisher-sources.json and re-pin with "
-               "node scripts/ci/clued-publisher-source-pins.mjs --write")
     violations: list[dict[str, str]] = []
     records = []
     def reject(file: str, reason: str, job: str | None = None) -> None:
         violations.append({"workflow": file, **({"job": job} if job else {}), "reason": reason})
+    # Read after `reject` exists: an unreadable registry records one rejection and leaves the rest of the checks to
+    # run as usual (registry_sources stays None, so no registered-source path fires).
+    if registry_sources is None:
+        reject("<publisher-source-registry>", "publisher source registry unreadable or malformed; restore "
+               "scripts/ci/clued-production-publisher-sources.json and re-pin with "
+               "node scripts/ci/clued-publisher-source-pins.mjs --write")
     errors = baseline_findings(baseline)
     for error in errors:
         reject("<embedded-baseline>", error)

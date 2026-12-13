@@ -1049,6 +1049,26 @@ class PublisherRegistryPinTests(unittest.TestCase):
         self.assertEqual(report["violations"], [], report["violations"])
         self.assertEqual(report["status"], "PASS")
 
+    def test_missing_registry_fails_closed_with_the_repin_command(self):
+        # The unreadable-registry path must refuse (never crash): a rejection row naming the re-pin command.
+        path = Path(tempfile.gettempdir()) / "clued-production-publisher-sources-absent.json"
+        with patch.object(policy, "PUBLISHER_SOURCE_REGISTRY", path):
+            report = policy.evaluate_workflows({self.FILE: self.text}, {}, {}, {}, {}, {}, {})
+        self.assertEqual(report["status"], "FAIL")
+        self.assertTrue(any("node scripts/ci/clued-publisher-source-pins.mjs --write" in row["reason"]
+                            for row in report["violations"]), report["violations"])
+
+    def test_malformed_registry_fails_closed_with_the_repin_command(self):
+        # Same for a registry whose bytes are not valid JSON / not the expected shape.
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "clued-production-publisher-sources.json"
+            path.write_text('{"workflows": ', encoding="utf-8")
+            with patch.object(policy, "PUBLISHER_SOURCE_REGISTRY", path):
+                report = policy.evaluate_workflows({self.FILE: self.text}, {}, {}, {}, {}, {}, {})
+        self.assertEqual(report["status"], "FAIL")
+        self.assertTrue(any("node scripts/ci/clued-publisher-source-pins.mjs --write" in row["reason"]
+                            for row in report["violations"]), report["violations"])
+
     def test_changed_workflow_with_a_stale_registry_fails_closed(self):
         # The drift guard: file changed, registry not re-pinned; the refusal names the re-pin command.
         changed = self.text + "# registry-pin drift fixture\n"
