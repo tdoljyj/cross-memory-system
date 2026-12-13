@@ -1204,7 +1204,7 @@ test('compute panel changes select the panel tests; the retired cache maintenanc
 
 test('node governance changes select its suite; the standard also selects the resident suites that hold its archive numbers', () => {
   for (const file of ['scripts/ci/self-hosted/node-governance/render.ps1', 'scripts/ci/self-hosted/node-governance/linux-sweep.sh', 'scripts/ci/self-hosted/node-profiles.json',
-    'config/node-governance-standard.json', 'work/independent-ci-resident-v1/src/host-capacity.mjs']) {
+    'config/node-governance-standard.json']) {
     assert.ok(selectSuites('ci-suites', [file]).suites.includes('node-governance'), file);
   }
   for (const suite of ['resident-node', 'resident-python']) assert.ok(selectSuites('ci-suites', ['config/node-governance-standard.json']).suites.includes(suite), suite);

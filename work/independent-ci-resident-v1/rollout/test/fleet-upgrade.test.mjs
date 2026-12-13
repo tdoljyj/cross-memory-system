@@ -300,7 +300,7 @@ test('fleet upgrade: safe to run again, and the nodes it cannot take in place go
   assert.deepEqual(await fs.readFile(path.join(dry.packageDir, 'package-manifest.json')), dryManifest, "the earlier run's package is untouched");
 });
 
-// Task 0b1516c0 (field 2026-11-23, TURING): the node on duty, a target with the train on, a fresh nodes list (5 minutes old) in which the
+// Task 0b1516c0 (field 2026-11-23, TURING): the node on duty, a target policy without the train block, a fresh nodes list (5 minutes old) in which the
 // other node still runs an older Source. "The other node has been upgraded since, the list is behind" and "it really is older" are the same
 // input here, so the precheck compares no Source across nodes: it passes on this node's own checks. The order (standby first) is step 8's
 // hand-over gate; one Source across the fleet is stage 10's TRAIN_SOURCE_MISMATCH at run time (source v2 train-sweep.test.mjs).
@@ -317,7 +317,7 @@ test('fleet upgrade: the node on duty is not refused on a nodes list that shows 
       { node: n.profile.nodeName, sourceManifestSha256: current.ciSourceManifestSha256, state: 'ACTIVE', lastHeartbeatAt: ago(60_000) },
       { node: 'desk', sourceManifestSha256: older, state: 'STANDBY', lastHeartbeatAt: ago(60_000) }] } } }));
   const r = await upgrade(w, n, { request: q.request, allowActiveUpgrade: true, noRequest: true });
-  assert.equal((await readJson(path.join(r.packageDir, 'config', 'policy.json'))).train.enabled, 'on', 'the target turns the train on');
+  assert.equal(Object.hasOwn(await readJson(path.join(r.packageDir, 'config', 'policy.json')), 'train'), false, 'the target policy has no train block');
   assert.deepEqual([r.status, r.code ?? null, r.ciPause, q.calls.length], ['FLEET_NODE_UPGRADE_PREPARED_NOT_REQUESTED', null, true, 0],
     JSON.stringify({ status: r.status, code: r.code, precheck: r.precheck }).slice(0, 3000));
   assert.match(r.precheck.status, /^PRECHECK_PASS/);
@@ -325,6 +325,33 @@ test('fleet upgrade: the node on duty is not refused on a nodes list that shows 
   // the same scene without the Owner's acceptance of the CI pause: the order gate answers, nothing requested
   const duty = await upgrade(w, n, { request: q.request });
   assert.deepEqual([duty.status, q.calls.length], ['FLEET_NODE_UPGRADE_HAND_OVER_FIRST', 0], JSON.stringify(duty).slice(0, 2000));
+});
+
+// task a423a4fe: the train block of the policy contract is gone. An installed node still carries it; the generic upgrade hands the installed
+// policy back to build-package (configInputsFor), which drops it: the new package's policy has no train, and the package is the new Source's.
+test('fleet upgrade: an installed policy that still carries the train block upgrades to a package whose policy has none', async t => {
+  const w = await getWorld();
+  const n = await nodeSite(t, 'e', w.fleet, { policyContract: POLICY_CONTRACT_V8 });
+  const at = (...p) => path.join(n.root, ...p);
+  const installedTrain = { enabled: 'on', nonFrontRuns: true, maintenanceEveryMs: 600_000, maintenanceMaxPerDay: 200, slotHardCapMinutes: 120,
+    frontBatchBudgetMs: 3_600_000, sweepFreshMs: 900_000, fullSweepMaxMs: 21_600_000, sweep: 'audit', landing: 'push' };
+  const policy = await readJson(at('config', 'policy.json'));
+  const policyBytes = JSON.stringify({ ...policy, train: installedTrain });
+  await fs.writeFile(at('config', 'policy.json'), policyBytes);
+  const receiptFile = at('install', 'install-receipt.json'), currentFile = at('upgrade', 'current.json');
+  const receipt = await readJson(receiptFile), cur = await readJson(currentFile);
+  receipt.policySha256 = cur.policySha256 = sha(policyBytes);
+  const receiptBytes = JSON.stringify(receipt);
+  await fs.writeFile(receiptFile, receiptBytes);
+  await fs.writeFile(currentFile, JSON.stringify({ ...cur, installReceiptSha256: sha(receiptBytes) }));
+  assert.deepEqual((await readJson(at('config', 'policy.json'))).train, installedTrain, 'the installed node carries the old train block');
+  const q = requester();
+  const r = await upgrade(w, n, { request: q.request, noRequest: true, allowActiveUpgrade: true });
+  assert.equal(r.status, 'FLEET_NODE_UPGRADE_PREPARED_NOT_REQUESTED', JSON.stringify({ status: r.status, code: r.code }).slice(0, 2000));
+  const built = await readJson(path.join(r.packageDir, 'config', 'policy.json'));
+  assert.equal(Object.hasOwn(built, 'train'), false, 'the package policy has no train block');
+  assert.equal(built.residentManifestSha256, w.release.source.resident_manifest_sha256, 'the package is the new Source\'s');
+  assert.equal(built.ciSourceManifestSha256, w.acceptance.ciSourceManifestSha256);
 });
 
 test('fleet upgrade fetch: one command takes the tar from the second source, checks its sha256, unpacks it and runs the UNPACKED upgrade.mjs; a wrong tar is never unpacked', { timeout: 900_000 }, async t => {
@@ -554,4 +581,39 @@ test('T5：本节点自己的装后暂停时转重装 NODE_INSTALL_HOLD_NOT_RETU
     const r = await upgrade(w, n, { now, request: q.request });
     assert.deepEqual([r.status, r.code ?? null, q.calls.length], expected, JSON.stringify(r).slice(0, 1500));
   });
+});
+
+// 281ec901 T1、T2：升级器写完终态后 status.json 的 op 为 null，回滚失败只留在 upgrade\ops 的终态日志（和 recent）里。
+// 目标包的 upgrade.mjs 用 src/upgrade-ops.mjs 的同一个分类器读它：当前故障转重装，被更晚成功取代的不拒。
+const OPS_FAILED_OP = '0f3a5c2e-6b1d-4e8f-9a7b-1c2d3e4f5a6b', OPS_LATER_OP = '1f3a5c2e-6b1d-4e8f-9a7b-1c2d3e4f5a6c';
+const opTerminal = (opId, outcome, at) => JSON.stringify({ contract: 'x', opId, seq: 900, step: 'terminal', kind: 'terminal', outcome,
+  code: null, upgradeOrdinal: 9, grantId: null, at });
+async function writeOps(n, ops) {
+  for (const [opId, outcome, at] of ops) {
+    const dir = path.join(n.root, 'upgrade', 'ops', opId);
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, '000-request.json'), '{}');
+    await fs.writeFile(path.join(dir, '900-terminal.json'), opTerminal(opId, outcome, at));
+  }
+  await fs.writeFile(path.join(n.root, 'upgrade', 'status.json'), JSON.stringify({ op: null, writtenAt: '2026-11-27T00:00:30.000Z',
+    recent: ops.map(([opId, outcome]) => ({ opId, outcome })) }));
+}
+
+test('281ec901 T1：status.op 为 null、日志里有当前 ROLLBACK_FAILED 时转重装 NODE_UPGRADE_ROLLBACK_FAILED，零投递', async t => {
+  const now = Date.parse('2026-11-27T00:01:00Z');
+  const w = await getWorld(), n = await nodeSite(t, 'a', w.fleet, { now });
+  await writeOps(n, [[OPS_FAILED_OP, 'ROLLBACK_FAILED', '2026-11-27T00:00:10.000Z']]);
+  const q = requester();
+  const r = await upgrade(w, n, { now, request: q.request });
+  assert.deepEqual([r.status, r.code ?? null, q.calls.length], ['FLEET_NODE_UPGRADE_NEEDS_REINSTALL', 'NODE_UPGRADE_ROLLBACK_FAILED', 0], JSON.stringify(r).slice(0, 1500));
+  assert.ok(r.reinstall);
+});
+
+test('281ec901 T2：ROLLBACK_FAILED 被更晚的成功升级取代时不拒，照常投递', async t => {
+  const now = Date.parse('2026-11-27T00:01:00Z');
+  const w = await getWorld(), n = await nodeSite(t, 'a', w.fleet, { now });
+  await writeOps(n, [[OPS_FAILED_OP, 'ROLLBACK_FAILED', '2026-11-27T00:00:10.000Z'], [OPS_LATER_OP, 'SUCCEEDED', '2026-11-27T00:00:20.000Z']]);
+  const q = requester();
+  const r = await upgrade(w, n, { now, request: q.request });
+  assert.deepEqual([r.status, r.code ?? null, q.calls.length], ['FLEET_NODE_UPGRADE_REQUESTED', null, 1], JSON.stringify(r).slice(0, 1500));
 });

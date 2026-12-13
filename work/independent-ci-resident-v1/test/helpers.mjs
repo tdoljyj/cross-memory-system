@@ -53,7 +53,6 @@ export function rawPolicy(overrides = {}) {
     linux: { distribution: 'Ubuntu-24.04', workerUnit: 'clued-ci-worker@.service', wsprepUnit: 'clued-ci-wsprep@.service', archiveUnit: 'clued-ci-archive@.service' },
     automaticAttempt2: { enabled: true, delayMs: 600_000 },
     retention: { reminderBytes: 50 * 1024 ** 3, checkEveryMs: 3_600_000 },
-    train: { enabled: 'off', nonFrontRuns: true, maintenanceEveryMs: 600_000, maintenanceMaxPerDay: 200 },
     ...overrides,
   };
 }

@@ -10,8 +10,6 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { HEX64, check, parseBoundedJson, sha256 } from './canonical.mjs';
-import { trainProtocolVersion, validatePolicy } from './policy.mjs';
-import { readBounded } from './store.mjs';
 import { fileURLToPath } from 'node:url';
 import { BUNDLE_PRUNE_EVERY_MS, Companion, UpgradeLane, argv as companionArgv, validateCompanionConfig } from './companion.mjs';
 import { UpgradeMailbox } from './upgrade-mailbox.mjs';
@@ -294,18 +292,6 @@ export async function acquireCompanionLock(dir, root, { alive = pid => companion
   return lock;
 }
 
-// 伴随进程和服务读取同一份安装策略。读不到可信策略时只暂停派发通道，其他通道照常工作。
-export async function companionTrainDispatchPorts({ root, repo, ciSourceManifestSha256, nodeProfileSha256, dispatchTrainEffect }) {
-  let protocolVersion = null;
-  try {
-    const bytes = await readBounded(path.join(root, 'config', 'policy.json'), 65_536, 'COMPANION_TRAIN_POLICY_REFUSED');
-    const policy = validatePolicy(parseBoundedJson(bytes, 65_536, 'COMPANION_TRAIN_POLICY_REFUSED'));
-    if (policy.repo === repo && policy.ciSourceManifestSha256 === ciSourceManifestSha256 && policy.nodeProfileSha256 === nodeProfileSha256)
-      protocolVersion = trainProtocolVersion(policy.train);
-  } catch { /* no dispatch authority from this installation read */ }
-  return { trainProtocolVersion: protocolVersion, dispatchTrainEffect };
-}
-
 export async function main(args = process.argv.slice(2), { dispatchTrainEffect, authorizeTrainRecovery } = {}) {
   const { values } = parseArgs({ args, options: { root: { type: 'string' }, 'config-sha256': { type: 'string' } } });
   check(typeof values.root === 'string' && path.isAbsolute(values.root) && HEX64.test(values['config-sha256'] ?? ''), 'COMPANION_ARGS_REQUIRED');
@@ -376,7 +362,6 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
   // PR page status went with the old road (PR-A).
   const statusNode = raw.status?.node ?? null;
   check(statusNode === cfg.node.nodeName || statusNode === null, 'COMPANION_NODE_IDENTITY_CHANGED');
-  const trainDispatch = { trainProtocolVersion: null, dispatchTrainEffect };
   // Read receipts only: never open/seal/append the service's chain from the companion.
   const retentionNotifier = new RetentionNotifier({ receipts: new ReceiptChain(path.join(values.root, 'state', 'receipts'), Date.now),
     reviewUpgradeOrdinals: async () => {
@@ -398,7 +383,7 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
   // Only for the repository the panel workflow is in (panel-dispatch.mjs#PANEL_REPO); tools/build-package.mjs refuses a configuration that names another one.
   const panelDispatch = validatePanelDispatchConfig(raw.panelDispatch).enabled && raw.repo === PANEL_REPO
     ? new PanelDispatcher({ nodeName: cfg.node.nodeName, repo: raw.repo, ghExe: raw.ghExe, clock: Date.now, run: (a, o) => panelRunner.run(a, o), readStatus: () => readStatus(values.root),
-      notify: async () => {}, trainProtocolVersion: null, dispatchTrainEffect,   // its notices stay on the node (Owner 12-10)
+      notify: async () => {}, trainProtocolVersion: null, dispatchTrainEffect,   // its notices stay on the node (Owner 12-10); null: never a plain POST (the default 1 would send)
       state: await PanelDispatchState.open(path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI', 'companion-panel-dispatch.json')) })
     : null;
   // The merge reconcile lane went with the old road (PR-A): it scheduled and judged merge work on the PR page.
@@ -410,10 +395,12 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
   try { poolConfig = validatePoolAlertConfig(raw.poolAlert); } catch { poolConfig = null; }
   const poolAlert = new PoolAlert({ config: poolConfig, a: companionArgv(cfg), run: (a, o) => poolRunner.run(a, o),
     dir: poolAlertDir(cfg.node.ownerProfileDirectory), clock: Date.now, uptimeMs: () => os.uptime() * 1000, node: cfg.node.nodeName });
-  const reinstallNotice = new ReinstallNotice({ readStatus: () => readStatus(values.root) });
   // PLAN-839cd26a: held/stuck upgrade operations (a rollback failure the log still carries, a recovered-without-terminal or
   // request-less operation) ride the heartbeat under their own name; the archive review pauses on them instead of naming the archive.
-  const upgradeOpsNotice = new UpgradeOpsNotice({ root: values.root, clock: Date.now });
+  const upgradeOpsNotice = new UpgradeOpsNotice({ root: values.root, node: cfg.node.nodeName, clock: Date.now });
+  // 281ec901: a rollback failure goes through the generic reinstall by itself; once the reinstall alert is up it replaces the op alert.
+  const reinstallNotice = new ReinstallNotice({ readStatus: () => readStatus(values.root), cause: () => upgradeOpsNotice.rollbackFailed() });
+  upgradeOpsNotice.yieldTo = () => reinstallNotice.active();
   alertSources.push(() => poolAlert.active(), () => retentionNotifier.active(), () => upgradeOpsNotice.active(), () => upgradeLane.retentionAlerts(), () => reinstallNotice.active());
   keepalive(companionArgv(cfg).keepalive());
   // M5 (ADR 0022 §6 Q1, Q2): the WSL instance this session sees, for the Owner's read-only probe. In the background; never blocks.

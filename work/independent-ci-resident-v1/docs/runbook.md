@@ -164,7 +164,7 @@ node rollout\rollout.mjs next    --plan rollout.json --observation observation.<
 | `REFUSED` / `GRANT_REJECTED` / `GRANT_EXPIRED` | 不变 | 看 `code`，修好后重新打包请求 |
 | `DEFERRED` | 不变 | 正在排空或有 HALT。Grant 之后 24 小时内会自动重试 |
 | `ROLLED_BACK_PAUSED` | 回到上一个版本，**保持暂停** | 查原因；修好后重新升级。或者确认上一个版本可以继续用，就用 `Resume` 解除暂停（§3.3） |
-| `ROLLBACK_FAILED` | 停止或暂停 | Owner 提权运行**已装副本** `<root>\upgrader\<sha>\windows\upgrade-apply.ps1 -Recover -OpId <opId>`：不带 `-Apply` 只是预演，看过输出再加 `-Apply`。它停掉升级代理、常驻服务和交换代理，把两个服务和 companion 任务指回 `upgrade\current.json` 所说的那一代，什么都不启动；服务保持暂停，记录在 `upgrade\ops\<opId>\recover-<UTC>.json`。之后协调者 `--ack-op` |
+| `ROLLBACK_FAILED` | 停止或暂停 | 自动重装，只留 UAC：自拉取重新发起一次拉取，节点转“需重装”，心跳告警先报“升级回滚失败，系统将自动重装”，弹 UAC 前会再通知，Owner 到时点“是”；重装失败则告警保持“需人工”。下面的手工恢复只用于不带这段自动重装的旧版本节点：Owner 提权运行**已装副本** `<root>\upgrader\<sha>\windows\upgrade-apply.ps1 -Recover -OpId <opId>`：不带 `-Apply` 只是预演，看过输出再加 `-Apply`。它停掉升级代理、常驻服务和交换代理，把两个服务和 companion 任务指回 `upgrade\current.json` 所说的那一代，什么都不启动；服务保持暂停，记录在 `upgrade\ops\<opId>\recover-<UTC>.json`。之后协调者 `--ack-op` |
 
 ### 2.7 装完之后的核对
 
