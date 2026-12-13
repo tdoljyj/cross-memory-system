@@ -1,8 +1,9 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -31,6 +32,27 @@ export const LOCAL_INTERRUPTED_EXIT = 130;
 // queueSuite's result when its guard stopped the suite for exceeding its need
 // while host memory was short; withLocalSuiteSlot queues it again.
 const PREEMPTED = Symbol('preempted');
+
+// The suite's whole output goes to one log file, named by the unique request (the directory is the one the entry's other logs
+// use: RUNNER_TEMP, else the temp directory). The terminal gets only the failing lines and the file's path.
+const FAILURE_LINE = /^\s*(?:not ok\b|✖|LOCAL_SUITE_|local suite guard:)/;
+function teeSuiteOutput(child, suite, requestPath, env) {
+  const file = path.join(env?.RUNNER_TEMP || os.tmpdir(), `${suite}-local-${path.basename(requestPath)}.log`);
+  const fd = openSync(file, 'a');
+  let text = '';
+  const keep = (chunk) => {
+    writeSync(fd, chunk);
+    text += chunk.toString('utf8');
+  };
+  child.stdout.on('data', keep);
+  child.stderr.on('data', keep);
+  return (code) => {
+    closeSync(fd);
+    const failed = code !== 0 ? text.split(/\r?\n/).filter((line) => FAILURE_LINE.test(line)) : [];
+    for (const line of failed) console.log(line);
+    console.log(`local suite ${suite}: full log ${file}`);
+  };
+}
 
 function sharedDirectory() {
   // Independent of the checkout, suite name and user-specific temp settings.
@@ -178,8 +200,7 @@ async function runGuard(suite, { root, env, timeoutExit, work }, requestPath, ho
     env: { ...env, CLUED_LOCAL_SUITE_GUARD: JSON.stringify(context) },
   });
   child.stdin.on('error', () => {}); // A guard that failed to start can close its pipe first.
-  child.stdout.pipe(process.stdout, { end: false });
-  child.stderr.pipe(process.stderr, { end: false });
+  const report = teeSuiteOutput(child, suite, requestPath, env);
   await once(child, 'spawn');
   const exited = once(child, 'close');
   for (;;) {
@@ -199,6 +220,7 @@ async function runGuard(suite, { root, env, timeoutExit, work }, requestPath, ho
   child.stdin.write(Buffer.of(1));
   const [code, signal] = await exited;
   child.stdin.end();
+  report(code ?? 1);
   if (!existsSync(path.join(requestPath, 'drained'))) {
     throw new Error(`process guard for ${suite} exited (${code ?? signal}) without confirming its process tree stopped`);
   }
@@ -214,8 +236,7 @@ async function runWindowsGuard(suite, { root, env, timeoutExit, work, beforeStar
     env: { ...env, CLUED_LOCAL_SUITE_GUARD: JSON.stringify(context) },
   });
   child.stdin.on('error', () => {});
-  child.stdout.pipe(process.stdout, { end: false });
-  child.stderr.pipe(process.stderr, { end: false });
+  const report = teeSuiteOutput(child, suite, requestPath, env);
   await once(child, 'spawn');
   const exited = once(child, 'close').catch((error) => [null, probeFailure(error)]);
   const { promise: cancelled, resolve: notifyCancelled } = Promise.withResolvers();
@@ -268,6 +289,7 @@ async function runWindowsGuard(suite, { root, env, timeoutExit, work, beforeStar
     granted = true;
     child.stdin.write(Buffer.of(1));
     const [code, termination] = await Promise.race([exited, cancelled]) ?? await finishGuard();
+    report(code ?? 2);
     if (!existsSync(path.join(requestPath, 'drained'))) {
       throw new Error(`process guard for ${suite} exited (${code ?? termination}) without confirming its process tree stopped`);
     }

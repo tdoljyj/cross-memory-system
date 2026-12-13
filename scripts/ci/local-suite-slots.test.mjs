@@ -2,10 +2,11 @@
 // whole-suite run only behind whole-suite tickets, and a queue line says who it waits behind. No child process, no clock:
 // the ticket list, the host sample and the needs are all handed in.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { SUITE_COMMANDS } from './ci-required-selection.mjs';
 import { describeCapacityGap, suiteCapacityGaps } from './local-suite-capacity.mjs';
 import * as slots from './local-suite-slots.mjs';
@@ -231,4 +232,56 @@ test('R4: the holders are read at the check, not taken from the snapshot', async
   assert.equal(await check(), null);
   publish(directory, { ticket: 1, need: 8 * GIB, holding: true }); // published after the loop top
   assert.match(await check(), /^resources: physical memory/);
+});
+
+// Task db810e43: a failing suite's whole output goes to one log file; the terminal gets the failure lines and the file's path,
+// not the output.
+test('L: a failing suite writes its full output to a log file; the terminal shows only the failure summary and the path', async (t) => {
+  const base = mkdtempSync(path.join(os.tmpdir(), 'clued-slots-log-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const queue = path.join(base, 'queue');
+  const logs = path.join(base, 'logs');
+  mkdirSync(queue);
+  mkdirSync(logs);
+  const selector = path.join(base, 'fake-selector.mjs');
+  writeFileSync(selector, `export function executeSuite() {
+    for (let i = 0; i < 300; i += 1) console.log('NOISE-LINE-' + i);
+    console.error('STDERR-NOISE');
+    console.log('not ok 1 - the one that failed');
+    return 1;
+  }\n`);
+  const capacity = { needsFor: () => ({ physical: 1, commit: 1, cpu: 1 }), usage: async () => new Map(),
+    sample: async () => ({ physical: 64 * GIB, commit: 64 * GIB, cpu: 8 }) };
+  let terminal = '';
+  const { write: outWrite } = process.stdout;
+  const { write: errWrite } = process.stderr;
+  const capture = (chunk, ...rest) => {
+    terminal += String(chunk);
+    for (const arg of rest) if (typeof arg === 'function') arg();
+    return true;
+  };
+  let status;
+  process.stdout.write = capture;
+  process.stderr.write = capture;
+  try {
+    status = await slots.withLocalSuiteSlot('ci-suites', {
+      root: base, env: { ...process.env, RUNNER_TEMP: logs }, timeoutExit: 124, work: { selectorUrl: pathToFileURL(selector).href },
+    }, { directory: queue, capacity });
+  } finally {
+    process.stdout.write = outWrite;
+    process.stderr.write = errWrite;
+  }
+  assert.equal(status, 1);
+  const files = readdirSync(logs);
+  assert.equal(files.length, 1, `one log file in ${logs}: ${files}`);
+  const file = path.join(logs, files[0]);
+  assert.ok(existsSync(file));
+  const log = readFileSync(file, 'utf8');
+  assert.match(log, /NOISE-LINE-0\b/);
+  assert.match(log, /NOISE-LINE-299\b/);
+  assert.match(log, /STDERR-NOISE/);
+  assert.ok(terminal.includes(file), `the terminal names the log path ${file}`);
+  assert.match(terminal, /not ok 1 - the one that failed/);
+  assert.doesNotMatch(terminal, /NOISE-LINE-/);
+  assert.doesNotMatch(terminal, /STDERR-NOISE/);
 });
