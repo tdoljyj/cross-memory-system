@@ -619,7 +619,6 @@
   "work/independent-ci-resident-v1/test/first-install-r5-node-key.test.mjs": 1,
   "work/independent-ci-resident-v1/test/first-install-state-parent.test.mjs": 1,
   "work/independent-ci-resident-v1/test/first-install-switch.test.mjs": 1,
-  "work/independent-ci-resident-v1/test/fleet-lag-alert.test.mjs": 1,
   "work/independent-ci-resident-v1/test/fleet-node-children-1.test.mjs": 1,
   "work/independent-ci-resident-v1/test/fleet-node-children-2.test.mjs": 1,
   "work/independent-ci-resident-v1/test/fleet-node-children-3.test.mjs": 1,

@@ -36,7 +36,7 @@ export const PR_MERGED_EVENT_SIGNATURE = 'clued_work_pr_merged_event_v1(jsonb)';
 export const PR_LIFECYCLE_REPORT_SIGNATURE = 'clued_work_pr_lifecycle_report_v1(text,jsonb)';
 // Whether a universal node package is accepted (20261125100000): one anon reader, no token, read only.
 export const FLEET_ACCEPT_STATUS_SIGNATURE = 'clued_fleet_accept_status_v1(text)';
-// 定向测试准入（PLAN-targeted-balanced-allocation-20261130 §12.1）：节点连接的匿名入口。
+// 定向测试准入（PLAN-targeted-balanced-allocation-20261130 §12.1）：节点连接的匿名入口（20261130153000）。
 export const TARGETED_ADMISSION_SIGNATURE = 'clued_ci_targeted_admission_v1(text,jsonb)';
 // The CI flaky quarantine list (20261130160000): one anon reader, no token, read only.
 export const FLAKY_QUARANTINE_SIGNATURE = 'clued_ci_flaky_quarantine_v1()';
@@ -44,7 +44,11 @@ export const FLAKY_QUARANTINE_SIGNATURE = 'clued_ci_flaky_quarantine_v1()';
 // of the fleet acceptance request's notice, no token, read only.
 export const OWNER_NOTIFY_GATEWAY_SIGNATURES = ['clued_owner_notify_due_v1(text,jsonb)', 'clued_owner_notify_report_v1(text,jsonb)'];
 export const FLEET_ACCEPT_NOTICE_SIGNATURE = 'clued_fleet_accept_notice_v1(text)';
+// The fleet version prefix (20261213130000): one anon reader, no token, read only.
 export const FLEET_VERSION_PREFIX_SIGNATURE = 'clued_fleet_version_prefix_v1()';
+// 新加匿名 RPC 时同一提交里要一起改的地方；匿名授权断言红时整句给出（任务 6f6ed4c3）。
+export const ANON_GRANT_HINT = '匿名角色的函数授权必须与该迁移阶段逐项一致。新加匿名 RPC 时同一提交里一起改：本文件的签名常量、CLOSEOUT_SUCCESSOR_GRANTS 与 anonymous 期望；ci-scan-start-native-db.test.mjs 的 anon 期望；迁移登记进 work/independent-ci-resident-v1/rollout/fleet/release-migrations.json 或在 release-migrations-not-required.json 声明理由；发布包代码点名它的，apps/clued-cloud/tests/fleet-node-contract-db.test.mjs 须经桥调用一次（否则 FLEET_PREVIOUS_CONTRACT_UNEXERCISED）';
+// The connection renewal pair (20261119033000): two gateway RPCs.
 export const RENEW_SIGNATURES = ['clued_ci_connection_renew_trust_v1(uuid,uuid,text,text)', 'clued_ci_connection_renew_v1(jsonb)'];
 // The hosted CI identity door (20261206090000): one more serving-Worker door, for the Worker gateway only.
 export const HOSTED_RPC_SIGNATURE = 'clued_ci_hosted_rpc_v1(jsonb,text,jsonb)';
@@ -81,14 +85,10 @@ export async function snapshotCallerCatalog(db) {
 }
 // The sealed closeout (20261010161848) refuses any caller privilege outside its
 // own manifest, so replaying it after the full chain fails on the privileges
-// that explicit later successors add on purpose: the two scan-start serving
-// doors for the Worker gateway (20261102151506), the two CI node gateway
-// doors (20261106090000), the Worker due query (20261118090000), the anon
-// connection-self reader (20261118100000), the PR merge event (20261118213000) and the anon PR lifecycle report
-// (20261119140000), the anon fleet acceptance reader (20261125100000) and the anon CI flaky quarantine
-// reader (20261130160000), the Owner notice gateway pair and the anon fleet acceptance notice reader
-// (20261206100000). These are exactly those
-// privileges; a later successor that adds one names it here.
+// that explicit later successors add on purpose. These are exactly those
+// privileges. A later successor that adds one appends it here and, where it
+// adds a new signature constant, names its migration in a comment at that
+// constant.
 export const CLOSEOUT_SUCCESSOR_GRANTS = [
   ...RENEW_SIGNATURES.map(s => ['public.' + s, GATEWAY_ROLE]),
   ['public.clued_ci_scan_start_hosted_v1(jsonb)', GATEWAY_ROLE],
@@ -178,7 +178,7 @@ export async function assertGatewayCloseoutBoundary(db) {
     ...(fleetAccept ? [FLEET_ACCEPT_STATUS_SIGNATURE] : []), ...(targeted ? [TARGETED_ADMISSION_SIGNATURE] : []),
     ...(flakyQuarantine ? [FLAKY_QUARANTINE_SIGNATURE] : []), ...(fleetNotice ? [FLEET_ACCEPT_NOTICE_SIGNATURE] : []),
     ...(fleetPrefix ? [FLEET_VERSION_PREFIX_SIGNATURE] : [])].sort();
-  assert.deepEqual(await signatures('anon',true), anonymous, '匿名角色的函数授权必须与该迁移阶段逐项一致');
+  assert.deepEqual(await signatures('anon',true), anonymous, ANON_GRANT_HINT);
 }
 
 // The historical closeout is source-bound and must be proved before successors.

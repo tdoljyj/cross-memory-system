@@ -32,8 +32,6 @@ import { matchesFleetTarget, observationOf } from './fleet-self-pull.mjs';
 // Owner's revoke-head request and its result), `onSince` and `notOnDuty` (on, but this node is not ACTIVE). Each key is written
 // only when it has a value, so a reader before 3c-2b and the train shapes of today stay as they were. A notice kind `train-owner`
 // carries stage 10's decisions the Owner must hear of (a PAUSE for a landed tree that differs, another node's Source).
-// Defect 15894c2a (still /8: only `train` grows, written only when it has a value): `train.nodes`, the nodes the newest on-mode run
-// compared in its §41.6 Source check (train.mjs#trainNodesView), for the fleet-lag alert and the landing precheck (rollout/landing-precheck.mjs).
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
