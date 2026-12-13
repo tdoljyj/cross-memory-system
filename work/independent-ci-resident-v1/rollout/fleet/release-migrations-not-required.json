@@ -22,5 +22,5 @@
   { "file": "20261210140000_owner_node_alerts_remind_v1.sql",
     "reason": "节点告警问题还在就每天再推一次；只补 ci_node_heartbeat_v1 函数体。探针文本不来自本文件，已登记条目不依赖它（锚点、对象）" },
   { "file": "20261213140000_fleet_behind_owner_notify_v1.sql",
-    "reason": "新版本超 12 小时没装齐改由云端按节点表判并写告警，推送时滤掉节点上报的 fleet-lag；只补 clued_owner_notify_due_v1 函数体。探针文本不来自本文件，已登记条目不依赖它（锚点、对象）" }
+    "reason": "新版本超 12 小时没装齐改由云端按节点表判并写告警，推送时滤掉节点上报的 fleet-lag；只补 Owner 通知到期判定的函数体。探针文本不来自本文件，已登记条目不依赖它（锚点、对象）" }
 ]
