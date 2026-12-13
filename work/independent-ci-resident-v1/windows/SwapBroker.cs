@@ -1726,7 +1726,7 @@ internal static class FleetFacts {
                 return reaper;
             }
         } catch (BrokerRefusal refusal) {
-            // 已装文件与清单行摘要不符：不采，但把原因写成合契约的失败记录，出包门读到 INVENTORY_UNREADABLE:FLEET_FACTS_SOURCE_CHANGED，不是过期后的 NO_FACTS（fail-closed）。
+            // 已装文件与清单行摘要不符：不采，但把原因写成合契约的失败记录，发布门读到 INVENTORY_UNREADABLE:FLEET_FACTS_SOURCE_CHANGED，不是过期后的 NO_FACTS（fail-closed）。
             if (refusal.Code==SourceChanged) WriteSourceChanged(root);
             return null;
         } catch { return null; } // 这一轮不采：清单、入口或子进程起不来
