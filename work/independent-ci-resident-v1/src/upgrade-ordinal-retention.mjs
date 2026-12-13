@@ -75,6 +75,7 @@ export async function pruneStagedPackages({ root, remove = removeTree } = {}) {
   try {
     const before = await boundary(root);
     if (before?.busy) return { ...result, skipped: UPGRADE_IN_PROGRESS };
+    if (before?.skipped) return { ...result, skipped: before.skipped };
     if (!before) return { ...result, code: BOUNDARY };
     const current = JSON.parse(before.current)?.packageManifestSha256;
     if (!STAGED_NAME.test(current ?? '')) return { ...result, code: 'RETENTION_UPGRADE_ORDINALS_RECORD_INVALID' };
@@ -99,6 +100,7 @@ export async function pruneStagedPackages({ root, remove = removeTree } = {}) {
       const p = path.join(dir, name), original = await fs.lstat(p), facts = await treeFacts(p);
       const now = await boundary(root), again = await fs.lstat(p);
       if (now?.busy) return { ...result, skipped: UPGRADE_IN_PROGRESS };
+      if (now?.skipped) return { ...result, skipped: now.skipped };
       if (!now || now.upgradeOrdinal !== before.upgradeOrdinal || now.current !== before.current || !await plain(p)
         || !facts.complete || facts.links || original.ino !== again.ino || original.dev !== again.dev || original.mtimeMs !== again.mtimeMs)
         return { ...result, code: 'RETENTION_UPGRADE_ORDINALS_CHANGED' };

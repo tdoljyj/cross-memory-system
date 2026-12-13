@@ -12,6 +12,7 @@ import { pruneStaged } from '../src/fleet-assemble-main.mjs';
 const OP = '0f3a5c2e-6b1d-4e8f-9a7b-1c2d3e4f5a6b';
 const TERMINAL = JSON.stringify({ contract: 'x', opId: OP, seq: 900, step: 'terminal', kind: 'terminal',
   outcome: 'SUCCEEDED', code: null, upgradeOrdinal: 6, grantId: null, at: '2026-12-13T08:00:00.000Z' });
+const REQUEST = JSON.stringify({ contract: 'clued.independent-ci.upgrade-request/1', opId: OP });
 const sha = letter => letter.repeat(64);
 const RECORD = n => JSON.stringify({ upgradeOrdinal: n, packageManifestSha256: sha(String.fromCharCode(96 + n)),
   filesSha256: 'b'.repeat(64), residentBinPath: 'resident', brokerBinPath: 'broker', companionTaskArguments: 'companion' });
@@ -68,6 +69,8 @@ test('unreadable previous record deletes nothing', async t => {
 test('in-flight upgrade skips the whole round', async t => {
   const { root } = await stagedRoot(t);
   await fs.mkdir(path.join(root, 'upgrade/ops', OP));
+  // 839cd26a：无请求文件的操作目录归为 stuck（暂停清扫），在途要有非空 000-request.json。
+  await fs.writeFile(path.join(root, 'upgrade/ops', OP, '000-request.json'), REQUEST);
   const busy = await pruneStagedPackages({ root });
   assert.equal(busy.skipped, 'UPGRADE_IN_PROGRESS');
   assert.deepEqual(busy.deleted, []);
@@ -126,4 +129,13 @@ test('assemble keeps its answer when prune fails', async t => {
   assert.equal(calls, 1);
   const partial = await pruneStaged('root', { prune: async () => ({ code: 'RETENTION_STAGED_DELETE_UNCONFIRMED', partial: sha('c'), deleted: [] }) });
   assert.equal(partial.code, 'RETENTION_STAGED_DELETE_UNCONFIRMED', '部分删除照实带回，不变成异常');
+});
+
+test('held or stuck operation pauses the round without deleting', async t => {
+  const { root } = await stagedRoot(t);
+  await fs.mkdir(path.join(root, 'upgrade/ops', OP));
+  const held = await pruneStagedPackages({ root });
+  assert.equal(held.skipped, 'UPGRADE_OP_HELD');
+  assert.deepEqual(held.deleted, []);
+  assert.equal((await fs.readdir(path.join(root, 'upgrade/staged'))).length, 5, '目录原样');
 });
