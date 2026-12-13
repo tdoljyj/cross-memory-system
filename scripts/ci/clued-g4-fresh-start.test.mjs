@@ -205,7 +205,7 @@ test('both G4 routes prove freshness before start, keep every database test, and
   const text = fs.readFileSync(fixtureFile('.github/workflows/clued-g4-database.yml'), 'utf8');
   const routes = text.split(/^  database-gate-(?:trusted-self-hosted|untrusted-hosted):$/m).slice(1);
   assert.equal(routes.length, 2);
-  for (const route of routes) {
+  for (const [index, route] of routes.entries()) {
     assert.ok(route.indexOf('--prepare') >= 0 && route.indexOf('--prepare') < route.indexOf('supabase start'));
     // start only brings the containers up; --verify applies the chain in production's shape (see the verify tests).
     assert.ok(route.indexOf('--verify') > route.indexOf('supabase start'));
@@ -221,8 +221,9 @@ test('both G4 routes prove freshness before start, keep every database test, and
     assert.equal(route.includes('supabase stop'), false, 'cleanup must never invoke the CLI global prune');
     assert.match(route, /Preserve this attempt's safe allocation and cleanup diagnostics/);
     assert.match(route, /uses: \.\/\.github\/actions\/ci-temporary-storage/);
-    // A one-shot slot exports its own rootless socket; the route must not overwrite it.
-    assert.equal(route.includes('export DOCKER_HOST=unix:///var/run/docker.sock'), false);
+    // A one-shot slot exports its own rootless socket; the self-hosted route must not overwrite it. The frozen hosted
+    // route keeps its original bytes (runner budget policy) and its explicit /var/run socket still qualifies.
+    assert.equal(route.includes('export DOCKER_HOST=unix:///var/run/docker.sock'), index === 1);
   }
 });
 
