@@ -13,6 +13,8 @@ import { readBounded } from './store.mjs';
 import { extractTar, readTar } from '../rollout/fleet/tar.mjs';
 import { fetchFleetReleaseAsset, sha256File } from '../rollout/fleet/fetch.mjs';
 
+import { pruneStagedPackages } from './upgrade-ordinal-retention.mjs';
+
 const SMALL = 256 * 1024;
 const ARCHIVE_MAX = 512 * 1024 * 1024;
 const RUN_NAME = /^[0-9a-f]{16}$/;
@@ -38,6 +40,11 @@ async function pruneRuns(root, parent, run) {
       await fs.rm(dir, { recursive: true, force: true });
     }
   }
+}
+
+// 6bb0a606：升级自拉顺手清 upgrade\staged，删不动只留空间多占，不挡升级、不改 assemble 的返回。
+export async function pruneStaged(root, { prune = pruneStagedPackages } = {}) {
+  return await prune({ root }).catch(() => ({ code: 'RETENTION_STAGED_UNCONFIRMED' }));
 }
 
 async function assemble(root, run, deadline) {
@@ -66,6 +73,7 @@ async function assemble(root, run, deadline) {
   const bytes = await readBounded(source, stat.size, 'FLEET_ARCHIVE_REFUSED');
   check(sha256(bytes) === target.archive_sha256, 'FLEET_ARCHIVE_SHA_MISMATCH');
   await pruneRuns(root, parent, run);
+  await pruneStaged(root);
 
   const tar = path.join(run, files.tar);
   const acceptanceFile = path.join(run, files.acceptance);
