@@ -396,7 +396,7 @@ test('first install refuses: residue by name, a kit not accepted, facts not this
 // the same: only the old FORMAT is let through, never an unsettled template. The real kit this was found on: g20261211015616 (facts keys as below,
 // sorted, compact, `generation` 19).
 const LEGACY_FACTS = 'clued.independent-ci.linux-version-facts/1';
-const LEGACY_KEY = 'generation';   // LEGACY: the old name of upgradeOrdinal in /1 (vocabulary: legacy-read-install-state)
+const LEGACY_KEY = 'generation';   // LEGACY: the old name of upgradeOrdinal in /1 (vocabulary: legacy-sealed-kit-facts-v1)
 function legacyKitBytes(w, over = {}) {
   const k = JSON.parse(w.kitBytes.toString('utf8'));
   const { upgradeOrdinal, contract: _c, ...rest } = JSON.parse(Buffer.from(k.template.versionFacts, 'base64').toString('utf8'));

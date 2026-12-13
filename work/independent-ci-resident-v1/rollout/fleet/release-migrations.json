@@ -155,6 +155,11 @@
     "probe": "fleetVersionGates"
   },
   {
+    "file": "20261213120000_drop_fleet_evidence_v1_branch.sql",
+    "requires": ["20261212060000_fleet_version_v2.sql", "20261212080000_fleet_version_gates_v1.sql"],
+    "probe": "fleetEvidenceCleanup"
+  },
+  {
     "file": "20261213130000_fleet_version_prefix_public_v1.sql",
     "requires": ["20261212060000_fleet_version_v2.sql"],
     "probe": "fleetVersionPrefixPublic"

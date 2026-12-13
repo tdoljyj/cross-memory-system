@@ -675,13 +675,14 @@ test('b886f783 PR-A：20261212060000 登记为必需，探针读证据校验函�
   assert.match(probe, /packageVersion/);
   assert.match(probe, /fleet_version_order_v1\(text\)/);
   assert.match(probe, /fleet_version_prefix_v1\(\)/);
-  // 20261212080000 依赖本条、20261213130000 依赖本条，本条没应用时它们也不可能已应用，所以生产现状里三条一起缺。
+  // 20261212080000、20261213120000（PR-G）与 20261213130000（PR-D）都依赖本条，本条没应用时它们也不可能已应用，所以生产现状里四条一起缺。
   const gates = '20261212080000_fleet_version_gates_v1.sql';
+  const drop = '20261213120000_drop_fleet_evidence_v1_branch.sql';
   const prefix = '20261213130000_fleet_version_prefix_public_v1.sql';
-  const absent = new Set([file, gates, prefix]);
+  const absent = new Set([file, gates, drop, prefix]);
   const applied = plan.filter(entry => !absent.has(entry.file)).map(({ name, version, digest }) => ({ name, version, digest }));
-  // 生产现状：别的迁移都在，这条（和依赖它的 20261212080000）没应用，探针读回假。
-  assert.deepEqual(missingMigrations(plan, { base: true, applied, interfaces: Object.fromEntries(plan.map(entry => [entry.probe, !absent.has(entry.file)])) }), [file, gates, prefix]);
+  // 生产现状：别的迁移都在，这条（和依赖它的三条）没应用，探针读回假。缺项按清单顺序 [file, gates, drop, prefix]。
+  assert.deepEqual(missingMigrations(plan, { base: true, applied, interfaces: Object.fromEntries(plan.map(entry => [entry.probe, !absent.has(entry.file)])) }), [file, gates, drop, prefix]);
   assert.deepEqual(missingMigrations(plan, { base: true, applied: plan.map(({ name, version, digest }) => ({ name, version, digest })),
     interfaces: Object.fromEntries(plan.map(entry => [entry.probe, true])) }), []);
   const notRequired = JSON.parse(readFileSync(new URL('../fleet/release-migrations-not-required.json', import.meta.url), 'utf8'));
@@ -689,8 +690,8 @@ test('b886f783 PR-A：20261212060000 登记为必需，探针读证据校验函�
 });
 
 // 任务 b886f783 PR-A2：服务端门槛切到版本比较键的迁移登记为必需，配新探针 fleetVersionGates。三个旧探针（delivery、packageTimestamp、
-// previousInterfaceGate）读的函数体被这条迁移改写，所以它们必须“旧文本或新文本”都认：生产现状（旧文本）读回真、与账本一致，
-// 迁移应用后（新文本）读回仍真；否则发布在迁移前或迁移后其一被 FLEET_MIGRATION_INTERFACE_MISMATCH 拒绝，自己把自己锁死。
+// previousInterfaceGate）读的函数体被这条迁移改写。生产早已应用它（PR-G 起探针只认新文本）：已应用而旧探针读回假，
+// 发布会被 FLEET_MIGRATION_INTERFACE_MISMATCH 拒绝，自己把自己锁死。
 test('b886f783 PR-A2：20261212080000 登记为必需；生产现状快照只缺它一条，不因旧探针不符而拒；应用后不缺', () => {
   const file = '20261212080000_fleet_version_gates_v1.sql';
   const plan = planOf('a'.repeat(40));
@@ -700,15 +701,20 @@ test('b886f783 PR-A2：20261212080000 登记为必需；生产现状快照只缺
   assert.ok(row.requires.includes('20261212060000_fleet_version_v2.sql'));
   // 通知标题与标签函数的补丁锚点来自 20261208010000：不登记它，A2 在生产上找不到锚点；登记了而不依赖它，顺序无保证。
   assert.ok(row.requires.includes('20261208010000_owner_notice_package_label_v1.sql'));
+  const drop = '20261213120000_drop_fleet_evidence_v1_branch.sql';
   const prefixFile = '20261213130000_fleet_version_prefix_public_v1.sql';
+  assert.ok(plan.findIndex(entry => entry.file === file) < plan.findIndex(entry => entry.file === drop), '排在 PR-G 之前');
   assert.ok(plan.findIndex(entry => entry.file === file) < plan.findIndex(entry => entry.file === prefixFile), '排在 20261213130000 之前');
   const ledger = entries => entries.map(({ name, version, digest }) => ({ name, version, digest }));
-  // 生产现状：别的迁移都在、函数体是旧文本。新探针读回假；三个旧探针读回真（旧文本也认）。
-  // 生产现状里，排在本条之后的 20261213130000 也还没应用（它的探针读回假），所以缺的是本条与它两条。
-  const absent = new Set([file, prefixFile]);
-  const productionNow = { base: true, applied: ledger(plan.filter(entry => !absent.has(entry.file))),
-    interfaces: Object.fromEntries(plan.map(entry => [entry.probe, !absent.has(entry.file)])) };
-  assert.deepEqual(missingMigrations(plan, productionNow), [file, prefixFile]);
+  // 假想的“A2 之前”的生产：别的迁移都在、函数体是旧文本。A2、PR-G 与 PR-D 读回假；三个旧探针按新文本读也读回假，所以那样的库发布会被拒。
+  const gone = new Set([file, drop, prefixFile]);
+  const before = { base: true, applied: ledger(plan.filter(entry => !gone.has(entry.file))),
+    interfaces: Object.fromEntries(plan.map(entry => [entry.probe, !gone.has(entry.file)])) };
+  assert.deepEqual(missingMigrations(plan, before), [file, drop, prefixFile]);
+  // 生产现状：A2 已应用，只缺 PR-G 与 PR-D（两条都排在 A2 之后）。
+  const productionNow = { base: true, applied: ledger(plan.filter(entry => entry.file !== drop && entry.file !== prefixFile)),
+    interfaces: Object.fromEntries(plan.map(entry => [entry.probe, entry.file !== drop && entry.file !== prefixFile])) };
+  assert.deepEqual(missingMigrations(plan, productionNow), [drop, prefixFile]);
   const after = { base: true, applied: ledger(plan), interfaces: Object.fromEntries(plan.map(entry => [entry.probe, true])) };
   assert.deepEqual(missingMigrations(plan, after), []);
   // 自锁的样子：迁移已应用，而某个旧探针读回假（旧探针只认旧文本时的情形），发布闸门整条拒。
@@ -740,9 +746,11 @@ test('b886f783 PR-D：20261213130000 登记为必需，排在清单末尾；生�
   assert.match(probe, /p\.prosecdef/);
   assert.match(probe, /has_function_privilege\('anon'/);
   const ledger = entries => entries.map(({ name, version, digest }) => ({ name, version, digest }));
-  const productionNow = { base: true, applied: ledger(plan.filter(entry => entry.file !== file)),
-    interfaces: Object.fromEntries(plan.map(entry => [entry.probe, entry.file !== file])) };
-  assert.deepEqual(missingMigrations(plan, productionNow), [file]);
+  // PR-D 排在清单末尾，PR-G 在它之前且生产未应用时，缺项包含 PR-G 与 PR-D 两条。
+  const dropFile = '20261213120000_drop_fleet_evidence_v1_branch.sql';
+  const productionNow = { base: true, applied: ledger(plan.filter(entry => entry.file !== file && entry.file !== dropFile)),
+    interfaces: Object.fromEntries(plan.map(entry => [entry.probe, entry.file !== file && entry.file !== dropFile])) };
+  assert.deepEqual(missingMigrations(plan, productionNow), [dropFile, file]);
   const after = { base: true, applied: ledger(plan), interfaces: Object.fromEntries(plan.map(entry => [entry.probe, true])) };
   assert.deepEqual(missingMigrations(plan, after), []);
   assert.throws(() => missingMigrations(plan, { ...after, interfaces: { ...after.interfaces, fleetVersionPrefixPublic: false } }),
@@ -751,7 +759,7 @@ test('b886f783 PR-D：20261213130000 登记为必需，排在清单末尾；生�
   assert.equal(notRequired.some(entry => entry.file === file), false, '登记为必需，不再声明“不需要发布”');
 });
 
-test('b886f783 PR-A2：fleetVersionGates 探针核十处新文本；三个旧探针同时认旧文本与新文本', () => {
+test('b886f783 PR-A2：fleetVersionGates 探针核十处新文本；三个旧探针只认新文本（PR-G 起）', () => {
   const sql = readbackSql(planOf('a'.repeat(40)));
   const probe = name => {
     const start = sql.indexOf(`'${name}', (`);
@@ -766,17 +774,18 @@ test('b886f783 PR-A2：fleetVersionGates 探针核十处新文本；三个旧探
   assert.ok(gates.includes("if coalesce(clued_private.fleet_version_order_v1(v_parts[2]),0)>=25 then"));
   assert.ok(gates.includes('order by coalesce(clued_private.fleet_version_order_v1(version),0) desc limit 1;'));
   assert.ok(gates.includes('coalesce(clued_private.fleet_version_order_v1(prior.version),0)>=coalesce(clued_private.fleet_version_order_v1(p_accepted.version),0)'));
-  assert.ok(gates.includes("'版本 '||p.parts[2]"));
-  assert.doesNotMatch(gates, /fleet_package_generation_v1/, '新探针不认旧文本：旧文本时读回假');
-  // 旧探针：旧文本与新文本各出现一次，用 or 连接。
-  const oldGate = 'if clued_private.fleet_package_generation_v1(v_parts[2])>=25 then';
+  // 通知标题的前缀在 PR-A2 写成“版本 <串>”，PR-G 并入 coalesce(标签,串)；探针只认前缀本身，两次改写前后都读回真。
+  assert.ok(gates.includes("'版本 '||"));
+  assert.doesNotMatch(gates, /fleet_package_(?!label)[a-z]+_v1/, '新探针不认旧版本数字函数的文本');
+  // 旧探针只认新文本，不再有 or 连接的旧文本。
   const newGate = 'if coalesce(clued_private.fleet_version_order_v1(v_parts[2]),0)>=25 then';
   const delivery = probe('delivery');
-  assert.ok(delivery.includes(oldGate) && delivery.includes(newGate), 'delivery');
-  const oldPrevious = 'order by clued_private.fleet_package_generation_v1(version) desc limit 1;';
+  assert.ok(delivery.includes(newGate), 'delivery');
+  assert.doesNotMatch(delivery, /fleet_package_(?!label)[a-z]+_v1/, 'delivery 不认旧文本');
   const newPrevious = 'order by coalesce(clued_private.fleet_version_order_v1(version),0) desc limit 1;';
   for (const name of ['previousInterfaceGate', 'packageTimestamp']) {
-    assert.ok(probe(name).includes(oldPrevious) && probe(name).includes(newPrevious), name);
+    assert.ok(probe(name).includes(newPrevious), name);
+    assert.doesNotMatch(probe(name), /fleet_package_[a-z]+_v1\(version\)|order by version desc limit 1;/, `${name} 不认旧文本`);
   }
   // 其余探针不碰这两处文本（只改上面三个旧探针）。
   for (const name of ['train', 'landing', 'pendingDelivery', 'fleetVersionV2']) {
@@ -786,15 +795,16 @@ test('b886f783 PR-A2：fleetVersionGates 探针核十处新文本；三个旧探
 
 // 任务 b886f783 PR-A2：A2 迁移用补丁助手改 20261208010000 建的 fleet_package_label_v1 与重建的 owner_request_notice_v1，
 // 所以 20261208010000 必须登记（发布清单覆盖测试把它判为“被登记项的锚点所需”，声明“不需要发布”也不行）。
-// 它的探针只读 A2 补丁之外的文本：生产现状（旧文本）与 A2 应用后（新文本）读回都真，否则发布会被自己的迁移锁死。
-test('b886f783 PR-A2：20261208010000 登记为必需，排在 A2 之前；探针不含 A2 改掉的文本；生产现状只缺 A2 一条', () => {
+// 它的探针只读各次补丁之外的文本：A2 与 PR-G 应用前后读回都真，否则发布会被自己的迁移锁死。
+test('b886f783 PR-A2：20261208010000 登记为必需，排在 A2 之前；探针不含 A2 与 PR-G 改掉的文本；A2 与 PR-G 缺时读回仍真', () => {
   const file = '20261208010000_owner_notice_package_label_v1.sql';
   const gates = '20261212080000_fleet_version_gates_v1.sql';
+  const drop = '20261213120000_drop_fleet_evidence_v1_branch.sql';
   const plan = planOf('a'.repeat(40));
   const row = plan.find(entry => entry.file === file);
   assert.ok(row, '清单里有这条迁移');
   assert.equal(row.probe, 'ownerNoticePackageLabel');
-  assert.ok(row.requires.includes('20261205030000_fleet_package_timestamp_v1.sql'), '标签函数调 fleet_package_generation_v1');
+  assert.ok(row.requires.includes('20261205030000_fleet_package_timestamp_v1.sql'), '标签函数调旧版本数字函数');
   assert.ok(row.requires.includes('20261206100000_owner_request_notify_v1.sql'), '重建的是它建的 owner_request_notice_v1');
   assert.ok(plan.findIndex(entry => entry.file === file) < plan.findIndex(entry => entry.file === gates));
   const sql = readbackSql(plan);
@@ -804,14 +814,61 @@ test('b886f783 PR-A2：20261208010000 登记为必需，排在 A2 之前；探�
   assert.match(probe, /fleet_package_label_v1\(text\)/);
   assert.match(probe, /owner_request_notice_v1\(clued_private\.owner_requests_v1\)/);
   // 探针不含 A2 换掉的文本（标签函数开头的 case 判断）与 A2 新写的文本；通知里 coalesce 那一句在 A2 之后仍原样留在 else 分支，所以前后都认。
-  assert.doesNotMatch(probe, /fleet_package_generation_v1\(p_version\)=0/);
+  assert.doesNotMatch(probe, /fleet_package_[a-z]+_v1\(p_version\)=0/);
   assert.doesNotMatch(probe, /fleet_version_order_v1|'版本 '/);
+  assert.doesNotMatch(probe, /'通用/, 'PR-G 去掉了通知里的旧前缀，探针不能再认它');
   const ledger = entries => entries.map(({ name, version, digest }) => ({ name, version, digest }));
-  const productionNow = { base: true, applied: ledger(plan.filter(entry => entry.file !== gates)),
-    interfaces: Object.fromEntries(plan.map(entry => [entry.probe, entry.file !== gates])) };
-  assert.deepEqual(missingMigrations(plan, productionNow), [gates]);
+  const gone = new Set([gates, drop]);
+  const productionNow = { base: true, applied: ledger(plan.filter(entry => !gone.has(entry.file))),
+    interfaces: Object.fromEntries(plan.map(entry => [entry.probe, !gone.has(entry.file)])) };
+  assert.deepEqual(missingMigrations(plan, productionNow), [gates, drop]);
   assert.throws(() => missingMigrations(plan, { ...productionNow, interfaces: { ...productionNow.interfaces, [row.probe]: false } }),
     { code: 'FLEET_MIGRATION_INTERFACE_MISMATCH' });
+  const notRequired = JSON.parse(readFileSync(new URL('../fleet/release-migrations-not-required.json', import.meta.url), 'utf8'));
+  assert.equal(notRequired.some(entry => entry.file === file), false, '登记为必需，不再声明“不需要发布”');
+});
+
+// 任务 b886f783 PR-G：删证据 schemaVersion 1 接受分支与旧版本数字函数的迁移登记为必需，配新探针 fleetEvidenceCleanup。
+// 旧库的证据校验仍收 v1，节点端已不再发 v1 却不影响旧库；迁移没应用就发布，旧版本数字函数还在、读回假，闸门点名缺它。
+// 它的补丁锚点来自 20261212060000 与 20261212080000，所以必须依赖这两条。
+test('b886f783 PR-G：20261213120000 登记为必需、排在 PR-D 条目之前；探针读新文本与旧函数已 drop；生产现状只缺它一条；应用后不缺', () => {
+  const file = '20261213120000_drop_fleet_evidence_v1_branch.sql';
+  const plan = planOf('a'.repeat(40));
+  const row = plan.find(entry => entry.file === file);
+  assert.ok(row, '清单里有这条迁移');
+  assert.equal(row.probe, 'fleetEvidenceCleanup');
+  assert.deepEqual(row.requires, ['20261212060000_fleet_version_v2.sql', '20261212080000_fleet_version_gates_v1.sql']);
+  assert.equal(plan.at(-2).file, file, '排在 PR-D 的 20261213130000 之前、紧挨其前');
+  assert.equal(plan.at(-1).file, '20261213130000_fleet_version_prefix_public_v1.sql', '清单末尾是 PR-D 的前缀入口');
+  const sql = readbackSql(plan);
+  const start = sql.indexOf("'fleetEvidenceCleanup', (");
+  assert.ok(start >= 0);
+  const probe = sql.slice(start).split(/\n'[A-Za-z]+', \(/)[0];
+  assert.match(probe, /fleet_delivery_evidence_ok_v1\(jsonb\)/);
+  assert.ok(probe.includes("if e->'schemaVersion' is distinct from '2'::jsonb then return false; end if;"));
+  assert.ok(probe.includes("fleet_node_package_at_v1(uuid,uuid,uuid)"));
+  assert.ok(probe.includes("clued_private.fleet_version_order_v1(e.evidence->>'packageVersion')::text as held_order,"));
+  assert.ok(probe.includes("ci_train_fleet_v1(uuid,uuid)"));
+  assert.ok(probe.includes("'版本 '||coalesce(clued_private.fleet_package_label_v1(p.parts[2]),p.parts[2])"));
+  assert.ok(probe.includes("to_regprocedure('clued_private.fleet_package_generation_v1(text)') is null"));
+  assert.ok(probe.includes("to_regprocedure('clued_private.fleet_package_version_v1(numeric)') is null"));
+  const ledger = entries => entries.map(({ name, version, digest }) => ({ name, version, digest }));
+  // 生产现状：别的迁移都在、旧函数还在。新探针读回假，其余探针（含读过旧函数的 packageTimestamp）读回真，只缺这一条。
+  const productionNow = { base: true, applied: ledger(plan.filter(entry => entry.file !== file)),
+    interfaces: Object.fromEntries(plan.map(entry => [entry.probe, entry.file !== file])) };
+  assert.deepEqual(missingMigrations(plan, productionNow), [file]);
+  const after = { base: true, applied: ledger(plan), interfaces: Object.fromEntries(plan.map(entry => [entry.probe, true])) };
+  assert.deepEqual(missingMigrations(plan, after), []);
+  // 自锁的样子：迁移已应用，而读过旧函数的探针读回假，发布闸门整条拒。packageTimestamp 不再读已 drop 的函数。
+  assert.throws(() => missingMigrations(plan, { ...after, interfaces: { ...after.interfaces, packageTimestamp: false } }),
+    { code: 'FLEET_MIGRATION_INTERFACE_MISMATCH' });
+  // 旧探针里不再有对已 drop 函数的依赖。
+  for (const name of ['packageTimestamp', 'fleetVersionV2', 'fleetVersionGates', 'ownerNoticePackageLabel', 'trainFleetPackage']) {
+    const at = sql.indexOf(`'${name}', (`);
+    if (at < 0) continue;
+    const text = sql.slice(at).split(/\n'[A-Za-z]+', \(/)[0];
+    assert.doesNotMatch(text, /fleet_package_(?!label)[a-z]+_v1/, `${name} 不读已 drop 的函数`);
+  }
   const notRequired = JSON.parse(readFileSync(new URL('../fleet/release-migrations-not-required.json', import.meta.url), 'utf8'));
   assert.equal(notRequired.some(entry => entry.file === file), false, '登记为必需，不再声明“不需要发布”');
 });
@@ -836,19 +893,6 @@ test('b886f783：树里必须存在 *_fleet_version_v2.sql（PR-A 的迁移）�
   const dir = new URL('apps/clued-cloud/supabase/migrations/', root);
   const found = readdirSync(dir).filter(file => FLEET_VERSION_MIGRATION.test(file));
   assert.equal(found.length, 1, `树里没有 PR-A 的 *_fleet_version_v2.sql：先合 PR-A，再合这一版（现有：${found.join(',') || '无'}）`);
-});
-
-test('b886f783：旧探针 packageTimestamp 的文本仍等于 20261205030000 写进库里的 g 正则（不得改成 v|g 联合正则）', () => {
-  const sql = readbackSql(planOf('a'.repeat(40)));
-  const start = sql.indexOf("'packageTimestamp', (");
-  assert.ok(start >= 0);
-  const probe = sql.slice(start).split(/\n'[A-Za-z0-9]+', \(/)[0];
-  // 旧探针读的是已上生产的旧函数体：文本一变，已迁移的生产会读回假而与账本相悖、发布自锁
-  const migrated = readFileSync(new URL('apps/clued-cloud/supabase/migrations/20261205030000_fleet_package_timestamp_v1.sql', root), 'utf8');
-  const literal = /'(\^g\(\?:\(\?!000000\)[^']*\$)'/.exec(migrated)?.[1];
-  assert.ok(literal, '迁移里找得到 g 正则字面量');
-  assert.ok(probe.includes(literal), 'packageTimestamp 探针必须仍是 g 正则原文');
-  assert.ok(!probe.includes('^(?:v'), '旧探针不得改成 v|g 联合正则');
 });
 
 // PLAN-9a53e7c8 §四 case 8 (r3's shape): the admission's reads are reads. A look that drops is asked again, and FLEET_RELEASE_GITHUB_UNREADABLE

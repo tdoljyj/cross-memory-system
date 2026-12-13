@@ -202,12 +202,12 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
         expires_at: '2026-12-06T16:30:00Z', subject: { commit: COMMIT } });
       assert.deepEqual(Object.keys(notice).sort(), NOTICE_KEYS);
       assert.deepEqual([notice.what, notice.why, notice.if_approved, notice.if_ignored, notice.confirm_path, notice.expires_text],
-        ['通用节点包 g000037，从 main b46f8928 打的', FLEET_WHY, FLEET_IF_APPROVED, FLEET_IF_IGNORED, `/confirm/${id}`,
+        ['版本 g000037，从 main b46f8928 打的', FLEET_WHY, FLEET_IF_APPROVED, FLEET_IF_IGNORED, `/confirm/${id}`,
           '北京时间 2026-12-07 00:30 前有效']);
       assert.equal(Date.parse(notice.expires_at), Date.parse('2026-12-06T16:30:00Z'));
       // A version that is not a generation, no commit known: the version itself.
       notice = await noticeFor({ id, action: ACTION, resources: [R1], expires_at: '2026-12-06T16:30:00Z' });
-      assert.equal(notice.what, '通用节点包 18.0.0');
+      assert.equal(notice.what, '版本 18.0.0');
       // Any other action: its title and the first resource, and how many there are.
       notice = await noticeFor({ id, action: 'release.production',
         resources: [`repo:${REPO}/${'a'.repeat(40)}`, `repo:${REPO}/${'b'.repeat(40)}`], expires_at: '2026-12-06T16:30:00Z' });
@@ -218,17 +218,17 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
 
     // 文案按包名显示，不再按“第 N 代”：时间戳包写北京时间（与节点侧 versionLabelOf 一字不差），
     // 旧号写原名，不是包名的版本照旧写原样；任何形状都不出现“代”字。
-    await t.test('1b. 通用节点包按包名显示：时间戳写北京时间，旧号写原名，不写第 N 代', async () => {
+    await t.test('1b. 版本按包名显示：时间戳写北京时间，旧号写原名，不写第 N 代', async () => {
       const id = uuid();
       let notice = await noticeFor({ id, action: ACTION, resources: [resource('g20261207224814', 'a', 'b')],
         expires_at: '2026-12-06T16:30:00Z', subject: { commit: COMMIT } });
-      assert.equal(notice.what, '通用节点包 2026-12-07 22:48:14（北京时间），从 main b46f8928 打的');
+      assert.equal(notice.what, '版本 2026-12-07 22:48:14（北京时间），从 main b46f8928 打的');
       for (const version of ['g000001', 'g999999', 'g20261205000900', 'g99991231235959', 'g100000101000000',
         'g1000000101000000', 'g' + '1' + '0'.repeat(90) + '0101000000']) {
         notice = await noticeFor({ id, action: ACTION, resources: [resource(version, 'a', 'b')],
           expires_at: '2026-12-06T16:30:00Z' });
         const label = version.length >= 12 ? versionLabelOf(version) + '（北京时间）' : version;
-        assert.equal(notice.what, `通用节点包 ${label}`, version);
+        assert.equal(notice.what, `版本 ${label}`, version);
         assert.equal(notice.what.includes('代'), false, version);
       }
     });
@@ -269,7 +269,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       assert.deepEqual(Object.keys(entry.notice).sort(), NOTICE_KEYS);
       assert.deepEqual([entry.notice.what, entry.notice.why, entry.notice.if_approved, entry.notice.if_ignored,
         entry.notice.confirm_path, entry.notice.expires_text],
-      ['通用节点包 18.0.0，从 main b46f8928 打的', FLEET_WHY, FLEET_IF_APPROVED, FLEET_IF_IGNORED, first.confirm_path,
+      ['版本 18.0.0，从 main b46f8928 打的', FLEET_WHY, FLEET_IF_APPROVED, FLEET_IF_IGNORED, first.confirm_path,
         beijing(first.expires_at)]);
       assert.equal(Date.parse(entry.notice.expires_at), Date.parse(first.expires_at));
       // The same five facts everywhere: the fleet acceptance's anonymous notice, the request, the Owner's list.
@@ -350,7 +350,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       const r21 = await ask(V21);
       for (const r of [r19, r20, r21]) assert.equal(r.status, 'pending', JSON.stringify(r));
       assert.deepEqual(await dueIds(), [r19.request_id, r20.request_id, r21.request_id], 'oldest first');
-      assert.equal((await due()).requests[0].notice.what, '通用节点包 19.0.0');
+      assert.equal((await due()).requests[0].notice.what, '版本 19.0.0');
       committed(await native('clued_owner_request_reject_v1', { request_id: r19.request_id }));
       await admin.query(`update clued_private.owner_requests_v1 set
         created_at=statement_timestamp()-interval '2 seconds',

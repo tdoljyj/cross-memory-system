@@ -3,8 +3,8 @@
   "task": "b886f783",
   "plan": "D:/w/tmp/PLAN-version-naming-20261212-v3.md",
   "scan": {
-    "migrationsFrom": "20261212020001",
-    "migrationsNote": "只扫文件名含 fleet 或 merge_train、且文件名日期不早于此值的新迁移（现有最后一份迁移 20261212020000 的下一号）；PR-A 合入时把它改成自己的迁移号。旧迁移文件不可改，不在扫描路径。"
+    "migrationsFrom": "20261213120001",
+    "migrationsNote": "只扫文件名含 fleet 或 merge_train、且文件名日期不早于此值的新迁移（现有最后一份迁移 20261213120000 的下一号）；每个新迁移合入时把它改成自己的迁移号。旧迁移文件不可改，不在扫描路径。"
   },
   "forbidden": [
     {
@@ -50,7 +50,8 @@
         "bindingGeneration",
         "binding_generation",
         "BindingGeneration",
-        "FLEET_MAINTENANCE_BINDING_GENERATION_CHANGED"
+        "FLEET_MAINTENANCE_BINDING_GENERATION_CHANGED",
+        "CI_CONNECTION_GENERATION_CHANGED"
       ],
       "where": "SwapBroker.cs、RenewalTests.cs、verify-resident.ps1、install-resident.ps1 等",
       "meaning": "CI 连接凭据的轮换号，与版本、本机升级序号无关"
@@ -75,6 +76,14 @@
       ],
       "where": "src/status.mjs",
       "meaning": "合并队列 12 位十六进制标识"
+    },
+    {
+      "tokens": [
+        "nodeConnection.generation",
+        "node.generation"
+      ],
+      "where": "rollout/fleet/bootstrap.ps1",
+      "meaning": "CI 连接记录里的 generation 键，值就是 bindingGeneration（连接凭据轮换号），与版本无关"
     }
   ],
   "legacy": [
@@ -111,16 +120,15 @@
     },
     {
       "id": "legacy-reinstall-history-reader",
-      "what": "reinstall/linux/tools/check-reinstall-history.py 读旧 g<N> 证据目录",
+      "what": "重装历史检查器读旧布局的证据（upgrade-v1、generations、g<N>.json、旧合同名与旧字段名）；这些写在节点上的历史文件不改写，所以永久读",
       "deleteWhen": "永久（证据不改写）",
       "permanent": true,
       "introducedBy": "PR-C",
-      "active": false,
-      "inactiveReason": "该文件的现有命中仍在 pending；PR-C 改成新旧都读时转入本条",
+      "active": true,
       "files": [
         "work/independent-ci-resident-v1/reinstall/linux/tools/check-reinstall-history.py"
       ],
-      "pattern": "LEGACY_EVIDENCE_LAYOUT"
+      "pattern": "[Gg]eneration|GENERATION|g<N>"
     },
     {
       "id": "legacy-pre-pr-a-migrations",
@@ -139,110 +147,42 @@
       "pattern": "generation|Generation"
     },
     {
-      "id": "legacy-read-install-state",
-      "what": "PR-C 的旧键兼容代码：readLegacyInstallState / Get-FleetInstalledUpgradeOrdinal 读旧 current.json 'generation'、旧 pending.json 'installGeneration'，及其测试里的旧键字面量",
-      "deleteWhen": "两台都报证据 v2 且序号目录为新布局后，PR-G 删除",
-      "permanent": false,
-      "introducedBy": "PR-C",
+      "id": "legacy-sealed-kit-facts-v1",
+      "what": "已封存的首装包里的 linux-version-facts/1（键 generation、staged.generation）的读入端：install.mjs 的 readLegacyLinuxFacts 与 readKit 的 /1 路径，及对应的首装测试",
+      "deleteWhen": "永久（封存的首装包字节不变，包里仍是 /1 事实文件）",
+      "permanent": true,
+      "introducedBy": "PR-G",
       "active": true,
       "files": [
-        "work/independent-ci-resident-v1/rollout/fleet/bootstrap.ps1",
         "work/independent-ci-resident-v1/rollout/fleet/install.mjs",
-        "work/independent-ci-resident-v1/rollout/fleet/test/first-install.test.mjs",
-        "work/independent-ci-resident-v1/rollout/fleet/test/install.test.mjs",
-        "work/independent-ci-resident-v1/windows/fleet-reinstall-interactive.ps1"
+        "work/independent-ci-resident-v1/rollout/fleet/test/first-install.test.mjs"
       ],
-      "pattern": "readLegacyInstallState|Read-LegacyInstallState|Get-FleetInstalledUpgradeOrdinal|LEGACY|`generation`|\\.generation|generation: "
+      "pattern": "[Gg]eneration|linux-version-facts/1"
     },
     {
-      "id": "legacy-linux-uninstall-old-paths",
-      "what": "新版 uninstall-resident-linux.sh 搬旧路径（upgrade-v1、generations、upgrade/g<N>.json、given-up）的分支",
-      "deleteWhen": "两台都报证据 v2 且序号目录为新布局后，PR-G 删除",
-      "permanent": false,
-      "introducedBy": "PR-C",
-      "active": false,
-      "inactiveReason": "PR-C 引入；那个 PR 把本条改为 active:true（files、pattern 已写好，按实际落点增删）",
-      "files": [
-        "work/independent-ci-resident-v1/linux/uninstall-resident-linux.sh"
-      ],
-      "pattern": "LEGACY_UPGRADE_PATHS|legacy_upgrade_paths"
-    },
-    {
-      "id": "legacy-installed-version-dual-read",
-      "what": "installedVersion 双读旧 config 目录下的 installed-package.json",
-      "deleteWhen": "两台都报证据 v2 且序号目录为新布局后，PR-G 删除",
-      "permanent": false,
-      "introducedBy": "PR-B",
-      "active": false,
-      "inactiveReason": "双读逻辑写在 reinstall/launcher/template.ps1，没有独立函数名，没有命中可认领，仅作记录，保持未启用",
-      "files": [
-        "work/independent-ci-resident-v1/src/fleet-self-pull.mjs",
-        "work/independent-ci-resident-v1/windows/install-resident.ps1"
-      ],
-      "pattern": "readLegacyInstalledPackage|Read-LegacyInstalledPackage"
-    },
-    {
-      "id": "legacy-server-evidence-v1",
-      "what": "服务端对证据 v1 旧键名的接收与判定：迁移 20261212060000 里的 packageGeneration、installGeneration（心跳证据 schemaVersion 1 的键；v2 过渡期也收 installGeneration）及其 DB 测试",
-      "deleteWhen": "两台都报证据 v2 且序号目录为新布局后，PR-G 用迁移删除",
-      "permanent": false,
-      "introducedBy": "PR-A",
+      "id": "legacy-dropped-names-evidence",
+      "what": "证明旧名已被删或被拒的断言必须写出旧名：迁移 20261213120000 删掉的函数 fleet_package_generation_v1、ci_train_fleet_v1 输出里不再有的键 generation、证据 v1 的键 packageGeneration/installGeneration；放在发布探针文本与三份测试里",
+      "deleteWhen": "永久（探针与测试要点名被删的旧名，才能证明它们没了）",
+      "permanent": true,
+      "introducedBy": "PR-G",
       "active": true,
       "files": [
-        "apps/clued-cloud/supabase/migrations/20261212060000_fleet_version_v2.sql",
-        "apps/clued-cloud/tests/fleet-version-order-db.test.mjs"
-      ],
-      "pattern": "packageGeneration|installGeneration"
-    },
-    {
-      "id": "legacy-server-train-generation-key",
-      "what": "列车节点视图 ci_train_fleet_v1 输出里保留的旧数字键 generation，及它依赖的旧函数 fleet_package_generation_v1；迁移里对既有函数体的改写锚点必须逐字等于旧函数体，故旧列名 generation 只能原样出现",
-      "deleteWhen": "页面（PR-B 起读 version）与两台节点都换成 v2 证据后，PR-G 用迁移删除旧数字键、旧函数",
-      "permanent": false,
-      "introducedBy": "PR-A",
-      "active": true,
-      "files": [
-        "apps/clued-cloud/supabase/migrations/20261212060000_fleet_version_v2.sql",
-        "apps/clued-cloud/tests/fleet-version-order-db.test.mjs"
-      ],
-      "pattern": "generation"
-    },
-    {
-      "id": "legacy-package-test-frozen-copy-old-module",
-      "what": "package.test.mjs 断言冻结副本不再含旧模块 upgrader/src/generations.mjs，旧模块名只出现在该断言里",
-      "deleteWhen": "两台都报证据 v2 且序号目录为新布局后，PR-G 删除该断言",
-      "permanent": false,
-      "introducedBy": "PR-C",
-      "active": true,
-      "files": [
-        "work/independent-ci-resident-v1/test/package.test.mjs"
-      ],
-      "pattern": "generations\\.mjs"
-    },
-    {
-      "id": "legacy-server-version-gates-old-names",
-      "what": "迁移 20261212080000 及其 DB 测试、发布门测试里必须逐字出现的旧名：旧函数 fleet_package_generation_v1（改写锚点、残留引用白名单检查、旧文本探针）、旧通知标题“通用节点包”（非 v 版本输出不变）、旧测试文件名 fleet-package-generation-unbounded-db、迁移自检的异常名 fleet_version_gates_still_on_generation",
-      "deleteWhen": "PR-G 用迁移删除旧函数 fleet_package_generation_v1、旧探针改回只认新文本，并把通知标题改为“版本”后，删除本条及这三份文件里对应写法",
-      "permanent": false,
-      "introducedBy": "PR-A2",
-      "active": true,
-      "files": [
-        "apps/clued-cloud/supabase/migrations/20261212080000_fleet_version_gates_v1.sql",
+        "work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs",
+        "work/independent-ci-resident-v1/rollout/test/fleet-release-admission.test.mjs",
         "apps/clued-cloud/tests/fleet-version-gates-db.test.mjs",
-        "work/independent-ci-resident-v1/rollout/test/fleet-release-admission.test.mjs"
+        "apps/clued-cloud/tests/fleet-version-order-db.test.mjs"
       ],
-      "pattern": "fleet_package_generation_v1|fleet-package-generation-unbounded-db|fleet_version_gates_still_on_generation|通用节点包"
+      "pattern": "[Gg]eneration"
     }
   ],
   "pending": {
     ".github/workflows/clued-cloud-production-release.yml": 1,
     "apps/clued-cloud/app/merge-queue/page.tsx": 6,
-    "apps/clued-cloud/tests/fleet-delivery-db-fixture.mjs": 7,
+    "apps/clued-cloud/tests/fleet-delivery-db-fixture.mjs": 3,
     "apps/clued-cloud/tests/fleet-delivery-release-db-2.test.mjs": 19,
-    "apps/clued-cloud/tests/fleet-delivery-release-db.test.mjs": 14,
-    "apps/clued-cloud/tests/fleet-node-contract-db.test.mjs": 5,
+    "apps/clued-cloud/tests/fleet-delivery-release-db.test.mjs": 9,
+    "apps/clued-cloud/tests/fleet-node-contract-db.test.mjs": 4,
     "apps/clued-cloud/tests/fleet-node-contract-fixture.mjs": 1,
-    "apps/clued-cloud/tests/fleet-package-generation-unbounded-db.test.mjs": 25,
     "apps/clued-cloud/tests/fleet-previous-contract-db.test.mjs": 3,
     "scripts/ci/clued-fleet-accept.mjs": 9,
     "work/independent-ci-resident-v1/DESIGN.md": 12,
@@ -256,16 +196,14 @@
     "work/independent-ci-resident-v1/linux/bin/clued-ci-upgrade-linux": 6,
     "work/independent-ci-resident-v1/linux/bin/clued-runner-slots": 2,
     "work/independent-ci-resident-v1/linux/systemd/clued-ci-worker@.service": 1,
-    "work/independent-ci-resident-v1/linux/uninstall-resident-linux.sh": 6,
     "work/independent-ci-resident-v1/qualification/scan-start-cutover-plan.test.mjs": 1,
     "work/independent-ci-resident-v1/registration/registration-core.mjs": 1,
     "work/independent-ci-resident-v1/registration/test/registration-core.test.mjs": 1,
     "work/independent-ci-resident-v1/reinstall/launcher/continue.py": 1,
     "work/independent-ci-resident-v1/reinstall/launcher/generate.py": 9,
-    "work/independent-ci-resident-v1/reinstall/launcher/template.ps1": 14,
+    "work/independent-ci-resident-v1/reinstall/launcher/template.ps1": 12,
     "work/independent-ci-resident-v1/reinstall/linux/finish-archive-import.py": 1,
     "work/independent-ci-resident-v1/reinstall/linux/prep.py": 11,
-    "work/independent-ci-resident-v1/reinstall/linux/tools/check-reinstall-history.py": 15,
     "work/independent-ci-resident-v1/reinstall/rehearse.py": 11,
     "work/independent-ci-resident-v1/reinstall/test/test_fleet_continue_chain.py": 1,
     "work/independent-ci-resident-v1/reinstall/test/test_fleet_continue_resume_points.py": 1,
@@ -281,35 +219,31 @@
     "work/independent-ci-resident-v1/rollout/build-upgrade.ps1": 3,
     "work/independent-ci-resident-v1/rollout/fleet/BATCH1-INTERFACES.md": 1,
     "work/independent-ci-resident-v1/rollout/fleet/README.md": 1,
-    "work/independent-ci-resident-v1/rollout/fleet/bootstrap.ps1": 7,
+    "work/independent-ci-resident-v1/rollout/fleet/bootstrap.ps1": 1,
     "work/independent-ci-resident-v1/rollout/fleet/delivery-assets.mjs": 3,
     "work/independent-ci-resident-v1/rollout/fleet/delivery-preflight.mjs": 9,
-    "work/independent-ci-resident-v1/rollout/fleet/install.mjs": 7,
-    "work/independent-ci-resident-v1/rollout/fleet/package-lifecycle.ps1": 11,
+    "work/independent-ci-resident-v1/rollout/fleet/package-lifecycle.ps1": 9,
     "work/independent-ci-resident-v1/rollout/fleet/ports.mjs": 4,
     "work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs": 3,
     "work/independent-ci-resident-v1/rollout/fleet/publish.mjs": 8,
     "work/independent-ci-resident-v1/rollout/fleet/release-migrations-not-required.json": 1,
-    "work/independent-ci-resident-v1/rollout/fleet/release-migrations.mjs": 12,
     "work/independent-ci-resident-v1/rollout/fleet/test/delivery-release-fixture.mjs": 1,
     "work/independent-ci-resident-v1/rollout/fleet/test/desk-resident-installed-manifest.fixture.json": 2,
     "work/independent-ci-resident-v1/rollout/fleet/test/fixtures/ringwalk-desk-20261210.mjs": 1,
     "work/independent-ci-resident-v1/rollout/fleet/test/fleet-fixtures.mjs": 2,
-    "work/independent-ci-resident-v1/rollout/fleet/test/install.test.mjs": 3,
+    "work/independent-ci-resident-v1/rollout/fleet/test/install.test.mjs": 2,
     "work/independent-ci-resident-v1/rollout/fleet/test/publish-fixtures.mjs": 2,
     "work/independent-ci-resident-v1/rollout/fleet/test/publish.test.mjs": 4,
-    "work/independent-ci-resident-v1/rollout/fleet/test/test-bootstrap.ps1": 18,
-    "work/independent-ci-resident-v1/rollout/fleet/test/test-clean-reinstall.ps1": 2,
+    "work/independent-ci-resident-v1/rollout/fleet/test/test-bootstrap.ps1": 14,
+    "work/independent-ci-resident-v1/rollout/fleet/test/test-clean-reinstall.ps1": 1,
     "work/independent-ci-resident-v1/rollout/fleet/test/test-debug-install.ps1": 29,
-    "work/independent-ci-resident-v1/rollout/fleet/test/test-preserved-preflight.ps1": 1,
     "work/independent-ci-resident-v1/rollout/fleet/test/windows-delivery-fixture.mjs": 1,
     "work/independent-ci-resident-v1/rollout/fleet/universal.mjs": 1,
     "work/independent-ci-resident-v1/rollout/fleet/upgrade.mjs": 3,
     "work/independent-ci-resident-v1/rollout/precheck.mjs": 6,
     "work/independent-ci-resident-v1/rollout/test/fleet-accept-generation-order.test.mjs": 6,
     "work/independent-ci-resident-v1/rollout/test/fleet-accept-seal.test.mjs": 37,
-    "work/independent-ci-resident-v1/rollout/test/fleet-ci-reinstall.fixture.ps1": 10,
-    "work/independent-ci-resident-v1/rollout/test/fleet-ci-reinstall.test.mjs": 1,
+    "work/independent-ci-resident-v1/rollout/test/fleet-ci-reinstall.fixture.ps1": 5,
     "work/independent-ci-resident-v1/rollout/test/fleet-delivery-evidence.test.mjs": 2,
     "work/independent-ci-resident-v1/rollout/test/fleet-delivery-windows.test.mjs": 1,
     "work/independent-ci-resident-v1/rollout/test/fleet-fetch.test.mjs": 7,
@@ -329,7 +263,7 @@
     "work/independent-ci-resident-v1/src/companion-heartbeat.mjs": 4,
     "work/independent-ci-resident-v1/src/companion.mjs": 5,
     "work/independent-ci-resident-v1/src/connection-renewal.mjs": 5,
-    "work/independent-ci-resident-v1/src/fleet-delivery-evidence.mjs": 11,
+    "work/independent-ci-resident-v1/src/fleet-delivery-evidence.mjs": 5,
     "work/independent-ci-resident-v1/src/mailbox.mjs": 1,
     "work/independent-ci-resident-v1/src/notifier-main.mjs": 1,
     "work/independent-ci-resident-v1/src/policy.mjs": 3,
@@ -364,7 +298,7 @@
     "work/independent-ci-resident-v1/test/test_linux_privilege.py": 1,
     "work/independent-ci-resident-v1/test/test_linux_tool.py": 1,
     "work/independent-ci-resident-v1/test/test_runner_slot_linux.py": 1,
-    "work/independent-ci-resident-v1/test/test_upgrade_linux.py": 15,
+    "work/independent-ci-resident-v1/test/test_upgrade_linux.py": 8,
     "work/independent-ci-resident-v1/tools/build-package.mjs": 1,
     "work/independent-ci-resident-v1/tools/derive-public-export.py": 13,
     "work/independent-ci-resident-v1/upgrader/test/machine.test.mjs": 5,
@@ -375,13 +309,12 @@
     "work/independent-ci-resident-v1/windows/SwapBroker.cs": 59,
     "work/independent-ci-resident-v1/windows/companion-headless.ps1": 26,
     "work/independent-ci-resident-v1/windows/companion-maintenance.ps1": 3,
-    "work/independent-ci-resident-v1/windows/fleet-reinstall-interactive.ps1": 1,
     "work/independent-ci-resident-v1/windows/probe-companion-headless.ps1": 1,
     "work/independent-ci-resident-v1/windows/rearm-resident.ps1": 2,
     "work/independent-ci-resident-v1/windows/test-companion-headless.ps1": 18,
     "work/independent-ci-resident-v1/windows/test-companion-maintenance-switch.ps1": 1,
     "work/independent-ci-resident-v1/windows/test-companion-relay-parent-acl.ps1": 1,
     "work/independent-ci-resident-v1/windows/test-resident-windows.ps1": 1,
-    "work/independent-ci-resident-v1/windows/verify-resident.ps1": 18
+    "work/independent-ci-resident-v1/windows/verify-resident.ps1": 16
   }
 }

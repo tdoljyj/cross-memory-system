@@ -136,8 +136,8 @@ test('冻结通道不变，supervisor 必须换代时自动补齐封存重装资
   await fs.writeFile(currentFile, json(next));
   // d81efffe：真实值——装包脚本已把目标版本写进已装包标记。VERIFYING 不得只凭它收口 CURRENT：还缺 Windows 读回、回归回执与 Linux 实况。
   await fs.mkdir(path.join(node.root, 'config'), { recursive: true });
-  await fs.writeFile(path.join(node.root, 'config', 'installed-package.json'),
-    json({ installedPackage: { version: 'g000028' }, packageManifestSha256: '0'.repeat(64), installReceiptSha256: '0'.repeat(64) }));
+  await fs.writeFile(path.join(node.root, 'config', 'installed-version.json'),
+    json({ installedVersion: { version: 'g000028' }, packageManifestSha256: '0'.repeat(64), installReceiptSha256: '0'.repeat(64) }));
   const resultFile = path.join(path.dirname(installedAssets), 'result.json');
   const result = {
     contract: 'clued.independent-ci.fleet-reinstall-result/1', operationId, grantId, requestSha256, sourceSha256,

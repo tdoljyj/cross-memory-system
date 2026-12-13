@@ -44,8 +44,8 @@ test('d81efffe：带外重装无投递证据、已装已达目标版本，一次
   await fs.writeFile(path.join(root, 'broker', 'renew-ci.json'),
     json({ at: new Date(now).toISOString(), code: null, onDuty: false, fleetTarget: target }));
   // 带外重装已把目标版本装上（安装回执/已装包标记都写着它），但没有任何投递证据（deliveryRoot 为 null）。
-  await fs.writeFile(path.join(root, 'config', 'installed-package.json'),
-    json({ installedPackage: { version }, packageManifestSha256: 'd'.repeat(64), installReceiptSha256: 'e'.repeat(64) }));
+  await fs.writeFile(path.join(root, 'config', 'installed-version.json'),
+    json({ installedVersion: { version }, packageManifestSha256: 'd'.repeat(64), installReceiptSha256: 'e'.repeat(64) }));
   await fs.writeFile(path.join(root, 'state', 'fleet-pull.json'), json({ targetVersion: version, grantId: target.grant_id,
     phase: 'NEEDS_REINSTALL', code: 'FLEET_NEEDS_REINSTALL', requestId: null,
     targetFingerprint: targetFingerprint(target), reinstall: { repository, archiveSha256: target.archive_sha256,
@@ -69,8 +69,8 @@ test('d81efffe：Broker 观测失配且已装达标，台账不再是 NEEDS_REIN
   await fs.writeFile(path.join(root, 'broker', 'renew-ci.json'),
     json({ at: new Date(now).toISOString(), code: null, onDuty: false, fleetTarget: observed }));
   // 已装已达台账的目标版本（带外重装到位）：失配分支必须收口 CURRENT，而不是原样保留 NEEDS_REINSTALL。
-  await fs.writeFile(path.join(root, 'config', 'installed-package.json'),
-    json({ installedPackage: { version: ledgerVersion }, packageManifestSha256: 'd'.repeat(64), installReceiptSha256: 'e'.repeat(64) }));
+  await fs.writeFile(path.join(root, 'config', 'installed-version.json'),
+    json({ installedVersion: { version: ledgerVersion }, packageManifestSha256: 'd'.repeat(64), installReceiptSha256: 'e'.repeat(64) }));
   await fs.writeFile(path.join(root, 'state', 'fleet-pull.json'), json({ targetVersion: ledgerVersion, grantId: ledgerTarget.grant_id,
     phase: 'NEEDS_REINSTALL', code: 'FLEET_NEEDS_REINSTALL', requestId: null,
     targetFingerprint: targetFingerprint(ledgerTarget), reinstall: { repository, archiveSha256: ledgerTarget.archive_sha256,
@@ -102,8 +102,8 @@ test('d81efffe：VERIFYING 无 Broker 结果、已装达标且 Linux 实况合�
     sourceSha256, nodeId: 'node-1', bindingGeneration: 28, installReceiptSha256: '7'.repeat(64),
     targetFingerprint: targetFingerprint(target), expiresAt: new Date(now + 600_000).toISOString() }));
   // 带外重装已把目标版本装上（标记写着它）；current.json 源摘要等于指针且回执已变 → 构成 VERIFYING，但没有 result.json（无 Broker 结果）。
-  await fs.writeFile(path.join(root, 'config', 'installed-package.json'),
-    json({ installedPackage: { version } }));
+  await fs.writeFile(path.join(root, 'config', 'installed-version.json'),
+    json({ installedVersion: { version } }));
   await fs.writeFile(path.join(root, 'upgrade', 'current.json'),
     json({ upgradeOrdinal: 28, ciSourceManifestSha256: sourceSha256, installReceiptSha256: '9'.repeat(64), linux: { upgradeOrdinal: 28 } }));
   await fs.writeFile(path.join(root, 'upgrade', 'mailbox', 'responses', 'version-facts.json'),
@@ -136,8 +136,8 @@ test('d81efffe：VERIFYING 而 Linux 实况缺失或 staged 非空，仍停在 V
     contract: 'clued.independent-ci.fleet-reinstall/1', operationId: randomUUID(), requestSha256: target.request_sha256,
     sourceSha256, nodeId: 'node-1', bindingGeneration: 28, installReceiptSha256: '7'.repeat(64),
     targetFingerprint: targetFingerprint(target), expiresAt: new Date(now + 600_000).toISOString() }));
-  await fs.writeFile(path.join(root, 'config', 'installed-package.json'),
-    json({ installedPackage: { version } }));
+  await fs.writeFile(path.join(root, 'config', 'installed-version.json'),
+    json({ installedVersion: { version } }));
   await fs.writeFile(path.join(root, 'upgrade', 'current.json'),
     json({ upgradeOrdinal: 28, ciSourceManifestSha256: sourceSha256, installReceiptSha256: '9'.repeat(64), linux: { upgradeOrdinal: 28 } }));
   const linuxFile = path.join(root, 'upgrade', 'mailbox', 'responses', 'version-facts.json');
@@ -163,7 +163,7 @@ test('fleet-self-pull：saneTarget 接受目标版本 v20261213093000', async t 
     accepted_at: new Date(now).toISOString(), other_sources: [] };
   await fs.writeFile(path.join(root, 'broker', 'renew-ci.json'),
     json({ at: new Date(now).toISOString(), code: null, onDuty: false, fleetTarget: target }));
-  // 新名已装标记：config\installed-version.json（旧名 installed-package.json 过渡期照读）
+  // 已装标记：config\installed-version.json
   await fs.writeFile(path.join(root, 'config', 'installed-version.json'),
     json({ installedVersion: { version, releaseTag: `fleet-node-${version}` } }));
   await fs.writeFile(path.join(root, 'state', 'fleet-pull.json'), json({ targetVersion: version, grantId: target.grant_id,

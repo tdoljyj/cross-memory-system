@@ -316,9 +316,11 @@ export async function seedPreviousSchema(t) {
   }
 }
 
-export function testDelivery(node, source, generation, at) {
-  return { schemaVersion: 1, nodeId: node, bindingGeneration: 1, installGeneration: 2,
-    packageGeneration: generation, installReceiptSha256: sha('fresh receipt'), linuxSourceSha256: source, windowsSourceSha256: source,
+// 证据 schemaVersion 2。number 是旧 g 序号（拼成 g000026 这样的版本串）；字符串原样当 packageVersion；null 是读不出版本。
+export function testDelivery(node, source, version, at) {
+  const packageVersion = typeof version === 'number' ? 'g' + String(version).padStart(6, '0') : version;
+  return { schemaVersion: 2, nodeId: node, bindingGeneration: 1, upgradeOrdinal: 2,
+    packageVersion, installReceiptSha256: sha('fresh receipt'), linuxSourceSha256: source, windowsSourceSha256: source,
     linuxObservedAt: at, brokerObservedAt: at, brokerEvidenceSha256: sha('broker'), linuxFactsSha256: sha('linux'),
     linuxReady: true, linuxConsistent: true, acl: true, connectionCarry: true, operations: true, processClearance: true,
     upgraderSha256: null, linuxToolSha256: null, supervisorSourceSha256: null, sourceRefsSha256: null };
