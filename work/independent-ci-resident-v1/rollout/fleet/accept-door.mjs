@@ -26,6 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { CONFIRM_ORIGIN } from './install.mjs';
 import { dispatchReleaseRun } from './gh-retry.mjs';
 import { VERSION } from './universal.mjs';
+import { VERSION_PREFIXES } from '../../src/selfcheck.mjs';
 
 export const ACCEPT_ACTION = 'fleet.accept';
 // part A's anonymous read (PLAN-accept-binding-20261125 section 3, A item 4); the one place its name is written on this side
@@ -33,6 +34,9 @@ export const ACCEPT_STATUS_RPC = 'clued_fleet_accept_status_v1';
 // the request's notice: its own anonymous read (PLAN-owner-confirm-notify-20261205 2.1 item 6, 2.4), because the status answer above keeps
 // the shape the older readers hold to; the five things and whether the Owner's devices have been told come from here
 export const ACCEPT_NOTICE_RPC = 'clued_fleet_accept_notice_v1';
+// 在班前缀判定的匿名读取（任务 b886f783 PR-D，迁移 20261213130000_fleet_version_prefix_public_v1）：
+// 返回 { prefix: 'g' | 'v' }，是全局判定；发布端在分配版本串之前读它（见下方 versionPrefixReader）。
+export const VERSION_PREFIX_RPC = 'clued_fleet_version_prefix_v1';
 // the release workflow and its mode that open the request (part A adds the mode); its inputs, written here only
 export const RELEASE_WORKFLOW = 'clued-cloud-production-release.yml';
 export const OPEN_MODE = 'fleet-accept';
@@ -134,13 +138,13 @@ export function publicConfigOf({ root = CHECKOUT, readFile = readFileSync } = {}
 export function httpStatus({ supabaseUrl, publishableKey, fetchImpl = globalThis.fetch, rpc = ACCEPT_STATUS_RPC }) {
   check(/^https:\/\/[^\s/]+\/?$/.test(supabaseUrl ?? '') && typeof publishableKey === 'string' && publishableKey !== '', 'ACCEPT_DOOR_NOT_CONFIGURED');
   const endpoint = `${supabaseUrl.replace(/\/$/, '')}/rest/v1/rpc/${rpc}`;
-  return async (resource, { timeoutMs = CALL_TIMEOUT_MS } = {}) => {
+  return async (resource, { timeoutMs = CALL_TIMEOUT_MS, body: payload } = {}) => {
     let response, text;
     try {
       response = await fetchImpl(endpoint, {
         method: 'POST',
         headers: { apikey: publishableKey, authorization: `Bearer ${publishableKey}`, 'content-type': 'application/json', accept: 'application/json', 'user-agent': 'clued-fleet-accept' },
-        body: JSON.stringify({ p_resource: resource }),
+        body: JSON.stringify(payload ?? { p_resource: resource }),
         signal: AbortSignal.timeout(Math.min(CALL_TIMEOUT_MS, timeoutMs)),
         redirect: 'error',
       });
@@ -252,4 +256,25 @@ export async function readFleet({ resource, readStatus = statusReader(), timeout
     && typeof n.paused === 'boolean' && (!Object.hasOwn(n, 'at_sealed_target') || typeof n.at_sealed_target === 'boolean')), 'ACCEPT_DOOR_ANSWER_REFUSED', { status: 'accepted', note: 'nodes: [{ name, source_sha256 (hex or null), paused }]' });
   return nodes.map(n => ({ node: n.name, ciSourceManifestSha256: n.source_sha256, paused: n.paused,
     ...(Object.hasOwn(n, 'at_sealed_target') ? { atSealedTarget: n.at_sealed_target } : {}) }));
+}
+
+// 发布端在分配版本串之前读在班前缀（任务 b886f783 PR-D）。读不到（迁移未应用、网络、超时、值不认识）一律返回
+// g + fallback + code，从不抛：前缀判定失败不挡发布，这一次发布照旧用 g 前缀。
+export function versionPrefixReader({ root, readFile, fetchImpl = globalThis.fetch } = {}) {
+  let read;
+  try {
+    const { url, key } = publicConfigOf({ ...(root ? { root } : {}), ...(readFile ? { readFile } : {}) });
+    read = httpStatus({ supabaseUrl: url, publishableKey: key, fetchImpl, rpc: VERSION_PREFIX_RPC });
+  } catch (error) {
+    const code = typeof error?.code === 'string' ? error.code : 'ACCEPT_DOOR_NOT_CONFIGURED';
+    return async () => ({ prefix: 'g', source: 'fallback', code });
+  }
+  return async () => {
+    let answer;
+    try { answer = await read(null, { body: {} }); } catch (error) {
+      return { prefix: 'g', source: 'fallback', code: typeof error?.code === 'string' ? error.code : 'ACCEPT_DOOR_UNAVAILABLE' };
+    }
+    if (!plain(answer) || !VERSION_PREFIXES.includes(answer.prefix)) return { prefix: 'g', source: 'fallback', code: 'ACCEPT_DOOR_ANSWER_REFUSED' };
+    return { prefix: answer.prefix, source: 'server', code: null };
+  };
 }

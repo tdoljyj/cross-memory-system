@@ -277,6 +277,16 @@ const probes = {
       and ${bodyContains('coalesce(clued_private.fleet_version_order_v1(a.version),0)<coalesce(clued_private.fleet_version_order_v1(v),0)')})
     and exists (select 1 from pg_proc p where p.oid = to_regprocedure('clued_private.owner_request_notice_v1(clued_private.owner_requests_v1)')
       and ${bodyContains("'版本 '||p.parts[2]")})`,
+  // 前缀的公开只读入口（任务 b886f783 PR-D）：发布端经匿名通道读 public.clued_fleet_version_prefix_v1()，在班节点都读得出 v 串时给 v，否则 g。
+  // 没应用时发布端读不到前缀，只会退回 g，不会出错；登记探针是为了让发布门与迁移一致、列车对账不再报未登记。
+  // 匿名入口的取法同 targetedAdmission：definer、匿名可执行；另核其他角色不可执行、函数体包的就是私有判定。
+  fleetVersionPrefixPublic: `${procedure('fleet_version_prefix_v1()', 'text', "p.provolatile = 's'")}
+    and exists (select 1 from pg_proc p
+      where p.oid = to_regprocedure('public.clued_fleet_version_prefix_v1()') and p.prokind = 'f' and p.prorettype = 'jsonb'::regtype
+        and p.prosecdef and p.provolatile = 's' and has_function_privilege('anon', p.oid, 'EXECUTE')
+        and not has_function_privilege('authenticated', p.oid, 'EXECUTE') and not has_function_privilege('service_role', p.oid, 'EXECUTE')
+        and not has_function_privilege('clued_worker_gateway', p.oid, 'EXECUTE')
+        and ${bodyContains('clued_private.fleet_version_prefix_v1()')})`,
 };
 
 export function releaseRequirements(commit, read = file => execFileSync('git', ['show', `${commit}:${file}`], {

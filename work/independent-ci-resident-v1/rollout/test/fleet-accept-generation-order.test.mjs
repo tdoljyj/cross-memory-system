@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { buildInput, renderSummary, replayPreviousInterfaces, REQUEST_CONTRACT } from '../../../../scripts/ci/clued-fleet-accept.mjs';
+import { buildInput, renderSummary, replayPreviousInterfaces, versionNames, REQUEST_CONTRACT } from '../../../../scripts/ci/clued-fleet-accept.mjs';
 import { REQUEST_FLEET_REFS } from '../../src/fleet-acceptance.mjs';
 import { versionOrderOf } from '../../src/selfcheck.mjs';
 
@@ -92,4 +92,17 @@ test('标题按显示规则：时间戳写北京时间并带原名，旧号显�
       confirm_url: 'https://example.invalid/confirm', request_id: 'r', expires_at: 'e' });
     assert.equal(text.split('\n')[0], title, version);
   }
+});
+
+// b886f783 PR-D（用例 5）：versionNames 列两类 tag，exec 可注入。
+test('versionNames 列两类 tag；exec 可注入，argv 含两类模式', () => {
+  const seen = [];
+  const names = versionNames({ exec: (command, args) => {
+    seen.push([command, args]);
+    return 'fleet-node-g20261205000900\nfleet-node-v20261213093000\n';
+  } });
+  assert.deepEqual(names, ['g20261205000900', 'v20261213093000']);
+  const argv = seen[0][1].join(' ');
+  assert.ok(argv.includes('refs/tags/fleet-node-g*'), argv);
+  assert.ok(argv.includes('refs/tags/fleet-node-v*'), argv);
 });

@@ -25,7 +25,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { versionOrderOf } from '../../src/selfcheck.mjs';
+import { VERSION_PREFIXES, versionOrderOf } from '../../src/selfcheck.mjs';
 import { parseArgs } from 'node:util';
 import { CIV1, CLOSURE, NODE_PROFILES, PREPARE_RECORD, RESIDENT, computeUniversalFacts } from './facts.mjs';
 import { RESIDENT_EXTERNAL } from '../../tools/build-package.mjs';
@@ -38,6 +38,8 @@ export const MANIFEST_NAME = 'universal-manifest.json';
 export const BUNDLE_NAME = 'bundle/accepted.bundle';
 export const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;   // the server's version shape
 export const tagOf = v => `fleet-node-${v}`;
+// 两类 tag 的列取模式（任务 b886f783 PR-D）：发布端与接受门一次列全两类（ls-remote --tags、for-each-ref 都收多个模式）。
+export const VERSION_TAG_GLOBS = Object.freeze(VERSION_PREFIXES.map(prefix => `${tagOf(prefix)}*`));
 export const TREE_PREFIXES = Object.freeze(['src/', 'tools/', 'windows/', 'linux/', 'upgrader/src/', 'config/', 'rollout/fleet/',
   'reinstall/launcher/', 'reinstall/linux/', 'reinstall/tools/'].map(p => `${RESIDENT}/${p}`));
 export const TREE_EXCLUDED = Object.freeze([`${RESIDENT}/rollout/fleet/test/`]);
