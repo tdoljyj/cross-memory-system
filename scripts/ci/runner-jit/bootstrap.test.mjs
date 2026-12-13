@@ -3,7 +3,7 @@
 // 由测试里“Owner 的浏览器”桩去访问。模块在用例里加载：修前它不存在，各条用例各自红。
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -34,7 +34,9 @@ const json = (status, body) => new Response(JSON.stringify(body), { status, head
 function world(options = {}) {
   const w = {
     fetches: [], execs: [], opened: [], logs: [], manifests: [], secretPuts: [], conversions: 0, smoke: 0,
+    probes: 0, deletes: 0, sleeps: [], reads: 0,
     runConclusion: options.runConclusion ?? 'success', smokeStatus: options.smokeStatus ?? 400, secretPutFails: options.secretPutFails ?? false,
+    probeStatus: options.probeStatus ?? 200, conversionFailures: options.conversionFailures ?? 0, conversionThrows: options.conversionThrows ?? 0,
     runs: [{ databaseId: 5 }], dispatched: 0, ghSecretSets: [], ghVarSets: [],
   };
   w.dir = mkdtempSync(path.join(process.env.TEMP ?? os.tmpdir(), 'jit-bootstrap-'));
@@ -46,12 +48,20 @@ function world(options = {}) {
     if (u === `${CF}/accounts`) return json(200, { success: true, result: [{ id: ACCOUNT, name: 'jit' }] });
     if (u === `${CF}/accounts/${ACCOUNT}/workers/subdomain`) return json(200, { success: true, result: { subdomain: SUBDOMAIN } });
     if (method === 'PUT' && u.startsWith(`${CF}/accounts/${ACCOUNT}/workers/scripts/${WORKER}/secrets`)) {
-      w.secretPuts.push({ url: u, body: JSON.parse(init.body), at: w.execs.length });
+      const body = JSON.parse(init.body);
+      if (body.name === 'CLUED_CI_JIT_PROBE') {
+        w.probes += 1;
+        return w.probeStatus === 200 ? json(200, { success: true }) : json(w.probeStatus, { success: false, errors: [{ code: 9109, message: 'no write access' }] });
+      }
+      w.secretPuts.push({ url: u, body, at: w.execs.length });
       if (w.secretPutFails) return json(500, { success: false, errors: [{ message: `boom ${init.body}` }] });
       return json(200, { success: true });
     }
+    if (method === 'DELETE' && u.startsWith(`${CF}/accounts/${ACCOUNT}/workers/scripts/${WORKER}/secrets`)) { w.deletes += 1; return json(200, { success: true }); }
     if (method === 'POST' && /^https:\/\/api\.github\.com\/app-manifests\/[^/]+\/conversions$/.test(u)) {
       w.conversions += 1;
+      if (w.conversionThrows > 0) { w.conversionThrows -= 1; throw new Error('socket hang up'); }
+      if (w.conversions <= w.conversionFailures) return json(502, { message: 'slow down' });
       return json(201, { id: 777, slug: 'clued-ci-runner-jit-app', pem: PEM, client_secret: 'x', webhook_secret: null });
     }
     if (method === 'POST' && u === `${ISSUER}/v1/runner/jit`) { w.smoke += 1; return json(w.smokeStatus, { codes: [w.smokeStatus === 400 ? 'INPUT_INVALID' : 'NOT_CONFIGURED'] }); }
@@ -89,7 +99,11 @@ function world(options = {}) {
     }
   };
   w.deps = () => ({
-    fetch: w.fetch, exec: w.exec, openUrl: w.openUrl, readToken: async () => TOKEN, sleep: async () => {},
+    fetch: w.fetch, exec: w.exec, openUrl: w.openUrl,
+    readToken: async () => { w.reads += 1; return TOKEN; },
+    sleep: async (ms) => { w.sleeps.push(ms); },
+    encryptToken: async (text) => `DPAPI-STUB:${[...text].reverse().join('')}`,
+    decryptToken: async (blob) => [...String(blob).replace(/^DPAPI-STUB:/, '')].reverse().join(''),
     log: (line) => w.logs.push(String(line)), statePath: w.statePath, repo: REPO,
   });
   w.cleanup = () => rmSync(w.dir, { recursive: true, force: true });
@@ -227,6 +241,19 @@ test('bootstrap.mjs 只用 Node 内置模块，不直接 console 输出机密', 
 });
 
 const WORKFLOW = readFileSync(path.join(ROOT, '.github/workflows/clued-ci-runner-jit-deploy.yml'), 'utf8');
+
+// 作业级 if 与冒烟步的 FIRST_DEPLOY 判断都锚定整行：只改末尾加 `|| true`、或只删掉 `&& [ "$FIRST_DEPLOY" = true ]`，
+// 都必须被下面这两条正则抓住（审查举的两种改坏）。
+const JOB_IF = /^ {4}if: \$\{\{ github\.event_name == 'push' \|\| github\.ref == 'refs\/heads\/main' \}\}$/m;
+function assertFirstDeployGate(text, what) {
+  assert.match(text, JOB_IF, `${what}: the job-level if is exactly the ref gate, nothing OR-ed onto it`);
+  const lines = text.split('\n').filter((line) => line.includes('[ "$FIRST_DEPLOY" = true ]'));
+  assert.equal(lines.length, 1, `${what}: exactly one line carries the FIRST_DEPLOY test`);
+  const line = lines[0];
+  assert.match(line, /^ {10}if \[ "\$status" = 503 \] && grep -q NOT_CONFIGURED "\$RUNNER_TEMP\/smoke\.json" && \[ "\$FIRST_DEPLOY" = true \]; then$/,
+    `${what}: 503, NOT_CONFIGURED and FIRST_DEPLOY are one and the same condition`);
+  assert.ok(!line.includes('|| true') && !line.includes('|| :'), `${what}: the condition is not short-circuited`);
+}
 test('部署工作流：含 workflow_dispatch（first_deploy 输入），仍保留 push main 的路径过滤', () => {
   assert.match(WORKFLOW, /^on:\n(?:.*\n)*? {2}workflow_dispatch:/m);
   assert.match(WORKFLOW, /workflow_dispatch:\n {4}inputs:\n {6}first_deploy:/);
@@ -244,7 +271,147 @@ test('部署工作流：部署后有冒烟步，POST 空体，期望 400 INPUT_I
   assert.match(step, /INPUT_INVALID/);
   assert.match(step, /NOT_CONFIGURED/);
   assert.match(step, /exit 1/);
-  assert.match(step, /first_deploy/, 'only the first deploy may report an unconfigured Worker');
   assert.match(step, /timeout-minutes: \d+/);
-  assert.match(WORKFLOW, /github\.ref == 'refs\/heads\/main'/, 'a dispatch from another ref does not reach the environment secrets');
+  assertFirstDeployGate(WORKFLOW, 'the shipped workflow');
+});
+
+test('部署工作流挡板：作业级 if 加 `|| true`、或删掉 FIRST_DEPLOY 判断，锚定正则都会红', () => {
+  assertFirstDeployGate(WORKFLOW, 'shipped');
+  const loosened = WORKFLOW.replace(JOB_IF, "    if: ${{ github.event_name == 'push' || github.ref == 'refs/heads/main' || true }}");
+  assert.notEqual(loosened, WORKFLOW, 'the mutation really applied');
+  assert.doesNotMatch(loosened, JOB_IF, 'a job-level if widened with `|| true` is caught');
+  const dropped = WORKFLOW.replace(' && [ "$FIRST_DEPLOY" = true ]', '');
+  assert.notEqual(dropped, WORKFLOW, 'the mutation really applied');
+  assert.throws(() => assertFirstDeployGate(dropped, 'mutated'), /FIRST_DEPLOY|one and the same condition/);
+  assert.throws(() => assertFirstDeployGate(loosened, 'mutated'), /job-level if/);
+});
+
+// —— 审查“必须改”1–4 的返修用例 ——
+
+const extraFiles = (w) => readdirSync(w.dir).filter((f) => f !== 'state.json');
+
+test('返修 1：令牌加密存进状态目录，续跑不再要求粘贴（第二次 run 的 readToken 次数为 0），全部成功后删掉密文', async () => {
+  const { run } = await boot();
+  const w = world({ runConclusion: 'failure' });
+  try {
+    await assert.rejects(run(w.deps()));
+    const afterFirst = w.reads;
+    assert.ok(afterFirst >= 1, 'the first run asks the Owner once');
+    assert.deepEqual(extraFiles(w), ['token.enc'], 'the token is kept, encrypted, for the resume');
+    assert.ok(!readFileSync(path.join(w.dir, 'token.enc'), 'utf8').includes(TOKEN), 'the plaintext never reaches the disk');
+    w.runConclusion = 'success';
+    const result = await run(w.deps());
+    assert.equal(result.issuer, ISSUER);
+    assert.equal(w.reads, afterFirst, 'the resumed run pastes nothing');
+    assert.deepEqual(extraFiles(w), [], 'the encrypted token is deleted once everything succeeded');
+  } finally { w.cleanup(); }
+});
+
+test('返修 1：加解密走 powershell 的 DPAPI，令牌只经标准输入，不进命令行参数', async () => {
+  const { encryptTokenWith, decryptTokenWith } = await boot();
+  const calls = [];
+  const spawn = (cmd, args, opts) => { calls.push({ cmd, args, opts }); return { status: 0, stdout: 'cipher', stderr: '' }; };
+  assert.equal(encryptTokenWith(spawn, TOKEN), 'cipher');
+  assert.equal(decryptTokenWith(spawn, 'cipher'), 'cipher');
+  for (const c of calls) {
+    assert.equal(c.cmd, 'powershell.exe');
+    assert.ok(!c.args.some((a) => String(a).includes(TOKEN)), 'the token is never an argument');
+  }
+  assert.equal(calls[0].opts.input, TOKEN, 'the token goes in on stdin');
+  const decoded = Buffer.from(calls[0].args.at(-1), 'base64').toString('utf16le');
+  assert.match(decoded, /ConvertTo-SecureString/);
+  assert.ok(!decoded.includes(TOKEN), 'the script itself carries no token');
+  assert.match(Buffer.from(calls[1].args.at(-1), 'base64').toString('utf16le'), /ConvertFrom-SecureString/);
+});
+
+test('返修 2：App 名带随机后缀并记进状态；状态里已有 appId/slug 时续跑复用，不新建 App', async () => {
+  const { run, buildManifest } = await boot();
+  const w = world();
+  try {
+    assert.match(buildManifest(45678, `https://github.com/${REPO}`).name, /^clued-ci-runner-jit-[0-9a-f]{6,}$/);
+    await run(w.deps());
+    const name = w.manifests[0].manifest.name;
+    assert.match(name, /^clued-ci-runner-jit-[0-9a-f]{6,}$/, 'the App name is not the fixed one');
+    const state = JSON.parse(readFileSync(w.statePath, 'utf8'));
+    assert.equal(state.appName, name, 'the suffix is recorded in the state');
+    assert.ok(state.appId && state.appSlug);
+  } finally { w.cleanup(); }
+});
+
+test('返修 2：状态里已记下 appId 与 slug，续跑就复用那个 App，不再建、不再换私钥', async () => {
+  const { run } = await boot();
+  const w = world();
+  try {
+    writeFileSync(w.statePath, JSON.stringify({
+      version: 1, steps: { token: true, deploy: true }, accountId: ACCOUNT, appId: 777, appSlug: 'clued-ci-runner-jit-app', appName: 'clued-ci-runner-jit-deadbeef',
+    }, null, 2));
+    const result = await run(w.deps());
+    assert.equal(result.issuer, ISSUER);
+    assert.equal(w.manifests.length, 0, 'no second GitHub App');
+    assert.equal(w.conversions, 0);
+    assert.equal(w.secretPuts.length, 0, 'the recorded App is reused as it is');
+    assert.ok(w.logs.some((l) => l.includes('clued-ci-runner-jit-app')), 'says which App it reuses');
+    assert.ok(!w.opened.some((u) => /^https:\/\/github\.com\/settings\/apps/.test(u)));
+  } finally { w.cleanup(); }
+});
+
+test('返修 3：Cloudflare secrets 接口不可写就先报错退出，一个 GitHub App 都不建', async () => {
+  const { run } = await boot();
+  const w = world({ probeStatus: 403 });
+  try {
+    await assert.rejects(run(w.deps()), /Cloudflare/);
+    assert.equal(w.probes, 1, 'a 4xx is not retried');
+    assert.equal(w.manifests.length, 0, 'no GitHub App is created when Cloudflare cannot be written');
+    assert.equal(w.conversions, 0);
+    assert.ok(!w.opened.some((u) => u.startsWith('http://127.0.0.1:')), 'the Owner is not sent to the App page');
+    assert.equal(w.dispatched, 1, 'the deploy still happened');
+  } finally { w.cleanup(); }
+});
+
+test('返修 3：写 Worker secret 用指数退避约一分钟，报错不再要人手删孤儿 App', async () => {
+  const { run } = await boot();
+  const w = world({ secretPutFails: true });
+  try {
+    await assert.rejects(run(w.deps()), (error) => {
+      assert.ok(!/孤儿|手动|删掉/.test(String(error)), 'no manual clean-up instruction');
+      return true;
+    });
+    assert.deepEqual(w.sleeps, [1000, 2000, 4000, 8000, 16000, 32000], 'exponential backoff, about a minute in total');
+    const total = w.sleeps.reduce((a, b) => a + b, 0);
+    assert.ok(total >= 50000 && total <= 70000, `about a minute, got ${total}`);
+    assert.equal(w.secretPuts.length, 7, 'one probe plus six attempts');
+    assert.ok(!w.logs.some((l) => /孤儿|手动删/.test(l)), 'the log does not ask for a manual deletion either');
+  } finally { w.cleanup(); }
+});
+
+test('返修 3：manifest 换 App 对 5xx 与网络错误重试，成功后才继续', async () => {
+  const { run } = await boot();
+  const first = world({ conversionFailures: 2 });
+  try {
+    const result = await run(first.deps());
+    assert.equal(result.issuer, ISSUER);
+    assert.equal(first.conversions, 3);
+    assert.ok(first.sleeps.length > 0, 'it waited between attempts');
+  } finally { first.cleanup(); }
+  const second = world({ conversionThrows: 2 });
+  try {
+    const result = await run(second.deps());
+    assert.equal(result.issuer, ISSUER);
+    assert.equal(second.conversions, 3);
+  } finally { second.cleanup(); }
+});
+
+test('返修 4：取令牌的 powershell 不再带 -NonInteractive，Get-Credential 失败抛明确的中文错', async () => {
+  const { readTokenViaCredential } = await boot();
+  const seen = [];
+  const ok = (cmd, args) => { seen.push({ cmd, args }); return { status: 0, stdout: `  ${TOKEN}\n`, stderr: '' }; };
+  assert.equal(readTokenViaCredential(ok), TOKEN);
+  assert.equal(seen[0].cmd, 'powershell.exe');
+  assert.ok(!seen[0].args.includes('-NonInteractive'), 'an interactive prompt needs a desktop');
+  assert.ok(seen[0].args.some((a) => String(a).includes('Get-Credential')));
+  for (const status of [1, 2, null]) {
+    assert.throws(() => readTokenViaCredential((cmd, args) => { seen.push({ cmd, args }); return { status, stdout: '', stderr: 'no prompt' }; }),
+      (error) => { assert.match(String(error), /令牌/); return true; }, `exit ${status}`);
+  }
+  assert.throws(() => readTokenViaCredential(() => ({ status: 0, stdout: '   ', stderr: '' })), /令牌/);
 });
