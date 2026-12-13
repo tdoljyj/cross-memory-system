@@ -211,7 +211,7 @@ try {
   Yes ((Get-FleetCarryDirectory $packageB) -ceq $carryA -and $wire.operation -cne $delistA -and $wire.grant -ceq $base.grantId) 'clean-reinstall:new-grant-reuses-one-carry'
   Yes ((Get-FleetProgressMaintenanceId $packageB) -ceq $wire.operation) 'clean-reinstall:retarget-reads-server-operation'
   Throws $run 'FIXTURE_CUT_AFTER_WINDOWS' 'clean-reinstall:forwards-across-half-WSL'
-  Throws $run 'FLEET_MAINTENANCE_VERIFY_TIMEOUT' 'clean-reinstall:forwards-across-unconfirmed-Windows'
+  Throws $run 'FLEET_MAINTENANCE_VERIFY_PENDING' 'clean-reinstall:forwards-across-unconfirmed-Windows'
   $fixtureMachine.finished = $false
   Put-Fixture (Join-Path $FleetResources.ciRoot 'resident\upgrade\current.json')
   $effects = @($fixtureMachine.order | Where-Object { $_ -ne 'check-connection' }).Count
