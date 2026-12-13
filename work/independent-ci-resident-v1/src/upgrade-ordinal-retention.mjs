@@ -66,6 +66,62 @@ export async function pruneArchivedUpgradeOrdinals(options) {
     && await upgradeInFlight(options.root)) return { ...result, code: null, skipped: UPGRADE_IN_PROGRESS };
   return result;
 }
+// 6bb0a606：upgrade\staged 由升级代理只增不删，这里由升级自拉顺手清。保留集合只有两项，来源固定：
+// current.json 的 packageManifestSha256，以及序号 N-1 记录（先 upgrade-ordinals，再 archive）里的 packageManifestSha256。
+// 任何一项读不出就整轮不删；删不动只报 code，不挡升级。回滚序号不参与判定。
+const STAGED_NAME = /^[0-9a-f]{64}$/;
+async function stagedRecordSha(dir, ordinal) {
+  const bytes = await readBounded(path.join(dir, `o${ordinal}`, 'ordinal.json'), 65536, 'RETENTION_UPGRADE_ORDINALS_RECORD_INVALID')
+    .catch(e => { if (e.code === 'ENOENT') return null; throw e; });
+  if (!bytes) return null;
+  const record = JSON.parse(bytes.toString('utf8'));
+  if (record?.upgradeOrdinal !== ordinal || !STAGED_NAME.test(record.packageManifestSha256 ?? '')) return null;
+  return record.packageManifestSha256;
+}
+export async function pruneStagedPackages({ root, remove = removeTree } = {}) {
+  const result = { keep: [], candidates: [], deleted: [], partial: null, code: null };
+  try {
+    const before = await boundary(root);
+    if (before?.busy) return { ...result, skipped: UPGRADE_IN_PROGRESS };
+    if (!before) return { ...result, code: BOUNDARY };
+    const current = JSON.parse(before.current)?.packageManifestSha256;
+    if (!STAGED_NAME.test(current ?? '')) return { ...result, code: 'RETENTION_UPGRADE_ORDINALS_RECORD_INVALID' };
+    const keep = new Set([current]);
+    const previous = before.upgradeOrdinal - 1;
+    if (previous >= 1) {
+      let sha = null;
+      for (const dir of [path.join(root, 'upgrade-ordinals'), path.join(root, 'archive')]) {
+        sha = await stagedRecordSha(dir, previous);
+        if (sha) break;
+      }
+      if (!sha) return { ...result, code: 'RETENTION_UPGRADE_ORDINALS_RECORD_INVALID' };
+      keep.add(sha);
+    }
+    result.keep = [...keep];
+    const dir = path.join(root, 'upgrade', 'staged');
+    let names;
+    try { names = await fs.readdir(dir); } catch (e) { if (e.code === 'ENOENT') return result; throw e; }
+    const candidates = names.filter(name => STAGED_NAME.test(name) && !keep.has(name)).sort();
+    result.candidates = candidates.slice(0, 16);
+    for (const name of result.candidates) {
+      const p = path.join(dir, name), original = await fs.lstat(p), facts = await treeFacts(p);
+      const now = await boundary(root), again = await fs.lstat(p);
+      if (now?.busy) return { ...result, skipped: UPGRADE_IN_PROGRESS };
+      if (!now || now.upgradeOrdinal !== before.upgradeOrdinal || now.current !== before.current || !await plain(p)
+        || !facts.complete || facts.links || original.ino !== again.ino || original.dev !== again.dev || original.mtimeMs !== again.mtimeMs)
+        return { ...result, code: 'RETENTION_UPGRADE_ORDINALS_CHANGED' };
+      try { await remove(p); } catch {
+        return { ...result, partial: name, code: 'RETENTION_STAGED_DELETE_UNCONFIRMED' };
+      }
+      result.deleted.push(name);
+    }
+    return result;
+  } catch (e) {
+    if (e.code === 'ENOENT') return { ...result, code: BOUNDARY };
+    return { ...result, code: 'RETENTION_STAGED_UNCONFIRMED' };
+  }
+}
+
 async function review({ root, settings = {}, allowDelete = false, remove = removeTree, authorizeDelete = async () => true }) {
   const result = { keepNewest: 3, candidates: [], deleted: [], partial: null, code: null };
   try {
