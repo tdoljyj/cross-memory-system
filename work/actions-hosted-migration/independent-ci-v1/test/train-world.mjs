@@ -135,6 +135,8 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
   // M/20261202120000 ci_train_queue_entries_v1 只剔除已落地/已完成批的成员，在跑批的成员也在队列里）。
   // staleMergeOf：这些 PR 的测试合并提交还是按旧 main 算的（第一父不是当前 main）；olderMainFiles：那个旧 main 上的文件。
   queueDuringBatch = false, staleMergeOf = [], olderMainFiles = {},
+  // headMessages（PLAN-85203b96 2.2）：成员 head 提交的 message，按 PR 号；readGitCommit 读得到（其余成员 head 仍是 404）。
+  headMessages = {},
   // 托管兜底（PLAN-train-hosted-fallback-20261205）：role_probe 带回的本项目节点在班状态（同服务端 probe.fleet）；缺省不带。
   fleet = null,
   // 返修（PLAN-train-hosted-fallback-rework-20261205 二、1）：fresh 世界的 /merges 同 GitHub，每建一次合并提交都是新 sha
@@ -251,7 +253,10 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
         .sort((a, b) => b.runNumber - a.runNumber)[0] ?? null)])) };
     },
     readFileBlob: async (file, ref) => blobAt(ref, file),
-    async readGitCommit(s) { const c = commits.get(s); if (!c) throw Object.assign(new Error('404'), { code: 'github_http_404' }); return structuredClone(c); },
+    async readGitCommit(s) {
+      const memberHead = members.find(m => m.headSha === s && !commits.has(s) && typeof headMessages[m.pr] === 'string');
+      if (memberHead) return { sha: s, tree: sha('tree ' + s), parents: [], message: headMessages[memberHead.pr] };
+      const c = commits.get(s); if (!c) throw Object.assign(new Error('404'), { code: 'github_http_404' }); return structuredClone(c); },
     readChecks: async s => ({ complete: true, checks: structuredClone([...checks.get(s) ?? [], ...boarding.get(s)?.checks ?? [], ...attested.get(s) ?? []]).map(({ platform, ...c }) => c) }),
     // 同真实端口：按分支查（缺省 clued-train/staging），S 不在这条分支上就查不到（train_run_unconfirmed）。
     async readTrainStagingRun({ testSha, workflow, branch = 'clued-train/staging' }) {
@@ -386,8 +391,9 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
   // The server's side of the batch protocol (M/ ci_train_batch_command_v2), one batch at a time; replies as the RPC returns them. As the
   // server does, a reserve while a batch is open and an acquire while it is held are refused (ci_head_lease_held).
   const state = { batches: [], held: new Set() };
-  const leaseHeld = () => ({ status: 'rejected', error_code: 'ci_head_lease_held', reason: 'ci_head_lease_held',
-    batchId: state.batches[0]?.batchId ?? null });
+  // ci_retry_after：同服务端（M/20261126174100:651、:668），答的是持有批的到期时刻。
+  const leaseHeld = (held = state.batches[0]) => ({ status: 'rejected', error_code: 'ci_head_lease_held', reason: 'ci_head_lease_held',
+    batchId: held?.batchId ?? null, ...(held?.expiresAt ? { ci_retry_after: held.expiresAt } : {}) });
   // As the server (ci_train_batch_key_v2, M/20261204235000_train_batch_round_v1.sql): the batch key is the server's own formula, the
   // round appended only past 1; a key an earlier batch already took (here every batch made before: they are voided or landed and gone)
   // is taken again at round+1. Computed here, not with the client's trainBatchKey, so the world keeps the server's keys whatever the
@@ -435,7 +441,8 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
         ...(fleet ? { fleet: structuredClone(fleet) } : {}) };
       case 'work_pending': {
         const open = state.batches;
-        const openWork = open.filter(x => !isHeld(x))
+        // 同服务端：到期的批（expires_at<=t）也列成可接，不论持有者归还没有。
+        const openWork = open.filter(x => !isHeld(x) || Date.parse(x.expiresAt) <= Date.now())
           .map(x => ({ action: 'batch_acquire', batchId: x.batchId, state: x.state, member_count: x.members.length,
             parentBatchId: x.parentBatchId ?? null, isPrefix: x.isPrefix === true }));
         return { status: 'ok', policy_version: POLICY, batch_max: BATCH_MAX_LIMIT, active_batch: open.length > 0,
@@ -482,7 +489,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
         assert.ok(b, payload.batchId);
         assert.equal(payload.batchId, b.batchId);
         // A held lease runs out at its expiry (90 seconds), as the server's does.
-        if (isHeld(b) && Date.parse(b.expiresAt) > Date.now()) return leaseHeld();
+        if (isHeld(b) && Date.parse(b.expiresAt) > Date.now()) return leaseHeld(b);
         Object.assign(b, { generation: b.generation + 1, expiresAt: iso(Date.now() + 90_000) });
         hold(b, true);
         return viewOf(b);

@@ -61,3 +61,33 @@ test('片 7：心跳持续而执行器冻结，分别记录换代获权及同一
   assert.equal(d.github.totals().requiredRuns, staged.runs.length);
   assert.equal(d.github.totals().manualActions, 0);
 });
+
+// PLAN-85203b96 T4：生产形态——托管执行者只有一个 node_id。同一个 node_id 取得代次 2 后不归还（演练放弃 / 一拍死在持批中）：
+// 再取答 ci_head_lease_held，ci_retry_after 就是 expires_at；到期后同一个 node_id 取得代次 3，不撞 CI_NODE_CAPACITY_UNAVAILABLE
+// （容量检查排除 batch_id<>k：它自己的批不算占着容量）。已有的服务端行为，修前就该绿，动列车代码前先确认每一环能过。
+test('T4：同一个 node_id 取得代次 2 不归还，到期前再取被拒带 ci_retry_after，到期后取得代次 3', async t => {
+  const d = await drill(t);
+  const a = await d.addNode('single-executor');
+  const subject = d.head();
+  await d.authorize(subject);
+  await d.enableV2();
+  assert.equal((await probe(d, a)).on_duty, true);
+  const staged = await d.joinAndStage(a, subject);
+  const second = await d.command(a, 'batch_acquire', { batchId: staged.batchId });
+  assert.equal(second.generation, staged.generation + 1);
+  const held = await d.command(a, 'batch_acquire', { batchId: staged.batchId });
+  assert.equal(held.status, 'rejected', JSON.stringify(held));
+  assert.equal(held.error_code, 'ci_head_lease_held');
+  assert.equal(Date.parse(held.ci_retry_after), Date.parse(second.expiresAt), 'ci_retry_after 是持有批的 expires_at');
+  const delta = Date.parse(second.expiresAt) - d.clock.now() + 1_000;
+  d.clock.advance(delta);
+  await d.db.admin.query(`update clued_private.ci_train_batches_v2
+    set expires_at=expires_at-$2*interval '1 millisecond' where batch_id=$1 and generation=$3`,
+  [staged.batchId, delta, second.generation]);
+  const pending = await d.command(a, 'work_pending');
+  assert.ok(pending.work.some(item => item.batchId === staged.batchId && item.action === 'batch_acquire'), '到期的批列成待办');
+  const third = await d.command(a, 'batch_acquire', { batchId: staged.batchId });
+  assert.equal(third.generation, second.generation + 1, JSON.stringify(third));
+  assert.notEqual(third.error_code, 'CI_NODE_CAPACITY_UNAVAILABLE');
+  assert.equal((await d.command(a, 'batch_release', batchOf(second))).error_code, TRAIN_FAILURE.LEASE_STALE.native);
+});
