@@ -162,7 +162,7 @@ export async function main(argv, env = process.env, io = null) {
     check(env.GITHUB_REPOSITORY && env.GH_TOKEN, 'USAGE', 'fleet-plan.mjs halted [<commit>] (GITHUB_REPOSITORY, GH_TOKEN)');
     const reader = io ?? gitIo(root, githubIo({ repository: env.GITHUB_REPOSITORY, token: env.GH_TOKEN }));
     const commit = arg ?? await reader.tip();
-    check(/^[0-9a-f]{40}$/.test(commit ?? ''), 'USAGE', 'fleet-plan.mjs halted [<commit>]');
+    check(typeof commit === 'string' && commit !== '', 'USAGE', 'fleet-plan.mjs halted [<commit>]');   // a commit that is not the tip answers not_tip, nothing is read
     const r = await planFleet({ commit, io: reader });
     const result = { commit, halted: r.fleet === 'halted', fleet: r.fleet, fleet_key: r.fleet_key ?? null, run_id: r.run_id ?? null };
     process.stdout.write(`${JSON.stringify(result)}\n`);
