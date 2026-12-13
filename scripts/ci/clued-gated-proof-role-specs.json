@@ -157,6 +157,16 @@
             "job_id": "database-gate-untrusted-hosted",
             "definition_sha256": "503ed6a669e30378ac53df1f9342cafdde945573f30dc7e689260a2ed6d1bfe9"
           }
+        ],
+        "167d55d8f1881126e4b91b9fd667af0c7c12eb76": [
+          {
+            "job_id": "database-gate-trusted-self-hosted",
+            "definition_sha256": "2c823e2759c7794dd851290439d4e6e8d0ec054fadadf9caa43810995c477ac5"
+          },
+          {
+            "job_id": "database-gate-untrusted-hosted",
+            "definition_sha256": "503ed6a669e30378ac53df1f9342cafdde945573f30dc7e689260a2ed6d1bfe9"
+          }
         ]
       }
     },
