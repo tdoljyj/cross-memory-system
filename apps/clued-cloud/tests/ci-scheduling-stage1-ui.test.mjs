@@ -512,3 +512,24 @@ test('public keys whose coordinates start with credential prefixes register and 
   assert.equal(f.calls[1].name, 'clued_ci_node_registration_v1');
   assert.deepEqual([f.calls[1].args.p_input.identity_public_jwk, f.calls[1].args.p_input.encryption_public_jwk], [identity, encryption]);
 });
+
+// c15fd2d4：节点列表每节点可带 recent_alert_rejects（心跳里被服务端跳过的告警元素，最近 10 条）；
+// 页面要逐条点名原因码、kind、key 与时间；老服务端不带这个字段时页面照读不误。
+test('a node lists recent alert rejections; nodes without them show none; the field stays optional', async t => {
+  const f = fixture(); t.after(() => f.unmount());
+  await load(f, listed([node({ recent_alert_rejects: [
+    { at: '2026-12-13T01:02:03Z', index: 0, kind: 'retention', key: 'retention:reject:bad', reason: 'text_empty' },
+    { at: '2026-12-12T23:00:00Z', index: 2, kind: 'pool-alert', key: 'pool-alert:hard:x', reason: 'at_invalid' } ] }),
+    node({ node_id: '77777777-7777-4777-8777-777777777777', name: '没有拒绝的节点', recent_alert_rejects: [] })]));
+  assert.ok(f.text().includes('告警被拒'));
+  assert.ok(f.text().includes('text_empty'));
+  assert.ok(f.text().includes('retention:reject:bad'));
+  assert.ok(f.text().includes('at_invalid'));
+  assert.ok(f.text().includes('pool-alert:hard:x'));
+  assert.ok(f.text().includes('09:02'), '北京时间');
+  assert.ok(f.text().includes('没有拒绝的节点'));
+  const g = fixture(); t.after(() => g.unmount());
+  await load(g, listed());
+  assert.ok(!g.text().includes('告警被拒'), '老服务端不带字段：不显示、不抛');
+  assert.ok(!g.text().includes('当前状态尚未完整读取'));
+});

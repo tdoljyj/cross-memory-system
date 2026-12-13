@@ -794,7 +794,7 @@ test('the reply is read tolerantly; the wire call posts the CI command door with
       effective_at: '2026-11-01T10:05:00+00:00', trigger: 'silent', created_at: '2026-11-01T10:00:00+00:00' }, { receipt_id: 'x' }, 'junk'] };
   assert.deepEqual(parseHeartbeatReply(ok), { ok: true, receivedAt: '2026-11-01T10:00:00.123Z', tokenRefused: false, notRegistered: false, serverNotReady: false, connectionOnly: false, watchdogTickAt: Date.parse('2026-11-01T09:59:00Z'), watchdogStale: false,
     nodeBindingId: null, viaLink: null, autoHandovers: [{ receiptId: RECEIPT, from: '0a1b2c3d-0000-4000-8000-0000000000aa', to: '0a1b2c3d-0000-4000-8000-0000000000ee', at: '2026-11-01T10:05:00.000Z', trigger: 'silent',
-      createdAt: '2026-11-01T10:00:00.000Z' }] });
+      createdAt: '2026-11-01T10:00:00.000Z' }], alertsRejected: [] });
   // missing or odd optional parts never fail the beat
   for (const v of [{ status: 'ok' }, { status: 'ok', watchdog: 'x', auto_handovers: {} }, { status: 'ok', watchdog: { last_tick_at: null, stale: 'yes' }, auto_handovers: null }]) {
     const r = parseHeartbeatReply(v);
@@ -967,9 +967,9 @@ test('重装等桌面：心跳带 fleet-reinstall 告警，写明哪一步、UAC
   assert.notEqual(reinstallAlerts(await f.beat())[0].text, first[0].text, '文字随步骤变');
 });
 
-test('重装进入 INSTALLING、VERIFYING、COMPLETE、FAILED 或 fleetPull 消失：告警清掉', async t => {
+test('重装进入 INSTALLING、VERIFYING、COMPLETE、DOWNLOADING 或 fleetPull 消失：告警清掉；FAILED 不清，保持需人工（281ec901）', async t => {
   const f = await reinstallBeat(t);
-  for (const phase of ['INSTALLING', 'VERIFYING', 'COMPLETE', 'FAILED', 'DOWNLOADING']) {
+  for (const phase of ['INSTALLING', 'VERIFYING', 'COMPLETE', 'DOWNLOADING']) {
     f.set(fleetPullStatus('PENDING_UAC'));
     assert.equal(reinstallAlerts(await f.beat()).length, 1);
     f.set(fleetPullStatus(phase));
@@ -977,6 +977,10 @@ test('重装进入 INSTALLING、VERIFYING、COMPLETE、FAILED 或 fleetPull 消�
   }
   f.set(fleetPullStatus('PENDING_UAC'));
   assert.equal(reinstallAlerts(await f.beat()).length, 1);
+  f.set(fleetPullStatus('FAILED'));
+  const failed = reinstallAlerts(await f.beat());
+  assert.equal(failed.length, 1, 'FAILED 保持');
+  assert.ok(failed[0].text.includes('需人工'), failed[0].text);
   f.set(status());
   assert.equal(reinstallAlerts(await f.beat()).length, 0, 'fleetPull 消失');
 });

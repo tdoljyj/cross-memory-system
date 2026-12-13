@@ -249,7 +249,7 @@ function haltSegments(statuses, end) {
       if (code) {
         if (open && open.code !== code) close(s.at, true);
         open ??= { ...s, code };
-      } else if (stall || s.text.startsWith('当班')) close(s.at, true);
+      } else if (stall) close(s.at, true);
     }
     close(end, false);
   }

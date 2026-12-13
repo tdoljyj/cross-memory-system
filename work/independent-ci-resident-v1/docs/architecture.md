@@ -360,7 +360,7 @@ B 上的第 8 段尝试：
 
 ### 7.1 现在的模式
 
-现场已装策略为 `train.enabled = on`（Decision `0ac620fa`：保持开车、不再回退；仓库里的示例 `config/policy.v10.example.json` 仍是 `shadow`，现场策略不在仓库里）。`train.sweep` 没写时取 `audit`（`TRAIN_SWEEP_DEFAULT`）。Owner 决定 `78a3052f` 要求装机策略显式写 `sweep: audit`。
+（已删：策略 `train` 段现在是已删的旧键，读到即丢弃，`policy.mjs#LEGACY_POLICY_KEYS`；本节是历史记录，下列 `train.*` 开关、`TRAIN_SWEEP_DEFAULT`、`FLEET_TRAIN` 均不再存在。）现场已装策略为 `train.enabled = on`（Decision `0ac620fa`：保持开车、不再回退；仓库里的示例 `config/policy.v10.example.json` 仍是 `shadow`，现场策略不在仓库里）。`train.sweep` 没写时取 `audit`（`TRAIN_SWEEP_DEFAULT`）。Owner 决定 `78a3052f` 要求装机策略显式写 `sweep: audit`。
 
 - **strict 永久开，合并方式只有 merge**（[ADR 0007](adr/0007-strict-permanent.md)）。GitHub 只合入包含 main 尖端 T 的 H，此时 merge(T, H) 的树就是 H 的树，测什么落什么。
 - **全量清扫不挡任何事**（[ADR 0008](adr/0008-full-sweep-audit.md)），每天最多一轮后台审计（`AUDIT_EVERY_MS` 24 小时）。

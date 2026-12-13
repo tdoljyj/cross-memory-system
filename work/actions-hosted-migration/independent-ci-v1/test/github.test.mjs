@@ -359,6 +359,15 @@ function readGithub(routes = {}) {
 }
 const TREE = 'c'.repeat(40);
 
+test('readGitCommit returns the commit message (PLAN-85203b96: the drill trailer); a reply without one gives null', async () => {
+  const withMessage = readGithub({ [`GET /repos/${REPO}/git/commits/${HEAD}`]: { sha: HEAD, tree: { sha: TREE }, parents: [{ sha: BASE }],
+    message: 'fix: x\n\nClued-Drill: batch-lease-expiry\n' } });
+  assert.deepEqual(await withMessage.port.readGitCommit(HEAD), { sha: HEAD, tree: TREE, parents: [BASE],
+    message: 'fix: x\n\nClued-Drill: batch-lease-expiry\n' });
+  const without = readGithub({ [`GET /repos/${REPO}/git/commits/${HEAD}`]: { sha: HEAD, tree: { sha: TREE }, parents: [{ sha: BASE }] } });
+  assert.deepEqual(await without.port.readGitCommit(HEAD), { sha: HEAD, tree: TREE, parents: [BASE], message: null });
+});
+
 test('merge-train reads are normalized GET requests on the fixed origin with the unchanged token scope', async () => {
   const fake = readGithub({
     [`GET /repos/${REPO}/branches/main`]: { name: 'main', commit: { sha: BASE } },
@@ -368,7 +377,7 @@ test('merge-train reads are normalized GET requests on the fixed origin with the
   const { port } = fake;
   assert.deepEqual(await port.readBranchHead('main'), { name: 'main', sha: BASE });
   assert.deepEqual(await port.readCompare(BASE, HEAD), { baseSha: BASE, headSha: HEAD, status: 'ahead', aheadBy: 2, behindBy: 0, mergeBaseSha: BASE });
-  assert.deepEqual(await port.readGitCommit(HEAD), { sha: HEAD, tree: TREE, parents: [BASE] });
+  assert.deepEqual(await port.readGitCommit(HEAD), { sha: HEAD, tree: TREE, parents: [BASE], message: null });
   const reads = fake.calls.filter(call => call.key.startsWith(`GET /repos/${REPO}/`));
   assert.ok(fake.calls.every(call => call.origin === 'https://api.github.com'));
   assert.ok(reads.every(call => call.method === 'GET'));
