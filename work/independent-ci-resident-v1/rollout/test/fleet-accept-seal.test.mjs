@@ -380,9 +380,7 @@ test('发布机没有已装节点时，从已封存 Release 复用精确 kit 和
   const old = await timed(prior, time, { deps: { ...prior.deps, clock: time.clock, sleep: time.sleep, fleetWorkflow } });
   assert.equal(old.status, 'FLEET_ACCEPTANCE_SEALED');
   const { w, deps } = await publishWorld(t);
-  const priorIndex = (await fs.readFile(prior.index, 'utf8')).split(/\r?\n/).find(line => line.startsWith('| g000025 |'));
-  assert.ok(priorIndex);
-  await fs.appendFile(w.index, priorIndex + '\n');
+  // 上一已封存模板只从 Release（带 acceptance.json）加接受门读：G: 盘索引不在（index: null）
   const { kitOf, fleetMaterial, ...candidateDeps } = deps;
   // the byte-range read of an asset (gh api .../releases/assets/<id>) names the asset by id, so the earlier Release's assets are read from the
   // world that holds them, as its release commands are
@@ -390,7 +388,7 @@ test('发布机没有已装节点时，从已封存 Release 复用精确 kit 和
   const ghCommand = args => (args[0] === 'release' && args[2] === prior.source.release_tag)
     || (args[0] === 'api' && priorIdSet.has(String(args[1] ?? '').split('/').pop()))
     ? prior.gh(args) : deps.ghCommand(args);
-  const run = () => w.prep({ root: path.join(w.d, 'no-resident'), ghCommand, now: time.now,
+  const run = () => w.prep({ root: path.join(w.d, 'no-resident'), ghCommand, now: time.now, index: null,
     deps: { ...candidateDeps, readStatus: prior.deps.readStatus } });
   prior.door.sealedDigest = '0'.repeat(64);
   await assert.rejects(run(), { code: 'PREPARE_SEALED_TEMPLATE_REFUSED' });

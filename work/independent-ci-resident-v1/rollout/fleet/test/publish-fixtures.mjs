@@ -166,9 +166,9 @@ async function buildReleaseAssets(w) {
 }
 
 // Stage the five immutable assets once. Copy just the requested assets into each case's independent fake Release.
-let releaseAssets;
+const releaseAssets = new Map();   // per version: a world of another version has other asset names
 async function seedRelease(w, { only = null, row = false } = {}) {
-  const assets = await (releaseAssets ??= buildReleaseAssets(w));
+  const assets = await (releaseAssets.get(w.source.version) ?? releaseAssets.set(w.source.version, buildReleaseAssets(w)).get(w.source.version));
   const selected = only === null ? assets : assets.filter(a => only.includes(a.name));
   await fs.writeFile(w.state, JSON.stringify({ calls: [], assets: selected }));
   if (row) await fs.appendFile(w.index, `${rowOf(w)}\r\n`);
