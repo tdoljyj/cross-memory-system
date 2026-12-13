@@ -154,6 +154,52 @@ test('采集器：探针跑不起来只记码，文件事实照采', async t => 
   assert.equal(fleetFactsPayload(facts, NOW), facts);
 });
 
+// 探针结果被 PowerShell 管道里的杂散输出污染（结果塌成数组/标量/空）：采集器记带形状的 PROBE_FAILED 码，不是不带码的 PROBE_MISSING。
+test('采集器：探针结果不是对象（数组、标量、空）记 PROBE_FAILED:ARRAY/SCALAR/NULL，各节带码', async t => {
+  const site = siteOf(t);
+  for (const [label, reply, code] of [['数组', [{ ok: true }], 'PROBE_FAILED:ARRAY'], ['标量', 42, 'PROBE_FAILED:SCALAR'], ['空', null, 'PROBE_FAILED:NULL']]) {
+    const facts = await collectFleetFacts({ ciRoot: site.ciRoot, journalRoot: site.journalRoot, lifecycle: 'x.ps1',
+      runProbe: async () => reply, now: () => NOW, fsImpl: site.fsImpl });
+    for (const key of ['inventory', 'hive', 'profileVhdx', 'companionAccount', 'profilePin', 'hiveLoaded']) {
+      assert.deepEqual([facts[key].ok, facts[key].code], [false, code], `${label}：${key}`);
+    }
+    // upgrade 节拿不到探针的 upgradeRefusal 时记自己的 PROBE_MISSING（与探针跑不起来的既有用例一致）
+    assert.deepEqual([facts.upgrade.ok, facts.upgrade.code, facts.upgrade.inFlight], [false, 'PROBE_MISSING', null], label);
+    assert.deepEqual(facts.ownership.services, [{ name: null, ok: false, code }], label);
+    assert.equal(facts.install.files.length, 3, '文件事实照采');
+    assert.equal(fleetFactsPayload(facts, NOW), facts);
+  }
+});
+
+// inventory.wsl 单元素、有内容：PowerShell 单元素数组转 JSON 会塌成对象，采集器必须仍是长度 1 的数组、字段完整。
+test('采集器：inventory.wsl 单元素有内容时仍是长度 1 的数组，字段完整', { skip }, async t => {
+  const site = siteOf(t);
+  const file = path.join(site.root, 'package-lifecycle.ps1');
+  fs.writeFileSync(file, `\ufeff$FleetResources = [ordered]@{ ciRoot = ${psq(site.ciRoot)}; journalRoot = ${psq(site.journalRoot)}; account = 'clued-companion'
+  services = @('CluedCIResident'); firewallRules = @('CluedCIResident-BlockOutbound') }
+${load(LIFECYCLE, ['Initialize-FleetHiveLoader', 'Invoke-FleetRegLoadAppKey', 'Get-FleetProfileVhdxScan', 'Get-FleetFactsList', 'Get-FleetFactsCode', 'Get-FleetNodeFacts'])}
+function Get-FleetInventory($Diagnostics, $OperatorSid) {
+  # 现场有一份伴随 WSL：单元素、有内容（单元素数组塌成对象的防线就在这）。
+  @{ complete = $true; residue = @(); unknown = @(); companionWslFailure = $null; companionWsl = $null
+    operatorSid = $OperatorSid; operatorWslFailure = $null
+    companionSid = ${psq(COMPANION)}; wsl = @(@{ name = 'clued-ci'; kind = 'wsl2'; ownerSid = ${psq(COMPANION)}; basePath = ${psq(site.profile)} })
+    companionHiveUnloadable = $null }
+}
+function Get-FleetProfileDirectory([string]$sid) { if ($sid -cne ${psq(COMPANION)}) { throw 'WRONG_SID' }; ${psq(site.profile)} }
+function Get-FleetCompanionAccountFacts([string]$sid) { @{ comment = 'x'; administrator = $false; local = $true; caller = $false } }
+function Get-FleetCompanionProfilePin([string]$sid) { ${psq(site.profile)} }
+function Test-FleetHiveLoaded([string]$sid, [string]$profile) { $false }
+function Assert-FleetNoUpgradeInFlight { }
+function Get-FleetServices { @() }
+function Get-FleetFirewallRules { @() }
+`);
+  const facts = await collectFleetFacts({ ciRoot: site.ciRoot, journalRoot: site.journalRoot, lifecycle: file,
+    runProbe: powershellProbe({ tempDir: tempDir(t, 'fleet-facts-probe-') }), now: () => NOW, fsImpl: site.fsImpl });
+  assert.ok(Array.isArray(facts.inventory.wsl), `wsl 必须是数组，实得 ${JSON.stringify(facts.inventory.wsl)}`);
+  assert.equal(facts.inventory.wsl.length, 1);
+  assert.deepEqual(facts.inventory.wsl[0], { name: 'clued-ci', kind: 'wsl2', ownerSid: COMPANION, basePath: site.profile });
+});
+
 // 已装 package-lifecycle.ps1 只定义 Get-FleetNodeFacts（返回固定的哨兵值）：探针各节必须带出它的事实。
 function nodeFactsOnlyLifecycle(site, body) {
   const file = path.join(site.root, 'package-lifecycle.ps1');
