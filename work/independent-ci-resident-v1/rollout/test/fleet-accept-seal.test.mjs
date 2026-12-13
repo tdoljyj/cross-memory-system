@@ -12,7 +12,6 @@ import { gunzipSync } from 'node:zlib';
 import { planFiles } from '../../../../scripts/ci/ci-required-selection.mjs';
 import { fetchCandidatePrerequisites } from '../fleet/candidate-preflight.mjs';
 import * as publishModule from '../fleet/publish.mjs';
-import { NODE_ENTRY_LIMIT_BEFORE_G37 } from '../fleet/delivery-assets.mjs';
 import { deliverySubject } from '../fleet/delivery-preflight.mjs';
 import { deliveryWorkflowClient, deliveryWorkflowPacket } from '../fleet/delivery-workflow.mjs';
 import { transportAssetNames } from '../fleet/fetch.mjs';
@@ -2484,7 +2483,7 @@ test('R7 repository 与 scope 同时不符时两项都记录', async () => {
 test('R8 预检 fail 的 detail 带上工作流错误的注解（有才带）', async () => {
   const { preflightStaged } = await import('../fleet/publish.mjs');
   const candidate = { repository: 'fixture/repo', scope: 'global', version: 'g000026' };
-  const error = await preflightStaged({ candidate, requestBytes: Buffer.from('{}'), entryBytes: {}, ghCommand: ['gh'],
+  const error = await preflightStaged({ candidate, requestBytes: Buffer.from('{}'), ghCommand: ['gh'],
     deps: { fleetWorkflow: async () => { throw Object.assign(new Error('FLEET_DELIVERY_WORKFLOW_REFUSED'),
       { annotation: 'FLEET_DELIVERY_PREFLIGHT_REFUSED: FLEET_REGISTRY_READ_FAILED' }); } } }).then(() => null, e => e);
   assert.ok(error, '预检应当拒绝');
@@ -2787,59 +2786,22 @@ test('一直不带通知时，开出满 5 分钟写一行 NOT_NOTIFIED，只告�
   assert.ok(!(await w.assets()).some(asset => asset.name.endsWith('.acceptance.json')), '只告知：不封存、不写 Release');
 });
 
-// PLAN-fleet-asset-size-cap-20261205 T4 (task c8e981aa): a node entry asset over the limit a resident before generation 37 downloads under
-// is refused before the Release while a registered node whose resident has reported holds a package before generation 37, or one the
-// registry cannot name. A node whose resident never reported does not count. The registry rows go through the real workflow side.
-async function oversizedEntryPrepare(t, rows) {
-  const { qualifyDelivery } = await import('../../../../scripts/ci/clued-fleet-accept.mjs');
-  const { run, phases, time } = await publishWorld(t, {}, { bootstrap: Buffer.alloc(NODE_ENTRY_LIMIT_BEFORE_G37 + 1, 0x23) });
+// c8e981aa R2: the node entry asset limit of a resident before generation 37 is gone (every node is past it); an entry asset over
+// 256 KiB passes prepare whatever generation the registry rows name, or whether they name one.
+test('c8e981aa R2：入口资产超过 256 KiB 时，登记里有第 36 代或代数未知的节点也通过', async t => {
+  const { run, phases, time } = await publishWorld(t, {}, { bootstrap: Buffer.alloc(256 * 1024 + 1, 0x23) });
   const fleetWorkflow = async (operation, candidate) => {
     phases.push(operation);
     assert.equal(operation, 'preflight');
     const at = new Date(time.now).toISOString();
-    const nodes = rows.map(([id, name, extra]) => ({ ...legacyNode(id, name, 'STANDBY', at), ...extra }));
+    const nodes = [['11111111-1111-4111-8111-111111111111', 'DESK', { residentSeen: true, packageVersion: 'g000036' }],
+      ['22222222-2222-4222-8222-222222222222', 'TURING', {}]].map(([id, name, extra]) => ({ ...legacyNode(id, name, 'STANDBY', at), ...extra }));
     const snapshot = { candidate, repository: candidate.repository, scope: candidate.scope, observedAt: at, complete: true,
       snapshotToken: 'e'.repeat(64), nodes };
+    const { qualifyDelivery } = await import('../../../../scripts/ci/clued-fleet-accept.mjs');
     return JSON.parse(JSON.stringify(await qualifyDelivery({ delivery: { operation, candidate } }, async () => snapshot, time.clock)));
   };
   const outcome = await run({ fleetWorkflow }, 'prepare').then(value => ({ value }), error => ({ error }));
   assert.deepEqual(phases, ['preflight']);
-  return outcome;
-}
-const ENTRY_DESK = '11111111-1111-4111-8111-111111111111', ENTRY_TURING = '22222222-2222-4222-8222-222222222222';
-function entryRefusedNodes({ value, error }) {
-  assert.equal(value, undefined, '入口资产超限而登记里有第 37 代以前或代数未知的节点，prepare 却通过了');
-  const ring = error?.rings?.registry;
-  assert.equal(ring?.code, 'FLEET_DELIVERY_PREFLIGHT_REFUSED', JSON.stringify(error?.detail ?? error?.message));
-  assert.equal(ring.detail.reason, 'FLEET_NODE_ENTRY_OVER_LIMIT_BEFORE_G37');
-  assert.equal(ring.detail.limit, NODE_ENTRY_LIMIT_BEFORE_G37);
-  assert.deepEqual(ring.detail.assets, [{ asset: 'fleet-node-g000027.bootstrap.ps1', bytes: NODE_ENTRY_LIMIT_BEFORE_G37 + 1 }]);
-  return ring.detail.nodes;
-}
-function entryPassed({ value, error }) {
-  assert.equal(value?.status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN', JSON.stringify(error?.detail ?? error?.message));
-}
-
-test('c8e981aa T4-1：入口资产超限且登记里有第 36 代节点时拒绝并列出该节点', async t => {
-  const nodes = entryRefusedNodes(await oversizedEntryPrepare(t, [
-    [ENTRY_DESK, 'DESK', { residentSeen: true, packageVersion: 'g000036' }],
-    [ENTRY_TURING, 'TURING', { residentSeen: true, packageVersion: 'g000037' }]]));
-  assert.deepEqual(nodes, [{ id: ENTRY_DESK, node: 'DESK', version: 'g000036' }]);
-});
-
-test('c8e981aa T4-2：入口资产超限而登记节点全部不低于第 37 代时通过', async t => {
-  entryPassed(await oversizedEntryPrepare(t, [
-    [ENTRY_DESK, 'DESK', { residentSeen: true, packageVersion: 'g000037' }],
-    [ENTRY_TURING, 'TURING', { residentSeen: true, packageVersion: 'g20261205000900' }]]));
-});
-
-test('c8e981aa T4-3：入口资产超限而登记里只有常驻从未上报的节点时通过', async t => {
-  entryPassed(await oversizedEntryPrepare(t, [
-    [ENTRY_DESK, 'DESK', { residentSeen: false, packageVersion: null }],
-    [ENTRY_TURING, 'TURING', { residentSeen: false, packageVersion: null }]]));
-});
-
-test('c8e981aa T4-4：入口资产超限而登记快照缺代数字段时拒绝并列出全部节点', async t => {
-  const nodes = entryRefusedNodes(await oversizedEntryPrepare(t, [[ENTRY_DESK, 'DESK', {}], [ENTRY_TURING, 'TURING', {}]]));
-  assert.deepEqual(nodes, [{ id: ENTRY_DESK, node: 'DESK', version: null }, { id: ENTRY_TURING, node: 'TURING', version: null }]);
+  assert.equal(outcome.value?.status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN', JSON.stringify(outcome.error?.detail ?? outcome.error?.message));
 });

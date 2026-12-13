@@ -57,7 +57,7 @@ export async function release(t, fleet, repo, commit, version) {
   return { target, request, assets, store, tag, tar: built.tar, url: `http://127.0.0.1:${server.address().port}` };
 }
 
-export function sealReinstallAssets(release, { sumsPad = 0 } = {}) {
+export function sealReinstallAssets(release, { sumsPad = 0, requestPad = 0 } = {}) {
   const { tag, assets, target, request } = release;
   const archive = readTar(assets.get(`${tag}.tar`));
   const entries = ['bootstrap.ps1', 'prereq-manifest.json'].map(suffix => [
@@ -81,6 +81,7 @@ export function sealReinstallAssets(release, { sumsPad = 0 } = {}) {
   assets.set(`${tag}.candidate.SHA256SUMS`, manifest);
   request.deliveryAssetsSha256 = sha(manifest);
   request.firstInstallKitSha256 = sha(fixtureKit);
+  if (requestPad) request.requestPad = 'x'.repeat(requestPad);
   const requestBytes = json(request);
   assets.set(`${tag}.acceptance-request.json`, requestBytes);
   target.request_sha256 = sha(requestBytes);
@@ -287,7 +288,7 @@ export async function reinstallFixture(node, target) {
 
 // c8e981aa: a reinstall's node-entry assets are bounded by the verified tar entry's exact size, not by a 256 KiB cap.
 // The release is really built; `pad` grows the fixture tree's bootstrap.ps1 to at least that many bytes before the build.
-export async function entryRelease(t, { pad = 0, sumsPad = 0 } = {}) {
+export async function entryRelease(t, { pad = 0, sumsPad = 0, requestPad = 0 } = {}) {
   const { repo } = await fixtureRepo(t);
   if (pad) {
     const file = path.join(repo, ...NODE_ENTRY['bootstrap.ps1'].slice('tree/'.length).split('/'));
@@ -298,7 +299,7 @@ export async function entryRelease(t, { pad = 0, sumsPad = 0 } = {}) {
   }
   const commit = git(repo, 'rev-parse', 'HEAD').toString('utf8').trim();
   const candidate = await release(t, fleetFacts(), repo, commit, 'g000037');
-  const target = { ...sealReinstallAssets(candidate, { sumsPad }), other_sources: [] };
+  const target = { ...sealReinstallAssets(candidate, { sumsPad, requestPad }), other_sources: [] };
   const entries = readTar(candidate.assets.get(`${candidate.tag}.tar`));
   const entry = suffix => entries.find(e => e.path === NODE_ENTRY[suffix]).data;
   const listed = new Map(candidate.assets.get(`${candidate.tag}.candidate.SHA256SUMS`).toString('utf8').trimEnd().split('\n')
