@@ -1126,8 +1126,9 @@ test('production deploy and attestation secrets are read only by main-only clued
       const called = job.match(/^ {4}uses: (\.\/\.github\/workflows\/[A-Za-z0-9_-]+\.ya?ml)$/m)?.[1];
       if (called) {
         // A calling job cannot declare environment (GitHub rejects the keyword); the workflow it calls
-        // carries the job that does. That job must already be in this list.
-        assert.ok(users.includes(`${path.basename(called)}:release`), `${name}:${id} calls a workflow whose job declares clued-release`);
+        // carries the job that does. That job must already be in this list (task 51776de0: the fleet publish's own
+        // plan job is the one that names the attestation secret, so any job of the called file will do).
+        assert.ok(users.some((user) => user.startsWith(`${path.basename(called)}:`)), `${name}:${id} calls a workflow whose job declares clued-release`);
       } else {
         assert.match(job, /^ {4}environment: clued-release$/m, `${name}:${id} declares the clued-release environment`);
       }
@@ -1144,11 +1145,14 @@ test('production deploy and attestation secrets are read only by main-only clued
     // Task 6794b63f: the recovery after a cut-off release, in its own workflow (workflow_run, main only).
     'clued-cloud-release-recover.yml:recover',
     'clued-currentness-post-deploy-attestation.yml:verify-and-attest',
+    // Task 51776de0 (PLAN-51776de0-prB-20261214 1): the fleet publish's plan, in the called workflow; the caller's fleet job passes the secret.
+    'clued-fleet-publish.yml:plan',
     'clued-integration-runtime-config.yml:configure',
     'clued-migrate-on-main.yml:plan',
     'clued-migrate-on-main.yml:migrate',
     // Task 57445713 (PLAN-57445713-3c-open §B3): the automatic Worker release call, after migrate in the same run.
     'clued-migrate-on-main.yml:release',
+    'clued-migrate-on-main.yml:fleet',
     'clued-storage-executor-window.yml:open-window',
     'clued-storage-executor-window.yml:open',
     'clued-storage-executor-window.yml:close',
@@ -3071,7 +3075,8 @@ test('each local call of the release workflow is passed, by name, every secret i
     for (const [id, job] of Object.entries(jobs)) if (typeof job.uses === 'string' && job.uses.startsWith('./')) calls.push(`${name}:${id}`);
   }
   // Task 57445713 (PLAN-57445713-3c-open §B3): the release job of clued-migrate-on-main.yml is the second call.
-  assert.deepEqual(calls, ['clued-migrate-on-main.yml:migrate', 'clued-migrate-on-main.yml:release']);
+  // Task 51776de0: the fleet call is the third; it calls the fleet publish workflow, not this one (asserted below).
+  assert.deepEqual(calls, ['clued-migrate-on-main.yml:migrate', 'clued-migrate-on-main.yml:release', 'clued-migrate-on-main.yml:fleet']);
   const caller = parseWorkflow(await readFile(MIGRATE_ON_MAIN, 'utf8')).jobs;
   // The success path, plus every step that still runs after an earlier step fails.
   const secretsRead = (modes, migrations) => {
@@ -3103,6 +3108,11 @@ test('each local call of the release workflow is passed, by name, every secret i
   assert.deepEqual(releasePassed, [...migrateNeeds, 'CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2'].sort());
   assert.deepEqual(Object.keys(release.on.workflow_call.secrets).sort(), releasePassed);
   assert.deepEqual(release.on.workflow_call.secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2, { required: false });
+  // Task 51776de0: the fleet call passes exactly the two secrets its called workflow reads, never the deploy token.
+  const fleet = parseWorkflow(await readFile(new URL('clued-fleet-publish.yml', dir), 'utf8'));
+  assert.equal(caller.fleet.uses, './.github/workflows/clued-fleet-publish.yml');
+  assert.deepEqual(passed(caller.fleet), ['CLUED_ATTESTATION_DATABASE_URL_V2', 'CLUED_MIGRATION_DATABASE_URL']);
+  assert.deepEqual(Object.keys(fleet.on.workflow_call.secrets).sort(), passed(caller.fleet));
 });
 
 test('clued-migrate-on-main runs on every main push, plans read-only and calls migrate only with a non-empty list', async () => {
@@ -3121,7 +3131,7 @@ test('clued-migrate-on-main runs on every main push, plans read-only and calls m
     }
   }
   // Task 57445713 (PLAN-57445713-3c-open §B3): the automatic Worker release and its halt follow migrate in the same run.
-  assert.deepEqual(Object.keys(caller.jobs).sort(), ['halt', 'migrate', 'plan', 'release']);
+  assert.deepEqual(Object.keys(caller.jobs).sort(), ['fleet', 'halt', 'migrate', 'plan', 'release']);
 
   const planJob = caller.jobs.plan;
   assert.equal(planJob['runs-on'], 'ubuntu-24.04');

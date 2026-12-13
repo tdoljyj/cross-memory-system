@@ -342,7 +342,8 @@ HOSTED_SCAFFOLD_JOBS = {
         # 全量历史（fetch-depth: 0）；新托管作业 halt（hosted-release-halt）只读 Actions API 判停，判停时停用本工作流、
         # 写状态 issue，不带 environment、不碰凭据；新 release 作业是本地调用（LOCAL_CALL_JOBS）
         # （was control 277e9255…, plan da61b685…）。
-        "control_sha256": "30c1de07f145d9640cd8134952058ca3e5a979469da11549b368fd673303292e",
+        # 任务 51776de0：加 fleet 调用（LOCAL_CALL_JOBS），控制段变（was control 30c1de07…）。
+        "control_sha256": "0213bae5aa5de28ab7c6e9a098557548a50ba4403efb97b593188d135f39b224",
         "jobs": {
             "plan": "1f92fab39cedc663b50509ba44ce52508eaad90157b5ce92c9f70b8a80ca18f3",
             "halt": "f379a6944dad161da4a3593e6a46c5edfeea45a785906ce0817a070a04bc9452"
@@ -379,7 +380,9 @@ LONG_TERM_HOSTED_RUNNER = "ubuntu-slim"
 # Task 6794b63f (PLAN-6794b63f-runner-loss-rollback-20261211 2.2): the release recovery workflow runs on the release job's
 # hosted image, so it runs whether or not any node is on duty.
 LONG_TERM_HOSTED_RUNNERS = {"clued-boarding.yml": "ubuntu-24.04", "clued-vuln-scan.yml": "ubuntu-24.04",
-                            "clued-cloud-release-recover.yml": "ubuntu-24.04"}
+                            "clued-cloud-release-recover.yml": "ubuntu-24.04",
+                            # Task 51776de0 (PLAN-51776de0-prB-20261214 1): the fleet publish called workflow, on the release job's image.
+                            "clued-fleet-publish.yml": "ubuntu-24.04"}
 # K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): one job of a long-term hosted workflow on another hosted label: the
 # affected tests' Windows group is windows-2025. A job this table does not name stays on LONG_TERM_HOSTED_RUNNERS.
 # Task 976a131c PR-2 (PLAN-replay-contract-placement-20261204 §2): the production release's preflight replay job runs the
@@ -388,8 +391,21 @@ LONG_TERM_HOSTED_JOB_RUNNERS = {("clued-boarding.yml", "affected-part-windows"):
                                 ("clued-cloud-production-release.yml", "previous-interfaces"): "windows-2025",
                                 # Task 57445713 (PLAN-57445713-cancel-grace-20261211 甲 2): the Worker rollback job runs on
                                 # the release job's hosted image.
-                                ("clued-cloud-production-release.yml", "rollback"): "ubuntu-24.04"}
+                                ("clued-cloud-production-release.yml", "rollback"): "ubuntu-24.04",
+                                # Task 51776de0: the fleet publish's previous-interface replay, the release replay job's twin.
+                                ("clued-fleet-publish.yml", "previous-interfaces"): "windows-2025"}
 LONG_TERM_HOSTED_JOBS = {
+    # Task 51776de0 (PLAN-51776de0-prB-20261214 1, framework revision 38): the fleet package publish is a called workflow of
+    # clued-migrate-on-main.yml (the fleet job, LOCAL_CALL_JOBS): plan decides, previous-interfaces replays, fleet-publish
+    # builds, tags, uploads and seals in the clued-release environment.
+    "clued-fleet-publish.yml": {
+        "control_sha256": "4c06011d0f591574b2d3faeca411c4503efa6693a74f7b040d9a43619ae71cf3",
+        "jobs": {
+            "plan": "10633820f62b50b8415afd200e78acdc60002683eb69d3595b9e134e41cda543",
+            "previous-interfaces": "4cd59b6e8167ae7581a4f4f2b510741496eba3defc73faa23b105ba65acbd827",
+            "fleet-publish": "1bcae28cc819a24804246b06f7dec4f6a89291cad293686f30fbb424612a9ed1"
+        }
+    },
     "clued-train-hosted.yml": {
         # PR-A（PLAN-ji2-gaps-20261201 §5.1）: actions: write + the tick's own GITHUB_TOKEN (was b62d54bc…/b0c4d631…).
         # C1（PLAN-train-queue-chain-20261202）: schedule every ten minutes, reverify trigger dropped (was f07b150f…).
@@ -472,11 +488,13 @@ LOCAL_CALL_JOBS = {
     # Task 6794b63f：被调的 release 作业要读 Actions（取上一次发布的版本记录），migrate、release 两个调用加
     # actions: read，控制段不变（was migrate e9685421… / release 3866910b…）。
     "clued-migrate-on-main.yml": {
-        "control_sha256": "30c1de07f145d9640cd8134952058ca3e5a979469da11549b368fd673303292e",
+        "control_sha256": "0213bae5aa5de28ab7c6e9a098557548a50ba4403efb97b593188d135f39b224",
         "jobs": {"migrate": "ac83f2dcc5912146038584deb7d7d887a531c40d90441689159d56d9aaca0f6d",
-                 "release": "633a5b68071d80319f274f1a5188aaa08fddbd5453968778e9cc59bed04d5af5"},
+                 "release": "633a5b68071d80319f274f1a5188aaa08fddbd5453968778e9cc59bed04d5af5",
+                 "fleet": "36604c9adb984fe0daa6a8635ef11a19833a22a0ddbd7e19e57056ca75cca5c4"},
         "calls": {"migrate": "./.github/workflows/clued-cloud-production-release.yml",
-                  "release": "./.github/workflows/clued-cloud-production-release.yml"},
+                  "release": "./.github/workflows/clued-cloud-production-release.yml",
+                  "fleet": "./.github/workflows/clued-fleet-publish.yml"},
     },
 }
 

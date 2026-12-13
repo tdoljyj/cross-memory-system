@@ -23,8 +23,9 @@ import { selectTree, tagOf } from './universal.mjs';
 import { compareVersion } from '../../src/selfcheck.mjs';
 
 const WORKFLOW = 'clued-migrate-on-main.yml';
-// the tools a publish runs; a change in one of them is a different publish
-const TOOLS = Object.freeze(['.github/workflows/clued-cloud-production-release.yml', '.github/workflows/clued-migrate-on-main.yml', 'scripts/ci/clued-fleet-accept.mjs']);
+// the tools a publish runs; a change in one of them is a different publish (the push chain's own publish workflow, the caller that
+// orders it, and the acceptance script; not the Worker release workflow, which a package publish no longer runs)
+export const TOOLS = Object.freeze(['.github/workflows/clued-fleet-publish.yml', '.github/workflows/clued-migrate-on-main.yml', 'scripts/ci/clued-fleet-accept.mjs']);
 export const JOB_PREFIX = 'fleet / fleet-publish ';
 const API = 'https://api.github.com';
 const sha256 = b => createHash('sha256').update(b).digest('hex');
