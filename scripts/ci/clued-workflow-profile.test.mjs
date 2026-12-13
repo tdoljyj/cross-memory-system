@@ -365,13 +365,32 @@ test('preregistered complete G4 YAML keeps Owner, proven bot, unknown bot, fork 
 });
 
 
-test('live G4 consumes the exact registered report-skip successor of the Node 24.21.0 gate',()=>{
-  const file='.github/workflows/clued-g4-database.yml',afterBlob='31bfb891fef5b407b8914b8d12f844d9541a3ac4',beforeBlob='0d6d85aee624a113074f1cc37e1af12ba6f22361',
+test('live G4 consumes the exact registered one-shot-slot DOCKER_HOST successor of the report-skip gate',()=>{
+  const file='.github/workflows/clued-g4-database.yml',afterBlob='60b3b1964b77ee8efd4f7f12516a75e85a84895d',beforeBlob='31bfb891fef5b407b8914b8d12f844d9541a3ac4',
     profiles=parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url))),
     roles=JSON.parse(fs.readFileSync(new URL('./clued-gated-proof-role-specs.json',import.meta.url))),
     actual=fs.readFileSync(new URL('../../'+file,import.meta.url),'utf8'),
     picked=registeredWorkflowSource(profiles,file,workflowBlob(actual)),
     after=registeredWorkflowSource(profiles,file,afterBlob).profile,
+    accepted=rolesForSource(roles,file,afterBlob),
+    yaml=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url))('yaml');
+  assert.equal(workflowBlob(actual),afterBlob);
+  assert.equal(picked.passed,true);assert.deepEqual(picked.profile,after);
+  assert.equal(actual,after.source_yaml);
+  assert.equal(after.source_sha256,'e27ad186e3efcd63b7f73aa3376284b2504e59ae052e770809b459df20b9d451');
+  assert.equal(registeredWorkflowSource(profiles,file,beforeBlob).passed,true);
+  const definition=yaml.parse(actual);
+  for(const role of accepted) assert.equal(roleDefinitionDigest(definition.jobs[role.job_id]),role.definition_sha256);
+  assert.deepEqual(compileRegisteredWorkflow(actual,{primary_ids:after.primary_ids,accepted_roles:accepted,parseYaml:yaml.parse}),after);
+});
+
+test('registered report-skip G4 successor of the Node 24.21.0 gate',()=>{
+  const file='.github/workflows/clued-g4-database.yml',afterBlob='31bfb891fef5b407b8914b8d12f844d9541a3ac4',beforeBlob='0d6d85aee624a113074f1cc37e1af12ba6f22361',
+    profiles=parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url))),
+    roles=JSON.parse(fs.readFileSync(new URL('./clued-gated-proof-role-specs.json',import.meta.url))),
+    after=registeredWorkflowSource(profiles,file,afterBlob).profile,
+    actual=after.source_yaml,
+    picked=registeredWorkflowSource(profiles,file,workflowBlob(actual)),
     accepted=rolesForSource(roles,file,afterBlob),
     yaml=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url))('yaml');
   assert.equal(workflowBlob(actual),afterBlob);

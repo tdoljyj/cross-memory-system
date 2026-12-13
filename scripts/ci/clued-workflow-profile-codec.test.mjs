@@ -39,12 +39,12 @@ test('all original sources and complete successors roundtrip without losing byte
   assert.equal(wire.schema,'clued.gated-proof-profiles/3');
   assert.equal(decoded.schema,'clued.gated-proof-profiles/2');
   // Task b89cb5ae deleted the two required-tests entries (one Source each) when 丁′ made them main and S push workflows.
-  assert.equal(sources(decoded).length,56);
+  assert.equal(sources(decoded).length,57);
   // The original catalogue still registered the ten workflows deleted later and the two required-tests workflows (at their
   // PR-era bytes); restore them before comparing it.
   const original=structuredClone(decoded),oldRoles=structuredClone(specs);
   assert.equal(restoreRetiredEntries(original,oldRoles).length,10);
-  assert.equal(sources(original).length,78);
+  assert.equal(sources(original).length,79);
   delete original.workflows[REQUIRED_TESTS_SOURCE.file];
   // Resident ADR 0032 step 2: the Windows side of the required tests is a later, additive Source with one primary.
   // The current Source exports the trusted base from the local candidate object store (Task 04f9b91b).
@@ -74,6 +74,12 @@ test('all original sources and complete successors roundtrip without losing byte
   original.workflows[G4].accepted_sources=original.workflows[G4].accepted_sources.filter(source=>source.workflow_blob!==G4_REPORT_SKIP);
   assert.equal(oldRoles.workflows[G4].sources[G4_REPORT_SKIP].length,2);
   delete oldRoles.workflows[G4].sources[G4_REPORT_SKIP];
+  // The one-shot-slot DOCKER_HOST successor is one more complete G4 Source, removed the same way.
+  const G4_SLOT_HOST='60b3b1964b77ee8efd4f7f12516a75e85a84895d';
+  assert.equal(original.workflows[G4].accepted_sources.filter(source=>source.workflow_blob===G4_SLOT_HOST).length,1);
+  original.workflows[G4].accepted_sources=original.workflows[G4].accepted_sources.filter(source=>source.workflow_blob!==G4_SLOT_HOST);
+  assert.equal(oldRoles.workflows[G4].sources[G4_SLOT_HOST].length,2);
+  delete oldRoles.workflows[G4].sources[G4_SLOT_HOST];
   // The same report-skip step wiring in information-flow-e2e.yml is one more complete Source, removed the same way.
   const IFE2E='.github/workflows/information-flow-e2e.yml',IFE2E_REPORT_SKIP='36d6741c86cf7f1e1658a201d900ed747bf1af94';
   assert.equal(original.workflows[IFE2E].accepted_sources.filter(source=>source.workflow_blob===IFE2E_REPORT_SKIP).length,1);
