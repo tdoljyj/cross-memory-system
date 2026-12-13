@@ -6,7 +6,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { SPECIFIER_PATTERNS } from '../../apps/clued-cloud/scripts/select-tests.mjs';
-import { coverage, isTestFile, OPAQUE_SCOPES, planTargetedFiles, suiteFiles, TABLE_PATH, trackedFiles } from './check-tests-covered.mjs';
+import * as covered from './check-tests-covered.mjs';
+import { coverage, isTestFile, OPAQUE_SCOPES, planTargetedFiles, suiteFiles, TABLE_PATH, trackedFiles, whereTestsRun } from './check-tests-covered.mjs';
 import { CI_SCRIPT_TEST_DIRS, IMPORT_PATTERNS, SUITES, SUITE_COMMANDS, ciScriptTests, commandArgv, planFiles, requiredCommands, unitTestFiles } from './ci-required-selection.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -762,5 +763,51 @@ test('T8 the ten files of #1660 plan as targeted groups on win32 and linux, only
     for (const group of groups.filter((one) => !one.reasons.length)) {
       assert.ok(group.files.length < wholeFiles(group.suite), `${platform} ${group.suite}: ${group.files.length}/${wholeFiles(group.suite)}`);
     }
+  }
+});
+
+// 0c6f1017: one table of subprocess execution edges. A test that a running test starts as a child process runs in the suite of
+// its executor: the coverage check, the refusal hint, the entry's --run-files and CI's affected plan all read the same table.
+const RES_DIR = 'work/independent-ci-resident-v1';
+const FLEET_TEST_DIR = RES_DIR + '/rollout/fleet/test/';
+const WRAPPERS = [1, 2, 3].map((part) => `${RES_DIR}/test/fleet-node-children-${part}.test.mjs`);
+const RELAY_PS1 = ['test-companion-relay-parent-acl', 'test-verify-relay-parents-ensure'].map((name) => `${RES_DIR}/windows/${name}.ps1`);
+const CLOUD_ZIP = 'apps/clued-cloud/tests/storage-zip-packaging.test.mjs';
+
+test('0c6f1017: a test a running test starts as a child process runs where its executor runs', () => {
+  const fleet = ['entry-docs', 'first-install', 'install', 'ports', 'publish', 'tar'].map((name) => `${FLEET_TEST_DIR}${name}.test.mjs`);
+  const where = whereTestsRun(ROOT, [...fleet, 'tests/test_storage_zip.py', ...RELAY_PS1]);
+  for (const file of fleet) {
+    assert.deepEqual(where.get(file)?.suites, ['resident-node'], file);
+    assert.deepEqual([...where.get(file).through].sort(), WRAPPERS, file);
+  }
+  assert.deepEqual(where.get('tests/test_storage_zip.py')?.suites, ['clued-cloud']);
+  assert.deepEqual(where.get('tests/test_storage_zip.py')?.through, [CLOUD_ZIP]);
+  for (const file of RELAY_PS1) {
+    assert.deepEqual(where.get(file)?.suites, ['resident-node'], file);
+    assert.deepEqual(where.get(file)?.through, [RES_DIR + '/test/relay-parent-acl.test.mjs'], file);
+  }
+});
+
+test('0c6f1017: an execution edge counts only while the caller\'s source still makes the call', () => {
+  const publish = FLEET_TEST_DIR + 'publish.test.mjs';
+  const asRead = (file) => readFileSync(path.join(ROOT, file), 'utf8');
+  // the wrapper no longer calls runFleetChildren; the shared runner no longer spawns the child
+  const noCall = (file) => (file === WRAPPERS[1] ? asRead(file).replace('runFleetChildren(', 'runNothing(') : asRead(file));
+  assert.deepEqual(whereTestsRun(ROOT, [publish], { read: noCall }).get(publish)?.through.sort(), [WRAPPERS[0], WRAPPERS[2]].sort());
+  const noSpawn = (file) => (file.endsWith('fleet-node-children.test.mjs') ? asRead(file).replace('spawnSync(process.execPath', 'spawnSync(process.argv0') : asRead(file));
+  assert.equal(whereTestsRun(ROOT, [publish], { read: noSpawn }).get(publish), null);
+  const noZip = (file) => (file === CLOUD_ZIP ? asRead(file).replace('tests/test_storage_zip.py', 'tests/other.py') : asRead(file));
+  assert.equal(whereTestsRun(ROOT, ['tests/test_storage_zip.py'], { read: noZip }).get('tests/test_storage_zip.py'), null);
+  const noAcl = (file) => (file.endsWith('relay-parent-acl.test.mjs') ? asRead(file).replace("'-File'", "'-Command'") : asRead(file));
+  assert.equal(whereTestsRun(ROOT, RELAY_PS1, { read: noAcl }).get(RELAY_PS1[0]), null);
+});
+
+test('0c6f1017: the registered runtime readers of a child test are the files whereTestsRun says run it', () => {
+  const children = ['entry-docs', 'first-install', 'install', 'ports', 'publish', 'tar'].map((name) => `${FLEET_TEST_DIR}${name}.test.mjs`);
+  const files = [...children, 'tests/test_storage_zip.py', ...RELAY_PS1];
+  const where = whereTestsRun(ROOT, files);
+  for (const file of files) {
+    assert.deepEqual([...covered.registeredRuntimeReaders(file)].sort(), [...where.get(file).through].sort(), file);
   }
 });
