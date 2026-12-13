@@ -12,6 +12,35 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW_DIR = ROOT / ".github" / "workflows"
 
+# 方案甲 (PLAN-9ed84866-release-pins-20261214): a registered workflow's hash pins live only in the publisher source
+# registry (re-pinned by scripts/ci/clued-publisher-source-pins.mjs --write). This validator is a pure consumer: it
+# reads the registry's final source at runtime — a byte-identity gate, then control/job hashes derived from the
+# registered source_yaml — and holds no hardcoded hashes for those files. The constant is a module attribute so the
+# tests can point it at a fixture registry.
+PUBLISHER_SOURCE_REGISTRY = Path(__file__).with_name("clued-production-publisher-sources.json")
+PUBLISHER_SOURCE_REPIN_COMMAND = "node scripts/ci/clued-publisher-source-pins.mjs --write"
+
+
+def publisher_sources() -> dict[str, dict] | None:
+    """The final registered source of every workflow of the publisher registry, keyed by bare file name.
+    None when the registry is unreadable or malformed: the caller fails closed."""
+    try:
+        registry = json.loads(PUBLISHER_SOURCE_REGISTRY.read_text(encoding="utf-8"))
+        workflows = registry["workflows"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if not isinstance(workflows, dict):
+        return None
+    sources: dict[str, dict] = {}
+    for key, entry in workflows.items():
+        if not isinstance(key, str) or not isinstance(entry, dict):
+            return None
+        registered = entry.get("sources")
+        if not isinstance(registered, list) or not registered or not isinstance(registered[-1], dict):
+            return None
+        sources[key.rsplit("/", 1)[-1]] = registered[-1]
+    return sources
+
 HOSTED_ONLY_ALLOWLIST = {
     "clued-currentness-post-deploy-attestation.yml": (
         "Owner-triggered post-deploy verification uses a clean Ubuntu worker with the ICU runtime and an isolated production database secret."
@@ -103,24 +132,6 @@ LEGACY_HOSTED_DEBT = {
         "control_sha256": "020729aefbd20d07fb1f9fd469a42e0c08c5fdd76c5673eeadcfc69654a6cc01",
         "jobs": {
             "untrusted-hosted": "f9c084c82de1ab02bcfff451680b9f562385dba67ea4b53bd1b1b3645029a978"
-        }
-    },
-    "clued-cloud-production-release.yml": {
-        # PR #1121 (Fable 1121 rework): release takes no migrations and gains the rollback_drill input.
-        "control_sha256": "5fe5907c67e557a5ffdae9ffc7b3da3b724e015ae11b5945a1cb5564d932e58f",
-        "jobs": {
-            # PR #1121 after Fable 1121 §6 on top of release door v1 (FABLE-release-identity-autonomous-20261119):
-            # one-approval release without migrations or wrangler config changes, Worker rollback judged by
-            # one final reading, G6 after the rollback step; the grant goes through the database login door.
-            # main job da0654044b1ffd68e72ca867a3a8fe462583c2b9caa0cde7205269f77a829fcc, routing unchanged.
-            # Review after main: the 165-minute job timeout only for deploy and release (others keep 45),
-            # and no rollback before the first deploy step ran.
-            # Task 87d330d0 (FABLE-drill-test-project-sync-20261124 §2.1): two last steps export production's
-            # applied migration list read-only as its own artifact; routing, triggers and permissions unchanged.
-            # B3 (FABLE-prod-db-shrink-v2-20261124 §8, PR #1282): one capacity-gate step before migrate in the
-            # existing job; controls (c9cd44da…) and routing unchanged, no new hosted job, independently reviewed.
-            # Task 87d330d0 piece A: fleet-accept mode (only opens an Owner request, changes nothing in production).
-            "release": "a595f8ca810d915fd2921a6ba43d277f51da0e65b9def36679c0dea3ca120626"
         }
     },
     "clued-currentness-post-deploy-attestation.yml": {
@@ -424,24 +435,10 @@ LONG_TERM_HOSTED_JOBS = {
             "affected-tests": "21932cf400d63baface6597350de44d2046e3b4dbfa6e4ea3fc5bfc1b3017902"
         }
     },
-    # Task 976a131c PR-2（PLAN-replay-contract-placement-20261204 §2）: the preflight replay job previous-interfaces, a
-    # public repository's hosted Windows check beside the release job; no environment, no credentials, contents: read,
-    # its structure pinned job by job by the publisher Source validator. The release job of this file stays legacy debt
-    # (EXACT_SOURCE_CANDIDATE_SUCCESSORS); a job is either legacy debt or long-term hosted, never both.
-    # 任务 57445713（PLAN-57445713-3c-open §B3）：workflow_call 加可选的 CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2，控制段随之变；
-    # 作业不增（was control ce9c9e48…）。
-    # 任务 57445713（PLAN-57445713-cancel-grace-20261211 甲 2、3）：取消后的 Worker 回滚挪到新作业 rollback（ubuntu-24.04，
-    # clued-release 环境，contents: read，只有回滚命令那步带部署令牌，条件 always() 且 release 交出回滚决定）；它与
-    # previous-interfaces 一样是本文件的长期托管作业，不记为遗留债务（债务只减不增）。工作流顶层加 concurrency，
-    # rollback_drill 改选项，控制段随之变（was control 3631b600…；previous-interfaces 不变）。
-    # Task 57445713（PR-C）：回滚步清 BASH_ENV（BASH_ENV: ''），控制段不变（was rollback 0412bf22…）。
-    "clued-cloud-production-release.yml": {
-        "control_sha256": "3177a32f258c1318c9aaa3b62c9d2abce536018107ca06aa86714468c5a56a0b",
-        "jobs": {
-            "previous-interfaces": "7b43321b04a44a964c9ab039b7f64c6c2d643eb3bcbbc375184b251e97971b0c",
-            "rollback": "dd56d2eaaa7c312daee3fd0685556fa4e2e55609ea6853ea292acf22b2881b1c"
-        }
-    },
+    # 方案甲 (PLAN-9ed84866-release-pins-20261214): clued-cloud-production-release.yml is no longer pinned here.
+    # Its controls and job bytes (previous-interfaces, rollback long-term hosted; release legacy debt) are derived at
+    # runtime from the publisher source registry's final source (PUBLISHER_SOURCE_REGISTRY); its runner structure stays
+    # in LONG_TERM_HOSTED_JOB_RUNNERS above. Re-pin only via `node scripts/ci/clued-publisher-source-pins.mjs --write`.
     # Task 6794b63f（PLAN-6794b63f-runner-loss-rollback-20261211 2.2）：发布运行结束而不成功（含 runner 丢失、强制取消）时，
     # workflow_run 触发的恢复工作流：decide 只读 Actions 判要不要恢复（无环境、无凭据）；recover 在 clued-release 环境、
     # 与发布同一并发组，把生产 Worker 恢复到最新记录；recover 失败时 halt 停自动发布并告知 Owner。
@@ -522,56 +519,9 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
                   'successor': {'control_sha256': 'f5b93595feb30ef1f9bf436fce82a08e07e0559ea706bc6af60f26c01483f301',
                                 'jobs': {'admission-gate': '52b78b693b432e996505e18a415bb66bc937f0cd04ae69abf336c868d38591d2',
                                          'gitleaks-trusted-self-hosted': 'ae8cea670f38536ff6f5ef5b5be17cd990b49702a0e18f00fae36b9d3598285a'}}},
- # Task 788c2598：从 d7da5f592 接续。兼容回放是 release 作业内的一步。
- # Task 2ca37bb4：回放移到发布预检运行的迁移读取前并落表，确认不再回放、不再延长时限。
- # Task 7ed7aa16：main 上的自动迁移以 workflow_call 调 migrate，同 md5 已应用即跳过，SQL 失败留判停记录
- # （was 359628b3… / 2726af89… / 4437d3fb…）。返修（PLAN-migrate-on-merge-addendum-20261201 §2.1）：放行条件只留
- # Owner 的 workflow_dispatch 与 push 调用的 migrate，判停只认两个正面前缀，并发组挪到 release 作业级
- # （was c3e4d7fb… / beb096e9… / 9014b376…）。PLAN-migrate-assert-halt-20261201 §2.1：ASSERT 失败与延迟约束
- # 失败同样判停（was 38f02eb5… / 控制段不变 / 92a8235d…）。PLAN-migrate-env-secret-20261201 §2：调用方按同名多传两枚
- # 环境凭据，被调方 workflow_call 声明三枚（was 607f24f1… / efd5a834… / release 作业不变）。
- # Task 788c2598 PR-2：发布预检不再屏蔽失败（was 2911f204… / 控制段不变 / 57ffb1d8…）。
- # Task 976a131c PR-2（PLAN-replay-contract-placement-20261204 §2）：预检回放挪到同一工作流里的托管 Windows 作业
- # previous-interfaces（无 environment、无凭据、只读令牌，结构由发布源校验器逐项钉死），release 只读它的结果与证据
- # （was 9d98fff4… / 控制段不变 / f4a7b478…）。976a131c：回放步骤时限 15→30、作业 52→67，不再自设 12 分钟内部限时
- # （workflow was 97f13e98…，previous-interfaces was f23e8f0e…，release 作业不变）。previous-interfaces 不记为遗留债务（债务只减不增），登记在
- # LONG_TERM_HOSTED_JOBS。
- # Task ff0d17f6：交付与发布链 gh 调用遇瞬时错误重试；工作流加 fleet_dispatch_key 输入、run-name、环境变量与 UUID 校验，
- # 作业数与路由不变（was 22ab0c01… / 96526ee2… / aab2e7bd…，previous-interfaces 不变）。
- # Task d8cca54f PR-2：fleet_version 不再限 89 字符（was ab91f3c1… / 控制段不变 / f8449472…）。
- # Task ae9796a9（PLAN-ae9796a9-pinned-deb-20261210）：ICU 兼容包改经 scripts/ci/pinned-deb.mjs 按钉住的 SHA-256 取
- # （was 37f3051e… / 控制段不变 / 1140f4bd…）。
-# Task 57445713：回滚步在运行被取消或超时取消时也执行（failure() || cancelled()），遗留债务行逐字不动，控制段不变、作业数不增
- # （was a587e861… / 控制段不变 / 2de7ea82…）。
- # Task 57445713（PLAN-57445713-cd-status-20261211 §三 第 3 步）：deploy、release 在读凭据前加一步全绿门＋尖端判定
- # （release-admission.mjs worker），作业数、路由与权限不变（叠在回滚取消之上，was 23617112… / 控制段不变 / 7663e1be…）。
- # 任务 57445713（PLAN-57445713-3c-open §B3）：release.if 的 push 分支加 deploy、release（只限调用方运行的第一次尝试），
- # workflow_call 加可选的 CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2；作业数、路由与权限不变
- # （was 5162422d… / ce9c9e48… / f1a8181c…）。
- # 任务 57445713（PLAN-57445713-cancel-grace-20261211 甲 1–3）：回滚步原地改成交出回滚决定（同一条件，无凭据），
- # release 作业加 outputs，作业级并发组改按入口分开，工作流顶层加 concurrency，rollback_drill 改选项 none/fail/cancel；
- # 回滚本身在新的长期托管作业 rollback 里（LONG_TERM_HOSTED_JOBS）。遗留债务行逐字不动，release 作业数、路由与权限不变
- # （was d984a243… / 3631b600… / d9397748…）。
- # Task 57445713（PR-C）：删旧授权脚本与发布门安装分支，回滚步清 BASH_ENV；遗留债务行逐字不动，控制段不变、作业数不增
- # （was 6e7ab6a6… / 控制段不变 / 3f62a0fe…）。
- # Task 57445713（PR-C 返修）：缺门提示改为“查门为什么不在、不要重跑”，依赖安装之后带生产密钥的步骤一律清 BASH_ENV；
- # 遗留债务行逐字不动，控制段不变、作业数不增（was 10a9881d… / 控制段不变 / f7e4d027…）。
- # Task 6794b63f（PLAN-6794b63f-runner-loss-rollback-20261211 2.2）：release 作业开头先恢复未完成的上一次发布，记录后上传
- # Worker 版本记录（artifact），作业级 permissions 只读（含 actions: read），时限 165→207；遗留债务行逐字不动，控制段不变、
- # 作业数不增（was ae4592a4… / 控制段不变 / 1a183e8d…）。
- # 任务 25282558（PR-A 逐环演算门）：fleet-accept 交付分支先核 pwsh 在场，缺则以 FLEET_RINGWALK_PWSH_MISSING 拒；
- # 遗留债务行逐字不动，控制段不变、作业数不增（was 85efdd61… / 控制段不变 / 6d47eba2…）。
- # 任务 b9f75f0e（令牌步骤环境隔离）：release 与 rollback 两作业的带令牌步骤置空 NODE_OPTIONS、node 取自步骤输出，各加一个
- # 捕获步骤；遗留债务行逐字不动，控制段不变、作业数不增（was 8fb08705… / 控制段不变 / rollback 31326d0d…）。
- # 任务 c162b9d6（PR-B 版本字段统一）：release 作业两处注释改词（generation→version/legacy），无语义变化；
- # 遗留债务行逐字不动，控制段不变、作业数不增（was 4a690492… / 593c11ee…）。
- 'clued-cloud-production-release.yml': {'kind': 'legacy',
-                                       'predecessor_commit': 'd7da5f5926f8720d1c2675c7224f417a1da359c2',
-                                       'workflow_sha256': 'a58945587ff480f6f380c39cc8e039db62511c75c87faf43789b95c540730c69',
-                                       'predecessor': {'control_sha256': '5fe5907c67e557a5ffdae9ffc7b3da3b724e015ae11b5945a1cb5564d932e58f',
-                                                       'jobs': {'release': 'a595f8ca810d915fd2921a6ba43d277f51da0e65b9def36679c0dea3ca120626'}},
-                                       'successor': {'control_sha256': '3177a32f258c1318c9aaa3b62c9d2abce536018107ca06aa86714468c5a56a0b',
-                                                     'jobs': {'release': 'b71f635dc525913dd19e20d6f87e054a7ffba61f3632ca165500c5f1b4b9d1d6'}}},
+ # 方案甲（PLAN-9ed84866-release-pins-20261214）：clued-cloud-production-release.yml 的精确前驱条目（含前驱字节容忍）
+ # 已删除。该工作流由发布源注册表（PUBLISHER_SOURCE_REGISTRY）登记，校验器在运行时读末位 source：字节一致门 +
+ # 由 source_yaml 派生的控制/作业哈希；重钉只经 `node scripts/ci/clued-publisher-source-pins.mjs --write`。
  # Task ae9796a9（PLAN-ae9796a9-pinned-deb-20261210）：ICU 兼容包改经 scripts/ci/pinned-deb.mjs 按钉住的 SHA-256 取；
  # 遗留债务行逐字不动，控制段不变、作业数不增（verify-and-attest was e0a68828…）。
  'clued-currentness-post-deploy-attestation.yml': {'kind': 'legacy',
@@ -895,6 +845,13 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
     shared_groups = SHARED_CONCURRENCY_GROUPS if shared_groups is None else shared_groups
     baseline = LEGACY_HOSTED_DEBT if baseline is None else baseline
     owner_hosted = OWNER_DECISION_HOSTED_JOBS if owner_hosted is None else owner_hosted
+    # 方案甲 (PLAN-9ed84866-release-pins-20261214): registered workflows take their pins from the publisher source
+    # registry at runtime. An unreadable registry fails closed (the drift guard of clued-publisher-source-pins.mjs).
+    registry_sources = publisher_sources()
+    if registry_sources is None:
+        reject("<publisher-source-registry>", "publisher source registry unreadable or malformed; restore "
+               "scripts/ci/clued-production-publisher-sources.json and re-pin with "
+               "node scripts/ci/clued-publisher-source-pins.mjs --write")
     violations: list[dict[str, str]] = []
     records = []
     def reject(file: str, reason: str, job: str | None = None) -> None:
@@ -959,6 +916,36 @@ def evaluate_workflows(texts: dict[str, str], baseline: object = None,
         long_term_entry = long_term.get(filename)
         call_entry = local_calls.get(filename)
         successor = EXACT_SOURCE_CANDIDATE_SUCCESSORS.get(filename)
+        registered = registry_sources.get(filename) if registry_sources else None
+        if registered is not None:
+            # Byte-identity gate: the file's normalized bytes must equal the registry's final source, else reject.
+            if not isinstance(registered.get("source_sha256"), str) or source_hash(text) != registered["source_sha256"]:
+                reject(filename, "registered workflow bytes do not match the publisher source registry; re-pin with "
+                       "node scripts/ci/clued-publisher-source-pins.mjs --write")
+                continue
+            try:
+                registered_control, registered_jobs, _ = split_workflow(registered["source_yaml"])
+            except (ValueError, KeyError, TypeError) as error:
+                reject(filename, "registered publisher source is not a readable workflow: " + str(error))
+                continue
+            # The registered bytes feed the existing check paths: jobs listed in LONG_TERM_HOSTED_JOB_RUNNERS are
+            # long-term hosted, other routed-hosted jobs are legacy debt; self-hosted jobs need no pin.
+            registered_legacy: dict[str, str] = {}
+            registered_long_term: dict[str, str] = {}
+            for job_id, block in registered_jobs.items():
+                kind, _ = classify_route(filename, job_id, job_fields(block))
+                if kind == "self-hosted":
+                    continue
+                if (filename, job_id) in LONG_TERM_HOSTED_JOB_RUNNERS:
+                    registered_long_term[job_id] = source_hash(block)
+                else:
+                    registered_legacy[job_id] = source_hash(block)
+            if registered_legacy:
+                entry = {"control_sha256": source_hash(registered_control), "jobs": registered_legacy}
+                baseline = {**baseline, filename: entry}
+            if registered_long_term:
+                long_term_entry = {"control_sha256": source_hash(registered_control), "jobs": registered_long_term}
+                long_term = {**long_term, filename: long_term_entry}
         if successor and source_hash(text) == successor["workflow_sha256"]:
             if successor["kind"] == "legacy" and entry == successor["predecessor"]:
                 entry = successor["successor"]

@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import hashlib
 import importlib.util
 import io
 import json
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -278,30 +280,20 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
     def test_exact_candidate_successors_keep_original_debt_and_fail_unknown(self):
         # Task f44b11aa: the merge executor, slot report, admission dispatch and reverify workflows are deleted (was 33).
         # Task a42e0150: the clued-work-adopt job is deleted (was 29).
-        self.assertEqual(sum(len(row["jobs"]) for row in policy.LEGACY_HOSTED_DEBT.values()), 28)
+        # 方案甲（PLAN-9ed84866-release-pins-20261214）：发布工作流的债务行删除，改由发布源注册表运行时供钉（was 28）。
+        self.assertEqual(sum(len(row["jobs"]) for row in policy.LEGACY_HOSTED_DEBT.values()), 27)
         self.assertEqual(sum(len(row["jobs"]) for row in policy.OWNER_DECISION_HOSTED_JOBS.values()), 6)
         self.assertEqual(policy.OWNER_DECISION_HOSTED_JOBS["gitleaks.yml"]["jobs"]["gitleaks-trusted-self-hosted"],
                          "b8dac89af1f63b0528c7b2209e071e4f88919f82fb33562591eaf6b50c0186ea")
         # Task 73ec65dd: the admission workflow gains id-token: write; its two jobs are unchanged (exact successor).
+        # 方案甲：clued-cloud-production-release.yml 整体移出本表（发布源注册表运行时供钉）。
         self.assertEqual(set(policy.EXACT_SOURCE_CANDIDATE_SUCCESSORS), {
-            "gitleaks.yml", "clued-cloud-production-release.yml", "clued-work-admission.yml",
+            "gitleaks.yml", "clued-work-admission.yml",
             # Task ae9796a9: currentness gains a pinned-deb step; its job set is unchanged (exact successor).
             "clued-currentness-post-deploy-attestation.yml",
         })
         for filename, successor in policy.EXACT_SOURCE_CANDIDATE_SUCCESSORS.items():
             text = (policy.WORKFLOW_DIR / filename).read_text(encoding="utf-8")
-            if filename == "clued-cloud-production-release.yml":
-                # Task 976a131c PR-2: the preflight replay job runs on a hosted Windows machine beside the release job.
-                # Legacy debt only shrinks: the successor keeps the one release job, and the replay job is pinned as
-                # long-term hosted on windows-2025 (a job is either legacy debt or long-term hosted, never both).
-                _, jobs, _ = policy.split_workflow(text)
-                # Task 57445713 (方案甲): and the rollback job, long-term hosted on ubuntu-24.04 like the replay job.
-                self.assertEqual(set(jobs), {"previous-interfaces", "release", "rollback"})
-                self.assertEqual(set(successor["successor"]["jobs"]), {"release"})
-                self.assertEqual(set(policy.LONG_TERM_HOSTED_JOBS[filename]["jobs"]), {"previous-interfaces", "rollback"})
-                self.assertEqual(policy.LONG_TERM_HOSTED_JOB_RUNNERS[(filename, "previous-interfaces")], "windows-2025")
-                self.assertEqual(policy.classify_route(filename, "previous-interfaces",
-                                                       policy.job_fields(jobs["previous-interfaces"]))[0], "hosted")
             debt = ({filename: policy.LEGACY_HOSTED_DEBT[filename]} if successor["kind"] == "legacy" else {})
             owner = ({filename: policy.OWNER_DECISION_HOSTED_JOBS[filename]} if successor["kind"] == "owner" else {})
             long_term = ({filename: policy.LONG_TERM_HOSTED_JOBS[filename]} if filename in policy.LONG_TERM_HOSTED_JOBS else {})
@@ -317,6 +309,30 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
             target = altered_debt if debt else altered_owner
             target[filename]["control_sha256"] = "a" * 64
             self.assertEqual(policy.evaluate_workflows({filename: text}, altered_debt, altered_owner, {}, {}, {}, {})["status"], "FAIL")
+
+    def test_release_workflow_pins_come_from_the_publisher_registry(self):
+        # 方案甲（PLAN-9ed84866-release-pins-20261214）：本工作流的三组硬编码钉值全部删除，校验器运行时读发布源
+        # 注册表末位 source（字节一致门 + 由 source_yaml 派生的控制/作业哈希），重钉只经 clued-publisher-source-pins.mjs。
+        filename = "clued-cloud-production-release.yml"
+        self.assertNotIn(filename, policy.EXACT_SOURCE_CANDIDATE_SUCCESSORS)
+        self.assertNotIn(filename, policy.LEGACY_HOSTED_DEBT)
+        self.assertNotIn(filename, policy.LONG_TERM_HOSTED_JOBS)
+        text = (policy.WORKFLOW_DIR / filename).read_text(encoding="utf-8")
+        _, jobs, _ = policy.split_workflow(text)
+        self.assertEqual(set(jobs), {"previous-interfaces", "release", "rollback"})
+        self.assertEqual(policy.LONG_TERM_HOSTED_JOB_RUNNERS[(filename, "previous-interfaces")], "windows-2025")
+        self.assertEqual(policy.classify_route(filename, "previous-interfaces",
+                                               policy.job_fields(jobs["previous-interfaces"]))[0], "hosted")
+        # 注册表与当前字节一致：放行，且 previous-interfaces/rollback 记长期托管、release 记遗留债务。
+        # 单文件评估按既有惯例把其余表置空（表里的钉值对本文件都是“过期许可”）。
+        self.assert_pass(policy.evaluate_workflows({filename: text}, {}, {}, {}, {}, {}, {}))
+        # 文件已改、注册表未重钉：fail-closed，错误文案点名重钉命令。
+        changed = text + "# registry-pin drift\n"
+        report = policy.evaluate_workflows({filename: changed})
+        self.assertEqual(report["status"], "FAIL")
+        self.assertTrue(any("node scripts/ci/clued-publisher-source-pins.mjs --write" in row["reason"]
+                            for row in report["violations"]), report["violations"])
+
     def test_hosted_executors_never_carry_a_required_check_name(self):
         # Owner Decision bc6fdad1: a same-name hosted check run counts as the
         # required check even though the ruleset pins App 5368905.
@@ -595,16 +611,17 @@ class LongTermHostedTests(unittest.TestCase):
         # 戊′: and the boarding gate's three light checks, on the docker-capable hosted label. E1 (PLAN-pr-to-merge-latency-
         # 20261202 §2): and the daily clued-vuln-scan registration of main's known dependency vulnerabilities. K7b (§2 A1):
         # and the affected tests' four boarding jobs, their Windows group pinned to windows-2025.
+        # 方案甲（PLAN-9ed84866-release-pins-20261214）：clued-cloud-production-release.yml 的两个长期托管作业不再登记在
+        # 本表，改由发布源注册表末位 source 在运行时派生（其 runner 结构仍在 LONG_TERM_HOSTED_JOB_RUNNERS）。
         self.assertEqual({(file, job) for file, entry in policy.LONG_TERM_HOSTED_JOBS.items() for job in entry["jobs"]},
                          {(self.FILE, "tick"), ("clued-boarding.yml", "gitleaks"), ("clued-boarding.yml", "trivy"),
                           ("clued-boarding.yml", "contract-placement"), ("clued-boarding.yml", "affected-plan"),
                           ("clued-boarding.yml", "affected-part"), ("clued-boarding.yml", "affected-part-windows"),
                           ("clued-boarding.yml", "affected-tests"), ("clued-vuln-scan.yml", "scan"),
-                          ("clued-cloud-production-release.yml", "previous-interfaces"),
-                          ("clued-cloud-production-release.yml", "rollback"),
                           # Task 6794b63f: the recovery after a cut-off release, on the release job's hosted image.
                           ("clued-cloud-release-recover.yml", "decide"), ("clued-cloud-release-recover.yml", "recover"),
                           ("clued-cloud-release-recover.yml", "halt")})
+        # 报告计数含发布工作流由注册表派生的两个长期托管作业（表里 12 + 派生 2）。
         self.assertEqual(report["long_term_hosted_jobs"], 14)
         self.assertEqual(policy.LONG_TERM_HOSTED_RUNNERS,
                          {"clued-boarding.yml": "ubuntu-24.04", "clued-vuln-scan.yml": "ubuntu-24.04",
@@ -999,6 +1016,46 @@ class SinglePoolPlacementTests(unittest.TestCase):
         report = self.evaluate({"borrowed.yml": borrowed})
         self.assert_rejected(report, "new GitHub-hosted")
         self.assert_rejected(report, "unknown, dynamic")
+
+
+class PublisherRegistryPinTests(unittest.TestCase):
+    """方案甲 (PLAN-9ed84866-release-pins-20261214): the release workflow's hash pins live only in the publisher source
+    registry (re-pinned by scripts/ci/clued-publisher-source-pins.mjs); the validator reads the registry's final source
+    at runtime: a byte-identity gate, then control/job hashes derived from the registered source_yaml."""
+
+    FILE = "clued-cloud-production-release.yml"
+
+    def setUp(self):
+        self.text = (policy.WORKFLOW_DIR / self.FILE).read_text(encoding="utf-8")
+        self.registry = json.loads(policy.PUBLISHER_SOURCE_REGISTRY.read_text(encoding="utf-8"))
+
+    def repin(self, text):
+        """A registry fixture exactly as `node scripts/ci/clued-publisher-source-pins.mjs --write` would leave it."""
+        source = self.registry["workflows"][".github/workflows/" + self.FILE]["sources"][-1]
+        content = text.encode("utf-8")
+        source["workflow_blob"] = hashlib.sha1(b"blob %d\0" % len(content) + content).hexdigest()
+        source["source_sha256"] = policy.source_hash(text)
+        source["source_yaml"] = text
+        return self.registry
+
+    def test_repinning_the_registry_accepts_a_changed_workflow(self):
+        # The regression: the workflow's bytes change and only the registry is re-pinned; the validator must pass.
+        changed = self.text + "# registry-pin regression fixture\n"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "clued-production-publisher-sources.json"
+            path.write_text(json.dumps(self.repin(changed)), encoding="utf-8")
+            with patch.object(policy, "PUBLISHER_SOURCE_REGISTRY", path):
+                report = policy.evaluate_workflows({self.FILE: changed}, {}, {}, {}, {}, {}, {})
+        self.assertEqual(report["violations"], [], report["violations"])
+        self.assertEqual(report["status"], "PASS")
+
+    def test_changed_workflow_with_a_stale_registry_fails_closed(self):
+        # The drift guard: file changed, registry not re-pinned; the refusal names the re-pin command.
+        changed = self.text + "# registry-pin drift fixture\n"
+        report = policy.evaluate_workflows({self.FILE: changed}, {}, {}, {}, {}, {}, {})
+        self.assertEqual(report["status"], "FAIL")
+        self.assertTrue(any("node scripts/ci/clued-publisher-source-pins.mjs --write" in row["reason"]
+                            for row in report["violations"]), report["violations"])
 
 
 if __name__ == "__main__":
