@@ -959,16 +959,16 @@ test('prepare after a release that stopped after the tar: the Release\'s tar is 
 
 // REVIEW H3: no row of this version in the index yet (a candidate before its Release): the previous version's image is found
 test('prepare with no row of this version yet takes the previous version\'s image from its Release', async t => {
-  const w = await prepWorld(t, { released: false });
-  const PREV = '0.0.1', PTAG = `fleet-node-${PREV}`, img = Buffer.from('previous image bytes');
+  const w = await prepWorld(t, { version: 'g000025' });
+  const prev = 'g000023', prevTag = `fleet-node-${prev}`, img = Buffer.from('previous image bytes');
+  const acc = Buffer.from('{"contract":"clued.independent-ci.fleet-node-acceptance/1"}\n');
   const sumsText = `${sha(img)}  role-image-${IMAGE}.tar.gz\n`;
-  await fs.appendFile(w.index, `| ${PREV} | https://github.com/${REPO}/releases/tag/${PTAG} | ${'1'.repeat(64)} | ${'2'.repeat(40)} | 2026-11-01T00:00:00Z | x | y |\r\n`);
-  await fs.writeFile(w.state, JSON.stringify({ calls: [], assets: [], other: { [PTAG]: [
+  await w.setState(st => { st.other = { [prevTag]: [{ name: `${prevTag}.acceptance.json`, size: acc.length, b64: acc.toString('base64') },
     { name: `role-image-${IMAGE}.tar.gz`, size: img.length, sha256: sha(img), b64: img.toString('base64') },
-    { name: `${PTAG}.first-install.SHA256SUMS`, size: sumsText.length, sha256: sha(Buffer.from(sumsText)), b64: b64Of(sumsText), text: sumsText }] } }));
+    { name: `${prevTag}.first-install.SHA256SUMS`, size: sumsText.length, sha256: sha(Buffer.from(sumsText)), b64: b64Of(sumsText), text: sumsText }] }; });
   assert.equal((await w.prep({ images: [] })).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
   // the previous Release's image is read by its own byte range (gh api .../releases/assets/<id>): the byte-range read names the asset by id
-  const prevImage = JSON.parse(await fs.readFile(w.state, 'utf8')).other[PTAG].find(a => a.name === `role-image-${IMAGE}.tar.gz`);
+  const prevImage = JSON.parse(await fs.readFile(w.state, 'utf8')).other[prevTag].find(a => a.name === `role-image-${IMAGE}.tar.gz`);
   assert.ok(prevImage?.id, 'the previous Release\'s view names the image asset by id');
   assert.ok((await w.calls()).some(c => c.args[0] === 'api' && String(c.args[1] ?? '').endsWith(`/releases/assets/${prevImage.id}`)),
     'taken from the previous Release');
