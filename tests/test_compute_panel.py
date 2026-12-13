@@ -354,27 +354,26 @@ class AlertAndStateTests(unittest.TestCase):
 class StallGoneTests(unittest.TestCase):
     """The resident rows are 旧路残留：停摆链已删，开放 PR head 上旧的“当班”或 error 行不再产生停摆告警。"""
 
-    class Client:
-        def __init__(self, rows: list[dict]) -> None:
-            self.rows = rows
-
-        def get(self, path: str, params: dict | None = None):
-            if path == "/pulls":
-                return [{"number": 5, "draft": False, "title": "stale", "head": {"sha": "5" * 40}}]
-            if path == "/commits/" + "5" * 40 + "/status":
-                return {"sha": "5" * 40, "statuses": self.rows}
-            return []
-
     def alerts(self, rows: list[dict]) -> dict:
-        residents = panel.collect_residents(self.Client(rows))[0]
-        return panel.alerts_for({}, residents)
+        class Client(BuildClient):  # BuildClient is defined further down the module, so resolve it at call time
+            def get(self, path: str, params: dict | None = None):
+                if path == "/pulls" and (params or {}).get("state") != "all":
+                    return [{"number": 5, "draft": False, "title": "stale", "head": {"sha": "5" * 40}}]
+                if path == "/commits/" + "5" * 40 + "/status":
+                    return {"sha": "5" * 40, "statuses": rows}
+                return super().get(path, params)
+
+        return panel.build(Client([], {}), NOW, {})["alerts"]
 
     def test_a_stale_duty_row_on_an_open_pr_is_not_a_stall(self) -> None:
         # 旧路残留：head 上是 31 分钟前的“当班：排队第 1 位”pending 行，停摆判定已删，不再告警。
         self.assertNotIn("stall", self.alerts([status(31, "pending", "当班：排队第 1 位")]))
 
     def test_a_stale_error_row_on_an_open_pr_is_not_a_stall(self) -> None:
-        self.assertNotIn("stall", self.alerts([status(31, "error", "执行器已停机（X），等 Owner 复位")]))
+        # error 行是停机：halt:turing 仍要有，只是不再附带 stall。
+        alerts = self.alerts([status(31, "error", "执行器已停机（X），等 Owner 复位")])
+        self.assertNotIn("stall", alerts)
+        self.assertIn("halt:turing", alerts)
 
 
 class AnnounceTests(unittest.TestCase):
