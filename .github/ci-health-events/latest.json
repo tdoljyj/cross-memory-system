@@ -1,7 +1,7 @@
 {
   "schema": "clued.ci-health-report/v1",
   "repository": "tdoljyj/cross-memory-system",
-  "observed_at": "2026-12-05T06:25:45.100064Z",
+  "observed_at": "2026-12-13T00:47:51.732153Z",
   "status": "ANOMALY",
   "notify_model": true,
   "fingerprint": "d360ff676f29633320a5caeb07c0f7a3abcb43703f367673a4f2ce2807a77936",
@@ -28,28 +28,28 @@
         },
         "jobs": [
           {
-            "job_id": "145152570104",
-            "run_id": 47365080974,
-            "name": "runner-heartbeat / clued-ci-company-linux-01",
-            "runner_name": "clued-ci-company-linux-01",
-            "created_at": "2026-12-04T15:27:45Z",
-            "started_at": "2026-12-04T15:36:40Z",
-            "delay_seconds": 535,
-            "kind": "started",
-            "wait_cause": "unexplained",
-            "idle_seconds": 535
-          },
-          {
-            "job_id": "145509218073",
-            "run_id": 47467922639,
+            "job_id": "150767053182",
+            "run_id": 49016277452,
             "name": "runner-heartbeat / clued-ci-company-linux-02",
             "runner_name": "clued-ci-company-linux-02",
-            "created_at": "2026-12-05T02:30:20Z",
-            "started_at": "2026-12-05T02:35:58Z",
-            "delay_seconds": 338,
+            "created_at": "2026-12-12T19:28:04Z",
+            "started_at": "2026-12-12T20:04:39Z",
+            "delay_seconds": 2195,
             "kind": "started",
             "wait_cause": "unexplained",
-            "idle_seconds": 338
+            "idle_seconds": 2195
+          },
+          {
+            "job_id": "150767053539",
+            "run_id": 49016277452,
+            "name": "runner-heartbeat / clued-ci-company-linux-01",
+            "runner_name": "clued-ci-company-linux-01",
+            "created_at": "2026-12-12T19:28:04Z",
+            "started_at": "2026-12-12T20:04:39Z",
+            "delay_seconds": 2195,
+            "kind": "started",
+            "wait_cause": "unexplained",
+            "idle_seconds": 2195
           }
         ]
       }
@@ -75,7 +75,7 @@
             "site-company",
             "trust-internal"
           ],
-          "last_verified_at": "2026-12-05T05:27:07Z",
+          "last_verified_at": "2026-12-12T23:28:02Z",
           "slow_queued_probes": [],
           "state": "routable"
         },
@@ -93,7 +93,7 @@
             "site-company",
             "trust-internal"
           ],
-          "last_verified_at": "2026-12-05T05:27:07Z",
+          "last_verified_at": "2026-12-12T23:28:02Z",
           "slow_queued_probes": [],
           "state": "routable"
         },
@@ -146,7 +146,7 @@
             "site-company",
             "trust-internal"
           ],
-          "last_verified_at": "2026-12-05T05:27:07Z",
+          "last_verified_at": "2026-12-12T23:28:02Z",
           "slow_queued_probes": [],
           "state": "routable"
         },
@@ -163,7 +163,7 @@
             "site-home",
             "trust-internal"
           ],
-          "last_verified_at": "2026-12-05T05:27:07Z",
+          "last_verified_at": "2026-12-12T23:28:02Z",
           "slow_queued_probes": [],
           "state": "routable"
         }
@@ -177,28 +177,28 @@
       "slow_occurrences_by_pool": {
         "linux-docker-wsl2-v1": [
           {
-            "job_id": "145152570104",
-            "run_id": 47365080974,
-            "name": "runner-heartbeat / clued-ci-company-linux-01",
-            "runner_name": "clued-ci-company-linux-01",
-            "created_at": "2026-12-04T15:27:45Z",
-            "started_at": "2026-12-04T15:36:40Z",
-            "delay_seconds": 535,
-            "kind": "started",
-            "wait_cause": "unexplained",
-            "idle_seconds": 535
-          },
-          {
-            "job_id": "145509218073",
-            "run_id": 47467922639,
+            "job_id": "150767053182",
+            "run_id": 49016277452,
             "name": "runner-heartbeat / clued-ci-company-linux-02",
             "runner_name": "clued-ci-company-linux-02",
-            "created_at": "2026-12-05T02:30:20Z",
-            "started_at": "2026-12-05T02:35:58Z",
-            "delay_seconds": 338,
+            "created_at": "2026-12-12T19:28:04Z",
+            "started_at": "2026-12-12T20:04:39Z",
+            "delay_seconds": 2195,
             "kind": "started",
             "wait_cause": "unexplained",
-            "idle_seconds": 338
+            "idle_seconds": 2195
+          },
+          {
+            "job_id": "150767053539",
+            "run_id": 49016277452,
+            "name": "runner-heartbeat / clued-ci-company-linux-01",
+            "runner_name": "clued-ci-company-linux-01",
+            "created_at": "2026-12-12T19:28:04Z",
+            "started_at": "2026-12-12T20:04:39Z",
+            "delay_seconds": 2195,
+            "kind": "started",
+            "wait_cause": "unexplained",
+            "idle_seconds": 2195
           }
         ]
       }
