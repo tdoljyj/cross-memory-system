@@ -1,4 +1,4 @@
-// 任务 51776de0 PR-A ①：main 推送后出不出包的判定（fleet-plan.mjs）。真实 selectTree 跑在本仓库 HEAD 的真实文件清单上，
+// 任务 51776de0 PR-A ①：main 推送后发布不发布版本的判定（fleet-plan.mjs）。真实 selectTree 跑在本仓库 HEAD 的真实文件清单上，
 // 改动用“虚拟提交”（在清单上叠加改动）表示，不造真提交；GitHub 与 git 的读取注入。
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -50,13 +50,13 @@ function world({ edits = {}, tip = T, ancestor = true, runs = [], tools = ['1', 
 }
 const jobName = key => `fleet / fleet-publish ${key}`;
 
-test('只改文档：没有包内文件变化，不出包（nothing）', async () => {
+test('只改文档：没有包内文件变化，不发布版本（nothing）', async () => {
   const w = world({ edits: DOCS });
   const r = await w.plan();
   assert.equal(r.fleet, 'nothing');
 });
 
-test('改包内的 src/x.mjs：出包（publish），fleet_key 是 sha256 且同输入同值、改动不同则不同', async () => {
+test('改包内的 src/x.mjs：发布版本（publish），fleet_key 是 sha256 且同输入同值、改动不同则不同', async () => {
   const a = await world({ edits: SRC }).plan();
   assert.equal(a.fleet, 'publish');
   assert.match(a.fleet_key, /^[0-9a-f]{64}$/);
@@ -65,10 +65,10 @@ test('改包内的 src/x.mjs：出包（publish），fleet_key 是 sha256 且同
   assert.notEqual(b.fleet_key, a.fleet_key);
   const tooled = await world({ edits: SRC, tools: ['1', '2', '4'] }).plan();
   assert.equal(tooled.fleet, 'publish');
-  assert.notEqual(tooled.fleet_key, a.fleet_key, '出包工具变了，key 也变');
+  assert.notEqual(tooled.fleet_key, a.fleet_key, '发布版本的工具变了，key 也变');
 });
 
-test('只改 rollout/fleet/test/：测试不进包，不出包', async () => {
+test('只改 rollout/fleet/test/：测试不进包，不发布版本', async () => {
   assert.equal((await world({ edits: FLEET_TEST }).plan()).fleet, 'nothing');
 });
 
@@ -84,7 +84,7 @@ test('已封存包的提交不在历史里（或 git 判断不了）：plan 失�
   await assert.rejects(world({ edits: SRC, ancestor: Object.assign(new Error('git unreadable'), { code: 'GIT_UNREADABLE' }) }).plan(), { code: 'GIT_UNREADABLE' });
 });
 
-test('同一个 fleet_key 的 fleet-publish 失败过：halted 并带失败运行号；key 变了就照常出包', async () => {
+test('同一个 fleet_key 的 fleet-publish 失败过：halted 并带失败运行号；key 变了就照常发布版本', async () => {
   const key = (await world({ edits: SRC }).plan()).fleet_key;
   const failed = { id: '777', jobs: [{ name: jobName(key), conclusion: 'failure' }] };
   const halted = await world({ edits: SRC, runs: [{ id: '800', jobs: [{ name: 'plan', conclusion: 'success' }] }, failed] }).plan();
