@@ -410,10 +410,12 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
   try { poolConfig = validatePoolAlertConfig(raw.poolAlert); } catch { poolConfig = null; }
   const poolAlert = new PoolAlert({ config: poolConfig, a: companionArgv(cfg), run: (a, o) => poolRunner.run(a, o),
     dir: poolAlertDir(cfg.node.ownerProfileDirectory), clock: Date.now, uptimeMs: () => os.uptime() * 1000, node: cfg.node.nodeName });
-  const reinstallNotice = new ReinstallNotice({ readStatus: () => readStatus(values.root) });
   // PLAN-839cd26a: held/stuck upgrade operations (a rollback failure the log still carries, a recovered-without-terminal or
   // request-less operation) ride the heartbeat under their own name; the archive review pauses on them instead of naming the archive.
-  const upgradeOpsNotice = new UpgradeOpsNotice({ root: values.root, clock: Date.now });
+  const upgradeOpsNotice = new UpgradeOpsNotice({ root: values.root, node: cfg.node.nodeName, clock: Date.now });
+  // 281ec901: a rollback failure goes through the generic reinstall by itself; once the reinstall alert is up it replaces the op alert.
+  const reinstallNotice = new ReinstallNotice({ readStatus: () => readStatus(values.root), cause: () => upgradeOpsNotice.rollbackFailed() });
+  upgradeOpsNotice.yieldTo = () => reinstallNotice.active();
   alertSources.push(() => poolAlert.active(), () => retentionNotifier.active(), () => upgradeOpsNotice.active(), () => reinstallNotice.active());
   keepalive(companionArgv(cfg).keepalive());
   // M5 (ADR 0022 §6 Q1, Q2): the WSL instance this session sees, for the Owner's read-only probe. In the background; never blocks.
