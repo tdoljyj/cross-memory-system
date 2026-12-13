@@ -151,7 +151,10 @@ const BASELINE_TAG = 'fleet-node-2026.11.26-5444c2ac';
 const BASELINE_COMMIT = '5444c2ac92c93fe271d8a6d29afab86029a4939e';
 const BASELINE_VERSION = 22;
 export const STAGED_PREFLIGHT_VERSION = 27;
-const TAG_PREFIX = 'fleet-node-g';
+import { VERSION_TAG_GLOBS } from './universal.mjs';
+import { versionPrefixReader } from './accept-door.mjs';
+// 两类 tag 前缀（任务 b886f783 PR-D）：清单一次列全两类；编号段仍只认 g（v 串都是时间戳串，进不了编号段）。
+const TAG_PREFIXES = Object.freeze(VERSION_TAG_GLOBS.map(g => g.slice(0, -1)));
 const CLAIM_CONTRACT = 'clued.independent-ci.fleet-node-version-claim/1';
 // 旧 tag 注释合同：只读兼容，旧 tag 不可改写（方案 §4.2）。
 const LEGACY_CLAIM_CONTRACTS = ['clued.independent-ci.fleet-package-generation/1'];
@@ -167,9 +170,17 @@ async function packageInventory(tags) {
   const names = await tags.list();
   check(Array.isArray(names) && names.includes(BASELINE_TAG) && new Set(names).size === names.length
     && names.every(n => typeof n === 'string'), 'PUBLISH_VERSION_INVENTORY_REFUSED');
-  const versions = names.filter(n => n.startsWith(TAG_PREFIX)).map(n => n.slice('fleet-node-'.length));
+  const versions = names.filter(n => TAG_PREFIXES.some(p => n.startsWith(p))).map(n => n.slice('fleet-node-'.length));
   check(versions.every(v => versionOrderOf(v) !== null), 'PUBLISH_VERSION_INVENTORY_REFUSED');
   versions.sort(compareVersion);
+  // 同一数字主体不得在两种前缀下并存（任务 b886f783 PR-D）：一次报全冲突的 tag，不逐个抛。
+  const byBody = new Map();
+  for (const v of versions) {
+    const body = versionOrderOf(v).toString();
+    if (byBody.has(body)) byBody.get(body).push(v); else byBody.set(body, [v]);
+  }
+  const collisions = [...byBody.values()].filter(list => list.length > 1);
+  check(collisions.length === 0, 'PUBLISH_VERSION_INVENTORY_REFUSED', { collisions });
   const counted = versions.filter(v => !isTimestampVersion(v));
   check(counted.every((v, i) => versionOrderOf(v) === BigInt(BASELINE_VERSION + i + 1)), 'PUBLISH_VERSION_INVENTORY_REFUSED');
   return { versions, counted, stamped: versions.length > counted.length, nextCounted: `g${String(BASELINE_VERSION + counted.length + 1).padStart(6, '0')}` };
@@ -184,7 +195,7 @@ function gitIsAncestor(ancestor, commit) {
 
 // The next name: the next number while no timestamp exists and the newest numbered package lacks PARSER_COMMIT; otherwise
 // max(now, newest + 1 second) in Beijing time (selfcheck.mjs nextPackageVersion). Never a number again once a timestamp exists.
-export async function allocatePackageVersion(tags, { now = Date.now, isAncestor = gitIsAncestor } = {}) {
+export async function allocatePackageVersion(tags, { now = Date.now, isAncestor = gitIsAncestor, prefix = 'g' } = {}) {
   const { versions, counted, stamped, nextCounted } = await packageInventory(tags);
   if (!stamped) {
     if (counted.length === 0) return nextCounted;
@@ -192,7 +203,7 @@ export async function allocatePackageVersion(tags, { now = Date.now, isAncestor 
     check(HEX40.test(newest?.commit ?? '') && newest.version === counted.at(-1), 'PUBLISH_VERSION_INVENTORY_REFUSED', counted.at(-1));
     if (!isAncestor(PARSER_COMMIT, newest.commit)) return nextCounted;
   }
-  return nextPackageVersion(versions.at(-1), now());
+  return nextPackageVersion(versions.at(-1), now(), prefix);
 }
 
 const claimOf = s => ({ contract: CLAIM_CONTRACT, version: s.version, release_tag: s.release_tag, commit: s.commit, archive_sha256: s.archive_sha256 });
@@ -247,7 +258,7 @@ export async function transportBaseOf(tags, version, isAccepted) {
   return null;
 }
 
-function githubVersionTags(ghCommand, repo) {
+export function githubVersionTags(ghCommand, repo, { gitRun = runRetried } = {}) {
   const gitRef = name => `refs/tags/${name}`;
   const api = `repos/${repo}/git`;
   // every read and every write of a generation tag goes through the one executor (§3.1); a 404 (no such ref) is an answer, not a failure
@@ -268,7 +279,8 @@ function githubVersionTags(ghCommand, repo) {
   };
   const list = async () => {
     // Git's ref advertisement is a single inventory, unaffected by Release pagination or draft visibility.
-    const r = await runRetried({ command: ['git'], args: ['ls-remote', '--tags', `https://github.com/${repo}.git`, gitRef(BASELINE_TAG), `${gitRef(TAG_PREFIX)}*`],
+    const r = await gitRun({ command: ['git'], args: ['ls-remote', '--tags', `https://github.com/${repo}.git`, gitRef(BASELINE_TAG),
+      ...VERSION_TAG_GLOBS.map(gitRef)],
       timeout: 120_000, step: 'inventory',
       env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, sleep: ghCommand?.retry?.sleep ?? null, random: ghCommand?.retry?.random ?? Math.random });
     check(r.status === 0 && !r.error, 'PUBLISH_VERSION_INVENTORY_REFUSED');
@@ -1989,6 +2001,7 @@ export async function prepareCommit({ commit, dir, out, repo = DEFAULT_REPO, ghC
     .then(outcome => ({ rings: outcome.rings, evidence: outcome.evidence, error: releaseRefusalOf(outcome) }));   // never rejects
   // The registry (step 4) is judged once per prepare: at step 4, or at the join below when another ring refused first.
   let order = null, localPassed = false, staged = null, registry = null;
+  let versionInfo = null;   // 前缀读取结果（任务 b886f783 PR-D）：只在清单处于时间串阶段且本次要构建时才有
   const judgeRegistry = args => (registry ??= preflightStaged(args).then(value => ({ value }), error => ({ error })));
   const join = {
     staged: value => { staged = value; },
@@ -2002,7 +2015,12 @@ export async function prepareCommit({ commit, dir, out, repo = DEFAULT_REPO, ghC
     const versionTags = deps.versionTags ?? githubVersionTags(ghCommand, repo);
     const existing = await fs.stat(dir).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
     if (!existing) {
-      const version = await allocatePackageVersion(versionTags, { now: deps.clock ?? Date.now, ...(deps.isAncestor ? { isAncestor: deps.isAncestor } : {}) });
+      // 只在清单已处于时间串阶段才读前缀（任务 b886f783 PR-D）：读失败一律退 g，绝不抛；编号段发布不多这一次网络读。
+      const inventory = await packageInventory(versionTags);
+      const versionPrefix = inventory.stamped ? await (deps.versionPrefix ?? versionPrefixReader)() : null;
+      versionInfo = versionPrefix;
+      const version = await allocatePackageVersion(versionTags, { now: deps.clock ?? Date.now, prefix: versionPrefix?.prefix ?? 'g',
+        ...(deps.isAncestor ? { isAncestor: deps.isAncestor } : {}) });
       await fs.mkdir(path.dirname(dir), { recursive: true });
       const scratch = await fs.mkdtemp(path.join(path.dirname(dir), '.fleet-build-'));
       const built = path.join(scratch, 'build');
@@ -2037,7 +2055,8 @@ export async function prepareCommit({ commit, dir, out, repo = DEFAULT_REPO, ghC
       check(!checks.length, code, { checks });
       return { ...evidence, repository: repo, commit, status: 'PASS' };
     };
-    return await prepare({ ...options, version: s.version, dir, out, repo, ghCommand, deps: { ...deps, versionTags } }, beforePublish, join);
+    const prepared = await prepare({ ...options, version: s.version, dir, out, repo, ghCommand, deps: { ...deps, versionTags } }, beforePublish, join);
+    return versionInfo === null ? prepared : { ...prepared, versionPrefix: versionInfo };
   } catch (error) {
     const { rings: production, evidence, error: releaseError } = await reconciled;
     const judged = registry && await registry;

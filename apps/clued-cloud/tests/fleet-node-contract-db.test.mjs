@@ -12,7 +12,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { contractFixture } from './fleet-node-contract-fixture.mjs';
-import { ACCEPT_NOTICE_RPC, acceptResourceOf, httpStatus, readAnswer } from '../../../work/independent-ci-resident-v1/rollout/fleet/accept-door.mjs';
+import { ACCEPT_NOTICE_RPC, VERSION_PREFIX_RPC, acceptResourceOf, httpStatus, readAnswer } from '../../../work/independent-ci-resident-v1/rollout/fleet/accept-door.mjs';
 import { heartbeatPayload, supabaseHeartbeatTransport } from '../../../work/independent-ci-resident-v1/src/companion-heartbeat.mjs';
 import { grantClient } from '../../../work/independent-ci-resident-v1/upgrader/src/grant-client.mjs';
 import { cluedRpc, ownerReviewDoor } from '../../../scripts/ci/clued-work-admission.mjs';
@@ -71,6 +71,15 @@ test('fleet node contract: the package clients against the migrations', async t 
     const readNotice = httpStatus({ supabaseUrl: f.url, publishableKey: f.key, fetchImpl: f.seams.fetch, rpc: ACCEPT_NOTICE_RPC });
     assert.deepEqual(await readNotice(resource), { status: 'none' });
     await assert.rejects(readNotice(`${resource}x`), e => e.code === 'ACCEPT_DOOR_REFUSED' || /ACCEPT_DOOR_REFUSED/.test(e.message));
+  });
+
+  // 在班前缀判定的匿名读取（迁移 20261213130000_fleet_version_prefix_public_v1.sql）：包里点名它，覆盖门要求本文件调用它；
+  // 与 accept-door.mjs versionPrefixReader 的调用一致（body {}），只断言 prefix 在 VERSION_PREFIXES。
+  await t.test('fleet version prefix read (accept-door.mjs VERSION_PREFIX_RPC)', async () => {
+    const readPrefix = httpStatus({ supabaseUrl: f.url, publishableKey: f.key, fetchImpl: f.seams.fetch, rpc: VERSION_PREFIX_RPC });
+    const answer = await readPrefix(null, { body: {} });
+    assert.deepEqual(Object.keys(answer), ['prefix']);
+    assert.ok(['g', 'v'].includes(answer.prefix), JSON.stringify(answer));
   });
 
   await t.test('resident upgrade Grant door (upgrader grant-client consume)', async () => {

@@ -49,6 +49,11 @@ export const VERSION_BODY = `v[1-9][0-9]{3}${DATE_TIME}`;
 // 永久兼容：旧 tag 不可变，旧串只会越来越少，不会改写。
 export const LEGACY_VERSION_BODY = `g${LEGACY_STAMP}`;
 export const VERSION = new RegExp(`^(?:${VERSION_BODY}|${LEGACY_VERSION_BODY})$`);
+// 前缀集合（任务 b886f783 PR-D）：'g' 是现行默认，'v' 是目标前缀；发布端按服务端全局判定选用哪一个。
+// 集合外的前缀一律抛 VERSION_ORDER_REFUSED；产出串不过 VERSION 的（例如 v 串遇上五位年）同样抛，绝不静默放行。
+export const VERSION_PREFIXES = Object.freeze(['g', 'v']);
+const checkPrefix = prefix => { if (!VERSION_PREFIXES.includes(prefix)) throw new Error('VERSION_ORDER_REFUSED'); return prefix; };
+const withVersion = value => { if (versionOrderOf(value) === null) throw new Error('VERSION_ORDER_REFUSED'); return value; };
 
 // 版本的比较键：数字主体（BigInt，任意位）；不是版本串就是 null。任何地方都不存数字副本，比较键一律现算（方案 §3）。
 export function versionOrderOf(version) {
@@ -66,29 +71,33 @@ export function compareVersion(a, b) {
 }
 
 const two = n => String(n).padStart(2, '0');
-// 某个时刻的版本串（毫秒，UTC 时钟）：北京时间、到秒、不带小数。前缀仍是 g：发布端的前缀切换是 PR-D，不在本 PR。
-export function packageVersionAt(ms) {
+// 某个时刻的版本串（毫秒，UTC 时钟）：北京时间、到秒、不带小数。前缀默认 g，给 'v' 产 v 串（任务 b886f783 PR-D）。
+export function packageVersionAt(ms, prefix = 'g') {
+  checkPrefix(prefix);
   if (!Number.isFinite(ms)) throw new Error('VERSION_ORDER_REFUSED');
   const d = new Date(Math.floor(ms / 1000) * 1000 + 8 * 3600_000);
-  return `g${d.getUTCFullYear()}${two(d.getUTCMonth() + 1)}${two(d.getUTCDate())}${two(d.getUTCHours())}${two(d.getUTCMinutes())}${two(d.getUTCSeconds())}`;
+  return withVersion(`${prefix}${d.getUTCFullYear()}${two(d.getUTCMonth() + 1)}${two(d.getUTCDate())}${two(d.getUTCHours())}${two(d.getUTCMinutes())}${two(d.getUTCSeconds())}`);
 }
 
 const isTimestamp = version => versionOrderOf(version) !== null && version.length >= 12;
 const leap = year => (year % 4n === 0n && year % 100n !== 0n) || year % 400n === 0n;
 const daysIn = (year, month) => (month === 2 ? (leap(year) ? 29 : 28) : [4, 6, 9, 11].includes(month) ? 30 : 31);
-function plusOneSecond(version) {
+function plusOneSecond(version, prefix = 'g') {
+  checkPrefix(prefix);
   const body = version.slice(1);
   let year = BigInt(body.slice(0, -10));
   let [month, day, hour, minute, second] = [2, 4, 6, 8, 10].map(i => Number(body.slice(body.length - 10 + i - 2, body.length - 10 + i)));
   if (++second > 59) { second = 0; if (++minute > 59) { minute = 0; if (++hour > 23) { hour = 0;
     if (++day > daysIn(year, month) || day > 31) { day = 1; if (++month > 12) { month = 1; year += 1n; } } } } }
-  return `g${year}${two(month)}${two(day)}${two(hour)}${two(minute)}${two(second)}`;
+  return withVersion(`${prefix}${year}${two(month)}${two(day)}${two(hour)}${two(minute)}${two(second)}`);
 }
 // max(now, last + 1 second)：同号不重发、永不倒退。`last` 是迄今最新的版本串（或 null / 旧编号）。
-export function nextPackageVersion(last, ms) {
-  const now = packageVersionAt(ms);
+// prefix 默认 g；给 'v' 时产出与进位都必须是过得了 VERSION 的 v 串，否则 VERSION_ORDER_REFUSED（任务 b886f783 PR-D）。
+export function nextPackageVersion(last, ms, prefix = 'g') {
+  checkPrefix(prefix);
+  const now = packageVersionAt(ms, prefix);
   if (last === null || last === undefined || !isTimestamp(last)) return now;
-  return compareVersion(now, last) > 0 ? now : plusOneSecond(last);
+  return compareVersion(now, last) > 0 ? now : plusOneSecond(last, prefix);
 }
 
 // 人看的显示：时间戳版本给北京时间，旧编号给原名；其余为 null。

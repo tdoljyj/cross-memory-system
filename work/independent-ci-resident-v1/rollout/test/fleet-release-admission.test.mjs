@@ -675,13 +675,14 @@ test('b886f783 PR-A：20261212060000 登记为必需，探针读证据校验函�
   assert.match(probe, /packageVersion/);
   assert.match(probe, /fleet_version_order_v1\(text\)/);
   assert.match(probe, /fleet_version_prefix_v1\(\)/);
-  // 20261212080000 与 20261213120000 依赖本条，本条没应用时它们也不可能已应用，所以生产现状里三条一起缺。
+  // 20261212080000、20261213120000（PR-G）与 20261213130000（PR-D）都依赖本条，本条没应用时它们也不可能已应用，所以生产现状里四条一起缺。
   const gates = '20261212080000_fleet_version_gates_v1.sql';
   const drop = '20261213120000_drop_fleet_evidence_v1_branch.sql';
-  const absent = new Set([file, gates, drop]);
+  const prefix = '20261213130000_fleet_version_prefix_public_v1.sql';
+  const absent = new Set([file, gates, drop, prefix]);
   const applied = plan.filter(entry => !absent.has(entry.file)).map(({ name, version, digest }) => ({ name, version, digest }));
-  // 生产现状：别的迁移都在，这条（和依赖它的 20261212080000）没应用，探针读回假。
-  assert.deepEqual(missingMigrations(plan, { base: true, applied, interfaces: Object.fromEntries(plan.map(entry => [entry.probe, !absent.has(entry.file)])) }), [file, gates, drop]);
+  // 生产现状：别的迁移都在，这条（和依赖它的三条）没应用，探针读回假。缺项按清单顺序 [file, gates, drop, prefix]。
+  assert.deepEqual(missingMigrations(plan, { base: true, applied, interfaces: Object.fromEntries(plan.map(entry => [entry.probe, !absent.has(entry.file)])) }), [file, gates, drop, prefix]);
   assert.deepEqual(missingMigrations(plan, { base: true, applied: plan.map(({ name, version, digest }) => ({ name, version, digest })),
     interfaces: Object.fromEntries(plan.map(entry => [entry.probe, true])) }), []);
   const notRequired = JSON.parse(readFileSync(new URL('../fleet/release-migrations-not-required.json', import.meta.url), 'utf8'));
@@ -701,17 +702,19 @@ test('b886f783 PR-A2：20261212080000 登记为必需；生产现状快照只缺
   // 通知标题与标签函数的补丁锚点来自 20261208010000：不登记它，A2 在生产上找不到锚点；登记了而不依赖它，顺序无保证。
   assert.ok(row.requires.includes('20261208010000_owner_notice_package_label_v1.sql'));
   const drop = '20261213120000_drop_fleet_evidence_v1_branch.sql';
+  const prefixFile = '20261213130000_fleet_version_prefix_public_v1.sql';
   assert.ok(plan.findIndex(entry => entry.file === file) < plan.findIndex(entry => entry.file === drop), '排在 PR-G 之前');
+  assert.ok(plan.findIndex(entry => entry.file === file) < plan.findIndex(entry => entry.file === prefixFile), '排在 20261213130000 之前');
   const ledger = entries => entries.map(({ name, version, digest }) => ({ name, version, digest }));
-  // 假想的“A2 之前”的生产：别的迁移都在、函数体是旧文本。A2 与依赖它的 PR-G 读回假；三个旧探针按新文本读也读回假，所以那样的库发布会被拒。
-  const gone = new Set([file, drop]);
+  // 假想的“A2 之前”的生产：别的迁移都在、函数体是旧文本。A2、PR-G 与 PR-D 读回假；三个旧探针按新文本读也读回假，所以那样的库发布会被拒。
+  const gone = new Set([file, drop, prefixFile]);
   const before = { base: true, applied: ledger(plan.filter(entry => !gone.has(entry.file))),
     interfaces: Object.fromEntries(plan.map(entry => [entry.probe, !gone.has(entry.file)])) };
-  assert.deepEqual(missingMigrations(plan, before), [file, drop]);
-  // 生产现状：A2 已应用，只缺 PR-G。
-  const productionNow = { base: true, applied: ledger(plan.filter(entry => entry.file !== drop)),
-    interfaces: Object.fromEntries(plan.map(entry => [entry.probe, entry.file !== drop])) };
-  assert.deepEqual(missingMigrations(plan, productionNow), [drop]);
+  assert.deepEqual(missingMigrations(plan, before), [file, drop, prefixFile]);
+  // 生产现状：A2 已应用，只缺 PR-G 与 PR-D（两条都排在 A2 之后）。
+  const productionNow = { base: true, applied: ledger(plan.filter(entry => entry.file !== drop && entry.file !== prefixFile)),
+    interfaces: Object.fromEntries(plan.map(entry => [entry.probe, entry.file !== drop && entry.file !== prefixFile])) };
+  assert.deepEqual(missingMigrations(plan, productionNow), [drop, prefixFile]);
   const after = { base: true, applied: ledger(plan), interfaces: Object.fromEntries(plan.map(entry => [entry.probe, true])) };
   assert.deepEqual(missingMigrations(plan, after), []);
   // 自锁的样子：迁移已应用，而某个旧探针读回假（旧探针只认旧文本时的情形），发布闸门整条拒。
@@ -720,6 +723,38 @@ test('b886f783 PR-A2：20261212080000 登记为必需；生产现状快照只缺
     assert.throws(() => missingMigrations(plan, { ...after, interfaces: { ...after.interfaces, [probe]: false } }),
       { code: 'FLEET_MIGRATION_INTERFACE_MISMATCH' }, probe);
   }
+  const notRequired = JSON.parse(readFileSync(new URL('../fleet/release-migrations-not-required.json', import.meta.url), 'utf8'));
+  assert.equal(notRequired.some(entry => entry.file === file), false, '登记为必需，不再声明“不需要发布”');
+});
+
+// 任务 b886f783 PR-D：前缀的公开只读入口迁移登记为必需，配探针 fleetVersionPrefixPublic。没应用时发布端只退回 g、不出错，
+// 登记是为了让发布门与迁移一致、列车对账不再报未登记。探针核私有判定、公开函数的 definer 与匿名可执行。
+test('b886f783 PR-D：20261213130000 登记为必需，排在清单末尾；生产现状只缺它一条，应用后不缺', () => {
+  const file = '20261213130000_fleet_version_prefix_public_v1.sql';
+  const plan = planOf('a'.repeat(40));
+  const row = plan.find(entry => entry.file === file);
+  assert.ok(row, '清单里有这条迁移');
+  assert.equal(row.probe, 'fleetVersionPrefixPublic');
+  assert.deepEqual(row.requires, ['20261212060000_fleet_version_v2.sql']);
+  assert.equal(plan.at(-1).file, file, '排在清单末尾');
+  const sql = readbackSql(plan);
+  const start = sql.indexOf("'fleetVersionPrefixPublic', (");
+  assert.ok(start >= 0);
+  const probe = sql.slice(start).split(/\n'[A-Za-z]+', \(/)[0];
+  assert.match(probe, /clued_private\.fleet_version_prefix_v1\(\)/);
+  assert.match(probe, /public\.clued_fleet_version_prefix_v1\(\)/);
+  assert.match(probe, /p\.prosecdef/);
+  assert.match(probe, /has_function_privilege\('anon'/);
+  const ledger = entries => entries.map(({ name, version, digest }) => ({ name, version, digest }));
+  // PR-D 排在清单末尾，PR-G 在它之前且生产未应用时，缺项包含 PR-G 与 PR-D 两条。
+  const dropFile = '20261213120000_drop_fleet_evidence_v1_branch.sql';
+  const productionNow = { base: true, applied: ledger(plan.filter(entry => entry.file !== file && entry.file !== dropFile)),
+    interfaces: Object.fromEntries(plan.map(entry => [entry.probe, entry.file !== file && entry.file !== dropFile])) };
+  assert.deepEqual(missingMigrations(plan, productionNow), [dropFile, file]);
+  const after = { base: true, applied: ledger(plan), interfaces: Object.fromEntries(plan.map(entry => [entry.probe, true])) };
+  assert.deepEqual(missingMigrations(plan, after), []);
+  assert.throws(() => missingMigrations(plan, { ...after, interfaces: { ...after.interfaces, fleetVersionPrefixPublic: false } }),
+    { code: 'FLEET_MIGRATION_INTERFACE_MISMATCH' });
   const notRequired = JSON.parse(readFileSync(new URL('../fleet/release-migrations-not-required.json', import.meta.url), 'utf8'));
   assert.equal(notRequired.some(entry => entry.file === file), false, '登记为必需，不再声明“不需要发布”');
 });

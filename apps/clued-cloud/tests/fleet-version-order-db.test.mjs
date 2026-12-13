@@ -243,3 +243,21 @@ test('发布探针 fleetEvidenceCleanup：迁移应用后读回为真，证据�
   await d.admin.query(body.replace(`if e->'schemaVersion' is distinct from '2'::jsonb then`, `if e->'schemaVersion' not in ('1'::jsonb,'2'::jsonb) then`));
   assert.equal((await interfaces()).fleetEvidenceCleanup, false);
 });
+
+// b886f783 PR-D（用例 8）：公开匿名读取只包一层私有判定；只给 anon 执行，其余角色一律 permission denied。
+test('public.clued_fleet_version_prefix_v1：anon 得到 { prefix } 且与私有函数一致；其余角色拒绝', async t => {
+  const d = await setup(t);
+  const anonPrefix = async () => (await d.anon.query('select public.clued_fleet_version_prefix_v1() v')).rows[0].v;
+  assert.deepEqual(await anonPrefix(), { prefix: 'g' }, '没有任何证据时是 g');
+  const desk = await d.addNode('desk');
+  const source = d.digest('desk source');
+  assert.equal((await heartbeat(d, desk, source, at => v2(desk.id, source, at, 'v20261213093000'))).status, 'ok');
+  assert.equal((await anonPrefix()).prefix, 'v');
+  assert.deepEqual(await anonPrefix(), { prefix: await prefix(d) }, '与私有判定同一结论');
+  for (const role of ['authenticated', 'service_role']) {
+    await d.admin.query(`set role ${role}`);
+    try {
+      await assert.rejects(d.admin.query('select public.clued_fleet_version_prefix_v1()'), /permission denied/);
+    } finally { await d.admin.query('reset role'); }
+  }
+});
