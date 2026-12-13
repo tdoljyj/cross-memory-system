@@ -102,8 +102,8 @@ function rolePolicy(role, letter, fleet, installedCi, { toolchainSha = hex(32), 
 
 // One node: its installed package (generation 1) and its root. `fleet`: the shared record facts (another value: a node outside the fleet).
 // companionAccount: the node runs its companion under its own account (install\companion-account.json, the profile's ownerSid).
-// policyContract: the installed policy's contract (default policy.example.json's /7, whose train it keeps; /8 and later carry the fleet's
-// train, policy.mjs FLEET_TRAIN, on: as the nodes in the field do).
+// policyContract: the installed policy's contract (default policy.example.json's /7; the policy has no train block, a key that is gone and
+// dropped when read).
 export async function nodeSite(t, letter, fleet, { now = Date.now(), companionAccount = false, heartbeat = false, policyContract = null,
   recordOverrides = {}, roleImages = {}, recordSourceFiles = sourceFiles(),
   nodeExe = Buffer.from(`fixture node runtime ${letter}\n`), toolchainSha = hex(32) } = {}) {

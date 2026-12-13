@@ -10,8 +10,6 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { HEX64, check, parseBoundedJson, sha256 } from './canonical.mjs';
-import { trainProtocolVersion, validatePolicy } from './policy.mjs';
-import { readBounded } from './store.mjs';
 import { fileURLToPath } from 'node:url';
 import { BUNDLE_PRUNE_EVERY_MS, Companion, UpgradeLane, argv as companionArgv, validateCompanionConfig } from './companion.mjs';
 import { UpgradeMailbox } from './upgrade-mailbox.mjs';
@@ -293,18 +291,6 @@ export async function acquireCompanionLock(dir, root, { alive = pid => companion
   return lock;
 }
 
-// 伴随进程和服务读取同一份安装策略。读不到可信策略时只暂停派发通道，其他通道照常工作。
-export async function companionTrainDispatchPorts({ root, repo, ciSourceManifestSha256, nodeProfileSha256, dispatchTrainEffect }) {
-  let protocolVersion = null;
-  try {
-    const bytes = await readBounded(path.join(root, 'config', 'policy.json'), 65_536, 'COMPANION_TRAIN_POLICY_REFUSED');
-    const policy = validatePolicy(parseBoundedJson(bytes, 65_536, 'COMPANION_TRAIN_POLICY_REFUSED'));
-    if (policy.repo === repo && policy.ciSourceManifestSha256 === ciSourceManifestSha256 && policy.nodeProfileSha256 === nodeProfileSha256)
-      protocolVersion = trainProtocolVersion(policy.train);
-  } catch { /* no dispatch authority from this installation read */ }
-  return { trainProtocolVersion: protocolVersion, dispatchTrainEffect };
-}
-
 export async function main(args = process.argv.slice(2), { dispatchTrainEffect, authorizeTrainRecovery } = {}) {
   const { values } = parseArgs({ args, options: { root: { type: 'string' }, 'config-sha256': { type: 'string' } } });
   check(typeof values.root === 'string' && path.isAbsolute(values.root) && HEX64.test(values['config-sha256'] ?? ''), 'COMPANION_ARGS_REQUIRED');
@@ -375,7 +361,6 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
   // PR page status went with the old road (PR-A).
   const statusNode = raw.status?.node ?? null;
   check(statusNode === cfg.node.nodeName || statusNode === null, 'COMPANION_NODE_IDENTITY_CHANGED');
-  const trainDispatch = { trainProtocolVersion: null, dispatchTrainEffect };
   // Read receipts only: never open/seal/append the service's chain from the companion.
   const retentionNotifier = new RetentionNotifier({ receipts: new ReceiptChain(path.join(values.root, 'state', 'receipts'), Date.now),
     reviewUpgradeOrdinals: async () => {
@@ -397,7 +382,7 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
   // Only for the repository the panel workflow is in (panel-dispatch.mjs#PANEL_REPO); tools/build-package.mjs refuses a configuration that names another one.
   const panelDispatch = validatePanelDispatchConfig(raw.panelDispatch).enabled && raw.repo === PANEL_REPO
     ? new PanelDispatcher({ nodeName: cfg.node.nodeName, repo: raw.repo, ghExe: raw.ghExe, clock: Date.now, run: (a, o) => panelRunner.run(a, o), readStatus: () => readStatus(values.root),
-      notify: async () => {}, trainProtocolVersion: null, dispatchTrainEffect,   // its notices stay on the node (Owner 12-10)
+      notify: async () => {}, trainProtocolVersion: null, dispatchTrainEffect,   // its notices stay on the node (Owner 12-10); null: never a plain POST (the default 1 would send)
       state: await PanelDispatchState.open(path.join(cfg.node.ownerProfileDirectory, 'AppData', 'Local', 'CluedIndependentCI', 'companion-panel-dispatch.json')) })
     : null;
   // The merge reconcile lane went with the old road (PR-A): it scheduled and judged merge work on the PR page.

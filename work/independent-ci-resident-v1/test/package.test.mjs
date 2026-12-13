@@ -9,7 +9,7 @@ import { PACKAGE_CONTRACT, UPGRADER_CONFIG_CONTRACT, buildPackage, importClosure
 import * as packageTool from '../tools/build-package.mjs';
 import { selectSuites } from '../../../scripts/ci/ci-required-selection.mjs';
 import { installedIntegrity } from '../src/service-ports.mjs';
-import { FLEET_TRAIN, installedTrainLanding, validatePolicy } from '../src/policy.mjs';
+import { validatePolicy } from '../src/policy.mjs';
 import { canonicalJson, sha256 } from '../src/canonical.mjs';
 import { readBounded } from '../src/store.mjs';
 import { nodeProfileSha256 } from '../src/node-profile.mjs';
@@ -231,36 +231,48 @@ test('generation import check rejects missing modules, existing outside modules 
   }
 });
 
-// DESIGN §41.9 step 4: the train mode is one fleet value. The generic upgrade hands each node's installed policy back to build-package
-// unchanged (rollout/fleet/install.mjs#configInputsFor), so the mode a node was first installed with stayed for good (2026-11-14:
-// turing ACTIVE on shadow, desk-w-591 STANDBY on on, one Source). Every /8+ package carries the fleet's train instead.
-test('package: every /8+ policy gets the fleet train (on, nonFrontRuns, audit, push landing, batchMax 1), whatever the installed node carried; /7 is left alone', async t => {
-  const i = await inputs(t);
+// 旧列车残留（task a423a4fe）：节点 policy 合同里的 train 段已删。已装节点的 policy 仍带它，通用升级把它原样交给 build-package；
+// 新代码读到即丢弃，不再注入车队值。
+async function v10PolicyFor(i) {
   const v10 = JSON.parse(await fs.readFile(path.join(HERE, 'config', 'policy.v10.example.json'), 'utf8'));
   Object.assign(v10, { node: i.policyInput.node, nodeProfileSha256: i.policyInput.nodeProfileSha256 });
   v10.companion.userSid = i.policyInput.companion.userSid; v10.linux.distribution = i.policyInput.linux.distribution;
-  const built = [];
-  for (const [name, train] of [['shadow', { ...v10.train, enabled: 'shadow' }], ['on-other-tuning', { ...v10.train, enabled: 'on', nonFrontRuns: false, maintenanceEveryMs: 1_200_000 }],
-    ['off', { ...v10.train, enabled: 'off', sweep: 'gate' }], ['push-batch', { ...v10.train, sweep: 'audit', landing: 'push', batchMax: 3 }]]) {
-    const policyFile = path.join(i.root, `policy-${name}.json`), out = path.join(i.root, `pkg-${name}`);
-    await fs.writeFile(policyFile, JSON.stringify({ ...v10, train }));
-    await buildPackage({ out, policyFile, companionFile: i.companionFile, nodeExe: i.node, recordDir: i.record });
-    built.push(JSON.parse(await fs.readFile(path.join(out, 'config', 'policy.json'), 'utf8')).train);
+  return v10;
+}
+const OLD_TRAIN_V7 = { enabled: 'shadow', nonFrontRuns: true, maintenanceEveryMs: 600_000, maintenanceMaxPerDay: 200 };
+const OLD_TRAIN = { enabled: 'on', nonFrontRuns: true, maintenanceEveryMs: 600_000, maintenanceMaxPerDay: 200, slotHardCapMinutes: 120,
+  frontBatchBudgetMs: 3_600_000, sweepFreshMs: 900_000, fullSweepMaxMs: 21_600_000, sweep: 'audit', landing: 'push' };
+
+test('package: a policy input that carries the old train block builds a policy without train that passes validatePolicy', async t => {
+  const i = await inputs(t);
+  const v10 = await v10PolicyFor(i);
+  const policyFile = path.join(i.root, 'policy-with-train.json'), out = path.join(i.root, 'pkg-with-train');
+  await fs.writeFile(policyFile, JSON.stringify({ ...v10, train: OLD_TRAIN }));
+  await buildPackage({ out, policyFile, companionFile: i.companionFile, nodeExe: i.node, recordDir: i.record });
+  const built = JSON.parse(await fs.readFile(path.join(out, 'config', 'policy.json'), 'utf8'));
+  assert.equal(Object.hasOwn(built, 'train'), false);
+  assert.doesNotThrow(() => validatePolicy(built));
+});
+
+test('policy: a /10 policy without a train block passes validatePolicy', async t => {
+  const i = await inputs(t);
+  const v10 = await v10PolicyFor(i);
+  assert.equal(Object.hasOwn(v10, 'train'), false, 'the example carries no train block');
+  assert.doesNotThrow(() => validatePolicy(v10));
+});
+
+test('policy: an installed old policy that still carries train still passes validatePolicy (the compatibility surface is unchanged)', async t => {
+  const i = await inputs(t);
+  const v10 = await v10PolicyFor(i);
+  for (const withTrain of [{ ...v10, train: OLD_TRAIN }, { ...i.policyInput, train: OLD_TRAIN_V7 }]) {
+    assert.doesNotThrow(() => validatePolicy(withTrain));
   }
-  assert.deepEqual(built[0], { enabled: 'on', nonFrontRuns: true, maintenanceEveryMs: 600_000, maintenanceMaxPerDay: 200, slotHardCapMinutes: 120,
-    frontBatchBudgetMs: 3_600_000, sweepFreshMs: 900_000, fullSweepMaxMs: 21_600_000, sweep: 'audit', landing: 'push' });
-  // ADR 0018 §8.7: push with one PR per batch; batchMax stays out of FLEET_TRAIN, so 1 comes from its one default (trainBatchMax)
-  assert.equal(FLEET_TRAIN.landing, 'push');
-  assert.equal(Object.hasOwn(FLEET_TRAIN, 'batchMax'), false, 'FLEET_TRAIN carries no batchMax: the default 1');
-  for (const train of built) {
-    assert.deepEqual(train, built[0]);
-    assert.equal(Object.hasOwn(train, 'batchMax'), false);
-    assert.deepEqual(installedTrainLanding({ train }), { landing: 'push', batchMax: 1 });
-  }
-  // a /7 policy cannot carry 'on' (POLICY_TRAIN_ON_NOT_SUPPORTED): its train goes through as it was
-  const out7 = path.join(i.root, 'pkg-v7');
-  await buildPackage({ out: out7, policyFile: i.policyFile, companionFile: i.companionFile, nodeExe: i.node, recordDir: i.record });
-  assert.deepEqual(JSON.parse(await fs.readFile(path.join(out7, 'config', 'policy.json'), 'utf8')).train, i.policyInput.train);
+});
+
+test('policy: validatePolicy drops the old train block from the policy it returns', async t => {
+  const i = await inputs(t);
+  const v10 = await v10PolicyFor(i);
+  for (const withTrain of [{ ...v10, train: OLD_TRAIN }, { ...i.policyInput, train: OLD_TRAIN_V7 }]) assert.equal(Object.hasOwn(validatePolicy(withTrain), 'train'), false);
 });
 
 // DESIGN §76: every installed node's policy still carries `relay` and its companion.json `hints` (the removed hosted relay); the generic
