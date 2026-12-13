@@ -2470,37 +2470,14 @@ Case 'self-pull: stop on deterministic failure and resume transient preflight' {
     $stop = Get-FleetPreflightState $operation 'FIRST_INSTALL_INPUTS_NOT_ACCEPTED' $fixtureNow
     Yes ($retry.phase -ceq 'RETRY_PREFLIGHT' -and ([DateTimeOffset]$retry.retryAt) -gt $fixtureNow) 'self-pull:preflight-transient-backs-off'
     Yes ($stop.phase -ceq 'FAILED') 'self-pull:preflight-definitive-failure-stops'
-    $folder = Get-FleetPreflightDirectory $work $operation
-    $longSubtree = '\\?\' + $folder + '\' + ('a' * 100) + '\' + ('b' * 100)
-    [void][IO.Directory]::CreateDirectory($longSubtree)
-    [IO.File]::WriteAllText(($longSubtree + '\fixture'), 'kept during backoff')
     $stateFile = Join-Path $FleetDeliveryRoot ('claims\' + $operation + '.json')
     Write-FleetOperatorRecord $stateFile $retry
-    Remove-FleetPreflightWork $work $operation
-    Yes (([IO.File]::Exists($longSubtree + '\fixture')) -and -not (Test-FleetPreflightDue $operation)) 'self-pull:preflight-retains-workspace-during-backoff'
+    Yes (-not (Test-FleetPreflightDue $operation)) 'self-pull:preflight-not-due-during-backoff'
     $retry.retryAt = $fixtureNow.AddMinutes(-1).ToString('o')
     Write-FleetOperatorRecord $stateFile $retry
-    Yes ((Test-FleetPreflightDue $operation) -and (Get-FleetPreflightDirectory $work $operation) -ceq $folder) 'self-pull:retry-reuses-workspace'
+    Yes (Test-FleetPreflightDue $operation) 'self-pull:retry-is-due-again-after-the-backoff'
     Write-FleetOperatorRecord $stateFile $stop
-    Remove-FleetPreflightWork $work $operation
-    Yes (-not (Test-FleetPreflightDue $operation) -and -not [IO.Directory]::Exists($folder)) 'self-pull:durably-stopped-preflight-reclaims-workspace'
-    # 63e31283：非指针所指、有 spent 和 nonce 一致的 declined 的工作目录可回收；只有 spent、没有 declined 的仍保留。
-    $declinedOp = 'a1000000-0000-4000-8000-000000000008'
-    $spentOp = 'a1000000-0000-4000-8000-000000000009'
-    $declinedFolder = Get-FleetPreflightDirectory $work $declinedOp
-    $spentFolder = Get-FleetPreflightDirectory $work $spentOp
-    [void][IO.Directory]::CreateDirectory($declinedFolder)
-    [void][IO.Directory]::CreateDirectory($spentFolder)
-    [IO.File]::WriteAllText((Join-Path $declinedFolder 'fixture'), 'declined')
-    [IO.File]::WriteAllText((Join-Path $spentFolder 'fixture'), 'spent')
-    $launchNonce = '2f6a1f4e-0000-4000-8000-00000000000a'
-    Write-FleetOperatorRecord (Join-Path $FleetDeliveryRoot ('claims\' + $declinedOp + '.spent.json')) @{ operationId = $declinedOp; nonce = $launchNonce } -Create
-    Write-FleetOperatorRecord (Join-Path $FleetDeliveryRoot ('claims\' + $declinedOp + '.declined.json')) @{ operationId = $declinedOp
-      nonce = $launchNonce; sessionId = 1; at = $fixtureNow.ToString('o') } -Create
-    Write-FleetOperatorRecord (Join-Path $FleetDeliveryRoot ('claims\' + $spentOp + '.spent.json')) @{ operationId = $spentOp; nonce = $launchNonce } -Create
-    Remove-FleetPreflightWork $work $operation
-    Yes (-not [IO.Directory]::Exists($declinedFolder)) 'self-pull:declined-preflight-reclaims-workspace'
-    Yes ([IO.Directory]::Exists($spentFolder)) 'self-pull:spent-without-decline-retains-workspace'
+    Yes (-not (Test-FleetPreflightDue $operation)) 'self-pull:durably-stopped-preflight-is-never-due-again'
   } finally { [IO.Directory]::Delete(('\\?\' + $work), $true) }
 }
 
@@ -3570,8 +3547,9 @@ if (-not $CheckPreservedConnection) { exit 7 }
       foreach ($d in @($parent, $outside)) { [void][IO.Directory]::CreateDirectory($d) }
       [IO.File]::WriteAllText((Join-Path $outside 'keep.txt'), 'canary')
       $old1 = Join-Path $parent ('a' * 32); $old2 = Join-Path $parent ('0123456789abcdef' * 2)
-      foreach ($d in @($old1, $old2)) { [void][IO.Directory]::CreateDirectory((Join-Path $d 'x\tree')); [IO.File]::WriteAllBytes((Join-Path $d 'x\tree\big.bin'), (New-Object byte[] 65536)) }
-      $keepers = @((Join-Path $parent ('1' * 64)), (Join-Path $parent 'tools'), (Join-Path $parent 'prereq'), (Join-Path $parent 'reinstall-00000000-0000-4000-8000-000000000001'),
+      $legacy = Join-Path $parent 'reinstall-00000000-0000-4000-8000-000000000001'
+      foreach ($d in @($old1, $old2, $legacy)) { [void][IO.Directory]::CreateDirectory((Join-Path $d 'x\tree')); [IO.File]::WriteAllBytes((Join-Path $d 'x\tree\big.bin'), (New-Object byte[] 65536)) }
+      $keepers = @((Join-Path $parent ('1' * 64)), (Join-Path $parent 'tools'), (Join-Path $parent 'prereq'),
         (Join-Path $parent 'not-a-run'), (Join-Path $parent ('B' * 32)), (Join-Path $parent ('c' * 31)))
       foreach ($d in $keepers) { [void][IO.Directory]::CreateDirectory($d); [IO.File]::WriteAllText((Join-Path $d 'f.txt'), 'x') }
       $link = Join-Path $parent ('d' * 32)
@@ -3584,8 +3562,8 @@ if (-not $CheckPreservedConnection) { exit 7 }
       $lock = [IO.File]::Open((Join-Path $held '.run.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
       try { $went = try { $null = @(Remove-BootstrapRunDirectories $parent $null); 'on' } catch { 'threw: ' + $_.Exception.Message } } finally { $lock.Dispose() }
       Yes ($went -ceq 'on') ('cleanup:does-not-throw ' + $went)
-      Yes (-not [IO.Directory]::Exists($old1) -and -not [IO.Directory]::Exists($old2)) 'cleanup:earlier-run-directories-removed'
-      Yes (@($keepers | Where-Object { -not [IO.Directory]::Exists($_) }).Count -eq 0) 'cleanup:other-directories-kept (shared caches, reinstall work, other names)'
+      Yes (-not [IO.Directory]::Exists($old1) -and -not [IO.Directory]::Exists($old2) -and -not [IO.Directory]::Exists($legacy)) 'cleanup:earlier-run-and-legacy-reinstall-directories-removed'
+      Yes (@($keepers | Where-Object { -not [IO.Directory]::Exists($_) }).Count -eq 0) 'cleanup:other-directories-kept (shared caches, other names)'
       Yes ([IO.Directory]::Exists($link) -and [IO.Directory]::Exists($inner) -and [IO.File]::Exists((Join-Path $outside 'keep.txt')) -and
         [IO.File]::ReadAllText((Join-Path $outside 'keep.txt')) -ceq 'canary') 'cleanup:a-link-is-never-followed-or-removed'
       Yes ([IO.Directory]::Exists($held)) 'cleanup:a-directory-a-live-run-holds-is-kept'
@@ -3606,12 +3584,126 @@ if (-not $CheckPreservedConnection) { exit 7 }
       if ([IO.Directory]::Exists($base)) { [IO.Directory]::Delete($base, $true) }
     }
     $bootstrap = $functions['Invoke-Bootstrap']
-    Yes ($bootstrap -match '(?s)if \(-not \$delivery\) \{[^}]*Remove-BootstrapRunDirectories \$WorkParent[^}]*\}\s*\$script:Work = if \(\$delivery\)') 'cleanup:earlier-runs-removed-before-this-run-makes-its-directory'
+    Yes ($bootstrap -match '(?s)Remove-BootstrapRunDirectories \$WorkParent\)\s*\r?\n\s*\$script:Work = Join-Path \$WorkParent \(\[Guid\]::NewGuid\(\)\.ToString\(''N''\)\)') 'cleanup:earlier-runs-removed-before-this-run-makes-its-directory'
     Yes ($bootstrap -match '(?s)CreateDirectory\(\$script:Work\).*?\.run\.lock') 'cleanup:this-run-holds-its-lock-from-the-start'
     Yes ($bootstrap -match '(?s)Out-InstallStageResult \$h \$v.*?Remove-BootstrapRunWork') 'cleanup:removed-when-BOOTSTRAP_DONE'
     Yes ($bootstrap -match "(?s)Out-Result \`$st 'host' \`$h\.last; Remove-BootstrapRunWork") 'cleanup:removed-when-FLEET_LIFECYCLE_COMPLETE'
     Yes ($bootstrap -match "(?s)Out-Result \`$last\.status 'host' \`$last; Remove-BootstrapRunWork") 'cleanup:removed-when-the-approved-lane-completes'
     Yes ($bootstrap -notmatch 'Remove-BootstrapRunWork[^\r\n]*exit 1') 'cleanup:a-failed-run-keeps-its-directory'
+  }
+
+  # Task 2a2297d1 (PLAN-2a2297d1 §二): the reinstall delivery channel named its work directory after the operation and kept it by
+  # operation state; every channel now makes a fresh 32-hex directory per run and holds its .run.lock (read access, others may read),
+  # and the one sweep before a run makes its directory removes every earlier directory no live run holds — the legacy reinstall-<guid>
+  # names included. A directory that cannot be removed is reported in the result (leftoverWorkDirectories), never thrown, and never
+  # changes the install's verdict. The elevated stage holds the result directory's lock for its whole run, so a directory stays "in
+  # use" while the elevated child runs even after its parent has exited.
+  Case 'cleanup:sweeps-legacy-reinstall-dirs' {
+    foreach ($name in @('Remove-BootstrapWork', 'Remove-BootstrapRunDirectories', 'Remove-BootstrapRunWork')) {
+      if (-not $functions.ContainsKey($name)) { throw ($name + ' does not exist') }
+      . ([scriptblock]::Create($functions[$name]))
+    }
+    $base = Join-Path ([IO.Path]::GetTempPath()) ('cb-legacy-' + [Guid]::NewGuid().ToString('N'))
+    $parent = Join-Path $base 'CluedBootstrap'
+    $claims = Join-Path $base 'claims'
+    try {
+      foreach ($d in @($parent, $claims)) { [void][IO.Directory]::CreateDirectory($d) }
+      # three legacy reinstall directories (spent without declined, phase FAILED, no claim record at all) and one unheld 32-hex run directory
+      $hex = 'abcdef0123456789abcdef0123456789'
+      $dirs = @(@('71000000-0000-4000-8000-000000000031', '71000000-0000-4000-8000-000000000032', '71000000-0000-4000-8000-000000000033') |
+          ForEach-Object { Join-Path $parent ('reinstall-' + $_) }) + (Join-Path $parent $hex)
+      foreach ($d in $dirs) { [void][IO.Directory]::CreateDirectory((Join-Path $d 'prereq')); [IO.File]::WriteAllText((Join-Path $d 'elevated-install-1.txt'), 'x') }
+      [IO.File]::WriteAllText((Join-Path $claims '71000000-0000-4000-8000-000000000031.spent.json'), '{"operationId":"71000000-0000-4000-8000-000000000031"}')
+      [IO.File]::WriteAllText((Join-Path $claims '71000000-0000-4000-8000-000000000032.json'), '{"operationId":"71000000-0000-4000-8000-000000000032","phase":"FAILED"}')
+      $rep = @(); $went = try { $rep = @(Remove-BootstrapRunDirectories $parent $null); 'on' } catch { 'threw: ' + $_.Exception.Message }
+      $dump = (@($rep) | ForEach-Object { if ($_ -is [string]) { 'str:' + $_ } else { 'path=' + $_.path + ' removed=' + $_.removed + ' err=' + $_.error } }) -join ' | '
+      Yes ($went -ceq 'on') ('cleanup:legacy-sweep-does-not-throw ' + $went + ' report=[' + $dump + ']')
+      foreach ($d in $dirs) { Yes (-not [IO.Directory]::Exists($d)) ('cleanup:legacy-sweep-removed ' + [IO.Path]::GetFileName($d)) }
+    } finally { if ([IO.Directory]::Exists($base)) { [IO.Directory]::Delete($base, $true) } }
+  }
+  Case 'cleanup:keeps-dir-held-by-live-lock' {
+    foreach ($name in @('Remove-BootstrapWork', 'Remove-BootstrapRunDirectories', 'Remove-BootstrapRunWork')) {
+      if (-not $functions.ContainsKey($name)) { throw ($name + ' does not exist') }
+      . ([scriptblock]::Create($functions[$name]))
+    }
+    $base = Join-Path ([IO.Path]::GetTempPath()) ('cb-held-' + [Guid]::NewGuid().ToString('N'))
+    $parent = Join-Path $base 'CluedBootstrap'
+    try {
+      [void][IO.Directory]::CreateDirectory($parent)
+      $held = Join-Path $parent ('7' * 32)
+      [void][IO.Directory]::CreateDirectory($held)
+      # a live run holds its lock with read access, others may read: the sweep's exclusive open fails, the directory stays
+      $lock = [IO.File]::Open((Join-Path $held '.run.lock'), 'OpenOrCreate', 'Read', 'ReadWrite')
+      try { $null = @(Remove-BootstrapRunDirectories $parent $null) } finally { $lock.Dispose() }
+      Yes ([IO.Directory]::Exists($held)) 'cleanup:held-directory-survives-the-sweep'
+      $rep2 = @(Remove-BootstrapRunDirectories $parent $null)
+      $dump2 = (@($rep2) | ForEach-Object { if ($_ -is [string]) { 'str:' + $_ } else { 'path=' + $_.path + ' removed=' + $_.removed + ' err=' + $_.error } }) -join ' | '
+      Yes (-not [IO.Directory]::Exists($held)) ('cleanup:held-directory-goes-once-the-lock-is-released report=[' + $dump2 + ']')
+    } finally { if ([IO.Directory]::Exists($base)) { [IO.Directory]::Delete($base, $true) } }
+  }
+  Case 'cleanup:reports-undeletable' {
+    foreach ($name in @('Remove-BootstrapWork', 'Remove-BootstrapRunDirectories', 'Remove-BootstrapRunWork', 'Out-Result', 'ConvertTo-JsonLine', 'ConvertTo-PlainData')) {
+      if (-not $functions.ContainsKey($name)) { throw ($name + ' does not exist') }
+      . ([scriptblock]::Create($functions[$name]))
+    }
+    $base = Join-Path ([IO.Path]::GetTempPath()) ('cb-undeletable-' + [Guid]::NewGuid().ToString('N'))
+    $parent = Join-Path $base 'CluedBootstrap'
+    try {
+      [void][IO.Directory]::CreateDirectory($parent)
+      $bad = Join-Path $parent ('8' * 32)
+      $good = Join-Path $parent ('9' * 32)
+      foreach ($d in @($bad, $good)) { [void][IO.Directory]::CreateDirectory($d) }
+      [IO.File]::WriteAllText((Join-Path $bad 'blocked.txt'), 'x')
+      # a file inside the directory is held exclusively: the directory cannot be removed, the sweep reports it and keeps going
+      $hold = [IO.File]::Open((Join-Path $bad 'blocked.txt'), 'Open', 'ReadWrite', 'None')
+      try {
+        $script:Cleaned = @(Remove-BootstrapRunDirectories $parent $null)
+        $script:Work = $good
+        $left = @($script:Cleaned | Where-Object { -not $_.removed })
+        Yes ($left.Count -eq 1 -and $left[0].path -ceq $bad -and [string]$left[0].error) ('cleanup:the-undeletable-directory-is-reported-with-path-and-error ' + (@($script:Cleaned) -join '|'))
+        Yes ([IO.Directory]::Exists($bad) -and -not [IO.Directory]::Exists($good)) 'cleanup:the-rest-is-removed-and-the-sweep-does-not-stop'
+        $line = Out-Result 'BOOTSTRAP_DONE' 'host' $null
+        $o = $js.DeserializeObject($line)
+        Yes ($o['status'] -ceq 'BOOTSTRAP_DONE' -and $null -ne $o['leftoverWorkDirectories'] -and
+            (@($o['leftoverWorkDirectories']).Count -eq 1) -and ([string]$o['leftoverWorkDirectories'][0].path) -ceq $bad -and
+            [string]$o['leftoverWorkDirectories'][0].error) ('cleanup:the-result-carries-the-leftovers ' + $line)
+      } finally { $hold.Dispose() }
+    } finally {
+      $script:Cleaned = $null; $script:Work = $null
+      if ([IO.Directory]::Exists($base)) { [IO.Directory]::Delete($base, $true) }
+    }
+  }
+  Case 'delivery:per-run-directory' {
+    $bootstrap = $functions['Invoke-Bootstrap']
+    Yes ($bootstrap -notmatch 'Get-FleetPreflightDirectory' -and $bootstrap -notmatch 'Remove-FleetPreflightWork') 'delivery:no-operation-named-work-directory-left'
+    Yes ($bootstrap -notmatch '\(-not \$delivery\)') 'delivery:every-channel-sweeps-and-locks-the-same-way'
+    Yes ($bootstrap -match '(?s)Remove-BootstrapRunDirectories \$WorkParent\)\s*\r?\n\s*\$script:Work = Join-Path \$WorkParent \(\[Guid\]::NewGuid\(\)\.ToString\(''N''\)\)') 'delivery:a-fresh-32hex-directory-per-run-after-the-sweep'
+    Yes ($bootstrap -match '(?s)CreateDirectory\(\$script:Work\)\s*\r?\n\s*try \{ \$script:RunLock = \[IO\.File\]::Open\(\(Join-Path \$script:Work ''\.run\.lock''\)') 'delivery:every-run-holds-its-lock-with-read-access'
+  }
+  Case 'stage:holds-result-dir-lock' {
+    if (-not $functions.ContainsKey('Hold-BootstrapResultDirectoryLock')) { throw 'Hold-BootstrapResultDirectoryLock does not exist' }
+    . ([scriptblock]::Create($functions['Hold-BootstrapResultDirectoryLock']))
+    Yes ($functions['Invoke-Stage'] -match 'Hold-BootstrapResultDirectoryLock \$out') 'stage:the-elevated-stage-holds-the-result-directory-lock'
+    $base = Join-Path ([IO.Path]::GetTempPath()) ('cb-stage-lock-' + [Guid]::NewGuid().ToString('N'))
+    $resultDir = Join-Path $base 'result'
+    try {
+      [void][IO.Directory]::CreateDirectory($resultDir)
+      $script:ResultDirLock = $null
+      Hold-BootstrapResultDirectoryLock (Join-Path $resultDir 'result.json')
+      Yes ([IO.File]::Exists((Join-Path $resultDir '.run.lock'))) 'stage:the-lock-file-is-created'
+      $opened = $true; $exclusive = $null
+      try { $exclusive = [IO.File]::Open((Join-Path $resultDir '.run.lock'), 'OpenOrCreate', 'ReadWrite', 'None') } catch { $opened = $false }
+      Yes (-not $opened) 'stage:an-external-exclusive-open-fails-while-the-stage-runs'
+      if ($exclusive) { $exclusive.Dispose() }
+      if ($script:ResultDirLock) { $script:ResultDirLock.Dispose(); $script:ResultDirLock = $null }
+      $exclusive = $null
+      try { $exclusive = [IO.File]::Open((Join-Path $resultDir '.run.lock'), 'OpenOrCreate', 'ReadWrite', 'None') } catch { }
+      Yes ($null -ne $exclusive) 'stage:the-directory-is-free-again-when-the-stage-is-over'
+      if ($exclusive) { $exclusive.Dispose() }
+    } finally {
+      if ($script:ResultDirLock) { $script:ResultDirLock.Dispose(); $script:ResultDirLock = $null }
+      if ([IO.Directory]::Exists($base)) { [IO.Directory]::Delete($base, $true) }
+    }
   }
 
   # The one JSON writer (Fable ruling 11-19 renew-key section 4.4a; the same defect as first-install-host.ps1, drill 3bc571a6 A1): under

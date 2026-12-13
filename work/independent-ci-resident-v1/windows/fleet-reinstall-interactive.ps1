@@ -273,11 +273,6 @@ function Get-FleetPreflightState([string]$operationId, [string]$code, [DateTimeO
   }
 }
 
-function Get-FleetPreflightDirectory([string]$parent, [string]$operationId) {
-  if ($operationId -cnotmatch '^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$') { throw 'FLEET_REINSTALL_SUBJECT_CHANGED' }
-  Join-Path $parent ('reinstall-' + $operationId)
-}
-
 function Test-FleetPreflightDue([string]$operationId) {
   $claim = Join-Path $FleetDeliveryRoot ('claims\' + $operationId)
   if ([IO.File]::Exists($claim + '.spent.json') -or [IO.File]::Exists($claim + '.launched.json')) { return $false }
@@ -339,37 +334,6 @@ function Update-FleetOwnerReturn {
   return $true
 }
 
-function Remove-FleetPreflightWork([string]$parent, [string]$keepOperation, [string]$finishedOperation) {
-  $longParent = '\\?\' + $parent
-  if (-not [IO.Directory]::Exists($longParent) -or
-      (([IO.File]::GetAttributes($longParent) -band [IO.FileAttributes]::ReparsePoint) -ne 0)) { return }
-  foreach ($work in [IO.Directory]::EnumerateDirectories($longParent, 'reinstall-*')) {
-    if ([IO.Path]::GetFileName($work) -cnotmatch '^reinstall-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$') { continue }
-    $id = $Matches[1]
-    $lock = $null
-    try {
-      # A launch that reached RunAs is only reclaimed when a matching decline says no elevated run happened.
-      if ($id -cne $finishedOperation -and [IO.File]::Exists((Join-Path $FleetDeliveryRoot ('claims\' + $id + '.spent.json'))) -and
-          -not (Test-FleetDeclinedLaunch $id)) { continue }
-      if ($id -ceq $keepOperation -and $id -cne $finishedOperation) {
-        $stateFile = Join-Path $FleetDeliveryRoot ('claims\' + $id + '.json')
-        if (-not [IO.File]::Exists($stateFile) -or (Read-FleetDeliveryJson $stateFile 4096).phase -cne 'FAILED') { continue }
-      }
-      $file = Join-Path $FleetDeliveryRoot ('claims\' + $id + '.preflight.lock')
-      $lock = [IO.File]::Open($file, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
-      $dirs = [Collections.Generic.Queue[string]]::new()
-      $dirs.Enqueue($work)
-      $safe = $true
-      while ($dirs.Count -and $safe) {
-        $dir = $dirs.Dequeue()
-        if ([IO.File]::GetAttributes($dir) -band [IO.FileAttributes]::ReparsePoint) { $safe = $false; break }
-        foreach ($child in [IO.Directory]::EnumerateDirectories($dir)) { $dirs.Enqueue($child) }
-      }
-      if ($safe) { [IO.Directory]::Delete($work, $true) }
-    } catch { } finally { if ($lock) { $lock.Dispose() } }
-  }
-}
-
 function Write-FleetReinstallClaim([string]$operationId, [string]$phase, [string]$code, [switch]$Create) {
   $file = Join-Path $FleetDeliveryRoot ('claims\' + $operationId + '.json')
   $value = Get-FleetPreflightState $operationId $code ([DateTimeOffset]::UtcNow)
@@ -421,7 +385,6 @@ function Invoke-FleetInteractiveReinstall {
   if (-not [IO.File]::Exists((Join-Path $FleetDeliveryRoot 'pending.json'))) { return }
   $pending = Read-FleetDeliveryJson (Join-Path $FleetDeliveryRoot 'pending.json') 16384
   if ($pending.operatorSid -cne $identity.User.Value) { return }
-  Remove-FleetPreflightWork 'C:\ProgramData\CluedBootstrap' $pending.operationId
   # A declined launch is never launched again by itself: only the owner leaving and coming back earns one new operation.
   if (Update-FleetOwnerReturn) { return }
   $delivery = Get-FleetReinstallDelivery $identity.User.Value ''
