@@ -153,3 +153,48 @@ test('touches：提交相对父提交是否改到包内文件（看板用）', a
   assert.deepEqual(await run(SRC), { commit: T, touches: true });
   assert.deepEqual(await run(FLEET_TEST), { commit: T, touches: false });
 });
+
+// halted 子命令（看板只读用）：一行 JSON，不写 GITHUB_OUTPUT
+import { mkdtempSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { main } from '../fleet/fleet-plan.mjs';
+
+async function haltedRun(w, argv, env = {}) {
+  const out = [], write = process.stdout.write;
+  process.stdout.write = chunk => { out.push(String(chunk)); return true; };
+  try { await main(argv, { GITHUB_REPOSITORY: 'o/r', GH_TOKEN: 't', ...env }, w.io); } finally { process.stdout.write = write; }
+  assert.equal(out.length, 1);
+  assert.ok(out[0].endsWith('\n'));
+  return JSON.parse(out[0]);
+}
+
+test('halted：同一个 key 有失败 job，输出 halted:true 并带 run_id', async () => {
+  const key = (await world({ edits: SRC }).plan()).fleet_key;
+  const w = world({ edits: SRC, runs: [{ id: '777', jobs: [{ name: jobName(key), conclusion: 'failure' }] }] });
+  assert.deepEqual(await haltedRun(w, ['halted', T]), { commit: T, halted: true, fleet: 'halted', fleet_key: key, run_id: '777' });
+});
+
+test('halted：同一个 key 先遇成功 job、更早才有失败，输出 halted:false', async () => {
+  const key = (await world({ edits: SRC }).plan()).fleet_key;
+  const w = world({ edits: SRC, runs: [{ id: '9', jobs: [{ name: jobName('f'.repeat(64)), conclusion: 'success' }] },
+    { id: '777', jobs: [{ name: jobName(key), conclusion: 'failure' }] }] });
+  const r = await haltedRun(w, ['halted', T]);
+  assert.equal(r.halted, false);
+  assert.equal(r.run_id, null);
+});
+
+test('halted：不带提交参数，用尖端判定，不要求 GITHUB_SHA', async () => {
+  const key = (await world({ edits: SRC }).plan()).fleet_key;
+  const w = world({ edits: SRC, runs: [{ id: '777', jobs: [{ name: jobName(key), conclusion: 'failure' }] }] });
+  const r = await haltedRun(w, ['halted'], { GITHUB_SHA: undefined });
+  assert.equal(r.commit, T);
+  assert.equal(r.halted, true);
+  assert.ok(w.calls.includes('tip'));
+});
+
+test('halted：缺 GH_TOKEN 退出码非 0（USAGE，写明 halted 用法），也不写 GITHUB_OUTPUT', async () => {
+  const output = join(mkdtempSync(join(process.env.TEMP ?? tmpdir(), 'halted-')), 'out.txt');
+  await assert.rejects(main(['halted', T], { GITHUB_REPOSITORY: 'o/r', GITHUB_OUTPUT: output }, world().io), e => e.code === 'USAGE' && /halted/.test(e.message));
+  assert.equal(existsSync(output), false);
+});

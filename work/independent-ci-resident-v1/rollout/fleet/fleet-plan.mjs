@@ -3,6 +3,8 @@
 //
 //   node fleet-plan.mjs plan [<commit>]    the migrate-on-main workflow's plan job: writes fleet= and fleet_key= to GITHUB_OUTPUT
 //   node fleet-plan.mjs touches <commit>   the board: whether the commit changes a file of the package tree (one JSON line)
+//   node fleet-plan.mjs halted [<commit>]  the board, read only: one JSON line {commit, halted, fleet, fleet_key, run_id}; the commit defaults
+//                                          to the tip of main (GITHUB_REPOSITORY, GH_TOKEN); GITHUB_OUTPUT is not written
 //
 // planFleet answers one of four, in this order:
 //   not_tip   the commit is not the tip of main: a newer push decides, nothing is read;
@@ -152,9 +154,20 @@ function gitIo(root, github) {
   };
 }
 
-export async function main(argv, env = process.env) {
+// `io`: a test seam, used in place of the git and GitHub readers
+export async function main(argv, env = process.env, io = null) {
   const [sub, arg] = argv;
   const root = fileURLToPath(new URL('../../../..', import.meta.url));
+  if (sub === 'halted') {
+    check(env.GITHUB_REPOSITORY && env.GH_TOKEN, 'USAGE', 'fleet-plan.mjs halted [<commit>] (GITHUB_REPOSITORY, GH_TOKEN)');
+    const reader = io ?? gitIo(root, githubIo({ repository: env.GITHUB_REPOSITORY, token: env.GH_TOKEN }));
+    const commit = arg ?? await reader.tip();
+    check(/^[0-9a-f]{40}$/.test(commit ?? ''), 'USAGE', 'fleet-plan.mjs halted [<commit>]');
+    const r = await planFleet({ commit, io: reader });
+    const result = { commit, halted: r.fleet === 'halted', fleet: r.fleet, fleet_key: r.fleet_key ?? null, run_id: r.run_id ?? null };
+    process.stdout.write(`${JSON.stringify(result)}\n`);
+    return result;
+  }
   const commit = arg ?? env.GITHUB_SHA;
   check(/^[0-9a-f]{40}$/.test(commit ?? ''), 'USAGE', 'fleet-plan.mjs plan|touches [<commit>]');
   if (sub === 'touches') {
