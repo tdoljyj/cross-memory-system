@@ -4,7 +4,6 @@ name: clued-cloud-node22-install
 # installs on Node 24 (npm 11). npm 10 validates the lockfile more strictly,
 # so a lockfile that npm 11 accepts can still fail `npm ci` on Node 22.
 # This job installs on the declared engines floor to catch that drift.
-# Task 8f1b1d80: red-and-behind-main self-heal probe. Comment-only line; workflow behaviour is unchanged.
 
 on:
   pull_request:
