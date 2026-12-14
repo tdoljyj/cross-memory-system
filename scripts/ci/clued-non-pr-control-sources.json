@@ -728,10 +728,9 @@
             "Linux",
             "X64",
             "clued",
-            "pool-general",
             "trust-internal",
-            "cap-docker-linux",
             "runtime-wsl2",
+            "cap-probe-oneshot",
             "runner-company-linux-01"
           ],
           "steps": [
@@ -763,7 +762,7 @@
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "3e1cb86ffaaab2589b76ff68cdb0886957d5ebf6fd66a281849341d02c4c49a4",
+        "definition_sha256": "e788b050f8011c46d3a1ab125e6dd3a6afcc5c6355360c285142f27f424e6768",
         "job_id": "leave-company-linux-01"
       },
       {
@@ -779,13 +778,17 @@
             "Linux",
             "X64",
             "clued",
-            "pool-general",
             "trust-internal",
-            "cap-docker-linux",
             "runtime-wsl2",
+            "cap-probe-oneshot",
             "runner-company-linux-01"
           ],
           "steps": [
+            {
+              "name": "Probe B acceptance observations (Linux)",
+              "run": "set -uo pipefail\nprobe_image=ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f\necho \"PROBE_B timestamp $(date -u +%Y-%m-%dT%H:%M:%SZ) runner $RUNNER_NAME\"\necho \"PROBE_B DOCKER_HOST ${DOCKER_HOST:-<unset>}\"\nls -l /var/run/docker.sock 2>&1 || echo 'PROBE_B no /var/run/docker.sock'\ndocker info --format 'PROBE_B rootless={{.Rootless}} cgroup_version={{.CgroupVersion}} cgroup_driver={{.CgroupDriver}}' 2>&1 || echo 'PROBE_B docker info failed'\ndocker image inspect --format 'PROBE_B image_size_bytes={{.Size}}' \"$probe_image\" 2>&1 || echo 'PROBE_B image inspect failed'\nif docker run --rm --cgroupns=private --entrypoint sleep \"$probe_image\" 0 > /dev/null 2>&1; then\n  echo 'PROBE_B cgroupns_private=ok'\nelse\n  echo 'PROBE_B cgroupns_private=failed'\nfi\nif timeout 5 bash -c 'exec 3<>/dev/tcp/10.0.2.2/18765' 2>/dev/null; then\n  echo 'PROBE_B 10.0.2.2:18765=reachable (expected unreachable)' >&2\nelse\n  echo 'PROBE_B 10.0.2.2:18765=unreachable (expected)'\nfi\nif timeout 5 bash -c 'exec 3<>/dev/tcp/198.18.0.1/5000' 2>/dev/null; then\n  echo 'PROBE_B 198.18.0.1:5000=reachable (expected)'\nelse\n  echo 'PROBE_B 198.18.0.1:5000=unreachable (expected reachable)' >&2\nfi\n",
+              "shell": "bash"
+            },
             {
               "env": {
                 "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
@@ -814,7 +817,7 @@
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "5ff5c46e9ba9368e065094757031bd78c470d91c4fdbfdfc2590b14030115ca1",
+        "definition_sha256": "4eb267d67412597f730a34b3a822f7de20bce47bf6e5b24e38dfc9592a172234",
         "job_id": "check-company-linux-01"
       },
       {
@@ -2086,7 +2089,7 @@
     },
     ".github/workflows/clued-runner-isolation-probe.yml": {
       "family": "runner_isolation_probe",
-      "source_sha256": "f3763c3b0399257c86ad473576e9dab0222bdaddfdb1f6022f14a2e86ba77ce8",
+      "source_sha256": "fa592140e1787f9fa6e5766322089edebc79b71cd135ae30a3c2fe9832fe38ff",
       "source_yaml_lines": [
         "# Runner isolation probe (cbe653ca, one-job runner step 2). Run by hand for one slot: job 1 leaves a marker in the",
         "# work root, HOME/USERPROFILE, TEMP and the machine-level temp directory, starts a detached background process, and stores one credential (Windows",
@@ -2365,7 +2368,7 @@
         "    name: leave / clued-ci-company-linux-01",
         "    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'clued-ci-company-linux-01')",
         "    needs: admission-gate",
-        "    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-01]",
+        "    runs-on: [self-hosted, Linux, X64, clued, trust-internal, runtime-wsl2, cap-probe-oneshot, runner-company-linux-01]",
         "    timeout-minutes: 10",
         "    steps:",
         "      - name: Leave markers (Linux)",
@@ -2410,9 +2413,34 @@
         "    name: check / clued-ci-company-linux-01",
         "    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'clued-ci-company-linux-01')",
         "    needs: [admission-gate, leave-company-linux-01]",
-        "    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-01]",
+        "    runs-on: [self-hosted, Linux, X64, clued, trust-internal, runtime-wsl2, cap-probe-oneshot, runner-company-linux-01]",
         "    timeout-minutes: 10",
         "    steps:",
+        "      - name: Probe B acceptance observations (Linux)",
+        "        shell: bash",
+        "        run: |",
+        "          set -uo pipefail",
+        "          probe_image=ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f",
+        "          echo \"PROBE_B timestamp $(date -u +%Y-%m-%dT%H:%M:%SZ) runner $RUNNER_NAME\"",
+        "          echo \"PROBE_B DOCKER_HOST ${DOCKER_HOST:-<unset>}\"",
+        "          ls -l /var/run/docker.sock 2>&1 || echo 'PROBE_B no /var/run/docker.sock'",
+        "          docker info --format 'PROBE_B rootless={{.Rootless}} cgroup_version={{.CgroupVersion}} cgroup_driver={{.CgroupDriver}}' 2>&1 || echo 'PROBE_B docker info failed'",
+        "          docker image inspect --format 'PROBE_B image_size_bytes={{.Size}}' \"$probe_image\" 2>&1 || echo 'PROBE_B image inspect failed'",
+        "          if docker run --rm --cgroupns=private --entrypoint sleep \"$probe_image\" 0 > /dev/null 2>&1; then",
+        "            echo 'PROBE_B cgroupns_private=ok'",
+        "          else",
+        "            echo 'PROBE_B cgroupns_private=failed'",
+        "          fi",
+        "          if timeout 5 bash -c 'exec 3<>/dev/tcp/10.0.2.2/18765' 2>/dev/null; then",
+        "            echo 'PROBE_B 10.0.2.2:18765=reachable (expected unreachable)' >&2",
+        "          else",
+        "            echo 'PROBE_B 10.0.2.2:18765=unreachable (expected)'",
+        "          fi",
+        "          if timeout 5 bash -c 'exec 3<>/dev/tcp/198.18.0.1/5000' 2>/dev/null; then",
+        "            echo 'PROBE_B 198.18.0.1:5000=reachable (expected)'",
+        "          else",
+        "            echo 'PROBE_B 198.18.0.1:5000=unreachable (expected reachable)' >&2",
+        "          fi",
         "      - name: Nothing of job 1 is left (Linux)",
         "        shell: bash",
         "        env:",
@@ -2738,7 +2766,7 @@
         "          echo \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"",
         ""
       ],
-      "workflow_blob": "859b4d6eedf033ceab7016124c02eb7c7c7292df",
+      "workflow_blob": "63224342b2ee47894f15f03042cfa96232033a36",
       "workflow_definition": {
         "concurrency": {
           "cancel-in-progress": false,
@@ -2806,13 +2834,17 @@
               "Linux",
               "X64",
               "clued",
-              "pool-general",
               "trust-internal",
-              "cap-docker-linux",
               "runtime-wsl2",
+              "cap-probe-oneshot",
               "runner-company-linux-01"
             ],
             "steps": [
+              {
+                "name": "Probe B acceptance observations (Linux)",
+                "run": "set -uo pipefail\nprobe_image=ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f\necho \"PROBE_B timestamp $(date -u +%Y-%m-%dT%H:%M:%SZ) runner $RUNNER_NAME\"\necho \"PROBE_B DOCKER_HOST ${DOCKER_HOST:-<unset>}\"\nls -l /var/run/docker.sock 2>&1 || echo 'PROBE_B no /var/run/docker.sock'\ndocker info --format 'PROBE_B rootless={{.Rootless}} cgroup_version={{.CgroupVersion}} cgroup_driver={{.CgroupDriver}}' 2>&1 || echo 'PROBE_B docker info failed'\ndocker image inspect --format 'PROBE_B image_size_bytes={{.Size}}' \"$probe_image\" 2>&1 || echo 'PROBE_B image inspect failed'\nif docker run --rm --cgroupns=private --entrypoint sleep \"$probe_image\" 0 > /dev/null 2>&1; then\n  echo 'PROBE_B cgroupns_private=ok'\nelse\n  echo 'PROBE_B cgroupns_private=failed'\nfi\nif timeout 5 bash -c 'exec 3<>/dev/tcp/10.0.2.2/18765' 2>/dev/null; then\n  echo 'PROBE_B 10.0.2.2:18765=reachable (expected unreachable)' >&2\nelse\n  echo 'PROBE_B 10.0.2.2:18765=unreachable (expected)'\nfi\nif timeout 5 bash -c 'exec 3<>/dev/tcp/198.18.0.1/5000' 2>/dev/null; then\n  echo 'PROBE_B 198.18.0.1:5000=reachable (expected)'\nelse\n  echo 'PROBE_B 198.18.0.1:5000=unreachable (expected reachable)' >&2\nfi\n",
+                "shell": "bash"
+              },
               {
                 "env": {
                   "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
@@ -3083,10 +3115,9 @@
               "Linux",
               "X64",
               "clued",
-              "pool-general",
               "trust-internal",
-              "cap-docker-linux",
               "runtime-wsl2",
+              "cap-probe-oneshot",
               "runner-company-linux-01"
             ],
             "steps": [
@@ -3361,7 +3392,7 @@
           "contents": "read"
         }
       },
-      "workflow_definition_sha256": "706291adf8bf1fdb00486be1882305d0398604ba3c6063f76567c62a171a5620"
+      "workflow_definition_sha256": "7c7f5f5049c61ab4fa7c542062460f32601a1827f65dc954765d90f17890cc1a"
     }
   }
 }

@@ -46,9 +46,9 @@ export const NON_PR_CONTROL_FILES=freeze({
   },
   ".github/workflows/clued-runner-isolation-probe.yml": {
     "family": "runner_isolation_probe",
-    "workflow_blob": "859b4d6eedf033ceab7016124c02eb7c7c7292df",
-    "source_sha256": "f3763c3b0399257c86ad473576e9dab0222bdaddfdb1f6022f14a2e86ba77ce8",
-    "workflow_definition_sha256": "706291adf8bf1fdb00486be1882305d0398604ba3c6063f76567c62a171a5620",
+    "workflow_blob": "63224342b2ee47894f15f03042cfa96232033a36",
+    "source_sha256": "fa592140e1787f9fa6e5766322089edebc79b71cd135ae30a3c2fe9832fe38ff",
+    "workflow_definition_sha256": "7c7f5f5049c61ab4fa7c542062460f32601a1827f65dc954765d90f17890cc1a",
     "triggers": [
       "workflow_dispatch"
     ],
@@ -58,8 +58,8 @@ export const NON_PR_CONTROL_FILES=freeze({
       "check-company-win-01": "340a36705cdb1d6b12c85367c28f7bf7367ec58ee7d592cb8ea03d4ee0311ecd",
       "leave-home-win-01": "f70708caec0144e8ba3873d7b66b75fa03bcf9458769a921f97c4e53210660bb",
       "check-home-win-01": "3d0e35032996d6226a4c94c1ab1a82fb8c875dac30205c0ecd6af9b1a7ff3f65",
-      "leave-company-linux-01": "3e1cb86ffaaab2589b76ff68cdb0886957d5ebf6fd66a281849341d02c4c49a4",
-      "check-company-linux-01": "5ff5c46e9ba9368e065094757031bd78c470d91c4fdbfdfc2590b14030115ca1",
+      "leave-company-linux-01": "e788b050f8011c46d3a1ab125e6dd3a6afcc5c6355360c285142f27f424e6768",
+      "check-company-linux-01": "4eb267d67412597f730a34b3a822f7de20bce47bf6e5b24e38dfc9592a172234",
       "leave-company-linux-02": "beef1cb97ccf03fa38aaa40963ae0ab6a2844420c01b11ed60671e6cd25715c6",
       "check-company-linux-02": "1bea3f3f57d43ecb18fd6231591c6bf575e816c2f0c80b448787b433e966ac59",
       "leave-company-linux-03": "08ab7ce5c0face40989dd047c5ea453352466e38f482ba2abde599a1589f6280",

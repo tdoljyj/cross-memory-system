@@ -275,7 +275,7 @@ jobs:
     name: leave / clued-ci-company-linux-01
     if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'clued-ci-company-linux-01')
     needs: admission-gate
-    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-01]
+    runs-on: [self-hosted, Linux, X64, clued, trust-internal, runtime-wsl2, cap-probe-oneshot, runner-company-linux-01]
     timeout-minutes: 10
     steps:
       - name: Leave markers (Linux)
@@ -320,9 +320,34 @@ jobs:
     name: check / clued-ci-company-linux-01
     if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'clued-ci-company-linux-01')
     needs: [admission-gate, leave-company-linux-01]
-    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-01]
+    runs-on: [self-hosted, Linux, X64, clued, trust-internal, runtime-wsl2, cap-probe-oneshot, runner-company-linux-01]
     timeout-minutes: 10
     steps:
+      - name: Probe B acceptance observations (Linux)
+        shell: bash
+        run: |
+          set -uo pipefail
+          probe_image=ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          echo "PROBE_B timestamp $(date -u +%Y-%m-%dT%H:%M:%SZ) runner $RUNNER_NAME"
+          echo "PROBE_B DOCKER_HOST ${DOCKER_HOST:-<unset>}"
+          ls -l /var/run/docker.sock 2>&1 || echo 'PROBE_B no /var/run/docker.sock'
+          docker info --format 'PROBE_B rootless={{.Rootless}} cgroup_version={{.CgroupVersion}} cgroup_driver={{.CgroupDriver}}' 2>&1 || echo 'PROBE_B docker info failed'
+          docker image inspect --format 'PROBE_B image_size_bytes={{.Size}}' "$probe_image" 2>&1 || echo 'PROBE_B image inspect failed'
+          if docker run --rm --cgroupns=private --entrypoint sleep "$probe_image" 0 > /dev/null 2>&1; then
+            echo 'PROBE_B cgroupns_private=ok'
+          else
+            echo 'PROBE_B cgroupns_private=failed'
+          fi
+          if timeout 5 bash -c 'exec 3<>/dev/tcp/10.0.2.2/18765' 2>/dev/null; then
+            echo 'PROBE_B 10.0.2.2:18765=reachable (expected unreachable)' >&2
+          else
+            echo 'PROBE_B 10.0.2.2:18765=unreachable (expected)'
+          fi
+          if timeout 5 bash -c 'exec 3<>/dev/tcp/198.18.0.1/5000' 2>/dev/null; then
+            echo 'PROBE_B 198.18.0.1:5000=reachable (expected)'
+          else
+            echo 'PROBE_B 198.18.0.1:5000=unreachable (expected reachable)' >&2
+          fi
       - name: Nothing of job 1 is left (Linux)
         shell: bash
         env:

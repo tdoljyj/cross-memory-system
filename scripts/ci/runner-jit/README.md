@@ -25,9 +25,9 @@
 
 ## 槽表（`node-profiles.json`）
 
-- 每个未退役 runner 是一个槽，`runner.jit_enabled` 是开关（目前全部为 false）。
+- 每个未退役 runner 是一个槽，`runner.jit_enabled` 是开关（目前只有 `clued-ci-company-linux-01` 为 true，其余槽为 false；该槽用探针 profile `linux-docker-wsl2-probe-v1`）。
 - labels = `required_custom_labels` 去掉 OS 标签，加上 `capabilities`、`site-<site>`、`route_label`。
-- 指纹钉在主机上：`hosts[].identity_fingerprint`。仓库里没有节点公钥记录，目前为空，所以没有槽能签发。
+- 指纹钉在主机上：`hosts[].identity_fingerprint`。company-primary 已登记指纹（`3e991d…c64b`），home-primary 仍为空，所以目前只有 company-primary 主机的槽能签发。
 - `runner_jit.retired_names`：签发后顺带清理的旧注册名。
 - `auto_update_after_registration` 为 false。
 
