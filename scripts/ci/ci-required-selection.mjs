@@ -846,6 +846,9 @@ export function wallSeconds(seconds, concurrency = 1) {
 const missingBase = (base) => !base || /^0+$/.test(base);
 const BASE_REQUIRED = 'CI_BASE_SHA is required for this suite';
 const TEST_LIST = /^\{tests:(.+)\}$/;
+// fleet-publish-chain.e2e.test.mjs runs only in the fleet-publish-chain suite (win32): it rehearses the whole publish chain,
+// needs the clued-cloud dependencies and a Windows world; resident-node's {tests:rollout/test} must not take it (task e4117208 T4).
+const EXCLUDED_TEST_FILES = new Set(['rollout/test/fleet-publish-chain.e2e.test.mjs']);
 
 // hosted: a CI job's expansion. The trusted side passes it and its core count to the candidate's (readCandidate), whose
 // environment has no GITHUB_ACTIONS (test-env.mjs keep), so both sides expand the same command alike.
@@ -869,7 +872,8 @@ export function expandArgv(argv, { cwd, root, base, report, listUnit = () => uni
     if (arg === '{unit-concurrency}') return [`--test-concurrency=${hosted ? testConcurrency(cores) : 2}`];
     const tests = TEST_LIST.exec(arg);
     if (tests) {
-      const files = readdirSync(path.join(cwd, tests[1])).filter((name) => name.endsWith('.test.mjs')).sort()
+      const files = readdirSync(path.join(cwd, tests[1])).filter((name) => name.endsWith('.test.mjs'))
+        .filter((name) => !EXCLUDED_TEST_FILES.has(`${tests[1]}/${name}`)).sort()
         .map((name) => `${tests[1]}/${name}`);
       if (files.length === 0) throw new Error(`no test files in ${tests[1]}`);
       // Candidate comparison keeps the declared list order, including when the trusted selector predates timing.
