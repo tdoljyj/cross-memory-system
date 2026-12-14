@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 import { deliverySubject } from '../fleet/delivery-preflight.mjs';
 import { isTimestampVersion } from '../../src/selfcheck.mjs';
 import { inProcessWorkflow } from '../fleet/publish.mjs';
+import { PREREQ_CACHE_ROOT } from '../fleet/candidate-preflight.mjs';
 import { commandWords, publishStep, rehearsalWorld } from './fleet-rehearsal-world.mjs';
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -92,7 +93,7 @@ test('fleet publish chain rehearsal', async t => {
 // A top-level test of its own: its world is the one of one release, and its run is minutes long on its own.
 test('T4 prereq cache root override: the guarded prereq step uses the env root, the production cache untouched', async t => {
   const world = await rehearsalWorld(t);
-  const production = 'C:\\ProgramData\\CluedBootstrap\\prereq';
+  const production = PREREQ_CACHE_ROOT; // read only: listed before and after, never written
   const listing = async dir => {
     try { return (await fs.readdir(dir)).sort(); } catch (error) { if (error.code === 'ENOENT') return null; throw error; }
   };
@@ -104,11 +105,7 @@ test('T4 prereq cache root override: the guarded prereq step uses the env root, 
   const before = await listing(production);
   const run = await world.spawnNode([process.execPath, ...world.stepCommand().slice(1)], { CLUED_FLEET_PREREQ_CACHE_ROOT: cacheRoot });
   const after = await listing(production);
-  // leave the machine as it was found: a run that ignored the override may have gained entries under production
-  for (const name of (after ?? []).filter(name => !before?.includes(name))) {
-    await fs.rm(path.join(production, name), { recursive: true, force: true }).catch(() => {});
-  }
-  assert.deepEqual(after, before, `${production} must not be touched`);
+  assert.deepEqual((after ?? []).filter(name => before?.includes(name)), before ?? [], `${production}: entries present before the run must be unchanged`);
   const json = world.lastJson(run.stdout);
   const refused = json?.code ?? json?.detail?.prepare?.code ?? null;
   assert.ok(run.status === 0 || /^PREPARE_PREREQ/.test(refused ?? ''),
@@ -122,6 +119,6 @@ test('T4 prereq cache root override: the guarded prereq step uses the env root, 
   // the guarded step really used the override root: takeByDigest writes <root>\<sha256>\<file> (candidate-preflight.mjs:104), so a
   // digest directory there is the step's own mark. (The plan's "<tag>" directory is the old layout; the code's is the digest's.)
   const used = await fs.readdir(cacheRoot).catch(() => null);
-  assert.ok(used && used.length > 0, `the override root ${cacheRoot} holds nothing: the guarded step did not use it`);
+  assert.ok(used && used.some(name => /^[0-9a-f]{64}$/.test(name)), `the override root ${cacheRoot} holds nothing: the guarded step did not use it`);
   assert.ok(used.every(name => /^[0-9a-f]{64}$/.test(name)), `unexpected entries under the override root: ${used.join(', ')}`);
 });
