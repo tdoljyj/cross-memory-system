@@ -123,7 +123,7 @@ node <解包目录>\tree\work\independent-ci-resident-v1\rollout\fleet\upgrade.m
 
 1. 总览与顺序
 2. 发布机：构建一次
-3. 发布机：Release 与索引行（由 prepare 建）
+3. 发布机：Release（由 main 推送触发的发布工作流建）
 4. 接受：接受前 prepare、接受后 seal（Owner 只说一次“接受”）
 5. 每台节点：唯一入口 bootstrap.ps1（重装与首装）
 6. 本机维护窗口与并发重装
@@ -133,7 +133,7 @@ node <解包目录>\tree\work\independent-ci-resident-v1\rollout\fleet\upgrade.m
 ## 1. 总览与顺序
 
 ```
-发布机   publish prepare（分配版本、构建一次、建 Release、取 kit、备镜像、写接受请求） -> publish seal（开接受请求，等 Owner 批准，封存接受文件并补全索引）
+main 推送触发发布工作流：publish prepare（分配版本、构建一次、建 Release、取 kit、备镜像、写接受请求；以 --workflow 运行，唯一发布入口，本机不再发布） -> publish seal（开接受请求，等 Owner 批准，封存接受文件）
 节点     该版资产放进一个目录 -> fleet-node-<v>.bootstrap.ps1 -From <目录>（非提权；它取前置、解包、prepare，在要提权处自己请求 UAC）
 ```
 
@@ -145,7 +145,7 @@ node <解包目录>\tree\work\independent-ci-resident-v1\rollout\fleet\upgrade.m
 node R/rollout/fleet/universal.mjs build --repo <git 目录> --commit <40 位 hex> --version drill-<演练标识> --out <新目录>
 ```
 
-此命令用于独立演练。正式版本由 4.1 的 `publish.mjs prepare` 分配版本串并构建，输入为选定的 main 提交。构建产出包括：
+此命令用于独立演练。正式版本由 4.1 的发布工作流（`publish.mjs prepare`）分配版本串并构建，输入为选定的 main 提交。构建产出包括：
 
 - `fleet-node-<version>.tar`：确定性 ustar，含 `tree/`、`bundle/accepted.bundle`、`universal-manifest.json`
 - `fleet-node-<version>.release.json`：合同 `clued.independent-ci.fleet-node-release/1`
@@ -153,36 +153,36 @@ node R/rollout/fleet/universal.mjs build --repo <git 目录> --commit <40 位 he
 
 每个版本只构建一次；节点不构建、不检出仓库。包内路径只许可打印 ASCII（`UNIVERSAL_TREE_PATH_NOT_ASCII`）：节点入口用 Windows 自带的 `tar.exe` 解包，它写不了非 ASCII 文件名。
 
-## 3. 发布机：Release 与索引行（由 prepare 建）
+## 3. 发布机：Release（由 main 推送触发的发布工作流建）
 
-正式版本串以 `fleet-node-2026.11.26-5444c2ac`（旧编号版本 22）为迁移基准，从正式 tag 序列接续：旧编号 `g000023`…；最新的旧编号版本已含时间戳解析（`PARSER_COMMIT`）后改用北京时间到秒（`g20261205000900`，取 max(当前, 上一个 + 1 秒)），此后不再回到编号。构建并核对 tar 后，`prepare` 仅创建一次带注解的 tag，其中包含完整提交和 tar SHA-256；时间戳名建后复读并重列清单，已不是最新即为死号（`PUBLISH_VERSION_SUPERSEDED`），永不发布。之后用 `gh release create --verify-tag` 建 Release，标题由 `versionTitleOf(版本)` 生成，后接“ · 构建日期-短 SHA”。回读资产后追加索引行。
+正式版本串以 `fleet-node-2026.11.26-5444c2ac`（旧编号版本 22）为迁移基准，从正式 tag 序列接续：旧编号 `g000023`…；最新的旧编号版本已含时间戳解析（`PARSER_COMMIT`）后改用北京时间到秒（`g20261205000900`，取 max(当前, 上一个 + 1 秒)），此后不再回到编号。构建并核对 tar 后，`prepare` 仅创建一次带注解的 tag，其中包含完整提交和 tar SHA-256；时间戳名建后复读并重列清单，已不是最新即为死号（`PUBLISH_VERSION_SUPERSEDED`），永不发布。之后用 `gh release create --verify-tag` 建 Release，标题由 `versionTitleOf(版本)` 生成，后接“ · 构建日期-短 SHA”。回读资产后即完成；Release（含 `acceptance.json`）就是记录，没有另外的索引文件。
 
 **候选 commit 必须已在远端 main 历史中**。发布入口核对远端后才构建。同一提交与 tar 可用原构建目录续跑。并发争到同一版本且未成功创建的发布者会收到拒绝。已经占用的版本串保留，撤回的版本也继续占用。
 
-索引文件默认：`G:\我的云端硬盘\Clued_资料中心\10_E_工程与平台\CI基础设施\通用节点包_归档索引.md`，表头：版本 | Release | tar sha256 | commit | 接受时间 | Decision | 首装演练。
+**发布只走 main 推送**：本机的 `publish`、`prepare` 命令已删（不带 `--workflow` 返回 `USAGE`）；`publish.mjs publish --workflow` 只在发布工作流里运行。已删的 G: 归档索引文件不再读写，“已接受”和模板都从 Release 读。
 
 ## 4. 接受：接受前 prepare、接受后 seal（Owner 在确认页点一次批准）
 
 接受分两段，各是一条命令、都可以原样重跑；**首装 kit 的检查在 `prepare` 里**（缺 kit 的包造不出可接受的东西）。把 kit 或接受文件挂上 Release 只有这两条命令：挂 kit、挂接受文件的步骤没有单独的命令，手写的接受文件没有入口。两条命令对“请求与 Release 是否对应”用同一个核对（`checkRequestOnRelease`）：Release 的 `SHA256SUMS` 与 `release.json` 指名请求里的 tar，`release.json` 的 commit 等于请求的，GitHub 报的 tar 摘要（`sha256:<hex>`）等于请求的 `archive_sha256`——**seal 不整份下载 tar**，没有摘要时才用 `gh api -H "Range: bytes=N-"` 按字节续传读回并核 sha256；Source 在 prepare 已握在手里的同一份 tar 字节上用包自带的 `source-hash` 重算并与请求比，再核 kit。`prepare` 在往 GitHub 写任何东西之前，先用构建输出里的同一个 tar 算出 Source。`prepare` 写出的请求，`seal` 不会因这一核对而拒。
 
-**“已接受”只看 Release**：Release 上有 `fleet-node-<version>.acceptance.json` 就是已接受，索引行只是它的派生记录。
+**“已接受”只看 Release**：Release 上有 `fleet-node-<version>.acceptance.json` 就是已接受。
 
-### 4.1 接受前：prepare（产出 Owner 要看的接受请求）
+### 4.1 接受前：prepare（由发布工作流运行，产出 Owner 要看的接受请求）
 
 ```
-node R/rollout/fleet/publish.mjs prepare --commit <main 的 40 位 SHA> --dir <构建输出目录> --out <目录> [--image <role-image-<id>.tar.gz> ...] [--repo tdoljyj/cross-memory-system] [--index <索引文件>]
+# 只在发布工作流里（.github/workflows/clued-fleet-publish.yml）以 --workflow 运行；本机不带 --workflow 即 USAGE
+node R/rollout/fleet/publish.mjs prepare --commit <main 的 40 位 SHA> --dir <构建输出目录> --out <目录> --workflow [--image <role-image-<id>.tar.gz> ...] [--repo tdoljyj/cross-memory-system]
 ```
 
-构建之后、Owner 接受之前，在发布机运行。暂存候选与已发布请求提供原样续跑的字节。构建输出、节点入口、kit、Source、镜像和收件登记核对通过后，才占号及写 Release。被拒时在汇合处一次报全：输出带 `rings`，逐环（`local`、`admission`、`previous-interfaces`、`migrations`、`registry`）给出 `PASS`、`REFUSED`（码与明细，登记坏行逐台列在 `problems`）或 `NOT_JUDGED`（写明因哪一环）。生产三环（`admission`、`previous-interfaces`、`migrations`）由迁移对账逐环返回，汇合处只读不猜，有一环不是 `PASS` 就拒、只抛一次。`because` 只有四个值：`admission` 只在发布准入环 `REFUSED` 时出现；`local` 只在本地环 `REFUSED`（候选请求没算出来）时出现；`previous-interfaces` 只在预检运行没落 `CLUED_FLEET_MIGRATIONS_V1` 行时出现（运行失败但账本行在，迁移环照判）；`migrations` 指本次候选已知缺迁移且没补上（迁移环 `REFUSED` 且码为 `FLEET_MIGRATION_INCOMPLETE` 或已派过 migrate），登记环只在这时因它不判。
+构建之后、Owner 接受之前，由发布工作流运行。暂存候选与已发布请求提供原样续跑的字节。构建输出、节点入口、kit、Source、镜像和收件登记核对通过后，才占号及写 Release。被拒时在汇合处一次报全：输出带 `rings`，逐环（`local`、`admission`、`previous-interfaces`、`migrations`、`registry`）给出 `PASS`、`REFUSED`（码与明细，登记坏行逐台列在 `problems`）或 `NOT_JUDGED`（写明因哪一环）。生产三环（`admission`、`previous-interfaces`、`migrations`）由迁移对账逐环返回，汇合处只读不猜，有一环不是 `PASS` 就拒、只抛一次。`because` 只有四个值：`admission` 只在发布准入环 `REFUSED` 时出现；`local` 只在本地环 `REFUSED`（候选请求没算出来）时出现；`previous-interfaces` 只在预检运行没落 `CLUED_FLEET_MIGRATIONS_V1` 行时出现（运行失败但账本行在，迁移环照判）；`migrations` 指本次候选已知缺迁移且没补上（迁移环 `REFUSED` 且码为 `FLEET_MIGRATION_INCOMPLETE` 或已派过 migrate），登记环只在这时因它不判。
 
-1. Release 上已有该版接受文件：拒绝（`PREPARE_VERSION_ALREADY_ACCEPTED`），不再挂 kit、不再写请求，Release 缺 kit 也一样；索引行还空着，说明上次 `seal` 在写索引之前断了，用原参数重跑 `seal` 补上。索引行有值而 Release 上没有接受文件：拒绝，不猜。索引有该版的行而没有 Release：当场拒绝（`PREPARE_INDEX_ROW_WITHOUT_RELEASE`），不取 kit、不取镜像。
-2. 首装 kit：新候选以索引中最新的合格前版 Release 为模板。回读精确请求、Owner Grant、Receipt 和接受文件，核对 kit 的已接受摘要，再用 `readKit` 解析。已暂存的候选沿用原字节。
+1. Release 上已有该版接受文件：拒绝（`PREPARE_VERSION_ALREADY_ACCEPTED`），不再挂 kit、不再写请求，Release 缺 kit 也一样；本机接受文件还没写出，说明上次 `seal` 在写文件之前断了，用原参数重跑 `seal` 补上。
+2. 首装 kit：新候选以最新的合格前版 Release（带 `acceptance.json`）为模板。回读精确请求、Owner Grant、Receipt 和接受文件，核对 kit 的已接受摘要，再用 `readKit` 解析。已暂存的候选沿用原字节。
 3. 接受请求沿用该发布的 `fleetRefs`，用当前候选 tar 重算 Source，封存时再用 Release 的 tar 重算。待定、在役及排空节点按登记和有效 Binding 确认收件资格。失效 Binding、待确认的 Binding 和待重绑节点列入 `excludedNodes`，空收件集仍可制包。两次读取和写入前的快照校验仍覆盖完整登记。
 4. 备齐 kit 列的本地角色镜像。上一 Release 的接受请求钉住镜像摘要时可以按摘要取用，也可用 `--image` 提供镜像。
-5. 建 Release 与索引行（`ensureRelease`，第 3 节）：
-   - 没有 Release、索引也没有该版的行：核对并占用正式 tag，再建 Release、核资产、追加索引行。
-   - 没有 Release，索引却已有该版的行：拒绝（`PREPARE_INDEX_ROW_WITHOUT_RELEASE`），不猜（第 1 步已拒，这里按当时的索引与 Release 再核一次）。
-   - 已有 Release（上次中途停下，或停在写索引之前）：Release 上已有的每个资产都与构建输出**按字节**核（大小相同不等于同一次构建：tar 按 512 字节对齐）：GitHub 报出该资产的摘要（`release view --json assets` 的 `digest`，`sha256:<hex>`）时，直接拿它与构建输出的 sha256 比，**不下载**；没有摘要时，才用 `gh api -H "Accept: application/octet-stream" -H "Range: bytes=<已有>-" <asset apiUrl>` 读回：断流就从已收到的字节接着要（续传，不整份重下），读够大小后核 sha256，不符删掉这份 `.part` 从头再读一次、仍不符即拒。`SHA256SUMS`、`release.json` 和两个节点入口文件都这样核；tar 这样核过后留给第 6 步复用，不再读第二次。任何一个不同即在补传之前拒绝（`ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES` / `ACCEPTANCE_RELEASE_METADATA_NOT_THE_REQUESTS`），说明那是另一次构建的 Release，不覆盖；相同则只补传缺的资产（不覆盖已有的）、补上缺的索引行。
+5. 建 Release（`ensureRelease`，第 3 节）：
+   - 没有 Release：核对并占用正式 tag，再建 Release、核资产。
+   - 已有 Release（上次中途停下）：Release 上已有的每个资产都与构建输出**按字节**核（大小相同不等于同一次构建：tar 按 512 字节对齐）：GitHub 报出该资产的摘要（`release view --json assets` 的 `digest`，`sha256:<hex>`）时，直接拿它与构建输出的 sha256 比，**不下载**；没有摘要时，才用 `gh api -H "Accept: application/octet-stream" -H "Range: bytes=<已有>-" <asset apiUrl>` 读回：断流就从已收到的字节接着要（续传，不整份重下），读够大小后核 sha256，不符删掉这份 `.part` 从头再读一次、仍不符即拒。`SHA256SUMS`、`release.json` 和两个节点入口文件都这样核；tar 这样核过后留给第 6 步复用，不再读第二次。任何一个不同即在补传之前拒绝（`ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES` / `ACCEPTANCE_RELEASE_METADATA_NOT_THE_REQUESTS`），说明那是另一次构建的 Release，不覆盖；相同则只补传缺的资产（不覆盖已有的）。
 6. 把 kit 与镜像放进 `--out`，Release 上缺的 kit、镜像与 `fleet-node-<version>.first-install.SHA256SUMS` 补传。Release 上已有的按**内容**比，不按大小：相同不重传，不同的镜像或 sums 替换；Release 上是另一份 kit 则拒绝。sums 读回整份比对，整个请求再按同一核对比一遍 Release。接受请求先作为 Release 资产 `fleet-node-<version>.acceptance-request.json` 上传（不加 `--clobber`，读回整份比对；Release 上已有同字节的不重传，是另一份即拒绝 `PREPARE_REQUEST_ON_RELEASE_DIFFERENT`，不替换：发布工作流从 Release 读它），最后写进 `--out`（文件整份写成或不写）。
 
 接受请求（合同 `clued.independent-ci.fleet-node-acceptance-request/1`）只有这些字段：`version`、`archive_sha256`、`commit`、`repository`、`ciSourceManifestSha256`、`firstInstallKitSha256`，以及上面六项 `fleetRefs`。**没有 Decision 字段**：这就是摆给 Owner 的那一份。输出里还有 `requestSha256`（请求文件的 sha256）：`seal` 向接受门开的那条请求就绑在它上面（4.3）。上传中途断了，原样重跑同一条命令（同一个 `--out`）即可。
@@ -198,12 +198,12 @@ node R/rollout/fleet/publish.mjs prepare --commit <main 的 40 位 SHA> --dir <�
 “接受”不是聊天里的一句话，是 Owner 的一条 `fleet.accept` Grant：由自动审批开关决定，开关开着时接受门在同一次调用里自动批准（Binding 与委托 OAuth 都批不了），开关关闭时门仍开待批请求、由 Owner 在 Clued 确认页决定。`seal` 自己向接受门开这条请求、自己等，批了就封存。口头“接受”和手写的 Decision 记录在代码里没有入口：`--decision-record` 已撤，给了就是 `USAGE`。
 
 ```
-node R/rollout/fleet/publish.mjs seal --request <目录>\fleet-node-<version>.acceptance-request.json [--drill-receipt <候选演练定稿的 receipt.json>] [--wait <分钟>] [--repo tdoljyj/cross-memory-system] [--index <索引文件>]
+node R/rollout/fleet/publish.mjs seal --request <目录>\fleet-node-<version>.acceptance-request.json [--drill-receipt <候选演练定稿的 receipt.json>] [--wait <分钟>] [--repo tdoljyj/cross-memory-system]
 ```
 
 `seal` 不带任何令牌：读门是匿名的，开请求走发布工作流。门的地址与公开 key 只从仓库的 `apps/clued-cloud/app/supabase-public-config.ts` 读（与 `scripts/ci/clued-work-admission.mjs` 同一来源），不读环境；读不到即 `ACCEPT_DOOR_NOT_CONFIGURED`，什么都不读、不调。
 
-只读接受请求，**不碰节点、不取 kit**。先做它自己能拒的全部核对：请求的合同与文件名、`fleetRefs` 不是演练保留值、请求变成接受文件后的整份合同、`--drill-receipt`、索引行（tar 与 commit）、候选 commit 已在 main 上、同一个“请求对 Release”的核对，以及 Release 上的接受请求资产与本地文件同字节（`SEAL_REQUEST_NOT_ON_RELEASE`）。都过了才问门，所以 Owner 不会被请去批一个 `seal` 会拒的东西。门（`rollout/fleet/accept-door.mjs`）两个出口：
+只读接受请求，**不碰节点、不取 kit**。先做它自己能拒的全部核对：请求的合同与文件名、`fleetRefs` 不是演练保留值、请求变成接受文件后的整份合同、`--drill-receipt`、候选 commit 已在 main 上、同一个“请求对 Release”的核对，以及 Release 上的接受请求资产与本地文件同字节（`SEAL_REQUEST_NOT_ON_RELEASE`）。都过了才问门，所以 Owner 不会被请去批一个 `seal` 会拒的东西。门（`rollout/fleet/accept-door.mjs`）两个出口：
 
 - 读：匿名 RPC `clued_fleet_accept_status_v1`，入参 `{ "p_resource": "fleet-node:<owner>/<repo>/<version>/<tar sha256>/<接受请求文件的 sha256>" }`；
 - 开：门答没有开着的请求（`none`、`expired`）时，`seal` 只调一次 `gh workflow run clued-cloud-production-release.yml --ref main -f mode=fleet-accept -f fleet_version=<version> -f fleet_request_sha256=<接受请求文件的 sha256>`，此后只读不再开；工作流从 Release 读接受请求、向门开 `fleet.accept` 请求。
@@ -231,12 +231,12 @@ node R/rollout/fleet/publish.mjs seal --request <目录>\fleet-node-<version>.ac
 - `installationReceiptRef` = `ownerReceiptRef` = 使用回执 id（`receipt_id`）；
 - `acceptedAt` = 接受时间（`accepted_at`），截到秒，以 Z 结尾。
 
-两个 id 须是不同的 UUID，时间不在未来，演练保留值即拒绝；命令行上没有这三个值的参数。Owner 的原话不进任何记录：权威来自 Owner 登录会话在页面上的批准，由服务端写 Grant 与审计回执。索引的“Decision”列填 Grant id。
+两个 id 须是不同的 UUID，时间不在未来，演练保留值即拒绝；命令行上没有这三个值的参数。Owner 的原话不进任何记录：权威来自 Owner 登录会话在页面上的批准，由服务端写 Grant 与审计回执。
 
-然后按节点 `prepare` 的同一份规则核整份合同，核索引行，都过了才把 `fleet-node-<version>.acceptance.json` 作为追加资产上传（不加 `--clobber`，tar 不变），补全索引行的接受时间、Decision、首装演练三格，最后把接受文件写到接受请求旁边。接受文件是“请求 + 门的那一行”的纯函数：谁在哪台机器上重跑都得到同样的字节。
+然后按节点 `prepare` 的同一份规则核整份合同，都过了才把 `fleet-node-<version>.acceptance.json` 作为追加资产上传（不加 `--clobber`，tar 不变），最后把接受文件写到接受请求旁边。接受文件是“请求 + 门的那一行”的纯函数：谁在哪台机器上重跑都得到同样的字节。
 
-- `--drill-receipt`：要求见 4.2，且三项哈希与这份接受相同。索引“首装演练”格记它的结论与回执 sha256；没给，记“首装未演练”。已封的行，这一格不再改：换回执或去掉回执重跑都拒绝。
-- 同样的参数再跑一次：门回放同一行，接受文件字节相同；已挂上、已写索引就什么都不改（`already: true`）；上传后、写索引前断了的，补写索引。同一版本换一个接受请求：Release 上已是另一份，`prepare` 拒绝，`seal` 以 `SEAL_REQUEST_NOT_ON_RELEASE` 拒绝；目录或索引里已有另一份接受：在上传之前拒绝。
+- `--drill-receipt`：要求见 4.2，且三项哈希与这份接受相同。接受文件的首装演练一项记它的结论与回执 sha256；没给，记“首装未演练”。
+- 同样的参数再跑一次：门回放同一行，接受文件字节相同；已挂上就什么都不改（`already: true`）；上传后、写本机文件前断了的，补写文件。同一版本换一个接受请求：Release 上已是另一份，`prepare` 拒绝，`seal` 以 `SEAL_REQUEST_NOT_ON_RELEASE` 拒绝；目录里已有另一份接受：在上传之前拒绝。
 - 门连不上、没上线或答得不成形：`ACCEPT_DOOR_UNAVAILABLE`（`detail` 带 HTTP 状态或网络错误码）/ `ACCEPT_DOOR_ANSWER_REFUSED`，什么都不写，原样重跑；门拒绝读：`ACCEPT_DOOR_REFUSED`。派发被明确拒绝时返回 `ACCEPT_DOOR_OPEN_FAILED`。派发响应丢失时，在本次开单窗口内只读门核实。
 
 正式版本的 `prepare` 在能节省字节时附上完整 gzip。提供 `--transport-base <上一个版本的正式 tar 路径>` 时，`prepare` 按紧邻上一个版本的远端 tag 和 Release 接受文件核验本地基线，再生成增量。发布小于完整传输且不超过 8,000,000 字节的增量。两种附件各有独立描述文件，绑定仓库、版本、正式 tar 大小和 SHA-256，并列出编码字节的大小和 SHA-256。增量还绑定上一个版本的版本串、大小和 SHA-256。
@@ -391,7 +391,7 @@ node "$fleet/debug-install.mjs" compare --debug-tar <调通轮次的tar> --forma
 - 重跑同一条 bootstrap 命令时，安装锁保护同机器、操作人、动作和包摘要对应的进度。首装主机准备可继续。启动器的终态无法确认时，入口保留进度并停止。
 - 历史重装启动器的 W1 暂停和专用续作命令见 DESIGN §73，供历史操作核对。
 - `RUNNER_SERVICE_NOT_AS_REVIEWED`：当班节点在暂停下仍会为自己的维护临时交换运行器，预检会等它换回（最多 600 秒）；到时仍不对才停。
-- `publish.mjs` 在 gh 失败时不动索引；`prepare` 建 Release 中途断了，原样重跑同一条 `prepare`：它认出已建的那部分，只补缺的资产和索引行，不重复创建同一 tag。
+- `prepare` 建 Release 中途断了，原样重跑（同一次 main 推送的工作流重跑）：它认出已建的那部分，只补缺的资产，不重复创建同一 tag。
 - 发布路径上的每个 `gh`/`git` 调用都经 `rollout/fleet/gh-retry.mjs` 的同一个执行器（`PLAN-9a53e7c8`）：退避 1 秒起 ×2、单次等待最多 64 秒、累计等待 600 秒、full jitter；读失败直接再读，非幂等写先查回再重做（`gh release create` 先建不带资产的 Release，资产逐个 `gh release upload`；`POST git/refs` 先读回同一 claim 再决定发不发），上传每次失败先 reconcile 再重传，下载用 `gh api -H "Range: bytes=N-"` 从已有字节续传并核 sha256；每次失败向 stderr 写一行 JSON（步骤、第几次、本次耗时、分类、stderr 尾部 300 字符、接下来等待毫秒）。停止以累计 600 秒预算或调用方自己的截止（seal 的剩余时间、预检窗口）先到者为准，不会先睡过截止。
 - `seal` 对已用另一个 Decision 接受的版本拒绝；接受文件写错要由协调者与 Owner 重新决定，不覆盖。`prepare` 或 `seal` 中途断了，原样重跑同一条命令。
 - 旧编号版本 27 起，发布命令在封存前取上一封存提交的接口断言，用候选提交的迁移在隔离 PostgreSQL 中回放。缺前包证明、缺本地测试依赖或接口用例失败时停止封存。续传只补缺失资产，任何已发布字节不同就停。

@@ -6,6 +6,7 @@ import fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { parseArgs } from 'node:util';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
@@ -19,6 +20,20 @@ import { RELEASE_OWNER } from '../fleet/release-admission.mjs';
 import { fleetReleaseWorkflow } from '../fleet/release-migration-workflow.mjs';
 import { INTERFACES_LABEL, requirementsDigest, SNAPSHOT_LABEL } from '../fleet/release-migrations.mjs';
 import { GRANT, GRANT_RECEIPT, IMAGE, PREREQ_PINS, REPO, TAG, fakeRetry, fakeTime, fillPrereqCache, prepWorld, resourceOf, sealedNothing, sha, timed, uploadsOf, world } from '../fleet/test/publish-fixtures.mjs';
+
+// 本机发布入口已删（任务 51776de0 PR-D）：这些用例直接调发布函数，与发布工作流里 main 调的是同一组函数。
+// 参数照 publish.mjs 的命令行写法，只解析这里用到的几项。
+const localPublish = (argv, deps = {}) => {
+  const [sub, ...rest] = argv;
+  const { values } = parseArgs({ args: rest, options: { commit: { type: 'string' }, dir: { type: 'string' }, out: { type: 'string' }, image: { type: 'string', multiple: true },
+    'transport-base': { type: 'string' }, 'prereq-directory': { type: 'string' }, wait: { type: 'string' }, repo: { type: 'string' } } });
+  const options = { commit: values.commit, dir: path.resolve(values.dir), out: path.resolve(values.out), images: values.image ?? [],
+    transportBase: values['transport-base'] && path.resolve(values['transport-base']), prereqDirectory: values['prereq-directory'] && path.resolve(values['prereq-directory']),
+    repo: values.repo, ghCommand: deps.ghCommand, deps };
+  if (sub === 'publish') return publishModule.publishCommit({ ...options, wait: values.wait === undefined ? undefined : Number(values.wait), onPending: deps.onPending, onNotice: deps.onNotice });
+  return (deps.prepareCommit ?? publishModule.prepareCommit)(options);
+};
+
 
 test('prepare 的角色镜像上传耗时 11 分钟，单次完成', async t => {
   const w = await prepWorld(t, { spawnGh: false });
@@ -346,10 +361,15 @@ async function publishWorld(t, overrides = {}, build = {}) {
       return { status: 'sealed', ...details };
     }, ...overrides };
   w.door.status = 'none';
-  const run = (extra = {}, command = 'publish', directory = w.build, args = []) => publishModule.main([
-    command, '--commit', w.source.commit, '--dir', directory, '--out', w.out, '--image', w.image, '--index', w.index,
-    ...(command === 'publish' ? ['--wait', '1'] : []), ...args,
-  ], { ...deps, ...extra });
+  // 本机发布入口已删（任务 51776de0 PR-D）：这些用例直接调发布函数，与发布工作流里 main 调的是同一组函数
+  const run = (extra = {}, command = 'publish', directory = w.build, args = []) => {
+    const all = { ...deps, ...extra };
+    const prereqDirectory = args[0] === '--prereq-directory' ? path.resolve(args[1]) : undefined;
+    const options = { commit: w.source.commit, dir: directory, out: w.out, images: [w.image], prereqDirectory, ghCommand: all.ghCommand, deps: all };
+    return command === 'publish'
+      ? publishModule.publishCommit({ ...options, wait: 1, onPending: all.onPending, onNotice: all.onNotice })
+      : (all.prepareCommit ?? publishModule.prepareCommit)(options);
+  };
   return { w, time, phases, confirms, links, approve, deps, run, advanceMain: () => { mainStatus = 'behind'; } };
 }
 
@@ -603,9 +623,6 @@ async function templateWorld(t) {
   assert.equal((await prior.run({ onPending: prior.approve })).status, 'FLEET_ACCEPTANCE_SEALED');
   const w = await prepWorld(t, { version: 'g000028', released: false, spawnGh: false });
   const priorTag = prior.w.source.release_tag;
-  const row = (await fs.readFile(prior.w.index, 'utf8')).split(/\r?\n/).find(line => line.startsWith('| g000027 |'));
-  assert.ok(row);
-  await fs.appendFile(w.index, row + '\n');
   const time = fakeTime(new Date(prior.time.now + 60_000).toISOString());
   const tags = w.deps.versionTags;
   const versionTags = { ...tags, list: async () => ['fleet-node-g000025', 'fleet-node-g000026', 'fleet-node-g000027', ...await tags.list()] };
@@ -1715,12 +1732,12 @@ test('一次发布自动开单和续封，封存前不再自起 project 工作�
         links.push(link);
         Object.assign(w.door, { status: 'accepted', grant: GRANT, receipt: GRANT_RECEIPT, acceptedAt: '2026-11-27T01:00:00Z' });
       } };
-    const args = ['publish', '--commit', w.source.commit, '--dir', w.build, '--out', w.out, '--image', w.image, '--index', w.index, '--wait', '5'];
-    await assert.rejects(publishModule.main(args, { ...opts, admitRelease: async subject => ({ ...subject, commit: 'c'.repeat(40), status: 'PASS' }) }),
+    const args = ['publish', '--commit', w.source.commit, '--dir', w.build, '--out', w.out, '--image', w.image, '--wait', '5'];
+    await assert.rejects(localPublish(args, { ...opts, admitRelease: async subject => ({ ...subject, commit: 'c'.repeat(40), status: 'PASS' }) }),
       { code: 'FLEET_RELEASE_ADMISSION_REFUSED' });
     assert.deepEqual(await w.assets(), []);
     assert.equal((await w.opens()).length, 0);
-    const run = () => publishModule.main(args, opts);
+    const run = () => localPublish(args, opts);
     if (scenario === 'open-unknown') {
       assert.equal((await run()).status, 'FLEET_ACCEPTANCE_NOT_OPENED');
       assert.equal((await run()).status, 'FLEET_ACCEPTANCE_NOT_OPENED');
@@ -1744,7 +1761,6 @@ test('一次发布自动开单和续封，封存前不再自起 project 工作�
     assert.equal(phases[0], 'admit');
     assert.deepEqual(phases.filter(phase => phase !== 'admit'), ['preflight', 'confirm']);
     assert.equal(confirms.length, 1);
-    assert.ok((await fs.readFile(w.index, 'utf8')).includes(GRANT));
     assert.equal((await w.calls()).filter(c => c.args[0] === 'release' && c.args[1] === 'create').length, 1);
   });
 });
@@ -1835,8 +1851,8 @@ test('第 27 代统一发布的运输附件经回读验证，部分上传后续�
   };
   const projections = [];
   w.door.status = 'none';
-  const args = ['--commit', commit, '--dir', w.build, '--out', w.out, '--image', w.image, '--index', w.index, '--transport-base', transportBase];
-  const run = (argv = ['publish', ...args, '--wait', '5']) => publishModule.main(argv, {
+  const args = ['--commit', commit, '--dir', w.build, '--out', w.out, '--image', w.image, '--transport-base', transportBase];
+  const run = (argv = ['publish', ...args, '--wait', '5']) => localPublish(argv, {
     ...w.deps, clock: time.clock, sleep: time.sleep, ghCommand, versionTags,
     release, readKit: () => fixtureKit(), verifyDeliveryTree: () => {}, checkCandidateBytes: () => {},
     fleetWorkflow: async (phase, candidate, details) => {
@@ -2802,4 +2818,18 @@ test('c8e981aa R2：入口资产超过 256 KiB 时，登记里有第 36 代或�
   const outcome = await run({ fleetWorkflow }, 'prepare').then(value => ({ value }), error => ({ error }));
   assert.deepEqual(phases, ['preflight']);
   assert.equal(outcome.value?.status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN', JSON.stringify(outcome.error?.detail ?? outcome.error?.message));
+});
+
+// 7b1a3bef：工作流模式（index: null）下 seal 的无索引分支必须是 7 格，否则 c[4] 为 undefined，守卫把全新版本误判为已挂验收
+test('7b1a3bef：index:null 下 seal 门读到 accepted，走到 FLEET_ACCEPTANCE_SEALED，acceptance.json 上 Release，索引不被碰', async t => {
+  const { w, run, approve, confirms, deps } = await publishWorld(t);
+  assert.equal((await run({}, 'prepare')).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+  assert.equal((await run()).status, 'FLEET_ACCEPTANCE_WAITING_OWNER');
+  approve();
+  const indexBefore = await fs.readFile(w.index);
+  const sealed = await publishModule.seal({ request: w.requestFile, wait: 0, index: null, ghCommand: deps.ghCommand, deps });
+  assert.equal(sealed.status, 'FLEET_ACCEPTANCE_SEALED');
+  assert.equal(confirms.length, 1);
+  assert.ok((await w.assets()).some(a => a.name === `${w.source.release_tag}.acceptance.json`), 'acceptance.json 应在 Release 上');
+  assert.deepEqual(await fs.readFile(w.index), indexBefore, 'index:null 不读写索引');
 });
