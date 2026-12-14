@@ -38,9 +38,9 @@ test('seal takes the candidate receipt drill-vm.ps1 finalized and refuses the on
 });
 
 // T1 of FABLE-drill-release-step-20261121.md (the r4 and r9 refusal, PUBLISH_INDEX_LACKS_VERSION at prepare): a candidate from its build
-// alone, with an index holding its header only and an empty gh state, and no release step: prepare -> -From (prepareFrom) -> the kit
+// alone, with an empty gh state, and no release step: prepare -> -From (prepareFrom) -> the kit
 // (makeDrillKit with --request) -> the receipt drill-vm.ps1's conclusion function wrote, finalized -> seal --drill-receipt.
-test('a candidate from its build alone: prepare makes the Release and the index row, then -From, the kit, the drill\'s own receipt and seal', opts, async t => {
+test('a candidate from its build alone: prepare makes the Release, then -From, the kit, the drill\'s own receipt and seal', opts, async t => {
   const f = firstInstallAssets('candidate-from-build', { candidate: true });
   const { version } = f, tag = `fleet-node-${version}`, commit = 'c'.repeat(40), repo = 'tdoljyj/cross-memory-system';
   // the build as universal.mjs writes it: a release.json of the real contract naming this tar, the two-line SHA256SUMS
@@ -50,8 +50,6 @@ test('a candidate from its build alone: prepare makes the Release and the index 
   const release = Buffer.from(JSON.stringify({ contract: 'clued.independent-ci.fleet-node-release/1', source, archive: { name: `${tag}.tar`, bytes: tar.length, sha256: sha(tar) } }) + '\n');
   fs.writeFileSync(path.join(f.build, `${tag}.release.json`), release);
   fs.writeFileSync(path.join(f.build, 'SHA256SUMS'), `${sha(release)}  ${tag}.release.json\n${sha(tar)}  ${tag}.tar\n`);
-  const index = path.join(f.root, 'index.md');
-  fs.writeFileSync(index, '| 版本 | Release | tar sha256 | commit | 接受时间 | Decision | 首装演练 |\r\n|---|---|---|---|---|---|---|\r\n');
   const fake = path.join(f.root, 'fake-gh.mjs'); fs.writeFileSync(fake, FAKE_GH);
   const state = path.join(f.root, 'gh-state.json');
   const saved = { FAKE_GH_STATE: process.env.FAKE_GH_STATE, GH_TOKEN: process.env.GH_TOKEN };
@@ -67,7 +65,7 @@ test('a candidate from its build alone: prepare makes the Release and the index 
       installed: { sourceAcceptanceRef: U(5), hostQualificationRef: U(6), ownerAuthorizationRef: U(5), publisherQualificationRef: U(5), ownerPackageAcceptanceRef: U(5), ciSourceManifestSha256: L } }) };
   // 1. prepare, with nothing published before it
   const accept = path.join(f.root, 'accept');
-  const p = await prepare({ version, dir: f.build, out: accept, images: [imageFile], index, repo, ghCommand: gh, deps });
+  const p = await prepare({ version, dir: f.build, out: accept, images: [imageFile], repo, ghCommand: gh, deps });
   assert.equal(p.status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
   const request = JSON.parse(fs.readFileSync(p.request, 'utf8'));
   // 2. -From from the build and what prepare left; 3. the candidate's kit on that request
@@ -84,17 +82,15 @@ test('a candidate from its build alone: prepare makes the Release and the index 
   const grant = 'c556370f-b0fc-404b-b164-0f06699e4c7a';
   const readStatus = async resource => ({ status: 'accepted', request_sha256: resource.split('/').pop(), resources: [resource],
     grant_id: grant, receipt_id: '7ccaefca-5fda-4bc8-9747-2a8101b92342', accepted_at: '2026-11-19T12:22:39.628169+00:00' });
-  const sealed = await seal({ request: p.request, drillReceipt: done.receiptFile, index, repo, ghCommand: gh, deps: { ...deps, readStatus } });
+  const sealed = await seal({ request: p.request, drillReceipt: done.receiptFile, repo, ghCommand: gh, deps: { ...deps, readStatus } });
   assert.equal(sealed.status, 'FLEET_ACCEPTANCE_SEALED');
   // the Release: the five package assets, the kit, the image, the first-install sums and the acceptance, once each
   const names = JSON.parse(fs.readFileSync(state, 'utf8')).assets.map(a => a.name).sort();
   assert.deepEqual(names, [`${tag}.tar`, `${tag}.release.json`, 'SHA256SUMS', `${tag}.bootstrap.ps1`, `${tag}.prereq-manifest.json`, `${tag}.first-install-kit.json`,
     `role-image-${image}.tar.gz`, `${tag}.first-install.SHA256SUMS`, `${tag}.acceptance-request.json`, `${tag}.acceptance.json`].sort());
-  // the index row whole: the Release, this tar and commit, the acceptance, and the drill column naming this receipt
+  // the drill cell names this receipt; no index file is kept (PR-D): the Release's acceptance.json and the door are the record
   const drill = `PASS_A_PER_NODE_STEPS_REMAIN receipt ${sha(fs.readFileSync(done.receiptFile))}`;
   assert.equal(sealed.drill, drill);
-  assert.deepEqual(fs.readFileSync(index, 'utf8').split('\r\n').slice(2),
-    [`| ${version} | https://github.com/${repo}/releases/tag/${tag} | ${sha(tar)} | ${commit} | 2026-11-19T12:22:39Z | ${grant} | ${drill} |`, '']);
 });
 
 test('abort cleanup checks VM ownership, stops before restore and never acts on a different marker', opts, () => {

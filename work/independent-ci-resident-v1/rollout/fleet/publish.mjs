@@ -1,17 +1,17 @@
-// Archive one universal node package on a GitHub Release (Decision b5d041d2 v2) and keep the 资料中心 index.
+// Archive one universal node package on a GitHub Release (Decision b5d041d2 v2).
 //
-//   node rollout/fleet/publish.mjs publish --commit <main SHA> --dir <build out> --out <dir> [--image <file> ...] [--wait <minutes>]
-//        [--transport-base <previous-generation tar>] [--repo <owner/name>] [--index <index file>]
-//   node rollout/fleet/publish.mjs prepare --commit <main SHA> --dir <build out> --out <dir> [--image <role-image-<id>.tar.gz> ...]
-//        [--transport-base <previous-generation tar>] [--repo <owner/name>] [--index <index file>]
+// The one way to publish is a push to main: the publish workflow (clued-fleet-publish.yml) runs
+//   node rollout/fleet/publish.mjs publish --workflow --commit <main SHA> --dir <build out> --out <dir> [--image <file> ...] [--wait <minutes>]
+//        [--transport-base <previous-generation tar>] [--repo <owner/name>]
+// A publish or prepare without --workflow is USAGE (the message says main push is the only way); there is no local publish and no index file (task 51776de0 PR-D).
 //   node rollout/fleet/publish.mjs seal --request <fleet-node-<v>.acceptance-request.json> [--drill-receipt <receipt.json>] [--wait <minutes>]
-//        [--repo <owner/name>] [--index <index file>]
+//        [--repo <owner/name>]
 //
 // The acceptance has two halves, each one command that may be run again (Fable 3bc571a6 ruling section 3, Task 758989fa): prepare before the
 // Owner accepts (what the Owner reviews), seal after (it asks for the Owner's acceptance and makes what it makes). Nothing else puts a package, a kit or an acceptance on a
 // Release: the steps (ensureRelease, attachFirstInstallKit, attachAcceptance) have no command of their own, so no hand-written acceptance file
 // has a way up, and there is no separate release step to forget (FABLE-drill-release-step-20261121.md: the release command is gone, any form of
-// it is USAGE; prepare makes the Release and the index row it needs).
+// it is USAGE; prepare makes the Release).
 //
 // prepare (before the Owner accepts). Everything it can check
 // locally or read is checked first; only then (step 4) is anything written outside:
@@ -19,11 +19,9 @@
 //      a first install staged from it (rollout/fleet/bootstrap.ps1 and prereq-manifest.json, taken from the checked archive itself, never a
 //      working-tree copy: the bytes the Owner accepts, as fleet-node-<v>.bootstrap.ps1 and fleet-node-<v>.prereq-manifest.json, and the
 //      SHA256SUMS to publish: the build's two lines plus these two, in a new temporary directory; the build output is not changed). An archive
-//      without them is refused before gh is called. An index row of this version, when there is one, must name this tar and commit.
-//      Accepted is what the Release holds: a Release with fleet-node-<v>.acceptance.json is refused (PREPARE_VERSION_ALREADY_ACCEPTED: run the
-//      same seal again to complete an empty index row), whatever the index says; a row filled while the Release holds none is refused too.
-//      No Release yet is fine, unless the index has a row of this version: that is refused here (PREPARE_INDEX_ROW_WITHOUT_RELEASE, not
-//      guessed), before a kit is taken or an image fetched.
+//      without them is refused before gh is called.
+//      Accepted is what the Release holds: a Release with fleet-node-<v>.acceptance.json is refused (PREPARE_VERSION_ALREADY_ACCEPTED).
+//      No Release yet is fine.
 //   1. Reuse the exact staged kit when resuming. For a new candidate, verify the previous accepted Release against the Owner's
 //      decision and receipt, then take its pinned kit and Source references. The kit is interpreted by readKit.
 //   2. Bind those references and the exact published kit bytes to the new request and recompute its Source from the checked archive.
@@ -32,21 +30,17 @@
 //      fleet-prereqs (asset sha256-<hex>), then its pinned URL (PLAN-4d3278dc §2.1); what none of the four gives is reported at once.
 //   4. ensurePrereqStore: fleet-prereqs (made with --latest=false when GitHub has none) holds every pin under sha256-<hex>, what it lacks
 //      uploaded from the cache and read back (other bytes there still after the upload: PREPARE_PREREQ_STORE_TAMPERED), before anything of
-//      the version is made. Then ensureRelease: the Release and the index row of this build, as they are found.
+//      the version is made. Then ensureRelease: the Release of this build, as it is found.
 //      - neither: the commit must be on GitHub (gh api repos/<repo>/commits/<commit>: GitHub's "no such commit" is PREPARE_COMMIT_NOT_ON_REMOTE,
 //        any other failure PREPARE_COMMIT_LOOKUP_FAILED, to be run again; nothing written yet);
 //        gh release create fleet-node-<v> <tar> <release.json> SHA256SUMS <bootstrap.ps1> <prereq-manifest.json> --repo <repo>
-//        --target <commit> ..., gh release view checks the five assets by name and size, and only after that one row is appended:
-//        | version | Release URL | tar sha256 | commit | | | | (an absent index is created with its header).
-//      - the Release without the row (a run that stopped before the index was written), or a Release missing assets (one that stopped half
-//        way): every asset there must be this build's byte for byte (the same size is not the same build): SHA256SUMS against the one
+//        --target <commit> ..., gh release view checks the five assets by name and size, and only after that the Release is done.
+//      - a Release missing assets (one that stopped half way): every asset there must be this build's byte for byte (the same size is not the same build): SHA256SUMS against the one
 //        staged here, release.json and the node-entry files downloaded and compared, the tar downloaded to <stage>/<tar> and held to its
 //        sha256 (step 5 reuses that file). Another build of this version is refused before anything goes up (ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES
 //        when its SHA256SUMS names another tar or its tar is another, else ACCEPTANCE_RELEASE_METADATA_NOT_THE_REQUESTS). What is missing
-//        is uploaded (never --clobber), the five are read back by name and size, and the row is appended when it is not there.
-//      - the row without its Release: refused (PREPARE_INDEX_ROW_WITHOUT_RELEASE), not guessed (step 0 already refuses it; held here again
-//        on the index and the Release as they are now).
-//      Only the tag fleet-node-<v> and this one row are ever written.
+//        is uploaded (never --clobber), the five are read back by name and size.
+//      Only the tag fleet-node-<v> is ever written.
 //   5. --out (new or the one of an earlier run): the kit and the images in it; whatever of kit, images and fleet-node-<v>.first-install.SHA256SUMS
 //      the Release lacks is uploaded (attachFirstInstallKit, resuming: what is there is kept only when it is the same bytes, another image or
 //      sums file is replaced, another kit refused) and read back; the whole request is held to the Release (checkRequestOnRelease with the kit,
@@ -61,7 +55,7 @@
 // seal (never touches a node or takes a kit; PLAN-accept-auto-seal-20261125 2.2): the Owner's acceptance is one fleet.accept Grant the Owner
 //   approves on the Clued confirm page, never a sentence in a chat and never a Decision written by hand (--decision-record is gone: USAGE).
 //   First everything seal refuses on its own (the request and the acceptance it becomes, fleetRefs naming the drill's stand-in among it,
-//   --drill-receipt, the index row, the commit on main, checkRequestOnRelease, the request asset on the Release), so the Owner is never asked
+//   --drill-receipt, the commit on main, checkRequestOnRelease, the request asset on the Release), so the Owner is never asked
 //   for what would be refused. Then the acceptance door (accept-door.mjs; PLAN-accept-binding-20261125: no token on this machine) is read
 //   anonymously for this request (the resource fleet-node:<repo>/<v>/<tar sha256>/<request sha256>); none or expired there opens the
 //   request with one run of the release workflow's fleet-accept mode, and from then on seal only reads: for its link up to OPEN_WAIT_MS
@@ -75,18 +69,18 @@
 //   answer only, an answer that names this request (cluedDecision =
 //   ownerDecisionRef = the Grant id, installationReceiptRef = ownerReceiptRef = the use receipt id, acceptedAt = its time to the second);
 //   an accepted_at up to CLOCK_SKEW_MAX_MS after this machine's clock (the door's clock is the server's) is waited out once, one further ahead
-//   refused; validateAcceptance; the index row; attachAcceptance; only then fleet-node-<v>.acceptance.json is written next to the request.
+//   refused; validateAcceptance; attachAcceptance; only then fleet-node-<v>.acceptance.json is written next to the request.
 //   The door replays its one row of a version, so the acceptance is a pure function of request and row and the same seal again changes
 //   nothing. The drill's stand-in values are refused.
 //   --drill-receipt: a candidate drill's receipt (drill/drill-vm.ps1, DRILL_RECEIPT_CONTRACT): candidate true, its conclusion one of
-//   DRILL_PASS_CONCLUSIONS, and tarSha256, ciSourceManifestSha256 and firstInstallKitSha256 those of this acceptance, else refused; the index
-//   row names it, and a sealed row's drill cell is never replaced. Without it the row says 首装未演练 (the first-install drill is not a gate of
+//   DRILL_PASS_CONCLUSIONS, and tarSha256, ciSourceManifestSha256 and firstInstallKitSha256 those of this acceptance, else refused;
+//   acceptance names it. Without it the drill cell says 首装未演练 (the first-install drill is not a gate of
 //   an in-place upgrade: FABLE-drill-3bc571a6 ruling section 1).
 // attachFirstInstallKit (prepare's step): the kit (contract clued.independent-ci.fleet-node-first-install-kit/1) and the role images it lists as
 //   local (images.local[].{id, asset}: each asset role-image-<64hex>.tar.gz, a gzip of the template node's docker save; exactly those, no more,
 //   no fewer), uploaded one by one without --clobber, then fleet-node-<v>.first-install.SHA256SUMS over them (the release's SHA256SUMS was
-//   published with the release and is never replaced). The index is not changed: the kit is not an acceptance.
-// attachAcceptance (seal's step): the acceptance file (contract clued.independent-ci.fleet-node-acceptance/1) is checked against the index
+//   published with the release and is never replaced).
+// attachAcceptance (seal's step): the acceptance file (contract clued.independent-ci.fleet-node-acceptance/1) is checked against the request
 //   row of that version (archive_sha256 and commit), its whole contract as install.mjs prepare reads it (validateAcceptance: repository =
 //   --repo, ciSourceManifestSha256, fleetRefs); its file name must be fleet-node-<v>.acceptance.json; the drill's stand-in values are refused.
 //   The Release must hold what it accepts: SHA256SUMS naming archive_sha256 for the tar, and the kit (the kit asset, first-install.SHA256SUMS
@@ -98,7 +92,7 @@
 // gh's environment, and nothing here reads, writes or prints a token.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
-import { createReadStream, existsSync } from 'node:fs';
+import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -114,7 +108,7 @@ import { deliveryWorkflowClient, openPacket, STAGED_PAYLOAD_MAX_LENGTH, STAGED_R
 import { findRunByKey, isDispatchKey, refusedNow, runRetried } from './gh-retry.mjs';
 import { RESIDENT } from './facts.mjs';
 import { DEFAULT_ROOT, readArchive, readKit, sourceHashOf, validateAcceptance } from './install.mjs';
-import { admitFleetRelease as admitFleetReleaseOnGithub, checksOf, fleetSubject } from './release-admission.mjs';
+import { admitFleetRelease as admitFleetReleaseOnGithub, checkLines, checksOf, fleetSubject } from './release-admission.mjs';
 import { fleetReleaseWorkflow, reconcileFleetRelease } from './release-migration-workflow.mjs';
 import { readTar } from './tar.mjs';
 import { TRANSPORT, transportAssetNames } from './fetch.mjs';
@@ -127,12 +121,7 @@ import { freshDeliveryTime } from '../../src/fleet-delivery-evidence.mjs';
 export { ACCEPTANCE_CONTRACT, REQUEST_CONTRACT, REQUEST_FLEET_REFS, acceptanceOf };
 export { checkDeliveryAssets, deliveryAssetManifestName, KIT_CONTRACT, NODE_ENTRY };
 export const DEFAULT_REPO = 'tdoljyj/cross-memory-system';
-// The index is a convenience copy on the maintainer's drive: where its directory is not there (a hosted runner), no index is kept (null),
-// and nothing reads one: the Release (with its acceptance.json) and the acceptance door are the record.
-const defaultIndex = () => existsSync(path.win32.dirname(DEFAULT_INDEX)) ? DEFAULT_INDEX : null;   // platform-neutral: DEFAULT_INDEX is a Windows path
-export const DEFAULT_INDEX = 'G:\\我的云端硬盘\\Clued_资料中心\\10_E_工程与平台\\CI基础设施\\通用节点包_归档索引.md';
-// the drill column (seal): the candidate drill's conclusion and receipt sha256, or 首装未演练; an older table is completed with an empty cell
-export const INDEX_HEADER = ['版本', 'Release', 'tar sha256', 'commit', '接受时间', 'Decision', '首装演练'];
+// No index: the Release (with its acceptance.json) and the acceptance door are the record.
 const ROLE_IMAGE = /^role-image-([0-9a-f]{64})\.tar\.gz$/;
 const sha = b => createHash('sha256').update(b).digest('hex');
 const fileSha = async file => {
@@ -146,6 +135,17 @@ const readOrNull = async file => {
 const refusal = (code, detail) => Object.assign(new Error(detail === undefined ? code : `${code} ${JSON.stringify(detail)}`), { code, detail });
 const fail = (code, detail) => { throw refusal(code, detail); };
 const check = (ok, code, detail) => { if (!ok) fail(code, detail); };
+// 预检多项一次报全（任务 e4117208）：逐项判定，全部判完再抛一次。每项保留原拒绝码；顶层码是第一项不符的码；detail.checks 逐项一行
+// （行同 release-admission 的 checksOf）。前一项失败使后一项无数据可比时，该项记 NOT_JUDGED 并写原因，不静默跳过、也不算通过。
+export const notJudged = (code, field, because) => ({ code, field, status: 'NOT_JUDGED', because });
+export const checkLinesAll = checks => checks.map(c => c.status === 'NOT_JUDGED' ? `${c.code} ${c.field}: NOT_JUDGED, ${c.because}` : checkLines([c])[0]);
+// rows: [ok, code, field, actual, expected] 或 notJudged(...)；任一项不符即抛，顶层码取第一项真不符的码。
+export const checksAll = rows => rows.flatMap(r => Array.isArray(r) ? checksOf([r]) : [r]);
+export const refuseAll = (rows, extra = {}) => {
+  const checks = checksAll(rows);
+  const first = checks.find(c => c.status !== 'NOT_JUDGED');
+  if (first) fail(first.code, { ...extra, checks });
+};
 const TOKEN_ENV = ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'];
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -380,32 +380,6 @@ function gh(ghCommand, args, timeout, options = {}) {
   });
 }
 
-// ---- the index: a markdown table of seven columns; its own line ending is kept; an older (five- or six-column) table is completed ----
-const isRow = l => l.startsWith('|');
-const cells = line => line.split('|').slice(1, -1).map(c => c.trim());
-const row = c => `| ${c.join(' | ')} |`;
-async function readIndex(index, readFile = fs.readFile) {
-  let text = null;
-  if (index !== null) try { text = (await readFile(index)).toString('utf8'); } catch (e) { if (e?.code !== 'ENOENT') throw e; }
-  const eol = text?.includes('\r\n') ? '\r\n' : '\n';
-  const lines = text === null ? [row(INDEX_HEADER), `|${INDEX_HEADER.map(() => '---').join('|')}|`] : text.split(/\r?\n/);
-  if (lines.length && lines[lines.length - 1] === '') lines.pop();
-  const first = lines.findIndex(isRow);
-  return { eol, lines: lines.map((l, i) => {
-    if (!isRow(l)) return l;
-    const c = cells(l);
-    if (c.length >= INDEX_HEADER.length) return l;
-    if (c.every(x => /^:?-+:?$/.test(x))) return `|${INDEX_HEADER.map(() => '---').join('|')}|`;
-    while (c.length < INDEX_HEADER.length) c.push(i === first ? INDEX_HEADER[c.length] : '');
-    return row(c);
-  }) };
-}
-const findRow = (lines, version) => lines.findIndex(l => isRow(l) && cells(l)[0] === version);
-async function writeIndex(index, lines, eol) {
-  if (index === null) return;
-  await writeAtomic(index, Buffer.from(lines.join(eol) + eol));
-}
-
 // The Release of a tag, or null when GitHub has none (gh says "release not found"); any other failure stays a failure (a dropped
 // connection is not a missing Release: runRetried asks again until its budget is spent).
 async function viewReleaseOrNull(ghCommand, repo, tag) {
@@ -545,17 +519,14 @@ async function ensurePrereqStore({ ghCommand, repo, commit, pins, fileOf, stage,
   check(failures.length === 0, failures[0]?.code, { release: tag, failures });
 }
 
-// prepare's step 4 (see the head of this file): the Release and the index row of this build, made or completed, never guessed. `assets`: the
+// prepare's step 4 (see the head of this file): the Release of this build, made or completed, never guessed. `assets`: the
 // five, in the order they are published (tar, release.json, the staged SHA256SUMS, the two node-entry files).
-async function ensureRelease({ ghCommand, repo, index, s, assets, stage, verifyMain }) {
+async function ensureRelease({ ghCommand, repo, s, assets, stage, verifyMain }) {
   const tag = s.release_tag, tarName = `${tag}.tar`, relName = `${tag}.release.json`;
-  const idx = await readIndex(index);
-  const at = findRow(idx.lines, s.version);
   const v = await viewReleaseOrNull(ghCommand, repo, tag);
   if (v === null) {
-    check(at < 0, 'PREPARE_INDEX_ROW_WITHOUT_RELEASE', { version: s.version, note: 'the index names this version, GitHub has no Release of it: not this command\'s to guess' });
     await checkCommitOnRemote(ghCommand, repo, s.commit);
-    return publishAssets({ ghCommand, repo, index, idx, s, assets, verifyMain });
+    return publishAssets({ ghCommand, repo, s, assets, verifyMain });
   }
   // a Release of this version is there: this build's (complete or not), or another build's, refused before anything goes up. Every asset it
   // holds is held to this build byte for byte (the same size is not the same build: a tar is 512-byte aligned); the tar is downloaded to
@@ -625,12 +596,10 @@ async function ensureRelease({ ghCommand, repo, index, s, assets, stage, verifyM
   }
   const back = missing.length ? await viewRelease(ghCommand, repo, tag) : v;
   for (const a of assets) check(back.assets.some(x => x.name === a.name && x.size === local.get(a.name).length), 'PUBLISH_RELEASE_ASSET_MISSING', a.name);
-  const line = at < 0 ? row([s.version, back.url, s.archive_sha256, s.commit, '', '', '']) : idx.lines[at];
-  if (at < 0) await writeIndex(index, [...idx.lines, line], idx.eol);
-  return { status: 'FLEET_RELEASE_PUBLISHED', tag, url: back.url, archiveSha256: s.archive_sha256, commit: s.commit, indexLine: line, uploaded: missing.map(a => a.name) };
+  return { status: 'FLEET_RELEASE_PUBLISHED', tag, url: back.url, archiveSha256: s.archive_sha256, commit: s.commit, uploaded: missing.map(a => a.name) };
 }
 
-async function publishAssets({ ghCommand, repo, index, idx, s, assets, verifyMain }) {
+async function publishAssets({ ghCommand, repo, s, assets, verifyMain }) {
   for (const a of assets) await fs.access(a.file);
   const notes = [`Universal node package ${s.version} (commit ${s.commit}).`, `archive_sha256 ${s.archive_sha256}`,
     `resident_manifest_sha256 ${s.resident_manifest_sha256}`,
@@ -657,9 +626,7 @@ async function publishAssets({ ghCommand, repo, index, idx, s, assets, verifyMai
     const size = (await fs.stat(a.file)).size;
     check(v.assets.some(x => x.name === a.name && x.size === size), 'PUBLISH_RELEASE_ASSET_MISSING', a.name);
   }
-  const line = row([s.version, v.url, s.archive_sha256, s.commit, '', '', '']);
-  await writeIndex(index, [...idx.lines, line], idx.eol);
-  return { status: 'FLEET_RELEASE_PUBLISHED', tag: s.release_tag, url: v.url, archiveSha256: s.archive_sha256, commit: s.commit, indexLine: line };
+  return { status: 'FLEET_RELEASE_PUBLISHED', tag: s.release_tag, url: v.url, archiveSha256: s.archive_sha256, commit: s.commit };
 }
 
 // The drill's stand-in acceptance (Fable 3bc571a6 ruling section 2.3): a candidate drill installs a package before the Owner has accepted it,
@@ -682,11 +649,32 @@ const exactKeys = (o, keys) => o !== null && typeof o === 'object' && !Array.isA
 export function readRequest(r) {
   const staged = versionOrderOf(r?.version) >= STAGED_PREFLIGHT_VERSION;
   const keys = staged ? [...REQUEST_KEYS, 'deliveryAssetsSha256'] : REQUEST_KEYS;
-  check(exactKeys(r, keys) && r.contract === REQUEST_CONTRACT, 'REQUEST_REFUSED', 'shape');
-  check(VERSION.test(r.version ?? '') && HEX64.test(r.archive_sha256 ?? '') && /^[0-9a-f]{40}$/.test(r.commit ?? '') && REPO.test(r.repository ?? '')
-    && HEX64.test(r.ciSourceManifestSha256 ?? '') && HEX64.test(r.firstInstallKitSha256 ?? '')
-    && (!staged || HEX64.test(r.deliveryAssetsSha256 ?? '')), 'REQUEST_REFUSED', 'hashes');
-  check(exactKeys(r.fleetRefs, [...REQUEST_FLEET_REFS]) && REQUEST_FLEET_REFS.every(k => k === 'formalRoles' || UUID.test(r.fleetRefs[k] ?? '')), 'REQUEST_REFUSED', 'fleetRefs');
+  const C = 'REQUEST_REFUSED';
+  const isObject = r !== null && typeof r === 'object' && !Array.isArray(r);
+  const typeOf = o => `<${Array.isArray(o) ? 'array' : o === null ? 'null' : typeof o}>`;
+  const keyDiff = (o, want) => o !== null && typeof o === 'object' && !Array.isArray(o)
+    ? `${Object.keys(o).filter(k => !want.includes(k)).length} extra, ${want.filter(k => !Object.hasOwn(o, k)).length} missing` : typeOf(o);
+  const shownValue = v => typeof v === 'string' ? `<string of ${v.length}>` : v;
+  const rows = [
+    [exactKeys(r, keys), C, 'shape.keys', keyDiff(r, keys), '0 extra, 0 missing'],
+    [isObject && r.contract === REQUEST_CONTRACT, C, 'shape.contract', isObject ? shownValue(r.contract) : typeOf(r), REQUEST_CONTRACT],
+  ];
+  const hashFields = [['version', VERSION], ['archive_sha256', HEX64], ['commit', /^[0-9a-f]{40}$/], ['repository', REPO],
+    ['ciSourceManifestSha256', HEX64], ['firstInstallKitSha256', HEX64], ...(staged ? [['deliveryAssetsSha256', HEX64]] : [])];
+  for (const [field, re] of hashFields) {
+    rows.push(isObject ? [re.test(r[field] ?? ''), C, `hashes.${field}`, shownValue(r[field]), 'valid value']
+      : notJudged(C, `hashes.${field}`, 'the request is not an object'));
+  }
+  const refs = isObject ? r.fleetRefs : undefined;
+  rows.push(isObject ? [exactKeys(refs, [...REQUEST_FLEET_REFS]), C, 'fleetRefs.keys', keyDiff(refs, [...REQUEST_FLEET_REFS]), '0 extra, 0 missing']
+    : notJudged(C, 'fleetRefs.keys', 'the request is not an object'));
+  const refsObject = refs !== null && typeof refs === 'object' && !Array.isArray(refs);
+  for (const k of REQUEST_FLEET_REFS) {
+    if (k === 'formalRoles') continue;
+    rows.push(refsObject ? [UUID.test(refs[k] ?? ''), C, `fleetRefs.${k}`, shownValue(refs[k]), 'a UUID']
+      : notJudged(C, `fleetRefs.${k}`, 'fleetRefs is not an object'));
+  }
+  refuseAll(rows);
   return r;
 }
 
@@ -722,27 +710,14 @@ export async function readAcceptance(file, version) {
   return a;
 }
 
-// seal's step (see the head of this file). `drill`: the index row's drill cell.
-export async function attachAcceptance({ version, acceptance, repo = DEFAULT_REPO, index = defaultIndex(), dir = null, drill = NOT_DRILLED,
-  ghCommand = ['gh'], checkTime = () => {}, readFile = fs.readFile, confirmUploaded }) {
+// seal's step (see the head of this file). `drill`: the drill cell (conclusion and receipt sha256, or NOT_DRILLED).
+export async function attachAcceptance({ version, acceptance, repo = DEFAULT_REPO, dir = null, drill = NOT_DRILLED,
+  ghCommand = ['gh'], checkTime = () => {}, confirmUploaded }) {
   check(REPO.test(repo ?? ''), 'PUBLISH_REPO_REFUSED');
   check(VERSION.test(version ?? ''), 'PUBLISH_VERSION_REFUSED');
   const a = await readAcceptance(acceptance, version);
   check(a.repository === repo, 'ACCEPTANCE_NOT_THIS_REPOSITORY', a.repository);
   check(typeof drill === 'string' && drill !== '' && !/[|\r\n]/.test(drill), 'PUBLISH_DRILL_CELL_REFUSED');
-  const indexRow = async () => {
-    const idx = await readIndex(index, readFile);
-    if (index === null) return { idx, at: -1, c: [version, '', a.archive_sha256, a.commit, '', '', ''], again: false };
-    const at = findRow(idx.lines, version);
-    check(at >= 0, 'PUBLISH_INDEX_LACKS_VERSION', version);
-    const c = cells(idx.lines[at]);
-    const again = c[4] === a.acceptedAt && c[5] === a.cluedDecision;
-    check((c[4] === '' && c[5] === '') || again, 'PUBLISH_ACCEPTANCE_ALREADY_ATTACHED', { acceptedAt: c[4], decision: c[5] });
-    check(!again || c[6] === drill, 'SEAL_DRILL_RECEIPT_NOT_THE_RECORDED', { recorded: c[6], given: drill });
-    check(a.archive_sha256 === c[2] && a.commit === c[3], 'ACCEPTANCE_NOT_THIS_RELEASE');
-    return { idx, at, c, again };
-  };
-  let { idx, at, c, again } = await indexRow();
   if (dir) {
     const { release } = await readBuild(dir);
     check(release.source.version === version && release.source.archive_sha256 === a.archive_sha256 && release.source.commit === a.commit, 'ACCEPTANCE_NOT_THIS_RELEASE');
@@ -759,9 +734,9 @@ export async function attachAcceptance({ version, acceptance, repo = DEFAULT_REP
       await fs.rm(stage, { recursive: true, force: true });
     }
   };
-  if (names.has(name)) await readBack();
+  const already = names.has(name);
+  if (already) await readBack();
   else {
-    check(!again, 'PUBLISH_ACCEPTANCE_INDEX_WITHOUT_ASSET', { version });   // a row filled by hand, the asset never uploaded: not this command's to guess
     const up = await uploadReleaseAsset({ ghCommand, repo, tag, file: acceptance, bytes,
       differentCode: 'PUBLISH_ACCEPTANCE_ALREADY_ATTACHED_DIFFERENT' });
     check(up.status === 0, 'PUBLISH_GH_RELEASE_UPLOAD_FAILED', up.stderr);
@@ -769,21 +744,9 @@ export async function attachAcceptance({ version, acceptance, repo = DEFAULT_REP
   }
   const v = await viewRelease(ghCommand, repo, tag);
   check(v.assets.some(x => x.name === name && x.size === bytes.length), 'PUBLISH_RELEASE_ASSET_MISSING', name);
-  if (confirmUploaded) {
-    await confirmUploaded();
-    ({ idx, at, c, again } = await indexRow());
-  }
-  if (!again) {
-    checkTime();
-    c[4] = a.acceptedAt;
-    c[5] = a.cluedDecision;
-    c[6] = drill;
-    if (at >= 0) {
-      idx.lines[at] = row(c);
-      await writeIndex(index, idx.lines, idx.eol);
-    }
-  }
-  return { status: 'FLEET_ACCEPTANCE_ATTACHED', tag, url: v.url, version, acceptedAt: a.acceptedAt, cluedDecision: a.cluedDecision, drill: c[6], already: again, indexLine: idx.lines[at] ?? row(c) };
+  if (confirmUploaded) await confirmUploaded();
+  checkTime();
+  return { status: 'FLEET_ACCEPTANCE_ATTACHED', tag, url: v.url, version, acceptedAt: a.acceptedAt, cluedDecision: a.cluedDecision, drill, already };
 }
 
 // One release asset, read back over the API by byte range (PLAN-9a53e7c8 §3.4): named by the apiUrl the Release view answers with
@@ -1002,44 +965,91 @@ async function sealedTemplate(options) {
 // workflow checks the tar's digest again in the same transaction that opens or seals. `heldTar` (prepare's step 5): this machine's copy of
 // the request's tar; when GitHub's digest of the Release's tar is the request's, the Source is computed on that copy (the same bytes)
 // instead of a download.
-async function checkRequestOnRelease({ ghCommand, repo, request, stage, kit = true, tar = true, heldTar = null, deps = {}, now = Date.now() }) {
+export async function checkRequestOnRelease({ ghCommand, repo, request, stage, kit = true, tar = true, heldTar = null, deps = {}, now = Date.now() }) {
+  // 一次报全（任务 e4117208）：六项逐项判完再抛一次，每项保留原码；某项没有数据可比（如 SHA256SUMS 不在 Release 上）记 NOT_JUDGED。
+  const A = 'ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES', M = 'ACCEPTANCE_RELEASE_METADATA_NOT_THE_REQUESTS', S = 'ACCEPTANCE_SOURCE_NOT_THE_RELEASES';
+  const clip = v => typeof v === 'string' ? JSON.stringify(v.slice(0, 100)) : v; // 同 clued-fleet-accept 的 safe：截断并 JSON 转义，不依赖只经 fail() 输出
   const tag = tagOf(request.version), tarName = `${tag}.tar`, relName = `${tag}.release.json`;
   const assets = (await viewRelease(ghCommand, repo, tag)).assets;
   const names = new Set(assets.map(x => x.name));
-  check(names.has('SHA256SUMS') && names.has(tarName) && names.has(relName), 'ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES', { missing: ['SHA256SUMS', tarName, relName].filter(n => !names.has(n)) });
+  const missing = ['SHA256SUMS', tarName, relName].filter(n => !names.has(n));
+  const rows = [[missing.length === 0, A, 'assets.missing', missing.join(',') || null, null]];
   const dl = path.join(stage, 'release');
   await fs.mkdir(dl, { recursive: true });
-  const sums = sumsOf((await fs.readFile(await downloadAsset(ghCommand, repo, tag, 'SHA256SUMS', dl))).toString('utf8'));
-  check(sums.get(tarName) === request.archive_sha256, 'ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES', { request: request.archive_sha256, release: sums.get(tarName) ?? null });
-  const relBytes = await fs.readFile(await downloadAsset(ghCommand, repo, tag, relName, dl));
+  const sums = names.has('SHA256SUMS') ? sumsOf((await fs.readFile(await downloadAsset(ghCommand, repo, tag, 'SHA256SUMS', dl))).toString('utf8')) : null;
+  rows.push(sums ? [sums.get(tarName) === request.archive_sha256, A, 'SHA256SUMS.tar', sums.get(tarName) ?? null, request.archive_sha256]
+    : notJudged(A, 'SHA256SUMS.tar', 'SHA256SUMS is not on the Release'));
   let rel = null;
-  try { rel = JSON.parse(relBytes.toString('utf8')); } catch { rel = null; }
-  const s = rel?.source;
-  check(sums.get(relName) === sha(relBytes) && rel?.contract === RELEASE_CONTRACT && s?.version === request.version && s?.commit === request.commit
-    && (versionOrderOf(request.version) === null || s.release_tag === tag)
-    && s?.archive_sha256 === request.archive_sha256, 'ACCEPTANCE_RELEASE_METADATA_NOT_THE_REQUESTS',
-    { request: { version: request.version, commit: request.commit, archive_sha256: request.archive_sha256 }, release: s ? { version: s.version, commit: s.commit, archive_sha256: s.archive_sha256 } : null });
+  if (!names.has(relName)) {
+    for (const field of ['sha256', 'contract', 'version', 'commit', 'release_tag', 'archive_sha256']) rows.push(notJudged(M, `release.json.${field}`, 'release.json is not on the Release'));
+  } else {
+    const relBytes = await fs.readFile(await downloadAsset(ghCommand, repo, tag, relName, dl));
+    try { rel = JSON.parse(relBytes.toString('utf8')); } catch { rel = null; }
+    const s = rel?.source;
+    rows.push(sums ? [sums.get(relName) === sha(relBytes), M, 'release.json.sha256', sums.get(relName) ?? null, sha(relBytes)]
+      : notJudged(M, 'release.json.sha256', 'SHA256SUMS is not on the Release'));
+    rows.push([rel?.contract === RELEASE_CONTRACT, M, 'release.json.contract', clip(rel?.contract), RELEASE_CONTRACT],
+      [s?.version === request.version, M, 'release.json.version', clip(s?.version), request.version],
+      [s?.commit === request.commit, M, 'release.json.commit', clip(s?.commit), request.commit],
+      [versionOrderOf(request.version) === null || s?.release_tag === tag, M, 'release.json.release_tag', clip(s?.release_tag), tag],
+      [s?.archive_sha256 === request.archive_sha256, M, 'release.json.archive_sha256', clip(s?.archive_sha256), request.archive_sha256]);
+  }
+  const haveTar = names.has(tarName);
   const digest = assetDigest(assets.find(x => x.name === tarName));
-  check(digest === null || digest === request.archive_sha256, 'ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES', { request: request.archive_sha256, release: digest });
+  rows.push(haveTar ? [digest === null || digest === request.archive_sha256, A, 'asset.digest', digest, request.archive_sha256]
+    : notJudged(A, 'asset.digest', 'the tar is not on the Release'));
+  // The kit's own refusals join the list (its codes stay); anything else it throws (a read failing) is no judged outcome and goes up as it is.
+  const kitRows = async () => {
+    if (!kit) return;
+    try { await checkKitOnRelease({ ghCommand, repo, tag, kitSha256: request.firstInstallKitSha256 }); }
+    catch (e) {
+      if (typeof e?.code !== 'string' || !/^(ACCEPTANCE_|FIRST_INSTALL_KIT_)/.test(e.code)) throw e;
+      rows.push(...checksOf([[false, e.code, 'kit', e.detail === undefined ? 'refused' : JSON.stringify(e.detail).slice(0, 200), 'accepted']]));
+    }
+  };
   if (!tar) {
-    if (kit) await checkKitOnRelease({ ghCommand, repo, tag, kitSha256: request.firstInstallKitSha256 });
+    await kitRows();
+    refuseAll(rows);
     return null;
   }
-  const held = digest !== null && heldTar !== null && await fileSha(heldTar) === request.archive_sha256;
-  const tarFile = held ? heldTar : path.join(stage, tarName);
-  let have = held ? request.archive_sha256 : null;
-  if (!held) {
-    try { have = sha(await fs.readFile(tarFile)); } catch (e) { if (e?.code !== 'ENOENT') throw e; }
+  let tarOk = false, source = null;
+  if (!haveTar) {
+    rows.push(notJudged(A, 'tar.recomputed', 'the tar is not on the Release'), notJudged(S, 'source', 'the tar is not on the Release'));
+  } else {
+    // heldTar 只在 Release 上 tar 的摘要就是请求的时才用（摘要不符时它不是 Release 上那份 tar）
+    let held = false, tarFile = path.join(stage, tarName), have = null;
+    try {
+      held = digest === request.archive_sha256 && heldTar !== null && await fileSha(heldTar) === request.archive_sha256;
+      if (held) { tarFile = heldTar; have = request.archive_sha256; }
+      if (!held) {
+        try { have = sha(await fs.readFile(tarFile)); } catch (e) { if (e?.code !== 'ENOENT') throw e; }
+      }
+      if (have !== request.archive_sha256) {
+        await fs.rm(tarFile, { force: true });
+        await fs.rename(await downloadAsset(ghCommand, repo, tag, tarName, dl), tarFile);
+        have = sha(await fs.readFile(tarFile));
+        rows.push([have === request.archive_sha256, A, 'tar.recomputed', have, request.archive_sha256]);
+      }
+    } catch (e) {
+      // 前面已有真实不符时，读写 tar 出错只记 NOT_JUDGED，不替换顶层码（否则改变 SEAL_INPUT_ERRORS 的重试判断）；没有则照旧外抛
+      if (!checksAll(rows).some(c => c.status !== 'NOT_JUDGED')) throw e;
+      have = null;
+      rows.push(notJudged(A, 'tar.recomputed', `the tar could not be read or downloaded (${e?.code ?? 'error'}) after other refusals`));
+    }
+    tarOk = have === request.archive_sha256;
+    if (!tarOk) rows.push(notJudged(S, 'source', have === null ? 'the tar could not be read or downloaded' : 'the tar downloaded from the Release is not the request\'s'));
+    else {
+      try { source = await sourceOf({ tarFile, request, deps, now }); }
+      catch (e) {
+        if (e?.code === 'ACCEPTANCE_SOURCE_HASH_REFUSED') rows.push(...checksOf([[false, e.code, 'source.hash', 'refused', 'a source hash']]));
+        else if (checksAll(rows).some(c => c.status !== 'NOT_JUDGED')) rows.push(notJudged(S, 'source', `the Source could not be computed (${e?.code ?? 'error'}) after other refusals`));
+        else throw e;
+      }
+      if (source !== null) rows.push([request.ciSourceManifestSha256 === undefined || request.ciSourceManifestSha256 === source, S, 'source', source, request.ciSourceManifestSha256]);
+    }
   }
-  if (have !== request.archive_sha256) {
-    await fs.rm(tarFile, { force: true });
-    await fs.rename(await downloadAsset(ghCommand, repo, tag, tarName, dl), tarFile);
-    check(sha(await fs.readFile(tarFile)) === request.archive_sha256, 'ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES', { downloaded: 'another tar' });
-  }
-  const source = await sourceOf({ tarFile, request, deps, now });
-  check(request.ciSourceManifestSha256 === undefined || request.ciSourceManifestSha256 === source, 'ACCEPTANCE_SOURCE_NOT_THE_RELEASES',
-    { request: request.ciSourceManifestSha256, release: source });
-  if (kit) await checkKitOnRelease({ ghCommand, repo, tag, kitSha256: request.firstInstallKitSha256 });
+  await kitRows();
+  refuseAll(rows);
   return source;
 }
 
@@ -1195,7 +1205,7 @@ async function readTransportBase({ file, version, tags, ghCommand, repo, stage }
 // stand-in for the archive's source-hash); the command line cannot reach it.
 // `join` comes from prepareCommit only: it is told the candidate request once that is computed, and judges the registry (step 4) so the
 // join can report every ring at once.
-export async function prepare({ version, dir, out, images = [], transportBase = null, repo = DEFAULT_REPO, index = defaultIndex(), root = DEFAULT_ROOT, ghCommand = ['gh'],
+export async function prepare({ version, dir, out, images = [], transportBase = null, repo = DEFAULT_REPO, root = DEFAULT_ROOT, ghCommand = ['gh'],
   now = Date.now(), prereqDirectory = null, deps = {} }, beforePublish, join = {}) {
   check(REPO.test(repo ?? ''), 'PUBLISH_REPO_REFUSED');
   check(VERSION.test(version ?? ''), 'PUBLISH_VERSION_REFUSED');
@@ -1208,7 +1218,7 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
   const durable = candidateDirectory(out, tag);
   const stage = await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-prepare-'));
   try {
-    // 0. local first: the node entry staged from the checked archive (refused here when the archive lacks it), the index row when there is one
+    // 0. local first: the node entry staged from the checked archive (refused here when the archive lacks it)
     const entryStage = path.join(stage, 'release-assets');
     await fs.mkdir(entryStage);
     const { sums, entry } = await stageNodeEntry(build, entryStage);
@@ -1223,17 +1233,11 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
     const releaseSums = guarded ? await fs.readFile(sums.file) : null;
     const releaseDigests = guarded ? sumsOf(releaseSums.toString('utf8')) : null;
     if (guarded) releaseDigests.set(sums.name, sha(releaseSums));
-    const idx = await readIndex(index);
-    const at = findRow(idx.lines, version);
-    const c = at >= 0 ? cells(idx.lines[at]) : null;
-    check(c === null || (c[2] === s.archive_sha256 && c[3] === s.commit), 'ACCEPTANCE_NOT_THIS_RELEASE');
     // accepted is what the Release holds (blocking 5): an accepted version is never given a kit or a request afterwards; no Release yet is fine
     const viewed = await viewReleaseOrNull(ghCommand, repo, tag);
-    check(viewed !== null || c === null, 'PREPARE_INDEX_ROW_WITHOUT_RELEASE', { version, note: 'the index names this version, GitHub has no Release of it: not this command\'s to guess' });
     const onRelease = new Set((viewed?.assets ?? []).map(x => x.name));
     check(!onRelease.has(`${tag}.acceptance.json`), 'PREPARE_VERSION_ALREADY_ACCEPTED',
-      { version, note: 'the Release holds its acceptance; if the index row is empty, run the same seal again to complete it' });
-    check(c === null || (c[4] === '' && c[5] === ''), 'PUBLISH_ACCEPTANCE_INDEX_WITHOUT_ASSET', { version, acceptedAt: c?.[4], decision: c?.[5] });
+      { version, note: 'the Release holds its acceptance; seal completes the local file' });
     const held = guarded ? await readOrNull(path.join(durable, 'candidate.SHA256SUMS')) : null;
     const versionTags = deps.versionTags ?? githubVersionTags(ghCommand, repo);
     const transportDigests = new Map();
@@ -1434,7 +1438,7 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
       await reservePackageVersion(versionTags, s, verifyMain, { released: viewed !== null });
     }
     if (guarded) await ensurePrereqStore({ ghCommand, repo, commit: s.commit, pins: prereqPins, fileOf: prereqAt, stage, verifyMain });
-    await ensureRelease({ ghCommand, repo, index, s, assets: [...releaseAssets, ...transportAssets], stage, verifyMain });
+    await ensureRelease({ ghCommand, repo, s, assets: [...releaseAssets, ...transportAssets], stage, verifyMain });
     lap(4);
     // 5. the directory, the kit and the images in it, what the Release lacks uploaded, the whole request held to the Release (the same check
     //    as seal's); 6. only then the request
@@ -1468,7 +1472,7 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
 }
 
 // A candidate drill's receipt for this acceptance (blocking 4): one of DRILL_PASS_CONCLUSIONS, candidate true, and the three hashes of this
-// acceptance; the index row's drill cell (its conclusion and the receipt's sha256), or refused.
+// acceptance; the drill cell (its conclusion and the receipt's sha256), or refused.
 async function drillCellOf(file, a, readFile) {
   let bytes, r;
   try { bytes = await readFile(file); r = JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, '')); } catch (e) {
@@ -1567,9 +1571,9 @@ const NOT_OPEN = ['none', 'expired'];
 // Refusals that stop accept.mjs immediately (including a permanent door refusal or exhausted command budget). Other errors can
 // be retried before dispatch or an observed request, within the same command and staging directory.
 export const SEAL_INPUT_ERRORS = Object.freeze(['USAGE', 'REQUEST_REFUSED', 'REQUEST_FILE_NAME_REFUSED', 'PUBLISH_REPO_REFUSED', 'ACCEPTANCE_NOT_THIS_REPOSITORY',
-  'ACCEPTANCE_REFUSED', 'ACCEPTANCE_IS_THE_DRILLS_STAND_IN', 'ACCEPTANCE_NOT_THIS_RELEASE', 'PUBLISH_INDEX_LACKS_VERSION', 'PUBLISH_ACCEPTANCE_ALREADY_ATTACHED',
+  'ACCEPTANCE_REFUSED', 'ACCEPTANCE_IS_THE_DRILLS_STAND_IN', 'ACCEPTANCE_NOT_THIS_RELEASE',
   'SEAL_ANOTHER_ACCEPTANCE_IN_DIRECTORY', 'SEAL_REQUEST_REFUSED', 'SEAL_DRILL_RECEIPT_REFUSED', 'SEAL_DRILL_RECEIPT_NOT_A_CANDIDATE', 'SEAL_DRILL_RECEIPT_NOT_PASS',
-  'SEAL_DRILL_RECEIPT_NOT_THIS_PACKAGE', 'SEAL_DRILL_RECEIPT_NOT_THE_RECORDED', 'ACCEPT_RESOURCE_REFUSED', 'ACCEPT_DOOR_NOT_CONFIGURED',
+  'SEAL_DRILL_RECEIPT_NOT_THIS_PACKAGE', 'ACCEPT_RESOURCE_REFUSED', 'ACCEPT_DOOR_NOT_CONFIGURED',
   'ACCEPT_DOOR_VERSION_ALREADY_ACCEPTED', 'ACCEPT_DOOR_REFUSED', 'ACCEPT_DOOR_ANSWER_REFUSED', 'FLEET_ACCEPTANCE_DEADLINE',
   'FLEET_DELIVERY_PREFLIGHT_REFUSED', 'FLEET_DELIVERY_SEAL_NOT_CONFIRMED']);
 
@@ -1579,7 +1583,7 @@ export const SEAL_INPUT_ERRORS = Object.freeze(['USAGE', 'REQUEST_REFUSED', 'REQ
 export async function seal(options) {
   // the Decision record has no way in (PLAN 2.2): given, it is USAGE, before anything is read or asked
   check(!Object.hasOwn(options ?? {}, 'decisionRecord'), 'USAGE', { note: 'the acceptance is the Owner\'s fleet.accept Grant: seal asks the door, no Decision record goes in' });
-  const { request, expectedRequestSha256, drillReceipt = null, repo = DEFAULT_REPO, index = defaultIndex(), ghCommand = ['gh'], now = Date.now(), wait = 0,
+  const { request, expectedRequestSha256, drillReceipt = null, repo = DEFAULT_REPO, ghCommand = ['gh'], now = Date.now(), wait = 0,
     deadline, waitDeadline, openOnly = false, packageDir, onPending, onNotice, deps = {} } = options ?? {};
   check(REPO.test(repo ?? ''), 'PUBLISH_REPO_REFUSED');
   check(wait === 0 || (Number.isInteger(wait) && wait >= 1 && wait <= WAIT_MAX_MINUTES), 'USAGE', { wait });
@@ -1636,11 +1640,6 @@ export async function seal(options) {
   try { validateAcceptance(acceptanceOf(r, DRILL_RESERVED), now); } catch (e) { fail('SEAL_REQUEST_REFUSED', e?.detail ?? e?.code ?? String(e)); }
   const drill = drillReceipt === null ? NOT_DRILLED : await drillCellOf(drillReceipt, r, readInput);
   const final = path.join(path.dirname(request), `${tag}.acceptance.json`);
-  const idx = await readIndex(index, readInput);
-  const at = index === null ? -1 : findRow(idx.lines, r.version);
-  check(index === null || at >= 0, 'PUBLISH_INDEX_LACKS_VERSION', r.version);
-  const c = index === null ? [r.version, '', r.archive_sha256, r.commit] : cells(idx.lines[at]);
-  check(r.archive_sha256 === c[2] && r.commit === c[3], 'ACCEPTANCE_NOT_THIS_RELEASE');
   const preflightGh = boundedGh(preflightEnd);
   await checkCommitOnMain(preflightGh, repo, r.commit);
   if (versionOrderOf(r.version) !== null) {
@@ -1648,7 +1647,7 @@ export async function seal(options) {
     const tags = deps.versionTags ?? githubVersionTags(preflightGh, repo);
     check(sameClaim(await tags.read(tag), claim), 'PUBLISH_VERSION_CONFLICT', tag);
   }
-  // the file goes up from a directory of its own; it is written next to the request only after the Release and the index hold it
+  // the file goes up from a directory of its own; it is written next to the request only after the Release holds it
   const stage = packageDir ?? await fs.mkdtemp(path.join(os.tmpdir(), 'fleet-seal-'));
   let ownsStage = packageDir === undefined;
   const clearStage = async () => {
@@ -1832,7 +1831,6 @@ export async function seal(options) {
     const bytes = acceptanceBytes(a);
     const there = await readOrNull(final);
     check(there === null || there.equals(bytes), 'SEAL_ANOTHER_ACCEPTANCE_IN_DIRECTORY', final);
-    check((c[4] === '' && c[5] === '') || (c[4] === a.acceptedAt && c[5] === a.cluedDecision), 'PUBLISH_ACCEPTANCE_ALREADY_ATTACHED', { acceptedAt: c[4], decision: c[5] });
     const acceptanceSha256 = sha(bytes);
     check(!guarded || answer.sealedAcceptanceSha256 == null || answer.sealedAcceptanceSha256 === acceptanceSha256,
       'FLEET_DELIVERY_SEAL_NOT_CONFIRMED', 'the acceptance door sealed different bytes');
@@ -1907,7 +1905,7 @@ export async function seal(options) {
       check(sameGrant && back.sealedAcceptanceSha256 === acceptanceSha256,
         'FLEET_DELIVERY_SEAL_NOT_CONFIRMED', { ...details, reason, ...(runId ? { runId } : {}), ...(annotation ? { annotation } : {}) });
     } : null;
-    const attached = await attachAcceptance({ version: r.version, acceptance: staged, repo, index, drill,
+    const attached = await attachAcceptance({ version: r.version, acceptance: staged, repo, drill,
       confirmUploaded: stagedRelease ? confirmUploaded : null,
       ghCommand: boundedGh(sealEnd), checkTime: () => remaining(sealEnd), readFile: boundedRead(sealEnd) });
     if (!stagedRelease) await confirmUploaded?.();
@@ -1938,7 +1936,7 @@ export const workflowExitCodeOf = r => (WORKFLOW_SUCCESS.includes(r?.status) ? 0
 
 // A completed prepare can resume against its tag, Release and acceptance door
 // even when main has advanced. A new prepare still needs exact-main admission.
-export async function publishCommit({ commit, dir, out, images, transportBase, prereqDirectory, repo =DEFAULT_REPO, index, wait = WAIT_MAX_MINUTES,
+export async function publishCommit({ commit, dir, out, images, transportBase, prereqDirectory, repo =DEFAULT_REPO, wait = WAIT_MAX_MINUTES,
   ghCommand = ['gh'], onPending, onNotice, deps = {} }) {
   const subjectChecks = checksOf([   // 逐项报全（任务 9d29171f）
     [REPO.test(repo ?? ''), 'PUBLISH_SUBJECT_REFUSED', 'repo', repo, 'owner/name'],
@@ -1961,11 +1959,11 @@ export async function publishCommit({ commit, dir, out, images, transportBase, p
     }
   }
   const clock = deps.clock ?? Date.now;
-  prepared ??= await (deps.prepareCommit ?? prepareCommit)({ commit, dir, out, images, transportBase, prereqDirectory, repo, index, ghCommand, deps, now: clock(), requireDelivery: true });
+  prepared ??= await (deps.prepareCommit ?? prepareCommit)({ commit, dir, out, images, transportBase, prereqDirectory, repo, ghCommand, deps, now: clock(), requireDelivery: true });
   // main moved on before this push built anything: the later push publishes (workflow mode only; see prepareCommit)
   if (prepared.status === 'FLEET_RELEASE_SUPERSEDED') return prepared;
   // the workflow mode never waits for the Owner: the door is read once, and not approved on the spot ends as WAITING_OWNER (a failed job)
-  const sealed = await (deps.seal ?? seal)({ request: prepared.request, expectedRequestSha256: prepared.requestSha256, repo, index, ghCommand,
+  const sealed = await (deps.seal ?? seal)({ request: prepared.request, expectedRequestSha256: prepared.requestSha256, repo, ghCommand,
     wait: deps.workflowMode ? 0 : wait, onPending, onNotice, deps, now: clock() });
   return { ...sealed, request: prepared.request, requestSha256: prepared.requestSha256,
     ...(prepared.deliveryPreflight ? { preparePreflight: prepared.deliveryPreflight } : {}),
@@ -2132,7 +2130,17 @@ export function fleetDatabaseUrl(value) {
   if (url.searchParams.get('sslmode') === 'no-verify') url.searchParams.set('sslmode', 'require');
   return url.toString();
 }
-const errorLines = text => String(text ?? '').split(/\r?\n/).flatMap(line => { const m = /^::error[^:]*::(.*)$/.exec(line); return m ? [m[1]] : []; }).join('\n');
+// ::error:: 行的消息，加上它之后直到下一个以 :: 开头的行之前、以拒绝码开头的续行（一次报全的明细行；值已转义，不会形成工作流命令；
+// 其他行，如 stderr 里的杂项，不并入）
+const errorLines = text => {
+  const out = [];
+  let inError = false;
+  for (const line of String(text ?? '').split(/\r?\n/)) {
+    const m = /^::error[^:]*::(.*)$/.exec(line);
+    if (m) { out.push(m[1]); inError = true; } else if (line.startsWith('::')) inError = false; else if (inError && /^[A-Z][A-Z0-9_]+ /.test(line)) out.push(line);
+  }
+  return out.join('\n');
+};
 
 // The job's checkout predates the version tag (the tag is created through the API during the job): fetch exactly that tag before the input step
 // reads it with git cat-file (clued-fleet-accept.mjs pinnedVersion). The staged preflight precedes the tag and does not fetch (ring needsTag). Force-update is safe: the local ref is only ever this fetch's copy.
@@ -2239,7 +2247,7 @@ export async function main(argv, deps = {}) {
   const [sub, ...rest] = argv;
   let parsed;
   try {
-    parsed = parseArgs({ args: rest, allowPositionals: true, options: { dir: { type: 'string' }, repo: { type: 'string' }, index: { type: 'string' },
+    parsed = parseArgs({ args: rest, allowPositionals: true, options: { dir: { type: 'string' }, repo: { type: 'string' },
       commit: { type: 'string' }, image: { type: 'string', multiple: true }, out: { type: 'string' }, request: { type: 'string' },
       'drill-receipt': { type: 'string' }, 'transport-base': { type: 'string' },
       'prereq-directory': { type: 'string' }, wait:{ type: 'string' }, workflow: { type: 'boolean' } } });
@@ -2248,35 +2256,36 @@ export async function main(argv, deps = {}) {
   // the release command is gone (prepare makes the Release): `release`, with or without options, ends in USAGE below like any unknown command
   const { values, positionals } = parsed;
   check(positionals.length === 0, 'USAGE');
+  const inWorkflow = values.workflow === true;
   if (values.workflow) {
     check(['prepare', 'publish', 'seal'].includes(sub), 'USAGE');
-    check(values.index === undefined, 'USAGE', { note: '--workflow keeps no index' });   // the job reads and writes no index (PLAN-51776de0 2.1)
-    values.index = null;
     deps = workflowDeps(deps);
     delete values.workflow;
   }
+  // 发布只有一个入口：main 推送触发的发布工作流（publish.mjs publish --workflow）；本机的 publish、prepare 已删（任务 51776de0 PR-D）
+  check(inWorkflow || (sub !== 'prepare' && sub !== 'publish'), 'USAGE', { note: '出包只走 main 推送：本机不再发布，publish、prepare 只在发布工作流里以 --workflow 运行' });
   const only = (...allowed) => check(Object.keys(values).every(k => allowed.includes(k)), 'USAGE');
   const wait = () => {
     check(values.wait === undefined || (/^[0-9]{1,4}$/.test(values.wait) && Number(values.wait) >= 1 && Number(values.wait) <= WAIT_MAX_MINUTES), 'USAGE', { wait: values.wait });
     return values.wait === undefined ? undefined : Number(values.wait);
   };
   if (sub === 'prepare' || sub === 'publish') {
-    only('commit', 'dir', 'out', 'image', 'transport-base', 'prereq-directory', 'repo', 'index', ...(sub === 'publish' ? ['wait'] : []));
+    only('commit', 'dir', 'out', 'image', 'transport-base', 'prereq-directory', 'repo', ...(sub === 'publish' ? ['wait'] : []));
     check(values.commit && values.dir && values.out, 'USAGE');
     const transportBase = values['transport-base'] ? path.resolve(values['transport-base']) : undefined;
     const prereqDirectory = values['prereq-directory'] && path.resolve(values['prereq-directory']);
     if (sub === 'publish') return publishCommit({ commit: values.commit, dir: path.resolve(values.dir), out: path.resolve(values.out),
-      images: values.image ?? [], transportBase, prereqDirectory, repo: values.repo, index: values.index, wait: wait(), ghCommand: deps.ghCommand,
+      images: values.image ?? [], transportBase, prereqDirectory, repo: values.repo, wait: wait(), ghCommand: deps.ghCommand,
       onPending: deps.onPending, onNotice: deps.onNotice, deps });
     return (deps.prepareCommit ?? prepareCommit)({ commit: values.commit, dir: path.resolve(values.dir), out: path.resolve(values.out), images: values.image ?? [],
-      transportBase, prereqDirectory, repo: values.repo, index: values.index, ghCommand: deps.ghCommand, deps });
+      transportBase, prereqDirectory, repo: values.repo, ghCommand: deps.ghCommand, deps });
   }
   if (sub === 'seal') {
-    only('request', 'drill-receipt', 'wait', 'repo', 'index');
+    only('request', 'drill-receipt', 'wait', 'repo');
     check(values.request, 'USAGE');
     // --wait <minutes>: a whole number from 1 to WAIT_MAX_MINUTES; without it the door is asked once
     return seal({ request: path.resolve(values.request), drillReceipt: values['drill-receipt'] ? path.resolve(values['drill-receipt']) : null,
-      wait: wait() ?? 0, repo: values.repo, index: values.index, ghCommand: deps.ghCommand, onPending: deps.onPending, onNotice: deps.onNotice, deps });
+      wait: wait() ?? 0, repo: values.repo, ghCommand: deps.ghCommand, onPending: deps.onPending, onNotice: deps.onNotice, deps });
   }
   return fail('USAGE');
 }
