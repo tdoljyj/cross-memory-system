@@ -2803,3 +2803,17 @@ test('c8e981aa R2：入口资产超过 256 KiB 时，登记里有第 36 代或�
   assert.deepEqual(phases, ['preflight']);
   assert.equal(outcome.value?.status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN', JSON.stringify(outcome.error?.detail ?? outcome.error?.message));
 });
+
+// 7b1a3bef：工作流模式（index: null）下 seal 的无索引分支必须是 7 格，否则 c[4] 为 undefined，守卫把全新版本误判为已挂验收
+test('7b1a3bef：index:null 下 seal 门读到 accepted，走到 FLEET_ACCEPTANCE_SEALED，acceptance.json 上 Release，索引不被碰', async t => {
+  const { w, run, approve, confirms, deps } = await publishWorld(t);
+  assert.equal((await run({}, 'prepare')).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
+  assert.equal((await run()).status, 'FLEET_ACCEPTANCE_WAITING_OWNER');
+  approve();
+  const indexBefore = await fs.readFile(w.index);
+  const sealed = await publishModule.seal({ request: w.requestFile, wait: 0, index: null, ghCommand: deps.ghCommand, deps });
+  assert.equal(sealed.status, 'FLEET_ACCEPTANCE_SEALED');
+  assert.equal(confirms.length, 1);
+  assert.ok((await w.assets()).some(a => a.name === `${w.source.release_tag}.acceptance.json`), 'acceptance.json 应在 Release 上');
+  assert.deepEqual(await fs.readFile(w.index), indexBefore, 'index:null 不读写索引');
+});
