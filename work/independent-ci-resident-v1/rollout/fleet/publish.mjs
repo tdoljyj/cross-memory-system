@@ -96,9 +96,9 @@
 //   before anything is uploaded.
 // Credentials come only from gh's own login: GH_TOKEN, GITHUB_TOKEN, GH_ENTERPRISE_TOKEN and GITHUB_ENTERPRISE_TOKEN are removed from
 // gh's environment, and nothing here reads, writes or prints a token.
-import { spawnSync } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
+import { createReadStream, existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -108,13 +108,13 @@ import os from 'node:os';
 import { acceptResourceOf, OPEN_RUN_ID, openRequest, openRunFailed, readAnswer, RELEASE_WORKFLOW, runFailureAnnotations, statusReader } from './accept-door.mjs';
 import { checkCandidateBytes, fetchCandidatePrerequisites, PREREQ_CACHE_ROOT, takeByDigest } from './candidate-preflight.mjs';
 import { checkDeliveryAssets, deliveryAssetManifestName, KIT_CONTRACT, localImagesOf, NODE_ENTRY, PREREQ_STORE_TAG, prereqStoreName, sumsText } from './delivery-assets.mjs';
-import { deliverySubject } from './delivery-preflight.mjs';
+import { deliveryBound, deliverySubject } from './delivery-preflight.mjs';
 import { verifyDeliveryTree } from './delivery-reader.mjs';
-import { deliveryWorkflowClient } from './delivery-workflow.mjs';
+import { deliveryWorkflowClient, openPacket, STAGED_PAYLOAD_MAX_LENGTH, STAGED_REQUEST_MAX_BYTES } from './delivery-workflow.mjs';
 import { findRunByKey, isDispatchKey, refusedNow, runRetried } from './gh-retry.mjs';
 import { RESIDENT } from './facts.mjs';
 import { DEFAULT_ROOT, readArchive, readKit, sourceHashOf, validateAcceptance } from './install.mjs';
-import { checksOf } from './release-admission.mjs';
+import { admitFleetRelease as admitFleetReleaseOnGithub, checksOf, fleetSubject } from './release-admission.mjs';
 import { fleetReleaseWorkflow, reconcileFleetRelease } from './release-migration-workflow.mjs';
 import { readTar } from './tar.mjs';
 import { TRANSPORT, transportAssetNames } from './fetch.mjs';
@@ -127,6 +127,9 @@ import { freshDeliveryTime } from '../../src/fleet-delivery-evidence.mjs';
 export { ACCEPTANCE_CONTRACT, REQUEST_CONTRACT, REQUEST_FLEET_REFS, acceptanceOf };
 export { checkDeliveryAssets, deliveryAssetManifestName, KIT_CONTRACT, NODE_ENTRY };
 export const DEFAULT_REPO = 'tdoljyj/cross-memory-system';
+// The index is a convenience copy on the maintainer's drive: where its directory is not there (a hosted runner), no index is kept (null),
+// and nothing reads one: the Release (with its acceptance.json) and the acceptance door are the record.
+const defaultIndex = () => existsSync(path.win32.dirname(DEFAULT_INDEX)) ? DEFAULT_INDEX : null;   // platform-neutral: DEFAULT_INDEX is a Windows path
 export const DEFAULT_INDEX = 'G:\\我的云端硬盘\\Clued_资料中心\\10_E_工程与平台\\CI基础设施\\通用节点包_归档索引.md';
 // the drill column (seal): the candidate drill's conclusion and receipt sha256, or 首装未演练; an older table is completed with an empty cell
 export const INDEX_HEADER = ['版本', 'Release', 'tar sha256', 'commit', '接受时间', 'Decision', '首装演练'];
@@ -252,6 +255,8 @@ export async function reservePackageVersion(tags, source, verifyMain, { released
 // The delta base of `version`: the newest name below it that has an acceptance (a dead name never has one); null when there is none.
 export async function transportBaseOf(tags, version, isAccepted) {
   const { versions } = await packageInventory(tags);
+  // 定不了序的版本没有"低于它"的上一版：不是基线，也不拿坏串去比（compareVersion 对不可比的串抛 VERSION_ORDER_REFUSED，绝不静默排序）。
+  if (versionOrderOf(version) === null) return null;
   for (const candidate of versions.filter(v => compareVersion(v, version) < 0).reverse()) {
     if (await isAccepted(candidate)) return candidate;
   }
@@ -354,8 +359,9 @@ export async function stageNodeEntry({ release, tarBytes, sums }, stage) {
   return { sums: { name: 'SHA256SUMS', file: path.join(stage, 'SHA256SUMS') }, entry: out };
 }
 
-// gh's own environment: a token variable is never passed on (credentials come only from gh's own login).
-const ghEnv = () => { const env = { ...process.env }; for (const k of TOKEN_ENV) delete env[k]; return env; };
+// gh's own environment: a token variable is never passed on (credentials come only from gh's own login). The one exception is the workflow
+// mode (publish.mjs --workflow, PLAN-51776de0): the job's own GITHUB_TOKEN, carried on the command as `token`, goes to gh as GH_TOKEN.
+const ghEnv = token => { const env = { ...process.env }; for (const k of TOKEN_ENV) delete env[k]; if (token) env.GH_TOKEN = token; return env; };
 // Every gh call goes through the one executor (gh-retry.mjs runRetried, PLAN-9a53e7c8 §3.1): a test's in-process command is called
 // as it is, gh is spawned otherwise (stdout as a Buffer), and the classification, the waits (1 s x2, no single wait over 64 s,
 // 600 s of accumulated waiting, full jitter) and the one stderr line per failed attempt are the executor's. A caller's deadline is
@@ -366,7 +372,7 @@ function gh(ghCommand, args, timeout, options = {}) {
   return runRetried({
     args,
     timeout,
-    ...(typeof ghCommand === 'function' ? { run: ghCommand } : { command: ghCommand, env: ghEnv() }),
+    ...(typeof ghCommand === 'function' ? { run: ghCommand } : { command: ghCommand, env: ghEnv(ghCommand?.token) }),
     sleep: retry.sleep ?? limits?.sleep ?? null,
     random: retry.random ?? Math.random,
     ...(limits ? { remaining: () => Math.floor(limits.remaining()) } : {}),
@@ -380,7 +386,7 @@ const cells = line => line.split('|').slice(1, -1).map(c => c.trim());
 const row = c => `| ${c.join(' | ')} |`;
 async function readIndex(index, readFile = fs.readFile) {
   let text = null;
-  try { text = (await readFile(index)).toString('utf8'); } catch (e) { if (e?.code !== 'ENOENT') throw e; }
+  if (index !== null) try { text = (await readFile(index)).toString('utf8'); } catch (e) { if (e?.code !== 'ENOENT') throw e; }
   const eol = text?.includes('\r\n') ? '\r\n' : '\n';
   const lines = text === null ? [row(INDEX_HEADER), `|${INDEX_HEADER.map(() => '---').join('|')}|`] : text.split(/\r?\n/);
   if (lines.length && lines[lines.length - 1] === '') lines.pop();
@@ -396,6 +402,7 @@ async function readIndex(index, readFile = fs.readFile) {
 }
 const findRow = (lines, version) => lines.findIndex(l => isRow(l) && cells(l)[0] === version);
 async function writeIndex(index, lines, eol) {
+  if (index === null) return;
   await writeAtomic(index, Buffer.from(lines.join(eol) + eol));
 }
 
@@ -716,7 +723,7 @@ export async function readAcceptance(file, version) {
 }
 
 // seal's step (see the head of this file). `drill`: the index row's drill cell.
-export async function attachAcceptance({ version, acceptance, repo = DEFAULT_REPO, index = DEFAULT_INDEX, dir = null, drill = NOT_DRILLED,
+export async function attachAcceptance({ version, acceptance, repo = DEFAULT_REPO, index = defaultIndex(), dir = null, drill = NOT_DRILLED,
   ghCommand = ['gh'], checkTime = () => {}, readFile = fs.readFile, confirmUploaded }) {
   check(REPO.test(repo ?? ''), 'PUBLISH_REPO_REFUSED');
   check(VERSION.test(version ?? ''), 'PUBLISH_VERSION_REFUSED');
@@ -725,6 +732,7 @@ export async function attachAcceptance({ version, acceptance, repo = DEFAULT_REP
   check(typeof drill === 'string' && drill !== '' && !/[|\r\n]/.test(drill), 'PUBLISH_DRILL_CELL_REFUSED');
   const indexRow = async () => {
     const idx = await readIndex(index, readFile);
+    if (index === null) return { idx, at: -1, c: [version, '', a.archive_sha256, a.commit, '', '', ''], again: false };
     const at = findRow(idx.lines, version);
     check(at >= 0, 'PUBLISH_INDEX_LACKS_VERSION', version);
     const c = cells(idx.lines[at]);
@@ -770,10 +778,12 @@ export async function attachAcceptance({ version, acceptance, repo = DEFAULT_REP
     c[4] = a.acceptedAt;
     c[5] = a.cluedDecision;
     c[6] = drill;
-    idx.lines[at] = row(c);
-    await writeIndex(index, idx.lines, idx.eol);
+    if (at >= 0) {
+      idx.lines[at] = row(c);
+      await writeIndex(index, idx.lines, idx.eol);
+    }
   }
-  return { status: 'FLEET_ACCEPTANCE_ATTACHED', tag, url: v.url, version, acceptedAt: a.acceptedAt, cluedDecision: a.cluedDecision, drill: c[6], already: again, indexLine: idx.lines[at] };
+  return { status: 'FLEET_ACCEPTANCE_ATTACHED', tag, url: v.url, version, acceptedAt: a.acceptedAt, cluedDecision: a.cluedDecision, drill: c[6], already: again, indexLine: idx.lines[at] ?? row(c) };
 }
 
 // One release asset, read back over the API by byte range (PLAN-9a53e7c8 §3.4): named by the apiUrl the Release view answers with
@@ -924,16 +934,21 @@ export async function attachFirstInstallKit({ version, kit, images = [], repo = 
   }
 }
 
+// The newest version below `version` whose Release holds an acceptance.json (the Release is the record; transportBaseOf is the one lookup of
+// "newest accepted below", a dead name has no Release and so no acceptance), or null when there is none.
+const acceptedBelow = ({ ghCommand, repo, tags, version }) => transportBaseOf(tags, version, async v => {
+  if (!(versionOrderOf(v) >= 23)) return false;
+  const viewed = await viewReleaseOrNull(ghCommand, repo, tagOf(v));
+  return viewed !== null && viewed.assets.some(x => x.name === `${tagOf(v)}.acceptance.json`);
+});
+
 // The previous Release's role image of this id, if it has one: its asset, held to that version's first-install.SHA256SUMS. null only when there
-// is none to use (no earlier version in the index, that Release lists no such asset or no sums file); a failed view or download stays what it is
-// (review: a dropped connection is not a missing image). The previous version is the last row before this version's; before prepare has
-// appended this version's row (step 4 comes after this one), every row is before it.
-async function previousImage({ ghCommand, repo, index, version, id, stage }) {
-  const idx = await readIndex(index);
-  const at = findRow(idx.lines, version);
-  const before = idx.lines.slice(0, at < 0 ? idx.lines.length : at).filter(l => isRow(l) && VERSION.test(cells(l)[0] ?? ''));
-  if (before.length === 0) return null;
-  const prev = tagOf(cells(before[before.length - 1])[0]), asset = `role-image-${id}.tar.gz`, sumsName = `${prev}.first-install.SHA256SUMS`;
+// is none to use (no earlier accepted version, that Release lists no such asset or no sums file); a failed view or download stays what it is
+// (review: a dropped connection is not a missing image).
+async function previousImage({ ghCommand, repo, tags, version, id, stage }) {
+  const before = await acceptedBelow({ ghCommand, repo, tags, version });
+  if (before === null) return null;
+  const prev = tagOf(before), asset = `role-image-${id}.tar.gz`, sumsName = `${prev}.first-install.SHA256SUMS`;
   const names = new Set((await viewRelease(ghCommand, repo, prev)).assets.map(x => x.name));
   if (!names.has(asset) || !names.has(sumsName)) return null;
   const want = sumsOf((await fs.readFile(await downloadAsset(ghCommand, repo, prev, sumsName, stage))).toString('utf8')).get(asset);
@@ -942,25 +957,21 @@ async function previousImage({ ghCommand, repo, index, version, id, stage }) {
   return file;
 }
 
-async function previousSeal({ ghCommand, repo, index, version, stage, deps, timeoutMs, readFile = fs.readFile }) {
-  const { lines } = await readIndex(index, readFile);
-  const prior = lines.filter(isRow).map(cells)
-    .filter(([value, , , , acceptedAt, grant]) => {
-      const order = versionOrderOf(value);
-      return order >= 23 && order < versionOrderOf(version) && acceptedAt && UUID.test(grant ?? '');
-    }).sort((a, b) => compareVersion(b[0], a[0]))[0];
+// The previous sealed template, read from the Release alone (PLAN-51776de0): the newest version below this one whose Release holds an
+// acceptance.json, its request on that Release, the acceptance door's answer for that request (accepted), and the published acceptance held
+// byte for byte to what the door's answer gives. No index row is read.
+async function previousSeal({ ghCommand, repo, tags, version, stage, deps, timeoutMs, readFile = fs.readFile }) {
+  const prior = await acceptedBelow({ ghCommand, repo, tags, version });
   check(prior, 'PREPARE_SEALED_TEMPLATE_MISSING');
-  const tag = tagOf(prior[0]);
+  const tag = tagOf(prior);
   const requestBytes = await requestOnRelease({ ghCommand, repo, tag, stage });
   check(requestBytes, 'PREPARE_SEALED_TEMPLATE_REFUSED');
   const request = readRequest(JSON.parse(requestBytes));
-  check(request.version === prior[0] && request.repository === repo && request.archive_sha256 === prior[2] && request.commit === prior[3],
-    'PREPARE_SEALED_TEMPLATE_REFUSED');
+  check(request.version === prior && request.repository === repo, 'PREPARE_SEALED_TEMPLATE_REFUSED');
   const requestSha256 = sha(requestBytes);
   const resource = acceptResourceOf({ repository: repo, version: request.version, archiveSha256: request.archive_sha256, requestSha256 });
   const answer = readAnswer(await (deps.readStatus ?? statusReader())(resource, { timeoutMs: timeoutMs?.() }), { resource, requestSha256 });
-  check(answer.kind === 'accepted' && answer.grantId === prior[5] && answer.acceptedAt === prior[4],
-    'PREPARE_SEALED_TEMPLATE_REFUSED');
+  check(answer.kind === 'accepted', 'PREPARE_SEALED_TEMPLATE_REFUSED');
   const acceptance = acceptanceBytes(acceptanceOf(request, { decision: answer.grantId, receipt: answer.receiptId, acceptedAt: answer.acceptedAt }));
   const published = await readFile(await downloadAsset(ghCommand, repo, tag, `${tag}.acceptance.json`, stage));
   check(published.equals(acceptance) && (versionOrderOf(request.version) < 25 || sha(acceptance) === answer.sealedAcceptanceSha256),
@@ -1184,7 +1195,7 @@ async function readTransportBase({ file, version, tags, ghCommand, repo, stage }
 // stand-in for the archive's source-hash); the command line cannot reach it.
 // `join` comes from prepareCommit only: it is told the candidate request once that is computed, and judges the registry (step 4) so the
 // join can report every ring at once.
-export async function prepare({ version, dir, out, images = [], transportBase = null, repo = DEFAULT_REPO, index = DEFAULT_INDEX, root = DEFAULT_ROOT, ghCommand = ['gh'],
+export async function prepare({ version, dir, out, images = [], transportBase = null, repo = DEFAULT_REPO, index = defaultIndex(), root = DEFAULT_ROOT, ghCommand = ['gh'],
   now = Date.now(), prereqDirectory = null, deps = {} }, beforePublish, join = {}) {
   check(REPO.test(repo ?? ''), 'PUBLISH_REPO_REFUSED');
   check(VERSION.test(version ?? ''), 'PUBLISH_VERSION_REFUSED');
@@ -1254,7 +1265,7 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
     // 1. Use the pinned candidate bytes on retry. A fresh candidate uses the kit and Source references of a verified sealed Release.
     const kitFromRelease = onRelease.has(kitName);
     const template = !savedRequest && !(deps.kitOf && deps.fleetMaterial)
-      ? await sealedTemplate({ ghCommand, repo, index, version, stage, deps }) : null;
+      ? await sealedTemplate({ ghCommand, repo, tags: versionTags, version, stage, deps }) : null;
     const kitBytes = held ? await fs.readFile(path.join(durable, kitName))
       : kitFromRelease ? await fs.readFile(await downloadAsset(ghCommand, repo, tag, kitName, stage))
       : template?.kitBytes ?? Buffer.from(JSON.stringify(await deps.kitOf({ root })) + '\n');
@@ -1336,7 +1347,7 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
           check(await fileSha(f) === pin, 'PREPARE_PREVIOUS_IMAGE_NOT_ITS_SUMS', { asset: name, from: template.tag });
         }
       }
-      if (!f && !template) f = await previousImage({ ghCommand, repo, index, version, id, stage: prevStage });
+      if (!f && !template) f = await previousImage({ ghCommand, repo, tags: versionTags, version, id, stage: prevStage });
       check(f, 'PREPARE_IMAGE_MISSING', { id, asset: `role-image-${id}.tar.gz`, note: 'give it with --image; the previous Release has none of that id' });
       files.set(id, f);
     }
@@ -1477,13 +1488,19 @@ async function drillCellOf(file, a, readFile) {
 // branch candidates may be built, released, prepared and drilled to probe; seal is where they stop. Asked of GitHub, not of a local clone that
 // may not have fetched: compare main...<commit> is "identical" or "behind" exactly when the commit is main's or one of its ancestors. An
 // answer that cannot be read refuses as well, but only after runRetried has asked again for its whole budget (r3).
-async function checkCommitOnMain(ghCommand, repo, commit, { exact = false } = {}) {
+// `supersede` (the workflow mode, PLAN-51776de0 PR-B): an exact check that finds main already ahead of the commit (status behind: the commit is
+// an ancestor of the tip) returns 'superseded' instead of refusing; the later push of the same chain publishes. ahead and diverged still refuse.
+async function checkCommitOnMain(ghCommand, repo, commit, { exact = false, supersede = false } = {}) {
   const r = await gh(ghCommand, ['api', `repos/${repo}/compare/main...${commit}`], undefined, { step: 'compare-main' });
   let status = null;
   try { status = r.status === 0 ? JSON.parse(r.stdout).status : null; } catch { status = null; }
   check(typeof status === 'string' && ['identical', 'behind', 'ahead', 'diverged'].includes(status), 'SEAL_MAIN_UNREADABLE', { commit, exit: r.status, stderr: r.stderr });
-  if (exact) check(status === 'identical', 'FLEET_RELEASE_MAIN_CHANGED', { commit, status });
-  else check(status === 'identical' || status === 'behind', 'SEAL_COMMIT_NOT_ON_MAIN', { commit, status });
+  if (exact) {
+    check(status === 'identical' || (supersede && status === 'behind'), 'FLEET_RELEASE_MAIN_CHANGED', { commit, status });
+    return status === 'behind' ? 'superseded' : 'identical';
+  }
+  check(status === 'identical' || status === 'behind', 'SEAL_COMMIT_NOT_ON_MAIN', { commit, status });
+  return status;
 }
 
 // The acceptance request on the Release (prepare's step 6, seal's last check before the door): its bytes there, or null when it has none.
@@ -1562,7 +1579,7 @@ export const SEAL_INPUT_ERRORS = Object.freeze(['USAGE', 'REQUEST_REFUSED', 'REQ
 export async function seal(options) {
   // the Decision record has no way in (PLAN 2.2): given, it is USAGE, before anything is read or asked
   check(!Object.hasOwn(options ?? {}, 'decisionRecord'), 'USAGE', { note: 'the acceptance is the Owner\'s fleet.accept Grant: seal asks the door, no Decision record goes in' });
-  const { request, expectedRequestSha256, drillReceipt = null, repo = DEFAULT_REPO, index = DEFAULT_INDEX, ghCommand = ['gh'], now = Date.now(), wait = 0,
+  const { request, expectedRequestSha256, drillReceipt = null, repo = DEFAULT_REPO, index = defaultIndex(), ghCommand = ['gh'], now = Date.now(), wait = 0,
     deadline, waitDeadline, openOnly = false, packageDir, onPending, onNotice, deps = {} } = options ?? {};
   check(REPO.test(repo ?? ''), 'PUBLISH_REPO_REFUSED');
   check(wait === 0 || (Number.isInteger(wait) && wait >= 1 && wait <= WAIT_MAX_MINUTES), 'USAGE', { wait });
@@ -1620,9 +1637,9 @@ export async function seal(options) {
   const drill = drillReceipt === null ? NOT_DRILLED : await drillCellOf(drillReceipt, r, readInput);
   const final = path.join(path.dirname(request), `${tag}.acceptance.json`);
   const idx = await readIndex(index, readInput);
-  const at = findRow(idx.lines, r.version);
-  check(at >= 0, 'PUBLISH_INDEX_LACKS_VERSION', r.version);
-  const c = cells(idx.lines[at]);
+  const at = index === null ? -1 : findRow(idx.lines, r.version);
+  check(index === null || at >= 0, 'PUBLISH_INDEX_LACKS_VERSION', r.version);
+  const c = index === null ? [r.version, '', r.archive_sha256, r.commit] : cells(idx.lines[at]);
   check(r.archive_sha256 === c[2] && r.commit === c[3], 'ACCEPTANCE_NOT_THIS_RELEASE');
   const preflightGh = boundedGh(preflightEnd);
   await checkCommitOnMain(preflightGh, repo, r.commit);
@@ -1768,7 +1785,7 @@ export async function seal(options) {
           runId = undefined;
           remaining(preflightEnd);
           try {
-            const opened = await openRequest({ runGh: preflightGh, sleep, now: clock, repository: subject.repository,
+            const opened = await (deps.workflow?.open ?? openRequest)({ runGh: preflightGh, sleep, now: clock, repository: subject.repository,
               version: subject.version, requestSha256: subject.requestSha256, key: dispatchKey });
             if (opened.runId) {
               runId = opened.runId;
@@ -1914,6 +1931,10 @@ export async function seal(options) {
 // The command line's exit code of a seal or prepare that answered: non-zero only for an Owner's rejection, an expired request or a request
 // the workflow did not open (a refusal throws and exits 1 as well); waiting for the Owner is not a failure.
 export const exitCodeOf = r => (['FLEET_ACCEPTANCE_REJECTED', 'FLEET_ACCEPTANCE_NOT_OPENED', SEAL_UNREADABLE].includes(r?.status) ? 1 : 0);
+// The workflow mode's exit code (PLAN-51776de0 PR-B), the one place the rule is written: the job never waits for the Owner, so only a sealed
+// package or a push that yielded to a later one is success; every other end (waiting for the Owner, attached, rejected, nothing) fails the job.
+export const WORKFLOW_SUCCESS = Object.freeze(['FLEET_ACCEPTANCE_SEALED', 'FLEET_RELEASE_SUPERSEDED']);
+export const workflowExitCodeOf = r => (WORKFLOW_SUCCESS.includes(r?.status) ? 0 : 1);
 
 // A completed prepare can resume against its tag, Release and acceptance door
 // even when main has advanced. A new prepare still needs exact-main admission.
@@ -1940,9 +1961,12 @@ export async function publishCommit({ commit, dir, out, images, transportBase, p
     }
   }
   const clock = deps.clock ?? Date.now;
-  prepared ??= await prepareCommit({ commit, dir, out, images, transportBase, prereqDirectory, repo, index, ghCommand, deps, now: clock(), requireDelivery: true });
-  const sealed = await seal({ request: prepared.request, expectedRequestSha256: prepared.requestSha256, repo, index, ghCommand,
-    wait, onPending, onNotice, deps, now: clock() });
+  prepared ??= await (deps.prepareCommit ?? prepareCommit)({ commit, dir, out, images, transportBase, prereqDirectory, repo, index, ghCommand, deps, now: clock(), requireDelivery: true });
+  // main moved on before this push built anything: the later push publishes (workflow mode only; see prepareCommit)
+  if (prepared.status === 'FLEET_RELEASE_SUPERSEDED') return prepared;
+  // the workflow mode never waits for the Owner: the door is read once, and not approved on the spot ends as WAITING_OWNER (a failed job)
+  const sealed = await (deps.seal ?? seal)({ request: prepared.request, expectedRequestSha256: prepared.requestSha256, repo, index, ghCommand,
+    wait: deps.workflowMode ? 0 : wait, onPending, onNotice, deps, now: clock() });
   return { ...sealed, request: prepared.request, requestSha256: prepared.requestSha256,
     ...(prepared.deliveryPreflight ? { preparePreflight: prepared.deliveryPreflight } : {}),
     ...(prepared.migrationAdmission ? { migrationAdmission: prepared.migrationAdmission } : {}),
@@ -1968,7 +1992,8 @@ function releaseRefusalOf({ rings, error }) {
 export async function prepareCommit({ commit, dir, out, repo = DEFAULT_REPO, ghCommand = ['gh'], deps = {}, requireDelivery = false, ...options }) {
   check(REPO.test(repo ?? ''), 'PUBLISH_REPO_REFUSED');
   check(HEX40.test(commit ?? ''), 'COMMIT_MUST_BE_40_LOWERCASE_HEX');
-  await checkCommitOnMain(ghCommand, repo, commit, { exact: true });
+  const onMain = await checkCommitOnMain(ghCommand, repo, commit, { exact: true, supersede: deps.workflowMode === true });
+  if (onMain === 'superseded') return { status: 'FLEET_RELEASE_SUPERSEDED', commit, note: 'main has moved past this commit: the later push publishes' };
   // The production reconcile (release admission, the preflight run, the migrations production lacks, all inside reconcileFleetRelease in
   // their order) depends only on the repository and this exact main commit: it starts here and runs beside the build and prepare's steps
   // 0-3, and prepare's step 4 joins it before any tag, Release or index write, as before (468e0afd A1). Either side failing waits for the
@@ -2082,6 +2107,112 @@ export async function prepareCommit({ commit, dir, out, repo = DEFAULT_REPO, ghC
   }
 }
 
+// ---- the workflow execution mode (PLAN-51776de0 PR-A): `--workflow`, inside the push chain's own job ----
+// The job's own GITHUB_TOKEN is the one credential (gh gets it as GH_TOKEN, ghCommand.token); nothing is dispatched: the admission is the
+// push-chain subject (release-admission.mjs fleetSubject) plus the same main and required-checks judgment, and each ring that the
+// dispatched workflow ran (open, project, confirm) runs here as the same two commands the workflow ran (clued-fleet-accept.mjs input,
+// then delivery), its reply sealed to a key of this process. The checkout is the job's (GITHUB_WORKSPACE); scripts/ci is read there at
+// run time, never imported (this file ships in the package, scripts/ci does not).
+const FLEET_CONFIRM_ORIGIN = 'https://kooyumi.pixelgrav.com';
+const runNode = ({ args, env, input, cwd }) => new Promise((resolve, reject) => {
+  const child = spawn(process.execPath, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  const out = [], err = [];
+  child.stdout.on('data', d => out.push(d));
+  child.stderr.on('data', d => err.push(d));
+  child.on('error', reject);
+  child.on('close', status => resolve({ status, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8') }));
+  child.stdin.on('error', () => {});
+  child.stdin.end(input ?? '');
+});
+// The database address the workflow derives from its secret (clued-cloud-production-release.yml, "Open the Owner request"): the same two edits.
+export function fleetDatabaseUrl(value) {
+  let url;
+  try { url = new URL(value); } catch { return fail('FLEET_WORKFLOW_DATABASE_URL_REFUSED'); }
+  url.searchParams.delete('uselibpqcompat');
+  if (url.searchParams.get('sslmode') === 'no-verify') url.searchParams.set('sslmode', 'require');
+  return url.toString();
+}
+const errorLines = text => String(text ?? '').split(/\r?\n/).flatMap(line => { const m = /^::error[^:]*::(.*)$/.exec(line); return m ? [m[1]] : []; }).join('\n');
+
+export function inProcessWorkflow({ env = process.env, run = runNode } = {}) {
+  const root = env.GITHUB_WORKSPACE || process.cwd();
+  const script = path.join(root, 'scripts', 'ci', 'clued-fleet-accept.mjs');
+  // the run's own environment, as the workflow gave each step: no secret reaches the input step; the delivery step gets the database address only
+  const base = { ...env, NODE_OPTIONS: '' };
+  for (const k of ['CLUED_MIGRATION_DATABASE_URL', 'CLUED_FLEET_DATABASE_URL']) delete base[k];
+  const refused = (what, result) => Object.assign(new Error('FLEET_DELIVERY_WORKFLOW_REFUSED'),
+    { workflowCompleted: true, step: what, ...(errorLines(result.stderr) ? { annotation: errorLines(result.stderr) } : {}) });
+  const ring = async fields => {
+    const input = await run({ args: [script, 'input'], cwd: root, env: { ...base, ...fields } });
+    if (input.status !== 0) throw refused('input', input);
+    let delivery = false;
+    try { delivery = Boolean(JSON.parse(input.stdout).delivery); } catch { throw refused('input', input); }
+    check(delivery, 'FLEET_WORKFLOW_MODE_REFUSED', { note: 'this version has no delivery input: the workflow mode has no psql branch' });
+    check(env.CLUED_MIGRATION_DATABASE_URL, 'FLEET_WORKFLOW_MODE_REFUSED', { note: 'CLUED_MIGRATION_DATABASE_URL is not set' });
+    const done = await run({ args: [script, 'delivery'], cwd: root, input: input.stdout,
+      env: { ...base, ...fields, CLUED_FLEET_DATABASE_URL: fleetDatabaseUrl(env.CLUED_MIGRATION_DATABASE_URL), CLUED_CONFIRM_ORIGIN: FLEET_CONFIRM_ORIGIN } });
+    if (done.status !== 0) throw refused('delivery', done);
+    return done;
+  };
+  return {
+    // the open run: the delivery command itself reports the door's answer
+    open: async ({ version, requestSha256 }) => { await ring({ FLEET_VERSION: version, FLEET_REQUEST_SHA256: requestSha256 }); return {}; },
+    // project, confirm and the staged preflight: a sealed reply, opened and held to the candidate as the dispatched client does
+    fleetWorkflow: async (operation, candidate, details) => {
+      const { requestSha256, version } = candidate;
+      const { publicKey, privateKey } = generateKeyPairSync('x25519');
+      const deliveryKey = publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
+      let input = deliveryKey;
+      if (operation === 'preflight') {
+        const { requestBytes } = details;
+        if (requestBytes.length > STAGED_REQUEST_MAX_BYTES) throw new Error('FLEET_DELIVERY_STAGED_INPUT_TOO_LARGE');
+        const payload = Buffer.from(JSON.stringify({ request: requestBytes.toString('base64url') })).toString('base64url');
+        if (payload.length > STAGED_PAYLOAD_MAX_LENGTH) throw new Error('FLEET_DELIVERY_STAGED_INPUT_TOO_LARGE');
+        input = `${deliveryKey}.${payload}`;
+      }
+      const done = await ring({ FLEET_VERSION: version, FLEET_REQUEST_SHA256: requestSha256,
+        FLEET_OPERATION: operation === 'preflight' ? 'project' : operation, FLEET_DELIVERY_KEY: input,
+        ...(operation === 'confirm' ? { FLEET_ACCEPTANCE_SHA256: details.acceptanceSha256 } : {}) });
+      const value = openPacket(done.stdout, privateKey, requestSha256);
+      if (value.operation !== operation || !deliveryBound(value.candidate, candidate)) throw new Error('FLEET_DELIVERY_SUBJECT_CHANGED');
+      return value.result;
+    },
+  };
+}
+
+// The admission's reads of GitHub go through the one executor like every other gh call (gh() -> runRetried, 30 s a try), the same transport
+// as the manual release (release-migration-workflow.mjs); a read that is still unreadable refuses with command, exit, attempts (PLAN-51776de0).
+const ghApi = ghCommand => async endpoint => {
+  const args = ['api', endpoint, '--hostname', 'github.com'];
+  const command = args.slice(0, 3).join(' ');
+  let result;
+  try { result = await gh(ghCommand, args, 30_000, { step: 'admission-read' }); } catch (error) {
+    fail('FLEET_RELEASE_GITHUB_UNREADABLE', { command, message: String(error?.message ?? error).slice(-300) });
+  }
+  if (result?.status !== 0) fail('FLEET_RELEASE_GITHUB_UNREADABLE', { command, exit: result?.status ?? null, stderr: String(result?.stderr ?? '').slice(-300),
+    ...(result?.attempts !== undefined ? { attempts: result.attempts } : {}), ...(result?.classification?.kind ? { kind: result.classification.kind } : {}) });
+  try { return JSON.parse(String(result.stdout)); } catch { return fail('FLEET_RELEASE_GITHUB_UNREADABLE', { command, exit: 0, stderr: 'not JSON' }); }
+};
+
+// deps for `--workflow`: only inside the job (GITHUB_ACTIONS), only with the job's token; a dep a caller gave stays (tests).
+export function workflowDeps(deps = {}, env = process.env) {
+  const token = env.GITHUB_TOKEN || env.GH_TOKEN;
+  check(env.GITHUB_ACTIONS === 'true' && token, 'FLEET_WORKFLOW_MODE_REFUSED', { actions: env.GITHUB_ACTIONS ?? null, token: token ? 'set' : 'missing' });
+  const executor = inProcessWorkflow({ env });
+  const ghCommand = deps.ghCommand ?? Object.assign(['gh'], { token });
+  return { ...deps,
+    workflowMode: true,
+    ghCommand,
+    admitRelease: deps.admitRelease ?? (async ({ repository, commit }) => {
+      const subject = fleetSubject({ ...env, GH_TOKEN: token });
+      check(subject.commit === commit, 'FLEET_RELEASE_WORKFLOW_SUBJECT_REFUSED', { commit, run: subject.commit });
+      await admitFleetReleaseOnGithub({ repository, commit, api: ghApi(ghCommand), behind: true });
+      return { status: 'PASS', repository, commit };
+    }),
+    workflow: deps.workflow ?? { open: executor.open },
+    fleetWorkflow: deps.fleetWorkflow ?? executor.fleetWorkflow };
+}
+
 export async function main(argv, deps = {}) {
   const [sub, ...rest] = argv;
   let parsed;
@@ -2089,12 +2220,19 @@ export async function main(argv, deps = {}) {
     parsed = parseArgs({ args: rest, allowPositionals: true, options: { dir: { type: 'string' }, repo: { type: 'string' }, index: { type: 'string' },
       commit: { type: 'string' }, image: { type: 'string', multiple: true }, out: { type: 'string' }, request: { type: 'string' },
       'drill-receipt': { type: 'string' }, 'transport-base': { type: 'string' },
-      'prereq-directory': { type: 'string' }, wait:{ type: 'string' } } });
+      'prereq-directory': { type: 'string' }, wait:{ type: 'string' }, workflow: { type: 'boolean' } } });
   } catch { fail('USAGE'); }   // an option no command has (the old entry's --base, --kit, --acceptance; seal's old --decision, --receipt, --accepted-at
   //                              and --decision-record: the acceptance is the Owner's fleet.accept Grant, PLAN-accept-auto-seal-20261125 2.2)
   // the release command is gone (prepare makes the Release): `release`, with or without options, ends in USAGE below like any unknown command
   const { values, positionals } = parsed;
   check(positionals.length === 0, 'USAGE');
+  if (values.workflow) {
+    check(['prepare', 'publish', 'seal'].includes(sub), 'USAGE');
+    check(values.index === undefined, 'USAGE', { note: '--workflow keeps no index' });   // the job reads and writes no index (PLAN-51776de0 2.1)
+    values.index = null;
+    deps = workflowDeps(deps);
+    delete values.workflow;
+  }
   const only = (...allowed) => check(Object.keys(values).every(k => allowed.includes(k)), 'USAGE');
   const wait = () => {
     check(values.wait === undefined || (/^[0-9]{1,4}$/.test(values.wait) && Number(values.wait) >= 1 && Number(values.wait) <= WAIT_MAX_MINUTES), 'USAGE', { wait: values.wait });
@@ -2116,7 +2254,7 @@ export async function main(argv, deps = {}) {
     check(values.request, 'USAGE');
     // --wait <minutes>: a whole number from 1 to WAIT_MAX_MINUTES; without it the door is asked once
     return seal({ request: path.resolve(values.request), drillReceipt: values['drill-receipt'] ? path.resolve(values['drill-receipt']) : null,
-      wait: wait() ?? 0, repo: values.repo, index: values.index, onPending: deps.onPending, onNotice: deps.onNotice, deps });
+      wait: wait() ?? 0, repo: values.repo, index: values.index, ghCommand: deps.ghCommand, onPending: deps.onPending, onNotice: deps.onNotice, deps });
   }
   return fail('USAGE');
 }
@@ -2125,7 +2263,8 @@ if (import.meta.main) {
   const onPending = pending => console.log(JSON.stringify({ status: 'FLEET_ACCEPTANCE_WAITING_OWNER', ...pending }));
   // 通知是否已到的两行告知原样打一行 JSON（PLAN-owner-confirm-notify-20261205 2.4）：只告知，不改退出码。
   const onNotice = notice => console.log(JSON.stringify(notice));
-  main(process.argv.slice(2), { onPending, onNotice }).then(r => { console.log(JSON.stringify(r)); process.exitCode = exitCodeOf(r); }, e => {
+  const exitCode = process.argv.includes('--workflow') ? workflowExitCodeOf : exitCodeOf;
+  main(process.argv.slice(2), { onPending, onNotice }).then(r => { console.log(JSON.stringify(r)); process.exitCode = exitCode(r); }, e => {
     console.log(JSON.stringify({ status: 'FLEET_RELEASE_REFUSED', code: e?.code ?? 'FLEET_RELEASE_FAILED', detail: e?.detail ?? String(e?.message ?? e).slice(0, 300),
       ...(e?.rings ? { rings: e.rings } : {}) }));
     process.exitCode = 1;

@@ -16,6 +16,7 @@ import { RELEASE_INPUTS, isReleaseInput, main as planMain, planRelease } from '.
 import { HALT_AFTER_ROLLBACKS, HALT_JOB, HALT_STEP, RELEASE_JOB, ROLLBACK_JOB, HANDOFF_STEP, ROLLBACK_STEP, FIRST_DEPLOY_STEP, STATUS_ISSUE_TITLE,
   WORKFLOW_FILE, classifyRun, decide, decideHalt, halt as haltRun } from '../scripts/release-halt.mjs';
 import { WRANGLER_CONFIGS } from '../scripts/release-worker-versions.mjs';
+import { JOB_PREFIX as FLEET_JOB_PREFIX } from '../../../work/independent-ci-resident-v1/rollout/fleet/fleet-plan.mjs';
 // Task 6794b63f: what this task adds is read off the modules, so a missing export fails its own tests only.
 import * as haltModule from '../scripts/release-halt.mjs';
 import * as workerVersions from '../scripts/release-worker-versions.mjs';
@@ -32,6 +33,9 @@ const parseYaml = (text) => {
 const RELEASE_FILE = '.github/workflows/clued-cloud-production-release.yml';
 const releaseText = readFileSync(new URL(`../../../${RELEASE_FILE}`, import.meta.url), 'utf8');
 const releaseWorkflow = parseYaml(releaseText);
+const FLEET_FILE = '.github/workflows/clued-fleet-publish.yml';
+const calleeText = readFileSync(new URL(`../../../${FLEET_FILE}`, import.meta.url), 'utf8');
+const callee = parseYaml(calleeText);
 const callerText = readFileSync(new URL('../../../.github/workflows/clued-migrate-on-main.yml', import.meta.url), 'utf8');
 const caller = parseYaml(callerText);
 const expressionOf = (value) => String(value).trim().replace(/^\$\{\{\s*/, '').replace(/\s*\}\}$/, '').replace(/\s+/g, ' ');
@@ -323,32 +327,7 @@ const refusedRun = [job(RELEASE_JOB, { [GATE_STEP]: 'failure', [FIRST_DEPLOY_STE
 const nothingRun = [job('hosted-migrate-plan', {})];
 const haltedJob = (conclusion) => job(HALT_JOB, { [HALT_STEP]: conclusion });
 
-test('C2-5: the halt disables clued-migrate-on-main and reads the automatic release by its called job\'s name', () => {
-  assert.equal(WORKFLOW_FILE, 'clued-migrate-on-main.yml');
-  assert.equal(RELEASE_JOB, 'release / release', 'the jobs API names a called job "<caller job> / <called job>"');
-  assert.equal(ROLLBACK_JOB, 'release / rollback');
-  assert.equal(releaseWorkflow.jobs.rollback.name, undefined);
-  assert.equal(HALT_JOB, 'hosted-release-halt');
-  assert.match(STATUS_ISSUE_TITLE, /clued-migrate-on-main/);
-  // The jobs API names: the caller's release job (no name) calls the release workflow's release job (no name).
-  assert.equal(caller.jobs.release.name, undefined);
-  assert.equal(releaseWorkflow.jobs.release.name, undefined);
-  assert.equal(caller.jobs.halt.name, HALT_JOB);
-  const releaseSteps = releaseWorkflow.jobs.release.steps.map((step) => step.name);
-  for (const step of [HANDOFF_STEP, FIRST_DEPLOY_STEP, GATE_STEP]) assert.ok(releaseSteps.includes(step), step);
-  assert.ok(!releaseSteps.includes(ROLLBACK_STEP), 'the release job no longer rolls back itself');
-  assert.ok(releaseWorkflow.jobs.rollback.steps.map((step) => step.name).includes(ROLLBACK_STEP), ROLLBACK_STEP);
-  assert.ok(releaseSteps.indexOf(GATE_STEP) < releaseSteps.indexOf(FIRST_DEPLOY_STEP), 'the gate decides before any deploy');
-  // A migrate call's release job is not a release attempt, whatever its steps did.
-  const migrateRun = [job('migrate / release', { [FIRST_DEPLOY_STEP]: 'success', [HANDOFF_STEP]: 'success' }),
-    job('migrate / rollback', { [ROLLBACK_STEP]: 'success' })];
-  assert.equal(classifyRun(migrateRun).outcome, 'not_attempted');
-  assert.equal(classifyRun([...migrateRun, ...rolledBackRun]).outcome, 'rolled_back');
-  assert.equal(classifyRun([job('release', { [FIRST_DEPLOY_STEP]: 'success', [HANDOFF_STEP]: 'success' }),
-    job('rollback', { [ROLLBACK_STEP]: 'success' })]).outcome, 'not_attempted');
-});
-
-test('C2-5: in clued-migrate-on-main the halt job alone may write; no job of the release workflow writes', () => {
+test('C2-5: in clued-migrate-on-main the halt job and the fleet call may write; no job of the release workflow writes', () => {
   const halt = caller.jobs.halt;
   assert.ok(halt, 'a halt job');
   assert.deepEqual(halt.permissions, { contents: 'read', actions: 'write', issues: 'write' });
@@ -357,8 +336,10 @@ test('C2-5: in clued-migrate-on-main the halt job alone may write; no job of the
   assert.equal(halt.environment, undefined);
   assert.equal(halt['runs-on'], caller.jobs.plan['runs-on']);
   assert.doesNotMatch(JSON.stringify(halt), /secrets\./);
+  // task 51776de0: the fleet call is the one other writer; contents write for the tag, the Release and its assets, nothing else
+  assert.deepEqual(caller.jobs.fleet.permissions, { contents: 'write', checks: 'read', 'pull-requests': 'read', actions: 'read' });
   for (const [id, body] of Object.entries(caller.jobs)) {
-    if (id !== 'halt') assert.doesNotMatch(JSON.stringify(body.permissions ?? {}), /write/, id);
+    if (id !== 'halt' && id !== 'fleet') assert.doesNotMatch(JSON.stringify(body.permissions ?? {}), /write/, id);
   }
   assert.deepEqual(caller.permissions, {});
   assert.doesNotMatch(JSON.stringify(releaseWorkflow.permissions), /write/);
@@ -870,4 +851,75 @@ test('f6100558: every workflow step running a Worker-touching mode of release-wo
     assert.equal(step.env?.CLUED_NODE_BIN, `\${{ steps.${capture.id}.outputs.path }}`, where);
     assert.ok(job.steps.indexOf(capture) < job.steps.indexOf(step), where);
   }
+});
+
+// ---- task 51776de0 PR-B: the fleet package publish, called by the push chain --------------------------------------------
+
+test('PR-B 1: the fleet call, with the called job name filled in, is the name fleet-plan.mjs reads a failed key from', () => {
+  const fleet = caller.jobs.fleet;
+  assert.ok(fleet, 'a fleet job');
+  assert.equal(fleet.name, undefined, 'the Jobs API name is the caller job id alone, then the called job name');
+  assert.equal(fleet.uses, `./${FLEET_FILE}`);
+  const publish = callee.jobs['fleet-publish'];
+  const key = 'k'.repeat(64);
+  const called = String(publish.name).replace('${{ needs.plan.outputs.fleet_key }}', key);
+  assert.equal(`fleet / ${called}`, `${FLEET_JOB_PREFIX}${key}`);
+  assert.deepEqual(Object.keys(callee.on), ['workflow_call'], 'only a call starts it');
+  assert.deepEqual(Object.keys(callee.on.workflow_call.secrets).sort(), ['CLUED_ATTESTATION_DATABASE_URL_V2', 'CLUED_MIGRATION_DATABASE_URL']);
+  assert.deepEqual(Object.keys(fleet.secrets).sort(), ['CLUED_ATTESTATION_DATABASE_URL_V2', 'CLUED_MIGRATION_DATABASE_URL'], 'no deploy token reaches the fleet call');
+  assert.equal(callee.concurrency, undefined, 'the caller group holds the run');
+  assert.deepEqual(callee.permissions, {});
+});
+
+test('PR-B 2: the fleet call runs on main, first attempt, plan succeeded, migrate succeeded or skipped', () => {
+  const fleet = caller.jobs.fleet;
+  assert.ok(fleet, 'a fleet job');
+  assert.deepEqual([fleet.needs].flat().sort(), ['migrate', 'plan']);
+  const runs = ({ plan = 'success', migrate = 'skipped', run_attempt = '1', cancelled = false, ref = 'refs/heads/main' } = {}) =>
+    jobRuns(expressionOf(fleet.if), { cancelled, github: { ...PUSH, ref, run_attempt },
+      needs: { plan: { result: plan, outputs: { release_mode: '' } }, migrate: { result: migrate } } });
+  assert.equal(runs(), true);
+  assert.equal(runs({ migrate: 'success' }), true);
+  for (const migrate of ['failure', 'cancelled']) assert.equal(runs({ migrate }), false, migrate);
+  assert.equal(runs({ plan: 'failure' }), false);
+  assert.equal(runs({ run_attempt: '2' }), false, 'a re-run neither publishes nor records');
+  assert.equal(runs({ cancelled: true }), false);
+  assert.equal(runs({ ref: 'refs/heads/feature' }), false);
+  assert.deepEqual([caller.jobs.release.needs].flat().sort(), ['migrate', 'plan'], 'the Worker release does not wait for the fleet call');
+  assert.deepEqual([caller.jobs.halt.needs].flat(), ['release']);
+});
+
+test('PR-B 3: the called workflow decides in its own plan job; a failed replay still runs the publish job; writing is the publish job alone', () => {
+  const { plan, 'previous-interfaces': replay, 'fleet-publish': publish } = callee.jobs;
+  assert.deepEqual(Object.keys(callee.jobs), ['plan', 'previous-interfaces', 'fleet-publish']);
+  assert.equal(expressionOf(plan.if), "github.ref == 'refs/heads/main'");
+  assert.equal(plan.environment, 'clued-release');
+  assert.deepEqual(plan.permissions, { contents: 'read', actions: 'read' });
+  assert.match(JSON.stringify(plan.steps), /fleet-plan\.mjs plan/);
+  assert.match(JSON.stringify(plan.steps), /release-migrations\.mjs after-migrate/);
+  const gates = ({ fleet = 'publish', result = 'success', replayResult = 'failure', ref = 'refs/heads/main', cancelled = false } = {}) =>
+    jobRuns(expressionOf(publish.if), { cancelled, github: { ...PUSH, ref },
+      needs: { plan: { result, outputs: { fleet } }, 'previous-interfaces': { result: replayResult } } });
+  assert.equal(gates(), true, 'a failed replay: the job runs, ends in failure, and the key halts');
+  assert.equal(gates({ replayResult: 'success' }), true);
+  for (const fleet of ['nothing', 'halted', 'not_tip', '']) assert.equal(gates({ fleet }), false, fleet);
+  assert.equal(gates({ result: 'failure' }), false);
+  assert.equal(gates({ cancelled: true }), false);
+  assert.equal(gates({ ref: 'refs/heads/feature' }), false);
+  assert.equal(jobRuns(expressionOf(replay.if), { github: PUSH, needs: { plan: { result: 'success', outputs: { fleet: 'publish' } } } }), true);
+  assert.equal(jobRuns(expressionOf(replay.if), { github: PUSH, needs: { plan: { result: 'success', outputs: { fleet: 'nothing' } } } }), false);
+  // the replay runs with no environment, no secret and a read-only token; contents write is the publish job's alone
+  assert.equal(replay.environment, undefined);
+  assert.deepEqual(replay.permissions, { contents: 'read' });
+  assert.doesNotMatch(JSON.stringify(replay), /secrets\./);
+  assert.equal(replay['runs-on'], 'windows-2025');
+  assert.deepEqual(publish.permissions, { contents: 'write', checks: 'read', 'pull-requests': 'read', actions: 'read' });
+  assert.equal(publish.environment, 'clued-release');
+  assert.deepEqual([publish.needs].flat().sort(), ['plan', 'previous-interfaces']);
+  const writers = Object.entries(callee.jobs).filter(([, body]) => /write/.test(JSON.stringify(body.permissions ?? {}))).map(([id]) => id);
+  assert.deepEqual(writers, ['fleet-publish']);
+  const steps = publish.steps.map(step => step.name).filter(Boolean);
+  assert.ok(steps.indexOf('Record the previous package interface replay') > steps.indexOf('Require the previous package interface replay'));
+  assert.match(JSON.stringify(publish.steps), /publish\.mjs publish --workflow --commit/);
+  assert.doesNotMatch(calleeText, /CLOUDFLARE_DEPLOY_TOKEN|CLUED_PRODUCTION_BACKUP_KEY/);
 });

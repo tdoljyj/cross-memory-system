@@ -275,6 +275,13 @@ function slotFixture(t) {
   return start;
 }
 
+// Task db810e43: a suite's whole output goes to the log file the entry names ("local suite <id>: full log <path>"); the
+// terminal only gets the failing lines. A test that needs the suite's raw output reads the files the entry named.
+function suiteOutput(run) {
+  return [...run.output().matchAll(/^local suite .*: full log (.+)$/gm)]
+    .map((match) => readFileSync(match[1], 'utf8')).join('\n');
+}
+
 // The cases below moved back from the split test files (rework 09841669 point 2, 留债): they use slotFixture or the
 // wall-clock delay, so the clock guard must see them in this listed file.
 
@@ -305,7 +312,7 @@ test('定向跨套件：两跳、环和多条路径只执行每个入口一次�
   assert.deepEqual(readFileSync(marks, 'utf8').trim().split('\n'), ['cron', 'retrigger']);
   assert.match(run.output(), /cron-budget.*退出 0[\s\S]+retrigger-counter.*退出 1/);
   assert.match(run.output(), /fixtures\/root\.mjs -> fixtures\/second\.mjs -> scripts\/ci\/retrigger-counter\.test\.mjs/);
-  assert.match(run.output(), /SECOND_SUITE_FAILURE/);
+  assert.match(suiteOutput(run), /SECOND_SUITE_FAILURE/);
 });
 
 test('定向缺边：候选独有套件的 npm run 命令实际执行', { skip: process.platform !== 'win32' }, async (t) => {
@@ -322,14 +329,14 @@ test('定向缺边：候选独有套件的 npm run 命令实际执行', { skip: 
     fixtureWrite(root, 'fixtures/unknown.json', '{"updated":true}');
   } });
   assert.deepEqual(await run.done, [0, null], run.output());
-  assert.match(run.output(), /^CANDIDATE_NPM_EXECUTED$/m);
+  assert.match(suiteOutput(run), /^CANDIDATE_NPM_EXECUTED$/m);
 });
 
 test('run-files 9: the named test file decides the exit code in a real run', async (t) => {
   const start = slotFixture(t);
   const red = start('red', { mode: '--run-files', body: 'throw new Error("fails before the fix");\n' });
   assert.deepEqual(await red.done, [1, null]);
-  assert.match(red.output(), /scripts\/ci\/retrigger-counter\.test\.mjs/);
+  assert.match(suiteOutput(red), /scripts\/ci\/retrigger-counter\.test\.mjs/);
   assert.match(red.output(), /不是套件结论/);
   const green = start('green', { mode: '--run-files', body: 'process.exitCode = 0;\n' });
   assert.deepEqual(await green.done, [0, null]);
@@ -480,7 +487,7 @@ test('共享发布夹具改成进程内模式，只点发布分片也必须执�
       const expanded = name !== 'only-named';
       assert.deepEqual({ status, executions }, { status: code, executions: expanded ? ['acceptance', 'publish'] : ['publish'] }, run.output());
       assert.equal(run.output().includes(TARGET_PUBLISH_FIXTURE + ' -> ' + TARGET_ACCEPTANCE), expanded, run.output());
-      assert.match(run.output(), code ? /FLEET_ACCEPTANCE_DEADLINE/ : /定向结果/);
+      assert.match(code ? suiteOutput(run) : run.output(), code ? /FLEET_ACCEPTANCE_DEADLINE/ : /定向结果/);
       targetTiming(t, '#1363 ' + name, run);
     }
   });
@@ -765,7 +772,7 @@ test('L1: Unix local --run times out without starting its suite and returns a de
 test('a command that exits 75 is still a suite failure rather than a slot timeout', async (t) => {
   const run = slotFixture(t)('failed-command', { suite: 'pinned-registries' });
   assert.deepEqual(await run.done, [1, null]);
-  assert.match(run.output(), /exited 75/);
+  assert.match(suiteOutput(run), /exited 75/);
 });
 
 test('run-files 8: a targeted run takes a slot and queues behind two holders', async (t) => {
@@ -3037,7 +3044,7 @@ test('a local --run without a base commit runs its suite', async (t) => {
   const start = slotFixture(t);
   const run = start('local-no-base', { body: "console.log('ran without a base');\n", extraEnv: { CI_BASE_SHA: undefined } });
   assert.deepEqual(await run.done, [0, null], run.output());
-  assert.match(run.output(), /ran without a base/);
+  assert.match(suiteOutput(run), /ran without a base/);
 });
 
 // The release door flow test runs the release workflow's steps and the grant script against a database, so a change to
@@ -3448,8 +3455,8 @@ test('PREPUSH_COMMANDS: every file a command names exists, and its runner budget
   }
   assert.deepEqual(PREPUSH_COMMANDS[0], { cwd: '.', argv: ['node', '--test', 'scripts/ci/main-entry-realpath.test.mjs'] });
   const budget = SUITE_COMMANDS['runner-budget-policy'];
-  assert.equal(PREPUSH_COMMANDS.length, 4 + budget.length);
-  budget.forEach((command, index) => assert.equal(PREPUSH_COMMANDS[1 + index], command, 'the same object, not a copy'));
+  assert.equal(PREPUSH_COMMANDS.length, 4 + selection.REPO_GUARD_TESTS.length + budget.length);
+  budget.forEach((command, index) => assert.equal(PREPUSH_COMMANDS[selection.REPO_GUARD_TESTS.length + index], command, 'the same object, not a copy'));
   // Task 77e88395: the real-clock scan, last; the clued-cloud suite's own object, written in one place.
   const scan = selection.CLOCK_SCAN_COMMAND;
   assert.deepEqual(scan, { cwd: '.', argv: ['node', 'scripts/ci/test-clock-scan.mjs', '--check', '--base', '{base}'] });
@@ -3460,7 +3467,11 @@ test('PREPUSH_COMMANDS: every file a command names exists, and its runner budget
   // Task 137c2c7d: the coverage check, before the scan as in the suite; the clued-cloud suite's own object.
   const coverage = selection.COVERAGE_COMMAND;
   assert.deepEqual(coverage, { cwd: '.', argv: ['node', 'scripts/ci/check-tests-covered.mjs', '--base', '{base}'] });
-  assert.equal(PREPUSH_COMMANDS.at(-2), coverage, 'the same object, not a copy');
+  assert.equal(PREPUSH_COMMANDS.at(-3), coverage, 'the same object, not a copy');
+  // Task 62b35764: the node version vocabulary test, after the coverage check and before the scan.
+  const vocabulary = selection.VOCABULARY_COMMAND;
+  assert.deepEqual(vocabulary, { cwd: 'work/independent-ci-resident-v1', needsBase: true, argv: ['node', '--test', 'test/node-version-vocabulary.test.mjs'] });
+  assert.equal(PREPUSH_COMMANDS.at(-2), vocabulary, 'the same object, not a copy');
   const covered = SUITE_COMMANDS['clued-cloud'].filter((command) => command.argv.includes('scripts/ci/check-tests-covered.mjs'));
   assert.equal(covered.length, 1);
   assert.equal(covered[0], coverage, 'the suite holds the same object');
@@ -3623,7 +3634,7 @@ function clockTree(t, { grow }) {
 // The real command line. Its other commands need the whole repository: the loader answers them as passed without running
 // them, so the exit code is the scan's (and, on a selector without the scan, what an old tree's selector gives). pass names
 // the commands answered so; the one a case judges stays out of it (the ledger check needs apps/clued-cloud, which these trees lack).
-function prepushCli(t, root, extra, { pass = /main-entry-realpath|runner_budget_policy|check-tests-covered|ledger:verify/ } = {}) {
+function prepushCli(t, root, extra, { pass = /main-entry-realpath|test-output-capture|clued-release-door|runner_budget_policy|check-tests-covered|ledger:verify|node-version-vocabulary/ } = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'clued-prepush-cli-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const loader = path.join(dir, 'loader.mjs');
@@ -3764,7 +3775,7 @@ function coverageTree(t, { orphan }) {
 }
 
 test('137c2c7d prepush: a runner file under a non-test name is a red 1 from the coverage check; the same tree without it passes', (t) => {
-  const pass = /main-entry-realpath|runner_budget_policy|test-clock-scan|ledger:verify/;
+  const pass = /main-entry-realpath|test-output-capture|clued-release-door|runner_budget_policy|test-clock-scan|ledger:verify|node-version-vocabulary/;
   // Green first: the fixture alone passes, so the red below is the orphan's, not an incomplete tree's.
   const clean = coverageTree(t, { orphan: false });
   const green = prepushCli(t, clean.root, ['--base', clean.base], { pass });
@@ -3777,6 +3788,54 @@ test('137c2c7d prepush: a runner file under a non-test name is a red 1 from the 
   assert.match(red.text, COVERAGE_RED);
   assert.ok(red.text.includes(`check-tests-covered.mjs --base ${orphaned.base} 退出 1`), red.text);
   assert.ok(red.text.includes('u/orphan.mjs: imports a test runner but is not named as a test file'), red.text);
+});
+
+// Task 62b35764 (PLAN-62b35764-1214): the node version vocabulary test was in no pre-push check, so a forbidden word in a
+// scanned file went red a whole CI round (#1757, #1760). It is one command of PREPUSH_COMMANDS: --run-prepush judges it by its
+// exit code, and names it in the "prepush 红：" line, with no parsing of the runner's summary.
+test('62b35764 PREPUSH_COMMANDS: the vocabulary test is in the list and in a directory the resident-node suite runs', () => {
+  const command = selection.PREPUSH_COMMANDS.find((item) => item.argv.some((arg) => arg.endsWith('node-version-vocabulary.test.mjs')));
+  assert.ok(command, 'the vocabulary test is in PREPUSH_COMMANDS');
+  assert.equal(command.cwd, 'work/independent-ci-resident-v1');
+  const file = command.argv.at(-1);
+  assert.ok(existsSync(path.join(ROOT, command.cwd, file)), `${file} exists`);
+  const dirs = SUITE_COMMANDS['resident-node'].flatMap((item) => item.argv.map((arg) => /^\{tests:(.+)\}$/.exec(arg)?.[1]).filter(Boolean));
+  assert.ok(dirs.some((dir) => file.startsWith(`${dir}/`)), `${file} is under one of ${dirs.join(', ')}`);
+});
+
+function vocabularyTree(t, { forbidden }) {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'clued-prepush-vocabulary-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const resident = 'work/independent-ci-resident-v1';
+  const word = `${'gener'}ation`;
+  fixtureWrite(root, `${resident}/test/node-version-vocabulary.test.mjs`, readFileSync(path.join(ROOT, resident, 'test/node-version-vocabulary.test.mjs'), 'utf8'));
+  fixtureWrite(root, `${resident}/config/naming-vocabulary.json`, JSON.stringify({ contract: 'clued.independent-ci.naming-vocabulary/1', scan: { migrationsFrom: '20261213120001' },
+    forbidden: [{ id: 'word', pattern: word, flags: 'i', meaning: 'fixture' }], unrelated: [], legacy: [], pending: {} }));
+  fixtureWrite(root, `${resident}/src/a.mjs`, 'export const a = 1;\n');
+  for (const file of ['scripts/ci/clued-fleet-accept.mjs', '.github/workflows/clued-cloud-production-release.yml', '.github/actions/ci-temporary-storage/coverage.json',
+    'apps/clued-cloud/app/merge-queue/a.mjs', 'apps/clued-cloud/supabase/migrations/README.md']) fixtureWrite(root, file, 'ok\n');
+  fixtureWrite(root, 'apps/clued-cloud/tests/fleet-x.test.mjs', forbidden ? `const x = '${word}';\n` : 'const x = 1;\n');
+  fixtureGit(root, 'init', '--quiet');
+  fixtureGit(root, 'add', '--all');
+  fixtureGit(root, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '--no-gpg-sign', '-m', 'baseline');
+  return { root, base: fixtureGit(root, 'rev-parse', 'HEAD') };
+}
+
+test('62b35764 prepush: a forbidden word in a scanned file is a red 1 naming the vocabulary test; the same tree without it passes; no --base is not a red', (t) => {
+  const pass = /main-entry-realpath|test-output-capture|clued-release-door|runner_budget_policy|check-tests-covered|test-clock-scan|ledger:verify/;
+  const clean = vocabularyTree(t, { forbidden: false });
+  const green = prepushCli(t, clean.root, ['--base', clean.base], { pass });
+  assert.equal(green.status, 0, green.text);
+  assert.doesNotMatch(green.text, /prepush 红：/);
+
+  const dirty = vocabularyTree(t, { forbidden: true });
+  const red = prepushCli(t, dirty.root, ['--base', dirty.base], { pass });
+  assert.equal(red.status, 1, red.text);
+  assert.match(red.text, /prepush 红：\(work\/independent-ci-resident-v1\) node --test test\/node-version-vocabulary\.test\.mjs 退出 1/);
+
+  // The pending check compares with --base; without it the test cannot judge, which is "did not run", never a red.
+  const bare = prepushCli(t, clean.root, [], { pass: new RegExp(`${pass.source}|check-tests-covered|test-clock-scan`) });
+  assert.doesNotMatch(bare.text, /prepush 红：/, bare.text);
 });
 
 test('77e88395 run-files: the named tests pass but a listed file gained a real-clock use → exit 1 with the scan line', async (t) => {
@@ -3806,7 +3865,7 @@ test('77e88395 run-files: a clean scan leaves the tests\' exit code; a red test 
     fixtureWrite(root, TARGET_RETRIGGER, `${clockUse('first')}${clockUse('second')}throw new Error('the named test fails');\n`);
   } });
   assert.deepEqual(await both.done, [1, null], both.output());
-  assert.match(both.output(), /the named test fails/);
+  assert.match(suiteOutput(both), /the named test fails/);
   assert.match(both.output(), /测试已红，跳过时钟扫描/);
   assert.doesNotMatch(both.output(), CLOCK_GREW, 'a red run is not scanned: the push check and the clued-cloud suite scan it');
 });
@@ -3819,4 +3878,30 @@ test('9ec3af0c migration-verify: every file the shard plan packs has a key in ci
   const untimed = [...plan.values()].flat().filter((step) => step.accepts?.length > 0).flatMap((step) => step.units).filter((unit) => !unit.timed).map((unit) => unit.key);
   assert.ok([...plan.values()].flat().some((step) => step.accepts?.some((file) => file.endsWith('train-executor-db-4.test.mjs'))), 'the plan lists the split files');
   assert.deepEqual(untimed, [], 'files the plan packs without a key in ci-shard-seconds.json');
+});
+
+// 0c6f1017: --run-files names a file only a running test starts as a child process (publish.test.mjs, run by the fleet-node-children
+// wrappers of resident-node): the entry runs its executors, as CI's affected job does, instead of refusing it.
+const FLEET_PUBLISH = 'work/independent-ci-resident-v1/rollout/fleet/test/publish.test.mjs';
+const FLEET_WRAPPER_FILES = [1, 2, 3].map((part) => `work/independent-ci-resident-v1/test/fleet-node-children-${part}.test.mjs`);
+
+test('0c6f1017 run-files: a child test of a wrapper is replaced by the wrappers that run it, with one line saying so', async () => {
+  const result = await selection.resolveRunFiles('resident-node', { root: ROOT, files: [FLEET_PUBLISH], env: process.env });
+  assert.deepEqual([...result.named].sort(), FLEET_WRAPPER_FILES);
+  assert.deepEqual(result.notes, [`${FLEET_PUBLISH} 由 resident-node 的 ${FLEET_WRAPPER_FILES.join(', ')} 子进程执行，改跑：--run-files resident-node ${FLEET_WRAPPER_FILES.join(' ')}（与 CI affected 同）`]);
+  // a wrapper named beside it is not run twice
+  const both = await selection.resolveRunFiles('resident-node', { root: ROOT, files: [FLEET_PUBLISH, FLEET_WRAPPER_FILES[1]], env: process.env });
+  assert.deepEqual([...both.named].sort(), FLEET_WRAPPER_FILES);
+});
+
+test('0c6f1017 run-files: a suite that does not run the executor still refuses, and names every executor', async () => {
+  await assert.rejects(selection.resolveRunFiles('clued-cloud', { root: ROOT, files: [FLEET_PUBLISH], env: process.env }), (error) => {
+    assert.ok(error instanceof selection.RunFilesError);
+    assert.deepEqual(error.unmatched, [FLEET_PUBLISH]);
+    assert.ok(error.hints.includes(`${FLEET_PUBLISH} runs in resident-node imported by ${FLEET_WRAPPER_FILES.join(', ')}: --run-files resident-node ${FLEET_WRAPPER_FILES.join(' ')}`), error.hints.join('\n'));
+    return true;
+  });
+  // a file no suite runs at all is never replaced, even beside one that is
+  await assert.rejects(selection.resolveRunFiles('resident-node', { root: ROOT, files: [FLEET_PUBLISH, 'scripts/ci/ci-required-selection.test.mjs'], env: process.env }),
+    (error) => error instanceof selection.RunFilesError && error.unmatched.includes('scripts/ci/ci-required-selection.test.mjs') && error.hints.some((line) => line.startsWith(FLEET_PUBLISH + ' runs in resident-node')));
 });

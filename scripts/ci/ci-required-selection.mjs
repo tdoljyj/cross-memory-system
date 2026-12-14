@@ -287,6 +287,7 @@ export const SUITES = {
       'scripts/ci/ci-required-selection-flaky.test.mjs', 'scripts/ci/ci-required-selection-lanes.test.mjs', 'scripts/ci/ci-required-selection-timeout.test.mjs',
       'scripts/ci/ci-required-selection-budget.test.mjs', 'scripts/ci/ci-required-selection-toolchain.test.mjs',
       'scripts/ci/ci-required-selection-runfiles.test.mjs', 'scripts/ci/ci-required-selection-shard.test.mjs', 'scripts/ci/ci-required-selection-slots.test.mjs',
+      'scripts/ci/repo-guards-registered.test.mjs',
       'scripts/ci/ci-required-selection-fixtures.mjs', 'config/ci-toolchain.json',
       'scripts/ci/local-suite-slots.mjs', 'scripts/ci/local-suite-capacity.mjs', 'scripts/ci/self-hosted/node-profiles.json',
       'scripts/ci/local-suite-slot-guard.mjs', 'scripts/ci/local-suite-slot-job.ps1', 'scripts/ci/ci-test-failures-reporter.mjs',
@@ -465,6 +466,7 @@ export const SUITE_COMMANDS = {
     'scripts/ci/ci-required-selection-toolchain.test.mjs',
     'scripts/ci/ci-required-selection-runfiles.test.mjs', 'scripts/ci/ci-required-selection-shard.test.mjs',
     'scripts/ci/ci-required-selection-slots.test.mjs',
+    'scripts/ci/repo-guards-registered.test.mjs',
     'scripts/ci/local-verify.test.mjs',
     'scripts/ci/local-verify-concurrency.test.mjs',
     'scripts/ci/local-suite-slots-windows.test.mjs',
@@ -513,8 +515,32 @@ export const SUITE_COMMANDS = {
 // FABLE-ci-one-round-20261124 §3.2 and §3.7 ruling 1). A command joins only when it reads tracked files alone, uses only
 // Node's and Python's standard library, gives one answer on every platform and takes under 120 seconds; and once the
 // same static check has failed a whole CI round. A suite's commands are referenced, never copied: one place each.
+// Whole-repository static guards: each reads the tracked files with Node's standard library only, gives one answer on every
+// platform and takes seconds. They run with every --run-prepush and after every --run-files (withRepoGuards), whichever file
+// the run named: a new test that a guard rejects was red only once pushed (#1757, process.stdout.write = ...; task b954fe78,
+// PLAN-b954fe78-repo-guards-20261214 plan A). One list: PREPUSH_COMMANDS and withRepoGuards both read it, and
+// repo-guards-registered.test.mjs fails for a whole-repository scanning test that is in neither this list nor NOT_REPO_GUARD.
+export const REPO_GUARD_TESTS = [
+  'scripts/ci/main-entry-realpath.test.mjs',
+  'scripts/ci/test-output-capture.test.mjs',
+  'scripts/ci/clued-release-door.test.mjs',
+];
+// Whole-repository scanning tests that are not guards here, with the reason each stays out (measured in --run-prepush's
+// environment: no node_modules, no application dependencies).
+export const NOT_REPO_GUARD = {
+  'work/independent-ci-resident-v1/test/node-version-vocabulary.test.mjs': 'its pending-count check needs CI_BASE_SHA: it is VOCABULARY_COMMAND in PREPUSH_COMMANDS, which sets it from --base (and does not run without one)',
+  'work/independent-ci-resident-v1/test/first-install-chain.test.mjs': 'most of it runs Windows PowerShell 5.1 (skipped elsewhere): no single answer on every platform',
+  'work/independent-ci-resident-v1/test/first-install-r5-host-prep.test.mjs': 'most of it runs Windows PowerShell 5.1 (skipped elsewhere): no single answer on every platform',
+  'apps/clued-cloud/tests/resource-center-google-scopes.test.mjs': 'imports esbuild, an npm dependency; --run-prepush links none',
+  'work/independent-ci-resident-v1/test/package-ps1-ascii.test.mjs': 'runs Windows PowerShell 5.1 on the package scripts: no single answer on every platform',
+};
+export const REPO_GUARD_COMMANDS = REPO_GUARD_TESTS.map((file) => ({ cwd: '.', argv: ['node', '--test', file] }));
+// Red a whole CI round twice on 12-14 (#1757, #1760; task 62b35764): a forbidden word in a scanned file. Under a second, reads
+// tracked files with the standard library only. Its pending check compares with the base commit, so it needs --base (needsBase:
+// without one the command does not run, never a red) and gets it as CI_BASE_SHA, as in a suite.
+export const VOCABULARY_COMMAND = { cwd: RESIDENT, needsBase: true, argv: ['node', '--test', 'test/node-version-vocabulary.test.mjs'] };
 export const PREPUSH_COMMANDS = [
-  { cwd: '.', argv: ['node', '--test', 'scripts/ci/main-entry-realpath.test.mjs'] },
+  ...REPO_GUARD_COMMANDS,
   ...SUITE_COMMANDS['runner-budget-policy'],
   // Red a whole CI round (#1742, a migration without a final newline; task bdf94f6c): node scripts/migration-ledger.mjs verify reads
   // tracked files and Node's standard library only, seconds, no database. The clued-cloud suite's own object. (production-schema-drift.test.mjs
@@ -522,6 +548,7 @@ export const PREPUSH_COMMANDS = [
   SUITE_COMMANDS['clued-cloud'].find((command) => command.argv.join(' ') === 'npm run ledger:verify'),
   // Red a whole CI round on 12-11 (#1664, task 137c2c7d): about a second, git and the standard library; its {base} is --base.
   COVERAGE_COMMAND,
+  VOCABULARY_COMMAND,
   // Red a whole CI round twice on 11-30 (Task 77e88395): seconds, git and the standard library; its {base} is --base.
   CLOCK_SCAN_COMMAND,
 ];
@@ -1547,13 +1574,45 @@ async function whereFilesRun(files, root) {
     return files.map((file) => {
       const runs = where.get(file);
       if (runs) {
-        return `${file} runs in ${runs.suites.join(', ')}${runs.through === file ? '' : ` imported by ${runs.through}`}: --run-files ${runs.suites[0]} ${runs.through}`;
+        const itself = runs.through.length === 1 && runs.through[0] === file;
+        return `${file} runs in ${runs.suites.join(', ')}${itself ? '' : ` imported by ${runs.through.join(', ')}`}: --run-files ${runs.suites[0]} ${runs.through.join(' ')}`;
       }
       const entry = listed.get(file);
       return `${file}: no required suite runs it${entry ? ` (${TABLE_PATH}: ${entry.kind}, ${entry.reason})` : ''}`;
     });
   } catch (error) {
     return [`(where ${files.join(', ')} run could not be read: ${error.message})`];
+  }
+}
+
+// The files --run-files runs for the ones named: a file the suite does not take but a test it takes starts as a child process
+// (the subprocess execution edges of check-tests-covered.mjs, the same ones CI's affected plan reads) is replaced by those
+// executors, deduplicated, with one line saying so per file. Any other refusal stands, with the hint lines of whereFilesRun
+// on the error (hints). Returns planFiles' { steps, named } and the lines (notes).
+export async function resolveRunFiles(id, { root, files, env = process.env, shardSecondsFile }) {
+  const options = { root, files, env, ...(shardSecondsFile ? { shardSecondsFile } : {}) };
+  try {
+    return { ...planFiles(id, options), notes: [] };
+  } catch (error) {
+    if (!(error instanceof RunFilesError) || !error.unmatched) throw error;
+    let replaced = null;
+    try {
+      const { whereTestsRun } = await import('./check-tests-covered.mjs');
+      const where = whereTestsRun(root, error.unmatched);
+      const executors = new Map(error.unmatched.map((file) => {
+        const runs = where.get(file);
+        return [file, (runs?.spawnedBy ?? []).filter((test) => runs.suitesOf[test].includes(id))];
+      }));
+      if ([...executors.values()].every((list) => list.length > 0)) replaced = executors;
+    } catch { /* only a hint: without it the refusal stands */ }
+    if (replaced) {
+      const unmatched = new Set(error.unmatched);
+      const run = [...new Set([...(files ?? []).map(posixPath).filter((file) => !unmatched.has(path.posix.normalize(file))), ...[...replaced.values()].flat()])];
+      const notes = [...replaced].map(([file, list]) => `${file} 由 ${id} 的 ${list.join(', ')} 子进程执行，改跑：--run-files ${id} ${list.join(' ')}（与 CI affected 同）`);
+      return { ...planFiles(id, { ...options, files: run }), notes };
+    }
+    error.hints = await whereFilesRun(error.unmatched, root);
+    throw error;
   }
 }
 
@@ -1574,6 +1633,7 @@ export function runPrepush(root, { base, env = process.env, spawn = spawnSync, l
     const cwd = path.join(root, command.cwd);
     const named = `(${command.cwd}) ${command.argv.join(' ')}`;
     try {
+      if (command.needsBase && !base) throw new Error('cannot be expanded: it needs --base');
       let argv;
       try {
         argv = expandArgv(command.argv, { cwd, root, base, hosted: false });
@@ -1591,7 +1651,7 @@ export function runPrepush(root, { base, env = process.env, spawn = spawnSync, l
       let result;
       try {
         const run = resolveCommand(report ? withReporter(argv, report) : argv, { platform });
-        result = spawn(run[0], run.slice(1), { cwd, env: testEnv(env), stdio: command.quiet ? ['ignore', 'pipe', 'inherit'] : 'inherit', timeout: timeoutMs });
+        result = spawn(run[0], run.slice(1), { cwd, env: testEnv(command.needsBase ? { ...env, CI_BASE_SHA: base } : env), stdio: command.quiet ? ['ignore', 'pipe', 'inherit'] : 'inherit', timeout: timeoutMs });
         if (command.quiet && result.stdout) {
           const text = result.stdout.toString();
           log(result.status === 0 ? `${text.split('\n').slice(0, 4).join('\n')}\n...` : text);
@@ -1714,14 +1774,16 @@ function verifyTargetedInputs(plan) {
 async function runTargetedFiles(id, { root, env, files, onlyNamed, runtimeReader, log = console.log }) {
   let named, plan;
   try {
-    ({ named } = planFiles(id, { root, files, env }));
+    const resolved = await resolveRunFiles(id, { root, files, env });
+    ({ named } = resolved);
+    for (const note of resolved.notes) log(note);
     if (runtimeReader !== undefined) {
       const { assertRuntimeTestEdges } = await import('./check-tests-covered.mjs');
       assertRuntimeTestEdges({ root, reader: runtimeReader, files: named });
     }
   } catch (error) {
     log('run-files ' + id + ': ' + error.message);
-    for (const line of await whereFilesRun(error.unmatched, root)) log(line);
+    for (const line of error.hints ?? []) log(line);
     return 2;
   }
   if (onlyNamed) {
@@ -1872,6 +1934,65 @@ export async function withClockScan(root, run, { log = console.log, pinBase = pi
   if (scanned === 1) return 1;
   if (scanned !== 0) log('run-files 时钟扫描没跑成，退出码只看测试');
   return status;
+}
+
+// The whole-repository guards (REPO_GUARD_TESTS) after a --run-files run, as --run-prepush runs them (task b954fe78). Unlike the
+// clock scan they also run after a red test run: one run lists every red. A tree without a guard file did not run it, which
+// is not a red; interrupted runs are not followed by anything. Exit code: a guard red makes a green run 1 and keeps a red
+// run's own code; guards that did not run leave the run's code and say so. Outside the suite slot: seconds.
+function runRepoGuards(root, log) {
+  const commands = REPO_GUARD_COMMANDS.filter((command) => existsSync(path.join(root, command.argv[2])));
+  if (commands.length === 0) {
+    log('run-files 全仓守卫没跑成：树里没有任何守卫文件');
+    return null;
+  }
+  log(`run-files 全仓守卫（推送前检查的同一批命令，${commands.length} 条）：`);
+  return runPrepush(root, { commands, log });
+}
+export async function withRepoGuards(root, run, { log = console.log, guards = runRepoGuards } = {}) {
+  const status = await run();
+  if (status === LOCAL_INTERRUPTED_EXIT) return status;
+  const guarded = guards(root, log);
+  if (guarded === 1) {
+    log('run-files 全仓守卫红，见上方点名的守卫');
+    return status === 0 ? 1 : status;
+  }
+  if (guarded !== 0) log('run-files 全仓守卫没跑成，退出码只看测试');
+  return status;
+}
+
+// A test file that scans the whole repository: git ls-files with no path narrower than a '*' pattern, or a recursive walk of
+// the repository root. Such a test is a guard (REPO_GUARD_TESTS) or says why not (NOT_REPO_GUARD); anything else is named here.
+const LS_FILES = /['"]ls-files['"]([^\]\)]*)/g;
+const quotedArgs = (text) => [...text.matchAll(/['"]([^'"]*)['"]/g)].map((match) => match[1]);
+export function scansWholeRepository(text) {
+  for (const match of text.matchAll(LS_FILES)) {
+    const args = quotedArgs(match[1]);
+    if (!args.includes('--') && !args.some((arg) => arg !== '' && !arg.startsWith('-') && !arg.startsWith('*'))) return true;
+  }
+  return /readdirSync\(\s*(?:ROOT|REPO_ROOT|repoRoot)\b[^)]*recursive/.test(text);
+}
+export function findUnregisteredRepoScans(root) {
+  const listed = spawnSync('git', ['ls-files', '-z', '--', '*.test.mjs'], { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  if (listed.status !== 0) throw new Error(`git ls-files failed: ${listed.stderr}`);
+  return listed.stdout.split('\0').filter(Boolean).filter((file) => !REPO_GUARD_TESTS.includes(file) && !Object.hasOwn(NOT_REPO_GUARD, file)
+    && existsSync(path.join(root, file)) && scansWholeRepository(readFileSync(path.join(root, file), 'utf8'))).sort();
+}
+// The guards themselves must run in --run-prepush's environment: each exists and imports only node: modules or relative paths.
+export function repoGuardListProblems(root) {
+  const problems = [];
+  for (const file of REPO_GUARD_TESTS) {
+    const at = path.join(root, file);
+    if (!existsSync(at)) {
+      problems.push(`${file}: not in the tree`);
+      continue;
+    }
+    for (const match of readFileSync(at, 'utf8').matchAll(/^\s*import\b[^'"\n;]*?['"]([^'"]+)['"]/gm)) {
+      if (!/^(?:node:|\.{1,2}\/)/.test(match[1])) problems.push(`${file}: imports ${match[1]}`);
+    }
+  }
+  for (const file of Object.keys(NOT_REPO_GUARD)) if (REPO_GUARD_TESTS.includes(file)) problems.push(`${file}: in both lists`);
+  return problems;
 }
 
 const CANDIDATE_PASS = 'CLUED_CI_CANDIDATE_PASS';
@@ -3317,7 +3438,7 @@ async function main(argv, env = process.env) {
       console.error('run-files: --runtime-reader <读取者测试绝对路径> 须和 --only-named 一起使用，且只可传入一次');
       return 2;
     }
-    return withClockScan(root, () => runTargetedFiles(id, { root, env, files: named, onlyNamed, runtimeReader }));
+    return withRepoGuards(root, () => withClockScan(root, () => runTargetedFiles(id, { root, env, files: named, onlyNamed, runtimeReader })));
   }
   const runIndex = argv.indexOf('--run');
   const selectedIndex = argv.indexOf('--run-selected');
