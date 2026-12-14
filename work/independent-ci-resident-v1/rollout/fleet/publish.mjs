@@ -100,7 +100,7 @@ import { parseArgs } from 'node:util';
 import { setTimeout as sleepFor } from 'node:timers/promises';
 import os from 'node:os';
 import { acceptResourceOf, OPEN_RUN_ID, openRequest, openRunFailed, readAnswer, RELEASE_WORKFLOW, runFailureAnnotations, statusReader } from './accept-door.mjs';
-import { checkCandidateBytes, fetchCandidatePrerequisites, PREREQ_CACHE_ROOT, takeByDigest } from './candidate-preflight.mjs';
+import { checkCandidateBytes, fetchCandidatePrerequisites, prereqCacheRootFromEnv, PREREQ_CACHE_ROOT, takeByDigest } from './candidate-preflight.mjs';
 import { checkDeliveryAssets, deliveryAssetManifestName, KIT_CONTRACT, localImagesOf, NODE_ENTRY, PREREQ_STORE_TAG, prereqStoreName, sumsText } from './delivery-assets.mjs';
 import { deliveryBound, deliverySubject } from './delivery-preflight.mjs';
 import { verifyDeliveryTree } from './delivery-reader.mjs';
@@ -1304,7 +1304,7 @@ export async function prepare({ version, dir, out, images = [], transportBase = 
     // 3. the prerequisites by their pinned sha256 first (cheap, and every one missing is reported at once before any image is fetched), then
     //    every local role image: given, else by the sealed template's pin from this machine's cache (fetched from its Release when missing),
     //    else the previous Release's. One content-addressed cache holds both (candidate-preflight.mjs PREREQ_CACHE_ROOT).
-    const cacheRoot = deps.prereqCacheRoot ?? PREREQ_CACHE_ROOT;
+    const cacheRoot = deps.prereqCacheRoot ?? prereqCacheRootFromEnv() ?? PREREQ_CACHE_ROOT;
     let prereqAt = null, prereqPins = [];
     if (guarded) {
       let prereqManifest = null;
