@@ -968,7 +968,7 @@ async function sealedTemplate(options) {
 export async function checkRequestOnRelease({ ghCommand, repo, request, stage, kit = true, tar = true, heldTar = null, deps = {}, now = Date.now() }) {
   // 一次报全（任务 e4117208）：六项逐项判完再抛一次，每项保留原码；某项没有数据可比（如 SHA256SUMS 不在 Release 上）记 NOT_JUDGED。
   const A = 'ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES', M = 'ACCEPTANCE_RELEASE_METADATA_NOT_THE_REQUESTS', S = 'ACCEPTANCE_SOURCE_NOT_THE_RELEASES';
-  const clip = v => typeof v === 'string' ? v.slice(0, 100) : v;
+  const clip = v => typeof v === 'string' ? JSON.stringify(v.slice(0, 100)) : v; // 同 clued-fleet-accept 的 safe：截断并 JSON 转义，不依赖只经 fail() 输出
   const tag = tagOf(request.version), tarName = `${tag}.tar`, relName = `${tag}.release.json`;
   const assets = (await viewRelease(ghCommand, repo, tag)).assets;
   const names = new Set(assets.map(x => x.name));
@@ -1004,7 +1004,7 @@ export async function checkRequestOnRelease({ ghCommand, repo, request, stage, k
     try { await checkKitOnRelease({ ghCommand, repo, tag, kitSha256: request.firstInstallKitSha256 }); }
     catch (e) {
       if (typeof e?.code !== 'string' || !/^(ACCEPTANCE_|FIRST_INSTALL_KIT_)/.test(e.code)) throw e;
-      rows.push(...checksOf([[false, e.code, 'kit', 'refused', 'accepted']]));
+      rows.push(...checksOf([[false, e.code, 'kit', e.detail === undefined ? 'refused' : JSON.stringify(e.detail).slice(0, 200), 'accepted']]));
     }
   };
   if (!tar) {
@@ -1016,20 +1016,28 @@ export async function checkRequestOnRelease({ ghCommand, repo, request, stage, k
   if (!haveTar) {
     rows.push(notJudged(A, 'tar.recomputed', 'the tar is not on the Release'), notJudged(S, 'source', 'the tar is not on the Release'));
   } else {
-    const held = digest !== null && heldTar !== null && await fileSha(heldTar) === request.archive_sha256;
-    const tarFile = held ? heldTar : path.join(stage, tarName);
-    let have = held ? request.archive_sha256 : null;
-    if (!held) {
-      try { have = sha(await fs.readFile(tarFile)); } catch (e) { if (e?.code !== 'ENOENT') throw e; }
-    }
-    if (have !== request.archive_sha256) {
-      await fs.rm(tarFile, { force: true });
-      await fs.rename(await downloadAsset(ghCommand, repo, tag, tarName, dl), tarFile);
-      have = sha(await fs.readFile(tarFile));
-      rows.push([have === request.archive_sha256, A, 'tar.recomputed', have, request.archive_sha256]);
+    // heldTar 只在 Release 上 tar 的摘要就是请求的时才用（摘要不符时它不是 Release 上那份 tar）
+    let held = false, tarFile = path.join(stage, tarName), have = null;
+    try {
+      held = digest === request.archive_sha256 && heldTar !== null && await fileSha(heldTar) === request.archive_sha256;
+      if (held) { tarFile = heldTar; have = request.archive_sha256; }
+      if (!held) {
+        try { have = sha(await fs.readFile(tarFile)); } catch (e) { if (e?.code !== 'ENOENT') throw e; }
+      }
+      if (have !== request.archive_sha256) {
+        await fs.rm(tarFile, { force: true });
+        await fs.rename(await downloadAsset(ghCommand, repo, tag, tarName, dl), tarFile);
+        have = sha(await fs.readFile(tarFile));
+        rows.push([have === request.archive_sha256, A, 'tar.recomputed', have, request.archive_sha256]);
+      }
+    } catch (e) {
+      // 前面已有真实不符时，读写 tar 出错只记 NOT_JUDGED，不替换顶层码（否则改变 SEAL_INPUT_ERRORS 的重试判断）；没有则照旧外抛
+      if (!checksAll(rows).some(c => c.status !== 'NOT_JUDGED')) throw e;
+      have = null;
+      rows.push(notJudged(A, 'tar.recomputed', `the tar could not be read or downloaded (${e?.code ?? 'error'}) after other refusals`));
     }
     tarOk = have === request.archive_sha256;
-    if (!tarOk) rows.push(notJudged(S, 'source', 'the tar downloaded from the Release is not the request\'s'));
+    if (!tarOk) rows.push(notJudged(S, 'source', have === null ? 'the tar could not be read or downloaded' : 'the tar downloaded from the Release is not the request\'s'));
     else {
       try { source = await sourceOf({ tarFile, request, deps, now }); }
       catch (e) {
@@ -2122,7 +2130,17 @@ export function fleetDatabaseUrl(value) {
   if (url.searchParams.get('sslmode') === 'no-verify') url.searchParams.set('sslmode', 'require');
   return url.toString();
 }
-const errorLines = text => String(text ?? '').split(/\r?\n/).flatMap(line => { const m = /^::error[^:]*::(.*)$/.exec(line); return m ? [m[1]] : []; }).join('\n');
+// ::error:: 行的消息，加上它之后直到下一个以 :: 开头的行之前、以拒绝码开头的续行（一次报全的明细行；值已转义，不会形成工作流命令；
+// 其他行，如 stderr 里的杂项，不并入）
+const errorLines = text => {
+  const out = [];
+  let inError = false;
+  for (const line of String(text ?? '').split(/\r?\n/)) {
+    const m = /^::error[^:]*::(.*)$/.exec(line);
+    if (m) { out.push(m[1]); inError = true; } else if (line.startsWith('::')) inError = false; else if (inError && /^[A-Z][A-Z0-9_]+ /.test(line)) out.push(line);
+  }
+  return out.join('\n');
+};
 
 // The job's checkout predates the version tag (the tag is created through the API during the job): fetch exactly that tag before the input step
 // reads it with git cat-file (clued-fleet-accept.mjs pinnedVersion). The staged preflight precedes the tag and does not fetch (ring needsTag). Force-update is safe: the local ref is only ever this fetch's copy.

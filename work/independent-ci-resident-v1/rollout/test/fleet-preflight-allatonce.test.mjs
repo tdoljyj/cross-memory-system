@@ -156,3 +156,99 @@ test('T10 checkRequestOnRelease：Release 上没有 SHA256SUMS 时，依赖它�
     return true;
   });
 });
+
+// ---- 返修（独审 R1 到 R4）：tar:true 的支路与进程内路径
+const fsp = await import('node:fs/promises');
+const pathMod = await import('node:path');
+const { checkRequestOnRelease, inProcessWorkflow } = await import('../fleet/publish.mjs');
+
+const tarWorld = async (t, { digests = false } = {}) => {
+  const w = await prepWorld(t, { spawnGh: false });
+  await w.prep();
+  const request = JSON.parse(await fsp.readFile(w.requestFile, 'utf8'));
+  const stage = pathMod.join(w.d, 'stage-t');
+  await fsp.mkdir(stage, { recursive: true });
+  const call = (over = {}) => checkRequestOnRelease({ ghCommand: w.gh, repo: request.repository, request, stage, kit: false, deps: w.deps, ...over });
+  const sumsWrong = () => w.setState(st => {
+    const s0 = st.assets.find(a => a.name === 'SHA256SUMS');
+    s0.b64 = Buffer.from(Buffer.from(s0.b64, 'base64').toString('utf8').replace(request.archive_sha256, '9'.repeat(64))).toString('base64');
+  });
+  if (digests) await w.setState(st => { st.digests = true; });
+  return { w, request, stage, call, sumsWrong, tarName: `${TAG}.tar` };
+};
+const fields = e => e.detail.checks.map(c => `${c.status === 'NOT_JUDGED' ? 'NJ ' : ''}${c.code}:${c.field}`);
+
+test('R4 tar:true：SUMS 不符且下载的 tar 不是请求的 → 有 tar.recomputed 行与 source NOT_JUDGED 行', async t => {
+  const { w, call, sumsWrong, tarName } = await tarWorld(t);
+  await sumsWrong();
+  await w.setState(st => { const a = st.assets.find(x => x.name === tarName); const b = Buffer.from('another tar'); a.b64 = b.toString('base64'); a.size = b.length; a.sha256 = sha(b); });
+  await assert.rejects(call(), e => {
+    assert.equal(e.code, 'ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES');
+    const f = fields(e);
+    assert.ok(f.includes('ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES:tar.recomputed'), f.join());
+    assert.ok(f.includes('NJ ACCEPTANCE_SOURCE_NOT_THE_RELEASES:source'), f.join());
+    return true;
+  });
+});
+
+test('R4 tar:true：前面已不符且 sourceOf 抛非 ACCEPTANCE 码 → 记 NOT_JUDGED，不外抛；前面没有不符时照旧外抛', async t => {
+  const { w, call, sumsWrong } = await tarWorld(t);
+  const sourceHash = async () => { throw Object.assign(new Error('boom'), { code: 'EBOOM' }); };
+  await assert.rejects(call({ deps: { ...w.deps, sourceHash } }), { code: 'EBOOM' });
+  await sumsWrong();
+  await assert.rejects(call({ deps: { ...w.deps, sourceHash } }), e => {
+    assert.equal(e.code, 'ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES');
+    assert.ok(fields(e).includes('NJ ACCEPTANCE_SOURCE_NOT_THE_RELEASES:source'), fields(e).join());
+    return true;
+  });
+});
+
+test('R2 tar:true：前面已有不符时，读写 tar 出错记 NOT_JUDGED，不替换顶层码；没有不符时照旧外抛', async t => {
+  const { call, sumsWrong, stage, tarName } = await tarWorld(t);
+  await fsp.mkdir(pathMod.join(stage, tarName)); // stage 里的 tar 位置是个目录：读、删都出错
+  await assert.rejects(call(), e => !String(e.code).startsWith('ACCEPTANCE_'), '没有不符时外抛原错');
+  await sumsWrong();
+  await assert.rejects(call(), e => {
+    assert.equal(e.code, 'ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES');
+    assert.ok(fields(e).includes('NJ ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES:tar.recomputed'), fields(e).join());
+    assert.ok(fields(e).includes('NJ ACCEPTANCE_SOURCE_NOT_THE_RELEASES:source'), fields(e).join());
+    return true;
+  });
+});
+
+test('R3 tar:true：GitHub 报的 digest 不是请求的时，不用本机 heldTar 算 Source', async t => {
+  const { w, call, request, tarName } = await tarWorld(t, { digests: true });
+  await w.setState(st => { st.digestOf = { [tarName]: `sha256:${'7'.repeat(64)}` }; });
+  const held = pathMod.join(w.d, 'held.tar');
+  const state = JSON.parse(await fsp.readFile(pathMod.join(w.d, 'gh-state.json'), 'utf8'));
+  await fsp.writeFile(held, Buffer.from(state.assets.find(a => a.name === tarName).b64, 'base64'));
+  assert.equal(hex(await fsp.readFile(held)), request.archive_sha256, '夹具的 tar 就是请求的');
+  const seen = [];
+  const sourceHash = async args => { seen.push(args.artifactPath); return { ciSourceManifestSha256: 'b'.repeat(64) }; };
+  await assert.rejects(call({ heldTar: held, deps: { ...w.deps, sourceHash } }), e => {
+    assert.equal(e.code, 'ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES');
+    assert.ok(fields(e).includes('ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES:asset.digest'), fields(e).join());
+    return true;
+  });
+  assert.ok(!seen.includes(held), `Source 不该算在本机 heldTar 上：${seen.join()}`);
+});
+
+test('R1 进程内路径：stderr 多行时 annotation 含全部项与末尾后缀，杂行不并入', async () => {
+  const stderr = [
+    '::error title=接受通用节点包::FLEET_ACCEPT_REQUEST_VERSION',
+    'FLEET_ACCEPT_REQUEST_VERSION request.version: actual "g000099", expected "g000030"',
+    'FLEET_ACCEPT_REQUEST_COMMIT request.commit: actual "main", expected 40 hex（没有读取任何凭据，没有开出请求）',
+    'secret postgres://u:p@h/d',
+    '::notice::x',
+    'FLEET_AFTER_NOTICE not an error continuation', ''].join('\n');
+  const { fleetWorkflow } = inProcessWorkflow({ env: { GITHUB_ACTIONS: 'true', GITHUB_WORKSPACE: 'W', GITHUB_TOKEN: 'ghs_x' }, fetchTag: async () => ({ status: 0, stderr: '' }),
+    run: async () => ({ status: 1, stdout: '', stderr }) });
+  await assert.rejects(fleetWorkflow('project', { repository: REPO, version: 'g000030', requestSha256: 'a'.repeat(64), commit: 'c'.repeat(40) }, {}), e => {
+    assert.equal(e.message, 'FLEET_DELIVERY_WORKFLOW_REFUSED');
+    assert.deepEqual(e.annotation.split('\n'), [
+      'FLEET_ACCEPT_REQUEST_VERSION',
+      'FLEET_ACCEPT_REQUEST_VERSION request.version: actual "g000099", expected "g000030"',
+      'FLEET_ACCEPT_REQUEST_COMMIT request.commit: actual "main", expected 40 hex（没有读取任何凭据，没有开出请求）']);
+    return true;
+  });
+});
