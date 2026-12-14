@@ -265,6 +265,15 @@ export const SUITES = {
       // The same loader's second bundle entry, the extractor Worker's own code.
       'apps/clued-cloud/worker/storage-pdf-extractor-core.ts', 'apps/clued-cloud/build/pdfjs-decode-guard.mjs',
       'work/independent-ci-resident-v1/rollout/fleet/test/test-exchange-splice.ps1'],
+    // The fleet publish chain rehearsed before merge (task e4117208): the workflow's own command line against a real bare origin, a real
+    // PostgreSQL with every migration and real child processes; only gh is a shim. It runs on what the chain is made of: the package
+    // tree (resident tree, scripts/ci), the three files fleet-plan.mjs TOOLS names (the publish workflow, the migrate workflow, the accept
+    // script) and the migrations. ci-required-selection.test.mjs holds that every TOOLS entry and every selectTree file selects it.
+    'fleet-publish-chain': [...RESIDENT_AND_SOURCE, '.github/workflows/clued-fleet-publish.yml', '.github/workflows/clued-migrate-on-main.yml',
+      '.github/workflows/contract-placement.yml', '.github/workflows/gitleaks.yml', '.github/workflows/trivy.yml',
+      'apps/clued-cloud/worker/ci-connection-renew.contract.json', 'config/clued-mechanical-files.json',
+      'apps/clued-cloud/supabase/migrations/**', 'apps/clued-cloud/package-lock.json', 'apps/clued-cloud/app/supabase-public-config.ts',
+      'apps/clued-cloud/tests/pg-cluster-fixture.mjs', 'apps/clued-cloud/tests/cluster-cleanup.mjs', 'apps/clued-cloud/tests/fleet-delivery-db-fixture.mjs'],
     'components': ['scripts/clued_components.py', 'scripts/hooks/**', 'skills/**', 'integrations/**',
       'config/clued-components.json', 'tests/test_clued_components.py', 'tests/test_clued_version_check.py',
       'scripts/ci/component-version-integration.py', 'scripts/ci/component-version-integration.test.py',
@@ -361,6 +370,8 @@ export const SUITE_PLATFORMS = {
   'reinstall-python': { platforms: ['linux'], reason: 'fails on Windows on main today (open defect); joins win32 with its fix' },
   // The node clients it calls are Windows PowerShell 5.1 and .NET (package-lifecycle.ps1): only a Windows host is their target.
   'fleet-contract': { platforms: ['win32'], reason: 'the node clients it calls run on Windows (Windows PowerShell 5.1)' },
+  // Run and verified on Windows only (gh and docker launchers are built there); the Linux pool's psql, pg and docker are not checked (PLAN-e4117208 s.9).
+  'fleet-publish-chain': { platforms: ['win32'], reason: 'rehearsed where it was verified (Windows); the Linux pool is not checked' },
 };
 export const hostPlatform = (platform = process.platform) => (platform === 'win32' ? 'win32' : 'linux');
 export const suitePlatforms = (id) => SUITE_PLATFORMS[id]?.platforms ?? PLATFORMS;
@@ -372,6 +383,7 @@ export const suitePlatforms = (id) => SUITE_PLATFORMS[id]?.platforms ?? PLATFORM
 export const SUITE_APP_DEPENDENCIES = {
   'pinned-registries': 'apps/clued-cloud',
   'fleet-contract': 'apps/clued-cloud',
+  'fleet-publish-chain': 'apps/clued-cloud',
 };
 export const APP_DEPS_MARKER = 'CLUED_CI_APP_DEPS';
 export const appDependencies = (suites) => [...new Set(suites.map((id) => SUITE_APP_DEPENDENCIES[id]).filter(Boolean))].sort();
@@ -496,6 +508,10 @@ export const SUITE_COMMANDS = {
     'tests/fleet-previous-contract-db.test.mjs', 'tests/pg-cluster-pgctl-db.test.mjs', 'tests/fleet-installer-windows-db.test.mjs',
     '../../scripts/ci/clued-independent-supervisor.test.mjs', '../../scripts/runner/qualify-work-handover.test.mjs',
     'tests/resource-center-daily-install.test.mjs', 'tests/ci-connection-renew-splice.test.mjs'] }],
+  // The publish chain rehearsal: one file, one world (a real bare origin, PostgreSQL with every migration, the workflow's own command line).
+  // perFile: the file is ended only one limit after its last progress, not for its length (the whole file runs ~20 minutes, T4 alone ~15).
+  'fleet-publish-chain': [{ cwd: 'apps/clued-cloud', perFile: true, argv: ['node', '--test',
+    '../../work/independent-ci-resident-v1/rollout/test/fleet-publish-chain.e2e.test.mjs'] }],
   'production-schema': [
     { cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/ci-connection-renew-db.test.mjs'] },
     { cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/production-schema-drift.test.mjs'] },
@@ -831,6 +847,9 @@ export function wallSeconds(seconds, concurrency = 1) {
 const missingBase = (base) => !base || /^0+$/.test(base);
 const BASE_REQUIRED = 'CI_BASE_SHA is required for this suite';
 const TEST_LIST = /^\{tests:(.+)\}$/;
+// fleet-publish-chain.e2e.test.mjs runs only in the fleet-publish-chain suite (win32): it rehearses the whole publish chain,
+// needs the clued-cloud dependencies and a Windows world; resident-node's {tests:rollout/test} must not take it (task e4117208 T4).
+const EXCLUDED_TEST_FILES = new Set(['rollout/test/fleet-publish-chain.e2e.test.mjs']);
 
 // hosted: a CI job's expansion. The trusted side passes it and its core count to the candidate's (readCandidate), whose
 // environment has no GITHUB_ACTIONS (test-env.mjs keep), so both sides expand the same command alike.
@@ -854,7 +873,8 @@ export function expandArgv(argv, { cwd, root, base, report, listUnit = () => uni
     if (arg === '{unit-concurrency}') return [`--test-concurrency=${hosted ? testConcurrency(cores) : 2}`];
     const tests = TEST_LIST.exec(arg);
     if (tests) {
-      const files = readdirSync(path.join(cwd, tests[1])).filter((name) => name.endsWith('.test.mjs')).sort()
+      const files = readdirSync(path.join(cwd, tests[1])).filter((name) => name.endsWith('.test.mjs'))
+        .filter((name) => !EXCLUDED_TEST_FILES.has(`${tests[1]}/${name}`)).sort()
         .map((name) => `${tests[1]}/${name}`);
       if (files.length === 0) throw new Error(`no test files in ${tests[1]}`);
       // Candidate comparison keeps the declared list order, including when the trusted selector predates timing.
