@@ -35,6 +35,7 @@ import { deliveryWorkflowPacket } from '../fleet/delivery-workflow.mjs';
 import { fleetDatabaseUrl, inProcessWorkflow, workflowDeps } from '../fleet/publish.mjs';
 
 const candidate = { repository: 'tdoljyj/cross-memory-system', version: 'g000030', requestSha256: 'a'.repeat(64), commit: 'c'.repeat(40) };
+const noFetch = async () => ({ status: 0, stderr: '' });
 const jobEnv = { GITHUB_ACTIONS: 'true', GITHUB_WORKSPACE: 'W', GITHUB_TOKEN: 'ghs_x', CLUED_MIGRATION_DATABASE_URL: 'postgres://u:p@h:5432/d?sslmode=no-verify&uselibpqcompat=true' };
 
 test('进程内各环：先 input 再 delivery，密文回包按本进程的钥匙开，数据库地址只给 delivery', async () => {
@@ -45,7 +46,7 @@ test('进程内各环：先 input 再 delivery，密文回包按本进程的钥�
     const packet = deliveryWorkflowPacket({ operation: env.FLEET_OPERATION, candidate, result: { status: 'sealed', n: 1 } }, env.FLEET_DELIVERY_KEY, candidate.requestSha256);
     return { status: 0, stdout: packet + '\n', stderr: '' };
   };
-  const { fleetWorkflow } = inProcessWorkflow({ env: jobEnv, run });
+  const { fleetWorkflow } = inProcessWorkflow({ env: jobEnv, fetchTag: noFetch, run });
   assert.deepEqual(await fleetWorkflow('confirm', candidate, { acceptanceSha256: 'b'.repeat(64) }), { status: 'sealed', n: 1 });
   assert.deepEqual(calls.map(c => c.command), ['input', 'delivery']);
   assert.equal(calls[0].env.FLEET_OPERATION, 'confirm');
@@ -58,7 +59,7 @@ test('进程内各环：先 input 再 delivery，密文回包按本进程的钥�
 });
 
 test('进程内各环：失败带上注解、不泄漏数据库地址；没有 delivery 输入的版本拒；回包对不上候选拒', async () => {
-  const failing = inProcessWorkflow({ env: jobEnv, run: async ({ args }) => args[1] === 'input'
+  const failing = inProcessWorkflow({ env: jobEnv, fetchTag: noFetch, run: async ({ args }) => args[1] === 'input'
     ? { status: 0, stdout: '{"delivery":{}}\n', stderr: '' }
     : { status: 1, stdout: '', stderr: '::error title=节点交付预检::FLEET_DELIVERY_PREFLIGHT_REFUSED\nsecret postgres://u:p@h/d\n' } });
   await assert.rejects(failing.fleetWorkflow('project', candidate, {}), e => {
@@ -68,9 +69,9 @@ test('进程内各环：失败带上注解、不泄漏数据库地址；没有 d
     assert.ok(!JSON.stringify(e).includes('postgres://'));
     return true;
   });
-  const legacy = inProcessWorkflow({ env: jobEnv, run: async () => ({ status: 0, stdout: '{}\n', stderr: '' }) });
+  const legacy = inProcessWorkflow({ env: jobEnv, fetchTag: noFetch, run: async () => ({ status: 0, stdout: '{}\n', stderr: '' }) });
   await assert.rejects(legacy.open({ version: 'g000030', requestSha256: candidate.requestSha256 }), { code: 'FLEET_WORKFLOW_MODE_REFUSED' });
-  const other = inProcessWorkflow({ env: jobEnv, run: async ({ args, env }) => args[1] === 'input'
+  const other = inProcessWorkflow({ env: jobEnv, fetchTag: noFetch, run: async ({ args, env }) => args[1] === 'input'
     ? { status: 0, stdout: '{"delivery":{}}\n', stderr: '' }
     : { status: 0, stdout: deliveryWorkflowPacket({ operation: 'project', candidate: { ...candidate, commit: 'd'.repeat(40) }, result: {} }, env.FLEET_DELIVERY_KEY, candidate.requestSha256) + '\n', stderr: '' } });
   await assert.rejects(other.fleetWorkflow('project', candidate, {}), { message: 'FLEET_DELIVERY_SUBJECT_CHANGED' });
@@ -186,4 +187,61 @@ test('工作流模式准入：读持续失败，拒绝 detail 带 command、exit
     return true;
   });
   assert.equal(fetched, 0);
+});
+
+// ---- 任务 51776de0：进程内交付环先 fetch 刚建的 tag（作业 checkout 早于 tag 创建）----
+import { execFileSync } from 'node:child_process';
+import fsp from 'node:fs/promises';
+import nodePath from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { releaseAssets } from '../fleet/test/delivery-release-fixture.mjs';
+import { tempDir } from '../fleet/test/fleet-fixtures.mjs';
+
+const gitIn = (cwd, ...args) => execFileSync('git', ['-c', 'core.autocrlf=false', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const REAL_ACCEPT = pathToFileURL(nodePath.resolve(import.meta.dirname, '../../../../scripts/ci/clued-fleet-accept.mjs')).href;
+// 真子进程跑真 clued-fleet-accept.mjs：只把 Release 资产的网络读取换成本地字节，其余（git cat-file 读 tag、祖先检查）全是真的；
+// input 之外的命令（delivery）在这里直接停下，不连数据库。
+const WRAPPER = `import fs from 'node:fs';
+const { main } = await import(${JSON.stringify(REAL_ACCEPT)});
+const assets = JSON.parse(fs.readFileSync(process.env.TEST_ASSETS_JSON, 'utf8'));
+const fetchImpl = async url => {
+  const name = decodeURIComponent(new URL(url).pathname.split('/').at(-1));
+  return assets[name] ? new Response(Buffer.from(assets[name], 'base64')) : new Response('', { status: 404 });
+};
+const [command] = process.argv.slice(2);
+if (command !== 'input') { console.error('::error title=测试::DELIVERY_STOPPED_IN_TEST'); process.exit(1); }
+process.exit(await main(['input'], process.env, undefined, { fetchImpl }));
+`;
+
+test('进程内交付环：tag 只在远端、本地 checkout 没有时，input 前先 fetch 该 tag（真子进程）', async t => {
+  const w = await releaseAssets(t, Date.parse('2026-11-01T00:00:00Z'), 'g000025');
+  const { repo: source } = w.sourceRepo;
+  assert.ok(gitIn(source, 'tag', '--list', w.tag).trim(), 'fixture：源仓库有 tag');
+  const d = await tempDir(t, 'inproc-tag-');
+  const origin = nodePath.join(d, 'origin.git'), root = nodePath.join(d, 'checkout');
+  gitIn(d, 'clone', '--bare', '-q', source, origin);
+  gitIn(d, 'clone', '--no-tags', '-q', origin, root);
+  assert.equal(gitIn(root, 'tag', '--list', w.tag).trim(), '', '本地 checkout 没有该 tag');
+  assert.ok(gitIn(origin, 'tag', '--list', w.tag).trim(), '远端有该 tag');
+  await fsp.mkdir(nodePath.join(root, 'scripts', 'ci'), { recursive: true });
+  await fsp.writeFile(nodePath.join(root, 'scripts', 'ci', 'clued-fleet-accept.mjs'), WRAPPER);
+  const assetsJson = nodePath.join(d, 'assets.json');
+  await fsp.writeFile(assetsJson, JSON.stringify(Object.fromEntries([`${w.tag}.acceptance-request.json`, 'SHA256SUMS'].map(n => [n, w.asset(n).toString('base64')]))));
+  const env = { ...process.env, GITHUB_ACTIONS: 'true', GITHUB_WORKSPACE: root, GITHUB_REPOSITORY: 'tdoljyj/cross-memory-system', GITHUB_TOKEN: 'ghs_x',
+    CLUED_MIGRATION_DATABASE_URL: 'postgres://u:p@h:5432/d', TEST_ASSETS_JSON: assetsJson };
+  const { fleetWorkflow } = inProcessWorkflow({ env });
+  const e = await fleetWorkflow('project', { version: w.version, requestSha256: w.prepared.requestSha256 }, {}).then(() => null, err => err);
+  assert.ok(e, '测试里的 delivery 步会停下，必有拒绝');
+  assert.equal(e.step, 'delivery', `input 步被拒：${e.annotation}`);
+  assert.equal(gitIn(root, 'tag', '--list', w.tag).trim(), w.tag, 'input 前已把 tag 取到本地');
+});
+
+test('入口 catch 的输出带 step 与 annotation（有才带）', () => {
+  const refused = Object.assign(new Error('FLEET_DELIVERY_WORKFLOW_REFUSED'), { workflowCompleted: true, step: 'input', annotation: 'FLEET_DELIVERY_VERSION_NOT_PINNED' });
+  assert.equal(typeof publishModule.entryRefusalOf, 'function', 'publish.mjs 导出 entryRefusalOf');
+  const out = publishModule.entryRefusalOf(refused);
+  assert.deepEqual({ status: out.status, code: out.code, detail: out.detail, step: out.step, annotation: out.annotation },
+    { status: 'FLEET_RELEASE_REFUSED', code: 'FLEET_RELEASE_FAILED', detail: 'FLEET_DELIVERY_WORKFLOW_REFUSED', step: 'input', annotation: 'FLEET_DELIVERY_VERSION_NOT_PINNED' });
+  const plain = publishModule.entryRefusalOf(new Error('x'));
+  assert.ok(!('step' in plain) && !('annotation' in plain));
 });
