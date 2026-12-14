@@ -235,7 +235,7 @@ test('R3 tar:true：GitHub 报的 digest 不是请求的时，不用本机 heldT
 
 test('R1 进程内路径：stderr 多行时 annotation 含全部项与末尾后缀，杂行不并入', async () => {
   const stderr = [
-    '::error title=接受通用节点包::FLEET_ACCEPT_REQUEST_VERSION',
+    '::error title=接受通用版本::FLEET_ACCEPT_REQUEST_VERSION',
     'FLEET_ACCEPT_REQUEST_VERSION request.version: actual "g000099", expected "g000030"',
     'FLEET_ACCEPT_REQUEST_COMMIT request.commit: actual "main", expected 40 hex（没有读取任何凭据，没有开出请求）',
     'secret postgres://u:p@h/d',
