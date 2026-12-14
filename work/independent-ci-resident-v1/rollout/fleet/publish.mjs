@@ -114,7 +114,7 @@ import { deliveryWorkflowClient, openPacket, STAGED_PAYLOAD_MAX_LENGTH, STAGED_R
 import { findRunByKey, isDispatchKey, refusedNow, runRetried } from './gh-retry.mjs';
 import { RESIDENT } from './facts.mjs';
 import { DEFAULT_ROOT, readArchive, readKit, sourceHashOf, validateAcceptance } from './install.mjs';
-import { admitFleetRelease as admitFleetReleaseOnGithub, checksOf, fleetSubject, githubApi } from './release-admission.mjs';
+import { admitFleetRelease as admitFleetReleaseOnGithub, checksOf, fleetSubject } from './release-admission.mjs';
 import { fleetReleaseWorkflow, reconcileFleetRelease } from './release-migration-workflow.mjs';
 import { readTar } from './tar.mjs';
 import { TRANSPORT, transportAssetNames } from './fetch.mjs';
@@ -2180,18 +2180,33 @@ export function inProcessWorkflow({ env = process.env, run = runNode } = {}) {
   };
 }
 
+// The admission's reads of GitHub go through the one executor like every other gh call (gh() -> runRetried, 30 s a try), the same transport
+// as the manual release (release-migration-workflow.mjs); a read that is still unreadable refuses with command, exit, attempts (PLAN-51776de0).
+const ghApi = ghCommand => async endpoint => {
+  const args = ['api', endpoint, '--hostname', 'github.com'];
+  const command = args.slice(0, 3).join(' ');
+  let result;
+  try { result = await gh(ghCommand, args, 30_000, { step: 'admission-read' }); } catch (error) {
+    fail('FLEET_RELEASE_GITHUB_UNREADABLE', { command, message: String(error?.message ?? error).slice(-300) });
+  }
+  if (result?.status !== 0) fail('FLEET_RELEASE_GITHUB_UNREADABLE', { command, exit: result?.status ?? null, stderr: String(result?.stderr ?? '').slice(-300),
+    ...(result?.attempts !== undefined ? { attempts: result.attempts } : {}), ...(result?.classification?.kind ? { kind: result.classification.kind } : {}) });
+  try { return JSON.parse(String(result.stdout)); } catch { return fail('FLEET_RELEASE_GITHUB_UNREADABLE', { command, exit: 0, stderr: 'not JSON' }); }
+};
+
 // deps for `--workflow`: only inside the job (GITHUB_ACTIONS), only with the job's token; a dep a caller gave stays (tests).
 export function workflowDeps(deps = {}, env = process.env) {
   const token = env.GITHUB_TOKEN || env.GH_TOKEN;
   check(env.GITHUB_ACTIONS === 'true' && token, 'FLEET_WORKFLOW_MODE_REFUSED', { actions: env.GITHUB_ACTIONS ?? null, token: token ? 'set' : 'missing' });
   const executor = inProcessWorkflow({ env });
+  const ghCommand = deps.ghCommand ?? Object.assign(['gh'], { token });
   return { ...deps,
     workflowMode: true,
-    ghCommand: deps.ghCommand ?? Object.assign(['gh'], { token }),
+    ghCommand,
     admitRelease: deps.admitRelease ?? (async ({ repository, commit }) => {
       const subject = fleetSubject({ ...env, GH_TOKEN: token });
       check(subject.commit === commit, 'FLEET_RELEASE_WORKFLOW_SUBJECT_REFUSED', { commit, run: subject.commit });
-      await admitFleetReleaseOnGithub({ repository, commit, api: githubApi(token), behind: true });
+      await admitFleetReleaseOnGithub({ repository, commit, api: ghApi(ghCommand), behind: true });
       return { status: 'PASS', repository, commit };
     }),
     workflow: deps.workflow ?? { open: executor.open },
