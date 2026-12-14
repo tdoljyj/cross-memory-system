@@ -142,7 +142,7 @@ test('workflowDeps 标出工作流模式', () => {
   assert.equal(workflowDeps({}, jobEnv).workflowMode, true);
 });
 
-// ---- 任务 51776de0：准入读 GitHub 与手工出包同一份 gh() 执行器（重试、30 秒），不再走进程内 fetch 的 15 秒一次 ----
+// ---- 任务 51776de0：准入读 GitHub 与手工发布同一份 gh() 执行器（重试、30 秒），不再走进程内 fetch 的 15 秒一次 ----
 const ADMIT_COMMIT = 'd'.repeat(40);
 const ADMIT_REPO = 'tdoljyj/cross-memory-system';
 const pushEnv = { ...jobEnv, GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main', GITHUB_RUN_ATTEMPT: '1', GITHUB_REPOSITORY: ADMIT_REPO,
