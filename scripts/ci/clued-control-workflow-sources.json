@@ -3781,7 +3781,7 @@
             "scripts/ci/self-hosted/ci_health_transport.py": "8bc1d8e63bb7e77fa2fa25ac2f28c131ad1c6f89",
             "scripts/ci/self-hosted/compute_panel.py": "463039a77cdc2eda9eaec2af09c3ceb80597ccb1",
             "scripts/ci/self-hosted/host-port-lock.sh": "cfb0c3e5d399c3699d27d4fbbebe96e13628d99b",
-            "scripts/ci/self-hosted/node-profiles.json": "d168e7a2c52463bd781b865f142a5b5fa77225dc",
+            "scripts/ci/self-hosted/node-profiles.json": "1b12191f34b87ed4b47e14f29e0e0b5860871f55",
             "scripts/ci/self-hosted/render-host-watchdog.ps1": "d8f13bce44ee5173b4f58152bfcf18370ee82fc5",
             "scripts/ci/self-hosted/resource-maintenance/enroll.py": "890fd0471108c82541eab6940f23b2e4538c76c0",
             "scripts/ci/self-hosted/resource-maintenance/maintenance.py": "567d5afba8cdebc9d2a10b608d798cbec365eb73",

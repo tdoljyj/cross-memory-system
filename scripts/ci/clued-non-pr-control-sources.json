@@ -785,6 +785,13 @@
           ],
           "steps": [
             {
+              "env": {
+                "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                "TEMP": "${{ runner.temp }}",
+                "TMP": "${{ runner.temp }}",
+                "TMPDIR": "${{ runner.temp }}",
+                "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+              },
               "name": "Probe B acceptance observations (Linux)",
               "run": "set -uo pipefail\nprobe_image=ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f\necho \"PROBE_B timestamp $(date -u +%Y-%m-%dT%H:%M:%SZ) runner $RUNNER_NAME\"\necho \"PROBE_B DOCKER_HOST ${DOCKER_HOST:-<unset>}\"\nls -l /var/run/docker.sock 2>&1 || echo 'PROBE_B no /var/run/docker.sock'\ndocker info --format 'PROBE_B rootless={{.Rootless}} cgroup_version={{.CgroupVersion}} cgroup_driver={{.CgroupDriver}}' 2>&1 || echo 'PROBE_B docker info failed'\ndocker image inspect --format 'PROBE_B image_size_bytes={{.Size}}' \"$probe_image\" 2>&1 || echo 'PROBE_B image inspect failed'\nif docker run --rm --cgroupns=private --entrypoint sleep \"$probe_image\" 0 > /dev/null 2>&1; then\n  echo 'PROBE_B cgroupns_private=ok'\nelse\n  echo 'PROBE_B cgroupns_private=failed'\nfi\nif timeout 5 bash -c 'exec 3<>/dev/tcp/10.0.2.2/18765' 2>/dev/null; then\n  echo 'PROBE_B 10.0.2.2:18765=reachable (expected unreachable)' >&2\nelse\n  echo 'PROBE_B 10.0.2.2:18765=unreachable (expected)'\nfi\nif timeout 5 bash -c 'exec 3<>/dev/tcp/198.18.0.1/5000' 2>/dev/null; then\n  echo 'PROBE_B 198.18.0.1:5000=reachable (expected)'\nelse\n  echo 'PROBE_B 198.18.0.1:5000=unreachable (expected reachable)' >&2\nfi\n",
               "shell": "bash"
@@ -817,7 +824,7 @@
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "4eb267d67412597f730a34b3a822f7de20bce47bf6e5b24e38dfc9592a172234",
+        "definition_sha256": "190026f030fd9e496604c4e0c596c067a39d1d3b988126ee4079d35ec1749e7b",
         "job_id": "check-company-linux-01"
       },
       {
@@ -2089,7 +2096,7 @@
     },
     ".github/workflows/clued-runner-isolation-probe.yml": {
       "family": "runner_isolation_probe",
-      "source_sha256": "fa592140e1787f9fa6e5766322089edebc79b71cd135ae30a3c2fe9832fe38ff",
+      "source_sha256": "b406557b6a3f4c52a05e4fb8ce00bde20c989ac6896912e717fc3b2c1c18873f",
       "source_yaml_lines": [
         "# Runner isolation probe (cbe653ca, one-job runner step 2). Run by hand for one slot: job 1 leaves a marker in the",
         "# work root, HOME/USERPROFILE, TEMP and the machine-level temp directory, starts a detached background process, and stores one credential (Windows",
@@ -2418,6 +2425,12 @@
         "    steps:",
         "      - name: Probe B acceptance observations (Linux)",
         "        shell: bash",
+        "        env:",
+        "          TMPDIR: ${{ runner.temp }}",
+        "          TMP: ${{ runner.temp }}",
+        "          TEMP: ${{ runner.temp }}",
+        "          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
+        "          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
         "        run: |",
         "          set -uo pipefail",
         "          probe_image=ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f",
@@ -2766,7 +2779,7 @@
         "          echo \"removed what run $GITHUB_RUN_ID left on $RUNNER_NAME\"",
         ""
       ],
-      "workflow_blob": "63224342b2ee47894f15f03042cfa96232033a36",
+      "workflow_blob": "2fa5ea4a8eeee48a4359490d1dd00579e19080d9",
       "workflow_definition": {
         "concurrency": {
           "cancel-in-progress": false,
@@ -2841,6 +2854,13 @@
             ],
             "steps": [
               {
+                "env": {
+                  "PYTHONPYCACHEPREFIX": "${{ runner.temp }}/clued-pycache",
+                  "TEMP": "${{ runner.temp }}",
+                  "TMP": "${{ runner.temp }}",
+                  "TMPDIR": "${{ runner.temp }}",
+                  "WRANGLER_LOG_PATH": "${{ runner.temp }}/clued-wrangler-logs"
+                },
                 "name": "Probe B acceptance observations (Linux)",
                 "run": "set -uo pipefail\nprobe_image=ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f\necho \"PROBE_B timestamp $(date -u +%Y-%m-%dT%H:%M:%SZ) runner $RUNNER_NAME\"\necho \"PROBE_B DOCKER_HOST ${DOCKER_HOST:-<unset>}\"\nls -l /var/run/docker.sock 2>&1 || echo 'PROBE_B no /var/run/docker.sock'\ndocker info --format 'PROBE_B rootless={{.Rootless}} cgroup_version={{.CgroupVersion}} cgroup_driver={{.CgroupDriver}}' 2>&1 || echo 'PROBE_B docker info failed'\ndocker image inspect --format 'PROBE_B image_size_bytes={{.Size}}' \"$probe_image\" 2>&1 || echo 'PROBE_B image inspect failed'\nif docker run --rm --cgroupns=private --entrypoint sleep \"$probe_image\" 0 > /dev/null 2>&1; then\n  echo 'PROBE_B cgroupns_private=ok'\nelse\n  echo 'PROBE_B cgroupns_private=failed'\nfi\nif timeout 5 bash -c 'exec 3<>/dev/tcp/10.0.2.2/18765' 2>/dev/null; then\n  echo 'PROBE_B 10.0.2.2:18765=reachable (expected unreachable)' >&2\nelse\n  echo 'PROBE_B 10.0.2.2:18765=unreachable (expected)'\nfi\nif timeout 5 bash -c 'exec 3<>/dev/tcp/198.18.0.1/5000' 2>/dev/null; then\n  echo 'PROBE_B 198.18.0.1:5000=reachable (expected)'\nelse\n  echo 'PROBE_B 198.18.0.1:5000=unreachable (expected reachable)' >&2\nfi\n",
                 "shell": "bash"
@@ -3392,7 +3412,7 @@
           "contents": "read"
         }
       },
-      "workflow_definition_sha256": "7c7f5f5049c61ab4fa7c542062460f32601a1827f65dc954765d90f17890cc1a"
+      "workflow_definition_sha256": "cdb410b66aaa4cb0dbce8b5c90b7ad2ba1d3ce24df38fc1dd76abc95d0c94f33"
     }
   }
 }
