@@ -133,7 +133,7 @@ test('最新已封存包：取带 acceptance.json 的最新一个，S 取自它�
   ];
   const fetch = async url => {
     const u = String(url);
-    if (/\/releases\?/.test(u)) return { ok: true, status: 200, json: async () => releases };
+    if (/\/releases\?/.test(u)) return { ok: true, status: 200, json: async () => (/[?&]page=([2-9]|\d{2,})/.test(u) ? [] : releases) };
     if (u.endsWith('/a/26')) return { ok: true, status: 200, arrayBuffer: async () => request.buffer.slice(request.byteOffset, request.byteOffset + request.length) };
     throw new Error(`unexpected ${u}`);
   };
@@ -208,4 +208,43 @@ test('节点版本的产出工作流是 clued-fleet-publish.yml：改它 fleet_k
   const a = await key({});
   assert.notEqual(await key({ 'clued-fleet-publish.yml': 'a2' }), a, '改新工作流，key 变');
   assert.equal(await key({ 'clued-cloud-production-release.yml': 'r2' }), a, '只改发布工作流，key 不变');
+});
+
+// 旧日期式 tag（fleet-node-2026.11.26-b9cca4ca）不是版本串：跳过，不当错误；Release 列表翻页读全（task 51776de0 PR-B1）
+const sealedWorld = pages => {
+  const request = Buffer.from(JSON.stringify({ version: 'g000026', commit: S, archive_sha256: 'd'.repeat(64), repository: 'o/r' }));
+  const urls = [];
+  const fetch = async url => {
+    const u = String(url);
+    urls.push(u);
+    const m = /\/releases\?.*[?&]page=(\d+)/.exec(u);
+    if (/\/releases\?/.test(u)) return { ok: true, status: 200, json: async () => pages[(m ? Number(m[1]) : 1) - 1] ?? [] };
+    if (u.endsWith('/a/26')) return { ok: true, status: 200, arrayBuffer: async () => request.buffer.slice(request.byteOffset, request.byteOffset + request.length) };
+    throw new Error(`unexpected ${u}`);
+  };
+  const readStatus = async resource => ({ action: 'fleet.accept', resources: [resource], request_sha256: resource.split('/').pop(),
+    status: 'accepted', grant_id: GRANT, receipt_id: GRANT_RECEIPT, accepted_at: '2026-11-19T12:22:39.628169+00:00', nodes: [] });
+  return { io: githubIo({ repository: 'o/r', token: 't', fetch, readStatus }), urls };
+};
+const legacy = tag => ({ tag_name: tag, draft: false, assets: [{ name: `${tag}.acceptance.json`, url: `https://api.github.com/a/${tag}` }] });
+const good26 = { tag_name: 'fleet-node-g000026', draft: false, assets: [{ name: 'fleet-node-g000026.acceptance.json', url: 'https://api.github.com/a/26a' },
+  { name: 'fleet-node-g000026.acceptance-request.json', url: 'https://api.github.com/a/26' }] };
+
+test('旧日期式 tag 混在列表里：跳过不报错，上一版取合法版本里最新的', async () => {
+  const { io } = sealedWorld([[legacy('fleet-node-2026.11.26-b9cca4ca'), good26, legacy('fleet-node-2026.11.13-dfd824b1')]]);
+  assert.deepEqual(await io.sealed(), { tag: 'fleet-node-g000026', commit: S });
+});
+
+test('全是旧日期式 tag、没有合法版本：走“没有上一版”的既有路径（FLEET_PLAN_SEALED_MISSING），不是 VERSION_ORDER_REFUSED', async () => {
+  const { io } = sealedWorld([[legacy('fleet-node-2026.11.26-b9cca4ca'), legacy('fleet-node-2026.11.13-dfd824b1')]]);
+  await assert.rejects(io.sealed(), { code: 'FLEET_PLAN_SEALED_MISSING' });
+});
+
+test('Release 列表翻页读全：合法最新版在第二页也取得到，翻到空页为止', async () => {
+  const page1 = Array.from({ length: 100 }, (_, i) => legacy(`fleet-node-2026.11.${i}-b9cca4ca`));
+  const { io, urls } = sealedWorld([page1, [good26], []]);
+  assert.deepEqual(await io.sealed(), { tag: 'fleet-node-g000026', commit: S });
+  const lists = urls.filter(u => /\/releases\?/.test(u));
+  assert.equal(lists.length, 3);
+  assert.ok(lists.every(u => /per_page=100/.test(u)));
 });
