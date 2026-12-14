@@ -528,13 +528,17 @@ export const REPO_GUARD_TESTS = [
 // Whole-repository scanning tests that are not guards here, with the reason each stays out (measured in --run-prepush's
 // environment: no node_modules, no application dependencies).
 export const NOT_REPO_GUARD = {
-  'work/independent-ci-resident-v1/test/node-version-vocabulary.test.mjs': 'its pending-count check needs CI_BASE_SHA, which --run-prepush does not set (the test says so and fails)',
+  'work/independent-ci-resident-v1/test/node-version-vocabulary.test.mjs': 'its pending-count check needs CI_BASE_SHA: it is VOCABULARY_COMMAND in PREPUSH_COMMANDS, which sets it from --base (and does not run without one)',
   'work/independent-ci-resident-v1/test/first-install-chain.test.mjs': 'most of it runs Windows PowerShell 5.1 (skipped elsewhere): no single answer on every platform',
   'work/independent-ci-resident-v1/test/first-install-r5-host-prep.test.mjs': 'most of it runs Windows PowerShell 5.1 (skipped elsewhere): no single answer on every platform',
   'apps/clued-cloud/tests/resource-center-google-scopes.test.mjs': 'imports esbuild, an npm dependency; --run-prepush links none',
   'work/independent-ci-resident-v1/test/package-ps1-ascii.test.mjs': 'runs Windows PowerShell 5.1 on the package scripts: no single answer on every platform',
 };
 export const REPO_GUARD_COMMANDS = REPO_GUARD_TESTS.map((file) => ({ cwd: '.', argv: ['node', '--test', file] }));
+// Red a whole CI round twice on 12-14 (#1757, #1760; task 62b35764): a forbidden word in a scanned file. Under a second, reads
+// tracked files with the standard library only. Its pending check compares with the base commit, so it needs --base (needsBase:
+// without one the command does not run, never a red) and gets it as CI_BASE_SHA, as in a suite.
+export const VOCABULARY_COMMAND = { cwd: RESIDENT, needsBase: true, argv: ['node', '--test', 'test/node-version-vocabulary.test.mjs'] };
 export const PREPUSH_COMMANDS = [
   ...REPO_GUARD_COMMANDS,
   ...SUITE_COMMANDS['runner-budget-policy'],
@@ -544,6 +548,7 @@ export const PREPUSH_COMMANDS = [
   SUITE_COMMANDS['clued-cloud'].find((command) => command.argv.join(' ') === 'npm run ledger:verify'),
   // Red a whole CI round on 12-11 (#1664, task 137c2c7d): about a second, git and the standard library; its {base} is --base.
   COVERAGE_COMMAND,
+  VOCABULARY_COMMAND,
   // Red a whole CI round twice on 11-30 (Task 77e88395): seconds, git and the standard library; its {base} is --base.
   CLOCK_SCAN_COMMAND,
 ];
@@ -1628,6 +1633,7 @@ export function runPrepush(root, { base, env = process.env, spawn = spawnSync, l
     const cwd = path.join(root, command.cwd);
     const named = `(${command.cwd}) ${command.argv.join(' ')}`;
     try {
+      if (command.needsBase && !base) throw new Error('cannot be expanded: it needs --base');
       let argv;
       try {
         argv = expandArgv(command.argv, { cwd, root, base, hosted: false });
@@ -1645,7 +1651,7 @@ export function runPrepush(root, { base, env = process.env, spawn = spawnSync, l
       let result;
       try {
         const run = resolveCommand(report ? withReporter(argv, report) : argv, { platform });
-        result = spawn(run[0], run.slice(1), { cwd, env: testEnv(env), stdio: command.quiet ? ['ignore', 'pipe', 'inherit'] : 'inherit', timeout: timeoutMs });
+        result = spawn(run[0], run.slice(1), { cwd, env: testEnv(command.needsBase ? { ...env, CI_BASE_SHA: base } : env), stdio: command.quiet ? ['ignore', 'pipe', 'inherit'] : 'inherit', timeout: timeoutMs });
         if (command.quiet && result.stdout) {
           const text = result.stdout.toString();
           log(result.status === 0 ? `${text.split('\n').slice(0, 4).join('\n')}\n...` : text);
