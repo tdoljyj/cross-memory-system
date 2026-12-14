@@ -4265,8 +4265,9 @@ export async function resolvePullRequestBinding(fetchImpl, env, pr,
 
 // Task 6c49037d (PLAN-ci-transient-self-recover-20261205 §1.3, §3.2): the Clued calls ("<rpc>#<action>") whose server side
 // may be sent again, each with its evidence. Only these go through withTransientRetry, the same request body each time.
-// Everything else is sent once: the hosted train's calls (its next tick asks again), the admission mode read (the
-// migrations define no admission_mode action of clued_work_verify_v1: no evidence it only reads), publication_abort (an aid).
+// Everything else is sent once: the hosted train's calls (its next tick asks again; except role_probe and work_pending, which
+// hostedRpcPort in clued-train-hosted.mjs replays), the admission mode read (the migrations define no admission_mode action of
+// clued_work_verify_v1: no evidence it only reads), publication_abort (an aid).
 export const CLUED_RETRY_CALLS = Object.freeze([
   // Takes work_claim_lock before it writes and never writes an existing binding again (20261108161615 :444-511).
   `${VERIFY_RPC}#resolve_pr_claim`,
