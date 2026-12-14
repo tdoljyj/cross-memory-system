@@ -8,7 +8,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..', '..');
@@ -238,7 +238,7 @@ test('bootstrap.mjs 只用 Node 内置模块，不直接 console 输出机密', 
   const source = readFileSync(path.join(HERE, 'bootstrap.mjs'), 'utf8');
   const specs = [...source.matchAll(/\bfrom\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
   assert.ok(specs.length > 0);
-  assert.ok(specs.every((s) => s.startsWith('node:')), specs.join(','));
+  assert.ok(specs.every((s) => s.startsWith('node:') || s === './owner-window.mjs'), specs.join(','));
 });
 
 const WORKFLOW = readFileSync(path.join(ROOT, '.github/workflows/clued-ci-runner-jit-deploy.yml'), 'utf8');
@@ -326,7 +326,7 @@ test('首跑：状态目录不存在时写 token.enc 不抛 ENOENT', async () =>
 test('返修 1：加解密走 powershell 的 DPAPI，令牌只经标准输入，不进命令行参数', async () => {
   const { encryptTokenWith, decryptTokenWith } = await boot();
   const calls = [];
-  const spawn = (cmd, args, opts) => { calls.push({ cmd, args, opts }); return { status: 0, stdout: 'cipher', stderr: '' }; };
+  const spawn = (cmd, args, opts) => { if (!args.includes('-EncodedCommand')) return { status: 0, stdout: 'C:\\Modules', stderr: '' }; calls.push({ cmd, args, opts }); return { status: 0, stdout: 'cipher', stderr: '' }; };
   assert.equal(encryptTokenWith(spawn, TOKEN), 'cipher');
   assert.equal(decryptTokenWith(spawn, 'cipher'), 'cipher');
   for (const c of calls) {
@@ -425,14 +425,72 @@ test('返修 3：manifest 换 App 对 5xx 与网络错误重试，成功后才�
 test('返修 4：取令牌的 powershell 不再带 -NonInteractive，Get-Credential 失败抛明确的中文错', async () => {
   const { readTokenViaCredential } = await boot();
   const seen = [];
-  const ok = (cmd, args) => { seen.push({ cmd, args }); return { status: 0, stdout: `  ${TOKEN}\n`, stderr: '' }; };
+  const isVisible = (args) => !args.includes('-NonInteractive');
+  const ok = (cmd, args) => { if (!isVisible(args)) return { status: 0, stdout: 'C:\\Modules', stderr: '' }; seen.push({ cmd, args }); return { status: 0, stdout: `  ${TOKEN}\n`, stderr: '' }; };
   assert.equal(readTokenViaCredential(ok), TOKEN);
   assert.equal(seen[0].cmd, 'powershell.exe');
   assert.ok(!seen[0].args.includes('-NonInteractive'), 'an interactive prompt needs a desktop');
   assert.ok(seen[0].args.some((a) => String(a).includes('Get-Credential')));
   for (const status of [1, 2, null]) {
-    assert.throws(() => readTokenViaCredential((cmd, args) => { seen.push({ cmd, args }); return { status, stdout: '', stderr: 'no prompt' }; }),
+    assert.throws(() => readTokenViaCredential((cmd, args) => { if (!isVisible(args)) return { status: 0, stdout: 'C:\\Modules', stderr: '' }; seen.push({ cmd, args }); return { status, stdout: '', stderr: 'no prompt' }; }),
       (error) => { assert.match(String(error), /令牌/); return true; }, `exit ${status}`);
   }
-  assert.throws(() => readTokenViaCredential(() => ({ status: 0, stdout: '   ', stderr: '' })), /令牌/);
+  assert.throws(() => readTokenViaCredential((cmd, args) => ({ status: 0, stdout: isVisible(args) ? '   ' : 'C:\\Modules', stderr: '' })), /令牌/);
+});
+
+// ---- a4dfc758：给 Owner 弹窗前先洗环境并自检 ----
+const MACHINE_PSMP = 'C:\\Program Files\\WindowsPowerShell\\Modules;C:\\Windows\\system32\\WindowsPowerShell\\v1.0\\Modules';
+const DIRTY_ENV = {
+  Path: 'C:\\Windows', PSModulePath: 'C:\\Program Files\\PowerShell\\7\\Modules;C:\\Users\\x\\Documents\\PowerShell\\Modules',
+  PSExecutionPolicyPreference: 'Bypass', POWERSHELL_DISTRIBUTION_CHANNEL: 'MSI:Windows 11', POWERSHELL_TELEMETRY_OPTOUT: '1',
+};
+// 假 spawn：按脚本内容分辨 取 PSModulePath 的探测 / 无界面自检 / 可见窗口；返回调用记录
+function fakeOwnerSpawn({ probeStatus = 0, checkStatus = 0, checkStderr = '' } = {}) {
+  const calls = [];
+  const fn = (cmd, args, opts) => {
+    const script = String(args.at(-1));
+    let kind = 'visible';
+    if (script.includes('GetEnvironmentVariable')) kind = 'probe';
+    else if (args.includes('-NonInteractive')) kind = 'check';
+    calls.push({ kind, cmd, args, opts });
+    if (kind === 'probe') return { status: probeStatus, stdout: `${MACHINE_PSMP}\n`, stderr: probeStatus ? 'probe boom' : '' };
+    if (kind === 'check') return { status: checkStatus, stdout: '', stderr: checkStderr };
+    return { status: 0, stdout: TOKEN, stderr: '' };
+  };
+  return { fn, calls };
+}
+
+test('a4dfc758：可见窗口的子进程环境用 Machine 级 PSModulePath，不带 pwsh 7 路径与 PSExecutionPolicyPreference', async () => {
+  const { spawnOwnerWindow } = await import(pathToFileURL(path.join(HERE, 'owner-window.mjs')).href);
+  const { fn, calls } = fakeOwnerSpawn();
+  spawnOwnerWindow('Get-Credential', { spawnFn: fn, baseEnv: DIRTY_ENV });
+  const visible = calls.find((c) => c.kind === 'visible');
+  assert.ok(visible, 'the visible window was spawned');
+  assert.ok(visible.opts.env, 'the visible spawn gets an explicit env');
+  assert.equal(visible.opts.env.PSModulePath, MACHINE_PSMP);
+  assert.ok(!/PowerShell\\7/i.test(visible.opts.env.PSModulePath), 'no pwsh 7 module path');
+  assert.ok(!('PSExecutionPolicyPreference' in visible.opts.env));
+  assert.ok(!('POWERSHELL_DISTRIBUTION_CHANNEL' in visible.opts.env));
+  assert.equal(visible.opts.env.Path, 'C:\\Windows', 'unrelated variables are kept');
+  assert.equal(DIRTY_ENV.PSExecutionPolicyPreference, 'Bypass', 'the caller env is not mutated');
+});
+
+test('a4dfc758：无界面自检不过就不弹窗，抛出带码并含探针 stderr 的错误', async () => {
+  const { spawnOwnerWindow } = await import(pathToFileURL(path.join(HERE, 'owner-window.mjs')).href);
+  const { fn, calls } = fakeOwnerSpawn({ checkStatus: 1, checkStderr: 'Microsoft.PowerShell.Security load failed' });
+  assert.throws(() => spawnOwnerWindow('Get-Credential', { spawnFn: fn, baseEnv: DIRTY_ENV }),
+    (error) => { assert.equal(error.code, 'OWNER_WINDOW_SELFCHECK_FAILED'); assert.match(String(error), /Microsoft\.PowerShell\.Security load failed/); return true; });
+  assert.equal(calls.filter((c) => c.kind === 'visible').length, 0, 'no visible window was spawned');
+  const check = calls.find((c) => c.kind === 'check');
+  assert.equal(check.opts.env.PSModulePath, MACHINE_PSMP, 'the self-check runs in the same cleaned env');
+});
+
+test('a4dfc758：取 Machine PSModulePath 的探测先于自检与可见窗口；探测失败也不弹', async () => {
+  const { spawnOwnerWindow } = await import(pathToFileURL(path.join(HERE, 'owner-window.mjs')).href);
+  const good = fakeOwnerSpawn();
+  spawnOwnerWindow('Get-Credential', { spawnFn: good.fn, baseEnv: DIRTY_ENV });
+  assert.deepEqual(good.calls.map((c) => c.kind), ['probe', 'check', 'visible']);
+  const bad = fakeOwnerSpawn({ probeStatus: 1 });
+  assert.throws(() => spawnOwnerWindow('Get-Credential', { spawnFn: bad.fn, baseEnv: DIRTY_ENV }), (error) => error.code === 'OWNER_WINDOW_ENV_PROBE_FAILED');
+  assert.equal(bad.calls.filter((c) => c.kind === 'visible').length, 0);
 });
