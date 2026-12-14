@@ -14,6 +14,11 @@ name: Clued migrate on main
 # was skipped, never after a failed or cancelled migration. halt then disables this workflow, stopping automatic
 # migrations and releases together, only when a rollback did not restore or two automatic releases in a row ended in
 # rollback (scripts/release-halt.mjs); the Owner re-enabling it on GitHub resets it.
+#
+# Task 51776de0 (PLAN-51776de0-prB-20261214, framework revision 38): the same run then publishes the node package when the push
+# changed it: the fleet job calls clued-fleet-publish.yml (its own plan job decides, so a failing fleet plan skips neither the
+# migrations nor the Worker release). It runs after migrate like release does, in parallel with release, on the first attempt only
+# (a re-run would fail the push-chain subject and be counted as a failed key). halt reads the release job alone.
 on:
   push:
     branches: [main]
@@ -128,6 +133,21 @@ jobs:
       CLUED_ATTESTATION_DATABASE_URL_V2: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
       CLUED_MIGRATION_DATABASE_URL: ${{ secrets.CLUED_MIGRATION_DATABASE_URL }}
       CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+
+  fleet:
+    # Task 51776de0: the fleet package publish of this push (clued-fleet-publish.yml). No `name`: the Jobs API calls its publish job
+    # `fleet / fleet-publish <key>`, which is what fleet-plan.mjs reads a failed key from. No deploy token and no backup key.
+    needs: [plan, migrate]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.run_attempt == '1' && needs.plan.result == 'success' && (needs.migrate.result == 'success' || needs.migrate.result == 'skipped') }}
+    permissions:
+      contents: write
+      checks: read
+      pull-requests: read
+      actions: read
+    uses: ./.github/workflows/clued-fleet-publish.yml
+    secrets:
+      CLUED_ATTESTATION_DATABASE_URL_V2: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
+      CLUED_MIGRATION_DATABASE_URL: ${{ secrets.CLUED_MIGRATION_DATABASE_URL }}
 
   halt:
     # Task 57445713 (FABLE-auto-release-20261122 §4): after a release attempt of this run's first attempt, decide from the

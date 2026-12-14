@@ -620,16 +620,20 @@ class LongTermHostedTests(unittest.TestCase):
                           ("clued-boarding.yml", "affected-tests"), ("clued-vuln-scan.yml", "scan"),
                           # Task 6794b63f: the recovery after a cut-off release, on the release job's hosted image.
                           ("clued-cloud-release-recover.yml", "decide"), ("clued-cloud-release-recover.yml", "recover"),
-                          ("clued-cloud-release-recover.yml", "halt")})
-        # 报告计数含发布工作流由注册表派生的两个长期托管作业（表里 12 + 派生 2）。
-        self.assertEqual(report["long_term_hosted_jobs"], 14)
+                          ("clued-cloud-release-recover.yml", "halt"),
+                          # Task 51776de0: the fleet publish called workflow.
+                          ("clued-fleet-publish.yml", "plan"), ("clued-fleet-publish.yml", "previous-interfaces"),
+                          ("clued-fleet-publish.yml", "fleet-publish")})
+        # 报告计数含发布工作流由注册表派生的两个长期托管作业（表里 15 + 派生 2）。
+        self.assertEqual(report["long_term_hosted_jobs"], 17)
         self.assertEqual(policy.LONG_TERM_HOSTED_RUNNERS,
                          {"clued-boarding.yml": "ubuntu-24.04", "clued-vuln-scan.yml": "ubuntu-24.04",
-                          "clued-cloud-release-recover.yml": "ubuntu-24.04"})
+                          "clued-cloud-release-recover.yml": "ubuntu-24.04", "clued-fleet-publish.yml": "ubuntu-24.04"})
         self.assertEqual(policy.LONG_TERM_HOSTED_JOB_RUNNERS,
                          {("clued-boarding.yml", "affected-part-windows"): "windows-2025",
                           ("clued-cloud-production-release.yml", "previous-interfaces"): "windows-2025",
-                          ("clued-cloud-production-release.yml", "rollback"): "ubuntu-24.04"})
+                          ("clued-cloud-production-release.yml", "rollback"): "ubuntu-24.04",
+                          ("clued-fleet-publish.yml", "previous-interfaces"): "windows-2025"})
         self.assertEqual({(row["job"], row["runs_on"], row["legacy_migration_debt"], row["long_term_hosted"])
                           for row in next(w for w in report["workflows"]
                                           if w["workflow"] == "clued-cloud-production-release.yml")["jobs"]},
@@ -942,14 +946,23 @@ class LocalCallJobTests(unittest.TestCase):
         # Task 57445713 (PLAN-57445713-3c-open §B3): the automatic Worker release is the second call, after migrate.
         self.assertEqual(policy.LOCAL_CALL_JOBS["clued-migrate-on-main.yml"]["calls"],
                          {"migrate": "./.github/workflows/clued-cloud-production-release.yml",
-                          "release": "./.github/workflows/clued-cloud-production-release.yml"})
+                          "release": "./.github/workflows/clued-cloud-production-release.yml",
+                          "fleet": "./.github/workflows/clued-fleet-publish.yml"})
         texts = {p.name: p.read_text(encoding="utf-8") for p in policy.WORKFLOW_DIR.glob("*.yml")}
         report = policy.evaluate_workflows(texts)
         self.assertEqual(report["violations"], [])
         caller = next(row for row in report["workflows"] if row["workflow"] == "clued-migrate-on-main.yml")
         self.assertEqual({row["job"]: (row["kind"], row["hosted_scaffold"], row["local_call"]) for row in caller["jobs"]},
                          {"plan": ("hosted", True, False), "migrate": ("local-call", False, True),
-                          "release": ("local-call", False, True), "halt": ("hosted", True, False)})
+                          "release": ("local-call", False, True), "fleet": ("local-call", False, True),
+                          "halt": ("hosted", True, False)})
+        # Task 51776de0: the fleet publish called workflow is registered long-term hosted, job by job.
+        self.assertEqual(set(policy.LONG_TERM_HOSTED_JOBS["clued-fleet-publish.yml"]["jobs"]),
+                         {"plan", "previous-interfaces", "fleet-publish"})
+        callee = next(row for row in report["workflows"] if row["workflow"] == "clued-fleet-publish.yml")
+        self.assertEqual({row["job"]: (row["kind"], row["long_term_hosted"]) for row in callee["jobs"]},
+                         {"plan": ("hosted", True), "previous-interfaces": ("hosted", True),
+                          "fleet-publish": ("hosted", True)})
 
 
 class SinglePoolPlacementTests(unittest.TestCase):

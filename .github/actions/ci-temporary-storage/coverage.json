@@ -495,6 +495,58 @@
         }
       }
     },
+    "clued-fleet-publish.yml": {
+      "jobs": {
+        "plan": {
+          "mode": "job-temp",
+          "purpose": "Task 51776de0: decides whether this push publishes the node package and checks the fleet migrations are applied; read-only, retains nothing",
+          "action": "./.github/actions/ci-temporary-storage",
+          "checkout_sources": [
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "if": "true",
+              "path": "",
+              "ref": null,
+              "repository": null
+            }
+          ],
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
+        "previous-interfaces": {
+          "mode": "job-temp",
+          "purpose": "Task 51776de0: credential-free replay of the previous sealed version node contract against this commit migrations; retains nothing",
+          "action": "./.github/actions/ci-temporary-storage",
+          "checkout_sources": [
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "if": "true",
+              "path": "",
+              "ref": null,
+              "repository": null
+            }
+          ],
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
+        "fleet-publish": {
+          "mode": "job-temp",
+          "purpose": "Task 51776de0: builds, tags, uploads and seals the node package in the push chain; the package goes to the GitHub Release, nothing is retained as an artifact",
+          "action": "./.github/actions/ci-temporary-storage",
+          "checkout_sources": [
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "if": "true",
+              "path": "",
+              "ref": null,
+              "repository": null
+            }
+          ],
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        }
+      }
+    },
     "clued-g4-database.yml": {
       "jobs": {
         "admission-gate": {
@@ -667,6 +719,11 @@
           "mode": "local-call",
           "purpose": "Task 57445713: only calls the production release workflow in the planned deploy or release mode; that file is classified under its own name",
           "calls": "./.github/workflows/clued-cloud-production-release.yml"
+        },
+        "fleet": {
+          "mode": "local-call",
+          "purpose": "Task 51776de0: only calls the fleet package publish workflow; that file is classified under its own name",
+          "calls": "./.github/workflows/clued-fleet-publish.yml"
         },
         "halt": {
           "mode": "job-temp",
