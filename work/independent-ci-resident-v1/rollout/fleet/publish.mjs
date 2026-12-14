@@ -108,7 +108,7 @@ import { deliveryWorkflowClient, openPacket, STAGED_PAYLOAD_MAX_LENGTH, STAGED_R
 import { findRunByKey, isDispatchKey, refusedNow, runRetried } from './gh-retry.mjs';
 import { RESIDENT } from './facts.mjs';
 import { DEFAULT_ROOT, readArchive, readKit, sourceHashOf, validateAcceptance } from './install.mjs';
-import { admitFleetRelease as admitFleetReleaseOnGithub, checksOf, fleetSubject } from './release-admission.mjs';
+import { admitFleetRelease as admitFleetReleaseOnGithub, checkLines, checksOf, fleetSubject } from './release-admission.mjs';
 import { fleetReleaseWorkflow, reconcileFleetRelease } from './release-migration-workflow.mjs';
 import { readTar } from './tar.mjs';
 import { TRANSPORT, transportAssetNames } from './fetch.mjs';
@@ -135,6 +135,17 @@ const readOrNull = async file => {
 const refusal = (code, detail) => Object.assign(new Error(detail === undefined ? code : `${code} ${JSON.stringify(detail)}`), { code, detail });
 const fail = (code, detail) => { throw refusal(code, detail); };
 const check = (ok, code, detail) => { if (!ok) fail(code, detail); };
+// 预检多项一次报全（任务 e4117208）：逐项判定，全部判完再抛一次。每项保留原拒绝码；顶层码是第一项不符的码；detail.checks 逐项一行
+// （行同 release-admission 的 checksOf）。前一项失败使后一项无数据可比时，该项记 NOT_JUDGED 并写原因，不静默跳过、也不算通过。
+export const notJudged = (code, field, because) => ({ code, field, status: 'NOT_JUDGED', because });
+export const checkLinesAll = checks => checks.map(c => c.status === 'NOT_JUDGED' ? `${c.code} ${c.field}: NOT_JUDGED, ${c.because}` : checkLines([c])[0]);
+// rows: [ok, code, field, actual, expected] 或 notJudged(...)；任一项不符即抛，顶层码取第一项真不符的码。
+export const checksAll = rows => rows.flatMap(r => Array.isArray(r) ? checksOf([r]) : [r]);
+export const refuseAll = (rows, extra = {}) => {
+  const checks = checksAll(rows);
+  const first = checks.find(c => c.status !== 'NOT_JUDGED');
+  if (first) fail(first.code, { ...extra, checks });
+};
 const TOKEN_ENV = ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'];
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -638,11 +649,32 @@ const exactKeys = (o, keys) => o !== null && typeof o === 'object' && !Array.isA
 export function readRequest(r) {
   const staged = versionOrderOf(r?.version) >= STAGED_PREFLIGHT_VERSION;
   const keys = staged ? [...REQUEST_KEYS, 'deliveryAssetsSha256'] : REQUEST_KEYS;
-  check(exactKeys(r, keys) && r.contract === REQUEST_CONTRACT, 'REQUEST_REFUSED', 'shape');
-  check(VERSION.test(r.version ?? '') && HEX64.test(r.archive_sha256 ?? '') && /^[0-9a-f]{40}$/.test(r.commit ?? '') && REPO.test(r.repository ?? '')
-    && HEX64.test(r.ciSourceManifestSha256 ?? '') && HEX64.test(r.firstInstallKitSha256 ?? '')
-    && (!staged || HEX64.test(r.deliveryAssetsSha256 ?? '')), 'REQUEST_REFUSED', 'hashes');
-  check(exactKeys(r.fleetRefs, [...REQUEST_FLEET_REFS]) && REQUEST_FLEET_REFS.every(k => k === 'formalRoles' || UUID.test(r.fleetRefs[k] ?? '')), 'REQUEST_REFUSED', 'fleetRefs');
+  const C = 'REQUEST_REFUSED';
+  const isObject = r !== null && typeof r === 'object' && !Array.isArray(r);
+  const typeOf = o => `<${Array.isArray(o) ? 'array' : o === null ? 'null' : typeof o}>`;
+  const keyDiff = (o, want) => o !== null && typeof o === 'object' && !Array.isArray(o)
+    ? `${Object.keys(o).filter(k => !want.includes(k)).length} extra, ${want.filter(k => !Object.hasOwn(o, k)).length} missing` : typeOf(o);
+  const shownValue = v => typeof v === 'string' ? `<string of ${v.length}>` : v;
+  const rows = [
+    [exactKeys(r, keys), C, 'shape.keys', keyDiff(r, keys), '0 extra, 0 missing'],
+    [isObject && r.contract === REQUEST_CONTRACT, C, 'shape.contract', isObject ? shownValue(r.contract) : typeOf(r), REQUEST_CONTRACT],
+  ];
+  const hashFields = [['version', VERSION], ['archive_sha256', HEX64], ['commit', /^[0-9a-f]{40}$/], ['repository', REPO],
+    ['ciSourceManifestSha256', HEX64], ['firstInstallKitSha256', HEX64], ...(staged ? [['deliveryAssetsSha256', HEX64]] : [])];
+  for (const [field, re] of hashFields) {
+    rows.push(isObject ? [re.test(r[field] ?? ''), C, `hashes.${field}`, shownValue(r[field]), 'valid value']
+      : notJudged(C, `hashes.${field}`, 'the request is not an object'));
+  }
+  const refs = isObject ? r.fleetRefs : undefined;
+  rows.push(isObject ? [exactKeys(refs, [...REQUEST_FLEET_REFS]), C, 'fleetRefs.keys', keyDiff(refs, [...REQUEST_FLEET_REFS]), '0 extra, 0 missing']
+    : notJudged(C, 'fleetRefs.keys', 'the request is not an object'));
+  const refsObject = refs !== null && typeof refs === 'object' && !Array.isArray(refs);
+  for (const k of REQUEST_FLEET_REFS) {
+    if (k === 'formalRoles') continue;
+    rows.push(refsObject ? [UUID.test(refs[k] ?? ''), C, `fleetRefs.${k}`, shownValue(refs[k]), 'a UUID']
+      : notJudged(C, `fleetRefs.${k}`, 'fleetRefs is not an object'));
+  }
+  refuseAll(rows);
   return r;
 }
 
@@ -933,44 +965,83 @@ async function sealedTemplate(options) {
 // workflow checks the tar's digest again in the same transaction that opens or seals. `heldTar` (prepare's step 5): this machine's copy of
 // the request's tar; when GitHub's digest of the Release's tar is the request's, the Source is computed on that copy (the same bytes)
 // instead of a download.
-async function checkRequestOnRelease({ ghCommand, repo, request, stage, kit = true, tar = true, heldTar = null, deps = {}, now = Date.now() }) {
+export async function checkRequestOnRelease({ ghCommand, repo, request, stage, kit = true, tar = true, heldTar = null, deps = {}, now = Date.now() }) {
+  // 一次报全（任务 e4117208）：六项逐项判完再抛一次，每项保留原码；某项没有数据可比（如 SHA256SUMS 不在 Release 上）记 NOT_JUDGED。
+  const A = 'ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES', M = 'ACCEPTANCE_RELEASE_METADATA_NOT_THE_REQUESTS', S = 'ACCEPTANCE_SOURCE_NOT_THE_RELEASES';
+  const clip = v => typeof v === 'string' ? v.slice(0, 100) : v;
   const tag = tagOf(request.version), tarName = `${tag}.tar`, relName = `${tag}.release.json`;
   const assets = (await viewRelease(ghCommand, repo, tag)).assets;
   const names = new Set(assets.map(x => x.name));
-  check(names.has('SHA256SUMS') && names.has(tarName) && names.has(relName), 'ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES', { missing: ['SHA256SUMS', tarName, relName].filter(n => !names.has(n)) });
+  const missing = ['SHA256SUMS', tarName, relName].filter(n => !names.has(n));
+  const rows = [[missing.length === 0, A, 'assets.missing', missing.join(',') || null, null]];
   const dl = path.join(stage, 'release');
   await fs.mkdir(dl, { recursive: true });
-  const sums = sumsOf((await fs.readFile(await downloadAsset(ghCommand, repo, tag, 'SHA256SUMS', dl))).toString('utf8'));
-  check(sums.get(tarName) === request.archive_sha256, 'ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES', { request: request.archive_sha256, release: sums.get(tarName) ?? null });
-  const relBytes = await fs.readFile(await downloadAsset(ghCommand, repo, tag, relName, dl));
+  const sums = names.has('SHA256SUMS') ? sumsOf((await fs.readFile(await downloadAsset(ghCommand, repo, tag, 'SHA256SUMS', dl))).toString('utf8')) : null;
+  rows.push(sums ? [sums.get(tarName) === request.archive_sha256, A, 'SHA256SUMS.tar', sums.get(tarName) ?? null, request.archive_sha256]
+    : notJudged(A, 'SHA256SUMS.tar', 'SHA256SUMS is not on the Release'));
   let rel = null;
-  try { rel = JSON.parse(relBytes.toString('utf8')); } catch { rel = null; }
-  const s = rel?.source;
-  check(sums.get(relName) === sha(relBytes) && rel?.contract === RELEASE_CONTRACT && s?.version === request.version && s?.commit === request.commit
-    && (versionOrderOf(request.version) === null || s.release_tag === tag)
-    && s?.archive_sha256 === request.archive_sha256, 'ACCEPTANCE_RELEASE_METADATA_NOT_THE_REQUESTS',
-    { request: { version: request.version, commit: request.commit, archive_sha256: request.archive_sha256 }, release: s ? { version: s.version, commit: s.commit, archive_sha256: s.archive_sha256 } : null });
+  if (!names.has(relName)) {
+    for (const field of ['sha256', 'contract', 'version', 'commit', 'release_tag', 'archive_sha256']) rows.push(notJudged(M, `release.json.${field}`, 'release.json is not on the Release'));
+  } else {
+    const relBytes = await fs.readFile(await downloadAsset(ghCommand, repo, tag, relName, dl));
+    try { rel = JSON.parse(relBytes.toString('utf8')); } catch { rel = null; }
+    const s = rel?.source;
+    rows.push(sums ? [sums.get(relName) === sha(relBytes), M, 'release.json.sha256', sums.get(relName) ?? null, sha(relBytes)]
+      : notJudged(M, 'release.json.sha256', 'SHA256SUMS is not on the Release'));
+    rows.push([rel?.contract === RELEASE_CONTRACT, M, 'release.json.contract', clip(rel?.contract), RELEASE_CONTRACT],
+      [s?.version === request.version, M, 'release.json.version', clip(s?.version), request.version],
+      [s?.commit === request.commit, M, 'release.json.commit', clip(s?.commit), request.commit],
+      [versionOrderOf(request.version) === null || s?.release_tag === tag, M, 'release.json.release_tag', clip(s?.release_tag), tag],
+      [s?.archive_sha256 === request.archive_sha256, M, 'release.json.archive_sha256', clip(s?.archive_sha256), request.archive_sha256]);
+  }
+  const haveTar = names.has(tarName);
   const digest = assetDigest(assets.find(x => x.name === tarName));
-  check(digest === null || digest === request.archive_sha256, 'ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES', { request: request.archive_sha256, release: digest });
+  rows.push(haveTar ? [digest === null || digest === request.archive_sha256, A, 'asset.digest', digest, request.archive_sha256]
+    : notJudged(A, 'asset.digest', 'the tar is not on the Release'));
+  // The kit's own refusals join the list (its codes stay); anything else it throws (a read failing) is no judged outcome and goes up as it is.
+  const kitRows = async () => {
+    if (!kit) return;
+    try { await checkKitOnRelease({ ghCommand, repo, tag, kitSha256: request.firstInstallKitSha256 }); }
+    catch (e) {
+      if (typeof e?.code !== 'string' || !/^(ACCEPTANCE_|FIRST_INSTALL_KIT_)/.test(e.code)) throw e;
+      rows.push(...checksOf([[false, e.code, 'kit', 'refused', 'accepted']]));
+    }
+  };
   if (!tar) {
-    if (kit) await checkKitOnRelease({ ghCommand, repo, tag, kitSha256: request.firstInstallKitSha256 });
+    await kitRows();
+    refuseAll(rows);
     return null;
   }
-  const held = digest !== null && heldTar !== null && await fileSha(heldTar) === request.archive_sha256;
-  const tarFile = held ? heldTar : path.join(stage, tarName);
-  let have = held ? request.archive_sha256 : null;
-  if (!held) {
-    try { have = sha(await fs.readFile(tarFile)); } catch (e) { if (e?.code !== 'ENOENT') throw e; }
+  let tarOk = false, source = null;
+  if (!haveTar) {
+    rows.push(notJudged(A, 'tar.recomputed', 'the tar is not on the Release'), notJudged(S, 'source', 'the tar is not on the Release'));
+  } else {
+    const held = digest !== null && heldTar !== null && await fileSha(heldTar) === request.archive_sha256;
+    const tarFile = held ? heldTar : path.join(stage, tarName);
+    let have = held ? request.archive_sha256 : null;
+    if (!held) {
+      try { have = sha(await fs.readFile(tarFile)); } catch (e) { if (e?.code !== 'ENOENT') throw e; }
+    }
+    if (have !== request.archive_sha256) {
+      await fs.rm(tarFile, { force: true });
+      await fs.rename(await downloadAsset(ghCommand, repo, tag, tarName, dl), tarFile);
+      have = sha(await fs.readFile(tarFile));
+      rows.push([have === request.archive_sha256, A, 'tar.recomputed', have, request.archive_sha256]);
+    }
+    tarOk = have === request.archive_sha256;
+    if (!tarOk) rows.push(notJudged(S, 'source', 'the tar downloaded from the Release is not the request\'s'));
+    else {
+      try { source = await sourceOf({ tarFile, request, deps, now }); }
+      catch (e) {
+        if (e?.code === 'ACCEPTANCE_SOURCE_HASH_REFUSED') rows.push(...checksOf([[false, e.code, 'source.hash', 'refused', 'a source hash']]));
+        else if (checksAll(rows).some(c => c.status !== 'NOT_JUDGED')) rows.push(notJudged(S, 'source', `the Source could not be computed (${e?.code ?? 'error'}) after other refusals`));
+        else throw e;
+      }
+      if (source !== null) rows.push([request.ciSourceManifestSha256 === undefined || request.ciSourceManifestSha256 === source, S, 'source', source, request.ciSourceManifestSha256]);
+    }
   }
-  if (have !== request.archive_sha256) {
-    await fs.rm(tarFile, { force: true });
-    await fs.rename(await downloadAsset(ghCommand, repo, tag, tarName, dl), tarFile);
-    check(sha(await fs.readFile(tarFile)) === request.archive_sha256, 'ACCEPTANCE_ARCHIVE_NOT_THE_RELEASES', { downloaded: 'another tar' });
-  }
-  const source = await sourceOf({ tarFile, request, deps, now });
-  check(request.ciSourceManifestSha256 === undefined || request.ciSourceManifestSha256 === source, 'ACCEPTANCE_SOURCE_NOT_THE_RELEASES',
-    { request: request.ciSourceManifestSha256, release: source });
-  if (kit) await checkKitOnRelease({ ghCommand, repo, tag, kitSha256: request.firstInstallKitSha256 });
+  await kitRows();
+  refuseAll(rows);
   return source;
 }
 
