@@ -2135,7 +2135,7 @@ export function fleetDatabaseUrl(value) {
 const errorLines = text => String(text ?? '').split(/\r?\n/).flatMap(line => { const m = /^::error[^:]*::(.*)$/.exec(line); return m ? [m[1]] : []; }).join('\n');
 
 // The job's checkout predates the version tag (the tag is created through the API during the job): fetch exactly that tag before the input step
-// reads it with git cat-file (clued-fleet-accept.mjs pinnedVersion). Force-update is safe: the local ref is only ever this fetch's copy.
+// reads it with git cat-file (clued-fleet-accept.mjs pinnedVersion). The staged preflight precedes the tag and does not fetch (ring needsTag). Force-update is safe: the local ref is only ever this fetch's copy.
 const fetchVersionTag = ({ root, tag, env }) => new Promise(resolve => {
   const child = spawn('git', ['fetch', '--no-tags', 'origin', `+refs/tags/${tag}:refs/tags/${tag}`], { cwd: root, env: { ...env, GIT_TERMINAL_PROMPT: '0' },
     stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 120_000 });
@@ -2154,12 +2154,16 @@ export function inProcessWorkflow({ env = process.env, run = runNode, fetchTag =
   for (const k of ['CLUED_MIGRATION_DATABASE_URL', 'CLUED_FLEET_DATABASE_URL']) delete base[k];
   const refused = (what, result) => Object.assign(new Error('FLEET_DELIVERY_WORKFLOW_REFUSED'),
     { workflowCompleted: true, step: what, ...(errorLines(result.stderr) ? { annotation: errorLines(result.stderr) } : {}) });
-  const ring = async fields => {
-    const tag = `fleet-node-${fields.FLEET_VERSION}`;
-    const fetched = await fetchTag({ root, tag, env: base });
-    if (fetched.status !== 0) {
-      throw Object.assign(new Error('FLEET_DELIVERY_TAG_FETCH_REFUSED'),
-        { workflowCompleted: true, step: 'fetch-tag', annotation: String(fetched.stderr ?? '').trim().split(/\r?\n/).slice(-3).join(' | ').slice(0, 300) });
+  // needsTag=false only for the staged preflight (operation 'preflight': FLEET_OPERATION=project with a "." staged key, clued-fleet-accept.mjs stagedInput):
+  // it runs before the version tag exists and never reads it, so no fetch there. open, confirm and a released project read the tag and fetch it.
+  const ring = async (fields, { needsTag = true } = {}) => {
+    if (needsTag) {
+      const tag = `fleet-node-${fields.FLEET_VERSION}`;
+      const fetched = await fetchTag({ root, tag, env: base });
+      if (fetched.status !== 0) {
+        throw Object.assign(new Error('FLEET_DELIVERY_TAG_FETCH_REFUSED'),
+          { workflowCompleted: true, step: 'fetch-tag', annotation: String(fetched.stderr ?? '').trim().split(/\r?\n/).slice(-3).join(' | ').slice(0, 300) });
+      }
     }
     const input = await run({ args: [script, 'input'], cwd: root, env: { ...base, ...fields } });
     if (input.status !== 0) throw refused('input', input);
@@ -2190,7 +2194,7 @@ export function inProcessWorkflow({ env = process.env, run = runNode, fetchTag =
       }
       const done = await ring({ FLEET_VERSION: version, FLEET_REQUEST_SHA256: requestSha256,
         FLEET_OPERATION: operation === 'preflight' ? 'project' : operation, FLEET_DELIVERY_KEY: input,
-        ...(operation === 'confirm' ? { FLEET_ACCEPTANCE_SHA256: details.acceptanceSha256 } : {}) });
+        ...(operation === 'confirm' ? { FLEET_ACCEPTANCE_SHA256: details.acceptanceSha256 } : {}) }, { needsTag: operation !== 'preflight' });
       const value = openPacket(done.stdout, privateKey, requestSha256);
       if (value.operation !== operation || !deliveryBound(value.candidate, candidate)) throw new Error('FLEET_DELIVERY_SUBJECT_CHANGED');
       return value.result;

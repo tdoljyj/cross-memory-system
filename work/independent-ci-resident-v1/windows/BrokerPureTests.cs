@@ -323,7 +323,7 @@ public static class BrokerPureTests
         Refused(() => RunnerJit.Decode(500, "<html>"), "RUNNER_JIT_ISSUER_REFUSED", "jit-html");
         Refused(() => RunnerJit.Decode(403, "{\"codes\":[]}"), "RUNNER_JIT_ISSUER_REFUSED", "jit-no-code");
         Refused(() => RunnerJit.Decode(403, "{\"codes\":[\"a\\nb\"]}"), "RUNNER_JIT_ISSUER_REFUSED", "jit-code-shape");
-        Yes(RunnerJit.Issuer == null, "jit-issuer-not-configured-until-decided");
+        Yes(RunnerJit.Issuer == "https://clued-ci-runner-jit.tdoljef.workers.dev/v1/runner/jit", "jit-issuer-is-the-worker-endpoint");
         // cbe653ca step 4: the Linux slots sign through the same broker; other platforms and unpadded numbers stay refused
         Yes(RunnerJit.Slot("{\"contract\":\"clued.independent-ci.runner-jit-request/1\",\"slot\":\"clued-ci-company-linux-01\"}") == "clued-ci-company-linux-01", "jit-request-linux");
         Yes((string)RunnerJit.Body("clued-ci-company-linux-01", "X", "Y", new string('f', 64), DateTime.UtcNow, sign)["slot"] == "clued-ci-company-linux-01", "jit-body-linux");
