@@ -56,6 +56,28 @@
         "startup": "systemd",
         "wsl_keepalive": true
       }
+    },
+    "linux-docker-wsl2-probe-v1": {
+      "os": "Linux",
+      "arch": "X64",
+      "required_custom_labels": [
+        "clued",
+        "trust-internal",
+        "Linux",
+        "runtime-wsl2",
+        "cap-probe-oneshot"
+      ],
+      "optional_custom_labels": [],
+      "runtime_contract": {
+        "git": "required",
+        "systemd": "required",
+        "docker": "native Linux engine required",
+        "docker_group_access": "required for runner user"
+      },
+      "execution": {
+        "startup": "systemd",
+        "wsl_keepalive": true
+      }
     }
   },
   "capacity_profiles": {
@@ -94,7 +116,7 @@
       "site": "company",
       "state": "active",
       "capacity_profile": "workstation-v1",
-      "identity_fingerprint": "",
+      "identity_fingerprint": "3e991dccef3ec67ca99400d2c3d2ddd6003437105629dab2baf1b56d56cdc64b",
       "governance": {"drives": ["C", "D"], "resident_distro": "CluedResident-Linux", "worktrees": ["C:\\w\\tmp", "D:\\w\\tmp"], "overrides": {}},
       "windows_runner": {
         "profile": "windows-general-v1",
@@ -108,9 +130,9 @@
         ]
       },
       "linux_runner": {
-        "profile": "linux-docker-wsl2-v1",
+        "profile": "linux-docker-wsl2-probe-v1",
         "name": "clued-ci-company-linux-01",
-        "jit_enabled": false,
+        "jit_enabled": true,
         "route_label": "runner-company-linux-01",
         "distro": "CluedCI-Linux",
         "user": "runner",
@@ -118,8 +140,8 @@
         "service_unit": "actions.runner.tdoljyj-cross-memory-system.clued-ci-company-linux-01.service",
         "manage_native_docker": true,
         "capabilities": [
-          "cap-docker-linux",
-          "runtime-wsl2"
+          "runtime-wsl2",
+          "cap-probe-oneshot"
         ]
       },
       "additional_linux_runners": [
