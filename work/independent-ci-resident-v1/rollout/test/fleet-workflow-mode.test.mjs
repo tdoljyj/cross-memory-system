@@ -245,3 +245,52 @@ test('入口 catch 的输出带 step 与 annotation（有才带）', () => {
   const plain = publishModule.entryRefusalOf(new Error('x'));
   assert.ok(!('step' in plain) && !('annotation' in plain));
 });
+
+// 51776de0: the staged preflight runs before the version tag exists; the real fetch must not be attempted there (open and confirm still need the tag)
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+  env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
+const tagWorld = (t, { tagged }) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-tag-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const origin = path.join(dir, 'origin.git'), work = path.join(dir, 'work');
+  git(dir, 'init', '--bare', origin);
+  git(dir, 'clone', origin, work);
+  git(work, 'commit', '--allow-empty', '-m', 'c');
+  git(work, 'push', 'origin', 'HEAD');
+  const tag = `fleet-node-${candidate.version}`;
+  if (tagged) { git(work, 'tag', '-a', tag, '-m', 'x'); git(work, 'push', 'origin', tag); git(work, 'tag', '-d', tag); }
+  return { work, tag, env: { ...jobEnv, GITHUB_WORKSPACE: work } };
+};
+const tagRun = seen => async ({ args, cwd, env }) => {
+  if (args[1] === 'input') {
+    let readable = false;
+    try { git(cwd, 'cat-file', 'tag', `refs/tags/fleet-node-${candidate.version}`); readable = true; } catch { /* absent */ }
+    seen.push({ operation: env.FLEET_OPERATION, readable });
+    return { status: 0, stdout: '{"delivery":{}}\n', stderr: '' };
+  }
+  return { status: 0, stdout: deliveryWorkflowPacket({ operation: env.FLEET_OPERATION === 'project' && env.FLEET_DELIVERY_KEY.includes('.') ? 'preflight' : env.FLEET_OPERATION,
+    candidate, result: { ok: 1 } }, env.FLEET_DELIVERY_KEY.split('.')[0], candidate.requestSha256) + '\n', stderr: '' };
+};
+
+test('暂存预检：tag 尚未建立时不 fetch，input 步照常执行', async t => {
+  const w = tagWorld(t, { tagged: false });
+  const seen = [];
+  const { fleetWorkflow } = inProcessWorkflow({ env: w.env, run: tagRun(seen) });
+  assert.deepEqual(await fleetWorkflow('preflight', candidate, { requestBytes: Buffer.from('{}') }), { ok: 1 });
+  assert.deepEqual(seen.map(s => s.operation), ['project']);
+});
+
+test('open 与 confirm：input 步前 tag 已 fetch 到本地；origin 上没有 tag 仍拒', async t => {
+  const w = tagWorld(t, { tagged: true });
+  const seen = [];
+  const { fleetWorkflow } = inProcessWorkflow({ env: w.env, run: tagRun(seen) });
+  await fleetWorkflow('confirm', candidate, { acceptanceSha256: 'b'.repeat(64) });
+  assert.deepEqual(seen, [{ operation: 'confirm', readable: true }]);
+  const bare = tagWorld(t, { tagged: false });
+  const noTag = inProcessWorkflow({ env: bare.env, run: tagRun([]) });
+  await assert.rejects(noTag.fleetWorkflow('confirm', candidate, { acceptanceSha256: 'b'.repeat(64) }), { message: 'FLEET_DELIVERY_TAG_FETCH_REFUSED' });
+  await assert.rejects(noTag.open({ version: candidate.version, requestSha256: candidate.requestSha256 }), { message: 'FLEET_DELIVERY_TAG_FETCH_REFUSED' });
+});
