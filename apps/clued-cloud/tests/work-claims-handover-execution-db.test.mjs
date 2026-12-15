@@ -556,3 +556,102 @@ test('revocation supersede: backlog repair folds historic epochs 2/3/4 of a clai
     assert.ok(names.includes(SUPERSEDE_MIGRATION));
   }finally{await f.finish();}
 });
+
+// cd0d752d：终态认领不得带 execution_handover_pending（认领交接收尾前过期后，标记被永久冻住）。
+const PENDING_TERMINAL_MIGRATION='20261215180000_work_claim_pending_terminal_v1.sql';
+async function pendingTerminalFixture({skipMigration=false}={}){
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'clued-pending-terminal-'));
+  const server=newCluster({databaseDir:dir,user:'postgres',password:hash(),persistent:false,
+    initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags:[...EPHEMERAL_POSTGRES_FLAGS],onLog(){},onError(message){process.stderr.write(message+'\n');}});
+  const clients=[];
+  const finish=async()=>{for(const c of clients)await c.end().catch(()=>{});await stopCluster(server);await removeTestDirectory(dir);};
+  try{
+    await startCluster(server);
+    const admin=server.getPgClient();clients.push(admin);await admin.connect();
+    await admin.query(`create role anon nologin;create role authenticated nologin;
+      create role service_role nologin bypassrls;create role authenticator nologin noinherit;
+      create schema auth;create schema extensions;create extension pgcrypto with schema extensions;
+      create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,banned_until timestamptz,deleted_at timestamptz);
+      create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+      create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
+      grant usage on schema auth,extensions to anon,authenticated,service_role;
+      grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
+    for(const name of (await fs.readdir(path.join(root,'supabase/migrations'))).filter(n=>n.endsWith('.sql')).sort()){
+      if(skipMigration&&name===PENDING_TERMINAL_MIGRATION)continue;
+      await admin.query(await fs.readFile(path.join(root,'supabase/migrations',name),'utf8'));
+    }
+    await allowRawTestBindings(admin);
+    const user=uuid(),token=hash();
+    await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'pending-terminal@example.invalid',now())",[user]);
+    await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+      values($1,'synthetic','holder',$2,array['context:read','context:write'],array['*'])`,[user,token]);
+    const gateway=server.getPgClient();clients.push(gateway);await gateway.connect();await setWorkerGatewayCaller(gateway);
+    const call=(name,input)=>workerGatewayRpc(gateway,name,token,input);
+    const newTask=async()=>{
+      const made=await call('clued_record_mutate',{operation:'create',record_type:'task',record_schema_version:1,lifecycle_status:'active',
+        scope:'global',idempotency_key:uuid(),authority:'observed',confidence_reason:'pending terminal fixture',source_refs:[],
+        source_unavailable_reason:'fixture',mutation:{title:'pending terminal',content:'fixture',type_fields:{execution_bucket:'next'}}});
+      assert.equal(made.status,'committed');return made.target_refs[0].id;};
+    const claimTask=async taskId=>{
+      const started=await call('clued_work_claim_v1',{scope:'global',task_id:taskId,idempotency_key:uuid(),
+        holder_label:'holder',holder_session_ref:'s'+uuid(),write_set:['fixture/'+uuid()+'/**']});
+      assert.equal(started.status,'committed',JSON.stringify(started));return started.claim.claim_id;};
+    const state=async id=>(await admin.query('select status,execution_handover_pending p from clued_private.work_claims_v1 where claim_id=$1',[id])).rows[0];
+    const setPending=id=>admin.query('update clued_private.work_claims_v1 set execution_handover_pending=true where claim_id=$1',[id]);
+    // deadline_order: issued_at <= expires_at <= hard_deadline_at, so all three move into the past together.
+    const pastExpiry=id=>admin.query(`update clued_private.work_claims_v1 set issued_at=clock_timestamp()-interval '3 minutes',
+      expires_at=clock_timestamp()-interval '2 minutes',hard_deadline_at=clock_timestamp()-interval '1 minute' where claim_id=$1`,[id]);
+    const expireDue=()=>admin.query('select clued_private.work_claim_expire_due($1)',[user]);
+    return {admin,user,newTask,claimTask,state,setPending,pastExpiry,expireDue,finish};
+  }catch(error){await finish();throw error;}
+}
+
+test('pending terminal: expiry clears execution_handover_pending',async()=>{
+  const f=await pendingTerminalFixture();
+  try{
+    const id=await f.claimTask(await f.newTask());
+    await f.setPending(id);
+    assert.deepEqual(await f.state(id),{status:'ACTIVE',p:true},'live claim keeps the flag');
+    await f.pastExpiry(id);await f.expireDue();
+    assert.deepEqual(await f.state(id),{status:'EXPIRED',p:false});
+  }finally{await f.finish();}
+});
+
+test('pending terminal: hard_deadline expiry clears execution_handover_pending',async()=>{
+  const f=await pendingTerminalFixture();
+  try{
+    const id=await f.claimTask(await f.newTask());
+    await f.setPending(id);
+    // The hard deadline is the one that has passed and the lease ends with it (renewal never goes past it).
+    await f.admin.query(`update clued_private.work_claims_v1 set issued_at=clock_timestamp()-interval '3 minutes',
+      expires_at=clock_timestamp()-interval '1 minute',hard_deadline_at=clock_timestamp()-interval '1 minute' where claim_id=$1`,[id]);
+    await f.expireDue();
+    assert.deepEqual(await f.state(id),{status:'EXPIRED',p:false});
+  }finally{await f.finish();}
+});
+
+test('pending terminal: backlog cleanup clears terminal claims only, ACTIVE pending is untouched',async()=>{
+  const f=await pendingTerminalFixture({skipMigration:true});
+  try{
+    const stuck=await f.claimTask(await f.newTask()),live=await f.claimTask(await f.newTask());
+    await f.setPending(stuck);await f.setPending(live);
+    await f.pastExpiry(stuck);await f.expireDue();
+    assert.deepEqual(await f.state(stuck),{status:'EXPIRED',p:true},'pre-fix shape: expired and still pending');
+    await f.admin.query(await fs.readFile(path.join(root,'supabase/migrations',PENDING_TERMINAL_MIGRATION),'utf8'));
+    assert.deepEqual(await f.state(stuck),{status:'EXPIRED',p:false});
+    assert.deepEqual(await f.state(live),{status:'ACTIVE',p:true});
+  }finally{await f.finish();}
+});
+
+test('pending terminal: an expired pending claim does not block a new claim on the same task',async()=>{
+  const f=await pendingTerminalFixture();
+  try{
+    const task=await f.newTask();
+    const old=await f.claimTask(task);
+    await f.setPending(old);await f.pastExpiry(old);
+    const fresh=await f.claimTask(task);
+    assert.notEqual(fresh,old);
+    assert.equal((await f.state(old)).status,'EXPIRED');
+    assert.deepEqual(await f.state(fresh),{status:'ACTIVE',p:false});
+  }finally{await f.finish();}
+});
