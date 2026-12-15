@@ -243,7 +243,7 @@ test('a changed wrangler production configuration takes the deploy steps, any ot
 
 test('an unreadable edge or an unknown served commit fails the plan; it never guesses', async () => {
   await assert.rejects(planRelease({ head: A, tip: A, changedFiles: () => [],
-    readEdges: async () => ({ 'whimwren-cloud': { error: 'HTTP 503' }, 'whimwren-connect': { source_commit: B, revision: 'r' } }) }), /clued-cloud/);
+    readEdges: async () => ({ 'whimwren-cloud': { error: 'HTTP 503' }, 'whimwren-connect': { source_commit: B, revision: 'r' } }) }), /whimwren-cloud/);
   await assert.rejects(planRelease({ head: A, tip: A, readEdges: edges(B), changedFiles: () => { throw new Error('git cannot compare'); } }),
     /git cannot compare/);
 });

@@ -137,9 +137,9 @@ test("look-alike hosts of the beamingface.com aliases are not admitted", async (
   const config = JSON.parse(await readFile(new URL("../wrangler.production.jsonc", import.meta.url), "utf8"));
   const production = { ...config.vars, WHIMWREN_OAUTH_ORIGIN: legacy };
   assert.deepEqual(production.WHIMWREN_WEB_ORIGINS.split(",").sort(), ["https://beamingface.com", "https://dev.beamingface.com",
-    "https://kooyomi.com", "https://kooyumi.pixelgrav.com"]);
+    "https://dev.whimwren.com", "https://kooyomi.com", "https://kooyumi.pixelgrav.com", "https://whimwren.com"]);
   // The beamingface.com routes wait until the deploy token can manage that zone; the origins stay admitted.
-  assert.deepEqual(config.routes.map(route => route.pattern).sort(), ["clued.pixelgrav.com", "kooyomi.com", "kooyumi.pixelgrav.com"]);
+  assert.deepEqual(config.routes.map(route => route.pattern).sort(), ["clued.pixelgrav.com", "dev.whimwren.com", "kooyomi.com", "kooyumi.pixelgrav.com", "whimwren.com"]);
   assert.ok(!config.routes.some(route => route.pattern === "www.beamingface.com"));
   for (const origin of ["https://www.beamingface.com", "https://beamingface.com.evil.test", "https://evilbeamingface.com",
     "https://prod.beamingface.com", "http://beamingface.com", "http://dev.beamingface.com", "https://beamingface.com:8443",

@@ -1766,7 +1766,7 @@ test('the rollback restores each changed Worker to its recorded version, last de
   assert.deepEqual(recorded.edge, servedEdge());
   // A split deployment stops the release before anything is deployed.
   await assert.rejects(recordVersions({ wait, env, mode: 'release', ...edges,
-    wrangler: async () => ({ status: 0, stdout: '{"versions":[]}' }) }), /clued-storage-pdf does not serve exactly one version/);
+    wrangler: async () => ({ status: 0, stdout: '{"versions":[]}' }) }), /whimwren-storage-pdf does not serve exactly one version/);
   // The PDF extractor and the main Worker were deployed, then verification failed.
   const cloud = fakeCloudflare({ ...before, 'whimwren-storage-pdf': id(4), 'whimwren-cloud': id(5) });
   const result = await rollbackVersions({ recorded, wrangler: cloud.wrangler, wait, env, ...edges });
@@ -1779,7 +1779,7 @@ test('the rollback restores each changed Worker to its recorded version, last de
     [['rollback', id(2), '--name', 'whimwren-cloud'], ['rollback', id(1), '--name', 'whimwren-storage-pdf']]);
   assert.ok(cloud.calls.filter((args) => args[0] === 'rollback').every((args) => args.includes('--yes')));
   const summary = renderRollbackSummary(result);
-  assert.ok(summary.includes(`| \`clued-cloud\` | \`${id(2)}\` | \`${id(5)}\` | rolled_back |`), summary);
+  assert.ok(summary.includes(`| \`whimwren-cloud\` | \`${id(2)}\` | \`${id(5)}\` | rolled_back |`), summary);
   assert.match(summary, /database is forward-only and was not rolled back/);
   assert.match(summary, /Production serves the recorded versions again/);
   // The declared limit: hand-made changes outside the repository are not restored.
@@ -1879,7 +1879,7 @@ test('the rollback concludes from one final reading after the propagation window
   assert.equal(slept, 120_000, 'one fixed window before the reading');
   assert.equal(flipping.ok, false);
   assert.notEqual(flipping.status, 'restored');
-  assert.ok(flipping.mismatches.some((m) => /clued-cloud/.test(m)));
+  assert.ok(flipping.mismatches.some((m) => /whimwren-cloud/.test(m)));
   assert.doesNotMatch(renderRollbackSummary(flipping), /serves the recorded versions again/);
   // A version that moves again after its rollback (a late deploy) is caught by the same reading.
   const cloud = rollingBack();
@@ -1890,7 +1890,7 @@ test('the rollback concludes from one final reading after the propagation window
       return cloud.wrangler(args);
     } });
   assert.equal(late.status, 'not_restored');
-  assert.ok(late.mismatches.some((m) => /clued-cloud/.test(m)));
+  assert.ok(late.mismatches.some((m) => /whimwren-cloud/.test(m)));
   // Versions and edge as recorded in that reading: restored.
   const fine = await rollbackVersions({ recorded, wrangler: rollingBack().wrangler, wait: noSleep, env: {}, windowMs: 120_000,
     sleep: noSleep, readEdges: async () => servedEdge() });
@@ -2092,7 +2092,7 @@ test('rollback isolates command exceptions, retries transient failures and keeps
   assert.equal(result.status, 'not_restored');
   // The final reading still happens, once, as evidence.
   assert.equal(edgeReads, 1);
-  assert.ok(result.mismatches.some((m) => /clued-connect/.test(m)));
+  assert.ok(result.mismatches.some((m) => /whimwren-connect/.test(m)));
   assert.deepEqual(result.workers.map(({ name, action }) => [name, action]), [
     ['whimwren-connect', 'rollback_failed'], ['whimwren-cloud', 'rolled_back'], ['whimwren-storage-pdf', 'rolled_back'],
   ]);
