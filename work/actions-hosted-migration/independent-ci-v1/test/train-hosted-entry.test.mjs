@@ -670,14 +670,25 @@ test('托管列车工作流：环境 clued-admission、检出默认分支、同�
   // actions: write for the tick's own GITHUB_TOKEN; the rescue step also reads this workflow's own runs with it.
   assert.match(text, /^permissions:\n {2}contents: read\n {2}actions: write\n {2}id-token: write$/m);
   // 任务 cd0d752d：同一文件另有 revoke 作业（撤销队列的消费方，只在定时拍上跑）；下面逐条断言的是 tick 作业，按作业切开，不数 revoke 的步骤与令牌。
-  const revokeAt = text.indexOf('\n  revoke:');
-  assert.ok(revokeAt > 0, 'revoke 作业排在 tick 作业之后');
-  const revoke = text.slice(revokeAt);
+  // 作业集合恰为 tick、revoke（按位置切段）：多出或换序的作业都会红，不会被并进某一段而静默放过。
+  const jobsAt = text.search(/^jobs:$/m);
+  assert.ok(jobsAt > 0, 'jobs: 存在');
+  const jobMarks = [...text.slice(jobsAt).matchAll(/^ {2}([A-Za-z0-9_-]+):$/gm)].map(m => ({ name: m[1], at: jobsAt + m.index }));
+  assert.deepEqual(jobMarks.map(j => j.name), ['tick', 'revoke']);
+  const tick = text.slice(jobMarks[0].at, jobMarks[1].at);
+  const revoke = text.slice(jobMarks[1].at);
   assert.match(revoke, /^ {4}if: github\.ref == 'refs\/heads\/main' && github\.event_name == 'schedule'$/m);
   assert.match(revoke, /^ {4}environment: clued-admission$/m);
+  assert.match(revoke, /^ {4}permissions:\n {6}contents: read\n {6}actions: write\n {6}checks: read\n {6}pull-requests: write\n {4}steps:$/m);
   assert.match(revoke, /^ {8}run: node scripts\/ci\/clued-work-claim-handover\.mjs$/m);
   assert.equal((revoke.match(/actions\/checkout@/g) ?? []).length, 1);
-  const tick = text.slice(0, revokeAt);
+  const revokeCheckouts = [...revoke.matchAll(/uses: actions\/checkout@[0-9a-f]{40}[^\n]*\n {8}with:\n((?: {10}.*\n)+)/g)].map(m => m[1]);
+  assert.equal(revokeCheckouts.length, 1);
+  assert.match(revokeCheckouts[0], /^ {10}ref: \$\{\{ github\.event\.repository\.default_branch \|\| 'main' \}\}$/m);
+  assert.match(revokeCheckouts[0], /^ {10}persist-credentials: false$/m);
+  for (const secret of ['CLUED_ADMISSION_APP_KEY', 'CLUED_ADMISSION_CLUED_TOKEN', 'CLUED_ADMISSION_APP_ID'])
+    assert.equal((revoke.match(new RegExp(secret, 'g')) ?? []).length, 1, secret);
+  assert.equal((revoke.match(/^ {10}GITHUB_TOKEN: \$\{\{ github\.token \}\}$/gm) ?? []).length, 1);
   assert.equal((tick.match(/^ {10}GITHUB_TOKEN: \$\{\{ github\.token \}\}$/gm) ?? []).length, 2);
   // The environment's keys only for main; the default branch is checked out, and for the rescue main as it was at the executor's last
   // landing (a commit of main's own history), both without credentials.
