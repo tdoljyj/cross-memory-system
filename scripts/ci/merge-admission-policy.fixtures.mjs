@@ -41,6 +41,18 @@ export const RECOMMENDED_POLICY_TEXT = policyText({
   extra: { version: 2 },
 });
 
+// The repository's file: the recommended table, plus the protected paths the policy adds (I2: only ever added). Whimwren
+// rename B1 (Task 489152fa): the brand list and the rename map decide what every later batch may rename, so changing them
+// needs the Owner, as the plan's B1 says.
+export const REPOSITORY_PROTECTED_PATHS = Object.freeze(["config/whimwren-brand.json", "config/whimwren-rename-map.json"]);
+export const REPOSITORY_POLICY_TEXT = policyText({
+  normal: { code: row({ reruns_per_head: 1 }), docs: row({ reruns_per_head: 2 }) },
+  efficiency: { code: row({ work_claim: "advise", merge_slot: "advise", reruns_per_head: 2 }),
+    docs: row({ work_claim: "advise", merge_slot: "advise", reruns_per_head: 2 }) },
+  layers: { protected: { paths: [...REPOSITORY_PROTECTED_PATHS] } },
+  extra: { version: 2 },
+});
+
 // Every column the file can set at its loosest, in both states.
 export const LOOSEST_ROW = Object.freeze(row({ work_claim: "advise", merge_slot: "advise", reruns_per_head: 3 }));
 export const LOOSEST_POLICY_TEXT = policyText({ normal: { code: LOOSEST_ROW, docs: LOOSEST_ROW }, efficiency: { code: LOOSEST_ROW, docs: LOOSEST_ROW } });

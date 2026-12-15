@@ -1,0 +1,93 @@
+// Whimwren 改名覆盖检查的测试（Task 489152fa，B1）。最后一个测试读整个仓库：任何一处旧名没有对应的映射行就失败。
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { check, classify, collisions, compile, globToRegExp, renameToken, tokensIn } from './whimwren-rename-coverage.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const brand = {
+  schema: 'whimwren.brand/1',
+  new_name: { display: 'Whimwren', identifier: 'whimwren', constant: 'WHIMWREN', domain: 'whimwren.com' },
+  old_name_pattern: 'clued|beamingface|koo?y[ou]mi',
+  third_party_marks: ['GitHub'],
+  immutable: [{ paths: ['artifacts/**'], reason: 'evidence' }],
+};
+const row = (id, extra) => ({ id, files: ['**'], token: '.*', reason: 'r', ...extra });
+const keep = (id, extra) => row(id, { action: 'keep', batch: null, ...extra });
+const rename = (id, extra) => row(id, { action: 'rename', batch: 'B8', status: 'pending', switch: '可改', cutover: 'c', ...extra });
+const map = (rows) => ({ schema: 'whimwren.rename-map/1', rows });
+
+test('glob: ** crosses directories, * stays within one, {a,b} picks one', () => {
+  assert.ok(globToRegExp('docs/**/*.md').test('docs/a/b/c.md'));
+  assert.ok(globToRegExp('docs/**/*.md').test('docs/c.md'));
+  assert.ok(!globToRegExp('docs/*.md').test('docs/a/c.md'));
+  assert.ok(globToRegExp('*.{md,py}').test('x.py'));
+  assert.ok(!globToRegExp('*.md').test('a/x.md'));
+  assert.ok(globToRegExp('**').test('.github/workflows/x.yml'));
+});
+
+test('tokens: an old name is widened to the whole identifier, trailing punctuation dropped, line numbers counted', () => {
+  const found = tokensIn('see apps/clued-cloud/x.ts.\nUse Clued: CLUED_TOKEN and KooYomi', brand);
+  assert.deepEqual(found.map((f) => [f.token, f.line]), [['apps/clued-cloud/x.ts', 1], ['Clued', 2], ['CLUED_TOKEN', 2], ['KooYomi', 2]]);
+});
+
+test('rename keeps the case shape of each old word', () => {
+  assert.equal(renameToken('apps/clued-cloud', brand), 'apps/whimwren-cloud');
+  assert.equal(renameToken('CLUED_DB_URL', brand), 'WHIMWREN_DB_URL');
+  assert.equal(renameToken('CluedIndependentCI', brand), 'WhimwrenIndependentCI');
+  assert.equal(renameToken('BeamingFace and KooYomi', brand), 'Whimwren and Whimwren');
+});
+
+test('the first matching row wins; an occurrence no row matches is reported', () => {
+  const compiled = compile(brand, map([keep('keep-art', { files: ['artifacts/**'] }), rename('docs', { files: ['docs/**'], token: 'Clued' })]));
+  assert.deepEqual(compiled.errors, []);
+  const result = classify([
+    { file: 'artifacts/a.json', token: 'Clued' },
+    { file: 'docs/a.md', token: 'Clued' },
+    { file: 'docs/a.md', token: 'clued_x' },
+  ], compiled);
+  assert.equal(result.counts.get('keep-art'), 1);
+  assert.equal(result.counts.get('docs'), 1);
+  assert.deepEqual(result.unmatched.map((o) => o.token), ['clued_x']);
+});
+
+test('a done row may match nothing: an old name coming back fails', () => {
+  const compiled = compile(brand, map([rename('b2', { status: 'done', token: 'Clued' })]));
+  const result = classify([{ file: 'README.md', token: 'Clued' }], compiled);
+  assert.equal(result.regressions.length, 1);
+});
+
+test('an immutable path matched by a rename row fails, and so does a rename that would change a third-party mark', () => {
+  const compiled = compile(brand, map([rename('all')]));
+  const result = classify([{ file: 'artifacts/x.json', token: 'clued' }, { file: 'a.mjs', token: 'GitHubClued' }], compiled);
+  assert.equal(result.immutableHits.length, 1);
+  assert.equal(result.markHits.length, 0);
+  const bad = { ...brand, third_party_marks: ['Clued'] };
+  assert.equal(classify([{ file: 'a.mjs', token: 'Clued' }], compile(bad, map([rename('all')]))).markHits.length, 1);
+});
+
+test('rows are validated: missing fields, a bad batch or switch, a keep row with a batch, duplicate ids', () => {
+  const { errors } = compile(brand, map([
+    rename('a', { batch: 'B9' }),
+    rename('b', { switch: 'maybe', cutover: '' }),
+    keep('c', { batch: 'B2' }),
+    keep('c'),
+    { id: 'd', action: 'move', files: [], token: '(' },
+  ]));
+  const text = errors.join('\n');
+  for (const want of ['batch 应为', 'switch 应为', 'cutover', '保留行的 batch', 'id 重复', 'action 应为', 'files 应为', '模式无效']) assert.match(text, new RegExp(want));
+});
+
+test('two different old names that would become the same new name are listed', () => {
+  const compiled = compile(brand, map([rename('all')]));
+  const { assigned } = classify([{ file: 'a', token: 'clued-connect' }, { file: 'b', token: 'kooyumi-connect' }, { file: 'c', token: 'clued-x' }], compiled);
+  assert.deepEqual(collisions(assigned, brand), [{ renamed: 'whimwren-connect', olds: ['clued-connect', 'kooyumi-connect'] }]);
+});
+
+test('repository: every old name is mapped, no done row matches, nothing immutable is renamed', () => {
+  const result = check(ROOT);
+  assert.deepEqual(result.errors.slice(0, 20), []);
+  assert.ok(result.occurrences.length > 0);
+});

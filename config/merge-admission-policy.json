@@ -5,7 +5,7 @@
   "state_variable": "CLUED_MERGE_ADMISSION_STATE",
   "merge_slot_hard_cap_minutes": 120,
   "layers": {
-    "protected": { "paths": [] },
+    "protected": { "paths": ["config/whimwren-brand.json", "config/whimwren-rename-map.json"] },
     "docs": { "paths": ["docs/**", "development/contracts/**/*.md", "development/authority-index/**/*.md", "*.md", "skills/**/*.md"] },
     "code": { "paths": ["**"] }
   },

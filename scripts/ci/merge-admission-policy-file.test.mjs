@@ -14,17 +14,17 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { loadPolicy, POLICY_PATH, readPolicy, STATE_VARIABLE } from "./merge-admission-policy.mjs";
-import { RECOMMENDED_POLICY_TEXT } from "./merge-admission-policy.fixtures.mjs";
+import { REPOSITORY_POLICY_TEXT } from "./merge-admission-policy.fixtures.mjs";
 import { SUITE_COMMANDS } from "./ci-required-selection.mjs";
 import { ADMISSION_MODES } from "./clued-work-admission.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-test("policy file: the repository's file loads, and since step 2 it is the recommended table (version 2)", () => {
+test("policy file: the repository's file loads, and since step 2 it is the recommended table (version 2) with the protected paths it adds", () => {
   const loaded = readPolicy(ROOT);
   assert.deepEqual(loaded.errors, []);
   assert.equal(loaded.policy.version, 2);
-  assert.deepEqual(JSON.parse(JSON.stringify(loaded.policy)), JSON.parse(JSON.stringify(loadPolicy(RECOMMENDED_POLICY_TEXT).policy)));
+  assert.deepEqual(JSON.parse(JSON.stringify(loaded.policy)), JSON.parse(JSON.stringify(loadPolicy(REPOSITORY_POLICY_TEXT).policy)));
   const text = fs.readFileSync(path.join(ROOT, POLICY_PATH), "utf8");
   assert.ok(!text.startsWith("\uFEFF"), "no byte order mark");
 });
