@@ -72,14 +72,14 @@ test('merge queue: a served repository is joined only through the CI door', { ti
     for (const [name, owner, scopes] of [['holder', users.served, WRITE], ['holder2', users.served, WRITE], ['ci', users.served, ['context:read']],
       ['oldholder', users.old, WRITE], ['oldci', users.old, ['context:read']], ['plainholder', users.plain, WRITE],
       ['gapholder', users.gap, WRITE], ['gapholder2', users.gap, WRITE], ['gapci', users.gap, ['context:read']], ['gapci2', users.gap, ['context:read']]]) {
-      tokens[name] = hash(); ids[name] = (await admin.query(`insert into public.clued_agent_bindings
+      tokens[name] = hash(); ids[name] = (await admin.query(`insert into public.whimwren_agent_bindings
         (user_id,vendor,agent_name,token_hash,scopes,context_keys) values($1,'synthetic',$2,$3,$4,array['*']) returning id`,
         [owner, name, tokens[name], scopes])).rows[0].id;
     }
     for (const [who, owner] of [['ci', users.served], ['oldci', users.old], ['gapci', users.gap]]) {
-      const roleReceipt = (await admin.query(`insert into public.clued_audit_receipts(user_id,context_key,operation,object_type,object_id,version,metadata,status)
+      const roleReceipt = (await admin.query(`insert into public.whimwren_audit_receipts(user_id,context_key,operation,object_type,object_id,version,metadata,status)
         values($1,'global','fixture_role','binding',$2,1,'{}','committed') returning id`, [owner, ids[who]])).rows[0].id;
-      await admin.query(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,purpose)
+      await admin.query(`insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,purpose)
         values($1,$2,'ci-admission',now(),$3,'resident-node')`, [owner, ids[who], roleReceipt]);
     }
     const anon = server.getPgClient(); clients.push(anon); await anon.connect(); await anon.query('set role anon');
@@ -89,7 +89,7 @@ test('merge queue: a served repository is joined only through the CI door', { ti
       : workerGatewayRpc(gateway, name, tokens[who], input);
     const committed = r => { assert.equal(r.status, 'committed', JSON.stringify(r)); return r; };
     const ref = repo => `merge:${repo}:main`;
-    const task = async who => committed(await call(who, 'clued_record_mutate', {
+    const task = async who => committed(await call(who, 'whimwren_record_mutate', {
       operation: 'create', record_type: 'task', record_schema_version: 1, lifecycle_status: 'active', scope: 'global',
       idempotency_key: uuid(), authority: 'observed', confidence_reason: 'isolated binding fixture', source_refs: [], source_unavailable_reason: 'fixture',
       mutation: { title: uuid(), content: 'fixture', type_fields: { execution_bucket: 'next' }, relations: {} },
@@ -97,53 +97,53 @@ test('merge queue: a served repository is joined only through the CI door', { ti
     const claimInput = (task_id, extra = {}) => ({ task_id, scope: 'global', write_set: ['fixture/' + task_id + '/main.mjs'],
       holder_label: 'join-only fixture', holder_session_ref: uuid(), idempotency_key: uuid(), ...extra });
     // A claim answer with who holds it: {claim, lease_key, who}.
-    const claim = async (who, extra = {}) => ({ ...committed(await call(who, 'clued_work_claim_v1', claimInput(await task(who), extra))), who });
+    const claim = async (who, extra = {}) => ({ ...committed(await call(who, 'whimwren_work_claim_v1', claimInput(await task(who), extra))), who });
     const row = async r => (await admin.query(`select claim_id,status,fence,lease_version,trigger_refs,merge_queued_at,merge_slot_at,
-      merge_slot_taken_at,merge_slot_hard_cap_seconds,execution_epoch,expires_at from clued_private.work_claims_v1 where claim_id=$1`, [r.claim.claim_id])).rows[0];
+      merge_slot_taken_at,merge_slot_hard_cap_seconds,execution_epoch,expires_at from whimwren_private.work_claims_v1 where claim_id=$1`, [r.claim.claim_id])).rows[0];
     // The holder's renewal with the claim's current fence and lease version; extra carries trigger_refs when the list is sent.
     const renew = async (r, extra = {}) => {
       const now = await row(r);
-      return committed(await call(r.who, 'clued_work_renew_v1', { scope: 'global', claim_id: r.claim.claim_id, fence: Number(now.fence),
+      return committed(await call(r.who, 'whimwren_work_renew_v1', { scope: 'global', claim_id: r.claim.claim_id, fence: Number(now.fence),
         lease_version: Number(now.lease_version), lease_key: r.lease_key, progress_ref: uuid(), ...extra })).claim;
     };
     const authorize = async (r, repo, n, head) => {
       const now = await row(r);
-      return call(r.who, 'clued_work_renew_v1', { scope: 'global', action: 'authorize_head', claim_id: r.claim.claim_id, fence: Number(now.fence),
+      return call(r.who, 'whimwren_work_renew_v1', { scope: 'global', action: 'authorize_head', claim_id: r.claim.claim_id, fence: Number(now.fence),
         lease_version: Number(now.lease_version), lease_key: r.lease_key, repository: repo, head_sha: head, target_branch: 'main', pr_number: n, idempotency_key: uuid() });
     };
     // The holder authorizes a PR head; the CI binds it (stage 1).
     const bound = async (ci, r, repo, n, head) => {
       committed(await authorize(r, repo, n, head));
-      assert.equal((await call(ci, 'clued_work_verify_v1', { action: 'resolve_pr_claim', pr_ref: `${repo}#${n}`, head_sha: head, base_sha: BASE,
+      assert.equal((await call(ci, 'whimwren_work_verify_v1', { action: 'resolve_pr_claim', pr_ref: `${repo}#${n}`, head_sha: head, base_sha: BASE,
         target_branch: 'main' })).binding_status, 'bound');
     };
     // ... and admits it: the execution admission of that head for the claim's current epoch.
     const admitted = async (ci, r, repo, n, head) => {
       await bound(ci, r, repo, n, head);
-      const result = await call(ci, 'clued_work_verify_v1', { scope: 'global', claim_id: r.claim.claim_id, pr_ref: `${repo}#${n}`, head_sha: head,
+      const result = await call(ci, 'whimwren_work_verify_v1', { scope: 'global', claim_id: r.claim.claim_id, pr_ref: `${repo}#${n}`, head_sha: head,
         base_sha: BASE, target_branch: 'main', changed_paths: ['fixture/' + r.claim.task_id + '/main.mjs'] });
       assert.equal(result.verdict, 'ADMITTED', JSON.stringify(result));
     };
     // As stage 8 does.
-    const join = (ci, repo, n, head) => call(ci, 'clued_work_verify_v1', { action: 'merge_queue_join', scope: 'global', pr_ref: `${repo}#${n}`, head_sha: head });
+    const join = (ci, repo, n, head) => call(ci, 'whimwren_work_verify_v1', { action: 'merge_queue_join', scope: 'global', pr_ref: `${repo}#${n}`, head_sha: head });
     const joined = async (ci, repo, n, head) => { const j = await join(ci, repo, n, head); assert.equal(j.joined, true, JSON.stringify(j)); return j; };
-    const adopt = (ci, repo, n) => call(ci, 'clued_work_claim_adopt_v1', { scope: 'global', pr_ref: `${repo}#${n}`, merge_sha: 'f'.repeat(40) });
-    const release = r => call(r.who, 'clued_work_release_v1', { scope: 'global', claim_id: r.claim.claim_id, fence: r.claim.fence,
+    const adopt = (ci, repo, n) => call(ci, 'whimwren_work_claim_adopt_v1', { scope: 'global', pr_ref: `${repo}#${n}`, merge_sha: 'f'.repeat(40) });
+    const release = r => call(r.who, 'whimwren_work_release_v1', { scope: 'global', claim_id: r.claim.claim_id, fence: r.claim.fence,
       lease_key: r.lease_key, outcome: 'completed', evidence_ref: 'fixture:' + uuid() });
     const releaseHeld = async r => {
       const result = await release(r);
       assert.deepEqual([result.status, result.error_code], ['rejected', 'work_claim_release_pr_open']);
-      await admin.query(`update clued_private.work_claims_v1 set hard_deadline_at=clock_timestamp()+interval '1 hour',
+      await admin.query(`update whimwren_private.work_claims_v1 set hard_deadline_at=clock_timestamp()+interval '1 hour',
         expires_at=clock_timestamp()+interval '1 hour' where claim_id=$1`, [r.claim.claim_id]);
       return release(r);
     };
     // A Binding holds at most ten live claims: each case gives its own back (a claim already over answers rejected, which is fine here).
     const finish = async (...rs) => { for (const r of rs) await release(r); };
     const finishHeld = async (...rs) => { for (const r of rs) committed(await releaseHeld(r)); };
-    const queue = async (user, repo) => (await admin.query('select clued_private.work_claim_merge_queue_current_v1($1,$2) v', [user, ref(repo)])).rows[0].v;
+    const queue = async (user, repo) => (await admin.query('select whimwren_private.work_claim_merge_queue_current_v1($1,$2) v', [user, ref(repo)])).rows[0].v;
     const entry = (q, r) => q.entries.find(e => e.claim_id === r.claim.claim_id);
-    const marks = async r => (await admin.query('select merge_ref from clued_private.work_claim_ci_merge_refs_v1 where claim_id=$1', [r.claim.claim_id])).rows.map(x => x.merge_ref);
-    const receipts = async (operation, r) => (await admin.query(`select binding_id,metadata from public.clued_audit_receipts
+    const marks = async r => (await admin.query('select merge_ref from whimwren_private.work_claim_ci_merge_refs_v1 where claim_id=$1', [r.claim.claim_id])).rows.map(x => x.merge_ref);
+    const receipts = async (operation, r) => (await admin.query(`select binding_id,metadata from public.whimwren_audit_receipts
       where operation=$1 and object_id=$2 order by created_at,id`, [operation, r.claim.claim_id])).rows;
     const now = async () => (await admin.query('select clock_timestamp() t')).rows[0].t;
     // The claim is not in the queue of repo in any state, holds no slot and does not carry the ref.
@@ -180,7 +180,7 @@ test('merge queue: a served repository is joined only through the CI door', { ti
         [[a8.claim.claim_id, 'head'], [b8.claim.claim_id, 'waiting'], [c8.claim.claim_id, 'waiting']], 'what the migration found');
       await assertOut(users.old, R8, a8, 'the unadmitted head');
       assert.equal((await row(a8)).status, 'ACTIVE', 'only the queue place goes; the claim stays');
-      const left = (await admin.query(`select metadata from public.clued_audit_receipts where user_id=$1
+      const left = (await admin.query(`select metadata from public.whimwren_audit_receipts where user_id=$1
         and operation='work_claim_merge_queue_unadmitted_leave' order by created_at,id`, [users.old])).rows;
       assert.deepEqual(left.map(x => [x.metadata.receipt_kind, x.metadata.claim_id, x.metadata.merge_ref]),
         [['WORK_CLAIM_MERGE_QUEUE_UNADMITTED_REMOVED', a8.claim.claim_id, ref(R8)]], 'one receipt, for the removed entry only');
@@ -191,7 +191,7 @@ test('merge queue: a served repository is joined only through the CI door', { ti
       assert.deepEqual((await row(c8)).merge_queued_at, before8.c.merge_queued_at, 'C keeps its join time');
       assert.deepEqual(await marks(b8), [ref(R8)], 'the admitted claim got the CI mark');
       assert.deepEqual(await marks(c8), [ref(R8)]);
-      const backfilled = (await admin.query(`select metadata from public.clued_audit_receipts where user_id=$1
+      const backfilled = (await admin.query(`select metadata from public.whimwren_audit_receipts where user_id=$1
         and operation='work_claim_merge_queue_ci_mark_backfill'`, [users.old])).rows;
       assert.deepEqual(backfilled.map(x => x.metadata.claim_id), [b8.claim.claim_id]);
       // The marked place survives the holder's next renewal that keeps the list.
@@ -204,11 +204,11 @@ test('merge queue: a served repository is joined only through the CI door', { ti
 
     await t.test('T8 replay of the migration: it stops at its predecessor check and changes nothing', async () => {
       const state = async () => (await admin.query(`select
-        (select md5(p.prosrc) from pg_proc p where p.oid='clued_private.work_claim_ci_queue_join_v1(public.clued_agent_bindings,jsonb)'::regprocedure) door,
-        (select count(*)::int from pg_trigger g where g.tgrelid='clued_private.work_claims_v1'::regclass and g.tgname='work_claims_v1_merge_join_gate') gate,
-        (select count(*)::int from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='clued_private') functions,
-        (select count(*)::int from clued_private.work_claim_ci_merge_refs_v1) marks,
-        (select count(*)::int from public.clued_audit_receipts) receipts`)).rows[0];
+        (select md5(p.prosrc) from pg_proc p where p.oid='whimwren_private.work_claim_ci_queue_join_v1(public.whimwren_agent_bindings,jsonb)'::regprocedure) door,
+        (select count(*)::int from pg_trigger g where g.tgrelid='whimwren_private.work_claims_v1'::regclass and g.tgname='work_claims_v1_merge_join_gate') gate,
+        (select count(*)::int from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='whimwren_private') functions,
+        (select count(*)::int from whimwren_private.work_claim_ci_merge_refs_v1) marks,
+        (select count(*)::int from public.whimwren_audit_receipts) receipts`)).rows[0];
       const before = await state();
       assert.equal(before.gate, 1);
       await assert.rejects(() => admin.query(gateSql), /merge_queue_ci_join_only_predecessor_mismatch/);
@@ -267,8 +267,8 @@ test('merge queue: a served repository is joined only through the CI door', { ti
       await admitted('ci', x, repo, 3, '03'.repeat(20)); await joined('ci', repo, 3, '03'.repeat(20));
       assert.equal((await queue(users.served, repo)).head?.claim_id, x.claim.claim_id);
       // Time passes: the lease runs out.
-      await admin.query(`update clued_private.work_claims_v1 set issued_at=now()-interval '3 hours',expires_at=now()-interval '1 minute' where claim_id=$1`, [x.claim.claim_id]);
-      const y = { ...committed(await call('holder2', 'clued_work_takeover_v1', { scope: 'global', claim_id: x.claim.claim_id, idempotency_key: uuid() })), who: 'holder2' };
+      await admin.query(`update whimwren_private.work_claims_v1 set issued_at=now()-interval '3 hours',expires_at=now()-interval '1 minute' where claim_id=$1`, [x.claim.claim_id]);
+      const y = { ...committed(await call('holder2', 'whimwren_work_takeover_v1', { scope: 'global', claim_id: x.claim.claim_id, idempotency_key: uuid() })), who: 'holder2' };
       assert.notEqual(y.claim.claim_id, x.claim.claim_id);
       assert.equal(y.claim.merge_queue, null, JSON.stringify(y.claim.merge_queue));
       await assertOut(users.served, repo, y, 'the claim that took over');
@@ -330,10 +330,10 @@ test('merge queue: a served repository is joined only through the CI door', { ti
       const q6 = await claim('holder'), head6 = '07'.repeat(20);
       await admitted('ci', q6, repo, 7, head6); await joined('ci', repo, 7, head6);
       let refs = (await row(q6)).trigger_refs;
-      await admin.query(`update clued_private.work_claims_v1 set merge_queued_at=now()-interval '68 minutes',
+      await admin.query(`update whimwren_private.work_claims_v1 set merge_queued_at=now()-interval '68 minutes',
         merge_slot_taken_at=now()-interval '68 minutes',merge_slot_hard_cap_seconds=7200 where claim_id=$1`, [q6.claim.claim_id]);
       let at = await now();
-      const y = await call('ci', 'clued_work_verify_v1', { action: 'merge_queue_yield', scope: 'global', pr_ref: `${repo}#7`, head_sha: head6, reason: 'turn_short' });
+      const y = await call('ci', 'whimwren_work_verify_v1', { action: 'merge_queue_yield', scope: 'global', pr_ref: `${repo}#7`, head_sha: head6, reason: 'turn_short' });
       assert.equal(y.yielded, true, JSON.stringify(y));
       let q = await queue(users.served, repo);
       assert.equal(q.head?.claim_id, q6.claim.claim_id, 'head again after turn_short: ' + JSON.stringify(q));
@@ -345,11 +345,11 @@ test('merge queue: a served repository is joined only through the CI door', { ti
       const k6 = await claim('holder'), headK = '08'.repeat(20);
       await admitted('ci', k6, repo, 8, headK); await joined('ci', repo, 8, headK);
       refs = (await row(k6)).trigger_refs;
-      await admin.query(`update clued_private.work_claims_v1 set merge_queued_at=now()-interval '121 minutes',merge_slot_taken_at=now()-interval '121 minutes',
+      await admin.query(`update whimwren_private.work_claims_v1 set merge_queued_at=now()-interval '121 minutes',merge_slot_taken_at=now()-interval '121 minutes',
         merge_slot_at=now()-interval '10 minutes',merge_slot_hard_cap_seconds=7200 where claim_id=$1`, [k6.claim.claim_id]);
       assert.equal(entry(await queue(users.served, repo), k6).state, 'lapsed');
       at = await now();
-      assert.equal((await call('ci', 'clued_work_verify_v1', { action: 'merge_queue_keepalive', scope: 'global', repository: repo, pr_refs: [`${repo}#8`] })).status, 'ok');
+      assert.equal((await call('ci', 'whimwren_work_verify_v1', { action: 'merge_queue_keepalive', scope: 'global', repository: repo, pr_refs: [`${repo}#8`] })).status, 'ok');
       q = await queue(users.served, repo);
       assert.equal(q.head?.claim_id, k6.claim.claim_id, 'head again after the hard cap: ' + JSON.stringify(q));
       assert.ok((await row(k6)).merge_queued_at >= at);
@@ -359,7 +359,7 @@ test('merge queue: a served repository is joined only through the CI door', { ti
       repo = 'fixture/join-only-t6-idle'; await serve('holder', 'ci', repo);
       const i6 = await claim('holder'), headI = '09'.repeat(20);
       await admitted('ci', i6, repo, 9, headI); await joined('ci', repo, 9, headI);
-      await admin.query(`update clued_private.work_claims_v1 set merge_queued_at=now()-interval '60 minutes',merge_slot_taken_at=now()-interval '60 minutes',
+      await admin.query(`update whimwren_private.work_claims_v1 set merge_queued_at=now()-interval '60 minutes',merge_slot_taken_at=now()-interval '60 minutes',
         merge_slot_at=now()-interval '50 minutes',merge_slot_hard_cap_seconds=7200 where claim_id=$1`, [i6.claim.claim_id]);
       assert.equal(entry(await queue(users.served, repo), i6).state, 'lapsed');
       const back = await joined('ci', repo, 9, headI);
@@ -370,7 +370,7 @@ test('merge queue: a served repository is joined only through the CI door', { ti
       repo = 'fixture/join-only-t6-renew'; await serve('holder', 'ci', repo);
       const r6 = await claim('holder'), headR = '0a'.repeat(20);
       await admitted('ci', r6, repo, 10, headR); await joined('ci', repo, 10, headR);
-      await admin.query(`update clued_private.work_claims_v1 set merge_queued_at=now()-interval '60 minutes',merge_slot_taken_at=now()-interval '60 minutes',
+      await admin.query(`update whimwren_private.work_claims_v1 set merge_queued_at=now()-interval '60 minutes',merge_slot_taken_at=now()-interval '60 minutes',
         merge_slot_at=now()-interval '50 minutes',merge_slot_hard_cap_seconds=7200 where claim_id=$1`, [r6.claim.claim_id]);
       assert.equal(entry(await queue(users.served, repo), r6).state, 'lapsed');
       at = await now();
@@ -408,11 +408,11 @@ test('merge queue: a served repository is joined only through the CI door', { ti
     await t.test('T9 replay: the same idempotency_key returns the claim, writes no row and joins nothing', async () => {
       const repo = 'fixture/join-only-t9'; await serve('holder', 'ci', repo);
       const input = claimInput(await task('holder'), { trigger_refs: ['task:t9', ref(repo)] });
-      const first = committed(await call('holder', 'clued_work_claim_v1', input));
-      const whole = async () => (await admin.query('select to_jsonb(w) v from clued_private.work_claims_v1 w where w.claim_id=$1', [first.claim.claim_id])).rows[0].v;
-      const count = async () => (await admin.query('select count(*)::int n from clued_private.work_claims_v1 where user_id=$1', [users.served])).rows[0].n;
+      const first = committed(await call('holder', 'whimwren_work_claim_v1', input));
+      const whole = async () => (await admin.query('select to_jsonb(w) v from whimwren_private.work_claims_v1 w where w.claim_id=$1', [first.claim.claim_id])).rows[0].v;
+      const count = async () => (await admin.query('select count(*)::int n from whimwren_private.work_claims_v1 where user_id=$1', [users.served])).rows[0].n;
       const [rowBefore, countBefore] = [await whole(), await count()];
-      const again = committed(await call('holder', 'clued_work_claim_v1', input));
+      const again = committed(await call('holder', 'whimwren_work_claim_v1', input));
       assert.deepEqual([again.replayed, again.claim.claim_id], [true, first.claim.claim_id]);
       assert.equal(await count(), countBefore, 'no new claim row');
       const rowAfter = await whole();
@@ -465,20 +465,20 @@ test('merge queue: a served repository is joined only through the CI door', { ti
       // The handover core lands only on a node it has heard (20261114120000): gapci2 is a registered node that just reported.
       const project = uuid(), jwk = () => ({ kty: 'EC', crv: 'P-256', x: crypto.randomBytes(32).toString('base64url'), y: crypto.randomBytes(32).toString('base64url') });
       await admin.query('begin');
-      await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key,project_schema_version,project_recognized_v2)
+      await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,project_schema_version,project_recognized_v2)
         values($1,$2,$3,$3,$4,2,true)`, [project, users.gap, 'join-only-' + project, 'project:' + project]);
-      await admin.query(`insert into clued_private.project_lifecycle_v2_dispositions(project_id,user_id,disposition,disposition_reason,
+      await admin.query(`insert into whimwren_private.project_lifecycle_v2_dispositions(project_id,user_id,disposition,disposition_reason,
         recognition_confidence,recognition_source,basis,disposition_hash)
         values($1,$2,'recognized_project','Synthetic isolated database fixture',1,'v2_explicit_create','{}',$3)`, [project, users.gap, hash()]);
       await admin.query('commit');
-      await admin.query(`insert into clued_private.ci_nodes_v1(user_id,project_id,binding_id,name,profile,profile_sha256,
+      await admin.query(`insert into whimwren_private.ci_nodes_v1(user_id,project_id,binding_id,name,profile,profile_sha256,
         identity_public_jwk,encryption_public_jwk,identity_fingerprint,encryption_fingerprint,registration_digest,idempotency_key)
         values($1,$2,$3,'GAPCI2','{}'::jsonb,$4,$5,$6,$7,$8,$9,$10)`, [users.gap, project, ids.gapci2, hash(), jwk(), jwk(), hash(), hash(), hash(), uuid()]);
-      const beat = (await anon.query('select public.clued_work_verify_v1($1,$2) v', [tokens.gapci2, { scope: 'global', action: 'ci_node_heartbeat', state: 'NORMAL',
+      const beat = (await anon.query('select public.whimwren_work_verify_v1($1,$2) v', [tokens.gapci2, { scope: 'global', action: 'ci_node_heartbeat', state: 'NORMAL',
         mode: 'STANDBY', probe: 'not-held', ci_source_manifest_sha256: hash(), service_running: true, snapshot_age_seconds: 5 }])).rows[0].v;
       assert.equal(beat.status, 'ok', JSON.stringify(beat));
       // What the watchdog and the one-click handover both run: the old row is revoked now, the new one starts in five minutes.
-      await admin.query("select clued_private.binding_role_handover_core_v1($1,$2,$3,null,'{}'::jsonb)", [users.gap, ids.gapci, ids.gapci2]);
+      await admin.query("select whimwren_private.binding_role_handover_core_v1($1,$2,$3,null,'{}'::jsonb)", [users.gap, ids.gapci, ids.gapci2]);
       const a = await claim('gapholder', { trigger_refs: [ref(repo)] });
       assert.equal(a.claim.merge_queue, null, 'issued in the gap: ' + JSON.stringify(a.claim.merge_queue));
       await assertOut(users.gap, repo, a, 'A, issued in the gap');
@@ -486,7 +486,7 @@ test('merge queue: a served repository is joined only through the CI door', { ti
       assert.equal(renewed.merge_queue, null, 'a renewal in the gap: ' + JSON.stringify(renewed.merge_queue));
       await assertOut(users.gap, repo, later, 'the renewal in the gap');
       // Time passes: the new row has started.
-      await admin.query(`update clued_private.binding_roles_v1 set granted_at=now()-interval '10 minutes',effective_at=now()-interval '5 minutes'
+      await admin.query(`update whimwren_private.binding_roles_v1 set granted_at=now()-interval '10 minutes',effective_at=now()-interval '5 minutes'
         where binding_id=$1 and role='ci-admission' and revoked_at is null`, [ids.gapci2]);
       const b = await claim('gapholder'), headB = 'a1'.repeat(20);
       await admitted('gapci2', b, repo, 1, headB); await joined('gapci2', repo, 1, headB);
@@ -499,14 +499,14 @@ test('merge queue: a served repository is joined only through the CI door', { ti
     // The Owner revokes every resident row and marks a new one later: with no row the account is open (binding_role_admits_v1).
     await t.test('N6 the door sweeps even when it refuses the head', async () => {
       // gapci2 is the resident on duty (N1 moved the role to it; its row has started, whatever N1 reached).
-      await admin.query(`update clued_private.binding_roles_v1 set granted_at=now()-interval '10 minutes',effective_at=now()-interval '5 minutes'
+      await admin.query(`update whimwren_private.binding_roles_v1 set granted_at=now()-interval '10 minutes',effective_at=now()-interval '5 minutes'
         where binding_id=$1 and role='ci-admission' and revoked_at is null`, [ids.gapci2]);
       for (const repo of ['fixture/join-only-n6', 'fixture/join-only-n4', 'fixture/join-only-n5']) await serve('gapholder2', 'gapci2', repo);
       zero.c5 = await claim('gapholder2');
       await admitted('gapci2', zero.c5, 'fixture/join-only-n5', 50, 'c5'.repeat(20)); await joined('gapci2', 'fixture/join-only-n5', 50, 'c5'.repeat(20));
-      const revoke = (await admin.query(`insert into public.clued_audit_receipts(user_id,context_key,operation,object_type,object_id,version,metadata,status)
+      const revoke = (await admin.query(`insert into public.whimwren_audit_receipts(user_id,context_key,operation,object_type,object_id,version,metadata,status)
         values($1,'global','fixture_role','binding',$2,1,'{}','committed') returning id`, [users.gap, ids.gapci2])).rows[0].id;
-      await admin.query(`update clued_private.binding_roles_v1 set revoked_at=now(),revoked_receipt_id=$2
+      await admin.query(`update whimwren_private.binding_roles_v1 set revoked_at=now(),revoked_receipt_id=$2
         where user_id=$1 and role='ci-admission' and revoked_at is null`, [users.gap, revoke]);
       zero.a6 = await claim('gapholder2', { trigger_refs: [ref('fixture/join-only-n6')] });
       zero.a4 = await claim('gapholder2', { trigger_refs: [ref('fixture/join-only-n4')] });
@@ -515,7 +515,7 @@ test('merge queue: a served repository is joined only through the CI door', { ti
       assert.equal((await queue(users.gap, 'fixture/join-only-n4')).head?.claim_id, zero.a4.claim.claim_id);
       assert.equal(entry(await queue(users.gap, 'fixture/join-only-n5'), zero.a5).state, 'waiting');
       zero.c5before = { w: await row(zero.c5), marks: await marks(zero.c5) };
-      await admin.query(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,purpose)
+      await admin.query(`insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,purpose)
         values($1,$2,'ci-admission',now(),$3,'resident-node')`, [users.gap, ids.gapci, revoke]);
       const repo = 'fixture/join-only-n6', u = await claim('gapholder2'), head = 'a6'.repeat(20);
       await bound('gapci', u, repo, 6, head);
@@ -570,7 +570,7 @@ test('merge queue: a served repository is joined only through the CI door', { ti
       const e = await claim('holder'), head = '21'.repeat(20);
       await admitted('ci', e, repo, 21, head); await joined('ci', repo, 21, head);
       const epoch = Number((await row(e)).execution_epoch), w0 = await row(e);
-      const moved = committed(await call('holder2', 'clued_work_renew_v1', { scope: 'global', claim_id: e.claim.claim_id, fence: Number(w0.fence),
+      const moved = committed(await call('holder2', 'whimwren_work_renew_v1', { scope: 'global', claim_id: e.claim.claim_id, fence: Number(w0.fence),
         lease_version: Number(w0.lease_version), lease_key: e.lease_key, progress_ref: `reconnect:${uuid()}`, holder_session_ref: 'session-moved' }));
       assert.equal(moved.transferred, true, JSON.stringify(moved));
       assert.equal(Number((await row(e)).execution_epoch), epoch + 1, 'the admission is no longer of the current epoch');

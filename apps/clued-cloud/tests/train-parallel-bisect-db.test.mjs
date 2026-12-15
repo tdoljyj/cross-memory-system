@@ -55,7 +55,7 @@ async function stageRound(d, hx, items, label, { runs = true } = {}) {
   const baseSha = d.sha(`base of ${label}`);
   const staged = await d.stage(hx, items, { baseSha });
   assert.equal(staged.state, 'waiting_checks', JSON.stringify(staged));
-  if (!runs) await d.admin.query('delete from clued_private.ci_train_required_runs_v2 where batch_id=$1', [staged.batchId]);
+  if (!runs) await d.admin.query('delete from whimwren_private.ci_train_required_runs_v2 where batch_id=$1', [staged.batchId]);
   const acquired = await d.command(hx, 'batch_acquire', { batchId: staged.batchId });
   return { ...acquired, staged, baseSha, testSha: staged.testSha, requiredRunsSha256: acquired.requiredRunsSha256 };
 }
@@ -85,14 +85,14 @@ test('己″ 服务端：4 成员批一次拆出前后两半两个子批，父�
   assert.deepEqual(split.members.map(m => m.pr), [1781, 1782], JSON.stringify(split));
   assert.equal(split.sibling?.state, 'forming', JSON.stringify(split));
   assert.deepEqual(split.sibling.members.map(m => m.pr), [1783, 1784], JSON.stringify(split));
-  const rows = (await d.admin.query(`select batch_id,parent_batch_id,state,members from clued_private.ci_train_batches_v2
+  const rows = (await d.admin.query(`select batch_id,parent_batch_id,state,members from whimwren_private.ci_train_batches_v2
     where project_id=$1 and state<>'invalidated' order by batch_id`, [d.project])).rows;
   assert.equal(rows.length, 2, JSON.stringify(rows));
   for (const row of rows) {
     assert.equal(row.parent_batch_id, split.parentBatchId, JSON.stringify(row));
     assert.equal(row.state, 'forming', JSON.stringify(row));
   }
-  const parent = await d.one(d.admin, 'select state,bisection from clued_private.ci_train_batches_v2 where batch_id=$1',
+  const parent = await d.one(d.admin, 'select state,bisection from whimwren_private.ci_train_batches_v2 where batch_id=$1',
     [split.parentBatchId]);
   assert.equal(parent.state, 'invalidated', JSON.stringify(parent));
   assert.equal(parent.bisection.prefixBatchId, split.batchId, JSON.stringify(parent));
@@ -103,7 +103,7 @@ test('己″ 服务端：同一父批两个子批可同时未结；work_pending 
   const { d, hx, items } = await setup(t, [1791, 1792, 1793, 1794]);
   const split = await redBatch(d, hx, items);
   assert.equal(split.state, 'forming', JSON.stringify(split));
-  await d.admin.query(`update clued_private.ci_train_batches_v2 set expires_at=clock_timestamp()-interval '1 second'
+  await d.admin.query(`update whimwren_private.ci_train_batches_v2 set expires_at=clock_timestamp()-interval '1 second'
     where parent_batch_id=$1`, [split.parentBatchId]);
   const pending = await d.command(hx, 'work_pending');
   assert.equal(pending.status, 'ok', JSON.stringify(pending));
@@ -121,16 +121,16 @@ test('己″ 服务端：同一父批两个子批可同时未结；work_pending 
 test('己″ 服务端：并行二分函数不对任何 API 角色开放，且批目标索引放开为同一父批两个未结子批', async t => {
   const d = await drill(t);
   const { present } = await d.one(d.admin, `select to_regprocedure(
-    'clued_private.ci_train_batch_bisect_parallel_v1(clued_private.ci_nodes_v1,clued_private.ci_train_batches_v2,bigint,text,text,timestamptz,timestamptz,text,jsonb)'
+    'whimwren_private.ci_train_batch_bisect_parallel_v1(whimwren_private.ci_nodes_v1,whimwren_private.ci_train_batches_v2,bigint,text,text,timestamptz,timestamptz,text,jsonb)'
   ) is not null present`);
   assert.equal(present, true, '并行二分函数不存在');
   for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
     const { f } = await d.one(d.admin, `select has_function_privilege($1,
-      'clued_private.ci_train_batch_bisect_parallel_v1(clued_private.ci_nodes_v1,clued_private.ci_train_batches_v2,bigint,text,text,timestamptz,timestamptz,text,jsonb)',
+      'whimwren_private.ci_train_batch_bisect_parallel_v1(whimwren_private.ci_nodes_v1,whimwren_private.ci_train_batches_v2,bigint,text,text,timestamptz,timestamptz,text,jsonb)',
       'EXECUTE') f`, [role]);
     assert.equal(f, false, `${role} 能执行并行二分函数`);
   }
-  const indexes = (await d.admin.query(`select indexname,indexdef from pg_indexes where schemaname='clued_private'
+  const indexes = (await d.admin.query(`select indexname,indexdef from pg_indexes where schemaname='whimwren_private'
     and indexname in ('ci_train_batches_v2_open_target','ci_train_batches_v2_open_child_target') order by indexname`)).rows;
   assert.equal(indexes.length, 2, JSON.stringify(indexes));
   const openTarget = indexes.find(row => row.indexname === 'ci_train_batches_v2_open_target');
@@ -159,7 +159,7 @@ test('己″ PR-B：子批 RESIDENT_BASE_MOVED 建后继（base 换当前 main�
   const refused = await d.command(hx, 'batch_reserve', { baseSha: d.sha('new top base'), members: membersOf(items[0]) })
     .catch(error => ({ error_code: String(error?.message ?? error).includes('CI_NODE_CAPACITY_UNAVAILABLE') ? 'CI_NODE_CAPACITY_UNAVAILABLE' : String(error?.message ?? error) }));
   assert.equal(refused.error_code, 'ci_head_lease_held', JSON.stringify(refused));
-  await d.admin.query(`update clued_private.ci_train_batches_v2 set expires_at=clock_timestamp()-interval '1 second'
+  await d.admin.query(`update whimwren_private.ci_train_batches_v2 set expires_at=clock_timestamp()-interval '1 second'
     where parent_batch_id=$1`, [split.parentBatchId]);
   const acquired = await d.command(hx, 'batch_acquire', { batchId: split.batchId });
   const movedMain = d.sha('moved main after prefix landed');
@@ -171,7 +171,7 @@ test('己″ PR-B：子批 RESIDENT_BASE_MOVED 建后继（base 换当前 main�
   assert.equal(cleanup.successor?.baseSha, movedMain, JSON.stringify(cleanup));
   assert.equal(cleanup.successor?.parentBatchId, split.parentBatchId, JSON.stringify(cleanup));
   assert.deepEqual(cleanup.successor?.members.map(m => m.pr), [1831, 1832], JSON.stringify(cleanup));
-  const open = (await d.admin.query(`select batch_id,parent_batch_id,base_sha,state from clued_private.ci_train_batches_v2
+  const open = (await d.admin.query(`select batch_id,parent_batch_id,base_sha,state from whimwren_private.ci_train_batches_v2
     where project_id=$1 and state not in ('completed','invalidated') order by batch_id`, [d.project])).rows;
   assert.equal(open.length, 2, JSON.stringify(open));
   assert.ok(open.some(row => row.batch_id === cleanup.successor.batchId && row.base_sha === movedMain && row.parent_batch_id === split.parentBatchId),
@@ -251,10 +251,10 @@ test('B④：单成员 TRAIN_CHECK_UNDETERMINED_REPEATED 成功：成员出队�
   const kicked = await cleanupRepeated(d, hx, again);
   assert.equal(kicked.state, 'invalidated', JSON.stringify(kicked));
   assert.deepEqual((await d.command(hx, 'work_pending')).queue, [], '成员出队');
-  const { joins } = { joins: (await d.admin.query(`select pr::int,state from clued_private.ci_train_work_v2
+  const { joins } = { joins: (await d.admin.query(`select pr::int,state from whimwren_private.ci_train_work_v2
     where project_id=$1 and action='merge_queue_join' order by pr`, [d.project])).rows };
   assert.deepEqual(joins.map(row => [row.pr, row.state]), [[1911, 'released']], JSON.stringify(joins));
-  const slot = await d.one(d.admin, `select metadata from public.clued_audit_receipts
+  const slot = await d.one(d.admin, `select metadata from public.whimwren_audit_receipts
     where operation='work_claim_merge_slot_return' and metadata->>'why'='ci_failed' order by created_at desc limit 1`);
   assert.equal(slot?.metadata?.ref?.head_sha, items[0].head_sha, `并发槽未记 failed ${JSON.stringify(slot)}`);
   const settled = ((await d.command(hx, 'work_pending')).settled ?? []).filter(row => row.pr === 1911);
@@ -269,7 +269,7 @@ test('B④：单成员 TRAIN_CHECK_UNDETERMINED_REPEATED 成功：成员出队�
 test('B⑤：落地批走 landing_reconcile 后，该批成员的无结论账行被删（账表行数 0）', async t => {
   const { d, hx, items } = await setup(t, [1941]);
   const rows = async () => (await d.one(d.admin,
-    `select count(*)::int n from clued_private.ci_train_undetermined_v1 where project_id=$1`, [d.project])).n;
+    `select count(*)::int n from whimwren_private.ci_train_undetermined_v1 where project_id=$1`, [d.project])).n;
   const first = await stageRound(d, hx, items, 'b5 first round');
   assert.equal((await cleanupUndetermined(d, hx, first)).state, 'invalidated');
   assert.equal(await rows(), 1, 'TRAIN_CHECK_UNDETERMINED 作废记一笔');
@@ -287,8 +287,8 @@ test('B⑥：迁移重入——同一库再执行一次迁移，ci_train_batch_v
   const migration = await readFile(new URL('../supabase/migrations/20261203200000_train_undetermined_cap_v1.sql',
     import.meta.url), 'utf8');
   const bodies = async () => d.one(d.admin, `select
-    pg_get_functiondef('clued_private.ci_train_batch_view_v2(clued_private.ci_train_batches_v2)'::regprocedure) view_body,
-    pg_get_functiondef('clued_private.ci_train_batch_command_v2(clued_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)'::regprocedure) command_body`);
+    pg_get_functiondef('whimwren_private.ci_train_batch_view_v2(whimwren_private.ci_train_batches_v2)'::regprocedure) view_body,
+    pg_get_functiondef('whimwren_private.ci_train_batch_command_v2(whimwren_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)'::regprocedure) command_body`);
   const before = await bodies();
   await d.admin.query(migration);
   assert.deepEqual(await bodies(), before, '重入后函数体必须不变');
@@ -300,8 +300,8 @@ test('B⑥′：迁移重入——再执行一次 20261205100000_train_staging_h
   const migration = await readFile(new URL('../supabase/migrations/20261205100000_train_staging_hosted_v1.sql',
     import.meta.url), 'utf8');
   const bodies = async () => d.one(d.admin, `select
-    pg_get_functiondef('clued_private.ci_train_batch_command_v2(clued_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)'::regprocedure) command_body,
-    pg_get_functiondef('clued_private.ci_train_required_run_command_v2(clued_private.ci_nodes_v1,clued_private.ci_train_batches_v2,jsonb,jsonb)'::regprocedure) run_body`);
+    pg_get_functiondef('whimwren_private.ci_train_batch_command_v2(whimwren_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)'::regprocedure) command_body,
+    pg_get_functiondef('whimwren_private.ci_train_required_run_command_v2(whimwren_private.ci_nodes_v1,whimwren_private.ci_train_batches_v2,jsonb,jsonb)'::regprocedure) run_body`);
   const before = await bodies();
   await d.admin.query(migration);
   assert.deepEqual(await bodies(), before, '重入后函数体必须不变');
@@ -323,7 +323,7 @@ async function stageAt(d, hx, items, baseSha) {
 // 二分出的 forming 子批走完封批、推暂存、登记运行（d.stage 在 batch_reserve 之后的同一段）。先让两个子批的持有到期再取前半
 // （同一节点同时持有两个未结批会被 CI_NODE_CAPACITY_UNAVAILABLE 拒）。
 async function stageChild(d, hx, child, label, runBase) {
-  await d.admin.query(`update clued_private.ci_train_batches_v2 set expires_at=clock_timestamp()-interval '1 second'
+  await d.admin.query(`update whimwren_private.ci_train_batches_v2 set expires_at=clock_timestamp()-interval '1 second'
     where parent_batch_id=$1`, [child.parentBatchId]);
   const held = await d.command(hx, 'batch_acquire', { batchId: child.batchId });
   const handle = batchOf(held);
@@ -357,22 +357,22 @@ test('S1 单成员 [A]@X 无结论作废后再组 [A]@X：forming、round=2、pr
   assert.equal((await cleanupUndetermined(d, hx, first)).state, 'invalidated');
   // 占用者不是作废批：不加轮。第一轮那行暂改成已完成（模拟已落地的同号批）：找轮函数答 ci_head_lease_completed；
   // 组批整条命令也被拒（成员校验先于批号，答 ci_work_lease_stale），不新增批行。改回作废后再组。
-  await d.admin.query(`update clued_private.ci_train_batches_v2 set state='completed' where batch_id=$1`, [first.batchId]);
-  const probe = await d.one(d.admin, `select clued_private.ci_train_batch_round_v1(b) as r from clued_private.ci_train_batches_v2 b
+  await d.admin.query(`update whimwren_private.ci_train_batches_v2 set state='completed' where batch_id=$1`, [first.batchId]);
+  const probe = await d.one(d.admin, `select whimwren_private.ci_train_batch_round_v1(b) as r from whimwren_private.ci_train_batches_v2 b
     where b.batch_id=$1`, [first.batchId]);
   assert.equal(probe.r.error_code, 'ci_head_lease_completed', JSON.stringify(probe.r));
-  const rows = async () => Number((await d.one(d.admin, 'select count(*) as n from clued_private.ci_train_batches_v2')).n);
+  const rows = async () => Number((await d.one(d.admin, 'select count(*) as n from whimwren_private.ci_train_batches_v2')).n);
   const before = await rows();
   const refused = await caught(d.command(hx, 'batch_reserve', { baseSha: X, members: membersOf(...items) }));
   assert.equal(refused.status, 'rejected', JSON.stringify(refused));
   assert.equal(await rows(), before);
-  await d.admin.query(`update clued_private.ci_train_batches_v2 set state='invalidated' where batch_id=$1`, [first.batchId]);
+  await d.admin.query(`update whimwren_private.ci_train_batches_v2 set state='invalidated' where batch_id=$1`, [first.batchId]);
   const again = await stageAt(d, hx, items, X);
   assert.equal(again.round, 2, JSON.stringify(again));
   assert.equal(again.priorUndetermined, true, JSON.stringify(again));
   assert.notEqual(again.batchId, first.batchId);
   assert.equal(again.batchId, keyOfView(d, again, 2));
-  assert.equal((await d.one(d.admin, 'select round from clued_private.ci_train_batches_v2 where batch_id=$1', [again.batchId])).round, 2);
+  assert.equal((await d.one(d.admin, 'select round from whimwren_private.ci_train_batches_v2 where batch_id=$1', [again.batchId])).round, 2);
 });
 
 // S2（本次现场，修前红：无结论二分的前半 [A] 与第一轮 [A] 同批号，batch_bisect 被拒 ci_head_lease_completed）。
@@ -392,7 +392,7 @@ test('S2 [A]@X 无结论作废后组 [A,B]@X 再无结论二分：前半 [A] rou
   assert.equal(split.sibling.batchId, keyOfView(d, split.sibling));
   assert.equal(split.priorUndetermined, true, JSON.stringify(split));
   assert.equal(split.sibling.priorUndetermined, false, JSON.stringify(split));
-  const parent = await d.one(d.admin, 'select bisection from clued_private.ci_train_batches_v2 where batch_id=$1', [pair.batchId]);
+  const parent = await d.one(d.admin, 'select bisection from whimwren_private.ci_train_batches_v2 where batch_id=$1', [pair.batchId]);
   assert.deepEqual([parent.bisection.prefixBatchId, parent.bisection.suffixBatchId], [split.batchId, split.sibling.batchId]);
 });
 
@@ -409,10 +409,10 @@ test('S3 接 S2：前半 [A] 再无结论，batch_cleanup TRAIN_CHECK_UNDETERMIN
   assert.equal(prefix.priorUndetermined, true, JSON.stringify(prefix));
   const kicked = await cleanupRepeated(d, hx, prefix);
   assert.equal(kicked.state, 'invalidated', JSON.stringify(kicked));
-  const joins = (await d.admin.query(`select pr::int,state from clued_private.ci_train_work_v2
+  const joins = (await d.admin.query(`select pr::int,state from whimwren_private.ci_train_work_v2
     where project_id=$1 and action='merge_queue_join' order by pr`, [d.project])).rows;
   assert.deepEqual(joins.map(row => [row.pr, row.state]), [[1971, 'released'], [1972, 'completed']], JSON.stringify(joins));
-  const slot = await d.one(d.admin, `select metadata from public.clued_audit_receipts
+  const slot = await d.one(d.admin, `select metadata from public.whimwren_audit_receipts
     where operation='work_claim_merge_slot_return' and metadata->>'why'='ci_failed' order by created_at desc limit 1`);
   assert.equal(slot?.metadata?.ref?.head_sha, items[0].head_sha, `并发槽未记 failed ${JSON.stringify(slot)}`);
   const settled = ((await d.command(hx, 'work_pending')).settled ?? []).filter(row => row.pr === 1971);
@@ -425,8 +425,8 @@ test('S4 无冲突批 round=1、批号与旧公式相同（固定已知批号对
   const fixed = { user_id: '00000000-0000-4000-8000-0000000000a1', project_id: '00000000-0000-4000-8000-0000000000a2', repository_id: 1,
     target_branch: 'main', base_sha: 'a'.repeat(40), source_manifest_sha256: 'c'.repeat(64), policy_version: 'policy-1',
     members: [{ pr: 7, headSha: 'b'.repeat(40), claimId: '00000007-2222-4333-8444-555555555555', fence: 3, epoch: 1 }] };
-  const keyOf = async extra => (await d.one(d.admin, `select clued_private.ci_train_batch_key_v2(
-    jsonb_populate_record(null::clued_private.ci_train_batches_v2,$1::jsonb)) k`, [JSON.stringify({ ...fixed, ...extra })])).k;
+  const keyOf = async extra => (await d.one(d.admin, `select whimwren_private.ci_train_batch_key_v2(
+    jsonb_populate_record(null::whimwren_private.ci_train_batches_v2,$1::jsonb)) k`, [JSON.stringify({ ...fixed, ...extra })])).k;
   const FIXED_BATCH_DIGEST = 'b59f64c400465712566dc4a78c39130270f302612706f2f3b091a02d339fa21d';
   assert.equal(await keyOf({}), FIXED_BATCH_DIGEST, 'round 缺省（空）按 1');
   assert.equal(await keyOf({ round: 1 }), FIXED_BATCH_DIGEST);
@@ -445,10 +445,10 @@ test('S5 迁移重入：再执行一次 20261204235000_train_batch_round_v1，�
   const d = await drill(t);
   const migration = await readFile(new URL('../supabase/migrations/20261204235000_train_batch_round_v1.sql', import.meta.url), 'utf8');
   const bodies = async () => d.one(d.admin, `select
-    pg_get_functiondef('clued_private.ci_train_batch_key_v2(clued_private.ci_train_batches_v2)'::regprocedure) key_body,
-    pg_get_functiondef('clued_private.ci_train_batch_view_v2(clued_private.ci_train_batches_v2)'::regprocedure) view_body,
-    pg_get_functiondef('clued_private.ci_train_batch_command_v2(clued_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)'::regprocedure) command_body,
-    pg_get_functiondef('clued_private.ci_train_batch_bisect_parallel_v1(clued_private.ci_nodes_v1,clued_private.ci_train_batches_v2,bigint,text,text,timestamptz,timestamptz,text,jsonb)'::regprocedure) bisect_body`);
+    pg_get_functiondef('whimwren_private.ci_train_batch_key_v2(whimwren_private.ci_train_batches_v2)'::regprocedure) key_body,
+    pg_get_functiondef('whimwren_private.ci_train_batch_view_v2(whimwren_private.ci_train_batches_v2)'::regprocedure) view_body,
+    pg_get_functiondef('whimwren_private.ci_train_batch_command_v2(whimwren_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)'::regprocedure) command_body,
+    pg_get_functiondef('whimwren_private.ci_train_batch_bisect_parallel_v1(whimwren_private.ci_nodes_v1,whimwren_private.ci_train_batches_v2,bigint,text,text,timestamptz,timestamptz,text,jsonb)'::regprocedure) bisect_body`);
   const before = await bodies();
   await d.admin.query(migration);
   assert.deepEqual(await bodies(), before, '重入后函数体必须不变');

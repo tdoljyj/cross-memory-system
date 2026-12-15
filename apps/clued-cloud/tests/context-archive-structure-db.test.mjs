@@ -23,7 +23,7 @@ import { MIGRATE_MODE_SQL, PLATFORM_SQL } from '../scripts/production-schema-dri
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const C1A_MIGRATION = '20261124140000_context_archive_structure_v1.sql';
-const BATCHES = 'clued_private.context_archive_batches_v1';
+const BATCHES = 'whimwren_private.context_archive_batches_v1';
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
 
@@ -70,27 +70,27 @@ test('context archive structure: deleting an old checkpoint takes nothing else w
     const actor = async label => {
       const user = uuid(), token = hash();
       await admin.query('insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())', [user, `${label}@example.invalid`]);
-      await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+      await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic',$2,$3,array['context:read','context:write','audit:read'],array['global'])`, [user, label, token]);
       const rpc = (name, input) => workerGatewayRpc(gateway, name, token, input);
-      const restore = () => rpc('clued_mcp_restore', { context_key: 'global', response_view: 'structured', event_order: 'oldest' });
+      const restore = () => rpc('whimwren_mcp_restore', { context_key: 'global', response_view: 'structured', event_order: 'oldest' });
       // One session: append `count` events, then (optionally) commit a checkpoint that absorbs exactly those events.
       const round = async (marker, count, commit = true) => {
         const session = await restore();
         let version = session.version;
         const events = [];
         for (let index = 0; index < count; index += 1) {
-          const event = await rpc('clued_mcp_append_event', { context_key: 'global', session_token: session.session_token,
+          const event = await rpc('whimwren_mcp_append_event', { context_key: 'global', session_token: session.session_token,
             base_version: version, event_type: 'note', payload: { marker: `${marker}-${index}` }, idempotency_key: uuid() });
           version = event.version;
           events.push(Number(event.event_id));
         }
         if (!commit) return { events };
-        const checkpoint = await rpc('clued_mcp_commit_checkpoint', { context_key: 'global', session_token: session.session_token,
+        const checkpoint = await rpc('whimwren_mcp_commit_checkpoint', { context_key: 'global', session_token: session.session_token,
           base_version: version, snapshot: { marker }, summary: `summary ${marker}`, next_action: `next ${marker}`,
           idempotency_key: uuid(), coverage: { mode: 'explicit', contexts: ['global'], tracks: ['archive'], event_ids: events } });
         assert.equal(checkpoint.status, 'committed');
-        return { events, id: (await one('select checkpoint_id id from public.clued_context_heads where user_id=$1 and context_key=$2',
+        return { events, id: (await one('select checkpoint_id id from public.whimwren_context_heads where user_id=$1 and context_key=$2',
           [user, 'global'])).id };
       };
       // What a resuming agent is given, without the two values every restore makes anew.
@@ -100,15 +100,15 @@ test('context archive structure: deleting an old checkpoint takes nothing else w
       };
       const state = async () => ({
         resumed: await resumed(),
-        head: await one('select to_jsonb(h) v from public.clued_context_heads h where user_id=$1', [user]),
-        events: await all('select to_jsonb(e) v from public.clued_context_events e where user_id=$1 order by id', [user]),
-        absorbed: (await all('select event_id from public.clued_checkpoint_event_absorptions where user_id=$1 order by event_id', [user]))
+        head: await one('select to_jsonb(h) v from public.whimwren_context_heads h where user_id=$1', [user]),
+        events: await all('select to_jsonb(e) v from public.whimwren_context_events e where user_id=$1 order by id', [user]),
+        absorbed: (await all('select event_id from public.whimwren_checkpoint_event_absorptions where user_id=$1 order by event_id', [user]))
           .map(row => Number(row.event_id)),
-        checkpoints: (await all('select id from public.clued_context_checkpoints where user_id=$1 order by version', [user])).map(row => row.id),
+        checkpoints: (await all('select id from public.whimwren_context_checkpoints where user_id=$1 order by version', [user])).map(row => row.id),
       });
       return { user, round, state };
     };
-    const checkpoint = id => one('select to_jsonb(c) v from public.clued_context_checkpoints c where id=$1', [id]);
+    const checkpoint = id => one('select to_jsonb(c) v from public.whimwren_context_checkpoints c where id=$1', [id]);
 
     // ---- stock, written before the migration ------------------------------------------------------------------
     // A: four checkpoints in a chain, each absorbed two events, and two events still pending after the fourth.
@@ -120,7 +120,7 @@ test('context archive structure: deleting an old checkpoint takes nothing else w
     const b = await actor('archive-absorption');
     const b1 = await b.round('b1', 3), b2 = await b.round('b2', 1);
     await b.round('b-pending', 1, false);
-    await admin.query('update public.clued_context_checkpoints set previous_checkpoint_id=null where id=$1', [b2.id]);
+    await admin.query('update public.whimwren_context_checkpoints set previous_checkpoint_id=null where id=$1', [b2.id]);
     // C: one checkpoint, the current one.
     const c = await actor('archive-current');
     const c1 = await c.round('c1', 2);
@@ -140,11 +140,11 @@ test('context archive structure: deleting an old checkpoint takes nothing else w
     const structure = async () => ({
       table: (await one('select to_regclass($1) is not null present', [BATCHES])).present,
       constraints: await all(`select conrelid::regclass::text t, conname, pg_get_constraintdef(oid) d from pg_constraint
-        where conrelid in ('public.clued_context_heads'::regclass,'public.clued_context_checkpoints'::regclass,
-          'public.clued_checkpoint_event_absorptions'::regclass) order by 1,2`),
+        where conrelid in ('public.whimwren_context_heads'::regclass,'public.whimwren_context_checkpoints'::regclass,
+          'public.whimwren_checkpoint_event_absorptions'::regclass) order by 1,2`),
       indexes: await all(`select indexrelid::regclass::text i, pg_get_indexdef(indexrelid) d from pg_index
-        where indrelid in ('public.clued_context_heads'::regclass,'public.clued_context_checkpoints'::regclass,
-          'public.clued_checkpoint_event_absorptions'::regclass) order by 1`),
+        where indrelid in ('public.whimwren_context_heads'::regclass,'public.whimwren_context_checkpoints'::regclass,
+          'public.whimwren_checkpoint_event_absorptions'::regclass) order by 1`),
     });
 
     await t.test('a lock the migration cannot take within its lock timeout fails it with 55P03 and changes nothing', async () => {
@@ -152,7 +152,7 @@ test('context archive structure: deleting an old checkpoint takes nothing else w
       assert.match(text, /^set local lock_timeout='5s';/, 'the first statement bounds every lock wait');
       const untouched = await structure();
       await other.query('begin');
-      await other.query('lock table public.clued_context_checkpoints in access share mode');
+      await other.query('lock table public.whimwren_context_checkpoints in access share mode');
       const started = Date.now();
       try {
         await assert.rejects(migrate(admin, text), error => error.code === '55P03');
@@ -169,20 +169,20 @@ test('context archive structure: deleting an old checkpoint takes nothing else w
 
     await t.test('foreign keys: head refuses, absorption record and successor let go', async () => {
       const action = async (table, column) => (await all(`select c.confdeltype::text action from pg_constraint c
-        where c.conrelid=$1::regclass and c.contype='f' and c.confrelid='public.clued_context_checkpoints'::regclass
+        where c.conrelid=$1::regclass and c.contype='f' and c.confrelid='public.whimwren_context_checkpoints'::regclass
           and c.conkey=array(select a.attnum from pg_attribute a where a.attrelid=c.conrelid and a.attname=$2)`, [table, column]))
         .map(row => row.action);
-      assert.deepEqual(await action('public.clued_context_heads', 'checkpoint_id'), ['a'], 'head: no action');
-      assert.deepEqual(await action('public.clued_checkpoint_event_absorptions', 'checkpoint_id'), ['n'], 'absorption: set null');
-      assert.deepEqual(await action('public.clued_context_checkpoints', 'previous_checkpoint_id'), ['n'], 'predecessor: set null');
+      assert.deepEqual(await action('public.whimwren_context_heads', 'checkpoint_id'), ['a'], 'head: no action');
+      assert.deepEqual(await action('public.whimwren_checkpoint_event_absorptions', 'checkpoint_id'), ['n'], 'absorption: set null');
+      assert.deepEqual(await action('public.whimwren_context_checkpoints', 'previous_checkpoint_id'), ['n'], 'predecessor: set null');
     });
 
     await t.test('absorption record: one row per event is the primary key, the checkpoint may be gone', async () => {
       const keys = await all(`select c.contype::text kind, array(select a.attname::text from unnest(c.conkey) with ordinality k(attnum,pos)
           join pg_attribute a on a.attrelid=c.conrelid and a.attnum=k.attnum order by k.pos) columns
-        from pg_constraint c where c.conrelid='public.clued_checkpoint_event_absorptions'::regclass and c.contype in ('p','u')`);
+        from pg_constraint c where c.conrelid='public.whimwren_checkpoint_event_absorptions'::regclass and c.contype in ('p','u')`);
       assert.deepEqual(keys, [{ kind: 'p', columns: ['user_id', 'context_key', 'event_id'] }]);
-      assert.equal((await one(`select attnotnull n from pg_attribute where attrelid='public.clued_checkpoint_event_absorptions'::regclass
+      assert.equal((await one(`select attnotnull n from pg_attribute where attrelid='public.whimwren_checkpoint_event_absorptions'::regclass
         and attname='checkpoint_id'`)).n, false);
     });
 
@@ -191,29 +191,29 @@ test('context archive structure: deleting an old checkpoint takes nothing else w
         where i.indrelid=$1::regclass and i.indpred is not null and i.indnatts=1
           and i.indkey[0]=(select a.attnum from pg_attribute a where a.attrelid=i.indrelid and a.attname=$2)`, [table, column]))
         .map(row => row.predicate);
-      assert.deepEqual(await partial('public.clued_checkpoint_event_absorptions', 'checkpoint_id'), ['(checkpoint_id IS NOT NULL)']);
-      assert.deepEqual(await partial('public.clued_context_checkpoints', 'previous_checkpoint_id'), ['(previous_checkpoint_id IS NOT NULL)']);
+      assert.deepEqual(await partial('public.whimwren_checkpoint_event_absorptions', 'checkpoint_id'), ['(checkpoint_id IS NOT NULL)']);
+      assert.deepEqual(await partial('public.whimwren_context_checkpoints', 'previous_checkpoint_id'), ['(previous_checkpoint_id IS NOT NULL)']);
     });
 
     await t.test('the current checkpoint cannot be deleted: the database refuses and the head still points at it', async () => {
-      await assert.rejects(admin.query('delete from public.clued_context_checkpoints where id=$1', [c1.id]),
+      await assert.rejects(admin.query('delete from public.whimwren_context_checkpoints where id=$1', [c1.id]),
         error => error.code === '23503');
       assert.deepEqual(await c.state(), before.c);
-      await assert.rejects(admin.query('delete from public.clued_context_checkpoints where id=$1', [a4.id]),
+      await assert.rejects(admin.query('delete from public.whimwren_context_checkpoints where id=$1', [a4.id]),
         error => error.code === '23503');
     });
 
     await t.test('deleting a checkpoint keeps its absorption record: no absorbed event becomes pending again', async () => {
-      const cached = () => one(`select count(*)::int n from clued_private.search_text_v1 where source='checkpoint' and source_id=$1`, [b1.id]);
+      const cached = () => one(`select count(*)::int n from whimwren_private.search_text_v1 where source='checkpoint' and source_id=$1`, [b1.id]);
       assert.equal((await cached()).n, 1);
-      assert.equal((await admin.query('delete from public.clued_context_checkpoints where id=$1', [b1.id])).rowCount, 1);
+      assert.equal((await admin.query('delete from public.whimwren_context_checkpoints where id=$1', [b1.id])).rowCount, 1);
       const after = await b.state();
       assert.deepEqual(after.checkpoints, [b2.id]);
       assert.deepEqual(after.absorbed, before.b.absorbed);
       assert.deepEqual(after.events, before.b.events);
       assert.deepEqual(after.head, before.b.head);
       assert.deepEqual(after.resumed, before.b.resumed);
-      assert.deepEqual(await all(`select event_id::int event_id, checkpoint_id from public.clued_checkpoint_event_absorptions
+      assert.deepEqual(await all(`select event_id::int event_id, checkpoint_id from public.whimwren_checkpoint_event_absorptions
         where user_id=$1 order by event_id`, [b.user]),
       [...b1.events.map(event_id => ({ event_id, checkpoint_id: null })), ...b2.events.map(event_id => ({ event_id, checkpoint_id: b2.id }))]);
       assert.equal((await cached()).n, 0, 'the search text of the deleted checkpoint goes with it');
@@ -221,7 +221,7 @@ test('context archive structure: deleting an old checkpoint takes nothing else w
 
     await t.test('versions one to three are deleted while the fourth stays online and current, its predecessor empty', async () => {
       const fourth = (await checkpoint(a4.id)).v;
-      assert.equal((await admin.query('delete from public.clued_context_checkpoints where id=any($1::uuid[])',
+      assert.equal((await admin.query('delete from public.whimwren_context_checkpoints where id=any($1::uuid[])',
         [[a1.id, a2.id, a3.id]])).rowCount, 3);
       const after = await a.state();
       assert.deepEqual(after.checkpoints, [a4.id]);
@@ -243,7 +243,7 @@ test('context archive structure: deleting an old checkpoint takes nothing else w
       assert.deepEqual(table, { rls: true, policies: 0 });
       for (const role of ['public', 'anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
         const held = await all(`select privilege_type from information_schema.role_table_grants
-          where table_schema='clued_private' and table_name='context_archive_batches_v1' and grantee=$1`, [role === 'public' ? 'PUBLIC' : role]);
+          where table_schema='whimwren_private' and table_name='context_archive_batches_v1' and grantee=$1`, [role === 'public' ? 'PUBLIC' : role]);
         assert.deepEqual(held, [], `${role} holds nothing on the archive index`);
       }
       assert.deepEqual((await all(`select a.attname::text name, format_type(a.atttypid,a.atttypmod) type, a.attnotnull required
@@ -295,7 +295,7 @@ test('context archive structure: deleting an old checkpoint takes nothing else w
     await t.test('deleting a user still removes the head together with its current checkpoint', async () => {
       // The head no longer goes with its checkpoint, but both go with their user in the same statement.
       await admin.query('delete from auth.users where id=$1', [c.user]);
-      for (const table of ['clued_context_heads', 'clued_context_checkpoints', 'clued_checkpoint_event_absorptions', 'clued_context_events']) {
+      for (const table of ['whimwren_context_heads', 'whimwren_context_checkpoints', 'whimwren_checkpoint_event_absorptions', 'whimwren_context_events']) {
         assert.equal((await one(`select count(*)::int n from public.${table} where user_id=$1`, [c.user])).n, 0, table);
       }
     });

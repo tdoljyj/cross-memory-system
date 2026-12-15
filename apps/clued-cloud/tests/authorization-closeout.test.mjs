@@ -16,8 +16,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // authorized successors. Keep its real replay and separately prove the current
 // catalog rather than asking the historical seal to accept a changed body.
 async function applyQualifiedMigrations(admin, names) {
-  const targets = ['public.clued_project_mutate(text,jsonb)',
-    'public.clued_development_owner_v14(jsonb)', 'public.clued_authorization_manage_v12(jsonb)'];
+  const targets = ['public.whimwren_project_mutate(text,jsonb)',
+    'public.whimwren_development_owner_v14(jsonb)', 'public.whimwren_authorization_manage_v12(jsonb)'];
   const catalog = async () => (await admin.query(`select p.oid, p.oid::regprocedure::text signature,
     pg_get_userbyid(p.proowner) owner,p.prosecdef,p.proconfig,p.proacl::text acl
     from pg_proc p where p.oid=any($1::regprocedure[]) order by p.oid`, [targets])).rows;
@@ -42,7 +42,7 @@ async function applyQualifiedMigrations(admin, names) {
     try { await admin.query(sql); }
     catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     if (name === '20261014044323_all_contexts_authorization_v2.sql') {
-      assert.equal((await admin.query('select clued_private.authorization_serialization_ready_v2() ready')).rows[0].ready, false);
+      assert.equal((await admin.query('select whimwren_private.authorization_serialization_ready_v2() ready')).rows[0].ready, false);
     }
   }
   assert.ok(originalTargets, 'both successors run only after the bounded closeout proof');

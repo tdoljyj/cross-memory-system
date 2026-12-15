@@ -36,7 +36,7 @@ const ref=process.env.D01D02_SOURCE_REF;
 const candidate='20261117050000_storage_runtime_authority_v1.sql';
 const migration=await fs.readFile(standalone?path.join(here,candidate):path.join(cloud,'supabase/migrations',candidate),'utf8');
 const helper=migration.split('-- Apply the exact registered profile;')[0];
-const sig='clued_private.storage_runtime_authority_repair_v1(uuid,uuid,text,uuid,bigint,text)';
+const sig='whimwren_private.storage_runtime_authority_repair_v1(uuid,uuid,text,uuid,bigint,text)';
 
 test('runtime reference repair preserves frozen layout and creates independently verifiable qualification',{timeout:300000},async t=>{
  const temp=await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()),'clued-runtime-authority-'));
@@ -67,25 +67,25 @@ test('runtime reference repair preserves frozen layout and creates independently
   const owner=id(),other=id(),project=id(),profileDecision=id(),old=id(),successor=id();
   await db.query("insert into auth.users(id,email) values($1,'runtime-owner@synthetic.invalid'),($2,'other@synthetic.invalid')",[owner,other]);
   await db.query('begin');
-  await db.query('select clued_private.authorization_writer_guard_v2($1)',[owner]);
-  await db.query("insert into public.clued_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at) values($1,$2,'Runtime fixture','runtime fixture',$3,'confirmed',now())",[project,owner,'project:'+project]);
+  await db.query('select whimwren_private.authorization_writer_guard_v2($1)',[owner]);
+  await db.query("insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at) values($1,$2,'Runtime fixture','runtime fixture',$3,'confirmed',now())",[project,owner,'project:'+project]);
   await db.query('commit');
-  for(const decision of [profileDecision,old,successor])await db.query(`insert into public.clued_memories(id,user_id,title,content,scope,project_id,record_type,status,record_schema_version,lifecycle_status,
+  for(const decision of [profileDecision,old,successor])await db.query(`insert into public.whimwren_memories(id,user_id,title,content,scope,project_id,record_type,status,record_schema_version,lifecycle_status,
    canonical_scope,type_fields,relations,source_refs,authority,confidence_reason,content_hash) values($1,$2,'Explicit synthetic Decision','Fixture authority only','project',$3,'decision','active',1,'active',$4,
    '{"rationale":"Synthetic qualification"}','{}','{}','user_explicit','Owner confirmed',$5)`,[decision,owner,project,'project:'+project,sha('synthetic-decision')]);
-  const register=async input=>(await db.query('select public.clued_resource_center_admin_v1($1,$2::jsonb) v',[owner,JSON.stringify({source_decision_id:profileDecision,idempotency_key:id(),...input})])).rows[0].v;
+  const register=async input=>(await db.query('select public.whimwren_resource_center_admin_v1($1,$2::jsonb) v',[owner,JSON.stringify({source_decision_id:profileDecision,idempotency_key:id(),...input})])).rows[0].v;
   const registered=await register({action:'profile_register',project_id:project,profile_version:'runtime-fixture/1',managed_root:'/synthetic/资料中心',root_folder_id:'synthetic-root',root_parent_id:'synthetic-parent',root_folder_version:'1'});
   assert.equal(registered.status,'committed');
   const profile=registered.target_refs.find(x=>x.role==='primary').id;
   await register({action:'artifact_register',profile_id:profile,path:'/synthetic/资料中心/工程',provider_file_id:'synthetic-track',provider_file_version:'1',target_kind:'directory',governance_class:'ordinary',delete_authority:false});
-  const qualification=(await db.query('select public.clued_storage_cloud_qualify_v1($1,$2::jsonb) v',[owner,JSON.stringify({profile_id:profile,base_version:1,source_decision_id:old,allowed_root_children:['工程'],idempotency_key:id()})])).rows[0].v;
+  const qualification=(await db.query('select public.whimwren_storage_cloud_qualify_v1($1,$2::jsonb) v',[owner,JSON.stringify({profile_id:profile,base_version:1,source_decision_id:old,allowed_root_children:['工程'],idempotency_key:id()})])).rows[0].v;
   assert.equal(qualification.status,'committed');
-  await db.query("update public.clued_memories set lifecycle_status='superseded',version=version+1 where id=$1",[old]);
-  await db.query("update public.clued_memories set relations=jsonb_build_object('supersedes',jsonb_build_array($2::text)) where id=$1",[successor,old]);
-  const before=(await db.query('select to_jsonb(p) profile,clued_private.m1_sha256(cloud_runtime) digest from clued_private.resource_center_profiles_v1 p where id=$1',[profile])).rows[0];
-  const oldReceipt=(await db.query('select to_jsonb(r) v from public.clued_audit_receipts r where id=$1',[qualification.receipt_id])).rows[0].v;
+  await db.query("update public.whimwren_memories set lifecycle_status='superseded',version=version+1 where id=$1",[old]);
+  await db.query("update public.whimwren_memories set relations=jsonb_build_object('supersedes',jsonb_build_array($2::text)) where id=$1",[successor,old]);
+  const before=(await db.query('select to_jsonb(p) profile,whimwren_private.m1_sha256(cloud_runtime) digest from whimwren_private.resource_center_profiles_v1 p where id=$1',[profile])).rows[0];
+  const oldReceipt=(await db.query('select to_jsonb(r) v from public.whimwren_audit_receipts r where id=$1',[qualification.receipt_id])).rows[0].v;
   const repair=async({actor=db,user=owner,target=profile,digest=before.digest,decision=successor,version=1,key=id()}={})=>
-   (await actor.query('select clued_private.storage_runtime_authority_repair_v1($1,$2,$3,$4,$5,$6) v',[user,target,digest,decision,version,key])).rows[0].v;
+   (await actor.query('select whimwren_private.storage_runtime_authority_repair_v1($1,$2,$3,$4,$5,$6) v',[user,target,digest,decision,version,key])).rows[0].v;
   const rollback=async fn=>{await db.query('begin');try{await fn();}finally{await db.query('rollback');}};
   const denied=e=>e.code==='42501'&&e.message==='storage_runtime_authority_denied';
   await t.test('ordinary callers cannot invoke the temporary deployment operation',async()=>{
@@ -101,26 +101,26 @@ test('runtime reference repair preserves frozen layout and creates independently
    await assert.rejects(repair({version:2}),denied);
   });
   await t.test('revoked old authority cannot be restored by the repair',()=>rollback(async()=>{
-   await db.query("update public.clued_memories set lifecycle_status='archived' where id=$1",[old]);
+   await db.query("update public.whimwren_memories set lifecycle_status='archived' where id=$1",[old]);
    await assert.rejects(repair(),denied);
   }));
   await t.test('unknown old Decision authority or lifecycle is rejected',async()=>{
    for(const column of ['authority','lifecycle_status'])await rollback(async()=>{
-    await db.query(`update public.clued_memories set ${column}=null where id=$1`,[old]);
+    await db.query(`update public.whimwren_memories set ${column}=null where id=$1`,[old]);
     await assert.rejects(repair(),denied);
    });
   });
   await t.test('unrelated or revoked successor does not qualify',async()=>{
-   await rollback(async()=>{await db.query("update public.clued_memories set relations='{}' where id=$1",[successor]);await assert.rejects(repair(),denied);});
-   await rollback(async()=>{await db.query("update public.clued_memories set lifecycle_status='archived' where id=$1",[successor]);await assert.rejects(repair(),denied);});
+   await rollback(async()=>{await db.query("update public.whimwren_memories set relations='{}' where id=$1",[successor]);await assert.rejects(repair(),denied);});
+   await rollback(async()=>{await db.query("update public.whimwren_memories set lifecycle_status='archived' where id=$1",[successor]);await assert.rejects(repair(),denied);});
   });
   await t.test('profile version/layout drift and revoked registered directory remain unavailable',async()=>{
-   await rollback(async()=>{await db.query('update clued_private.resource_center_profiles_v1 set version=version+1 where id=$1',[profile]);await assert.rejects(repair(),denied);});
-   await rollback(async()=>{await db.query("update clued_private.resource_center_artifacts_v1 set state='revoked' where profile_id=$1 and path like '%/工程'",[profile]);await assert.rejects(repair(),denied);});
+   await rollback(async()=>{await db.query('update whimwren_private.resource_center_profiles_v1 set version=version+1 where id=$1',[profile]);await assert.rejects(repair(),denied);});
+   await rollback(async()=>{await db.query("update whimwren_private.resource_center_artifacts_v1 set state='revoked' where profile_id=$1 and path like '%/工程'",[profile]);await assert.rejects(repair(),denied);});
   });
   await t.test('a fabricated qualification receipt or runtime digest is rejected',()=>rollback(async()=>{
-   await db.query("update clued_private.resource_center_profiles_v1 set cloud_runtime=jsonb_set(cloud_runtime,'{receipt_id}',to_jsonb($2::text)) where id=$1",[profile,registered.receipt_id]);
-   const digest=(await db.query('select clued_private.m1_sha256(cloud_runtime) v from clued_private.resource_center_profiles_v1 where id=$1',[profile])).rows[0].v;
+   await db.query("update whimwren_private.resource_center_profiles_v1 set cloud_runtime=jsonb_set(cloud_runtime,'{receipt_id}',to_jsonb($2::text)) where id=$1",[profile,registered.receipt_id]);
+   const digest=(await db.query('select whimwren_private.m1_sha256(cloud_runtime) v from whimwren_private.resource_center_profiles_v1 where id=$1',[profile])).rows[0].v;
    await assert.rejects(repair({digest}),denied);
   }));
   // Only immutable production selectors are rebound to this synthetic fixture.
@@ -139,7 +139,7 @@ test('runtime reference repair preserves frozen layout and creates independently
   await t.test('whole migration repairs the exact mapped subject and removes its temporary helper',()=>rollback(async()=>{
    await applyWhole(mappedMigration);
    assert.equal((await db.query('select to_regprocedure($1) v',[sig])).rows[0].v,null);
-   const after=(await db.query('select to_jsonb(p) v from clued_private.resource_center_profiles_v1 p where id=$1',[profile])).rows[0].v;
+   const after=(await db.query('select to_jsonb(p) v from whimwren_private.resource_center_profiles_v1 p where id=$1',[profile])).rows[0].v;
    assert.equal(after.cloud_runtime.source_decision_id,successor);
    const expected=structuredClone(before.profile);expected.cloud_runtime={...expected.cloud_runtime,source_decision_id:successor,decision_version:1,receipt_id:after.cloud_runtime.receipt_id};
    assert.deepEqual(after,expected);
@@ -156,18 +156,18 @@ test('runtime reference repair preserves frozen layout and creates independently
   });
   await t.test('successful repair changes only reference/version/receipt and preserves the previous proof',async()=>{
    const result=await repair();assert.equal(result.status,'committed');assert.notEqual(result.receipt_id,qualification.receipt_id);
-   const after=(await db.query('select to_jsonb(p) v from clued_private.resource_center_profiles_v1 p where id=$1',[profile])).rows[0].v;
+   const after=(await db.query('select to_jsonb(p) v from whimwren_private.resource_center_profiles_v1 p where id=$1',[profile])).rows[0].v;
    const expected=structuredClone(before.profile);expected.cloud_runtime={...expected.cloud_runtime,source_decision_id:successor,decision_version:1,receipt_id:result.receipt_id};
    assert.deepEqual(after,expected);
-   assert.deepEqual((await db.query('select to_jsonb(r) v from public.clued_audit_receipts r where id=$1',[qualification.receipt_id])).rows[0].v,oldReceipt);
-   const proof=(await db.query(`select exists(select 1 from public.clued_audit_receipts r join public.clued_context_events e on e.receipt_id=r.id and e.user_id=r.user_id
+   assert.deepEqual((await db.query('select to_jsonb(r) v from public.whimwren_audit_receipts r where id=$1',[qualification.receipt_id])).rows[0].v,oldReceipt);
+   const proof=(await db.query(`select exists(select 1 from public.whimwren_audit_receipts r join public.whimwren_context_events e on e.receipt_id=r.id and e.user_id=r.user_id
     where r.id=$1 and r.user_id=$2 and r.status='committed' and r.operation='storage_cloud_qualify'
-    and r.response_hash=clued_private.m1_sha256(r.canonical_result) and e.canonical_event_type='extension:storage:cloud_qualified'
+    and r.response_hash=whimwren_private.m1_sha256(r.canonical_result) and e.canonical_event_type='extension:storage:cloud_qualified'
     and e.result='success' and e.change_summary->>'profile_id'=$3 and e.change_summary->>'previous_receipt_id'=$4
-    and e.change_summary->>'runtime_digest'=clued_private.m1_sha256($5::jsonb-'receipt_id')) v`,[result.receipt_id,owner,profile,qualification.receipt_id,JSON.stringify(after.cloud_runtime)])).rows[0].v;
+    and e.change_summary->>'runtime_digest'=whimwren_private.m1_sha256($5::jsonb-'receipt_id')) v`,[result.receipt_id,owner,profile,qualification.receipt_id,JSON.stringify(after.cloud_runtime)])).rows[0].v;
    assert.equal(proof,true);
    await assert.rejects(repair(),e=>e.code==='40001');
-   assert.equal((await db.query('select lifecycle_status from public.clued_memories where id=$1',[old])).rows[0].lifecycle_status,'superseded');
+   assert.equal((await db.query('select lifecycle_status from public.whimwren_memories where id=$1',[old])).rows[0].lifecycle_status,'superseded');
   });
  }finally{
   for(const client of clients)await client.end().catch(()=>{});

@@ -33,16 +33,16 @@ test('typed C1 audit transport: actual database authorization and transaction bo
     try{await db.query(bytes);}catch(error){throw Error('Current transport prerequisite '+name+' failed',{cause:error});}}
   await allowRawTestBindings(db);
   const catalog=async()=> (await db.query(`select oid,proowner,proacl::text acl,proconfig,proargtypes::text args from pg_proc
-    where oid='public.clued_mcp_audit_receipts(text,jsonb)'::regprocedure`)).rows[0];
+    where oid='public.whimwren_mcp_audit_receipts(text,jsonb)'::regprocedure`)).rows[0];
   const beforeCatalog=await catalog();
-  const rpc=async(r,input)=>{try{return await workerGatewayRpc(db,'clued_mcp_audit_receipts',r.token,input);}
+  const rpc=async(r,input)=>{try{return await workerGatewayRpc(db,'whimwren_mcp_audit_receipts',r.token,input);}
     finally{const reset=async sql=>{try{await db.query(sql);}catch(error){if(error.code!=='25P02')throw error;}};
       await reset('reset role');await reset("select set_config('request.jwt.claims','{}',false)");}};
   const append=async(r,key,context='global',kind='admission_receipt',payload={})=>db.query(
-    'select clued_private.merge_measurement_append_v1($1,$2,$3,$4,$5::jsonb)',[r.user,context,kind,key,JSON.stringify(payload)]);
+    'select whimwren_private.merge_measurement_append_v1($1,$2,$3,$4,$5::jsonb)',[r.user,context,kind,key,JSON.stringify(payload)]);
   const make=async(contexts=['*'],scopes=['context:read','context:write','audit:read'])=>{const r={user:uuid(),token:crypto.randomBytes(32).toString('hex')};
     await db.query('insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())',[r.user,r.user+'@example.invalid']);
-    r.binding=(await db.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    r.binding=(await db.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'openai','private clock audit transport fixture',$2,$3,$4) returning id`,[r.user,r.token,scopes,contexts])).rows[0].id;
     await append(r,'bootstrap');return r;};
   const r=await make(),legacy=await rpc(r,{context_key:'global'}),legacyMeasurement=await rpc(r,{context_key:'global',measurement:{limit:1}});
@@ -101,29 +101,29 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   const open=(actor,extra={})=>rpc(actor,{context_key:'global',measurement:{operation:'clock_open',queue_ref:queue,...extra}});
   const seal=(actor,e,extra={})=>rpc(actor,{context_key:'global',measurement:{operation:'clock_seal',queue_ref:queue,epoch_id:e.pins.epoch_id,pins:e.pins,...extra}});
   const page=(actor,z,extra={})=>rpc(actor,{context_key:'global',measurement:{operation:'clock_page',queue_ref:queue,seal_id:z.measurement.seal_id,pins:z.pins,seal_pins:z.seal_pins,...extra}});
-  const counts=async(actor)=>(await db.query(`select (select count(*) from public.clued_audit_receipts where user_id=$1)::int receipts,
-    (select count(*) from clued_private.merge_measurement_events_v1 where user_id=$1)::int journal,
-    (select count(*) from clued_private.clock_source_epoch_candidate_v1 where user_id=$1)::int epochs,
-    (select count(*) from clued_private.clock_source_seals_candidate_v1 where user_id=$1)::int seals`,[actor.user])).rows[0];
+  const counts=async(actor)=>(await db.query(`select (select count(*) from public.whimwren_audit_receipts where user_id=$1)::int receipts,
+    (select count(*) from whimwren_private.merge_measurement_events_v1 where user_id=$1)::int journal,
+    (select count(*) from whimwren_private.clock_source_epoch_candidate_v1 where user_id=$1)::int epochs,
+    (select count(*) from whimwren_private.clock_source_seals_candidate_v1 where user_id=$1)::int seals`,[actor.user])).rows[0];
   const makeV12=async(entries=[['global',['audit']]])=>{
     const rawToken='clued_bnd_'+crypto.randomBytes(32).toString('hex'),actor=await make(['*'],['audit:read']);
     actor.rawToken=rawToken;actor.token=hash(rawToken);
-    await db.query('update public.clued_agent_bindings set token_hash=$2 where id=$1',[actor.binding,actor.token]);
-    await db.query(`insert into clued_private.authorizations_v12(binding_id,request_id,owner_id,client_id,client_name,resource,expires_at,issuance)
+    await db.query('update public.whimwren_agent_bindings set token_hash=$2 where id=$1',[actor.binding,actor.token]);
+    await db.query(`insert into whimwren_private.authorizations_v12(binding_id,request_id,owner_id,client_id,client_name,resource,expires_at,issuance)
       values($1,null,$2,'clock-audit-candidate','Clock audit private DB fixture','https://clued.example/mcp',now()+interval '1 day','headless')`,[actor.binding,actor.user]);
-    for(const [resource,actions] of entries)await db.query(`insert into clued_private.authorization_entries_v12(binding_id,resource_kind,resource_id,environment,actions)
+    for(const [resource,actions] of entries)await db.query(`insert into whimwren_private.authorization_entries_v12(binding_id,resource_kind,resource_id,environment,actions)
       values($1,'scope',$2,'canonical',$3)`,[actor.binding,resource,actions]);
-    await db.query('delete from clued_private.raw_binding_grants_v1 where binding_id=$1',[actor.binding]);return actor;
+    await db.query('delete from whimwren_private.raw_binding_grants_v1 where binding_id=$1',[actor.binding]);return actor;
   };
-  const mcp=async(actor,method,name='clued_audit_receipts',args={},statusFault=null)=>{
+  const mcp=async(actor,method,name='whimwren_audit_receipts',args={},statusFault=null)=>{
     const originalFetch=globalThis.fetch,calls=[];
     try{globalThis.fetch=async(url,init)=>{
       const route=new URL(url).pathname,body=JSON.parse(init.body);calls.push(route);
-      if(route.endsWith('/clued_authorization_status_v12')&&statusFault!==null)return Response.json(statusFault,{status:200});
+      if(route.endsWith('/whimwren_authorization_status_v12')&&statusFault!==null)return Response.json(statusFault,{status:200});
       try{
         await db.query('set role clued_worker_gateway');await db.query("select set_config('request.jwt.claims','{\"role\":\"clued_worker_gateway\"}',false)");
-        if(route.endsWith('/clued_mcp_audit_receipts'))return Response.json((await db.query('select public.clued_mcp_audit_receipts($1,$2::jsonb) v',[body.p_token_hash,body.p_input])).rows[0].v);
-        if(route.endsWith('/clued_authorization_status_v12'))return Response.json((await db.query('select public.clued_authorization_status_v12($1) v',[body.p_token_hash])).rows[0].v);
+        if(route.endsWith('/whimwren_mcp_audit_receipts'))return Response.json((await db.query('select public.whimwren_mcp_audit_receipts($1,$2::jsonb) v',[body.p_token_hash,body.p_input])).rows[0].v);
+        if(route.endsWith('/whimwren_authorization_status_v12'))return Response.json((await db.query('select public.whimwren_authorization_status_v12($1) v',[body.p_token_hash])).rows[0].v);
         throw Error('unexpected_mock_rpc');
       }catch(error){if(!error.code)throw error;return Response.json({code:error.code,message:error.message,details:error.detail??null},{status:error.code==='42501'?403:500});}
       finally{await db.query('reset role');await db.query("select set_config('request.jwt.claims','{}',false)");}
@@ -142,7 +142,7 @@ test('typed C1 audit transport: actual database authorization and transaction bo
     assert.ok(Number.isFinite(Date.parse(priorObserved)));assert.ok(Number.isFinite(Date.parse(laterObserved)));
     assert.deepEqual(laterLegacyFields,priorLegacyFields,'only the existing per-request served observation is volatile');
     for(const role of ['anon','authenticated','service_role','clued_worker_gateway'])assert.equal((await db.query(
-      "select has_function_privilege($1,'clued_private.clock_audit_transport_candidate_v1(text,jsonb)','EXECUTE') v",[role])).rows[0].v,false);
+      "select has_function_privilege($1,'whimwren_private.clock_audit_transport_candidate_v1(text,jsonb)','EXECUTE') v",[role])).rows[0].v,false);
   });
   await t.test('actual C1 open/seal/page authentication is separate from false core/source acceptance; no ordinary post-seal writes',async()=>{
     const before=await counts(r),e=await open(r);assert.equal(e.server_auth.status,'AUTHENTICATED_TARGET_READ');assert.equal(e.source_auth,false);
@@ -171,19 +171,19 @@ test('typed C1 audit transport: actual database authorization and transaction bo
     const before=await counts(limited);await assert.rejects(seal(limited,e),x=>x.code==='42501');assert.deepEqual(await counts(limited),before);
   });
   await t.test('permission drift during real opening/sealing rolls observations back rather than leaving an unauthorized epoch/seal',async()=>{
-    const sig='clued_private.merge_clock_raw_sample_candidate_v1()',original=(await db.query('select pg_get_functiondef($1::regprocedure) v',[sig])).rows[0].v;
+    const sig='whimwren_private.merge_clock_raw_sample_candidate_v1()',original=(await db.query('select pg_get_functiondef($1::regprocedure) v',[sig])).rows[0].v;
     const actor=await make();
     await db.query(`create or replace function ${sig} returns timestamptz language plpgsql volatile set search_path='' as $$begin
       if coalesce(current_setting('clock_audit_fixture.revoke',true),'')='yes' then
-        update public.clued_agent_bindings set revoked_at=clock_timestamp() where id='${actor.binding}'::uuid;
+        update public.whimwren_agent_bindings set revoked_at=clock_timestamp() where id='${actor.binding}'::uuid;
       end if;return clock_timestamp();end $$`);
     try{const before=await counts(actor);await db.query("select set_config('clock_audit_fixture.revoke','yes',false)");
       await assert.rejects(open(actor),x=>x.code==='42501');assert.deepEqual(await counts(actor),before);
-      assert.equal((await db.query('select revoked_at is null active from public.clued_agent_bindings where id=$1',[actor.binding])).rows[0].active,true);
+      assert.equal((await db.query('select revoked_at is null active from public.whimwren_agent_bindings where id=$1',[actor.binding])).rows[0].active,true);
       await db.query("select set_config('clock_audit_fixture.revoke','',false)");const e=await open(actor),beforeSeal=await counts(actor);
       await db.query("select set_config('clock_audit_fixture.revoke','yes',false)");
       await assert.rejects(seal(actor,e),x=>x.code==='42501');assert.deepEqual(await counts(actor),beforeSeal);
-      assert.equal((await db.query('select revoked_at is null active from public.clued_agent_bindings where id=$1',[actor.binding])).rows[0].active,true);
+      assert.equal((await db.query('select revoked_at is null active from public.whimwren_agent_bindings where id=$1',[actor.binding])).rows[0].active,true);
     }finally{await db.query("select set_config('clock_audit_fixture.revoke','',false)");await db.query(original);}
   });
   await t.test('same-transaction ordinary source before measurement and unsupported fixed snapshots refuse unchanged isolation',async()=>{
@@ -198,7 +198,7 @@ test('typed C1 audit transport: actual database authorization and transaction bo
     assert.notEqual(one.pins.epoch_id,two.pins.epoch_id);const z1=await seal(actor,one),z2=await seal(actor,one);
     assert.notEqual(z1.measurement.seal_id,z2.measurement.seal_id);const after=await counts(actor);
     assert.equal(after.epochs,before.epochs+2);assert.equal(after.seals,before.seals+2);
-    const published=await mcp(actor,'tools/list'),tool=published.body.result.tools.find(x=>x.name==='clued_audit_receipts');
+    const published=await mcp(actor,'tools/list'),tool=published.body.result.tools.find(x=>x.name==='whimwren_audit_receipts');
     if(counterexample)console.log(JSON.stringify({old_counterexample:'C1',readOnlyHint:tool.annotations.readOnlyHint,
       idempotentHint:tool.annotations.idempotentHint,created_epochs:after.epochs-before.epochs,created_seals:after.seals-before.seals}));
     assert.equal(tool.annotations.readOnlyHint,false);assert.equal(tool.annotations.idempotentHint,false);assert.equal(tool.annotations.destructiveHint,false);
@@ -207,7 +207,7 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   await t.test('C2 actual v12 Global audit + hidden same-queue project produces clean target refusal without guessed Global grant or persistent seal',async()=>{
     const actor=await makeV12(),e=await open(actor),hidden='project:'+uuid(),key=uuid();
     await append(actor,key,hidden,'claim',{claim_id:key,merge_refs:[queue],status:'ACTIVE'});const before=await counts(actor);
-    const out=await mcp(actor,'tools/call','clued_audit_receipts',{context_key:'global',measurement:{operation:'clock_seal',queue_ref:queue,epoch_id:e.pins.epoch_id,pins:e.pins}});
+    const out=await mcp(actor,'tools/call','whimwren_audit_receipts',{context_key:'global',measurement:{operation:'clock_seal',queue_ref:queue,epoch_id:e.pins.epoch_id,pins:e.pins}});
     assert.deepEqual(await counts(actor),before);const denial=out.body.result?.structuredContent;
     if(counterexample)console.log(JSON.stringify({old_counterexample:'C2',error_code:denial.error.code,
       suggestion_resources:denial.error.suggested_request?.resources??[],global_audit_already_succeeded:true,unauthorized_observation_persisted:false}));
@@ -215,41 +215,41 @@ test('typed C1 audit transport: actual database authorization and transaction bo
     assert.equal(denial.error.suggested_role,undefined);assert.equal(denial.error.missing,undefined);assert.equal(out.body.result.isError,true);
     assert.equal(out.http_status,200);assert.equal(denial.error.category,'permission');assert.ok(!JSON.stringify(out).includes(hidden));
     assert.ok(!JSON.stringify(out).includes(key));assert.ok(!JSON.stringify(out).includes('permission:global/audit'));
-    if(!counterexample){const rest=await mcp(actor,'rest','clued_audit_receipts',{context_key:'global',measurement:{operation:'clock_seal',queue_ref:queue,epoch_id:e.pins.epoch_id,pins:e.pins}});
+    if(!counterexample){const rest=await mcp(actor,'rest','whimwren_audit_receipts',{context_key:'global',measurement:{operation:'clock_seal',queue_ref:queue,epoch_id:e.pins.epoch_id,pins:e.pins}});
       assert.equal(rest.http_status,403);assert.equal(rest.body.error.code,'clock_target_permission_denied');
       assert.equal(rest.body.error.suggested_request,undefined);assert.ok(!JSON.stringify(rest).includes(hidden));
       assert.ok(!JSON.stringify(rest).includes(key));assert.deepEqual(await counts(actor),before);}
   });
   if(!counterexample)await t.test('new target carrier preserves a6d inactive/unknown signals and genuine requested-context suggestion',async()=>{
     const noGlobal=await makeV12([['global',['read']]]);
-    const denied=await mcp(noGlobal,'tools/call','clued_audit_receipts',{context_key:'global'});
+    const denied=await mcp(noGlobal,'tools/call','whimwren_audit_receipts',{context_key:'global'});
     assert.equal(denied.body.result.structuredContent.error.suggested_request.resources[0],'permission:global/audit');
-    const actor=await makeV12();await db.query('update public.clued_agent_bindings set revoked_at=now() where id=$1',[actor.binding]);
-    const gone=await mcp(actor,'tools/call','clued_audit_receipts',{context_key:'global'});
+    const actor=await makeV12();await db.query('update public.whimwren_agent_bindings set revoked_at=now() where id=$1',[actor.binding]);
+    const gone=await mcp(actor,'tools/call','whimwren_audit_receipts',{context_key:'global'});
     assert.equal(gone.http_status,403);assert.ok(JSON.stringify(gone.body).includes('authorization_revoked_or_expired'));
-    const unknown=await mcp(actor,'tools/call','clued_audit_receipts',{context_key:'global'},{});
+    const unknown=await mcp(actor,'tools/call','whimwren_audit_receipts',{context_key:'global'},{});
     assert.equal(unknown.http_status,503);assert.ok(!JSON.stringify(unknown.body).includes('suggested_request'));
-    const missing=await mcp({rawToken:'clued_bnd_'+crypto.randomBytes(32).toString('hex')},'tools/call','clued_audit_receipts',{context_key:'global'});
+    const missing=await mcp({rawToken:'clued_bnd_'+crypto.randomBytes(32).toString('hex')},'tools/call','whimwren_audit_receipts',{context_key:'global'});
     assert.equal(missing.http_status,403);assert.ok(!JSON.stringify(missing.body).includes('suggested_request'));
   });
   if(!counterexample)await t.test('C2 actual contributor permission disappearing during sealing retains v12/Global validity and atomically rolls the seal back',async()=>{
     const actor=await makeV12(),project=uuid(),context='project:'+project,key=uuid();
-    await db.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key)
+    await db.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key)
       values($1,$2,'Clock-target private permission fixture','clock-target private permission fixture',$3)`,[project,actor.user,context]);
-    await db.query(`insert into clued_private.authorization_entries_v12(binding_id,resource_kind,resource_id,environment,actions)
+    await db.query(`insert into whimwren_private.authorization_entries_v12(binding_id,resource_kind,resource_id,environment,actions)
       values($1,'scope',$2,'canonical',array['audit'])`,[actor.binding,context]);
-    const sig='clued_private.merge_clock_raw_sample_candidate_v1()',original=(await db.query('select pg_get_functiondef($1::regprocedure) v',[sig])).rows[0].v;
+    const sig='whimwren_private.merge_clock_raw_sample_candidate_v1()',original=(await db.query('select pg_get_functiondef($1::regprocedure) v',[sig])).rows[0].v;
     await db.query(`create or replace function ${sig} returns timestamptz language plpgsql volatile set search_path='' as $$begin
       if coalesce(current_setting('clock_audit_fixture.drop_project',true),'')='yes' then
-        delete from clued_private.authorization_entries_v12 where binding_id='${actor.binding}'::uuid and resource_id='${context}';
+        delete from whimwren_private.authorization_entries_v12 where binding_id='${actor.binding}'::uuid and resource_id='${context}';
       end if;return clock_timestamp();end $$`);
     try{
       const e=await open(actor);await append(actor,key,context,'claim',{claim_id:key,merge_refs:[queue],status:'ACTIVE'});
       const before=await counts(actor);await db.query("select set_config('clock_audit_fixture.drop_project','yes',false)");
-      const out=await mcp(actor,'tools/call','clued_audit_receipts',{context_key:'global',measurement:{operation:'clock_seal',queue_ref:queue,epoch_id:e.pins.epoch_id,pins:e.pins}});
+      const out=await mcp(actor,'tools/call','whimwren_audit_receipts',{context_key:'global',measurement:{operation:'clock_seal',queue_ref:queue,epoch_id:e.pins.epoch_id,pins:e.pins}});
       assert.equal(out.body.result.structuredContent.error.code,'clock_target_permission_denied');
       assert.equal(out.body.result.structuredContent.error.suggested_request,undefined);assert.deepEqual(await counts(actor),before);
-      assert.equal((await db.query(`select count(*)::int n from clued_private.authorization_entries_v12 where binding_id=$1 and resource_id=$2`,[actor.binding,context])).rows[0].n,1);
+      assert.equal((await db.query(`select count(*)::int n from whimwren_private.authorization_entries_v12 where binding_id=$1 and resource_id=$2`,[actor.binding,context])).rows[0].n,1);
       assert.ok(!JSON.stringify(out).includes(context));
     }finally{await db.query("select set_config('clock_audit_fixture.drop_project','',false)");await db.query(original);}
   });

@@ -25,11 +25,11 @@ const WORKER_LIST = 'id,vendor,agent_name,scopes,context_keys,created_at,last_us
 const PRIVILEGES = `select jsonb_build_object(
   'table', (select jsonb_object_agg(c.relname, (select coalesce(jsonb_agg(a.privilege_type order by a.privilege_type), '[]')
       from aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a where a.grantee = 'authenticated'::regrole))
-    from pg_class c where c.oid in ('public.clued_agent_bindings'::regclass, 'public.clued_continuity_sessions'::regclass)),
+    from pg_class c where c.oid in ('public.whimwren_agent_bindings'::regclass, 'public.whimwren_continuity_sessions'::regclass)),
   'columns', (select jsonb_object_agg(c.relname || '.' || t.attname, (select coalesce(jsonb_agg(a.privilege_type order by a.privilege_type), '[]')
       from aclexplode(t.attacl) a where a.grantee = 'authenticated'::regrole))
     from pg_attribute t join pg_class c on c.oid = t.attrelid
-    where c.oid in ('public.clued_agent_bindings'::regclass, 'public.clued_continuity_sessions'::regclass)
+    where c.oid in ('public.whimwren_agent_bindings'::regclass, 'public.whimwren_continuity_sessions'::regclass)
       and t.attnum > 0 and not t.attisdropped)) p`;
 
 test('signed-in sessions read Bindings without token_hash and may only revoke them', { timeout: 600000 }, async () => {
@@ -68,19 +68,19 @@ test('signed-in sessions read Bindings without token_hash and may only revoke th
     };
     await apply(migrations.filter((name) => name < MIGRATION));
     // clued-prod (read 2026-10-08) holds more than the migrations grant: authenticated has SELECT,
-    // INSERT, UPDATE and DELETE on clued_agent_bindings. Start from that.
-    await admin.query('grant select, insert, update, delete on table public.clued_agent_bindings to authenticated');
+    // INSERT, UPDATE and DELETE on whimwren_agent_bindings. Start from that.
+    await admin.query('grant select, insert, update, delete on table public.whimwren_agent_bindings to authenticated');
     const before = (await admin.query(PRIVILEGES)).rows[0].p;
-    assert.deepEqual(before.table.clued_agent_bindings, ['DELETE', 'INSERT', 'SELECT', 'UPDATE']);
-    assert.deepEqual(before.table.clued_continuity_sessions, ['SELECT']);
+    assert.deepEqual(before.table.whimwren_agent_bindings, ['DELETE', 'INSERT', 'SELECT', 'UPDATE']);
+    assert.deepEqual(before.table.whimwren_continuity_sessions, ['SELECT']);
     await apply(migrations.filter((name) => name >= MIGRATION));
 
     const after = (await admin.query(PRIVILEGES)).rows[0].p;
-    assert.deepEqual(after.table, { clued_agent_bindings: [], clued_continuity_sessions: [] });
+    assert.deepEqual(after.table, { whimwren_agent_bindings: [], whimwren_continuity_sessions: [] });
     for (const [column, privileges] of Object.entries(after.columns)) {
       const [table, name] = column.split('.');
       const expected = name === 'token_hash' ? []
-        : table === 'clued_agent_bindings' && name === 'revoked_at' ? ['SELECT', 'UPDATE'] : ['SELECT'];
+        : table === 'whimwren_agent_bindings' && name === 'revoked_at' ? ['SELECT', 'UPDATE'] : ['SELECT'];
       assert.deepEqual(privileges, expected, column);
     }
 
@@ -95,7 +95,7 @@ test('signed-in sessions read Bindings without token_hash and may only revoke th
     const otherId = crypto.randomUUID();
     await admin.query(`insert into auth.users(id,email,email_confirmed_at) values
       ($1,'owner@example.invalid',now()),($2,'other@example.invalid',now())`, [userId, otherId]);
-    const insertBinding = async (owner) => (await admin.query(`insert into public.clued_agent_bindings
+    const insertBinding = async (owner) => (await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys) values($1,'test','Test agent',$2,
       array['context:read'],array['*']) returning id`, [owner, hex()])).rows[0].id;
     const live = await insertBinding(userId);
@@ -123,40 +123,40 @@ test('signed-in sessions read Bindings without token_hash and may only revoke th
     await session.query('begin');
 
     // listBindings: the Worker's column list, own rows only.
-    const listed = (await session.query(`select ${WORKER_LIST} from public.clued_agent_bindings order by created_at`)).rows;
+    const listed = (await session.query(`select ${WORKER_LIST} from public.whimwren_agent_bindings order by created_at`)).rows;
     assert.deepEqual(listed.map((row) => row.id).sort(), [live, second].sort());
-    await denied('select token_hash from public.clued_agent_bindings');
-    await denied('select * from public.clued_agent_bindings');
-    await denied('select token_hash from public.clued_continuity_sessions');
-    await session.query('select id, binding_id, context_key, expires_at from public.clued_continuity_sessions');
+    await denied('select token_hash from public.whimwren_agent_bindings');
+    await denied('select * from public.whimwren_agent_bindings');
+    await denied('select token_hash from public.whimwren_continuity_sessions');
+    await session.query('select id, binding_id, context_key, expires_at from public.whimwren_continuity_sessions');
 
     // No Binding outside the issuance flow, no deletes, no rewriting.
-    await denied(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    await denied(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'test','Self-made',$2,array['context:read','context:write','audit:read'],array['*'])`, [userId, hex()]);
-    await denied('delete from public.clued_agent_bindings where id=$1', [second]);
-    await denied('update public.clued_agent_bindings set token_hash=$2 where id=$1', [live, hex()]);
-    await denied(`update public.clued_agent_bindings set scopes=array['context:write'] where id=$1`, [live]);
-    await denied(`update public.clued_agent_bindings set context_keys=array['*'] where id=$1`, [live]);
+    await denied('delete from public.whimwren_agent_bindings where id=$1', [second]);
+    await denied('update public.whimwren_agent_bindings set token_hash=$2 where id=$1', [live, hex()]);
+    await denied(`update public.whimwren_agent_bindings set scopes=array['context:write'] where id=$1`, [live]);
+    await denied(`update public.whimwren_agent_bindings set context_keys=array['*'] where id=$1`, [live]);
 
     // revokeBinding: set revoked_at on a live Binding; nothing on another user's.
-    const revoked = await session.query('update public.clued_agent_bindings set revoked_at=now() where id=$1', [live]);
+    const revoked = await session.query('update public.whimwren_agent_bindings set revoked_at=now() where id=$1', [live]);
     assert.equal(revoked.rowCount, 1);
-    assert.equal((await session.query('update public.clued_agent_bindings set revoked_at=now() where id=$1', [foreign])).rowCount, 0);
+    assert.equal((await session.query('update public.whimwren_agent_bindings set revoked_at=now() where id=$1', [foreign])).rowCount, 0);
     // No un-revoking and no moving revoked_at once set.
-    await denied('update public.clued_agent_bindings set revoked_at=null where id=$1', [live]);
-    await denied(`update public.clued_agent_bindings set revoked_at=now()+interval '1 day' where id=$1`, [live]);
+    await denied('update public.whimwren_agent_bindings set revoked_at=null where id=$1', [live]);
+    await denied(`update public.whimwren_agent_bindings set revoked_at=now()+interval '1 day' where id=$1`, [live]);
     await session.query('commit');
 
-    const state = (await admin.query('select id, revoked_at from public.clued_agent_bindings where id = any($1)', [[live, second, foreign]])).rows;
+    const state = (await admin.query('select id, revoked_at from public.whimwren_agent_bindings where id = any($1)', [[live, second, foreign]])).rows;
     assert.ok(state.find((row) => row.id === live).revoked_at, 'the revocation is kept');
     assert.equal(state.find((row) => row.id === second).revoked_at, null);
     assert.equal(state.find((row) => row.id === foreign).revoked_at, null);
 
     // Function-owner paths are unaffected: the owner role may still change any column.
-    await admin.query(`update public.clued_agent_bindings set scopes=array['context:read','audit:read'], revoked_at=null where id=$1`, [live]);
+    await admin.query(`update public.whimwren_agent_bindings set scopes=array['context:read','audit:read'], revoked_at=null where id=$1`, [live]);
     const resolved = (await admin.query(
-      `select (clued_private.resolve_binding(clued_private.credential_internal_proof_v1(token_hash),'context:read','global')).id
-         from public.clued_agent_bindings where id=$1`, [second])).rows[0].id;
+      `select (whimwren_private.resolve_binding(whimwren_private.credential_internal_proof_v1(token_hash),'context:read','global')).id
+         from public.whimwren_agent_bindings where id=$1`, [second])).rows[0].id;
     assert.equal(resolved, second, 'resolve_binding still authenticates (the column holds a verifier since 20261008210000)');
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});

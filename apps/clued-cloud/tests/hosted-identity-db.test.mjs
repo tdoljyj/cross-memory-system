@@ -1,5 +1,5 @@
 // 托管身份登记（PLAN-train-executor-credential-20261205，框架修订 23）：GitHub 托管作业凭 GitHub 签发的身份证明调用，
-// 不带 Clued 令牌。Worker 验过的声明经网关登录交给 public.clued_ci_hosted_rpc_v1；这里测数据库一侧：登记、续期、拒绝。
+// 不带 Clued 令牌。Worker 验过的声明经网关登录交给 public.whimwren_ci_hosted_rpc_v1；这里测数据库一侧：登记、续期、拒绝。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { drill } from './merge-train-rollout-db.test.mjs';
@@ -14,12 +14,12 @@ test('托管身份：Owner 确认一次登记，带证明的调用顺带续期�
   const one = async (q, args) => (await admin.query(q, args)).rows[0];
   // 锚定连接：真实无头签发（30 天），ci-admission、用途“其他”。夹具主连接仍是“常驻节点”用途，所以它是唯一一条。
   const selected = ['global', d.scope].map(resource_id => ({ resource_kind: 'scope', resource_id, environment: 'canonical', actions: ['read'] }));
-  const preview = await native('clued_headless_binding_confirmation_issue_v1', { label: 'hosted-identity-anchor', days: 30, selected });
-  const anchor = committed(await native('clued_headless_binding_issue_v1', {
+  const preview = await native('whimwren_headless_binding_confirmation_issue_v1', { label: 'hosted-identity-anchor', days: 30, selected });
+  const anchor = committed(await native('whimwren_headless_binding_issue_v1', {
     confirmation_token: preview.confirmation_token, view_digest: preview.view_digest })).binding_id;
-  await admin.query(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,effective_at,purpose)
+  await admin.query(`insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,effective_at,purpose)
     select user_id,$2,role,clock_timestamp(),granted_receipt_id,clock_timestamp(),'other'
-    from clued_private.binding_roles_v1 where binding_id=$1 and role='ci-admission' and revoked_at is null`, [d.db.binding, anchor]);
+    from whimwren_private.binding_roles_v1 where binding_id=$1 and role='ci-admission' and revoked_at is null`, [d.db.binding, anchor]);
   const claims = (changes = {}) => ({ repository_id: String(d.repositoryId), repository: d.repository, environment: 'clued-admission',
     job_workflow_ref: `${d.repository}/.github/workflows/clued-train-hosted.yml@refs/heads/main`, ref: 'refs/heads/main',
     run_id: '1', run_attempt: '1', ...changes });
@@ -27,15 +27,15 @@ test('托管身份：Owner 确认一次登记，带证明的调用顺带续期�
     command: { protocol_version: TRAIN_PROTOCOL_VERSION, action: 'role_probe', scope: d.scope, repository: d.repository,
       repository_id: d.repositoryId, target_branch: 'main', source_manifest_sha256: d.digest('hosted train source') } };
   await setWorkerGatewayCaller(gateway);
-  const hosted = async (c, rpc = 'clued_work_verify_v1', input = probe) => (await gateway.query(
-    'select public.clued_ci_hosted_rpc_v1($1::jsonb,$2::text,$3::jsonb) v', [JSON.stringify(c), rpc, JSON.stringify(input)])).rows[0].v;
-  const version = async () => (await one('select version::int v from clued_private.authorizations_v12 where binding_id=$1', [anchor])).v;
+  const hosted = async (c, rpc = 'whimwren_work_verify_v1', input = probe) => (await gateway.query(
+    'select public.whimwren_ci_hosted_rpc_v1($1::jsonb,$2::text,$3::jsonb) v', [JSON.stringify(c), rpc, JSON.stringify(input)])).rows[0].v;
+  const version = async () => (await one('select version::int v from whimwren_private.authorizations_v12 where binding_id=$1', [anchor])).v;
   const days = async () => Number((await one(`select extract(epoch from expires_at-clock_timestamp())/86400 d
-    from clued_private.authorizations_v12 where binding_id=$1`, [anchor])).d);
-  const audits = async () => Number((await one(`select count(*) n from clued_private.authorization_audit_v12
+    from whimwren_private.authorizations_v12 where binding_id=$1`, [anchor])).d);
+  const audits = async () => Number((await one(`select count(*) n from whimwren_private.authorization_audit_v12
     where binding_id=$1 and operation='hosted_identity_extend'`, [anchor])).n);
   const remaining = interval => admin.query(
-    `update clued_private.authorizations_v12 set expires_at=clock_timestamp()+$2::interval where binding_id=$1`, [anchor, interval]);
+    `update whimwren_private.authorizations_v12 set expires_at=clock_timestamp()+$2::interval where binding_id=$1`, [anchor, interval]);
 
   await t.test('③ 未登记：答 hosted_identity_unregistered、恰开一条待确认；只有 Worker 网关调得到；Owner 确认后写入登记', async () => {
     const first = await hosted(claims()), again = await hosted(claims());
@@ -43,14 +43,14 @@ test('托管身份：Owner 确认一次登记，带证明的调用顺带续期�
       ['refused', 'HOSTED_IDENTITY_UNREGISTERED', 'hosted_identity_unregistered', []], JSON.stringify(first));
     assert.match(first.confirm_path, /^\/confirm\/[0-9a-f-]{36}$/);
     assert.equal(again.request_id, first.request_id);
-    assert.deepEqual((await admin.query(`select id,status,resources from clued_private.owner_requests_v1 where action='ci.hosted_identity'`)).rows,
+    assert.deepEqual((await admin.query(`select id,status,resources from whimwren_private.owner_requests_v1 where action='ci.hosted_identity'`)).rows,
       [{ id: first.request_id, status: 'pending', resources: [`ci-hosted:${d.repositoryId}/clued-admission/${anchor}`] }]);
-    const acl = (await admin.query(`select r,has_function_privilege(r,'public.clued_ci_hosted_rpc_v1(jsonb,text,jsonb)','EXECUTE') ok
+    const acl = (await admin.query(`select r,has_function_privilege(r,'public.whimwren_ci_hosted_rpc_v1(jsonb,text,jsonb)','EXECUTE') ok
       from unnest(array['anon','authenticated','service_role','clued_worker_gateway']) r`)).rows.map(x => [x.r, x.ok]);
     assert.deepEqual(acl, [['anon', false], ['authenticated', false], ['service_role', false], ['clued_worker_gateway', true]]);
-    const p = await native('clued_owner_grant_confirmation_issue_v1', { request_id: first.request_id, choice: 'once' });
-    committed(await native('clued_owner_grant_v1', { confirmation_token: p.confirmation_token, view_digest: p.view_digest }));
-    assert.deepEqual(await one('select anchor_binding_id,environment from clued_private.ci_hosted_identity_v1 where repository_id=$1',
+    const p = await native('whimwren_owner_grant_confirmation_issue_v1', { request_id: first.request_id, choice: 'once' });
+    committed(await native('whimwren_owner_grant_v1', { confirmation_token: p.confirmation_token, view_digest: p.view_digest }));
+    assert.deepEqual(await one('select anchor_binding_id,environment from whimwren_private.ci_hosted_identity_v1 where repository_id=$1',
       [d.repositoryId]), { anchor_binding_id: anchor, environment: 'clued-admission' });
   });
 
@@ -62,7 +62,7 @@ test('托管身份：Owner 确认一次登记，带证明的调用顺带续期�
     assert.ok(await days() > 29);
     assert.equal(await version(), before + 1);
     assert.equal(await audits(), 1);
-    const row = () => one('select binding_id,binding_generation::int from clued_private.ci_nodes_v1 where node_id=$1', [reply.result.node_id]);
+    const row = () => one('select binding_id,binding_generation::int from whimwren_private.ci_nodes_v1 where node_id=$1', [reply.result.node_id]);
     const executor = await row();
     assert.equal(executor.binding_id, anchor);
     assert.equal((await hosted(claims())).result?.status, 'ok');
@@ -72,8 +72,8 @@ test('托管身份：Owner 确认一次登记，带证明的调用顺带续期�
     const late = await hosted(claims());
     assert.deepEqual([late.hosted_identity, late.result?.status], ['ok', 'ok'], JSON.stringify(late));
     assert.ok(await days() > 29);
-    assert.equal(Number((await one('select clued_private.binding_expiry_sweep_v1() n')).n), 0);
-    assert.equal((await one('select revoked_at from public.clued_agent_bindings where id=$1', [anchor])).revoked_at, null);
+    assert.equal(Number((await one('select whimwren_private.binding_expiry_sweep_v1() n')).n), 0);
+    assert.equal((await one('select revoked_at from public.whimwren_agent_bindings where id=$1', [anchor])).revoked_at, null);
     assert.deepEqual(await row(), executor);
   });
 
@@ -86,7 +86,7 @@ test('托管身份：Owner 确认一次登记，带证明的调用顺带续期�
     const other = await hosted(claims({ repository_id: '99999' }));
     assert.deepEqual([other.hosted_identity, other.error_code, other.missing],
       ['refused', 'HOSTED_IDENTITY_UNREGISTERED', ['repository_not_registered']], JSON.stringify(other));
-    assert.equal((await hosted(claims(), 'clued_record_mutate')).error_code, 'HOSTED_IDENTITY_RPC');
+    assert.equal((await hosted(claims(), 'whimwren_record_mutate')).error_code, 'HOSTED_IDENTITY_RPC');
     assert.ok(await days() < 2, '被拒的调用不续期');
     assert.equal(await audits(), 2);
   });
@@ -110,12 +110,12 @@ test('托管身份：Owner 确认一次登记，带证明的调用顺带续期�
 
   await t.test('⑤ 续期时来源与授予跟着连接延长：过了原来源期限，带证明的调用仍 ok（任务 2b74075a）', async () => {
     const ends = async () => one(`select a.expires_at conn,
-      array(select s.expires_at from clued_private.authorization_sources_v2 s where s.binding_id=a.binding_id and s.revoked_at is null order by s.id) src,
-      array(select g.expires_at from clued_private.development_grants_v14 g where g.binding_id=a.binding_id and g.revoked_at is null order by g.id) grants
-      from clued_private.authorizations_v12 a where a.binding_id=$1`, [anchor]);
+      array(select s.expires_at from whimwren_private.authorization_sources_v2 s where s.binding_id=a.binding_id and s.revoked_at is null order by s.id) src,
+      array(select g.expires_at from whimwren_private.development_grants_v14 g where g.binding_id=a.binding_id and g.revoked_at is null order by g.id) grants
+      from whimwren_private.authorizations_v12 a where a.binding_id=$1`, [anchor]);
     // 同寿的现状：连接、来源、授予都在 2 分钟后到期；剩余不足 29 天，下一次调用即续。
     for (const table of ['authorizations_v12', 'authorization_sources_v2', 'development_grants_v14'])
-      await admin.query(`update clued_private.${table} set expires_at=clock_timestamp()+interval '2 minutes' where binding_id=$1`, [anchor]);
+      await admin.query(`update whimwren_private.${table} set expires_at=clock_timestamp()+interval '2 minutes' where binding_id=$1`, [anchor]);
     const n = await audits();
     const reply = await hosted(claims());
     assert.deepEqual([reply.hosted_identity, reply.result?.status], ['ok', 'ok'], JSON.stringify(reply));
@@ -126,7 +126,7 @@ test('托管身份：Owner 确认一次登记，带证明的调用顺带续期�
     for (const at of [...e.src, ...e.grants]) assert.equal(at.getTime(), e.conn.getTime(), '来源与授予跟着连接到期');
     // 拨时钟：这条连接上的期限一起前移 3 分钟，等于过了原来源期限。
     for (const table of ['authorizations_v12', 'authorization_sources_v2', 'development_grants_v14'])
-      await admin.query(`update clued_private.${table} set expires_at=expires_at-interval '3 minutes' where binding_id=$1`, [anchor]);
+      await admin.query(`update whimwren_private.${table} set expires_at=expires_at-interval '3 minutes' where binding_id=$1`, [anchor]);
     const late = await hosted(claims());
     assert.deepEqual([late.hosted_identity, late.result?.status], ['ok', 'ok'], JSON.stringify(late));
   });

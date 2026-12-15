@@ -11,7 +11,7 @@ import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 
 // Migration 20261009050000 closes "a Binding without a v12 authorization is let through" (P0-4 step 7b; Clued Task
 // 9a4d6d2c, Owner Decisions 29bff239 and d0458559). Such a Binding is refused unless
-// clued_private.raw_binding_grants_v1 names it; the migration names only the Projection Builder, for read on
+// whimwren_private.raw_binding_grants_v1 names it; the migration names only the Projection Builder, for read on
 // global; nobody but the database owner can write that table; a second run changes nothing.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -61,7 +61,7 @@ test('a Binding without a v12 authorization needs an explicit raw grant', { time
     // raw-binding-grants: this test checks the refusal itself and calls the fixture only at the end.
     const insert = async (id, name, keys) => {
       const proof = hex();
-      const row = (await admin.query(`insert into public.clued_agent_bindings
+      const row = (await admin.query(`insert into public.whimwren_agent_bindings
         (id,user_id,vendor,agent_name,token_hash,scopes,context_keys) values(coalesce($1,gen_random_uuid()),$2,'system',$3,$4,
         array['context:read','context:write'],$5) returning id`, [id, userId, name, proof, keys])).rows[0];
       return { id: row.id, proof };
@@ -69,7 +69,7 @@ test('a Binding without a v12 authorization needs an explicit raw grant', { time
     const builder = await insert(BUILDER, 'Projection Builder: two approved Global views', ['*']);
     const before = await insert(null, 'Raw before', ['*']);
     const resolve = (proof, scope, context) =>
-      admin.query('select (clued_private.resolve_binding($1,$2,$3)).id', [proof, scope, context]);
+      admin.query('select (whimwren_private.resolve_binding($1,$2,$3)).id', [proof, scope, context]);
     assert.equal((await resolve(before.proof, 'context:write', 'global')).rows[0].id, before.id,
       'before the migration a raw Binding is let through');
 
@@ -84,18 +84,18 @@ test('a Binding without a v12 authorization needs an explicit raw grant', { time
       'the Projection Builder still reads global');
     await assert.rejects(resolve(builder.proof, 'context:write', 'global'), refused, 'but cannot write');
     await assert.rejects(resolve(builder.proof, 'context:read', 'profile'), refused, 'or read another scope');
-    assert.deepEqual((await admin.query(`select binding_id, context_key, actions from clued_private.raw_binding_grants_v1`)).rows,
+    assert.deepEqual((await admin.query(`select binding_id, context_key, actions from whimwren_private.raw_binding_grants_v1`)).rows,
       [{ binding_id: BUILDER, context_key: 'global', actions: ['read'] }], 'the migration grants only the Builder');
 
-    const privileges = (await admin.query(`select r.rolname, has_table_privilege(r.rolname,'clued_private.raw_binding_grants_v1',
+    const privileges = (await admin.query(`select r.rolname, has_table_privilege(r.rolname,'whimwren_private.raw_binding_grants_v1',
       'select,insert,update,delete') any_privilege from pg_roles r where r.rolname in ('anon','authenticated','service_role')
       order by 1`)).rows;
     assert.deepEqual(privileges.map((row) => row.any_privilege), [false, false, false], 'only the owner touches the grants');
 
     // A second run, as the release workflow runs a migration (one string through plpgsql EXECUTE), changes nothing.
     const snapshot = async () => (await admin.query(`select
-      (select jsonb_agg(to_jsonb(g) - 'created_at' order by binding_id) from clued_private.raw_binding_grants_v1 g) g,
-      md5(pg_get_functiondef('clued_private.authorization_assert_entry_v12(uuid,text,text,text,text)'::regprocedure)) f`)).rows[0];
+      (select jsonb_agg(to_jsonb(g) - 'created_at' order by binding_id) from whimwren_private.raw_binding_grants_v1 g) g,
+      md5(pg_get_functiondef('whimwren_private.authorization_assert_entry_v12(uuid,text,text,text,text)'::regprocedure)) f`)).rows[0];
     const first = await snapshot();
     await admin.query(`create or replace function pg_temp.apply_once(s text) returns void language plpgsql
       as $apply$ begin execute s; end $apply$`);

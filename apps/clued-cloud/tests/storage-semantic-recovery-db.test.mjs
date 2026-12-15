@@ -52,36 +52,36 @@ test("semantic recovery: actual migration, independent predicates and private bo
   const attempt = { intent_id: intent, provider_file_id: "file_1", parent_id: "parent_1", content_after: { sha256: "b".repeat(64) } };
   const scalar = async (sql, args) => (await db.query(sql, args)).rows[0].v;
   await t.test("complete metadata validates; missing and type-confused states never validate", async () => {
-   assert.equal(await scalar("select clued_private.storage_semantic_state_valid_v1($1::jsonb) v", [JSON.stringify(state)]), true);
+   assert.equal(await scalar("select whimwren_private.storage_semantic_state_valid_v1($1::jsonb) v", [JSON.stringify(state)]), true);
    for (const bad of [null, {}, { ...state, explicitly_trashed: null }, { ...state, parent_ids: [] },
      { ...state, parent_ids: ["one", "two"] }, { ...state, marker: {} }, { ...state, sha256: "unproven" },
      { ...state, explicitly_trashed: true }, { ...state, head_revision_id: null }, { ...state, access_digest: "a".repeat(64) }])
-    assert.equal(await scalar("select clued_private.storage_semantic_state_valid_v1($1::jsonb) v", [JSON.stringify(bad)]), false);
+    assert.equal(await scalar("select whimwren_private.storage_semantic_state_valid_v1($1::jsonb) v", [JSON.stringify(bad)]), false);
    const directory = { ...state, mime_type: "application/vnd.google-apps.folder", head_revision_id: null, sha256: null, access_digest: "a".repeat(64) };
-   assert.equal(await scalar("select clued_private.storage_semantic_state_valid_v1($1::jsonb) v", [JSON.stringify(directory)]), true);
+   assert.equal(await scalar("select whimwren_private.storage_semantic_state_valid_v1($1::jsonb) v", [JSON.stringify(directory)]), true);
    for (const access_digest of [null, {}, "unproven", "A".repeat(64), 7])
-    assert.equal(await scalar("select clued_private.storage_semantic_state_valid_v1($1::jsonb) v", [JSON.stringify({ ...directory, access_digest })]), false);
+    assert.equal(await scalar("select whimwren_private.storage_semantic_state_valid_v1($1::jsonb) v", [JSON.stringify({ ...directory, access_digest })]), false);
   });
   await t.test("database derives rename/move/replace/trash after predicates, never accepts a caller predicate", async () => {
    for (const operation of ["rename", "move", "replace", "delete"]) {
     const request = { operation, target_kind: "file", source_path: "root/before.txt",
       destination_path: operation === "rename" ? "root/after.txt" : "root/before.txt" };
-    const result = await scalar("select clued_private.storage_semantic_expected_after_v1($1::jsonb,$2::jsonb,$3::jsonb) v",
+    const result = await scalar("select whimwren_private.storage_semantic_expected_after_v1($1::jsonb,$2::jsonb,$3::jsonb) v",
       [JSON.stringify(request), JSON.stringify(attempt), JSON.stringify(state)]);
     assert.equal(result.marker, intent); assert.equal(result.provider_file_id, "file_1");
     assert.equal(result.trashed, operation === "delete");
     assert.equal(result.head_revision, operation === "replace" ? "different" : "same");
     assert.equal(result.sha256, (operation === "replace" ? "b" : "a").repeat(64));
    }
-   await assert.rejects(db.query("select clued_private.storage_semantic_expected_after_v1($1::jsonb,$2::jsonb,$3::jsonb)",
+   await assert.rejects(db.query("select whimwren_private.storage_semantic_expected_after_v1($1::jsonb,$2::jsonb,$3::jsonb)",
     [JSON.stringify({ operation: "move", target_kind: "directory" }), JSON.stringify(attempt), JSON.stringify(state)]), /storage_semantic_attempt_invalid/);
   });
   await t.test("create absence is an explicit separate state, with the actual text MIME contract", async () => {
    for (const [name, mime] of [["a.md", "text/markdown"], [".foo.md", "text/markdown"], [".md", "text/plain"],
      ["a.csv", "text/csv"], ["a.json", "application/json"], ["a.xml", "text/plain"], ["a.svg", "text/plain"]]) {
-    assert.equal(await scalar("select clued_private.storage_semantic_text_mime_v1($1) v", [name]), mime);
+    assert.equal(await scalar("select whimwren_private.storage_semantic_text_mime_v1($1) v", [name]), mime);
    }
-   const result = await scalar("select clued_private.storage_semantic_expected_after_v1($1::jsonb,$2::jsonb,$3::jsonb) v",
+   const result = await scalar("select whimwren_private.storage_semantic_expected_after_v1($1::jsonb,$2::jsonb,$3::jsonb) v",
     [JSON.stringify({ operation: "create", target_kind: "file", destination_path: "root/new.md" }),
      JSON.stringify({ ...attempt, sha256: "a".repeat(64) }), JSON.stringify({ exists: false, provider_file_id: "file_1" })]);
    assert.equal(result.mime_type, "text/markdown"); assert.equal(result.head_revision, "any");
@@ -92,44 +92,44 @@ test("semantic recovery: actual migration, independent predicates and private bo
     [{ operation: "create", target_kind: "directory" }, 10], [{ operation: "create", target_kind: "file" }, 60],
     [{ operation: "replace", target_kind: "file", content_ref: { size: 5242880 } }, 60],
     [{ operation: "create", target_kind: "file", content_ref: { size: 5242881 } }, 120]]) {
-    assert.equal(Number(await scalar("select extract(epoch from clued_private.storage_semantic_request_timeout_v1($1::jsonb)) v",
+    assert.equal(Number(await scalar("select extract(epoch from whimwren_private.storage_semantic_request_timeout_v1($1::jsonb)) v",
       [JSON.stringify(mutation)])), seconds);
    }
   });
   await t.test("no public/API role can call helpers or touch semantic evidence directly", async () => {
    for (const role of ["anon", "authenticated", "service_role", "clued_worker_gateway"]) {
-    assert.equal(await scalar("select has_table_privilege($1,'clued_private.storage_semantic_attempts_v1','select,insert,update,delete') v", [role]), false);
-    assert.equal(await scalar("select has_function_privilege($1,'clued_private.storage_semantic_record_attempt_v1(uuid,uuid,jsonb,jsonb)','execute') v", [role]), false);
+    assert.equal(await scalar("select has_table_privilege($1,'whimwren_private.storage_semantic_attempts_v1','select,insert,update,delete') v", [role]), false);
+    assert.equal(await scalar("select has_function_privilege($1,'whimwren_private.storage_semantic_record_attempt_v1(uuid,uuid,jsonb,jsonb)','execute') v", [role]), false);
    }
   });
   await t.test("a replay cannot retrofit old attempts into new evidence", async () => {
-   await assert.rejects(db.query("select clued_private.storage_semantic_record_attempt_v1($1,$2,$3::jsonb,$4::jsonb)",
+   await assert.rejects(db.query("select whimwren_private.storage_semantic_record_attempt_v1($1,$2,$3::jsonb,$4::jsonb)",
     [crypto.randomUUID(), crypto.randomUUID(), JSON.stringify({ evidence: {} }),
       JSON.stringify({ status: "replayed", attempt_recorded: false })]), /storage_semantic_first_attempt_required/);
-   assert.equal(Number(await scalar("select count(*) v from clued_private.storage_semantic_attempts_v1")), 0);
+   assert.equal(Number(await scalar("select count(*) v from whimwren_private.storage_semantic_attempts_v1")), 0);
   });
   await allowRawTestBindings(db);
   const owner = crypto.randomUUID(), project = crypto.randomUUID(), decision = crypto.randomUUID();
   await db.query("insert into auth.users(id,email,email_confirmed_at) values($1,'semantic@synthetic.invalid',now())", [owner]);
-  await db.query("insert into public.clued_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at) values($1,$2,'Semantic','semantic',$3,'confirmed',now())",
+  await db.query("insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at) values($1,$2,'Semantic','semantic',$3,'confirmed',now())",
     [project, owner, "project:" + project]);
-  await db.query(`insert into public.clued_memories(id,user_id,title,content,scope,project_id,record_type,status,record_schema_version,lifecycle_status,
+  await db.query(`insert into public.whimwren_memories(id,user_id,title,content,scope,project_id,record_type,status,record_schema_version,lifecycle_status,
    canonical_scope,type_fields,relations,source_refs,authority,confidence_reason) values($1,$2,'Synthetic approval','Disposable only','project',$3,'decision','active',1,'active',
    $4,'{"rationale":"semantic test fixture"}','{}','{}','user_explicit','Owner confirmed')`, [decision, owner, project, "project:" + project]);
   const cloudErrors = [];
   const recover = async (ctx, target, storage, job, { i9 = true } = {}) => {
    const original = await ctx.journal(job);
-   await db.query("update clued_private.resource_center_mutations_v1 set expires_at=clock_timestamp()-interval '3 hours' where id=$1", [original.id]);
-   if (i9) assert.equal(await scalar("select clued_private.storage_conflict_close_v1($1) v", [original.id]), "conflict");
+   await db.query("update whimwren_private.resource_center_mutations_v1 set expires_at=clock_timestamp()-interval '3 hours' where id=$1", [original.id]);
+   if (i9) assert.equal(await scalar("select whimwren_private.storage_conflict_close_v1($1) v", [original.id]), "conflict");
    else await new Promise(resolve => setTimeout(resolve, 15500));
    const vaultConfig = { current_key_id: "synthetic", keys: { synthetic: crypto.randomBytes(32).toString("base64url") } };
    const vault = await createStorageCredentialVault(vaultConfig);
    const envelope = await vault.seal(JSON.stringify({ token_type: "Bearer", access_token: ctx.access_token,
     scope: "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly", expires_at_ms: Date.now() + 3600000 }),
     { owner_id: owner, connection_id: target.connection, provider: "google-drive", provider_subject: ctx.provider_subject, oauth_client_id: ctx.oauth_client_id, credential_version: 1 });
-   await db.query("update clued_private.storage_connections_v1 set credential_envelope=$2 where id=$1", [target.connection, JSON.stringify(envelope)]);
-   const issuer = (await db.query("select issuer_hash from clued_private.storage_oauth_apps_v1 where oauth_client_id=$1", [ctx.oauth_client_id])).rows[0].issuer_hash;
-   const descriptor = await scalar("select public.clued_storage_scheduled_recovery_v2($1,$2::jsonb) v", [issuer, JSON.stringify({ ...job.reference, action: "load" })]);
+   await db.query("update whimwren_private.storage_connections_v1 set credential_envelope=$2 where id=$1", [target.connection, JSON.stringify(envelope)]);
+   const issuer = (await db.query("select issuer_hash from whimwren_private.storage_oauth_apps_v1 where oauth_client_id=$1", [ctx.oauth_client_id])).rows[0].issuer_hash;
+   const descriptor = await scalar("select public.whimwren_storage_scheduled_recovery_v2($1,$2::jsonb) v", [issuer, JSON.stringify({ ...job.reference, action: "load" })]);
    const calls = [];
    const recovery = await createStorageCloudRecovery({ client_id: ctx.oauth_client_id, vault: vaultConfig, timeout_ms: 10000,
     fetch: storage.fetch, rpc: async () => { throw Error("wrong scheduler route"); }, verified: { descriptor,
@@ -159,9 +159,9 @@ test("semantic recovery: actual migration, independent predicates and private bo
       assert.equal(journal.state, "committed");assert.equal(storage.patches, 1);
       assert.equal((await ctx.artifact(target, destination)).id, source.id);
       const verified = (await db.query(`select s.receipt_id attempt_receipt,v.verified_receipt_id,v.verified_digest,
-       v.semantic_attempt_receipt_id,v.observation,r.status,r.operation,r.response_hash=clued_private.m1_sha256(r.canonical_result) hash_valid
-       from clued_private.storage_semantic_attempts_v1 s join clued_private.storage_semantic_verifications_v1 v using(intent_id)
-       join public.clued_audit_receipts r on r.id=v.receipt_id where s.intent_id=$1`, [journal.id])).rows[0];
+       v.semantic_attempt_receipt_id,v.observation,r.status,r.operation,r.response_hash=whimwren_private.m1_sha256(r.canonical_result) hash_valid
+       from whimwren_private.storage_semantic_attempts_v1 s join whimwren_private.storage_semantic_verifications_v1 v using(intent_id)
+       join public.whimwren_audit_receipts r on r.id=v.receipt_id where s.intent_id=$1`, [journal.id])).rows[0];
       assert.equal(verified.status, "committed");assert.equal(verified.operation, "storage_semantic_verified");assert.equal(verified.hash_valid, true);
       assert.equal(verified.semantic_attempt_receipt_id, verified.attempt_receipt);
       assert.equal(verified.verified_receipt_id, journal.verified_receipt_id_v2);assert.equal(verified.verified_digest, journal.verified_digest_v2);
@@ -190,7 +190,7 @@ test("semantic recovery: actual migration, independent predicates and private bo
       assert.equal((await engine.run(job.reference)).status, "unreconciled");
       assert.ok(forged);const journal = await ctx.journal(job);
       assert.equal(journal.verified_result_v2, null);assert.equal(journal.verified_receipt_id_v2, null);
-      assert.equal(Number(await scalar("select count(*) v from clued_private.storage_semantic_verifications_v1 where intent_id=$1", [journal.id])), 0);
+      assert.equal(Number(await scalar("select count(*) v from whimwren_private.storage_semantic_verifications_v1 where intent_id=$1", [journal.id])), 0);
       assert.equal(storage.patches, 1, "failed verification never retries its provider effect");
       await assert.rejects(ctx.cloud({ ...job.reference, action: "settle_verified" }), /storage_semantic_verified_link_required/);
      });
@@ -204,8 +204,8 @@ test("semantic recovery: actual migration, independent predicates and private bo
      }, { semantic: true });
      assert.equal((await engine.run(job.reference)).status, "unreconciled");assert.equal(storage.patches, 0);
      let journal = await ctx.journal(job);
-     await db.query("update clued_private.resource_center_mutations_v1 set expires_at=clock_timestamp()-interval '3 hours' where id=$1", [journal.id]);
-     if (i9) assert.equal(await scalar("select clued_private.storage_conflict_close_v1($1) v", [journal.id]), "conflict");
+     await db.query("update whimwren_private.resource_center_mutations_v1 set expires_at=clock_timestamp()-interval '3 hours' where id=$1", [journal.id]);
+     if (i9) assert.equal(await scalar("select whimwren_private.storage_conflict_close_v1($1) v", [journal.id]), "conflict");
      if (changed) { const item = storage.files.get(source.provider_file_id);item.sha256Checksum = "c".repeat(64);item.headRevisionId = "external-edit";item.version = "99"; }
      if (incidental) storage.files.get(source.provider_file_id).version = "99";
      const vaultConfig = { current_key_id: "synthetic", keys: { synthetic: crypto.randomBytes(32).toString("base64url") } };
@@ -213,12 +213,12 @@ test("semantic recovery: actual migration, independent predicates and private bo
      const envelope = await vault.seal(JSON.stringify({ token_type: "Bearer", access_token: "fixture-modify-exec-access",
       scope: "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly", expires_at_ms: Date.now() + 3600000 }),
       { owner_id: owner, connection_id: target.connection, provider: "google-drive", provider_subject: "modify-exec-subject", oauth_client_id: ctx.oauth_client_id, credential_version: 1 });
-     await db.query("update clued_private.storage_connections_v1 set credential_envelope=$2 where id=$1", [target.connection, JSON.stringify(envelope)]);
+     await db.query("update whimwren_private.storage_connections_v1 set credential_envelope=$2 where id=$1", [target.connection, JSON.stringify(envelope)]);
      // The real scheduler deliberately waits 15 seconds after the first durable
      // attempt. Keep that production guard; do not backdate an immutable Receipt.
      if (!i9) await new Promise(resolve => setTimeout(resolve, 15500));
-     const descriptor = await scalar("select public.clued_storage_scheduled_recovery_v2($1,$2::jsonb) v", [
-      (await db.query("select issuer_hash from clued_private.storage_oauth_apps_v1 where oauth_client_id=$1", [ctx.oauth_client_id])).rows[0].issuer_hash,
+     const descriptor = await scalar("select public.whimwren_storage_scheduled_recovery_v2($1,$2::jsonb) v", [
+      (await db.query("select issuer_hash from whimwren_private.storage_oauth_apps_v1 where oauth_client_id=$1", [ctx.oauth_client_id])).rows[0].issuer_hash,
       JSON.stringify({ ...job.reference, action: "load" })]);
      const calls = [];
      const recovery = await createStorageCloudRecovery({ client_id: ctx.oauth_client_id, vault: vaultConfig, timeout_ms: 10000,
@@ -256,7 +256,7 @@ test("semantic recovery: actual migration, independent predicates and private bo
      assert.equal(recovered.result.status, tagged ? "inspection_required" : "resolved", JSON.stringify({ result: recovered.result, cloudErrors }));
      assert.equal(markerSearches, 1);assert.equal(storage.posts, 0);
      const row = await ctx.journal(job);assert.equal(row.state, "conflict");
-     assert.equal(await scalar("select state v from clued_private.storage_conflict_isolations_v1 where intent_id=$1", [row.id]), tagged ? "active" : "resolved");
+     assert.equal(await scalar("select state v from whimwren_private.storage_conflict_isolations_v1 where intent_id=$1", [row.id]), tagged ? "active" : "resolved");
     });
     for (const fault of ["base_version", "credential_version", "missing-slot"]) await t.test("automatic before settlement refuses invalid " + fault + " atomically", async () => {
      const f = await interrupted({ i9: true, beforeSettle: input => {
@@ -264,12 +264,12 @@ test("semantic recovery: actual migration, independent predicates and private bo
       else input[fault]++;
      } });
      const prior = await ctx.journal(f.job);
-     const before = await scalar("select count(*) v from public.clued_audit_receipts where user_id=$1 and operation='storage_automatic_reconcile'", [owner]);
+     const before = await scalar("select count(*) v from public.whimwren_audit_receipts where user_id=$1 and operation='storage_automatic_reconcile'", [owner]);
      assert.equal((await f.recovery.run(f.job.reference)).status, "inspection_required");
      const row = await ctx.journal(f.job);assert.deepEqual(row, prior);
      assert.equal(row.final_result.semantic_settlement, undefined);assert.equal(f.storage.patches, 0);
-     assert.equal(await scalar("select state v from clued_private.storage_conflict_isolations_v1 where intent_id=$1", [row.id]), "active");
-     assert.equal(await scalar("select count(*) v from public.clued_audit_receipts where user_id=$1 and operation='storage_automatic_reconcile'", [owner]), before);
+     assert.equal(await scalar("select state v from whimwren_private.storage_conflict_isolations_v1 where intent_id=$1", [row.id]), "active");
+     assert.equal(await scalar("select count(*) v from public.whimwren_audit_receipts where user_id=$1 and operation='storage_automatic_reconcile'", [owner]), before);
     });
     for (const destination of [false, true]) await t.test("before with an external occupant in the " + (destination ? "destination" : "source") + " slot preserves conflict", async () => {
      const f = await interrupted({ i9: true });
@@ -277,7 +277,7 @@ test("semantic recovery: actual migration, independent predicates and private bo
       name: destination ? "after.txt" : item.name };
      f.storage.files.set(external.id, external);
      const result = await f.recovery.run(f.job.reference);assert.equal(result.status, "attention_required", JSON.stringify(result));
-     assert.equal(await scalar("select state v from clued_private.storage_conflict_isolations_v1 where intent_id=$1", [f.original.id]), "active");
+     assert.equal(await scalar("select state v from whimwren_private.storage_conflict_isolations_v1 where intent_id=$1", [f.original.id]), "active");
      assert.equal((await ctx.artifact(f.target, f.source.path)).provider_file_version, f.source.provider_file_version);
      assert.equal(f.storage.patches, 0);assert.deepEqual(f.storage.files.get(external.id), external);
     });
@@ -286,7 +286,7 @@ test("semantic recovery: actual migration, independent predicates and private bo
      const results = await Promise.all([f.recovery.run(f.job.reference), f.recovery.run(f.job.reference)]);
      assert.deepEqual(results.map(x => x.status), ["resolved", "resolved"], JSON.stringify(results));
      assert.equal(results[0].receipt_id, results[1].receipt_id);assert.equal(f.storage.patches, 0);
-     assert.equal(Number(await scalar("select count(*) v from public.clued_audit_receipts where user_id=$1 and operation='storage_automatic_reconcile' and canonical_result->'committed_versions' ? $2", [owner, f.original.id])), 1);
+     assert.equal(Number(await scalar("select count(*) v from public.whimwren_audit_receipts where user_id=$1 and operation='storage_automatic_reconcile' and canonical_result->'committed_versions' ? $2", [owner, f.original.id])), 1);
      const current = await ctx.artifact(f.target, f.source.path);assert.equal(Number(current.version), Number(f.source.version) + 1);
     });
     for (const i9 of [false, true]) await t.test("actual Worker and database automatically restore unchanged rename " + (i9 ? "after I9" : "before I9"), async () => {
@@ -296,10 +296,10 @@ test("semantic recovery: actual migration, independent predicates and private bo
      const journal = await ctx.journal(f.job);
      assert.equal(journal.state, i9 ? "conflict" : "cancelled");assert.equal(journal.provider_attempt_receipt_id, f.original.provider_attempt_receipt_id);
      if (i9) { assert.equal(result.connection_id, f.target.connection);assert.ok(Number.isSafeInteger(result.base_version));
-      assert.equal(result.source_receipt_id, await scalar("select close_receipt_id v from clued_private.storage_conflict_isolations_v1 where intent_id=$1", [journal.id]));
+      assert.equal(result.source_receipt_id, await scalar("select close_receipt_id v from whimwren_private.storage_conflict_isolations_v1 where intent_id=$1", [journal.id]));
       assert.notEqual(result.receipt_id, result.source_receipt_id); }
      assert.equal(journal.verified_result_v2, null);
-     if (i9) assert.equal(await scalar("select state v from clued_private.storage_conflict_isolations_v1 where intent_id=$1", [journal.id]), "resolved");
+     if (i9) assert.equal(await scalar("select state v from whimwren_private.storage_conflict_isolations_v1 where intent_id=$1", [journal.id]), "resolved");
      const refreshed = await ctx.artifact(f.target, f.source.path);assert.equal(refreshed.provider_file_version, "99");assert.equal(Number(refreshed.version), Number(f.source.version) + 1);
      const replay = await ctx.cloud(f.calls[0]);assert.equal(replay.receipt_id, result.receipt_id);
      const later = await ctx.submitJob(f.target, f.client, ctx.modify("rename", f.source.path, f.source.path.replace("before.txt", "usable.txt"), refreshed.provider_file_version));
@@ -309,8 +309,8 @@ test("semantic recovery: actual migration, independent predicates and private bo
      const f = await interrupted({ i9: true });
      const originalConnection=f.target.connection,newPolicy=crypto.randomUUID();
      await db.query('begin');try{
-      await db.query("update clued_private.storage_account_policies_v2 set state='revoked',revoked_at=clock_timestamp(),revocation_receipt_id=$2 where connection_id=$1 and state='active'",[originalConnection,f.target.receipt]);
-      await db.query("update clued_private.storage_connections_v1 set state='revoked',revoked_at=clock_timestamp(),version=version+1,auth_mode='revoked',account_policy_id=null,auth_generation=auth_generation+1 where id=$1",[originalConnection]);
+      await db.query("update whimwren_private.storage_account_policies_v2 set state='revoked',revoked_at=clock_timestamp(),revocation_receipt_id=$2 where connection_id=$1 and state='active'",[originalConnection,f.target.receipt]);
+      await db.query("update whimwren_private.storage_connections_v1 set state='revoked',revoked_at=clock_timestamp(),version=version+1,auth_mode='revoked',account_policy_id=null,auth_generation=auth_generation+1 where id=$1",[originalConnection]);
       await db.query('commit');
      }catch(error){await db.query('rollback');throw error;}
      const registration=await ctx.account({action:'register',profile_id:f.target.profile,source_decision_id:decision,idempotency_key:crypto.randomUUID()});
@@ -320,32 +320,32 @@ test("semantic recovery: actual migration, independent predicates and private bo
       scope:'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly',expires_at_ms:Date.now()+3600000}),
       {owner_id:owner,connection_id:current,provider:'google-drive',provider_subject:ctx.provider_subject,oauth_client_id:ctx.oauth_client_id,credential_version:2});
      await db.query('begin');try{
-      await db.query("update clued_private.storage_connections_v1 set state='active',provider_subject=$2,oauth_client_id=$3,credential_version=2,credential_envelope=$4 where id=$1",[current,ctx.provider_subject,ctx.oauth_client_id,JSON.stringify(envelope)]);
-      await db.query(`insert into clued_private.storage_account_policies_v2(id,owner_id,connection_id,provider,provider_subject,root_folder_id,profile_id,scope_digest,policy_generation,source_decision_id,decision_version,consent_source,disclosure_version,consent_receipt_id)
-       select $1,c.owner_id,c.id,c.provider,c.provider_subject,p.root_folder_id,p.id,clued_private.storage_policy_scope_digest_v2(c.id),1,c.source_decision_id,c.decision_version,'reviewed_transition','semantic-reader-fixture/1',c.receipt_id
-       from clued_private.storage_connections_v1 c join clued_private.resource_center_profiles_v1 p on p.id=c.profile_id where c.id=$2`,[newPolicy,current]);
-      await db.query("update clued_private.storage_account_policies_v2 set state='active',activation_receipt_id=$2 where id=$1",[newPolicy,registration.receipt_id]);
-      await db.query("update clued_private.storage_connections_v1 set auth_mode='account_policy',account_policy_id=$2,auth_generation=auth_generation+1 where id=$1",[current,newPolicy]);
+      await db.query("update whimwren_private.storage_connections_v1 set state='active',provider_subject=$2,oauth_client_id=$3,credential_version=2,credential_envelope=$4 where id=$1",[current,ctx.provider_subject,ctx.oauth_client_id,JSON.stringify(envelope)]);
+      await db.query(`insert into whimwren_private.storage_account_policies_v2(id,owner_id,connection_id,provider,provider_subject,root_folder_id,profile_id,scope_digest,policy_generation,source_decision_id,decision_version,consent_source,disclosure_version,consent_receipt_id)
+       select $1,c.owner_id,c.id,c.provider,c.provider_subject,p.root_folder_id,p.id,whimwren_private.storage_policy_scope_digest_v2(c.id),1,c.source_decision_id,c.decision_version,'reviewed_transition','semantic-reader-fixture/1',c.receipt_id
+       from whimwren_private.storage_connections_v1 c join whimwren_private.resource_center_profiles_v1 p on p.id=c.profile_id where c.id=$2`,[newPolicy,current]);
+      await db.query("update whimwren_private.storage_account_policies_v2 set state='active',activation_receipt_id=$2 where id=$1",[newPolicy,registration.receipt_id]);
+      await db.query("update whimwren_private.storage_connections_v1 set auth_mode='account_policy',account_policy_id=$2,auth_generation=auth_generation+1 where id=$1",[current,newPolicy]);
       await db.query('commit');
      }catch(error){await db.query('rollback');throw error;}
-     const issuer=await scalar('select issuer_hash v from clued_private.storage_oauth_apps_v1 where oauth_client_id=$1',[ctx.oauth_client_id]);
-     const descriptor=await scalar('select public.clued_storage_scheduled_recovery_v2($1,$2::jsonb) v',[issuer,JSON.stringify({...f.job.reference,action:'load'})]);
+     const issuer=await scalar('select issuer_hash v from whimwren_private.storage_oauth_apps_v1 where oauth_client_id=$1',[ctx.oauth_client_id]);
+     const descriptor=await scalar('select public.whimwren_storage_scheduled_recovery_v2($1,$2::jsonb) v',[issuer,JSON.stringify({...f.job.reference,action:'load'})]);
      assert.equal(descriptor.recovery_reader.connection_id,current);assert.ok(descriptor.semantic_recovery);
      const calls=[],recovery=await createStorageCloudRecovery({client_id:ctx.oauth_client_id,vault:vaultConfig,fetch:f.storage.fetch,
       rpc:async()=>{throw Error('wrong recovery route');},verified:{descriptor,rpc:async input=>{calls.push(input);return ctx.cloud(input);}}});
      const result=await recovery.run(f.job.reference);assert.equal(result.status,'resolved',JSON.stringify({result,cloudErrors}));
      assert.deepEqual(calls.map(input=>input.action),['semantic_settle']);assert.equal(f.storage.patches,0);
-     const audit=(await db.query(`select r.received_payload_hash=clued_private.m1_sha256(e.change_summary||jsonb_build_object('idempotency_key',r.idempotency_key)) digest_valid,
-      e.change_summary payload from public.clued_audit_receipts r join public.clued_context_events e on e.receipt_id=r.id where r.id=$1`,[result.receipt_id])).rows[0];
+     const audit=(await db.query(`select r.received_payload_hash=whimwren_private.m1_sha256(e.change_summary||jsonb_build_object('idempotency_key',r.idempotency_key)) digest_valid,
+      e.change_summary payload from public.whimwren_audit_receipts r join public.whimwren_context_events e on e.receipt_id=r.id where r.id=$1`,[result.receipt_id])).rows[0];
      assert.ok(audit);assert.equal(audit.digest_valid,true);assert.equal(audit.payload.credential_version,2);
      assert.deepEqual(audit.payload.recovery_reader,descriptor.recovery_reader);assert.equal(audit.payload.job_id,f.job.reference.job_id);
-     assert.equal((await ctx.journal(f.job)).state,'conflict');assert.equal(await scalar('select state v from clued_private.storage_connections_v1 where id=$1',[originalConnection]),'revoked');
+     assert.equal((await ctx.journal(f.job)).state,'conflict');assert.equal(await scalar('select state v from whimwren_private.storage_connections_v1 where id=$1',[originalConnection]),'revoked');
     });
     await t.test("actual content conflict fences only the validated object and releases the running root", async () => {
      const f = await interrupted({ changed: true });const result = await f.recovery.run(f.job.reference);
      assert.equal(result.status, "attention_required", JSON.stringify({ result, cloudErrors }));assert.equal(f.storage.patches, 0);
      const journal = await ctx.journal(f.job);
-     const scope = (await db.query("select * from clued_private.storage_conflict_isolations_v1 where intent_id=$1", [journal.id])).rows[0];
+     const scope = (await db.query("select * from whimwren_private.storage_conflict_isolations_v1 where intent_id=$1", [journal.id])).rows[0];
      assert.equal(scope.scope_complete, true);assert.deepEqual(scope.object_ids, [f.source.provider_file_id]);
      assert.equal(journal.state, "conflict");
      const independent = await ctx.createFile(f.target, f.client, f.storage, "unrelated.txt");assert.ok(independent);
@@ -373,15 +373,15 @@ test("semantic recovery: actual migration, independent predicates and private bo
       assert.deepEqual(journal.provider_attempt, sent.attempt);
       assert.equal(storage.patches, 0, "an unknown acknowledgment never permits the effect");
       assert.equal(response.status, "committed");
-      const row = (await db.query("select s.*,r.status receipt_status,r.operation receipt_operation,r.response_hash=clued_private.m1_sha256(r.canonical_result) receipt_hash_valid from clued_private.storage_semantic_attempts_v1 s join public.clued_audit_receipts r on r.id=s.receipt_id where s.intent_id=$1", [journal.id])).rows[0];
+      const row = (await db.query("select s.*,r.status receipt_status,r.operation receipt_operation,r.response_hash=whimwren_private.m1_sha256(r.canonical_result) receipt_hash_valid from whimwren_private.storage_semantic_attempts_v1 s join public.whimwren_audit_receipts r on r.id=s.receipt_id where s.intent_id=$1", [journal.id])).rows[0];
       assert.equal(row.original_attempt_receipt_id, journal.provider_attempt_receipt_id);
       assert.equal(row.receipt_status, "committed"); assert.equal(row.receipt_operation, "storage_semantic_attempt"); assert.equal(row.receipt_hash_valid, true);
       assert.deepEqual(row.evidence, sent.semantic_attempt.evidence);
       const replay = await ctx.cloud(sent);
       assert.equal(replay.attempt_recorded, false); assert.equal(replay.execution_permitted, false);
-      assert.equal(Number(await scalar("select count(*) v from clued_private.storage_semantic_attempts_v1 where intent_id=$1", [journal.id])), 1);
-      await assert.rejects(db.query("update clued_private.storage_semantic_attempts_v1 set oauth_client_id='forged' where intent_id=$1", [journal.id]), /storage_semantic_evidence_immutable/);
-      await assert.rejects(db.query("delete from clued_private.storage_semantic_attempts_v1 where intent_id=$1", [journal.id]), /storage_semantic_evidence_immutable/);
+      assert.equal(Number(await scalar("select count(*) v from whimwren_private.storage_semantic_attempts_v1 where intent_id=$1", [journal.id])), 1);
+      await assert.rejects(db.query("update whimwren_private.storage_semantic_attempts_v1 set oauth_client_id='forged' where intent_id=$1", [journal.id]), /storage_semantic_evidence_immutable/);
+      await assert.rejects(db.query("delete from whimwren_private.storage_semantic_attempts_v1 where intent_id=$1", [journal.id]), /storage_semantic_evidence_immutable/);
     });
     for (const fault of ["wrong-client", "forged-after"]) await t.test("real route rolls back original attempt and semantic receipt on " + fault, async () => {
       const { target, client, storage } = await ctx.setup();
@@ -395,7 +395,7 @@ test("semantic recovery: actual migration, independent predicates and private bo
         const evidence = structuredClone(proof.evidence);
         if (fault === "wrong-client") evidence.oauth_client_id = "other-client";
         else evidence.expected_after.name = "forged.txt";
-        beforeCount = Number(await scalar("select count(*) v from public.clued_audit_receipts where user_id=$1 and operation='storage_provider_attempt'", [owner]));
+        beforeCount = Number(await scalar("select count(*) v from public.whimwren_audit_receipts where user_id=$1 and operation='storage_provider_attempt'", [owner]));
         await ctx.cloud({ ...request, semantic_attempt: { ...proof, evidence } });
         assert.fail("forged evidence unexpectedly committed");
       });
@@ -403,8 +403,8 @@ test("semantic recovery: actual migration, independent predicates and private bo
       assert.equal(result.status, "unreconciled");
       const journal = await ctx.journal(job);
       assert.equal(journal.provider_attempt, null); assert.equal(journal.provider_attempt_receipt_id, null);
-      assert.equal(Number(await scalar("select count(*) v from clued_private.storage_semantic_attempts_v1 where intent_id=$1", [journal.id])), 0);
-      assert.equal(Number(await scalar("select count(*) v from public.clued_audit_receipts where user_id=$1 and operation='storage_provider_attempt'", [owner])), beforeCount);
+      assert.equal(Number(await scalar("select count(*) v from whimwren_private.storage_semantic_attempts_v1 where intent_id=$1", [journal.id])), 0);
+      assert.equal(Number(await scalar("select count(*) v from public.whimwren_audit_receipts where user_id=$1 and operation='storage_provider_attempt'", [owner])), beforeCount);
       assert.equal(storage.patches, 0);
     });
   } });
@@ -451,7 +451,7 @@ test("semantic recovery: actual migration, independent predicates and private bo
     }, { semantic: true });
     assert.equal((await engine.run(job.reference)).status, "unreconciled");
     const row = await ctx.journal(job);assert.equal(row.provider_attempt, null);assert.equal(row.provider_attempt_receipt_id, null);
-    assert.equal(Number(await scalar("select count(*) v from clued_private.storage_semantic_attempts_v1 where intent_id=$1", [row.id])), 0);
+    assert.equal(Number(await scalar("select count(*) v from whimwren_private.storage_semantic_attempts_v1 where intent_id=$1", [row.id])), 0);
     assert.equal(storage.patches, 0);
    });
    for (const aclChanged of [false, true]) await t.test("directory before version refresh requires the original access state: " + !aclChanged, async () => {

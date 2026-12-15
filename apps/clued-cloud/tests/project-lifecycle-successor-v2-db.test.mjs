@@ -109,13 +109,13 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
     const mentionedId = uuid();
     const evidenceOnlyId = uuid();
     await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'project-v2@example.invalid',now())", [userId]);
-    await admin.query(`insert into public.clued_projects
+    await admin.query(`insert into public.whimwren_projects
       (id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at,confidence)
-      values($1::uuid,$4::uuid,'Confirmed',clued_private.normalize_project_name('Confirmed'),'project:'||$1::text,'confirmed',now(),1),
-            ($2::uuid,$4::uuid,'Confirmed mention',clued_private.normalize_project_name('Confirmed mention'),'project:'||$2::text,'unconfirmed',null,0.7),
-            ($3::uuid,$4::uuid,'Mention only',clued_private.normalize_project_name('Mention only'),'project:'||$3::text,'unconfirmed',null,0.4)`,
+      values($1::uuid,$4::uuid,'Confirmed',whimwren_private.normalize_project_name('Confirmed'),'project:'||$1::text,'confirmed',now(),1),
+            ($2::uuid,$4::uuid,'Confirmed mention',whimwren_private.normalize_project_name('Confirmed mention'),'project:'||$2::text,'unconfirmed',null,0.7),
+            ($3::uuid,$4::uuid,'Mention only',whimwren_private.normalize_project_name('Mention only'),'project:'||$3::text,'unconfirmed',null,0.4)`,
     [confirmedId, mentionedId, evidenceOnlyId, userId]);
-    await admin.query(`insert into public.clued_project_mentions
+    await admin.query(`insert into public.whimwren_project_mentions
       (user_id,project_id,intent,evidence_summary,confidence,source_ref,idempotency_key)
       values($1,$2,'confirmed','Owner said this is a Project',0.9,'fixture','confirmed-mention-v2'),
             ($1,$3,'possible','Possible mention only',0.4,'fixture','possible-mention-v2')`,
@@ -125,7 +125,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       path.join(root, 'supabase/preflight/project_lifecycle_v2_inventory.sql'), 'utf8'))).rows;
     const priorFrontierState = (await admin.query(`select coalesce(max(invalidation_revision),0) as revision,
         coalesce(max(resolved_through_revision),0) as resolved
-      from clued_private.projection_invalidation_heads where user_id=$1 and target_scope='global'
+      from whimwren_private.projection_invalidation_heads where user_id=$1 and target_scope='global'
         and projection_key='global.priority_frontier'`, [userId])).rows[0];
     const priorFrontierRevision = Number(priorFrontierState.revision);
     const priorFrontierResolved = Number(priorFrontierState.resolved);
@@ -137,7 +137,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
     // 2b wraps issuer-authenticated functions only after their strict 2a Binding-verifier
     // rewrite. Deferring it preserves that historical assertion before installing wrappers.
     await applyMigration(issuerMigration);
-    // C1 requires the complete real RPC surface, including clued_canonical_export_v2 created by
+    // C1 requires the complete real RPC surface, including whimwren_canonical_export_v2 created by
     // the deferred lifecycle cutover. Apply it after those targets, the verifier replay and 2b; only
     // this legacy-row fixture defers them, while production uses normal timestamp order.
     await applyMigration(gatewayMigration);
@@ -156,7 +156,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
     }
 
     await t.test('deferred Native lifecycle includes its V2 successor with authenticated-only ACL and exact GW80', async () => {
-      const signature = 'public.clued_storage_owner_lifecycle_v1(text,jsonb)';
+      const signature = 'public.whimwren_storage_owner_lifecycle_v1(text,jsonb)';
       const native = (await admin.query(`select pg_get_userbyid(proowner) as owner,prosecdef,proconfig,
         encode(sha256(convert_to(prosrc,'UTF8')),'hex') as source_hash
         from pg_proc where oid=$1::regprocedure`, [signature])).rows[0];
@@ -175,8 +175,8 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
     await t.test('cutover advances and enqueues the dedicated Frontier currentness revision', async () => {
       const state = (await admin.query(`select h.invalidation_revision,h.resolved_through_revision,
         h.latest_source_ref,j.target_invalidation_revision,j.status
-        from clued_private.projection_invalidation_heads h
-        join clued_private.projection_refresh_jobs j using(user_id,target_scope,projection_key)
+        from whimwren_private.projection_invalidation_heads h
+        join whimwren_private.projection_refresh_jobs j using(user_id,target_scope,projection_key)
         where h.user_id=$1 and h.target_scope='global'
           and h.projection_key='global.priority_frontier'`, [userId])).rows[0];
       assert.equal(Number(state.invalidation_revision), priorFrontierRevision + 1);
@@ -191,7 +191,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
     await t.test('legacy rows receive one immutable, deterministic disposition without bulk promotion', async () => {
       const rows = (await admin.query(`select project_id,disposition,disposition_reason,recognition_source,
         recognition_confidence,source_refs,basis
-        from clued_private.project_lifecycle_v2_dispositions where user_id=$1 order by project_id`, [userId])).rows;
+        from whimwren_private.project_lifecycle_v2_dispositions where user_id=$1 order by project_id`, [userId])).rows;
       const byId = Object.fromEntries(rows.map((row) => [row.project_id, row]));
       const proposed = Object.fromEntries(preflight.map((row) => [row.project_id, row]));
       assert.equal(byId[confirmedId].disposition, 'recognized_project');
@@ -209,12 +209,12 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
         assert.equal(row.disposition_reason, proposed[row.project_id].proposed_disposition_reason);
         assert.deepEqual(row.basis, proposed[row.project_id].basis);
       }
-      await assert.rejects(admin.query(`update clued_private.project_lifecycle_v2_dispositions
+      await assert.rejects(admin.query(`update whimwren_private.project_lifecycle_v2_dispositions
         set disposition='recognized_project' where project_id=$1`, [evidenceOnlyId]), /immutable/);
     });
 
     const tokenHash = hash();
-    await admin.query(`insert into public.clued_agent_bindings
+    await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,context_keys,scopes)
       values($1,'fixture','Project v2',$2,array['*'],array['context:read','context:write','audit:read'])`,
     [userId, tokenHash]);
@@ -222,7 +222,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
     const rpc = async (name, input) => (await anon.query(`select public.${name}($1,$2) value`, [tokenHash, input])).rows[0].value;
 
     await t.test('v2 list exposes only recognized Projects and no certainty axis', async () => {
-      const listed = await rpc('clued_project_list_v2', { limit: 200 });
+      const listed = await rpc('whimwren_project_list_v2', { limit: 200 });
       assert.deepEqual(new Set(listed.projects.map((project) => project.id)), new Set([confirmedId, mentionedId]));
       for (const project of listed.projects) {
         assert.equal(project.project_schema_version, 2);
@@ -230,12 +230,12 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
         assert.equal('confirmed_at' in project, false);
         assert.equal('confidence' in project, false);
       }
-      await assert.rejects(rpc('clued_project_list_v2', { certainty_status: 'confirmed' }), /legacy_project_certainty_forbidden/);
+      await assert.rejects(rpc('whimwren_project_list_v2', { certainty_status: 'confirmed' }), /legacy_project_certainty_forbidden/);
       const privileges = (await admin.query(`select
-        has_table_privilege('anon','public.clued_projects_v2','select') anon_view,
-        has_table_privilege('authenticated','public.clued_projects_v2','select') authenticated_view,
-        has_function_privilege('anon','public.clued_project_list_v2(text,jsonb)','execute') anon_rpc,
-        has_function_privilege('authenticated','public.clued_user_project_list_v2(jsonb)','execute') authenticated_rpc`)).rows[0];
+        has_table_privilege('anon','public.whimwren_projects_v2','select') anon_view,
+        has_table_privilege('authenticated','public.whimwren_projects_v2','select') authenticated_view,
+        has_function_privilege('anon','public.whimwren_project_list_v2(text,jsonb)','execute') anon_rpc,
+        has_function_privilege('authenticated','public.whimwren_user_project_list_v2(jsonb)','execute') authenticated_rpc`)).rows[0];
       assert.equal(privileges.anon_view, false);
       assert.equal(privileges.authenticated_view, false);
       assert.equal(privileges.anon_rpc, true);
@@ -244,15 +244,15 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
 
     const compatId = uuid();
     await t.test('bounded v1 compatibility never promotes an unconfirmed create and appends a later explicit recognition', async () => {
-      const created = await rpc('clued_project_mutate', {
+      const created = await rpc('whimwren_project_mutate', {
         operation: 'create', canonical_project_id: compatId, project_schema_version: 1,
         base_version: null, idempotency_key: uuid(),
         mutation: { name: 'Compat recognition', progress_status: 'active', certainty_status: 'unconfirmed', aliases: [] },
       });
       assert.equal(created.status, 'committed');
       const before = (await admin.query(`select p.id,p.version,p.certainty_status,p.project_recognized_v2,
-        d.disposition,d.recognition_source from public.clued_projects p
-        join clued_private.project_lifecycle_v2_dispositions d on d.project_id=p.id
+        d.disposition,d.recognition_source from public.whimwren_projects p
+        join whimwren_private.project_lifecycle_v2_dispositions d on d.project_id=p.id
         where p.id=$1`, [compatId])).rows[0];
       assert.equal(before.id, compatId);
       assert.equal(Number(before.version), 1);
@@ -260,9 +260,9 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       assert.equal(before.project_recognized_v2, false);
       assert.equal(before.disposition, 'evidence_only');
       assert.equal(before.recognition_source, 'legacy_mention_only');
-      assert.equal((await rpc('clued_project_list_v2', { limit: 200 })).projects.some((project) => project.id === compatId), false);
+      assert.equal((await rpc('whimwren_project_list_v2', { limit: 200 })).projects.some((project) => project.id === compatId), false);
       const revisionBefore = Number((await admin.query(`select snapshot_revision
-        from clued_private.scope_currentness_heads where user_id=$1 and canonical_scope=$2`,
+        from whimwren_private.scope_currentness_heads where user_id=$1 and canonical_scope=$2`,
       [userId, `project:${compatId}`])).rows[0].snapshot_revision);
 
       const confirmKey = uuid();
@@ -270,16 +270,16 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
         operation: 'update', canonical_project_id: compatId, project_schema_version: 1,
         base_version: 1, idempotency_key: confirmKey, mutation: { certainty_status: 'confirmed' },
       };
-      const confirmed = await rpc('clued_project_mutate', confirmInput);
+      const confirmed = await rpc('whimwren_project_mutate', confirmInput);
       assert.equal(confirmed.status, 'committed');
-      const replay = await rpc('clued_project_mutate', confirmInput);
+      const replay = await rpc('whimwren_project_mutate', confirmInput);
       assert.equal(replay.status, 'committed');
       assert.equal(replay.receipt_id, confirmed.receipt_id);
       const after = (await admin.query(`select p.id,p.version,p.certainty_status,p.project_recognized_v2,
         d.disposition,r.recognition_source,r.source_receipt_id,r.basis
-        from public.clued_projects p
-        join clued_private.project_lifecycle_v2_dispositions d on d.project_id=p.id
-        join clued_private.project_lifecycle_v2_recognitions r on r.project_id=p.id
+        from public.whimwren_projects p
+        join whimwren_private.project_lifecycle_v2_dispositions d on d.project_id=p.id
+        join whimwren_private.project_lifecycle_v2_recognitions r on r.project_id=p.id
         where p.id=$1`, [compatId])).rows[0];
       assert.equal(after.id, compatId);
       assert.equal(Number(after.version), 2);
@@ -289,45 +289,45 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       assert.equal(after.recognition_source, 'v1_confirmed');
       assert.equal(after.basis.operation, 'v1_compat_confirm');
       assert.ok(after.source_receipt_id);
-      assert.equal((await rpc('clued_project_list_v2', { limit: 200 })).projects.some((project) => project.id === compatId), true);
-      assert.equal(Number((await admin.query(`select count(*) count from clued_private.project_lifecycle_v2_recognitions
+      assert.equal((await rpc('whimwren_project_list_v2', { limit: 200 })).projects.some((project) => project.id === compatId), true);
+      assert.equal(Number((await admin.query(`select count(*) count from whimwren_private.project_lifecycle_v2_recognitions
         where project_id=$1`, [compatId])).rows[0].count), 1);
       const receipt = (await admin.query(`select status,operation,operation_family,user_id,event_ids
-        from public.clued_audit_receipts where id=$1`, [after.source_receipt_id])).rows[0];
+        from public.whimwren_audit_receipts where id=$1`, [after.source_receipt_id])).rows[0];
       assert.equal(receipt.status, 'committed');
       assert.equal(receipt.operation, 'project_mutation');
       assert.equal(receipt.operation_family, 'project_mutation');
       assert.equal(receipt.user_id, userId);
       assert.equal(receipt.event_ids.length, 1);
-      const event = (await admin.query(`select canonical_event_type from public.clued_context_events
+      const event = (await admin.query(`select canonical_event_type from public.whimwren_context_events
         where id=$1::bigint`, [receipt.event_ids[0]])).rows[0];
       assert.equal(event.canonical_event_type, 'project_updated');
       const revisionAfter = Number((await admin.query(`select snapshot_revision
-        from clued_private.scope_currentness_heads where user_id=$1 and canonical_scope=$2`,
+        from whimwren_private.scope_currentness_heads where user_id=$1 and canonical_scope=$2`,
       [userId, `project:${compatId}`])).rows[0].snapshot_revision);
       assert.ok(revisionAfter > revisionBefore);
       const privileges = (await admin.query(`select
-        has_table_privilege('anon','clued_private.project_lifecycle_v2_recognitions','select') anon_select,
-        has_table_privilege('authenticated','clued_private.project_lifecycle_v2_recognitions','select') authenticated_select,
-        has_table_privilege('service_role','clued_private.project_lifecycle_v2_recognitions','select') service_select`)).rows[0];
+        has_table_privilege('anon','whimwren_private.project_lifecycle_v2_recognitions','select') anon_select,
+        has_table_privilege('authenticated','whimwren_private.project_lifecycle_v2_recognitions','select') authenticated_select,
+        has_table_privilege('service_role','whimwren_private.project_lifecycle_v2_recognitions','select') service_select`)).rows[0];
       assert.equal(privileges.anon_select, false);
       assert.equal(privileges.authenticated_select, false);
       assert.equal(privileges.service_select, false);
-      await assert.rejects(admin.query(`update clued_private.project_lifecycle_v2_recognitions
+      await assert.rejects(admin.query(`update whimwren_private.project_lifecycle_v2_recognitions
         set recognition_reason='rewrite' where project_id=$1`, [compatId]), /immutable/);
     });
 
     await t.test('v1 confirmed create is recognized atomically without a transition row', async () => {
       const projectId = uuid();
-      const result = await rpc('clued_project_mutate', {
+      const result = await rpc('whimwren_project_mutate', {
         operation: 'create', canonical_project_id: projectId, project_schema_version: 1,
         base_version: null, idempotency_key: uuid(),
         mutation: { name: 'Compat confirmed create', progress_status: 'active', certainty_status: 'confirmed', aliases: [] },
       });
       assert.equal(result.status, 'committed');
       const stored = (await admin.query(`select p.project_recognized_v2,d.disposition,
-        (select count(*) from clued_private.project_lifecycle_v2_recognitions r where r.project_id=p.id) transition_count
-        from public.clued_projects p join clued_private.project_lifecycle_v2_dispositions d on d.project_id=p.id
+        (select count(*) from whimwren_private.project_lifecycle_v2_recognitions r where r.project_id=p.id) transition_count
+        from public.whimwren_projects p join whimwren_private.project_lifecycle_v2_dispositions d on d.project_id=p.id
         where p.id=$1`, [projectId])).rows[0];
       assert.equal(stored.project_recognized_v2, true);
       assert.equal(stored.disposition, 'recognized_project');
@@ -337,32 +337,32 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
     await t.test('v1 confirmation fails closed when a recognized Project already owns the normalized name', async () => {
       const legacyId = uuid();
       const recognizedId = uuid();
-      assert.equal((await rpc('clued_project_mutate', {
+      assert.equal((await rpc('whimwren_project_mutate', {
         operation: 'create', canonical_project_id: legacyId, project_schema_version: 1,
         base_version: null, idempotency_key: uuid(),
         mutation: { name: 'Compat name conflict', progress_status: 'paused', certainty_status: 'unconfirmed', aliases: [] },
       })).status, 'committed');
-      assert.equal((await rpc('clued_project_mutate_v2', {
+      assert.equal((await rpc('whimwren_project_mutate_v2', {
         operation: 'create', canonical_project_id: recognizedId, project_schema_version: 2,
         base_version: null, idempotency_key: uuid(),
         mutation: { name: 'Compat name conflict', progress_status: 'not_started', aliases: [] },
         recognition: { confidence: 1, reason: 'Explicit duplicate-name conflict fixture.', source: 'v2_agent_recognition', source_refs: [] },
       })).status, 'committed');
-      const rejected = await rpc('clued_project_mutate', {
+      const rejected = await rpc('whimwren_project_mutate', {
         operation: 'update', canonical_project_id: legacyId, project_schema_version: 1,
         base_version: 1, idempotency_key: uuid(), mutation: { certainty_status: 'confirmed' },
       });
       assert.equal(rejected.status, 'rejected');
       const state = (await admin.query(`select project_recognized_v2,
-        (select count(*) from clued_private.project_lifecycle_v2_recognitions where project_id=$1) transition_count
-        from public.clued_projects where id=$1`, [legacyId])).rows[0];
+        (select count(*) from whimwren_private.project_lifecycle_v2_recognitions where project_id=$1) transition_count
+        from public.whimwren_projects where id=$1`, [legacyId])).rows[0];
       assert.equal(state.project_recognized_v2, false);
       assert.equal(Number(state.transition_count), 0);
     });
 
     const createdId = uuid();
     await t.test('v2 create preserves caller-selected identity and records private recognition evidence', async () => {
-      const result = await rpc('clued_project_mutate_v2', {
+      const result = await rpc('whimwren_project_mutate_v2', {
         operation: 'create', canonical_project_id: createdId, project_schema_version: 2,
         base_version: null, idempotency_key: uuid(),
         mutation: { name: 'Created v2', progress_status: 'not_started', aliases: [] },
@@ -373,14 +373,14 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       assert.equal(result.supplemental.project.progress_status, 'not_started');
       assert.equal('certainty_status' in result.supplemental.project, false);
       const stored = (await admin.query(`select p.id,p.project_schema_version,d.disposition,
-        d.recognition_confidence,d.recognition_source from public.clued_projects p
-        join clued_private.project_lifecycle_v2_dispositions d on d.project_id=p.id where p.id=$1`, [createdId])).rows[0];
+        d.recognition_confidence,d.recognition_source from public.whimwren_projects p
+        join whimwren_private.project_lifecycle_v2_dispositions d on d.project_id=p.id where p.id=$1`, [createdId])).rows[0];
       assert.equal(stored.id, createdId);
       assert.equal(stored.project_schema_version, 2);
       assert.equal(stored.disposition, 'recognized_project');
       assert.equal(Number(stored.recognition_confidence), 0.86);
       assert.equal(stored.recognition_source, 'v2_agent_recognition');
-      const rejected = await rpc('clued_project_mutate_v2', {
+      const rejected = await rpc('whimwren_project_mutate_v2', {
         operation: 'update', canonical_project_id: createdId, project_schema_version: 2,
         base_version: 1, idempotency_key: uuid(), mutation: { certainty_status: 'confirmed' },
       });
@@ -390,7 +390,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
 
     await t.test('evidence-only history does not reserve a recognized Project name', async () => {
       const promotedAsNewId = uuid();
-      const result = await rpc('clued_project_mutate_v2', {
+      const result = await rpc('whimwren_project_mutate_v2', {
         operation: 'create', canonical_project_id: promotedAsNewId, project_schema_version: 2,
         base_version: null, idempotency_key: uuid(),
         mutation: { name: 'Mention only', progress_status: 'not_started', aliases: [] },
@@ -398,7 +398,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       });
       assert.equal(result.status, 'committed');
       assert.equal(result.supplemental.project.id, promotedAsNewId);
-      const rows = (await admin.query(`select id,normalized_name,project_recognized_v2 from public.clued_projects
+      const rows = (await admin.query(`select id,normalized_name,project_recognized_v2 from public.whimwren_projects
         where user_id=$1 and id=any($2::uuid[]) order by id`, [userId, [evidenceOnlyId, promotedAsNewId]])).rows;
       assert.equal(rows.length, 2);
       assert.equal(rows[0].normalized_name, rows[1].normalized_name);
@@ -414,12 +414,12 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
         source_refs: [], source_unavailable_reason: null,
         mutation: { title: 'Project note', content: 'Project note', type_fields: { note_kind: 'fixture' }, relations: {} },
       });
-      assert.equal((await rpc('clued_record_mutate', recordInput(`project:${confirmedId}`))).status, 'committed');
-      assert.equal((await rpc('clued_record_mutate', recordInput(`project:${compatId}`))).status, 'committed');
-      const deniedRecord = await rpc('clued_record_mutate', recordInput(`project:${evidenceOnlyId}`));
+      assert.equal((await rpc('whimwren_record_mutate', recordInput(`project:${confirmedId}`))).status, 'committed');
+      assert.equal((await rpc('whimwren_record_mutate', recordInput(`project:${compatId}`))).status, 'committed');
+      const deniedRecord = await rpc('whimwren_record_mutate', recordInput(`project:${evidenceOnlyId}`));
       assert.equal(deniedRecord.status, 'rejected');
       assert.match(deniedRecord.error_code, /project_not_active/i);
-      const deniedEvent = await rpc('clued_event_append', {
+      const deniedEvent = await rpc('whimwren_event_append', {
         event_schema_version: 1, event_type: 'extension:fixture:note',
         event_scope: `project:${evidenceOnlyId}`, idempotency_key: uuid(),
         target_refs: [], change_summary: [], evidence_refs: [], artifact_refs: [],
@@ -429,14 +429,14 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
     });
 
     await t.test('v2 canonical export keeps evidence-only rows in legacy history and advances Currentness', async () => {
-      const exported = await rpc('clued_canonical_export_v2', { idempotency_key: uuid() });
+      const exported = await rpc('whimwren_canonical_export_v2', { idempotency_key: uuid() });
       assert.equal(exported.snapshot.schema_version, 2);
       assert.equal(exported.snapshot.project_contract_version, 2);
       assert.equal(exported.snapshot.projects.some((project) => project.canonical_project_id === evidenceOnlyId), false);
       assert.equal(exported.snapshot.legacy_projects.some((project) => project.legacy_id === evidenceOnlyId && project.migration_status === 'evidence_only'), true);
       assert.equal(exported.snapshot.projects.some((project) => project.canonical_project_id === compatId), true);
       assert.equal(exported.snapshot.legacy_projects.some((project) => project.legacy_id === compatId), false);
-      const revisions = (await admin.query(`select canonical_scope,snapshot_revision from clued_private.scope_currentness_heads
+      const revisions = (await admin.query(`select canonical_scope,snapshot_revision from whimwren_private.scope_currentness_heads
         where user_id=$1 and canonical_scope like 'project:%'`, [userId])).rows;
       assert.ok(revisions.every((row) => Number(row.snapshot_revision) > 0));
     });
@@ -446,17 +446,17 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       await withRetiredWorkerStandIns(admin,()=>admin.query(sql));appliedMigrations.add(CLOSEOUT_MIGRATION);
       await assertGatewayCloseoutBoundary(admin);
       const after=await snapshotCallerCatalog(admin);
-      const fixed=rows=>rows.filter(r=>r.nspname!=='public'||!r.signature.replace(/^public\./,'').startsWith('clued_mcp_currentness_g6_gate(')).map(({acl,...r})=>r);
+      const fixed=rows=>rows.filter(r=>r.nspname!=='public'||!r.signature.replace(/^public\./,'').startsWith('whimwren_mcp_currentness_g6_gate(')).map(({acl,...r})=>r);
       assert.deepEqual(fixed(after),fixed(before),'all original non-G6 business definitions remain');
-      const native=rows=>rows.filter(r=>r.nspname==='auth'||r.nspname==='clued_private'||r.signature.includes('clued_storage_owner_lifecycle_v1('));
+      const native=rows=>rows.filter(r=>r.nspname==='auth'||r.nspname==='whimwren_private'||r.signature.includes('whimwren_storage_owner_lifecycle_v1('));
       assert.deepEqual(native(after),native(before),'Native V2 and platform/private ACL preserved');
       await withRetiredWorkerStandIns(admin,()=>admin.query(sql));
       assert.deepEqual(await snapshotCallerCatalog(admin),after);
       await assertGatewayCloseoutBoundary(admin);
-      await assert.rejects(rpc('clued_project_mutate',{operation:'create'}),e=>e.code==='42501');
-      await assert.rejects(rpc('clued_project_list_v2',{limit:200}),e=>e.code==='42501');
+      await assert.rejects(rpc('whimwren_project_mutate',{operation:'create'}),e=>e.code==='42501');
+      await assert.rejects(rpc('whimwren_project_list_v2',{limit:200}),e=>e.code==='42501');
       const gateway=server.getPgClient();clients.push(gateway);await gateway.connect();
-      const listed=await workerGatewayRpc(gateway,'clued_project_list_v2',tokenHash,{limit:200});
+      const listed=await workerGatewayRpc(gateway,'whimwren_project_list_v2',tokenHash,{limit:200});
       assert.ok(listed.projects.some(p=>p.id===compatId),'current v2 business reads remain available through GW');
     });
     await t.test('storage master follows its deferred historical prerequisites and preserves the Native/GW boundary',async()=>{
@@ -466,18 +466,18 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       await applyMigration(storageMasterMigration);
       await applyMigration(storageReconnectRetryMigration);
       await applyMigration(storageReconnectRefreshMigration);
-      assert.equal((await admin.query("select encode(sha256(convert_to(prosrc,'UTF8')),'hex') h from pg_proc where oid='public.clued_storage_owner_lifecycle_v1(text,jsonb)'::regprocedure")).rows[0].h,
+      assert.equal((await admin.query("select encode(sha256(convert_to(prosrc,'UTF8')),'hex') h from pg_proc where oid='public.whimwren_storage_owner_lifecycle_v1(text,jsonb)'::regprocedure")).rows[0].h,
         '5507655146cad446408ddb26136a3c8cbeb84b88ee559aa19114b8f3c03a2238');
       // Demand renewal depends on the issuer/gateway and all Owner successors;
       // first preserve the actual old hash assertion, then verify its successor.
       for(const name of storageDemandRenewalMigrations){
         await applyMigration(name);
       }
-      assert.equal((await admin.query("select encode(sha256(convert_to(prosrc,'UTF8')),'hex') h from pg_proc where oid='public.clued_storage_owner_lifecycle_v1(text,jsonb)'::regprocedure")).rows[0].h,
+      assert.equal((await admin.query("select encode(sha256(convert_to(prosrc,'UTF8')),'hex') h from pg_proc where oid='public.whimwren_storage_owner_lifecycle_v1(text,jsonb)'::regprocedure")).rows[0].h,
         'e0637d3279d7f1b6bb77f7b12258f2839c51187f8dbe283a030bbbc694c80740');
       await assertGatewayCloseoutBoundary(admin);
-      assert.ok((await admin.query("select to_regclass('clued_private.storage_master_controls_v1') as table_id")).rows[0].table_id);
-      const signature='public.clued_storage_owner_lifecycle_v1(text,jsonb)';
+      assert.ok((await admin.query("select to_regclass('whimwren_private.storage_master_controls_v1') as table_id")).rows[0].table_id);
+      const signature='public.whimwren_storage_owner_lifecycle_v1(text,jsonb)';
       for(const role of ['anon','authenticated','service_role','clued_worker_gateway'])
         assert.equal((await admin.query("select has_function_privilege($1,$2,'EXECUTE') as allowed",[role,signature])).rows[0].allowed,role==='authenticated',role);
     });
@@ -485,14 +485,14 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       for (const name of workClaimHandoverMigrations)
         await applyMigration(name);
       await assertGatewayCloseoutBoundary(admin);
-      assert.ok((await admin.query("select to_regclass('clued_private.work_claim_storage_authorizations_v1') as table_id")).rows[0].table_id);
-      assert.ok((await admin.query("select to_regclass('clued_private.work_claim_activation_drains_v1') as table_id")).rows[0].table_id);
-      assert.equal((await admin.query('select clued_private.work_claim_execution_enabled_v1() as active')).rows[0].active,false);
-      const signature='clued_private.work_claim_ci_command_v1(text,jsonb)';
+      assert.ok((await admin.query("select to_regclass('whimwren_private.work_claim_storage_authorizations_v1') as table_id")).rows[0].table_id);
+      assert.ok((await admin.query("select to_regclass('whimwren_private.work_claim_activation_drains_v1') as table_id")).rows[0].table_id);
+      assert.equal((await admin.query('select whimwren_private.work_claim_execution_enabled_v1() as active')).rows[0].active,false);
+      const signature='whimwren_private.work_claim_ci_command_v1(text,jsonb)';
       for(const role of ['anon','authenticated','service_role','clued_worker_gateway'])
         assert.equal((await admin.query("select has_function_privilege($1,$2,'EXECUTE') as allowed",[role,signature])).rows[0].allowed,false,role);
       for(const role of ['anon','authenticated','service_role','clued_worker_gateway'])
-        assert.equal((await admin.query("select has_function_privilege($1,'clued_private.work_claim_execution_activate_v1(text)','EXECUTE') as allowed",[role])).rows[0].allowed,false,role);
+        assert.equal((await admin.query("select has_function_privilege($1,'whimwren_private.work_claim_execution_activate_v1(text)','EXECUTE') as allowed",[role])).rows[0].allowed,false,role);
     });
     await t.test('authorization successors follow every deferred prerequisite and qualify the actual current caller catalog',async()=>{
       const before=await snapshotAuthorizationCallerBoundary(admin);
@@ -500,9 +500,9 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
         await applyMigration(name);
       await assertAuthorizationSuccessorBoundary(admin,before);
       const gateway=server.getPgClient();clients.push(gateway);await gateway.connect();
-      const listed=await workerGatewayRpc(gateway,'clued_project_list_v2',tokenHash,{limit:200});
+      const listed=await workerGatewayRpc(gateway,'whimwren_project_list_v2',tokenHash,{limit:200});
       assert.ok(listed.projects.some(p=>p.id===compatId),'recognized history remains readable through the actual current gateway');
-      await assert.rejects(rpc('clued_project_list_v2',{limit:200}),e=>e.code==='42501');
+      await assert.rejects(rpc('whimwren_project_list_v2',{limit:200}),e=>e.code==='42501');
     });
     await t.test('storage conflict isolation follows its actual deferred prerequisites and preserves current caller grants',async()=>{
       // I9 patches the issuer-wrapped Worker/recovery functions and the final
@@ -516,13 +516,13 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       assert.deepEqual(await snapshotAuthorizationCallerBoundary(admin),before,
         'I9 preserves every public RPC OID, owner, definer configuration and ACL');
       await assertGatewayCloseoutBoundary(admin);
-      assert.ok((await admin.query("select to_regclass('clued_private.storage_conflict_isolations_v1') as table_id")).rows[0].table_id,
+      assert.ok((await admin.query("select to_regclass('whimwren_private.storage_conflict_isolations_v1') as table_id")).rows[0].table_id,
         'the actual deferred I9 module is installed');
-      const worker=(await admin.query("select pg_get_functiondef('clued_private.ii_priv_storage_cloud_worker_v2(text,jsonb)'::regprocedure) as body")).rows[0].body;
+      const worker=(await admin.query("select pg_get_functiondef('whimwren_private.ii_priv_storage_cloud_worker_v2(text,jsonb)'::regprocedure) as body")).rows[0].body;
       assert.ok(worker.includes('storage_conflict_assert_v1'),'the actual Worker load contains the I9 admission guard');
       for(const role of ['anon','authenticated','service_role','clued_worker_gateway']){
-        assert.equal((await admin.query("select has_table_privilege($1,'clued_private.storage_conflict_isolations_v1','SELECT,INSERT,UPDATE,DELETE') as allowed",[role])).rows[0].allowed,false,role);
-        for(const signature of ['clued_private.storage_conflict_sweep_v1()','clued_private.storage_conflict_require_scheduler_v1()'])
+        assert.equal((await admin.query("select has_table_privilege($1,'whimwren_private.storage_conflict_isolations_v1','SELECT,INSERT,UPDATE,DELETE') as allowed",[role])).rows[0].allowed,false,role);
+        for(const signature of ['whimwren_private.storage_conflict_sweep_v1()','whimwren_private.storage_conflict_require_scheduler_v1()'])
           assert.equal((await admin.query("select has_function_privilege($1,$2,'EXECUTE') as allowed",[role,signature])).rows[0].allowed,false,role+' '+signature);
       }
     });
@@ -531,7 +531,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       // status/queue implementations. Install it after their historical hash
       // and guard assertions above, preserving the production dependency order.
       const before=await snapshotAuthorizationCallerBoundary(admin);
-      const workerSignature='clued_private.ii_priv_storage_cloud_worker_v2(text,jsonb)';
+      const workerSignature='whimwren_private.ii_priv_storage_cloud_worker_v2(text,jsonb)';
       const implementation=async signature=>(await admin.query(`select oid::text oid,
         pg_get_userbyid(proowner) owner,prosecdef,proconfig,prosrc
         from pg_proc where oid=$1::regprocedure`,[signature])).rows[0];
@@ -541,7 +541,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       assert.deepEqual(await snapshotAuthorizationCallerBoundary(admin),before,
         'registration recovery preserves every public RPC OID, owner, definer configuration and ACL');
       await assertGatewayCloseoutBoundary(admin);
-      const preserved=await implementation('clued_private.storage_cloud_before_registration_v1(text,jsonb)');
+      const preserved=await implementation('whimwren_private.storage_cloud_before_registration_v1(text,jsonb)');
       assert.equal(preserved.prosrc,original.prosrc,'the private clone preserves the complete original Worker, including its I9 admission guard');
       for(const key of ['owner','prosecdef','proconfig'])assert.deepEqual(preserved[key],original[key],key);
       const wrapper=await implementation(workerSignature);
@@ -556,7 +556,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
         'storage_job_status_v1','ii_pub_clued_storage_queued_sweep_v1'];
       const helpers=(await admin.query(`select proname,oid::regprocedure::text signature,
         pg_get_userbyid(proowner) owner,prosecdef,proconfig from pg_proc
-        where pronamespace='clued_private'::regnamespace and proname=any($1::text[]) order by proname`,[privateNames])).rows;
+        where pronamespace='whimwren_private'::regnamespace and proname=any($1::text[]) order by proname`,[privateNames])).rows;
       assert.deepEqual(helpers.map(row=>row.proname),[...privateNames].sort(),'every new helper, clone and existing wrapper is checked');
       for(const helper of helpers){
         assert.equal(helper.owner,'postgres',helper.signature);assert.equal(helper.prosecdef,true,helper.signature);
@@ -564,7 +564,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
         for(const role of ['anon','authenticated','service_role','clued_worker_gateway'])
           assert.equal((await admin.query("select has_function_privilege($1,$2,'EXECUTE') allowed",[role,helper.signature])).rows[0].allowed,false,helper.signature+' '+role);
       }
-      const table='clued_private.storage_registration_checks_v1';
+      const table='whimwren_private.storage_registration_checks_v1';
       const sidecar=(await admin.query('select pg_get_userbyid(relowner) owner,relrowsecurity from pg_class where oid=$1::regclass',[table])).rows[0];
       assert.equal(sidecar.owner,'postgres');assert.equal(sidecar.relrowsecurity,true);
       for(const role of ['anon','authenticated','service_role','clued_worker_gateway'])
@@ -576,7 +576,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       assert.deepEqual(await snapshotAuthorizationCallerBoundary(admin), before);
       await assertGatewayCloseoutBoundary(admin);
       for (const table of ['storage_semantic_attempts_v1', 'storage_semantic_verifications_v1']) {
-        const signature = 'clued_private.' + table;
+        const signature = 'whimwren_private.' + table;
         assert.equal((await admin.query('select relrowsecurity enabled from pg_class where oid=$1::regclass', [signature])).rows[0].enabled, true);
         for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway'])
           assert.equal((await admin.query("select has_table_privilege($1,$2,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') allowed", [role, signature])).rows[0].allowed, false);
@@ -593,19 +593,19 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       await applyMigration(storageRecoveryReaderMigration);
       assert.deepEqual(await snapshotAuthorizationCallerBoundary(admin), before);
       await assertGatewayCloseoutBoundary(admin);
-      assert.equal((await admin.query("select has_function_privilege('clued_worker_gateway','clued_private.storage_recovery_reader_v1(text,uuid,uuid,uuid)','execute') allowed")).rows[0].allowed, false);
+      assert.equal((await admin.query("select has_function_privilege('clued_worker_gateway','whimwren_private.storage_recovery_reader_v1(text,uuid,uuid,uuid)','execute') allowed")).rows[0].allowed, false);
       assert.equal((await admin.query(`select bool_and(not has_function_privilege(role_name,signature,'execute')) denied
         from (values('anon'),('authenticated'),('service_role'),('clued_worker_gateway')) roles(role_name)
-        cross join (values('clued_private.storage_recovery_reader_refresh_v1(uuid,uuid,uuid,uuid,boolean,uuid,uuid,text)'),
-          ('clued_private.storage_recovery_refresh_input_guard_v1(jsonb)')) helpers(signature)`)).rows[0].denied,true);
-      assert.equal((await admin.query("select has_function_privilege('clued_worker_gateway','clued_private.storage_recovery_client_input_guard_v1(jsonb)','execute') allowed")).rows[0].allowed, false);
+        cross join (values('whimwren_private.storage_recovery_reader_refresh_v1(uuid,uuid,uuid,uuid,boolean,uuid,uuid,text)'),
+          ('whimwren_private.storage_recovery_refresh_input_guard_v1(jsonb)')) helpers(signature)`)).rows[0].denied,true);
+      assert.equal((await admin.query("select has_function_privilege('clued_worker_gateway','whimwren_private.storage_recovery_client_input_guard_v1(jsonb)','execute') allowed")).rows[0].allowed, false);
     });
     await t.test('Native predecessor recovery listing follows the read-connection migration with unchanged caller grants', async () => {
       const before = await snapshotAuthorizationCallerBoundary(admin);
       await applyMigration(storageRecoveryNativeMigration);
       assert.deepEqual(await snapshotAuthorizationCallerBoundary(admin), before);
       await assertGatewayCloseoutBoundary(admin);
-      assert.equal((await admin.query("select has_function_privilege('clued_worker_gateway','clued_private.storage_recovery_native_visible_v1(uuid,uuid,uuid,text)','execute') allowed")).rows[0].allowed, false);
+      assert.equal((await admin.query("select has_function_privilege('clued_worker_gateway','whimwren_private.storage_recovery_native_visible_v1(uuid,uuid,uuid,text)','execute') allowed")).rows[0].allowed, false);
     });
     await t.test('legacy directory before recovery installs after I9 and the actual reader without widening callers', async () => {
       const before = await snapshotAuthorizationCallerBoundary(admin);
@@ -613,7 +613,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       assert.deepEqual(await snapshotAuthorizationCallerBoundary(admin), before);
       await assertGatewayCloseoutBoundary(admin);
       for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway'])
-        assert.equal((await admin.query("select has_function_privilege($1,'clued_private.storage_legacy_directory_reconcile_v1(text,jsonb)','execute') allowed", [role])).rows[0].allowed, false);
+        assert.equal((await admin.query("select has_function_privilege($1,'whimwren_private.storage_legacy_directory_reconcile_v1(text,jsonb)','execute') allowed", [role])).rows[0].allowed, false);
     });
     await t.test('current registration installs after its actual issuer, master and legacy dependencies with unchanged callers', async () => {
       const before = await snapshotAuthorizationCallerBoundary(admin);
@@ -628,7 +628,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
         'storage_job_status_v1', 'storage_conflict_public_status_v1', 'storage_conflict_exit_allowed_v1', 'storage_conflict_artifact_guard_v1'];
       const helpers = (await admin.query(`select proname,oid::regprocedure::text signature,
         pg_get_userbyid(proowner) owner,prosecdef,proconfig from pg_proc
-        where pronamespace='clued_private'::regnamespace and proname=any($1::text[]) order by proname`, [names])).rows;
+        where pronamespace='whimwren_private'::regnamespace and proname=any($1::text[]) order by proname`, [names])).rows;
       assert.deepEqual(helpers.map(row => row.proname), [...names].sort());
       for (const helper of helpers) {
         assert.equal(helper.owner, 'postgres', helper.signature);
@@ -639,7 +639,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
         for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway'])
           assert.equal((await admin.query("select has_function_privilege($1,$2,'execute') allowed", [role, helper.signature])).rows[0].allowed, false, helper.signature+' '+role);
       }
-      for (const table of ['clued_private.storage_current_registration_results_v1', 'clued_private.storage_registration_artifact_permits_v1']) {
+      for (const table of ['whimwren_private.storage_current_registration_results_v1', 'whimwren_private.storage_registration_artifact_permits_v1']) {
         const catalog = (await admin.query(`select pg_get_userbyid(c.relowner) owner,c.relrowsecurity,
           not exists(select 1 from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a where a.grantee<>c.relowner or a.grantor<>c.relowner) owner_only,
           not exists(select 1 from pg_attribute a where a.attrelid=c.oid and a.attnum>0 and a.attacl is not null) no_column_grants,
@@ -662,12 +662,12 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       assert.deepEqual(after.filter(row => !row.signature.replace(/^public\./, '').startsWith('clued_imprint_bulk_')), before);
       assert.equal(after.length, before.length + 3);
       await assertGatewayCloseoutBoundary(admin);
-      const nativeSignatures = ['public.clued_imprint_bulk_preview_v1(jsonb)', 'public.clued_imprint_bulk_status_v1()',
-        'public.clued_imprint_bulk_mutate_v1(jsonb,text)'];
+      const nativeSignatures = ['public.whimwren_imprint_bulk_preview_v1(jsonb)', 'public.whimwren_imprint_bulk_status_v1()',
+        'public.whimwren_imprint_bulk_mutate_v1(jsonb,text)'];
       for (const signature of nativeSignatures) for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway'])
         assert.equal((await admin.query("select has_function_privilege($1,$2,'execute') allowed", [role, signature])).rows[0].allowed, role === 'authenticated');
       const helpers = (await admin.query(`select proname,oid::regprocedure::text signature,pg_get_userbyid(proowner) owner,prosecdef,proconfig
-        from pg_proc where pronamespace='clued_private'::regnamespace and proname like 'imprint_bulk_%' order by proname`)).rows;
+        from pg_proc where pronamespace='whimwren_private'::regnamespace and proname like 'imprint_bulk_%' order by proname`)).rows;
       assert.equal(helpers.length, 7);
       for (const helper of helpers) {
         assert.equal(helper.owner, 'postgres'); assert.deepEqual(helper.proconfig, ['search_path=""']);
@@ -679,7 +679,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
         const catalog = (await admin.query(`select pg_get_userbyid(c.relowner) owner,c.relrowsecurity,
           not exists(select 1 from aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a where a.grantee<>c.relowner or a.grantor<>c.relowner) owner_only,
           not exists(select 1 from pg_attribute a where a.attrelid=c.oid and a.attnum>0 and a.attacl is not null) no_column_grants,
-          not exists(select 1 from pg_policy p where p.polrelid=c.oid) no_policies from pg_class c where c.oid=$1::regclass`, ['clued_private.' + table])).rows[0];
+          not exists(select 1 from pg_policy p where p.polrelid=c.oid) no_policies from pg_class c where c.oid=$1::regclass`, ['whimwren_private.' + table])).rows[0];
         assert.deepEqual(catalog, { owner: 'postgres', relrowsecurity: true, owner_only: true, no_column_grants: true, no_policies: true });
       }
     });
@@ -692,7 +692,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
         'storage_legacy_create_registration_observation_v1', 'storage_legacy_create_registration_v1', 'storage_registration_before_create_v1'];
       const helpers = (await admin.query(`select proname,oid::regprocedure::text signature,
         pg_get_userbyid(proowner) owner,prosecdef,proconfig from pg_proc
-        where pronamespace='clued_private'::regnamespace and proname=any($1::text[]) order by proname`, [names])).rows;
+        where pronamespace='whimwren_private'::regnamespace and proname=any($1::text[]) order by proname`, [names])).rows;
       assert.deepEqual(helpers.map(row => row.proname), [...names].sort());
       for (const helper of helpers) {
         assert.equal(helper.owner, 'postgres');assert.equal(helper.prosecdef, true);assert.deepEqual(helper.proconfig, ['search_path=""']);
@@ -704,7 +704,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       const beforeCallers = await snapshotAuthorizationCallerBoundary(admin);
       const privateCatalog = async () => (await admin.query(`select oid::text,proname,prosrc,
         pg_get_userbyid(proowner) owner,prosecdef,provolatile,proparallel,proconfig,proacl::text
-        from pg_proc where pronamespace='clued_private'::regnamespace order by oid`)).rows;
+        from pg_proc where pronamespace='whimwren_private'::regnamespace order by oid`)).rows;
       const before = await privateCatalog();
       await applyMigration(storageDirectoryCurrentRegistrationMigration);
       const expected = before.map(row => ['storage_current_registration_observation_v1', 'storage_legacy_create_registration_observation_v1'].includes(row.proname)
@@ -719,22 +719,22 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       const beforeCallers = await snapshotAuthorizationCallerBoundary(admin);
       const identity = async () => (await admin.query(`select oid::text,pg_get_userbyid(proowner) owner,
         prosecdef,provolatile,proparallel,proconfig,proacl::text from pg_proc
-        where oid='clued_private.imprint_auto_domains_v1(text)'::regprocedure`)).rows[0];
+        where oid='whimwren_private.imprint_auto_domains_v1(text)'::regprocedure`)).rows[0];
       const before = await identity();
       const sql = await fs.readFile(path.join(root, 'supabase/migrations', imprintClassifierScanMigration), 'utf8');
       await admin.query(sql);appliedMigrations.add(imprintClassifierScanMigration);
       assert.deepEqual(await identity(), before);
       assert.deepEqual(await snapshotAuthorizationCallerBoundary(admin), beforeCallers);
       await assertGatewayCloseoutBoundary(admin);
-      const installed = (await admin.query("select md5(prosrc) body from pg_proc where oid='clued_private.imprint_auto_domains_v1(text)'::regprocedure")).rows[0].body;
+      const installed = (await admin.query("select md5(prosrc) body from pg_proc where oid='whimwren_private.imprint_auto_domains_v1(text)'::regprocedure")).rows[0].body;
       const expected = /as \$\$([\s\S]*)\$\$;/.exec(sql);
       assert.ok(expected, 'the actual single-function successor is present');
       assert.equal(installed, crypto.createHash('md5').update(expected[1]).digest('hex'), 'the deferred bulk migration cannot restore an older classifier');
     });
     await t.test('complete handover successor chain installs once in timestamp order after every historical assertion',async()=>{
       assert.deepEqual(handoverSuccessorMigrations,[...handoverSuccessorMigrations].sort());
-      assert.equal((await admin.query("select to_regclass('clued_private.work_claim_head_authorizations_v1') as relation")).rows[0].relation,
-        'clued_private.work_claim_head_authorizations_v1','the scheduling FK has its actual handover prerequisite');
+      assert.equal((await admin.query("select to_regclass('whimwren_private.work_claim_head_authorizations_v1') as relation")).rows[0].relation,
+        'whimwren_private.work_claim_head_authorizations_v1','the scheduling FK has its actual handover prerequisite');
       for(const name of handoverSuccessorMigrations){
         assert.equal(appliedMigrations.has(name),false,name+' has not run before its prerequisites');
         try{await applyMigration(name);}catch(error){throw new Error(`Migration ${name}: ${error.message}`,{cause:error});}
@@ -743,14 +743,14 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       t.diagnostic(`all ${appliedMigrations.size} repository migrations executed, including ${handoverSuccessorMigrations.length} ordered successors`);
       await assertGatewayCloseoutBoundary(admin);
       const columns=(await admin.query(`select column_name from information_schema.columns
-        where table_schema='clued_private' and table_name='ci_scan_start_keys_v1' and column_name in ('test_sha','attempt') order by column_name`)).rows;
+        where table_schema='whimwren_private' and table_name='ci_scan_start_keys_v1' and column_name in ('test_sha','attempt') order by column_name`)).rows;
       assert.deepEqual(columns.map(x=>x.column_name),['attempt','test_sha'],'the current batch-key successor is installed');
-      const abort=(await admin.query("select pg_get_functiondef('clued_private.work_claim_independent_abort_v1(text,jsonb)'::regprocedure) body")).rows[0].body;
+      const abort=(await admin.query("select pg_get_functiondef('whimwren_private.work_claim_independent_abort_v1(text,jsonb)'::regprocedure) body")).rows[0].body;
       assert.ok(abort.includes('r.object_id=p.claim_id::text and r.metadata'),'the real text receipt comparison is repaired');
       // 20261113090000 removed the UUID-principal verify clone the lint repair also patched: scan start calls the live verifier.
-      assert.equal((await admin.query("select to_regprocedure('clued_private.ci_scan_start_verify_principal_v1(uuid,jsonb)') p")).rows[0].p,null);
+      assert.equal((await admin.query("select to_regprocedure('whimwren_private.ci_scan_start_verify_principal_v1(uuid,jsonb)') p")).rows[0].p,null);
       for(const role of ['anon','authenticated','service_role','clued_worker_gateway'])
-        for(const signature of ['clued_private.work_claim_independent_abort_v1(text,jsonb)'])
+        for(const signature of ['whimwren_private.work_claim_independent_abort_v1(text,jsonb)'])
           assert.equal((await admin.query("select has_function_privilege($1,$2,'execute') allowed",[role,signature])).rows[0].allowed,false,role+' '+signature);
     });
   } finally {

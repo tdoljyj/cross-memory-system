@@ -100,7 +100,7 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       values($1,'if-s3@example.invalid',now()),($2,'if-s3-other@example.invalid',now())`, [userId, otherUser]);
     const tokenA = hash();
     const tokenDoomed = hash();
-    await admin.query(`insert into public.clued_agent_bindings
+    await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys) values
       ($1,'synthetic','Agent A',$2,array['context:read','context:write'],array['*']),
       ($1,'synthetic','Doomed agent',$3,array['context:read','context:write'],array['*'])`,
@@ -126,10 +126,10 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
     };
     const issue = async (input, claims = fresh(userId)) => {
       await as(claims);
-      return (await human.query('select public.clued_candidate_confirmation_issue_v1($1) v', [input])).rows[0].v;
+      return (await human.query('select public.whimwren_candidate_confirmation_issue_v1($1) v', [input])).rows[0].v;
     };
     const confirmed = async (id, version) => (await admin.query(
-      'select clued_private.record_human_confirmed_v1($1,$2,$3) v', [userId, id, version])).rows[0].v;
+      'select whimwren_private.record_human_confirmed_v1($1,$2,$3) v', [userId, id, version])).rows[0].v;
     const noteInput = (id, title, extra = {}) => ({
       operation: 'create', id, record_type: 'note', record_schema_version: 1, lifecycle_status: 'active',
       scope: 'global', idempotency_key: `if-s3-note-${id}`, authority: 'user_explicit', user_confirmed: true,
@@ -140,7 +140,7 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
     // ---- E2E-13 (c): no backfill. A Native write made before S3 stays unmarked.
     const preS3Record = uuid();
     const preS3Input = noteInput(preS3Record, 'Written before S3');
-    assert.equal((await native('clued_user_record_mutate', preS3Input)).status, 'committed');
+    assert.equal((await native('whimwren_user_record_mutate', preS3Input)).status, 'committed');
     await apply(S3_MIGRATION);
     for (const name of migrations.slice(s3Index + 1)) await apply(name);
     await allowRawTestBindings(admin);
@@ -149,37 +149,37 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
     await workerCaller.connect();
     await setWorkerGatewayCaller(workerCaller);
     assert.equal(await confirmed(preS3Record, 1), false, 'pre-S3 Native writes are not backfilled');
-    const preS3Replay = await native('clued_user_record_mutate', preS3Input);
+    const preS3Replay = await native('whimwren_user_record_mutate', preS3Input);
     assert.equal(preS3Replay.replayed, true);
     assert.equal(await confirmed(preS3Record, 1), false, 'a replay after S3 writes no marker');
-    assert.equal((await admin.query('select count(*)::int n from clued_private.native_write_markers')).rows[0].n, 0);
+    assert.equal((await admin.query('select count(*)::int n from whimwren_private.native_write_markers')).rows[0].n, 0);
 
     const counts = async () => (await admin.query(`select
-        (select count(*)::int from public.clued_memories where user_id=$1) memories,
-        (select count(*)::int from public.clued_audit_receipts where user_id=$1) receipts,
-        (select count(*)::int from clued_private.candidate_confirmation_tokens where user_id=$1) tokens,
-        (select count(*)::int from clued_private.candidate_promotions where user_id=$1) promotions,
-        (select count(*)::int from clued_private.native_write_markers where user_id=$1) markers`, [userId])).rows[0];
+        (select count(*)::int from public.whimwren_memories where user_id=$1) memories,
+        (select count(*)::int from public.whimwren_audit_receipts where user_id=$1) receipts,
+        (select count(*)::int from whimwren_private.candidate_confirmation_tokens where user_id=$1) tokens,
+        (select count(*)::int from whimwren_private.candidate_promotions where user_id=$1) promotions,
+        (select count(*)::int from whimwren_private.native_write_markers where user_id=$1) markers`, [userId])).rows[0];
     const heads = async () => (await admin.query(`select
-        (select count(*)::int from clued_private.mtpe_intake_projection where user_id=$1) mtpe,
-        (select coalesce(sum(snapshot_revision),0)::int from clued_private.scope_currentness_heads where user_id=$1) currentness`,
+        (select count(*)::int from whimwren_private.mtpe_intake_projection where user_id=$1) mtpe,
+        (select coalesce(sum(snapshot_revision),0)::int from whimwren_private.scope_currentness_heads where user_id=$1) currentness`,
     [userId])).rows[0];
     const candidate = async (tier, id) => (await admin.query(
       `select status,version,promoted_record_id,promoted_version,decided_by,last_receipt_id
-         from clued_private.${tier === 'information' ? 'information_candidates' : 'knowledge_candidates'} where id=$1`,
+         from whimwren_private.${tier === 'information' ? 'information_candidates' : 'knowledge_candidates'} where id=$1`,
       [id])).rows[0];
     const receipt = async (id) => (await admin.query(
-      'select status,error_code,operation_family,binding_id from public.clued_audit_receipts where id=$1', [id])).rows[0];
+      'select status,error_code,operation_family,binding_id from public.whimwren_audit_receipts where id=$1', [id])).rows[0];
     const tokenRow = async (id) => (await admin.query(
-      'select * from clued_private.candidate_confirmation_tokens where id=$1', [id])).rows[0];
+      'select * from whimwren_private.candidate_confirmation_tokens where id=$1', [id])).rows[0];
     let submitCounter = 0;
     const submit = async (items, { via = 'native', scope = 'global', claims } = {}) => {
       submitCounter += 1;
       const segmentId = `seg_s3_${submitCounter}`;
       const input = { idempotency_key: `if-s3-submit-${submitCounter}-${uuid()}`, scope,
         segment: segment(segmentId), candidates: documentOf(segmentId, items) };
-      const result = via === 'native' ? await native('clued_user_intake_submit', input, claims)
-        : await agent(tokenA, 'clued_intake_submit', input);
+      const result = via === 'native' ? await native('whimwren_user_intake_submit', input, claims)
+        : await agent(tokenA, 'whimwren_intake_submit', input);
       assert.equal(result.status, 'committed', JSON.stringify(result));
       return { input, ids: Object.fromEntries(result.supplemental.candidates.map((row) => [row.candidate_local_id, row.id])),
         submissionId: result.supplemental.submission_id };
@@ -191,14 +191,14 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
     // ---- Grants and RLS: new tables are private; private helpers are not
     // executable; the three entries are authenticated-only.
     for (const table of ['candidate_confirmation_tokens', 'candidate_promotions', 'native_write_markers']) {
-      await assert.rejects(anon.query(`select 1 from clued_private.${table}`), /permission denied/);
-      await assert.rejects(human.query(`select 1 from clued_private.${table}`), /permission denied/);
+      await assert.rejects(anon.query(`select 1 from whimwren_private.${table}`), /permission denied/);
+      await assert.rejects(human.query(`select 1 from whimwren_private.${table}`), /permission denied/);
       const meta = (await admin.query(`select c.relrowsecurity rls,
           has_table_privilege('anon',c.oid,'select,insert,update,delete') anon,
           has_table_privilege('authenticated',c.oid,'select,insert,update,delete') authenticated,
           has_table_privilege('service_role',c.oid,'select,insert,update,delete') service_role
         from pg_class c join pg_namespace n on n.oid=c.relnamespace
-        where n.nspname='clued_private' and c.relname=$1`, [table])).rows[0];
+        where n.nspname='whimwren_private' and c.relname=$1`, [table])).rows[0];
       assert.deepEqual(meta, { rls: true, anon: false, authenticated: false, service_role: false }, table);
     }
     const privateFns = ['candidate_confirmation_token_guard_v1()', 'promotion_marker_immutable_v1()',
@@ -214,7 +214,7 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       const grants = (await admin.query(`select has_function_privilege('anon',$1::regprocedure,'execute') anon,
         has_function_privilege('authenticated',$1::regprocedure,'execute') authenticated,
         has_function_privilege('service_role',$1::regprocedure,'execute') service_role`,
-      [`clued_private.${fn}`])).rows[0];
+      [`whimwren_private.${fn}`])).rows[0];
       assert.deepEqual(grants, { anon: false, authenticated: false, service_role: false }, fn);
     }
     const entries = (await admin.query(`select p.proname,
@@ -225,25 +225,25 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       from pg_proc p join pg_namespace n on n.oid=p.pronamespace
       where n.nspname='public' and p.proname like 'clued\\_candidate\\_%' order by 1`)).rows;
     assert.deepEqual(entries.map((row) => [row.proname, row.anon, row.authenticated, row.service_role, row.definer]), [
-      ['clued_candidate_confirmation_issue_v1', false, true, false, true],
-      ['clued_candidate_promote_v1', false, true, false, true],
-      ['clued_candidate_reject_v1', false, true, false, true]]);
+      ['whimwren_candidate_confirmation_issue_v1', false, true, false, true],
+      ['whimwren_candidate_promote_v1', false, true, false, true],
+      ['whimwren_candidate_reject_v1', false, true, false, true]]);
     for (const row of entries) assert.deepEqual(row.config, ['search_path=""'], row.proname);
-    for (const name of ['clued_user_record_mutate(jsonb,text)', 'clued_user_decision_supersede(jsonb,text)']) {
+    for (const name of ['whimwren_user_record_mutate(jsonb,text)', 'whimwren_user_decision_supersede(jsonb,text)']) {
       const grants = (await admin.query(`select has_function_privilege('anon',$1::regprocedure,'execute') anon,
         has_function_privilege('authenticated',$1::regprocedure,'execute') authenticated`, [`public.${name}`])).rows[0];
       assert.deepEqual(grants, { anon: false, authenticated: true }, name);
     }
     const oauthBody = (await admin.query(
-      "select pg_get_functiondef('public.clued_oauth_call(text,jsonb)'::regprocedure) d")).rows[0].d;
+      "select pg_get_functiondef('public.whimwren_oauth_call(text,jsonb)'::regprocedure) d")).rows[0].d;
     assert.ok(!/promote|confirmation|candidate_reject/.test(oauthBody), 'no delegated OAuth case reaches promotion');
 
     // ---- E2E-14 (S3 portion): Native /v1/records writes carry a positive marker.
     const nativeRecord = uuid();
-    const created = await native('clued_user_record_mutate', noteInput(nativeRecord, 'Native record'));
+    const created = await native('whimwren_user_record_mutate', noteInput(nativeRecord, 'Native record'));
     assert.equal(created.status, 'committed');
     assert.equal(await confirmed(nativeRecord, 1), true);
-    const marker = (await admin.query('select * from clued_private.native_write_markers where record_id=$1',
+    const marker = (await admin.query('select * from whimwren_private.native_write_markers where record_id=$1',
       [nativeRecord])).rows[0];
     assert.deepEqual([marker.receipt_id, marker.record_version, marker.actor, marker.entry, marker.session_id],
       [created.receipt_id, '1', 'native_account_session', 'record_mutate', 'sess-main']);
@@ -255,18 +255,18 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       lifecycle_status: 'active', scope: 'global', idempotency_key: key, authority: 'user_explicit', user_confirmed: true,
       confidence: 1, confidence_reason: 'S3 fixture', base_version: base, mutation: { title, content: title } });
     // A Binding update makes the new version Agent-authored.
-    assert.equal((await agent(tokenA, 'clued_record_mutate',
+    assert.equal((await agent(tokenA, 'whimwren_record_mutate',
       updateInput(nativeRecord, 1, 'if-s3-bnd-upd-1', 'Agent edit'))).status, 'committed');
     assert.equal(await confirmed(nativeRecord, 2), false);
     assert.equal(await confirmed(nativeRecord, 1), true, 'the marker stays bound to its exact version');
-    assert.equal((await native('clued_user_record_mutate',
+    assert.equal((await native('whimwren_user_record_mutate',
       updateInput(nativeRecord, 2, 'if-s3-nat-upd-1', 'Native re-confirm'))).status, 'committed');
     assert.equal(await confirmed(nativeRecord, 3), true);
     // Rejected and replayed Native writes add no marker.
     const markerCount = (await counts()).markers;
-    const conflict = await native('clued_user_record_mutate', updateInput(nativeRecord, 1, 'if-s3-nat-upd-2', 'Stale'));
+    const conflict = await native('whimwren_user_record_mutate', updateInput(nativeRecord, 1, 'if-s3-nat-upd-2', 'Stale'));
     assert.equal(conflict.status, 'rejected');
-    assert.equal((await native('clued_user_record_mutate',
+    assert.equal((await native('whimwren_user_record_mutate',
       updateInput(nativeRecord, 2, 'if-s3-nat-upd-1', 'Native re-confirm'))).replayed, true);
     assert.equal((await counts()).markers, markerCount);
 
@@ -282,12 +282,12 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
         source_refs: [], source_unavailable_reason: 'Synthetic fixture', confidence_reason: 'S3 fixture' } });
     const decisionA = uuid();
     const replacementA = uuid();
-    assert.equal((await native('clued_user_record_mutate', decisionInput(decisionA, 'if-s3-dec-a'))).status, 'committed');
-    const superseded = await native('clued_user_decision_supersede', supersedeInput(decisionA, replacementA, 'if-s3-sup-a'));
+    assert.equal((await native('whimwren_user_record_mutate', decisionInput(decisionA, 'if-s3-dec-a'))).status, 'committed');
+    const superseded = await native('whimwren_user_decision_supersede', supersedeInput(decisionA, replacementA, 'if-s3-sup-a'));
     assert.equal(superseded.status, 'committed', JSON.stringify(superseded));
     assert.equal(await confirmed(decisionA, 2), true);
     assert.equal(await confirmed(replacementA, 1), true);
-    assert.deepEqual((await admin.query(`select record_id::text,record_version::int,entry from clued_private.native_write_markers
+    assert.deepEqual((await admin.query(`select record_id::text,record_version::int,entry from whimwren_private.native_write_markers
       where receipt_id=$1 order by record_id`, [superseded.receipt_id])).rows,
     [{ record_id: decisionA, record_version: 2, entry: 'decision_supersede' },
       { record_id: replacementA, record_version: 1, entry: 'decision_supersede' }]
@@ -297,39 +297,39 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
     const delegated = { ...fresh(userId), client_id: 'delegated-oauth' };
     const decisionB = uuid();
     const replacementB = uuid();
-    assert.equal((await native('clued_user_record_mutate', decisionInput(decisionB, 'if-s3-dec-b'))).status, 'committed');
-    const receiptsBeforeDelegated = (await admin.query('select count(*)::int n from public.clued_audit_receipts')).rows[0].n;
-    await assert.rejects(native('clued_user_decision_supersede',
+    assert.equal((await native('whimwren_user_record_mutate', decisionInput(decisionB, 'if-s3-dec-b'))).status, 'committed');
+    const receiptsBeforeDelegated = (await admin.query('select count(*)::int n from public.whimwren_audit_receipts')).rows[0].n;
+    await assert.rejects(native('whimwren_user_decision_supersede',
       supersedeInput(decisionB, replacementB, 'if-s3-sup-b'), delegated), /direct_human_session_required/);
-    assert.equal((await admin.query('select count(*)::int n from public.clued_audit_receipts')).rows[0].n,
+    assert.equal((await admin.query('select count(*)::int n from public.whimwren_audit_receipts')).rows[0].n,
       receiptsBeforeDelegated, 'a refused delegated supersede writes no Receipt');
-    assert.equal((await admin.query('select count(*)::int n from public.clued_memories where id=$1', [replacementB])).rows[0].n, 0);
+    assert.equal((await admin.query('select count(*)::int n from public.whimwren_memories where id=$1', [replacementB])).rows[0].n, 0);
     assert.equal(await confirmed(decisionB, 1), true, 'the Decision stays at its Native version');
-    await assert.rejects(native('clued_user_record_mutate', noteInput(uuid(), 'Delegated'), delegated),
+    await assert.rejects(native('whimwren_user_record_mutate', noteInput(uuid(), 'Delegated'), delegated),
       /direct_human_session_required/);
 
     // ---- E2E-13 (a)/(b) and E2E-11 observation.
     const maintenanceRecord = uuid();
-    await admin.query('select clued_private.record_mutation_with_terminal_guard($1,null,$2,$3)',
+    await admin.query('select whimwren_private.record_mutation_with_terminal_guard($1,null,$2,$3)',
       [userId, noteInput(maintenanceRecord, 'Maintenance write'), hash()]);
     assert.equal(await confirmed(maintenanceRecord, 1), false, 'a null-binding maintenance write is not human-confirmed');
-    const proposeMaintenance = await agent(tokenA, 'clued_knowledge_propose', { idempotency_key: 'if-s3-kp-maint',
+    const proposeMaintenance = await agent(tokenA, 'whimwren_knowledge_propose', { idempotency_key: 'if-s3-kp-maint',
       scope: 'global', rule_id: 'knowledge.consolidate.v1', assertion: 'Maintenance citation',
       sources: [{ id: maintenanceRecord, version: 1 }] });
     assert.equal(proposeMaintenance.status, 'rejected');
     assert.match(proposeMaintenance.error_code, /knowledge_source_not_human_confirmed/);
     // E2E-11: the OD-5 bypass succeeds (observed behavior, not a pass) and reads false.
     const bypassRecord = uuid();
-    const bypass = await agent(tokenDoomed, 'clued_record_mutate', noteInput(bypassRecord, 'Agent bypass write'));
+    const bypass = await agent(tokenDoomed, 'whimwren_record_mutate', noteInput(bypassRecord, 'Agent bypass write'));
     assert.equal(bypass.status, 'committed', 'E2E-11 OPEN_BY_OD-5: a Binding user_explicit write still commits');
     assert.equal(await confirmed(bypassRecord, 1), false);
     // E2E-13 (b): deleting the Binding nulls the Receipt binding_id; still false.
-    await admin.query('delete from public.clued_agent_bindings where token_hash=clued_private.credential_verifier_v1($1)', [tokenDoomed]);
+    await admin.query('delete from public.whimwren_agent_bindings where token_hash=whimwren_private.credential_verifier_v1($1)', [tokenDoomed]);
     assert.equal((await receipt(bypass.receipt_id)).binding_id, null);
     assert.equal(await confirmed(bypassRecord, 1), false, 'a null binding_id alone never counts');
 
     // Marker immutability.
-    await assert.rejects(admin.query("update clued_private.native_write_markers set entry='forged' where record_id=$1",
+    await assert.rejects(admin.query("update whimwren_private.native_write_markers set entry='forged' where record_id=$1",
       [nativeRecord]), /promotion_marker_immutable/);
 
     // ---- Worker transport over this database. Only the PostgREST hop is
@@ -347,7 +347,7 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       CLUED_DB_GATEWAY_TOKEN: gatewayToken,
       ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
     const rawBinding = `clued_bnd_${'s'.repeat(43)}`;
-    const workerBindingId = (await admin.query(`insert into public.clued_agent_bindings
+    const workerBindingId = (await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Worker agent',$2,array['context:read','context:write'],array['*']) returning id`,
     [userId, sha256(rawBinding)])).rows[0].id;
@@ -425,7 +425,7 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       assert.equal(view.status, 'issued');
       assert.match(view.confirmation_token, /^clued_cft_[0-9a-f]{64}$/);
       assert.equal(view.authoritative, false);
-      assert.equal(view.view_digest, (await admin.query('select clued_private.m1_sha256($1::jsonb) v',
+      assert.equal(view.view_digest, (await admin.query('select whimwren_private.m1_sha256($1::jsonb) v',
         [view.confirmation_view])).rows[0].v, 'the digest covers the exact rendered view');
       const storedToken = await tokenRow(view.token_id);
       assert.equal(storedToken.token_hash, sha256(view.confirmation_token));
@@ -439,21 +439,21 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       const e01Out = e01Promote.body.supplemental;
       assert.deepEqual([e01Out.outcome, e01Out.record_id, e01Out.record_version, e01Out.authority],
         ['promoted', view.record_id, 1, 'observed']);
-      const record = (await admin.query('select * from public.clued_memories where id=$1', [view.record_id])).rows[0];
+      const record = (await admin.query('select * from public.whimwren_memories where id=$1', [view.record_id])).rows[0];
       const cv = view.confirmation_view;
       assert.deepEqual([record.version, record.record_type, record.title, record.content, record.authority,
         record.canonical_scope, record.lifecycle_status, record.confidence_reason],
       ['1', cv.record_type, cv.mutation.title, cv.mutation.content, cv.authority, cv.scope, 'active', cv.confidence_reason]);
       assert.deepEqual(record.type_fields, cv.mutation.type_fields);
-      const evidenceId = (await admin.query('select evidence_id from clued_private.information_intake_submissions where id=$1',
+      const evidenceId = (await admin.query('select evidence_id from whimwren_private.information_intake_submissions where id=$1',
         [e01.body.supplemental.submission_id])).rows[0].evidence_id;
       assert.deepEqual(record.source_refs, [evidenceId]);
-      const evidence = (await admin.query(`select e.content_hash,s.segment_sha256,clued_private.m1_sha256($2::jsonb) computed
-        from public.clued_evidence e join clued_private.information_intake_submissions s on s.evidence_id=e.id
+      const evidence = (await admin.query(`select e.content_hash,s.segment_sha256,whimwren_private.m1_sha256($2::jsonb) computed
+        from public.whimwren_evidence e join whimwren_private.information_intake_submissions s on s.evidence_id=e.id
         where e.id=$1`, [evidenceId, e01Segment])).rows[0];
       assert.equal(evidence.content_hash, evidence.segment_sha256);
       assert.equal(evidence.content_hash, evidence.computed, 'server-computed hash over the submitted segment');
-      const promotion = (await admin.query('select * from clued_private.candidate_promotions where record_id=$1',
+      const promotion = (await admin.query('select * from whimwren_private.candidate_promotions where record_id=$1',
         [view.record_id])).rows[0];
       assert.deepEqual([promotion.receipt_id, promotion.promotion_receipt_id, promotion.origin_principal,
         promotion.origin_binding_id, promotion.confirming_principal, promotion.confirming_session_id, promotion.token_id,
@@ -468,20 +468,20 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
         last_receipt_id: e01Promote.body.receipt_id });
       const consumed = await tokenRow(view.token_id);
       assert.deepEqual([consumed.consume_outcome, consumed.consumed_receipt_id], ['promoted', e01Promote.body.receipt_id]);
-      const promoteEvent = (await admin.query('select * from public.clued_context_events where id=$1::bigint',
+      const promoteEvent = (await admin.query('select * from public.whimwren_context_events where id=$1::bigint',
         [e01Promote.body.event_ids[0]])).rows[0];
       assert.deepEqual([promoteEvent.event_type, promoteEvent.canonical_event_type, promoteEvent.audit_visibility],
         ['action', 'extension:information_flow:candidate_promoted', 'audit_only']);
       assert.ok(promoteEvent.target_refs.every((ref) => ref.kind === 'system' || ref.kind === 'evidence'));
       assert.ok(!JSON.stringify(promoteEvent).includes(view.confirmation_token), 'the token never reaches an Event');
-      assert.equal((await admin.query('select count(*)::int n from clued_private.event_truth_carriers where event_id=$1',
+      assert.equal((await admin.query('select count(*)::int n from whimwren_private.event_truth_carriers where event_id=$1',
         [promoteEvent.id])).rows[0].n, 0);
       // The Agent reads the Record at its exact version.
-      const listed = findById(await call('clued_record_list', { record_type: 'note' }), view.record_id);
+      const listed = findById(await call('whimwren_record_list', { record_type: 'note' }), view.record_id);
       assert.ok(listed, 'the promoted Record is visible to the Agent');
       assert.equal(Number(listed.version), 1);
       // No Context Policy is accepted in this test, so the pack fails closed.
-      assert.equal((await call('clued_context_pack', { scope: 'global' })).error_code, 'CONTEXT_POLICY_REQUIRED');
+      assert.equal((await call('whimwren_context_pack', { scope: 'global' })).error_code, 'CONTEXT_POLICY_REQUIRED');
       // Idempotent replay of the same key and body.
       const e01Replay = await post(`/v1/intake/${e01Id}/promote`, { idempotency_key: 'if-s3-promo-0101',
         base_version: 1, confirmation_token: view.confirmation_token, view_digest: view.view_digest });
@@ -490,7 +490,7 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
 
       // ---- E2E-02: an Agent candidate cannot be promoted by the Binding.
       const e02Segment = segment('seg_s3_e02');
-      const e02Submit = await call('clued_intake_submit', { idempotency_key: 'if-s3-e02-submit', scope: 'global',
+      const e02Submit = await call('whimwren_intake_submit', { idempotency_key: 'if-s3-e02-submit', scope: 'global',
         segment: e02Segment, candidates: documentOf('seg_s3_e02', [item('e02', 'fact')]) });
       assert.equal(e02Submit.status, 'committed', JSON.stringify(e02Submit));
       const e02Id = e02Submit.supplemental.candidates[0].id;
@@ -511,9 +511,9 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       assert.equal((await post(`/v1/intake/${e02Id}/reject`, { idempotency_key: 'if-s3-e02-rej', base_version: 1 },
         rawBinding)).status, 401);
       // (iii) A direct Binding-role call has no execute grant: 42501, no Receipt.
-      for (const [name, args] of [['clued_candidate_promote_v1', [{ idempotency_key: 'if-s3-e02-iii', tier: 'information',
-        candidate_id: e02Id, base_version: 1 }, hash()]], ['clued_candidate_confirmation_issue_v1', [{ tier: 'information',
-        candidate_id: e02Id, base_version: 1, authority: 'user_explicit' }]], ['clued_candidate_reject_v1',
+      for (const [name, args] of [['whimwren_candidate_promote_v1', [{ idempotency_key: 'if-s3-e02-iii', tier: 'information',
+        candidate_id: e02Id, base_version: 1 }, hash()]], ['whimwren_candidate_confirmation_issue_v1', [{ tier: 'information',
+        candidate_id: e02Id, base_version: 1, authority: 'user_explicit' }]], ['whimwren_candidate_reject_v1',
         [{ idempotency_key: 'if-s3-e02-iii-r', tier: 'information', candidate_id: e02Id, base_version: 1 }, hash()]]]) {
         await assert.rejects(anon.query(`select public.${name}(${args.map((_, i) => `$${i + 1}`).join(',')})`, args),
           (error) => error.code === '42501' && /permission denied/.test(error.message), name);
@@ -522,7 +522,7 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       // MCP exposes no promotion tool.
       const tools = (await mcp('tools/list', {})).result.tools.map((tool) => tool.name);
       assert.ok(!tools.some((name) => /promot|confirm|reject/.test(name)), tools.join(','));
-      const unknownTool = await mcp('tools/call', { name: 'clued_candidate_promote_v1', arguments: {} });
+      const unknownTool = await mcp('tools/call', { name: 'whimwren_candidate_promote_v1', arguments: {} });
       assert.ok(unknownTool.error || unknownTool.result?.isError, JSON.stringify(unknownTool));
       assert.equal((await candidate('information', e02Id)).status, 'pending');
 
@@ -530,11 +530,11 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       // no Worker request can run both RPCs).
       await as(fresh(userId));
       await human.query('begin');
-      const sameIssued = (await human.query('select public.clued_candidate_confirmation_issue_v1($1) v',
+      const sameIssued = (await human.query('select public.whimwren_candidate_confirmation_issue_v1($1) v',
         [{ tier: 'information', candidate_id: e02Id, base_version: 1, authority: 'user_explicit' }])).rows[0].v;
       assert.equal(sameIssued.status, 'issued', JSON.stringify(sameIssued));
       const sameInput = promoteInput('information', e02Id, sameIssued);
-      const samePromote = (await human.query('select public.clued_candidate_promote_v1($1,$2) v',
+      const samePromote = (await human.query('select public.whimwren_candidate_promote_v1($1,$2) v',
         [sameInput, sha256(JSON.stringify(sameInput))])).rows[0].v;
       await human.query('commit');
       assert.deepEqual([samePromote.status, samePromote.error_code], ['rejected', 'confirmation_token_same_request']);
@@ -546,7 +546,7 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       const expiring = await post(`/v1/intake/${e02Id}/confirmation`, { base_version: 1, authority: 'user_explicit' });
       assert.equal(expiring.body.status, 'issued');
       await admin.query('set session_replication_role=replica');
-      await admin.query(`update clued_private.candidate_confirmation_tokens
+      await admin.query(`update whimwren_private.candidate_confirmation_tokens
         set issued_at=clock_timestamp()-interval '10 minutes',expires_at=clock_timestamp()-interval '5 minutes' where id=$1`,
       [expiring.body.token_id]);
       await admin.query('set session_replication_role=origin');
@@ -598,11 +598,11 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       const promoted = await post(`/v1/intake/${e02Id}/promote`, validInput);
       assert.equal(promoted.status, 200, JSON.stringify(promoted.body));
       assert.equal(promoted.body.supplemental.outcome, 'promoted');
-      const agentOrigin = (await admin.query('select origin_principal,origin_binding_id,authority from clued_private.candidate_promotions where candidate_id=$1',
+      const agentOrigin = (await admin.query('select origin_principal,origin_binding_id,authority from whimwren_private.candidate_promotions where candidate_id=$1',
         [e02Id])).rows[0];
       assert.deepEqual(agentOrigin, { origin_principal: 'agent_binding', origin_binding_id: workerBindingId,
         authority: 'user_explicit' });
-      assert.equal((await receipt((await admin.query('select receipt_id from public.clued_memories where id=$1',
+      assert.equal((await receipt((await admin.query('select receipt_id from public.whimwren_memories where id=$1',
         [valid.body.record_id])).rows[0].receipt_id)).binding_id, null);
       assert.equal(await confirmed(valid.body.record_id, 1), true);
       // Replayed (consumed) token with a new key: rejected.
@@ -635,7 +635,7 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       const e15Other = e15.ids.item_e15b;
       const direct = async (input, claims = fresh(userId)) => {
         const memoriesBefore = (await counts()).memories;
-        const result = await native('clued_candidate_promote_v1', input, claims);
+        const result = await native('whimwren_candidate_promote_v1', input, claims);
         assert.equal(result.status, 'rejected', JSON.stringify(result));
         assert.equal((await receipt(result.receipt_id)).status, 'rejected');
         assert.equal((await candidate('information', e15Id)).status, 'pending');
@@ -654,7 +654,7 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
         base_version: 1, view_digest: 'a'.repeat(64), confirmation_token: 7 }), 'confirmation_token_required');
       const e15Expired = await issue15();
       await admin.query('set session_replication_role=replica');
-      await admin.query(`update clued_private.candidate_confirmation_tokens
+      await admin.query(`update whimwren_private.candidate_confirmation_tokens
         set issued_at=clock_timestamp()-interval '10 minutes',expires_at=clock_timestamp()-interval '1 second' where id=$1`,
       [e15Expired.token_id]);
       await admin.query('set session_replication_role=origin');
@@ -698,28 +698,28 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       }
       // (b) Defense in depth: Evidence with a caller-asserted hash never
       // qualifies for observed, even when the candidate row points at it.
-      const asserted = await native('clued_user_evidence_ingest', { idempotency_key: 'if-s3-e15-asserted',
+      const asserted = await native('whimwren_user_evidence_ingest', { idempotency_key: 'if-s3-e15-asserted',
         evidence_schema_version: 1, evidence_type: 'file', storage_ref: `intake:${e15.submissionId}`,
-        content_hash: (await admin.query('select segment_sha256 from clued_private.information_intake_submissions where id=$1',
+        content_hash: (await admin.query('select segment_sha256 from whimwren_private.information_intake_submissions where id=$1',
           [e15.submissionId])).rows[0].segment_sha256, mime_type: 'application/json', size_bytes: 1 });
       assert.equal(asserted.status, 'committed', JSON.stringify(asserted));
       const assertedId = asserted.evidence_ids[0];
       const observedOk = await issue15(e15Id, { authority: 'observed' });
-      await admin.query('update clued_private.information_candidates set evidence_ids=array[$2::uuid] where id=$1',
+      await admin.query('update whimwren_private.information_candidates set evidence_ids=array[$2::uuid] where id=$1',
         [e15Other, assertedId]);
       const assertedIssue = await issue({ tier: 'information', candidate_id: e15Other, base_version: 1, authority: 'observed' });
       assert.deepEqual([assertedIssue.status, assertedIssue.error_code],
         ['rejected', 'observed_requires_server_computed_evidence']);
       // A pre-issued observed token: the Evidence linkage is broken after issue.
       await admin.query('set session_replication_role=replica');
-      const e15EvidenceId = (await admin.query('select evidence_id from clued_private.information_intake_submissions where id=$1',
+      const e15EvidenceId = (await admin.query('select evidence_id from whimwren_private.information_intake_submissions where id=$1',
         [e15.submissionId])).rows[0].evidence_id;
-      await admin.query('update public.clued_evidence set content_hash=$2 where id=$1', [e15EvidenceId, hash()]);
+      await admin.query('update public.whimwren_evidence set content_hash=$2 where id=$1', [e15EvidenceId, hash()]);
       await admin.query('set session_replication_role=origin');
       assert.equal(await direct(promoteInput('information', e15Id, observedOk)), 'observed_requires_server_computed_evidence');
       // user_explicit does not depend on the Evidence hash; the candidate is still promotable.
       const e15Final = await issue15();
-      const e15Promoted = await native('clued_candidate_promote_v1', promoteInput('information', e15Id, e15Final));
+      const e15Promoted = await native('whimwren_candidate_promote_v1', promoteInput('information', e15Id, e15Final));
       assert.equal(e15Promoted.supplemental?.outcome, 'promoted', JSON.stringify(e15Promoted));
 
       // ---- Mapping table (D8), stripped keys (E2E-10) and the step-2 allow-list.
@@ -738,7 +738,7 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
         const issued = await issue({ tier: 'information', candidate_id: id, base_version: 1, authority: 'user_explicit',
           ...(type === 'task' ? { native_type_fields: { execution_bucket: 'later' } } : {}) });
         assert.equal(issued.status, 'issued', `${type} ${JSON.stringify(issued)}`);
-        const inputDigest = (await admin.query('select input_digest from clued_private.information_candidates where id=$1',
+        const inputDigest = (await admin.query('select input_digest from whimwren_private.information_candidates where id=$1',
           [id])).rows[0].input_digest;
         assert.equal(issued.confirmation_view.record_type, recordType, type);
         assert.deepEqual(issued.confirmation_view.mutation.type_fields, { ...typeFields, information_flow: {
@@ -801,9 +801,9 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       const taskIssued = await issue({ tier: 'information', candidate_id: views.task.id, base_version: 1,
         authority: 'user_explicit', native_type_fields: { execution_bucket: 'later' } });
       const beforeTask = await heads();
-      const taskPromoted = await native('clued_candidate_promote_v1', promoteInput('information', views.task.id, taskIssued));
+      const taskPromoted = await native('whimwren_candidate_promote_v1', promoteInput('information', views.task.id, taskIssued));
       assert.equal(taskPromoted.supplemental?.outcome, 'promoted', JSON.stringify(taskPromoted));
-      const taskRecord = (await admin.query('select type_fields,priority from public.clued_memories where id=$1',
+      const taskRecord = (await admin.query('select type_fields,priority from public.whimwren_memories where id=$1',
         [taskIssued.record_id])).rows[0];
       assert.deepEqual(taskRecord.type_fields, taskIssued.confirmation_view.mutation.type_fields);
       for (const key of ['priority', 'intake_kind', 'criticality', 'owner_track', 'current_frontier_blocking',
@@ -817,13 +817,13 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       const noteIssued = await issue({ tier: 'information', candidate_id: views.fact.id, base_version: 1,
         authority: 'user_explicit' });
       const beforeNote = await heads();
-      const notePromoted = await native('clued_candidate_promote_v1', promoteInput('information', views.fact.id, noteIssued));
+      const notePromoted = await native('whimwren_candidate_promote_v1', promoteInput('information', views.fact.id, noteIssued));
       assert.equal(notePromoted.supplemental?.outcome, 'promoted', JSON.stringify(notePromoted));
       assert.deepEqual(await heads(), beforeNote, 'note promotion leaves MTPE and Currentness unchanged');
       const stateIssued = await issue({ tier: 'information', candidate_id: views.status.id, base_version: 1,
         authority: 'user_explicit' });
       const beforeState = await heads();
-      assert.equal((await native('clued_candidate_promote_v1',
+      assert.equal((await native('whimwren_candidate_promote_v1',
         promoteInput('information', views.status.id, stateIssued))).supplemental?.outcome, 'promoted');
       assert.ok((await heads()).currentness > beforeState.currentness, 'state promotion touches Currentness');
 
@@ -831,14 +831,14 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       const nowTasks = await submit([item('now_a', 'task'), item('now_b', 'task')]);
       const nowA = await issue({ tier: 'information', candidate_id: nowTasks.ids.item_now_a, base_version: 1,
         authority: 'user_explicit', native_type_fields: { execution_bucket: 'now' } });
-      assert.equal((await native('clued_candidate_promote_v1',
+      assert.equal((await native('whimwren_candidate_promote_v1',
         promoteInput('information', nowTasks.ids.item_now_a, nowA))).supplemental?.outcome, 'promoted');
       const nowB = await issue({ tier: 'information', candidate_id: nowTasks.ids.item_now_b, base_version: 1,
         authority: 'user_explicit', native_type_fields: { execution_bucket: 'now' } });
       // Several now Tasks may coexist, so the downstream rejection used here is a taken Record id.
-      assert.equal((await native('clued_user_record_mutate', noteInput(nowB.record_id, 'Record id taken'))).status, 'committed');
+      assert.equal((await native('whimwren_user_record_mutate', noteInput(nowB.record_id, 'Record id taken'))).status, 'committed');
       const beforeNow = await counts();
-      const nowConflict = await native('clued_candidate_promote_v1', promoteInput('information', nowTasks.ids.item_now_b, nowB));
+      const nowConflict = await native('whimwren_candidate_promote_v1', promoteInput('information', nowTasks.ids.item_now_b, nowB));
       assert.deepEqual([nowConflict.status, nowConflict.error_code], ['rejected', 'promotion_record_rejected:record_id_exists']);
       assert.equal((await candidate('information', nowTasks.ids.item_now_b)).status, 'pending');
       const afterNow = await counts();
@@ -850,7 +850,7 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       const projectId = uuid();
       const mergeTarget = uuid();
       for (const id of [projectId, mergeTarget]) {
-        assert.equal((await agent(tokenA, 'clued_project_mutate_v2', { operation: 'create', canonical_project_id: id,
+        assert.equal((await agent(tokenA, 'whimwren_project_mutate_v2', { operation: 'create', canonical_project_id: id,
           project_schema_version: 2, base_version: null, idempotency_key: uuid(), mutation: { name: `S3 project ${id}`,
             progress_status: 'active', aliases: [] } })).status, 'committed');
       }
@@ -859,24 +859,24 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
         authority: 'user_explicit' });
       assert.equal(projectIssued.confirmation_view.scope, `project:${projectId}`);
       await admin.query('set session_replication_role=replica');
-      await admin.query('update public.clued_projects set merged_into_project_id=$2 where id=$1', [projectId, mergeTarget]);
+      await admin.query('update public.whimwren_projects set merged_into_project_id=$2 where id=$1', [projectId, mergeTarget]);
       await admin.query('set session_replication_role=origin');
-      const staleView = await native('clued_candidate_promote_v1',
+      const staleView = await native('whimwren_candidate_promote_v1',
         promoteInput('information', projectCandidate.ids.item_proj, projectIssued));
       assert.deepEqual([staleView.status, staleView.error_code], ['rejected', 'confirmation_view_stale']);
       await admin.query('set session_replication_role=replica');
-      await admin.query('update public.clued_projects set merged_into_project_id=null where id=$1', [projectId]);
+      await admin.query('update public.whimwren_projects set merged_into_project_id=null where id=$1', [projectId]);
       await admin.query('set session_replication_role=origin');
 
       // ---- E2E-03 (S3 portion): Agent proposal over two Native-marked Records -> Native promotion.
       const sourceK1 = uuid();
       const sourceK2 = uuid();
       for (const [id, title] of [[sourceK1, 'Risk list confirmed'], [sourceK2, 'Risk owner assigned']]) {
-        assert.equal((await native('clued_user_record_mutate', noteInput(id, title))).status, 'committed');
+        assert.equal((await native('whimwren_user_record_mutate', noteInput(id, title))).status, 'committed');
         assert.equal(await confirmed(id, 1), true);
       }
       const knowledgeSources = [{ id: sourceK1, version: 1 }, { id: sourceK2, version: 1 }];
-      const proposed = await call('clued_knowledge_propose', { idempotency_key: 'if-s3-e03-kp', scope: 'global',
+      const proposed = await call('whimwren_knowledge_propose', { idempotency_key: 'if-s3-e03-kp', scope: 'global',
         rule_id: 'knowledge.consolidate.v1', assertion: 'The risk list is confirmed and has an owner.',
         sources: knowledgeSources });
       assert.equal(proposed.status, 'committed', JSON.stringify(proposed));
@@ -898,23 +898,23 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       const kPromoted = await post(`/v1/knowledge/candidates/${kId}/promote`, promoteInput('knowledge', kId, kIssued.body));
       assert.equal(kPromoted.status, 200, JSON.stringify(kPromoted.body));
       assert.equal(kPromoted.body.supplemental.outcome, 'promoted');
-      const kRecord = (await admin.query('select record_type,authority,confidence,type_fields,version from public.clued_memories where id=$1',
+      const kRecord = (await admin.query('select record_type,authority,confidence,type_fields,version from public.whimwren_memories where id=$1',
         [kIssued.body.record_id])).rows[0];
       assert.deepEqual([kRecord.record_type, kRecord.authority, Number(kRecord.confidence), kRecord.version],
         ['note', 'inferred', 0.8, '1']);
       assert.deepEqual(kRecord.type_fields, kView.mutation.type_fields);
       assert.equal(await confirmed(kIssued.body.record_id, 1), true);
-      assert.equal((await admin.query('select candidate_tier,origin_principal from clued_private.candidate_promotions where candidate_id=$1',
+      assert.equal((await admin.query('select candidate_tier,origin_principal from whimwren_private.candidate_promotions where candidate_id=$1',
         [kId])).rows[0].candidate_tier, 'knowledge');
       // Conflict: a lineage source moves after issue.
-      const k2 = await call('clued_knowledge_propose', { idempotency_key: 'if-s3-e03-kp2', scope: 'global',
+      const k2 = await call('whimwren_knowledge_propose', { idempotency_key: 'if-s3-e03-kp2', scope: 'global',
         rule_id: 'knowledge.cross_record_fact.v1', assertion: 'The risk owner confirmed the list.', sources: knowledgeSources });
       assert.equal(k2.status, 'committed', JSON.stringify(k2));
       const k2Id = k2.supplemental.candidate_id;
       const k2Issued = await post(`/v1/knowledge/candidates/${k2Id}/confirmation`,
         { base_version: 1, authority: 'user_explicit' });
       assert.equal(k2Issued.body.status, 'issued');
-      assert.equal((await native('clued_user_record_mutate', updateInput(sourceK1, 1, 'if-s3-e03-move', 'Risk list revised')))
+      assert.equal((await native('whimwren_user_record_mutate', updateInput(sourceK1, 1, 'if-s3-e03-move', 'Risk list revised')))
         .status, 'committed');
       const beforeConflict = await counts();
       const k2Conflict = await post(`/v1/knowledge/candidates/${k2Id}/promote`, promoteInput('knowledge', k2Id, k2Issued.body));
@@ -927,7 +927,7 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       assert.equal((await receipt(k2Conflict.body.receipt_id)).status, 'committed');
       assert.equal((await counts()).memories, beforeConflict.memories, 'no Record on conflict');
       assert.equal((await tokenRow(k2Issued.body.token_id)).consume_outcome, 'conflict');
-      const conflictEvent = (await admin.query('select canonical_event_type from public.clued_context_events where id=$1::bigint',
+      const conflictEvent = (await admin.query('select canonical_event_type from public.whimwren_context_events where id=$1::bigint',
         [k2Conflict.body.event_ids[0]])).rows[0];
       assert.equal(conflictEvent.canonical_event_type, 'extension:information_flow:candidate_conflict');
 
@@ -935,7 +935,7 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       const expiringCandidate = await submit([item('expiring', 'fact')]);
       const expId = expiringCandidate.ids.item_expiring;
       const expIssued = await issue({ tier: 'information', candidate_id: expId, base_version: 1, authority: 'user_explicit' });
-      await admin.query("update clued_private.information_candidates set expires_at=now()-interval '1 second' where id=$1",
+      await admin.query("update whimwren_private.information_candidates set expires_at=now()-interval '1 second' where id=$1",
         [expId]);
       const expOutcome = await post(`/v1/intake/${expId}/promote`, promoteInput('information', expId, expIssued));
       assert.equal(expOutcome.status, 409);
@@ -968,12 +968,12 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       assert.deepEqual([resubmit.status, resubmit.body.status, resubmit.body.error_code],
         [409, 'rejected', 'candidate_previously_rejected']);
       // Knowledge reject feeds the S2 re-proposal guard.
-      const k3 = await call('clued_knowledge_propose', { idempotency_key: 'if-s3-e03-kp3', scope: 'global',
+      const k3 = await call('whimwren_knowledge_propose', { idempotency_key: 'if-s3-e03-kp3', scope: 'global',
         rule_id: 'knowledge.dedup.v1', assertion: 'Duplicate risk notes.', sources: [{ id: sourceK2, version: 1 }] });
       const k3Reject = await post(`/v1/knowledge/candidates/${k3.supplemental.candidate_id}/reject`,
         { idempotency_key: 'if-s3-promo-0102', base_version: 1 });
       assert.equal(k3Reject.status, 200, JSON.stringify(k3Reject.body));
-      const k3Again = await call('clued_knowledge_propose', { idempotency_key: 'if-s3-e03-kp4', scope: 'global',
+      const k3Again = await call('whimwren_knowledge_propose', { idempotency_key: 'if-s3-e03-kp4', scope: 'global',
         rule_id: 'knowledge.dedup.v1', assertion: 'Duplicate risk notes.', sources: [{ id: sourceK2, version: 1 }] });
       assert.match(k3Again.error_code, /knowledge_previously_rejected/);
 
@@ -981,22 +981,22 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       const withdrawable = await submit([item('withdraw', 'fact')], { via: 'agent' });
       const wdId = withdrawable.ids.item_withdraw;
       const wdToken = await issue({ tier: 'information', candidate_id: wdId, base_version: 1, authority: 'user_explicit' });
-      assert.equal((await agent(tokenA, 'clued_intake_withdraw', { idempotency_key: 'if-s3-promo-0103', scope: 'global',
+      assert.equal((await agent(tokenA, 'whimwren_intake_withdraw', { idempotency_key: 'if-s3-promo-0103', scope: 'global',
         candidate_id: wdId, base_version: 1 })).status, 'committed');
       assert.ok((await tokenRow(wdToken.token_id)).revoked_at instanceof Date);
 
       // ---- E2E-14: forged extension Events change no candidate, token, promotion or marker state.
       const state = async () => (await admin.query(`select
-          (select md5(coalesce(string_agg(id::text||status||version,',' order by id),'')) from clued_private.information_candidates) info,
-          (select md5(coalesce(string_agg(id::text||status||version,',' order by id),'')) from clued_private.knowledge_candidates) know,
-          (select md5(coalesce(string_agg(to_jsonb(t)::text,',' order by id),'')) from clued_private.candidate_confirmation_tokens t) tokens,
-          (select md5(coalesce(string_agg(to_jsonb(p)::text,',' order by receipt_id),'')) from clued_private.candidate_promotions p) promotions,
-          (select md5(coalesce(string_agg(to_jsonb(n)::text,',' order by receipt_id,record_id),'')) from clued_private.native_write_markers n) markers`))
+          (select md5(coalesce(string_agg(id::text||status||version,',' order by id),'')) from whimwren_private.information_candidates) info,
+          (select md5(coalesce(string_agg(id::text||status||version,',' order by id),'')) from whimwren_private.knowledge_candidates) know,
+          (select md5(coalesce(string_agg(to_jsonb(t)::text,',' order by id),'')) from whimwren_private.candidate_confirmation_tokens t) tokens,
+          (select md5(coalesce(string_agg(to_jsonb(p)::text,',' order by receipt_id),'')) from whimwren_private.candidate_promotions p) promotions,
+          (select md5(coalesce(string_agg(to_jsonb(n)::text,',' order by receipt_id,record_id),'')) from whimwren_private.native_write_markers n) markers`))
         .rows[0];
       const stateBefore = await state();
       for (const [name, target] of [['evidence_withdrawn', `evidence:${evidenceId}`],
         ['candidate_promoted', `information_candidate:${e15Other}`], ['candidate_rejected', `information_candidate:${e15Other}`]]) {
-        const forged = await agent(tokenA, 'clued_event_append', { idempotency_key: `if-s3-forged-${name}`,
+        const forged = await agent(tokenA, 'whimwren_event_append', { idempotency_key: `if-s3-forged-${name}`,
           event_schema_version: 1, event_type: `extension:information_flow:${name}`, event_scope: 'global',
           audit_visibility: 'work_log', target_refs: [{ kind: 'system', id: target }],
           change_summary: { candidate_id: e15Other, record_id: view.record_id } });
@@ -1005,7 +1005,7 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       assert.deepEqual(await state(), stateBefore, 'forged Events are audit data only');
       assert.equal(await confirmed(bypassRecord, 1), false);
       assert.equal(await confirmed(view.record_id, 1), true);
-      assert.equal((await admin.query(`select count(*)::int n from clued_private.typed_event_currentness_registry
+      assert.equal((await admin.query(`select count(*)::int n from whimwren_private.typed_event_currentness_registry
         where event_type like 'extension:information_flow:%'`)).rows[0].n, 0);
     } finally {
       globalThis.fetch = previousFetch;
@@ -1013,36 +1013,36 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
     }
 
     // ---- Immutability of tokens and promotion markers.
-    const anyToken = (await admin.query("select id from clued_private.candidate_confirmation_tokens where consume_outcome='promoted' limit 1"))
+    const anyToken = (await admin.query("select id from whimwren_private.candidate_confirmation_tokens where consume_outcome='promoted' limit 1"))
       .rows[0].id;
-    await assert.rejects(admin.query("update clued_private.candidate_confirmation_tokens set view_digest=repeat('0',64) where id=$1",
+    await assert.rejects(admin.query("update whimwren_private.candidate_confirmation_tokens set view_digest=repeat('0',64) where id=$1",
       [anyToken]), /confirmation_token_immutable/);
-    await assert.rejects(admin.query('update clued_private.candidate_confirmation_tokens set consumed_at=null,consumed_receipt_id=null,consume_outcome=null where id=$1',
+    await assert.rejects(admin.query('update whimwren_private.candidate_confirmation_tokens set consumed_at=null,consumed_receipt_id=null,consume_outcome=null where id=$1',
       [anyToken]), /confirmation_token_immutable/);
     // revoked_at may be set once; it can never be cleared or moved.
-    await admin.query('update clued_private.candidate_confirmation_tokens set revoked_at=now() where id=$1', [anyToken]);
-    await assert.rejects(admin.query('update clued_private.candidate_confirmation_tokens set revoked_at=null where id=$1',
+    await admin.query('update whimwren_private.candidate_confirmation_tokens set revoked_at=now() where id=$1', [anyToken]);
+    await assert.rejects(admin.query('update whimwren_private.candidate_confirmation_tokens set revoked_at=null where id=$1',
       [anyToken]), /confirmation_token_immutable/);
-    await assert.rejects(admin.query("update clued_private.candidate_promotions set authority='observed'"),
+    await assert.rejects(admin.query("update whimwren_private.candidate_promotions set authority='observed'"),
       /promotion_marker_immutable/);
 
     // ---- S1 alignment: a project redirect cycle is a rejection, not a failure.
     const cycleA = uuid();
     const cycleB = uuid();
     for (const id of [cycleA, cycleB]) {
-      assert.equal((await agent(tokenA, 'clued_project_mutate_v2', { operation: 'create', canonical_project_id: id,
+      assert.equal((await agent(tokenA, 'whimwren_project_mutate_v2', { operation: 'create', canonical_project_id: id,
         project_schema_version: 2, base_version: null, idempotency_key: uuid(), mutation: { name: `Cycle ${id}`,
           progress_status: 'active', aliases: [] } })).status, 'committed');
     }
     const pendingForCycle = (await submit([item('cycle', 'fact')], { via: 'agent' })).ids.item_cycle;
     await admin.query('set session_replication_role=replica');
-    await admin.query('update public.clued_projects set merged_into_project_id=$2 where id=$1', [cycleA, cycleB]);
-    await admin.query('update public.clued_projects set merged_into_project_id=$2 where id=$1', [cycleB, cycleA]);
+    await admin.query('update public.whimwren_projects set merged_into_project_id=$2 where id=$1', [cycleA, cycleB]);
+    await admin.query('update public.whimwren_projects set merged_into_project_id=$2 where id=$1', [cycleB, cycleA]);
     await admin.query('set session_replication_role=origin');
-    const cycleSubmit = await agent(tokenA, 'clued_intake_submit', { idempotency_key: 'if-s3-promo-0104',
+    const cycleSubmit = await agent(tokenA, 'whimwren_intake_submit', { idempotency_key: 'if-s3-promo-0104',
       scope: `project:${cycleA}`, segment: segment('seg_s3_cycle'), candidates: documentOf('seg_s3_cycle', [item('c', 'fact')]) });
     assert.deepEqual([cycleSubmit.status, cycleSubmit.error_code], ['rejected', 'project_redirect_cycle']);
-    const cycleWithdraw = await agent(tokenA, 'clued_intake_withdraw', { idempotency_key: 'if-s3-promo-0105',
+    const cycleWithdraw = await agent(tokenA, 'whimwren_intake_withdraw', { idempotency_key: 'if-s3-promo-0105',
       scope: `project:${cycleA}`, candidate_id: pendingForCycle, base_version: 1 });
     assert.deepEqual([cycleWithdraw.status, cycleWithdraw.error_code], ['rejected', 'project_redirect_cycle']);
     // Reapply the actual formal closeout after all fixture scenarios; no skip.

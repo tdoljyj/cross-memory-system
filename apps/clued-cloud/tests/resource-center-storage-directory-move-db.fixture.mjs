@@ -7,9 +7,9 @@ import { createGoogleDriveDirectoryMovePostconditionVerifier } from "../../../ke
 import { googleDriveAccessDigest, googleDriveSharingDigest } from "../../../kernel/host/resource-center-google-drive-sharing.mjs";
 
 const sha = value => createHash("sha256").update(value).digest("hex");
-const CLOUD = "public.clued_storage_cloud_worker_router_v2";
-const JOBS = "public.clued_storage_jobs_router_v2";
-const WRITE = "public.clued_storage_write_access_v1";
+const CLOUD = "public.whimwren_storage_cloud_worker_router_v2";
+const JOBS = "public.whimwren_storage_jobs_router_v2";
+const WRITE = "public.whimwren_storage_write_access_v1";
 const DISCLOSURE = "clued.storage-subtree-disclosure/1";
 const SCOPES = "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly";
 const TRACK = "20_P_产品与体验";
@@ -26,7 +26,7 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
   const issuerSecret = randomUUID() + randomUUID();
   const clients = [], session = randomUUID(), issuer = sha(issuerSecret), clientIssuer = sha(randomUUID());
   const oauthClient = `subtree-${randomUUID()}`, resource = "https://subtree.invalid/mcp";
-  const project = (await admin.query("select project_id from public.clued_memories where id=$1", [decision])).rows[0].project_id;
+  const project = (await admin.query("select project_id from public.whimwren_memories where id=$1", [decision])).rows[0].project_id;
   const connect = async role => {
     const database = server.getPgClient(); clients.push(database); await database.connect();
     await database.query("set statement_timeout='10s'");
@@ -37,10 +37,10 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
   await admin.query("insert into auth.sessions(id,user_id) values($1,$2)", [session, user]);
   await native.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",
     [user, JSON.stringify({ sub: user, session_id: session })]);
-  await admin.query("insert into clued_private.authorization_issuers_v12(token_hash,resource,name) values($1,$2,'subtree-fixture')", [clientIssuer, resource]);
-  await admin.query("insert into clued_private.storage_oauth_apps_v1(issuer_hash,oauth_client_id,redirect_uri,execution_enabled) values($1,$2,'https://subtree.invalid/storage/google/callback',true)", [issuer, oauthClient]);
-  const account = async input => (await native.query("select public.clued_storage_account_v1($1::jsonb) value", [JSON.stringify(input)])).rows[0].value;
-  const adminCall = async input => (await admin.query("select public.clued_resource_center_admin_v1($1,$2::jsonb) value", [user,
+  await admin.query("insert into whimwren_private.authorization_issuers_v12(token_hash,resource,name) values($1,$2,'subtree-fixture')", [clientIssuer, resource]);
+  await admin.query("insert into whimwren_private.storage_oauth_apps_v1(issuer_hash,oauth_client_id,redirect_uri,execution_enabled) values($1,$2,'https://subtree.invalid/storage/google/callback',true)", [issuer, oauthClient]);
+  const account = async input => (await native.query("select public.whimwren_storage_account_v1($1::jsonb) value", [JSON.stringify(input)])).rows[0].value;
+  const adminCall = async input => (await admin.query("select public.whimwren_resource_center_admin_v1($1,$2::jsonb) value", [user,
     JSON.stringify({ source_decision_id: decision, idempotency_key: randomUUID(), ...input })])).rows[0].value;
   const register = async input => {
     const result = await adminCall(input);
@@ -53,50 +53,50 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
     const profile = registered.target_refs.find(ref => ref.role === "primary").id;
     await register({ action: "artifact_register", profile_id: profile, path: root + "/" + TRACK, provider_file_id: `st-track-${suffix}`,
       provider_file_version: "1", target_kind: "directory", governance_class: "ordinary", delete_authority: false });
-    const qualified = (await admin.query("select public.clued_storage_cloud_qualify_v1($1,$2::jsonb) value", [user, JSON.stringify({
+    const qualified = (await admin.query("select public.whimwren_storage_cloud_qualify_v1($1,$2::jsonb) value", [user, JSON.stringify({
       profile_id: profile, base_version: 1, allowed_root_children: [TRACK], source_decision_id: decision, idempotency_key: randomUUID() })])).rows[0].value;
     assert.equal(qualified.status, "committed");
     const connected = await account({ action: "register", profile_id: profile, source_decision_id: decision, idempotency_key: randomUUID() });
     assert.equal(connected.status, "committed");
     const connection = connected.target_refs.find(ref => ref.role === "primary").id;
-    await admin.query("update clued_private.storage_connections_v1 set state='active',provider_subject='subtree-subject',oauth_client_id=$2,credential_version=1,credential_envelope='{}' where id=$1", [connection, oauthClient]);
+    await admin.query("update whimwren_private.storage_connections_v1 set state='active',provider_subject='subtree-subject',oauth_client_id=$2,credential_version=1,credential_envelope='{}' where id=$1", [connection, oauthClient]);
     return { root, rootId, parentId: `st-parent-${suffix}`, trackId: `st-track-${suffix}`, profile, connection, receipt: connected.receipt_id };
   };
   const bind = async target => {
     const token = sha(randomUUID()), clientId = `st-client-${randomUUID()}`;
-    const prepared = (await native.query("select public.clued_authorization_prepare_v12($1,$2::jsonb) value", [clientIssuer, JSON.stringify({
+    const prepared = (await native.query("select public.whimwren_authorization_prepare_v12($1,$2::jsonb) value", [clientIssuer, JSON.stringify({
       request_digest: sha(randomUUID()), client_id: clientId, client_name: "Subtree fixture", redirect_uri: "https://subtree.invalid/client-callback",
       resource, requested_scopes: ["context:write"] })])).rows[0].value;
-    const approved = (await native.query("select public.clued_authorization_approve_v12($1,$2,$3,$4::jsonb,$5,$6) value", [clientIssuer,
+    const approved = (await native.query("select public.whimwren_authorization_approve_v12($1,$2,$3,$4::jsonb,$5,$6) value", [clientIssuer,
       prepared.request_id, prepared.version, JSON.stringify([{ resource_kind: "scope", resource_id: "project:" + project, environment: "canonical", actions: ["write", "close"] }]),
       token, new Date(Date.now() + 3 * 3600000).toISOString()])).rows[0].value;
-    const lineage = randomUUID(), digest = (await admin.query("select clued_private.storage_client_request_digest_v2($1) value", [prepared.request_id])).rows[0].value;
-    await admin.query("insert into clued_private.storage_client_registrations_v2(lineage_id,generation,issuer_hash,resource,client_id,metadata_digest,review_receipt_id) values($1,1,$2,$3,$4,$5,$6)",
+    const lineage = randomUUID(), digest = (await admin.query("select whimwren_private.storage_client_request_digest_v2($1) value", [prepared.request_id])).rows[0].value;
+    await admin.query("insert into whimwren_private.storage_client_registrations_v2(lineage_id,generation,issuer_hash,resource,client_id,metadata_digest,review_receipt_id) values($1,1,$2,$3,$4,$5,$6)",
       [lineage, clientIssuer, resource, clientId, digest, target.receipt]);
-    await admin.query("insert into clued_private.storage_client_request_links_v2(request_id,lineage_id,registration_generation,metadata_digest,review_receipt_id) values($1,$2,1,$3,$4)",
+    await admin.query("insert into whimwren_private.storage_client_request_links_v2(request_id,lineage_id,registration_generation,metadata_digest,review_receipt_id) values($1,$2,1,$3,$4)",
       [prepared.request_id, lineage, digest, target.receipt]);
-    await admin.query("insert into clued_private.storage_client_capabilities_v2(lineage_id,registration_generation,receipt_id) values($1,1,$2)", [lineage, target.receipt]);
+    await admin.query("insert into whimwren_private.storage_client_capabilities_v2(lineage_id,registration_generation,receipt_id) values($1,1,$2)", [lineage, target.receipt]);
     return { token, id: approved.binding_id, lineage };
   };
   const activate = async target => {
     const policy = randomUUID(); await admin.query("begin");
     try {
-      await admin.query(`insert into clued_private.storage_account_policies_v2(id,owner_id,connection_id,provider,provider_subject,root_folder_id,profile_id,
+      await admin.query(`insert into whimwren_private.storage_account_policies_v2(id,owner_id,connection_id,provider,provider_subject,root_folder_id,profile_id,
         scope_digest,policy_generation,source_decision_id,decision_version,consent_source,disclosure_version,consent_receipt_id)
-        select $1,c.owner_id,c.id,c.provider,c.provider_subject,p.root_folder_id,p.id,clued_private.storage_policy_scope_digest_v2(c.id),1,
+        select $1,c.owner_id,c.id,c.provider,c.provider_subject,p.root_folder_id,p.id,whimwren_private.storage_policy_scope_digest_v2(c.id),1,
           c.source_decision_id,c.decision_version,'reviewed_transition','subtree-fixture/2',c.receipt_id
-        from clued_private.storage_connections_v1 c join clued_private.resource_center_profiles_v1 p on p.id=c.profile_id where c.id=$2`, [policy, target.connection]);
-      await admin.query("update clued_private.storage_account_policies_v2 set state='active',activation_receipt_id=$2 where id=$1", [policy, target.receipt]);
-      await admin.query("update clued_private.storage_connections_v1 set auth_mode='account_policy',account_policy_id=$2,auth_generation=auth_generation+1 where id=$1", [target.connection, policy]);
+        from whimwren_private.storage_connections_v1 c join whimwren_private.resource_center_profiles_v1 p on p.id=c.profile_id where c.id=$2`, [policy, target.connection]);
+      await admin.query("update whimwren_private.storage_account_policies_v2 set state='active',activation_receipt_id=$2 where id=$1", [policy, target.receipt]);
+      await admin.query("update whimwren_private.storage_connections_v1 set auth_mode='account_policy',account_policy_id=$2,auth_generation=auth_generation+1 where id=$1", [target.connection, policy]);
       await admin.query("commit");
     } catch (error) { await admin.query("rollback"); throw error; }
     return { ...target, policy };
   };
   const cloud = async (input, database = caller) => (await database.query(`select ${CLOUD}($1,$2::jsonb) value`, [issuer, JSON.stringify(input)])).rows[0].value;
   const counters = async () => (await admin.query(`select
-    (select count(*)::int from clued_private.storage_jobs_v1) jobs,
-    (select count(*)::int from clued_private.resource_center_mutations_v1) intents`)).rows[0];
-  const journal = async job => (await admin.query("select m.* from clued_private.storage_jobs_v1 j join clued_private.resource_center_mutations_v1 m on m.id=j.intent_id where j.owner_id=$1 and j.job_id=$2", [user, job.reference.job_id])).rows[0];
+    (select count(*)::int from whimwren_private.storage_jobs_v1) jobs,
+    (select count(*)::int from whimwren_private.resource_center_mutations_v1) intents`)).rows[0];
+  const journal = async job => (await admin.query("select m.* from whimwren_private.storage_jobs_v1 j join whimwren_private.resource_center_mutations_v1 m on m.id=j.intent_id where j.owner_id=$1 and j.job_id=$2", [user, job.reference.job_id])).rows[0];
   const provider = target => {
     const directory = (id, name, parent) => ({ id, name, parents: parent ? [parent] : [], version: "1", trashed: false, mimeType: FOLDER,
       ...structuredClone(PRIVATE), permissions: structuredClone(OWNER_ONLY), ownedByMe: true, capabilities: { canTrash: true, canUntrash: true } });
@@ -111,7 +111,7 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
       if (init.method === "PATCH") {
         state.patches++;
         const id = u.pathname.split("/").at(-1), file = files.get(id);
-        const recorded = (await admin.query("select count(*)::int n from clued_private.resource_center_mutations_v1 where state='started' and provider_attempt->>'provider_file_id'=$1", [id])).rows[0].n;
+        const recorded = (await admin.query("select count(*)::int n from whimwren_private.resource_center_mutations_v1 where state='started' and provider_attempt->>'provider_file_id'=$1", [id])).rows[0].n;
         assert.equal(recorded, 1, "the exact attempt is durable before the update");
         const body = JSON.parse(init.body || "{}");
         if ("trashed" in body) {
@@ -131,7 +131,7 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
       }
       if (init.method === "POST") {
         const raw = init.body, match = /\{[^\r\n]+"appProperties":\{[^\r\n]+\}\}/.exec(raw), metadata = JSON.parse(match?.[0] ?? raw);
-        const attempt = (await admin.query("select provider_attempt from clued_private.resource_center_mutations_v1 where id=$1", [metadata.appProperties.clued_intent_id])).rows[0].provider_attempt;
+        const attempt = (await admin.query("select provider_attempt from whimwren_private.resource_center_mutations_v1 where id=$1", [metadata.appProperties.clued_intent_id])).rows[0].provider_attempt;
         const parent = files.get(metadata.parents?.[0]);
         const inherited = metadata.mimeType === FOLDER ? { ...structuredClone(state.newFolderSharing ?? { shared: parent.shared, permissionIds: parent.permissionIds }),
           permissions: structuredClone(parent.permissions) } : {};
@@ -181,7 +181,7 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
     return (await native.query(`select ${WRITE}($1::jsonb) value`, [JSON.stringify({ action: "set_classes", connection_id: target.connection,
       classes, base_generation: status.policy_generation, disclosure_version: disclosure, idempotency_key: randomUUID() })])).rows[0].value;
   };
-  const policyOf = async target => (await admin.query("select p.actions,p.disclosure_version from clued_private.storage_connections_v1 c join clued_private.storage_account_policies_v2 p on p.id=c.account_policy_id where c.id=$1", [target.connection])).rows[0];
+  const policyOf = async target => (await admin.query("select p.actions,p.disclosure_version from whimwren_private.storage_connections_v1 c join whimwren_private.storage_account_policies_v2 p on p.id=c.account_policy_id where c.id=$1", [target.connection])).rows[0];
   const submitRaw = (target, client, mutation, jobId = randomUUID()) => caller.query(`select ${JOBS}($1,$2::jsonb) value`,
     [client.token, JSON.stringify({ action: "submit", connection_id: target.connection, job_id: jobId, mutation })]);
   const submitJob = async (target, client, mutation, jobId = randomUUID()) => {
@@ -190,8 +190,8 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
     return { reference: { connection_id: target.connection, job_id: jobId }, mutation, result };
   };
   const artifact = async (target, path, state = "active") => (await admin.query(
-    "select * from clued_private.resource_center_artifacts_v1 where profile_id=$1 and path=$2 and state=$3", [target.profile, path, state])).rows[0];
-  const artifactById = async id => (await admin.query("select * from clued_private.resource_center_artifacts_v1 where id=$1", [id])).rows[0];
+    "select * from whimwren_private.resource_center_artifacts_v1 where profile_id=$1 and path=$2 and state=$3", [target.profile, path, state])).rows[0];
+  const artifactById = async id => (await admin.query("select * from whimwren_private.resource_center_artifacts_v1 where id=$1", [id])).rows[0];
   const createFile = async (target, client, storage, path) => {
     const job = await submitJob(target, client, { operation: "create", target_kind: "file", destination_path: path, content: "subtree fixture" });
     const result = await executor(target, storage).run(job.reference);
@@ -255,7 +255,7 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
       const stopped = await policyOf(target);
       assert.deepEqual(stopped.actions, ["inspect", "create_file", "create_topic", "modify", "overwrite", "destructive"]);
       assert.equal(stopped.disclosure_version, "clued.storage-modify_subtree-disabled/1");
-      const valid = async actions => (await admin.query("select clued_private.storage_write_actions_v1($1::text[]) value", [actions])).rows[0].value;
+      const valid = async actions => (await admin.query("select whimwren_private.storage_write_actions_v1($1::text[]) value", [actions])).rows[0].value;
       assert.equal(await valid(["inspect", "create_file", "create_topic", "modify_subtree"]), true);
       for (const bad of [["inspect", "create_file", "create_topic", "modify_subtree", "modify"], ["inspect", "create_file", "create_topic", "modify", "modify"],
         ["inspect", "create_file", "create_topic", "admin"], ["create_file", "inspect", "create_topic"]]) assert.equal(await valid(bad), false, bad.join());
@@ -489,8 +489,8 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
     await t.test("storage step 2: the backfill records an access digest only at the registered version, once", async () => {
       const { target } = await setup([]);
       const envelope = { contract: "clued.storage-credential/1", key_id: "fixture", nonce: "x".repeat(16), ciphertext: "y".repeat(24) };
-      await admin.query("update clued_private.storage_connections_v1 set credential_envelope=$2 where id=$1", [target.connection, envelope]);
-      const backfill = async (input, hash = issuer) => (await caller.query("select public.clued_storage_access_digest_backfill_v1($1,$2::jsonb) value",
+      await admin.query("update whimwren_private.storage_connections_v1 set credential_envelope=$2 where id=$1", [target.connection, envelope]);
+      const backfill = async (input, hash = issuer) => (await caller.query("select public.whimwren_storage_access_digest_backfill_v1($1,$2::jsonb) value",
         [hash, JSON.stringify(input)])).rows[0].value;
       const root = await artifact(target, target.root), track = await artifact(target, `${target.root}/${TRACK}`);
       const mine = async () => (await backfill({ action: "due" })).directories.filter(d => d.connection_id === target.connection)
@@ -525,7 +525,7 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
       assert.equal(rootAfter.provider_access_digest, access); assert.equal(rootAfter.access_digest_missing_at, null);
       assert.equal(Number(rootAfter.version), Number(root.version) + 1);
       assert.equal(rootAfter.provider_file_version, root.provider_file_version);
-      const receipt = (await admin.query("select operation,status from public.clued_audit_receipts where id=$1", [recorded.receipt_id])).rows[0];
+      const receipt = (await admin.query("select operation,status from public.whimwren_audit_receipts where id=$1", [recorded.receipt_id])).rows[0];
       assert.deepEqual(receipt, { operation: "storage_access_digest_backfill", status: "committed" });
       // Another version (or a failed read): marked missing, no digest.
       const missing = await commit(track, String(Number(track.provider_file_version) + 1), access);
@@ -569,17 +569,17 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
     await t.test("bug 38bb5ddf: a missing directory is retried and recorded when it grants exactly its unchanged parent's access", async () => {
       const { target } = await setup([]);
       const envelope = { contract: "clued.storage-credential/1", key_id: "fixture", nonce: "x".repeat(16), ciphertext: "y".repeat(24) };
-      await admin.query("update clued_private.storage_connections_v1 set credential_envelope=$2 where id=$1", [target.connection, envelope]);
-      const backfill = async input => (await caller.query("select public.clued_storage_access_digest_backfill_v1($1,$2::jsonb) value",
+      await admin.query("update whimwren_private.storage_connections_v1 set credential_envelope=$2 where id=$1", [target.connection, envelope]);
+      const backfill = async input => (await caller.query("select public.whimwren_storage_access_digest_backfill_v1($1,$2::jsonb) value",
         [issuer, JSON.stringify(input)])).rows[0].value;
       const load = id => backfill({ action: "load", connection_id: target.connection, artifact_id: id });
       const commit = (row, extra) => backfill({ action: "commit", connection_id: target.connection, artifact_id: row.id,
         row_version: Number(row.version), registered_version: row.provider_file_version, found: true, ...extra });
       const access = googleDriveAccessDigest({ permissions: OWNER_ONLY });
       const wider = googleDriveAccessDigest({ permissions: [...OWNER_ONLY, { id: "anyone", type: "anyone", role: "reader" }] });
-      const side = async id => (await admin.query("select reason,attempts from clued_private.storage_access_digest_recovery_v1 where artifact_id=$1", [id])).rows[0];
+      const side = async id => (await admin.query("select reason,attempts from whimwren_private.storage_access_digest_recovery_v1 where artifact_id=$1", [id])).rows[0];
       const due = async () => (await backfill({ action: "due" })).directories.filter(d => d.connection_id === target.connection).map(d => d.artifact_id);
-      const later = id => admin.query("update clued_private.resource_center_artifacts_v1 set access_digest_attempted_at=now()-interval '20 hours' where id=$1", [id]);
+      const later = id => admin.query("update whimwren_private.resource_center_artifacts_v1 set access_digest_attempted_at=now()-interval '20 hours' where id=$1", [id]);
       // The track gets its baseline the ordinary way.
       let track = await artifact(target, `${target.root}/${TRACK}`);
       await load(track.id);
@@ -617,7 +617,7 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
       drift = await artifactById(drift.id);
       assert.equal(drift.provider_access_digest, access); assert.equal(drift.access_digest_missing_at, null);
       assert.equal(drift.provider_file_version, "1"); assert.equal(await side(drift.id), undefined);
-      const receipt = (await admin.query("select operation,status from public.clued_audit_receipts where id=$1", [ok.receipt_id])).rows[0];
+      const receipt = (await admin.query("select operation,status from public.whimwren_audit_receipts where id=$1", [ok.receipt_id])).rows[0];
       assert.deepEqual(receipt, { operation: "storage_access_digest_backfill", status: "committed" });
       await assert.rejects(load(drift.id), /backfill_denied/);
       // A real sharing difference is still blocked: never recorded, kept for the Owner.
@@ -629,7 +629,7 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
       assert.deepEqual(await side(shared.id), { reason: "access_differs", attempts: 1 });
       // The signed-in Owner sees it, in business terms; the recovered folder is not listed.
       const attention = async (input = { action: "list" }, db = native) =>
-        (await db.query("select public.clued_storage_access_digest_attention_v1($1::jsonb) value", [JSON.stringify(input)])).rows[0].value;
+        (await db.query("select public.whimwren_storage_access_digest_attention_v1($1::jsonb) value", [JSON.stringify(input)])).rows[0].value;
       const seen = (await attention()).connections.find(c => c.connection_id === target.connection);
       assert.deepEqual(seen, { connection_id: target.connection, count: 1, directories: [{ artifact_id: shared.id, path: `${TRACK}/shared-out`,
         reason: "access_differs", observed_access: wider }] });
@@ -637,8 +637,8 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
       await assert.rejects(attention(undefined, caller), /permission denied/);
       // Never given up (review M1): after many attempts it is still tried, at
       // most every 16 hours, so restoring the sharing recovers it by itself.
-      await admin.query("update clued_private.storage_access_digest_recovery_v1 set attempts=40 where artifact_id=$1", [shared.id]);
-      await admin.query("update clued_private.resource_center_artifacts_v1 set access_digest_attempted_at=now()-interval '15 hours' where id=$1", [shared.id]);
+      await admin.query("update whimwren_private.storage_access_digest_recovery_v1 set attempts=40 where artifact_id=$1", [shared.id]);
+      await admin.query("update whimwren_private.resource_center_artifacts_v1 set access_digest_attempted_at=now()-interval '15 hours' where id=$1", [shared.id]);
       assert.equal((await due()).includes(shared.id), false);
       await later(shared.id); assert.equal((await due()).includes(shared.id), true);
       shared = await artifactById(shared.id); await load(shared.id);
@@ -651,33 +651,33 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
       await commit(gone, { found: false, observed_version: null, access_digest: null });
       await commit(stuck, { observed_version: "2", access_digest: wider });
       assert.equal((await attention()).connections.some(c => c.connection_id === target.connection), false);
-      await admin.query("update clued_private.storage_access_digest_recovery_v1 set attempts=2 where artifact_id=any($1)", [[gone.id, stuck.id]]);
+      await admin.query("update whimwren_private.storage_access_digest_recovery_v1 set attempts=2 where artifact_id=any($1)", [[gone.id, stuck.id]]);
       // A different reason starts a new count.
       stuck = await artifactById(stuck.id); await load(stuck.id);
       await commit(stuck, { found: false, observed_version: null, access_digest: null });
       assert.deepEqual(await side(stuck.id), { reason: "not_found", attempts: 1 });
       stuck = await artifactById(stuck.id); await load(stuck.id);
       await commit(stuck, { observed_version: "2", access_digest: wider });
-      await admin.query("update clued_private.storage_access_digest_recovery_v1 set attempts=3 where artifact_id=any($1)", [[gone.id, stuck.id]]);
+      await admin.query("update whimwren_private.storage_access_digest_recovery_v1 set attempts=3 where artifact_id=any($1)", [[gone.id, stuck.id]]);
       assert.deepEqual((await attention()).connections.find(c => c.connection_id === target.connection).directories, [
         { artifact_id: gone.id, path: `${TRACK}/gone-later`, reason: "not_found", observed_access: null },
         { artifact_id: stuck.id, path: `${TRACK}/no-baseline`, reason: "no_baseline", observed_access: wider }]);
       // Where the program cannot decide, the Owner confirms exactly the observed sharing.
       const accept = async (input, db = native) =>
-        (await db.query("select public.clued_storage_access_digest_accept_v1($1::jsonb) value", [JSON.stringify(input)])).rows[0].value;
+        (await db.query("select public.whimwren_storage_access_digest_accept_v1($1::jsonb) value", [JSON.stringify(input)])).rows[0].value;
       const confirm = (row, observed) => accept({ action: "accept", artifact_id: row.id, observed_access: observed });
       await assert.rejects(confirm(stuck, access), /accept_denied/);
       await assert.rejects(confirm(gone, wider), /accept_denied/);
       await assert.rejects(accept({ action: "accept", artifact_id: stuck.id, observed_access: wider, extra: 1 }), /accept_denied/);
       await assert.rejects(accept({ action: "accept", artifact_id: stuck.id, observed_access: wider }, caller), /permission denied/);
-      await admin.query("update clued_private.storage_access_digest_recovery_v1 set updated_at=now()-interval '25 hours' where artifact_id=$1", [stuck.id]);
+      await admin.query("update whimwren_private.storage_access_digest_recovery_v1 set updated_at=now()-interval '25 hours' where artifact_id=$1", [stuck.id]);
       await assert.rejects(confirm(stuck, wider), /accept_denied/);
-      await admin.query("update clued_private.storage_access_digest_recovery_v1 set updated_at=now() where artifact_id=$1", [stuck.id]);
+      await admin.query("update whimwren_private.storage_access_digest_recovery_v1 set updated_at=now() where artifact_id=$1", [stuck.id]);
       // An observation another path has since superseded is not confirmable (review r3).
-      const saved = (await admin.query("select last_receipt_id from clued_private.storage_access_digest_recovery_v1 where artifact_id=$1", [stuck.id])).rows[0].last_receipt_id;
-      await admin.query("update clued_private.storage_access_digest_recovery_v1 set last_receipt_id=$2 where artifact_id=$1", [stuck.id, ok.receipt_id]);
+      const saved = (await admin.query("select last_receipt_id from whimwren_private.storage_access_digest_recovery_v1 where artifact_id=$1", [stuck.id])).rows[0].last_receipt_id;
+      await admin.query("update whimwren_private.storage_access_digest_recovery_v1 set last_receipt_id=$2 where artifact_id=$1", [stuck.id, ok.receipt_id]);
       await assert.rejects(confirm(stuck, wider), /accept_denied/);
-      await admin.query("update clued_private.storage_access_digest_recovery_v1 set last_receipt_id=$2 where artifact_id=$1", [stuck.id, saved]);
+      await admin.query("update whimwren_private.storage_access_digest_recovery_v1 set last_receipt_id=$2 where artifact_id=$1", [stuck.id, saved]);
       // A directory below with no baseline is checked again at once after the confirmation.
       const below = await artifactById((await register({ action: "artifact_register", profile_id: target.profile,
         path: `${target.root}/${TRACK}/no-baseline/below`, provider_file_id: `st-below-${randomUUID()}`, provider_file_version: "1",
@@ -691,13 +691,13 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
       stuck = await artifactById(stuck.id);
       assert.equal(stuck.provider_access_digest, wider); assert.equal(stuck.access_digest_missing_at, null);
       assert.equal(await side(stuck.id), undefined);
-      const accepted = (await admin.query("select operation,status from public.clued_audit_receipts where id=$1", [confirmed.receipt_id])).rows[0];
+      const accepted = (await admin.query("select operation,status from public.whimwren_audit_receipts where id=$1", [confirmed.receipt_id])).rows[0];
       assert.deepEqual(accepted, { operation: "storage_access_digest_owner_accept", status: "committed" });
       await assert.rejects(confirm(stuck, wider), /accept_denied/);
       // Review M2: a folder only its owner can reach needs no parent, so the
       // root (which has none) recovers too; owner_only needs a digest.
       let root = await artifact(target, target.root);
-      await admin.query("update clued_private.resource_center_artifacts_v1 set access_digest_missing_at=now() where id=$1", [root.id]);
+      await admin.query("update whimwren_private.resource_center_artifacts_v1 set access_digest_missing_at=now() where id=$1", [root.id]);
       root = await artifactById(root.id);
       assert.equal((await load(root.id)).parent, null);
       await assert.rejects(commit(root, { observed_version: "99", access_digest: null, owner_only: true }), /backfill_denied/);
@@ -707,14 +707,14 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
       assert.equal(root.provider_access_digest, access); assert.equal(root.access_digest_missing_at, null);
       // A mark from before this fix (no attempts yet) is retried at once.
       const legacy = await child("legacy");
-      await admin.query("update clued_private.resource_center_artifacts_v1 set access_digest_missing_at=now() where id=$1", [legacy.id]);
+      await admin.query("update whimwren_private.resource_center_artifacts_v1 set access_digest_missing_at=now() where id=$1", [legacy.id]);
       assert.equal((await due()).includes(legacy.id), true);
     });
 
     await t.test("fix d9d6db4c: a started move that never recorded its attempt is released once its admission expired", async () => {
       const { target, client, storage, topic, folder } = await tree();
       const release = async (hash = issuer, input = { action: "release" }) => (await caller.query(
-        "select public.clued_storage_release_unattempted_v1($1,$2::jsonb) value", [hash, JSON.stringify(input)])).rows[0].value;
+        "select public.whimwren_storage_release_unattempted_v1($1,$2::jsonb) value", [hash, JSON.stringify(input)])).rows[0].value;
       // The executor stops before the attempt record (as a failed pre-effect read does in production).
       const job = await submitJob(target, client, move(folder, `${topic.path}/folder`));
       const patches = storage.patches;
@@ -740,12 +740,12 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
       assert.deepEqual(await release(), { status: "ok", released: 0 });
       await assert.rejects(release(sha(randomUUID())), /storage_release_denied/);
       await assert.rejects(release(issuer, { action: "release", limit: 9 }), /storage_release_denied/);
-      await admin.query("update clued_private.resource_center_mutations_v1 set expires_at=now()-interval '61 seconds' where id=$1", [intent.id]);
+      await admin.query("update whimwren_private.resource_center_mutations_v1 set expires_at=now()-interval '61 seconds' where id=$1", [intent.id]);
       assert.equal((await release()).released, 1);
       intent = await journal(job);
       assert.equal(intent.state, "cancelled");
       assert.deepEqual(intent.final_result, { outcome: "released_unattempted", reason_code: "NO_PROVIDER_ATTEMPT" });
-      const receipt = (await admin.query("select operation,status from public.clued_audit_receipts where id=$1", [intent.receipt_id])).rows[0];
+      const receipt = (await admin.query("select operation,status from public.whimwren_audit_receipts where id=$1", [intent.receipt_id])).rows[0];
       assert.deepEqual(receipt, { operation: "storage_unattempted_release", status: "committed" });
       const inspected = (await caller.query(`select ${JOBS}($1,$2::jsonb) value`, [client.token, JSON.stringify({ action: "inspect", ...job.reference })])).rows[0].value;
       assert.equal(inspected.status, "cancelled"); assert.equal(inspected.reason_code, "NO_PROVIDER_ATTEMPT");
@@ -768,8 +768,8 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
       storage.losePatch = false;
       const intent = await journal(job);
       assert.equal(intent.state, "started"); assert.notEqual(intent.provider_attempt, null);
-      await admin.query("update clued_private.resource_center_mutations_v1 set expires_at=now()-interval '1 hour' where id=$1", [intent.id]);
-      const released = (await caller.query("select public.clued_storage_release_unattempted_v1($1,$2::jsonb) value",
+      await admin.query("update whimwren_private.resource_center_mutations_v1 set expires_at=now()-interval '1 hour' where id=$1", [intent.id]);
+      const released = (await caller.query("select public.whimwren_storage_release_unattempted_v1($1,$2::jsonb) value",
         [issuer, JSON.stringify({ action: "release" })])).rows[0].value;
       assert.equal(released.status, "ok");
       assert.equal((await journal(job)).state, "started");
@@ -819,7 +819,7 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
       assert.equal(unknown.result.error_code, "DIRECTORY_ACCESS_UNAVAILABLE");
       storage.files.get(topic.provider_file_id).permissions = [...OWNER_ONLY, { id: "u", type: "user", role: "reader" }];
       // A registered file inside was renamed in Drive outside Clued.
-      const note = (await admin.query("select provider_file_id from clued_private.resource_center_artifacts_v1 where profile_id=$1 and path=$2",
+      const note = (await admin.query("select provider_file_id from whimwren_private.resource_center_artifacts_v1 where profile_id=$1 and path=$2",
         [target.profile, `${folder.path}/note.md`])).rows[0].provider_file_id;
       storage.files.get(note).name = "renamed.md";
       const drift = await runRefused(move(folder, `${topic.path}/folder`));
@@ -838,10 +838,10 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
 
     await t.test("more than 500 registered items under the directory is refused by the authority", async () => {
       const { target, client, storage, topic, folder } = await tree();
-      await admin.query(`insert into clued_private.resource_center_artifacts_v1(user_id,profile_id,path,provider_file_id,provider_file_version,
+      await admin.query(`insert into whimwren_private.resource_center_artifacts_v1(user_id,profile_id,path,provider_file_id,provider_file_version,
           target_kind,governance_class,delete_authority,source_decision_id,receipt_id)
         select a.user_id,a.profile_id,a.path||'/bulk-'||n||'.md','st-bulk-'||n||'-'||md5(a.id::text),'1','file','ordinary',false,a.source_decision_id,a.receipt_id
-        from clued_private.resource_center_artifacts_v1 a, generate_series(1,500) n where a.id=$1`, [folder.id]);
+        from whimwren_private.resource_center_artifacts_v1 a, generate_series(1,500) n where a.id=$1`, [folder.id]);
       const job = await submitJob(target, client, move(folder, `${topic.path}/folder`));
       const patches = storage.patches;
       const result = await executor(target, storage).run(job.reference);
@@ -908,14 +908,14 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
       assert.notEqual(blocked.status, "committed", JSON.stringify(blocked));
       assert.equal((await counters()).intents, intents, "no second intent");
       assert.equal(await artifact(target, `${topic.path}/other.md`), undefined);
-      await admin.query("update clued_private.storage_connections_v1 set credential_envelope=$2::jsonb where id=$1", [target.connection,
+      await admin.query("update whimwren_private.storage_connections_v1 set credential_envelope=$2::jsonb where id=$1", [target.connection,
         JSON.stringify({ contract: "clued.storage-credential/1", key_id: "fixture", nonce: "A".repeat(16), ciphertext: "B".repeat(24) })]);
-      await admin.query("update public.clued_audit_receipts set created_at=clock_timestamp()-interval '30 seconds' where id=$1", [row.provider_attempt_receipt_id]);
-      const due = (await caller.query("select public.clued_storage_scheduled_recovery_v2($1,$2::jsonb) value", [issuer, JSON.stringify({ action: "due" })])).rows[0].value;
+      await admin.query("update public.whimwren_audit_receipts set created_at=clock_timestamp()-interval '30 seconds' where id=$1", [row.provider_attempt_receipt_id]);
+      const due = (await caller.query("select public.whimwren_storage_scheduled_recovery_v2($1,$2::jsonb) value", [issuer, JSON.stringify({ action: "due" })])).rows[0].value;
       assert.equal(due.jobs.some(entry => entry.job_id === job.reference.job_id), false, "scheduled recovery does not list a directory move");
-      await assert.rejects(caller.query("select public.clued_storage_scheduled_recovery_v2($1,$2::jsonb) value",
+      await assert.rejects(caller.query("select public.whimwren_storage_scheduled_recovery_v2($1,$2::jsonb) value",
         [issuer, JSON.stringify({ action: "load", ...job.reference })]), /storage_scheduled_recovery_denied/);
-      const descriptor = (await native.query("select public.clued_storage_native_recovery_load_v2($1,$2::jsonb) value",
+      const descriptor = (await native.query("select public.whimwren_storage_native_recovery_load_v2($1,$2::jsonb) value",
         [issuerSecret, JSON.stringify({ action: "recovery_load", ...job.reference })])).rows[0].value;
       assert.equal(descriptor.status, "recovery_only"); assert.equal(descriptor.attempt.contract, "clued.storage-subtree-move-attempt/1");
       const patches = storage.patches;
@@ -954,16 +954,16 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
       // receipt sealed over that attempt.
       if (legacy) {
         const id = (await journal(job)).id;
-        await admin.query("update clued_private.resource_center_mutations_v1 set provider_attempt=provider_attempt-'descendants' where id=$1", [id]);
+        await admin.query("update whimwren_private.resource_center_mutations_v1 set provider_attempt=provider_attempt-'descendants' where id=$1", [id]);
         await admin.query(`with m as (select id,provider_attempt_receipt_id r,jsonb_build_object('idempotency_key','storage-provider-attempt:'||id::text,
-            'intent_id',id,'attempt_digest',clued_private.m1_sha256(provider_attempt)) q from clued_private.resource_center_mutations_v1 where id=$1)
-          update public.clued_audit_receipts x set received_payload_hash=clued_private.m1_sha256(m.q),
-            request_sha256=clued_private.m1_sha256(jsonb_build_object('operation','storage_provider_attempt','payload',m.q-'idempotency_key'))
+            'intent_id',id,'attempt_digest',whimwren_private.m1_sha256(provider_attempt)) q from whimwren_private.resource_center_mutations_v1 where id=$1)
+          update public.whimwren_audit_receipts x set received_payload_hash=whimwren_private.m1_sha256(m.q),
+            request_sha256=whimwren_private.m1_sha256(jsonb_build_object('operation','storage_provider_attempt','payload',m.q-'idempotency_key'))
           from m where x.id=m.r`, [id]);
       }
-      await admin.query("update clued_private.storage_connections_v1 set credential_envelope=$2::jsonb where id=$1", [target.connection,
+      await admin.query("update whimwren_private.storage_connections_v1 set credential_envelope=$2::jsonb where id=$1", [target.connection,
         JSON.stringify({ contract: "clued.storage-credential/1", key_id: "fixture", nonce: "A".repeat(16), ciphertext: "B".repeat(24) })]);
-      const descriptor = (await native.query("select public.clued_storage_native_recovery_load_v2($1,$2::jsonb) value",
+      const descriptor = (await native.query("select public.whimwren_storage_native_recovery_load_v2($1,$2::jsonb) value",
         [issuerSecret, JSON.stringify({ action: "recovery_load", ...job.reference })])).rows[0].value;
       assert.equal(descriptor.status, "recovery_only", JSON.stringify(descriptor));
       assert.equal("descendants" in descriptor.attempt, !legacy);
@@ -990,14 +990,14 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
       const { target, folder, deep, job, proof } = await lostMove();
       assert.ok(proof.descendant_versions.some(item => item.provider_file_id === deep.provider_file_id));
       const intent = await journal(job);
-      const input = (await admin.query("select clued_private.storage_settle_input_v1($1,m,$2::jsonb) value from clued_private.resource_center_mutations_v1 m where m.id=$3",
+      const input = (await admin.query("select whimwren_private.storage_settle_input_v1($1,m,$2::jsonb) value from whimwren_private.resource_center_mutations_v1 m where m.id=$3",
         [target.profile, JSON.stringify(proof), intent.id])).rows[0].value;
       assert.equal(input.action, "artifact_subtree_move");
       // The exact settlement input with one refreshed version raised.
       const forged = structuredClone(input);
       forged.descendant_versions = forged.descendant_versions.map(item => item.provider_file_id === deep.provider_file_id
         ? { ...item, provider_file_version: String(Number(item.provider_file_version) + 7) } : item);
-      const refused = (await admin.query("select public.clued_resource_center_admin_v1($1,$2::jsonb) value", [user, JSON.stringify(forged)])).rows[0].value;
+      const refused = (await admin.query("select public.whimwren_resource_center_admin_v1($1,$2::jsonb) value", [user, JSON.stringify(forged)])).rows[0].value;
       // Path, Drive ID and version equal the proof: only the refresh list differs.
       assert.equal(refused.error_code, "resource_center_directory_move_requires_subtree_contract", JSON.stringify(refused));
       assert.equal((await artifactById(folder.id)).path, folder.path);
@@ -1020,7 +1020,7 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
 
     await t.test("P6.1: the refresh functions refuse a lower, unknown, repeated or mistyped version", async () => {
       const descendants = [{ provider_file_id: "a", provider_file_version: "5" }, { provider_file_id: "b", provider_file_version: "2" }];
-      const refresh = async versions => (await admin.query("select clued_private.storage_subtree_refresh_v1($1::jsonb,$2::jsonb) value",
+      const refresh = async versions => (await admin.query("select whimwren_private.storage_subtree_refresh_v1($1::jsonb,$2::jsonb) value",
         [JSON.stringify(descendants), JSON.stringify(versions)])).rows[0].value;
       assert.deepEqual(await refresh([{ provider_file_id: "a", provider_file_version: "5" }, { provider_file_id: "b", provider_file_version: "10" }]),
         [{ provider_file_id: "a", provider_file_version: "5" }, { provider_file_id: "b", provider_file_version: "10" }], "numeric, not text, order");
@@ -1030,7 +1030,7 @@ export async function testStorageDirectoryMove(t, admin, server, user, decision)
         [{ provider_file_id: "a", provider_file_version: "6" }, { provider_file_id: "b", provider_file_version: "3" }, { provider_file_id: "x", provider_file_version: "1" }]]) {
         assert.equal(await refresh(bad), null, JSON.stringify(bad));
       }
-      assert.equal((await admin.query("select clued_private.storage_subtree_refresh_v1($1::jsonb,'{}'::jsonb) value", [JSON.stringify(descendants)])).rows[0].value, null);
+      assert.equal((await admin.query("select whimwren_private.storage_subtree_refresh_v1($1::jsonb,'{}'::jsonb) value", [JSON.stringify(descendants)])).rows[0].value, null);
     });
   } finally {
     for (const database of clients.reverse()) await database.end().catch(() => {});

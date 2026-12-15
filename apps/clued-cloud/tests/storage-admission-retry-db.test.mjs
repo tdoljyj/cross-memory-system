@@ -64,8 +64,8 @@ test('admission rollback recovery: real PostgreSQL and private Worker',{timeout:
   const owner=uuid(),project=uuid(),decision=uuid(),session=uuid();
   await db.query("insert into auth.users(id,email,email_confirmed_at) values($1,'registration-program@synthetic.invalid',now())",[owner]);
   await db.query("insert into auth.sessions(id,user_id) values($1,$2)",[session,owner]);
-  await db.query("insert into public.clued_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at) values($1,$2,'Registration program','registration program',$3,'confirmed',now())",[project,owner,'project:'+project]);
-  await db.query(`insert into public.clued_memories(id,user_id,title,content,scope,project_id,record_type,status,record_schema_version,lifecycle_status,
+  await db.query("insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at) values($1,$2,'Registration program','registration program',$3,'confirmed',now())",[project,owner,'project:'+project]);
+  await db.query(`insert into public.whimwren_memories(id,user_id,title,content,scope,project_id,record_type,status,record_schema_version,lifecycle_status,
    canonical_scope,type_fields,relations,source_refs,authority,confidence_reason) values($1,$2,'Synthetic approval','Disposable only','project',$3,'decision','active',1,'active',
    $4,'{"rationale":"registration program test"}','{}','{}','user_explicit','Owner confirmed')`,[decision,owner,project,'project:'+project]);
   native=server.getPgClient();await native.connect();await native.query('set role authenticated');
@@ -80,9 +80,9 @@ test('admission rollback recovery: real PostgreSQL and private Worker',{timeout:
    await setWorkerGatewayCaller(caller);
    const rpc=input=>ctx.cloud(input,caller);
    const row=async job=>(await db.query(`select j.intent_id,j.dispatch_outcome,j.request_digest,
-    (select count(*)::int from clued_private.resource_center_mutations_v1 m where m.user_id=j.owner_id
+    (select count(*)::int from whimwren_private.resource_center_mutations_v1 m where m.user_id=j.owner_id
       and m.request_key='account-job:'||j.job_id::text) as matching_intents
-    from clued_private.storage_jobs_v1 j where j.owner_id=$1 and j.job_id=$2`,[owner,job.reference.job_id])).rows[0];
+    from whimwren_private.storage_jobs_v1 j where j.owner_id=$1 and j.job_id=$2`,[owner,job.reference.job_id])).rows[0];
    const postgresError=error=>Object.assign(new Error(error.message),{status:500,details:{code:error.code}});
    const setup=async()=>{
     const f=await ctx.setup();
@@ -91,7 +91,7 @@ test('admission rollback recovery: real PostgreSQL and private Worker',{timeout:
     const envelope=await vault.seal(JSON.stringify({token_type:'Bearer',access_token:ctx.access_token,
       scope:scopeString('full'),expires_at_ms:Date.now()+3600000}),{owner_id:owner,connection_id:f.target.connection,
       provider:'google-drive',provider_subject:ctx.provider_subject,oauth_client_id:ctx.oauth_client_id,credential_version:1});
-    await db.query('update clued_private.storage_connections_v1 set credential_envelope=$2 where id=$1',[f.target.connection,JSON.stringify(envelope)]);
+    await db.query('update whimwren_private.storage_connections_v1 set credential_envelope=$2 where id=$1',[f.target.connection,JSON.stringify(envelope)]);
     let posts=0;
     const fetch=async(url,init={})=>{
      const u=new URL(url);
@@ -115,7 +115,7 @@ test('admission rollback recovery: real PostgreSQL and private Worker',{timeout:
    const cancelBegin=async(f,input)=>{
     await blocker.query('begin');
     try{
-     await blocker.query('select job_id from clued_private.storage_jobs_v1 where owner_id=$1 and job_id=$2 for update',[owner,f.job.reference.job_id]);
+     await blocker.query('select job_id from whimwren_private.storage_jobs_v1 where owner_id=$1 and job_id=$2 for update',[owner,f.job.reference.job_id]);
      await caller.query("set statement_timeout='80ms'");
      let aborted;
      try{await rpc(input);}catch(error){aborted=error;}
@@ -153,28 +153,28 @@ test('admission rollback recovery: real PostgreSQL and private Worker',{timeout:
     });
     await t.test('timeout after prepare and start rolls back the intent, job link and new Receipts before one safe retry',async()=>{
      const f=await setup();let begins=0;
-     await db.query(`create function clued_private.admission_retry_test_pause() returns trigger
+     await db.query(`create function whimwren_private.admission_retry_test_pause() returns trigger
       language plpgsql security definer set search_path='' as $body$ begin
        if new.job_id=tg_argv[0]::uuid and new.intent_id is not null then perform pg_catalog.pg_sleep(1);end if;
        return new;end $body$;
-      revoke all on function clued_private.admission_retry_test_pause() from public,anon,authenticated,service_role,clued_worker_gateway;`);
+      revoke all on function whimwren_private.admission_retry_test_pause() from public,anon,authenticated,service_role,clued_worker_gateway;`);
      const engine=await f.worker(async input=>{
       if(input.action==='begin'&&++begins===1){
        assert.match(f.job.reference.job_id,/^[0-9a-f-]{36}$/);
-       await db.query("create trigger admission_retry_test_pause after update of intent_id on clued_private.storage_jobs_v1 for each row execute function clued_private.admission_retry_test_pause('"+f.job.reference.job_id+"')");
-       const receiptCount=(await db.query('select count(*)::int n from public.clued_audit_receipts where user_id=$1',[owner])).rows[0].n;
+       await db.query("create trigger admission_retry_test_pause after update of intent_id on whimwren_private.storage_jobs_v1 for each row execute function whimwren_private.admission_retry_test_pause('"+f.job.reference.job_id+"')");
+       const receiptCount=(await db.query('select count(*)::int n from public.whimwren_audit_receipts where user_id=$1',[owner])).rows[0].n;
        let aborted;
        try{await caller.query("set statement_timeout='80ms'");await rpc(input);}catch(error){aborted=error;}
-       finally{await caller.query("set statement_timeout='10s'");await db.query('drop trigger admission_retry_test_pause on clued_private.storage_jobs_v1');}
+       finally{await caller.query("set statement_timeout='10s'");await db.query('drop trigger admission_retry_test_pause on whimwren_private.storage_jobs_v1');}
        assert.equal(aborted?.code,'57014');assert.equal(aborted.message,'canceling statement due to statement timeout');
        const stored=await row(f.job);assert.equal(stored.intent_id,null);assert.equal(stored.matching_intents,0);assert.equal(stored.dispatch_outcome,null);
-       assert.equal((await db.query('select count(*)::int n from public.clued_audit_receipts where user_id=$1',[owner])).rows[0].n,receiptCount);
+       assert.equal((await db.query('select count(*)::int n from public.whimwren_audit_receipts where user_id=$1',[owner])).rows[0].n,receiptCount);
        assert.equal(f.posts(),0);throw postgresError(aborted);
       }
       return rpc(input);
      });
      try{assert.equal((await engine.run(f.job.reference)).status,'committed');assert.equal(begins,2);assert.equal(f.posts(),1);}
-     finally{await db.query('drop trigger if exists admission_retry_test_pause on clued_private.storage_jobs_v1');await db.query('drop function clued_private.admission_retry_test_pause()');}
+     finally{await db.query('drop trigger if exists admission_retry_test_pause on whimwren_private.storage_jobs_v1');await db.query('drop function whimwren_private.admission_retry_test_pause()');}
     });
     await t.test('two confirmed transaction rollbacks re-read the same queued job, then one start and one provider effect commit',async()=>{
      const f=await setup(),attempts=[];let failures=0;

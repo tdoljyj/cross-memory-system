@@ -24,14 +24,14 @@ const MIGRATION = '20261005150000_integration_runtime_revocation_lifecycle.sql';
 // the stage C §5.13 grant migration: held back until T-S-2 has checked the S2c-only database (§13.0)
 const GRANTS = '20261005163000_integration_runtime_grants.sql';
 const SOURCE_MIGRATIONS = ['20261014044323_all_contexts_authorization_v2.sql', '20261014045157_all_contexts_serialization_v2.sql'];
-const EARLIER_RPCS = ['clued_integration_request_open_v1', 'clued_integration_create_or_bind_v1',
-  'clued_integration_identity_update_v1', 'clued_integration_reconcile_request_v1', 'clued_integration_status_v1',
-  'clued_integration_declare_v1', 'clued_integration_report_v1', 'clued_integration_verify_v1'];
-const BINDING_RPCS = [...EARLIER_RPCS, 'clued_integration_revoke_self_v1'];
-const REPLACED = ['clued_private.integration_view_v1(uuid,timestamp with time zone)',
-  'clued_private.integration_normalize_detail_v1(uuid,timestamp with time zone)',
-  'clued_private.integration_reconcile_core_v1(jsonb,uuid,jsonb,text)', 'clued_user_integration_v1(jsonb)',
-  'clued_admin_integration_v1(jsonb)'];
+const EARLIER_RPCS = ['whimwren_integration_request_open_v1', 'whimwren_integration_create_or_bind_v1',
+  'whimwren_integration_identity_update_v1', 'whimwren_integration_reconcile_request_v1', 'whimwren_integration_status_v1',
+  'whimwren_integration_declare_v1', 'whimwren_integration_report_v1', 'whimwren_integration_verify_v1'];
+const BINDING_RPCS = [...EARLIER_RPCS, 'whimwren_integration_revoke_self_v1'];
+const REPLACED = ['whimwren_private.integration_view_v1(uuid,timestamp with time zone)',
+  'whimwren_private.integration_normalize_detail_v1(uuid,timestamp with time zone)',
+  'whimwren_private.integration_reconcile_core_v1(jsonb,uuid,jsonb,text)', 'whimwren_user_integration_v1(jsonb)',
+  'whimwren_admin_integration_v1(jsonb)'];
 const STATES = ['INSTALL_PENDING', 'INSTALLED', 'AUTH_PENDING', 'VERIFYING', 'ACTIVE', 'DEGRADED', 'BLOCKED',
   'REAUTH_REQUIRED', 'INCOMPATIBLE', 'REVOKED'];
 const FULL = ['audit.read', 'context.read', 'context.write', 'development_history.read', 'evidence.write',
@@ -132,7 +132,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
         }
       }
       for (const name of Object.keys(after.functions).filter((name) => !(name in before.functions))) {
-        assert.match(name, /^(clued_private\.integration_|clued_integration_revoke_self_v1\()/, name);
+        assert.match(name, /^(whimwren_private\.integration_|whimwren_integration_revoke_self_v1\()/, name);
       }
       assert.deepEqual(Object.keys(after.policies ?? {}).filter((name) => !(name in (before.policies ?? {}))), []);
     });
@@ -142,14 +142,14 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
           bool_or(has_function_privilege(r.rolname, p.oid, 'execute')) any_execute
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         cross join (select rolname::text as rolname from pg_roles where rolname in ('anon','authenticated','service_role','clued_worker_gateway','clued_p5_gateway')) r
-        where (n.nspname = 'clued_private' and p.proname like 'integration\\_%')
+        where (n.nspname = 'whimwren_private' and p.proname like 'integration\\_%')
            or (n.nspname = 'public' and (p.proname like 'clued\\_integration\\_%'
-               or p.proname in ('clued_user_integration_v1', 'clued_admin_integration_v1')))
+               or p.proname in ('whimwren_user_integration_v1', 'whimwren_admin_integration_v1')))
         group by p.oid`);
       for (const row of rows) assert.equal(row.any_execute, false, row.f);
-      const publicRpcs = rows.map((row) => row.f).filter((f) => !f.startsWith('clued_private.')).map((f) => f.replace(/\(.*$/, '')).sort();
+      const publicRpcs = rows.map((row) => row.f).filter((f) => !f.startsWith('whimwren_private.')).map((f) => f.replace(/\(.*$/, '')).sort();
       // the latest S2c suite pins the exact public surface
-      assert.deepEqual(publicRpcs, [...BINDING_RPCS, 'clued_user_integration_v1', 'clued_admin_integration_v1'].sort());
+      assert.deepEqual(publicRpcs, [...BINDING_RPCS, 'whimwren_user_integration_v1', 'whimwren_admin_integration_v1'].sort());
     });
 
     // the §5.13 target grants: the stage C grant migration itself (§13.0)
@@ -171,13 +171,13 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       const statements = sql.split('\n').filter((line) => line.trim() && !line.startsWith('--'));
       assert.deepEqual(statements, [
         ...BINDING_RPCS.map((rpc) => `grant execute on function public.${rpc}(text, jsonb) to anon, authenticated;`),
-        'grant execute on function public.clued_user_integration_v1(jsonb) to authenticated;',
-        'grant execute on function public.clued_admin_integration_v1(jsonb) to authenticated;']);
+        'grant execute on function public.whimwren_user_integration_v1(jsonb) to authenticated;',
+        'grant execute on function public.whimwren_admin_integration_v1(jsonb) to authenticated;']);
       for (const kind of ['relations', 'schemas', 'default_acl']) assert.deepEqual(afterGrants[kind], beforeGrants[kind], kind);
       const changed = Object.keys(afterGrants.functions).filter((f) => afterGrants.functions[f] !== beforeGrants.functions[f]).sort();
       assert.deepEqual(Object.keys(afterGrants.functions).sort(), Object.keys(beforeGrants.functions).sort());
-      assert.deepEqual(changed, [...BINDING_RPCS.map((rpc) => `${rpc}(text,jsonb)`), 'clued_admin_integration_v1(jsonb)',
-        'clued_user_integration_v1(jsonb)'].sort());
+      assert.deepEqual(changed, [...BINDING_RPCS.map((rpc) => `${rpc}(text,jsonb)`), 'whimwren_admin_integration_v1(jsonb)',
+        'whimwren_user_integration_v1(jsonb)'].sort());
       // PUBLIC (an ACL entry with an empty grantee) never gains EXECUTE
       for (const f of changed) assert.doesNotMatch(afterGrants.functions[f], /(^|[{,])=/, f);
     });
@@ -187,7 +187,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       cross join (select rolname::text as rolname from pg_roles where rolname in ('anon','authenticated','service_role','clued_worker_gateway','clued_p5_gateway')) r
       where n.nspname = 'public' and p.proname = any($1)
-      group by p.proname order by p.proname`, [[...BINDING_RPCS, 'clued_user_integration_v1', 'clued_admin_integration_v1']])).rows;
+      group by p.proname order by p.proname`, [[...BINDING_RPCS, 'whimwren_user_integration_v1', 'whimwren_admin_integration_v1']])).rows;
 
     await t.test('T-S-2 after the target grants: exactly §5.13', async () => {
       const rows = await executors();
@@ -199,32 +199,32 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
 
     async function historicalWriterBoundaries() {
       await t.test('Historical pre-Source stage preserves the original connection-set and known-boundary proofs', async (history) => {
-        assert.equal((await admin.query("select to_regprocedure('clued_private.authorization_writer_guard_v2(uuid)') is null absent")).rows[0].absent, true);
+        assert.equal((await admin.query("select to_regprocedure('whimwren_private.authorization_writer_guard_v2(uuid)') is null absent")).rows[0].absent, true);
         await assertGatewayCloseoutBoundary(admin);
         await allowRawTestBindings(admin); await allowTestIssuerCredentials(admin);
         const gw = await connect(), held = await connect(), waiting = await connect();
         await setWorkerGatewayCaller(gw);
         const issuer = sha(uid());
-        await admin.query("insert into clued_private.authorization_issuers_v12(token_hash,resource,name) values($1,'https://history.test/mcp','Historical lifecycle proof')", [issuer]);
-        await admin.query(`insert into clued_private.integration_hosts_v1(host,tenant_dimension,account_dimension,
+        await admin.query("insert into whimwren_private.authorization_issuers_v12(token_hash,resource,name) values($1,'https://history.test/mcp','Historical lifecycle proof')", [issuer]);
+        await admin.query(`insert into whimwren_private.integration_hosts_v1(host,tenant_dimension,account_dimension,
           tenant_evidence_kinds,account_evidence_kinds,first_authorization_required,registry_version,capability_snapshot_ref)
           values('history.complete','NOT_APPLICABLE','NOT_APPLICABLE','{}','{}',true,1,'historical proof')`);
-        await admin.query(`insert into clued_private.integration_host_surfaces_v1(host,surface,capability_ceiling,host_features,registry_version)
+        await admin.query(`insert into whimwren_private.integration_host_surfaces_v1(host,surface,capability_ceiling,host_features,registry_version)
           values('history.complete','default',$1,'{"mcp_tools":true,"oauth":true}',1)`, [FULL]);
         const newUser = async () => {
           const id = uid(); await admin.query('insert into auth.users(id,email) values($1,$2)', [id, `${id}@history.invalid`]); return id;
         };
         const seed = async (user, client, db = admin) => {
           const token = sha(uid());
-          const id = (await db.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes)
+          const id = (await db.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes)
             values($1,'synthetic','Historical flat consent',$2,'{context:read,context:write}') returning id`, [user, token])).rows[0].id;
-          const request = (await db.query(`insert into clued_private.authorization_requests_v12(owner_id,issuer_hash,
+          const request = (await db.query(`insert into whimwren_private.authorization_requests_v12(owner_id,issuer_hash,
             request_digest,client_id,client_name,redirect_uri,resource,requested_scopes,eligible,status,binding_id)
             values($1,$2,$3,$4,$4,'https://history.test/cb','https://history.test/mcp','{context:read,context:write}','[]','approved',$5) returning id`,
           [user, issuer, sha(uid()), client, id])).rows[0].id;
-          await db.query(`insert into clued_private.authorizations_v12(binding_id,request_id,owner_id,client_id,client_name,resource,expires_at,issuance)
+          await db.query(`insert into whimwren_private.authorizations_v12(binding_id,request_id,owner_id,client_id,client_name,resource,expires_at,issuance)
             values($1,$2,$3,$4,$4,'https://history.test/mcp',now()+interval '20 days','oauth')`, [id, request, user, client]);
-          await db.query(`insert into clued_private.authorization_entries_v12(binding_id,resource_kind,resource_id,environment,actions)
+          await db.query(`insert into whimwren_private.authorization_entries_v12(binding_id,resource_kind,resource_id,environment,actions)
             values($1,'scope','global','canonical','{read,write}')`, [id]);
           return { id, hash: token, user, client };
         };
@@ -236,21 +236,21 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
           finally { await db.query("select set_config('role',$1,false),set_config('request.jwt.claims',$2,false)", [prior.role, prior.claims ?? '']); }
         };
         const bind = async (binding, id = null, db = admin) => {
-          const i = id ? (await admin.query('select host from clued_private.integrations_v1 where integration_id=$1', [id])).rows[0] : null;
-          const req = await gwCall(db, 'clued_integration_request_open_v1', binding, { request_key: key('history-request'),
+          const i = id ? (await admin.query('select host from whimwren_private.integrations_v1 where integration_id=$1', [id])).rows[0] : null;
+          const req = await gwCall(db, 'whimwren_integration_request_open_v1', binding, { request_key: key('history-request'),
             intent: id ? 'reauthorization' : 'create_or_bind', target_integration_id: id, host: i?.host ?? 'history.complete',
             host_surface: i?.host === 'anthropic.claude' ? 'chat' : 'default', adapter_family: 'test-adapter', adapter_version: '1.0.0', installation_phase: 'COMPLETED' });
-          return gwCall(db, 'clued_integration_create_or_bind_v1', binding, { idempotency_key: key('history-bind'),
+          return gwCall(db, 'whimwren_integration_create_or_bind_v1', binding, { idempotency_key: key('history-bind'),
             request_id: req.request_id, binding_intent: id ? 'REAUTHORIZATION' : 'CREATE_OR_BIND' });
         };
         const claude = async (binding) => {
-          const req = await gwCall(admin, 'clued_integration_request_open_v1', binding, { request_key: key('history-request'), intent: 'create_or_bind',
+          const req = await gwCall(admin, 'whimwren_integration_request_open_v1', binding, { request_key: key('history-request'), intent: 'create_or_bind',
             host: 'anthropic.claude', host_surface: 'chat', adapter_family: 'test-adapter', adapter_version: '1.0.0', installation_phase: 'COMPLETED' });
-          const result = await gwCall(admin, 'clued_integration_create_or_bind_v1', binding,
+          const result = await gwCall(admin, 'whimwren_integration_create_or_bind_v1', binding,
             { idempotency_key: key('history-bind'), request_id: req.request_id, binding_intent: 'CREATE_OR_BIND' });
           assert.equal(result.status, 'committed', JSON.stringify(result)); return result.supplemental.integration_id;
         };
-        const nativeCall = async (db, user, input, name = 'clued_user_integration_v1') => {
+        const nativeCall = async (db, user, input, name = 'whimwren_user_integration_v1') => {
           await db.query('begin');
           try {
             await db.query('set local role authenticated');
@@ -261,7 +261,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
         };
         const revoke = (db, user, id) => nativeCall(db, user, { op: 'revoke', integration_id: id, idempotency_key: key('history-revoke'), reason: 'owner revoke' });
         const tool = async (binding) => {
-          try { await admin.query("select clued_private.resolve_binding($1,'context:read','global')", [binding.hash]); return 'ok'; }
+          try { await admin.query("select whimwren_private.resolve_binding($1,'context:read','global')", [binding.hash]); return 'ok'; }
           catch (error) { return error.message; }
         };
         const waitingPid = Number((await waiting.query('select pg_backend_pid() p')).rows[0].p);
@@ -285,19 +285,19 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
               await new Promise((resolve) => setTimeout(resolve, 25));
             }
             assert.equal(blocked, true, 'the qualified historical revoke waits behind the old L5 holder');
-            const versionBeforeCommit = Number((await admin.query('select version from clued_private.integrations_v1 where integration_id=$1', [id])).rows[0].version);
+            const versionBeforeCommit = Number((await admin.query('select version from whimwren_private.integrations_v1 where integration_id=$1', [id])).rows[0].version);
             await held.query('commit');
             const first = await pending;
             assert.equal(first.status, 'rejected', JSON.stringify(first));
             assert.equal(first.error_code, 'integration_revoke_connection_set_changed');
-            assert.ok(Number((await admin.query('select version from clued_private.integrations_v1 where integration_id=$1', [id])).rows[0].version) > versionBeforeCommit,
+            assert.ok(Number((await admin.query('select version from whimwren_private.integrations_v1 where integration_id=$1', [id])).rows[0].version) > versionBeforeCommit,
               'the historical holder reauthorization really committed its Integration version');
-            assert.equal(Number((await admin.query('select count(*) n from clued_private.integration_revocations_v1 where integration_id=$1', [id])).rows[0].n), 0, 'historical failed discovery has no revoke business row');
+            assert.equal(Number((await admin.query('select count(*) n from whimwren_private.integration_revocations_v1 where integration_id=$1', [id])).rows[0].n), 0, 'historical failed discovery has no revoke business row');
             const retry = await revoke(admin, user, id);
             assert.equal(retry.status, 'committed');
             assert.deepEqual([...retry.supplemental.revoked_binding_ids].sort(), [firstBinding.id, secondBinding.id].sort());
             const actual = (await admin.query(`select b.id,b.revoked_at binding_revoked_at,a.revoked_at authorization_revoked_at
-              from public.clued_agent_bindings b join clued_private.authorizations_v12 a on a.binding_id=b.id
+              from public.whimwren_agent_bindings b join whimwren_private.authorizations_v12 a on a.binding_id=b.id
               where b.id=any($1::uuid[]) order by b.id`, [[firstBinding.id, secondBinding.id]])).rows;
             assert.deepEqual(actual.map((row) => row.id), [firstBinding.id, secondBinding.id].sort());
             for (const row of actual) {
@@ -310,8 +310,8 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
         });
         await history.test('original T-A11-23 pre-Source late consent survives then O7/revoke/restore closes it', async () => {
           const operator = await newUser();
-          assert.equal(Number((await admin.query('select count(*) n from clued_private.platform_admin_v13')).rows[0].n), 0);
-          await admin.query('insert into clued_private.platform_admin_v13(subject_id,version) values($1,1)', [operator]);
+          assert.equal(Number((await admin.query('select count(*) n from whimwren_private.platform_admin_v13')).rows[0].n), 0);
+          await admin.query('insert into whimwren_private.platform_admin_v13(subject_id,version) values($1,1)', [operator]);
           try {
           for (const followUp of ['revoke', 'restore']) {
             const user = await newUser(), client = `history-${uid()}`;
@@ -326,23 +326,23 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
               await held.query('commit');
             } finally { await held.query('rollback'); }
             assert.equal(await tool(late), 'ok', 'original known boundary 1, explicitly historical');
-            const request = await gwCall(admin, 'clued_integration_request_open_v1', late, { request_key: key('history-request'), intent: 'create_or_bind',
+            const request = await gwCall(admin, 'whimwren_integration_request_open_v1', late, { request_key: key('history-request'), intent: 'create_or_bind',
               host: 'anthropic.claude', host_surface: 'chat', adapter_family: 'test-adapter', adapter_version: '1.0.0', installation_phase: 'COMPLETED' });
-            const refused = await gwCall(admin, 'clued_integration_create_or_bind_v1', late,
+            const refused = await gwCall(admin, 'whimwren_integration_create_or_bind_v1', late,
               { idempotency_key: key('history-bind'), request_id: request.request_id, binding_intent: 'CREATE_OR_BIND' });
             assert.equal(refused.error_code, 'binding_predates_revocation');
-            const rebindReq = await gwCall(admin, 'clued_integration_request_open_v1', late, { request_key: key('history-request'), intent: 'rebind',
+            const rebindReq = await gwCall(admin, 'whimwren_integration_request_open_v1', late, { request_key: key('history-request'), intent: 'rebind',
               target_integration_id: sibling, host: 'anthropic.claude', host_surface: 'chat', adapter_family: 'test-adapter', adapter_version: '1.0.0', installation_phase: 'COMPLETED' });
-            const refusedRebind = await gwCall(admin, 'clued_integration_create_or_bind_v1', late,
+            const refusedRebind = await gwCall(admin, 'whimwren_integration_create_or_bind_v1', late,
               { idempotency_key: key('history-bind'), request_id: rebindReq.request_id, binding_intent: 'REBIND' });
             assert.equal(refusedRebind.error_code, 'binding_predates_revocation');
             let follow;
             if (followUp === 'revoke') {
               follow = await nativeCall(admin, operator, { op: 'revoke', integration_id: id, idempotency_key: key('history-op-revoke'),
-                reason: 'operator revoke', revoked_by: 'SECURITY' }, 'clued_admin_integration_v1');
+                reason: 'operator revoke', revoked_by: 'SECURITY' }, 'whimwren_admin_integration_v1');
             } else {
               const fresh = await seed(user, client);
-              const version = Number((await admin.query('select version from clued_private.integrations_v1 where integration_id=$1', [id])).rows[0].version);
+              const version = Number((await admin.query('select version from whimwren_private.integrations_v1 where integration_id=$1', [id])).rows[0].version);
               follow = await nativeCall(admin, user, { op: 'restore', integration_id: id, idempotency_key: key('history-restore'),
                 base_version: version, new_binding_id: fresh.id });
             }
@@ -353,7 +353,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
           } finally {
             // This is the historical synthetic administrator singleton, not
             // the later full-chain fixture's administrator or a production row.
-            await admin.query('delete from clued_private.platform_admin_v13 where subject_id=$1', [operator]);
+            await admin.query('delete from whimwren_private.platform_admin_v13 where subject_id=$1', [operator]);
           }
         });
         history.diagnostic(JSON.stringify({ phase: 'qualified historical before Source migration', source_guard_installed: false,
@@ -397,26 +397,26 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
     };
     const rawBinding = async (user, { scopes = ['context:read', 'context:write', 'audit:read'], db = admin } = {}) => {
       const token = `clued_bnd_${crypto.randomBytes(24).toString('hex')}`;
-      const { rows } = await db.query(`insert into public.clued_agent_bindings(user_id, vendor, agent_name, token_hash, scopes)
+      const { rows } = await db.query(`insert into public.whimwren_agent_bindings(user_id, vendor, agent_name, token_hash, scopes)
         values ($1, 'Test', 'raw', $2, $3) returning id`, [user, sha(token), scopes]);
       return { id: rows[0].id, token, hash: sha(token), user };
     };
     const issuer = sha('integration-lifecycle-issuer');
-    await admin.query(`insert into clued_private.authorization_issuers_v12(token_hash, resource, name)
+    await admin.query(`insert into whimwren_private.authorization_issuers_v12(token_hash, resource, name)
       values ($1, 'https://clued.test/mcp', 'test issuer')`, [issuer]);
     const DEFAULT_ENTRIES = [{ resource_kind: 'scope', resource_id: 'global', environment: 'canonical', actions: ['read', 'write'] }];
     const oauthBinding = async (user, { client = `client-${uid()}`, scopes = ['context:read', 'context:write'],
       entries = DEFAULT_ENTRIES, db = admin } = {}) => {
       const binding = await rawBinding(user, { scopes, db });
-      const request = (await db.query(`insert into clued_private.authorization_requests_v12(owner_id, issuer_hash,
+      const request = (await db.query(`insert into whimwren_private.authorization_requests_v12(owner_id, issuer_hash,
           request_digest, client_id, client_name, redirect_uri, resource, requested_scopes, eligible, status, binding_id)
         values ($1, $2, $3, $4, $4, 'https://host.test/cb', 'https://clued.test/mcp', $5, '[]', 'approved', $6) returning id`,
       [user, issuer, sha(uid()), client, scopes, binding.id])).rows[0].id;
-      await db.query(`insert into clued_private.authorizations_v12(binding_id, request_id, owner_id, client_id, client_name,
+      await db.query(`insert into whimwren_private.authorizations_v12(binding_id, request_id, owner_id, client_id, client_name,
           resource, expires_at, issuance) values ($1, $2, $3, $4, $4, 'https://clued.test/mcp', now() + interval '20 days', 'oauth')`,
       [binding.id, request, user, client]);
       for (const entry of entries) {
-        await db.query(`insert into clued_private.authorization_entries_v12(binding_id, resource_kind, resource_id,
+        await db.query(`insert into whimwren_private.authorization_entries_v12(binding_id, resource_kind, resource_id,
             environment, actions) values ($1, $2, $3, $4, $5)`,
         [binding.id, entry.resource_kind, entry.resource_id, entry.environment, entry.actions]);
       }
@@ -424,18 +424,18 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
     };
 
     // test-only registry rows (§13.0)
-    await admin.query(`insert into clued_private.integration_hosts_v1(host, tenant_dimension, account_dimension,
+    await admin.query(`insert into whimwren_private.integration_hosts_v1(host, tenant_dimension, account_dimension,
         tenant_evidence_kinds, account_evidence_kinds, first_authorization_required, registry_version, capability_snapshot_ref)
       values ('test.complete', 'NOT_APPLICABLE', 'NOT_APPLICABLE', '{}', '{}', true, 1, 'test'),
              ('test.noauth', 'NOT_APPLICABLE', 'NOT_APPLICABLE', '{}', '{}', false, 1, 'test'),
              ('test.tenant', 'REQUIRED', 'NOT_APPLICABLE', '{TEST_TENANT_ID}', '{}', true, 1, 'test')`);
-    await admin.query(`insert into clued_private.integration_host_surfaces_v1(host, surface, capability_ceiling, host_features, registry_version)
+    await admin.query(`insert into whimwren_private.integration_host_surfaces_v1(host, surface, capability_ceiling, host_features, registry_version)
       select h, 'default', $1::text[], '{"mcp_tools":true,"oauth":true,"hooks":false}', 1
         from unnest(array['test.complete','test.noauth','test.tenant']) h`, [FULL]);
-    await admin.query(`insert into clued_private.integration_host_surfaces_v1(host, surface, capability_ceiling, host_features, registry_version)
+    await admin.query(`insert into whimwren_private.integration_host_surfaces_v1(host, surface, capability_ceiling, host_features, registry_version)
       values ('test.complete', 'narrow', '{context.read,audit.read}', '{"mcp_tools":true}', 1)`);
     const PROFILE = (id, capabilities, rules, { version = 1, qualification = 'ANY', ttl = '1 day' } = {}) => admin.query(
-      `insert into clued_private.integration_ready_profiles_v1(profile_id, profile_version, required_capabilities,
+      `insert into whimwren_private.integration_ready_profiles_v1(profile_id, profile_version, required_capabilities,
          required_qualification, evidence_rules, freshness_ttl) values ($1, $2, $3, $4, $5, $6::interval)`,
       [id, version, capabilities, qualification, JSON.stringify(rules), ttl]);
     const RESUME = { kind: 'resume_after_link' };
@@ -444,7 +444,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
     await PROFILE('test.write', ['context.write'], { 'context.write': { kind: 'committed_receipt_after_link', families: ['record_mutation'] } });
     await PROFILE('test.qualified', ['context.read'], { 'context.read': RESUME }, { qualification: 'QUALIFIED' });
     const operatorUser = await newUser();
-    await admin.query('insert into clued_private.platform_admin_v13(subject_id, version) values ($1, 1)', [operatorUser]);
+    await admin.query('insert into whimwren_private.platform_admin_v13(subject_id, version) values ($1, 1)', [operatorUser]);
 
     // ---- channel helpers -------------------------------------------------------------------------
     // Concurrent compound fixtures seed rows and hold locks on their original
@@ -482,32 +482,32 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
         throw error;
       }
     };
-    const native = (user, input) => asUser('clued_user_integration_v1', user, input);
-    const operator = (input, user = operatorUser, claims = {}) => asUser('clued_admin_integration_v1', user, input, claims);
-    const integration = async (id) => (await admin.query('select * from clued_private.integrations_v1 where integration_id = $1', [id])).rows[0];
+    const native = (user, input) => asUser('whimwren_user_integration_v1', user, input);
+    const operator = (input, user = operatorUser, claims = {}) => asUser('whimwren_admin_integration_v1', user, input, claims);
+    const integration = async (id) => (await admin.query('select * from whimwren_private.integrations_v1 where integration_id = $1', [id])).rows[0];
     const version = async (id) => Number((await integration(id)).version);
     const evaluate = async (id, asOf = null) => (await admin.query(
-      'select clued_private.integration_evaluate_v1($1, coalesce($2::timestamptz, clock_timestamp())) e', [id, asOf])).rows[0].e;
+      'select whimwren_private.integration_evaluate_v1($1, coalesce($2::timestamptz, clock_timestamp())) e', [id, asOf])).rows[0].e;
     const install = async (binding, input = {}) => {
-      const opened = await rpc(admin, 'clued_integration_request_open_v1', binding, {
+      const opened = await rpc(admin, 'whimwren_integration_request_open_v1', binding, {
         request_key: key('request'), intent: 'create_or_bind', host: 'test.complete', host_surface: 'default',
         adapter_family: 'test-adapter', adapter_version: '1.0.0', installation_phase: 'COMPLETED', ...input,
       });
-      const bound = await rpc(admin, 'clued_integration_create_or_bind_v1', binding, { idempotency_key: key('bind'),
+      const bound = await rpc(admin, 'whimwren_integration_create_or_bind_v1', binding, { idempotency_key: key('bind'),
         request_id: opened.request_id, binding_intent: 'CREATE_OR_BIND' });
       assert.equal(bound.status, 'committed', JSON.stringify(bound));
       return bound.supplemental.integration_id;
     };
-    const resume = (binding) => admin.query(`insert into public.clued_continuity_sessions(user_id, binding_id, context_key,
+    const resume = (binding) => admin.query(`insert into public.whimwren_continuity_sessions(user_id, binding_id, context_key,
       token_hash, restored_version) values ($1, $2, 'global', $3, 0)`, [binding.user, binding.id, sha(uid())]);
-    const verify = async (binding, id, input = {}) => rpc(admin, 'clued_integration_verify_v1', binding, {
+    const verify = async (binding, id, input = {}) => rpc(admin, 'whimwren_integration_verify_v1', binding, {
       kind: 'canonical_baseline', idempotency_key: key('verify'), integration_id: id, base_version: await version(id),
       transport: TRANSPORT, ...input });
-    const declare = async (binding, id, input = {}) => rpc(admin, 'clued_integration_declare_v1', binding, {
+    const declare = async (binding, id, input = {}) => rpc(admin, 'whimwren_integration_declare_v1', binding, {
       idempotency_key: key('declare'), integration_id: id, base_version: await version(id), host_surface: 'default',
       declared_capabilities: FULL, host_features: { mcp_tools: true }, adapter_family: 'test-adapter', adapter_version: '1.0.0',
       ...input });
-    const report = async (binding, id, input) => rpc(admin, 'clued_integration_report_v1', binding, {
+    const report = async (binding, id, input) => rpc(admin, 'whimwren_integration_report_v1', binding, {
       idempotency_key: key('report'), integration_id: id, base_version: await version(id), ...input });
     const state = async (id) => (await evaluate(id)).integration_state;
     // a fresh ACTIVE Integration: install, one resume after the link, A-class verification
@@ -525,11 +525,11 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
     };
     const rowHash = async (table) => (await admin.query(`select md5(coalesce(string_agg(x::text, '|' order by x::text), '')) h
       from ${table} x`)).rows[0].h;
-    const guarded = async () => Object.fromEntries(await Promise.all(['clued_private.integration_canonical_verifications_v1',
-      'clued_private.integrations_v1', 'clued_private.integration_facts_v1', 'public.clued_agent_bindings',
-      'clued_private.authorizations_v12', 'clued_private.authorization_entries_v12', 'clued_private.integration_connections_v1',
-      'clued_private.integration_binding_owners_v1', 'clued_private.integration_revocations_v1',
-      'clued_private.integration_capability_declarations_v1', 'clued_private.integration_claims_v1'].map(async (table) => [table, await rowHash(table)])));
+    const guarded = async () => Object.fromEntries(await Promise.all(['whimwren_private.integration_canonical_verifications_v1',
+      'whimwren_private.integrations_v1', 'whimwren_private.integration_facts_v1', 'public.whimwren_agent_bindings',
+      'whimwren_private.authorizations_v12', 'whimwren_private.authorization_entries_v12', 'whimwren_private.integration_connections_v1',
+      'whimwren_private.integration_binding_owners_v1', 'whimwren_private.integration_revocations_v1',
+      'whimwren_private.integration_capability_declarations_v1', 'whimwren_private.integration_claims_v1'].map(async (table) => [table, await rowHash(table)])));
 
 
     // ---- PR-4 helpers ------------------------------------------------------------------------------
@@ -537,7 +537,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
     // an ordinary existing tool call (§10.10: resolve_binding fails closed on a revoked Binding)
     const tool = async (binding) => {
       try {
-        await admin.query(`select clued_private.resolve_binding($1, 'context:read', 'global')`, [binding.hash]);
+        await admin.query(`select whimwren_private.resolve_binding($1, 'context:read', 'global')`, [binding.hash]);
         return 'ok';
       } catch (error) {
         return error.message;
@@ -550,13 +550,13 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
         return { thrown: error.message };
       }
     };
-    const openReq = (binding, input) => rpc(admin, 'clued_integration_request_open_v1', binding, { request_key: key('request'),
+    const openReq = (binding, input) => rpc(admin, 'whimwren_integration_request_open_v1', binding, { request_key: key('request'),
       host: 'test.complete', host_surface: 'default', adapter_family: 'test-adapter', adapter_version: '1.0.0',
       installation_phase: 'COMPLETED', ...input });
     // a Binding opens a Request and consumes it (any intent); throws become {thrown}
     const bindAs = async (binding, intent, input = {}) => call((async () => {
       const opened = await openReq(binding, { intent: intent.toLowerCase(), ...input });
-      return rpc(admin, 'clued_integration_create_or_bind_v1', binding, { idempotency_key: key('bind'),
+      return rpc(admin, 'whimwren_integration_create_or_bind_v1', binding, { idempotency_key: key('bind'),
         request_id: opened.request_id, binding_intent: intent });
     })());
     const bindTo = async (binding, id, intent, input = {}) => {
@@ -573,7 +573,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       reason: 'owner revoke', ...extra });
     const opRevoke = (id, by = 'SECURITY', extra = {}) => operator({ op: 'revoke', idempotency_key: key('revoke'), integration_id: id,
       reason: 'operator revoke', revoked_by: by, ...extra });
-    const revokeSelf = (binding, id, extra = {}) => call(rpc(admin, 'clued_integration_revoke_self_v1', binding, {
+    const revokeSelf = (binding, id, extra = {}) => call(rpc(admin, 'whimwren_integration_revoke_self_v1', binding, {
       idempotency_key: key('self'), integration_id: id, reason: 'host disconnect', ...extra }));
     const restore = async (user, id, binding, extra = {}) => call(native(user, { op: 'restore', idempotency_key: key('restore'),
       integration_id: id, base_version: await version(id), new_binding_id: binding.id ?? binding, ...extra }));
@@ -587,29 +587,29 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       integration_id: id, base_version: await version(id), action, ...extra });
     const opLifecycle = async (op, id, extra = {}) => operator({ op, idempotency_key: key('life'), integration_id: id,
       base_version: await version(id), ...extra });
-    const issuerRevoke = (binding) => admin.query('select public.clued_authorization_revoke_issuer_v12($1, $2)', [issuer, binding.id]);
-    const selfRevokeV12 = (binding) => admin.query('select public.clued_authorization_revoke_self_v12($1)', [binding.hash]);
-    const authVersion = async (binding) => Number((await admin.query('select version from clued_private.authorizations_v12 where binding_id = $1',
+    const issuerRevoke = (binding) => admin.query('select public.whimwren_authorization_revoke_issuer_v12($1, $2)', [issuer, binding.id]);
+    const selfRevokeV12 = (binding) => admin.query('select public.whimwren_authorization_revoke_self_v12($1)', [binding.hash]);
+    const authVersion = async (binding) => Number((await admin.query('select version from whimwren_private.authorizations_v12 where binding_id = $1',
       [binding.id])).rows[0].version);
-    const manage = async (binding, input) => asUser('clued_authorization_manage_v12', binding.user,
+    const manage = async (binding, input) => asUser('whimwren_authorization_manage_v12', binding.user,
       { binding_id: binding.id, base_version: await authVersion(binding), ...input });
-    const bindingRow = async (id) => (await admin.query('select * from public.clued_agent_bindings where id = $1', [id])).rows[0];
-    const authRow = async (id) => (await admin.query('select * from clued_private.authorizations_v12 where binding_id = $1', [id])).rows[0];
+    const bindingRow = async (id) => (await admin.query('select * from public.whimwren_agent_bindings where id = $1', [id])).rows[0];
+    const authRow = async (id) => (await admin.query('select * from whimwren_private.authorizations_v12 where binding_id = $1', [id])).rows[0];
     const revoked = async (binding) => (await bindingRow(binding.id ?? binding)).revoked_at !== null;
-    const openRow = async (id) => (await admin.query(`select * from clued_private.integration_revocations_v1
+    const openRow = async (id) => (await admin.query(`select * from whimwren_private.integration_revocations_v1
       where integration_id = $1 and restored_by_regrant_id is null`, [id])).rows[0] ?? null;
-    const rowCount = async (id) => Number((await admin.query('select count(*) n from clued_private.integration_revocations_v1 where integration_id = $1',
+    const rowCount = async (id) => Number((await admin.query('select count(*) n from whimwren_private.integration_revocations_v1 where integration_id = $1',
       [id])).rows[0].n);
-    const ownerOf = async (binding) => (await admin.query('select * from clued_private.integration_binding_owners_v1 where binding_id = $1',
+    const ownerOf = async (binding) => (await admin.query('select * from whimwren_private.integration_binding_owners_v1 where binding_id = $1',
       [binding.id ?? binding])).rows[0] ?? null;
-    const currentBinding = async (id) => (await admin.query(`select binding_id from clued_private.integration_connections_v1
+    const currentBinding = async (id) => (await admin.query(`select binding_id from whimwren_private.integration_connections_v1
       where integration_id = $1 and link_status = 'CURRENT'`, [id])).rows[0]?.binding_id ?? null;
-    const opLog = async (id, type) => (await admin.query(`select * from clued_private.integration_operation_log_v1
+    const opLog = async (id, type) => (await admin.query(`select * from whimwren_private.integration_operation_log_v1
       where integration_id = $1 and operation_type = $2 order by recorded_at`, [id, type])).rows;
     const source = async (id) => (await evaluate(id)).facts.revocation_source;
-    const expire = (binding) => admin.query(`update clued_private.authorizations_v12 set expires_at = clock_timestamp() - interval '1 second'
+    const expire = (binding) => admin.query(`update whimwren_private.authorizations_v12 set expires_at = clock_timestamp() - interval '1 second'
       where binding_id = $1`, [binding.id]);
-    const receiptCount = async () => Number((await admin.query('select count(*) n from public.clued_audit_receipts')).rows[0].n);
+    const receiptCount = async () => Number((await admin.query('select count(*) n from public.whimwren_audit_receipts')).rows[0].n);
     const sorted = (xs) => [...xs].sort();
     // test.tenant: H holds (P, client); I, created without a tenant, strengthens to P and conflicts (§6.5)
     const conflictPair = async (client = `pair-${uid()}`, owner = null) => {
@@ -618,7 +618,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       const h = await install(bh, { host: 'test.tenant', tenant: tenant('P') });
       const bi = await oauthBinding(user, { client });
       const i = await install(bi, { host: 'test.tenant' });
-      const u = await rpc(admin, 'clued_integration_identity_update_v1', bi, { idempotency_key: key(), integration_id: i,
+      const u = await rpc(admin, 'whimwren_integration_identity_update_v1', bi, { idempotency_key: key(), integration_id: i,
         base_version: await version(i), tenant: tenant('P') });
       assert.equal(u.supplemental.identity_claim_state, 'CLAIM_CONFLICT', JSON.stringify(u));
       return { user, bh, bi, h, i, client };
@@ -643,7 +643,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       const sameOwner = await oauthBinding(other.user);
       const expiredOwn = await active();
       const expiredCaller = await oauthBinding(expiredOwn.user);
-      await admin.query(`update clued_private.authorizations_v12 set expires_at = clock_timestamp() - interval '1 second'
+      await admin.query(`update whimwren_private.authorizations_v12 set expires_at = clock_timestamp() - interval '1 second'
         where binding_id = $1`, [expiredCaller.id]);
       const r0 = await receiptCount(); const g0 = await guarded();
       assert.equal((await revokeSelf({ hash: sha('nobody') }, id)).thrown, 'binding_not_authorized');
@@ -772,7 +772,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       assert.equal(ok.status, 'committed', JSON.stringify(ok));
       assert.equal(ok.supplemental.restore_kind, 'REVOCATION');
       assert.deepEqual(ok.supplemental.cleared_reauth_mark_ids, [m.supplemental.mark_id]);
-      const regrant = (await admin.query('select * from clued_private.integration_regrants_v1 where regrant_id = $1',
+      const regrant = (await admin.query('select * from whimwren_private.integration_regrants_v1 where regrant_id = $1',
         [ok.supplemental.regrant_id])).rows[0];
       assert.equal(regrant.receipt_id, ok.receipt_id);
       assert.equal(regrant.decided_by, 'USER');
@@ -781,7 +781,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       assert.equal(await state(id), 'VERIFYING');
       assert.ok(await revoked(binding));
       assert.equal(await currentBinding(id), fresh.id);
-      assert.equal((await admin.query('select cleared_by from clued_private.integration_reauth_marks_v1 where mark_id = $1',
+      assert.equal((await admin.query('select cleared_by from whimwren_private.integration_reauth_marks_v1 where mark_id = $1',
         [m.supplemental.mark_id])).rows[0].cleared_by, 'RESTORE');
       assert.equal((await mark(id)).status, 'committed');
       assert.equal(await state(id), 'REAUTH_REQUIRED');
@@ -825,7 +825,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
         if (how === 'manage') await manage(binding, { op: 'revoke' });
         else if (how === 'revoke_self_v12') await selfRevokeV12(binding);
         else if (how === 'revoke_issuer') await issuerRevoke(binding);
-        else await admin.query('update public.clued_agent_bindings set revoked_at = clock_timestamp() where id = $1', [binding.id]);
+        else await admin.query('update public.whimwren_agent_bindings set revoked_at = clock_timestamp() where id = $1', [binding.id]);
         assert.equal(await state(id), 'REVOKED', how);
         assert.equal(await source(id), 'CONNECTION_USER_REVOKE', how);
         const fresh = await oauthBinding(user, { client });
@@ -834,7 +834,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
         const r = await restore(user, id, fresh);
         assert.equal(r.status, 'committed', `${how} ${JSON.stringify(r)}`);
         assert.ok(r.supplemental.outcome_flags.includes('REVOCATION_MATERIALIZED'), how);
-        const row = (await admin.query('select * from clued_private.integration_revocations_v1 where revocation_id = $1',
+        const row = (await admin.query('select * from whimwren_private.integration_revocations_v1 where revocation_id = $1',
           [r.supplemental.revocation_id])).rows[0];
         assert.equal(row.revocation_source, 'CONNECTION_REVOKE_ADOPTED', how);
         assert.equal(row.adopted_from.audit_operation, operation, how);
@@ -873,7 +873,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       const user2 = await newUser();
       const raw = await rawBinding(user2, { scopes: ['context:read'] });
       const rid = await install(raw);
-      await admin.query(`update public.clued_agent_bindings set scopes = $2 where id = $1`, [raw.id, WIDE]);
+      await admin.query(`update public.whimwren_agent_bindings set scopes = $2 where id = $1`, [raw.id, WIDE]);
       assert.equal((await bindTo(raw, rid, 'VERIFICATION_REPAIR')).error_code, 'reauthorization_scope_expansion_forbidden');
       const narrower = await native(user2, { op: 'capability_expansion', idempotency_key: key(), integration_id: rid,
         base_version: await version(rid), new_ceiling: { scopes: [], entries: 'LEGACY_UNRESTRICTED' } });
@@ -905,7 +905,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       // hard incompatibility
       const family = `revoked-family-${uid()}`;
       const b = await active({ adapter_family: family });
-      await admin.query(`insert into clued_private.integration_compatibility_rules_v1(host, adapter_family, min_adapter_version,
+      await admin.query(`insert into whimwren_private.integration_compatibility_rules_v1(host, adapter_family, min_adapter_version,
         below_minimum, registry_version) values ('test.complete', $1, '9.0.0', 'HARD_INCOMPATIBLE', 1)`, [family]);
       assert.equal(await state(b.id), 'INCOMPATIBLE');
       await revoke(b.user, b.id);
@@ -970,7 +970,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       for (const channel of ['native', 'operator', 'self']) {
         const { user, binding, id } = await active();
         const realKey = (await integration(id)).claim_key_sha256;
-        await tamper(`update clued_private.integration_claims_v1 set claim_key_sha256 = $2 where integration_id = $1 and claim_status = 'CURRENT'`,
+        await tamper(`update whimwren_private.integration_claims_v1 set claim_key_sha256 = $2 where integration_id = $1 and claim_status = 'CURRENT'`,
           [id, sha(`other-${uid()}`)]);
         const e = await evaluate(id);
         assert.equal(e.valid, false, channel);
@@ -981,7 +981,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
         assert.notEqual(await openRow(id), null, channel);
         assert.ok(await revoked(binding), channel);
         assert.equal(await tool(binding), 'binding_not_authorized', channel);
-        await tamper(`update clued_private.integration_claims_v1 set claim_key_sha256 = $2 where integration_id = $1 and claim_status = 'CURRENT'`,
+        await tamper(`update whimwren_private.integration_claims_v1 set claim_key_sha256 = $2 where integration_id = $1 and claim_status = 'CURRENT'`,
           [id, realKey]);
         assert.equal(await state(id), 'REVOKED', channel);
       }
@@ -1005,16 +1005,16 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       for (let n = 0; n < 400; n += 1) {
         observed = (await admin.query(`select exists(select 1 from pg_locks
           where pid=$1 and locktype='advisory' and mode='ExclusiveLock' and not granted and objsubid=1
-            and classid::bigint=((clued_private.authorization_writer_key_v2($2)>>32)&4294967295::bigint)
-            and objid::bigint=(clued_private.authorization_writer_key_v2($2)&4294967295::bigint)) waiting`, [pid, owner])).rows[0].waiting;
+            and classid::bigint=((whimwren_private.authorization_writer_key_v2($2)>>32)&4294967295::bigint)
+            and objid::bigint=(whimwren_private.authorization_writer_key_v2($2)&4294967295::bigint)) waiting`, [pid, owner])).rows[0].waiting;
         if (observed) break;
         await new Promise((resolve) => setTimeout(resolve, 25));
       }
       assert.equal(observed, true, 'the real Native revoke waits at the exact Owner mutex');
       assert.ok((await admin.query('select pg_blocking_pids($1) blockers', [pid])).rows[0].blockers.includes(holder));
       assert.deepEqual((await admin.query(`select relation::regclass::text relation,mode from pg_locks where pid=$1
-        and relation in ('public.clued_agent_bindings'::regclass,'clued_private.authorizations_v12'::regclass,
-          'clued_private.development_spaces_v14'::regclass,'public.clued_projects'::regclass)
+        and relation in ('public.whimwren_agent_bindings'::regclass,'whimwren_private.authorizations_v12'::regclass,
+          'whimwren_private.development_spaces_v14'::regclass,'public.whimwren_projects'::regclass)
         and mode in ('RowShareLock','RowExclusiveLock')`, [pid])).rows, [], 'waiting happens before Binding/Authorization/Context/Project row locks');
     };
     // one call inside an already open transaction of db, as the Native / Operator session of user
@@ -1034,12 +1034,12 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
         return { thrown: error.message };
       }
     })();
-    const revokeOn = (db, user, id) => inTx(db, () => sessionIn(db, 'clued_user_integration_v1', user,
+    const revokeOn = (db, user, id) => inTx(db, () => sessionIn(db, 'whimwren_user_integration_v1', user,
       { op: 'revoke', idempotency_key: key('revoke'), integration_id: id, reason: 'owner revoke' }));
     // Rev(I) = ∅ after an explicit revoke: every Binding I owns, and every never-linked same-client grant
     // issued before rev_at(I), is revoked
-    const revEmpty = async (id) => (await admin.query(`select cardinality(clued_private.integration_rev_set_v1($1,
-      clued_private.integration_rev_at_v1($1, clock_timestamp()))) n`, [id])).rows[0].n === 0;
+    const revEmpty = async (id) => (await admin.query(`select cardinality(whimwren_private.integration_rev_set_v1($1,
+      whimwren_private.integration_rev_at_v1($1, clock_timestamp()))) n`, [id])).rows[0].n === 0;
 
     await t.test('T-A11-10 current Owner serialization: full revoke set, reverse refusal and 50 interleavings (old S0 retry proved historically)', async () => {
       // (a) the current early Owner protocol serializes before S0 discovery.
@@ -1052,10 +1052,10 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       let b2, pending;
       try {
         b2 = await oauthBinding(user, { client, db: c2 });
-        const opened = await rpc(c2, 'clued_integration_request_open_v1', b2, { request_key: key('request'), intent: 'reauthorization',
+        const opened = await rpc(c2, 'whimwren_integration_request_open_v1', b2, { request_key: key('request'), intent: 'reauthorization',
           target_integration_id: id, host: 'test.complete', host_surface: 'default', adapter_family: 'test-adapter',
           adapter_version: '1.0.0', installation_phase: 'COMPLETED' });
-        const rebind = await rpc(c2, 'clued_integration_create_or_bind_v1', b2, { idempotency_key: key('bind'),
+        const rebind = await rpc(c2, 'whimwren_integration_create_or_bind_v1', b2, { idempotency_key: key('bind'),
           request_id: opened.request_id, binding_intent: 'REAUTHORIZATION' });
         assert.equal(rebind.status, 'committed', JSON.stringify(rebind));
         pending = revokeOn(c3, user, id);
@@ -1091,10 +1091,10 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
         const ix = await install(x1);
         const x2 = await oauthBinding(u, { client: c });
         const binder = inTx(c2, async () => {
-          const o = await rpc(c2, 'clued_integration_request_open_v1', x2, { request_key: key('request'), intent: 'reauthorization',
+          const o = await rpc(c2, 'whimwren_integration_request_open_v1', x2, { request_key: key('request'), intent: 'reauthorization',
             target_integration_id: ix, host: 'test.complete', host_surface: 'default', adapter_family: 'test-adapter',
             adapter_version: '1.0.0', installation_phase: 'COMPLETED' });
-          return rpc(c2, 'clued_integration_create_or_bind_v1', x2, { idempotency_key: key('bind'), request_id: o.request_id,
+          return rpc(c2, 'whimwren_integration_create_or_bind_v1', x2, { idempotency_key: key('bind'), request_id: o.request_id,
             binding_intent: 'REAUTHORIZATION' });
         });
         let r = await (round % 2 === 0 ? revokeOn(c3, u, ix) : (async () => { await binder; return revokeOn(c3, u, ix); })());
@@ -1115,7 +1115,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       await c2.query('begin');
       let racing;
       try {
-        await sessionIn(c2, 'clued_authorization_manage_v12', user3, { op: 'revoke', binding_id: m2.id, base_version: await authVersion(m2) });
+        await sessionIn(c2, 'whimwren_authorization_manage_v12', user3, { op: 'revoke', binding_id: m2.id, base_version: await authVersion(m2) });
         racing = revokeOn(c3, user3, id3);
         await waitOwnerGuard(pid3, user3, await pidOf(c2));
         await c2.query('commit');
@@ -1190,11 +1190,11 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       const stranger = await oauthBinding(await newUser());
       await admin.query('begin');
       await admin.query('set local session_replication_role = replica');
-      await admin.query(`insert into clued_private.integration_connections_v1(integration_id, binding_id, connection_kind, link_status,
+      await admin.query(`insert into whimwren_private.integration_connections_v1(integration_id, binding_id, connection_kind, link_status,
           unlinked_at, scopes_at_link, provider, provider_connection_id, link_authority, link_receipt_id)
         values ($1, $2, 'OAUTH_V12', 'HISTORICAL', clock_timestamp(), '{context:read}', 'clued.oauth.v12', $3, 'CREATE', gen_random_uuid())`,
       [id, stranger.id, sha(stranger.client)]);
-      await admin.query(`insert into clued_private.integration_binding_owners_v1(binding_id, integration_id, owner_id, acquired_via,
+      await admin.query(`insert into whimwren_private.integration_binding_owners_v1(binding_id, integration_id, owner_id, acquired_via,
           acquired_receipt_id) values ($1, $2, $3, 'FIRST_LINK', gen_random_uuid())`, [stranger.id, id, user]);
       await admin.query('commit');
       const before = await authRow(stranger.id);
@@ -1215,7 +1215,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       assert.equal((await bindTo(b1, id, 'REAUTHORIZATION')).status, 'committed');
       const READ = [{ resource_kind: 'scope', resource_id: 'global', environment: 'canonical', actions: ['read'] }];
       await manage(b1, { op: 'reduce', selected: READ });
-      const reducedAt = (await admin.query(`select max(recorded_at) t from clued_private.authorization_audit_v12
+      const reducedAt = (await admin.query(`select max(recorded_at) t from whimwren_private.authorization_audit_v12
         where binding_id = $1 and operation = 'reduce'`, [b1.id])).rows[0].t;
       assert.equal((await bindTo(b0, id, 'REAUTHORIZATION')).error_code, 'reauthorization_scope_expansion_forbidden');
       const narrow = await oauthBinding(user, { client, scopes: ['context:read'], entries: READ });
@@ -1232,7 +1232,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       // A real second Owner resource, separate from global. The old pseudo
       // Context project:<UUID> was never a Native-eligible Development Context.
       const PROJECT = { resource_kind: 'scope', resource_id: 'profile', environment: 'canonical', actions: ['read'] };
-      const eff = async (x) => (await admin.query('select clued_private.integration_ceiling_eff_v1($1) e', [x])).rows[0].e;
+      const eff = async (x) => (await admin.query('select whimwren_private.integration_ceiling_eff_v1($1) e', [x])).rows[0].e;
       const u2 = await newUser();
       const h0 = await oauthBinding(u2, { client, entries: [...DEFAULT_ENTRIES, PROJECT] });
       const hid = await install(h0);
@@ -1262,14 +1262,14 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       await admin.query('begin');
       await admin.query('set local session_replication_role = replica');
       const realKey = (await integration(id)).claim_key_sha256;
-      await admin.query(`update clued_private.integration_claims_v1 set claim_key_sha256 = $2 where integration_id = $1 and claim_status = 'CURRENT'`,
+      await admin.query(`update whimwren_private.integration_claims_v1 set claim_key_sha256 = $2 where integration_id = $1 and claim_status = 'CURRENT'`,
         [id, sha(`x-${uid()}`)]);
       await admin.query('commit');
       const e = await evaluate(id);
       assert.equal(e.valid, false);
       assert.equal(e.integration_state, null);
       assert.equal(e.facts.revocation_state, 'REVOKED');
-      const connections = async () => Number((await admin.query(`select count(*) n from clued_private.integration_connections_v1
+      const connections = async () => Number((await admin.query(`select count(*) n from whimwren_private.integration_connections_v1
         where integration_id = $1`, [id])).rows[0].n);
       const n0 = await connections();
       const fresh = await oauthBinding(user, { client });
@@ -1277,7 +1277,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       assert.equal(await connections(), n0);
       await admin.query('begin');
       await admin.query('set local session_replication_role = replica');
-      await admin.query(`update clued_private.integration_claims_v1 set claim_key_sha256 = $2 where integration_id = $1 and claim_status = 'CURRENT'`,
+      await admin.query(`update whimwren_private.integration_claims_v1 set claim_key_sha256 = $2 where integration_id = $1 and claim_status = 'CURRENT'`,
         [id, realKey]);
       await admin.query('commit');
     });
@@ -1293,9 +1293,9 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       assert.equal(moved.status, 'committed', JSON.stringify(moved));
       assert.deepEqual(sorted(moved.supplemental.ownership_transfer.map((x) => x.binding_id)), sorted([iOld.id, iCur.id]));
       assert.equal(await currentBinding(pa.h), iCur.id);
-      assert.equal(Number((await admin.query(`select count(*) n from clued_private.integration_connections_v1
+      assert.equal(Number((await admin.query(`select count(*) n from whimwren_private.integration_connections_v1
         where integration_id = $1 and binding_id = $2`, [pa.h, iOld.id])).rows[0].n), 0, 'ownership only, no connection row on H');
-      assert.deepEqual((await admin.query('select clued_private.integration_owned_unrevoked_v1($1) o', [pa.i])).rows[0].o, []);
+      assert.deepEqual((await admin.query('select whimwren_private.integration_owned_unrevoked_v1($1) o', [pa.i])).rows[0].o, []);
       await resume(iCur);
       assert.equal((await verify(iCur, pa.h)).supplemental.result, 'PASS');
       assert.equal(await state(pa.h), 'ACTIVE');
@@ -1361,7 +1361,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       const id = await claude(bOld);
       const bCur = await oauthBinding(user, { client });
       assert.equal((await bindTo(bCur, id, 'REAUTHORIZATION')).status, 'committed');
-      const count = async () => Number((await admin.query('select count(*) n from clued_private.integrations_v1 where owner_id = $1',
+      const count = async () => Number((await admin.query('select count(*) n from whimwren_private.integrations_v1 where owner_id = $1',
         [user])).rows[0].n);
       const n0 = await count();
       assert.equal((await bindAs(bOld, 'CREATE_OR_BIND', { host: 'anthropic.claude', host_surface: 'chat' })).error_code,
@@ -1389,10 +1389,10 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       await bindTo(cur2, id2, 'REAUTHORIZATION');
       const pre2 = await oauthBinding(u2, { client: c2id });
       await issuerRevoke(cur2);
-      const n2 = Number((await admin.query('select count(*) n from clued_private.integrations_v1 where owner_id = $1', [u2])).rows[0].n);
+      const n2 = Number((await admin.query('select count(*) n from whimwren_private.integrations_v1 where owner_id = $1', [u2])).rows[0].n);
       assert.equal((await bindAs(pre2, 'CREATE_OR_BIND', { host: 'anthropic.claude', host_surface: 'chat' })).error_code,
         'binding_predates_revocation');
-      assert.equal(Number((await admin.query('select count(*) n from clued_private.integrations_v1 where owner_id = $1', [u2])).rows[0].n), n2);
+      assert.equal(Number((await admin.query('select count(*) n from whimwren_private.integrations_v1 where owner_id = $1', [u2])).rows[0].n), n2);
       const fresh = await oauthBinding(u2, { client: c2id });
       const j = await bindAs(fresh, 'CREATE_OR_BIND', { host: 'anthropic.claude', host_surface: 'chat' });
       assert.equal(j.supplemental.outcome, 'CREATE', JSON.stringify(j));
@@ -1414,7 +1414,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       const pc = await conflictPair();
       await admin.query('begin');
       await admin.query('set local session_replication_role = replica');
-      await admin.query(`update clued_private.integration_connections_v1 set link_status = 'HISTORICAL', unlinked_at = clock_timestamp()
+      await admin.query(`update whimwren_private.integration_connections_v1 set link_status = 'HISTORICAL', unlinked_at = clock_timestamp()
         where integration_id = $1 and link_status = 'CURRENT'`, [pc.i]);
       await admin.query('commit');
       assert.equal((await reconcile(pc.user, pc.i, pc.h, 'REBIND_TO_HOLDER')).error_code, 'reconcile_requires_active_connection');
@@ -1426,7 +1426,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       const pe = await conflictPair();
       assert.equal((await revoke(pe.user, pe.i)).status, 'committed');
       assert.equal((await reconcile(pe.user, pe.i, pe.h, 'REPLACE_HOLDER')).error_code, 'integration_revoked_requires_explicit_restore');
-      const claims0 = (await admin.query('select count(*) n from clued_private.integration_claims_v1')).rows[0].n;
+      const claims0 = (await admin.query('select count(*) n from whimwren_private.integration_claims_v1')).rows[0].n;
       const fresh = await oauthBinding(pe.user, { client: pe.client });
       const restored = await restore(pe.user, pe.i, fresh);
       assert.equal(restored.status, 'committed', JSON.stringify(restored));
@@ -1434,13 +1434,13 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       const ie = await integration(pe.i);
       assert.equal(ie.identity_claim_state, 'CLAIM_CONFLICT');
       assert.equal(ie.conflicting_integration_id, pe.h);
-      assert.equal((await admin.query('select count(*) n from clued_private.integration_claims_v1')).rows[0].n, claims0, 'no claim store write');
+      assert.equal((await admin.query('select count(*) n from whimwren_private.integration_claims_v1')).rows[0].n, claims0, 'no claim store write');
       assert.equal(await source(pe.i), 'NONE');
       assert.equal((await reconcile(pe.user, pe.i, pe.h, 'REPLACE_HOLDER')).status, 'committed');
       assert.equal((await integration(pe.i)).identity_claim_state, 'CURRENT_CLAIM_HOLDER');
       // PENDING_RECONCILE variant
       const pp = await conflictPair();
-      assert.equal((await rpc(admin, 'clued_integration_reconcile_request_v1', pp.bi, { idempotency_key: key(), integration_id: pp.i,
+      assert.equal((await rpc(admin, 'whimwren_integration_reconcile_request_v1', pp.bi, { idempotency_key: key(), integration_id: pp.i,
         base_version: await version(pp.i) })).status, 'committed');
       assert.equal((await revoke(pp.user, pp.i)).status, 'committed');
       const fp = await oauthBinding(pp.user, { client: pp.client });
@@ -1475,9 +1475,9 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
         const id = await install(bOld);
         const bCur = await oauthBinding(user, { client });
         await bindTo(bCur, id, 'REAUTHORIZATION');
-        if (!withOld) await admin.query('update public.clued_agent_bindings set revoked_at = clock_timestamp() where id = $1', [bOld.id]);
+        if (!withOld) await admin.query('update public.whimwren_agent_bindings set revoked_at = clock_timestamp() where id = $1', [bOld.id]);
         await issuerRevoke(bCur);                                                     // t0
-        const t0 = (await admin.query(`select recorded_at from clued_private.authorization_audit_v12
+        const t0 = (await admin.query(`select recorded_at from whimwren_private.authorization_audit_v12
           where binding_id = $1 and operation = 'revoke_issuer'`, [bCur.id])).rows[0].recorded_at;
         const bNew = await oauthBinding(user, { client });                            // t1
         assert.equal((await bindTo(bNew, id, 'REAUTHORIZATION')).error_code, 'integration_revoked_requires_explicit_restore');
@@ -1495,7 +1495,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
         const r = await restore(user, id, bNew);
         assert.equal(r.status, 'committed', JSON.stringify(r));
         assert.equal(new Date(r.supplemental.t_loss).toISOString(), t0.toISOString());
-        const row = (await admin.query('select * from clued_private.integration_revocations_v1 where revocation_id = $1',
+        const row = (await admin.query('select * from whimwren_private.integration_revocations_v1 where revocation_id = $1',
           [r.supplemental.revocation_id])).rows[0];
         assert.equal(row.revoked_at.toISOString(), t0.toISOString(), `via pause ${viaPause}`);
       }
@@ -1512,7 +1512,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       assert.ok(await revoked(bOld));
       assert.equal(await tool(bNew), 'ok', 'a later decision is not swept');
       assert.equal((await restore(user, id, bNew)).status, 'committed');
-      await assert.rejects(admin.query(`update clued_private.integration_revocations_v1 set revoked_binding_ids = revoked_binding_ids || $2::uuid,
+      await assert.rejects(admin.query(`update whimwren_private.integration_revocations_v1 set revoked_binding_ids = revoked_binding_ids || $2::uuid,
         extended_receipt_ids = extended_receipt_ids || gen_random_uuid() where revocation_id = $1`, [row.revocation_id, uid()]),
       /integration_revocation_immutable/);
     });
@@ -1538,7 +1538,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       const i = await integration(id);
       assert.equal(i.provider_connection_id, sha(cTwo));
       assert.notEqual(i.claim_key_sha256, k0);
-      assert.equal(Number((await admin.query(`select count(*) n from clued_private.integration_claims_v1 where integration_id = $1
+      assert.equal(Number((await admin.query(`select count(*) n from whimwren_private.integration_claims_v1 where integration_id = $1
         and claim_status = 'CURRENT'`, [id])).rows[0].n), 1);
       assert.equal(await tool(pre2), 'ok', 'Lin*(I) is evaluated before linking: C2 grants are not swept');
       assert.equal(await tool(c2Pre), 'ok');
@@ -1581,12 +1581,12 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       assert.equal(op.status, 'committed', JSON.stringify(op));
       const o = await ownerOf(free);
       assert.equal(o.acquired_via, 'OPERATOR_RESTORE');
-      const link = (await admin.query(`select link_authority from clued_private.integration_connections_v1 where integration_id = $1
+      const link = (await admin.query(`select link_authority from whimwren_private.integration_connections_v1 where integration_id = $1
         and link_status = 'CURRENT'`, [t2.id])).rows[0].link_authority;
       assert.equal(link, 'OPERATOR_RESTORE');
-      assert.equal((await admin.query(`select from_integration_id from clued_private.integration_binding_ownership_log_v1
+      assert.equal((await admin.query(`select from_integration_id from whimwren_private.integration_binding_ownership_log_v1
         where binding_id = $1`, [free.id])).rows[0].from_integration_id, null);
-      assert.equal((await admin.query('select decided_by from clued_private.integration_regrants_v1 where regrant_id = $1',
+      assert.equal((await admin.query('select decided_by from whimwren_private.integration_regrants_v1 where regrant_id = $1',
         [op.supplemental.regrant_id])).rows[0].decided_by, 'OPERATOR');
       assert.equal(moved.supplemental.link_authority, 'NATIVE_RESTORE');
       // concurrency: a restore holding L1 on the new Binding blocks its CREATE_OR_BIND elsewhere
@@ -1595,10 +1595,10 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       const contested = await oauthBinding(user, { client: `c-${uid()}` });
       const opened = await openReq(contested, { intent: 'create_or_bind', host: 'anthropic.claude', host_surface: 'chat' });
       await c2.query('begin');
-      const held = await sessionIn(c2, 'clued_user_integration_v1', user, { op: 'restore', idempotency_key: key(),
+      const held = await sessionIn(c2, 'whimwren_user_integration_v1', user, { op: 'restore', idempotency_key: key(),
         integration_id: t3.id, base_version: await version(t3.id), new_binding_id: contested.id });
       assert.equal(held.status, 'committed', JSON.stringify(held));
-      const blocked = inTx(c3, () => rpc(c3, 'clued_integration_create_or_bind_v1', contested, { idempotency_key: key('bind'),
+      const blocked = inTx(c3, () => rpc(c3, 'whimwren_integration_create_or_bind_v1', contested, { idempotency_key: key('bind'),
         request_id: opened.request_id, binding_intent: 'CREATE_OR_BIND' }));
       await waitLocked(pid3);
       await c2.query('commit');
@@ -1613,7 +1613,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       const bh = await oauthBinding(user, { client });
       const h = await install(bh, { host: 'test.tenant', tenant: tenant('P') });
       const i = await install(wideOld, { host: 'test.tenant' });
-      const u = await rpc(admin, 'clued_integration_identity_update_v1', wideOld, { idempotency_key: key(), integration_id: i,
+      const u = await rpc(admin, 'whimwren_integration_identity_update_v1', wideOld, { idempotency_key: key(), integration_id: i,
         base_version: await version(i), tenant: tenant('P') });
       assert.equal(u.supplemental.identity_claim_state, 'CLAIM_CONFLICT');
       const owners0 = await ownerOf(wideOld);
@@ -1648,7 +1648,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       assert.deepEqual(sorted(sweep[0].affected_binding_ids), sorted([bOld.id, bPre.id]));
       assert.equal((await bindTo(bOld, id, 'REBIND')).thrown, 'binding_not_authorized');
       assert.equal(await state(id), 'VERIFYING');
-      assert.deepEqual((await admin.query('select clued_private.integration_owned_unrevoked_v1($1) o', [id])).rows[0].o, [bNew.id]);
+      assert.deepEqual((await admin.query('select whimwren_private.integration_owned_unrevoked_v1($1) o', [id])).rows[0].o, [bNew.id]);
       // FORBIDS_REAUTH_RECOVERY: Owned(I) \ {new} is revoked, never-linked grants are not swept
       const u2 = await newUser();
       const o2 = await oauthBinding(u2, { client });
@@ -1677,10 +1677,10 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       const n3 = await oauthBinding(u3, { client });
       const reb = await openReq(o3, { intent: 'rebind', target_integration_id: id3 });
       await c2.query('begin');
-      const held = await sessionIn(c2, 'clued_user_integration_v1', u3, { op: 'restore', idempotency_key: key(), integration_id: id3,
+      const held = await sessionIn(c2, 'whimwren_user_integration_v1', u3, { op: 'restore', idempotency_key: key(), integration_id: id3,
         base_version: await version(id3), new_binding_id: n3.id });
       assert.equal(held.status, 'committed', JSON.stringify(held));
-      const blocked = inTx(c3, () => rpc(c3, 'clued_integration_create_or_bind_v1', o3, { idempotency_key: key('bind'),
+      const blocked = inTx(c3, () => rpc(c3, 'whimwren_integration_create_or_bind_v1', o3, { idempotency_key: key('bind'),
         request_id: reb.request_id, binding_intent: 'REBIND' }));
       await waitLocked(pid3);
       await c2.query('commit');
@@ -1696,7 +1696,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       const bPre = await oauthBinding(user, { client });
       const opened = await openReq(bPre, { intent: 'create_or_bind', host: 'anthropic.claude', host_surface: 'chat' });
       await c2.query('begin');
-      const created = await rpc(c2, 'clued_integration_create_or_bind_v1', bPre, { idempotency_key: key('bind'),
+      const created = await rpc(c2, 'whimwren_integration_create_or_bind_v1', bPre, { idempotency_key: key('bind'),
         request_id: opened.request_id, binding_intent: 'CREATE_OR_BIND' });
       assert.equal(created.supplemental.outcome, 'CREATE', JSON.stringify(created));
       const pending = revokeOn(c3, user, id);
@@ -1713,7 +1713,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       const pre2 = await oauthBinding(u2, { client });
       const op2 = await openReq(pre2, { intent: 'create_or_bind', host: 'anthropic.claude', host_surface: 'chat' });
       assert.equal((await revoke(u2, id2)).status, 'committed');
-      assert.equal((await call(rpc(admin, 'clued_integration_create_or_bind_v1', pre2, { idempotency_key: key('bind'),
+      assert.equal((await call(rpc(admin, 'whimwren_integration_create_or_bind_v1', pre2, { idempotency_key: key('bind'),
         request_id: op2.request_id, binding_intent: 'CREATE_OR_BIND' }))).thrown, 'binding_not_authorized');
       // (b) a consent after t_rev is not swept and may create (no binding_predates_revocation)
       const after = await oauthBinding(u2, { client });
@@ -1783,7 +1783,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       const b = await oauthBinding(user, { client });
       const id = await claude(b);
       await issuerRevoke(b);                                                         // t0
-      const t0 = (await admin.query(`select recorded_at from clued_private.authorization_audit_v12 where binding_id = $1
+      const t0 = (await admin.query(`select recorded_at from whimwren_private.authorization_audit_v12 where binding_id = $1
         and operation = 'revoke_issuer'`, [b.id])).rows[0].recorded_at;
       const bNew = await oauthBinding(user, { client });                             // t1
       const r = await revoke(user, id);                                              // t2
@@ -1818,7 +1818,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
         await confirm(user, y, back);
         const bi = await oauthBinding(user, { client });
         const x = await install(bi, { host: 'test.tenant' });
-        const u = await rpc(admin, 'clued_integration_identity_update_v1', bi, { idempotency_key: key(), integration_id: x,
+        const u = await rpc(admin, 'whimwren_integration_identity_update_v1', bi, { idempotency_key: key(), integration_id: x,
           base_version: await version(x), tenant: tenant('P') });
         assert.equal(u.supplemental.identity_claim_state, 'CLAIM_CONFLICT', JSON.stringify(u));
         assert.equal((await reconcile(user, x, y, 'REPLACE_HOLDER')).status, 'committed');
@@ -1874,7 +1874,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       const req = await native(user, { op: 'request_open', request_key: key('bind'), intent: 'bind_connection', target_integration_id: id,
         host: 'test.complete', host_surface: 'default', adapter_family: 'test-adapter', adapter_version: '1.0.0' });
       const b = await oauthBinding(user);
-      const linked = await rpc(admin, 'clued_integration_create_or_bind_v1', b, { idempotency_key: key('bind'),
+      const linked = await rpc(admin, 'whimwren_integration_create_or_bind_v1', b, { idempotency_key: key('bind'),
         request_id: req.request_id, binding_intent: 'BIND_CONNECTION' });
       assert.equal(linked.status, 'committed', JSON.stringify(linked));
       assert.equal(linked.supplemental.link_authority, 'NATIVE_BIND_REQUEST');
@@ -1925,7 +1925,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       assert.equal((await mark(m.id)).status, 'committed');
       reached.add(await state(m.id));                                                // REAUTH_REQUIRED
       const family = `t-a9-4-${uid()}`;
-      await admin.query(`insert into clued_private.integration_compatibility_rules_v1(host, adapter_family, min_adapter_version,
+      await admin.query(`insert into whimwren_private.integration_compatibility_rules_v1(host, adapter_family, min_adapter_version,
         below_minimum, registry_version) values ('test.complete', $1, '2.0.0', 'HARD_INCOMPATIBLE', 1)`, [family]);
       const inc = await active({ adapter_family: family, adapter_version: '2.0.0' }, {}, user);
       assert.equal((await declare(inc.binding, inc.id, { adapter_family: family, adapter_version: '1.0.0' })).status, 'committed');
@@ -1941,7 +1941,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       const asOf = new Date(Date.now() + 1000).toISOString();
       const before = await integration(id);
       const e0 = await evaluate(id, asOf);
-      const request = async (rid) => (await admin.query('select * from clued_private.integration_installation_requests_v1 where request_id = $1',
+      const request = async (rid) => (await admin.query('select * from whimwren_private.integration_installation_requests_v1 where request_id = $1',
         [rid])).rows[0];
       const act = async (rid, action) => native(user, { op: 'lifecycle', idempotency_key: key(), action, request_id: rid,
         base_version: Number((await request(rid)).version) });
@@ -1952,7 +1952,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       assert.equal((await act(open.request_id, 'request_close')).error_code, 'lifecycle_transition_invalid');
       assert.equal((await act(open.request_id, 'request_archive')).status, 'committed');
       assert.equal((await request(open.request_id)).request_status, 'ARCHIVED');
-      const bound = (await admin.query('select request_id from clued_private.integration_installation_requests_v1 where bound_integration_id = $1',
+      const bound = (await admin.query('select request_id from whimwren_private.integration_installation_requests_v1 where bound_integration_id = $1',
         [id])).rows[0].request_id;
       assert.equal((await act(bound, 'request_close')).status, 'committed');
       assert.equal((await act(bound, 'request_archive')).status, 'committed');
@@ -2034,7 +2034,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
         REAUTH_REQUIRED: async () => { const x = await active(); const m = await mark(x.id); return { ...x, markId: m.supplemental.mark_id }; },
         INCOMPATIBLE: async () => {
           const family = `t-a9-10-${uid()}`;
-          await admin.query(`insert into clued_private.integration_compatibility_rules_v1(host, adapter_family, min_adapter_version,
+          await admin.query(`insert into whimwren_private.integration_compatibility_rules_v1(host, adapter_family, min_adapter_version,
             below_minimum, registry_version) values ('test.complete', $1, '2.0.0', 'HARD_INCOMPATIBLE', 1)`, [family]);
           const x = await active({ adapter_family: family, adapter_version: '2.0.0' });
           await declare(x.binding, x.id, { adapter_family: family, adapter_version: '1.0.0' });
@@ -2091,10 +2091,10 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
           if (STATES.includes(expected)) {
             assert.equal(r.status, 'committed', `${from} × ${op}: ${JSON.stringify(r)}`);
             assert.equal(await state(x.id), expected, `${from} × ${op}`);
-            const receipt = (await admin.query('select status, operation_family from public.clued_audit_receipts where id = $1',
+            const receipt = (await admin.query('select status, operation_family from public.whimwren_audit_receipts where id = $1',
               [r.receipt_id])).rows[0];
             assert.equal(receipt.status, 'committed', `${from} × ${op}`);
-            const log = (await admin.query('select * from clued_private.integration_operation_log_v1 where receipt_id = $1',
+            const log = (await admin.query('select * from whimwren_private.integration_operation_log_v1 where receipt_id = $1',
               [r.receipt_id])).rows;
             assert.ok(log.length >= 1, `${from} × ${op}: operation log`);
             for (const l of log) {
@@ -2117,8 +2117,8 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       const early = await oauthBinding(user, { client });
       await expire(binding);
       // early's grant was issued before the loss (expire() backdates expires_at by one second)
-      await admin.query(`update clued_private.authorizations_v12 set created_at = (select expires_at - interval '1 minute'
-        from clued_private.authorizations_v12 where binding_id = $2) where binding_id = $1`, [early.id, binding.id]);
+      await admin.query(`update whimwren_private.authorizations_v12 set created_at = (select expires_at - interval '1 minute'
+        from whimwren_private.authorizations_v12 where binding_id = $2) where binding_id = $1`, [early.id, binding.id]);
       assert.equal(await state(id), 'BLOCKED');
       for (const intent of ['REAUTHORIZATION', 'REBIND', 'RECOVERY']) {
         const fresh = await oauthBinding(user, { client });
@@ -2130,14 +2130,14 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       const r = await restore(user, id, fresh);
       assert.equal(r.status, 'committed', JSON.stringify(r));
       assert.equal(r.supplemental.restore_kind, 'FORBIDS_REAUTH_RECOVERY');
-      assert.equal((await admin.query('select revocation_id from clued_private.integration_regrants_v1 where regrant_id = $1',
+      assert.equal((await admin.query('select revocation_id from whimwren_private.integration_regrants_v1 where regrant_id = $1',
         [r.supplemental.regrant_id])).rows[0].revocation_id, null);
       assert.equal(await state(id), 'VERIFYING');
       // a mark raised before the expiry: t_loss is the later of the two; the restore clears the mark
       const m = await active({}, { client: `m-${uid()}` });
       await opLifecycle('recovery_policy', m.id, { value: 'FORBIDS_REAUTH' });
       const mk = await mark(m.id);
-      await admin.query('update clued_private.authorizations_v12 set expires_at = clock_timestamp() where binding_id = $1', [m.binding.id]);
+      await admin.query('update whimwren_private.authorizations_v12 set expires_at = clock_timestamp() where binding_id = $1', [m.binding.id]);
       const expiresAt = (await authRow(m.binding.id)).expires_at;
       const mf = await oauthBinding(m.user, { client: m.binding.client });
       const rm = await restore(m.user, m.id, mf);
@@ -2180,9 +2180,9 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       assert.equal((await call(native(user, { op: 'restore', idempotency_key: key(), integration_id: id, base_version: 1,
         new_binding_id: (await oauthBinding(await newUser())).id }))).thrown, 'binding_not_owned');
       const input = { idempotency_key: key('replay'), integration_id: id, reason: 'host disconnect' };
-      const first = await rpc(admin, 'clued_integration_revoke_self_v1', binding, input);
+      const first = await rpc(admin, 'whimwren_integration_revoke_self_v1', binding, input);
       assert.equal(first.status, 'committed', JSON.stringify(first));
-      const family = (await admin.query('select operation_family from public.clued_audit_receipts where id = $1', [first.receipt_id])).rows[0];
+      const family = (await admin.query('select operation_family from public.whimwren_audit_receipts where id = $1', [first.receipt_id])).rows[0];
       assert.equal(family.operation_family, 'integration_revoke');
       const view = (await native(user, { op: 'status', integration_id: id })).integration;
       assert.equal(view.revocation.revocation_state, 'REVOKED');
@@ -2194,7 +2194,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       assert.equal(again.supplemental.revoked_by, 'USER_VIA_HOST', 'the row\'s revoked_by, not the caller\'s');
       assert.equal(again.supplemental.requested_by, 'USER');
       // the Binding is revoked now: a replay of the same revoke_self is a 403 by design (placement choice (b))
-      assert.equal((await call(rpc(admin, 'clued_integration_revoke_self_v1', binding, input))).thrown, 'binding_not_authorized');
+      assert.equal((await call(rpc(admin, 'whimwren_integration_revoke_self_v1', binding, input))).thrown, 'binding_not_authorized');
       // Operator: revoked_by / raised_by are part of the idempotency payload
       const x = await active();
       const k1 = key('op');

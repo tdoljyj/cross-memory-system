@@ -38,8 +38,8 @@ const priorGrants = `select p.oid::regprocedure::text signature, p.proowner::reg
 async function applyClockFixtureCapability(admin, migrator, caller, clockSql) {
   assert.equal(crypto.createHash('sha256').update(clockSql).digest('hex'), CLOCK_SOURCE_SHA256);
   const statements = [
-    'create event trigger clock_source_ddl_end_candidate on ddl_command_end execute function clued_private.clock_source_ddl_candidate_v1();',
-    'create event trigger clock_source_sql_drop_candidate on sql_drop execute function clued_private.clock_source_ddl_candidate_v1();',
+    'create event trigger clock_source_ddl_end_candidate on ddl_command_end execute function whimwren_private.clock_source_ddl_candidate_v1();',
+    'create event trigger clock_source_sql_drop_candidate on sql_drop execute function whimwren_private.clock_source_ddl_candidate_v1();',
   ];
   for (const statement of statements) assert.equal(clockSql.split(statement).length, 2, 'the exact reviewed DDL appears once');
   const roleState = () => migrator.query(`select current_user,session_user,rolsuper from pg_roles where rolname=current_user`);
@@ -48,7 +48,7 @@ async function applyClockFixtureCapability(admin, migrator, caller, clockSql) {
     where evtname in ('clock_source_ddl_end_candidate','clock_source_sql_drop_candidate')`)).rows[0].n,0);
   await assert.rejects(migrator.query(clockSql), error => error.code === '42501'
     && error.message.includes('permission denied to create event trigger') && error.message.includes('clock_source_ddl_end_candidate'));
-  assert.equal((await admin.query(`select to_regclass('clued_private.merge_clock_boundary_candidate_v1') is null absent`)).rows[0].absent, true,
+  assert.equal((await admin.query(`select to_regclass('whimwren_private.merge_clock_boundary_candidate_v1') is null absent`)).rows[0].absent, true,
     'the unadapted atomic clock installation rolls back at the vanilla capability gap');
   await migrator.query('create temporary table fixture_clock_capability_scope_v1(id integer)');
   const schema = (await migrator.query(`select nspname from pg_namespace where oid=pg_my_temp_schema()`)).rows[0].nspname;
@@ -95,10 +95,10 @@ async function applyClockFixtureCapability(admin, migrator, caller, clockSql) {
         {evtname:'clock_source_sql_drop_candidate',evtevent:'sql_drop',evtenabled:'O',owner:'supabase_admin'}],
       'vanilla event-trigger ownership remains the trusted deployment administrator, not the runtime caller');
     assert.equal((await admin.query(`select bool_and(p.proowner='postgres'::regrole) exact_owner from pg_proc p
-      join pg_namespace n on n.oid=p.pronamespace where n.nspname='clued_private' and
+      join pg_namespace n on n.oid=p.pronamespace where n.nspname='whimwren_private' and
       (p.proname like 'clock_source_%' or p.proname like 'merge_clock_%')`)).rows[0].exact_owner, true);
     assert.equal((await admin.query(`select bool_and(c.relowner='postgres'::regrole) exact_owner from pg_class c
-      join pg_namespace n on n.oid=c.relnamespace where n.nspname='clued_private' and c.relkind in ('r','S') and
+      join pg_namespace n on n.oid=c.relnamespace where n.nspname='whimwren_private' and c.relkind in ('r','S') and
       (c.relname like 'clock_source_%' or c.relname like 'merge_clock_%' or c.relname='merge_measurement_clock_registration_v1')`)).rows[0].exact_owner,true);
   } finally {
     await admin.query(`drop function ${capability}`);
@@ -170,7 +170,7 @@ test('Worker gateway is additive, least privileged, and still requires a live Bi
     await t.test('prior callers, definer bodies and G6 compatibility are unchanged', async () => {
       assert.deepEqual((await admin.query(priorGrants)).rows, before);
       assert.equal((await admin.query(`select has_function_privilege('anon',
-        'public.clued_mcp_currentness_g6_gate(text,jsonb)','EXECUTE') allowed`)).rows[0].allowed, true);
+        'public.whimwren_mcp_currentness_g6_gate(text,jsonb)','EXECUTE') allowed`)).rows[0].allowed, true);
       // The production workflow wraps each file in plpgsql EXECUTE; replay must preserve grants too.
       await migrator.query(`create function pg_temp.apply_gateway(s text) returns void language plpgsql
         as $apply$ begin execute s; end $apply$`);
@@ -190,9 +190,9 @@ test('Worker gateway is additive, least privileged, and still requires a live Bi
         join lateral aclexplode(p.proacl) a on a.grantee=$1::regrole and a.privilege_type='EXECUTE'
         where n.nspname='public' order by signature`, [role])).rows.map(r => 'public.' + r.signature);
       assert.deepEqual(granted, signatures);
-      assert.equal((await admin.query(`select has_schema_privilege($1,'clued_private','USAGE') allowed`, [role])).rows[0].allowed, false);
-      assert.equal((await admin.query(`select has_table_privilege($1,'public.clued_agent_bindings','SELECT') allowed`, [role])).rows[0].allowed, false);
-      for (const signature of ['public.clued_authorization_prepare_v12(text,jsonb)', 'public.clued_p5_session_open(text,jsonb)']) {
+      assert.equal((await admin.query(`select has_schema_privilege($1,'whimwren_private','USAGE') allowed`, [role])).rows[0].allowed, false);
+      assert.equal((await admin.query(`select has_table_privilege($1,'public.whimwren_agent_bindings','SELECT') allowed`, [role])).rows[0].allowed, false);
+      for (const signature of ['public.whimwren_authorization_prepare_v12(text,jsonb)', 'public.whimwren_p5_session_open(text,jsonb)']) {
         const exists = (await admin.query('select to_regprocedure($1) value', [signature])).rows[0].value;
         assert.ok(exists, signature);
         assert.equal((await admin.query('select has_function_privilege($1,$2,\'EXECUTE\') allowed', [role, signature])).rows[0].allowed, false, signature);
@@ -296,12 +296,12 @@ test('Worker gateway is additive, least privileged, and still requires a live Bi
       const cases = [
         [`grant select on public.test_worker_gateway_diagnostic_secret to ${role}`,
           `revoke select on public.test_worker_gateway_diagnostic_secret from ${role}`],
-        [`grant select on public.clued_agent_bindings to ${role}`, `revoke select on public.clued_agent_bindings from ${role}`],
-        [`grant maintain on public.clued_agent_bindings to ${role}`, `revoke maintain on public.clued_agent_bindings from ${role}`],
-        [`grant select(token_hash) on public.clued_agent_bindings to ${role}`, `revoke select(token_hash) on public.clued_agent_bindings from ${role}`],
-        [`grant usage on schema clued_private to ${role}`, `revoke usage on schema clued_private from ${role}`],
-        [`grant execute on function public.clued_authorization_prepare_v12(text,jsonb) to ${role}`, `revoke execute on function public.clued_authorization_prepare_v12(text,jsonb) from ${role}`],
-        [`grant execute on function public.clued_authorization_status_v12(text) to ${role} with grant option`, `revoke grant option for execute on function public.clued_authorization_status_v12(text) from ${role}`],
+        [`grant select on public.whimwren_agent_bindings to ${role}`, `revoke select on public.whimwren_agent_bindings from ${role}`],
+        [`grant maintain on public.whimwren_agent_bindings to ${role}`, `revoke maintain on public.whimwren_agent_bindings from ${role}`],
+        [`grant select(token_hash) on public.whimwren_agent_bindings to ${role}`, `revoke select(token_hash) on public.whimwren_agent_bindings from ${role}`],
+        [`grant usage on schema whimwren_private to ${role}`, `revoke usage on schema whimwren_private from ${role}`],
+        [`grant execute on function public.whimwren_authorization_prepare_v12(text,jsonb) to ${role}`, `revoke execute on function public.whimwren_authorization_prepare_v12(text,jsonb) from ${role}`],
+        [`grant execute on function public.whimwren_authorization_status_v12(text) to ${role} with grant option`, `revoke grant option for execute on function public.whimwren_authorization_status_v12(text) from ${role}`],
         [`create role unexpected_gateway_holder nologin; grant ${role} to unexpected_gateway_holder`, `revoke ${role} from unexpected_gateway_holder; drop role unexpected_gateway_holder`],
         [`grant ${role} to authenticator with admin option`, `revoke admin option for ${role} from authenticator`],
         [`grant ${role} to authenticator with inherit true`, `grant ${role} to authenticator with inherit false`],
@@ -340,9 +340,9 @@ test('Worker gateway is additive, least privileged, and still requires a live Bi
       const sources = (await Promise.all(workerFiles.map(n => fs.readFile(path.join(root, 'worker', n), 'utf8')))).join('\n');
       const mentioned = new Set(sources.match(/\bclued_[a-z0-9_]+\b/g));
       // These names are Native calls or public tool names whose dispatch uses a successor RPC.
-      const excluded = new Set(['clued_authorization_approve_v12','clued_authorization_deny_v12','clued_authorization_prepare_v12',
-        'clued_canonical_export','clued_project_list','clued_project_mutate','clued_storage_directory_probe_v1',
-        'clued_storage_native_recovery_v1','clued_storage_oauth_v1','clued_storage_policy_transition_v2']);
+      const excluded = new Set(['whimwren_authorization_approve_v12','whimwren_authorization_deny_v12','whimwren_authorization_prepare_v12',
+        'whimwren_canonical_export','whimwren_project_list','whimwren_project_mutate','whimwren_storage_directory_probe_v1',
+        'whimwren_storage_native_recovery_v1','whimwren_storage_oauth_v1','whimwren_storage_policy_transition_v2']);
       const expected = (await admin.query(`select p.proname,p.oid::regprocedure::text signature
         from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public'
         and p.proargnames && array['p_token_hash','p_issuer_hash']::text[] order by signature`)).rows
@@ -358,7 +358,7 @@ test('Worker gateway is additive, least privileged, and still requires a live Bi
 
     const user = crypto.randomUUID(), proof = hex();
     await admin.query(`insert into auth.users(id,email,email_confirmed_at) values($1,'gateway@example.invalid',now())`, [user]);
-    const binding = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    const binding = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'test','Worker gateway test',$2,array['context:read'],array['*']) returning id`, [user, proof])).rows[0].id;
     const caller = server.getPgClient(); clients.push(caller); await caller.connect();
     await caller.query('set session authorization authenticator');
@@ -366,20 +366,20 @@ test('Worker gateway is additive, least privileged, and still requires a live Bi
       await caller.query(`set role ${name}`);
       await caller.query(`select set_config('request.jwt.claims',$1,false)`, [JSON.stringify({ role: name })]);
     };
-    const active = value => caller.query(`select public.clued_work_claims_active_v1($1,'{"scope":{"level":"global"}}') value`, [value]);
+    const active = value => caller.query(`select public.whimwren_work_claims_active_v1($1,'{"scope":{"level":"global"}}') value`, [value]);
     await t.test('Worker and transitional anon require the Binding proof; revocation still denies', async () => {
       for (const name of [role, 'anon']) {
         await asRole(name);
         assert.equal((await active(proof)).rows[0].value.status, 'ok');
         await assert.rejects(active(hex()), error => error.code === '42501' && error.message === 'binding_not_authorized');
-        const verifier = (await admin.query('select token_hash from public.clued_agent_bindings where id=$1', [binding])).rows[0].token_hash;
+        const verifier = (await admin.query('select token_hash from public.whimwren_agent_bindings where id=$1', [binding])).rows[0].token_hash;
         await assert.rejects(active(verifier), error => error.code === '28000' && error.message === 'invalid_binding_or_context');
       }
       await asRole(role);
-      await assert.rejects(caller.query('select * from public.clued_agent_bindings'), error => error.code === '42501');
-      await assert.rejects(caller.query('select * from clued_private.raw_binding_grants_v1'), error => error.code === '42501');
+      await assert.rejects(caller.query('select * from public.whimwren_agent_bindings'), error => error.code === '42501');
+      await assert.rejects(caller.query('select * from whimwren_private.raw_binding_grants_v1'), error => error.code === '42501');
       await assert.rejects(caller.query('set role postgres'), error => error.code === '42501');
-      await admin.query('update public.clued_agent_bindings set revoked_at=now() where id=$1', [binding]);
+      await admin.query('update public.whimwren_agent_bindings set revoked_at=now() where id=$1', [binding]);
       await assert.rejects(active(proof), error => error.code === '42501' && error.message === 'binding_not_authorized');
     });
 
@@ -427,8 +427,8 @@ test('Worker gateway is additive, least privileged, and still requires a live Bi
       await migrator.query(closeout);
       await assertGatewayCloseoutBoundary(admin);
       const catalogAfter=await snapshotCallerCatalog(admin);
-      const g6='clued_mcp_currentness_g6_gate(text,jsonb)';
-      const legacy=new Set(['clued_project_mutate(text,jsonb)','clued_storage_jobs_v2(text,jsonb)']);
+      const g6='whimwren_mcp_currentness_g6_gate(text,jsonb)';
+      const legacy=new Set(['whimwren_project_mutate(text,jsonb)','whimwren_storage_jobs_v2(text,jsonb)']);
       const stripPublic=s=>s.replace(/^public\./,'');
       const definitions=rows=>rows.filter(r=>stripPublic(r.signature)!==g6).map(({acl,...r})=>r);
       assert.deepEqual(definitions(catalogAfter),definitions(catalogBefore),'every non-G6 business definition, owner and config remains');
@@ -440,13 +440,13 @@ test('Worker gateway is additive, least privileged, and still requires a live Bi
     });
 
     const stage2Proof=hex(),stage2Project=crypto.randomUUID(),stage2OtherProject=crypto.randomUUID();
-    await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at)
+    await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at)
       values($1,$2,'Gateway stage 2','gateway stage 2',$3,'confirmed',now())`,[stage2Project,user,'project:'+stage2Project]);
-    await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at)
+    await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at)
       values($1,$2,'Gateway stage 2 other','gateway stage 2 other',$3,'confirmed',now())`,[stage2OtherProject,user,'project:'+stage2OtherProject]);
-    await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'test','stage-2 synthetic Binding',$2,array['context:read'],array['*'])`,[user,stage2Proof]);
-    const gate=()=>caller.query('select public.clued_mcp_currentness_g6_gate($1,$2::jsonb) value',[stage2Proof,JSON.stringify({project_id:stage2Project})]);
+    const gate=()=>caller.query('select public.whimwren_mcp_currentness_g6_gate($1,$2::jsonb) value',[stage2Proof,JSON.stringify({project_id:stage2Project})]);
     await t.test('actual G6 uses request role and valid JWT object together, preserving Binding business rejection',async()=>{
       await asRole(role);
       assert.equal((await gate()).rows[0].value.status,'not_ready');
@@ -460,23 +460,23 @@ test('Worker gateway is additive, least privileged, and still requires a live Bi
         await assert.rejects(gate(),e=>e.code==='42501');
       }
       await asRole(role);
-      await assert.rejects(caller.query('select public.clued_mcp_currentness_g6_gate($1,$2::jsonb)',[hex(),'{}']),
+      await assert.rejects(caller.query('select public.whimwren_mcp_currentness_g6_gate($1,$2::jsonb)',[hex(),'{}']),
         e=>e.code==='42501'&&e.message==='binding_not_authorized');
     });
     await t.test('accidental caller grants do not bypass G6 and unknown app ACL drift refuses the whole replay',async()=>{
       const closeout=await fs.readFile(path.join(root,'supabase/migrations',CLOSEOUT_MIGRATION),'utf8');
-      await migrator.query('grant execute on function public.clued_mcp_currentness_g6_gate(text,jsonb) to authenticated');
+      await migrator.query('grant execute on function public.whimwren_mcp_currentness_g6_gate(text,jsonb) to authenticated');
       try {
         await asRole('authenticated');
         await caller.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify({role})]);
         await assert.rejects(gate(),e=>e.code==='42501'&&e.message==='worker_gateway_required');
-      } finally {await migrator.query('revoke execute on function public.clued_mcp_currentness_g6_gate(text,jsonb) from authenticated');}
-      await migrator.query('grant execute on function public.clued_storage_owner_lifecycle_v1(text,jsonb) to clued_worker_gateway');
+      } finally {await migrator.query('revoke execute on function public.whimwren_mcp_currentness_g6_gate(text,jsonb) from authenticated');}
+      await migrator.query('grant execute on function public.whimwren_storage_owner_lifecycle_v1(text,jsonb) to clued_worker_gateway');
       try {
         const before=await snapshotCallerCatalog(admin);
         await assert.rejects(migrator.query(closeout),e=>e.code==='42501'&&e.message==='worker_gateway_role_unexpected_privileges');
         assert.deepEqual(await snapshotCallerCatalog(admin),before,'failed replay cannot partially revoke the unexpected Native grant');
-      } finally {await migrator.query('revoke execute on function public.clued_storage_owner_lifecycle_v1(text,jsonb) from clued_worker_gateway');}
+      } finally {await migrator.query('revoke execute on function public.whimwren_storage_owner_lifecycle_v1(text,jsonb) from clued_worker_gateway');}
       await migrator.query(`create function public.clued_test_unknown_closeout() returns int language sql security definer set search_path='' as 'select 1';
         revoke all on function public.clued_test_unknown_closeout() from public; grant execute on function public.clued_test_unknown_closeout() to anon`);
       try {
@@ -524,17 +524,17 @@ test('Worker gateway is additive, least privileged, and still requires a live Bi
         [user,JSON.stringify({sub:user,role:'authenticated',session_id:'gateway-source-db',aal:'aal1',
           amr:[{method:'password',timestamp:Math.floor(Date.now()/1000)-30}]})]);
       const issuer=hex(),resource='https://gateway-source.example.invalid/mcp';
-      await admin.query(`insert into clued_private.authorization_issuers_v12(token_hash,resource,name)
+      await admin.query(`insert into whimwren_private.authorization_issuers_v12(token_hash,resource,name)
         values($1,$2,'Gateway sources protocol fixture')`,[issuer,resource]);
       const pa='project:'+stage2Project,pb='project:'+stage2OtherProject;
       const selected=[pa,pb].map(resource_id=>({resource_kind:'scope',resource_id,environment:'canonical',actions:['read','write']}));
-      const prepared=(await human.query('select public.clued_authorization_prepare_v12($1,$2::jsonb) value',
+      const prepared=(await human.query('select public.whimwren_authorization_prepare_v12($1,$2::jsonb) value',
         [issuer,JSON.stringify({request_digest:hex(),client_id:'gateway-source',client_name:'Gateway source fixture',
           redirect_uri:'https://gateway-source.example.invalid/cb',resource,requested_scopes:['context:read','context:write']})])).rows[0].value;
       const proof=hex();
-      const approval=(await human.query('select public.clued_authorization_approve_v12($1,$2,$3,$4::jsonb,$5,$6) value',
+      const approval=(await human.query('select public.whimwren_authorization_approve_v12($1,$2,$3,$4::jsonb,$5,$6) value',
         [issuer,prepared.request_id,prepared.version,JSON.stringify(selected),proof,new Date(Date.now()+3600000).toISOString()])).rows[0].value;
-      const manage=async input=>(await human.query('select public.clued_authorization_manage_v12($1::jsonb) value',[JSON.stringify(input)])).rows[0].value;
+      const manage=async input=>(await human.query('select public.whimwren_authorization_manage_v12($1::jsonb) value',[JSON.stringify(input)])).rows[0].value;
       const view=async()=> (await manage({op:'list'})).bindings.find(b=>b.binding_id===approval.binding_id);
       const current=await view();
       assert.equal(current.selection_format,'sources_v1');
@@ -544,7 +544,7 @@ test('Worker gateway is additive, least privileged, and still requires a live Bi
       assert.equal(exactSource(pa).length,1);assert.equal(exactSource(pb).length,1);
       const [sourceA]=exactSource(pa),[sourceB]=exactSource(pb);
       const worker=server.getPgClient();clients.push(worker);await worker.connect();
-      const read=project_id=>workerGatewayRpc(worker,'clued_record_list',proof,{level:'project',project_id,record_type:'note'});
+      const read=project_id=>workerGatewayRpc(worker,'whimwren_record_list',proof,{level:'project',project_id,record_type:'note'});
       await read(stage2Project);await read(stage2OtherProject);
       const before=await view();
       await assert.rejects(manage({op:'reduce',binding_id:approval.binding_id,base_version:current.version,selected:[selected[0]]}),

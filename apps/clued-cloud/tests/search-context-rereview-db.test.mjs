@@ -54,7 +54,7 @@ test('search re-review: inputs, sessions, merged projects and paging limit', { t
       'search_scope_allowed_v2(text,text,text,text[])']) {
       for (const role of ['anon', 'authenticated', 'service_role']) {
         assert.equal((await admin.query('select has_function_privilege($1,$2,\'execute\') ok',
-          [role, `clued_private.${fn}`])).rows[0].ok, false, `${role} ${fn}`);
+          [role, `whimwren_private.${fn}`])).rows[0].ok, false, `${role} ${fn}`);
       }
     }
 
@@ -68,34 +68,34 @@ test('search re-review: inputs, sessions, merged projects and paging limit', { t
     const scopeA = `project:${projectA}`;
     const scopeB = `project:${projectB}`;
     await admin.query(`insert into auth.users(id,email,email_confirmed_at) values($1,'owner@example.invalid',now())`, [userId]);
-    await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key,
+    await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,
       certainty_status,confirmed_at,lifecycle_status) values
       ($1,$3,'Alpha','alpha',$4,'confirmed',now(),'active'),($2,$3,'Beta','beta',$5,'confirmed',now(),'active')`,
       [projectA, projectB, userId, scopeA, scopeB]);
-    await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','All scopes',$2,array['context:read','context:write'],array['*']),
             ($1,'synthetic','Project A only',$3,array['context:read','context:write'],array[$6]),
             ($1,'synthetic','Write only',$4,array['context:write'],array['global']),
             ($1,'synthetic','Revoked',$5,array['context:read'],array['global'])`,
       [userId, allToken, projectAToken, writeOnlyToken, revokedToken, scopeA]);
-    await admin.query('update public.clued_agent_bindings set revoked_at=now() where token_hash=clued_private.credential_verifier_v1($1)', [revokedToken]);
+    await admin.query('update public.whimwren_agent_bindings set revoked_at=now() where token_hash=whimwren_private.credential_verifier_v1($1)', [revokedToken]);
     const gateway = server.getPgClient();
     clients.push(gateway);
     await gateway.connect();
     await setWorkerGatewayCaller(gateway);
     const rpc = async (token, name, input) => (await gateway.query(`select public.${name}($1,$2) v`, [token, input])).rows[0].v;
     const create = async (scope, title, content) => {
-      const r = await rpc(allToken, 'clued_record_mutate', { operation: 'create', record_type: 'note',
+      const r = await rpc(allToken, 'whimwren_record_mutate', { operation: 'create', record_type: 'note',
         record_schema_version: 1, lifecycle_status: 'active', scope, idempotency_key: uuid(),
         authority: 'observed', confidence_reason: 'fixture', source_refs: [], source_unavailable_reason: 'fixture',
         mutation: { title, content, type_fields: { note_kind: 'log' } } });
       assert.equal(r.status, 'committed', JSON.stringify(r));
       return r.target_refs[0].id;
     };
-    const resume = (token, contextKey = 'global') => rpc(token, 'clued_mcp_restore', { context_key: contextKey });
+    const resume = (token, contextKey = 'global') => rpc(token, 'whimwren_mcp_restore', { context_key: contextKey });
     const allSession = (await resume(allToken)).session_token;
     const search = (input, token = allToken, sess = allSession) =>
-      rpc(token, 'clued_mcp_search_context', { session_token: sess, ...input });
+      rpc(token, 'whimwren_mcp_search_context', { session_token: sess, ...input });
     const recordIds = (result) => result.results.filter((r) => r.kind === 'record').map((r) => r.id);
     const note = await create('global', 'Rereview marker note', 'rereviewmarker body');
 
@@ -125,13 +125,13 @@ test('search re-review: inputs, sessions, merged projects and paging limit', { t
     // B's events or records after A is merged into B.
     const sessionA = (await resume(projectAToken, scopeA)).session_token;
     const resumedB = await resume(allToken, scopeB);
-    await rpc(allToken, 'clued_mcp_append_event', { context_key: scopeB, session_token: resumedB.session_token,
+    await rpc(allToken, 'whimwren_mcp_append_event', { context_key: scopeB, session_token: resumedB.session_token,
       base_version: resumedB.version, event_type: 'action', payload: { marker: 'mergedsecretmarker' }, idempotency_key: uuid() });
     const recordB = await create(scopeB, 'Beta record', 'mergedsecretmarker in beta');
     result = await search({ query: 'mergedsecretmarker', context_key: scopeB, include_history: true }, allToken, resumedB.session_token);
     assert.ok(result.results.some((r) => r.kind === 'event'), JSON.stringify(result));
     assert.ok(recordIds(result).includes(recordB));
-    await admin.query('update public.clued_projects set merged_into_project_id=$1 where id=$2', [projectB, projectA]);
+    await admin.query('update public.whimwren_projects set merged_into_project_id=$1 where id=$2', [projectB, projectA]);
     for (const includeHistory of [false, true]) {
       result = await search({ query: 'mergedsecretmarker', context_key: scopeA, include_history: includeHistory },
         projectAToken, sessionA);
@@ -157,11 +157,11 @@ test('search re-review: inputs, sessions, merged projects and paging limit', { t
     // A migration leaves statement_timeout = 30s on this connection; the bulk
     // insert below can take longer on a busy runner.
     await admin.query('set statement_timeout = 0');
-    await admin.query(`insert into public.clued_memories
-      select (jsonb_populate_record(null::public.clued_memories, to_jsonb(m) || jsonb_build_object(
+    await admin.query(`insert into public.whimwren_memories
+      select (jsonb_populate_record(null::public.whimwren_memories, to_jsonb(m) || jsonb_build_object(
         'id', gen_random_uuid(), 'title', 'Bulk cap note ' || g, 'content', 'bulkcapmarker',
         'idempotency_key', null, 'record_key', null))).*
-      from public.clued_memories m, generate_series(1,10003) g where m.id=$1`, [note]);
+      from public.whimwren_memories m, generate_series(1,10003) g where m.id=$1`, [note]);
     result = await search({ query: 'bulkcapmarker', context_key: 'global', include_history: true, limit: 2, cursor: 9990 });
     assert.equal(result.page.next_cursor, 9992, JSON.stringify(result.page));
     assert.equal(result.page.cursor_limit_reached, false);

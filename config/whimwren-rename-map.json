@@ -180,7 +180,7 @@
    "id": "b5-db-functions",
    "action": "rename",
    "batch": "B5",
-   "status": "pending",
+   "status": "coexisting",
    "files": [
     "**"
    ],
@@ -299,7 +299,7 @@
    "id": "b5-db-identifiers",
    "action": "rename",
    "batch": "B5",
-   "status": "pending",
+   "status": "coexisting",
    "files": [
     "**"
    ],

@@ -48,13 +48,13 @@ test('a committed pull-request head authorization always resolves bound against 
     const user = uuid(); await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'served-target@example.invalid',now())", [user]);
     const tokens = {}, ids = {};
     for (const [name, scopes] of [['holder', ['context:read', 'context:write']], ['ci', ['context:read']]]) {
-      tokens[name] = hash(); ids[name] = (await admin.query(`insert into public.clued_agent_bindings
+      tokens[name] = hash(); ids[name] = (await admin.query(`insert into public.whimwren_agent_bindings
         (user_id,vendor,agent_name,token_hash,scopes,context_keys) values($1,'synthetic',$2,$3,$4,array['*']) returning id`,
         [user, name, tokens[name], scopes])).rows[0].id;
     }
-    const roleReceipt = (await admin.query(`insert into public.clued_audit_receipts(user_id,context_key,operation,object_type,object_id,version,metadata,status)
+    const roleReceipt = (await admin.query(`insert into public.whimwren_audit_receipts(user_id,context_key,operation,object_type,object_id,version,metadata,status)
       values($1,'global','fixture_role','binding',$2,1,'{}','committed') returning id`, [user, ids.ci])).rows[0].id;
-    await admin.query("insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id) values($1,$2,'ci-admission',now(),$3)", [user, ids.ci, roleReceipt]);
+    await admin.query("insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id) values($1,$2,'ci-admission',now(),$3)", [user, ids.ci, roleReceipt]);
     const anon = server.getPgClient(); clients.push(anon); await anon.connect(); await anon.query('set role anon');
     const gateway = server.getPgClient(); clients.push(gateway); await gateway.connect(); await setWorkerGatewayCaller(gateway);
     // The real RPCs: CI signatures directly, everything else through the Worker gateway caller.
@@ -62,37 +62,37 @@ test('a committed pull-request head authorization always resolves bound against 
       ? (await anon.query(`select public.${name}($1,$2) value`, [tokens[who], input])).rows[0].value
       : workerGatewayRpc(gateway, name, tokens[who], input);
     const committed = r => { assert.equal(r.status, 'committed', JSON.stringify(r)); return r; };
-    const task = async () => committed(await call('holder', 'clued_record_mutate', {
+    const task = async () => committed(await call('holder', 'whimwren_record_mutate', {
       operation: 'create', record_type: 'task', record_schema_version: 1, lifecycle_status: 'active', scope: 'global',
       idempotency_key: uuid(), authority: 'observed', confidence_reason: 'isolated served-target fixture', source_refs: [], source_unavailable_reason: 'fixture',
       mutation: { title: uuid(), content: 'fixture', type_fields: { execution_bucket: 'next' }, relations: {} },
     })).target_refs[0].id;
-    const claim = async () => { const task_id = await task(); return committed(await call('holder', 'clued_work_claim_v1', {
+    const claim = async () => { const task_id = await task(); return committed(await call('holder', 'whimwren_work_claim_v1', {
       task_id, scope: 'global', write_set: ['fixture/' + task_id + '/main.mjs'], holder_label: 'served-target fixture',
       holder_session_ref: uuid(), idempotency_key: uuid() })); };
     // authorize_head as the holder sends it; `fields` is the exact target part (target_branch, pr_number, workflow).
     // An input the server raises on comes back as { status: 'error' } so every case asserts on one shape.
-    const authorize = (r, head, fields) => call('holder', 'clued_work_renew_v1', {
+    const authorize = (r, head, fields) => call('holder', 'whimwren_work_renew_v1', {
       scope: 'global', action: 'authorize_head', claim_id: r.claim.claim_id, fence: r.claim.fence,
       lease_version: r.claim.lease_version, lease_key: r.lease_key, repository: repo, head_sha: head,
       idempotency_key: uuid(), ...fields }).catch(e => ({ status: 'error', error: e.message }));
     // What the resident asks: the PR's real base, main.
-    const resolve = (number, head) => call('ci', 'clued_work_verify_v1', {
+    const resolve = (number, head) => call('ci', 'whimwren_work_verify_v1', {
       action: 'resolve_pr_claim', pr_ref: `${repo}#${number}`, head_sha: head, base_sha: 'b'.repeat(40), target_branch: 'main' });
-    const release = r => call('holder', 'clued_work_release_v1', { scope: 'global', claim_id: r.claim.claim_id,
+    const release = r => call('holder', 'whimwren_work_release_v1', { scope: 'global', claim_id: r.claim.claim_id,
       fence: r.claim.fence, lease_key: r.lease_key, outcome: 'completed', evidence_ref: 'fixture:' + uuid() });
     const effects = async r => {
       const one = async (sql) => (await admin.query(sql, [r.claim.claim_id])).rows[0].n;
       return {
-        authorizations: await one('select count(*)::int n from clued_private.work_claim_head_authorizations_v1 where claim_id=$1'),
-        authorized_receipts: await one(`select count(*)::int n from public.clued_audit_receipts where object_id=$1::text
+        authorizations: await one('select count(*)::int n from whimwren_private.work_claim_head_authorizations_v1 where claim_id=$1'),
+        authorized_receipts: await one(`select count(*)::int n from public.whimwren_audit_receipts where object_id=$1::text
           and metadata->>'receipt_kind'='WORK_CLAIM_HEAD_AUTHORIZED'`),
-        pr_bindings: await one('select count(*)::int n from clued_private.work_claim_pr_task_bindings_v1 b join clued_private.work_claims_v1 c on c.task_id=b.task_id where c.claim_id=$1'),
+        pr_bindings: await one('select count(*)::int n from whimwren_private.work_claim_pr_task_bindings_v1 b join whimwren_private.work_claims_v1 c on c.task_id=b.task_id where c.claim_id=$1'),
       };
     };
-    const lease = async r => (await admin.query('select expires_at,hard_deadline_at from clued_private.work_claims_v1 where claim_id=$1',
+    const lease = async r => (await admin.query('select expires_at,hard_deadline_at from whimwren_private.work_claims_v1 where claim_id=$1',
       [r.claim.claim_id])).rows[0];
-    const rows = async r => (await admin.query(`select target_branch,workflow,pr_ref from clued_private.work_claim_head_authorizations_v1
+    const rows = async r => (await admin.query(`select target_branch,workflow,pr_ref from whimwren_private.work_claim_head_authorizations_v1
       where claim_id=$1 order by issued_at`, [r.claim.claim_id])).rows;
     // The invariant every case keeps: committed for a pull request means CI's resolve with main is bound.
     const assertInvariant = async (authorized, number, head) => {

@@ -63,7 +63,7 @@ test('work claim exemption: Native two-step grant lifts the per-Task cap by 5 fo
     await admin.query(`insert into auth.users(id,email,email_confirmed_at)
       values($1,'exemption@example.invalid',now()),($2,'exemption-other@example.invalid',now())`, [userId, otherUser]);
     const agentToken = hash();
-    await admin.query(`insert into public.clued_agent_bindings
+    await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Agent',$2,array['context:read','context:write'],array['*'])`, [userId, agentToken]);
 
@@ -82,18 +82,18 @@ test('work claim exemption: Native two-step grant lifts the per-Task cap by 5 fo
         [claims.sub ?? '', JSON.stringify(claims)]);
       return (await human.query(`select public.${name}($1) v`, [input])).rows[0].v;
     };
-    const issue = (input, claims) => native('clued_work_claim_exemption_confirmation_issue_v1', input, claims);
-    const grant = (input, claims) => native('clued_work_claim_exemption_grant_v1', input, claims);
+    const issue = (input, claims) => native('whimwren_work_claim_exemption_confirmation_issue_v1', input, claims);
+    const grant = (input, claims) => native('whimwren_work_claim_exemption_grant_v1', input, claims);
     const committed = (result) => { assert.equal(result.status, 'committed', JSON.stringify(result)); return result; };
-    const createTask = async (title) => committed(await call('clued_record_mutate', {
+    const createTask = async (title) => committed(await call('whimwren_record_mutate', {
       operation: 'create', record_type: 'task', record_schema_version: 1, lifecycle_status: 'active',
       scope: 'global', idempotency_key: uuid(), authority: 'observed',
       confidence_reason: 'work claim exemption fixture', source_refs: [], source_unavailable_reason: 'fixture',
       mutation: { title, content: 'fixture', type_fields: { execution_bucket: 'next' }, relations: {} },
     })).target_refs[0].id;
-    const claim = (taskId) => call('clued_work_claim_v1',
+    const claim = (taskId) => call('whimwren_work_claim_v1',
       { scope: 'global', idempotency_key: uuid(), task_id: taskId, write_set: ['exempt/x'] });
-    const release = (c) => call('clued_work_release_v1',
+    const release = (c) => call('whimwren_work_release_v1',
       { scope: 'global', claim_id: c.claim_id, fence: c.fence, outcome: 'abandoned' });
     const count = async (table, where, params) =>
       (await admin.query(`select count(*)::int n from ${table} where ${where}`, params)).rows[0].n;
@@ -106,9 +106,9 @@ test('work claim exemption: Native two-step grant lifts the per-Task cap by 5 fo
     assert.equal(refused.owner_exemption_path, `/work-claims/exemption?task=${task}&scope=global`);
 
     // --- No Agent path: a Binding cannot reach either RPC. ---
-    await assert.rejects(() => anon.query('select public.clued_work_claim_exemption_confirmation_issue_v1($1)',
+    await assert.rejects(() => anon.query('select public.whimwren_work_claim_exemption_confirmation_issue_v1($1)',
       [{ task_id: task, reason: 'x' }]), /permission denied/);
-    await assert.rejects(() => anon.query('select public.clued_work_claim_exemption_grant_v1($1)',
+    await assert.rejects(() => anon.query('select public.whimwren_work_claim_exemption_grant_v1($1)',
       [{ confirmation_token: 'x', view_digest: 'x' }]), /permission denied/);
     // A delegated OAuth token (client_id claim) is not a direct human session.
     await assert.rejects(() => issue({ task_id: task, reason: 'x' }, { ...fresh(userId), client_id: 'oauth-client' }),
@@ -141,7 +141,7 @@ test('work claim exemption: Native two-step grant lifts the per-Task cap by 5 fo
     assert.deepEqual([issued.task_status.claims_last_24h, issued.task_status.max_claims_per_task_24h,
       issued.task_status.active_exemptions], [10, 10, []]);
     // Only the hash is stored; claims are still refused before step 2.
-    assert.equal(await count('clued_private.native_confirmation_tokens', 'token_hash=$1',
+    assert.equal(await count('whimwren_private.native_confirmation_tokens', 'token_hash=$1',
       [crypto.createHash('sha256').update(issued.confirmation_token).digest('hex')]), 1);
     assert.equal((await claim(task)).error_code, 'work_claim_budget_exhausted');
 
@@ -156,7 +156,7 @@ test('work claim exemption: Native two-step grant lifts the per-Task cap by 5 fo
       fresh(userId, 'sess-other'))).error_code, 'confirmation_token_binding_mismatch');
     assert.equal((await grant({ confirmation_token: issued.confirmation_token, view_digest: digest })).error_code,
       'confirmation_token_reused');
-    assert.equal(await count('clued_private.work_claim_exemptions_v1', 'task_id=$1', [task]), 0);
+    assert.equal(await count('whimwren_private.work_claim_exemptions_v1', 'task_id=$1', [task]), 0);
 
     // A wrong digest burns too.
     const second = await issue({ task_id: task, reason: 'finish the VM install today' });
@@ -173,7 +173,7 @@ test('work claim exemption: Native two-step grant lifts the per-Task cap by 5 fo
 
     // A Task edited between the steps makes the view stale.
     const fifth = await issue({ task_id: task, reason: 'finish the VM install today' });
-    committed(await call('clued_record_mutate', { operation: 'update', id: task, base_version: 1, record_type: 'task',
+    committed(await call('whimwren_record_mutate', { operation: 'update', id: task, base_version: 1, record_type: 'task',
       record_schema_version: 1, lifecycle_status: 'active', scope: 'global', idempotency_key: uuid(),
       authority: 'observed', confidence_reason: 'rename fixture', mutation: { title: 'renamed target' } }));
     assert.equal((await grant({ confirmation_token: fifth.confirmation_token, view_digest: fifth.view_digest })).error_code,
@@ -186,27 +186,27 @@ test('work claim exemption: Native two-step grant lifts the per-Task cap by 5 fo
     assert.equal(granted.exemption.extra_claims, 5);
     const lifetime = Date.parse(granted.exemption.expires_at) - Date.parse(granted.exemption.granted_at);
     assert.equal(lifetime, 24 * 3600 * 1000);
-    const receipt = (await admin.query('select * from public.clued_audit_receipts where id=$1', [granted.receipt_id])).rows[0];
+    const receipt = (await admin.query('select * from public.whimwren_audit_receipts where id=$1', [granted.receipt_id])).rows[0];
     assert.deepEqual([receipt.binding_id, receipt.operation, receipt.metadata.receipt_kind, receipt.metadata.principal],
       [null, 'work_claim_exemption_grant', 'WORK_CLAIM_EXEMPTION_GRANTED', 'native_account_session']);
     // Retrying the same step 2 (an uncertain network result) returns the same exemption.
     const again = committed(await grant({ confirmation_token: ok.confirmation_token, view_digest: ok.view_digest }));
     assert.deepEqual([again.replayed, again.exemption.exemption_id], [true, granted.exemption.exemption_id]);
-    assert.equal(await count('clued_private.work_claim_exemptions_v1', 'task_id=$1', [task]), 1);
+    assert.equal(await count('whimwren_private.work_claim_exemptions_v1', 'task_id=$1', [task]), 1);
 
     // --- Five more claims or takeovers, then refused again. ---
     let current = committed(await claim(task)).claim;
     const issuedReceipt = (await admin.query(
-      "select metadata from public.clued_audit_receipts where operation='work_claim' and object_id=$1",
+      "select metadata from public.whimwren_audit_receipts where operation='work_claim' and object_id=$1",
       [current.claim_id])).rows[0].metadata;
     assert.equal(issuedReceipt.exemption_id, granted.exemption.exemption_id);
     committed(await release(current));
     for (let i = 0; i < 3; i += 1) committed(await release(committed(await claim(task)).claim));
     current = committed(await claim(task)).claim;
     // That was the fifth; a sixth attempt, here a takeover of an expired claim, is refused.
-    await admin.query(`update clued_private.work_claims_v1
+    await admin.query(`update whimwren_private.work_claims_v1
       set expires_at=greatest(issued_at,clock_timestamp()-interval '1 second') where claim_id=$1`, [current.claim_id]);
-    const over = await call('clued_work_takeover_v1', { scope: 'global', claim_id: current.claim_id, idempotency_key: uuid() });
+    const over = await call('whimwren_work_takeover_v1', { scope: 'global', claim_id: current.claim_id, idempotency_key: uuid() });
     assert.equal(over.error_code, 'work_claim_budget_exhausted', JSON.stringify(over));
     assert.equal(over.claims_last_24h, 15);
 
@@ -216,18 +216,18 @@ test('work claim exemption: Native two-step grant lifts the per-Task cap by 5 fo
     assert.equal((await claim(other)).error_code, 'work_claim_budget_exhausted');
     const late = await issue({ task_id: other, reason: 'expiry check' });
     const lateGrant = committed(await grant({ confirmation_token: late.confirmation_token, view_digest: late.view_digest }));
-    await assert.rejects(() => admin.query('update clued_private.work_claim_exemptions_v1 set expires_at=now() where id=$1',
+    await assert.rejects(() => admin.query('update whimwren_private.work_claim_exemptions_v1 set expires_at=now() where id=$1',
       [lateGrant.exemption.exemption_id]), /work_claim_exemption_immutable/);
-    await admin.query('alter table clued_private.work_claim_exemptions_v1 disable trigger work_claim_exemptions_v1_immutable');
-    await admin.query(`update clued_private.work_claim_exemptions_v1
+    await admin.query('alter table whimwren_private.work_claim_exemptions_v1 disable trigger work_claim_exemptions_v1_immutable');
+    await admin.query(`update whimwren_private.work_claim_exemptions_v1
       set granted_at=granted_at-interval '25 hours',expires_at=expires_at-interval '25 hours' where id=$1`,
       [lateGrant.exemption.exemption_id]);
-    await admin.query('alter table clued_private.work_claim_exemptions_v1 enable trigger work_claim_exemptions_v1_immutable');
+    await admin.query('alter table whimwren_private.work_claim_exemptions_v1 enable trigger work_claim_exemptions_v1_immutable');
     assert.equal((await claim(other)).error_code, 'work_claim_budget_exhausted');
 
     // The table is closed to client roles.
-    await assert.rejects(() => human.query('select * from clued_private.work_claim_exemptions_v1'), /permission denied/);
-    await assert.rejects(() => anon.query('select * from clued_private.work_claim_exemptions_v1'), /permission denied/);
+    await assert.rejects(() => human.query('select * from whimwren_private.work_claim_exemptions_v1'), /permission denied/);
+    await assert.rejects(() => anon.query('select * from whimwren_private.work_claim_exemptions_v1'), /permission denied/);
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
     await stopCluster(server);

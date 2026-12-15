@@ -22,8 +22,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // authorized successors. Keep its real replay and separately prove the current
 // catalog rather than asking the historical seal to accept a changed body.
 async function applyQualifiedMigrations(admin, names) {
-  const targets = ['public.clued_project_mutate(text,jsonb)',
-    'public.clued_development_owner_v14(jsonb)', 'public.clued_authorization_manage_v12(jsonb)'];
+  const targets = ['public.whimwren_project_mutate(text,jsonb)',
+    'public.whimwren_development_owner_v14(jsonb)', 'public.whimwren_authorization_manage_v12(jsonb)'];
   const catalog = async () => (await admin.query(`select p.oid, p.oid::regprocedure::text signature,
     pg_get_userbyid(p.proowner) owner,p.prosecdef,p.proconfig,p.proacl::text acl
     from pg_proc p where p.oid=any($1::regprocedure[]) order by p.oid`, [targets])).rows;
@@ -48,21 +48,21 @@ async function applyQualifiedMigrations(admin, names) {
     try { await admin.query(sql); }
     catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     if (name === '20261014044323_all_contexts_authorization_v2.sql') {
-      assert.equal((await admin.query('select clued_private.authorization_serialization_ready_v2() ready')).rows[0].ready, false);
+      assert.equal((await admin.query('select whimwren_private.authorization_serialization_ready_v2() ready')).rows[0].ready, false);
     }
   }
   assert.ok(originalTargets, 'both successors run only after the bounded closeout proof');
   assert.deepEqual(await catalog(), originalTargets, 'successors preserve existing OIDs, owners, security metadata and ACL');
   await assertGatewayCloseoutBoundary(admin);
-  assert.equal((await admin.query('select clued_private.authorization_serialization_ready_v2() ready')).rows[0].ready, true);
-  assert.equal((await admin.query("select encode(sha256(convert_to(prosrc,'UTF8')),'hex') source_hash from pg_proc where oid='public.clued_project_mutate(text,jsonb)'::regprocedure")).rows[0].source_hash,
+  assert.equal((await admin.query('select whimwren_private.authorization_serialization_ready_v2() ready')).rows[0].ready, true);
+  assert.equal((await admin.query("select encode(sha256(convert_to(prosrc,'UTF8')),'hex') source_hash from pg_proc where oid='public.whimwren_project_mutate(text,jsonb)'::regprocedure")).rows[0].source_hash,
     '64503257b828c3dcf1405fc378a9d297faf559cec29a373e77e5013e2eb76262', 'retired alias keeps its sealed business body');
   for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
-    assert.equal((await admin.query("select has_function_privilege($1,'public.clued_project_mutate(text,jsonb)','EXECUTE') allowed", [role])).rows[0].allowed,
+    assert.equal((await admin.query("select has_function_privilege($1,'public.whimwren_project_mutate(text,jsonb)','EXECUTE') allowed", [role])).rows[0].allowed,
       false, role + ' cannot execute the retired alias');
   }
-  for (const signature of ['clued_private.authorization_writer_guard_v2(uuid)',
-    'clued_private.authorization_writer_require_v2(uuid)', 'clued_private.authorization_sources_view_v2(uuid)']) {
+  for (const signature of ['whimwren_private.authorization_writer_guard_v2(uuid)',
+    'whimwren_private.authorization_writer_require_v2(uuid)', 'whimwren_private.authorization_sources_view_v2(uuid)']) {
     for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
       assert.equal((await admin.query("select has_function_privilege($1,$2,'EXECUTE') allowed", [role, signature])).rows[0].allowed,
         false, `${role} cannot directly call private successor helper ${signature}`);
@@ -120,7 +120,7 @@ test('owner grants: the confirmation page narrows or widens a request\'s resourc
       ['reader', userId, ['context:read']], ['stranger', otherUser, ['context:read', 'context:write']],
     ]) {
       tokens[name] = hash();
-      bindingIds[name] = (await admin.query(`insert into public.clued_agent_bindings
+      bindingIds[name] = (await admin.query(`insert into public.whimwren_agent_bindings
         (user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic',$2,$3,$4,array['*']) returning id`, [user, name, tokens[name], scopes])).rows[0].id;
     }
@@ -146,19 +146,19 @@ test('owner grants: the confirmation page narrows or widens a request\'s resourc
     };
     const committed = (result) => { assert.equal(result.status, 'committed', JSON.stringify(result)); return result; };
     const consume = async (binding, action, resources, taskId = null) => (await admin.query(
-      'select clued_private.owner_grant_consume_v1($1,$2,$3,$4,$5) v',
+      'select whimwren_private.owner_grant_consume_v1($1,$2,$3,$4,$5) v',
       [userId, binding, action, resources, taskId])).rows[0].v;
     const confirm = async (input, claims) => {
-      const issued = await native('clued_owner_grant_confirmation_issue_v1', input, claims);
+      const issued = await native('whimwren_owner_grant_confirmation_issue_v1', input, claims);
       assert.equal(issued.status, 'issued', JSON.stringify(issued));
       return issued;
     };
     const grant = (issued, claims, digest = issued.view_digest) =>
-      native('clued_owner_grant_v1', { confirmation_token: issued.confirmation_token, view_digest: digest }, claims);
+      native('whimwren_owner_grant_v1', { confirmation_token: issued.confirmation_token, view_digest: digest }, claims);
 
     const options = async (resource) => (await admin.query(
-      'select clued_private.owner_grant_scope_options_v1($1) v', [resource])).rows[0].v;
-    const ask = async (resources, key) => committed(await agent('claude', 'clued_owner_request_v1',
+      'select whimwren_private.owner_grant_scope_options_v1($1) v', [resource])).rows[0].v;
+    const ask = async (resources, key) => committed(await agent('claude', 'whimwren_owner_request_v1',
       { action: 'release.production', resources, idempotency_key: key })).request;
     const commit = 'repo:tdoljyj/cross-memory-system/4f49b0e8';
     const record = 'record:2a31ca2a-0ece-476d-af7f-d4ee6dc4d1e0';
@@ -172,14 +172,14 @@ test('owner grants: the confirmation page narrows or widens a request\'s resourc
     assert.deepEqual(await options(record), [record], 'a record has no parent');
     assert.deepEqual(await options('storage:c1/a/b.txt'), ['storage:c1/a/b.txt', 'storage:c1/a/**', 'storage:c1/**']);
     assert.deepEqual(await options('docs/a.md'), ['docs/a.md', 'docs/**']);
-    await assert.rejects(() => anon.query('select clued_private.owner_grant_scope_options_v1($1)', [commit]),
+    await assert.rejects(() => anon.query('select whimwren_private.owner_grant_scope_options_v1($1)', [commit]),
       /permission denied/);
-    await assert.rejects(() => human.query('select clued_private.owner_request_scope_options_v1($1)', [[commit]]),
+    await assert.rejects(() => human.query('select whimwren_private.owner_request_scope_options_v1($1)', [[commit]]),
       /permission denied/);
 
     // --- The request view lists the options for each requested resource. ---
     const both = await ask([commit, record], 'scope-both');
-    const viewed = await native('clued_owner_request_view_v1', { request_id: both.request_id });
+    const viewed = await native('whimwren_owner_request_view_v1', { request_id: both.request_id });
     assert.deepEqual(viewed.resource_options, [
       { resource: commit, options: [commit, 'repo:tdoljyj/cross-memory-system/**'] },
       { resource: record, options: [record] },
@@ -194,9 +194,9 @@ test('owner grants: the confirmation page narrows or widens a request\'s resourc
     assert.deepEqual(widened.grant.resources.slice().sort(), [record, 'repo:tdoljyj/cross-memory-system/**'].sort());
     assert.ok(await consume(bindingIds.claude, 'release.production', ['repo:tdoljyj/cross-memory-system/ffffffff']),
       'a widened grant covers another commit');
-    assert.equal((await native('clued_owner_request_view_v1', { request_id: both.request_id })).request.status, 'granted');
+    assert.equal((await native('whimwren_owner_request_view_v1', { request_id: both.request_id })).request.status, 'granted');
 
-    committed(await native('clued_owner_grant_revoke_v1', { grant_id: widened.grant.grant_id }));
+    committed(await native('whimwren_owner_grant_revoke_v1', { grant_id: widened.grant.grant_id }));
 
     // --- Narrow: keep one row; only that resource is granted. ---
     const narrowReq = await ask([commit, record], 'scope-narrow');
@@ -209,7 +209,7 @@ test('owner grants: the confirmation page narrows or widens a request\'s resourc
 
     // --- Refused: anything not offered, empty, other kinds, typed text, "once". ---
     const refusedReq = await ask([commit], 'scope-refused');
-    const refuse = async (input) => (await native('clued_owner_grant_confirmation_issue_v1',
+    const refuse = async (input) => (await native('whimwren_owner_grant_confirmation_issue_v1',
       { request_id: refusedReq.request_id, ...input })).error_code;
     for (const [resources, code] of [
       [['repo:tdoljyj/**'], 'owner_grant_resources_not_offered'],
@@ -238,7 +238,7 @@ test('owner grants: the confirmation page narrows or widens a request\'s resourc
     // Current-chain behavior above is qualified independently of the bounded
     // historical closeout replay performed before applying the successors.
     await assertGatewayCloseoutBoundary(admin);
-    assert.equal((await admin.query('select clued_private.authorization_serialization_ready_v2() ready')).rows[0].ready, true);
+    assert.equal((await admin.query('select whimwren_private.authorization_serialization_ready_v2() ready')).rows[0].ready, true);
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
     await stopCluster(server);

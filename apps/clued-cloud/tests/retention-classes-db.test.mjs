@@ -6,7 +6,7 @@
 //   schemas          the schemas this check covers: every table in them must be declared;
 //   excludedSchemas  schema -> why its tables are not declared here;
 //   tables           "<schema>.<table>" -> { class, ... } with class one of
-//     rule       { rule }: the clued_private.retention_rule_*_v<n>(timestamptz) returns integer function that clears it
+//     rule       { rule }: the whimwren_private.retention_rule_*_v<n>(timestamptz) returns integer function that clears it
 //                (the daily retention sweep calls every such function);
 //     canonical  the user's own content;
 //     state      { reason }: bounded by the number of entities, and why;
@@ -40,7 +40,7 @@ const INVENTORY_SQL = `select n.nspname as schema, c.relname as name
 // The functions the retention sweep discovers: the same name pattern and signature.
 const RULES_SQL = `select p.proname as name
   from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'clued_private' and p.proname ~ '^retention_rule_[a-z0-9_]+_v[0-9]+$'
+  where n.nspname = 'whimwren_private' and p.proname ~ '^retention_rule_[a-z0-9_]+_v[0-9]+$'
     and p.pronargs = 1 and p.proargtypes[0] = 'timestamptz'::regtype and p.prorettype = 'integer'::regtype`;
 
 async function inventory(db) {
@@ -73,8 +73,8 @@ function retentionErrors(registry, { tables, rules }, today = shanghaiToday()) {
     else if (!present.has(name)) errors.push(`${name}: declared but no such table after the migrations`);
     switch (entry?.class) {
       case 'rule':
-        if (!RULE_NAME.test(entry.rule ?? '')) errors.push(`${label}: rule must name a clued_private.retention_rule_*_v<n> function`);
-        else if (!rules.has(entry.rule)) errors.push(`${label}: clued_private.${entry.rule}(timestamptz) returns integer does not exist`);
+        if (!RULE_NAME.test(entry.rule ?? '')) errors.push(`${label}: rule must name a whimwren_private.retention_rule_*_v<n> function`);
+        else if (!rules.has(entry.rule)) errors.push(`${label}: whimwren_private.${entry.rule}(timestamptz) returns integer does not exist`);
         break;
       case 'canonical':
         break;
@@ -147,7 +147,8 @@ const RECEIPT_FUNCTIONS_SQL = `select n.nspname || '.' || p.proname as name, p.p
     coalesce(p.proargnames, '{}'::text[]) as names, coalesce(p.proargmodes::text[], '{}'::text[]) as modes
   from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
   join pg_catalog.pg_language l on l.oid = p.prolang
-  where l.lanname in ('sql', 'plpgsql') and n.nspname not in ('pg_catalog', 'information_schema')`;
+  where l.lanname in ('sql', 'plpgsql') and n.nspname not in ('pg_catalog', 'information_schema')
+    and n.nspname not in ('whimwren_private', 'whimwren_storage_source', 'whimwren_watchdog') -- B5b: old-name shims only forward`;
 
 async function receiptFunctions(db) {
   return (await db.query(RECEIPT_FUNCTIONS_SQL)).rows.map((row) => ({ name: row.name, body: row.body,
@@ -232,7 +233,7 @@ function concatParts(expr, params) {
 
 const escapeRe = (value) => value.replace(/[.*+?^{}()|[\]\\]/g, (c) => '\\' + c).replace(/[$]/g, '\\x24');
 
-// Every place a function writes an operation name into public.clued_audit_receipts: each VALUES row of a direct insert,
+// Every place a function writes an operation name into public.whimwren_audit_receipts: each VALUES row of a direct insert,
 // and each call to a writer. A writer is a function whose site is built only from literals and its own parameters, so
 // its callers' arguments are substituted (to a fixpoint): ci_apply_v1's kind||'_apply' called with 'ci_node' writes
 // ci_node_apply. A site of literals only is a literal name; any opaque part (a variable, CASE, call, named or missing
@@ -242,7 +243,7 @@ function receiptWrites(functions) {
   const writers = new Map();
   const sitesOf = (fn) => {
     const sites = [];
-    for (const match of fn.shape.matchAll(/(?<![a-z0-9_$.])insert\s+into\s+(?:public\s*\.\s*)?clued_audit_receipts(?![a-z0-9_$])/gi)) {
+    for (const match of fn.shape.matchAll(/(?<![a-z0-9_$.])insert\s+into\s+(?:public\s*\.\s*)?whimwren_audit_receipts(?![a-z0-9_$])/gi)) {
       const after = match.index + match[0].length;
       const columns = /^\s*\(/.exec(fn.shape.slice(after));
       if (!columns) { sites.push([{ opaque: 'insert without a column list' }]); continue; }
@@ -325,7 +326,7 @@ test('every table the migrations create declares its retention class', { timeout
     assert.ok(replayed.tables.length > 200, `${replayed.tables.length} tables`);
     const registry = JSON.parse(await fs.readFile(REGISTRY, 'utf8'));
     let traceOperations = null;
-    try { traceOperations = (await db.query('select clued_private.retention_receipt_trace_operations_v1() ops')).rows[0].ops; }
+    try { traceOperations = (await db.query('select whimwren_private.retention_receipt_trace_operations_v1() ops')).rows[0].ops; }
     catch { traceOperations = null; }
     const writes = receiptWrites(await receiptFunctions(db));
 
@@ -346,9 +347,9 @@ test('every table the migrations create declares its retention class', { timeout
     const edited = (change) => { const copy = structuredClone(registry); change(copy); return copy; };
 
     await t.test('a new table is red until it is declared', () => withFixture(
-      'create table clued_private.retention_fixture_unlisted_v1(id bigint primary key)', (state) => {
-        assert.deepEqual(retentionErrors(registry, state), ['clued_private.retention_fixture_unlisted_v1: no retention class declared']);
-        const declared = edited((copy) => { copy.tables['clued_private.retention_fixture_unlisted_v1'] = { class: 'canonical' }; });
+      'create table whimwren_private.retention_fixture_unlisted_v1(id bigint primary key)', (state) => {
+        assert.deepEqual(retentionErrors(registry, state), ['whimwren_private.retention_fixture_unlisted_v1: no retention class declared']);
+        const declared = edited((copy) => { copy.tables['whimwren_private.retention_fixture_unlisted_v1'] = { class: 'canonical' }; });
         assert.deepEqual(retentionErrors(declared, state), []);
       }));
 
@@ -367,8 +368,8 @@ test('every table the migrations create declares its retention class', { timeout
       }));
 
     await t.test('a declared table that no longer exists is red', () => {
-      const stale = edited((copy) => { copy.tables['clued_private.retention_fixture_dropped_v1'] = { class: 'canonical' }; });
-      assert.deepEqual(retentionErrors(stale, replayed), ['clued_private.retention_fixture_dropped_v1: declared but no such table after the migrations']);
+      const stale = edited((copy) => { copy.tables['whimwren_private.retention_fixture_dropped_v1'] = { class: 'canonical' }; });
+      assert.deepEqual(retentionErrors(stale, replayed), ['whimwren_private.retention_fixture_dropped_v1: declared but no such table after the migrations']);
       const outside = edited((copy) => { copy.tables['auth.users'] = { class: 'canonical' }; });
       assert.deepEqual(retentionErrors(outside, replayed), ['auth.users: declared outside the checked schemas']);
     });
@@ -405,33 +406,33 @@ test('every table the migrations create declares its retention class', { timeout
     });
 
     await t.test('rule names an existing retention_rule function with the sweep signature', () => withFixture(
-      `create function clued_private.retention_rule_fixture_v1(p_at timestamptz) returns integer language sql as $$select 0$$;
-       create function clued_private.retention_rule_fixture_text_v1(p_at text) returns integer language sql as $$select 0$$;`, (state) => {
+      `create function whimwren_private.retention_rule_fixture_v1(p_at timestamptz) returns integer language sql as $$select 0$$;
+       create function whimwren_private.retention_rule_fixture_text_v1(p_at text) returns integer language sql as $$select 0$$;`, (state) => {
         const rule = (name) => edited((r) => { r.tables[someTable] = { class: 'rule', rule: name }; });
         assert.deepEqual(retentionErrors(rule('retention_rule_fixture_v1'), state), []);
         assert.deepEqual(retentionErrors(rule('retention_rule_fixture_v1'), replayed),
-          [`${someTable} (rule): clued_private.retention_rule_fixture_v1(timestamptz) returns integer does not exist`]);
+          [`${someTable} (rule): whimwren_private.retention_rule_fixture_v1(timestamptz) returns integer does not exist`]);
         assert.deepEqual(retentionErrors(rule('retention_rule_fixture_text_v1'), state),
-          [`${someTable} (rule): clued_private.retention_rule_fixture_text_v1(timestamptz) returns integer does not exist`]);
+          [`${someTable} (rule): whimwren_private.retention_rule_fixture_text_v1(timestamptz) returns integer does not exist`]);
         assert.deepEqual(retentionErrors(rule('cleanup_everything'), state),
-          [`${someTable} (rule): rule must name a clued_private.retention_rule_*_v<n> function`]);
+          [`${someTable} (rule): rule must name a whimwren_private.retention_rule_*_v<n> function`]);
       }));
 
     // The declarations named by the design: the B1 tables, the receipts and the other undecided tables, and the third archive batch.
     await t.test('the tables the shrink design names carry its classes', () => {
       const classOf = (name) => registry.tables[name]?.class;
-      assert.deepEqual(registry.tables['public.clued_audit_receipts'], { class: 'rule', rule: 'retention_rule_audit_receipts_v1' });
-      assert.equal(classOf('clued_private.merge_measurement_events_v1'), 'pending', 'clued_private.merge_measurement_events_v1');
-      assert.equal(registry.tables['clued_private.merge_measurement_events_v1'].expiresOn, '2026-12-29', 'clued_private.merge_measurement_events_v1');
-      assert.deepEqual(registry.tables['clued_private.work_claim_execution_admissions_v1'],
+      assert.deepEqual(registry.tables['public.whimwren_audit_receipts'], { class: 'rule', rule: 'retention_rule_audit_receipts_v1' });
+      assert.equal(classOf('whimwren_private.merge_measurement_events_v1'), 'pending', 'whimwren_private.merge_measurement_events_v1');
+      assert.equal(registry.tables['whimwren_private.merge_measurement_events_v1'].expiresOn, '2026-12-29', 'whimwren_private.merge_measurement_events_v1');
+      assert.deepEqual(registry.tables['whimwren_private.work_claim_execution_admissions_v1'],
         { class: 'rule', rule: 'retention_rule_execution_admissions_v1' });
-      assert.equal(registry.tables['clued_private.ci_jobs_v1'].class, 'ledger', 'clued_private.ci_jobs_v1');
-      for (const name of ['public.clued_context_checkpoints', 'public.clued_context_events',
-        'public.clued_checkpoint_event_absorptions', 'clued_private.search_text_v1']) assert.equal(classOf(name), 'canonical', name);
+      assert.equal(registry.tables['whimwren_private.ci_jobs_v1'].class, 'ledger', 'whimwren_private.ci_jobs_v1');
+      for (const name of ['public.whimwren_context_checkpoints', 'public.whimwren_context_events',
+        'public.whimwren_checkpoint_event_absorptions', 'whimwren_private.search_text_v1']) assert.equal(classOf(name), 'canonical', name);
       // B1a and B1b merge before this change (design §12, B1a 与 B2 的衔接): their rules, which the replayed migrations create.
-      assert.deepEqual(registry.tables['public.clued_memory_audit'], { class: 'rule', rule: 'retention_rule_memory_audit_v1' });
-      assert.deepEqual(registry.tables['public.clued_continuity_sessions'], { class: 'rule', rule: 'retention_rule_session_payload_v1' });
-      assert.deepEqual(registry.tables['clued_private.imprint_record_history_v1'], { class: 'rule', rule: 'retention_rule_imprint_history_v1' });
+      assert.deepEqual(registry.tables['public.whimwren_memory_audit'], { class: 'rule', rule: 'retention_rule_memory_audit_v1' });
+      assert.deepEqual(registry.tables['public.whimwren_continuity_sessions'], { class: 'rule', rule: 'retention_rule_session_payload_v1' });
+      assert.deepEqual(registry.tables['whimwren_private.imprint_record_history_v1'], { class: 'rule', rule: 'retention_rule_imprint_history_v1' });
       for (const schema of ['mtpe_m0_test', 'mtpe_m0_work']) assert.ok(nonEmpty(registry.excludedSchemas[schema]), schema);
     });
 
@@ -456,33 +457,33 @@ test('every table the migrations create declares its retention class', { timeout
     // A function added by a migration that writes a computed name is red until receiptWriters lists it, and a name a
     // pass-through writer is called with (kind||'_done' with 'ci_fixture') is red until registered.
     await t.test('a computed operation name is red until its function lists the names it writes', () => withFixture(`
-      create function clued_private.retention_fixture_receipt_v1(u uuid, p uuid, step text) returns uuid
+      create function whimwren_private.retention_fixture_receipt_v1(u uuid, p uuid, step text) returns uuid
         language plpgsql as $$ declare op text := 'fixture_' || step; begin
-          return clued_private.ci_receipt_v1(u, p, 'ci_fixture_'||op, 'fixture', '{}'::jsonb);
+          return whimwren_private.ci_receipt_v1(u, p, 'ci_fixture_'||op, 'fixture', '{}'::jsonb);
         end $$;
-      create function clued_private.retention_fixture_kind_v1(u uuid, p uuid, kind text) returns uuid
-        language sql as $$ select clued_private.ci_receipt_v1(u, p, kind||'_done', 'fixture', '{}'::jsonb) $$;
-      create function clued_private.retention_fixture_kind_caller_v1(u uuid, p uuid) returns uuid
-        language sql as $$ select clued_private.retention_fixture_kind_v1(u, p, 'ci_fixture') $$;`, async () => {
+      create function whimwren_private.retention_fixture_kind_v1(u uuid, p uuid, kind text) returns uuid
+        language sql as $$ select whimwren_private.ci_receipt_v1(u, p, kind||'_done', 'fixture', '{}'::jsonb) $$;
+      create function whimwren_private.retention_fixture_kind_caller_v1(u uuid, p uuid) returns uuid
+        language sql as $$ select whimwren_private.retention_fixture_kind_v1(u, p, 'ci_fixture') $$;`, async () => {
       const fixtureWrites = receiptWrites(await receiptFunctions(db));
       const before = receiptRegistrationErrors(registry, { traceOperations, writes });
       const added = (r) => receiptRegistrationErrors(r, { traceOperations, writes: fixtureWrites })
         .filter((error) => !before.includes(error));
       assert.deepEqual(added(registry), [
         "receiptOperations: operation literal 'ci_fixture_done' is not registered",
-        "receiptWriters: clued_private.retention_fixture_receipt_v1 writes a computed operation name ('ci_fixture_'||op); list the names it writes",
+        "receiptWriters: whimwren_private.retention_fixture_receipt_v1 writes a computed operation name ('ci_fixture_'||op); list the names it writes",
       ]);
       const declared = edited((r) => {
         r.receiptOperations = { ...r.receiptOperations, ci_fixture_done: 'evidence', ci_fixture_step: 'evidence' };
-        r.receiptWriters = { ...r.receiptWriters, 'clued_private.retention_fixture_receipt_v1': ['ci_fixture_step'] };
+        r.receiptWriters = { ...r.receiptWriters, 'whimwren_private.retention_fixture_receipt_v1': ['ci_fixture_step'] };
       });
       assert.deepEqual(added(declared), []);
       const misshapen = edited((r) => {
         r.receiptOperations = { ...r.receiptOperations, ci_fixture_done: 'evidence', fixture_step: 'evidence' };
-        r.receiptWriters = { ...r.receiptWriters, 'clued_private.retention_fixture_receipt_v1': ['fixture_step'] };
+        r.receiptWriters = { ...r.receiptWriters, 'whimwren_private.retention_fixture_receipt_v1': ['fixture_step'] };
       });
       assert.deepEqual(added(misshapen),
-        ["receiptWriters.clued_private.retention_fixture_receipt_v1: no listed name has the shape of 'ci_fixture_'||op"]);
+        ["receiptWriters.whimwren_private.retention_fixture_receipt_v1: no listed name has the shape of 'ci_fixture_'||op"]);
     }));
 
     t.diagnostic(`replayed ${names.length} migrations; ${replayed.tables.length} tables`);

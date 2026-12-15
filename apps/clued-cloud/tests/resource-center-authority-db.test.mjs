@@ -85,7 +85,7 @@ async function qualifyCurrentCallers(t, admin, client, closeoutSql) {
   const nonce = crypto.randomUUID(), proof = crypto.createHash("sha256").update(nonce).digest("hex");
   const managedRoot = "/g6-" + nonce + "/Clued_资料中心", track = managedRoot + "/20_P_产品与体验";
   const rootId = "g6-root-" + nonce, parentId = "g6-parent-" + nonce, trackId = "g6-track-" + nonce;
-  const register = async input => (await admin.query("select public.clued_resource_center_admin_v1($1,$2::jsonb) value",
+  const register = async input => (await admin.query("select public.whimwren_resource_center_admin_v1($1,$2::jsonb) value",
     [USER, JSON.stringify({ source_decision_id: DECISION, idempotency_key: crypto.randomUUID(), ...input })])).rows[0].value;
   const profile = await register({ action: "profile_register", project_id: PROJECT, profile_version: "g6/1",
     managed_root: managedRoot, root_folder_id: rootId, root_parent_id: parentId, root_folder_version: "1" });
@@ -106,16 +106,16 @@ async function qualifyCurrentCallers(t, admin, client, closeoutSql) {
       delete_authority: false, artifact_authority_version: null, duplicate_bytes: false,
       currentness_identity: null, workspace_version: null } };
   await t.test("current gateway resolves real registered authority while invalid proof and old callers remain denied", async () => {
-    const result = await workerGatewayRpc(gateway, "clued_resource_center_authority_v1", proof, request);
+    const result = await workerGatewayRpc(gateway, "whimwren_resource_center_authority_v1", proof, request);
     assert.equal(result.status, "resolved");
     assert.match(result.authority.currentness_identity, /^decision:/);
-    const before = (await admin.query("select count(*)::int n from public.clued_audit_receipts")).rows[0].n;
-    assert.equal((await workerGatewayRpc(gateway, "clued_resource_center_authority_v1", "f".repeat(64), request)).status, "denied");
+    const before = (await admin.query("select count(*)::int n from public.whimwren_audit_receipts")).rows[0].n;
+    assert.equal((await workerGatewayRpc(gateway, "whimwren_resource_center_authority_v1", "f".repeat(64), request)).status, "denied");
     for (const role of ["anon", "authenticated"]) {
       await ci.query(`set role ${role}`);
-      await assert.rejects(ci.query("select public.clued_resource_center_authority_v1($1,$2::jsonb)", [proof, JSON.stringify(request)]), /permission denied/);
+      await assert.rejects(ci.query("select public.whimwren_resource_center_authority_v1($1,$2::jsonb)", [proof, JSON.stringify(request)]), /permission denied/);
     }
-    assert.equal((await admin.query("select count(*)::int n from public.clued_audit_receipts")).rows[0].n, before);
+    assert.equal((await admin.query("select count(*)::int n from public.whimwren_audit_receipts")).rows[0].n, before);
   });
   await t.test("current Native account list and scoped anon CI holders are legal without gateway impersonation", async () => {
     const session = crypto.randomUUID(), ciProof = crypto.createHash("sha256").update(crypto.randomUUID()).digest("hex");
@@ -123,28 +123,28 @@ async function qualifyCurrentCallers(t, admin, client, closeoutSql) {
     await native.query("set role authenticated");
     await native.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",
       [USER, JSON.stringify({ sub: USER, role: "authenticated", session_id: session })]);
-    const listed = (await native.query("select public.clued_storage_account_v1($1::jsonb) value", [JSON.stringify({ action: "list" })])).rows[0].value;
+    const listed = (await native.query("select public.whimwren_storage_account_v1($1::jsonb) value", [JSON.stringify({ action: "list" })])).rows[0].value;
     assert.ok(Array.isArray(listed.connections));
-    const binding = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    const binding = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Current G6 CI fixture',$2,array['context:read','context:write'],array['*']) returning id`, [USER, ciProof])).rows[0].id;
-    const receipt = (await admin.query(`insert into public.clued_audit_receipts(user_id,context_key,operation,object_type,object_id,metadata)
+    const receipt = (await admin.query(`insert into public.whimwren_audit_receipts(user_id,context_key,operation,object_type,object_id,metadata)
       values($1,'global','binding_role_set','binding',$2,'{}') returning id`, [USER, binding])).rows[0].id;
-    await admin.query("insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id) values($1,$2,'ci-admission',now(),$3)",
+    await admin.query("insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id) values($1,$2,'ci-admission',now(),$3)",
       [USER, binding, receipt]);
     await ci.query("set role anon");
-    const before = (await admin.query("select count(*)::int n from public.clued_audit_receipts")).rows[0].n;
-    const holders = (await ci.query("select public.clued_work_merge_slot_holders_v1($1,$2::jsonb) value",
+    const before = (await admin.query("select count(*)::int n from public.whimwren_audit_receipts")).rows[0].n;
+    const holders = (await ci.query("select public.whimwren_work_merge_slot_holders_v1($1,$2::jsonb) value",
       [ciProof, JSON.stringify({ scope: "global", repository: "synthetic/resource-center-g6" })])).rows[0].value;
     assert.equal(holders.status, "ok"); assert.deepEqual(holders.holders, []);
     assert.equal(holders.reason, undefined, "a real CI-admission Binding must pass authority, not return a denied empty result");
-    assert.equal((await admin.query("select count(*)::int n from public.clued_audit_receipts")).rows[0].n, before);
+    assert.equal((await admin.query("select count(*)::int n from public.whimwren_audit_receipts")).rows[0].n, before);
   });
   await t.test("retired jobs_v2 and project aliases stay inaccessible to every API role after closeout", async () => {
-    for (const signature of ["public.clued_storage_jobs_v2(text,jsonb)", "public.clued_project_mutate(text,jsonb)"]) {
+    for (const signature of ["public.whimwren_storage_jobs_v2(text,jsonb)", "public.whimwren_project_mutate(text,jsonb)"]) {
       for (const role of ["anon", "authenticated", "service_role", "clued_worker_gateway"])
         assert.equal((await admin.query("select has_function_privilege($1,$2,'EXECUTE') yes", [role, signature])).rows[0].yes, false);
     }
-    await assert.rejects(gateway.query("select public.clued_storage_jobs_v2($1,'{}'::jsonb)", [proof]), /permission denied/);
+    await assert.rejects(gateway.query("select public.whimwren_storage_jobs_v2($1,'{}'::jsonb)", [proof]), /permission denied/);
     await assertGatewayCloseoutBoundary(admin);
   });
 }
@@ -240,23 +240,23 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
             if (!legacyExpiry && name === "20260927232454_resource_center_binding_expiry_compat_v1.sql") {
               // Model the deployed shape only in this ephemeral database. Prove the
               // native readback fails before this successor and works after it.
-              await admin.query("alter table public.clued_agent_bindings drop column expires_at restrict");
+              await admin.query("alter table public.whimwren_agent_bindings drop column expires_at restrict");
               const native = server.getPgClient();
               try {
                 await native.connect();
                 await native.query("set role authenticated");
                 await native.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",
                   [refreshUpgrade.user,JSON.stringify({sub:refreshUpgrade.user,session_id:refreshUpgrade.session})]);
-                const read = () => native.query("select public.clued_storage_account_v1($1::jsonb) value",
+                const read = () => native.query("select public.whimwren_storage_account_v1($1::jsonb) value",
                   [JSON.stringify({action:"client_grants",connection_id:refreshUpgrade.connections[0].id})]);
-                const before = (await admin.query("select count(*)::int n from public.clued_audit_receipts")).rows[0].n;
+                const before = (await admin.query("select count(*)::int n from public.whimwren_audit_receipts")).rows[0].n;
                 await t.test("deployed missing-column readback reproduces before the exact successor",async()=>{
                   await assert.rejects(read(),/column b\.expires_at does not exist/);
                 });
                 await admin.query(await fs.readFile(path.join(migrationDir,name),"utf8"));
                 await t.test("the same native readback succeeds after the successor without a receipt or schema expansion",async()=>{
                   assert.deepEqual((await read()).rows[0].value.grants,[]);
-                  assert.equal((await admin.query("select count(*)::int n from public.clued_audit_receipts")).rows[0].n,before);
+                  assert.equal((await admin.query("select count(*)::int n from public.whimwren_audit_receipts")).rows[0].n,before);
                 });
               } finally {await native.end();}
               continue;
@@ -270,7 +270,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
         await allowRawTestBindings(admin);
         await allowTestIssuerCredentials(admin);
         await t.test("Binding schema explicitly covers deployed missing-column and optional legacy shapes",async()=>{
-          const has=(await admin.query("select exists(select 1 from information_schema.columns where table_schema='public' and table_name='clued_agent_bindings' and column_name='expires_at') present")).rows[0].present;
+          const has=(await admin.query("select exists(select 1 from information_schema.columns where table_schema='public' and table_name='whimwren_agent_bindings' and column_name='expires_at') present")).rows[0].present;
           assert.equal(has,legacyExpiry);
         });
         if (!legacyExpiry) {
@@ -280,10 +280,10 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
           });
         }
         await admin.query("insert into auth.users(id,email) values($1,'owner@example.invalid')", [USER]);
-        await admin.query("insert into public.clued_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at)" +
+        await admin.query("insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at)" +
           " values($1,$2,'Resource Center','resource center',$3,'confirmed',now())",
         [PROJECT, USER, "project:" + PROJECT]);
-        await admin.query("insert into public.clued_memories(" +
+        await admin.query("insert into public.whimwren_memories(" +
           "id,user_id,title,content,scope,project_id,record_type,status,record_schema_version,lifecycle_status," +
           "canonical_scope,type_fields,relations,source_refs,authority,confidence_reason)" +
           " values($1,$2,'Owner approval','Temporary test objects only','project',$3,'decision','active',1,'active'," +
@@ -370,7 +370,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
     }
 
     const adminCall = async (input) => (await admin.query(
-      "select public.clued_resource_center_admin_v1($1,$2::jsonb) value",
+      "select public.whimwren_resource_center_admin_v1($1,$2::jsonb) value",
       [USER, JSON.stringify({
         idempotency_key: crypto.randomUUID(), source_decision_id: DECISION, ...input,
       })],
@@ -386,7 +386,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
       const profileId = registered.target_refs.find((ref) => ref.role === "primary").id;
       assert.ok(profileId);
       assert.equal((await admin.query(
-        "select status from public.clued_audit_receipts where id=$1", [registered.receipt_id],
+        "select status from public.whimwren_audit_receipts where id=$1", [registered.receipt_id],
       )).rows[0].status, "committed");
 
       const track = await adminCall({
@@ -430,7 +430,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
         provider_identity: providerIdentity, mutation, ...overrides,
       };
       return (await anon.query(
-        "select public.clued_resource_center_authority_v1($1,$2::jsonb) value",
+        "select public.whimwren_resource_center_authority_v1($1,$2::jsonb) value",
         [tokenHash, JSON.stringify(request)],
       )).rows[0].value;
     };
@@ -457,7 +457,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
       const ACCESS = "a1".repeat(32), OTHER = "b2".repeat(32), SHARED = "c3".repeat(32);
       const MID = TRACK + "/中间", MID_ID = "drive-mid-id";
       const query = async (sql, args) => (await admin.query(sql, args)).rows[0];
-      const rowOf = path => query(`select * from clued_private.resource_center_artifacts_v1
+      const rowOf = path => query(`select * from whimwren_private.resource_center_artifacts_v1
         where profile_id=$1 and path=$2 and state='active'`, [profileId, path]);
       const update = async (path, extra) => {
         const row = await rowOf(path);
@@ -467,7 +467,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
         assert.equal(result.status, "committed", JSON.stringify(result));
       };
       const match2 = async (...args) => (await query(
-        "select clued_private.resource_center_directory_match_v2($1,$2,$3,$4,$5) value", args)).value;
+        "select whimwren_private.resource_center_directory_match_v2($1,$2,$3,$4,$5) value", args)).value;
       assert.equal(await match2("3", null, null, "version", "3"), "match");
       assert.equal(await match2("3", null, null, "version", "4"), "version_mismatch");
       assert.equal(await match2("3", null, null, "version", null), "version_mismatch");
@@ -482,7 +482,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
       assert.equal(await match2("3", SHARED, ACCESS, "sharing", SHARED), "match_changed");
       assert.equal(await match2("3", null, ACCESS, "version", "3"), "match_changed");
 
-      const parents = async value => (await query("select clued_private.resource_center_ancestor_parents_v1($1::jsonb) value",
+      const parents = async value => (await query("select whimwren_private.resource_center_ancestor_parents_v1($1::jsonb) value",
         [JSON.stringify(value)])).value;
       assert.deepEqual(await parents({ operation: "create", destination_path: MID + "/x" }), [MID]);
       assert.deepEqual(await parents({ operation: "move", source_path: TRACK + "/a", destination_path: MID + "/a" }), [TRACK, MID].sort());
@@ -497,8 +497,8 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
       await update(TRACK, { provider_access_digest: ACCESS });
       const root = await rowOf(ROOT);
       const createMutation = { ...mutation, destination_path: MID + "/新目录" };
-      const descriptor = (await query(`select clued_private.storage_ancestor_match_v1(p,$2,$3::jsonb) value
-        from clued_private.resource_center_profiles_v1 p where id=$1`, [profileId, USER, JSON.stringify(createMutation)])).value;
+      const descriptor = (await query(`select whimwren_private.storage_ancestor_match_v1(p,$2,$3::jsonb) value
+        from whimwren_private.resource_center_profiles_v1 p where id=$1`, [profileId, USER, JSON.stringify(createMutation)])).value;
       assert.deepEqual(descriptor, [
         { path: ROOT, provider_file_id: ROOT_ID, match: "version" },
         { path: TRACK, provider_file_id: TRACK_ID, match: "access" },
@@ -568,15 +568,15 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
       // A file move works in both folders; the source folder is a parent_.
       const move = { ...mutation, operation: "move", target_kind: "file", directory_semantics: null,
         source_path: TRACK + "/文件.txt", destination_path: MID + "/文件.txt" };
-      assert.deepEqual((await query(`select clued_private.storage_ancestor_match_v1(p,$2,$3::jsonb) value
-        from clued_private.resource_center_profiles_v1 p where id=$1`, [profileId, USER, JSON.stringify(move)])).value.map(e => e.path), [ROOT, TRACK, MID]);
-      const moveMatch = async ancestors => (await query(`select clued_private.resource_center_ancestors_match_v1(p,$2::jsonb,$3::jsonb) value
-        from clued_private.resource_center_profiles_v1 p where id=$1`, [profileId, JSON.stringify({ ancestors }), JSON.stringify(move)])).value;
+      assert.deepEqual((await query(`select whimwren_private.storage_ancestor_match_v1(p,$2,$3::jsonb) value
+        from whimwren_private.resource_center_profiles_v1 p where id=$1`, [profileId, USER, JSON.stringify(move)])).value.map(e => e.path), [ROOT, TRACK, MID]);
+      const moveMatch = async ancestors => (await query(`select whimwren_private.resource_center_ancestors_match_v1(p,$2::jsonb,$3::jsonb) value
+        from whimwren_private.resource_center_profiles_v1 p where id=$1`, [profileId, JSON.stringify({ ancestors }), JSON.stringify(move)])).value;
       assert.equal(await moveMatch(digestChain), "match");
       assert.equal(await moveMatch([digestChain[0], { ...digestChain[1], value: OTHER }, digestChain[2]]), "parent_sharing_changed");
 
       // settle_verified compares registry ancestors by identity, mode and value.
-      const identity = async rows => (await query("select clued_private.resource_center_ancestor_rows_identity_v1($1::jsonb) value",
+      const identity = async rows => (await query("select whimwren_private.resource_center_ancestor_rows_identity_v1($1::jsonb) value",
         [JSON.stringify(rows)])).value;
       const saved = [await rowOf(ROOT), await rowOf(TRACK), await rowOf(MID)].map(row => JSON.parse(JSON.stringify(row)));
       const same = saved.map(row => ({ ...row, version: Number(row.version) + 1, updated_at: "2026-10-08T00:00:00Z", receipt_id: crypto.randomUUID(),
@@ -605,7 +605,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
 
     await check("journalRecovery", "durable journal fences restart, start replay and uncertain effects", async () => {
       const journal = async (input, client = admin) => (await client.query(
-        "select public.clued_resource_center_mutation_journal_v1($1,$2::jsonb) value",
+        "select public.whimwren_resource_center_mutation_journal_v1($1,$2::jsonb) value",
         [USER, JSON.stringify({ profile_id: profileId, source_decision_id: DECISION,
           idempotency_key: crypto.randomUUID(), ...input })],
       )).rows[0].value;
@@ -643,7 +643,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
         const unknown = await journal({ ...bound, action: "uncertain", base_version: 2 });
         assert.equal(unknown.state, "uncertain");
         // Expiry is not a lock-release mechanism once the effect might exist.
-        await admin.query("update clued_private.resource_center_mutations_v1 set expires_at=now()-interval '1 hour' where id=$1", [prepared.intent_id]);
+        await admin.query("update whimwren_private.resource_center_mutations_v1 set expires_at=now()-interval '1 hour' where id=$1", [prepared.intent_id]);
         assert.equal((await journal({ ...prepare, request_key: "after-restart" }, competitor)).status, "rejected");
         assert.equal((await journal({ ...bound, action: "cancel", base_version: 3 })).status, "rejected");
         const postcondition = { path: mutation.destination_path, parent_id: TRACK_ID,
@@ -655,22 +655,22 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
         assert.equal(finalized.state, "committed");
         assert.equal(finalized.final_result.status, "committed");
         assert.equal(finalized.execution_permitted, false);
-        const receipt = await admin.query("select status from public.clued_audit_receipts where id=$1", [finalized.receipt_id]);
+        const receipt = await admin.query("select status from public.whimwren_audit_receipts where id=$1", [finalized.receipt_id]);
         assert.equal(receipt.rows[0].status, "committed");
         assert.equal((await journal({ ...bound, action: "inspect" }, competitor)).status, "committed");
-        assert.equal((await admin.query("select count(*)::int n from clued_private.resource_center_artifacts_v1 where provider_file_id='journal-created-topic'")).rows[0].n, 1);
+        assert.equal((await admin.query("select count(*)::int n from whimwren_private.resource_center_artifacts_v1 where provider_file_id='journal-created-topic'")).rows[0].n, 1);
       } finally {
         await competitor.end();
       }
       // Keep later read-resolver fixtures independent of this created topic.
-      const artifact = (await admin.query("select id,version from clued_private.resource_center_artifacts_v1 where provider_file_id='journal-created-topic'")).rows[0];
+      const artifact = (await admin.query("select id,version from whimwren_private.resource_center_artifacts_v1 where provider_file_id='journal-created-topic'")).rows[0];
       assert.equal((await adminCall({ action: "artifact_revoke", profile_id: profileId,
         artifact_id: artifact.id, base_version: artifact.version })).status, "committed");
     });
 
     await check("expiredJournal", "expired unstarted journal can cancel but cannot execute", async () => {
       const journal = async (input) => (await admin.query(
-        "select public.clued_resource_center_mutation_journal_v1($1,$2::jsonb) value",
+        "select public.whimwren_resource_center_mutation_journal_v1($1,$2::jsonb) value",
         [USER, JSON.stringify({ profile_id: profileId, source_decision_id: DECISION,
           idempotency_key: crypto.randomUUID(), ...input })],
       )).rows[0].value;
@@ -679,7 +679,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
         authority_request: { profile_id: profileId, profile_version: "test/1",
           policy_version: "clued.resource-center-mutation-policy/1", provider_identity: providerIdentity, mutation } });
       assert.equal(prepared.state, "prepared");
-      await admin.query("update clued_private.resource_center_mutations_v1 set expires_at=now()-interval '1 second' where id=$1", [prepared.intent_id]);
+      await admin.query("update whimwren_private.resource_center_mutations_v1 set expires_at=now()-interval '1 second' where id=$1", [prepared.intent_id]);
       const bound = { intent_id: prepared.intent_id, request_sha256: "c".repeat(64), base_version: 1 };
       assert.equal((await journal({ ...bound, action: "start" })).status, "rejected");
       assert.equal((await journal({ ...bound, action: "cancel" })).state, "cancelled");
@@ -694,7 +694,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
 
     await check("writerRevocation", "writer revocation wins a waiting start and exact fenced recovery releases no-effect intent", async () => {
       const writerHash = crypto.createHash("sha256").update("revocation-race").digest("hex");
-      const issue = (await admin.query("select public.clued_resource_center_writer_admin_v1($1,$2::jsonb) value",
+      const issue = (await admin.query("select public.whimwren_resource_center_writer_admin_v1($1,$2::jsonb) value",
         [USER, JSON.stringify({ action: "issue", authority_binding_id: bindingId,
           source_decision_id: DECISION, token_hash: writerHash, idempotency_key: crypto.randomUUID(),
           expires_at: new Date(Date.now() + 600000).toISOString() })])).rows[0].value;
@@ -705,7 +705,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
         authority_request: { profile_id: profileId, profile_version: "test/1",
           policy_version: "clued.resource-center-mutation-policy/1", provider_identity: providerIdentity, mutation } };
       const call = async (input, client = anon) => (await client.query(
-        "select public.clued_resource_center_write_v1($1,$2::jsonb) value",
+        "select public.whimwren_resource_center_write_v1($1,$2::jsonb) value",
         [writerHash, JSON.stringify(input)])).rows[0].value;
       const prepared = await call(request);
       assert.equal(prepared.state, "prepared");
@@ -716,7 +716,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
       let pendingStart;
       try {
         await admin.query("begin");
-        const revoke = (await admin.query("select public.clued_resource_center_writer_admin_v1($1,$2::jsonb) value",
+        const revoke = (await admin.query("select public.whimwren_resource_center_writer_admin_v1($1,$2::jsonb) value",
           [USER, JSON.stringify({ action: "revoke", authority_binding_id: bindingId,
             writer_binding_id: writerId, source_decision_id: DECISION, idempotency_key: crypto.randomUUID() })])).rows[0].value;
         assert.equal(revoke.status, "committed");
@@ -737,7 +737,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
         await competitor.end();
       }
       const journal = async (input) => (await admin.query(
-        "select public.clued_resource_center_mutation_journal_v1($1,$2::jsonb) value",
+        "select public.whimwren_resource_center_mutation_journal_v1($1,$2::jsonb) value",
         [USER, JSON.stringify({ profile_id: profileId, writer_binding_id: writerId,
           source_decision_id: DECISION, intent_id: prepared.intent_id, request_sha256: digest,
           idempotency_key: crypto.randomUUID(), ...input })])).rows[0].value;
@@ -748,7 +748,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
       assert.equal((await journal({ action: "settle_no_effect", base_version: 2,
         recovery_decision_id: DECISION })).status, "rejected");
       assert.equal((await call({ action: "settle_no_effect" })).status, "denied");
-      await admin.query("update clued_private.resource_center_profiles_v1 set state='revoked' where id=$1", [profileId]);
+      await admin.query("update whimwren_private.resource_center_profiles_v1 set state='revoked' where id=$1", [profileId]);
       const replacement = await adminCall({ action: "profile_register", project_id: PROJECT,
         profile_version: "replacement/1", managed_root: ROOT,
         root_folder_id: ROOT_ID, root_parent_id: "my-drive", root_folder_version: "1" });
@@ -760,14 +760,14 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
       assert.match(fenced.error_code, /provider_root_fenced/);
       assert.equal((await adminCall({ action: "profile_revoke", profile_id: replacementId, base_version: 1 })).status, "committed");
       const recoveryId = crypto.randomUUID();
-      await admin.query("insert into public.clued_memories(id,user_id,title,content,scope,project_id,record_type,status," +
+      await admin.query("insert into public.whimwren_memories(id,user_id,title,content,scope,project_id,record_type,status," +
         "record_schema_version,lifecycle_status,canonical_scope,type_fields,relations,source_refs,authority,confidence_reason)" +
         " select $1,user_id,'Exact test recovery','Executor terminated then provider absence verified',scope,project_id," +
         "record_type,status,record_schema_version,lifecycle_status,canonical_scope,$2::jsonb,relations,source_refs,authority,confidence_reason" +
-        " from public.clued_memories where id=$3", [recoveryId, JSON.stringify({ rationale: "Test-only exact recovery",
+        " from public.whimwren_memories where id=$3", [recoveryId, JSON.stringify({ rationale: "Test-only exact recovery",
           resource_center_recovery_intent_id: prepared.intent_id, resource_center_recovery_request_sha256: digest,
           executor_terminated: true, provider_absence_verified_after_termination: true }), DECISION]);
-      await admin.query("update public.clued_memories set lifecycle_status='revoked' where id=$1", [DECISION]);
+      await admin.query("update public.whimwren_memories set lifecycle_status='revoked' where id=$1", [DECISION]);
       try {
         const inspected = await journal({ action: "inspect", source_decision_id: recoveryId });
         assert.equal(inspected.status, "started");
@@ -776,23 +776,23 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
         assert.equal(settled.state, "cancelled");
         assert.equal(settled.execution_permitted, false);
         assert.equal(settled.final_result.outcome, "verified_no_effect");
-        assert.equal((await admin.query("select status from public.clued_audit_receipts where id=$1", [settled.receipt_id])).rows[0].status, "committed");
+        assert.equal((await admin.query("select status from public.whimwren_audit_receipts where id=$1", [settled.receipt_id])).rows[0].status, "committed");
       } finally {
         // Fixture isolation only; production recovery must never reactivate old grants.
-        await admin.query("update public.clued_memories set lifecycle_status='active' where id=$1", [DECISION]);
-        await admin.query("update clued_private.resource_center_profiles_v1 set state='active' where id=$1", [profileId]);
+        await admin.query("update public.whimwren_memories set lifecycle_status='active' where id=$1", [DECISION]);
+        await admin.query("update whimwren_private.resource_center_profiles_v1 set state='active' where id=$1", [profileId]);
       }
     });
 
     await check("cancelPreparedIntent", "new Owner authority can cancel prepared intent after original profile and Decision revocation", async () => {
       const recoveryId = crypto.randomUUID();
-      await admin.query("insert into public.clued_memories(id,user_id,title,content,scope,project_id,record_type,status," +
+      await admin.query("insert into public.whimwren_memories(id,user_id,title,content,scope,project_id,record_type,status," +
         "record_schema_version,lifecycle_status,canonical_scope,type_fields,relations,source_refs,authority,confidence_reason)" +
         " select $1,user_id,'Cancel unstarted test intent',content,scope,project_id,record_type,status," +
         "record_schema_version,lifecycle_status,canonical_scope,type_fields,relations,source_refs,authority,confidence_reason" +
-        " from public.clued_memories where id=$2", [recoveryId, DECISION]);
+        " from public.whimwren_memories where id=$2", [recoveryId, DECISION]);
       const journal = async (input) => (await admin.query(
-        "select public.clued_resource_center_mutation_journal_v1($1,$2::jsonb) value",
+        "select public.whimwren_resource_center_mutation_journal_v1($1,$2::jsonb) value",
         [USER, JSON.stringify({ profile_id: profileId, source_decision_id: recoveryId,
           idempotency_key: crypto.randomUUID(), ...input })])).rows[0].value;
       const prepared = await journal({ action: "prepare", request_key: "revoked-prepared",
@@ -800,8 +800,8 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
         authority_request: { profile_id: profileId, profile_version: "test/1",
           policy_version: "clued.resource-center-mutation-policy/1", provider_identity: providerIdentity, mutation } });
       assert.equal(prepared.state, "prepared");
-      await admin.query("update clued_private.resource_center_profiles_v1 set state='revoked' where id=$1", [profileId]);
-      await admin.query("update public.clued_memories set lifecycle_status='revoked' where id=$1", [DECISION]);
+      await admin.query("update whimwren_private.resource_center_profiles_v1 set state='revoked' where id=$1", [profileId]);
+      await admin.query("update public.whimwren_memories set lifecycle_status='revoked' where id=$1", [DECISION]);
       try {
         const bound = { intent_id: prepared.intent_id, request_sha256: "e".repeat(64), base_version: 1 };
         await assert.rejects(journal({ ...bound, action: "start" }), /profile_unavailable/);
@@ -809,8 +809,8 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
         assert.equal(cancelled.state, "cancelled");
         assert.equal(cancelled.execution_permitted, false);
       } finally {
-        await admin.query("update public.clued_memories set lifecycle_status='active' where id=$1", [DECISION]);
-        await admin.query("update clued_private.resource_center_profiles_v1 set state='active' where id=$1", [profileId]);
+        await admin.query("update public.whimwren_memories set lifecycle_status='active' where id=$1", [DECISION]);
+        await admin.query("update whimwren_private.resource_center_profiles_v1 set state='active' where id=$1", [profileId]);
       }
     });
 
@@ -878,7 +878,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
       });
       assert.equal(duplicatePath.status, "rejected");
       assert.equal((await admin.query(
-        "select count(*)::int n from clued_private.resource_center_artifacts_v1 where profile_id=$1 and path=$2 and state='active'",
+        "select count(*)::int n from whimwren_private.resource_center_artifacts_v1 where profile_id=$1 and path=$2 and state='active'",
         [profileId, input.path],
       )).rows[0].n, 1);
       const missingParent = await adminCall({
@@ -888,14 +888,14 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
       assert.equal(missingParent.status, "rejected");
     });
     await check("decisionCurrentness", "Canonical Decision version changes the returned Currentness identity", async () => {
-      await admin.query("update public.clued_memories set version=version+1 where id=$1", [DECISION]);
+      await admin.query("update public.whimwren_memories set version=version+1 where id=$1", [DECISION]);
       const changed = await resolve();
       assert.equal(changed.status, "resolved");
       assert.notEqual(changed.authority.currentness_identity, allowed.authority.currentness_identity);
       assert.match(changed.authority.authority_version, /:1:2$/);
-      await admin.query("update public.clued_memories set lifecycle_status='superseded' where id=$1", [DECISION]);
+      await admin.query("update public.whimwren_memories set lifecycle_status='superseded' where id=$1", [DECISION]);
       assert.equal((await resolve()).status, "denied");
-      await admin.query("update public.clued_memories set lifecycle_status='active' where id=$1", [DECISION]);
+      await admin.query("update public.whimwren_memories set lifecycle_status='active' where id=$1", [DECISION]);
       assert.equal((await resolve()).status, "resolved");
     });
 
@@ -923,16 +923,16 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
     await check("bindingProof", "a generic Clued hash cannot substitute for the dedicated Binding", async () => {
       const generic = crypto.randomBytes(32).toString("hex");
       const denied = (await anon.query(
-        "select public.clued_resource_center_authority_v1($1,$2::jsonb) value",
+        "select public.whimwren_resource_center_authority_v1($1,$2::jsonb) value",
         [generic, JSON.stringify({ profile_id: profileId })],
       )).rows[0].value;
       assert.deepEqual(denied, { status: "denied", reason: "request_invalid" });
     });
     await check("anonWritesDenied", "administrative writes and tables are inaccessible to anon", async () => {
       assert.equal((await admin.query("select has_function_privilege('anon'," +
-        "'public.clued_resource_center_admin_v1(uuid,jsonb)','EXECUTE') allowed")).rows[0].allowed, false);
+        "'public.whimwren_resource_center_admin_v1(uuid,jsonb)','EXECUTE') allowed")).rows[0].allowed, false);
       assert.equal((await admin.query("select has_table_privilege('anon'," +
-        "'clued_private.resource_center_bindings_v1','SELECT') allowed")).rows[0].allowed, false);
+        "'whimwren_private.resource_center_bindings_v1','SELECT') allowed")).rows[0].allowed, false);
     });
     await check("directoryMetadata", "directory metadata can refresh without permitting a subtree move", async () => {
       const moved = await adminCall({
@@ -999,8 +999,8 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
           return Response.json({ code: "PGRST301", message: "invalid JWT" }, { status: 401 });
         }
         const body = JSON.parse(options.body);
-        const rpcName = String(url).endsWith("/clued_resource_center_write_v1")
-          ? "clued_resource_center_write_v1" : "clued_resource_center_authority_v1";
+        const rpcName = String(url).endsWith("/whimwren_resource_center_write_v1")
+          ? "whimwren_resource_center_write_v1" : "whimwren_resource_center_authority_v1";
         const result = (await gateway.query(
           `select public.${rpcName}($1,$2::jsonb) value`,
           [body.p_token_hash, JSON.stringify(body.p_request)],
@@ -1069,7 +1069,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
         const writerToken = "clued_rcw_" + "w".repeat(40);
         const readBindingId = tempBinding.target_refs.find((ref) => ref.role === "primary").id;
         const writerIssued = (await admin.query(
-          "select public.clued_resource_center_writer_admin_v1($1,$2::jsonb) value", [USER, JSON.stringify({
+          "select public.whimwren_resource_center_writer_admin_v1($1,$2::jsonb) value", [USER, JSON.stringify({
             action: "issue", authority_binding_id: readBindingId, source_decision_id: DECISION,
             token_hash: crypto.createHash("sha256").update(writerToken).digest("hex"),
             expires_at: new Date(Date.now() + 1800000).toISOString(), idempotency_key: crypto.randomUUID(),
@@ -1124,30 +1124,30 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
         assert.equal(nativeWritten.status, "committed", JSON.stringify(nativeWritten));
         assert.match(nativeWritten.canonical_receipt_id, /^[0-9a-f-]{36}$/);
         assert.equal(nativePosts, 1);
-        assert.equal((await admin.query("select state from clued_private.resource_center_mutations_v1 where profile_id=$1", [tempProfileId])).rows[0].state, "committed");
+        assert.equal((await admin.query("select state from whimwren_private.resource_center_mutations_v1 where profile_id=$1", [tempProfileId])).rows[0].state, "committed");
         await assert.rejects(fs.stat(nativeFilePath), { code: "ENOENT" });
         const nativeAttempt = await attempts.read_provider_attempt(nativeWritten.effect_result.intent_id, nativeWritten.binding.request_sha256);
         assert.equal(nativeAttempt.provider_file_id, "native-id");
-        assert.equal((await admin.query("select count(*)::int n from clued_private.resource_center_artifacts_v1 where profile_id=$1 and provider_file_id='native-id'", [tempProfileId])).rows[0].n, 1);
+        assert.equal((await admin.query("select count(*)::int n from whimwren_private.resource_center_artifacts_v1 where profile_id=$1 and provider_file_id='native-id'", [tempProfileId])).rows[0].n, 1);
         assert.equal((await nativeWriter.callTool(RESOURCE_CENTER_MUTATION_TOOL, {
           operation: "create", destination_path: nativeFilePath, target_kind: "file", content: "must not overwrite",
         })).status, "deny");
         assert.equal(nativePosts, 1);
         const writerHash = crypto.createHash("sha256").update(writerToken).digest("hex");
         const callWriter = async (token, input) => (await anon.query(
-          "select public.clued_resource_center_write_v1($1,$2::jsonb) value", [token, JSON.stringify(input)],
+          "select public.whimwren_resource_center_write_v1($1,$2::jsonb) value", [token, JSON.stringify(input)],
         )).rows[0].value;
         assert.equal((await callWriter(crypto.createHash("sha256").update(rawToken).digest("hex"), { action: "inspect" })).status, "denied");
         assert.equal((await callWriter(writerHash, { action: "inspect", profile_id: profileId })).status, "denied");
         assert.equal((await callWriter(writerHash, { action: "inspect", authority_token_hash: tokenHash })).status, "denied");
         const ownIntent = (await admin.query(
-          "select id,request_sha256 from clued_private.resource_center_mutations_v1 where profile_id=$1", [tempProfileId],
+          "select id,request_sha256 from whimwren_private.resource_center_mutations_v1 where profile_id=$1", [tempProfileId],
         )).rows[0];
         const inspect = { action: "inspect", intent_id: ownIntent.id, request_sha256: ownIntent.request_sha256 };
         assert.equal((await callWriter(writerHash, inspect)).status, "committed");
         const secondWriterHash = crypto.createHash("sha256").update("second-writer-test-only").digest("hex");
         const writerAdmin = async (input) => (await admin.query(
-          "select public.clued_resource_center_writer_admin_v1($1,$2::jsonb) value", [USER, JSON.stringify({
+          "select public.whimwren_resource_center_writer_admin_v1($1,$2::jsonb) value", [USER, JSON.stringify({
             authority_binding_id: readBindingId, source_decision_id: DECISION,
             idempotency_key: crypto.randomUUID(), ...input,
           })],
@@ -1210,10 +1210,10 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
     await check("directorySharingDigest", "a directory with a recorded sharing digest is matched by sharing, not Drive version", async () => {
       const shared = "d".repeat(64), changed = "e".repeat(64);
       const rowVersion = async (id) => Number((await admin.query(
-        "select version from clued_private.resource_center_artifacts_v1 where id=$1", [id])).rows[0].version);
+        "select version from whimwren_private.resource_center_artifacts_v1 where id=$1", [id])).rows[0].version);
       const update = async (id, path, fileId, fileVersion, extra) => {
         const row = (await admin.query(`select governance_class,delete_authority
-          from clued_private.resource_center_artifacts_v1 where id=$1`, [id])).rows[0];
+          from whimwren_private.resource_center_artifacts_v1 where id=$1`, [id])).rows[0];
         return adminCall({
           action: "artifact_update", profile_id: profileId, artifact_id: id, base_version: await rowVersion(id),
           path, provider_file_id: fileId, provider_file_version: fileVersion,
@@ -1223,7 +1223,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
       const parent = (overrides) => resolve({ provider_identity: { ...providerIdentity, ...overrides } });
       // The authority lookup and the verified settlement share this rule.
       const match = async (...args) => (await admin.query(
-        "select clued_private.resource_center_directory_match_v1($1,$2,$3,$4) value", args)).rows[0].value;
+        "select whimwren_private.resource_center_directory_match_v1($1,$2,$3,$4) value", args)).rows[0].value;
       assert.equal(await match("3", null, "3", null), "match");
       assert.equal(await match("3", null, "4", shared), "version_mismatch");
       assert.equal(await match("3", shared, "9", shared), "match");
@@ -1248,10 +1248,10 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
         { status: "denied", reason: "parent_version_mismatch" });
       assert.equal((await parent({ destination_parent_version: "3" })).status, "resolved");
 
-      const rootId = (await admin.query(`select id from clued_private.resource_center_artifacts_v1
+      const rootId = (await admin.query(`select id from whimwren_private.resource_center_artifacts_v1
         where profile_id=$1 and path=$2 and state='active'`, [profileId, ROOT])).rows[0].id;
       const rootVersion = (await admin.query(
-        "select provider_file_version v from clued_private.resource_center_artifacts_v1 where id=$1", [rootId])).rows[0].v;
+        "select provider_file_version v from whimwren_private.resource_center_artifacts_v1 where id=$1", [rootId])).rows[0].v;
       assert.equal((await update(rootId, ROOT, ROOT_ID, rootVersion, { provider_sharing_digest: shared })).status, "committed");
       assert.equal((await parent({ destination_parent_version: "3", root_folder_version: "999",
         root_sharing_digest: shared })).status, "resolved");
@@ -1261,7 +1261,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
       assert.deepEqual(await parent({ destination_parent_version: "3", root_folder_version: "999" }),
         { status: "denied", reason: "root_version_mismatch" });
       const file = (await admin.query(`select id,path,provider_file_id,provider_file_version v
-        from clued_private.resource_center_artifacts_v1 where profile_id=$1 and target_kind='file' and state='active'
+        from whimwren_private.resource_center_artifacts_v1 where profile_id=$1 and target_kind='file' and state='active'
         limit 1`, [profileId])).rows[0];
       if (file) {
         assert.equal((await update(file.id, file.path, file.provider_file_id, file.v,
@@ -1273,7 +1273,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
       const removed = await adminCall({
         action: "artifact_revoke", profile_id: profileId, artifact_id: trackId,
         base_version: Number((await admin.query(
-          "select version from clued_private.resource_center_artifacts_v1 where id=$1", [trackId])).rows[0].version),
+          "select version from whimwren_private.resource_center_artifacts_v1 where id=$1", [trackId])).rows[0].version),
       });
       assert.equal(removed.status, "committed");
       assert.equal((await resolve()).status, "denied");

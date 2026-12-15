@@ -72,17 +72,17 @@ async function migrationState(admin){
   const rows=async sql=>(await admin.query(sql)).rows;
   return {
     columns:await rows(`select column_name,data_type,is_nullable,column_default from information_schema.columns
-      where table_schema='clued_private' and table_name='ci_scan_start_keys_v1' order by ordinal_position`),
+      where table_schema='whimwren_private' and table_name='ci_scan_start_keys_v1' order by ordinal_position`),
     constraints:await rows(`select conname,pg_get_constraintdef(oid) definition from pg_constraint
-      where conrelid='clued_private.ci_scan_start_keys_v1'::regclass order by conname`),
-    indexes:await rows(`select indexname,indexdef from pg_indexes where schemaname='clued_private'
+      where conrelid='whimwren_private.ci_scan_start_keys_v1'::regclass order by conname`),
+    indexes:await rows(`select indexname,indexdef from pg_indexes where schemaname='whimwren_private'
       and tablename='ci_scan_start_keys_v1' order by indexname`),
     triggers:await rows(`select tgname,tgenabled,pg_get_triggerdef(oid) definition from pg_trigger
-      where tgrelid='clued_private.ci_scan_start_keys_v1'::regclass order by tgname`),
+      where tgrelid='whimwren_private.ci_scan_start_keys_v1'::regclass order by tgname`),
     functions:await rows(`select p.oid::regprocedure::text signature,pg_get_functiondef(p.oid) definition
-      from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='clued_private'
+      from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='whimwren_private'
       and (p.proname like 'ci_scan_start_%' or p.proname='ci_scan_batch_key_patch_v1') order by signature`),
-    keys:await rows('select to_jsonb(k) k from clued_private.ci_scan_start_keys_v1 k order by execution_id'),
+    keys:await rows('select to_jsonb(k) k from whimwren_private.ci_scan_start_keys_v1 k order by execution_id'),
   };
 }
 
@@ -113,8 +113,8 @@ async function verifyAtomicEntrypoints(ctx,t){
   });
   await t.test('an error after carry-over or function patches rolls back all DDL, data and trigger changes',async()=>{
     for(const anchor of [
-      'alter table clued_private.ci_scan_start_keys_v1 enable trigger ci_scan_start_no_update_delete_v1;',
-      'drop function clued_private.ci_scan_batch_key_patch_v1(text,text,text);',
+      'alter table whimwren_private.ci_scan_start_keys_v1 enable trigger ci_scan_start_no_update_delete_v1;',
+      'drop function whimwren_private.ci_scan_batch_key_patch_v1(text,text,text);',
     ]){
       assert.equal(original.split(anchor).length,2,'one exact failure boundary');
       const injected=original.replace(anchor,
@@ -129,7 +129,7 @@ async function verifyAtomicEntrypoints(ctx,t){
     const client=await ctx.connect();
     // The same Parse/Bind/Execute boundary as CLI 2.115.0. An old bare LOCK
     // fails with 25P01 here; splitting this envelope also fails preparation.
-    await assert.rejects(()=>client.query({text:'lock table clued_private.ci_scan_start_keys_v1 in access exclusive mode',
+    await assert.rejects(()=>client.query({text:'lock table whimwren_private.ci_scan_start_keys_v1 in access exclusive mode',
       queryMode:'extended'}),{code:'25P01'});
     await client.query({text,queryMode:'extended'});
     assert.deepEqual(await migrationState(ctx.admin),expected);
@@ -144,48 +144,48 @@ async function fixture({admin,connect,json}){
   const ci=await connect('anon'),user=uuid(),holderToken=digest(uuid()),ciToken=digest(uuid());
   await admin.query("insert into auth.users(id,email,email_confirmed_at)values($1,'scan-batch-key@example.invalid',now())",[user]);
   await admin.query('begin');
-  await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key,project_schema_version,project_recognized_v2)
+  await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,project_schema_version,project_recognized_v2)
     values($1,$2,'scan-batch-key-fixture','scan-batch-key-fixture',$3,2,true)`,[project,user,scope]);
-  await admin.query(`insert into clued_private.project_lifecycle_v2_dispositions(project_id,user_id,disposition,disposition_reason,recognition_confidence,recognition_source,basis,disposition_hash)
+  await admin.query(`insert into whimwren_private.project_lifecycle_v2_dispositions(project_id,user_id,disposition,disposition_reason,recognition_confidence,recognition_source,basis,disposition_hash)
     values($1,$2,'recognized_project','Synthetic isolated Native test',1,'v2_explicit_create','{}',$3)`,[project,user,digest('project')]);
   await admin.query('commit');
-  const binding=async(token,name,scopes)=>(await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+  const binding=async(token,name,scopes)=>(await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
     values($1,'synthetic',$2,$3,$4,array['*'])returning id`,[user,name,token,scopes])).rows[0].id;
   await binding(holderToken,'claim holder',['context:read','context:write']);
   const ciBinding=await binding(ciToken,'designated CI',['context:read']);
   const call=(name,input)=>workerGatewayRpc(gateway,name,holderToken,input);
-  const made=await call('clued_record_mutate',{operation:'create',record_type:'task',record_schema_version:1,lifecycle_status:'active',scope,idempotency_key:uuid(),
+  const made=await call('whimwren_record_mutate',{operation:'create',record_type:'task',record_schema_version:1,lifecycle_status:'active',scope,idempotency_key:uuid(),
     authority:'observed',confidence_reason:'isolated scan batch key fixture',source_refs:[],source_unavailable_reason:'fixture',
     mutation:{title:'Scan batch key fixture',content:'Synthetic test only',type_fields:{execution_bucket:'next'},relations:{}}});
   assert.equal(made.status,'committed',JSON.stringify(made));
-  const claimed=await call('clued_work_claim_v1',{scope,task_id:made.target_refs[0].id,idempotency_key:uuid(),write_set:['fixture/**'],holder_session_ref:'scan-batch-key-test'});
+  const claimed=await call('whimwren_work_claim_v1',{scope,task_id:made.target_refs[0].id,idempotency_key:uuid(),write_set:['fixture/**'],holder_session_ref:'scan-batch-key-test'});
   assert.equal(claimed.status,'committed',JSON.stringify(claimed));
   const claim=claimed.claim,leaseKey=claimed.lease_key??'clued_lk_'+digest('fixture-private-lease');
-  await admin.query(`update clued_private.work_claims_v1 set lease_key_required=true,
-    lease_key_hash=clued_private.work_claim_lease_key_hash_v1($2) where claim_id=$1`,[claim.claim_id,leaseKey]);
-  const epoch=Number((await admin.query('select execution_epoch from clued_private.work_claims_v1 where claim_id=$1',[claim.claim_id])).rows[0].execution_epoch);
-  await admin.query(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,effective_at,purpose)
+  await admin.query(`update whimwren_private.work_claims_v1 set lease_key_required=true,
+    lease_key_hash=whimwren_private.work_claim_lease_key_hash_v1($2) where claim_id=$1`,[claim.claim_id,leaseKey]);
+  const epoch=Number((await admin.query('select execution_epoch from whimwren_private.work_claims_v1 where claim_id=$1',[claim.claim_id])).rows[0].execution_epoch);
+  await admin.query(`insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,effective_at,purpose)
     values($1,$2,'ci-admission',clock_timestamp(),$3,clock_timestamp(),'resident-node')`,[user,ciBinding,claimed.receipt_id]);
-  await admin.query("update clued_private.work_claim_execution_policy_v1 set activated_at=clock_timestamp(),qualification_commit=$1",['f'.repeat(40)]);
+  await admin.query("update whimwren_private.work_claim_execution_policy_v1 set activated_at=clock_timestamp(),qualification_commit=$1",['f'.repeat(40)]);
   const source=digest('accepted-source'),registry=digest('registry'),workflowSha=digest('workflow'),workflowBlob=sha('workflow');
-  await admin.query(`update clued_private.work_claim_independent_consumer_v1 set activated_at=clock_timestamp(),qualification_commit=$1,
+  await admin.query(`update whimwren_private.work_claim_independent_consumer_v1 set activated_at=clock_timestamp(),qualification_commit=$1,
     source_manifest_sha256=$2,ci_principal_binding_id=$3`,['f'.repeat(40),source,ciBinding]);
   const roleEntry=(role,blob,hash)=>({workflow_path:`.github/workflows/${role}.yml`,workflow_blob:blob,workflow_sha256:hash,check_name:`${role}-hosted-executor`,hosted_allowed:true,
     closure:[{path:`.github/workflows/${role}.yml`,mode:'100644',blob,sha256:hash}],must_not_exist:[],forbidden_change_prefixes:['scripts/ci/']});
   const roles={gitleaks:roleEntry('gitleaks',workflowBlob,workflowSha),trivy:roleEntry('trivy',sha('trivy'),digest('trivy'))};
-  const policyId=(await admin.query(`insert into clued_private.ci_scan_start_policies_v1(repository_id,repository,user_id,project_id,scope,
+  const policyId=(await admin.query(`insert into whimwren_private.ci_scan_start_policies_v1(repository_id,repository,user_id,project_id,scope,
     source_manifest_sha256,registry_sha256,roles,repository_owner_id,activated_at)values($1,$2,$3,$4,$5,$6,$7,$8,98765,clock_timestamp())returning policy_id`,
     [repoId,repository,user,project,scope,source,registry,roles])).rows[0].policy_id;
   const authorize=async head=>{
-    const r=await call('clued_work_renew_v1',{scope,action:'authorize_head',claim_id:claim.claim_id,fence:Number(claim.fence),lease_version:Number(claim.lease_version),
+    const r=await call('whimwren_work_renew_v1',{scope,action:'authorize_head',claim_id:claim.claim_id,fence:Number(claim.fence),lease_version:Number(claim.lease_version),
       lease_key:leaseKey,repository,head_sha:head,target_branch:'main',pr_ref:`${repository}#${pr}`,idempotency_key:uuid()});
     assert.equal(r.status,'committed',JSON.stringify(r));
   };
-  const count=async()=>Number((await admin.query('select count(*) n from clued_private.ci_scan_start_keys_v1')).rows[0].n);
-  const keyOf=async executionId=>{const k=(await admin.query('select to_jsonb(k) k from clued_private.ci_scan_start_keys_v1 k where execution_id=$1',[executionId])).rows[0]?.k;
+  const count=async()=>Number((await admin.query('select count(*) n from whimwren_private.ci_scan_start_keys_v1')).rows[0].n);
+  const keyOf=async executionId=>{const k=(await admin.query('select to_jsonb(k) k from whimwren_private.ci_scan_start_keys_v1 k where execution_id=$1',[executionId])).rows[0]?.k;
     return k&&{head_sha:k.head_sha,test_sha:k.test_sha,attempt:k.attempt,role:k.role,provider:k.provider};};
   // The CI command door with the designated CI Binding, exactly as resident-v2/entry-runtime.mjs calls it.
-  const verify=input=>json(ci,'select public.clued_work_verify_v1($1,$2::jsonb) v',[ciToken,input]);
+  const verify=input=>json(ci,'select public.whimwren_work_verify_v1($1,$2::jsonb) v',[ciToken,input]);
   // One raw scan-start command (what native-port.mjs sends), for boundary cases the port itself refuses to build.
   const local=(head,base,extra={})=>verify({action:'scan_start_independent',scope,repository_id:repoId,repository,role:'gitleaks',execution_id:uuid(),
     claim_id:claim.claim_id,fence:Number(claim.fence),epoch,pr,head_sha:head,base_sha:base,changed_paths:['fixture/file'],
@@ -194,7 +194,7 @@ async function fixture({admin,connect,json}){
     changed_paths:['fixture/file'],source_manifest_sha256:source,registry_sha256:registry,workflow_path:roles.gitleaks.workflow_path,workflow_blob:workflowBlob,
     workflow_sha256:workflowSha,run_id:'1234567',run_attempt:2,token_sha256:digest('ephemeral-jwt'),claims_sha256:digest('verified-claims'),
     verified_at:new Date().toISOString(),expires_at:new Date(Date.now()+120000).toISOString(),...data});
-  const hosted=data=>json(gateway,'select public.clued_ci_scan_start_hosted_v1($1::jsonb) v',[data]);
+  const hosted=data=>json(gateway,'select public.whimwren_ci_scan_start_hosted_v1($1::jsonb) v',[data]);
   // The controller side as installed: the actual port, Native over the command door, the adapter's Native-mode check.
   const native={command:input=>verify(input),
     async current(identity,m){const b=await verify({scope:m.scope,claim_id:identity.claim.claim_id,head_sha:identity.job.headSha,base_sha:identity.job.baseSha,changed_paths:m.paths});
@@ -321,11 +321,11 @@ test('Native scan-start K per batch under its qualified Source: front batch and 
     });
 
     await t.test('the K is the batch identity and stays immutable',async()=>{
-      const key=(await ctx.admin.query(`select pg_get_constraintdef(oid) d from pg_constraint where conrelid='clued_private.ci_scan_start_keys_v1'::regclass and contype='p'`)).rows[0].d;
+      const key=(await ctx.admin.query(`select pg_get_constraintdef(oid) d from pg_constraint where conrelid='whimwren_private.ci_scan_start_keys_v1'::regclass and contype='p'`)).rows[0].d;
       assert.equal(key,'PRIMARY KEY (repository_id, head_sha, test_sha, attempt, role)');
       const n=await count();
-      await assert.rejects(()=>ctx.admin.query('update clued_private.ci_scan_start_keys_v1 set attempt=2 where attempt=1'),/CI_SCAN_START_IMMUTABLE/);
-      await assert.rejects(()=>ctx.admin.query('delete from clued_private.ci_scan_start_keys_v1'),/CI_SCAN_START_IMMUTABLE/);
+      await assert.rejects(()=>ctx.admin.query('update whimwren_private.ci_scan_start_keys_v1 set attempt=2 where attempt=1'),/CI_SCAN_START_IMMUTABLE/);
+      await assert.rejects(()=>ctx.admin.query('delete from whimwren_private.ci_scan_start_keys_v1'),/CI_SCAN_START_IMMUTABLE/);
       assert.equal(await count(),n);
     });
   });
@@ -341,7 +341,7 @@ test('K rows taken before the migration are carried over as S = H, attempt 1 and
     await f.authorize(H);
     const localOld=await f.local(H,T);assert.equal(localOld.launch_allowed,true,JSON.stringify(localOld));
     assert.equal(localOld.contract,'clued.ci-scan-start-grant/1');assert.equal('test_sha' in localOld,false);
-    const rows=async()=>(await ctx.admin.query('select to_jsonb(k) k from clued_private.ci_scan_start_keys_v1 k order by execution_id')).rows.map(r=>r.k);
+    const rows=async()=>(await ctx.admin.query('select to_jsonb(k) k from whimwren_private.ci_scan_start_keys_v1 k order by execution_id')).rows.map(r=>r.k);
     const before=await rows();assert.equal(before.length,2);assert.equal('test_sha' in before[0],false);
 
     await verifyAtomicEntrypoints(ctx,t);
@@ -363,8 +363,8 @@ test('K rows taken before the migration are carried over as S = H, attempt 1 and
     await t.test('after every later Native rewrite, both providers verify with the live Native verifier: old K rows keep burning, new heads launch',async()=>{
       await ctx.migrate(name=>name>MIGRATION);
       // 20261113090000: no clone of the Native verifier and no source-hash pin remain that a later rewrite could leave stale.
-      for(const gone of ['clued_private.ci_scan_start_native_source_current_v1()','clued_private.ci_scan_start_verify_principal_v1(uuid,jsonb)',
-        'clued_private.ci_scan_start_verify_core_principal_v1(uuid,jsonb)'])
+      for(const gone of ['whimwren_private.ci_scan_start_native_source_current_v1()','whimwren_private.ci_scan_start_verify_principal_v1(uuid,jsonb)',
+        'whimwren_private.ci_scan_start_verify_core_principal_v1(uuid,jsonb)'])
         assert.equal((await ctx.admin.query('select to_regprocedure($1) p',[gone])).rows[0].p,null,gone);
       // 20261108161615: the Native verifier admits a PR only for the Task the CI's discovery bound to it (the backfilled
       // relation of this pre-existing claim is 'unknown'); the CI resolves it, as scripts/ci/clued-pr-task-binding.mjs does.

@@ -108,7 +108,7 @@ test('sync on a database: rebuild, catch up a prefix, refuse a diverged history,
     // The hosted auth.users has created_at; the embedded stand-in does not.
     await admin.query('alter table auth.users add column created_at timestamptz default clock_timestamp()');
     await admin.query(`insert into auth.users(id,email,email_confirmed_at) values($1,'drill@example.invalid',now())`, [user]);
-    const projects = async () => (await admin.query('select id, user_id, context_key from public.clued_projects order by id')).rows;
+    const projects = async () => (await admin.query('select id, user_id, context_key from public.whimwren_projects order by id')).rows;
 
     // --- First run: rebuild from empty to a production list three rows short. ---
     const earlier = production.slice(0, -3);
@@ -186,17 +186,17 @@ test('sync on a database: rebuild, catch up a prefix, refuse a diverged history,
         } catch (error) { await admin.query('rollback'); throw error; }
       };
       return async (resource) => {
-        const confirmation = await human('clued_headless_binding_confirmation_issue_v1',
+        const confirmation = await human('whimwren_headless_binding_confirmation_issue_v1',
           { label: 'drill', days: 90, selected: [{ resource_kind: 'scope', resource_id: resource, environment: 'canonical', actions: ['read'] }] });
         if (confirmation.status !== 'issued') return confirmation;
-        return human('clued_headless_binding_issue_v1', { confirmation_token: confirmation.confirmation_token, view_digest: confirmation.view_digest });
+        return human('whimwren_headless_binding_issue_v1', { confirmation_token: confirmation.confirmation_token, view_digest: confirmation.view_digest });
       };
     };
     // The request the drill's guest (and before it the host) makes: the token's hash, the kit's scope and repository.
     const holders = async (token, scope) => {
       await admin.query('set role anon');
       try {
-        return (await admin.query('select public.clued_work_merge_slot_holders_v1($1,$2::jsonb) v',
+        return (await admin.query('select public.whimwren_work_merge_slot_holders_v1($1,$2::jsonb) v',
           [sha256(token), JSON.stringify({ scope, repository: 'tdoljyj/cross-memory-system' })])).rows[0].v;
       } finally { await admin.query('reset role'); }
     };
@@ -212,7 +212,7 @@ test('sync on a database: rebuild, catch up a prefix, refuse a diverged history,
       //    scope, but for the kit's project it is refused. The fixture has to hold the project.
       const everything = await sessions(stranger)('contexts:*');
       assert.equal(everything.status, 'committed', JSON.stringify({ ...everything, token: undefined }));
-      assert.deepEqual((await admin.query('select scopes, context_keys from public.clued_agent_bindings where id=$1', [everything.binding_id])).rows,
+      assert.deepEqual((await admin.query('select scopes, context_keys from public.whimwren_agent_bindings where id=$1', [everything.binding_id])).rows,
         [{ scopes: ['context:read'], context_keys: ['*'] }]);
       assert.deepEqual(await holders(everything.token, 'global'), NOT_HELD);
       await assert.rejects(() => holders(everything.token, kitScope), /resource_action_not_authorized/);
@@ -239,7 +239,7 @@ test('sync on a database: rebuild, catch up a prefix, refuse a diverged history,
     }
     async function lateAccount(user) {
     const issue = sessions(user);
-    const parkingRows = async () => (await admin.query(`select count(*)::int n from clued_private.binding_roles_v1
+    const parkingRows = async () => (await admin.query(`select count(*)::int n from whimwren_private.binding_roles_v1
       where user_id=$1 and role='ci-admission' and purpose='parking' and revoked_at is null`, [user])).rows[0].n;
     // With nothing but its auth.users row the account can issue a read-only token for the global scope.
     const drill = await issue('global');
@@ -255,10 +255,10 @@ test('sync on a database: rebuild, catch up a prefix, refuse a diverged history,
     assert.deepEqual(await seedFixtures(admin, { scope: kitScope }), { users: 3, seeded: 0, project: 'present', project_account: 'd***@example.invalid' }, 'a second run adds nothing');
     assert.equal(await parkingRows(), 1);
     // The parking Binding's token was never returned to this process and admits nobody.
-    const parking = (await admin.query(`select b.id,b.vendor,b.agent_name,b.scopes,b.context_keys from clued_private.binding_roles_v1 r
-      join public.clued_agent_bindings b on b.id=r.binding_id where r.user_id=$1 and r.purpose='parking' and r.revoked_at is null`, [user])).rows[0];
+    const parking = (await admin.query(`select b.id,b.vendor,b.agent_name,b.scopes,b.context_keys from whimwren_private.binding_roles_v1 r
+      join public.whimwren_agent_bindings b on b.id=r.binding_id where r.user_id=$1 and r.purpose='parking' and r.revoked_at is null`, [user])).rows[0];
     assert.deepEqual([parking.vendor, parking.agent_name, parking.scopes, parking.context_keys], ['Headless', 'drill-parking', ['context:read'], ['global']]);
-    assert.equal((await admin.query(`select clued_private.binding_role_admits_v1(b,'ci-admission') ok from public.clued_agent_bindings b where b.id=$1`,
+    assert.equal((await admin.query(`select whimwren_private.binding_role_admits_v1(b,'ci-admission') ok from public.whimwren_agent_bindings b where b.id=$1`,
       [parking.id])).rows[0].ok, false);
 
     // --- Rebuild over a populated database: application data goes, auth stays, the parking fixture comes back. ---
@@ -269,11 +269,11 @@ test('sync on a database: rebuild, catch up a prefix, refuse a diverged history,
     assert.deepEqual(identity(await readTestHistory(admin)), identity(production));
     assert.equal((await admin.query('select count(*)::int n from auth.users')).rows[0].n, 3);
     assert.equal(await parkingRows(), 1);
-    assert.equal((await admin.query('select count(*)::int n from public.clued_agent_bindings where user_id=$1', [user])).rows[0].n, 1,
+    assert.equal((await admin.query('select count(*)::int n from public.whimwren_agent_bindings where user_id=$1', [user])).rows[0].n, 1,
       'the drill Binding issued before the rebuild is gone; only the parking Binding exists');
     await assert.rejects(() => holders(drill.token, 'global'), /binding_not_authorized|authorization_revoked_or_expired/);
     assert.deepEqual(await leftBehind(), []);
-    assert.equal((await admin.query(`select count(*)::int n from clued_private.binding_roles_v1
+    assert.equal((await admin.query(`select count(*)::int n from whimwren_private.binding_roles_v1
       where user_id=$1 and role='ci-admission' and purpose='parking' and revoked_at is null`, [owner])).rows[0].n, 1);
     }
   });
@@ -298,8 +298,8 @@ test('two accounts and no project: the kit\'s project goes to the account that s
     await admin.query(`insert into auth.users(id,email,email_confirmed_at,created_at,deleted_at) values
       ($1,'quiet.owner@qq.com',now(),'2026-09-03T00:00:00Z',null), ($2,'another@example.invalid',now(),'2026-09-05T00:00:00Z',null),
       ($3,'deleted@example.invalid',now(),'2026-09-01T00:00:00Z',now())`, [earlier, later, gone]);
-    const projects = async () => (await admin.query('select id, user_id, context_key from public.clued_projects order by id')).rows;
-    const parking = async () => (await admin.query(`select user_id from clued_private.binding_roles_v1
+    const projects = async () => (await admin.query('select id, user_id, context_key from public.whimwren_projects order by id')).rows;
+    const parking = async () => (await admin.query(`select user_id from whimwren_private.binding_roles_v1
       where role='ci-admission' and purpose='parking' and revoked_at is null order by user_id`)).rows.map((r) => r.user_id);
 
     const first = await syncDatabase(admin, { applied: production, repository, snapshot, platform: 'embedded', scope: kitScope, rebuild: true });
@@ -328,13 +328,13 @@ test('two accounts and no project: the kit\'s project goes to the account that s
         return value;
       } catch (error) { await admin.query('rollback'); throw error; }
     };
-    const confirmation = await human('clued_headless_binding_confirmation_issue_v1',
+    const confirmation = await human('whimwren_headless_binding_confirmation_issue_v1',
       { label: 'drill', days: 90, selected: [{ resource_kind: 'scope', resource_id: 'contexts:*', environment: 'canonical', actions: ['read'] }] });
-    const wide = await human('clued_headless_binding_issue_v1', { confirmation_token: confirmation.confirmation_token, view_digest: confirmation.view_digest });
+    const wide = await human('whimwren_headless_binding_issue_v1', { confirmation_token: confirmation.confirmation_token, view_digest: confirmation.view_digest });
     assert.equal(wide.status, 'committed', JSON.stringify({ ...wide, token: undefined }));
     await admin.query('set role anon');
     try {
-      await assert.rejects(() => admin.query('select public.clued_work_merge_slot_holders_v1($1,$2::jsonb) v',
+      await assert.rejects(() => admin.query('select public.whimwren_work_merge_slot_holders_v1($1,$2::jsonb) v',
         [sha256(wide.token), JSON.stringify({ scope: kitScope, repository: 'tdoljyj/cross-memory-system' })]), /resource_action_not_authorized/);
     } finally { await admin.query('reset role'); }
   });

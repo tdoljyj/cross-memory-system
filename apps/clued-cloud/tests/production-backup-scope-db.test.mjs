@@ -10,17 +10,17 @@ import { newCluster } from './pg-cluster-fixture.mjs';
 import { BACKUP_INVENTORY_SQL, createVerifiedBackup, SnapshotSession, validateInventory,
   verifyArchiveScope } from '../scripts/verify-production-backup-scope.mjs';
 
-const fixtureSql = `create schema clued_private; create schema clued_watchdog; create schema supabase_migrations;
+const fixtureSql = `create schema whimwren_private; create schema whimwren_watchdog; create schema supabase_migrations;
   create table public.fixture_public(id integer primary key, value text);
-  create table clued_private.fixture_private(id integer primary key, value text);
-  create table clued_watchdog.fixture_watchdog(id integer primary key, value text);
+  create table whimwren_private.fixture_private(id integer primary key, value text);
+  create table whimwren_watchdog.fixture_watchdog(id integer primary key, value text);
   insert into public.fixture_public values(1,'synthetic-public');
-  insert into clued_private.fixture_private values(2,'synthetic-private');
-  insert into clued_watchdog.fixture_watchdog values(3,'synthetic-watchdog');
+  insert into whimwren_private.fixture_private values(2,'synthetic-private');
+  insert into whimwren_watchdog.fixture_watchdog values(3,'synthetic-watchdog');
   create function public.fixture_rpc(integer) returns integer language sql as $$select $1+1$$;
-  create function clued_private.dataset_split_native_grant_context_v1(integer) returns integer language sql as $$select $1+2$$;
-  create function clued_watchdog.fixture_watchdog_helper(integer) returns integer language sql as $$select $1+3$$;
-  comment on function clued_private.dataset_split_native_grant_context_v1(integer) is 'synthetic helper metadata';
+  create function whimwren_private.dataset_split_native_grant_context_v1(integer) returns integer language sql as $$select $1+2$$;
+  create function whimwren_watchdog.fixture_watchdog_helper(integer) returns integer language sql as $$select $1+3$$;
+  comment on function whimwren_private.dataset_split_native_grant_context_v1(integer) is 'synthetic helper metadata';
   comment on table public.fixture_public is 'synthetic table metadata';
   create sequence public.fixture_sequence;
   alter table public.fixture_public alter column id set default nextval('public.fixture_sequence');
@@ -102,7 +102,7 @@ test('actual PostgreSQL backup selection, catalog coverage and migration scope f
     let toc, proof;
     await t.test('the former -n plus -t command actually omits all three schemas and native helpers', async () => {
       await db.runPg('pg_dump',['--format=custom','--no-owner','--no-privileges','--schema=public',
-        '--schema=clued_private','--schema=clued_watchdog','--table=supabase_migrations.schema_migrations','--file=' + oldPath]);
+        '--schema=whimwren_private','--schema=whimwren_watchdog','--table=supabase_migrations.schema_migrations','--file=' + oldPath]);
       const old=await db.runPg('pg_restore',['--list',oldPath]);
       assert.match(old,/TABLE DATA supabase_migrations schema_migrations/);
       assert.doesNotMatch(old,/fixture_public|fixture_private|fixture_watchdog|dataset_split_native_grant_context_v1/);
@@ -112,18 +112,18 @@ test('actual PostgreSQL backup selection, catalog coverage and migration scope f
       proof=await createVerifiedBackup({ session:await db.session(),runPg:db.runPg,dumpPath:correctedPath });
       toc=await db.runPg('pg_restore',['--list',correctedPath]);
       for (const name of ['fixture_public','fixture_private','fixture_watchdog','schema_migrations']) assert.match(toc,new RegExp('TABLE DATA [^\\n]*' + name));
-      assert.match(toc,/FUNCTION clued_private dataset_split_native_grant_context_v1/);
+      assert.match(toc,/FUNCTION whimwren_private dataset_split_native_grant_context_v1/);
       assert.equal(proof.verified,true); assert.equal(proof.table_data_entries,5); assert.equal(proof.routines,3);
       // Decode the archive data itself, rather than accepting just TOC labels.
       const decoded=await db.runPg('pg_restore',['--data-only','--file=-',correctedPath]);
       for (const value of ['synthetic-public','synthetic-private','synthetic-watchdog','synthetic-history']) assert.ok(decoded.includes(value));
       const definitions=await db.runPg('pg_restore',['--schema-only','--file=-',correctedPath]);
-      assert.match(definitions,/CREATE FUNCTION clued_private\.dataset_split_native_grant_context_v1/);
+      assert.match(definitions,/CREATE FUNCTION whimwren_private\.dataset_split_native_grant_context_v1/);
       assert.ok(definitions.includes('select $1+2'), 'Archive omitted native helper body');
       assert.ok(!JSON.stringify(proof).includes('synthetic-public'));
     });
     await t.test('missing native helper, table data and changed catalog identity cannot claim coverage', () => {
-      const missing=toc.split('\n').filter(line => !line.includes('FUNCTION clued_private dataset_split_native_grant_context_v1')).join('\n');
+      const missing=toc.split('\n').filter(line => !line.includes('FUNCTION whimwren_private dataset_split_native_grant_context_v1')).join('\n');
       assert.throws(() => verifyArchiveScope(inventory,missing),/missing a snapshot catalog object/);
       assert.throws(() => verifyArchiveScope(inventory,toc.split('\n').filter(line => !line.includes('TABLE DATA public fixture_public')).join('\n')),/missing snapshot table data/);
       const changed=structuredClone(inventory); changed.objects.find(o => o.name === 'dataset_split_native_grant_context_v1').oid += 100000;

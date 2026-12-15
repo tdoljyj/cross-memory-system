@@ -20,9 +20,9 @@ const hash = () => crypto.randomBytes(32).toString('hex');
 // These are the existing integration_view_v1 lookups, with its PL/pgSQL values
 // replaced by parameters. No extra tie-breaker or ended_at predicate is added.
 const receiptQuery = `select pg_catalog.jsonb_build_object('receipt_id', r.id, 'at', r.created_at) value
-  from public.clued_audit_receipts r where r.binding_id = $1 and r.status = 'committed'
+  from public.whimwren_audit_receipts r where r.binding_id = $1 and r.status = 'committed'
   order by r.created_at desc limit 1`;
-const sessionQuery = `select max(s.started_at) value from public.clued_continuity_sessions s
+const sessionQuery = `select max(s.started_at) value from public.whimwren_continuity_sessions s
   where s.binding_id = $1 and s.started_at >= $2`;
 
 
@@ -70,7 +70,7 @@ test('Integration status: scaled latest evidence preserves results and uses bind
     const owner = uuid();
     await admin.query(`insert into auth.users(id,email,email_confirmed_at)
       values($1,'status-indexes@example.invalid',now())`, [owner]);
-    const binding = async label => (await admin.query(`insert into public.clued_agent_bindings
+    const binding = async label => (await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic',$2,$3,array['context:read'],array['*']) returning id`,
     [owner, label, hash()])).rows[0].id;
@@ -81,14 +81,14 @@ test('Integration status: scaled latest evidence preserves results and uses bind
 
     // A large unrelated history, plus newer foreign and non-committed receipts,
     // must not replace the current Binding's latest committed evidence.
-    await admin.query(`insert into public.clued_audit_receipts
+    await admin.query(`insert into public.whimwren_audit_receipts
       (user_id,binding_id,context_key,operation,object_type,status,created_at)
       select $1,$2,'global','synthetic_status_history','fixture',
         case when n%2=0 then 'committed' else 'pending' end,
         timestamptz '2026-10-15 01:00:00+00'+n*interval '1 second'
       from generate_series(1,${FILLER}) n`, [owner, foreign]);
     const committedId = uuid();
-    await admin.query(`insert into public.clued_audit_receipts
+    await admin.query(`insert into public.whimwren_audit_receipts
       (id,user_id,binding_id,context_key,operation,object_type,status,created_at) values
       ($1,$2,$3,'global','synthetic_status_history','fixture','committed','2026-10-15 00:02:00+00'),
       (gen_random_uuid(),$2,$3,'global','synthetic_status_history','fixture','committed','2026-10-15 00:01:00+00'),
@@ -96,25 +96,25 @@ test('Integration status: scaled latest evidence preserves results and uses bind
       (gen_random_uuid(),$2,$3,'global','synthetic_status_history','fixture','rejected','2026-10-15 00:05:00+00')`,
     [committedId, owner, target]);
     const tieIds = [uuid(), uuid()];
-    await admin.query(`insert into public.clued_audit_receipts
+    await admin.query(`insert into public.whimwren_audit_receipts
       (id,user_id,binding_id,context_key,operation,object_type,status,created_at)
       select x,$1,$2,'global','synthetic_status_history','fixture','committed','2026-10-15 00:02:00+00'
       from unnest($3::uuid[]) x`, [owner, tied, tieIds]);
 
-    await admin.query(`insert into public.clued_continuity_sessions
+    await admin.query(`insert into public.whimwren_continuity_sessions
       (user_id,binding_id,context_key,token_hash,restored_version,started_at,expires_at,ended_at)
       select $1,$2,'global',md5(n::text)||md5('session-'||n::text),0,
         timestamptz '2026-10-15 01:00:00+00'+n*interval '1 second',
         timestamptz '2026-11-15 00:00:00+00',
         case when n%2=0 then timestamptz '2026-11-14 00:00:00+00' end
       from generate_series(1,${FILLER}) n`, [owner, foreign]);
-    await admin.query(`insert into public.clued_continuity_sessions
+    await admin.query(`insert into public.whimwren_continuity_sessions
       (user_id,binding_id,context_key,token_hash,restored_version,started_at,expires_at,ended_at) values
       ($1,$2,'global',$3,0,'2026-10-14 23:59:00+00','2026-11-15 00:00:00+00',null),
       ($1,$2,'global',$4,0,'2026-10-15 00:02:00+00','2026-11-15 00:00:00+00',null),
       ($1,$2,'global',$5,0,'2026-10-15 00:03:00+00','2026-11-15 00:00:00+00','2026-10-15 00:04:00+00')`,
     [owner, target, hash(), hash(), hash()]);
-    await admin.query('analyze public.clued_audit_receipts; analyze public.clued_continuity_sessions');
+    await admin.query('analyze public.whimwren_audit_receipts; analyze public.whimwren_continuity_sessions');
 
     const link = '2026-10-15T00:00:00Z';
     const results = async () => ({
@@ -147,9 +147,9 @@ test('Integration status: scaled latest evidence preserves results and uses bind
     // timeout do not change. No planner settings or production stats are touched.
     const catalog = async () => (await admin.query(`select
       (select md5(string_agg(p.oid::text||p.prosrc||coalesce(p.proacl::text,'')||p.proowner::text||coalesce(p.proconfig::text,''),'' order by p.oid))
-        from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','clued_private')) functions,
+        from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','whimwren_private')) functions,
       (select jsonb_object_agg(c.relname,coalesce(c.relacl::text,'')) from pg_class c
-        where c.oid in ('public.clued_audit_receipts'::regclass,'public.clued_continuity_sessions'::regclass)) table_acls,
+        where c.oid in ('public.whimwren_audit_receipts'::regclass,'public.whimwren_continuity_sessions'::regclass)) table_acls,
       (select rolconfig from pg_roles where rolname='clued_worker_gateway') gateway_config,
       current_setting('lock_timeout') lock_timeout, current_setting('statement_timeout') statement_timeout`)).rows[0];
     const catalogBefore = await catalog();

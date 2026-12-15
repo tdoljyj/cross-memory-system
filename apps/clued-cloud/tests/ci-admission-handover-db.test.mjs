@@ -77,7 +77,7 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
     const ids = {};
     const bind = async (name, scopes, user = owner) => {
       tokens[name] = hash();
-      ids[name] = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+      ids[name] = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic',$2,$3,$4,array['*']) returning id`, [user, name, tokens[name], scopes])).rows[0].id;
     };
     for (const name of ['turing', 'company', 'envci', 'parking', 'parking2', 'spare', 'gone', 'reader']) await bind(name, ['context:read']);
@@ -92,7 +92,7 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
     await bind('writer', ['context:write']);
     await bind('foreign', ['context:read'], stranger);
     for (const name of ['a', 'b']) await bind('second-' + name, ['context:read'], stranger);
-    const receipt = async (user = owner) => (await admin.query(`insert into public.clued_audit_receipts
+    const receipt = async (user = owner) => (await admin.query(`insert into public.whimwren_audit_receipts
       (user_id,binding_id,context_key,operation,object_type,object_id,version,metadata)
       values($1,null,'global','binding_role_set','binding_role','fixture',1,'{}'::jsonb) returning id`, [user])).rows[0].id;
 
@@ -101,10 +101,10 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
     // 20261119130000 revokes every Binding holding the live release-door role,
     // and the retirement migration 20261211120000 then deletes the rows, all
     // of them). ---
-    await admin.query(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id)
+    await admin.query(`insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id)
       values($1,$2,'ci-admission',now()-interval '30 days',$3),($1,$4,'release-door',now()-interval '20 days',$5)`,
     [owner, ids.turing, await receipt(), ids.release, await receipt()]);
-    await admin.query(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,revoked_at,revoked_receipt_id)
+    await admin.query(`insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,revoked_at,revoked_receipt_id)
       values($1,$2,'ci-admission',now()-interval '40 days',$3,now()-interval '31 days',$4)`,
     [owner, ids.gone, await receipt(), await receipt()]);
     await apply(names.filter((name) => name >= MIGRATION));
@@ -114,19 +114,19 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
     // --- The migration keeps every existing ci-admission row as it was; the
     // release-door row is gone (retired in 20261211120000). ---
     const rows = (await admin.query(`select role,purpose,effective_at=granted_at same,revoked_at is null live
-      from clued_private.binding_roles_v1 order by granted_at`)).rows;
+      from whimwren_private.binding_roles_v1 order by granted_at`)).rows;
     assert.deepEqual(rows, [
       { role: 'ci-admission', purpose: 'unspecified', same: true, live: false },
       { role: 'ci-admission', purpose: 'unspecified', same: true, live: true },
     ]);
-    assert.equal((await admin.query("select count(*)::int c from clued_private.binding_roles_v1 where role='release-door'")).rows[0].c,
+    assert.equal((await admin.query("select count(*)::int c from whimwren_private.binding_roles_v1 where role='release-door'")).rows[0].c,
       0, 'no release-door row survives the retirement');
     for (const [sql, constraint] of [
-      [`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,purpose)
+      [`insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,purpose)
         values($1,$2,'ci-admission',now(),$3,'parking')`, 'binding_roles_v1_parking_check'],
-      [`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,purpose)
+      [`insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,purpose)
         values($1,$2,'resident-upgrade',now(),$3,'other')`, 'binding_roles_v1_purpose_role_check'],
-      [`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,effective_at)
+      [`insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,effective_at)
         values($1,$2,'ci-admission',now(),$3,now()-interval '1 minute')`, 'binding_roles_v1_effective_check'],
     ]) {
       await assert.rejects(async () => {
@@ -140,58 +140,58 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
     const readers = (await admin.query(`select p.oid::regprocedure::text sig,p.prosrc from pg_proc p
       where p.prosrc like '%binding_roles_v1%' order by 1`)).rows;
     assert.deepEqual(readers.map((r) => r.sig).sort(), [
-      'clued_binding_role_set_v1(jsonb)',
-      'clued_binding_roles_list_v1(jsonb)', 'clued_headless_binding_confirmation_issue_v1(jsonb)', 'clued_headless_binding_issue_v1(jsonb)',
-      'clued_headless_binding_list_v1(jsonb)', 'clued_headless_binding_revoke_v1(jsonb)',
-      'clued_private.binding_role_admits_v1(clued_agent_bindings,text)', 'clued_private.binding_role_change_check_v1(clued_agent_bindings,text,boolean,jsonb)',
-      'clued_private.binding_role_handover_view_v1(clued_agent_bindings,clued_agent_bindings)',
-      'clued_private.binding_role_holders_v1(uuid,text,uuid[])', 'clued_private.binding_role_resident_held_v1(uuid,uuid[])',
-      'clued_private.headless_binding_view_before_sources_v2(uuid,jsonb)',
-      'clued_private.work_claim_verify_before_execution_v1(text,jsonb)',
+      'whimwren_binding_role_set_v1(jsonb)',
+      'whimwren_binding_roles_list_v1(jsonb)', 'whimwren_headless_binding_confirmation_issue_v1(jsonb)', 'whimwren_headless_binding_issue_v1(jsonb)',
+      'whimwren_headless_binding_list_v1(jsonb)', 'whimwren_headless_binding_revoke_v1(jsonb)',
+      'whimwren_private.binding_role_admits_v1(whimwren_agent_bindings,text)', 'whimwren_private.binding_role_change_check_v1(whimwren_agent_bindings,text,boolean,jsonb)',
+      'whimwren_private.binding_role_handover_view_v1(whimwren_agent_bindings,whimwren_agent_bindings)',
+      'whimwren_private.binding_role_holders_v1(uuid,text,uuid[])', 'whimwren_private.binding_role_resident_held_v1(uuid,uuid[])',
+      'whimwren_private.headless_binding_view_before_sources_v2(uuid,jsonb)',
+      'whimwren_private.work_claim_verify_before_execution_v1(text,jsonb)',
       // f7d96f7b: snapshot updated to the readers the migrations below added (each body mentions binding_roles_v1, the pg_proc
       // query above is the evidence). binding_role_handover_check_v1 left the list in 20261127210000.
       // 20261116090000 (work_claim_main_merge_authorization_v1):
-      'clued_private.work_claim_carry_main_merge_v1(text,jsonb)',
+      'whimwren_private.work_claim_carry_main_merge_v1(text,jsonb)',
       // 20261118010000 (ci_node_binding_rebind_v1):
-      'clued_private.ci_connection_expiry_targets_v1(uuid)', 'clued_private.ci_node_rebind_view_v1(uuid,uuid,jsonb,boolean)',
+      'whimwren_private.ci_connection_expiry_targets_v1(uuid)', 'whimwren_private.ci_node_rebind_view_v1(uuid,uuid,jsonb,boolean)',
       // 20261119033000 (ci_connection_renew_v1):
-      'clued_ci_connection_renew_v1(jsonb)', 'clued_private.ci_node_rebind_commit_v1(uuid,uuid,jsonb,clued_agent_bindings,timestamp with time zone,jsonb,text,text)',
-      'clued_private.ci_rebind_ready_v1(uuid,uuid,clued_private.ci_nodes_v1,clued_agent_bindings)',
+      'whimwren_ci_connection_renew_v1(jsonb)', 'whimwren_private.ci_node_rebind_commit_v1(uuid,uuid,jsonb,whimwren_agent_bindings,timestamp with time zone,jsonb,text,text)',
+      'whimwren_private.ci_rebind_ready_v1(uuid,uuid,whimwren_private.ci_nodes_v1,whimwren_agent_bindings)',
       // 20261127210000 (fleet_sealed_source_rule_v1): fleet_handover_check_v1 is created from binding_role_handover_check_v1's
       // former body (:250-255), which read the table; binding_role_handover_check_v1 itself becomes a one-line delegation to it
       // (:257-260) and so no longer mentions binding_roles_v1.
-      'clued_private.fleet_fail_holder_v1(uuid,uuid,text,uuid)', 'clued_private.fleet_handover_check_v1(clued_agent_bindings,clued_agent_bindings,text)',
-      'clued_private.fleet_maintenance_request_v1(uuid,uuid,jsonb)', 'clued_private.fleet_reinstall_pause_v1(uuid,uuid,uuid)',
-      'clued_private.fleet_restore_resident_duty_v1(uuid,uuid,uuid,uuid,timestamp with time zone)',
+      'whimwren_private.fleet_fail_holder_v1(uuid,uuid,text,uuid)', 'whimwren_private.fleet_handover_check_v1(whimwren_agent_bindings,whimwren_agent_bindings,text)',
+      'whimwren_private.fleet_maintenance_request_v1(uuid,uuid,jsonb)', 'whimwren_private.fleet_reinstall_pause_v1(uuid,uuid,uuid)',
+      'whimwren_private.fleet_restore_resident_duty_v1(uuid,uuid,uuid,uuid,timestamp with time zone)',
       // 20261130150000 (train_executor_v1):
-      'clued_private.ci_train_executor_binding_v1(uuid,uuid)',
+      'whimwren_private.ci_train_executor_binding_v1(uuid,uuid)',
       // 20261205200000 (ci_rotated_node_connection_v1):
-      'clued_private.binding_node_use_v1(uuid)',
+      'whimwren_private.binding_node_use_v1(uuid)',
       // 20261105160000 (unified scheduling 2A): the command door, the independent publication commands, verify, the
       // Owner Grant admission door, admission validity and the Stage 1 publisher check no longer read the table
       // themselves; they ask ci_duty_admits_v1, which asks binding_role_in_force_v1 (checked below).
-      'clued_private.ci_duty_holder_v1(uuid,uuid)',
-      'clued_private.ci_phase_3_to_4_v1(uuid,uuid,integer,jsonb)', 'clued_private.ci_phase_4_to_3_v1(uuid,uuid,integer,boolean)',
+      'whimwren_private.ci_duty_holder_v1(uuid,uuid)',
+      'whimwren_private.ci_phase_3_to_4_v1(uuid,uuid,integer,jsonb)', 'whimwren_private.ci_phase_4_to_3_v1(uuid,uuid,integer,boolean)',
       // 20261031090000 (merge train 2b): the one-click handover now calls this core.
-      'clued_private.binding_role_handover_core_v1(uuid,uuid,uuid,text,jsonb)',
+      'whimwren_private.binding_role_handover_core_v1(uuid,uuid,uuid,text,jsonb)',
       // 20261112130500 (resident ADR 0026): ci_duty_admits_v1 only takes FOR SHARE on the Binding's live rows (started or
       // not) before asking its decision, ci_duty_admits_decide_v1; the handover core takes FOR UPDATE on the old
       // holder's live rows: locks, not decisions.
-      'clued_private.ci_duty_admits_v1(uuid,uuid,text,uuid)',
+      'whimwren_private.ci_duty_admits_v1(uuid,uuid,text,uuid)',
       // 20261113100000: the one reader of whether a row has started. The resident-upgrade door, PR discovery
       // (work_claim_resolve_pr_v1) and the mechanical proof gate ask it (through ci_duty_admits_v1 for CI duty)
       // and no longer read the table, nor does ci_duty_admits_decide_v1.
-      'clued_private.binding_role_in_force_v1(uuid,uuid,text)',
-    ].sort(),'a new reader of binding_roles_v1 asks clued_private.binding_role_in_force_v1 instead');
+      'whimwren_private.binding_role_in_force_v1(uuid,uuid,text)',
+    ].sort(),'a new reader of binding_roles_v1 asks whimwren_private.binding_role_in_force_v1 instead');
     // Only that reader compares a row's start with the clock; every other judge calls it.
     assert.deepEqual(readers.filter((r) => /effective_at\s*<=\s*clock_timestamp\(\)/.test(r.prosrc)).map((r) => r.sig),
-      ['clued_private.binding_role_in_force_v1(uuid,uuid,text)'], 'only binding_role_in_force_v1 decides whether a role row has started');
-    for (const sig of ['clued_private.binding_role_admits_v1(clued_agent_bindings,text)', 'clued_private.ci_duty_admits_decide_v1(uuid,uuid,text,uuid)',
-      'clued_private.ci_duty_holder_v1(uuid,uuid)', 'clued_private.owner_grant_resident_upgrade_door_v1(text,jsonb)']) {
+      ['whimwren_private.binding_role_in_force_v1(uuid,uuid,text)'], 'only binding_role_in_force_v1 decides whether a role row has started');
+    for (const sig of ['whimwren_private.binding_role_admits_v1(whimwren_agent_bindings,text)', 'whimwren_private.ci_duty_admits_decide_v1(uuid,uuid,text,uuid)',
+      'whimwren_private.ci_duty_holder_v1(uuid,uuid)', 'whimwren_private.owner_grant_resident_upgrade_door_v1(text,jsonb)']) {
       const body = (await admin.query('select prosrc from pg_proc where oid=$1::regprocedure', [sig])).rows[0].prosrc;
-      assert.match(body, /clued_private\.binding_role_in_force_v1\(/, sig);
+      assert.match(body, /whimwren_private\.binding_role_in_force_v1\(/, sig);
     }
-    assert.match(readers.find((r) => r.sig === 'clued_headless_binding_issue_v1(jsonb)').prosrc,
+    assert.match(readers.find((r) => r.sig === 'whimwren_headless_binding_issue_v1(jsonb)').prosrc,
       /greatest\(e\.effective_at,v_now\),e\.purpose/);
 
     // --- Callers. ---
@@ -216,18 +216,18 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
         // project_lifecycle_v2_flag_consistent trigger (20260924120000_project_lifecycle_successor_v2.sql:81-94)
         // binds project_recognized_v2 to the disposition row at commit.
         await admin.query('begin');
-        await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key,project_schema_version,project_recognized_v2)
+        await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,project_schema_version,project_recognized_v2)
           values($1,$2,$3,$3,$4,2,true)`, [project, user, 'handover-' + project, 'project:' + project]);
-        await admin.query(`insert into clued_private.project_lifecycle_v2_dispositions(project_id,user_id,disposition,disposition_reason,
+        await admin.query(`insert into whimwren_private.project_lifecycle_v2_dispositions(project_id,user_id,disposition,disposition_reason,
           recognition_confidence,recognition_source,basis,disposition_hash)
           values($1,$2,'recognized_project','Synthetic isolated database fixture',1,'v2_explicit_create','{}',$3)`, [project, user, hash()]);
         await admin.query('commit');
       }
-      await admin.query(`insert into clued_private.ci_nodes_v1(user_id,project_id,binding_id,name,profile,profile_sha256,
+      await admin.query(`insert into whimwren_private.ci_nodes_v1(user_id,project_id,binding_id,name,profile,profile_sha256,
         identity_public_jwk,encryption_public_jwk,identity_fingerprint,encryption_fingerprint,registration_digest,idempotency_key)
         values($1,$2,$3,$4,'{}'::jsonb,$5,$6,$7,$8,$9,$10,$11)`,
       [user, nodeProjects[user], ids[name], name.toUpperCase(), hash(), jwk(), jwk(), hash(), hash(), hash(), uuid()]);
-      const v = (await anon.query('select public.clued_work_verify_v1($1,$2) v', [tokens[name],
+      const v = (await anon.query('select public.whimwren_work_verify_v1($1,$2) v', [tokens[name],
         { scope: 'global', action: 'ci_node_heartbeat', state: 'NORMAL', mode: 'STANDBY', probe: 'not-held',
           ci_source_manifest_sha256: NODE_SOURCE, service_running: true, snapshot_age_seconds: 5 }])).rows[0].v;
       assert.equal(v.status, 'ok', name + ' heartbeat: ' + JSON.stringify(v));
@@ -242,50 +242,50 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
         [claims.sub ?? '', JSON.stringify(claims)]);
       return (await client.query(`select public.${name}($1) v`, [input])).rows[0].v;
     };
-    for (const name of ['clued_binding_role_handover_confirmation_issue_v1', 'clued_binding_role_handover_v1']) {
+    for (const name of ['whimwren_binding_role_handover_confirmation_issue_v1', 'whimwren_binding_role_handover_v1']) {
       await assert.rejects(() => anon.query(`select public.${name}($1)`, [{}]), /permission denied/, name);
       await assert.rejects(() => gateway.query(`select public.${name}($1)`, [{}]), /permission denied/, name);
     }
     const committed = (result) => { assert.equal(result.status, 'committed', JSON.stringify(result)); return result; };
     const issued = (result) => { assert.equal(result.status, 'issued', JSON.stringify(result)); return result; };
-    const issueRole = (binding, role, enabled, purpose, claims) => native('clued_binding_role_confirmation_issue_v1',
+    const issueRole = (binding, role, enabled, purpose, claims) => native('whimwren_binding_role_confirmation_issue_v1',
       purpose === undefined ? { binding_id: ids[binding], role, enabled } : { binding_id: ids[binding], role, enabled, purpose }, claims);
     const setRole = async (binding, role, enabled, purpose, claims) => {
       const token = issued(await issueRole(binding, role, enabled, purpose, claims));
-      return native('clued_binding_role_set_v1', { confirmation_token: token.confirmation_token, view_digest: token.view_digest }, claims);
+      return native('whimwren_binding_role_set_v1', { confirmation_token: token.confirmation_token, view_digest: token.view_digest }, claims);
     };
-    const issueHandover = (from, to, claims) => native('clued_binding_role_handover_confirmation_issue_v1',
+    const issueHandover = (from, to, claims) => native('whimwren_binding_role_handover_confirmation_issue_v1',
       { from_binding_id: ids[from], to_binding_id: ids[to] }, claims);
     const handover = async (from, to, claims) => {
       const token = issued(await issueHandover(from, to, claims));
-      return { token, result: await native('clued_binding_role_handover_v1',
+      return { token, result: await native('whimwren_binding_role_handover_v1',
         { confirmation_token: token.confirmation_token, view_digest: token.view_digest }, claims) };
     };
     // Five minutes pass for a Binding's started-later row.
-    const elapse = (binding) => admin.query(`update clued_private.binding_roles_v1
+    const elapse = (binding) => admin.query(`update whimwren_private.binding_roles_v1
       set granted_at=granted_at-interval '5 minutes',effective_at=effective_at-interval '5 minutes'
       where binding_id=$1 and revoked_at is null and purpose<>'parking'`, [ids[binding]]);
-    const admits = async (binding) => (await admin.query(`select clued_private.binding_role_admits_v1(b,'ci-admission') ok
-      from public.clued_agent_bindings b where b.id=$1`, [ids[binding]])).rows[0].ok;
+    const admits = async (binding) => (await admin.query(`select whimwren_private.binding_role_admits_v1(b,'ci-admission') ok
+      from public.whimwren_agent_bindings b where b.id=$1`, [ids[binding]])).rows[0].ok;
     const role = async (binding) => (await admin.query(`select id,purpose,granted_at,effective_at,granted_receipt_id
-      from clued_private.binding_roles_v1 where binding_id=$1 and role='ci-admission' and revoked_at is null`, [ids[binding]])).rows[0];
-    const task = (await workerGatewayRpc(gateway, 'clued_record_mutate', tokens.claude, {
+      from whimwren_private.binding_roles_v1 where binding_id=$1 and role='ci-admission' and revoked_at is null`, [ids[binding]])).rows[0];
+    const task = (await workerGatewayRpc(gateway, 'whimwren_record_mutate', tokens.claude, {
       operation: 'create', record_type: 'task', record_schema_version: 1, lifecycle_status: 'active',
       scope: 'global', idempotency_key: uuid(), authority: 'observed',
       confidence_reason: 'handover fixture', source_refs: [], source_unavailable_reason: 'fixture',
       mutation: { title: 'handover', content: 'fixture', type_fields: { execution_bucket: 'next' }, relations: {} },
     })).target_refs[0].id;
-    const claim = committed(await workerGatewayRpc(gateway, 'clued_work_claim_v1', tokens.claude,
+    const claim = committed(await workerGatewayRpc(gateway, 'whimwren_work_claim_v1', tokens.claude,
       { scope: 'global', idempotency_key: uuid(), task_id: task, write_set: ['fixture/**'], holder_session_ref: 'session-a' }));
     let head = 100;
     const PR_REF = 'o/r#1';
     const PR_HEAD = 'e'.repeat(40);
-    const claimRow = (await admin.query('select task_id,fence,lease_version from clued_private.work_claims_v1 where claim_id=$1', [claim.claim.claim_id])).rows[0];
-    committed(await workerGatewayRpc(gateway, 'clued_work_renew_v1', tokens.claude, { action: 'authorize_head', scope: 'global',
+    const claimRow = (await admin.query('select task_id,fence,lease_version from whimwren_private.work_claims_v1 where claim_id=$1', [claim.claim.claim_id])).rows[0];
+    committed(await workerGatewayRpc(gateway, 'whimwren_work_renew_v1', tokens.claude, { action: 'authorize_head', scope: 'global',
       claim_id: claim.claim.claim_id, fence: Number(claimRow.fence), lease_version: Number(claimRow.lease_version),
       progress_ref: 'head:' + PR_HEAD, repository: 'o/r', head_sha: PR_HEAD, target_branch: 'main',
       idempotency_key: uuid(), lease_key: claim.lease_key }));
-    await admin.query(`insert into clued_private.work_claim_pr_task_bindings_v1(user_id,repo_id,pr_number,task_id,status)
+    await admin.query(`insert into whimwren_private.work_claim_pr_task_bindings_v1(user_id,repo_id,pr_number,task_id,status)
       values($1,'o/r',1,$2,'active')`, [owner, claimRow.task_id]);
     // f7d96f7b: a verify that carries a pr_ref goes through the PR-task binding gate of
     // 20261108161615_work_claim_pr_task_binding_v1.sql (:229-251: a read-only resolve must
@@ -295,19 +295,19 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
     // head_sha, target_branch and pr_ref exactly). A claim-only input skips the gate and is
     // ADMITTED for every Binding (20261003200000_work_claims_binding_roles.sql:255-263),
     // which is what the REFUSED assertions below test.
-    const verify = async (who) => (await anon.query('select public.clued_work_verify_v1($1,$2) v', [tokens[who],
+    const verify = async (who) => (await anon.query('select public.whimwren_work_verify_v1($1,$2) v', [tokens[who],
       { scope: 'global', claim_id: claim.claim.claim_id, pr_ref: PR_REF, head_sha: PR_HEAD, base_sha: 'b'.repeat(40), target_branch: 'main' }])).rows[0].v;
     const verdict = async (who) => { const v = await verify(who); return [v.verdict, v.reasons]; };
     const ADMITTED = ['ADMITTED', []];
     const REFUSED = ['REJECTED', ['admission_binding_required']];
     const door = async (who) => {
       try {
-        return (await anon.query('select public.clued_owner_grant_admission_door_v1($1,$2) v', [tokens[who],
+        return (await anon.query('select public.whimwren_owner_grant_admission_door_v1($1,$2) v', [tokens[who],
           { action: 'repo.protected_change', resources: ['repo:tdoljyj/cross-memory-system/' + sha(++head)] }])).rows[0].v.status;
       } catch (error) { return error.message; }
     };
     const command = async (who) => {
-      const v = (await anon.query('select public.clued_work_verify_v1($1,$2) v', [tokens[who],
+      const v = (await anon.query('select public.whimwren_work_verify_v1($1,$2) v', [tokens[who],
         { scope: 'global', action: 'revocations_contexts' }])).rows[0].v;
       return v.error_code ?? v.status;
     };
@@ -354,7 +354,7 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
     assert.equal(await admits('envci'), true);
     assert.deepEqual(await verdict('envci'), ADMITTED);
     assert.deepEqual(await holderOnly('envci'), OPEN);
-    const grantReceipt = (await admin.query('select metadata from public.clued_audit_receipts where id=$1', [env.receipt_id])).rows[0].metadata;
+    const grantReceipt = (await admin.query('select metadata from public.whimwren_audit_receipts where id=$1', [env.receipt_id])).rows[0].metadata;
     assert.deepEqual([grantReceipt.receipt_kind, grantReceipt.purpose], ['BINDING_ROLE_GRANTED', 'other']);
 
     // --- A parking spot marks the role and never admits, even while live. ---
@@ -366,13 +366,13 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
     assert.equal(await admits('parking'), false);
     assert.deepEqual(await verdict('parking'), REFUSED);
     assert.deepEqual(await holderOnly('parking'), CLOSED);
-    await admin.query('update public.clued_agent_bindings set revoked_at=now() where id=$1', [ids.parking]);
+    await admin.query('update public.whimwren_agent_bindings set revoked_at=now() where id=$1', [ids.parking]);
     assert.equal(await issueError('parking', 'ci-admission', false), 'binding_role_parking_protected',
       'the only parking spot cannot be ended');
     assert.equal((await issueHandover('parking', 'company')).error_code, 'binding_role_parking_protected');
 
     // --- Handover: refusals. ---
-    const handoverError = async (input, claims) => (await native('clued_binding_role_handover_confirmation_issue_v1', input, claims)).error_code;
+    const handoverError = async (input, claims) => (await native('whimwren_binding_role_handover_confirmation_issue_v1', input, claims)).error_code;
     assert.equal(await handoverError({ from_binding_id: ids.turing }), 'binding_role_handover_target_invalid');
     assert.equal(await handoverError({ from_binding_id: ids.turing, to_binding_id: ids.company, role: 'ci-admission' }),
       'binding_role_handover_input_invalid');
@@ -390,11 +390,11 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
 
     // --- Handover X → Y: one transaction, Y starts 5 minutes later, parking
     // and other holders untouched. ---
-    const before = (await admin.query(`select to_jsonb(r) v from clued_private.binding_roles_v1 r
+    const before = (await admin.query(`select to_jsonb(r) v from whimwren_private.binding_roles_v1 r
       where binding_id = any($1) order by id`, [[ids.envci, ids.parking, ids.reader]])).rows;
     const older = issued(await issueHandover('turing', 'company'));
     const { token, result } = await handover('turing', 'company');
-    assert.equal((await native('clued_binding_role_handover_v1', { confirmation_token: older.confirmation_token,
+    assert.equal((await native('whimwren_binding_role_handover_v1', { confirmation_token: older.confirmation_token,
       view_digest: older.view_digest })).error_code, 'confirmation_token_revoked', 'a newer issue revokes the older token');
     assert.deepEqual([token.confirmation_view.from.binding_id, token.confirmation_view.from.purpose, token.confirmation_view.from.live,
       token.confirmation_view.to.binding_id, token.confirmation_view.to.purpose, token.confirmation_view.delay_minutes],
@@ -404,7 +404,7 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
     committed(result);
     const moved = (await admin.query(`select x.revoked_at x_end,x.revoked_receipt_id x_receipt,y.granted_at y_start,
       y.granted_receipt_id y_receipt,y.effective_at y_effective,y.purpose y_purpose,x.xmin::text x_xact,y.xmin::text y_xact
-      from clued_private.binding_roles_v1 x,clued_private.binding_roles_v1 y
+      from whimwren_private.binding_roles_v1 x,whimwren_private.binding_roles_v1 y
       where x.binding_id=$1 and x.role='ci-admission' and x.revoked_at is not null
         and y.binding_id=$2 and y.role='ci-admission' and y.revoked_at is null`, [ids.turing, ids.company])).rows;
     assert.equal(moved.length, 1);
@@ -415,12 +415,12 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
     assert.equal(minutes(moved[0].y_effective, moved[0].y_start), 5);
     assert.equal(new Date(result.effective_at).getTime(), moved[0].y_effective.getTime());
     assert.equal(moved[0].y_purpose, 'resident-node');
-    assert.deepEqual((await admin.query(`select to_jsonb(r) v from clued_private.binding_roles_v1 r
+    assert.deepEqual((await admin.query(`select to_jsonb(r) v from whimwren_private.binding_roles_v1 r
       where binding_id = any($1) order by id`, [[ids.envci, ids.parking, ids.reader]])).rows, before);
-    const handed = (await admin.query('select metadata from public.clued_audit_receipts where id=$1', [result.receipt_id])).rows[0].metadata;
+    const handed = (await admin.query('select metadata from public.whimwren_audit_receipts where id=$1', [result.receipt_id])).rows[0].metadata;
     assert.deepEqual([handed.receipt_kind, handed.from_binding_id, handed.to_binding_id, handed.purpose, handed.principal],
       ['BINDING_ROLE_HANDED_OVER', ids.turing, ids.company, 'resident-node', 'native_account_session']);
-    const replay = await native('clued_binding_role_handover_v1', { confirmation_token: token.confirmation_token,
+    const replay = await native('whimwren_binding_role_handover_v1', { confirmation_token: token.confirmation_token,
       view_digest: token.view_digest });
     assert.deepEqual([replay.status, replay.replayed, replay.receipt_id], ['committed', true, result.receipt_id]);
     assert.equal(replay.effective_at, result.effective_at);
@@ -431,7 +431,7 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
       assert.deepEqual(await verdict(who), REFUSED, who);
       assert.deepEqual(await holderOnly(who), CLOSED, who);
     }
-    const listed = await native('clued_binding_roles_list_v1', {});
+    const listed = await native('whimwren_binding_roles_list_v1', {});
     const company = listed.bindings.find((b) => b.binding_id === ids.company).role_details[0];
     assert.deepEqual([company.purpose, company.in_force, company.purpose_title], ['resident-node', false, '常驻节点']);
     assert.equal(listed.bindings.find((b) => b.binding_id === ids.parking).role_details[0].effective_at, 'infinity');
@@ -460,10 +460,10 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
     assert.equal(new Date(again.effective_at).getTime(), row.effective_at.getTime());
     // Another live resident-node row, however it came to be, stops a handover.
     const stray = await receipt();
-    await admin.query(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,purpose)
+    await admin.query(`insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,purpose)
       values($1,$2,'ci-admission',now(),$3,'resident-node')`, [owner, ids.turing, stray]);
     assert.equal((await issueHandover('company', 'spare')).error_code, 'binding_role_resident_holder_exists');
-    await admin.query(`update clued_private.binding_roles_v1 set revoked_at=now(),revoked_receipt_id=$2
+    await admin.query(`update whimwren_private.binding_roles_v1 set revoked_at=now(),revoked_receipt_id=$2
       where binding_id=$1 and revoked_at is null`, [ids.turing, stray]);
 
     // --- A parking spot can be ended once a second one holds the role. ---
@@ -475,16 +475,16 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
     // --- A view that changed between the two steps is stale, and the token is
     // burned. ---
     const stale = issued(await issueHandover('company', 'spare'));
-    await admin.query('update public.clued_agent_bindings set revoked_at=now() where id=$1', [ids.envci]);
-    assert.equal((await native('clued_binding_role_handover_v1', { confirmation_token: stale.confirmation_token,
+    await admin.query('update public.whimwren_agent_bindings set revoked_at=now() where id=$1', [ids.envci]);
+    assert.equal((await native('whimwren_binding_role_handover_v1', { confirmation_token: stale.confirmation_token,
       view_digest: stale.view_digest })).error_code, 'confirmation_view_stale');
-    assert.equal((await admin.query('select consume_outcome from clued_private.native_confirmation_tokens where id=$1',
+    assert.equal((await admin.query('select consume_outcome from whimwren_private.native_confirmation_tokens where id=$1',
       [stale.token_id])).rows[0].consume_outcome, 'rejected');
-    assert.equal((await native('clued_binding_role_handover_v1', { confirmation_token: stale.confirmation_token,
+    assert.equal((await native('whimwren_binding_role_handover_v1', { confirmation_token: stale.confirmation_token,
       view_digest: stale.view_digest })).error_code, 'confirmation_token_reused');
     // Another session of the Owner cannot use the token.
     const otherSession = issued(await issueHandover('company', 'spare'));
-    assert.equal((await native('clued_binding_role_handover_v1', { confirmation_token: otherSession.confirmation_token,
+    assert.equal((await native('whimwren_binding_role_handover_v1', { confirmation_token: otherSession.confirmation_token,
       view_digest: otherSession.view_digest }, fresh(owner, 'sess-other'))).error_code, 'confirmation_token_binding_mismatch');
 
     // --- A role whose only row has not started is marked: nobody is let in. ---
@@ -499,7 +499,7 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
     // stop a new resident-node mark; its row keeps the role marked meanwhile.
     assert.equal(await issueError('second-b', 'ci-admission', true, 'resident-node', fresh(stranger)),
       'binding_role_resident_holder_exists');
-    await admin.query('update public.clued_agent_bindings set revoked_at=now() where id=$1', [ids['second-a']]);
+    await admin.query('update public.whimwren_agent_bindings set revoked_at=now() where id=$1', [ids['second-a']]);
     issued(await issueRole('second-b', 'ci-admission', true, 'resident-node', fresh(stranger)));
     assert.equal(await admits('second-b'), false);
 
@@ -512,9 +512,9 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
     const humanA = await connect('authenticated');
     const humanB = await connect('authenticated');
     await humanA.query('begin');
-    committed(await native('clued_binding_role_set_v1', { confirmation_token: first.confirmation_token,
+    committed(await native('whimwren_binding_role_set_v1', { confirmation_token: first.confirmation_token,
       view_digest: first.view_digest }, fresh(stranger), humanA));
-    const racing = native('clued_binding_role_set_v1', { confirmation_token: second.confirmation_token,
+    const racing = native('whimwren_binding_role_set_v1', { confirmation_token: second.confirmation_token,
       view_digest: second.view_digest }, fresh(stranger), humanB);
     for (let i = 0; i < 100; i++) {
       if ((await admin.query(`select count(*)::int n from pg_stat_activity
@@ -535,9 +535,9 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
     const mark = issued(await issueRole('second-e', 'ci-admission', true, 'resident-node', fresh(stranger)));
     const move = issued(await issueHandover('second-c', 'second-d', fresh(stranger)));
     await humanA.query('begin');
-    committed(await native('clued_binding_role_set_v1', { confirmation_token: mark.confirmation_token,
+    committed(await native('whimwren_binding_role_set_v1', { confirmation_token: mark.confirmation_token,
       view_digest: mark.view_digest }, fresh(stranger), humanA));
-    const racingHandover = native('clued_binding_role_handover_v1', { confirmation_token: move.confirmation_token,
+    const racingHandover = native('whimwren_binding_role_handover_v1', { confirmation_token: move.confirmation_token,
       view_digest: move.view_digest }, fresh(stranger), humanB);
     for (let i = 0; i < 100; i++) {
       if ((await admin.query(`select count(*)::int n from pg_stat_activity
@@ -554,50 +554,50 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
     // --- The guarded verify path, the execution observation and the CI
     // command door ask whether the CI row has started. ---
     await elapse('company');
-    const guarded = committed(await workerGatewayRpc(gateway, 'clued_work_claim_v1', tokens.claude,
-      { scope: 'global', idempotency_key: uuid(), task_id: (await workerGatewayRpc(gateway, 'clued_record_mutate', tokens.claude, {
+    const guarded = committed(await workerGatewayRpc(gateway, 'whimwren_work_claim_v1', tokens.claude,
+      { scope: 'global', idempotency_key: uuid(), task_id: (await workerGatewayRpc(gateway, 'whimwren_record_mutate', tokens.claude, {
         operation: 'create', record_type: 'task', record_schema_version: 1, lifecycle_status: 'active',
         scope: 'global', idempotency_key: uuid(), authority: 'observed',
         confidence_reason: 'guarded fixture', source_refs: [], source_unavailable_reason: 'fixture',
         mutation: { title: 'guarded', content: 'fixture', type_fields: { execution_bucket: 'next' }, relations: {} },
       })).target_refs[0].id, write_set: ['guarded/**'], holder_session_ref: 'session-g' }));
-    await admin.query('update clued_private.work_claims_v1 set lease_key_required=true where claim_id=$1', [guarded.claim.claim_id]);
-    const guardedRow = (await admin.query('select fence,lease_version from clued_private.work_claims_v1 where claim_id=$1',
+    await admin.query('update whimwren_private.work_claims_v1 set lease_key_required=true where claim_id=$1', [guarded.claim.claim_id]);
+    const guardedRow = (await admin.query('select fence,lease_version from whimwren_private.work_claims_v1 where claim_id=$1',
       [guarded.claim.claim_id])).rows[0];
-    committed(await workerGatewayRpc(gateway, 'clued_work_renew_v1', tokens.claude, { action: 'authorize_head', scope: 'global',
+    committed(await workerGatewayRpc(gateway, 'whimwren_work_renew_v1', tokens.claude, { action: 'authorize_head', scope: 'global',
       claim_id: guarded.claim.claim_id, fence: Number(guardedRow.fence), lease_version: Number(guardedRow.lease_version),
       progress_ref: 'head:' + 'a'.repeat(40), repository: 'owner/repository', head_sha: 'a'.repeat(40), target_branch: 'main',
       idempotency_key: uuid(), lease_key: guarded.lease_key }));
-    await admin.query("update clued_private.work_claim_execution_policy_v1 set activated_at=clock_timestamp(),qualification_commit=$1",
+    await admin.query("update whimwren_private.work_claim_execution_policy_v1 set activated_at=clock_timestamp(),qualification_commit=$1",
       ['f'.repeat(40)]);
     // f7d96f7b: resolve_pr (20261108161615_work_claim_pr_task_binding_v1.sql:417-421) requires
     // base_sha and target_branch on every PR lookup, so the guarded verify input carries them.
     const wanted = { scope: 'global', claim_id: guarded.claim.claim_id, pr_ref: 'owner/repository#7', head_sha: 'a'.repeat(40),
       base_sha: 'b'.repeat(40), target_branch: 'main', changed_paths: ['guarded/file'] };
-    const guardedVerify = async (who) => (await anon.query('select public.clued_work_verify_v1($1,$2) v', [tokens[who], wanted])).rows[0].v;
-    const observe = async () => (await anon.query('select public.clued_work_verify_v1(null,$1) v', [{ action: 'execution_current',
+    const guardedVerify = async (who) => (await anon.query('select public.whimwren_work_verify_v1($1,$2) v', [tokens[who], wanted])).rows[0].v;
+    const observe = async () => (await anon.query('select public.whimwren_work_verify_v1(null,$1) v', [{ action: 'execution_current',
       repository: 'owner/repository', head_sha: wanted.head_sha, pr_ref: wanted.pr_ref, target_branch: 'main' }])).rows[0].v;
     // f7d96f7b: only the ci holder's write resolve_pr_claim activates the relation
     // (20261108161615:440 can_write, :507-509 work_claim_pr_bind_v1); a read-only verify
     // then sees it bound. Sibling: work-claims-handover-execution-db.test.mjs:103-105.
-    const resolved = (await anon.query('select public.clued_work_verify_v1($1,$2) v', [tokens.company,
+    const resolved = (await anon.query('select public.whimwren_work_verify_v1($1,$2) v', [tokens.company,
       { action: 'resolve_pr_claim', scope: 'global', pr_ref: wanted.pr_ref, head_sha: wanted.head_sha,
         base_sha: wanted.base_sha, target_branch: 'main' }])).rows[0].v;
     assert.equal(resolved.binding_status, 'bound', JSON.stringify(resolved));
     let v = await guardedVerify('company');
     assert.deepEqual([v.verdict, v.execution_authorized], ['ADMITTED', true], JSON.stringify(v));
-    assert.equal((await admin.query(`select ci_binding_id from clued_private.work_claim_execution_admissions_v1
+    assert.equal((await admin.query(`select ci_binding_id from whimwren_private.work_claim_execution_admissions_v1
       where claim_id=$1`, [guarded.claim.claim_id])).rows[0].ci_binding_id, ids.company);
     assert.deepEqual(await observe(), { status: 'ok', guard_required: true, epoch_current: true });
     // The same row, not started yet: every exact-holder reader refuses it. The admission already issued while
     // the row had started stays current (G9, 20261106150000: validity is the issue-time fact, not today's role).
-    await admin.query(`update clued_private.binding_roles_v1 set effective_at=clock_timestamp()+interval '1 hour'
+    await admin.query(`update whimwren_private.binding_roles_v1 set effective_at=clock_timestamp()+interval '1 hour'
       where binding_id=$1 and revoked_at is null`, [ids.company]);
     assert.deepEqual(await observe(), { status: 'ok', guard_required: true, epoch_current: true });
     v = await guardedVerify('company');
     assert.deepEqual([v.verdict, v.reasons, v.execution_authorized], ['REJECTED', ['admission_binding_required'], false]);
     assert.deepEqual(await holderOnly('company'), CLOSED);
-    await admin.query(`update clued_private.binding_roles_v1 set effective_at=granted_at
+    await admin.query(`update whimwren_private.binding_roles_v1 set effective_at=granted_at
       where binding_id=$1 and revoked_at is null`, [ids.company]);
     assert.deepEqual(await observe(), { status: 'ok', guard_required: true, epoch_current: true });
     assert.deepEqual(await holderOnly('company'), OPEN);
@@ -605,7 +605,7 @@ test('ci-admission handover (Z1): one transaction, delayed start, purposes, park
     // --- resident-upgrade is unchanged: it started at once, took no purpose and is still held. ---
     assert.equal(upgrader.purpose, 'unspecified');
     assert.equal(new Date(upgrader.effective_at).getTime(),
-      (await admin.query("select granted_at from clued_private.binding_roles_v1 where binding_id=$1 and role='resident-upgrade' and revoked_at is null",
+      (await admin.query("select granted_at from whimwren_private.binding_roles_v1 where binding_id=$1 and role='resident-upgrade' and revoked_at is null",
         [ids.reader])).rows[0].granted_at.getTime());
 
     await assertGatewayCloseoutBoundary(admin);

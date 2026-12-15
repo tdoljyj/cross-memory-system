@@ -52,28 +52,28 @@ test('record updates merge type_fields and relations instead of replacing them',
 
     for (const role of ['anon', 'authenticated', 'service_role']) {
       assert.equal((await admin.query('select has_function_privilege($1,$2,\'execute\') ok',
-        [role, 'clued_private.m1_merge_record_object(jsonb,jsonb)'])).rows[0].ok, false, role);
+        [role, 'whimwren_private.m1_merge_record_object(jsonb,jsonb)'])).rows[0].ok, false, role);
       assert.equal((await admin.query('select has_function_privilege($1,$2,\'execute\') ok',
-        [role, 'clued_private.m1_supersedes_set(jsonb)'])).rows[0].ok, false, role);
+        [role, 'whimwren_private.m1_supersedes_set(jsonb)'])).rows[0].ok, false, role);
     }
 
     // The IF S4 Context Policy acceptance keeps wholesale replacement, explicitly.
     assert.match((await admin.query(`select pg_get_functiondef(
-      'clued_private.context_policy_view_v1(uuid,jsonb)'::regprocedure) d`)).rows[0].d,
+      'whimwren_private.context_policy_view_v1(uuid,jsonb)'::regprocedure) d`)).rows[0].d,
       /'field_mode','replace','lifecycle_status','active'/);
 
     const userId = uuid();
     const token = hash();
     await admin.query(`insert into auth.users(id,email,email_confirmed_at) values($1,'owner@example.invalid',now())`, [userId]);
-    await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Owner host',$2,array['context:read','context:write'],array['global'])`, [userId, token]);
     const gateway = server.getPgClient();
     clients.push(gateway);
     await gateway.connect();
     await setWorkerGatewayCaller(gateway);
-    const mutate = async (input) => (await gateway.query('select public.clued_record_mutate($1,$2) v', [token, input])).rows[0].v;
+    const mutate = async (input) => (await gateway.query('select public.whimwren_record_mutate($1,$2) v', [token, input])).rows[0].v;
     const row = async (id) => (await admin.query(
-      'select version::int v,type_fields,relations,content_hash from public.clued_memories where id=$1', [id])).rows[0];
+      'select version::int v,type_fields,relations,content_hash from public.whimwren_memories where id=$1', [id])).rows[0];
     const base = { record_schema_version: 1, lifecycle_status: 'active', scope: 'global',
       authority: 'observed', confidence_reason: 'fixture' };
     const update = (id, version, mutation) => mutate({ ...base, operation: 'update', record_type: 'task',
@@ -142,9 +142,9 @@ test('record updates merge type_fields and relations instead of replacing them',
     assert.match(JSON.stringify(result), /invalid_record_shape/);
 
     // 6. The stored content hash covers the merged object.
-    const expected = (await admin.query(`select clued_private.m1_record_content_hash(record_type,canonical_scope,
+    const expected = (await admin.query(`select whimwren_private.m1_record_content_hash(record_type,canonical_scope,
       lifecycle_status,title,content,type_fields,relations,source_refs,source_unavailable_reason,authority,
-      observed_at,closed_at,confidence,confidence_reason) h from public.clued_memories where id=$1`, [id])).rows[0].h;
+      observed_at,closed_at,confidence,confidence_reason) h from public.whimwren_memories where id=$1`, [id])).rows[0].h;
     assert.equal(current.content_hash, expected);
 
     // 8. field_mode is validated on create too.
@@ -154,14 +154,14 @@ test('record updates merge type_fields and relations instead of replacing them',
     assert.equal(result.status, 'rejected', JSON.stringify(result));
     assert.match(JSON.stringify(result), /invalid_field_mode/);
 
-    // 9. Decision lineage: relations.supersedes changes only through clued_decision_supersede.
+    // 9. Decision lineage: relations.supersedes changes only through whimwren_decision_supersede.
     const dec = await mutate({ ...base, operation: 'create', record_type: 'decision', idempotency_key: uuid(),
       source_refs: [], source_unavailable_reason: 'fixture',
       mutation: { title: 'Successor', content: 'd', type_fields: { rationale: 'r' }, relations: {} } });
     assert.equal(dec.status, 'committed', JSON.stringify(dec));
     const decId = dec.target_refs[0].id;
     const predecessor = uuid();
-    await admin.query(`update public.clued_memories set relations=jsonb_build_object('supersedes',jsonb_build_array($2::text))
+    await admin.query(`update public.whimwren_memories set relations=jsonb_build_object('supersedes',jsonb_build_array($2::text))
       where id=$1`, [decId, predecessor]);
     const decUpdate = (version, extra) => mutate({ ...base, operation: 'update', record_type: 'decision', id: decId,
       base_version: version, idempotency_key: uuid(), ...extra });
@@ -190,7 +190,7 @@ test('record updates merge type_fields and relations instead of replacing them',
       idempotency_key: uuid(), field_mode: 'replace', mutation: { relations: {} } });
     assert.equal(result.status, 'committed', JSON.stringify(result));
     const twoParents = [uuid(), uuid()].sort();
-    await admin.query(`update public.clued_memories set relations=jsonb_build_object('supersedes',$2::jsonb) where id=$1`,
+    await admin.query(`update public.whimwren_memories set relations=jsonb_build_object('supersedes',$2::jsonb) where id=$1`,
       [plainId, JSON.stringify(twoParents)]);
     result = await mutate({ ...base, operation: 'update', record_type: 'decision', id: plainId, base_version: 3,
       idempotency_key: uuid(), mutation: { relations: { supersedes: [...twoParents].reverse() } } });

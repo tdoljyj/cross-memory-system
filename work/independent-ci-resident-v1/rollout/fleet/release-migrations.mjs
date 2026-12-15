@@ -46,7 +46,7 @@ const pendingStates = "n.state in ('pending','active','draining')";
 // 20261212080000（b886f783 PR-A2）把 previous-interface 的排序换成比较键；生产早已应用它，探针只认这一种文本。
 const PREVIOUS_BY_ORDER = 'order by coalesce(clued_private.fleet_version_order_v1(version),0) desc limit 1;';
 const previousBy = bodyContains(PREVIOUS_BY_ORDER);
-const probes = {
+const probeSources = {
   train: `${relation('ci_train_batches_v2', { batch_id: 'text', state: 'text', test_sha: 'text', tree_sha: 'text', receipt_id: 'uuid' })}
     and ${procedure('ci_train_command_v2(clued_private.ci_nodes_v1,text,jsonb)', 'jsonb')}`,
   landing: `${relation('ci_train_landing_receipts_v2', { receipt_id: 'uuid', repository: 'text', effect_id: 'text', intent: 'jsonb', result: 'jsonb' })}
@@ -294,6 +294,18 @@ const probes = {
       and ${bodyContains('clock_timestamp()-clued_private.fleet_evidence_max_age_v1()')})`,
 };
 
+// 库对象改名（B5b 扩展期）：旧名与新名并存。探针对每个对象名先认新名、再认旧名，函数体文本旧文本或改写后的文本任一出现即真；
+// 收缩（B8）之后旧名消失，只剩新名一支。改写规则与迁移 20261216000000_whimwren_db_rename_expand_v1 的函数体改写一致。
+export const renamed = text => text.replace(/\bclued_(private|storage_source|watchdog)\b/g, 'whimwren_$1').replace(/\bpublic\.clued_/g, 'public.whimwren_');
+export function dualNames(sql) {
+  return sql
+    .replace(/to_reg(procedure|class|type)\('([^']*)'\)/g, (all, kind, name) => renamed(name) === name ? all
+      : `coalesce(to_reg${kind}('${renamed(name)}'), ${all})`)
+    .replace(/strpos\(p\.prosrc, \$probe\$((?:(?!\$probe\$)[\s\S])*)\$probe\$\) > 0/g, (all, code) => renamed(code) === code ? all
+      : `(${all} or strpos(p.prosrc, $probe$${renamed(code)}$probe$) > 0)`);
+}
+const probes = Object.fromEntries(Object.entries(probeSources).map(([name, sql]) => [name, dualNames(sql)]));
+
 export function releaseRequirements(commit, read = file => execFileSync('git', ['show', `${commit}:${file}`], {
   cwd: root, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 4 << 20,
 })) {
@@ -357,8 +369,8 @@ export function readbackSql(requirements) {
   const versions = quote(requirements.map(row => row.version));
   const interfaces = requirements.map(({ probe }) => `'${probe}', (${probes[probe]})`).join(',\n');
   return `begin isolation level repeatable read read only;
-select jsonb_build_object('base', ${procedure('release_door_v1(jsonb)', 'jsonb', `p.prosecdef and ${callerCanExecute}`)}
-    and ${procedure('fleet_accept_door_v1(jsonb)', 'jsonb', `p.prosecdef and ${callerCanExecute}`)},
+select jsonb_build_object('base', ${dualNames(`${procedure('release_door_v1(jsonb)', 'jsonb', `p.prosecdef and ${callerCanExecute}`)}
+    and ${procedure('fleet_accept_door_v1(jsonb)', 'jsonb', `p.prosecdef and ${callerCanExecute}`)}`)},
   'applied', coalesce((select jsonb_agg(jsonb_build_object('version', version, 'name', name,
     'digest', encode(sha256(convert_to(array_to_string(statements, ''), 'UTF8')), 'hex')) order by version)
     from supabase_migrations.schema_migrations where name in (${names}) or version in (${versions})), '[]'::jsonb),

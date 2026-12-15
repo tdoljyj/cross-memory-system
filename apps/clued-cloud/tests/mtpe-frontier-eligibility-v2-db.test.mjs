@@ -51,15 +51,15 @@ test('frontier eligibility v2 keeps backlog / later / 暂缓 / do-not-recommend 
     const hostToken = hash();
     const builderToken = hash();
     await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'mtpe-v2@example.invalid',now())", [userId]);
-    await admin.query(`insert into public.clued_agent_bindings
+    await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Host',$2,array['context:read','context:write','audit:read'],array['*'])`,
     [userId, hostToken]);
-    const builderId = (await admin.query(`insert into public.clued_agent_bindings
+    const builderId = (await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'system','MTPE Projection Builder',$2,array['context:read'],array['*']) returning id`,
     [userId, builderToken])).rows[0].id;
-    await admin.query(`insert into clued_private.projection_builder_grants
+    await admin.query(`insert into whimwren_private.projection_builder_grants
       (binding_id,user_id,target_scope,projection_key,granted_by)
       values($1,$2,'global','global.priority_frontier','owner-approved-test'),
             ($1,$2,'global','global.__aggregate__','owner-approved-test')`, [builderId, userId]);
@@ -76,26 +76,26 @@ test('frontier eligibility v2 keeps backlog / later / 暂缓 / do-not-recommend 
       CI_SIGNATURES.includes(name + '(text,jsonb)')
         ? (await anon.query(`select public.${name}($1,$2) value`, [token,input])).rows[0].value
         : await workerGatewayRpc(workerCaller, name, token, input);
-    const write = (input) => rpc(hostToken, 'clued_record_mutate', input);
-    const snapshot = () => rpc(hostToken, 'clued_mcp_mtpe_snapshot');
-    const validate = () => rpc(hostToken, 'clued_mcp_mtpe_validate');
+    const write = (input) => rpc(hostToken, 'whimwren_record_mutate', input);
+    const snapshot = () => rpc(hostToken, 'whimwren_mcp_mtpe_snapshot');
+    const validate = () => rpc(hostToken, 'whimwren_mcp_mtpe_validate');
     const pin = (operation, recordId, baseVersion, expectedFocus = null) =>
-      rpc(hostToken, 'clued_mcp_mtpe_owner_pin', {
+      rpc(hostToken, 'whimwren_mcp_mtpe_owner_pin', {
         operation, record_id: recordId, base_version: baseVersion,
         ...(operation === 'set' ? { expected_current_focus_id: expectedFocus } : {}),
         idempotency_key: uuid(), user_confirmed: true, reason: 'Owner focus fixture',
       });
     const row = (view, id) => view.candidate_universe.find((entry) => entry.record_id === id);
     const frontierProjection = async () => (await admin.query(`select type_fields
-      from public.clued_memories where user_id=$1 and record_type='state'
+      from public.whimwren_memories where user_id=$1 and record_type='state'
         and type_fields->>'projection_key'='global.priority_frontier'`, [userId])).rows[0]?.type_fields;
     const rebuildFrontier = async () => {
-      await admin.query(`update clued_private.projection_refresh_jobs
+      await admin.query(`update whimwren_private.projection_refresh_jobs
         set next_attempt_at=case when projection_key='global.priority_frontier'
           then now() else now()+interval '1 hour' end where user_id=$1`, [userId]);
-      const claim = await rpc(builderToken, 'clued_mcp_projection_refresh_claim');
+      const claim = await rpc(builderToken, 'whimwren_mcp_projection_refresh_claim');
       assert.equal(claim.projection_key, 'global.priority_frontier', JSON.stringify(claim));
-      return rpc(builderToken, 'clued_mcp_projection_refresh_apply', {
+      return rpc(builderToken, 'whimwren_mcp_projection_refresh_apply', {
         projection_key: claim.projection_key, lease_id: claim.lease_id,
         expected_invalidation_revision: claim.expected_invalidation_revision,
         expected_source_vector_digest: claim.expected_source_vector_digest,
@@ -106,7 +106,7 @@ test('frontier eligibility v2 keeps backlog / later / 暂缓 / do-not-recommend 
     // per user); the regression suite below creates its own global 'now' control.
     const projectId = uuid();
     const scope = `project:${projectId}`;
-    assert.equal((await rpc(hostToken, 'clued_project_mutate_v2', {
+    assert.equal((await rpc(hostToken, 'whimwren_project_mutate_v2', {
       operation: 'create', canonical_project_id: projectId, project_schema_version: 2,
       idempotency_key: uuid(),
       mutation: { name: 'MTPE Eligibility', progress_status: 'active' },
@@ -125,7 +125,7 @@ test('frontier eligibility v2 keeps backlog / later / 暂缓 / do-not-recommend 
       return id;
     };
     // Legacy writers bypassed the M1 bucket vocabulary; reproduce that shape directly.
-    const rewriteFields = (id, patch) => admin.query(`update public.clued_memories
+    const rewriteFields = (id, patch) => admin.query(`update public.whimwren_memories
       set type_fields=type_fields||$2::jsonb,version=version+1,updated_at=now()
       where id=$1`, [id, JSON.stringify(patch)]);
 
@@ -204,7 +204,7 @@ test('frontier eligibility v2 keeps backlog / later / 暂缓 / do-not-recommend 
     const legacyFalseId = await createTask('Legacy ineligible task', { execution_bucket: 'next' });
     await rewriteFields(legacyFalseId, { priority_eligibility: false });
     const legacy = (await admin.query(`select record_id,priority_eligibility,executability,
-        hard_gate_blockers from clued_private.mtpe_intake_projection
+        hard_gate_blockers from whimwren_private.mtpe_intake_projection
       where record_id=any($1::uuid[]) order by record_id`, [[legacyTrueId, legacyFalseId]])).rows;
     const legacyTrue = legacy.find((entry) => entry.record_id === legacyTrueId);
     const legacyFalse = legacy.find((entry) => entry.record_id === legacyFalseId);
@@ -238,14 +238,14 @@ test('frontier eligibility v2 keeps backlog / later / 暂缓 / do-not-recommend 
     const emptyProjection = await frontierProjection();
     assert.equal(emptyProjection.frontier_status, 'NO_ELIGIBLE_CANDIDATE');
     assert.equal(emptyProjection.source_task, null);
-    assert.equal((await admin.query(`select status from clued_private.projection_refresh_jobs
+    assert.equal((await admin.query(`select status from whimwren_private.projection_refresh_jobs
       where user_id=$1 and projection_key='global.priority_frontier'`, [userId])).rows[0].status,
     'completed');
     const heads = (await admin.query(`select invalidation_revision,resolved_through_revision
-      from clued_private.projection_invalidation_heads where user_id=$1
+      from whimwren_private.projection_invalidation_heads where user_id=$1
         and projection_key='global.priority_frontier'`, [userId])).rows[0];
     assert.equal(heads.resolved_through_revision, heads.invalidation_revision);
-    const source = (await admin.query('select clued_private.frontier_task_source_v2($1,$2) value',
+    const source = (await admin.query('select whimwren_private.frontier_task_source_v2($1,$2) value',
       [userId, emptyProjection])).rows[0].value;
     // v2 returned PROJECTION_REQUIRED here; v2.1 resolves a current empty Frontier as NONE.
     assert.equal(source.status, 'NONE');
@@ -259,13 +259,13 @@ test('frontier eligibility v2 keeps backlog / later / 暂缓 / do-not-recommend 
     // 5. The in-database regression suite passes and leaves no side effects behind.
     const sideEffects = async () => (await admin.query(`select
         (select jsonb_agg(to_jsonb(i) order by projection_key)
-          from clued_private.projection_invalidation_heads i where user_id=$1) heads,
+          from whimwren_private.projection_invalidation_heads i where user_id=$1) heads,
         (select jsonb_agg(jsonb_build_object('key',projection_key,'status',status)
-          order by projection_key) from clued_private.projection_refresh_jobs where user_id=$1) jobs,
-        (select jsonb_agg(to_jsonb(f)) from clued_private.mtpe_owner_focus f where user_id=$1) focus,
-        (select count(*) from public.clued_memories where user_id=$1) records`, [userId])).rows[0];
+          order by projection_key) from whimwren_private.projection_refresh_jobs where user_id=$1) jobs,
+        (select jsonb_agg(to_jsonb(f)) from whimwren_private.mtpe_owner_focus f where user_id=$1) focus,
+        (select count(*) from public.whimwren_memories where user_id=$1) records`, [userId])).rows[0];
     const beforeSuite = await sideEffects();
-    const suite = (await admin.query('select clued_private.mtpe_frontier_regression_suite($1) value',
+    const suite = (await admin.query('select whimwren_private.mtpe_frontier_regression_suite($1) value',
       [userId])).rows[0].value;
     assert.equal(suite.status, 'pass', JSON.stringify(suite));
     assert.equal(suite.failures, 0);
@@ -273,8 +273,8 @@ test('frontier eligibility v2 keeps backlog / later / 暂缓 / do-not-recommend 
     assert.ok(suite.end_to_end.length >= 10);
     assert.deepEqual(await sideEffects(), beforeSuite);
     for (const role of ['anon', 'authenticated']) {
-      for (const signature of ['clued_private.mtpe_frontier_regression_suite(uuid)',
-        'clued_private.mtpe_recommendation_hold(jsonb,text)']) {
+      for (const signature of ['whimwren_private.mtpe_frontier_regression_suite(uuid)',
+        'whimwren_private.mtpe_recommendation_hold(jsonb,text)']) {
         assert.equal((await admin.query('select has_function_privilege($1,$2,\'execute\') ok',
           [role, signature])).rows[0].ok, false, `${role} ${signature}`);
       }
@@ -288,7 +288,7 @@ test('frontier eligibility v2 keeps backlog / later / 暂缓 / do-not-recommend 
     const revived = await snapshot();
     assert.equal(revived.frontier_status, 'SELECTED');
     assert.equal(revived.selected_frontier.record_id, revivedId);
-    const staleEmpty = (await admin.query('select clued_private.frontier_task_source_v2($1,$2) value',
+    const staleEmpty = (await admin.query('select whimwren_private.frontier_task_source_v2($1,$2) value',
       [userId, emptyProjection])).rows[0].value;
     assert.equal(staleEmpty.status, 'PROJECTION_REQUIRED');
     assert.equal(staleEmpty.reason, undefined, 'a stale empty frontier must not claim to be current');

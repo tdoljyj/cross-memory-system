@@ -33,27 +33,27 @@ export async function checkDatabaseMaintenance(t, db) {
 
   await t.test('selective claim, decision and pending-event reads use their partial indexes on a skewed fixture', async t => {
     // One large scope per owner, with sparse claim receipts, active decisions and work-log events.
-    await db.query(`create table public.clued_audit_receipts as select md5('owner')::uuid user_id, 'global'::text context_key,
+    await db.query(`create table public.whimwren_audit_receipts as select md5('owner')::uuid user_id, 'global'::text context_key,
         g::text object_id, case when g%100=0 then 'work_claim_queue_keepalive' else 'other' end operation, now() created_at
         from generate_series(1,20000) g;
-      create index on public.clued_audit_receipts(user_id,context_key,created_at desc);
-      create table public.clued_memories as select md5('owner')::uuid user_id, 'global'::text canonical_scope,
+      create index on public.whimwren_audit_receipts(user_id,context_key,created_at desc);
+      create table public.whimwren_memories as select md5('owner')::uuid user_id, 'global'::text canonical_scope,
         1 record_schema_version, 'decision'::text record_type, case when g%100=0 then 'active' else 'archived' end lifecycle_status,
         now() updated_at from generate_series(1,20000) g;
-      create index on public.clued_memories(user_id,updated_at desc);
-      create table public.clued_context_events as select md5('owner')::uuid user_id, 'global'::text context_key, g::bigint id,
+      create index on public.whimwren_memories(user_id,updated_at desc);
+      create table public.whimwren_context_events as select md5('owner')::uuid user_id, 'global'::text context_key, g::bigint id,
         case when g%100=0 then 'work_log' when g%100=1 then null else 'audit_only' end audit_visibility,
         case when g%100=1 then null else 1 end event_schema_version from generate_series(1,20000) g;
-      create index on public.clued_context_events(user_id,context_key,id);
-      analyze public.clued_audit_receipts; analyze public.clued_memories; analyze public.clued_context_events`);
+      create index on public.whimwren_context_events(user_id,context_key,id);
+      analyze public.whimwren_audit_receipts; analyze public.whimwren_memories; analyze public.whimwren_context_events`);
     const owner = "user_id=md5('owner')::uuid";
     const cases = [
-      ['20261118080100_claim_receipt_lookup_idx', 'clued_audit_receipts', 'clued_audit_receipts_claim_activity_idx',
+      ['20261118080100_claim_receipt_lookup_idx', 'whimwren_audit_receipts', 'clued_audit_receipts_claim_activity_idx',
         `${owner} and object_id='100' and operation='work_claim_queue_keepalive' and created_at>now()-interval '1 hour'`],
-      ['20261118080200_resume_decision_lookup_idx', 'clued_memories', 'clued_memories_active_decision_scope_idx',
+      ['20261118080200_resume_decision_lookup_idx', 'whimwren_memories', 'clued_memories_active_decision_scope_idx',
         `${owner} and canonical_scope='global' and record_schema_version is not null and record_type='decision'
           and lifecycle_status='active' and updated_at>now()-interval '1 day'`],
-      ['20261118080300_pending_work_log_lookup_idx', 'clued_context_events', 'clued_context_events_work_log_idx',
+      ['20261118080300_pending_work_log_lookup_idx', 'whimwren_context_events', 'clued_context_events_work_log_idx',
         `${owner} and context_key='global' and id>1000 and (audit_visibility='work_log' or
           (event_schema_version is null and audit_visibility is null))`],
     ];
