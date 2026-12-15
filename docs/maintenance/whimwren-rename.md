@@ -1,6 +1,6 @@
 # Whimwren 改名：词表、映射表和覆盖检查
 
-Task `489152fa-de97-4510-9ebc-6bfad707bbc1`。Owner Decision `a6a57f9e@4` 把 Clued、BeamingFace、KooYomi 的当前品牌和稳定标识改为 Whimwren（显示名 `Whimwren`，标识和域名用小写 `whimwren`，域名 `whimwren.com`，见 `3671583f`）；`1b1843f3`（D1）内部名全改，不设保留清单；`4f7a345e`（D2）不留兼容期，新路跑通即删旧入口；D3–D7 按规划建议定（Task 的 `owner_decisions_d3_d7`）。仓库名 `cross-memory-system` 不改，历史、已归档文件和旧决定原文不改。
+Task `489152fa-de97-4510-9ebc-6bfad707bbc1`。Owner Decision `a6a57f9e@4` 把 Clued、BeamingFace、KooYomi 的当前品牌和稳定标识改为 Whimwren（显示名 `Whimwren`，标识和域名用小写 `whimwren`，域名 `whimwren.com`，见 `3671583f`）；`1b1843f3`（D1）内部名全改，不设保留清单；`4f7a345e`（D2）不留兼容期，新路跑通即删旧入口；D3–D7 按规划建议定（Task 的 `owner_decisions_d3_d7`）。12-15 Owner 又定两条：`d1d1f9cf` 节点和 GitHub App 名也改，排在 B7（取代 D6“先不改”）；`c95ead5e` 不能出现之前的名字，内容被校验值钉死的历史文件不改字节，B8 挪进 `archive/` 并加说明，挪不动的几类（已应用迁移、`memory/`、记忆发布指针、`.gitleaksignore`、multitrack 投影）已报 Owner。仓库名 `cross-memory-system` 不改，历史、已归档文件和旧决定原文不改。
 
 改名分八批（B1–B8，规划在 Task 489152fa 里）。这一页说的是 B1 的三样东西，后面每一批都靠它们判断该改什么、改完没有。
 

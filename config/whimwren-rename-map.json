@@ -14,7 +14,7 @@
     "docs/maintenance/whimwren-rename.md"
    ],
    "token": ".*",
-   "reason": "改名工具本身：词表、映射表、覆盖检查和说明要写出旧名字才能认出它们"
+   "reason": "改名工具本身：词表、映射表、覆盖检查和说明要写出旧名字才能认出它们；改名做完（B8）后删掉或挪进 archive/"
   },
   {
    "id": "keep-artifacts",
@@ -24,7 +24,7 @@
     "artifacts/**"
    ],
    "token": ".*",
-   "reason": "已发布快照与验收证据，按原字节保存（不可改路径）"
+   "reason": "已发布快照与验收证据，按原字节保存。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明；其中 artifacts/clued-two-level-snapshots 是记忆发布的现行指针，挪不动，已报 Owner"
   },
   {
    "id": "keep-memory",
@@ -34,7 +34,7 @@
     "memory/**"
    ],
    "token": ".*",
-   "reason": "历史记忆事件与对象（不可改路径）"
+   "reason": "历史记忆事件与对象。Owner 12-15（c95ead5e）要挪进归档，但挪不动：memory/ 是现行记忆导出，sync-memory.py 和已装客户端按这个路径取，已报 Owner"
   },
   {
    "id": "keep-history-docs",
@@ -44,7 +44,7 @@
     "docs/history/**"
    ],
    "token": ".*",
-   "reason": "历史文档（不可改路径）"
+   "reason": "历史文档。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明"
   },
   {
    "id": "keep-legacy",
@@ -54,7 +54,7 @@
     "legacy/**"
    ],
    "token": ".*",
-   "reason": "旧引擎封存代码（不可改路径）"
+   "reason": "旧引擎封存代码。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明"
   },
   {
    "id": "keep-applied-migrations",
@@ -64,7 +64,7 @@
     "apps/{clued,whimwren}-cloud/supabase/migrations/**"
    ],
    "token": ".*",
-   "reason": "已应用的数据库迁移：生产库逐个校验，字节不改；新名字由新迁移引入（B5）。B5 搬应用目录后，新目录下的同一批文件仍然保留"
+   "reason": "已应用的数据库迁移：生产库逐个校验，字节不改；新名字由新迁移引入（B5）。Owner 12-15（c95ead5e）要挪进归档，但挪不动：它是新库重放的唯一现行链，迁移账本、本地迁移、生产 schema 校验和发布流程都按 supabase/migrations 路径读，已报 Owner"
   },
   {
    "id": "keep-gitleaksignore",
@@ -74,7 +74,7 @@
     ".gitleaksignore"
    ],
    "token": ".*",
-   "reason": "按历史提交记下的指纹（不可改路径）"
+   "reason": "按历史提交记下的指纹。Owner 12-15（c95ead5e）要挪进归档，但挪不动：gitleaks 只在仓库根按文件名读它，已报 Owner"
   },
   {
    "id": "keep-derived-evidence",
@@ -86,7 +86,7 @@
     "development/contracts/**/evidence/**"
    ],
    "token": ".*",
-   "reason": "派生索引、投影和合同证据，被哈希钉住（不可改路径）"
+   "reason": "派生索引、投影和合同证据，被哈希钉住。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明；其中 development/projections/multitrack 有 CI 在读，挪不动，已报 Owner"
   },
   {
    "id": "keep-stage-docs",
@@ -102,7 +102,7 @@
     "docs/clued-two-level-views/**"
    ],
    "token": ".*",
-   "reason": "阶段性执行计划与 Gate 验收材料：docs/README.md 标为历史、封存或追溯，不是当前入口，保留原文"
+   "reason": "阶段性执行计划与 Gate 验收材料，保留原文。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明"
   },
   {
    "id": "keep-history-work",
@@ -112,7 +112,7 @@
     "work/**"
    ],
    "token": ".*",
-   "reason": "已结束的工作目录，只作追溯；仍被 CI 引用的三个工作目录不在此行",
+   "reason": "已结束的工作目录，只作追溯；仍被 CI 引用的三个工作目录不在此行。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明",
    "files_exclude": [
     "work/independent-ci-resident-v1/**",
     "work/actions-hosted-migration/**",
@@ -128,17 +128,7 @@
     "docs/maintenance/kooyumi-ci-check-cutover.md"
    ],
    "token": ".*",
-   "reason": "记录过去一次改名或切换的原文，改了会把历史写错"
-  },
-  {
-   "id": "keep-test-fixture-evil-domain",
-   "action": "keep",
-   "batch": null,
-   "files": [
-    "**"
-   ],
-   "token": "(?:https?://)?(?:evil|dev-)beamingface\\.com.*",
-   "reason": "测试里故意用的仿冒域名，不是我们的名字"
+   "reason": "记录过去一次改名或切换的原文，改了会把历史写错。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明"
   },
   {
    "id": "keep-refs-to-kept-paths",
@@ -148,7 +138,7 @@
     "**"
    ],
    "token": "(?:.*/)?(?:artifacts/clued-[A-Za-z0-9_.-]+|docs/clued-two-level-views)(?:/.*)?",
-   "reason": "指向保留路径（artifacts/clued-*、docs/clued-two-level-views）的引用：那些路径不改，引用也不改"
+   "reason": "指向保留路径（artifacts/clued-*、docs/clued-two-level-views）的引用：那些路径挪进 archive/ 时一起改"
   },
   {
    "id": "b4-check-names",
@@ -173,7 +163,7 @@
    ],
    "token": "(?:refs/heads/)?clued-train/staging(?:-hosted)?",
    "switch": "需 Owner",
-   "cutover": "合并列车暂存分支改名要停一拍列车；规划 R8：改前 Owner 一句话确认",
+   "cutover": "要改（Owner 12-15，c95ead5e）；改名时合并列车停一拍",
    "reason": "合并列车用的分支名"
   },
   {
@@ -199,7 +189,7 @@
    ],
    "token": "(?:.*[\\\\/])?Clued(?:IndependentCI|CI[A-Za-z0-9-]*|Resident[A-Za-z0-9-]*|Companion[A-Za-z0-9]*|Dev-Linux|Linux|RunnerSlots|RunnerHook|SpoolArchive[A-Za-z0-9]*|RehearsalLocks|MachineWslClient|Session0Scm[A-Za-z0-9]*|WindowsFormalEntry[A-Za-z0-9]*|RootUacControl[0-9]*|NodeAuthority[0-9]*|LocalTransport[0-9]*|Qualification[0-9]+|CacheQualification[0-9]+|FleetDelivery)(?:[./\\\\-].*)?",
    "switch": "需重装",
-   "cutover": "不能热切换：节点上的计划任务、服务、安装目录按名字注册，要卸旧装新（节点重装要 Owner 在场点 UAC）。D6：节点和 App 名先不改",
+   "cutover": "不能热切换：节点上的计划任务、服务、安装目录按名字注册，要卸旧装新（节点重装要 Owner 在场点 UAC）。要改，排在 B7（Owner 12-15，d1d1f9cf，取代 D6“先不改”）",
    "reason": "节点上注册的任务、服务和目录名"
   },
   {
@@ -212,7 +202,7 @@
    ],
    "token": "clued-admission(?:-[a-z]+)?|clued-ci-checks[a-z0-9-]*|kooyumi-train(?:-[a-z]+)?",
    "switch": "需 Owner",
-   "cutover": "GitHub App 改名后登录名会变，检查名和 ruleset 要同步；D6：先不改",
+   "cutover": "GitHub App 改名后登录名会变，检查名和 ruleset 要同步。要改，排在 B7（Owner 12-15，d1d1f9cf，取代 D6“先不改”）",
    "reason": "GitHub App 名和它们发的检查名"
   },
   {
@@ -318,7 +308,7 @@
    ],
    "token": "(?:vars|secrets)\\.(?:CLUED|KOOYUMI)_[A-Z0-9_]+",
    "switch": "需 Owner",
-   "cutover": "Owner 在 GitHub 重新录入约 24 个变量和密钥后，工作流再切过去；新旧并存一个周期",
+   "cutover": "Owner 12-15 定：B4 时写一次性工作流，在 GitHub 内部把约 24 个旧名变量和密钥的值原样抄到新名下，值不经过 agent；它用的令牌由 Owner 建并批准。抄完工作流切到新名，再删旧名",
    "reason": "GitHub 仓库变量和密钥"
   },
   {
@@ -506,7 +496,7 @@
    ],
    "token": ".*",
    "switch": "需重装",
-   "cutover": "节点包随节点重装一起换；D6 先不改",
+   "cutover": "节点包随节点重装一起换。要改，排在 B7（Owner 12-15，d1d1f9cf，取代 D6“先不改”）",
    "reason": "节点和 runner 上装的代码"
   },
   {
