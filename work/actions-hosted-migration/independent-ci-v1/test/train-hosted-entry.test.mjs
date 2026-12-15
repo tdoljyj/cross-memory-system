@@ -687,7 +687,7 @@ test('托管列车工作流：环境 clued-admission、检出默认分支、同�
   assert.match(revokeCheckouts[0], /^ {10}ref: \$\{\{ github\.event\.repository\.default_branch \|\| 'main' \}\}$/m);
   assert.match(revokeCheckouts[0], /^ {10}persist-credentials: false$/m);
   for (const secret of ['CLUED_ADMISSION_APP_KEY', 'CLUED_ADMISSION_CLUED_TOKEN', 'CLUED_ADMISSION_APP_ID'])
-    assert.equal((revoke.match(new RegExp(secret, 'g')) ?? []).length, 1, secret);
+    assert.equal((revoke.match(new RegExp(`secrets\\.${secret}`, 'g')) ?? []).length, 1, secret);
   assert.equal((revoke.match(/^ {10}GITHUB_TOKEN: \$\{\{ github\.token \}\}$/gm) ?? []).length, 1);
   assert.equal((tick.match(/^ {10}GITHUB_TOKEN: \$\{\{ github\.token \}\}$/gm) ?? []).length, 2);
   // The environment's keys only for main; the default branch is checked out, and for the rescue main as it was at the executor's last
