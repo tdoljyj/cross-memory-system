@@ -154,7 +154,7 @@
    "id": "b4-check-names",
    "action": "rename",
    "batch": "B4",
-   "status": "pending",
+   "status": "coexisting",
    "files": [
     "**"
    ],

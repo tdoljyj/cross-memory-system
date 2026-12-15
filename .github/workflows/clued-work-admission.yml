@@ -139,3 +139,19 @@ jobs:
           CLUED_ADMISSION_APP_ID: ${{ secrets.CLUED_ADMISSION_APP_ID }}
           CLUED_ADMISSION_APP_PRIVATE_KEY: ${{ secrets.CLUED_ADMISSION_APP_KEY }}
         run: node scripts/ci/clued-work-admission.mjs --mode app-check
+
+  # Whimwren rename B4: the required check under its new name, next to the old one while both are required. It repeats the
+  # old job's verdict and nothing else: no environment, no secret, no checkout. Removed with the old name at the switch.
+  whimwren-work-admission:
+    name: whimwren-work-admission
+    needs: [clued-work-admission]
+    if: always() && needs.clued-work-admission.result != 'skipped'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Repeat the kooyumi-work-admission verdict
+        env:
+          RESULT: ${{ needs.clued-work-admission.result }}
+        run: |
+          echo "kooyumi-work-admission: $RESULT"
+          [ "$RESULT" = success ]
