@@ -1204,7 +1204,7 @@ function shardFiles(command, argv) {
 
 // Use the declared argv so placeholders such as {base} and {report} do not change the key on each job.
 // The interpreter is spelled python on every host (PYTHON is python3 on Linux, python on Windows): one key, one table entry.
-const wholeShardKey = ({ id, command }) => `${id} (${command.cwd}) ${command.argv.map((arg, at) => (at === 0 && arg === 'python3' ? 'python' : arg)).join(' ')}`
+export const wholeShardKey = ({ id, command }) => `${id} (${command.cwd}) ${command.argv.map((arg, at) => (at === 0 && arg === 'python3' ? 'python' : arg)).join(' ')}`
   .replaceAll('\\', '/');
 
 // LPT over the whole plan, with ties in plan and shard-number order. Candidate additions use the loads the trusted units

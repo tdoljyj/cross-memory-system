@@ -56,6 +56,20 @@ test('lanes: laneBound takes the max of the design bound and the biggest unsplit
   assert.equal(laneBound(753, 20), (5.5 / 12.7) * 753);
 });
 
+// The room-lane judgment the lanes test asserts on, as a pure function (task 493d9237 返修): the lanes that still have
+// room may differ by at most one remaining unit's seconds; a difference above the biggest unit means whole commands
+// crowded into one room lane.
+function roomLoadsBalanced(loads, biggest) {
+  return Math.max(...loads) - Math.min(...loads) <= biggest;
+}
+
+test('lanes: roomLoadsBalanced passes 430/430 and refuses 550/430 with a 97 s unit (task 493d9237 返修)', () => {
+  assert.ok(roomLoadsBalanced([430, 430], 97), '430/430 with a 97 s biggest unit: the difference is 0');
+  assert.ok(!roomLoadsBalanced([550, 430], 97), '550/430 with a 97 s biggest unit: the difference 120 is above it');
+  // Red-before-fix fixture: whole commands (120 s) all crowded into one room lane over 430 s of files are refused.
+  assert.ok(!roomLoadsBalanced([430 + 120, 430], 97), 'whole commands crowded into one room lane are refused');
+});
+
 // executeSuite in this process with a recording spawn: the real plan of each suite, nothing started.
 function recordingSuite(calls, lane = null) {
   return (id, { root, env, shard } = {}) => {
@@ -155,13 +169,31 @@ test('lanes: the Windows ci-suites plan in 3 lanes runs each unit once, a file i
   assert.ok(Math.max(...restLoads) <= restBound, `lanes without the ${bigFiles.length} files over the design ceiling: longest ${Math.max(...restLoads)} s of ${restTotal} s (bound ${Math.round(restBound)} over ${lanesCount - filledLanes} lanes with room, biggest file ${restBiggest})`);
   // The commands that run whole (drill, unittest discover, validators) are spread too, not all in one lane. A lane filled
   // by a file over the design ceiling takes no more work (493d9237), so they spread over the lanes that still have room.
+  // Judged by seconds, not by counts (493d9237 返修): each whole command weighs its table seconds (1 when the table holds
+  // no entry, as packShards does), and the lanes that still have room stay within one remaining unit of each other.
   const whole = laneUnits.map((units) => units.filter((unit) => !unit.file).length);
   const wholeSum = whole.reduce((a, b) => a + b, 0);
   assert.ok(wholeSum > 0, 'the plan has whole commands');
   const roomLanes = bigByLane.map((seconds, at) => (seconds === 0 ? at : -1)).filter((at) => at >= 0);
   assert.ok(whole.every((count, at) => bigByLane[at] === 0 || count === 0), `no whole command in a lane filled by a big file: ${whole}`);
   assert.ok(roomLanes.reduce((sum, at) => sum + whole[at], 0) === wholeSum, `whole commands per lane ${whole}`);
-  if (filledLanes === 0) assert.ok(Math.max(...whole) < wholeSum, `whole commands per lane ${whole}`);
+  const wholeCalls = [];
+  for (const call of calls) {
+    const argv = call.argv.filter((arg) => !arg.startsWith('--test-reporter') && !arg.startsWith('--test-concurrency'));
+    const testAt = argv.indexOf('--test');
+    const unittestAt = argv.findIndex((arg, i) => arg === 'unittest' && argv[i - 1] === '-m');
+    const anchor = testAt >= 0 ? testAt : unittestAt >= 0 && argv[unittestAt + 1] !== 'discover' ? unittestAt : -1;
+    const operands = anchor < 0 ? [] : argv.filter((arg, i) => i > anchor && !arg.startsWith('-'));
+    if (operands.length > 0) continue;
+    const value = table.get(selection.wholeShardKey({ id: call.id, command: { cwd: call.cwd, argv } }));
+    wholeCalls.push({ lane: call.lane, secs: Number.isSafeInteger(value) && value > 0 ? value : 1 });
+  }
+  const wholeSecs = [0, 0, 0];
+  for (const { lane, secs } of wholeCalls) wholeSecs[lane - 1] += secs;
+  const restWholeBiggest = Math.max(restBiggest, ...wholeCalls.map(({ secs }) => secs));
+  const roomLoads = roomLanes.map((at) => restLoads[at] + wholeSecs[at]);
+  t.diagnostic(`whole commands: ${wholeSecs.join(' / ')} s (${wholeCalls.length}); room lanes with them ${roomLoads.join(' / ')} s, biggest remaining unit ${restWholeBiggest}`);
+  assert.ok(roomLoadsBalanced(roomLoads, restWholeBiggest), `room lane loads ${roomLoads.join(' / ')} differ by more than the biggest remaining unit (${restWholeBiggest})`);
 });
 
 // A part that runs its suite's units for this lane (unit u of a suite goes to lane (u mod n) + 1), each a real process
