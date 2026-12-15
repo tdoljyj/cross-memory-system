@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { check, classify, collisions, compile, globToRegExp, renameToken, tokensIn } from './whimwren-rename-coverage.mjs';
+import { check, classify, collisions, compile, decode, FIX_HINT, globToRegExp, renameToken, tokensIn } from './whimwren-rename-coverage.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const brand = {
@@ -53,10 +53,18 @@ test('the first matching row wins; an occurrence no row matches is reported', ()
   assert.deepEqual(result.unmatched.map((o) => o.token), ['clued_x']);
 });
 
-test('a done row may match nothing: an old name coming back fails', () => {
-  const compiled = compile(brand, map([rename('b2', { status: 'done', token: 'Clued' })]));
-  const result = classify([{ file: 'README.md', token: 'Clued' }], compiled);
+test('a done row may match nothing: an old name coming back fails; a coexisting row may still match', () => {
+  const compiled = compile(brand, map([rename('b2', { status: 'done', token: 'Clued' }), rename('b6', { status: 'coexisting' })]));
+  assert.deepEqual(compiled.errors, []);
+  const result = classify([{ file: 'README.md', token: 'Clued' }, { file: 'a.mjs', token: 'clued_x' }], compiled);
   assert.equal(result.regressions.length, 1);
+  assert.equal(result.counts.get('b6'), 1);
+});
+
+test('file contents: UTF-8 with NUL bytes is still text, UTF-16LE with a byte order mark is decoded, anything else reads as latin1', () => {
+  assert.equal(decode(Buffer.from('a\u0000Clued')), 'a\u0000Clued');
+  assert.equal(decode(Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('Clued', 'utf16le')])), 'Clued');
+  assert.equal(decode(Buffer.from([0xc3, 0x28, 0x43])), '\u00c3(C');
 });
 
 test('an immutable path matched by a rename row fails, and so does a rename that would change a third-party mark', () => {
@@ -75,9 +83,10 @@ test('rows are validated: missing fields, a bad batch or switch, a keep row with
     keep('c', { batch: 'B2' }),
     keep('c'),
     { id: 'd', action: 'move', files: [], token: '(' },
+    keep('e', { files_exclud: ['x'] }),
   ]));
   const text = errors.join('\n');
-  for (const want of ['batch 应为', 'switch 应为', 'cutover', '保留行的 batch', 'id 重复', 'action 应为', 'files 应为', '模式无效']) assert.match(text, new RegExp(want));
+  for (const want of ['batch 应为', 'switch 应为', 'cutover', '保留行的 batch', 'id 重复', 'action 应为', 'files 应为', '模式无效', '未知字段 files_exclud']) assert.match(text, new RegExp(want));
 });
 
 test('two different old names that would become the same new name are listed', () => {
@@ -88,6 +97,6 @@ test('two different old names that would become the same new name are listed', (
 
 test('repository: every old name is mapped, no done row matches, nothing immutable is renamed', () => {
   const result = check(ROOT);
-  assert.deepEqual(result.errors.slice(0, 20), []);
+  assert.deepEqual(result.errors.slice(0, 20), [], FIX_HINT);
   assert.ok(result.occurrences.length > 0);
 });

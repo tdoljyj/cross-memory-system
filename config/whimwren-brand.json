@@ -56,9 +56,9 @@
     },
     {
       "paths": [
-        "apps/clued-cloud/supabase/migrations/**"
+        "apps/{clued,whimwren}-cloud/supabase/migrations/**"
       ],
-      "reason": "已应用的数据库迁移：生产库按文件校验，字节不改（新名字由新迁移引入，B5）；B5 搬应用目录时整个目录原样跟着搬"
+      "reason": "已应用的数据库迁移：生产库按文件校验，字节不改（新名字由新迁移引入，B5）。覆盖检查只看旧名是否被改名行命中，不比字节；字节由迁移校验（migration-verify、production-schema）把守"
     },
     {
       "paths": [

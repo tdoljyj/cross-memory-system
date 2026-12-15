@@ -61,10 +61,10 @@
    "action": "keep",
    "batch": null,
    "files": [
-    "apps/clued-cloud/supabase/migrations/**"
+    "apps/{clued,whimwren}-cloud/supabase/migrations/**"
    ],
    "token": ".*",
-   "reason": "已应用的数据库迁移，生产库逐个校验，改字节会让迁移历史对不上；新名字由新迁移引入（B5）"
+   "reason": "已应用的数据库迁移：生产库逐个校验，字节不改；新名字由新迁移引入（B5）。B5 搬应用目录后，新目录下的同一批文件仍然保留"
   },
   {
    "id": "keep-gitleaksignore",
@@ -177,6 +177,19 @@
    "reason": "合并列车用的分支名"
   },
   {
+   "id": "b5-db-functions",
+   "action": "rename",
+   "batch": "B5",
+   "status": "pending",
+   "files": [
+    "**"
+   ],
+   "token": "(?:.*/)?(?:rpc/)?clued_[a-z0-9_]+_v[0-9]+",
+   "switch": "需单独发布",
+   "cutover": "D5：数据库函数和表一起放最后、单独一次发布；调用方在同一次发布里换",
+   "reason": "数据库函数（RPC）名，带版本后缀"
+  },
+  {
    "id": "b7-node-identities",
    "action": "rename",
    "batch": "B7",
@@ -223,7 +236,7 @@
    "files": [
     "**"
    ],
-   "token": "(?:mcp__[A-Za-z]+__)?clued_(?:account_profile|agent_bootstrap|agent_inbox|agent_message_send|append_event|audit_receipts|canonical_export|context|context_pack|currentness_g6_gate|decision_supersede|event_append|event_carrier_transition|evidence_ingest|full_global_reconcile|import_log|intake_list|intake_submit|intake_withdraw|integration_declare|integration_identity_update|integration_install|integration_report|integration_revoke|integration_status|integration_verify|knowledge_propose|model_dataset_split_bootstrap_commit|model_dataset_split_bootstrap_readiness|model_dataset_split_bootstrap_request|model_dataset_split_owner_anchor_refs|model_dataset_split_prepare_plan|model_dataset_split_resolve_refs|model_dataset_split_verify|model_dataset_split_verify_successor|model_reference_owner_approval_refs|mtpe_owner_pin|mtpe_snapshot|mtpe_validate|owner_request|project_list|project_mutate|projection_rebuild|read_log|record_list|record_mutate|script_identity_register|search_context|session_checkpoint|session_reconcile|session_resume|storage_browse|storage_connections|storage_inspect|storage_read|storage_submit|storage_trash_batch|storage_upload_begin|work_claim|work_release|work_renew|work_takeover|work_verify)(?:_v[0-9]+)?",
+   "token": "(?:mcp__[A-Za-z]+__)?clued_(?:account_profile|agent_bootstrap|agent_inbox|agent_message_send|append_event|audit_receipts|canonical_export|context|context_pack|currentness_g6_gate|decision_supersede|event_append|event_carrier_transition|evidence_ingest|full_global_reconcile|import_log|intake_list|intake_submit|intake_withdraw|integration_declare|integration_identity_update|integration_install|integration_report|integration_revoke|integration_status|integration_verify|knowledge_propose|model_dataset_split_bootstrap_commit|model_dataset_split_bootstrap_readiness|model_dataset_split_bootstrap_request|model_dataset_split_owner_anchor_refs|model_dataset_split_prepare_plan|model_dataset_split_resolve_refs|model_dataset_split_verify|model_dataset_split_verify_successor|model_reference_owner_approval_refs|mtpe_owner_pin|mtpe_snapshot|mtpe_validate|owner_request|project_list|project_mutate|projection_rebuild|read_log|record_list|record_mutate|script_identity_register|search_context|session_checkpoint|session_reconcile|session_resume|storage_browse|storage_connections|storage_inspect|storage_read|storage_submit|storage_trash_batch|storage_upload_begin|work_claim|work_release|work_renew|work_takeover|work_verify)",
    "switch": "需 Owner",
    "cutover": "能不断开：D7 新的 whimwren_* 为主名，tools/call 在删旧入口（B8）前继续接受旧名",
    "reason": "连接器对外的工具名",

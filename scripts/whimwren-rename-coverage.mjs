@@ -4,7 +4,8 @@
 // 仓库里每一处旧名（Clued、BeamingFace、KooYomi、Kooyumi，各种大小写，文件内容和文件路径都算）都必须落到
 // config/whimwren-rename-map.json 的某一行：要么“保留”（历史、证据、第三方原文），要么“改”并写明在哪一批改、
 // 怎么切换。漏一处就失败。行按顺序匹配，第一行命中为准。另外几条：
-//   - 标了 done 的行一处都不许再命中（那一批改完后，旧名不许回来）；
+//   - 标了 done 的行一处都不许再命中（那一批改完后，旧名不许回来）；标 coexisting 的行表示新名已上、旧名按计划
+//     并存到 B8 删旧入口，不算回归；
 //   - config/whimwren-brand.json 列为不可改的路径，命中的必须是保留行；
 //   - 每行的字段写全、取值合法。
 // 用法：node scripts/whimwren-rename-coverage.mjs [--root <dir>] [--summary] [--pins] [--collisions] [--json]
@@ -18,9 +19,22 @@ import { fileURLToPath } from 'node:url';
 
 export const BRAND_PATH = 'config/whimwren-brand.json';
 export const MAP_PATH = 'config/whimwren-rename-map.json';
+export const FIX_HINT = `覆盖检查失败：给每处旧名在 ${'config/whimwren-rename-map.json'} 找到或加一行（保留，或写明哪一批改、怎么切换），说明见 docs/maintenance/whimwren-rename.md。这份映射表在合并准入的保护路径里，改它的 PR 要 Owner 按 head 批准。`;
 export const BATCHES = ['B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8'];
 export const SWITCHES = ['可改', '不可改', '需重装', '需 Owner', '需单独发布'];
 const TOKEN_CHAR = /[A-Za-z0-9_\-./@:]/;
+const ROW_KEYS = new Set(['id', 'action', 'batch', 'status', 'files', 'files_exclude', 'token', 'switch', 'cutover', 'reason', 'to']);
+const STATUSES = ['pending', 'coexisting', 'done'];
+
+// 文件内容按文本读：UTF-8 能解就按 UTF-8（含 NUL 也照扫），带 FF FE 的按 UTF-16LE，其余按 latin1。
+export function decode(buffer) {
+  if (buffer.length >= 2 && buffer[0] === 0xff && buffer[1] === 0xfe) return buffer.subarray(2).toString('utf16le');
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+  } catch {
+    return buffer.toString('latin1');
+  }
+}
 
 // "**" 任意层，"*" 同一层内任意，"?" 一个字符，"{a,b}" 任选其一。
 export function globToRegExp(glob) {
@@ -93,13 +107,17 @@ export function compile(brand, map) {
   if (typeof brand?.old_name_pattern !== 'string') fail(errors, BRAND_PATH, 'old_name_pattern 缺失');
   if (!Array.isArray(brand?.third_party_marks)) fail(errors, BRAND_PATH, 'third_party_marks 应为数组');
   if (!Array.isArray(brand?.immutable)) fail(errors, BRAND_PATH, 'immutable 应为数组');
-  const immutable = (brand?.immutable ?? []).flatMap((entry) => (entry.paths ?? []).map(globToRegExp));
+  for (const [at, entry] of (brand?.immutable ?? []).entries()) {
+    if (!Array.isArray(entry?.paths) || entry.paths.length === 0) fail(errors, BRAND_PATH, `immutable[${at}].paths 应为非空数组`);
+  }
+  const immutable = (brand?.immutable ?? []).flatMap((entry) => (Array.isArray(entry?.paths) ? entry.paths : []).map(globToRegExp));
   if (!map || map.schema !== 'whimwren.rename-map/1') fail(errors, MAP_PATH, 'schema 应为 whimwren.rename-map/1');
   if (!Array.isArray(map?.rows) || map.rows.length === 0) fail(errors, MAP_PATH, 'rows 应为非空数组');
   const ids = new Set();
   const rows = [];
   for (const [at, row] of (map?.rows ?? []).entries()) {
     const where = `${MAP_PATH} rows[${at}]${row?.id ? ` (${row.id})` : ''}`;
+    for (const key of Object.keys(row ?? {})) if (!ROW_KEYS.has(key)) fail(errors, where, `未知字段 ${key}`);
     if (typeof row?.id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(row.id)) fail(errors, where, 'id 应为小写字母、数字和连字符');
     else if (ids.has(row.id)) fail(errors, where, 'id 重复');
     ids.add(row?.id);
@@ -114,7 +132,7 @@ export function compile(brand, map) {
       if (!BATCHES.includes(row.batch)) fail(errors, where, `batch 应为 ${BATCHES.join('/')}`);
       if (!SWITCHES.includes(row.switch)) fail(errors, where, `switch 应为 ${SWITCHES.join(' / ')}`);
       if (typeof row.cutover !== 'string' || !row.cutover) fail(errors, where, 'cutover（能否不断开切换）缺失');
-      if (!['pending', 'done'].includes(row.status)) fail(errors, where, 'status 应为 pending 或 done');
+      if (!STATUSES.includes(row.status)) fail(errors, where, `status 应为 ${STATUSES.join('、')}`);
       if (row.to !== undefined && typeof row.to !== 'string') fail(errors, where, 'to 应为字符串');
     } else fail(errors, where, 'action 应为 keep 或 rename');
     let token = null;
@@ -186,8 +204,7 @@ export function scanRepository(root, brand, files = trackedFiles(root)) {
       continue; // 工作区里删掉了、还没提交的文件
     }
     bytes.set(file, buffer);
-    if (buffer.includes(0)) continue;
-    for (const found of tokensIn(buffer.toString('utf8'), brand)) occurrences.push({ file, token: found.token, line: found.line, kind: 'content' });
+    for (const found of tokensIn(decode(buffer), brand)) occurrences.push({ file, token: found.token, line: found.line, kind: 'content' });
   }
   return { occurrences, bytes };
 }
@@ -249,7 +266,7 @@ export function summary(result) {
   const lines = [];
   const byBatch = new Map();
   for (const row of result.compiled.rows) {
-    const label = row.action === 'keep' ? '保留' : `${row.batch}${row.status === 'done' ? '（已改完）' : ''}`;
+    const label = row.action === 'keep' ? '保留' : `${row.batch}${row.status === 'done' ? '（已改完）' : row.status === 'coexisting' ? '（新旧并存）' : ''}`;
     byBatch.set(label, (byBatch.get(label) ?? 0) + (result.counts.get(row.id) ?? 0));
   }
   lines.push(`旧名共 ${result.occurrences.length} 处，映射表 ${result.compiled.rows.length} 行。`);
@@ -260,6 +277,10 @@ export function summary(result) {
 function main(argv) {
   const args = new Set(argv);
   const rootAt = argv.indexOf('--root');
+  if (rootAt >= 0 && !argv[rootAt + 1]) {
+    process.stderr.write('--root 后面要跟目录\n');
+    return 2;
+  }
   const root = rootAt >= 0 ? path.resolve(argv[rootAt + 1]) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const result = check(root, { pins: args.has('--pins'), collisions: args.has('--collisions') });
   if (args.has('--json')) {
@@ -283,7 +304,7 @@ function main(argv) {
     if (result.collisions) for (const c of result.collisions) process.stdout.write(`撞名：${c.olds.join('、')} → ${c.renamed}\n`);
     for (const error of result.errors.slice(0, 200)) process.stderr.write(`${error}\n`);
     if (result.errors.length > 200) process.stderr.write(`……另有 ${result.errors.length - 200} 处\n`);
-    if (!result.ok) process.stderr.write(`覆盖检查失败：${result.errors.length} 处。给每处旧名在 ${MAP_PATH} 找到或加一行（保留，或写明哪一批改、怎么切换）。\n`);
+    if (!result.ok) process.stderr.write(`${FIX_HINT}（共 ${result.errors.length} 处）\n`);
   }
   return result.ok ? 0 : 1;
 }
