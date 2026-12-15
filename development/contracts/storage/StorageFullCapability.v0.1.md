@@ -1,4 +1,4 @@
-# Clued Storage 完整能力合同与威胁模型 v0.1
+# Whimwren Storage 完整能力合同与威胁模型 v0.1
 
 ## 0. 文档边界与实施门槛
 
@@ -43,9 +43,9 @@
 
 ## 1. 问题与目标
 
-**现状。** Owner 把资料根授权给 Clued 之后，Agent 只能提交“新建文件 / 新建目录”作业并查询回执。Agent 看不见已授权空间里有什么，不能读、不能搜，也不能整理。要整理资料中心，只能借助某台装了 Google Drive for desktop 的电脑及其本机文件系统。这是设备旁路，不是 Clued 的能力。
+**现状。** Owner 把资料根授权给 Whimwren 之后，Agent 只能提交“新建文件 / 新建目录”作业并查询回执。Agent 看不见已授权空间里有什么，不能读、不能搜，也不能整理。要整理资料中心，只能借助某台装了 Google Drive for desktop 的电脑及其本机文件系统。这是设备旁路，不是 Whimwren 的能力。
 
-**目标。** 任何客户端（Claude、Codex、ChatGPT、OpenCode 等），只要满足下面三点，就能通过 Clued 对已授权根完成同一套操作：
+**目标。** 任何客户端（Claude、Codex、ChatGPT、OpenCode 等），只要满足下面三点，就能通过 Whimwren 对已授权根完成同一套操作：
 
 - 有同一账号下有效的 Binding；
 - 通过客户端资格；
@@ -58,7 +58,7 @@
 | 改 | 覆盖内容、改名、移动 |
 | 删 | 移入回收站、从回收站恢复 |
 
-客户端不能因为自带 Drive 插件或本机文件系统权限，就拥有更多或更少的 Clued 能力。设备侧路径（Device Bridge / 本地同步盘）仍可作为独立 Adapter 存在，但不能冒充云端能力，也不能成为使用前提。
+客户端不能因为自带 Drive 插件或本机文件系统权限，就拥有更多或更少的 Whimwren 能力。设备侧路径（Device Bridge / 本地同步盘）仍可作为独立 Adapter 存在，但不能冒充云端能力，也不能成为使用前提。
 
 ## 2. 现状基线（`cf01d7a`）
 
@@ -220,12 +220,12 @@
 
 - **不改 scope 就能做到：**
   - 对资料根下所有对象做 list / stat / search（按名称、类型）/ resolve；
-  - 对 Clued 自己创建的文件读正文，以及 replace / rename / move / trash。
+  - 对 Whimwren 自己创建的文件读正文，以及 replace / rename / move / trash。
 - **需要扩大 scope，或者 Picker 覆盖：**
-  - 读取非 Clued 创建的已有资料的正文；
+  - 读取非 Whimwren 创建的已有资料的正文；
   - 修改、移动或 trash 这些已有资料。
 
-**现有凭据已有的暴露面（T3）。** `drive.metadata.readonly` 本身就能读取**整个 Drive** 的元数据。所以即使在 P1、不扩大 scope 的情况下，Worker 或 vault 一旦失陷，整个 Drive 的文件名与结构也会暴露。P1 对根范围的约束完全由 Clued 服务端保证。
+**现有凭据已有的暴露面（T3）。** `drive.metadata.readonly` 本身就能读取**整个 Drive** 的元数据。所以即使在 P1、不扩大 scope 的情况下，Worker 或 vault 一旦失陷，整个 Drive 的文件名与结构也会暴露。P1 对根范围的约束完全由 Whimwren 服务端保证。
 
 **扩大 scope 的代价：**
 
@@ -418,9 +418,9 @@
   - 结算在同一事务里按 attempt 记录的版本逐项 CAS 更新登记版本。
 
   不符合、读不到或超时的项保持原登记版本（fail closed），其余项照常刷新。迁移前已记录的 attempt（无 `descendants`）的 attempt、proof 与结算输入保持原样，不刷新。残余风险：移动前读取与核验读取之间，对子项做的不改内容的外部修改（共享、锁定、描述）会被并入刷新后的版本。迁移与发布之间须关闭 modify_subtree 与执行开关。
-- **目录共享指纹（P6.2，Owner Decision `06b54716`，迁移 `20261002130000`）。** P6.1 验收发现：Clued 新建的目录没有登记共享指纹，只按 Drive 版本核对；有文件夹移入移出后版本前进，之后以它为父目录的写入都被拒绝。为此：
+- **目录共享指纹（P6.2，Owner Decision `06b54716`，迁移 `20261002130000`）。** P6.1 验收发现：Whimwren 新建的目录没有登记共享指纹，只按 Drive 版本核对；有文件夹移入移出后版本前进，之后以它为父目录的写入都被拒绝。为此：
   - 新建目录时，核验读取新文件夹的共享；与目标父目录（authority 已核对、provider identity 记录的）共享指纹完全一致时，证明（`clued.storage-create-verified/2`）带 `provider_sharing_digest`，登记时一并记下；不一致或读不到时不带，仍按版本核对。核验记录只接受目录、且只接受等于该父目录记录值的指纹。
-  - 目录移动结算时，源父目录和目标父目录中还没有指纹的，记下 provider identity 为它们记录的指纹（移动要求两者相等，目标父目录的指纹已由 authority 核对）；已有指纹的不改。只有登记的 Drive 版本仍等于 provider identity 记录的版本（新增的 `source_parent_version` 与已有的 `destination_parent_version`）时才记：authority 只按 ID 核对源父目录，登记版本落后说明它在 Clued 上次核对之后在 Drive 里变过。
+  - 目录移动结算时，源父目录和目标父目录中还没有指纹的，记下 provider identity 为它们记录的指纹（移动要求两者相等，目标父目录的指纹已由 authority 核对）；已有指纹的不改。只有登记的 Drive 版本仍等于 provider identity 记录的版本（新增的 `source_parent_version` 与已有的 `destination_parent_version`）时才记：authority 只按 ID 核对源父目录，登记版本落后说明它在 Whimwren 上次核对之后在 Drive 里变过。
   - 证明给文件带指纹，或给 identity 没有父目录指纹的目录带指纹，一律拒绝（`storage_verified_mismatch`）。
   - 上线顺序：先执行迁移，再发布 Worker。旧执行器配新数据库照常工作（证明不带指纹、identity 没有 `source_parent_version`，源父目录不补指纹）；新执行器配旧数据库则所有新建目录都会在 Drive 已建成后于核验记录处被拒、意图被围栏，迁移执行后恢复才能成功。
   - 残余：新建核验在版本检查之后才读新文件夹的共享，identity 也分两次读版本与共享；其间共享若被改，只会让记下的指纹与 Drive 不符而拒绝后续写入，不会放宽。
@@ -435,10 +435,10 @@
 
 **revision 管理：**
 
-- `replace` 结算后，保留最近 K 个由 Clued 设为永久保存的 revision（K 由实现 PR 提出，Owner 批准）。更早的 revision 取消永久保存，交回 Google 默认的保留策略。
+- `replace` 结算后，保留最近 K 个由 Whimwren 设为永久保存的 revision（K 由实现 PR 提出，Owner 批准）。更早的 revision 取消永久保存，交回 Google 默认的保留策略。
 - 每次取消都写 Receipt。
 - 如果达到 200 个上限，就拒绝 `replace`，不静默跳过保护。
-- **P4 实现说明（2026-09-30，Owner Decision `cc671d13`）**：`replace` 使用单独的 `overwrite` 写入等级（独立开关与说明 `clued.storage-overwrite-disclosure/1`），K = 10。提交带调用方观测到的 `destination_file_version`，执行器在预留前比对；provider attempt 为 `clued.storage-replace-attempt/1`（旧内容标识、要保留的 head revision、新内容的大小与 sha256、要取消的旧 pin），核验合同为 `clued.storage-replace-verified/1`（identity、ancestors、stable_state、content、revision_changed、previous_revision_kept、releases_applied）。effect 顺序：旧 head revision 设 `keepForever=true`（Owner 已设永久保存时跳过）→ 上传 → 尝试取消更早的 Clued pin。目标限于文本类型（`text/*`、JSON、XML）、不超过 1 MiB 且有 sha256 的文件，保证旧内容可撤回；二进制文件的 `replace`（暂存的同类型字节、≤ 5 MiB，Owner Decision `06aba6c5`，2026-10-07）见 `StorageNormalUse.v0.1.md` §6.5。Clued 设的永久 revision 记在 `storage_revision_pins_v1`，每个文件最多 10 个，每次 replace 尝试取消最新 9 个以外的全部；取消不作为结算条件，核验只观测并报告 Drive 已显示取消的 revision，未取消的保持 pinned、由下次 replace 再取消（偏离 §6.2 的“结算后取消”：取消失败不能把已上传的内容永久围栏）。取消不单独写 Receipt，由结算 Receipt 覆盖，被取消的行记该 Receipt ID。Owner 已设永久保存的 head 记为 `owner_kept`：可撤回、永不取消、不计入 K；Owner 设的其他永久 revision 不受影响。残余风险：Drive 没有条件上传，最后一次复读与上传之间的外部修改会被覆盖且无 Clued pin，但仍在 Drive 自身的 revision 历史中。`revert` 为带 `restore_job_id` 的 replace：下载该作业保留的 revision，大小、sha256、md5 与 pin 一致才上传；pin 已取消则拒绝。结果不确定时定时 / 原生恢复只读核验后走同一核验记录结算，绝不重复上传。类型纠正（2026-10-07，Owner Decision `aa6908a7`）：目标当前为 `text/plain` 且扩展名为 `.md` / `.csv` / `.json` 时，上传改用 multipart，同时把类型设为 `text/markdown` / `text/csv` / `application/json`（与文本 create 同一映射，HTML / SVG 仍为 `text/plain`），回包类型不符即 `DRIVE_NATIVE_RESPONSE_MISMATCH`；用相同内容 replace 一次即可原位纠正类型，文件 ID 不变、旧 revision 照常保留。其他类型的目标保持原类型。目标不是 Clued 登记的文件时（数据库不给出 `revision_releases`），执行器在任何 Drive 调用前以 `CLOUD_REPLACE_TARGET_UNREGISTERED` 结束，Agent 先 adopt 再用新 job_id 提交。
+- **P4 实现说明（2026-09-30，Owner Decision `cc671d13`）**：`replace` 使用单独的 `overwrite` 写入等级（独立开关与说明 `clued.storage-overwrite-disclosure/1`），K = 10。提交带调用方观测到的 `destination_file_version`，执行器在预留前比对；provider attempt 为 `clued.storage-replace-attempt/1`（旧内容标识、要保留的 head revision、新内容的大小与 sha256、要取消的旧 pin），核验合同为 `clued.storage-replace-verified/1`（identity、ancestors、stable_state、content、revision_changed、previous_revision_kept、releases_applied）。effect 顺序：旧 head revision 设 `keepForever=true`（Owner 已设永久保存时跳过）→ 上传 → 尝试取消更早的 Whimwren pin。目标限于文本类型（`text/*`、JSON、XML）、不超过 1 MiB 且有 sha256 的文件，保证旧内容可撤回；二进制文件的 `replace`（暂存的同类型字节、≤ 5 MiB，Owner Decision `06aba6c5`，2026-10-07）见 `StorageNormalUse.v0.1.md` §6.5。Whimwren 设的永久 revision 记在 `storage_revision_pins_v1`，每个文件最多 10 个，每次 replace 尝试取消最新 9 个以外的全部；取消不作为结算条件，核验只观测并报告 Drive 已显示取消的 revision，未取消的保持 pinned、由下次 replace 再取消（偏离 §6.2 的“结算后取消”：取消失败不能把已上传的内容永久围栏）。取消不单独写 Receipt，由结算 Receipt 覆盖，被取消的行记该 Receipt ID。Owner 已设永久保存的 head 记为 `owner_kept`：可撤回、永不取消、不计入 K；Owner 设的其他永久 revision 不受影响。残余风险：Drive 没有条件上传，最后一次复读与上传之间的外部修改会被覆盖且无 Whimwren pin，但仍在 Drive 自身的 revision 历史中。`revert` 为带 `restore_job_id` 的 replace：下载该作业保留的 revision，大小、sha256、md5 与 pin 一致才上传；pin 已取消则拒绝。结果不确定时定时 / 原生恢复只读核验后走同一核验记录结算，绝不重复上传。类型纠正（2026-10-07，Owner Decision `aa6908a7`）：目标当前为 `text/plain` 且扩展名为 `.md` / `.csv` / `.json` 时，上传改用 multipart，同时把类型设为 `text/markdown` / `text/csv` / `application/json`（与文本 create 同一映射，HTML / SVG 仍为 `text/plain`），回包类型不符即 `DRIVE_NATIVE_RESPONSE_MISMATCH`；用相同内容 replace 一次即可原位纠正类型，文件 ID 不变、旧 revision 照常保留。其他类型的目标保持原类型。目标不是 Whimwren 登记的文件时（数据库不给出 `revision_releases`），执行器在任何 Drive 调用前以 `CLOUD_REPLACE_TARGET_UNREGISTERED` 结束，Agent 先 adopt 再用新 job_id 提交。
 
 **Provider 限制（必须写入回执）：**
 
@@ -461,11 +461,11 @@
 
 - **对象与前提。** 文件和文件夹都可纳管，每个作业一个（Decision `6dc1cf20` 第 1 项）；提交形状为 `{operation: adopt, target_kind: file|directory, source_path, source_file_id}`，以路径和 Drive ID 共同指定根内已有的、尚未登记的对象。所在文件夹须已登记、路径当前、按 Drive 版本或共享指纹与登记一致，且为 `ordinary`（治理类文件夹下的对象沿用 admin 路径，`governance_forbidden`）；因此纳管须从上往下。根与 track 不能纳管。同一路径已登记（active 或 trashed）或同一 Drive ID 有任何登记（含 revoked：Owner 撤下的对象只能经 admin 路径回来）时拒绝（`adopt_already_registered` / `already_registered`）。
 - **所有者与类型。** 只纳管 Drive 报告为本账号拥有的对象（`ownedByMe`，Decision `6dc1cf20` 第 2 项，否则 `PROVIDER_OWNER_REQUIRED`）；快捷方式、已在回收站、多父对象或与所报类型不符的对象拒绝（`ADOPT_TARGET_UNSUPPORTED`）。目录只在其共享指纹与所在文件夹完全一致时纳管（`DIRECTORY_SHARING_DIFFERS` / `sharing_differs`），之后写入它的内容不会继承文件夹以外的访问。
-- **授权。** 连接凭据须为 `full`：提交时（`adopt_scope_upgrade_required`）、执行准入时（降级后不再执行）与执行器预留前（`ADOPT_SCOPE_UPGRADE_REQUIRED`）各查一次。凭据不是 `full` 时，对 Drive 明确报告“非本应用创建或打开”（`isAppAuthorized = false`）的已登记对象本身做 rename、move、replace、trash、untrash 或目录 move，执行器在持久开始前以 `SCOPE_UPGRADE_REQUIRED` 拒绝，避免 Drive 拒写后围栏整个根。残余：不检查目标文件夹；降级后向非 Clued 创建的纳管文件夹移入或新建，仍可能在 attempt 之后被 Drive 拒绝并围栏，走既有恢复。
+- **授权。** 连接凭据须为 `full`：提交时（`adopt_scope_upgrade_required`）、执行准入时（降级后不再执行）与执行器预留前（`ADOPT_SCOPE_UPGRADE_REQUIRED`）各查一次。凭据不是 `full` 时，对 Drive 明确报告“非本应用创建或打开”（`isAppAuthorized = false`）的已登记对象本身做 rename、move、replace、trash、untrash 或目录 move，执行器在持久开始前以 `SCOPE_UPGRADE_REQUIRED` 拒绝，避免 Drive 拒写后围栏整个根。残余：不检查目标文件夹；降级后向非 Whimwren 创建的纳管文件夹移入或新建，仍可能在 attempt 之后被 Drive 拒绝并围栏，走既有恢复。
 - **未变的判定。** 以 Drive 版本为准（内容或元数据任何变化都会推进），在 identity、effect 与核验中读取；纳管本身不另记 revision 与校验和（偏离本节上文“读取 revision 和校验和”），后续操作在各自 attempt 中记录内容标识。文件自身的共享不检查（Decision `6dc1cf20` 未要求）。
 - **不改 Drive。** provider attempt 为 `clued.storage-adopt-attempt/1`（对象、所在文件夹、authority 看到的 Drive 版本）；核验合同为 `clued.storage-adopt-verified/1`（identity、ancestors、stable_state（两次读取版本不变）、unique_name、owned_by_me、not_shortcut，目录另加 sharing_matches_parent）。结算经 `artifact_register` 登记为 `ordinary`、`delete_authority = false` 的 Artifact（目录带共享指纹），结算 Event 写明观测来源（`adopted`）。普通 finalize 仍只用于 create。
 - **未结的纳管。** 纳管从不改动 Drive，准入过期满 60 秒仍未提交的纳管由定时结案处理为 cancelled（`released_no_effect`，原因码 `ADOPT_NOT_SETTLED`），无论有无 attempt 或核验记录；定时恢复不加载纳管。核验失败（例如对象正在被编辑）期间单写者围栏阻止该根的其他写入，直到结案（约开始后 90 秒再加每分钟的周期）；持续变化的对象无法纳管。
-- 纳管之后，对象与 Clued 自建对象一样受各写入等级、根范围与 §3.4 全部约束。
+- 纳管之后，对象与 Whimwren 自建对象一样受各写入等级、根范围与 §3.4 全部约束。
 
 ## 7. 威胁模型
 
@@ -502,12 +502,12 @@
 | --- | --- | --- | --- |
 | P0 | 本合同 | 无 | — |
 | P1 | `read` 等级：list / stat / search（名称、类型）/ resolve；读取授权对象、按等级 deny 表、读判定器、读开关、读回执；新的连接说明文案（`disclosure_version`） | 无 | P0 |
-| P2 | `read_content`：读 Clued 自建文件的正文（D1 实测通过后，扩展到已有文件）；Agent 合同修订（T1） | 取决于 D1 | P1 |
-| P3 | `modify`：rename、文件 move（仅限已登记对象）；写入策略摘要 v3、`scope_contract` 列与换策略事务（含读取授权迁移） | 无（仅限 Clued 自建或 Picker 覆盖的文件） | P1 |
+| P2 | `read_content`：读 Whimwren 自建文件的正文（D1 实测通过后，扩展到已有文件）；Agent 合同修订（T1） | 取决于 D1 | P1 |
+| P3 | `modify`：rename、文件 move（仅限已登记对象）；写入策略摘要 v3、`scope_contract` 列与换策略事务（含读取授权迁移） | 无（仅限 Whimwren 自建或 Picker 覆盖的文件） | P1 |
 | P4 | `replace`、revision 保护、revert | 同 P3 | P3 |
 | P5 | `destructive`：trash、untrash（判定器新增 `restore`）、§3.4 约束、原生批量确认 | 同 P3 | P3 |
 | P6 | `modify_subtree`：目录 move 与子树路径重写 | 同 P3 | P3 |
-| P7 | `adopt`；对非 Clued 创建的已有文件开放 modify / destructive | `full`（D1，Decision `746fd078`） | P3–P5，D1 |
+| P7 | `adopt`；对非 Whimwren 创建的已有文件开放 modify / destructive | `full`（D1，Decision `746fd078`） | P3–P5，D1 |
 
 **建议先做 P1。** 它不需要改 Google scope，就能解决“Agent 看不见资料空间”这个核心问题；边界扫描和元数据读取器可以复用。
 
@@ -517,7 +517,7 @@
 
 | # | 问题 | 选定 | 实现说明（r2） |
 | --- | --- | --- | --- |
-| D1 | 如何覆盖非 Clued 创建的已有资料 | 先实测 Google Picker；不可行时，再在“`drive.readonly` + `drive`”与“仅 Clued 自建文件”之间另行决定 | 实测时分别记录根、子孙、新增子孙三项（§4） |
+| D1 | 如何覆盖非 Whimwren 创建的已有资料 | 先实测 Google Picker；不可行时，再在“`drive.readonly` + `drive`”与“仅 Clued 自建文件”之间另行决定 | 实测时分别记录根、子孙、新增子孙三项（§4） |
 | D2 | 新等级的默认状态 | 连接时默认只开 `read`，其余等级默认关闭 | 新连接在激活事务中默认建立 `{read}`；已有连接需 Owner 在原生页面确认一次（§3.3） |
 | D3 | 删除语义 | 仅移入回收站，不永久删除 | — |
 | D4 | 单任务 trash 上限 N | 5 | — |
@@ -564,7 +564,7 @@
 - 根目录、track 目录、实测非空的目录一律拒绝；
 - 他人拥有的对象返回 `provider_owner_required`。
 
-**按 provider 分别验收**：Google Drive 验收通过，不能推及 Dropbox、NAS 或 Clued 自有存储。
+**按 provider 分别验收**：Google Drive 验收通过，不能推及 Dropbox、NAS 或 Whimwren 自有存储。
 
 ## 11. 依据与核对定位
 

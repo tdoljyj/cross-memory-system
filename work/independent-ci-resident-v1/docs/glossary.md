@@ -84,7 +84,7 @@
 | 术语 | 定义 | 代码 / 章节 |
 |---|---|---|
 | **合并列车（train）** | 由常驻 CI 决定"下一个合进 main 的是谁"，只给它发合并位的绿。`train.enabled` 取 `off` / `shadow` / `on`。 | `train.mjs`，`CI/.../train-maintenance.mjs` |
-| **车头（front）** | KooYomi 合并队列第 1 位的认领绑定的 PR 和它当前的 head。同一时刻只有车头能拿到 `kooyumi-merge-slot` 绿。 | architecture §7 |
+| **车头（front）** | Whimwren 合并队列第 1 位的认领绑定的 PR 和它当前的 head。同一时刻只有车头能拿到 `kooyumi-merge-slot` 绿。 | architecture §7 |
 | **车头批次（front batch）** | 测 S（S ≠ H）的批次。head 键按 (H, S) 计算，每个 head 最多两次。 | `FRONT_BATCHES_PER_HEAD` |
 | **绑定批次 / 让位** | 队首 PR 的普通批次第 1 段完成认领绑定后，以 `TRAIN_FRONT_CLAIM_BOUND` 结束（释放，不烧号），把位置让给车头批次。 | `executor.mjs#trainFrontYield` |
 | **单绿** | 任意时刻只有车头的当前 head 有合并位的绿。strict 永久开以后，它不再是"落地的树等于测过的树"的前提（[ADR 0007](adr/0007-strict-permanent.md)）。 | |
@@ -98,7 +98,7 @@
 | **onSince** | 本节点这一段 on 模式职责开始的时刻。它记在回执 `train-duty` 里，重启后照旧。 | `executor.mjs` |
 | **trainUrgent** | 让下一次第 10 段立即到期的内存标志。证明过期、绑定结束、暂停解除后的首轮都会设它。 | `executor.mjs` |
 | **只撤模式（revoke-only）** | PAUSE 或暂停接新期间，第 10 段只撤绿、不开批次。 | `train.mjs#RUN_MODES` |
-| **合并位（merge slot）/ 合并队位** | KooYomi 合并队列里车头的位子：<br>- running：车头批次在跑，时钟最长 90 分钟；<br>- green：第 8 段发了绿，服务端给 30 分钟合并时间；<br>- failed：车头批次最终失败。 | `clued_work_merge_slot_*_v1` |
+| **合并位（merge slot）/ 合并队位** | Whimwren 合并队列里车头的位子：<br>- running：车头批次在跑，时钟最长 90 分钟；<br>- green：第 8 段发了绿，服务端给 30 分钟合并时间；<br>- failed：车头批次最终失败。 | `clued_work_merge_slot_*_v1` |
 | **保活（keepalive）** | 服务端延长排队认领的租约，不越过 24 小时硬截止。 | `clued_work_merge_queue_keepalive_v1` |
 | **守队程序** | `.github` 里的合并执行工作流。列车模式下只合车头，只用 merge 方式。 | `scripts/ci/clued-merge-executor.mjs` |
 | **bors 式** | 让列车自己把测过的合并提交快进推上 main，支持批量测试、失败二分和并行预测。Owner 已预授权，等触发条件满足再做。 | [ADR 0010](adr/0010-bors-preauthorized.md) |
@@ -130,7 +130,7 @@
 | **原地升级** | 节点上已装的升级代理（`CluedCIUpgrader`）按 Owner 对精确包哈希的批准，暂存、切换、校验新版本，失败自动回滚。 | `upgrader/src/machine.mjs`，[ADR 0014](adr/0014-in-place-upgrade.md) |
 | **整套重装** | 卸载再安装，要一次 UAC 加 root。只有改到冻结的升级通道时才需要。 | `reinstall/` |
 | **冻结模块** | 升级代理自己的文件和它导入的常驻模块。改它们就不能原地升级（`UPGRADE_CHANNEL_CHANGE_NEEDS_REINSTALL`）。 | `upgrader/src/plan.mjs` |
-| **Grant** | Owner 在 KooYomi 页面对一个精确资源的一次性批准，例如 `ci.resident_upgrade`、`repo.protected_change`。可以由 Owner 的自动审批开关代批。 | |
+| **Grant** | Owner 在 Whimwren 页面对一个精确资源的一次性批准，例如 `ci.resident_upgrade`、`repo.protected_change`。可以由 Owner 的自动审批开关代批。 | |
 | **构建版本** | 用 `rollout/build-upgrade.ps1`（原地升级）或 `reinstall/build.ps1`（重装）构建一个版本的安装文件。 | runbook §2 |
 | **shadow / on** | `train.enabled` 的取值：<br>- shadow：第 10 段只读记录"如果开车会做什么"；<br>- on：真正开车。 | |
 

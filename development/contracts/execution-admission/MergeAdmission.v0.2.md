@@ -49,7 +49,7 @@ push 上线必须满足 [ADR 0018 §8](../../../work/independent-ci-resident-v1/
 
 ## 0. 一句话结论（历史 github-merge 方案）
 
-列车开着时，合并仍然一次只放行一个 PR：KooYomi 合并队列的队首，也就是车头。车头不再需要作者把 main 合进分支：执行器直接测 GitHub 为它算好的试合并提交 S（父提交是 [main 尖端 T, 车头 head H]），测完立即把六项发在 H 上。
+列车开着时，合并仍然一次只放行一个 PR：Whimwren 合并队列的队首，也就是车头。车头不再需要作者把 main 合进分支：执行器直接测 GitHub 为它算好的试合并提交 S（父提交是 [main 尖端 T, 车头 head H]），测完立即把六项发在 H 上。
 
 v0.1 靠 GitHub 的 `strict` 保证“合并结果就是测过的”，列车模式下改由一个按提交的不变量保证：不在 main 里、又带着 App `5368905` 成功 `kooyumi-merge-slot` 的提交，任何时刻至多一个；它就是车头的当前 head，并且 main 尖端正好是它测过的 T（§3）。
 
@@ -84,7 +84,7 @@ v0.1 靠 GitHub 的 `strict` 保证“合并结果就是测过的”，列车模
 | --- | --- | --- |
 | 保证 | `strict` 开着，每次合并都让其他“已跟上 main”的 PR 过期；同一时间只有一个 PR 做最后一轮（并入 main → CI → 合并） | 合并许可仍然只放一个（队首）。只有车头做最后一轮，测的是 GitHub 的试合并提交，作者不用并入 main、不用推新提交、不用整批重跑；main 也不会在车头批次中途移动（设计 §5.2）。车头以外的 PR 测不测，看策略 `train.nonFrontRuns`：Owner 选的是只在当车头时测（`false`，Decision `e1e19e2e` 第 3 条；第 5 步开车前按影子数据复核这个选择，设计 §5.2），这样 main 移动不再让排队中的 PR 白跑 |
 | 对哪些路径 | `normal`、`frozen` 下三层都适用；`efficiency` 下只有受保护层 | 三个状态下三层都适用（§2.8） |
-| 谁强制 | Clued 合并位或合并队列，加 `clued-merge-slot` 必需检查 | KooYomi 合并队列（FIFO，队首持位），加 `kooyumi-merge-slot` 必需检查：第 8 段只给车头发绿（设计 §5.3） |
+| 谁强制 | Whimwren 合并位或合并队列，加 `clued-merge-slot` 必需检查 | Whimwren 合并队列（FIFO，队首持位），加 `kooyumi-merge-slot` 必需检查：第 8 段只给车头发绿（设计 §5.3） |
 
 第 5、6 步期间 `train.nonFrontRuns` 固定为 `true`（照旧一推就测），因为新版 Agent 合同到第 6 步才发布，旧合同下 Agent 要等 CI 变绿才入队。第 7 步关 `strict` 的同时，由 Owner 改成自己选的值（设计 §6）。
 
@@ -177,7 +177,7 @@ v0.1 §5.3：`efficiency` 下 `code`、`docs` 两层 `merge_slot: advise`，检�
 ### 3.2 执行器保证的
 
 - **R-a**：`kooyumi-merge-slot` 的成功只由第 8 段发，只发给通过设计 §5.3 第 1–5 条的车头的当前 head：队首、基础没动、试合并没变、只有一个绿、规则集现读符合要求。
-- **R-b（I6）**：在 `strict=false` 的任何时刻，不在 main 里、又带着 App `5368905` 成功 `kooyumi-merge-slot` 的提交至多一个；它是当前车头 PR 的当前 head（KooYomi 队列已空时，是最后一任车头的 head），并且 main 尖端等于它测过的基础 T。为什么按提交说：必需检查挂在提交上，任何一个六项全绿、不在 main 里的提交，只要重新成为某个 PR 的 head，就会被当作可以合（强推回旧提交、从旧提交新开 PR、重新打开 PR、改 base）。维持它的七条机制见设计 §5.4：
+- **R-b（I6）**：在 `strict=false` 的任何时刻，不在 main 里、又带着 App `5368905` 成功 `kooyumi-merge-slot` 的提交至多一个；它是当前车头 PR 的当前 head（Whimwren 队列已空时，是最后一任车头的 head），并且 main 尖端等于它测过的基础 T。为什么按提交说：必需检查挂在提交上，任何一个六项全绿、不在 main 里的提交，只要重新成为某个 PR 的 head，就会被当作可以合（强推回旧提交、从旧提交新开 PR、重新打开 PR、改 base）。维持它的七条机制见设计 §5.4：
   1. 只发给车头；
   2. 开车头批次之前、发新绿之前，先撤销所有旧绿：读回，30 秒后再读回，仍是失败才算确认；
   3. 车头换 head、离开队列没合入、新车头要开批次而上一任的绿还在、main 在列车之外移动时，立即撤销；
@@ -198,7 +198,7 @@ v0.1 §5.3：`efficiency` 下 `code`、`docs` 两层 `merge_slot: advise`，检�
 
 - 第 5 步列车开着（`strict` 仍开着）；
 - 第 6 步列车模式下的全量清扫成功，确认没有别的绿；
-- 第 6 步的合同都已落地：本文经 Owner 接受；GitConnectorWriteContract 与 `docs/maintenance/independent-ci.md` 的应急与灾备流程已改；新版 Agent 合同已由 KooYomi 在 Owner 接受并发 Grant 之后发布（草稿：[AgentContractMergeTrainDraft.v0.1.md](AgentContractMergeTrainDraft.v0.1.md)）。
+- 第 6 步的合同都已落地：本文经 Owner 接受；GitConnectorWriteContract 与 `docs/maintenance/independent-ci.md` 的应急与灾备流程已改；新版 Agent 合同已由 Whimwren 在 Owner 接受并发 Grant 之后发布（草稿：[AgentContractMergeTrainDraft.v0.1.md](AgentContractMergeTrainDraft.v0.1.md)）。
 
 ---
 
