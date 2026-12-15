@@ -17,7 +17,9 @@
 --   * under each old name a shim stays: a table or view becomes a security_invoker
 --     view over the renamed relation, a function becomes a thin SQL wrapper that
 --     calls the renamed function. Shims carry the same grants as the object they
---     stand for. A function whose signature names a table row type, a pseudo type
+--     stand for: table level and, for a view, column by column (pg_attribute.attacl); a check at the end of the
+--     relation step raises when the old and the new name differ in either. A relation that has column grants gets a view
+--     of the columns every reader may read (the Binding token_hash stays reachable by the new name only). A function whose signature names a table row type, a pseudo type
 --     or OUT parameters cannot be wrapped (a row type of the old name is another
 --     type); those are internal helpers and are listed in the notice at the end.
 --   * pg_cron job commands are rewritten to the new names (job names stay).
@@ -38,6 +40,31 @@ begin
   return out;
 end
 $rw$;
+
+-- Columns a shim view must leave out. A security_invoker view runs its whole query under the caller, so a caller that may
+-- read only some columns of the table (column grants, e.g. no token_hash for authenticated on the Binding table) is
+-- refused by a `select *` view even when it asks for allowed columns only. A relation with column grants gets a view of the
+-- columns every role that can read it at all may read; the other columns are reached by the new name only.
+create function pg_temp.wr_withheld(rel oid) returns text[] language sql as $wh$
+  select coalesce(array_agg(a.attname::text order by a.attnum), '{}')
+  from pg_attribute a join pg_class c on c.oid = rel
+  where a.attrelid = rel and a.attnum > 0 and not a.attisdropped
+    and exists (select 1 from pg_attribute z where z.attrelid = rel and z.attnum > 0 and not z.attisdropped and z.attacl is not null)
+    and exists (
+      select 1 from (
+        select x.grantee from aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) x where x.privilege_type = 'SELECT'
+        union
+        select x.grantee from pg_attribute z, aclexplode(z.attacl) x where z.attrelid = rel and z.attnum > 0 and x.privilege_type = 'SELECT'
+      ) g
+      where g.grantee <> c.relowner and g.grantee <> 0 and not has_column_privilege(g.grantee, rel, a.attnum, 'select'))
+$wh$;
+
+-- The grants of a relation as a comparable list: who holds what (the grantor is left out).
+create function pg_temp.wr_grants(acl aclitem[], kind "char", owner oid) returns text[] language sql as $gr$
+  select coalesce(array_agg(x.grantee::text || ':' || x.privilege_type || ':' || x.is_grantable order by x.grantee::text, x.privilege_type), '{}')
+  from aclexplode(case when acl is null then (case when kind = 'c' then null else acldefault(kind, owner) end)
+                       when cardinality(acl) = 0 then null else acl end) x
+$gr$;
 
 do $expand$
 declare
@@ -66,9 +93,19 @@ declare
   v_rewritten int := 0;
   v_skipped_list text[] := '{}';
   v_events jsonb := '[]'::jsonb;
+  v_shim oid;
+  v_cols text;
+  v_withheld text[];
+  v_shims oid[] := '{}';
+  v_targets oid[] := '{}';
+  v_i int;
+  v_ta record;
 begin
   perform set_config('lock_timeout', '30s', true);
   perform set_config('statement_timeout', '600s', true);
+  -- a database may have a column dropped that a rewritten SQL function names (a test models a deployed shape that way);
+  -- the rewrite changes names only, so the bodies are not validated again
+  perform set_config('check_function_bodies', 'off', true);
 
   -- 0. the clock-source DDL observer (20261011113259) reads the old names inside the
   -- rename itself and would fail on it; the migration's own event triggers are off
@@ -256,8 +293,14 @@ begin
   loop
     v_old_schema := coalesce(r.old_schema, 'public');
     v_old_name := coalesce((select k from jsonb_object_keys(v_tok) k where v_tok ->> k = r.relname limit 1), r.relname);
-    execute format('create view %I.%I with (security_invoker = true) as select * from %I.%I',
-      v_old_schema, v_old_name, r.nspname, r.relname);
+    v_withheld := pg_temp.wr_withheld(r.oid);
+    select string_agg(quote_ident(a.attname), ', ' order by a.attnum) into v_cols
+      from pg_attribute a where a.attrelid = r.oid and a.attnum > 0 and not a.attisdropped and a.attname::text <> all (v_withheld);
+    execute format('create view %I.%I with (security_invoker = true) as select %s from %I.%I',
+      v_old_schema, v_old_name, case when cardinality(v_withheld) = 0 then '*' else v_cols end, r.nspname, r.relname);
+    v_shim := to_regclass(format('%I.%I', v_old_schema, v_old_name));
+    v_shims := v_shims || v_shim;
+    v_targets := v_targets || r.oid;
     for g in select a.grantee from aclexplode(coalesce((select relacl from pg_class where oid = to_regclass(format('%I.%I', v_old_schema, v_old_name))),
         acldefault('r', r.relowner))) a where a.grantee <> r.relowner
     loop
@@ -272,7 +315,41 @@ begin
         case when g.grantee = 0 then 'public' else quote_ident(pg_get_userbyid(g.grantee)) end,
         case when g.is_grantable then ' with grant option' else '' end);
     end loop;
+    -- column grants (pg_attribute.attacl): the table-level copy above knows nothing of them
+    for g in select a.attname, x.grantee, x.privilege_type, x.is_grantable
+      from pg_attribute a join pg_attribute sa on sa.attrelid = v_shim and sa.attname = a.attname and sa.attnum > 0 and not sa.attisdropped,
+        aclexplode(a.attacl) x
+      where a.attrelid = r.oid and a.attnum > 0 and not a.attisdropped and a.attacl is not null and x.grantee <> r.relowner
+      order by a.attnum, x.grantee, x.privilege_type
+    loop
+      execute format('grant %s (%I) on %I.%I to %s%s', g.privilege_type, g.attname, v_old_schema, v_old_name,
+        case when g.grantee = 0 then 'public' else quote_ident(pg_get_userbyid(g.grantee)) end,
+        case when g.is_grantable then ' with grant option' else '' end);
+    end loop;
     v_views := v_views + 1;
+  end loop;
+
+  -- 6b. the old name carries exactly the grants of the new one: whole table, and every column. A column the view leaves
+  -- out must be one that some role with read access to the table may not read; anything else is a mismatch.
+  for v_i in 1 .. coalesce(cardinality(v_shims), 0) loop
+    select s.relacl as s_acl, s.relowner as s_owner, t.relacl as t_acl, t.relowner as t_owner,
+           s.oid::regclass::text as s_name, t.oid::regclass::text as t_name
+      into v_ta from pg_class s, pg_class t where s.oid = v_shims[v_i] and t.oid = v_targets[v_i];
+    if pg_temp.wr_grants(v_ta.s_acl, 'r', v_ta.s_owner) is distinct from pg_temp.wr_grants(v_ta.t_acl, 'r', v_ta.t_owner) then
+      raise exception 'whimwren_expand_grant_mismatch:table:%:%', v_ta.s_name, v_ta.t_name;
+    end if;
+    for g in select a.attname, a.attnum, a.attacl as t_attacl, sa.attname as s_attname, sa.attacl as s_attacl
+      from pg_attribute a left join pg_attribute sa on sa.attrelid = v_shims[v_i] and sa.attname = a.attname and sa.attnum > 0 and not sa.attisdropped
+      where a.attrelid = v_targets[v_i] and a.attnum > 0 and not a.attisdropped
+    loop
+      if g.s_attname is null then
+        if not g.attname::text = any (pg_temp.wr_withheld(v_targets[v_i])) then
+          raise exception 'whimwren_expand_grant_mismatch:column_missing:%.%', v_ta.s_name, g.attname;
+        end if;
+      elsif pg_temp.wr_grants(g.s_attacl, 'c', v_ta.t_owner) is distinct from pg_temp.wr_grants(g.t_attacl, 'c', v_ta.t_owner) then
+        raise exception 'whimwren_expand_grant_mismatch:column:%.%', v_ta.s_name, g.attname;
+      end if;
+    end loop;
   end loop;
 
   -- 7. scheduled jobs call the new names (job names stay)
@@ -304,3 +381,5 @@ end
 $expand$;
 
 drop function pg_temp.wr_rewrite(text, jsonb);
+drop function pg_temp.wr_withheld(oid);
+drop function pg_temp.wr_grants(aclitem[], "char", oid);

@@ -135,10 +135,34 @@ export async function withRetiredWorkerStandIns(db, body) {
 }
 // whether this database still has the old names (the wrapper in legacy-name-fixture.mjs probes on each query)
 async function isLegacy(db) { await db.query('select 1'); return db.legacyNames?.() ?? false; }
+// The closeout's manifest arrays, read from its own text so that there is one list. Names are given as the closeout writes them (clued_).
+function closeoutManifest(closeoutSql, array) {
+  const body = closeoutSql.match(new RegExp(array + ' text\\[\\]:=array\\[([^\\]]*)\\]'));
+  assert.ok(body, 'the closeout names ' + array);
+  return [...body[1].matchAll(/'(public\.clued_[^']+)'/g)].map(m => m[1]);
+}
+async function revokeCloseoutManifest(db, closeoutSql) {
+  const ci = closeoutManifest(closeoutSql, 'ci_signatures');
+  const revoke = [
+    ...closeoutManifest(closeoutSql, 'expected_signatures').filter(signature => !ci.includes(signature)).map(signature => [signature, 'public,anon,authenticated,service_role']),
+    ...closeoutManifest(closeoutSql, 'legacy_signatures').map(signature => [signature, 'public,anon']),
+  ];
+  assert.ok(revoke.length >= 78, 'the closeout manifest lists the Worker overloads');
+  for (const [signature, roles] of revoke) {
+    // the new name, and the old-name shim where the rename left one; a function the chain has retired is not there to revoke
+    for (const name of [signature.replace(/^public\.clued_/, 'public.whimwren_'), signature]) {
+      const {rows:[row]} = await db.query('select to_regprocedure($1) is not null present', [name]);
+      if (row.present) await db.query(`revoke execute on function ${name} from ${roles}`);
+    }
+  }
+}
 export async function replayGatewayCloseout(db, closeoutSql) {
-  // B5b: the sealed closeout fingerprints function bodies, which the rename rewrites, so it can only replay on the
-  // old names; once the rename has run there is nothing to replay and the boundary assertions after it still hold.
-  if (!(await isLegacy(db))) return;
+  // B5b: the sealed closeout fingerprints function bodies and names, which the rename rewrites, so it can only replay as
+  // written on the old names (the full chain replays it in its own place, before the rename). A test that holds it back and
+  // replays it at the end, after the rename, still needs its effect: the revocations, which are all it changes. They are
+  // applied here from the closeout's own manifest, on the new names and on their old-name shims. What is not repeated is
+  // the closeout's source-bound preflight and its catalog comparison.
+  if (!(await isLegacy(db))) return revokeCloseoutManifest(db, closeoutSql);
   const present = [];
   for (const [signature, role] of CLOSEOUT_SUCCESSOR_GRANTS) {
     const {rows:[row]} = await db.query(`select to_regprocedure($1) is not null

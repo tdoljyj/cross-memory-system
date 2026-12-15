@@ -296,6 +296,8 @@ const probeSources = {
 
 // 库对象改名（B5b 扩展期）：旧名与新名并存。探针对每个对象名先认新名、再认旧名，函数体文本旧文本或改写后的文本任一出现即真；
 // 收缩（B8）之后旧名消失，只剩新名一支。改写规则与迁移 20261216000000_whimwren_db_rename_expand_v1 的函数体改写一致。
+// 注意：只有 `strpos(...) > 0` 这种“存在”断言会被扩成新旧两支。`strpos(...) = 0` 这类“缺失”断言不会被改写：expand 之后函数体里的旧名
+// 已全部换成新名，对含 clued_ 的文本，“不含”必然为真，探针对已改写的库永远通过，起不到检查作用。新增缺失断言时要么写成新名，要么不要用它判定。
 export const renamed = text => text.replace(/\bclued_(private|storage_source|watchdog)\b/g, 'whimwren_$1').replace(/\bpublic\.clued_/g, 'public.whimwren_');
 export function dualNames(sql) {
   return sql

@@ -9,6 +9,7 @@ import test from "node:test";
 import { AUTHORIZATION_SUCCESSOR_MIGRATIONS, snapshotAuthorizationCallerBoundary, assertAuthorizationSuccessorBoundary, snapshotCallerCatalog, findGatewayCloseoutMigration, setWorkerGatewayCaller, assertGatewayCloseoutBoundary, replayGatewayCloseout } from "./worker-gateway-caller-fixture.mjs";
 
 
+const RENAME_EXPAND = "20261216000000_whimwren_db_rename_expand_v1.sql";
 test("file-version diagnosis on the current full migration chain remains read-only and fail-closed", { timeout: 180000 }, async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "clued-file-version-db-"));
   const server = newCluster({ databaseDir: directory, user: "postgres", password: crypto.randomBytes(32).toString("hex"),
@@ -26,13 +27,13 @@ test("file-version diagnosis on the current full migration chain remains read-on
       "grant usage on schema auth,extensions to anon,authenticated,service_role; grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;");
     const migrationDir = path.join(process.cwd(), "supabase", "migrations");
     const closeout = await findGatewayCloseoutMigration(process.cwd());
-    for (const name of (await fs.readdir(migrationDir)).filter(name => name.endsWith(".sql") && name !== closeout && !AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(name)).sort()) {
+    for (const name of (await fs.readdir(migrationDir)).filter(name => name.endsWith(".sql") && name !== closeout && name < RENAME_EXPAND && !AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(name)).sort()) {
       try { await admin.query(await fs.readFile(path.join(migrationDir, name), "utf8")); }
       catch (error) { throw new Error("Migration " + name + ": " + error.message, { cause: error }); }
     }
     await replayGatewayCloseout(admin, await fs.readFile(path.join(migrationDir, closeout), "utf8"));
     await assertGatewayCloseoutBoundary(admin);
-    const acl = async () => (await admin.query("select proacl::text,prosecdef,proconfig from pg_proc where oid='public.whimwren_resource_center_authority_v1(text,jsonb)'::regprocedure")).rows;
+    const acl = async () => (await admin.query("select proacl::text,prosecdef,proconfig from pg_proc where oid='public.clued_resource_center_authority_v1(text,jsonb)'::regprocedure")).rows;
     const beforeAcl = await acl();
     await admin.query(await fs.readFile(path.join(migrationDir, "20261012120000_storage_file_version_denial_v1.sql"), "utf8"));
     assert.deepEqual(await acl(), beforeAcl, "replay preserves exact current ACL");
@@ -87,6 +88,15 @@ test("file-version diagnosis on the current full migration chain remains read-on
         await admin.query(await fs.readFile(path.join(migrationDir, name), "utf8"));
       }
       await assertAuthorizationSuccessorBoundary(admin, authorizationBefore);
+    });
+    // The sealed migrations above are source-bound to the pre-rename text, so they run on the chain before the rename
+    // expand; the expand then renames the function and must keep its exact ACL.
+    await t.test("the rename expand keeps the exact ACL of the authority function and the closeout boundary", async () => {
+      const oldAcl = (await admin.query("select proacl::text,prosecdef,proconfig from pg_proc where oid='public.clued_resource_center_authority_v1(text,jsonb)'::regprocedure")).rows;
+      await admin.query(await fs.readFile(path.join(migrationDir, RENAME_EXPAND), "utf8"));
+      await replayGatewayCloseout(admin, await fs.readFile(path.join(migrationDir, closeout), "utf8"));
+      assert.deepEqual((await admin.query("select proacl::text,prosecdef,proconfig from pg_proc where oid='public.whimwren_resource_center_authority_v1(text,jsonb)'::regprocedure")).rows, oldAcl);
+      await assertGatewayCloseoutBoundary(admin);
     });
 
   } finally {

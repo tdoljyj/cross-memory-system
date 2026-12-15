@@ -23,7 +23,13 @@ export function legacyNameClient(client) {
     }
     if (expanded || sql.includes('$expand$')) return query(q, args);
     const text = toLegacy(sql);
-    const r = await query(typeof q === 'string' ? text : { ...q, text }, args && mapDeep(args, toLegacy));
+    let r;
+    try { r = await query(typeof q === 'string' ? text : { ...q, text }, args && mapDeep(args, toLegacy)); }
+    catch (error) {
+      // an error names the old objects the same way: a test that matches the message expects the new names
+      for (const k of ['message', 'detail', 'hint', 'where', 'schema', 'table', 'constraint']) if (typeof error?.[k] === 'string') error[k] = fromLegacy(error[k]);
+      throw error;
+    }
     for (const x of Array.isArray(r) ? r : [r]) if (x.rows) x.rows = x.rows.map(row => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, typeof v === 'string' ? fromLegacy(v) : Array.isArray(v) ? v.map(e => typeof e === 'string' ? fromLegacy(e) : e) : v]))); // top-level names only: json payloads the Worker reads stay as the database wrote them
     return r;
   };

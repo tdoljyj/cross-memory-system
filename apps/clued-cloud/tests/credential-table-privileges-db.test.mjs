@@ -17,16 +17,18 @@ import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIGRATION = '20261008150000_credential_table_privileges_v1.sql';
+const EXPAND = '20261216000000_whimwren_db_rename_expand_v1.sql';
 const hex = () => crypto.randomBytes(32).toString('hex');
 // The columns worker/continuity.ts listBindings selects.
 const WORKER_LIST = 'id,vendor,agent_name,scopes,context_keys,created_at,last_used_at,revoked_at';
 
 
+// (the relation names come back as whimwren_*: the jsonb keys are not translated by the legacy-name wrapper)
 const PRIVILEGES = `select jsonb_build_object(
-  'table', (select jsonb_object_agg(c.relname, (select coalesce(jsonb_agg(a.privilege_type order by a.privilege_type), '[]')
+  'table', (select jsonb_object_agg(regexp_replace(c.relname, '^clued_', 'whimwren_'), (select coalesce(jsonb_agg(a.privilege_type order by a.privilege_type), '[]')
       from aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a where a.grantee = 'authenticated'::regrole))
     from pg_class c where c.oid in ('public.whimwren_agent_bindings'::regclass, 'public.whimwren_continuity_sessions'::regclass)),
-  'columns', (select jsonb_object_agg(c.relname || '.' || t.attname, (select coalesce(jsonb_agg(a.privilege_type order by a.privilege_type), '[]')
+  'columns', (select jsonb_object_agg(regexp_replace(c.relname, '^clued_', 'whimwren_') || '.' || t.attname, (select coalesce(jsonb_agg(a.privilege_type order by a.privilege_type), '[]')
       from aclexplode(t.attacl) a where a.grantee = 'authenticated'::regrole))
     from pg_attribute t join pg_class c on c.oid = t.attrelid
     where c.oid in ('public.whimwren_agent_bindings'::regclass, 'public.whimwren_continuity_sessions'::regclass)
@@ -73,7 +75,10 @@ test('signed-in sessions read Bindings without token_hash and may only revoke th
     const before = (await admin.query(PRIVILEGES)).rows[0].p;
     assert.deepEqual(before.table.whimwren_agent_bindings, ['DELETE', 'INSERT', 'SELECT', 'UPDATE']);
     assert.deepEqual(before.table.whimwren_continuity_sessions, ['SELECT']);
-    await apply(migrations.filter((name) => name >= MIGRATION));
+    // The migration is replayed as text below, so it is checked on the chain up to the rename expand (which turns the old
+    // names into views, and a trigger cannot be made on a view); the expand is applied after, and must change nothing here.
+    assert.ok(migrations.includes(EXPAND));
+    await apply(migrations.filter((name) => name >= MIGRATION && name < EXPAND));
 
     const after = (await admin.query(PRIVILEGES)).rows[0].p;
     assert.deepEqual(after.table, { whimwren_agent_bindings: [], whimwren_continuity_sessions: [] });
@@ -90,6 +95,8 @@ test('signed-in sessions read Bindings without token_hash and may only revoke th
     await admin.query('select pg_temp.apply_once($1)',
       [await fs.readFile(path.join(root, 'supabase/migrations', MIGRATION), 'utf8')]);
     assert.deepEqual((await admin.query(PRIVILEGES)).rows[0].p, after, 'a second run changes nothing');
+    await apply(migrations.filter((name) => name >= EXPAND));
+    assert.deepEqual((await admin.query(PRIVILEGES)).rows[0].p, after, 'the rename expand changes no privilege of these tables');
 
     const userId = crypto.randomUUID();
     const otherId = crypto.randomUUID();

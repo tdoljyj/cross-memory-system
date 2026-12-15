@@ -10,6 +10,9 @@ import {build,stop} from 'esbuild';
 import { newCluster } from './pg-cluster-fixture.mjs';
 const here=path.dirname(fileURLToPath(import.meta.url)),cloud=path.resolve(here,'..');
 const transportMigration='20261012030548_merge_admission_clock_audit_transport_v1.sql';
+// The transport migration is replayed below as the sealed text it is, and it fingerprints function bodies the rename expand rewrites:
+// the chain it is replayed on stops before the expand (names are the old ones there; the fixture maps the whimwren_ spelling).
+const renameExpand='20261216000000_whimwren_db_rename_expand_v1.sql';
 const {allowRawTestBindings}=await import(pathToFileURL(path.join(cloud,'tests/raw-binding-grants-fixture.mjs')));
 const {workerGatewayRpc}=await import(pathToFileURL(path.join(cloud,'tests/worker-gateway-caller-fixture.mjs')));
 const hash=value=>crypto.createHash('sha256').update(value).digest('hex'),uuid=()=>crypto.randomUUID();
@@ -28,7 +31,7 @@ test('typed C1 audit transport: actual database authorization and transaction bo
    create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
    create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
    grant usage on schema auth,extensions to anon,authenticated,service_role;grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
-  const names=(await fs.readdir(path.join(cloud,'supabase/migrations'))).filter(x=>x.endsWith('.sql')&&x!==transportMigration).sort(),chain=[];
+  const names=(await fs.readdir(path.join(cloud,'supabase/migrations'))).filter(x=>x.endsWith('.sql')&&x!==transportMigration&&x<renameExpand).sort(),chain=[];
   for(const name of names){const bytes=await fs.readFile(path.join(cloud,'supabase/migrations',name),'utf8');chain.push({name,sha256:hash(bytes)});
     try{await db.query(bytes);}catch(error){throw Error('Current transport prerequisite '+name+' failed',{cause:error});}}
   await allowRawTestBindings(db);
@@ -115,10 +118,11 @@ test('typed C1 audit transport: actual database authorization and transaction bo
       values($1,'scope',$2,'canonical',$3)`,[actor.binding,resource,actions]);
     await db.query('delete from whimwren_private.raw_binding_grants_v1 where binding_id=$1',[actor.binding]);return actor;
   };
-  const mcp=async(actor,method,name='whimwren_audit_receipts',args={},statusFault=null)=>{
+  const mcp=async(actor,method,name='clued_audit_receipts',args={},statusFault=null)=>{
     const originalFetch=globalThis.fetch,calls=[];
     try{globalThis.fetch=async(url,init)=>{
-      const route=new URL(url).pathname,body=JSON.parse(init.body);calls.push(route);
+      // the Worker still calls the published old RPC names; the database test serves them under the new names
+      const route=new URL(url).pathname.replace('/clued_','/whimwren_'),body=JSON.parse(init.body);calls.push(route);
       if(route.endsWith('/whimwren_authorization_status_v12')&&statusFault!==null)return Response.json(statusFault,{status:200});
       try{
         await db.query('set role clued_worker_gateway');await db.query("select set_config('request.jwt.claims','{\"role\":\"clued_worker_gateway\"}',false)");
@@ -198,7 +202,7 @@ test('typed C1 audit transport: actual database authorization and transaction bo
     assert.notEqual(one.pins.epoch_id,two.pins.epoch_id);const z1=await seal(actor,one),z2=await seal(actor,one);
     assert.notEqual(z1.measurement.seal_id,z2.measurement.seal_id);const after=await counts(actor);
     assert.equal(after.epochs,before.epochs+2);assert.equal(after.seals,before.seals+2);
-    const published=await mcp(actor,'tools/list'),tool=published.body.result.tools.find(x=>x.name==='whimwren_audit_receipts');
+    const published=await mcp(actor,'tools/list'),tool=published.body.result.tools.find(x=>x.name==='clued_audit_receipts');
     if(counterexample)console.log(JSON.stringify({old_counterexample:'C1',readOnlyHint:tool.annotations.readOnlyHint,
       idempotentHint:tool.annotations.idempotentHint,created_epochs:after.epochs-before.epochs,created_seals:after.seals-before.seals}));
     assert.equal(tool.annotations.readOnlyHint,false);assert.equal(tool.annotations.idempotentHint,false);assert.equal(tool.annotations.destructiveHint,false);
@@ -207,7 +211,7 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   await t.test('C2 actual v12 Global audit + hidden same-queue project produces clean target refusal without guessed Global grant or persistent seal',async()=>{
     const actor=await makeV12(),e=await open(actor),hidden='project:'+uuid(),key=uuid();
     await append(actor,key,hidden,'claim',{claim_id:key,merge_refs:[queue],status:'ACTIVE'});const before=await counts(actor);
-    const out=await mcp(actor,'tools/call','whimwren_audit_receipts',{context_key:'global',measurement:{operation:'clock_seal',queue_ref:queue,epoch_id:e.pins.epoch_id,pins:e.pins}});
+    const out=await mcp(actor,'tools/call','clued_audit_receipts',{context_key:'global',measurement:{operation:'clock_seal',queue_ref:queue,epoch_id:e.pins.epoch_id,pins:e.pins}});
     assert.deepEqual(await counts(actor),before);const denial=out.body.result?.structuredContent;
     if(counterexample)console.log(JSON.stringify({old_counterexample:'C2',error_code:denial.error.code,
       suggestion_resources:denial.error.suggested_request?.resources??[],global_audit_already_succeeded:true,unauthorized_observation_persisted:false}));
@@ -215,21 +219,21 @@ test('typed C1 audit transport: actual database authorization and transaction bo
     assert.equal(denial.error.suggested_role,undefined);assert.equal(denial.error.missing,undefined);assert.equal(out.body.result.isError,true);
     assert.equal(out.http_status,200);assert.equal(denial.error.category,'permission');assert.ok(!JSON.stringify(out).includes(hidden));
     assert.ok(!JSON.stringify(out).includes(key));assert.ok(!JSON.stringify(out).includes('permission:global/audit'));
-    if(!counterexample){const rest=await mcp(actor,'rest','whimwren_audit_receipts',{context_key:'global',measurement:{operation:'clock_seal',queue_ref:queue,epoch_id:e.pins.epoch_id,pins:e.pins}});
+    if(!counterexample){const rest=await mcp(actor,'rest','clued_audit_receipts',{context_key:'global',measurement:{operation:'clock_seal',queue_ref:queue,epoch_id:e.pins.epoch_id,pins:e.pins}});
       assert.equal(rest.http_status,403);assert.equal(rest.body.error.code,'clock_target_permission_denied');
       assert.equal(rest.body.error.suggested_request,undefined);assert.ok(!JSON.stringify(rest).includes(hidden));
       assert.ok(!JSON.stringify(rest).includes(key));assert.deepEqual(await counts(actor),before);}
   });
   if(!counterexample)await t.test('new target carrier preserves a6d inactive/unknown signals and genuine requested-context suggestion',async()=>{
     const noGlobal=await makeV12([['global',['read']]]);
-    const denied=await mcp(noGlobal,'tools/call','whimwren_audit_receipts',{context_key:'global'});
+    const denied=await mcp(noGlobal,'tools/call','clued_audit_receipts',{context_key:'global'});
     assert.equal(denied.body.result.structuredContent.error.suggested_request.resources[0],'permission:global/audit');
     const actor=await makeV12();await db.query('update public.whimwren_agent_bindings set revoked_at=now() where id=$1',[actor.binding]);
-    const gone=await mcp(actor,'tools/call','whimwren_audit_receipts',{context_key:'global'});
+    const gone=await mcp(actor,'tools/call','clued_audit_receipts',{context_key:'global'});
     assert.equal(gone.http_status,403);assert.ok(JSON.stringify(gone.body).includes('authorization_revoked_or_expired'));
-    const unknown=await mcp(actor,'tools/call','whimwren_audit_receipts',{context_key:'global'},{});
+    const unknown=await mcp(actor,'tools/call','clued_audit_receipts',{context_key:'global'},{});
     assert.equal(unknown.http_status,503);assert.ok(!JSON.stringify(unknown.body).includes('suggested_request'));
-    const missing=await mcp({rawToken:'clued_bnd_'+crypto.randomBytes(32).toString('hex')},'tools/call','whimwren_audit_receipts',{context_key:'global'});
+    const missing=await mcp({rawToken:'clued_bnd_'+crypto.randomBytes(32).toString('hex')},'tools/call','clued_audit_receipts',{context_key:'global'});
     assert.equal(missing.http_status,403);assert.ok(!JSON.stringify(missing.body).includes('suggested_request'));
   });
   if(!counterexample)await t.test('C2 actual contributor permission disappearing during sealing retains v12/Global validity and atomically rolls the seal back',async()=>{
@@ -246,7 +250,7 @@ test('typed C1 audit transport: actual database authorization and transaction bo
     try{
       const e=await open(actor);await append(actor,key,context,'claim',{claim_id:key,merge_refs:[queue],status:'ACTIVE'});
       const before=await counts(actor);await db.query("select set_config('clock_audit_fixture.drop_project','yes',false)");
-      const out=await mcp(actor,'tools/call','whimwren_audit_receipts',{context_key:'global',measurement:{operation:'clock_seal',queue_ref:queue,epoch_id:e.pins.epoch_id,pins:e.pins}});
+      const out=await mcp(actor,'tools/call','clued_audit_receipts',{context_key:'global',measurement:{operation:'clock_seal',queue_ref:queue,epoch_id:e.pins.epoch_id,pins:e.pins}});
       assert.equal(out.body.result.structuredContent.error.code,'clock_target_permission_denied');
       assert.equal(out.body.result.structuredContent.error.suggested_request,undefined);assert.deepEqual(await counts(actor),before);
       assert.equal((await db.query(`select count(*)::int n from whimwren_private.authorization_entries_v12 where binding_id=$1 and resource_id=$2`,[actor.binding,context])).rows[0].n,1);
