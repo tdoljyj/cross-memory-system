@@ -510,7 +510,7 @@ export const SUITE_COMMANDS = {
     'tests/resource-center-daily-install.test.mjs', 'tests/ci-connection-renew-splice.test.mjs'] }],
   // The publish chain rehearsal: one file, one world (a real bare origin, PostgreSQL with every migration, the workflow's own command line).
   // perFile: the file is ended only one limit after its last progress, not for its length (the whole file runs ~20 minutes, T4 alone ~15).
-  'fleet-publish-chain': [{ cwd: 'apps/clued-cloud', perFile: true, argv: ['node', '--test',
+  'fleet-publish-chain': [{ cwd: 'apps/clued-cloud', perFile: true, soloShard: true, argv: ['node', '--test',
     '../../work/independent-ci-resident-v1/rollout/test/fleet-publish-chain.e2e.test.mjs'] }],
   'production-schema': [
     { cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/ci-connection-renew-db.test.mjs'] },
@@ -1171,7 +1171,10 @@ export function shardSecondsFileFromEnv(env = process.env, tmpdir = os.tmpdir(),
     return SHARD_SECONDS_PATH;
   };
   const json = env.CLUED_SHARD_SECONDS_JSON;
-  if (typeof json !== 'string' || json.trim() === '') return SHARD_SECONDS_PATH;
+  if (typeof json !== 'string' || json.trim() === '') {
+    log(`shard seconds: 来源=仓库表, 键数=${readShardSeconds(SHARD_SECONDS_PATH).table.size}`);
+    return SHARD_SECONDS_PATH;
+  }
   let data;
   try {
     data = JSON.parse(json);
@@ -1185,7 +1188,7 @@ export function shardSecondsFileFromEnv(env = process.env, tmpdir = os.tmpdir(),
   }
   const file = path.join(mkdtempSync(path.join(tmpdir, 'clued-shard-seconds-env-')), 'ci-shard-seconds.json');
   writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`);
-  log(`shard seconds: CLUED_SHARD_SECONDS_JSON 的 ${entries.length} 个键写入 ${path.basename(file)}`);
+  log(`shard seconds: 来源=环境表, 键数=${entries.length}; CLUED_SHARD_SECONDS_JSON 的 ${entries.length} 个键写入 ${path.basename(file)}`);
   return file;
 }
 
@@ -1201,7 +1204,7 @@ function shardFiles(command, argv) {
 
 // Use the declared argv so placeholders such as {base} and {report} do not change the key on each job.
 // The interpreter is spelled python on every host (PYTHON is python3 on Linux, python on Windows): one key, one table entry.
-const wholeShardKey = ({ id, command }) => `${id} (${command.cwd}) ${command.argv.map((arg, at) => (at === 0 && arg === 'python3' ? 'python' : arg)).join(' ')}`
+export const wholeShardKey = ({ id, command }) => `${id} (${command.cwd}) ${command.argv.map((arg, at) => (at === 0 && arg === 'python3' ? 'python' : arg)).join(' ')}`
   .replaceAll('\\', '/');
 
 // LPT over the whole plan, with ties in plan and shard-number order. Candidate additions use the loads the trusted units
@@ -1219,7 +1222,8 @@ export function packShards(steps, { total, seconds = new Map(), monoSeconds = nu
     const keys = command.every ? [] : accepts.length > 0 ? accepts : [wholeShardKey(step)];
     const units = keys.map((key) => {
       const value = seconds.get(key);
-      return { key, weight: Number.isSafeInteger(value) && value > 0 ? value : 1, timed: seconds.has(key) };
+      return { key, weight: Number.isSafeInteger(value) && value > 0 ? value : 1, timed: seconds.has(key),
+        ...(command.soloShard ? { solo: true } : {}) };
     });
     return { ...step, accepts, units };
   });
@@ -1229,8 +1233,19 @@ export function packShards(steps, { total, seconds = new Map(), monoSeconds = nu
     const units = packed.filter(({ command }) => Boolean(command.expanded) === added).flatMap((step) => step.units);
     units.sort((a, b) => b.weight - a.weight);
     if (locked !== null) {
+      // Task 493d9237: a unit of a soloShard command takes an empty shard first, timed or not (a new file has no entry yet).
+      // More solo units than empty shards: the rest fall back to the ordinary packing below, no error.
       for (const unit of units) {
-        if (!unit.timed || unit.weight < monoSeconds) continue;
+        if (!unit.solo) continue;
+        const free = loads.findIndex((load, at) => load === 0 && !locked.has(at));
+        if (free === -1) break;
+        unit.shard = free + 1;
+        loads[free] += unit.weight;
+        counts[free] += 1;
+        locked.add(free);
+      }
+      for (const unit of units) {
+        if (unit.shard !== undefined || !unit.timed || unit.weight < monoSeconds) continue;
         const free = loads.findIndex((load, at) => load === 0 && !locked.has(at));
         if (free === -1) break;
         unit.shard = free + 1;
