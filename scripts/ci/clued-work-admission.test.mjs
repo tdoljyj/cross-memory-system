@@ -1146,7 +1146,7 @@ test("workflows: only base-branch jobs in the clued-admission environment get th
     assert.doesNotMatch(text, /secrets\.(CLUED_CONTEXT_READ_TOKEN|CLUED_ADMISSION_APP_PRIVATE_KEY)\b/, file);
   }
   // Merge Admission step 3: the hosted train (PR-己) sends its batch commands with the same token.
-  assert.deepEqual(holders.sort(), ["clued-merge-reconcile.yml", "clued-native617-admission-dispatch.yml", "clued-train-hosted.yml", "clued-work-admission.yml"]);
+  assert.deepEqual(holders.sort(), ["clued-merge-reconcile.yml", "clued-native617-admission-dispatch.yml", "clued-train-hosted.yml", "clued-work-admission.yml", "whimwren-secrets-copy.yml"]);
   const admission = fs.readFileSync(path.join(dir, "clued-work-admission.yml"), "utf8");
   assert.doesNotMatch(admission, /^ {2}pull_request:/m, "no pull_request trigger: PR-edited copies never run");
   assert.match(admission, /^ {2}pull_request_target:$/m);
@@ -2755,10 +2755,11 @@ test("owner review: the workflows on main that hold an environment are exactly t
   // The hosted train (PR-己) reads the clued-admission App key; task f44b11aa deleted the front main merge workflows.
   // Task 7ed7aa16: the migrate-on-main plan reads production applied history read-only in clued-release.
   // Task cbe653ca: the JIT runner deploy reads the Cloudflare token from clued-ci-jit (main only).
+  // B4-1b: the one-off whimwren-secrets-copy.yml (workflow_dispatch) reads the old environments to fill the new ones; B4-2 deletes it.
   // Task 6794b63f: the release recover job rolls production back under the release lock in clued-release.
   assert.deepEqual(holders, ["clued-ci-runner-jit-deploy.yml", "clued-ci-usage-report.yml", "clued-cloud-production-release.yml", "clued-cloud-release-recover.yml", "clued-currentness-post-deploy-attestation.yml", "clued-fleet-publish.yml",
     "clued-handover-disposable-idle.yml", "clued-handover-external-qualification.yml", "clued-integration-runtime-config.yml", "clued-merge-reconcile.yml", "clued-migrate-on-main.yml", "clued-native617-admission-dispatch.yml", "clued-release-tags.yml", "clued-storage-executor-window.yml", "clued-storage-read-config.yml", "clued-train-hosted.yml",
-    "clued-work-admission.yml"]);
+    "clued-work-admission.yml", "whimwren-secrets-copy.yml"]);
 });
 
 test("evaluate (re-review 7, MAJOR-3): a protected change is admitted only with an Owner Grant on its head", async () => {
