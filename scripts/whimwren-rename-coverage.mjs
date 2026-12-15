@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 
 export const BRAND_PATH = 'config/whimwren-brand.json';
 export const MAP_PATH = 'config/whimwren-rename-map.json';
-export const FIX_HINT = `覆盖检查失败：给每处旧名在 ${'config/whimwren-rename-map.json'} 找到或加一行（保留，或写明哪一批改、怎么切换），说明见 docs/maintenance/whimwren-rename.md。这份映射表在合并准入的保护路径里，改它的 PR 要 Owner 按 head 批准。`;
+export const FIX_HINT = `覆盖检查失败：给每处旧名在 ${'config/whimwren-rename-map.json'} 找到或加一行（保留，或写明哪一批改、怎么切换），说明见 docs/maintenance/whimwren-rename.md。`;
 export const BATCHES = ['B2', 'B3', 'B4', 'B5', 'B6', 'B7', 'B8'];
 export const SWITCHES = ['可改', '不可改', '需重装', '需 Owner', '需单独发布'];
 const TOKEN_CHAR = /[A-Za-z0-9_\-./@:]/;

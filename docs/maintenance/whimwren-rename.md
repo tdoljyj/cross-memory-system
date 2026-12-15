@@ -10,7 +10,7 @@ Task `489152fa-de97-4510-9ebc-6bfad707bbc1`。Owner Decision `a6a57f9e@4` 把 Cl
 - `config/whimwren-rename-map.json`：映射表。仓库里每一处旧名（文件内容和文件路径都算）按行的顺序找第一条命中的行。`keep` 行保留原样并写明原因；`rename` 行写明哪一批改（`batch`）、切换方式（`switch`：可改 / 不可改 / 需重装 / 需 Owner / 需单独发布）、能不能不断开切换（`cutover`）。
 - `scripts/whimwren-rename-coverage.mjs`：覆盖检查，它的测试 `scripts/whimwren-rename-coverage.test.mjs` 在每个 PR 的 clued-cloud 套件里跑。
 
-这两份 JSON 在合并准入的保护路径里（`config/merge-admission-policy.json`），改它们要 Owner 按 head 批。
+这两份 JSON 不在合并准入的保护路径里：`config/merge-admission-policy.json` 被一份退役快照钉住字节，不能为它们改动。改它们的 PR 照常走独立审核。
 
 ## 检查什么
 
