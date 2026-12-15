@@ -32,9 +32,9 @@ import { PUBLIC_ORIGIN } from '../../kooyumi-connect/verify-production.mjs';
 export const CONTRACT = 'clued.production-worker-versions.v1';
 /** Deploy order of clued-cloud-production-release.yml; rollback runs in reverse. */
 export const WORKERS = Object.freeze([
-  Object.freeze({ name: 'clued-storage-pdf' }),
-  Object.freeze({ name: 'clued-cloud' }),
-  Object.freeze({ name: 'clued-connect' }),
+  Object.freeze({ name: 'whimwren-storage-pdf' }),
+  Object.freeze({ name: 'whimwren-cloud' }),
+  Object.freeze({ name: 'whimwren-connect' }),
 ]);
 /**
  * The wrangler production configurations a release must leave byte for byte
@@ -60,7 +60,7 @@ const CONNECT_SMOKE_URL = `${PUBLIC_ORIGIN}/connect/api/smoke`;
 const VERSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SHA = /^[0-9a-f]{40}$/;
 /** The two public edges a record names and the final reading compares. */
-const EDGE_NAMES = Object.freeze(['clued-cloud', 'clued-connect']);
+const EDGE_NAMES = Object.freeze(['whimwren-cloud', 'whimwren-connect']);
 const ATTEMPTS = 3;
 const RETRY_MS = 5_000;
 const COMMAND_TIMEOUT_MS = 30_000;
@@ -152,14 +152,14 @@ export async function readEdgeCommits({ fetchImpl = globalThis.fetch } = {}) {
     }),
     read(async () => {
       const body = await getJson(fetchImpl, CONNECT_SMOKE_URL);
-      if (body?.connect_service !== 'clued-connect' || !SHA.test(body?.source_commit ?? '') ||
+      if (body?.connect_service !== 'whimwren-connect' || !SHA.test(body?.source_commit ?? '') ||
           typeof body?.revision !== 'string' || !body.revision) {
         throw new Error('Connect smoke names no trustworthy source commit and revision');
       }
       return { source_commit: body.source_commit, revision: body.revision };
     }),
   ]);
-  return { 'clued-cloud': main, 'clued-connect': connect };
+  return { 'whimwren-cloud': main, 'whimwren-connect': connect };
 }
 
 async function readEdgesWithRetry(readEdges, wait) {

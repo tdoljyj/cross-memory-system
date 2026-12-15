@@ -68,7 +68,7 @@ test('OAuth consent, MCP record receipt, replay and revoke use the real database
       { session_user: 'authenticator', current_user: 'clued_worker_gateway' });
     const context = (await human.query("select public.clued_development_owner_v14($1) value", [{ op: 'context_create', name: 'Integration development', project_id: P, environment: 'test', idempotency_key: crypto.randomUUID() }])).rows[0].value.result.id;
     const gatewayToken = 'synthetic-authorization-e2e-worker-gateway';
-    const env = { CLUED_DB_GATEWAY_TOKEN: gatewayToken, OAUTH_KV: new MemoryKV(), CLUED_DELEGATED_OAUTH_V12: 'true', CLUED_OAUTH_ORIGIN: origin, CLUED_AUTHORIZATION_ISSUER_TOKEN: issuer, SUPABASE_URL: 'https://db.invalid', SUPABASE_PUBLISHABLE_KEY: 'fixture-public-key', PROJECT_VIEWS_V2: 'true', CLUED_DEVELOPMENT_CONTEXT_V14: 'true' };
+    const env = { WHIMWREN_DB_GATEWAY_TOKEN: gatewayToken, OAUTH_KV: new MemoryKV(), WHIMWREN_DELEGATED_OAUTH_V12: 'true', WHIMWREN_OAUTH_ORIGIN: origin, WHIMWREN_AUTHORIZATION_ISSUER_TOKEN: issuer, SUPABASE_URL: 'https://db.invalid', SUPABASE_PUBLISHABLE_KEY: 'fixture-public-key', PROJECT_VIEWS_V2: 'true', WHIMWREN_DEVELOPMENT_CONTEXT_V14: 'true' };
     globalThis.fetch = async (url, options = {}) => {
       const parsed = new URL(url); assert.equal(parsed.origin, 'https://db.invalid');
       const headers = new Headers(options.headers); const isOwner = headers.get('Authorization') === 'Bearer fixture-human'; const isInvited = headers.get('Authorization') === 'Bearer fixture-developer'; const isHuman = isOwner || isInvited;

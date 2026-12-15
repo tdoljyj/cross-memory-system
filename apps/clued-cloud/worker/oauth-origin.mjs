@@ -23,18 +23,18 @@ export function selectOAuthOrigin(request, env) {
   const origin = new URL(request.url).origin;
   // A broken optional configuration must never take the existing issuer offline.
   // Configuring the same origin leaves the optional issuer disabled.
-  if (origin === env.CLUED_OAUTH_ORIGIN) return env;
-  const configured = env.KOOYUMI_OAUTH_ORIGIN;
+  if (origin === env.WHIMWREN_OAUTH_ORIGIN) return env;
+  const configured = env.WHIMWREN_ALT_OAUTH_ORIGIN;
   const candidate = parsedOrigin(configured);
   if (!candidate || origin !== candidate.origin) return env;
 
-  const token = env.KOOYUMI_AUTHORIZATION_ISSUER_TOKEN;
-  const storage = env.KOOYUMI_OAUTH_KV;
+  const token = env.WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN;
+  const storage = env.WHIMWREN_ALT_OAUTH_KV;
   if (candidate.protocol !== "https:" || candidate.origin !== configured ||
-      candidate.origin === parsedOrigin(env.CLUED_OAUTH_ORIGIN)?.origin ||
-      typeof token !== "string" || !token.trim() || token === env.CLUED_AUTHORIZATION_ISSUER_TOKEN ||
+      candidate.origin === parsedOrigin(env.WHIMWREN_OAUTH_ORIGIN)?.origin ||
+      typeof token !== "string" || !token.trim() || token === env.WHIMWREN_AUTHORIZATION_ISSUER_TOKEN ||
       !namespace(storage) || storage === env.OAUTH_KV) {
     throw new OAuthOriginConfigurationError();
   }
-  return { ...env, CLUED_OAUTH_ORIGIN: origin, CLUED_AUTHORIZATION_ISSUER_TOKEN: token, OAUTH_KV: storage };
+  return { ...env, WHIMWREN_OAUTH_ORIGIN: origin, WHIMWREN_AUTHORIZATION_ISSUER_TOKEN: token, OAUTH_KV: storage };
 }

@@ -16,7 +16,7 @@ await build({ entryPoints: ['worker/continuity.ts'], outdir: directory, bundle: 
 stop();
 const { handleContinuityRequest: handle } = await import(pathToFileURL(path.join(directory, 'continuity.mjs')));
 const env = { SUPABASE_URL: 'https://storage.invalid', SUPABASE_PUBLISHABLE_KEY: 'fixture-public-key',
-  PROJECT_VIEWS_V2: 'true', CLUED_DB_GATEWAY_TOKEN: 'fixture-worker-gateway' };
+  PROJECT_VIEWS_V2: 'true', WHIMWREN_DB_GATEWAY_TOKEN: 'fixture-worker-gateway' };
 const token = 'clued_bnd_isolated-fixture-0123456789abcdefghijklmnop';
 
 const recordUpdate = {
@@ -64,7 +64,7 @@ test('a committed write is not a tool error', async () => {
 
 test('every write tool family reports a rejected or failed envelope as a tool error', async () => {
   const saved = { ...env };
-  Object.assign(env, { P5_TENANT_WRITES: 'true', CLUED_P5_GATEWAY_TOKEN: 'fixture-gateway-jwt' });
+  Object.assign(env, { P5_TENANT_WRITES: 'true', WHIMWREN_P5_GATEWAY_TOKEN: 'fixture-gateway-jwt' });
   try {
     for (const name of [
       'clued_decision_supersede', 'clued_evidence_ingest', 'clued_event_append',
@@ -120,7 +120,7 @@ test('the export reports a rejected Receipt as a tool error', async () => {
 
 test('work claims and agent messages keep their structured-result refusals (Task 934d981c)', async () => {
   const saved = { ...env };
-  Object.assign(env, { CLUED_WORK_CLAIMS_V1: 'true', CLUED_AGENT_MESSAGES_V1: 'true' });
+  Object.assign(env, { WHIMWREN_WORK_CLAIMS_V1: 'true', WHIMWREN_AGENT_MESSAGES_V1: 'true' });
   try {
     const claim = await callTool('clued_work_claim', {
       task_id: '44444444-4444-4444-8444-444444444444', write_set: ['apps/**'], idempotency_key: 'fixture:claim',
@@ -136,7 +136,7 @@ test('work claims and agent messages keep their structured-result refusals (Task
 
 test('an Owner Request that failed is a tool error, like one that was rejected', async () => {
   const saved = { ...env };
-  env.CLUED_OWNER_REQUESTS_V1 = 'true';
+  env.WHIMWREN_OWNER_REQUESTS_V1 = 'true';
   try {
     const args = { request_id: '55555555-5555-4555-8555-555555555555', scope: 'global' };
     const failed = await callTool('clued_owner_request', args, { status: 'failed', error_code: 'P0001' });

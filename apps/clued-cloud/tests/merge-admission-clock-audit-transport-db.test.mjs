@@ -130,7 +130,7 @@ test('typed C1 audit transport: actual database authorization and transaction bo
     };
     const response=await handle(new Request('https://clued.example'+(method==='rest'?'/v1/continuity/audit':'/mcp'),{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+actor.rawToken},
       body:JSON.stringify(method==='rest'?args:{jsonrpc:'2.0',id:1,method,...(method==='tools/call'?{params:{name,arguments:args}}:{})})}),
-      {SUPABASE_URL:'https://clued.fixture.invalid',SUPABASE_PUBLISHABLE_KEY:'fixture-public-key',CLUED_DB_GATEWAY_TOKEN:'fixture-worker-gateway'});
+      {SUPABASE_URL:'https://clued.fixture.invalid',SUPABASE_PUBLISHABLE_KEY:'fixture-public-key',WHIMWREN_DB_GATEWAY_TOKEN:'fixture-worker-gateway'});
     return {http_status:response.status,body:await response.json(),calls};
     }finally{globalThis.fetch=originalFetch;}
   };

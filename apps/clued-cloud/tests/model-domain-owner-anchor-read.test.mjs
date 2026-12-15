@@ -25,7 +25,7 @@ test('source flag OFF denies the fixed Owner read before every RPC or Owner requ
 });
 test('source flag alone reads fixed Owner refs and never calls Owner request with bootstrap OFF', async () => {
   let reads = 0, submissions = 0;
-  const out = await dispatchModelDomainTool({ CLUED_MODEL_DOMAIN_SOURCE_V1: 'true' }, MODEL_DOMAIN_OWNER_ANCHOR_REFS_TOOL, {}, {
+  const out = await dispatchModelDomainTool({ WHIMWREN_MODEL_DOMAIN_SOURCE_V1: 'true' }, MODEL_DOMAIN_OWNER_ANCHOR_REFS_TOOL, {}, {
     rpc: async (name, input) => { reads++; assert.equal(name, OWNER_ANCHOR_RPC); assert.deepEqual(input, fixed); return positive(); },
     submitOwnerRequest: async () => { submissions++; throw new Error('Owner-request effect forbidden'); },
   });

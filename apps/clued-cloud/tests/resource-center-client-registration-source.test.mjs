@@ -15,8 +15,8 @@ const legacyResource = 'https://clued.pixelgrav.com/mcp';
 const kooyumiResource = 'https://kooyumi.pixelgrav.com/mcp';
 const legacyNamespace = 'd'.repeat(32);
 const kooyumiNamespace = 'e'.repeat(32);
-const oauthConfiguration = () => ({ name: 'clued-cloud', vars: { KOOYUMI_OAUTH_ORIGIN: 'https://kooyumi.pixelgrav.com' },
-  kv_namespaces: [{ binding: 'OAUTH_KV', id: legacyNamespace }, { binding: 'KOOYUMI_OAUTH_KV', id: kooyumiNamespace }] });
+const oauthConfiguration = () => ({ name: 'whimwren-cloud', vars: { WHIMWREN_ALT_OAUTH_ORIGIN: 'https://kooyumi.pixelgrav.com' },
+  kv_namespaces: [{ binding: 'OAUTH_KV', id: legacyNamespace }, { binding: 'WHIMWREN_ALT_OAUTH_KV', id: kooyumiNamespace }] });
 const request = { id: requestId, request_digest: expectedRequestDigest, client_id: 'reviewed-client',
   client_name: '受审客户端', redirect_uri: 'http://127.0.0.1:3210/callback',
   resource: legacyResource, status: 'approved', requested_scopes: ['context:read', 'context:write'] };
@@ -92,9 +92,9 @@ test('either issuer mapping missing, duplicated, malformed or shared rejects bot
   const invalid = [{}, { ...oauthConfiguration(), name: 'attacker' }, { ...oauthConfiguration(), kv_namespaces: [] }];
   for (const origin of [undefined, 'https://clued.pixelgrav.com', 'http://kooyumi.pixelgrav.com',
     'https://kooyumi.pixelgrav.com/', 'https://kooyumi.pixelgrav.com?issuer=legacy']) {
-    invalid.push({ ...oauthConfiguration(), vars: { KOOYUMI_OAUTH_ORIGIN: origin } });
+    invalid.push({ ...oauthConfiguration(), vars: { WHIMWREN_ALT_OAUTH_ORIGIN: origin } });
   }
-  for (const binding of ['OAUTH_KV', 'KOOYUMI_OAUTH_KV']) {
+  for (const binding of ['OAUTH_KV', 'WHIMWREN_ALT_OAUTH_KV']) {
     const missing = oauthConfiguration();
     missing.kv_namespaces = missing.kv_namespaces.filter(item => item.binding !== binding);
     invalid.push(missing);

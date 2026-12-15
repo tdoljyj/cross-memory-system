@@ -14,13 +14,13 @@ const PENDING_TTL = 600;
 // Owner-selectable authorization lifetimes; the database caps expiry at 365 days.
 const LIFETIME_DAYS = [1, 7, 30, 90, 365];
 export interface DelegatedOAuthEnv extends ContinuityEnv {
-  CLUED_DELEGATED_OAUTH_V12?: string;
-  CLUED_OAUTH_ORIGIN?: string;
-  CLUED_AUTHORIZATION_ISSUER_TOKEN?: string;
+  WHIMWREN_DELEGATED_OAUTH_V12?: string;
+  WHIMWREN_OAUTH_ORIGIN?: string;
+  WHIMWREN_AUTHORIZATION_ISSUER_TOKEN?: string;
   OAUTH_KV?: KVNamespace;
-  KOOYUMI_OAUTH_ORIGIN?: string;
-  KOOYUMI_AUTHORIZATION_ISSUER_TOKEN?: string;
-  KOOYUMI_OAUTH_KV?: KVNamespace;
+  WHIMWREN_ALT_OAUTH_ORIGIN?: string;
+  WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN?: string;
+  WHIMWREN_ALT_OAUTH_KV?: KVNamespace;
   OAUTH_PROVIDER?: OAuthHelpers;
 }
 // narrowed: false only on an access token whose scopes are the whole grant's
@@ -37,15 +37,15 @@ class AuthorizationFailure extends Error {
   constructor(readonly status: number, message: string, readonly code?: string) { super(message); }
 }
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
-export const delegatedOAuthEnabled = (env: DelegatedOAuthEnv) => env.CLUED_DELEGATED_OAUTH_V12 === 'true';
+export const delegatedOAuthEnabled = (env: DelegatedOAuthEnv) => env.WHIMWREN_DELEGATED_OAUTH_V12 === 'true';
 const randomHex = () => Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join('');
 async function hash(value: string) {
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))), b => b.toString(16).padStart(2, '0')).join('');
 }
 function originOf(env: DelegatedOAuthEnv) {
-  if (!env.CLUED_OAUTH_ORIGIN) throw new AuthorizationFailure(503, '授权服务尚未配置。');
-  const url = new URL(env.CLUED_OAUTH_ORIGIN);
-  if (url.protocol !== 'https:' || url.origin !== env.CLUED_OAUTH_ORIGIN) throw new AuthorizationFailure(503, '授权服务地址配置无效。');
+  if (!env.WHIMWREN_OAUTH_ORIGIN) throw new AuthorizationFailure(503, '授权服务尚未配置。');
+  const url = new URL(env.WHIMWREN_OAUTH_ORIGIN);
+  if (url.protocol !== 'https:' || url.origin !== env.WHIMWREN_OAUTH_ORIGIN) throw new AuthorizationFailure(503, '授权服务地址配置无效。');
   return url.origin;
 }
 function userToken(request: Request) {
@@ -140,7 +140,7 @@ async function pendingRequest(request: Request, env: DelegatedOAuthEnv, id: stri
   return pending;
 }
 async function prepare(env: DelegatedOAuthEnv, token: string, id: string, pending: Pending) {
-  const issuer = env.CLUED_AUTHORIZATION_ISSUER_TOKEN;
+  const issuer = env.WHIMWREN_AUTHORIZATION_ISSUER_TOKEN;
   if (!issuer) throw new AuthorizationFailure(503, '授权签发服务尚未配置。');
   return rpc(env, token, 'clued_authorization_prepare_v12', {
     p_issuer_hash: await hash(issuer), p_request: {
@@ -162,7 +162,7 @@ async function revokeIssuedBinding(env: DelegatedOAuthEnv, bindingId: string) {
   if (!gatewayToken) throw new AuthorizationFailure(503, '撤销尚未确认，请稍后重试。');
   const response = await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/clued_authorization_revoke_issuer_v12`, {
     method: 'POST', headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY!, Authorization: `Bearer ${gatewayToken}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ p_issuer_hash: await hash(env.CLUED_AUTHORIZATION_ISSUER_TOKEN!), p_binding_id: bindingId }),
+    body: JSON.stringify({ p_issuer_hash: await hash(env.WHIMWREN_AUTHORIZATION_ISSUER_TOKEN!), p_binding_id: bindingId }),
     signal: AbortSignal.timeout(15000),
   });
   if (!response.ok) throw new AuthorizationFailure(503, '撤销尚未确认，请重试。');
@@ -244,7 +244,7 @@ async function consentRoute(request: Request, env: DelegatedOAuthEnv): Promise<R
   if (raw.length > 65536) return json({ error: '请求过大。' }, 413);
   const body = JSON.parse(raw) as Json;
   if (body.action === 'deny') {
-    await rpc(env, token, 'clued_authorization_deny_v12', { p_issuer_hash: await hash(env.CLUED_AUTHORIZATION_ISSUER_TOKEN!), p_request_id: prepared.request_id, p_base_version: body.version });
+    await rpc(env, token, 'clued_authorization_deny_v12', { p_issuer_hash: await hash(env.WHIMWREN_AUTHORIZATION_ISSUER_TOKEN!), p_request_id: prepared.request_id, p_base_version: body.version });
     await env.OAUTH_KV!.delete(`clued:pending:${id}`);
     return json({ redirect_url: terminalRedirect(pending.auth, 'access_denied') });
   }
@@ -252,7 +252,7 @@ async function consentRoute(request: Request, env: DelegatedOAuthEnv): Promise<R
   const bindingToken = `clued_bnd_${randomHex()}`;
   const expiresAt = new Date(Date.now() + Number(body.days) * 86400000).toISOString();
   const approved = await rpc(env, token, 'clued_authorization_approve_v12', {
-    p_issuer_hash: await hash(env.CLUED_AUTHORIZATION_ISSUER_TOKEN!), p_request_id: prepared.request_id,
+    p_issuer_hash: await hash(env.WHIMWREN_AUTHORIZATION_ISSUER_TOKEN!), p_request_id: prepared.request_id,
     p_base_version: body.version, p_selected: body.selected, p_binding_hash: await hash(bindingToken), p_expires_at: expiresAt,
   });
   if (typeof approved.binding_id !== 'string' || !Array.isArray(approved.granted_scopes) || !approved.granted_scopes.length) throw new AuthorizationFailure(503, '授权结果缺少必要字段，尚未签发客户端令牌。');
@@ -343,7 +343,7 @@ export async function handleDelegatedOAuth(request: Request, env: DelegatedOAuth
     }
     const origin = originOf(env);
     if (new URL(request.url).origin !== origin) return json({ error: 'invalid_origin' }, 400);
-    if (!env.OAUTH_KV || !env.CLUED_AUTHORIZATION_ISSUER_TOKEN) return json({ error: '授权服务尚未配置。' }, 503);
+    if (!env.OAUTH_KV || !env.WHIMWREN_AUTHORIZATION_ISSUER_TOKEN) return json({ error: '授权服务尚未配置。' }, 503);
     const provider = new OAuthProvider<DelegatedOAuthEnv>({
       apiRoute: '/mcp',
       apiHandler: { async fetch(req, boundEnv, context) { return scopedApi(req, boundEnv, context.props as AuthProps, ctx); } },

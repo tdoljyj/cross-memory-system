@@ -20,7 +20,7 @@ stop();
 const gatewayModule = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].text).toString('base64'));
 const { handleCiNodeGatewayV1, ciCanonicalJson, ciCommandSigningBytes, ciIdentityFingerprint } = gatewayModule;
 const hex = text => crypto.createHash('sha256').update(text).digest('hex');
-const env = { SUPABASE_URL: 'https://db.example.test', SUPABASE_PUBLISHABLE_KEY: 'publishable-fixture', CLUED_DB_GATEWAY_TOKEN: 'gateway-fixture' };
+const env = { SUPABASE_URL: 'https://db.example.test', SUPABASE_PUBLISHABLE_KEY: 'publishable-fixture', WHIMWREN_DB_GATEWAY_TOKEN: 'gateway-fixture' };
 
 test('unified scheduling 2B: node gateway, qualification, node list, G7/G10 and the green mirror on PostgreSQL', { timeout: 900000 }, async t => {
   const f = await schedulingFixture(); const { admin, user, project } = f;

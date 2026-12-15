@@ -11,11 +11,11 @@ const origin = 'https://clued.example.invalid', db = 'https://db.example.invalid
 const owner = randomUUID(), connection = randomUUID(), profile = randomUUID(), project = randomUUID(), receipt = randomUUID();
 const nativeToken = 'synthetic-native-owner-jwt', issuer = randomBytes(32).toString('base64url');
 const vault = { current_key_id: 'synthetic', keys: { synthetic: randomBytes(32).toString('base64url') } };
-const env = { CLUED_DB_GATEWAY_TOKEN: 'synthetic-worker-gateway', SUPABASE_URL: db, SUPABASE_PUBLISHABLE_KEY: 'synthetic-public-key',
-  CLUED_STORAGE_ACCOUNT_V1: 'true', CLUED_STORAGE_GOOGLE_V1: 'true', CLUED_STORAGE_ONBOARD_V1: 'true',
-  CLUED_STORAGE_CONNECTOR_ISSUER: issuer, CLUED_STORAGE_VAULT_KEYS: JSON.stringify(vault),
-  CLUED_STORAGE_GOOGLE_CLIENT_ID: 'synthetic.apps.googleusercontent.com', CLUED_STORAGE_GOOGLE_CLIENT_SECRET: 'synthetic-private-client-secret',
-  CLUED_STORAGE_GOOGLE_REDIRECT_URI: origin + '/storage/google/callback' };
+const env = { WHIMWREN_DB_GATEWAY_TOKEN: 'synthetic-worker-gateway', SUPABASE_URL: db, SUPABASE_PUBLISHABLE_KEY: 'synthetic-public-key',
+  WHIMWREN_STORAGE_ACCOUNT_V1: 'true', WHIMWREN_STORAGE_GOOGLE_V1: 'true', WHIMWREN_STORAGE_ONBOARD_V1: 'true',
+  WHIMWREN_STORAGE_CONNECTOR_ISSUER: issuer, WHIMWREN_STORAGE_VAULT_KEYS: JSON.stringify(vault),
+  WHIMWREN_STORAGE_GOOGLE_CLIENT_ID: 'synthetic.apps.googleusercontent.com', WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET: 'synthetic-private-client-secret',
+  WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI: origin + '/storage/google/callback' };
 const lifecyclePath = '/v1/storage/lifecycle';
 function request(body, { path = lifecyclePath, method = 'POST', token = nativeToken, requestOrigin = origin } = {}) {
   return new Request(origin + path, { method, headers: { ...(requestOrigin ? { origin: requestOrigin } : {}),
@@ -51,7 +51,7 @@ const rpcCalls = calls => calls.filter(c => c.url.includes('/rest/v1/rpc/'));
 test('real Owner list renews expired credentials and returns fresh safe CAS while keeping JWT and gateway callers distinct',async t=>{
   const sealed=await createStorageCredentialVault(vault),scope='https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly';
   let version=1,connectionVersion=9,lists=0,exchanges=0;
-  const context={owner_id:owner,connection_id:connection,provider:'google-drive',provider_subject:'subject',oauth_client_id:env.CLUED_STORAGE_GOOGLE_CLIENT_ID};
+  const context={owner_id:owner,connection_id:connection,provider:'google-drive',provider_subject:'subject',oauth_client_id:env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID};
   let envelope=await sealed.seal(JSON.stringify({token_type:'Bearer',access_token:'synthetic-owner-access',refresh_token:'synthetic-owner-refresh',scope,expires_at_ms:Date.now()-1000}),{...context,credential_version:version});
   const metadata={id:'synthetic-root',name:'Actual root',mimeType:'application/vnd.google-apps.folder',parents:['synthetic-parent'],version:'1',trashed:false,
     isAppAuthorized:true,ownedByMe:true,capabilities:{canAddChildren:true,canTrash:false}};
@@ -82,7 +82,7 @@ test('real Owner list renews expired credentials and returns fresh safe CAS whil
       credential_version:version,credential_envelope:envelope,root_folder_id:'synthetic-root',root_parent_id:'synthetic-parent',created_by_clued:false});
     throw Error('unexpected route');
   });
-  const response=await worker.fetch(request({action:'list'}),{...env,CLUED_STORAGE_REFRESH_V1:'true'});
+  const response=await worker.fetch(request({action:'list'}),{...env,WHIMWREN_STORAGE_REFRESH_V1:'true'});
   assert.equal(response.status,200);const result=await response.json();assert.equal(exchanges,1);assert.equal(lists,2);
   assert.equal(result.connections[0].version,10);assert.equal(result.connections[0].physical_location.status,'verified');
   assert.doesNotMatch(JSON.stringify(result),/synthetic-owner-access|synthetic-owner-refresh|clued_srp_|credential_envelope|owner_id/);
@@ -93,7 +93,7 @@ test('lifecycle rejects foreign Origin/non-POST and disabled feature gates befor
   assert.equal((await worker.fetch(request({ action: 'list' }, { requestOrigin: 'https://attacker.invalid' }), env)).status, 403);
   assert.equal((await worker.fetch(request(undefined, { method: 'GET' }), env)).status, 405);
   assert.equal((await worker.fetch(request(undefined, { method: 'OPTIONS' }), env)).status, 204);
-  for (const flag of ['CLUED_STORAGE_ACCOUNT_V1','CLUED_STORAGE_GOOGLE_V1'])
+  for (const flag of ['WHIMWREN_STORAGE_ACCOUNT_V1','WHIMWREN_STORAGE_GOOGLE_V1'])
     assert.equal((await worker.fetch(request({ action: 'list' }), { ...env, [flag]: 'false' })).status, 404);
   assert.equal(calls.length, 0);
 });
@@ -137,7 +137,7 @@ test('Native list derives Worker availability from actual flags and strips crede
         credential_envelope: 'private-credential', issuer_secret: issuer, access_token: 'private-provider-token' }] });
   });
   for (const enabled of [false,true]) {
-    const response = await worker.fetch(request({ action: 'list' }), { ...env, CLUED_STORAGE_EXECUTOR_V1: String(enabled) });
+    const response = await worker.fetch(request({ action: 'list' }), { ...env, WHIMWREN_STORAGE_EXECUTOR_V1: String(enabled) });
     assert.equal(response.status, 200); assert.equal(response.headers.get('cache-control'), 'no-store');
     const value = await response.json(); assert.equal(value.worker_execution_enabled, enabled);
     assert.equal(value.complete, true); assert.equal(value.connections[0].root_name, row().root_name);
@@ -171,7 +171,7 @@ test('normal precommitted Google callback remains completed when lifecycle activ
   // Reconnecting an existing folder is independent of new-folder onboarding.
   for (const onboarding of ['true','false']) {
     const response = await worker.fetch(request({ state, code: 'synthetic-callback-code' }, { path: '/v1/storage/google/complete' }),
-      { ...env, CLUED_STORAGE_ONBOARD_V1: onboarding });
+      { ...env, WHIMWREN_STORAGE_ONBOARD_V1: onboarding });
     assert.equal(response.status, 200); assert.equal(response.headers.get('cache-control'), 'no-store');
     assert.deepEqual(await response.json(), legacy);
   }

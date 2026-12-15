@@ -6,13 +6,13 @@ import { loadContinuityWorker } from "./worker-continuity-loader.mjs";
 const worker = await loadContinuityWorker();
 const issuer = randomBytes(32).toString("base64url");
 const reference = { connection_id: randomUUID(), job_id: randomUUID() };
-const env = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway",
-  CLUED_STORAGE_ACCOUNT_V1: "true", CLUED_STORAGE_GOOGLE_V1: "true", CLUED_STORAGE_JOBS_V2: "true",
-  CLUED_STORAGE_EXECUTOR_V1: "true",
+const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",
+  WHIMWREN_STORAGE_ACCOUNT_V1: "true", WHIMWREN_STORAGE_GOOGLE_V1: "true", WHIMWREN_STORAGE_JOBS_V2: "true",
+  WHIMWREN_STORAGE_EXECUTOR_V1: "true",
   SUPABASE_URL: "https://db.example.invalid", SUPABASE_PUBLISHABLE_KEY: "fixture-public-key",
-  CLUED_STORAGE_CONNECTOR_ISSUER: issuer,
-  CLUED_STORAGE_GOOGLE_CLIENT_ID: "fixture.apps.googleusercontent.com",
-  CLUED_STORAGE_VAULT_KEYS: JSON.stringify({ current_key_id: "fixture", keys: { fixture: randomBytes(32).toString("base64url") } }),
+  WHIMWREN_STORAGE_CONNECTOR_ISSUER: issuer,
+  WHIMWREN_STORAGE_GOOGLE_CLIENT_ID: "fixture.apps.googleusercontent.com",
+  WHIMWREN_STORAGE_VAULT_KEYS: JSON.stringify({ current_key_id: "fixture", keys: { fixture: randomBytes(32).toString("base64url") } }),
 };
 
 test("scheduled recovery remains read-only when disabled and fails closed on missing issuer", async () => {
@@ -20,9 +20,9 @@ test("scheduled recovery remains read-only when disabled and fails closed on mis
   let calls = 0;
   globalThis.fetch = async () => { calls++; throw Error("unexpected IO"); };
   try {
-    for (const flag of ["CLUED_STORAGE_ACCOUNT_V1", "CLUED_STORAGE_GOOGLE_V1", "CLUED_STORAGE_JOBS_V2", "CLUED_STORAGE_EXECUTOR_V1"])
+    for (const flag of ["WHIMWREN_STORAGE_ACCOUNT_V1", "WHIMWREN_STORAGE_GOOGLE_V1", "WHIMWREN_STORAGE_JOBS_V2", "WHIMWREN_STORAGE_EXECUTOR_V1"])
       assert.deepEqual(await worker.runStorageRecoveryScheduled({ ...env, [flag]: "false" }), { status: "disabled" });
-    assert.deepEqual(await worker.runStorageRecoveryScheduled({ ...env, CLUED_STORAGE_CONNECTOR_ISSUER: undefined }),
+    assert.deepEqual(await worker.runStorageRecoveryScheduled({ ...env, WHIMWREN_STORAGE_CONNECTOR_ISSUER: undefined }),
       { status: "unavailable" });
     assert.equal(calls, 0);
   } finally { globalThis.fetch = previous; }
@@ -86,17 +86,17 @@ test("scheduled recovery uses the fixed issuer, bounded references and the origi
 // has neither the generated file nor a tagged one, settles it as not effected.
 test("an expiring credential gets one job-bound recovery refresh, then an absent create is released", async () => {
   const { createStorageCredentialVault } = await import("../worker/storage-credential-vault.ts");
-  const vault = await createStorageCredentialVault(JSON.parse(env.CLUED_STORAGE_VAULT_KEYS));
+  const vault = await createStorageCredentialVault(JSON.parse(env.WHIMWREN_STORAGE_VAULT_KEYS));
   const owner = randomUUID(), intent = randomUUID(), subject = "subject-1", fileId = "generatedFile0001";
-  const refreshEnv = { ...env, CLUED_STORAGE_REFRESH_V1: "true", CLUED_STORAGE_GOOGLE_CLIENT_SECRET: "fixture-client-secret-0001" };
+  const refreshEnv = { ...env, WHIMWREN_STORAGE_REFRESH_V1: "true", WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET: "fixture-client-secret-0001" };
   const context = version => ({ owner_id: owner, connection_id: reference.connection_id, provider: "google-drive",
-    provider_subject: subject, oauth_client_id: env.CLUED_STORAGE_GOOGLE_CLIENT_ID, credential_version: version });
+    provider_subject: subject, oauth_client_id: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID, credential_version: version });
   const scope = "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly";
   let credentialVersion = 4;
   let envelope = await vault.seal(JSON.stringify({ token_type: "Bearer", access_token: "expiring-access-token-01", scope,
     refresh_token: "fixture-refresh-token-0001", expires_at_ms: Date.now() + 5000 }), context(4));
   const descriptor = () => ({ status: "recovery_only", ...reference, owner_id: owner, intent_id: intent, provider: "google-drive",
-    oauth_client_id: env.CLUED_STORAGE_GOOGLE_CLIENT_ID, provider_subject: subject, credential_version: credentialVersion,
+    oauth_client_id: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID, provider_subject: subject, credential_version: credentialVersion,
     credential_envelope: envelope, version: 2, request_sha256: "b".repeat(64), root_folder_id: "rootFolder000001",
     root_parent_id: "myDrive000000001", profile: { managed_root: "G:/My Drive/Clued_资料中心" },
     mutation: { operation: "create", target_kind: "file", destination_path: "G:/My Drive/Clued_资料中心/10_E/evidence.zip" },
@@ -124,7 +124,7 @@ test("an expiring credential gets one job-bound recovery refresh, then an absent
       if (rpc === "clued_storage_refresh_worker_v1") {
         assert.equal(input.recovery_job_id, reference.job_id, "the refresh is bound to the job being recovered");
         if (input.action === "claim") return Response.json({ status: "acquired", attempt_id: input.attempt_id, connection_id: reference.connection_id,
-          owner_id: owner, provider_subject: subject, oauth_client_id: env.CLUED_STORAGE_GOOGLE_CLIENT_ID, credential_version: credentialVersion,
+          owner_id: owner, provider_subject: subject, oauth_client_id: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID, credential_version: credentialVersion,
           credential_envelope: envelope, expires_at: new Date(Date.now() + 120000).toISOString(),
           root_folder_id: "rootFolder000001", root_parent_id: "myDrive000000001" });
         assert.equal(input.action, "commit");

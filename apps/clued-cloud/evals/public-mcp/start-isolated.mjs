@@ -147,7 +147,7 @@ export async function launchIsolatedWorker({port,sourceCommit,credentialProvider
   let child;
   try{child=spawnOwnedCommand(workerCommand?.command??process.execPath,workerCommand?.args??[
     path.join(cloudRoot,'node_modules/wrangler/bin/wrangler.js'),'dev','--config','evals/public-mcp/wrangler.jsonc','--env','public-mcp',
-    '--ip','127.0.0.1','--port',String(port),'--inspector-port','0','--var',`CLUED_ALLOWED_ORIGINS:http://127.0.0.1:${port},http://localhost:${port}`,
+    '--ip','127.0.0.1','--port',String(port),'--inspector-port','0','--var',`WHIMWREN_ALLOWED_ORIGINS:http://127.0.0.1:${port},http://localhost:${port}`,
     ...(sourceCommit?['--define',`__CLUED_BUILD_SHA__:${JSON.stringify(sourceCommit)}`]:[]),'--local','--show-interactive-dev-session','false','--log-level','error'],
     {ipc:true,logPath:path.join(cloudRoot,'.wrangler','public-mcp.log')});watchOwnedServer(child);}
   catch(error){fs.rmSync(secretFile,{force:true});throw error;}

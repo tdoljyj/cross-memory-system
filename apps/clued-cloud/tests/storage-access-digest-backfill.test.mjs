@@ -23,8 +23,8 @@ const SCOPE = "https://www.googleapis.com/auth/drive.file https://www.googleapis
 const CLIENT = "backfill.apps.googleusercontent.com";
 const PERMISSIONS = [{ id: "owner", type: "user", role: "owner" }];
 const SHARED = [...PERMISSIONS, { id: "team", type: "domain", role: "reader", domain: "example.test" }];
-const FLAGS = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", CLUED_STORAGE_ACCOUNT_V1: "true", CLUED_STORAGE_GOOGLE_V1: "true", CLUED_STORAGE_JOBS_V2: "true",
-  CLUED_STORAGE_EXECUTOR_V1: "true", CLUED_STORAGE_CONNECTOR_ISSUER: "i".repeat(40), CLUED_STORAGE_GOOGLE_CLIENT_ID: CLIENT,
+const FLAGS = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_STORAGE_ACCOUNT_V1: "true", WHIMWREN_STORAGE_GOOGLE_V1: "true", WHIMWREN_STORAGE_JOBS_V2: "true",
+  WHIMWREN_STORAGE_EXECUTOR_V1: "true", WHIMWREN_STORAGE_CONNECTOR_ISSUER: "i".repeat(40), WHIMWREN_STORAGE_GOOGLE_CLIENT_ID: CLIENT,
   SUPABASE_URL: "https://db.example.test", SUPABASE_PUBLISHABLE_KEY: "publishable" };
 
 async function fixture({ drive = {}, token = {}, load = {}, directories, renewal = false, enabled = true } = {}) {
@@ -87,15 +87,15 @@ async function fixture({ drive = {}, token = {}, load = {}, directories, renewal
       execution_permitted: false });
     throw new Error("unexpected rpc");
   };
-  const env = { ...FLAGS, CLUED_STORAGE_VAULT_KEYS: JSON.stringify(vaultConfig),...(renewal?{
-    CLUED_STORAGE_REFRESH_V1:'true',CLUED_STORAGE_GOOGLE_CLIENT_SECRET:'synthetic-client-secret'}:{}) };
+  const env = { ...FLAGS, WHIMWREN_STORAGE_VAULT_KEYS: JSON.stringify(vaultConfig),...(renewal?{
+    WHIMWREN_STORAGE_REFRESH_V1:'true',WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET:'synthetic-client-secret'}:{}) };
   return { env, fetch, calls, driveUrls, connection, artifact };
 }
 
 test("disabled without the storage flags, unavailable without the issuer, vault or client", async () => {
   assert.deepEqual(await runStorageAccessDigestBackfillScheduled({}), { status: "disabled" });
   const f = await fixture();
-  for (const missing of ["CLUED_DB_GATEWAY_TOKEN", "CLUED_STORAGE_CONNECTOR_ISSUER", "CLUED_STORAGE_VAULT_KEYS", "CLUED_STORAGE_GOOGLE_CLIENT_ID"])
+  for (const missing of ["WHIMWREN_DB_GATEWAY_TOKEN", "WHIMWREN_STORAGE_CONNECTOR_ISSUER", "WHIMWREN_STORAGE_VAULT_KEYS", "WHIMWREN_STORAGE_GOOGLE_CLIENT_ID"])
     assert.deepEqual(await runStorageAccessDigestBackfillScheduled({ ...f.env, [missing]: "" }, { fetch: f.fetch }), { status: "unavailable" });
 });
 
@@ -168,7 +168,7 @@ test('renewal off preserves valid maintenance use; an expired token never exchan
   assert.deepEqual(await runStorageAccessDigestBackfillScheduled(expired.env,{fetch:expired.fetch}),{status:'ok',recorded:0,missing:0,skipped:1});
   assert.equal(expired.driveUrls.length,0);assert.equal(expired.calls.some(call=>call.action==='claim'),false);
   const empty=await fixture({renewal:true,directories:[]});
-  assert.deepEqual(await runStorageAccessDigestBackfillScheduled({...empty.env,CLUED_STORAGE_VAULT_KEYS:'invalid'},
+  assert.deepEqual(await runStorageAccessDigestBackfillScheduled({...empty.env,WHIMWREN_STORAGE_VAULT_KEYS:'invalid'},
     {fetch:empty.fetch}),{status:'ok',recorded:0,missing:0,skipped:0});
   assert.deepEqual(empty.calls.map(call=>call.action),['due']);
 });

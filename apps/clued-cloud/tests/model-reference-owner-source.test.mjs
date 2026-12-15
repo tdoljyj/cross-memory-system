@@ -35,14 +35,14 @@ function output(i, now = time) {
 test('new public branch remains hidden/denied before transport when the existing source flag is off', async () => {
   for (const flag of [undefined, 'false', 'TRUE']) {
     let rpc = 0, native = 0;
-    await assert.rejects(dispatchModelDomainTool({ CLUED_MODEL_DOMAIN_SOURCE_V1: flag }, MODEL_REFERENCE_OWNER_APPROVAL_REFS_TOOL,
+    await assert.rejects(dispatchModelDomainTool({ WHIMWREN_MODEL_DOMAIN_SOURCE_V1: flag }, MODEL_REFERENCE_OWNER_APPROVAL_REFS_TOOL,
       input(), { rpc: async () => { rpc++; }, submitOwnerRequest: async () => { native++; } }));
     assert.equal(rpc, 0); assert.equal(native, 0);
   }
 });
 test('source-on/Bootstrap-off transports only fixed source RPC and returns exactly public refs', async () => {
   const now = Date.now(), i = input(now); let rpc = 0, native = 0;
-  const result = await dispatchModelDomainTool({ CLUED_MODEL_DOMAIN_SOURCE_V1: 'true', CLUED_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1: 'false' },
+  const result = await dispatchModelDomainTool({ WHIMWREN_MODEL_DOMAIN_SOURCE_V1: 'true', WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1: 'false' },
     MODEL_REFERENCE_OWNER_APPROVAL_REFS_TOOL, i, { rpc: async (name, body) => { rpc++; assert.equal(name, SOURCE_RPC); assert.deepEqual(body, i); return output(i, now); },
       submitOwnerRequest: async () => { native++; } });
   assert.equal(rpc, 1); assert.equal(native, 0); assert.equal(Object.keys(result).length, 16);

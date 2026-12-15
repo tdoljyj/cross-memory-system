@@ -13,9 +13,9 @@ test('Owner recovery honors a fresh terminal result after one exact-job renewal 
     const envelope=await vault.seal(JSON.stringify({token_type:'Bearer',access_token:'expired-original-access',refresh_token:'original-refresh-token',scope,
       expires_at_ms:Date.now()-1000}),context);
     const reference={connection_id:connection,job_id:job},rpcs=[],provider=[];let inspections=0;
-    const env={CLUED_DB_GATEWAY_TOKEN:'fixed-gateway',SUPABASE_URL:'https://db.example.invalid',SUPABASE_PUBLISHABLE_KEY:'publishable',
-      CLUED_STORAGE_ACCOUNT_V1:'true',CLUED_STORAGE_GOOGLE_V1:'true',CLUED_STORAGE_REFRESH_V1:'true',CLUED_STORAGE_CONNECTOR_ISSUER:'i'.repeat(40),
-      CLUED_STORAGE_GOOGLE_CLIENT_ID:context.oauth_client_id,CLUED_STORAGE_GOOGLE_CLIENT_SECRET:'synthetic-client-secret',CLUED_STORAGE_VAULT_KEYS:JSON.stringify(keys)};
+    const env={WHIMWREN_DB_GATEWAY_TOKEN:'fixed-gateway',SUPABASE_URL:'https://db.example.invalid',SUPABASE_PUBLISHABLE_KEY:'publishable',
+      WHIMWREN_STORAGE_ACCOUNT_V1:'true',WHIMWREN_STORAGE_GOOGLE_V1:'true',WHIMWREN_STORAGE_REFRESH_V1:'true',WHIMWREN_STORAGE_CONNECTOR_ISSUER:'i'.repeat(40),
+      WHIMWREN_STORAGE_GOOGLE_CLIENT_ID:context.oauth_client_id,WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET:'synthetic-client-secret',WHIMWREN_STORAGE_VAULT_KEYS:JSON.stringify(keys)};
     t.mock.method(globalThis,'fetch',async(url,init)=>{
       const u=new URL(String(url)),headers=new Headers(init?.headers);
       if(u.pathname==='/auth/v1/user'){assert.equal(headers.get('authorization'),'Bearer owner-jwt');return Response.json({id:owner});}

@@ -27,7 +27,7 @@ if (process.env.CLUED_STORAGE_RUNTIME_CHILD !== '1') {
     resolveDir: fileURLToPath(new URL('../', import.meta.url)), sourcefile: 'storage-agent-runtime.ts', contents: `
       import {handleContinuityRequest} from './worker/continuity.ts';
       export default {fetch(request,env,ctx){return handleContinuityRequest(request,{
-        CLUED_DB_GATEWAY_TOKEN:'test-worker-gateway', CLUED_STORAGE_ACCOUNT_V1:'true', CLUED_STORAGE_JOBS_V1:'true',
+        WHIMWREN_DB_GATEWAY_TOKEN:'test-worker-gateway', WHIMWREN_STORAGE_ACCOUNT_V1:'true', WHIMWREN_STORAGE_JOBS_V1:'true',
         SUPABASE_URL:'https://db.example.invalid', SUPABASE_PUBLISHABLE_KEY:'fixture-public-key'
       },ctx);}};`,
   }, bundle: true, platform: 'node', format: 'esm', write: false });

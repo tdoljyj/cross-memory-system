@@ -989,7 +989,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
       await gateway.query("set session authorization authenticator; set role clued_worker_gateway");
       await gateway.query(`select set_config('request.jwt.claims','{"role":"clued_worker_gateway"}',false)`);
       const workerEnv = { SUPABASE_URL: "https://storage.clued.test",
-        CLUED_DB_GATEWAY_TOKEN: gatewayToken,
+        WHIMWREN_DB_GATEWAY_TOKEN: gatewayToken,
         ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) } };
       const originalFetch = globalThis.fetch;
       globalThis.fetch = async (url, options) => {

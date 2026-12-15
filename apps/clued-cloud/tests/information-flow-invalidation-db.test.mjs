@@ -299,7 +299,7 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
     await gateway.query('set session authorization authenticator; set role clued_worker_gateway');
     await gateway.query(`select set_config('request.jwt.claims','{"role":"clued_worker_gateway"}',false)`);
     const workerEnv = { PROJECT_VIEWS_V2: 'true', SUPABASE_URL: 'https://storage.clued.test',
-      CLUED_DB_GATEWAY_TOKEN: gatewayToken,
+      WHIMWREN_DB_GATEWAY_TOKEN: gatewayToken,
       ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
     const rawBinding = `clued_bnd_${'s'.repeat(43)}`;
     const rawDeleted = `clued_bnd_${'d'.repeat(43)}`;

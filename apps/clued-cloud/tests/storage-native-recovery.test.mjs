@@ -39,9 +39,9 @@ for (const expiredReader of [false, true]) test("Native semantic recovery resolv
   if (expiredReader) descriptor.recovery_reader = { contract: "clued.storage-recovery-reader/1", connection_id: context.connection_id,
     credential_version: 1, connection_version: 1, auth_generation: 1, policy_id: randomUUID(), policy_generation: 1, scope_digest: "b".repeat(64), profile_version: 1 };
   const env = { SUPABASE_URL: "https://db.example.invalid", SUPABASE_PUBLISHABLE_KEY: "synthetic-public-key",
-    CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", CLUED_STORAGE_ACCOUNT_V1: "true", CLUED_STORAGE_GOOGLE_V1: "true",
-    CLUED_STORAGE_JOBS_V2: "true", CLUED_STORAGE_CONNECTOR_ISSUER: "i".repeat(40), CLUED_STORAGE_GOOGLE_CLIENT_ID: client,
-    CLUED_STORAGE_VAULT_KEYS: JSON.stringify(vaultConfig), CLUED_STORAGE_REFRESH_V1: "true", CLUED_STORAGE_GOOGLE_CLIENT_SECRET: "synthetic-native-client-secret" };
+    WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_STORAGE_ACCOUNT_V1: "true", WHIMWREN_STORAGE_GOOGLE_V1: "true",
+    WHIMWREN_STORAGE_JOBS_V2: "true", WHIMWREN_STORAGE_CONNECTOR_ISSUER: "i".repeat(40), WHIMWREN_STORAGE_GOOGLE_CLIENT_ID: client,
+    WHIMWREN_STORAGE_VAULT_KEYS: JSON.stringify(vaultConfig), WHIMWREN_STORAGE_REFRESH_V1: "true", WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET: "synthetic-native-client-secret" };
   t.mock.method(globalThis, "fetch", async (url, init) => {
     const u = new URL(String(url));
     if (u.origin === env.SUPABASE_URL) {
@@ -127,9 +127,9 @@ test(`Native ${targetKind} create absence uses the original job and live read au
       expires_at_ms: Date.now() + 3600000 }), { ...context, connection_id: ref.connection_id });
   }
   const env = { SUPABASE_URL: "https://db.example.invalid", SUPABASE_PUBLISHABLE_KEY: "synthetic-public-key",
-    CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", CLUED_STORAGE_ACCOUNT_V1: "true", CLUED_STORAGE_GOOGLE_V1: "true",
-    CLUED_STORAGE_JOBS_V2: "true", CLUED_STORAGE_CONNECTOR_ISSUER: "i".repeat(40),
-    CLUED_STORAGE_GOOGLE_CLIENT_ID: client, CLUED_STORAGE_VAULT_KEYS: JSON.stringify(vaultConfig) };
+    WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_STORAGE_ACCOUNT_V1: "true", WHIMWREN_STORAGE_GOOGLE_V1: "true",
+    WHIMWREN_STORAGE_JOBS_V2: "true", WHIMWREN_STORAGE_CONNECTOR_ISSUER: "i".repeat(40),
+    WHIMWREN_STORAGE_GOOGLE_CLIENT_ID: client, WHIMWREN_STORAGE_VAULT_KEYS: JSON.stringify(vaultConfig) };
   let settled = false;
   t.mock.method(globalThis, "fetch", async (url, init) => {
     const u = new URL(String(url));

@@ -17,13 +17,13 @@ import { storageScheduleEnabled } from "./storage-scheduled-flags";
 import { databaseGatewayToken, type DatabaseGatewayEnv } from "./database-gateway";
 
 export interface StorageQueuedSweepEnv extends DatabaseGatewayEnv {
-  CLUED_STORAGE_ACCOUNT_V1?: string;
-  CLUED_STORAGE_JOBS_V1?: string;
-  CLUED_STORAGE_JOBS_V2?: string;
-  CLUED_STORAGE_GOOGLE_V1?: string;
-  CLUED_STORAGE_EXECUTOR_V1?: string;
-  CLUED_STORAGE_CONNECTOR_ISSUER?: string;
-  CLUED_STORAGE_JOB_QUEUE?: { send(body: { connection_id: string; job_id: string }): Promise<unknown> };
+  WHIMWREN_STORAGE_ACCOUNT_V1?: string;
+  WHIMWREN_STORAGE_JOBS_V1?: string;
+  WHIMWREN_STORAGE_JOBS_V2?: string;
+  WHIMWREN_STORAGE_GOOGLE_V1?: string;
+  WHIMWREN_STORAGE_EXECUTOR_V1?: string;
+  WHIMWREN_STORAGE_CONNECTOR_ISSUER?: string;
+  WHIMWREN_STORAGE_JOB_QUEUE?: { send(body: { connection_id: string; job_id: string }): Promise<unknown> };
   SUPABASE_URL?: string;
   SUPABASE_PUBLISHABLE_KEY?: string;
 }
@@ -47,10 +47,10 @@ const count = (value: unknown, max: number) =>
 export async function runStorageQueuedSweepScheduled(env: StorageQueuedSweepEnv,
   deps: { runJob: (env: StorageQueuedSweepEnv, reference: Reference) => Promise<unknown> }): Promise<StorageQueuedSweepResult> {
   if (!storageScheduleEnabled.queuedSweep(env)) return { status: "disabled" };
-  const issuer = env.CLUED_STORAGE_CONNECTOR_ISSUER;
+  const issuer = env.WHIMWREN_STORAGE_CONNECTOR_ISSUER;
   const gatewayToken = databaseGatewayToken(env);
   if (!issuer || issuer.length < 32 || !gatewayToken) return { status: "unavailable" };
-  const dispatch = env.CLUED_STORAGE_EXECUTOR_V1 === "true";
+  const dispatch = env.WHIMWREN_STORAGE_EXECUTOR_V1 === "true";
   let result: Record<string, unknown>;
   try {
     const defaults = resolveSupabasePublicConfig({});
@@ -73,8 +73,8 @@ export async function runStorageQueuedSweepScheduled(env: StorageQueuedSweepEnv,
   for (const job of jobs as Reference[]) {
     const reference = { connection_id: job.connection_id, job_id: job.job_id };
     try {
-      if (env.CLUED_STORAGE_JOB_QUEUE) {
-        try { await env.CLUED_STORAGE_JOB_QUEUE.send(reference); dispatched++; continue; }
+      if (env.WHIMWREN_STORAGE_JOB_QUEUE) {
+        try { await env.WHIMWREN_STORAGE_JOB_QUEUE.send(reference); dispatched++; continue; }
         catch { console.warn(JSON.stringify({ event: "storage_job_enqueue_failed" })); }
       }
       await deps.runJob(env, reference);

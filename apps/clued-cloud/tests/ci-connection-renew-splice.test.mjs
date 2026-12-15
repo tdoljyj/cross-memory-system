@@ -149,7 +149,7 @@ test('pending exchange: database without a standing Decision, Worker, compiled b
     await setWorkerGatewayCaller(f.gateway);
     const gateway = async (q, args) => (await f.gateway.query(q, args)).rows[0].v;
     const allowed = { limit: async () => ({ success: true }) };
-    const env = { CLUED_DB_GATEWAY_TOKEN: 'fixture-gateway', CI_RENEW_SOURCE_LIMIT: allowed, CI_RENEW_IDENTITY_LIMIT: allowed };
+    const env = { WHIMWREN_DB_GATEWAY_TOKEN: 'fixture-gateway', CI_RENEW_SOURCE_LIMIT: allowed, CI_RENEW_IDENTITY_LIMIT: allowed };
     t.mock.method(globalThis, 'fetch', async (url, init) => {
       const rpc = new URL(url).pathname.split('/').pop();
       const p = JSON.parse(init.body);

@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "clued-cloud",
+  "name": "whimwren-cloud",
   "ratelimits": [
     { "name": "CI_RENEW_SOURCE_LIMIT", "namespace_id": "26111901", "simple": { "limit": 60, "period": 60 } },
     { "name": "CI_RENEW_IDENTITY_LIMIT", "namespace_id": "26111902", "simple": { "limit": 20, "period": 60 } }
@@ -8,14 +8,16 @@
   "routes": [
     { "pattern": "clued.pixelgrav.com", "custom_domain": true },
     { "pattern": "kooyumi.pixelgrav.com", "custom_domain": true },
-    { "pattern": "kooyomi.com", "custom_domain": true }
+    { "pattern": "kooyomi.com", "custom_domain": true },
+    { "pattern": "whimwren.com", "custom_domain": true },
+    { "pattern": "dev.whimwren.com", "custom_domain": true }
   ],
   "vars": {
-    "KOOYUMI_OAUTH_ORIGIN": "https://kooyumi.pixelgrav.com",
-    "CLUED_WEB_ORIGINS": "https://kooyumi.pixelgrav.com,https://kooyomi.com,https://beamingface.com,https://dev.beamingface.com",
-    "CLUED_MODEL_DOMAIN_SOURCE_V1": "true",
-    "CLUED_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1": "true",
-    "CLUED_OWNER_NOTIFY_WAKE_URL": "https://clued.pixelgrav.com/api/owner-notify/wake"
+    "WHIMWREN_ALT_OAUTH_ORIGIN": "https://kooyumi.pixelgrav.com",
+    "WHIMWREN_WEB_ORIGINS": "https://kooyumi.pixelgrav.com,https://kooyomi.com,https://beamingface.com,https://dev.beamingface.com,https://whimwren.com,https://dev.whimwren.com",
+    "WHIMWREN_MODEL_DOMAIN_SOURCE_V1": "true",
+    "WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1": "true",
+    "WHIMWREN_OWNER_NOTIFY_WAKE_URL": "https://clued.pixelgrav.com/api/owner-notify/wake"
   },
   "main": "./dist/server/index.js",
   "build": {
@@ -35,25 +37,25 @@
   "images": { "binding": "IMAGES" },
   "kv_namespaces": [
     { "binding": "OAUTH_KV", "id": "d7e56a5789854d42b191333d8b545a97" },
-    { "binding": "KOOYUMI_OAUTH_KV", "id": "84dba66392314bbf82856574f85122fc" }
+    { "binding": "WHIMWREN_ALT_OAUTH_KV", "id": "84dba66392314bbf82856574f85122fc" }
   ],
   "services": [
     {
-      "binding": "CLUED_CONNECT_SERVICE",
-      "service": "clued-connect",
+      "binding": "WHIMWREN_CONNECT_SERVICE",
+      "service": "whimwren-connect",
       "environment": "production"
     },
-    { "binding": "PDF_EXTRACTOR", "service": "clued-storage-pdf" }
+    { "binding": "PDF_EXTRACTOR", "service": "whimwren-storage-pdf" }
   ],
   "r2_buckets": [
-    { "binding": "CLUED_STORAGE_STAGING", "bucket_name": "clued-storage-staging" }
+    { "binding": "WHIMWREN_STORAGE_STAGING", "bucket_name": "whimwren-storage-staging" }
   ],
   "queues": {
     "producers": [
-      { "binding": "CLUED_STORAGE_JOB_QUEUE", "queue": "clued-storage-jobs" }
+      { "binding": "WHIMWREN_STORAGE_JOB_QUEUE", "queue": "whimwren-storage-jobs" }
     ],
     "consumers": [
-      { "queue": "clued-storage-jobs", "max_batch_size": 1, "max_batch_timeout": 0, "max_retries": 0 }
+      { "queue": "whimwren-storage-jobs", "max_batch_size": 1, "max_batch_timeout": 0, "max_retries": 0 }
     ]
   },
   "triggers": { "crons": ["*/10 * * * *"] },

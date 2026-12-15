@@ -1,9 +1,9 @@
 export interface StorageOAuthCutoverEnv {
-  CLUED_STORAGE_OAUTH_STARTS_PAUSED?: string;
+  WHIMWREN_STORAGE_OAUTH_STARTS_PAUSED?: string;
 }
 
 export function storageOAuthStartsPaused(env: StorageOAuthCutoverEnv): boolean {
-  return env.CLUED_STORAGE_OAUTH_STARTS_PAUSED === "true";
+  return env.WHIMWREN_STORAGE_OAUTH_STARTS_PAUSED === "true";
 }
 
 // Pause new consent preparations only; existing callbacks and credential renewal

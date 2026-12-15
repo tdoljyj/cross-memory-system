@@ -7,8 +7,8 @@ import { resolve } from 'node:path';
 const FIXED = Object.freeze({
   contract: 'kooyumi.authorization-issuer-provision/1',
   resource: 'https://kooyumi.pixelgrav.com/mcp',
-  worker_name: 'clued-cloud',
-  secret_name: 'KOOYUMI_AUTHORIZATION_ISSUER_TOKEN',
+  worker_name: 'whimwren-cloud',
+  secret_name: 'WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN',
   old_kv_id: 'd7e56a5789854d42b191333d8b545a97',
   new_kv_id: '84dba66392314bbf82856574f85122fc',
   cloudflare_secret_confirmed: true,

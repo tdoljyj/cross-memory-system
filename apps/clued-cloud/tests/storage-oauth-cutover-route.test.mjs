@@ -8,13 +8,13 @@ import { storageOAuthStartsPaused, storageOAuthStartMaintenance } from '../worke
 const worker = await loadContinuityWorker();
 const origin = 'https://kooyumi.example.invalid', db = 'https://db.example.invalid';
 const owner = randomUUID(), connection = randomUUID(), job = randomUUID(), receipt = randomUUID(), attempt = randomUUID();
-const env = { CLUED_DB_GATEWAY_TOKEN: 'fixture-gateway', SUPABASE_URL: db, SUPABASE_PUBLISHABLE_KEY: 'fixture-public-key',
-  CLUED_STORAGE_ACCOUNT_V1: 'true', CLUED_STORAGE_GOOGLE_V1: 'true', CLUED_STORAGE_ONBOARD_V1: 'true', CLUED_STORAGE_REFRESH_V1: 'true',
-  CLUED_STORAGE_CONNECTOR_ISSUER: randomBytes(32).toString('base64url'),
-  CLUED_STORAGE_GOOGLE_CLIENT_ID: 'fixture.apps.googleusercontent.com', CLUED_STORAGE_GOOGLE_CLIENT_SECRET: 'fixture-google-client-secret',
-  CLUED_STORAGE_GOOGLE_REDIRECT_URI: origin + '/storage/google/callback',
-  CLUED_STORAGE_VAULT_KEYS: JSON.stringify({ current_key_id: 'fixture', keys: { fixture: randomBytes(32).toString('base64url') } }) };
-const paused = { ...env, CLUED_STORAGE_OAUTH_STARTS_PAUSED: 'true' };
+const env = { WHIMWREN_DB_GATEWAY_TOKEN: 'fixture-gateway', SUPABASE_URL: db, SUPABASE_PUBLISHABLE_KEY: 'fixture-public-key',
+  WHIMWREN_STORAGE_ACCOUNT_V1: 'true', WHIMWREN_STORAGE_GOOGLE_V1: 'true', WHIMWREN_STORAGE_ONBOARD_V1: 'true', WHIMWREN_STORAGE_REFRESH_V1: 'true',
+  WHIMWREN_STORAGE_CONNECTOR_ISSUER: randomBytes(32).toString('base64url'),
+  WHIMWREN_STORAGE_GOOGLE_CLIENT_ID: 'fixture.apps.googleusercontent.com', WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET: 'fixture-google-client-secret',
+  WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI: origin + '/storage/google/callback',
+  WHIMWREN_STORAGE_VAULT_KEYS: JSON.stringify({ current_key_id: 'fixture', keys: { fixture: randomBytes(32).toString('base64url') } }) };
+const paused = { ...env, WHIMWREN_STORAGE_OAUTH_STARTS_PAUSED: 'true' };
 const state = 's'.repeat(43);
 const starts = [
   ['/v1/storage/google/start', { connection_id: connection }],
@@ -42,8 +42,8 @@ function mock(t, handler) {
   return calls;
 }
 const descriptor = () => ({ owner_id: owner, connection_id: connection, connection_version: 1, credential_version: 1,
-  provider_subject: 'fixture-subject', oauth_client_id: env.CLUED_STORAGE_GOOGLE_CLIENT_ID,
-  redirect_uri: env.CLUED_STORAGE_GOOGLE_REDIRECT_URI, root_folder_id: 'fixture-root', root_parent_id: 'fixture-parent',
+  provider_subject: 'fixture-subject', oauth_client_id: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID,
+  redirect_uri: env.WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI, root_folder_id: 'fixture-root', root_parent_id: 'fixture-parent',
   provider_scope_profile: 'legacy', recovery_binding: 'e'.repeat(64) });
 function startRpc({ url, input }) {
   if (input.action === 'describe') return Response.json(descriptor());
@@ -51,14 +51,14 @@ function startRpc({ url, input }) {
   if (input.action === 'mark') return Response.json({ status: 'marked' });
   if (input.action === 'reconnect_begin') return Response.json({ status: 'prepared', connection_id: connection, attempt_id: attempt });
   if (url.endsWith('/clued_storage_onboard_v1') && input.action === 'begin') return Response.json({ status: 'begun',
-    onboard_attempt_id: input.onboard_attempt_id, oauth_client_id: env.CLUED_STORAGE_GOOGLE_CLIENT_ID,
-    redirect_uri: env.CLUED_STORAGE_GOOGLE_REDIRECT_URI, requested_scope_profile: 'legacy' });
+    onboard_attempt_id: input.onboard_attempt_id, oauth_client_id: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID,
+    redirect_uri: env.WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI, requested_scope_profile: 'legacy' });
   throw Error('unexpected fixture start RPC');
 }
 
 test('only exact string true enables the start-only switch', () => {
   for (const value of [undefined, null, false, true, 0, 1, '', 'false', 'TRUE', 'True', ' true', 'true ']) {
-    const input = { CLUED_STORAGE_OAUTH_STARTS_PAUSED: value };
+    const input = { WHIMWREN_STORAGE_OAUTH_STARTS_PAUSED: value };
     assert.equal(storageOAuthStartsPaused(input), false);
     for (const [pathname, body] of starts) assert.equal(storageOAuthStartMaintenance(input, pathname, {}, body.action), null);
   }
@@ -70,7 +70,7 @@ test('only exact string true enables the start-only switch', () => {
 
 test('four direct consent starts return public maintenance before any Auth, RPC or runtime creation', async t => {
   const calls = mock(t, () => { throw Error('no IO allowed'); });
-  const brokenRuntime = { ...paused, CLUED_STORAGE_VAULT_KEYS: 'not-json', CLUED_STORAGE_GOOGLE_CLIENT_SECRET: 'short' };
+  const brokenRuntime = { ...paused, WHIMWREN_STORAGE_VAULT_KEYS: 'not-json', WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET: 'short' };
   for (const [pathname, body] of starts.filter(([pathname]) => pathname !== '/v1/storage/lifecycle')) {
     const response = await worker.fetch(request(pathname, body, { token: '' }), brokenRuntime);
     assert.equal(response.status, 503, pathname);
@@ -86,7 +86,7 @@ test('paused lifecycle reconnect authenticates once before maintenance and makes
   const calls = mock(t, () => { throw Error('no RPC allowed'); });
   const [pathname, body] = starts.find(([pathname]) => pathname === '/v1/storage/lifecycle');
   const response = await worker.fetch(request(pathname, body), { ...paused,
-    CLUED_STORAGE_VAULT_KEYS: 'not-json', CLUED_STORAGE_GOOGLE_CLIENT_SECRET: 'short' });
+    WHIMWREN_STORAGE_VAULT_KEYS: 'not-json', WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET: 'short' });
   assert.equal(response.status, 503);
   assert.equal(response.headers.get('cache-control'), 'no-store');
   assert.equal(response.headers.get('retry-after'), '60');
@@ -100,7 +100,7 @@ test('anonymous lifecycle preserves authentication before body parsing with paus
     const input = request('/v1/storage/lifecycle', { action: 'reconnect' }, { token: '' });
     let bodyReads = 0;
     input.arrayBuffer = () => { bodyReads++; throw Error('anonymous body must not be read'); };
-    assert.equal((await worker.fetch(input, { ...env, CLUED_STORAGE_OAUTH_STARTS_PAUSED: value })).status, 401);
+    assert.equal((await worker.fetch(input, { ...env, WHIMWREN_STORAGE_OAUTH_STARTS_PAUSED: value })).status, 401);
     assert.equal(bodyReads, 0); assert.equal(input.bodyUsed, false);
   }
   assert.equal(calls.length, 0);
@@ -111,7 +111,7 @@ test('off, absent and non-exact values let all five real start routes retain the
   for (const value of [undefined, 'false', 'TRUE', ' true', 'true ', true, 1]) {
     for (const [pathname, body] of starts) {
       const before = calls.length;
-      const response = await worker.fetch(request(pathname, body), { ...env, CLUED_STORAGE_OAUTH_STARTS_PAUSED: value });
+      const response = await worker.fetch(request(pathname, body), { ...env, WHIMWREN_STORAGE_OAUTH_STARTS_PAUSED: value });
       assert.equal(response.status, 200, pathname + ' flag=' + value + ' ' + (response.status === 200 ? '' : await response.text()));
       assert.equal(new URL((await response.json()).authorization_url).origin, 'https://accounts.google.com');
       const actual = calls.slice(before);
@@ -128,7 +128,7 @@ test('Origin, feature, OPTIONS and method checks still precede maintenance', asy
     assert.equal((await worker.fetch(request(pathname, body, { requestOrigin: 'https://foreign.invalid' }), paused)).status, 403);
     assert.equal((await worker.fetch(request(pathname, undefined, { method: 'GET' }), paused)).status, 405);
     assert.equal((await worker.fetch(request(pathname, undefined, { method: 'OPTIONS' }), paused)).status, 204);
-    assert.equal((await worker.fetch(request(pathname, body), { ...paused, CLUED_STORAGE_ACCOUNT_V1: 'false' })).status, 404);
+    assert.equal((await worker.fetch(request(pathname, body), { ...paused, WHIMWREN_STORAGE_ACCOUNT_V1: 'false' })).status, 404);
   }
   assert.equal(calls.length, 0);
 });

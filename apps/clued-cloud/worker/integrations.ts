@@ -1,6 +1,6 @@
 // S2c Integration Runtime PR-5 (IntegrationRuntime v0.1.8 §12): the Worker surface of the Integration
 // runtime — seven Binding-channel MCP tools, the Native REST routes (/v1/integrations*), the bootstrap
-// block and the error rendering — all behind CLUED_INTEGRATION_RUNTIME_V1 (unset = off, §12.1).
+// block and the error rendering — all behind WHIMWREN_INTEGRATION_RUNTIME_V1 (unset = off, §12.1).
 // The S2a unified tool registry has not landed, so the tools join the current tools / policies /
 // rpcByTool pattern (§12.3 second path); moving them to the registry is recorded debt for S2a.
 // The database grants no EXECUTE on these RPCs until a separately authorized flag-enabling migration
@@ -213,11 +213,11 @@ export const integrationRpcByTool = {
   clued_integration_revoke: "clued_integration_revoke_self_v1",
 } as const;
 
-export type IntegrationFeatureEnv = { CLUED_INTEGRATION_RUNTIME_V1?: string };
+export type IntegrationFeatureEnv = { WHIMWREN_INTEGRATION_RUNTIME_V1?: string };
 
 // §12.1: its own flag, same shape as the other Worker flags; never recordsV2Enabled.
 export function integrationRuntimeEnabled(env: IntegrationFeatureEnv) {
-  return /^(1|true|on|enabled)$/i.test(env.CLUED_INTEGRATION_RUNTIME_V1?.trim() ?? "");
+  return /^(1|true|on|enabled)$/i.test(env.WHIMWREN_INTEGRATION_RUNTIME_V1?.trim() ?? "");
 }
 
 export function isIntegrationTool(name: unknown): name is IntegrationToolName {

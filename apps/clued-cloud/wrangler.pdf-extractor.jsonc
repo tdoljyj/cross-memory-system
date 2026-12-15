@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "clued-storage-pdf",
+  "name": "whimwren-storage-pdf",
   "main": "./dist/pdf-extractor/index.js",
   "build": {
     "command": "node scripts/build-pdf-extractor.mjs"

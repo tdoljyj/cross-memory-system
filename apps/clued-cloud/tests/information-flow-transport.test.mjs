@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 
-const env = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway",
+const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",
   PROJECT_VIEWS_V2: 'true',
   ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) },
 };
@@ -158,7 +158,7 @@ test('rejected Receipts map to HTTP status, and oversize bodies stop at the tran
 
 test('Information Flow writes schedule the post-commit projection refresh', async () => {
   const worker = await loadContinuityWorker();
-  const refreshEnv = { ...env, CLUED_PROJECTION_BUILDER_TOKEN: `clued_bnd_${'p'.repeat(43)}` };
+  const refreshEnv = { ...env, WHIMWREN_PROJECTION_BUILDER_TOKEN: `clued_bnd_${'p'.repeat(43)}` };
   await withStorage((rpc) => rpc?.startsWith('clued_mcp_projection_refresh') ? { status: 'idle' } : { status: 'committed' },
     async () => {
       const scheduled = [];
@@ -318,7 +318,7 @@ test('promotion results map to HTTP status, including the RFC 9470 step-up chall
 
 test('promotion routes schedule the post-commit projection refresh', async () => {
   const worker = await loadContinuityWorker();
-  const refreshEnv = { ...env, CLUED_PROJECTION_BUILDER_TOKEN: `clued_bnd_${'p'.repeat(43)}` };
+  const refreshEnv = { ...env, WHIMWREN_PROJECTION_BUILDER_TOKEN: `clued_bnd_${'p'.repeat(43)}` };
   await withStorage((rpc) => rpc?.startsWith('clued_mcp_projection_refresh') ? { status: 'idle' }
     : { status: 'committed', supplemental: { outcome: 'promoted' } }, async () => {
     const scheduled = [];
@@ -453,7 +453,7 @@ test('S5: withdrawal and invalidation results map to HTTP status', async () => {
 
 test('S5: the withdrawal route schedules the post-commit projection refresh', async () => {
   const worker = await loadContinuityWorker();
-  const refreshEnv = { ...env, CLUED_PROJECTION_BUILDER_TOKEN: `clued_bnd_${'p'.repeat(43)}` };
+  const refreshEnv = { ...env, WHIMWREN_PROJECTION_BUILDER_TOKEN: `clued_bnd_${'p'.repeat(43)}` };
   await withStorage((rpc) => rpc?.startsWith('clued_mcp_projection_refresh') ? { status: 'idle' }
     : { status: 'committed', supplemental: { outcome: 'withdrawn' } }, async () => {
     const scheduled = [];

@@ -7,10 +7,10 @@ import { loadContinuityWorker } from "./worker-continuity-loader.mjs";
 // that never recorded a provider attempt. Database only, never the executor gate.
 const worker = await loadContinuityWorker();
 const issuer = randomBytes(32).toString("base64url");
-const env = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway",
-  CLUED_STORAGE_ACCOUNT_V1: "true", CLUED_STORAGE_GOOGLE_V1: "true", CLUED_STORAGE_JOBS_V2: "true",
+const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",
+  WHIMWREN_STORAGE_ACCOUNT_V1: "true", WHIMWREN_STORAGE_GOOGLE_V1: "true", WHIMWREN_STORAGE_JOBS_V2: "true",
   SUPABASE_URL: "https://db.example.invalid", SUPABASE_PUBLISHABLE_KEY: "fixture-public-key",
-  CLUED_STORAGE_CONNECTOR_ISSUER: issuer,
+  WHIMWREN_STORAGE_CONNECTOR_ISSUER: issuer,
 };
 
 test("the unattempted release is off with any storage flag off and fails closed without the issuer", async () => {
@@ -18,9 +18,9 @@ test("the unattempted release is off with any storage flag off and fails closed 
   let calls = 0;
   globalThis.fetch = async () => { calls++; throw Error("unexpected IO"); };
   try {
-    for (const flag of ["CLUED_STORAGE_ACCOUNT_V1", "CLUED_STORAGE_GOOGLE_V1", "CLUED_STORAGE_JOBS_V2"])
+    for (const flag of ["WHIMWREN_STORAGE_ACCOUNT_V1", "WHIMWREN_STORAGE_GOOGLE_V1", "WHIMWREN_STORAGE_JOBS_V2"])
       assert.deepEqual(await worker.runStorageUnattemptedReleaseScheduled({ ...env, [flag]: "false" }), { status: "disabled" });
-    assert.deepEqual(await worker.runStorageUnattemptedReleaseScheduled({ ...env, CLUED_STORAGE_CONNECTOR_ISSUER: undefined }),
+    assert.deepEqual(await worker.runStorageUnattemptedReleaseScheduled({ ...env, WHIMWREN_STORAGE_CONNECTOR_ISSUER: undefined }),
       { status: "unavailable" });
     assert.equal(calls, 0);
   } finally { globalThis.fetch = previous; }
@@ -41,7 +41,7 @@ test("the unattempted release calls only the fixed RPC with the issuer, with or 
   };
   try {
     for (const executor of [undefined, "false", "true"])
-      assert.deepEqual(await worker.runStorageUnattemptedReleaseScheduled({ ...env, CLUED_STORAGE_EXECUTOR_V1: executor }),
+      assert.deepEqual(await worker.runStorageUnattemptedReleaseScheduled({ ...env, WHIMWREN_STORAGE_EXECUTOR_V1: executor }),
         { status: "ok", released: 1 });
     assert.equal(calls.length, 3);
     reply = { status: "ok", released: 0 };

@@ -19,11 +19,11 @@ const vaultKeys = { current_key_id: "test", keys: { test: btoa("v".repeat(32)).r
 const OWNER = "10000000-0000-4000-8000-0000000000a1", CONNECTION = "20000000-0000-4000-8000-0000000000a1";
 const ROOT = "rootFolderId0001", OUTSIDE = "outsideFolder0001", MYDRIVE = "myDriveRoot00001";
 const FOLDER = "application/vnd.google-apps.folder";
-const env = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway",
-  CLUED_STORAGE_ACCOUNT_V1: "true", CLUED_STORAGE_GOOGLE_V1: "true", CLUED_STORAGE_READ_V1: "true",
-  CLUED_STORAGE_CONNECTOR_ISSUER: "i".repeat(40), CLUED_STORAGE_VAULT_KEYS: JSON.stringify(vaultKeys),
-  CLUED_STORAGE_GOOGLE_CLIENT_ID: "read-client", CLUED_STORAGE_READ_CURSOR_KEY: btoa("c".repeat(32)),
-  CLUED_STORAGE_READ_RECEIPT_KEYS: JSON.stringify({ current: "k1", keys: { k1: btoa("h".repeat(32)) } }),
+const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",
+  WHIMWREN_STORAGE_ACCOUNT_V1: "true", WHIMWREN_STORAGE_GOOGLE_V1: "true", WHIMWREN_STORAGE_READ_V1: "true",
+  WHIMWREN_STORAGE_CONNECTOR_ISSUER: "i".repeat(40), WHIMWREN_STORAGE_VAULT_KEYS: JSON.stringify(vaultKeys),
+  WHIMWREN_STORAGE_GOOGLE_CLIENT_ID: "read-client", WHIMWREN_STORAGE_READ_CURSOR_KEY: btoa("c".repeat(32)),
+  WHIMWREN_STORAGE_READ_RECEIPT_KEYS: JSON.stringify({ current: "k1", keys: { k1: btoa("h".repeat(32)) } }),
   SUPABASE_URL: "https://db.example.invalid", SUPABASE_PUBLISHABLE_KEY: "fixture-public-key",
   // StorageNormalUse §4.5: PDFs are parsed only by the extractor Worker behind this service binding.
   PDF_EXTRACTOR: (await loadPdfExtractorBinding()).binding,
@@ -79,7 +79,7 @@ function harness(options = {}) {
     if (u.origin === env.SUPABASE_URL) {
       const body = JSON.parse(init.body);
       calls.push(body);
-      assert.equal(body.p_issuer_hash, sha(env.CLUED_STORAGE_CONNECTOR_ISSUER));
+      assert.equal(body.p_issuer_hash, sha(env.WHIMWREN_STORAGE_CONNECTOR_ISSUER));
       if(options.renewal&&u.pathname.endsWith('/clued_storage_refresh_worker_v1')){
         assert.equal(new Headers(init.headers).get('authorization'),'Bearer test-worker-gateway');
         if(body.p_input.action==='observe_credential')return Response.json({status:'current'});
@@ -213,7 +213,7 @@ const names = value => value.items.map(item => item.name);
 
 test('real MCP first use renews an expired permitted credential once and then obtains a fresh admission',async()=>{
   const h=harness({renewal:true,expiredRenewal:true});
-  const result=await browse({operation:'list'},{harness:h},{...env,CLUED_STORAGE_REFRESH_V1:'true',CLUED_STORAGE_GOOGLE_CLIENT_SECRET:'fixture-client-secret'});
+  const result=await browse({operation:'list'},{harness:h},{...env,WHIMWREN_STORAGE_REFRESH_V1:'true',WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET:'fixture-client-secret'});
   assert.equal(result.isError,false,JSON.stringify(result.value));assert.equal(h.tokenExchanges,1);
   const actions=h.calls.map(call=>call.p_input.action);assert.ok(actions.indexOf('admit')>actions.indexOf('commit'));
   assert.equal(h.calls.filter(call=>call.p_input.action==='admit').length,1,'preflight is not a second charged admission');
@@ -221,7 +221,7 @@ test('real MCP first use renews an expired permitted credential once and then ob
 });
 
 test('real MCP preflight rejects unpermitted use before exchange; valid use and renewal off avoid renewal',async()=>{
-  const config={...env,CLUED_STORAGE_REFRESH_V1:'true',CLUED_STORAGE_GOOGLE_CLIENT_SECRET:'fixture-client-secret'};
+  const config={...env,WHIMWREN_STORAGE_REFRESH_V1:'true',WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET:'fixture-client-secret'};
   for(const options of [{renewal:true,preflightDenied:true},{renewal:true,expiredRenewal:true,renewalEnabled:false}]){
     const h=harness(options),result=await browse({operation:'list'},{harness:h},config);
     assert.equal(result.isError,true);assert.equal(h.tokenExchanges??0,0);assert.equal(h.googleRequests,0);
@@ -235,12 +235,12 @@ test("discovery needs account, Google and read flags; the write tools are unaffe
   const list = async flags => (await (await worker.fetch(new Request(origin + "/mcp", { method: "POST",
     headers: { "content-type": "application/json", origin, authorization: "Bearer " + token },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) }), flags)).json()).result.tools.map(t => t.name).filter(n => n.startsWith("clued_storage_"));
-  for (const flags of [{}, { ...env, CLUED_STORAGE_READ_V1: "false" }, { ...env, CLUED_STORAGE_GOOGLE_V1: "false" }, { ...env, CLUED_STORAGE_ACCOUNT_V1: "false" }]) {
+  for (const flags of [{}, { ...env, WHIMWREN_STORAGE_READ_V1: "false" }, { ...env, WHIMWREN_STORAGE_GOOGLE_V1: "false" }, { ...env, WHIMWREN_STORAGE_ACCOUNT_V1: "false" }]) {
     assert.deepEqual(await list(flags), []);
     assert.equal((await browse({ operation: "list" }, {}, flags)).status, 404);
   }
   assert.deepEqual(await list(env), ["clued_storage_browse", "clued_storage_read", "clued_storage_connections"]);
-  assert.deepEqual(await list({ ...env, CLUED_STORAGE_JOBS_V1: "true" }), ["clued_storage_submit", "clued_storage_inspect", "clued_storage_trash_batch", "clued_storage_browse", "clued_storage_read", "clued_storage_connections"]);
+  assert.deepEqual(await list({ ...env, WHIMWREN_STORAGE_JOBS_V1: "true" }), ["clued_storage_submit", "clued_storage_inspect", "clued_storage_trash_batch", "clued_storage_browse", "clued_storage_read", "clued_storage_connections"]);
 });
 
 test("invalid input, caller authority and missing Binding fail before any RPC or Google request", async () => {

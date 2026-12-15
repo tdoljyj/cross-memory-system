@@ -62,7 +62,7 @@ test('connection renewal from serving Worker through the migrated database', {ti
     const gateway = async (q, args) => (await f.gateway.query(q, args)).rows[0].v;
     const calls = [];
     const allowed = { limit: async () => ({success:true}) };
-    const env = {CLUED_DB_GATEWAY_TOKEN:'fixture-gateway', CI_RENEW_SOURCE_LIMIT:allowed, CI_RENEW_IDENTITY_LIMIT:allowed};
+    const env = {WHIMWREN_DB_GATEWAY_TOKEN:'fixture-gateway', CI_RENEW_SOURCE_LIMIT:allowed, CI_RENEW_IDENTITY_LIMIT:allowed};
     let beforeCommit;
     let nextSource = 1;
     t.mock.method(globalThis, 'fetch', async (url, init) => {
@@ -327,7 +327,7 @@ test('connection renewal from serving Worker through the migrated database', {ti
         [endpoint,'GET',undefined,405],[endpoint,'POST','x'.repeat(2049),400],[endpoint,'POST','{',400],
         [endpoint,'POST',JSON.stringify({...x.body,signature:'a'.repeat(86)}),403],
       ]) {
-        const res=await worker.fetch(new Request(url,{method,body}),{CLUED_DB_GATEWAY_TOKEN:'fixture'});
+        const res=await worker.fetch(new Request(url,{method,body}),{WHIMWREN_DB_GATEWAY_TOKEN:'fixture'});
         assert.equal(res.status,expected);
         assert.equal(res.headers.get('cache-control'),'no-store');
       }

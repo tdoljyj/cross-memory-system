@@ -6,9 +6,9 @@ import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 // message tools and the three fold-ins over the Worker transport. The database
 // side is covered by agent-messages-db.test.mjs; here every RPC is mocked.
 
-const assets = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
-const enabled = { ...assets, PROJECT_VIEWS_V2: 'true', CLUED_WORK_CLAIMS_V1: 'true', CLUED_AGENT_MESSAGES_V1: 'true' };
-const claimsOnly = { ...assets, PROJECT_VIEWS_V2: 'true', CLUED_WORK_CLAIMS_V1: 'true' };
+const assets = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
+const enabled = { ...assets, PROJECT_VIEWS_V2: 'true', WHIMWREN_WORK_CLAIMS_V1: 'true', WHIMWREN_AGENT_MESSAGES_V1: 'true' };
+const claimsOnly = { ...assets, PROJECT_VIEWS_V2: 'true', WHIMWREN_WORK_CLAIMS_V1: 'true' };
 const ctx = { waitUntil() {}, passThroughOnException() {} };
 const bindingToken = `clued_bnd_${'m'.repeat(43)}`;
 const oauthToken = 'account-or-legacy-oauth-token';
@@ -42,7 +42,7 @@ function mockFetch(handler) {
 }
 const isSummary = ({ rpc, body }) => rpc === 'clued_agent_inbox_summary_v1' || body.p_tool === 'clued_agent_inbox_summary';
 
-test('message tools are advertised only behind CLUED_AGENT_MESSAGES_V1, with the right scopes and hints', async () => {
+test('message tools are advertised only behind WHIMWREN_AGENT_MESSAGES_V1, with the right scopes and hints', async () => {
   const worker = await loadContinuityWorker();
   const on = (await (await worker.fetch(list(bindingToken), enabled, ctx)).json()).result.tools;
   const off = (await (await worker.fetch(list(bindingToken), claimsOnly, ctx)).json()).result.tools;
@@ -338,7 +338,7 @@ test('a work-claim conflict names who to write to; without the flag it is unchan
 
 test('a storage write refused by a live claim names who to write to, for submit and trash batch alike', async () => {
   const worker = await loadContinuityWorker();
-  const storage = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", CLUED_STORAGE_ACCOUNT_V1: 'true', CLUED_STORAGE_JOBS_V1: 'true',
+  const storage = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_STORAGE_ACCOUNT_V1: 'true', WHIMWREN_STORAGE_JOBS_V1: 'true',
     SUPABASE_URL: 'https://db.example.invalid', SUPABASE_PUBLISHABLE_KEY: 'fixture-public-key' };
   const connection = '20000000-0000-4000-8000-000000000001';
   const rejection = { status: 'rejected', error_code: 'work_claim_conflict', door: 'clued-storage',
