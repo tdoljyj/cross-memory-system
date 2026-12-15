@@ -669,32 +669,41 @@ test('托管列车工作流：环境 clued-admission、检出默认分支、同�
   assert.match(text, /^concurrency:\n {2}group: clued-train-hosted\n {2}cancel-in-progress: false$/m);
   // actions: write for the tick's own GITHUB_TOKEN; the rescue step also reads this workflow's own runs with it.
   assert.match(text, /^permissions:\n {2}contents: read\n {2}actions: write\n {2}id-token: write$/m);
-  assert.equal((text.match(/^ {10}GITHUB_TOKEN: \$\{\{ github\.token \}\}$/gm) ?? []).length, 2);
+  // 任务 cd0d752d：同一文件另有 revoke 作业（撤销队列的消费方，只在定时拍上跑）；下面逐条断言的是 tick 作业，按作业切开，不数 revoke 的步骤与令牌。
+  const revokeAt = text.indexOf('\n  revoke:');
+  assert.ok(revokeAt > 0, 'revoke 作业排在 tick 作业之后');
+  const revoke = text.slice(revokeAt);
+  assert.match(revoke, /^ {4}if: github\.ref == 'refs\/heads\/main' && github\.event_name == 'schedule'$/m);
+  assert.match(revoke, /^ {4}environment: clued-admission$/m);
+  assert.match(revoke, /^ {8}run: node scripts\/ci\/clued-work-claim-handover\.mjs$/m);
+  assert.equal((revoke.match(/actions\/checkout@/g) ?? []).length, 1);
+  const tick = text.slice(0, revokeAt);
+  assert.equal((tick.match(/^ {10}GITHUB_TOKEN: \$\{\{ github\.token \}\}$/gm) ?? []).length, 2);
   // The environment's keys only for main; the default branch is checked out, and for the rescue main as it was at the executor's last
   // landing (a commit of main's own history), both without credentials.
-  assert.match(text, /^ {4}environment: clued-admission$/m);
-  assert.match(text, /^ {4}if: github\.ref == 'refs\/heads\/main'$/m);
-  const checkouts = [...text.matchAll(/uses: actions\/checkout@[0-9a-f]{40}[^\n]*\n {8}with:\n((?: {10}.*\n)+)/g)].map(m => m[1]);
+  assert.match(tick, /^ {4}environment: clued-admission$/m);
+  assert.match(tick, /^ {4}if: github\.ref == 'refs\/heads\/main'$/m);
+  const checkouts = [...tick.matchAll(/uses: actions\/checkout@[0-9a-f]{40}[^\n]*\n {8}with:\n((?: {10}.*\n)+)/g)].map(m => m[1]);
   assert.equal(checkouts.length, 2);
   assert.match(checkouts[0], /^ {10}ref: \$\{\{ github\.event\.repository\.default_branch \|\| 'main' \}\}$/m);
   assert.match(checkouts[1], /^ {10}ref: \$\{\{ steps\.rescue\.outputs\.ref \}\}\n {10}path: train-rescue$/m);
   for (const c of checkouts) assert.match(c, /^ {10}persist-credentials: false$/m);
-  assert.equal((text.match(/actions\/checkout@/g) ?? []).length, 2);
+  assert.equal((tick.match(/actions\/checkout@/g) ?? []).length, 2);
   // The steps in order: the tick on main (its failure does not stop the job), the rescue choice only after it failed, the tick with the
   // rescue code only when one was chosen, and last the tick on main's own conclusion, so the run history counts main's failures.
-  const steps = text.split(/\n {6}- /).slice(1).map(step => step.split('\n')[0]);
+  const steps = tick.split(/\n {6}- /).slice(1).map(step => step.split('\n')[0]);
   assert.deepEqual(steps.slice(3), ['name: Run one tick of the hosted train', 'name: Find the train code of the last landing',
     'name: Check out the train code of the last landing', 'name: Run one tick with the train code of the last landing', 'name: The tick on main failed']);
-  assert.match(text, /- name: Run one tick of the hosted train\n {8}id: tick\n {8}continue-on-error: true\n/);
-  assert.match(text, /^ {8}run: node scripts\/ci\/clued-train-hosted\.mjs$/m);
-  assert.match(text, /- name: Find the train code of the last landing\n {8}id: rescue\n {8}if: steps\.tick\.outcome == 'failure'\n/);
-  assert.match(text, /^ {8}run: node scripts\/ci\/clued-train-rescue\.mjs$/m);
-  assert.match(text, /- name: Check out the train code of the last landing\n {8}if: steps\.rescue\.outputs\.ref != ''\n/);
-  assert.match(text, /- name: Run one tick with the train code of the last landing\n {8}if: steps\.rescue\.outputs\.ref != ''\n {8}working-directory: train-rescue\n/);
-  assert.match(text, /^ {8}run: GITHUB_WORKSPACE="\$PWD" node scripts\/ci\/clued-train-hosted\.mjs$/m);
-  assert.match(text, /- name: The tick on main failed\n {8}if: steps\.tick\.outcome == 'failure'\n {8}run: exit 1\n/);
+  assert.match(tick, /- name: Run one tick of the hosted train\n {8}id: tick\n {8}continue-on-error: true\n/);
+  assert.match(tick, /^ {8}run: node scripts\/ci\/clued-train-hosted\.mjs$/m);
+  assert.match(tick, /- name: Find the train code of the last landing\n {8}id: rescue\n {8}if: steps\.tick\.outcome == 'failure'\n/);
+  assert.match(tick, /^ {8}run: node scripts\/ci\/clued-train-rescue\.mjs$/m);
+  assert.match(tick, /- name: Check out the train code of the last landing\n {8}if: steps\.rescue\.outputs\.ref != ''\n/);
+  assert.match(tick, /- name: Run one tick with the train code of the last landing\n {8}if: steps\.rescue\.outputs\.ref != ''\n {8}working-directory: train-rescue\n/);
+  assert.match(tick, /^ {8}run: GITHUB_WORKSPACE="\$PWD" node scripts\/ci\/clued-train-hosted\.mjs$/m);
+  assert.match(tick, /- name: The tick on main failed\n {8}if: steps\.tick\.outcome == 'failure'\n {8}run: exit 1\n/);
   // Both ticks hold the same three secrets; no other step does.
-  assert.equal((text.match(/secrets\.CLUED_ADMISSION_APP_KEY/g) ?? []).length, 2);
+  assert.equal((tick.match(/secrets\.CLUED_ADMISSION_APP_KEY/g) ?? []).length, 2);
 });
 
 // 庚′ 尾段（PLAN-s6v3-geng-tail-20261201 §2、§5 G1、G2）：main() 在打开托管通道之前给 S 上跑完的运行记账；记账出任何错只多一行
