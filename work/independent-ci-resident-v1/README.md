@@ -1,7 +1,7 @@
 # independent-ci-resident-v1 (DRAFT, not installed)
 
 Design and draft implementation of a resident executor for the TURING independent CI, so ordinary PR batches no longer need a per-batch Owner UAC prompt, without weakening any gate.
-KooYomi Task `79c32815`. Owner decisions: Decision `0d84ddbb`.
+Whimwren Task `79c32815`. Owner decisions: Decision `0d84ddbb`.
 
 > **Never delete an existing GitHub App private key** on the App's settings page. Every node has its own key (`appKeyId` and its fingerprint are pinned in that node's install record); deleting one makes that node's check publication fail at once with `github_http_401` (TURING, 2026-10-30, key 4918220). To add a node, generate a new key and leave the others alone. Replacing a node's own key is a record-only reinstall: [reinstall/README.md §8b](reinstall/README.md).
 >

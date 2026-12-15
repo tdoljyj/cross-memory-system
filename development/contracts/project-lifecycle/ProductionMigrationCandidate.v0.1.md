@@ -40,7 +40,7 @@ Every existing `clued_projects` row receives exactly one immutable private dispo
 
 The bounded v1 compatibility path is explicit and separately audited: a post-cutover v1 `unconfirmed` create remains `evidence_only` even though its atomic mutation has a Receipt. A later v1 confirmation keeps the same Project ID and appends one immutable private recognition fact bound to the new confirmation Receipt; it never rewrites the original disposition. The v2 active Project set changes only after that explicit confirmation. Regression tests cover the full v1 create → hidden from v2 → v1 confirm → visible in v2 sequence.
 
-The currently authenticated owner-level Clued list returned zero `unconfirmed` rows on 2026-09-23. That is scoped evidence for that authorization only, not a substitute for the full production preflight.
+The currently authenticated owner-level Whimwren list returned zero `unconfirmed` rows on 2026-09-23. That is scoped evidence for that authorization only, not a substitute for the full production preflight.
 
 ## Public v2 contract
 
