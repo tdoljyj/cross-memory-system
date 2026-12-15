@@ -1,6 +1,6 @@
 # Whimwren Cloud
 
-Whimwren Cloud is the production-service implementation for Whimwren (formerly BeamingFace and Clued) continuity, Canonical context and the signed-in account surface. The deployed service uses Cloudflare Workers and a Supabase/PostgreSQL-backed Canonical Store.
+Whimwren Cloud is the production-service implementation for Whimwren continuity, Canonical context and the signed-in account surface. The deployed service uses Cloudflare Workers and a Supabase/PostgreSQL-backed Canonical Store.
 
 This directory is an engineering source tree. Repository source, tests and documentation do **not** by themselves prove what is currently deployed in production.
 

@@ -1,6 +1,6 @@
 # Whimwren 工程文档导航
 
-本目录只承载仍需要留在 Git 中的工程文档、合同、迁移/回滚材料、验证证据与历史追溯资料。它**不是 Whimwren（原 BeamingFace、Clued）当前运行状态或业务 Canonical Truth 的来源**。
+本目录只承载仍需要留在 Git 中的工程文档、合同、迁移/回滚材料、验证证据与历史追溯资料。它**不是 Whimwren 当前运行状态或业务 Canonical Truth 的来源**。
 
 先看：
 
