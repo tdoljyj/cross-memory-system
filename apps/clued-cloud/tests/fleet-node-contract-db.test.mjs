@@ -100,12 +100,13 @@ test('fleet node contract: the package clients against the migrations', async t 
     assert.equal(door.resource, `repo:${f.repository}/${hex('b', 40)}`);
   });
 
+  // The package still names the published old RPC name (the old-name shim answers it); the coverage gate counts that name.
   // The hosted identity door lists this read (20261206090000_ci_hosted_identity_v1.sql:177), so the package names it and the
   // coverage gate holds the contract to calling it: the same shared transport (cluedRpc) the admission script sends its calls
   // with, the node's own read-only Binding token, only the scope in the body.
   await t.test('active work claims read (clued-work-admission cluedRpc)', async () => {
     const env = { CLUED_SUPABASE_URL: f.url, CLUED_SUPABASE_PUBLISHABLE_KEY: f.key, CLUED_CONTEXT_READ_TOKEN: f.node.token };
-    const reply = await cluedRpc(f.seams.fetch, env, null, 'whimwren_work_claims_active_v1', { scope: 'global' });
+    const reply = await cluedRpc(f.seams.fetch, env, null, 'clued_work_claims_active_v1', { scope: 'global' });
     assert.equal(reply.status, 200, JSON.stringify(reply.body));
     assert.equal(reply.body.status, 'ok');
     assert.equal(reply.body.scope, 'global');

@@ -1195,13 +1195,14 @@ test('S2c PR-1: integration registries and pure derivation', { timeout: 3_600_00
       }
       assert.deepEqual(after.default_acl, before.default_acl);
       assert.deepEqual(after.roles, before.roles);
+      // the snapshots were taken on the chain up to MIGRATION, before the rename expand: their keys carry the old schema name
       const addedFunctions = Object.keys(after.functions).filter((key) => !(key in before.functions)).sort();
-      assert.deepEqual(addedFunctions, PURE.map((fn) => `whimwren_private.${fn}`).sort());
+      assert.deepEqual(addedFunctions, PURE.map((fn) => `clued_private.${fn}`).sort());
       const addedRelations = Object.keys(after.relations).filter((key) => !(key in before.relations));
       assert.ok(addedRelations.length > 0);
-      for (const key of addedRelations) assert.match(key, /^whimwren_private\.integration_[a-z_]+_v1(_pkey)?$/, key);
+      for (const key of addedRelations) assert.match(key, /^clued_private\.integration_[a-z_]+_v1(_pkey)?$/, key);
       assert.deepEqual(addedRelations.filter((key) => !key.endsWith('_pkey')).sort(),
-        TABLES.map((table) => `whimwren_private.${table}`).sort());
+        TABLES.map((table) => `clued_private.${table}`).sort());
       assert.deepEqual(Object.keys(after.policies ?? {}).filter((key) => !(key in (before.policies ?? {}))), []);
     });
 

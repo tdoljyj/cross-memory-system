@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { fromLegacy } from './legacy-name-fixture.mjs';
 import { drill, batchOf, landReadyBatch } from './merge-train-rollout-db.test.mjs';
 import { trainBatchKey } from '../../../work/actions-hosted-migration/independent-ci-v1/src/merge-train-v2-contract.mjs';
 import { TRAIN_STAGING_WORKFLOWS } from '../../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-landing.mjs';
@@ -290,7 +291,7 @@ test('B⑥：迁移重入——同一库再执行一次迁移，ci_train_batch_v
     pg_get_functiondef('whimwren_private.ci_train_batch_view_v2(whimwren_private.ci_train_batches_v2)'::regprocedure) view_body,
     pg_get_functiondef('whimwren_private.ci_train_batch_command_v2(whimwren_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)'::regprocedure) command_body`);
   const before = await bodies();
-  await d.admin.query(migration);
+  await d.admin.query(fromLegacy(migration));
   assert.deepEqual(await bodies(), before, '重入后函数体必须不变');
 });
 
@@ -303,7 +304,7 @@ test('B⑥′：迁移重入——再执行一次 20261205100000_train_staging_h
     pg_get_functiondef('whimwren_private.ci_train_batch_command_v2(whimwren_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)'::regprocedure) command_body,
     pg_get_functiondef('whimwren_private.ci_train_required_run_command_v2(whimwren_private.ci_nodes_v1,whimwren_private.ci_train_batches_v2,jsonb,jsonb)'::regprocedure) run_body`);
   const before = await bodies();
-  await d.admin.query(migration);
+  await d.admin.query(fromLegacy(migration));
   assert.deepEqual(await bodies(), before, '重入后函数体必须不变');
 });
 
@@ -450,6 +451,6 @@ test('S5 迁移重入：再执行一次 20261204235000_train_batch_round_v1，�
     pg_get_functiondef('whimwren_private.ci_train_batch_command_v2(whimwren_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)'::regprocedure) command_body,
     pg_get_functiondef('whimwren_private.ci_train_batch_bisect_parallel_v1(whimwren_private.ci_nodes_v1,whimwren_private.ci_train_batches_v2,bigint,text,text,timestamptz,timestamptz,text,jsonb)'::regprocedure) bisect_body`);
   const before = await bodies();
-  await d.admin.query(migration);
+  await d.admin.query(fromLegacy(migration));
   assert.deepEqual(await bodies(), before, '重入后函数体必须不变');
 });

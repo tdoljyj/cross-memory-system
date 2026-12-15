@@ -113,8 +113,8 @@ async function verifyAtomicEntrypoints(ctx,t){
   });
   await t.test('an error after carry-over or function patches rolls back all DDL, data and trigger changes',async()=>{
     for(const anchor of [
-      'alter table whimwren_private.ci_scan_start_keys_v1 enable trigger ci_scan_start_no_update_delete_v1;',
-      'drop function whimwren_private.ci_scan_batch_key_patch_v1(text,text,text);',
+      'alter table clued_private.ci_scan_start_keys_v1 enable trigger ci_scan_start_no_update_delete_v1;',
+      'drop function clued_private.ci_scan_batch_key_patch_v1(text,text,text);',
     ]){
       assert.equal(original.split(anchor).length,2,'one exact failure boundary');
       const injected=original.replace(anchor,

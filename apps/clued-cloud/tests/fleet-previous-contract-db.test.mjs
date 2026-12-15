@@ -87,16 +87,17 @@ test('the contract file holds the shape the replay holds it to (assertContractSh
 });
 
 test('the coverage gate names every package RPC the contract did not call, all at once', async () => {
+  // the package names the published old RPC names (answered by the old-name shims), so the surface is spelled with them
   const { assertExercised, FLEET_PREVIOUS_CONTRACT_UNEXERCISED, packageRpcSurface } = await import('./fleet-node-contract-fixture.mjs');
   const surface = await packageRpcSurface(root);
-  for (const name of ['whimwren_ci_connection_self_v1', 'whimwren_work_verify_v1', 'whimwren_fleet_accept_status_v1', 'whimwren_owner_grant_door_consume_v1',
-    'whimwren_work_merge_slot_holders_v1']) assert.ok(surface.includes(name), name);
-  assert.ok(!surface.includes('whimwren_ci_connection_renew_v1'), 'a schema readback the publisher writes as public.<name> is not a node call');
+  for (const name of ['clued_ci_connection_self_v1', 'clued_work_verify_v1', 'clued_fleet_accept_status_v1', 'clued_owner_grant_door_consume_v1',
+    'clued_work_merge_slot_holders_v1']) assert.ok(surface.includes(name), name);
+  assert.ok(!surface.includes('clued_ci_connection_renew_v1'), 'a schema readback the publisher writes as public.<name> is not a node call');
   const all = new Map(surface.map(name => [name, 1]));
   assert.doesNotThrow(() => assertExercised(surface, all));
   const partial = new Map(all);
-  partial.delete('whimwren_work_merge_slot_holders_v1');
-  partial.set('whimwren_fleet_accept_status_v1', 0);
+  partial.delete('clued_work_merge_slot_holders_v1');
+  partial.set('clued_fleet_accept_status_v1', 0);
   assert.throws(() => assertExercised(surface, partial),
-    { message: `${FLEET_PREVIOUS_CONTRACT_UNEXERCISED} whimwren_fleet_accept_status_v1 whimwren_work_merge_slot_holders_v1` });
+    { message: `${FLEET_PREVIOUS_CONTRACT_UNEXERCISED} clued_fleet_accept_status_v1 clued_work_merge_slot_holders_v1` });
 });

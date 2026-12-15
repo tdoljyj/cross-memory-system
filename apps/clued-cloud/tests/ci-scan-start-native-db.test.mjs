@@ -122,13 +122,15 @@ test('physical scan-start Native K: real transactions, exact existing authority 
     const count=async()=>Number((await admin.query('select count(*) n from whimwren_private.ci_scan_start_keys_v1')).rows[0].n);
 
     await t.test('gateway surface expands by exactly two narrow RPCs; all existing command bytes preserved',async()=>{
+      // B5b: after the expand the old-name shims coexist; this boundary is the new names (the shims are held by retention-classes-db)
+      const legacy=async()=>{await admin.query('select 1');return admin.legacyNames?.()??false;};
       const names=async role=>(await admin.query(`select p.oid::regprocedure::text s from pg_proc p where p.pronamespace='public'::regnamespace
-        and has_function_privilege($1,p.oid,'EXECUTE') order by 1`,[role])).rows.map(r=>r.s.replace(/^public\./,''));
+        and ($2 or p.proname not like 'clued\\_%') and has_function_privilege($1,p.oid,'EXECUTE') order by 1`,[role,await legacy()])).rows.map(r=>r.s.replace(/^public\./,''));
       // 后续迁移各自显式登记新增的网关签名。
-      assert.deepEqual(await names('clued_worker_gateway'),[...WORKER_SIGNATURES.filter(s=>!RETIRED_WORKER_SIGNATURES.includes(s)),...newGateway,...CI_NODE_GATEWAY_SIGNATURES,
+      assert.deepEqual(await names('clued_worker_gateway'),[...WORKER_SIGNATURES.filter(s=>!RETIRED_WORKER_SIGNATURES.map(r=>'whimwren_'+r.slice(6)).includes(s)),...newGateway,...CI_NODE_GATEWAY_SIGNATURES,
         WORKER_DUE_SIGNATURE,PR_MERGED_EVENT_SIGNATURE,HOSTED_RPC_SIGNATURE,...RENEW_SIGNATURES,...OWNER_NOTIFY_GATEWAY_SIGNATURES,...SCRIPT_IDENTITY_SIGNATURES].sort());
       const anon=(await admin.query(`select p.oid::regprocedure::text s from pg_proc p where p.pronamespace='public'::regnamespace and p.prosecdef
-        and has_function_privilege('anon',p.oid,'EXECUTE') order by 1`)).rows.map(r=>r.s.replace(/^public\./,''));
+        and ($1 or p.proname not like 'clued\\_%') and has_function_privilege('anon',p.oid,'EXECUTE') order by 1`,[await legacy()])).rows.map(r=>r.s.replace(/^public\./,''));
       assert.deepEqual(anon,[...CI_SIGNATURES, CONNECTION_SELF_SIGNATURE, PR_LIFECYCLE_REPORT_SIGNATURE, FLEET_ACCEPT_STATUS_SIGNATURE, TARGETED_ADMISSION_SIGNATURE, FLAKY_QUARANTINE_SIGNATURE, FLEET_ACCEPT_NOTICE_SIGNATURE, FLEET_VERSION_PREFIX_SIGNATURE].sort(), ANON_GRANT_HINT);
       assert.equal(afterCommands.replace("  if op='scan_start_independent' then\n    return whimwren_private.ci_scan_start_local_v1(p_token_hash,p_input);\n  end if;\n",''),
         beforeCommands);

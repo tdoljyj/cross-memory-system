@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { landReadyBatch, batchOf } from './merge-train-rollout-db.test.mjs';
 import { workerGatewayRpc } from './worker-gateway-caller-fixture.mjs';
 import { readFile } from 'node:fs/promises';
+import { fromLegacy } from './legacy-name-fixture.mjs';
 import { leaseOf, membersOf, hostedVerify, subject, leaseKeys, claimed, setup, ageSlot } from './train-executor-db-fixtures.mjs';
 
 // S6/S7 用例（PLAN-train-queue-chain-20261202 第 4 节 T7、T15；第 5 节 S6 第 1、4 条、S7）。
@@ -176,7 +177,7 @@ test('名次 ② 迁移重入：同一库再执行一次 20261204010000，ci_tra
     'whimwren_private.ci_train_batch_members_v2(whimwren_private.ci_train_batches_v2,text,boolean)'::regprocedure) b`)).b;
   const before = await body();
   assert.match(before, /rank is null or rank<=prior_rank then return null/);
-  await d.admin.query(migration);
+  await d.admin.query(fromLegacy(migration));
   assert.equal(await body(), before, '重入后函数体必须不变');
 });
 
@@ -251,7 +252,7 @@ test('Q5：迁移重入：同一库再执行一次 20261204120000，两个函数
   const before = await bodies();
   assert.equal(before.h.includes('newest<>w.head_sha'), false);
   assert.equal(before.e.includes("q.head_sha<>head and q.state='completed'"), true);
-  await d.admin.query(migration);
+  await d.admin.query(fromLegacy(migration));
   assert.deepEqual(await bodies(), before, '重入后函数体必须不变');
 });
 

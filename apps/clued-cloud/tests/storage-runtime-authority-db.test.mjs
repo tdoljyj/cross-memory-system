@@ -6,6 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {randomUUID,createHash} from 'node:crypto';
 import { newCluster } from './pg-cluster-fixture.mjs';
+import { fromLegacy } from './legacy-name-fixture.mjs';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 
@@ -63,7 +64,7 @@ test('runtime reference repair preserves frozen layout and creates independently
   }
   if(standalone)await db.query(migration);
   assert.equal((await db.query('select to_regprocedure($1) v',[sig])).rows[0].v,null,'no repair API remains installed');
-  await db.query(helper);
+  await db.query(fromLegacy(helper)); // the sealed old text, read as the new names on the expanded chain
   const owner=id(),other=id(),project=id(),profileDecision=id(),old=id(),successor=id();
   await db.query("insert into auth.users(id,email) values($1,'runtime-owner@synthetic.invalid'),($2,'other@synthetic.invalid')",[owner,other]);
   await db.query('begin');
@@ -126,7 +127,7 @@ test('runtime reference repair preserves frozen layout and creates independently
   // Only immutable production selectors are rebound to this synthetic fixture.
   // Execute the original entire migration, including its DO guard and DROP,
   // through the same nested dynamic EXECUTE used by the production workflow.
-  const mappedMigration=migration
+  const mappedMigration=fromLegacy(migration)
    .replaceAll('b5267eb8-7dda-408b-81ce-06112a18221a',profile)
    .replaceAll('2ddd1804-b1e5-4916-89fb-3b87fae11ee6',owner)
    .replaceAll('40eaae1b-8fd5-41e6-9806-c88ce6e9d7f2',successor)

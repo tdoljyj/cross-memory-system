@@ -15,6 +15,10 @@ const cloud=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const sha=v=>crypto.createHash('sha256').update(v).digest('hex'),id=()=>crypto.randomUUID();
 const envelope=()=>({contract:'clued.storage-credential/1',key_id:'synthetic',nonce:'N'.repeat(16),ciphertext:'X'.repeat(64)});
 const rpcName='public.whimwren_storage_owner_lifecycle_v1(text,jsonb)';
+// The upgrade migrations below are replayed as the sealed texts they are, and they pin the source hash of the function bodies they
+// upgrade; the rename expand rewrites those bodies. So this chain stops before the expand: the names are the old ones there and
+// the client wrapper (legacy-name-fixture.mjs) maps the whimwren_ spelling the test is written in.
+const renameExpand='20261216000000_whimwren_db_rename_expand_v1.sql';
 const wholeRootMigration='20261010150000_storage_owner_root_trash_scope_v2.sql';
 test('Native owner lifecycle, real migrations and synthetic Google observations',async t=>{
   const tempParent=await fs.realpath(os.tmpdir());
@@ -38,7 +42,7 @@ test('Native owner lifecycle, real migrations and synthetic Google observations'
     const renewalSignatures=['whimwren_private.ii_pub_clued_storage_refresh_worker_v1(text,jsonb)','whimwren_private.whimwren_storage_refresh_manage_v1(jsonb)'];
     const demandRuntimeSignatures=[renewalSignatures[0],'whimwren_private.storage_demand_due_v1(text)'];
     const renewalPredecessors=[],demandRuntimeSuccessorDefinitions=[];
-    for(const file of (await fs.readdir(path.join(cloud,'supabase/migrations'))).filter(n=>n.endsWith('.sql')).sort()){
+    for(const file of (await fs.readdir(path.join(cloud,'supabase/migrations'))).filter(n=>n.endsWith('.sql')&&n<renameExpand).sort()){
       if(file.endsWith('_storage_master_control_v1.sql'))wholeRootPreMasterDefinition=(await db.query('select pg_get_functiondef($1::regprocedure) def',[rpcName])).rows[0].def;
       if(file.endsWith('_storage_reconnect_retry_v1.sql'))reconnectRetryPredecessorDefinition=(await db.query('select pg_get_functiondef($1::regprocedure) def',[rpcName])).rows[0].def;
       if(file.endsWith('_storage_reconnect_refresh_default_v1.sql'))reconnectRefreshPredecessorDefinition=(await db.query('select pg_get_functiondef($1::regprocedure) def',[rpcName])).rows[0].def;
@@ -163,7 +167,7 @@ test('Native owner lifecycle, real migrations and synthetic Google observations'
       assert.equal(baseline.owner,'postgres');assert.equal(baseline.prosecdef,true);assert.deepEqual(baseline.proconfig,['search_path=""']);
       await db.query(sql);assert.deepEqual(await catalog(),baseline);
       const source=await fs.readFile(path.join(cloud,'supabase/migrations','20261010055701_storage_owner_lifecycle_v1.sql'),'utf8');
-      const original=source.slice(source.indexOf('create function public.whimwren_storage_owner_lifecycle_v1('));
+      const original=source.slice(source.indexOf('create function public.clued_storage_owner_lifecycle_v1('));
       const definition=original.slice(0,original.indexOf('end $$;')+'end $$;'.length).replace('create function','create or replace function');
       await db.query('begin');
       try{
