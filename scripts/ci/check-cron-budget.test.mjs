@@ -1,20 +1,20 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { selectSuites } from './ci-required-selection.mjs';
 
 const script = fileURLToPath(new URL('./check-cron-budget.mjs', import.meta.url));
-const repository = fileURLToPath(new URL('../../', import.meta.url));
 const worker = 'apps/example/wrangler.production.jsonc';
 const migration = 'apps/example/supabase/migrations/001_cron.sql';
 const successor = 'apps/example/supabase/migrations/002_cron.sql';
 const allowlist = 'scripts/ci/cron-budget-allowlist.json';
 
 function fixture(t) {
-  const root = mkdtempSync(path.join(repository, '.cron-budget-test-'));
+  const root = mkdtempSync(path.join(os.tmpdir(), 'cron-budget-test-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   execFileSync('git', ['init', '--quiet'], { cwd: root });
   function write(file, content) {
