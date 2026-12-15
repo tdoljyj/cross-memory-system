@@ -4,8 +4,8 @@
 // no whimwren_private schema, what goes in is translated to the old names and what comes back to the new
 // ones; roles, identity sequences, indexes and the rest that keep their old names are left alone. Once the
 // rename migration has run, nothing is translated. The rename migration itself is never translated.
-import fs from 'node:fs';
-const tokens = new Set(JSON.parse(fs.readFileSync(new URL('./legacy-name-tokens.json', import.meta.url), 'utf8')));
+import tokenList from './legacy-name-tokens.json' with { type: 'json' };
+const tokens = new Set(tokenList);
 export const toLegacy = s => s.replace(/\bwhimwren_[a-z0-9_]+\b/g, m => 'clued_' + m.slice(9));
 export const fromLegacy = s => s.replace(/\bclued_(private|storage_source|watchdog)\b/g, 'whimwren_$1')
   .replace(/\bclued_[a-z0-9_]+\b/g, m => tokens.has(m) ? 'whimwren_' + m.slice(6) : m);
