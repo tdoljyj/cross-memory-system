@@ -639,7 +639,7 @@ test('T10 a const directory is a top-level const only: a nested const of the sam
 });
 
 test('T11 a nested document a content-bound suite checks keeps that suite on its rule-B fallback beside a narrow group', (t) => {
-  const doc = 'skills/clued/references/engineering.md';
+  const doc = 'skills/whimwren/references/engineering.md';
   const { put, plan } = plannedCheckout(t, { [doc]: '# Engineering\n' });
   put(doc, '# Engineering, revised\n');
   put('lib/item.mjs', 'export const item = 2;\n');

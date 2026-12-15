@@ -20,7 +20,7 @@ BeamingFace 是一个让人发现有趣内容、好用应用和新玩法的数�
 
 - 正式域名：<https://beamingface.com>；开发域名：<https://dev.beamingface.com>（待完成绑定与上线核验）。
 - 切换前的现有网站与 Connect 入口：<https://kooyomi.com> · <https://kooyomi.com/connect>。
-- BeamingFace Skill：[Skill 入口](./skills/clued/SKILL.md) · [安装与更新说明](./skills/README.md)。供支持 Skill 的 Agent 读取和维护经授权的个人与项目上下文，也用于 BeamingFace 的开发与维护；技术兼容名称仍为 `clued`。
+- BeamingFace Skill：[Skill 入口](./skills/whimwren/SKILL.md) · [安装与更新说明](./skills/README.md)。供支持 Skill 的 Agent 读取和维护经授权的个人与项目上下文，也用于 BeamingFace 的开发与维护；技术兼容名称仍为 `clued`。
 - 使用 Skill 前，先在客户端连接 BeamingFace MCP 并完成授权，再启用 Skill。Skill 提供操作指引；安装 Skill 本身不会建立 MCP 连接、创建账户或增加访问权限。
 - MCP/OAuth 继续使用已注册的 `https://kooyumi.pixelgrav.com/mcp`；既有 `clued.pixelgrav.com` 连接保留各自的 resource、issuer 和 Binding。主站更名不迁移这些技术身份，不复制旧 token。
 - 产品运行时通过正式的 App / Web / Agent / MCP 入口访问 BeamingFace 服务。

@@ -12,12 +12,12 @@ import tempfile
 import zipfile
 
 
-__version__ = "1.0.2"
+__version__ = "1.0.3"
 REPOSITORY_ROOT = Path(__file__).absolute().parents[2]
 APP_ID = "asdk_app_6ad0cb1db0c48191a97bd2bd158836e3"
 PACKAGE_NAME = "dev-6ad0cb1db0c48191a97bd2bd158836e3"
-PACKAGE_VERSION = "1.0.3"
-SKILL_VERSION = "1.0.25"
+PACKAGE_VERSION = "1.0.4"
+SKILL_VERSION = "1.0.26"
 DESCRIPTION = "BeamingFace：授权的个人与项目上下文服务"
 INTERFACE = {
     "capabilities": [], "category": "Other", "defaultPrompt": None,
@@ -29,7 +29,7 @@ SKILL_FILES = (
     "references/engineering.md", "references/memory-operations.md",
 )
 METADATA_FILES = ("plugin.json", ".codex-plugin/plugin.json", ".app.json")
-ARCHIVE_FILES = tuple(sorted((*METADATA_FILES, *("skills/clued/" + p for p in SKILL_FILES))))
+ARCHIVE_FILES = tuple(sorted((*METADATA_FILES, *("skills/whimwren/" + p for p in SKILL_FILES))))
 TIMESTAMP = (1980, 1, 1, 0, 0, 0)
 MODE = (stat.S_IFREG | 0o644) << 16
 MAX_FILE_BYTES = 1024 * 1024
@@ -116,26 +116,26 @@ def validate_metadata(files):
 
 
 def source_files():
-    """No source override: the sole Skill root is this checkout's skills/clued."""
+    """No source override: the sole Skill root is this checkout's skills/whimwren."""
     repository = REPOSITORY_ROOT
     plugin = repository / "plugins/kooyumi"
-    skill = repository / "skills/clued"
+    skill = repository / "skills/whimwren"
     found = tree_files(plugin, ignore_python_cache=True)
     require(set(METADATA_FILES) <= set(found) <=
             set((*METADATA_FILES, "build_bundle.py", "test_build_bundle.py")), "plugin_inventory_invalid")
     require(tree_files(skill) == sorted(SKILL_FILES), "skill_inventory_invalid")
     files = {name: read_regular(plugin / name) for name in METADATA_FILES}
-    files.update({"skills/clued/" + name: read_regular(skill / name) for name in SKILL_FILES})
+    files.update({"skills/whimwren/" + name: read_regular(skill / name) for name in SKILL_FILES})
     validate_metadata(files)
     try:
-        text = files["skills/clued/SKILL.md"].decode("utf-8")
+        text = files["skills/whimwren/SKILL.md"].decode("utf-8")
         for name in SKILL_FILES:
-            files["skills/clued/" + name].decode("utf-8")
+            files["skills/whimwren/" + name].decode("utf-8")
     except UnicodeError as error:
         raise BundleError("skill_utf8_invalid") from error
     require(text.startswith("---\n") or text.startswith("---\r\n"), "skill_header_invalid")
     header = re.split(r"\r?\n---(?:\r?\n|$)", text, maxsplit=1)[0]
-    require(re.search(r"^name: clued\r?$", header, re.M) is not None and
+    require(re.search(r"^name: whimwren\r?$", header, re.M) is not None and
             re.search(r'^  version: "' + re.escape(SKILL_VERSION) + r'"\r?$', header, re.M) is not None,
             "skill_identity_mismatch")
     return files
@@ -195,7 +195,7 @@ def summary(path, raw, files):
     return {"status": "bundle_verified", "archive": str(path), "name": PACKAGE_NAME,
             "version": PACKAGE_VERSION, "skill_version": SKILL_VERSION,
             "app_ids": [APP_ID], "file_count": len(files), "files_sha256": hashes,
-            "skill_files_sha256": {name: digest for name, digest in hashes.items() if name.startswith("skills/clued/")},
+            "skill_files_sha256": {name: digest for name, digest in hashes.items() if name.startswith("skills/whimwren/")},
             "zip_sha256": hashlib.sha256(raw).hexdigest()}
 
 
@@ -216,7 +216,7 @@ def released_skill():
     finally:
         sys.path.pop(0)
     try:
-        reason = clued_components.unreleased_change("skill.clued", REPOSITORY_ROOT)
+        reason = clued_components.unreleased_change("skill.whimwren", REPOSITORY_ROOT)
     except (clued_components.BaseRefError, OSError, ValueError, KeyError) as error:
         raise BundleError("skill_release_unknown") from error
     require(reason is None, "skill_changed_without_version")

@@ -216,7 +216,7 @@ test('a changed agent contract makes the generated worker modules stale; the pri
 test('a changed skill makes the plugin copies stale; the printed command fixes it', () => {
   const dir = registeredCopy();
   try {
-    const skill = git(dir, 'ls-files', 'skills/clued').split('\n').find((f) => f.endsWith('.md'));
+    const skill = git(dir, 'ls-files', 'skills/whimwren').split('\n').find((f) => f.endsWith('.md'));
     fs.appendFileSync(path.join(dir, skill), '\nChanged after the plugin was built.\n');
     let r = cli(dir, '--base', 'HEAD', '--only', 'plugin');
     assert.equal(r.status, 1, r.stdout + r.stderr);

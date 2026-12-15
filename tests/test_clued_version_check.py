@@ -73,13 +73,13 @@ class HookTest(unittest.TestCase):
 
     def install_skill(self, relative: str, version: str | None, complete: bool = True) -> Path:
         target = self.home / relative
-        shutil.copytree(ROOT / "skills" / "clued", target)
+        shutil.copytree(ROOT / "skills" / "whimwren", target)
         skill = target / "SKILL.md"
         text = skill.read_text(encoding="utf-8")
         if version is None:
-            text = text.replace(f'metadata:\n  version: "{LOCAL["skill.clued"]}"\n', "")
+            text = text.replace(f'metadata:\n  version: "{LOCAL["skill.whimwren"]}"\n', "")
         else:
-            text = text.replace(f'version: "{LOCAL["skill.clued"]}"', f'version: "{version}"')
+            text = text.replace(f'version: "{LOCAL["skill.whimwren"]}"', f'version: "{version}"')
         skill.write_text(text, encoding="utf-8")
         if not complete:
             shutil.rmtree(target / "references")
@@ -95,7 +95,7 @@ class HookTest(unittest.TestCase):
 
     def test_current_everything_reports_one_line(self):
         service = self.serve(LOCAL)
-        self.install_skill(".claude/skills/clued", LOCAL["skill.clued"])
+        self.install_skill(".claude/skills/whimwren", LOCAL["skill.whimwren"])
         text = self.context({"hook_event_name": "SessionStart"}, CLUED_ORIGIN=service.origin)
         self.assertTrue(text.startswith("BeamingFace components current"), text)
         self.assertIn("compared with the service", text)
@@ -104,22 +104,22 @@ class HookTest(unittest.TestCase):
         path = self.install_skill(".claude/skills/synced/org_x/clued", None, complete=False)
         text = self.context({"hook_event_name": "SessionStart"}, CLUED_VERSION_CHECK="offline")
         self.assertIn(f"BeamingFace Skill at {path} has no version", text)
-        self.assertIn("upload the whole skills/clued folder", text)
+        self.assertIn("upload the whole skills/whimwren folder", text)
 
     def test_older_codex_copy_is_reported_against_the_service(self):
-        newer = dict(LOCAL, **{"skill.clued": bump(LOCAL["skill.clued"])})
+        newer = dict(LOCAL, **{"skill.whimwren": bump(LOCAL["skill.whimwren"])})
         service = self.serve(newer)
-        path = self.install_skill("codex/skills/clued", LOCAL["skill.clued"])
+        path = self.install_skill("codex/skills/whimwren", LOCAL["skill.whimwren"])
         text = self.context({"hook_event_name": "SessionStart"}, CLUED_ORIGIN=service.origin,
                             CODEX_HOME=str(self.home / "codex"))
-        self.assertIn(f"BeamingFace Skill at {path} is version {LOCAL['skill.clued']}, "
-                      f"the latest is {newer['skill.clued']}", text)
-        self.assertIn("This checkout is older than the BeamingFace service: skill.clued", text)
+        self.assertIn(f"BeamingFace Skill at {path} is version {LOCAL['skill.whimwren']}, "
+                      f"the latest is {newer['skill.whimwren']}", text)
+        self.assertIn("This checkout is older than the BeamingFace service: skill.whimwren", text)
 
     def test_same_version_with_missing_files_is_reported(self):
-        path = self.install_skill(".claude/skills/clued", LOCAL["skill.clued"], complete=False)
+        path = self.install_skill(".claude/skills/whimwren", LOCAL["skill.whimwren"], complete=False)
         text = self.context({"hook_event_name": "SessionStart"}, CLUED_VERSION_CHECK="offline")
-        self.assertIn(f"BeamingFace Skill at {path} is version {LOCAL['skill.clued']} but its files differ", text)
+        self.assertIn(f"BeamingFace Skill at {path} is version {LOCAL['skill.whimwren']} but its files differ", text)
         self.assertIn("missing: references/", text)
 
     def test_unreleased_contract_is_explained(self):
@@ -153,13 +153,13 @@ class HookTest(unittest.TestCase):
         self.assertIn("needs no Skill reinstall", text)
 
     def test_bundled_contract_is_an_old_package_even_with_a_current_version(self):
-        path = self.install_skill(".claude/skills/clued", LOCAL["skill.clued"])
+        path = self.install_skill(".claude/skills/whimwren", LOCAL["skill.whimwren"])
         (path / "references" / "agent-contract.md").write_text("legacy\n", encoding="utf-8")
         text = self.context({"hook_event_name": "SessionStart"}, CLUED_VERSION_CHECK="offline")
         self.assertIn("carries a bundled agent contract", text)
 
     def test_contract_change_does_not_make_a_current_skill_stale(self):
-        self.install_skill(".claude/skills/clued", LOCAL["skill.clued"])
+        self.install_skill(".claude/skills/whimwren", LOCAL["skill.whimwren"])
         text = self.context(self.resume({"status": "restored",
                             "contract_version": int(LOCAL["agent-contract"]) + 1,
                             "clued_components": {"versions": dict(LOCAL, **{

@@ -677,7 +677,10 @@ COMMIT_VALUE_OPTIONS = {"--author", "--date", "--cleanup", "--pathspec-from-file
 
 
 def tool_suffix(name: str) -> str:
-    return name.rsplit("__", 1)[-1].lower() if name else ""
+    suffix = name.rsplit("__", 1)[-1].lower() if name else ""
+    # The service is being renamed to Whimwren (Task 489152fa). Until the old
+    # tool names are removed (batch B8), whimwren_* is the same tool as clued_*.
+    return "clued_" + suffix[len("whimwren_"):] if suffix.startswith("whimwren_") else suffix
 
 
 def project_dir(payload: dict) -> Path:

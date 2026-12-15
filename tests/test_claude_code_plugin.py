@@ -31,7 +31,7 @@ class PluginLayoutTest(unittest.TestCase):
 
     def test_only_tracked_source_files_count(self) -> None:
         # An untracked file in the source (a .DS_Store, a draft) is neither copied nor reported.
-        stray = ROOT / "skills" / "clued" / "references" / "untracked-draft-for-test.md"
+        stray = ROOT / "skills" / "whimwren" / "references" / "untracked-draft-for-test.md"
         self.assertFalse(stray.exists())
         stray.write_text("draft\n", encoding="utf-8")
         try:
@@ -52,7 +52,7 @@ class PluginLayoutTest(unittest.TestCase):
         self.assertFalse((PLUGIN / ".mcp.json").exists())
         # claude.ai and Cowork refuse a plugin with a top-level bin/.
         self.assertFalse((PLUGIN / "bin").exists())
-        self.assertTrue((PLUGIN / "skills" / "clued" / "SKILL.md").is_file())
+        self.assertTrue((PLUGIN / "skills" / "whimwren" / "SKILL.md").is_file())
 
     def test_marketplace_lists_the_plugin(self) -> None:
         market = load(MARKETPLACE)

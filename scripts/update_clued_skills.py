@@ -12,8 +12,8 @@ import uuid
 __version__ = "1.0.2"
 
 SOURCE = Path(__file__).resolve().parents[1] / 'skills'
-NAME = 'clued'
-RETIRED_NAMES = ('clued-developer', 'clued-user', 'clued-continuity')
+NAME = 'whimwren'
+RETIRED_NAMES = ('clued', 'clued-developer', 'clued-user', 'clued-continuity')
 
 
 def is_link(path):
@@ -44,7 +44,7 @@ def released_change(repository):
     finally:
         sys.path.pop(0)
     try:
-        return clued_components.unreleased_change('skill.clued', repository)
+        return clued_components.unreleased_change('skill.whimwren', repository)
     except clued_components.BaseRefError as error:
         return f'cannot tell which commit released the Skill: {error}'
 

@@ -62,6 +62,27 @@ class PlacementTests(unittest.TestCase):
         self.assertEqual(failures, [])
         self.assertTrue(any("pending-split" in notice for notice in notices))
 
+    def test_whimwren_rename_reads_a_base_with_the_old_identity(self):
+        # Whimwren rename (Task 489152fa): the base before the rename has the old schema and Skill id; the head the new.
+        base = split(legacy())
+        head = copy.deepcopy(base)
+        head["skills/whimwren/SKILL.md"] = head.pop("skills/clued/SKILL.md")
+
+        def rename(m):
+            m["schema"] = "whimwren.components/1"
+            m["components"][0].update(id="skill.whimwren", root="skills/whimwren")
+        change_manifest(head, rename)
+        self.assertEqual(checker.components(base)["skill.clued"]["root"], "skills/clued")
+        self.assertEqual(checker.components(head)["skill.whimwren"]["root"], "skills/whimwren")
+        self.assertEqual(self.check(base, head, lambda: production(legacy()))[0], [])
+        for broken in (lambda m: m["components"].append({"id": "skill.clued", "kind": "skill", "root": "skills/clued"}),
+                       lambda m: m["components"][0].update(root="skills/clued"),
+                       lambda m: m.update(schema="other.components/1")):
+            tree = copy.deepcopy(head)
+            change_manifest(tree, broken)
+            with self.assertRaises(ValueError):
+                checker.components(tree)
+
     def test_legacy_pending_does_not_read_production(self):
         failures, notices = self.check(legacy(), legacy(), lambda: self.fail("premature production read"))
         self.assertEqual(failures, [])
