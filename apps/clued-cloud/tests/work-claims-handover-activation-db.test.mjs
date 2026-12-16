@@ -109,38 +109,35 @@ test('qualified activation drains legacy execution, preserves private holder and
     // Only the isolated fixture's database owner calls this. Production needs
     // a separately approved exact migration bound to real consumer evidence.
     assert.equal((await admin.query('select clued_private.work_claim_execution_activate_v1($1) v',['f'.repeat(40)])).rows[0].v.status,'activated');
-    assert.ok(!(await command({action:'revocations_list'})).revocations.some(row=>row.head_sha==='d'.repeat(40)),
-      'historical metered head on a released claim is not drained again');
-    assert.ok((await command({action:'revocations_list'})).revocations.some(row=>row.head_sha==='e'.repeat(40)
-      && row.pr_ref===null && row.workflow==='clued-g4-database.yml'),'unbound dispatch uses its actual target');
+    // f6c8dcd7（PLAN-f6c8dcd7-A2 §3，方案 A）：capture 不再写撤销待办，激活的排空于是没有任何待办要等——当场完成，
+    // 认领不留在 execution_handover_pending，也没有历史 head 的待办行。
+    assert.deepEqual((await command({action:'revocations_list'})).revocations,[]);
+    assert.deepEqual((await admin.query(`select
+      (select count(*) from clued_private.work_claim_revocation_outbox_v1 where state<>'acknowledged')::int pending_outboxes,
+      (select count(*) from clued_private.work_claim_publications_v1 where state='open')::int open_publications`)).rows[0],
+      {pending_outboxes:0,open_publications:0});
     assert.deepEqual((await admin.query(`select claim_id,fence,lease_version,lease_key_hash,bound_pr,admitted_heads,renewals,
       expires_at,hard_deadline_at,write_set,trigger_refs,copy_index from clued_private.work_claims_v1 order by claim_id`)).rows,before);
     const state=async id=>(await admin.query('select lease_key_required,execution_epoch,execution_handover_pending from clued_private.work_claims_v1 where claim_id=$1',[id])).rows[0];
     assert.equal((await state(next.claim.claim_id)).lease_key_required,true);
-    assert.equal((await state(next.claim.claim_id)).execution_handover_pending,true);
+    assert.equal((await state(next.claim.claim_id)).execution_handover_pending,false,'the activation drain has nothing left to wait for');
     assert.equal((await state(unrelated.claim.claim_id)).lease_key_required,false);
     const authorize=()=>call('clued_work_renew_v1',{action:'authorize_head',scope:'global',claim_id:next.claim.claim_id,
       fence:next.claim.fence,lease_version:next.claim.lease_version,lease_key:next.lease_key,repository:'owner/repository',
       pr_ref:'owner/repository#8',head_sha:'b'.repeat(40),target_branch:'main',idempotency_key:uuid()});
-    assert.equal((await authorize()).error_code,'work_claim_handover_pending');
-    const acknowledge=async()=>{
-      const outboxes=(await command({action:'revocations_list'})).revocations;
-      assert.ok(outboxes.length);
-      for(const outbox of outboxes) assert.equal((await command({action:'revocation_ack',outbox_id:outbox.outbox_id,
-        execution_epoch:outbox.execution_epoch,evidence:{checks_revoked:true,auto_merge_disabled:true,dispatch_revoked:true}})).status,'committed');
-    };
-    await acknowledge();assert.equal((await state(next.claim.claim_id)).execution_handover_pending,false);
-    assert.equal((await authorize()).status,'committed');
+    assert.equal((await authorize()).status,'committed','the guarded claim authorizes in the new epoch at once');
     assert.equal((await admit(next.claim,'owner/repository#8','b'.repeat(40))).verdict,'ADMITTED');
-    const realHandover=await handover(next.claim.claim_id);assert.equal(realHandover.result.status,'pending');
-    await acknowledge();
-    assert.equal((await state(next.claim.claim_id)).execution_handover_pending,true,'activation ACK cannot collect a later receiving delivery');
+    // f6c8dcd7（PLAN-f6c8dcd7-A2 §3，方案 A）：网页交接当场出文字并签发钥匙，不再等撤销队列；接手不产生新的待办行。
+    const realHandover=await handover(next.claim.claim_id);
+    assert.equal(realHandover.result.status,'committed');
+    assert.match(realHandover.result.lease_key,/^clued_lk_[0-9a-f]{64}$/);
+    assert.equal((await state(next.claim.claim_id)).execution_handover_pending,false,'the handover clears the flag on the spot');
     assert.deepEqual((await admin.query(`select
-      (select count(*) from clued_private.work_claim_revocation_outbox_v1 where state='pending')::int pending_outboxes,
-      (select count(*) from clued_private.work_claim_publications_v1 where state='open')::int open_publications`)).rows[0],
-      {pending_outboxes:0,open_publications:0});
-    const collected=(await native.query('select public.clued_work_claim_handover_v1($1::jsonb) v',
-      [{action:'collect',delivery_id:realHandover.result.delivery_id}])).rows[0].v;
+      (select count(*) from clued_private.work_claim_handover_deliveries_v1 where claim_id=$1 and delivered_at is null)::int pending_deliveries,
+      (select count(*) from clued_private.work_claim_revocation_outbox_v1 where claim_id=$1 and state<>'acknowledged')::int pending_outboxes,
+      (select count(*) from clued_private.work_claim_publications_v1 where claim_id=$1 and state='open')::int open_publications`,
+      [next.claim.claim_id])).rows[0],{pending_deliveries:0,pending_outboxes:0,open_publications:0});
+    const collected=realHandover.result;
     assert.equal(collected.status,'committed');assert.ok(collected.lease_key);
     await admin.query(`update clued_private.work_claims_v1 set hard_deadline_at=clock_timestamp()+interval '1 hour',
       expires_at=clock_timestamp()+interval '1 hour' where claim_id=$1`,[collected.claim.claim_id]);

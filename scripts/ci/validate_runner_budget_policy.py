@@ -413,10 +413,9 @@ LONG_TERM_HOSTED_JOBS = {
         # Task 73ec65dd（PLAN-train-executor-credential-20261205 块 C）: id-token: write for the GitHub identity proof (was 928433db…).
         # 癸′（任务 1a84f92a，PLAN-cicd-endstate-v3-20261130 §4.3）: the deleted scaffold workflow leaves the workflow_run triggers.
         "control_sha256": "dc44e31ead6537582b6fb9d8b19c7d4e20c46995422a220d765fb33afeb289a7",
+        # f6c8dcd7（PLAN-f6c8dcd7-A2 §3.4b）: revoke 作业已删（交接当场发钥匙，新路不再写撤销待办），长期托管作业只剩 tick。
         "jobs": {
-            "tick": "3d34b02f5ae0bd92ba70d5f726cab9252e3a005d583601331b6904bb227e0fa2",
-            # 任务 cd0d752d（PLAN-cd0d752d-revocation-ack-20261215 A′）: the work-claim revocation consumer, a schedule-only job.
-            "revoke": "0daa209ef9e5aca5b11c619dc0f18709b05d827230f5acd5d56a61136a8ec0a0"
+            "tick": "3d34b02f5ae0bd92ba70d5f726cab9252e3a005d583601331b6904bb227e0fa2"
         }
     },
     "clued-boarding.yml": {
