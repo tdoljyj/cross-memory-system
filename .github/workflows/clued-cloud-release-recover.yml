@@ -68,7 +68,7 @@ jobs:
     # The steps' own timeouts (76) plus five minutes for the runner's set-up and post steps.
     timeout-minutes: 81
     # The deploy token is this environment's secret (deployment branches main only).
-    environment: clued-release
+    environment: whimwren-release
     permissions:
       contents: read
       actions: read
@@ -109,8 +109,8 @@ jobs:
           CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
           NODE_OPTIONS: ''
           GH_TOKEN: ${{ github.token }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLUED_CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
         run: '"$CLUED_NODE_BIN" scripts/release-worker-versions.mjs recover --out .sites-runtime/release-evidence/worker-recover.json'
       - name: Preserve recovery evidence
         if: ${{ always() }}

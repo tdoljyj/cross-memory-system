@@ -32,15 +32,15 @@ jobs:
         uses: ./.github/actions/ci-temporary-storage
       - name: Check test account credentials
         env:
-          CLUED_E2E_EMAIL: ${{ secrets.CLUED_E2E_EMAIL }}
-          CLUED_E2E_PASSWORD: ${{ secrets.CLUED_E2E_PASSWORD }}
+          CLUED_E2E_EMAIL: ${{ secrets.WHIMWREN_E2E_EMAIL }}
+          CLUED_E2E_PASSWORD: ${{ secrets.WHIMWREN_E2E_PASSWORD }}
         run: |
           test -n "$CLUED_E2E_EMAIL"
           test -n "$CLUED_E2E_PASSWORD"
       - name: Run the production Information Flow chain
         env:
-          CLUED_E2E_EMAIL: ${{ secrets.CLUED_E2E_EMAIL }}
-          CLUED_E2E_PASSWORD: ${{ secrets.CLUED_E2E_PASSWORD }}
+          CLUED_E2E_EMAIL: ${{ secrets.WHIMWREN_E2E_EMAIL }}
+          CLUED_E2E_PASSWORD: ${{ secrets.WHIMWREN_E2E_PASSWORD }}
         run: node evals/information-flow-prod/run.mjs --evidence-out prod-e2e-evidence.json
       - name: Preserve evidence
         if: always()

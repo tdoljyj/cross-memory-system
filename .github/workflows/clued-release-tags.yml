@@ -46,14 +46,14 @@ jobs:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: clued-release
+    environment: whimwren-release
     permissions:
       actions: read
       contents: read
     steps:
       - name: Require the tag token
         env:
-          TAG_TOKEN: ${{ secrets.CLUED_RELEASE_TAG_TOKEN }}
+          TAG_TOKEN: ${{ secrets.WHIMWREN_RELEASE_TAG_TOKEN }}
           TMPDIR: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
           TEMP: ${{ runner.temp }}
@@ -69,7 +69,7 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
           fetch-tags: true
-          token: ${{ secrets.CLUED_RELEASE_TAG_TOKEN }}
+          token: ${{ secrets.WHIMWREN_RELEASE_TAG_TOKEN }}
       - name: Configure job temporary storage
         uses: ./.github/actions/ci-temporary-storage
       - name: Product version tag

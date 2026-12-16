@@ -80,9 +80,9 @@ test('publisher compiler: the fleet release is dispatched by the Owner or called
   const p=source('fleet_replay_successor'),original=p.workflow_definition;
   assert.deepEqual(Object.keys(original.on).sort(),['workflow_call','workflow_dispatch']);
   assert.deepEqual(original.on.workflow_call,{inputs:{mode:{type:'string',required:true},migrations:{type:'string',default:''},
-    fleet_release_run:{type:'string',default:''}},secrets:{CLUED_PRODUCTION_BACKUP_KEY:{required:true},
-    CLUED_ATTESTATION_DATABASE_URL_V2:{required:true},CLUED_MIGRATION_DATABASE_URL:{required:true},
-    CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2:{required:false}}});
+    fleet_release_run:{type:'string',default:''}},secrets:{WHIMWREN_PRODUCTION_BACKUP_KEY:{required:true},
+    WHIMWREN_ATTESTATION_DATABASE_URL_V2:{required:true},WHIMWREN_MIGRATION_DATABASE_URL:{required:true},
+    WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2:{required:false}}});
   // Task 976a131c PR-2: the release job also runs after a skipped or failed replay job, never after a cancellation.
   assert.equal(String(original.jobs.release.if).replace(/\s+/g,' ').trim(),FLEET_RELEASE_CONDITION);
   const compile=v=>compilePublisherSource(file,p.source_yaml,{parseYaml:()=>v,source_kind:'fleet_replay_successor',
@@ -93,9 +93,9 @@ test('publisher compiler: the fleet release is dispatched by the Owner or called
     v=>delete v.on.workflow_dispatch,v=>v.on.workflow_call.inputs.expected_release_sha={type:'string',default:''},
     v=>v.on.workflow_call.inputs.mode.default='migrate',
     // The deploy token is optional, so the migrate call need not pass it: required, or not declared, is refused.
-    v=>v.on.workflow_call.secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2={required:true},
-    v=>delete v.on.workflow_call.secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2,
-    v=>delete v.on.workflow_call.secrets.CLUED_MIGRATION_DATABASE_URL,
+    v=>v.on.workflow_call.secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2={required:true},
+    v=>delete v.on.workflow_call.secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2,
+    v=>delete v.on.workflow_call.secrets.WHIMWREN_MIGRATION_DATABASE_URL,
     v=>v.jobs.release.if=FLEET_RELEASE_CONDITION.replace("(github.event_name == 'push' && (inputs.mode == 'migrate' || ((inputs.mode == 'deploy' || inputs.mode == 'release') && github.run_attempt == '1')))","(github.event_name == 'push')"),
     v=>v.jobs.release.if=without(FLEET_RELEASE_CONDITION,"github.ref == 'refs/heads/main' && "),
     v=>v.jobs.release.if=FLEET_RELEASE_CONDITION.replace("github.event_name == 'push'","github.event_name == 'schedule'"),
@@ -154,7 +154,7 @@ test('publisher compiler: the fleet release registers with its credential-free W
   const replay=v.jobs[REPLAY_JOB];
   assert.equal(replay.environment,undefined);
   assert.doesNotMatch(JSON.stringify(replay),/secrets|id-token|github\.token/i);
-  assert.equal(v.jobs.release.environment,'clued-release');
+  assert.equal(v.jobs.release.environment,'whimwren-release');
   assert.equal(v.jobs.release.needs,REPLAY_JOB);
   assert.equal(String(v.jobs.release.if).replace(/\s+/g,' ').trim(),'!cancelled() && '+MIGRATE_ON_MAIN_CONDITION);
   assert.equal(String(replay.if).replace(/\s+/g,' ').trim(),REPLAY_CONDITION);

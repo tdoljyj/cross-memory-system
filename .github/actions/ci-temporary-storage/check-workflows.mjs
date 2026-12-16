@@ -152,11 +152,14 @@ const REGISTERED_PRE_BOOTSTRAP = [
     "conditional_checkout_implied_by_guard": false
   },
   {
+    // Whimwren rename B4-2: the admit job runs in whimwren-admission and reads
+    // secrets.WHIMWREN_ADMISSION_CLUED_TOKEN (was clued-admission / secrets.CLUED_ADMISSION_CLUED_TOKEN;
+    // was workflow 03528c7c…, definition 6feee13f…). The guard step (index 1) and the bootstrap step are unchanged.
     "file": "clued-native617-admission-dispatch.yml",
     "job": "admit",
     "lifecycle": "native617-read-guard-v1",
-    "workflow_sha256": "03528c7c651114476d596e16944643108743681024bc32a54760f8ad93dbe460",
-    "definition_sha256": "6feee13f778e83c15457e15d31c613bdd16d56c1c4d93f03a7b4368a55ca18d4",
+    "workflow_sha256": "0520ed9ff374de178903fb14e8689074cd699a791e1eee5864d63d3a543e3322",
+    "definition_sha256": "1b537a1440b05d1d8b9536c70cdc7ecbad024071ba07060386ced7b7e9a5acb3",
     "guardIndex": 1,
     "bootstrapIndex": 3,
     "guard_step_sha256": "273979e088d94cb400ee370a03d56520df0b6723c4e7f0a2284eb4e3fd77c903",

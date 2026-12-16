@@ -33,9 +33,9 @@ const FLEET_REPLAY_KIND='fleet_replay_successor';
 // the release call alone. Push is never this workflow's own trigger.
 export const PUBLISHER_MIGRATE_ON_MAIN_CONDITION="github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) || (github.event_name == 'push' && (inputs.mode == 'migrate' || ((inputs.mode == 'deploy' || inputs.mode == 'release') && github.run_attempt == '1'))))";
 const FLEET_CALL=Object.freeze({inputs:{mode:{type:'string',required:true},migrations:{type:'string',default:''},
-  fleet_release_run:{type:'string',default:''}},secrets:{CLUED_PRODUCTION_BACKUP_KEY:{required:true},
-  CLUED_ATTESTATION_DATABASE_URL_V2:{required:true},CLUED_MIGRATION_DATABASE_URL:{required:true},
-  CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2:{required:false}}});
+  fleet_release_run:{type:'string',default:''}},secrets:{WHIMWREN_PRODUCTION_BACKUP_KEY:{required:true},
+  WHIMWREN_ATTESTATION_DATABASE_URL_V2:{required:true},WHIMWREN_MIGRATION_DATABASE_URL:{required:true},
+  WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2:{required:false}}});
 // The release job of the fleet source runs after the replay job whatever its result, never after a cancellation: its require
 // step decides (constraint 5). Exactly this text; always() or another spelling is not accepted.
 export const PUBLISHER_FLEET_RELEASE_CONDITION=`!cancelled() && ${PUBLISHER_MIGRATE_ON_MAIN_CONDITION}`;
@@ -43,7 +43,11 @@ export const PUBLISHER_REPLAY_CONDITION="inputs.mode == 'preflight' && inputs.fl
 export const PUBLISHER_ROLLBACK_CONDITION="always() && needs.release.outputs.rollback == 'needed'";
 const ROLLBACK_KEYS=Object.freeze(['needs','if','runs-on','timeout-minutes','environment','permissions','defaults','steps']);
 const ROLLBACK_OUTPUTS=Object.freeze({rollback:'${{ steps.hand_rollback.outputs.rollback }}',record:'${{ steps.hand_rollback.outputs.record }}'});
-const ROLLBACK_TOKEN='${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}';
+// Whimwren rename B4-2: the production release environment. The current source names it whimwren-release; the two
+// historical pinned sources (legacy_predecessor, gated_successor) keep the old name clued-release byte for byte. The old
+// environment is not deleted in B4-2 (clued-merge-reconcile still uses it), so both names are the same production gate.
+const RELEASE_ENVIRONMENT=Object.freeze(['clued-release','whimwren-release']);
+const ROLLBACK_TOKEN='${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}';
 const ROLLBACK_CREDENTIAL=/\bsecrets\b|id-token|github\.token/i;
 const REPLAY_KEYS=Object.freeze(['if','runs-on','timeout-minutes','permissions','outputs','steps']);
 const REPLAY_RUNNER='windows-2025';
@@ -115,7 +119,7 @@ export function compilePublisherSource(file,text,{parseYaml,accepted_roles,sourc
     if(!legacy&&!fleet&&(!same(job['runs-on'],probe?PUBLISHER_PROBE_LABELS:PUBLISHER_LABELS)||job.needs!=='admission-gate'||
       condition(job.if)!==(production?PUBLISHER_JOB_CONDITION:probe?PUBLISHER_PROBE_CONDITION:PUBLISHER_QUALIFY_CONDITION)))
       bad('exact one-shot route/gate/main/Owner/mode condition');
-    if(production&&job.environment!=='clued-release')bad('production environment');
+    if(production&&!RELEASE_ENVIRONMENT.includes(job.environment))bad('production environment');
     const digests={};
     for(const step of job.steps) {
       if(!plain(step)||step.uses!==undefined&&step.run!==undefined)bad('step form');
@@ -163,7 +167,7 @@ function fleetReplayJob(job) {
 function fleetRollbackJob(job,release) {
   if(!keys(job,ROLLBACK_KEYS)||job.needs!=='release'||condition(job.if)!==PUBLISHER_ROLLBACK_CONDITION||
     job['runs-on']!=='ubuntu-24.04'||!Number.isInteger(job['timeout-minutes'])||job['timeout-minutes']<1||
-    job.environment!=='clued-release'||!same(job.permissions,{contents:'read'})||!plain(release)||
+    job.environment!=='whimwren-release'||!same(job.permissions,{contents:'read'})||!plain(release)||
     !same(release.outputs,ROLLBACK_OUTPUTS)||!Array.isArray(job.steps)||!job.steps.length)bad('exact fleet rollback job');
   const {steps,...rest}=job;
   if(ROLLBACK_CREDENTIAL.test(JSON.stringify(rest)))bad('exact fleet rollback job');

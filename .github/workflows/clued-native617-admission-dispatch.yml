@@ -84,7 +84,7 @@ jobs:
       (github.ref == 'refs/heads/main')
     runs-on: [self-hosted, Linux, X64, clued, trust-internal, handover-native-control-once]
     timeout-minutes: 5
-    environment: clued-admission
+    environment: whimwren-admission
     steps:
       # Re-review 4, m6: the default branch as it is now, so a re-run of an
       # old run does not replay that run's older code with today's secrets.
@@ -106,7 +106,7 @@ jobs:
           ADMIT_CLAIM_ID: ${{ inputs.claim_id }}
           ADMIT_SCOPE: ${{ inputs.scope }}
           CLUED_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          CLUED_CONTEXT_READ_TOKEN: ${{ secrets.CLUED_ADMISSION_CLUED_TOKEN }}
+          CLUED_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/ci/clued-work-admission.mjs --mode dispatch-admit
       - name: Export the closed local natural R9 packet

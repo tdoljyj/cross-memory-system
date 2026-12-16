@@ -623,17 +623,12 @@ class LongTermHostedTests(unittest.TestCase):
                           ("clued-cloud-release-recover.yml", "halt"),
                           # Task 51776de0: the fleet publish called workflow.
                           ("clued-fleet-publish.yml", "plan"), ("clued-fleet-publish.yml", "previous-interfaces"),
-                          ("clued-fleet-publish.yml", "fleet-publish"),
-                          # Task 489152fa (PLAN-489152fa-B4-runner-20261216, revision 39): the one-off secret copy,
-                          # deleted with the file at B4-2.
-                          ("whimwren-secrets-copy.yml", "copy-admission"), ("whimwren-secrets-copy.yml", "copy-ci-jit"),
-                          ("whimwren-secrets-copy.yml", "copy-release"), ("whimwren-secrets-copy.yml", "copy-repository")})
-        # 报告计数含发布工作流由注册表派生的两个长期托管作业（表里 15 + 派生 2 + 抄值 4；任务 489152fa 加抄值 4 个；任务 f6c8dcd7 删 revoke，22→21）。
-        self.assertEqual(report["long_term_hosted_jobs"], 21)
+                          ("clued-fleet-publish.yml", "fleet-publish")})
+        # 报告计数含发布工作流由注册表派生的两个长期托管作业（表里 15 + 派生 2；任务 f6c8dcd7 删 revoke，22→21；B4-2 删抄值 4 个，21→17）。
+        self.assertEqual(report["long_term_hosted_jobs"], 17)
         self.assertEqual(policy.LONG_TERM_HOSTED_RUNNERS,
                          {"clued-boarding.yml": "ubuntu-24.04", "clued-vuln-scan.yml": "ubuntu-24.04",
-                          "clued-cloud-release-recover.yml": "ubuntu-24.04", "clued-fleet-publish.yml": "ubuntu-24.04",
-                          "whimwren-secrets-copy.yml": "ubuntu-24.04"})
+                          "clued-cloud-release-recover.yml": "ubuntu-24.04", "clued-fleet-publish.yml": "ubuntu-24.04"})
         self.assertEqual(policy.LONG_TERM_HOSTED_JOB_RUNNERS,
                          {("clued-boarding.yml", "affected-part-windows"): "windows-2025",
                           ("clued-cloud-production-release.yml", "previous-interfaces"): "windows-2025",
@@ -996,7 +991,7 @@ class SinglePoolPlacementTests(unittest.TestCase):
                          {"clued-cloud-tests", "ci-suites", "migration-verify", "ci-suites-windows"})
         # 缺陷 216：四个必需名由 <job>-verdict 汇总作业产出。
         self.assertEqual({job for (file, job), kind in kinds.items() if kind == "placed-verdict"},
-                         {"clued-cloud-tests-verdict", "clued-cloud-tests-verdict-verdict", "ci-suites-verdict",
+                         {"clued-cloud-tests-verdict", "ci-suites-verdict",
                           "migration-verify-verdict", "ci-suites-windows-verdict"})
         linux = texts["clued-required-tests.yml"]
         route = "    runs-on: ${{ fromJSON(needs.place.outputs.linux) }}\n"

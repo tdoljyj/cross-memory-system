@@ -14,6 +14,9 @@ const LANDED_CHECK = 'kooyumi-train-landed';
 const LANDED_CHECKS = [LANDED_CHECK, 'whimwren-train-landed'];
 const STAGING_GUARDS = ['creation', 'update', 'deletion'];
 // 列车 App 私钥只在这个环境里，持有身份的作业都会留下部署记录。
+// Whimwren rename B4-2：暂不改名。这个常量被钉在录制夹具 scripts/ci/fixtures/retrigger-counter/responses.json 的路由与部署
+// 记录里（/environments/clued-admission、environment: clued-admission）；B4-2 不动旧环境，旧环境里仍是同样的值，所以保持旧名，
+// 连同夹具一起在 B7/B8 删旧环境时换。
 const ENVIRONMENT = 'clued-admission';
 const DEPLOYMENT_END = new Set(['success', 'failure', 'error', 'inactive']);
 const DEPLOYMENTS_QUERY = 'query($owner:String!,$name:String!,$env:String!,$after:String){repository(owner:$owner,name:$name){' +
