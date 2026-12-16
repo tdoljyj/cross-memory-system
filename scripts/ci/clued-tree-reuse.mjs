@@ -43,7 +43,7 @@ export const TARGETS = Object.freeze({
   // 戊′ (PLAN-cicd-endstate-v3-20261130 §1.3): the light checks run on the PR head (clued-boarding.yml), not on S or main, so
   // jobs (what a run of S has) leaves them out. prRunJobs: the jobs a PR run of this workflow had (the PR-run proofs below); 丁′
   // ended PR runs of it, so only recorded runs have them, and the list goes with those proofs when they are deleted.
-  'clued-required-tests.yml': { proof: 'ancestry', jobs: Object.freeze(['clued-cloud-tests', 'whimwren-cloud-tests', 'ci-suites', 'migration-verify']),
+  'clued-required-tests.yml': { proof: 'ancestry', jobs: Object.freeze(['whimwren-cloud-tests', 'ci-suites', 'migration-verify']),
     prRunJobs: Object.freeze(['clued-cloud-tests', 'ci-suites', 'migration-verify', 'gitleaks', 'trivy', 'contract-placement']) },
   'clued-required-tests-windows.yml': { proof: 'ancestry', jobs: Object.freeze(['ci-suites-windows']) },
 });

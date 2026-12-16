@@ -642,7 +642,7 @@ test('托管执行者身份：两个端口默认仍拒托管准入 App，只有�
   }
 });
 
-test('托管列车工作流：环境 clued-admission、检出默认分支、同组一拍不取消、触发集合、自救步骤', () => {
+test('托管列车工作流：环境 whimwren-admission、检出默认分支、同组一拍不取消、触发集合、自救步骤', () => {
   const text = fs.readFileSync(path.join(ROOT, '.github/workflows/clued-train-hosted.yml'), 'utf8');
   assert.match(text, /^name: clued-train-hosted$/m);
   // Triggers: the hosted admission, the boarding gate (v3 §1.3), the two
@@ -679,7 +679,7 @@ test('托管列车工作流：环境 clued-admission、检出默认分支、同�
   assert.equal((tick.match(/^ {10}GITHUB_TOKEN: \$\{\{ github\.token \}\}$/gm) ?? []).length, 2);
   // The environment's keys only for main; the default branch is checked out, and for the rescue main as it was at the executor's last
   // landing (a commit of main's own history), both without credentials.
-  assert.match(tick, /^ {4}environment: clued-admission$/m);
+  assert.match(tick, /^ {4}environment: whimwren-admission$/m);
   assert.match(tick, /^ {4}if: github\.ref == 'refs\/heads\/main'$/m);
   const checkouts = [...tick.matchAll(/uses: actions\/checkout@[0-9a-f]{40}[^\n]*\n {8}with:\n((?: {10}.*\n)+)/g)].map(m => m[1]);
   assert.equal(checkouts.length, 2);
@@ -701,7 +701,7 @@ test('托管列车工作流：环境 clued-admission、检出默认分支、同�
   assert.match(tick, /^ {8}run: GITHUB_WORKSPACE="\$PWD" node scripts\/ci\/clued-train-hosted\.mjs$/m);
   assert.match(tick, /- name: The tick on main failed\n {8}if: steps\.tick\.outcome == 'failure'\n {8}run: exit 1\n/);
   // Both ticks hold the same three secrets; no other step does.
-  assert.equal((tick.match(/secrets\.CLUED_ADMISSION_APP_KEY/g) ?? []).length, 2);
+  assert.equal((tick.match(/secrets\.WHIMWREN_ADMISSION_APP_KEY/g) ?? []).length, 2);
 });
 
 // 庚′ 尾段（PLAN-s6v3-geng-tail-20261201 §2、§5 G1、G2）：main() 在打开托管通道之前给 S 上跑完的运行记账；记账出任何错只多一行

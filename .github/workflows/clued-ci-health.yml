@@ -63,7 +63,7 @@ jobs:
         if: >-
           github.event_name != 'pull_request' &&
           steps.health.outputs.notify_model == 'true' &&
-          vars.CLUED_CI_HEALTH_ANALYSIS_MODE == 'openai_api'
+          vars.WHIMWREN_CI_HEALTH_ANALYSIS_MODE == 'openai_api'
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: >-
@@ -76,7 +76,7 @@ jobs:
         if: >-
           github.event_name != 'pull_request' &&
           steps.health.outputs.notify_model == 'true' &&
-          vars.CLUED_CI_HEALTH_ANALYSIS_MODE == 'openai_api' &&
+          vars.WHIMWREN_CI_HEALTH_ANALYSIS_MODE == 'openai_api' &&
           steps.transport.outputs.pr_number != ''
         env:
           GH_TOKEN: ${{ github.token }}

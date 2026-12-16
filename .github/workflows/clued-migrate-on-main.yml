@@ -36,7 +36,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    environment: clued-release
+    environment: whimwren-release
     permissions:
       contents: read
       actions: read
@@ -68,7 +68,7 @@ jobs:
         id: plan
         timeout-minutes: 5
         env:
-          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
+          CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -111,9 +111,9 @@ jobs:
       mode: migrate
       migrations: ${{ needs.plan.outputs.migrations }}
     secrets:
-      CLUED_PRODUCTION_BACKUP_KEY: ${{ secrets.CLUED_PRODUCTION_BACKUP_KEY }}
-      CLUED_ATTESTATION_DATABASE_URL_V2: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
-      CLUED_MIGRATION_DATABASE_URL: ${{ secrets.CLUED_MIGRATION_DATABASE_URL }}
+      WHIMWREN_PRODUCTION_BACKUP_KEY: ${{ secrets.WHIMWREN_PRODUCTION_BACKUP_KEY }}
+      WHIMWREN_ATTESTATION_DATABASE_URL_V2: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
+      WHIMWREN_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
 
   release:
     # Task 57445713: the Worker release, after the migrations of the same push. The called release job admits a push call
@@ -129,10 +129,10 @@ jobs:
     with:
       mode: ${{ needs.plan.outputs.release_mode }}
     secrets:
-      CLUED_PRODUCTION_BACKUP_KEY: ${{ secrets.CLUED_PRODUCTION_BACKUP_KEY }}
-      CLUED_ATTESTATION_DATABASE_URL_V2: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
-      CLUED_MIGRATION_DATABASE_URL: ${{ secrets.CLUED_MIGRATION_DATABASE_URL }}
-      CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2: ${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+      WHIMWREN_PRODUCTION_BACKUP_KEY: ${{ secrets.WHIMWREN_PRODUCTION_BACKUP_KEY }}
+      WHIMWREN_ATTESTATION_DATABASE_URL_V2: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
+      WHIMWREN_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
+      WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
 
   fleet:
     # Task 51776de0: the fleet package publish of this push (clued-fleet-publish.yml). No `name`: the Jobs API calls its publish job
@@ -146,8 +146,8 @@ jobs:
       actions: read
     uses: ./.github/workflows/clued-fleet-publish.yml
     secrets:
-      CLUED_ATTESTATION_DATABASE_URL_V2: ${{ secrets.CLUED_ATTESTATION_DATABASE_URL_V2 }}
-      CLUED_MIGRATION_DATABASE_URL: ${{ secrets.CLUED_MIGRATION_DATABASE_URL }}
+      WHIMWREN_ATTESTATION_DATABASE_URL_V2: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
+      WHIMWREN_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
 
   halt:
     # Task 57445713 (FABLE-auto-release-20261122 §4): after a release attempt of this run's first attempt, decide from the

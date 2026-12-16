@@ -312,8 +312,8 @@ test('production capture workflow is owner-only on main and cannot qualify or mu
   assert.match(workflow, /--request-id "\$REQUEST_ID"/);
   assert.match(workflow, /--expected-request-digest "\$REQUEST_DIGEST"/);
   assert.match(workflow, /--expected-release-sha "\$GITHUB_SHA"/);
-  assert.match(workflow, /CLUED_STORAGE_SOURCE_DATABASE_URL/);
-  assert.match(workflow, /CLUED_STORAGE_SOURCE_CLOUDFLARE_TOKEN/);
+  assert.match(workflow, /WHIMWREN_STORAGE_SOURCE_DATABASE_URL/);
+  assert.match(workflow, /WHIMWREN_STORAGE_SOURCE_CLOUDFLARE_TOKEN/);
   assert.match(workflow, /retention-days: \$\{\{ inputs\.mode == 'source-capture' && 1 \|\| 30 \}\}/);
   const capture = workflow.slice(workflow.indexOf('- name: Capture exact nonsecret registration source'),
     workflow.indexOf('- name: Install embedded PostgreSQL ICU compatibility runtime'));
