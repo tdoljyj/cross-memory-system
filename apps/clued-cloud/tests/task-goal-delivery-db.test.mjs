@@ -10,6 +10,7 @@ import pg from 'pg';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { assertGatewayCloseoutBoundary, setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
 import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
+import { toLegacy } from './legacy-name-fixture.mjs';
 
 // raw-binding-grants: directly inserted Bindings are inert Storage foreign-key
 // fixtures and never authenticate calls; Agent calls use the actual v12 issuer
@@ -56,7 +57,9 @@ async function applyProductionWrappedMigration(admin, name, bytes) {
   await admin.query(sql);
   const recorded = (await admin.query("select md5(array_to_string(statements,'')) digest,statements[1] text from supabase_migrations.schema_migrations where version=$1 and name=$2", [version, short])).rows[0];
   assert.equal(recorded.digest, expected);
-  assert.equal(recorded.text, bytes.toString('utf8'), 'the entire file remains byte-identical through COPY+EXECUTE and ledger');
+  // The ledger row is read back through the legacy-name client of pg-cluster-fixture: before the
+  // rename expand it hands out the new names, the file keeps the old ones (they are the same text).
+  assert.equal(toLegacy(recorded.text), bytes.toString('utf8'), 'the entire file remains byte-identical through COPY+EXECUTE and ledger');
   await admin.query('drop table migration_lines');
 }
 

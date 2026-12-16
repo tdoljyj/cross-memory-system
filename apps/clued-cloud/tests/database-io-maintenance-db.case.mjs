@@ -11,6 +11,9 @@ export async function checkDatabaseMaintenance(t, db) {
       create function cron.schedule(name,text,text) returns bigint language sql as
         $$insert into cron.job(jobname,schedule,command) values($1,$2,$3) on conflict(jobname)
           do update set schedule=excluded.schedule, command=excluded.command returning jobid$$;
+      create function cron.alter_job(job_id bigint, schedule text default null, command text default null,
+        database text default null, username text default null, active boolean default null) returns boolean language sql as
+        $$update cron.job set schedule=coalesce($2,schedule), command=coalesce($3,command) where jobid=$1 returning true$$;
       create table cron.job_run_details(runid int, status text, start_time timestamptz, end_time timestamptz);
       insert into cron.job_run_details values
         (1, 'succeeded', now() - interval '3 days', now() - interval '2 days'),

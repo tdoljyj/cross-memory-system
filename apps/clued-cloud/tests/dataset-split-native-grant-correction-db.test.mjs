@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
+import { EXPAND_MIGRATION } from './legacy-name-fixture.mjs';
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sourceApp = path.resolve(process.env.CLUED_SYNTHETIC_SOURCE_APP ?? app);
 const { allowRawTestBindings } = await import(pathToFileURL(path.join(sourceApp,'tests/raw-binding-grants-fixture.mjs')));
@@ -51,7 +52,9 @@ for (const scene of ['boundaries','consume-race']) test(`Native correction (${sc
       create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
       grant usage on schema auth,extensions to anon,authenticated,service_role;
       grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
-    const names = (await fs.readdir(path.join(sourceApp,'supabase/migrations'))).filter(n => n.endsWith('.sql') && n !== candidateFile && !AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(n)).sort();
+    // The rename expand stays out: this is the historical stage, and the successor's
+    // source digest guards compare against the old-name bodies it was reviewed with.
+    const names = (await fs.readdir(path.join(sourceApp,'supabase/migrations'))).filter(n => n.endsWith('.sql') && n !== candidateFile && n < EXPAND_MIGRATION && !AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(n)).sort();
     const closeout = await findGatewayCloseoutMigration(sourceApp);
     // The original request predates G6 and uses its now-retired project alias.
     // Only that historical setup precedes closeout; all Native correction cases run after it.
