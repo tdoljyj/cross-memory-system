@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { evaluateStagingRun } from './clued-tree-reuse.mjs';
+import { evaluateStagingRun, TARGETS } from './clued-tree-reuse.mjs';
 import { main } from './clued-place.mjs';
 
 const REPO = 'o/r';
@@ -15,7 +15,9 @@ const SHA_NEW = '2'.repeat(40);
 const SHA_OLD = '1'.repeat(40);
 const BOT = { login: 'clued-admission[bot]', type: 'Bot' };
 const WF = 'clued-required-tests.yml';
-const REQUIRED = ['clued-cloud-tests', 'ci-suites', 'migration-verify'];
+// 与源码同一份清单，改名过渡期含新名，B4-2 删旧名时自动跟着变。这里派生而非写死：源码第 46 行 TARGETS 已加新名
+// 'whimwren-cloud-tests'，写死旧三名会让夹具造出的护栏运行缺新名作业，复用判不成立（K9 三条断言随之红）。
+const REQUIRED = [...TARGETS['clued-required-tests.yml'].jobs];
 const reply = (status, body) => ({ ok: status === 200, status, json: async () => body });
 
 const priorRun = (change = {}) => ({ id: 500, run_attempt: 2, run_number: 80, event: 'push', head_branch: 'clued-train/staging',
