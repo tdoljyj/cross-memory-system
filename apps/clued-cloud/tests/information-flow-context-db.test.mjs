@@ -214,7 +214,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       assert.equal((await admin.query("select has_function_privilege('clued_worker_gateway',$1::regprocedure,'execute') gateway",[sig])).rows[0].gateway, sig === 'public.whimwren_context_pack(text,jsonb)');
     }
     assert.deepEqual((await admin.query(`select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-      where n.nspname='public' and p.proname like 'clued\\_context\\_polic%' order by 1`)).rows.map((row) => row.proname),
+      where n.nspname='public' and p.proname like 'whimwren\\_context\\_polic%' order by 1`)).rows.map((row) => row.proname),
     ['whimwren_context_policy_accept_v1', 'whimwren_context_policy_confirmation_issue_v1']);
     const oauthBody = (await admin.query(
       "select pg_get_functiondef('public.whimwren_oauth_call(text,jsonb)'::regprocedure) d")).rows[0].d;

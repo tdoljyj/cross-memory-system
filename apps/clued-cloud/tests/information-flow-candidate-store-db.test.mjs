@@ -370,7 +370,7 @@ test('Information Flow S1 candidate store: isolation, validation, idempotency, p
         has_function_privilege('service_role',p.oid,'execute') service_role,
         has_function_privilege('clued_worker_gateway',p.oid,'execute') gateway
       from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-      where n.nspname='public' and p.proname like 'clued\\_%intake\\_%' order by 1`)).rows;
+      where n.nspname='public' and p.proname like 'whimwren\\_%intake\\_%' order by 1`)).rows;
     assert.deepEqual(entries.map((row) => [row.proname, row.anon, row.authenticated, row.service_role, row.gateway]), [
       ['whimwren_intake_list', false, false, false, true], ['whimwren_intake_submit', false, false, false, true],
       ['whimwren_intake_withdraw', false, false, false, true], ['whimwren_user_intake_list', false, true, false, false],

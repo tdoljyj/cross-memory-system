@@ -223,7 +223,7 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
         has_function_privilege('service_role',p.oid,'execute') service_role,
         p.prosecdef definer, p.proconfig config
       from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-      where n.nspname='public' and p.proname like 'clued\\_candidate\\_%' order by 1`)).rows;
+      where n.nspname='public' and p.proname like 'whimwren\\_candidate\\_%' order by 1`)).rows;
     assert.deepEqual(entries.map((row) => [row.proname, row.anon, row.authenticated, row.service_role, row.definer]), [
       ['whimwren_candidate_confirmation_issue_v1', false, true, false, true],
       ['whimwren_candidate_promote_v1', false, true, false, true],

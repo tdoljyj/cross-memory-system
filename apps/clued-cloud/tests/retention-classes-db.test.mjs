@@ -23,6 +23,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REGISTRY = path.join(root, 'supabase/retention-classes.json');
@@ -330,6 +331,8 @@ test('every table the migrations create declares its retention class', { timeout
       try { await db.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }
+    // The shim probe below inserts a Binding straight into the table, without the v12 issuance flow.
+    await allowRawTestBindings(db);
     const replayed = await inventory(db);
     assert.ok(replayed.tables.length > 200, `${replayed.tables.length} tables`);
     const registry = JSON.parse(await fs.readFile(REGISTRY, 'utf8'));

@@ -9,6 +9,7 @@ import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
+import { EXPAND_MIGRATION, toLegacy, toLegacyDeep } from './legacy-name-fixture.mjs';
 import { AUTHORIZATION_SUCCESSOR_MIGRATIONS, CLOSEOUT_MIGRATION, WORKER_SIGNATURES,
   assertAuthorizationSuccessorBoundary, assertGatewayCloseoutBoundary, snapshotAuthorizationCallerBoundary,
   snapshotCallerCatalog, workerGatewayRpc } from './worker-gateway-caller-fixture.mjs';
@@ -38,8 +39,8 @@ const priorGrants = `select p.oid::regprocedure::text signature, p.proowner::reg
 async function applyClockFixtureCapability(admin, migrator, caller, clockSql) {
   assert.equal(crypto.createHash('sha256').update(clockSql).digest('hex'), CLOCK_SOURCE_SHA256);
   const statements = [
-    'create event trigger clock_source_ddl_end_candidate on ddl_command_end execute function whimwren_private.clock_source_ddl_candidate_v1();',
-    'create event trigger clock_source_sql_drop_candidate on sql_drop execute function whimwren_private.clock_source_ddl_candidate_v1();',
+    'create event trigger clock_source_ddl_end_candidate on ddl_command_end execute function clued_private.clock_source_ddl_candidate_v1();',
+    'create event trigger clock_source_sql_drop_candidate on sql_drop execute function clued_private.clock_source_ddl_candidate_v1();',
   ];
   for (const statement of statements) assert.equal(clockSql.split(statement).length, 2, 'the exact reviewed DDL appears once');
   const roleState = () => migrator.query(`select current_user,session_user,rolsuper from pg_roles where rolname=current_user`);
@@ -153,7 +154,9 @@ test('Worker gateway is additive, least privileged, and still requires a live Bi
       from pg_roles where rolname=current_user`)).rows[0],
       { current_user: 'postgres', session_user: 'postgres', rolsuper: false, rolcreaterole: true, rolinherit: true });
     await migrator.query(sql);
-    await allowRawTestBindings(admin);
+    // the fixture function lives in the private schema and the rename expand rewrites it as the migration role:
+    // create it as that role, as every other schema object here is
+    await allowRawTestBindings(migrator);
 
     await t.test('a non-superuser migration creator gets only the bootstrap administrative edge', async () => {
       assert.deepEqual((await admin.query(`select member::regrole::text member,grantor::regrole::text grantor,
@@ -185,10 +188,10 @@ test('Worker gateway is additive, least privileged, and still requires a live Bi
         rolcreaterole: false, rolreplication: false, rolbypassrls: false, rolconfig: ['statement_timeout=3s'] });
       assert.equal((await admin.query(`select pg_has_role('authenticator',$1,'MEMBER') member`, [role])).rows[0].member, true);
       assert.equal((await admin.query(`select count(*)::integer n from pg_auth_members where member=$1::regrole`, [role])).rows[0].n, 0);
-      const granted = (await admin.query(`select p.oid::regprocedure::text signature from pg_proc p
+      const granted = toLegacyDeep((await admin.query(`select p.oid::regprocedure::text signature from pg_proc p
         join pg_namespace n on n.oid=p.pronamespace
         join lateral aclexplode(p.proacl) a on a.grantee=$1::regrole and a.privilege_type='EXECUTE'
-        where n.nspname='public' order by signature`, [role])).rows.map(r => 'public.' + r.signature);
+        where n.nspname='public' order by signature`, [role])).rows).map(r => 'public.' + r.signature);
       assert.deepEqual(granted, signatures);
       assert.equal((await admin.query(`select has_schema_privilege($1,'whimwren_private','USAGE') allowed`, [role])).rows[0].allowed, false);
       assert.equal((await admin.query(`select has_table_privilege($1,'public.whimwren_agent_bindings','SELECT') allowed`, [role])).rows[0].allowed, false);
@@ -343,10 +346,11 @@ test('Worker gateway is additive, least privileged, and still requires a live Bi
       const excluded = new Set(['whimwren_authorization_approve_v12','whimwren_authorization_deny_v12','whimwren_authorization_prepare_v12',
         'whimwren_canonical_export','whimwren_project_list','whimwren_project_mutate','whimwren_storage_directory_probe_v1',
         'whimwren_storage_native_recovery_v1','whimwren_storage_oauth_v1','whimwren_storage_policy_transition_v2']);
-      const expected = (await admin.query(`select p.proname,p.oid::regprocedure::text signature
+      const excludedLegacy = new Set([...excluded].map(toLegacy));
+      const expected = toLegacyDeep((await admin.query(`select p.proname,p.oid::regprocedure::text signature
         from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public'
-        and p.proargnames && array['p_token_hash','p_issuer_hash']::text[] order by signature`)).rows
-        .filter(r => mentioned.has(r.proname) && !excluded.has(r.proname) && !r.proname.startsWith('clued_p5_'))
+        and p.proargnames && array['p_token_hash','p_issuer_hash']::text[] order by signature`)).rows)
+        .filter(r => mentioned.has(r.proname) && !excludedLegacy.has(r.proname) && !r.proname.startsWith('clued_p5_'))
         .map(r => 'public.' + r.signature);
       // This historical migration predates the on-demand scheduler, so its
       // manifest still grants the heartbeat RPC that a later migration retires
@@ -491,7 +495,8 @@ test('Worker gateway is additive, least privileged, and still requires a live Bi
     await t.test('the authorization pair preserves exact caller identities and boundaries after all independent successors are installed',async()=>{
       // Install accepted independent successors before measuring the authorization pair.
       // Their Native RPC additions must be in the exact baseline, not ignored by it.
-      for (const name of migrations.filter(n=>n>CLOSEOUT_MIGRATION&&!AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(n))) {
+      // the two authorization successors replay on their old names, before the rename expand
+      for (const name of migrations.filter(n=>n>CLOSEOUT_MIGRATION&&n!==EXPAND_MIGRATION&&!AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(n))) {
         try {
           const laterSql=await fs.readFile(path.join(root,'supabase/migrations',name),'utf8');
           if(name===CLOCK_MIGRATION) await applyClockFixtureCapability(admin,migrator,caller,laterSql);
@@ -504,6 +509,14 @@ test('Worker gateway is additive, least privileged, and still requires a live Bi
         await migrator.query(await fs.readFile(path.join(root,'supabase/migrations',name),'utf8'));
       }
       await assertAuthorizationSuccessorBoundary(admin,authorizationBefore);
+      // the rename expand comes last, after every historical migration has replayed on its own names. Its step 0
+      // disables event triggers owned by the migration role; the clock-source triggers are owned by the deployment
+      // administrator here, so the administrator turns them off around the expand and back on afterwards.
+      const clockTriggers = `select evtname from pg_event_trigger where evtname in ('clock_source_ddl_end_candidate','clock_source_sql_drop_candidate')`;
+      const triggers = (await admin.query(clockTriggers)).rows.map(r => r.evtname);
+      for (const name of triggers) await admin.query(`alter event trigger ${name} disable`);
+      try { await migrator.query(await fs.readFile(path.join(root,'supabase/migrations',EXPAND_MIGRATION),'utf8')); }
+      finally { for (const name of triggers) await admin.query(`alter event trigger ${name} enable`); }
     });
     // Task 0acec439 (PLAN-projection-watchdog-20261204 §3, T3): with every
     // migration applied, the retired heartbeat RPC no longer exists, and nothing

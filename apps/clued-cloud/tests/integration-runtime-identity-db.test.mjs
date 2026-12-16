@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { fromLegacyDeep } from './legacy-name-fixture.mjs';
 
 // S2c Integration Runtime PR-2 (IntegrationRuntime v0.1.8 §14.1): Integration identity, Installation
 // Requests, the Claim Store, connections and explicit Binding ownership, normalization and the PR-2
@@ -166,7 +167,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
     const preOauth = await oauthBinding(preUser, { client: 'pre-existing' });
 
     // ---- T-S-3 snapshot around the migration ---------------------------------------------------
-    const snapshot = async () => (await admin.query(`select jsonb_build_object(
+    const snapshot = async () => fromLegacyDeep((await admin.query(`select jsonb_build_object(
       'functions', (select jsonb_object_agg(p.oid::regprocedure::text,
           md5(case when p.prokind = 'a' then p.oid::regprocedure::text else pg_get_functiondef(p.oid) end)
           || ':' || coalesce(p.proacl::text, '') || ':' || pg_get_userbyid(p.proowner))
@@ -196,7 +197,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
       'default_acl', (select coalesce(jsonb_agg(jsonb_build_array(defaclrole, defaclnamespace, defaclobjtype,
           defaclacl::text) order by defaclrole, defaclnamespace, defaclobjtype), '[]') from pg_default_acl),
       'roles', (select jsonb_object_agg(rolname, jsonb_build_array(rolsuper, rolinherit, rolcanlogin, rolbypassrls))
-        from pg_roles)) s`)).rows[0].s;
+        from pg_roles)) s`)).rows[0].s);
     const before = await snapshot();
     await apply(MIGRATION);
     const after = await snapshot();
@@ -262,7 +263,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
         group by p.oid`);
       assert.ok(rows.length > 40, `${rows.length} functions`);
       for (const row of rows) assert.equal(row.any_execute, false, row.f);
-      const publicRpcs = rows.filter((row) => row.f.startsWith('clued_integration_') || row.f.startsWith('whimwren_user_integration_v1'))
+      const publicRpcs = rows.filter((row) => row.f.startsWith('whimwren_integration_') || row.f.startsWith('whimwren_user_integration_v1'))
         .map((row) => row.f.replace(/\(.*$/, '')).sort();
       // PR-2's public RPCs; later S2c PRs add theirs, covered by their own test files (PR-3: integration-runtime-verification-db)
       for (const name of [...BINDING_RPCS, 'whimwren_user_integration_v1']) assert.ok(publicRpcs.includes(name), name);

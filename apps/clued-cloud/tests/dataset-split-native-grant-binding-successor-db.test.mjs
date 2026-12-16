@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
+import { EXPAND_MIGRATION, legacyDigest } from './legacy-name-fixture.mjs';
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sourceApp = path.resolve(process.env.CLUED_SYNTHETIC_SOURCE_APP ?? app);
 const { allowRawTestBindings } = await import(pathToFileURL(path.join(sourceApp,'tests/raw-binding-grants-fixture.mjs')));
@@ -52,7 +53,7 @@ for (const scene of ['boundaries','consume-race']) test(`Native Binding successo
       create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
       grant usage on schema auth,extensions to anon,authenticated,service_role;
       grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
-    const names = (await fs.readdir(path.join(sourceApp,'supabase/migrations'))).filter(n => n.endsWith('.sql') && n !== candidateFile && !AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(n)).sort();
+    const names = (await fs.readdir(path.join(sourceApp,'supabase/migrations'))).filter(n => n.endsWith('.sql') && n !== candidateFile && n < EXPAND_MIGRATION && !AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(n)).sort();
     const closeout = await findGatewayCloseoutMigration(sourceApp);
     // The original request predates G6 and uses its now-retired project alias.
     // Only that historical setup precedes closeout; all Native correction cases run after it.
@@ -153,8 +154,8 @@ for (const scene of ['boundaries','consume-race']) test(`Native Binding successo
     const def=async sig=>(await db.query('select pg_get_functiondef($1::regprocedure) v',[sig])).rows[0].v;
     const digest=s=>crypto.createHash('sha256').update(s).digest('hex');
     const originalContext=await def(signature),originalLink=await def(linkSignature);
-    assert.equal(digest(originalContext),'b95e8ddba5b4400078ae6143735b80aa306bdf44ba6c43c42cbe602b1e98ecf1');
-    assert.equal(digest(originalLink),'68a93c873c547ff17bfa09ddde117276511eaa430425b713f2104ad7c204ca94');
+    assert.equal(legacyDigest(originalContext),'b95e8ddba5b4400078ae6143735b80aa306bdf44ba6c43c42cbe602b1e98ecf1');
+    assert.equal(legacyDigest(originalLink),'68a93c873c547ff17bfa09ddde117276511eaa430425b713f2104ad7c204ca94');
     const writerBefore=await def('public.whimwren_owner_grant_v1(jsonb)');
     const candidateSql=await fs.readFile(path.join(app,'supabase/migrations',candidateFile),'utf8');
     const beforeCatalog=await snapshotCallerCatalog(db);

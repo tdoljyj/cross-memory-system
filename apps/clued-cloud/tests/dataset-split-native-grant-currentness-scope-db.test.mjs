@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
+import { EXPAND_MIGRATION } from './legacy-name-fixture.mjs';
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sourceApp = path.resolve(process.env.CLUED_SYNTHETIC_SOURCE_APP ?? app);
 const { allowRawTestBindings } = await import(pathToFileURL(path.join(sourceApp,'tests/raw-binding-grants-fixture.mjs')));
@@ -52,7 +53,8 @@ test('Native Owner validates a Project Task with a registered Global intent thro
       grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
     const migrationDir = path.join(sourceApp, 'supabase/migrations');
     const names = (await fs.readdir(migrationDir)).filter(n => n.endsWith('.sql')).sort();
-    for (const name of names.filter(n => n !== successor && n !== candidateFile)) {
+    // the historical successors replay on their own (old) names, before the rename expand
+    for (const name of names.filter(n => n !== successor && n !== candidateFile && n < EXPAND_MIGRATION)) {
       try { await db.query(await fs.readFile(path.join(migrationDir, name), 'utf8')); }
       catch (e) { throw new Error('Migration ' + name + ': ' + e.message, { cause: e }); }
     }

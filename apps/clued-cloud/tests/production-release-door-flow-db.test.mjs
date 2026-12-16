@@ -18,7 +18,7 @@ import pg from 'pg';
 // embedded package has no psql binary.
 //
 // The door here is a stand-in with the agreed signature,
-// whimwren_private.release_door_v1(p_input jsonb) returns jsonb, and the agreed
+// clued_private.release_door_v1(p_input jsonb) returns jsonb, and the agreed
 // answers ({status, consumed, grant} or {status, consumed: false,
 // owner_request}; probe and request_only). The real door is PR-A's install
 // migration; these tests prove what the workflow does around any door.
@@ -40,19 +40,19 @@ function stepScript(name) {
   return body.split('\n').map((line) => line.replace(/^ {10}/, '')).join('\n');
 }
 
-const DOOR_INSTALL = `create schema if not exists whimwren_private;
-create table whimwren_private.release_door_fixture_settings(auto_approve boolean not null);
-insert into whimwren_private.release_door_fixture_settings values (true);
-create table whimwren_private.release_door_fixture_grants(grant_id uuid primary key default gen_random_uuid(),
+const DOOR_INSTALL = `create schema if not exists clued_private;
+create table clued_private.release_door_fixture_settings(auto_approve boolean not null);
+insert into clued_private.release_door_fixture_settings values (true);
+create table clued_private.release_door_fixture_grants(grant_id uuid primary key default gen_random_uuid(),
   action text not null, resources jsonb not null, uses integer not null default 0, max_uses integer not null);
-create table whimwren_private.release_door_fixture_requests(request_id uuid primary key default gen_random_uuid(),
+create table clued_private.release_door_fixture_requests(request_id uuid primary key default gen_random_uuid(),
   action text not null, resources jsonb not null);
-create table whimwren_private.release_door_fixture_receipts(n bigserial primary key, grant_id uuid not null, input jsonb not null);
-create table whimwren_private.release_identity_v1(repository text primary key);
-insert into whimwren_private.release_identity_v1 values ('tdoljyj/cross-memory-system');
-create function whimwren_private.release_door_v1(p_input jsonb) returns jsonb language plpgsql as $door$
+create table clued_private.release_door_fixture_receipts(n bigserial primary key, grant_id uuid not null, input jsonb not null);
+create table clued_private.release_identity_v1(repository text primary key);
+insert into clued_private.release_identity_v1 values ('tdoljyj/cross-memory-system');
+create function clued_private.release_door_v1(p_input jsonb) returns jsonb language plpgsql as $door$
 declare
-  v_grant whimwren_private.release_door_fixture_grants;
+  v_grant clued_private.release_door_fixture_grants;
   v_request uuid;
 begin
   -- Input checks as PR-A's door (20261119130000_release_door_db_identity_v1): known keys only, probe alone.
@@ -64,7 +64,7 @@ begin
     raise exception 'release_door_input_invalid';
   end if;
   -- The door's own configuration, as PR-A's door: the registered identity, read before a probe is answered.
-  if not exists(select 1 from whimwren_private.release_identity_v1) then
+  if not exists(select 1 from clued_private.release_identity_v1) then
     raise exception 'release_door_identity_missing' using errcode = '55000';
   end if;
   if coalesce((p_input->>'probe')::boolean, false) then
@@ -74,25 +74,25 @@ begin
     raise exception 'release_door_input_invalid';
   end if;
   if not coalesce((p_input->>'request_only')::boolean, false) then
-    if (select auto_approve from whimwren_private.release_door_fixture_settings) then
-      insert into whimwren_private.release_door_fixture_grants(action, resources, max_uses)
+    if (select auto_approve from clued_private.release_door_fixture_settings) then
+      insert into clued_private.release_door_fixture_grants(action, resources, max_uses)
         values (p_input->>'action', p_input->'resources', 1) returning * into v_grant;
     else
-      select * into v_grant from whimwren_private.release_door_fixture_grants
+      select * into v_grant from clued_private.release_door_fixture_grants
         where action = p_input->>'action' and resources = p_input->'resources' and uses < max_uses
         order by grant_id limit 1 for update;
     end if;
     if v_grant.grant_id is not null then
-      update whimwren_private.release_door_fixture_grants set uses = uses + 1 where grant_id = v_grant.grant_id;
-      insert into whimwren_private.release_door_fixture_receipts(grant_id, input) values (v_grant.grant_id, p_input);
+      update clued_private.release_door_fixture_grants set uses = uses + 1 where grant_id = v_grant.grant_id;
+      insert into clued_private.release_door_fixture_receipts(grant_id, input) values (v_grant.grant_id, p_input);
       return jsonb_build_object('status', 'ok', 'consumed', true,
         'grant', jsonb_build_object('grant_id', v_grant.grant_id, 'use', v_grant.uses + 1, 'max_uses', v_grant.max_uses));
     end if;
   end if;
-  select request_id into v_request from whimwren_private.release_door_fixture_requests
+  select request_id into v_request from clued_private.release_door_fixture_requests
     where action = p_input->>'action' and resources = p_input->'resources';
   if v_request is null then
-    insert into whimwren_private.release_door_fixture_requests(action, resources)
+    insert into clued_private.release_door_fixture_requests(action, resources)
       values (p_input->>'action', p_input->'resources') returning request_id into v_request;
   end if;
   return jsonb_build_object('status', 'ok', 'consumed', false, 'owner_request', jsonb_build_object(
@@ -135,7 +135,7 @@ test('release door v1: the release workflow consumes, probes and boots the door 
         await db.query('create schema supabase_migrations; create table supabase_migrations.schema_migrations(version text primary key, name text, statements text[])');
         if (door) {
           await db.query(DOOR_INSTALL);
-          await db.query('update whimwren_private.release_door_fixture_settings set auto_approve = $1', [autoApprove]);
+          await db.query('update clued_private.release_door_fixture_settings set auto_approve = $1', [autoApprove]);
         }
         const checkout = path.join(directory, name);
         const migrations = path.join(checkout, 'apps/clued-cloud/supabase/migrations');
@@ -160,8 +160,8 @@ test('release door v1: the release workflow consumes, probes and boots the door 
         const deploy = () => run('Consume the Owner Grant for this commit', checkout, {});
         const value = async (sql, params = []) => Object.values((await db.query(sql, params)).rows[0] ?? {})[0];
         const ledger = () => value('select count(*)::int from supabase_migrations.schema_migrations');
-        const doorExists = () => value("select to_regprocedure('whimwren_private.release_door_v1(jsonb)') is not null");
-        const receipts = () => value('select count(*)::int from whimwren_private.release_door_fixture_receipts');
+        const doorExists = () => value("select to_regprocedure('clued_private.release_door_v1(jsonb)') is not null");
+        const receipts = () => value('select count(*)::int from clued_private.release_door_fixture_receipts');
         const halt = () => fs.readFile(path.join(checkout, 'apps/clued-cloud/.sites-runtime/release-evidence/migrate-halt.json'), 'utf8')
           .then(JSON.parse, () => null);
         return { db, write, migrate, deploy, value, ledger, doorExists, receipts, summary, halt };
@@ -174,7 +174,7 @@ test('release door v1: the release workflow consumes, probes and boots the door 
         await c.write(INSTALL, DOOR_INSTALL);
         const r = c.migrate([INSTALL]);
         assert.notEqual(r.status, 0, r.out);
-        assert.match(r.out, /发布门 whimwren_private\.release_door_v1 不在生产库里/);
+        assert.match(r.out, /发布门 clued_private\.release_door_v1 不在生产库里/);
         assert.deepEqual([await c.doorExists(), await c.ledger()], [false, 0]);
       });
 
@@ -220,22 +220,22 @@ test('release door v1: the release workflow consumes, probes and boots the door 
           assert.notEqual(r.status, 0, r.out);
           assert.match(r.out, /https:\/\/kooyumi\.pixelgrav\.com\/confirm\/[0-9a-f-]{36}/);
           assert.deepEqual([await c.ledger(), await c.value("select to_regclass('pending_table') is null"), await c.receipts()], [0, true, 0]);
-          assert.equal(await c.value('select count(*)::int from whimwren_private.release_door_fixture_requests'), 1, `attempt ${attempt} reuses one request`);
+          assert.equal(await c.value('select count(*)::int from clued_private.release_door_fixture_requests'), 1, `attempt ${attempt} reuses one request`);
         }
-        assert.deepEqual(await c.value('select resources from whimwren_private.release_door_fixture_requests'), [resource(file)]);
+        assert.deepEqual(await c.value('select resources from clued_private.release_door_fixture_requests'), [resource(file)]);
       });
 
       await t.test('10: a migration that breaks the door cannot commit', async () => {
         const c = await fresh({ door: true });
-        for (const [file, text] of [['20990103000000_drop_door.sql', 'drop function whimwren_private.release_door_v1(jsonb);\n'],
-          ['20990103000001_hollow_door.sql', "create or replace function whimwren_private.release_door_v1(p_input jsonb) returns jsonb language sql as $$ select '{\"status\": \"broken\"}'::jsonb $$;\n"]]) {
+        for (const [file, text] of [['20990103000000_drop_door.sql', 'drop function clued_private.release_door_v1(jsonb);\n'],
+          ['20990103000001_hollow_door.sql', "create or replace function clued_private.release_door_v1(p_input jsonb) returns jsonb language sql as $$ select '{\"status\": \"broken\"}'::jsonb $$;\n"]]) {
           await c.write(file, text);
           const r = c.migrate([file]);
           assert.notEqual(r.status, 0, r.out);
           assert.equal(await c.doorExists(), true);
           assert.equal(await c.ledger(), 0);
           assert.equal(await c.receipts(), 0, 'its grant consumption rolled back with it');
-          assert.equal(await c.value("select whimwren_private.release_door_v1('{\"probe\": true}')->>'status'"), 'ok');
+          assert.equal(await c.value("select clued_private.release_door_v1('{\"probe\": true}')->>'status'"), 'ok');
         }
       });
 
@@ -250,16 +250,16 @@ test('release door v1: the release workflow consumes, probes and boots the door 
         const broken = '20990104000000_broken.sql', good = '20990104000001_good.sql';
         await c.write(broken, 'select * from no_such_table;\n');
         await c.write(good, 'create table good_table(x int);\n');
-        await c.db.query(`insert into whimwren_private.release_door_fixture_grants(action, resources, max_uses)
+        await c.db.query(`insert into clued_private.release_door_fixture_grants(action, resources, max_uses)
           values ('migration.production', $1, 1), ('migration.production', $2, 1)`, [JSON.stringify([resource(broken)]), JSON.stringify([resource(good)])]);
         const r = c.migrate([broken]);
         assert.notEqual(r.status, 0, r.out);
-        assert.equal(await c.value('select uses from whimwren_private.release_door_fixture_grants where resources = $1', [JSON.stringify([resource(broken)])]), 0);
+        assert.equal(await c.value('select uses from clued_private.release_door_fixture_grants where resources = $1', [JSON.stringify([resource(broken)])]), 0);
         assert.equal(await c.receipts(), 0);
         // The same grant shape is consumed when the file succeeds.
         const ok = c.migrate([good]);
         assert.equal(ok.status, 0, ok.out);
-        assert.equal(await c.value('select uses from whimwren_private.release_door_fixture_grants where resources = $1', [JSON.stringify([resource(good)])]), 1);
+        assert.equal(await c.value('select uses from clued_private.release_door_fixture_grants where resources = $1', [JSON.stringify([resource(good)])]), 1);
         assert.equal(await c.ledger(), 1);
       });
 
@@ -272,7 +272,7 @@ test('release door v1: the release workflow consumes, probes and boots the door 
         assert.equal(r.status, 0, r.out);
         assert.equal(await c.ledger(), 2);
         assert.equal(await c.receipts(), 1);
-        assert.deepEqual((await c.value('select input from whimwren_private.release_door_fixture_receipts')).resources, files.map(resource));
+        assert.deepEqual((await c.value('select input from clued_private.release_door_fixture_receipts')).resources, files.map(resource));
         // A file already recorded with the same text is passed over before any door call (migrate on main, 7ed7aa16).
         const again = c.migrate([files[0]]);
         assert.equal(again.status, 0, again.out);
@@ -294,7 +294,7 @@ test('release door v1: the release workflow consumes, probes and boots the door 
         assert.equal(r.status, 0, r.out);
         assert.deepEqual([await c.ledger(), await c.receipts()], [2, 2]);
         // The second file is the first applied: it consumes, inside its own transaction, the grant for the whole list.
-        assert.deepEqual((await c.value('select input from whimwren_private.release_door_fixture_receipts order by n desc limit 1')).resources,
+        assert.deepEqual((await c.value('select input from clued_private.release_door_fixture_receipts order by n desc limit 1')).resources,
           files.map(resource));
         assert.equal(await c.halt(), null);
 
@@ -335,7 +335,7 @@ test('release door v1: the release workflow consumes, probes and boots the door 
         // The door refuses the first file's consumption for its own configuration (no registered identity): the file
         // never ran. The run fails and nothing halts.
         let c = await fresh({ door: true });
-        await c.db.query('delete from whimwren_private.release_identity_v1');
+        await c.db.query('delete from clued_private.release_identity_v1');
         await c.write(good, goodText);
         let r = c.migrate([good]);
         assert.notEqual(r.status, 0, r.out);
@@ -345,18 +345,18 @@ test('release door v1: the release workflow consumes, probes and boots the door 
         // The file's text removes the door, hollows it, or takes away what the door stands on: the probe after it
         // fails, in the door's own words too, and that is the file's fault. Rolled back and halted.
         for (const [file, text, said] of [
-          ['20990107000001_drop_door.sql', 'drop function whimwren_private.release_door_v1(jsonb);\n', /ERROR: +release_door_probe_failed/],
-          ['20990107000002_hollow_door.sql', "create or replace function whimwren_private.release_door_v1(p_input jsonb) returns jsonb language sql as $$ select '{\"status\": \"broken\"}'::jsonb $$;\n", /ERROR: +release_door_probe_failed/],
-          ['20990107000003_drop_identity.sql', 'delete from whimwren_private.release_identity_v1;\n', /ERROR: +release_door_probe_failed: release_door_identity_missing/],
+          ['20990107000001_drop_door.sql', 'drop function clued_private.release_door_v1(jsonb);\n', /ERROR: +release_door_probe_failed/],
+          ['20990107000002_hollow_door.sql', "create or replace function clued_private.release_door_v1(p_input jsonb) returns jsonb language sql as $$ select '{\"status\": \"broken\"}'::jsonb $$;\n", /ERROR: +release_door_probe_failed/],
+          ['20990107000003_drop_identity.sql', 'delete from clued_private.release_identity_v1;\n', /ERROR: +release_door_probe_failed: release_door_identity_missing/],
           // An ASSERT inside the door is not among `others`: the probe names it all the same.
-          ['20990107000006_assert_door.sql', "create or replace function whimwren_private.release_door_v1(p_input jsonb) returns jsonb language plpgsql as $$ begin assert false, 'door asserts'; return null; end $$;\n", /ERROR: +release_door_probe_failed: door asserts/]]) {
+          ['20990107000006_assert_door.sql', "create or replace function clued_private.release_door_v1(p_input jsonb) returns jsonb language plpgsql as $$ begin assert false, 'door asserts'; return null; end $$;\n", /ERROR: +release_door_probe_failed: door asserts/]]) {
           c = await fresh({ door: true });
           await c.write(file, text);
           r = c.migrate([file]);
           assert.notEqual(r.status, 0, r.out);
           assert.match(r.out, said, file);
           assert.deepEqual([await c.ledger(), await c.receipts()], [0, 0], file);
-          assert.equal(await c.value("select whimwren_private.release_door_v1('{\"probe\": true}')->>'status'"), 'ok', file);
+          assert.equal(await c.value("select clued_private.release_door_v1('{\"probe\": true}')->>'status'"), 'ok', file);
           assert.deepEqual(await c.halt(), haltOf(file, text), file);
         }
 
@@ -369,7 +369,7 @@ test('release door v1: the release workflow consumes, probes and boots the door 
         assert.notEqual(r.status, 0, r.out);
         assert.match(r.out, /ERROR: +migration_sql_failed: release_grant_not_consumed/);
         assert.deepEqual(await c.halt(), haltOf(mimic, mimicText));
-        assert.equal(await c.value('select count(*)::int from whimwren_private.release_door_fixture_requests'), 0);
+        assert.equal(await c.value('select count(*)::int from clued_private.release_door_fixture_requests'), 0);
 
         // A failing ASSERT is the file's own failure (PLAN-migrate-assert-halt-20261201 §2.1): `others` does not
         // cover assert_failure, so the handler names it. Without the mark every landing would try the file again,
@@ -420,7 +420,7 @@ test('release door v1: the release workflow consumes, probes and boots the door 
         c = await fresh({ door: true });
         r = c.deploy();
         assert.equal(r.status, 0, r.out);
-        const receipt = await c.value('select input from whimwren_private.release_door_fixture_receipts');
+        const receipt = await c.value('select input from clued_private.release_door_fixture_receipts');
         assert.deepEqual([receipt.action, receipt.resources], ['release.production', [`repo:${REPOSITORY}/${SHA}`]]);
         c = await fresh({ door: true, autoApprove: false });
         r = c.deploy();

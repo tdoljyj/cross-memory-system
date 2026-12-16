@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
+import { fromLegacyDeep, legacyDigest } from './legacy-name-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { enableManualOwnerApprovalFixture } from './manual-owner-approval-fixture.mjs';
 import { CI_SIGNATURES, CLOSEOUT_MIGRATION, assertGatewayCloseoutBoundary, snapshotCallerCatalog, setWorkerGatewayCaller, workerGatewayRpc, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
@@ -25,9 +26,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 async function applyQualifiedMigrations(admin, names) {
   const targets = ['public.whimwren_project_mutate(text,jsonb)',
     'public.whimwren_development_owner_v14(jsonb)', 'public.whimwren_authorization_manage_v12(jsonb)'];
-  const catalog = async () => (await admin.query(`select p.oid, p.oid::regprocedure::text signature,
+  const catalog = async () => fromLegacyDeep((await admin.query(`select p.oid, p.oid::regprocedure::text signature,
     pg_get_userbyid(p.proowner) owner,p.prosecdef,p.proconfig,p.proacl::text acl
-    from pg_proc p where p.oid=any($1::regprocedure[]) order by p.oid`, [targets])).rows;
+    from pg_proc p where p.oid=any($1::regprocedure[]) order by p.oid`, [targets])).rows);
   let originalTargets;
   const successors = new Map([
     ['20261014044323_all_contexts_authorization_v2.sql', 'b78cb49134f2788c3f1fbc7438c4647a8e89cdcedf3519d540305d1105b845b8'],
@@ -56,7 +57,7 @@ async function applyQualifiedMigrations(admin, names) {
   assert.deepEqual(await catalog(), originalTargets, 'successors preserve existing OIDs, owners, security metadata and ACL');
   await assertGatewayCloseoutBoundary(admin);
   assert.equal((await admin.query('select whimwren_private.authorization_serialization_ready_v2() ready')).rows[0].ready, true);
-  assert.equal((await admin.query("select encode(sha256(convert_to(prosrc,'UTF8')),'hex') source_hash from pg_proc where oid='public.whimwren_project_mutate(text,jsonb)'::regprocedure")).rows[0].source_hash,
+  assert.equal(legacyDigest((await admin.query("select prosrc from pg_proc where oid='public.whimwren_project_mutate(text,jsonb)'::regprocedure")).rows[0].prosrc),
     '64503257b828c3dcf1405fc378a9d297faf559cec29a373e77e5013e2eb76262', 'retired alias keeps its sealed business body');
   for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
     assert.equal((await admin.query("select has_function_privilege($1,'public.whimwren_project_mutate(text,jsonb)','EXECUTE') allowed", [role])).rows[0].allowed,

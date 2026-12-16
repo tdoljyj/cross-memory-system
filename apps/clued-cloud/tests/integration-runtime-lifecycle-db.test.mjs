@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { fromLegacyDeep, toLegacy } from './legacy-name-fixture.mjs';
 
 // S2c Integration Runtime PR-4 (IntegrationRuntime v0.1.8 §14.1): revoke (Native / Binding revoke_self /
 // Operator), restore / regrant, reauth mark / clear, capability_expansion, lifecycle, §10.5 REPLACE_HOLDER
@@ -81,7 +82,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
     for (const name of migrations.filter((name) => name < MIGRATION)) await apply(name);
 
     // ---- T-S-3 snapshot around the migration -----------------------------------------------------
-    const snapshot = async () => (await admin.query(`select jsonb_build_object(
+    const snapshot = async () => fromLegacyDeep((await admin.query(`select jsonb_build_object(
       'functions', (select jsonb_object_agg(p.oid::regprocedure::text, jsonb_build_object(
           'def', md5(case when p.prokind = 'a' then p.oid::regprocedure::text else pg_get_functiondef(p.oid) end),
           'acl', coalesce(p.proacl::text, ''), 'owner', pg_get_userbyid(p.proowner)))
@@ -105,7 +106,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       'policies', (select jsonb_object_agg(schemaname || '.' || tablename || '.' || policyname,
           jsonb_build_array(permissive, roles, cmd, qual, with_check)) from pg_policies),
       'roles', (select jsonb_object_agg(rolname, jsonb_build_array(rolsuper, rolinherit, rolcanlogin, rolbypassrls))
-        from pg_roles)) s`)).rows[0].s;
+        from pg_roles)) s`)).rows[0].s);
     const before = await snapshot();
     await apply(MIGRATION);
     const after = await snapshot();
@@ -153,7 +154,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
     });
 
     // the §5.13 target grants: the stage C grant migration itself (§13.0)
-    const acls = async () => (await admin.query(`select jsonb_build_object(
+    const acls = async () => fromLegacyDeep((await admin.query(`select jsonb_build_object(
       'functions', (select jsonb_object_agg(p.oid::regprocedure::text, coalesce(p.proacl::text, '')) from pg_proc p
         join pg_namespace n on n.oid = p.pronamespace where n.nspname not in ('pg_catalog', 'information_schema')),
       'relations', (select jsonb_object_agg(c.oid::regclass::text, coalesce(c.relacl::text, '')) from pg_class c
@@ -161,7 +162,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
           and n.nspname not like 'pg_toast%'),
       'schemas', (select jsonb_object_agg(nspname, coalesce(nspacl::text, '')) from pg_namespace),
       'default_acl', (select coalesce(jsonb_agg(defaclacl::text order by defaclrole, defaclnamespace, defaclobjtype), '[]')
-        from pg_default_acl)) s`)).rows[0].s;
+        from pg_default_acl)) s`)).rows[0].s);
     const beforeGrants = await acls();
     await apply(GRANTS);
     const afterGrants = await acls();
@@ -169,10 +170,11 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
     await t.test('T-S-2 the grant migration changes the ACL of exactly the §5.13 public RPCs and nothing else', async () => {
       const sql = await fs.readFile(path.join(root, 'supabase/migrations', GRANTS), 'utf8');
       const statements = sql.split('\n').filter((line) => line.trim() && !line.startsWith('--'));
+      // the approved migration text keeps the names of its time (clued_*), whatever the branch calls them now
       assert.deepEqual(statements, [
-        ...BINDING_RPCS.map((rpc) => `grant execute on function public.${rpc}(text, jsonb) to anon, authenticated;`),
-        'grant execute on function public.whimwren_user_integration_v1(jsonb) to authenticated;',
-        'grant execute on function public.whimwren_admin_integration_v1(jsonb) to authenticated;']);
+        ...BINDING_RPCS.map((rpc) => `grant execute on function public.${toLegacy(rpc)}(text, jsonb) to anon, authenticated;`),
+        `grant execute on function public.${toLegacy('whimwren_user_integration_v1')}(jsonb) to authenticated;`,
+        `grant execute on function public.${toLegacy('whimwren_admin_integration_v1')}(jsonb) to authenticated;`]);
       for (const kind of ['relations', 'schemas', 'default_acl']) assert.deepEqual(afterGrants[kind], beforeGrants[kind], kind);
       const changed = Object.keys(afterGrants.functions).filter((f) => afterGrants.functions[f] !== beforeGrants.functions[f]).sort();
       assert.deepEqual(Object.keys(afterGrants.functions).sort(), Object.keys(beforeGrants.functions).sort());
@@ -193,7 +195,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       const rows = await executors();
       assert.equal(rows.length, BINDING_RPCS.length + 2);
       for (const row of rows) {
-        assert.deepEqual(row.roles, row.proname.startsWith('clued_integration_') ? ['anon', 'authenticated'] : ['authenticated'], row.proname);
+        assert.deepEqual(row.roles, row.proname.startsWith('whimwren_integration_') ? ['anon', 'authenticated'] : ['authenticated'], row.proname);
       }
     });
 
@@ -385,7 +387,7 @@ test('S2c PR-4: revocation, restore, reauth marks, capability expansion and life
       const rows = await executors();
       assert.equal(rows.length, BINDING_RPCS.length + 2);
       for (const row of rows) {
-        assert.deepEqual(row.roles, row.proname.startsWith('clued_integration_') ? ['clued_worker_gateway'] : ['authenticated'], row.proname);
+        assert.deepEqual(row.roles, row.proname.startsWith('whimwren_integration_') ? ['clued_worker_gateway'] : ['authenticated'], row.proname);
       }
     });
 

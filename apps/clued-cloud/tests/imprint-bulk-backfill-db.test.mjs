@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
+import { toLegacy } from './legacy-name-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const uuid = () => crypto.randomUUID();
@@ -524,8 +525,9 @@ test('bounded Native first batch: preview, eligibility fences, durable receipts 
       // This is an exact algorithm-preservation check, not a second classifier:
       // removing the one empty-segment guard restores the prior shared body.
       const prior = await fs.readFile(path.join(root, 'supabase/migrations/20261016124233_imprint_auto_domains_v1.sql'), 'utf8');
-      const oldBody = /create function whimwren_private\.imprint_auto_domains_v1[\s\S]*?as \$\$([\s\S]*?)end \$\$;/.exec(prior)[1] + 'end ';
-      const currentBody = previousClassifierBody;
+      const oldBody = /create function clued_private\.imprint_auto_domains_v1[\s\S]*?as \$\$([\s\S]*?)end \$\$;/.exec(prior)[1] + 'end ';
+      // the approved file text keeps the old names; the body read back from the database is translated to the new ones
+      const currentBody = toLegacy(previousClassifierBody);
       const normalize = value => value.replaceAll('\r\n', '\n');
       assert.equal(normalize(currentBody).replace("      if segment='' then continue; end if;\n", ''), normalize(oldBody));
     });

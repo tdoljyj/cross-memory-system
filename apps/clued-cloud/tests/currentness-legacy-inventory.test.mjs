@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
+import { toLegacy } from './legacy-name-fixture.mjs';
 
 // raw-binding-grants: applies only migrations before 20261009050000, where raw Bindings still pass.
 
@@ -85,7 +86,7 @@ test('raw direct Event inventory is complete, scoped, and CAS transitions are at
       'clued_full_global_reconcile', 'clued_currentness_g6_gate']) {
       assert.ok(oauthDispatcher.includes(`when '${tool}' then`));
     }
-    assert.match(oauthDispatcher, /clued_private\.resolve_oauth_binding\(\)/);
+    assert.match(toLegacy(oauthDispatcher), /clued_private\.resolve_oauth_binding\(\)/);
     await db.query('set role authenticated');
     await assert.rejects(db.query(`select public.clued_oauth_call(
       'clued_event_carrier_transition','{}'::jsonb)`),

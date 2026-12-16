@@ -365,7 +365,7 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
         group by p.proname order by p.proname`, [[...BINDING_RPCS, 'whimwren_user_integration_v1', 'whimwren_admin_integration_v1']]);
       assert.equal(rows.length, BINDING_RPCS.length + 2);
       for (const row of rows) {
-        assert.deepEqual(row.roles, row.proname.startsWith('clued_integration_') ? ['clued_worker_gateway'] : ['authenticated'], row.proname);
+        assert.deepEqual(row.roles, row.proname.startsWith('whimwren_integration_') ? ['clued_worker_gateway'] : ['authenticated'], row.proname);
       }
     });
 

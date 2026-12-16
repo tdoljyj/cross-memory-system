@@ -264,7 +264,7 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
       assert.deepEqual(grants.config, ['search_path=""'], sig);
     }
     assert.deepEqual((await admin.query(`select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-      where n.nspname='public' and p.proname like 'clued\\_evidence\\_withdraw%' order by 1`)).rows.map((row) => row.proname),
+      where n.nspname='public' and p.proname like 'whimwren\\_evidence\\_withdraw%' order by 1`)).rows.map((row) => row.proname),
     ['whimwren_evidence_withdraw_v1', 'whimwren_evidence_withdrawal_confirmation_issue_v1']);
     const oauthBody = (await admin.query(
       "select pg_get_functiondef('public.whimwren_oauth_call(text,jsonb)'::regprocedure) d")).rows[0].d;

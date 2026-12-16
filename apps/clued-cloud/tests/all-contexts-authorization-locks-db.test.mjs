@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
+import { fromLegacyDeep, legacyDigest } from './legacy-name-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
 import { assertGatewayCloseoutBoundary, setWorkerGatewayCaller, workerGatewayRpc } from './worker-gateway-caller-fixture.mjs';
@@ -47,10 +48,12 @@ test('all-contexts real early writer barriers and preserved caller catalog', { t
       grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
     const names = (await fs.readdir(path.join(root, 'supabase/migrations'))).filter((name) => name.endsWith('.sql')).sort();
     let predecessorCatalog;
-    const entranceCatalog = async () => (await admin.query(`select p.oid::int oid,p.oid::regprocedure::text signature,
-      p.proacl::text acl,p.prosecdef,p.proconfig,encode(sha256(convert_to(p.prosrc,'UTF8')),'hex') source_hash
+    const entranceCatalog = async () => fromLegacyDeep((await admin.query(`select p.oid::int oid,p.oid::regprocedure::text signature,
+      p.proacl::text acl,p.prosecdef,p.proconfig,p.prosrc
       from pg_proc p where p.oid=any(array['public.whimwren_project_mutate(text,jsonb)'::regprocedure::oid,
-        'public.whimwren_storage_onboard_v1(text,jsonb)'::regprocedure::oid]) order by 2`)).rows;
+        'public.whimwren_storage_onboard_v1(text,jsonb)'::regprocedure::oid]) order by 2`)).rows)
+      // the approved review hash is the old-name body: it holds before and after the rename expand
+      .map(({ prosrc, ...row }) => ({ ...row, source_hash: legacyDigest(prosrc) }));
     for (const name of names) {
       if (name === '20261014045157_all_contexts_serialization_v2.sql') predecessorCatalog = await entranceCatalog();
       const sql = await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8');

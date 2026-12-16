@@ -8,6 +8,7 @@ import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
+import { EXPAND_MIGRATION, legacyDigest } from './legacy-name-fixture.mjs';
 
 // Independent claim-helper regression, using real authorization, intent and
 // work-claim functions in a temporary database. No fixed Owner-chain substitute,
@@ -53,7 +54,8 @@ test('Bootstrap claim admits a Global intent only with the same Binding actual G
     const migrationDir = path.join(app, 'supabase/migrations');
     const names = (await fs.readdir(migrationDir)).filter(name => name.endsWith('.sql')).sort();
     assert.ok(names.includes(successor));
-    for (const name of names.filter(name => name !== successor)) {
+    // replay the historical successor on its own (old) names, before the rename expand
+    for (const name of names.filter(name => name !== successor && name < EXPAND_MIGRATION)) {
       try { await db.query(await fs.readFile(path.join(migrationDir, name), 'utf8')); }
       catch (error) { throw new Error('Migration ' + name + ': ' + error.message, { cause: error }); }
     }
@@ -170,7 +172,7 @@ test('Bootstrap claim admits a Global intent only with the same Binding actual G
     }
     await taskIntent(globalRef);
     await t.test('real registered Global intent and admitted claim reproduce predecessor rejection', async () => {
-      assert.equal(digest(original), '7d3f10d850da7288ee206acbd3363507321be00ce9ccb508e0c4a0280d802603');
+      assert.equal(legacyDigest(original), '7d3f10d850da7288ee206acbd3363507321be00ce9ccb508e0c4a0280d802603');
       assert.equal((await db.query('select whimwren_private.execution_intent_error_v2($1,null,$2,type_fields) v from public.whimwren_memories where id=$2', [owner, TASK])).rows[0].v, null);
       assert.equal((await verify()).verdict, 'ADMITTED');
       assert.equal(await fence([scope]), 'UNKNOWN');
