@@ -478,13 +478,14 @@ LONG_TERM_HOSTED_JOBS = {
         }
     },
     # Task 489152fa（PLAN-489152fa-B4-runner-20261216，修订 39）：一次性抄值，B4-2 随文件删。
+    # 12-17：gh secret list 没有 --name-only，改用 --json name --jq，四个作业指纹随之更新。
     "whimwren-secrets-copy.yml": {
         "control_sha256": "1b8f267be7fa947d74abfd49dfbccf1d4ea2904ebbb5123c000dcb663d72c3ea",
         "jobs": {
-            "copy-admission": "c2104993bf952d1c29333df4a30e6e5dbab2b2c942494b8639ecac22cbedbfe4",
-            "copy-ci-jit": "a726b6550eda531b716e77ea979db78d720d1e55f65b42cc94ebbe2727ae1b7f",
-            "copy-release": "e114381a90d30bdde16665c2370a516c03310fafc115adfe41170b8bba31db37",
-            "copy-repository": "a3143aee8c1ebb579cab16800cbb06af1e29fa8dff3ae6094c19b1041f79e196"
+            "copy-admission": "82fc83195a346114786006549d9506790a638cd31d442b7ae148e61b601668e9",
+            "copy-ci-jit": "9a8e50f2c053ca9f5c9aa2306ccc27f07d9563c13326614d673e5ded0a75fc7a",
+            "copy-release": "89e341957bde8fca38ebfbd4d3cddd36fbdd0c12beb5dfc37008f7b311069021",
+            "copy-repository": "6c3bf8479450c56a0e4a0a3004b545e3846d95b49bbe872d3be894ec05824fde"
         }
     }
 }
