@@ -2,18 +2,21 @@ begin;
 create extension if not exists pgtap with schema extensions;
 select plan(24);
 
+-- The rename expand (20261217000000) moved the function and its schema to the
+-- whimwren_ names; the clued_ name is only a thin wrapper now, so the canonical
+-- function and its grants are asserted under the new name.
 select has_function(
-  'clued_private',
+  'whimwren_private',
   'm1_migrate_current_legacy_records',
   array['bigint','text'],
   'Legacy-to-M1 migration function exists'
 );
 select ok(
-  not has_function_privilege('anon','clued_private.m1_migrate_current_legacy_records(bigint,text)','EXECUTE'),
+  not has_function_privilege('anon','whimwren_private.m1_migrate_current_legacy_records(bigint,text)','EXECUTE'),
   'anon cannot execute the migration function'
 );
 select ok(
-  not has_function_privilege('authenticated','clued_private.m1_migrate_current_legacy_records(bigint,text)','EXECUTE'),
+  not has_function_privilege('authenticated','whimwren_private.m1_migrate_current_legacy_records(bigint,text)','EXECUTE'),
   'authenticated cannot execute the migration function'
 );
 

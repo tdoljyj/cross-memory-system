@@ -1,17 +1,25 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(48);
+select plan(52);
 
-select has_table('public','clued_evidence','Evidence has an independent canonical table');
-select has_view('public','clued_records_m1','M1 record projection exists');
-select has_view('public','clued_projects_m1','M1 project projection exists');
-select has_view('public','clued_events_m1','M1 event projection exists');
-select has_function('clued_private','record_mutation_core',array['uuid','uuid','jsonb','text'],'Record Mutation core exists');
-select has_function('clued_private','decision_supersede_core',array['uuid','uuid','jsonb','text'],'Decision Supersede core exists');
-select has_function('clued_private','project_mutation_core',array['uuid','uuid','jsonb','text'],'Project Mutation core exists');
-select has_function('clued_private','evidence_ingest_core',array['uuid','uuid','jsonb','text'],'Evidence Ingest core exists');
-select has_function('clued_private','append_event_core',array['uuid','uuid','jsonb','text'],'Event Append core exists');
-select has_function('clued_private','canonical_export_core',array['uuid','uuid','jsonb','text'],'Canonical Export core exists');
+-- The rename expand (20261217000000) moved every clued_ object to its whimwren_
+-- name and left a security_invoker view under the old name. The canonical
+-- objects are asserted under the new name; the compatibility view is asserted
+-- separately so the old name keeps answering.
+select has_table('public','whimwren_evidence','Evidence has an independent canonical table');
+select has_view('public','whimwren_records_m1','M1 record projection exists');
+select has_view('public','whimwren_projects_m1','M1 project projection exists');
+select has_view('public','whimwren_events_m1','M1 event projection exists');
+select has_view('public','clued_evidence','Evidence keeps an old-name compatibility view');
+select has_view('public','clued_records_m1','M1 record projection keeps an old-name compatibility view');
+select has_view('public','clued_projects_m1','M1 project projection keeps an old-name compatibility view');
+select has_view('public','clued_events_m1','M1 event projection keeps an old-name compatibility view');
+select has_function('whimwren_private','record_mutation_core',array['uuid','uuid','jsonb','text'],'Record Mutation core exists');
+select has_function('whimwren_private','decision_supersede_core',array['uuid','uuid','jsonb','text'],'Decision Supersede core exists');
+select has_function('whimwren_private','project_mutation_core',array['uuid','uuid','jsonb','text'],'Project Mutation core exists');
+select has_function('whimwren_private','evidence_ingest_core',array['uuid','uuid','jsonb','text'],'Evidence Ingest core exists');
+select has_function('whimwren_private','append_event_core',array['uuid','uuid','jsonb','text'],'Event Append core exists');
+select has_function('whimwren_private','canonical_export_core',array['uuid','uuid','jsonb','text'],'Canonical Export core exists');
 
 insert into auth.users(id,aud,role,email,created_at,updated_at) values
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','authenticated','authenticated','m1-a@example.test',now(),now()),
