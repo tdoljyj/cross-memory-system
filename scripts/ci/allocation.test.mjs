@@ -150,7 +150,7 @@ test('缺陷 216 暂存上每个必需名只由 clued-required-tests* 的汇总�
   }).sort();
   assert.deepEqual(onStaging, ['clued-required-tests-windows.yml', 'clued-required-tests.yml']);
   const expected = { 'clued-required-tests.yml': { 'clued-cloud-tests': '[1,2]', 'ci-suites': '[1,2,3,4,5,6]', 'migration-verify': '[1,2,3,4,5,6,7]' },
-    'clued-required-tests-windows.yml': { 'ci-suites-windows': '[1,2,3,4,5,6,7]' } };
+    'clued-required-tests-windows.yml': { 'ci-suites-windows': '[1,2,3,4,5,6,7,8]' } };
   for (const [file, heavy] of Object.entries(expected)) {
     const text = readFileSync(path.join(dir, file), 'utf8').replace(/\r\n/g, '\n');
     const blocks = new Map(workflowJobs(text).map((job) => [job.name, job.lines.join('\n') + '\n']));
