@@ -64,12 +64,12 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
     const otherProject = uuid();
     await admin.query(`insert into auth.users(id,email,email_confirmed_at)
       values($1,'headless@example.invalid',now()),($2,'headless-other@example.invalid',now())`, [userId, otherUser]);
-    await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at)
+    await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at)
       values($1,$2,'Alpha','alpha',$3,'confirmed',now()),($4,$5,'Other','other',$6,'confirmed',now())`,
     [projectId, userId, `project:${projectId}`, otherProject, otherUser, `project:${otherProject}`]);
     // A pre-v12 CI Binding (no authorization row), as created out of band today.
     const legacyToken = hex();
-    const legacyId = (await admin.query(`insert into public.clued_agent_bindings
+    const legacyId = (await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'GitHub Actions','ci legacy',$2,array['context:read'],array['*']) returning id`,
     [userId, legacyToken])).rows[0].id;
@@ -88,29 +88,29 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
       return (await human.query(`select public.${name}($1) v`, [input])).rows[0].v;
     };
     const resolve = (tokenHash, scope, key) =>
-      admin.query('select (clued_private.resolve_binding($1,$2,$3)).id', [tokenHash, scope, key]);
+      admin.query('select (whimwren_private.resolve_binding($1,$2,$3)).id', [tokenHash, scope, key]);
     const readGlobal = [{ resource_kind: 'scope', resource_id: 'global', environment: 'canonical', actions: ['read'] }];
     const issue = async (input, claims) => {
-      const confirmation = await native('clued_headless_binding_confirmation_issue_v1', input, claims);
+      const confirmation = await native('whimwren_headless_binding_confirmation_issue_v1', input, claims);
       assert.equal(confirmation.status, 'issued', JSON.stringify(confirmation));
-      return { confirmation, result: await native('clued_headless_binding_issue_v1',
+      return { confirmation, result: await native('whimwren_headless_binding_issue_v1',
         { confirmation_token: confirmation.confirmation_token, view_digest: confirmation.view_digest }, claims) };
     };
 
     // --- Only the Owner's Native account session can issue. ---
-    for (const name of ['clued_headless_binding_list_v1', 'clued_headless_binding_confirmation_issue_v1',
-      'clued_headless_binding_issue_v1', 'clued_headless_binding_revoke_v1']) {
+    for (const name of ['whimwren_headless_binding_list_v1', 'whimwren_headless_binding_confirmation_issue_v1',
+      'whimwren_headless_binding_issue_v1', 'whimwren_headless_binding_revoke_v1']) {
       await assert.rejects(() => anon.query(`select public.${name}($1)`, [{}]), /permission denied/, name);
     }
     for (const name of ['headless_binding_eligible_v1', 'binding_expiry_sweep_v1']) {
-      await assert.rejects(() => human.query(`select clued_private.${name}(${name === 'headless_binding_eligible_v1' ? `'${userId}'` : ''})`),
+      await assert.rejects(() => human.query(`select whimwren_private.${name}(${name === 'headless_binding_eligible_v1' ? `'${userId}'` : ''})`),
         /permission denied/, name);
     }
     // An OAuth-delegated JWT (client_id claim) is not a direct human session.
-    await assert.rejects(() => native('clued_headless_binding_confirmation_issue_v1',
+    await assert.rejects(() => native('whimwren_headless_binding_confirmation_issue_v1',
       { label: 'x', days: 7, selected: readGlobal }, { ...fresh(userId), client_id: 'some-oauth-client' }),
     /direct_human_session_required/);
-    assert.equal((await native('clued_headless_binding_confirmation_issue_v1',
+    assert.equal((await native('whimwren_headless_binding_confirmation_issue_v1',
       { label: 'x', days: 7, selected: readGlobal }, { ...fresh(userId), session_id: undefined })).error_code,
     'confirmation_token_session_id_required');
     // Every public RPC that makes the Native owner check is VOLATILE (PostgREST
@@ -119,7 +119,7 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
       where n.nspname='public' and p.provolatile<>'v' and p.prosrc like '%authorization_owner_v12%' order by 1`)).rows, []);
 
     // --- Step 1 validates the choice. ---
-    const step1Error = async (input) => (await native('clued_headless_binding_confirmation_issue_v1', input)).error_code;
+    const step1Error = async (input) => (await native('whimwren_headless_binding_confirmation_issue_v1', input)).error_code;
     assert.equal(await step1Error({ label: 'ci', days: 7, selected: [] }), 'explicit_nonempty_selection_required');
     assert.equal(await step1Error({ label: 'ci', days: 0, selected: readGlobal }), 'headless_binding_expiry_invalid');
     assert.equal(await step1Error({ label: 'ci', days: 91, selected: readGlobal }), 'headless_binding_expiry_invalid');
@@ -151,9 +151,9 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
     assert.equal(result.status, 'committed', JSON.stringify(result));
     assert.match(result.token, /^clued_bnd_[A-Za-z0-9_-]{43}$/);
     const binding = (await admin.query(`select b.*,a.issuance,a.request_id,a.expires_at auth_expires,a.client_id
-      from public.clued_agent_bindings b join clued_private.authorizations_v12 a on a.binding_id=b.id where b.id=$1`,
+      from public.whimwren_agent_bindings b join whimwren_private.authorizations_v12 a on a.binding_id=b.id where b.id=$1`,
     [result.binding_id])).rows[0];
-    assert.equal(binding.token_hash, (await admin.query('select clued_private.credential_verifier_v1($1) v', [sha256(result.token)])).rows[0].v,
+    assert.equal(binding.token_hash, (await admin.query('select whimwren_private.credential_verifier_v1($1) v', [sha256(result.token)])).rows[0].v,
       'the Binding stores the verifier of sha256(token)');
     assert.equal(binding.vendor, 'Headless');
     assert.equal(binding.issuance, 'headless');
@@ -164,11 +164,11 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
     const days = (binding.auth_expires.getTime() - Date.now()) / 86400000;
     assert.ok(days > 29.9 && days <= 30, String(days));
     // The raw token is nowhere in the database.
-    const dump = JSON.stringify((await admin.query(`select (select jsonb_agg(r) from public.clued_audit_receipts r) a,
-      (select jsonb_agg(t) from clued_private.native_confirmation_tokens t) b,
-      (select jsonb_agg(x) from clued_private.authorization_audit_v12 x) c`)).rows);
+    const dump = JSON.stringify((await admin.query(`select (select jsonb_agg(r) from public.whimwren_audit_receipts r) a,
+      (select jsonb_agg(t) from whimwren_private.native_confirmation_tokens t) b,
+      (select jsonb_agg(x) from whimwren_private.authorization_audit_v12 x) c`)).rows);
     assert.ok(!dump.includes(result.token));
-    const receipt = (await admin.query('select * from public.clued_audit_receipts where id=$1', [result.receipt_id])).rows[0];
+    const receipt = (await admin.query('select * from public.whimwren_audit_receipts where id=$1', [result.receipt_id])).rows[0];
     assert.equal(receipt.metadata.receipt_kind, 'HEADLESS_BINDING_ISSUED');
     assert.equal(receipt.metadata.binding_id, result.binding_id);
 
@@ -181,35 +181,35 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
     await assert.rejects(() => resolve(tokenHash, 'audit:read', 'global'), /binding_not_authorized|resource_action_not_authorized/);
 
     // The confirmation token is single use; a replay never shows the token again.
-    const replay = await native('clued_headless_binding_issue_v1',
+    const replay = await native('whimwren_headless_binding_issue_v1',
       { confirmation_token: confirmation.confirmation_token, view_digest: confirmation.view_digest });
     assert.deepEqual([replay.status, replay.replayed, replay.token], ['committed', true, null]);
-    assert.equal((await admin.query("select count(*)::int n from public.clued_agent_bindings where vendor='Headless'")).rows[0].n, 1);
+    assert.equal((await admin.query("select count(*)::int n from public.whimwren_agent_bindings where vendor='Headless'")).rows[0].n, 1);
 
     // --- Step 2 binds to the session and the exact view. ---
-    let pending = await native('clued_headless_binding_confirmation_issue_v1', { label: 'other session', days: 7, selected: readGlobal });
-    let refused = await native('clued_headless_binding_issue_v1',
+    let pending = await native('whimwren_headless_binding_confirmation_issue_v1', { label: 'other session', days: 7, selected: readGlobal });
+    let refused = await native('whimwren_headless_binding_issue_v1',
       { confirmation_token: pending.confirmation_token, view_digest: pending.view_digest }, fresh(userId, 'sess-other'));
     assert.equal(refused.error_code, 'confirmation_token_binding_mismatch');
-    refused = await native('clued_headless_binding_issue_v1',
+    refused = await native('whimwren_headless_binding_issue_v1',
       { confirmation_token: pending.confirmation_token, view_digest: pending.view_digest });
     assert.equal(refused.error_code, 'confirmation_token_reused');
-    pending = await native('clued_headless_binding_confirmation_issue_v1', { label: 'digest', days: 7, selected: readGlobal });
-    refused = await native('clued_headless_binding_issue_v1',
+    pending = await native('whimwren_headless_binding_confirmation_issue_v1', { label: 'digest', days: 7, selected: readGlobal });
+    refused = await native('whimwren_headless_binding_issue_v1',
       { confirmation_token: pending.confirmation_token, view_digest: '0'.repeat(64) });
     assert.equal(refused.error_code, 'confirmation_token_binding_mismatch');
     // Another user cannot use this user's confirmation token.
-    pending = await native('clued_headless_binding_confirmation_issue_v1', { label: 'theft', days: 7, selected: readGlobal });
-    refused = await native('clued_headless_binding_issue_v1',
+    pending = await native('whimwren_headless_binding_confirmation_issue_v1', { label: 'theft', days: 7, selected: readGlobal });
+    refused = await native('whimwren_headless_binding_issue_v1',
       { confirmation_token: pending.confirmation_token, view_digest: pending.view_digest }, fresh(otherUser));
     assert.equal(refused.error_code, 'confirmation_token_invalid');
 
     // --- Listed, reduced and revoked by the existing OAuth connection management. ---
-    const managed = await native('clued_authorization_manage_v12', { op: 'list' });
+    const managed = await native('whimwren_authorization_manage_v12', { op: 'list' });
     const entry = managed.bindings.find((b) => b.binding_id === result.binding_id);
     assert.equal(entry.client_id, 'clued-headless');
     assert.equal(entry.active, true);
-    const reduced = await native('clued_authorization_manage_v12', { op: 'reduce', binding_id: result.binding_id,
+    const reduced = await native('whimwren_authorization_manage_v12', { op: 'reduce', binding_id: result.binding_id,
       base_version: 1, selection_format: 'sources_v1', exceptions: [],
       sources: entry.sources.map((source) => ({ source_id: source.source_id, base_version: source.version,
         action_cap: source.contributions.some((row) => row.resource_id === 'global') ? ['read'] : [] })) });
@@ -217,7 +217,7 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
     await assert.rejects(() => resolve(tokenHash, 'context:read', `project:${projectId}`), /resource_action_not_authorized/);
 
     // --- The headless list shows headless and legacy Bindings, with roles. ---
-    let listed = await native('clued_headless_binding_list_v1', {});
+    let listed = await native('whimwren_headless_binding_list_v1', {});
     assert.deepEqual(listed.bindings.map((b) => [b.binding_id, b.kind]).sort(),
       [[result.binding_id, 'headless'], [legacyId, 'legacy']].sort());
     assert.ok(listed.eligible.some((e) => e.resource_id === `project:${projectId}`));
@@ -227,25 +227,25 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
     // Marked as a resident node, the role starts 5 minutes later (C10, Task bb13efb5); the connection's node must be fit
     // to hold it (20261114120000).
     await fitNode(admin, { userId, bindingId: legacyId, projectId });
-    const role = await native('clued_binding_role_confirmation_issue_v1',
+    const role = await native('whimwren_binding_role_confirmation_issue_v1',
       { binding_id: legacyId, role: 'ci-admission', enabled: true, purpose: 'resident-node' });
-    assert.equal((await native('clued_binding_role_set_v1',
+    assert.equal((await native('whimwren_binding_role_set_v1',
       { confirmation_token: role.confirmation_token, view_digest: role.view_digest })).status, 'committed');
-    const markedRow = (await admin.query(`select effective_at,purpose from clued_private.binding_roles_v1
+    const markedRow = (await admin.query(`select effective_at,purpose from whimwren_private.binding_roles_v1
       where binding_id=$1 and role='ci-admission' and revoked_at is null`, [legacyId])).rows[0];
     assert.ok(markedRow.effective_at.getTime() > Date.now(), 'the marked row has not started yet');
     // --- A node's connection is not rotated from this page (Task 77208505). ---
-    listed = await native('clued_headless_binding_list_v1', {});
+    listed = await native('whimwren_headless_binding_list_v1', {});
     const useOf = (id) => listed.bindings.find((b) => b.binding_id === id).node_use;
     assert.equal(useOf(legacyId), 'ci');
     assert.equal(useOf(result.binding_id), null);
     assert.equal(await step1Error({ label: 'CI admission', days: 90, selected: readGlobal, replaces_binding_id: legacyId }),
       'headless_binding_replace_target_node_connection');
     // The hosted train executor's node row is the exception: its connection is still rotated here.
-    await admin.query(`insert into clued_private.ci_train_executor_v1(user_id,project_id,node_id)
-      select user_id,project_id,node_id from clued_private.ci_nodes_v1 where binding_id=$1
+    await admin.query(`insert into whimwren_private.ci_train_executor_v1(user_id,project_id,node_id)
+      select user_id,project_id,node_id from whimwren_private.ci_nodes_v1 where binding_id=$1
       on conflict (user_id,project_id) do update set node_id=excluded.node_id`, [legacyId]);
-    listed = await native('clued_headless_binding_list_v1', {});
+    listed = await native('whimwren_headless_binding_list_v1', {});
     assert.equal(useOf(legacyId), null);
     // The new Binding must hold each moving role's scope.
     assert.equal(await step1Error({ label: 'CI admission', days: 90, replaces_binding_id: legacyId,
@@ -255,78 +255,78 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
     assert.deepEqual(rotated.confirmation.confirmation_view.replaces.roles, ['ci-admission']);
     assert.equal(rotated.result.status, 'committed', JSON.stringify(rotated.result));
     assert.deepEqual(rotated.result.replaced.roles_moved, ['ci-admission']);
-    const roles = (await admin.query(`select binding_id,effective_at,purpose from clued_private.binding_roles_v1
+    const roles = (await admin.query(`select binding_id,effective_at,purpose from whimwren_private.binding_roles_v1
       where role='ci-admission' and revoked_at is null`)).rows;
     assert.deepEqual(roles.map((r) => r.binding_id), [rotated.result.binding_id]);
     // The moved row keeps its start and purpose: a rotation never shortens the wait.
     assert.equal(roles[0].effective_at.getTime(), markedRow.effective_at.getTime());
     assert.equal(roles[0].purpose, 'resident-node');
-    assert.equal((await admin.query(`select clued_private.binding_role_admits_v1(b,'ci-admission') ok
-      from public.clued_agent_bindings b where b.id=$1`, [rotated.result.binding_id])).rows[0].ok, false);
+    assert.equal((await admin.query(`select whimwren_private.binding_role_admits_v1(b,'ci-admission') ok
+      from public.whimwren_agent_bindings b where b.id=$1`, [rotated.result.binding_id])).rows[0].ok, false);
     // The old token keeps working for the one-hour grace period; then the sweep revokes it.
-    const retirement = (await admin.query(`select r.retire_at,r.replaced_by,b.revoked_at from clued_private.binding_retirements_v1 r
-      join public.clued_agent_bindings b on b.id=r.binding_id where r.binding_id=$1`, [legacyId])).rows[0];
+    const retirement = (await admin.query(`select r.retire_at,r.replaced_by,b.revoked_at from whimwren_private.binding_retirements_v1 r
+      join public.whimwren_agent_bindings b on b.id=r.binding_id where r.binding_id=$1`, [legacyId])).rows[0];
     const grace = (retirement.retire_at.getTime() - Date.now()) / 60000;
     assert.ok(grace > 59 && grace <= 60, String(grace));
     assert.equal(retirement.replaced_by, rotated.result.binding_id);
     assert.equal(retirement.revoked_at, null);
     assert.equal((await resolve(legacyToken, 'context:read', 'global')).rows[0].id, legacyId);
-    assert.equal((await admin.query('select clued_private.binding_expiry_sweep_v1() n')).rows[0].n, 0, 'not due yet');
-    await admin.query("update clued_private.binding_retirements_v1 set retire_at=now()-interval '1 second' where binding_id=$1", [legacyId]);
-    assert.equal((await admin.query('select clued_private.binding_expiry_sweep_v1() n')).rows[0].n, 1);
+    assert.equal((await admin.query('select whimwren_private.binding_expiry_sweep_v1() n')).rows[0].n, 0, 'not due yet');
+    await admin.query("update whimwren_private.binding_retirements_v1 set retire_at=now()-interval '1 second' where binding_id=$1", [legacyId]);
+    assert.equal((await admin.query('select whimwren_private.binding_expiry_sweep_v1() n')).rows[0].n, 1);
     await assert.rejects(() => resolve(legacyToken, 'context:read', 'global'), /binding_not_authorized/);
     // A replaced or expired Binding cannot be replaced again.
     assert.equal(await step1Error({ label: 'again', days: 7, selected: readGlobal, replaces_binding_id: legacyId }),
       'headless_binding_replace_target_invalid');
 
     // A rotation confirmed against a Binding that changed in between is stale.
-    const sourceState = (await native('clued_authorization_manage_v12', { op: 'list' })).bindings.find((row) => row.binding_id === result.binding_id);
-    pending = await native('clued_headless_binding_confirmation_issue_v1',
+    const sourceState = (await native('whimwren_authorization_manage_v12', { op: 'list' })).bindings.find((row) => row.binding_id === result.binding_id);
+    pending = await native('whimwren_headless_binding_confirmation_issue_v1',
       { label: 'stale', days: 7, selected: [], replaces_binding_id: result.binding_id, selection_format: 'sources_v1',
         sources: sourceState.sources.map((s) => ({ source_id: s.source_id, base_version: s.version, action_cap: s.actions })),
         exceptions: sourceState.overrides.map((o) => ({ override_id: o.override_id, base_version: o.version })) });
-    await native('clued_authorization_manage_v12', { op: 'revoke', binding_id: result.binding_id, base_version: 2 });
-    refused = await native('clued_headless_binding_issue_v1',
+    await native('whimwren_authorization_manage_v12', { op: 'revoke', binding_id: result.binding_id, base_version: 2 });
+    refused = await native('whimwren_headless_binding_issue_v1',
       { confirmation_token: pending.confirmation_token, view_digest: pending.view_digest });
     assert.equal(refused.error_code, 'headless_binding_replace_target_invalid');
-    assert.equal((await admin.query('select consume_outcome from clued_private.native_confirmation_tokens where id=$1',
+    assert.equal((await admin.query('select consume_outcome from whimwren_private.native_confirmation_tokens where id=$1',
       [pending.token_id])).rows[0].consume_outcome, 'rejected');
     await assert.rejects(() => resolve(tokenHash, 'context:read', 'global'), /binding_not_authorized/);
 
     // --- Expiry: the resolvers refuse at once; the sweep revokes for every other path. ---
     const rotatedHash = sha256(rotated.result.token);
-    await admin.query("update clued_private.authorizations_v12 set expires_at=now()-interval '1 second' where binding_id=$1",
+    await admin.query("update whimwren_private.authorizations_v12 set expires_at=now()-interval '1 second' where binding_id=$1",
       [rotated.result.binding_id]);
     await assert.rejects(() => resolve(rotatedHash, 'context:read', 'global'), /authorization_revoked_or_expired/);
-    const swept = (await admin.query('select clued_private.binding_expiry_sweep_v1() n')).rows[0].n;
+    const swept = (await admin.query('select whimwren_private.binding_expiry_sweep_v1() n')).rows[0].n;
     assert.equal(swept, 1);
     const revoked = (await admin.query(`select b.id,b.revoked_at is not null b_revoked,a.revoked_at is not null a_revoked
-      from public.clued_agent_bindings b left join clued_private.authorizations_v12 a on a.binding_id=b.id
+      from public.whimwren_agent_bindings b left join whimwren_private.authorizations_v12 a on a.binding_id=b.id
       where b.id = any($1) order by b.id`, [[legacyId, rotated.result.binding_id]])).rows;
     assert.deepEqual(revoked.map((r) => r.b_revoked), [true, true]);
     assert.equal(revoked.find((r) => r.id === rotated.result.binding_id).a_revoked, true);
-    assert.equal((await admin.query('select clued_private.binding_expiry_sweep_v1() n')).rows[0].n, 0);
+    assert.equal((await admin.query('select whimwren_private.binding_expiry_sweep_v1() n')).rows[0].n, 0);
     // OAuth Bindings and legacy Bindings never replaced are not swept.
     const untouchedHash = hex();
-    const untouched = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    const untouched = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'Other','untouched',$2,array['context:read'],array['*']) returning id`, [userId, untouchedHash])).rows[0].id;
-    const oauthLike = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    const oauthLike = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'OAuth','expired oauth',$2,array['context:read'],array['global']) returning id`, [userId, hex()])).rows[0].id;
     const issuer = hex();
-    await admin.query("insert into clued_private.authorization_issuers_v12(token_hash,resource,name) values($1,'https://clued.test/mcp','t')", [issuer]);
-    const requestId = (await admin.query(`insert into clued_private.authorization_requests_v12(owner_id,issuer_hash,request_digest,client_id,client_name,
+    await admin.query("insert into whimwren_private.authorization_issuers_v12(token_hash,resource,name) values($1,'https://clued.test/mcp','t')", [issuer]);
+    const requestId = (await admin.query(`insert into whimwren_private.authorization_requests_v12(owner_id,issuer_hash,request_digest,client_id,client_name,
       redirect_uri,resource,requested_scopes,eligible,status) values($1,$2,$3,'c','c','https://x','https://clued.test/mcp',array['context:read'],'[]','approved')
       returning id`, [userId, issuer, hex()])).rows[0].id;
-    await admin.query(`insert into clued_private.authorizations_v12(binding_id,request_id,owner_id,client_id,client_name,resource,expires_at)
+    await admin.query(`insert into whimwren_private.authorizations_v12(binding_id,request_id,owner_id,client_id,client_name,resource,expires_at)
       values($1,$2,$3,'c','c','https://clued.test/mcp',now()-interval '1 day')`, [oauthLike, requestId, userId]);
-    assert.equal((await admin.query('select clued_private.binding_expiry_sweep_v1() n')).rows[0].n, 0);
-    assert.deepEqual((await admin.query('select revoked_at from public.clued_agent_bindings where id = any($1)',
+    assert.equal((await admin.query('select whimwren_private.binding_expiry_sweep_v1() n')).rows[0].n, 0);
+    assert.deepEqual((await admin.query('select revoked_at from public.whimwren_agent_bindings where id = any($1)',
       [[untouched, oauthLike]])).rows.map((r) => r.revoked_at), [null, null]);
-    listed = await native('clued_headless_binding_list_v1', {});
+    listed = await native('whimwren_headless_binding_list_v1', {});
     assert.deepEqual(listed.bindings.map((b) => b.binding_id), [untouched]);
 
     // --- A legacy Binding is revoked from the connections page; its roles stay locked (re-review 4, M1). ---
-    const revokeLegacy = (input, claims) => native('clued_headless_binding_revoke_v1', input, claims);
+    const revokeLegacy = (input, claims) => native('whimwren_headless_binding_revoke_v1', input, claims);
     await assert.rejects(() => revokeLegacy({ binding_id: untouched }, { ...fresh(userId), client_id: 'some-oauth-client' }),
       /direct_human_session_required/);
     for (const input of [{}, { binding_id: 'nope' }, { binding_id: untouched, extra: 1 }, { binding_id: 7 }]) {
@@ -337,9 +337,9 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
     await assert.rejects(() => revokeLegacy({ binding_id: oauthLike }), /headless_binding_revoke_target_invalid/);
     await assert.rejects(() => revokeLegacy({ binding_id: rotated.result.binding_id }), /headless_binding_revoke_target_invalid/);
     await assert.rejects(() => revokeLegacy({ binding_id: legacyId }), /headless_binding_revoke_target_invalid/);
-    const untouchedRole = await native('clued_binding_role_confirmation_issue_v1',
+    const untouchedRole = await native('whimwren_binding_role_confirmation_issue_v1',
       { binding_id: untouched, role: 'ci-admission', enabled: true, purpose: 'other' });
-    assert.equal((await native('clued_binding_role_set_v1',
+    assert.equal((await native('whimwren_binding_role_set_v1',
       { confirmation_token: untouchedRole.confirmation_token, view_digest: untouchedRole.view_digest })).status, 'committed');
     assert.equal((await resolve(untouchedHash, 'context:read', 'global')).rows[0].id, untouched);
     const legacyRevoked = await revokeLegacy({ binding_id: untouched });
@@ -349,31 +349,31 @@ test('headless Binding issuance: Native two steps, least privilege, expiry, rota
     await assert.rejects(() => resolve(untouchedHash, 'context:read', 'global'), /binding_not_authorized/);
     // The role row stays, so the role stays locked: no other Binding of the
     // Owner is admitted for it until the Owner marks a live one or ends it.
-    assert.equal((await admin.query(`select count(*)::int n from clued_private.binding_roles_v1
+    assert.equal((await admin.query(`select count(*)::int n from whimwren_private.binding_roles_v1
       where binding_id=$1 and revoked_at is null`, [untouched])).rows[0].n, 1);
-    assert.equal((await admin.query(`select clued_private.binding_role_admits_v1(b,'ci-admission') ok
-      from public.clued_agent_bindings b where b.id=$1`, [oauthLike])).rows[0].ok, false);
-    const legacyReceipt = (await admin.query('select * from public.clued_audit_receipts where id=$1', [legacyRevoked.receipt_id])).rows[0];
+    assert.equal((await admin.query(`select whimwren_private.binding_role_admits_v1(b,'ci-admission') ok
+      from public.whimwren_agent_bindings b where b.id=$1`, [oauthLike])).rows[0].ok, false);
+    const legacyReceipt = (await admin.query('select * from public.whimwren_audit_receipts where id=$1', [legacyRevoked.receipt_id])).rows[0];
     assert.equal(legacyReceipt.metadata.receipt_kind, 'LEGACY_BINDING_REVOKED');
     assert.equal(legacyReceipt.metadata.binding_id, untouched);
     assert.deepEqual(legacyReceipt.metadata.roles_kept, ['ci-admission']);
     assert.equal(legacyReceipt.metadata.principal, 'native_account_session');
-    assert.equal((await admin.query(`select count(*)::int n from clued_private.authorization_audit_v12
+    assert.equal((await admin.query(`select count(*)::int n from whimwren_private.authorization_audit_v12
       where binding_id=$1 and operation='legacy_revoke'`, [untouched])).rows[0].n, 1);
     await assert.rejects(() => revokeLegacy({ binding_id: untouched }), /headless_binding_revoke_target_invalid/);
-    assert.deepEqual((await native('clued_headless_binding_list_v1', {})).bindings, []);
+    assert.deepEqual((await native('whimwren_headless_binding_list_v1', {})).bindings, []);
 
     // --- Limit: at most 50 live headless Bindings per Owner. ---
     for (let i = 0; i < 50; i++) {
-      const id = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+      const id = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'Headless',$2,$3,array['context:read'],array['global']) returning id`, [userId, `bulk ${i}`, hex()])).rows[0].id;
-      await admin.query(`insert into clued_private.authorizations_v12(binding_id,request_id,owner_id,client_id,client_name,resource,expires_at,issuance)
+      await admin.query(`insert into whimwren_private.authorizations_v12(binding_id,request_id,owner_id,client_id,client_name,resource,expires_at,issuance)
         values($1,null,$2,'clued-headless','bulk','clued:headless',now()+interval '1 day','headless')`, [id, userId]);
     }
     assert.equal(await step1Error({ label: 'one too many', days: 7, selected: readGlobal }), 'headless_binding_limit_reached');
 
     // --- The table keeps OAuth authorizations tied to their request. ---
-    await assert.rejects(() => admin.query(`insert into clued_private.authorizations_v12
+    await assert.rejects(() => admin.query(`insert into whimwren_private.authorizations_v12
       (binding_id,request_id,owner_id,client_id,client_name,resource,expires_at)
       values($1,null,$2,'c','c','https://x',now()+interval '1 day')`, [untouched, userId]), /authorizations_v12_issuance_request/);
   } finally {

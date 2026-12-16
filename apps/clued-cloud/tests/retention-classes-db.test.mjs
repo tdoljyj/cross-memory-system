@@ -6,7 +6,7 @@
 //   schemas          the schemas this check covers: every table in them must be declared;
 //   excludedSchemas  schema -> why its tables are not declared here;
 //   tables           "<schema>.<table>" -> { class, ... } with class one of
-//     rule       { rule }: the clued_private.retention_rule_*_v<n>(timestamptz) returns integer function that clears it
+//     rule       { rule }: the whimwren_private.retention_rule_*_v<n>(timestamptz) returns integer function that clears it
 //                (the daily retention sweep calls every such function);
 //     canonical  the user's own content;
 //     state      { reason }: bounded by the number of entities, and why;
@@ -23,6 +23,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REGISTRY = path.join(root, 'supabase/retention-classes.json');
@@ -40,7 +41,7 @@ const INVENTORY_SQL = `select n.nspname as schema, c.relname as name
 // The functions the retention sweep discovers: the same name pattern and signature.
 const RULES_SQL = `select p.proname as name
   from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'clued_private' and p.proname ~ '^retention_rule_[a-z0-9_]+_v[0-9]+$'
+  where n.nspname = 'whimwren_private' and p.proname ~ '^retention_rule_[a-z0-9_]+_v[0-9]+$'
     and p.pronargs = 1 and p.proargtypes[0] = 'timestamptz'::regtype and p.prorettype = 'integer'::regtype`;
 
 async function inventory(db) {
@@ -73,8 +74,8 @@ function retentionErrors(registry, { tables, rules }, today = shanghaiToday()) {
     else if (!present.has(name)) errors.push(`${name}: declared but no such table after the migrations`);
     switch (entry?.class) {
       case 'rule':
-        if (!RULE_NAME.test(entry.rule ?? '')) errors.push(`${label}: rule must name a clued_private.retention_rule_*_v<n> function`);
-        else if (!rules.has(entry.rule)) errors.push(`${label}: clued_private.${entry.rule}(timestamptz) returns integer does not exist`);
+        if (!RULE_NAME.test(entry.rule ?? '')) errors.push(`${label}: rule must name a whimwren_private.retention_rule_*_v<n> function`);
+        else if (!rules.has(entry.rule)) errors.push(`${label}: whimwren_private.${entry.rule}(timestamptz) returns integer does not exist`);
         break;
       case 'canonical':
         break;
@@ -141,13 +142,22 @@ function receiptRegistrationErrors(registry, { traceOperations, writes }) {
   return errors;
 }
 
+// B5b: the old-name functions (clued_*) left behind by the expand migration only forward to the new one, and are not scanned as
+// writers (they would repeat every writer under its old name); a function under an old name that does more than forward is
+// scanned like any other, and the shim test below fails on it.
+const OLD_SCHEMAS = "'clued_private', 'clued_storage_source', 'clued_watchdog'";
+const OLD_FUNCTIONS = `(n.nspname in (${OLD_SCHEMAS}) or (n.nspname = 'public' and p.proname like 'clued\\_%'))`;
+const FORWARDER = `(p.prosrc ~ '^(select \\* from |select |call )"?(public|whimwren_[a-z_]+)"?\\."?[a-z0-9_]+"?\\((\\$[0-9]+,)*(variadic )?\\$[0-9]+\\)$'
+  or p.prosrc ~ '^(select \\* from |select |call )"?(public|whimwren_[a-z_]+)"?\\."?[a-z0-9_]+"?\\(\\)$')`;
+
 // The functions as the replayed database has them (pg_proc): migrations patch bodies by text replacement and rename
 // or move functions, so the migration text is not the current body.
 const RECEIPT_FUNCTIONS_SQL = `select n.nspname || '.' || p.proname as name, p.prosrc as body,
     coalesce(p.proargnames, '{}'::text[]) as names, coalesce(p.proargmodes::text[], '{}'::text[]) as modes
   from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
   join pg_catalog.pg_language l on l.oid = p.prolang
-  where l.lanname in ('sql', 'plpgsql') and n.nspname not in ('pg_catalog', 'information_schema')`;
+  where l.lanname in ('sql', 'plpgsql') and n.nspname not in ('pg_catalog', 'information_schema')
+    and not (${OLD_FUNCTIONS} and ${FORWARDER})`;
 
 async function receiptFunctions(db) {
   return (await db.query(RECEIPT_FUNCTIONS_SQL)).rows.map((row) => ({ name: row.name, body: row.body,
@@ -232,7 +242,7 @@ function concatParts(expr, params) {
 
 const escapeRe = (value) => value.replace(/[.*+?^{}()|[\]\\]/g, (c) => '\\' + c).replace(/[$]/g, '\\x24');
 
-// Every place a function writes an operation name into public.clued_audit_receipts: each VALUES row of a direct insert,
+// Every place a function writes an operation name into public.whimwren_audit_receipts: each VALUES row of a direct insert,
 // and each call to a writer. A writer is a function whose site is built only from literals and its own parameters, so
 // its callers' arguments are substituted (to a fixpoint): ci_apply_v1's kind||'_apply' called with 'ci_node' writes
 // ci_node_apply. A site of literals only is a literal name; any opaque part (a variable, CASE, call, named or missing
@@ -242,7 +252,7 @@ function receiptWrites(functions) {
   const writers = new Map();
   const sitesOf = (fn) => {
     const sites = [];
-    for (const match of fn.shape.matchAll(/(?<![a-z0-9_$.])insert\s+into\s+(?:public\s*\.\s*)?clued_audit_receipts(?![a-z0-9_$])/gi)) {
+    for (const match of fn.shape.matchAll(/(?<![a-z0-9_$.])insert\s+into\s+(?:public\s*\.\s*)?whimwren_audit_receipts(?![a-z0-9_$])/gi)) {
       const after = match.index + match[0].length;
       const columns = /^\s*\(/.exec(fn.shape.slice(after));
       if (!columns) { sites.push([{ opaque: 'insert without a column list' }]); continue; }
@@ -321,16 +331,205 @@ test('every table the migrations create declares its retention class', { timeout
       try { await db.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }
+    // The shim probe below inserts a Binding straight into the table, without the v12 issuance flow.
+    await allowRawTestBindings(db);
     const replayed = await inventory(db);
     assert.ok(replayed.tables.length > 200, `${replayed.tables.length} tables`);
     const registry = JSON.parse(await fs.readFile(REGISTRY, 'utf8'));
     let traceOperations = null;
-    try { traceOperations = (await db.query('select clued_private.retention_receipt_trace_operations_v1() ops')).rows[0].ops; }
+    try { traceOperations = (await db.query('select whimwren_private.retention_receipt_trace_operations_v1() ops')).rows[0].ops; }
     catch { traceOperations = null; }
     const writes = receiptWrites(await receiptFunctions(db));
 
     await t.test('the committed declarations cover exactly the replayed tables', () => {
       assert.deepEqual(retentionErrors(registry, replayed), []);
+    });
+
+    // B5b: after the expand migration the old clued_* names are shims (views, SQL wrappers) over the whimwren_* objects.
+    // These cases hold the shims to what they stand for: same grants (table, column, function), working reads and writes
+    // under row security, working RPC, and no function reachable through PostgREST left without a shim.
+    const NEW_NAME = (col) => `case when ${col} like 'clued\\_%' then 'whimwren_' || substr(${col}, 7) else ${col} end`;
+    const NEW_SCHEMA = (col) => `case ${col} when 'clued_private' then 'whimwren_private' when 'clued_storage_source' then 'whimwren_storage_source'
+      when 'clued_watchdog' then 'whimwren_watchdog' else ${col} end`;
+    const gatewayRoles = (await db.query(`select rolname from pg_roles where rolname ~ '^clued_' order by 1`)).rows.map((row) => row.rolname);
+    const GRANTEES = ['anon', 'authenticated', 'service_role', ...gatewayRoles];
+    const roleList = `array[${GRANTEES.map((role) => `'${role}'`).join(',')}]`;
+    const aclSet = (expr, kind, owner) => `(select coalesce(array_agg(x::text order by x::text), '{}') from unnest(coalesce(${expr}, acldefault('${kind}', ${owner}))) x)`;
+    const oldFunctions = OLD_FUNCTIONS;
+    const oldViews = `(n.nspname in (${OLD_SCHEMAS}) or (n.nspname = 'public' and c.relname like 'clued\\_%'))`;
+
+    await t.test('every old-name function is a thin forwarder to the new one, with the new one\'s grants for every role', async () => {
+      const shims = (await db.query(`select s.oid::regprocedure::text as shim, s.prosrc as body, s.prosecdef as definer, s.proowner = tg.proowner as same_owner,
+          tg.oid::regprocedure::text as target,
+          ${aclSet('s.proacl', 'f', 's.proowner')} <> ${aclSet('tg.proacl', 'f', 'tg.proowner')} as acl_differs,
+          (select coalesce(array_agg(r), '{}') from unnest(${roleList}) r
+            where has_function_privilege(r, s.oid, 'execute') is distinct from has_function_privilege(r, tg.oid, 'execute')) as roles_differ,
+          has_function_privilege('public', s.oid, 'execute') is distinct from has_function_privilege('public', tg.oid, 'execute') as public_differs
+        from (select p.*, regexp_match(p.prosrc, '^(?:select \\* from |select |call )"?([a-z0-9_]+)"?\\."?([a-z0-9_]+)"?\\(') as m
+              from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+              where p.prokind in ('f', 'p') and ${oldFunctions}) s
+        left join pg_proc tg on tg.pronamespace = to_regnamespace(s.m[1]) and tg.proname = s.m[2] and tg.proargtypes = s.proargtypes
+        order by 1`)).rows;
+      assert.ok(shims.length > 1000, `${shims.length} function shims`);
+      const bad = shims.filter((s) => !s.target || s.definer || !s.same_owner || s.acl_differs || s.public_differs || s.roles_differ.length > 0);
+      assert.deepEqual(bad.map((s) => ({ shim: s.shim, body: s.body, target: s.target, definer: s.definer, owner: s.same_owner,
+        acl: s.acl_differs, public: s.public_differs, roles: s.roles_differ })).slice(0, 20), []);
+    });
+
+    await t.test('every old-name view has the new table\'s grants, whole-table and per column, for every role', async () => {
+      const rels = (await db.query(`select s.oid::regclass::text as shim, tg.oid::regclass::text as target,
+          ${aclSet('s.relacl', 'r', 's.relowner')} <> ${aclSet('tg.relacl', 'r', 'tg.relowner')} as acl_differs,
+          (select coalesce(array_agg(r || ':' || p), '{}') from unnest(${roleList}) r, unnest(array['select', 'insert', 'update', 'delete', 'references']) p
+            where has_table_privilege(r, s.oid, p) is distinct from has_table_privilege(r, tg.oid, p)) as table_differs,
+          (select coalesce(array_agg(sa.attname || ':' || coalesce(sa.attacl::text, '-') || '/' || coalesce(ta.attacl::text, '-')), '{}')
+            from pg_attribute sa left join pg_attribute ta on ta.attrelid = tg.oid and ta.attname = sa.attname and ta.attnum > 0 and not ta.attisdropped
+            where sa.attrelid = s.oid and sa.attnum > 0 and not sa.attisdropped
+              and (select coalesce(array_agg(x::text order by x::text), '{}') from unnest(coalesce(sa.attacl, '{}')) x)
+                is distinct from (select coalesce(array_agg(x::text order by x::text), '{}') from unnest(coalesce(ta.attacl, '{}')) x)) as column_differs,
+          (select coalesce(array_agg(r || ':' || a.attname || ':' || p), '{}') from unnest(${roleList}) r, pg_attribute a, unnest(array['select', 'insert', 'update', 'references']) p
+            where a.attrelid = tg.oid and a.attnum > 0 and not a.attisdropped
+              and exists (select 1 from pg_attribute sa where sa.attrelid = s.oid and sa.attname = a.attname and sa.attnum > 0 and not sa.attisdropped)
+              and has_column_privilege(r, s.oid, a.attname, p) is distinct from has_column_privilege(r, tg.oid, a.attname, p)) as column_access_differs,
+          (select coalesce(array_agg(tg.relname || '.' || a.attname), '{}') from pg_attribute a where a.attrelid = tg.oid and a.attnum > 0 and not a.attisdropped
+            and not exists (select 1 from pg_attribute sa where sa.attrelid = s.oid and sa.attname = a.attname and sa.attnum > 0 and not sa.attisdropped)) as left_out
+        from (select c.*, n.nspname from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind = 'v' and ${oldViews}) s
+        join pg_class tg on tg.relnamespace = to_regnamespace(${NEW_SCHEMA('s.nspname')}) and tg.relname = ${NEW_NAME('s.relname')} and tg.relkind in ('r', 'p', 'v', 'm', 'f')
+        order by 1`)).rows;
+      const old = (await db.query(`select count(*)::int n from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind = 'v' and ${oldViews}`)).rows[0].n;
+      assert.equal(rels.length, old, 'every old-name view has a new-name relation');
+      assert.ok(rels.length > 250, `${rels.length} relation shims`);
+      const bad = rels.filter((r) => r.acl_differs || r.table_differs.length || r.column_differs.length || r.column_access_differs.length);
+      assert.deepEqual(bad.map((r) => ({ shim: r.shim, target: r.target, acl: r.acl_differs, table: r.table_differs.slice(0, 5),
+        columns: r.column_differs.slice(0, 5), access: r.column_access_differs.slice(0, 5) })).slice(0, 10), []);
+      // a view leaves out a column only when some role that may read the table may not read that column: the Binding token_hash
+      assert.deepEqual(rels.flatMap((r) => r.left_out).sort(), ['whimwren_agent_bindings.token_hash', 'whimwren_continuity_sessions.token_hash']);
+      // the tables with column grants are there: a check that finds nothing to compare proves nothing
+      const withColumnGrants = (await db.query(`select tg.relname from pg_class tg where tg.relnamespace = 'public'::regnamespace and tg.relname like 'whimwren\\_%'
+        and exists (select 1 from pg_attribute a where a.attrelid = tg.oid and a.attacl is not null) order by 1`)).rows.map((row) => row.relname);
+      assert.deepEqual(withColumnGrants, ['whimwren_agent_bindings', 'whimwren_continuity_sessions']);
+    });
+
+    await t.test('the old-name functions are forwarders only: no function under an old name does anything but call the new one', async () => {
+      const notForwarders = (await db.query(`select n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' as name
+        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where p.prokind in ('f', 'p') and ${oldFunctions}
+          and not ${FORWARDER}
+        order by 1`)).rows.map((row) => row.name);
+      assert.deepEqual(notForwarders, []);
+    });
+
+    // A transaction that is rolled back; asKeep runs one statement as a role with a signed-in user, and an error leaves the transaction usable.
+    const probe = async (body) => {
+      await db.query('begin');
+      try { return await body(); } finally { await db.query('rollback'); }
+    };
+    const asKeep = async (role, user, sql, args) => {
+      await db.query('savepoint as_role');
+      try {
+        await db.query(`set local role ${role}`);
+        await db.query(`select set_config('request.jwt.claim.sub', $1, true)`, [user ?? '']);
+        const result = await db.query(sql, args);
+        await db.query('reset role');
+        await db.query('release savepoint as_role');
+        return result;
+      } catch (error) {
+        await db.query('rollback to savepoint as_role');
+        await db.query('release savepoint as_role');
+        throw error;
+      }
+    };
+    const denied = (sqlstate) => (error) => { assert.equal(error.code, sqlstate, error.message); return true; };
+    const ALICE = '11111111-1111-4111-8111-111111111111';
+    const BOB = '22222222-2222-4222-8222-222222222222';
+
+    await t.test('reads and writes through an old-name view work and row security of the table still decides', () => probe(async () => {
+      await db.query(`insert into auth.users(id) values ('${ALICE}'), ('${BOB}')`);
+      // a signed-in user has no whole-table writes on Bindings (credential-table-privileges); give them on the table and on its
+      // shim for this probe, so that what is left to stop a stranger is the row security of the table
+      await db.query(`grant select, insert, update, delete on public.whimwren_agent_bindings to authenticated;
+        grant select, insert, update, delete on public.clued_agent_bindings to authenticated`);
+      // the old-name view does not carry token_hash (a signed-in user may not read it), so a row written through it takes the column's default
+      await db.query(`alter table public.whimwren_agent_bindings alter column token_hash set default 'cv1:' || md5(random()::text) || md5(random()::text)`);
+      const id = '33333333-3333-4333-8333-333333333333';
+      const insert = `insert into public.clued_agent_bindings(id, user_id, agent_name, vendor) values ($1, $2, 'agent', 'vendor')`;
+      assert.equal((await asKeep('authenticated', ALICE, insert, [id, ALICE])).rowCount, 1);
+      await assert.rejects(asKeep('authenticated', BOB, insert, ['55555555-5555-4555-8555-555555555555', ALICE]),
+        denied('42501'), 'Bob cannot insert a row of Alice');
+      // insert ... on conflict
+      const upsert = `insert into public.clued_agent_bindings(id, user_id, agent_name, vendor) values ($1, $2, 'agent', 'vendor')
+        on conflict (id) do update set revoked_at = now() returning id`;
+      await assert.rejects(asKeep('authenticated', BOB, upsert, [id, BOB]), denied('42501'), 'Bob cannot take over a row of Alice by upsert');
+      assert.equal((await db.query('select revoked_at from public.whimwren_agent_bindings where id = $1', [id])).rows[0].revoked_at, null);
+      assert.deepEqual((await asKeep('authenticated', ALICE, upsert, [id, ALICE])).rows, [{ id }]);
+      assert.ok((await db.query('select revoked_at from public.whimwren_agent_bindings where id = $1', [id])).rows[0].revoked_at, 'the upsert reached the renamed table');
+      // select / update / delete see only the own rows
+      assert.deepEqual((await asKeep('authenticated', BOB, 'select id from public.clued_agent_bindings')).rows, []);
+      assert.equal((await asKeep('authenticated', BOB, 'update public.clued_agent_bindings set revoked_at = now() where id = $1', [id])).rowCount, 0);
+      assert.equal((await asKeep('authenticated', BOB, 'delete from public.clued_agent_bindings where id = $1', [id])).rowCount, 0);
+      assert.deepEqual((await asKeep('authenticated', ALICE, 'select id from public.clued_agent_bindings')).rows, [{ id }]);
+      const second = '66666666-6666-4666-8666-666666666666';
+      assert.equal((await asKeep('authenticated', ALICE, insert, [second, ALICE])).rowCount, 1);
+      assert.equal((await asKeep('authenticated', ALICE, 'update public.clued_agent_bindings set revoked_at = now() where id = $1', [second])).rowCount, 1);
+      assert.equal((await asKeep('authenticated', ALICE, 'delete from public.clued_agent_bindings where id = $1', [id])).rowCount, 1);
+      assert.equal((await db.query('select count(*)::int n from public.whimwren_agent_bindings where id = $1', [id])).rows[0].n, 0);
+      // anon has nothing on the table, so nothing on the shim either
+      await assert.rejects(asKeep('anon', null, 'select 1 from public.clued_agent_bindings'), denied('42501'));
+    }));
+
+    await t.test('column grants survive the rename: a signed-in user reads the Binding columns it was given, revokes, and still cannot read token_hash', () => probe(async () => {
+      await db.query(`insert into auth.users(id) values ('${ALICE}'), ('${BOB}')`);
+      const binding = '44444444-4444-4444-8444-444444444444';
+      await db.query(`insert into public.whimwren_agent_bindings(id, user_id, token_hash, agent_name, vendor) values ($1, $2, 'cv1:' || repeat('a', 64), 'agent', 'vendor')`, [binding, ALICE]);
+      // the Worker's own query (worker/continuity.ts listBindings) and revokeBinding, by the old name
+      const list = 'select id, vendor, agent_name, scopes, context_keys, created_at, last_used_at, revoked_at from public.clued_agent_bindings order by created_at desc';
+      assert.deepEqual((await asKeep('authenticated', ALICE, list)).rows.map((row) => row.id), [binding]);
+      assert.deepEqual((await asKeep('authenticated', BOB, list)).rows, []);
+      assert.equal((await asKeep('authenticated', BOB, 'update public.clued_agent_bindings set revoked_at = now() where id = $1', [binding])).rowCount, 0);
+      // the old-name view has no token_hash column at all; the table itself still refuses it to a signed-in user
+      await assert.rejects(asKeep('authenticated', ALICE, 'select token_hash from public.clued_agent_bindings'), denied('42703'));
+      await assert.rejects(asKeep('authenticated', ALICE, 'select token_hash from public.whimwren_agent_bindings'), denied('42501'));
+      await assert.rejects(asKeep('authenticated', ALICE, `update public.clued_agent_bindings set agent_name = 'x' where id = $1`, [binding]), denied('42501'));
+      assert.equal((await asKeep('authenticated', ALICE, 'update public.clued_agent_bindings set revoked_at = now() where id = $1 and revoked_at is null', [binding])).rowCount, 1);
+      assert.ok((await db.query('select revoked_at from public.whimwren_agent_bindings where id = $1', [binding])).rows[0].revoked_at);
+      // the same through the new name gives the same answers
+      assert.deepEqual((await asKeep('authenticated', ALICE, list.replace('clued_agent', 'whimwren_agent'))).rows.map((row) => row.id), [binding]);
+    }));
+
+    await t.test('a security definer function answers through its old name, to the same roles as under the new name', () => probe(async () => {
+      const outcome = async (role, user, sql) => asKeep(role, user, sql).then((r) => ({ rows: r.rows }), (e) => ({ error: e.message.replace(/\bclued_/g, 'whimwren_'), code: e.code }));
+      const same = async (role, user, name) => {
+        const [old, now] = [await outcome(role, user, `select public.clued_${name}() r`), await outcome(role, user, `select public.whimwren_${name}() r`)];
+        assert.deepEqual(old, now, `${role} ${name}`);
+        return old;
+      };
+      assert.deepEqual((await same('anon', null, 'fleet_version_prefix_v1')).rows, [{ r: { prefix: 'g' } }]);
+      // the body of the definer function ran under the old name: it is the function's own refusal that comes back
+      assert.equal((await same('authenticated', ALICE, 'imprint_bulk_status_v1')).error, 'direct_human_session_required');
+      assert.equal((await db.query(`select p.prosecdef from pg_proc p where p.oid = 'public.whimwren_imprint_bulk_status_v1()'::regprocedure`)).rows[0].prosecdef, true);
+      // a role without execute on the new name has none on the old one
+      assert.equal((await same('anon', null, 'imprint_bulk_status_v1')).code, '42501');
+    }));
+
+    await t.test('functions without an old-name shim are listed, and none of them is a public function a client or gateway role can run', async () => {
+      const unshimmed = (await db.query(`select n.nspname, p.proname, pg_get_function_identity_arguments(p.oid) as args,
+            (select coalesce(array_agg(r), '{}') from unnest(${roleList}) r where has_function_privilege(r, p.oid, 'execute')) as callers,
+            has_function_privilege('public', p.oid, 'execute') as public_exec
+          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+          where p.prokind in ('f', 'p') and (n.nspname in ('whimwren_private', 'whimwren_storage_source', 'whimwren_watchdog')
+              or (n.nspname = 'public' and p.proname like 'whimwren\\_%'))
+            and not exists (select 1 from pg_proc o where o.pronamespace = to_regnamespace(case n.nspname when 'whimwren_private' then 'clued_private'
+                  when 'whimwren_storage_source' then 'clued_storage_source' when 'whimwren_watchdog' then 'clued_watchdog' else n.nspname end)
+                and o.proname = case when p.proname like 'whimwren\\_%' then 'clued_' || substr(p.proname, 10) else p.proname end
+                and o.proargtypes = p.proargtypes)
+          order by 1, 2, 3`)).rows;
+      t.diagnostic(`${unshimmed.length} functions without a shim: ${unshimmed.map((row) => `${row.nspname}.${row.proname}(${row.args})`).join('; ')}`);
+      assert.ok(unshimmed.length > 0, 'the listing has the helpers that take row types or OUT parameters');
+      // PostgREST serves public: a public function without a shim that a client role (or a gateway role) can execute breaks old callers
+      const reachable = unshimmed.filter((row) => row.callers.length > 0 || row.public_exec);
+      assert.deepEqual(reachable.filter((row) => row.nspname === 'public').map((row) => `${row.nspname}.${row.proname}(${row.args}) -> ${row.callers.join(',')}`), [],
+        'a public function without a shim is unreachable for old callers once PostgREST serves only the new name');
+      assert.deepEqual(reachable.filter((row) => row.nspname !== 'public' && ['anon', 'authenticated'].some((role) => row.callers.includes(role)))
+        .map((row) => `${row.nspname}.${row.proname}(${row.args})`), [], 'no client role runs an unshimmed function of the private schemas');
     });
 
     // Fixture migrations run in a transaction that is rolled back, so each case sees the replayed database plus its own change.
@@ -346,9 +545,9 @@ test('every table the migrations create declares its retention class', { timeout
     const edited = (change) => { const copy = structuredClone(registry); change(copy); return copy; };
 
     await t.test('a new table is red until it is declared', () => withFixture(
-      'create table clued_private.retention_fixture_unlisted_v1(id bigint primary key)', (state) => {
-        assert.deepEqual(retentionErrors(registry, state), ['clued_private.retention_fixture_unlisted_v1: no retention class declared']);
-        const declared = edited((copy) => { copy.tables['clued_private.retention_fixture_unlisted_v1'] = { class: 'canonical' }; });
+      'create table whimwren_private.retention_fixture_unlisted_v1(id bigint primary key)', (state) => {
+        assert.deepEqual(retentionErrors(registry, state), ['whimwren_private.retention_fixture_unlisted_v1: no retention class declared']);
+        const declared = edited((copy) => { copy.tables['whimwren_private.retention_fixture_unlisted_v1'] = { class: 'canonical' }; });
         assert.deepEqual(retentionErrors(declared, state), []);
       }));
 
@@ -367,8 +566,8 @@ test('every table the migrations create declares its retention class', { timeout
       }));
 
     await t.test('a declared table that no longer exists is red', () => {
-      const stale = edited((copy) => { copy.tables['clued_private.retention_fixture_dropped_v1'] = { class: 'canonical' }; });
-      assert.deepEqual(retentionErrors(stale, replayed), ['clued_private.retention_fixture_dropped_v1: declared but no such table after the migrations']);
+      const stale = edited((copy) => { copy.tables['whimwren_private.retention_fixture_dropped_v1'] = { class: 'canonical' }; });
+      assert.deepEqual(retentionErrors(stale, replayed), ['whimwren_private.retention_fixture_dropped_v1: declared but no such table after the migrations']);
       const outside = edited((copy) => { copy.tables['auth.users'] = { class: 'canonical' }; });
       assert.deepEqual(retentionErrors(outside, replayed), ['auth.users: declared outside the checked schemas']);
     });
@@ -405,33 +604,33 @@ test('every table the migrations create declares its retention class', { timeout
     });
 
     await t.test('rule names an existing retention_rule function with the sweep signature', () => withFixture(
-      `create function clued_private.retention_rule_fixture_v1(p_at timestamptz) returns integer language sql as $$select 0$$;
-       create function clued_private.retention_rule_fixture_text_v1(p_at text) returns integer language sql as $$select 0$$;`, (state) => {
+      `create function whimwren_private.retention_rule_fixture_v1(p_at timestamptz) returns integer language sql as $$select 0$$;
+       create function whimwren_private.retention_rule_fixture_text_v1(p_at text) returns integer language sql as $$select 0$$;`, (state) => {
         const rule = (name) => edited((r) => { r.tables[someTable] = { class: 'rule', rule: name }; });
         assert.deepEqual(retentionErrors(rule('retention_rule_fixture_v1'), state), []);
         assert.deepEqual(retentionErrors(rule('retention_rule_fixture_v1'), replayed),
-          [`${someTable} (rule): clued_private.retention_rule_fixture_v1(timestamptz) returns integer does not exist`]);
+          [`${someTable} (rule): whimwren_private.retention_rule_fixture_v1(timestamptz) returns integer does not exist`]);
         assert.deepEqual(retentionErrors(rule('retention_rule_fixture_text_v1'), state),
-          [`${someTable} (rule): clued_private.retention_rule_fixture_text_v1(timestamptz) returns integer does not exist`]);
+          [`${someTable} (rule): whimwren_private.retention_rule_fixture_text_v1(timestamptz) returns integer does not exist`]);
         assert.deepEqual(retentionErrors(rule('cleanup_everything'), state),
-          [`${someTable} (rule): rule must name a clued_private.retention_rule_*_v<n> function`]);
+          [`${someTable} (rule): rule must name a whimwren_private.retention_rule_*_v<n> function`]);
       }));
 
     // The declarations named by the design: the B1 tables, the receipts and the other undecided tables, and the third archive batch.
     await t.test('the tables the shrink design names carry its classes', () => {
       const classOf = (name) => registry.tables[name]?.class;
-      assert.deepEqual(registry.tables['public.clued_audit_receipts'], { class: 'rule', rule: 'retention_rule_audit_receipts_v1' });
-      assert.equal(classOf('clued_private.merge_measurement_events_v1'), 'pending', 'clued_private.merge_measurement_events_v1');
-      assert.equal(registry.tables['clued_private.merge_measurement_events_v1'].expiresOn, '2026-12-29', 'clued_private.merge_measurement_events_v1');
-      assert.deepEqual(registry.tables['clued_private.work_claim_execution_admissions_v1'],
+      assert.deepEqual(registry.tables['public.whimwren_audit_receipts'], { class: 'rule', rule: 'retention_rule_audit_receipts_v1' });
+      assert.equal(classOf('whimwren_private.merge_measurement_events_v1'), 'pending', 'whimwren_private.merge_measurement_events_v1');
+      assert.equal(registry.tables['whimwren_private.merge_measurement_events_v1'].expiresOn, '2026-12-29', 'whimwren_private.merge_measurement_events_v1');
+      assert.deepEqual(registry.tables['whimwren_private.work_claim_execution_admissions_v1'],
         { class: 'rule', rule: 'retention_rule_execution_admissions_v1' });
-      assert.equal(registry.tables['clued_private.ci_jobs_v1'].class, 'ledger', 'clued_private.ci_jobs_v1');
-      for (const name of ['public.clued_context_checkpoints', 'public.clued_context_events',
-        'public.clued_checkpoint_event_absorptions', 'clued_private.search_text_v1']) assert.equal(classOf(name), 'canonical', name);
+      assert.equal(registry.tables['whimwren_private.ci_jobs_v1'].class, 'ledger', 'whimwren_private.ci_jobs_v1');
+      for (const name of ['public.whimwren_context_checkpoints', 'public.whimwren_context_events',
+        'public.whimwren_checkpoint_event_absorptions', 'whimwren_private.search_text_v1']) assert.equal(classOf(name), 'canonical', name);
       // B1a and B1b merge before this change (design §12, B1a 与 B2 的衔接): their rules, which the replayed migrations create.
-      assert.deepEqual(registry.tables['public.clued_memory_audit'], { class: 'rule', rule: 'retention_rule_memory_audit_v1' });
-      assert.deepEqual(registry.tables['public.clued_continuity_sessions'], { class: 'rule', rule: 'retention_rule_session_payload_v1' });
-      assert.deepEqual(registry.tables['clued_private.imprint_record_history_v1'], { class: 'rule', rule: 'retention_rule_imprint_history_v1' });
+      assert.deepEqual(registry.tables['public.whimwren_memory_audit'], { class: 'rule', rule: 'retention_rule_memory_audit_v1' });
+      assert.deepEqual(registry.tables['public.whimwren_continuity_sessions'], { class: 'rule', rule: 'retention_rule_session_payload_v1' });
+      assert.deepEqual(registry.tables['whimwren_private.imprint_record_history_v1'], { class: 'rule', rule: 'retention_rule_imprint_history_v1' });
       for (const schema of ['mtpe_m0_test', 'mtpe_m0_work']) assert.ok(nonEmpty(registry.excludedSchemas[schema]), schema);
     });
 
@@ -456,33 +655,33 @@ test('every table the migrations create declares its retention class', { timeout
     // A function added by a migration that writes a computed name is red until receiptWriters lists it, and a name a
     // pass-through writer is called with (kind||'_done' with 'ci_fixture') is red until registered.
     await t.test('a computed operation name is red until its function lists the names it writes', () => withFixture(`
-      create function clued_private.retention_fixture_receipt_v1(u uuid, p uuid, step text) returns uuid
+      create function whimwren_private.retention_fixture_receipt_v1(u uuid, p uuid, step text) returns uuid
         language plpgsql as $$ declare op text := 'fixture_' || step; begin
-          return clued_private.ci_receipt_v1(u, p, 'ci_fixture_'||op, 'fixture', '{}'::jsonb);
+          return whimwren_private.ci_receipt_v1(u, p, 'ci_fixture_'||op, 'fixture', '{}'::jsonb);
         end $$;
-      create function clued_private.retention_fixture_kind_v1(u uuid, p uuid, kind text) returns uuid
-        language sql as $$ select clued_private.ci_receipt_v1(u, p, kind||'_done', 'fixture', '{}'::jsonb) $$;
-      create function clued_private.retention_fixture_kind_caller_v1(u uuid, p uuid) returns uuid
-        language sql as $$ select clued_private.retention_fixture_kind_v1(u, p, 'ci_fixture') $$;`, async () => {
+      create function whimwren_private.retention_fixture_kind_v1(u uuid, p uuid, kind text) returns uuid
+        language sql as $$ select whimwren_private.ci_receipt_v1(u, p, kind||'_done', 'fixture', '{}'::jsonb) $$;
+      create function whimwren_private.retention_fixture_kind_caller_v1(u uuid, p uuid) returns uuid
+        language sql as $$ select whimwren_private.retention_fixture_kind_v1(u, p, 'ci_fixture') $$;`, async () => {
       const fixtureWrites = receiptWrites(await receiptFunctions(db));
       const before = receiptRegistrationErrors(registry, { traceOperations, writes });
       const added = (r) => receiptRegistrationErrors(r, { traceOperations, writes: fixtureWrites })
         .filter((error) => !before.includes(error));
       assert.deepEqual(added(registry), [
         "receiptOperations: operation literal 'ci_fixture_done' is not registered",
-        "receiptWriters: clued_private.retention_fixture_receipt_v1 writes a computed operation name ('ci_fixture_'||op); list the names it writes",
+        "receiptWriters: whimwren_private.retention_fixture_receipt_v1 writes a computed operation name ('ci_fixture_'||op); list the names it writes",
       ]);
       const declared = edited((r) => {
         r.receiptOperations = { ...r.receiptOperations, ci_fixture_done: 'evidence', ci_fixture_step: 'evidence' };
-        r.receiptWriters = { ...r.receiptWriters, 'clued_private.retention_fixture_receipt_v1': ['ci_fixture_step'] };
+        r.receiptWriters = { ...r.receiptWriters, 'whimwren_private.retention_fixture_receipt_v1': ['ci_fixture_step'] };
       });
       assert.deepEqual(added(declared), []);
       const misshapen = edited((r) => {
         r.receiptOperations = { ...r.receiptOperations, ci_fixture_done: 'evidence', fixture_step: 'evidence' };
-        r.receiptWriters = { ...r.receiptWriters, 'clued_private.retention_fixture_receipt_v1': ['fixture_step'] };
+        r.receiptWriters = { ...r.receiptWriters, 'whimwren_private.retention_fixture_receipt_v1': ['fixture_step'] };
       });
       assert.deepEqual(added(misshapen),
-        ["receiptWriters.clued_private.retention_fixture_receipt_v1: no listed name has the shape of 'ci_fixture_'||op"]);
+        ["receiptWriters.whimwren_private.retention_fixture_receipt_v1: no listed name has the shape of 'ci_fixture_'||op"]);
     }));
 
     t.diagnostic(`replayed ${names.length} migrations; ${replayed.tables.length} tables`);

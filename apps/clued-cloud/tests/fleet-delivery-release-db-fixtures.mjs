@@ -8,7 +8,7 @@ import { installReleaseIdentityFixture } from './release-identity-fixture.mjs';
 // allowRawTestBindings(admin) after applying the migrations; seedPreviousSchema grants in fleet-delivery-db-fixture.mjs.
 // The release identity is written directly (20261211120000 retired the release-door role the install read).
 export async function installReleaseDoor({ admin, user }) {
-  const release = await dbValue(admin,`insert into public.clued_agent_bindings
+  const release = await dbValue(admin,`insert into public.whimwren_agent_bindings
     (user_id,vendor,agent_name,token_hash,scopes,context_keys) values($1,'synthetic','release fixture',$2,
       array['context:read','context:write'],array['*']) returning id v`,[user,sha('release fixture')]);
   await installReleaseIdentityFixture(admin, release, repo);

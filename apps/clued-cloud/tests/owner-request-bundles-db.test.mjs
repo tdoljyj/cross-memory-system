@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
+import { fromLegacyDeep, legacyDigest } from './legacy-name-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { installReleaseIdentityFixture, releaseDoor } from './release-identity-fixture.mjs';
 import { enableManualOwnerApprovalFixture } from './manual-owner-approval-fixture.mjs';
@@ -25,11 +26,11 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // authorized successors. Keep its real replay and separately prove the current
 // catalog rather than asking the historical seal to accept a changed body.
 async function applyQualifiedMigrations(admin, names) {
-  const targets = ['public.clued_project_mutate(text,jsonb)',
-    'public.clued_development_owner_v14(jsonb)', 'public.clued_authorization_manage_v12(jsonb)'];
-  const catalog = async () => (await admin.query(`select p.oid, p.oid::regprocedure::text signature,
+  const targets = ['public.whimwren_project_mutate(text,jsonb)',
+    'public.whimwren_development_owner_v14(jsonb)', 'public.whimwren_authorization_manage_v12(jsonb)'];
+  const catalog = async () => fromLegacyDeep((await admin.query(`select p.oid, p.oid::regprocedure::text signature,
     pg_get_userbyid(p.proowner) owner,p.prosecdef,p.proconfig,p.proacl::text acl
-    from pg_proc p where p.oid=any($1::regprocedure[]) order by p.oid`, [targets])).rows;
+    from pg_proc p where p.oid=any($1::regprocedure[]) order by p.oid`, [targets])).rows);
   let originalTargets;
   const successors = new Map([
     ['20261014044323_all_contexts_authorization_v2.sql', 'b78cb49134f2788c3f1fbc7438c4647a8e89cdcedf3519d540305d1105b845b8'],
@@ -51,21 +52,21 @@ async function applyQualifiedMigrations(admin, names) {
     try { await admin.query(sql); }
     catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     if (name === '20261014044323_all_contexts_authorization_v2.sql') {
-      assert.equal((await admin.query('select clued_private.authorization_serialization_ready_v2() ready')).rows[0].ready, false);
+      assert.equal((await admin.query('select whimwren_private.authorization_serialization_ready_v2() ready')).rows[0].ready, false);
     }
   }
   assert.ok(originalTargets, 'both successors run only after the bounded closeout proof');
   assert.deepEqual(await catalog(), originalTargets, 'successors preserve existing OIDs, owners, security metadata and ACL');
   await assertGatewayCloseoutBoundary(admin);
-  assert.equal((await admin.query('select clued_private.authorization_serialization_ready_v2() ready')).rows[0].ready, true);
-  assert.equal((await admin.query("select encode(sha256(convert_to(prosrc,'UTF8')),'hex') source_hash from pg_proc where oid='public.clued_project_mutate(text,jsonb)'::regprocedure")).rows[0].source_hash,
+  assert.equal((await admin.query('select whimwren_private.authorization_serialization_ready_v2() ready')).rows[0].ready, true);
+  assert.equal(legacyDigest((await admin.query("select prosrc from pg_proc where oid='public.whimwren_project_mutate(text,jsonb)'::regprocedure")).rows[0].prosrc),
     '64503257b828c3dcf1405fc378a9d297faf559cec29a373e77e5013e2eb76262', 'retired alias keeps its sealed business body');
   for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
-    assert.equal((await admin.query("select has_function_privilege($1,'public.clued_project_mutate(text,jsonb)','EXECUTE') allowed", [role])).rows[0].allowed,
+    assert.equal((await admin.query("select has_function_privilege($1,'public.whimwren_project_mutate(text,jsonb)','EXECUTE') allowed", [role])).rows[0].allowed,
       false, role + ' cannot execute the retired alias');
   }
-  for (const signature of ['clued_private.authorization_writer_guard_v2(uuid)',
-    'clued_private.authorization_writer_require_v2(uuid)', 'clued_private.authorization_sources_view_v2(uuid)']) {
+  for (const signature of ['whimwren_private.authorization_writer_guard_v2(uuid)',
+    'whimwren_private.authorization_writer_require_v2(uuid)', 'whimwren_private.authorization_sources_view_v2(uuid)']) {
     for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
       assert.equal((await admin.query("select has_function_privilege($1,$2,'EXECUTE') allowed", [role, signature])).rows[0].allowed,
         false, `${role} cannot directly call private successor helper ${signature}`);
@@ -124,7 +125,7 @@ test('owner request bundles: one link for several actions, each member granted a
       ['release', userId, ['context:read', 'context:write']],
     ]) {
       tokens[name] = hash();
-      bindingIds[name] = (await admin.query(`insert into public.clued_agent_bindings
+      bindingIds[name] = (await admin.query(`insert into public.whimwren_agent_bindings
         (user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic',$2,$3,$4,array['*']) returning id`, [user, name, tokens[name], scopes])).rows[0].id;
     }
@@ -150,17 +151,17 @@ test('owner request bundles: one link for several actions, each member granted a
     };
     const committed = (result) => { assert.equal(result.status, 'committed', JSON.stringify(result)); return result; };
     const confirm = async (input, claims) => {
-      const issued = await native('clued_owner_grant_confirmation_issue_v1', input, claims);
+      const issued = await native('whimwren_owner_grant_confirmation_issue_v1', input, claims);
       assert.equal(issued.status, 'issued', JSON.stringify(issued));
       return issued;
     };
     const grant = (issued, claims, digest = issued.view_digest) =>
-      native('clued_owner_grant_v1', { confirmation_token: issued.confirmation_token, view_digest: digest }, claims);
+      native('whimwren_owner_grant_v1', { confirmation_token: issued.confirmation_token, view_digest: digest }, claims);
 
     // The release workflow is the database login (20261119130000_release_door_db_identity_v1).
     await installReleaseIdentityFixture(admin, bindingIds.release);
     const door = (_who, input) => releaseDoor(admin, input);
-    const bundle = (who, input) => agent(who, 'clued_owner_request_bundle_v1', input);
+    const bundle = (who, input) => agent(who, 'whimwren_owner_request_bundle_v1', input);
     const sha = 'a'.repeat(40);
     const commit = `repo:tdoljyj/cross-memory-system/${sha}`;
     const file = (name) => `${commit}/apps/clued-cloud/supabase/migrations/${name}`;
@@ -185,13 +186,13 @@ test('owner request bundles: one link for several actions, each member granted a
         { action: 'release.production', resources: [commit] }] }));
     assert.equal(replay.replayed, true);
     assert.equal(replay.request.request_id, lead.request_id);
-    assert.equal((await admin.query(`select count(*)::int n from clued_private.owner_requests_v1 where bundle_id=$1`,
+    assert.equal((await admin.query(`select count(*)::int n from whimwren_private.owner_requests_v1 where bundle_id=$1`,
       [lead.request_id])).rows[0].n, 2);
     // A member's status read shows the whole bundle.
-    const status = await agent('claude', 'clued_owner_request_status_v1', { request_id: member.request_id });
+    const status = await agent('claude', 'whimwren_owner_request_status_v1', { request_id: member.request_id });
     assert.deepEqual(status.request.bundle.map((m) => m.request_id), lead.bundle.map((m) => m.request_id));
     // The Owner's view of either member lists the bundle.
-    const viewed = await native('clued_owner_request_view_v1', { request_id: member.request_id });
+    const viewed = await native('whimwren_owner_request_view_v1', { request_id: member.request_id });
     assert.equal(viewed.request.bundle.length, 2);
 
     // --- One click on the page: one two-step confirmation per member, each over its own view. ---
@@ -200,7 +201,7 @@ test('owner request bundles: one link for several actions, each member granted a
       assert.equal(issued.confirmation_view.action, m.action);
       committed(await grant(issued));
     }
-    const decided = await agent('claude', 'clued_owner_request_status_v1', { request_id: lead.request_id });
+    const decided = await agent('claude', 'whimwren_owner_request_status_v1', { request_id: lead.request_id });
     assert.deepEqual(decided.request.bundle.map((m) => m.status), ['approved_once', 'approved_once']);
     // Each door consumes its own grant once, for its own action and resources.
     let result = await door('release', { action: 'migration.production', resources: migrations });
@@ -233,7 +234,7 @@ test('owner request bundles: one link for several actions, each member granted a
     const sha3 = 'c'.repeat(40);
     const commit3 = `repo:tdoljyj/cross-memory-system/${sha3}`;
     const files3 = [`${commit3}/apps/clued-cloud/supabase/migrations/20261004200003_d.sql`];
-    const deployOnly = committed(await agent('claude', 'clued_owner_request_v1',
+    const deployOnly = committed(await agent('claude', 'whimwren_owner_request_v1',
       { action: 'release.production', resources: [commit3], idempotency_key: 'deploy-only-3' }));
     committed(await grant(await confirm({ request_id: deployOnly.request.request_id, choice: 'once' })));
     const single = (await door('release', { action: 'migration.production', resources: files3,
@@ -255,7 +256,7 @@ test('owner request bundles: one link for several actions, each member granted a
     await refused({ idempotency_key: 'bundle-bad-5', actions: [{ action: 'release.production', resources: [commit] },
       { action: 'merge.main', resources: [commit] }] }, /owner_grant_action_unknown/);
     // A failing member rolls the whole call back.
-    assert.equal((await admin.query(`select count(*)::int n from clued_private.owner_requests_v1
+    assert.equal((await admin.query(`select count(*)::int n from whimwren_private.owner_requests_v1
       where idempotency_key like 'bundle-bad-%'`)).rows[0].n, 0);
     await assert.rejects(() => bundle('reader', { idempotency_key: 'bundle-reader', actions: [
       { action: 'release.production', resources: [commit] }, { action: 'migration.production', resources: migrations }] }),
@@ -266,14 +267,14 @@ test('owner request bundles: one link for several actions, each member granted a
       with: [{ action: 'work_claim.extra_claims', resources: ['record:x'] }] }), /release_door_action_invalid/);
     await assert.rejects(() => door('release', { action: 'migration.production', resources: files2, with: [] }),
       /release_door_input_invalid/);
-    await assert.rejects(() => anon.query('select clued_private.owner_request_bundle_join_v1($1,$2)',
+    await assert.rejects(() => anon.query('select whimwren_private.owner_request_bundle_join_v1($1,$2)',
       [userId, [lead.request_id]]), /permission denied/);
-    await assert.rejects(() => human.query('select public.clued_owner_request_bundle_v1($1,$2)',
+    await assert.rejects(() => human.query('select public.whimwren_owner_request_bundle_v1($1,$2)',
       [tokens.claude, { idempotency_key: 'bundle-human', actions: [] }]), /permission denied/);
     // Current-chain behavior above is qualified independently of the bounded
     // historical closeout replay performed before applying the successors.
     await assertGatewayCloseoutBoundary(admin);
-    assert.equal((await admin.query('select clued_private.authorization_serialization_ready_v2() ready')).rows[0].ready, true);
+    assert.equal((await admin.query('select whimwren_private.authorization_serialization_ready_v2() ready')).rows[0].ready, true);
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
     await stopCluster(server);

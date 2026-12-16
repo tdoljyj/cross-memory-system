@@ -48,7 +48,7 @@ test('agent messages: claim-addressed requests, replies, inbox, summary and thei
     const recipientMigration = '20261017201529_agent_inbox_recipient_prefilter_v1.sql';
     const recipientDefinitions = () => admin.query(`select pg_get_functiondef(p.oid) definition
       from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public'
-      and p.proname in ('clued_agent_inbox_v1','clued_agent_inbox_summary_v1') order by p.proname`)
+      and p.proname in ('whimwren_agent_inbox_v1','whimwren_agent_inbox_summary_v1') order by p.proname`)
       .then((result) => result.rows.map((row) => row.definition));
     let recipientPredecessors, recipientSuccessors;
     for (const name of (await fs.readdir(path.join(root, 'supabase/migrations')))
@@ -81,7 +81,7 @@ test('agent messages: claim-addressed requests, replies, inbox, summary and thei
     ];
     for (const [name, owner, scopes, contexts] of bindings) {
       tokens[name] = hash();
-      bindingIds[name] = (await admin.query(`insert into public.clued_agent_bindings
+      bindingIds[name] = (await admin.query(`insert into public.whimwren_agent_bindings
         (user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic',$2,$3,$4,$5) returning id`, [owner, name, tokens[name], scopes, contexts])).rows[0].id;
     }
@@ -99,7 +99,7 @@ test('agent messages: claim-addressed requests, replies, inbox, summary and thei
         : await workerGatewayRpc(workerCaller, name, tokens[who], input);
     let equivalentRecipientCalls = 0;
     const agent = async (who, name, input) => {
-      if (!['clued_agent_inbox_v1','clued_agent_inbox_summary_v1'].includes(name)) {
+      if (!['whimwren_agent_inbox_v1','whimwren_agent_inbox_summary_v1'].includes(name)) {
         return invokeAgent(who, name, input);
       }
       // Use the real Gateway in every case. Run the prefilter's predecessor and
@@ -134,11 +134,11 @@ test('agent messages: claim-addressed requests, replies, inbox, summary and thei
       // left_unread(_reason) and change what is marked: everything else the
       // installed answer carries, owner_answers included, is what production
       // answered before it. Without claim_id the input selects the same messages.
-      if (!(name === 'clued_agent_inbox_v1' && input.claim_id !== undefined)) {
+      if (!(name === 'whimwren_agent_inbox_v1' && input.claim_id !== undefined)) {
         assert.deepEqual(errorValue(afterError), errorValue(prefiltered.error), `${name}/${who}: same rejection after holder reads`);
         const withoutHolderReads = (value) => {
           const copy = normalize(value);
-          if (name !== 'clued_agent_inbox_v1' || !copy || copy.status !== 'ok') return copy;
+          if (name !== 'whimwren_agent_inbox_v1' || !copy || copy.status !== 'ok') return copy;
           delete copy.claim_id; delete copy.left_unread; delete copy.left_unread_reason;
           copy.messages = copy.messages.map(({ marked_read, ...message }) => message);
           return copy;
@@ -152,30 +152,30 @@ test('agent messages: claim-addressed requests, replies, inbox, summary and thei
     const committed = (result) => { assert.equal(result.status, 'committed', JSON.stringify(result)); return result; };
     const ok = (result) => { assert.equal(result.status, 'ok', JSON.stringify(result)); return result; };
     const rejected = (result, code) => { assert.deepEqual([result.status, result.error_code], ['rejected', code], JSON.stringify(result)); return result; };
-    const createTask = async (title) => committed(await agent('claude', 'clued_record_mutate', {
+    const createTask = async (title) => committed(await agent('claude', 'whimwren_record_mutate', {
       operation: 'create', record_type: 'task', record_schema_version: 1, lifecycle_status: 'active',
       scope: 'global', idempotency_key: uuid(), authority: 'observed',
       confidence_reason: 'messages fixture', source_refs: [], source_unavailable_reason: 'fixture',
       mutation: { title, content: 'fixture', type_fields: { execution_bucket: 'next' }, relations: {} },
     })).target_refs[0].id;
-    const claim = async (taskId, who, session, writeSet) => committed(await agent(who, 'clued_work_claim_v1',
+    const claim = async (taskId, who, session, writeSet) => committed(await agent(who, 'whimwren_work_claim_v1',
       { scope: 'global', idempotency_key: uuid(), task_id: taskId, write_set: writeSet, holder_session_ref: session }));
-    const send = (who, input) => agent(who, 'clued_agent_message_send_v1', { idempotency_key: uuid(), ...input });
-    const inbox = (who, input = {}) => agent(who, 'clued_agent_inbox_v1', input);
-    const summary = (who, input = {}) => agent(who, 'clued_agent_inbox_summary_v1', input);
+    const send = (who, input) => agent(who, 'whimwren_agent_message_send_v1', { idempotency_key: uuid(), ...input });
+    const inbox = (who, input = {}) => agent(who, 'whimwren_agent_inbox_v1', input);
+    const summary = (who, input = {}) => agent(who, 'whimwren_agent_inbox_summary_v1', input);
     const receipts = async (messageId) => (await admin.query(
-      `select operation,metadata from public.clued_audit_receipts where object_type='agent_message' and object_id=$1`,
+      `select operation,metadata from public.whimwren_audit_receipts where object_type='agent_message' and object_id=$1`,
       [messageId])).rows;
 
     // Nobody but the definer reaches the table or the helpers.
-    await assert.rejects(() => anon.query('select * from clued_private.agent_messages_v1'), /permission denied/);
-    await assert.rejects(() => anon.query('select clued_private.agent_message_profile_v1()'), /permission denied/);
+    await assert.rejects(() => anon.query('select * from whimwren_private.agent_messages_v1'), /permission denied/);
+    await assert.rejects(() => anon.query('select whimwren_private.agent_message_profile_v1()'), /permission denied/);
 
     // --- Session A (claude) holds a claim; session B (same Binding) and Codex are blocked by it. ---
     const taskA = await createTask('holder task');
     const holder = (await claim(taskA, 'claude', 'session-a', ['apps/x/**'])).claim;
     const taskB = await createTask('blocked task');
-    const conflict = await agent('codex', 'clued_work_claim_v1', { scope: 'global', idempotency_key: uuid(),
+    const conflict = await agent('codex', 'whimwren_work_claim_v1', { scope: 'global', idempotency_key: uuid(),
       task_id: taskB, write_set: ['apps/x/y.ts'], holder_session_ref: 'codex-1' });
     rejected(conflict, 'work_claim_conflict');
     assert.equal(conflict.conflicts[0].claim_id, holder.claim_id);
@@ -219,7 +219,7 @@ test('agent messages: claim-addressed requests, replies, inbox, summary and thei
     s = ok(await summary('codex', { session_ref: 'codex-1' }));
     assert.deepEqual([s.unread_count, s.awaiting_reply_count], [0, 1]);
     // Summary is volatile: PostgREST runs STABLE RPCs read-only, and resolve_binding locks FOR SHARE.
-    assert.equal((await admin.query(`select provolatile from pg_proc where proname='clued_agent_inbox_summary_v1'`)).rows[0].provolatile, 'v');
+    assert.equal((await admin.query(`select provolatile from pg_proc where proname='whimwren_agent_inbox_summary_v1'`)).rows[0].provolatile, 'v');
 
     let box = ok(await inbox('claude', { session_ref: 'session-a', view: 'unread', mark_read: false }));
     assert.equal(box.returned, 1);
@@ -265,7 +265,7 @@ test('agent messages: claim-addressed requests, replies, inbox, summary and thei
     // A message to a claim follows the claim; once it ends, the message stays with the holder it was sent to.
     const later = committed(await send('codex', { to: { claim_id: holder.claim_id }, session_ref: 'codex-1',
       kind: 'info', subject: 'FYI', body: 'Merged task B.' }));
-    committed(await agent('claude', 'clued_work_release_v1',
+    committed(await agent('claude', 'whimwren_work_release_v1',
       { scope: 'global', claim_id: holder.claim_id, fence: holder.fence, outcome: 'completed' }));
     box = ok(await inbox('claude', { session_ref: 'session-a', view: 'unread' }));
     assert.deepEqual(box.messages.map((m) => m.message_id), [later.message.message_id]);
@@ -276,7 +276,7 @@ test('agent messages: claim-addressed requests, replies, inbox, summary and thei
     // that names no holder session reaches every session of its Binding; when another session read
     // its inbox first, the message stopped being unread and the holder never saw it.
     const readAt = async (messageId) => (await admin.query(
-      'select read_at from clued_private.agent_messages_v1 where message_id=$1', [messageId])).rows[0].read_at;
+      'select read_at from whimwren_private.agent_messages_v1 where message_id=$1', [messageId])).rows[0].read_at;
     const taskC = await createTask('holder without a session');
     const noSession = (await claim(taskC, 'claude', undefined, ['apps/z/**'])).claim;
     assert.equal(noSession.holder_session_ref, null);
@@ -295,7 +295,7 @@ test('agent messages: claim-addressed requests, replies, inbox, summary and thei
       assert.match(box.left_unread_reason, /claim_id/);
     }
     // The holder's renewal (the Worker folds the summary for that claim in) and resume still show it.
-    const renewedC = committed(await agent('claude', 'clued_work_renew_v1', { scope: 'global',
+    const renewedC = committed(await agent('claude', 'whimwren_work_renew_v1', { scope: 'global',
       claim_id: noSession.claim_id, fence: noSession.fence, lease_version: noSession.lease_version, progress_ref: 'sha-c-1' }));
     assert.equal(renewedC.claim.claim_id, noSession.claim_id);
     for (const input of [{ claim_id: noSession.claim_id }, { session_ref: 'session-holder' }]) {
@@ -350,17 +350,17 @@ test('agent messages: claim-addressed requests, replies, inbox, summary and thei
     box = ok(await inbox('claude', { session_ref: 'session-other', view: 'unread' }));
     assert.deepEqual(box.messages.filter((m) => m.message_id === toConnection).map((m) => m.marked_read), [true]);
     assert.ok(await readAt(toConnection));
-    committed(await agent('claude', 'clued_work_release_v1',
+    committed(await agent('claude', 'whimwren_work_release_v1',
       { scope: 'global', claim_id: noSession.claim_id, fence: noSession.fence, outcome: 'completed' }));
-    committed(await agent('claude', 'clued_work_release_v1',
+    committed(await agent('claude', 'whimwren_work_release_v1',
       { scope: 'global', claim_id: withSession.claim_id, fence: withSession.fence, outcome: 'completed' }));
     // A message to a claim that has ended and named no holder session (the PR-end release notice,
     // 20261118212900) went to the whole holder Binding: any of its sessions reads it, so it does not
     // stay unread in every resume for its 14 days.
-    await admin.query(`select clued_private.work_claim_pr_end_notify_v1(b,c,'example/repo#1','merged',null)
-      from public.clued_agent_bindings b, clued_private.work_claims_v1 c where b.id=$1 and c.claim_id=$2`,
+    await admin.query(`select whimwren_private.work_claim_pr_end_notify_v1(b,c,'example/repo#1','merged',null)
+      from public.whimwren_agent_bindings b, whimwren_private.work_claims_v1 c where b.id=$1 and c.claim_id=$2`,
       [bindingIds.codex, noSession.claim_id]);
-    const endNotice = (await admin.query(`select message_id,to_session_ref from clued_private.agent_messages_v1
+    const endNotice = (await admin.query(`select message_id,to_session_ref from whimwren_private.agent_messages_v1
       where to_claim_id=$1 and idempotency_key=$2`, [noSession.claim_id, `pr-end-release:${noSession.claim_id}`])).rows[0];
     assert.equal(endNotice.to_session_ref, null);
     box = ok(await inbox('claude', { session_ref: 'session-other', view: 'unread' }));
@@ -410,16 +410,16 @@ test('agent messages: claim-addressed requests, replies, inbox, summary and thei
     await assert.rejects(() => inbox('claude', { limit: '5; drop' }), /agent_message_limit_invalid/);
 
     // Expired messages leave the views and are removed on the next send; their receipts stay.
-    await admin.query(`update clued_private.agent_messages_v1 set created_at=now()-interval '15 days',
+    await admin.query(`update whimwren_private.agent_messages_v1 set created_at=now()-interval '15 days',
       expires_at=now()-interval '1 day' where message_id=$1`, [direct.message.message_id]);
     assert.equal(ok(await summary('codex', { session_ref: 'codex-2' })).unread_count, 0);
     committed(await send('codex', { to: { binding_id: bindingIds.claude }, subject: 'tick', body: 'tock', kind: 'info' }));
-    assert.equal((await admin.query('select count(*)::int n from clued_private.agent_messages_v1 where message_id=$1',
+    assert.equal((await admin.query('select count(*)::int n from whimwren_private.agent_messages_v1 where message_id=$1',
       [direct.message.message_id])).rows[0].n, 0);
     assert.equal((await receipts(direct.message.message_id)).length, 1);
 
     // At most 120 sends per connection per hour.
-    await admin.query(`insert into clued_private.agent_messages_v1(user_id,context_key,thread_id,kind,sender_binding_id,
+    await admin.query(`insert into whimwren_private.agent_messages_v1(user_id,context_key,thread_id,kind,sender_binding_id,
         to_binding_id,subject,body,idempotency_key,request_hash,created_at,expires_at)
       select $1,'global',extensions.gen_random_uuid(),'info',$2,$3,'bulk','bulk','bulk-key-'||g,repeat('0',64),
         now()-interval '30 minutes',now()+interval '1 day' from generate_series(1,120) g`,
@@ -449,14 +449,14 @@ test('agent messages: claim-addressed requests, replies, inbox, summary and thei
       ...(session === null ? {} : {session_ref:session}),mark_read:false}))
       .messages.some((message) => message.message_id === transferred);
     assert.equal(await contains('codex','claim-before'), true);
-    await admin.query(`update clued_private.work_claims_v1 set holder_binding_id=$2,
+    await admin.query(`update whimwren_private.work_claims_v1 set holder_binding_id=$2,
       holder_session_ref='claim-after' where claim_id=$1`,[moved.claim_id,bindingIds.bystander]);
     assert.equal(await contains('codex','claim-before'), false);
     assert.equal(await contains('bystander','claim-after'), true);
     assert.equal(await contains('bystander','other-session'), false);
-    await admin.query('update clued_private.work_claims_v1 set holder_session_ref=null where claim_id=$1',[moved.claim_id]);
+    await admin.query('update whimwren_private.work_claims_v1 set holder_session_ref=null where claim_id=$1',[moved.claim_id]);
     assert.equal(await contains('bystander','other-session'), true);
-    await admin.query(`update clued_private.work_claims_v1 set issued_at=clock_timestamp()-interval '1 minute',
+    await admin.query(`update whimwren_private.work_claims_v1 set issued_at=clock_timestamp()-interval '1 minute',
       expires_at=clock_timestamp()-interval '1 second' where claim_id=$1`,[moved.claim_id]);
     assert.equal(await contains('codex','claim-before'), true);
     assert.equal(await contains('codex','claim-after'), false);
