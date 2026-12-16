@@ -220,7 +220,7 @@ test('S2c PR-2: identity, Installation Requests, claims, connections and ownersh
         TABLES.map((name) => `whimwren_private.${name}`).sort());
       const addedFunctions = Object.keys(after.functions).filter((name) => !(name in before.functions));
       for (const name of addedFunctions) {
-        assert.match(name, /^(whimwren_private\.integration_|(public\.)?clued_integration_|(public\.)?whimwren_user_integration_v1)/, name);
+        assert.match(name, /^(whimwren_private\.integration_|(public\.)?(?:clued|whimwren)_integration_|(public\.)?whimwren_(?:user|admin)_integration_v1)/, name);
       }
       assert.deepEqual(Object.keys(after.policies ?? {}).filter((name) => !(name in (before.policies ?? {}))), []);
     });
