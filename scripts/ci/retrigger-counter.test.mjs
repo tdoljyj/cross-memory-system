@@ -1425,3 +1425,11 @@ test('6f90b7e2-T4 整轮报错也输出 coverage：请求数与按段计数', as
   assert.equal(out.coverage?.requests, 4);
   assert.equal(out.coverage?.stages?.rules, 4);
 });
+
+test('whimwren B4-1a: 规则集把列车钉在新名 whimwren-train-landed 上时同样认出列车 App', async () => {
+  const f = fixture();
+  f.mainRule.parameters.required_status_checks[0].context = 'whimwren-train-landed';
+  const result = await collectWith(f);
+  assert.equal(result.train_landing, 'enabled');
+  assert.equal(result.prs[0].proven, true);
+});

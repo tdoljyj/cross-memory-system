@@ -911,22 +911,6 @@
           ],
           "retained_artifacts": [],
           "persistent_action_caches": []
-        },
-        "revoke": {
-          "mode": "job-temp",
-          "purpose": "handover revocation and publication reconciliation",
-          "action": "./.github/actions/ci-temporary-storage",
-          "checkout_sources": [
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "",
-              "ref": "${{ github.event.repository.default_branch || 'main' }}",
-              "repository": null
-            }
-          ],
-          "retained_artifacts": [],
-          "persistent_action_caches": []
         }
       }
     },
@@ -1778,6 +1762,12 @@
           "retained_artifacts": [],
           "persistent_action_caches": []
         },
+        "clued-cloud-tests-verdict-verdict": {
+          "mode": "step-env",
+          "purpose": "whimwren rename B4-1a: the clued-cloud-tests verdict under its new name (one result comparison; no checkout, no repository code)",
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
         "ci-suites-verdict": {
           "mode": "step-env",
           "purpose": "summary of the ci-suites shards (one result comparison; no checkout, no repository code)",
@@ -1931,6 +1921,34 @@
               "repository": null
             }
           ],
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        }
+      }
+    },
+    "whimwren-secrets-copy.yml": {
+      "jobs": {
+        "copy-admission": {
+          "mode": "step-env",
+          "purpose": "whimwren rename B4-1b one-off secret copy: values arrive as step environment and go straight back out through gh; no checkout, no repository code",
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
+        "copy-ci-jit": {
+          "mode": "step-env",
+          "purpose": "whimwren rename B4-1b one-off secret copy: values arrive as step environment and go straight back out through gh; no checkout, no repository code",
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
+        "copy-release": {
+          "mode": "step-env",
+          "purpose": "whimwren rename B4-1b one-off secret copy: values arrive as step environment and go straight back out through gh; no checkout, no repository code",
+          "retained_artifacts": [],
+          "persistent_action_caches": []
+        },
+        "copy-repository": {
+          "mode": "step-env",
+          "purpose": "whimwren rename B4-1b one-off secret copy: values arrive as step environment and go straight back out through gh; no checkout, no repository code",
           "retained_artifacts": [],
           "persistent_action_caches": []
         }

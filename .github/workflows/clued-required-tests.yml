@@ -615,6 +615,27 @@ jobs:
             --header "X-GitHub-Api-Version: 2022-11-28" --data '{"ref":"main"}' \
             "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/clued-train-hosted.yml/dispatches"
 
+  # Whimwren rename B4: the required check clued-cloud-tests under its new name, next to the old one while both are required.
+  # It repeats the old verdict job's result only; the terminal-failure annotation stays on the old name until the switch.
+  clued-cloud-tests-verdict-verdict:
+    name: ${{ (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true') && 'whimwren-cloud-tests' || 'whimwren-cloud-tests-skipped' }}
+    needs: [place, clued-cloud-tests-verdict]
+    if: always() && (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true')
+    runs-on: ${{ fromJSON(needs.place.outputs.linux) }}
+    timeout-minutes: 5
+    steps:
+      - name: Repeat the clued-cloud-tests verdict
+        env:
+          RESULT: ${{ needs.clued-cloud-tests-verdict.result }}
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        run: |
+          echo "clued-cloud-tests: $RESULT"
+          [ "$RESULT" = success ]
+
   # The required check ci-suites: green only when every shard succeeded. A terminal failure in any shard is the
   # check's terminal failure: this job repeats the confirm step and the annotation, because train landing reads them from
   # the check run that carries the required name.
