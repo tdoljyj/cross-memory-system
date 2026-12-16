@@ -71,7 +71,7 @@ test('priority custom v1: Agent-written priority retired, one custom channel wit
     for (const [name, owner, scopes] of [['host', userId, ['context:read', 'context:write']],
       ['reader', userId, ['context:read']], ['other', otherUser, ['context:read', 'context:write']]]) {
       tokens[name] = hash();
-      await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+      await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic',$2,$3,$4,$5)`, [owner, name, tokens[name], scopes, ['*']]);
     }
     const gateway = server.getPgClient();
@@ -79,7 +79,7 @@ test('priority custom v1: Agent-written priority retired, one custom channel wit
     await gateway.connect();
     await setWorkerGatewayCaller(gateway);
     const rpc = (who, name, input) => workerGatewayRpc(gateway, name, tokens[who], input);
-    const mutate = (input, who = 'host') => rpc(who, 'clued_record_mutate', input);
+    const mutate = (input, who = 'host') => rpc(who, 'whimwren_record_mutate', input);
     const record = (operation, extra) => ({ operation, record_type: 'task', record_schema_version: 1,
       lifecycle_status: 'active', scope: 'global', idempotency_key: uuid(), authority: 'user_explicit',
       user_confirmed: true, confidence_reason: 'priority custom fixture', ...extra });
@@ -90,15 +90,15 @@ test('priority custom v1: Agent-written priority retired, one custom channel wit
       return result.target_refs[0].id;
     };
     const row = async (id) => (await admin.query(`select priority,type_fields,version,content_hash,updated_at,lifecycle_status
-      from public.clued_memories where id=$1`, [id])).rows[0];
+      from public.whimwren_memories where id=$1`, [id])).rows[0];
     const projection = async (id) => (await admin.query(`select algorithm_priority,priority_inputs
-      from clued_private.mtpe_intake_projection where record_id=$1`, [id])).rows[0];
+      from whimwren_private.mtpe_intake_projection where record_id=$1`, [id])).rows[0];
 
     const agentTask = await create('Agent-numbered task', { execution_bucket: 'next', criticality: 'NORMAL', priority: 90 });
     const plainTask = await create('Plain task', { execution_bucket: 'next', criticality: 'NORMAL' });
     const decision = await create('Agent-numbered decision', { rationale: 'fixture', priority: 70 }, 'decision');
     const imported = await create('Imported compatibility priority', { execution_bucket: 'next', criticality: 'NORMAL' });
-    await admin.query('update public.clued_memories set priority=40 where id=$1', [imported]);
+    await admin.query('update public.whimwren_memories set priority=40 where id=$1', [imported]);
     const before = {};
     for (const id of [agentTask, plainTask, decision, imported]) before[id] = await row(id);
     assert.deepEqual([before[agentTask].priority, before[decision].priority, before[imported].priority], [90, 70, 40]);
@@ -109,7 +109,7 @@ test('priority custom v1: Agent-written priority retired, one custom channel wit
 
     // --- The boundary stays: no anonymous or gateway RPC is added. ---
     await assertGatewayCloseoutBoundary(admin);
-    for (const name of ['clued_priority_overview_v1', 'clued_priority_custom_set_v1', 'clued_priority_custom_undo_v1']) {
+    for (const name of ['whimwren_priority_overview_v1', 'whimwren_priority_custom_set_v1', 'whimwren_priority_custom_undo_v1']) {
       const acl = (await admin.query(`select has_function_privilege('anon',$1,'EXECUTE') anon,
         has_function_privilege('clued_worker_gateway',$1,'EXECUTE') gateway,
         has_function_privilege('authenticated',$1,'EXECUTE') authenticated`, [`public.${name}(jsonb)`])).rows[0];
@@ -118,7 +118,7 @@ test('priority custom v1: Agent-written priority retired, one custom channel wit
 
     // --- Existing values moved to history; the column is reset; rows are otherwise untouched. ---
     const legacy = (await admin.query(`select record_id,column_priority,type_fields_priority
-      from clued_private.record_priority_legacy_v1 order by column_priority desc`)).rows;
+      from whimwren_private.record_priority_legacy_v1 order by column_priority desc`)).rows;
     assert.deepEqual(legacy.map((entry) => [entry.record_id, entry.column_priority, entry.type_fields_priority]),
       [[agentTask, 90, 90], [decision, 70, 70], [imported, 40, null]]);
     for (const id of [agentTask, plainTask, decision, imported]) {
@@ -168,7 +168,7 @@ test('priority custom v1: Agent-written priority retired, one custom channel wit
     assert.equal((await row(agentTask)).priority, 0);
     assert.equal('notices' in replaced, false, 'echoing the stored legacy_priority is not a priority write');
 
-    const superseded = await rpc('host', 'clued_decision_supersede', {
+    const superseded = await rpc('host', 'whimwren_decision_supersede', {
       source_decisions: [{ id: decision, base_version: 1 }], supersede_reason: 'priority fixture', idempotency_key: uuid(),
       replacement: { record_schema_version: 1, scope: 'global', title: 'Replacement', content: 'current',
         type_fields: { rationale: 'replaces', priority: 80 }, relations: { supersedes: [decision] },
@@ -179,11 +179,11 @@ test('priority custom v1: Agent-written priority retired, one custom channel wit
     assert.deepEqual([replacement.priority, replacement.type_fields], [0, { rationale: 'replaces' }]);
 
     // Privileged SQL cannot write the column either: insert writes 0, update keeps it.
-    await admin.query('update public.clued_memories set priority=77 where id=$1', [plainTask]);
+    await admin.query('update public.whimwren_memories set priority=77 where id=$1', [plainTask]);
     assert.equal((await row(plainTask)).priority, 0);
 
     // --- An Agent on the Owner's request: clued_mtpe_owner_pin custom_priority_set. ---
-    const ask = (who, extra) => rpc(who, 'clued_mcp_mtpe_owner_pin', { operation: 'custom_priority_set',
+    const ask = (who, extra) => rpc(who, 'whimwren_mcp_mtpe_owner_pin', { operation: 'custom_priority_set',
       record_id: plainTask, priority: 80, base_version: 0, owner_instruction: '把 Plain task 提到最前面',
       idempotency_key: uuid(), user_confirmed: true, ...extra });
     const rejected = (result, code) => {
@@ -204,7 +204,7 @@ test('priority custom v1: Agent-written priority retired, one custom channel wit
     const set = await ask('host', { idempotency_key: setKey, reason: 'Owner asked', expected_current_focus_id: null,
       _meta: { progressToken: 1 } });
     assert.equal(set.status, 'committed', JSON.stringify(set));
-    const agentReceipt = (await admin.query('select metadata from public.clued_audit_receipts where id=$1', [set.receipt_id])).rows[0].metadata;
+    const agentReceipt = (await admin.query('select metadata from public.whimwren_audit_receipts where id=$1', [set.receipt_id])).rows[0].metadata;
     assert.deepEqual([agentReceipt.receipt_kind, agentReceipt.priority, agentReceipt.previous_priority, agentReceipt.base_version,
       agentReceipt.custom_priority_version, agentReceipt.changed, agentReceipt.owner_instruction],
       ['CUSTOM_PRIORITY_SET', 80, 0, 0, 1, true, '把 Plain task 提到最前面']);
@@ -219,7 +219,7 @@ test('priority custom v1: Agent-written priority retired, one custom channel wit
     assert.deepEqual([scored.priority_inputs.explicit_priority_signal, scored.priority_inputs.owner_custom_priority], [24, 80]);
     assert.equal(scored.algorithm_priority, scoreBefore + 24);
     assert.equal(set.event_ids.length, 1);
-    assert.equal((await admin.query("select payload->>'canonical_event_type' t from public.clued_context_events where id=$1", [set.event_ids[0]])).rows[0].t,
+    assert.equal((await admin.query("select payload->>'canonical_event_type' t from public.whimwren_context_events where id=$1", [set.event_ids[0]])).rows[0].t,
       'extension:mtpe:custom_priority');
     const again = await ask('host', { idempotency_key: setKey, reason: 'Owner asked', expected_current_focus_id: null,
       _meta: { progressToken: 1 } });
@@ -228,11 +228,11 @@ test('priority custom v1: Agent-written priority retired, one custom channel wit
     const same = await ask('host', { base_version: 1 });
     assert.deepEqual([same.status, same.changed, same.event_ids.length], ['committed', false, 0]);
     const historyCount = async () => Number((await admin.query(
-      'select count(*) from clued_private.record_custom_priority_history_v1 where record_id=$1', [plainTask])).rows[0].count);
+      'select count(*) from whimwren_private.record_custom_priority_history_v1 where record_id=$1', [plainTask])).rows[0].count);
     assert.equal(await historyCount(), 1);
 
     // Record lists: custom priority first, then the most recent.
-    const listed = (await rpc('host', 'clued_record_list', { level: 'global', record_type: 'task' })).records.map((entry) => entry.id);
+    const listed = (await rpc('host', 'whimwren_record_list', { level: 'global', record_type: 'task' })).records.map((entry) => entry.id);
     assert.equal(listed[0], plainTask);
     assert.deepEqual(listed.slice(1), [agentTask, createdId, imported]);
 
@@ -248,7 +248,7 @@ test('priority custom v1: Agent-written priority retired, one custom channel wit
     assert.equal((await ask('host', { record_id: closed, base_version: 2, priority: 40 })).error_code, 'custom_priority_record_not_active');
     // Closing moves a stored Agent-written priority too, whatever the field mode.
     const closing = await create('Numbered task to close', { execution_bucket: 'next' });
-    await admin.query(`update public.clued_memories set type_fields=type_fields||'{"priority":33}' where id=$1`, [closing]);
+    await admin.query(`update public.whimwren_memories set type_fields=type_fields||'{"priority":33}' where id=$1`, [closing]);
     assert.equal((await mutate(record('close', { id: closing, base_version: 1, lifecycle_status: 'completed',
       field_mode: 'replace', mutation: { closure_summary: 'done' } }))).status, 'committed');
     assert.deepEqual([(await row(closing)).type_fields.priority, (await row(closing)).type_fields.legacy_priority], [undefined, 33]);
@@ -263,7 +263,7 @@ test('priority custom v1: Agent-written priority retired, one custom channel wit
         [claims.sub ?? '', JSON.stringify(claims)]);
       return (await page.query(`select public.${name}($1) v`, [input])).rows[0].v;
     };
-    const pageReceipts = async () => (await admin.query(`select metadata from public.clued_audit_receipts
+    const pageReceipts = async () => (await admin.query(`select metadata from public.whimwren_audit_receipts
       where operation='custom_priority_set' and binding_id is null and user_id=$1 order by created_at,version`, [userId])).rows;
 
     const anon = server.getPgClient();
@@ -271,26 +271,26 @@ test('priority custom v1: Agent-written priority retired, one custom channel wit
     await anon.connect();
     await anon.query('set role anon');
     for (const client of [anon, gateway]) {
-      await assert.rejects(() => client.query('select public.clued_priority_overview_v1($1)', [{}]), /permission denied/);
-      await assert.rejects(() => client.query('select public.clued_priority_custom_set_v1($1)',
+      await assert.rejects(() => client.query('select public.whimwren_priority_overview_v1($1)', [{}]), /permission denied/);
+      await assert.rejects(() => client.query('select public.whimwren_priority_custom_set_v1($1)',
         [{ record_id: plainTask, priority: 1, base_version: 1 }]), /permission denied/);
-      await assert.rejects(() => client.query('select * from clued_private.record_custom_priority_v1'), /permission denied/);
+      await assert.rejects(() => client.query('select * from whimwren_private.record_custom_priority_v1'), /permission denied/);
     }
-    await assert.rejects(() => native('clued_priority_overview_v1', {}, human(userId, { client_id: 'oauth-client' })),
+    await assert.rejects(() => native('whimwren_priority_overview_v1', {}, human(userId, { client_id: 'oauth-client' })),
       /direct_human_session_required/);
-    await assert.rejects(() => native('clued_priority_custom_set_v1', { record_id: plainTask, priority: 30, base_version: 1 },
+    await assert.rejects(() => native('whimwren_priority_custom_set_v1', { record_id: plainTask, priority: 30, base_version: 1 },
       human(userId, { client_id: 'oauth-client' })), /direct_human_session_required/);
-    await assert.rejects(() => native('clued_priority_custom_set_v1', { record_id: plainTask, priority: 30, base_version: 1 },
+    await assert.rejects(() => native('whimwren_priority_custom_set_v1', { record_id: plainTask, priority: 30, base_version: 1 },
       human(userId, { session_id: undefined })), /custom_priority_session_required/);
     for (const input of [{ record_id: plainTask, priority: 101, base_version: 1 }, { record_id: plainTask, priority: 3.5, base_version: 1 },
       { record_id: plainTask, priority: '30', base_version: 1 }, { record_id: plainTask, base_version: 1 },
       { record_id: plainTask, priority: 30, base_version: 1, source: 'agent_on_owner_request' }]) {
-      await assert.rejects(() => native('clued_priority_custom_set_v1', input), /custom_priority_input_invalid/, JSON.stringify(input));
+      await assert.rejects(() => native('whimwren_priority_custom_set_v1', input), /custom_priority_input_invalid/, JSON.stringify(input));
     }
-    await assert.rejects(() => native('clued_priority_custom_set_v1', { record_id: uuid(), priority: 30, base_version: 0 }),
+    await assert.rejects(() => native('whimwren_priority_custom_set_v1', { record_id: uuid(), priority: 30, base_version: 0 }),
       /custom_priority_record_not_found/);
 
-    const overview = await native('clued_priority_overview_v1', {});
+    const overview = await native('whimwren_priority_overview_v1', {});
     assert.equal(overview.status, 'ok');
     const entry = overview.records.find((item) => item.record_id === plainTask);
     assert.deepEqual([entry.custom.priority, entry.custom.source, entry.automatic.custom_points, entry.automatic.total],
@@ -301,42 +301,42 @@ test('priority custom v1: Agent-written priority retired, one custom channel wit
     assert.deepEqual(overview.history.filter((item) => item.record_id === plainTask).map((item) => [item.record_id, item.priority, item.previous_priority, item.source, item.agent_name]),
       [[plainTask, 80, 0, 'agent_on_owner_request', 'host']]);
 
-    assert.equal((await native('clued_priority_custom_set_v1', { record_id: plainTask, priority: 30, base_version: 0 })).error_code,
+    assert.equal((await native('whimwren_priority_custom_set_v1', { record_id: plainTask, priority: 30, base_version: 0 })).error_code,
       'custom_priority_version_conflict');
-    const ownerSet = await native('clued_priority_custom_set_v1', { record_id: plainTask, priority: 30, base_version: 1 });
+    const ownerSet = await native('whimwren_priority_custom_set_v1', { record_id: plainTask, priority: 30, base_version: 1 });
     assert.deepEqual([ownerSet.status, ownerSet.changed, ownerSet.custom_priority.priority, ownerSet.custom_priority.version,
       ownerSet.custom_priority.source, ownerSet.custom_priority.owner_instruction], ['committed', true, 30, 2, 'owner_page', null]);
     assert.equal((await row(plainTask)).priority, 30);
     assert.equal((await projection(plainTask)).priority_inputs.explicit_priority_signal, 9);
-    const unchanged = await native('clued_priority_custom_set_v1', { record_id: plainTask, priority: 30, base_version: 2 });
+    const unchanged = await native('whimwren_priority_custom_set_v1', { record_id: plainTask, priority: 30, base_version: 2 });
     assert.deepEqual([unchanged.status, unchanged.changed], ['committed', false]);
     assert.deepEqual((await pageReceipts()).map((item) => [item.metadata.receipt_kind, item.metadata.priority, item.metadata.previous_priority]),
       [['CUSTOM_PRIORITY_SET', 30, 80]]);
 
     // One-step undo, whoever made the latest change; undoing an undo restores it.
-    const undone = await native('clued_priority_custom_undo_v1', { record_id: plainTask, base_version: 2 });
+    const undone = await native('whimwren_priority_custom_undo_v1', { record_id: plainTask, base_version: 2 });
     assert.deepEqual([undone.status, undone.custom_priority.priority, undone.custom_priority.source, undone.custom_priority.version],
       ['committed', 80, 'owner_undo', 3]);
     assert.equal((await row(plainTask)).priority, 80);
-    assert.equal((await native('clued_priority_custom_undo_v1', { record_id: plainTask, base_version: 2 })).error_code,
+    assert.equal((await native('whimwren_priority_custom_undo_v1', { record_id: plainTask, base_version: 2 })).error_code,
       'custom_priority_version_conflict');
-    const redone = await native('clued_priority_custom_undo_v1', { record_id: plainTask, base_version: 3 });
+    const redone = await native('whimwren_priority_custom_undo_v1', { record_id: plainTask, base_version: 3 });
     assert.equal(redone.custom_priority.priority, 30);
     const undoAgent = await ask('host', { record_id: imported, priority: 60 });
     assert.equal(undoAgent.status, 'committed', JSON.stringify(undoAgent));
-    const backToNone = await native('clued_priority_custom_undo_v1', { record_id: imported, base_version: 1 });
+    const backToNone = await native('whimwren_priority_custom_undo_v1', { record_id: imported, base_version: 1 });
     assert.deepEqual([backToNone.custom_priority.priority, (await row(imported)).priority], [0, 0]);
-    assert.equal((await native('clued_priority_custom_undo_v1', { record_id: agentTask, base_version: 0 })).error_code,
+    assert.equal((await native('whimwren_priority_custom_undo_v1', { record_id: agentTask, base_version: 0 })).error_code,
       'custom_priority_nothing_to_undo');
     assert.deepEqual((await pageReceipts()).map((item) => item.metadata.receipt_kind),
       ['CUSTOM_PRIORITY_SET', 'CUSTOM_PRIORITY_UNDONE', 'CUSTOM_PRIORITY_UNDONE', 'CUSTOM_PRIORITY_UNDONE']);
-    const history = (await native('clued_priority_overview_v1', {})).history;
+    const history = (await native('whimwren_priority_overview_v1', {})).history;
     assert.deepEqual(history.slice(0, 2).map((item) => [item.record_id, item.priority, item.source, item.undo_of !== null]),
       [[imported, 0, 'owner_undo', true], [imported, 60, 'agent_on_owner_request', false]]);
 
     // Another account sees nothing of this one and cannot touch it.
-    assert.deepEqual((await native('clued_priority_overview_v1', {}, human(otherUser))).records, []);
-    await assert.rejects(() => native('clued_priority_custom_set_v1', { record_id: plainTask, priority: 1, base_version: 4 },
+    assert.deepEqual((await native('whimwren_priority_overview_v1', {}, human(otherUser))).records, []);
+    await assert.rejects(() => native('whimwren_priority_custom_set_v1', { record_id: plainTask, priority: 1, base_version: 4 },
       human(otherUser)), /custom_priority_record_not_found/);
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});

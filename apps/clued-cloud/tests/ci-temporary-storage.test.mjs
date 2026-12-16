@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { configureTemporaryStorage } from "../../../.github/actions/ci-temporary-storage/setup.mjs";
 import { checkApplicationWorkflows, checkRepositoryWorkflows, checkoutSources, PLATFORM_TEMP_ENVIRONMENT, repositoryTemporaryStorageFindings, sourceFingerprint, stepFingerprint, temporaryStorageFindings } from "../../../.github/actions/ci-temporary-storage/check-workflows.mjs";
 import { createRequire } from "node:module";
-import { runBackupTool, createVerifiedBackup, backupFailureDiagnostic, sqlstateCollector, verifyArchiveScope } from "../scripts/verify-production-backup-scope.mjs";
+import { runBackupTool, createVerifiedBackup, backupFailureDiagnostic, sqlstateCollector, verifyArchiveScope, backupSchemas, backupInventorySql, validateInventory } from "../scripts/verify-production-backup-scope.mjs";
 
 const cli = fileURLToPath(new URL("../../../.github/actions/ci-temporary-storage/setup.mjs", import.meta.url));
 const require = createRequire(import.meta.url);
@@ -398,6 +398,22 @@ function archiveFixture() {
     "21; 0 100 TABLE DATA supabase_migrations schema_migrations postgres");
   return {inventory,lines};
 }
+test("backup schema selection follows the expand rename: old names before it, whimwren names after it", () => {
+  assert.deepEqual(backupSchemas(["clued_private", "clued_watchdog"]),
+    ["public", "clued_private", "clued_watchdog", "supabase_migrations"]);
+  assert.deepEqual(backupSchemas(["clued_private", "clued_watchdog", "whimwren_private", "whimwren_watchdog"]),
+    ["public", "whimwren_private", "whimwren_watchdog", "supabase_migrations"]);
+  // the renamed selection yields an inventory whose four schemas validate under that selection, not the old one
+  const objects = ["public", "whimwren_private", "whimwren_watchdog", "supabase_migrations"].map((schema, index) => ({ catalog: 2615, oid: 10 + index, schema, kind: "SCHEMA", name: schema, parent_oid: 0, row_type_oid: 0, required: true, extension_member: false }));
+  objects.push({ catalog: 1259, oid: 100, schema: "supabase_migrations", kind: "TABLE", name: "schema_migrations", parent_oid: 0, row_type_oid: 110, relation_kind: "r", required: true, extension_member: false },
+    { catalog: 1247, oid: 110, schema: "supabase_migrations", kind: "TYPE", name: "schema_migrations", parent_oid: 100, row_type_oid: 111, required: false, extension_member: false },
+    { catalog: 1247, oid: 111, schema: "supabase_migrations", kind: "TYPE", name: "_schema_migrations", parent_oid: 110, row_type_oid: 0, required: false, extension_member: false });
+  const inventory = { objects, data: [{ oid: 100, schema: "supabase_migrations", kind: "TABLE DATA" }] };
+  assert.doesNotThrow(() => validateInventory(structuredClone(inventory), ["public", "whimwren_private", "whimwren_watchdog", "supabase_migrations"]));
+  assert.throws(() => validateInventory(structuredClone(inventory)), /Missing required schema|exceeds selected scope/);
+  assert.match(backupInventorySql(["public", "whimwren_private", "whimwren_watchdog", "supabase_migrations"]), /'whimwren_private'/);
+});
+
 test("archive refusals identify the exact fixed predicate without publishing private TOC tags", () => {
   const {inventory,lines}=archiveFixture();
   assert.equal(verifyArchiveScope(inventory,lines.join("\n")).verified,true);

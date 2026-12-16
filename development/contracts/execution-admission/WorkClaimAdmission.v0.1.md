@@ -56,7 +56,7 @@
       - N-R1：gate 与 runner 检查只认在本次运行创建之后发出的 App check（看 check 的发出时间，不看 id）。
       - N-R2：runner 检查只允许在其他分支上手动触发三个有触发闸的 workflow（`DISPATCH_GATED_WORKFLOWS`）；其余可手动触发的 workflow 只能在 main 上跑。
       - N-R3：runner 检查拒绝 PR 与分支手动触发运行的重跑（运行次数 2 及以上，包括「只重跑失败的 job」）；gate 也拒绝重跑（`RERUN_REFUSED`）。要重跑就推一个新提交。main 自己的运行可以重跑。
-      - N-R4：准入 workflow 改为检出 base 分支的当前提交（`base.ref`），重跑也跑现在的检查代码。App 私钥与 Clued token 的 secret 改名为 `CLUED_ADMISSION_APP_KEY`、`CLUED_ADMISSION_CLUED_TOKEN`（Owner 在 `clued-admission` environment 中新建，合并后删掉旧名），旧的运行定义重跑时拿不到任何一个，什么也发不出。
+      - N-R4：准入 workflow 改为检出 base 分支的当前提交（`base.ref`），重跑也跑现在的检查代码。App 私钥与 Whimwren token 的 secret 改名为 `CLUED_ADMISSION_APP_KEY`、`CLUED_ADMISSION_CLUED_TOKEN`（Owner 在 `clued-admission` environment 中新建，合并后删掉旧名），旧的运行定义重跑时拿不到任何一个，什么也发不出。
       - N-R5：守卫拒绝不加闸 workflow 中已有托管 job 改到自托管 runner，以及自托管 job 去掉或调高 `timeout-minutes`。trivy 的自托管 job 设 25 分钟超时。
       - N-R6：准入步骤出错、没报出 head 时，失败 check 发在事件的 head 上。
       - N-R7：`scripts/runner/README.md` 写明重跑、草稿 PR、只能在 main 上跑的 workflow。
@@ -84,7 +84,7 @@
       - n2：合同 v28 §1.7 写明 gate 只拒绝「全部重跑」，「只重跑失败的 job」只有装了 runner 检查的自托管 runner 能拦，其余靠 Agent 遵守。
     - 仍靠自觉或未覆盖：runner 检查未安装；Agent 仍有生产 Supabase 写权限（OwnerCredential §9）；PR 正文可写别的 Agent 的认领；旧的数据库密码是否被 `_V2` 复用未知，Owner 选择暂不轮换。
   - 复审 6（2026-10-04，Task `869d2db7`，对照 PR #547 head `fd7dfd97`）：N1、n1、n2 已修好，#547 本身没有新问题；另发现一个早已存在的 BLOCKER：
-    - B1：准入 workflow 对任何目标分支的 PR 都运行，并检出 PR 的目标分支（`base.ref`）上的脚本，同时拿着 App 私钥与 Clued token。GitHub 2025-12-08 起 `pull_request_target` 一律以默认分支运行，main 限定的 `clued-admission` environment 也会给出 secret。Agent 推一个分支 X、改掉 X 上的准入脚本、开一个合并到 X 的 PR，就能拿走私钥或给任何 PR 伪造准入 check。
+    - B1：准入 workflow 对任何目标分支的 PR 都运行，并检出 PR 的目标分支（`base.ref`）上的脚本，同时拿着 App 私钥与 Whimwren token。GitHub 2025-12-08 起 `pull_request_target` 一律以默认分支运行，main 限定的 `clued-admission` environment 也会给出 secret。Agent 推一个分支 X、改掉 X 上的准入脚本、开一个合并到 X 的 PR，就能拿走私钥或给任何 PR 伪造准入 check。
     - 修复（Owner：发现问题原地修、原地审，并入 #547）：准入与 adopt 两个 job 只对目标是默认分支的 PR 运行，并且固定检出默认分支；测试检查两者。合并到其他分支的 PR 没有准入 check，gate 与 runner 检查照常拒绝。
   - 复审 7（2026-10-05，Task `737699cd`，对照 main `8b418e5`）：fresh-context 只读评审，HOLD_FAIL（BLOCKER 0 / MAJOR 4 / MINOR 7 / NIT 4，Note `c6321ae8`）。B1、`_V2` 隔离、n1/m1、N-R2/N-R3、角色锁、认领恰一获胜与幂等、glob 相交、CI 计量确认成立。
     - 新发现：
@@ -152,14 +152,14 @@
   - 判定只在检查运行时成立，合并时不实时重验（§5）。
 - **Owner 设置（2026-10-02）**：
   - 已完成（Owner 自述）：`clued-admission` environment 限 `main`、不设审批人；新只读 token 放入 environment secret，删除仓库 secret，撤销旧 token。
-  - 已验证：`clued-work-admission-dispatch` run `37003236812`（main `e2a1c06`）在该 environment 中拿到 token，Clued 以强制模式判 ADMITTED。部署分支限制与仓库 secret 删除无法从 Agent 侧读取，未独立验证。
+  - 已验证：`clued-work-admission-dispatch` run `37003236812`（main `e2a1c06`）在该 environment 中拿到 token，Whimwren 以强制模式判 ADMITTED。部署分支限制与仓库 secret 删除无法从 Agent 侧读取，未独立验证。
   - 防同名 check（Owner Decision `37e01bb1`）：仓库侧已就绪（`clued-admission-verified`，§4.6）；Owner 已建 `clued-admission` GitHub App（仅 Checks 读写，只装在本仓库；2026-10-02 删除重建一次，旧私钥随旧 App 作废）并把 App ID 与私钥放进 `clued-admission` environment；`clued-admission-verified` 已在 main ruleset 设为必需检查，来源限定为该 App。
 
 ---
 
 ## 0. 一句话结论
 
-纪要把问题定义对了，但把修复方向放在了一个不存在的执行点上。它要求"成本准入先于派发"，而派发模型调用的是 Claude Code、Codex 这些第三方 Host，Clued 在它们之前没有任何可控入口。可控的只有三处：Clued 自己的数据库、本仓库的 CI workflow、`main` 的 ruleset。有效机制必须把硬保证放在这三处，把"派发前准入"降级为合规路径，并如实标出不受保护的部分。
+纪要把问题定义对了，但把修复方向放在了一个不存在的执行点上。它要求"成本准入先于派发"，而派发模型调用的是 Claude Code、Codex 这些第三方 Host，Whimwren 在它们之前没有任何可控入口。可控的只有三处：Whimwren 自己的数据库、本仓库的 CI workflow、`main` 的 ruleset。有效机制必须把硬保证放在这三处，把"派发前准入"降级为合规路径，并如实标出不受保护的部分。
 
 ---
 
@@ -175,12 +175,12 @@
 
 | 纪要位置 | 问题 | 修正 |
 | --- | --- | --- |
-| §5.1 成本准入先于派发 | 预设存在一个"可控的调度入口"在模型调用、子任务、下载、构建之前做检查。本次三份 PR 分别来自两个 Claude Code web 会话和一个 Codex 桌面会话，它们各自派发自己的模型调用与本地构建，Clued 在那之前没有任何执行点。纪要自己在 §5.1 末尾承认了这条边界，却仍把它列为第一候选方向。 | 把"派发前准入"拆成两层：Host 内的本地开销（模型 token、本地 npm install／build／test）只能走**合规路径**；跨 Host 共享的开销（自托管 CI runner、CI 内 Supabase 栈、合并到 main）走**硬门禁**。 |
+| §5.1 成本准入先于派发 | 预设存在一个"可控的调度入口"在模型调用、子任务、下载、构建之前做检查。本次三份 PR 分别来自两个 Claude Code web 会话和一个 Codex 桌面会话，它们各自派发自己的模型调用与本地构建，Whimwren 在那之前没有任何执行点。纪要自己在 §5.1 末尾承认了这条边界，却仍把它列为第一候选方向。 | 把"派发前准入"拆成两层：Host 内的本地开销（模型 token、本地 npm install／build／test）只能走**合规路径**；跨 Host 共享的开销（自托管 CI runner、CI 内 Supabase 栈、合并到 main）走**硬门禁**。 |
 | §5.2 写能力只交给受控执行者 | 对 GitHub 分支写入要求"可信资格门禁"。分支本身是廉价的，Agent 用 Owner 身份推分支无法也无需阻止。 | 分支写入不设门禁；门禁设在 CI 重任务入口和 `main` ruleset 的 required check。 |
 | §5.3 继承 WorkLease 候选 §12 的"单 active broker + 本机 SQLite journal" | 那是为单机 DCP 设计的。本次故障是三台机器、三个 Host 并发，单机 SQLite 不是 broker。 | broker 就是 Supabase Postgres。Projection Refresh 已经在它上面跑着 `FOR UPDATE SKIP LOCKED` + lease_id + 30 秒期限 + 有界重试 + watchdog，并有生产运行记录。复用这套，不另起 broker。 |
 | §二 事实边界 | 只记录 #443、#444。#445（04:20Z，另一独立 Claude Code 会话）未被吸收，Task 14a81caa v9 的 overlap_check 当时已列出它。 | 事实见 Note `46f46fed`；整合顺序见 Decision `8b22f847`。 |
 | §四 根因只说"没有证据链" | 没有指出三个会话是被**同一个信号**（Trivy 在所有 PR 上变红）触发的。这意味着去重的关键不是标题或文件，而是**触发源**：GHSA 编号、失败的 check 名 + base SHA。 | 冲突判定加入 `trigger_refs`（第 4.3 节）。 |
-| §四 威胁模型 | 把"故意绕过"与"遗漏"并列，导致验收矩阵偏向对抗场景。实际所有 Host 都由同一 Owner 驱动、用同一 GitHub 身份；真实失败模式是**诚实并发 + 延迟发现**，不是恶意。 | 设计目标按"诚实并发"优化（早发现、低摩擦），硬门禁只在共享资源处防"忘了"和"旧会话继续推"。对抗性保证只在 Clued DB 与 `main` ruleset 两处宣称。 |
+| §四 威胁模型 | 把"故意绕过"与"遗漏"并列，导致验收矩阵偏向对抗场景。实际所有 Host 都由同一 Owner 驱动、用同一 GitHub 身份；真实失败模式是**诚实并发 + 延迟发现**，不是恶意。 | 设计目标按"诚实并发"优化（早发现、低摩擦），硬门禁只在共享资源处防"忘了"和"旧会话继续推"。对抗性保证只在 Whimwren DB 与 `main` ruleset 两处宣称。 |
 | §三 "#444 曾依赖 v4 合同" | 定性为"入口一致性问题"但没有给出机制。Worker 下发的 `/clued-agent.md` 落后仓库 v6 是部署滞后。 | `clued_session_resume` 返回 `contract_version`；Skill 与 hook 比对本地合同版本，不一致时拒绝开工（合规路径）。 |
 
 ### 1.3 纪要遗漏的事实
@@ -217,10 +217,10 @@
 | --- | --- | --- | --- | --- |
 | L0 | `main` 合并 | GitHub ruleset required check `clued-work-admission` 与 App check `clued-admission-verified` | **是**（判定时） | 没有有效 claim 覆盖该 PR 的 head、base、变更文件集，就不能合并。判定在检查运行时成立，之后每小时复核一次（复审 7 MAJOR-1 起按 PR 复核）。PR 正文可以写别人的认领（§4.7）。改动保护路径等的 PR 还需该提交上的 Owner Grant（§4.6；Merge Admission 第 6 步起始终强制，此前须开启 `CLUED_OWNER_REVIEW_ENFORCE`） |
 | L0 | 自托管 CI 重任务（加闸的 8 个：Information Flow E2E、Supabase migration/pgTAP（g4-database）、connection authorization 与 isolated-candidate、node22-install、public-mcp behavior／protocol、clued-components、design-refs） | workflow 首个 job `admission-gate`（GitHub 托管 runner，秒级）；runner 机器上的开工前检查（`scripts/runner/`，Owner 安装后） | **装上 runner 检查且使用临时（ephemeral）runner 时是**（复审 7 MAJOR-4、复审 8 MINOR-4：常驻 runner 上跑 PR 代码的 job 能关掉它或留下进程，加固只降低风险）；只靠 `admission-gate` 时否：在改过 workflow 的分支上手动触发或 push 可以跳过它（复审 N3） | 未被 claim 覆盖的 PR 不跑加闸的重任务；改了 workflow 的 PR 要有 clued-admission App 的准入 check；非 main 的 push、发往其他分支的 PR、workflow 与 main 不一致的手动触发在开工前被拒。不加闸的自托管短检查（`model-program-*`、`mps03-native-agent`、`multitrack-governance-projection`、`node-profile-policy`、`runner-budget-policy`、`gitleaks`、`trivy` 等）照常跑 PR 代码，有超时上限；`memory-publication-gate`（只对发往 main 的 PR）与 `public-mcp-gate-receipt`（`workflow_run`，main 的代码）每个 PR 事件跑一次，不需认领 |
-| L1 | Clued Canonical 与 claim 表 | Postgres 事务 + CAS + lease | **是** | 同一 write_set／trigger_ref／intent 只有一个有效 claim；过期、fence 不符的写被拒 |
-| L2 | Agent 开工前 | agent-contract §1 新增步骤；`clued_session_resume` 返回冲突 claim | 否 | 合规 Agent 在**第一次 Clued 调用**就看到冲突并停下，成本止于一次 resume |
+| L1 | Whimwren Canonical 与 claim 表 | Postgres 事务 + CAS + lease | **是** | 同一 write_set／trigger_ref／intent 只有一个有效 claim；过期、fence 不符的写被拒 |
+| L2 | Agent 开工前 | agent-contract §1 新增步骤；`clued_session_resume` 返回冲突 claim | 否 | 合规 Agent 在**第一次 Whimwren 调用**就看到冲突并停下，成本止于一次 resume |
 | L3 | Claude Code 本地 `git push`、`gh pr create`、`npm install`／`build`／`test` | PreToolUse hook（仓库 `.claude/settings.json`） | 否（可关、可删、只对本仓库 Claude Code） | 没有 `CLUED_WORK_CLAIM` 环境或 claim 文件时阻止这些命令一次 |
-| 无 | Host 在第一次 Clued 调用前的模型 token；Codex／ChatGPT 等无 hook Host 的本地开销；任何不调用 Clued 的工具 | 无 | — | **不保护**。只能事后从 PR／commit 中识别并拒绝整合 |
+| 无 | Host 在第一次 Whimwren 调用前的模型 token；Codex／ChatGPT 等无 hook Host 的本地开销；任何不调用 Whimwren 的工具 | 无 | — | **不保护**。只能事后从 PR／commit 中识别并拒绝整合 |
 
 ---
 
@@ -306,7 +306,7 @@ claim 的创建、续期、释放、接管都走现有 `clued_private` 事务模
   - 认领记下签发它的 Binding（`issued_binding_id`）。认领转走后，签发方用原幂等键重放，返回 `work_claim_idempotency_spent`（带 `transferred: true`），不会另起一个认领（多份赛马里也不会多占一份）。
   - 已过期认领的哈希留在表里，无人能用（续期与释放都按状态拒绝），不另清理。
 - **认领列表与 Owner 交接（Task `f165eb56` 第 2 个 PR，Owner Decision `22b9bd9e`、`4bcc424d`，迁移 `20261005200000_work_claims_owner_handover.sql`，合同 v32）**：
-  - Agent 自报（Decision `4bcc424d` v2）：`holder_label`（一行人话：在做什么、哪台电脑，≤200 字；MCP 工具里认领与接管必填）、`holder_client`（Claude Code、Codex、ChatGPT…，≤80 字）、`holder_session_title`（客户端里的会话标题，≤200 字），均不含控制字符，认领、接管、续期可带，写入 `work_claim_view`。`holder_session_ref` 应为客户端真实会话 ID，拿不到就不填。Clued 不核实，页面标为 Agent 自报。
+  - Agent 自报（Decision `4bcc424d` v2）：`holder_label`（一行人话：在做什么、哪台电脑，≤200 字；MCP 工具里认领与接管必填）、`holder_client`（Claude Code、Codex、ChatGPT…，≤80 字）、`holder_session_title`（客户端里的会话标题，≤200 字），均不含控制字符，认领、接管、续期可带，写入 `work_claim_view`。`holder_session_ref` 应为客户端真实会话 ID，拿不到就不填。Whimwren 不核实，页面标为 Agent 自报。
   - `/work-claims` 页面（Native，`clued_work_claims_owner_list_v1`，只认本人登录，只读）：每条认领一块，显示 Agent/客户端与连接名（`clued_agent_bindings.agent_name` 与 vendor）、会话标题与会话 ID（`session_…` 给出 `https://claude.ai/code/<ref>` 链接，客户端为 Codex 时附 `codex resume <id>`）、标签、任务标题 + Task ID + scope、认领 ID、领取时间、到期与剩余时间、最晚到期、续期次数/上限与最近进展、关联 PR、触发来源、改动范围、状态（有效/收尾中/已释放/已过期/被接管，过了到期时间但尚未写回的也显示为已过期）。可勾选查看最近 24 小时结束的认领（`ended_within_hours` 1–168）及其结束时间与结果。时间按北京时间显示。Task ID 链接到 `/tasks?id=<canonical Task id>` 的 Owner 只读详情页（Task `16e1539d`）：Native `clued_task_owner_detail_v1` 只返回本人名下的 Canonical 任务、关联 Decision/Note 及该任务当前与最近 24 小时结束的认领；详情标注 Currentness，历史或未知记录不形成执行授权。相关记录也按完整 Canonical ID 打开；迁移和生产发布状态以该 Task 的实际回执为准。
   - 交接两步（同多份模式）：`clued_work_claim_handover_confirmation_issue_v1` 对认领生成一次性确认（视图不含租约时钟，卡住的会话自己续期不会让确认失效）；`clued_work_claim_handover_v1` 把 fence 移到该 Task 全部 fence 之上、轮换钥匙并只返回这一次、`lease_key_required=true`、租约从现在起重计（不超过硬截止、不计续期次数），回执 `WORK_CLAIM_HANDOVER` 记新旧 fence、不记钥匙。重放第 2 步不再返回钥匙。
   - `lease_key_required` 之后，续期与释放都必须带当前钥匙，持有者 Binding 也一样（Owner 的所有 Claude Code 会话共用一个 Binding，只靠 Binding 判不出卡住的旧会话），否则 `work_claim_lease_key_required`。新会话用交接文字续期：同一 Binding 直接续上；另一个 Binding 则按第 1 个 PR 的规则转到它名下并换新钥匙。
@@ -360,8 +360,8 @@ claim 的创建、续期、释放、接管都走现有 `clued_private` 事务模
 - 范围扩张（变更文件超出 write_set）→ 失败，提示先 `clued_work_renew` 携带扩大的 write_set（扩大时重新做冲突判定）。
 - 加入 ruleset required 列表后，这条和 gitleaks、trivy 一样是无过滤 check，不会出现"等不到"的问题。
 - 同一 check 顺带输出一张汇总表：按本 PR 变更路径判定哪些路径过滤的 workflow **适用**、各自在当前 head 上的结论、哪些**不适用**。这就是 2026-10-01 根因审计第 4 项要的"始终返回结果的汇总检查"，不必另开一个。
-- 自报 JSON、伪造签名不算：check 由 workflow 从 Clued 实时查询，Receipt 在 Clued 侧。**同名 check 未覆盖**：PR 可以新增一个同名 job，见下文「仍未覆盖」。
-- **实现偏离（第 3 步，2026-10-01，PR #454）**：生产的 `/mcp` 由委托 OAuth provider 接管，只接受 OAuth access token，直接的 `clued_bnd_` Binding token 会被 401 拒绝；因此 CI 不走 MCP，而是直接调 Clued 数据库 PostgREST 的 `clued_work_verify_v1`（公开 publishable key + Binding token 的 SHA-256，由数据库 `resolve_binding` 鉴权；P0-4 2a 后按受控 `cv1:` 校验值解析。它与 Worker 共用 Binding 业务认证，但C1阶段2后的运输角色不同：该CI门口保留anon，Worker用专用GW JWT，不能互相借角色）。强制与否不跟随 `CLUED_WORK_CLAIMS_V1`，而是 Owner 的仓库变量 `CLUED_WORK_ADMISSION_ENFORCE=true`：未打开时 check 只做 advisory（有 claim 就把判定写进 summary，没有则报 NOT_ENFORCED，一律放行），避免迁移一应用就拦住所有 PR 而 Agent 还无法建 claim；打开后缺 trailer、REJECTED、RPC 缺失、token 被拒、传输错误一律 fail closed。Merge Admission 第 6 步（2026-10-09）删除了该变量的读取与 advisory 分支：此后始终 fail closed（合并准入策略自身只建议认领之处除外），回退手段改为 `frozen` 与 main ruleset 的 Owner 应急步骤。
+- 自报 JSON、伪造签名不算：check 由 workflow 从 Whimwren 实时查询，Receipt 在 Whimwren 侧。**同名 check 未覆盖**：PR 可以新增一个同名 job，见下文「仍未覆盖」。
+- **实现偏离（第 3 步，2026-10-01，PR #454）**：生产的 `/mcp` 由委托 OAuth provider 接管，只接受 OAuth access token，直接的 `clued_bnd_` Binding token 会被 401 拒绝；因此 CI 不走 MCP，而是直接调 Whimwren 数据库 PostgREST 的 `clued_work_verify_v1`（公开 publishable key + Binding token 的 SHA-256，由数据库 `resolve_binding` 鉴权；P0-4 2a 后按受控 `cv1:` 校验值解析。它与 Worker 共用 Binding 业务认证，但C1阶段2后的运输角色不同：该CI门口保留anon，Worker用专用GW JWT，不能互相借角色）。强制与否不跟随 `CLUED_WORK_CLAIMS_V1`，而是 Owner 的仓库变量 `CLUED_WORK_ADMISSION_ENFORCE=true`：未打开时 check 只做 advisory（有 claim 就把判定写进 summary，没有则报 NOT_ENFORCED，一律放行），避免迁移一应用就拦住所有 PR 而 Agent 还无法建 claim；打开后缺 trailer、REJECTED、RPC 缺失、token 被拒、传输错误一律 fail closed。Merge Admission 第 6 步（2026-10-09）删除了该变量的读取与 advisory 分支：此后始终 fail closed（合并准入策略自身只建议认领之处除外），回退手段改为 `frozen` 与 main ruleset 的 Owner 应急步骤。
 
 - **实现（第 7 步评审修复，2026-10-01，Owner Decision `64d9b418`，Task `95a93218`／`21a77b34`）**：
   - 评审发现原 check 在 `pull_request` 事件下运行 PR 自带的 workflow 与脚本，PR 可以改写判定。现改为 `pull_request_target`：workflow 与 `scripts/ci/clued-work-admission.mjs` 取自 base 分支，不 checkout、不执行 PR 代码，PR 只经 API 读取，每次运行重新读取，因此修改正文（`edited`）或重跑都看到当前 trailer 与 head。没有 `pull_request` 触发：改动本 workflow 文件的 PR 也由 base 分支上的版本判定。（复审 7 MAJOR-3：这只保证 PR 改不了对它自己的判定；PR 合并后，它的改动就是之后所有 PR 的判定代码，所以改动准入本身要 Owner 复核，见下。）
@@ -373,23 +373,23 @@ claim 的创建、续期、释放、接管都走现有 `clued_private` 事务模
     - L0b 的 `admission-gate` 仍是 PR 定义的 job，PR 可以删掉 `needs:`。**处理（同一决定）**：准入检查读取 PR 新增或改动的 workflow：base 上已有闸的 workflow，或新加的含自托管 job 的 workflow，必须保留与 `GATE_JOB_SHA256` 一致的 `admission-gate` job，其余每个 job 都 `needs` 它，且 `if:` 为闸条件 `&&` 一个整体括号组；否则判 REJECTED（`workflow_gate:<文件>:<原因>`），PR 无法合入。闸 job 改为检出 base 分支（或默认分支）代码，PR 改脚本也绕不过。已知代价：被拒的 PR 上，重任务在拒绝前可能已经跑过一次。base 上已有、本来不加闸的轻量 workflow（Owner Decision `75abfe80`）不在检查范围。修改闸 job 本身需两步：先在 `GATE_JOB_SHA256` 中加入新摘要并合入，再改各 workflow。
     - 任何同仓 PR 的 workflow 都能引用仓库 secret，所以 `CLUED_CONTEXT_READ_TOKEN` 只能靠 environment 限定加轮换保护。
 - **实现（token 隔离，2026-10-02，Task `95a93218`，PR #479）**：
-  - `admission-gate` 不再调用 Clued，也不再拿 `CLUED_CONTEXT_READ_TOKEN`（它跑的是 PR 的代码）。它等待本 head 上 clued-admission App 的 `clued-admission-verified` check，只认本事件的 main 准入运行发出的、写着本 PR 的那条（该运行发出多条时看最新的），成功才放行（复审 2 N3c、复审 3 N-R1、复审 4 m1、复审 5 n1；原先看 `clued-work-admission.yml` 的 `pull_request_target` 运行的结论，现在运行列表只用来找本事件的准入运行）；重跑一律不放行（复审 3 N-R3）。强制模式下等不到运行、到期仍未结束（默认 480 秒）或 GitHub API 出错都不放行；advisory 模式从不拦截。来自 fork 的 PR 可能拿不到仓库变量，所以闸对 fork PR 一律按强制处理，只跟随准入运行的结果；准入运行在 base 仓库读变量，advisory 时总是成功（Task `27b4f5e8` 第 11 条，2026-10-02）。Merge Admission 第 6 步起闸与准入运行都不再读取该变量，没有 advisory 模式，任何 PR 都只跟随准入运行的结果。
+  - `admission-gate` 不再调用 Whimwren，也不再拿 `CLUED_CONTEXT_READ_TOKEN`（它跑的是 PR 的代码）。它等待本 head 上 clued-admission App 的 `clued-admission-verified` check，只认本事件的 main 准入运行发出的、写着本 PR 的那条（该运行发出多条时看最新的），成功才放行（复审 2 N3c、复审 3 N-R1、复审 4 m1、复审 5 n1；原先看 `clued-work-admission.yml` 的 `pull_request_target` 运行的结论，现在运行列表只用来找本事件的准入运行）；重跑一律不放行（复审 3 N-R3）。强制模式下等不到运行、到期仍未结束（默认 480 秒）或 GitHub API 出错都不放行；advisory 模式从不拦截。来自 fork 的 PR 可能拿不到仓库变量，所以闸对 fork PR 一律按强制处理，只跟随准入运行的结果；准入运行在 base 仓库读变量，advisory 时总是成功（Task `27b4f5e8` 第 11 条，2026-10-02）。Merge Admission 第 6 步起闸与准入运行都不再读取该变量，没有 advisory 模式，任何 PR 都只跟随准入运行的结果。
   - 只有跑 base 分支代码的 workflow 引用该 token：`clued-work-admission.yml`、`clued-work-admission-reverify.yml`，以及 PR #480 起的 `clued-work-admission-dispatch.yml`。三者都在 `clued-admission` environment 中运行。Owner 已（2026-10-02）将该 environment 的部署分支限定为 `main`、不设审批人，把 token 移为 environment secret、删除仓库 secret 并轮换；此后PR 新增或改写的 workflow（运行在 `refs/pull/N/merge`）即使声明该 environment 也拿不到 token。
-  - 仓库检查（`scripts/ci/clued-work-admission.test.mjs`）断言只有上述 workflow 引用该 token 的 secret（复审 3 起名为 `secrets.CLUED_ADMISSION_CLUED_TOKEN`，旧名 `CLUED_CONTEXT_READ_TOKEN` 已停用）。
+  - 仓库检查（`scripts/ci/clued-work-admission.test.mjs`）断言只有上述 workflow 引用该 token 的 secret（复审 3 起名为 `secrets.CLUED_ADMISSION_CLUED_TOKEN`，旧名 `CLUED_CONTEXT_READ_TOKEN` 已停用；Whimwren 改名 B4-2 起改用 `whimwren-admission` 环境里的 `secrets.WHIMWREN_ADMISSION_CLUED_TOKEN`，旧的 `clued-admission` 环境与旧名密钥本次不删，`clued-merge-reconcile.yml` 仍用旧名）。
   - 仍未覆盖：同名 check 伪造（见上）。另外 PR 可以改写自己的 workflow、删掉 `needs: admission-gate`：闸是 PR 自己的 job，只能控制合规 PR 的花费，不是强制边界。
 - **实现（加闸范围与手动触发，2026-10-02，Owner Decision `75abfe80`，Task `29128827`）**：
   - 新增加闸：`public-mcp-behavior.yml`、`public-mcp-protocol.yml`（装依赖、起本地 MCP，behavior 还起数据库）。`model-program-*`、`mps03-native-agent`、`multitrack-governance-projection`、`node-profile-policy` 是 Python 校验，不加闸：闸任务本身的开销与等待超过它们。（复审 2 更正：它们在自托管 Windows 上跑 PR 的代码，一次几分钟而不是几秒；现在每个 job 有 20 分钟超时，`model-program-m0` 除外，它的文件哈希被冻结的 m0 清单锁定。）
   - 手动触发：Agent 用 Owner 账号，「只许 Owner 触发」不等于要求认领。`clued-g4-database`、`information-flow-e2e`、`clued-connection-authorization` 的 `workflow_dispatch` 现在要带 `admission_run_id`。流程两步：
-    1. 在默认分支触发 `clued-work-admission-dispatch.yml`，参数 `workflow`（上述三者之一）、`ref`、`claim_id`（可选 `scope`）。它在 `clued-admission` environment 中持有 token，向 Clued 校验该 claim（`clued_work_verify_v1`，带 ref 的 head，不带 changed_paths），运行名为 `admit <workflow> <ref> <claim_id>`；不在默认分支时 job 不运行。
+    1. 在默认分支触发 `clued-work-admission-dispatch.yml`，参数 `workflow`（上述三者之一）、`ref`、`claim_id`（可选 `scope`）。它在 `clued-admission` environment 中持有 token，向 Whimwren 校验该 claim（`clued_work_verify_v1`，带 ref 的 head，不带 changed_paths），运行名为 `admit <workflow> <ref> <claim_id>`；不在默认分支时 job 不运行。
     2. 在该 ref 上触发重任务 workflow，`admission_run_id` 填第 1 步的 run id。其 `admission-gate`（无 token）只在该运行是默认分支上的 `workflow_dispatch`、成功、30 分钟内、运行名指向本 workflow 与本 ref 时放行。
   - 一次准入在 30 分钟内可用于同一 workflow 与 ref 的多次触发；claim 本身仍须有效（第 1 步校验时）。push 与定时事件不经此闸。
   - 合同 v12（`skills/clued/references/agent-contract.md` §1.7）写入这两步，并写明准入只在检查运行时判定、每小时复核（Task `ace2fb96`）。合同文本随 Worker 下发，Worker 发布前已部署的服务仍下发 v11。缺 `admission_run_id` 时闸的提示写明做法。
 
 - **实现（复审 7，2026-10-05，Owner Decision `b43f8b8a`，Task `c7b721ee`；复审 8 改为按路径，Owner Decision `f2bf949a`）：Owner 复核。**
   - 原因：ruleset 不要求审批，Agent 合并自己的 PR，准入放行的改动合并后就是 `main` 的代码，之后所有运行都按它执行。改掉守护生产的代码，守护就没了。
-  - 需要 Owner 复核的改动只按路径判定（`protectedPathFindings`，改名前后的路径都算）：`.github/**`（所有 workflow 与 action）、`scripts/ci/**`（准入、发布授权、发布标签脚本与准入 job 自己跑的自测）、`scripts/runner/**`、`apps/clued-cloud/scripts/**`（带生产凭据运行的发布与核验脚本）、`apps/clued-cloud/package.json` 与 `package-lock.json`（这些脚本加载的依赖）、`apps/clued-cloud/wrangler*.jsonc`、`apps/clued-cloud/app/supabase-public-config.ts`（准入向哪个 Clued 查询）、任意目录的 `.gitattributes` 与 `.gitmodules`（复审 9）。
+  - 需要 Owner 复核的改动只按路径判定（`protectedPathFindings`，改名前后的路径都算）：`.github/**`（所有 workflow 与 action）、`scripts/ci/**`（准入、发布授权、发布标签脚本与准入 job 自己跑的自测）、`scripts/runner/**`、`apps/clued-cloud/scripts/**`（带生产凭据运行的发布与核验脚本）、`apps/clued-cloud/package.json` 与 `package-lock.json`（这些脚本加载的依赖）、`apps/clued-cloud/wrangler*.jsonc`、`apps/clued-cloud/app/supabase-public-config.ts`（准入向哪个 Whimwren 查询）、任意目录的 `.gitattributes` 与 `.gitmodules`（复审 9）。
   - 复审 7 的逐行识别（environment、新 secret、自托管 workflow 的触发器）只写进摘要（`workflow_review_hint`），不再决定是否需要 Owner：它能被 YAML 转义、显式键、别名等写法躲过（复审 8 MAJOR-2）。
-  - 做法：准入判定为 ADMITTED 后，用准入 Binding 调 Clued 的 `clued_owner_grant_admission_door_v1`，动作 `repo.protected_change`，资源 `repo:<owner>/<name>/<head 提交>`。有覆盖它的有效授权就放行（摘要写 `owner_review_granted`）；没有就开（或复用）一条待确认请求，判 REJECTED 并在原因里给出确认链接。Owner 在登录的 Clued 页面批准后，编辑 PR 或推提交即重新判定。
+  - 做法：准入判定为 ADMITTED 后，用准入 Binding 调 Whimwren 的 `clued_owner_grant_admission_door_v1`，动作 `repo.protected_change`，资源 `repo:<owner>/<name>/<head 提交>`。有覆盖它的有效授权就放行（摘要写 `owner_review_granted`）；没有就开（或复用）一条待确认请求，判 REJECTED 并在原因里给出确认链接。Owner 在登录的 Whimwren 页面批准后，编辑 PR 或推提交即重新判定。
   - 只有资源里精确写着该提交的授权才放行，带通配的不算（复审 8 MINOR-3）。门口建的请求附上 PR、受保护路径数与 compare 链接（`agent_note`）；确认页把它标为「准入检查说明」（复审 9），其余请求的说明仍是「Agent 说明（未核实）」。
   - 一份授权对一个提交只用一次：第一次准入用掉一次并记 `OWNER_GRANT_USED`（`door: ci-admission`），之后同一提交的运行（复核、编辑 PR）凭这条记录放行，不再用次数；授权到期不影响已用过的提交，撤销后不再放行。「只批这一次」因此恰好覆盖一个提交。
   - 保护路径同时按 base 分支当前 tip 与 head 的比较判定；有保护路径的 PR 必须包含当前 tip，否则判 `protected_change_not_up_to_date`，不调用门口（复审 10，取代复审 9 的合并差异）。比较列出 ≥300 个文件时按需要 Owner 处理；读不到 tip 或比较时准入出错（不发成功 check），复核时 check 保持不变。main 有推送时复核立即运行。
@@ -405,7 +405,7 @@ claim 的创建、续期、释放、接管都走现有 `clued_private` 事务模
 - 未 admitted 的 PR 仍跑 gitleaks、trivy（它们是 required，且便宜），其余跳过并在 check summary 写"未被 claim 覆盖"。
 - 这一层挡住的是本次事故中真实烧掉的东西：三份 PR 各自触发了 Information Flow E2E（12 分钟）、Supabase 栈、isolated-candidate。
 
-**L1：Clued DB**
+**L1：Whimwren DB**
 
 - 全部 RPC 为 `security definer`，revoke 客户端直接执行，与现有 `clued_private` 模式一致。
 - claim、续期、释放、接管与 PR 绑定只写 `clued_audit_receipts`，不写 Event（Owner Decision `8f98387a`，2026-10-02，Task `27b4f5e8` 第 8 条）。原设计要求同时写 Event；改为只写 Receipt，因为写 Event 会让每次认领、续期、释放都使其他会话的 checkpoint 变 STALE 并刷满工作日志。谁在做什么由 resume 的 `active_work_claims` 提供。
@@ -418,7 +418,7 @@ claim 的创建、续期、释放、接管都走现有 `clued_private` 事务模
 
 **L3：Claude Code SessionStart + PreToolUse hook**
 
-- SessionStart hook 调用 Clued 只读 API 取 `active_work_claims`，以附加上下文注入第一轮。模型在消耗第一个 token 之前就看到"谁在做什么、改哪些文件、何时到期"。这是本仓库内 Claude Code 会话能做到的最早一刻，仍属合规层：hook 可关、Host 可换。
+- SessionStart hook 调用 Whimwren 只读 API 取 `active_work_claims`，以附加上下文注入第一轮。模型在消耗第一个 token 之前就看到"谁在做什么、改哪些文件、何时到期"。这是本仓库内 Claude Code 会话能做到的最早一刻，仍属合规层：hook 可关、Host 可换。
 
 - PreToolUse hook：匹配 Bash 中的 `git push`、`gh pr create`、`npm (ci|install|run build|test)`、`pytest`、`node --test`，以及 `mcp__github__create_pull_request`、`push_files`。2026-10-02 起（Task `27b4f5e8` 第 10 条）另匹配：任意 `npm run` 与 `npx` 脚本；`gh workflow run`、`gh run rerun` 与 MCP `actions_run_trigger`（启动 CI）；远程会话 `create_session`、`Workflow` 与非只读的 `Agent` 子任务（Explore、Plan 等只读子代理除外）；对仓库文件的 `Edit`／`Write`／`NotebookEdit`（`.clued/`、`.git/` 与仓库外路径除外）。没有 `CLUED_WORK_CLAIM` 环境变量或 `$CLAUDE_PROJECT_DIR/.clued/work-claim.json`（由 `clued_work_claim` 成功后写入）则阻止一次并提示先 claim。
 - 与 Stop hook 同样可关、可删；标为 L3，不进任何"不可绕过"声明。
@@ -429,12 +429,12 @@ claim 的创建、续期、释放、接管都走现有 `clued_private` 事务模
 
 ### 4.7 不保护什么（必须原样写进任何完成声明）
 
-- Host 在第一次调用 Clued 之前消耗的模型 token。
+- Host 在第一次调用 Whimwren 之前消耗的模型 token。
 - 在 Host 本机运行的 install／build／test（除 Claude Code + hook 未关闭的情况）。
-- 不调用 Clued、不开 PR 的工作（它们也不会消耗共享资源）。
+- 不调用 Whimwren、不开 PR 的工作（它们也不会消耗共享资源）。
 - Owner 临时禁用 ruleset 期间的合并。
 - `main` 上未经人审的代码（复审 7 MAJOR-3）：ruleset 不要求审批，Agent 合并自己的 PR。Owner 复核（§4.6）只覆盖其中列出的路径。不覆盖：Worker 与应用源码（`apps/clued-cloud/worker/**`、`app/**` 等），它们被构建并部署（部署要 Owner 对该提交的发布授权），也被带凭据的测试与脚本间接加载；发布 workflow 在授权步骤之前的检查与 `preflight` 模式会带着数据库凭据运行 `apps/clued-cloud/scripts/` 下的脚本与其依赖（这些路径受保护，但脚本加载的其他源码不受保护）。Owner 复核开关打开之前，以上所有改动都不需要 Owner。
-- Owner 复核的信任根是 Clued 数据库里的门口函数与授权表（复审 9）。Agent 仍有生产 Supabase 的写权限（OwnerCredential §9），能直接改这些函数或插入授权，让门口永远放行；在 Owner 把 Agent 的数据库连接改为只读之前，这一层只防合规 Agent 与仓库内的改动。
+- Owner 复核的信任根是 Whimwren 数据库里的门口函数与授权表（复审 9）。Agent 仍有生产 Supabase 的写权限（OwnerCredential §9），能直接改这些函数或插入授权，让门口永远放行；在 Owner 把 Agent 的数据库连接改为只读之前，这一层只防合规 Agent 与仓库内的改动。
 - 发布 workflow 的 `preflight` 与部署后核验（复审 9 MINOR-1）：同一个 job 先运行不受保护的测试（`apps/clued-cloud/tests/**`）与 typecheck，之后的步骤带着生产数据库凭据运行受保护的脚本；前面的测试可以改写磁盘上的这些脚本或 `node_modules`。`verify-currentness-transport.mjs` 还把带凭据的完整环境交给它列出的测试（与它们 import 的 Worker 源码），这些都不在保护路径内。`preflight` 不需要 Owner 授权。也就是说，只要一个 PR 合并并有人在 main 上触发 `preflight` 或部署后核验，就能拿到生产数据库凭据。修法是把这些测试放到不带凭据的另一个 job，或把它们与其 import 的源码纳入保护路径；目前只写明。
 - main 移动后（复审 9、10、11）：有保护路径的 PR 必须包含当前 main，main 有推送时复核 workflow 立即重判并打红落后的 PR。但在复核跑完之前（几分钟），PR 的 check 仍是绿的，而合并时机完全由 Agent 掌握：两个在判定时都不含保护路径、都不需要 Owner 的 PR，由 Agent 用 API 接连合并，就能把保护文件改回旧版（复审 9 MAJOR-1 的原手法，复审 11 本地演示过）。这只能由 Owner 在 main ruleset 打开「要求分支最新」关闭；打开之前，「合并结果就是批准的 head」只在合并时 main 没有前进时成立。
 - 准入读 head 与文件列表之间的 ABA（复审 8 NIT）：判定后再读一次 head，只比较 SHA。Agent 在几秒内把 head 推走再推回，判定可能用到另一个提交的文件列表。
@@ -473,7 +473,7 @@ claim 的创建、续期、释放、接管都走现有 `clued_private` 事务模
 | 持续 heartbeat 却无进展 | progress_ref 不变的 renew 被拒；到 hard_deadline 自动 EXPIRED | L1 |
 | 非幂等请求成功但回包丢失 | claim 创建用幂等键；CI gate 对同一 head 重复查询返回同一判定 | L1／L0 |
 | 多资源反序竞争、cleanup 崩溃 | write_set 整体一次事务；无逐路径锁；EXPIRED 清理不删 ACTIVE 行 | L1 |
-| raw 工具修改后尝试整合、篡改 Receipt 或 verifier | 无 trailer 或 trailer 指向他人 claim 的 PR 在 L0a 失败；verifier 从 Clued 实时查，不读 PR 自报 | L0 |
+| raw 工具修改后尝试整合、篡改 Receipt 或 verifier | 无 trailer 或 trailer 指向他人 claim 的 PR 在 L0a 失败；verifier 从 Whimwren 实时查，不读 PR 自报 | L0 |
 | 权限撤销、approval 过期、预算耗尽 | Binding 撤销后 renew／claim 失败；预算超限 verify 返回 REJECTED 且无自动追加。**实测：Binding 撤销项通过（PR #467）；预算未实现，按 Decision `a264ea02` 改为次数上限，见 §4.5** | L1／L0 |
 
 测试用可控时钟（`clock_timestamp` 由测试夹具注入或用 `pg_sleep` 边界）、并发 barrier、真实行计数与 Receipt。
@@ -487,7 +487,7 @@ claim 的创建、续期、释放、接管都走现有 `clued_private` 事务模
 | 许可有时效，故障不能永久霸占任务 | 2 小时期限、24 小时 hard_deadline、12 次续期上限，全部来自 profile；过期自动 EXPIRED |
 | 能崩溃恢复、接管，避免死锁与无界重试 | takeover 以 fence +1 接管；write_set 单事务获取；attempts_cap 有界。**实现（Owner Decision `a264ea02`）**：每 Task 24 小时最多 10 次认领或接管，每 claim 最多放行 20 个 PR head；CI 分钟不计（Task `80aea04a`） |
 | 不能把 Agent 自觉遵守作为安全前提 | L0 由 GitHub ruleset 与 workflow 强制，L1 由 Postgres 强制；L2／L3 明确标为合规层 |
-| 不能直到提交时才发现重复 | 合规 Agent 在 resume／claim 即发现（第一次 Clued 调用）；不合规 Agent 在 CI 第一个 job 被挡住重任务，而不是等到合并 |
+| 不能直到提交时才发现重复 | 合规 Agent 在 resume／claim 即发现（第一次 Whimwren 调用）；不合规 Agent 在 CI 第一个 job 被挡住重任务，而不是等到合并 |
 | 先复用既有机制 | claim 表与 RPC 逐字复用 Projection Refresh 的 lease／attempt SQL 模式；预算复用 N4；身份复用 execution_intent；fence 语义复用 kernel approval-lease；门禁复用现有 ruleset |
 
 ---
@@ -535,4 +535,4 @@ claim 的创建、续期、释放、接管都走现有 `clued_private` 事务模
 - Kernel：`kernel/policy/approval-lease.mjs`、`kernel/domain/attempt-fsm.mjs`、`kernel/runtime/external-invocation-ledger.mjs`；`protocol/continuity/v1/profiles/execution.profile.json`（`runtime_selected=false`）。
 - Git Connector 合同：`development/contracts/repository/GitConnectorWriteContract.v0.1.md`。
 - WorkLease 候选：`artifacts/clued-validation/structure-freeze-prep/acceptance-20260907/step2/package-inputs/Clued_Phase2_结构准备设计_候选_v0.1.4_20260906.md` §4.2、§12。
-- PR 事实：Clued Note `46f46fed-f464-487b-8c4d-ca97436ab140`；整合顺序 Decision `8b22f847-9a32-4ea7-8f8e-03654d0b1d6f`；暂停与豁免 Decision `93eb4e76-bc36-452b-9813-a521a5b648d3` v3。
+- PR 事实：Whimwren Note `46f46fed-f464-487b-8c4d-ca97436ab140`；整合顺序 Decision `8b22f847-9a32-4ea7-8f8e-03654d0b1d6f`；暂停与豁免 Decision `93eb4e76-bc36-452b-9813-a521a5b648d3` v3。

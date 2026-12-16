@@ -97,7 +97,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
     const stranger = uuid();
     await admin.query(`insert into auth.users(id,email,email_confirmed_at)
       values($1,'owner-notify@example.invalid',now()),($2,'owner-notify-other@example.invalid',now())`, [owner, stranger]);
-    const oldRelease = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    const oldRelease = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','old-release',$2,array['context:write'],array['*']) returning id`, [owner, hash()])).rows[0].id;
     // The release identity of 20261119130000, written directly (20261211120000 retired the role it came from).
     await installReleaseIdentityFixture(admin, oldRelease, REPO);
@@ -121,9 +121,9 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
     // Task 76b9825e: fleet.accept follows the automatic approval switch now. The Owner's pending
     // requests below need it off; the automatic-approval cases (release.production) need it on.
     const autoApprove = async (enabled) => {
-      const listed = await native('clued_owner_grants_list_v1', {});
-      committed(await native('clued_owner_auto_approve_set_v1', { enabled, base_version: listed.auto_approve.version }));
-      assert.equal((await native('clued_owner_grants_list_v1', {})).auto_approve.on, enabled, `switch ${enabled}`);
+      const listed = await native('whimwren_owner_grants_list_v1', {});
+      committed(await native('whimwren_owner_auto_approve_set_v1', { enabled, base_version: listed.auto_approve.version }));
+      assert.equal((await native('whimwren_owner_grants_list_v1', {})).auto_approve.on, enabled, `switch ${enabled}`);
     };
     const issued = (result) => { assert.equal(result.status, 'issued', JSON.stringify(result)); return result; };
     const fails = async (promise, code, message) => {
@@ -134,37 +134,37 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       });
     };
     // The release workflow's database login is the migration login: this test's admin connection.
-    const door = (input) => value(admin, 'select clued_private.fleet_accept_door_v1($1) v', [JSON.stringify(input)]);
+    const door = (input) => value(admin, 'select whimwren_private.fleet_accept_door_v1($1) v', [JSON.stringify(input)]);
     const ask = (res, extra = {}) => door({ action: ACTION, resources: [res], run_id: '4242', run_attempt: '1', ...extra });
-    const read = (res) => value(anon, 'select public.clued_fleet_accept_status_v1($1) v', [res]);
-    const noticeOf = (res) => value(anon, 'select public.clued_fleet_accept_notice_v1($1) v', [res]);
+    const read = (res) => value(anon, 'select public.whimwren_fleet_accept_status_v1($1) v', [res]);
+    const noticeOf = (res) => value(anon, 'select public.whimwren_fleet_accept_notice_v1($1) v', [res]);
     const publicRequest = (id) => value(admin,
-      'select clued_private.owner_request_public_v1(r) v from clued_private.owner_requests_v1 r where r.id=$1', [id]);
-    const noticeFor = (row) => value(admin, `select clued_private.owner_request_notice_v1(
-      jsonb_populate_record(null::clued_private.owner_requests_v1,$1::jsonb)) v`, [JSON.stringify(row)]);
-    const subject = (id) => value(admin, 'select subject v from clued_private.owner_requests_v1 where id=$1', [id]);
+      'select whimwren_private.owner_request_public_v1(r) v from whimwren_private.owner_requests_v1 r where r.id=$1', [id]);
+    const noticeFor = (row) => value(admin, `select whimwren_private.owner_request_notice_v1(
+      jsonb_populate_record(null::whimwren_private.owner_requests_v1,$1::jsonb)) v`, [JSON.stringify(row)]);
+    const subject = (id) => value(admin, 'select subject v from whimwren_private.owner_requests_v1 where id=$1', [id]);
     const gatewayRpc = (name, input, proof = sha(TOKEN), client = gateway) =>
       value(client, `select public.${name}($1,$2::jsonb) v`, [proof, JSON.stringify(input)]);
-    const due = (input = {}) => gatewayRpc('clued_owner_notify_due_v1', input);
-    const report = (results) => gatewayRpc('clued_owner_notify_report_v1', { results });
+    const due = (input = {}) => gatewayRpc('whimwren_owner_notify_due_v1', input);
+    const report = (results) => gatewayRpc('whimwren_owner_notify_report_v1', { results });
     const dueIds = async () => (await due()).requests.map((r) => r.request_id);
-    const subscribe = (input, claims = session(owner)) => native('clued_owner_notify_subscribe_v1', input, claims);
-    const unsubscribe = (input, claims = session(owner)) => native('clued_owner_notify_unsubscribe_v1', input, claims);
-    const notifyStatus = (input = {}, claims = session(owner)) => native('clued_owner_notify_status_v1', input, claims);
-    const issue = (requestId) => native('clued_owner_grant_confirmation_issue_v1', { request_id: requestId, choice: 'once' });
+    const subscribe = (input, claims = session(owner)) => native('whimwren_owner_notify_subscribe_v1', input, claims);
+    const unsubscribe = (input, claims = session(owner)) => native('whimwren_owner_notify_unsubscribe_v1', input, claims);
+    const notifyStatus = (input = {}, claims = session(owner)) => native('whimwren_owner_notify_status_v1', input, claims);
+    const issue = (requestId) => native('whimwren_owner_grant_confirmation_issue_v1', { request_id: requestId, choice: 'once' });
     const approve = async (requestId) => {
       const token = issued(await issue(requestId));
-      return native('clued_owner_grant_v1', { confirmation_token: token.confirmation_token, view_digest: token.view_digest });
+      return native('whimwren_owner_grant_v1', { confirmation_token: token.confirmation_token, view_digest: token.view_digest });
     };
     const actions = async () => (await admin.query(`select action,owner_why,if_approved,if_ignored
-      from clued_private.owner_grant_actions order by action`)).rows;
+      from whimwren_private.owner_grant_actions order by action`)).rows;
     const delivery = async (id) => (await admin.query(`select first_sent_at,to_jsonb(first_sent_at) sent_json,devices,last_error
-      from clued_private.owner_notify_deliveries_v1 where request_id=$1`, [id])).rows[0];
+      from whimwren_private.owner_notify_deliveries_v1 where request_id=$1`, [id])).rows[0];
     const devicesOf = (user) => value(admin,
-      'select count(*)::int v from clued_private.owner_notify_subscriptions_v1 where user_id=$1', [user]);
+      'select count(*)::int v from whimwren_private.owner_notify_subscriptions_v1 where user_id=$1', [user]);
     // 测试集群没有 pg_net：桩 net.http_post 每次调用记一行，用来数唤醒发了几次、发给谁。
     const wakeCalls = async () => (await admin.query(
-      'select url, body from clued_private.owner_notify_wake_calls_v1 order by seq')).rows;
+      'select url, body from whimwren_private.owner_notify_wake_calls_v1 order by seq')).rows;
 
     const R1 = resource('18.0.0', 'a', 'b');
     let first;
@@ -184,15 +184,15 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       // A new action without the three sentences cannot be registered; none of them may be emptied or run long.
       for (const column of ['owner_why', 'if_approved', 'if_ignored']) {
         for (const text of [null, '', '长'.repeat(201)]) {
-          await assert.rejects(admin.query(`update clued_private.owner_grant_actions set ${column}=$1 where action=$2`, [text, ACTION]),
+          await assert.rejects(admin.query(`update whimwren_private.owner_grant_actions set ${column}=$1 where action=$2`, [text, ACTION]),
             /owner_grant_actions_notice_check/, `${column} ${String(text).length}`);
         }
       }
-      await assert.rejects(admin.query(`insert into clued_private.owner_grant_actions(action,doors,title,risk)
+      await assert.rejects(admin.query(`insert into whimwren_private.owner_grant_actions(action,doors,title,risk)
         values('test.no_sentences',array['test'],'测试','high')`), /owner_grant_actions_notice_check/);
       await admin.query('begin');
       try {
-        await admin.query(`insert into clued_private.owner_grant_actions(action,doors,title,risk,owner_why,if_approved,if_ignored)
+        await admin.query(`insert into whimwren_private.owner_grant_actions(action,doors,title,risk,owner_why,if_approved,if_ignored)
           values('test.with_sentences',array['test'],'测试','high','为什么','点了','不点')`);
       } finally { await admin.query('rollback'); }
 
@@ -239,7 +239,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       }
       // Task 76b9825e: fleet.accept follows the automatic approval switch now, and this file watches the
       // Owner's pending requests. The switch goes off first, as the Owner's own OFF records it.
-      assert.equal((await native('clued_owner_grants_list_v1', {})).auto_approve.on, true, 'the switch is on by default');
+      assert.equal((await native('whimwren_owner_grants_list_v1', {})).auto_approve.on, true, 'the switch is on by default');
       await autoApprove(false);
       first = await ask(R1, { commit: COMMIT });
       assert.equal(first.status, 'pending', JSON.stringify(first));
@@ -277,7 +277,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
         { status: 'pending', request_id: first.request_id, owner_notice: entry.notice, owner_notified_at: null });
       const shown = await publicRequest(first.request_id);
       assert.deepEqual([shown.notice, shown.notified_at], [entry.notice, null]);
-      const mine = (await native('clued_owner_grants_list_v1', {})).pending_requests.find((r) => r.request_id === first.request_id);
+      const mine = (await native('whimwren_owner_grants_list_v1', {})).pending_requests.find((r) => r.request_id === first.request_id);
       assert.deepEqual([mine.notice, mine.notified_at], [entry.notice, null]);
     });
 
@@ -289,13 +289,13 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
         { vapid: { ...good, private_key: good.private_key.slice(1) + '=' } }, { vapid: { ...good, private_key: 1 } }]) {
         await fails(due(input), '22023', /owner_notify_input_invalid/);
       }
-      assert.equal(await value(admin, 'select count(*)::int v from clued_private.owner_notify_vapid_v1'), 0);
+      assert.equal(await value(admin, 'select count(*)::int v from whimwren_private.owner_notify_vapid_v1'), 0);
       const second = vapidPair();
       assert.deepEqual((await due({ vapid: good })).vapid, good);
       assert.deepEqual(await notifyStatus(), { status: 'ok', public_key: good.public_key, devices: 1 });
       assert.deepEqual((await due({ vapid: second })).vapid, good, 'the first key written stays');
       assert.deepEqual((await due()).vapid, good);
-      assert.equal(await value(admin, 'select count(*)::int v from clued_private.owner_notify_vapid_v1'), 1);
+      assert.equal(await value(admin, 'select count(*)::int v from whimwren_private.owner_notify_vapid_v1'), 1);
     });
 
     await t.test('4. 回报送达：推送服务答不在的设备删掉；送达一次就不再提醒', async () => {
@@ -309,7 +309,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
         { results: [item({ gone: [null] })] }, { results: [item({ error: 1 })] }, { results: [item({ extra: 1 })] },
         // One bad item: nothing of the report applies, not even the good item before it.
         { results: [item({ ok: [LAPTOP] }), item({ ok: 'x' })] }]) {
-        await fails(gatewayRpc('clued_owner_notify_report_v1', input), '22023', /owner_notify_input_invalid/);
+        await fails(gatewayRpc('whimwren_owner_notify_report_v1', input), '22023', /owner_notify_input_invalid/);
       }
       assert.equal(await delivery(id), undefined, 'a refused report records nothing');
       assert.equal(await devicesOf(owner), 2);
@@ -330,7 +330,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       assert.deepEqual(await dueIds(), [], 'delivered once: not due again');
       assert.equal((await noticeOf(R1)).owner_notified_at, row.sent_json);
       assert.equal((await publicRequest(id)).notified_at, row.sent_json);
-      assert.equal(await value(admin, `select last_ok_at is not null v from clued_private.owner_notify_subscriptions_v1
+      assert.equal(await value(admin, `select last_ok_at is not null v from whimwren_private.owner_notify_subscriptions_v1
         where user_id=$1 and endpoint=$2`, [owner, LAPTOP]), true);
 
       // A later report keeps the first delivery time and the most devices; the last error is the latest.
@@ -351,8 +351,8 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       for (const r of [r19, r20, r21]) assert.equal(r.status, 'pending', JSON.stringify(r));
       assert.deepEqual(await dueIds(), [r19.request_id, r20.request_id, r21.request_id], 'oldest first');
       assert.equal((await due()).requests[0].notice.what, '版本 19.0.0');
-      committed(await native('clued_owner_request_reject_v1', { request_id: r19.request_id }));
-      await admin.query(`update clued_private.owner_requests_v1 set
+      committed(await native('whimwren_owner_request_reject_v1', { request_id: r19.request_id }));
+      await admin.query(`update whimwren_private.owner_requests_v1 set
         created_at=statement_timestamp()-interval '2 seconds',
         expires_at=statement_timestamp()-interval '1 second'
         where id=$1`, [r20.request_id]);
@@ -367,10 +367,10 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
     await t.test('6. 自动批准的请求不进提醒', async () => {
       // Task 76b9825e: release.production is auto-approved only under the switch, so it goes back on here.
       await autoApprove(true);
-      const given = await value(admin, 'select clued_private.release_door_v1($1) v',
+      const given = await value(admin, 'select whimwren_private.release_door_v1($1) v',
         [JSON.stringify({ action: 'release.production', resources: [`repo:${REPO}/${'e'.repeat(40)}`] })]);
       assert.deepEqual([given.status, given.consumed], ['ok', true], JSON.stringify(given));
-      assert.equal(await value(admin, `select count(*)::int v from clued_private.owner_requests_v1
+      assert.equal(await value(admin, `select count(*)::int v from whimwren_private.owner_requests_v1
         where action='release.production' and status='pending'`), 0);
       assert.deepEqual(await dueIds(), []);
     });
@@ -378,7 +378,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
     await t.test('7. 权限：设备只由 Owner 本人登录会话开关；网关两接口只给 Worker 网关；匿名只读提醒', async () => {
       await fails(subscribe(device(PHONE), session(owner, 'sess-main', { client_id: 'some-agent' })), '42501',
         /direct_human_session_required/);
-      await assert.rejects(anon.query('select public.clued_owner_notify_subscribe_v1($1)', [device(PHONE)]), /permission denied/);
+      await assert.rejects(anon.query('select public.whimwren_owner_notify_subscribe_v1($1)', [device(PHONE)]), /permission denied/);
       const good = device(PHONE);
       for (const input of [{}, { endpoint: PHONE }, { ...good, endpoint: 'http://fcm.googleapis.com/fcm/send/x' },
         { ...good, endpoint: 'https://push.example.invalid/x' }, { ...good, endpoint: 'https://fcm.googleapis.com.example.invalid/x' },
@@ -398,7 +398,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       assert.deepEqual(await subscribe(phone), { status: 'committed', devices: 2 });
       const renewed = device(PHONE);
       assert.deepEqual(await subscribe({ ...renewed, expirationTime: 1767225600000 }), { status: 'committed', devices: 2 });
-      assert.deepEqual((await admin.query(`select p256dh,auth from clued_private.owner_notify_subscriptions_v1
+      assert.deepEqual((await admin.query(`select p256dh,auth from whimwren_private.owner_notify_subscriptions_v1
         where user_id=$1 and endpoint=$2`, [owner, PHONE])).rows, [{ p256dh: renewed.keys.p256dh, auth: renewed.keys.auth }]);
       // Another account's devices are its own.
       assert.deepEqual(await subscribe(device(OTHER), session(stranger)), { status: 'committed', devices: 1 });
@@ -410,16 +410,16 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       assert.deepEqual(await unsubscribe({ endpoint: PHONE }), { status: 'committed', removed: 1, devices: 1 });
       assert.equal(await devicesOf(stranger), 1);
       // 读公钥与设备数：只给 Owner 本人登录会话；各数各的设备；输入只收 {}。
-      const vapidPublic = await value(admin, 'select public_key v from clued_private.owner_notify_vapid_v1');
+      const vapidPublic = await value(admin, 'select public_key v from whimwren_private.owner_notify_vapid_v1');
       assert.deepEqual(await notifyStatus(), { status: 'ok', public_key: vapidPublic, devices: 1 });
       assert.deepEqual(await notifyStatus({}, session(stranger)), { status: 'ok', public_key: vapidPublic, devices: 1 });
       for (const input of [{ endpoint: PHONE }, { public_key: vapidPublic }]) {
         await fails(notifyStatus(input), '22023', /owner_notify_input_invalid/);
       }
       await fails(notifyStatus({}, session(owner, 'sess-main', { client_id: 'some-agent' })), '42501', /direct_human_session_required/);
-      await assert.rejects(anon.query('select public.clued_owner_notify_status_v1($1)', [{}]), /permission denied/);
+      await assert.rejects(anon.query('select public.whimwren_owner_notify_status_v1($1)', [{}]), /permission denied/);
 
-      const inputs = { clued_owner_notify_due_v1: {}, clued_owner_notify_report_v1: { results: [] } };
+      const inputs = { whimwren_owner_notify_due_v1: {}, whimwren_owner_notify_report_v1: { results: [] } };
       for (const [name, input] of Object.entries(inputs)) {
         for (const client of [anon, human, service]) {
           await assert.rejects(client.query(`select public.${name}($1,$2::jsonb)`, [sha(TOKEN), JSON.stringify(input)]),
@@ -429,15 +429,15 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
         await fails(gatewayRpc(name, input, sha(TOKEN), admin), '42501', /worker_gateway_required/);
       }
 
-      const RPCS = [['public.clued_owner_notify_subscribe_v1(jsonb)', 'authenticated'],
-        ['public.clued_owner_notify_unsubscribe_v1(jsonb)', 'authenticated'],
-        ['public.clued_owner_notify_status_v1(jsonb)', 'authenticated'],
-        ['public.clued_owner_notify_due_v1(text,jsonb)', GATEWAY_ROLE], ['public.clued_owner_notify_report_v1(text,jsonb)', GATEWAY_ROLE],
-        ['public.clued_fleet_accept_notice_v1(text)', 'anon'],
-        ['clued_private.owner_request_notice_v1(clued_private.owner_requests_v1)', null],
-        ['clued_private.fleet_package_label_v1(text)', null],
-        ['clued_private.owner_notify_wake_v1()', null],
-        ['clued_private.owner_notify_endpoint_ok_v1(text)', null]];
+      const RPCS = [['public.whimwren_owner_notify_subscribe_v1(jsonb)', 'authenticated'],
+        ['public.whimwren_owner_notify_unsubscribe_v1(jsonb)', 'authenticated'],
+        ['public.whimwren_owner_notify_status_v1(jsonb)', 'authenticated'],
+        ['public.whimwren_owner_notify_due_v1(text,jsonb)', GATEWAY_ROLE], ['public.whimwren_owner_notify_report_v1(text,jsonb)', GATEWAY_ROLE],
+        ['public.whimwren_fleet_accept_notice_v1(text)', 'anon'],
+        ['whimwren_private.owner_request_notice_v1(whimwren_private.owner_requests_v1)', null],
+        ['whimwren_private.fleet_package_label_v1(text)', null],
+        ['whimwren_private.owner_notify_wake_v1()', null],
+        ['whimwren_private.owner_notify_endpoint_ok_v1(text)', null]];
       for (const role of ['anon', 'authenticated', 'service_role', GATEWAY_ROLE]) {
         for (const [signature, allowed] of RPCS) {
           assert.equal(await value(admin, "select has_function_privilege($1,$2,'EXECUTE') v", [role, signature]), role === allowed,
@@ -445,7 +445,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
         }
         for (const table of ['owner_notify_subscriptions_v1', 'owner_notify_deliveries_v1', 'owner_notify_vapid_v1',
           'owner_notify_wake_url_v1']) {
-          assert.equal(await value(admin, "select has_table_privilege($1,$2,'SELECT') v", [role, 'clued_private.' + table]), false,
+          assert.equal(await value(admin, "select has_table_privilege($1,$2,'SELECT') v", [role, 'whimwren_private.' + table]), false,
             `${role} ${table}`);
         }
       }
@@ -460,22 +460,22 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       assert.equal(await value(admin, "select count(*)::int v from pg_namespace where nspname='net'"), 0,
         '测试集群里没有 pg_net，也没有 net schema');
       assert.equal(await value(admin, `select count(*)::int v from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-        where n.nspname='clued_private' and p.proname='owner_notify_wake_v1'`), 1, '触发器函数照建，缺扩展只告警');
+        where n.nspname='whimwren_private' and p.proname='owner_notify_wake_v1'`), 1, '触发器函数照建，缺扩展只告警');
       const V23 = resource('23.0.0', '9', 'a');
       const opened = await ask(V23);
       assert.equal(opened.status, 'pending', JSON.stringify(opened));
-      assert.equal(await value(admin, 'select count(*)::int v from clued_private.owner_requests_v1 where id=$1',
+      assert.equal(await value(admin, 'select count(*)::int v from whimwren_private.owner_requests_v1 where id=$1',
         [opened.request_id]), 1);
     });
 
     await t.test('9. 交入唤醒地址后，请求一经开出（门的 psql 那条路）就唤醒一次', async () => {
       // 同签名的桩：记下每次调用。生产里这是 pg_net，请求随事务提交才发。
       await admin.query(`create schema net;
-        create table clued_private.owner_notify_wake_calls_v1(seq bigserial primary key,url text not null,
+        create table whimwren_private.owner_notify_wake_calls_v1(seq bigserial primary key,url text not null,
           body jsonb,at timestamptz not null default clock_timestamp());
         create function net.http_post(url text, body jsonb) returns bigint language plpgsql as $stub$
         begin
-          insert into clued_private.owner_notify_wake_calls_v1(url,body) values(url,body);
+          insert into whimwren_private.owner_notify_wake_calls_v1(url,body) values(url,body);
           return 1;
         end $stub$`);
       for (const input of [{ wake_url: 'http://clued.pixelgrav.com/api/owner-notify/wake' },
@@ -491,7 +491,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       const opened = await ask(V23, { commit: COMMIT });
       assert.equal(opened.status, 'pending', JSON.stringify(opened));
       assert.deepEqual(await wakeCalls(), [{ url: WAKE_URL, body: {} }], '正好一次，地址就是交入的那个');
-      assert.equal(await value(admin, `select count(*)::int v from clued_private.owner_requests_v1
+      assert.equal(await value(admin, `select count(*)::int v from whimwren_private.owner_requests_v1
         where status='pending' and id=$1`, [opened.request_id]), 1);
     });
 
@@ -505,7 +505,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       assert.deepEqual(await subscribe(laptop), { status: 'committed', devices: 1 });
       // 自动批准的请求根本不进待确认：没有要提醒的东西（Task 76b9825e：自动批准只在开关开着时发生）。
       await autoApprove(true);
-      const given = await value(admin, 'select clued_private.release_door_v1($1) v',
+      const given = await value(admin, 'select whimwren_private.release_door_v1($1) v',
         [JSON.stringify({ action: 'release.production', resources: [`repo:${REPO}/${'f'.repeat(40)}`] })]);
       assert.deepEqual([given.status, given.consumed], ['ok', true], JSON.stringify(given));
       assert.equal((await wakeCalls()).length, 1, '自动批准：零次');
@@ -518,7 +518,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
         assert.equal((await wakeCalls()).length, 1, '提交之前还不发');
       } finally { await admin.query('rollback'); }
       assert.equal((await wakeCalls()).length, 1, '回滚就不发');
-      assert.equal(await value(admin, `select count(*)::int v from clued_private.owner_requests_v1
+      assert.equal(await value(admin, `select count(*)::int v from whimwren_private.owner_requests_v1
         where resources[1]=$1`, [V24]), 0);
     });
 
@@ -529,13 +529,13 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       const V24 = resource('24.1.0', '3', '4');
       const opened = await ask(V24);
       assert.equal(opened.status, 'pending', JSON.stringify(opened));
-      assert.equal(await value(admin, 'select status v from clued_private.owner_requests_v1 where id=$1',
+      assert.equal(await value(admin, 'select status v from whimwren_private.owner_requests_v1 where id=$1',
         [opened.request_id]), 'pending');
       assert.equal((await wakeCalls()).length, 1, '出错的那次没有记下任何调用');
       // 交回能记的桩，把一个请求留给后续观察也不发错地址。
       await admin.query(`create or replace function net.http_post(url text, body jsonb) returns bigint
         language plpgsql as $stub$
-        begin insert into clued_private.owner_notify_wake_calls_v1(url,body) values(url,body); return 1; end $stub$`);
+        begin insert into whimwren_private.owner_notify_wake_calls_v1(url,body) values(url,body); return 1; end $stub$`);
     });
 
     // 12 到 15：节点告警随心跳上云，并入同一条推送（任务 d324c74e；设计 D:/w/tmp/PLAN-notify-delivery-20261210.md 方案乙、
@@ -546,16 +546,16 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
     const { nodeId, project } = await (async () => {
       const project = uuid();
       await admin.query('begin');
-      await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key,project_schema_version,project_recognized_v2)
+      await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,project_schema_version,project_recognized_v2)
         values($1,$2,'Owner notify node fixture','owner notify node fixture',$3,2,true)`, [project, owner, `project:${project}`]);
-      await admin.query(`insert into clued_private.project_lifecycle_v2_dispositions(project_id,user_id,disposition,disposition_reason,
+      await admin.query(`insert into whimwren_private.project_lifecycle_v2_dispositions(project_id,user_id,disposition,disposition_reason,
         recognition_confidence,recognition_source,basis,disposition_hash)
         values($1,$2,'recognized_project','Synthetic database fixture',1,'v2_explicit_create','{}',$3)`, [project, owner, sha('project')]);
       await admin.query('commit');
-      const nodeBinding = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+      const nodeBinding = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic','owner notify node',$2,array['context:read'],array['*']) returning id`, [owner, nodeToken])).rows[0].id;
       const jwk = () => crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ format: 'jwk' });
-      const row = (await admin.query(`insert into clued_private.ci_nodes_v1
+      const row = (await admin.query(`insert into whimwren_private.ci_nodes_v1
         (user_id,project_id,binding_id,name,profile,profile_sha256,identity_public_jwk,encryption_public_jwk,
           identity_fingerprint,encryption_fingerprint,registration_digest,idempotency_key)
         values($1,$2,$3,$4,'{}'::jsonb,$5,$6,$7,$8,$9,$10,$11) returning node_id`,
@@ -564,16 +564,16 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       return { nodeId: row.node_id, project };
     })();
     // 节点的 CI 连接发心跳（命令门 ci_node_heartbeat），与节点侧 heartbeatPayload 同一组键，外加可选 alerts。
-    const beat = (extra = {}) => value(anon, 'select public.clued_work_verify_v1($1,$2) v', [nodeToken,
+    const beat = (extra = {}) => value(anon, 'select public.whimwren_work_verify_v1($1,$2) v', [nodeToken,
       { scope: 'global', action: 'ci_node_heartbeat', state: 'NORMAL', mode: 'ACTIVE', service_running: true,
         snapshot_age_seconds: 5, ...extra }]);
     const beatOk = async (extra) => { const result = await beat(extra); assert.equal(result.status, 'ok', JSON.stringify(result)); return result; };
     // 待通知里不是确认请求的那些条目（前面用例留下的待确认请求照旧在里面）。
     const dueAlerts = async () => {
-      const requestIds = new Set((await admin.query('select id::text from clued_private.owner_requests_v1')).rows.map((r) => r.id));
+      const requestIds = new Set((await admin.query('select id::text from whimwren_private.owner_requests_v1')).rows.map((r) => r.id));
       return (await due()).requests.filter((entry) => !requestIds.has(entry.request_id));
     };
-    const silenceMinutes = await value(admin, "select (clued_private.ci_failover_rules_v1()->>'silence_minutes')::int v");
+    const silenceMinutes = await value(admin, "select (whimwren_private.ci_failover_rules_v1()->>'silence_minutes')::int v");
     const hhmm = (iso) => new Date(Date.parse(iso) + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ');
     const POOL = { kind: 'pool-alert', key: 'pool-alert:hard:20261210T010203000Z',
       text: 'pool 超过硬线 5 GiB：现在 5.2 GiB，近一小时涨 0.4 GiB', at: '2026-12-10T01:02:03.000Z' };
@@ -604,7 +604,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
 
     await t.test('13. 写入送达记录后待通知为空；同 key 再报一次不再推', async () => {
       assert.deepEqual(await report([{ request_id: poolId, ok: [LAPTOP], gone: [], error: null }]), { status: 'ok', recorded: 1 });
-      const row = (await admin.query(`select first_sent_at,devices,last_error from clued_private.owner_notify_deliveries_v1
+      const row = (await admin.query(`select first_sent_at,devices,last_error from whimwren_private.owner_notify_deliveries_v1
         where alert_id=$1`, [poolId])).rows[0];
       assert.ok(row?.first_sent_at instanceof Date, JSON.stringify(row));
       assert.deepEqual([row.devices, row.last_error], [1, null]);
@@ -613,7 +613,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       await beatOk({ alerts: [POOL] });
       await beatOk({ alerts: [{ ...POOL, text: '同一件事换了说法', at: '2026-12-10T01:12:03.000Z' }] });
       assert.deepEqual(await dueAlerts(), []);
-      assert.equal(await value(admin, `select count(*)::int v from clued_private.owner_node_alerts_v1
+      assert.equal(await value(admin, `select count(*)::int v from whimwren_private.owner_node_alerts_v1
         where node_id=$1 and kind=$2 and key=$3`, [nodeId, POOL.kind, POOL.key]), 1);
       // 同 kind 另一个 key 是另一件事：推。同 key 不同 kind 也是。
       const next = { ...POOL, key: 'pool-alert:hard:20261210T050000000Z', at: '2026-12-10T05:00:00Z' };
@@ -628,7 +628,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
     });
 
     await t.test('14. 节点失联：云端按心跳沉默规则判，进待通知；同一段失联只推一次；回来了就不推', async () => {
-      const age = async (interval) => (await admin.query(`update clued_private.ci_node_liveness_v1
+      const age = async (interval) => (await admin.query(`update whimwren_private.ci_node_liveness_v1
         set last_heartbeat_at=clock_timestamp()-$2::interval,heartbeat_previous_at=null,steady_since=null,halted_since=null
         where node_id=$1 returning last_heartbeat_at`,
       [nodeId, interval])).rows[0].last_heartbeat_at;
@@ -657,7 +657,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       await beatOk();
       assert.deepEqual(await dueAlerts(), []);
       // 早已过了节点在线窗口（规则里的 source_window_hours）的沉默不再推，退役的节点不推。
-      const windowHours = await value(admin, "select (clued_private.ci_failover_rules_v1()->>'source_window_hours')::int v");
+      const windowHours = await value(admin, "select (whimwren_private.ci_failover_rules_v1()->>'source_window_hours')::int v");
       await age(`${windowHours + 1} hours`);
       assert.deepEqual(await dueAlerts(), []);
       await beatOk();
@@ -678,10 +678,10 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
         assert.ok(Array.isArray(heard.alerts_rejected), JSON.stringify(heard));
       }
       await fails(beat({ alert: [good] }), '22023', /work_claim_ci_command_invalid/);
-      assert.equal(await value(admin, `select count(*)::int v from clued_private.owner_node_alerts_v1
+      assert.equal(await value(admin, `select count(*)::int v from whimwren_private.owner_node_alerts_v1
         where node_id=$1 and key=$2`, [nodeId, good.key]), 0, '坏元素跳过，不落告警行');
       for (const role of ['anon', 'authenticated', 'service_role', GATEWAY_ROLE]) {
-        assert.equal(await value(admin, "select has_table_privilege($1,'clued_private.owner_node_alerts_v1','SELECT,INSERT,UPDATE,DELETE') v",
+        assert.equal(await value(admin, "select has_table_privilege($1,'whimwren_private.owner_node_alerts_v1','SELECT,INSERT,UPDATE,DELETE') v",
           [role]), false, role);
       }
       await assertGatewayCloseoutBoundary(admin);
@@ -692,11 +692,11 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       const BAD = { kind: 'retention', key: 'retention:reject:bad', text: '', at: '2026-12-10T03:00:00.000Z' };
       const heard = await beatOk({ alerts: [BAD, GOOD] });
       assert.deepEqual(heard.alerts_rejected, [{ index: 0, kind: 'retention', key: 'retention:reject:bad', reason: 'text_empty' }]);
-      assert.equal(await value(admin, `select count(*)::int v from clued_private.owner_node_alerts_v1
+      assert.equal(await value(admin, `select count(*)::int v from whimwren_private.owner_node_alerts_v1
         where node_id=$1 and key=$2`, [nodeId, GOOD.key]), 1, '合法条照收');
-      assert.equal(await value(admin, `select count(*)::int v from clued_private.owner_node_alerts_v1
+      assert.equal(await value(admin, `select count(*)::int v from whimwren_private.owner_node_alerts_v1
         where node_id=$1 and key=$2`, [nodeId, BAD.key]), 0, '坏条跳过');
-      const log = (await admin.query(`select idx,kind,key,reason from clued_private.ci_node_alert_reject_log_v1
+      const log = (await admin.query(`select idx,kind,key,reason from whimwren_private.ci_node_alert_reject_log_v1
         where node_id=$1 and key=$2 and reason='text_empty'`, [nodeId, BAD.key])).rows;
       assert.deepEqual(log, [{ idx: 0, kind: 'retention', key: 'retention:reject:bad', reason: 'text_empty' }]);
       // 节点列表每节点带 recent_alert_rejects（最近 10 条，最新的在前）；/ci-nodes 页读它点名。
@@ -704,7 +704,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       const sid = uuid();
       await admin.query(`create table if not exists auth.sessions(id uuid primary key,user_id uuid not null references auth.users(id),not_after timestamptz)`);
       await admin.query(`insert into auth.sessions(id,user_id) values($1,$2)`, [sid, owner]);
-      const listing = await native('clued_ci_nodes_v1', { project_id: project },
+      const listing = await native('whimwren_ci_nodes_v1', { project_id: project },
         { sub: owner, role: 'authenticated', session_id: sid, aal: 'aal1',
           amr: [{ method: 'password', timestamp: Number(await value(admin, "select floor(extract(epoch from clock_timestamp()))::bigint v")) }] });
       const listed = listing.nodes.find((entry) => entry.node_id === nodeId);
@@ -720,7 +720,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       assert.deepEqual(clean.alerts_rejected, []);
       // 拒绝日志表只给库内函数：任何业务角色都读不得。
       for (const role of ['anon', 'authenticated', 'service_role', GATEWAY_ROLE]) {
-        assert.equal(await value(admin, "select has_table_privilege($1,'clued_private.ci_node_alert_reject_log_v1','SELECT,INSERT,UPDATE,DELETE') v",
+        assert.equal(await value(admin, "select has_table_privilege($1,'whimwren_private.ci_node_alert_reject_log_v1','SELECT,INSERT,UPDATE,DELETE') v",
           [role]), false, role);
       }
     });
@@ -731,13 +731,13 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
     // 不删，所以不会被删掉再插成一行新的、再推一次（节点给的 at 不保证每拍相同，用例 13 里同一 key 就换了 at）。
     await t.test('16. 每日清理删掉节点已一个窗口没再报的告警行（送达记录随之删），还在报的与窗口内的留下；删后照报不重推', async () => {
       const RULE = 'retention_rule_owner_node_alerts_v1';
-      const windowHours = await value(admin, "select (clued_private.ci_failover_rules_v1()->>'source_window_hours')::int v");
+      const windowHours = await value(admin, "select (whimwren_private.ci_failover_rules_v1()->>'source_window_hours')::int v");
       const STALE = { kind: 'retention', key: 'retention:archive:stale', text: '归档检查失败', at: '2026-12-08T00:00:00.000Z' };
       const ONGOING = { kind: 'retention', key: 'retention:pkg-1', text: '出包超 12 小时没装齐', at: '2026-12-08T00:00:00.000Z' };
       const FRESH = { kind: 'retention', key: 'retention:archive:fresh', text: '归档检查失败', at: '2026-12-10T02:00:00.000Z' };
       // 一行按 (kind, key) 认：前面用例里同一个 key 有两个 kind。
       const tag = (a) => `${a.kind} ${a.key}`;
-      const idsOf = async () => Object.fromEntries((await admin.query(`select kind,key,id::text from clued_private.owner_node_alerts_v1
+      const idsOf = async () => Object.fromEntries((await admin.query(`select kind,key,id::text from whimwren_private.owner_node_alerts_v1
         where node_id=$1`, [nodeId])).rows.map((r) => [tag(r), r.id]));
       await beatOk({ alerts: [STALE, ONGOING, FRESH] });
       const first = await dueAlerts();
@@ -745,7 +745,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       await report(first.map((a) => ({ request_id: a.request_id, ok: [LAPTOP], gone: [], error: null })));
       assert.deepEqual(await dueAlerts(), []);
       // 除 FRESH 外都推到窗口外：建于窗口外，节点最后一次报也在窗口外（前面用例留下的行一样）。
-      await admin.query(`update clued_private.owner_node_alerts_v1
+      await admin.query(`update whimwren_private.owner_node_alerts_v1
         set created_at=clock_timestamp()-$2::interval,last_seen_at=clock_timestamp()-$2::interval where node_id=$1 and key<>$3`,
       [nodeId, `${windowHours + 1} hours`, FRESH.key]);
       // ONGOING 建于窗口外，节点至今每拍还在报（这一拍换了说法和 at）。
@@ -754,16 +754,16 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       const gone = Object.keys(before).filter((t) => t !== tag(ONGOING) && t !== tag(FRESH));
       assert.ok(gone.includes(tag(STALE)) && gone.length >= 2, JSON.stringify(before));
       const goneIds = gone.map((t) => before[t]);
-      assert.ok(await value(admin, 'select count(*)::int v from clued_private.owner_notify_deliveries_v1 where alert_id=any($1::uuid[])',
+      assert.ok(await value(admin, 'select count(*)::int v from whimwren_private.owner_notify_deliveries_v1 where alert_id=any($1::uuid[])',
         [goneIds]) > 0);
 
       // 每日清理按名字找到这条规则；删的正是节点已一个窗口没再报的行，送达记录随之删。
-      const swept = await value(admin, 'select clued_private.retention_sweep_v1(clock_timestamp()) v');
+      const swept = await value(admin, 'select whimwren_private.retention_sweep_v1(clock_timestamp()) v');
       assert.equal(swept[RULE], gone.length, JSON.stringify(swept));
       assert.deepEqual(await idsOf(), { [tag(ONGOING)]: before[tag(ONGOING)], [tag(FRESH)]: before[tag(FRESH)] });
-      assert.equal(await value(admin, 'select count(*)::int v from clued_private.owner_notify_deliveries_v1 where alert_id=any($1::uuid[])',
+      assert.equal(await value(admin, 'select count(*)::int v from whimwren_private.owner_notify_deliveries_v1 where alert_id=any($1::uuid[])',
         [goneIds]), 0);
-      assert.equal(await value(admin, 'select clued_private.retention_rule_owner_node_alerts_v1(clock_timestamp()) v'), 0, '再跑一次：无可删');
+      assert.equal(await value(admin, 'select whimwren_private.retention_rule_owner_node_alerts_v1(clock_timestamp()) v'), 0, '再跑一次：无可删');
 
       // 节点下一拍照旧带着 ONGOING 与 FRESH：还是那两行，送达过，不重推。
       await beatOk({ alerts: [ONGOING, FRESH] });
@@ -778,7 +778,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       await report([{ request_id: again[0].request_id, ok: [LAPTOP], gone: [], error: null }]);
 
       for (const role of ['anon', 'authenticated', 'service_role', GATEWAY_ROLE]) {
-        assert.equal(await value(admin, `select has_function_privilege($1,'clued_private.${RULE}(timestamptz)','EXECUTE') v`, [role]),
+        assert.equal(await value(admin, `select has_function_privilege($1,'whimwren_private.${RULE}(timestamptz)','EXECUTE') v`, [role]),
           false, role);
       }
     });
@@ -786,19 +786,19 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
     // 17 到 19：问题还在就每天再推一次（任务 d324c74e；设计 D:/w/tmp/PLAN-d324c74e-alerts-remind-20261210.md 方案丙、
     // “修前必红·云端”）。节点每拍照报当前成立的问题；云端首推照旧，此后节点还在报（最后一次报在沉默线 silence_minutes 之内）
     // 且上次推送已满一个推送窗口（source_window_hours）就再推一次；同 key 换了说法，告警行正文换成最新的。两值都取自规则。
-    const windowHours = await value(admin, "select (clued_private.ci_failover_rules_v1()->>'source_window_hours')::int v");
+    const windowHours = await value(admin, "select (whimwren_private.ci_failover_rules_v1()->>'source_window_hours')::int v");
     const REMIND = { kind: 'retention', key: 'retention:windows:E42', text: 'Windows 作业连续 3 次回执 E42',
       at: '2026-12-10T03:00:00.000Z' };
     let remindId;
     // 把一行告警的送达时刻（首推、上次推送，凡名为 *_sent_at 的列）都拨到若干时间之前。
     const sentAgo = async (alertId, interval) => {
       const columns = (await admin.query(`select column_name::text c from information_schema.columns
-        where table_schema='clued_private' and table_name='owner_notify_deliveries_v1' and column_name like '%sent_at'
+        where table_schema='whimwren_private' and table_name='owner_notify_deliveries_v1' and column_name like '%sent_at'
         order by 1`)).rows.map((r) => r.c);
-      await admin.query(`update clued_private.owner_notify_deliveries_v1
+      await admin.query(`update whimwren_private.owner_notify_deliveries_v1
         set ${columns.map((c) => `${c}=clock_timestamp()-$2::interval`).join(',')} where alert_id=$1`, [alertId, interval]);
     };
-    const seenAgo = (alertId, interval) => admin.query(`update clued_private.owner_node_alerts_v1
+    const seenAgo = (alertId, interval) => admin.query(`update whimwren_private.owner_node_alerts_v1
       set last_seen_at=clock_timestamp()-$2::interval where id=$1`, [alertId, interval]);
 
     await t.test('17. 节点还在报：上次推送已满一个窗口就再推一次（同一行、同一请求号）；推后再满一个窗口才又推', async () => {
@@ -826,7 +826,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       const NEVER = { kind: 'retention', key: 'retention:pkg-never', text: '出包超 12 小时没装齐', at: '2026-12-09T00:00:00.000Z' };
       await beatOk({ alerts: [NEVER] });
       const neverId = (await dueAlerts())[0].request_id;
-      await admin.query(`update clued_private.owner_node_alerts_v1 set created_at=clock_timestamp()-$2::interval where id=$1`,
+      await admin.query(`update whimwren_private.owner_node_alerts_v1 set created_at=clock_timestamp()-$2::interval where id=$1`,
         [neverId, `${windowHours + 1} hours`]);
       assert.deepEqual((await dueAlerts()).map((a) => a.request_id), [neverId]);
       await report([{ request_id: neverId, ok: [LAPTOP], gone: [], error: null }]);
@@ -847,7 +847,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
     await t.test('19. 同 key 换了说法：告警行正文换成最新的，再推时说的是现在的情况', async () => {
       const now = { ...REMIND, text: 'Windows 作业连续 5 次回执 E42', at: '2026-12-10T06:00:00.000Z' };
       await beatOk({ alerts: [now] });
-      assert.equal(await value(admin, 'select text v from clued_private.owner_node_alerts_v1 where id=$1', [remindId]), now.text);
+      assert.equal(await value(admin, 'select text v from whimwren_private.owner_node_alerts_v1 where id=$1', [remindId]), now.text);
       assert.deepEqual(await dueAlerts(), [], '换说法不是新的一件事：不另推');
       await sentAgo(remindId, `${windowHours + 1} hours`);
       await beatOk({ alerts: [now] });
@@ -867,7 +867,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
         { kind: 'pool-alert', key: 'pool-alert:hard:20261211T014409000Z',
           text: 'pool 超过硬线 5 GiB：现在 5.1 GiB', at: '2026-12-11T01:44:09.000Z' },
       ];
-      const idOf = (a) => value(admin, `select id::text v from clued_private.owner_node_alerts_v1
+      const idOf = (a) => value(admin, `select id::text v from whimwren_private.owner_node_alerts_v1
         where node_id=$1 and kind=$2 and key=$3`, [nodeId, a.kind, a.key]);
       for (const alert of PASSING) {
         // 一拍带着：首推。
@@ -881,10 +881,10 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
         await beatOk({ alerts: [alert] });
         assert.deepEqual((await dueAlerts()).map((a) => a.request_id), [id], `${alert.kind} 又带上：推`);
         // 节点最后一次心跳已过沉默线（失联由失联行告知）：这条普通告警不推。
-        await admin.query(`update clued_private.ci_node_liveness_v1 set last_heartbeat_at=clock_timestamp()-$2::interval,
+        await admin.query(`update whimwren_private.ci_node_liveness_v1 set last_heartbeat_at=clock_timestamp()-$2::interval,
           heartbeat_previous_at=null,steady_since=null,halted_since=null where node_id=$1`, [nodeId, `${silenceMinutes + 1} minutes`]);
-        await admin.query(`update clued_private.owner_node_alerts_v1 set last_seen_at=l.last_heartbeat_at
-          from clued_private.ci_node_liveness_v1 l where l.node_id=$1 and owner_node_alerts_v1.id=$2`, [nodeId, id]);
+        await admin.query(`update whimwren_private.owner_node_alerts_v1 set last_seen_at=l.last_heartbeat_at
+          from whimwren_private.ci_node_liveness_v1 l where l.node_id=$1 and owner_node_alerts_v1.id=$2`, [nodeId, id]);
         const silent = await dueAlerts();
         assert.ok(!silent.some((a) => a.request_id === id), `${alert.kind} 节点失联：不推 ${JSON.stringify(silent)}`);
         await report(silent.map((a) => ({ request_id: a.request_id, ok: [LAPTOP], gone: [], error: null })));
@@ -912,7 +912,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
     await t.test('21. fleet-reinstall 告警插入即唤醒一次；同 key 再报、其他 kind、Owner 没有设备都不唤醒；唤醒出错心跳照收', async () => {
       const REINSTALL = { kind: 'fleet-reinstall', key: `fleet-reinstall:${hex('7')}`,
         text: '等你点 UAC：重装到 ci-node-20261211T1200Z', at: '2026-12-11T10:53:00.000Z' };
-      const idOf = (a) => value(admin, `select id::text v from clued_private.owner_node_alerts_v1
+      const idOf = (a) => value(admin, `select id::text v from whimwren_private.owner_node_alerts_v1
         where node_id=$1 and kind=$2 and key=$3`, [nodeId, a.kind, a.key]);
       assert.deepEqual(await dueAlerts(), [], '前面用例都已收口');
       const before = (await wakeCalls()).length;
@@ -949,7 +949,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       } finally {
         await admin.query(`create or replace function net.http_post(url text, body jsonb) returns bigint
           language plpgsql as $stub$
-          begin insert into clued_private.owner_notify_wake_calls_v1(url,body) values(url,body); return 1; end $stub$`);
+          begin insert into whimwren_private.owner_notify_wake_calls_v1(url,body) values(url,body); return 1; end $stub$`);
       }
       assert.ok(await idOf(DOWN), '唤醒出错：告警行照写');
       assert.equal((await wakeCalls()).length, before + 1, '出错的那次没有记下任何调用');
@@ -960,7 +960,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       assert.deepEqual(await dueAlerts(), []);
       // 触发器函数只在库内跑：哪个角色都不能直接调。
       for (const role of ['anon', 'authenticated', 'service_role', GATEWAY_ROLE]) {
-        assert.equal(await value(admin, "select has_function_privilege($1,'clued_private.owner_node_alert_wake_v1()','EXECUTE') v",
+        assert.equal(await value(admin, "select has_function_privilege($1,'whimwren_private.owner_node_alert_wake_v1()','EXECUTE') v",
           [role]), false, `${role} owner_node_alert_wake_v1`);
       }
     });
@@ -977,23 +977,23 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       const nodeA = await (async () => {
         const project = uuid();
         await admin.query('begin');
-        await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key,project_schema_version,project_recognized_v2)
+        await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,project_schema_version,project_recognized_v2)
           values($1,$2,'Owner notify node A','owner notify node a',$3,2,true)`, [project, owner, `project:${project}`]);
-        await admin.query(`insert into clued_private.project_lifecycle_v2_dispositions(project_id,user_id,disposition,disposition_reason,
+        await admin.query(`insert into whimwren_private.project_lifecycle_v2_dispositions(project_id,user_id,disposition,disposition_reason,
           recognition_confidence,recognition_source,basis,disposition_hash)
           values($1,$2,'recognized_project','Synthetic database fixture',1,'v2_explicit_create','{}',$3)`, [project, owner, sha('project a')]);
         await admin.query('commit');
-        const binding = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+        const binding = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
           values($1,'synthetic','owner notify node a',$2,array['context:read'],array['*']) returning id`, [owner, tokenA])).rows[0].id;
         const jwk = () => crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ format: 'jwk' });
-        return (await admin.query(`insert into clued_private.ci_nodes_v1
+        return (await admin.query(`insert into whimwren_private.ci_nodes_v1
           (user_id,project_id,binding_id,name,profile,profile_sha256,identity_public_jwk,encryption_public_jwk,
             identity_fingerprint,encryption_fingerprint,registration_digest,idempotency_key)
           values($1,$2,$3,'已装最新包的节点','{}'::jsonb,$4,$5,$6,$7,$8,$9,$10) returning node_id`,
         [owner, project, binding, sha('profile a'), jwk(), jwk(), sha('identity a'), sha('encryption a'), sha('registration a'), uuid()])).rows[0].node_id;
       })();
       const beatA = async (extra = {}) => {
-        const result = await value(anon, 'select public.clued_work_verify_v1($1,$2) v', [tokenA,
+        const result = await value(anon, 'select public.whimwren_work_verify_v1($1,$2) v', [tokenA,
           { scope: 'global', action: 'ci_node_heartbeat', state: 'NORMAL', mode: 'ACTIVE', service_running: true,
             snapshot_age_seconds: 5, ...extra }]);
         assert.equal(result.status, 'ok', JSON.stringify(result));
@@ -1006,55 +1006,55 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       await admin.query('set session_replication_role=replica');
       try {
         for (const [which, version] of [['old', OLD], ['new', NEW]]) {
-          await admin.query(`insert into clued_private.owner_grants_v1(id,user_id,grantee_binding_id,action,resources,expires_at,
+          await admin.query(`insert into whimwren_private.owner_grants_v1(id,user_id,grantee_binding_id,action,resources,expires_at,
               auto_approve_id,receipt_id,granted_session_id)
             values($1,$2,$3,'fixture.seal',array['fixture'],clock_timestamp()+interval '1 day',$4,$5,'fixture')`,
           [grants[which], owner, oldRelease, uuid(), uuid()]);
-          await admin.query(`insert into clued_private.fleet_accepted_v1(user_id,repository,version,archive_sha256,request_sha256,grant_id,
+          await admin.query(`insert into whimwren_private.fleet_accepted_v1(user_id,repository,version,archive_sha256,request_sha256,grant_id,
               receipt_id,binding_id,accepted_at,sealed_at,acceptance_sha256,source_sha256,source_commit)
             values($1,$2,$3,$4,$5,$6,$7,$8,clock_timestamp(),clock_timestamp()-interval '30 hours',$9,$10,$11)`,
           [owner, REPO, version, sha(`archive ${version}`), sha(`request ${version}`), grants[which], uuid(), oldRelease,
             sha(`acceptance ${version}`), sources[which], sha(`commit ${version}`).slice(0, 40)]);
         }
       } finally { await admin.query('set session_replication_role=origin'); }
-      const hold = (node, which) => admin.query('update clued_private.ci_node_liveness_v1 set reported_source_sha256=$2 where node_id=$1',
+      const hold = (node, which) => admin.query('update whimwren_private.ci_node_liveness_v1 set reported_source_sha256=$2 where node_id=$1',
         [node, sources[which]]);
-      const sealedAgo = (interval) => admin.query('update clued_private.fleet_accepted_v1 set sealed_at=clock_timestamp()-$2::interval where grant_id=$1',
+      const sealedAgo = (interval) => admin.query('update whimwren_private.fleet_accepted_v1 set sealed_at=clock_timestamp()-$2::interval where grant_id=$1',
         [grants.new, interval]);
       await hold(nodeId, 'old');
       await hold(nodeA, 'new');
-      assert.equal(await value(admin, `select clued_private.fleet_node_package_v1($1,$2)->>'grantId' v`, [owner, nodeId]), grants.old);
-      assert.equal(await value(admin, `select clued_private.fleet_node_package_v1($1,$2)->>'grantId' v`, [owner, nodeA]), grants.new);
+      assert.equal(await value(admin, `select whimwren_private.fleet_node_package_v1($1,$2)->>'grantId' v`, [owner, nodeId]), grants.old);
+      assert.equal(await value(admin, `select whimwren_private.fleet_node_package_v1($1,$2)->>'grantId' v`, [owner, nodeA]), grants.new);
       // 托管执行者在节点表占一行（active）但不装包、不上报封存 Source：登记在 ci_train_executor_v1，永远不算落后。
       const executorNode = await (async () => {
         const project = uuid();
         await admin.query('begin');
-        await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key,project_schema_version,project_recognized_v2)
+        await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,project_schema_version,project_recognized_v2)
           values($1,$2,'Owner notify hosted executor','owner notify hosted executor',$3,2,true)`, [project, owner, `project:${project}`]);
-        await admin.query(`insert into clued_private.project_lifecycle_v2_dispositions(project_id,user_id,disposition,disposition_reason,
+        await admin.query(`insert into whimwren_private.project_lifecycle_v2_dispositions(project_id,user_id,disposition,disposition_reason,
           recognition_confidence,recognition_source,basis,disposition_hash)
           values($1,$2,'recognized_project','Synthetic database fixture',1,'v2_explicit_create','{}',$3)`, [project, owner, sha('project executor')]);
         await admin.query('commit');
-        const binding = (await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+        const binding = (await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
           values($1,'synthetic','hosted train executor',$2,array['context:read'],array['*']) returning id`, [owner, hash()])).rows[0].id;
         const jwk = () => crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).publicKey.export({ format: 'jwk' });
-        const node = (await admin.query(`insert into clued_private.ci_nodes_v1
+        const node = (await admin.query(`insert into whimwren_private.ci_nodes_v1
           (user_id,project_id,binding_id,name,profile,profile_sha256,identity_public_jwk,encryption_public_jwk,
             identity_fingerprint,encryption_fingerprint,state,registration_digest,idempotency_key)
           values($1,$2,$3,'托管执行者','{}'::jsonb,$4,$5,$6,$7,$8,'active',$9,$10) returning node_id`,
         [owner, project, binding, sha('profile executor'), jwk(), jwk(), sha('identity executor'), sha('encryption executor'),
           sha('registration executor'), uuid()])).rows[0].node_id;
-        await admin.query('insert into clued_private.ci_train_executor_v1(user_id,project_id,node_id) values($1,$2,$3)', [owner, project, node]);
+        await admin.query('insert into whimwren_private.ci_train_executor_v1(user_id,project_id,node_id) values($1,$2,$3)', [owner, project, node]);
         return node;
       })();
-      assert.equal(await value(admin, `select clued_private.fleet_node_package_v1($1,$2)->>'grantId' v`, [owner, executorNode]), null,
+      assert.equal(await value(admin, `select whimwren_private.fleet_node_package_v1($1,$2)->>'grantId' v`, [owner, executorNode]), null,
         '执行者不持有任何包');
-      const executorRows = () => value(admin, `select count(*)::int v from clued_private.owner_node_alerts_v1 where node_id=$1`, [executorNode]);
+      const executorRows = () => value(admin, `select count(*)::int v from whimwren_private.owner_node_alerts_v1 where node_id=$1`, [executorNode]);
 
       // 封存才 11 小时：不推。
       await sealedAgo('11 hours');
       assert.deepEqual(await dueAlerts(), [], '封存未满 12 小时');
-      assert.equal(await value(admin, `select count(*)::int v from clued_private.owner_node_alerts_v1 where kind='fleet-behind'`), 0);
+      assert.equal(await value(admin, `select count(*)::int v from whimwren_private.owner_node_alerts_v1 where kind='fleet-behind'`), 0);
       // 封存已满 12 小时零 1 分钟：只有停在旧包的那台，恰一条，正文带目标版本。
       await sealedAgo('12 hours 1 minute');
       const alerts = await dueAlerts();
@@ -1073,7 +1073,7 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       assert.deepEqual((await dueAlerts()).map((a) => a.request_id), [behindId]);
       await report([{ request_id: behindId, ok: [LAPTOP], gone: [], error: null }]);
       assert.deepEqual(await dueAlerts(), [], '送达一次：不再推');
-      assert.equal(await value(admin, `select count(*)::int v from clued_private.owner_node_alerts_v1 where kind='fleet-behind'`), 1);
+      assert.equal(await value(admin, `select count(*)::int v from whimwren_private.owner_node_alerts_v1 where kind='fleet-behind'`), 1);
       // 仍落后、上次推送已满一个窗口：再推一次（同一行）。
       await sentAgo(behindId, `${windowHours + 1} hours`);
       assert.deepEqual((await dueAlerts()).map((a) => a.request_id), [behindId], '仍落后：每个窗口再推一次');
@@ -1089,10 +1089,10 @@ test('owner notify: every request the Owner must confirm is pushed once, with fi
       await beatOk({ alerts: [LAG] });
       await hold(nodeId, 'new');
       await hold(nodeA, 'new');
-      assert.equal(await value(admin, `select count(*)::int v from clued_private.owner_node_alerts_v1 where kind='fleet-lag'`), 1,
+      assert.equal(await value(admin, `select count(*)::int v from whimwren_private.owner_node_alerts_v1 where kind='fleet-lag'`), 1,
         '心跳入口不拒：这一拍照收');
       assert.deepEqual(await dueAlerts(), [], 'fleet-lag 首推：不推');
-      await admin.query(`update clued_private.owner_node_alerts_v1 set created_at=clock_timestamp()-$1::interval where kind='fleet-lag'`,
+      await admin.query(`update whimwren_private.owner_node_alerts_v1 set created_at=clock_timestamp()-$1::interval where kind='fleet-lag'`,
         [`${windowHours + 1} hours`]);
       await beatOk({ alerts: [LAG] });
       await hold(nodeId, 'new');

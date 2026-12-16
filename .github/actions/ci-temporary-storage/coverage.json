@@ -1758,7 +1758,7 @@
         },
         "clued-cloud-tests-verdict": {
           "mode": "step-env",
-          "purpose": "summary of the clued-cloud-tests shards (one result comparison; no checkout, no repository code)",
+          "purpose": "summary of the whimwren-cloud-tests shards (one result comparison; no checkout, no repository code)",
           "retained_artifacts": [],
           "persistent_action_caches": []
         },

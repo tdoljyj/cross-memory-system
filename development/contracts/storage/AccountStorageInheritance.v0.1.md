@@ -1,4 +1,4 @@
-# Clued 账号统一存储授权与默认继承方案 v0.1
+# Whimwren 账号统一存储授权与默认继承方案 v0.1
 
 ## 0. 文档边界与实施门槛
 
@@ -37,7 +37,7 @@
 
 ## 3. 权限存放与唯一权威
 
-权限权威为 authenticated Clued/Supabase Canonical 服务；下列对象仅在服务端私有域保存。浏览器和 Agent 获得必要的状态/回执，不获得凭据、内部 admission 或可自行改写的策略。
+权限权威为 authenticated Whimwren/Supabase Canonical 服务；下列对象仅在服务端私有域保存。浏览器和 Agent 获得必要的状态/回执，不获得凭据、内部 admission 或可自行改写的策略。
 
 | 对象 | 负责什么 | 不负责什么 |
 | --- | --- | --- |
@@ -101,7 +101,7 @@
 - `completed` 仅返回原连接/策略/续签结果的 Receipt IDs 与安全状态；不返回 code、state secret、PKCE、token 或 envelope。读回不创建策略。
 - `failed_no_effect` 只用于可信服务端取得明确的兑换失败/未激活证明；timeout、丢回复和 claimed 后进程死亡一律 `exchange_unconfirmed`，不是“没发生”。保留原 attempt/claim/日志，不复用其授权码。
 - 若兑换结果已拿到但 complete 回复未知，先读原 Receipt；只有服务端仍安全持有**同一份**兑换结果且期望 attempt/connection 版本未变时，才可幂等重交同一 complete 请求，绝不重兑 code 或取得另一 token 冒充原结果。若原加密结果不在既有持久安全域，不新增本机 token 缓存来“恢复”。
-- 原 attempt 不能完成时，native Owner 在正常连接页使用“重新连接”发起**全新 Google 流程**；这是故障后的提供方操作，不重复 Clued 权限勾选。创建新 attempt 前，在 root/connection 锁下将旧 attempt 置为不可再 complete 的终态 `superseded_unconfirmed`（保留未知性质和历史），新 attempt 固定新的 activation generation；旧迟到 callback/complete 永远不能覆盖新结果。不得自动重启；存在原未知文件 job/fence 时仍不能借重连放开写入口。
+- 原 attempt 不能完成时，native Owner 在正常连接页使用“重新连接”发起**全新 Google 流程**；这是故障后的提供方操作，不重复 Whimwren 权限勾选。创建新 attempt 前，在 root/connection 锁下将旧 attempt 置为不可再 complete 的终态 `superseded_unconfirmed`（保留未知性质和历史），新 attempt 固定新的 activation generation；旧迟到 callback/complete 永远不能覆盖新结果。不得自动重启；存在原未知文件 job/fence 时仍不能借重连放开写入口。
 - 状态接口要求当前 native Owner，服务端连接器调用另验固定 issuer；可跨已失效浏览器会话查询 Owner 自己的安全历史，但不向新会话下发旧 verifier/兑换权。终态处置/新 prepare 重新验证 native 会话、exact connection 和拒绝历史、CAS 及 Receipt。此状态合同是本轮需实现的新功能，不宣称现有 claim/complete 已具备。
 
 ### 5.2 已有连接的过渡
@@ -109,7 +109,7 @@
 旧连接不会凭 migration 默认值自动取得新策略；UI 派生迁移状态显示为 `legacy_policy_pending`，不是 `auth_mode` 的第四个枚举，数据库执行模式仍为 `legacy`。这不是要求当前 Owner 再点旧面板。
 
 - 当前已明确获准的迁移：新增专用 `storage_policy_transition_v2`，不是声称现有 API 已支持。外层复用 native Owner 当前会话 + 固定服务端连接器双鉴权，拒绝普通 Agent/仅 issuer/裸 service_role 调用；私有核心不授予 API 角色直接 EXECUTE。请求引用已受审登记的 exact-target transition manifest ID、幂等键、expected connection/profile/policy versions、expected auth_mode、legacy grant inventory digest、deny inventory digest、source Decision/version；owner 由会话确定，root/actions/capabilities 由服务端派生，不接受调用方任意补齐。manifest 由受控部署管理流程只登记当前已批准目标和授权依据，不包含凭据、不产生权限；调用时再次验证 Decision 的主体/范围/版本与当前 owner 一致。现有 Owner Decision 可作为同一权限的来源，不再索要旧 grant 授权。普通其他账号只能经自身正常连接 consent 进入同一内核，不使用该一次性 manifest。不以 ad-hoc SQL/backfill 代替有回执合同。
-- 尚未有这种授权的其他账号：保持 legacy 模式；在下次正常连接管理流程清楚确认账号使用范围后转入新策略，不能借本 Owner 的决定代授。不得要求重新 Google 同意来掩盖纯 Clued 策略变更；只有 Google 凭据/范围确有需要时才重连。
+- 尚未有这种授权的其他账号：保持 legacy 模式；在下次正常连接管理流程清楚确认账号使用范围后转入新策略，不能借本 Owner 的决定代授。不得要求重新 Google 同意来掩盖纯 Whimwren 策略变更；只有 Google 凭据/范围确有需要时才重连。
 - 过渡前读取源 grant/历史停用/授权版本/所有原 jobs，建立来源清单。旧 revoked/reduced 的明确选择映射持久 deny/限制事实，不因当前行缺失忽略。旧短期 grant 自然到期不是新策略的永久禁用，但不能作为新授权来源或复活旧任务；只有本轮明确账号 consent/transition Receipt 才建立持续策略。Binding/authorization 真正到期仍需有效新委托，不可借策略续命。
 - 在 provider-root 锁内验证 quiet、准确 scope 和原模式，CAS 创建 policy + 迁移拒绝记录 + 切换 auth_mode，同一事务出 Receipt。任一失败整体回滚；回执未知按同幂等键读回。
 - 禁止 `legacy grant OR account policy` 双执行入口。切换后旧 grant 仅用于历史审计/旧任务核对，不作为执行兜底。

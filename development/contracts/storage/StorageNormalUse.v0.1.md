@@ -1,4 +1,4 @@
-# Clued Storage 正常使用合同 v0.1
+# Whimwren Storage 正常使用合同 v0.1
 
 ## 0. 文档边界与实施门槛
 
@@ -61,7 +61,7 @@ r2 审查（B1、M1–M9、m1–m8）的处理索引见 r3（`162061a`）§0.2�
 
 ### 1.2 非目标
 
-- **不申请 `drive` 或 `drive.metadata`。** `drive.readonly` 只能读。用户手动上传的文件（非 Clued 创建）在 P7 写入 scope 决定之前**不能改名、移动或进回收站**；页面与工具描述须如实说明。
+- **不申请 `drive` 或 `drive.metadata`。** `drive.readonly` 只能读。用户手动上传的文件（非 Whimwren 创建）在 P7 写入 scope 决定之前**不能改名、移动或进回收站**；页面与工具描述须如实说明。
 - 不改变根范围模型：一个登记根，按 provider ID 父链判定（SFC §5.2）。
 - 不做 OCR、音视频转码或抽帧（Decision `7dbb4c09`）。扫描版 PDF 无文字层时如实返回。
 - ~~不做二进制 `replace`（P4 保持 UTF-8 文本，Decision `7dbb4c09`）。~~ 由 Decision `06aba6c5`（2026-10-07）改为支持，见 §6.5。
@@ -81,13 +81,13 @@ r2 审查（B1、M1–M9、m1–m8）的处理索引见 r3（`162061a`）§0.2�
 
 | profile | 集合 | 能力 |
 | --- | --- | --- |
-| `legacy` | `drive.file` + `drive.metadata.readonly` | 现有能力；正文只限 Clued 自建文件 |
+| `legacy` | `drive.file` + `drive.metadata.readonly` | 现有能力；正文只限 Whimwren 自建文件 |
 | `normal` | 上述 + `drive.readonly` | 另可读根内任意文件正文、全文搜索 |
 | `full` | 上述 + `drive`（StorageFullCapability P7，Decision `746fd078`） | `normal` 的全部能力，另可修改纳管（adopt）的已有对象；凡要求 `normal` 处都接受 `full` |
 
 1. 单一模块 `apps/clued-cloud/worker/storage-google-scopes.ts` 与 kernel 镜像 `kernel/host/resource-center-google-scopes.mjs` 导出 `scopeProfile(value): "legacy" | "normal" | null`（去重排序后逐一比较；含 `drive`、`drive.metadata` 或其他 scope 返回 `null`）及各 profile 的请求集合。
 2. §2.1 所列“完全相等”处改为 `scopeProfile(x) !== null`；封存写入**实际授予**的规范化集合。
-3. 读非 Clued 文件正文、全文搜索额外要求 `scopeProfile === "normal"`。写路径两种 profile 都接受。
+3. 读非 Whimwren 文件正文、全文搜索额外要求 `scopeProfile === "normal"`。写路径两种 profile 都接受。
 4. **刷新不得改变 profile**：刷新响应带 `scope` 时 profile 须等于封存值，否则按失败处理、要求重新同意。
 5. **CI 防漂移**：kernel 四处包含关系校验（`create-effect.mjs:30-31`、`modify-effect.mjs:64-65`、`replace-effect.mjs:68-69`、`metadata.mjs:3-8` 的 `NAMESPACE_READ_SCOPES`）改为从 kernel 镜像模块导入。新测试断言 scope URL 字面量只出现在两个模块、测试夹具与本机试点凭据文件中；Worker 与 kernel 模块导出值逐项相等。
 6. 连接行新增 `provider_scope_profile text not null default 'legacy' check (… in ('legacy','normal'))`，由 `complete` 事务按 Worker 计算值写入，随 `credential_version` CAS 更新。读判定器在 admission 中返回；Worker 开启凭据后与封存集合交叉核对，不一致返回 `storage_read_unavailable`。
@@ -100,7 +100,7 @@ r2 审查（B1、M1–M9、m1–m8）的处理索引见 r3（`162061a`）§0.2�
 
 ### 2.4 已连接用户的重新同意
 
-1. 完成前连接保持 `legacy`，一切照旧；读非 Clued 文件得到 `scope_upgrade_required`（指向页面开关）。不强制迁移，不停服。
+1. 完成前连接保持 `legacy`，一切照旧；读非 Whimwren 文件得到 `scope_upgrade_required`（指向页面开关）。不强制迁移，不停服。
 2. 走“对同一连接重新授权”（`createStorageGoogleOAuth.start(connection_id, …)`）。新凭据在 `complete` 事务中以 `credential_version` +1 原子替换；任何一步失败，旧凭据与连接原样保留（N1 必测）。
 3. **忙碌判定与刷新委托延续**（M2）：
    - 忙碌判定直接用 083521 包装器已调用的 `storage_root_quiet_v1`（`…/20260927083521_…account_refresh_v1.sql:32-39, 225`），不另写并行检查。`prepare` 时先调用一次同一函数以尽早提示；`storage_root_has_unresolved_mutation` 在页面映射为 `storage_root_busy`“稍后再试”。
@@ -108,7 +108,7 @@ r2 审查（B1、M1–M9、m1–m8）的处理索引见 r3（`162061a`）§0.2�
    - 不复用 `default_refresh_consent`（只对 `awaiting_provider` 且 `credential_version=0` 有效，`145426:77-82`）。**延续规则放在新的最外层包装器**：N0 迁移（先于 N1）把 211632 分派器改名为 `clued_private.storage_oauth_dispatch_v1`，新建 `public.clued_storage_oauth_v1`，先只承担 `onboard` 分派（§8.1 第 4 步）；N1 迁移以 `create or replace` 在同一最外层函数中加入延续规则。延续规则只对 `purpose='connection'` 的 `complete` 起作用：调用内层之前锁定并快照该连接的委托行（`enabled`）与 `provider_subject`、`oauth_client_id`、根 ID；内层返回 `completed` 后，若快照 `enabled=true` 且三项与 prepare 快照（prepare 时由同一包装器写入 attempt 行）、与内层完成后的连接行都相同 → 把该连接的委托改回 `enabled=true`（`version` +1），写独立 Receipt `storage_refresh_delegation_carry` 与 Event；根下其他委托保持内层关闭的结果。任一条件不满足 → 不动（即与现在一样关闭）。`credential_recovery` 与 N0 `onboard` 目的不经过该规则。
    - 执行器按 `credential_version` 取凭据（`storage-cloud-executor.ts:33-36` 版本不符即拒绝）。实现 PR 须证明已排队但尚未 prepared 的作业在执行时读取当前 `credential_version`，不会因换凭据被误判失败；否则 prepare 同样返回 `storage_root_busy`。
 4. **升级后不调用 Google revoke**（B1、Q11）。Google 的 revoke 很可能撤销整个“用户 × 客户端”授权，连同刚获得的新 token。改为：`complete` 事务用新信封覆盖 `storage_connections_v1.credential_envelope`（`…/20260927075249_…oauth_connector_v1.sql:109`），旧信封在数据库中不再有任何副本。
-5. **无残留测试**（N1 必测）：升级后对 `clued_private` 与 `public` 全部 `jsonb` / `text` / `bytea` 列搜索旧信封密文与其 `m1_sha256` 摘要以外的任何片段，命中数 = 0。已知只存摘要的位置（目录探测 `…/20260927183650_…directory_probe_v1.sql:113`）按摘要处理；刷新 claim 只把信封交给 Worker、不落表（`…account_refresh_v1.sql:144-147`），测试同样覆盖 refresh / probe / recovery attempt 行、Receipt 与 Event 载荷。维护文档写明：被覆盖的行版本在 VACUUM 前仍在堆中，PITR 备份按保留期保留；旧 refresh token 在 Google 侧仍有效，但 Clued 不再持有可解密副本。
+5. **无残留测试**（N1 必测）：升级后对 `clued_private` 与 `public` 全部 `jsonb` / `text` / `bytea` 列搜索旧信封密文与其 `m1_sha256` 摘要以外的任何片段，命中数 = 0。已知只存摘要的位置（目录探测 `…/20260927183650_…directory_probe_v1.sql:113`）按摘要处理；刷新 claim 只把信封交给 Worker、不落表（`…account_refresh_v1.sql:144-147`），测试同样覆盖 refresh / probe / recovery attempt 行、Receipt 与 Event 载荷。维护文档写明：被覆盖的行版本在 VACUUM 前仍在堆中，PITR 备份按保留期保留；旧 refresh token 在 Google 侧仍有效，但 Whimwren 不再持有可解密副本。
 6. **revoke 只用于两处**：“撤回全部文件读取授权”（revoke 后以 `legacy` 集合重新同意）与“断开连接”。两处的确认文案必须写明：**“这会断开该 Google 账号在 Clued 中的所有连接，其他连接需要重新授权。”** 其他连接随后刷新得到 `invalid_grant`，按现有“无效凭据需重新同意”处理（`docs/maintenance/resource-center-account-connection.md:112-114`）。关闭“正常使用”开关本身不缩小 token scope，文案须说明。
 7. **N1 前置核实**：实现者用真实 Google 账号验证：同一客户端先授予 A（legacy）、再授予 B（normal），revoke A 的 refresh token 后 B 是否失效；revoke B 后同账号其他连接是否失效。结果写入维护文档。结果与本节假设不同时只能收紧文案，不得恢复升级后 revoke。
 8. **refresh token 累积**（m-k）：Google 对每个“Google 账号 × OAuth 客户端”保留的 refresh token 数有上限（当期文档为 100），超出时**静默作废最早签发的 token**，不通知。不 revoke 旧 token（第 4 项）意味着每次重新同意、恢复 OAuth、N0 接入都多占一个名额；换 token 成功但 `complete` 提交失败（`storage-google-oauth.ts:161-163` 的 `credential_commit_unconfirmed`）或 N0 中途失败留下的 token 是**孤儿**，同样占名额。要求：(a) 按 `(owner_id, provider_subject, oauth_client_id)` 计数：每次 `claim`（换 token 之前）计 1，保守地把可能的孤儿计入；(b) 页面在计数 ≥ 50 时提示，≥ 90 时拒绝新的重新同意并引导“撤回全部文件读取授权”（revoke 后计数清零）；(c) 某连接刷新得到 `invalid_grant` 而计数接近上限时，页面文案写明可能原因是名额被挤出；(d) N1 真实账号核实上限行为，写入维护文档。
@@ -121,7 +121,7 @@ r2 审查（B1、M1–M9、m1–m8）的处理索引见 r3（`162061a`）§0.2�
 
 ## 3. 服务端根范围：`drive.readonly` 下的强制
 
-`drive.readonly` 让凭据能读整个 Drive。根范围完全由 Clued 服务端保证，沿用 SFC §5.2 并加强为结构性约束：
+`drive.readonly` 让凭据能读整个 Drive。根范围完全由 Whimwren 服务端保证，沿用 SFC §5.2 并加强为结构性约束：
 
 1. **判定不变**：`storage-read-agent.ts:228-276` 的 `inRoot`：每条父链须在 32 级内按 provider ID 到达登记根；多父任一在根外即拒绝；缺失或不可见视为根外；快捷方式不跟随；回收站对象不可读正文；共享盘视为根外。
 2. **单一内容通道与 URL builder**：`admittedContent(fileId)` 只接受本次调用中已通过 `inRoot` 的 ID，是唯一能构造 `alt=media`、`/export`、Range 请求的函数；URL 固定 host `www.googleapis.com`，路径白名单 `/drive/v3/files/{id}`、`/drive/v3/files/{id}/export`。缩略图另设**专用 builder**（§4.2），只接受同一调用中对已判定 ID 取回的 `thumbnailLink`。调用方不能传入 URL。
@@ -143,25 +143,25 @@ r2 审查（B1、M1–M9、m1–m8）的处理索引见 r3（`162061a`）§0.2�
 | R6 | 首次遍历后、复核前，**祖先目录**被移出根 | `not_found_in_scope`；字节不返回 |
 | R7 | zip 条目名 `../x`、绝对路径 | 只作名称返回，不影响 provider 请求 |
 | R8 | 内容通道收到未判定 ID | 抛错；无 fetch |
-| R9 | `legacy` 连接读非 Clued 文件 | `scope_upgrade_required` |
-| R10 | `normal` token + `text/1` 授权 + 非 Clued 文件 | `scope_upgrade_required`；media / export 请求数 = 0 |
+| R9 | `legacy` 连接读非 Whimwren 文件 | `scope_upgrade_required` |
+| R10 | `normal` token + `text/1` 授权 + 非 Whimwren 文件 | `scope_upgrade_required`；media / export 请求数 = 0 |
 | R11 | 复核预算不足 | `storage_read_unavailable`；media 请求数 = 0 |
 
 ### 3.1 写路径的孤岛规则只计应用已授权条目
 
 **原因（2026-09-30，作业 `b9d6db9d`）。** 两种凭据档位都能列出整个 Drive 的元数据：`legacy` 一直持有 `drive.metadata.readonly`（`kernel/host/resource-center-google-scopes.mjs`），`normal` 另加 `drive.readonly`。元数据 API 的不存在 / 唯一性证明正依赖这一完整视图（`resource-center-google-drive-metadata.mjs` 的 `NAMESPACE_READ_SCOPES`）。云端执行器的边界扫描从 `root_parent_id`（My Drive）起枚举，`detectResourceCenterBoundaryViolations`（`kernel/policy/resource-center-mutation-policy.mjs`）的孤岛规则把资料根之外任何名称含 `clued` 的条目判为 `UNAUTHORIZED_WORKSPACE_MUTATION`。Owner 自己的 `Clued_*` 文档、文件夹，以及其他工具在 My Drive 中的同名资料因此被当作孤岛，所有写作业在预留前被拒绝。这与凭据档位无关：Drive 中一旦存在这类 Owner 资料，两种档位同样受影响。
 
-**修复（Clued Decision `fd94bd2f-ff3d-43ad-9520-5c8d8cd5ee84`）。** 只有孤岛规则收窄，其余一律不变。
+**修复（Whimwren Decision `fd94bd2f-ff3d-43ad-9520-5c8d8cd5ee84`）。** 只有孤岛规则收窄，其余一律不变。
 
-1. **孤岛规则只计 `isAppAuthorized === true` 的条目。** 边界扫描（`kernel/host/resource-center-google-drive-boundary.mjs`，逐目录与批量两种模式）的列举在 `fields` 中带上 `isAppAuthorized`：逐目录模式由执行器以 `listFolder(id, {app_authorized: true})` 请求，批量传输（`storage-google-metadata-batch.ts`）的 `fields` 本来就含该字段。扫描把每个观察到的条目连同 `is_app_authorized` 交给 `detectResourceCenterBoundaryViolations`；资料根之外、名称含 `clued` 的条目只有在 Clued 应用创建或打开过（`isAppAuthorized === true`）时才构成 `UNAUTHORIZED_WORKSPACE_MUTATION`。只有显式的 `is_app_authorized: false` 才豁免；字段缺失或取其他值按应用已授权处理，仍被标记（失败关闭）。显式 `artifact_role: "clued_resource"` 不属于孤岛规则，不因该字段豁免。
-2. **列举不过滤。** 扫描、provider 身份解析、创建 / 改名移动 / 覆盖的后置核验与唯一性检查、恢复结算看到的仍是完整列举，Owner 与其他工具的条目照常参与：同名 / `PATH_AMBIGUOUS`、快捷方式、根冒充 / `ROOT_CHANGED`、深度与条目上限（10000）以及身份解析和后置核验的不存在 / 唯一性证明全部保持原样。目标目录中存在 Owner 的同名文件时，结果与该文件由 Clued 创建时完全相同（失败关闭）。
+1. **孤岛规则只计 `isAppAuthorized === true` 的条目。** 边界扫描（`kernel/host/resource-center-google-drive-boundary.mjs`，逐目录与批量两种模式）的列举在 `fields` 中带上 `isAppAuthorized`：逐目录模式由执行器以 `listFolder(id, {app_authorized: true})` 请求，批量传输（`storage-google-metadata-batch.ts`）的 `fields` 本来就含该字段。扫描把每个观察到的条目连同 `is_app_authorized` 交给 `detectResourceCenterBoundaryViolations`；资料根之外、名称含 `clued` 的条目只有在 Whimwren 应用创建或打开过（`isAppAuthorized === true`）时才构成 `UNAUTHORIZED_WORKSPACE_MUTATION`。只有显式的 `is_app_authorized: false` 才豁免；字段缺失或取其他值按应用已授权处理，仍被标记（失败关闭）。显式 `artifact_role: "clued_resource"` 不属于孤岛规则，不因该字段豁免。
+2. **列举不过滤。** 扫描、provider 身份解析、创建 / 改名移动 / 覆盖的后置核验与唯一性检查、恢复结算看到的仍是完整列举，Owner 与其他工具的条目照常参与：同名 / `PATH_AMBIGUOUS`、快捷方式、根冒充 / `ROOT_CHANGED`、深度与条目上限（10000）以及身份解析和后置核验的不存在 / 唯一性证明全部保持原样。目标目录中存在 Owner 的同名文件时，结果与该文件由 Whimwren 创建时完全相同（失败关闭）。
 3. **形状比较忽略该字段。** 列举条目带 `isAppAuthorized`，而逐目录模式的 `getFile` 不带；扫描在比较目录与根的身份 / 版本时只去掉这一个字段，其余字段逐一比较。
 4. **诊断。** 执行器每个拒绝以 `console.warn({event:"storage_cloud_denied",error_code})` 记录固定码；描述符 / 形状检查（`CLOUD_DESCRIPTOR_INVALID`、`CLOUD_PROFILE_INVALID`、`CLOUD_MUTATION_SHAPE_INVALID`、`CLOUD_METADATA_BATCH_INVALID`）、`DRIVE_BOUNDARY_*` 扫描拒绝、凭据与 Drive 传输失败导致的 `unavailable`（作业报告为 `attention_required`）以 `storage_cloud_unavailable` 记录固定码（`CLOUD_*`、`DRIVE_*`、`PROVIDER_*`、`STORAGE_*`，其余为 `UNSPECIFIED`）。日志不含作业 ID、路径、扫描发现或 provider 文本。
 5. **原因入库（`20260930230000_storage_dispatch_reason_v1`）。** 账户策略模式下，预留前的 `report` 把同一固定码写入作业 `dispatch_outcome`（dispatch_outcome 事件的 `change_summary` 只带 `code` 与 `finding_count`，不带路径，因为该事件会进入 Canonical 导出）：`{status, reason:{code, findings?}}`，`code` 须匹配 `^[A-Z][A-Z0-9_]{2,63}$`；`findings` 仅限 `denied`，1–10 条 `{path(1–1000 字符), reason(^[a-z][a-z0-9_]{2,63}$)}`，只存于 Owner 私有行，不进日志。`clued_storage_inspect` 只返回 `reason_code`。不带 `reason` 的旧形状仍被接受；服务端拒收时 Worker 退回 `{status}`。
 
-6. **同一 Owner 的其它资料根不算孤岛（Clued Decision `b18eff80`，2026-10-01）。** N0 自助接入把新资料根建在 My Drive 根下，与原 `Clued_资料中心` 同父目录；原根的边界扫描把它（名称含 Clued、应用创建）判为同级孤岛，原连接的所有写入被拒（P5 验收作业 `ea6ef175`）。迁移 `20261002070000_storage_registered_sibling_roots_v1` 新增 `clued_private.storage_registered_sibling_roots_v1(owner, profile)`：列出同一 owner 其它 `state='active'` 且 `root_parent_id` 相同的 profile 的 `root_folder_id`；云端执行器作业描述符（账户策略模式 `storage_cloud_worker_v2`、legacy 模式 `clued_storage_cloud_worker_v1`）与目录检查描述符（`storage_directory_descriptor_v1`）都带 `registered_sibling_roots`；目录检查的 `scan_config_sha256` 也包含该列表。扫描器只在资料根的父目录中、且条目是文件夹、Drive ID 恰好命中时整体跳过（不计入观察、不下探）；同名不同 ID、在别处出现、作为文件出现、已撤销 profile、他人 profile 都不豁免。字段缺失视为空数组（未豁免任何条目）；形状不对（非数组、重复、非法 ID、等于本根或父目录、超过 64 个）在边界扫描的任何读取前以 `DRIVE_BOUNDARY_PROFILE_UNQUALIFIED` 失败关闭（因此同一父目录下最多 64 个其它资料根）。列表在作业或目录检查加载时读取；作业执行期间被撤销的资料根只对这一个作业仍然豁免。
+6. **同一 Owner 的其它资料根不算孤岛（Whimwren Decision `b18eff80`，2026-10-01）。** N0 自助接入把新资料根建在 My Drive 根下，与原 `Clued_资料中心` 同父目录；原根的边界扫描把它（名称含 Clued、应用创建）判为同级孤岛，原连接的所有写入被拒（P5 验收作业 `ea6ef175`）。迁移 `20261002070000_storage_registered_sibling_roots_v1` 新增 `clued_private.storage_registered_sibling_roots_v1(owner, profile)`：列出同一 owner 其它 `state='active'` 且 `root_parent_id` 相同的 profile 的 `root_folder_id`；云端执行器作业描述符（账户策略模式 `storage_cloud_worker_v2`、legacy 模式 `clued_storage_cloud_worker_v1`）与目录检查描述符（`storage_directory_descriptor_v1`）都带 `registered_sibling_roots`；目录检查的 `scan_config_sha256` 也包含该列表。扫描器只在资料根的父目录中、且条目是文件夹、Drive ID 恰好命中时整体跳过（不计入观察、不下探）；同名不同 ID、在别处出现、作为文件出现、已撤销 profile、他人 profile 都不豁免。字段缺失视为空数组（未豁免任何条目）；形状不对（非数组、重复、非法 ID、等于本根或父目录、超过 64 个）在边界扫描的任何读取前以 `DRIVE_BOUNDARY_PROFILE_UNQUALIFIED` 失败关闭（因此同一父目录下最多 64 个其它资料根）。列表在作业或目录检查加载时读取；作业执行期间被撤销的资料根只对这一个作业仍然豁免。
 
-**测试（必过）**：合成 Drive 按现实建模，`legacy` 与 `normal` 凭据都列出 Owner 条目（`isAppAuthorized: false`）。资料根之外的 Owner `Clued_*` 文档 / 文件夹：扫描为空，创建照常提交（逐目录与批量两种模式，两种凭据；改名 / 覆盖的 DB 夹具同样放入该 Owner 文档）。应用授权的 Clued 命名意外条目仍被标记；字段缺失仍被标记。Owner 的重名、快捷方式、根冒充、深度与条目上限仍按原码失败；目标目录中的 Owner 同名文件与 Clued 同名文件结果相同。同一 Owner 的其它资料根（第 6 条）：描述符点名其 ID 时扫描为空、创建照常提交；未点名、同名不同 ID、出现在更深层或作为文件出现、旁边另有 Clued 意外条目时仍被标记；列表形状不对时失败关闭且零副作用；DB 只列出同一 owner、同一父目录、active、且不等于本根或父目录的资料根。
+**测试（必过）**：合成 Drive 按现实建模，`legacy` 与 `normal` 凭据都列出 Owner 条目（`isAppAuthorized: false`）。资料根之外的 Owner `Clued_*` 文档 / 文件夹：扫描为空，创建照常提交（逐目录与批量两种模式，两种凭据；改名 / 覆盖的 DB 夹具同样放入该 Owner 文档）。应用授权的 Clued 命名意外条目仍被标记；字段缺失仍被标记。Owner 的重名、快捷方式、根冒充、深度与条目上限仍按原码失败；目标目录中的 Owner 同名文件与 Whimwren 同名文件结果相同。同一 Owner 的其它资料根（第 6 条）：描述符点名其 ID 时扫描为空、创建照常提交；未点名、同名不同 ID、出现在更深层或作为文件出现、旁边另有 Whimwren 意外条目时仍被标记；列表形状不对时失败关闭且零副作用；DB 只列出同一 owner、同一父目录、active、且不等于本根或父目录的资料根。
 
 ## 4. 读取格式矩阵
 
@@ -214,7 +214,7 @@ r2 审查（B1、M1–M9、m1–m8）的处理索引见 r3（`162061a`）§0.2�
 ### 4.4 原始字节交付（Q4）
 
 - 不内联长 base64，不交付 provider URL。`as=raw`（及无文本路径的格式）返回 MCP `resource_link`：`https://<Clued 主机>/storage/download/<token>`，带 `name`、`mimeType`、`size`。
-- token 由 Clued HMAC 签名，绑定 `owner_id`、`connection_id`、Binding、`provider_file_id`、`head_revision_id`（或 sha256）、`entry?`；有效期 ≤ 5 分钟、单次使用（数据库记 `jti`）。
+- token 由 Whimwren HMAC 签名，绑定 `owner_id`、`connection_id`、Binding、`provider_file_id`、`head_revision_id`（或 sha256）、`entry?`；有效期 ≤ 5 分钟、单次使用（数据库记 `jti`）。
 - 下载端点重新执行 admission（读取授权仍为 `normal/1`、`provider_scope_profile = normal`、连接与 profile、按客户端 deny），**不再预占额度**，并先完整遍历祖先链。
 - **缓冲后复核**（m-h，二选一取此项）：端点经 `admittedContent` 把原始字节读入内存（≤ 32 MiB，超出 `binary_too_large`），核对 `head_revision_id` 或 sha256 与 token 一致，再按 §3 第 4 项用新的空缓存重走祖先链，通过后才开始向客户端发送。这样所有交付路径都遵守同一条“字节离开 Worker 之前已完成读后复核”；代价是 32 MiB 常驻内存（128 MB 限额内），N2 PR 实测并发两个下载时的内存余量。不采用“只在发送前检查、边读边转发”。
 - **计费**（m-h）：签发链接的那次 `clued_storage_read` admission 负责预占：交付字节与 provider 字节都按文件 size（export 无 size 时按 10 MB）预占，预占行以 token 的 `jti` 为键。端点结算同一行为实际字节，不重复计费；链接过期未用时，清理器把该行结算为 0（释放）；端点失败时按已从 provider 读取的字节结算 provider 维度、交付维度结算为 0。
@@ -329,12 +329,12 @@ C1阶段2后，无用户会话的Worker存储后台及manifest内Binding调用�
 
 ### 6.5 二进制 `replace`（Decision `06aba6c5`，迁移 `20261007150000_storage_binary_replace_v1.sql`）
 
-- **用途**：用新的字节原位替换一个 Clued 已登记的二进制文件（OOXML / ODF Office、PDF、图片、zip），文件 ID 不变，旧内容保留为 Drive revision，可用 `restore_job_id` 撤回。典型场景：资产总表 `.xlsx` 每轮盘点后同 ID 写回。
+- **用途**：用新的字节原位替换一个 Whimwren 已登记的二进制文件（OOXML / ODF Office、PDF、图片、zip），文件 ID 不变，旧内容保留为 Drive revision，可用 `restore_job_id` 撤回。典型场景：资产总表 `.xlsx` 每轮盘点后同 ID 写回。
 - **输入**：`{operation:"replace", target_kind:"file", destination_path, destination_file_version, mime_type, content_sha256, staging_id | content_base64}`。暂存与二进制 `create` 完全相同（§6.2）：`clued_storage_upload_begin` 声明的路径就是要替换的文件路径，内联 `content_base64` 由 Worker 先暂存成 `staging_id`。工具形态只在二进制上传开启时公布（与 §6.1 相同）。
 - **授权**：等级为 `overwrite`（与文本 `replace` 相同）。暂存本身仍按 `create_file` 评估；每个写入策略都含 `create_file`（`storage_write_actions_v1`），所以有 `overwrite` 就能暂存。二进制门槛（§6.1 “正常使用”）在暂存、消费与执行三处照常检查。
 - **提交**：`storage_jobs_policy_core_v2` 的 `replace` 分支先用 `storage_binary_replace_mutation_v1` 把暂存绑定为 `content_ref`（路径、类型、sha256 必须与暂存行一致，扩展名与类型须在 §6.3 的允许表中，大小 ≤ **5 MiB**，否则 `storage_job_input_invalid`），再按扩展后的 `storage_replace_shape_v1` 校验；`storage_staging_consume_v1` 照常把暂存行置为 `consumed`。
 - **执行**：执行器在任何预留之前取回暂存并完整核对 sha256（不符 `STORAGE_CONTENT_STAGING_MISMATCH`，effect 为 0），读入内存（≤ 5 MiB）作为替换字节；预留前要求 Drive 上目标文件的类型**等于**暂存类型（不借 `replace` 改格式）、有 sha256、大小 ≤ 5 MiB，否则 `REPLACE_TARGET_UNSUPPORTED`。effect 与文本 `replace` 相同：旧 head 设 `keepForever` → 一次 media 上传（保持原类型，> 1 MiB 时上传超时 60 s）→ 取消更早的 pin。effect 内再次核对目标类型与字节。
-- **核验与结算**：provider attempt `clued.storage-replace-attempt/1` 的 `content_after` 取 `content_ref` 的 size / sha256（`storage_replace_attempt_v1`）；核验合同仍为 `clued.storage-replace-verified/1`；pin、K = 10、撤回、定时 / 原生恢复全部沿用 P4。撤回可用于 ≤ 5 MiB 的任何非 Google 原生类型目标（下载上限随之改为 5 MiB，超过 1 MiB 的下载窗口为 60 s）。撤回只要求 `overwrite`，不经过“正常使用”门槛：它不上传 Agent 提供的字节，只把同一文件在 Drive 中已保存、由 Clued pin 记录的旧 revision 原样写回（大小、sha256、md5 与 pin 一致才上传）。核验另要求二进制替换后的文件类型等于暂存类型。
+- **核验与结算**：provider attempt `clued.storage-replace-attempt/1` 的 `content_after` 取 `content_ref` 的 size / sha256（`storage_replace_attempt_v1`）；核验合同仍为 `clued.storage-replace-verified/1`；pin、K = 10、撤回、定时 / 原生恢复全部沿用 P4。撤回可用于 ≤ 5 MiB 的任何非 Google 原生类型目标（下载上限随之改为 5 MiB，超过 1 MiB 的下载窗口为 60 s）。撤回只要求 `overwrite`，不经过“正常使用”门槛：它不上传 Agent 提供的字节，只把同一文件在 Drive 中已保存、由 Whimwren pin 记录的旧 revision 原样写回（大小、sha256、md5 与 pin 一致才上传）。核验另要求二进制替换后的文件类型等于暂存类型。
 - **上限的理由**：一次 media 上传、整份在 Worker 内存中；更大的文件需要 resumable 替换，留待后续。
 
 ## 7. 额度
@@ -390,8 +390,8 @@ C1阶段2后，无用户会话的Worker存储后台及manifest内Binding调用�
 4. **Google 同意与回调**：start 用接入 attempt 的描述（预留 `connection_id`、`credential_version=1`、无根 ID），scope 集合按 `normal_use_requested` 取 `normal` 或 `legacy`。新的最外层包装器（§2.4 第 3 项）把 `purpose='onboard'` 的 claim / complete 直接分派给 `clued_private.storage_onboard_oauth_v1`，**不进入** 083521 / 145426 包装器。Worker 换 token，要求 `scopeProfile(授予) !== null`，取 `provider_subject`，以预留 `connection_id` 为上下文封存凭据，调用 `stage_credential`（行 `state='credential_staged'`，记录授予的 profile；claim 计入 §2.4 第 8 项）。
 5. **Drive 目录（幂等 effect，Worker，同一回调内）**：每个对象一个角色：`root`、`track:<名称>`。
    - 新建：先查 `appProperties has {key='clued_onboard_attempt_id' and value='<attempt>'}` 且角色相同、未进回收站的对象；恰好 1 个 → 复用；> 1 → `onboard_effect_ambiguous`；0 个 → 先 `effect_intent(role)` 记入行，再创建（root 不指定 parents，即“我的云端硬盘”；track 的父为 root），带 `appProperties {clued_onboard_attempt_id, clued_onboard_role}`，再 `effect_result(role, id, version, parents)`。回调重放或重试只会复用，不会重复创建。
-   - 选中根（m-b）：以服务端凭据取 `id,name,mimeType,trashed,driveId,ownedByMe,parents,isAppAuthorized,capabilities(canAddChildren)`：须为文件夹、未进回收站；有 `driveId`（共享盘）→ `root_shared_drive`；`ownedByMe !== true` → `root_not_owned`（N0 不支持他人所有的目录：所有者可移动、删除或改共享，Clued 无法保证）；`parents` 恰好 1 个，作为 `root_parent_id`；`isAppAuthorized`、`canAddChildren` 为真；`name` 须等于第 1 步说明中显示的名称，否则 `root_name_changed`，页面重新确认。**重叠**：Worker 遍历选中根的祖先链（≤ 32 级）与该 owner 同一 `provider_subject` 下每个 active 根的祖先链；选中根等于、位于或包含任一 active 根 → `root_overlaps_existing`。选中根下已有与 track 同名的子目录 → `onboard_track_name_conflict`，页面改名后重试。
-   - 失败：调用 `fail`（独立事务）：行置 `failed`，已创建对象列为**孤儿**（ID、角色、时间），页面显示“已在 Drive 中创建但未启用”。Clued 不删除、不移入回收站；30 分钟内可在同一 attempt 重试（复用），过期后删除行内凭据信封，token 计为孤儿（§2.4 第 8 项）。
+   - 选中根（m-b）：以服务端凭据取 `id,name,mimeType,trashed,driveId,ownedByMe,parents,isAppAuthorized,capabilities(canAddChildren)`：须为文件夹、未进回收站；有 `driveId`（共享盘）→ `root_shared_drive`；`ownedByMe !== true` → `root_not_owned`（N0 不支持他人所有的目录：所有者可移动、删除或改共享，Whimwren 无法保证）；`parents` 恰好 1 个，作为 `root_parent_id`；`isAppAuthorized`、`canAddChildren` 为真；`name` 须等于第 1 步说明中显示的名称，否则 `root_name_changed`，页面重新确认。**重叠**：Worker 遍历选中根的祖先链（≤ 32 级）与该 owner 同一 `provider_subject` 下每个 active 根的祖先链；选中根等于、位于或包含任一 active 根 → `root_overlaps_existing`。选中根下已有与 track 同名的子目录 → `onboard_track_name_conflict`，页面改名后重试。
+   - 失败：调用 `fail`（独立事务）：行置 `failed`，已创建对象列为**孤儿**（ID、角色、时间），页面显示“已在 Drive 中创建但未启用”。Whimwren 不删除、不移入回收站；30 分钟内可在同一 attempt 重试（复用），过期后删除行内凭据信封，token 计为孤儿（§2.4 第 8 项）。
 6. **激活事务 `clued_storage_onboard_v1(activate)`**（原生会话，`session_id` 与 begin 相同，未过期）：取 `owner‖root` advisory 锁（与现有包装器同键），复查行状态、effect 完整、根 ID 不属于任何 active profile，且不在 Worker 报告的祖先链中出现任何 active 根。随后依次，每步各有 Receipt 与 Event，任一步失败整体回滚（之后由 Worker 调 `fail`）：
    1. **Project**：经 `clued_private.project_mutation_core` 当前定义（`p_binding_id = null`，原生 Owner）创建，名称“Clued 资料中心：<目录名>”。
    2. **Decision**：经 `clued_private.record_mutation_core` 创建 `record_type='decision'`、`authority='user_explicit'`、`canonical_scope='project:<id>'`，输入带 `user_confirmed: true`；正文 = 第 1 步说明全文 + 根 ID / 名称 + tracks + 两个勾选项；字段记 `onboard_attempt_id`、`disclosure_version`、`disclosure_sha256`。此后所有复查 `resource_center_decision_current_v1` 都指向它。
@@ -408,14 +408,14 @@ C1阶段2后，无用户会话的Worker存储后台及manifest内Binding调用�
 
 ### 8.2 “正常使用”开关（`page.tsx`）
 
-**现状**（`25cfe793`）：四个独立开关“查看目录结构”（`read`）、“读正文”（`read_content`，仅 Clued 创建的文本）、“改名和移动文件”（`modify`，`page.tsx:59-61`）、P4 新增的“覆盖文件内容”（`overwrite`，`:14, 64-66`）。
+**现状**（`25cfe793`）：四个独立开关“查看目录结构”（`read`）、“读正文”（`read_content`，仅 Whimwren 创建的文本）、“改名和移动文件”（`modify`，`page.tsx:59-61`）、P4 新增的“覆盖文件内容”（`overwrite`，`:14, 64-66`）。
 
 1. 顶部一个开关 **“正常使用”**：开启 = 读取授权 `{read, read_content}` + `normal/1`；二进制上传随之可用（§6.1）。原四个开关移入“高级”，行为不变；“正常使用”不开启 `modify` 或 `overwrite`。
 2. 连接为 `normal`：说明确认后调用 `clued_storage_normal_use_v1`（`enable` / `disable`，CAS `read_generation`，携带 `disclosure_version`）。连接为 `legacy`：同一说明确认后跳转 Google 同意页（`normal` 集合），`complete` 授予 `normal` 时同一事务建立读取授权；授予 `legacy` 时只更新凭据，开关保持关闭并提示原因。
 3. 关闭：读取授权回到 `{read}`（Q8），停止读正文、全文搜索与上传；不改 token scope。“撤回全部文件读取授权”与“断开连接”执行 §2.4 第 6 项，文案含“断开该 Google 账号在 Clued 中的所有连接”。
 4. 额度：开关下显示每小时读取 / 上传额度，64 MiB / 256 MiB / 1 GiB 三档与自定义（N4）。
 
-**数据**：`storage_read_access_v1` 新增不可变列 `content_profile text not null default 'text/1' check (… in ('text/1','normal/1'))`，读判定器返回。Worker 只有在 `normal/1` **且** `provider_scope_profile = normal` 时启用非 Clued 文件、非文本格式、全文搜索与二进制上传（§6.1）。说明中的目录名取服务端从 Drive 读到的实际名称（m-b），不用固定文字。已有 `read_content` 授权不自动升级（Q10）。等级变更复制读取授权时（`…storage_modify_level_v1.sql:220` 起）须同时复制 `content_profile`。
+**数据**：`storage_read_access_v1` 新增不可变列 `content_profile text not null default 'text/1' check (… in ('text/1','normal/1'))`，读判定器返回。Worker 只有在 `normal/1` **且** `provider_scope_profile = normal` 时启用非 Whimwren 文件、非文本格式、全文搜索与二进制上传（§6.1）。说明中的目录名取服务端从 Drive 读到的实际名称（m-b），不用固定文字。已有 `read_content` 授权不自动升级（Q10）。等级变更复制读取授权时（`…storage_modify_level_v1.sql:220` 起）须同时复制 `content_profile`。
 
 **说明文案（`clued.storage-normal-use-disclosure/1`，改动即升版本）**：
 
@@ -476,7 +476,7 @@ N0–N4 全部完成并经 Owner 真实验收后，才开工 P5 / P6 / P7。P4 �
 | Q1 | 新连接是否默认开启正常使用 | 连接表单预先勾选，用户可取消（不变） |
 | Q2 | 二进制上传等级 | 沿用 `create_file`（不变）；另须“正常使用”开启（§6.1，M3 澄清，不新增写入等级） |
 | Q3 | 上传上限与暂存 | 20 MiB，R2 加密暂存（不变）；传输为签名暂存 URL 或内联（§6.2） |
-| Q4 | PDF 与原始字节 | **改判**：PDF 默认服务端文字提取、按页范围读取，大 PDF 可逐页读；ODF 走同一 zip / XML 路径；原始字节只通过 Clued 签名的短时下载链接（`resource_link`），不内联长 base64，不给 provider URL |
+| Q4 | PDF 与原始字节 | **改判**：PDF 默认服务端文字提取、按页范围读取，大 PDF 可逐页读；ODF 走同一 zip / XML 路径；原始字节只通过 Whimwren 签名的短时下载链接（`resource_link`），不内联长 base64，不给 provider URL |
 | Q5 | Office 默认行为 | 默认文本提取（不变）；raw 改为下载链接 |
 | Q6 | 超限图片与 HEIC | Drive 缩略图（专用 builder）→ Cloudflare Images binding（按转换计费，有免费额度）→ 拒绝（§4.2） |
 | Q7 | 额度默认值 | §7.1（不变） |

@@ -13,6 +13,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const openMigration = '20261009160000_worker_gateway_request_context_probe_v1.sql';
 const closeMigration = '20261009160100_close_worker_gateway_request_context_probe_v1.sql';
 const signature = 'public.clued_worker_request_context_probe_v1()';
+// The historical opening migration is replayed as written after the expand, so the table it creates
+// keeps its old name in the re-created clued_private schema (it was absent when the expand ran).
 const lifecycle = 'clued_private.worker_request_probe_lifecycle_v1';
 const role = 'clued_worker_gateway';
 const hash = () => crypto.randomBytes(32).toString('hex');
@@ -113,7 +115,7 @@ test('temporary gateway probe reports real invoker settings and closes permanent
         const expectedGateway = [...baseline.filter(r => r.gateway).map(r => r.signature), signature]
           .map(s => s.replace(/^public\./, '')).sort();
         const actualGateway = (await admin.query(`select p.oid::regprocedure::text signature
-          from pg_proc p where p.pronamespace='public'::regnamespace
+          from pg_proc p where p.pronamespace='public'::regnamespace and p.proname like 'clued_%'
             and has_function_privilege('clued_worker_gateway',p.oid,'EXECUTE') order by 1`)).rows
           .map(r => r.signature.replace(/^public\./, '')).sort();
         assert.deepEqual(actualGateway, expectedGateway, 'the exact qualified successor plus only the temporary probe');

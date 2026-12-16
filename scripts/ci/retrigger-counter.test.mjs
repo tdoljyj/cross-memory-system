@@ -31,8 +31,11 @@ const stagingRefs = '/git/matching-refs/heads/clued-train/staging';
 const classicProtection = '/branches/main/protection';
 const workflowBot = { login: 'github-actions[bot]', type: 'Bot' };
 const admissionBot = { login: 'clued-admission[bot]', type: 'Bot' };
+// Whimwren rename B4-2：列车 App 私钥所在环境新旧两个都读（旧环境的历史时段 + 新环境的 B4-2 起时段）。
 const environment = 'clued-admission';
-const deployments = '/deployments?environment=' + environment + '&ref=main';
+const environments = ['clued-admission', 'whimwren-admission'];
+const deploymentRoute = env => '/deployments?environment=' + env + '&ref=main';
+const deployments = deploymentRoute(environment);
 const requiredRule = (...contexts) => ({ type: 'required_status_checks', ruleset_id: 10, parameters: {
   required_status_checks: [{ context: trainCheckName, integration_id: trainApp.id },
     ...contexts.map(context => ({ context, integration_id: actionsApp.id }))],
@@ -83,8 +86,9 @@ function deploymentsData(pageOf, pageSize = 100) {
     }
     return rows;
   };
-  return (query, { after } = {}) => {
-    const nodes = walk(page(deployments)).map(d => {
+  // env：GraphQL 按环境分开查，每个环境只回放它自己那份录制的部署列表（B4-2 之前只录了旧环境，新环境自然是空的）。
+  return (query, { after, env = environment } = {}) => {
+    const nodes = walk(page(deploymentRoute(env))).filter(d => d.environment === env).map(d => {
       const statuses = walk(page('/deployments/' + d.id + '/statuses'));
       return { databaseId: d.id, createdAt: d.created_at, environment: d.environment, ref: d.ref ? { name: d.ref } : null,
         statuses: { totalCount: statuses.length, nodes: statuses.slice(0, 100).map(s => ({ state: String(s.state).toUpperCase(),
@@ -223,8 +227,11 @@ function fixture(specs, options) {
   f.set(stagingRefs, head ? [{ ref: 'refs/heads/' + staging, object: { sha: head, type: 'commit' } }] : []);
   f.set(activity(staging), [...stagingRows].reverse());
   // 列车身份的持有作业：一个自动发起的作业覆盖整段窗口。
-  f.objects.set('/environments/' + environment, { name: environment, deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } });
-  f.set('/environments/' + environment + '/deployment-branch-policies', { total_count: 1, branch_policies: [{ id: 1, name: 'main', type: 'branch' }] });
+  // 两个私钥环境都要能读到（分支策略都恰为 main）；持有时间段只录在旧环境，新环境此时没有部署。
+  for (const env of environments) {
+    f.objects.set('/environments/' + env, { name: env, deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } });
+    f.set('/environments/' + env + '/deployment-branch-policies', { total_count: 1, branch_policies: [{ id: 1, name: 'main', type: 'branch' }] });
+  }
   f.objects.set('/actions/runs/9001', run(9001, B, { event: 'workflow_run', actor: owner, triggering_actor: owner }));
   const log_url = 'https://github.com/' + repo + '/actions/runs/9001/job/9002';
   f.set(deployments, [{ id: 9101, ref: 'main', environment, created_at: at(0) }]);
@@ -846,6 +853,33 @@ test('E1 #1620 原样：落地与暂存推送都在自动发起的持有身份�
   assert.ok(report.executor_runs.some(r => r.run === landingRun && r.job === landingJob && r.manual === false && r.event === 'workflow_run'));
 });
 
+test('B4-2 两个私钥环境都查（分支策略与部署持有时间段），只在新环境的时段同样覆盖落地推送', async () => {
+  const f = fixture();
+  const asked = [], graphql = f.api.graphql;
+  f.api.graphql = async (query, variables) => { asked.push(variables.env); return graphql(query, variables); };
+  // 持有作业只在 whimwren-admission：旧环境一条部署记录都没有，落地推送仍须靠新环境的时段被证实。
+  const log_url = 'https://github.com/' + repo + '/actions/runs/9001/job/9002';
+  f.set(deployments, []);
+  f.set(deploymentRoute('whimwren-admission'), [{ id: 9201, ref: 'main', environment: 'whimwren-admission', created_at: at(0) }]);
+  f.set('/deployments/9201/statuses', [{ id: 2, state: 'success', created_at: at(8), log_url }, { id: 1, state: 'in_progress', created_at: at(0), log_url }]);
+  const result = await collectWith(f);
+  assert.deepEqual([...new Set(asked)].sort(), [...environments].sort(), '部署持有时间段两个环境各查一遍');
+  assert.deepEqual(f.calls.filter(route => /^\/environments\/[^/]+$/.test(route)).sort(),
+    environments.map(env => '/environments/' + env).sort(), '两个环境的元数据都核');
+  assert.deepEqual(f.calls.filter(route => /^\/environments\/[^/]+\/deployment-branch-policies\?/.test(route)).sort(),
+    environments.map(env => page('/environments/' + env + '/deployment-branch-policies')).sort(), '两个环境的部署分支策略都核');
+  assert.deepEqual(result.unverified, []);
+  assert.equal(result.prs[0].proven, true);
+  assert.equal(result.current_streak, 1);
+});
+
+test('B4-2 新环境 whimwren-admission 的部署分支策略不止 main 时报错', async () => {
+  const f = fixture();
+  f.set('/environments/whimwren-admission/deployment-branch-policies', { total_count: 2, branch_policies: [
+    { id: 1, name: 'main', type: 'branch' }, { id: 2, name: 'release/*', type: 'branch' }] });
+  await assert.rejects(collectWith(f), /环境 whimwren-admission 的部署分支策略须恰为 main/);
+});
+
 test('E2 与在途时段相交的人工 workflow_dispatch（clued-train-hosted，actor User）记 user-action 并进销账', async () => {
   const l = live();
   const id = 9000000001, runId = 9000000002, log_url = 'https://github.com/' + repo + '/actions/runs/' + runId + '/job/9000000003';
@@ -1268,7 +1302,9 @@ test('P2b 二级限流先按 Retry-After 等，连续再撞且无 Retry-After �
 test('P3 没有自定读取上限：执行者段两万多次读取照常出数', async () => {
   const f = fixture();
   const total = 201 * 100, first = 50_000_000;
-  f.api.graphql = async (query, { after } = {}) => {
+  f.api.graphql = async (query, { after, env = environment } = {}) => {
+    // 部署只录在旧环境；B4-2 双读后新环境也要查一遍，这里给空连接（两万多次读取只数旧环境那份，够两万）。
+    if (env !== environment) return { repository: { deployments: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } };
     const offset = after ? Number(after) : 0, size = Math.min(100, total - offset);
     return { repository: { deployments: { pageInfo: { hasNextPage: offset + size < total, endCursor: String(offset + size) },
       nodes: Array.from({ length: size }, (_, i) => ({ databaseId: first + offset + i, createdAt: at(3), environment, ref: null,
@@ -1424,4 +1460,12 @@ test('6f90b7e2-T4 整轮报错也输出 coverage：请求数与按段计数', as
   assert.match(out.error, /规则集读取失败/);
   assert.equal(out.coverage?.requests, 4);
   assert.equal(out.coverage?.stages?.rules, 4);
+});
+
+test('whimwren B4-1a: 规则集把列车钉在新名 whimwren-train-landed 上时同样认出列车 App', async () => {
+  const f = fixture();
+  f.mainRule.parameters.required_status_checks[0].context = 'whimwren-train-landed';
+  const result = await collectWith(f);
+  assert.equal(result.train_landing, 'enabled');
+  assert.equal(result.prs[0].proven, true);
 });

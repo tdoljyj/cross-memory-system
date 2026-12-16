@@ -296,3 +296,47 @@ test('provision SQL enforces ownership, isolated registration and immutable repl
     await removeTestDirectory(resolved);
   }
 });
+
+// The rename expand leaves views and SQL wrappers under the old names and moves the table, the trigger and the
+// successor to the new ones; the catalog checks in the provision SQL must find the real objects, not the shims.
+test('provision catalog checks find the trigger and successor after the rename expand', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'kooyumi-provision-expand-'));
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: crypto.randomBytes(32).toString('hex'),
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS, '--locale=C'], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
+    onLog() {}, onError() {},
+  });
+  const clients = [];
+  try {
+    await startCluster(server);
+    const db = server.getPgClient(); clients.push(db); await db.connect();
+    await db.query(`create role anon nologin; create role authenticated nologin;
+      create role service_role nologin bypassrls; create role authenticator nologin noinherit;
+      create schema auth; create schema extensions; create extension pgcrypto with schema extensions;
+      create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,banned_until timestamptz,deleted_at timestamptz);
+      create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+      create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
+      grant usage on schema auth,extensions to anon,authenticated,service_role;
+      grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
+    const migrations = (await fs.readdir(path.join(root, 'supabase/migrations'))).filter(name => name.endsWith('.sql')).sort();
+    assert.ok(migrations.includes('20261217000000_whimwren_db_rename_expand_v1.sql'), 'the full chain includes the rename expand');
+    for (const name of migrations) {
+      try { await db.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
+      catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
+    }
+    await db.query(buildProvisionSql(metadata()));
+    const verified = await db.query(buildVerificationSql(metadata()));
+    const rows = (Array.isArray(verified) ? verified : [verified]).flatMap(result => result.rows);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].credential_generation, '1');
+    assert.equal(rows[0].expected_credential_active, true);
+    assert.equal(rows[0].identity_is_not_active_proof, true);
+  } finally {
+    for (const client of clients.reverse()) await client.end().catch(() => {});
+    await stopCluster(server);
+    const resolved = path.resolve(directory);
+    const temporaryRoot = path.resolve(os.tmpdir()) + path.sep;
+    assert.ok(resolved.startsWith(temporaryRoot) && path.basename(resolved).startsWith('kooyumi-provision-expand-'));
+    await removeTestDirectory(resolved);
+  }
+});

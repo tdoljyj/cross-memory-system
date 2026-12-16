@@ -1,4 +1,4 @@
-# Unified KooYomi Skill and connection authorization — candidate rollout
+# Unified Whimwren Skill and connection authorization — candidate rollout
 
 Status: implementation candidate. This document does not activate production,
 accept the entire A01–A24 suite, publish a TM19 subject, or restart P6.
@@ -87,18 +87,18 @@ Owner-imported independent ES256 signing key is separate from both issuer secret
 If verification fails, stop that key's cutover. Keep the new generation and the bounded old generation's
 observed state, diagnose once, and repair forward. Do not reactivate a retired generation, recover a proof
 from historical receipts, or return to direct identity-as-proof authentication. Record exact generations,
-Worker deployment and rejection evidence through KooYomi without storing either secret or proof.
+Worker deployment and rejection evidence through Whimwren without storing either secret or proof.
 
 `skills/whimwren/SKILL.md` is the single maintained entry, with operation-specific
 references. It grants no privileges. A human retains their existing Supabase
-identity. Each independently consented OAuth grant has its own KooYomi Binding,
+identity. Each independently consented OAuth grant has its own Whimwren Binding,
 even when the same client identifier is reused. Permissions are exact
 resource/action/environment tuples, and a workflow label never expands them.
 
 The maintained OAuth component is pinned to
 `@cloudflare/workers-oauth-provider` 0.10.3. Human Supabase sessions stay on the
-KooYomi account/consent path. The component encrypts the per-connection internal
-Binding secret in provider props. Only a hash is stored by the KooYomi database.
+Whimwren account/consent path. The component encrypts the per-connection internal
+Binding secret in provider props. Only a hash is stored by the Whimwren database.
 
 ## Actual targets and prerequisites
 
@@ -247,7 +247,7 @@ Restoring Skill files affects instructions only and must never restore revoked
 business permissions. Previously returned data cannot be recalled by revocation.
 
 A standard OAuth token revocation conservatively revokes the entire associated
-KooYomi connection. The provider validates the client/token first; KooYomi commits
+Whimwren connection. The provider validates the client/token first; Whimwren commits
 its immediate database denial before KV deletion or a success response. A
 missing trusted grant reference or failed database revocation produces an error,
 not a success acknowledgement. Other independently consented connections remain

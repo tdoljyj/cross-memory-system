@@ -55,7 +55,7 @@ CI 停摆（看板第 26 行缺口②）：开着的非草稿 PR 当前 head 上
 怎样算“真跑”：
 
 - 算：已完成且结论为 success、failure 或 timed_out 的运行；或已经开始、还在进行并且已跑满 10 分钟的运行（刚开始的可能是马上被后一次取代而取消的副本，不算）。常驻“native”发布按作业计：同一个作业发布两次是一次真跑。
-- 不算：skipped、cancelled（被取代的取消副本）、neutral、排队中未开始的；常驻自己的控制检查——以 `kooyumi-` 开头的检查（`kooyumi-work-admission` 每次尝试都会重发一次准入，`kooyumi-admission-verified`、`kooyumi-merge-slot` 在第 8 段每次复查都重发）和 kind 为 `native-work-admission`、`control` 的；转发托管结果的常驻检查（kind 含 relay）；各工作流里的 `admission-gate`（等 Clued 准入，不是 CI 工作）。
+- 不算：skipped、cancelled（被取代的取消副本）、neutral、排队中未开始的；常驻自己的控制检查——以 `kooyumi-` 开头的检查（`kooyumi-work-admission` 每次尝试都会重发一次准入，`kooyumi-admission-verified`、`kooyumi-merge-slot` 在第 8 段每次复查都重发）和 kind 为 `native-work-admission`、`control` 的；转发托管结果的常驻检查（kind 含 relay）；各工作流里的 `admission-gate`（等 Whimwren 准入，不是 CI 工作）。
 - 常驻的检查靠 `external_id` 的 `independent-ci:<kind>:` 前缀认出（扫描类是 `staged`，第 N 次尝试写在 `:aN`）。
 
 怎样对上同一项检查：常驻的 `gitleaks`、`trivy`、`contract-placement` 与托管（自建池上的工作流）作业 `gitleaks-hosted-executor`、`trivy-hosted-executor`、`contract-placement-hosted-executor` 是同一项检查（去掉 `-hosted-executor` 或 ` (hosted)` 后缀）。其余托管作业按“工作流文件::作业名”区分，所以不同工作流里同名的作业是不同的检查。
@@ -77,4 +77,4 @@ CI 停摆（看板第 26 行缺口②）：开着的非草稿 PR 当前 head 上
 - 重复执行只看每个 PR 当前的 head；同一 PR 以前被强推替换掉的 head 不读。常驻第 2 次尝试里重跑的扫描、托管与常驻并行跑的扫描都算真跑；常驻自动尝试 2 是 Owner 决定 `1b5d3687` 允许的重跑，面板照实列出，由人判断。
 - 4 台 Linux 全部被占满超过 5 分钟时，新一轮会取消还在排队的面板作业，面板暂时停更，期间的常驻停机也不会告警。
 - GitHub 的定时触发可能推迟；离线判定需要连续两轮，通常在 10–15 分钟，推迟时更晚。
-- Task `679a0c2b` 里尚未完成的部分：不稳定测试识别与隔离、在 KooYomi 里查询面板、抽查批次数字与执行器账本一致、告警送达的实测。
+- Task `679a0c2b` 里尚未完成的部分：不稳定测试识别与隔离、在 Whimwren 里查询面板、抽查批次数字与执行器账本一致、告警送达的实测。

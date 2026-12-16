@@ -51,15 +51,15 @@ test('global-scope record and Event changes invalidate and rebuild both Global p
     const hostToken = hash();
     const builderToken = hash();
     await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'global-inv@example.invalid',now())", [userId]);
-    await admin.query(`insert into public.clued_agent_bindings
+    await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Host',$2,array['context:read','context:write','audit:read'],array['*'])`,
     [userId, hostToken]);
-    const builderId = (await admin.query(`insert into public.clued_agent_bindings
+    const builderId = (await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'system','Projection Builder',$2,array['context:read'],array['*']) returning id`,
     [userId, builderToken])).rows[0].id;
-    await admin.query(`insert into clued_private.projection_builder_grants
+    await admin.query(`insert into whimwren_private.projection_builder_grants
       (binding_id,user_id,target_scope,projection_key,granted_by)
       values($1,$2,'global','global.priority_frontier','owner-approved-test'),
             ($1,$2,'global','global.__aggregate__','owner-approved-test')`, [builderId, userId]);
@@ -73,28 +73,28 @@ test('global-scope record and Event changes invalidate and rebuild both Global p
     await setWorkerGatewayCaller(workerCaller);
     const rpc = async (token, name, input = {}) =>
       await workerGatewayRpc(workerCaller,name,token,input);
-    const write = (input) => rpc(hostToken, 'clued_record_mutate', input);
+    const write = (input) => rpc(hostToken, 'whimwren_record_mutate', input);
 
     const heads = async () => ({
       'global.priority_frontier': { inv: 0, res: 0 }, 'global.__aggregate__': { inv: 0, res: 0 },
       ...Object.fromEntries((await admin.query(`select projection_key,
           invalidation_revision::int inv,resolved_through_revision::int res
-        from clued_private.projection_invalidation_heads
+        from whimwren_private.projection_invalidation_heads
         where user_id=$1 and target_scope='global'`, [userId])).rows
         .map((row) => [row.projection_key, { inv: row.inv, res: row.res }])),
     });
     const digestStatus = async () => Object.fromEntries(((await admin.query(
-      'select clued_watchdog.projection_watchdog_snapshot() value')).rows[0].value.projections)
+      'select whimwren_watchdog.projection_watchdog_snapshot() value')).rows[0].value.projections)
       .map((row) => [row.projection_key, row.source_digest_status]));
     // Drain the refresh queue exactly as the Worker does: claim → apply until idle.
     const drain = async () => {
       const applied = [];
       for (let round = 0; round < 6; round += 1) {
-        await admin.query(`update clued_private.projection_refresh_jobs set next_attempt_at=now()
+        await admin.query(`update whimwren_private.projection_refresh_jobs set next_attempt_at=now()
           where user_id=$1 and status in ('queued','failed')`, [userId]);
-        const claim = await rpc(builderToken, 'clued_mcp_projection_refresh_claim');
+        const claim = await rpc(builderToken, 'whimwren_mcp_projection_refresh_claim');
         if (!claim.lease_id) return applied;
-        const result = await rpc(builderToken, 'clued_mcp_projection_refresh_apply', {
+        const result = await rpc(builderToken, 'whimwren_mcp_projection_refresh_apply', {
           projection_key: claim.projection_key, lease_id: claim.lease_id,
           expected_invalidation_revision: claim.expected_invalidation_revision,
           expected_source_vector_digest: claim.expected_source_vector_digest,
@@ -139,7 +139,7 @@ test('global-scope record and Event changes invalidate and rebuild both Global p
     assert.deepEqual(await drain(), [], 'a rebuild must not enqueue another rebuild');
     assert.deepEqual(await heads(), baseline);
     assert.equal((await admin.query(`select type_fields->'source_task'->>'id' id
-      from public.clued_memories where user_id=$1
+      from public.whimwren_memories where user_id=$1
         and type_fields->>'projection_key'='global.priority_frontier'`, [userId])).rows[0].id,
     taskId);
 
@@ -164,16 +164,16 @@ test('global-scope record and Event changes invalidate and rebuild both Global p
       mutation: { closure_summary: 'Superseded by global.priority_frontier' },
     })).status, 'committed');
     assertInvalidatedBoth(afterCreate, await heads(), 'global State close');
-    assert.equal((await admin.query(`select count(*)::int n from clued_private.projection_refresh_jobs
+    assert.equal((await admin.query(`select count(*)::int n from whimwren_private.projection_refresh_jobs
       where user_id=$1 and status='queued'`, [userId])).rows[0].n, 2);
     await drain();
     const afterClose = await assertCurrent('after State close rebuild');
-    assert.equal((await rpc(hostToken, 'clued_mcp_mtpe_snapshot')).selected_frontier.record_id, taskId);
+    assert.equal((await rpc(hostToken, 'whimwren_mcp_mtpe_snapshot')).selected_frontier.record_id, taskId);
 
     // A global work_log Event (direct carrier) also invalidates both projections.
-    const restored = await rpc(hostToken, 'clued_mcp_restore', {
+    const restored = await rpc(hostToken, 'whimwren_mcp_restore', {
       context_key: 'global', response_view: 'structured' });
-    const event = await rpc(hostToken, 'clued_mcp_append_event', {
+    const event = await rpc(hostToken, 'whimwren_mcp_append_event', {
       context_key: 'global', session_token: restored.session_token, base_version: restored.version,
       event_type: 'action', payload: { marker: 'global direct action' }, idempotency_key: uuid(),
     });
@@ -184,7 +184,7 @@ test('global-scope record and Event changes invalidate and rebuild both Global p
 
     // Project-scoped changes keep their existing invalidation of both projections.
     const projectId = uuid();
-    assert.equal((await rpc(hostToken, 'clued_project_mutate_v2', {
+    assert.equal((await rpc(hostToken, 'whimwren_project_mutate_v2', {
       operation: 'create', canonical_project_id: projectId, project_schema_version: 2,
       recognition: { confidence: 1, reason: 'Explicit synthetic Project fixture', source: 'v2_agent_recognition', source_refs: [] },
       idempotency_key: uuid(),

@@ -55,7 +55,7 @@ test("terminal restore binds explicit intent to the exact closeout Receipt", { t
     await admin.query(
       "insert into auth.users(id,email,email_confirmed_at) values($1,'restore@example.invalid',now())",
       [userId]);
-    await admin.query(`insert into public.clued_agent_bindings(
+    await admin.query(`insert into public.whimwren_agent_bindings(
       user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Terminal restore test',$2,
         array['context:read','context:write'],array['global'])`, [userId, tokenHash]);
@@ -66,7 +66,7 @@ test("terminal restore binds explicit intent to the exact closeout Receipt", { t
     // Worker transport is distinct from anonymous CI doors and permission-denial probes.
     const workerCaller=server.getPgClient();clients.push(workerCaller);await workerCaller.connect();
     await setWorkerGatewayCaller(workerCaller);
-    const rpc = input => workerGatewayRpc(workerCaller,'clued_record_mutate',tokenHash,input);
+    const rpc = input => workerGatewayRpc(workerCaller,'whimwren_record_mutate',tokenHash,input);
     const base = {
       record_type: "task", record_schema_version: 1, scope: "global",
       authority: "user_explicit", user_confirmed: true,
@@ -120,7 +120,7 @@ test("terminal restore binds explicit intent to the exact closeout Receipt", { t
     assert.equal(reopened.status, "committed", JSON.stringify(reopened));
     assert.equal(reopened.replayed, false);
     const audit = (await admin.query(
-      "select * from clued_private.record_reopen_audit where record_id=$1",
+      "select * from whimwren_private.record_reopen_audit where record_id=$1",
       [recordId])).rows;
     assert.equal(audit.length, 1);
     assert.equal(audit[0].terminal_receipt_id, terminalReceipt);
@@ -143,7 +143,7 @@ test("terminal restore binds explicit intent to the exact closeout Receipt", { t
     assert.equal(newerClose.status, "committed");
     assert.equal((await rpc(authorized)).receipt_id, reopened.receipt_id);
     const current = (await admin.query(
-      "select lifecycle_status,version,receipt_id from public.clued_memories where id=$1",
+      "select lifecycle_status,version,receipt_id from public.whimwren_memories where id=$1",
       [recordId])).rows[0];
     assert.equal(current.lifecycle_status, "completed");
     assert.equal(current.version, "4");
@@ -158,7 +158,7 @@ test("terminal restore binds explicit intent to the exact closeout Receipt", { t
     }
     const [a, c, b] = connections;
     const invoke = async (client, input) => (await client.query(
-      'select public.clued_record_mutate($1,$2) value', [tokenHash, input])).rows[0].value;
+      'select public.whimwren_record_mutate($1,$2) value', [tokenHash, input])).rows[0].value;
     const waitLocked = async (client) => {
       const deadline = Date.now() + 10000;
       while (Date.now() < deadline) {
@@ -187,11 +187,11 @@ test("terminal restore binds explicit intent to the exact closeout Receipt", { t
     assert.equal(concurrentReplay.replayed, true);
     await b.query('commit');
     const finalRow = (await admin.query(
-      'select version,lifecycle_status,receipt_id from public.clued_memories where id=$1', [recordId])).rows[0];
+      'select version,lifecycle_status,receipt_id from public.whimwren_memories where id=$1', [recordId])).rows[0];
     assert.equal(finalRow.version, '6');
     assert.equal(finalRow.lifecycle_status, 'completed');
     assert.equal(finalRow.receipt_id, concurrentClose.receipt_id);
-    assert.equal((await admin.query('select count(*) from clued_private.record_reopen_audit where record_id=$1',
+    assert.equal((await admin.query('select count(*) from whimwren_private.record_reopen_audit where record_id=$1',
       [recordId])).rows[0].count, '2');
     const changedRetry = await rpc({ ...concurrentRestore, reopen_reason: 'Changed payload' });
     assert.equal(changedRetry.error_code, 'IDEMPOTENCY_KEY_CONFLICT');
@@ -200,13 +200,13 @@ test("terminal restore binds explicit intent to the exact closeout Receipt", { t
     await human.query('set role authenticated');
     await human.query("select set_config('request.jwt.claim.sub',$1,false)", [userId]);
     const ownerWrite = async () => (await human.query(
-      'select public.clued_user_record_mutate($1,$2) value', [{ ...base, operation: 'create',
+      'select public.whimwren_user_record_mutate($1,$2) value', [{ ...base, operation: 'create',
         idempotency_key: uuid(), source_refs: [], source_unavailable_reason: null,
         mutation: { title: 'Human fixture', content: 'Human fixture',
           type_fields: { execution_bucket: 'later' }, relations: {} } }, hash()])).rows[0].value;
     assert.equal((await ownerWrite()).status, 'committed');
     const countReceipts = async () => (await admin.query(
-      'select count(*) from public.clued_audit_receipts where user_id=$1', [userId])).rows[0].count;
+      'select count(*) from public.whimwren_audit_receipts where user_id=$1', [userId])).rows[0].count;
     const receiptCount = await countReceipts();
     await human.query(`select set_config('request.jwt.claims','{"client_id":"legacy-oauth"}',false)`);
     await assert.rejects(ownerWrite, /direct_human_session_required/);

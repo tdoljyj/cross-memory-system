@@ -183,8 +183,8 @@ test('C2-4, C2-6, C2-7: the publisher compiler accepts this release workflow and
       "(inputs.mode == 'migrate' || ((inputs.mode == 'deploy' || inputs.mode == 'release') && github.run_attempt == '1'))", "inputs.mode != ''"))],
     ['C2-4: the push branch on a schedule', withCondition(RELEASE_JOB_CONDITION.replace("github.event_name == 'push'", "github.event_name == 'schedule'"))],
     ['C2-4: a push trigger', (value) => { value.on.push = { branches: ['main'] }; }],
-    ['C2-6: the deploy token required', (value) => { value.on.workflow_call.secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 = { required: true }; }],
-    ['C2-6: the deploy token not declared', (value) => { delete value.on.workflow_call.secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2; }],
+    ['C2-6: the deploy token required', (value) => { value.on.workflow_call.secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 = { required: true }; }],
+    ['C2-6: the deploy token not declared', (value) => { delete value.on.workflow_call.secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2; }],
     ['C2-7: a dispatch by anyone', withCondition(RELEASE_JOB_CONDITION.replace(
       ' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner', ''))],
     ['C2-7: a dispatch by any trigger', withCondition(RELEASE_JOB_CONDITION.replace(' && github.triggering_actor == github.repository_owner', ''))],
@@ -196,11 +196,11 @@ test('C2-4, C2-6, C2-7: the publisher compiler accepts this release workflow and
 });
 
 test('C2-6: the release call passes the deploy token by name; the migrate call does not; the call declares it optional', () => {
-  assert.deepEqual(releaseWorkflow.on.workflow_call.secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2, { required: false });
-  assert.equal(caller.jobs.release.secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2, '${{ secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2 }}');
-  assert.equal(caller.jobs.migrate.secrets.CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2, undefined);
+  assert.deepEqual(releaseWorkflow.on.workflow_call.secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2, { required: false });
+  assert.equal(caller.jobs.release.secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2, '${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}');
+  assert.equal(caller.jobs.migrate.secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2, undefined);
   assert.deepEqual(Object.keys(caller.jobs.release.secrets).sort(),
-    [...Object.keys(caller.jobs.migrate.secrets), 'CLUED_CLOUDFLARE_DEPLOY_TOKEN_V2'].sort());
+    [...Object.keys(caller.jobs.migrate.secrets), 'WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2'].sort());
   assert.doesNotMatch(callerText, /secrets:\s*inherit/);
 });
 
@@ -865,8 +865,8 @@ test('PR-B 1: the fleet call, with the called job name filled in, is the name fl
   const called = String(publish.name).replace('${{ needs.plan.outputs.fleet_key }}', key);
   assert.equal(`fleet / ${called}`, `${FLEET_JOB_PREFIX}${key}`);
   assert.deepEqual(Object.keys(callee.on), ['workflow_call'], 'only a call starts it');
-  assert.deepEqual(Object.keys(callee.on.workflow_call.secrets).sort(), ['CLUED_ATTESTATION_DATABASE_URL_V2', 'CLUED_MIGRATION_DATABASE_URL']);
-  assert.deepEqual(Object.keys(fleet.secrets).sort(), ['CLUED_ATTESTATION_DATABASE_URL_V2', 'CLUED_MIGRATION_DATABASE_URL'], 'no deploy token reaches the fleet call');
+  assert.deepEqual(Object.keys(callee.on.workflow_call.secrets).sort(), ['WHIMWREN_ATTESTATION_DATABASE_URL_V2', 'WHIMWREN_MIGRATION_DATABASE_URL']);
+  assert.deepEqual(Object.keys(fleet.secrets).sort(), ['WHIMWREN_ATTESTATION_DATABASE_URL_V2', 'WHIMWREN_MIGRATION_DATABASE_URL'], 'no deploy token reaches the fleet call');
   assert.equal(callee.concurrency, undefined, 'the caller group holds the run');
   assert.deepEqual(callee.permissions, {});
 });
@@ -893,7 +893,7 @@ test('PR-B 3: the called workflow decides in its own plan job; a failed replay s
   const { plan, 'previous-interfaces': replay, 'fleet-publish': publish } = callee.jobs;
   assert.deepEqual(Object.keys(callee.jobs), ['plan', 'previous-interfaces', 'fleet-publish']);
   assert.equal(expressionOf(plan.if), "github.ref == 'refs/heads/main'");
-  assert.equal(plan.environment, 'clued-release');
+  assert.equal(plan.environment, 'whimwren-release');
   assert.deepEqual(plan.permissions, { contents: 'read', actions: 'read' });
   assert.match(JSON.stringify(plan.steps), /fleet-plan\.mjs plan/);
   assert.match(JSON.stringify(plan.steps), /release-migrations\.mjs after-migrate/);
@@ -914,7 +914,7 @@ test('PR-B 3: the called workflow decides in its own plan job; a failed replay s
   assert.doesNotMatch(JSON.stringify(replay), /secrets\./);
   assert.equal(replay['runs-on'], 'windows-2025');
   assert.deepEqual(publish.permissions, { contents: 'write', checks: 'read', 'pull-requests': 'read', actions: 'read' });
-  assert.equal(publish.environment, 'clued-release');
+  assert.equal(publish.environment, 'whimwren-release');
   assert.deepEqual([publish.needs].flat().sort(), ['plan', 'previous-interfaces']);
   const writers = Object.entries(callee.jobs).filter(([, body]) => /write/.test(JSON.stringify(body.permissions ?? {}))).map(([id]) => id);
   assert.deepEqual(writers, ['fleet-publish']);
