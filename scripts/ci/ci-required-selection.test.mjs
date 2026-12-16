@@ -3909,7 +3909,7 @@ test('0c6f1017 run-files: a suite that does not run the executor still refuses, 
 // e4117208 (PR-2): the publish chain rehearsal runs on the paths the chain is made of, and the chain is defined in one place, fleet-plan.mjs:
 // every file of the package tree (universal.mjs selectTree, the one rule of what a package holds) and every TOOLS entry selects it, so a file
 // added to the chain later cannot reach main without the rehearsal.
-test('e4117208: fleet-publish-chain is selected by every TOOLS entry and every file selectTree takes, and runs its one file', async () => {
+test('e4117208: fleet-publish-chain is selected by every TOOLS entry and every file selectTree takes, and runs its two solo files', async () => {
   const fleet = path.join(ROOT, 'work', 'independent-ci-resident-v1', 'rollout', 'fleet');
   const { TOOLS, gitTree } = await import(pathToFileURL(path.join(fleet, 'fleet-plan.mjs')).href);
   const { selectTree } = await import(pathToFileURL(path.join(fleet, 'universal.mjs')).href);
@@ -3921,8 +3921,20 @@ test('e4117208: fleet-publish-chain is selected by every TOOLS entry and every f
   for (const input of ['apps/clued-cloud/supabase/migrations/20261002220000_owner_grants_v1.sql', '.github/workflows/clued-fleet-publish.yml']) {
     assert.ok(selectSuites('ci-suites', [input]).suites.includes('fleet-publish-chain'), input);
   }
-  const test = 'work/independent-ci-resident-v1/rollout/test/fleet-publish-chain.e2e.test.mjs';
-  assert.ok(SUITE_COMMANDS['fleet-publish-chain'].some((command) => command.argv.some((arg) => path.posix.join(command.cwd, arg) === test)), 'the suite runs the rehearsal file');
+  // Task 00d4a449: the rehearsal and the prereq-cache world are two files, each alone in a shard (soloShard, perFile).
+  for (const test of ['work/independent-ci-resident-v1/rollout/test/fleet-publish-chain.e2e.test.mjs',
+    'work/independent-ci-resident-v1/rollout/test/fleet-publish-prereq-cache.e2e.test.mjs']) {
+    assert.ok(SUITE_COMMANDS['fleet-publish-chain'].some((command) => command.soloShard && command.perFile && command.argv.some((arg) => path.posix.join(command.cwd, arg) === test)), `the suite runs ${test} as a solo shard`);
+  }
+  // resident-node's {tests:rollout/test} must not take either of them (the split added the second file).
+  const resident = path.join(ROOT, 'work', 'independent-ci-resident-v1');
+  const expanded = selection.expandArgv(['node', '--test', '{tests:rollout/test}'], { cwd: resident, root: ROOT, base: 'f'.repeat(40), hosted: false });
+  // positive control: the directory is expanded to its other test files
+  assert.ok(expanded.some((arg) => arg.endsWith('fleet-upgrade.test.mjs')), 'rollout/test expansion includes fleet-upgrade.test.mjs');
+  // exclusion: both split files are excluded
+  for (const name of ['fleet-publish-chain.e2e.test.mjs', 'fleet-publish-prereq-cache.e2e.test.mjs']) {
+    assert.ok(!expanded.some((arg) => arg.endsWith(name)), `resident-node's rollout/test list leaves out ${name}`);
+  }
   assert.deepEqual(selection.suitePlatforms('fleet-publish-chain'), ['win32']);
   assert.equal(selection.SUITE_APP_DEPENDENCIES['fleet-publish-chain'], 'apps/clued-cloud');
 });

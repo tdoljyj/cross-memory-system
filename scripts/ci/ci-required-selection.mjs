@@ -508,10 +508,12 @@ export const SUITE_COMMANDS = {
     'tests/fleet-previous-contract-db.test.mjs', 'tests/pg-cluster-pgctl-db.test.mjs', 'tests/fleet-installer-windows-db.test.mjs',
     '../../scripts/ci/clued-independent-supervisor.test.mjs', '../../scripts/runner/qualify-work-handover.test.mjs',
     'tests/resource-center-daily-install.test.mjs', 'tests/ci-connection-renew-splice.test.mjs'] }],
-  // The publish chain rehearsal: one file, one world (a real bare origin, PostgreSQL with every migration, the workflow's own command line).
-  // perFile: the file is ended only one limit after its last progress, not for its length (the whole file runs ~20 minutes, T4 alone ~15).
+  // The publish chain rehearsal: two files, each its own world (a real bare origin, PostgreSQL with every migration, the workflow's
+  // own command line), and each alone in a shard (soloShard): the chain file runs ~8 minutes, the prereq cache file ~15.
+  // perFile: a file is ended only one limit after its last progress, not for its length.
   'fleet-publish-chain': [{ cwd: 'apps/clued-cloud', perFile: true, soloShard: true, argv: ['node', '--test',
-    '../../work/independent-ci-resident-v1/rollout/test/fleet-publish-chain.e2e.test.mjs'] }],
+    '../../work/independent-ci-resident-v1/rollout/test/fleet-publish-chain.e2e.test.mjs',
+    '../../work/independent-ci-resident-v1/rollout/test/fleet-publish-prereq-cache.e2e.test.mjs'] }],
   'production-schema': [
     { cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/ci-connection-renew-db.test.mjs'] },
     { cwd: 'apps/clued-cloud', argv: ['node', '--test', 'tests/production-schema-drift.test.mjs'] },
@@ -849,9 +851,11 @@ export function wallSeconds(seconds, concurrency = 1) {
 const missingBase = (base) => !base || /^0+$/.test(base);
 const BASE_REQUIRED = 'CI_BASE_SHA is required for this suite';
 const TEST_LIST = /^\{tests:(.+)\}$/;
-// fleet-publish-chain.e2e.test.mjs runs only in the fleet-publish-chain suite (win32): it rehearses the whole publish chain,
-// needs the clued-cloud dependencies and a Windows world; resident-node's {tests:rollout/test} must not take it (task e4117208 T4).
-const EXCLUDED_TEST_FILES = new Set(['rollout/test/fleet-publish-chain.e2e.test.mjs']);
+// fleet-publish-chain.e2e.test.mjs and fleet-publish-prereq-cache.e2e.test.mjs run only in the fleet-publish-chain suite (win32):
+// they rehearse the whole publish chain, need the clued-cloud dependencies and a Windows world; resident-node's {tests:rollout/test}
+// must not take them (task e4117208 T4; task 00d4a449 split them into two solo shards).
+const EXCLUDED_TEST_FILES = new Set(['rollout/test/fleet-publish-chain.e2e.test.mjs',
+  'rollout/test/fleet-publish-prereq-cache.e2e.test.mjs']);
 
 // hosted: a CI job's expansion. The trusted side passes it and its core count to the candidate's (readCandidate), whose
 // environment has no GITHUB_ACTIONS (test-env.mjs keep), so both sides expand the same command alike.
