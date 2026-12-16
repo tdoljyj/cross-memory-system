@@ -19,6 +19,10 @@ test('publisher Source: locked YAML compilation reproduces full registered bytes
     assert.deepEqual(compilePublisherSource(file,p.source_yaml,{parseYaml,accepted_roles:r.roles[file][p.workflow_blob],source_kind:p.source_kind,operation:p.operation}),p);
     assert.equal(registeredPublisherSource(r,file,p.source_yaml).passed,true);
   }
+  // Whimwren rename B4-2: the two historical sources keep the old release environment; the current fleet source is the new one.
+  assert.equal(source('legacy_predecessor').workflow_definition.jobs.release.environment,'clued-release');
+  assert.equal(source('gated_successor').workflow_definition.jobs.release.environment,'clued-release');
+  assert.equal(source('fleet_replay_successor').workflow_definition.jobs.release.environment,'whimwren-release');
   const before=source('legacy_predecessor'),after=source();
   assert.deepEqual(before.workflow_definition.jobs.release.steps,after.workflow_definition.jobs.release.steps);
   assert.deepEqual(before.command_digests,after.command_digests,'existing production commands are retained');
@@ -111,6 +115,12 @@ test('publisher compiler: the fleet release is dispatched by the Owner or called
     assert.notDeepEqual(v,original,'each mutation changes the source');
     assert.throws(()=>compile(v),/unregistered publisher Source/);
   }
+  // Whimwren rename B4-2: 现行 source（fleet）的 release 作业严格要新环境 whimwren-release，与 rollback 作业同口径；
+  // 写回旧名 clued-release 被拒（只有两条历史 source 还接受旧名）。
+  const oldEnvironment=structuredClone(original);oldEnvironment.jobs.release.environment='clued-release';
+  assert.throws(()=>compile(oldEnvironment),/unregistered publisher Source: production environment/);
+  const currentEnvironment=structuredClone(original);currentEnvironment.jobs.release.environment='whimwren-release';
+  assert.equal(compile(currentEnvironment).source_kind,'fleet_replay_successor');
 });
 
 test('publisher compiler: a synthetic qualification source cannot acquire an environment or Secrets',()=>{

@@ -4869,6 +4869,7 @@ test('T2: every required job of every gate-decided workflow of the reuse table i
   assert.ok(actionsBound.length >= 4);
   // Whimwren rename B4-2: the recorded ruleset (2026-11-19) still lists the old name clued-cloud-tests; the check the
   // table now publishes for it is whimwren-cloud-tests, so the old name counts as covered by its successor.
+  // 临时豁免：Whimwren B8 删旧名后撤（改录新规则集快照、删掉这条 renamed 映射）。
   const renamed = { "clued-cloud-tests": "whimwren-cloud-tests" };
   for (const check of actionsBound) assert.ok(covered.has(check) || covered.has(renamed[check] ?? ""), `required check ${check} is covered`);
 });

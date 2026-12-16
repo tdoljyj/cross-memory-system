@@ -3056,9 +3056,9 @@ test('the release workflow is called only with mode, migrations and the fleet ru
   // Environment secrets must still be passed by name; the called job declares the environment and receives their values.
   // Task 57445713: the deploy token is optional, so the migrate call need not pass it; only the release call does.
   assert.deepEqual(call.secrets, {
-    CLUED_PRODUCTION_BACKUP_KEY: { required: true },
+    WHIMWREN_PRODUCTION_BACKUP_KEY: { required: true },
     WHIMWREN_ATTESTATION_DATABASE_URL_V2: { required: true },
-    CLUED_MIGRATION_DATABASE_URL: { required: true },
+    WHIMWREN_MIGRATION_DATABASE_URL: { required: true },
     WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2: { required: false },
   });
   // A called migrate's shared group is the release job's own, so it queues behind any release or migration in flight.

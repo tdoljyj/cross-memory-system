@@ -43,9 +43,9 @@ export const PUBLISHER_REPLAY_CONDITION="inputs.mode == 'preflight' && inputs.fl
 export const PUBLISHER_ROLLBACK_CONDITION="always() && needs.release.outputs.rollback == 'needed'";
 const ROLLBACK_KEYS=Object.freeze(['needs','if','runs-on','timeout-minutes','environment','permissions','defaults','steps']);
 const ROLLBACK_OUTPUTS=Object.freeze({rollback:'${{ steps.hand_rollback.outputs.rollback }}',record:'${{ steps.hand_rollback.outputs.record }}'});
-// Whimwren rename B4-2: the production release environment. The current source names it whimwren-release; the two
-// historical pinned sources (legacy_predecessor, gated_successor) keep the old name clued-release byte for byte. The old
-// environment is not deleted in B4-2 (clued-merge-reconcile still uses it), so both names are the same production gate.
+// Whimwren rename B4-2: the production release environment. The current source (fleet_replay_successor) must name it
+// whimwren-release — strictly, as fleetRollbackJob requires below. Only the two historical pinned sources
+// (legacy_predecessor, gated_successor) still carry the old name clued-release byte for byte, so those two accept either.
 const RELEASE_ENVIRONMENT=Object.freeze(['clued-release','whimwren-release']);
 const ROLLBACK_TOKEN='${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}';
 const ROLLBACK_CREDENTIAL=/\bsecrets\b|id-token|github\.token/i;
@@ -119,7 +119,8 @@ export function compilePublisherSource(file,text,{parseYaml,accepted_roles,sourc
     if(!legacy&&!fleet&&(!same(job['runs-on'],probe?PUBLISHER_PROBE_LABELS:PUBLISHER_LABELS)||job.needs!=='admission-gate'||
       condition(job.if)!==(production?PUBLISHER_JOB_CONDITION:probe?PUBLISHER_PROBE_CONDITION:PUBLISHER_QUALIFY_CONDITION)))
       bad('exact one-shot route/gate/main/Owner/mode condition');
-    if(production&&!RELEASE_ENVIRONMENT.includes(job.environment))bad('production environment');
+    // 现行 source（fleet）只认新环境 whimwren-release，与 fleetRollbackJob 同口径；只有两条历史 source 接受旧名。
+    if(production&&(fleet?job.environment!=='whimwren-release':!RELEASE_ENVIRONMENT.includes(job.environment)))bad('production environment');
     const digests={};
     for(const step of job.steps) {
       if(!plain(step)||step.uses!==undefined&&step.run!==undefined)bad('step form');

@@ -117,7 +117,8 @@ LEGACY_HOSTED_DEBT = {
     },
     "clued-ci-health.yml": {
         # Whimwren rename B4-2: the analysis-mode variable reads vars.WHIMWREN_CI_HEALTH_ANALYSIS_MODE (was
-        # vars.CLUED_CI_HEALTH_ANALYSIS_MODE); controls unchanged (was 3021fc04…).
+        # vars.CLUED_CI_HEALTH_ANALYSIS_MODE). The control digest is unchanged (still dc029a09…); it is the job
+        # deterministic-health-check whose fingerprint changed (job was 3021fc04…).
         "control_sha256": "dc029a094415fa75df866e17c6cdbfbf1ee4615d4dd2f06bf4bd9ea0ce654a7e",
         "jobs": {
             "deterministic-health-check": "4d520541ed1f2bde7bac035ba94dbcab8e01dfb6040676f7f90cba0da5158669"
