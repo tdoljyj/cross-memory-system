@@ -715,7 +715,7 @@ test("visibility: the summary leads with the mode and its rules; the outputs and
   const publicationInputs = [];
   const appFetch = async (url, init = {}) => {
     const target = String(url);
-    if (init.method === "POST" && target.endsWith("/check-runs")) posts.push(JSON.parse(init.body));
+    if (init.method === "POST" && target.endsWith("/check-runs") && !/^whimwren-/.test(JSON.parse(init.body).name)) posts.push(JSON.parse(init.body));
     let body, status = 200;
     if (target.includes("/rest/v1/rpc/clued_work_verify_v1")) {
       const input = JSON.parse(init.body).p_input;

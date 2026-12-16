@@ -1157,6 +1157,9 @@ test('production deploy and attestation secrets are read only by main-only clued
     'clued-storage-executor-window.yml:open',
     'clued-storage-executor-window.yml:close',
     'clued-storage-read-config.yml:configure',
+    // Task 489152fa (PLAN-489152fa-B4-runner-20261216): the one-off secret copy reads the attestation URL and deploy
+    // token V2 in the clued-release environment (main only); deleted with the file at B4-2.
+    'whimwren-secrets-copy.yml:copy-release',
   ]);
 });
 
