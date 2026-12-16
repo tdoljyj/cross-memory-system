@@ -359,8 +359,8 @@ begin
       if v_new is distinct from r.command then
         if exists (select 1 from pg_proc where pronamespace = 'cron'::regnamespace and proname = 'alter_job') then
           execute format('select cron.alter_job(%s, command := %L)', r.jobid, v_new);
-        elsif r.jobname is not null then
-          perform cron.schedule(r.jobname, r.schedule, v_new);
+        else
+          raise exception 'whimwren_expand_cron_alter_job_missing';
         end if;
       end if;
     end loop;
