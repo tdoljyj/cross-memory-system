@@ -54,9 +54,9 @@ test('Owner record detail: Native tenancy, typed links, exact currentness and re
     for (const [id, user] of [[project, owner], [foreignProject, stranger]]) {
       await admin.query('begin');
       try {
-        await admin.query('select clued_private.authorization_writer_guard_v2($1)', [user]);
-        assert.equal((await admin.query('select clued_private.authorization_writer_guard_held_v2($1) held', [user])).rows[0].held, true);
-        await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key)
+        await admin.query('select whimwren_private.authorization_writer_guard_v2($1)', [user]);
+        assert.equal((await admin.query('select whimwren_private.authorization_writer_guard_held_v2($1) held', [user])).rows[0].held, true);
+        await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key)
           values($1,$2,$3,$3,$4)`, [id, user, `project-${id}`, `project:${id}`]);
         await admin.query('commit');
       } catch (error) { await admin.query('rollback'); throw error; }
@@ -64,22 +64,22 @@ test('Owner record detail: Native tenancy, typed links, exact currentness and re
     // raw-binding-grants: these inert Bindings only provide claim-holder foreign keys and labels.
     // Every detail call uses a direct Native human session; no call resolves or authenticates a Binding.
     // Keep them ungranted so the fixture does not invent Agent execution authority.
-    const binding = (await admin.query(`insert into public.clued_agent_bindings
+    const binding = (await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Detail fixture',$2,array['context:read'],array['*']) returning id`,
     [owner, bindingToken])).rows[0].id;
-    const foreignBinding = (await admin.query(`insert into public.clued_agent_bindings
+    const foreignBinding = (await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Other owner fixture',$2,array['context:read'],array['*']) returning id`,
     [stranger, hash()])).rows[0].id;
-    assert.equal(Number((await admin.query('select count(*) n from clued_private.authorizations_v12 where binding_id=any($1::uuid[])',
+    assert.equal(Number((await admin.query('select count(*) n from whimwren_private.authorizations_v12 where binding_id=any($1::uuid[])',
       [[binding, foreignBinding]])).rows[0].n), 0, 'FK-only claim holders have no authenticated authorization');
-    assert.equal(Number((await admin.query('select count(*) n from clued_private.development_grants_v14 where binding_id=any($1::uuid[])',
+    assert.equal(Number((await admin.query('select count(*) n from whimwren_private.development_grants_v14 where binding_id=any($1::uuid[])',
       [[binding, foreignBinding]])).rows[0].n), 0, 'FK-only claim holders have no development grants');
     const put = async ({ id = uuid(), user = owner, kind = 'task', scope = 'global',
       title = 'Owner detail fixture', content = 'Task full text', lifecycle = 'active',
       status = 'active', typeFields = {}, relations = {}, schema = 1, closure = null }) => {
-      await admin.query(`insert into public.clued_memories
+      await admin.query(`insert into public.whimwren_memories
         (id,user_id,title,content,scope,project_id,record_type,status,record_schema_version,
           lifecycle_status,canonical_scope,type_fields,relations,source_refs,authority,
           confidence_reason,content_hash,closure_summary)
@@ -112,14 +112,14 @@ test('Owner record detail: Native tenancy, typed links, exact currentness and re
     const archivedNote = await put({ kind: 'note', lifecycle: 'archived' });
     const unknownDecision = await put({ kind: 'decision', typeFields: { projection_key: 'unbound-related-projection' } });
     const unrelatedTask = await put({ content: 'Another task with its own claim' });
-    await admin.query(`update public.clued_memories set relations=relations||jsonb_build_object(
+    await admin.query(`update public.whimwren_memories set relations=relations||jsonb_build_object(
       'foreign',$2::text,'archived_note',$3::text,'unknown_decision',$4::text) where id=$1`,
     [task, foreignDecision, archivedNote, unknownDecision]);
 
     const claim = async ({ taskId = task, user = owner, holder = binding, status = 'ACTIVE', copy = null,
       issued = '-1 hour', expires = '1 hour', deadline = '2 hours', updated = '-1 minute' } = {}) => {
       const id = uuid();
-      await admin.query(`insert into clued_private.work_claims_v1
+      await admin.query(`insert into whimwren_private.work_claims_v1
         (claim_id,user_id,task_id,context_key,holder_binding_id,write_set,trigger_refs,fence,
           issued_at,expires_at,hard_deadline_at,status,idempotency_key,updated_at,copy_index,
           lease_key_hash,holder_label,holder_client,holder_session_title,holder_session_ref)
@@ -144,21 +144,21 @@ test('Owner record detail: Native tenancy, typed links, exact currentness and re
     const native = async (input, claims = fresh(owner)) => {
       await human.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",
         [claims.sub ?? '', JSON.stringify(claims)]);
-      return (await human.query('select public.clued_task_owner_detail_v1($1) v', [JSON.stringify(input)])).rows[0].v;
+      return (await human.query('select public.whimwren_task_owner_detail_v1($1) v', [JSON.stringify(input)])).rows[0].v;
     };
     const rejected = (result, code) => assert.deepEqual([result.status, result.error_code], ['rejected', code], JSON.stringify(result));
     const snapshot = async () => {
       const tables = (await admin.query(`select n.nspname,c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace
-        where c.relkind='r' and n.nspname in ('public','clued_private') order by n.nspname,c.relname`)).rows;
+        where c.relkind='r' and n.nspname in ('public','whimwren_private') order by n.nspname,c.relname`)).rows;
       const counts = [];
       for (const { nspname, relname } of tables) {
         counts.push([`${nspname}.${relname}`, (await admin.query(`select count(*)::text n from "${nspname}"."${relname}"`)).rows[0].n]);
       }
       const rows = {};
-      for (const table of ['public.clued_memories', 'public.clued_context_events', 'public.clued_audit_receipts', 'clued_private.work_claims_v1']) {
+      for (const table of ['public.whimwren_memories', 'public.whimwren_context_events', 'public.whimwren_audit_receipts', 'whimwren_private.work_claims_v1']) {
         rows[table] = (await admin.query(`select coalesce(jsonb_agg(to_jsonb(t) order by to_jsonb(t)::text),'[]') r from ${table} t`)).rows[0].r;
       }
-      return { counts, rows, sequence: (await admin.query('select last_value,is_called from clued_private.canonical_version_seq')).rows };
+      return { counts, rows, sequence: (await admin.query('select last_value,is_called from whimwren_private.canonical_version_seq')).rows };
     };
     const before = await snapshot();
     const detail = await native({ id: task });
@@ -199,7 +199,7 @@ test('Owner record detail: Native tenancy, typed links, exact currentness and re
     assert.equal((await native({ id: archivedNote })).record.currentness, 'HISTORY');
     assert.equal((await native({ id: unknown })).record.currentness, 'UNKNOWN');
     for (const id of [task, closed, unknown]) {
-      const fence = (await admin.query(`select clued_private.record_currentness_fence($1,$2,array['global',$3]) v`,
+      const fence = (await admin.query(`select whimwren_private.record_currentness_fence($1,$2,array['global',$3]) v`,
         [owner, id, `project:${project}`])).rows[0].v;
       assert.equal((await native({ id })).record.currentness, fence, 'use the actual per-record server fence');
     }
@@ -216,17 +216,17 @@ test('Owner record detail: Native tenancy, typed links, exact currentness and re
       clients.push(caller);
       await caller.connect();
       await caller.query(`set role ${role}`);
-      await assert.rejects(() => caller.query('select public.clued_task_owner_detail_v1($1)', [{ id: task }]), /permission denied/);
+      await assert.rejects(() => caller.query('select public.whimwren_task_owner_detail_v1($1)', [{ id: task }]), /permission denied/);
     }
     assert.deepEqual(await snapshot(), before, 'all success and refusal reads leave records, claims, Events, Receipts and sequence untouched');
-    assert.equal((await admin.query('select status from clued_private.work_claims_v1 where claim_id=$1', [lapsed])).rows[0].status,
+    assert.equal((await admin.query('select status from whimwren_private.work_claims_v1 where claim_id=$1', [lapsed])).rows[0].status,
       'ACTIVE', 'expired claims are observed, never materialized by a read');
 
     // Ambiguous short refs are not guessed; an exact canonical relation remains usable.
     const colliding = await put({ id: '4bcc424d-0000-4000-8000-000000000002', kind: 'decision' });
     const ambiguous = await native({ id: task });
     assert.ok(!ambiguous.related.some((r) => [decision, colliding].includes(r.id)));
-    await admin.query('update public.clued_memories set relations=relations||jsonb_build_object(\'decision_id\',$2::text) where id=$1', [task, decision]);
+    await admin.query('update public.whimwren_memories set relations=relations||jsonb_build_object(\'decision_id\',$2::text) where id=$1', [task, decision]);
     assert.ok((await native({ id: task })).related.some((r) => r.id === decision));
     await put({ id: `${task.slice(0, 8)}-0000-4000-8000-000000000001`, content: 'Same Task short ID, another canonical identity.' });
     const ambiguousBacklink = await native({ id: task });
@@ -239,9 +239,9 @@ test('Owner record detail: Native tenancy, typed links, exact currentness and re
     assert.equal((await native({ id: task })).ended.length, 100);
     assert.deepEqual(await snapshot(), capBefore, 'bounded history stays read-only');
 
-    const signatures = ['public.clued_task_owner_detail_v1(jsonb)',
-      'clued_private.task_owner_reference_ids_v1(uuid,public.clued_memories,text[],text[])',
-      'clued_private.task_owner_currentness_v1(uuid,public.clued_memories,text[])'];
+    const signatures = ['public.whimwren_task_owner_detail_v1(jsonb)',
+      'whimwren_private.task_owner_reference_ids_v1(uuid,public.whimwren_memories,text[],text[])',
+      'whimwren_private.task_owner_currentness_v1(uuid,public.whimwren_memories,text[])'];
     for (const signature of signatures) {
       for (const role of ['authenticated', 'anon', 'service_role', 'clued_worker_gateway']) {
         const allowed = (await admin.query("select has_function_privilege($1,$2::regprocedure,'execute') v", [role, signature])).rows[0].v;
@@ -249,7 +249,7 @@ test('Owner record detail: Native tenancy, typed links, exact currentness and re
       }
     }
     const catalog = (await admin.query(`select prosecdef,proconfig from pg_proc
-      where oid='public.clued_task_owner_detail_v1(jsonb)'::regprocedure`)).rows[0];
+      where oid='public.whimwren_task_owner_detail_v1(jsonb)'::regprocedure`)).rows[0];
     assert.equal(catalog.prosecdef, true);
     assert.deepEqual(catalog.proconfig, ['search_path=""']);
     await assertGatewayCloseoutBoundary(admin);

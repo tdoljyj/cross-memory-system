@@ -71,43 +71,43 @@ test('future-only owned consent policies: real full-chain PostgreSQL and concurr
     const otherHuman = await connect('authenticated', foreign);
     const gateway = await connect();
     const issuer = proof(), resource = 'https://future-consent.example.invalid/mcp';
-    await admin.query(`insert into clued_private.authorization_issuers_v12(token_hash,resource,name)
+    await admin.query(`insert into whimwren_private.authorization_issuers_v12(token_hash,resource,name)
       values($1,$2,'Future consent fixture')`, [issuer, resource]);
     const native = async (name, input, db = human) => (await db.query(`select public.${name}($1::jsonb) value`, [JSON.stringify(input)])).rows[0].value;
     async function prepare(scopes = ['context:read', 'context:write', 'audit:read'], db = human, digest = proof()) {
       const request = { request_digest: digest, client_id: `future-${digest}`, client_name: 'Future consent fixture',
         redirect_uri: 'https://client.example.invalid/cb', resource, requested_scopes: scopes };
-      return { ...(await db.query('select public.clued_authorization_prepare_v12($1,$2::jsonb) value', [issuer, JSON.stringify(request)])).rows[0].value, input: request };
+      return { ...(await db.query('select public.whimwren_authorization_prepare_v12($1,$2::jsonb) value', [issuer, JSON.stringify(request)])).rows[0].value, input: request };
     }
-    const reread = async (request, db = human) => ({ ...(await db.query('select public.clued_authorization_prepare_v12($1,$2::jsonb) value',
+    const reread = async (request, db = human) => ({ ...(await db.query('select public.whimwren_authorization_prepare_v12($1,$2::jsonb) value',
       [issuer, JSON.stringify(request.input)])).rows[0].value, input: request.input });
     async function approve(request, selected, db = human, evidence = null) {
       const args = evidence || [issuer, request.request_id, request.version, JSON.stringify(selected), proof(), new Date(Date.now() + 3600000).toISOString()];
-      const value = (await db.query('select public.clued_authorization_approve_v12($1,$2,$3,$4::jsonb,$5,$6) value', args)).rows[0].value;
+      const value = (await db.query('select public.whimwren_authorization_approve_v12($1,$2,$3,$4::jsonb,$5,$6) value', args)).rows[0].value;
       return { ...value, token: args[4], args };
     }
     const authorize = async (selected, scopes, db = human) => approve(await prepare(scopes, db), selected, db);
     async function project(actor, name, db = admin) {
       const id = uuid(); await db.query('begin');
       try {
-        await db.query('select clued_private.authorization_writer_guard_v2($1)', [actor]);
-        await db.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key)
+        await db.query('select whimwren_private.authorization_writer_guard_v2($1)', [actor]);
+        await db.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key)
           values($1,$2,$3,$4,$5)`, [id, actor, name, name.toLowerCase(), `project:${id}`]);
         await db.query('commit'); return id;
       } catch (error) { await db.query('rollback'); throw error; }
     }
-    const own = (input, db = human) => native('clued_development_owner_v14', { idempotency_key: uuid(), ...input }, db);
+    const own = (input, db = human) => native('whimwren_development_owner_v14', { idempotency_key: uuid(), ...input }, db);
     const createContext = async (id, name, environment = 'test', db = human) => {
       const result = await own({ op: 'context_create', project_id: id, name, environment }, db);
       assert.equal(result.status, 'committed', JSON.stringify(result)); return result.result.id;
     };
     const entries = async binding => (await admin.query(`select resource_kind,resource_id,environment,actions
-      from clued_private.authorization_entries_v12 where binding_id=$1 order by resource_kind,resource_id,environment`, [binding.binding_id])).rows;
+      from whimwren_private.authorization_entries_v12 where binding_id=$1 order by resource_kind,resource_id,environment`, [binding.binding_id])).rows;
     const entry = async (binding, kind, id, environment = 'canonical') => (await entries(binding))
       .find(row => row.resource_kind === kind && row.resource_id === id && row.environment === environment);
-    const view = async binding => (await native('clued_authorization_manage_v12', { op: 'list' })).bindings.find(row => row.binding_id === binding.binding_id);
-    const grant = async (binding, id) => (await admin.query('select * from clued_private.development_grants_v14 where binding_id=$1 and context_id=$2', [binding.binding_id, id])).rows[0];
-    const development = (binding, input) => workerGatewayRpc(gateway, 'clued_development_call_v14', binding.token, { mode: 'development_history', ...input });
+    const view = async binding => (await native('whimwren_authorization_manage_v12', { op: 'list' })).bindings.find(row => row.binding_id === binding.binding_id);
+    const grant = async (binding, id) => (await admin.query('select * from whimwren_private.development_grants_v14 where binding_id=$1 and context_id=$2', [binding.binding_id, id])).rows[0];
+    const development = (binding, input) => workerGatewayRpc(gateway, 'whimwren_development_call_v14', binding.token, { mode: 'development_history', ...input });
     const write = (binding, id) => development(binding, { op: 'record_put', context_id: id, record_type: 'note',
       body: { title: 'Future fixture', content: 'Future fixture' }, idempotency_key: uuid() });
     const denied = (promise, pattern = /scope|grant|permission|authorization|binding|denied|resource|qualification|selection|explicit|context/) =>
@@ -115,7 +115,7 @@ test('future-only owned consent policies: real full-chain PostgreSQL and concurr
     async function reduce(binding, kind, actions, exceptions = []) {
       const current = await view(binding);
       const source = current.sources.find(row => row.kind === kind);
-      return native('clued_authorization_manage_v12', { op: 'reduce', binding_id: binding.binding_id, base_version: current.version,
+      return native('whimwren_authorization_manage_v12', { op: 'reduce', binding_id: binding.binding_id, base_version: current.version,
         selection_format: 'sources_v1', sources: source ? [{ source_id: source.source_id, base_version: source.version, action_cap: actions }] : [], exceptions });
     }
     const currentProject = await project(owner, 'Current owned project');
@@ -155,7 +155,7 @@ test('future-only owned consent policies: real full-chain PostgreSQL and concurr
       assert.equal((await write(contexts, oldParentChild)).status, 'committed');
       await denied(write(records, child));
       for (const id of [RECORDS, CONTEXTS]) await assert.rejects(() => admin.query(
-        'select clued_private.authorization_assert_entry_v12($1,$2,$3,$4,$5)', [id === RECORDS ? records.binding_id : contexts.binding_id, 'scope', id, 'canonical', 'read']), /resource_action_not_authorized/);
+        'select whimwren_private.authorization_assert_entry_v12($1,$2,$3,$4,$5)', [id === RECORDS ? records.binding_id : contexts.binding_id, 'scope', id, 'canonical', 'read']), /resource_action_not_authorized/);
     });
 
     await t.test('asymmetric future defaults and exact current omission never backfill or silently change actions', async () => {
@@ -167,9 +167,9 @@ test('future-only owned consent policies: real full-chain PostgreSQL and concurr
       await denied(write(binding, c));
       await admin.query('begin');
       try {
-        await admin.query('select clued_private.authorization_writer_guard_v2($1)', [owner]);
-        await admin.query('select clued_private.authorization_materialize_resource_v2($1,$2,$3,$4)', [binding.binding_id, 'context', oldContext, 'test']);
-        await admin.query('select clued_private.authorization_rebuild_projection_v2($1)', [binding.binding_id]);
+        await admin.query('select whimwren_private.authorization_writer_guard_v2($1)', [owner]);
+        await admin.query('select whimwren_private.authorization_materialize_resource_v2($1,$2,$3,$4)', [binding.binding_id, 'context', oldContext, 'test']);
+        await admin.query('select whimwren_private.authorization_rebuild_projection_v2($1)', [binding.binding_id]);
         await admin.query('commit');
       } catch (error) { await admin.query('rollback'); throw error; }
       assert.equal(await entry(binding, 'context', oldContext, 'test'), undefined, 'refresh cannot refill a cleared/re-added empty current Context');
@@ -177,19 +177,19 @@ test('future-only owned consent policies: real full-chain PostgreSQL and concurr
 
     await t.test('shared, invited, owner mismatch and ownership updates never become future-owned grants', async () => {
       const binding = await authorize([scope(CONTEXTS, ['read', 'write'])]);
-      const invite = await native('clued_project_access_v13', { op: 'invite_create', project_id: foreignProject,
+      const invite = await native('whimwren_project_access_v13', { op: 'invite_create', project_id: foreignProject,
         target_email: 'future-consent@example.invalid', role: 'editor', environment: 'test', actions: ['read', 'write'],
         expires_at: new Date(Date.now() + 3600000).toISOString(), idempotency_key: uuid() }, otherHuman);
       assert.ok(invite.invite_token, JSON.stringify(invite));
-      const inspect = await native('clued_project_access_v13', { op: 'invite_inspect', invite_token: invite.invite_token });
-      await native('clued_project_access_v13', { op: 'invite_accept', invite_token: invite.invite_token,
+      const inspect = await native('whimwren_project_access_v13', { op: 'invite_inspect', invite_token: invite.invite_token });
+      await native('whimwren_project_access_v13', { op: 'invite_accept', invite_token: invite.invite_token,
         base_version: inspect.version, idempotency_key: uuid() });
       const eligible = await prepare();
       assert.ok(eligible.eligible.some(row => row.resource_id === foreignContext && row.ownership === 'membership'));
       const sharedChild = await createContext(foreignProject, 'New shared context', 'test', otherHuman);
       await denied(write(binding, sharedChild));
       assert.equal(await entry(binding, 'context', sharedChild, 'test'), undefined);
-      await admin.query('update clued_private.development_spaces_v14 set owner_id=$1 where id=$2', [owner, sharedChild]);
+      await admin.query('update whimwren_private.development_spaces_v14 set owner_id=$1 where id=$2', [owner, sharedChild]);
       assert.equal(await entry(binding, 'context', sharedChild, 'test'), undefined, 'ownership UPDATE is not resource creation');
       await denied(write(binding, sharedChild));
     });
@@ -216,24 +216,24 @@ test('future-only owned consent policies: real full-chain PostgreSQL and concurr
       const binding = await authorize([scope(CONTEXTS, ['read', 'write'])]);
       const c = await createContext(currentProject, 'Before source expiry');
       assert.equal((await write(binding, c)).status, 'committed');
-      await admin.query("update clued_private.authorization_sources_v2 set expires_at=clock_timestamp()-interval '1 second' where binding_id=$1", [binding.binding_id]);
+      await admin.query("update whimwren_private.authorization_sources_v2 set expires_at=clock_timestamp()-interval '1 second' where binding_id=$1", [binding.binding_id]);
       await denied(write(binding, c));
       const afterExpiry = await createContext(currentProject, 'After source expiry');
       assert.equal(await entry(binding, 'context', afterExpiry, 'test'), undefined);
       const revoked = await authorize([scope(CONTEXTS, ['read', 'write'])]);
-      await native('clued_authorization_manage_v12', { op: 'revoke', binding_id: revoked.binding_id, base_version: (await view(revoked)).version });
+      await native('whimwren_authorization_manage_v12', { op: 'revoke', binding_id: revoked.binding_id, base_version: (await view(revoked)).version });
       const afterRevoke = await createContext(currentProject, 'After Binding revoke');
       assert.equal(await entry(revoked, 'context', afterRevoke, 'test'), undefined);
       await denied(write(revoked, afterRevoke));
     });
 
     await t.test('exact field/history/version limits and resource revocation survive future creation and source rotation', async () => {
-      const confirm = await native('clued_headless_binding_confirmation_issue_v1', { label: 'Future policy rotation', days: 1,
+      const confirm = await native('whimwren_headless_binding_confirmation_issue_v1', { label: 'Future policy rotation', days: 1,
         selected: [scope(CONTEXTS, ['read', 'write']), context(oldContext, ['read', 'write'])] });
-      const issued = await native('clued_headless_binding_issue_v1', { confirmation_token: confirm.confirmation_token, view_digest: confirm.view_digest });
+      const issued = await native('whimwren_headless_binding_issue_v1', { confirmation_token: confirm.confirmation_token, view_digest: confirm.view_digest });
       const binding = { ...issued, token: crypto.createHash('sha256').update(issued.token).digest('hex') };
       const initial = await grant(binding, oldContext);
-      await admin.query(`update clued_private.development_grants_v14 set history_policy='EXISTING_ONLY',version_policy='FIXED_AT_GRANT',
+      await admin.query(`update whimwren_private.development_grants_v14 set history_policy='EXISTING_ONLY',version_policy='FIXED_AT_GRANT',
         allowed_fields=array['title'],freeze_cursor=0,expires_at=clock_timestamp()+interval '15 minutes' where id=$1`, [initial.id]);
       await reduce(binding, 'no-source', [], [{ resource_kind: 'context', resource_id: oldContext, environment: 'test', allowed_ceiling: ['read'] }]);
       const limited = await grant(binding, oldContext);
@@ -241,11 +241,11 @@ test('future-only owned consent policies: real full-chain PostgreSQL and concurr
       await own({ op: 'grant_revoke', context_id: futureContext, grant_id: (await grant(binding, futureContext)).id,
         base_version: (await grant(binding, futureContext)).version });
       const before = await view(binding);
-      const rotation = await native('clued_headless_binding_confirmation_issue_v1', { label: 'Rotated future policies', days: 1, selected: [],
+      const rotation = await native('whimwren_headless_binding_confirmation_issue_v1', { label: 'Rotated future policies', days: 1, selected: [],
         replaces_binding_id: binding.binding_id, selection_format: 'sources_v1',
         sources: before.sources.map(s => ({ source_id: s.source_id, base_version: s.version, action_cap: s.actions })),
         exceptions: before.overrides.map(o => ({ override_id: o.override_id, base_version: o.version })) });
-      const result = await native('clued_headless_binding_issue_v1', { confirmation_token: rotation.confirmation_token, view_digest: rotation.view_digest });
+      const result = await native('whimwren_headless_binding_issue_v1', { confirmation_token: rotation.confirmation_token, view_digest: rotation.view_digest });
       const rotated = { ...result, token: crypto.createHash('sha256').update(result.token).digest('hex') };
       const after = await grant(rotated, oldContext);
       for (const field of ['actions', 'history_policy', 'version_policy', 'allowed_fields', 'freeze_cursor', 'since_cursor', 'explicit_record_ids']) assert.deepEqual(after[field], limited[field], field);
@@ -324,14 +324,14 @@ test('future-only owned consent policies: real full-chain PostgreSQL and concurr
       for (let index = 0; index < 101; index++) await createContext(largeProject, `Existing large set ${index}`);
       const all = await authorize([scope('contexts:*', ['read'])]);
       assert.equal((await entries(all)).filter(row => row.resource_kind === 'context').length,
-        Number((await admin.query(`select count(*) n from clued_private.development_spaces_v14 c
-          join public.clued_projects p on p.id=c.project_id where c.owner_id=$1 and p.user_id=$1`, [owner])).rows[0].n));
+        Number((await admin.query(`select count(*) n from whimwren_private.development_spaces_v14 c
+          join public.whimwren_projects p on p.id=c.project_id where c.owner_id=$1 and p.user_id=$1`, [owner])).rows[0].n));
     });
 
     await t.test('private helpers and Native-only issuer/Owner gates remain closed', async () => {
       for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
-        for (const signature of ['clued_private.authorization_future_owned_policy_v1(text,text,text)',
-          'clued_private.authorization_future_owned_insert_v1(uuid,text,text,text)']) assert.equal((await admin.query(
+        for (const signature of ['whimwren_private.authorization_future_owned_policy_v1(text,text,text)',
+          'whimwren_private.authorization_future_owned_insert_v1(uuid,text,text,text)']) assert.equal((await admin.query(
           "select has_function_privilege($1,$2,'execute') allowed", [role, signature])).rows[0].allowed, false);
       }
       const oauthHuman = await connect('authenticated', owner);

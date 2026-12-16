@@ -47,7 +47,7 @@ test("resume returns resident constraints as an index unless asked for full text
     const userId = uuid();
     const tokenHash = hash();
     await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'index@example.invalid',now())", [userId]);
-    await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Constraint index test',$2,array['context:read','context:write'],array['global'])`,
     [userId, tokenHash]);
     const anon = server.getPgClient();
@@ -60,7 +60,7 @@ test("resume returns resident constraints as an index unless asked for full text
     const rpc = async (name, input) =>
       await workerGatewayRpc(workerCaller,name,tokenHash,input);
     const create = async (title, content, typeFields) => {
-      const result = await rpc("clued_record_mutate", {
+      const result = await rpc("whimwren_record_mutate", {
         operation: "create", record_type: "decision", record_schema_version: 1, lifecycle_status: "active", scope: "global",
         idempotency_key: uuid(), authority: "user_explicit", user_confirmed: true, confidence_reason: "constraint index fixture",
         source_refs: [], source_unavailable_reason: null,
@@ -78,7 +78,7 @@ test("resume returns resident constraints as an index unless asked for full text
 
     // The default view is the index: no content or rationale, a one-line
     // summary, and a flag for summaries that are the whole text.
-    const indexed = await rpc("clued_mcp_restore", { context_key: "global", response_view: "structured" });
+    const indexed = await rpc("whimwren_mcp_restore", { context_key: "global", response_view: "structured" });
     assert.equal(indexed.constraint_view, "index");
     const byId = new Map(indexed.active_constraints.map((item) => [item.id, item]));
     assert.deepEqual([...byId.keys()].sort(), [shortId, longId, multilineId].sort());
@@ -101,7 +101,7 @@ test("resume returns resident constraints as an index unless asked for full text
 
     // constraint_ids returns those constraints in full inside the index, in
     // the same order; ids that are not resident constraints are ignored.
-    const targeted = await rpc("clued_mcp_restore", {
+    const targeted = await rpc("whimwren_mcp_restore", {
       context_key: "global", response_view: "structured",
       constraint_ids: [longId.toUpperCase(), plainDecisionId, uuid()],
     });
@@ -114,32 +114,32 @@ test("resume returns resident constraints as an index unless asked for full text
     assert.equal(targeted.active_constraints.some((item) => item.id === plainDecisionId), false);
 
     // constraint_view full keeps the previous response.
-    const full = await rpc("clued_mcp_restore", { context_key: "global", response_view: "structured", constraint_view: "full" });
+    const full = await rpc("whimwren_mcp_restore", { context_key: "global", response_view: "structured", constraint_view: "full" });
     assert.equal(full.constraint_view, "full");
     assert.equal(full.active_constraints.find((item) => item.id === longId).content, longContent);
     assert.equal(full.active_constraints.find((item) => item.id === multilineId).content, "First line.\nSecond line.");
     assert.ok(JSON.stringify(indexed.active_constraints).length < JSON.stringify(full.active_constraints).length);
 
     // The work log prints the summary as each index entry's body.
-    const indexedLog = await rpc("clued_mcp_restore", { context_key: "global", response_view: "work_log" });
+    const indexedLog = await rpc("whimwren_mcp_restore", { context_key: "global", response_view: "work_log" });
     assert.match(indexedLog.work_log, /Long rule/);
     assert.match(indexedLog.work_log, /Fits in the summary\./);
     assert.doesNotMatch(indexedLog.work_log, /only in the full text/);
-    const fullLog = await rpc("clued_mcp_restore", { context_key: "global", response_view: "work_log", constraint_view: "full" });
+    const fullLog = await rpc("whimwren_mcp_restore", { context_key: "global", response_view: "work_log", constraint_view: "full" });
     assert.match(fullLog.work_log, /only in the full text/);
 
     // Each session records the view it was given.
-    const views = (await admin.query(`select token_hash,constraint_view from public.clued_continuity_sessions
+    const views = (await admin.query(`select token_hash,constraint_view from public.whimwren_continuity_sessions
       where token_hash=any($1)`, [[indexed.session_token, full.session_token].map((token) =>
       crypto.createHash("sha256").update(token).digest("hex"))])).rows;
     assert.deepEqual(views.map((row) => row.constraint_view).sort(), ["full", "index"]);
 
     // Malformed input is refused before any session is created.
-    await assert.rejects(rpc("clued_mcp_restore", { context_key: "global", constraint_view: "summary" }), /invalid_constraint_view/);
-    await assert.rejects(rpc("clued_mcp_restore", { context_key: "global", constraint_ids: longId }), /invalid_constraint_ids/);
-    await assert.rejects(rpc("clued_mcp_restore", { context_key: "global", constraint_ids: ["not-a-uuid"] }), /invalid_constraint_ids/);
-    await assert.rejects(rpc("clued_mcp_restore", { context_key: "global", constraint_ids: [42] }), /invalid_constraint_ids/);
-    await assert.rejects(rpc("clued_mcp_restore", {
+    await assert.rejects(rpc("whimwren_mcp_restore", { context_key: "global", constraint_view: "summary" }), /invalid_constraint_view/);
+    await assert.rejects(rpc("whimwren_mcp_restore", { context_key: "global", constraint_ids: longId }), /invalid_constraint_ids/);
+    await assert.rejects(rpc("whimwren_mcp_restore", { context_key: "global", constraint_ids: ["not-a-uuid"] }), /invalid_constraint_ids/);
+    await assert.rejects(rpc("whimwren_mcp_restore", { context_key: "global", constraint_ids: [42] }), /invalid_constraint_ids/);
+    await assert.rejects(rpc("whimwren_mcp_restore", {
       context_key: "global", constraint_ids: Array.from({ length: 51 }, () => uuid()),
     }), /invalid_constraint_ids/);
     // The entire current chain was applied above; reapply the real closeout and compare catalog metadata.

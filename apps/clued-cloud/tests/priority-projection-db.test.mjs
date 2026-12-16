@@ -49,13 +49,13 @@ test("M1 priority updates and legacy list ordering stay aligned after repairing 
     const userId = uuid();
     const tokenHash = hash();
     await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'priority@example.invalid',now())", [userId]);
-    await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Priority projection database test',$2,array['context:read','context:write'],array['global'])`, [userId, tokenHash]);
     anon = server.getPgClient();
     await anon.connect();
     await anon.query("set role anon");
-    const mutate = async (input) => (await anon.query("select public.clued_record_mutate($1,$2) value", [tokenHash, input])).rows[0].value;
-    const list = async () => (await anon.query("select public.clued_record_list($1,$2) value", [tokenHash, { level: "global", record_type: "task" }])).rows[0].value.records;
+    const mutate = async (input) => (await anon.query("select public.whimwren_record_mutate($1,$2) value", [tokenHash, input])).rows[0].value;
+    const list = async () => (await anon.query("select public.whimwren_record_list($1,$2) value", [tokenHash, { level: "global", record_type: "task" }])).rows[0].value.records;
     const create = async (id, title, priority) => mutate({
       operation: "create", id, record_type: "task", record_schema_version: 1,
       lifecycle_status: "active", scope: "global", idempotency_key: uuid(),
@@ -71,30 +71,30 @@ test("M1 priority updates and legacy list ordering stay aligned after repairing 
     assert.equal((await create(importedId, "Imported priority task", undefined)).status, "committed");
     // Existing imported M1 rows can have a meaningful compatibility priority
     // without type_fields.priority. The migration must not erase that value.
-    await admin.query("update public.clued_memories set priority=40 where id=$1", [importedId]);
+    await admin.query("update public.whimwren_memories set priority=40 where id=$1", [importedId]);
     assert.equal((await mutate({
       operation: "update", id: firstId, record_type: "task", record_schema_version: 1,
       lifecycle_status: "active", scope: "global", base_version: 1, idempotency_key: uuid(),
       authority: "user_explicit", user_confirmed: true, confidence_reason: "Synthetic priority test",
       mutation: { type_fields: { execution_bucket: "next", priority: 20 } },
     })).status, "committed");
-    const before = (await admin.query("select priority, type_fields->>'priority' as canonical_priority, version from public.clued_memories where id=$1", [firstId])).rows[0];
+    const before = (await admin.query("select priority, type_fields->>'priority' as canonical_priority, version from public.whimwren_memories where id=$1", [firstId])).rows[0];
     assert.deepEqual([before.priority, before.canonical_priority, Number(before.version)], [80, "20", 2]);
     assert.equal((await list())[0].id, firstId, "the old list incorrectly sorts by stale priority");
 
     await admin.query(await fs.readFile(path.join(migrations, migrationName), "utf8"));
-    const repaired = (await admin.query("select priority, type_fields->>'priority' as canonical_priority, version from public.clued_memories where id=$1", [firstId])).rows[0];
+    const repaired = (await admin.query("select priority, type_fields->>'priority' as canonical_priority, version from public.whimwren_memories where id=$1", [firstId])).rows[0];
     assert.deepEqual([repaired.priority, repaired.canonical_priority, Number(repaired.version)], [20, "20", 2]);
     assert.equal((await list())[0].id, secondId, "the repaired list follows the canonical priority");
-    assert.equal((await admin.query("select priority from public.clued_memories where id=$1", [importedId])).rows[0].priority, 40);
+    assert.equal((await admin.query("select priority from public.whimwren_memories where id=$1", [importedId])).rows[0].priority, 40);
 
-    await assert.rejects(() => anon.query("select public.clued_record_write($1,$2)", [tokenHash, {
+    await assert.rejects(() => anon.query("select public.whimwren_record_write($1,$2)", [tokenHash, {
       action: "update", scope: "global", record_type: "task", record_id: firstId,
       expected_version: 2, idempotency_key: uuid(), priority: 75,
-    }]), /permission denied for function clued_record_write/);
-    await assert.rejects(() => admin.query("update public.clued_memories set priority=75 where id=$1", [firstId]),
+    }]), /permission denied for function whimwren_record_write/);
+    await assert.rejects(() => admin.query("update public.whimwren_memories set priority=75 where id=$1", [firstId]),
       /m1_priority_write_requires_record_mutate/);
-    const afterLegacyRejection = (await admin.query("select priority, version from public.clued_memories where id=$1", [firstId])).rows[0];
+    const afterLegacyRejection = (await admin.query("select priority, version from public.whimwren_memories where id=$1", [firstId])).rows[0];
     assert.deepEqual([afterLegacyRejection.priority, Number(afterLegacyRejection.version)], [20, 2]);
 
     assert.equal((await mutate({
@@ -103,7 +103,7 @@ test("M1 priority updates and legacy list ordering stay aligned after repairing 
       authority: "user_explicit", user_confirmed: true, confidence_reason: "Synthetic priority test",
       mutation: { type_fields: { execution_bucket: "later" } },
     })).status, "committed");
-    assert.equal((await admin.query("select priority from public.clued_memories where id=$1", [importedId])).rows[0].priority, 40);
+    assert.equal((await admin.query("select priority from public.whimwren_memories where id=$1", [importedId])).rows[0].priority, 40);
 
     assert.equal((await mutate({
       operation: "update", id: firstId, record_type: "task", record_schema_version: 1,
@@ -112,7 +112,7 @@ test("M1 priority updates and legacy list ordering stay aligned after repairing 
       mutation: { type_fields: { execution_bucket: "next", priority: 95 } },
     })).status, "committed");
     assert.equal((await list())[0].id, firstId);
-    const updated = (await admin.query("select priority, version from public.clued_memories where id=$1", [firstId])).rows[0];
+    const updated = (await admin.query("select priority, version from public.whimwren_memories where id=$1", [firstId])).rows[0];
     assert.deepEqual([updated.priority, Number(updated.version)], [95, 3]);
     assert.equal((await mutate({
       operation: "update", id: firstId, record_type: "task", record_schema_version: 1,
@@ -120,7 +120,7 @@ test("M1 priority updates and legacy list ordering stay aligned after repairing 
       authority: "user_explicit", user_confirmed: true, confidence_reason: "Synthetic priority test",
       mutation: { type_fields: { execution_bucket: "later" } },
     })).status, "committed");
-    assert.equal((await admin.query("select priority from public.clued_memories where id=$1", [firstId])).rows[0].priority, 0);
+    assert.equal((await admin.query("select priority from public.whimwren_memories where id=$1", [firstId])).rows[0].priority, 0);
   } finally {
     await anon?.end();
     await admin?.end();

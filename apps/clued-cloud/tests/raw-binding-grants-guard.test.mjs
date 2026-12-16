@@ -11,7 +11,7 @@ import test from 'node:test';
 // `raw-binding-grants:` comment. The test-only trigger never reaches non-test code.
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const INSERT = /insert\s+into\s+(?:public\.)?clued_agent_bindings\b/i;
+const INSERT = /insert\s+into\s+(?:public\.)?(?:clued|whimwren)_agent_bindings\b/i;
 
 async function files(dir, pattern) {
   const out = [];

@@ -49,7 +49,7 @@ test('ordinary work verification shares observations without weakening writer, r
       grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
     const catalog = async () => (await admin.query(`select p.oid, p.proowner, p.proacl::text,
       p.proconfig,p.provolatile,p.prosecdef,p.prorettype,p.prolang,p.proargtypes::text
-      from pg_proc p where oid='public.clued_work_verify_v1(text,jsonb)'::regprocedure`)).rows[0];
+      from pg_proc p where oid='public.whimwren_work_verify_v1(text,jsonb)'::regprocedure`)).rows[0];
     for (const name of (await fs.readdir(path.join(root, 'supabase/migrations')))
       .filter(name => name.endsWith('.sql')).sort()) {
       const source = await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8');
@@ -57,14 +57,14 @@ test('ordinary work verification shares observations without weakening writer, r
         migration = source;
         oldCatalog = await catalog();
         oldDefinition = (await admin.query(`select pg_get_functiondef(
-          'public.clued_work_verify_v1(text,jsonb)'::regprocedure) definition`)).rows[0].definition;
+          'public.whimwren_work_verify_v1(text,jsonb)'::regprocedure) definition`)).rows[0].definition;
       }
       try { await admin.query(source); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }
     assert.ok(migration && oldDefinition, 'the real migration and predecessor were executed');
     newDefinition = (await admin.query(`select pg_get_functiondef(
-      'public.clued_work_verify_v1(text,jsonb)'::regprocedure) definition`)).rows[0].definition;
+      'public.whimwren_work_verify_v1(text,jsonb)'::regprocedure) definition`)).rows[0].definition;
     assert.deepEqual(await catalog(), oldCatalog, 'OID, ACL, owner and function attributes survive');
     await assertGatewayCloseoutBoundary(admin);
     await allowRawTestBindings(admin);
@@ -76,7 +76,7 @@ test('ordinary work verification shares observations without weakening writer, r
     await admin.query(`insert into auth.users(id,email,email_confirmed_at) values
       ($1,'shared@example.invalid',now()),($2,'other@example.invalid',now())`, [owner, stranger]);
     for (const [id, proof] of [[owner, token], [stranger, strangerToken]]) {
-      const inserted = await admin.query(`insert into public.clued_agent_bindings
+      const inserted = await admin.query(`insert into public.whimwren_agent_bindings
         (user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic','shared-read-fixture',$2,array['context:read','context:write'],array['*']) returning id`, [id, proof]);
       if (id === owner) ownerBinding = inserted.rows[0].id;
@@ -88,19 +88,19 @@ test('ordinary work verification shares observations without weakening writer, r
     const writer = await connect();
     const probe = await connect();
     const rpc = (name, input) => workerGatewayRpc(gateway, name, token, input);
-    const taskResult = await rpc('clued_record_mutate', { operation: 'create', record_type: 'task',
+    const taskResult = await rpc('whimwren_record_mutate', { operation: 'create', record_type: 'task',
       record_schema_version: 1, lifecycle_status: 'active', scope: 'global', idempotency_key: uuid(),
       authority: 'observed', confidence_reason: 'isolated lock regression', source_refs: [],
       source_unavailable_reason: 'synthetic local fixture', mutation: { title: 'Shared observations',
         content: 'Fixture only', type_fields: { execution_bucket: 'next' }, relations: {} } });
     assert.equal(taskResult.status, 'committed');
-    const claimed = await rpc('clued_work_claim_v1', { scope: 'global', task_id: taskResult.target_refs[0].id,
+    const claimed = await rpc('whimwren_work_claim_v1', { scope: 'global', task_id: taskResult.target_refs[0].id,
       idempotency_key: uuid(), holder_session_ref: 'shared-test-session', write_set: ['shared/**'] });
     assert.equal(claimed.status, 'committed');
     const claim = claimed.claim;
     const input = { scope: 'global', claim_id: claim.claim_id, changed_paths: ['shared/example.mjs'] };
     const verify = async (client, value = input, proof = token) => (await client.query(
-      'select public.clued_work_verify_v1($1,$2::jsonb) value', [proof, JSON.stringify(value)])).rows[0].value;
+      'select public.whimwren_work_verify_v1($1,$2::jsonb) value', [proof, JSON.stringify(value)])).rows[0].value;
     const pid = async client => (await client.query('select pg_backend_pid() pid')).rows[0].pid;
     const reader1Pid = await pid(reader1);
     const reader2Pid = await pid(reader2);
@@ -113,9 +113,9 @@ test('ordinary work verification shares observations without weakening writer, r
       where l.locktype='advisory' and l.objsubid=1 and l.pid=$1 and l.granted order by l.mode`,
       [processId, owner])).rows.map(row => row.mode);
     const snapshot = async () => (await admin.query(`select
-      (select count(*)::int from public.clued_audit_receipts) receipts,
-      (select count(*)::int from clued_private.work_claim_door_usage_v1) usage,
-      (select to_jsonb(c) from clued_private.work_claims_v1 c where claim_id=$1) claim`, [claim.claim_id])).rows[0];
+      (select count(*)::int from public.whimwren_audit_receipts) receipts,
+      (select count(*)::int from whimwren_private.work_claim_door_usage_v1) usage,
+      (select to_jsonb(c) from whimwren_private.work_claims_v1 c where claim_id=$1) claim`, [claim.claim_id])).rows[0];
     await t.test('ordinary DTOs, errors and side effects match the actual predecessor', async () => {
       const before = await snapshot();
       // Definition replacement must be visible to the other connection; each comparison
@@ -140,28 +140,28 @@ test('ordinary work verification shares observations without weakening writer, r
       assert.deepEqual(await snapshot(), before, 'ordinary verification does not bind, meter or mutate');
       for (const field of ['expires_at', 'execution_handover_pending']) {
         if (field === 'expires_at') {
-          await admin.query(`update clued_private.work_claims_v1 set issued_at=clock_timestamp()-interval '2 hours',
+          await admin.query(`update whimwren_private.work_claims_v1 set issued_at=clock_timestamp()-interval '2 hours',
             expires_at=clock_timestamp()-interval '1 second' where claim_id=$1`, [claim.claim_id]);
         } else {
-          await admin.query('update clued_private.work_claims_v1 set execution_handover_pending=true where claim_id=$1', [claim.claim_id]);
+          await admin.query('update whimwren_private.work_claims_v1 set execution_handover_pending=true where claim_id=$1', [claim.claim_id]);
         }
         try {
           await compare(input);
           assert.equal((await verify(reader1)).verdict, 'REJECTED', field);
         } finally {
           if (field === 'expires_at') {
-            await admin.query('update clued_private.work_claims_v1 set issued_at=$2,expires_at=$3 where claim_id=$1',
+            await admin.query('update whimwren_private.work_claims_v1 set issued_at=$2,expires_at=$3 where claim_id=$1',
               [claim.claim_id, before.claim.issued_at, before.claim.expires_at]);
           } else {
-            await admin.query('update clued_private.work_claims_v1 set execution_handover_pending=$2 where claim_id=$1',
+            await admin.query('update whimwren_private.work_claims_v1 set execution_handover_pending=$2 where claim_id=$1',
               [claim.claim_id, before.claim.execution_handover_pending]);
           }
         }
       }
-      assert.equal((await admin.query('update public.clued_agent_bindings set revoked_at=clock_timestamp() where id=$1',
+      assert.equal((await admin.query('update public.whimwren_agent_bindings set revoked_at=clock_timestamp() where id=$1',
         [ownerBinding])).rowCount, 1, 'exercise the actual stored Binding, whose credential verifier is transformed');
       try { await compare(input); await assert.rejects(() => verify(reader1), error => error.code === '42501'); }
-      finally { await admin.query('update public.clued_agent_bindings set revoked_at=null where id=$1', [ownerBinding]); }
+      finally { await admin.query('update public.whimwren_agent_bindings set revoked_at=null where id=$1', [ownerBinding]); }
     });
 
     await t.test('predecessor serializes readers; successor holds two real shared Owner locks', async () => {
@@ -184,12 +184,12 @@ test('ordinary work verification shares observations without weakening writer, r
         assert.deepEqual(await locks(reader1Pid), ['ShareLock', 'ShareLock']);
         assert.deepEqual(await locks(reader2Pid), ['ShareLock', 'ShareLock']);
         await writer.query("begin; set local lock_timeout='150ms'");
-        await assert.rejects(() => workerGatewayRpc(writer, 'clued_work_release_v1', token,
+        await assert.rejects(() => workerGatewayRpc(writer, 'whimwren_work_release_v1', token,
           { scope: 'global', claim_id: claim.claim_id, fence: claim.fence, outcome: 'completed' }),
         error => error.code === '55P03');
         await writer.query('rollback');
         await probe.query('begin');
-        await assert.rejects(() => probe.query('select claim_id from clued_private.work_claims_v1 where claim_id=$1 for update nowait',
+        await assert.rejects(() => probe.query('select claim_id from whimwren_private.work_claims_v1 where claim_id=$1 for update nowait',
           [claim.claim_id]), error => error.code === '55P03');
         await probe.query('rollback');
         assert.deepEqual(await snapshot(), before, 'held readers and refused writer did not mutate');
@@ -221,7 +221,7 @@ test('ordinary work verification shares observations without weakening writer, r
     await t.test('migration rejects replay; release wins after readers finish', async () => {
       await assert.rejects(() => admin.query(migration), /predecessor_mismatch/);
       assert.deepEqual(await catalog(), oldCatalog);
-      const released = await rpc('clued_work_release_v1', { scope: 'global', claim_id: claim.claim_id,
+      const released = await rpc('whimwren_work_release_v1', { scope: 'global', claim_id: claim.claim_id,
         fence: claim.fence, outcome: 'completed' });
       assert.equal(released.status, 'committed');
       const observed = await verify(reader1);
