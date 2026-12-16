@@ -88,3 +88,4 @@ jobs:
       - name: The tick on main failed
         if: steps.tick.outcome == 'failure'
         run: exit 1
+

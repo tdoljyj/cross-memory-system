@@ -385,25 +385,25 @@ test('PR binding is stable Task identity, derived current claims and holder-auth
         assert.equal((await observation(number, head)).epoch_current, true);
       }
       const old = r, oldEpoch = r.claim.execution_epoch;
-      const pending = await handover();
-      assert.equal(pending.status, 'pending'); assert.equal('lease_key' in pending, false);
-      assert.ok(pending.execution_epoch > oldEpoch); assert.ok(pending.claim.fence > old.claim.fence);
+      // f6c8dcd7（PLAN-f6c8dcd7-A2 §3、§6，方案 A）：网页交接当场签发新钥匙、当场出交接文字，不再等撤销旧准入。
+      const handed = committed(await handover());
+      assert.match(handed.lease_key, /^clued_lk_[0-9a-f]{64}$/, 'the handover text and its key are handed over on the spot');
+      assert.equal(handed.execution_epoch, oldEpoch + 1); assert.equal(handed.claim.fence, old.claim.fence + 1);
+      r = { claim: handed.claim, lease_key: handed.lease_key };
       for (const [number, head] of heads) {
         const paused = await resolve('reader', number, head);
-        assert.equal(paused.binding_status, 'handover_pending'); assert.equal(paused.claim.execution_epoch, pending.execution_epoch);
+        assert.notEqual(paused.binding_status, 'handover_pending', 'the claim is not left waiting on a revocation queue');
         assert.equal((await observation(number, head)).epoch_current, false);
         const rejected = await verify(number, head);
-        assert.equal(rejected.verdict, 'REJECTED'); assert.ok(rejected.reasons.includes('work_claim_handover_pending'));
+        assert.equal(rejected.verdict, 'REJECTED');
+        assert.ok(!rejected.reasons.includes('work_claim_handover_pending'), JSON.stringify(rejected));
       }
       const command = input => call('ci', 'whimwren_work_verify_v1', { scope: 'global', ...input });
       const batch = await command({ action: 'revocations_list' });
-      const rows = batch.revocations.filter(v => v.claim_id === r.claim.claim_id);
-      assert.ok(rows.length >= 2);
-      assert.deepEqual([...new Set(rows.map(v => v.pr_ref).filter(Boolean))].sort(), [`${repo}#13`, `${repo}#14`]);
-      for (const item of rows) committed(await command({ action: 'revocation_ack', outbox_id: item.outbox_id,
-        execution_epoch: pending.execution_epoch, evidence: { checks_revoked: true, auto_merge_disabled: true, dispatch_revoked: true } }));
-      const delivered = committed(await native('whimwren_work_claim_handover_v1', { action: 'collect', delivery_id: pending.delivery_id }));
-      r = { claim: delivered.claim, lease_key: delivered.lease_key };
+      assert.deepEqual(batch.revocations.filter(v => v.claim_id === r.claim.claim_id), [],
+        'an epoch change no longer writes revocation outbox rows for either PR');
+      assert.equal((await native('whimwren_work_claim_handover_v1', { action: 'collect', delivery_id: uuid() })).error_code,
+        'work_claim_handover_stale', 'no pending delivery is left to collect');
       const staleKey = await authorize(r, heads[0][1], heads[0][0], { lease_key: old.lease_key });
       assert.equal(staleKey.error_code, 'work_claim_lease_key_invalid');
       const staleFence = await authorize(r, heads[0][1], heads[0][0], { fence: old.claim.fence });

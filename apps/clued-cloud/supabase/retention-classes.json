@@ -1248,6 +1248,7 @@
     "fleet_batch_requeued": "evidence",
     "fleet_node_qualified_by_seal": "evidence",
     "work_claim_revocation_ack": "evidence",
+    "work_claim_revocation_superseded": "evidence",
     "work_claim_publication_abort": "evidence",
     "work_claim_publication_begin": "evidence",
     "work_claim_publication_begin_independent": "evidence",
@@ -1456,6 +1457,7 @@
     "work_claim_pr_terminal_retained": "evidence",
     "work_claim_publication_finish": "evidence",
     "work_claim_publication_reconcile": "evidence",
+    "work_claim_publication_retired": "evidence",
     "work_claim_takeover": "evidence"
   },
   "receiptWriters": {

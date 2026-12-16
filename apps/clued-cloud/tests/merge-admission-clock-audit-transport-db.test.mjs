@@ -12,7 +12,7 @@ const here=path.dirname(fileURLToPath(import.meta.url)),cloud=path.resolve(here,
 const transportMigration='20261012030548_merge_admission_clock_audit_transport_v1.sql';
 // The transport migration is replayed below as the sealed text it is, and it fingerprints function bodies the rename expand rewrites:
 // the chain it is replayed on stops before the expand (names are the old ones there; the fixture maps the whimwren_ spelling).
-const renameExpand='20261216000000_whimwren_db_rename_expand_v1.sql';
+const renameExpand='20261217000000_whimwren_db_rename_expand_v1.sql';
 const {allowRawTestBindings}=await import(pathToFileURL(path.join(cloud,'tests/raw-binding-grants-fixture.mjs')));
 const {workerGatewayRpc}=await import(pathToFileURL(path.join(cloud,'tests/worker-gateway-caller-fixture.mjs')));
 const hash=value=>crypto.createHash('sha256').update(value).digest('hex'),uuid=()=>crypto.randomUUID();

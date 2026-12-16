@@ -231,7 +231,7 @@ test('执行开关自动启用不被已终结的老认领挡住：终结认领�
     { lease_key_required: true, execution_handover_pending: false, outbox: 0, drain_done: true });
 });
 
-test('活认领的未映射目标照旧拒开启；已映射的活认领照旧进排空', async t => {
+test('活认领的未映射目标照旧拒开启；已映射的活认领照旧开启，交接不再挂起排空', async t => {
   const d = await drill(t, { activateExecution: false });
   const node = await d.addNode('active-unmapped-node');
   await d.enableV2();
@@ -255,8 +255,9 @@ test('活认领的未映射目标照旧拒开启；已映射的活认领照旧�
     (select count(*)::int from whimwren_private.work_claim_revocation_outbox_v1 o where o.claim_id=$1) outbox
     from whimwren_private.work_claims_v1 where claim_id=$1`, [claim.claim_id]);
   assert.equal(state.lease_key_required, true);
-  assert.equal(state.execution_handover_pending, true);
-  assert.ok(state.outbox > 0, JSON.stringify(state));
+  // f6c8dcd7：交接当场发钥匙，capture 不再写撤销待办，激活排空随即收尾并清 pending（与上一条用例的写法一致）。
+  assert.equal(state.execution_handover_pending, false);
+  assert.equal(state.outbox, 0, JSON.stringify(state));
 });
 
 test('/status 的资格段带服务端登记的 profile_sha256 与 verified_at，节点据此判断要不要补报资格', async t => {

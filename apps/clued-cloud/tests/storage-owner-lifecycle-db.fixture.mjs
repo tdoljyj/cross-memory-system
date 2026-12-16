@@ -18,7 +18,7 @@ const rpcName='public.whimwren_storage_owner_lifecycle_v1(text,jsonb)';
 // The upgrade migrations below are replayed as the sealed texts they are, and they pin the source hash of the function bodies they
 // upgrade; the rename expand rewrites those bodies. So this chain stops before the expand: the names are the old ones there and
 // the client wrapper (legacy-name-fixture.mjs) maps the whimwren_ spelling the test is written in.
-const renameExpand='20261216000000_whimwren_db_rename_expand_v1.sql';
+const renameExpand='20261217000000_whimwren_db_rename_expand_v1.sql';
 const wholeRootMigration='20261010150000_storage_owner_root_trash_scope_v2.sql';
 test('Native owner lifecycle, real migrations and synthetic Google observations',async t=>{
   const tempParent=await fs.realpath(os.tmpdir());

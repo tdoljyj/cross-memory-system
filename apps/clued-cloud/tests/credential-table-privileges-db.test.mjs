@@ -17,7 +17,7 @@ import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIGRATION = '20261008150000_credential_table_privileges_v1.sql';
-const EXPAND = '20261216000000_whimwren_db_rename_expand_v1.sql';
+const EXPAND = '20261217000000_whimwren_db_rename_expand_v1.sql';
 const hex = () => crypto.randomBytes(32).toString('hex');
 // The columns worker/continuity.ts listBindings selects.
 const WORKER_LIST = 'id,vendor,agent_name,scopes,context_keys,created_at,last_used_at,revoked_at';

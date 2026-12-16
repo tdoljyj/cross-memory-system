@@ -80,7 +80,7 @@ class WorkflowDomainContractTests(unittest.TestCase):
         root = profiles["workflows"][workflow]
         selected = [entry for entry in [root, *root.get("accepted_sources", [])] if entry["workflow_blob"] == blob]
         self.assertEqual(len(selected), 1)
-        self.assertEqual(selected[0]["source_yaml"], text)
+        self.assertEqual("\n".join(selected[0]["source_yaml_lines"]), text)
         self.assertEqual(selected[0]["source_sha256"], hashlib.sha256(raw).hexdigest())
         self.assertTrue(set(additions) <= set(selected[0]["pull_request"]["paths"]))
         roles = json.loads((ROOT / "scripts/ci/clued-gated-proof-role-specs.json").read_bytes())

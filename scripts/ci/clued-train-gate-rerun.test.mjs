@@ -14,8 +14,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as hosted from './clued-train-hosted.mjs';
-import { APP_CHECK_NAME, gate, workflowJobs, workflowTriggers } from './clued-work-admission.mjs';
-import { GATE_JOB, decide } from '../runner/clued-runner-job-started.mjs';
+import { APP_CHECK_NAME, executionEpochCurrent, gate, workflowJobs, workflowTriggers } from './clued-work-admission.mjs';
+import { GATE_JOB, decide, decideWithCurrentEpoch } from '../runner/clued-runner-job-started.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const REPO = 'o/r';
@@ -51,10 +51,21 @@ const ranGate = id => refusedGate(id, { steps: [
 const hostedCheck = (overrides = {}) => ({ id: 90, name: APP_CHECK_NAME, app: { id: HOSTED_EXECUTOR_APP_ID, slug: 'clued-admission' },
   head_sha: HEAD, status: 'completed', conclusion: 'success', started_at: at(30), completed_at: at(40),
   external_id: `pr:${PR}:run:777`, output: { title: 'ADMITTED [normal · protected · reruns 1]', summary: '', text: '' }, ...overrides });
+// 任务 9280bdc2：从 12-16 起托管准入的 external_id 带 :publication:<uuid> 后缀。
+const PUBLICATION = 'b17dc473-4c5a-4f6b-8d7e-9a0b1c2d3e4f';
+const hostedPublishedCheck = (overrides = {}) => hostedCheck({ external_id: `pr:${PR}:run:777:publication:${PUBLICATION}`, ...overrides });
 
 // 一个假 GitHub：钩子、门、列车的 actionsPort 都对它发真实的 fetch 形状请求，回真实的 Response。
-function world({ draft = false, checks = [], failRoutes = [] } = {}) {
-  const state = { pulls: new Map(), runs: new Map(), jobs: new Map(), checks: [...checks], admissionRuns: [], posts: [], unscripted: [], clock: T0 + 60_000 };
+// executionCurrent：clued_work_verify_v1 的 public 观测（对象或函数）；changedFiles：compare 报的改动文件；
+// SUPABASE_* 让执行准入观测走真实 executionEpochCurrent（decideWithCurrentEpoch 从 main 的 supabase-public-config.ts 读配置）。
+const SUPABASE_URL = 'https://clued-test.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_test';
+const SUPABASE_CONFIG = 'export const supabasePublicConfig = () => {\n  return { url: "https://clued-test.supabase.co", key: "sb_publishable_test" };\n};\n';
+const SHORT_WORKFLOW = 'name: short\njobs:\n  check:\n    timeout-minutes: 10\n    runs-on: [self-hosted]\n';
+function world({ draft = false, checks = [], failRoutes = [], changedFiles = ['.github/workflows/clued-g4-database.yml', 'apps/clued-cloud/supabase/x.sql'],
+  executionCurrent = { status: 'ok', guard_required: false, epoch_current: null } } = {}) {
+  const state = { pulls: new Map(), runs: new Map(), jobs: new Map(), checks: [...checks], admissionRuns: [], posts: [], unscripted: [],
+    epochCalls: [], clock: T0 + 60_000 };
   state.pulls.set(PR, { number: PR, state: 'open', draft, created_at: at(-60),
     base: { ref: 'main', sha: BASE, repo: { full_name: REPO, default_branch: 'main' } },
     head: { sha: HEAD, ref: 'claude/g4', repo: { full_name: REPO } } });
@@ -71,8 +82,11 @@ function world({ draft = false, checks = [], failRoutes = [] } = {}) {
   const fetchImpl = async (url, init = {}) => {
     const method = init.method ?? 'GET';
     const u = new URL(String(url));
-    if (u.pathname.endsWith('/rest/v1/rpc/clued_work_verify_v1') && method === 'POST')
-      return json({ status: 'ok', guard_required: false, epoch_current: null });
+    if (u.pathname.endsWith('/rest/v1/rpc/clued_work_verify_v1') && method === 'POST') {
+      const input = JSON.parse(String(init.body ?? '{}'))?.p_input ?? null;
+      state.epochCalls.push(input);
+      return json(typeof executionCurrent === 'function' ? executionCurrent(input) : executionCurrent);
+    }
     const prefix = `/repos/${REPO}`;
     const route = u.pathname.startsWith(prefix) ? u.pathname.slice(prefix.length) : u.pathname;
     const q = u.searchParams;
@@ -112,8 +126,16 @@ function world({ draft = false, checks = [], failRoutes = [] } = {}) {
         && (!q.get('event') || r.event === q.get('event')));
       return json({ total_count: runs.length, workflow_runs: runs });
     }
+    if ((m = /^\/contents\/(.+)$/.exec(route))) {
+      const file = m[1];
+      if (file === 'apps/clued-cloud/app/supabase-public-config.ts')
+        return json({ type: 'file', encoding: 'base64', sha: 'e'.repeat(40), content: Buffer.from(SUPABASE_CONFIG, 'utf8').toString('base64') });
+      if (file.startsWith('.github/workflows/'))
+        return json({ type: 'file', encoding: 'base64', sha: 'e'.repeat(40), content: Buffer.from(SHORT_WORKFLOW, 'utf8').toString('base64') });
+      return json({ message: 'Not Found' }, 404);
+    }
     if ((m = /^\/compare\/([^/]+)\.\.\.([0-9a-f]{40})$/.exec(route)))
-      return json({ status: 'ahead', files: [{ filename: '.github/workflows/clued-g4-database.yml' }, { filename: 'apps/clued-cloud/supabase/x.sql' }] });
+      return json({ status: 'ahead', files: changedFiles.map(filename => ({ filename })) });
     if ((m = /^\/commits\/([0-9a-f]{40})\/check-runs$/.exec(route))) {
       const list = state.checks.filter(c => c.head_sha === m[1] && (!q.get('check_name') || c.name === q.get('check_name')));
       return json({ total_count: list.length, check_runs: list });
@@ -128,12 +150,14 @@ function world({ draft = false, checks = [], failRoutes = [] } = {}) {
     return json({ message: 'Not Found' }, 404);
   };
   const actions = actionsPort({ token: 'ghs_train', repository: REPO, fetchImpl });
-  return { state, fetchImpl, actions, addRun };
+  // 列车默认 observeEpoch 走真实 executionEpochCurrent：注入假 fetch 与公开配置 env。
+  const observeEpoch = input => executionEpochCurrent(fetchImpl, { CLUED_SUPABASE_URL: SUPABASE_URL, CLUED_SUPABASE_PUBLISHABLE_KEY: SUPABASE_KEY }, null, input);
+  return { state, fetchImpl, actions, addRun, observeEpoch };
 }
 
 async function beat(w) {
   const logs = [];
-  await gateRerun({ actions: w.actions, log: line => logs.push(line), clock: () => w.state.clock });
+  await gateRerun({ actions: w.actions, log: line => logs.push(line), clock: () => w.state.clock, observeEpoch: w.observeEpoch });
   return logs.map(line => JSON.parse(line));
 }
 
@@ -230,6 +254,73 @@ test('E2 every workflow with an admission-gate job and a pull_request trigger: i
     JSON.stringify({ workflows: workflows.map(x => x.name), logs, unscripted: w.state.unscripted }));
 });
 
+// ---- E3：路由拒跑（任务 9280bdc2） ----
+// 推送后、托管准入写入执行准入行之前：钩子 decide 放行（PR 没改工作流），decideWithCurrentEpoch 见 epoch 不是当前而拒，
+// 第 1 次尝试的作业全部 ranNothing、运行 failure。带 :publication:<uuid> 后缀的托管准入 success 到达、epoch_current 变 true，
+// 列车一拍对无门的 active-doc-links 和带门的 G4 各 POST rerun 一次；第 2 次尝试钩子放行。
+// 修前红：无门运行没有补跑；后缀不认 → G4 判 admission_absent。
+const UNGATED_WORKFLOW = '.github/workflows/active-doc-links.yml';
+const activeHookEnv = (job, attempt) => ({ ...hookEnv(job, attempt), GITHUB_RUN_ID: '700',
+  GITHUB_WORKFLOW_REF: `${REPO}/${UNGATED_WORKFLOW}@refs/pull/${PR}/merge` });
+const epochHook = (w, envs) => decideWithCurrentEpoch({ env: envs, fetchImpl: w.fetchImpl, sleep: async ms => { w.state.clock += ms; },
+  now: () => w.state.clock, readFile: p => (p === '/token' ? 'ghp_read\n' : JSON.stringify(prEvent())) });
+
+test('E3 epoch refusal: an ungated and a gated attempt 1 refused by decideWithCurrentEpoch are re-run once after the published hosted admission arrives and the epoch is current', async () => {
+  let epoch = { status: 'ok', guard_required: true, epoch_current: false };
+  const w = world({ checks: [], changedFiles: ['apps/clued-cloud/supabase/x.sql'], executionCurrent: () => epoch });
+  w.addRun({ id: 700, workflow: 'active-doc-links.yml', jobs: [{ ...refusedGate(1), name: 'active-doc-links' }, skippedJob(2, 'tests')] });
+  w.addRun({ id: 555, workflow: 'clued-g4-database.yml', jobs: g4Refused() });
+  // 1. 第 1 次尝试：真实 decideWithCurrentEpoch。PR 没改工作流 → decide 放行；epoch 不是当前 → 拒跑。
+  w.state.clock = T0 + 5_000;
+  for (const [label, envs] of [['active-doc-links', activeHookEnv('active-doc-links', 1)], [GATE_JOB, hookEnv(GATE_JOB, 1)]]) {
+    const refused = await epochHook(w, envs);
+    assert.equal(refused.allow, false, label);
+    assert.match(refused.reason, /work claim execution epoch is stale or handover is pending/, label);
+  }
+  assert.ok(w.state.epochCalls.some(input => input?.action === 'execution_current' && input?.pr_ref === `${REPO}#${PR}`
+    && input?.head_sha === HEAD && input?.target_branch === 'main'), JSON.stringify(w.state.epochCalls));
+  // 2. 带后缀的托管准入 success 到达，epoch_current 变 true。
+  w.state.checks.push(hostedPublishedCheck());
+  epoch = { status: 'ok', guard_required: true, epoch_current: true };
+  // 3. 列车一拍：两个运行各 POST rerun 一次。
+  w.state.clock = T0 + 60_000;
+  const logs = await beat(w);
+  assert.deepEqual(w.state.posts.sort(), ['/actions/runs/555/rerun', '/actions/runs/700/rerun'],
+    JSON.stringify({ posts: w.state.posts, logs, unscripted: w.state.unscripted }));
+  assert.equal(w.state.runs.get(555).run_attempt, 2);
+  assert.equal(w.state.runs.get(700).run_attempt, 2);
+  // 同一拍再来一次不再补。
+  await beat(w);
+  assert.deepEqual(w.state.posts.sort(), ['/actions/runs/555/rerun', '/actions/runs/700/rerun']);
+  // 4. 第 2 次尝试：钩子放行无门作业与门作业。
+  w.state.clock = T0 + 65_000;
+  const ungated = await epochHook(w, activeHookEnv('active-doc-links', 2));
+  assert.equal(ungated.allow, true, ungated.reason);
+  const gated = await epochHook(w, hookEnv(GATE_JOB, 2));
+  assert.equal(gated.allow, true, gated.reason);
+});
+
+test('E3 counterexample: the epoch is still not current, so nothing is re-run and epoch_not_current is logged', async () => {
+  const w = world({ checks: [hostedPublishedCheck()], executionCurrent: { status: 'ok', guard_required: true, epoch_current: false } });
+  w.addRun({ id: 701, workflow: 'active-doc-links.yml', jobs: [{ ...refusedGate(1), name: 'active-doc-links' }, skippedJob(2, 'tests')] });
+  w.addRun({ id: 555, workflow: 'clued-g4-database.yml', jobs: g4Refused() });
+  const logs = await beat(w);
+  assert.deepEqual(w.state.posts, [], JSON.stringify(logs));
+  assert.deepEqual(skippedLog(logs, 701)?.reasons, ['epoch_not_current']);
+  assert.deepEqual(skippedLog(logs, 555)?.reasons, ['epoch_not_current']);
+  assert.ok(w.state.epochCalls.length >= 2, JSON.stringify(w.state.epochCalls));
+});
+
+test('E3 counterexample: run attempt 2 is not re-run again', async () => {
+  const w = world({ checks: [hostedPublishedCheck()] });
+  w.addRun({ id: 702, workflow: 'active-doc-links.yml', jobs: [{ ...refusedGate(1), name: 'active-doc-links' }, skippedJob(2, 'tests')], attempt: 2 });
+  w.addRun({ id: 555, workflow: 'clued-g4-database.yml', jobs: g4Refused(), attempt: 2 });
+  const logs = await beat(w);
+  assert.deepEqual(w.state.posts, []);
+  assert.deepEqual(skippedLog(logs, 702)?.reasons, ['run_attempt_2']);
+  assert.deepEqual(skippedLog(logs, 555)?.reasons, ['run_attempt_2']);
+});
+
 // ---- 反例 ----
 const g4Refused = () => [refusedGate(1), skippedJob(2, 'database-gate-trusted-self-hosted')];
 const skippedLog = (logs, run) => logs.find(line => line.gate_rerun === 'skipped' && line.run === run);
@@ -304,7 +395,7 @@ test('not re-run: a run of an old head', async () => {
     return fetchImpl(u.toString(), init);
   } });
   const logs = [];
-  await gateRerun({ actions, log: line => logs.push(JSON.parse(line)), clock: () => w.state.clock });
+  await gateRerun({ actions, log: line => logs.push(JSON.parse(line)), clock: () => w.state.clock, observeEpoch: w.observeEpoch });
   assert.deepEqual(w.state.posts, []);
   assert.deepEqual(skippedLog(logs, 603)?.reasons, ['stale_head']);
 });
@@ -317,15 +408,18 @@ test('not re-run: a draft pull request', async () => {
   assert.deepEqual(skippedLog(logs, 604)?.reasons, ['draft']);
 });
 
-test('not re-run: the admission run itself (pull_request_target, no admission-gate job) and an ungated failed run', async () => {
+test('the admission run itself stays out of scope; an ungated failed run whose jobs all ran nothing is re-run once', async () => {
   const w = world({ checks: [hostedCheck()] });
   w.addRun({ id: 605, workflow: 'clued-work-admission.yml', event: 'pull_request_target', jobs: [{ id: 1, name: 'kooyumi-work-admission',
     status: 'completed', conclusion: 'failure', steps: [{ name: 'Set up job', conclusion: 'failure' }] }] });
   w.addRun({ id: 606, workflow: 'other.yml', jobs: [skippedJob(1, 'build'), { ...refusedGate(2), name: 'build-2' }] });
   const logs = await beat(w);
-  assert.deepEqual(w.state.posts, []);
+  assert.deepEqual(w.state.posts, ['/actions/runs/606/rerun']);
   assert.equal(skippedLog(logs, 605), undefined);
-  assert.equal(skippedLog(logs, 606), undefined, 'a run without an admission-gate job is out of scope');
+  assert.equal(skippedLog(logs, 606), undefined, 'a refused ungated run is in scope now');
+  // 第 2 次尝试不再补。
+  await beat(w);
+  assert.deepEqual(w.state.posts, ['/actions/runs/606/rerun']);
 });
 
 test('several mismatches are all listed at once', async () => {
@@ -339,7 +433,7 @@ test('several mismatches are all listed at once', async () => {
     return fetchImpl(u.toString(), init);
   } });
   const logs = [];
-  await gateRerun({ actions, log: line => logs.push(JSON.parse(line)), clock: () => w.state.clock });
+  await gateRerun({ actions, log: line => logs.push(JSON.parse(line)), clock: () => w.state.clock, observeEpoch: w.observeEpoch });
   assert.deepEqual(w.state.posts, []);
   assert.deepEqual(skippedLog(logs, 607)?.reasons, ['draft', 'admission_failure', 'stale_head', 'run_attempt_2', `ran:${GATE_JOB}`, 'ran:migration']);
 });
@@ -357,12 +451,12 @@ test('a failed read or rerun is one log line and never throws', async () => {
   w.addRun({ id: 609, workflow: 'clued-g4-database.yml', jobs: g4Refused() });
   const actions = { getJson: w.actions.getJson, post: async () => ({ status: 403 }) };
   const logs = [];
-  await gateRerun({ actions, log: line => logs.push(JSON.parse(line)), clock: () => w.state.clock });
+  await gateRerun({ actions, log: line => logs.push(JSON.parse(line)), clock: () => w.state.clock, observeEpoch: w.observeEpoch });
   assert.deepEqual(logs, [{ gate_rerun: 'skipped', pr: PR, run: 609, reasons: ['rerun_403'] }]);
   await gateRerun({ actions: { getJson: async () => { throw new Error('down'); }, post: async () => { throw new Error('down'); } }, log: () => {} });
 });
 
 test('hostedBeat calls hostedGateRerun right after hostedRequeue in its finally', () => {
   const source = fs.readFileSync(path.join(ROOT, 'scripts/ci/clued-train-hosted.mjs'), 'utf8');
-  assert.match(source, /await hostedRequeue\(\{ actions, log \}\);\s*\n\s*await hostedGateRerun\(\{ actions, log, clock \}\);/);
+  assert.match(source, /await hostedRequeue\(\{ actions, rpc, repository, log \}\);\s*\n\s*await hostedGateRerun\(\{ actions, log, clock \}\);/);
 });

@@ -9,7 +9,7 @@ import test from "node:test";
 import { AUTHORIZATION_SUCCESSOR_MIGRATIONS, snapshotAuthorizationCallerBoundary, assertAuthorizationSuccessorBoundary, snapshotCallerCatalog, findGatewayCloseoutMigration, setWorkerGatewayCaller, assertGatewayCloseoutBoundary, replayGatewayCloseout } from "./worker-gateway-caller-fixture.mjs";
 
 
-const RENAME_EXPAND = "20261216000000_whimwren_db_rename_expand_v1.sql";
+const RENAME_EXPAND = "20261217000000_whimwren_db_rename_expand_v1.sql";
 test("file-version diagnosis on the current full migration chain remains read-only and fail-closed", { timeout: 180000 }, async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "clued-file-version-db-"));
   const server = newCluster({ databaseDir: directory, user: "postgres", password: crypto.randomBytes(32).toString("hex"),

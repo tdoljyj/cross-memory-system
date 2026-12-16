@@ -382,7 +382,9 @@ LONG_TERM_HOSTED_RUNNER = "ubuntu-slim"
 LONG_TERM_HOSTED_RUNNERS = {"clued-boarding.yml": "ubuntu-24.04", "clued-vuln-scan.yml": "ubuntu-24.04",
                             "clued-cloud-release-recover.yml": "ubuntu-24.04",
                             # Task 51776de0 (PLAN-51776de0-prB-20261214 1): the fleet publish called workflow, on the release job's image.
-                            "clued-fleet-publish.yml": "ubuntu-24.04"}
+                            "clued-fleet-publish.yml": "ubuntu-24.04",
+                            # Task 489152fa (PLAN-489152fa-B4-runner-20261216, revision 39): the one-off secret copy, B4-2 deleted with the file.
+                            "whimwren-secrets-copy.yml": "ubuntu-24.04"}
 # K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): one job of a long-term hosted workflow on another hosted label: the
 # affected tests' Windows group is windows-2025. A job this table does not name stays on LONG_TERM_HOSTED_RUNNERS.
 # Task 976a131c PR-2 (PLAN-replay-contract-placement-20261204 §2): the production release's preflight replay job runs the
@@ -413,6 +415,7 @@ LONG_TERM_HOSTED_JOBS = {
         # Task 73ec65dd（PLAN-train-executor-credential-20261205 块 C）: id-token: write for the GitHub identity proof (was 928433db…).
         # 癸′（任务 1a84f92a，PLAN-cicd-endstate-v3-20261130 §4.3）: the deleted scaffold workflow leaves the workflow_run triggers.
         "control_sha256": "dc44e31ead6537582b6fb9d8b19c7d4e20c46995422a220d765fb33afeb289a7",
+        # f6c8dcd7（PLAN-f6c8dcd7-A2 §3.4b）: revoke 作业已删（交接当场发钥匙，新路不再写撤销待办），长期托管作业只剩 tick。
         "jobs": {
             "tick": "3d34b02f5ae0bd92ba70d5f726cab9252e3a005d583601331b6904bb227e0fa2"
         }
@@ -472,6 +475,16 @@ LONG_TERM_HOSTED_JOBS = {
         "control_sha256": "af59ecb4f8d137cdf752ae62fa20e5024462fd3e560e9e3107eef3955dca8e86",
         "jobs": {
             "scan": "5e7f7f963038aae4719ec4200574a74a7be40aeb6ddc4502acea2f6844043ddf"
+        }
+    },
+    # Task 489152fa（PLAN-489152fa-B4-runner-20261216，修订 39）：一次性抄值，B4-2 随文件删。
+    "whimwren-secrets-copy.yml": {
+        "control_sha256": "1b8f267be7fa947d74abfd49dfbccf1d4ea2904ebbb5123c000dcb663d72c3ea",
+        "jobs": {
+            "copy-admission": "c2104993bf952d1c29333df4a30e6e5dbab2b2c942494b8639ecac22cbedbfe4",
+            "copy-ci-jit": "a726b6550eda531b716e77ea979db78d720d1e55f65b42cc94ebbe2727ae1b7f",
+            "copy-release": "e114381a90d30bdde16665c2370a516c03310fafc115adfe41170b8bba31db37",
+            "copy-repository": "a3143aee8c1ebb579cab16800cbb06af1e29fa8dff3ae6094c19b1041f79e196"
         }
     }
 }
