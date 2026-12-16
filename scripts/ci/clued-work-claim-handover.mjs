@@ -29,7 +29,7 @@ async function pageAll(fetchImpl,env,token,route,key) {
 }
 async function command(fetchImpl,env,workspace,input) {
   const reply=await cluedRpc(fetchImpl,env,workspace,'clued_work_verify_v1',input);
-  if(reply.status!==200||!reply.body||!['ok','committed'].includes(reply.body.status))throw new Error('Clued revocation admission unavailable: '+reply.detail);
+  if(reply.status!==200||!reply.body||!['ok','committed'].includes(reply.body.status))throw new Error('Clued revocation admission unavailable: '+reply.detail+(reply.body?.error_code?' '+reply.body.error_code:''));
   return reply.body;
 }
 
@@ -86,12 +86,15 @@ export async function revokeHandover({env,fetchImpl=fetch,workspace=env.GITHUB_W
   // Durable unresolved work must remain discoverable after its claim expires.
   // The service filters each returned context by this CI Binding's live grant.
   const scopes=await pendingScopes(fetchImpl,env,workspace);
-  const result={acknowledged:0,pending:0};
+  const result={acknowledged:0,pending:0,failed:[]};
+  // One item's failure never stops the sweep and is never swallowed: it is reported and the run turns red.
+  const fail=(kind,id,error)=>result.failed.push({[kind]:id,error:String(error?.message??error)});
   for(const scope of scopes){
     if(!/^(global|project:[0-9a-f-]{36})$/.test(scope))throw new Error('Invalid revocation context');
     const batch=await pendingBatch(fetchImpl,env,workspace,scope);
     for(const publication of batch.publications??[]){
       if(publication.repository.toLowerCase()!==repository.toLowerCase())continue;
+      try{
       let run=await api(fetchImpl,env,env.GITHUB_TOKEN,'GET',`/repos/${repository}/actions/runs/${publication.run_id}`);
       if(run.status!=='completed'){
         await api(fetchImpl,env,env.GITHUB_TOKEN,'POST',`/repos/${repository}/actions/runs/${publication.run_id}/cancel`);
@@ -115,9 +118,11 @@ export async function revokeHandover({env,fetchImpl=fetch,workspace=env.GITHUB_W
       if(observed.status!=='completed'||observed.conclusion!=='failure'){result.pending++;continue;}
       await command(fetchImpl,env,workspace,{action:'publication_reconcile',scope,
         publication_id:publication.publication_id,check_run_id:String(exact[0].id),publisher_stopped:true,checks_revoked:true});
+      }catch(error){fail('publication_id',publication.publication_id,error);}
     }
     for(const item of batch.revocations??[]){
       if(item.repository.toLowerCase()!==repository.toLowerCase())continue;
+      try{
       const heads=new Set(item.head_sha?[item.head_sha]:[]);
       if(item.pr_ref){
         const match=/^([^#]+)#([0-9]{1,10})$/.exec(item.pr_ref);
@@ -172,15 +177,24 @@ export async function revokeHandover({env,fetchImpl=fetch,workspace=env.GITHUB_W
         if(current.auto_merge||!heads.has(current.head?.sha))stopped=false;
       }
       if(!stopped){result.pending++;continue;}
-      try{
+      {
         await command(fetchImpl,env,workspace,{action:'revocation_ack',scope,outbox_id:item.outbox_id,
           execution_epoch:item.execution_epoch,evidence:{checks_revoked:true,auto_merge_disabled:true,dispatch_revoked:true}});
         result.acknowledged++;
-      }catch(error){result.pending++;}
+      }
+      }catch(error){fail('outbox_id',item.outbox_id,error);}
     }
   }
   return result;
 }
+// The process exit code: any failed item or an aborted sweep is red; a pending cancellation awaiting GitHub is not.
+export async function runHandover({env,fetchImpl=fetch,log=console.log,logError=console.error}) {
+  try{
+    const result=await revokeHandover({env,fetchImpl});
+    log(JSON.stringify(result));
+    return result.failed.length?1:0;
+  }catch(error){logError(error.message);return 1;}
+}
 if(process.argv[1]&&fileURLToPath(import.meta.url)===process.argv[1]){
-  revokeHandover({env:process.env}).then(r=>console.log(JSON.stringify(r))).catch(e=>{console.error(e.message);process.exitCode=1;});
+  runHandover({env:process.env}).then(code=>{process.exitCode=code;});
 }

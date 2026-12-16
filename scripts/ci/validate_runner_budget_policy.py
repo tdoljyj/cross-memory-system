@@ -414,7 +414,9 @@ LONG_TERM_HOSTED_JOBS = {
         # 癸′（任务 1a84f92a，PLAN-cicd-endstate-v3-20261130 §4.3）: the deleted scaffold workflow leaves the workflow_run triggers.
         "control_sha256": "dc44e31ead6537582b6fb9d8b19c7d4e20c46995422a220d765fb33afeb289a7",
         "jobs": {
-            "tick": "3d34b02f5ae0bd92ba70d5f726cab9252e3a005d583601331b6904bb227e0fa2"
+            "tick": "3d34b02f5ae0bd92ba70d5f726cab9252e3a005d583601331b6904bb227e0fa2",
+            # 任务 cd0d752d（PLAN-cd0d752d-revocation-ack-20261215 A′）: the work-claim revocation consumer, a schedule-only job.
+            "revoke": "0daa209ef9e5aca5b11c619dc0f18709b05d827230f5acd5d56a61136a8ec0a0"
         }
     },
     "clued-boarding.yml": {
