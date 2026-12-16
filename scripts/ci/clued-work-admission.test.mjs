@@ -4847,11 +4847,12 @@ test('T2: every required job of every gate-decided workflow of the reuse table i
   for (const workflow of ancestry) {
     const target = TARGETS[workflow];
     const text = fs.readFileSync(path.join(ROOT, '.github/workflows', workflow), 'utf8');
-    const ids = workflowJobs(text).map((job) => job.name).filter((name) => name !== 'admission-gate' && name !== 'place');
-    // 缺陷 215（12-02）：分片的重作业不带必需名，由 <id>-verdict 承载；按必需名对表。
-    const jobs = ids.filter((id) => !ids.includes(`${id}-verdict`)).map((id) => id.replace(/-verdict$/, ''));
-    assert.deepEqual([...target.jobs].sort(), [...jobs].sort(), `${workflow}: jobs and table agree`);
-    // The required name is the job id, or <id>-skipped when the job does not run.
+    // 缺陷 215（12-02）：分片的重作业不带必需名，由 <id>-verdict 承载。改名过渡期的新名镜像（如
+    // clued-cloud-tests-verdict-verdict）也让旧 id 看起来“有兄弟”，所以必需名不按兄弟推，而是从文本里
+    // 全局提取 `&& '(X)' || '\1-skipped'`，再和 TARGETS 比对。
+    const names = [...text.matchAll(/&& '([A-Za-z0-9-]+)' \|\| '\1-skipped'/g)].map((match) => match[1]);
+    const jobs = [...new Set(names)].sort();
+    assert.deepEqual([...target.jobs].sort(), jobs, `${workflow}: jobs and table agree`);
     for (const job of jobs) assert.ok(text.includes(`&& '${job}' || '${job}-skipped'`), `${workflow}: ${job} carries its required name`);
     for (const job of target.jobs) covered.add(job);
   }
@@ -6035,14 +6036,13 @@ test("whimwren B4-1a: the App posts the admission and merge slot checks under th
   assert.match(partial.new_name_error, /502/);
 });
 
-test("whimwren B4-1a: the workflows carry the new check names next to the old ones", () => {
+test("whimwren B4-1: the B4 new-name mirrors of the merge-slot and cloud-tests checks are gone", () => {
   const read = name => fs.readFileSync(path.join(ROOT, ".github/workflows", name), "utf8");
   const admission = read("clued-work-admission.yml");
-  assert.match(admission, /^  whimwren-work-admission:\n    name: whimwren-work-admission\n/m);
-  const mirror = admission.slice(admission.indexOf("\n  whimwren-work-admission:"));
-  assert.match(mirror, /needs: \[clued-work-admission\]/);
-  assert.doesNotMatch(mirror, /environment:|secrets\./);
+  // Task 489152fa: the Actions mirror has no reader (the ruleset does not require it); deleted, admission runs only
+  // under the old name until the switch.
+  assert.doesNotMatch(admission, /^  whimwren-work-admission:/m);
   const tests = read("clued-required-tests.yml");
-  assert.match(tests, /^  whimwren-cloud-tests-verdict:\n    name: \$\{\{ .*'whimwren-cloud-tests' \|\| 'whimwren-cloud-tests-skipped' \}\}\n/m);
+  assert.match(tests, /^  clued-cloud-tests-verdict-verdict:\n    name: \$\{\{ .*'whimwren-cloud-tests' \|\| 'whimwren-cloud-tests-skipped' \}\}\n/m);
   assert.match(tests, /needs: \[place, clued-cloud-tests-verdict\]/);
 });

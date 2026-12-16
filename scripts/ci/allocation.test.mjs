@@ -170,8 +170,17 @@ test('缺陷 216 暂存上每个必需名只由 clued-required-tests* 的汇总�
       assert.ok(verdict.includes(`echo "::error title=Merge train test failure::${id} $GITHUB_SHA"`), id);
       assert.equal(verdict.split('      - name: Confirm merge train test failure\n').length - 1, 1, id);
     }
-    // 除 place、重作业、汇总作业外没有别的作业（必需名不会从别处再出一次）。
-    assert.deepEqual([...blocks.keys()].sort(), ['place', ...Object.keys(heavy), ...Object.keys(heavy).map((id) => `${id}-verdict`)].sort(), file);
+    // 改名过渡期另有一个新名镜像，B4-2 删。除 place、重作业、汇总作业外没有别的作业（必需名不会从别处再出一次）。
+    assert.deepEqual([...blocks.keys()].sort(),
+      [...Object.keys(heavy), ...Object.keys(heavy).map((id) => `${id}-verdict`),
+        ...(file === 'clued-required-tests.yml' ? ['clued-cloud-tests-verdict-verdict'] : []),
+        'place'].sort(), file);
+    const mirror = blocks.get('clued-cloud-tests-verdict-verdict');
+    if (mirror) {
+      assert.ok(mirror.includes(
+        "    name: ${{ (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true') && 'whimwren-cloud-tests' || 'whimwren-cloud-tests-skipped' }}\n"
+        + '    needs: [place, clued-cloud-tests-verdict]\n'), file);
+    }
   }
 });
 
@@ -269,7 +278,17 @@ function stagingGithub(workflow, { stagingRun = (run) => run, jobs = (list) => l
     if (/^\/repos\/[^/]+\/[^/]+\/commits\/[0-9a-f]{40}$/.test(u.pathname) && routes.commit) return routes.commit();
     if (/^\/repos\/[^/]+\/[^/]+\/actions\/runs\/\d+\/attempts\/\d+\/jobs$/.test(u.pathname)) {
       if (routes.jobs) return routes.jobs();
-      return reply(200, jobs(structuredClone(fixture.workflows[workflow].jobs)));
+      // 改名过渡期（B4）：暂存运行里已有新名镜像-job 顶替旧名产出必需检查，fixture 的作业列表照实补上这一条
+      // （名字取目标表里的新名，clued-cloud-tests-verdict-verdict 作业的 check name 即 whimwren-cloud-tests）。
+      let list = structuredClone(fixture.workflows[workflow].jobs);
+      if (workflow === LINUX_WF && !list.jobs.some((job) => job.name === 'whimwren-cloud-tests')) {
+        list = { total_count: list.total_count + 1, jobs: [...list.jobs,
+          { id: 470000000017, name: 'whimwren-cloud-tests', run_id: 47000000001, run_attempt: 1,
+            head_sha: fixture.sha, status: 'completed', conclusion: 'success',
+            created_at: '2026-12-01T02:10:02Z', started_at: '2026-12-01T02:10:05Z', completed_at: '2026-12-01T02:30:55Z',
+            runner_name: 'GitHub Actions 2', labels: ['ubuntu-24.04'] }] };
+      }
+      return reply(200, jobs(list));
     }
     return reply(404, {});
   };

@@ -617,7 +617,7 @@ jobs:
 
   # Whimwren rename B4: the required check clued-cloud-tests under its new name, next to the old one while both are required.
   # It repeats the old verdict job's result only; the terminal-failure annotation stays on the old name until the switch.
-  whimwren-cloud-tests-verdict:
+  clued-cloud-tests-verdict-verdict:
     name: ${{ (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true') && 'whimwren-cloud-tests' || 'whimwren-cloud-tests-skipped' }}
     needs: [place, clued-cloud-tests-verdict]
     if: always() && (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true')
@@ -627,6 +627,11 @@ jobs:
       - name: Repeat the clued-cloud-tests verdict
         env:
           RESULT: ${{ needs.clued-cloud-tests-verdict.result }}
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
         run: |
           echo "clued-cloud-tests: $RESULT"
           [ "$RESULT" = success ]
