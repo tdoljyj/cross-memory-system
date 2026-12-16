@@ -36,7 +36,7 @@ test('T4 prereq cache root override: the guarded prereq step uses the env root, 
   const built = await fs.readdir(path.join(world.runner, 'fleet-build')).catch(() => []);
   const release = built.find(name => /^fleet-node-.+\.release\.json$/.test(name));
   assert.ok(release, `no release json in the build dir: ${built.join(', ')}`);
-  const version = release.slice('fleet-node-'.length, '-.release.json'.length);
+  const version = release.slice('fleet-node-'.length, -'.release.json'.length);
   assert.ok(isTimestampVersion(version), `the version must be a timestamp version: ${version}`);
   // the guarded step really used the override root: takeByDigest writes <root>\<sha256>\<file> (candidate-preflight.mjs:104), so a
   // digest directory there is the step's own mark. (The plan's "<tag>" directory is the old layout; the code's is the digest's.)
