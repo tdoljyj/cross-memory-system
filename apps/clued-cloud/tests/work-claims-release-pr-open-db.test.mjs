@@ -44,13 +44,13 @@ test('manual release protects open pull requests served by the claim; every clai
     const user = uuid(); await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'release-pr-open@example.invalid',now())", [user]);
     const tokens = {}, ids = {};
     for (const [name, scopes] of [['holder', ['context:read', 'context:write']], ['ci', ['context:read']]]) {
-      tokens[name] = hash(); ids[name] = (await admin.query(`insert into public.clued_agent_bindings
+      tokens[name] = hash(); ids[name] = (await admin.query(`insert into public.whimwren_agent_bindings
         (user_id,vendor,agent_name,token_hash,scopes,context_keys) values($1,'synthetic',$2,$3,$4,'{*}') returning id`,
         [user, name, tokens[name], scopes])).rows[0].id;
     }
-    const roleReceipt = (await admin.query(`insert into public.clued_audit_receipts(user_id,context_key,operation,object_type,object_id,version,metadata,status)
+    const roleReceipt = (await admin.query(`insert into public.whimwren_audit_receipts(user_id,context_key,operation,object_type,object_id,version,metadata,status)
       values($1,'global','fixture_role','binding',$2,1,'{}','committed') returning id`, [user, ids.ci])).rows[0].id;
-    await admin.query("insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id) values($1,$2,'ci-admission',now(),$3)", [user, ids.ci, roleReceipt]);
+    await admin.query("insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id) values($1,$2,'ci-admission',now(),$3)", [user, ids.ci, roleReceipt]);
     const anon = server.getPgClient(); clients.push(anon); await anon.connect(); await anon.query('set role anon');
     const gateway = server.getPgClient(); clients.push(gateway); await gateway.connect(); await setWorkerGatewayCaller(gateway);
     const human = server.getPgClient(); clients.push(human); await human.connect(); await human.query('set role authenticated');
@@ -66,35 +66,35 @@ test('manual release protects open pull requests served by the claim; every clai
       ? (await anon.query(`select public.${name}($1,$2) value`, [tokens[who], input])).rows[0].value
       : workerGatewayRpc(gateway, name, tokens[who], input);
     const committed = r => { assert.equal(r.status, 'committed', r.error_code); return r; };
-    const task = async () => committed(await call('holder', 'clued_record_mutate', {
+    const task = async () => committed(await call('holder', 'whimwren_record_mutate', {
       operation: 'create', record_type: 'task', record_schema_version: 1, lifecycle_status: 'active', scope: 'global',
       idempotency_key: uuid(), authority: 'observed', confidence_reason: 'isolated binding fixture', source_refs: [], source_unavailable_reason: 'fixture',
       mutation: { title: uuid(), content: 'fixture', type_fields: { execution_bucket: 'next' }, relations: {} },
     })).target_refs[0].id;
-    const claim = async task_id => committed(await call('holder', 'clued_work_claim_v1', {
+    const claim = async task_id => committed(await call('holder', 'whimwren_work_claim_v1', {
       task_id, scope: 'global', trigger_refs: [], write_set: ['fixture/' + task_id + '/main.mjs'], holder_label: 'release-pr-open fixture',
       holder_session_ref: uuid(), idempotency_key: uuid() }));
-    const row = async r => (await admin.query('select to_jsonb(c) value from clued_private.work_claims_v1 c where claim_id=$1', [r.claim.claim_id])).rows[0].value;
+    const row = async r => (await admin.query('select to_jsonb(c) value from whimwren_private.work_claims_v1 c where claim_id=$1', [r.claim.claim_id])).rows[0].value;
     // authorize_head with the claim's current lease version (an authorization that pins the lease does not bump it).
     const authorize = async (r, head, pr) => {
       const now = await row(r);
-      return call('holder', 'clued_work_renew_v1', { scope: 'global', action: 'authorize_head', claim_id: r.claim.claim_id, fence: r.claim.fence,
+      return call('holder', 'whimwren_work_renew_v1', { scope: 'global', action: 'authorize_head', claim_id: r.claim.claim_id, fence: r.claim.fence,
         lease_version: now.lease_version, lease_key: r.lease_key, repository: repo, head_sha: head, target_branch: 'main',
         ...(pr ? { pr_number: pr } : {}), idempotency_key: uuid() });
     };
     // Qualified CI sees the pull request open on that head: the relation becomes 'active'.
-    const seen = async (n, head) => assert.equal((await call('ci', 'clued_work_verify_v1', {
+    const seen = async (n, head) => assert.equal((await call('ci', 'whimwren_work_verify_v1', {
       action: 'resolve_pr_claim', pr_ref: ref(n), head_sha: head, base_sha: base, target_branch: 'main' })).binding_status, 'bound');
-    const release = (r, outcome = 'completed') => call('holder', 'clued_work_release_v1', { scope: 'global', claim_id: r.claim.claim_id,
+    const release = (r, outcome = 'completed') => call('holder', 'whimwren_work_release_v1', { scope: 'global', claim_id: r.claim.claim_id,
       fence: r.claim.fence, lease_key: r.lease_key, outcome, evidence_ref: 'fixture:' + uuid() });
-    const binding = async n => (await admin.query('select status from clued_private.work_claim_pr_task_bindings_v1 where repo_id=$1 and pr_number=$2', [repo, n])).rows[0]?.status;
-    const lifecycle = async prs => (await anon.query('select public.clued_work_pr_lifecycle_report_v1($1,$2) value',
+    const binding = async n => (await admin.query('select status from whimwren_private.work_claim_pr_task_bindings_v1 where repo_id=$1 and pr_number=$2', [repo, n])).rows[0]?.status;
+    const lifecycle = async prs => (await anon.query('select public.whimwren_work_pr_lifecycle_report_v1($1,$2) value',
       [tokens.ci, { scope: 'global', repository: repo, prs }])).rows[0].value;
-    const webhook = async n => (await gateway.query('select public.clued_work_pr_merged_event_v1($1) as result',
+    const webhook = async n => (await gateway.query('select public.whimwren_work_pr_merged_event_v1($1) as result',
       [{ repository: repo, pr_number: n, merge_sha: 'e'.repeat(40) }])).rows[0].result;
-    const listed = async r => (await call('holder', 'clued_work_claims_active_v1', { scope: 'global' }))
+    const listed = async r => (await call('holder', 'whimwren_work_claims_active_v1', { scope: 'global' }))
       .active_work_claims.find(c => c.claim_id === r.claim.claim_id);
-    const releaseReceipts = async r => Number((await admin.query(`select count(*) n from public.clued_audit_receipts
+    const releaseReceipts = async r => Number((await admin.query(`select count(*) n from public.whimwren_audit_receipts
       where user_id=$1 and operation='work_claim_release' and object_id=$2`, [user, r.claim.claim_id])).rows[0].n);
     // A refused release: the code, the open pull requests, and nothing written.
     const refused = async (r, outcome, open) => {
@@ -108,9 +108,9 @@ test('manual release protects open pull requests served by the claim; every clai
       return result;
     };
     // The end of a claim that the service itself brings about, for cleanup and for case 3.
-    const forceEnd = r => admin.query(`update clued_private.work_claims_v1 set status='RELEASED',released_outcome='abandoned',
+    const forceEnd = r => admin.query(`update whimwren_private.work_claims_v1 set status='RELEASED',released_outcome='abandoned',
       lease_key_hash=null,updated_at=clock_timestamp() where claim_id=$1`, [r.claim.claim_id]);
-    const setDeadline = (r, remaining) => admin.query(`update clued_private.work_claims_v1
+    const setDeadline = (r, remaining) => admin.query(`update whimwren_private.work_claims_v1
       set hard_deadline_at=clock_timestamp()+$2::interval,expires_at=clock_timestamp()+$2::interval where claim_id=$1`,
     [r.claim.claim_id, remaining]);
 
@@ -163,7 +163,7 @@ test('manual release protects open pull requests served by the claim; every clai
       const both = committed(await authorize(next, headB));
       assert.deepEqual(both.claim.open_prs, [one.claim.open_prs[0], { ...uncovered[1], covered: true }]);
       // A renewal answers the same list.
-      const renewed = committed(await call('holder', 'clued_work_renew_v1', { scope: 'global', claim_id: next.claim.claim_id, fence: next.claim.fence,
+      const renewed = committed(await call('holder', 'whimwren_work_renew_v1', { scope: 'global', claim_id: next.claim.claim_id, fence: next.claim.fence,
         lease_version: (await row(next)).lease_version, lease_key: next.lease_key, progress_ref: 'fixture:' + uuid() }));
       assert.deepEqual(renewed.claim.open_prs, both.claim.open_prs);
       await refused(next, 'abandoned', [[ref(203), 'active'], [ref(204), 'unknown']]);
@@ -210,9 +210,9 @@ test('manual release protects open pull requests served by the claim; every clai
       });
       await t.test('one copy of a race is released while another copy is live; the last live copy is not', async () => {
         const id = await task();
-        const issued = await native('clued_work_claim_multi_confirmation_issue_v1', { task_id: id, copies: 2, shared_resources: ['fixture/' + id + '/main.mjs'] });
+        const issued = await native('whimwren_work_claim_multi_confirmation_issue_v1', { task_id: id, copies: 2, shared_resources: ['fixture/' + id + '/main.mjs'] });
         assert.equal(issued.status, 'issued', JSON.stringify(issued));
-        committed(await native('clued_work_claim_multi_enable_v1', { confirmation_token: issued.confirmation_token, view_digest: issued.view_digest }));
+        committed(await native('whimwren_work_claim_multi_enable_v1', { confirmation_token: issued.confirmation_token, view_digest: issued.view_digest }));
         const a = await claim(id), b = await claim(id), head = sha();
         committed(await authorize(a, head, 209)); await seen(209, head);
         committed(await release(a, 'abandoned'));
@@ -267,12 +267,12 @@ test('manual release protects open pull requests served by the claim; every clai
       const r = await claim(await task()), head = sha();
       committed(await authorize(r, head));
       await seen(211, head);
-      const admitted = await call('ci', 'clued_work_verify_v1', {
+      const admitted = await call('ci', 'whimwren_work_verify_v1', {
         scope: 'global', claim_id: r.claim.claim_id, pr_ref: ref(211), head_sha: head, base_sha: base,
         target_branch: 'main', changed_paths: [`fixture/${r.claim.task_id}/main.mjs`],
       });
       assert.equal(admitted.verdict, 'ADMITTED', admitted.reason);
-      const authRefs = (await admin.query(`select pr_ref from clued_private.work_claim_head_authorizations_v1
+      const authRefs = (await admin.query(`select pr_ref from whimwren_private.work_claim_head_authorizations_v1
         where claim_id=$1`, [r.claim.claim_id])).rows;
       assert.deepEqual(authRefs, [{ pr_ref: null }]);
       const result = await refused(r, 'abandoned', [[ref(211), 'active']]);

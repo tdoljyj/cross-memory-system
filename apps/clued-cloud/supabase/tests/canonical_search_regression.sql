@@ -9,11 +9,14 @@ declare
 begin
   begin
     insert into auth.users(id) values(owner_id),(other_id);
-    insert into public.clued_agent_bindings(id,user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    -- The rename expand (20261217000000) left a security_invoker view under each old name, and the Binding
+    -- compatibility view withholds token_hash, so the fixture writes the canonical relations by their new names.
+    -- The public RPC calls below keep the old names on purpose: those are the shims that must keep answering.
+    insert into public.whimwren_agent_bindings(id,user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values(clued_binding_id,owner_id,'test','canonical-search-regression',binding_hash,
         array['context:read','context:write'],array['global']);
     -- raw-binding-grants: a raw Binding needs an explicit grant since migration 20261009050000.
-    insert into clued_private.raw_binding_grants_v1(binding_id,context_key,actions,reason)
+    insert into whimwren_private.raw_binding_grants_v1(binding_id,context_key,actions,reason)
       values(clued_binding_id,'global',array['read','write'],'canonical search regression fixture');
     session_data:=public.clued_mcp_restore(binding_hash,'{"context_key":"global"}');
     result:=public.clued_record_mutate(binding_hash,jsonb_build_object(
@@ -37,22 +40,22 @@ begin
     if exists(select 1 from jsonb_array_elements(result->'results') x where x->>'kind'='record') then
       raise exception 'wildcard_expansion_in_records';
     end if;
-    update public.clued_memories set lifecycle_status='archived',status='archived',archived_at=now() where id=record_id;
+    update public.whimwren_memories set lifecycle_status='archived',status='archived',archived_at=now() where id=record_id;
     result:=public.clued_mcp_search_context(binding_hash,input);
     if exists(select 1 from jsonb_array_elements(result->'results') x where x->>'kind'='record') then raise exception 'archive_leaked'; end if;
     result:=public.clued_mcp_search_context(binding_hash,input||'{"include_history":true}');
     if result->'results'->0->>'id' is distinct from record_id::text then raise exception 'history_unavailable'; end if;
-    update public.clued_memories set lifecycle_status='active',status='active',archived_at=null,user_id=other_id where id=record_id;
+    update public.whimwren_memories set lifecycle_status='active',status='active',archived_at=null,user_id=other_id where id=record_id;
     result:=public.clued_mcp_search_context(binding_hash,input);
     if exists(select 1 from jsonb_array_elements(result->'results') x where x->>'kind'='record') then raise exception 'tenant_leaked'; end if;
-    update public.clued_memories set user_id=owner_id,canonical_scope='profile' where id=record_id;
+    update public.whimwren_memories set user_id=owner_id,canonical_scope='profile' where id=record_id;
     result:=public.clued_mcp_search_context(binding_hash,input);
     if exists(select 1 from jsonb_array_elements(result->'results') x where x->>'kind'='record') then raise exception 'scope_leaked'; end if;
     begin
       perform public.clued_mcp_search_context(binding_hash,input||'{"context_key":"profile"}');
       raise exception 'unauthorized_context_accepted';
     exception when insufficient_privilege then null; end;
-    update public.clued_continuity_sessions set expires_at=now()-interval '1 second' where clued_continuity_sessions.binding_id=clued_binding_id;
+    update public.whimwren_continuity_sessions set expires_at=now()-interval '1 second' where whimwren_continuity_sessions.binding_id=clued_binding_id;
     begin
       perform public.clued_mcp_search_context(binding_hash,input);
       raise exception 'expired_session_accepted';

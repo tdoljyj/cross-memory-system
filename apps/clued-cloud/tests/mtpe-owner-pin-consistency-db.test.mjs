@@ -50,7 +50,7 @@ test('owner pin: the Pin the write accepts is the Pin the snapshot selects',
     const userId = uuid();
     const hostToken = hash();
     await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'mtpe-pin@example.invalid',now())", [userId]);
-    await admin.query(`insert into public.clued_agent_bindings
+    await admin.query(`insert into public.whimwren_agent_bindings
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Host',$2,array['context:read','context:write','audit:read'],array['*'])`,
     [userId, hostToken]);
@@ -67,23 +67,23 @@ test('owner pin: the Pin the write accepts is the Pin the snapshot selects',
       CI_SIGNATURES.includes(name + '(text,jsonb)')
         ? (await anon.query(`select public.${name}($1,$2) value`, [token,input])).rows[0].value
         : await workerGatewayRpc(workerCaller, name, token, input);
-    const write = (input) => rpc(hostToken, 'clued_record_mutate', input);
-    const snapshot = () => rpc(hostToken, 'clued_mcp_mtpe_snapshot');
-    const validate = () => rpc(hostToken, 'clued_mcp_mtpe_validate');
+    const write = (input) => rpc(hostToken, 'whimwren_record_mutate', input);
+    const snapshot = () => rpc(hostToken, 'whimwren_mcp_mtpe_snapshot');
+    const validate = () => rpc(hostToken, 'whimwren_mcp_mtpe_validate');
     const pin = (operation, recordId, baseVersion, expectedFocus = null) =>
-      rpc(hostToken, 'clued_mcp_mtpe_owner_pin', {
+      rpc(hostToken, 'whimwren_mcp_mtpe_owner_pin', {
         operation, record_id: recordId, base_version: baseVersion,
         ...(operation === 'set' ? { expected_current_focus_id: expectedFocus } : {}),
         idempotency_key: uuid(), user_confirmed: true, reason: 'Owner focus fixture',
       });
     const focusRows = async () => (await admin.query(
-      'select record_id from clued_private.mtpe_owner_focus where user_id=$1', [userId])).rows;
+      'select record_id from whimwren_private.mtpe_owner_focus where user_id=$1', [userId])).rows;
     const row = (view, id) => view.candidate_universe.find((entry) => entry.record_id === id);
 
     // A project-scoped fixture avoids clued_now_global_uidx (one global 'now' Task per user).
     const projectId = uuid();
     const scope = `project:${projectId}`;
-    assert.equal((await rpc(hostToken, 'clued_project_mutate_v2', {
+    assert.equal((await rpc(hostToken, 'whimwren_project_mutate_v2', {
       operation: 'create', canonical_project_id: projectId, project_schema_version: 2,
       idempotency_key: uuid(),
       mutation: { name: 'MTPE Owner Pin', progress_status: 'active' },
@@ -137,27 +137,27 @@ test('owner pin: the Pin the write accepts is the Pin the snapshot selects',
     // 2. A set the snapshot does not select is rejected and rolled back, never
     //    reported committed. Fault-inject a snapshot that drops the owner focus.
     const snapshotSource = (await admin.query(
-      "select pg_get_functiondef('clued_private.mtpe_snapshot(uuid)'::regprocedure) def")).rows[0].def;
-    await admin.query(`alter function clued_private.mtpe_snapshot(uuid)
+      "select pg_get_functiondef('whimwren_private.mtpe_snapshot(uuid)'::regprocedure) def")).rows[0].def;
+    await admin.query(`alter function whimwren_private.mtpe_snapshot(uuid)
       rename to mtpe_snapshot_real`);
-    await admin.query(`create function clued_private.mtpe_snapshot(p_user_id uuid)
+    await admin.query(`create function whimwren_private.mtpe_snapshot(p_user_id uuid)
       returns jsonb language sql stable security definer set search_path to '' as
-      $$select clued_private.mtpe_snapshot_real(p_user_id)
+      $$select whimwren_private.mtpe_snapshot_real(p_user_id)
         ||jsonb_build_object('owner_selected_current_focus',null)$$`);
     try {
       const ineffective = await pin('set', readyId, 1);
       assert.equal(ineffective.status, 'rejected', JSON.stringify(ineffective));
       assert.match(JSON.stringify(ineffective), /owner_pin_not_effective/);
       assert.equal((await admin.query(
-        'select count(*)::int n from clued_private.mtpe_owner_focus where user_id=$1',
+        'select count(*)::int n from whimwren_private.mtpe_owner_focus where user_id=$1',
         [userId])).rows[0].n, 0, 'the rejected Pin must be rolled back');
     } finally {
-      await admin.query('drop function clued_private.mtpe_snapshot(uuid)');
-      await admin.query(`alter function clued_private.mtpe_snapshot_real(uuid)
+      await admin.query('drop function whimwren_private.mtpe_snapshot(uuid)');
+      await admin.query(`alter function whimwren_private.mtpe_snapshot_real(uuid)
         rename to mtpe_snapshot`);
     }
     assert.equal((await admin.query(
-      "select pg_get_functiondef('clued_private.mtpe_snapshot(uuid)'::regprocedure) def")).rows[0].def,
+      "select pg_get_functiondef('whimwren_private.mtpe_snapshot(uuid)'::regprocedure) def")).rows[0].def,
     snapshotSource);
     assert.equal((await pin('set', readyId, 1)).status, 'committed');
     assert.equal((await snapshot()).selected_frontier.record_id, readyId);
@@ -172,7 +172,7 @@ test('owner pin: the Pin the write accepts is the Pin the snapshot selects',
     const wrong = await pin('set', labelledId, 1, labelledId);
     assert.equal(wrong.status, 'rejected', JSON.stringify(wrong));
     assert.match(JSON.stringify(wrong), /owner_pin_focus_conflict/);
-    const unnamed = await rpc(hostToken, 'clued_mcp_mtpe_owner_pin', {
+    const unnamed = await rpc(hostToken, 'whimwren_mcp_mtpe_owner_pin', {
       operation: 'set', record_id: labelledId, base_version: 1,
       idempotency_key: uuid(), user_confirmed: true, reason: 'Owner focus fixture',
     });

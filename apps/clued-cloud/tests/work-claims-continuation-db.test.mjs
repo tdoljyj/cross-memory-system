@@ -65,7 +65,7 @@ test('work claims: a same-Binding continuation of a completed claim takes no tok
     const bindingIds = {};
     for (const name of ['claude', 'codex']) {
       tokens[name] = hash();
-      bindingIds[name] = (await admin.query(`insert into public.clued_agent_bindings
+      bindingIds[name] = (await admin.query(`insert into public.whimwren_agent_bindings
         (user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic',$2,$3,array['context:read','context:write'],array['*']) returning id`,
         [userId, name, tokens[name]])).rows[0].id;
@@ -92,38 +92,38 @@ test('work claims: a same-Binding continuation of a completed claim takes no tok
         ? (await anon.query(`select public.${name}($1,$2) v`, [tokens[who],input])).rows[0].v
         : await workerGatewayRpc(workerCaller, name, tokens[who], input);
     const committed = (result) => { assert.equal(result.status, 'committed', JSON.stringify(result)); return result; };
-    const createTask = async (title) => committed(await agent('claude', 'clued_record_mutate', {
+    const createTask = async (title) => committed(await agent('claude', 'whimwren_record_mutate', {
       operation: 'create', record_type: 'task', record_schema_version: 1, lifecycle_status: 'active',
       scope: 'global', idempotency_key: uuid(), authority: 'observed',
       confidence_reason: 'continuation fixture', source_refs: [], source_unavailable_reason: 'fixture',
       mutation: { title, content: 'fixture', type_fields: { execution_bucket: 'next' }, relations: {} },
     })).target_refs[0].id;
     const claim = (taskId, { who = 'claude', session = 'session-a', ...extra } = {}) =>
-      agent(who, 'clued_work_claim_v1', { scope: 'global', idempotency_key: uuid(), task_id: taskId,
+      agent(who, 'whimwren_work_claim_v1', { scope: 'global', idempotency_key: uuid(), task_id: taskId,
         write_set: [`steps/${taskId}/**`], ...(session === null ? {} : { holder_session_ref: session }), ...extra });
     let evidenceSeq = 0;
     const release = (c, { who = 'claude', outcome = 'completed', evidence = `commit:${++evidenceSeq}`, ...extra } = {}) =>
-      agent(who, 'clued_work_release_v1', { scope: 'global', claim_id: c.claim_id, fence: c.fence, outcome,
+      agent(who, 'whimwren_work_release_v1', { scope: 'global', claim_id: c.claim_id, fence: c.fence, outcome,
         ...(evidence === null ? {} : { evidence_ref: evidence }), ...extra });
-    const level = async (kind, key) => Number((await admin.query(`select clued_private.work_claim_bucket_level_v1(
+    const level = async (kind, key) => Number((await admin.query(`select whimwren_private.work_claim_bucket_level_v1(
         $1,$2,$3,b.capacity,b.refill,clock_timestamp()) v from (select
-          (clued_private.work_claim_profile_v1()->>($2||'_claim_bucket_capacity'))::integer capacity,
-          (clued_private.work_claim_profile_v1()->>($2||'_claim_bucket_refill_seconds'))::integer refill) b`,
+          (whimwren_private.work_claim_profile_v1()->>($2||'_claim_bucket_capacity'))::integer capacity,
+          (whimwren_private.work_claim_profile_v1()->>($2||'_claim_bucket_refill_seconds'))::integer refill) b`,
       [userId, kind, key])).rows[0].v);
     const same = (a, b) => Math.abs(a - b) < 0.01;
-    const empty = (taskId) => admin.query(`insert into clued_private.work_claim_rate_buckets_v1
+    const empty = (taskId) => admin.query(`insert into whimwren_private.work_claim_rate_buckets_v1
         (user_id,bucket_kind,key_id,tokens,updated_at) values($1,'task',$2,0,clock_timestamp())
       on conflict (user_id,bucket_kind,key_id) do update set tokens=0,updated_at=clock_timestamp()`, [userId, taskId]);
-    const resetBindingBucket = (who) => admin.query(`delete from clued_private.work_claim_rate_buckets_v1
+    const resetBindingBucket = (who) => admin.query(`delete from whimwren_private.work_claim_rate_buckets_v1
       where user_id=$1 and bucket_kind='binding' and key_id=$2`, [userId, bindingIds[who]]);
     const issuedReceipt = async (claimId) => (await admin.query(
-      "select metadata from public.clued_audit_receipts where operation='work_claim' and object_id=$1",
+      "select metadata from public.whimwren_audit_receipts where operation='work_claim' and object_id=$1",
       [claimId])).rows[0].metadata;
     // The claim was issued and released that much earlier.
     const ageRelease = async (claimId, seconds) => {
-      await admin.query(`update public.clued_audit_receipts set created_at=created_at-make_interval(secs=>$2)
+      await admin.query(`update public.whimwren_audit_receipts set created_at=created_at-make_interval(secs=>$2)
         where operation='work_claim_release' and object_id=$1`, [claimId, seconds]);
-      await admin.query(`update clued_private.work_claims_v1 set issued_at=issued_at-make_interval(secs=>$2)
+      await admin.query(`update whimwren_private.work_claims_v1 set issued_at=issued_at-make_interval(secs=>$2)
         where claim_id=$1`, [claimId, seconds]);
     };
     // A first claim and its release, then a refused start (bucket emptied)
@@ -137,9 +137,9 @@ test('work claims: a same-Binding continuation of a completed claim takes no tok
       return refused.continuation?.reason;
     };
 
-    const profile = (await admin.query('select clued_private.work_claim_profile_v1() p')).rows[0].p;
+    const profile = (await admin.query('select whimwren_private.work_claim_profile_v1() p')).rows[0].p;
     assert.equal(profile.continuation_window_seconds, 900);
-    await assert.rejects(() => anon.query(`select clued_private.work_claim_continuation_v1(null,null,null,null)`),
+    await assert.rejects(() => anon.query(`select whimwren_private.work_claim_continuation_v1(null,null,null,null)`),
       /permission denied/);
 
     // --- Stepwise work in one session: one start, then every step continues.
@@ -181,7 +181,7 @@ test('work claims: a same-Binding continuation of a completed claim takes no tok
     await empty(stepwise);
     const onEmpty = committed(await claim(stepwise));
     assert.equal(onEmpty.continued_from, prior.claim_id);
-    assert.equal((await admin.query(`select count(*)::integer n from clued_private.owner_requests_v1
+    assert.equal((await admin.query(`select count(*)::integer n from whimwren_private.owner_requests_v1
       where user_id=$1 and task_id=$2`, [userId, stepwise])).rows[0].n, 0);
     prior = onEmpty.claim;
 
@@ -200,7 +200,7 @@ test('work claims: a same-Binding continuation of a completed claim takes no tok
     assert.equal(await notContinued(abandonedTask, abandoned), 'prior_not_completed');
     const expiredTask = await createTask('expired');
     const expired = committed(await claim(expiredTask)).claim;
-    await admin.query(`update clued_private.work_claims_v1
+    await admin.query(`update whimwren_private.work_claims_v1
       set expires_at=greatest(issued_at,clock_timestamp()-interval '1 second') where claim_id=$1`, [expired.claim_id]);
     assert.equal(await notContinued(expiredTask, expired), 'prior_not_completed');
 
@@ -249,14 +249,14 @@ test('work claims: a same-Binding continuation of a completed claim takes no tok
     const deadlineTask = await createTask('deadline');
     const deadlineClaim = committed(await claim(deadlineTask)).claim;
     committed(await release(deadlineClaim));
-    await admin.query(`update clued_private.work_claims_v1 set issued_at=clock_timestamp()-interval '24 hours',
+    await admin.query(`update whimwren_private.work_claims_v1 set issued_at=clock_timestamp()-interval '24 hours',
       expires_at=clock_timestamp()-interval '22 hours',hard_deadline_at=clock_timestamp()+interval '30 seconds'
       where claim_id=$1`, [deadlineClaim.claim_id]);
-    await admin.query(`update public.clued_audit_receipts set created_at=clock_timestamp()
+    await admin.query(`update public.whimwren_audit_receipts set created_at=clock_timestamp()
       where operation='work_claim_release' and object_id=$1`, [deadlineClaim.claim_id]);
     assert.equal(await notContinued(deadlineTask, deadlineClaim), 'chain_deadline_reached');
     // A fresh start after the chain ends gets a fresh 24 hours.
-    await admin.query(`delete from clued_private.work_claim_rate_buckets_v1 where user_id=$1 and key_id=$2`,
+    await admin.query(`delete from whimwren_private.work_claim_rate_buckets_v1 where user_id=$1 and key_id=$2`,
       [userId, deadlineTask]);
     const restart = committed(await claim(deadlineTask));
     assert.equal(restart.continued_from, undefined);
@@ -275,7 +275,7 @@ test('work claims: a same-Binding continuation of a completed claim takes no tok
       'prior_contested');
     const requestedTask = await createTask('requested');
     const requested = committed(await claim(requestedTask)).claim;
-    committed(await agent('codex', 'clued_agent_message_send_v1', { idempotency_key: uuid(),
+    committed(await agent('codex', 'whimwren_agent_message_send_v1', { idempotency_key: uuid(),
       to: { claim_id: requested.claim_id }, session_ref: 'codex-1', subject: 'Need these paths',
       body: 'Please release when you can.' }));
     committed(await release(requested));
@@ -283,7 +283,7 @@ test('work claims: a same-Binding continuation of a completed claim takes no tok
     // An info message is not a request.
     const infoTask = await createTask('info only');
     const informed = committed(await claim(infoTask)).claim;
-    committed(await agent('codex', 'clued_agent_message_send_v1', { idempotency_key: uuid(), kind: 'info',
+    committed(await agent('codex', 'whimwren_agent_message_send_v1', { idempotency_key: uuid(), kind: 'info',
       to: { claim_id: informed.claim_id }, session_ref: 'codex-1', subject: 'FYI', body: 'Nothing needed.' }));
     committed(await release(informed));
     const afterInfo = committed(await claim(infoTask));
@@ -316,7 +316,7 @@ test('work claims: a same-Binding continuation of a completed claim takes no tok
     // --- A takeover refused as still active contests the claim.
     const stillTask = await createTask('takeover attempt');
     const still = committed(await claim(stillTask)).claim;
-    const attempt = await agent('codex', 'clued_work_takeover_v1',
+    const attempt = await agent('codex', 'whimwren_work_takeover_v1',
       { scope: 'global', claim_id: still.claim_id, idempotency_key: uuid() });
     assert.equal(attempt.error_code, 'work_claim_still_active', JSON.stringify(attempt));
     committed(await release(still));
@@ -334,7 +334,7 @@ test('work claims: a same-Binding continuation of a completed claim takes no tok
     assert.equal(d2.continued_from, null, 'd1 was contested');
     assert.equal((await claim(dedupeWaiter, { who: 'codex', session: 'codex-2', write_set: ['shared/dedupe/x'] }))
       .error_code, 'work_claim_conflict');
-    assert.equal((await admin.query(`select count(*)::integer n from public.clued_audit_receipts
+    assert.equal((await admin.query(`select count(*)::integer n from public.whimwren_audit_receipts
       where operation='work_claim_reject' and object_id=$1`, [dedupeWaiter])).rows[0].n, 1, 'one Receipt a minute');
     committed(await release(d2));
     assert.equal(await notContinued(dedupeTask, d2, { write_set: ['shared/dedupe/**'] }), 'prior_contested');
@@ -343,12 +343,12 @@ test('work claims: a same-Binding continuation of a completed claim takes no tok
     const copyTask = await createTask('copy');
     const copy = committed(await claim(copyTask)).claim;
     committed(await release(copy));
-    await admin.query('update clued_private.work_claims_v1 set copy_index=1 where claim_id=$1', [copy.claim_id]);
+    await admin.query('update whimwren_private.work_claims_v1 set copy_index=1 where claim_id=$1', [copy.claim_id]);
     assert.equal(await notContinued(copyTask, copy), 'prior_race_copy');
     const handedTask = await createTask('handed over');
     const handed = committed(await claim(handedTask)).claim;
     committed(await release(handed));
-    await admin.query('update clued_private.work_claims_v1 set lease_key_required=true where claim_id=$1',
+    await admin.query('update whimwren_private.work_claims_v1 set lease_key_required=true where claim_id=$1',
       [handed.claim_id]);
     assert.equal(await notContinued(handedTask, handed), 'prior_handed_over');
 
@@ -358,7 +358,7 @@ test('work claims: a same-Binding continuation of a completed claim takes no tok
     committed(await release(drain, { outcome: 'draining', evidence: null }));
     committed(await release(drain));
     assert.equal(committed(await claim(drainTask)).continued_from, drain.claim_id);
-    await admin.query(`update clued_private.work_claims_v1 set status='RELEASED',released_outcome='abandoned'
+    await admin.query(`update whimwren_private.work_claims_v1 set status='RELEASED',released_outcome='abandoned'
       where task_id=$1 and status='ACTIVE'`, [drainTask]);
 
     // --- A continuation on an empty bucket leaves an Owner Grant unused: a
@@ -372,14 +372,14 @@ test('work claims: a same-Binding continuation of a completed claim takes no tok
     const askGrant = await claim(grantTask);
     assert.equal(askGrant.limit, 'task_claim_rate');
     assert.equal(askGrant.continuation.reason, 'prior_not_completed');
-    const issued = await native('clued_owner_grant_confirmation_issue_v1',
+    const issued = await native('whimwren_owner_grant_confirmation_issue_v1',
       { request_id: askGrant.owner_request.request_id, choice: 'grant', max_uses: 5 });
     assert.equal(issued.status, 'issued', JSON.stringify(issued));
-    const grant = committed(await native('clued_owner_grant_v1', { confirmation_token: issued.confirmation_token,
+    const grant = committed(await native('whimwren_owner_grant_v1', { confirmation_token: issued.confirmation_token,
       view_digest: issued.view_digest })).grant;
     const g2 = committed(await claim(grantTask)).claim;
     assert.equal((await issuedReceipt(g2.claim_id)).owner_grant_id, grant.grant_id);
-    const usesOf = async () => (await admin.query('select uses from clued_private.owner_grants_v1 where id=$1',
+    const usesOf = async () => (await admin.query('select uses from whimwren_private.owner_grants_v1 where id=$1',
       [grant.grant_id])).rows[0].uses;
     assert.equal(await usesOf(), 1);
     committed(await release(g2));
@@ -392,9 +392,9 @@ test('work claims: a same-Binding continuation of a completed claim takes no tok
     // --- A takeover takes a token as before.
     const takeoverTask = await createTask('takeover');
     const taken = committed(await claim(takeoverTask)).claim;
-    await admin.query(`update clued_private.work_claims_v1
+    await admin.query(`update whimwren_private.work_claims_v1
       set expires_at=greatest(issued_at,clock_timestamp()-interval '1 second') where claim_id=$1`, [taken.claim_id]);
-    const tookOver = committed(await agent('claude', 'clued_work_takeover_v1',
+    const tookOver = committed(await agent('claude', 'whimwren_work_takeover_v1',
       { scope: 'global', claim_id: taken.claim_id, idempotency_key: uuid(), holder_session_ref: 'session-a' }));
     assert.equal(tookOver.continued_from, undefined);
     assert.ok(same(await level('task', takeoverTask), 6));

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
+import { EXPAND_MIGRATION } from './legacy-name-fixture.mjs';
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sourceApp = path.resolve(process.env.CLUED_SYNTHETIC_SOURCE_APP ?? app);
 const { allowRawTestBindings } = await import(pathToFileURL(path.join(sourceApp,'tests/raw-binding-grants-fixture.mjs')));
@@ -52,14 +53,15 @@ test('Native Owner validates a Project Task with a registered Global intent thro
       grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
     const migrationDir = path.join(sourceApp, 'supabase/migrations');
     const names = (await fs.readdir(migrationDir)).filter(n => n.endsWith('.sql')).sort();
-    for (const name of names.filter(n => n !== successor && n !== candidateFile)) {
+    // the historical successors replay on their own (old) names, before the rename expand
+    for (const name of names.filter(n => n !== successor && n !== candidateFile && n < EXPAND_MIGRATION)) {
       try { await db.query(await fs.readFile(path.join(migrationDir, name), 'utf8')); }
       catch (e) { throw new Error('Migration ' + name + ': ' + e.message, { cause: e }); }
     }
     await allowRawTestBindings(db);
     const owner = uid(), other = uid(), token = hash(), sourceId = uid(), intentId = uid();
     await db.query("insert into auth.users(id,email,email_confirmed_at) values($1,'scope@example.invalid',now()),($2,'other-scope@example.invalid',now())", [owner, other]);
-    const binding = (await db.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    const binding = (await db.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Scope correction fixture',$2,array['context:read','context:write','audit:read'],array['*']) returning id`, [owner, token])).rows[0].id;
     const claims = (sub, role) => ({ sub, role, session_id: 'scope-fixture', aal: 'aal1',
       amr: [{ method: 'password', timestamp: Math.floor(Date.now() / 1000) }] });
@@ -75,12 +77,12 @@ test('Native Owner validates a Project Task with a registered Global intent thro
     }
     const rpc = (name, input) => call('clued_worker_gateway', 'select public.' + name + '($1,$2) v', [token, input]);
     const native = (name, input, sub = owner, inside = false) => call('authenticated', 'select public.' + name + '($1) v', [input], sub, inside);
-    assert.equal((await rpc('clued_project_mutate_v2', { operation: 'create', canonical_project_id: PROJECT,
+    assert.equal((await rpc('whimwren_project_mutate_v2', { operation: 'create', canonical_project_id: PROJECT,
       project_schema_version: 2, base_version: null, idempotency_key: uid(), mutation: {
         name: 'Synthetic scope fixture', progress_status: 'active', aliases: [] },
       recognition: { confidence: 1, reason: 'Synthetic isolated scope regression.',
         source: 'v2_agent_recognition', source_refs: [] } })).status, 'committed');
-    await db.query(`insert into public.clued_memories(id,user_id,title,content,scope,project_id,record_type,status,
+    await db.query(`insert into public.whimwren_memories(id,user_id,title,content,scope,project_id,record_type,status,
       record_schema_version,lifecycle_status,canonical_scope,type_fields,relations,source_refs,authority,confidence_reason)
       values($1,$2,'Synthetic scope task','Isolated test','project',$3,'task','active',1,'active',$4,
       '{"execution_bucket":"next"}','{}','{}','observed','Synthetic fixture')`, [TASK, owner, PROJECT, scope]);
@@ -88,40 +90,40 @@ test('Native Owner validates a Project Task with a registered Global intent thro
     const resources = [...Object.values(plan.targets).map(id => 'record:' + id),
       ...Object.values(plan.owner_anchor_refs).map(r => `record:${r.id}@${r.version}#${r.content_hash}`),
       'repo:tdoljyj/cross-memory-system/8a975c42ddba3ee7a80fe54a4223b7f590014b67/development/contracts/model-program/stage-admission/DatasetSplitBootstrapPlan.fc83a4a1.json'].sort();
-    const req = await rpc('clued_owner_request_v1', { action: 'model.dataset_split.bootstrap', scope, task_id: TASK,
+    const req = await rpc('whimwren_owner_request_v1', { action: 'model.dataset_split.bootstrap', scope, task_id: TASK,
       resources, idempotency_key: plan.idempotency_key, suggested_grant: { expires_seconds: 3600, max_uses: 1 } });
     assert.equal(req.status, 'committed');
-    await db.query('update clued_private.owner_requests_v1 set id=$1 where id=$2', [REQUEST, req.request.request_id]);
-    const issued = await native('clued_owner_grant_confirmation_issue_v1', { request_id: REQUEST, choice: 'once', grantee: 'requester' });
+    await db.query('update whimwren_private.owner_requests_v1 set id=$1 where id=$2', [REQUEST, req.request.request_id]);
+    const issued = await native('whimwren_owner_grant_confirmation_issue_v1', { request_id: REQUEST, choice: 'once', grantee: 'requester' });
     assert.equal(issued.status, 'issued');
-    const old = await native('clued_owner_grant_v1', { confirmation_token: issued.confirmation_token, view_digest: issued.view_digest });
+    const old = await native('whimwren_owner_grant_v1', { confirmation_token: issued.confirmation_token, view_digest: issued.view_digest });
     assert.equal(old.status, 'committed');
-    await db.query('update clued_private.owner_requests_v1 set grant_id=null where id=$1', [REQUEST]);
-    await db.query('update clued_private.owner_grants_v1 set id=$1 where id=$2', [OLD, old.grant.grant_id]);
-    await db.query('update clued_private.owner_requests_v1 set grant_id=$1 where id=$2', [OLD, REQUEST]);
+    await db.query('update whimwren_private.owner_requests_v1 set grant_id=null where id=$1', [REQUEST]);
+    await db.query('update whimwren_private.owner_grants_v1 set id=$1 where id=$2', [OLD, old.grant.grant_id]);
+    await db.query('update whimwren_private.owner_requests_v1 set grant_id=$1 where id=$2', [OLD, REQUEST]);
     // Genuine G6 claim and exact three target resources. This does not alter
     // the predecessor's Global-currentness rejection or grant evidence.
-    const ownClaim=await rpc('clued_work_claim_v1',{scope,task_id:TASK,
+    const ownClaim=await rpc('whimwren_work_claim_v1',{scope,task_id:TASK,
       holder_label:'Synthetic registered-Global same-Binding holder',
       holder_client:'isolated Node test',holder_session_ref:'scope-correction-'+uid(),
       write_set:Object.values(plan.targets).map(id=>'record:'+id),idempotency_key:'scope-claim-'+uid()});
     assert.equal(ownClaim.status,'committed');
 
 
-    await db.query(`insert into public.clued_memories(id,user_id,title,content,scope,record_type,status,
+    await db.query(`insert into public.whimwren_memories(id,user_id,title,content,scope,record_type,status,
       record_schema_version,lifecycle_status,canonical_scope,type_fields,relations,source_refs,authority,confidence_reason)
       values($1,$2,'Synthetic Global intent','Only test registration','global','decision','active',1,'active','global',
       $3,'{}','{}','user_explicit','Synthetic fixture')`, [sourceId, owner, {
         rationale: 'Synthetic registered intent', execution_intents: [{ id: intentId, completion_criteria: 'Synthetic scope regression' }] }]);
-    await db.query(`update public.clued_memories set type_fields=type_fields || jsonb_build_object('execution_intent',$2::jsonb) where id=$1`,
+    await db.query(`update public.whimwren_memories set type_fields=type_fields || jsonb_build_object('execution_intent',$2::jsonb) where id=$1`,
       [TASK, { id: intentId, source_id: sourceId, source_version: 1, source_scope: 'global' }]);
 
-    const view = () => native('clued_dataset_split_grant_correction_view_v1', { request_id: REQUEST });
-    const fence = async scopes => (await db.query('select clued_private.record_currentness_fence($1,$2,$3) v', [owner, TASK, scopes])).rows[0].v;
-    const original = (await db.query('select pg_get_functiondef($1::regprocedure) v', ['clued_private.dataset_split_grant_correction_context_v1(uuid,uuid)'])).rows[0].v;
+    const view = () => native('whimwren_dataset_split_grant_correction_view_v1', { request_id: REQUEST });
+    const fence = async scopes => (await db.query('select whimwren_private.record_currentness_fence($1,$2,$3) v', [owner, TASK, scopes])).rows[0].v;
+    const original = (await db.query('select pg_get_functiondef($1::regprocedure) v', ['whimwren_private.dataset_split_grant_correction_context_v1(uuid,uuid)'])).rows[0].v;
     const successorText = await fs.readFile(path.join(migrationDir, successor), 'utf8');
     await t.test('real predecessor reproduces valid Global intent false rejection', async () => {
-      assert.equal((await db.query('select clued_private.execution_intent_error_v2($1,null,$2,type_fields) v from public.clued_memories where id=$2', [owner, TASK])).rows[0].v, null);
+      assert.equal((await db.query('select whimwren_private.execution_intent_error_v2($1,null,$2,type_fields) v from public.whimwren_memories where id=$2', [owner, TASK])).rows[0].v, null);
       assert.equal(await fence([scope]), 'UNKNOWN'); assert.equal(await fence(['global', scope]), 'CURRENT');
       await assert.rejects(view(), /dataset_split_correction_task_not_current/);
     });
@@ -132,9 +134,9 @@ test('Native Owner validates a Project Task with a registered Global intent thro
         await assert.rejects(db.query(successorText), /dataset_split_correction_context_source_changed/);
       } finally { await db.query('rollback'); }
       await db.query(successorText);
-      const patched = (await db.query('select pg_get_functiondef($1::regprocedure) v', ['clued_private.dataset_split_grant_correction_context_v1(uuid,uuid)'])).rows[0].v;
-      assert.equal(patched, original.replace('clued_private.record_currentness_fence(p_owner,m.id,array[s])',
-        "clued_private.record_currentness_fence(p_owner,m.id,array['global',s])"));
+      const patched = (await db.query('select pg_get_functiondef($1::regprocedure) v', ['whimwren_private.dataset_split_grant_correction_context_v1(uuid,uuid)'])).rows[0].v;
+      assert.equal(patched, original.replace('whimwren_private.record_currentness_fence(p_owner,m.id,array[s])',
+        "whimwren_private.record_currentness_fence(p_owner,m.id,array['global',s])"));
       await assert.rejects(db.query(successorText), /dataset_split_correction_context_source_changed/);
     });
     // Apply only after the exact 175022 scope-only regression has proved its
@@ -144,30 +146,30 @@ test('Native Owner validates a Project Task with a registered Global intent thro
       const v = await view(); assert.equal(v.status, 'eligible');
       assert.deepEqual(v.confirmation_view.resources, resources);
       assert.equal(v.confirmation_view.grantee.binding_id, binding);
-      const issued = await native('clued_dataset_split_grant_correction_issue_v1', { request_id: REQUEST });
+      const issued = await native('whimwren_dataset_split_grant_correction_issue_v1', { request_id: REQUEST });
       assert.equal(issued.status, 'issued'); assert.equal(issued.confirmation_view.expires_seconds, 3600);
       assert.equal(issued.confirmation_view.max_uses, 1);
-      const g = (await db.query('select uses,revoked_at from clued_private.owner_grants_v1 where id=$1', [OLD])).rows[0];
+      const g = (await db.query('select uses,revoked_at from whimwren_private.owner_grants_v1 where id=$1', [OLD])).rows[0];
       assert.equal(g.uses, 0); assert.equal(g.revoked_at, null);
-      assert.equal((await db.query('select count(*)::int v from clued_private.owner_grants_v1')).rows[0].v, 1);
+      assert.equal((await db.query('select count(*)::int v from whimwren_private.owner_grants_v1')).rows[0].v, 1);
     });
     await t.test('invalid Global intent sources still deny while original evidence remains intact', async () => {
       const faults = [
-        ["update public.clued_memories set lifecycle_status='revoked' where id=$1", [sourceId]],
-        ['update public.clued_memories set version=version+1 where id=$1', [sourceId]],
-        ["update public.clued_memories set authority='observed' where id=$1", [sourceId]],
-        ["update public.clued_memories set type_fields=jsonb_set(type_fields,'{execution_intents}','[]') where id=$1", [sourceId]],
-        ['update public.clued_memories set user_id=$2 where id=$1', [sourceId, other]],
+        ["update public.whimwren_memories set lifecycle_status='revoked' where id=$1", [sourceId]],
+        ['update public.whimwren_memories set version=version+1 where id=$1', [sourceId]],
+        ["update public.whimwren_memories set authority='observed' where id=$1", [sourceId]],
+        ["update public.whimwren_memories set type_fields=jsonb_set(type_fields,'{execution_intents}','[]') where id=$1", [sourceId]],
+        ['update public.whimwren_memories set user_id=$2 where id=$1', [sourceId, other]],
       ];
       for (const [sql, values] of faults) {
         await db.query('begin');
-        try { await db.query(sql, values); await assert.rejects(native('clued_dataset_split_grant_correction_view_v1', { request_id: REQUEST }, owner, true), /dataset_split_correction_task_not_current/); }
+        try { await db.query(sql, values); await assert.rejects(native('whimwren_dataset_split_grant_correction_view_v1', { request_id: REQUEST }, owner, true), /dataset_split_correction_task_not_current/); }
         finally { await db.query('rollback'); }
       }
-      await assert.rejects(native('clued_dataset_split_grant_correction_view_v1', { request_id: REQUEST }, other));
-      await assert.rejects(call('authenticated', 'select clued_private.dataset_split_grant_correction_context_v1($1,$2) v', [owner, REQUEST]));
+      await assert.rejects(native('whimwren_dataset_split_grant_correction_view_v1', { request_id: REQUEST }, other));
+      await assert.rejects(call('authenticated', 'select whimwren_private.dataset_split_grant_correction_context_v1($1,$2) v', [owner, REQUEST]));
       assert.equal(await fence(['global', scope]), 'CURRENT');
-      const g = (await db.query('select uses,revoked_at,request_id from clued_private.owner_grants_v1 where id=$1', [OLD])).rows[0];
+      const g = (await db.query('select uses,revoked_at,request_id from whimwren_private.owner_grants_v1 where id=$1', [OLD])).rows[0];
       assert.equal(g.uses, 0); assert.equal(g.revoked_at, null); assert.equal(g.request_id, REQUEST);
     });
   } finally {

@@ -64,7 +64,7 @@ test('work claims acceptance: races, revoked Bindings, verify repeatability, exp
       ['verifier', ['context:read']],
     ]) {
       tokens[name] = hash();
-      bindingIds[name] = (await admin.query(`insert into public.clued_agent_bindings
+      bindingIds[name] = (await admin.query(`insert into public.whimwren_agent_bindings
         (user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic',$2,$3,$4,array['*']) returning id`, [userId, name, tokens[name], scopes])).rows[0].id;
     }
@@ -99,22 +99,22 @@ test('work claims acceptance: races, revoked Bindings, verify repeatability, exp
       assert.equal(result.error_code, code, JSON.stringify(result));
       return result;
     };
-    const createTask = async (title) => committed(await call(tokens.A, 'clued_record_mutate', {
+    const createTask = async (title) => committed(await call(tokens.A, 'whimwren_record_mutate', {
       operation: 'create', record_type: 'task', record_schema_version: 1, lifecycle_status: 'active',
       scope: 'global', idempotency_key: uuid(), authority: 'observed',
       confidence_reason: 'work claim acceptance fixture', source_refs: [], source_unavailable_reason: 'fixture',
       mutation: { title, content: 'fixture', type_fields: { execution_bucket: 'next' }, relations: {} },
     })).target_refs[0].id;
-    const claim = (client, token, input) => rpc(client, token, 'clued_work_claim_v1', {
+    const claim = (client, token, input) => rpc(client, token, 'whimwren_work_claim_v1', {
       scope: 'global', idempotency_key: uuid(), ...input });
-    const release = (token, c) => call(token, 'clued_work_release_v1', {
+    const release = (token, c) => call(token, 'whimwren_work_release_v1', {
       scope: 'global', claim_id: c.claim_id, fence: c.fence, outcome: 'abandoned' });
-    const verify = (input) => call(tokens.verifier, 'clued_work_verify_v1', { scope: 'global', ...input });
-    const expire = (claimId) => admin.query(`update clued_private.work_claims_v1 set
+    const verify = (input) => call(tokens.verifier, 'whimwren_work_verify_v1', { scope: 'global', ...input });
+    const expire = (claimId) => admin.query(`update whimwren_private.work_claims_v1 set
       issued_at=clock_timestamp()-interval '3 hours',expires_at=clock_timestamp()-interval '1 second'
       where claim_id=$1`, [claimId]);
     const liveCount = async (where, params) => (await admin.query(`select count(*)::int n
-      from clued_private.work_claims_v1 where status in ('ACTIVE','DRAINING') and ${where}`, params)).rows[0].n;
+      from whimwren_private.work_claims_v1 where status in ('ACTIVE','DRAINING') and ${where}`, params)).rows[0].n;
     // Run both sides of a race together, several rounds: each round must end
     // with exactly one winner and the loser told who holds it.
     const race = async (rounds, makeSides) => {
@@ -172,13 +172,13 @@ test('work claims acceptance: races, revoked Bindings, verify repeatability, exp
       const input = { scope: 'global', claim_id: old.claim_id };
       return [
         { client: anon, token: tokens.A, input: { ...input, idempotency_key: uuid() },
-          fn: (client, token, body) => rpc(client, token, 'clued_work_takeover_v1', body) },
+          fn: (client, token, body) => rpc(client, token, 'whimwren_work_takeover_v1', body) },
         { client: anon2, token: tokens.B, input: { ...input, idempotency_key: uuid() },
-          fn: (client, token, body) => rpc(client, token, 'clued_work_takeover_v1', body),
+          fn: (client, token, body) => rpc(client, token, 'whimwren_work_takeover_v1', body),
           async after(winner, losers) {
             assert.equal(winner.claim.fence, old.fence + 1);
             assert.equal(losers[0].error_code, 'work_claim_not_takeover_eligible', JSON.stringify(losers));
-            const rows = (await admin.query(`select status,fence::int fence from clued_private.work_claims_v1
+            const rows = (await admin.query(`select status,fence::int fence from whimwren_private.work_claims_v1
               where task_id=$1 order by fence`, [task])).rows;
             assert.deepEqual(rows, [{ status: 'SUPERSEDED', fence: 1 }, { status: 'ACTIVE', fence: 2 }]);
             const v = await verify({ claim_id: old.claim_id });
@@ -193,23 +193,23 @@ test('work claims acceptance: races, revoked Bindings, verify repeatability, exp
     // (bounded by the profile), then another Host takes it over.
     const taskRevoked = await createTask('revoked holder');
     const held = committed(await claim(anon, tokens.D, { task_id: taskRevoked, write_set: ['revoked/**'] })).claim;
-    await admin.query('update public.clued_agent_bindings set revoked_at=now() where id=$1', [bindingIds.D]);
+    await admin.query('update public.whimwren_agent_bindings set revoked_at=now() where id=$1', [bindingIds.D]);
     const denied = /binding_not_authorized/;
     const taskAfterRevoke = await createTask('after revoke');
     await assert.rejects(() => claim(anon, tokens.D, { task_id: taskAfterRevoke, write_set: ['x'] }), denied);
-    await assert.rejects(() => call(tokens.D, 'clued_work_renew_v1', { scope: 'global', claim_id: held.claim_id,
+    await assert.rejects(() => call(tokens.D, 'whimwren_work_renew_v1', { scope: 'global', claim_id: held.claim_id,
       fence: held.fence, lease_version: held.lease_version, progress_ref: 'after-revoke' }), denied);
     await assert.rejects(() => release(tokens.D, held), denied);
-    await assert.rejects(() => call(tokens.D, 'clued_work_verify_v1', { scope: 'global', claim_id: held.claim_id }), denied);
+    await assert.rejects(() => call(tokens.D, 'whimwren_work_verify_v1', { scope: 'global', claim_id: held.claim_id }), denied);
     rejected(await claim(anon, tokens.A, { task_id: taskRevoked, write_set: ['elsewhere'] }), 'work_claim_conflict');
-    rejected(await call(tokens.A, 'clued_work_takeover_v1', { scope: 'global', claim_id: held.claim_id,
+    rejected(await call(tokens.A, 'whimwren_work_takeover_v1', { scope: 'global', claim_id: held.claim_id,
       idempotency_key: uuid() }), 'work_claim_still_active');
-    const heldRow = (await admin.query(`select expires_at,hard_deadline_at from clued_private.work_claims_v1
+    const heldRow = (await admin.query(`select expires_at,hard_deadline_at from whimwren_private.work_claims_v1
       where claim_id=$1`, [held.claim_id])).rows[0];
     assert.ok(heldRow.expires_at - new Date(held.issued_at) <= 7200 * 1000, 'lease bounded by the profile');
     assert.ok(heldRow.hard_deadline_at - new Date(held.issued_at) <= 86400 * 1000, 'hard deadline bounded');
     await expire(held.claim_id);
-    const rescued = committed(await call(tokens.A, 'clued_work_takeover_v1', { scope: 'global',
+    const rescued = committed(await call(tokens.A, 'whimwren_work_takeover_v1', { scope: 'global',
       claim_id: held.claim_id, idempotency_key: uuid() })).claim;
     assert.equal(rescued.fence, held.fence + 1);
     committed(await release(tokens.A, rescued));
@@ -218,17 +218,17 @@ test('work claims acceptance: races, revoked Bindings, verify repeatability, exp
     // repeatable, and leaves no receipt.
     const taskVerify = await createTask('verify repeatability');
     const vc = committed(await claim(anon, tokens.A, { task_id: taskVerify, write_set: ['docs/a.md', 'src/**'] })).claim;
-    const receiptsBefore = (await admin.query('select count(*)::int n from public.clued_audit_receipts')).rows[0].n;
+    const receiptsBefore = (await admin.query('select count(*)::int n from public.whimwren_audit_receipts')).rows[0].n;
     const probe = { claim_id: vc.claim_id, changed_paths: ['docs/a.md', 'src/x/y.ts', 'outside.txt'],
       head_sha: 'abc1234', base_sha: 'def5678' };
     const answers = await Promise.all([verify(probe), verify(probe), rpc(anon2, tokens.verifier,
-      'clued_work_verify_v1', { scope: 'global', ...probe })]);
+      'whimwren_work_verify_v1', { scope: 'global', ...probe })]);
     for (const a of answers) {
       assert.equal(a.verdict, 'REJECTED');
       assert.deepEqual(a.reasons, ['paths_outside_write_set']);
       assert.deepEqual(a.paths_outside_write_set, ['outside.txt']);
     }
-    assert.equal((await admin.query('select count(*)::int n from public.clued_audit_receipts')).rows[0].n,
+    assert.equal((await admin.query('select count(*)::int n from public.whimwren_audit_receipts')).rows[0].n,
       receiptsBefore, 'verify writes no receipt');
     // A write Binding asking verify on a claim id of nobody, or a malformed id.
     assert.deepEqual((await verify({ claim_id: uuid() })).reasons, ['claim_not_found']);
@@ -241,14 +241,14 @@ test('work claims acceptance: races, revoked Bindings, verify repeatability, exp
     const due = committed(await claim(anon, tokens.B, { task_id: taskSweepA, write_set: ['sweep/due'] })).claim;
     const live = committed(await claim(anon, tokens.B, { task_id: taskSweepB, write_set: ['sweep/live'] })).claim;
     await expire(due.claim_id);
-    const rowsBefore = (await admin.query('select count(*)::int n from clued_private.work_claims_v1')).rows[0].n;
+    const rowsBefore = (await admin.query('select count(*)::int n from whimwren_private.work_claims_v1')).rows[0].n;
     // Every mutating call runs the sweep first; a renewal of the live claim triggers it.
-    committed(await call(tokens.B, 'clued_work_renew_v1', { scope: 'global', claim_id: live.claim_id,
+    committed(await call(tokens.B, 'whimwren_work_renew_v1', { scope: 'global', claim_id: live.claim_id,
       fence: live.fence, lease_version: live.lease_version, progress_ref: 'sweep-progress' }));
-    const states = Object.fromEntries((await admin.query(`select claim_id,status from clued_private.work_claims_v1
+    const states = Object.fromEntries((await admin.query(`select claim_id,status from whimwren_private.work_claims_v1
       where claim_id=any($1::uuid[])`, [[due.claim_id, live.claim_id]])).rows.map((r) => [r.claim_id, r.status]));
     assert.deepEqual(states, { [due.claim_id]: 'EXPIRED', [live.claim_id]: 'ACTIVE' });
-    assert.equal((await admin.query('select count(*)::int n from clued_private.work_claims_v1')).rows[0].n, rowsBefore);
+    assert.equal((await admin.query('select count(*)::int n from whimwren_private.work_claims_v1')).rows[0].n, rowsBefore);
     committed(await release(tokens.B, live));
 
     // --- Row "备份恢复后 max(fence) 不回退": fences are derived from the table,
@@ -258,17 +258,17 @@ test('work claims acceptance: races, revoked Bindings, verify repeatability, exp
     // tied to a different claim_id.
     const taskRestore = await createTask('restore');
     const before = committed(await claim(anon, tokens.A, { task_id: taskRestore, write_set: ['restore/**'] })).claim;
-    await admin.query('create table public.work_claims_backup as select * from clued_private.work_claims_v1');
+    await admin.query('create table public.work_claims_backup as select * from whimwren_private.work_claims_v1');
     await expire(before.claim_id);
-    const after = committed(await call(tokens.B, 'clued_work_takeover_v1', { scope: 'global',
+    const after = committed(await call(tokens.B, 'whimwren_work_takeover_v1', { scope: 'global',
       claim_id: before.claim_id, idempotency_key: uuid() })).claim;
     assert.equal(after.fence, 2);
-    await admin.query(`begin; delete from clued_private.work_claims_v1;
-      insert into clued_private.work_claims_v1 select * from public.work_claims_backup; commit`);
+    await admin.query(`begin; delete from whimwren_private.work_claims_v1;
+      insert into whimwren_private.work_claims_v1 select * from public.work_claims_backup; commit`);
     const stale = await verify({ claim_id: after.claim_id, changed_paths: ['restore/x'] });
     assert.deepEqual([stale.verdict, stale.reasons], ['REJECTED', ['claim_not_found']]);
     await expire(before.claim_id);
-    const reissued = committed(await call(tokens.C, 'clued_work_takeover_v1', { scope: 'global',
+    const reissued = committed(await call(tokens.C, 'whimwren_work_takeover_v1', { scope: 'global',
       claim_id: before.claim_id, idempotency_key: uuid() })).claim;
     assert.equal(reissued.fence, 2, 'fence regresses with the restored table (documented limit)');
     assert.notEqual(reissued.claim_id, after.claim_id);
@@ -278,12 +278,12 @@ test('work claims acceptance: races, revoked Bindings, verify repeatability, exp
     // The documented remedy (Owner Decision 2b23eb0c): after a restore the
     // Owner runs scripts/work-claims-after-restore.sql once. Live claims are
     // abandoned and every fence moves above any fence issued before.
-    const fencesBefore = (await admin.query('select max(fence)::bigint m from clued_private.work_claims_v1')).rows[0].m;
+    const fencesBefore = (await admin.query('select max(fence)::bigint m from whimwren_private.work_claims_v1')).rows[0].m;
     await admin.query(await fs.readFile(path.join(root, 'scripts', 'work-claims-after-restore.sql'), 'utf8'));
     const abandoned = (await admin.query(`select status,released_outcome,fence::bigint fence
-      from clued_private.work_claims_v1 where claim_id=$1`, [reissued.claim_id])).rows[0];
+      from whimwren_private.work_claims_v1 where claim_id=$1`, [reissued.claim_id])).rows[0];
     assert.deepEqual(abandoned, { status: 'RELEASED', released_outcome: 'abandoned', fence: '1000002' });
-    assert.equal((await admin.query(`select count(*)::int n from clued_private.work_claims_v1
+    assert.equal((await admin.query(`select count(*)::int n from whimwren_private.work_claims_v1
       where status in ('ACTIVE','DRAINING')`)).rows[0].n, 0);
     assert.equal((await verify({ claim_id: reissued.claim_id, changed_paths: ['restore/x'] })).verdict, 'REJECTED');
     const fresh = committed(await claim(anon, tokens.A, { task_id: taskRestore, write_set: ['restore/**'] })).claim;

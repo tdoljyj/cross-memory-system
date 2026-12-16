@@ -64,19 +64,19 @@ test('Native imprint query scope preserves lawful Owner source scope and all iso
     async function guarded(user, write) {
       await admin.query('begin');
       try {
-        await admin.query('select clued_private.authorization_writer_guard_v2($1)', [user]);
+        await admin.query('select whimwren_private.authorization_writer_guard_v2($1)', [user]);
         const result = await write(); await admin.query('commit'); return result;
       } catch (error) { await admin.query('rollback'); throw error; }
     }
     for (const [id, user] of [[project, owner], [sourceProject, owner], [foreignProject, other]]) {
-      await guarded(user, () => admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key)
+      await guarded(user, () => admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key)
         values($1,$2,$3,$3,$4)`, [id, user, 'isolated-' + id, 'project:' + id]));
     }
-    const contextId = (await guarded(owner, () => admin.query(`insert into clued_private.development_spaces_v14
+    const contextId = (await guarded(owner, () => admin.query(`insert into whimwren_private.development_spaces_v14
       (owner_id,project_id,name,environment,cursor) values($1,$2,'Isolated query context','test',0) returning id`, [owner, project]))).rows[0].id;
     async function put({ user = owner, kind = 'note', recordScope = scope, fields = {}, title = 'Isolated note' } = {}) {
       const id = uid(), content = 'Full immutable body for ' + title;
-      await admin.query(`insert into public.clued_memories(id,user_id,title,content,scope,project_id,record_type,status,
+      await admin.query(`insert into public.whimwren_memories(id,user_id,title,content,scope,project_id,record_type,status,
         record_schema_version,lifecycle_status,canonical_scope,type_fields,relations,source_refs,authority,confidence,confidence_reason,content_hash)
         values($1,$2,$3,$4,$5,$6,$7,'active',1,'active',$8,$9,'{}','{}','user_explicit',1,'Synthetic isolated fixture',$10)`,
       [id, user, title, content, recordScope.startsWith('project:') ? 'project' : 'global',
@@ -97,20 +97,20 @@ test('Native imprint query scope preserves lawful Owner source scope and all iso
     const outsideTask = await put({ kind: 'task', recordScope: sourceScope, title: 'Other Project Task', fields: { execution_bucket: 'later' } });
     const note = await put();
     const human = await connect('authenticated', claims(owner)), stranger = await connect('authenticated', claims(other));
-    const read = async (input, db = human, name = 'clued_imprint_read_v1') =>
+    const read = async (input, db = human, name = 'whimwren_imprint_read_v1') =>
       (await db.query(`select public.${name}($1::jsonb) value`, [JSON.stringify(input)])).rows[0].value;
     const projectInput = { view: 'task', scope, include_history: false, limit: 30, cursor: 0 };
     const strict = (extra = {}, db = human) => read({ ...projectInput, ...extra }, db);
-    const development = () => read({ ...projectInput, scope: 'all', context_id: contextId, environment: 'test' }, human, 'clued_development_imprint_read_v1');
-    const ownerScopes = (await admin.query('select clued_private.imprint_owner_scopes_v1($1) value', [owner])).rows[0].value;
-    const fence = async (id, scopes = ownerScopes) => (await admin.query('select clued_private.record_currentness_fence($1,$2,$3) value', [owner, id, scopes])).rows[0].value;
-    const original = (await admin.query("select pg_get_functiondef('public.clued_imprint_read_v1(jsonb)'::regprocedure) value")).rows[0].value;
+    const development = () => read({ ...projectInput, scope: 'all', context_id: contextId, environment: 'test' }, human, 'whimwren_development_imprint_read_v1');
+    const ownerScopes = (await admin.query('select whimwren_private.imprint_owner_scopes_v1($1) value', [owner])).rows[0].value;
+    const fence = async (id, scopes = ownerScopes) => (await admin.query('select whimwren_private.record_currentness_fence($1,$2,$3) value', [owner, id, scopes])).rows[0].value;
+    const original = (await admin.query("select pg_get_functiondef('public.whimwren_imprint_read_v1(jsonb)'::regprocedure) value")).rows[0].value;
     const originalCatalog = await snapshotCallerCatalog(admin);
     let globalGateBefore;
 
     await t.test('real predecessor rejects lawful Global and other-owned sources only after query narrowing', async () => {
       for (const id of [globalTask, projectTask]) {
-        assert.equal((await admin.query('select clued_private.execution_intent_error_v2($1,null,$2,type_fields) value from public.clued_memories where id=$2', [owner, id])).rows[0].value, null);
+        assert.equal((await admin.query('select whimwren_private.execution_intent_error_v2($1,null,$2,type_fields) value from public.whimwren_memories where id=$2', [owner, id])).rows[0].value, null);
         assert.equal(await fence(id, [scope]), 'UNKNOWN');
         assert.equal(await fence(id), 'CURRENT');
       }
@@ -136,12 +136,12 @@ test('Native imprint query scope preserves lawful Owner source scope and all iso
       await admin.query(migration);
       const expected = original
         .replace('v_id uuid; v_scopes text[]; v_domains text[];', 'v_id uuid; v_scopes text[]; v_owner_scopes text[]; v_domains text[];')
-        .replace('  v_scopes:=clued_private.imprint_owner_scopes_v1(v_owner);', '  v_owner_scopes:=clued_private.imprint_owner_scopes_v1(v_owner);\n  v_scopes:=v_owner_scopes;')
-        .replace('clued_private.imprint_record_currentness_v1(v_owner,m,v_scopes) fence', 'clued_private.imprint_record_currentness_v1(v_owner,m,v_owner_scopes) fence');
-      assert.equal((await admin.query("select pg_get_functiondef('public.clued_imprint_read_v1(jsonb)'::regprocedure) value")).rows[0].value, expected);
+        .replace('  v_scopes:=whimwren_private.imprint_owner_scopes_v1(v_owner);', '  v_owner_scopes:=whimwren_private.imprint_owner_scopes_v1(v_owner);\n  v_scopes:=v_owner_scopes;')
+        .replace('whimwren_private.imprint_record_currentness_v1(v_owner,m,v_scopes) fence', 'whimwren_private.imprint_record_currentness_v1(v_owner,m,v_owner_scopes) fence');
+      assert.equal((await admin.query("select pg_get_functiondef('public.whimwren_imprint_read_v1(jsonb)'::regprocedure) value")).rows[0].value, expected);
       const after = await snapshotCallerCatalog(admin);
       const changed = after.filter((row, index) => JSON.stringify(row) !== JSON.stringify(originalCatalog[index]));
-      assert.equal(changed.length, 1); assert.equal(changed[0].signature, 'clued_imprint_read_v1(jsonb)');
+      assert.equal(changed.length, 1); assert.equal(changed[0].signature, 'whimwren_imprint_read_v1(jsonb)');
       assert.deepEqual(after.map(({ source_hash, ...row }) => row), originalCatalog.map(({ source_hash, ...row }) => row));
       await assertGatewayCloseoutBoundary(admin);
       await admin.query(migration);
@@ -186,19 +186,19 @@ test('Native imprint query scope preserves lawful Owner source scope and all iso
       } finally { await admin.query('rollback'); }
     }
     for (const [label, sql, values] of [
-      ['source version drift', 'update public.clued_memories set version=version+1 where id=$1', [globalRef.source_id]],
-      ['unregistered source intent', `update public.clued_memories set type_fields=jsonb_set(type_fields,'{execution_intents}','[]') where id=$1`, [globalRef.source_id]],
-      ['terminal source', "update public.clued_memories set lifecycle_status='archived',status='archived' where id=$1", [globalRef.source_id]],
-      ['unbound source projection', `update public.clued_memories set type_fields=type_fields||'{"projection_key":"unbound-source"}'::jsonb where id=$1`, [globalRef.source_id]],
-      ['foreign source scope', `update public.clued_memories set type_fields=jsonb_set(type_fields,'{execution_intent}',$2::jsonb) where id=$1`, [globalTask, JSON.stringify({ ...foreignRef, id: globalRef.id })]],
+      ['source version drift', 'update public.whimwren_memories set version=version+1 where id=$1', [globalRef.source_id]],
+      ['unregistered source intent', `update public.whimwren_memories set type_fields=jsonb_set(type_fields,'{execution_intents}','[]') where id=$1`, [globalRef.source_id]],
+      ['terminal source', "update public.whimwren_memories set lifecycle_status='archived',status='archived' where id=$1", [globalRef.source_id]],
+      ['unbound source projection', `update public.whimwren_memories set type_fields=type_fields||'{"projection_key":"unbound-source"}'::jsonb where id=$1`, [globalRef.source_id]],
+      ['foreign source scope', `update public.whimwren_memories set type_fields=jsonb_set(type_fields,'{execution_intent}',$2::jsonb) where id=$1`, [globalTask, JSON.stringify({ ...foreignRef, id: globalRef.id })]],
     ]) await t.test(`${label} still withholds the Task instead of upgrading uncertainty`, () => negative(sql, values));
 
     await t.test('real active source carrier remains a blocker', async () => {
       await admin.query('begin');
       try {
-        const event = (await admin.query(`insert into public.clued_context_events(user_id,context_key,event_type,payload)
+        const event = (await admin.query(`insert into public.whimwren_context_events(user_id,context_key,event_type,payload)
           values($1,'global','blocker','{"title":"Isolated active source blocker"}') returning id`, [owner])).rows[0].id;
-        await admin.query(`insert into clued_private.event_truth_carriers
+        await admin.query(`insert into whimwren_private.event_truth_carriers
           (event_id,user_id,canonical_scope,dimensions,visibility,source_kind,carrier_state,event_version)
           values($1,$2,'global',array['decision'],'work_log','direct','ACTIVE_UNSTRUCTURED',1)`, [event, owner]);
         assert.equal(await fence(globalRef.source_id), 'SHADOWED_BY_ACTIVE_EVENT');
@@ -209,7 +209,7 @@ test('Native imprint query scope preserves lawful Owner source scope and all iso
     });
 
     await t.test('Native identity, foreign and shared-only Project isolation and exact caller ACL are unchanged', async () => {
-      await admin.query(`insert into clued_private.project_memberships_v13
+      await admin.query(`insert into whimwren_private.project_memberships_v13
         (project_id,subject_id,resource_owner_id,environment,role,actions,grantor_id,expires_at)
         values($1,$2,$3,'test','reader',array['read'],$3,now()+interval '1 hour')`, [foreignProject, owner, other]);
       assert.ok(!ownerScopes.includes(foreignScope));
@@ -220,8 +220,8 @@ test('Native imprint query scope preserves lawful Owner source scope and all iso
       await assert.rejects(read(projectInput, oauth), /direct_human_session_required/);
       await assert.rejects(read(projectInput, missing), /direct_human_session_required/);
       for (const role of ['authenticated', 'anon', 'service_role', 'clued_worker_gateway']) {
-        assert.equal((await admin.query("select has_function_privilege($1,'public.clued_imprint_read_v1(jsonb)','execute') value", [role])).rows[0].value, role === 'authenticated');
-        if (role !== 'authenticated') await assert.rejects(read(projectInput, await connect(role, claims(owner))), /permission denied for function clued_imprint_read_v1/);
+        assert.equal((await admin.query("select has_function_privilege($1,'public.whimwren_imprint_read_v1(jsonb)','execute') value", [role])).rows[0].value, role === 'authenticated');
+        if (role !== 'authenticated') await assert.rejects(read(projectInput, await connect(role, claims(owner))), /permission denied for function whimwren_imprint_read_v1/);
       }
       assert.equal((await strict()).current_projection_unavailable, false, 'all failed probes left valid source identities intact');
     });
@@ -235,7 +235,7 @@ test('Native imprint query scope preserves lawful Owner source scope and all iso
       await assert.rejects(read({ view: 'all', scope: foreignScope, include_history: true }), /imprint_scope_not_found/);
       assert.deepEqual((await read({ id: globalTask, include_history: true }, stranger)).records, []);
       for (const role of ['authenticated', 'anon', 'service_role', 'clued_worker_gateway']) {
-        assert.equal((await admin.query("select has_function_privilege($1,'public.clued_imprint_read_v1(jsonb)','execute') value", [role])).rows[0].value, role === 'authenticated');
+        assert.equal((await admin.query("select has_function_privilege($1,'public.whimwren_imprint_read_v1(jsonb)','execute') value", [role])).rows[0].value, role === 'authenticated');
       }
       await assertGatewayCloseoutBoundary(admin);
     });

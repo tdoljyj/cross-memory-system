@@ -100,6 +100,7 @@ test('fleet node contract: the package clients against the migrations', async t 
     assert.equal(door.resource, `repo:${f.repository}/${hex('b', 40)}`);
   });
 
+  // The package still names the published old RPC name (the old-name shim answers it); the coverage gate counts that name.
   // The hosted identity door lists this read (20261206090000_ci_hosted_identity_v1.sql:177), so the package names it and the
   // coverage gate holds the contract to calling it: the same shared transport (cluedRpc) the admission script sends its calls
   // with, the node's own read-only Binding token, only the scope in the body.
