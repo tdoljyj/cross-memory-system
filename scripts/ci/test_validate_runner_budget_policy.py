@@ -614,7 +614,7 @@ class LongTermHostedTests(unittest.TestCase):
         # 方案甲（PLAN-9ed84866-release-pins-20261214）：clued-cloud-production-release.yml 的两个长期托管作业不再登记在
         # 本表，改由发布源注册表末位 source 在运行时派生（其 runner 结构仍在 LONG_TERM_HOSTED_JOB_RUNNERS）。
         self.assertEqual({(file, job) for file, entry in policy.LONG_TERM_HOSTED_JOBS.items() for job in entry["jobs"]},
-                         {(self.FILE, "tick"), (self.FILE, "revoke"), ("clued-boarding.yml", "gitleaks"), ("clued-boarding.yml", "trivy"),
+                         {(self.FILE, "tick"), ("clued-boarding.yml", "gitleaks"), ("clued-boarding.yml", "trivy"),
                           ("clued-boarding.yml", "contract-placement"), ("clued-boarding.yml", "affected-plan"),
                           ("clued-boarding.yml", "affected-part"), ("clued-boarding.yml", "affected-part-windows"),
                           ("clued-boarding.yml", "affected-tests"), ("clued-vuln-scan.yml", "scan"),
@@ -628,8 +628,8 @@ class LongTermHostedTests(unittest.TestCase):
                           # deleted with the file at B4-2.
                           ("whimwren-secrets-copy.yml", "copy-admission"), ("whimwren-secrets-copy.yml", "copy-ci-jit"),
                           ("whimwren-secrets-copy.yml", "copy-release"), ("whimwren-secrets-copy.yml", "copy-repository")})
-        # 报告计数含发布工作流由注册表派生的两个长期托管作业（表里 16 + 派生 2；任务 cd0d752d 加 revoke；任务 489152fa 加抄值 4 个）。
-        self.assertEqual(report["long_term_hosted_jobs"], 22)
+        # 报告计数含发布工作流由注册表派生的两个长期托管作业（表里 15 + 派生 2 + 抄值 4；任务 489152fa 加抄值 4 个；任务 f6c8dcd7 删 revoke，22→21）。
+        self.assertEqual(report["long_term_hosted_jobs"], 21)
         self.assertEqual(policy.LONG_TERM_HOSTED_RUNNERS,
                          {"clued-boarding.yml": "ubuntu-24.04", "clued-vuln-scan.yml": "ubuntu-24.04",
                           "clued-cloud-release-recover.yml": "ubuntu-24.04", "clued-fleet-publish.yml": "ubuntu-24.04",

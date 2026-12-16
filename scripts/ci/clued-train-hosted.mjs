@@ -594,7 +594,7 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
   } finally {
     // 任务 889bc340：各步那一行拍末合成恰好一条 notice（经 API 的 check-run annotations 读得到）。辅助：出错只跳过。
     try { const notice = beatNotice(beatLines); if (notice) log(notice); } catch { /* 只是显示 */ }
-    await hostedRequeue({ actions, log });
+    await hostedRequeue({ actions, rpc, repository, log });
     await hostedGateRerun({ actions, log, clock });
     if (event === 'schedule' && progressed.length)
       log(JSON.stringify({ schedule_progress: '本该触发的事件缺了', actions: [...new Set(progressed)] }));
@@ -840,7 +840,28 @@ export function requeueDue(run, now) {
 // 块 A（PLAN-train-drift-automerge-20261203 §2）：带起出的新 head 一出现准入就跑（synchronize），那时证明还没发，授权带不过去，准入
 // 失败；之后没有别的事件会再跑它。所以 head 上最新一条准入失败、且 head 上有执行者 App 的 kooyumi-main-merge 成功时也重跑，退避同
 // #1493（requeueDue：前 2 次即刻，第 3 次起 10→60 分钟指数退避，之后每小时一次，直到 PR 关掉或 head 换了）。
-export async function hostedRequeue({ actions, log = console.log, clock = Date.now }) {
+// f6c8dcd7（PLAN-f6c8dcd7-A2 §3.4b）：交接换 epoch 后旧 epoch 的准入检查仍是 success，同一 head 不推送就没有事件再触发准入，
+// PR 会一直停住。新 epoch 已对该 head 有未撤销授权、认领不是 pending、且当前 epoch 还没有准入时，服务端的 execution_current
+// 回 authorized_current=true（guard_required 为真、epoch_current 为假）；此时重跑该 head 最新的准入 run。任何读不出都当否。
+async function authorizedInNewEpoch({ rpc, repository, sha, pr, target, log }) {
+  if (typeof rpc !== 'function' || !REPO.test(repository ?? '') || !SHA.test(sha ?? '') || !Number.isSafeInteger(pr) || pr < 1) return false;
+  if (typeof target !== 'string' || target === '') return false;
+  try {
+    const reply = await rpc(VERIFY_RPC, { action: 'execution_current', repository, head_sha: sha,
+      pr_ref: `${repository}#${pr}`, target_branch: target });
+    // f6c8dcd7 N1：经 OIDC 托管门（hostedRpcPort → cluedRpc → hostedIdentityCall）时 rpc 解析到的是信封
+    // {hosted_identity:'ok', result:{…}}，不是裸回包；先解信封再判四个字段（与同文件其它 rpc 调用点同一写法 reply?.result ?? reply）。
+    const inner = reply?.result ?? reply;
+    return inner?.status === 'ok' && inner.guard_required === true && inner.epoch_current === false
+      && inner.authorized_current === true;
+  } catch {
+    // f6c8dcd7 O-b：这条 execution_current 是只读观测，读不出（rpc 在非 200 时抛）就当否，并把这一次跳过记一行日志；
+    // 日志只写 reason，不写异常原文、不写任何令牌。
+    log(JSON.stringify({ requeue: 'skipped', pr, reason: 'execution_current_error' }));
+    return false;
+  }
+}
+export async function hostedRequeue({ actions, rpc, repository, log = console.log, clock = Date.now }) {
   try {
     const prs = await actions.getJson('/pulls?state=open&per_page=100');
     for (const p of (Array.isArray(prs) ? prs : []).filter(x => !x.draft)) {
@@ -849,11 +870,16 @@ export async function hostedRequeue({ actions, log = console.log, clock = Date.n
         const sha = p.head.sha;
         const runs = (await actions.getJson(`/commits/${sha}/check-runs?check_name=${APP_CHECK_NAME}&per_page=100`)).check_runs ?? [];
         const latest = runs.filter(r => r.app?.id === HOSTED_EXECUTOR_APP_ID).sort((a, b) => b.id - a.id)[0];
+        // f6c8dcd7：head 上有 App 准入检查（success 也算），且服务端说新 epoch 已授权、尚无准入（authorized_current）时同样重跑，
+        // 退避沿用下面的 requeueDue。其它情形一律照旧。
+        // f6c8dcd7 O-a：base.ref 读不出时不回退到 main，直接当否（authorizedInNewEpoch 收到非串即 false）。
+        const reauthorized = latest?.conclusion === 'success'
+          && await authorizedInNewEpoch({ rpc, repository, sha, pr, target: p.base?.ref, log });
         // Task 6c49037d（PLAN-ci-transient-self-recover-20261205 §3.4）：准入出错（标题 ERROR：瞬时故障在进程内重试用尽）同样重跑；
         // head 上没有 App 准入检查时，看下面该 head 最新的准入运行是否失败（检查没发出来）。REJECTED、RERUN_REFUSED 是确定性判定，不重跑。
-        if (latest && latest.conclusion !== 'failure') continue;
+        if (latest && latest.conclusion !== 'failure' && !reauthorized) continue;
         const errored = /^ERROR\b/.test(latest?.output?.title ?? '');
-        if (latest && !errored && !`${latest.output?.summary ?? ''}${latest.output?.text ?? ''}`.includes('train_not_queued')) {
+        if (!reauthorized && latest && !errored && !`${latest.output?.summary ?? ''}${latest.output?.text ?? ''}`.includes('train_not_queued')) {
           const proofs = (await actions.getJson(`/commits/${sha}/check-runs?check_name=${MAIN_MERGE_CHECK}&per_page=100`)).check_runs ?? [];
           if (!proofs.some(c => c?.name === MAIN_MERGE_CHECK && c.head_sha === sha && c.app?.id === HOSTED_EXECUTOR_APP_ID
             && c.status === 'completed' && c.conclusion === 'success')) continue;
