@@ -1248,6 +1248,7 @@
     "fleet_batch_requeued": "evidence",
     "fleet_node_qualified_by_seal": "evidence",
     "work_claim_revocation_ack": "evidence",
+    "work_claim_revocation_superseded": "evidence",
     "work_claim_publication_abort": "evidence",
     "work_claim_publication_begin": "evidence",
     "work_claim_publication_begin_independent": "evidence",
