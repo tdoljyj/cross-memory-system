@@ -62,11 +62,11 @@
 |---|---|---|---|---|
 | **常驻执行器** `CluedCIResident` | `NT SERVICE\CluedCIResident` 虚拟账户，Session 0，非管理员，只保留 `SeChangeNotifyPrivilege`，按服务 SID 封掉出站 | 全部调度决定：读触发、排队、预留、驱动各段、分类失败、归档、写账本和回执、写状态 | 联网、读秘密、加载用户目录里的代码、对 runner 服务有任何权限 | `src/service-main.mjs`、`src/executor.mjs`、`windows/ResidentServiceHost.cs` |
 | **交换代理** `CluedCISwapBroker` | LocalSystem | 把 runner 服务的二进制路径在"原始"和"已安装、哈希在白名单里的通用助手"之间切换，带 nonce 启动一次，等它停下再换回；Owner 中止时向这一次交换的助手发一次 SCM 停止 | 改账户、启动类型、依赖、DACL；运行白名单外的东西；杀进程 | `windows/SwapBroker.cs`、`CI/resident-v2/windows/ResidentScmV2.cs` |
-| **通用助手** | 以 runner 服务的账户 `.\clued-control` 运行 | 读 App 私钥和 ci-admission token；对 GitHub、KooYomi 做全部实时核验和发布 | 加载 `<root>\source\<ciSourceManifestSha256>\` 以外的代码 | `CI/resident-v2/`（`invoke-stage.mjs`、`FormalPublicBoundaryV2.cs`、`entry-runtime.mjs`） |
+| **通用助手** | 以 runner 服务的账户 `.\clued-control` 运行 | 读 App 私钥和 ci-admission token；对 GitHub、Whimwren 做全部实时核验和发布 | 加载 `<root>\source\<ciSourceManifestSha256>\` 以外的代码 | `CI/resident-v2/`（`invoke-stage.mjs`、`FormalPublicBoundaryV2.cs`、`entry-runtime.mjs`） |
 | **companion** | Owner 本人，计划任务 `\Clued\CluedCIResidentCompanion`，不提权。现装版本 AtLogOn 触发、Interactive 令牌；旧编号版本 29（ADR 0022，未安装）改为密码登录、会话 0，由监督进程 `bin\CluedCompanionSupervisor.exe` 拉起 | WSL 保活；用 Owner 的 git 凭据打 bundle；在两端 spool 之间搬运 bridge 记录；启动固定的 Linux unit；轮询 PR；写 PR 页面状态；发节点心跳；搬运升级信箱 | 任何授权判断；任意命令（只有固定 argv）；写执行器的 `state\` 和 `owner\` | `src/companion-main.mjs`、`src/companion.mjs` 等，见 §9 |
 | **Linux unit** | WSL 内 root，systemd oneshot 模板，沙箱加固 | `clued-ci-worker@`（扫描 worker）、`clued-ci-wsprep@`（建工作区）、`clued-ci-archive@`（归档）；每个都由 root 自己实测前提 | 让 PR 内容驱动执行代码 | `linux/systemd/`、`linux/bin/clued-ci-resident-linux` |
 | **升级代理** `CluedCIUpgrader` | LocalSystem | 原地升级：暂存、停服、切换、启动、校验，失败自动回滚 | 在没有 Owner Grant 的情况下改任何东西 | `upgrader/src/`、`windows/UpgraderServiceHost.cs`、`windows/upgrade-apply.ps1` |
-| **服务端（KooYomi / Native）** | Supabase 上的 RPC，用每节点的 ci-admission Binding 调用 | 准入评估、合并队列（车头、touch、adopt、return、保活）、角色持有、心跳与自动接班看门狗、Grant | — | `apps/clued-cloud/supabase/migrations/`（不在本目录） |
+| **服务端（Whimwren / Native）** | Supabase 上的 RPC，用每节点的 ci-admission Binding 调用 | 准入评估、合并队列（车头、touch、adopt、return、保活）、角色持有、心跳与自动接班看门狗、Grant | — | `apps/clued-cloud/supabase/migrations/`（不在本目录） |
 
 三个账户（常驻、代理、clued-control）互相隔离。常驻服务能让代理做的，只有"对一个已钉住的阶段包启动一次助手"这一件事。见 [ADR 0001](adr/0001-permission-separation.md)。
 
@@ -222,7 +222,7 @@ clued-control 用本节点的 ci-admission Binding 做完整的 Native 准入，
 **写之前**，以下全部满足才发绿：
 
 - 完整准入重新通过；
-- claim 在 KooYomi 合并队列的队首、合并位有效；
+- claim 在 Whimwren 合并队列的队首、合并位有效；
   - 不在队列时，CI 自动入队（`merge_queue_join`）；
   - 租约不足 180 分钟时，CI 自动延长；
 - main 的规则可读：六项必需检查都钉在 App 5368905、strict 为真、合并方式只有 merge；
@@ -369,7 +369,7 @@ B 上的第 8 段尝试：
 
 ### 7.2 车头与 S
 
-**车头**是 KooYomi 合并队列第 1 位的认领绑定的 PR。
+**车头**是 Whimwren 合并队列第 1 位的认领绑定的 PR。
 
 - 服务端在车头离开时一次写定下一个车头；
 - 车头后面的认领按 Task 优先级排，同优先级按入队时间（Decision `3dcb583b`）；
@@ -447,7 +447,7 @@ B 上的第 8 段尝试：
   - 不在 main、又不是车头当前 head 的绿；
   - main 在列车之外移动后，车头自己的旧绿；
   - Owner 的撤车头请求（`rearm-tool.mjs request-revoke-head`）。
-- **增量清扫**：每次第 10 段都做。范围是本节点的绿色台账、KooYomi 发布流水，以及上次以来更新过的 PR。
+- **增量清扫**：每次第 10 段都做。范围是本节点的绿色台账、Whimwren 发布流水，以及上次以来更新过的 PR。
 - **全量清扫**：`audit` 下每天最多一轮，不挡任何事，`fullSweepSinceOn` 恒为假。
 - **main 被改写**（记下的 main 不再是当前 main 的祖先）：
   - 接管门关上（`TRAIN_TAKEOVER_SWEEP_PENDING`），立即开一轮 scope all，扫完再放行；
@@ -532,7 +532,7 @@ B 上的第 8 段尝试：
 | 中止（Abort） | 提权 Owner | `owner\` | 在安全点结束一个批次 | — |
 | 排空（Drain） | 提权 Owner | `owner\` | 结束所有停靠批次（按中止路径）；只在当班节点上主动放弃仍成立的批次时用，重装不需要 | — |
 | 放行熔断 | 提权 Owner | `owner\` | 熔断试跑立即到期 | — |
-| 远程急停 | Owner | KooYomi 页面 | 撤销 ci-admission Binding，所有批次 fail closed | 换 token |
+| 远程急停 | Owner | Whimwren 页面 | 撤销 ci-admission Binding，所有批次 fail closed | 换 token |
 
 复位的过程：
 

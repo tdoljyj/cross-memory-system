@@ -1,10 +1,10 @@
 # Agent Messaging v0.2：参与者、端点与热力唤醒
 
-状态：**Owner 已接受（Decision `4f57b44b`，2026-10-31；三轮独立审核，最后 0 BLOCKER、0 MAJOR）。尚未实施。** 本文不授予迁移、发布或权限变更；服务端迁移、Worker 发布、生产中的权限或 Binding 变更、打开命令行续接，都另需 Owner 在 Clued 页面批准。
+状态：**Owner 已接受（Decision `4f57b44b`，2026-10-31；三轮独立审核，最后 0 BLOCKER、0 MAJOR）。尚未实施。** 本文不授予迁移、发布或权限变更；服务端迁移、Worker 发布、生产中的权限或 Binding 变更、打开命令行续接，都另需 Owner 在 Whimwren 页面批准。
 
 日期：2026-10-31
 Owner 决定：Decision `c75a6ca6`（认可热力唤醒方向，按聊天系统底层审核），Decision `4cb124f1`（基础模型、紧急规则、两个窄权限接口与单独账户、先唤醒协调会话）。
-Task：`7fcdb725`（project `0597aa60`）。设计依据：资料中心《热力唤醒机制_设计稿_v0.6_归档版_20261031.md》（KooYomi Note `a9ec67f5`）。
+Task：`7fcdb725`（project `0597aa60`）。设计依据：资料中心《热力唤醒机制_设计稿_v0.6_归档版_20261031.md》（Whimwren Note `a9ec67f5`）。
 继承：[AgentMessaging.v0.1.md](AgentMessaging.v0.1.md)。v0.1 的 §4 规则 1–7、§7 账号级总开关全部继续有效，本文只写新增和改变的部分。
 
 ---
@@ -171,7 +171,7 @@ v0.2 让收件方**有要处理的消息时自己醒**，并把模型改成以�
 | `claude_code` | 会话内后台监视盯信号文件，等待时不花 token，信号到即本轮结束、会话被唤醒；监视每分钟写一次“在场”标记 | `claude -p --resume <uuid>`（**默认关闭**） |
 | `codex` | 无不花 token 的方式；只排队（`queued`） | `codex exec resume <uuid>`（**默认关闭**） |
 
-- **谁挂上会话内监视**：写进 Agent 合同与 Clued Skill：已登记为端点的 Claude Code 会话，在会话开始时和每次被唤醒处理完后，必须挂上监视。Claude Code 钩子在会话停下时检查：本会话已登记为端点而监视没挂上，就挡一次并提示挂上。
+- **谁挂上会话内监视**：写进 Agent 合同与 Whimwren Skill：已登记为端点的 Claude Code 会话，在会话开始时和每次被唤醒处理完后，必须挂上监视。Claude Code 钩子在会话停下时检查：本会话已登记为端点而监视没挂上，就挡一次并提示挂上。
 - **没挂上会怎样**：“在场”标记变旧，按“未打开”处理；命令行续接关闭期间不唤醒，小助手回报 `not_listening`，Owner 页面显示该端点“没在听”。消息不丢，仍可拉取。
 - “打开”的判定：Claude 看“在场”标记是否新鲜；两种客户端都另看客户端自己的会话锁（Codex 的会话写锁目录；Claude 待实测）。任一表明打开，即按“打开”处理。
 - 命令行续接默认关闭，两项实测都通过后才由 Owner 打开：续接后桌面 App 能否看到这一轮；会话打开或运行时续接的行为。
@@ -196,7 +196,7 @@ v0.2 让收件方**有要处理的消息时自己醒**，并把模型改成以�
 
 1. 本合同独立审核，Owner 接受。
 2. 迁移：参与者（含系统参与者）、端点、对话、成员状态、`seq` 与唤醒水位、新字段、`wake-watcher` Binding 种类与权限约束、专用解析函数、两个 RPC、租约、上限计数、刹车、过期级联；现存消息补端点。测试覆盖 §10。生产迁移（`migration.production`）与 Worker 发布（`release.production`）由 Owner 在页面批准。
-3. Agent 合同、Clued Skill 与 Claude Code 钩子：已登记端点的会话挂监视的规则与检查（§6）。
+3. Agent 合同、Whimwren Skill 与 Claude Code 钩子：已登记端点的会话挂监视的规则与检查（§6）。
 4. 看门程序与小助手：一个 Python 程序，Windows 与 Linux；默认只启用 Claude 会话内监视。
 5. 试用：只登记协调会话一个端点，一周；记录唤醒次数、从发送到唤醒的时间、花费。DESK 现场（打开的 Codex 会话）维持现状。
 6. 命令行续接两项实测通过后，由 Owner 决定是否打开。

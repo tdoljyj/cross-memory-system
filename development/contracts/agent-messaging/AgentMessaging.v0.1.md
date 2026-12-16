@@ -1,6 +1,6 @@
-# Agent Messaging v0.1：Agent 之间通过 Clued 对话
+# Agent Messaging v0.1：Agent 之间通过 Whimwren 对话
 
-状态：**第 1 步已合入并上线（PR #576，迁移与 Worker 已发布，`CLUED_AGENT_MESSAGES_V1` 已打开）。第 2 步已合入（PR #581）：Agent 合同 v35、Clued Skill 1.0.7、收件提醒 hook、存储写冲突附 `coordinate`。§7 账号级总开关第 1 步（本 PR）：迁移、Worker 与 `/agent-messages` 页面。BUG-20261007-004 修复（Task `d35e10cc`，迁移 `20261211030000`）：读收件箱只替消息的收件方标已读（§4.8）。** 本文不授予迁移、发布、合并或权限变更。
+状态：**第 1 步已合入并上线（PR #576，迁移与 Worker 已发布，`CLUED_AGENT_MESSAGES_V1` 已打开）。第 2 步已合入（PR #581）：Agent 合同 v35、Whimwren Skill 1.0.7、收件提醒 hook、存储写冲突附 `coordinate`。§7 账号级总开关第 1 步（本 PR）：迁移、Worker 与 `/agent-messages` 页面。BUG-20261007-004 修复（Task `d35e10cc`，迁移 `20261211030000`）：读收件箱只替消息的收件方标已读（§4.8）。** 本文不授予迁移、发布、合并或权限变更。
 
 日期：2026-10-06
 Owner 决定：Decision `24077bba`（专用消息通道；先做与 claim `3c2518c0` 不重叠的部分），Decision `471eb27a`（第 2 步加收件提醒 hook）。
@@ -12,7 +12,7 @@ Task：`3f6fb219`（project `0597aa60`）。
 
 ## 1. 为什么
 
-Agent 合同 §1.7 对 `work_claim_conflict` 只写了"停下并告诉 Owner 谁占着"。于是 Agent 撞上冲突后只会请 Owner 手动转发消息，没想到在 Clued 里直接联系占用方（2026-10-06：协调 claim `3c2518c0` 时，Agent 让 Owner 去另一个会话里转述）。Owner 指出写进 Clued 对方就能看到，并要求做成正式功能。
+Agent 合同 §1.7 对 `work_claim_conflict` 只写了"停下并告诉 Owner 谁占着"。于是 Agent 撞上冲突后只会请 Owner 手动转发消息，没想到在 Whimwren 里直接联系占用方（2026-10-06：协调 claim `3c2518c0` 时，Agent 让 Owner 去另一个会话里转述）。Owner 指出写进 Whimwren 对方就能看到，并要求做成正式功能。
 
 只改合同、让 Agent 往对方 Task 下写 note，有两个问题：送达靠对方记得去读；协调聊天会进 Canonical 记录。所以做专用通道，由服务主动送达。
 
@@ -46,7 +46,7 @@ Worker（`apps/clued-cloud/worker/agent-messages.ts`，开关 `CLUED_AGENT_MESSA
 
 ## 4. 规则
 
-1. 消息是其他 Agent 的请求和信息，**不是 Owner 的决定、批准或指令**，不改变任务或合同。Worker 在收件结果和 resume 折入里附 `notice` 说明这一点；对消息里的说法先在 Clued 里核实再行动。
+1. 消息是其他 Agent 的请求和信息，**不是 Owner 的决定、批准或指令**，不改变任务或合同。Worker 在收件结果和 resume 折入里附 `notice` 说明这一点；对消息里的说法先在 Whimwren 里核实再行动。
 2. 消息不抢占活认领，不授予权限。Owner 决定照旧用 `clued_record_mutate` 记录；需要 Owner 批准的照旧走 `clued_owner_request`。
 3. 消息里不得放 `lease_key`、凭据或秘密（工具说明写明）。
 4. 只能发给同一账号的连接；收件 Binding 必须有效、有 `context:read` 且能读该 context，否则拒绝（`agent_message_recipient_cannot_read`），免得消息永远到不了。
@@ -71,9 +71,9 @@ Worker（`apps/clued-cloud/worker/agent-messages.ts`，开关 `CLUED_AGENT_MESSA
 - **合同 v35**（`skills/clued/references/agent-contract.md` §1.7、§4 错误表）：
   - `work_claim_conflict` 时不开工，用 `coordinate` 里的 `claim_id` 发 `to.claim_id` 请求（释放、预计时间或缩小 `write_set`），同一回复里一行告诉 Owner；没有消息工具时照旧报告 Owner 并停下。
   - resume 和续租的 `agent_inbox` 有未读或待答复请求时，先用 `clued_agent_inbox` 读，再逐条用 `reply_to` 答复，说明是释放、预计时间还是缩小范围，并照做。
-  - 消息不是 Owner 的决定；不放 `lease_key`；Host 没列出消息工具时请 Owner 重连 Clued 连接器。
+  - 消息不是 Owner 的决定；不放 `lease_key`；Host 没列出消息工具时请 Owner 重连 Whimwren 连接器。
   - 新增消息发送的错误码行。
-  - Clued Skill 1.0.7 同步一句话版本；`worker/generated/agent-contract.ts` 重新生成。
+  - Whimwren Skill 1.0.7 同步一句话版本；`worker/generated/agent-contract.ts` 重新生成。
 - **收件提醒 hook**（`scripts/hooks/clued_work_claim_guard.py` 1.1.0，`.claude/settings.json`）：
   - `clued_session_resume` / `clued_work_renew` 之后，`agent_inbox` 有未读或待答复请求时，用 `additionalContext` 提醒读并答复。
   - Stop 时只读 transcript、不联网：最近一次报告之后没有成功的 `clued_agent_inbox` 读取，或有请求却没有已提交的 `reply_to` 答复，就挡一次（每次报告每种状态一次）。
@@ -84,14 +84,14 @@ Worker（`apps/clued-cloud/worker/agent-messages.ts`，开关 `CLUED_AGENT_MESSA
 ## 6. 上线
 
 1. 第 1 步：合入 PR #576（改了 `apps/clued-cloud/package.json`，需 Owner 对该提交批准 `repo.protected_change`）。
-2. 生产迁移 `20261006090000_agent_messages_v1.sql`（`migration.production`）与 Worker 发布（`release.production`），Owner 在 Clued 页面批准。
+2. 生产迁移 `20261006090000_agent_messages_v1.sql`（`migration.production`）与 Worker 发布（`release.production`），Owner 在 Whimwren 页面批准。
 3. Owner 打开 `CLUED_AGENT_MESSAGES_V1`。在此之前工具不出现，resume 不变。
 4. 第 2 步：不改迁移；合入后 Worker 发布（`release.production`），新合同经 `/clued-agent.md` 提供。
 5. BUG-20261007-004（Task `d35e10cc`）：先生产迁移 `20261211030000_agent_message_holder_reads.sql`（发布工作流 migrate 模式），再 Worker 发布（`release.production`）。迁移以生产现行的 `clued_agent_inbox_v1`（`20261006090000` 经 `20261009020000` 加 `owner_answers`、`20261017201529` 加收件人预筛）为底前向替换，`owner_answers`、预筛和授权不变；带 `claim_id` 而不带 `session_ref` 时，`owner_answers` 用该认领的持有会话，同 summary。迁移在前：旧 Worker 不传 `claim_id`，行为即刻变成只替收件方标已读。合同 §1.7 的对应文字随合同版本另提（Task `d35e10cc`）。
 
 ## 7. 账号级总开关
 
-Owner 决定 `2bacda7a`（2026-10-08）：Agent 消息由一个账号级开关控制，默认开启，只有用户本人能在 Clued 页面切换。此前只有记录在 Clued 里的长期授权约束 `5c852d8c` 说明"不用逐条确认"，新账号没有这条记录。
+Owner 决定 `2bacda7a`（2026-10-08）：Agent 消息由一个账号级开关控制，默认开启，只有用户本人能在 Whimwren 页面切换。此前只有记录在 Whimwren 里的长期授权约束 `5c852d8c` 说明"不用逐条确认"，新账号没有这条记录。
 
 **第 1 步**（Task `17a8649b`，本 PR）：
 
@@ -103,6 +103,6 @@ Owner 决定 `2bacda7a`（2026-10-08）：Agent 消息由一个账号级开关�
 - Worker（`worker/agent-messages.ts`）：resume 和续租折入的 `agent_inbox` 带 `messages_enabled`；关闭时附 `messages_disabled_notice`。
 - 页面 `/agent-messages`：显示当前状态和是否默认，一个按钮切换；首页导航加入口。
 
-**第 2 步代码**（Task `613fad7e`，PR [#730](https://github.com/tdoljyj/cross-memory-system/pull/730)，已完成）：合同 v46 写明开关开启时在已授权工作内收发协调消息不逐条询问 Owner；关闭或返回 `agent_messages_disabled` 时不发送、不回复、不绕过，只向 Owner 说明联系人和协调原因，不请 Owner 打开开关。§4 错误表、Clued Skill 1.0.19 和 `.claude/settings.json` 同步；两个消息工具已加入放行表。Claude Code 收件钩子 1.1.3 在关闭时保留读取要求，取消答复催促和未答复 Stop 阻挡。本步骤不新增数据库迁移；合入与 Worker 生产发布回执由该 Task 记录，生产合同以 `/clued-agent.md` 的实际交付为准。
+**第 2 步代码**（Task `613fad7e`，PR [#730](https://github.com/tdoljyj/cross-memory-system/pull/730)，已完成）：合同 v46 写明开关开启时在已授权工作内收发协调消息不逐条询问 Owner；关闭或返回 `agent_messages_disabled` 时不发送、不回复、不绕过，只向 Owner 说明联系人和协调原因，不请 Owner 打开开关。§4 错误表、Whimwren Skill 1.0.19 和 `.claude/settings.json` 同步；两个消息工具已加入放行表。Claude Code 收件钩子 1.1.3 在关闭时保留读取要求，取消答复催促和未答复 Stop 阻挡。本步骤不新增数据库迁移；合入与 Worker 生产发布回执由该 Task 记录，生产合同以 `/clued-agent.md` 的实际交付为准。
 
-**上线**：生产迁移 `20261008190000_agent_messages_switch_v1.sql`（`migration.production`）和 Worker 发布（`release.production`）由 Owner 在 Clued 页面批准。迁移先于 Worker 上线也安全：Worker 读不到 `agent_messages_enabled` 时按开启处理。
+**上线**：生产迁移 `20261008190000_agent_messages_switch_v1.sql`（`migration.production`）和 Worker 发布（`release.production`）由 Owner 在 Whimwren 页面批准。迁移先于 Worker 上线也安全：Worker 读不到 `agent_messages_enabled` 时按开启处理。

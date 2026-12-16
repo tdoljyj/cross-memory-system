@@ -11,7 +11,7 @@ Task：`1ce7cfa1`（已完成）、`7f209eed`（名称修正，project `0597aa60
 
 ## 1. 为什么
 
-每个 `clued_storage_*` 工具都要 `connection_id`，但没有工具告诉 Agent 自己的 Binding 能用哪些连接；`clued_session_resume` 也不返回。2026-10-06，一个 Agent 往「Clued_资料中心」归档时先向 Owner 要连接编号，随后又在 Clued 记录里自己找到了。`connection_id` 是内部 ID，Owner 不应该需要知道它。
+每个 `clued_storage_*` 工具都要 `connection_id`，但没有工具告诉 Agent 自己的 Binding 能用哪些连接；`clued_session_resume` 也不返回。2026-10-06，一个 Agent 往「Clued_资料中心」归档时先向 Owner 要连接编号，随后又在 Whimwren 记录里自己找到了。`connection_id` 是内部 ID，Owner 不应该需要知道它。
 
 ## 2. 接口
 
@@ -34,14 +34,14 @@ Worker（`worker/storage-connections.ts`、`continuity.ts`）：
 
 ## 3. 合同
 
-Agent 合同 v36 §7.11、Clued Skill 1.0.8：存储连接自己找，绝不向 Owner 要 `connection_id`；多个候选时按名称请 Owner 选；列表为空或缺等级时告诉 Owner 在 Clued 存储页为哪个存储打开哪个等级；Host 没有这个工具时先用 `clued_search_context` 在记录里找，找不到就请 Owner 重连 Clued 连接器。其它能用 Clued 工具查到的内部 ID 同样不向 Owner 要。
+Agent 合同 v36 §7.11、Whimwren Skill 1.0.8：存储连接自己找，绝不向 Owner 要 `connection_id`；多个候选时按名称请 Owner 选；列表为空或缺等级时告诉 Owner 在 Whimwren 存储页为哪个存储打开哪个等级；Host 没有这个工具时先用 `clued_search_context` 在记录里找，找不到就请 Owner 重连 Whimwren 连接器。其它能用 Whimwren 工具查到的内部 ID 同样不向 Owner 要。
 
 ## 4. 上线
 
 上线顺序：先迁移，再发布 Worker。Worker 先上而迁移未到时，工具只会返回 `storage_connections_unavailable`，不影响其它存储工具。
 
 1. 合入本 PR（Task `1ce7cfa1`）。
-2. 生产迁移 `20261006170000_storage_connections_list.sql`（`migration.production`）与 Worker 发布（`release.production`），Owner 在 Clued 页面批准（Task `1ce7cfa1`）。
+2. 生产迁移 `20261006170000_storage_connections_list.sql`（`migration.production`）与 Worker 发布（`release.production`），Owner 在 Whimwren 页面批准（Task `1ce7cfa1`）。
 3. 新合同 v36 经 `/clued-agent.md` 随 Worker 发布提供（Task `1ce7cfa1`）。
 
 ## 5. 名称修正
@@ -55,4 +55,4 @@ Agent 合同 v36 §7.11、Clued Skill 1.0.8：存储连接自己找，绝不向 
 上线顺序与第 1 版相反：先发布 Worker（接受 null），再应用迁移。若先迁移，旧 Worker 会把 null 当作非法回答，工具在两步之间返回 `storage_connections_unavailable`。
 
 1. 合入本 PR（Task `7f209eed`）。
-2. Worker 发布（`release.production`），再生产迁移 `20261007000000_storage_connections_display_name.sql`（`migration.production`），Owner 在 Clued 页面一次批准（Task `7f209eed`）。
+2. Worker 发布（`release.production`），再生产迁移 `20261007000000_storage_connections_display_name.sql`（`migration.production`），Owner 在 Whimwren 页面一次批准（Task `7f209eed`）。

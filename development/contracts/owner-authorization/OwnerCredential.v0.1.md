@@ -10,16 +10,16 @@
   - 生产迁移已应用（2026-10-03，生产版本 `20261003005742`，Decision `ec16a36d`）。
 - 第 2 步（Owner 授权 2026-10-03，Task `9cabcfa0`）：
   - MCP 工具 `clued_owner_request`（`apps/clued-cloud/worker/owner-requests.ts`，开关 `CLUED_OWNER_REQUESTS_V1`）：只带 `request_id` 时查状态，否则创建请求；结果带绝对链接 `confirm_url`。只接受 Binding（委托 OAuth 到这里已换成它的 Binding），账号或旧 OAuth 令牌被拒。
-  - 确认页 `/confirm/<id>`：打开即按默认选择（见下方"默认选择按风险"；只给发起的 Agent）签发确认；改选择就重新签发，只有页面上显示的那一版能被批准。点"批准"时若确认快过期，先按同样选择重签，只有 Clued 渲染出的内容完全相同才提交。Agent 说明单独一栏，标"未核实"。未登录可在页内登录。
+  - 确认页 `/confirm/<id>`：打开即按默认选择（见下方"默认选择按风险"；只给发起的 Agent）签发确认；改选择就重新签发，只有页面上显示的那一版能被批准。点"批准"时若确认快过期，先按同样选择重签，只有 Whimwren 渲染出的内容完全相同才提交。Agent 说明单独一栏，标"未核实"。未登录可在页内登录。
   - 授权列表页 `/grants`：有效授权的剩余时间和已用次数、一键撤销，以及等待确认的请求链接。
   - 测试：`tests/owner-requests-transport.test.mjs`、`tests/owner-grants-ui.test.mjs`。
   - §4 第 3 条"放宽或收窄范围"后来补上（Task `fcd55008`，见下）。
   - 已发布（2026-10-03，发布 run 37089156567），Owner 已开 `CLUED_OWNER_REQUESTS_V1`。
 - 放宽或收窄范围（§4 第 3 条，Task `fcd55008`，Owner Decision `c4e82dee`）：迁移 `20261003190000_owner_grants_scope_choice.sql`，测试 `tests/owner-grants-scope-db.test.mjs`、`tests/owner-grants-ui.test.mjs`。
-  - 选"管一段时间"时，请求里的每个资源单独一行：取消勾选即收窄（至少留一行），从下拉选 Clued 给出的上级通配即放宽（`owner_grant_scope_options_v1`：逐级到 `**`，`repo:` 最宽到 `<owner>/<name>/**`，`record:` 不能放宽）。不能手填、不能换资源类型；所选不在可选项里返回 `owner_grant_resources_not_offered`。
-  - 批准的仍是 Clued 按所选资源渲染、两步令牌绑定的那一版；"只批这一次"仍只覆盖请求里的资源。
+  - 选"管一段时间"时，请求里的每个资源单独一行：取消勾选即收窄（至少留一行），从下拉选 Whimwren 给出的上级通配即放宽（`owner_grant_scope_options_v1`：逐级到 `**`，`repo:` 最宽到 `<owner>/<name>/**`，`record:` 不能放宽）。不能手填、不能换资源类型；所选不在可选项里返回 `owner_grant_resources_not_offered`。
+  - 批准的仍是 Whimwren 按所选资源渲染、两步令牌绑定的那一版；"只批这一次"仍只覆盖请求里的资源。
 - 默认选择按风险（Owner Decision `b7053465`，Task `a72a4d0c`）：迁移 `20261004130000_owner_grant_default_by_risk.sql`，测试 `tests/owner-grants-db.test.mjs`、`tests/owner-grants-ui.test.mjs`。
-  - `owner_grant_actions.risk` 由 Clued 登记，Agent 不能声明：`release.production`、`migration.production` 为 `high`，`work_claim.extra_claims` 为 `routine`；新登记的动作默认 `high`。
+  - `owner_grant_actions.risk` 由 Whimwren 登记，Agent 不能声明：`release.production`、`migration.production` 为 `high`，`work_claim.extra_claims` 为 `routine`；新登记的动作默认 `high`。
   - `clued_owner_request_view_v1` 返回 `default_choice` 与 `suggested_expires_seconds`：`high` 打开即"只批这一次"，`routine` 打开即"管一段时间"（时长取 Agent 建议，否则 4 小时）。Owner 仍可改选。
   - 迁移前的服务端不返回 `default_choice`，页面照旧默认"管一段时间"。
 - 第 3 步（Owner 授权 2026-10-03，Task `13bb5d2c`）：迁移 `20261003030000_work_claims_owner_grants.sql`，测试 `tests/work-claims-owner-grants-db.test.mjs`。
@@ -43,7 +43,7 @@ Task：`17ab25b3`（Global）。Owner 决定：方向与优先级见 Task `17ab2
 
 ## 0. 一句话结论
 
-Owner 的话经过 Agent 转达，就不能当凭证：Agent 能看到口令，也能偷换被批准的事。凭证只能来自 Agent 碰不到的通道，也就是 Owner 本人登录的 Clued 网页（手机浏览器同样可用）。
+Owner 的话经过 Agent 转达，就不能当凭证：Agent 能看到口令，也能偷换被批准的事。凭证只能来自 Agent 碰不到的通道，也就是 Owner 本人登录的 Whimwren 网页（手机浏览器同样可用）。
 
 在这个前提下，本文做两件事来减少 Owner 的负担：
 
@@ -62,9 +62,9 @@ Owner 的话经过 Agent 转达，就不能当凭证：Agent 能看到口令，�
 
 - **Agent 看得到口令**：Owner 在对话里打出的任何口令，Agent 都能看到，之后可以冒用。
 - **Agent 能偷换被批准的事**：Owner 以为在批准 A，Agent 拿着这句"同意"去做 B。
-- **Clued 只能看到 Agent 转来的内容**：在 Clued 看来，"Owner 说同意"和"Agent 声称 Owner 说同意"没有区别。
+- **Whimwren 只能看到 Agent 转来的内容**：在 Whimwren 看来，"Owner 说同意"和"Agent 声称 Owner 说同意"没有区别。
 
-Agent 写进 Clued 的 `authority=user_explicit` 记录也一样：它记录的是 Agent 的声明，不是 Owner 的证明。Clued 已经区分这两者：`human_confirmed` 只来自 Native 确认的标记，Agent 写的记录永远拿不到（NativeWriteSurfaces S3）。
+Agent 写进 Whimwren 的 `authority=user_explicit` 记录也一样：它记录的是 Agent 的声明，不是 Owner 的证明。Whimwren 已经区分这两者：`human_confirmed` 只来自 Native 确认的标记，Agent 写的记录永远拿不到（NativeWriteSurfaces S3）。
 
 ### 1.2 对话弹窗的定位
 
@@ -74,7 +74,7 @@ Agent 写进 Clued 的 `authority=user_explicit` 记录也一样：它记录的�
 
 ### 1.3 能保护的范围
 
-授权只在"门口"生效，门口包括 Clued 自己的写入面，以及装了传话口的外部动作（GenericWorkClaim §3）。Agent 绕开所有门口直接做的事，授权管不到，见 §9。
+授权只在"门口"生效，门口包括 Whimwren 自己的写入面，以及装了传话口的外部动作（GenericWorkClaim §3）。Agent 绕开所有门口直接做的事，授权管不到，见 §9。
 
 ---
 
@@ -175,7 +175,7 @@ Owner 同一天内同类的确认，只需要在第一次时选"管一段时间"
 
 ## 5. 确认页
 
-- **主体由系统生成**（Decision `6fa79397` 第 2 条）：页面上"要批准什么"一栏（动作、资源、Task、期限、次数）由 Clued 按结构化字段渲染，Agent 改不了措辞。
+- **主体由系统生成**（Decision `6fa79397` 第 2 条）：页面上"要批准什么"一栏（动作、资源、Task、期限、次数）由 Whimwren 按结构化字段渲染，Agent 改不了措辞。
 - **Agent 说明单独一栏**：`agent_note` 显示在下方，标注"Agent 说明（未核实）"。
 - **本人确认**：沿用 Native 两步令牌。令牌绑定当前登录会话和确认视图摘要，5 分钟有效，一次性。只要求 Owner 本人有效的登录会话，不要求最近登录时间（§11 第 2 条）。
 - **页面和交互**：
@@ -206,7 +206,7 @@ Owner 同一天内同类的确认，只需要在第一次时选"管一段时间"
   文件经 psql 标准输入以 COPY 数据送到服务器，psql 不会把其中内容当元命令执行，也没有大小上限；服务器先核对重建文本的 md5 与文件一致，再执行（2026-10-05，Decision 8956d3f3：原先整段事务用一个 `psql -c` 参数，单个参数最多 128 KiB，装不下 174 KB 的迁移）。
   应用后的行以应用时刻为 `version`，不是文件时间戳；行与文件的对应关系记录在 `apps/clued-cloud/supabase/ledger/production-history.json`（迁移账本，`docs/maintenance/migration-ledger.md`）。新增迁移文件不用改账本（文件须是 `migrate` 模式能应用的：14 位时间戳、新的短名、LF 正文且以换行结尾）；`migrate` 跑完后，下一个 PR 把新行补进账本并更新 `history_through`。发布前门先校验账本本身，再与生产历史比对：`history_through` 及之前账本缺的行一律拦下；之后的行只有正好是 `migrate` 模式为待应用文件记下的样子（14 位版本号、行名等于文件短名、正文就是文件原文、账本里没有同名行、生产里也没有其他同名行）才只提示，其他对不上的行一律拦下。
 - **`deploy` 与 `migrate` 改动生产之前先做授权检查**（传话口）：`migrate` 在迁移凭据检查之后、应用之前；`deploy` 在发布前门与部署凭据检查都通过之后、第一个改动生产的步骤之前，所以被门拦下的发布不消耗授权（2026-10-05，run 37329072487 消耗了授权后才被门拦下）。
-  - 调用 Clued 的 `clued_private.release_door_v1`，动作分别是 `release.production`、`migration.production`，资源是 `repo:tdoljyj/cross-memory-system/<40 位提交>`（迁移是该提交下的 `apps/clued-cloud/supabase/migrations/<文件>`），只认登记仓库下这两种形状。
+  - 调用 Whimwren 的 `clued_private.release_door_v1`，动作分别是 `release.production`、`migration.production`，资源是 `repo:tdoljyj/cross-memory-system/<40 位提交>`（迁移是该提交下的 `apps/clued-cloud/supabase/migrations/<文件>`），只认登记仓库下这两种形状。
   - 发布身份是数据库登录，不是令牌（2026-11-19，迁移 `20261119130000_release_door_db_identity_v1`）：工作流用 `clued-release` environment 里本来就有的 `CLUED_MIGRATION_DATABASE_URL` 直连调用；该函数只有这个登录角色能执行，不在 PostgREST 上。发布身份登记在 `clued_private.release_identity_v1`（账号、仓库、门口请求挂靠的连接行；没有密钥、没有到期），所以没有签发、轮换和到期。另有 `probe`（只查门可用，不写任何行）与 `request_only`（只复用或新开待确认请求，不消费）两个模式；回执记下工作流自述的 `run_id`、`run_attempt`，标为未验证。公开的 `clued_owner_grant_door_consume_v1` 对这两个动作一律拒绝（`owner_grant_door_release_token_retired`）；原发布令牌、发布门连接与角色行已由该迁移撤销；`release-door` 角色名本身在迁移 `20261211120000_binding_role_release_door_retire_v1` 退役。
   - 门口只看动作和提交，不看是哪个 Agent 申请的、挂在哪个 Task 上（Owner 选择 2026-10-03）。
   - 没有授权时在运行摘要里给出确认链接并失败；原先“只提示、设变量后才失败”的模式已于 2026-11-19 退役（Owner 选择 2026-10-03 的提示期已结束）。
@@ -250,7 +250,7 @@ Owner 同一天内同类的确认，只需要在第一次时选"管一段时间"
 - `host`、`key_id`、`message_digest`、`signature`
 - 被批准的结构化内容摘要
 
-Clued 维护一张"受信宿主公钥"表，由 Owner 在 Native 页面登记。验签通过的消息等同于一次"只批这一次"的确认。
+Whimwren 维护一张"受信宿主公钥"表，由 Owner 在 Native 页面登记。验签通过的消息等同于一次"只批这一次"的确认。
 
 这要等宿主提供用户消息签名才能启用。在那之前，本节不产生任何行为。
 
@@ -261,7 +261,7 @@ Clued 维护一张"受信宿主公钥"表，由 Owner 在 Native 页面登记。
 - 没有门口的动作，例如 Agent 直接调用的外部工具，或本机命令。
 - Agent 绕过发布 workflow、直接用有写权限的数据库连接修改生产。需要 Owner 把该连接设为只读才能堵上（§6.1）。
 - Agent 合并改动发布门本身的 PR（复审 7 MAJOR-3）：ruleset 不要求审批，合并后的 workflow 就是下一次发布运行的 workflow，删掉授权步骤即不再需要授权。§6.3 的 Owner 复核在准入时拦下这类 PR（Merge Admission 第 6 步起始终生效，此前要 Owner 打开 `CLUED_OWNER_REVIEW_ENFORCE`）；发布脚本加载的应用源码不在保护路径内（WorkClaimAdmission §4.7）。
-- Owner 复核的门口与授权表在 Clued 数据库里，Agent 若有生产数据库写权限，就能改掉它们（复审 9，见 WorkClaimAdmission §4.7）。
+- Owner 复核的门口与授权表在 Whimwren 数据库里，Agent 若有生产数据库写权限，就能改掉它们（复审 9，见 WorkClaimAdmission §4.7）。
 - 持有仓库管理权限的凭据（复审 7 m7）：Agent 用 Owner 的 GitHub 身份时，能改 environment 与 ruleset（Merge Admission 第 6 步之前还有 `CLUED_OWNER_REVIEW_ENFORCE`），所有授权检查都可被关掉。
 - Owner 自己在确认页上批准了不该批准的事。系统生成的主体能减少误导，但无法替 Owner 判断。
 - 授权期内的滥用：在授权覆盖的范围和时长内，Agent 的每次使用都会放行。授权越宽，风险越大，所以默认 4 小时、最长 7 天，并且可以随时撤销。
@@ -334,7 +334,7 @@ Clued 维护一张"受信宿主公钥"表，由 Owner 在 Native 页面登记。
 
 ## 13. 批完自动告诉 Agent（Owner Decision `973e1b5b`，Task `d5bd604e`）
 
-开关关着时，Owner 在 `/confirm` 上批准一次、给一段时间的授权或拒绝之后，结果自动送到提交申请的 Agent，不用它再拿 `request_id` 去查，也不用 Owner 回聊天说"批了"。全在 Clued 内部完成，不接邮件或推送等外部渠道。
+开关关着时，Owner 在 `/confirm` 上批准一次、给一段时间的授权或拒绝之后，结果自动送到提交申请的 Agent，不用它再拿 `request_id` 去查，也不用 Owner 回聊天说"批了"。全在 Whimwren 内部完成，不接邮件或推送等外部渠道。
 
 ### 13.1 送给谁
 
@@ -352,4 +352,4 @@ Clued 维护一张"受信宿主公钥"表，由 Owner 在 Native 页面登记。
 
 ### 13.3 怎么对待
 
-这是 Clued 记下的 Owner 决定，不是别的 Agent 的消息：Agent 可以据此继续（批了就用授权重试被拒的步骤，拒了就不重试，并用一句话告诉 Owner 卡住了什么），不必再请 Owner 确认。授权在每个门口使用时照常核对，送达本身不放宽任何东西。
+这是 Whimwren 记下的 Owner 决定，不是别的 Agent 的消息：Agent 可以据此继续（批了就用授权重试被拒的步骤，拒了就不重试，并用一句话告诉 Owner 卡住了什么），不必再请 Owner 确认。授权在每个门口使用时照常核对，送达本身不放宽任何东西。
