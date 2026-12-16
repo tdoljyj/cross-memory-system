@@ -1,7 +1,7 @@
 # Integration Runtime (plugin line S2c)
 
 `IntegrationRuntime.v0.1.8.md` is the frozen S2c implementation contract for the
-Integration runtime under Cross-Host v0.2.6 (frozen baseline, Clued Decision
+Integration runtime under Cross-Host v0.2.6 (frozen baseline, Whimwren Decision
 `b4a7f879`).
 
 - Frozen by Owner Decision `558c0a0b-2aab-407e-ad81-653da675b164` (2026-09-24).

@@ -296,7 +296,7 @@ $tool = "<res>\tools\rearm-tool.mjs"
 | 什么 | 谁批 | 在哪 |
 |---|---|---|
 | 原地升级 `ci.resident_upgrade` | 自动审批开关代批（每节点每天限次），否则 Owner | `upgrade\status.json` 的 `confirmUrl` |
-| 受保护路径改动 `repo.protected_change` | Owner 登录的 KooYomi 页面，或自动审批开关 | 绑在确切 head 上。只合进 main 带来的新 head 沿用旧批准（Decision `a0d93cd0`） |
+| 受保护路径改动 `repo.protected_change` | Owner 登录的 Whimwren 页面，或自动审批开关 | 绑在确切 head 上。只合进 main 带来的新 head 沿用旧批准（Decision `a0d93cd0`） |
 | ci-admission 移交 | Owner | `/bindings` 一键移交（5 分钟后生效）；自动接班的总开关、资格和次序也在这里 |
 | 生产迁移、Worker 发布 | Owner 逐次批准 | 发布流程 |
 | UAC（整套重装、恢复、复位、中止、排空、放行熔断） | Owner 本人 | Agent 准备命令，Owner 点批准 |
@@ -492,7 +492,7 @@ strict 开着，GitHub 不会合入落后的车头。目前由 PR 持有者自�
 
 - 目标场景要有端到端测试，修复前失败、修复后通过（任务 `bf57ff10` 的验收口径）。
 - 现场再分段实测一次。CI 绿和独立审查都不能代替这一步。
-- 实测数据写进 Clued Note，带批次键和 head。
+- 实测数据写进 Whimwren Note，带批次键和 head。
 
 ---
 

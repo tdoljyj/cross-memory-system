@@ -2,7 +2,7 @@
 
 Status: candidate, implemented by migration `apps/clued-cloud/supabase/migrations/20261003100000_event_carrier_decision_guard.sql`. Effective in production only after that migration is applied and the Worker is released.
 
-Owner decision: Clued Decision `d8abee58-015f-4edf-90c8-dd6181e39805` (Task `5a646a67-dc18-4429-8508-41eb75a353e5`).
+Owner decision: Whimwren Decision `d8abee58-015f-4edf-90c8-dd6181e39805` (Task `5a646a67-dc18-4429-8508-41eb75a353e5`).
 
 ## Problem
 
