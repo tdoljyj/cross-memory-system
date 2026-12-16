@@ -89,7 +89,7 @@ observed state, diagnose once, and repair forward. Do not reactivate a retired g
 from historical receipts, or return to direct identity-as-proof authentication. Record exact generations,
 Worker deployment and rejection evidence through Whimwren without storing either secret or proof.
 
-`skills/clued/SKILL.md` is the single maintained entry, with operation-specific
+`skills/whimwren/SKILL.md` is the single maintained entry, with operation-specific
 references. It grants no privileges. A human retains their existing Supabase
 identity. Each independently consented OAuth grant has its own Whimwren Binding,
 even when the same client identifier is reused. Permissions are exact

@@ -85,7 +85,7 @@ class DocumentationQualification(unittest.TestCase):
     def test_code_dependencies_config_and_governance_always_require_full(self):
         for name in ['apps/clued-cloud/README.md', 'scripts/check.mjs', 'config/trust.json',
                      '.github/workflows/test.yml', 'development/contracts/spec.md',
-                     'skills/clued/SKILL.md', 'docs/execution-plans/plan.md',
+                     'skills/whimwren/SKILL.md', 'docs/execution-plans/plan.md',
                      'docs/maintenance/database-security.md', 'docs/evidence.json']:
             self.assertFalse(scope.paper_path(name), name)
         self.put('docs/maintenance/README.md', 'docs\n')

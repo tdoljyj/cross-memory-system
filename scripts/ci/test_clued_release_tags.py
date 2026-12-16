@@ -42,7 +42,7 @@ class Repo:
 
 
 def manifest(**versions: str) -> str:
-    return json.dumps({"schema": "clued.components/1",
+    return json.dumps({"schema": "whimwren.components/1",
                        "components": [{"id": k, "version": v} for k, v in versions.items()]})
 
 
@@ -67,24 +67,24 @@ class ProductTagTest(unittest.TestCase):
         self.addCleanup(self.repo.close)
         self.repo.commit("v13", {"VERSION": "vNext-1.3\n"})
         self.repo.commit("work", {"a.txt": "1"})
-        self.repo.commit("v16", {"VERSION": "Clued-v1.6\n"})
+        self.repo.commit("v16", {"VERSION": "Whimwren-v1.6\n"})
         self.repo.commit("later", {"a.txt": "2"})
 
     def test_tag_names_the_version_and_points_at_the_commit_that_set_it(self):
         plan = rt.product_plan("HEAD", self.repo.dir)
-        self.assertEqual((plan.name, plan.target), ("Clued-v1.6", self.repo.commits["v16"]))
+        self.assertEqual((plan.name, plan.target), ("Whimwren-v1.6", self.repo.commits["v16"]))
         old = rt.product_plan(self.repo.commits["work"], self.repo.dir)
         self.assertEqual((old.name, old.target), ("vNext-1.3", self.repo.commits["v13"]))
 
     def test_apply_creates_an_annotated_tag_once(self):
         plan = rt.product_plan("HEAD", self.repo.dir)
-        self.assertIn("created Clued-v1.6", rt.apply(plan, push=False, root=self.repo.dir))
-        self.assertEqual(self.repo.git("cat-file", "-t", "Clued-v1.6"), "tag")
+        self.assertIn("created Whimwren-v1.6", rt.apply(plan, push=False, root=self.repo.dir))
+        self.assertEqual(self.repo.git("cat-file", "-t", "Whimwren-v1.6"), "tag")
         self.assertIn("already on", rt.apply(plan, push=False, root=self.repo.dir))
         self.assertEqual(rt.check("HEAD", self.repo.dir), [])
 
     def test_a_tag_on_another_commit_is_never_moved(self):
-        self.repo.git("tag", "Clued-v1.6", self.repo.commits["work"])
+        self.repo.git("tag", "Whimwren-v1.6", self.repo.commits["work"])
         plan = rt.product_plan("HEAD", self.repo.dir)
         with self.assertRaises(rt.TagError):
             rt.apply(plan, push=False, root=self.repo.dir)
@@ -95,12 +95,12 @@ class ProductTagTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, remote, True)
         self.repo.git("remote", "add", "origin", str(remote / "missing.git"))
         plan = rt.product_plan("HEAD", self.repo.dir)
-        with self.assertRaisesRegex(rt.TagError, "pushing Clued-v1.6 failed: .+"):
+        with self.assertRaisesRegex(rt.TagError, "pushing Whimwren-v1.6 failed: .+"):
             rt.apply(plan, push=True, root=self.repo.dir)
-        self.assertIsNone(rt.existing_target("Clued-v1.6", self.repo.dir))
+        self.assertIsNone(rt.existing_target("Whimwren-v1.6", self.repo.dir))
         subprocess.run(["git", "init", "-q", "--bare", str(remote / "missing.git")], check=True)
         self.assertIn("and pushed", rt.apply(plan, push=True, root=self.repo.dir))
-        pushed = subprocess.run(["git", "rev-parse", "Clued-v1.6^{commit}"], cwd=remote / "missing.git",
+        pushed = subprocess.run(["git", "rev-parse", "Whimwren-v1.6^{commit}"], cwd=remote / "missing.git",
                                 check=True, capture_output=True, text=True).stdout.strip()
         self.assertEqual(pushed, self.repo.commits["v16"])
 
@@ -115,13 +115,13 @@ class ReleaseTagTest(unittest.TestCase):
         self.repo = Repo()
         self.addCleanup(self.repo.close)
         self.sha = self.repo.commit("release", {
-            "VERSION": "Clued-v1.6\n",
-            "config/clued-components.json": manifest(**{"skill.clued": "1.0.0", "mcp.server": "0.4.0"})})
+            "VERSION": "Whimwren-v1.6\n",
+            "config/clued-components.json": manifest(**{"skill.whimwren": "1.0.0", "mcp.server": "0.4.0"})})
 
     def test_successful_deploy_gets_a_dated_release_tag_with_versions(self):
         plan = rt.release_plan(run_payload(self.sha), jobs(), self.repo.dir)
         self.assertEqual((plan.name, plan.target), ("release/2026-10-05-r247", self.sha))
-        for text in ("VERSION: Clued-v1.6", "skill.clued 1.0.0", "mcp.server 0.4.0", "runs/37284642120"):
+        for text in ("VERSION: Whimwren-v1.6", "skill.whimwren 1.0.0", "mcp.server 0.4.0", "runs/37284642120"):
             self.assertIn(text, plan.message)
         self.assertIn("created release/2026-10-05-r247", rt.apply(plan, push=False, root=self.repo.dir))
 

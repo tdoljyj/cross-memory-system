@@ -35,7 +35,7 @@ sys.path.insert(0, str(SCRIPTS))
 import clued_components as cc  # noqa: E402
 
 DEFAULT_ORIGIN = "https://kooyumi.pixelgrav.com"
-SKILL_ID = "skill.clued"
+SKILL_ID = "skill.whimwren"
 CONTRACT_ID = "agent-contract"
 TIMEOUT_SECONDS = 3
 
@@ -93,11 +93,15 @@ def latest(*versions: str | None) -> str | None:
 
 def skill_copies() -> list[Path]:
     home = Path.home()
-    candidates = [home / ".claude" / "skills" / "clued"]
-    if os.environ.get("CLAUDE_CONFIG_DIR"):
-        candidates.append(Path(os.environ["CLAUDE_CONFIG_DIR"]) / "skills" / "clued")
-    candidates.append(Path(os.environ.get("CODEX_HOME") or home / ".codex") / "skills" / "clued")
-    candidates += sorted((home / ".claude" / "skills" / "synced").glob("*/clued"))
+    candidates = []
+    # Copies installed before the Whimwren rename are still named clued until
+    # they are reinstalled (batch B6); look for both names until B8.
+    for name in ("whimwren", "clued"):
+        candidates.append(home / ".claude" / "skills" / name)
+        if os.environ.get("CLAUDE_CONFIG_DIR"):
+            candidates.append(Path(os.environ["CLAUDE_CONFIG_DIR"]) / "skills" / name)
+        candidates.append(Path(os.environ.get("CODEX_HOME") or home / ".codex") / "skills" / name)
+        candidates += sorted((home / ".claude" / "skills" / "synced").glob("*/" + name))
     seen, copies = set(), []
     for path in candidates:
         try:
@@ -165,9 +169,10 @@ def session_report(payload: dict) -> str:
     stale_copies = [line for line in (describe_copy(p, skill, root, newest) for p in skill_copies()) if line]
     if stale_copies:
         lines += stale_copies
-        lines.append(f"  Use skills/clued/ from this checkout (version {skill['version']}) instead of a stale copy. "
+        lines.append(f"  Use skills/whimwren/ from this checkout (version {skill['version']}) instead of a stale copy. "
                      "Reinstall it: Codex `python3 scripts/update_clued_skills.py`; claude.ai: upload the whole "
-                     "skills/clued folder in the Skill settings; Claude Code: copy it to ~/.claude/skills/clued.")
+                     "skills/whimwren folder in the Skill settings and delete the old clued Skill; Claude Code: copy it to "
+                     "~/.claude/skills/whimwren and delete ~/.claude/skills/clued.")
 
     summary = ", ".join(f"{cid} {local[cid]}" for cid in (SKILL_ID, CONTRACT_ID) if cid in local)
     source = f"service: {note}" if note else "compared with the service"
@@ -196,7 +201,7 @@ def response_body(response) -> dict | None:
 
 
 def resume_report(payload: dict) -> str | None:
-    if not str(payload.get("tool_name", "")).endswith("clued_session_resume"):
+    if not str(payload.get("tool_name", "")).endswith(("clued_session_resume", "whimwren_session_resume")):
         return None
     body = response_body(payload.get("tool_response"))
     if not body:

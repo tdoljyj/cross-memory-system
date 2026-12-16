@@ -95,7 +95,7 @@ The MCP surface is generated from the runtime code and verified against the mach
 
 Do not hardcode an MCP tool count in human documentation. Tool names, schemas, annotations and required scopes must be checked against the generated runtime surface and frozen baseline.
 
-The unified active Skill is [`../../skills/clued/SKILL.md`](../../skills/clued/SKILL.md). Historical `clued-user`, `clued-developer` and `clued-continuity` Skill entries are not active installation targets.
+The unified active Skill is [`../../skills/whimwren/SKILL.md`](../../skills/whimwren/SKILL.md). Historical `clued-user`, `clued-developer` and `clued-continuity` Skill entries are not active installation targets.
 
 ## User Memory Bundle / Repository snapshot
 

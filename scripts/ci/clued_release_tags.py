@@ -5,7 +5,7 @@ Task 6dfd7560 (item 6). Two kinds of annotated tag, both created only by the
 clued-release-tags workflow:
 
 * Product version tag. Its name is exactly the content of the root VERSION
-  file (for example `Clued-v1.6`) and it points at the commit on main that set
+  file (for example `Whimwren-v1.6`) and it points at the commit on main that set
   VERSION to that value. This is the convention the older `vNext-1.3` and
   `vNext-2.0` tags already follow.
 * Release tag, `release/<YYYY-MM-DD>-r<run number>`, on the commit a successful
