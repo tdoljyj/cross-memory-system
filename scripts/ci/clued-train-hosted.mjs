@@ -28,7 +28,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { APP_CHECK_NAME, MAIN_MERGE_CHECK, appJwt, cluedRpc, VERIFY_RPC, withTransientRetry, retryBaseMs } from './clued-work-admission.mjs';
+import { APP_CHECK_NAME, MAIN_MERGE_CHECK, appJwt, cluedRpc, executionEpochCurrent, VERIFY_RPC, withTransientRetry, retryBaseMs } from './clued-work-admission.mjs';
 import { GATE_JOB, hostedAdmissionCheck, ranNothing } from '../runner/clued-runner-job-started.mjs';
 import { trainBringUp } from './clued-train-bring-up.mjs';
 import { hostedFallback, neverPickedUp, nodeRunnersReady, placement, qualifiedNodeRunners, unservedNodeJobs } from './allocation.mjs';
@@ -875,12 +875,19 @@ export async function hostedRequeue({ actions, log = console.log, clock = Date.n
 // 重型 skipped，运行 failure），之后没有事件会再跑它。每一拍对开着的 PR 当前 head 补跑一次：本 PR 本事件的托管准入
 // （kooyumi-admission-verified@执行者 App，判定见下）success，运行是 pull_request 事件、已完成 failure、run_attempt 1、head 等于当前 head，作业里有门作业（钩子的 GATE_JOB）且每个
 // 作业都没跑过（钩子的 ranNothing，与钩子放行第 2 次尝试同源）。靠 run_attempt 1 防循环，每条只补一次。不补的带门运行一行日志列全原因；
-// 没有门作业的运行不归这里管，不记。辅助性质：整个函数不抛，不改本拍结论。
+// 任务 9280bdc2 起无门运行同样在范围内（每个作业都 ranNothing 且至少一个 failure），补跑前核 executionEpochCurrent。
+// 辅助性质：整个函数不抛，不改本拍结论。
 // 返修 1（独审）：准入是否属于本事件用钩子第 2 次尝试的同一判定 hostedAdmissionCheck（external_id 绑本 PR，started_at 不早于运行创建
 // 15s，completed_at 不晚于此刻），不另抄；它经列车自己的 actions 端口读（路由去掉 /repos/<仓库> 前缀交给 getJson）。原因：没有绑本 PR
 // 的检查 admission_absent，未完成 admission_pending，结论非 success admission_failure，绑定或时刻不符 admission_not_this_event。
 // 返修 2：标题读出 reruns 0 不补（reruns_0；读不出照旧）。
-export async function hostedGateRerun({ actions, log = console.log, clock = Date.now }) {
+// 任务 9280bdc2（PLAN-9280bdc2-runner-refuse-20261216 §3）：推送后、托管准入运行写入执行准入行之前，钩子以
+// "work claim execution epoch is stale or handover is pending" 拒跑第 1 次尝试；准入一到 epoch_current 变 true，下一拍补跑一次。原来只管带门运行；现在无门运行的每个作业都
+// ranNothing 且至少一个 failure 时同样是候选（带门运行照旧按 ran:<name> 记原因，不补）。补跑前用公开观测
+// executionEpochCurrent（与钩子同输入）核 epoch：!guard_required || epoch_current 才 POST /rerun（整次运行重跑），否则记
+// epoch_not_current。准入运行本身是 pull_request_target，不在本列表内，归 hostedRequeue 管。
+export async function hostedGateRerun({ actions, log = console.log, clock = Date.now,
+  observeEpoch = (input) => executionEpochCurrent(globalThis.fetch, process.env, process.env.GITHUB_WORKSPACE, input) }) {
   const line = fields => log(JSON.stringify({ gate_rerun: 'skipped', ...fields }));
   const viaActions = async url => {
     const route = /^https:\/\/api\.github\.com\/repos\/[^/]+\/[^/]+(\/.*)$/.exec(String(url))?.[1];
@@ -906,7 +913,11 @@ export async function hostedGateRerun({ actions, log = console.log, clock = Date
           try {
             const body = await actions.getJson(`/actions/runs/${run.id}/jobs?per_page=100`);
             const jobs = Array.isArray(body?.jobs) ? body.jobs : [];
-            if (!jobs.some(job => job?.name === GATE_JOB)) continue;
+            const allRanNothing = jobs.length > 0 && jobs.every(ranNothing);
+            const failedJob = jobs.some(job => job?.conclusion === 'failure');
+            // 候选：每个作业都没跑过且至少一个 failure（无门运行也管）。带门运行照旧进来看原因（真跑过的记 ran:<name>），
+            // 无门运行若真有作业跑过就不归这里，静默跳过。
+            if (!jobs.some(job => job?.name === GATE_JOB) && !(allRanNothing && failedJob)) continue;
             const reasons = [];
             if (p.draft) reasons.push('draft');
             reasons.push(...await admissionOf(p, run));
@@ -915,6 +926,15 @@ export async function hostedGateRerun({ actions, log = console.log, clock = Date
             if (run.run_attempt !== 1) reasons.push(`run_attempt_${run.run_attempt}`);
             if (!(Number(body.total_count) <= jobs.length)) reasons.push('jobs_incomplete');
             for (const job of jobs) if (!ranNothing(job)) reasons.push(`ran:${job?.name}`);
+            if (!failedJob) reasons.push('no_failed_job');
+            if (!reasons.length) {
+              // 公开观测：epoch 已经是当前的才补；真过期不补。
+              try {
+                const current = await observeEpoch({ repository: p.base.repo.full_name, head_sha: sha,
+                  pr_ref: `${p.base.repo.full_name}#${pr}`, target_branch: p.base.ref });
+                if (current !== true) reasons.push('epoch_not_current');
+              } catch (e) { reasons.push(`epoch_unreadable:${String(e?.message ?? e)}`); }
+            }
             if (reasons.length) { line({ pr, run: run.id, reasons }); continue; }
             const response = await actions.post(`/actions/runs/${run.id}/rerun`);
             if (response?.status === 201) log(JSON.stringify({ gate_rerun: 'rerun', pr, run: run.id }));

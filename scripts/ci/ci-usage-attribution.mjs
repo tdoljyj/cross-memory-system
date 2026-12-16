@@ -10,7 +10,8 @@ export function admissionObservation(check, appId, head) {
   if (!admissionNames.has(check?.name) || check.app?.id !== appId ||
       check.head_sha !== head || check.status !== 'completed') return null;
   const match = /^(?:RE-VERIFIED(?: \(state change\))?: )?(ADMITTED|REJECTED|NOT ADMITTED) \[(normal|efficiency|frozen) · (protected|code|docs) · reruns (\d+)\]$/.exec(check.output?.title ?? '');
-  const identity = /^pr:([1-9][0-9]{0,9}):run:([0-9]{1,20})$/.exec(check.external_id ?? '');
+  // 任务 9280bdc2：托管准入检查自 12-16 起带可选的 :publication:<uuid> 后缀（clued-work-admission.mjs 的 EXTERNAL_ID 同形）。
+  const identity = /^pr:([1-9][0-9]{0,9}):run:([0-9]{1,20})(?::publication:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?$/.exec(check.external_id ?? '');
   const at = time(check.completed_at);
   // Keep malformed/unknown titles as barriers. Dropping them would attribute
   // a later job to an older mode that might already have been revoked.
