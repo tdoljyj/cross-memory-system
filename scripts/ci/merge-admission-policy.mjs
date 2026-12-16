@@ -400,3 +400,18 @@ export function parseModeLabel(title) {
   const match = LABEL.exec(String(title ?? ""));
   return match ? { state: match[1], layer: match[2], reruns_per_head: Number(match[3]) } : null;
 }
+
+// Whimwren rename B4: the required checks exist under an old and a new name while both are posted. Old name to new
+// name, one table for every reader that compares a name with a branch-rule row (single source).
+export const CHECK_NAME_PAIRS = Object.freeze({
+  "kooyumi-work-admission": "whimwren-work-admission",
+  "kooyumi-admission-verified": "whimwren-admission-verified",
+  "kooyumi-merge-slot": "whimwren-merge-slot",
+  "kooyumi-train-landed": "whimwren-train-landed",
+  "kooyumi-train-status": "whimwren-train-status",
+});
+const NEW_TO_OLD_CHECK = Object.freeze(Object.fromEntries(Object.entries(CHECK_NAME_PAIRS).map(([old, next]) => [next, old])));
+// The old name of a check name (an old name stays as it is, any other name too).
+export const oldCheckName = (name) => NEW_TO_OLD_CHECK[name] ?? name;
+// True when name is the old or the new name of the check whose old name is oldName.
+export const isCheckName = (name, oldName) => oldCheckName(name) === oldName;
