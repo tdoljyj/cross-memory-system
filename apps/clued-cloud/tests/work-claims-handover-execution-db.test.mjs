@@ -487,6 +487,9 @@ test('async storage handover uses the actual cloud executor and original recover
 // f6c8dcd7（PLAN-f6c8dcd7-A2 §3、§6 第 4 条）：方案 A 之后 capture 不再写撤销待办；该迁移的存量退役由新迁移接手。
 const SUPERSEDE_MIGRATION='20261215170000_work_claim_revocation_supersede_v1.sql';
 const INSTANT_MIGRATION='20261216130000_work_claim_handover_instant_v1.sql';
+// B5b：expand 改名（20261217000000）之后库对象都叫 whimwren_*。重放改名前的迁移时（迁移文件字节不改）把其中的库对象旧名换成新名；
+// 角色名 clued_worker_gateway 不在改名范围内，保持原样。
+const renamedSqlNames=sql=>sql.replace(/\bclued_(?!worker_gateway\b)/g,'whimwren_');
 async function supersedeFixture({skipSupersedeMigration=false,skipInstantMigration=false}={}){
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'clued-supersede-'));
   const server=newCluster({databaseDir:dir,user:'postgres',password:hash(),persistent:false,
@@ -593,7 +596,7 @@ test('instant handover: the migration retires legacy pending outbox rows as ackn
     assert.equal(pendingIds.length,5,'legacy pending rows exist for the old epoch 4');
     assert.ok((await rows()).filter(r=>pendingIds.includes(r.outbox_id)).every(r=>r.e===4));
     assert.ok(names.includes(INSTANT_MIGRATION));
-    const instantSql=await fs.readFile(path.join(root,'supabase/migrations',INSTANT_MIGRATION),'utf8');
+    const instantSql=renamedSqlNames(await fs.readFile(path.join(root,'supabase/migrations',INSTANT_MIGRATION),'utf8'));
     await admin.query('insert into whimwren_private.work_claim_activation_drains_v1(claim_id,execution_epoch) values($1,5)',[claimId]);
     await admin.query(instantSql);
     assert.deepEqual((await rows("state<>'acknowledged'")).map(r=>r.outbox_id).sort(),pendingIds,
@@ -622,7 +625,7 @@ test('instant handover: the migration retires legacy pending outbox rows as ackn
       values($1,$2,'global',5,'owner/repository',$3) returning outbox_id`,[user,claimId,'d'.repeat(40)])).rows[0].outbox_id;
     const pendingBefore=(await admin.query('select execution_handover_pending p from whimwren_private.work_claims_v1 where claim_id=$1',[claimId])).rows[0].p;
     assert.ok(names.includes(INSTANT_MIGRATION));
-    await admin.query(await fs.readFile(path.join(root,'supabase/migrations',INSTANT_MIGRATION),'utf8'));
+    await admin.query(renamedSqlNames(await fs.readFile(path.join(root,'supabase/migrations',INSTANT_MIGRATION),'utf8')));
     const after=await rows();
     assert.equal(after.length,before.length+1,'no row deleted');
     assert.deepEqual(after.filter(r=>r.state!=='acknowledged').map(r=>r.outbox_id),[currentRow],
@@ -767,7 +770,7 @@ test('pending terminal: backlog cleanup clears terminal claims only, ACTIVE pend
     await f.setPending(stuck);await f.setPending(live);
     await f.pastExpiry(stuck);await f.expireDue();
     assert.deepEqual(await f.state(stuck),{status:'EXPIRED',p:true},'pre-fix shape: expired and still pending');
-    await f.admin.query(await fs.readFile(path.join(root,'supabase/migrations',PENDING_TERMINAL_MIGRATION),'utf8'));
+    await f.admin.query(renamedSqlNames(await fs.readFile(path.join(root,'supabase/migrations',PENDING_TERMINAL_MIGRATION),'utf8')));
     assert.deepEqual(await f.state(stuck),{status:'EXPIRED',p:false});
     assert.deepEqual(await f.state(live),{status:'ACTIVE',p:true});
   }finally{await f.finish();}
