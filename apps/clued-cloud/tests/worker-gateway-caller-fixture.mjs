@@ -68,7 +68,11 @@ export async function setWorkerGatewayCaller(client) {
 export async function workerGatewayRpc(client,name,proof,input) {
   assert.match(name,/^(clued|whimwren)_[a-z0-9_]+$/,'only fixed public RPC names');
   const signature=name+(input===undefined?'(text)':'(text,jsonb)');
-  assert.ok(WORKER_SIGNATURES.includes(signature),'RPC must be a C1 Worker overload: '+signature);
+  // B5b: a database built before the rename is called by its old clued_ names; the manifest keeps the
+  // new whimwren_ names, so accept the same signature under either name.
+  const legacySignature=signature.replace(/^(?:clued|whimwren)_/, m => m.startsWith('clued_') ? 'whimwren_' : 'clued_');
+  assert.ok(WORKER_SIGNATURES.includes(signature)||WORKER_SIGNATURES.includes(legacySignature),
+    'RPC must be a C1 Worker overload: '+signature);
   await setWorkerGatewayCaller(client);
   const result=input===undefined
     ?await client.query(`select public.${name}($1::text) as value`,[proof])

@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { fromLegacyDeep } from './legacy-name-fixture.mjs';
 
 // S2c Integration Runtime PR-3 (IntegrationRuntime v0.1.8 §14.1): A / B verification, READY profiles,
 // integration_ready_project_v1 and its Receipt, declare / report / fact_set. Proves G-A8 (T-A8-1…4), the
@@ -85,7 +86,9 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
     for (const name of migrations.filter((name) => name < MIGRATION)) await apply(name);
 
     // ---- T-S-3 snapshot around the migration -----------------------------------------------------
-    const snapshot = async () => (await admin.query(`select jsonb_build_object(
+    // The jsonb payload keeps the database's names; translate it like a row string so the
+    // new-name expectations (REPLACED, PR3_TABLES, added functions) keep one spelling.
+    const snapshot = async () => fromLegacyDeep((await admin.query(`select jsonb_build_object(
       'functions', (select jsonb_object_agg(p.oid::regprocedure::text, jsonb_build_object(
           'def', md5(case when p.prokind = 'a' then p.oid::regprocedure::text else pg_get_functiondef(p.oid) end),
           'acl', coalesce(p.proacl::text, ''), 'owner', pg_get_userbyid(p.proowner)))
@@ -109,7 +112,7 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
       'policies', (select jsonb_object_agg(schemaname || '.' || tablename || '.' || policyname,
           jsonb_build_array(permissive, roles, cmd, qual, with_check)) from pg_policies),
       'roles', (select jsonb_object_agg(rolname, jsonb_build_array(rolsuper, rolinherit, rolcanlogin, rolbypassrls))
-        from pg_roles)) s`)).rows[0].s;
+        from pg_roles)) s`)).rows[0].s);
     const before = await snapshot();
     await apply(MIGRATION);
     const after = await snapshot();
@@ -136,7 +139,7 @@ test('S2c PR-3: verification separation, READY profiles, declare / report / fact
       assert.deepEqual(added.filter((name) => after.relations[name].kind === 'r').sort(), PR3_TABLES.map((x) => `whimwren_private.${x}`));
       for (const name of added) assert.match(name, /^whimwren_private\.integration_ready_[a-z_]+_v1(_pkey|_latest)?$/, name);
       for (const name of Object.keys(after.functions).filter((name) => !(name in before.functions))) {
-        assert.match(name, /^(whimwren_private\.integration_|clued_integration_|whimwren_admin_integration_v1)/, name);
+        assert.match(name, /^(whimwren_private\.integration_|whimwren_integration_|whimwren_admin_integration_v1)/, name);
       }
       assert.deepEqual(Object.keys(after.policies ?? {}).filter((name) => !(name in (before.policies ?? {}))), []);
     });

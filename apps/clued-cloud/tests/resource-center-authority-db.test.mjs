@@ -42,6 +42,7 @@ import { testStorageConnections } from "./resource-center-storage-connections-db
 import { seedRefreshUpgrade, verifyRefreshUpgrade } from "./resource-center-refresh-upgrade-db.fixture.mjs";
 import { allowRawTestBindings } from "./raw-binding-grants-fixture.mjs";
 import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
+import { EXPAND_MIGRATION } from './legacy-name-fixture.mjs';
 import { AUTHORIZATION_SUCCESSOR_MIGRATIONS, snapshotAuthorizationCallerBoundary, assertAuthorizationSuccessorBoundary, findGatewayCloseoutMigration, setWorkerGatewayCaller, workerGatewayRpc,
   snapshotCallerCatalog, assertGatewayCloseoutBoundary, replayGatewayCloseout } from './worker-gateway-caller-fixture.mjs';
 
@@ -74,10 +75,17 @@ async function qualifyCurrentCallers(t, admin, client, closeoutSql) {
   });
   await t.test("current authorization successors preserve actual OIDs, caller ACLs and early entrances", async () => {
     const authorizationBefore = await snapshotAuthorizationCallerBoundary(admin);
+    // Replay the authorization successors on the old names, then run the rename expand:
+    // after the expand authorizations_v12 is a view and the successors cannot add its FK.
     for (const name of AUTHORIZATION_SUCCESSOR_MIGRATIONS) {
       await admin.query(await fs.readFile(path.join(process.cwd(), "supabase", "migrations", name), "utf8"));
     }
     await assertAuthorizationSuccessorBoundary(admin, authorizationBefore);
+    await admin.query('select 1');
+    if (admin.legacyNames?.()) {
+      await admin.query(await fs.readFile(path.join(process.cwd(), "supabase", "migrations", EXPAND_MIGRATION), "utf8"));
+      await assertGatewayCloseoutBoundary(admin);
+    }
   });
   const gateway = client(), native = client(), ci = client();
   await gateway.connect(); await native.connect(); await ci.connect();
@@ -231,7 +239,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
         const closeout = await findGatewayCloseoutMigration(process.cwd());
         const closeoutSql = await fs.readFile(path.join(migrationDir, closeout), "utf8");
         let refreshUpgrade;
-        for (const name of (await fs.readdir(migrationDir)).filter((name) => name.endsWith(".sql") && name !== closeout && !AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(name)).sort()) {
+        for (const name of (await fs.readdir(migrationDir)).filter((name) => name.endsWith(".sql") && name !== closeout && name !== EXPAND_MIGRATION && !AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(name)).sort()) {
           signal.throwIfAborted();
           try {
             if (!legacyExpiry && name === "20260927145426_resource_center_default_refresh_consent_v1.sql") {
@@ -999,7 +1007,9 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
           return Response.json({ code: "PGRST301", message: "invalid JWT" }, { status: 401 });
         }
         const body = JSON.parse(options.body);
-        const rpcName = String(url).endsWith("/whimwren_resource_center_write_v1")
+        // The Worker calls the old clued_ RPC names (unchanged this round); the database call below
+        // uses the new names, translated by the legacy client when the fixture is pre-expand.
+        const rpcName = String(url).endsWith("/clued_resource_center_write_v1")
           ? "whimwren_resource_center_write_v1" : "whimwren_resource_center_authority_v1";
         const result = (await gateway.query(
           `select public.${rpcName}($1,$2::jsonb) value`,

@@ -306,7 +306,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       return envelope.result?.structuredContent ?? envelope.error ?? envelope;
     };
     const assertMcpPolicyRefusal = async (args, reason) => {
-      const envelope = await mcp('tools/call', { name: 'whimwren_context_pack', arguments: args });
+      const envelope = await mcp('tools/call', { name: 'clued_context_pack', arguments: args });
       assert.equal(envelope.result.isError, true);
       assert.deepEqual(envelope.result.structuredContent, { ...S2_OBJECT,
         ...(reason === undefined ? {} : { reason }),
@@ -366,7 +366,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       assert.equal(await count('whimwren_private.context_pack_manifests'), 0, 'a refused compile stores no manifest');
       await assert.rejects(agent(tokenWriteOnly, 'whimwren_context_pack', { scope: 'global' }), /binding_not_authorized/,
         'a Binding without context:read is denied by resolve_binding');
-      const noReadMcp = await call('whimwren_context_pack', { scope: 'global' }, rawNoRead);
+      const noReadMcp = await call('clued_context_pack', { scope: 'global' }, rawNoRead);
       assert.notEqual(noReadMcp.status, 'ok');
       // This raw fixture has no v12 authorization lifecycle. Status lookup
       // must refuse it without suggesting permissions for an unknown grant.
@@ -582,7 +582,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       assert.equal(guardKeyConflict.body.error_code, 'IDEMPOTENCY_KEY_CONFLICT');
       assert.equal((await issuePolicy(guardDoc, 0)).status, 409, 'lineage CAS: base 0 is no longer current');
       // A Binding-written Decision carrying type_fields.context_policy creates no policy row.
-      const forgedDecision = await call('whimwren_record_mutate', { operation: 'create', id: uuid(), record_type: 'decision',
+      const forgedDecision = await call('clued_record_mutate', { operation: 'create', id: uuid(), record_type: 'decision',
         record_schema_version: 1, lifecycle_status: 'active', scope: 'global', idempotency_key: key('forge'),
         authority: 'user_explicit', user_confirmed: true, confidence: 1, confidence_reason: 'S4 forged',
         source_refs: [], source_unavailable_reason: 'Synthetic fixture', mutation: { title: 'Forged policy',
@@ -612,7 +612,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       assert.equal(e01Evidence.content_hash, e01Evidence.segment_sha256, 'server-computed segment hash');
       const e01Policy = await accept(policyDoc('e2e.01', [p1], { require_evidence: true,
         fields: { required: ['title', 'content'], optional: [] } }), 0);
-      const e01Pack = packOk(await call('whimwren_context_pack', { scope: p1, task_class: 'e2e.01' }), 'E2E-01');
+      const e01Pack = packOk(await call('clued_context_pack', { scope: p1, task_class: 'e2e.01' }), 'E2E-01');
       assert.equal(e01Pack.pack.items.length, 1);
       const e01Item = e01Pack.pack.items[0];
       const e01Row = (await admin.query('select * from public.whimwren_memories where id=$1', [e01Record])).rows[0];
@@ -655,10 +655,10 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       assert.equal(e01Pack.manifest.reused, false);
 
       // ---- Determinism: same inputs, byte-identical pack; manifest reused.
-      const e01Again = packOk(await call('whimwren_context_pack', { scope: p1, task_class: 'e2e.01' }), 'E2E-01 again');
+      const e01Again = packOk(await call('clued_context_pack', { scope: p1, task_class: 'e2e.01' }), 'E2E-01 again');
       assert.deepEqual([e01Again.pack_text, e01Again.pack_digest, e01Again.manifest.id, e01Again.manifest.reused],
         [e01Pack.pack_text, e01Pack.pack_digest, e01Pack.manifest.id, true]);
-      const e01ById = packOk(await call('whimwren_context_pack', { scope: p1, policy_id: e01Policy.policyId }), 'by id');
+      const e01ById = packOk(await call('clued_context_pack', { scope: p1, policy_id: e01Policy.policyId }), 'by id');
       assert.equal(e01ById.pack_text, e01Pack.pack_text);
       const e01Native = await post('/v1/context/pack', { scope: p1, task_class: 'e2e.01' });
       assert.equal(e01Native.status, 200, JSON.stringify(e01Native.body));
@@ -676,7 +676,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       await assertMcpPolicyRefusal({ scope: p1, policy_id: otherPolicy.policyId });
       await assertMcpPolicyRefusal({ scope: p1, policy_id: uuid() });
       // A Binding cannot revalidate a manifest through MCP.
-      const bindingRevalidate = await call('whimwren_context_pack', { manifest_id: e01Pack.manifest.id });
+      const bindingRevalidate = await call('clued_context_pack', { manifest_id: e01Pack.manifest.id });
       assert.equal(bindingRevalidate.error_code, 'manifest_revalidation_native_only');
 
       // Serializer byte compatibility with quotes, backslashes, control
@@ -685,7 +685,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       const tricky = 'Quote " back \\ slash / ctrl \u0001\u001f tab\t nl\n cr\r CJK 中文 emoji 😀 del \u007f ls   end';
       const trickyId = await nativeNote(tricky, { scope: pSer, content: `${tricky} <|endoftext|> ${'x'.repeat(10)}` });
       await accept(policyDoc('serializer.check', [pSer]), 0);
-      const serPack = packOk(await call('whimwren_context_pack', { scope: pSer, task_class: 'serializer.check' }), 'serializer');
+      const serPack = packOk(await call('clued_context_pack', { scope: pSer, task_class: 'serializer.check' }), 'serializer');
       assert.equal(serPack.pack.items[0].fields.title, tricky);
       assert.equal(serPack.pack.items[0].canonical_id, trickyId);
       assert.equal(serPack.measurement.token_count, countTokens(serPack.pack_text),
@@ -702,11 +702,11 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
 
       // ---- Token budget enforced by the Worker (fail closed).
       await accept(policyDoc('budget.tiny', [p1], { token_budget: 1 }), 0);
-      const tiny = await call('whimwren_context_pack', { scope: p1, task_class: 'budget.tiny' });
+      const tiny = await call('clued_context_pack', { scope: p1, task_class: 'budget.tiny' });
       assert.deepEqual([tiny.status, tiny.error_code, tiny.reason, tiny.token_budget, tiny.authoritative],
         ['rejected', 'CONTEXT_INSUFFICIENT', 'token_budget_exceeded', 1, false]);
       assert.ok(tiny.token_count > 1 && !('pack_text' in tiny), 'no pack body on a budget refusal');
-      const tinyEnvelope = await mcp('tools/call', { name: 'whimwren_context_pack',
+      const tinyEnvelope = await mcp('tools/call', { name: 'clued_context_pack',
         arguments: { scope: p1, task_class: 'budget.tiny' } });
       assert.equal(tinyEnvelope.result.isError, true, 'a budget refusal is an MCP tool error');
       const tinyRest = await post('/v1/context/pack', { scope: p1, task_class: 'budget.tiny' });
@@ -764,7 +764,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       await admin.query(`insert into public.whimwren_agent_bindings (user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic','Scoped agent',$2,array['context:read'],array['global',$3])`, [userId, sha256(rawScoped), pVisible]);
       await accept(policyDoc('limit.check', [pHidden, pVisible], { max_items: 3 }), 0);
-      const scopedPack = packOk(await call('whimwren_context_pack', { scope: pVisible, task_class: 'limit.check' }, rawScoped),
+      const scopedPack = packOk(await call('clued_context_pack', { scope: pVisible, task_class: 'limit.check' }, rawScoped),
         'filter before limit');
       assert.deepEqual(scopedPack.pack.scopes, [pVisible]);
       assert.deepEqual(scopedPack.pack.items.map((row) => row.canonical_id).sort(), [...visibleIds].sort());
@@ -776,16 +776,16 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       const nativeCand = (await post('/v1/intake', { idempotency_key: key('cand'), scope: pCand,
         segment: segment('seg_s4_cn'), candidates: documentOf('seg_s4_cn', [item('cn', 'fact')]) })).body
         .supplemental.candidates[0].id;
-      const ownCand = (await call('whimwren_intake_submit', { idempotency_key: key('cand'), scope: pCand,
+      const ownCand = (await call('clued_intake_submit', { idempotency_key: key('cand'), scope: pCand,
         segment: segment('seg_s4_cw'), candidates: documentOf('seg_s4_cw', [item('cw', 'decision')]) }))
         .supplemental.candidates[0].id;
-      const otherCand = (await call('whimwren_intake_submit', { idempotency_key: key('cand'), scope: pCand,
+      const otherCand = (await call('clued_intake_submit', { idempotency_key: key('cand'), scope: pCand,
         segment: segment('seg_s4_cb'), candidates: documentOf('seg_s4_cb', [item('cb', 'fact')]) }, rawBindingB))
         .supplemental.candidates[0].id;
       const allTiers = ['authority_information', 'authority_knowledge', 'candidate_information', 'candidate_knowledge'];
       await accept(policyDoc('cand.native', [pCand], { allowed_tiers: allTiers }), 0);
       await accept(policyDoc('cand.agent', [pCand], { allowed_tiers: allTiers, allow_agent_authored: true }), 0);
-      const candDefault = packOk(await call('whimwren_context_pack', { scope: pCand, task_class: 'cand.native' }), 'cand');
+      const candDefault = packOk(await call('clued_context_pack', { scope: pCand, task_class: 'cand.native' }), 'cand');
       assert.deepEqual(candDefault.pack.items.map((row) => [row.canonical_id, row.tier, row.labels, row.writer_principal,
         row.human_confirmed]),
       [[candNote, 'authority_information', [], 'native_account_session', true],
@@ -794,7 +794,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       assert.equal(candDefault.pack.items[1].evidence.length, 1);
       assert.deepEqual(candDefault.pack.items[1].status, { currentness: 'NOT_APPLICABLE', lifecycle_status: 'pending',
         lineage: null });
-      const candAgent = packOk(await call('whimwren_context_pack', { scope: pCand, task_class: 'cand.agent' }), 'cand agent');
+      const candAgent = packOk(await call('clued_context_pack', { scope: pCand, task_class: 'cand.agent' }), 'cand agent');
       assert.deepEqual(candAgent.pack.items.map((row) => [row.canonical_id, row.labels, row.record_type]).sort(),
         [[candNote, [], 'note'], [nativeCand, ['CANDIDATE'], 'note'], [ownCand, ['AGENT_AUTHORED', 'CANDIDATE'], 'decision']]
           .sort(), 'a Binding sees only its own and native_ui candidates');
@@ -806,7 +806,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       // Authority Knowledge only while its lineage holds.
       const k1 = await nativeNote('Knowledge source one', { scope: pCand });
       const k2 = await nativeNote('Knowledge source two', { scope: pCand });
-      const proposed = await call('whimwren_knowledge_propose', { idempotency_key: key('kp'), scope: pCand,
+      const proposed = await call('clued_knowledge_propose', { idempotency_key: key('kp'), scope: pCand,
         rule_id: 'knowledge.consolidate.v1', assertion: 'Both knowledge sources agree.',
         sources: [{ id: k1, version: 1 }, { id: k2, version: 1 }] });
       assert.equal(proposed.status, 'committed', JSON.stringify(proposed));
@@ -818,7 +818,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       assert.equal(kPromoted.body.supplemental?.outcome, 'promoted', JSON.stringify(kPromoted.body));
       await accept(policyDoc('know.check', [pCand], { allowed_tiers: ['authority_knowledge'],
         allowed_record_types: ['note'] }), 0);
-      const knowPack = packOk(await call('whimwren_context_pack', { scope: pCand, task_class: 'know.check' }), 'knowledge');
+      const knowPack = packOk(await call('clued_context_pack', { scope: pCand, task_class: 'know.check' }), 'knowledge');
       assert.deepEqual(knowPack.pack.items.map((row) => [row.canonical_id, row.tier, row.status.lineage]),
         [[kIssued.record_id, 'authority_knowledge', 'OK']]);
       assert.equal((await post('/v1/records', { operation: 'update', id: k1, record_type: 'note', record_schema_version: 1,
@@ -830,28 +830,28 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       const nativeK = (await post('/v1/knowledge/candidates', { idempotency_key: key('kcn'), scope: pCand,
         rule_id: 'knowledge.dedup.v1', assertion: 'Native knowledge candidate', sources: [{ id: candNote, version: 1 }] }))
         .body.supplemental.candidate_id;
-      const ownK = (await call('whimwren_knowledge_propose', { idempotency_key: key('kcw'), scope: pCand,
+      const ownK = (await call('clued_knowledge_propose', { idempotency_key: key('kcw'), scope: pCand,
         rule_id: 'knowledge.dedup.v1', assertion: 'Own Binding knowledge candidate',
         sources: [{ id: candNote, version: 1 }] })).supplemental.candidate_id;
-      const otherK = (await call('whimwren_knowledge_propose', { idempotency_key: key('kcb'), scope: pCand,
+      const otherK = (await call('clued_knowledge_propose', { idempotency_key: key('kcb'), scope: pCand,
         rule_id: 'knowledge.dedup.v1', assertion: 'Other Binding knowledge candidate',
         sources: [{ id: candNote, version: 1 }] }, rawBindingB)).supplemental.candidate_id;
       assert.ok(nativeK && ownK && otherK);
       await accept(policyDoc('know.cand', [pCand], { allowed_tiers: ['candidate_knowledge'],
         allowed_record_types: ['note'], allow_agent_authored: true }), 0);
-      const kcBinding = packOk(await call('whimwren_context_pack', { scope: pCand, task_class: 'know.cand' }), 'know.cand');
+      const kcBinding = packOk(await call('clued_context_pack', { scope: pCand, task_class: 'know.cand' }), 'know.cand');
       assert.deepEqual(kcBinding.pack.items.map((row) => [row.canonical_id, row.labels, row.writer_principal]).sort(),
         [[nativeK, ['CANDIDATE'], 'native_ui'], [ownK, ['AGENT_AUTHORED', 'CANDIDATE'], 'agent_binding']].sort());
       const kcNative = packOk((await post('/v1/context/pack', { scope: pCand, task_class: 'know.cand' })).body, 'kc native');
       assert.deepEqual(kcNative.pack.items.map((row) => row.canonical_id).sort(), [nativeK, ownK, otherK].sort());
       // degraded freshness is never authoritative; historical with a reason may be.
       await accept(policyDoc('fresh.degraded', [p1], { freshness: { mode: 'degraded', reason: 'Offline audit' } }), 0);
-      const degraded = packOk(await call('whimwren_context_pack', { scope: p1, task_class: 'fresh.degraded' }), 'degraded');
+      const degraded = packOk(await call('clued_context_pack', { scope: p1, task_class: 'fresh.degraded' }), 'degraded');
       assert.deepEqual([degraded.pack.authoritative, degraded.authoritative, degraded.pack.freshness,
         degraded.pack.items.every((row) => row.human_confirmed)], [false, false,
         { mode: 'degraded', reason: 'Offline audit' }, true]);
       await accept(policyDoc('fresh.historical', [p1], { freshness: { mode: 'historical', reason: 'Audit trail' } }), 0);
-      const historical = packOk(await call('whimwren_context_pack', { scope: p1, task_class: 'fresh.historical' }), 'historical');
+      const historical = packOk(await call('clued_context_pack', { scope: p1, task_class: 'fresh.historical' }), 'historical');
       assert.equal(historical.pack.authoritative, true);
 
       // ---- Review M1 regression: per-item state that changes without a
@@ -868,7 +868,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       assert.equal(linProposed.body.status, 'committed', JSON.stringify(linProposed.body));
       await accept(policyDoc('lineage.change', [pLin], { allowed_tiers: ['candidate_knowledge'],
         allowed_record_types: ['note'] }), 0);
-      const lin1 = packOk(await call('whimwren_context_pack', { scope: pLin, task_class: 'lineage.change' }), 'lineage 1');
+      const lin1 = packOk(await call('clued_context_pack', { scope: pLin, task_class: 'lineage.change' }), 'lineage 1');
       assert.deepEqual(lin1.pack.items.map((row) => row.status.lineage), ['OK']);
       // Review m1: the compile path takes no row locks.
       await admin.query('begin');
@@ -885,7 +885,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
         lifecycle_status: 'active', scope: pLin, idempotency_key: key('lup'), authority: 'user_explicit',
         confidence: 1, confidence_reason: 'S4 fixture', base_version: 1, mutation: { title: 'Lineage source one v2' } }))
         .body.status, 'committed');
-      const lin2 = packOk(await call('whimwren_context_pack', { scope: pLin, task_class: 'lineage.change' }), 'lineage 2');
+      const lin2 = packOk(await call('clued_context_pack', { scope: pLin, task_class: 'lineage.change' }), 'lineage 2');
       assert.deepEqual(lin2.pack.items.map((row) => row.status.lineage), ['knowledge_source_version_mismatch']);
       assert.notEqual(lin2.compile_inputs_digest, lin1.compile_inputs_digest, 'lineage is a compile input');
       assert.notEqual(lin2.manifest.id, lin1.manifest.id);
@@ -903,7 +903,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
           type_fields: { rationale: 'Because' }, relations: {} } })).body.status, 'committed');
       await accept(policyDoc('degraded.shadow', [pShadow], { allowed_record_types: ['decision'],
         freshness: { mode: 'degraded', reason: 'Shadow probe' } }), 0);
-      const sh1 = packOk(await call('whimwren_context_pack', { scope: pShadow, task_class: 'degraded.shadow' }), 'shadow 1');
+      const sh1 = packOk(await call('clued_context_pack', { scope: pShadow, task_class: 'degraded.shadow' }), 'shadow 1');
       assert.deepEqual(sh1.pack.items.map((row) => row.status.currentness), ['CURRENT']);
       const shadowSession = await call('clued_session_resume', { context_key: pShadow });
       assert.ok(shadowSession.session_token, JSON.stringify(shadowSession));
@@ -912,7 +912,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
         { context_key: pShadow, session_token: shadowSession.session_token,
           base_version: shadowSession.version, event_type: 'decision', payload: { note: 'Agent decision event' },
           idempotency_key: key('pshadow') }])).rows[0].value.status, 'appended');
-      const sh2 = packOk(await call('whimwren_context_pack', { scope: pShadow, task_class: 'degraded.shadow' }), 'shadow 2');
+      const sh2 = packOk(await call('clued_context_pack', { scope: pShadow, task_class: 'degraded.shadow' }), 'shadow 2');
       assert.deepEqual(sh2.pack.items.map((row) => row.status.currentness), ['SHADOWED_BY_ACTIVE_EVENT']);
       assert.notEqual(sh2.compile_inputs_digest, sh1.compile_inputs_digest, 'currentness is a compile input');
       assert.deepEqual([(await manifest(sh1.manifest.id)).stale, (await manifest(sh1.manifest.id)).stale_reason],
@@ -923,13 +923,13 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       const pHist = await project('historical');
       const histNote = await nativeNote('Historical note', { scope: pHist });
       await accept(policyDoc('historical.lifecycle', [pHist], { freshness: { mode: 'historical', reason: 'Audit' } }), 0);
-      const h1 = packOk(await call('whimwren_context_pack', { scope: pHist, task_class: 'historical.lifecycle' }), 'hist 1');
+      const h1 = packOk(await call('clued_context_pack', { scope: pHist, task_class: 'historical.lifecycle' }), 'hist 1');
       assert.deepEqual(h1.pack.items.map((row) => row.status.lifecycle_status), ['active']);
       assert.equal((await post('/v1/records', { operation: 'close', id: histNote, record_type: 'note',
         record_schema_version: 1, lifecycle_status: 'archived', scope: pHist, idempotency_key: key('hclose'),
         authority: 'user_explicit', confidence_reason: 'S4 fixture', base_version: 1,
         mutation: { closure_summary: 'Archived' } })).body.status, 'committed');
-      const h2 = packOk(await call('whimwren_context_pack', { scope: pHist, task_class: 'historical.lifecycle' }), 'hist 2');
+      const h2 = packOk(await call('clued_context_pack', { scope: pHist, task_class: 'historical.lifecycle' }), 'hist 2');
       assert.deepEqual(h2.pack.items.map((row) => [row.version, row.status.lifecycle_status]), [[2, 'archived']]);
       // S5 marks a manifest stale proactively when a listed source closes.
       assert.deepEqual([(await manifest(h1.manifest.id)).stale, (await manifest(h1.manifest.id)).stale_reason],
@@ -939,7 +939,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       await admin.query('set session_replication_role=replica');
       await admin.query("update public.whimwren_memories set title='Historical note (edited out of band)' where id=$1", [histNote]);
       await admin.query('set session_replication_role=origin');
-      const h3 = packOk(await call('whimwren_context_pack', { scope: pHist, task_class: 'historical.lifecycle' }), 'hist 3');
+      const h3 = packOk(await call('clued_context_pack', { scope: pHist, task_class: 'historical.lifecycle' }), 'hist 3');
       assert.equal(h3.compile_inputs_digest, h2.compile_inputs_digest);
       assert.notEqual(h3.pack_digest, h2.pack_digest);
       assert.deepEqual([h3.manifest.reused, (await manifest(h2.manifest.id)).stale,
@@ -950,21 +950,21 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       const p12 = await project('e2e-12');
       const p12Native = await nativeNote('Native in E2E-12', { scope: p12 });
       const bypassId = uuid();
-      assert.equal((await call('whimwren_record_mutate', noteInput(bypassId, 'E2E-11 bypass write', { scope: p12 }))).status,
+      assert.equal((await call('clued_record_mutate', noteInput(bypassId, 'E2E-11 bypass write', { scope: p12 }))).status,
         'committed', 'E2E-11 OPEN_BY_OD-5: a Binding user_explicit write still commits');
-      const agentEvidence = await call('whimwren_evidence_ingest', { idempotency_key: key('ev'), evidence_schema_version: 1,
+      const agentEvidence = await call('clued_evidence_ingest', { idempotency_key: key('ev'), evidence_schema_version: 1,
         evidence_type: 'file', storage_ref: 'binding:s4-e12', content_hash: sha256('s4-e12'),
         mime_type: 'text/plain', size_bytes: 6 });
       assert.equal(agentEvidence.status, 'committed', JSON.stringify(agentEvidence));
       const observedId = uuid();
-      assert.equal((await call('whimwren_record_mutate', noteInput(observedId, 'Agent observed note', { scope: p12,
+      assert.equal((await call('clued_record_mutate', noteInput(observedId, 'Agent observed note', { scope: p12,
         authority: 'observed', sources: agentEvidence.evidence_ids }))).status, 'committed');
       await accept(policyDoc('e12.default', [p12]), 0);
       await accept(policyDoc('e12.optin', [p12], { allow_agent_authored: true }), 0);
-      const e12Default = packOk(await call('whimwren_context_pack', { scope: p12, task_class: 'e12.default' }), 'E2E-12 default');
+      const e12Default = packOk(await call('clued_context_pack', { scope: p12, task_class: 'e12.default' }), 'E2E-12 default');
       assert.deepEqual(e12Default.pack.items.map((row) => row.canonical_id), [p12Native]);
       assert.equal(e12Default.pack.authoritative, true);
-      const e12Optin = packOk(await call('whimwren_context_pack', { scope: p12, task_class: 'e12.optin' }), 'E2E-12 opt-in');
+      const e12Optin = packOk(await call('clued_context_pack', { scope: p12, task_class: 'e12.optin' }), 'E2E-12 opt-in');
       const e12Items = Object.fromEntries(e12Optin.pack.items.map((row) => [row.canonical_id, row]));
       assert.deepEqual(Object.keys(e12Items).sort(), [p12Native, bypassId, observedId].sort());
       for (const id of [bypassId, observedId]) {
@@ -991,7 +991,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       await accept(policyDoc('e13.default', [p13]), 0);
       await accept(policyDoc('e13.optin', [p13], { allow_agent_authored: true }), 0);
       for (const taskClass of ['e13.default', 'e13.optin']) {
-        const pack = packOk(await call('whimwren_context_pack', { scope: p13, task_class: taskClass }), taskClass);
+        const pack = packOk(await call('clued_context_pack', { scope: p13, task_class: taskClass }), taskClass);
         assert.deepEqual(pack.pack.items.map((row) => row.canonical_id), [p13Native], taskClass);
       }
 
@@ -1001,7 +1001,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       const malNative = await nativeNote('Malformed scope note', { scope: pMal });
       for (const [label, knowledge] of [['uuid', { sources: [{ id: 'not-a-uuid', version: 1 }] }],
         ['version', { sources: [{ id: malNative, version: 'x' }] }], ['shape', { sources: ['x'] }]]) {
-        const written = await call('whimwren_record_mutate', { operation: 'create', id: uuid(), record_type: 'note',
+        const written = await call('clued_record_mutate', { operation: 'create', id: uuid(), record_type: 'note',
           record_schema_version: 1, lifecycle_status: 'active', scope: pMal, idempotency_key: key('mal'),
           authority: 'inferred', confidence: 0.5, confidence_reason: 'agent', source_refs: [],
           source_unavailable_reason: 'Synthetic fixture', mutation: { title: `Agent knowledge ${label}`, content: 'y',
@@ -1013,7 +1013,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       await accept(policyDoc('mal.default', [pMal]), 0);
       await accept(policyDoc('mal.optin', [pMal], { allow_agent_authored: true }), 0);
       for (const taskClass of ['mal.default', 'mal.optin']) {
-        const viaMcp = packOk(await call('whimwren_context_pack', { scope: pMal, task_class: taskClass }), taskClass);
+        const viaMcp = packOk(await call('clued_context_pack', { scope: pMal, task_class: taskClass }), taskClass);
         assert.deepEqual(viaMcp.pack.items.map((row) => row.canonical_id), [malNative], taskClass);
         const viaRest = await post('/v1/context/pack', { scope: pMal, task_class: taskClass });
         assert.equal(viaRest.status, 200, JSON.stringify(viaRest.body));
@@ -1038,13 +1038,13 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       await accept(policyDoc('history.fence', [pHistory], { allowed_record_types: ['decision'],
         freshness: { mode: 'historical', reason: 'Decision history' } }), 0);
       await accept(policyDoc('history.current', [pHistory], { allowed_record_types: ['decision'] }), 0);
-      const historyPack = packOk(await call('whimwren_context_pack', { scope: pHistory, task_class: 'history.fence' }),
+      const historyPack = packOk(await call('clued_context_pack', { scope: pHistory, task_class: 'history.fence' }),
         'history');
       assert.deepEqual(historyPack.pack.items.map((row) => [row.canonical_id, row.status.currentness,
         row.status.lifecycle_status]).sort(), [[oldDecision, 'HISTORY', 'superseded'],
         [newDecision, 'CURRENT', 'active']].sort());
       assert.equal(historyPack.pack.authoritative, true);
-      const currentPack = packOk(await call('whimwren_context_pack', { scope: pHistory, task_class: 'history.current' }),
+      const currentPack = packOk(await call('clued_context_pack', { scope: pHistory, task_class: 'history.current' }),
         'current');
       assert.deepEqual(currentPack.pack.items.map((row) => row.canonical_id), [newDecision]);
 
@@ -1066,7 +1066,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
         [issuer, prepared.request_id, prepared.version, JSON.stringify([scopeEntry(p5a), scopeEntry(p5b)]),
           sha256(rawAuthorized), new Date(Date.now() + 3600000).toISOString()])).rows[0].v;
       await accept(policyDoc('e05.check', [p5a, p5b]), 0);
-      const e05First = packOk(await call('whimwren_context_pack', { scope: p5a, task_class: 'e05.check' }, rawAuthorized),
+      const e05First = packOk(await call('clued_context_pack', { scope: p5a, task_class: 'e05.check' }, rawAuthorized),
         'E2E-05 before');
       assert.deepEqual(e05First.pack.scopes, [p5a, p5b].sort());
       assert.deepEqual(e05First.pack.items.map((row) => row.canonical_id).sort(), [p5aNote, p5bNote].sort());
@@ -1116,7 +1116,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       assert.equal(afterReduction.sources.some((source) => source.source_id === sourceB.source_id), false);
       assert.deepEqual(afterReduction.grants.map((entry) => entry.resource_id), [p5a], 'Native effective grants retain only A');
       assert.deepEqual(afterReduction.overrides, currentAuthorization.overrides, 'source removal invents no precise override');
-      const e05After = packOk(await call('whimwren_context_pack', { scope: p5a, task_class: 'e05.check' }, rawAuthorized),
+      const e05After = packOk(await call('clued_context_pack', { scope: p5a, task_class: 'e05.check' }, rawAuthorized),
         'E2E-05 after');
       assert.deepEqual(e05After.pack.scopes, [p5a], 'the next compile omits the reduced scope');
       assert.deepEqual(e05After.pack.items.map((row) => row.canonical_id), [p5aNote]);
@@ -1140,7 +1140,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       const p14Note = await nativeNote('Native record after S3', { scope: p14 });
       assert.equal(await confirmed(p14Note, 1), true);
       await accept(policyDoc('e14.check', [p14]), 0);
-      const e14Before = packOk(await call('whimwren_context_pack', { scope: p14, task_class: 'e14.check' }), 'E2E-14');
+      const e14Before = packOk(await call('clued_context_pack', { scope: p14, task_class: 'e14.check' }), 'E2E-14');
       assert.deepEqual(e14Before.pack.items.map((row) => row.canonical_id), [p14Note]);
       const stateHash = async () => (await admin.query(`select
           (select md5(coalesce(string_agg(to_jsonb(p)::text,',' order by id),'')) from whimwren_private.context_policies p) policies,
@@ -1152,20 +1152,20 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       const e14PolicyId = (await admin.query("select id from whimwren_private.context_policies where task_class='e14.check'")).rows[0].id;
       for (const [name, target] of [['evidence_withdrawn', `evidence:${e01Evidence.id}`],
         ['context_policy_accepted', `context_policy:${e14PolicyId}`]]) {
-        const forged = await call('whimwren_event_append', { idempotency_key: key('forged'), event_schema_version: 1,
+        const forged = await call('clued_event_append', { idempotency_key: key('forged'), event_schema_version: 1,
           event_type: `extension:information_flow:${name}`, event_scope: 'global', audit_visibility: 'work_log',
           target_refs: [{ kind: 'system', id: target }], change_summary: { policy_id: e14PolicyId, record_id: p14Note } });
         assert.equal(forged.status, 'committed', JSON.stringify(forged));
       }
       assert.deepEqual(await stateHash(), beforeForged, 'forged Events are audit data only');
-      const e14After = packOk(await call('whimwren_context_pack', { scope: p14, task_class: 'e14.check' }), 'E2E-14 after');
+      const e14After = packOk(await call('clued_context_pack', { scope: p14, task_class: 'e14.check' }), 'E2E-14 after');
       assert.deepEqual([e14After.pack_digest, e14After.manifest.reused], [e14Before.pack_digest, true]);
 
       // ---- Policy -> Decision binding: every change fails compiles closed
       // until a fresh Native acceptance.
       const pDos = await project('dos');
       await nativeNote('DoS scope note', { scope: pDos });
-      const compileDos = async (taskClass = 'dos.check') => call('whimwren_context_pack', { scope: pDos, task_class: taskClass });
+      const compileDos = async (taskClass = 'dos.check') => call('clued_context_pack', { scope: pDos, task_class: taskClass });
       const refusedWith = async (reason, taskClass = 'dos.check') =>
         assertMcpPolicyRefusal({ scope: pDos, task_class: taskClass }, reason);
       const decisionOf = async (policyId) => {
@@ -1217,7 +1217,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       packOk(await compileDos(), 'dos v4');
       // (d) Binding update (DoS, never a policy change).
       dosDecision = await decisionOf(dos.policyId);
-      const bindingEdit = await call('whimwren_record_mutate', decisionUpdate(dosDecision.id, Number(dosDecision.version),
+      const bindingEdit = await call('clued_record_mutate', decisionUpdate(dosDecision.id, Number(dosDecision.version),
         { observed_at: '2020-01-01T00:00:00Z', mutation: { title: 'Agent edit', closure_summary: 'AGENT-INJECTED summary',
           closed_reason: 'AGENT-INJECTED reason', type_fields: { rationale: 'x', constraint: true,
             agent_injected: 'AGENT-INJECTED key', context_policy: {
@@ -1248,7 +1248,7 @@ test('Information Flow S4: Context Policy, service Compiler and MSCP manifests',
       packOk(await compileDos(), 'dos v5');
       // (e) Binding supersede.
       dosDecision = await decisionOf(dos.policyId);
-      const bindingSupersede = await call('whimwren_decision_supersede', { idempotency_key: key('bsup'), user_confirmed: true,
+      const bindingSupersede = await call('clued_decision_supersede', { idempotency_key: key('bsup'), user_confirmed: true,
         supersede_reason: 'Agent replaced', source_decisions: [{ id: dosDecision.id, base_version: Number(dosDecision.version) }],
         replacement: { id: uuid(), scope: 'global', record_schema_version: 1, title: 'Agent replacement', content: 'New',
           type_fields: { rationale: 'Agent' }, relations: { supersedes: [dosDecision.id] }, authority: 'user_explicit',

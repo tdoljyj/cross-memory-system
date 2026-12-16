@@ -1,6 +1,7 @@
 // Disposable test databases only. Production's permanent issuer insert trigger provisions identity, never
 // credentials. Legacy tests seed random issuer proofs directly; this explicit fixture grants those synthetic
 // proofs so they can continue testing the unrelated storage/authorization contracts after step 2b.
+import { fromLegacy, toLegacy } from './legacy-name-fixture.mjs';
 export async function allowTestIssuerCredentials(client) {
   if (!(await client.query(`select to_regclass('whimwren_private.issuer_credentials_v1') is not null ready`)).rows[0].ready) return;
   await client.query(`
@@ -35,9 +36,14 @@ export async function allowTestIssuerCredentials(client) {
 export async function issuerBusinessDefinition(client,signature) {
   let selected=signature;
   if((await client.query(`select to_regclass('whimwren_private.issuer_function_sources_v1') is not null ready`)).rows[0].ready){
+    // The catalog rows keep the historical clued_ signature, and regprocedure text omits public when visible;
+    // accept every spelling of the same signature because after the expand the old cast no longer exists.
+    const legacy=toLegacy(signature);
+    const candidates=[...new Set([signature,legacy,signature.replace(/^public\./,''),legacy.replace(/^public\./,'')])];
     const source=(await client.query(`select signature,identity_name from whimwren_private.issuer_function_sources_v1
-      where signature::regprocedure=$1::regprocedure`,[signature])).rows[0];
-    if(source?.identity_name)selected=`whimwren_private.${source.identity_name}${source.signature.slice(source.signature.indexOf('('))}`;
+      where signature=any($1::text[])`,[candidates])).rows[0];
+    if(source?.identity_name)selected=`whimwren_private.${source.identity_name}${fromLegacy(source.signature.slice(source.signature.indexOf('(')))}`;
   }
-  return (await client.query(`select pg_get_functiondef($1::regprocedure) body`,[selected])).rows[0].body;
+  return (await client.query(`select pg_get_functiondef(coalesce(to_regprocedure($1),to_regprocedure($2))) body`,
+    [selected,toLegacy(selected)])).rows[0].body;
 }

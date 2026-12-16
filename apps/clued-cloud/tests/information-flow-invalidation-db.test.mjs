@@ -275,15 +275,15 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
       .map((row) => `${row.tbl}.${row.tgname}`);
     assert.deepEqual(triggers, ['authorizations_v12.information_flow_manifest_authorization_change',
       'candidate_promotions.information_flow_lineage_seed',
+      'evidence_withdrawals.evidence_withdrawals_immutable',
+      'knowledge_lineage.information_flow_lineage_manifest_stale', 'knowledge_lineage.knowledge_lineage_guard',
+      'record_evidence_status.information_flow_lineage_evidence_flag',
+      'record_evidence_status.record_evidence_status_immutable',
       'whimwren_agent_bindings.information_flow_manifest_binding_change',
       'whimwren_agent_bindings.information_flow_manifest_binding_delete',
       'whimwren_memories.information_flow_record_evidence_on_insert',
       'whimwren_memories.information_flow_record_evidence_on_update',
-      'whimwren_memories.information_flow_source_change', 'whimwren_memories.information_flow_source_delete',
-      'evidence_withdrawals.evidence_withdrawals_immutable',
-      'knowledge_lineage.information_flow_lineage_manifest_stale', 'knowledge_lineage.knowledge_lineage_guard',
-      'record_evidence_status.information_flow_lineage_evidence_flag',
-      'record_evidence_status.record_evidence_status_immutable']);
+      'whimwren_memories.information_flow_source_change', 'whimwren_memories.information_flow_source_delete']);
     assert.equal(await count('pg_trigger t join pg_class c on c.oid=t.tgrelid',
       "c.relname='whimwren_context_events' and t.tgname like 'information\\_flow%'"), 0,
     'no trigger on whimwren_context_events: forged Events cannot change state');
@@ -413,13 +413,13 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
       return result;
     };
     const insufficient = async (taskClass, scope, reason, token = rawBinding) => {
-      const result = await call('whimwren_context_pack', { scope, task_class: taskClass }, token);
+      const result = await call('clued_context_pack', { scope, task_class: taskClass }, token);
       assert.deepEqual([result.status, result.error_code, result.reason], ['rejected', 'CONTEXT_INSUFFICIENT', reason],
         `${taskClass} ${JSON.stringify(result)}`);
     };
     const revalidate = async (id) => post('/v1/context/pack', { manifest_id: id });
     const proposeAgent = async (scope, sources, rule = 'knowledge.consolidate.v1', token = rawBinding) => {
-      const proposed = await call('whimwren_knowledge_propose', { idempotency_key: key('kp'), scope, rule_id: rule,
+      const proposed = await call('clued_knowledge_propose', { idempotency_key: key('kp'), scope, rule_id: rule,
         assertion: `Knowledge ${keyCounter} over ${sources.length} sources.`, sources }, token);
       assert.equal(proposed.status, 'committed', JSON.stringify(proposed));
       return proposed.supplemental.candidate_id;
@@ -466,10 +466,10 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
       { rule_id: 'knowledge.consolidate.v1', candidate_id: kc3, bound: true });
       await accept(policyDoc('e03.know', [p3], { allowed_tiers: ['authority_knowledge'], allowed_record_types: ['note'] }));
       await accept(policyDoc('e03.mixed', [p3], { allowed_record_types: ['note'] }));
-      const m1 = packOk(await call('whimwren_context_pack', { scope: p3, task_class: 'e03.know' }), 'e03.know');
+      const m1 = packOk(await call('clued_context_pack', { scope: p3, task_class: 'e03.know' }), 'e03.know');
       assert.deepEqual(m1.pack.items.map((row) => [row.canonical_id, row.tier, row.status.lineage]),
         [[k3, 'authority_knowledge', 'OK']]);
-      const m2 = packOk(await call('whimwren_context_pack', { scope: p3, task_class: 'e03.mixed' }), 'e03.mixed');
+      const m2 = packOk(await call('clued_context_pack', { scope: p3, task_class: 'e03.mixed' }), 'e03.mixed');
       assert.deepEqual(m2.pack.items.map((row) => row.canonical_id).sort(), [noteA, noteB, k3].sort());
       // Control: an unrelated update's Record/Receipt/Event deltas.
       const pControl = await project('e2e-03-control');
@@ -503,7 +503,7 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
         [409, 'STALE', 'lineage_stale']);
       assert.ok(!('pack_text' in m1Revalidated.body), 'a pack is never an online fallback');
       await insufficient('e03.know', p3, 'no_eligible_sources');
-      const m2After = packOk(await call('whimwren_context_pack', { scope: p3, task_class: 'e03.mixed' }), 'e03.mixed after');
+      const m2After = packOk(await call('clued_context_pack', { scope: p3, task_class: 'e03.mixed' }), 'e03.mixed after');
       assert.deepEqual(m2After.pack.items.map((row) => row.canonical_id).sort(), [noteA, noteB].sort(), 'K is omitted');
       // Variants: supersede, close and delete of a lineage source.
       const p3v = await project('e2e-03-variants');
@@ -689,7 +689,7 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
         rule_id: 'knowledge.dedup.v1', assertion: 'Cites withdrawn Evidence', sources: [{ id: noteS, version: 1 }],
         evidence_ids: [evidenceE] });
       assert.deepEqual([citeE.status, citeE.body.error_code], [409, 'knowledge_evidence_withdrawn']);
-      const overFlagged = await call('whimwren_knowledge_propose', { idempotency_key: key('kpf'), scope: p4,
+      const overFlagged = await call('clued_knowledge_propose', { idempotency_key: key('kpf'), scope: p4,
         rule_id: 'knowledge.dedup.v1', assertion: 'Over a flagged source', sources: [{ id: recordR, version: 1 }] });
       assert.equal(overFlagged.error_code, 'knowledge_source_evidence_withdrawn', JSON.stringify(overFlagged));
       const overKnowledge = await post('/v1/knowledge/candidates', { idempotency_key: key('kpk'), scope: p4,
@@ -834,7 +834,7 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
       const again0 = await issueWithdrawal(eg, 0);
       assert.deepEqual([again0.status, again0.body.error_code], [409, 'evidence_withdrawal_version_conflict']);
       // A Binding-ingested Evidence is withdrawn by the owner only.
-      const agentEvidence = await call('whimwren_evidence_ingest', { idempotency_key: key('aev'), evidence_schema_version: 1,
+      const agentEvidence = await call('clued_evidence_ingest', { idempotency_key: key('aev'), evidence_schema_version: 1,
         evidence_type: 'file', storage_ref: 'binding:s5', content_hash: sha256('s5-binding'), mime_type: 'text/plain',
         size_bytes: 10 });
       assert.equal(agentEvidence.status, 'committed', JSON.stringify(agentEvidence));
@@ -909,7 +909,7 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
       };
       const approved = await authorize(rawAuthorized, [p5a, p5b], 's5-client');
       await accept(policyDoc('e05.check', [p5a, p5b], { allowed_record_types: ['note'] }));
-      const e05First = packOk(await call('whimwren_context_pack', { scope: p5a, task_class: 'e05.check' }, rawAuthorized),
+      const e05First = packOk(await call('clued_context_pack', { scope: p5a, task_class: 'e05.check' }, rawAuthorized),
         'E2E-05 before');
       const me = e05First.manifest.id;
       assert.deepEqual((await manifest(me)).effective_scopes, [p5a, p5b].sort());
@@ -917,7 +917,7 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
       const meRow = await manifest(me);
       assert.deepEqual([meRow.stale, meRow.stale_reason, meRow.version], [true, 'binding_scope_reduced', 2],
         'stale immediately, before any recompile or revalidation');
-      const e05After = packOk(await call('whimwren_context_pack', { scope: p5a, task_class: 'e05.check' }, rawAuthorized),
+      const e05After = packOk(await call('clued_context_pack', { scope: p5a, task_class: 'e05.check' }, rawAuthorized),
         'E2E-05 after');
       assert.deepEqual([e05After.pack.scopes, e05After.pack.items.map((row) => row.canonical_id)], [[p5a], [p5aNote]]);
       const meRevalidated = await revalidate(me);
@@ -930,7 +930,7 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
       // A reduction outside effective_scopes does not stale; the SKIP LOCKED
       // probe; revalidation remains the backstop.
       const approved2 = await authorize(rawAuthorized2, [p5a, p5b, p5c], 's5-client-two');
-      const me2 = packOk(await call('whimwren_context_pack', { scope: p5a, task_class: 'e05.check' }, rawAuthorized2),
+      const me2 = packOk(await call('clued_context_pack', { scope: p5a, task_class: 'e05.check' }, rawAuthorized2),
         'E2E-05 second').manifest.id;
       const outside = await removeSource(approved2.binding_id, p5c);
       assert.equal((await manifest(me2)).stale, false, 'removing a scope outside effective_scopes does not stale');
@@ -949,17 +949,17 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
       assert.deepEqual([me2Revalidated.status, me2Revalidated.body.revalidation, me2Revalidated.body.reason],
         [409, 'STALE', 'inputs_changed'], 'revalidation is the backstop');
       // Raw Binding deletion and raw context_keys narrowing (widening does not stale).
-      const md = packOk(await call('whimwren_context_pack', { scope: p5a, task_class: 'e05.check' }, rawDeleted),
+      const md = packOk(await call('clued_context_pack', { scope: p5a, task_class: 'e05.check' }, rawDeleted),
         'raw deleted').manifest.id;
       await admin.query('delete from public.whimwren_agent_bindings where token_hash=whimwren_private.credential_verifier_v1($1)', [sha256(rawDeleted)]);
       assert.deepEqual([(await manifest(md)).stale, (await manifest(md)).stale_reason], [true, 'binding_deleted']);
-      const mn = packOk(await call('whimwren_context_pack', { scope: p5a, task_class: 'e05.check' }, rawNarrowed),
+      const mn = packOk(await call('clued_context_pack', { scope: p5a, task_class: 'e05.check' }, rawNarrowed),
         'raw narrowed').manifest.id;
       assert.deepEqual((await manifest(mn)).effective_scopes, [p5a, p5b].sort());
       await admin.query('update public.whimwren_agent_bindings set context_keys=array[$2] where token_hash=whimwren_private.credential_verifier_v1($1)',
         [sha256(rawNarrowed), p5a]);
       assert.deepEqual([(await manifest(mn)).stale, (await manifest(mn)).stale_reason], [true, 'binding_scope_reduced']);
-      const mn2 = packOk(await call('whimwren_context_pack', { scope: p5a, task_class: 'e05.check' }, rawNarrowed),
+      const mn2 = packOk(await call('clued_context_pack', { scope: p5a, task_class: 'e05.check' }, rawNarrowed),
         'raw narrowed again').manifest.id;
       await admin.query("update public.whimwren_agent_bindings set context_keys=array['*'] where token_hash=whimwren_private.credential_verifier_v1($1)",
         [sha256(rawNarrowed)]);
@@ -970,7 +970,7 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
       const e2 = await nativeEvidence('s5-e14-evidence');
       const r2 = await nativeNote('Record citing E2', { scope: p14, sources: [e2] });
       await accept(policyDoc('e14.check', [p14], { allowed_record_types: ['note'] }));
-      const e14Before = packOk(await call('whimwren_context_pack', { scope: p14, task_class: 'e14.check' }), 'E2E-14');
+      const e14Before = packOk(await call('clued_context_pack', { scope: p14, task_class: 'e14.check' }), 'E2E-14');
       assert.deepEqual(e14Before.pack.items.map((row) => row.canonical_id), [r2]);
       const stateHash = async () => (await admin.query(`select
           (select md5(coalesce(string_agg(to_jsonb(w)::text,',' order by id),'')) from whimwren_private.evidence_withdrawals w) withdrawals,
@@ -984,14 +984,14 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
           (select md5(coalesce(string_agg(to_jsonb(t)::text,',' order by id),'')) from whimwren_private.candidate_confirmation_tokens t) candidate_tokens`))
         .rows[0];
       const beforeForged = await stateHash();
-      const forged = await call('whimwren_event_append', { idempotency_key: key('forged'), event_schema_version: 1,
+      const forged = await call('clued_event_append', { idempotency_key: key('forged'), event_schema_version: 1,
         event_type: 'extension:information_flow:evidence_withdrawn', event_scope: 'global', audit_visibility: 'work_log',
         target_refs: [{ kind: 'system', id: `evidence_withdrawal:${e2}` }],
         change_summary: { evidence_id: e2, record_id: r2 } });
       assert.equal(forged.status, 'committed', JSON.stringify(forged));
       assert.deepEqual(await stateHash(), beforeForged, 'a forged Event is audit data only');
       assert.equal(await unflagged(r2, 1), true);
-      const e14After = packOk(await call('whimwren_context_pack', { scope: p14, task_class: 'e14.check' }), 'E2E-14 after');
+      const e14After = packOk(await call('clued_context_pack', { scope: p14, task_class: 'e14.check' }), 'E2E-14 after');
       assert.deepEqual([e14After.pack_digest, e14After.manifest.reused], [e14Before.pack_digest, true]);
       assert.equal(await count('whimwren_private.typed_event_currentness_registry',
         "event_type like 'extension:information\\_flow:%'"), 0);

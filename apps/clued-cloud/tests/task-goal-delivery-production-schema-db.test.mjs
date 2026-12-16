@@ -10,6 +10,7 @@ import pg from 'pg';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
 import { assertGatewayCloseoutBoundary, setWorkerGatewayCaller } from './worker-gateway-caller-fixture.mjs';
+import { EXPAND_MIGRATION, toLegacy } from './legacy-name-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const uuid = () => crypto.randomUUID();
@@ -45,7 +46,8 @@ async function applyPublisherMigration(admin, filename, bytes) {
     'end $apply$; commit;');
   const recorded = (await admin.query("select md5(array_to_string(statements,'')) hash,statements[1] text from supabase_migrations.schema_migrations where version=$1 and name=$2", [version, name])).rows[0];
   assert.equal(recorded.hash, expected);
-  assert.equal(recorded.text, text);
+  // The pre-expand client translates returned names; the ledger stores the migration text as written.
+  assert.equal(toLegacy(recorded.text), text);
   await admin.query('drop table migration_lines');
 }
 
@@ -73,7 +75,8 @@ test('D01 optional Binding expiry matches the production schema and retains actu
     const fixNames = names.filter(name => /^\d{14}_task_goal_delivery_optional_binding_expiry(?:_v\d+)?\.sql$/.test(name));
     assert.equal(fixNames.length, 1, 'the one actual forward migration must exist');
     const fixName = fixNames[0];
-    for (const name of names.filter(name => name !== fixName)) {
+    // The fix migration replays at its historical position, before the rename expand.
+    for (const name of names.filter(name => name !== fixName && name !== EXPAND_MIGRATION)) {
       try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error('Migration ' + name + ': ' + error.message, { cause: error }); }
     }
@@ -279,6 +282,8 @@ test('D01 optional Binding expiry matches the production schema and retains actu
       assert.equal(await scopeRead(), true);
       await assertGatewayCloseoutBoundary(admin);
     });
+    await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', EXPAND_MIGRATION), 'utf8'));
+    await assertGatewayCloseoutBoundary(admin);
   } finally {
     await Promise.allSettled(clients.map(client => client.end()));
     await stopCluster(server);

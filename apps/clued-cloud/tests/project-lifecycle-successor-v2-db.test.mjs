@@ -659,7 +659,9 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
       const before = await snapshotAuthorizationCallerBoundary(admin);
       await applyMigration(imprintBulkMigration);
       const after = await snapshotAuthorizationCallerBoundary(admin);
-      assert.deepEqual(after.filter(row => !row.signature.replace(/^public\./, '').startsWith('clued_imprint_bulk_')), before);
+      // The snapshot is translated to new names on the pre-expand fixture, and the new names on an
+      // expanded one; the migration's own three entry points are excluded under either spelling.
+      assert.deepEqual(after.filter(row => !/^(?:clued|whimwren)_imprint_bulk_/.test(row.signature.replace(/^public\./, ''))), before);
       assert.equal(after.length, before.length + 3);
       await assertGatewayCloseoutBoundary(admin);
       const nativeSignatures = ['public.whimwren_imprint_bulk_preview_v1(jsonb)', 'public.whimwren_imprint_bulk_status_v1()',

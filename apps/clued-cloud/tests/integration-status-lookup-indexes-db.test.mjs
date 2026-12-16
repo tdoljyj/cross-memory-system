@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { EXPAND_MIGRATION } from './legacy-name-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIGRATION = '20261015144000_integration_status_lookup_indexes.sql';
@@ -57,7 +58,9 @@ test('Integration status: scaled latest evidence preserves results and uses bind
     const migrations = (await fs.readdir(path.join(root, 'supabase/migrations')))
       .filter(name => name.endsWith('.sql')).sort();
     assert.ok(migrations.includes(MIGRATION));
-    for (const name of migrations.filter(name => name !== MIGRATION)) {
+    // Build up to the rename expand: the historical index migration creates indexes on the
+    // real tables, and after the expand the old public.clued_audit_receipts name is a view.
+    for (const name of migrations.filter(name => name !== MIGRATION && name < EXPAND_MIGRATION)) {
       try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }

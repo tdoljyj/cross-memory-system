@@ -27,7 +27,10 @@ export function legacyNameClient(client) {
   client.legacyNames = () => !expanded;
   client.query = async (q, args) => {
     const sql = typeof q === 'string' ? q : q?.text;
-    if (typeof sql !== 'string' || typeof args === 'function') return query(q, args);
+    // A pg Query subclass (COPY and other streaming queries) must pass through untouched: spreading it
+    // into a plain object would drop its protocol handlers. Only plain config objects can be translated.
+    const plain = typeof q === 'string' || (q && typeof q === 'object' && Object.getPrototypeOf(q) === Object.prototype);
+    if (typeof sql !== 'string' || typeof args === 'function' || !plain) return query(q, args);
     if (!expanded) {
       try { expanded = (await query('select to_regnamespace($1) is not null e', ['whimwren_private'])).rows[0].e; } catch { /* aborted transaction: keep the last answer */ }
     }
