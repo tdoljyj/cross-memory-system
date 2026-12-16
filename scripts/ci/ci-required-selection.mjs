@@ -540,6 +540,8 @@ export const REPO_GUARD_TESTS = [
   'scripts/ci/main-entry-realpath.test.mjs',
   'scripts/ci/test-output-capture.test.mjs',
   'scripts/ci/clued-release-door.test.mjs',
+  // Whimwren rename B1 (Task 489152fa): every old-name occurrence in the repository has a row in the rename map.
+  'scripts/whimwren-rename-coverage.test.mjs',
 ];
 // Whole-repository scanning tests that are not guards here, with the reason each stays out (measured in --run-prepush's
 // environment: no node_modules, no application dependencies).

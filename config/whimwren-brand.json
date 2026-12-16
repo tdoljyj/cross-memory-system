@@ -1,0 +1,83 @@
+{
+  "schema": "whimwren.brand/1",
+  "about": "Whimwren 改名的词表（Task 489152fa，Owner Decision a6a57f9e@4、3671583f、1b1843f3、4f7a345e、4ff4ba46@2；D3–D7 按规划建议定，见 Task 489152fa 的 owner_decisions_d3_d7）。改名映射表 config/whimwren-rename-map.json 和覆盖检查 scripts/whimwren-rename-coverage.mjs 都读这里。仓库名 cross-memory-system 不改；历史、已归档文件、旧决定原文不改。",
+  "new_name": {
+    "display": "Whimwren",
+    "identifier": "whimwren",
+    "constant": "WHIMWREN",
+    "domain": "whimwren.com"
+  },
+  "old_names": [
+    "Clued",
+    "BeamingFace",
+    "KooYomi",
+    "Kooyumi"
+  ],
+  "old_name_pattern": "clued|beamingface|koo?y[ou]mi",
+  "case_rule": "按旧词原样的大小写形态换成新名：全小写 → whimwren，全大写 → WHIMWREN，其余（Clued、BeamingFace、KooYomi、Kooyumi 等）→ Whimwren。映射表里单行写了 to 的，以那一行为准。",
+  "third_party_marks": [
+    "GitHub",
+    "Cloudflare",
+    "Google",
+    "Supabase",
+    "Codex",
+    "Claude",
+    "Anthropic",
+    "OpenAI",
+    "Microsoft",
+    "Windows",
+    "PostgreSQL",
+    "Postgres"
+  ],
+  "immutable": [
+    {
+      "paths": [
+        "artifacts/**"
+      ],
+      "reason": "已发布快照与验收证据，字节被清单和收据钉住"
+    },
+    {
+      "paths": [
+        "memory/**"
+      ],
+      "reason": "历史记忆事件与对象，按原字节保存"
+    },
+    {
+      "paths": [
+        "docs/history/**"
+      ],
+      "reason": "已退出当前入口的历史文档"
+    },
+    {
+      "paths": [
+        "legacy/**"
+      ],
+      "reason": "旧引擎的封存代码"
+    },
+    {
+      "paths": [
+        "apps/{clued,whimwren}-cloud/supabase/migrations/**"
+      ],
+      "reason": "已应用的数据库迁移：生产库按文件校验，字节不改（新名字由新迁移引入，B5）。覆盖检查只看旧名是否被改名行命中，不比字节；字节由迁移校验（migration-verify、production-schema）把守"
+    },
+    {
+      "paths": [
+        ".gitleaksignore"
+      ],
+      "reason": "按历史提交和路径记下的指纹，改了就对不上旧提交"
+    },
+    {
+      "paths": [
+        "development/authority-index/**",
+        "development/projections/**",
+        "development/contracts/**/evidence/**"
+      ],
+      "reason": "派生索引、投影和合同证据，字节被激活记录与哈希清单钉住"
+    }
+  ],
+  "live_pin_registries": [
+    "config/clued-components.json",
+    "scripts/ci/source-closure.json"
+  ],
+  "live_pin_note": "这两份是会随改动重新生成的登记表：被它们钉住的文件改名后跟着重生成即可，不算冻结证据。其余文件里出现某文件当前 SHA-256 的，覆盖检查用 --pins 列出来，改之前要先确认那份钉子是否仍被强制。"
+}
