@@ -55,14 +55,14 @@ test('context search covers readable scopes and non-literal queries', { timeout:
       'search_score_v1(text,text,text[])', 'search_scope_allowed_v1(text,text,text,text[])']) {
       for (const role of ['anon', 'authenticated', 'service_role']) {
         assert.equal((await admin.query('select has_function_privilege($1,$2,\'execute\') ok',
-          [role, `clued_private.${fn}`])).rows[0].ok, false, `${role} ${fn}`);
+          [role, `whimwren_private.${fn}`])).rows[0].ok, false, `${role} ${fn}`);
       }
     }
 
     // Term splitting: punctuation and whitespace split; CJK runs become bigrams.
-    assert.deepEqual((await admin.query(`select clued_private.search_terms_v1('字段合并，BUG-002') t`)).rows[0].t,
+    assert.deepEqual((await admin.query(`select whimwren_private.search_terms_v1('字段合并，BUG-002') t`)).rows[0].t,
       ['002', 'bug', 'bug-002', '合并', '字段', '段合']);
-    const terms = async (q) => (await admin.query('select clued_private.search_terms_v1($1) t', [q])).rows[0].t;
+    const terms = async (q) => (await admin.query('select whimwren_private.search_terms_v1($1) t', [q])).rows[0].t;
     assert.deepEqual(await terms('v1.6 event 3'), ['3', 'event', 'v1', 'v1.6']);
     assert.deepEqual(await terms('記録を更新する'), ['する', '新す', '更新', '記録']);
     assert.deepEqual(await terms('我'), ['我']);
@@ -80,16 +80,16 @@ test('context search covers readable scopes and non-literal queries', { timeout:
     const projectToken = hash();
     const profileToken = hash();
     await admin.query(`insert into auth.users(id,email,email_confirmed_at) values($1,'owner@example.invalid',now())`, [userId]);
-    await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','All scopes',$2,array['context:read','context:write'],array['*']),
             ($1,'synthetic','Global only',$3,array['context:read','context:write'],array['global'])`,
       [userId, allToken, globalToken]);
     const projectId = uuid();
     const projectScope = `project:${projectId}`;
-    await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key,
+    await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,
       certainty_status,confirmed_at,lifecycle_status) values($1,$2,'Plugin','plugin',$3,'confirmed',now(),'active')`,
       [projectId, userId, projectScope]);
-    await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+    await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','Project only',$2,array['context:read','context:write'],array[$4]),
             ($1,'synthetic','Global and profile',$3,array['context:read','context:write'],array['global','profile'])`,
       [userId, projectToken, profileToken, projectScope]);
@@ -99,7 +99,7 @@ test('context search covers readable scopes and non-literal queries', { timeout:
     await setWorkerGatewayCaller(gateway);
     const rpc = async (token, name, input) => (await gateway.query(`select public.${name}($1,$2) v`, [token, input])).rows[0].v;
     const create = async (scope, type, title, content, typeFields) => {
-      const r = await rpc(allToken, 'clued_record_mutate', { operation: 'create', record_type: type,
+      const r = await rpc(allToken, 'whimwren_record_mutate', { operation: 'create', record_type: type,
         record_schema_version: 1, lifecycle_status: 'active', scope, idempotency_key: uuid(),
         authority: 'observed', confidence_reason: 'fixture', source_refs: [], source_unavailable_reason: 'fixture',
         mutation: { title, content, type_fields: typeFields } });
@@ -113,10 +113,10 @@ test('context search covers readable scopes and non-literal queries', { timeout:
     await create('profile', 'profile_fact', '字段合并偏好', '个人偏好：字段合并缺陷。', { fact_kind: 'preference' });
 
     const session = async (token, contextKey = 'global') =>
-      (await rpc(token, 'clued_mcp_restore', { context_key: contextKey })).session_token;
+      (await rpc(token, 'whimwren_mcp_restore', { context_key: contextKey })).session_token;
     const allSession = await session(allToken);
     const search = (input, token = allToken, sess = allSession) =>
-      rpc(token, 'clued_mcp_search_context', { session_token: sess, ...input });
+      rpc(token, 'whimwren_mcp_search_context', { session_token: sess, ...input });
     const recordIds = (result) => result.results.filter((r) => r.kind === 'record').map((r) => r.id);
 
     // CC-1: a default search (no context_key) finds a project record.
@@ -202,8 +202,8 @@ test('context search covers readable scopes and non-literal queries', { timeout:
     for (let i = 0; i < 2010; i += 1) {
       await create('global', 'task', `Bulk paging task ${i}`, 'pagingbulk marker', { execution_bucket: 'later' });
     }
-    await admin.query(`update public.clued_memories set status='done' where id in (
-      select id from public.clued_memories where user_id=$1 and title like 'Bulk paging task %'
+    await admin.query(`update public.whimwren_memories set status='done' where id in (
+      select id from public.whimwren_memories where user_id=$1 and title like 'Bulk paging task %'
       order by updated_at desc,id limit 20)`, [userId]);
     result = await search({ query: 'pagingbulk', context_key: 'global', limit: 10, cursor: 1975 });
     assert.equal(result.page.returned, 10, JSON.stringify(result.page));

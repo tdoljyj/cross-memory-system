@@ -71,7 +71,7 @@ test('work claims: renew, takeover and replay refusals leave rate-limited reject
     const bindingIds = {};
     for (const name of ['claude', 'codex']) {
       tokens[name] = hash();
-      bindingIds[name] = (await admin.query(`insert into public.clued_agent_bindings
+      bindingIds[name] = (await admin.query(`insert into public.whimwren_agent_bindings
         (user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic',$2,$3,array['context:read','context:write'],array['*']) returning id`,
         [userId, name, tokens[name]])).rows[0].id;
@@ -93,27 +93,27 @@ test('work claims: renew, takeover and replay refusals leave rate-limited reject
       assert.deepEqual([result.status, result.error_code], ['rejected', code], JSON.stringify(result));
       return result;
     };
-    const createTask = async (title) => committed(await agent('claude', 'clued_record_mutate', {
+    const createTask = async (title) => committed(await agent('claude', 'whimwren_record_mutate', {
       operation: 'create', record_type: 'task', record_schema_version: 1, lifecycle_status: 'active',
       scope: 'global', idempotency_key: uuid(), authority: 'observed',
       confidence_reason: 'rejection receipt fixture', source_refs: [], source_unavailable_reason: 'fixture',
       mutation: { title, content: 'fixture', type_fields: { execution_bucket: 'next' }, relations: {} },
     })).target_refs[0].id;
-    const claim = (taskId, who = 'claude', extra = {}) => agent(who, 'clued_work_claim_v1',
+    const claim = (taskId, who = 'claude', extra = {}) => agent(who, 'whimwren_work_claim_v1',
       { scope: 'global', idempotency_key: uuid(), task_id: taskId, write_set: [`reject/${taskId}`], ...extra });
-    const renew = (who, c, extra = {}) => agent(who, 'clued_work_renew_v1', { scope: 'global',
+    const renew = (who, c, extra = {}) => agent(who, 'whimwren_work_renew_v1', { scope: 'global',
       claim_id: c.claim_id, fence: c.fence, lease_version: c.lease_version, progress_ref: uuid(), ...extra });
-    const takeover = (who, claimId, extra = {}) => agent(who, 'clued_work_takeover_v1',
+    const takeover = (who, claimId, extra = {}) => agent(who, 'whimwren_work_takeover_v1',
       { scope: 'global', claim_id: claimId, idempotency_key: uuid(), ...extra });
-    const release = (who, c) => agent(who, 'clued_work_release_v1',
+    const release = (who, c) => agent(who, 'whimwren_work_release_v1',
       { scope: 'global', claim_id: c.claim_id, fence: c.fence, outcome: 'completed' });
-    const expire = (c) => admin.query(`update clued_private.work_claims_v1
+    const expire = (c) => admin.query(`update whimwren_private.work_claims_v1
       set expires_at=greatest(issued_at,clock_timestamp()-interval '1 second') where claim_id=$1`, [c.claim_id]);
     const rejections = async (objectId) => (await admin.query(`select binding_id,context_key,object_type,metadata
-      from public.clued_audit_receipts where user_id=$1 and operation='work_claim_reject' and object_id=$2
+      from public.whimwren_audit_receipts where user_id=$1 and operation='work_claim_reject' and object_id=$2
       order by created_at,id`, [userId, objectId])).rows;
     const codes = async (objectId) => (await rejections(objectId)).map((r) => r.metadata.error_code);
-    const ageRejections = (objectId) => admin.query(`update public.clued_audit_receipts
+    const ageRejections = (objectId) => admin.query(`update public.whimwren_audit_receipts
       set created_at=created_at-interval '2 minutes'
       where user_id=$1 and operation='work_claim_reject' and object_id=$2`, [userId, objectId]);
 
@@ -159,10 +159,10 @@ test('work claims: renew, takeover and replay refusals leave rate-limited reject
     committed(await release('codex', other));
 
     // Renewal budget and hard deadline.
-    await admin.query(`update clued_private.work_claims_v1 set renewals=
-      (clued_private.work_claim_profile_v1()->>'max_renewals')::integer where claim_id=$1`, [held.claim_id]);
+    await admin.query(`update whimwren_private.work_claims_v1 set renewals=
+      (whimwren_private.work_claim_profile_v1()->>'max_renewals')::integer where claim_id=$1`, [held.claim_id]);
     rejected(await renew('claude', held), 'work_claim_renewal_budget_exhausted');
-    await admin.query(`update clued_private.work_claims_v1 set renewals=0,hard_deadline_at=expires_at
+    await admin.query(`update whimwren_private.work_claims_v1 set renewals=0,hard_deadline_at=expires_at
       where claim_id=$1`, [held.claim_id]);
     rejected(await renew('claude', held), 'work_claim_hard_deadline');
 
@@ -198,7 +198,7 @@ test('work claims: renew, takeover and replay refusals leave rate-limited reject
       ['work_claim_not_takeover_eligible', 'work_claim_takeover', bindingIds.codex]]);
     assert.deepEqual(await codes(missingTakeover), ['work_claim_not_found']);
     // A refused takeover takes no token from the Task bucket.
-    const bucket = await admin.query(`select tokens from clued_private.work_claim_rate_buckets_v1
+    const bucket = await admin.query(`select tokens from whimwren_private.work_claim_rate_buckets_v1
       where user_id=$1 and bucket_kind='task' and key_id=$2`, [userId, takeTask]);
     assert.equal(Number(bucket.rows[0].tokens), 7, 'only the one claim took a token');
 
@@ -249,7 +249,7 @@ test('work claims: renew, takeover and replay refusals leave rate-limited reject
       for (const fn of ['work_claim_reject_log_v1', 'work_claim_reject_logged_v1', 'work_claim_replay_logged_v1']) {
         const allowed = (await admin.query(`select bool_or(has_function_privilege($1,p.oid,'execute')) v
           from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-          where n.nspname='clued_private' and p.proname=$2`, [role, fn])).rows[0].v;
+          where n.nspname='whimwren_private' and p.proname=$2`, [role, fn])).rows[0].v;
         assert.equal(allowed, false, `${role} can execute ${fn}`);
       }
     }

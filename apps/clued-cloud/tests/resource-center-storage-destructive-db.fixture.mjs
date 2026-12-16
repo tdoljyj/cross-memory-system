@@ -7,10 +7,10 @@ import { createGoogleDriveMetadataApi } from "../../../kernel/host/resource-cent
 import { createGoogleDriveDestructivePostconditionVerifier } from "../../../kernel/host/resource-center-google-drive-destructive-postcondition.mjs";
 
 const sha = value => createHash("sha256").update(value).digest("hex");
-const CLOUD = "public.clued_storage_cloud_worker_router_v2";
-const JOBS = "public.clued_storage_jobs_router_v2";
-const WRITE = "public.clued_storage_write_access_v1";
-const CONFIRM = "public.clued_storage_trash_confirmation_v1";
+const CLOUD = "public.whimwren_storage_cloud_worker_router_v2";
+const JOBS = "public.whimwren_storage_jobs_router_v2";
+const WRITE = "public.whimwren_storage_write_access_v1";
+const CONFIRM = "public.whimwren_storage_trash_confirmation_v1";
 const DISCLOSURE = "clued.storage-destructive-disclosure/1";
 const SCOPES = "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly";
 const TRACK = "20_P_产品与体验";
@@ -23,7 +23,7 @@ export async function testStorageDestructive(t, admin, server, user, decision, o
   const issuerSecret = randomUUID() + randomUUID();
   const clients = [], session = randomUUID(), issuer = sha(issuerSecret), clientIssuer = sha(randomUUID());
   const oauthClient = `destructive-${randomUUID()}`, resource = "https://destructive.invalid/mcp";
-  const project = (await admin.query("select project_id from public.clued_memories where id=$1", [decision])).rows[0].project_id;
+  const project = (await admin.query("select project_id from public.whimwren_memories where id=$1", [decision])).rows[0].project_id;
   const connect = async role => {
     const database = server.getPgClient(); clients.push(database); await database.connect();
     await database.query("set statement_timeout='10s'");
@@ -35,11 +35,11 @@ export async function testStorageDestructive(t, admin, server, user, decision, o
   await admin.query("insert into auth.sessions(id,user_id) values($1,$2)", [session, user]);
   await native.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",
     [user, JSON.stringify({ sub: user, session_id: session })]);
-  await admin.query("insert into clued_private.authorization_issuers_v12(token_hash,resource,name) values($1,$2,'destructive-fixture')", [clientIssuer, resource]);
-  await admin.query("insert into clued_private.storage_oauth_apps_v1(issuer_hash,oauth_client_id,redirect_uri,execution_enabled) values($1,$2,'https://destructive.invalid/storage/google/callback',true)", [issuer, oauthClient]);
-  const account = async input => (await native.query("select public.clued_storage_account_v1($1::jsonb) value", [JSON.stringify(input)])).rows[0].value;
+  await admin.query("insert into whimwren_private.authorization_issuers_v12(token_hash,resource,name) values($1,$2,'destructive-fixture')", [clientIssuer, resource]);
+  await admin.query("insert into whimwren_private.storage_oauth_apps_v1(issuer_hash,oauth_client_id,redirect_uri,execution_enabled) values($1,$2,'https://destructive.invalid/storage/google/callback',true)", [issuer, oauthClient]);
+  const account = async input => (await native.query("select public.whimwren_storage_account_v1($1::jsonb) value", [JSON.stringify(input)])).rows[0].value;
   const register = async input => {
-    const result = (await admin.query("select public.clued_resource_center_admin_v1($1,$2::jsonb) value", [user,
+    const result = (await admin.query("select public.whimwren_resource_center_admin_v1($1,$2::jsonb) value", [user,
       JSON.stringify({ source_decision_id: decision, idempotency_key: randomUUID(), ...input })])).rows[0].value;
     assert.equal(result.status, "committed", JSON.stringify(result)); return result;
   };
@@ -50,41 +50,41 @@ export async function testStorageDestructive(t, admin, server, user, decision, o
     const profile = registered.target_refs.find(ref => ref.role === "primary").id;
     await register({ action: "artifact_register", profile_id: profile, path: root + "/" + TRACK, provider_file_id: `dx-track-${suffix}`,
       provider_file_version: "1", target_kind: "directory", governance_class: "ordinary", delete_authority: false });
-    const qualified = (await admin.query("select public.clued_storage_cloud_qualify_v1($1,$2::jsonb) value", [user, JSON.stringify({
+    const qualified = (await admin.query("select public.whimwren_storage_cloud_qualify_v1($1,$2::jsonb) value", [user, JSON.stringify({
       profile_id: profile, base_version: 1, allowed_root_children: [TRACK], source_decision_id: decision, idempotency_key: randomUUID() })])).rows[0].value;
     assert.equal(qualified.status, "committed");
     const connected = await account({ action: "register", profile_id: profile, source_decision_id: decision, idempotency_key: randomUUID() });
     assert.equal(connected.status, "committed");
     const connection = connected.target_refs.find(ref => ref.role === "primary").id;
-    await admin.query("update clued_private.storage_connections_v1 set state='active',provider_subject='destructive-subject',oauth_client_id=$2,credential_version=1,credential_envelope='{}' where id=$1", [connection, oauthClient]);
+    await admin.query("update whimwren_private.storage_connections_v1 set state='active',provider_subject='destructive-subject',oauth_client_id=$2,credential_version=1,credential_envelope='{}' where id=$1", [connection, oauthClient]);
     return { root, rootId, parentId: `dx-parent-${suffix}`, trackId: `dx-track-${suffix}`, profile, connection, receipt: connected.receipt_id };
   };
   const bind = async target => {
     const token = sha(randomUUID()), clientId = `dx-client-${randomUUID()}`;
-    const prepared = (await native.query("select public.clued_authorization_prepare_v12($1,$2::jsonb) value", [clientIssuer, JSON.stringify({
+    const prepared = (await native.query("select public.whimwren_authorization_prepare_v12($1,$2::jsonb) value", [clientIssuer, JSON.stringify({
       request_digest: sha(randomUUID()), client_id: clientId, client_name: "Destructive fixture", redirect_uri: "https://destructive.invalid/client-callback",
       resource, requested_scopes: ["context:write"] })])).rows[0].value;
-    const approved = (await native.query("select public.clued_authorization_approve_v12($1,$2,$3,$4::jsonb,$5,$6) value", [clientIssuer,
+    const approved = (await native.query("select public.whimwren_authorization_approve_v12($1,$2,$3,$4::jsonb,$5,$6) value", [clientIssuer,
       prepared.request_id, prepared.version, JSON.stringify([{ resource_kind: "scope", resource_id: "project:" + project, environment: "canonical", actions: ["write", "close"] }]),
       token, new Date(Date.now() + 3 * 3600000).toISOString()])).rows[0].value;
-    const lineage = randomUUID(), digest = (await admin.query("select clued_private.storage_client_request_digest_v2($1) value", [prepared.request_id])).rows[0].value;
-    await admin.query("insert into clued_private.storage_client_registrations_v2(lineage_id,generation,issuer_hash,resource,client_id,metadata_digest,review_receipt_id) values($1,1,$2,$3,$4,$5,$6)",
+    const lineage = randomUUID(), digest = (await admin.query("select whimwren_private.storage_client_request_digest_v2($1) value", [prepared.request_id])).rows[0].value;
+    await admin.query("insert into whimwren_private.storage_client_registrations_v2(lineage_id,generation,issuer_hash,resource,client_id,metadata_digest,review_receipt_id) values($1,1,$2,$3,$4,$5,$6)",
       [lineage, clientIssuer, resource, clientId, digest, target.receipt]);
-    await admin.query("insert into clued_private.storage_client_request_links_v2(request_id,lineage_id,registration_generation,metadata_digest,review_receipt_id) values($1,$2,1,$3,$4)",
+    await admin.query("insert into whimwren_private.storage_client_request_links_v2(request_id,lineage_id,registration_generation,metadata_digest,review_receipt_id) values($1,$2,1,$3,$4)",
       [prepared.request_id, lineage, digest, target.receipt]);
-    await admin.query("insert into clued_private.storage_client_capabilities_v2(lineage_id,registration_generation,receipt_id) values($1,1,$2)", [lineage, target.receipt]);
+    await admin.query("insert into whimwren_private.storage_client_capabilities_v2(lineage_id,registration_generation,receipt_id) values($1,1,$2)", [lineage, target.receipt]);
     return { token, id: approved.binding_id, lineage };
   };
   const activate = async target => {
     const policy = randomUUID(); await admin.query("begin");
     try {
-      await admin.query(`insert into clued_private.storage_account_policies_v2(id,owner_id,connection_id,provider,provider_subject,root_folder_id,profile_id,
+      await admin.query(`insert into whimwren_private.storage_account_policies_v2(id,owner_id,connection_id,provider,provider_subject,root_folder_id,profile_id,
         scope_digest,policy_generation,source_decision_id,decision_version,consent_source,disclosure_version,consent_receipt_id)
-        select $1,c.owner_id,c.id,c.provider,c.provider_subject,p.root_folder_id,p.id,clued_private.storage_policy_scope_digest_v2(c.id),1,
+        select $1,c.owner_id,c.id,c.provider,c.provider_subject,p.root_folder_id,p.id,whimwren_private.storage_policy_scope_digest_v2(c.id),1,
           c.source_decision_id,c.decision_version,'reviewed_transition','destructive-fixture/2',c.receipt_id
-        from clued_private.storage_connections_v1 c join clued_private.resource_center_profiles_v1 p on p.id=c.profile_id where c.id=$2`, [policy, target.connection]);
-      await admin.query("update clued_private.storage_account_policies_v2 set state='active',activation_receipt_id=$2 where id=$1", [policy, target.receipt]);
-      await admin.query("update clued_private.storage_connections_v1 set auth_mode='account_policy',account_policy_id=$2,auth_generation=auth_generation+1 where id=$1", [target.connection, policy]);
+        from whimwren_private.storage_connections_v1 c join whimwren_private.resource_center_profiles_v1 p on p.id=c.profile_id where c.id=$2`, [policy, target.connection]);
+      await admin.query("update whimwren_private.storage_account_policies_v2 set state='active',activation_receipt_id=$2 where id=$1", [policy, target.receipt]);
+      await admin.query("update whimwren_private.storage_connections_v1 set auth_mode='account_policy',account_policy_id=$2,auth_generation=auth_generation+1 where id=$1", [target.connection, policy]);
       await admin.query("commit");
     } catch (error) { await admin.query("rollback"); throw error; }
     return { ...target, policy };
@@ -94,9 +94,9 @@ export async function testStorageDestructive(t, admin, server, user, decision, o
     catch (error) { options.on_cloud_error?.(error, input);throw error; }
   };
   const counters = async () => (await admin.query(`select
-    (select count(*)::int from clued_private.storage_jobs_v1) jobs,
-    (select count(*)::int from clued_private.resource_center_mutations_v1) intents`)).rows[0];
-  const journal = async job => (await admin.query("select m.* from clued_private.storage_jobs_v1 j join clued_private.resource_center_mutations_v1 m on m.id=j.intent_id where j.owner_id=$1 and j.job_id=$2", [user, job.reference.job_id])).rows[0];
+    (select count(*)::int from whimwren_private.storage_jobs_v1) jobs,
+    (select count(*)::int from whimwren_private.resource_center_mutations_v1) intents`)).rows[0];
+  const journal = async job => (await admin.query("select m.* from whimwren_private.storage_jobs_v1 j join whimwren_private.resource_center_mutations_v1 m on m.id=j.intent_id where j.owner_id=$1 and j.job_id=$2", [user, job.reference.job_id])).rows[0];
   const provider = target => {
     const directory = (id, name, parent) => ({ id, name, parents: parent ? [parent] : [], version: "1", trashed: false, explicitlyTrashed: false,
       permissions: [{ id: "fixture-owner", type: "user", role: "owner" }], mimeType: "application/vnd.google-apps.folder", ownedByMe: true, capabilities: { canTrash: true, canUntrash: true } });
@@ -110,7 +110,7 @@ export async function testStorageDestructive(t, admin, server, user, decision, o
       if (init.method === "PATCH") {
         state.patches++;
         const id = u.pathname.split("/").at(-1), file = files.get(id), body = JSON.parse(init.body || "{}");
-        const recorded = (await admin.query("select count(*)::int n from clued_private.resource_center_mutations_v1 where state='started' and provider_attempt->>'provider_file_id'=$1 and provider_attempt->>'contract'='clued.storage-destructive-attempt/1'", [id])).rows[0].n;
+        const recorded = (await admin.query("select count(*)::int n from whimwren_private.resource_center_mutations_v1 where state='started' and provider_attempt->>'provider_file_id'=$1 and provider_attempt->>'contract'='clued.storage-destructive-attempt/1'", [id])).rows[0].n;
         assert.equal(recorded, 1, "the exact attempt is durable before the update");
         assert.ok(Object.keys(body).every(key => ["trashed", "name", "appProperties"].includes(key)));
         file.trashed = body.trashed;
@@ -124,7 +124,7 @@ export async function testStorageDestructive(t, admin, server, user, decision, o
       }
       if (init.method === "POST") {
         const raw = init.body, match = /\{[^\r\n]+"appProperties":\{[^\r\n]+\}\}/.exec(raw), metadata = JSON.parse(match?.[0] ?? raw);
-        const attempt = (await admin.query("select provider_attempt from clued_private.resource_center_mutations_v1 where id=$1", [metadata.appProperties.clued_intent_id])).rows[0].provider_attempt;
+        const attempt = (await admin.query("select provider_attempt from whimwren_private.resource_center_mutations_v1 where id=$1", [metadata.appProperties.clued_intent_id])).rows[0].provider_attempt;
         const created = { ...metadata, version: "1", trashed: false, explicitlyTrashed: false, size: attempt.size, sha256Checksum: attempt.sha256,
           md5Checksum: "f".repeat(32), headRevisionId: "rev-" + randomUUID(), ownedByMe: true, capabilities: { canTrash: true, canUntrash: true } };
         files.set(metadata.id, created);
@@ -174,7 +174,7 @@ export async function testStorageDestructive(t, admin, server, user, decision, o
       classes, base_generation: status.policy_generation, disclosure_version: disclosure, idempotency_key: randomUUID() })])).rows[0].value;
   };
   const confirmation = async (input, database = native) => (await database.query(`select ${CONFIRM}($1::jsonb) value`, [JSON.stringify(input)])).rows[0].value;
-  const batchRaw = (target, client, items, batchId = randomUUID()) => caller.query("select public.clued_storage_trash_batch_v1($1,$2::jsonb) value",
+  const batchRaw = (target, client, items, batchId = randomUUID()) => caller.query("select public.whimwren_storage_trash_batch_v1($1,$2::jsonb) value",
     [client.token, JSON.stringify({ connection_id: target.connection, batch_id: batchId, items })]);
   const batchOf = async (target, client, items, batchId = randomUUID()) => (await batchRaw(target, client, items, batchId)).rows[0].value;
   const submitRaw = (target, client, mutation, jobId = randomUUID()) => caller.query(`select ${JOBS}($1,$2::jsonb) value`,
@@ -185,8 +185,8 @@ export async function testStorageDestructive(t, admin, server, user, decision, o
     return { reference: { connection_id: target.connection, job_id: jobId }, mutation, result };
   };
   const artifact = async (target, path, state = "active") => (await admin.query(
-    "select * from clued_private.resource_center_artifacts_v1 where profile_id=$1 and path=$2 and state=$3", [target.profile, path, state])).rows[0];
-  const artifactById = async id => (await admin.query("select * from clued_private.resource_center_artifacts_v1 where id=$1", [id])).rows[0];
+    "select * from whimwren_private.resource_center_artifacts_v1 where profile_id=$1 and path=$2 and state=$3", [target.profile, path, state])).rows[0];
+  const artifactById = async id => (await admin.query("select * from whimwren_private.resource_center_artifacts_v1 where id=$1", [id])).rows[0];
   const createFile = async (target, client, storage, name) => {
     const job = await submitJob(target, client, { operation: "create", target_kind: "file", destination_path: `${target.root}/${TRACK}/${name}`, content: "destructive fixture" });
     const result = await executor(target, storage).run(job.reference);
@@ -211,8 +211,8 @@ export async function testStorageDestructive(t, admin, server, user, decision, o
   // not seed account-policy rows or alter an immutable job snapshot.
   const setupLegacy = async () => {
     const target = await createRoot(), client = await bind(target), storage = provider(target);
-    const connection = (await admin.query("select version from clued_private.storage_connections_v1 where id=$1", [target.connection])).rows[0];
-    const authorization = (await admin.query("select version from clued_private.authorizations_v12 where binding_id=$1", [client.id])).rows[0];
+    const connection = (await admin.query("select version from whimwren_private.storage_connections_v1 where id=$1", [target.connection])).rows[0];
+    const authorization = (await admin.query("select version from whimwren_private.authorizations_v12 where binding_id=$1", [client.id])).rows[0];
     const payload = { action: "grant_client", connection_id: target.connection, binding_id: client.id,
       base_version: Number(connection.version), authorization_version: Number(authorization.version),
       actions: ["inspect", "create_file", "create_topic"], expires_at: new Date(Date.now() + 3600000).toISOString(), idempotency_key: randomUUID() };
@@ -240,18 +240,18 @@ export async function testStorageDestructive(t, admin, server, user, decision, o
       const initial = await createRoot(), target = await activate(initial);
       const status = await writeStatus(target);
       assert.equal(status.destructive_disclosure_version, DISCLOSURE); assert.deepEqual(status.classes, []);
-      const before = (await admin.query("select auth_generation from clued_private.storage_connections_v1 where id=$1", [target.connection])).rows[0].auth_generation;
+      const before = (await admin.query("select auth_generation from whimwren_private.storage_connections_v1 where id=$1", [target.connection])).rows[0].auth_generation;
       await assert.rejects(setLevel(target, ["destructive"], "clued.storage-modify-disclosure/1"), /storage_write_disclosure_changed/);
       assert.equal((await setLevel(target, ["destructive"])).status, "committed");
       const after = await writeStatus(target);
       assert.deepEqual(after.classes, ["destructive"]); assert.equal(after.policy_generation, status.policy_generation + 1);
-      const policy = (await admin.query("select p.actions,p.disclosure_version,c.auth_generation from clued_private.storage_connections_v1 c join clued_private.storage_account_policies_v2 p on p.id=c.account_policy_id where c.id=$1", [target.connection])).rows[0];
+      const policy = (await admin.query("select p.actions,p.disclosure_version,c.auth_generation from whimwren_private.storage_connections_v1 c join whimwren_private.storage_account_policies_v2 p on p.id=c.account_policy_id where c.id=$1", [target.connection])).rows[0];
       assert.deepEqual(policy.actions, ["inspect", "create_file", "create_topic", "destructive"]);
       assert.equal(policy.disclosure_version, DISCLOSURE); assert.equal(Number(policy.auth_generation), Number(before) + 1);
       assert.equal((await setLevel(target, ["destructive", "modify"], "clued.storage-modify-disclosure/1")).status, "committed");
       assert.deepEqual((await writeStatus(target)).classes, ["destructive", "modify"]);
       assert.equal((await setLevel(target, ["modify"], DISCLOSURE)).status, "committed");
-      const stopped = (await admin.query("select p.actions,p.disclosure_version from clued_private.storage_connections_v1 c join clued_private.storage_account_policies_v2 p on p.id=c.account_policy_id where c.id=$1", [target.connection])).rows[0];
+      const stopped = (await admin.query("select p.actions,p.disclosure_version from whimwren_private.storage_connections_v1 c join whimwren_private.storage_account_policies_v2 p on p.id=c.account_policy_id where c.id=$1", [target.connection])).rows[0];
       assert.deepEqual(stopped.actions, ["inspect", "create_file", "create_topic", "modify"]);
       assert.equal(stopped.disclosure_version, "clued.storage-destructive-disabled/1");
     });
@@ -272,7 +272,7 @@ export async function testStorageDestructive(t, admin, server, user, decision, o
       const intent = await journal(job);
       assert.equal(intent.state, "committed"); assert.equal(intent.provider_attempt.contract, "clued.storage-destructive-attempt/1");
       assert.equal(intent.verified_result_v2.proof.contract, "clued.storage-trash-verified/1");
-      const retention = (await admin.query("select change_summary from public.clued_context_events where user_id=$1 and idempotency_key=$2",
+      const retention = (await admin.query("select change_summary from public.whimwren_context_events where user_id=$1 and idempotency_key=$2",
         [user, "storage-settle-verified:" + intent.id])).rows[0].change_summary;
       assert.match(retention.trash_retention, /30 days/);
       const restore = await submitJob(target, client, untrash(afterTrash, file.version));
@@ -412,7 +412,7 @@ export async function testStorageDestructive(t, admin, server, user, decision, o
         provider_file_id: created.provider_file_id, provider_file_version: "9", source_decision_id: decision };
       for (const bad of [{ base_version: Number(created.version) + 1 }, { base_version: Number(created.version), path: `${target.root}/${TRACK}/x.txt` },
         { base_version: Number(created.version), provider_file_id: "other-id" }]) {
-        const result = (await admin.query("select public.clued_resource_center_admin_v1($1,$2::jsonb) value", [user,
+        const result = (await admin.query("select public.whimwren_resource_center_admin_v1($1,$2::jsonb) value", [user,
           JSON.stringify({ ...input, ...bad, idempotency_key: randomUUID() })])).rows[0].value;
         assert.equal(result.status, "rejected", JSON.stringify(bad));
       }
@@ -467,7 +467,7 @@ export async function testStorageDestructive(t, admin, server, user, decision, o
       const confirmed = await confirmation({ action: "confirm", connection_id: target.connection, batch_id: batchId,
         base_generation: status.policy_generation, idempotency_key: key });
       assert.equal(confirmed.status, "committed", JSON.stringify(confirmed));
-      const event = (await admin.query("select change_summary from public.clued_context_events where user_id=$1 and idempotency_key=$2", [user, key])).rows[0].change_summary;
+      const event = (await admin.query("select change_summary from public.whimwren_context_events where user_id=$1 and idempotency_key=$2", [user, key])).rows[0].change_summary;
       assert.deepEqual(event.items.map(item => item.provider_file_id), [files[5].provider_file_id, files[6].provider_file_id]);
       assert.equal(JSON.stringify(event).includes(files[5].path), false, "events carry Drive IDs and versions, never paths");
       await assert.rejects(confirmation({ action: "confirm", connection_id: target.connection, batch_id: batchId,
@@ -514,7 +514,7 @@ export async function testStorageDestructive(t, admin, server, user, decision, o
       const expiring = await confirm([mutationOf(files[5])]);
       await admin.query("set session_replication_role=replica");
       try {
-        await admin.query("update clued_private.storage_trash_batches_v1 set confirmed_at=confirmed_at-interval '25 hours',confirmed_expires_at=clock_timestamp()-interval '1 hour' where owner_id=$1 and id=$2", [user, expiring]);
+        await admin.query("update whimwren_private.storage_trash_batches_v1 set confirmed_at=confirmed_at-interval '25 hours',confirmed_expires_at=clock_timestamp()-interval '1 hour' where owner_id=$1 and id=$2", [user, expiring]);
       } finally { await admin.query("set session_replication_role=origin"); }
       assert.equal((await batchOf(target, client, [mutationOf(files[5])], expiring)).status, "expired");
       await assert.rejects(submitRaw(target, client, mutationOf(files[5])), /owner_batch_confirmation_required/);
@@ -523,7 +523,7 @@ export async function testStorageDestructive(t, admin, server, user, decision, o
       await batchOf(target, client, [mutationOf(files[7])], stale);
       await admin.query("set session_replication_role=replica");
       try {
-        await admin.query("update clued_private.storage_trash_batches_v1 set created_at=created_at-interval '25 hours',expires_at=clock_timestamp()-interval '1 hour' where owner_id=$1 and id=$2", [user, stale]);
+        await admin.query("update whimwren_private.storage_trash_batches_v1 set created_at=created_at-interval '25 hours',expires_at=clock_timestamp()-interval '1 hour' where owner_id=$1 and id=$2", [user, stale]);
       } finally { await admin.query("set session_replication_role=origin"); }
       const listed = await confirmation({ action: "status", connection_id: target.connection });
       assert.equal(listed.batches.some(batch => batch.batch_id === stale), false);
@@ -566,7 +566,7 @@ export async function testStorageDestructive(t, admin, server, user, decision, o
       await createFile(target, client, storage, "taken.txt");
       // With a live Binding the conflict is explained; after revocation it is not.
       await assert.rejects(submitRaw(target, client, untrash(trashedA)), /restore_name_conflict/);
-      await admin.query("update public.clued_agent_bindings set revoked_at=now() where id=$1", [client.id]);
+      await admin.query("update public.whimwren_agent_bindings set revoked_at=now() where id=$1", [client.id]);
       const track = await artifact(target, `${target.root}/${TRACK}`);
       for (const mutation of [untrash(trashedA), untrash({ ...trashedA, path: `${target.root}/${TRACK}/never-existed.txt` }), trash(track, "1")]) {
         await assert.rejects(submitRaw(target, client, mutation), error => /storage_policy_denied/.test(error.message), JSON.stringify(mutation));
@@ -578,7 +578,7 @@ export async function testStorageDestructive(t, admin, server, user, decision, o
       const file = await createFile(target, client, storage, "pending.txt");
       const items = [trash(file, versionOf(storage, file))], ids = [];
       for (let i = 0; i < 5; i++) { ids.push(randomUUID()); assert.equal((await batchOf(target, client, items, ids[i])).status, "pending"); }
-      const receipts = async () => (await admin.query("select count(*)::int n from public.clued_audit_receipts where user_id=$1", [user])).rows[0].n;
+      const receipts = async () => (await admin.query("select count(*)::int n from public.whimwren_audit_receipts where user_id=$1", [user])).rows[0].n;
       const before = await receipts();
       await assert.rejects(batchRaw(target, client, items), /storage_trash_batch_pending_limit/);
       assert.equal(await receipts(), before, "the refusal writes no receipt");
@@ -603,11 +603,11 @@ export async function testStorageDestructive(t, admin, server, user, decision, o
       const row = await journal(job);
       assert.equal(row.state, "started", "the uncertain effect stays fenced");
       assert.equal((await artifact(target, created.path)).id, created.id, "no settlement without a verified proof");
-      await admin.query("update clued_private.storage_connections_v1 set credential_envelope=$2::jsonb where id=$1", [target.connection,
+      await admin.query("update whimwren_private.storage_connections_v1 set credential_envelope=$2::jsonb where id=$1", [target.connection,
         JSON.stringify({ contract: "clued.storage-credential/1", key_id: "fixture", nonce: "A".repeat(16), ciphertext: "B".repeat(24) })]);
-      await admin.query("update clued_private.resource_center_mutations_v1 set created_at=clock_timestamp()-interval '20 minutes' where id=$1", [row.id]);
-      await admin.query("update public.clued_audit_receipts set created_at=clock_timestamp()-interval '30 seconds' where id=$1", [row.provider_attempt_receipt_id]);
-      const descriptor = (await caller.query("select public.clued_storage_scheduled_recovery_v2($1,$2::jsonb) value",
+      await admin.query("update whimwren_private.resource_center_mutations_v1 set created_at=clock_timestamp()-interval '20 minutes' where id=$1", [row.id]);
+      await admin.query("update public.whimwren_audit_receipts set created_at=clock_timestamp()-interval '30 seconds' where id=$1", [row.provider_attempt_receipt_id]);
+      const descriptor = (await caller.query("select public.whimwren_storage_scheduled_recovery_v2($1,$2::jsonb) value",
         [issuer, JSON.stringify({ action: "load", ...job.reference })])).rows[0].value;
       assert.equal(descriptor.status, "recovery_only"); assert.equal(descriptor.attempt.contract, "clued.storage-destructive-attempt/1");
       assert.equal(descriptor.attempt.parent_id, descriptor.provider_before.source_parent_id);

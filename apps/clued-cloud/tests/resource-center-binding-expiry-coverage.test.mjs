@@ -6,11 +6,11 @@ import ts from "typescript";
 // Match the Binding column probe, row-to-JSON read and direct column SQL in
 // fixture literals. A separate authorization or grant expiry is unrelated.
 const bindingExpirySql = [
-  /\bfrom\s+information_schema\.columns\b(?=[^;]*\btable_name\s*=\s*'clued_agent_bindings')(?=[^;]*\bcolumn_name\s*=\s*'expires_at')/i,
-  /\bto_jsonb\(\s*\w+\s*\)\s*->>\s*'expires_at'[^;]*\bfrom\s+(?:public\.)?clued_agent_bindings\b/i,
-  /\bselect\s+(?:\w+\.)?expires_at\s+from\s+(?:public\.)?clued_agent_bindings\b/i,
-  /\bupdate\s+(?:public\.)?clued_agent_bindings\s+set\s+expires_at\s*=/i,
-  /\binsert\s+into\s+(?:public\.)?clued_agent_bindings\s*\([^)]*\bexpires_at\b[^)]*\)/i,
+  /\bfrom\s+information_schema\.columns\b(?=[^;]*\btable_name\s*=\s*'(?:clued|whimwren)_agent_bindings')(?=[^;]*\bcolumn_name\s*=\s*'expires_at')/i,
+  /\bto_jsonb\(\s*\w+\s*\)\s*->>\s*'expires_at'[^;]*\bfrom\s+(?:public\.)?(?:clued|whimwren)_agent_bindings\b/i,
+  /\bselect\s+(?:\w+\.)?expires_at\s+from\s+(?:public\.)?(?:clued|whimwren)_agent_bindings\b/i,
+  /\bupdate\s+(?:public\.)?(?:clued|whimwren)_agent_bindings\s+set\s+expires_at\s*=/i,
+  /\binsert\s+into\s+(?:public\.)?(?:clued|whimwren)_agent_bindings\s*\([^)]*\bexpires_at\b[^)]*\)/i,
 ];
 
 function parseFixtureSource(file) {

@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 const ROLE = "clued_storage_source_reader_v2";
-const API = "clued_storage_source.authorization_request_snapshot_v2(uuid)";
+const API = "whimwren_storage_source.authorization_request_snapshot_v2(uuid)";
 
 // Run only in resource-center-authority-db.test.mjs's disposable PostgreSQL.
 export async function testStorageSourceReader(t, admin) {
@@ -25,9 +25,9 @@ export async function testStorageSourceReader(t, admin) {
     assert.ok(acl.proconfig?.some(value => /^search_path=(""|)$/.test(value)));
     assert.equal(acl.dedicated, true); assert.equal(acl.anon, false);
     assert.equal(acl.authenticated, false); assert.equal(acl.service, false); assert.equal(acl.public, false);
-    assert.equal((await admin.query("select has_schema_privilege($1,'clued_storage_source','USAGE') value", [ROLE])).rows[0].value, true);
-    for (const table of ["clued_private.authorization_requests_v12", "clued_private.authorization_issuers_v12",
-      "clued_private.authorizations_v12", "public.clued_agent_bindings"]) {
+    assert.equal((await admin.query("select has_schema_privilege($1,'whimwren_storage_source','USAGE') value", [ROLE])).rows[0].value, true);
+    for (const table of ["whimwren_private.authorization_requests_v12", "whimwren_private.authorization_issuers_v12",
+      "whimwren_private.authorizations_v12", "public.whimwren_agent_bindings"]) {
       assert.equal((await admin.query("select has_table_privilege($1,$2,'SELECT') value", [ROLE, table])).rows[0].value, false);
     }
     const migration = await readFile(path.join(process.cwd(), "supabase", "migrations",
@@ -38,10 +38,10 @@ export async function testStorageSourceReader(t, admin) {
   await t.test("storage source reader resolves only an exact live request and cannot read base tables", async () => {
     const candidate = (await admin.query(`select r.id,r.request_digest,r.client_id,r.client_name,r.redirect_uri,
       r.resource,r.requested_scopes,r.status
-      from clued_private.authorization_requests_v12 r
-      join clued_private.authorization_issuers_v12 i on i.token_hash=r.issuer_hash and i.resource=r.resource
-      join clued_private.authorizations_v12 a on a.request_id=r.id and a.binding_id=r.binding_id and a.owner_id=r.owner_id
-      join public.clued_agent_bindings b on b.id=a.binding_id and b.user_id=r.owner_id
+      from whimwren_private.authorization_requests_v12 r
+      join whimwren_private.authorization_issuers_v12 i on i.token_hash=r.issuer_hash and i.resource=r.resource
+      join whimwren_private.authorizations_v12 a on a.request_id=r.id and a.binding_id=r.binding_id and a.owner_id=r.owner_id
+      join public.whimwren_agent_bindings b on b.id=a.binding_id and b.user_id=r.owner_id
       where r.status='approved' and i.revoked_at is null and a.revoked_at is null and b.revoked_at is null
         and a.client_id=r.client_id and a.resource=r.resource limit 1`)).rows[0];
     assert.ok(candidate, "capability fixture must leave one live approved request");
@@ -55,7 +55,7 @@ export async function testStorageSourceReader(t, admin) {
     await admin.query("begin");
     try {
       await admin.query(`set local role ${ROLE}`);
-      await assert.rejects(admin.query("select id from clued_private.authorization_requests_v12 limit 1"), /permission denied/);
+      await assert.rejects(admin.query("select id from whimwren_private.authorization_requests_v12 limit 1"), /permission denied/);
     } finally { await admin.query("rollback"); }
   });
 }

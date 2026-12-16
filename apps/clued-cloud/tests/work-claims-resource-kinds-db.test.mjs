@@ -54,7 +54,7 @@ test('work claims: typed resources, registered kinds and per-kind overlap',
 
     // --- Normalization. ---
     const normalize = async (entries) => (await admin.query(
-      'select clued_private.work_claim_normalize_paths($1::jsonb) v', [JSON.stringify(entries)])).rows[0].v;
+      'select whimwren_private.work_claim_normalize_paths($1::jsonb) v', [JSON.stringify(entries)])).rows[0].v;
     assert.deepEqual(await normalize(['apps/x', 'Storage:/c1//docs/**/', 'REPO:o/n/apps/**', './apps/x']),
       ['apps/x', 'repo:o/n/apps/**', 'storage:c1/docs/**']);
     assert.deepEqual(await normalize(['record:52739939-a719-4819-b81b-05339f0ffea9']),
@@ -73,7 +73,7 @@ test('work claims: typed resources, registered kinds and per-kind overlap',
 
     // --- Overlap per kind. ---
     const overlap = async (a, b) => (await admin.query(
-      'select clued_private.work_claim_paths_overlap($1,$2) v', [a, b])).rows[0].v;
+      'select whimwren_private.work_claim_paths_overlap($1,$2) v', [a, b])).rows[0].v;
     const cases = [
       // Same kind: the v1 path rules on the values.
       [['storage:c1/docs/**'], ['storage:c1/docs/a.md'], ['storage:c1/docs/**', 'storage:c1/docs/a.md']],
@@ -109,7 +109,7 @@ test('work claims: typed resources, registered kinds and per-kind overlap',
       [['src/**', 'docs/a.md'], ['src/x.ts', 'docs/*.md', 'lib/**']],
       [['a/*/z'], ['a/z']],
     ]) {
-      const v1 = (await admin.query('select clued_private.work_claim_bare_overlap($1,$2) v', [a, b])).rows[0].v;
+      const v1 = (await admin.query('select whimwren_private.work_claim_bare_overlap($1,$2) v', [a, b])).rows[0].v;
       assert.deepEqual(await overlap(a, b), v1, `${a} ∩ ${b}`);
     }
     assert.deepEqual(await overlap(['apps/clued-cloud/**'], ['**/package-lock.json']),
@@ -125,7 +125,7 @@ test('work claims: typed resources, registered kinds and per-kind overlap',
       ['verifier', ['context:read']],
     ]) {
       tokens[name] = hash();
-      await admin.query(`insert into public.clued_agent_bindings
+      await admin.query(`insert into public.whimwren_agent_bindings
         (user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic',$2,$3,$4,array['*'])`, [userId, name, tokens[name], scopes]);
     }
@@ -142,17 +142,17 @@ test('work claims: typed resources, registered kinds and per-kind overlap',
         ? (await anon.query(`select public.${name}($1,$2) value`, [token,input])).rows[0].value
         : await workerGatewayRpc(workerCaller, name, token, input);
     const committed = (result) => { assert.equal(result.status, 'committed', JSON.stringify(result)); return result; };
-    const createTask = async (title) => committed(await call(tokens.A, 'clued_record_mutate', {
+    const createTask = async (title) => committed(await call(tokens.A, 'whimwren_record_mutate', {
       operation: 'create', record_type: 'task', record_schema_version: 1, lifecycle_status: 'active',
       scope: 'global', idempotency_key: uuid(), authority: 'observed',
       confidence_reason: 'resource kinds fixture', source_refs: [], source_unavailable_reason: 'fixture',
       mutation: { title, content: 'fixture', type_fields: { execution_bucket: 'next' }, relations: {} },
     })).target_refs[0].id;
-    const claim = (token, input) => call(token, 'clued_work_claim_v1', {
+    const claim = (token, input) => call(token, 'whimwren_work_claim_v1', {
       scope: 'global', idempotency_key: uuid(), holder_session_ref: uuid(), ...input });
-    const release = (token, c) => call(token, 'clued_work_release_v1', {
+    const release = (token, c) => call(token, 'whimwren_work_release_v1', {
       scope: 'global', claim_id: c.claim_id, fence: c.fence, outcome: 'abandoned' });
-    const verify = (input) => call(tokens.verifier, 'clued_work_verify_v1', { scope: 'global', ...input });
+    const verify = (input) => call(tokens.verifier, 'whimwren_work_verify_v1', { scope: 'global', ...input });
 
     // Two Agents on the same storage folder conflict; the holder is named.
     const contracts = committed(await claim(tokens.A, { task_id: await createTask('contracts A'),
@@ -173,7 +173,7 @@ test('work claims: typed resources, registered kinds and per-kind overlap',
     assert.equal(repoTyped.error_code, 'work_claim_conflict', JSON.stringify(repoTyped));
     assert.equal(repoTyped.conflicts[0].claim_id, everything.claim_id);
     // Renewal re-checks typed resources too.
-    const widened = await call(tokens.B, 'clued_work_renew_v1', { scope: 'global', claim_id: other.claim_id,
+    const widened = await call(tokens.B, 'whimwren_work_renew_v1', { scope: 'global', claim_id: other.claim_id,
       fence: other.fence, lease_version: other.lease_version, progress_ref: 'p1', write_set: ['storage:c1/客户/**'] });
     assert.equal(widened.error_code, 'work_claim_conflict', JSON.stringify(widened));
     // Unknown kinds are refused at claim time.
@@ -197,8 +197,8 @@ test('work claims: typed resources, registered kinds and per-kind overlap',
     }
 
     // The registry and helpers are not reachable from client roles.
-    await assert.rejects(() => anon.query('select * from clued_private.work_claim_resource_kinds'), /permission denied/);
-    await assert.rejects(() => anon.query("select clued_private.work_claim_resources_intersect('a','a')"), /permission denied/);
+    await assert.rejects(() => anon.query('select * from whimwren_private.work_claim_resource_kinds'), /permission denied/);
+    await assert.rejects(() => anon.query("select whimwren_private.work_claim_resources_intersect('a','a')"), /permission denied/);
     // The real formal migration is installed by the full chain and replays
     // unchanged after the original business/concurrency/negative matrix.
     const closeoutMigration = await findGatewayCloseoutMigration(root);
