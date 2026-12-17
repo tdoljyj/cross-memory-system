@@ -121,12 +121,18 @@ test('the Cloudflare credential is step-level: no job env, every holder carries 
 });
 
 test('the dependency-install and checkout steps never see the Cloudflare credential', () => {
+  // Judge each step by what it runs or uses, not by its display name.
+  let checked = 0;
   for (const [index, step] of steps.entries()) {
+    const body = `${step.uses ?? ''}\n${step.run ?? ''}`;
+    if (!/actions\/checkout|actions\/setup-node|npm ci|ci-temporary-storage|actions\/upload-artifact/.test(body)) continue;
+    checked += 1;
     const label = String(step.name ?? step.uses ?? `step ${index + 1}`);
-    if (!/checkout|setup-node|npm ci|ci-temporary-storage|upload-artifact/i.test(label)) continue;
     assert.equal((step.env ?? {}).CLOUDFLARE_API_TOKEN, undefined, `${label} must not see the token`);
     assert.equal((step.env ?? {}).CLOUDFLARE_ACCOUNT_ID, undefined, `${label} must not see the account id`);
   }
+  // checkout, setup-node, ci-temporary-storage, npm ci, upload-artifact
+  assert.ok(checked >= 5, `expected the five non-Cloudflare setup steps to be checked, saw ${checked}`);
 });
 
 test('the Worker existence check reads HTTP status: deploy only on 404, fail on anything else', () => {
@@ -141,7 +147,14 @@ test('the Worker existence check reads HTTP status: deploy only on 404, fail on 
   const joined = run.replace(/\\\r?\n\s*/g, ' ');
   const code = joined.match(/code=\$\(curl[^\n]*workers\/scripts\/\$name[^\n]*/);
   assert.ok(code, 'the check curls accounts/.../workers/scripts/$name');
+  assert.match(code[0], /-o\s+\/dev\/null/, 'the existence check discards the body');
+  assert.match(code[0], /-w\s+'%\{http_code\}'/, 'the existence check prints the HTTP status code');
+  assert.match(run, /if\s+\[\s*"\$code"\s+=\s+"200"\s*\]/, 'HTTP 200 (already there) takes the skip branch');
   assert.match(run, /if\s+\[\s*"\$code"\s+=\s+"404"\s*\]/, 'only HTTP 404 takes the deploy branch');
+  // Order: existence check, then deploy, then read-back.
+  const at = (needle) => joined.indexOf(needle);
+  assert.ok(at('code=$(curl') >= 0 && at('code=$(curl') < at('deploy --config'), 'the existence check runs before the deploy');
+  assert.ok(at('deploy --config') < at('readback=$(curl'), 'the read-back runs after the deploy');
   const guard = run.split('\n').find((line) => /^\s*echo "::error::Worker \$name existence check returned HTTP/.test(line));
   assert.ok(guard, 'any other status prints ::error with the name and the code');
   assert.match(guard, /\$code/);
