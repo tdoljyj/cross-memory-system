@@ -125,13 +125,13 @@ test('the dependency-install and checkout steps never see the Cloudflare credent
   let checked = 0;
   for (const [index, step] of steps.entries()) {
     const body = `${step.uses ?? ''}\n${step.run ?? ''}`;
-    if (!/actions\/checkout|actions\/setup-node|npm ci|ci-temporary-storage|actions\/upload-artifact/.test(body)) continue;
+    if (!/actions\/checkout|actions\/setup-node|ci-deps\.mjs install|ci-temporary-storage|actions\/upload-artifact/.test(body)) continue;
     checked += 1;
     const label = String(step.name ?? step.uses ?? `step ${index + 1}`);
     assert.equal((step.env ?? {}).CLOUDFLARE_API_TOKEN, undefined, `${label} must not see the token`);
     assert.equal((step.env ?? {}).CLOUDFLARE_ACCOUNT_ID, undefined, `${label} must not see the account id`);
   }
-  // checkout, setup-node, ci-temporary-storage, npm ci, upload-artifact
+  // checkout, setup-node, ci-temporary-storage, ci-deps install, upload-artifact
   assert.ok(checked >= 5, `expected the five non-Cloudflare setup steps to be checked, saw ${checked}`);
 });
 

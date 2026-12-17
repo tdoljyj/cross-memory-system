@@ -70,7 +70,9 @@ jobs:
           printf 'path=%s\n' "$(command -v node)" >> "$GITHUB_OUTPUT"
       - name: Install the lockfile-pinned wrangler
         timeout-minutes: 15
-        run: npm ci --ignore-scripts
+        # The one install entry, run from the checkout's root as in the production release workflow.
+        working-directory: .
+        run: node scripts/ci/ci-deps.mjs install apps/clued-cloud
       - name: Check the Cloudflare credential and mode
         id: guard
         timeout-minutes: 1
