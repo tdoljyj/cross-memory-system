@@ -28,6 +28,9 @@ import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 import * as live from './currentness-live-build.mjs';
 import { PUBLIC_ORIGIN } from '../../kooyumi-connect/verify-production.mjs';
+import { newSecretName } from './secret-migration/secret-names.mjs';
+import { predecessorOf, holdsAnything, describeHoldings, readPredecessor, restorePredecessor }
+  from './worker-domain-cutover.mjs';
 
 export const CONTRACT = 'clued.production-worker-versions.v1';
 /** Deploy order of clued-cloud-production-release.yml; rollback runs in reverse. */
@@ -36,6 +39,10 @@ export const WORKERS = Object.freeze([
   Object.freeze({ name: 'whimwren-cloud' }),
   Object.freeze({ name: 'whimwren-connect' }),
 ]);
+/** The names those Workers served under before the B5a rename, in WORKERS order (worker-domain-cutover.mjs). */
+export const PREDECESSOR_WORKERS = Object.freeze(WORKERS.map(({ name }) => predecessorOf(name)));
+/** The Worker that serves the Connect smoke on the public edge: its current name or its predecessor's. */
+const CONNECT_SERVICES = Object.freeze(['whimwren-connect', predecessorOf('whimwren-connect')]);
 /**
  * The wrangler production configurations a release must leave byte for byte
  * unchanged, in WORKERS order. In the release path a configuration path only
@@ -152,7 +159,8 @@ export async function readEdgeCommits({ fetchImpl = globalThis.fetch } = {}) {
     }),
     read(async () => {
       const body = await getJson(fetchImpl, CONNECT_SMOKE_URL);
-      if (body?.connect_service !== 'whimwren-connect' || !SHA.test(body?.source_commit ?? '') ||
+      // Before the cutover the edge is still served by the predecessor Worker (clued-connect): accept both names.
+      if (!CONNECT_SERVICES.includes(body?.connect_service) || !SHA.test(body?.source_commit ?? '') ||
           typeof body?.revision !== 'string' || !body.revision) {
         throw new Error('Connect smoke names no trustworthy source commit and revision');
       }
@@ -182,8 +190,35 @@ export function gitDiffQuiet(commit, files) {
   return run.status === 0;
 }
 
+const CLOUDFLARE_API = (env) => String(env.CLOUDFLARE_API_BASE_URL || 'https://api.cloudflare.com/client/v4').replace(/\/+$/, '');
+
+// The names of the secrets a Worker has (never a value): GET /accounts/{account}/workers/scripts/{script}/secrets.
+async function readSecretNames(fetchImpl, env, script) {
+  const response = await fetchImpl(`${CLOUDFLARE_API(env)}/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/workers/scripts/${script}/secrets`, {
+    method: 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(EDGE_READ_TIMEOUT_MS),
+    headers: { accept: 'application/json', authorization: `Bearer ${env.CLOUDFLARE_API_TOKEN}` } });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || payload?.success === false || !Array.isArray(payload?.result)) throw new Error(`cannot list the secret names of ${script}: HTTP ${response.status}`);
+  return payload.result.map((entry) => entry?.name).filter((name) => typeof name === 'string');
+}
+
+// B5a PR-B2: before the grant, every secret name of the predecessor maps to a name whimwren-cloud already has.
+// A missing name stops the release before anything is deployed. The message carries names only, never a value.
+export async function assertSecretsMoved({ fetchImpl = globalThis.fetch, env = process.env } = {}) {
+  const from = predecessorOf('whimwren-cloud');
+  const to = 'whimwren-cloud';
+  const had = await readSecretNames(fetchImpl, env, from);
+  const has = new Set(await readSecretNames(fetchImpl, env, to));
+  const missing = had.map((name) => newSecretName(name)).filter((name) => typeof name === 'string' && !has.has(name));
+  if (missing.length) {
+    throw new Error(`${to} lacks ${missing.length} mapped secret name(s) of ${from}: ${missing.join(', ')}; move the secrets before releasing; nothing was deployed`);
+  }
+  return { checked: had.length, mapped: had.filter((name) => newSecretName(name) !== null).length };
+}
+
 export async function recordVersions({ wrangler = npxWrangler, wait = pause, env = process.env, mode,
-  readEdges = readEdgeCommits, gitSameFiles = gitDiffQuiet } = {}) {
+  readEdges = readEdgeCommits, gitSameFiles = gitDiffQuiet, fetchImpl = globalThis.fetch,
+  readPredecessorHoldings = readPredecessor, requirePredecessor = false } = {}) {
   if (mode !== 'deploy' && mode !== 'release') throw new Error(`record needs --mode deploy or release, not ${mode}`);
   const workers = [];
   for (const { name } of WORKERS) {
@@ -215,14 +250,29 @@ export async function recordVersions({ wrangler = npxWrangler, wait = pause, env
       throw new Error(`${configError ? `${configError}; ` : ''}the three wrangler production configurations are not byte for byte the ones the edge serves; a Worker rollback would not undo it; publish this commit with deploy mode; nothing was deployed`);
     }
   }
+  // B5a PR-B2: what the predecessor Workers still hold, recorded so a rollback can put it back. A release that would
+  // have to move domains, routes or cron is a deploy: a version rollback does not undo them. The Cloudflare API is
+  // read only when its credentials are there; the record CLI (requirePredecessor) refuses to record without them, and
+  // the workflow's credential step checks both before this step.
+  const hasCredentials = Boolean(env.CLOUDFLARE_API_TOKEN && env.CLOUDFLARE_ACCOUNT_ID);
+  const predecessor = hasCredentials || requirePredecessor ? await readPredecessorHoldings({ fetchImpl, env }) : null;
+  if (mode === 'release' && holdsAnything(predecessor)) {
+    throw new Error(`the predecessor Workers still hold ${describeHoldings(predecessor)}; a Worker rollback would not undo the cutover; publish this commit with deploy mode; nothing was deployed`);
+  }
+  if (predecessor?.scripts?.[predecessorOf('whimwren-cloud')]?.present) await assertSecretsMoved({ fetchImpl, env });
   return { contract: CONTRACT, mode, source_commit: env.GITHUB_SHA ?? null, recorded_at: new Date().toISOString(),
-    run_id: env.GITHUB_RUN_ID ?? null, run_attempt: env.GITHUB_RUN_ATTEMPT ?? null, workers, edge, config_identical };
+    run_id: env.GITHUB_RUN_ID ?? null, run_attempt: env.GITHUB_RUN_ATTEMPT ?? null, workers, edge, config_identical,
+    predecessor };
 }
+
+const workerNames = (recorded) => (Array.isArray(recorded?.workers) ? recorded.workers.map((w) => w?.name).join() : null);
+/** B5a PR-B2: a record written before the rename names the three Workers by their predecessor names. */
+const isPredecessorRecord = (recorded) => workerNames(recorded) === PREDECESSOR_WORKERS.join();
 
 /** Whether a value is a record rollbackVersions can restore. */
 function validRecord(recorded) {
-  return recorded?.contract === CONTRACT && Array.isArray(recorded.workers) &&
-    recorded.workers.map((w) => w?.name).join() === WORKERS.map((w) => w.name).join() &&
+  return recorded?.contract === CONTRACT &&
+    (workerNames(recorded) === WORKERS.map((w) => w.name).join() || isPredecessorRecord(recorded)) &&
     !recorded.workers.some((w) => !VERSION_ID.test(w.version_id ?? '')) &&
     !!recorded.edge && typeof recorded.edge === 'object' &&
     // "restored" compares both public edges; a record without both cannot say it.
@@ -233,12 +283,28 @@ const edgeMatches = (recorded, served) => SHA.test(recorded?.source_commit ?? ''
   served?.source_commit === recorded.source_commit && (recorded.revision === undefined || served?.revision === recorded.revision);
 
 export async function rollbackVersions({ recorded, wrangler = npxWrangler, wait = pause, env = process.env,
-  readEdges = readEdgeCommits, windowMs, sleep = pause, onProgress = () => {}, message: given }) {
+  readEdges = readEdgeCommits, windowMs, sleep = pause, onProgress = () => {}, message: given,
+  fetchImpl = globalThis.fetch, restorePredecessorImpl = restorePredecessor }) {
   if (!validRecord(recorded)) {
     throw Object.assign(new Error('recorded Worker versions are not a valid record of this release'), { invalidRecord: true });
   }
   const message = given ?? `Automatic rollback: release ${env.GITHUB_SHA ?? '?'} failed (run ${env.GITHUB_RUN_ID ?? '?'})`;
   const base = { contract: 'clued.production-worker-rollback.v1', source_commit: env.GITHUB_SHA ?? null };
+  const mismatches = [];
+  // B5a PR-B2: the domains, the routes and the cron go back to the predecessor Workers before any version goes back:
+  // the domain already sits on the new Worker, which a version rollback would turn into the 404 shell. A failure here
+  // is kept as a mismatch and the versions still roll back.
+  const predecessor = recorded.predecessor && holdsAnything(recorded.predecessor) ? recorded.predecessor : null;
+  let restoredPredecessor = null;
+  if (predecessor) {
+    try {
+      restoredPredecessor = await restorePredecessorImpl({ predecessor, fetchImpl, env });
+    } catch (error) {
+      restoredPredecessor = { ok: false, error: error instanceof Error ? error.message : String(error) };
+      mismatches.push(`predecessor restore failed: ${restoredPredecessor.error}`);
+    }
+    onProgress({ ...base, ok: false, status: 'in_progress', predecessor: restoredPredecessor, workers: [] });
+  }
   const workers = [];
   for (const { name, version_id } of [...recorded.workers].reverse()) {
     const before = await readServed(wrangler, name, wait);
@@ -263,7 +329,6 @@ export async function rollbackVersions({ recorded, wrangler = npxWrangler, wait 
   }
   // One reading, a whole propagation window after the last action: a late
   // deploy or an edge still moving shows up here, not as an early match.
-  const mismatches = [];
   try {
     await sleep(windowMs ?? propagationWindowMs());
   } catch (error) {
@@ -286,7 +351,7 @@ export async function rollbackVersions({ recorded, wrangler = npxWrangler, wait 
   });
   const status = mismatches.length ? 'not_restored' : 'restored';
   return { ...base, ok: status === 'restored', status, finished_at: new Date().toISOString(), workers,
-    final_reading: { versions, edge }, mismatches };
+    ...(restoredPredecessor ? { predecessor: restoredPredecessor } : {}), final_reading: { versions, edge }, mismatches };
 }
 
 // ---- recover and decide (Task 6794b63f) ----------------------------------------------------------------------------
@@ -440,6 +505,12 @@ export async function recover({ env = process.env, fetchImpl = globalThis.fetch,
     if (!validRecord(record) || record.run_id !== String(runId) || !/^[1-9]\d*$/.test(String(record.run_attempt ?? ''))) {
       throw new Error(`artifact ${artifact.id} is not a Worker record of run ${runId}`);
     }
+    // B5a PR-B2: a record that names the Workers by their predecessor names was written before the rename; it is
+    // stale. Once its run has ended it recovers nothing (no artifact has to be deleted); a run still going fails closed.
+    if (isPredecessorRecord(record)) {
+      if (run.status === 'completed') return none(`artifact ${artifact.id} is a predecessor-name record of run ${runId}`, record);
+      throw new Error(`artifact ${artifact.id} is a predecessor-name Worker record of run ${runId}, which is still ${run.status}`);
+    }
     const { jobs = [] } = await api.json(`/actions/runs/${runId}/attempts/${record.run_attempt}/jobs?per_page=100`);
     if (!needsRecovery(jobs)) return none(`run ${runId} attempt ${record.run_attempt} settled production itself`, record);
     // Unsettled. One reading: production may already serve the record (its rollback ran, or a recovery before this).
@@ -451,7 +522,7 @@ export async function recover({ env = process.env, fetchImpl = globalThis.fetch,
         EDGE_NAMES.every((name) => edgeMatches(record.edge[name], edge?.[name]))) {
       return none(`run ${runId} did not settle, and production serves the record`, record);
     }
-    const rollback = await rollbackVersions({ recorded: record, wrangler, wait, env, readEdges, windowMs, sleep,
+    const rollback = await rollbackVersions({ recorded: record, wrangler, wait, env, readEdges, windowMs, sleep, fetchImpl,
       message: `Automatic recovery: release run ${runId} (${record.source_commit ?? '?'}) did not finish (run ${env.GITHUB_RUN_ID ?? '?'})`,
       onProgress: (partial) => onProgress({ ...base, ok: false, status: 'in_progress', record, rollback: partial }) });
     return { ...base, ok: rollback.ok, status: rollback.status, reason: `run ${runId} did not settle`, record, rollback };
@@ -543,7 +614,8 @@ export async function main(argv = process.argv.slice(2), { wrangler, wait, env =
     return result.ok ? 0 : 1;
   }
   if (command === 'record' && out && (mode === 'deploy' || mode === 'release')) {
-    const recorded = await recordVersions({ wrangler, wait, env, mode, readEdges, gitSameFiles });
+    const recorded = await recordVersions({ wrangler, wait, env, mode, readEdges, gitSameFiles, fetchImpl,
+      requirePredecessor: true });
     writeJson(out, recorded, fileSystem);
     console.log(recorded.workers.map((w) => `${w.name} serves ${w.version_id}`).join('\n'));
     for (const [name, value] of Object.entries(recorded.edge)) console.log(`edge ${name}: ${value.source_commit ?? `unreadable (${value.error})`}`);
@@ -563,7 +635,7 @@ export async function main(argv = process.argv.slice(2), { wrangler, wait, env =
         throw Object.assign(new Error(`recorded Worker versions are not a valid record of this release: ${error?.message ?? error}`),
           { invalidRecord: true });
       }
-      result = await rollbackVersions({ recorded, wrangler, wait, env, readEdges, windowMs, sleep,
+      result = await rollbackVersions({ recorded, wrangler, wait, env, readEdges, windowMs, sleep, fetchImpl,
         onProgress: (partial) => writeJson(out, partial, fileSystem) });
     } catch (error) {
       if (!error?.invalidRecord) throw error;
