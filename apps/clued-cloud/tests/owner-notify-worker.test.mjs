@@ -61,12 +61,12 @@ test.after(() => rm(directory, { recursive: true, force: true }));
 const DB = "https://db.owner-notify.test";
 const TOKEN = `owner-notify-gateway-${"t".repeat(20)}`;
 const SUBJECT = "mailto:owner@example.invalid";
-// 库里的触发器用这个地址当场唤醒 Worker（wrangler 的 CLUED_OWNER_NOTIFY_WAKE_URL），Worker 再随 due 交回去。
+// 库里的触发器用这个地址当场唤醒 Worker（wrangler 的 WHIMWREN_OWNER_NOTIFY_WAKE_URL），Worker 再随 due 交回去。
 const WAKE_URL = "https://clued.pixelgrav.com/api/owner-notify/wake";
 const env = {
   SUPABASE_URL: DB, SUPABASE_PUBLISHABLE_KEY: "anon-test",
-  CLUED_DB_GATEWAY_TOKEN: TOKEN, CLUED_OWNER_NOTIFY_SUBJECT: SUBJECT,
-  CLUED_OWNER_NOTIFY_WAKE_URL: WAKE_URL,
+  WHIMWREN_DB_GATEWAY_TOKEN: TOKEN, WHIMWREN_OWNER_NOTIFY_SUBJECT: SUBJECT,
+  WHIMWREN_OWNER_NOTIFY_WAKE_URL: WAKE_URL,
 };
 const SCHEDULED = Date.parse("2026-12-05T20:00:00Z");
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");

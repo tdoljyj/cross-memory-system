@@ -4,10 +4,10 @@ import test from "node:test";
 import { loadContinuityWorker } from "./worker-continuity-loader.mjs";
 const worker = await loadContinuityWorker();
 const origin = "https://clued.example.invalid", connection = randomUUID(), issuer = randomBytes(32).toString("base64url");
-const env = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", CLUED_STORAGE_ACCOUNT_V1: "true", CLUED_STORAGE_GOOGLE_V1: "true", CLUED_STORAGE_REFRESH_V1: "true",
-  SUPABASE_URL: "https://db.example.invalid", SUPABASE_PUBLISHABLE_KEY: "fixture-public-key", CLUED_STORAGE_CONNECTOR_ISSUER: issuer,
-  CLUED_STORAGE_GOOGLE_CLIENT_ID: "fixture.apps.googleusercontent.com", CLUED_STORAGE_GOOGLE_CLIENT_SECRET: "fixture-private-client-secret",
-  CLUED_STORAGE_VAULT_KEYS: JSON.stringify({ current_key_id: "fixture", keys: { fixture: randomBytes(32).toString("base64url") } }) };
+const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_STORAGE_ACCOUNT_V1: "true", WHIMWREN_STORAGE_GOOGLE_V1: "true", WHIMWREN_STORAGE_REFRESH_V1: "true",
+  SUPABASE_URL: "https://db.example.invalid", SUPABASE_PUBLISHABLE_KEY: "fixture-public-key", WHIMWREN_STORAGE_CONNECTOR_ISSUER: issuer,
+  WHIMWREN_STORAGE_GOOGLE_CLIENT_ID: "fixture.apps.googleusercontent.com", WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET: "fixture-private-client-secret",
+  WHIMWREN_STORAGE_VAULT_KEYS: JSON.stringify({ current_key_id: "fixture", keys: { fixture: randomBytes(32).toString("base64url") } }) };
 const request = (body, token = "fixture-native-jwt") => new Request(origin+"/v1/storage/refresh", {
   method: "POST", headers: { origin, "content-type": "application/json", authorization: "Bearer "+token }, body: JSON.stringify(body) });
 test("refresh management defaults off, rejects Bindings and forwards only native owner RPC", async () => {
@@ -22,7 +22,7 @@ test("refresh management defaults off, rejects Bindings and forwards only native
   };
   try {
     assert.equal((await worker.fetch(request({}), {})).status, 404);
-    assert.equal((await worker.fetch(request({}), { ...env, CLUED_STORAGE_REFRESH_V1: "false" })).status, 404);
+    assert.equal((await worker.fetch(request({}), { ...env, WHIMWREN_STORAGE_REFRESH_V1: "false" })).status, 404);
     assert.equal((await worker.fetch(request({}, "clued_bnd_"+"a".repeat(64)), env)).status, 401); assert.equal(calls.length, 0);
     const response = await worker.fetch(request({ action: "status", connection_id: connection }), env);
     assert.equal(response.status, 200); assert.equal(response.headers.get("cache-control"), "no-store"); assert.equal(calls.length, 2);
@@ -33,9 +33,9 @@ test("scheduled refresh disabled flags cause zero IO and missing secret fails cl
   const previous = globalThis.fetch; let calls = 0;
   globalThis.fetch = async () => { calls++; throw Error("forbidden"); };
   try {
-    for (const flag of ["CLUED_STORAGE_ACCOUNT_V1", "CLUED_STORAGE_GOOGLE_V1", "CLUED_STORAGE_REFRESH_V1"])
+    for (const flag of ["WHIMWREN_STORAGE_ACCOUNT_V1", "WHIMWREN_STORAGE_GOOGLE_V1", "WHIMWREN_STORAGE_REFRESH_V1"])
       assert.deepEqual(await worker.runStorageRefreshScheduled({ ...env, [flag]: "false" }), { status: "disabled" });
-    assert.deepEqual(await worker.runStorageRefreshScheduled({ ...env, CLUED_STORAGE_CONNECTOR_ISSUER: undefined }), { status: "unavailable" });
+    assert.deepEqual(await worker.runStorageRefreshScheduled({ ...env, WHIMWREN_STORAGE_CONNECTOR_ISSUER: undefined }), { status: "unavailable" });
     assert.equal(calls, 0);
   } finally { globalThis.fetch = previous; }
 });
@@ -57,7 +57,7 @@ test("qualified idle scheduler uses Native due hints and preparation, bounded ba
     connections = Array.from({ length: 11 }, () => ({ connection_id: randomUUID(), wake: "keepalive" }));
     assert.deepEqual(await worker.runStorageRefreshScheduled(env), { status: "unavailable" }); assert.equal(calls.length, 3);
     connections = []; pending = 2;
-    const noVault = { ...env, CLUED_STORAGE_VAULT_KEYS: "null" };
+    const noVault = { ...env, WHIMWREN_STORAGE_VAULT_KEYS: "null" };
     assert.deepEqual(await worker.runStorageRefreshScheduled(noVault), { status: "attention_required", ready: 0, unavailable: 2 });
     pending = 0;
     assert.deepEqual(await worker.runStorageRefreshScheduled(noVault), { status: "ok", ready: 0, unavailable: 0 });

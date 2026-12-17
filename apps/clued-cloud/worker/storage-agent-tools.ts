@@ -163,7 +163,7 @@ export const storageAgentTools = [
   },
 ].map(tool => ({ ...tool, outputSchema: { type: "object", additionalProperties: true } }));
 
-// StorageNormalUse N3: published only when binary upload is configured (CLUED_STORAGE_BINARY_V1).
+// StorageNormalUse N3: published only when binary upload is configured (WHIMWREN_STORAGE_BINARY_V1).
 const binaryVariants = [
   { type: "object", required: ["operation", "target_kind", "destination_path", "mime_type", "content_sha256", "staging_id"], additionalProperties: false,
     properties: { operation: { const: "create" }, target_kind: { const: "file" }, destination_path: destination,

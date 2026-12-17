@@ -19,8 +19,8 @@ assert.ok(Array.isArray(flags.full_matrix), "tool-versions.json: full_matrix mis
 // All rows retain identical defaults for flags outside these five dimensions.
 // In particular OwnerRequests is OFF: BOOTSTRAP alone cannot open its existing
 // prerequisite. Its positive/negative dependency cases are separate Worker tests.
-const FLAGS = ["PROJECT_VIEWS_V2", "P5_TENANT_WRITES", "CLUED_INTEGRATION_RUNTIME_V1",
-  "CLUED_MODEL_DOMAIN_SOURCE_V1", "CLUED_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1"] as const;
+const FLAGS = ["PROJECT_VIEWS_V2", "P5_TENANT_WRITES", "WHIMWREN_INTEGRATION_RUNTIME_V1",
+  "WHIMWREN_MODEL_DOMAIN_SOURCE_V1", "WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1"] as const;
 const READ_MODEL_TOOLS = [MODEL_REFERENCE_OWNER_APPROVAL_REFS_TOOL, MODEL_DOMAIN_OWNER_ANCHOR_REFS_TOOL,
   MODEL_DOMAIN_REFS_TOOL, MODEL_DOMAIN_VERIFY_TOOL, MODEL_DOMAIN_PLAN_PREPARATION_TOOL,
   MODEL_DOMAIN_SUCCESSOR_VERIFY_TOOL, MODEL_DOMAIN_BOOTSTRAP_READINESS_TOOL];
@@ -80,12 +80,12 @@ const results = flags.full_matrix.map((item: Record<(typeof FLAGS)[number], bool
     `runtime tool count disagrees with tool-versions.json for ${JSON.stringify(env)}`,
   );
   const independentCount = 18 + (item.PROJECT_VIEWS_V2 ? 11 : 0) + (item.P5_TENANT_WRITES ? 5 : 0)
-    + (item.CLUED_INTEGRATION_RUNTIME_V1 ? 7 : 0)
-    + (item.PROJECT_VIEWS_V2 && item.CLUED_MODEL_DOMAIN_SOURCE_V1 ? 7 : 0);
+    + (item.WHIMWREN_INTEGRATION_RUNTIME_V1 ? 7 : 0)
+    + (item.PROJECT_VIEWS_V2 && item.WHIMWREN_MODEL_DOMAIN_SOURCE_V1 ? 7 : 0);
   assert.equal(tools.length, independentCount, "five-flag count differs from independent legacy plus seven-readonly counts");
   const modelTools = tools.filter((tool) => isModelDomainTool(tool.name));
   assert.deepEqual(modelTools.map((tool) => tool.name),
-    item.PROJECT_VIEWS_V2 && item.CLUED_MODEL_DOMAIN_SOURCE_V1 ? READ_MODEL_TOOLS : [],
+    item.PROJECT_VIEWS_V2 && item.WHIMWREN_MODEL_DOMAIN_SOURCE_V1 ? READ_MODEL_TOOLS : [],
     "Model readonly tools require both existing Records and source flags");
   assert.equal(tools.some((tool) => tool.name === MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL), false,
     "all 32 uniform rows leave the existing OwnerRequests prerequisite OFF");
@@ -118,8 +118,8 @@ const results = flags.full_matrix.map((item: Record<(typeof FLAGS)[number], bool
 });
 
 const productionOff = publicMcpTools({ PROJECT_VIEWS_V2: "true", P5_TENANT_WRITES: "false",
-  CLUED_INTEGRATION_RUNTIME_V1: "true", CLUED_MODEL_DOMAIN_SOURCE_V1: "false",
-  CLUED_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1: "false" });
+  WHIMWREN_INTEGRATION_RUNTIME_V1: "true", WHIMWREN_MODEL_DOMAIN_SOURCE_V1: "false",
+  WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1: "false" });
 assert.equal(productionOff.length, 36, "the ordinary source-OFF baseline remains 36 tools");
 assert.equal(JSON.stringify(productionOff), JSON.stringify(baseline.tools.filter((tool: { name: string }) => !isModelDomainTool(tool.name))),
   "filtering the seven production readonly additions must preserve every ordinary tool byte and order");

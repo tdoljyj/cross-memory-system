@@ -86,7 +86,7 @@ const registry = {
     enabled: storageScheduleEnabled.onboard,
     async run(env) {
       const { status } = await runStorageOnboardScheduled(env);
-      if (status === "unavailable" && env.CLUED_STORAGE_ONBOARD_V1 === "true") warn("storage_onboard_sweep_unavailable");
+      if (status === "unavailable" && env.WHIMWREN_STORAGE_ONBOARD_V1 === "true") warn("storage_onboard_sweep_unavailable");
     },
   },
 } satisfies Record<keyof WorkerDue, ScheduledTask>;

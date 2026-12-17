@@ -2,7 +2,7 @@
  *
  * - `clued_storage_upload_begin` (MCP, create_file level) reserves the upload budget and returns a
  *   single-use, 10-minute signed PUT URL plus its token. The token is HMAC-SHA256 under its own key
- *   (CLUED_STORAGE_STAGING_URL_KEY) over owner, connection, Binding, staging_id, sha256, size, MIME
+ *   (WHIMWREN_STORAGE_STAGING_URL_KEY) over owner, connection, Binding, staging_id, sha256, size, MIME
  *   and expiry. It travels in the `X-Clued-Upload-Token` request header, never in the URL, so
  *   request-URL logging cannot record it. The PUT endpoint accepts only that signature, never a
  *   Binding bearer, and nothing here logs a header.
@@ -12,7 +12,7 @@
  *   staging_id that recurs after the row's 7-day purge never recurs with the same key), a 96-bit
  *   big-endian chunk counter as nonce, and AAD = owner_id ‖ connection_id ‖ staging_id ‖
  *   chunk_index (u64 BE) ‖ is_final (u8): truncation, reordering and cross-object splicing fail.
- *   The master keyring (CLUED_STORAGE_STAGING_KEYS) is separate from the credential vault and
+ *   The master keyring (WHIMWREN_STORAGE_STAGING_KEYS) is separate from the credential vault and
  *   rotatable (the row records key_id). R2 keys never contain a file name.
  * - Bounded memory: the object is never held whole. Writes encrypt chunk by chunk into the R2
  *   stream; reads use ranged R2 gets of at most STAGING_WINDOW_CHUNKS chunks, decrypt them one at

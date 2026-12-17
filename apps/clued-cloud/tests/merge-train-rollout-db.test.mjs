@@ -139,7 +139,7 @@ export async function drill(t, { through, activateExecution = true } = {}) {
     const reply = await api.handleCiNodeGatewayV1(new Request('https://worker.example.test/v1/ci/node', {
       method: 'POST', headers: { authorization: `Bearer ${node.token}`, 'content-type': 'application/json' },
       body: JSON.stringify({ command: header, payload }),
-    }), { SUPABASE_URL: 'https://db.example.test', SUPABASE_PUBLISHABLE_KEY: 'pk-fixture', CLUED_DB_GATEWAY_TOKEN: 'gw-fixture' }, {
+    }), { SUPABASE_URL: 'https://db.example.test', SUPABASE_PUBLISHABLE_KEY: 'pk-fixture', WHIMWREN_DB_GATEWAY_TOKEN: 'gw-fixture' }, {
       now: () => now,
       async fetchImpl(url, options) {
         const endpoint = new URL(url);
@@ -170,7 +170,7 @@ export async function drill(t, { through, activateExecution = true } = {}) {
       clock: () => now,
       sign: data => sign('sha256', Buffer.from(data), { key: node.pair.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url'),
       fetchImpl: (url, init) => api.handleCiNodeGatewayV1(new Request(url, init),
-        { SUPABASE_URL: 'https://db.example.test', SUPABASE_PUBLISHABLE_KEY: 'pk-fixture', CLUED_DB_GATEWAY_TOKEN: 'gw-fixture' }, {
+        { SUPABASE_URL: 'https://db.example.test', SUPABASE_PUBLISHABLE_KEY: 'pk-fixture', WHIMWREN_DB_GATEWAY_TOKEN: 'gw-fixture' }, {
           now: () => now,
           async fetchImpl(rpc, options) {
             const input = JSON.parse(options.body);

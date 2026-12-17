@@ -7,17 +7,17 @@ import { selectOAuthOrigin } from "../worker/oauth-origin.mjs";
 
 const legacy = "https://clued.pixelgrav.com";
 const web = "https://kooyumi.pixelgrav.com";
-const env = { CLUED_OAUTH_ORIGIN: legacy, CLUED_WEB_ORIGINS: web };
+const env = { WHIMWREN_OAUTH_ORIGIN: legacy, WHIMWREN_WEB_ORIGINS: web };
 
 test("the primary domain serves Native requests while existing issuers and callback sessions stay on their registered origins", async () => {
   const config = JSON.parse(await readFile(new URL("../wrangler.production.jsonc", import.meta.url), "utf8"));
   const primary = "https://kooyomi.com";
-  const production = { ...config.vars, CLUED_OAUTH_ORIGIN: legacy,
-    CLUED_STORAGE_GOOGLE_REDIRECT_URI: web + "/storage/google/callback" };
+  const production = { ...config.vars, WHIMWREN_OAUTH_ORIGIN: legacy,
+    WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI: web + "/storage/google/callback" };
   for (const host of ["clued.pixelgrav.com", "kooyumi.pixelgrav.com", "kooyomi.com"]) {
     assert.ok(config.routes.some(route => route.pattern === host && route.custom_domain === true));
   }
-  assert.equal(production.KOOYUMI_OAUTH_ORIGIN, web);
+  assert.equal(production.WHIMWREN_ALT_OAUTH_ORIGIN, web);
   assert.equal(selectOAuthOrigin(new Request(primary + "/"), production), production);
   for (const origin of [web, primary]) {
     for (const path of ["/", "/contexts", "/v1/records"]) {
@@ -98,21 +98,21 @@ test("compatibility navigations never redirect mutation bodies", async () => {
 
 test("missing or malformed web origin configuration never enables an alias", async () => {
   for (const value of [undefined, "", "http://kooyumi.pixelgrav.com", web + "/", web + "/path", "not a URL"]) {
-    assert.equal(await routeWebOrigin(new Request(web), { ...env, CLUED_WEB_ORIGINS: value }, async () => { throw Error("invalid configuration admitted"); }), null);
+    assert.equal(await routeWebOrigin(new Request(web), { ...env, WHIMWREN_WEB_ORIGINS: value }, async () => { throw Error("invalid configuration admitted"); }), null);
   }
-  assert.equal(await routeWebOrigin(new Request(web), { ...env, CLUED_OAUTH_ORIGIN: "invalid" }, async () => { throw Error("missing canonical issuer admitted"); }), null);
+  assert.equal(await routeWebOrigin(new Request(web), { ...env, WHIMWREN_OAUTH_ORIGIN: "invalid" }, async () => { throw Error("missing canonical issuer admitted"); }), null);
 });
 
 test("beamingface.com and dev.beamingface.com are Native web aliases without their own issuer or storage callback", async () => {
   const config = JSON.parse(await readFile(new URL("../wrangler.production.jsonc", import.meta.url), "utf8"));
-  // CLUED_OAUTH_ORIGIN and CLUED_STORAGE_GOOGLE_REDIRECT_URI are not in wrangler.production.jsonc
+  // WHIMWREN_OAUTH_ORIGIN and WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI are not in wrangler.production.jsonc
   // (production values come from elsewhere), so the test injects them.
-  const production = { ...config.vars, CLUED_OAUTH_ORIGIN: legacy,
-    CLUED_STORAGE_GOOGLE_REDIRECT_URI: web + "/storage/google/callback" };
+  const production = { ...config.vars, WHIMWREN_OAUTH_ORIGIN: legacy,
+    WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI: web + "/storage/google/callback" };
   const unexpected = async () => { throw Error("request must not reach Native handler"); };
   for (const host of ["beamingface.com", "dev.beamingface.com"]) {
     const origin = "https://" + host;
-    assert.ok(production.CLUED_WEB_ORIGINS.split(",").includes(origin));
+    assert.ok(production.WHIMWREN_WEB_ORIGINS.split(",").includes(origin));
     assert.equal(selectOAuthOrigin(new Request(origin + "/"), production), production);
     const home = new Request(origin + "/", { headers: { authorization: "Bearer same-origin-session" } });
     const native = await routeWebOrigin(home, production, async received => { assert.equal(received, home); return new Response("native"); });
@@ -135,12 +135,11 @@ test("beamingface.com and dev.beamingface.com are Native web aliases without the
 
 test("look-alike hosts of the beamingface.com aliases are not admitted", async () => {
   const config = JSON.parse(await readFile(new URL("../wrangler.production.jsonc", import.meta.url), "utf8"));
-  const production = { ...config.vars, CLUED_OAUTH_ORIGIN: legacy };
-  assert.deepEqual(production.CLUED_WEB_ORIGINS.split(",").sort(), ["https://beamingface.com", "https://dev.beamingface.com",
+  const production = { ...config.vars, WHIMWREN_OAUTH_ORIGIN: legacy };
+  assert.deepEqual(production.WHIMWREN_WEB_ORIGINS.split(",").sort(), ["https://beamingface.com", "https://dev.beamingface.com",
     "https://dev.whimwren.com", "https://kooyomi.com", "https://kooyumi.pixelgrav.com", "https://whimwren.com"]);
   // The beamingface.com routes wait until the deploy token can manage that zone; the origins stay admitted.
-  assert.deepEqual(config.routes.map(route => route.pattern).sort(), ["clued.pixelgrav.com", "dev.whimwren.com", "kooyomi.com",
-    "kooyumi.pixelgrav.com", "whimwren.com"]);
+  assert.deepEqual(config.routes.map(route => route.pattern).sort(), ["clued.pixelgrav.com", "dev.whimwren.com", "kooyomi.com", "kooyumi.pixelgrav.com", "whimwren.com"]);
   assert.ok(!config.routes.some(route => route.pattern === "www.beamingface.com"));
   for (const origin of ["https://www.beamingface.com", "https://beamingface.com.evil.test", "https://evilbeamingface.com",
     "https://prod.beamingface.com", "http://beamingface.com", "http://dev.beamingface.com", "https://beamingface.com:8443",
@@ -153,11 +152,11 @@ test("look-alike hosts of the beamingface.com aliases are not admitted", async (
   assert.throws(() => new Request("https://beamingface.com@evil.test/"), TypeError);
 });
 
-test("whimwren.com and dev.whimwren.com enter the existing clued-cloud Worker as web aliases only", async () => {
+test("whimwren.com and dev.whimwren.com enter the existing whimwren-cloud Worker as web aliases only", async () => {
   const config = JSON.parse(await readFile(new URL("../wrangler.production.jsonc", import.meta.url), "utf8"));
-  // B5a-1 (PR-A): the new domain entry must not rename the Worker or its bindings.
-  assert.equal(config.name, "clued-cloud");
-  assert.ok(config.name.startsWith("clued-"));
+  // B5a (PR-B): the Worker is whimwren-cloud and its vars carry the WHIMWREN_ names.
+  assert.equal(config.name, "whimwren-cloud");
+  assert.ok(config.name.startsWith("whimwren-"));
   // Exactly the three legacy custom domains remain plus the two new domain entries.
   const legacyRoutes = ["clued.pixelgrav.com", "kooyomi.com", "kooyumi.pixelgrav.com"];
   const newRoutes = ["dev.whimwren.com", "whimwren.com"];
@@ -165,12 +164,15 @@ test("whimwren.com and dev.whimwren.com enter the existing clued-cloud Worker as
   for (const host of [...legacyRoutes, ...newRoutes]) {
     assert.ok(config.routes.some(route => route.pattern === host && route.custom_domain === true), host);
   }
-  const production = { ...config.vars, CLUED_OAUTH_ORIGIN: legacy,
-    CLUED_STORAGE_GOOGLE_REDIRECT_URI: web + "/storage/google/callback" };
-  // The new origins are admitted beside the four existing ones; no variable was renamed.
-  assert.deepEqual(production.CLUED_WEB_ORIGINS.split(",").sort(), ["https://beamingface.com", "https://dev.beamingface.com",
+  const production = { ...config.vars, WHIMWREN_OAUTH_ORIGIN: legacy,
+    WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI: web + "/storage/google/callback" };
+  // The new origins are admitted beside the four existing ones, under the WHIMWREN_ variable names.
+  assert.deepEqual(production.WHIMWREN_WEB_ORIGINS.split(",").sort(), ["https://beamingface.com", "https://dev.beamingface.com",
     "https://dev.whimwren.com", "https://kooyomi.com", "https://kooyumi.pixelgrav.com", "https://whimwren.com"]);
-  assert.equal(production.KOOYUMI_OAUTH_ORIGIN, web);
+  assert.equal(production.WHIMWREN_ALT_OAUTH_ORIGIN, web);
+  assert.deepEqual(Object.keys(config.vars).filter(name => /ORIGIN|WEB_ORIGINS|MODEL_DOMAIN|WAKE_URL/.test(name)).sort(),
+    ["WHIMWREN_ALT_OAUTH_ORIGIN", "WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1", "WHIMWREN_MODEL_DOMAIN_SOURCE_V1",
+      "WHIMWREN_OWNER_NOTIFY_WAKE_URL", "WHIMWREN_WEB_ORIGINS"]);
   const unexpected = async () => { throw Error("request must not reach Native handler"); };
   for (const host of newRoutes) {
     const origin = "https://" + host;

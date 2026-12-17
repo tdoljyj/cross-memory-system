@@ -17,7 +17,7 @@ export function verifyConnectRelease({ commit, revision, contract, page, smoke, 
   }
   if (!/BeamingFace Connect/.test(page?.body ?? '')) errors.push('connect_brand_mismatch');
   const body = smoke?.body;
-  if (body?.ok !== true || body?.state_machine?.ok !== true || body?.connect_service !== 'clued-connect') errors.push('connect_smoke_failed');
+  if (body?.ok !== true || body?.state_machine?.ok !== true || body?.connect_service !== 'whimwren-connect') errors.push('connect_smoke_failed');
   if (body?.revision !== revision) errors.push('connect_revision_mismatch');
   if (body?.source_commit !== commit || !/^[0-9a-f]{40}$/.test(commit ?? '')) errors.push('connect_source_commit_mismatch');
   if (!(Date.parse(body?.checked_at ?? '') >= notBefore - 5_000)) errors.push('connect_smoke_not_fresh');

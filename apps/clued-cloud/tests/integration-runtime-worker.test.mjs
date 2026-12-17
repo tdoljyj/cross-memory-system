@@ -10,7 +10,7 @@ import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 import { validateAgentContractResponse } from '../scripts/render-agent-contract-budget.mjs';
 
 // S2c Integration Runtime PR-5 (IntegrationRuntime v0.1.8 §12, §13.8 T-W-1…6): the Worker surface behind
-// CLUED_INTEGRATION_RUNTIME_V1 — tools/list, bootstrap, REST, Binding-channel dispatch and the §11.1 error
+// WHIMWREN_INTEGRATION_RUNTIME_V1 — tools/list, bootstrap, REST, Binding-channel dispatch and the §11.1 error
 // rendering. Every RPC is mocked here; the database side is covered by the integration-runtime-*-db suites
 // and the real Host-disconnect path by integration-runtime-transport.test.mjs.
 
@@ -48,11 +48,11 @@ const CONFLICTS = ['integration_version_conflict', 'installation_request_version
   'integration_revoke_connection_set_changed'];
 const RULE_MESSAGE = 'The request was refused by a BeamingFace contract rule; reconnecting will not change the outcome.';
 
-const assets = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
+const assets = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
 // The production flags without the Integration Runtime flag: the flag-off case. Production itself
 // runs with the flag on since stage C-2 (Decision 85616c43); the frozen baseline is the flag-on list.
 const production = { ...assets, PROJECT_VIEWS_V2: 'true', P5_TENANT_WRITES: 'false' };
-const enabled = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", ...production, CLUED_INTEGRATION_RUNTIME_V1: 'true' };
+const enabled = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", ...production, WHIMWREN_INTEGRATION_RUNTIME_V1: 'true' };
 const ctx = { waitUntil() {}, passThroughOnException() {} };
 const bindingToken = `clued_bnd_${'b'.repeat(64)}`;
 const tokenHash = crypto.createHash('sha256').update(bindingToken).digest('hex');
@@ -150,7 +150,7 @@ test('contract delivery: every successful MCP and HTTP resume reports source ide
   });
   try {
     for (const flag of ['false', 'true']) {
-      const env = { ...enabled, CLUED_WORK_CLAIMS_V1: flag };
+      const env = { ...enabled, WHIMWREN_WORK_CLAIMS_V1: flag };
       const mcp = await callTool(env, 'clued_session_resume', { context_key: 'global' });
       assert.equal(mcp.status, 200);
       assert.equal(mcp.body.result.isError, false);
@@ -171,7 +171,7 @@ test('T-W-1 integration rollback preserves the 36-tool source-OFF baseline; the 
   assert.equal(baseline.tools.length, 43);
   assert.equal(ordinaryBaseline.length, 36);
   for (const value of ['true', '1', 'on', 'enabled']) {
-    const env = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", ...production, CLUED_INTEGRATION_RUNTIME_V1: value };
+    const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", ...production, WHIMWREN_INTEGRATION_RUNTIME_V1: value };
     assert.equal(JSON.stringify(await listTools(env)), JSON.stringify(ordinaryBaseline), `flag ${JSON.stringify(value)}`);
   }
   // Flag off (the rollback): the baseline without the 7 Integration tools, byte for byte and in order,
@@ -180,37 +180,37 @@ test('T-W-1 integration rollback preserves the 36-tool source-OFF baseline; the 
   assert.equal(flagOff.length, 29);
   assert.equal(ordinaryBaseline.length - flagOff.length, TOOLS.length);
   for (const value of [undefined, 'false', '0', 'off', '', 'yes']) {
-    const env = value === undefined ? production : { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", ...production, CLUED_INTEGRATION_RUNTIME_V1: value };
+    const env = value === undefined ? production : { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", ...production, WHIMWREN_INTEGRATION_RUNTIME_V1: value };
     assert.equal(JSON.stringify(await listTools(env)), JSON.stringify(flagOff), `flag ${JSON.stringify(value)}`);
   }
   const rows = toolVersions.feature_flags.full_matrix;
   assert.equal(rows.length, 32);
   for (const row of rows) {
     const env = { ...assets, PROJECT_VIEWS_V2: String(row.PROJECT_VIEWS_V2), P5_TENANT_WRITES: String(row.P5_TENANT_WRITES),
-      CLUED_INTEGRATION_RUNTIME_V1: String(row.CLUED_INTEGRATION_RUNTIME_V1),
-      CLUED_MODEL_DOMAIN_SOURCE_V1: String(row.CLUED_MODEL_DOMAIN_SOURCE_V1),
-      CLUED_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1: String(row.CLUED_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1) };
+      WHIMWREN_INTEGRATION_RUNTIME_V1: String(row.WHIMWREN_INTEGRATION_RUNTIME_V1),
+      WHIMWREN_MODEL_DOMAIN_SOURCE_V1: String(row.WHIMWREN_MODEL_DOMAIN_SOURCE_V1),
+      WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1: String(row.WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1) };
     const tools = await listTools(env);
     assert.equal(tools.length, row.expected_tool_count, JSON.stringify(env));
-    assert.equal(tools.filter((tool) => TOOLS.includes(tool.name)).length, row.CLUED_INTEGRATION_RUNTIME_V1 ? 7 : 0);
+    assert.equal(tools.filter((tool) => TOOLS.includes(tool.name)).length, row.WHIMWREN_INTEGRATION_RUNTIME_V1 ? 7 : 0);
     assert.deepEqual(tools.filter((tool) => MODEL_READ_TOOLS.includes(tool.name)).map((tool) => tool.name),
-      row.PROJECT_VIEWS_V2 && row.CLUED_MODEL_DOMAIN_SOURCE_V1 ? MODEL_READ_TOOLS : []);
+      row.PROJECT_VIEWS_V2 && row.WHIMWREN_MODEL_DOMAIN_SOURCE_V1 ? MODEL_READ_TOOLS : []);
     assert.equal(tools.some((tool) => tool.name === MODEL_BOOTSTRAP), false, 'uniform matrix never enables OwnerRequests');
     assert.equal(tools.some((tool) => tool.name === MODEL_BOOTSTRAP_COMMIT), false, 'uniform matrix never admits a bootstrap write');
   }
   // §12.6 counts, independent of the metadata file
   const count = (v2, p5, on) => rows.find((row) => row.PROJECT_VIEWS_V2 === v2 && row.P5_TENANT_WRITES === p5
-    && row.CLUED_INTEGRATION_RUNTIME_V1 === on && row.CLUED_MODEL_DOMAIN_SOURCE_V1 === false
-    && row.CLUED_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1 === false).expected_tool_count;
+    && row.WHIMWREN_INTEGRATION_RUNTIME_V1 === on && row.WHIMWREN_MODEL_DOMAIN_SOURCE_V1 === false
+    && row.WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1 === false).expected_tool_count;
   assert.deepEqual([count(false, false, false), count(true, false, false), count(false, true, false), count(true, true, false)], [18, 29, 23, 34]);
   assert.deepEqual([count(false, false, true), count(true, false, true), count(false, true, true), count(true, true, true)], [25, 36, 30, 41]);
   assert.deepEqual(toolVersions.feature_flags.production_equivalent,
-    { PROJECT_VIEWS_V2: true, P5_TENANT_WRITES: false, CLUED_INTEGRATION_RUNTIME_V1: true,
-      CLUED_MODEL_DOMAIN_SOURCE_V1: true, CLUED_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1: false, expected_tool_count: 43 });
-  const productionSourceOn = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", ...enabled, CLUED_MODEL_DOMAIN_SOURCE_V1: 'true', CLUED_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1: 'false' };
+    { PROJECT_VIEWS_V2: true, P5_TENANT_WRITES: false, WHIMWREN_INTEGRATION_RUNTIME_V1: true,
+      WHIMWREN_MODEL_DOMAIN_SOURCE_V1: true, WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1: false, expected_tool_count: 43 });
+  const productionSourceOn = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", ...enabled, WHIMWREN_MODEL_DOMAIN_SOURCE_V1: 'true', WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1: 'false' };
   assert.equal(JSON.stringify(await listTools(productionSourceOn)), JSON.stringify(baseline.tools));
   for (const value of ['true', 'TRUE', '1', 'on', 'enabled', ' true ']) {
-    assert.equal(integrations.integrationRuntimeEnabled({ CLUED_INTEGRATION_RUNTIME_V1: value }), true, value);
+    assert.equal(integrations.integrationRuntimeEnabled({ WHIMWREN_INTEGRATION_RUNTIME_V1: value }), true, value);
   }
 });
 
@@ -255,8 +255,8 @@ test('audit measurement metadata and dispatch preserve the existing gateway and 
 });
 
 test('Model bootstrap metadata requires all existing prerequisites; positive request fixture is separate from production and 32 rows', async () => {
-  const requestFixture = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", ...enabled, CLUED_MODEL_DOMAIN_SOURCE_V1: 'true', CLUED_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1: 'true',
-    CLUED_OWNER_REQUESTS_V1: 'true' };
+  const requestFixture = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", ...enabled, WHIMWREN_MODEL_DOMAIN_SOURCE_V1: 'true', WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1: 'true',
+    WHIMWREN_OWNER_REQUESTS_V1: 'true' };
   const visible = await listTools(requestFixture);
   assert.equal(visible.length, baseline.tools.length + 3, 'fixture adds the generic Owner request and two separately gated Model bootstrap tools');
   assert.deepEqual(visible.filter((tool) => [...MODEL_READ_TOOLS, MODEL_BOOTSTRAP, MODEL_BOOTSTRAP_COMMIT].includes(tool.name)).map((tool) => tool.name),
@@ -270,7 +270,7 @@ test('Model bootstrap metadata requires all existing prerequisites; positive req
   assert.deepEqual(writer._meta['clued/requiredScopes'], ['context:read', 'context:write']);
   assert.deepEqual(writer.annotations, { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true });
   assert.equal(writer._meta['clued/scopeEnforcement'], 'server-side');
-  for (const flag of ['PROJECT_VIEWS_V2', 'CLUED_MODEL_DOMAIN_SOURCE_V1', 'CLUED_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1', 'CLUED_OWNER_REQUESTS_V1']) {
+  for (const flag of ['PROJECT_VIEWS_V2', 'WHIMWREN_MODEL_DOMAIN_SOURCE_V1', 'WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1', 'WHIMWREN_OWNER_REQUESTS_V1']) {
     for (const value of [undefined, 'false']) {
       const env = { ...requestFixture };
       if (value === undefined) delete env[flag]; else env[flag] = value;

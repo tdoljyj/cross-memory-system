@@ -5,10 +5,10 @@ import { loadContinuityWorker } from "./worker-continuity-loader.mjs";
 const worker = await loadContinuityWorker();
 const origin = "https://clued.example.invalid", connection = randomUUID();
 const issuer = randomBytes(32).toString("base64url");
-const env = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", CLUED_STORAGE_ACCOUNT_V1: "true", CLUED_STORAGE_GOOGLE_V1: "true", SUPABASE_URL: "https://db.example.invalid", SUPABASE_PUBLISHABLE_KEY: "fixture-public-key",
-  CLUED_STORAGE_GOOGLE_CLIENT_ID: "fixture.apps.googleusercontent.com", CLUED_STORAGE_GOOGLE_CLIENT_SECRET: "fixture-client-secret",
-  CLUED_STORAGE_GOOGLE_REDIRECT_URI: origin + "/storage/google/callback", CLUED_STORAGE_CONNECTOR_ISSUER: issuer,
-  CLUED_STORAGE_VAULT_KEYS: JSON.stringify({ current_key_id: "fixture", keys: { fixture: randomBytes(32).toString("base64url") } }) };
+const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_STORAGE_ACCOUNT_V1: "true", WHIMWREN_STORAGE_GOOGLE_V1: "true", SUPABASE_URL: "https://db.example.invalid", SUPABASE_PUBLISHABLE_KEY: "fixture-public-key",
+  WHIMWREN_STORAGE_GOOGLE_CLIENT_ID: "fixture.apps.googleusercontent.com", WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET: "fixture-client-secret",
+  WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI: origin + "/storage/google/callback", WHIMWREN_STORAGE_CONNECTOR_ISSUER: issuer,
+  WHIMWREN_STORAGE_VAULT_KEYS: JSON.stringify({ current_key_id: "fixture", keys: { fixture: randomBytes(32).toString("base64url") } }) };
 const request = (path, input, token = "fixture-native") => new Request(origin + "/v1/storage/google/" + path, { method: "POST",
   headers: { origin, "content-type": "application/json", authorization: "Bearer " + token }, body: JSON.stringify(input) });
 
@@ -36,7 +36,7 @@ test("native OAuth route adds only server issuer and returns no native/provider 
     const body = JSON.parse(init.body); calls.push(body);
     assert.equal(body.p_issuer_hash, createHash("sha256").update(issuer).digest("hex"));
     if (body.p_input.action === "describe") return Response.json({ owner_id: randomUUID(), connection_id: connection, connection_version: 1, credential_version: 1,
-      provider_subject: null, oauth_client_id: env.CLUED_STORAGE_GOOGLE_CLIENT_ID, redirect_uri: env.CLUED_STORAGE_GOOGLE_REDIRECT_URI, root_folder_id: "root", root_parent_id: "parent",
+      provider_subject: null, oauth_client_id: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID, redirect_uri: env.WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI, root_folder_id: "root", root_parent_id: "parent",
       provider_scope_profile: "legacy" });
     assert.equal(body.p_input.action, "prepare");
     // A plain reconnect keeps the recorded profile and binds it to the attempt (StorageNormalUse §2.3).
@@ -47,7 +47,7 @@ test("native OAuth route adds only server issuer and returns no native/provider 
     const response = await worker.fetch(request("start", { connection_id: connection }), env);
     assert.equal(response.status, 200); assert.equal(response.headers.get("cache-control"), "no-store");
     const result = await response.json(); assert.equal(new URL(result.authorization_url).origin, "https://accounts.google.com");
-    for (const secret of [issuer, "fixture-native", "fixture-client-secret", env.CLUED_STORAGE_VAULT_KEYS]) assert.equal(JSON.stringify(result).includes(secret), false);
+    for (const secret of [issuer, "fixture-native", "fixture-client-secret", env.WHIMWREN_STORAGE_VAULT_KEYS]) assert.equal(JSON.stringify(result).includes(secret), false);
     assert.equal(calls.length, 2); assert.ok(calls[1].p_input.verifier_envelope.ciphertext);
   } finally { globalThis.fetch = original; }
 });
@@ -86,7 +86,7 @@ test("default refresh requires the refresh feature and a strict boolean before a
   const original=globalThis.fetch; let rpcCalls=0;
   globalThis.fetch=async url=>{if(String(url).endsWith('/auth/v1/user'))return Response.json({id:'fixture-owner'});rpcCalls++;throw Error('unexpected private RPC');};
   try {
-    for(const value of ['true',1,null,{}]) assert.equal((await worker.fetch(request('start',{connection_id:connection,default_refresh:value}),{ CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway",...env,CLUED_STORAGE_REFRESH_V1:'true'})).status,403);
+    for(const value of ['true',1,null,{}]) assert.equal((await worker.fetch(request('start',{connection_id:connection,default_refresh:value}),{ WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",...env,WHIMWREN_STORAGE_REFRESH_V1:'true'})).status,403);
     assert.equal((await worker.fetch(request('start',{connection_id:connection,default_refresh:true}),env)).status,403);
     assert.equal(rpcCalls,0);
   } finally {globalThis.fetch=original;}
@@ -103,7 +103,7 @@ test('recovery start pins one job and describe fingerprint, without new executio
     assert.equal(body.p_issuer_secret,issuer);assert.equal(body.p_issuer_hash,undefined);
     assert.equal(body.p_input.job_id,job);assert.equal(body.p_input.connection_id,connection);
     if(body.p_input.action==='describe')return Response.json({owner_id:randomUUID(),connection_id:connection,connection_version:9,credential_version:4,
-      provider_subject:'fixture-subject',oauth_client_id:env.CLUED_STORAGE_GOOGLE_CLIENT_ID,redirect_uri:env.CLUED_STORAGE_GOOGLE_REDIRECT_URI,
+      provider_subject:'fixture-subject',oauth_client_id:env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID,redirect_uri:env.WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI,
       root_folder_id:'root',root_parent_id:'parent',recovery_binding:'e'.repeat(64),provider_scope_profile:'legacy',default_refresh_eligible:true});
     assert.equal(body.p_input.recovery_binding,'e'.repeat(64));assert.equal(body.p_input.connection_version,9);
     assert.equal(Object.hasOwn(body.p_input,'default_refresh_consent'),false);
@@ -127,7 +127,7 @@ test('automatic recovery is explicitly marked for one original job before return
     if(String(url).endsWith('/auth/v1/user'))return Response.json({id:'fixture-owner'});
     const body=JSON.parse(init.body);calls.push({url:String(url),body});
     if(body.p_input.action==='describe')return Response.json({owner_id:randomUUID(),connection_id:connection,connection_version:9,credential_version:4,
-      provider_subject:'fixture-subject',oauth_client_id:env.CLUED_STORAGE_GOOGLE_CLIENT_ID,redirect_uri:env.CLUED_STORAGE_GOOGLE_REDIRECT_URI,
+      provider_subject:'fixture-subject',oauth_client_id:env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID,redirect_uri:env.WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI,
       root_folder_id:'root',root_parent_id:'parent',recovery_binding:'e'.repeat(64),provider_scope_profile:'legacy'});
     if(body.p_input.action==='prepare')return Response.json({status:'prepared'});
     assert.equal(String(url),env.SUPABASE_URL+'/rest/v1/rpc/clued_storage_recovery_auto_target_v1');
@@ -152,7 +152,7 @@ test("normal-use start (StorageNormalUse §2.4) requests the normal set and bind
     if (String(url).endsWith("/auth/v1/user")) return Response.json({ id: "fixture-owner" });
     const body = JSON.parse(init.body); calls.push(body);
     if (body.p_input.action === "describe") return Response.json({ owner_id: randomUUID(), connection_id: connection, connection_version: 1, credential_version: 2,
-      provider_subject: "subject", oauth_client_id: env.CLUED_STORAGE_GOOGLE_CLIENT_ID, redirect_uri: env.CLUED_STORAGE_GOOGLE_REDIRECT_URI, root_folder_id: "root", root_parent_id: "parent",
+      provider_subject: "subject", oauth_client_id: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID, redirect_uri: env.WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI, root_folder_id: "root", root_parent_id: "parent",
       provider_scope_profile: "legacy" });
     if (body.p_input.normal_use?.disclosure_version === "busy/1") return Response.json({ message: "storage_root_has_unresolved_mutation" }, { status: 403 });
     return Response.json({ status: "prepared" });

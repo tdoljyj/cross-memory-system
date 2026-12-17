@@ -10,7 +10,7 @@ const definition = {
   conditions: [{ id: 'archive', kind: 'file_integrity', text: '约定字节版本已归档', deliverable_id: 'report' }],
   deliverables: [{ id: 'report', label: '报告', required: true }], delivery_refs: [],
 };
-const env = { PROJECT_VIEWS_V2: 'true', CLUED_DB_GATEWAY_TOKEN: 'fixture-worker-gateway',
+const env = { PROJECT_VIEWS_V2: 'true', WHIMWREN_DB_GATEWAY_TOKEN: 'fixture-worker-gateway',
   ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
 const context = { waitUntil() {}, passThroughOnException() {} };
 const call = (worker, name, args) => worker.fetch(new Request('https://clued.test/mcp', {

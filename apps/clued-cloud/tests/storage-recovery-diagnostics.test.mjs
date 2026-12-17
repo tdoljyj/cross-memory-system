@@ -222,9 +222,9 @@ test("incomplete identity exposes only a separately confirmed withdrawal and its
 });
 
 function environment() {
-  return { CLUED_DB_GATEWAY_TOKEN: "fixed-gateway", SUPABASE_URL: "https://db.example.invalid", SUPABASE_PUBLISHABLE_KEY: "publishable",
-    CLUED_STORAGE_ACCOUNT_V1: "true", CLUED_STORAGE_GOOGLE_V1: "true", CLUED_STORAGE_JOBS_V2: "true", CLUED_STORAGE_EXECUTOR_V1: "true",
-    CLUED_STORAGE_CONNECTOR_ISSUER: "i".repeat(40), CLUED_STORAGE_GOOGLE_CLIENT_ID: "fixture-client", CLUED_STORAGE_VAULT_KEYS: JSON.stringify(keys()) };
+  return { WHIMWREN_DB_GATEWAY_TOKEN: "fixed-gateway", SUPABASE_URL: "https://db.example.invalid", SUPABASE_PUBLISHABLE_KEY: "publishable",
+    WHIMWREN_STORAGE_ACCOUNT_V1: "true", WHIMWREN_STORAGE_GOOGLE_V1: "true", WHIMWREN_STORAGE_JOBS_V2: "true", WHIMWREN_STORAGE_EXECUTOR_V1: "true",
+    WHIMWREN_STORAGE_CONNECTOR_ISSUER: "i".repeat(40), WHIMWREN_STORAGE_GOOGLE_CLIENT_ID: "fixture-client", WHIMWREN_STORAGE_VAULT_KEYS: JSON.stringify(keys()) };
 }
 
 test("Owner list uses the existing authenticated connection RPC and never a provider or executor", async t => {
@@ -273,7 +273,7 @@ test("scheduled recovery records a load failure against the exact old job and ne
 });
 
 test("scheduled recovery continues a quarantined original job at its current version and settles late after metadata without replay", async t => {
-  const f = await replaceRecovery({ after: true, version: 3 }), env = { ...environment(), CLUED_STORAGE_VAULT_KEYS: JSON.stringify(f.config.vault) }, calls = [];
+  const f = await replaceRecovery({ after: true, version: 3 }), env = { ...environment(), WHIMWREN_STORAGE_VAULT_KEYS: JSON.stringify(f.config.vault) }, calls = [];
   t.mock.method(globalThis, "fetch", async (url, init) => {
     const u = new URL(String(url));
     if (u.origin === "https://www.googleapis.com") return f.config.fetch(url, init);
@@ -296,7 +296,7 @@ test("scheduled recovery continues a quarantined original job at its current ver
 });
 
 test("Owner recovery continues the original quarantined conflict through the exact native descriptor and verified path", async t => {
-  const f = await replaceRecovery({ after: true, version: 3 }), env = { ...environment(), CLUED_STORAGE_VAULT_KEYS: JSON.stringify(f.config.vault) }, calls = [];
+  const f = await replaceRecovery({ after: true, version: 3 }), env = { ...environment(), WHIMWREN_STORAGE_VAULT_KEYS: JSON.stringify(f.config.vault) }, calls = [];
   t.mock.method(globalThis, "fetch", async (url, init) => {
     const u = new URL(String(url));
     if (u.origin === "https://www.googleapis.com") return f.config.fetch(url, init);
@@ -429,7 +429,7 @@ test("a truly absent original ID and empty exact name slot can prepare absence, 
 });
 
 test("Owner review_prepare route uses only same-Owner private metadata and never trusts browser observations", async t => {
-  const f = await reviewFixture(), env = { ...environment(), CLUED_STORAGE_VAULT_KEYS: JSON.stringify(f.config.vault) }, nativeCalls = [];
+  const f = await reviewFixture(), env = { ...environment(), WHIMWREN_STORAGE_VAULT_KEYS: JSON.stringify(f.config.vault) }, nativeCalls = [];
   t.mock.method(globalThis, "fetch", async (url, init) => {
     const u = new URL(String(url));
     if (u.origin === "https://www.googleapis.com") return f.config.fetch(url, init);
@@ -456,7 +456,7 @@ test("Owner review_prepare route uses only same-Owner private metadata and never
 });
 
 test("Owner acceptance forwards only observation CAS references, restores current registration without a replacement-success claim", async t => {
-  const f = await reviewFixture(), env = { ...environment(), CLUED_STORAGE_VAULT_KEYS: JSON.stringify(f.config.vault) }, ref = f.ref,
+  const f = await reviewFixture(), env = { ...environment(), WHIMWREN_STORAGE_VAULT_KEYS: JSON.stringify(f.config.vault) }, ref = f.ref,
     source = f.source, observation = f.observationId, receipt = randomUUID(), intent = f.descriptor.intent_id, inputs = [];
   const body = { action: "review_accept", ...ref, source_receipt_id: source, base_version: 3, observation_id: observation, confirmed: true };
   t.mock.method(globalThis, "fetch", async (url, init) => {
@@ -483,7 +483,7 @@ test("Owner acceptance forwards only observation CAS references, restores curren
 
 test("expired or stale review observations cannot commit; switched accounts never reach accept", async t => {
   for (const mode of ["expired", "stale", "CAS_race", "account_switched"]) {
-    const f = await reviewFixture(), env = { ...environment(), CLUED_STORAGE_VAULT_KEYS: JSON.stringify(f.config.vault) }, ref = f.ref,
+    const f = await reviewFixture(), env = { ...environment(), WHIMWREN_STORAGE_VAULT_KEYS: JSON.stringify(f.config.vault) }, ref = f.ref,
       source = f.source, observation = f.observationId, inputs = [];
     t.mock.method(globalThis, "fetch", async (url, init) => {
       const u = new URL(String(url)); if (u.origin === "https://www.googleapis.com") return f.config.fetch(url, init);
@@ -515,7 +515,7 @@ test("expired or stale review observations cannot commit; switched accounts neve
 
 test("unknown acceptance is recovered only from the original matching source, observation and action receipt", async t => {
   for (const matches of [true, false]) {
-    const f = await reviewFixture(), env = { ...environment(), CLUED_STORAGE_VAULT_KEYS: JSON.stringify(f.config.vault) }, ref = f.ref,
+    const f = await reviewFixture(), env = { ...environment(), WHIMWREN_STORAGE_VAULT_KEYS: JSON.stringify(f.config.vault) }, ref = f.ref,
       source = f.source, observation = f.observationId, receipt = randomUUID(), inputs = [];
     let inspect = 0;
     t.mock.method(globalThis, "fetch", async (url, init) => {
@@ -548,7 +548,7 @@ test("unknown acceptance is recovered only from the original matching source, ob
 
 test("Owner abandonment is a separate confirmed CAS action and rejects browser metadata or a missing confirmation", async t => {
   const env = environment(), ref = reference(), source = randomUUID(), receipt = randomUUID(), inputs = [];
-  delete env.CLUED_STORAGE_VAULT_KEYS;
+  delete env.WHIMWREN_STORAGE_VAULT_KEYS;
   const body = { action: "review_abandon", ...ref, source_receipt_id: source, base_version: 3, confirmed: true };
   t.mock.method(globalThis, "fetch", async (url, init) => {
     const u = new URL(String(url)); assert.equal(u.origin, env.SUPABASE_URL);
@@ -574,7 +574,7 @@ test("Owner abandonment is a separate confirmed CAS action and rejects browser m
 
 test("a Drive edit after preview is freshly observed and refuses acceptance of the old preview", async t => {
   const f = await reviewFixture(); await f.review.prepare(f.ref);
-  const original = f.observations[0].observation, env = { ...environment(), CLUED_STORAGE_VAULT_KEYS: JSON.stringify(f.config.vault) }, inputs = [], reads = [];
+  const original = f.observations[0].observation, env = { ...environment(), WHIMWREN_STORAGE_VAULT_KEYS: JSON.stringify(f.config.vault) }, inputs = [], reads = [];
   t.mock.method(globalThis, "fetch", async (url, init) => {
     const u = new URL(String(url));
     if (u.origin === "https://www.googleapis.com") {
@@ -611,7 +611,7 @@ test("existing delegation refreshes the same quarantined job once, reloads Owner
       oauth_client_id: "fixture-client", credential_version: 1 };
     let envelope = await vault.seal(JSON.stringify({ token_type: "Bearer", access_token: "synthetic-expiring-access", refresh_token: "synthetic-original-refresh-token",
       scope: "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly", expires_at_ms: Date.now() - 1000 }), context), version = 1;
-    const env = { ...environment(), CLUED_STORAGE_REFRESH_V1: "true", CLUED_STORAGE_GOOGLE_CLIENT_SECRET: "synthetic-original-client-secret", CLUED_STORAGE_VAULT_KEYS: JSON.stringify(f.config.vault) };
+    const env = { ...environment(), WHIMWREN_STORAGE_REFRESH_V1: "true", WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET: "synthetic-original-client-secret", WHIMWREN_STORAGE_VAULT_KEYS: JSON.stringify(f.config.vault) };
     const inputs = [], provider = [];
     t.mock.method(globalThis, "fetch", async (url, init = {}) => {
       const u = new URL(String(url));
@@ -668,7 +668,7 @@ test("disabled or stopped renewal never exchanges a token or enables a delegatio
     const envelope = await vault.seal(JSON.stringify({ token_type: "Bearer", access_token: "synthetic-expiring-access", refresh_token: "synthetic-original-refresh-token",
       scope: "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.metadata.readonly", expires_at_ms: Date.now() - 1000 }),
     { owner_id: f.descriptor.owner_id, connection_id: f.ref.connection_id, provider: "google-drive", provider_subject: f.descriptor.provider_subject, oauth_client_id: "fixture-client", credential_version: 1 });
-    const env = { ...environment(), CLUED_STORAGE_REFRESH_V1: String(enabled), CLUED_STORAGE_GOOGLE_CLIENT_SECRET: "synthetic-original-client-secret", CLUED_STORAGE_VAULT_KEYS: JSON.stringify(f.config.vault) }, actions = [];
+    const env = { ...environment(), WHIMWREN_STORAGE_REFRESH_V1: String(enabled), WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET: "synthetic-original-client-secret", WHIMWREN_STORAGE_VAULT_KEYS: JSON.stringify(f.config.vault) }, actions = [];
     t.mock.method(globalThis, "fetch", async (url, init) => {
       const u = new URL(String(url)); assert.equal(u.origin, env.SUPABASE_URL, "no provider call is authorized");
       if (u.pathname === "/auth/v1/user") return Response.json({ id: f.descriptor.owner_id });

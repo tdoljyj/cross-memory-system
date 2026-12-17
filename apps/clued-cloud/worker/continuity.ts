@@ -153,40 +153,40 @@ export interface ContinuityEnv extends DatabaseGatewayEnv, RecordFeatureEnv, P5F
   AgentMessageFeatureEnv, IntegrationFeatureEnv, ModelDomainFeatureEnv, StorageOAuthCutoverEnv {
   CI_RENEW_SOURCE_LIMIT?: Pick<RateLimit, 'limit'>;
   CI_RENEW_IDENTITY_LIMIT?: Pick<RateLimit, 'limit'>;
-  CLUED_DELEGATED_OAUTH_V12?: string;
-  CLUED_OAUTH_ORIGIN?: string;
-  CLUED_PROJECTION_BUILDER_TOKEN?: string;
-  CLUED_STORAGE_ACCOUNT_V1?: string;
-  CLUED_STORAGE_JOBS_V1?: string;
-  CLUED_STORAGE_JOBS_V2?: string;
-  CLUED_STORAGE_EXECUTOR_V1?: string;
-  CLUED_STORAGE_GOOGLE_V1?: string;
-  CLUED_STORAGE_REFRESH_V1?: string;
-  CLUED_STORAGE_POLICY_TRANSITION_V2?: string;
-  CLUED_STORAGE_GOOGLE_CLIENT_ID?: string;
-  CLUED_STORAGE_GOOGLE_CLIENT_SECRET?: string;
-  CLUED_STORAGE_GOOGLE_REDIRECT_URI?: string;
+  WHIMWREN_DELEGATED_OAUTH_V12?: string;
+  WHIMWREN_OAUTH_ORIGIN?: string;
+  WHIMWREN_PROJECTION_BUILDER_TOKEN?: string;
+  WHIMWREN_STORAGE_ACCOUNT_V1?: string;
+  WHIMWREN_STORAGE_JOBS_V1?: string;
+  WHIMWREN_STORAGE_JOBS_V2?: string;
+  WHIMWREN_STORAGE_EXECUTOR_V1?: string;
+  WHIMWREN_STORAGE_GOOGLE_V1?: string;
+  WHIMWREN_STORAGE_REFRESH_V1?: string;
+  WHIMWREN_STORAGE_POLICY_TRANSITION_V2?: string;
+  WHIMWREN_STORAGE_GOOGLE_CLIENT_ID?: string;
+  WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET?: string;
+  WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI?: string;
   // StorageNormalUse N0 self-service onboarding: flag, and the browser-side
   // Google Picker configuration (public API key restricted to this site, and
   // the Cloud project number used as the Picker App ID). Absent Picker values
   // only disable "choose an existing folder".
-  CLUED_STORAGE_ONBOARD_V1?: string;
-  CLUED_STORAGE_GOOGLE_PICKER_API_KEY?: string;
-  CLUED_STORAGE_GOOGLE_CLOUD_PROJECT_NUMBER?: string;
-  CLUED_STORAGE_CONNECTOR_ISSUER?: string;
-  CLUED_STORAGE_VAULT_KEYS?: string;
-  CLUED_STORAGE_READ_V1?: string;
-  CLUED_STORAGE_READ_RECEIPT_KEYS?: string;
-  CLUED_STORAGE_READ_CURSOR_KEY?: string;
+  WHIMWREN_STORAGE_ONBOARD_V1?: string;
+  WHIMWREN_STORAGE_GOOGLE_PICKER_API_KEY?: string;
+  WHIMWREN_STORAGE_GOOGLE_CLOUD_PROJECT_NUMBER?: string;
+  WHIMWREN_STORAGE_CONNECTOR_ISSUER?: string;
+  WHIMWREN_STORAGE_VAULT_KEYS?: string;
+  WHIMWREN_STORAGE_READ_V1?: string;
+  WHIMWREN_STORAGE_READ_RECEIPT_KEYS?: string;
+  WHIMWREN_STORAGE_READ_CURSOR_KEY?: string;
   /** Service binding to the PDF extractor Worker clued-storage-pdf (StorageNormalUse §4.5, RPC). */
   PDF_EXTRACTOR?: unknown;
   // StorageNormalUse N3 binary upload: flag, R2 staging bucket, URL signing key, staging keyring.
-  CLUED_STORAGE_BINARY_V1?: string;
-  CLUED_STORAGE_STAGING?: StagingBucket;
-  CLUED_STORAGE_STAGING_URL_KEY?: string;
-  CLUED_STORAGE_STAGING_KEYS?: string;
-  CLUED_ALLOWED_ORIGINS?: string;
-  CLUED_STORAGE_JOB_QUEUE?: StorageJobQueue;
+  WHIMWREN_STORAGE_BINARY_V1?: string;
+  WHIMWREN_STORAGE_STAGING?: StagingBucket;
+  WHIMWREN_STORAGE_STAGING_URL_KEY?: string;
+  WHIMWREN_STORAGE_STAGING_KEYS?: string;
+  WHIMWREN_ALLOWED_ORIGINS?: string;
+  WHIMWREN_STORAGE_JOB_QUEUE?: StorageJobQueue;
 }
 
 export interface StorageJobQueue {
@@ -310,7 +310,7 @@ function bootstrapContract(origin: string, env?: ContinuityEnv) {
       scheme: "Bearer",
       oauth: {
         enabled: true,
-        authorization_server: env?.CLUED_DELEGATED_OAUTH_V12 === "true" ? (env.CLUED_OAUTH_ORIGIN ?? origin) : `${supabaseConfig(env ?? {}).url}/auth/v1`,
+        authorization_server: env?.WHIMWREN_DELEGATED_OAUTH_V12 === "true" ? (env.WHIMWREN_OAUTH_ORIGIN ?? origin) : `${supabaseConfig(env ?? {}).url}/auth/v1`,
         consent_path: `${origin}/oauth/consent`,
         dynamic_client_registration: true,
       },
@@ -385,7 +385,7 @@ function bootstrapContract(origin: string, env?: ContinuityEnv) {
         canary_phases: P6_CANARY_PHASES,
         canary_budget: P6_CANARY_BUDGET,
       },
-      // IntegrationRuntime §12.4: present only with CLUED_INTEGRATION_RUNTIME_V1 on
+      // IntegrationRuntime §12.4: present only with WHIMWREN_INTEGRATION_RUNTIME_V1 on
       ...(env && integrationRuntimeEnabled(env) ? { integration_runtime: integrationBootstrap() } : {}),
     },
     supported_mcp_versions: SUPPORTED_MCP_VERSIONS,
@@ -574,7 +574,7 @@ function validateOrigin(request: Request, env: ContinuityEnv) {
   const origin = request.headers.get("origin");
   if (!origin) return;
   const allowed = new Set(
-    (env.CLUED_ALLOWED_ORIGINS ?? "")
+    (env.WHIMWREN_ALLOWED_ORIGINS ?? "")
       .split(",")
       .map((value) => value.trim())
       .filter(Boolean),
@@ -645,7 +645,7 @@ async function supabaseRequest(
 }
 
 export function projectionBuilderToken(env: ContinuityEnv) {
-  const token = env.CLUED_PROJECTION_BUILDER_TOKEN?.trim();
+  const token = env.WHIMWREN_PROJECTION_BUILDER_TOKEN?.trim();
   return token?.startsWith("clued_bnd_") ? token : null;
 }
 
@@ -752,25 +752,25 @@ export async function runProjectionRefreshPipeline(
 }
 
 async function storageDemandRuntime(env: ContinuityEnv, prepare: (request: Record<string, unknown>) => Promise<Record<string, unknown>>) {
-  if (env.CLUED_STORAGE_REFRESH_V1 !== "true") return null;
-  const issuer=env.CLUED_STORAGE_CONNECTOR_ISSUER;
-  if (!issuer || issuer.length<32 || !env.CLUED_STORAGE_VAULT_KEYS) throw new Error("storage_demand_unavailable");
+  if (env.WHIMWREN_STORAGE_REFRESH_V1 !== "true") return null;
+  const issuer=env.WHIMWREN_STORAGE_CONNECTOR_ISSUER;
+  if (!issuer || issuer.length<32 || !env.WHIMWREN_STORAGE_VAULT_KEYS) throw new Error("storage_demand_unavailable");
   const issuerHash=await sha256(issuer);
-  return createStorageDemandRuntime({client_id:env.CLUED_STORAGE_GOOGLE_CLIENT_ID??"",
-    client_secret:env.CLUED_STORAGE_GOOGLE_CLIENT_SECRET??"",vault:JSON.parse(env.CLUED_STORAGE_VAULT_KEYS),prepare,
+  return createStorageDemandRuntime({client_id:env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID??"",
+    client_secret:env.WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET??"",vault:JSON.parse(env.WHIMWREN_STORAGE_VAULT_KEYS),prepare,
     refresh_rpc:async input => await supabaseRequest(env,"/rest/v1/rpc/clued_storage_refresh_worker_v1",{
       method:"POST",body:JSON.stringify({p_issuer_hash:issuerHash,p_input:input}),signal:AbortSignal.timeout(10000),redirect:"manual",
     }) as Record<string,unknown>});
 }
 
 export async function runStorageCloudJob(env: ContinuityEnv, reference: {connection_id:string;job_id:string}) {
-  if (env.CLUED_STORAGE_ACCOUNT_V1 !== "true" || env.CLUED_STORAGE_JOBS_V1 !== "true" ||
-      env.CLUED_STORAGE_GOOGLE_V1 !== "true" || env.CLUED_STORAGE_EXECUTOR_V1 !== "true") return {status:"disabled"};
+  if (env.WHIMWREN_STORAGE_ACCOUNT_V1 !== "true" || env.WHIMWREN_STORAGE_JOBS_V1 !== "true" ||
+      env.WHIMWREN_STORAGE_GOOGLE_V1 !== "true" || env.WHIMWREN_STORAGE_EXECUTOR_V1 !== "true") return {status:"disabled"};
   try {
-    const issuer=env.CLUED_STORAGE_CONNECTOR_ISSUER;
-    if (!issuer || issuer.length<32 || !env.CLUED_STORAGE_VAULT_KEYS) return {status:"unavailable"};
+    const issuer=env.WHIMWREN_STORAGE_CONNECTOR_ISSUER;
+    if (!issuer || issuer.length<32 || !env.WHIMWREN_STORAGE_VAULT_KEYS) return {status:"unavailable"};
     const issuerHash=await sha256(issuer);
-    const cloudRpc=env.CLUED_STORAGE_JOBS_V2==="true"
+    const cloudRpc=env.WHIMWREN_STORAGE_JOBS_V2==="true"
       ? "clued_storage_cloud_worker_router_v2" : "clued_storage_cloud_worker_v1";
     const rpc=async (input:Record<string,unknown>) => await supabaseRequest(env,`/rest/v1/rpc/${cloudRpc}`,{
       method:"POST",body:JSON.stringify({p_issuer_hash:issuerHash,p_input:input}),
@@ -781,16 +781,16 @@ export async function runStorageCloudJob(env: ContinuityEnv, reference: {connect
         caller_kind:"job",request:{connection_id:request.connection_id,job_id:request.job_id}}}),
       signal:AbortSignal.timeout(10000),redirect:"manual",
     }) as Record<string,unknown>);
-    const recoveryRefresh=env.CLUED_STORAGE_REFRESH_V1==="true" ? await createStorageGoogleRefresh({
-      client_id:env.CLUED_STORAGE_GOOGLE_CLIENT_ID??"",client_secret:env.CLUED_STORAGE_GOOGLE_CLIENT_SECRET??"",
-      vault:JSON.parse(env.CLUED_STORAGE_VAULT_KEYS),rpc:async input => await supabaseRequest(env,"/rest/v1/rpc/clued_storage_refresh_worker_v1",{
+    const recoveryRefresh=env.WHIMWREN_STORAGE_REFRESH_V1==="true" ? await createStorageGoogleRefresh({
+      client_id:env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID??"",client_secret:env.WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET??"",
+      vault:JSON.parse(env.WHIMWREN_STORAGE_VAULT_KEYS),rpc:async input => await supabaseRequest(env,"/rest/v1/rpc/clued_storage_refresh_worker_v1",{
         method:"POST",body:JSON.stringify({p_issuer_hash:issuerHash,p_input:input}),signal:AbortSignal.timeout(10000),redirect:"manual",
       }) as Record<string,unknown>}) : null;
     let staging: Awaited<ReturnType<typeof createStagingRuntime>> | null = null;
     if (storageBinaryEnabled(env)) { try { staging = await stagingRuntime(env, issuerHash); } catch { staging = null; } }
-    const executor=await createStorageCloudWorker({client_id:env.CLUED_STORAGE_GOOGLE_CLIENT_ID??"",
-      vault:JSON.parse(env.CLUED_STORAGE_VAULT_KEYS),rpc,
-      account_policy_v2:env.CLUED_STORAGE_JOBS_V2==="true",
+    const executor=await createStorageCloudWorker({client_id:env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID??"",
+      vault:JSON.parse(env.WHIMWREN_STORAGE_VAULT_KEYS),rpc,
+      account_policy_v2:env.WHIMWREN_STORAGE_JOBS_V2==="true",
       ...(staging ? { load_staged_content: (input: Record<string, unknown>) =>
         loadStagedContent(staging, input as Parameters<typeof loadStagedContent>[1]) } : {}),
       credential_preflight:demand ? ref=>demand.job(ref) : undefined,
@@ -800,11 +800,11 @@ export async function runStorageCloudJob(env: ContinuityEnv, reference: {connect
 }
 
 async function stagingRuntime(env: ContinuityEnv, issuerHash?: string) {
-  const issuer = env.CLUED_STORAGE_CONNECTOR_ISSUER;
+  const issuer = env.WHIMWREN_STORAGE_CONNECTOR_ISSUER;
   if (!issuer || issuer.length < 32) throw new StorageUploadError("storage_upload_unavailable");
   const hash = issuerHash ?? await sha256(issuer);
-  return createStagingRuntime({ bucket: env.CLUED_STORAGE_STAGING, url_key: env.CLUED_STORAGE_STAGING_URL_KEY,
-    staging_keys: env.CLUED_STORAGE_STAGING_KEYS,
+  return createStagingRuntime({ bucket: env.WHIMWREN_STORAGE_STAGING, url_key: env.WHIMWREN_STORAGE_STAGING_URL_KEY,
+    staging_keys: env.WHIMWREN_STORAGE_STAGING_KEYS,
     rpc: async (input, tokenHash) => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_staging_v1", {
       method: "POST", body: JSON.stringify({ p_issuer_hash: hash, p_token_hash: tokenHash ?? null, p_input: input }),
       signal: AbortSignal.timeout(10000), redirect: "manual",
@@ -826,7 +826,7 @@ export async function runStorageStagingScheduled(env: ContinuityEnv) {
 export async function runStorageOnboardScheduled(env: ContinuityEnv) {
   if (!storageScheduleEnabled.onboard(env)) return { status: "disabled" };
   try {
-    const issuer = env.CLUED_STORAGE_CONNECTOR_ISSUER;
+    const issuer = env.WHIMWREN_STORAGE_CONNECTOR_ISSUER;
     if (!issuer || issuer.length < 32) return { status: "unavailable" };
     const result = await supabaseRequest(env, "/rest/v1/rpc/clued_storage_onboard_sweep_v1", {
       method: "POST", body: JSON.stringify({ p_issuer_hash: await sha256(issuer) }),
@@ -840,16 +840,16 @@ export async function runStorageOnboardScheduled(env: ContinuityEnv) {
 export async function runStorageRefreshScheduled(env: ContinuityEnv) {
   if (!storageScheduleEnabled.refresh(env)) return { status: "disabled" };
   try {
-    const issuer = env.CLUED_STORAGE_CONNECTOR_ISSUER;
-    if (!issuer || issuer.length < 32 || !env.CLUED_STORAGE_VAULT_KEYS) return { status: "unavailable" };
+    const issuer = env.WHIMWREN_STORAGE_CONNECTOR_ISSUER;
+    if (!issuer || issuer.length < 32 || !env.WHIMWREN_STORAGE_VAULT_KEYS) return { status: "unavailable" };
     const issuerHash = await sha256(issuer);
     const rpc = async (input: Record<string, unknown>) => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_refresh_worker_v1", {
       method: "POST", body: JSON.stringify({ p_issuer_hash: issuerHash, p_input: input }),
       signal: AbortSignal.timeout(10000), redirect: "manual",
     }) as Record<string, unknown>;
     if (storageDemandPolicy.idle_scheduler_enabled) return runStorageDemandRenewalScheduled({
-      client_id:env.CLUED_STORAGE_GOOGLE_CLIENT_ID??"",client_secret:env.CLUED_STORAGE_GOOGLE_CLIENT_SECRET??"",
-      vault:JSON.parse(env.CLUED_STORAGE_VAULT_KEYS),refresh_rpc:rpc,
+      client_id:env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID??"",client_secret:env.WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET??"",
+      vault:JSON.parse(env.WHIMWREN_STORAGE_VAULT_KEYS),refresh_rpc:rpc,
     });
     const due = await rpc({ action: "due" });
     if (!Array.isArray(due.connections) || due.connections.length > 10 || !due.connections.every(c => typeof c === "string")) return { status: "unavailable" };
@@ -860,8 +860,8 @@ export async function runStorageRefreshScheduled(env: ContinuityEnv) {
       console.warn(JSON.stringify({ event: "storage_refresh_root_busy", connections: Number(due.root_busy) }));
     const pendingExpired=Number.isSafeInteger(due.pending_expired) && Number(due.pending_expired)>0 ? Number(due.pending_expired) : 0;
     if (due.connections.length===0) return {status:pendingExpired?"attention_required":"ok",committed:0,unavailable:pendingExpired};
-    const refresher = await createStorageGoogleRefresh({ client_id: env.CLUED_STORAGE_GOOGLE_CLIENT_ID ?? "",
-      client_secret: env.CLUED_STORAGE_GOOGLE_CLIENT_SECRET ?? "", vault: JSON.parse(env.CLUED_STORAGE_VAULT_KEYS), rpc });
+    const refresher = await createStorageGoogleRefresh({ client_id: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID ?? "",
+      client_secret: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET ?? "", vault: JSON.parse(env.WHIMWREN_STORAGE_VAULT_KEYS), rpc });
     let committed = 0, unavailable = Number.isSafeInteger(due.pending_expired) && Number(due.pending_expired)>0 ? Number(due.pending_expired) : 0;
     for (const connection of due.connections) {
       const result = await refresher.run(connection);
@@ -876,8 +876,8 @@ export async function runStorageRefreshScheduled(env: ContinuityEnv) {
 // submit request. Without the binding, or if enqueueing fails, the job runs
 // in place as before; the durable job and its fences are the same either way.
 async function dispatchStorageCloudJob(env: ContinuityEnv, reference: StorageJobReference) {
-  if (env.CLUED_STORAGE_JOB_QUEUE) {
-    try { await env.CLUED_STORAGE_JOB_QUEUE.send({ connection_id: reference.connection_id, job_id: reference.job_id }); return; }
+  if (env.WHIMWREN_STORAGE_JOB_QUEUE) {
+    try { await env.WHIMWREN_STORAGE_JOB_QUEUE.send({ connection_id: reference.connection_id, job_id: reference.job_id }); return; }
     catch { console.warn(JSON.stringify({ event: "storage_job_enqueue_failed" })); }
   }
   await runStorageCloudJob(env, reference);
@@ -907,8 +907,8 @@ export async function runStorageJobQueue(batch: { readonly messages: readonly St
 export async function runStorageRecoveryScheduled(env: ContinuityEnv) {
   if (!storageScheduleEnabled.recovery(env)) return { status: "disabled" };
   try {
-    const issuer = env.CLUED_STORAGE_CONNECTOR_ISSUER;
-    if (!issuer || issuer.length < 32 || !env.CLUED_STORAGE_VAULT_KEYS) return { status: "unavailable" };
+    const issuer = env.WHIMWREN_STORAGE_CONNECTOR_ISSUER;
+    if (!issuer || issuer.length < 32 || !env.WHIMWREN_STORAGE_VAULT_KEYS) return { status: "unavailable" };
     const issuerHash = await sha256(issuer);
     const recoveryRpc = async (input: Record<string, unknown>) => await supabaseRequest(env,
       "/rest/v1/rpc/clued_storage_scheduled_recovery_v2", {
@@ -937,9 +937,9 @@ export async function runStorageRecoveryScheduled(env: ContinuityEnv) {
           Object.keys(job).sort().join(",") === "connection_id,job_id" &&
           typeof job.connection_id === "string" && uuid.test(job.connection_id) &&
           typeof job.job_id === "string" && uuid.test(job.job_id))) return { status: "unavailable" };
-    const refresher = env.CLUED_STORAGE_REFRESH_V1 === "true" && due.jobs.length ? await createStorageGoogleRefresh({
-      client_id: env.CLUED_STORAGE_GOOGLE_CLIENT_ID ?? "", client_secret: env.CLUED_STORAGE_GOOGLE_CLIENT_SECRET ?? "",
-      vault: JSON.parse(env.CLUED_STORAGE_VAULT_KEYS),
+    const refresher = env.WHIMWREN_STORAGE_REFRESH_V1 === "true" && due.jobs.length ? await createStorageGoogleRefresh({
+      client_id: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID ?? "", client_secret: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET ?? "",
+      vault: JSON.parse(env.WHIMWREN_STORAGE_VAULT_KEYS),
       rpc: async input => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_refresh_worker_v1", {
         method: "POST", body: JSON.stringify({ p_issuer_hash: issuerHash, p_input: input }),
         signal: AbortSignal.timeout(10000), redirect: "manual",
@@ -980,7 +980,7 @@ export async function runStorageRecoveryScheduled(env: ContinuityEnv) {
               descriptor.job_id !== reference.job_id) throw new Error("recovery descriptor unavailable");
           refreshReference = storageRecoveryRefreshReference(descriptor, reference);
           const recovery = await createStorageCloudRecovery({
-            client_id: env.CLUED_STORAGE_GOOGLE_CLIENT_ID ?? "", vault: JSON.parse(env.CLUED_STORAGE_VAULT_KEYS!),
+            client_id: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID ?? "", vault: JSON.parse(env.WHIMWREN_STORAGE_VAULT_KEYS!),
             rpc: recoveryRpc, verified: { descriptor, rpc: verifiedRpc }, absent: { rpc: absentRpc }, report_expiring: true, timeout_ms: 10000,
             report_diagnostic: reportDiagnostic, current_registration: { rpc: recoveryRpc },
           });
@@ -1031,7 +1031,7 @@ export async function runStorageUnattemptedReleaseScheduled(env: ContinuityEnv):
     Promise<{ status: "disabled" | "unavailable" } | { status: "ok"; released: number }> {
   if (!storageScheduleEnabled.unattemptedRelease(env)) return { status: "disabled" };
   try {
-    const issuer = env.CLUED_STORAGE_CONNECTOR_ISSUER;
+    const issuer = env.WHIMWREN_STORAGE_CONNECTOR_ISSUER;
     if (!issuer || issuer.length < 32) return { status: "unavailable" };
     const result = await supabaseRequest(env, "/rest/v1/rpc/clued_storage_release_unattempted_v1", {
       method: "POST", body: JSON.stringify({ p_issuer_hash: await sha256(issuer), p_input: { action: "release" } }),
@@ -1088,7 +1088,7 @@ function mayInvalidateApprovedProjection(request: Request) {
 }
 
 function p5GatewayToken(env: ContinuityEnv) {
-  const token = env.CLUED_P5_GATEWAY_TOKEN?.trim();
+  const token = env.WHIMWREN_P5_GATEWAY_TOKEN?.trim();
   if (!token) throw new HttpError(503, "BeamingFace P5 gateway is not configured.");
   return token;
 }
@@ -1202,26 +1202,26 @@ async function callP5Mutation(
 }
 
 function storageOnboardEnabled(env: ContinuityEnv) {
-  return env.CLUED_STORAGE_ACCOUNT_V1 === "true" && env.CLUED_STORAGE_GOOGLE_V1 === "true" && env.CLUED_STORAGE_ONBOARD_V1 === "true";
+  return env.WHIMWREN_STORAGE_ACCOUNT_V1 === "true" && env.WHIMWREN_STORAGE_GOOGLE_V1 === "true" && env.WHIMWREN_STORAGE_ONBOARD_V1 === "true";
 }
 /** Browser Picker configuration, or null when the Owner has not configured it. */
 export function storagePickerConfiguration(env: ContinuityEnv) {
-  const apiKey = env.CLUED_STORAGE_GOOGLE_PICKER_API_KEY ?? "", appId = env.CLUED_STORAGE_GOOGLE_CLOUD_PROJECT_NUMBER ?? "";
-  const clientId = env.CLUED_STORAGE_GOOGLE_CLIENT_ID ?? "";
+  const apiKey = env.WHIMWREN_STORAGE_GOOGLE_PICKER_API_KEY ?? "", appId = env.WHIMWREN_STORAGE_GOOGLE_CLOUD_PROJECT_NUMBER ?? "";
+  const clientId = env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID ?? "";
   if (!/^[A-Za-z0-9_-]{20,100}$/.test(apiKey) || !/^[0-9]{6,20}$/.test(appId) || !/^[A-Za-z0-9._-]{1,255}$/.test(clientId)) return null;
   return { api_key: apiKey, app_id: appId, client_id: clientId };
 }
 async function storageOnboardRuntime(env: ContinuityEnv, token: string) {
-  const issuer = env.CLUED_STORAGE_CONNECTOR_ISSUER;
-  if (!issuer || issuer.length < 32 || !env.CLUED_STORAGE_VAULT_KEYS) throw new Error("Unavailable");
+  const issuer = env.WHIMWREN_STORAGE_CONNECTOR_ISSUER;
+  if (!issuer || issuer.length < 32 || !env.WHIMWREN_STORAGE_VAULT_KEYS) throw new Error("Unavailable");
   const rpc = async (value: Record<string, unknown>) => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_onboard_v1", {
     method: "POST", userToken: token, redirect: "manual", signal: AbortSignal.timeout(15000),
     body: JSON.stringify({ p_issuer_secret: issuer, p_input: value }),
   }) as Record<string, unknown>;
-  const onboard = await createStorageGoogleOnboard({ client_id: env.CLUED_STORAGE_GOOGLE_CLIENT_ID ?? "",
-    client_secret: env.CLUED_STORAGE_GOOGLE_CLIENT_SECRET ?? "", redirect_uri: env.CLUED_STORAGE_GOOGLE_REDIRECT_URI ?? "",
-    vault: JSON.parse(env.CLUED_STORAGE_VAULT_KEYS), rpc, picker_configured: storagePickerConfiguration(env) !== null,
-    refresh_available: env.CLUED_STORAGE_REFRESH_V1 === "true" });
+  const onboard = await createStorageGoogleOnboard({ client_id: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID ?? "",
+    client_secret: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET ?? "", redirect_uri: env.WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI ?? "",
+    vault: JSON.parse(env.WHIMWREN_STORAGE_VAULT_KEYS), rpc, picker_configured: storagePickerConfiguration(env) !== null,
+    refresh_available: env.WHIMWREN_STORAGE_REFRESH_V1 === "true" });
   return { rpc, onboard };
 }
 
@@ -1239,13 +1239,13 @@ async function requireSupabaseUser(request: Request, env: ContinuityEnv) {
 }
 
 async function storageOwnerLifecycleRuntime(env: ContinuityEnv, token: string) {
-  const issuer = env.CLUED_STORAGE_CONNECTOR_ISSUER;
-  if (!issuer || issuer.length < 32 || !env.CLUED_STORAGE_VAULT_KEYS) throw new Error("Unavailable");
-  const vault = JSON.parse(env.CLUED_STORAGE_VAULT_KEYS);
+  const issuer = env.WHIMWREN_STORAGE_CONNECTOR_ISSUER;
+  if (!issuer || issuer.length < 32 || !env.WHIMWREN_STORAGE_VAULT_KEYS) throw new Error("Unavailable");
+  const vault = JSON.parse(env.WHIMWREN_STORAGE_VAULT_KEYS);
   const oauth = await createStorageGoogleOAuth({
-    client_id: env.CLUED_STORAGE_GOOGLE_CLIENT_ID ?? "",
-    client_secret: env.CLUED_STORAGE_GOOGLE_CLIENT_SECRET ?? "",
-    redirect_uri: env.CLUED_STORAGE_GOOGLE_REDIRECT_URI ?? "", vault,
+    client_id: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID ?? "",
+    client_secret: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET ?? "",
+    redirect_uri: env.WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI ?? "", vault,
     rpc: async value => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_oauth_v1", {
       method: "POST", userToken: token, redirect: "manual", signal: AbortSignal.timeout(10000),
       body: JSON.stringify({ p_issuer_hash: await sha256(issuer), p_input: value }),
@@ -1840,7 +1840,7 @@ function publishTool<T extends (typeof tools)[number]>(tool: T) {
   };
 }
 
-export function publicMcpTools(env: Pick<ContinuityEnv, "PROJECT_VIEWS_V2" | "P5_TENANT_WRITES" | "CLUED_WORK_CLAIMS_V1" | "CLUED_OWNER_REQUESTS_V1" | "CLUED_AGENT_MESSAGES_V1" | "CLUED_DEVELOPMENT_CONTEXT_V14" | "CLUED_STORAGE_ACCOUNT_V1" | "CLUED_STORAGE_JOBS_V1" | "CLUED_STORAGE_GOOGLE_V1" | "CLUED_STORAGE_READ_V1" | "CLUED_STORAGE_JOBS_V2" | "CLUED_STORAGE_BINARY_V1" | "CLUED_INTEGRATION_RUNTIME_V1" | "CLUED_MODEL_DOMAIN_SOURCE_V1" | "CLUED_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1">) {
+export function publicMcpTools(env: Pick<ContinuityEnv, "PROJECT_VIEWS_V2" | "P5_TENANT_WRITES" | "WHIMWREN_WORK_CLAIMS_V1" | "WHIMWREN_OWNER_REQUESTS_V1" | "WHIMWREN_AGENT_MESSAGES_V1" | "WHIMWREN_DEVELOPMENT_CONTEXT_V14" | "WHIMWREN_STORAGE_ACCOUNT_V1" | "WHIMWREN_STORAGE_JOBS_V1" | "WHIMWREN_STORAGE_GOOGLE_V1" | "WHIMWREN_STORAGE_READ_V1" | "WHIMWREN_STORAGE_JOBS_V2" | "WHIMWREN_STORAGE_BINARY_V1" | "WHIMWREN_INTEGRATION_RUNTIME_V1" | "WHIMWREN_MODEL_DOMAIN_SOURCE_V1" | "WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1">) {
   const existing = tools.filter((tool) =>
     (!(tool.name in recordRpcByTool || tool.name in informationFlowRpcByTool) || recordsV2Enabled(env))
     && (!(tool.name in p5RpcByTool) || p5TenantWritesEnabled(env))
@@ -1862,15 +1862,15 @@ export function publicMcpTools(env: Pick<ContinuityEnv, "PROJECT_VIEWS_V2" | "P5
 
 // StorageFullCapability.v0.1 P1. Independent of the write/job flags: turning
 // reads on or off never changes the write tools, and vice versa.
-function storageReadEnabled(env: Pick<ContinuityEnv, "CLUED_STORAGE_ACCOUNT_V1" | "CLUED_STORAGE_GOOGLE_V1" | "CLUED_STORAGE_READ_V1">) {
-  return env.CLUED_STORAGE_ACCOUNT_V1 === "true" && env.CLUED_STORAGE_GOOGLE_V1 === "true" && env.CLUED_STORAGE_READ_V1 === "true";
+function storageReadEnabled(env: Pick<ContinuityEnv, "WHIMWREN_STORAGE_ACCOUNT_V1" | "WHIMWREN_STORAGE_GOOGLE_V1" | "WHIMWREN_STORAGE_READ_V1">) {
+  return env.WHIMWREN_STORAGE_ACCOUNT_V1 === "true" && env.WHIMWREN_STORAGE_GOOGLE_V1 === "true" && env.WHIMWREN_STORAGE_READ_V1 === "true";
 }
 
 async function callStorageRead(request: Request, env: ContinuityEnv, args: unknown, tool: "browse" | "content") {
   const token = bearerToken(request);
   if (!token || !/^clued_bnd_[A-Za-z0-9_-]{32,}$/.test(token)) throw new StorageReadError("storage_read_unavailable");
-  const issuer = env.CLUED_STORAGE_CONNECTOR_ISSUER;
-  if (!issuer || issuer.length < 32 || !env.CLUED_STORAGE_VAULT_KEYS || !env.CLUED_STORAGE_READ_RECEIPT_KEYS || !env.CLUED_STORAGE_READ_CURSOR_KEY)
+  const issuer = env.WHIMWREN_STORAGE_CONNECTOR_ISSUER;
+  if (!issuer || issuer.length < 32 || !env.WHIMWREN_STORAGE_VAULT_KEYS || !env.WHIMWREN_STORAGE_READ_RECEIPT_KEYS || !env.WHIMWREN_STORAGE_READ_CURSOR_KEY)
     throw new StorageReadError("storage_read_unavailable");
   const issuerHash = await sha256(issuer);
   let agent: Awaited<ReturnType<typeof createStorageReadAgent>>;
@@ -1883,8 +1883,8 @@ async function callStorageRead(request: Request, env: ContinuityEnv, args: unkno
         signal:AbortSignal.timeout(10000),redirect:"manual",
       }) as Record<string,unknown>;
     });
-    agent = await createStorageReadAgent({ client_id: env.CLUED_STORAGE_GOOGLE_CLIENT_ID ?? "", vault: JSON.parse(env.CLUED_STORAGE_VAULT_KEYS),
-      receipt_keys: JSON.parse(env.CLUED_STORAGE_READ_RECEIPT_KEYS), cursor_key: env.CLUED_STORAGE_READ_CURSOR_KEY,
+    agent = await createStorageReadAgent({ client_id: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID ?? "", vault: JSON.parse(env.WHIMWREN_STORAGE_VAULT_KEYS),
+      receipt_keys: JSON.parse(env.WHIMWREN_STORAGE_READ_RECEIPT_KEYS), cursor_key: env.WHIMWREN_STORAGE_READ_CURSOR_KEY,
       // §4.5: PDFs are parsed only by the extractor Worker behind this service binding.
       pdf_extractor: env.PDF_EXTRACTOR,
       credential_preflight:demand ? input=>demand.agent(input) : undefined,
@@ -1904,7 +1904,7 @@ async function callStorageJob(request: Request, env: ContinuityEnv, input: Recor
   if (!storageJobsEnabled(env)) throw new HttpError(404, "Storage jobs are disabled.");
   const token = bearerToken(request);
   if (!token || !/^clued_bnd_[A-Za-z0-9_-]{32,}$/.test(token)) throw new HttpError(403, "A valid Clued Binding is required.");
-  const jobsRpc=env.CLUED_STORAGE_JOBS_V2==="true"
+  const jobsRpc=env.WHIMWREN_STORAGE_JOBS_V2==="true"
     ? "clued_storage_jobs_router_v2" : "clued_storage_jobs_v1";
   let raw: unknown;
   try {
@@ -2778,7 +2778,7 @@ function withAuthorityCapture(name: string, value: unknown): unknown {
 }
 
 // Work Claim Admission v0.1 §4.2: contract version/hash are returned on every
-// successful resume. Only the live-claims read is gated by CLUED_WORK_CLAIMS_V1;
+// successful resume. Only the live-claims read is gated by WHIMWREN_WORK_CLAIMS_V1;
 // its failure is reported in the result, never thrown into the resume.
 async function callWorkClaimsActive(request: Request, env: ContinuityEnv, scope: string) {
   const token = bearerToken(request);
@@ -3483,7 +3483,7 @@ async function handleContinuityRequestInner(
       // native Owner only; credential renewal is confined to the original
       // unsettled job. It never enters the normal executor or replays an effect.
       const headers = { ...corsHeaders(request), "cache-control": "no-store" };
-      if (env.CLUED_STORAGE_ACCOUNT_V1 !== "true" || env.CLUED_STORAGE_GOOGLE_V1 !== "true") return json({ error: "Not found." }, 404, headers);
+      if (env.WHIMWREN_STORAGE_ACCOUNT_V1 !== "true" || env.WHIMWREN_STORAGE_GOOGLE_V1 !== "true") return json({ error: "Not found." }, 404, headers);
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
       if (request.method !== "POST") return json({ error: "Method not allowed." }, 405, { ...headers, allow: "POST, OPTIONS" });
       const { token } = await requireSupabaseUser(request, env);
@@ -3495,7 +3495,7 @@ async function handleContinuityRequestInner(
       let reviewMutationDispatched = false;
       let recoveryStage: RecoveryStage = "request";
       try {
-        const input = await parseBody(request), issuer = env.CLUED_STORAGE_CONNECTOR_ISSUER;
+        const input = await parseBody(request), issuer = env.WHIMWREN_STORAGE_CONNECTOR_ISSUER;
         const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
         const finalReview = input.action === "review_accept" || input.action === "review_abandon";
         const reviewKeys = ["action", "connection_id", "job_id", "base_version", "source_receipt_id", "confirmed", "observation_id"];
@@ -3533,11 +3533,11 @@ async function handleContinuityRequestInner(
           (result.observation_id ?? null) === (input.observation_id ?? null);
         let refreshAttempted = false, refreshReference = reference;
         const refreshOriginalOnce = async () => {
-          if (refreshAttempted || env.CLUED_STORAGE_REFRESH_V1 !== "true" || !env.CLUED_STORAGE_VAULT_KEYS) return false;
+          if (refreshAttempted || env.WHIMWREN_STORAGE_REFRESH_V1 !== "true" || !env.WHIMWREN_STORAGE_VAULT_KEYS) return false;
           refreshAttempted = true;
           try {
-            const refresh = await createStorageGoogleRefresh({ client_id: env.CLUED_STORAGE_GOOGLE_CLIENT_ID ?? "",
-              client_secret: env.CLUED_STORAGE_GOOGLE_CLIENT_SECRET ?? "", vault: JSON.parse(env.CLUED_STORAGE_VAULT_KEYS),
+            const refresh = await createStorageGoogleRefresh({ client_id: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID ?? "",
+              client_secret: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET ?? "", vault: JSON.parse(env.WHIMWREN_STORAGE_VAULT_KEYS),
               rpc: async value => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_refresh_worker_v1", {
                 method: "POST", body: JSON.stringify({ p_issuer_hash: issuerHash, p_input: value }), redirect: "manual", signal: AbortSignal.timeout(10000),
               }) as Record<string, unknown> });
@@ -3549,7 +3549,7 @@ async function handleContinuityRequestInner(
           const attempt = async () => {
             if (reviewOwnerStatus.status === "resolved") return reviewOwnerStatus;
             if (reviewOwnerStatus.review_available !== true) throw new HttpError(409, "Review changed.");
-            if (!env.CLUED_STORAGE_VAULT_KEYS) throw new Error("DRIVE_CREDENTIAL_UNAVAILABLE");
+            if (!env.WHIMWREN_STORAGE_VAULT_KEYS) throw new Error("DRIVE_CREDENTIAL_UNAVAILABLE");
             if (revalidate && (revalidate.base_version !== reviewOwnerStatus.base_version ||
                 revalidate.source_receipt_id !== reviewOwnerStatus.source_receipt_id)) throw new HttpError(409, "Review changed.");
             recoveryStage = "descriptor";
@@ -3561,8 +3561,8 @@ async function handleContinuityRequestInner(
               throw new HttpError(409, "Review changed.");
             refreshReference = storageRecoveryRefreshReference(descriptor, reference);
             recoveryStage = "verification";
-            const review = await createStorageRecoveryReview({ client_id: env.CLUED_STORAGE_GOOGLE_CLIENT_ID ?? "",
-              vault: JSON.parse(env.CLUED_STORAGE_VAULT_KEYS), descriptor, source_receipt_id: String(reviewOwnerStatus.source_receipt_id),
+            const review = await createStorageRecoveryReview({ client_id: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID ?? "",
+              vault: JSON.parse(env.WHIMWREN_STORAGE_VAULT_KEYS), descriptor, source_receipt_id: String(reviewOwnerStatus.source_receipt_id),
               rpc: async value => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_scheduled_recovery_v2", {
                 method: "POST", redirect: "manual", signal: AbortSignal.timeout(10000),
                 body: JSON.stringify({ p_issuer_hash: issuerHash, p_input: value }),
@@ -3611,7 +3611,7 @@ async function handleContinuityRequestInner(
         }
         if (["committed", "cancelled", "denied"].includes(String(ownerStatus.status))) return json(ownerStatus, 200, headers);
         recoveryStage = "credential";
-        if (!env.CLUED_STORAGE_VAULT_KEYS) throw new Error("Unavailable");
+        if (!env.WHIMWREN_STORAGE_VAULT_KEYS) throw new Error("Unavailable");
         // Owner lookup above prevents the fixed issuer bridge from becoming a
         // cross-account recovery endpoint. This branch never calls the executor.
         const verifiedRpc = async (value: Record<string, unknown>) => await supabaseRequest(env,
@@ -3656,8 +3656,8 @@ async function handleContinuityRequestInner(
           if (accountDescriptor.status !== "recovery_only") throw new Error("Unavailable");
         }
         if (accountDescriptor) refreshReference = storageRecoveryRefreshReference(accountDescriptor, reference);
-        const recovery = await createStorageCloudRecovery({ client_id: env.CLUED_STORAGE_GOOGLE_CLIENT_ID ?? "",
-          vault: JSON.parse(env.CLUED_STORAGE_VAULT_KEYS!),
+        const recovery = await createStorageCloudRecovery({ client_id: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID ?? "",
+          vault: JSON.parse(env.WHIMWREN_STORAGE_VAULT_KEYS!),
           rpc: async value => value.action === "reconcile_before" ? await supabaseRequest(env,
             "/rest/v1/rpc/clued_storage_scheduled_recovery_v2", {
               method: "POST", redirect: "manual", signal: AbortSignal.timeout(10000),
@@ -3728,19 +3728,19 @@ async function handleContinuityRequestInner(
     }
     if (url.pathname === "/v1/storage/google/probe") {
       validateOrigin(request, env);
-      if (env.CLUED_STORAGE_ACCOUNT_V1 !== "true" || env.CLUED_STORAGE_GOOGLE_V1 !== "true") return json({ error: "Not found." }, 404);
+      if (env.WHIMWREN_STORAGE_ACCOUNT_V1 !== "true" || env.WHIMWREN_STORAGE_GOOGLE_V1 !== "true") return json({ error: "Not found." }, 404);
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(request) });
       if (request.method !== "POST") return json({ error: "Method not allowed." }, 405, { allow: "POST, OPTIONS" });
       const { user, token } = await requireSupabaseUser(request, env);
       try {
-        const input = await parseBody(request), issuer = env.CLUED_STORAGE_CONNECTOR_ISSUER;
-        if (!issuer || issuer.length < 32 || !env.CLUED_STORAGE_VAULT_KEYS) throw new Error("Unavailable");
+        const input = await parseBody(request), issuer = env.WHIMWREN_STORAGE_CONNECTOR_ISSUER;
+        if (!issuer || issuer.length < 32 || !env.WHIMWREN_STORAGE_VAULT_KEYS) throw new Error("Unavailable");
         const demand=await storageDemandRuntime(env,async prepared=>await supabaseRequest(env,"/rest/v1/rpc/clued_storage_owner_lifecycle_v1",{
           method:"POST",userToken:token,redirect:"manual",signal:AbortSignal.timeout(10000),
           body:JSON.stringify({p_issuer_hash:await sha256(issuer),p_input:{action:"prepare_credential",connection_id:prepared.connection_id,operation:"probe"}}),
         }) as Record<string,unknown>);
-        const probe = await createStorageGoogleProbe({ client_id: env.CLUED_STORAGE_GOOGLE_CLIENT_ID ?? "",
-          vault: JSON.parse(env.CLUED_STORAGE_VAULT_KEYS),
+        const probe = await createStorageGoogleProbe({ client_id: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID ?? "",
+          vault: JSON.parse(env.WHIMWREN_STORAGE_VAULT_KEYS),
           credential_preflight:demand ? connection=>demand.owner(user.id,connection,"probe") : undefined,
           rpc: async value => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_directory_probe_v1", {
             method: "POST", userToken: token, redirect: "manual", signal: AbortSignal.timeout(10000),
@@ -3757,7 +3757,7 @@ async function handleContinuityRequestInner(
       "/v1/storage/google/recovery/auto-start", "/v1/storage/google/recovery/auto-target",
       "/v1/storage/google/recovery/inspect"].includes(url.pathname)) {
       validateOrigin(request, env);
-      if (env.CLUED_STORAGE_ACCOUNT_V1 !== "true" || env.CLUED_STORAGE_GOOGLE_V1 !== "true") return json({ error: "Not found." }, 404);
+      if (env.WHIMWREN_STORAGE_ACCOUNT_V1 !== "true" || env.WHIMWREN_STORAGE_GOOGLE_V1 !== "true") return json({ error: "Not found." }, 404);
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(request) });
       if (request.method !== "POST") return json({ error: "Method not allowed." }, 405, { allow: "POST, OPTIONS" });
       const maintenance = storageOAuthStartMaintenance(env, url.pathname, corsHeaders(request));
@@ -3765,16 +3765,16 @@ async function handleContinuityRequestInner(
       const { token } = await requireSupabaseUser(request, env);
       try {
         const input = await parseBody(request);
-        const issuer = env.CLUED_STORAGE_CONNECTOR_ISSUER;
-        if (!issuer || issuer.length < 32 || !env.CLUED_STORAGE_VAULT_KEYS) throw new Error("Unavailable");
+        const issuer = env.WHIMWREN_STORAGE_CONNECTOR_ISSUER;
+        if (!issuer || issuer.length < 32 || !env.WHIMWREN_STORAGE_VAULT_KEYS) throw new Error("Unavailable");
         const recoveryStart = url.pathname === "/v1/storage/google/recovery/start" || url.pathname === "/v1/storage/google/recovery/auto-start";
         const autoStart = url.pathname === "/v1/storage/google/recovery/auto-start";
         if (recoveryStart && (Object.keys(input).length !== 2 || typeof input.connection_id !== "string" || typeof input.job_id !== "string")) throw new Error("Invalid");
         const configuration = {
-          client_id: env.CLUED_STORAGE_GOOGLE_CLIENT_ID ?? "",
-          client_secret: env.CLUED_STORAGE_GOOGLE_CLIENT_SECRET ?? "",
-          redirect_uri: env.CLUED_STORAGE_GOOGLE_REDIRECT_URI ?? "",
-          vault: JSON.parse(env.CLUED_STORAGE_VAULT_KEYS),
+          client_id: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID ?? "",
+          client_secret: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET ?? "",
+          redirect_uri: env.WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI ?? "",
+          vault: JSON.parse(env.WHIMWREN_STORAGE_VAULT_KEYS),
           // N0: a claimed onboard attempt completes through the onboard runtime.
           ...(url.pathname === "/v1/storage/google/complete" && storageOnboardEnabled(env)
             ? { onboard: (await storageOnboardRuntime(env, token)).onboard } : {}),
@@ -3828,7 +3828,7 @@ async function handleContinuityRequestInner(
               ("default_refresh" in input && typeof input.default_refresh !== "boolean") ||
               ("normal_use" in input && !consentOf(input.normal_use)) || ("full_scope" in input && !consentOf(input.full_scope)) ||
               ("normal_use" in input && "full_scope" in input)) throw new Error("Invalid");
-          if (input.default_refresh === true && env.CLUED_STORAGE_REFRESH_V1 !== "true") throw new Error("Unavailable");
+          if (input.default_refresh === true && env.WHIMWREN_STORAGE_REFRESH_V1 !== "true") throw new Error("Unavailable");
           const consent = (input.normal_use ?? input.full_scope) as Record<string, unknown> | undefined;
           result = await (await createStorageGoogleOAuth(configuration)).start(input.connection_id, input.default_refresh === true,
             input.normal_use ? "normal" : input.full_scope ? "full" : "keep",
@@ -3875,7 +3875,7 @@ async function handleContinuityRequestInner(
           const listed = await rpc({ action: "list" });
           const picker = storagePickerConfiguration(env);
           result = { enabled: true, disclosure_version: ONBOARD_DISCLOSURE_VERSION, allowed: listed.allowed === true,
-            picker, ...(picker ? {} : { picker_reason: "picker_unconfigured" }), refresh_available: env.CLUED_STORAGE_REFRESH_V1 === "true",
+            picker, ...(picker ? {} : { picker_reason: "picker_unconfigured" }), refresh_available: env.WHIMWREN_STORAGE_REFRESH_V1 === "true",
             refresh_token_count: listed.refresh_token_count, attempts: listed.attempts };
         } else if (url.pathname.endsWith("/begin")) {
           result = await onboard.begin(String(user.id), input as never);
@@ -3893,7 +3893,7 @@ async function handleContinuityRequestInner(
     }
     if (url.pathname === "/v1/storage/jobs") {
       validateOrigin(request, env);
-      if (env.CLUED_STORAGE_ACCOUNT_V1 !== "true" || env.CLUED_STORAGE_JOBS_V1 !== "true") return json({ error: "Not found." }, 404);
+      if (env.WHIMWREN_STORAGE_ACCOUNT_V1 !== "true" || env.WHIMWREN_STORAGE_JOBS_V1 !== "true") return json({ error: "Not found." }, 404);
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(request) });
       if (request.method !== "POST") return json({ error: "Method not allowed." }, 405, { allow: "POST, OPTIONS" });
       const token = bearerToken(request);
@@ -3909,7 +3909,7 @@ async function handleContinuityRequestInner(
     if (url.pathname === "/v1/storage/owner") {
       validateOrigin(request, env);
       const headers = { ...corsHeaders(request), "cache-control": "no-store" };
-      if (env.CLUED_STORAGE_ACCOUNT_V1 !== "true") return json({ error: "Not found." }, 404, headers);
+      if (env.WHIMWREN_STORAGE_ACCOUNT_V1 !== "true") return json({ error: "Not found." }, 404, headers);
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
       if (request.method !== "POST") return json({ error: "Method not allowed." }, 405, { ...headers, allow: "POST, OPTIONS" });
       const { token } = await requireSupabaseUser(request, env);
@@ -3927,7 +3927,7 @@ async function handleContinuityRequestInner(
         if (input.action === "connections" && Array.isArray(result.connections)) {
           // This flag reflects the Worker gate at the time of this read. Every
           // real job still rechecks the database switch and all exact authority.
-          return json({ ...result, worker_execution_enabled: env.CLUED_STORAGE_EXECUTOR_V1 === "true" },
+          return json({ ...result, worker_execution_enabled: env.WHIMWREN_STORAGE_EXECUTOR_V1 === "true" },
             200, headers);
         }
         return json(result, 200, headers);
@@ -3947,7 +3947,7 @@ async function handleContinuityRequestInner(
             : url.pathname === "/v1/storage/trash-confirmation" ? "clued_storage_trash_confirmation_v1" : "clued_storage_write_access_v1";
       validateOrigin(request, env);
       const headers = { ...corsHeaders(request), "cache-control": "no-store" };
-      if (env.CLUED_STORAGE_ACCOUNT_V1 !== "true") return json({ error: "Not found." }, 404, headers);
+      if (env.WHIMWREN_STORAGE_ACCOUNT_V1 !== "true") return json({ error: "Not found." }, 404, headers);
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
       if (request.method !== "POST") return json({ error: "Method not allowed." }, 405, { ...headers, allow: "POST, OPTIONS" });
       const { token } = await requireSupabaseUser(request, env);
@@ -3972,7 +3972,7 @@ async function handleContinuityRequestInner(
     if (url.pathname === "/v1/storage/lifecycle") {
       validateOrigin(request, env);
       const headers = { ...corsHeaders(request), "cache-control": "no-store" };
-      if (env.CLUED_STORAGE_ACCOUNT_V1 !== "true" || env.CLUED_STORAGE_GOOGLE_V1 !== "true") return json({ error: "Not found." }, 404, headers);
+      if (env.WHIMWREN_STORAGE_ACCOUNT_V1 !== "true" || env.WHIMWREN_STORAGE_GOOGLE_V1 !== "true") return json({ error: "Not found." }, 404, headers);
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
       if (request.method !== "POST") return json({ error: "Method not allowed." }, 405, { ...headers, allow: "POST, OPTIONS" });
       const { user, token } = await requireSupabaseUser(request, env);
@@ -3984,7 +3984,7 @@ async function handleContinuityRequestInner(
         const action = input.action;
         const body = Object.fromEntries(Object.entries(input).filter(([key]) => key !== "action"));
         let result;
-        if (action === "list" && Object.keys(body).length === 0) result = { ...await runtime.list(user.id), worker_execution_enabled: env.CLUED_STORAGE_EXECUTOR_V1 === "true" };
+        if (action === "list" && Object.keys(body).length === 0) result = { ...await runtime.list(user.id), worker_execution_enabled: env.WHIMWREN_STORAGE_EXECUTOR_V1 === "true" };
         else if (action === "reconnect") result = await runtime.reconnect(user.id, body as OwnerReconnectInput);
         else if (action === "delete") result = await runtime.delete(user.id, body as OwnerDeleteInput);
         else if (action === "preview_delete" && Object.keys(body).length === 1 && typeof body.connection_id === "string") result = await runtime.previewDelete(user.id, body.connection_id);
@@ -3998,8 +3998,8 @@ async function handleContinuityRequestInner(
     }
     if (url.pathname === "/v1/storage/account" || url.pathname === "/v1/storage/refresh") {
       validateOrigin(request, env);
-      if (env.CLUED_STORAGE_ACCOUNT_V1 !== "true") return json({ error: "Not found." }, 404);
-      if (url.pathname.endsWith("/refresh") && env.CLUED_STORAGE_REFRESH_V1 !== "true") return json({ error: "Not found." }, 404);
+      if (env.WHIMWREN_STORAGE_ACCOUNT_V1 !== "true") return json({ error: "Not found." }, 404);
+      if (url.pathname.endsWith("/refresh") && env.WHIMWREN_STORAGE_REFRESH_V1 !== "true") return json({ error: "Not found." }, 404);
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(request) });
       if (request.method !== "POST") return json({ error: "Method not allowed." }, 405, { allow: "POST, OPTIONS" });
       const { token } = await requireSupabaseUser(request, env);
@@ -4018,7 +4018,7 @@ async function handleContinuityRequestInner(
     if (url.pathname === "/v1/storage/policy-transition") {
       validateOrigin(request, env);
       const headers = { ...corsHeaders(request), "cache-control": "no-store" };
-      if (env.CLUED_STORAGE_POLICY_TRANSITION_V2 !== "true" || env.CLUED_STORAGE_ACCOUNT_V1 !== "true") {
+      if (env.WHIMWREN_STORAGE_POLICY_TRANSITION_V2 !== "true" || env.WHIMWREN_STORAGE_ACCOUNT_V1 !== "true") {
         return json({ error: "Not found." }, 404, headers);
       }
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
@@ -4026,7 +4026,7 @@ async function handleContinuityRequestInner(
       const { token } = await requireSupabaseUser(request, env);
       try {
         const input = await parseBody(request);
-        const issuer = env.CLUED_STORAGE_CONNECTOR_ISSUER;
+        const issuer = env.WHIMWREN_STORAGE_CONNECTOR_ISSUER;
         const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
         const sha = /^[0-9a-f]{64}$/;
         const action = input.action;

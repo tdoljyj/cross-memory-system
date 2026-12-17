@@ -8,10 +8,10 @@ const alias = 'https://native.pixelgrav.com';
 const callback = '/storage/google/callback';
 const pages = ['/storage', '/storage/admin', '/storage/connections', '/storage/onboard', callback];
 const environment = changes => Object.freeze({
-  CLUED_OAUTH_ORIGIN: legacy,
-  KOOYUMI_OAUTH_ORIGIN: current,
-  CLUED_WEB_ORIGINS: current + ', ' + alias,
-  CLUED_STORAGE_GOOGLE_REDIRECT_URI: legacy + callback,
+  WHIMWREN_OAUTH_ORIGIN: legacy,
+  WHIMWREN_ALT_OAUTH_ORIGIN: current,
+  WHIMWREN_WEB_ORIGINS: current + ', ' + alias,
+  WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI: legacy + callback,
   ...changes,
 });
 
@@ -33,7 +33,7 @@ function redirect(request, env, target) {
 test('storage navigation keeps both domains on the configured Google callback session origin', () => {
   for (const target of [legacy, current]) {
     const source = target === legacy ? current : legacy;
-    const env = environment({ CLUED_STORAGE_GOOGLE_REDIRECT_URI: target + callback });
+    const env = environment({ WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI: target + callback });
     for (const page of pages) {
       for (const method of ['GET', 'HEAD']) {
         redirect(new Request(source + page + '?state=opaque&code=private-code', { method }), env, target);
@@ -79,7 +79,7 @@ test('uncontrolled origins cannot navigate through this helper even with hostile
       assert.equal(routeStorageOrigin(request, env), null);
     }
   }
-  const invalidSources = environment({ KOOYUMI_OAUTH_ORIGIN: current + '/', CLUED_WEB_ORIGINS: 'http://kooyumi.pixelgrav.com' });
+  const invalidSources = environment({ WHIMWREN_ALT_OAUTH_ORIGIN: current + '/', WHIMWREN_WEB_ORIGINS: 'http://kooyumi.pixelgrav.com' });
   assert.equal(routeStorageOrigin(new Request(current + '/storage'), invalidSources), null);
 });
 
@@ -128,7 +128,7 @@ test('same-origin storage requests pass through including authenticated mutation
 
 test('an absent callback configuration falls back only to the exact legacy HTTPS origin', () => {
   for (const value of [undefined, '']) {
-    const env = environment({ CLUED_STORAGE_GOOGLE_REDIRECT_URI: value });
+    const env = environment({ WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI: value });
     for (const page of pages) redirect(new Request(current + page), env, legacy);
     assert.equal(routeStorageOrigin(new Request(legacy + '/storage'), env), null);
   }
@@ -140,7 +140,7 @@ test('configured invalid callback addresses fail closed with one safe fixed erro
     'http://clued.pixelgrav.com/storage/google/callback', legacy + '/', legacy + callback + '/',
     legacy + callback + '?state=private', legacy + callback + '#private',
     'https://private-user:private-password@clued.pixelgrav.com/storage/google/callback']) {
-    const env = environment({ CLUED_STORAGE_GOOGLE_REDIRECT_URI: value });
+    const env = environment({ WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI: value });
     for (const origin of [legacy, current, alias]) {
       const response = routeStorageOrigin(new Request(origin + '/storage/onboard'), env);
       assert.equal(response.status, 503);

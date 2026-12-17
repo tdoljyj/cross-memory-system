@@ -2,7 +2,7 @@ import { resolveSupabasePublicConfig } from "../app/supabase-public-config";
 
 /** The database gateway proves the serving Worker; RPCs still authenticate their Binding or issuer. */
 export interface DatabaseGatewayEnv {
-  CLUED_DB_GATEWAY_TOKEN?: string;
+  WHIMWREN_DB_GATEWAY_TOKEN?: string;
   SUPABASE_URL?: string;
   SUPABASE_PUBLISHABLE_KEY?: string;
 }
@@ -17,5 +17,5 @@ export function resolveSupabaseConfig(env: DatabaseGatewayEnv): { url: string; k
 }
 
 export function databaseGatewayToken(env: DatabaseGatewayEnv): string | null {
-  return env.CLUED_DB_GATEWAY_TOKEN?.trim() || null;
+  return env.WHIMWREN_DB_GATEWAY_TOKEN?.trim() || null;
 }

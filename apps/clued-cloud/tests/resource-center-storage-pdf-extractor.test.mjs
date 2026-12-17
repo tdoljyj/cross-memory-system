@@ -9,7 +9,7 @@ import { buildPdfExtractor } from "../scripts/build-pdf-extractor.mjs";
 import { loadPdfExtractorBinding } from "./worker-continuity-loader.mjs";
 import { encryptedPdf, flateLatinPdf, latinPdf, operatorBombPdf, toUnicodeBombPdf } from "./resource-center-storage-pdf.fixture.mjs";
 
-// StorageNormalUse.v0.1 §4.5, Owner decision 7210e5a5: PDFs are parsed only by the extractor Worker clued-storage-pdf,
+// StorageNormalUse.v0.1 §4.5, Owner decision 7210e5a5: PDFs are parsed only by the extractor Worker whimwren-storage-pdf,
 // which the main Worker calls through the PDF_EXTRACTOR service binding (RPC). Client (main side) and extractor entry
 // point in Node, then both Workers under workerd (Miniflare) with a real service binding.
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -242,7 +242,7 @@ test("version skew: the main Worker accepts its extractor version and its neighb
 
 test("configuration: the extractor Worker has no bindings, no public route and a CPU limit; the main Worker binds it by name", async () => {
   const extractor = JSON.parse(await readFile(path.join(root, "wrangler.pdf-extractor.jsonc"), "utf8"));
-  assert.equal(extractor.name, "clued-storage-pdf");
+  assert.equal(extractor.name, "whimwren-storage-pdf");
   assert.equal(extractor.workers_dev, false); assert.equal(extractor.preview_urls, false);
   assert.ok(Number.isInteger(extractor.limits.cpu_ms) && extractor.limits.cpu_ms >= 10000 && extractor.limits.cpu_ms <= 30000);
   assert.deepEqual(extractor.compatibility_flags, ["nodejs_als"]);
@@ -250,7 +250,7 @@ test("configuration: the extractor Worker has no bindings, no public route and a
     "routes", "route", "triggers", "secrets_store_secrets", "analytics_engine_datasets", "browser", "vectorize", "workflows", "send_email", "mtls_certificates", "dispatch_namespaces"])
     assert.equal(key in extractor, false, key);
   const main = JSON.parse(await readFile(path.join(root, "wrangler.production.jsonc"), "utf8"));
-  assert.deepEqual(main.services.find(s => s.binding === "PDF_EXTRACTOR"), { binding: "PDF_EXTRACTOR", service: "clued-storage-pdf" });
+  assert.deepEqual(main.services.find(s => s.binding === "PDF_EXTRACTOR"), { binding: "PDF_EXTRACTOR", service: "whimwren-storage-pdf" });
   // The main Worker's code never imports pdf.js (storage-read-pdf.ts); only the extractor does.
   for (const file of ["worker/storage-read-agent.ts", "worker/continuity.ts", "worker/index.ts", "worker/storage-read-pdf-client.ts", "worker/storage-read-pdf-common.ts"]) {
     const source = await readFile(path.join(root, file), "utf8");
@@ -284,9 +284,9 @@ test("workerd: the main side reads PDF text through a real service binding and f
     compatibilityFlags: flags, manifest: { mainModule: "index.js", modules: { "index.js": { type: "esm", contents } } }, ...(env ? { env } : {}) } });
   const service = worker => ({ type: "worker", worker });
   const runtime = new Miniflare({ host: "127.0.0.1", port: 0, cf: false, telemetry: { enabled: false }, workers: [
-    worker("caller", outputFiles[0].text, { flags: ["nodejs_compat"], env: { PDF_EXTRACTOR: service("clued-storage-pdf"), CRASHING: service("crashing"),
+    worker("caller", outputFiles[0].text, { flags: ["nodejs_compat"], env: { PDF_EXTRACTOR: service("whimwren-storage-pdf"), CRASHING: service("crashing"),
       HANGING: service("hanging"), DEADLOCKED: service("deadlocked"), OLDER: service("older") } }),
-    worker("clued-storage-pdf", await readFile(outfile, "utf8")),
+    worker("whimwren-storage-pdf", await readFile(outfile, "utf8")),
     worker("crashing", stub('async extract() { throw new Error("Worker exceeded memory limit."); }')),
     // Runs past the caller's deadline (a timer keeps it alive), and one that can never finish (workerd ends that call itself).
     worker("hanging", stub("async extract() { await new Promise(resolve => setTimeout(resolve, 5000)); return null; }")),

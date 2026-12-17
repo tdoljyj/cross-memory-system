@@ -5,7 +5,7 @@ import { loadContinuityWorker } from "./worker-continuity-loader.mjs";
 const worker = await loadContinuityWorker();
 const origin = "https://clued.example.invalid";
 const token = "clued_bnd_" + "a".repeat(40);
-const env = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", CLUED_STORAGE_ACCOUNT_V1: "true", CLUED_STORAGE_JOBS_V1: "true", SUPABASE_URL: "https://db.example.invalid", SUPABASE_PUBLISHABLE_KEY: "fixture-public-key" };
+const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_STORAGE_ACCOUNT_V1: "true", WHIMWREN_STORAGE_JOBS_V1: "true", SUPABASE_URL: "https://db.example.invalid", SUPABASE_PUBLISHABLE_KEY: "fixture-public-key" };
 const request = (body, bearer = token) => new Request(origin + "/v1/storage/jobs", {
   method: "POST", headers: { "content-type": "application/json", origin, authorization: "Bearer " + bearer }, body: JSON.stringify(body),
 });
@@ -48,7 +48,7 @@ test("database rejection does not expose payload or internal diagnostics", async
 test("V2 job routing is fixed by server configuration and never retries through legacy", async () => {
   const before = globalThis.fetch; const calls = [];
   const input = { action: "inspect", connection_id: "fixture-connection", job_id: "fixture-job" };
-  const v2 = { ...env, CLUED_STORAGE_JOBS_V2: "true" };
+  const v2 = { ...env, WHIMWREN_STORAGE_JOBS_V2: "true" };
   globalThis.fetch = async (url, init) => {
     calls.push({ url: String(url), body: JSON.parse(init.body) });
     return Response.json({ message: "private-v2-failure", code: "42501" }, { status: 403 });
@@ -67,8 +67,8 @@ test("qualified submit schedules only fixed issuer execution; status reads never
   const before=globalThis.fetch, calls=[], pending=[];
   const ref={connection_id:'20000000-0000-4000-8000-000000000001',job_id:'10000000-0000-4000-8000-000000000001'};
   const secret='synthetic-fixed-issuer-'.repeat(3);
-  const enabled={ CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway",...env,CLUED_STORAGE_GOOGLE_V1:'true',CLUED_STORAGE_EXECUTOR_V1:'true',CLUED_STORAGE_CONNECTOR_ISSUER:secret,
-    CLUED_STORAGE_GOOGLE_CLIENT_ID:'fixture-client',CLUED_STORAGE_VAULT_KEYS:JSON.stringify({current_key_id:'v1',keys:{v1:Buffer.alloc(32,7).toString('base64url')}})};
+  const enabled={ WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",...env,WHIMWREN_STORAGE_GOOGLE_V1:'true',WHIMWREN_STORAGE_EXECUTOR_V1:'true',WHIMWREN_STORAGE_CONNECTOR_ISSUER:secret,
+    WHIMWREN_STORAGE_GOOGLE_CLIENT_ID:'fixture-client',WHIMWREN_STORAGE_VAULT_KEYS:JSON.stringify({current_key_id:'v1',keys:{v1:Buffer.alloc(32,7).toString('base64url')}})};
   globalThis.fetch=async(url,init)=>{
     const body=JSON.parse(init.body);calls.push({url:String(url),body});
     if(String(url).endsWith('/clued_storage_jobs_v1'))return Response.json({...ref,status:'queued',execution_permitted:false});
@@ -90,9 +90,9 @@ test("V2 cloud dispatch never retries a failed account job through the legacy ex
   const before = globalThis.fetch; const calls = []; const pending = [];
   const ref = { connection_id: "20000000-0000-4000-8000-000000000002", job_id: "10000000-0000-4000-8000-000000000002" };
   const issuer = "synthetic-fixed-issuer-".repeat(3);
-  const enabled = { ...env, CLUED_STORAGE_JOBS_V2: "true", CLUED_STORAGE_GOOGLE_V1: "true", CLUED_STORAGE_EXECUTOR_V1: "true",
-    CLUED_STORAGE_CONNECTOR_ISSUER: issuer, CLUED_STORAGE_GOOGLE_CLIENT_ID: "fixture-client",
-    CLUED_STORAGE_VAULT_KEYS: JSON.stringify({ current_key_id: "v1", keys: { v1: Buffer.alloc(32, 7).toString("base64url") } }) };
+  const enabled = { ...env, WHIMWREN_STORAGE_JOBS_V2: "true", WHIMWREN_STORAGE_GOOGLE_V1: "true", WHIMWREN_STORAGE_EXECUTOR_V1: "true",
+    WHIMWREN_STORAGE_CONNECTOR_ISSUER: issuer, WHIMWREN_STORAGE_GOOGLE_CLIENT_ID: "fixture-client",
+    WHIMWREN_STORAGE_VAULT_KEYS: JSON.stringify({ current_key_id: "v1", keys: { v1: Buffer.alloc(32, 7).toString("base64url") } }) };
   globalThis.fetch = async (url, init) => {
     calls.push({ url: String(url), body: JSON.parse(init.body) });
     if (String(url).endsWith("/clued_storage_jobs_router_v2")) return Response.json({ ...ref, status: "queued", execution_permitted: false });
@@ -114,10 +114,10 @@ test("with a job queue binding, submit enqueues the exact job and the consumer r
   const before = globalThis.fetch; const calls = []; const pending = []; const sent = [];
   const ref = { connection_id: "20000000-0000-4000-8000-000000000003", job_id: "10000000-0000-4000-8000-000000000003" };
   const secret = "synthetic-fixed-issuer-".repeat(3);
-  const enabled = { ...env, CLUED_STORAGE_GOOGLE_V1: "true", CLUED_STORAGE_EXECUTOR_V1: "true", CLUED_STORAGE_CONNECTOR_ISSUER: secret,
-    CLUED_STORAGE_GOOGLE_CLIENT_ID: "fixture-client",
-    CLUED_STORAGE_VAULT_KEYS: JSON.stringify({ current_key_id: "v1", keys: { v1: Buffer.alloc(32, 7).toString("base64url") } }),
-    CLUED_STORAGE_JOB_QUEUE: { send: async body => { sent.push(body); } } };
+  const enabled = { ...env, WHIMWREN_STORAGE_GOOGLE_V1: "true", WHIMWREN_STORAGE_EXECUTOR_V1: "true", WHIMWREN_STORAGE_CONNECTOR_ISSUER: secret,
+    WHIMWREN_STORAGE_GOOGLE_CLIENT_ID: "fixture-client",
+    WHIMWREN_STORAGE_VAULT_KEYS: JSON.stringify({ current_key_id: "v1", keys: { v1: Buffer.alloc(32, 7).toString("base64url") } }),
+    WHIMWREN_STORAGE_JOB_QUEUE: { send: async body => { sent.push(body); } } };
   globalThis.fetch = async (url, init) => {
     const body = JSON.parse(init.body); calls.push({ url: String(url), body });
     if (String(url).endsWith("/clued_storage_jobs_v1")) return Response.json({ ...ref, status: "queued", execution_permitted: false });
@@ -145,10 +145,10 @@ test("job queue consumer acks malformed messages without dispatch, and a failed 
   const before = globalThis.fetch; const calls = []; const pending = [];
   const ref = { connection_id: "20000000-0000-4000-8000-000000000004", job_id: "10000000-0000-4000-8000-000000000004" };
   const secret = "synthetic-fixed-issuer-".repeat(3);
-  const enabled = { ...env, CLUED_STORAGE_GOOGLE_V1: "true", CLUED_STORAGE_EXECUTOR_V1: "true", CLUED_STORAGE_CONNECTOR_ISSUER: secret,
-    CLUED_STORAGE_GOOGLE_CLIENT_ID: "fixture-client",
-    CLUED_STORAGE_VAULT_KEYS: JSON.stringify({ current_key_id: "v1", keys: { v1: Buffer.alloc(32, 7).toString("base64url") } }),
-    CLUED_STORAGE_JOB_QUEUE: { send: async () => { throw new Error("queue unavailable"); } } };
+  const enabled = { ...env, WHIMWREN_STORAGE_GOOGLE_V1: "true", WHIMWREN_STORAGE_EXECUTOR_V1: "true", WHIMWREN_STORAGE_CONNECTOR_ISSUER: secret,
+    WHIMWREN_STORAGE_GOOGLE_CLIENT_ID: "fixture-client",
+    WHIMWREN_STORAGE_VAULT_KEYS: JSON.stringify({ current_key_id: "v1", keys: { v1: Buffer.alloc(32, 7).toString("base64url") } }),
+    WHIMWREN_STORAGE_JOB_QUEUE: { send: async () => { throw new Error("queue unavailable"); } } };
   globalThis.fetch = async (url, init) => {
     const body = JSON.parse(init.body); calls.push({ url: String(url), body });
     if (String(url).endsWith("/clued_storage_jobs_v1")) return Response.json({ ...ref, status: "queued", execution_permitted: false });

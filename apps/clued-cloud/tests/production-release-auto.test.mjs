@@ -40,7 +40,7 @@ const callerText = readFileSync(new URL('../../../.github/workflows/clued-migrat
 const caller = parseYaml(callerText);
 const expressionOf = (value) => String(value).trim().replace(/^\$\{\{\s*/, '').replace(/\s*\}\}$/, '').replace(/\s+/g, ' ');
 const A = 'a'.repeat(40), B = 'b'.repeat(40), C = 'c'.repeat(40);
-const edges = (main, connect = main) => async () => ({ 'clued-cloud': { source_commit: main }, 'clued-connect': { source_commit: connect, revision: 'r' } });
+const edges = (main, connect = main) => async () => ({ 'whimwren-cloud': { source_commit: main }, 'whimwren-connect': { source_commit: connect, revision: 'r' } });
 const MIGRATION_FILE = 'apps/clued-cloud/supabase/migrations/20261201000000_x.sql';
 
 // A job `if` evaluated as GitHub does: && and || yield an operand; with no status function GitHub adds success() (every
@@ -243,7 +243,7 @@ test('a changed wrangler production configuration takes the deploy steps, any ot
 
 test('an unreadable edge or an unknown served commit fails the plan; it never guesses', async () => {
   await assert.rejects(planRelease({ head: A, tip: A, changedFiles: () => [],
-    readEdges: async () => ({ 'clued-cloud': { error: 'HTTP 503' }, 'clued-connect': { source_commit: B, revision: 'r' } }) }), /clued-cloud/);
+    readEdges: async () => ({ 'whimwren-cloud': { error: 'HTTP 503' }, 'whimwren-connect': { source_commit: B, revision: 'r' } }) }), /whimwren-cloud/);
   await assert.rejects(planRelease({ head: A, tip: A, readEdges: edges(B), changedFiles: () => { throw new Error('git cannot compare'); } }),
     /git cannot compare/);
 });
@@ -512,7 +512,7 @@ const CALLER_PATH = '.github/workflows/clued-migrate-on-main.yml';
 const recordOf = (runId, attempt = 1) => ({ contract: 'clued.production-worker-versions.v1', mode: 'release', source_commit: C,
   recorded_at: '2026-12-11T00:00:00.000Z', run_id: String(runId), run_attempt: String(attempt),
   workers: workerVersions.WORKERS.map(({ name }, i) => ({ name, version_id: V[i] })),
-  edge: { 'clued-cloud': { source_commit: B }, 'clued-connect': { source_commit: B, revision: 'r' } }, config_identical: true });
+  edge: { 'whimwren-cloud': { source_commit: B }, 'whimwren-connect': { source_commit: B, revision: 'r' } }, config_identical: true });
 // A zip as upload-artifact v4 writes it: deflated, sizes in a trailing data descriptor (general purpose bit 3).
 function zipOf(name, text) {
   const data = Buffer.from(text), packed = deflateRawSync(data), file = Buffer.from(name), crc = crc32(data);
@@ -583,8 +583,8 @@ function fakeProduction({ deployed = true, rollbackWorks = true } = {}) {
     throw new Error(`unexpected wrangler ${args.join(' ')}`);
   };
   const restored = () => workerVersions.WORKERS.every(({ name }, i) => served[name] === V[i]);
-  const readEdges = async () => restored() ? { 'clued-cloud': { source_commit: B }, 'clued-connect': { source_commit: B, revision: 'r' } }
-    : { 'clued-cloud': { source_commit: C }, 'clued-connect': { source_commit: C, revision: 'r2' } };
+  const readEdges = async () => restored() ? { 'whimwren-cloud': { source_commit: B }, 'whimwren-connect': { source_commit: B, revision: 'r' } }
+    : { 'whimwren-cloud': { source_commit: C }, 'whimwren-connect': { source_commit: C, revision: 'r2' } };
   return { wrangler, readEdges, commands, rollbacks: () => commands.filter((c) => c.startsWith('rollback')).length,
     sleep: async () => { slept += 1; }, slept: () => slept, wait: async () => {}, restored };
 }

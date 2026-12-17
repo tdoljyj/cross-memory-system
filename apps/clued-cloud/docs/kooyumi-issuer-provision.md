@@ -4,7 +4,7 @@ This configures a new technical issuer in the existing Supabase database. It doe
 
 Use the authenticated Cloudflare connector to check Worker `clued-cloud`: the new origin must remain inactive, the legacy origin and `OAUTH_KV` (`d7e56a5789854d42b191333d8b545a97`) must be unchanged, and no other provisioning attempt may be running. The new namespace is `84dba66392314bbf82856574f85122fc`; this procedure does not bind or alter either KV namespace.
 
-Inside one approved connector execution, generate fresh random secret `S` and an independent random 64-hex nonsecret identity `I`. Compute `P = lowerhex(SHA256(UTF8(S)))`, then `V = "cv1:" + lowerhex(SHA256(UTF8("clued.credential-verifier.v1:" + P)))`. Require `I != P`. Put only `S` through the official Cloudflare single-secret API into `KOOYUMI_AUTHORIZATION_ISSUER_TOKEN`; never return, log or persist `S` or `P`. That PUT creates and deploys a Worker version. Do not automatically deploy latest on API errors 10214/10215. Read only allowlisted settings metadata before and after it; do not dump complete settings or read old secrets. Confirm the legacy origin/KV and inactive new origin remain unchanged.
+Inside one approved connector execution, generate fresh random secret `S` and an independent random 64-hex nonsecret identity `I`. Compute `P = lowerhex(SHA256(UTF8(S)))`, then `V = "cv1:" + lowerhex(SHA256(UTF8("clued.credential-verifier.v1:" + P)))`. Require `I != P`. Put only `S` through the official Cloudflare single-secret API into `WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN`; never return, log or persist `S` or `P`. That PUT creates and deploys a Worker version. Do not automatically deploy latest on API errors 10214/10215. Read only allowlisted settings metadata before and after it; do not dump complete settings or read old secrets. Confirm the legacy origin/KV and inactive new origin remain unchanged.
 
 Only after an explicitly successful PUT, save this allowlisted nonsecret recovery metadata in an operator work directory outside the committed tree:
 
@@ -13,7 +13,7 @@ Only after an explicitly successful PUT, save this allowlisted nonsecret recover
   "contract": "kooyumi.authorization-issuer-provision/1",
   "resource": "https://kooyumi.pixelgrav.com/mcp",
   "worker_name": "clued-cloud",
-  "secret_name": "KOOYUMI_AUTHORIZATION_ISSUER_TOKEN",
+  "secret_name": "WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN",
   "old_kv_id": "d7e56a5789854d42b191333d8b545a97",
   "new_kv_id": "84dba66392314bbf82856574f85122fc",
   "cloudflare_secret_confirmed": true,

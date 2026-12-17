@@ -5,7 +5,7 @@ import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 
 const worker = await loadContinuityWorker();
 const secret = randomBytes(32).toString('hex');
-const env = { GITHUB_WEBHOOK_SECRET: secret, CLUED_DB_GATEWAY_TOKEN: 'test-gateway',
+const env = { GITHUB_WEBHOOK_SECRET: secret, WHIMWREN_DB_GATEWAY_TOKEN: 'test-gateway',
   SUPABASE_URL: 'https://db.example.test', SUPABASE_PUBLISHABLE_KEY: 'test-key' };
 const url = 'https://app.example.test/v1/github/events';
 const sha = 'AB'.repeat(20);
@@ -66,7 +66,7 @@ test('已签名合入事件兼容只接受三个字段的旧数据库函数', as
 test('生产形态环境中的已签名合入事件送达默认数据库', async t => {
   const database = t.mock.method(globalThis, 'fetch', async () =>
     Response.json({ status: 'ok', finished: 1, released: [] }));
-  const response = await deliver({ environment: { GITHUB_WEBHOOK_SECRET: secret, CLUED_DB_GATEWAY_TOKEN: 'test-gateway' } });
+  const response = await deliver({ environment: { GITHUB_WEBHOOK_SECRET: secret, WHIMWREN_DB_GATEWAY_TOKEN: 'test-gateway' } });
 
   assert.equal(response?.status, 200);
   assert.equal(database.mock.callCount(), 1);

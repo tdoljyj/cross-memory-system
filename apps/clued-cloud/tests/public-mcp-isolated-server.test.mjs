@@ -71,8 +71,8 @@ test('local status subprocess deadline is bounded and production credentials are
   const start=Date.now();
   await assert.rejects(boundedLocalCommand(process.execPath,['-e','setInterval(()=>{},1000)'],{timeoutMs:100}),/deadline exceeded/);
   assert.ok(Date.now()-start<4000);
-  const output=await boundedLocalCommand(process.execPath,['-e',`console.log(JSON.stringify({tracked:!!process.env.RUNNER_TRACKING_ID,run:process.env.GITHUB_RUN_ID==='fixture-run',secret:!!process.env.GITHUB_TOKEN||!!process.env.CLUED_STORAGE_CONNECTOR_ISSUER||!!process.env.SUPABASE_SERVICE_ROLE_KEY}))`],
-    {env:{...process.env,RUNNER_TRACKING_ID:'synthetic-marker',GITHUB_RUN_ID:'fixture-run',GITHUB_TOKEN:'must-not-pass',CLUED_STORAGE_CONNECTOR_ISSUER:'must-not-pass',SUPABASE_SERVICE_ROLE_KEY:'must-not-pass'}});
+  const output=await boundedLocalCommand(process.execPath,['-e',`console.log(JSON.stringify({tracked:!!process.env.RUNNER_TRACKING_ID,run:process.env.GITHUB_RUN_ID==='fixture-run',secret:!!process.env.GITHUB_TOKEN||!!process.env.WHIMWREN_STORAGE_CONNECTOR_ISSUER||!!process.env.SUPABASE_SERVICE_ROLE_KEY}))`],
+    {env:{...process.env,RUNNER_TRACKING_ID:'synthetic-marker',GITHUB_RUN_ID:'fixture-run',GITHUB_TOKEN:'must-not-pass',WHIMWREN_STORAGE_CONNECTOR_ISSUER:'must-not-pass',SUPABASE_SERVICE_ROLE_KEY:'must-not-pass'}});
   assert.deepEqual(JSON.parse(output),{tracked:true,run:true,secret:false});
   assert.equal(localGatewayChildEnv({RUNNER_TRACKING_ID:'synthetic-marker',GITHUB_TOKEN:'must-not-pass'}).GITHUB_TOKEN,undefined);
   await assert.rejects(boundedLocalCommand(process.execPath,['-e',"process.stdout.write('x'.repeat(65537))"]),/output exceeds bound/);

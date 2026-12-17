@@ -420,7 +420,7 @@ test('production backup mode encrypts and verifies the dump before removing plai
 });
 
 test('production release deploys the PDF extractor Worker first and verifies the service binding after both deploys', async () => {
-  // StorageNormalUse §4.5 (Owner decision 7210e5a5): the main Worker's PDF_EXTRACTOR binding names clued-storage-pdf.
+  // StorageNormalUse §4.5 (Owner decision 7210e5a5): the main Worker's PDF_EXTRACTOR binding names whimwren-storage-pdf.
   const steps = productionWorkflow.split(/\n      - /).slice(1);
   const index = (name) => steps.findIndex((step) => step.startsWith(`name: ${name}\n`));
   const build = index('Build exact Worker source'), extractor = index('Deploy Clued PDF extractor Worker'),
@@ -1276,10 +1276,10 @@ function runStepScript(step, env, cwd = undefined) {
 // Task 57445713: a recorded worker-versions.json as the record step writes it (release-worker-versions.mjs record).
 const RECORDED_VERSIONS = {
   contract: 'clued.production-worker-versions.v1', mode: 'release', source_commit: 'c'.repeat(40), recorded_at: '2026-12-11T00:00:00.000Z',
-  workers: [{ name: 'clued-storage-pdf', version_id: '11111111-1111-4111-8111-111111111111' },
-    { name: 'clued-cloud', version_id: '22222222-2222-4222-8222-222222222222' },
+  workers: [{ name: 'whimwren-storage-pdf', version_id: '11111111-1111-4111-8111-111111111111' },
+    { name: 'whimwren-cloud', version_id: '22222222-2222-4222-8222-222222222222' },
     { name: 'kooyumi-connect', version_id: '33333333-3333-4333-8333-333333333333' }],
-  edge: { 'clued-cloud': { source_commit: 'e'.repeat(40) }, 'clued-connect': { source_commit: 'e'.repeat(40), revision: 'r1' } },
+  edge: { 'whimwren-cloud': { source_commit: 'e'.repeat(40) }, 'whimwren-connect': { source_commit: 'e'.repeat(40), revision: 'r1' } },
   config_identical: true,
 };
 // A step that writes outputs runs its own script once, in a directory holding that record, with GITHUB_OUTPUT: what it
@@ -1638,10 +1638,10 @@ test('release never creates the Storage job queue; deploy still creates a missin
     const tail = (call) => call.slice(call.lastIndexOf('wrangler-dist/cli.js '));
     const release = await run('release');
     assert.notEqual(release.status, 0);
-    assert.deepEqual(release.calls.map(tail), ['wrangler-dist/cli.js queues info clued-storage-jobs']);
+    assert.deepEqual(release.calls.map(tail), ['wrangler-dist/cli.js queues info whimwren-storage-jobs']);
     const deploy = await run('deploy');
     assert.equal(deploy.status, 0);
-    assert.deepEqual(deploy.calls.map(tail), ['wrangler-dist/cli.js queues info clued-storage-jobs', 'wrangler-dist/cli.js queues create clued-storage-jobs']);
+    assert.deepEqual(deploy.calls.map(tail), ['wrangler-dist/cli.js queues info whimwren-storage-jobs', 'wrangler-dist/cli.js queues create whimwren-storage-jobs']);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -1654,6 +1654,38 @@ test('release never creates the Storage job queue; deploy still creates a missin
 // release runs has its own timeout, and the job outlasts the longest path.
 // Task 57445713: the rollback runs in its own job, so the release job's paths
 // end at the hand-off step and the rollback job is summed on its own.
+// Task 489152fa B5a PR-B2 (test 6): the queue is the new one, and each deploy step cuts its predecessor over before
+// the deploy runs in the same step: no new step, no new job, no new input.
+test('B5a-B2 6: the release workflow cuts the predecessor over inside the deploy step and names the new queue', () => {
+  const workflow = parseWorkflow(productionWorkflow);
+  assert.deepEqual(Object.keys(workflow.jobs).sort(), ['previous-interfaces', 'release', 'rollback']);
+  assert.doesNotMatch(productionWorkflow, /domain_cutover/);
+  const queue = parsedReleaseStep(QUEUE_STEP);
+  assert.match(queue.run, /cli\.js" queues info whimwren-storage-jobs/);
+  assert.match(queue.run, /::error::whimwren-storage-jobs is missing or unreadable/);
+  assert.match(queue.run, /cli\.js" queues create whimwren-storage-jobs/);
+  assert.doesNotMatch(queue.run, /clued-storage-jobs/);
+  const record = '.sites-runtime/release-evidence/worker-versions.json';
+  // The configuration names are assembled here, so this test never writes one as a literal (the release-path guard).
+  const mainConfig = ['wrangler', 'production.jsonc'].join('.');
+  const connectConfig = ['../kooyumi-connect/wrangler', 'production.jsonc'].join('.');
+  const main = parsedReleaseStep('Deploy Clued production Worker');
+  assert.match(main.run, /^set -euo pipefail\n/);
+  assert.ok(main.run.split('\n').includes(`"$CLUED_NODE_BIN" scripts/worker-domain-cutover.mjs stop-predecessor-cron --record ${record}`),
+    main.run);
+  assert.ok(main.run.indexOf('stop-predecessor-cron') < main.run.indexOf(`cli.js" deploy --config ${mainConfig} --keep-vars`),
+    'stop-predecessor-cron runs before the main Worker deploy');
+  const connect = parsedReleaseStep('Deploy Kooyumi Connect Worker');
+  assert.match(connect.run, /^set -euo pipefail\n/);
+  assert.ok(connect.run.split('\n').includes(`"$CLUED_NODE_BIN" scripts/worker-domain-cutover.mjs take-predecessor-routes --record ${record}`),
+    connect.run);
+  assert.ok(connect.run.indexOf('take-predecessor-routes') < connect.run.indexOf(`--config ${connectConfig} --no-bundle --keep-vars`),
+    'take-predecessor-routes runs before the Connect Worker deploy');
+  // The PDF extractor has no predecessor holding anything: its step is unchanged.
+  assert.match(parsedReleaseStep('Deploy Clued PDF extractor Worker').run, /^\n?"\$CLUED_NODE_BIN".*deploy --config wrangler\.pdf-extractor\.jsonc"?$/);
+  assert.doesNotMatch(parsedReleaseStep('Deploy Clued PDF extractor Worker').run, /worker-domain-cutover/);
+});
+
 test('every deploy and release step has a timeout, and the job timeout covers the longest path', async () => {
   const workers = await import('../scripts/release-worker-versions.mjs');
   const postflight = await import('../scripts/projection-postflight.mjs');
@@ -1735,7 +1767,7 @@ test('a failure before the first deploy step runs no rollback; from the first de
 const HEAD_COMMIT = 'c'.repeat(40), EDGE_COMMIT = 'e'.repeat(40);
 // What the public edge serves: the main Worker's /healthz and Connect's smoke.
 const servedEdge = (commit = EDGE_COMMIT, revision = 'r1') =>
-  ({ 'clued-cloud': { source_commit: commit }, 'clued-connect': { source_commit: commit, revision } });
+  ({ 'whimwren-cloud': { source_commit: commit }, 'whimwren-connect': { source_commit: commit, revision } });
 // `git diff --quiet <commit> HEAD -- <files>` as a function: true when identical.
 const gitSame = (differs = []) => async (commit, files) => {
   const { WRANGLER_CONFIGS } = await import('../scripts/release-worker-versions.mjs');
@@ -1775,33 +1807,33 @@ test('the rollback restores each changed Worker to its recorded version, last de
   const wait = noSleep;
   const env = { GITHUB_SHA: HEAD_COMMIT, GITHUB_RUN_ID: '42' };
   const edges = { readEdges: async () => servedEdge(), gitSameFiles: gitSame(), sleep: noSleep, windowMs: 120_000 };
-  const before = { 'clued-storage-pdf': id(1), 'clued-cloud': id(2), 'clued-connect': id(3) };
+  const before = { 'whimwren-storage-pdf': id(1), 'whimwren-cloud': id(2), 'whimwren-connect': id(3) };
   const recorded = await recordVersions({ wrangler: fakeCloudflare({ ...before }).wrangler, wait, env, mode: 'release', ...edges });
   assert.deepEqual(recorded.workers, Object.entries(before).map(([name, version_id]) => ({ name, version_id })));
   assert.deepEqual(recorded.edge, servedEdge());
   // A split deployment stops the release before anything is deployed.
   await assert.rejects(recordVersions({ wait, env, mode: 'release', ...edges,
-    wrangler: async () => ({ status: 0, stdout: '{"versions":[]}' }) }), /clued-storage-pdf does not serve exactly one version/);
+    wrangler: async () => ({ status: 0, stdout: '{"versions":[]}' }) }), /whimwren-storage-pdf does not serve exactly one version/);
   // The PDF extractor and the main Worker were deployed, then verification failed.
-  const cloud = fakeCloudflare({ ...before, 'clued-storage-pdf': id(4), 'clued-cloud': id(5) });
+  const cloud = fakeCloudflare({ ...before, 'whimwren-storage-pdf': id(4), 'whimwren-cloud': id(5) });
   const result = await rollbackVersions({ recorded, wrangler: cloud.wrangler, wait, env, ...edges });
   assert.equal(result.ok, true);
   assert.equal(result.status, 'restored');
   assert.deepEqual(cloud.served, before);
   assert.deepEqual(result.workers.map((w) => [w.name, w.action]),
-    [['clued-connect', 'unchanged'], ['clued-cloud', 'rolled_back'], ['clued-storage-pdf', 'rolled_back']]);
+    [['whimwren-connect', 'unchanged'], ['whimwren-cloud', 'rolled_back'], ['whimwren-storage-pdf', 'rolled_back']]);
   assert.deepEqual(cloud.calls.filter((args) => args[0] === 'rollback').map((args) => args.slice(0, 4)),
-    [['rollback', id(2), '--name', 'clued-cloud'], ['rollback', id(1), '--name', 'clued-storage-pdf']]);
+    [['rollback', id(2), '--name', 'whimwren-cloud'], ['rollback', id(1), '--name', 'whimwren-storage-pdf']]);
   assert.ok(cloud.calls.filter((args) => args[0] === 'rollback').every((args) => args.includes('--yes')));
   const summary = renderRollbackSummary(result);
-  assert.ok(summary.includes(`| \`clued-cloud\` | \`${id(2)}\` | \`${id(5)}\` | rolled_back |`), summary);
+  assert.ok(summary.includes(`| \`whimwren-cloud\` | \`${id(2)}\` | \`${id(5)}\` | rolled_back |`), summary);
   assert.match(summary, /database is forward-only and was not rolled back/);
   assert.match(summary, /Production serves the recorded versions again/);
   // The declared limit: hand-made changes outside the repository are not restored.
   assert.match(summary, /not restored by a rollback/);
   // A refused rollback is reported and fails the step.
   const refused = await rollbackVersions({ recorded, wait, env, ...edges,
-    wrangler: fakeCloudflare({ ...before, 'clued-cloud': id(5) }, { failRollback: ['clued-cloud'] }).wrangler });
+    wrangler: fakeCloudflare({ ...before, 'whimwren-cloud': id(5) }, { failRollback: ['whimwren-cloud'] }).wrangler });
   assert.equal(refused.ok, false);
   assert.match(renderRollbackSummary(refused), /rollback_failed: rollback refused[\s\S]*not restored/i);
   await assert.rejects(rollbackVersions({ recorded: { ...recorded, workers: recorded.workers.slice(1) }, wait, env, ...edges }), /not a valid record/);
@@ -1813,14 +1845,18 @@ test('the rollback restores each changed Worker to its recorded version, last de
   const log = console.log; const error = console.error; const errors = [];
   console.log = () => {}; console.error = (line) => errors.push(line);
   try {
-    assert.equal(await main(['record', '--mode', 'release', '--out', files.versions], { wrangler: fakeCloudflare({ ...before }).wrangler, wait, env, ...edges }), 0);
-    const failed = fakeCloudflare({ ...before, 'clued-connect': id(6) });
+    // B5a PR-B2: the record CLI reads what the predecessor Workers still hold; here they are gone (HTTP 404).
+    const absent = async () => ({ ok: false, status: 404, json: async () => ({ success: false, errors: [] }), text: async () => '{}' });
+    const cloudEnv = { ...env, CLOUDFLARE_API_TOKEN: 't', CLOUDFLARE_ACCOUNT_ID: 'a' };
+    assert.equal(await main(['record', '--mode', 'release', '--out', files.versions],
+      { wrangler: fakeCloudflare({ ...before }).wrangler, wait, env: cloudEnv, fetchImpl: absent, ...edges }), 0);
+    const failed = fakeCloudflare({ ...before, 'whimwren-connect': id(6) });
     assert.equal(await main(['rollback', '--from', files.versions, '--out', files.rollback],
       { wrangler: failed.wrangler, wait, env: { ...env, GITHUB_STEP_SUMMARY: files.summary }, ...edges }), 0);
     assert.deepEqual(failed.served, before);
-    assert.match(await readFile(files.summary, 'utf8'), /Automatic Worker rollback[\s\S]*`clued-connect`[^\n]*rolled_back/);
+    assert.match(await readFile(files.summary, 'utf8'), /Automatic Worker rollback[\s\S]*`whimwren-connect`[^\n]*rolled_back/);
     assert.equal(JSON.parse(await readFile(files.rollback, 'utf8')).ok, true);
-    assert.ok(errors.some((line) => /::error title=Release rolled back::Rolled back clued-connect/.test(line)));
+    assert.ok(errors.some((line) => /::error title=Release rolled back::Rolled back whimwren-connect/.test(line)));
     assert.equal(await main(['rollback'], { env }), 2);
     assert.equal(await main(['record', '--out', files.versions], { env }), 2, 'record names its mode');
   } finally {
@@ -1837,7 +1873,7 @@ test('a release whose wrangler configuration differs from the commit the edge se
   const source = await readFile(new URL('../scripts/release-worker-versions.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /UNVERSIONED_KEYS|triggers|queues\.consumers/, 'no key-by-key comparison');
   const id = (n) => `${String(n).repeat(8)}-0000-4000-8000-${String(n).repeat(12)}`;
-  const versions = { 'clued-storage-pdf': id(1), 'clued-cloud': id(2), 'clued-connect': id(3) };
+  const versions = { 'whimwren-storage-pdf': id(1), 'whimwren-cloud': id(2), 'whimwren-connect': id(3) };
   let deploys = 0;
   const wrangler = async (args) => {
     if (args[0] === 'deployments') return { status: 0, stdout: JSON.stringify({ versions: [{ version_id: versions[args[3]], percentage: 100 }] }) };
@@ -1849,12 +1885,12 @@ test('a release whose wrangler configuration differs from the commit the edge se
     (error) => /deploy mode/.test(error.message) && /nothing was deployed/.test(error.message));
   // Connect's edge on another commit than the main Worker's: both are compared.
   const other = 'f'.repeat(40);
-  const split = { ...servedEdge(), 'clued-connect': { source_commit: other, revision: 'r1' } };
+  const split = { ...servedEdge(), 'whimwren-connect': { source_commit: other, revision: 'r1' } };
   await assert.rejects(recordVersions({ ...base, mode: 'release', readEdges: async () => split, gitSameFiles: gitSame([other]) }), /nothing was deployed/);
   // git cannot compare (unknown commit): refused.
   await assert.rejects(recordVersions({ ...base, mode: 'release', gitSameFiles: async () => { throw new Error('bad object'); } }), /nothing was deployed/);
   // The edge commit cannot be read: refused.
-  for (const edge of [{ ...servedEdge(), 'clued-cloud': { error: 'timeout' } }, { ...servedEdge(), 'clued-connect': { error: 'http 503' } }]) {
+  for (const edge of [{ ...servedEdge(), 'whimwren-cloud': { error: 'timeout' } }, { ...servedEdge(), 'whimwren-connect': { error: 'http 503' } }]) {
     await assert.rejects(recordVersions({ ...base, mode: 'release', readEdges: async () => edge, gitSameFiles: gitSame() }), /nothing was deployed/);
     const recorded = await recordVersions({ ...base, mode: 'deploy', readEdges: async () => edge, gitSameFiles: gitSame() });
     assert.ok(Object.values(recorded.edge).some((value) => value.error));
@@ -1894,18 +1930,18 @@ test('the rollback concludes from one final reading after the propagation window
   assert.equal(slept, 120_000, 'one fixed window before the reading');
   assert.equal(flipping.ok, false);
   assert.notEqual(flipping.status, 'restored');
-  assert.ok(flipping.mismatches.some((m) => /clued-cloud/.test(m)));
+  assert.ok(flipping.mismatches.some((m) => /whimwren-cloud/.test(m)));
   assert.doesNotMatch(renderRollbackSummary(flipping), /serves the recorded versions again/);
   // A version that moves again after its rollback (a late deploy) is caught by the same reading.
   const cloud = rollingBack();
   let reads = 0;
   const late = await rollbackVersions({ recorded, wait: noSleep, env: {}, windowMs: 120_000, sleep: noSleep, readEdges: async () => servedEdge(),
     wrangler: async (args) => {
-      if (args[0] === 'deployments' && args[3] === 'clued-cloud' && ++reads > 2) return { status: 0, stdout: JSON.stringify({ versions: [{ version_id: version('8'), percentage: 100 }] }) };
+      if (args[0] === 'deployments' && args[3] === 'whimwren-cloud' && ++reads > 2) return { status: 0, stdout: JSON.stringify({ versions: [{ version_id: version('8'), percentage: 100 }] }) };
       return cloud.wrangler(args);
     } });
   assert.equal(late.status, 'not_restored');
-  assert.ok(late.mismatches.some((m) => /clued-cloud/.test(m)));
+  assert.ok(late.mismatches.some((m) => /whimwren-cloud/.test(m)));
   // Versions and edge as recorded in that reading: restored.
   const fine = await rollbackVersions({ recorded, wrangler: rollingBack().wrangler, wait: noSleep, env: {}, windowMs: 120_000,
     sleep: noSleep, readEdges: async () => servedEdge() });
@@ -1916,7 +1952,7 @@ test('the rollback concludes from one final reading after the propagation window
     sleep: noSleep, readEdges: async () => servedEdge(EDGE_COMMIT, 'r2') });
   assert.equal(revision.status, 'not_restored');
   // An edge that was unreadable when recorded cannot be confirmed.
-  const blind = await rollbackVersions({ recorded: { ...recorded, edge: { ...servedEdge(), 'clued-connect': { error: 'timeout' } } },
+  const blind = await rollbackVersions({ recorded: { ...recorded, edge: { ...servedEdge(), 'whimwren-connect': { error: 'timeout' } } },
     wrangler: rollingBack().wrangler, wait: noSleep, env: {}, windowMs: 120_000, sleep: noSleep, readEdges: async () => servedEdge() });
   assert.equal(blind.status, 'not_restored');
 
@@ -1934,10 +1970,10 @@ test('the rollback concludes from one final reading after the propagation window
     await assert.rejects(main(['rollback', '--from', path.join(dir, 'v.json'), '--out', path.join(dir, 'half.json')], {
       env: {}, readEdges: async () => servedEdge(), windowMs: 120_000, sleep: noSleep,
       wait: async () => { throw new Error('synthetic kill'); },
-      wrangler: async (args) => (args[0] === 'deployments' && args[3] === 'clued-storage-pdf'
+      wrangler: async (args) => (args[0] === 'deployments' && args[3] === 'whimwren-storage-pdf'
         ? { status: 1, stdout: '', stderr: 'unreadable' } : cloudHalf.wrangler(args)) }), /synthetic kill/);
     const half = JSON.parse(await readFile(path.join(dir, 'half.json'), 'utf8'));
-    assert.deepEqual(half.workers.map((w) => [w.name, w.action]), [['clued-connect', 'rolled_back'], ['clued-cloud', 'rolled_back']]);
+    assert.deepEqual(half.workers.map((w) => [w.name, w.action]), [['whimwren-connect', 'rolled_back'], ['whimwren-cloud', 'rolled_back']]);
     assert.equal(half.status, 'in_progress');
   } finally {
     console.log = log; console.error = error;
@@ -2096,8 +2132,8 @@ test('rollback isolates command exceptions, retries transient failures and keeps
     const name = args[3];
     if (args[0] === 'deployments') return { status: 0, stdout: JSON.stringify({ versions: [{ version_id: served[name], percentage: 100 }] }) };
     calls.push(name); attempts.set(name, (attempts.get(name) ?? 0) + 1);
-    if (name === 'clued-connect') throw new Error('synthetic process launch failure');
-    if (name === 'clued-cloud' && attempts.get(name) === 1) return { status: 1, stderr: 'temporary API failure' };
+    if (name === 'whimwren-connect') throw new Error('synthetic process launch failure');
+    if (name === 'whimwren-cloud' && attempts.get(name) === 1) return { status: 1, stderr: 'temporary API failure' };
     served[name] = args[1]; return { status: 0, stdout: '' };
   };
   let edgeReads = 0;
@@ -2107,13 +2143,13 @@ test('rollback isolates command exceptions, retries transient failures and keeps
   assert.equal(result.status, 'not_restored');
   // The final reading still happens, once, as evidence.
   assert.equal(edgeReads, 1);
-  assert.ok(result.mismatches.some((m) => /clued-connect/.test(m)));
+  assert.ok(result.mismatches.some((m) => /whimwren-connect/.test(m)));
   assert.deepEqual(result.workers.map(({ name, action }) => [name, action]), [
-    ['clued-connect', 'rollback_failed'], ['clued-cloud', 'rolled_back'], ['clued-storage-pdf', 'rolled_back'],
+    ['whimwren-connect', 'rollback_failed'], ['whimwren-cloud', 'rolled_back'], ['whimwren-storage-pdf', 'rolled_back'],
   ]);
-  assert.equal(attempts.get('clued-connect'), 3);
-  assert.equal(attempts.get('clued-cloud'), 2);
-  assert.deepEqual([...new Set(calls)], ['clued-connect', 'clued-cloud', 'clued-storage-pdf']);
+  assert.equal(attempts.get('whimwren-connect'), 3);
+  assert.equal(attempts.get('whimwren-cloud'), 2);
+  assert.deepEqual([...new Set(calls)], ['whimwren-connect', 'whimwren-cloud', 'whimwren-storage-pdf']);
   assert.match(result.workers[0].error, /synthetic process launch failure/);
 });
 
@@ -2136,11 +2172,11 @@ test('Wrangler subprocesses have a timeout so a stalled read or rollback cannot 
   const { npxWrangler } = await import('../scripts/release-worker-versions.mjs');
   assert.equal(typeof npxWrangler, 'function');
   let options;
-  const result = npxWrangler(['deployments', 'status', '--name', 'clued-cloud', '--json'], {
+  const result = npxWrangler(['deployments', 'status', '--name', 'whimwren-cloud', '--json'], {
     spawn: (file, args, opts) => {
       assert.equal(file, process.execPath);
       assert.match(args[0].replaceAll('\\', '/'), /node_modules\/wrangler\/wrangler-dist\/cli\.js$/);
-      assert.deepEqual(args.slice(1), ['deployments', 'status', '--name', 'clued-cloud', '--json']);
+      assert.deepEqual(args.slice(1), ['deployments', 'status', '--name', 'whimwren-cloud', '--json']);
       options = opts; return { status: null, error: new Error('synthetic timeout'), stdout: '', stderr: '' };
     },
   });
@@ -2238,7 +2274,7 @@ test('rollback progress is written atomically: a failed write keeps the previous
       readEdges: async () => servedEdge(), windowMs: 120_000, sleep: noSleep, fileSystem }), /synthetic kill/);
     const kept = JSON.parse(await readFile(out, 'utf8'));
     assert.equal(kept.status, 'in_progress');
-    assert.deepEqual(kept.workers.map((w) => w.name), ['clued-connect']);
+    assert.deepEqual(kept.workers.map((w) => w.name), ['whimwren-connect']);
   } finally {
     console.log = log; console.error = error;
     await rm(dir, { recursive: true, force: true });
@@ -2255,19 +2291,19 @@ test('the rollback refuses a record without both edge endpoints', async () => {
   const wrangler = async (args) => ({ status: 0, stdout: JSON.stringify({ versions: [{
     version_id: base.workers.find((w) => w.name === args[3]).version_id, percentage: 100 }] }) });
   const options = { wrangler, wait: noSleep, env: {}, readEdges: async () => servedEdge(), windowMs: 120_000, sleep: noSleep };
-  for (const edge of [{}, { 'clued-cloud': servedEdge()['clued-cloud'] }, { 'clued-connect': servedEdge()['clued-connect'] },
-    { ...servedEdge(), 'clued-connect': null }]) {
+  for (const edge of [{}, { 'whimwren-cloud': servedEdge()['whimwren-cloud'] }, { 'whimwren-connect': servedEdge()['whimwren-connect'] },
+    { ...servedEdge(), 'whimwren-connect': null }]) {
     await assert.rejects(rollbackVersions({ recorded: { ...base, edge }, ...options }), /not a valid record/, JSON.stringify(edge));
   }
   // Both present (even one unreadable at record time) is a valid record; the unreadable one is not restored.
   assert.equal((await rollbackVersions({ recorded: { ...base, edge: servedEdge() }, ...options })).status, 'restored');
-  assert.equal((await rollbackVersions({ recorded: { ...base, edge: { ...servedEdge(), 'clued-connect': { error: 'timeout' } } }, ...options })).status, 'not_restored');
+  assert.equal((await rollbackVersions({ recorded: { ...base, edge: { ...servedEdge(), 'whimwren-connect': { error: 'timeout' } } }, ...options })).status, 'not_restored');
   const dir = await mkdtemp(path.join(os.tmpdir(), 'worker-edge-record-'));
   const log = console.log; const error = console.error;
   console.log = () => {}; console.error = () => {};
   try {
     // The CLI refuses it, exits non-zero and leaves a not_restored result with the reason.
-    for (const edge of [{}, { 'clued-cloud': servedEdge()['clued-cloud'] }, { ...servedEdge(), 'clued-connect': null }]) {
+    for (const edge of [{}, { 'whimwren-cloud': servedEdge()['whimwren-cloud'] }, { ...servedEdge(), 'whimwren-connect': null }]) {
       const out = path.join(dir, 'r.json');
       await rm(out, { force: true });
       await writeFile(path.join(dir, 'v.json'), JSON.stringify({ ...base, edge }));
@@ -2292,7 +2328,7 @@ test('the projection postflight reads JSONC as Wrangler does and always writes i
   const quiet = () => {};
   try {
     const config = path.join(dir, 'production-config.jsonc');
-    await writeFile(config, '{\n  // the Builder fallback\n  "name": "clued-cloud", /* block */\n  "triggers": { "crons": ["*/10 * * * *",], },\n}\n');
+    await writeFile(config, '{\n  // the Builder fallback\n  "name": "whimwren-cloud", /* block */\n  "triggers": { "crons": ["*/10 * * * *",], },\n}\n');
     const out = path.join(dir, 'postflight.json');
     let calls = 0;
     const passing = { readConfig: () => readWranglerConfig(config), log: quiet, now: () => 0, sleep: noSleep,

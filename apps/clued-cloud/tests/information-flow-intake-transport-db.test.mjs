@@ -394,7 +394,7 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
     await setWorkerGatewayCaller(gateway);
     await gateway.query(`select set_config('request.jwt.claims','{"role":"clued_worker_gateway"}',false)`);
     const workerEnv = { PROJECT_VIEWS_V2: 'true', SUPABASE_URL: 'https://storage.clued.test',
-      CLUED_DB_GATEWAY_TOKEN: gatewayToken,
+      WHIMWREN_DB_GATEWAY_TOKEN: gatewayToken,
       ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } };
     const rawBinding = `clued_bnd_${'w'.repeat(43)}`;
     const workerBindingId = (await admin.query(`insert into public.whimwren_agent_bindings
@@ -459,10 +459,10 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
     try {
       // A missing/wrong Worker credential must never silently reach an anon RPC.
       for (const value of [undefined, 'wrong-synthetic-gateway']) {
-        workerEnv.CLUED_DB_GATEWAY_TOKEN = value;
+        workerEnv.WHIMWREN_DB_GATEWAY_TOKEN = value;
         assert.equal((await call('clued_intake_list', { scope: 'global' })).status, 503);
       }
-      workerEnv.CLUED_DB_GATEWAY_TOKEN = gatewayToken;
+      workerEnv.WHIMWREN_DB_GATEWAY_TOKEN = gatewayToken;
       // A project scope exercises the effective-project mapping end to end.
       const projectId = uuid();
       assert.equal((await agent(tokenA, 'whimwren_project_mutate_v2', {

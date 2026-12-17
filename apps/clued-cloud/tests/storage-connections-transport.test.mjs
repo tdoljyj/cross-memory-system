@@ -10,8 +10,8 @@ const origin = "https://clued.example.invalid";
 const token = "clued_bnd_" + "s".repeat(40);
 const sha = value => createHash("sha256").update(value).digest("hex");
 const CONNECTION = "20000000-0000-4000-8000-0000000000c1", PROJECT = "30000000-0000-4000-8000-0000000000c1";
-const base = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", CLUED_STORAGE_ACCOUNT_V1: "true", SUPABASE_URL: "https://db.example.invalid", SUPABASE_PUBLISHABLE_KEY: "fixture-public-key" };
-const reads = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", CLUED_STORAGE_GOOGLE_V1: "true", CLUED_STORAGE_READ_V1: "true" }, writes = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", CLUED_STORAGE_JOBS_V1: "true" };
+const base = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_STORAGE_ACCOUNT_V1: "true", SUPABASE_URL: "https://db.example.invalid", SUPABASE_PUBLISHABLE_KEY: "fixture-public-key" };
+const reads = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_STORAGE_GOOGLE_V1: "true", WHIMWREN_STORAGE_READ_V1: "true" }, writes = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_STORAGE_JOBS_V1: "true" };
 const entry = { connection_id: CONNECTION, name: "Clued_资料中心", managed_root: "G:/我的云端硬盘/Clued_资料中心", project_id: PROJECT,
   tracks: ["10_E_工程与平台", "20_P_产品与体验"], inspect: true, write_levels: ["create_file", "create_topic", "modify"], read: ["read", "read_content"], normal_use: true };
 const answer = { contract: "clued.storage-connections/1", connections: [entry], complete: true };
@@ -39,7 +39,7 @@ test("offered with storage reads or jobs, never without", async () => {
   const names = async env => (await (await worker.fetch(new Request(origin + "/mcp", { method: "POST",
     headers: { "content-type": "application/json", origin, authorization: "Bearer " + token },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) }), env)).json()).result.tools.map(t => t.name);
-  for (const env of [{}, base, { ...base, CLUED_STORAGE_ACCOUNT_V1: "false", ...reads, ...writes }]) {
+  for (const env of [{}, base, { ...base, WHIMWREN_STORAGE_ACCOUNT_V1: "false", ...reads, ...writes }]) {
     assert.equal((await names(env)).includes("clued_storage_connections"), false);
     assert.equal((await call({}, { env })).status, 404);
   }
@@ -52,7 +52,7 @@ test("every storage tool says where its connection_id comes from", async () => {
   const tools = (await (await worker.fetch(new Request(origin + "/mcp", { method: "POST",
     headers: { "content-type": "application/json", origin, authorization: "Bearer " + token },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) }),
-  { ...base, ...reads, ...writes, CLUED_STORAGE_BINARY_V1: "true" })).json()).result.tools;
+  { ...base, ...reads, ...writes, WHIMWREN_STORAGE_BINARY_V1: "true" })).json()).result.tools;
   const storage = tools.filter(t => t.name.startsWith("clued_storage_") && t.name !== "clued_storage_connections");
   assert.ok(storage.length >= 5, storage.map(t => t.name).join(","));
   for (const tool of storage) {

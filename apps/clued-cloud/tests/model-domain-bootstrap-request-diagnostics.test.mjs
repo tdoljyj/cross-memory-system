@@ -12,7 +12,7 @@ const source = stripTypeScriptTypes(readFileSync(url, 'utf8')).replace(
   /from "(\.\/[^\"]+)"/g, (_, relative) => `from ${JSON.stringify(new URL(relative === './model-domain-tools' ? relative + '.ts' : relative, url).href)}`,
 );
 const { dispatchModelDomainTool } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
-const flags = { CLUED_MODEL_DOMAIN_SOURCE_V1: 'true', CLUED_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1: 'true' };
+const flags = { WHIMWREN_MODEL_DOMAIN_SOURCE_V1: 'true', WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1: 'true' };
 const input = { ...EXACT_BOOTSTRAP_PLAN.targets, idempotency_key: EXACT_BOOTSTRAP_PLAN.idempotency_key, immutable_plan_resource: EXACT_BOOTSTRAP_PLAN.resource };
 const anchors = () => ({
   status: 'OWNER_ANCHOR_PROJECTION_REFS_ONLY', projection_only: true, source_scope: POLICY.scope,
@@ -84,7 +84,7 @@ test('actual Worker reports readiness rejection without an Owner request or priv
       method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'clued_model_dataset_split_bootstrap_request', arguments: input } }),
     });
-    const response = await worker.fetch(request, { CLUED_DB_GATEWAY_TOKEN: 'test-worker-gateway', PROJECT_VIEWS_V2: 'true', ...flags, CLUED_OWNER_REQUESTS_V1: 'true' }, { waitUntil() {} });
+    const response = await worker.fetch(request, { WHIMWREN_DB_GATEWAY_TOKEN: 'test-worker-gateway', PROJECT_VIEWS_V2: 'true', ...flags, WHIMWREN_OWNER_REQUESTS_V1: 'true' }, { waitUntil() {} });
     assert.equal(response.status, 403);
     const body = await response.json();
     assert.equal(body.error.message, 'DatasetSplit bootstrap readiness denied or unavailable. Reason: TIME_FUTURE.');
@@ -119,8 +119,8 @@ test('actual read-only readiness Worker route preserves bounded failure reasons 
           name: 'clued_model_dataset_split_bootstrap_readiness', arguments: {},
         } }),
       });
-      const response = await worker.fetch(request, { CLUED_DB_GATEWAY_TOKEN: 'test-worker-gateway',
-        PROJECT_VIEWS_V2: 'true', ...flags, CLUED_OWNER_REQUESTS_V1: 'true' }, { waitUntil() {} });
+      const response = await worker.fetch(request, { WHIMWREN_DB_GATEWAY_TOKEN: 'test-worker-gateway',
+        PROJECT_VIEWS_V2: 'true', ...flags, WHIMWREN_OWNER_REQUESTS_V1: 'true' }, { waitUntil() {} });
       assert.equal(response.status, 403);
       const body = await response.json();
       assert.equal(body.error.message, `DatasetSplit bootstrap readiness denied or unavailable. Reason: ${reason}.`);

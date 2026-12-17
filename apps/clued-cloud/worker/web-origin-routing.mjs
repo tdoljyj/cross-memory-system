@@ -15,8 +15,8 @@ function configuredOrigin(value) {
 }
 
 function storageOrigin(env) {
-  const value = env.CLUED_STORAGE_GOOGLE_REDIRECT_URI;
-  if (value === undefined || value === "") return configuredOrigin(env.CLUED_OAUTH_ORIGIN);
+  const value = env.WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI;
+  if (value === undefined || value === "") return configuredOrigin(env.WHIMWREN_OAUTH_ORIGIN);
   if (typeof value !== "string") return null;
   try {
     const callback = new URL(value);
@@ -30,8 +30,8 @@ function storageOrigin(env) {
  * independently of the per-request MCP issuer selected afterwards. */
 export function routeStorageOrigin(request, env) {
   const url = new URL(request.url);
-  const controlled = [env.CLUED_OAUTH_ORIGIN, env.KOOYUMI_OAUTH_ORIGIN,
-    ...(env.CLUED_WEB_ORIGINS ?? "").split(",").map(value => value.trim())]
+  const controlled = [env.WHIMWREN_OAUTH_ORIGIN, env.WHIMWREN_ALT_OAUTH_ORIGIN,
+    ...(env.WHIMWREN_WEB_ORIGINS ?? "").split(",").map(value => value.trim())]
     .map(configuredOrigin).filter(Boolean);
   if (!controlled.includes(url.origin)) return null;
   let path;
@@ -55,8 +55,8 @@ export function routeStorageOrigin(request, env) {
 /** Add a Native web origin without creating another OAuth issuer or MCP resource. */
 export async function routeWebOrigin(request, env, nativeHandler) {
   const url = new URL(request.url);
-  const canonical = configuredOrigin(env.CLUED_OAUTH_ORIGIN);
-  const origins = (env.CLUED_WEB_ORIGINS ?? "").split(",").map(value => configuredOrigin(value.trim())).filter(Boolean);
+  const canonical = configuredOrigin(env.WHIMWREN_OAUTH_ORIGIN);
+  const origins = (env.WHIMWREN_WEB_ORIGINS ?? "").split(",").map(value => configuredOrigin(value.trim())).filter(Boolean);
   if (!canonical || url.origin === canonical || !origins.includes(url.origin)) return null;
 
   let path;

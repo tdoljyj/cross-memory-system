@@ -66,10 +66,10 @@ test.after(() => rm(directory, { recursive: true, force: true }));
 
 const env = {
   SUPABASE_URL: "https://db.test", SUPABASE_PUBLISHABLE_KEY: "anon-test",
-  CLUED_DB_GATEWAY_TOKEN: "synthetic-gateway", CLUED_PROJECTION_BUILDER_TOKEN: "clued_bnd_synthetic",
-  CLUED_STORAGE_ACCOUNT_V1: "true", CLUED_STORAGE_GOOGLE_V1: "true", CLUED_STORAGE_REFRESH_V1: "true",
-  CLUED_STORAGE_JOBS_V1: "true", CLUED_STORAGE_JOBS_V2: "true", CLUED_STORAGE_EXECUTOR_V1: "true",
-  CLUED_STORAGE_BINARY_V1: "true",
+  WHIMWREN_DB_GATEWAY_TOKEN: "synthetic-gateway", WHIMWREN_PROJECTION_BUILDER_TOKEN: "clued_bnd_synthetic",
+  WHIMWREN_STORAGE_ACCOUNT_V1: "true", WHIMWREN_STORAGE_GOOGLE_V1: "true", WHIMWREN_STORAGE_REFRESH_V1: "true",
+  WHIMWREN_STORAGE_JOBS_V1: "true", WHIMWREN_STORAGE_JOBS_V2: "true", WHIMWREN_STORAGE_EXECUTOR_V1: "true",
+  WHIMWREN_STORAGE_BINARY_V1: "true",
 };
 const idle = Object.fromEntries(Object.keys(taskByKey).map(key => [key, false]));
 const reply = (due = idle) => ({ status: "ok", observed_at: "2026-11-18T00:00:00Z", due });
@@ -91,9 +91,9 @@ async function tick(t, respond, flags = env) {
   await Promise.all(pending);
   assert.deepEqual(requests.map(({ url }) => String(url)), ["https://db.test/rest/v1/rpc/clued_worker_due_v1"]);
   const { init } = requests[0];
-  assert.equal(new Headers(init.headers).get("authorization"), `Bearer ${flags.CLUED_DB_GATEWAY_TOKEN}`);
+  assert.equal(new Headers(init.headers).get("authorization"), `Bearer ${flags.WHIMWREN_DB_GATEWAY_TOKEN}`);
   assert.deepEqual(JSON.parse(init.body), {
-    p_token_hash: createHash("sha256").update(flags.CLUED_DB_GATEWAY_TOKEN).digest("hex"),
+    p_token_hash: createHash("sha256").update(flags.WHIMWREN_DB_GATEWAY_TOKEN).digest("hex"),
   });
   assert.ok(init.signal instanceof AbortSignal, "due fetch has a deadline");
   for (const call of calls) assert.equal(call.args[0], flags);
@@ -127,14 +127,14 @@ for (const [failure, respond] of Object.entries({
 
 test("disabled tasks are never started even when all eight are due", async t => {
   const due = Object.fromEntries(Object.keys(taskByKey).map(key => [key, true]));
-  const flags = { ...env, CLUED_PROJECTION_BUILDER_TOKEN: "", CLUED_STORAGE_ACCOUNT_V1: "false" };
+  const flags = { ...env, WHIMWREN_PROJECTION_BUILDER_TOKEN: "", WHIMWREN_STORAGE_ACCOUNT_V1: "false" };
   assert.deepEqual(await tick(t, () => Response.json(reply(due)), flags), { tasks: [], pending: 0, warnings: 0 });
 });
 
 test("executor off still allows queued settlement, release and onboard expiry", async t => {
   const due = Object.fromEntries(Object.keys(taskByKey).map(key => [key, true]));
-  const flags = { ...env, CLUED_PROJECTION_BUILDER_TOKEN: "", CLUED_STORAGE_REFRESH_V1: "false",
-    CLUED_STORAGE_EXECUTOR_V1: "false", CLUED_STORAGE_ONBOARD_V1: "false" };
+  const flags = { ...env, WHIMWREN_PROJECTION_BUILDER_TOKEN: "", WHIMWREN_STORAGE_REFRESH_V1: "false",
+    WHIMWREN_STORAGE_EXECUTOR_V1: "false", WHIMWREN_STORAGE_ONBOARD_V1: "false" };
   const result = await tick(t, () => Response.json(reply(due)), flags);
   assert.deepEqual(result.tasks.sort(), [taskByKey.storage_queued_sweep, taskByKey.storage_unattempted_release,
     taskByKey.storage_onboard].sort());

@@ -71,7 +71,7 @@ the formula. Existing registrations and request links remain untouched. Redirect
 sides using `clued.storage-client-redirect-identity/2` and the stable UUID, retaining exact resource, scopes,
 HTTPS redirect and ambiguity checks. A new DCR request can still inherit the one qualified old lineage.
 
-Rotate `CLUED_AUTHORIZATION_ISSUER_TOKEN` first, then `CLUED_STORAGE_CONNECTOR_ISSUER`, each as a separate
+Rotate `WHIMWREN_AUTHORIZATION_ISSUER_TOKEN` first, then `WHIMWREN_STORAGE_CONNECTOR_ISSUER`, each as a separate
 operation under the applicable production approval. Generate a fresh random secret in the approved secret
 store; compute its proof and `cv1:` verifier there. Pass only the verifier to the offline operator's
 `issuer_credential_stage_v1(issuer_uuid, verifier)`, keep its returned generation, and call
@@ -138,20 +138,20 @@ has not been authorized by this test work.
 
 ## Configuration contract
 
-The new Worker path is enabled only when `CLUED_DELEGATED_OAUTH_V12` equals
+The new Worker path is enabled only when `WHIMWREN_DELEGATED_OAUTH_V12` equals
 `true`. Missing configuration while enabled fails closed. Before enabling it,
 configure these on the same reviewed Worker version:
 
 | Setting | Required value / handling |
 |---|---|
-| `CLUED_OAUTH_ORIGIN` | Exact HTTPS origin, no path or trailing slash; production is `https://clued.pixelgrav.com` |
+| `WHIMWREN_OAUTH_ORIGIN` | Exact HTTPS origin, no path or trailing slash; production is `https://clued.pixelgrav.com` |
 | `SUPABASE_URL` | The approved environment's Supabase API URL |
 | `SUPABASE_PUBLISHABLE_KEY` | Publishable key for that same environment; never a service-role key |
 | `OAUTH_KV` | Dedicated OAuth provider namespace for that environment |
-| `CLUED_AUTHORIZATION_ISSUER_TOKEN` | Fresh server-only random credential, generated and stored through the approved secret channel; never commit it or paste it into chat |
+| `WHIMWREN_AUTHORIZATION_ISSUER_TOKEN` | Fresh server-only random credential, generated and stored through the approved secret channel; never commit it or paste it into chat |
 | Private issuer identity | Independent nonsecret 64-hex identity key in `authorization_issuers_v12.token_hash`, exact `{origin}/mcp` resource, descriptive name and active status; never store a new credential proof as its identity |
 | Issuer credential generation | After the identity/credential successor is installed, stage and activate only `cv1:` + SHA256(`clued.credential-verifier.v1:` + SHA256(secret)); use the offline database operator, never an API-role bypass. See [KooYomi provisioning](kooyumi-issuer-provision.md) |
-| `CLUED_DEVELOPMENT_CONTEXT_V14` | Explicitly enable the new development tools; the retired `CONTEXT_OWNERSHIP_V11` flag does not enable them |
+| `WHIMWREN_DEVELOPMENT_CONTEXT_V14` | Explicitly enable the new development tools; the retired `CONTEXT_OWNERSHIP_V11` flag does not enable them |
 | Auth redirect allowlist | Include the exact approved origin `/?type=recovery` and the reviewed account/invitation verification callbacks |
 
 Do not copy credentials across environments. OAuth consent starts with every

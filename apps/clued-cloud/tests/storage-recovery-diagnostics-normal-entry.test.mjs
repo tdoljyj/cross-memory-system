@@ -12,7 +12,7 @@ await build({ entryPoints: [fileURLToPath(new URL("../worker/storage-cloud-execu
 stop();
 const { createStorageCloudWorker } = await import(pathToFileURL(output));
 const worker = await loadContinuityWorker(), origin = "https://clued.example.invalid", token = "clued_bnd_" + "a".repeat(40);
-const env = { CLUED_DB_GATEWAY_TOKEN: "fixed-gateway", CLUED_STORAGE_ACCOUNT_V1: "true", CLUED_STORAGE_JOBS_V1: "true",
+const env = { WHIMWREN_DB_GATEWAY_TOKEN: "fixed-gateway", WHIMWREN_STORAGE_ACCOUNT_V1: "true", WHIMWREN_STORAGE_JOBS_V1: "true",
   SUPABASE_URL: "https://db.example.invalid", SUPABASE_PUBLISHABLE_KEY: "publishable" };
 const ref = { connection_id: randomUUID(), job_id: randomUUID() }, mutation = { operation: "create", target_kind: "file", destination_path: "track/topic/file.md", content: "fixture" };
 const request = (path, body) => new Request(origin + path, { method: "POST", headers: { origin, authorization: "Bearer " + token, "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -21,9 +21,9 @@ const tool = (name, args) => request("/mcp", { jsonrpc: "2.0", id: 1, method: "t
 test("MCP and REST quarantine refusals wake only server-selected recovery, without dispatch, provider writes or private details", async t => {
   for (const rpcThrows of [false, true]) {
     const recoveryRef = { connection_id: randomUUID(), job_id: randomUUID() }, receipt = randomUUID();
-    const recoveryEnv = { ...env, CLUED_STORAGE_GOOGLE_V1: "true", CLUED_STORAGE_JOBS_V2: "true", CLUED_STORAGE_EXECUTOR_V1: "true",
-      CLUED_STORAGE_CONNECTOR_ISSUER: "fixture-recovery-issuer-" + "a".repeat(32),
-      CLUED_STORAGE_VAULT_KEYS: JSON.stringify({ current_key_id: "fixture", keys: { fixture: randomBytes(32).toString("base64url") } }) };
+    const recoveryEnv = { ...env, WHIMWREN_STORAGE_GOOGLE_V1: "true", WHIMWREN_STORAGE_JOBS_V2: "true", WHIMWREN_STORAGE_EXECUTOR_V1: "true",
+      WHIMWREN_STORAGE_CONNECTOR_ISSUER: "fixture-recovery-issuer-" + "a".repeat(32),
+      WHIMWREN_STORAGE_VAULT_KEYS: JSON.stringify({ current_key_id: "fixture", keys: { fixture: randomBytes(32).toString("base64url") } }) };
     const calls = [], pending = [];
     let providerCalls = 0;
     t.mock.method(globalThis, "fetch", async (url, init = {}) => {
@@ -39,7 +39,7 @@ test("MCP and REST quarantine refusals wake only server-selected recovery, witho
           : Response.json({ status: "rejected", error_code: "storage_object_under_review", private: "private target" });
       }
       assert.deepEqual(Object.keys(body).sort(), ["p_input", "p_issuer_hash"]);
-      assert.equal(body.p_issuer_hash, createHash("sha256").update(recoveryEnv.CLUED_STORAGE_CONNECTOR_ISSUER).digest("hex"));
+      assert.equal(body.p_issuer_hash, createHash("sha256").update(recoveryEnv.WHIMWREN_STORAGE_CONNECTOR_ISSUER).digest("hex"));
       if (rpc === "clued_storage_scheduled_recovery_v2") {
         assert.deepEqual(body.p_input, { action: "due" }, "the rejected caller cannot select a privileged recovery target");
         return Response.json({ status: "ok", jobs: [recoveryRef] });

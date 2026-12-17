@@ -1,7 +1,7 @@
-export interface ContextFeatureEnv { CLUED_DEVELOPMENT_CONTEXT_V14?: string }
+export interface ContextFeatureEnv { WHIMWREN_DEVELOPMENT_CONTEXT_V14?: string }
 
 export function contextsEnabled(env: ContextFeatureEnv) {
-  return /^(1|true|on|enabled)$/i.test(env.CLUED_DEVELOPMENT_CONTEXT_V14?.trim() ?? "");
+  return /^(1|true|on|enabled)$/i.test(env.WHIMWREN_DEVELOPMENT_CONTEXT_V14?.trim() ?? "");
 }
 
 export const contextOperations = [

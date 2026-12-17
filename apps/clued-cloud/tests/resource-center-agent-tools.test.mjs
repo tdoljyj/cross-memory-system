@@ -5,7 +5,7 @@ import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 const worker = await loadContinuityWorker();
 const origin = 'https://clued.example.invalid';
 const token = 'clued_bnd_' + 'a'.repeat(40);
-const env = { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", CLUED_STORAGE_ACCOUNT_V1: 'true', CLUED_STORAGE_JOBS_V1: 'true',
+const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_STORAGE_ACCOUNT_V1: 'true', WHIMWREN_STORAGE_JOBS_V1: 'true',
   SUPABASE_URL: 'https://db.example.invalid', SUPABASE_PUBLISHABLE_KEY: 'fixture-public-key' };
 const ref = { connection_id: '20000000-0000-4000-8000-000000000001', job_id: '10000000-0000-4000-8000-000000000001' };
 const mutation = { operation: 'create', target_kind: 'file', destination_path: 'G:/My Drive/Clued_资料中心/track/topic/example.md', content: 'fixture' };
@@ -18,7 +18,7 @@ const call = (name, args, config = env, ctx, bearer = token) => worker.fetch(rpc
 const submit = (args = { ...ref, mutation }, config = env, ctx, bearer = token) => call('clued_storage_submit', args, config, ctx, bearer);
 
 test('discovery and guessed calls require both existing account/jobs flags; no private tools', async () => {
-  for (const flags of [{}, { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", CLUED_STORAGE_ACCOUNT_V1: 'true' }, { CLUED_DB_GATEWAY_TOKEN: "test-worker-gateway", CLUED_STORAGE_JOBS_V1: 'true' }, env]) {
+  for (const flags of [{}, { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_STORAGE_ACCOUNT_V1: 'true' }, { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_STORAGE_JOBS_V1: 'true' }, env]) {
     const result = await (await worker.fetch(rpc('tools/list', {}), flags)).json();
     const tools = result.result.tools.filter(x => x.name.startsWith('clued_storage_'));
     assert.equal(tools.length, flags === env ? 4 : 0);
@@ -163,8 +163,8 @@ test('database denials/lost replies do not retry, disclose internal diagnostics 
 test('only server-returned same-job references schedule fixed executor, inspect never schedules', async () => {
   const before = globalThis.fetch; const calls = [], pending = [];
   const secret = 'synthetic-fixed-issuer-'.repeat(3);
-  const enabled = { ...env, CLUED_STORAGE_GOOGLE_V1: 'true', CLUED_STORAGE_EXECUTOR_V1: 'true', CLUED_STORAGE_CONNECTOR_ISSUER: secret,
-    CLUED_STORAGE_GOOGLE_CLIENT_ID: 'fixture-client', CLUED_STORAGE_VAULT_KEYS: JSON.stringify({ current_key_id: 'v1', keys: { v1: Buffer.alloc(32, 7).toString('base64url') } }) };
+  const enabled = { ...env, WHIMWREN_STORAGE_GOOGLE_V1: 'true', WHIMWREN_STORAGE_EXECUTOR_V1: 'true', WHIMWREN_STORAGE_CONNECTOR_ISSUER: secret,
+    WHIMWREN_STORAGE_GOOGLE_CLIENT_ID: 'fixture-client', WHIMWREN_STORAGE_VAULT_KEYS: JSON.stringify({ current_key_id: 'v1', keys: { v1: Buffer.alloc(32, 7).toString('base64url') } }) };
   let mismatch = false;
   globalThis.fetch = async (url, init) => {
     const body = JSON.parse(init.body); calls.push({ url: String(url), body });
@@ -274,7 +274,7 @@ test('replace passes with new content or a restore job in its exact shape and re
 test('a binary replace (staging_id with the observed version) passes in its exact shape and reaches the jobs RPC unchanged', async () => {
   const before = globalThis.fetch; const calls = [];
   globalThis.fetch = async (_url, init) => { calls.push(JSON.parse(init.body)); return Response.json(status()); };
-  const binaryEnv = { ...env, CLUED_STORAGE_JOBS_V2: 'true', CLUED_STORAGE_GOOGLE_V1: 'true', CLUED_STORAGE_BINARY_V1: 'true' };
+  const binaryEnv = { ...env, WHIMWREN_STORAGE_JOBS_V2: 'true', WHIMWREN_STORAGE_GOOGLE_V1: 'true', WHIMWREN_STORAGE_BINARY_V1: 'true' };
   const path = 'G:/My Drive/Clued_资料中心/track/topic/assets.xlsx';
   const good = { operation: 'replace', target_kind: 'file', destination_path: path, destination_file_version: '7',
     mime_type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', content_sha256: 'b'.repeat(64), staging_id: ref.job_id };
