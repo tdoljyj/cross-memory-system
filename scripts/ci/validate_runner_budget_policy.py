@@ -508,7 +508,7 @@ LONG_TERM_HOSTED_JOBS = {
     "whimwren-cloud-bootstrap.yml": {
         "control_sha256": "d6eacd8117741a5ab69c569adc128e5d8ab9c44f8e4fab49a582e4fe121860eb",
         "jobs": {
-            "bootstrap": "1609db4f83bb32d53bf3539503dad89a142aa1b906ed5c7562f3c3c2db8e0e65"
+            "bootstrap": "3164b3aadb695e63568cd0ab10e007a58ec27c37607e39d7df4a3d43d9f3cefa"
         }
     }
 }
