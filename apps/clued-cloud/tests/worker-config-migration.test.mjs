@@ -65,7 +65,8 @@ test('9 the same bindings pass once whimwren-cloud carries both names as config 
   const result = await assertConfigMoved({ fetchImpl: viaVars.fetchImpl, env: ENV,
     configVars: ['WHIMWREN_DELEGATED_OAUTH_V12', 'WHIMWREN_OAUTH_ORIGIN'] });
   assert.deepEqual(result, { checked: 5, mapped: 3 });
-  const viaSecrets = fakeCloudflare({ secrets: ['WHIMWREN_DELEGATED_OAUTH_V12', 'WHIMWREN_OAUTH_ORIGIN'] });
+  const viaSecrets = fakeCloudflare({ secrets: ['WHIMWREN_AUTHORIZATION_ISSUER_TOKEN',
+    'WHIMWREN_DELEGATED_OAUTH_V12', 'WHIMWREN_OAUTH_ORIGIN'] });
   assert.deepEqual(await assertConfigMoved({ fetchImpl: viaSecrets.fetchImpl, env: ENV, configVars: [] }),
     { checked: 5, mapped: 3 });
   // One present, one missing: still stops, and only the missing name is listed.
