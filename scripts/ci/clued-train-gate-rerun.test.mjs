@@ -311,6 +311,27 @@ test('E3 counterexample: the epoch is still not current, so nothing is re-run an
   assert.ok(w.state.epochCalls.length >= 2, JSON.stringify(w.state.epochCalls));
 });
 
+// 另报缺陷 3（审查 9280bdc2）：epoch 观测拿不到时失败关闭——不 POST rerun，原因以 epoch_unreadable: 开头。
+test('E3 counterexample: an unreadable epoch observation re-runs nothing and logs epoch_unreadable', async () => {
+  // 观测返回非 ok（真实 executionEpochCurrent 判为无效并抛错）。
+  const w = world({ checks: [hostedPublishedCheck()], executionCurrent: { status: 'error' } });
+  w.addRun({ id: 703, workflow: 'active-doc-links.yml', jobs: [{ ...refusedGate(1), name: 'active-doc-links' }, skippedJob(2, 'tests')] });
+  const logs = await beat(w);
+  assert.deepEqual(w.state.posts, [], JSON.stringify(logs));
+  const reasons = skippedLog(logs, 703)?.reasons ?? [];
+  assert.equal(reasons.length, 1, JSON.stringify(logs));
+  assert.ok(reasons[0].startsWith('epoch_unreadable:'), JSON.stringify(logs));
+  assert.ok(w.state.epochCalls.length >= 1, JSON.stringify(w.state.epochCalls));
+  // observeEpoch 直接抛错：同样不补。
+  const t = world({ checks: [hostedPublishedCheck()] });
+  t.addRun({ id: 704, workflow: 'clued-g4-database.yml', jobs: g4Refused() });
+  const thrown = [];
+  await gateRerun({ actions: t.actions, log: line => thrown.push(JSON.parse(line)), clock: () => t.state.clock,
+    observeEpoch: async () => { throw new Error('boom'); } });
+  assert.deepEqual(t.state.posts, [], JSON.stringify(thrown));
+  assert.deepEqual(skippedLog(thrown, 704)?.reasons, ['epoch_unreadable:boom']);
+});
+
 test('E3 counterexample: run attempt 2 is not re-run again', async () => {
   const w = world({ checks: [hostedPublishedCheck()] });
   w.addRun({ id: 702, workflow: 'active-doc-links.yml', jobs: [{ ...refusedGate(1), name: 'active-doc-links' }, skippedJob(2, 'tests')], attempt: 2 });
