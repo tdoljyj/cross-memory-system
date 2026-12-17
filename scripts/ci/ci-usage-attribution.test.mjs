@@ -41,6 +41,14 @@ test('unknown newer title, identity or timestamp blocks an older mode; other PRs
     assert.equal(observationAt([first,later(extra)],'2026-10-05T11:01:00Z',1),null);
   assert.equal(observationAt([first],'2026-10-05T11:01:00Z',2),null);
 });
+test('publication suffix in external_id keeps the PR binding; a malformed suffix stays unattributed',()=>{
+  const uuid='b17dc473-4c5a-4f6b-8d7e-9a0b1c2d3e4f';
+  const good=admissionObservation(check({external_id:`pr:1:run:123:publication:${uuid}`}),APP,sha(1));
+  assert.equal(good.pr,1);assert.equal(good.state,'normal');
+  for(const bad of ['publication:xyz','publication:','publication:'+uuid+':extra',`publication:${uuid.toUpperCase()}`,
+    `publication:${uuid}:publication:${uuid}`,'publication-'+uuid])
+    assert.equal(admissionObservation(check({external_id:`pr:1:run:123:${bad}`}),APP,sha(1)).pr,null,bad);
+});
 function github({mainRelation='ahead',firstRelation='diverged',finalParents=[{sha:sha(4)},{sha:sha(3)}],cap=false,foreign=false}={}){
   const calls=[];
   const request=async route=>{calls.push(route);if(cap && calls.length>2)return{ok:false,stopped:'request_cap'};
