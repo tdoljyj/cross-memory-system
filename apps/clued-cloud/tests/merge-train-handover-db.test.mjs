@@ -21,7 +21,7 @@ test('片 7：心跳持续而执行器冻结，分别记录换代获权及同一
     readStatus: async () => ({ writtenAt: d.clock.now(), versions: { windows: { ciSourceManifestSha256: d.source } } }),
     transport: async ({ payload }) => parseHeartbeatReply(await d.legacy(a, payload)) });
   const liveness = () => d.one(d.db.admin, `select heartbeat_sequence,reported_state,reported_service_running
-    from clued_private.ci_node_liveness_v1 where node_id=$1`, [a.id]);
+    from whimwren_private.ci_node_liveness_v1 where node_id=$1`, [a.id]);
   assert.equal((await companion.step()).sent, true);
   const before = await liveness();
   const faultAt = d.clock.now();
@@ -30,7 +30,7 @@ test('片 7：心跳持续而执行器冻结，分别记录换代获权及同一
   // 隔离库时钟保持真实，只把原代次的截止向前移同量，保留数据库发出的租约长度和续期判定。
   for (let delta = 12_000; d.clock.now() - faultAt + delta <= 105_000; delta = TRAIN_CONTROL_TIMING.recheckMs) {
     d.clock.advance(delta);
-    await d.db.admin.query(`update clued_private.ci_train_batches_v2
+    await d.db.admin.query(`update whimwren_private.ci_train_batches_v2
       set expires_at=expires_at-$2*interval '1 millisecond' where batch_id=$1 and generation=$3`,
     [staged.batchId, delta, original.generation]);
     await companion.step();
@@ -81,7 +81,7 @@ test('T4：同一个 node_id 取得代次 2 不归还，到期前再取被拒带
   assert.equal(Date.parse(held.ci_retry_after), Date.parse(second.expiresAt), 'ci_retry_after 是持有批的 expires_at');
   const delta = Date.parse(second.expiresAt) - d.clock.now() + 1_000;
   d.clock.advance(delta);
-  await d.db.admin.query(`update clued_private.ci_train_batches_v2
+  await d.db.admin.query(`update whimwren_private.ci_train_batches_v2
     set expires_at=expires_at-$2*interval '1 millisecond' where batch_id=$1 and generation=$3`,
   [staged.batchId, delta, second.generation]);
   const pending = await d.command(a, 'work_pending');

@@ -649,8 +649,8 @@ test("the workflow: main-only read-only measurement App", () => {
     ["actions: read", "checks: read", "contents: read", "issues: read", "pull-requests: read"]);
   assert.doesNotMatch(text, /:\s*write\b/);
   // Original App permissions and the admission writer boundary remain.
-  assert.deepEqual([...text.matchAll(/^\s*environment: (.+)$/gm)].map((match) => match[1]), ["clued-admission"]);
-  assert.deepEqual([...text.matchAll(/secrets\.(\w+)/g)].map((match) => match[1]), ["CLUED_MEASURE_APP_ID", "CLUED_MEASURE_APP_KEY"]);
+  assert.deepEqual([...text.matchAll(/^\s*environment: (.+)$/gm)].map((match) => match[1]), ["whimwren-admission"]);
+  assert.deepEqual([...text.matchAll(/secrets\.(\w+)/g)].map((match) => match[1]), ["WHIMWREN_MEASURE_APP_ID", "WHIMWREN_MEASURE_APP_KEY"]);
   for (const name of ["Restore and save the per-run job cache", "Measure CI usage"])
     assert.ok(text.includes(`- name: ${name}\n`));
   assert.doesNotMatch(text, /R9|r9-|qualify_clock_reader/, "R9 and the clock reader qualification are gone");

@@ -549,11 +549,13 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # The required check clued-cloud-tests: green only when every shard succeeded. A terminal failure in any shard is the
+  # The required check whimwren-cloud-tests (Whimwren rename B4-2: the old name clued-cloud-tests is no longer published;
+  # the job id clued-cloud-tests-verdict stays because the runner budget policy reads the verdict id, not the check name):
+  # green only when every shard succeeded. A terminal failure in any shard is the
   # check's terminal failure: this job repeats the confirm step and the annotation, because train landing reads them from
   # the check run that carries the required name.
   clued-cloud-tests-verdict:
-    name: ${{ (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true') && 'clued-cloud-tests' || 'clued-cloud-tests-skipped' }}
+    name: ${{ (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true') && 'whimwren-cloud-tests' || 'whimwren-cloud-tests-skipped' }}
     needs: [place, clued-cloud-tests]
     if: always() && (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true')
     runs-on: ${{ fromJSON(needs.place.outputs.linux) }}
@@ -575,17 +577,17 @@ jobs:
           PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
           WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
         run: |
-          echo "clued-cloud-tests shards: $RESULT; terminal: $TERMINAL"
+          echo "whimwren-cloud-tests shards: $RESULT; terminal: $TERMINAL"
           if [ "$RESULT" = success ]; then exit 0; fi
           # K9: place found a staging run of this very tree (run id/attempt in REUSE_SOURCE) that passed this check; the shards were skipped.
           if [ "$REUSE" = true ] && [ "$RESULT" = skipped ]; then
-            echo "clued-cloud-tests: reused the result of run ${REUSE_SOURCE%/*}, attempt ${REUSE_SOURCE##*/}, same tree"
-            echo "clued-cloud-tests reused the same tree's result: run ${REUSE_SOURCE%/*}, attempt ${REUSE_SOURCE##*/}" >> "$GITHUB_STEP_SUMMARY"
+            echo "whimwren-cloud-tests: reused the result of run ${REUSE_SOURCE%/*}, attempt ${REUSE_SOURCE##*/}, same tree"
+            echo "whimwren-cloud-tests reused the same tree's result: run ${REUSE_SOURCE%/*}, attempt ${REUSE_SOURCE##*/}" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           echo "terminal=$TERMINAL" >> "$GITHUB_OUTPUT"
           if [ "$TERMINAL" = true ] && [ "$GITHUB_EVENT_NAME" = push ] && { [ "$GITHUB_REF" = refs/heads/clued-train/staging ] || [ "$GITHUB_REF" = refs/heads/clued-train/staging-hosted ]; }; then
-            echo "::error title=Merge train test failure::clued-cloud-tests $GITHUB_SHA"
+            echo "::error title=Merge train test failure::whimwren-cloud-tests $GITHUB_SHA"
           fi
           exit 1
       - name: Confirm merge train test failure

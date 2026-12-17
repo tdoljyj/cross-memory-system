@@ -132,6 +132,8 @@ import {
   sha256Hex,
   workflowApplies,
   APP_CHECK_NAME,
+  APP_CHECK_NAME_NEW,
+  MERGE_SLOT_CHECK_NAME_NEW,
   repositoryVisibility,
   appCheck,
   postAppCheckCore,
@@ -203,7 +205,7 @@ test("Kooyumi check contexts keep the trusted App, workflow path and technical j
   const workflow = fs.readFileSync(path.join(ROOT, ".github/workflows/clued-work-admission.yml"), "utf8");
   assert.match(workflow, /^name: kooyumi-work-admission$/m);
   assert.match(workflow, /^  clued-work-admission:\r?\n    name: kooyumi-work-admission$/m);
-  assert.match(workflow, /environment: clued-admission/);
+  assert.match(workflow, /environment: whimwren-admission/);
 });
 
 function event(overrides = {}) {
@@ -803,7 +805,7 @@ test("reverify: a pull request whose green App check outlived its claim gets a f
   assert.deepEqual(result.checked.map((c) => [c.pr, c.verdict]), [[452, "REJECTED"], [453, "ADMITTED"], [458, "REJECTED"]]);
   assert.deepEqual(result.blocked.map((b) => [b.pr, b.check_run_id]), [[452, 5005], [458, 5005]]);
   assert.deepEqual(result.errors.map((e) => e.pr), [456]);
-  const posts = calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs"));
+  const posts = calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs") && !/^whimwren-/.test(c.body?.name));
   assert.deepEqual(posts.map((c) => [c.body.head_sha, c.body.conclusion, c.body.external_id]),
     [[sha("d"), "failure", "pr:452:run:9001"], [sha("7"), "failure", "pr:458:run:9001"]]);
   // Merge Admission v0.1 §10: the title names the mode the head was judged in.
@@ -841,7 +843,7 @@ test("reverify reason=state_change (Merge Admission step 3): every open pull req
   assert.deepEqual(result.errors, []);
   assert.equal(result.reason, "state_change");
   assert.deepEqual(result.rejudged.map((r) => [r.pr, r.verdict, r.admitted]), [[452, "REJECTED", false], [453, "ADMITTED", true]]);
-  const posts = calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs"));
+  const posts = calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs") && !/^whimwren-/.test(c.body?.name));
   // 块 C（PLAN-train-f-leftovers-20261203 项 C）：准入不再发 kooyumi-merge-slot，只发准入检查。
   assert.deepEqual(posts.map((c) => [c.body.name, c.body.head_sha, c.body.conclusion, c.body.external_id]), [
     [APP_CHECK_NAME, sha("d"), "failure", "pr:452:run:9001"],
@@ -858,7 +860,7 @@ test("reverify reason=state_change (Merge Admission step 3): every open pull req
   const green = reverifyScript([freshPull({ number: 453, head: { sha: sha("e") }, body: `x\n\nClued-Work-Claim: ${other}` })], () => [], {}, { 'o/r#453': other });
   const again = await reverify({ env: env({ ...appEnv, CLUED_WORK_ADMISSION_ENFORCE: "" }), fetchImpl: green.fetchImpl, workspace: ROOT, now: () => 1_800_000_000_000 });
   assert.deepEqual(again.rejudged.map((r) => [r.pr, r.admitted]), [[453, true]]);
-  assert.deepEqual(green.calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs")).map((c) => c.body.conclusion), ["success"]);
+  assert.deepEqual(green.calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs") && !/^whimwren-/.test(c.body?.name)).map((c) => c.body.conclusion), ["success"]);
   // Any other reason is the hourly run (here without the App key: an error).
   const hourly = await reverify({ env: env({ CLUED_REVERIFY_REASON: "scheduled" }), fetchImpl: fakeFetch({}).fetchImpl, workspace: ROOT });
   assert.deepEqual([hourly.reason, hourly.rejudged, hourly.errors.length], ["scheduled", [], 1]);
@@ -1136,19 +1138,28 @@ test("gate job digest: every gated workflow's gate job has checks: read; the for
 test("workflows: only base-branch jobs in the clued-admission environment get the Clued token", () => {
   const dir = path.join(ROOT, ".github", "workflows");
   const holders = [];
+  const oldHolders = [];
   for (const file of fs.readdirSync(dir).filter((f) => /\.ya?ml$/.test(f))) {
     const text = fs.readFileSync(path.join(dir, file), "utf8");
-    if (text.includes("secrets.CLUED_ADMISSION_CLUED_TOKEN")) holders.push(file);
+    if (text.includes("secrets.WHIMWREN_ADMISSION_CLUED_TOKEN")) holders.push(file);
+    if (text.includes("secrets.CLUED_ADMISSION_CLUED_TOKEN")) oldHolders.push(file);
     // Re-review 3, N-R4: the old names are retired, so a re-run of a run from
     // before the rename gets no token and no App key.
     assert.doesNotMatch(text, /secrets\.(CLUED_CONTEXT_READ_TOKEN|CLUED_ADMISSION_APP_PRIVATE_KEY)\b/, file);
   }
   // Merge Admission step 3: the hosted train (PR-己) sends its batch commands with the same token.
-  assert.deepEqual(holders.sort(), ["clued-merge-reconcile.yml", "clued-native617-admission-dispatch.yml", "clued-train-hosted.yml", "clued-work-admission.yml"]);
+  // Whimwren rename B4-2: clued-train-hosted.yml and clued-work-admission.yml read the token under its
+  // whimwren-admission name; clued-merge-reconcile.yml and clued-native617-admission-dispatch.yml keep the old name
+  // (their current bytes are pinned: the reconcile source and the non-PR control source registry) until B7/B8.
+  assert.deepEqual(holders.sort(), ["clued-train-hosted.yml", "clued-work-admission.yml"]);
+  assert.deepEqual(oldHolders.sort(), ["clued-merge-reconcile.yml", "clued-native617-admission-dispatch.yml"]);
   const admission = fs.readFileSync(path.join(dir, "clued-work-admission.yml"), "utf8");
   assert.doesNotMatch(admission, /^ {2}pull_request:/m, "no pull_request trigger: PR-edited copies never run");
   assert.match(admission, /^ {2}pull_request_target:$/m);
   for (const file of holders) {
+    assert.match(fs.readFileSync(path.join(dir, file), "utf8"), /^ {4}environment: whimwren-admission$/m, file);
+  }
+  for (const file of oldHolders) {
     assert.match(fs.readFileSync(path.join(dir, file), "utf8"), /^ {4}environment: clued-admission$/m, file);
   }
 });
@@ -1995,7 +2006,7 @@ test("app check: posts the admission result as the App on the evaluated head", a
 test("app check: the admission workflow posts it after the admission step, keys from the environment", () => {
   const text = fs.readFileSync(path.join(ROOT, ".github", "workflows", "clued-work-admission.yml"), "utf8");
   assert.match(text, /id: admit\n/);
-  assert.match(text, /if: \$\{\{ !cancelled\(\)[^\n]*\}\}\n[\s\S]*ADMISSION_HEAD_SHA: \$\{\{ steps\.admit\.outputs\.head_sha \|\| github\.event\.pull_request\.head\.sha \}\}[\s\S]*secrets\.CLUED_ADMISSION_APP_KEY[\s\S]*--mode app-check/);
+  assert.match(text, /if: \$\{\{ !cancelled\(\)[^\n]*\}\}\n[\s\S]*ADMISSION_HEAD_SHA: \$\{\{ steps\.admit\.outputs\.head_sha \|\| github\.event\.pull_request\.head\.sha \}\}[\s\S]*secrets\.WHIMWREN_ADMISSION_APP_KEY[\s\S]*--mode app-check/);
   // Re-review 3, N-R4: the admission job checks out the branch as it is now,
   // not the event's base commit that a re-run would replay. Re-review 6, B1:
   // always the default branch, never the pull request's base branch, whose
@@ -2004,7 +2015,7 @@ test("app check: the admission workflow posts it after the admission step, keys 
   assert.match(text, /ref: \$\{\{ github\.event\.repository\.default_branch \}\}\n[\s\S]*--mode required/);
   assert.doesNotMatch(text, /pull_request\.base\.sha/);
   assert.doesNotMatch(text, /ref: \$\{\{ github\.event\.pull_request\.base\.ref/);
-  assert.match(text, /environment: clued-admission/);
+  assert.match(text, /environment: whimwren-admission/);
 });
 
 test("合入结算只归列车 claim_adopt（a42e0150）：准入工作流不在 closed 上起作业，脚本没有 adopt 模式", async () => {
@@ -2754,9 +2765,11 @@ test("owner review: the workflows on main that hold an environment are exactly t
   // Task 7ed7aa16: the migrate-on-main plan reads production applied history read-only in clued-release.
   // Task cbe653ca: the JIT runner deploy reads the Cloudflare token from clued-ci-jit (main only).
   // Task 6794b63f: the release recover job rolls production back under the release lock in clued-release.
+  // Task 489152fa (PLAN-489152fa-B5a §七 PR-C): the one-off Whimwren bootstrap runs under whimwren-release; deleted
+  // with the file after PR-B merges, and this list shrinks back with it.
   assert.deepEqual(holders, ["clued-ci-runner-jit-deploy.yml", "clued-ci-usage-report.yml", "clued-cloud-production-release.yml", "clued-cloud-release-recover.yml", "clued-currentness-post-deploy-attestation.yml", "clued-fleet-publish.yml",
     "clued-handover-disposable-idle.yml", "clued-handover-external-qualification.yml", "clued-integration-runtime-config.yml", "clued-merge-reconcile.yml", "clued-migrate-on-main.yml", "clued-native617-admission-dispatch.yml", "clued-release-tags.yml", "clued-storage-executor-window.yml", "clued-storage-read-config.yml", "clued-train-hosted.yml",
-    "clued-work-admission.yml"]);
+    "clued-work-admission.yml", "whimwren-cloud-bootstrap.yml"]);
 });
 
 test("evaluate (re-review 7, MAJOR-3): a protected change is admitted only with an Owner Grant on its head", async () => {
@@ -2942,7 +2955,7 @@ test("reverify (re-review 9, MINOR-4): an unavailable Owner review door leaves t
   assert.deepEqual(result.blocked, [], JSON.stringify(result));
   assert.deepEqual(result.errors.map((e) => e.pr), [452], JSON.stringify(result));
   assert.match(result.errors[0].error, /Owner review door is unavailable/);
-  assert.ok(!calls.some((c) => c.method === "POST" && c.url.endsWith("/check-runs")));
+  assert.ok(!calls.some((c) => c.method === "POST" && c.url.endsWith("/check-runs") && !/^whimwren-/.test(c.body?.name)));
 });
 
 test("evaluate (re-review 11, NIT): refusal reasons carry only plain path characters", async () => {
@@ -3035,7 +3048,7 @@ test("merge slot: the app-check step posts the admission check only, never kooyu
     const { fetchImpl, calls } = script();
     const result = await appCheck({ env: appEnv({ ADMISSION_OUTCOME: outcome, ADMISSION_MERGE_SLOT: slot, ADMISSION_MERGE_SLOT_UNTIL: "2026-10-06T10:45:00Z" }),
       fetchImpl, now: () => 1_800_000_000_000 });
-    const posts = calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs"));
+    const posts = calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs") && !/^whimwren-/.test(c.body?.name));
     assert.deepEqual(posts.map((c) => [c.body.name, c.body.head_sha, c.body.conclusion, c.body.external_id]),
       [[APP_CHECK_NAME, HEAD, admission, "pr:452:run:77"]], `${outcome}/${slot}`);
     assert.deepEqual([result.posted, result.check_run_id, Object.hasOwn(result, "merge_slot")], [true, 5, false]);
@@ -3094,7 +3107,7 @@ test("merge slot: re-verification posts no kooyumi-merge-slot check, whatever th
   assert.deepEqual(result.errors, []);
   assert.deepEqual(result.checked.map((c) => [c.pr, c.verdict]), [[460, "ADMITTED"], [461, "ADMITTED"], [462, "ADMITTED"]]);
   assert.deepEqual(result.blocked, []);
-  assert.deepEqual(calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs")), []);
+  assert.deepEqual(calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs") && !/^whimwren-/.test(c.body?.name)), []);
   assert.ok(!calls.some((c) => c.url.includes(`check_name=${MERGE_SLOT_CHECK_NAME}`)), "the slot check is not even read");
 });
 
@@ -3119,7 +3132,7 @@ test("merge slot (review MINOR-2/3/4): the retired switch does not skip it; a tr
     fetchImpl: f1, workspace: ROOT, now: () => 1_800_000_000_000 });
   assert.deepEqual(result.errors, [], JSON.stringify(result));
   assert.deepEqual(result.blocked.map((b) => [b.pr, b.check ?? APP_CHECK_NAME]), [[470, APP_CHECK_NAME]]);
-  assert.deepEqual(calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs")).map((c) => [c.body.name, c.body.conclusion]),
+  assert.deepEqual(calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs") && !/^whimwren-/.test(c.body?.name)).map((c) => [c.body.name, c.body.conclusion]),
     [[APP_CHECK_NAME, "failure"]]);
 
   // #471: a protected change whose Owner review door is down: neither check is touched.
@@ -3133,7 +3146,7 @@ test("merge slot (review MINOR-2/3/4): the retired switch does not skip it; a tr
     fetchImpl: protectedFiles, workspace: ROOT, now: () => 1_800_000_000_000 });
   assert.deepEqual(result.errors.map((e) => e.pr), [471], JSON.stringify(result));
   assert.match(result.errors[0].error, /Owner review door is unavailable/);
-  assert.equal(calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs")).length, 0);
+  assert.equal(calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs") && !/^whimwren-/.test(c.body?.name)).length, 0);
 });
 
 // --- Owner Decision a0d93cd0: merging main into an approved head keeps its approval.
@@ -4844,18 +4857,23 @@ test('T2: every required job of every gate-decided workflow of the reuse table i
   for (const workflow of ancestry) {
     const target = TARGETS[workflow];
     const text = fs.readFileSync(path.join(ROOT, '.github/workflows', workflow), 'utf8');
-    const ids = workflowJobs(text).map((job) => job.name).filter((name) => name !== 'admission-gate' && name !== 'place');
-    // 缺陷 215（12-02）：分片的重作业不带必需名，由 <id>-verdict 承载；按必需名对表。
-    const jobs = ids.filter((id) => !ids.includes(`${id}-verdict`)).map((id) => id.replace(/-verdict$/, ''));
-    assert.deepEqual([...target.jobs].sort(), [...jobs].sort(), `${workflow}: jobs and table agree`);
-    // The required name is the job id, or <id>-skipped when the job does not run.
+    // 缺陷 215（12-02）：分片的重作业不带必需名，由 <id>-verdict 承载。必需名不按兄弟推，而是从文本里
+    // 全局提取 `&& '(X)' || '\1-skipped'`，再和 TARGETS 比对（B4-2 起 clued-cloud-tests 的必需名是
+    // whimwren-cloud-tests，旧名镜像作业已删）。
+    const names = [...text.matchAll(/&& '([A-Za-z0-9-]+)' \|\| '\1-skipped'/g)].map((match) => match[1]);
+    const jobs = [...new Set(names)].sort();
+    assert.deepEqual([...target.jobs].sort(), jobs, `${workflow}: jobs and table agree`);
     for (const job of jobs) assert.ok(text.includes(`&& '${job}' || '${job}-skipped'`), `${workflow}: ${job} carries its required name`);
     for (const job of target.jobs) covered.add(job);
   }
   // The main ruleset's required checks as recorded with the fixture (rules/branches/main, 2026-11-19).
   const actionsBound = TREE_REUSE.required_checks.filter((check) => check.integration_id === 15368).map((check) => check.context);
   assert.ok(actionsBound.length >= 4);
-  for (const check of actionsBound) assert.ok(covered.has(check), `required check ${check} is covered`);
+  // Whimwren rename B4-2: the recorded ruleset (2026-11-19) still lists the old name clued-cloud-tests; the check the
+  // table now publishes for it is whimwren-cloud-tests, so the old name counts as covered by its successor.
+  // 临时豁免：Whimwren B8 删旧名后撤（改录新规则集快照、删掉这条 renamed 映射）。
+  const renamed = { "clued-cloud-tests": "whimwren-cloud-tests" };
+  for (const check of actionsBound) assert.ok(covered.has(check) || covered.has(renamed[check] ?? ""), `required check ${check} is covered`);
 });
 
 // Guards: each one must still run the heavy jobs.
@@ -5635,7 +5653,7 @@ test("T5 transient: publication_begin answers 503 once; the check is posted and 
   assert.equal(begins.length, 2);
   assert.equal(begins[1].body.p_input.publication_key, begins[0].body.p_input.publication_key);
   assert.equal(verifyCalls(calls, "publication_finish").length, 1);
-  assert.equal(calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs")).length, 1);
+  assert.equal(calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs") && !/^whimwren-/.test(c.body?.name)).length, 1);
 });
 
 test("T6 transient: 503 three times is an ERROR that names HTTP 503; resolve_pr_claim is asked exactly three times", async () => {
@@ -5733,7 +5751,7 @@ test("hosted identity: the two hosted workflows may ask GitHub for an identity p
   for (const file of ["clued-train-hosted.yml", "clued-work-admission.yml"]) {
     const text = fs.readFileSync(path.join(ROOT, ".github", "workflows", file), "utf8");
     assert.match(text, /^permissions:\n(?: {2}[a-z-]+: (?:read|write)\n)* {2}id-token: write$/m, file);
-    assert.match(text, /^ {4}environment: clued-admission$/m, file);
+    assert.match(text, /^ {4}environment: whimwren-admission$/m, file);
   }
 });
 
@@ -5988,4 +6006,61 @@ test("9f140413 IFE2E: the real repository workflow is 36d6741c8 and replaces its
     readAt: async (name, ref) => name === file ? (ref === "BASE" ? base : ref === "HEAD" ? live : null) : null,
     repository: "tdoljyj/cross-memory-system", files: [{ filename: file, status: "modified" }], headSha: "HEAD", baseSha: "BASE", changedFiles: 1 })).gate;
   assert.deepEqual(gate, []);
+});
+
+// Whimwren rename B4-1a (task 489152fa): every check the App posts under an old name is posted again, the same verdict, under the
+// new name, until the Owner has moved the ruleset (then B4-2 stops the old one).
+test("whimwren B4-1a: the App posts the admission and merge slot checks under the old and the new name", async () => {
+  assert.equal(APP_CHECK_NAME_NEW, "whimwren-admission-verified");
+  assert.equal(MERGE_SLOT_CHECK_NAME_NEW, "whimwren-merge-slot");
+  const { privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const pem = privateKey.export({ type: "pkcs8", format: "pem" });
+  const appEnv = (extra) => env({ GITHUB_RUN_ID: "77", ADMISSION_PR_NUMBER: "452",
+    CLUED_ADMISSION_APP_ID: "12345", CLUED_ADMISSION_APP_PRIVATE_KEY: pem, ADMISSION_HEAD_SHA: HEAD, ...extra });
+  const script = () => fakeFetch({
+    [FILES]: files, [PULL]: { body: freshPull({ head: { sha: HEAD } }) }, [VERIFY]: { body: { ...admittedPayload, publication_required: false } },
+    "GET https://api.test/repos/o/r/installation": { body: { id: 99 } },
+    "POST https://api.test/app/installations/99/access_tokens": { status: 201, body: { token: "ghs_app" } },
+    "POST https://api.test/repos/o/r/check-runs": { status: 201, body: { id: 5 } },
+  });
+  for (const [outcome, conclusion] of [["success", "success"], ["failure", "failure"]]) {
+    const { fetchImpl, calls } = script();
+    const result = await appCheck({ env: appEnv({ ADMISSION_OUTCOME: outcome }), fetchImpl, now: () => 1_800_000_000_000 });
+    assert.equal(result.posted, true, outcome);
+    const posts = calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs")).map((c) => c.body);
+    assert.deepEqual(posts.map((b) => b.name), [APP_CHECK_NAME, APP_CHECK_NAME_NEW], outcome);
+    assert.deepEqual(posts.map((b) => [b.head_sha, b.status, b.conclusion, b.external_id, b.output.title]),
+      [[HEAD, "completed", conclusion, "pr:452:run:77", posts[0].output.title], [HEAD, "completed", conclusion, "pr:452:run:77", posts[0].output.title]]);
+  }
+  // The merge slot check the slot reporter posts through the same function.
+  const slot = script();
+  const posted = await postAppCheckCore({ env: appEnv({ ADMISSION_OUTCOME: "failure" }), fetchImpl: slot.fetchImpl, headSha: HEAD, success: false,
+    title: "Merge slot returned: CI failed", summary: "x", prNumber: 452, name: MERGE_SLOT_CHECK_NAME });
+  assert.equal(posted.posted, true, posted.error);
+  assert.deepEqual(slot.calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs")).map((c) => [c.body.name, c.body.conclusion]),
+    [[MERGE_SLOT_CHECK_NAME, "failure"], [MERGE_SLOT_CHECK_NAME_NEW, "failure"]]);
+  // The new name is best effort beside the old one: its failure is reported and does not undo the old check.
+  const flaky = script();
+  let posts = 0;
+  const inner = flaky.fetchImpl;
+  const fetchImpl = async (url, init) => (String(url).endsWith("/check-runs") && init?.method === "POST" && ++posts === 2
+    ? { ok: false, status: 502, headers: new Headers(), text: async () => "{}", json: async () => ({}) } : inner(url, init));
+  const partial = await appCheck({ env: appEnv({ ADMISSION_OUTCOME: "success" }), fetchImpl, now: () => 1_800_000_000_000 });
+  assert.equal(partial.posted, true);
+  assert.match(partial.new_name_error, /502/);
+});
+
+test("whimwren B4-2: the B4 new-name mirrors are gone and the cloud-tests verdict carries the new name", () => {
+  const read = name => fs.readFileSync(path.join(ROOT, ".github/workflows", name), "utf8");
+  const admission = read("clued-work-admission.yml");
+  // Task 489152fa: the Actions mirror has no reader (the ruleset does not require it); deleted, admission runs only
+  // under the old name until the switch.
+  assert.doesNotMatch(admission, /^  whimwren-work-admission:/m);
+  const tests = read("clued-required-tests.yml");
+  // B4-2: the transition mirror job is deleted; the real verdict job (its id stays clued-cloud-tests-verdict: the runner
+  // budget policy reads the verdict id, not the check name) publishes whimwren-cloud-tests alone.
+  assert.doesNotMatch(tests, /^  clued-cloud-tests-verdict-verdict:/m);
+  assert.match(tests, /^  clued-cloud-tests-verdict:\n    name: \$\{\{ .*'whimwren-cloud-tests' \|\| 'whimwren-cloud-tests-skipped' \}\}\n/m);
+  assert.doesNotMatch(tests, /'clued-cloud-tests' \|\| 'clued-cloud-tests-skipped'/);
+  assert.match(tests, /needs: \[place, clued-cloud-tests\]/);
 });

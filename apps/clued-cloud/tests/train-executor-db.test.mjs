@@ -1,5 +1,5 @@
 // 甲′ 服务端执行者入口与丙′ 批上限自适应的服务端事实（规划 PLAN-cicd-endstate-v3-20261130 第 2.2 节）。
-// 全部走真实签名网关与真实托管入口（clued_work_verify_v1 的 hosted_train_command），库为隔离库。
+// 全部走真实签名网关与真实托管入口（whimwren_work_verify_v1 的 hosted_train_command），库为隔离库。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { drill, landReadyBatch, batchOf } from './merge-train-rollout-db.test.mjs';
@@ -10,22 +10,22 @@ test('甲′ ①：托管执行者入口只收用途为“其他”的 ci-admiss
   const { d } = await setup(t);
   const hx = await d.hostedExecutor();
   assert.equal(hx.probe.status, 'ok', JSON.stringify(hx.probe));
-  const bound = () => d.one(d.admin, 'select binding_id,binding_generation::int from clued_private.ci_nodes_v1 where node_id=$1', [hx.id]);
+  const bound = () => d.one(d.admin, 'select binding_id,binding_generation::int from whimwren_private.ci_nodes_v1 where node_id=$1', [hx.id]);
   const before = await bound();
   assert.equal(before.binding_id, d.db.binding);
   // 另一条 ci-admission 在效的连接，用途不是“其他”（节点的连接就是这样）。
   const tokenHash = d.digest('resident-node purpose connection');
   // raw-binding-grants: drill (merge-train-rollout-db) builds on schedulingFixture, which calls allowRawTestBindings(admin) after applying the migrations.
-  const { id: binding } = await d.one(d.admin, `insert into public.clued_agent_bindings
+  const { id: binding } = await d.one(d.admin, `insert into public.whimwren_agent_bindings
     (user_id,vendor,agent_name,token_hash,scopes,context_keys)
     values($1,'synthetic','resident purpose connection',$2,array['context:read'],array['*']) returning id`, [d.user, tokenHash]);
-  await d.admin.query(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,effective_at,purpose)
+  await d.admin.query(`insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id,effective_at,purpose)
     select user_id,$2,role,clock_timestamp(),granted_receipt_id,clock_timestamp(),'resident-node'
-    from clued_private.binding_roles_v1 where binding_id=$1 and role='ci-admission' and revoked_at is null`, [d.db.binding, binding]);
+    from whimwren_private.binding_roles_v1 where binding_id=$1 and role='ci-admission' and revoked_at is null`, [d.db.binding, binding]);
   const resident = { hosted: true, tokenHash, source: hx.source };
   const failures = [];
   for (const purpose of ['resident-node', 'unspecified']) {
-    await d.admin.query(`update clued_private.binding_roles_v1 set purpose=$2 where binding_id=$1 and role='ci-admission'`, [binding, purpose]);
+    await d.admin.query(`update whimwren_private.binding_roles_v1 set purpose=$2 where binding_id=$1 and role='ci-admission'`, [binding, purpose]);
     for (const action of ['role_probe', 'work_pending']) {
       const reply = await d.command(resident, action);
       if (reply.status !== 'rejected' || reply.error_code !== 'admission_binding_required')
@@ -34,7 +34,7 @@ test('甲′ ①：托管执行者入口只收用途为“其他”的 ci-admiss
     const after = await bound();
     if (after.binding_id !== before.binding_id || after.binding_generation !== before.binding_generation)
       failures.push(`${purpose} 用途的连接把托管行换绑到了自己名下 ${JSON.stringify(after)}`);
-    await d.admin.query('update clued_private.ci_nodes_v1 set binding_id=$2,binding_generation=$3 where node_id=$1',
+    await d.admin.query('update whimwren_private.ci_nodes_v1 set binding_id=$2,binding_generation=$3 where node_id=$1',
       [hx.id, before.binding_id, before.binding_generation]);
   }
   assert.deepEqual(failures, []);
@@ -68,21 +68,21 @@ test('甲′ ④：模式单值、翻转、停靠计数、重判单、影子一�
   const d = await drill(t);
   const { rows } = await d.admin.query(`
     select 'table '||c.relname found from pg_class c join pg_namespace s on s.oid=c.relnamespace
-      where s.nspname in ('clued_private','public') and c.relkind in ('r','v','m','p')
+      where s.nspname in ('whimwren_private','public') and c.relkind in ('r','v','m','p')
         and (c.relname like 'ci_admission_mode%' or c.relname like 'ci_admission_rejudge%' or c.relname like 'ci_admission_node_duty%')
     union all
     select 'function '||p.proname from pg_proc p join pg_namespace s on s.oid=p.pronamespace
-      where s.nspname in ('clued_private','public') and (p.proname like 'ci_admission_mode%' or p.proname like '%admission_flip%'
+      where s.nspname in ('whimwren_private','public') and (p.proname like 'ci_admission_mode%' or p.proname like '%admission_flip%'
         or p.proname like 'ci_admission_rejudge%' or p.proname like 'ci_admission_agreement%' or p.proname like 'ci_admission_node_duty%'
         or p.proname in ('ci_admission_landed_v1','ci_admission_advance_v1','ci_admission_issued_v1','ci_admission_inquiry_v1',
           'ci_admission_void_batches_v1','ci_admission_is_hosted_v1','ci_admission_cfg_v1'))
     union all
     select 'column '||a.attrelid::regclass||'.'||a.attname from pg_attribute a
       where a.attname in ('parked_streak','agreement_reported_at','agree_heads','unclaimed','unissued_heads') and not a.attisdropped
-        and a.attrelid in (select c.oid from pg_class c join pg_namespace s on s.oid=c.relnamespace where s.nspname='clued_private')
+        and a.attrelid in (select c.oid from pg_class c join pg_namespace s on s.oid=c.relnamespace where s.nspname='whimwren_private')
     order by 1`);
   assert.deepEqual(rows.map(row => row.found), [], '模式、翻转、计数类的表、函数或列仍在');
-  const present = await d.one(d.admin, `select to_regclass('clued_private.ci_train_executor_v1') is not null executor`);
+  const present = await d.one(d.admin, `select to_regclass('whimwren_private.ci_train_executor_v1') is not null executor`);
   assert.deepEqual(present, { executor: true });
 });
 
@@ -104,7 +104,7 @@ test('甲′ ⑤：批上限固定 5，一个批登记 5 个成员成功，6 个
     .catch(error => ({ thrown: error.message }));
   assert.notEqual(six.state, 'forming', JSON.stringify(six));
   assert.match(JSON.stringify(six), /CI_COMMAND_INVALID|ci_command_invalid|22023/i, JSON.stringify(six));
-  assert.equal((await d.one(d.admin, `select count(*)::int n from clued_private.ci_train_batches_v2
+  assert.equal((await d.one(d.admin, `select count(*)::int n from whimwren_private.ci_train_batches_v2
     where project_id=$1 and jsonb_array_length(members)>5`, [d.project])).n, 0);
 });
 
@@ -151,15 +151,15 @@ test('D：单成员批真红（TRAIN_LANDING_CHECK_FAILED）后 batch_max 仍为
   assert.equal(await limit(), 5, '整批落地后');
   await redSolo(d, hx, await claimed(d, 1841), { baseSha: staged.testSha });
   assert.equal(await limit(), 5, 'TRAIN_LANDING_CHECK_FAILED 后');
-  assert.equal((await d.one(d.admin, `select count(*)::int n from public.clued_audit_receipts where operation='ci_train_batch_limit'`)).n, 0);
+  assert.equal((await d.one(d.admin, `select count(*)::int n from public.whimwren_audit_receipts where operation='ci_train_batch_limit'`)).n, 0);
 });
 
 test('D：批上限的表与 limited/step/read 三个函数都不存在', async t => {
   const d = await drill(t);
-  const gone = await d.one(d.admin, `select to_regclass('clued_private.ci_train_batch_limit_v1') is null tbl,
-    to_regprocedure('clued_private.ci_train_batch_limited_v1(clued_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)') is null limited,
-    to_regprocedure('clued_private.ci_train_batch_limit_step_v1(clued_private.ci_train_batches_v2,text)') is null step,
-    to_regprocedure('clued_private.ci_train_batch_limit_read_v1(uuid,uuid,bigint,text)') is null read`);
+  const gone = await d.one(d.admin, `select to_regclass('whimwren_private.ci_train_batch_limit_v1') is null tbl,
+    to_regprocedure('whimwren_private.ci_train_batch_limited_v1(whimwren_private.ci_nodes_v1,text,bigint,text,jsonb,jsonb)') is null limited,
+    to_regprocedure('whimwren_private.ci_train_batch_limit_step_v1(whimwren_private.ci_train_batches_v2,text)') is null step,
+    to_regprocedure('whimwren_private.ci_train_batch_limit_read_v1(uuid,uuid,bigint,text)') is null read`);
   assert.deepEqual(gone, { tbl: true, limited: true, step: true, read: true });
 });
 
@@ -183,7 +183,7 @@ test('V2：单成员批真红退队后 work_pending.settled 带回该成员（�
   assert.ok(row.batch.requiredRuns.some(run => run.runId === terminal.runId && run.checkName === terminal.checkName),
     JSON.stringify(row.batch.requiredRuns));
   assert.deepEqual(pending.queue.map(entry => entry.pr), [], '退队的成员不在队里');
-  await d.admin.query(`update clued_private.ci_train_work_v2
+  await d.admin.query(`update whimwren_private.ci_train_work_v2
     set release_note=jsonb_set(release_note,'{at}',to_jsonb(clock_timestamp()-interval '25 hours'))
     where pr=$1 and action='merge_queue_join'`, [item.pr]);
   assert.deepEqual(((await d.command(hx, 'work_pending')).settled ?? []).filter(r => r.pr === item.pr), [], '超 24 小时');
@@ -230,7 +230,7 @@ test('V2 R1：真红退队后重新入队、再经 merge_slot_return 退回，se
 test('V2 R1b：ci_train_settled_v1 抛错时 work_pending 仍答 ok，settled 为空数组', async t => {
   const s = await setup(t, { nodes: 0 }), { d } = s;
   const hx = await d.hostedExecutor();
-  await d.admin.query(`create or replace function clued_private.ci_train_settled_v1(u uuid,p uuid,repo_id bigint,branch text)
+  await d.admin.query(`create or replace function whimwren_private.ci_train_settled_v1(u uuid,p uuid,repo_id bigint,branch text)
     returns jsonb language plpgsql set search_path='' as $$ begin raise exception 'settled_probe_failure'; end $$`);
   const pending = await d.command(hx, 'work_pending').catch(error => ({ thrown: error.message }));
   assert.deepEqual([pending.status, pending.settled], ['ok', []], JSON.stringify(pending));
@@ -299,7 +299,7 @@ test('F2 ②：只登记了一个平台、终结证据齐，两成员批的 batc
   const split = await d.command(hx, 'batch_bisect', staged.evidence);
   assert.equal(split.state, 'forming', JSON.stringify(split));
   assert.equal(split.sibling?.state, 'forming', JSON.stringify(split));
-  const children = (await d.admin.query('select batch_id from clued_private.ci_train_batches_v2 where parent_batch_id=$1', [staged.batchId])).rows;
+  const children = (await d.admin.query('select batch_id from whimwren_private.ci_train_batches_v2 where parent_batch_id=$1', [staged.batchId])).rows;
   assert.equal(children.length, 2, JSON.stringify(children));
 });
 

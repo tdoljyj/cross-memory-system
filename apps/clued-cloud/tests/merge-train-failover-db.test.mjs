@@ -61,11 +61,11 @@ test('the three takeover RPCs are dropped and the handover RPC stays', async () 
     to_regprocedure('public.clued_resident_failover_v1(jsonb)') is null as view_gone,
     to_regprocedure('public.clued_resident_failover_confirmation_issue_v1(jsonb)') is null as issue_gone,
     to_regprocedure('public.clued_resident_failover_set_v1(jsonb)') is null as set_gone,
-    to_regprocedure('public.clued_binding_role_handover_v1(jsonb)') is not null as handover_stays`);
+    to_regprocedure('public.whimwren_binding_role_handover_v1(jsonb)') is not null as handover_stays`);
   assert.equal(row.view_gone, true, 'public.clued_resident_failover_v1 must be dropped');
   assert.equal(row.issue_gone, true, 'public.clued_resident_failover_confirmation_issue_v1 must be dropped');
   assert.equal(row.set_gone, true, 'public.clued_resident_failover_set_v1 must be dropped');
-  assert.equal(row.handover_stays, true, 'public.clued_binding_role_handover_v1 stays (Owner decision)');
+  assert.equal(row.handover_stays, true, 'public.whimwren_binding_role_handover_v1 stays (Owner decision)');
 });
 
 test('the takeover page and its entry are gone from the app', async () => {
@@ -80,18 +80,18 @@ test('列车 v2：未签名的 Binding 无法领用或绕过首次入队闸口',
   const f = await schedulingFixture();
   t.after(f.close);
   f.committed(await f.pool());
-  await f.admin.query(`update clued_private.ci_quota_counters_v1
+  await f.admin.query(`update whimwren_private.ci_quota_counters_v1
     set policy=policy||'{"merge_train_v2":{}}'::jsonb where project_id=$1 and row_kind='pool_policy'`, [f.project]);
   const anon = await f.connect('anon');
-  const { rows: [{ result }] } = await anon.query('select public.clued_work_verify_v1($1,$2) result', [
+  const { rows: [{ result }] } = await anon.query('select public.whimwren_work_verify_v1($1,$2) result', [
     f.token, { action: 'merge_queue_join', scope: 'project:'+f.project, pr_ref: 'fixture/repository-12345#42', head_sha: sha('test head') },
   ]);
   assert.equal(result.error_code, 'ci_work_lease_stale');
   for (const role of ['anon', 'authenticated', 'service_role', 'clued_worker_gateway']) {
     const { rows: [acl] } = await f.admin.query(`select
-      has_table_privilege($1,'clued_private.ci_train_call_v2','INSERT') context_write,
-      has_table_privilege($1,'clued_private.ci_train_work_v2','UPDATE') lease_write,
-      has_table_privilege($1,'clued_private.ci_train_check_effects_v2','UPDATE') effect_write`, [role]);
+      has_table_privilege($1,'whimwren_private.ci_train_call_v2','INSERT') context_write,
+      has_table_privilege($1,'whimwren_private.ci_train_work_v2','UPDATE') lease_write,
+      has_table_privilege($1,'whimwren_private.ci_train_check_effects_v2','UPDATE') effect_write`, [role]);
     assert.deepEqual(acl, { context_write: false, lease_write: false, effect_write: false });
   }
 });
@@ -102,7 +102,7 @@ test('列车 v2：目标分支只有一个未结束批次，按作用域隔离',
   const f = await schedulingFixture();
   t.after(f.close);
   const nodes = [await f.register(), await f.register(f.project2)];
-  const insert = (key, project, node, state) => f.admin.query(`insert into clued_private.ci_train_batches_v2(
+  const insert = (key, project, node, state) => f.admin.query(`insert into whimwren_private.ci_train_batches_v2(
     batch_id,user_id,project_id,repository_id,target_branch,base_sha,source_manifest_sha256,policy_version,members,
     state,node_id,binding_id,binding_generation,key_version,expires_at,receipt_id)
     values($1,$2,$3,12345,'main',$4,$5,'fixture',$6,$7,$8,$9,1,1,clock_timestamp(),$10)`,
@@ -111,9 +111,9 @@ test('列车 v2：目标分支只有一个未结束批次，按作用域隔离',
   await assert.rejects(insert('b', f.project, nodes[0], 'waiting_checks'),
     error => error.code === '23505' && error.constraint === 'ci_train_batches_v2_open_target');
   await insert('other project', f.project2, nodes[1], 'forming');
-  await f.admin.query("update clued_private.ci_train_batches_v2 set state='invalidated' where batch_id=$1", [digest('a')]);
+  await f.admin.query("update whimwren_private.ci_train_batches_v2 set state='invalidated' where batch_id=$1", [digest('a')]);
   await insert('replacement', f.project, nodes[0], 'forming');
-  const { rows } = await f.admin.query(`select count(*)::int n from clued_private.ci_train_batches_v2
+  const { rows } = await f.admin.query(`select count(*)::int n from whimwren_private.ci_train_batches_v2
     where user_id=$1 and target_branch='main' and state='forming'`, [f.user]);
   assert.equal(rows[0].n, 2);
 });

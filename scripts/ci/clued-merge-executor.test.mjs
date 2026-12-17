@@ -165,6 +165,18 @@ test('bors landing: the exact train-landed App check suppresses both update and 
   }
 });
 
+test('whimwren B4-1a: the new-name train-landed pin suppresses update and merge like the old one', async () => {
+  for (const behindBy of [0, 2]) {
+    const fetch = world({ behindBy, extra: rulesRoute([...LEGACY_RULES,
+      { name: 'whimwren-train-landed', app_id: 5368905 }]) });
+    const result = await run(fetch);
+    assert.deepEqual(result.errors, []);
+    assert.equal(result.actions[0].action, 'none');
+    assert.match(result.actions[0].reason, /列车自己落地/);
+    assert.deepEqual(writes(fetch), []);
+  }
+});
+
 test('bors landing: absent or differently sourced train-landed leaves update and merge unchanged', async () => {
   for (const check of [null, { name: 'kooyumi-train-landed', app_id: 5164952 },
     { name: 'kooyumi-train-landed', app_id: null }, { name: 'other-check', app_id: 5368905 }]) {

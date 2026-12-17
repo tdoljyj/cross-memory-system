@@ -33,7 +33,7 @@ test("workflows: the admission and re-verification jobs read the state variable;
   const read = (name) => fs.readFileSync(path.join(ROOT, ".github", "workflows", name), "utf8");
   const admission = read("clued-work-admission.yml");
   const admit = admission.slice(admission.indexOf("id: admit"), admission.indexOf("--mode required"));
-  assert.ok(admit.includes(`${STATE_VARIABLE}: \${{ vars.${STATE_VARIABLE} }}`));
+  assert.ok(admit.includes(`${STATE_VARIABLE}: \${{ vars.WHIMWREN_MERGE_ADMISSION_STATE }}`));
   const post = admission.slice(admission.indexOf("- name: Post the result as the clued-admission App"), admission.indexOf("--mode app-check"));
   assert.ok(post.includes("ADMISSION_MODE: ${{ steps.admit.outputs.admission_mode }}"));
   // Step 2: a pull request that is no longer open is not judged.

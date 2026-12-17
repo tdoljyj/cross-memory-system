@@ -68,7 +68,7 @@ test('work claims: holder labels, the Owner list and the Owner handover to a new
     for (const [name, owner, vendor] of [['claude', userId, 'anthropic'], ['codex', userId, 'openai'],
       ['stranger', strangerId, 'synthetic']]) {
       tokens[name] = hash();
-      bindingIds[name] = (await admin.query(`insert into public.clued_agent_bindings
+      bindingIds[name] = (await admin.query(`insert into public.whimwren_agent_bindings
         (user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,$2,$3,$4,array['context:read','context:write'],array['*']) returning id`,
         [owner, vendor, `${name} connection`, tokens[name]])).rows[0].id;
@@ -99,20 +99,20 @@ test('work claims: holder labels, the Owner list and the Owner handover to a new
       assert.deepEqual([result.status, result.error_code], ['rejected', code], JSON.stringify(result));
       return result;
     };
-    const createTask = async (title) => committed(await agent('claude', 'clued_record_mutate', {
+    const createTask = async (title) => committed(await agent('claude', 'whimwren_record_mutate', {
       operation: 'create', record_type: 'task', record_schema_version: 1, lifecycle_status: 'active',
       scope: 'global', idempotency_key: uuid(), authority: 'observed',
       confidence_reason: 'handover fixture', source_refs: [], source_unavailable_reason: 'fixture',
       mutation: { title, content: 'fixture', type_fields: { execution_bucket: 'next' }, relations: {} },
     })).target_refs[0].id;
-    const claim = (taskId, who = 'claude', extra = {}) => agent(who, 'clued_work_claim_v1',
+    const claim = (taskId, who = 'claude', extra = {}) => agent(who, 'whimwren_work_claim_v1',
       { scope: 'global', idempotency_key: uuid(), task_id: taskId, write_set: [`handover/${taskId}`], ...extra });
-    const renew = (who, c, extra = {}) => agent(who, 'clued_work_renew_v1', { scope: 'global',
+    const renew = (who, c, extra = {}) => agent(who, 'whimwren_work_renew_v1', { scope: 'global',
       claim_id: c.claim_id, fence: c.fence, lease_version: c.lease_version, progress_ref: uuid(), ...extra });
-    const release = (who, c, extra = {}) => agent(who, 'clued_work_release_v1',
+    const release = (who, c, extra = {}) => agent(who, 'whimwren_work_release_v1',
       { scope: 'global', claim_id: c.claim_id, fence: c.fence, outcome: 'completed', ...extra });
-    const issue = (claimId, claims) => native('clued_work_claim_handover_confirmation_issue_v1', { claim_id: claimId }, claims);
-    const handover = (issued, claims) => native('clued_work_claim_handover_v1',
+    const issue = (claimId, claims) => native('whimwren_work_claim_handover_confirmation_issue_v1', { claim_id: claimId }, claims);
+    const handover = (issued, claims) => native('whimwren_work_claim_handover_v1',
       { confirmation_token: issued.confirmation_token, view_digest: issued.view_digest }, claims);
     const keys = [];
     const kept = (key) => { assert.match(key, KEY); keys.push(key); return key; };
@@ -148,7 +148,7 @@ test('work claims: holder labels, the Owner list and the Owner handover to a new
     assert.equal(unlabelled.claim.holder_label, null);
 
     // --- The Owner list: live claims only, with names, labels and session links. ---
-    const listed = await native('clued_work_claims_owner_list_v1', {});
+    const listed = await native('whimwren_work_claims_owner_list_v1', {});
     assert.equal(listed.status, 'ok');
     const byId = Object.fromEntries(listed.claims.map((row) => [row.claim_id, row]));
     assert.deepEqual(Object.keys(byId).sort(), [held.claim_id, unlabelled.claim.claim_id].sort());
@@ -163,22 +163,22 @@ test('work claims: holder labels, the Owner list and the Owner handover to a new
     assert.deepEqual(listed.ended, [], 'ended claims only on request');
     assert.deepEqual([byId[unlabelled.claim.claim_id].holder_session_ref, byId[unlabelled.claim.claim_id].holder_session_url],
       ['codex-thread-7', null]);
-    rejected(await native('clued_work_claims_owner_list_v1', { all: true }), 'work_claim_owner_list_input_invalid');
+    rejected(await native('whimwren_work_claims_owner_list_v1', { all: true }), 'work_claim_owner_list_input_invalid');
     for (const bad of [0, 169, 1.5, '24']) {
-      rejected(await native('clued_work_claims_owner_list_v1', { ended_within_hours: bad }), 'work_claim_owner_list_input_invalid');
+      rejected(await native('whimwren_work_claims_owner_list_v1', { ended_within_hours: bad }), 'work_claim_owner_list_input_invalid');
     }
     // Another account sees none of these; a delegated OAuth token and Bindings cannot call it.
-    assert.deepEqual((await native('clued_work_claims_owner_list_v1', {}, fresh(strangerId))).claims, []);
-    await assert.rejects(() => native('clued_work_claims_owner_list_v1', {}, { ...fresh(userId), client_id: 'oauth-client' }),
+    assert.deepEqual((await native('whimwren_work_claims_owner_list_v1', {}, fresh(strangerId))).claims, []);
+    await assert.rejects(() => native('whimwren_work_claims_owner_list_v1', {}, { ...fresh(userId), client_id: 'oauth-client' }),
       /direct_human_session_required/);
-    await assert.rejects(() => anon.query('select public.clued_work_claims_owner_list_v1($1)', [{}]), /permission denied/);
+    await assert.rejects(() => anon.query('select public.whimwren_work_claims_owner_list_v1($1)', [{}]), /permission denied/);
     committed(await release('codex', unlabelled.claim));
     // Ended claims on request: released with its outcome, and a lapsed one as EXPIRED before any write persists it.
     const lapsed = committed(await claim(await createTask('lapsed task'), 'codex'));
     kept(lapsed.lease_key);
-    await admin.query(`update clued_private.work_claims_v1
+    await admin.query(`update whimwren_private.work_claims_v1
       set expires_at=greatest(issued_at,clock_timestamp()-interval '1 second') where claim_id=$1`, [lapsed.claim.claim_id]);
-    const ended = await native('clued_work_claims_owner_list_v1', { ended_within_hours: 24 });
+    const ended = await native('whimwren_work_claims_owner_list_v1', { ended_within_hours: 24 });
     const endedById = Object.fromEntries(ended.ended.map((row) => [row.claim_id, row]));
     assert.deepEqual([endedById[unlabelled.claim.claim_id].state, endedById[unlabelled.claim.claim_id].released_outcome,
       typeof endedById[unlabelled.claim.claim_id].ended_at], ['RELEASED', 'completed', 'string']);
@@ -190,7 +190,7 @@ test('work claims: holder labels, the Owner list and the Owner handover to a new
     const stuck = held;
     rejected(await issue(stuck.claim_id, { ...fresh(userId), session_id: undefined }), 'confirmation_token_session_id_required');
     rejected(await issue(stuck.claim_id, fresh(strangerId)), 'work_claim_not_found');
-    rejected(await native('clued_work_claim_handover_confirmation_issue_v1', { claim_id: stuck.claim_id, extra: 1 }),
+    rejected(await native('whimwren_work_claim_handover_confirmation_issue_v1', { claim_id: stuck.claim_id, extra: 1 }),
       'work_claim_handover_input_invalid');
     const issued = await issue(stuck.claim_id);
     assert.equal(issued.status, 'issued', JSON.stringify(issued));
@@ -207,7 +207,7 @@ test('work claims: holder labels, the Owner list and the Owner handover to a new
     assert.deepEqual([moved.claim_id, moved.fence, moved.lease_version, moved.lease_key_required],
       [stuck.claim_id, between.fence + 1, between.lease_version + 1, true]);
     assert.ok(Date.parse(moved.expires_at) > Date.parse(between.expires_at) - 1000);
-    const receipt = (await admin.query('select binding_id,metadata from public.clued_audit_receipts where id=$1',
+    const receipt = (await admin.query('select binding_id,metadata from public.whimwren_audit_receipts where id=$1',
       [done.receipt_id])).rows[0];
     assert.deepEqual([receipt.binding_id, receipt.metadata.receipt_kind, receipt.metadata.previous_fence,
       receipt.metadata.fence, receipt.metadata.principal],
@@ -232,7 +232,7 @@ test('work claims: holder labels, the Owner list and the Owner handover to a new
       holder_label: '接手 · 新会话' }));
     assert.deepEqual([taken.transferred, taken.claim.lease_key_required, taken.claim.holder_label, taken.claim.holder_session_ref],
       [undefined, true, '接手 · 新会话', 'session_01NewSessionAfterHandover']);
-    const relisted = (await native('clued_work_claims_owner_list_v1', {})).claims.find((row) => row.claim_id === taken.claim.claim_id);
+    const relisted = (await native('whimwren_work_claims_owner_list_v1', {})).claims.find((row) => row.claim_id === taken.claim.claim_id);
     assert.equal(relisted.holder_session_url, 'https://claude.ai/code/session_01NewSessionAfterHandover');
     rejected(await renew('claude', taken.claim), 'work_claim_lease_key_required');
     // From another Binding the key moves the claim, and the key rotates.
@@ -252,32 +252,32 @@ test('work claims: holder labels, the Owner list and the Owner handover to a new
     rejected(await handover(staleIssued), 'confirmation_view_stale');
     rejected(await handover(staleIssued), 'confirmation_token_reused');
     const endedIssued = await issue(staleClaim.claim.claim_id);
-    const current = (await native('clued_work_claims_owner_list_v1', {})).claims.find((row) => row.claim_id === staleClaim.claim.claim_id);
+    const current = (await native('whimwren_work_claims_owner_list_v1', {})).claims.find((row) => row.claim_id === staleClaim.claim.claim_id);
     committed(await release('claude', { claim_id: current.claim_id, fence: current.fence }));
     rejected(await handover(endedIssued), 'work_claim_not_active');
     rejected(await issue(staleClaim.claim.claim_id), 'work_claim_not_active');
     // A claim the new session could not renew cannot be handed over.
     const spent = committed(await claim(await createTask('spent handover')));
     kept(spent.lease_key);
-    await admin.query(`update clued_private.work_claims_v1 set renewals=12 where claim_id=$1`, [spent.claim.claim_id]);
+    await admin.query(`update whimwren_private.work_claims_v1 set renewals=12 where claim_id=$1`, [spent.claim.claim_id]);
     rejected(await issue(spent.claim.claim_id), 'work_claim_handover_no_renewal_left');
-    await admin.query(`update clued_private.work_claims_v1 set renewals=0 where claim_id=$1`, [spent.claim.claim_id]);
+    await admin.query(`update whimwren_private.work_claims_v1 set renewals=0 where claim_id=$1`, [spent.claim.claim_id]);
     const spentIssued = await issue(spent.claim.claim_id);
-    await admin.query(`update clued_private.work_claims_v1 set hard_deadline_at=clock_timestamp()+interval '5 minutes',
+    await admin.query(`update whimwren_private.work_claims_v1 set hard_deadline_at=clock_timestamp()+interval '5 minutes',
       expires_at=least(expires_at,clock_timestamp()+interval '5 minutes') where claim_id=$1`, [spent.claim.claim_id]);
     rejected(await handover(spentIssued), 'work_claim_handover_no_renewal_left');
     // A legacy claim with no key cannot be handed over.
     const legacy = committed(await claim(await createTask('legacy handover')));
     kept(legacy.lease_key);
-    await admin.query('update clued_private.work_claims_v1 set lease_key_hash=null where claim_id=$1', [legacy.claim.claim_id]);
+    await admin.query('update whimwren_private.work_claims_v1 set lease_key_hash=null where claim_id=$1', [legacy.claim.claim_id]);
     rejected(await issue(legacy.claim.claim_id), 'work_claim_handover_unavailable');
 
     // --- No key or key hash anywhere it can be read back. ---
     const everything = JSON.stringify([
-      (await native('clued_work_claims_owner_list_v1', {})),
-      (await admin.query('select metadata from public.clued_audit_receipts where user_id=$1', [userId])).rows,
-      (await admin.query('select to_jsonb(e) r from public.clued_context_events e where e.user_id=$1', [userId])).rows,
-      (await admin.query('select native_choices,confirmation_view from clued_private.native_confirmation_tokens where user_id=$1',
+      (await native('whimwren_work_claims_owner_list_v1', {})),
+      (await admin.query('select metadata from public.whimwren_audit_receipts where user_id=$1', [userId])).rows,
+      (await admin.query('select to_jsonb(e) r from public.whimwren_context_events e where e.user_id=$1', [userId])).rows,
+      (await admin.query('select native_choices,confirmation_view from whimwren_private.native_confirmation_tokens where user_id=$1',
         [userId])).rows,
     ]);
     for (const key of keys) {
@@ -286,8 +286,8 @@ test('work claims: holder labels, the Owner list and the Owner handover to a new
     }
 
     // --- Grants: the three Owner RPCs to authenticated only; helpers to nobody. ---
-    for (const fn of ['clued_work_claims_owner_list_v1', 'clued_work_claim_handover_confirmation_issue_v1',
-      'clued_work_claim_handover_v1']) {
+    for (const fn of ['whimwren_work_claims_owner_list_v1', 'whimwren_work_claim_handover_confirmation_issue_v1',
+      'whimwren_work_claim_handover_v1']) {
       const can = async (role) => (await admin.query(`select has_function_privilege($1,$2::regprocedure,'execute') v`,
         [role, `public.${fn}(jsonb)`])).rows[0].v;
       assert.deepEqual([await can('authenticated'), await can('anon'), await can('service_role')], [true, false, false], fn);
@@ -296,7 +296,7 @@ test('work claims: holder labels, the Owner list and the Owner handover to a new
       for (const fn of ['work_claim_self_report_v1', 'work_claim_owner_row_v1', 'work_claim_handover_view_v1']) {
         const allowed = (await admin.query(`select bool_or(has_function_privilege($1,p.oid,'execute')) v
           from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-          where n.nspname='clued_private' and p.proname=$2`, [role, fn])).rows[0].v;
+          where n.nspname='whimwren_private' and p.proname=$2`, [role, fn])).rows[0].v;
         assert.equal(allowed, false, `${role} can execute ${fn}`);
       }
     }

@@ -150,7 +150,7 @@ test('缺陷 216 暂存上每个必需名只由 clued-required-tests* 的汇总�
   }).sort();
   assert.deepEqual(onStaging, ['clued-required-tests-windows.yml', 'clued-required-tests.yml']);
   const expected = { 'clued-required-tests.yml': { 'clued-cloud-tests': '[1,2]', 'ci-suites': '[1,2,3,4,5,6]', 'migration-verify': '[1,2,3,4,5,6,7]' },
-    'clued-required-tests-windows.yml': { 'ci-suites-windows': '[1,2,3,4,5,6,7]' } };
+    'clued-required-tests-windows.yml': { 'ci-suites-windows': '[1,2,3,4,5,6,7,8]' } };
   for (const [file, heavy] of Object.entries(expected)) {
     const text = readFileSync(path.join(dir, file), 'utf8').replace(/\r\n/g, '\n');
     const blocks = new Map(workflowJobs(text).map((job) => [job.name, job.lines.join('\n') + '\n']));
@@ -158,20 +158,24 @@ test('缺陷 216 暂存上每个必需名只由 clued-required-tests* 的汇总�
     for (const [id, shards] of Object.entries(heavy)) {
       const job = blocks.get(id), verdict = blocks.get(`${id}-verdict`);
       assert.ok(job && verdict, `${file} ${id}`);
+      // B4-2：clued-cloud-tests 的检查名换成 whimwren-cloud-tests，作业 id 仍是 clued-cloud-tests（分片名与汇总作业 id 按 id 走）。
+      // 临时豁免：Whimwren B8 删旧名后撤。
+      const checkName = file === 'clued-required-tests.yml' && id === 'clued-cloud-tests' ? 'whimwren-cloud-tests' : id;
       assert.ok(job.includes(`    name: \${{ format('${id}-shard-{0}', matrix.shard) }}\n`), id);
       assert.ok(job.includes(`        shard: \${{ fromJSON(startsWith(needs.place.outputs.${route}, '[') && '[1]' || '${shards}') }}\n`), id);
       assert.ok(job.includes("    needs: place\n    if: needs.place.outputs.run == 'true'\n"), id);
       for (const n of JSON.parse(shards)) assert.ok(job.includes(`      terminal_${n}: \${{ steps.test_verdict.outputs.terminal_${n} }}\n`), `${id} ${n}`);
       assert.ok(job.includes('"terminal_${{ matrix.shard }}=') || job.includes('echo "terminal_${{ matrix.shard }}=$terminal"'), `${id}：每片写自己的终态`);
-      assert.ok(verdict.includes(`    name: \${{ (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true') && '${id}' || '${id}-skipped' }}\n`
+      assert.ok(verdict.includes(`    name: \${{ (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true') && '${checkName}' || '${checkName}-skipped' }}\n`
         + `    needs: [place, ${id}]\n    if: always() && (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true')\n`
         + '    runs-on: ${{ fromJSON(needs.place.outputs.linux) }}\n'), id);
       assert.ok(verdict.includes(`          RESULT: \${{ needs.${id}.result }}\n          REUSE: \${{ needs.place.outputs.reuse }}\n          REUSE_SOURCE: \${{ needs.place.outputs.reuse_source }}\n          TERMINAL: \${{ contains(needs.${id}.outputs.*, 'true') }}\n`), id);
-      assert.ok(verdict.includes(`echo "::error title=Merge train test failure::${id} $GITHUB_SHA"`), id);
+      assert.ok(verdict.includes(`echo "::error title=Merge train test failure::${checkName} $GITHUB_SHA"`), id);
       assert.equal(verdict.split('      - name: Confirm merge train test failure\n').length - 1, 1, id);
     }
-    // 除 place、重作业、汇总作业外没有别的作业（必需名不会从别处再出一次）。
-    assert.deepEqual([...blocks.keys()].sort(), ['place', ...Object.keys(heavy), ...Object.keys(heavy).map((id) => `${id}-verdict`)].sort(), file);
+    // B4-2 删掉改名过渡期的新名镜像：除 place、重作业、汇总作业外没有别的作业（必需名不会从别处再出一次）。
+    assert.deepEqual([...blocks.keys()].sort(),
+      [...Object.keys(heavy), ...Object.keys(heavy).map((id) => `${id}-verdict`), 'place'].sort(), file);
   }
 });
 
@@ -269,6 +273,7 @@ function stagingGithub(workflow, { stagingRun = (run) => run, jobs = (list) => l
     if (/^\/repos\/[^/]+\/[^/]+\/commits\/[0-9a-f]{40}$/.test(u.pathname) && routes.commit) return routes.commit();
     if (/^\/repos\/[^/]+\/[^/]+\/actions\/runs\/\d+\/attempts\/\d+\/jobs$/.test(u.pathname)) {
       if (routes.jobs) return routes.jobs();
+      // B4-2：改名过渡期的新名镜像是历史运行的事，测试夹具不再补伪作业；照 fixture 原样回。
       return reply(200, jobs(structuredClone(fixture.workflows[workflow].jobs)));
     }
     return reply(404, {});

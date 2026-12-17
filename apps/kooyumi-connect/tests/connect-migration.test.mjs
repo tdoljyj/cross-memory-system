@@ -76,7 +76,10 @@ test('candidate records captured provenance and preserves the reviewed source an
   assert.equal(config.name, 'clued-connect');
   assert.equal(config.kv_namespaces[0].id, captured.bindings.find(b => b.type === 'kv_namespace').namespace_id);
   assert.deepEqual(config.services, [{ binding: 'CLUED_CLOUD_SERVICE', service: 'clued-cloud', environment: 'production' }]);
-  assert.deepEqual(config.routes.map(r => r.pattern), ['kooyomi.com/connect*', 'kooyumi.pixelgrav.com/connect*', 'clued.pixelgrav.com/connect*', 'clued.pixelgrav.com/connect/*']);
+  // B5a-1 (PR-A): the same clued-connect Worker gains the two whimwren.com zone routes; every legacy route stays.
+  assert.deepEqual(config.routes.map(r => r.pattern), ['kooyomi.com/connect*', 'kooyumi.pixelgrav.com/connect*', 'clued.pixelgrav.com/connect*', 'clued.pixelgrav.com/connect/*', 'whimwren.com/connect*', 'dev.whimwren.com/connect*']);
+  assert.deepEqual(config.routes.slice(-2), [{ pattern: 'whimwren.com/connect*', zone_name: 'whimwren.com' }, { pattern: 'dev.whimwren.com/connect*', zone_name: 'whimwren.com' }]);
+  assert.ok(config.routes.slice(0, 4).every(r => typeof r.zone_id === 'string' && r.zone_name === undefined));
 });
 
 test('new and existing entry origins render BeamingFace and generate only public installation links', async () => {

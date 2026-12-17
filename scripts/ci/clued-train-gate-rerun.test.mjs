@@ -479,5 +479,5 @@ test('a failed read or rerun is one log line and never throws', async () => {
 
 test('hostedBeat calls hostedGateRerun right after hostedRequeue in its finally', () => {
   const source = fs.readFileSync(path.join(ROOT, 'scripts/ci/clued-train-hosted.mjs'), 'utf8');
-  assert.match(source, /await hostedRequeue\(\{ actions, log \}\);\s*\n\s*await hostedGateRerun\(\{ actions, log, clock \}\);/);
+  assert.match(source, /await hostedRequeue\(\{ actions, rpc, repository, log \}\);\s*\n\s*await hostedGateRerun\(\{ actions, log, clock \}\);/);
 });

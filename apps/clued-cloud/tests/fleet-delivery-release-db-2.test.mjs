@@ -51,23 +51,23 @@ async function arrivalFleet(t) {
     const current = await seedSealedPackage(d.db, 27, currentSource, { commit: d.sha('source') });
     return { previous, current };
   }
-  const revoke = pkg => d.db.native('clued_owner_grant_revoke_v1', {
+  const revoke = pkg => d.db.native('whimwren_owner_grant_revoke_v1', {
     grant_id: pkg.grantId, acceptance_sha256: pkg.acceptanceSha256 });
-  const preview = async () => (await d.db.native('clued_owner_grants_list_v1', {})).sealed_packages
+  const preview = async () => (await d.db.native('whimwren_owner_grants_list_v1', {})).sealed_packages
     .find(pkg => pkg.classification === 'current').after_revoke_version;
   async function markFailover() {
-    await admin.query(`insert into clued_private.ci_failover_members_v1 values
+    await admin.query(`insert into whimwren_private.ci_failover_members_v1 values
       ($1,$2,1,now()-interval '1 hour',$4),($1,$3,2,now()-interval '1 hour',$4)`,
     [user, holder.binding, standby.binding, d.db.claimResult.receipt_id]);
-    await admin.query(`insert into clued_private.ci_failover_settings_v1 values
+    await admin.query(`insert into whimwren_private.ci_failover_settings_v1 values
       ($1,true,now()-interval '1 hour',1,now(),$2)`, [user, d.db.claimResult.receipt_id]);
   }
-  const tick = () => dbValue(admin, 'select clued_private.ci_admission_failover_owner_v1($1) v', [user]);
-  const pkg = node => dbValue(admin, 'select clued_private.fleet_node_package_v1($1,$2) v', [user,node.id]);
+  const tick = () => dbValue(admin, 'select whimwren_private.ci_admission_failover_owner_v1($1) v', [user]);
+  const pkg = node => dbValue(admin, 'select whimwren_private.fleet_node_package_v1($1,$2) v', [user,node.id]);
   async function reserveStandby(current) {
-    await admin.query(`insert into clued_private.fleet_maintenance_v1
+    await admin.query(`insert into whimwren_private.fleet_maintenance_v1
       (node_id,user_id,binding_generation,operation_id,grant_id,state,method,successor)
-      select node_id,user_id,binding_generation,$2,$3,'reserve','handover',$4 from clued_private.ci_nodes_v1 where node_id=$1`,
+      select node_id,user_id,binding_generation,$2,$3,'reserve','handover',$4 from whimwren_private.ci_nodes_v1 where node_id=$1`,
     [standby.id, d.uuid(), current.grantId, holder.id]);
   }
   return { d, holder, standby, subject, source27, report, sealPair, revoke, preview, markFailover, reserveStandby, tick, pkg };
@@ -109,32 +109,32 @@ test('到位规则 3：首台回归时旧批作废，同一队首在交班后重
   const { admin } = d.db;
   await admin.query('begin');
   try {
-    await admin.query(`update clued_private.ci_node_liveness_v1 set last_heartbeat_at=last_heartbeat_at-interval '2 days',
+    await admin.query(`update whimwren_private.ci_node_liveness_v1 set last_heartbeat_at=last_heartbeat_at-interval '2 days',
       heartbeat_previous_at=heartbeat_previous_at-interval '2 days',steady_since=steady_since-interval '2 days',
       readable_at=readable_at-interval '2 days' where node_id=$1`, [standby.id]);
     assert.equal((await pkg(holder)).classification, 'outside', '备班心跳变旧不会切回同源模式');
   } finally { await admin.query('rollback'); }
   await admin.query('begin');
   try {
-    await admin.query("update clued_private.ci_train_landing_v2 set state='unknown' where effect_key=$1", [prepared.effect_key]);
+    await admin.query("update whimwren_private.ci_train_landing_v2 set state='unknown' where effect_key=$1", [prepared.effect_key]);
     assert.equal((await tick()).outcome, 'holder_alive', '可能已发送的落地要先读回');
-    assert.equal(await dbValue(admin,'select state v from clued_private.ci_train_batches_v2 where batch_id=$1', [staged.batchId]), 'waiting_checks');
+    assert.equal(await dbValue(admin,'select state v from whimwren_private.ci_train_batches_v2 where batch_id=$1', [staged.batchId]), 'waiting_checks');
   } finally { await admin.query('rollback'); }
   const result = await tick();
   assert.equal(result.outcome, 'fleet_promoted', JSON.stringify(result));
   assert.equal((await pkg(holder)).maintenance, 'reserve');
-  assert.deepEqual(await d.one(admin, `select b.state batch,l.state landing from clued_private.ci_train_batches_v2 b
-    join clued_private.ci_train_landing_v2 l using(batch_id) where l.effect_key=$1`, [prepared.effect_key]),
+  assert.deepEqual(await d.one(admin, `select b.state batch,l.state landing from whimwren_private.ci_train_batches_v2 b
+    join whimwren_private.ci_train_landing_v2 l using(batch_id) where l.effect_key=$1`, [prepared.effect_key]),
   { batch: 'invalidated', landing: 'revoked' });
-  await admin.query('update clued_private.binding_roles_v1 set effective_at=granted_at where binding_id=$1 and revoked_at is null', [standby.binding]);
+  await admin.query('update whimwren_private.binding_roles_v1 set effective_at=granted_at where binding_id=$1 and revoked_at is null', [standby.binding]);
   await report(standby, source27, 27, 'ACTIVE');
-  const queue = await dbValue(admin, 'select clued_private.work_claim_merge_queue_current_v1($1,$2) v',
+  const queue = await dbValue(admin, 'select whimwren_private.work_claim_merge_queue_current_v1($1,$2) v',
     [d.db.user, 'merge:' + repo + ':main']);
   assert.ok(queue.entries.some(entry => entry.claim_id === subject.claim_id && entry.state === 'head'));
-  assert.equal(await dbValue(admin, `select count(*)::int v from public.clued_audit_receipts where user_id=$1
+  assert.equal(await dbValue(admin, `select count(*)::int v from public.whimwren_audit_receipts where user_id=$1
     and operation='work_claim_merge_queue_rejoin' and object_id=$2 and metadata->>'batch_id'=$3`,
   [d.db.user, subject.claim_id, staged.batchId]), 1);
-  assert.equal(await dbValue(admin, 'select node_id v from clued_private.ci_duty_holder_v1($1,$2)',
+  assert.equal(await dbValue(admin, 'select node_id v from whimwren_private.ci_duty_holder_v1($1,$2)',
     [d.db.user, d.db.project]), standby.id);
   const heartbeat = await d.legacy(standby, { action: 'ci_node_heartbeat', state: 'UNKNOWN', mode: null,
     probe: null, service_running: false, snapshot_age_seconds: null, ci_source_manifest_sha256: null });
@@ -161,11 +161,11 @@ test('到位规则 5：撤销在跑的当班包，后备取回当班并可开批
   assert.equal((await revoke(current)).status, 'committed');
   const handover = await tick();
   const { admin, user } = d.db;
-  await admin.query('update clued_private.binding_roles_v1 set effective_at=granted_at where binding_id=$1 and revoked_at is null', [standby.binding]);
-  assert.equal(await dbValue(admin, 'select binding_id v from clued_private.ci_duty_holder_v1($1,$2)', [user,d.db.project]), standby.binding);
+  await admin.query('update whimwren_private.binding_roles_v1 set effective_at=granted_at where binding_id=$1 and revoked_at is null', [standby.binding]);
+  assert.equal(await dbValue(admin, 'select binding_id v from whimwren_private.ci_duty_holder_v1($1,$2)', [user,d.db.project]), standby.binding);
   assert.equal((await pkg(standby)).maintenance, 'available');
   assert.equal((await pkg(holder)).maintenance, 'available', '撤销回班后原当班仍可申请升级');
-  const notice = await dbValue(admin, 'select content v from public.clued_memories where id=$1', [handover.note.note_id]);
+  const notice = await dbValue(admin, 'select content v from public.whimwren_memories where id=$1', [handover.note.note_id]);
   assert.match(notice, /在跑的包已被撤销/);
   await report(standby, d.source, 23, 'ACTIVE');
   assert.ok((await d.joinAndStage(standby, subject)).batchId);
@@ -196,19 +196,19 @@ test('到位规则 6：撤销预演按节点已装的包，全员在本包时提
 // 该库由 schedulingFixture（ci-scheduling-stage1-fixture.mjs）在应用迁移后调用 allowRawTestBindings(admin) 授权，故这里直接插 Binding 无需另授权。
 async function seedHostedExecutor(d, projectId) {
   const { admin, user } = d.db;
-  const binding = await dbValue(admin, `insert into public.clued_agent_bindings
+  const binding = await dbValue(admin, `insert into public.whimwren_agent_bindings
     (user_id,vendor,agent_name,token_hash,scopes,context_keys) values($1,'synthetic','hosted train executor',$2,
       array['context:read'],array['*']) returning id v`, [user, sha('hosted train executor ' + projectId)]);
-  return dbValue(admin, `with r as (select clued_private.ci_receipt_v1($1::uuid,$2::uuid,'ci_train_executor_registered',$2::uuid::text,
+  return dbValue(admin, `with r as (select whimwren_private.ci_receipt_v1($1::uuid,$2::uuid,'ci_train_executor_registered',$2::uuid::text,
         jsonb_build_object('binding_id',$3::uuid)) id),
       m as (select encode(sha256(convert_to('hosted-train-executor:'||$2::uuid::text,'utf8')),'hex') mark),
-      n as (insert into clued_private.ci_nodes_v1(user_id,project_id,binding_id,name,profile,profile_sha256,identity_public_jwk,
+      n as (insert into whimwren_private.ci_nodes_v1(user_id,project_id,binding_id,name,profile,profile_sha256,identity_public_jwk,
           encryption_public_jwk,identity_fingerprint,encryption_fingerprint,state,publisher_approved,hardening_observed,
           registration_digest,idempotency_key,receipt_id)
         select $1::uuid,$2::uuid,$3::uuid,'hosted-train-executor','{}'::jsonb,encode(sha256(convert_to('{}','utf8')),'hex'),
           '{"kty":"hosted"}'::jsonb,'{"kty":"hosted"}'::jsonb,m.mark,m.mark,'pending',true,true,m.mark,'hosted-train-executor',r.id
         from r,m returning node_id,receipt_id)
-    insert into clued_private.ci_train_executor_v1(user_id,project_id,node_id,receipt_id)
+    insert into whimwren_private.ci_train_executor_v1(user_id,project_id,node_id,receipt_id)
       select $1::uuid,$2::uuid,node_id,receipt_id from n returning node_id v`, [user, projectId, binding]);
 }
 
@@ -236,7 +236,7 @@ test('托管执行者 T1：节点包上节点名单不含托管执行者，两�
     const at = (await dbValue(d.db.admin, 'select clock_timestamp() v')).getTime();
     return acceptMain(['run', '--request', request, '--work', path.join(work, 'run')], { now: () => at, root,
       seal: async () => ({ status: SEAL_SEALED, acceptanceSha256: current.acceptanceSha256, acceptance: null }),
-      readStatus: resource => dbValue(d.anon, 'select public.clued_fleet_accept_status_v1($1) v', [resource]) });
+      readStatus: resource => dbValue(d.anon, 'select public.whimwren_fleet_accept_status_v1($1) v', [resource]) });
   };
   // 夹具自证：没有托管执行者时两台真节点已在封存目标上。
   const before = await rollout();
@@ -265,7 +265,7 @@ test('托管执行者 T3：两个项目各有一行托管执行者，登记不�
   const executors = [await seedHostedExecutor(d, d.db.project), await seedHostedExecutor(d, d.db.project2)];
   const candidate = { version: 'g000028', repository: repo, scope: 'global', commit: sha('commit g000028').slice(0, 40),
     sourceSha256: d.source, archiveSha256: sha('g000028'), requestSha256: sha('requestg000028'), kitSha256: sha('kit') };
-  const registry = () => dbValue(d.db.admin, 'select clued_private.fleet_delivery_registry_v1($1) v', [candidate]);
+  const registry = () => dbValue(d.db.admin, 'select whimwren_private.fleet_delivery_registry_v1($1) v', [candidate]);
   const listed = (await registry()).nodes.filter(row => executors.includes(row.id));
   assert.deepEqual(listed, [], '托管执行者那一行进了登记快照');
   let observedAt;
@@ -282,10 +282,10 @@ test('c8e981aa：登记快照的节点行带常驻是否上报过和持有包代
   const { d, holder, standby, source27, report, sealPair, pkg } = await arrivalFleet(t);
   await sealPair();
   const fresh = await d.addNode('never-reported');
-  await d.db.admin.query('delete from clued_private.ci_node_liveness_v1 where node_id=$1', [fresh.id]);
+  await d.db.admin.query('delete from whimwren_private.ci_node_liveness_v1 where node_id=$1', [fresh.id]);
   const candidate = { version: 'g000028', repository: repo, scope: 'global', commit: sha('commit g000028').slice(0, 40),
     sourceSha256: d.source, archiveSha256: sha('g000028'), requestSha256: sha('requestg000028'), kitSha256: sha('kit') };
-  const registry = () => dbValue(d.db.admin, 'select clued_private.fleet_delivery_registry_v1($1) v', [candidate]);
+  const registry = () => dbValue(d.db.admin, 'select whimwren_private.fleet_delivery_registry_v1($1) v', [candidate]);
   const rowOf = (doc, node) => doc.nodes.find(row => row.id === node.id);
   const before = await registry();
   assert.equal(rowOf(before, holder).residentSeen, true, JSON.stringify(rowOf(before, holder)));
@@ -308,22 +308,22 @@ test('共享列车签名开批和落地由真实当班授权，检查完成后�
   await installReleaseDoor(d.db);
   await seedSealedPackage(d.db,25,sha('reserve package'));
   const pack = await seedSealedPackage(d.db,26,d.source,{commit:d.sha('source')});
-  await admin.query(`update clued_private.ci_node_liveness_v1 set reported_source_sha256=case when node_id=$1 then $2 else $3 end
+  await admin.query(`update whimwren_private.ci_node_liveness_v1 set reported_source_sha256=case when node_id=$1 then $2 else $3 end
     where user_id=$4`,[holder.id,d.source,sha('reserve package'),user]);
-  await admin.query(`insert into clued_private.fleet_maintenance_v1(node_id,user_id,binding_generation,operation_id,grant_id,state,method,successor)
-    select node_id,user_id,binding_generation,$2,$3,'reserve','handover',$4 from clued_private.ci_nodes_v1 where node_id=$1`,
+  await admin.query(`insert into whimwren_private.fleet_maintenance_v1(node_id,user_id,binding_generation,operation_id,grant_id,state,method,successor)
+    select node_id,user_id,binding_generation,$2,$3,'reserve','handover',$4 from whimwren_private.ci_nodes_v1 where node_id=$1`,
     [reserve.id,d.uuid(),pack.grantId,holder.id]);
-  const state = () => dbValue(admin,'select state v from clued_private.fleet_maintenance_v1 where node_id=$1',[reserve.id]);
+  const state = () => dbValue(admin,'select state v from whimwren_private.fleet_maintenance_v1 where node_id=$1',[reserve.id]);
   const projection = await d.command(holder,'work_pending');
   assert.equal(projection.holder_package?.refusal,null,JSON.stringify(projection));
   assert.equal(projection.holder_package.classification,'current');
   const staged = await d.joinAndStage(holder,subject);
   assert.equal(await state(),'reserve');
   const acquired = await d.command(holder,'batch_acquire',{batchId:staged.batchId});
-  await admin.query('update clued_private.ci_node_liveness_v1 set reported_source_sha256=$1 where node_id=$2',[sha('outside'),holder.id]);
+  await admin.query('update whimwren_private.ci_node_liveness_v1 set reported_source_sha256=$1 where node_id=$2',[sha('outside'),holder.id]);
   const wrong = await d.command(holder,'landing_prepare',{ batchId:acquired.batchId,generation:acquired.generation });
   assert.equal(wrong.error_code,'ci_source_mismatch');
-  await admin.query('update clued_private.ci_node_liveness_v1 set reported_source_sha256=$1 where node_id=$2',[d.source,holder.id]);
+  await admin.query('update whimwren_private.ci_node_liveness_v1 set reported_source_sha256=$1 where node_id=$2',[d.source,holder.id]);
   await landReadyBatch(d,holder,acquired,staged);
   assert.equal(await state(),'delisted');
 });
@@ -345,8 +345,8 @@ test('历史封存迁移与第 26 代列车', async t => {
     '20261127123000_fleet_previous_interface_gate_v1.sql', sourceRuleMigration]) {
     await admin.query(await fs.readFile(new URL(name, migrations), 'utf8'));
   }
-  assert.equal(await dbValue(admin,'select source_sha256 v from clued_private.fleet_accepted_v1 where grant_id=$1',[old.grantId]), null);
-  await admin.query(`update clued_private.ci_node_liveness_v1 set reported_source_sha256=$1,
+  assert.equal(await dbValue(admin,'select source_sha256 v from whimwren_private.fleet_accepted_v1 where grant_id=$1',[old.grantId]), null);
+  await admin.query(`update whimwren_private.ci_node_liveness_v1 set reported_source_sha256=$1,
     reported_mode=case when node_id=$2 then 'ACTIVE' else 'STANDBY' end where user_id=$3`, [d.source, holder.id, user]);
 
   let staged;
@@ -369,7 +369,7 @@ test('历史封存迁移与第 26 代列车', async t => {
           assert.equal(op, 'confirm');
           confirms++;
           await assert.rejects(sealInput({ ...fields, previousRequest: Buffer.from('{}').toString('base64') }), /fleet_previous_seal/);
-          assert.equal(await dbValue(admin,'select sealed_at v from clued_private.fleet_accepted_v1 where grant_id=$1',[input.grantId]), null);
+          assert.equal(await dbValue(admin,'select sealed_at v from whimwren_private.fleet_accepted_v1 where grant_id=$1',[input.grantId]), null);
           return sealInput(fields);
         }, Date.now, { interfaceEvidence, note: line => notes.push(line), fetchImpl: async url => {
           assert.equal(new URL(url).pathname, '/' + repo + '/releases/download/fleet-node-g000026/fleet-node-g000026.acceptance-request.json');
@@ -398,48 +398,48 @@ test('4 阶段四上一封存包取得真实列车租约', async t => {
   await d.enableV2();
   await d.openCheck(holder, subject);
   const { admission_id, repository, pr_ref, target_branch } = await d.one(admin,
-    'select * from clued_private.work_claim_execution_admissions_v1 where claim_id=$1 and head_sha=$2',
+    'select * from whimwren_private.work_claim_execution_admissions_v1 where claim_id=$1 and head_sha=$2',
     [subject.claim_id, subject.head_sha]);
   const { authorization_id } = await d.one(admin,
-    'select authorization_id from clued_private.work_claim_head_authorizations_v1 where claim_id=$1 and head_sha=$2 and repository=$3',
+    'select authorization_id from whimwren_private.work_claim_head_authorizations_v1 where claim_id=$1 and head_sha=$2 and repository=$3',
     [subject.claim_id, subject.head_sha, repository]);
-  const job = await dbValue(admin, 'select clued_private.ci_job_enqueue_v1($1,$2,$3) v', [user,project,{
+  const job = await dbValue(admin, 'select whimwren_private.ci_job_enqueue_v1($1,$2,$3) v', [user,project,{
     kind:'maintenance', repository_id:d.keyScope.repositoryId, task_id:f.task, claim_id:subject.claim_id,
     claim_fence:subject.claim_fence, execution_epoch:subject.execution_epoch, pr_ref, target_branch, admission_id,
     head_authorization_id:authorization_id, head_sha:subject.head_sha, base_sha:d.sha('base'), test_sha:d.sha('test'),
     source_sha:d.sha('source'), combination_sha256:sha('maintenance'), role:'train-maintenance' }]);
   await f.modelMode(4);
-  await admin.query('select clued_private.ci_train_request_v1($1,$2,$3,$4)', [user, project, node, job]);
+  await admin.query('select whimwren_private.ci_train_request_v1($1,$2,$3,$4)', [user, project, node, job]);
   await installReleaseDoor(f);
   await seedSealedPackage(f, 26, installedSource);
   const current = await seedSealedPackage(f, 27, sha('g27'));
-  await admin.query('update clued_private.ci_node_liveness_v1 set reported_source_sha256=$1 where node_id=$2', [installedSource, node]);
-  const lease = await dbValue(admin, 'select clued_private.ci_train_acquire_v1($1,$2,$3) v', [user, project, node]);
+  await admin.query('update whimwren_private.ci_node_liveness_v1 set reported_source_sha256=$1 where node_id=$2', [installedSource, node]);
+  const lease = await dbValue(admin, 'select whimwren_private.ci_train_acquire_v1($1,$2,$3) v', [user, project, node]);
   assert.equal(lease.state, 'sweep_required');
-  assert.equal(await dbValue(admin, 'select node_id v from clued_private.ci_duty_holder_v1($1,$2)', [user, project]), node);
+  assert.equal(await dbValue(admin, 'select node_id v from whimwren_private.ci_duty_holder_v1($1,$2)', [user, project]), node);
   await t.test('6b 阶段四唯一节点装回后，等待静默期并重获租约', async () => {
     const operation = id(711);
-    const request = action => dbValue(admin,'select clued_private.fleet_maintenance_request_v1($1,$2,$3) v',
+    const request = action => dbValue(admin,'select whimwren_private.fleet_maintenance_request_v1($1,$2,$3) v',
       [user,holder.binding,{ action, node_id:node, binding_generation:1, grant_id:current.grantId,
         method:'reinstall', operation_id:operation, sole_node_agreed:true }]);
     await request('delist');
     await request('verify_started');
-    await admin.query("update clued_private.fleet_maintenance_v1 set verify_started_at=clock_timestamp()-interval '1 second' where node_id=$1", [node]);
+    await admin.query("update whimwren_private.fleet_maintenance_v1 set verify_started_at=clock_timestamp()-interval '1 second' where node_id=$1", [node]);
     const at = (await dbValue(admin,'select clock_timestamp() v')).toISOString();
     await d.legacy(holder,{ action:'ci_node_heartbeat', state:'NORMAL', mode:'STANDBY', probe:'not-held', service_running:true,
       snapshot_age_seconds:0, ci_source_manifest_sha256:sha('g27'), fleet_delivery:testDelivery(node,sha('g27'),27,at),
       fleet_runtime:{ idle:true, selfcheckAt:at } });
-    const upkeep = () => admin.query('select clued_private.fleet_maintenance_tick_v1($1)', [user]);
+    const upkeep = () => admin.query('select whimwren_private.fleet_maintenance_tick_v1($1)', [user]);
     await upkeep();
     assert.equal((await request('status')).state, 'returned');
-    const duty = () => dbValue(admin,'select (select node_id from clued_private.ci_duty_holder_v1($1,$2)) v',[user,project]);
+    const duty = () => dbValue(admin,'select (select node_id from whimwren_private.ci_duty_holder_v1($1,$2)) v',[user,project]);
     await upkeep();
     assert.equal(await duty(), null);
-    await admin.query("update clued_private.ci_train_lease_v1 set silence_until=clock_timestamp()-interval '1 second' where user_id=$1", [user]);
+    await admin.query("update whimwren_private.ci_train_lease_v1 set silence_until=clock_timestamp()-interval '1 second' where user_id=$1", [user]);
     await upkeep();
     assert.equal(await duty(), node);
     await upkeep();
-    assert.equal(await dbValue(admin,'select generation::int v from clued_private.ci_train_lease_v1 where user_id=$1',[user]), 2);
+    assert.equal(await dbValue(admin,'select generation::int v from whimwren_private.ci_train_lease_v1 where user_id=$1',[user]), 2);
   });
 });
 
@@ -459,13 +459,13 @@ test('甲′：摘牌期探测答不合格、同目标可再摘牌、回岗不�
       fleet_runtime: { idle: true, selfcheckAt: at } });
     assert.equal(reply.status, 'ok', JSON.stringify(reply));
   };
-  const request = (action, operation) => dbValue(admin, 'select clued_private.fleet_maintenance_request_v1($1,$2,$3) v',
+  const request = (action, operation) => dbValue(admin, 'select whimwren_private.fleet_maintenance_request_v1($1,$2,$3) v',
     [user, node.binding, { action, node_id: node.id, binding_generation: 1, grant_id: current.grantId,
       method: 'reinstall', operation_id: operation, sole_node_agreed: true }]);
   const seen = async () => { const reply = await d.command(node, 'role_probe'); return [reply.on_duty, reply.stop_scope]; };
   const nodeRow = () => d.one(admin, `select state,qualification_status,qualification_source,publisher_approved,hardening_observed,
-    eligible_until>clock_timestamp() eligible from clued_private.ci_nodes_v1 where node_id=$1`, [node.id]);
-  const roles = () => dbValue(admin, `select count(*)::int v from clued_private.binding_roles_v1
+    eligible_until>clock_timestamp() eligible from whimwren_private.ci_nodes_v1 where node_id=$1`, [node.id]);
+  const roles = () => dbValue(admin, `select count(*)::int v from whimwren_private.binding_roles_v1
     where user_id=$1 and binding_id=$2 and purpose='resident-node'`, [user, node.binding]);
   await beat('receipt before reinstall');
   assert.deepEqual(await seen(), [true, 'none']);
@@ -480,7 +480,7 @@ test('甲′：摘牌期探测答不合格、同目标可再摘牌、回岗不�
     assert.equal(again.operation_id, id(722), JSON.stringify(again));
   });
   await t.test('G5′ 重装未放回时，同一目标的原地升级摘牌让路等待', async () => {
-    const inPlace = (operation) => dbValue(admin, 'select clued_private.fleet_maintenance_request_v1($1,$2,$3) v',
+    const inPlace = (operation) => dbValue(admin, 'select whimwren_private.fleet_maintenance_request_v1($1,$2,$3) v',
       [user, node.binding, { action: 'delist', node_id: node.id, binding_generation: 1, grant_id: current.grantId,
         method: 'in_place', operation_id: operation, sole_node_agreed: true }]);
     const freshBeat = async () => {
@@ -498,39 +498,39 @@ test('甲′：摘牌期探测答不合格、同目标可再摘牌、回岗不�
       assert.match(err.message, /fleet_maintenance_reinstall_in_progress/);
       return true;
     });
-    const row = await d.one(admin, 'select operation_id,method from clued_private.fleet_maintenance_v1 where node_id=$1', [node.id]);
+    const row = await d.one(admin, 'select operation_id,method from whimwren_private.fleet_maintenance_v1 where node_id=$1', [node.id]);
     assert.equal(row.operation_id, id(722), JSON.stringify(row));
     assert.equal(row.method, 'reinstall', JSON.stringify(row));
-    const ready = await dbValue(admin, "select clued_private.fleet_probe_targets_v1($1,$2)->'fleet_update'->>'install_ready'", [user, node.id]);
+    const ready = await dbValue(admin, "select whimwren_private.fleet_probe_targets_v1($1,$2)->'fleet_update'->>'install_ready'", [user, node.id]);
     assert.notEqual(ready, 'true', JSON.stringify(ready));
   });
   await t.test('过时的原地摘牌行探询可重装，新操作号摘牌即改写为当前目标的重装', async () => {
-    const stale = await dbValue(admin, "select grant_id v from clued_private.fleet_seals_v1($1) where classification='previous'", [user]);
+    const stale = await dbValue(admin, "select grant_id v from whimwren_private.fleet_seals_v1($1) where classification='previous'", [user]);
     assert.ok(stale, '夹具缺上一代封存包');
     await admin.query('begin');
     try {
-      await admin.query(`update clued_private.fleet_maintenance_v1
+      await admin.query(`update whimwren_private.fleet_maintenance_v1
         set state='delisted', method='in_place', grant_id=$2, owner_repair_required=false, operation_id=$3, verify_started_at=null
         where node_id=$1`, [node.id, stale, id(724)]);
       assert.equal((await request('status', id(724))).reinstall_eligible, true, '对象已不是当前目标的原地摘牌行，探询回包应判为可重装');
       const reply = await request('delist', id(725));
       assert.equal(reply.operation_id, id(725), JSON.stringify(reply));
-      const row = await d.one(admin, 'select operation_id,method,grant_id from clued_private.fleet_maintenance_v1 where node_id=$1', [node.id]);
+      const row = await d.one(admin, 'select operation_id,method,grant_id from whimwren_private.fleet_maintenance_v1 where node_id=$1', [node.id]);
       assert.deepEqual([row.operation_id, row.method, row.grant_id], [id(725), 'reinstall', current.grantId], JSON.stringify(row));
     } finally { await admin.query('rollback'); }
   });
   // 生产现场：节点登记还是待批准、资格未验证、没有资格期限。
-  await admin.query(`update clued_private.ci_nodes_v1 set state='pending',qualification_status='unverified',qualification_verified_at=null,
+  await admin.query(`update whimwren_private.ci_nodes_v1 set state='pending',qualification_status='unverified',qualification_verified_at=null,
     qualification_expires_at=null,eligible_until=null,publisher_approved=false,hardening_observed=false,qualification_source=$2
     where node_id=$1`, [node.id, d.sha('source before the accepted seal')]);
   await t.test('T6 重装验证通过后回岗，不再授“常驻节点”', async () => {
     await request('verify_started', id(722));
-    await admin.query("update clued_private.fleet_maintenance_v1 set verify_started_at=clock_timestamp()-interval '1 second' where node_id=$1", [node.id]);
+    await admin.query("update whimwren_private.fleet_maintenance_v1 set verify_started_at=clock_timestamp()-interval '1 second' where node_id=$1", [node.id]);
     await beat();
-    await admin.query('select clued_private.fleet_maintenance_tick_v1($1)', [user]);
+    await admin.query('select whimwren_private.fleet_maintenance_tick_v1($1)', [user]);
     assert.equal((await request('status', id(722))).state, 'returned');
     assert.equal(await roles(), 0, '装回来又被标成当班');
-    assert.equal(await dbValue(admin, 'select clued_private.ci_node_on_duty_v1($1,$2,$3,$4) v', [user, project, node.id, node.binding]), false);
+    assert.equal(await dbValue(admin, 'select whimwren_private.ci_node_on_duty_v1($1,$2,$3,$4) v', [user, project, node.id, node.binding]), false);
   });
   await t.test('资格不靠旧资格行：在已接受封版上回岗的节点自动转为已批准，照常上报即合格', async () => {
     await beat();
@@ -538,14 +538,14 @@ test('甲′：摘牌期探测答不合格、同目标可再摘牌、回岗不�
     assert.deepEqual([approved.state, approved.qualification_source, approved.publisher_approved, approved.qualification_status],
       ['active', d.sha('source'), true, 'unverified'], JSON.stringify(approved));
     const facts = await d.one(admin, `select n.identity_fingerprint,n.encryption_fingerprint,n.profile_sha256,l.list_version::int,l.list_sha256
-      from clued_private.ci_nodes_v1 n,clued_private.ci_node_list_current_v1(n.user_id,n.project_id) l where n.node_id=$1`, [node.id]);
+      from whimwren_private.ci_nodes_v1 n,whimwren_private.ci_node_list_current_v1(n.user_id,n.project_id) l where n.node_id=$1`, [node.id]);
     const payload = { schema: 'clued.ci-node-qualification/1', report: { schema: 'clued.ci-node-qualification-report/1',
       tool: { name: 'fixture', version: '1' }, generated_at: (await dbValue(admin, 'select clock_timestamp() v')).toISOString(),
       host: { os: 'windows', tpm_present: false }, keys: { identity_fingerprint: facts.identity_fingerprint,
         encryption_fingerprint: facts.encryption_fingerprint, identity_key_origin: 'software', encryption_key_origin: 'software' },
       source: { commit: d.sha('source'), manifest_sha256: null }, profile_sha256: facts.profile_sha256 },
     node_list_version: facts.list_version, node_list_sha256: facts.list_sha256, hardening_observed: true };
-    const qualified = await dbValue(admin, 'select clued_private.ci_node_qualify_v1($1,$2,$3,$4,$5) v',
+    const qualified = await dbValue(admin, 'select whimwren_private.ci_node_qualify_v1($1,$2,$3,$4,$5) v',
       [user, project, node.id, payload, sha(JSON.stringify(payload))]);
     assert.equal(qualified.status, 'qualified', JSON.stringify(qualified));
     const ready = await nodeRow();
@@ -563,17 +563,17 @@ test('甲′：首装节点没有维护往返，在已接受封版上自检通�
   await seedSealedPackage(f, 26, installedSource);
   await seedSealedPackage(f, 27, d.source, { commit: d.sha('source') });
   // 首装现场：登记待批准、资格未验证、从没摘过牌。
-  await admin.query(`update clued_private.ci_nodes_v1 set state='pending',qualification_status='unverified',qualification_verified_at=null,
+  await admin.query(`update whimwren_private.ci_nodes_v1 set state='pending',qualification_status='unverified',qualification_verified_at=null,
     qualification_expires_at=null,eligible_until=null,publisher_approved=false,hardening_observed=false,qualification_source=$2
     where node_id=$1`, [node.id, d.sha('source before the accepted seal')]);
-  assert.equal(await dbValue(admin, 'select count(*)::int v from clued_private.fleet_maintenance_v1 where user_id=$1', [user]), 0);
+  assert.equal(await dbValue(admin, 'select count(*)::int v from whimwren_private.fleet_maintenance_v1 where user_id=$1', [user]), 0);
   const at = (await dbValue(admin, 'select clock_timestamp() v')).toISOString();
   const reply = await d.legacy(node, { action: 'ci_node_heartbeat', state: 'NORMAL', mode: 'STANDBY', probe: 'not-held',
     service_running: true, snapshot_age_seconds: 0, ci_source_manifest_sha256: d.source,
     fleet_delivery: { ...testDelivery(node.id, d.source, 27, at), installReceiptSha256: sha('first install receipt') },
     fleet_runtime: { idle: true, selfcheckAt: at } });
   assert.equal(reply.status, 'ok', JSON.stringify(reply));
-  const row = await d.one(admin, 'select state,qualification_source,publisher_approved from clued_private.ci_nodes_v1 where node_id=$1', [node.id]);
+  const row = await d.one(admin, 'select state,qualification_source,publisher_approved from whimwren_private.ci_nodes_v1 where node_id=$1', [node.id]);
   assert.deepEqual([row.state, row.qualification_source, row.publisher_approved], ['active', d.sha('source'), true], JSON.stringify(row));
 });
 
@@ -587,11 +587,11 @@ test('甲′ ③：托管执行者占的那一行不进舰队收件人，也不�
   await seedSealedPackage(f, 27, d.source, { commit: d.sha('source') });
   const candidate = { version: 'g000028', repository: repo, scope: 'global', commit: sha('commit g000028').slice(0, 40),
     sourceSha256: d.source, archiveSha256: sha('g000028'), requestSha256: sha('requestg000028'), kitSha256: sha('kit') };
-  const registry = async () => (await dbValue(admin, 'select clued_private.fleet_delivery_registry_v1($1) v', [candidate])).nodes;
+  const registry = async () => (await dbValue(admin, 'select whimwren_private.fleet_delivery_registry_v1($1) v', [candidate])).nodes;
   // 交付预检只把 recipientExclusion 为空的登记当收件人（delivery-preflight.mjs）；同伴名单按同一个视图取。
   const seen = async () => ({
     recipients: (await registry()).filter(item => item.recipientExclusion === null).map(item => item.id),
-    others: (await dbValue(admin, 'select clued_private.fleet_node_target_v1($1,$2) v', [user, node.id]))?.other_sources,
+    others: (await dbValue(admin, 'select whimwren_private.fleet_node_target_v1($1,$2) v', [user, node.id]))?.other_sources,
   });
   const before = await seen();
   assert.deepEqual(before, { recipients: [node.id], others: [] }, JSON.stringify(before));
@@ -616,7 +616,7 @@ test('舰队故障交班与安装恢复', async t => {
     const operations = new Map([[primary, id(711)], [standby, id(710)], [third, id(712)]]);
     const beat = async (node, mode, failures = [], receipt = 'initial') => {
       const at = await sql(`select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') v`);
-      return sql(`select clued_private.ci_node_heartbeat_v1(b,$2) v from public.clued_agent_bindings b where b.id=$1`,
+      return sql(`select whimwren_private.ci_node_heartbeat_v1(b,$2) v from public.whimwren_agent_bindings b where b.id=$1`,
         [bindings.get(node), { action: 'ci_node_heartbeat', scope: 'global', state: 'NORMAL', mode,
           probe: mode === 'ACTIVE' ? 'held' : 'not-held', service_running: true, snapshot_age_seconds: 0,
           ci_source_manifest_sha256: installedSource,
@@ -624,25 +624,25 @@ test('舰队故障交班与安装恢复', async t => {
             upgraderSha256: sha('upgrader'), linuxToolSha256: sha('linux tool') },
           fleet_runtime: { idle: true, selfcheckAt: at, failures: failures.map(code => ({ code, at })) } }]);
     };
-    const request = (node, action, method = 'reinstall') => sql('select clued_private.fleet_maintenance_request_v1($1,$2,$3) v',
+    const request = (node, action, method = 'reinstall') => sql('select whimwren_private.fleet_maintenance_request_v1($1,$2,$3) v',
       [owner, bindings.get(node), { action, scope: 'global', node_id: node, binding_generation: 1,
         method, grant_id: pkg.grantId, operation_id: operations.get(node), sole_node_agreed: true }]);
-    const tick = () => sql('select clued_private.ci_admission_failover_owner_v1($1) v', [owner]);
-    const upkeep = () => admin.query('select clued_private.fleet_maintenance_tick_v1($1)', [owner]);
-    const holder = () => sql('select (select binding_id from clued_private.ci_duty_holder_v1($1)) v', [owner]);
-    const paused = () => sql('select promotion_paused_at v from clued_private.fleet_accepted_v1 where grant_id=$1', [pkg.grantId]);
+    const tick = () => sql('select whimwren_private.ci_admission_failover_owner_v1($1) v', [owner]);
+    const upkeep = () => admin.query('select whimwren_private.fleet_maintenance_tick_v1($1)', [owner]);
+    const holder = () => sql('select (select binding_id from whimwren_private.ci_duty_holder_v1($1)) v', [owner]);
+    const paused = () => sql('select promotion_paused_at v from whimwren_private.fleet_accepted_v1 where grant_id=$1', [pkg.grantId]);
     const scenario = (name, run) => t.test(name, async () => {
       await admin.query('begin');
       try { await run(); } finally { await admin.query('rollback'); }
     });
-    await admin.query(`insert into clued_private.ci_failover_members_v1 values
+    await admin.query(`insert into whimwren_private.ci_failover_members_v1 values
       ($1,$2,1,now()-interval '1 hour',$4),($1,$3,2,now()-interval '1 hour',$4)`, [owner,id(11),id(12),pkg.receiptId]);
-    await admin.query(`insert into clued_private.ci_failover_settings_v1 values ($1,true,now()-interval '1 hour',1,now(),$2)`,
+    await admin.query(`insert into whimwren_private.ci_failover_settings_v1 values ($1,true,now()-interval '1 hour',1,now(),$2)`,
       [owner,pkg.receiptId]);
-    await admin.query(`insert into clued_private.ci_duty_answers_v1(user_id,binding_id,at) values($1,$2,now()-interval '1 hour')`, [owner,id(11)]);
+    await admin.query(`insert into whimwren_private.ci_duty_answers_v1(user_id,binding_id,at) values($1,$2,now()-interval '1 hour')`, [owner,id(11)]);
     await beat(standby, 'STANDBY');
     await scenario('2a 当班自报节点故障，由看门狗交给上一包备班再标记待修', async () => {
-      await admin.query('update clued_private.ci_node_liveness_v1 set reported_source_sha256=$1 where node_id=$2', [sha('previous'), standby]);
+      await admin.query('update whimwren_private.ci_node_liveness_v1 set reported_source_sha256=$1 where node_id=$2', [sha('previous'), standby]);
       await beat(primary, 'ACTIVE', ['PROCESS_CRASH']);
       const result = await tick();
       assert.equal(result.outcome, 'handed_over', JSON.stringify(result));
@@ -652,18 +652,18 @@ test('舰队故障交班与安装恢复', async t => {
       assert.ok(await paused());
     });
     await scenario('2b PR 瞬时码不暂停推进', async () => {
-      for (const code of TRANSIENT_CODES) assert.equal(await sql('select clued_private.fleet_node_fault_v1($1) v', [code]), false, code);
+      for (const code of TRANSIENT_CODES) assert.equal(await sql('select whimwren_private.fleet_node_fault_v1($1) v', [code]), false, code);
       await beat(primary, 'ACTIVE', ['NATIVE_ADMISSION_UNAVAILABLE']);
       assert.equal((await tick()).outcome, 'holder_alive');
       assert.equal(await paused(), null);
     });
     await scenario('2c 无候选时保留原当班准入', async () => {
-      await admin.query("update clued_private.ci_node_liveness_v1 set reported_mode='UNCERTAIN' where node_id=$1", [standby]);
+      await admin.query("update whimwren_private.ci_node_liveness_v1 set reported_mode='UNCERTAIN' where node_id=$1", [standby]);
       await beat(primary, 'ACTIVE', ['PROCESS_CRASH']);
       assert.equal((await request(primary, 'status')).state, 'available');
       assert.equal((await tick()).outcome, 'no_target');
       assert.equal(await holder(), id(11));
-      assert.equal(await sql("select clued_private.ci_duty_admits_v1($1,$2,'duty_role',$3) v", [owner,id(11),project]), true);
+      assert.equal(await sql("select whimwren_private.ci_duty_admits_v1($1,$2,'duty_role',$3) v", [owner,id(11),project]), true);
       assert.equal(await paused(), null);
     });
     await scenario('3 有健康同伴时当班必须先交班', async () => {
@@ -674,7 +674,7 @@ test('舰队故障交班与安装恢复', async t => {
       await beat(primary, 'ACTIVE');
       await beat(standby, 'STANDBY');
       const standbyClient = await db.connect('anon');
-      const nodeRpc = (node, payload) => dbValue(node === primary ? db.anon : standbyClient, 'select public.clued_work_verify_v1($1,$2) v',
+      const nodeRpc = (node, payload) => dbValue(node === primary ? db.anon : standbyClient, 'select public.whimwren_work_verify_v1($1,$2) v',
         [sha(node === primary ? 'fixture-primary' : 'fixture-standby'), { scope: 'global', ...payload }]);
       const operationFor = node => node === primary ? id(741) : id(742);
       const maintain = (node, command, fields) => nodeRpc(node, { action: 'fleet_maintenance', command, node_id: node,
@@ -693,11 +693,11 @@ test('舰队故障交班与安装恢复', async t => {
         await assert.rejects(nodeRpc(primary, { ...landing, effect_key: sha('no new work'), command: 'begin', main_sha: landing.base_sha }),
           /fleet_landing_holder_changed/);
         assert.equal((await nodeRpc(primary, { ...landing, command: 'settle', main_sha: landing.test_sha })).settled, true);
-        await assert.rejects(sql('select clued_private.ci_admission_target_require_v1($1,$2) v', [owner, id(12)]), /in_maintenance/);
+        await assert.rejects(sql('select whimwren_private.ci_admission_target_require_v1($1,$2) v', [owner, id(12)]), /in_maintenance/);
       };
       await finishDrain(await maintain(primary, 'delist', { method: 'reinstall', sole_node_agreed: true }));
       assert.equal((await maintain(primary, 'status')).install_ready, true);
-      const receipts = kind => admin.query(`select id,object_id,metadata from public.clued_audit_receipts
+      const receipts = kind => admin.query(`select id,object_id,metadata from public.whimwren_audit_receipts
         where user_id=$1 and operation=$2`, [owner, kind]).then(result => result.rows);
       const pause = await receipts('fleet_reinstall_train_paused');
       assert.equal(pause.length, 1);
@@ -709,7 +709,7 @@ test('舰队故障交班与安装恢复', async t => {
 
       for (const [node, label] of [[standby, 'TURING'], [primary, 'DESK']]) {
         await maintain(node, 'verify_started');
-        await admin.query("update clued_private.fleet_maintenance_v1 set verify_started_at=clock_timestamp()-interval '1 second' where node_id=$1", [node]);
+        await admin.query("update whimwren_private.fleet_maintenance_v1 set verify_started_at=clock_timestamp()-interval '1 second' where node_id=$1", [node]);
         await beat(node, 'STANDBY', [], label + ' new install');
         await upkeep();
         assert.equal((await maintain(node, 'status')).state, 'returned');
@@ -722,46 +722,46 @@ test('舰队故障交班与安装恢复', async t => {
       const resumed = await receipts('fleet_reinstall_train_resumed');
       assert.equal(resumed.length, 1);
       assert.equal(resumed[0].metadata.pause_receipt_id, pause[0].id);
-      const roles = await admin.query(`select binding_id from clued_private.binding_roles_v1
+      const roles = await admin.query(`select binding_id from whimwren_private.binding_roles_v1
         where user_id=$1 and role='ci-admission' and revoked_at is null`, [owner]);
       assert.equal(roles.rows.length, 1, '恢复后只有一个待生效的当班角色');
-      await admin.query("update clued_private.binding_roles_v1 set effective_at=clock_timestamp() where user_id=$1 and role='ci-admission' and revoked_at is null", [owner]);
+      await admin.query("update whimwren_private.binding_roles_v1 set effective_at=clock_timestamp() where user_id=$1 and role='ci-admission' and revoked_at is null", [owner]);
       assert.equal(await holder(), roles.rows[0].binding_id);
     };
     await scenario('5 已开始验证的操作重试摘牌必须重新排空', async () => {
       const first = await request(standby, 'delist');
       assert.equal(first.install_ready, true);
       await request(standby, 'verify_started');
-      await admin.query(`insert into clued_private.fleet_landing_v1(user_id,node_id,effect_key,grant_id,binding_generation,base_sha,test_sha)
+      await admin.query(`insert into whimwren_private.fleet_landing_v1(user_id,node_id,effect_key,grant_id,binding_generation,base_sha,test_sha)
         values($1,$2,'retry',$3,1,$4,$5)`, [owner,standby,pkg.grantId,'a'.repeat(40),'b'.repeat(40)]);
       const retryAt = Date.parse(await now());
       const waiting = await request(standby, 'delist');
       assert.notEqual(waiting.receipt_id, first.receipt_id);
       assert.equal(waiting.install_ready, false);
       assert.equal(waiting.drain_confirmed_at, null);
-      await admin.query("update clued_private.fleet_landing_v1 set settled_at=clock_timestamp() where effect_key='retry'");
+      await admin.query("update whimwren_private.fleet_landing_v1 set settled_at=clock_timestamp() where effect_key='retry'");
       const ready = await request(standby, 'delist');
       assert.equal(ready.install_ready, true);
       assert.equal(ready.receipt_id, waiting.receipt_id);
       assert.ok(Date.parse(ready.drain_confirmed_at) >= retryAt);
     });
     for (const method of ['in_place','reinstall']) await scenario('6 唯一节点装回当前包后自动恢复当班 ' + method, async () => {
-      await admin.query("update clued_private.ci_nodes_v1 set state='retired' where node_id=$1", [standby]);
+      await admin.query("update whimwren_private.ci_nodes_v1 set state='retired' where node_id=$1", [standby]);
       await beat(primary, 'ACTIVE');
       await request(primary, 'delist', method);
       assert.equal(await holder(), null);
       await request(primary, 'verify_started');
-      await admin.query("update clued_private.fleet_maintenance_v1 set verify_started_at=clock_timestamp()-interval '1 second' where node_id=$1", [primary]);
+      await admin.query("update whimwren_private.fleet_maintenance_v1 set verify_started_at=clock_timestamp()-interval '1 second' where node_id=$1", [primary]);
       await beat(primary, 'STANDBY', [], 'new installation');
       await upkeep();
       assert.equal((await request(primary, 'status')).state, 'returned');
       await upkeep();
-      const roles = await admin.query(`select binding_id,effective_at=clued_private.binding_role_start_v1(role,purpose,granted_at) as normal_start
-        from clued_private.binding_roles_v1 where user_id=$1 and role='ci-admission' and revoked_at is null`, [owner]);
+      const roles = await admin.query(`select binding_id,effective_at=whimwren_private.binding_role_start_v1(role,purpose,granted_at) as normal_start
+        from whimwren_private.binding_roles_v1 where user_id=$1 and role='ci-admission' and revoked_at is null`, [owner]);
       assert.deepEqual(roles.rows.map(row => row.binding_id), [id(11)]);
       assert.ok(roles.rows[0].normal_start);
       // 推进隔离夹具的授职等待期，随后读取实际当班。
-      await admin.query("update clued_private.binding_roles_v1 set effective_at=clock_timestamp() where user_id=$1 and role='ci-admission' and revoked_at is null", [owner]);
+      await admin.query("update whimwren_private.binding_roles_v1 set effective_at=clock_timestamp() where user_id=$1 and role='ci-admission' and revoked_at is null", [owner]);
       assert.equal(await holder(), id(11));
     });
     await scenario('双节点重装满两小时，仅回归的备班接班', async () => {
@@ -772,21 +772,21 @@ test('舰队故障交班与安装恢复', async t => {
       await request(primary, 'delist');
       assert.equal(await holder(), null);
       await request(ready, 'verify_started');
-      await admin.query("update clued_private.fleet_maintenance_v1 set verify_started_at=clock_timestamp()-interval '1 second' where node_id=$1", [ready]);
+      await admin.query("update whimwren_private.fleet_maintenance_v1 set verify_started_at=clock_timestamp()-interval '1 second' where node_id=$1", [ready]);
       await beat(ready, 'STANDBY', [], 'new installation');
       await upkeep();
       assert.equal((await request(ready, 'status')).state, 'returned');
-      const resumeReceipts = () => admin.query(`select metadata->>'node_id' as node from public.clued_audit_receipts
+      const resumeReceipts = () => admin.query(`select metadata->>'node_id' as node from public.whimwren_audit_receipts
         where user_id=$1 and operation='fleet_reinstall_train_resumed'`, [owner]);
       assert.deepEqual((await resumeReceipts()).rows, [], '窗口期内只有一台就绪时应继续等待');
-      await admin.query("update clued_private.fleet_maintenance_v1 set reinstall_pause_until=reinstall_pause_until-interval '2 hours 1 second' where node_id=$1", [primary]);
+      await admin.query("update whimwren_private.fleet_maintenance_v1 set reinstall_pause_until=reinstall_pause_until-interval '2 hours 1 second' where node_id=$1", [primary]);
       await upkeep();
       await upkeep();
-      await admin.query("update clued_private.binding_roles_v1 set effective_at=clock_timestamp() where user_id=$1 and role='ci-admission' and revoked_at is null", [owner]);
+      await admin.query("update whimwren_private.binding_roles_v1 set effective_at=clock_timestamp() where user_id=$1 and role='ci-admission' and revoked_at is null", [owner]);
       assert.equal(await holder(), id(12));
       assert.deepEqual((await resumeReceipts()).rows, [{ node: ready }]);
       assert.equal((await request(waiting, 'status')).state, 'delisted');
-      assert.equal(await sql(`select count(*)::int v from public.clued_audit_receipts
+      assert.equal(await sql(`select count(*)::int v from public.whimwren_audit_receipts
         where user_id=$1 and metadata->>'receipt_kind'='FLEET_REINSTALL_WINDOW_EXPIRED'`, [owner]), 1);
     });
     const startThreeNodeWindow = async () => {
@@ -799,7 +799,7 @@ test('舰队故障交班与安装恢复', async t => {
         assert.equal(result.state, 'delisted');
         assert.equal(result.install_ready, true);
       }
-      const rows = (await admin.query(`select id, metadata from public.clued_audit_receipts
+      const rows = (await admin.query(`select id, metadata from public.whimwren_audit_receipts
         where user_id=$1 and operation='fleet_reinstall_train_paused'`, [owner])).rows;
       assert.equal(rows.length, 1);
       assert.deepEqual(rows[0].metadata.peers.map(peer => peer.node_id).sort(), [standby, third].sort());
@@ -812,18 +812,18 @@ test('舰队故障交班与安装恢复', async t => {
       await upkeep();
       assert.equal((await request(node, 'status')).state, 'returned');
     };
-    const grantedDuty = async () => (await admin.query(`select binding_id from clued_private.binding_roles_v1
+    const grantedDuty = async () => (await admin.query(`select binding_id from whimwren_private.binding_roles_v1
       where user_id=$1 and role='ci-admission' and revoked_at is null`, [owner])).rows.map(row => row.binding_id);
     const resumedWindow = async () => (await admin.query(`select metadata->>'node_id' as node, metadata->>'pause_receipt_id' as pause
-      from public.clued_audit_receipts where user_id=$1 and operation='fleet_reinstall_train_resumed'`, [owner])).rows;
+      from public.whimwren_audit_receipts where user_id=$1 and operation='fleet_reinstall_train_resumed'`, [owner])).rows;
 
     await scenario('三台重装窗口到期，仅向通过验证的节点授职', async () => {
       const pause = await startThreeNodeWindow();
       await verifyReinstalled(standby);
       assert.deepEqual(await grantedDuty(), []);
       // 向窗口检查传入到期时刻，保留维护请求和验证产生的数据库状态。
-      await admin.query(`select clued_private.fleet_reinstall_window_tick_v1($1,$2,reinstall_pause_until)
-        from clued_private.fleet_maintenance_v1 where node_id=$3`, [owner, pkg.grantId, primary]);
+      await admin.query(`select whimwren_private.fleet_reinstall_window_tick_v1($1,$2,reinstall_pause_until)
+        from whimwren_private.fleet_maintenance_v1 where node_id=$3`, [owner, pkg.grantId, primary]);
       assert.deepEqual(await grantedDuty(), [bindings.get(standby)]);
       assert.deepEqual(await resumedWindow(), [{ node: standby, pause }]);
       for (const node of [primary, third]) assert.equal((await request(node, 'status')).state, 'delisted');
@@ -915,7 +915,7 @@ test('真库缺两条迁移时一次对账即报全缺项且不派 migrate，补
 });
 
 // 节点安装事实上云（任务 25282558 第 2 块；设计 D:/w/tmp/PLAN-ringwalk-20261210.md §2「现场状态从哪来：新增上报」、§8「服务端」行）。
-// 心跳可选键 fleet_facts 经真实 Worker 入口进库：合契约的存进 clued_private.fleet_node_facts_v1（每节点最新一行），
+// 心跳可选键 fleet_facts 经真实 Worker 入口进库：合契约的存进 whimwren_private.fleet_node_facts_v1（每节点最新一行），
 // 不合契约的整拍照收、只是不存；登记快照 fleet_delivery_registry_v1 的节点行带出 facts，快照令牌不随它变。
 
 // DESK 12-10 现场形状的事实（节选；服务端只认 contract / collectorVersion / observedAt，其余原样存）。
@@ -952,7 +952,7 @@ async function factsFleet(t) {
   }
   const stored = async node => (await admin.query(`select f.heartbeat_sequence,f.collector_version,f.facts_sha256,f.facts,
       l.heartbeat_sequence as liveness_sequence
-    from clued_private.fleet_node_facts_v1 f join clued_private.ci_node_liveness_v1 l using (node_id,user_id)
+    from whimwren_private.fleet_node_facts_v1 f join whimwren_private.ci_node_liveness_v1 l using (node_id,user_id)
     where f.node_id=$1`, [node.id])).rows;
   return { d, holder, standby, now, report, stored };
 }
@@ -1001,7 +1001,7 @@ test('登记快照的节点行带 facts（值、观测时刻、是否最新一�
   await seedSealedPackage(d.db, 27, sha('facts-g27'), { commit: d.sha('source') });
   const candidate = { version: 'g000028', repository: repo, scope: 'global', commit: sha('commit g000028').slice(0, 40),
     sourceSha256: d.source, archiveSha256: sha('g000028'), requestSha256: sha('requestg000028'), kitSha256: sha('kit') };
-  const registry = () => dbValue(d.db.admin, 'select clued_private.fleet_delivery_registry_v1($1) v', [candidate]);
+  const registry = () => dbValue(d.db.admin, 'select whimwren_private.fleet_delivery_registry_v1($1) v', [candidate]);
   const rowOf = (doc, node) => doc.nodes.find(row => row.id === node.id);
 
   const before = await registry();
@@ -1036,10 +1036,10 @@ test('登记快照的节点行带 lastHeartbeatAt：等于 liveness 表的最后
   await seedSealedPackage(d.db, 27, sha('heartbeat-g27'), { commit: d.sha('source') });
   const candidate = { version: 'g000028', repository: repo, scope: 'global', commit: sha('commit g000028').slice(0, 40),
     sourceSha256: d.source, archiveSha256: sha('g000028'), requestSha256: sha('requestg000028'), kitSha256: sha('kit') };
-  const registry = () => dbValue(d.db.admin, 'select clued_private.fleet_delivery_registry_v1($1) v', [candidate]);
+  const registry = () => dbValue(d.db.admin, 'select whimwren_private.fleet_delivery_registry_v1($1) v', [candidate]);
   const rowOf = (doc, node) => doc.nodes.find(row => row.id === node.id);
   const liveness = async node => (await d.db.admin.query(
-    'select last_heartbeat_at from clued_private.ci_node_liveness_v1 where node_id=$1', [node.id])).rows[0]?.last_heartbeat_at ?? null;
+    'select last_heartbeat_at from whimwren_private.ci_node_liveness_v1 where node_id=$1', [node.id])).rows[0]?.last_heartbeat_at ?? null;
 
   const first = rowOf(await registry(), holder);
   assert.ok(Object.hasOwn(first, 'lastHeartbeatAt'), `名册节点行没有 lastHeartbeatAt：${JSON.stringify(first)}`);
@@ -1047,7 +1047,7 @@ test('登记快照的节点行带 lastHeartbeatAt：等于 liveness 表的最后
   // 夹具的 addNode 经 db.live 给每台节点写一行 liveness（备班也有）：先核备班带的是它自己那一行，再删掉它造“从没上报”
   // （同 c8e981aa 用例 never-reported 的做法），核没有 liveness 行时为 null。
   assert.equal(Date.parse(rowOf(await registry(), standby).lastHeartbeatAt), (await liveness(standby)).getTime());
-  await d.db.admin.query('delete from clued_private.ci_node_liveness_v1 where node_id=$1', [standby.id]);
+  await d.db.admin.query('delete from whimwren_private.ci_node_liveness_v1 where node_id=$1', [standby.id]);
   assert.equal(await liveness(standby), null, '夹具自证：备班的 liveness 行已删');
   const unseen = rowOf(await registry(), standby);
   assert.ok(Object.hasOwn(unseen, 'lastHeartbeatAt'), `没有 liveness 行的节点也要带这个键：${JSON.stringify(unseen)}`);
@@ -1065,7 +1065,7 @@ test('登记快照的节点行带 lastHeartbeatAt：等于 liveness 表的最后
 const putBackAgo = (nowMs, minutes) => new Date(nowMs - Math.round(minutes * 60_000)).toISOString();
 async function putBackBeat(db, node, token, { selfcheck = 1, receipt = sha('fresh receipt') } = {}) {
   const nowMs = (await dbValue(db.admin, 'select clock_timestamp() v')).getTime();
-  return dbValue(db.anon, 'select public.clued_work_verify_v1($1,$2) v', [token, {
+  return dbValue(db.anon, 'select public.whimwren_work_verify_v1($1,$2) v', [token, {
     action: 'ci_node_heartbeat', scope: 'global', state: 'NORMAL', mode: 'STANDBY', probe: 'not-held',
     ci_source_manifest_sha256: installedSource, snapshot_age_seconds: 0, service_running: true,
     fleet_delivery: { ...testDelivery(node, installedSource, 25, new Date(nowMs).toISOString()),
@@ -1080,14 +1080,14 @@ async function putBackCase(t, { method, minutes, selfcheck = 1, receipt }) {
   const { admin } = db;
   const pkg = await seedSealedPackage(db, 25, installedSource);
   const token = sha('fixture-standby');
-  const call = (command, fields) => dbValue(db.anon, 'select public.clued_work_verify_v1($1,$2) v', [token, {
+  const call = (command, fields) => dbValue(db.anon, 'select public.whimwren_work_verify_v1($1,$2) v', [token, {
     action: 'fleet_maintenance', scope: 'global', command, node_id: standby, binding_generation: 1, grant_id: pkg.grantId, ...fields }]);
   assert.equal((await putBackBeat(db, standby, token)).status, 'ok');
   assert.equal((await call('delist', { method, operation_id: id(751) })).state, 'delisted');
-  await admin.query(`update clued_private.fleet_maintenance_v1 set started_at=clock_timestamp()-make_interval(mins=>$2) where node_id=$1`, [standby, minutes]);
+  await admin.query(`update whimwren_private.fleet_maintenance_v1 set started_at=clock_timestamp()-make_interval(mins=>$2) where node_id=$1`, [standby, minutes]);
   assert.equal((await putBackBeat(db, standby, token, { selfcheck, receipt })).status, 'ok');
-  await admin.query('select clued_private.fleet_maintenance_tick_v1($1)', [owner]);
-  const count = (operation, kind) => dbValue(admin, `select count(*)::int v from public.clued_audit_receipts
+  await admin.query('select whimwren_private.fleet_maintenance_tick_v1($1)', [owner]);
+  const count = (operation, kind) => dbValue(admin, `select count(*)::int v from public.whimwren_audit_receipts
     where user_id=$1 and operation=$2 and ($3::text is null or metadata->>'receipt_kind'=$3)`, [owner, operation, kind ?? null]);
   return { db, state: (await call('status')).state,
     cancels: await count('fleet_delist_cancel'), returned: await count('ci_admission_failover_alert', 'FLEET_DELIST_RETURNED_UNUSED'),

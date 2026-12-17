@@ -642,7 +642,7 @@ test('托管执行者身份：两个端口默认仍拒托管准入 App，只有�
   }
 });
 
-test('托管列车工作流：环境 clued-admission、检出默认分支、同组一拍不取消、触发集合、自救步骤', () => {
+test('托管列车工作流：环境 whimwren-admission、检出默认分支、同组一拍不取消、触发集合、自救步骤', () => {
   const text = fs.readFileSync(path.join(ROOT, '.github/workflows/clued-train-hosted.yml'), 'utf8');
   assert.match(text, /^name: clued-train-hosted$/m);
   // Triggers: the hosted admission, the boarding gate (v3 §1.3), the two
@@ -669,30 +669,17 @@ test('托管列车工作流：环境 clued-admission、检出默认分支、同�
   assert.match(text, /^concurrency:\n {2}group: clued-train-hosted\n {2}cancel-in-progress: false$/m);
   // actions: write for the tick's own GITHUB_TOKEN; the rescue step also reads this workflow's own runs with it.
   assert.match(text, /^permissions:\n {2}contents: read\n {2}actions: write\n {2}id-token: write$/m);
-  // 任务 cd0d752d：同一文件另有 revoke 作业（撤销队列的消费方，只在定时拍上跑）；下面逐条断言的是 tick 作业，按作业切开，不数 revoke 的步骤与令牌。
-  // 作业集合恰为 tick、revoke（按位置切段）：多出或换序的作业都会红，不会被并进某一段而静默放过。
+  // 任务 f6c8dcd7：撤销作业 revoke 已从本文件删除（交接当场发钥匙，不再有撤销队列的消费方）；下面逐条断言的是 tick 作业。
+  // 作业集合恰为 tick（按位置切段）：多出或换序的作业都会红，不会被并进某一段而静默放过。
   const jobsAt = text.search(/^jobs:$/m);
   assert.ok(jobsAt > 0, 'jobs: 存在');
   const jobMarks = [...text.slice(jobsAt).matchAll(/^ {2}([A-Za-z0-9_-]+):$/gm)].map(m => ({ name: m[1], at: jobsAt + m.index }));
-  assert.deepEqual(jobMarks.map(j => j.name), ['tick', 'revoke']);
-  const tick = text.slice(jobMarks[0].at, jobMarks[1].at);
-  const revoke = text.slice(jobMarks[1].at);
-  assert.match(revoke, /^ {4}if: github\.ref == 'refs\/heads\/main' && github\.event_name == 'schedule'$/m);
-  assert.match(revoke, /^ {4}environment: clued-admission$/m);
-  assert.match(revoke, /^ {4}permissions:\n {6}contents: read\n {6}actions: write\n {6}checks: read\n {6}pull-requests: write\n {4}steps:$/m);
-  assert.match(revoke, /^ {8}run: node scripts\/ci\/clued-work-claim-handover\.mjs$/m);
-  assert.equal((revoke.match(/actions\/checkout@/g) ?? []).length, 1);
-  const revokeCheckouts = [...revoke.matchAll(/uses: actions\/checkout@[0-9a-f]{40}[^\n]*\n {8}with:\n((?: {10}.*\n)+)/g)].map(m => m[1]);
-  assert.equal(revokeCheckouts.length, 1);
-  assert.match(revokeCheckouts[0], /^ {10}ref: \$\{\{ github\.event\.repository\.default_branch \|\| 'main' \}\}$/m);
-  assert.match(revokeCheckouts[0], /^ {10}persist-credentials: false$/m);
-  for (const secret of ['CLUED_ADMISSION_APP_KEY', 'CLUED_ADMISSION_CLUED_TOKEN', 'CLUED_ADMISSION_APP_ID'])
-    assert.equal((revoke.match(new RegExp(`secrets\\.${secret}`, 'g')) ?? []).length, 1, secret);
-  assert.equal((revoke.match(/^ {10}GITHUB_TOKEN: \$\{\{ github\.token \}\}$/gm) ?? []).length, 1);
+  assert.deepEqual(jobMarks.map(j => j.name), ['tick']);
+  const tick = text.slice(jobMarks[0].at);
   assert.equal((tick.match(/^ {10}GITHUB_TOKEN: \$\{\{ github\.token \}\}$/gm) ?? []).length, 2);
   // The environment's keys only for main; the default branch is checked out, and for the rescue main as it was at the executor's last
   // landing (a commit of main's own history), both without credentials.
-  assert.match(tick, /^ {4}environment: clued-admission$/m);
+  assert.match(tick, /^ {4}environment: whimwren-admission$/m);
   assert.match(tick, /^ {4}if: github\.ref == 'refs\/heads\/main'$/m);
   const checkouts = [...tick.matchAll(/uses: actions\/checkout@[0-9a-f]{40}[^\n]*\n {8}with:\n((?: {10}.*\n)+)/g)].map(m => m[1]);
   assert.equal(checkouts.length, 2);
@@ -714,7 +701,7 @@ test('托管列车工作流：环境 clued-admission、检出默认分支、同�
   assert.match(tick, /^ {8}run: GITHUB_WORKSPACE="\$PWD" node scripts\/ci\/clued-train-hosted\.mjs$/m);
   assert.match(tick, /- name: The tick on main failed\n {8}if: steps\.tick\.outcome == 'failure'\n {8}run: exit 1\n/);
   // Both ticks hold the same three secrets; no other step does.
-  assert.equal((tick.match(/secrets\.CLUED_ADMISSION_APP_KEY/g) ?? []).length, 2);
+  assert.equal((tick.match(/secrets\.WHIMWREN_ADMISSION_APP_KEY/g) ?? []).length, 2);
 });
 
 // 庚′ 尾段（PLAN-s6v3-geng-tail-20261201 §2、§5 G1、G2）：main() 在打开托管通道之前给 S 上跑完的运行记账；记账出任何错只多一行
@@ -1219,7 +1206,7 @@ test('K4 补入队跳过 skipped 的准入运行：最新一条 skipped、前一
 test('C6/T1 补入队每一拍都执行：入口不再用 GITHUB_EVENT_NAME 判断（修前：只在 schedule 的定时拍上调用）', () => {
   const entry = fs.readFileSync(path.join(ROOT, 'scripts/ci/clued-train-hosted.mjs'), 'utf8');
   assert.doesNotMatch(entry, /GITHUB_EVENT_NAME === 'schedule'[^;]*hostedRequeue/);
-  assert.match(entry, /await hostedRequeue\(\{ actions, log \}\)/);
+  assert.match(entry, /await hostedRequeue\(\{ actions, rpc, repository, log \}\)/);
 });
 
 // S8 第 3 条（PLAN-train-queue-chain-20261202 §5 S8#3）：work_pending 的 held 放进 facts。块 C（修前必红）：认领到期不在 PR 上

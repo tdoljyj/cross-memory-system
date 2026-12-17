@@ -4,10 +4,11 @@ import assert from 'node:assert/strict';
 import { landReadyBatch, batchOf } from './merge-train-rollout-db.test.mjs';
 import { workerGatewayRpc } from './worker-gateway-caller-fixture.mjs';
 import { readFile } from 'node:fs/promises';
+import { fromLegacy } from './legacy-name-fixture.mjs';
 import { leaseOf, membersOf, hostedVerify, subject, leaseKeys, claimed, setup, ageSlot } from './train-executor-db-fixtures.mjs';
 
 // S6/S7 用例（PLAN-train-queue-chain-20261202 第 4 节 T7、T15；第 5 节 S6 第 1、4 条、S7）。
-const bumpPolicy = (d, version) => d.admin.query(`update clued_private.ci_quota_counters_v1
+const bumpPolicy = (d, version) => d.admin.query(`update whimwren_private.ci_quota_counters_v1
   set policy=jsonb_set(policy,'{merge_train_v2,policy_version}',to_jsonb($2::text))
   where project_id=$1 and row_kind='pool_policy'`, [d.project, version]);
 
@@ -15,9 +16,9 @@ test('S6 T7（癸）：托管执行者续租三连（queue_action_acquire、clai
   const s = await setup(t), { d } = s;
   const hx = await d.hostedExecutor();
   const item = await claimed(d, 1787);
-  await d.admin.query(`update clued_private.work_claims_v1 set expires_at=clock_timestamp()+interval '10 minutes'
+  await d.admin.query(`update whimwren_private.work_claims_v1 set expires_at=clock_timestamp()+interval '10 minutes'
     where claim_id=$1`, [item.claim_id]);
-  const receipts = () => d.one(d.admin, `select count(*)::int n from public.clued_audit_receipts
+  const receipts = () => d.one(d.admin, `select count(*)::int n from public.whimwren_audit_receipts
     where operation='work_claim_lease_extend_by_ci' and object_id=$1`, [item.claim_id]);
   const before = (await receipts()).n;
   const grant = await d.command(hx, 'queue_action_acquire', { ...item, purpose: 'claim_lease_extend' });
@@ -28,7 +29,7 @@ test('S6 T7（癸）：托管执行者续租三连（queue_action_acquire、clai
   // 续租成功时服务端已把这条待办置 released（同甲′ ②），随后的 work_release 答 ci_work_lease_stale 是正常的。
   assert.ok(released.status !== 'rejected' || released.error_code === 'ci_work_lease_stale', JSON.stringify(released));
   const row = await d.one(d.admin, `select expires_at>=clock_timestamp()+interval '100 minutes' long_enough,
-    expires_at<=hard_deadline_at within_hard from clued_private.work_claims_v1 where claim_id=$1`, [item.claim_id]);
+    expires_at<=hard_deadline_at within_hard from whimwren_private.work_claims_v1 where claim_id=$1`, [item.claim_id]);
   assert.deepEqual([row.long_enough, row.within_hard], [true, true], JSON.stringify(row));
   assert.equal((await receipts()).n, before + 1);
 });
@@ -41,7 +42,7 @@ test('S7 T15（必须改 7）：换策略版本后成员仍在队里 position=1�
   await bumpPolicy(d, 'merge-train-v2/2');
   const pending = await d.command(hx, 'work_pending');
   assert.deepEqual(pending.queue.map(entry => [entry.pr, entry.position]), [[1787, 1]], JSON.stringify(pending.queue));
-  const row = await d.one(d.admin, `select policy_version from clued_private.ci_train_work_v2
+  const row = await d.one(d.admin, `select policy_version from whimwren_private.ci_train_work_v2
     where claim_id=$1 and action='merge_queue_join'`, [item.claim_id]);
   assert.equal(row.policy_version, 'merge-train-v2/2');
   const batch = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(item) });
@@ -57,7 +58,7 @@ test('S7 T15b（待查并入）：换版时还有旧版本的 forming 批，下�
   assert.equal(old.state, 'forming', JSON.stringify(old));
   await bumpPolicy(d, 'merge-train-v2/2');
   const pending = await d.command(hx, 'work_pending');
-  const state = await d.one(d.admin, 'select state from clued_private.ci_train_batches_v2 where batch_id=$1', [old.batchId]);
+  const state = await d.one(d.admin, 'select state from whimwren_private.ci_train_batches_v2 where batch_id=$1', [old.batchId]);
   assert.equal(state.state, 'invalidated', '旧版本批没被作废：' + JSON.stringify(pending));
   assert.deepEqual(pending.queue.map(entry => entry.pr), [1787], JSON.stringify(pending.queue));
   const again = await d.command(hx, 'batch_reserve', { baseSha: d.sha('base'), members: membersOf(item) });
@@ -65,7 +66,7 @@ test('S7 T15b（待查并入）：换版时还有旧版本的 forming 批，下�
 });
 
 // S8/C3 用例（PLAN-train-queue-chain-20261202 第 4 节 T16；第 5 节 S8 第 1、2 条、C3 第 4 条）。
-const setHardDeadline = (d, item, minutes) => d.admin.query(`update clued_private.work_claims_v1
+const setHardDeadline = (d, item, minutes) => d.admin.query(`update whimwren_private.work_claims_v1
   set expires_at=clock_timestamp()+interval '60 minutes',hard_deadline_at=clock_timestamp()+($2||' minutes')::interval
   where claim_id=$1`, [item.claim_id, String(minutes)]);
 
@@ -114,7 +115,7 @@ test('C2-a（块 C2）：带 changedFiles 的退回，待办行 release_note 记
   const cleaned = await d.command(hx, 'batch_cleanup', { batchId: batch.batchId, generation: batch.generation,
     reason: 'FRONT_NEEDS_MAIN_MERGE', observedBaseSha: d.sha('base'), blockedMember: membersOf(item)[0], changedFiles });
   assert.equal(cleaned.state, 'invalidated', JSON.stringify(cleaned));
-  const row = await d.one(d.admin, `select release_note from clued_private.ci_train_work_v2
+  const row = await d.one(d.admin, `select release_note from whimwren_private.ci_train_work_v2
     where pr=1787 and action='merge_queue_join'`, []);
   const note = row.release_note;
   assert.deepEqual({ disposition: note?.disposition, reason: note?.reason, mainSha: note?.mainSha, files: note?.files },
@@ -134,7 +135,7 @@ test('C2-b（块 C2）：不带 changedFiles 的退回，release_note.files 为 
   const cleaned = await d.command(hx, 'batch_cleanup', { batchId: batch.batchId, generation: batch.generation,
     reason: 'FRONT_NEEDS_MAIN_MERGE', observedBaseSha: d.sha('base'), blockedMember: membersOf(item)[0] });
   assert.equal(cleaned.state, 'invalidated', JSON.stringify(cleaned));
-  const row = await d.one(d.admin, `select release_note from clued_private.ci_train_work_v2
+  const row = await d.one(d.admin, `select release_note from whimwren_private.ci_train_work_v2
     where pr=1787 and action='merge_queue_join'`, []);
   const note = row.release_note;
   assert.deepEqual([note?.disposition, note?.reason, note?.files], ['released', 'FRONT_NEEDS_MAIN_MERGE', []], JSON.stringify(note));
@@ -173,10 +174,10 @@ test('名次 ② 迁移重入：同一库再执行一次 20261204010000，ci_tra
   const { d } = await setup(t);
   const migration = await readFile(new URL('../supabase/migrations/20261204010000_train_batch_skip_rank_v1.sql', import.meta.url), 'utf8');
   const body = async () => (await d.one(d.admin, `select pg_get_functiondef(
-    'clued_private.ci_train_batch_members_v2(clued_private.ci_train_batches_v2,text,boolean)'::regprocedure) b`)).b;
+    'whimwren_private.ci_train_batch_members_v2(whimwren_private.ci_train_batches_v2,text,boolean)'::regprocedure) b`)).b;
   const before = await body();
   assert.match(before, /rank is null or rank<=prior_rank then return null/);
-  await d.admin.query(migration);
+  await d.admin.query(fromLegacy(migration));
   assert.equal(await body(), before, '重入后函数体必须不变');
 });
 
@@ -184,9 +185,9 @@ test('名次 ② 迁移重入：同一库再执行一次 20261204010000，ci_tra
 // 同认领同 PR 再授权一个新 head（不撤销旧授权，与真实 agent 先授权后推送的次序一致）。
 async function authorizeNewHead(d, item, head) {
   const { gateway, token, committed } = d.db;
-  const { lease_version } = await d.one(d.admin, 'select lease_version from clued_private.work_claims_v1 where claim_id=$1', [item.claim_id]);
+  const { lease_version } = await d.one(d.admin, 'select lease_version from whimwren_private.work_claims_v1 where claim_id=$1', [item.claim_id]);
   const key = leaseKeys.get(item.claim_id);
-  committed(await workerGatewayRpc(gateway, 'clued_work_renew_v1', token, { scope: d.scope, action: 'authorize_head',
+  committed(await workerGatewayRpc(gateway, 'whimwren_work_renew_v1', token, { scope: d.scope, action: 'authorize_head',
     claim_id: item.claim_id, fence: item.claim_fence, lease_version: Number(lease_version), ...(key ? { lease_key: key } : {}),
     repository: d.repository, head_sha: head, target_branch: 'main', pr_number: item.pr, idempotency_key: d.uuid() }));
 }
@@ -246,12 +247,12 @@ test('Q5：迁移重入：同一库再执行一次 20261204120000，两个函数
   const { d } = await setup(t);
   const migration = await readFile(new URL('../supabase/migrations/20261204120000_train_queue_exact_head_v1.sql', import.meta.url), 'utf8');
   const bodies = async () => (await d.admin.query(`select pg_get_functiondef(
-    'clued_private.ci_train_head_claim_v2(clued_private.ci_train_work_v2,text)'::regprocedure) h,
-    pg_get_functiondef('clued_private.ci_train_executor_enqueue_v1(text,jsonb,jsonb)'::regprocedure) e`)).rows[0];
+    'whimwren_private.ci_train_head_claim_v2(whimwren_private.ci_train_work_v2,text)'::regprocedure) h,
+    pg_get_functiondef('whimwren_private.ci_train_executor_enqueue_v1(text,jsonb,jsonb)'::regprocedure) e`)).rows[0];
   const before = await bodies();
   assert.equal(before.h.includes('newest<>w.head_sha'), false);
   assert.equal(before.e.includes("q.head_sha<>head and q.state='completed'"), true);
-  await d.admin.query(migration);
+  await d.admin.query(fromLegacy(migration));
   assert.deepEqual(await bodies(), before, '重入后函数体必须不变');
 });
 
@@ -265,7 +266,7 @@ const NODE_STAGING_REF = 'refs/heads/clued-train/staging';
 const caught = promise => promise.catch(error => ({ thrown: error.message }));
 
 const undeterminedRows = async d => (await d.one(d.admin,
-  'select count(*)::int n from clued_private.ci_train_undetermined_v1 where project_id=$1', [d.project])).n;
+  'select count(*)::int n from whimwren_private.ci_train_undetermined_v1 where project_id=$1', [d.project])).n;
 
 // 托管执行者把一个成员推到暂存并进 waiting_checks，不登记运行。stagingRef 只在给了时带：缺省批的载荷与现在逐字相同。
 // refusedRef 给了时先拿它发一次 staging_prepare，留下答复给用例断言。

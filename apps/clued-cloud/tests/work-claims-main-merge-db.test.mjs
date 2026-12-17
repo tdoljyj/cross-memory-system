@@ -46,47 +46,47 @@ test('a merge of main into an authorized head keeps the authorization, only by t
     const user = uuid(); await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'main-merge@example.invalid',now())", [user]);
     const tokens = {}, ids = {};
     for (const [name, scopes] of [['holder', ['context:read', 'context:write']], ['reader', ['context:read']], ['ci', ['context:read']]]) {
-      tokens[name] = hash(); ids[name] = (await admin.query(`insert into public.clued_agent_bindings
+      tokens[name] = hash(); ids[name] = (await admin.query(`insert into public.whimwren_agent_bindings
         (user_id,vendor,agent_name,token_hash,scopes,context_keys) values($1,'synthetic',$2,$3,$4,'{*}') returning id`,
         [user, name, tokens[name], scopes])).rows[0].id;
     }
-    const roleReceipt = (await admin.query(`insert into public.clued_audit_receipts(user_id,context_key,operation,object_type,object_id,version,metadata,status)
+    const roleReceipt = (await admin.query(`insert into public.whimwren_audit_receipts(user_id,context_key,operation,object_type,object_id,version,metadata,status)
       values($1,'global','fixture_role','binding',$2,1,'{}','committed') returning id`, [user, ids.ci])).rows[0].id;
-    await admin.query("insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id) values($1,$2,'ci-admission',now(),$3)", [user, ids.ci, roleReceipt]);
+    await admin.query("insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id) values($1,$2,'ci-admission',now(),$3)", [user, ids.ci, roleReceipt]);
     const anon = server.getPgClient(); clients.push(anon); await anon.connect(); await anon.query('set role anon');
     const gateway = server.getPgClient(); clients.push(gateway); await gateway.connect(); await setWorkerGatewayCaller(gateway);
     const call = async (who, name, input) => CI_SIGNATURES.includes(name + '(text,jsonb)')
       ? (await anon.query(`select public.${name}($1,$2) value`, [tokens[who], input])).rows[0].value
       : workerGatewayRpc(gateway, name, tokens[who], input);
     const committed = r => { assert.equal(r.status, 'committed', JSON.stringify(r)); return r; };
-    const task = async () => committed(await call('holder', 'clued_record_mutate', {
+    const task = async () => committed(await call('holder', 'whimwren_record_mutate', {
       operation: 'create', record_type: 'task', record_schema_version: 1, lifecycle_status: 'active', scope: 'global',
       idempotency_key: uuid(), authority: 'observed', confidence_reason: 'isolated binding fixture', source_refs: [], source_unavailable_reason: 'fixture',
       mutation: { title: uuid(), content: 'fixture', type_fields: { execution_bucket: 'next' }, relations: {} },
     })).target_refs[0].id;
-    const claim = async task_id => committed(await call('holder', 'clued_work_claim_v1', {
+    const claim = async task_id => committed(await call('holder', 'whimwren_work_claim_v1', {
       task_id, scope: 'global', write_set: ['fixture/' + task_id + '/main.mjs'], holder_label: 'terminal fixture', holder_session_ref: uuid(), idempotency_key: uuid() }));
-    const authorize = (r, head, pr) => call('holder', 'clued_work_renew_v1', {
+    const authorize = (r, head, pr) => call('holder', 'whimwren_work_renew_v1', {
       scope: 'global', action: 'authorize_head', claim_id: r.claim.claim_id, fence: r.claim.fence,
       lease_version: r.claim.lease_version, lease_key: r.lease_key, repository: repo, head_sha: head,
       target_branch: 'main', pr_number: pr, idempotency_key: uuid() });
-    const resolve = (number, head) => call('ci', 'clued_work_verify_v1', {
+    const resolve = (number, head) => call('ci', 'whimwren_work_verify_v1', {
       action: 'resolve_pr_claim', pr_ref: `${repo}#${number}`, head_sha: head, base_sha: sha('b'), target_branch: 'main' });
-    const verify = (r, number, head) => call('ci', 'clued_work_verify_v1', { scope: 'global', claim_id: r.claim.claim_id,
+    const verify = (r, number, head) => call('ci', 'whimwren_work_verify_v1', { scope: 'global', claim_id: r.claim.claim_id,
       pr_ref: `${repo}#${number}`, head_sha: head, base_sha: sha('b'), target_branch: 'main', changed_paths: ['fixture/' + r.claim.task_id + '/main.mjs'] });
-    const carry = (who, number, from, head, extra = {}) => call(who, 'clued_work_verify_v1', { action: 'carry_main_merge', scope: 'global',
+    const carry = (who, number, from, head, extra = {}) => call(who, 'whimwren_work_verify_v1', { action: 'carry_main_merge', scope: 'global',
       pr_ref: `${repo}#${number}`, from_head_sha: from, head_sha: head, main_sha: sha('7'), target_branch: 'main', ...extra })
       .catch(e => ({ status: 'error', error: e.message }));
-    const release = r => call('holder', 'clued_work_release_v1', { scope: 'global', claim_id: r.claim.claim_id,
+    const release = r => call('holder', 'whimwren_work_release_v1', { scope: 'global', claim_id: r.claim.claim_id,
       fence: r.claim.fence, lease_key: r.lease_key, outcome: 'completed', evidence_ref: 'fixture:' + uuid() });
     const releaseHeld = async r => {
       const result = await release(r);
       assert.deepEqual([result.status, result.error_code], ['rejected', 'work_claim_release_pr_open']);
-      await admin.query(`update clued_private.work_claims_v1 set hard_deadline_at=clock_timestamp()+interval '1 hour',
+      await admin.query(`update whimwren_private.work_claims_v1 set hard_deadline_at=clock_timestamp()+interval '1 hour',
         expires_at=clock_timestamp()+interval '1 hour' where claim_id=$1`, [r.claim.claim_id]);
       return release(r);
     };
-    const lease = async r => (await admin.query('select fence,lease_version,expires_at,hard_deadline_at from clued_private.work_claims_v1 where claim_id=$1',
+    const lease = async r => (await admin.query('select fence,lease_version,expires_at,hard_deadline_at from whimwren_private.work_claims_v1 where claim_id=$1',
       [r.claim.claim_id])).rows[0];
     // A front: the holder authorized head H of PR n, the CI admitted it (which binds the PR to the Task).
     const front = async (n, H) => {
@@ -106,11 +106,11 @@ test('a merge of main into an authorized head keeps the authorization, only by t
       assert.equal(bound.binding_status, 'bound', JSON.stringify(bound));
       assert.equal(bound.head_authorization_id, carried.authorization_id);
       assert.equal((await verify(r, 11, X)).verdict, 'ADMITTED');
-      const row = (await admin.query(`select a.*,s.authorization_id source from clued_private.work_claim_head_authorizations_v1 a
-        join clued_private.work_claim_head_authorizations_v1 s on s.authorization_id=a.carried_from where a.authorization_id=$1`, [carried.authorization_id])).rows[0];
+      const row = (await admin.query(`select a.*,s.authorization_id source from whimwren_private.work_claim_head_authorizations_v1 a
+        join whimwren_private.work_claim_head_authorizations_v1 s on s.authorization_id=a.carried_from where a.authorization_id=$1`, [carried.authorization_id])).rows[0];
       assert.equal(row.head_sha, X); assert.equal(row.pr_ref, `${repo}#11`); assert.equal(row.workflow, null);
-      assert.equal(row.binding_id, (await admin.query('select holder_binding_id from clued_private.work_claims_v1 where claim_id=$1', [r.claim.claim_id])).rows[0].holder_binding_id);
-      const receipt = (await admin.query("select binding_id,metadata from public.clued_audit_receipts where operation='work_claim_head_authorization_carried' and metadata->>'authorization_id'=$1",
+      assert.equal(row.binding_id, (await admin.query('select holder_binding_id from whimwren_private.work_claims_v1 where claim_id=$1', [r.claim.claim_id])).rows[0].holder_binding_id);
+      const receipt = (await admin.query("select binding_id,metadata from public.whimwren_audit_receipts where operation='work_claim_head_authorization_carried' and metadata->>'authorization_id'=$1",
         [carried.authorization_id])).rows[0];
       assert.equal(receipt.binding_id, ids.ci, 'the receipt names the issuer, not the holder');
       assert.equal(receipt.metadata.from_head_sha, H); assert.equal(receipt.metadata.main_sha, sha('7'));
@@ -144,13 +144,13 @@ test('a merge of main into an authorized head keeps the authorization, only by t
     // Migration 20261122090000 (FABLE-botmerge-auth-carry-20261122 §2 step 1, T1): a PR the holder bound through authorize_head
     // and the CI never admitted stays 'unknown'. Before it, carry refused such a PR (pr_task_binding_unbound: #1220, 11-22) and
     // every read-only resolve answered no_live_claim / pr_task_binding_unknown whatever its heads' authorizations were.
-    const bindingStatus = async n => (await admin.query('select status from clued_private.work_claim_pr_task_bindings_v1 where user_id=$1 and repo_id=$2 and pr_number=$3',
+    const bindingStatus = async n => (await admin.query('select status from whimwren_private.work_claim_pr_task_bindings_v1 where user_id=$1 and repo_id=$2 and pr_number=$3',
       [user, repo, n])).rows[0]?.status;
-    const observeAs = (who, number, head) => call(who, 'clued_work_verify_v1', { action: 'resolve_pr_claim', scope: 'global',
+    const observeAs = (who, number, head) => call(who, 'whimwren_work_verify_v1', { action: 'resolve_pr_claim', scope: 'global',
       pr_ref: `${repo}#${number}`, head_sha: head, base_sha: sha('b'), target_branch: 'main', read_only: true });
-    const writes = async () => (await admin.query(`select (select count(*)::int from public.clued_audit_receipts where user_id=$1) receipts,
-      (select count(*)::int from clued_private.work_claim_head_authorizations_v1 where user_id=$1) authorizations,
-      (select count(*)::int from clued_private.work_claim_door_usage_v1 where user_id=$1) usage`, [user])).rows[0];
+    const writes = async () => (await admin.query(`select (select count(*)::int from public.whimwren_audit_receipts where user_id=$1) receipts,
+      (select count(*)::int from whimwren_private.work_claim_head_authorizations_v1 where user_id=$1) authorizations,
+      (select count(*)::int from whimwren_private.work_claim_door_usage_v1 where user_id=$1) usage`, [user])).rows[0];
 
     await t.test('an unbound PR is bound and its main merge authorized from the one holder-authorized source Task', async sub => {
       const H = sha('a'), r = await claim(await task());
@@ -209,7 +209,7 @@ test('a merge of main into an authorized head keeps the authorization, only by t
       const H = sha('a'), M = sha('c'), r = await unadmitted(21, H);
       const carried = await carry('ci', 21, H, M);
       assert.equal(carried.status, 'committed', JSON.stringify(carried));
-      const source = (await admin.query('select authorization_id from clued_private.work_claim_head_authorizations_v1 where claim_id=$1 and head_sha=$2',
+      const source = (await admin.query('select authorization_id from whimwren_private.work_claim_head_authorizations_v1 where claim_id=$1 and head_sha=$2',
         [r.claim.claim_id, H])).rows[0].authorization_id;
       assert.equal(carried.carried_from, source);
       assert.equal(await bindingStatus(21), 'unknown', 'carry itself does not change the relation');
@@ -224,7 +224,7 @@ test('a merge of main into an authorized head keeps the authorization, only by t
     await t.test('T1b: a closed or merged relation still carries nothing and still reads as no live claim', async () => {
       for (const [n, end] of [[22, 'closed'], [23, 'merged']]) {
         const H = sha('d'), M = sha('e'), r = await unadmitted(n, H);
-        await admin.query('update clued_private.work_claim_pr_task_bindings_v1 set status=$4 where user_id=$1 and repo_id=$2 and pr_number=$3', [user, repo, n, end]);
+        await admin.query('update whimwren_private.work_claim_pr_task_bindings_v1 set status=$4 where user_id=$1 and repo_id=$2 and pr_number=$3', [user, repo, n, end]);
         const refused = await carry('ci', n, H, M);
         assert.deepEqual([refused.status, refused.error_code], ['rejected', 'pr_task_binding_unbound'], end);
         for (const who of ['ci', 'reader']) {
@@ -238,7 +238,7 @@ test('a merge of main into an authorized head keeps the authorization, only by t
 
     await t.test('T1c: a read-only resolve of an authorized head of an unknown relation answers bound and writes nothing', async () => {
       const H = sha('f'), r = await unadmitted(24, H), before = await writes();
-      const authorization = (await admin.query('select authorization_id from clued_private.work_claim_head_authorizations_v1 where claim_id=$1 and head_sha=$2',
+      const authorization = (await admin.query('select authorization_id from whimwren_private.work_claim_head_authorizations_v1 where claim_id=$1 and head_sha=$2',
         [r.claim.claim_id, H])).rows[0].authorization_id;
       for (const who of ['ci', 'reader']) {
         const seen = await observeAs(who, 24, H);

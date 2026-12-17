@@ -911,22 +911,6 @@
           ],
           "retained_artifacts": [],
           "persistent_action_caches": []
-        },
-        "revoke": {
-          "mode": "job-temp",
-          "purpose": "handover revocation and publication reconciliation",
-          "action": "./.github/actions/ci-temporary-storage",
-          "checkout_sources": [
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "",
-              "ref": "${{ github.event.repository.default_branch || 'main' }}",
-              "repository": null
-            }
-          ],
-          "retained_artifacts": [],
-          "persistent_action_caches": []
         }
       }
     },
@@ -1774,7 +1758,7 @@
         },
         "clued-cloud-tests-verdict": {
           "mode": "step-env",
-          "purpose": "summary of the clued-cloud-tests shards (one result comparison; no checkout, no repository code)",
+          "purpose": "summary of the whimwren-cloud-tests shards (one result comparison; no checkout, no repository code)",
           "retained_artifacts": [],
           "persistent_action_caches": []
         },
@@ -1978,6 +1962,28 @@
           "mode": "step-env",
           "purpose": "summary of the Windows suite shards (one result comparison; no checkout, no repository code)",
           "retained_artifacts": [],
+          "persistent_action_caches": []
+        }
+      }
+    },
+    "whimwren-cloud-bootstrap.yml": {
+      "jobs": {
+        "bootstrap": {
+          "mode": "job-temp",
+          "purpose": "one-off Whimwren bootstrap (task 489152fa): read-only Cloudflare probe; create mode adds queue, bucket and three empty-shell Workers; secrets-dry-run lists secret names only. Deleted with the file after PR-B",
+          "action": "./.github/actions/ci-temporary-storage",
+          "checkout_sources": [
+            {
+              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+              "if": "true",
+              "path": "",
+              "ref": null,
+              "repository": null
+            }
+          ],
+          "retained_artifacts": [
+            "${{ runner.temp }}/whimwren-bootstrap-probe.md"
+          ],
           "persistent_action_caches": []
         }
       }

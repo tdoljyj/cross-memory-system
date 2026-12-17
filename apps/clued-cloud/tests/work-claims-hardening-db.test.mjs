@@ -58,7 +58,7 @@ test('work claims hardening: glob/glob overlap and pull request binding',
     // --- Glob intersection, pairwise. Overlap must be found whenever one
     // path can match both; disjoint pairs stay disjoint. ---
     const intersects = async (a, b) => (await admin.query(
-      'select clued_private.work_claim_globs_intersect($1,$2) v', [a, b])).rows[0].v;
+      'select whimwren_private.work_claim_globs_intersect($1,$2) v', [a, b])).rows[0].v;
     const overlapping = [
       ['apps/clued-cloud/**', '**/package-lock.json'], // the #443/#444 lockfile case
       ['apps/*/foo.ts', 'apps/x/*.ts'],
@@ -90,7 +90,7 @@ test('work claims hardening: glob/glob overlap and pull request binding',
     // Agreement with the old one-sided rule on every literal path it covers.
     for (const [glob, file] of [['apps/clued-cloud/**', 'apps/clued-cloud/package.json'],
       ['docs/*.md', 'docs/a.md'], ['src/**', 'src']]) {
-      const covered = (await admin.query('select clued_private.work_claim_path_covered($1,array[$2]) v',
+      const covered = (await admin.query('select whimwren_private.work_claim_path_covered($1,array[$2]) v',
         [file, glob])).rows[0].v;
       assert.equal(covered, true);
       assert.equal(await intersects(glob, file), true);
@@ -105,17 +105,17 @@ test('work claims hardening: glob/glob overlap and pull request binding',
       ['verifier', ['context:read']],
     ]) {
       tokens[name] = hash();
-      await admin.query(`insert into public.clued_agent_bindings
+      await admin.query(`insert into public.whimwren_agent_bindings
         (user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic',$2,$3,$4,array['*'])`, [userId, name, tokens[name], scopes]);
     }
     // The verifier is the CI admission Binding, as in production (Owner
     // Decision 38ddb8cf): only it observes a PR and activates its PR -> Task
     // relation (20261108161615).
-    const verifierId = (await admin.query("select id from public.clued_agent_bindings where user_id=$1 and agent_name='verifier'", [userId])).rows[0].id;
-    const roleReceipt = (await admin.query(`insert into public.clued_audit_receipts(user_id,context_key,operation,object_type,object_id,version,metadata,status)
+    const verifierId = (await admin.query("select id from public.whimwren_agent_bindings where user_id=$1 and agent_name='verifier'", [userId])).rows[0].id;
+    const roleReceipt = (await admin.query(`insert into public.whimwren_audit_receipts(user_id,context_key,operation,object_type,object_id,version,metadata,status)
       values($1,'global','fixture_role','binding',$2,1,'{}','committed') returning id`, [userId, verifierId])).rows[0].id;
-    await admin.query(`insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id)
+    await admin.query(`insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id)
       values($1,$2,'ci-admission',now(),$3)`, [userId, verifierId, roleReceipt]);
     const connect = async () => {
       const client = server.getPgClient();
@@ -141,7 +141,7 @@ test('work claims hardening: glob/glob overlap and pull request binding',
         : await workerGatewayRpc(await workerClient(client), name, token, input);
     const call = (token, name, input) => rpc(anon, token, name, input);
     const committed = (result) => { assert.equal(result.status, 'committed', JSON.stringify(result)); return result; };
-    const createTask = async (title) => committed(await call(tokens.A, 'clued_record_mutate', {
+    const createTask = async (title) => committed(await call(tokens.A, 'whimwren_record_mutate', {
       operation: 'create', record_type: 'task', record_schema_version: 1, lifecycle_status: 'active',
       scope: 'global', idempotency_key: uuid(), authority: 'observed',
       confidence_reason: 'work claim hardening fixture', source_refs: [], source_unavailable_reason: 'fixture',
@@ -149,27 +149,27 @@ test('work claims hardening: glob/glob overlap and pull request binding',
     })).target_refs[0].id;
     const holders = new Map();
     const claim = async (token, input) => {
-      const result = await call(token, 'clued_work_claim_v1', { scope: 'global', idempotency_key: uuid(), ...input });
+      const result = await call(token, 'whimwren_work_claim_v1', { scope: 'global', idempotency_key: uuid(), ...input });
       if (result.status === 'committed') holders.set(result.claim.claim_id, { token, lease_key: result.lease_key });
       return result;
     };
-    const release = (token, c) => call(token, 'clued_work_release_v1', {
+    const release = (token, c) => call(token, 'whimwren_work_release_v1', {
       scope: 'global', claim_id: c.claim_id, fence: c.fence, outcome: 'abandoned' });
     const releaseHeld = async (token, c) => {
       const result = await release(token, c);
       assert.deepEqual([result.status, result.error_code], ['rejected', 'work_claim_release_pr_open']);
-      await admin.query(`update clued_private.work_claims_v1 set hard_deadline_at=clock_timestamp()+interval '1 hour',
+      await admin.query(`update whimwren_private.work_claims_v1 set hard_deadline_at=clock_timestamp()+interval '1 hour',
         expires_at=clock_timestamp()+interval '1 hour' where claim_id=$1`, [c.claim_id]);
       return release(token, c);
     };
-    const verify = (input, client = anon) => rpc(client, tokens.verifier, 'clued_work_verify_v1', { scope: 'global', ...input });
+    const verify = (input, client = anon) => rpc(client, tokens.verifier, 'whimwren_work_verify_v1', { scope: 'global', ...input });
     // A PR verify of a bound PR: the holder authorizes the exact head naming
     // the PR, the CI Binding observes it, then verifies the exact head and base.
     const base = 'b'.repeat(40);
     const prVerify = async (input) => {
       const { token, lease_key } = holders.get(input.claim_id);
-      const now = (await admin.query('select fence,lease_version from clued_private.work_claims_v1 where claim_id=$1', [input.claim_id])).rows[0];
-      committed(await call(token, 'clued_work_renew_v1', { scope: 'global', action: 'authorize_head', claim_id: input.claim_id,
+      const now = (await admin.query('select fence,lease_version from whimwren_private.work_claims_v1 where claim_id=$1', [input.claim_id])).rows[0];
+      committed(await call(token, 'whimwren_work_renew_v1', { scope: 'global', action: 'authorize_head', claim_id: input.claim_id,
         fence: Number(now.fence), lease_version: Number(now.lease_version), lease_key, repository: input.pr_ref.split('#')[0],
         head_sha: input.head_sha, target_branch: 'main', pr_number: Number(input.pr_ref.split('#')[1]), idempotency_key: uuid() }));
       const seen = await verify({ action: 'resolve_pr_claim', pr_ref: input.pr_ref, head_sha: input.head_sha, base_sha: base,
@@ -195,7 +195,7 @@ test('work claims hardening: glob/glob overlap and pull request binding',
     // Renewal with a wider write set is re-checked the same way.
     const left = committed(await claim(tokens.A, { task_id: await createTask('renew A'), write_set: ['pkg/a/**'] })).claim;
     const right = committed(await claim(tokens.B, { task_id: await createTask('renew B'), write_set: ['pkg/b/x.ts'] })).claim;
-    const widened = await call(tokens.B, 'clued_work_renew_v1', { scope: 'global', claim_id: right.claim_id,
+    const widened = await call(tokens.B, 'whimwren_work_renew_v1', { scope: 'global', claim_id: right.claim_id,
       fence: right.fence, lease_version: right.lease_version, progress_ref: 'p1', write_set: ['pkg/*/x.ts'] });
     assert.equal(widened.error_code, 'work_claim_conflict', JSON.stringify(widened));
     committed(await release(tokens.A, left));
@@ -209,7 +209,7 @@ test('work claims hardening: glob/glob overlap and pull request binding',
     const taskPr = await createTask('verify does not bind');
     const bound = committed(await claim(tokens.A, { task_id: taskPr, write_set: ['web/**'] })).claim;
     assert.equal(bound.bound_pr, null);
-    const relations = async () => (await admin.query(`select count(*)::int n from clued_private.work_claim_pr_task_bindings_v1
+    const relations = async () => (await admin.query(`select count(*)::int n from whimwren_private.work_claim_pr_task_bindings_v1
       where task_id=$1`, [taskPr])).rows[0].n;
     const exact = { head_sha: 'a'.repeat(40), base_sha: 'b'.repeat(40), target_branch: 'main' };
     let v = await verify({ claim_id: bound.claim_id, changed_paths: ['web/a.ts'], pr_ref: 'o/r#1', ...exact });
@@ -232,7 +232,7 @@ test('work claims hardening: glob/glob overlap and pull request binding',
     // --- Concurrency caps (migration 20261002060001): 3 per session, 10 per
     // Binding across sessions; a claim without holder_session_ref counts in
     // a group of its own. ---
-    const capClaim = async (token, session, label) => call(token, 'clued_work_claim_v1', {
+    const capClaim = async (token, session, label) => call(token, 'whimwren_work_claim_v1', {
       scope: 'global', idempotency_key: uuid(), task_id: await createTask(`cap ${label}`),
       write_set: [`cap/${label}`], ...(session ? { holder_session_ref: session } : {}) });
     const live = [];
@@ -257,7 +257,7 @@ test('work claims hardening: glob/glob overlap and pull request binding',
     live[0] = committed(await capClaim(tokens.A, 's1', 's1-again')).claim;
     for (const c of live) committed(await release(tokens.A, c));
     committed(await release(tokens.B, other));
-    const profile = (await admin.query('select clued_private.work_claim_profile_v1() p')).rows[0].p;
+    const profile = (await admin.query('select whimwren_private.work_claim_profile_v1() p')).rows[0].p;
     assert.deepEqual([profile.max_active_per_session, profile.max_active_per_binding], [3, 10]);
 
     // --- The session cap counts only claims in hand (Task e642d087): a claim
@@ -271,21 +271,21 @@ test('work claims hardening: glob/glob overlap and pull request binding',
       task_id: task ?? await createTask(`hand ${label}`), write_set: [`hand/${label}`], holder_session_ref: session })).claim;
     const authorizeHead = async (c, prRef, head) => {
       const { token, lease_key } = holders.get(c.claim_id);
-      const now = (await admin.query('select fence,lease_version from clued_private.work_claims_v1 where claim_id=$1', [c.claim_id])).rows[0];
-      committed(await call(token, 'clued_work_renew_v1', { scope: 'global', action: 'authorize_head', claim_id: c.claim_id,
+      const now = (await admin.query('select fence,lease_version from whimwren_private.work_claims_v1 where claim_id=$1', [c.claim_id])).rows[0];
+      committed(await call(token, 'whimwren_work_renew_v1', { scope: 'global', action: 'authorize_head', claim_id: c.claim_id,
         fence: Number(now.fence), lease_version: Number(now.lease_version), lease_key, repository: prRef.split('#')[0],
         head_sha: head, target_branch: 'main', pr_number: Number(prRef.split('#')[1]), idempotency_key: uuid() }));
     };
     const prStatus = async (c) => (await admin.query(`select array_agg(status order by pr_number) s
-      from clued_private.work_claim_pr_task_bindings_v1 where task_id=$1`, [c.task_id])).rows[0].s;
+      from whimwren_private.work_claim_pr_task_bindings_v1 where task_id=$1`, [c.task_id])).rows[0].s;
     const refusedOver = async (session, name) => {
-      const result = await call(tokens.B, 'clued_work_claim_v1', { scope: 'global', idempotency_key: uuid(),
+      const result = await call(tokens.B, 'whimwren_work_claim_v1', { scope: 'global', idempotency_key: uuid(),
         task_id: await createTask(`hand ${name}`), write_set: [`hand/${name}`], holder_session_ref: session });
       assert.equal(result.error_code, 'work_claim_budget_exhausted', JSON.stringify(result));
       return result;
     };
-    const liveOnB = async () => (await admin.query(`select count(*)::int n from clued_private.work_claims_v1 w
-      join public.clued_agent_bindings b on b.id=w.holder_binding_id
+    const liveOnB = async () => (await admin.query(`select count(*)::int n from whimwren_private.work_claims_v1 w
+      join public.whimwren_agent_bindings b on b.id=w.holder_binding_id
       where b.user_id=$1 and b.agent_name='B' and w.status in ('ACTIVE','DRAINING') and w.expires_at>now()`, [userId])).rows[0].n;
     const hand = [];
     // 1. Three claims of u1 whose PRs only the holder named ('unknown'): a
@@ -328,7 +328,7 @@ test('work claims hardening: glob/glob overlap and pull request binding',
     // (the resident's reconcile) ends #911 and releases u1-0; a new claim of
     // the same Task is in hand again and counts against u1.
     committed(await release(tokens.B, hand.pop())); // u1-5
-    const reconciled = (await anon.query('select public.clued_work_pr_lifecycle_report_v1($1,$2) value',
+    const reconciled = (await anon.query('select public.whimwren_work_pr_lifecycle_report_v1($1,$2) value',
       [tokens.verifier, { scope: 'global', repository: 'o/r', prs: [{ pr_number: 911, state: 'closed' }] }])).rows[0].value;
     assert.deepEqual([reconciled.status, reconciled.finished, reconciled.released], ['ok', 1, [u1[0].claim_id]],
       JSON.stringify(reconciled));
@@ -353,7 +353,7 @@ test('work claims hardening: glob/glob overlap and pull request binding',
     const transfer = async (label) => {
       const source = committed(await claim(tokens.A, { task_id: await createTask(`key ${label}`),
         write_set: [`key/${label}`], holder_session_ref: 'ksrc' }));
-      const moved = await call(tokens.B, 'clued_work_renew_v1', { scope: 'global', claim_id: source.claim.claim_id,
+      const moved = await call(tokens.B, 'whimwren_work_renew_v1', { scope: 'global', claim_id: source.claim.claim_id,
         fence: Number(source.claim.fence), lease_version: Number(source.claim.lease_version), lease_key: source.lease_key,
         progress_ref: `reconnect:${uuid()}`, holder_session_ref: 'k1' });
       return { source: source.claim, moved };
@@ -402,15 +402,15 @@ test('work claims hardening: glob/glob overlap and pull request binding',
     assert.deepEqual([spent.error_code, spent.claim.status], ['work_claim_idempotency_spent', 'RELEASED']);
     // A row from before the migration (no hash) replays as before while live.
     const legacy = committed(await claim(tokens.A, { task_id: await createTask('legacy key'), write_set: ['minor/legacy.txt'] })).claim;
-    await admin.query('update clued_private.work_claims_v1 set request_hash=null where claim_id=$1', [legacy.claim_id]);
-    const legacyKey = (await admin.query('select idempotency_key k from clued_private.work_claims_v1 where claim_id=$1', [legacy.claim_id])).rows[0].k;
+    await admin.query('update whimwren_private.work_claims_v1 set request_hash=null where claim_id=$1', [legacy.claim_id]);
+    const legacyKey = (await admin.query('select idempotency_key k from whimwren_private.work_claims_v1 where claim_id=$1', [legacy.claim_id])).rows[0].k;
     const legacyReplay = committed(await claim(tokens.A, { idempotency_key: legacyKey, task_id: uuid(), write_set: ['anything'] }));
     assert.equal(legacyReplay.claim.claim_id, legacy.claim_id);
     committed(await release(tokens.A, legacy));
 
     // Renewal progress cannot repeat, even alternating.
     let r = committed(await claim(tokens.A, { task_id: await createTask('progress'), write_set: ['minor/p.txt'] })).claim;
-    const renew = (progress_ref) => call(tokens.A, 'clued_work_renew_v1',
+    const renew = (progress_ref) => call(tokens.A, 'whimwren_work_renew_v1',
       { scope: 'global', claim_id: r.claim_id, fence: r.fence, lease_version: r.lease_version, progress_ref });
     r = committed(await renew('x')).claim;
     r = committed(await renew('y')).claim;
@@ -424,7 +424,7 @@ test('work claims hardening: glob/glob overlap and pull request binding',
 
     // "**/" also matches zero directories.
     const covers = async (file, glob) => (await admin.query(
-      'select clued_private.work_claim_path_covered($1,array[$2]) v', [file, glob])).rows[0].v;
+      'select whimwren_private.work_claim_path_covered($1,array[$2]) v', [file, glob])).rows[0].v;
     assert.equal(await covers('package-lock.json', '**/package-lock.json'), true);
     assert.equal(await covers('apps/x/package-lock.json', '**/package-lock.json'), true);
     assert.equal(await covers('a/z', 'a/**/z'), true);
@@ -438,7 +438,7 @@ test('work claims hardening: glob/glob overlap and pull request binding',
     // (20261003050000), covered in work-claims-rate-buckets-db.test.mjs; the
     // per-claim head cap is replaced by a per-Task 24-hour CI meter
     // (20261003180000), covered in work-claims-ci-metering-db.test.mjs. ---
-    const caps = (await admin.query('select clued_private.work_claim_profile_v1() p')).rows[0].p;
+    const caps = (await admin.query('select whimwren_private.work_claim_profile_v1() p')).rows[0].p;
     assert.deepEqual([caps.max_claims_per_task_24h, caps.max_heads_per_claim, caps.github_ci_heads_per_task_24h],
       [undefined, undefined, 40]);
 
@@ -473,16 +473,16 @@ test('work claims hardening: glob/glob overlap and pull request binding',
     // way (Task e642d087): through the real prepare/offer/accept doors, the
     // sender on Binding A, the receiver on Binding B. Last in this test: it
     // activates the execution policy the free handover needs. ---
-    await admin.query("update clued_private.work_claim_execution_policy_v1 set activated_at=clock_timestamp(),qualification_commit=$1",
+    await admin.query("update whimwren_private.work_claim_execution_policy_v1 set activated_at=clock_timestamp(),qualification_commit=$1",
       ['f'.repeat(40)]);
     const handOver = async (label, session) => {
       const source = committed(await claim(tokens.A, { task_id: await createTask(`handover ${label}`),
         write_set: [`handover/${label}`], holder_session_ref: 'src' })).claim;
-      const receiving = (input) => call(tokens.B, 'clued_work_renew_v1', { scope: 'global', claim_id: source.claim_id,
+      const receiving = (input) => call(tokens.B, 'whimwren_work_renew_v1', { scope: 'global', claim_id: source.claim_id,
         fence: source.fence, ...input });
       const prepared = committed(await receiving({ action: 'prepare_handover', idempotency_key: uuid(),
         holder_label: `receiver ${label}`, holder_session_ref: session }));
-      committed(await call(tokens.A, 'clued_work_renew_v1', { scope: 'global', claim_id: source.claim_id, fence: source.fence,
+      committed(await call(tokens.A, 'whimwren_work_renew_v1', { scope: 'global', claim_id: source.claim_id, fence: source.fence,
         lease_version: source.lease_version, progress_ref: uuid(), action: 'offer_handover', request_id: prepared.request_id,
         lease_key: holders.get(source.claim_id).lease_key }));
       return receiving({ action: 'accept_handover', request_id: prepared.request_id, receiver_key: prepared.receiver_key });
@@ -527,8 +527,8 @@ test('work claims hardening: glob/glob overlap and pull request binding',
 
     // The column is not writable through the client role, and verify is
     // still the only anon entry that touches it.
-    await assert.rejects(() => anon.query('update clued_private.work_claims_v1 set bound_pr=null'), /permission denied/);
-    await assert.rejects(() => anon.query("select clued_private.work_claim_globs_intersect('a','a')"), /permission denied/);
+    await assert.rejects(() => anon.query('update whimwren_private.work_claims_v1 set bound_pr=null'), /permission denied/);
+    await assert.rejects(() => anon.query("select whimwren_private.work_claim_globs_intersect('a','a')"), /permission denied/);
     // The real formal migration is installed by the full chain and replays
     // unchanged after the original business/concurrency/negative matrix.
     const closeoutMigration = await findGatewayCloseoutMigration(root);

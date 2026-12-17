@@ -50,13 +50,13 @@ test('PR binding is stable Task identity, derived current claims and holder-auth
     const user = uuid(); await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'pr-task@example.invalid',now())", [user]);
     const tokens = {}, ids = {};
     for (const [name, scopes] of [['holder', ['context:read', 'context:write']], ['reader', ['context:read']], ['ci', ['context:read']]]) {
-      tokens[name] = hash(); ids[name] = (await admin.query(`insert into public.clued_agent_bindings
+      tokens[name] = hash(); ids[name] = (await admin.query(`insert into public.whimwren_agent_bindings
         (user_id,vendor,agent_name,token_hash,scopes,context_keys) values($1,'synthetic',$2,$3,$4,array['*']) returning id`,
         [user, name, tokens[name], scopes])).rows[0].id;
     }
-    const roleReceipt = (await admin.query(`insert into public.clued_audit_receipts(user_id,context_key,operation,object_type,object_id,version,metadata,status)
+    const roleReceipt = (await admin.query(`insert into public.whimwren_audit_receipts(user_id,context_key,operation,object_type,object_id,version,metadata,status)
       values($1,'global','fixture_role','binding',$2,1,'{}','committed') returning id`, [user, ids.ci])).rows[0].id;
-    await admin.query("insert into clued_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id) values($1,$2,'ci-admission',now(),$3)", [user, ids.ci, roleReceipt]);
+    await admin.query("insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id) values($1,$2,'ci-admission',now(),$3)", [user, ids.ci, roleReceipt]);
     const anon = server.getPgClient(); clients.push(anon); await anon.connect(); await anon.query('set role anon');
     const gateway = server.getPgClient(); clients.push(gateway); await gateway.connect(); await setWorkerGatewayCaller(gateway);
     const human = server.getPgClient(); clients.push(human); await human.connect(); await human.query('set role authenticated');
@@ -71,37 +71,37 @@ test('PR binding is stable Task identity, derived current claims and holder-auth
       : workerGatewayRpc(gateway, name, tokens[who], input);
     const committed = r => { assert.equal(r.status, 'committed', JSON.stringify(r)); return r; };
     // GitHub shows the PR closed: the resident's lifecycle report ends its binding (20261119140000).
-    const reportClosed = n => call('ci', 'clued_work_pr_lifecycle_report_v1', { scope: 'global', repository: repo, prs: [{ pr_number: n, state: 'closed' }] });
-    const task = async (scope = 'global') => committed(await call('holder', 'clued_record_mutate', {
+    const reportClosed = n => call('ci', 'whimwren_work_pr_lifecycle_report_v1', { scope: 'global', repository: repo, prs: [{ pr_number: n, state: 'closed' }] });
+    const task = async (scope = 'global') => committed(await call('holder', 'whimwren_record_mutate', {
       operation: 'create', record_type: 'task', record_schema_version: 1, lifecycle_status: 'active', scope,
       idempotency_key: uuid(), authority: 'observed', confidence_reason: 'isolated binding fixture', source_refs: [], source_unavailable_reason: 'fixture',
       mutation: { title: uuid(), content: 'fixture', type_fields: { execution_bucket: 'next' }, relations: {} },
     })).target_refs[0].id;
-    const claim = async (task_id, scope = 'global') => committed(await call('holder', 'clued_work_claim_v1', {
+    const claim = async (task_id, scope = 'global') => committed(await call('holder', 'whimwren_work_claim_v1', {
       task_id, scope, write_set: [`fixture/${task_id}/**`], holder_label: 'PR binding fixture', holder_session_ref: uuid(), idempotency_key: uuid() }));
-    const authorize = (r, head, pr, extra = {}) => call('holder', 'clued_work_renew_v1', {
+    const authorize = (r, head, pr, extra = {}) => call('holder', 'whimwren_work_renew_v1', {
       scope: r.claim.context_key, action: 'authorize_head', claim_id: r.claim.claim_id, fence: r.claim.fence,
       lease_version: r.claim.lease_version, lease_key: r.lease_key, repository: repo, head_sha: head,
       target_branch: 'main', ...(pr ? { pr_number: pr } : {}), idempotency_key: uuid(), ...extra });
-    const resolve = (who, number, head, extra = {}) => call(who, 'clued_work_verify_v1', {
+    const resolve = (who, number, head, extra = {}) => call(who, 'whimwren_work_verify_v1', {
       action: 'resolve_pr_claim', pr_ref: `${repo}#${number}`, head_sha: head, base_sha: 'b'.repeat(40), target_branch: 'main', ...extra });
-    const release = r => call('holder', 'clued_work_release_v1', { scope: r.claim.context_key, claim_id: r.claim.claim_id,
+    const release = r => call('holder', 'whimwren_work_release_v1', { scope: r.claim.context_key, claim_id: r.claim.claim_id,
       fence: r.claim.fence, lease_key: r.lease_key, outcome: 'completed', evidence_ref: 'fixture:' + uuid() });
     const counts = async () => {
-      const present = (await admin.query("select to_regclass('clued_private.work_claim_pr_task_bindings_v1') present")).rows[0].present;
-      const bindings = present ? (await admin.query('select count(*)::int n from clued_private.work_claim_pr_task_bindings_v1')).rows[0].n : 0;
-      const uses = (await admin.query('select count(*)::int n from clued_private.work_claim_door_usage_v1')).rows[0].n;
+      const present = (await admin.query("select to_regclass('whimwren_private.work_claim_pr_task_bindings_v1') present")).rows[0].present;
+      const bindings = present ? (await admin.query('select count(*)::int n from whimwren_private.work_claim_pr_task_bindings_v1')).rows[0].n : 0;
+      const uses = (await admin.query('select count(*)::int n from whimwren_private.work_claim_door_usage_v1')).rows[0].n;
       return { bindings, uses };
     };
     // Real pre-upgrade lifecycle: the old public CI door creates its immutable
     // trusted bind receipt, then closes the PR while its Task claim stays live.
     const historical = await claim(await task()), historicalHead = 'c'.repeat(40);
     committed(await authorize(historical, historicalHead, null, { pr_ref: `${repo}#90` }));
-    const legacyVerified = await call('ci', 'clued_work_verify_v1', { scope: 'global', claim_id: historical.claim.claim_id,
+    const legacyVerified = await call('ci', 'whimwren_work_verify_v1', { scope: 'global', claim_id: historical.claim.claim_id,
       pr_ref: `${repo}#90`, head_sha: historicalHead, base_sha: 'b'.repeat(40), target_branch: 'main',
       changed_paths: [`fixture/${historical.claim.task_id}/source.mjs`] });
     assert.equal(legacyVerified.verdict, 'ADMITTED', JSON.stringify(legacyVerified));
-    assert.equal((await call('ci', 'clued_work_merge_slot_return_v1', { scope: 'global', pr_ref: `${repo}#90` })).status, 'ok');
+    assert.equal((await call('ci', 'whimwren_work_merge_slot_return_v1', { scope: 'global', pr_ref: `${repo}#90` })).status, 'ok');
     if (process.env.CLUED_PR_TASK_BASELINE !== '1') await admin.query(candidateMigration);
     if (process.env.CLUED_PR_TASK_BASELINE !== '1') for(const migration of successorMigrations){
       try{await admin.query(migration.sql);}catch(error){throw new Error('Migration '+migration.name+': '+error.message,{cause:error});}
@@ -111,8 +111,8 @@ test('PR binding is stable Task identity, derived current claims and holder-auth
       const before = await counts();
       const input = { action: 'publication_begin', pr_ref: `${repo}#9090`, head_sha: '9'.repeat(40),
         base_sha: 'b'.repeat(40), target_branch: 'main', changed_paths: ['docs/fixture.md'], run_id: '9090', publication_key: uuid() };
-      assert.deepEqual(await call('ci', 'clued_work_verify_v1', input), { status: 'ok', publication_required: false });
-      const denied = await call('reader', 'clued_work_verify_v1', input);
+      assert.deepEqual(await call('ci', 'whimwren_work_verify_v1', input), { status: 'ok', publication_required: false });
+      const denied = await call('reader', 'whimwren_work_verify_v1', input);
       assert.equal(denied.status, 'rejected'); assert.equal(denied.error_code, 'admission_binding_required');
       assert.deepEqual(await counts(), before, 'no relation, receipt or head budget is manufactured');
     });
@@ -133,19 +133,19 @@ test('PR binding is stable Task identity, derived current claims and holder-auth
       const currentHead = 'd'.repeat(40);
       committed(await authorize(historical, currentHead, 91));
       assert.equal((await resolve('ci', 91, currentHead)).binding_status, 'bound');
-      const queuedHistory = committed(await call('holder', 'clued_work_renew_v1', { scope: 'global', claim_id: historical.claim.claim_id,
+      const queuedHistory = committed(await call('holder', 'whimwren_work_renew_v1', { scope: 'global', claim_id: historical.claim.claim_id,
         fence: historical.claim.fence, lease_version: historical.claim.lease_version, lease_key: historical.lease_key,
         progress_ref: 'historical-queue:' + uuid(), trigger_refs: [`merge:${repo}:main`] }));
       historical.claim = queuedHistory.claim;
-      assert.equal((await call('ci', 'clued_work_merge_slot_return_v1', { scope: 'global', pr_ref: `${repo}#91` })).status, 'ok');
-      const row = (await admin.query('select status,trigger_refs from clued_private.work_claims_v1 where claim_id=$1', [historical.claim.claim_id])).rows[0];
+      assert.equal((await call('ci', 'whimwren_work_merge_slot_return_v1', { scope: 'global', pr_ref: `${repo}#91` })).status, 'ok');
+      const row = (await admin.query('select status,trigger_refs from whimwren_private.work_claims_v1 where claim_id=$1', [historical.claim.claim_id])).rows[0];
       assert.equal(row.status, 'ACTIVE'); assert.ok(!row.trigger_refs.includes(`merge:${repo}:main`),
         'unknown historical target must not keep a new PR slot');
       committed(await authorize(historical, historicalHead, 90));
       const promoted = await resolve('ci', 90, historicalHead);
       assert.equal(promoted.binding_status, 'bound'); assert.equal(promoted.auto_bound, true); assert.ok(promoted.receipt_id);
       assert.equal((await resolve('ci', 90, historicalHead)).auto_bound, false);
-      await call('ci', 'clued_work_merge_slot_return_v1', { scope: 'global', pr_ref: `${repo}#90` });
+      await call('ci', 'whimwren_work_merge_slot_return_v1', { scope: 'global', pr_ref: `${repo}#90` });
       committed(await release(historical));
     });
 
@@ -195,45 +195,45 @@ test('PR binding is stable Task identity, derived current claims and holder-auth
       const exact = { scope: 'global', claim_id: r.claim.claim_id, fence: r.claim.fence,
         pr_ref: `${repo}#2`, head_sha: head, base_sha: 'b'.repeat(40), target_branch: 'main',
         changed_paths: [`fixture/${r.claim.task_id}/source.mjs`] };
-      const notCi = await call('reader', 'clued_work_verify_v1', exact);
+      const notCi = await call('reader', 'whimwren_work_verify_v1', exact);
       assert.equal(notCi.verdict, 'REJECTED'); assert.ok(notCi.reasons.includes('admission_binding_required'));
-      const outside = await call('ci', 'clued_work_verify_v1', { ...exact, changed_paths: ['uncovered/source.mjs'] });
+      const outside = await call('ci', 'whimwren_work_verify_v1', { ...exact, changed_paths: ['uncovered/source.mjs'] });
       assert.equal(outside.verdict, 'REJECTED'); assert.ok(outside.reasons.includes('paths_outside_write_set'));
       assert.deepEqual(await counts(), beforeVerifyNegatives, 'role and coverage denials neither bind nor meter');
       assert.equal((await resolve('reader', 3, head)).claim.claim_id, r.claim.claim_id);
       const other = await claim(await task());
-      const authsBefore = (await admin.query('select count(*)::int n from clued_private.work_claim_head_authorizations_v1')).rows[0].n;
+      const authsBefore = (await admin.query('select count(*)::int n from whimwren_private.work_claim_head_authorizations_v1')).rows[0].n;
       const rejected = await authorize(other, head, 2);
       assert.equal(rejected.status, 'rejected'); assert.equal(rejected.error_code, 'pr_task_binding_conflict');
-      assert.equal((await admin.query('select count(*)::int n from clued_private.work_claim_head_authorizations_v1')).rows[0].n,
+      assert.equal((await admin.query('select count(*)::int n from whimwren_private.work_claim_head_authorizations_v1')).rows[0].n,
         authsBefore, 'Task conflict rolls back its new head authorization atomically');
       assert.equal((await resolve('reader', 2, head)).task_id, r.claim.task_id);
       for (const number of [2, 3]) {
-        const verified = await call('ci', 'clued_work_verify_v1', { scope: 'global', claim_id: r.claim.claim_id,
+        const verified = await call('ci', 'whimwren_work_verify_v1', { scope: 'global', claim_id: r.claim.claim_id,
           fence: r.claim.fence, pr_ref: `${repo}#${number}`, head_sha: head, base_sha: 'b'.repeat(40),
           target_branch: 'main', changed_paths: [`fixture/${r.claim.task_id}/source.mjs`] });
         assert.equal(verified.verdict, 'ADMITTED', JSON.stringify(verified));
         assert.equal(verified.bound_pr, `${repo}#${number}`); assert.equal(verified.claim.bound_pr, `${repo}#${number}`);
       }
-      assert.equal((await admin.query("select count(*)::int n from clued_private.work_claim_door_usage_v1 where task_id=$1 and door='github-ci'", [r.claim.task_id])).rows[0].n,
+      assert.equal((await admin.query("select count(*)::int n from whimwren_private.work_claim_door_usage_v1 where task_id=$1 and door='github-ci'", [r.claim.task_id])).rows[0].n,
         1, 'same Task and exact head across two PRs is metered once');
-      const queued = committed(await call('holder', 'clued_work_renew_v1', { scope: 'global', claim_id: r.claim.claim_id,
+      const queued = committed(await call('holder', 'whimwren_work_renew_v1', { scope: 'global', claim_id: r.claim.claim_id,
         fence: r.claim.fence, lease_version: r.claim.lease_version, lease_key: r.lease_key,
         progress_ref: 'queue:' + uuid(), trigger_refs: [`merge:${repo}:main`] }));
-      const beforeClose = (await admin.query('select trigger_refs,merge_queued_at,admitted_heads from clued_private.work_claims_v1 where claim_id=$1', [r.claim.claim_id])).rows[0];
-      assert.equal((await call('ci', 'clued_work_merge_slot_return_v1', { scope: 'global', pr_ref: `${repo}#2` })).status, 'ok');
+      const beforeClose = (await admin.query('select trigger_refs,merge_queued_at,admitted_heads from whimwren_private.work_claims_v1 where claim_id=$1', [r.claim.claim_id])).rows[0];
+      assert.equal((await call('ci', 'whimwren_work_merge_slot_return_v1', { scope: 'global', pr_ref: `${repo}#2` })).status, 'ok');
       const closed = await reportClosed(2);
       assert.equal(closed.status, 'ok');
       const terminal = await resolve('reader', 2, head);
       assert.equal(terminal.binding_status, 'no_live_claim'); assert.equal(terminal.task_id, r.claim.task_id);
       assert.equal(terminal.scope, 'global'); assert.equal(terminal.claim, null); assert.equal(terminal.reason, 'pr_task_binding_closed');
       assert.equal((await resolve('reader', 3, head)).claim.claim_id, r.claim.claim_id);
-      const row = (await admin.query('select status,trigger_refs,merge_queued_at,admitted_heads from clued_private.work_claims_v1 where claim_id=$1', [r.claim.claim_id])).rows[0];
+      const row = (await admin.query('select status,trigger_refs,merge_queued_at,admitted_heads from whimwren_private.work_claims_v1 where claim_id=$1', [r.claim.claim_id])).rows[0];
       assert.equal(row.status, 'ACTIVE');
       assert.deepEqual({ trigger_refs: row.trigger_refs, merge_queued_at: row.merge_queued_at, admitted_heads: row.admitted_heads }, beforeClose);
-      const merged = await call('ci', 'clued_work_claim_adopt_v1', { scope: 'global', pr_ref: `${repo}#3`, merge_sha: 'f'.repeat(40) });
+      const merged = await call('ci', 'whimwren_work_claim_adopt_v1', { scope: 'global', pr_ref: `${repo}#3`, merge_sha: 'f'.repeat(40) });
       assert.equal(merged.status, 'ok');
-      const finished = (await admin.query('select status,trigger_refs from clued_private.work_claims_v1 where claim_id=$1', [r.claim.claim_id])).rows[0];
+      const finished = (await admin.query('select status,trigger_refs from whimwren_private.work_claims_v1 where claim_id=$1', [r.claim.claim_id])).rows[0];
       assert.equal(finished.status, 'ACTIVE', 'last PR does not complete the Task or release its claim');
       assert.ok(!finished.trigger_refs.includes(`merge:${repo}:main`), 'last PR follows original slot-return lifecycle');
       const mergedTarget = await resolve('reader', 3, head);
@@ -243,7 +243,7 @@ test('PR binding is stable Task identity, derived current claims and holder-auth
     });
     await t.test('same repo/head grants for different Tasks are ambiguous, including across scopes', async () => {
       const project = uuid(), scope = `project:${project}`;
-      await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at)
+      await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at)
         values($1,$2,'Other scope','other scope',$3,'confirmed',now())`, [project, user, scope]);
       const a = await claim(await task()), b = await claim(await task(scope), scope); const head = '4'.repeat(40);
       committed(await authorize(a, head)); committed(await authorize(b, head));
@@ -262,7 +262,7 @@ test('PR binding is stable Task identity, derived current claims and holder-auth
     });
     await t.test('scope is derived from the Task, checked before writes, and never assumed global', async () => {
       const project = uuid(), scoped = `project:${project}`;
-      await admin.query(`insert into public.clued_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at)
+      await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at)
         values($1,$2,'Derived scope','derived scope',$3,'confirmed',now())`, [project, user, scoped]);
       const r = await claim(await task(scoped), scoped); const head = '7'.repeat(40);
       committed(await authorize(r, head));
@@ -272,19 +272,19 @@ test('PR binding is stable Task identity, derived current claims and holder-auth
       assert.equal(derived.binding_status, 'bound'); assert.equal(derived.scope, scoped);
       assert.equal((await resolve('reader', 7, head)).scope, scoped);
       const restricted = hash();
-      await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+      await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic','global-only reader',$2,array['context:read'],array['global'])`, [user, restricted]);
-      await assert.rejects(() => anon.query('select public.clued_work_verify_v1($1,$2)', [restricted,
+      await assert.rejects(() => anon.query('select public.whimwren_work_verify_v1($1,$2)', [restricted,
         { action: 'resolve_pr_claim', pr_ref: `${repo}#7`, head_sha: head, base_sha: 'b'.repeat(40), target_branch: 'main', read_only: true }]),
       /binding_not_authorized|context_not_authorized|binding_context/);
       committed(await release(r));
     });
     await t.test('race copies resolve by unique exact head, ambiguity rejects, and winner carries the Task without reviving losers', async () => {
       const id = await task();
-      const issued = await native('clued_work_claim_multi_confirmation_issue_v1', {
+      const issued = await native('whimwren_work_claim_multi_confirmation_issue_v1', {
         task_id: id, copies: 2, shared_resources: [`fixture/${id}/**`] });
       assert.equal(issued.status, 'issued', JSON.stringify(issued));
-      committed(await native('clued_work_claim_multi_enable_v1', {
+      committed(await native('whimwren_work_claim_multi_enable_v1', {
         confirmation_token: issued.confirmation_token, view_digest: issued.view_digest }));
       const a = await claim(id), b = await claim(id);
       assert.notEqual(a.claim.copy_index, b.claim.copy_index);
@@ -301,13 +301,13 @@ test('PR binding is stable Task identity, derived current claims and holder-auth
       assert.equal(ambiguous.reason, 'pr_task_current_claim_ambiguous');
       committed(await authorize(a, hc, 10));
       assert.equal((await resolve('ci', 10, hc)).binding_status, 'bound');
-      const admitted = await call('ci', 'clued_work_verify_v1', { scope: 'global', claim_id: b.claim.claim_id,
+      const admitted = await call('ci', 'whimwren_work_verify_v1', { scope: 'global', claim_id: b.claim.claim_id,
         fence: b.claim.fence, pr_ref: `${repo}#9`, head_sha: hb, base_sha: 'b'.repeat(40), target_branch: 'main',
         changed_paths: [`fixture/${id}/source.mjs`] });
       assert.equal(admitted.verdict, 'ADMITTED', JSON.stringify(admitted));
-      const adopted = await call('ci', 'clued_work_claim_adopt_v1', { scope: 'global', pr_ref: `${repo}#9`, merge_sha: 'f'.repeat(40) });
+      const adopted = await call('ci', 'whimwren_work_claim_adopt_v1', { scope: 'global', pr_ref: `${repo}#9`, merge_sha: 'f'.repeat(40) });
       assert.equal(adopted.adopted, true, JSON.stringify(adopted)); assert.equal(adopted.claim_id, b.claim.claim_id);
-      const loser = (await admin.query('select status,outcome from clued_private.work_claims_v1 where claim_id=$1', [a.claim.claim_id])).rows[0];
+      const loser = (await admin.query('select status,outcome from whimwren_private.work_claims_v1 where claim_id=$1', [a.claim.claim_id])).rows[0];
       assert.deepEqual(loser, { status: 'SUPERSEDED', outcome: 'not_adopted' });
       const inherited = await resolve('reader', 10, hc);
       assert.equal(inherited.binding_status, 'head_not_authorized'); assert.equal(inherited.claim.claim_id, b.claim.claim_id);
@@ -321,14 +321,14 @@ test('PR binding is stable Task identity, derived current claims and holder-auth
       const r = await claim(await task()), head = '6'.repeat(40), otherRepo = 'fixture/other';
       for (const number of [30, 31, 32, 33]) committed(await authorize(r, head, number));
       for (const number of [30, 31, 33]) assert.equal((await resolve('ci', number, head)).binding_status, 'bound');
-      await call('ci', 'clued_work_merge_slot_return_v1', { scope: 'global', pr_ref: `${repo}#33` }); await reportClosed(33);
+      await call('ci', 'whimwren_work_merge_slot_return_v1', { scope: 'global', pr_ref: `${repo}#33` }); await reportClosed(33);
       committed(await authorize(r, head, 40, { repository: otherRepo }));
       assert.equal((await resolve('ci', 40, head, { pr_ref: `${otherRepo}#40` })).binding_status, 'bound');
-      committed(await call('holder', 'clued_work_renew_v1', { scope: 'global', claim_id: r.claim.claim_id,
+      committed(await call('holder', 'whimwren_work_renew_v1', { scope: 'global', claim_id: r.claim.claim_id,
         fence: r.claim.fence, lease_version: r.claim.lease_version, lease_key: r.lease_key,
         progress_ref: 'holders:' + uuid(), trigger_refs: [`merge:${repo}:main`, `merge:${otherRepo}:main`] }));
       const holders = async repository => {
-        const result = await call('ci', 'clued_work_merge_slot_holders_v1', { scope: 'global', repository });
+        const result = await call('ci', 'whimwren_work_merge_slot_holders_v1', { scope: 'global', repository });
         assert.equal(result.status, 'ok'); assert.equal(result.repository, repository); assert.equal(result.holders.length, 1);
         return result.holders[0];
       };
@@ -339,7 +339,7 @@ test('PR binding is stable Task identity, derived current claims and holder-auth
       const other = await holders(otherRepo);
       assert.equal(other.task_id, r.claim.task_id); assert.deepEqual(other.bound_prs, [`${otherRepo}#40`]);
       assert.equal(other.bound_pr, `${otherRepo}#40`); assert.deepEqual(other.merge_refs, [`merge:${otherRepo}:main`]);
-      await call('ci', 'clued_work_merge_slot_return_v1', { scope: 'global', pr_ref: `${repo}#30` }); await reportClosed(30);
+      await call('ci', 'whimwren_work_merge_slot_return_v1', { scope: 'global', pr_ref: `${repo}#30` }); await reportClosed(30);
       const remaining = await holders(repo);
       assert.deepEqual(remaining.bound_prs, [`${repo}#31`]); assert.equal(remaining.bound_pr, `${repo}#31`);
       assert.deepEqual((await holders(otherRepo)).bound_prs, [`${otherRepo}#40`]);
@@ -349,32 +349,32 @@ test('PR binding is stable Task identity, derived current claims and holder-auth
       await assert.rejects(() => resolve('reader', 7, 'short'), /work_claim_pr_binding_input_invalid/);
       await assert.rejects(() => resolve('reader', 7, '6'.repeat(40), { read_only: 'false' }), /work_claim_pr_binding_input_invalid/);
       await assert.rejects(() => resolve('reader', 7, '6'.repeat(40), { auto_bind: true }), /work_claim_pr_binding_input_invalid/);
-      await assert.rejects(() => anon.query('select * from clued_private.work_claim_pr_task_bindings_v1'), /permission denied/);
+      await assert.rejects(() => anon.query('select * from whimwren_private.work_claim_pr_task_bindings_v1'), /permission denied/);
       const otherUser = uuid(), foreign = hash();
       await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'foreign@example.invalid',now())", [otherUser]);
-      await admin.query(`insert into public.clued_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+      await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
         values($1,'synthetic','foreign reader',$2,array['context:read'],array['*'])`, [otherUser, foreign]);
-      const result = (await anon.query('select public.clued_work_verify_v1($1,$2) value', [foreign,
+      const result = (await anon.query('select public.whimwren_work_verify_v1($1,$2) value', [foreign,
         { action: 'resolve_pr_claim', pr_ref: `${repo}#7`, head_sha: '7'.repeat(40), base_sha: 'b'.repeat(40), target_branch: 'main' }])).rows[0].value;
       assert.equal(result.binding_status, 'unbound'); assert.equal(result.task_id, null); assert.equal(result.claim, null);
     });
     await t.test('real Owner handover revokes both PRs and requires a fresh key, epoch authorization and admission', async () => {
       let r = await claim(await task());
       const handover = async () => {
-        const issued = await native('clued_work_claim_handover_confirmation_issue_v1', { claim_id: r.claim.claim_id });
+        const issued = await native('whimwren_work_claim_handover_confirmation_issue_v1', { claim_id: r.claim.claim_id });
         assert.equal(issued.status, 'issued');
-        return native('clued_work_claim_handover_v1', { confirmation_token: issued.confirmation_token, view_digest: issued.view_digest });
+        return native('whimwren_work_claim_handover_v1', { confirmation_token: issued.confirmation_token, view_digest: issued.view_digest });
       };
       // The real Owner-confirmed first handover enables the protected key
       // state. No synthetic lease_key_required or pending flag bypass is used.
       const protectedClaim = committed(await handover());
       r = { claim: protectedClaim.claim, lease_key: protectedClaim.lease_key };
-      await admin.query("update clued_private.work_claim_execution_policy_v1 set activated_at=clock_timestamp(),qualification_commit=$1", ['f'.repeat(40)]);
+      await admin.query("update whimwren_private.work_claim_execution_policy_v1 set activated_at=clock_timestamp(),qualification_commit=$1", ['f'.repeat(40)]);
       const heads = [[13, 'e'.repeat(40)], [14, 'f'.repeat(40)]];
-      const verify = (number, head) => call('ci', 'clued_work_verify_v1', { scope: 'global', claim_id: r.claim.claim_id,
+      const verify = (number, head) => call('ci', 'whimwren_work_verify_v1', { scope: 'global', claim_id: r.claim.claim_id,
         fence: r.claim.fence, pr_ref: `${repo}#${number}`, head_sha: head, base_sha: 'b'.repeat(40), target_branch: 'main',
         changed_paths: [`fixture/${r.claim.task_id}/source.mjs`] });
-      const observation = (number, head) => anon.query('select public.clued_work_verify_v1(null,$1) value',
+      const observation = (number, head) => anon.query('select public.whimwren_work_verify_v1(null,$1) value',
         [{ action: 'execution_current', repository: repo, pr_ref: `${repo}#${number}`, head_sha: head, target_branch: 'main' }])
         .then(v => v.rows[0].value);
       for (const [number, head] of heads) {
@@ -385,25 +385,25 @@ test('PR binding is stable Task identity, derived current claims and holder-auth
         assert.equal((await observation(number, head)).epoch_current, true);
       }
       const old = r, oldEpoch = r.claim.execution_epoch;
-      const pending = await handover();
-      assert.equal(pending.status, 'pending'); assert.equal('lease_key' in pending, false);
-      assert.ok(pending.execution_epoch > oldEpoch); assert.ok(pending.claim.fence > old.claim.fence);
+      // f6c8dcd7（PLAN-f6c8dcd7-A2 §3、§6，方案 A）：网页交接当场签发新钥匙、当场出交接文字，不再等撤销旧准入。
+      const handed = committed(await handover());
+      assert.match(handed.lease_key, /^clued_lk_[0-9a-f]{64}$/, 'the handover text and its key are handed over on the spot');
+      assert.equal(handed.execution_epoch, oldEpoch + 1); assert.equal(handed.claim.fence, old.claim.fence + 1);
+      r = { claim: handed.claim, lease_key: handed.lease_key };
       for (const [number, head] of heads) {
         const paused = await resolve('reader', number, head);
-        assert.equal(paused.binding_status, 'handover_pending'); assert.equal(paused.claim.execution_epoch, pending.execution_epoch);
+        assert.notEqual(paused.binding_status, 'handover_pending', 'the claim is not left waiting on a revocation queue');
         assert.equal((await observation(number, head)).epoch_current, false);
         const rejected = await verify(number, head);
-        assert.equal(rejected.verdict, 'REJECTED'); assert.ok(rejected.reasons.includes('work_claim_handover_pending'));
+        assert.equal(rejected.verdict, 'REJECTED');
+        assert.ok(!rejected.reasons.includes('work_claim_handover_pending'), JSON.stringify(rejected));
       }
-      const command = input => call('ci', 'clued_work_verify_v1', { scope: 'global', ...input });
+      const command = input => call('ci', 'whimwren_work_verify_v1', { scope: 'global', ...input });
       const batch = await command({ action: 'revocations_list' });
-      const rows = batch.revocations.filter(v => v.claim_id === r.claim.claim_id);
-      assert.ok(rows.length >= 2);
-      assert.deepEqual([...new Set(rows.map(v => v.pr_ref).filter(Boolean))].sort(), [`${repo}#13`, `${repo}#14`]);
-      for (const item of rows) committed(await command({ action: 'revocation_ack', outbox_id: item.outbox_id,
-        execution_epoch: pending.execution_epoch, evidence: { checks_revoked: true, auto_merge_disabled: true, dispatch_revoked: true } }));
-      const delivered = committed(await native('clued_work_claim_handover_v1', { action: 'collect', delivery_id: pending.delivery_id }));
-      r = { claim: delivered.claim, lease_key: delivered.lease_key };
+      assert.deepEqual(batch.revocations.filter(v => v.claim_id === r.claim.claim_id), [],
+        'an epoch change no longer writes revocation outbox rows for either PR');
+      assert.equal((await native('whimwren_work_claim_handover_v1', { action: 'collect', delivery_id: uuid() })).error_code,
+        'work_claim_handover_stale', 'no pending delivery is left to collect');
       const staleKey = await authorize(r, heads[0][1], heads[0][0], { lease_key: old.lease_key });
       assert.equal(staleKey.error_code, 'work_claim_lease_key_invalid');
       const staleFence = await authorize(r, heads[0][1], heads[0][0], { fence: old.claim.fence });
