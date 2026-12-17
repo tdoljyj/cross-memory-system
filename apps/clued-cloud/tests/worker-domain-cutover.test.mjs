@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { readEdgeCommits, recordVersions, rollbackVersions, recover, WORKERS, PREDECESSOR_WORKERS }
+import { readEdgeCommits, recordVersions, rollbackVersions, recover, main, WORKERS, PREDECESSOR_WORKERS }
   from '../scripts/release-worker-versions.mjs';
 import { planRelease } from '../scripts/release-plan.mjs';
 import { readPredecessor, stopPredecessorCron, takePredecessorRoutes, restorePredecessor, holdsAnything, predecessorState,
@@ -63,7 +63,7 @@ function zipOf(name, text) {
   return Buffer.concat([body, central, file, end]);
 }
 
-function fakeActions({ runId, run, record }) {
+function fakeActions({ runId, run, record, jobs = [] }) {
   const artifact = { id: 11, name: 'clued-cloud-worker-versions', expired: false, created_at: '2026-12-17T00:00:00Z',
     workflow_run: { id: runId, repository_id: 1, head_repository_id: 1, head_branch: 'main' } };
   const fetchImpl = async (url) => {
@@ -74,7 +74,7 @@ function fakeActions({ runId, run, record }) {
     const at = String(url).slice('https://api.example/repos/o/r'.length);
     if (at === '/actions/artifacts?name=clued-cloud-worker-versions&per_page=100') return reply({ total_count: 1, artifacts: [artifact] });
     if (/^\/actions\/artifacts\/11\/zip$/.test(at)) return reply(null, 302, { location: 'https://blob.example/11' });
-    if (/^\/actions\/runs\/\d+\/attempts\/\d+\/jobs\?per_page=100$/.test(at)) return reply({ jobs: [] });
+    if (/^\/actions\/runs\/\d+\/attempts\/\d+\/jobs\?per_page=100$/.test(at)) return reply({ jobs });
     if (/^\/actions\/runs\/\d+$/.test(at)) return reply(run);
     return reply({ message: 'Not Found' }, 404);
   };
@@ -85,7 +85,26 @@ const GH_ENV = { GITHUB_API_URL: 'https://api.example', GITHUB_REPOSITORY: 'o/r'
 const predecessorRecord = (runId) => ({ contract: 'clued.production-worker-versions.v1', mode: 'release', source_commit: HEAD,
   recorded_at: '2026-12-17T00:00:00.000Z', run_id: String(runId), run_attempt: '1',
   workers: PREDECESSOR_WORKERS.map((name, i) => ({ name, version_id: V[i] })),
-  edge: { 'whimwren-cloud': { source_commit: EDGE }, 'whimwren-connect': { source_commit: EDGE, revision: 'r1' } }, config_identical: false });
+  edge: { 'clued-cloud': { source_commit: EDGE }, 'clued-connect': { source_commit: EDGE, revision: 'r1' } }, config_identical: false });
+// Artifact 17075981682 (run 49964848757), the last record written before the B5a rename, in its real shape:
+// mode deploy, no predecessor field, edge keys clued-cloud and clued-connect, both serving 1e3045ba.
+const PREDECESSOR_COMMIT = '1e3045ba827f03dd00c8ef2e38ef62f5078da2bc';
+const REAL_PREDECESSOR_RECORD = Object.freeze({
+  contract: 'clued.production-worker-versions.v1', mode: 'deploy', source_commit: PREDECESSOR_COMMIT,
+  recorded_at: '2026-12-17T11:06:00.000Z', run_id: '49964848757', run_attempt: '1',
+  workers: [
+    { name: 'clued-storage-pdf', version_id: '870f2b09-0000-4000-8000-000000000001' },
+    { name: 'clued-cloud', version_id: 'f36ac192-0000-4000-8000-000000000001' },
+    { name: 'clued-connect', version_id: '35df6bf8-0000-4000-8000-000000000001' },
+  ],
+  edge: {
+    'clued-cloud': { source_commit: PREDECESSOR_COMMIT },
+    'clued-connect': { source_commit: PREDECESSOR_COMMIT, revision: '0.2.16' },
+  },
+  config_identical: true,
+});
+const releaseSucceeded = [{ name: 'release', conclusion: 'success',
+  steps: [{ name: 'Deploy Clued PDF extractor Worker', number: 1, conclusion: 'success' }] }];
 const runOf = (id, status, conclusion) => ({ id, path: '.github/workflows/clued-cloud-production-release.yml', event: 'workflow_dispatch',
   head_branch: 'main', status, conclusion, run_attempt: 1, repository: { full_name: 'o/r' }, head_repository: { full_name: 'o/r' } });
 
@@ -108,12 +127,110 @@ test('B5a-B2 2: a predecessor-name record of an ended run recovers nothing; of a
     readEdges: async () => { throw new Error('the edge must not be read'); } }), /predecessor-name Worker record of run 901/);
   assert.equal(touched, 0);
   // A current-name record is unaffected: the run settled itself, so nothing to recover.
-  const current = { ...predecessorRecord(902), workers: WORKERS.map(({ name }, i) => ({ name, version_id: V[i] })) };
+  const current = { ...predecessorRecord(902), workers: WORKERS.map(({ name }, i) => ({ name, version_id: V[i] })),
+    edge: { 'whimwren-cloud': { source_commit: EDGE }, 'whimwren-connect': { source_commit: EDGE, revision: 'r1' } } };
   const settled = await recover({ env: GH_ENV, wrangler, wait: async () => {},
     fetchImpl: fakeActions({ runId: 902, run: runOf(902, 'completed', 'success'), record: current }),
     readEdges: async () => { throw new Error('the edge must not be read'); } });
   assert.equal(settled.status, 'none');
   assert.match(settled.reason, /settled production itself/);
+});
+
+test('B5a-B2 2a: a real predecessor-name record of a settled run recovers nothing and touches nothing', async () => {
+  let touched = 0;
+  const wrangler = async (args) => { touched += 1; throw new Error(`wrangler must not run: ${args.join(' ')}`); };
+  const result = await recover({ env: GH_ENV, wrangler, wait: async () => {},
+    fetchImpl: fakeActions({ runId: 49964848757, run: runOf(49964848757, 'completed', 'success'), record: REAL_PREDECESSOR_RECORD,
+      jobs: releaseSucceeded }),
+    readEdges: async () => { throw new Error('the edge must not be read for a predecessor record'); } });
+  assert.equal(result.status, 'none');
+  assert.equal(result.ok, true);
+  assert.match(result.reason, /settled production itself/);
+  assert.match(result.reason, /predecessor/);
+  assert.equal(touched, 0);
+});
+
+test("B5a-B2 2a': the recover CLI exits 0 with status none for a real predecessor-name record of a settled run", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-cutover-'));
+  try {
+    const out = path.join(dir, 'recover.json');
+    let touched = 0;
+    const wrangler = async (args) => { touched += 1; throw new Error(`wrangler must not run: ${args.join(' ')}`); };
+    const code = await main(['recover', '--out', out], { env: GH_ENV, wrangler, wait: async () => {},
+      fetchImpl: fakeActions({ runId: 49964848757, run: runOf(49964848757, 'completed', 'success'), record: REAL_PREDECESSOR_RECORD,
+        jobs: releaseSucceeded }),
+      readEdges: async () => { throw new Error('the edge must not be read for a predecessor record'); } });
+    assert.equal(code, 0);
+    assert.equal(JSON.parse(fs.readFileSync(out, 'utf8')).status, 'none');
+    assert.equal(touched, 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('B5a-B2 2b: a predecessor-name record with the new-name edge keys is not a Worker record of its run', async () => {
+  let touched = 0;
+  const wrangler = async (args) => { touched += 1; throw new Error(`wrangler must not run: ${args.join(' ')}`); };
+  const mixed = { ...predecessorRecord(903),
+    edge: { 'whimwren-cloud': { source_commit: EDGE }, 'whimwren-connect': { source_commit: EDGE, revision: 'r1' } } };
+  await assert.rejects(recover({ env: GH_ENV, wrangler, wait: async () => {},
+    fetchImpl: fakeActions({ runId: 903, run: runOf(903, 'completed', 'success'), record: mixed, jobs: releaseSucceeded }),
+    readEdges: async () => { throw new Error('the edge must not be read'); } }), /is not a Worker record of run 903/);
+  assert.equal(touched, 0);
+});
+
+test('B5a-B2 2b\': a predecessor-name record missing the clued-connect edge is not a Worker record of its run', async () => {
+  let touched = 0;
+  const wrangler = async (args) => { touched += 1; throw new Error(`wrangler must not run: ${args.join(' ')}`); };
+  const lacking = { ...predecessorRecord(904),
+    edge: { 'clued-cloud': { source_commit: EDGE }, 'whimwren-connect': { source_commit: EDGE, revision: 'r1' } } };
+  await assert.rejects(recover({ env: GH_ENV, wrangler, wait: async () => {},
+    fetchImpl: fakeActions({ runId: 904, run: runOf(904, 'completed', 'success'), record: lacking, jobs: releaseSucceeded }),
+    readEdges: async () => { throw new Error('the edge must not be read'); } }), /is not a Worker record of run 904/);
+  assert.equal(touched, 0);
+});
+
+test('B5a-B2 2c: a current-name record keeps the new-name edge check', async () => {
+  let touched = 0;
+  const wrangler = async (args) => { touched += 1; throw new Error(`wrangler must not run: ${args.join(' ')}`); };
+  const currentEdge = { 'whimwren-cloud': { source_commit: EDGE }, 'whimwren-connect': { source_commit: EDGE, revision: 'r1' } };
+  const current = { ...predecessorRecord(905), workers: WORKERS.map(({ name }, i) => ({ name, version_id: V[i] })), edge: currentEdge };
+  const settled = await recover({ env: GH_ENV, wrangler, wait: async () => {},
+    fetchImpl: fakeActions({ runId: 905, run: runOf(905, 'completed', 'success'), record: current, jobs: releaseSucceeded }),
+    readEdges: async () => { throw new Error('the edge must not be read'); } });
+  assert.equal(settled.status, 'none');
+  assert.match(settled.reason, /settled production itself/);
+  const mixed = { ...current, edge: { 'clued-cloud': { source_commit: EDGE }, 'clued-connect': { source_commit: EDGE, revision: 'r1' } } };
+  await assert.rejects(recover({ env: GH_ENV, wrangler, wait: async () => {},
+    fetchImpl: fakeActions({ runId: 906, run: runOf(906, 'completed', 'success'),
+      record: { ...mixed, run_id: '906' }, jobs: releaseSucceeded }),
+    readEdges: async () => { throw new Error('the edge must not be read'); } }), /is not a Worker record of run 906/);
+  assert.equal(touched, 0);
+});
+
+test('B5a-B2 2d: a predecessor-name record of an unsettled run is refused, not rolled back', async () => {
+  let touched = 0;
+  const wrangler = async (args) => { touched += 1; throw new Error(`wrangler must not run: ${args.join(' ')}`); };
+  const unsettled = [{ name: 'release', conclusion: 'failure',
+    steps: [{ name: 'Deploy Clued PDF extractor Worker', number: 1, conclusion: 'success' }] }];
+  await assert.rejects(recover({ env: GH_ENV, wrangler, wait: async () => {},
+    fetchImpl: fakeActions({ runId: 49964848757, run: runOf(49964848757, 'completed', 'failure'), record: REAL_PREDECESSOR_RECORD,
+      jobs: unsettled }),
+    readEdges: async () => { throw new Error('the edge must not be read'); } }),
+  /predecessor-name Worker record of run 49964848757, which did not settle/);
+  assert.equal(touched, 0);
+});
+
+test('B5a-B2 2e: rollback refuses a predecessor-name record before touching any Worker', async () => {
+  let touched = 0;
+  const wrangler = async (args) => { touched += 1; throw new Error(`wrangler must not run: ${args.join(' ')}`); };
+  await assert.rejects(rollbackVersions({ recorded: REAL_PREDECESSOR_RECORD, wrangler, wait: async () => {},
+    env: { GITHUB_SHA: HEAD, GITHUB_RUN_ID: '5' }, readEdges: async () => { throw new Error('the edge must not be read'); },
+    windowMs: 0, sleep: async () => {} }), (error) => {
+    assert.equal(error.invalidRecord, true);
+    return true;
+  });
+  assert.equal(touched, 0);
 });
 
 // ---- 3. record: the predecessor snapshot and the secret names before the grant ----------------------
