@@ -1,0 +1,350 @@
+name: whimwren-cloud-bootstrap
+
+# One-off (Whimwren rename B5a PR-C, task 489152fa; deleted again after PR-B merges, PLAN-489152fa-B5a §七 PR-C).
+# The production release's record step requires the three new Worker names to exist and serve exactly one version at
+# 100%, so the release workflow cannot build its own shells; the new queue and R2 bucket also have to exist first.
+# This manual-only workflow answers that in three modes:
+#   probe          (S0) read-only inventory: workers/domains, per-zone workers/routes, deployments status of the three
+#                  new names, queue and R2 bucket lists, and where whimwren.com / dev.whimwren.com hang today. GET only.
+#   create         (S1) the same reads first, then per item "skip if present, else create": the whimwren-storage-jobs
+#                  queue, the whimwren-storage-staging bucket, and one minimal 404-shell Worker per new name (no
+#                  services, no routes, no triggers, no bindings, workers_dev: false), each read back at once; ends by
+#                  asserting the three new names serve exactly one version at 100% and the queue and bucket exist.
+#   secrets-dry-run (S2 drill) reads secret NAMES only (wrangler secret list) for the three old and three new Workers
+#                  and prints the old -> new mapping with gaps. No secret value is ever printed, stored or passed
+#                  through an agent; this file names secrets only.
+#   secrets-move    (S2 run) the same reads, then the one-time move: apps/clued-cloud/scripts/secret-migration/
+#                  migrate.mjs seals the old Workers' movable names in a temporary version that is never deployed,
+#                  puts each value on the new Worker under its new name, and reads the new names back (it fails when
+#                  one is missing). It writes secrets and one temporary version only; it deletes nothing and touches
+#                  no domain, route, queue or bucket. The old Workers stay read-only and keep their own secrets.
+# It does NOT touch any clued-* Worker, old queue, old bucket, custom domain or route, and it never deploys real code.
+# Cloudflare credentials: the deploy token WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 (a repository environment
+# secret, read only inside the job below) and the variable WHIMWREN_CLOUDFLARE_ACCOUNT_ID only.
+# wrangler is always the lockfile-pinned apps/clued-cloud cli.js under the captured node binary; nothing is fetched
+# or run ad hoc (b9f75f0e).
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: probe = read-only inventory; create = queue + bucket + three shells; secrets-dry-run = secret name list only; secrets-move = one-time name move
+        type: choice
+        required: true
+        default: probe
+        options:
+          - probe
+          - create
+          - secrets-dry-run
+          - secrets-move
+      confirm:
+        description: create and secrets-move modes only; create-whimwren-shells or move-whimwren-secrets, else the job stops at the first step
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  bootstrap:
+    name: whimwren bootstrap (one-off)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: whimwren-release
+    # Task 489152fa (PLAN-489152fa-B5a §七 PR-C): the bootstrap writes to the production account, so a manual
+    # dispatch of this workflow runs the job on main only (the environment's production secret never reaches a branch).
+    if: ${{ github.ref == 'refs/heads/main' }}
+    defaults:
+      run:
+        working-directory: apps/clued-cloud
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        timeout-minutes: 5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        timeout-minutes: 5
+        with:
+          node-version: 24.19.0
+      - name: Configure job temporary storage
+        timeout-minutes: 2
+        uses: ./.github/actions/ci-temporary-storage
+      # b9f75f0e: before any dependency code runs, resolve node through the clean
+      # PATH and write it to a step output (later steps call "$CLUED_NODE_BIN").
+      - name: Capture the node binary for the wrangler steps
+        id: capture-node
+        timeout-minutes: 1
+        run: |
+          printf 'path=%s\n' "$(command -v node)" >> "$GITHUB_OUTPUT"
+      - name: Install the lockfile-pinned wrangler
+        timeout-minutes: 15
+        # The one install entry, run from the checkout's root as in the production release workflow.
+        working-directory: .
+        run: node scripts/ci/ci-deps.mjs install apps/clued-cloud
+      - name: Check the Cloudflare credential and mode
+        id: guard
+        timeout-minutes: 1
+        env:
+          # Task 57445713: no step holding a secret lets a GITHUB_ENV BASH_ENV run first.
+          BASH_ENV: ''
+          # b9f75f0e: no dependency or earlier step may preload code into a credential step.
+          NODE_OPTIONS: ''
+          CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
+          BOOTSTRAP_MODE: ${{ inputs.mode }}
+          BOOTSTRAP_CONFIRM: ${{ inputs.confirm }}
+        run: |
+          set -euo pipefail
+          case "$BOOTSTRAP_MODE" in
+            probe|create|secrets-dry-run|secrets-move) ;;
+            *) echo "::error::unknown mode: $BOOTSTRAP_MODE"; exit 1 ;;
+          esac
+          # create writes to Cloudflare: it only proceeds with the exact confirmation string.
+          if [ "$BOOTSTRAP_MODE" = create ] && [ "$BOOTSTRAP_CONFIRM" != create-whimwren-shells ]; then
+            echo "::error::mode=create requires confirm=create-whimwren-shells"; exit 1
+          fi
+          # secrets-move writes to Cloudflare too: the same rule, its own string.
+          if [ "$BOOTSTRAP_MODE" = secrets-move ] && [ "$BOOTSTRAP_CONFIRM" != move-whimwren-secrets ]; then
+            echo "::error::mode=secrets-move requires confirm=move-whimwren-secrets"; exit 1
+          fi
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "::error::WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 is empty"; exit 1; fi
+          if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then echo "::error::WHIMWREN_CLOUDFLARE_ACCOUNT_ID is empty"; exit 1; fi
+      # ---------------------------------------------------------------- probe (S0): read-only inventory.
+      # Shared by every mode; GET calls only, never a write.
+      - name: Probe the Cloudflare account (read-only)
+        timeout-minutes: 10
+        env:
+          BASH_ENV: ''
+          NODE_OPTIONS: ''
+          # b9f75f0e: node is the binary captured before the install, not a PATH-resolved one.
+          CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
+          BOOTSTRAP_MODE: ${{ inputs.mode }}
+        run: |
+          set -euo pipefail
+          WRANGLER=("$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js")
+          api() { # api <path> [jq-filter]
+            curl -fsS --max-time 30 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              "https://api.cloudflare.com/client/v4/$1"
+          }
+          summary() { printf '%s\n' "$1" >> "$GITHUB_STEP_SUMMARY"; }
+          out="$RUNNER_TEMP/whimwren-bootstrap-probe.md"
+          {
+            echo "# whimwren bootstrap probe ($BOOTSTRAP_MODE)"
+            echo
+            echo "## workers/domains (account)"
+            api "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/domains?per_page=100" \
+              | "$CLUED_NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s);for(const d of r.result??[])console.log(`- ${d.hostname} -> ${d.service ?? "(no service)"} (environment: ${d.environment ?? "-"})`)})'
+            echo
+            echo "## zone workers/routes"
+            for zone in pixelgrav.com kooyomi.com whimwren.com; do
+              id=$(api "zones?name=$zone&status=active&per_page=1" \
+                | "$CLUED_NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s);console.log(r.result?.[0]?.id ?? "")})')
+              if [ -z "$id" ]; then echo "### $zone: zone not found"; continue; fi
+              echo "### $zone ($id)"
+              api "zones/$id/workers/routes?per_page=100" \
+                | "$CLUED_NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s);if(!(r.result??[]).length)console.log("- (no routes)");for(const t of r.result??[])console.log(`- ${t.pattern ?? t.url} -> ${t.script ?? "?"}`)})'
+            done
+            echo
+            echo "## whimwren.com / dev.whimwren.com today"
+            api "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/domains?per_page=100" \
+              | "$CLUED_NODE_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s);const hit=(r.result??[]).filter(d=>d.hostname==="whimwren.com"||d.hostname==="dev.whimwren.com");if(!hit.length)console.log("- neither whimwren.com nor dev.whimwren.com is attached to a Worker in this account");for(const d of hit)console.log(`- ${d.hostname} -> ${d.service ?? "(no service)"}`)})'
+            echo
+            echo "## deployments status of the three new names"
+            for name in whimwren-storage-pdf whimwren-cloud whimwren-connect; do
+              echo "### $name"
+              # wrangler deployments status exits non-zero for a script that does not exist; record it, do not fail.
+              "${WRANGLER[@]}" deployments status --name "$name" 2>&1 | sed 's/^/    /' || echo "    (script does not exist or status unreadable; recorded, not a failure)"
+            done
+            echo
+            echo "## queues"
+            "${WRANGLER[@]}" queues list 2>&1 | sed 's/^/    /' || echo "    (queues list failed; recorded)"
+            echo
+            echo "## R2 buckets"
+            "${WRANGLER[@]}" r2 bucket list 2>&1 | sed 's/^/    /' || echo "    (r2 bucket list failed; recorded)"
+          } | tee "$out"
+          echo
+          echo "## new resources present?" | tee -a "$out"
+          present=0
+          "${WRANGLER[@]}" queues list 2>/dev/null | grep -qw whimwren-storage-jobs && { echo "- queue whimwren-storage-jobs: present" | tee -a "$out"; present=$((present+1)); } || echo "- queue whimwren-storage-jobs: absent" | tee -a "$out"
+          "${WRANGLER[@]}" r2 bucket list 2>/dev/null | grep -qw whimwren-storage-staging && { echo "- bucket whimwren-storage-staging: present" | tee -a "$out"; present=$((present+1)); } || echo "- bucket whimwren-storage-staging: absent" | tee -a "$out"
+          summary "$(cat "$out")"
+          echo "probe-present-count=$present" >> "$GITHUB_OUTPUT"
+          echo "probe-file=$out" >> "$GITHUB_OUTPUT"
+        # The probe writes no Cloudflare object; it belongs to every mode, so it carries no mode condition.
+      - name: Upload the probe evidence
+        if: ${{ always() }}
+        timeout-minutes: 2
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: whimwren-bootstrap-probe
+          path: ${{ runner.temp }}/whimwren-bootstrap-probe.md
+          retention-days: 7
+          if-no-files-found: warn
+      # ---------------------------------------------------------------- create (S1): skip-if-present writes.
+      - name: Create the queue, the bucket and the three shells
+        if: ${{ inputs.mode == 'create' && steps.guard.outcome == 'success' }}
+        timeout-minutes: 15
+        env:
+          BASH_ENV: ''
+          NODE_OPTIONS: ''
+          CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          WRANGLER=("$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js")
+          summary() { printf '%s\n' "$1" >> "$GITHUB_STEP_SUMMARY"; }
+          out="$RUNNER_TEMP/whimwren-bootstrap-create.md"
+          {
+            echo "# whimwren bootstrap create"
+            echo
+            # 1. queue: skip when present.
+            if "${WRANGLER[@]}" queues list 2>/dev/null | grep -qw whimwren-storage-jobs; then
+              echo "- queue whimwren-storage-jobs: already present, skipped"
+            else
+              "${WRANGLER[@]}" queues create whimwren-storage-jobs
+              "${WRANGLER[@]}" queues list 2>/dev/null | grep -qw whimwren-storage-jobs \
+                && echo "- queue whimwren-storage-jobs: created and read back present" \
+                || { echo "::error::queue whimwren-storage-jobs missing after create"; exit 1; }
+            fi
+            # 2. bucket: skip when present.
+            if "${WRANGLER[@]}" r2 bucket list 2>/dev/null | grep -qw whimwren-storage-staging; then
+              echo "- bucket whimwren-storage-staging: already present, skipped"
+            else
+              "${WRANGLER[@]}" r2 bucket create whimwren-storage-staging
+              "${WRANGLER[@]}" r2 bucket list 2>/dev/null | grep -qw whimwren-storage-staging \
+                && echo "- bucket whimwren-storage-staging: created and read back present" \
+                || { echo "::error::bucket whimwren-storage-staging missing after create"; exit 1; }
+            fi
+            # 3. one minimal shell per new Worker name: 404-only module, no services, no routes, no triggers,
+            #    no bindings, workers_dev off. Written into the runner temp dir, never into the repository.
+            shell_dir="$RUNNER_TEMP/whimwren-shell"
+            mkdir -p "$shell_dir"
+            cat > "$shell_dir/worker.mjs" <<'EOF'
+          export default {
+            fetch() {
+              return new Response("not found", { status: 404 });
+            },
+          };
+          EOF
+            for name in whimwren-storage-pdf whimwren-cloud whimwren-connect; do
+              cat > "$shell_dir/wrangler.$name.jsonc" <<EOF
+          {
+            "name": "$name",
+            "main": "worker.mjs",
+            "compatibility_date": "2026-12-01",
+            "workers_dev": false
+          }
+          EOF
+              # Existence is decided by the HTTP status of the scripts endpoint, never by a wrangler exit code:
+              # deployments status cannot tell "no such script" from a network, rate-limit or permission error.
+              # Only an explicit 404 may deploy; anything else stops the step (pipefail makes exit 1 fail the
+              # whole { ... } | tee block). A failed curl (exit != 0) is also treated as a failure.
+              code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' \
+                -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+                "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$name") || {
+                echo "::error::Worker $name existence check failed (curl error, no HTTP code)"; exit 1; }
+              if [ "$code" = "200" ]; then
+                echo "- Worker $name: already exists, shell deployment skipped"
+              elif [ "$code" = "404" ]; then
+                (cd "$shell_dir" && "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" deploy --config "wrangler.$name.jsonc")
+                # Read the shell back at once: it must serve HTTP 200 before moving to the next name.
+                readback=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' \
+                  -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+                  "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$name") || {
+                  echo "::error::Worker $name read-back failed (curl error, no HTTP code)"; exit 1; }
+                if [ "$readback" != "200" ]; then
+                  echo "::error::Worker $name read-back after deploy returned HTTP $readback, expected 200"; exit 1
+                fi
+                echo "- Worker $name: deployed and read back serving (HTTP 200)"
+              else
+                echo "::error::Worker $name existence check returned HTTP $code (expected 200 or 404); refusing to deploy"
+                exit 1
+              fi
+            done
+          } | tee "$out"
+          summary "$(cat "$out")"
+      # ---------------------------------------------------------------- create (S1): final assertion.
+      - name: Assert the three new names serve exactly one version at 100%
+        if: ${{ inputs.mode == 'create' && steps.guard.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          BASH_ENV: ''
+          NODE_OPTIONS: ''
+          CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          WRANGLER=("$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js")
+          failed=0
+          for name in whimwren-storage-pdf whimwren-cloud whimwren-connect; do
+            # deployments status prints the share each version serves; require one version at 100%.
+            status=$("${WRANGLER[@]}" deployments status --name "$name" 2>&1 || true)
+            echo "### $name"
+            echo "$status" | sed 's/^/    /'
+            echo "$status" | grep -q '100%' || { echo "::error::$name does not serve one version at 100%"; failed=1; }
+          done
+          "${WRANGLER[@]}" queues list 2>/dev/null | grep -qw whimwren-storage-jobs || { echo "::error::queue whimwren-storage-jobs absent"; failed=1; }
+          "${WRANGLER[@]}" r2 bucket list 2>/dev/null | grep -qw whimwren-storage-staging || { echo "::error::bucket whimwren-storage-staging absent"; failed=1; }
+          if [ "$failed" -ne 0 ]; then
+            echo "::error::bootstrap create read-back failed"
+            exit 1
+          fi
+          echo "all three new names serve one version at 100%; queue and bucket present" >> "$GITHUB_STEP_SUMMARY"
+      # ---------------------------------------------------------------- secrets-move (S2 run): the one-time move.
+      # Writes: one temporary version of the old Worker that is never deployed, and one secret per movable name on
+      # the new Worker. The values pass through the job's memory only; the step prints names.
+      - name: Move the old Worker's secret names to the new Worker
+        if: ${{ inputs.mode == 'secrets-move' && steps.guard.outcome == 'success' }}
+        timeout-minutes: 15
+        env:
+          BASH_ENV: ''
+          NODE_OPTIONS: ''
+          CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          # clued-cloud is read here (the export version and its names); nothing on it is changed or removed.
+          # wrangler.production.jsonc (this step's working directory) is the text-var source: the five vars it carries
+          # are URLs/flags, not secrets, and are skipped instead of being put under new names.
+          "$CLUED_NODE_BIN" scripts/secret-migration/migrate.mjs clued-cloud whimwren-cloud wrangler.production.jsonc
+      # ---------------------------------------------------------------- secrets-dry-run (S2 drill): names only.
+      # The same read-only listing is the read-back evidence of secrets-move, so both modes run it.
+      - name: List secret names for the old and new Workers
+        if: ${{ (inputs.mode == 'secrets-dry-run' || inputs.mode == 'secrets-move') && steps.guard.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          BASH_ENV: ''
+          NODE_OPTIONS: ''
+          CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          WRANGLER=("$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js")
+          summary() { printf '%s\n' "$1" >> "$GITHUB_STEP_SUMMARY"; }
+          out="$RUNNER_TEMP/whimwren-bootstrap-secrets.md"
+          {
+            echo "# whimwren bootstrap secrets-dry-run (names only, no values)"
+            echo
+            echo "## old -> new mapping"
+            pair() { # pair <old> <new>
+              echo "### $1 -> $2"
+              for name in "$1" "$2"; do
+                echo "  $name:"
+                # secret list prints names only; a missing script is recorded, never a failure.
+                "${WRANGLER[@]}" secret list --name "$name" 2>&1 | sed 's/^/      /' \
+                  || echo "      (script does not exist or list unreadable; recorded)"
+              done
+            }
+            pair clued-storage-pdf whimwren-storage-pdf
+            pair clued-cloud whimwren-cloud
+            pair clued-connect whimwren-connect
+          } | tee "$out"
+          summary "$(cat "$out")"

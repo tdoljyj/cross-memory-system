@@ -76,7 +76,8 @@ function healthy() {
         statements: [postBaselineMigrationSources[filename]],
       })),
     ],
-    frontierDefinition: 'select clued_private.mtpe_snapshot(p_binding.user_id)',
+    // 生产库的函数只在 whimwren_private 里（B5b 改名迁移），桩按新 schema 名回应 frontier 查询。
+    frontierDefinition: 'select whimwren_private.mtpe_snapshot(p_binding.user_id)',
     watchdog: {
       observed_at: '2026-09-23T05:12:49Z',
       heartbeat: { last_result: 'idle', last_finished_at: '2026-09-23T05:11:59Z' },
@@ -143,6 +144,18 @@ test('release refuses a duplicate source-version migration row even with the exp
   assert.deepEqual(verifyReleaseState(state), ['source_version_conflict']);
 });
 
+// 任务 886e8669：B5b 改名迁移（20261217000000_whimwren_db_rename_expand_v1.sql）把 frontier 函数移到了
+// whimwren_private，旧名 clued_private 没有它的包装，发布门按新名读库。定义检查在改名收缩前后都放行：新名写法
+// 和旧名写法都通过，两者都不含才报 frontier_uses_old_selector（错误名不变）。
+test('frontier 定义检查放行 whimwren_private 与旧名 clued_private 两种写法', () => {
+  for (const definition of ['select whimwren_private.mtpe_snapshot(p_binding.user_id)',
+    'select clued_private.mtpe_snapshot(p_binding.user_id)']) {
+    const state = healthy();
+    state.frontierDefinition = definition;
+    assert.deepEqual(verifyReleaseState(state), [], definition);
+  }
+});
+
 test('release refuses changed historical migrations and the old frontier selector', () => {
   const state = healthy();
   state.changedPaths = [{ status: 'M', path:
@@ -201,7 +214,7 @@ test('release CLI checks projection state before and after deployment', async (t
   const evidence = path.join(temp, 'evidence.json');
   const key = 'global.priority_frontier';
   const history = [{ version, name, statements: [sql] }];
-  const frontier = 'select clued_private.mtpe_snapshot()';
+  const frontier = 'select whimwren_private.mtpe_snapshot()';
   const current = () => ({ ...healthy().watchdog, observed_at: new Date().toISOString(), heartbeat: null });
   const lag = (age, patch = {}) => {
     const snapshot = current();
@@ -1157,6 +1170,8 @@ test('production deploy and attestation secrets are read only by main-only clued
     'clued-storage-executor-window.yml:open',
     'clued-storage-executor-window.yml:close',
     'clued-storage-read-config.yml:configure',
+    // Task 489152fa (PLAN-489152fa-B5a §七 PR-C): the one-off Whimwren bootstrap, main only; deleted with the file after PR-B merges.
+    'whimwren-cloud-bootstrap.yml:bootstrap',
   ]);
 });
 

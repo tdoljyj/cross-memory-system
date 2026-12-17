@@ -151,3 +151,52 @@ test("look-alike hosts of the beamingface.com aliases are not admitted", async (
   // A URL with credentials is refused by Request before any router can see it.
   assert.throws(() => new Request("https://beamingface.com@evil.test/"), TypeError);
 });
+
+test("whimwren.com and dev.whimwren.com enter the existing clued-cloud Worker as web aliases only", async () => {
+  const config = JSON.parse(await readFile(new URL("../wrangler.production.jsonc", import.meta.url), "utf8"));
+  // B5a-1 (PR-A): the new domain entry must not rename the Worker or its bindings.
+  assert.equal(config.name, "clued-cloud");
+  assert.ok(config.name.startsWith("clued-"));
+  // Exactly the three legacy custom domains remain plus the two new domain entries.
+  const legacyRoutes = ["clued.pixelgrav.com", "kooyomi.com", "kooyumi.pixelgrav.com"];
+  const newRoutes = ["dev.whimwren.com", "whimwren.com"];
+  assert.deepEqual(config.routes.map(route => route.pattern).sort(), [...legacyRoutes, ...newRoutes].sort());
+  for (const host of [...legacyRoutes, ...newRoutes]) {
+    assert.ok(config.routes.some(route => route.pattern === host && route.custom_domain === true), host);
+  }
+  const production = { ...config.vars, CLUED_OAUTH_ORIGIN: legacy,
+    CLUED_STORAGE_GOOGLE_REDIRECT_URI: web + "/storage/google/callback" };
+  // The new origins are admitted beside the four existing ones; no variable was renamed.
+  assert.deepEqual(production.CLUED_WEB_ORIGINS.split(",").sort(), ["https://beamingface.com", "https://dev.beamingface.com",
+    "https://dev.whimwren.com", "https://kooyomi.com", "https://kooyumi.pixelgrav.com", "https://whimwren.com"]);
+  assert.equal(production.KOOYUMI_OAUTH_ORIGIN, web);
+  const unexpected = async () => { throw Error("request must not reach Native handler"); };
+  for (const host of newRoutes) {
+    const origin = "https://" + host;
+    // No issuer of their own: the existing environment stays untouched.
+    assert.equal(selectOAuthOrigin(new Request(origin + "/"), production), production);
+    const home = new Request(origin + "/", { headers: { authorization: "Bearer same-origin-session" } });
+    const native = await routeWebOrigin(home, production, async received => { assert.equal(received, home); return new Response("native"); });
+    assert.equal(await native.text(), "native");
+    // Consent, bootstrap and discovery keep their registered origin.
+    for (const path of ["/bindings", "/oauth/consent", "/v1/continuity/bootstrap", "/clued-agent.md", "/.well-known/oauth-authorization-server"]) {
+      const response = await routeWebOrigin(new Request(origin + path + "?x=1"), production, unexpected);
+      assert.equal(response.status, 302);
+      assert.equal(response.headers.get("location"), legacy + path + "?x=1");
+    }
+    // MCP and OAuth protocol endpoints never answer on the alias.
+    for (const path of ["/mcp", "/mcp/", "/oauth/token", "/oauth/register", "/oauth/decision"]) {
+      const response = await routeWebOrigin(new Request(origin + path, { method: "POST", body: "secret" }), production, unexpected);
+      assert.equal(response.status, 404);
+      assert.equal(response.headers.get("location"), null);
+    }
+    // Storage navigations keep the registered Google callback origin.
+    const storage = routeStorageOrigin(new Request(origin + "/storage/admin?source=alias"), production);
+    assert.equal(storage.status, 302);
+    assert.equal(storage.headers.get("location"), web + "/storage/admin?source=alias");
+  }
+  for (const origin of ["https://www.whimwren.com", "https://whimwren.com.evil.test", "http://whimwren.com", "https://x.dev.whimwren.com"]) {
+    assert.equal(await routeWebOrigin(new Request(origin + "/"), production, async () => { throw Error("look-alike admitted"); }), null);
+    assert.equal(routeStorageOrigin(new Request(origin + "/storage/admin"), production), null);
+  }
+});
