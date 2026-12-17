@@ -211,8 +211,8 @@ test('the secrets-move step runs the migration under $CLUED_NODE_BIN, credential
   assert.equal(env.CLOUDFLARE_API_TOKEN, '${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}');
   assert.equal(env.CLOUDFLARE_ACCOUNT_ID, '${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}', 'the account id is a variable');
   assert.match(move.run, /set\s+-euo\s+pipefail/);
-  assert.match(move.run, /"\$CLUED_NODE_BIN"\s+scripts\/secret-migration\/migrate\.mjs\s+clued-cloud\s+whimwren-cloud/,
-    'the move runs clued-cloud -> whimwren-cloud under the captured node');
+  assert.match(move.run, /"\$CLUED_NODE_BIN"\s+scripts\/secret-migration\/migrate\.mjs\s+clued-cloud\s+whimwren-cloud\s+wrangler\.production\.jsonc/,
+    'the move runs clued-cloud -> whimwren-cloud under the captured node, with the production config as the text-var source');
   // The read-only listing that follows is the read-back evidence, so it runs after the move and writes nothing.
   const drill = steps.find((step) => typeof step.run === 'string' && step.run.includes('secret list'));
   assert.ok(steps.indexOf(move) < steps.indexOf(drill), 'the name listing runs after the move');

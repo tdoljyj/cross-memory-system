@@ -9,8 +9,8 @@
 //      production traffic stays on the running version; it answers only on its preview URL
 //   3. POST to the preview URL: the module returns sealed boxes, never a plain value
 //   4. open each box here and `wrangler secret put <new name> --name <new Worker>` with the value on stdin
-// Revocation: the module answers 410 after its baked-in expiry, whether or not this job survives; the job's always-step
-// only deletes the work directory (the key pair never leaves this process's memory).
+// Revocation: the module answers 410 after its baked-in expiry, whether or not this job survives; the temporary export
+// directory is removed by main()'s finally block (the key pair never leaves this process's memory).
 // Unverified against Cloudflare (待查: a version uploaded without deploying keeps the old Worker's secrets and has a
 // reachable preview URL). The workflow's dry-run input answers it before any value moves: with --dry-run the boxes are
 // fetched and counted, nothing is put.
@@ -30,14 +30,17 @@ export function buildExportModule(template, { publicKey, notAfterMs, nonce }) {
   return template.replace('__RECIPIENT_PUBLIC_KEY__', publicKey).replace('__NOT_AFTER_MS__', String(notAfterMs)).replace('__NONCE__', nonce);
 }
 
-/** Old name -> new name for every box. Fails on an unmapped KOOYUMI_ name or two old names meeting at one new name. */
+/**
+ * Old name -> new name for every box. Names the Worker config carries as vars — under the old name or the new name —
+ * are skipped (a text var is not a secret). Fails on an unmapped KOOYUMI_ name or two old names meeting at one new name.
+ */
 export function planPuts(boxNames, varNames = []) {
   const skip = new Set(varNames);
   const out = [];
   for (const oldName of boxNames) {
     if (!isMovableName(oldName)) continue;
     const next = newSecretName(oldName);
-    if (next === null || skip.has(next)) continue;
+    if (next === null || skip.has(oldName) || skip.has(next)) continue;
     out.push({ oldName, newName: next });
   }
   const seen = new Set();
@@ -69,6 +72,25 @@ export function listedNames(stdout) {
   return new Set(String(stdout ?? '').split(/\r?\n/).map((line) => line.trim().split(/\s+/)[0]).filter((n) => n && n !== 'NAME'));
 }
 
+/** The main-flow put callback, with the value on stdin (never as the options argument) and no shell. */
+export function putSecret({ worker, name, value, env, spawn }) {
+  if (wrangler(['secret', 'put', name, '--name', worker], { input: value, env, spawn }).status !== 0) {
+    throw new Error(`secret put failed for ${name}`);
+  }
+}
+
+/** The main-flow list callback: names only, never a value. */
+export function listSecretNames({ worker, env, spawn }) {
+  const read = wrangler(['secret', 'list', '--name', worker], { env, spawn });
+  if (read.status !== 0) throw new Error(`secret list failed for ${worker}`);
+  return listedNames(read.stdout);
+}
+
+/** The var names of a wrangler config (comments stripped first); the skip list for planPuts. */
+export function readVarNames(varsFile) {
+  return Object.keys(JSON.parse(readFileSync(varsFile, 'utf8').replace(/^\s*\/\/.*$/gm, '')).vars ?? {});
+}
+
 // Task 489152fa B5a PR-B1 (b9f75f0e): no npx, no PATH lookup, no shell. The node binary is the one the workflow
 // captured ($CLUED_NODE_BIN, this process otherwise); the CLI is the lockfile-pinned apps/clued-cloud cli.js, found
 // the same way release-worker-versions.mjs finds it. The value stays on stdin.
@@ -82,8 +104,8 @@ async function main() {
   const args = process.argv.slice(2);
   const dryRun = args.includes('--dry-run');
   const [oldWorker, newWorker, varsFile] = args.filter((a) => a !== '--dry-run');
-  if (!oldWorker || !newWorker) throw new Error('usage: migrate.mjs [--dry-run] <old worker> <new worker> [new wrangler config for var names]');
-  const varNames = varsFile ? Object.keys(JSON.parse(readFileSync(varsFile, 'utf8').replace(/^\s*\/\/.*$/gm, '')).vars ?? {}) : [];
+  if (!oldWorker || !newWorker) throw new Error('usage: migrate.mjs [--dry-run] <old worker> <new worker> [wrangler config whose var names are skipped — the text vars of the old or the new Worker]');
+  const varNames = varsFile ? readVarNames(varsFile) : [];
   const workDir = mkdtempSync(path.join(process.env.RUNNER_TEMP ?? os.tmpdir(), 'secret-move-'));
   try {
     const { publicKey, privateKey } = await generateRecipient();
@@ -104,14 +126,10 @@ async function main() {
     if (!response.ok) throw new Error(`export failed: HTTP ${response.status}`);
     const { boxes } = await response.json();
     const names = await moveSecrets({ newWorker, boxes, privateKey, varNames, dryRun, put: async (worker, name, value) => {
-      if (wrangler(['secret', 'put', name, '--name', worker], value).status !== 0) throw new Error(`secret put failed for ${name}`);
+      putSecret({ worker, name, value });
     } });
     // Read the new Worker back by name (never a value): a gap stops the job with a non-zero exit.
-    if (!dryRun) await verifyMoved({ newWorker, expected: names, list: async (worker) => {
-      const read = wrangler(['secret', 'list', '--name', worker]);
-      if (read.status !== 0) throw new Error(`secret list failed for ${worker}`);
-      return listedNames(read.stdout);
-    } });
+    if (!dryRun) await verifyMoved({ newWorker, expected: names, list: async (worker) => listSecretNames({ worker }) });
     console.log(`${dryRun ? 'would move' : 'moved and read back'} ${names.length} secrets:\n${names.join('\n')}`);
   } finally {
     rmSync(workDir, { recursive: true, force: true });

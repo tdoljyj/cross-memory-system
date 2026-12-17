@@ -311,7 +311,9 @@ jobs:
         run: |
           set -euo pipefail
           # clued-cloud is read here (the export version and its names); nothing on it is changed or removed.
-          "$CLUED_NODE_BIN" scripts/secret-migration/migrate.mjs clued-cloud whimwren-cloud
+          # wrangler.production.jsonc (this step's working directory) is the text-var source: the five vars it carries
+          # are URLs/flags, not secrets, and are skipped instead of being put under new names.
+          "$CLUED_NODE_BIN" scripts/secret-migration/migrate.mjs clued-cloud whimwren-cloud wrangler.production.jsonc
       # ---------------------------------------------------------------- secrets-dry-run (S2 drill): names only.
       # The same read-only listing is the read-back evidence of secrets-move, so both modes run it.
       - name: List secret names for the old and new Workers
