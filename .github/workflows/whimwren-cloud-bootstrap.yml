@@ -14,7 +14,8 @@ name: whimwren-cloud-bootstrap
 #                  and prints the old -> new mapping with gaps. No secret value is ever printed, stored or passed
 #                  through an agent; this file names secrets only.
 # It does NOT touch any clued-* Worker, old queue, old bucket, custom domain or route, and it never deploys real code.
-# Cloudflare credentials: secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 and vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID only.
+# Cloudflare credentials: the deploy token WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 (a repository environment
+# secret, read only inside the job below) and the variable WHIMWREN_CLOUDFLARE_ACCOUNT_ID only.
 # wrangler is always the lockfile-pinned apps/clued-cloud cli.js under the captured node binary; nothing is fetched
 # or run ad hoc (b9f75f0e).
 
@@ -45,6 +46,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: whimwren-release
+    # Task 489152fa (PLAN-489152fa-B5a §七 PR-C): the bootstrap writes to the production account, so a manual
+    # dispatch of this workflow runs the job on main only (the environment's production secret never reaches a branch).
+    if: ${{ github.ref == 'refs/heads/main' }}
     defaults:
       run:
         working-directory: apps/clued-cloud

@@ -505,10 +505,12 @@ LONG_TERM_HOSTED_JOBS = {
     },
     # Task 489152fa (PLAN-489152fa-B5a §七 PR-C): the one-off Whimwren bootstrap (probe / create / secrets-dry-run),
     # manual dispatch only, on the release job's hosted image; deleted with the file after PR-B merges.
+    # 任务 489152fa（PLAN-489152fa-B5a §七 PR-C）：bootstrap 作业加作业级 if（只在 main 上跑），第 17 行注释改写为
+    # 不含 secrets. 前缀（was control d6eacd81…, bootstrap 3164b3aa…）；其余字节不变。
     "whimwren-cloud-bootstrap.yml": {
-        "control_sha256": "d6eacd8117741a5ab69c569adc128e5d8ab9c44f8e4fab49a582e4fe121860eb",
+        "control_sha256": "f601daf6b50c4e9f76f6dc2d85f159a7f7956a726ab995ca31cb4d9b576b88ad",
         "jobs": {
-            "bootstrap": "3164b3aadb695e63568cd0ab10e007a58ec27c37607e39d7df4a3d43d9f3cefa"
+            "bootstrap": "39efaf3f5e57c15bf28dc96216a8974a000997cf2ccba6d91055b3e85e0dd206"
         }
     }
 }
