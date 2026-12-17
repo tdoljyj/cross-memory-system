@@ -13,10 +13,10 @@ const configFile = new URL('../wrangler.production.jsonc', import.meta.url);
 
 // Loaded lazily so a missing script turns each case red on its own instead of failing the whole file at link time.
 async function verifier() {
-  const module = await import('../scripts/verify-production-oauth-config.mjs');
-  assert.equal(typeof module.verifyProductionOAuthConfig, 'function',
+  const oauthConfigModule = await import('../scripts/verify-production-oauth-config.mjs');
+  assert.equal(typeof oauthConfigModule.verifyProductionOAuthConfig, 'function',
     'verify-production-oauth-config.mjs must export verifyProductionOAuthConfig(text)');
-  return module.verifyProductionOAuthConfig;
+  return oauthConfigModule.verifyProductionOAuthConfig;
 }
 
 const valid = () => ({ vars: {
