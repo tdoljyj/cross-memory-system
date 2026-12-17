@@ -137,7 +137,9 @@ test('the Worker existence check reads HTTP status: deploy only on 404, fail on 
   assert.doesNotMatch(run, /deployments\s+status\s+--name\s+"\$name"\s*>\/dev\/null\s+2>&1/,
     'the exit-code-only existence check is gone (it could not tell a read failure from a missing script)');
   // The decision must be explicit: 404 deploys, anything else exits 1.
-  const code = run.match(/code=\$\(curl[^\n]*workers\/scripts\/\$name[^\n]*/);
+  // The curl call spans several lines with backslash continuations: join them before matching.
+  const joined = run.replace(/\\\r?\n\s*/g, ' ');
+  const code = joined.match(/code=\$\(curl[^\n]*workers\/scripts\/\$name[^\n]*/);
   assert.ok(code, 'the check curls accounts/.../workers/scripts/$name');
   assert.match(run, /if\s+\[\s*"\$code"\s+=\s+"404"\s*\]/, 'only HTTP 404 takes the deploy branch');
   const guard = run.split('\n').find((line) => /^\s*echo "::error::Worker \$name existence check returned HTTP/.test(line));
@@ -152,12 +154,16 @@ test('the Worker existence check reads HTTP status: deploy only on 404, fail on 
 test('every Worker deploy is read back at once and must serve HTTP 200', () => {
   const create = steps.find((step) => typeof step.run === 'string' && step.run.includes('deploy --config'));
   const run = create.run;
-  assert.match(run, /readback=\$\(curl[^\n]*workers\/scripts\/\$name/, 'each deploy is followed by a read-back');
-  assert.match(run, /\[\s*"\$readback"\s+=\s+"200"\s*\]/, 'the read-back must be HTTP 200');
+  // The curl call spans several lines with backslash continuations: join them before matching.
+  const joined = run.replace(/\\\r?\n\s*/g, ' ');
+  assert.match(joined, /readback=\$\(curl[^\n]*workers\/scripts\/\$name/, 'each deploy is followed by a read-back');
+  assert.match(run, /if\s+\[\s*"\$readback"\s+!=\s+"200"\s*\]/, 'anything but HTTP 200 on the read-back is a failure');
   const guard = run.split('\n').find((line) => /::error::Worker \$name[^\n]*\$readback/.test(line));
   assert.ok(guard, 'a failed read-back prints ::error naming the Worker and the code');
-  const after = run.slice(run.indexOf(guard) + guard.length);
-  assert.match(after.split('\n').find((line) => line.trim()) ?? '', /exit\s+1/, 'a failed read-back exits 1');
+  // exit 1 on the guard line itself or on the next non-empty line
+  const after = run.slice(run.indexOf(guard) + guard.indexOf('::error::'));
+  const exitLine = after.split('\n').slice(0, 2).join('\n');
+  assert.match(exitLine, /exit\s+1/, 'a failed read-back exits 1');
 });
 
 test('the secret drill reads names only: it never puts or bulks a secret', () => {
