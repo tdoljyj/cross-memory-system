@@ -170,7 +170,8 @@ export async function stopPredecessorCron({ predecessor, fetchImpl = globalThis.
   for (const script of PREDECESSOR_NAMES) {
     const held = predecessor?.scripts?.[script];
     if (!held?.present || !(held.cron ?? []).length) { actions.push({ script, action: 'nothing' }); continue; }
-    const put = await client.put(`/accounts/${client.account}/workers/scripts/${script}/schedules`, { schedules: [] });
+    // Cloudflare takes a bare array of { cron } (wrangler-dist/cli.js 60964 sends crons.map((cron) => ({ cron })), [] removes all); an object body gets 400 10026.
+    const put = await client.put(`/accounts/${client.account}/workers/scripts/${script}/schedules`, []);
     if (!put.ok) throw failure(`PUT schedules of ${script}`, put);
     const after = await readSchedules(client, script);
     if (after.cron.length) throw new Error(`${script} still has ${after.cron.length} schedule(s) after its cron was stopped`);
@@ -257,8 +258,9 @@ export async function restorePredecessor({ predecessor, fetchImpl = globalThis.f
   // 3. Cron schedules: written back as recorded, then read back.
   for (const script of [...new Set(state.cron.map((entry) => entry.predecessor))]) {
     const cron = state.cron.filter((entry) => entry.predecessor === script).map((entry) => entry.cron).sort();
+    // The same bare array of { cron } on the way back, never {"schedules":[...]} (see stopPredecessorCron).
     const put = await client.put(`/accounts/${client.account}/workers/scripts/${script}/schedules`,
-      { schedules: cron.map((value) => ({ cron: value })) });
+      cron.map((value) => ({ cron: value })));
     if (!put.ok) throw failure(`PUT schedules of ${script}`, put);
     const after = await readSchedules(client, script);
     if (after.cron.join() !== cron.join()) {
