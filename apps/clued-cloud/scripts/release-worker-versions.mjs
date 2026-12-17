@@ -32,6 +32,7 @@ import { inflateRawSync } from 'node:zlib';
 import * as live from './currentness-live-build.mjs';
 import { PUBLIC_ORIGIN } from '../../kooyumi-connect/verify-production.mjs';
 import { newSecretName } from './secret-migration/secret-names.mjs';
+import { readWranglerConfig } from './projection-postflight.mjs';
 import { predecessorOf, holdsAnything, describeHoldings, readPredecessor, restorePredecessor }
   from './worker-domain-cutover.mjs';
 
@@ -221,6 +222,51 @@ export async function assertSecretsMoved({ fetchImpl = globalThis.fetch, env = p
   return { checked: had.length, mapped: had.filter((name) => newSecretName(name) !== null).length };
 }
 
+// Task 99015598: the predecessor's binding NAMES (never a value): GET .../workers/scripts/{script}/settings.
+// No Cloudflare endpoint lists plain-text variables without also returning their value, so nothing but each binding's
+// name and type is kept here: `text` is dropped before it can reach a log, a return value or an error message, and
+// secret_text values are never returned by this endpoint at all.
+async function readBindingNames(fetchImpl, env, script) {
+  const response = await fetchImpl(`${CLOUDFLARE_API(env)}/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/workers/scripts/${script}/settings`, {
+    method: 'GET', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(EDGE_READ_TIMEOUT_MS),
+    headers: { accept: 'application/json', authorization: `Bearer ${env.CLOUDFLARE_API_TOKEN}` } });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || payload?.success === false || !Array.isArray(payload?.result?.bindings)) {
+    throw new Error(`cannot list the binding names of ${script}: HTTP ${response.status}`);
+  }
+  return payload.result.bindings
+    .map((binding) => ({ name: binding?.name, type: binding?.type }))
+    .filter((binding) => typeof binding.name === 'string');
+}
+
+// The var names of the wrangler production config whimwren-cloud is about to deploy, through the one reader the
+// release path may use for a configuration.
+async function readProductionConfigVarNames() {
+  // WRANGLER_CONFIGS holds repository-relative paths (git diff); the reader takes a file path.
+  const config = await readWranglerConfig(path.resolve(REPOSITORY, WRANGLER_CONFIGS[1]));
+  return Object.keys(config?.vars ?? {});
+}
+
+// Task 99015598: before the grant, every binding NAME of the predecessor that maps to a new name must already exist on
+// whimwren-cloud, as one of its secrets or as a var of the configuration it is about to deploy. The names that were
+// console plain-text vars of clued-cloud (WHIMWREN_DELEGATED_OAUTH_V12, WHIMWREN_OAUTH_ORIGIN) travelled with neither
+// the secrets nor the config and were silently lost in the rename; this check stops that class before any deploy.
+// Only "the predecessor has it and whimwren-cloud lacks it" fails: a name only whimwren-cloud has is never reported.
+// The message carries names only, never a value.
+export async function assertConfigMoved({ fetchImpl = globalThis.fetch, env = process.env, configVars } = {}) {
+  const from = predecessorOf('whimwren-cloud');
+  const to = 'whimwren-cloud';
+  const had = await readBindingNames(fetchImpl, env, from);
+  const has = new Set([...(await readSecretNames(fetchImpl, env, to)),
+    ...(configVars ?? await readProductionConfigVarNames())]);
+  const mapped = had.map((binding) => newSecretName(binding.name)).filter((name) => typeof name === 'string');
+  const missing = [...new Set(mapped.filter((name) => !has.has(name)))];
+  if (missing.length) {
+    throw new Error(`${to} lacks ${missing.length} mapped configuration name(s) of ${from}: ${missing.join(', ')}; nothing was deployed`);
+  }
+  return { checked: had.length, mapped: mapped.length };
+}
+
 export async function recordVersions({ wrangler = npxWrangler, wait = pause, env = process.env, mode,
   readEdges = readEdgeCommits, gitSameFiles = gitDiffQuiet, fetchImpl = globalThis.fetch,
   readPredecessorHoldings = readPredecessor, requirePredecessor = false } = {}) {
@@ -265,6 +311,7 @@ export async function recordVersions({ wrangler = npxWrangler, wait = pause, env
     throw new Error(`the predecessor Workers still hold ${describeHoldings(predecessor)}; a Worker rollback would not undo the cutover; publish this commit with deploy mode; nothing was deployed`);
   }
   if (predecessor?.scripts?.[predecessorOf('whimwren-cloud')]?.present) await assertSecretsMoved({ fetchImpl, env });
+  if (predecessor?.scripts?.[predecessorOf('whimwren-cloud')]?.present) await assertConfigMoved({ fetchImpl, env });
   return { contract: CONTRACT, mode, source_commit: env.GITHUB_SHA ?? null, recorded_at: new Date().toISOString(),
     run_id: env.GITHUB_RUN_ID ?? null, run_attempt: env.GITHUB_RUN_ATTEMPT ?? null, workers, edge, config_identical,
     predecessor };
