@@ -97,10 +97,67 @@ test('no write command targets an old clued-* name', () => {
 });
 
 test('the Cloudflare credential comes from the WHIMWREN secret and the account id from vars', () => {
-  const jobEnv = job.env ?? {};
-  assert.equal(jobEnv.CLOUDFLARE_API_TOKEN, '${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}');
-  assert.equal(jobEnv.CLOUDFLARE_ACCOUNT_ID, '${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}');
   assert.doesNotMatch(text, /secrets\.WHIMWREN_CLOUDFLARE_ACCOUNT_ID/, 'the account id is a variable, not a secret');
+});
+
+// B5a-C fix (review items 1-2): the token must live only in the steps that touch Cloudflare, and the
+// Worker existence check must distinguish "not found" from any other failure.
+test('the Cloudflare credential is step-level: no job env, every holder carries the exact secret', () => {
+  const jobEnv = job.env ?? {};
+  assert.equal(jobEnv.CLOUDFLARE_API_TOKEN, undefined, 'the token must not sit at job level');
+  assert.equal(jobEnv.CLOUDFLARE_ACCOUNT_ID, undefined, 'the account id must not sit at job level');
+  const TOKEN = '${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}';
+  const ACCOUNT = '${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}';
+  let holders = 0;
+  for (const [index, step] of steps.entries()) {
+    if ((step.env ?? {}).CLOUDFLARE_API_TOKEN !== TOKEN) continue;
+    holders += 1;
+    assert.equal(step.env.CLOUDFLARE_ACCOUNT_ID, ACCOUNT, `step ${index + 1} carries the token but not the account id`);
+    assert.equal(step.env.BASH_ENV, '', `step ${index + 1} holds the token without BASH_ENV cleared (57445713)`);
+    assert.equal(step.env.NODE_OPTIONS, '', `step ${index + 1} holds the token without NODE_OPTIONS cleared (b9f75f0e)`);
+  }
+  // guard, probe, create, final assertion, secrets-dry-run: exactly five steps touch Cloudflare.
+  assert.equal(holders, 5, 'exactly the five Cloudflare steps carry the step-level token');
+});
+
+test('the dependency-install and checkout steps never see the Cloudflare credential', () => {
+  for (const [index, step] of steps.entries()) {
+    const label = String(step.name ?? step.uses ?? `step ${index + 1}`);
+    if (!/checkout|setup-node|npm ci|ci-temporary-storage|upload-artifact/i.test(label)) continue;
+    assert.equal((step.env ?? {}).CLOUDFLARE_API_TOKEN, undefined, `${label} must not see the token`);
+    assert.equal((step.env ?? {}).CLOUDFLARE_ACCOUNT_ID, undefined, `${label} must not see the account id`);
+  }
+});
+
+test('the Worker existence check reads HTTP status: deploy only on 404, fail on anything else', () => {
+  const create = steps.find((step) => typeof step.run === 'string' && step.run.includes('deploy --config'));
+  assert.ok(create, 'the create step deploys the shells');
+  const run = create.run;
+  assert.match(run, /http_code/, 'the existence check reads the HTTP status code');
+  assert.doesNotMatch(run, /deployments\s+status\s+--name\s+"\$name"\s*>\/dev\/null\s+2>&1/,
+    'the exit-code-only existence check is gone (it could not tell a read failure from a missing script)');
+  // The decision must be explicit: 404 deploys, anything else exits 1.
+  const code = run.match(/code=\$\(curl[^\n]*workers\/scripts\/\$name[^\n]*/);
+  assert.ok(code, 'the check curls accounts/.../workers/scripts/$name');
+  assert.match(run, /if\s+\[\s*"\$code"\s+=\s+"404"\s*\]/, 'only HTTP 404 takes the deploy branch');
+  const guard = run.split('\n').find((line) => /^\s*echo "::error::Worker \$name existence check returned HTTP/.test(line));
+  assert.ok(guard, 'any other status prints ::error with the name and the code');
+  assert.match(guard, /\$code/);
+  const after = run.slice(run.indexOf(guard) + guard.length);
+  assert.match(after.split('\n').find((line) => line.trim()) ?? '', /exit\s+1/, 'any other status exits 1');
+  // The step keeps pipefail so the { ... } | tee block cannot swallow a failure.
+  assert.match(run, /set\s+-euo\s+pipefail/);
+});
+
+test('every Worker deploy is read back at once and must serve HTTP 200', () => {
+  const create = steps.find((step) => typeof step.run === 'string' && step.run.includes('deploy --config'));
+  const run = create.run;
+  assert.match(run, /readback=\$\(curl[^\n]*workers\/scripts\/\$name/, 'each deploy is followed by a read-back');
+  assert.match(run, /\[\s*"\$readback"\s+=\s+"200"\s*\]/, 'the read-back must be HTTP 200');
+  const guard = run.split('\n').find((line) => /::error::Worker \$name[^\n]*\$readback/.test(line));
+  assert.ok(guard, 'a failed read-back prints ::error naming the Worker and the code');
+  const after = run.slice(run.indexOf(guard) + guard.length);
+  assert.match(after.split('\n').find((line) => line.trim()) ?? '', /exit\s+1/, 'a failed read-back exits 1');
 });
 
 test('the secret drill reads names only: it never puts or bulks a secret', () => {

@@ -45,9 +45,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: whimwren-release
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
     defaults:
       run:
         working-directory: apps/clued-cloud
@@ -82,6 +79,8 @@ jobs:
           BASH_ENV: ''
           # b9f75f0e: no dependency or earlier step may preload code into a credential step.
           NODE_OPTIONS: ''
+          CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
           BOOTSTRAP_MODE: ${{ inputs.mode }}
           BOOTSTRAP_CONFIRM: ${{ inputs.confirm }}
         run: |
@@ -105,6 +104,8 @@ jobs:
           NODE_OPTIONS: ''
           # b9f75f0e: node is the binary captured before the install, not a PATH-resolved one.
           CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
           BOOTSTRAP_MODE: ${{ inputs.mode }}
         run: |
           set -euo pipefail
@@ -175,6 +176,8 @@ jobs:
           BASH_ENV: ''
           NODE_OPTIONS: ''
           CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
           WRANGLER=("$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js")
@@ -221,10 +224,30 @@ jobs:
             "workers_dev": false
           }
           EOF
-              if "${WRANGLER[@]}" deployments status --name "$name" >/dev/null 2>&1; then
-                echo "- Worker $name: script already exists, shell deployment skipped"
-              else
+              # Existence is decided by the HTTP status of the scripts endpoint, never by a wrangler exit code:
+              # deployments status cannot tell "no such script" from a network, rate-limit or permission error.
+              # Only an explicit 404 may deploy; anything else stops the step (pipefail makes exit 1 fail the
+              # whole { ... } | tee block). A failed curl (exit != 0) is also treated as a failure.
+              code=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' \
+                -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+                "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$name") || {
+                echo "::error::Worker $name existence check failed (curl error, no HTTP code)"; exit 1; }
+              if [ "$code" = "200" ]; then
+                echo "- Worker $name: already exists, shell deployment skipped"
+              elif [ "$code" = "404" ]; then
                 (cd "$shell_dir" && "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" deploy --config "wrangler.$name.jsonc")
+                # Read the shell back at once: it must serve HTTP 200 before moving to the next name.
+                readback=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' \
+                  -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+                  "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$name") || {
+                  echo "::error::Worker $name read-back failed (curl error, no HTTP code)"; exit 1; }
+                if [ "$readback" != "200" ]; then
+                  echo "::error::Worker $name read-back after deploy returned HTTP $readback, expected 200"; exit 1
+                fi
+                echo "- Worker $name: deployed and read back serving (HTTP 200)"
+              else
+                echo "::error::Worker $name existence check returned HTTP $code (expected 200 or 404); refusing to deploy"
+                exit 1
               fi
             done
           } | tee "$out"
@@ -237,6 +260,8 @@ jobs:
           BASH_ENV: ''
           NODE_OPTIONS: ''
           CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
           WRANGLER=("$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js")
@@ -263,6 +288,8 @@ jobs:
           BASH_ENV: ''
           NODE_OPTIONS: ''
           CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
           WRANGLER=("$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js")
