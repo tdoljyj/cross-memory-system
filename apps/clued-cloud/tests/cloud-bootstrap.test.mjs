@@ -33,13 +33,14 @@ test('the bootstrap workflow is manual-only', () => {
   assert.equal(doc.name, 'whimwren-cloud-bootstrap');
 });
 
-test('the mode input carries exactly probe, create and secrets-dry-run and defaults to probe', () => {
+test('the mode input carries exactly probe, create, secrets-dry-run and secrets-move and defaults to probe', () => {
   const inputs = triggers.workflow_dispatch.inputs ?? {};
   const mode = inputs.mode ?? {};
   assert.equal(mode.type, 'choice');
-  assert.deepEqual([...(mode.options ?? [])], ['probe', 'create', 'secrets-dry-run']);
+  // Task 489152fa B5a PR-B1: secrets-move is the one-time move; the three earlier modes keep their place and order.
+  assert.deepEqual([...(mode.options ?? [])], ['probe', 'create', 'secrets-dry-run', 'secrets-move']);
   assert.equal(mode.default, 'probe');
-  assert.ok(inputs.confirm, 'the confirm input exists for create mode');
+  assert.ok(inputs.confirm, 'the confirm input exists for create and secrets-move modes');
 });
 
 test('the workflow grants only contents: read and runs in whimwren-release', () => {
@@ -116,8 +117,8 @@ test('the Cloudflare credential is step-level: no job env, every holder carries 
     assert.equal(step.env.BASH_ENV, '', `step ${index + 1} holds the token without BASH_ENV cleared (57445713)`);
     assert.equal(step.env.NODE_OPTIONS, '', `step ${index + 1} holds the token without NODE_OPTIONS cleared (b9f75f0e)`);
   }
-  // guard, probe, create, final assertion, secrets-dry-run: exactly five steps touch Cloudflare.
-  assert.equal(holders, 5, 'exactly the five Cloudflare steps carry the step-level token');
+  // guard, probe, create, final assertion, secrets-move, secrets-dry-run: exactly six steps touch Cloudflare.
+  assert.equal(holders, 6, 'exactly the six Cloudflare steps carry the step-level token');
 });
 
 test('the dependency-install and checkout steps never see the Cloudflare credential', () => {
@@ -184,4 +185,36 @@ test('the secret drill reads names only: it never puts or bulks a secret', () =>
   assert.ok(drill, 'the secrets-dry-run mode lists secret names');
   assert.doesNotMatch(drill.run, /\bsecret\s+put\b|\bsecret\s+bulk\b/, 'the drill never writes a secret');
   assert.match(String(drill.if ?? ''), /inputs\.mode\s*==\s*'secrets-dry-run'/);
+});
+
+// Task 489152fa B5a PR-B1: secrets-move is a write mode, so the guard has to admit it and demand its own string.
+test('the guard admits secrets-move and refuses it without the confirmation string', () => {
+  const guard = steps.find((step) => step.id === 'guard');
+  assert.ok(guard, 'the guard step exists');
+  assert.match(guard.run, /probe\|create\|secrets-dry-run\|secrets-move\)/, 'the mode whitelist carries secrets-move');
+  assert.match(guard.run, /\[ "\$BOOTSTRAP_MODE" = secrets-move \] && \[ "\$BOOTSTRAP_CONFIRM" != move-whimwren-secrets \]/);
+  const line = guard.run.split('\n').find((text) => text.includes('mode=secrets-move requires confirm='));
+  assert.ok(line, 'a missing confirmation string prints ::error');
+  const after = guard.run.slice(guard.run.indexOf(line) + line.length);
+  assert.match(`${line}\n${after.split('\n').slice(0, 2).join('\n')}`, /exit\s+1/, 'and exits 1');
+});
+
+test('the secrets-move step runs the migration under $CLUED_NODE_BIN, credential cleared, account from vars', () => {
+  const move = steps.find((step) => typeof step.run === 'string' && step.run.includes('secret-migration/migrate.mjs'));
+  assert.ok(move, 'a step runs the migration script');
+  assert.match(String(move.if ?? ''), /inputs\.mode\s*==\s*'secrets-move'/, 'it runs only in that mode');
+  assert.match(String(move.if ?? ''), /steps\.guard\.outcome\s*==\s*'success'/, 'and only past the confirmation guard');
+  const env = move.env ?? {};
+  assert.equal(env.BASH_ENV, '', 'BASH_ENV is cleared (57445713)');
+  assert.equal(env.NODE_OPTIONS, '', 'NODE_OPTIONS is cleared (b9f75f0e)');
+  assert.equal(env.CLUED_NODE_BIN, '${{ steps.capture-node.outputs.path }}');
+  assert.equal(env.CLOUDFLARE_API_TOKEN, '${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}');
+  assert.equal(env.CLOUDFLARE_ACCOUNT_ID, '${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}', 'the account id is a variable');
+  assert.match(move.run, /set\s+-euo\s+pipefail/);
+  assert.match(move.run, /"\$CLUED_NODE_BIN"\s+scripts\/secret-migration\/migrate\.mjs\s+clued-cloud\s+whimwren-cloud\s+wrangler\.production\.jsonc/,
+    'the move runs clued-cloud -> whimwren-cloud under the captured node, with the production config as the text-var source');
+  // The read-only listing that follows is the read-back evidence, so it runs after the move and writes nothing.
+  const drill = steps.find((step) => typeof step.run === 'string' && step.run.includes('secret list'));
+  assert.ok(steps.indexOf(move) < steps.indexOf(drill), 'the name listing runs after the move');
+  assert.match(String(drill.if ?? ''), /inputs\.mode\s*==\s*'secrets-move'/, 'secrets-move gets the listing too');
 });
