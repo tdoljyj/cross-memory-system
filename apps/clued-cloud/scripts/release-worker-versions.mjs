@@ -234,9 +234,12 @@ async function readBindingNames(fetchImpl, env, script) {
   if (!response.ok || payload?.success === false || !Array.isArray(payload?.result?.bindings)) {
     throw new Error(`cannot list the binding names of ${script}: HTTP ${response.status}`);
   }
+  // Only text bindings are configuration names: a kv, queue, r2, service, ratelimit or assets binding is carried by
+  // the wrangler configuration of whimwren-cloud itself and never by a secret or a plain-text var. secret_text names
+  // are checked here too (assertSecretsMoved already covers them); plain_text is the class the secrets move skipped.
   return payload.result.bindings
     .map((binding) => ({ name: binding?.name, type: binding?.type }))
-    .filter((binding) => typeof binding.name === 'string');
+    .filter((binding) => typeof binding.name === 'string' && (binding.type === 'plain_text' || binding.type === 'secret_text'));
 }
 
 // The var names of the wrangler production config whimwren-cloud is about to deploy, through the one reader the

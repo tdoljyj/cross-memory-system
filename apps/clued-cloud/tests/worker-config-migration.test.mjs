@@ -64,11 +64,12 @@ test('9 the same bindings pass once whimwren-cloud carries both names as config 
   const viaVars = fakeCloudflare();
   const result = await assertConfigMoved({ fetchImpl: viaVars.fetchImpl, env: ENV,
     configVars: ['WHIMWREN_DELEGATED_OAUTH_V12', 'WHIMWREN_OAUTH_ORIGIN'] });
-  assert.deepEqual(result, { checked: 5, mapped: 3 });
+  // Only the three text bindings count: the two kv bindings are carried by the wrangler configuration, not by a var.
+  assert.deepEqual(result, { checked: 3, mapped: 3 });
   const viaSecrets = fakeCloudflare({ secrets: ['WHIMWREN_AUTHORIZATION_ISSUER_TOKEN',
     'WHIMWREN_DELEGATED_OAUTH_V12', 'WHIMWREN_OAUTH_ORIGIN'] });
   assert.deepEqual(await assertConfigMoved({ fetchImpl: viaSecrets.fetchImpl, env: ENV, configVars: [] }),
-    { checked: 5, mapped: 3 });
+    { checked: 3, mapped: 3 });
   // One present, one missing: still stops, and only the missing name is listed.
   await assert.rejects(assertConfigMoved({ fetchImpl: fakeCloudflare().fetchImpl, env: ENV,
     configVars: ['WHIMWREN_DELEGATED_OAUTH_V12'] }),
@@ -100,6 +101,8 @@ test('10 the failure carries names only: no plain value of the predecessor ever 
 });
 
 test('11 only names the predecessor has are checked: names that only whimwren-cloud has never fail', async () => {
+  // Bindings that are not text configuration names (kv, assets) never take part; an unmappable plain name maps to
+  // nothing, and a name only whimwren-cloud has (WHIMWREN_WEB_ORIGINS) has no predecessor name to be compared with.
   const cloud = fakeCloudflare({ settings: [
     { name: 'OAUTH_KV', type: 'kv_namespace' },
     { name: 'ASSETS', type: 'assets' },
@@ -107,7 +110,7 @@ test('11 only names the predecessor has are checked: names that only whimwren-cl
   ] });
   const result = await assertConfigMoved({ fetchImpl: cloud.fetchImpl, env: ENV,
     configVars: ['WHIMWREN_WEB_ORIGINS', 'WHIMWREN_OAUTH_ORIGIN', 'WHIMWREN_DELEGATED_OAUTH_V12'] });
-  assert.deepEqual(result, { checked: 3, mapped: 0 });
+  assert.deepEqual(result, { checked: 1, mapped: 0 });
 });
 
 // The real configuration is what the release will deploy, so the check reads its var names through the same reader
@@ -118,5 +121,5 @@ test('the real wrangler.production.jsonc carries both mapped names for whimwren-
   assert.ok(names.includes('WHIMWREN_OAUTH_ORIGIN'), names.join(', '));
   const cloud = fakeCloudflare();
   const result = await assertConfigMoved({ fetchImpl: cloud.fetchImpl, env: ENV });
-  assert.deepEqual(result, { checked: 5, mapped: 3 });
+  assert.deepEqual(result, { checked: 3, mapped: 3 });
 });
