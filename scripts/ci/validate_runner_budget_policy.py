@@ -401,7 +401,9 @@ LONG_TERM_HOSTED_RUNNER = "ubuntu-slim"
 LONG_TERM_HOSTED_RUNNERS = {"clued-boarding.yml": "ubuntu-24.04", "clued-vuln-scan.yml": "ubuntu-24.04",
                             "clued-cloud-release-recover.yml": "ubuntu-24.04",
                             # Task 51776de0 (PLAN-51776de0-prB-20261214 1): the fleet publish called workflow, on the release job's image.
-                            "clued-fleet-publish.yml": "ubuntu-24.04"}
+                            "clued-fleet-publish.yml": "ubuntu-24.04",
+                            # Task 489152fa (PLAN-489152fa-B5a §七 PR-C): the one-off Whimwren bootstrap, on the release job's image; deleted with the file after PR-B.
+                            "whimwren-cloud-bootstrap.yml": "ubuntu-24.04"}
 # K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): one job of a long-term hosted workflow on another hosted label: the
 # affected tests' Windows group is windows-2025. A job this table does not name stays on LONG_TERM_HOSTED_RUNNERS.
 # Task 976a131c PR-2 (PLAN-replay-contract-placement-20261204 §2): the production release's preflight replay job runs the
@@ -499,6 +501,16 @@ LONG_TERM_HOSTED_JOBS = {
         "control_sha256": "af59ecb4f8d137cdf752ae62fa20e5024462fd3e560e9e3107eef3955dca8e86",
         "jobs": {
             "scan": "5e7f7f963038aae4719ec4200574a74a7be40aeb6ddc4502acea2f6844043ddf"
+        }
+    },
+    # Task 489152fa (PLAN-489152fa-B5a §七 PR-C): the one-off Whimwren bootstrap (probe / create / secrets-dry-run),
+    # manual dispatch only, on the release job's hosted image; deleted with the file after PR-B merges.
+    # 任务 489152fa（PLAN-489152fa-B5a §七 PR-C）：bootstrap 作业加作业级 if（只在 main 上跑），第 17 行注释改写为
+    # 不含 secrets. 前缀（was control d6eacd81…, bootstrap 3164b3aa…）；其余字节不变。
+    "whimwren-cloud-bootstrap.yml": {
+        "control_sha256": "f601daf6b50c4e9f76f6dc2d85f159a7f7956a726ab995ca31cb4d9b576b88ad",
+        "jobs": {
+            "bootstrap": "39efaf3f5e57c15bf28dc96216a8974a000997cf2ccba6d91055b3e85e0dd206"
         }
     }
 }

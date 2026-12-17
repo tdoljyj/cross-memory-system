@@ -623,12 +623,16 @@ class LongTermHostedTests(unittest.TestCase):
                           ("clued-cloud-release-recover.yml", "halt"),
                           # Task 51776de0: the fleet publish called workflow.
                           ("clued-fleet-publish.yml", "plan"), ("clued-fleet-publish.yml", "previous-interfaces"),
-                          ("clued-fleet-publish.yml", "fleet-publish")})
-        # 报告计数含发布工作流由注册表派生的两个长期托管作业（表里 15 + 派生 2；任务 f6c8dcd7 删 revoke，22→21；B4-2 删抄值 4 个，21→17）。
-        self.assertEqual(report["long_term_hosted_jobs"], 17)
+                          ("clued-fleet-publish.yml", "fleet-publish"),
+                          # Task 489152fa (PLAN-489152fa-B5a §七 PR-C): the one-off Whimwren bootstrap, deleted with the
+                          # file after PR-B merges.
+                          ("whimwren-cloud-bootstrap.yml", "bootstrap")})
+        # 报告计数含发布工作流由注册表派生的两个长期托管作业（表里 15 + 派生 2；任务 f6c8dcd7 删 revoke，22→21；B4-2 删抄值 4 个，21→17；任务 489152fa 加一次性 bootstrap 1 个，17→18）。
+        self.assertEqual(report["long_term_hosted_jobs"], 18)
         self.assertEqual(policy.LONG_TERM_HOSTED_RUNNERS,
                          {"clued-boarding.yml": "ubuntu-24.04", "clued-vuln-scan.yml": "ubuntu-24.04",
-                          "clued-cloud-release-recover.yml": "ubuntu-24.04", "clued-fleet-publish.yml": "ubuntu-24.04"})
+                          "clued-cloud-release-recover.yml": "ubuntu-24.04", "clued-fleet-publish.yml": "ubuntu-24.04",
+                          "whimwren-cloud-bootstrap.yml": "ubuntu-24.04"})
         self.assertEqual(policy.LONG_TERM_HOSTED_JOB_RUNNERS,
                          {("clued-boarding.yml", "affected-part-windows"): "windows-2025",
                           ("clued-cloud-production-release.yml", "previous-interfaces"): "windows-2025",

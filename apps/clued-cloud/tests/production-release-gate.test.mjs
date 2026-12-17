@@ -1170,6 +1170,8 @@ test('production deploy and attestation secrets are read only by main-only clued
     'clued-storage-executor-window.yml:open',
     'clued-storage-executor-window.yml:close',
     'clued-storage-read-config.yml:configure',
+    // Task 489152fa (PLAN-489152fa-B5a §七 PR-C): the one-off Whimwren bootstrap, main only; deleted with the file after PR-B merges.
+    'whimwren-cloud-bootstrap.yml:bootstrap',
   ]);
 });
 
