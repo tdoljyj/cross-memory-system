@@ -2765,9 +2765,11 @@ test("owner review: the workflows on main that hold an environment are exactly t
   // Task 7ed7aa16: the migrate-on-main plan reads production applied history read-only in clued-release.
   // Task cbe653ca: the JIT runner deploy reads the Cloudflare token from clued-ci-jit (main only).
   // Task 6794b63f: the release recover job rolls production back under the release lock in clued-release.
+  // Task 489152fa (PLAN-489152fa-B5a §七 PR-C): the one-off Whimwren bootstrap runs under whimwren-release; deleted
+  // with the file after PR-B merges, and this list shrinks back with it.
   assert.deepEqual(holders, ["clued-ci-runner-jit-deploy.yml", "clued-ci-usage-report.yml", "clued-cloud-production-release.yml", "clued-cloud-release-recover.yml", "clued-currentness-post-deploy-attestation.yml", "clued-fleet-publish.yml",
     "clued-handover-disposable-idle.yml", "clued-handover-external-qualification.yml", "clued-integration-runtime-config.yml", "clued-merge-reconcile.yml", "clued-migrate-on-main.yml", "clued-native617-admission-dispatch.yml", "clued-release-tags.yml", "clued-storage-executor-window.yml", "clued-storage-read-config.yml", "clued-train-hosted.yml",
-    "clued-work-admission.yml"]);
+    "clued-work-admission.yml", "whimwren-cloud-bootstrap.yml"]);
 });
 
 test("evaluate (re-review 7, MAJOR-3): a protected change is admitted only with an Owner Grant on its head", async () => {

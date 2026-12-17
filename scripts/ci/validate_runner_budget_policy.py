@@ -401,7 +401,9 @@ LONG_TERM_HOSTED_RUNNER = "ubuntu-slim"
 LONG_TERM_HOSTED_RUNNERS = {"clued-boarding.yml": "ubuntu-24.04", "clued-vuln-scan.yml": "ubuntu-24.04",
                             "clued-cloud-release-recover.yml": "ubuntu-24.04",
                             # Task 51776de0 (PLAN-51776de0-prB-20261214 1): the fleet publish called workflow, on the release job's image.
-                            "clued-fleet-publish.yml": "ubuntu-24.04"}
+                            "clued-fleet-publish.yml": "ubuntu-24.04",
+                            # Task 489152fa (PLAN-489152fa-B5a §七 PR-C): the one-off Whimwren bootstrap, on the release job's image; deleted with the file after PR-B.
+                            "whimwren-cloud-bootstrap.yml": "ubuntu-24.04"}
 # K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): one job of a long-term hosted workflow on another hosted label: the
 # affected tests' Windows group is windows-2025. A job this table does not name stays on LONG_TERM_HOSTED_RUNNERS.
 # Task 976a131c PR-2 (PLAN-replay-contract-placement-20261204 §2): the production release's preflight replay job runs the
@@ -499,6 +501,14 @@ LONG_TERM_HOSTED_JOBS = {
         "control_sha256": "af59ecb4f8d137cdf752ae62fa20e5024462fd3e560e9e3107eef3955dca8e86",
         "jobs": {
             "scan": "5e7f7f963038aae4719ec4200574a74a7be40aeb6ddc4502acea2f6844043ddf"
+        }
+    },
+    # Task 489152fa (PLAN-489152fa-B5a §七 PR-C): the one-off Whimwren bootstrap (probe / create / secrets-dry-run),
+    # manual dispatch only, on the release job's hosted image; deleted with the file after PR-B merges.
+    "whimwren-cloud-bootstrap.yml": {
+        "control_sha256": "d6eacd8117741a5ab69c569adc128e5d8ab9c44f8e4fab49a582e4fe121860eb",
+        "jobs": {
+            "bootstrap": "b6c4ccbb64f2fec77540879c6e560aec43b0769d1be343802029dbaba50d1439"
         }
     }
 }
