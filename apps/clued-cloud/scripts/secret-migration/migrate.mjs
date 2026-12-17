@@ -110,12 +110,12 @@ async function main() {
   try {
     const { publicKey, privateKey } = await generateRecipient();
     const nonce = randomBytes(24).toString('hex');
-    const module = buildExportModule(readFileSync(path.join(here, 'export-worker.mjs'), 'utf8'),
+    const exportModule = buildExportModule(readFileSync(path.join(here, 'export-worker.mjs'), 'utf8'),
       { publicKey, notAfterMs: Date.now() + EXPORT_LIFETIME_MS, nonce });
     writeFileSync(path.join(workDir, 'seal.mjs'), readFileSync(path.join(here, 'seal.mjs')));
     // The export module asks secret-names.mjs which names move, so the list lives in exactly one place.
     writeFileSync(path.join(workDir, 'secret-names.mjs'), readFileSync(path.join(here, 'secret-names.mjs')));
-    writeFileSync(path.join(workDir, 'export.mjs'), module);
+    writeFileSync(path.join(workDir, 'export.mjs'), exportModule);
     const config = path.join(workDir, 'wrangler.export.jsonc');
     writeFileSync(config, JSON.stringify({ name: oldWorker, main: './export.mjs', compatibility_date: '2026-08-23', workers_dev: true, preview_urls: true }));
     const up = wrangler(['versions', 'upload', '--config', config, '--message', 'temporary secret export (Task 489152fa)']);
