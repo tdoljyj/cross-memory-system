@@ -509,10 +509,11 @@ LONG_TERM_HOSTED_JOBS = {
     # 不含 secrets. 前缀（was control d6eacd81…, bootstrap 3164b3aa…）；其余字节不变。
     # 任务 489152fa B5a PR-B1：加 secrets-move 模式（确认串 move-whimwren-secrets）和搬运步骤，只读列名步骤对两个
     # 模式都跑（was control f601daf6…, bootstrap 39efaf3f…）。
+    # 任务 489152fa B5a PR-B1 第 1 轮返修：secrets-move 步骤给 migrate.mjs 传第三参 wrangler.production.jsonc（was bootstrap 9f9d4ecc…）。
     "whimwren-cloud-bootstrap.yml": {
         "control_sha256": "3134de8169509a8559e4360ee4730a0ab6cf84ee6ef7da9f51974eb5007b207e",
         "jobs": {
-            "bootstrap": "9f9d4ecca5c7ee273455d40043d36af5ef77b843f4f41121c2e9ba88eabb998c"
+            "bootstrap": "3d813223ccb7b117871771752119e0ca0302e21c5d819c95fa9762b5365d0a6d"
         }
     }
 }
