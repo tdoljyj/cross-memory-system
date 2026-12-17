@@ -13,6 +13,11 @@ name: whimwren-cloud-bootstrap
 #   secrets-dry-run (S2 drill) reads secret NAMES only (wrangler secret list) for the three old and three new Workers
 #                  and prints the old -> new mapping with gaps. No secret value is ever printed, stored or passed
 #                  through an agent; this file names secrets only.
+#   secrets-move    (S2 run) the same reads, then the one-time move: apps/clued-cloud/scripts/secret-migration/
+#                  migrate.mjs seals the old Workers' movable names in a temporary version that is never deployed,
+#                  puts each value on the new Worker under its new name, and reads the new names back (it fails when
+#                  one is missing). It writes secrets and one temporary version only; it deletes nothing and touches
+#                  no domain, route, queue or bucket. The old Workers stay read-only and keep their own secrets.
 # It does NOT touch any clued-* Worker, old queue, old bucket, custom domain or route, and it never deploys real code.
 # Cloudflare credentials: the deploy token WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 (a repository environment
 # secret, read only inside the job below) and the variable WHIMWREN_CLOUDFLARE_ACCOUNT_ID only.
@@ -23,7 +28,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: probe = read-only inventory; create = queue + bucket + three shells; secrets-dry-run = secret name list only
+        description: probe = read-only inventory; create = queue + bucket + three shells; secrets-dry-run = secret name list only; secrets-move = one-time name move
         type: choice
         required: true
         default: probe
@@ -31,8 +36,9 @@ on:
           - probe
           - create
           - secrets-dry-run
+          - secrets-move
       confirm:
-        description: create mode only; must equal create-whimwren-shells or the job stops at the first step
+        description: create and secrets-move modes only; create-whimwren-shells or move-whimwren-secrets, else the job stops at the first step
         type: string
         required: false
         default: ''
@@ -92,12 +98,16 @@ jobs:
         run: |
           set -euo pipefail
           case "$BOOTSTRAP_MODE" in
-            probe|create|secrets-dry-run) ;;
+            probe|create|secrets-dry-run|secrets-move) ;;
             *) echo "::error::unknown mode: $BOOTSTRAP_MODE"; exit 1 ;;
           esac
           # create writes to Cloudflare: it only proceeds with the exact confirmation string.
           if [ "$BOOTSTRAP_MODE" = create ] && [ "$BOOTSTRAP_CONFIRM" != create-whimwren-shells ]; then
             echo "::error::mode=create requires confirm=create-whimwren-shells"; exit 1
+          fi
+          # secrets-move writes to Cloudflare too: the same rule, its own string.
+          if [ "$BOOTSTRAP_MODE" = secrets-move ] && [ "$BOOTSTRAP_CONFIRM" != move-whimwren-secrets ]; then
+            echo "::error::mode=secrets-move requires confirm=move-whimwren-secrets"; exit 1
           fi
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "::error::WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 is empty"; exit 1; fi
           if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then echo "::error::WHIMWREN_CLOUDFLARE_ACCOUNT_ID is empty"; exit 1; fi
@@ -286,9 +296,26 @@ jobs:
             exit 1
           fi
           echo "all three new names serve one version at 100%; queue and bucket present" >> "$GITHUB_STEP_SUMMARY"
+      # ---------------------------------------------------------------- secrets-move (S2 run): the one-time move.
+      # Writes: one temporary version of the old Worker that is never deployed, and one secret per movable name on
+      # the new Worker. The values pass through the job's memory only; the step prints names.
+      - name: Move the old Worker's secret names to the new Worker
+        if: ${{ inputs.mode == 'secrets-move' && steps.guard.outcome == 'success' }}
+        timeout-minutes: 15
+        env:
+          BASH_ENV: ''
+          NODE_OPTIONS: ''
+          CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          # clued-cloud is read here (the export version and its names); nothing on it is changed or removed.
+          "$CLUED_NODE_BIN" scripts/secret-migration/migrate.mjs clued-cloud whimwren-cloud
       # ---------------------------------------------------------------- secrets-dry-run (S2 drill): names only.
+      # The same read-only listing is the read-back evidence of secrets-move, so both modes run it.
       - name: List secret names for the old and new Workers
-        if: ${{ inputs.mode == 'secrets-dry-run' && steps.guard.outcome == 'success' }}
+        if: ${{ (inputs.mode == 'secrets-dry-run' || inputs.mode == 'secrets-move') && steps.guard.outcome == 'success' }}
         timeout-minutes: 5
         env:
           BASH_ENV: ''

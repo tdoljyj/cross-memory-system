@@ -507,10 +507,12 @@ LONG_TERM_HOSTED_JOBS = {
     # manual dispatch only, on the release job's hosted image; deleted with the file after PR-B merges.
     # 任务 489152fa（PLAN-489152fa-B5a §七 PR-C）：bootstrap 作业加作业级 if（只在 main 上跑），第 17 行注释改写为
     # 不含 secrets. 前缀（was control d6eacd81…, bootstrap 3164b3aa…）；其余字节不变。
+    # 任务 489152fa B5a PR-B1：加 secrets-move 模式（确认串 move-whimwren-secrets）和搬运步骤，只读列名步骤对两个
+    # 模式都跑（was control f601daf6…, bootstrap 39efaf3f…）。
     "whimwren-cloud-bootstrap.yml": {
-        "control_sha256": "f601daf6b50c4e9f76f6dc2d85f159a7f7956a726ab995ca31cb4d9b576b88ad",
+        "control_sha256": "3134de8169509a8559e4360ee4730a0ab6cf84ee6ef7da9f51974eb5007b207e",
         "jobs": {
-            "bootstrap": "39efaf3f5e57c15bf28dc96216a8974a000997cf2ccba6d91055b3e85e0dd206"
+            "bootstrap": "9f9d4ecca5c7ee273455d40043d36af5ef77b843f4f41121c2e9ba88eabb998c"
         }
     }
 }
