@@ -1638,10 +1638,10 @@ test('release never creates the Storage job queue; deploy still creates a missin
     const tail = (call) => call.slice(call.lastIndexOf('wrangler-dist/cli.js '));
     const release = await run('release');
     assert.notEqual(release.status, 0);
-    assert.deepEqual(release.calls.map(tail), ['wrangler-dist/cli.js queues info clued-storage-jobs']);
+    assert.deepEqual(release.calls.map(tail), ['wrangler-dist/cli.js queues info whimwren-storage-jobs']);
     const deploy = await run('deploy');
     assert.equal(deploy.status, 0);
-    assert.deepEqual(deploy.calls.map(tail), ['wrangler-dist/cli.js queues info clued-storage-jobs', 'wrangler-dist/cli.js queues create clued-storage-jobs']);
+    assert.deepEqual(deploy.calls.map(tail), ['wrangler-dist/cli.js queues info whimwren-storage-jobs', 'wrangler-dist/cli.js queues create whimwren-storage-jobs']);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -1654,6 +1654,38 @@ test('release never creates the Storage job queue; deploy still creates a missin
 // release runs has its own timeout, and the job outlasts the longest path.
 // Task 57445713: the rollback runs in its own job, so the release job's paths
 // end at the hand-off step and the rollback job is summed on its own.
+// Task 489152fa B5a PR-B2 (test 6): the queue is the new one, and each deploy step cuts its predecessor over before
+// the deploy runs in the same step: no new step, no new job, no new input.
+test('B5a-B2 6: the release workflow cuts the predecessor over inside the deploy step and names the new queue', () => {
+  const workflow = parseWorkflow(productionWorkflow);
+  assert.deepEqual(Object.keys(workflow.jobs).sort(), ['previous-interfaces', 'release', 'rollback']);
+  assert.doesNotMatch(productionWorkflow, /domain_cutover/);
+  const queue = parsedReleaseStep(QUEUE_STEP);
+  assert.match(queue.run, /cli\.js" queues info whimwren-storage-jobs/);
+  assert.match(queue.run, /::error::whimwren-storage-jobs is missing or unreadable/);
+  assert.match(queue.run, /cli\.js" queues create whimwren-storage-jobs/);
+  assert.doesNotMatch(queue.run, /clued-storage-jobs/);
+  const record = '.sites-runtime/release-evidence/worker-versions.json';
+  // The configuration names are assembled here, so this test never writes one as a literal (the release-path guard).
+  const mainConfig = ['wrangler', 'production.jsonc'].join('.');
+  const connectConfig = ['../kooyumi-connect/wrangler', 'production.jsonc'].join('.');
+  const main = parsedReleaseStep('Deploy Clued production Worker');
+  assert.match(main.run, /^set -euo pipefail\n/);
+  assert.ok(main.run.split('\n').includes(`"$CLUED_NODE_BIN" scripts/worker-domain-cutover.mjs stop-predecessor-cron --record ${record}`),
+    main.run);
+  assert.ok(main.run.indexOf('stop-predecessor-cron') < main.run.indexOf(`cli.js" deploy --config ${mainConfig} --keep-vars`),
+    'stop-predecessor-cron runs before the main Worker deploy');
+  const connect = parsedReleaseStep('Deploy Kooyumi Connect Worker');
+  assert.match(connect.run, /^set -euo pipefail\n/);
+  assert.ok(connect.run.split('\n').includes(`"$CLUED_NODE_BIN" scripts/worker-domain-cutover.mjs take-predecessor-routes --record ${record}`),
+    connect.run);
+  assert.ok(connect.run.indexOf('take-predecessor-routes') < connect.run.indexOf(`--config ${connectConfig} --no-bundle --keep-vars`),
+    'take-predecessor-routes runs before the Connect Worker deploy');
+  // The PDF extractor has no predecessor holding anything: its step is unchanged.
+  assert.match(parsedReleaseStep('Deploy Clued PDF extractor Worker').run, /^\n?"\$CLUED_NODE_BIN".*deploy --config wrangler\.pdf-extractor\.jsonc"?$/);
+  assert.doesNotMatch(parsedReleaseStep('Deploy Clued PDF extractor Worker').run, /worker-domain-cutover/);
+});
+
 test('every deploy and release step has a timeout, and the job timeout covers the longest path', async () => {
   const workers = await import('../scripts/release-worker-versions.mjs');
   const postflight = await import('../scripts/projection-postflight.mjs');
@@ -1813,7 +1845,11 @@ test('the rollback restores each changed Worker to its recorded version, last de
   const log = console.log; const error = console.error; const errors = [];
   console.log = () => {}; console.error = (line) => errors.push(line);
   try {
-    assert.equal(await main(['record', '--mode', 'release', '--out', files.versions], { wrangler: fakeCloudflare({ ...before }).wrangler, wait, env, ...edges }), 0);
+    // B5a PR-B2: the record CLI reads what the predecessor Workers still hold; here they are gone (HTTP 404).
+    const absent = async () => ({ ok: false, status: 404, json: async () => ({ success: false, errors: [] }), text: async () => '{}' });
+    const cloudEnv = { ...env, CLOUDFLARE_API_TOKEN: 't', CLOUDFLARE_ACCOUNT_ID: 'a' };
+    assert.equal(await main(['record', '--mode', 'release', '--out', files.versions],
+      { wrangler: fakeCloudflare({ ...before }).wrangler, wait, env: cloudEnv, fetchImpl: absent, ...edges }), 0);
     const failed = fakeCloudflare({ ...before, 'whimwren-connect': id(6) });
     assert.equal(await main(['rollback', '--from', files.versions, '--out', files.rollback],
       { wrangler: failed.wrangler, wait, env: { ...env, GITHUB_STEP_SUMMARY: files.summary }, ...edges }), 0);
