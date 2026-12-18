@@ -233,14 +233,18 @@ test("I3: a state value that is not exactly one of the three, a missing, unreada
   // Left out: the hard cap is 120. A byte order mark is not an error (review NIT-1).
   assert.equal(loadPolicy(mutate((d) => { delete d.merge_slot_hard_cap_minutes; })).policy.merge_slot_hard_cap_minutes, 120);
   assert.deepEqual(loadPolicy(`\uFEFF${COMPATIBILITY_POLICY_TEXT}`).errors, []);
-  // \u620A\u2032: the boarding list. Left out: the default (clued-boarding.yml's four light jobs — K7b adds affected-tests, PLAN-pr-to-merge-latency-20261202 §2 A1); a
+  // \u620A\u2032: the boarding list. Left out: the default (whimwren-boarding.yml's four light jobs — K7b adds affected-tests, PLAN-pr-to-merge-latency-20261202 §2 A1); a
   // list given replaces it; a malformed one fails the file.
   assert.deepEqual(loadPolicy(mutate((d) => { delete d.boarding; })).policy.boarding, BOARDING_DEFAULT);
   assert.deepEqual(BOARDING_DEFAULT.map((e) => `${e.check}@${e.workflow}#${e.job}/${e.app}`), [
+    "gitleaks@.github/workflows/whimwren-boarding.yml#gitleaks/15368", "trivy@.github/workflows/whimwren-boarding.yml#trivy/15368",
+    "contract-placement@.github/workflows/whimwren-boarding.yml#contract-placement/15368",
+    "affected-tests@.github/workflows/whimwren-boarding.yml#affected-tests/15368",
+    // B4 batch 1 transition rows, deleted in batch 3: the old path, so pull requests opened before the rename still board.
     "gitleaks@.github/workflows/clued-boarding.yml#gitleaks/15368", "trivy@.github/workflows/clued-boarding.yml#trivy/15368",
     "contract-placement@.github/workflows/clued-boarding.yml#contract-placement/15368",
     "affected-tests@.github/workflows/clued-boarding.yml#affected-tests/15368"]);
-  const own = [{ check: "gitleaks", workflow: ".github/workflows/clued-boarding.yml", job: "gitleaks", app: 15368 }];
+  const own = [{ check: "gitleaks", workflow: ".github/workflows/whimwren-boarding.yml", job: "gitleaks", app: 15368 }];
   assert.deepEqual(loadPolicy(mutate((d) => { d.boarding = own; })).policy.boarding, own);
   for (const [name, value] of [["empty", []], ["not a list", {}], ["an unknown key", [{ ...own[0], extra: 1 }]],
     ["a workflow elsewhere", [{ ...own[0], workflow: "scripts/x.yml" }]], ["no App", [{ ...own[0], app: 0 }]], ["no job", [{ ...own[0], job: "" }]]]) {
@@ -279,17 +283,20 @@ test("boarding: no check or job of BOARDING_DEFAULT collides with a ruleset requ
     }
   }
   const affected = BOARDING_DEFAULT.filter((entry) => entry.check === "affected-tests");
-  assert.equal(affected.length, 1, "BOARDING_DEFAULT holds exactly one affected-tests entry (K7b)");
-  assert.equal(affected[0].workflow, ".github/workflows/clued-boarding.yml",
-    "affected-tests boards on clued-boarding.yml, never on a ruleset workflow");
+  assert.deepEqual(affected.map((entry) => entry.workflow), [".github/workflows/whimwren-boarding.yml", ".github/workflows/clued-boarding.yml"],
+    "affected-tests boards on whimwren-boarding.yml (plus the batch-1 transition row on the old path), never on a ruleset workflow");
 });
 
 // 9fa79920 (framework revision 33): the early-red verdict rests on "any part red -> the aggregate is red". The parts prefix of the
-// affected-tests entry is the single source; this keeps it equal to what clued-boarding.yml's affected-tests actually aggregates.
-test("boarding: the affected-tests parts prefix matches clued-boarding.yml's matrix jobs and the aggregate's needs and rule", () => {
-  const text = fs.readFileSync(new URL("../../.github/workflows/clued-boarding.yml", import.meta.url), "utf8");
+// affected-tests entry is the single source; this keeps it equal to what whimwren-boarding.yml's affected-tests actually aggregates.
+test("boarding: the affected-tests parts prefix matches whimwren-boarding.yml's matrix jobs and the aggregate's needs and rule", () => {
+  const text = fs.readFileSync(new URL("../../.github/workflows/whimwren-boarding.yml", import.meta.url), "utf8");
   const prefix = BOARDING_DEFAULT.find((entry) => entry.check === "affected-tests").parts;
   assert.ok(prefix, "affected-tests entry carries parts");
+  for (const entry of BOARDING_DEFAULT.filter((e) => e.workflow === ".github/workflows/clued-boarding.yml")) {
+    const twin = BOARDING_DEFAULT.find((e) => e.workflow === ".github/workflows/whimwren-boarding.yml" && e.check === entry.check);
+    assert.deepEqual({ ...entry, workflow: twin.workflow }, twin, "old path transition row mirrors the new row; delete both this and the rows in batch 3");
+  }
   const jobsBlock = text.slice(text.search(/^jobs:/m));
   const blocks = jobsBlock.split(/\n(?=  [A-Za-z0-9_-]+:\n)/).map((block) => block.replace(/^\n/, ""));
   const idOf = (block) => /^\s*([A-Za-z0-9_-]+):/.exec(block)?.[1];

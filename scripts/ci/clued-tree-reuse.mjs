@@ -40,7 +40,7 @@ export const TARGETS = Object.freeze({
     job: 'Information Flow E2E over the local Worker and Supabase stack',
     steps: ['Run the Information Flow E2E harness', 'Recompute normalized evidence digests'],
   },
-  // 戊′ (PLAN-cicd-endstate-v3-20261130 §1.3): the light checks run on the PR head (clued-boarding.yml), not on S or main, so
+  // 戊′ (PLAN-cicd-endstate-v3-20261130 §1.3): the light checks run on the PR head (whimwren-boarding.yml), not on S or main, so
   // jobs (what a run of S has) leaves them out. prRunJobs: the jobs a PR run of this workflow had (the PR-run proofs below); 丁′
   // ended PR runs of it, so only recorded runs have them, and the list goes with those proofs when they are deleted.
   'clued-required-tests.yml': { proof: 'ancestry', jobs: Object.freeze(['whimwren-cloud-tests', 'ci-suites', 'migration-verify']),

@@ -108,7 +108,7 @@ const REAL_PREDECESSOR_RECORD = Object.freeze({
 });
 const releaseSucceeded = [{ name: 'release', conclusion: 'success',
   steps: [{ name: 'Deploy Clued PDF extractor Worker', number: 1, conclusion: 'success' }] }];
-const runOf = (id, status, conclusion) => ({ id, path: '.github/workflows/clued-cloud-production-release.yml', event: 'workflow_dispatch',
+const runOf = (id, status, conclusion) => ({ id, path: '.github/workflows/whimwren-cloud-production-release.yml', event: 'workflow_dispatch',
   head_branch: 'main', status, conclusion, run_attempt: 1, repository: { full_name: 'o/r' }, head_repository: { full_name: 'o/r' } });
 
 test('B5a-B2 2: a predecessor-name record of an ended run recovers nothing; of a run still going it fails closed', async () => {

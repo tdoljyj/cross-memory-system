@@ -1,5 +1,5 @@
 // The test jobs' offline trusted base export: the three folders at the local commit, and a missing commit is a local
-// candidate diagnostic. (T7/T8 of the former trivy-cache.test.mjs. 戊′ moved trivy to clued-boarding.yml on GitHub-hosted
+// candidate diagnostic. (T7/T8 of the former trivy-cache.test.mjs. 戊′ moved trivy to whimwren-boarding.yml on GitHub-hosted
 // machines, which download the DB on every run, so the node DB cache helper scripts/ci/trivy-cache.mjs and its tests went
 // with the self-hosted job.)
 import assert from 'node:assert/strict';

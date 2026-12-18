@@ -470,7 +470,7 @@ export const GATE_JOB_SHA256 = new Set([
   "d32a62b46e757409b06f6b855eb98023570db537629764741fc65a01cc2f27e6",
 ]);
 const WORKFLOW_FILE = /^\.github\/workflows\/[^/]+\.ya?ml$/;
-export const PRODUCTION_PUBLISHER_WORKFLOW = ".github/workflows/clued-cloud-production-release.yml";
+export const PRODUCTION_PUBLISHER_WORKFLOW = ".github/workflows/whimwren-cloud-production-release.yml";
 export const PLACEMENT_WORKFLOW = ".github/workflows/contract-placement.yml";
 const PLACEMENT_PREDECESSOR_BLOB = "90c632e917de5c84a3d8fb49e634f624703139cd";
 // Prior local candidate only; never represented as a published main generation.

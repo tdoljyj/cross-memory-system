@@ -22,7 +22,7 @@ const generate = () => webcrypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5',
 const pair = await generate(), stranger = await generate();
 const jwk = { ...(await webcrypto.subtle.exportKey('jwk', pair.publicKey)), kid: 'k1', use: 'sig' };
 const passedOn = { repository_id: '12345', repository: 'o/r', environment: contract.environment,
-  job_workflow_ref: 'o/r/.github/workflows/clued-train-hosted.yml@refs/heads/main' };
+  job_workflow_ref: 'o/r/.github/workflows/whimwren-train-hosted.yml@refs/heads/main' };
 const claimsOf = (changes = {}) => ({ iss: contract.issuer, aud: contract.audience, exp: NOW / 1000 + 300, nbf: NOW / 1000 - 60,
   sub: 'not passed on', ...passedOn, ...changes });
 async function token(claims = claimsOf(), { kid = 'k1', key = pair.privateKey, alg = 'RS256' } = {}) {

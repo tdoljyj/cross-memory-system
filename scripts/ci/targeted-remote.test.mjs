@@ -139,23 +139,23 @@ test('用例 3：push 触发都有分支过滤且不匹配 clued-test/**；workf
   }
 });
 
-test('用例 2：全仓库只有 clued-targeted-tests.yml 与 clued-boarding.yml 的运行步骤设 CLUED_CI_TARGETED_REMOTE，值是 hosted；clued-targeted-tests.yml 不拿令牌，clued-boarding.yml 只有 affected-plan 的两步实测秒数拿只读令牌', () => {
+test('用例 2：全仓库只有 clued-targeted-tests.yml 与 whimwren-boarding.yml 的运行步骤设 CLUED_CI_TARGETED_REMOTE，值是 hosted；clued-targeted-tests.yml 不拿令牌，whimwren-boarding.yml 只有 affected-plan 的两步实测秒数拿只读令牌', () => {
   const root = path.join(ROOT, '.github');
   const setters = readdirSync(root, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
     .map((entry) => path.join(entry.parentPath ?? entry.path, entry.name))
     .filter((file) => readFileSync(file, 'utf8').includes('CLUED_CI_TARGETED_REMOTE'))
     .map((file) => path.relative(root, file).replaceAll('\\', '/')).sort();
-  assert.deepEqual(setters, ['workflows/clued-boarding.yml', 'workflows/' + WORKFLOW]);
+  assert.deepEqual(setters, ['workflows/' + WORKFLOW, 'workflows/whimwren-boarding.yml']);
   const text = readWorkflow(WORKFLOW);
   const step = stepBlock(jobs(text).get('hosted'), 'Run the named files');
   assert.ok(step, '有运行步骤');
   assert.ok(step.includes('\n          CLUED_CI_TARGETED_REMOTE: hosted\n'), '变量设在运行步骤的 env 里，值 hosted');
   assert.equal(text.split('CLUED_CI_TARGETED_REMOTE').length, 2, 'clued-targeted-tests.yml 整份只设一处');
   assert.doesNotMatch(text, /github\.token|GH_TOKEN/, '托管作业不拿令牌');
-  // K7b（PLAN-pr-to-merge-latency-20261202 §2 A1）：clued-boarding.yml 的 affected-part 与 affected-part-windows
+  // K7b（PLAN-pr-to-merge-latency-20261202 §2 A1）：whimwren-boarding.yml 的 affected-part 与 affected-part-windows
   // 两个运行步骤各设一处，值都是 hosted；设置方就这两个文件。
-  const boarding = readWorkflow('clued-boarding.yml');
-  assert.equal(boarding.split('CLUED_CI_TARGETED_REMOTE').length, 3, 'clued-boarding.yml 整份只设两处');
+  const boarding = readWorkflow('whimwren-boarding.yml');
+  assert.equal(boarding.split('CLUED_CI_TARGETED_REMOTE').length, 3, 'whimwren-boarding.yml 整份只设两处');
   for (const id of ['affected-part', 'affected-part-windows']) {
     const run = stepBlock(jobs(boarding).get(id), 'Run the affected files');
     assert.ok(run, `${id} 有运行步骤`);
@@ -188,7 +188,7 @@ test('用例 2：全仓库只有 clued-targeted-tests.yml 与 clued-boarding.yml
     assert.ok(rest.includes(step), `${name}：步骤原文可定位`);
     rest = rest.replace(step, '');
   }
-  assert.doesNotMatch(rest, TOKEN, 'clued-boarding.yml 别处不引用令牌');
+  assert.doesNotMatch(rest, TOKEN, 'whimwren-boarding.yml 别处不引用令牌');
 });
 
 test('用例 2：GITHUB_ACTIONS 下 --run-files 只在 CLUED_CI_TARGETED_REMOTE 是 hosted 或 node 且 --only-named 时放行，且只跑点名文件', (t) => {

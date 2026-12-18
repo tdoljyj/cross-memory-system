@@ -1,4 +1,4 @@
-name: clued-ci-runner-heartbeat
+name: whimwren-ci-runner-heartbeat
 
 on:
   schedule:
@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: clued-ci-runner-heartbeat
+  group: whimwren-ci-runner-heartbeat
   cancel-in-progress: false
 
 # Task 8f1b1d80: red-and-behind-main self-heal probe. Comment-only line; workflow behaviour is unchanged.

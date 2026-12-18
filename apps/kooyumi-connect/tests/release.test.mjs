@@ -244,7 +244,7 @@ test('Connect postflight fails with the final contract error after the new commi
 test('Connect joins the existing main production release after its Grant and main/PDF verification', async () => {
   const require = createRequire(new URL('../../clued-cloud/package.json', import.meta.url));
   const { parse } = require('yaml');
-  const workflow = parse(await readFile(new URL('../../../.github/workflows/clued-cloud-production-release.yml', import.meta.url), 'utf8'));
+  const workflow = parse(await readFile(new URL('../../../.github/workflows/whimwren-cloud-production-release.yml', import.meta.url), 'utf8'));
   const job = workflow.jobs.release, steps = job.steps, index = name => steps.findIndex(step => step.name === name);
   assert.match(job.if, /github\.ref == 'refs\/heads\/main'/);
   assert.match(job.if, /github\.actor == github\.repository_owner/);
@@ -254,7 +254,7 @@ test('Connect joins the existing main production release after its Grant and mai
   // Task 57445713 (PLAN-57445713-cancel-grace-20261211 甲 3): a dispatched or pushed release holds the workflow's group, so
   // the rollback job after the release job is inside the lock too; a called migrate keeps the release job's own group (a
   // called workflow's top-level group is not known to hold for a call). Neither cancels a release in progress.
-  assert.match(workflow.concurrency.group, /\|\| 'clued-cloud-production-release' \}\}$/);
+  assert.match(workflow.concurrency.group, /\|\| 'whimwren-cloud-production-release' \}\}$/);
   assert.equal(workflow.concurrency['cancel-in-progress'], false);
   assert.equal(job.concurrency['cancel-in-progress'], false);
   const ordered = ['Verify and build Kooyumi Connect release source', 'Verify database prerequisites and record projection state',

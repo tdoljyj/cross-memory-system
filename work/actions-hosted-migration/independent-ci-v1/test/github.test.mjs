@@ -599,7 +599,7 @@ test('块 C：没有评论端口——不导出评论标记，托管执行者端
 // 块 H（任务 1c677eab，12-03 #1475 现场缺陷）：带条件的运行列表会滞后（同一 head 的 clued-boarding 运行 30 分钟后
 // 仍 total_count 0），而 `GET /commits/<sha>/check-runs` 立刻就有它的作业。readHeadWorkflowJobs 因此在带条件列表之外
 // 从该 head 的检查运行取运行号，两路取并集。
-const BOARDING_WORKFLOW = '.github/workflows/clued-boarding.yml';
+const BOARDING_WORKFLOW = '.github/workflows/whimwren-boarding.yml';
 const runRow = (id, runNumber, extra = {}) => ({ id, run_number: runNumber, run_attempt: 1, head_sha: HEAD,
   event: 'pull_request', path: BOARDING_WORKFLOW, ...extra });
 const jobRow = (runId, name, conclusion) => ({ run_id: runId, name, status: 'completed', conclusion });
@@ -609,7 +609,7 @@ function headJobsPort({ listRuns = [], runs = {}, jobs = {} } = {}) {
   const actionsRequest = async (route) => {
     calls.push(route);
     const parsed = new URL(route, 'https://api.github.com');
-    if (parsed.pathname === '/actions/workflows/clued-boarding.yml/runs') return { total_count: listRuns.length, workflow_runs: listRuns };
+    if (parsed.pathname === '/actions/workflows/whimwren-boarding.yml/runs') return { total_count: listRuns.length, workflow_runs: listRuns };
     const one = parsed.pathname.match(/^\/actions\/runs\/(\d+)$/);
     if (one && Object.hasOwn(runs, one[1])) {
       const answer = runs[one[1]];

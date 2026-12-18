@@ -105,11 +105,11 @@ const rulesFor = app => Object.freeze([
 // it is the server's configured (sealed) source whatever code the tick runs (M/20261130150000 exempts the executor from the source
 // check, keeps the configured source on every batch row and echoes the tick's own digest on the probe).
 // 戊′ (v3 §2.2): every member head starts past the boarding gate (the hosted admission's check of the executor App green and the three
-// light checks green in clued-boarding.yml); a case changes a head's boarding runs, its draft flag, its paths, main's files.
-const BOARDING_WF = '.github/workflows/clued-boarding.yml';
+// light checks green in whimwren-boarding.yml); a case changes a head's boarding runs, its draft flag, its paths, main's files.
+const BOARDING_WF = '.github/workflows/whimwren-boarding.yml';
 const lightJobs = (prefix = '', verdicts = {}) => ['gitleaks', 'trivy', 'contract-placement'].map(name => ({ name: prefix + name,
   status: verdicts[name] === 'pending' ? 'in_progress' : 'completed', conclusion: verdicts[name] === 'pending' ? null : verdicts[name] ?? 'success' }));
-// K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): clued-boarding.yml carries a fourth light job, affected-tests.
+// K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): whimwren-boarding.yml carries a fourth light job, affected-tests.
 const boardingRun = (verdicts, runNumber = 1) => ({ path: BOARDING_WF, event: 'pull_request', runNumber,
   jobs: [...lightJobs('', verdicts), ...['affected-tests'].map(name => ({ name, status: verdicts?.[name] === 'pending' ? 'in_progress' : 'completed',
     conclusion: verdicts?.[name] === 'pending' ? null : verdicts?.[name] ?? 'success' }))] });

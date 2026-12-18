@@ -181,16 +181,21 @@ function checkPaths(value, where, errors, { negation, catchAll }) {
 
 // The boarding gate (PLAN-cicd-endstate-v3-20261130 §1.3, §2.2 戊′): the light checks a member's head must carry before the train
 // composes it, one entry per (check, workflow file, job name, App). Entries of one check are alternatives: any one passed passes it.
-// The checks run on the pull request's head, never on S, so main's ruleset does not list them. clued-boarding.yml carries four
+// The checks run on the pull request's head, never on S, so main's ruleset does not list them. whimwren-boarding.yml carries four
 // light jobs (K7b adds the fourth, affected-tests, PLAN-pr-to-merge-latency-20261202 §2 A1). The policy file may set `boarding`
 // (a new key is a two-step change, policyFileFindings); absent, this list applies.
 export const ACTIONS_APP_ID = 15368;
 export const BOARDING_DEFAULT = Object.freeze([
+  ["gitleaks", ".github/workflows/whimwren-boarding.yml", "gitleaks"],
+  ["trivy", ".github/workflows/whimwren-boarding.yml", "trivy"],
+  ["contract-placement", ".github/workflows/whimwren-boarding.yml", "contract-placement"],
+  // 9fa79920 (framework revision 33): parts = the job-name prefix of the entry's matrix parts (affected-part-N, affected-part-windows-N);
+  // the train reads a finished red part as the check's red before the aggregate job ends. A test holds it equal to whimwren-boarding.yml.
+  ["affected-tests", ".github/workflows/whimwren-boarding.yml", "affected-tests", "affected-part-"],
+  // B4 batch 1 transition (delete in batch 3): pull requests opened before the rename merged ran boarding under the old path; any one green source is enough.
   ["gitleaks", ".github/workflows/clued-boarding.yml", "gitleaks"],
   ["trivy", ".github/workflows/clued-boarding.yml", "trivy"],
   ["contract-placement", ".github/workflows/clued-boarding.yml", "contract-placement"],
-  // 9fa79920 (framework revision 33): parts = the job-name prefix of the entry's matrix parts (affected-part-N, affected-part-windows-N);
-  // the train reads a finished red part as the check's red before the aggregate job ends. A test holds it equal to clued-boarding.yml.
   ["affected-tests", ".github/workflows/clued-boarding.yml", "affected-tests", "affected-part-"],
 ].map(([check, workflow, job, parts]) => Object.freeze({ check, workflow, job, app: ACTIONS_APP_ID, ...(parts ? { parts } : {}) })));
 const BOARDING_KEYS = Object.freeze(["check", "workflow", "job", "app", "parts"]);

@@ -3,7 +3,7 @@ import { deliveryBound } from './delivery-preflight.mjs';
 import { runFailureAnnotations } from './accept-door.mjs';
 import { DISPATCH_READY_MS, dispatchReleaseRun, isDispatchKey, refusedNow, STATUS_POLL_MS, workflowUnavailable } from './gh-retry.mjs';
 
-const WORKFLOW = 'clued-cloud-production-release.yml';
+const WORKFLOW = 'whimwren-cloud-production-release.yml';
 const KEY = /^[A-Za-z0-9_-]{59}$/;
 const PACKET = 'CLUED_FLEET_DELIVERY_V1';
 const LIMIT = 256 * 1024;

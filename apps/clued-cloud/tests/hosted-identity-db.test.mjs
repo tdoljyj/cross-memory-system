@@ -21,7 +21,7 @@ test('托管身份：Owner 确认一次登记，带证明的调用顺带续期�
     select user_id,$2,role,clock_timestamp(),granted_receipt_id,clock_timestamp(),'other'
     from whimwren_private.binding_roles_v1 where binding_id=$1 and role='ci-admission' and revoked_at is null`, [d.db.binding, anchor]);
   const claims = (changes = {}) => ({ repository_id: String(d.repositoryId), repository: d.repository, environment: 'clued-admission',
-    job_workflow_ref: `${d.repository}/.github/workflows/clued-train-hosted.yml@refs/heads/main`, ref: 'refs/heads/main',
+    job_workflow_ref: `${d.repository}/.github/workflows/whimwren-train-hosted.yml@refs/heads/main`, ref: 'refs/heads/main',
     run_id: '1', run_attempt: '1', ...changes });
   const probe = { action: 'hosted_train_command', repository_id: d.repositoryId, repository: d.repository,
     command: { protocol_version: TRAIN_PROTOCOL_VERSION, action: 'role_probe', scope: d.scope, repository: d.repository,
@@ -83,7 +83,7 @@ test('托管身份：Owner 确认一次登记，带证明的调用顺带续期�
   await t.test('② 声明不符：原因一次列全、不执行、不续期', async () => {
     await remaining('1 day');
     const wrong = await hosted(claims({ environment: undefined,
-      job_workflow_ref: `${d.repository}/.github/workflows/clued-train-hosted.yml@refs/heads/feature` }));
+      job_workflow_ref: `${d.repository}/.github/workflows/whimwren-train-hosted.yml@refs/heads/feature` }));
     assert.deepEqual([wrong.hosted_identity, wrong.error_code, wrong.reasons],
       ['refused', 'HOSTED_IDENTITY_CLAIMS', ['environment_mismatch', 'job_workflow_ref_not_main']], JSON.stringify(wrong));
     const other = await hosted(claims({ repository_id: '99999' }));

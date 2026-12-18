@@ -1,7 +1,7 @@
 // The fleet publish chain, rehearsed before merge (task e4117208, PLAN-e4117208 PR-2).
 //
 // Nothing here is a stand-in but gh (a program on PATH) and GitHub's own servers (a local TLS endpoint behind the env proxy). The command
-// line is the one the workflow file holds: the step "Build, tag, upload and seal the fleet package", read from clued-fleet-publish.yml,
+// line is the one the workflow file holds: the step "Build, tag, upload and seal the fleet package", read from whimwren-fleet-publish.yml,
 // with $GITHUB_SHA and $RUNNER_TEMP replaced. The origin is a bare repository, the database is PostgreSQL with every migration, the
 // delivery and input rings are child node processes. Three defects that reached main only (d796ab0e9, 225d404ee, 9a909c894) sit on
 // those seams; each case below is red at the commit before its fix.

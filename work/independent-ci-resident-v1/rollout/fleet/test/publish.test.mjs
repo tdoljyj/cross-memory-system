@@ -958,7 +958,7 @@ test('seal opens the request itself: none or expired at the start is exactly one
     // The run carries its key in the run-name (PLAN-delivery-workflow-gh-transient-20261205 4.2): the same argv as before, then
     // exactly one more field whose value is a fresh UUID, so a lost reply can be looked up by that key instead of dispatched again.
     const args = runs[0].args;
-    assert.deepEqual(args.slice(0, 13), ['workflow', 'run', 'clued-cloud-production-release.yml', '--repo', REPO, '--ref', 'main', '-f', 'mode=fleet-accept',
+    assert.deepEqual(args.slice(0, 13), ['workflow', 'run', 'whimwren-cloud-production-release.yml', '--repo', REPO, '--ref', 'main', '-f', 'mode=fleet-accept',
       '-f', `fleet_version=${VERSION}`, '-f', `fleet_request_sha256=${sha(await fs.readFile(w.requestFile))}`], start);
     assert.equal(args.length, 15, `${start}: the key field is the last one`);
     assert.deepEqual(args.slice(13, 14), ['-f'], start);

@@ -196,7 +196,7 @@ test('parseArgs：未知参数仍抛“未知参数”', () => {
 // 每个非 every 命令取 accepts，没有就取整命令键；表里有取表值，没有取 30；带 shard 的项按该套件 n 片 LPT 后那片求和。
 const PR_1499_FILES = [
   '.github/actions/ci-temporary-storage/coverage.json',
-  '.github/workflows/clued-ci-usage-report.yml',
+  '.github/workflows/whimwren-ci-usage-report.yml',
   '.github/workflows/clued-merge-executor.yml',
   '.github/workflows/clued-merge-slot-ci.yml',
   '.github/workflows/clued-work-admission-dispatch.yml',
@@ -525,7 +525,7 @@ test('cebb0699 parseArgs 认 --seconds-json', () => {
 
 // 用例 2（块 A）：计划端把它装份用的实测表交出去，两种分份作业的 Run 步用同一张表（CLUED_SHARD_SECONDS_JSON）分片。
 test('33670baf 两种分份作业的 Run 步从 affected-plan 的输出拿秒数表，计划 JSON 交出所用的实测表', () => {
-  const text = readFileSync(path.join(ROOT, '.github/workflows/clued-boarding.yml'), 'utf8');
+  const text = readFileSync(path.join(ROOT, '.github/workflows/whimwren-boarding.yml'), 'utf8');
   const jobs = new Map();
   const heads = [...text.matchAll(/^ {2}([a-z][a-z0-9-]*):\r?\n/gm)];
   heads.forEach((head, at) => jobs.set(head[1], text.slice(head.index, heads[at + 1]?.index ?? text.length)));

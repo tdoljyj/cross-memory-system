@@ -892,7 +892,7 @@ const requiredWorkflowJobs = (ids = ['clued-cloud-tests', 'ci-suites', 'migratio
     .replaceAll('\r\n', '\n').matchAll(/^  ([a-z][a-z-]+):\n((?:.*\n)*?)(?=^  [a-z][a-z-]+:\n|(?![\s\S]))/gm)]
     .filter(([, id]) => ids.includes(id)));
 
-// 戊′: gitleaks, trivy and contract-placement moved to clued-boarding.yml (hosted, on the PR head), leaving four.
+// 戊′: gitleaks, trivy and contract-placement moved to whimwren-boarding.yml (hosted, on the PR head), leaving four.
 test('all four trusted exports use the same three directories and cover their runtime files', () => {
   const jobs = requiredWorkflowJobs(['clued-cloud-tests', 'ci-suites', 'migration-verify', 'ci-suites-windows']);
   assert.equal(jobs.length, 4);
@@ -1222,7 +1222,7 @@ test('node governance changes select its suite; the standard also selects the re
 // the resident's Node suite, and that suite must list the test (it lists every *.test.mjs of the resident's test directory).
 test('a change to a file the node-version naming test scans selects the resident Node suite on both platforms', () => {
   const resident = 'work/independent-ci-resident-v1';
-  const scanned = ['scripts/ci/clued-fleet-accept.mjs', '.github/workflows/clued-cloud-production-release.yml',
+  const scanned = ['scripts/ci/clued-fleet-accept.mjs', '.github/workflows/whimwren-cloud-production-release.yml',
     '.github/actions/ci-temporary-storage/coverage.json', 'apps/clued-cloud/app/merge-queue/page.tsx',
     'apps/clued-cloud/app/merge-queue/train-view.ts', 'apps/clued-cloud/tests/fleet-node-contract-db.test.mjs',
     'apps/clued-cloud/tests/fleet-sub/helper.mjs', 'apps/clued-cloud/supabase/migrations/20261213000000_fleet_version_v2.sql',
@@ -1535,7 +1535,7 @@ function workflowJobs(text) {
   return jobs;
 }
 
-// Clued Task 15a422bb, 242c07a6: a job whose run step takes the suite from a variable (clued-boarding.yml's affected parts:
+// Clued Task 15a422bb, 242c07a6: a job whose run step takes the suite from a variable (whimwren-boarding.yml's affected parts:
 // --run "$suite", --run-files $suite, from the PLAN they read; clued-targeted-tests.yml's hosted job: --run-files $env:SUITE,
 // from the dispatch; or an expression in the command, ${{ matrix.suite }}) can run any suite of its platform, so it is held to
 // the step too, whatever the variable is called. Its checkout is the candidate's alone (no trusted copy), so its step is the
@@ -1701,7 +1701,7 @@ test('every job of any workflow that can run a suite needing application depende
   assert.deepEqual(appDependencyFindings('p.yml', planned('ubuntu-24.04', '--run "$suite" --root .')),
     [`p.yml part: can run pinned-registries, which need apps/clued-cloud, ${plannedStep}`]);
   // Each way to break the boarding form is a finding, on both affected parts.
-  const boarding = readFileSync(path.join(ROOT, '.github/workflows/clued-boarding.yml'), 'utf8');
+  const boarding = readFileSync(path.join(ROOT, '.github/workflows/whimwren-boarding.yml'), 'utf8');
   const parts = (t) => appDependencyFindings('b', t).map((finding) => finding.split(': ').slice(1).join(': '));
   const planStep = `      - name: ${PLAN_APP_DEPS_STEP}\n`;
   assert.equal(boarding.split(planStep).length - 1, 2, 'both affected parts install');
@@ -2799,8 +2799,8 @@ test('bors staging, Windows side: T is resolved on main before the trusted selec
 // change's scripts/ci/ci-base.mjs and runner hook (the step loads both from main).
 const LINUX_WORKFLOW = path.join(ROOT, '.github', 'workflows', 'clued-required-tests.yml');
 
-// 戊′: gitleaks and contract-placement are clued-boarding.yml's (on the PR head); its trivy resolves no base.
-const BOARDING_WORKFLOW = path.join(ROOT, '.github', 'workflows', 'clued-boarding.yml');
+// 戊′: gitleaks and contract-placement are whimwren-boarding.yml's (on the PR head); its trivy resolves no base.
+const BOARDING_WORKFLOW = path.join(ROOT, '.github', 'workflows', 'whimwren-boarding.yml');
 
 const BASELINE_JOBS = [[LINUX_WORKFLOW, 'clued-cloud-tests'], [LINUX_WORKFLOW, 'ci-suites'], [LINUX_WORKFLOW, 'migration-verify'],
   [BOARDING_WORKFLOW, 'gitleaks'], [BOARDING_WORKFLOW, 'contract-placement'],
@@ -3050,7 +3050,7 @@ test('a local --run without a base commit runs its suite', async (t) => {
 // The release door flow test runs the release workflow's steps and the grant script against a database, so a change to
 // either runs it (FABLE-release-identity-autonomous-20261119 §3.1 tests 8 to 12).
 test('the release workflow and its grant script select the release door flow database test', () => {
-  for (const file of ['.github/workflows/clued-cloud-production-release.yml', 'scripts/ci/clued-release-door.mjs',
+  for (const file of ['.github/workflows/whimwren-cloud-production-release.yml', 'scripts/ci/clued-release-door.mjs',
     'apps/clued-cloud/tests/production-release-door-flow-db.test.mjs', 'apps/clued-cloud/tests/release-door-psql-fixture.mjs']) {
     assert.deepEqual(selectSuites('migration-verify', [file], 'linux').suites, ['production-schema'], file);
   }
@@ -3812,7 +3812,7 @@ function vocabularyTree(t, { forbidden }) {
   fixtureWrite(root, `${resident}/config/naming-vocabulary.json`, JSON.stringify({ contract: 'clued.independent-ci.naming-vocabulary/1', scan: { migrationsFrom: '20261213120001' },
     forbidden: [{ id: 'word', pattern: word, flags: 'i', meaning: 'fixture' }], unrelated: [], legacy: [], pending: {} }));
   fixtureWrite(root, `${resident}/src/a.mjs`, 'export const a = 1;\n');
-  for (const file of ['scripts/ci/clued-fleet-accept.mjs', '.github/workflows/clued-cloud-production-release.yml', '.github/actions/ci-temporary-storage/coverage.json',
+  for (const file of ['scripts/ci/clued-fleet-accept.mjs', '.github/workflows/whimwren-cloud-production-release.yml', '.github/actions/ci-temporary-storage/coverage.json',
     'apps/clued-cloud/app/merge-queue/a.mjs', 'apps/clued-cloud/supabase/migrations/README.md']) fixtureWrite(root, file, 'ok\n');
   fixtureWrite(root, 'apps/clued-cloud/tests/fleet-x.test.mjs', forbidden ? `const x = '${word}';\n` : 'const x = 1;\n');
   fixtureGit(root, 'init', '--quiet');
@@ -3918,7 +3918,7 @@ test('e4117208: fleet-publish-chain is selected by every TOOLS entry and every f
   assert.ok(TOOLS.length === 3 && files.length > TOOLS.length);
   const missed = files.filter((file) => !selectSuites('ci-suites', [file]).suites.includes('fleet-publish-chain'));
   assert.deepEqual(missed, [], 'files of the package no pattern of fleet-publish-chain selects');
-  for (const input of ['apps/clued-cloud/supabase/migrations/20261002220000_owner_grants_v1.sql', '.github/workflows/clued-fleet-publish.yml']) {
+  for (const input of ['apps/clued-cloud/supabase/migrations/20261002220000_owner_grants_v1.sql', '.github/workflows/whimwren-fleet-publish.yml']) {
     assert.ok(selectSuites('ci-suites', [input]).suites.includes('fleet-publish-chain'), input);
   }
   // Task 00d4a449: the rehearsal and the prereq-cache world are two files, each alone in a shard (soloShard, perFile).

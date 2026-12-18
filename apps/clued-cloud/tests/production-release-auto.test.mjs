@@ -1,8 +1,8 @@
 // Task 57445713 (FABLE-auto-release-20261122 §2–§4, §7; PLAN-57445713-3c-open-20261211 §B3–§B7, §C2): a push to main
-// releases the Workers with no one dispatching. clued-migrate-on-main.yml runs it in the same run as the migrations, after
+// releases the Workers with no one dispatching. whimwren-migrate-on-main.yml runs it in the same run as the migrations, after
 // them: its plan job also plans the release from the public edge and git alone, before any credential; its release job
 // calls the release workflow with that verdict once migrate succeeded or was skipped; its halt job disables
-// clued-migrate-on-main.yml only in FABLE §4's two cases. The release workflow gains no trigger and no job: its push
+// whimwren-migrate-on-main.yml only in FABLE §4's two cases. The release workflow gains no trigger and no job: its push
 // branch admits deploy and release on the caller's first attempt, and the deploy token is passed by the release call alone.
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -30,13 +30,13 @@ const parseYaml = (text) => {
   if (document.errors.length) throw document.errors[0];
   return document.toJS({ maxAliasCount: 0 });
 };
-const RELEASE_FILE = '.github/workflows/clued-cloud-production-release.yml';
+const RELEASE_FILE = '.github/workflows/whimwren-cloud-production-release.yml';
 const releaseText = readFileSync(new URL(`../../../${RELEASE_FILE}`, import.meta.url), 'utf8');
 const releaseWorkflow = parseYaml(releaseText);
-const FLEET_FILE = '.github/workflows/clued-fleet-publish.yml';
+const FLEET_FILE = '.github/workflows/whimwren-fleet-publish.yml';
 const calleeText = readFileSync(new URL(`../../../${FLEET_FILE}`, import.meta.url), 'utf8');
 const callee = parseYaml(calleeText);
-const callerText = readFileSync(new URL('../../../.github/workflows/clued-migrate-on-main.yml', import.meta.url), 'utf8');
+const callerText = readFileSync(new URL('../../../.github/workflows/whimwren-migrate-on-main.yml', import.meta.url), 'utf8');
 const caller = parseYaml(callerText);
 const expressionOf = (value) => String(value).trim().replace(/^\$\{\{\s*/, '').replace(/\s*\}\}$/, '').replace(/\s+/g, ' ');
 const A = 'a'.repeat(40), B = 'b'.repeat(40), C = 'c'.repeat(40);
@@ -91,14 +91,14 @@ const PUSH = { ref: 'refs/heads/main', event_name: 'push', run_attempt: '1' };
 const RELEASE_CALL_CONDITION = "!cancelled() && github.ref == 'refs/heads/main' && needs.plan.result == 'success' && " +
   "needs.plan.outputs.release_mode != '' && (needs.migrate.result == 'success' || needs.migrate.result == 'skipped')";
 
-test('C2-1: clued-migrate-on-main calls the release after migrate succeeded or was skipped, never after a failure', () => {
+test('C2-1: whimwren-migrate-on-main calls the release after migrate succeeded or was skipped, never after a failure', () => {
   assert.deepEqual(Object.keys(caller.on), ['push'], 'a push to main is still the only trigger');
-  assert.deepEqual(caller.concurrency, { group: 'clued-migrate-on-main', 'cancel-in-progress': false }, 'one run at a time');
+  assert.deepEqual(caller.concurrency, { group: 'whimwren-migrate-on-main', 'cancel-in-progress': false }, 'one run at a time');
   const release = caller.jobs.release;
   assert.ok(release, 'a release job');
   assert.deepEqual([release.needs].flat().sort(), ['migrate', 'plan']);
   assert.equal(expressionOf(release.if), RELEASE_CALL_CONDITION);
-  assert.equal(release.uses, './.github/workflows/clued-cloud-production-release.yml');
+  assert.equal(release.uses, './.github/workflows/whimwren-cloud-production-release.yml');
   assert.deepEqual(release.with, { mode: '${{ needs.plan.outputs.release_mode }}' });
   const runs = ({ plan = 'success', mode = 'release', migrate = 'skipped', cancelled = false, ref = 'refs/heads/main' } = {}) =>
     jobRuns(expressionOf(release.if), { cancelled, github: { ...PUSH, ref },
@@ -259,8 +259,8 @@ test('only a change to a release input is something to release', () => {
   for (const file of ['apps/clued-cloud/tests/production-release-gate.test.mjs', 'apps/clued-cloud/docs/x.md', 'apps/clued-cloud/AGENTS.md',
     'apps/clued-cloud/worker/generated/components.ts', 'config/clued-components.json', 'apps/clued-cloud/scripts/production-release-gate.mjs',
     'apps/clued-cloud/scripts/release-plan.mjs', 'apps/clued-cloud/supabase/ledger/production-history.json', MIGRATION_FILE,
-    'apps/kooyumi-connect/tests/worker.test.mjs', 'apps/kooyumi-connect/README.md', '.github/workflows/clued-cloud-production-release.yml',
-    '.github/workflows/clued-migrate-on-main.yml', 'scripts/ci/affected-plan.mjs', 'development/contracts/storage/StorageNormalUse.v0.1.md']) {
+    'apps/kooyumi-connect/tests/worker.test.mjs', 'apps/kooyumi-connect/README.md', '.github/workflows/whimwren-cloud-production-release.yml',
+    '.github/workflows/whimwren-migrate-on-main.yml', 'scripts/ci/affected-plan.mjs', 'development/contracts/storage/StorageNormalUse.v0.1.md']) {
     assert.equal(isReleaseInput(file), false, file);
   }
   assert.ok(RELEASE_INPUTS.length > 0 && Object.isFrozen(RELEASE_INPUTS));
@@ -327,7 +327,7 @@ const refusedRun = [job(RELEASE_JOB, { [GATE_STEP]: 'failure', [FIRST_DEPLOY_STE
 const nothingRun = [job('hosted-migrate-plan', {})];
 const haltedJob = (conclusion) => job(HALT_JOB, { [HALT_STEP]: conclusion });
 
-test('C2-5: in clued-migrate-on-main the halt job and the fleet call may write; no job of the release workflow writes', () => {
+test('C2-5: in whimwren-migrate-on-main the halt job and the fleet call may write; no job of the release workflow writes', () => {
   const halt = caller.jobs.halt;
   assert.ok(halt, 'a halt job');
   assert.deepEqual(halt.permissions, { contents: 'read', actions: 'write', issues: 'write' });
@@ -371,7 +371,7 @@ test('a run is classified by its release job: rolled back, rollback failed, rele
   assert.equal(handed('success', {}), 'rollback_failed', 'the rollback job ended before its rollback step');
   for (const conclusion of ['failure', 'cancelled']) assert.equal(handed(conclusion, null), 'rollback_failed', conclusion);
   // Task 6794b63f (戊): with no hand-over, G6's verdict tells a release from a run cut off half way (a force-cancel or a lost
-  // runner, which runs no always() step): unresolved, recovered by clued-cloud-release-recover.yml.
+  // runner, which runs no always() step): unresolved, recovered by whimwren-cloud-release-recover.yml.
   const unhanded = (g6, release = {}) => classifyRun([{ ...job(RELEASE_JOB, { [FIRST_DEPLOY_STEP]: 'success', [HANDOFF_STEP]: 'skipped',
     ...g6 === undefined ? {} : { [G6]: g6 } }), ...release }]).outcome;
   for (const g6 of ['success', 'failure']) assert.equal(unhanded(g6), 'released', g6);
@@ -400,7 +400,7 @@ test('the workflow halts only when a rollback did not restore, or the last autom
   assert.equal(decideHalt(run(rolledBackRun), [run([...rolledBackRun, haltedJob('success')])]).halt, false);
 });
 
-// The Actions API as the halt job sees it: one page of clued-migrate-on-main's push runs on main, each run's first attempt.
+// The Actions API as the halt job sees it: one page of whimwren-migrate-on-main's push runs on main, each run's first attempt.
 const fakeGitHub = (runs, calls) => async (url, init = {}) => {
   calls.push(`${init.method} ${url.replace('https://api.example/repos/o/r', '')}`);
   const reply = (body, status = 200) => ({ ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
@@ -415,7 +415,7 @@ const fakeGitHub = (runs, calls) => async (url, init = {}) => {
   throw new Error(`unexpected ${url}`);
 };
 
-test('C2-5: decide looks back over one page of clued-migrate-on-main\'s push runs and says how many it read', async () => {
+test('C2-5: decide looks back over one page of whimwren-migrate-on-main\'s push runs and says how many it read', async () => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'release-halt-'));
   try {
     const summary = path.join(directory, 'summary'), output = path.join(directory, 'output');
@@ -426,17 +426,17 @@ test('C2-5: decide looks back over one page of clued-migrate-on-main\'s push run
     const calls = [];
     const decision = await decide({ env, fetchImpl: fakeGitHub({ 30: rolledBackRun, 20: migrateOnly, 10: refusedRun, 5: rolledBackRun }, calls) });
     assert.deepEqual(decision, { halt: true, reason: 'consecutive_rollbacks' });
-    assert.ok(calls.includes('GET /actions/workflows/clued-migrate-on-main.yml/runs?branch=main&event=push&per_page=100'), calls.join('\n'));
+    assert.ok(calls.includes('GET /actions/workflows/whimwren-migrate-on-main.yml/runs?branch=main&event=push&per_page=100'), calls.join('\n'));
     assert.equal(calls.filter((call) => call.includes('/runs?')).length, 1, 'one page, no paging');
     assert.match(readFileSync(summary, 'utf8'), /回看了 3 个运行/);
     assert.equal(readFileSync(output, 'utf8'), 'halt=true\nreason=consecutive_rollbacks\n');
-    // halt disables clued-migrate-on-main itself: disabling a called workflow does not stop its calls.
+    // halt disables whimwren-migrate-on-main itself: disabling a called workflow does not stop its calls.
     const haltCalls = [];
     await haltRun({ env: { ...env, GITHUB_SERVER_URL: 'https://github.example', GITHUB_REPOSITORY_OWNER: 'o', GITHUB_SHA: A,
       HALT_REASON: 'consecutive_rollbacks', GITHUB_STEP_SUMMARY: summary }, fetchImpl: fakeGitHub({ 30: rolledBackRun }, haltCalls),
     readEdges: edges(A) });
-    assert.equal(haltCalls[0], 'PUT /actions/workflows/clued-migrate-on-main.yml/disable');
-    assert.match(readFileSync(summary, 'utf8'), /https:\/\/github\.example\/o\/r\/actions\/workflows\/clued-migrate-on-main\.yml/);
+    assert.equal(haltCalls[0], 'PUT /actions/workflows/whimwren-migrate-on-main.yml/disable');
+    assert.match(readFileSync(summary, 'utf8'), /https:\/\/github\.example\/o\/r\/actions\/workflows\/whimwren-migrate-on-main\.yml/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -497,7 +497,7 @@ test('6794b63f: the recovery workflow\'s halt names its reason and the run it re
     assert.doesNotMatch(text, /判停：recovery_failed/, 'the reason has its own words');
     assert.match(text, /https:\/\/github\.example\/o\/r\/actions\/runs\/29/);
     assert.match(text, /Recover production from the newest record/);
-    assert.equal(calls[0], 'PUT /actions/workflows/clued-migrate-on-main.yml/disable');
+    assert.equal(calls[0], 'PUT /actions/workflows/whimwren-migrate-on-main.yml/disable');
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -507,8 +507,8 @@ test('6794b63f: the recovery workflow\'s halt names its reason and the run it re
 
 const V = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222', '33333333-3333-4333-8333-333333333333'];
 const NEW = ['44444444-1111-4111-8111-111111111111', '55555555-2222-4222-8222-222222222222', '66666666-3333-4333-8333-333333333333'];
-const RECORD_PATH = '.github/workflows/clued-cloud-production-release.yml';
-const CALLER_PATH = '.github/workflows/clued-migrate-on-main.yml';
+const RECORD_PATH = '.github/workflows/whimwren-cloud-production-release.yml';
+const CALLER_PATH = '.github/workflows/whimwren-migrate-on-main.yml';
 const recordOf = (runId, attempt = 1) => ({ contract: 'clued.production-worker-versions.v1', mode: 'release', source_commit: C,
   recorded_at: '2026-12-11T00:00:00.000Z', run_id: String(runId), run_attempt: String(attempt),
   workers: workerVersions.WORKERS.map(({ name }, i) => ({ name, version_id: V[i] })),
@@ -616,7 +616,7 @@ test('6794b63f recover: a lost runner or a force-cancel after the first deploy i
     assert.equal(evidence.status, 'restored', what);
     assert.equal(evidence.record.run_id, '500', what);
   }
-  // A release called by clued-migrate-on-main: its run is the caller's, its jobs "release / <id>".
+  // A release called by whimwren-migrate-on-main: its run is the caller's, its jobs "release / <id>".
   const called = lostJobs.map((entry) => ({ ...entry, name: `release / ${entry.name}` }));
   const production = fakeProduction();
   assert.equal((await runRecover(fakeActions(oneRecord(called, { path: CALLER_PATH, event: 'push' })), production)).code, 0);
@@ -659,7 +659,7 @@ test('6794b63f recover: only a main record of this repository from a release ent
   const ignored = [
     ['another branch', artifactOf(90, 801, { branch: 'feature' }), runOf(801, { branch: 'feature' })],
     ['a fork', artifactOf(91, 802, { repository: 2 }), runOf(802, { fork: true })],
-    ['another workflow', artifactOf(92, 803), runOf(803, { path: '.github/workflows/clued-storage-read-config.yml' })],
+    ['another workflow', artifactOf(92, 803), runOf(803, { path: '.github/workflows/whimwren-storage-read-config.yml' })],
     ['a pull request event', artifactOf(93, 804), runOf(804, { event: 'pull_request' })],
     ['expired', artifactOf(94, 805, { expired: true }), runOf(805)],
   ];
@@ -831,7 +831,7 @@ test('6794b63f: the record names its run and attempt', async () => {
 // same job resolved before the install, NODE_OPTIONS and BASH_ENV are cleared, and the token never reaches a node
 // resolved through PATH.
 test('f6100558: every workflow step running a Worker-touching mode of release-worker-versions takes node from its job\'s capture step', () => {
-  const recoverWorkflow = parseYaml(readFileSync(new URL('../../../.github/workflows/clued-cloud-release-recover.yml', import.meta.url), 'utf8'));
+  const recoverWorkflow = parseYaml(readFileSync(new URL('../../../.github/workflows/whimwren-cloud-release-recover.yml', import.meta.url), 'utf8'));
   const callers = [];
   for (const [file, workflow] of [['release', releaseWorkflow], ['recover', recoverWorkflow]]) {
     for (const [id, job] of Object.entries(workflow.jobs)) {

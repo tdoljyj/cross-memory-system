@@ -369,9 +369,9 @@ test('live G4 consumes the exact registered one-shot-slot DOCKER_HOST successor 
   const file='.github/workflows/clued-g4-database.yml',afterBlob='167d55d8f1881126e4b91b9fd667af0c7c12eb76',beforeBlob='31bfb891fef5b407b8914b8d12f844d9541a3ac4',
     profiles=parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url))),
     roles=JSON.parse(fs.readFileSync(new URL('./clued-gated-proof-role-specs.json',import.meta.url))),
-    actual=fs.readFileSync(new URL('../../'+file,import.meta.url),'utf8'),
-    picked=registeredWorkflowSource(profiles,file,workflowBlob(actual)),
     after=registeredWorkflowSource(profiles,file,afterBlob).profile,
+    actual=after.source_yaml,
+    picked=registeredWorkflowSource(profiles,file,workflowBlob(actual)),
     accepted=rolesForSource(roles,file,afterBlob),
     yaml=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url))('yaml');
   assert.equal(workflowBlob(actual),afterBlob);
@@ -382,6 +382,8 @@ test('live G4 consumes the exact registered one-shot-slot DOCKER_HOST successor 
   const definition=yaml.parse(actual);
   for(const role of accepted) assert.equal(roleDefinitionDigest(definition.jobs[role.job_id]),role.definition_sha256);
   assert.deepEqual(compileRegisteredWorkflow(actual,{primary_ids:after.primary_ids,accepted_roles:accepted,parseYaml:yaml.parse}),after);
+  // Whimwren rename B4-1: the file on disk is the next registered successor (the workflow moved its own path filter).
+  assert.equal(registeredWorkflowSource(profiles,file,workflowBlob(fs.readFileSync(new URL('../../'+file,import.meta.url),'utf8'))).passed,true);
 });
 
 test('registered report-skip G4 successor of the Node 24.21.0 gate',()=>{

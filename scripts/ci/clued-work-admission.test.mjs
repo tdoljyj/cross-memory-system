@@ -556,10 +556,10 @@ test("workflow filters: parser reads this repository and globs follow GitHub sem
   assert.deepEqual(workflowApplies(byFile["gitleaks.yml"].pull_request, ["x"]), { applies: true, reason: "unfiltered" });
   assert.deepEqual(workflowApplies(byFile["trivy.yml"].pull_request, ["x"]), { applies: true, reason: "unfiltered" });
   assert.deepEqual(workflowApplies(byFile["clued-work-admission.yml"].pull_request, ["x"]), { applies: true, reason: "unfiltered" });
-  assert.equal(workflowApplies(byFile["clued-cloud-node22-install.yml"].pull_request, ["apps/clued-cloud/package.json"]).applies, true);
-  assert.equal(workflowApplies(byFile["clued-cloud-node22-install.yml"].pull_request, ["apps/clued-cloud/worker/x.ts"]).applies, false);
+  assert.equal(workflowApplies(byFile["whimwren-cloud-node22-install.yml"].pull_request, ["apps/clued-cloud/package.json"]).applies, true);
+  assert.equal(workflowApplies(byFile["whimwren-cloud-node22-install.yml"].pull_request, ["apps/clued-cloud/worker/x.ts"]).applies, false);
   assert.equal(workflowApplies(byFile["information-flow-e2e.yml"].pull_request, ["apps/clued-cloud/worker/x.ts"]).applies, true);
-  assert.equal(workflowApplies(byFile["clued-ci-runner-heartbeat.yml"].pull_request, ["x"]).applies, false);
+  assert.equal(workflowApplies(byFile["whimwren-ci-runner-heartbeat.yml"].pull_request, ["x"]).applies, false);
   assert.equal(byFile["memory-publication-gate.yml"].pull_request.paths.length > 0, true, "pull_request_target filters are read");
 
   assert.ok(globToRegExp("apps/clued-cloud/**").test("apps/clued-cloud/a/b/c.ts"));
@@ -619,7 +619,7 @@ test("main: exit codes and outputs in the required and gate modes", async () => 
   assert.match(read("o1"), /^enforced=true$/m);
   assert.match(read("s1"), /claim_not_current/);
   assert.match(read("s1"), /\| `gitleaks\.yml` \| yes \| unfiltered \| completed \/ success \|/);
-  assert.match(read("s1"), /\| `clued-cloud-node22-install\.yml` \| no \|/);
+  assert.match(read("s1"), /\| `whimwren-cloud-node22-install\.yml` \| no \|/);
 
   const failedRun = checksReturn([appCheckRun({ id: 7, conclusion: "failure" })]);
   const gateCalls = fakeFetch(failedRun);
@@ -868,8 +868,8 @@ test("reverify reason=state_change (Merge Admission step 3): every open pull req
 
 // Task 7ed7aa16: the migration caller has no admission gate job, so it is admitted only while a push to main is its
 // one trigger. Any other trigger (a schedule, a dispatch) brings admission_gate_missing back.
-test("clued-migrate-on-main is admitted without a gate: only a push to main starts it", () => {
-  const workflow = fs.readFileSync(path.join(ROOT, ".github", "workflows", "clued-migrate-on-main.yml"), "utf8");
+test("whimwren-migrate-on-main is admitted without a gate: only a push to main starts it", () => {
+  const workflow = fs.readFileSync(path.join(ROOT, ".github", "workflows", "whimwren-migrate-on-main.yml"), "utf8");
   assert.deepEqual(gateFindings(workflow, null), []);
   assert.equal(admissionModule.workflowRunsOnlyOnTrustedPushes(workflow), true);
 });
@@ -877,7 +877,7 @@ test("clued-migrate-on-main is admitted without a gate: only a push to main star
 // d9fdbdba：已存在、无门、只由推送 main 触发的工作流改动时也免门；修前 uses 调用作业被当成没有超时的自托管作业，
 // 报 self_hosted_timeout_raised_ungated:migrate，导致改这个文件的 PR 都被拒。
 test("丁′ gate guard: an existing ungated push-only workflow stays admitted when it changes", () => {
-  const workflow = fs.readFileSync(path.join(ROOT, ".github", "workflows", "clued-migrate-on-main.yml"), "utf8").replace(/\r\n/g, "\n");
+  const workflow = fs.readFileSync(path.join(ROOT, ".github", "workflows", "whimwren-migrate-on-main.yml"), "utf8").replace(/\r\n/g, "\n");
   // 1) 修前红：文件不改，也就是 base 等于 head
   assert.deepEqual(gateFindings(workflow, workflow), []);
   // 2) 修前红：照 #1455 改 migrate 作业的 if（修复 PR 基于 main，main 版的 if 是 `needs.plan.outputs.migrations != ''`）
@@ -1148,10 +1148,10 @@ test("workflows: only base-branch jobs in the clued-admission environment get th
     assert.doesNotMatch(text, /secrets\.(CLUED_CONTEXT_READ_TOKEN|CLUED_ADMISSION_APP_PRIVATE_KEY)\b/, file);
   }
   // Merge Admission step 3: the hosted train (PR-己) sends its batch commands with the same token.
-  // Whimwren rename B4-2: clued-train-hosted.yml and clued-work-admission.yml read the token under its
+  // Whimwren rename B4-2: whimwren-train-hosted.yml and clued-work-admission.yml read the token under its
   // whimwren-admission name; clued-merge-reconcile.yml and clued-native617-admission-dispatch.yml keep the old name
   // (their current bytes are pinned: the reconcile source and the non-PR control source registry) until B7/B8.
-  assert.deepEqual(holders.sort(), ["clued-train-hosted.yml", "clued-work-admission.yml"]);
+  assert.deepEqual(holders.sort(), ["clued-work-admission.yml", "whimwren-train-hosted.yml"]);
   assert.deepEqual(oldHolders.sort(), ["clued-merge-reconcile.yml", "clued-native617-admission-dispatch.yml"]);
   const admission = fs.readFileSync(path.join(dir, "clued-work-admission.yml"), "utf8");
   assert.doesNotMatch(admission, /^ {2}pull_request:/m, "no pull_request trigger: PR-edited copies never run");
@@ -1239,7 +1239,7 @@ test("dispatch gate: admits only a fresh, successful default-branch admission ru
 });
 
 test("dispatch gate: uninstalled publisher targets fail closed without admission network reads", async () => {
-  for (const file of ["clued-cloud-production-release.yml", "clued-production-publisher-qualification.yml"]) {
+  for (const file of ["whimwren-cloud-production-release.yml", "clued-production-publisher-qualification.yml"]) {
     for (const runId of [null, "77"]) {
       const { outcome, calls } = await dispatchGateWith(admissionRun(), {
         GITHUB_WORKFLOW_REF: `o/r/.github/workflows/${file}@refs/heads/main`,
@@ -1431,7 +1431,7 @@ test("publisher transition: even a registered transition cannot waive the frozen
 
 test("publisher transition: caller workspace or API profiles never select the trusted default source",async()=>{
   const {base,head}=publisherTransitionFixture();const calls=[];
-  const fetchImpl=async url=>{calls.push(String(url));assert.ok(String(url).includes('/contents/.github/workflows/clued-cloud-production-release.yml?ref='));
+  const fetchImpl=async url=>{calls.push(String(url));assert.ok(String(url).includes('/contents/.github/workflows/whimwren-cloud-production-release.yml?ref='));
     const text=String(url).endsWith(`?ref=${HEAD}`)?head+'# caller-only altered source\n':base;
     return new Response(JSON.stringify({content:Buffer.from(text).toString('base64'),encoding:'base64'}),{status:200});};
   const result=await workflowFindings(fetchImpl,{GITHUB_WORKSPACE:'untrusted-profile-fixture'},'o/r',[
@@ -2767,9 +2767,7 @@ test("owner review: the workflows on main that hold an environment are exactly t
   // Task 6794b63f: the release recover job rolls production back under the release lock in clued-release.
   // Task 489152fa (PLAN-489152fa-B5a §七 PR-C): the one-off Whimwren bootstrap was here; deleted with its file
   // after PR-B merged (task 489152fa B5 cleanup), and this list shrinks back with it.
-  assert.deepEqual(holders, ["clued-ci-runner-jit-deploy.yml", "clued-ci-usage-report.yml", "clued-cloud-production-release.yml", "clued-cloud-release-recover.yml", "clued-currentness-post-deploy-attestation.yml", "clued-fleet-publish.yml",
-    "clued-handover-disposable-idle.yml", "clued-handover-external-qualification.yml", "clued-integration-runtime-config.yml", "clued-merge-reconcile.yml", "clued-migrate-on-main.yml", "clued-native617-admission-dispatch.yml", "clued-release-tags.yml", "clued-storage-executor-window.yml", "clued-storage-read-config.yml", "clued-train-hosted.yml",
-    "clued-work-admission.yml"]);
+  assert.deepEqual(holders, ["clued-handover-disposable-idle.yml", "clued-handover-external-qualification.yml", "clued-merge-reconcile.yml", "clued-native617-admission-dispatch.yml", "clued-work-admission.yml", "whimwren-ci-runner-jit-deploy.yml", "whimwren-ci-usage-report.yml", "whimwren-cloud-production-release.yml", "whimwren-cloud-release-recover.yml", "whimwren-currentness-post-deploy-attestation.yml", "whimwren-fleet-publish.yml", "whimwren-integration-runtime-config.yml", "whimwren-migrate-on-main.yml", "whimwren-release-tags.yml", "whimwren-storage-executor-window.yml", "whimwren-storage-read-config.yml", "whimwren-train-hosted.yml"]);
 });
 
 test("evaluate (re-review 7, MAJOR-3): a protected change is admitted only with an Owner Grant on its head", async () => {
@@ -4038,7 +4036,7 @@ test('live G4 actor-routing successor keeps every heavy job behind the unchanged
   const job = 'database-gate-trusted-self-hosted';
   const region = workflowJobs(text).find(value => value.name === job).lines.join('\n');
   assert.deepEqual(gateFindings(text, text), []);
-  assert.equal(workflowBlob(text), '167d55d8f1881126e4b91b9fd667af0c7c12eb76');
+  assert.equal(workflowBlob(text), '12f2966fb15c4bd02227447526362d278428e3b0');
   for (const [changed, expected] of [
     [region.replace('needs: [admission-gate, push-reuse]', 'needs: [push-reuse]'), `job_not_gated:${job}`],
     [region.replace("needs.admission-gate.outputs.admitted == 'true' &&", 'always() ||'), `job_condition_not_gated:${job}`],
@@ -5748,7 +5746,7 @@ test("hosted identity: the token is sent only when the door answers that nothing
 });
 
 test("hosted identity: the two hosted workflows may ask GitHub for an identity proof", () => {
-  for (const file of ["clued-train-hosted.yml", "clued-work-admission.yml"]) {
+  for (const file of ["whimwren-train-hosted.yml", "clued-work-admission.yml"]) {
     const text = fs.readFileSync(path.join(ROOT, ".github", "workflows", file), "utf8");
     assert.match(text, /^permissions:\n(?: {2}[a-z-]+: (?:read|write)\n)* {2}id-token: write$/m, file);
     assert.match(text, /^ {4}environment: whimwren-admission$/m, file);
