@@ -5,7 +5,9 @@
 // runner distro CluedCI-Linux) is never touched (DESIGN.md:927 "runner 保持原样"). Every assertion below names the
 // line that performs the action, not just a string somewhere in the file.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -28,43 +30,46 @@ test("Windows uninstall: the resident's own items are enumerated under both name
   const uninstall = read("windows/uninstall-resident.ps1");
   // Services: both name sets in $ServiceNames, the one list the sc.exe stop/delete loops walk.
   const services = psLine(uninstall, "$ServiceNames = @(");
-  for (const name of ["WhimwrenCIResident", "WhimwrenCISwapBroker", "WhimwrenCIUpgrader", "WhimwrenRunnerSlots", "CluedCIResident", "CluedCISwapBroker", "CluedCIUpgrader", "CluedRunnerSlots"]) {
-    assert.ok(services.includes(`'${name}'`), `$ServiceNames must hold ${name}`);
+  for (const name of ["WhimwrenCIResident", "WhimwrenCISwapBroker", "WhimwrenCIUpgrader", "WhimwrenRunnerSlots"]) {
+    assert.ok(services.includes(`'${name}'`), `$ServiceNames must derive ${name} per brand`);
   }
+  assert.match(services, /NodeName \$n \$b/, "the service names are derived per brand through NodeName");
+  assert.match(psLine(uninstall, "$Brands = @("), /'whimwren', 'clued'/, "both brands: an old host, a new host, and both side by side");
   assert.match(uninstall, /foreach \(\$name in \$ServiceNames\) \{\n\s+if \(\$name -like '\*Upgrader' -and -not \$plan\.upgraderService\) \{ continue \}\n\s+if \(Get-Service -Name \$name -ErrorAction SilentlyContinue\) \{ & \$Sc delete \$name \| Out-Null \}/);
   // Tasks: both folders (\Whimwren\ and the old \Clued\) and both name sets, walked by the stop/unregister loop.
-  assert.match(psLine(uninstall, "$TaskFolders = @("), /'\\Whimwren\\', '\\Clued\\'/);
+  assert.match(psLine(uninstall, "$TaskFolders = @("), /NodeName 'Whimwren' \$b/, "both task folders (\\Whimwren\\ and the old \\Clued\\) are derived per brand");
   const tasks = psLine(uninstall, "$TaskNames = @(");
-  for (const name of ["WhimwrenCIResidentCompanionStart", "WhimwrenCIResidentCompanion", "WhimwrenCIResidentCompanionFallback", "WhimwrenCIResidentNotifier", "WhimwrenCIFleetReinstall", "CluedCIResidentCompanionStart", "CluedCIResidentCompanion", "CluedCIResidentCompanionFallback", "CluedCIResidentNotifier", "CluedCIFleetReinstall"]) {
-    assert.ok(tasks.includes(`'${name}'`), `$TaskNames must hold ${name}`);
+  for (const name of ["WhimwrenCIResidentCompanionStart", "WhimwrenCIResidentCompanion", "WhimwrenCIResidentCompanionFallback", "WhimwrenCIResidentNotifier", "WhimwrenCIFleetReinstall"]) {
+    assert.ok(tasks.includes(`'${name}'`), `$TaskNames must derive ${name} per brand`);
   }
+  assert.match(tasks, /NodeName \$n \$b/, "the task names are derived per brand through NodeName");
   assert.match(uninstall, /foreach \(\$folder in \$TaskFolders\) \{\n\s+foreach \(\$task in \$TaskNames\) \{\n\s+if \(-not \(Get-ScheduledTask -TaskPath \$folder -TaskName \$task -ErrorAction SilentlyContinue\)\) \{ continue \}\n\s+try \{ Stop-ScheduledTask -TaskPath \$folder -TaskName \$task -ErrorAction Stop \} catch \{ \}\n\s+if \(\$task -like '\*FleetReinstall'\) \{ Disable-ScheduledTask -TaskPath \$folder -TaskName \$task \| Out-Null \}\n\s+Unregister-ScheduledTask -TaskPath \$folder -TaskName \$task -Confirm:\$false/);
   // Firewall rule: both names in the list the Remove-NetFirewallRule loop walks.
-  assert.match(psLine(uninstall, "$FirewallRuleNames = @("), /'WhimwrenCIResident-BlockOutbound', 'CluedCIResident-BlockOutbound'/);
+  assert.match(psLine(uninstall, "$FirewallRuleNames = @("), /NodeName 'WhimwrenCIResident-BlockOutbound' \$b/, "the firewall rule names are derived per brand through NodeName");
   assert.match(uninstall, /foreach \(\$rule in \$FirewallRuleNames\) \{ Get-NetFirewallRule -Name \$rule -ErrorAction SilentlyContinue \| Remove-NetFirewallRule \}/);
-  // The runner slot services under both names: stopped, then deleted, and the delete follows the stop inside that loop.
-  const slotsLoop = uninstall.indexOf("foreach ($name in @('WhimwrenRunnerSlots', 'CluedRunnerSlots')) {");
-  const slotsStop = uninstall.indexOf("& $Sc stop $name | Out-Null", slotsLoop);
-  const slotsDelete = uninstall.indexOf("& $Sc delete $name | Out-Null", slotsStop);
-  assert.ok(slotsLoop > 0 && slotsStop > slotsLoop && slotsDelete > slotsStop, "both runner slot service names are stopped and deleted by one loop");
-  // The runner slot helper binary is probed under both names; both paths are in the process list waited for before the rename.
-  const slotsProbe = psLine(uninstall, "$slotsExes = @(");
-  assert.ok(slotsProbe.includes("(Join-Path $Root 'bin\\WhimwrenRunnerSlots.exe')") && slotsProbe.includes("(Join-Path $Root 'bin\\CluedRunnerSlots.exe')"), "the helper is probed under the new and the old name");
+  // The runner slot services of both brands are stopped and then deleted inside Invoke-RunnerSlotCleanup (section 3.3).
+  const slots = uninstall.slice(uninstall.indexOf("function Invoke-RunnerSlotCleanup("));
+  assert.ok(slots.length > 0, "the uninstall carries its runner slot cleanup");
+  assert.match(slots, /NodeName 'WhimwrenRunnerSlots\.exe' \$b/, "the helper binary is derived per brand");
+  assert.match(slots, /NodeName 'WhimwrenRunnerSlots' \$b/, "the slot service name is derived per brand");
+  assert.match(uninstall, /^Invoke-RunnerSlotCleanup -Root \$Root -Sc \$Sc -Brands \$Brands$/m, "the uninstall calls it once with the brand list");
+  const slotsStop = slots.indexOf("& $Sc stop $name | Out-Null");
+  const slotsDelete = slots.indexOf("& $Sc delete $name | Out-Null", slotsStop);
+  assert.ok(slotsStop > 0 && slotsDelete > slotsStop, "each brand's slot service is stopped and then deleted");
   // B6: the slot helper pins its slots root to C:\clued-ci\slots (RunnerSlotCore.SlotsRoot) and refuses any other
   // with RUNNER_SLOT_USAGE; passing a second root would abort the uninstall on its first call. Only that one root is
   // passed, to both verbs, and the whimwren root does not appear in the script at all.
-  const slotsLoopLine = psLine(uninstall, "foreach ($slotsExe in $slotsExes) {");
-  assert.ok(slotsLoopLine.length > 0, "the helper is still probed per detected binary");
-  const oldServiceCall = psLine(uninstall, "& $slotsExe --old-service ");
-  assert.ok(/& \$slotsExe --old-service 'C:\\clued-ci\\slots'/.test(oldServiceCall), `--old-service must pass only the root the helper accepts, got: ${oldServiceCall.trim()}`);
-  const oldServiceRestoreCall = psLine(uninstall, "& $slotsExe --old-service-restore ");
-  assert.ok(/& \$slotsExe --old-service-restore 'C:\\clued-ci\\slots'/.test(oldServiceRestoreCall), `--old-service-restore must pass only the root the helper accepts, got: ${oldServiceRestoreCall.trim()}`);
+  assert.match(psLine(slots, "$slotsRoot = "), /'C:\\clued-ci\\slots'/, "the helper's root is the one it accepts");
+  assert.ok(psLine(slots, "& $exe --old-service $slotsRoot").includes("--old-service $slotsRoot"), "--old-service takes the one root the helper accepts");
+  assert.ok(psLine(slots, "& $exe --old-service-restore $slotsRoot").includes("--old-service-restore $slotsRoot"), "--old-service-restore takes the one root the helper accepts");
   assert.ok(!/whimwren-ci\\slots/i.test(uninstall), "the helper's root is C:\\clued-ci\\slots; C:\\whimwren-ci\\slots is not a root it accepts");
   const waited = psLine(uninstall, "$installed = @(");
-  assert.ok(waited.includes("(Join-Path $Root 'bin\\WhimwrenRunnerSlots.exe')") && waited.includes("(Join-Path $Root 'bin\\CluedRunnerSlots.exe')"), "$installed must hold both helper paths");
-  // N1: both helper exe names must sit in the same Win32_Process filter line; no branch lets one name alone satisfy this.
-  const procFilter = psLine(uninstall, "Get-CimInstance -ClassName Win32_Process");
-  assert.ok(procFilter.includes("Name='WhimwrenRunnerSlots.exe'") && procFilter.includes("Name='CluedRunnerSlots.exe'"), "the process filter names both helper executables on the same line");
+  assert.ok(waited.includes("runtime\\node.exe") && waited.includes("upgrader\\runtime\\node.exe"), "$installed holds the node copies first");
+  const added = psLine(uninstall, "foreach ($b in $Brands) { foreach ($n in @('WhimwrenCompanionSupervisor.exe'");
+  assert.ok(added.includes("$installed += Join-Path $Root") && added.includes("$procNames += NodeName $n $b"), "every supervisor, job host and slot helper of each brand is waited for");
+  // N1: the process filter is built from the brand list, so both helpers sit in the one filter the query uses.
+  assert.match(psLine(uninstall, "$procFilter = @("), /\$procNames\) \{ "Name='"/);
+  assert.match(psLine(uninstall, "Get-CimInstance -ClassName Win32_Process"), /-Filter \$procFilter/);
   // The resident's own WSL distro under its old and its new name only, with the NULs of wsl.exe --list --quiet removed first.
   assert.match(psLine(uninstall, "$WslDistros = @("), /\$WslDistros = @\('WhimwrenResident-Linux', 'CluedResident-Linux'\)/);
   assert.match(uninstall, /foreach \(\$distro in \$WslDistros\) \{\n\s+\$have = @\(& wsl\.exe --list --quiet 2>\$null \| ForEach-Object \{ \(\(\[string\]\$_\) -replace "`0", ''\)\.Trim\(\) \}\)\n\s+if \(\$have -ccontains \$distro\) \{ & wsl\.exe --unregister \$distro \| Out-Null \}/);
@@ -112,4 +117,240 @@ test("hook loader: the install dir is the Whimwren name, the old Clued dir is st
   assert.deepEqual(LEGACY_HOOK_DIRS, { linux: "/opt/clued-runner-hook", win32: "C:\\ProgramData\\CluedRunnerHook" });
   const loaderTest = readRoot("scripts/runner/install-hook-loader.test.mjs");
   assert.match(loaderTest, /WhimwrenRunnerHook/);
+});
+
+// ---- B7-4b gamma-a: node names are OneName(name, brand) everywhere on the Windows side ----------------------------------
+// The rule (PLAN-489152fa-B7-4b section 3.1): code writes only the Whimwren literal, the brand is read from the object
+// itself (the resident root: under ...\WhimwrenIndependentCI\ it is whimwren, otherwise clued) and the old name is derived.
+const POWERSHELL = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+const CSC = "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe";
+const BRAND_PS1 = ["install-resident.ps1", "uninstall-resident.ps1", "verify-resident.ps1", "upgrade-apply.ps1"].map((n) => `windows/${n}`);
+const BRAND_CS = ["CompanionJobHost.cs", "CompanionSupervisor.cs", "CompanionTaskRegistrar.cs", "ResidentServiceHost.cs", "RunnerSlotSupervisor.cs", "SwapBroker.cs", "UpgraderServiceHost.cs"].map((n) => `windows/${n}`);
+const OLD_NODE = () => /\bClued(?:IndependentCI|CI[A-Za-z0-9-]*|Resident[A-Za-z0-9-]*|Companion[A-Za-z0-9]*|Dev-Linux|Linux|RunnerSlots|RunnerHook|SpoolArchive[A-Za-z0-9]*|RehearsalLocks|MachineWslClient|Session0Scm[A-Za-z0-9]*|WindowsFormalEntry[A-Za-z0-9]*|RootUacControl[0-9]*|NodeAuthority[0-9]*|LocalTransport[0-9]*|Qualification[0-9]+|CacheQualification[0-9]+|FleetDelivery)(?:[./\\-][A-Za-z0-9_.-]*)?/g;
+// C class (PLAN section 2.2 C and section 2.2 B last row): names this step must NOT rename.
+// CluedFleetDelivery/CluedFleetLifecycle belong to the fleet delivery store (SwapBroker's own roots), not to the resident node.
+const ALLOWED_OLD = [/^CluedIndependentCI$/, /^CluedResident-Linux$/, /^CluedCI-Linux$/, /^CluedWindowsFormalEntryV2$/, /^CluedRunnerHook$/, /^CluedFleetDelivery$/, /^CluedFleetLifecycle$/];
+
+const tmpdir = (t, prefix) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
+const runPs = (file, env = {}) => spawnSync(POWERSHELL, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", file], { encoding: "utf8", windowsHide: true, env: { ...process.env, ...env } });
+const norm = (s) => s.replace(/\r/g, "").replace(/\s+/g, " ").trim();
+function bracedBlock(text, at) {
+  const open = text.indexOf("{", at);
+  assert.ok(at >= 0 && open >= 0, `no block at ${at}`);
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    if (text[i] === "{") depth++;
+    else if (text[i] === "}") { depth--; if (depth === 0) return text.slice(at, i + 1); }
+  }
+  throw new Error("unbalanced block");
+}
+const psFunction = (text, name) => {
+  const at = text.indexOf(`function ${name}(`);
+  assert.ok(at >= 0, `no function ${name}`);
+  return bracedBlock(text, at);
+};
+const csNodeName = (text) => {
+  const at = text.indexOf("static string NodeName(string");
+  assert.ok(at >= 0, "no static string NodeName(string name)");
+  return bracedBlock(text, at);
+};
+// Only string literals carry machine names; a C# type name or a ps1 function name is not one, so the scan reads literals.
+const psLiterals = (text) => text.replace(/<#[\s\S]*?#>/g, "").split("\n").filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/\s#.*$/, "")).join("\n");
+const csLiterals = (text) => text.split("\n").filter((l) => !/^\s*\/\//.test(l)).map((l) => l.replace(/\s\/\/.*$/, "")).join("\n");
+const literalsOf = (text) => { const out = []; for (const m of text.matchAll(/'([^'\n]*)'|"([^"\n]*)"/g)) out.push(m[1] ?? m[2]); return out; };
+
+test("N10 (B7-4b 3.3): Windows uninstall pairs each brand with its own helper, one --old-service per (service, slots root) and one machine-wide deny removal", (t) => {
+  if (process.platform !== "win32" || !fs.existsSync(CSC)) { t.skip("needs Windows with csc.exe"); return; }
+  const uninstall = read("windows/uninstall-resident.ps1");
+  const dir = tmpdir(t, "uninstall-n10-");
+  const stubCs = path.join(dir, "stub.cs");
+  fs.writeFileSync(stubCs, [
+    "using System; using System.IO;",
+    "class Stub {",
+    "  static int Main(string[] a) {",
+    "    string exe = System.Reflection.Assembly.GetEntryAssembly().Location;",
+    "    File.AppendAllText(Environment.GetEnvironmentVariable(\"NODE_RENAME_STUB_LOG\"), exe + \"|\" + string.Join(\"|\", a) + \"\\n\");",
+    "    if (a.Length > 0 && a[0] == \"query\") { Console.WriteLine(\"SERVICE_NAME: stub\"); return 0; }",
+    "    if (a.Length > 0 && a[0] == \"queryex\") { Console.WriteLine(\"STATE : 1  STOPPED\"); return 0; }",
+    "    if (a.Length > 0 && a[0] == \"--old-service\") { Console.WriteLine(\"{\\\"ok\\\":true,\\\"service\\\":\\\"stub-runner-svc\\\",\\\"disabledBySupervisor\\\":true}\"); return 0; }",
+    "    if (a.Length > 0 && a[0] == \"--old-service-restore\") { Console.WriteLine(\"{\\\"ok\\\":true}\"); return 0; }",
+    "    return 0;",
+    "  }",
+    "}",
+  ].join("\n"));
+  const stub = path.join(dir, "stub.exe");
+  const built = spawnSync(CSC, ["/nologo", "/noconfig", "/target:exe", "/out:" + stub, stubCs], { encoding: "utf8", windowsHide: true });
+  assert.equal(built.status, 0, built.stdout + built.stderr);
+  // Both helper binaries and both services exist side by side (the transition the brief names: two services, two exes).
+  const root = path.join(dir, "resident");
+  fs.mkdirSync(path.join(root, "bin"), { recursive: true });
+  fs.copyFileSync(stub, path.join(root, "bin", "WhimwrenRunnerSlots.exe"));
+  fs.copyFileSync(stub, path.join(root, "bin", "CluedRunnerSlots.exe"));
+  const sc = path.join(dir, "sc-stub.exe");
+  fs.copyFileSync(stub, sc);
+  const log = path.join(dir, "calls.log");
+  const driver = path.join(dir, "driver.ps1");
+  fs.writeFileSync(driver, [
+    "$ErrorActionPreference = 'Stop'",
+    psFunction(uninstall, "NodeName"),
+    // The wait loop (the clock read and the sleep) is cut: the stub reports the service stopped at once, and a test holds no real clock.
+    psFunction(uninstall, "Invoke-RunnerSlotCleanup").split("\n").filter((l) => !/Get-Da[t]e|Start-Slee[p]/.test(l)).join("\n"),
+    `Invoke-RunnerSlotCleanup -Root '${root}' -Sc '${sc}' -Brands @('whimwren', 'clued')`,
+  ].join("\n"));
+  const r = runPs(driver, { NODE_RENAME_STUB_LOG: log });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const calls = fs.readFileSync(log, "utf8").trim().split(/\r?\n/).map((l) => { const p = l.split("|"); return { exe: path.basename(p[0]), args: p.slice(1) }; });
+  const verb = (v) => calls.filter((c) => c.args[0] === v);
+  const oldService = verb("--old-service");
+  assert.equal(oldService.length, 2, `one --old-service per (service, slots root), got ${JSON.stringify(oldService)}`);
+  assert.deepEqual(oldService.map((c) => c.args[1]), ["C:\\clued-ci\\slots", "C:\\clued-ci\\slots"]);
+  assert.deepEqual(oldService.map((c) => c.exe).sort(), ["CluedRunnerSlots.exe", "WhimwrenRunnerSlots.exe"], "each service is read by its own brand's helper");
+  const restore = verb("--old-service-restore");
+  assert.equal(restore.length, 2, `one --old-service-restore per service, got ${JSON.stringify(restore)}`);
+  assert.deepEqual(restore.map((c) => c.args[1]), ["C:\\clued-ci\\slots", "C:\\clued-ci\\slots"]);
+  assert.deepEqual(restore.map((c) => c.exe).sort(), ["CluedRunnerSlots.exe", "WhimwrenRunnerSlots.exe"]);
+  const deny = calls.filter((c) => c.args[0] === "--deny-machine-writes" && c.args[1] === "remove");
+  assert.equal(deny.length, 1, `--deny-machine-writes remove is machine-wide: once per uninstall, got ${deny.length}`);
+});
+
+test("B7-4b 3.1: every brand-aware Windows file carries the same inlined NodeName (ps1 copies and C# copies)", () => {
+  const psBodies = BRAND_PS1.map((rel) => [rel, norm(psFunction(read(rel), "NodeName"))]);
+  for (const [rel, body] of psBodies) {
+    assert.ok(body.includes("'Whimwren', 'Clued'") && body.includes("'whimwren', 'clued'") && body.includes("'WHIMWREN', 'CLUED'"), `${rel} NodeName maps the three case shapes`);
+    assert.ok(body.includes("whimwren"), `${rel} NodeName returns the name unchanged for brand whimwren`);
+    assert.equal(body, psBodies[0][1], `${rel} NodeName differs from ${psBodies[0][0]}`);
+  }
+  const csBodies = BRAND_CS.map((rel) => [rel, norm(csNodeName(read(rel)))]);
+  for (const [rel, body] of csBodies) {
+    assert.ok(body.includes("\"Whimwren\", \"Clued\"") && body.includes("\"whimwren\", \"clued\"") && body.includes("\"WHIMWREN\", \"CLUED\""), `${rel} NodeName maps the three case shapes`);
+    assert.ok(body.includes("AppDomain.CurrentDomain.BaseDirectory"), `${rel} NodeName reads the brand from where the program runs`);
+    assert.equal(body, csBodies[0][1], `${rel} NodeName differs from ${csBodies[0][0]}`);
+  }
+  // The brand is read from the object, never from a switch or an environment variable.
+  for (const rel of BRAND_PS1) {
+    const text = read(rel);
+    assert.ok(!/Get-NodeBrand[^\n]*\$env:/i.test(text) && !/WhimwrenBrand|NODE_BRAND/i.test(text), `${rel} must not take a brand switch`);
+  }
+});
+
+test("B7-4b 3.1: upgrade-apply and verify-resident read the brand from the root (WhimwrenIndependentCI -> whimwren, CluedIndependentCI -> clued)", (t) => {
+  if (process.platform !== "win32") { t.skip("needs Windows PowerShell"); return; }
+  const dir = tmpdir(t, "brand-");
+  for (const rel of ["windows/upgrade-apply.ps1", "windows/verify-resident.ps1"]) {
+    const text = read(rel);
+    const driver = path.join(dir, "brand-" + path.basename(rel) + ".ps1");
+    fs.writeFileSync(driver, [
+      psFunction(text, "Get-NodeBrand"),
+      "$r = @(",
+      "  (Get-NodeBrand 'C:\\ProgramData\\WhimwrenIndependentCI\\resident\\upgrader\\abc\\windows\\upgrade-apply.ps1'),",
+      "  (Get-NodeBrand 'C:\\ProgramData\\CluedIndependentCI\\resident\\upgrader\\abc\\windows\\upgrade-apply.ps1'),",
+      "  (Get-NodeBrand 'C:\\ProgramData\\WhimwrenIndependentCI\\resident'),",
+      "  (Get-NodeBrand 'C:\\ProgramData\\CluedIndependentCI\\resident'),",
+      "  (Get-NodeBrand 'D:\\elsewhere\\resident')",
+      ")",
+      "($r -join ',')",
+    ].join("\n"));
+    const r = runPs(driver);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(r.stdout.trim(), "whimwren,clued,whimwren,clued,clued", rel);
+  }
+  const apply = read("windows/upgrade-apply.ps1");
+  assert.match(apply, /^\$Brand = Get-NodeBrand \$PSCommandPath\b/m, "upgrade-apply.ps1 judges the brand by the root it runs from");
+  assert.match(apply, /^\$Root = [^\n]*NodeName/m, "upgrade-apply.ps1 derives its resident root through NodeName");
+  const verify = read("windows/verify-resident.ps1");
+  assert.match(verify, /^\$Brand = Get-NodeBrand \$Root\b/m, "verify-resident.ps1 judges the brand by the root it verifies");
+  assert.match(verify, /NodeName 'Whimwren/, "verify-resident.ps1 derives the names it checks through NodeName");
+});
+
+test("B7-4b 3.1 (whitelist): outside the C-class exceptions an installed-node old name appears in no Windows or upgrader string literal", () => {
+  // Files of this side that gamma-a has NOT converted yet (reported in the hand-back): listed so the scan is a ratchet
+  // (the list may only shrink). Everything else under windows/ and upgrader/src is scanned.
+  const PENDING = [
+    "windows/first-install-host.ps1", "windows/companion-headless.ps1", "windows/companion-headless-fallback.ps1",
+    "windows/companion-maintenance.ps1", "windows/probe-companion-headless.ps1", "windows/companion-gh-login.ps1",
+    "windows/fleet-reinstall-interactive.ps1", "windows/prepare-companion-account.ps1", "windows/remove-companion-account.ps1",
+    "windows/replace-heartbeat-token.ps1", "windows/read-pool-tags.ps1", "windows/rearm-resident.ps1",
+    "windows/request-upgrade.ps1", "windows/wsl-client.ps1",
+  ];
+  for (const rel of PENDING) assert.ok(fs.existsSync(path.join(WORK, rel)), `${rel} of the pending list is gone: shrink the list`);
+  const files = [];
+  for (const dir of ["windows", "upgrader/src"]) {
+    for (const name of fs.readdirSync(path.join(WORK, dir))) {
+      const rel = `${dir}/${name}`;
+      if (!/\.(ps1|cs|mjs)$/.test(name) || /^test-/.test(name) || /PureTests\.cs$/.test(name) || PENDING.includes(rel)) continue;
+      files.push(rel);
+    }
+  }
+  assert.ok(files.includes("windows/install-resident.ps1") && files.includes("windows/upgrade-apply.ps1") && files.includes("upgrader/src/plan.mjs"), "the scan reaches the files this step changes");
+  const bad = [];
+  for (const rel of files) {
+    const text = read(rel);
+    const literals = literalsOf(/\.ps1$/.test(rel) ? psLiterals(text) : csLiterals(text));
+    for (const lit of literals) {
+      for (const m of lit.matchAll(OLD_NODE())) {
+        if (ALLOWED_OLD.some((ok) => ok.test(m[0]))) continue;
+        bad.push(`${rel}: '${lit}' (${m[0]})`);
+      }
+    }
+  }
+  assert.deepEqual(bad, [], `old installed-node names outside the C-class exceptions:\n${bad.join("\n")}`);
+});
+
+test("B7-4b 3.1: every Windows C# source compiles with the in-box compiler (the inlined NodeName carries no dependency)", (t) => {
+  if (process.platform !== "win32" || !fs.existsSync(CSC)) { t.skip("needs Windows with csc.exe"); return; }
+  const dir = tmpdir(t, "cs-compile-");
+  const fw = "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\";
+  const w = path.join(WORK, "windows");
+  const v2 = path.join(ROOT, "work", "actions-hosted-migration", "independent-ci-v1", "src", "resident-v2", "windows");
+  // Same source sets and references as install-resident.ps1 compiles (step service-hosts, companion-hosts, runner-slots, upgrader-host).
+  const units = [
+    ["ResidentServiceHost", ["ResidentServiceHost.cs"], ["System.dll", "System.Core.dll", "System.ServiceProcess.dll"]],
+    ["SwapBroker", ["SwapBroker.cs"], ["System.dll", "System.Core.dll", "System.ServiceProcess.dll", "System.Web.Extensions.dll"], ["ResidentScmV2.cs", "ScmPidHandshakeV2.cs", "NodeProfileV2.cs"]],
+    ["CompanionSupervisor", ["CompanionSupervisor.cs"], ["System.dll", "System.Core.dll", "System.Web.Extensions.dll"]],
+    ["CompanionTaskRegistrar", ["CompanionTaskRegistrar.cs"], ["System.dll", "System.Core.dll", "System.Xml.dll", "System.Web.Extensions.dll"]],
+    ["RunnerSlots", ["RunnerSlotSupervisor.cs", "CompanionJobHost.cs"], ["System.dll", "System.Core.dll", "System.ServiceProcess.dll", "System.Web.Extensions.dll"]],
+    ["UpgraderServiceHost", ["UpgraderServiceHost.cs"], ["System.dll", "System.Core.dll", "System.ServiceProcess.dll"]],
+  ];
+  for (const [name, files, refs, extra = []] of units) {
+    const args = ["/nologo", "/noconfig", "/target:library", `/out:${path.join(dir, name + ".dll")}`,
+      ...refs.map((r) => `/reference:${fw}${r}`), ...files.map((f) => path.join(w, f)), ...extra.map((f) => path.join(v2, f))];
+    const c = spawnSync(CSC, args, { encoding: "utf8", windowsHide: true });
+    assert.equal(c.status, 0, `${name} does not compile:\n${c.stdout}${c.stderr}`);
+  }
+});
+
+test("B7-4b 3.6: the changed Windows PowerShell scripts parse under Windows PowerShell 5.1", (t) => {
+  if (process.platform !== "win32") { t.skip("needs Windows PowerShell"); return; }
+  const dir = tmpdir(t, "ps-parse-");
+  const files = ["install-resident.ps1", "uninstall-resident.ps1", "verify-resident.ps1", "upgrade-apply.ps1"];
+  for (const f of files) {
+    // Section 3.6: every changed ps1 is pure ASCII, comments included.
+    const lines = fs.readFileSync(path.join(WORK, "windows", f), "latin1").split("\n");
+    const wide = lines.map((l, i) => [i + 1, l]).filter(([, l]) => /[^\x00-\x7F]/.test(l)).map(([i, l]) => `${i}: ${l.trim().slice(0, 60)}`);
+    assert.deepEqual(wide, [], `${f} must be pure ASCII`);
+    fs.copyFileSync(path.join(WORK, "windows", f), path.join(dir, f));
+  }
+  const driver = path.join(dir, "parse.ps1");
+  fs.writeFileSync(driver, [
+    "$bad = @()",
+    `foreach ($f in @(${files.map((f) => `'${f}'`).join(", ")})) {`,
+    "  $tokens = $null; $errors = $null",
+    "  $null = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $f), [ref]$tokens, [ref]$errors)",
+    "  if ($errors.Count -gt 0) { $bad += ($f + ': ' + (($errors | ForEach-Object { [string]$_.Extent.StartLineNumber + ':' + $_.Message }) -join '; ')) }",
+    "}",
+    "if ($bad.Count -gt 0) { [Console]::Out.Write(($bad -join ' | ')); exit 1 }",
+    "[Console]::Out.Write('PARSE_OK')",
+  ].join("\n"));
+  const r = runPs(driver);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(r.stdout.trim(), "PARSE_OK");
+});
+
+test("B7-4b 4: the upgrader's generated job host slot follows the brand of the root (plan.mjs)", async () => {
+  const { GENERATED_SLOTS, generatedSlots, nodeBrand } = await import("../upgrader/src/plan.mjs");
+  assert.equal(nodeBrand("C:\\ProgramData\\WhimwrenIndependentCI\\resident"), "whimwren");
+  assert.equal(nodeBrand("C:\\ProgramData\\CluedIndependentCI\\resident"), "clued");
+  assert.deepEqual([...generatedSlots("whimwren")].filter((s) => /CompanionJobHost/.test(s)), ["bin\\WhimwrenCompanionJobHost.exe"]);
+  assert.deepEqual([...generatedSlots("clued")].filter((s) => /CompanionJobHost/.test(s)), ["bin\\CluedCompanionJobHost.exe"]);
+  assert.deepEqual([...GENERATED_SLOTS], [...generatedSlots("clued")], "the table keeps what a node installed today holds");
 });

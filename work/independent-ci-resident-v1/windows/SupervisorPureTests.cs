@@ -128,9 +128,9 @@ public static class SupervisorPureTests {
       Process p = Process.Start(new ProcessStartInfo(@"C:\Windows\System32\cmd.exe", "/d /c mklink /J \"" + Path.Combine(fakeRoot, "config") + "\" \"" + real + "\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true });
       p.StandardOutput.ReadToEnd(); p.WaitForExit();
       Ok(p.ExitCode == 0, "junction-made");
-      Ok(Refusal(delegate { CluedCompanionSupervisor.AssertNoReparseChain(fakeRoot, Path.Combine(fakeRoot, @"config\x\f.json")); }) == "LAUNCH_PATH_REPARSE_POINT", "junction-refused");
+      Ok(Refusal(delegate { WhimwrenCompanionSupervisor.AssertNoReparseChain(fakeRoot, Path.Combine(fakeRoot, @"config\x\f.json")); }) == "LAUNCH_PATH_REPARSE_POINT", "junction-refused");
       Directory.CreateDirectory(Path.Combine(fakeRoot, @"plain\x"));
-      Ok(Refusal(delegate { CluedCompanionSupervisor.AssertNoReparseChain(fakeRoot, Path.Combine(fakeRoot, @"plain\x\f.json")); }) == null, "plain-directories-pass");
+      Ok(Refusal(delegate { WhimwrenCompanionSupervisor.AssertNoReparseChain(fakeRoot, Path.Combine(fakeRoot, @"plain\x\f.json")); }) == null, "plain-directories-pass");
     } finally {
       try { Directory.Delete(Path.Combine(fakeRoot, "config")); } catch { }
       try { Directory.Delete(tmp, true); } catch { }

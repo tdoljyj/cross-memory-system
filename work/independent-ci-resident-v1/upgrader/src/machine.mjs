@@ -29,7 +29,7 @@ import { exists, readBounded } from '../../src/store.mjs';
 import { UPGRADE_ORDINAL_CURRENT_CONTRACT, consistent, parseUpgradeOrdinalCurrent, validateUpgradeOrdinalCurrent } from '../../src/upgrade-mailbox.mjs';
 import { U, categoryOf, outcomeOf, ownCode } from './codes.mjs';
 import { Journal, RETRY_SLOTS, jsonBytes, observation, seqFor, writeBytesNew } from './journal.mjs';
-import { ALL_SLOTS, GENERATED_SLOTS, RECEIPT_SLOT, buildPlan, validatePlan } from './plan.mjs';
+import { ALL_SLOTS, GENERATED_SLOTS, RECEIPT_SLOT, buildPlan, generatedSlots, nodeBrand, nodeName, validatePlan } from './plan.mjs';
 import { readPackageOnce } from './package.mjs';
 import { validateUpgradeRequest } from './request.mjs';
 import { UpgradeOrdinals, fileSha } from './upgrade-ordinals.mjs';
@@ -48,8 +48,9 @@ export const RECEIPT_CONTRACT_V7 = 'clued.independent-ci.resident-install-receip
 const ABORT_AT_SWITCH = new Set([U.LINUX_QUIESCENCE_UNCONFIRMED, U.LINUX_HOST_FACTS_CHANGED]);
 const LINUX_STAGE_CODES = new Set([U.LINUX_STAGE_REFUSED, U.LINUX_HOST_FACTS_CHANGED]);
 // The receipt fields /5 names after the files the install compiled (install-resident.ps1 'service-hosts', 'broker-config').
-const COMPILED_RECEIPT_KEYS = Object.freeze({ 'bin\\ResidentServiceHost.exe': 'ResidentServiceHostSha256', 'bin\\SwapBroker.exe': 'SwapBrokerSha256',
-  'bin\\CluedCompanionJobHost.exe': 'companionJobHostSha256', 'helpers\\controller-formal-generic-v2.exe': 'genericHelperSha256', 'config\\broker.json': 'brokerConfigSha256' });
+// B7-4b: the compiled files' installed names follow the node's brand (plan.mjs nodeName); the receipt keys do not.
+const compiledReceiptKeys = brand => ({ 'bin\\ResidentServiceHost.exe': 'ResidentServiceHostSha256', 'bin\\SwapBroker.exe': 'SwapBrokerSha256',
+  ['bin\\' + nodeName('WhimwrenCompanionJobHost.exe', brand)]: 'companionJobHostSha256', 'helpers\\controller-formal-generic-v2.exe': 'genericHelperSha256', 'config\\broker.json': 'brokerConfigSha256' });
 
 // ---- the pure part ----
 
@@ -428,10 +429,10 @@ export class Machine {
       companionTaskAction: { path: scm.companionTask.path, arguments: scm.companionTask.arguments },
       linux: { upgradeOrdinal: plan.toUpgradeOrdinal, manifestSha256: plan.target.linux.manifestSha256, ciSourceManifestSha256: plan.target.ciSourceManifestSha256,
         qualificationsSha256: rolesOf ?? prev.linux?.qualificationsSha256 ?? {} },
-      upgrader: prev.upgrader ?? null, writtenBy: 'CluedCIUpgrader', inheritedFrom: prevSha,
+      upgrader: prev.upgrader ?? null, writtenBy: nodeName('WhimwrenCIUpgrader', nodeBrand(this.config?.root ?? this.root)), inheritedFrom: prevSha,
       upgrade: { opId: this.opId, requestId: j.request.requestId, grantId: grant.detail.grantId, grantReceiptId: grant.detail.receiptId, decisionRef: plan.acceptanceDecisionRef,
         fromUpgradeOrdinal: plan.fromUpgradeOrdinal, startedAt: grant.at, completedAt: intent.at } };
-    for (const [slot, key] of Object.entries(COMPILED_RECEIPT_KEYS)) if (newShas[slot]) out[key] = newShas[slot];
+    for (const [slot, key] of Object.entries(compiledReceiptKeys(nodeBrand(this.config?.root ?? this.root)))) if (newShas[slot]) out[key] = newShas[slot];
     return out;
   }
 
@@ -600,7 +601,7 @@ const STEPS = {
       }
       const c = await m.windows.compile(m.applyArgs(j));
       if (!c.ok) return abort('compile', c);
-      for (const slot of GENERATED_SLOTS) {
+      for (const slot of generatedSlots(nodeBrand(m.config?.root ?? m.root))) {
         const s = await fileSha(m.ordinals.stagedSource(plan, { kind: 'generated', target: slot }));
         if (typeof s !== 'string' || s.length !== 64) return abort('generated-slot');
       }
