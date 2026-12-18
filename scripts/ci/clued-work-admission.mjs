@@ -76,8 +76,8 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { computeMechanicalPathsProven, parseMechanicalPolicy } from './component-version-integration-policy.mjs';
 import {isDeepStrictEqual} from "node:util";
-import {ACTOR_WORKFLOW,registeredActorTransition as actorSourceTransition} from './clued-standard-runner-actor-source.mjs';
-// B4 batch two transition: the one designated rename of the actor workflow.
+import {ACTOR_WORKFLOW,registeredActorTransition as actorSourceTransition,trustedActorCatalogue} from './clued-standard-runner-actor-source.mjs';
+// B4 批二过渡：actor 资格工作流唯一指定改名（旧名 → 新名）；批三/B7 删。
 const ACTOR_WORKFLOW_SUCCESSOR='.github/workflows/whimwren-standard-runner-actor-qualification.yml';
 import {PUBLISHER_FILES,registeredPublisherTransition} from "./clued-production-publisher-source.mjs";
 import {PUBLISHER_PR_QUALIFICATION_FILES,registeredPublisherPrQualificationTransition} from "./clued-publisher-qualification-source.mjs";
@@ -1405,13 +1405,53 @@ function strategyShrinks(job, old) {
   return removed > 0;
 }
 
+// B4 批二过渡（任务 3bae5056，审查返修 1）：actor 资格工作流唯一指定改名（旧名 → 新名）的头。基准是仓库里
+// 已注册的旧 Source（clued-standard-runner-actor-sources.json 的 source.source_yaml，与 :1414 同一个读盘来源）：
+// 改名头与它逐行比对，只许第 1 行顶层 name: 与 concurrency.group 那一行不同，且两行新值仍是 whimwren 名
+// （name: Whimwren …、group: whimwren-…）；其余字节必须相等。相等时返回这个头可以豁免的 qualify 作业
+// （作业 id → 已注册 Source 的 if:）与该 Source 自己的 admission-gate 摘要；任何不符返回 null，照旧走通用闸。
+// 批三/B7 删。
+function actorRenameHead(headText) {
+  if (typeof headText !== "string") return null;
+  const source = trustedActorCatalogue()?.source;
+  if (!source || typeof source.source_yaml !== "string") return null;
+  const registered = source.source_yaml.split("\n");
+  const head = headText.split("\n");
+  if (head.length !== registered.length || !/^name: /.test(registered[0] ?? "")) return null;
+  const concurrency = registered.indexOf("concurrency:");
+  if (concurrency < 0) return null;
+  let group = -1;
+  for (let index = concurrency + 1; index < registered.length; index += 1) {
+    if (registered[index] !== "" && !/^\s/.test(registered[index])) break;
+    if (/^ {2}group: /.test(registered[index])) { group = index; break; }
+  }
+  if (group < 0) return null;
+  for (let index = 0; index < head.length; index += 1) {
+    if (index === 0 || index === group) continue;
+    if (head[index] !== registered[index]) return null;
+  }
+  if (!/^name: Whimwren \S/.test(head[0]) || !/^ {2}group: whimwren-\S/.test(head[group])) return null;
+  const gate = workflowJobs(source.source_yaml).find((job) => job.name === GATE_JOB);
+  const qualify = new Map();
+  for (const [id, definition] of Object.entries(source.definition?.jobs ?? {})) {
+    if (id === GATE_JOB || typeof definition?.if !== "string") continue;
+    qualify.set(id, definition.if);
+  }
+  if (!gate || !qualify.size) return null;
+  return { gateDigest: sha256Hex(gate.lines.join("\n")), qualify };
+}
+
 // Findings for one workflow at the PR head; baseText is its base-branch
 // version, or null when the PR adds it. Existing ungated workflows (the
 // short checks of Owner Decision 75abfe80) stay ungated.
-export function gateFindings(headText, baseText, { registeredPublisherTransition = false, registeredPlacementTransition = false, registeredBootstrapOrdinaryTransition = false, registeredActorTransition = false } = {}) {
+// registeredActorRename is B4 batch two's one designated actor workflow rename
+// (旧名 → ACTOR_WORKFLOW_SUCCESSOR); 批三/B7 删。
+export function gateFindings(headText, baseText, { registeredPublisherTransition = false, registeredPlacementTransition = false, registeredBootstrapOrdinaryTransition = false, registeredActorTransition = false, registeredActorRename = false } = {}) {
   const form = workflowFormFindings(headText);
   if (form.length) return form;
   if(registeredActorTransition===true&&actorSourceTransition(ACTOR_WORKFLOW,headText).passed)return [];
+  // B4 批二过渡：只有调用处认定是指定改名（collectWorkflowFindings 的 actorRenamed）才核对改名头；批三/B7 删。
+  const actorRename = registeredActorRename === true ? actorRenameHead(headText) : null;
   // 丁′ (PLAN-cicd-endstate-v3-20261130 1.4, 2.2): a workflow that only a push to main or to the train's staging branch
   // starts never runs a PR head, so it needs no admission gate. 丁′ 豁免对新增、有门、无门三种 base 一律适用：main is
   // merged code, and the runner hook admits S on the train login and every member's admission. Any other trigger or
@@ -1466,10 +1506,17 @@ export function gateFindings(headText, baseText, { registeredPublisherTransition
   const gate = jobs.find((job) => job.name === GATE_JOB);
   if (!gate) return ["admission_gate_missing"];
   const findings = [];
-  if (!GATE_JOB_SHA256.has(sha256Hex(gate.lines.join("\n")))) findings.push("admission_gate_changed");
+  const gateDigest = sha256Hex(gate.lines.join("\n"));
+  // B4 批二过渡：actor 资格工作流的 admission-gate 摘要不在 GATE_JOB_SHA256（那张表只收通用闸），它由
+  // classifyActorSource 的完整定义登记；指定改名头逐字节只差 name:/group: 两行，所以摘要照旧核对，基准换成
+  // 已注册旧 Source 自己的 gate 作业。批三/B7 删。
+  if (!GATE_JOB_SHA256.has(gateDigest) && !(actorRename !== null && gateDigest === actorRename.gateDigest)) findings.push("admission_gate_changed");
   for (const job of jobs) {
     if (job.name === GATE_JOB) continue;
     if (!jobNeeds(job).includes(GATE_JOB)) findings.push(`job_not_gated:${job.name}`);
+    // B4 批二过渡：指定改名头的两条 qualify 作业 if: 就是已注册 Source 的注册值，gateConditionHolds 不识别这条
+    // 长条件；只有已注册值本身才跳过 job_condition_not_gated，别的一律照旧。批三/B7 删。
+    else if (actorRename !== null && actorRename.qualify.get(job.name) === jobCondition(job)) continue;
     else if (!gateConditionHolds(jobCondition(job))) findings.push(`job_condition_not_gated:${job.name}`);
   }
   return findings;
@@ -1585,7 +1632,9 @@ async function collectWorkflowFindings(readAt, repository, files, headSha, baseS
     const actorKnown=file.filename===ACTOR_WORKFLOW||file.previous_filename===ACTOR_WORKFLOW;
     const actorSource=actorKnown&&file.filename===ACTOR_WORKFLOW&&['added','modified'].includes(file.status)&&
       (file.status==='added'||basePath===file.filename)?actorSourceTransition(file.filename,head):null;
-    // B4 批二过渡：只放行这一对改名（旧名 → 指定新名，且 GitHub 报 renamed）；批三/B7 删。
+    // B4 批二过渡：只放行这一对改名（旧名 → 指定新名，且 GitHub 报 renamed）；它既跳过 actor_Source 这一条，
+    // 也作为 registeredActorRename 交给 gateFindings，在那里对已注册旧 Source 逐行核对后才豁免 qualify 条件；
+    // 批三/B7 删。
     const actorRenamed=file.status==='renamed'&&file.previous_filename===ACTOR_WORKFLOW&&file.filename===ACTOR_WORKFLOW_SUCCESSOR;
     if(actorKnown&&!actorSource?.passed&&!actorRenamed)gate.push(`workflow_gate:${file.filename}:actor_Source_FullRoles_not_registered`);
     const registeredPublisherTransition = file.filename === PRODUCTION_PUBLISHER_WORKFLOW &&
@@ -1599,7 +1648,7 @@ async function collectWorkflowFindings(readAt, repository, files, headSha, baseS
     const ordinaryRequired=ordinaryKnown&&(workflowIsGated(head)||base!==null&&workflowIsGated(base));
     const ordinarySource=ordinaryRequired?registeredBootstrapOrdinarySuccessor({file,headText:head,baseText:base,...trustedPlacementCatalogues()}):null;
     if(ordinaryRequired&&!ordinarySource.passed)gate.push(`workflow_gate:${file.filename}:bootstrap_ordinary_Source_not_registered`);
-    for (const finding of gateFindings(head, base, { registeredActorTransition:actorSource?.passed===true, registeredPublisherTransition,
+    for (const finding of gateFindings(head, base, { registeredActorTransition:actorSource?.passed===true, registeredActorRename:actorRenamed, registeredPublisherTransition,
       registeredPlacementTransition:placementSource?.registeredPlacementTransition===true,
       registeredBootstrapOrdinaryTransition:ordinarySource?.registeredBootstrapOrdinaryTransition===true })) {
       gate.push(`workflow_gate:${file.filename}:${finding}`);
