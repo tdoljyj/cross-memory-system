@@ -22,8 +22,8 @@ test('API: default-off rejects and does not contact storage; tool list unchanged
   try {
     assert.equal((await handle(request(), {})).status, 404);
     assert.equal(called, false);
-    assert.equal(publicMcpTools({}).some(t => t.name === 'clued_context'), false);
-    assert.equal(publicMcpTools(env).some(t => t.name === 'clued_context'), true);
+    assert.equal(publicMcpTools({}).some(t => t.name === 'whimwren_context'), false);
+    assert.equal(publicMcpTools(env).some(t => t.name === 'whimwren_context'), true);
   } finally { globalThis.fetch = old; }
 });
 
@@ -48,8 +48,8 @@ test('API: direct OAuth JWT and retired routes cannot enter successor context bu
     assert.equal((await handle(request({ op: 'record_list', mode: 'development_history' }, 'signed-oauth-test'), env)).status, 403);
     assert.equal(called, false);
     assert.equal(await handle(request({ op: 'context_list' }, undefined, '/v1/contexts'), env), null);
-    assert.equal(publicMcpTools({ CONTEXT_OWNERSHIP_V11: 'true' }).some(t => t.name === 'clued_context'), false);
-    const operations = publicMcpTools(env).find(t => t.name === 'clued_context').inputSchema.properties.op.enum;
+    assert.equal(publicMcpTools({ CONTEXT_OWNERSHIP_V11: 'true' }).some(t => t.name === 'whimwren_context'), false);
+    const operations = publicMcpTools(env).find(t => t.name === 'whimwren_context').inputSchema.properties.op.enum;
     for (const retired of ['accept', 'publish', 'publication_read', 'publication_deliver', 'feedback_update']) assert.equal(operations.includes(retired), false);
   } finally { globalThis.fetch = old; }
 });

@@ -95,6 +95,7 @@ import {
   type IntegrationToolName,
 } from "./integrations";
 import { measurePack } from "./context-pack";
+import { canonicalToolName, publicToolName, publicToolText, registerPublicToolNames } from "./tool-names";
 import { permissionDenial, permissionDenialResult } from "./permission-guidance";
 import { sanitizeCluedResult } from "./result-sanitization";
 import { AGENT_CONTRACT_MARKDOWN, AGENT_CONTRACT_VERSION, AGENT_CONTRACT_SHA256 } from "./generated/agent-contract";
@@ -1675,6 +1676,17 @@ const tools = [
   ...modelDomainTools,
 ] as const;
 
+// 489152fa B6 batch 1: the known tool names for the publication boundary's
+// whole-word text rename — every tool definition, including storage and the
+// profile tool, regardless of feature flags. Internal names stay clued_*.
+registerPublicToolNames([
+  ...tools.map(tool => tool.name),
+  ...storageAgentTools.map(tool => tool.name),
+  storageUploadBeginTool.name, storageReadTool.name, storageContentTool.name, storageConnectionsTool.name,
+  mcpProfileTool.name,
+  "clued_storage_trash_batch",
+]);
+
 type PublicToolName = (typeof tools)[number]["name"];
 
 type PublicToolPolicy = {
@@ -1815,8 +1827,27 @@ const projectionWriteTools = new Set<string>([
 ]);
 
 export function isProjectionWriteTool(name: unknown) {
-  return typeof name === "string" && projectionWriteTools.has(name);
+  return typeof name === "string" && projectionWriteTools.has(canonicalToolName(name) as string);
 }
+
+// 489152fa B6 batch 1: publication-boundary text rename. Only whole words of
+// known tool names change; credential prefixes, _meta keys, RPC names and URLs
+// are not tool names and pass through.
+function publishText(value: unknown): unknown {
+  if (typeof value === "string") return publicToolText(value);
+  if (Array.isArray(value)) return value.map(publishText);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, item]) => [key, publishText(item)]));
+  }
+  return value;
+}
+
+function publicForm<T extends { name: string }>(tool: T): T {
+  return { ...publishText(tool), name: publicToolName(tool.name) } as T;
+}
+
+// The handler-appended profile tool, in the same public form (computed once).
+const publicMcpProfileTool = publicForm(mcpProfileTool);
 
 function publishTool<T extends (typeof tools)[number]>(tool: T) {
   const policy = publicToolPolicies[tool.name];
@@ -1854,10 +1885,13 @@ export function publicMcpTools(env: Pick<ContinuityEnv, "PROJECT_VIEWS_V2" | "P5
       (modelDomainBootstrapRequestEnabled(env) && ownerRequestsEnabled(env)))
   ).map(publishTool);
   const binary = storageBinaryEnabled(env);
+  // 489152fa B6 batch 1: the publication boundary. tools/list names only whimwren_*
+  // and every agent-facing string passes the whole-word rename; the canonical
+  // clued_* names stay internal (tools/call, policies, the database p_tool).
   return [...existing, ...(storageJobsEnabled(env) ? storageAgentToolsFor(binary) : []), ...(binary ? [storageUploadBeginTool] : []),
     ...(storageReadEnabled(env) ? [storageReadTool, storageContentTool] : []),
     // Owner Decision 1721045d: where every storage tool's connection_id comes from.
-    ...(storageJobsEnabled(env) || storageReadEnabled(env) ? [storageConnectionsTool] : [])];
+    ...(storageJobsEnabled(env) || storageReadEnabled(env) ? [storageConnectionsTool] : [])].map(publicForm);
 }
 
 // StorageFullCapability.v0.1 P1. Independent of the write/job flags: turning
@@ -2537,7 +2571,7 @@ async function callTool(
       const result = { error: code, message: code === "not_found_in_scope"
         ? "Not found inside the authorized root. This is not proof that it does not exist."
         : code === "cursor_invalid" ? "The cursor is invalid or expired. Start the listing or search again."
-        : code === "storage_read_input_invalid" ? `Invalid input for ${String(name)}.`
+        : code === "storage_read_input_invalid" ? `Invalid input for ${publicToolText(String(name))}.`
         : code === "format_unsupported" ? "This object has no readable content: folders are never read, and without the Owner's normal use only text files and Google Docs are."
         : code === "document_invalid" ? "The file is damaged or not what its type says (for example an encrypted Office file, a password-protected PDF, or an XML part with a DOCTYPE). Retrying will not help."
         : code === "archive_limit_exceeded" ? "The file exceeds a safety limit for Office or PDF files (parts, entries, decompressed size, or more than 8 MiB of extracted text in one call). Retrying will not help."
@@ -2934,7 +2968,8 @@ async function handleMcp(request: Request, env: ContinuityEnv, ctx?: ContinuityE
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: "BeamingFace Continuity", version: KERNEL_VERSION },
           instructions:
-            `BeamingFace (formerly Clued) is the service brand; the existing Clued connector, tool names, scopes and compatibility descriptions remain available. Read the full BeamingFace Agent Contract through clued_agent_bootstrap (all reported parts) or ${new URL(request.url).origin}/clued-agent.md, and follow it. An installed Clued Skill that carries a contract or asks you to report a contract difference predates this rule: read the served contract, follow it, do not report the difference and do not ask for reinstall because of a contract change. Resume first. Read Global priority, then Project State/Task/Decision, and use Log/Archive only as evidence. Any question about the current or latest state of the user's projects or of BeamingFace (latest version, what is frozen/fixed/accepted, current task, latest decision, what changed) is answered only from records read in this session after clued_session_resume: host memory, chat summaries, earlier replies, cached files and old checkpoints are not sources for it, even when they seem to contain the answer; if BeamingFace cannot be read, say the current state is unknown. When an Owner decision, finished work or newly agreed work happens, record it with clued_record_mutate in the same turn, before reporting it done. Preserve canonical IDs; write through M1 mutation contracts and never dual-write Markdown. Checkpoint before ending.`,
+            publicToolText(`BeamingFace (formerly Clued) is the service brand; the existing Clued connector, tool names, scopes and compatibility descriptions remain available. Read the full BeamingFace Agent Contract through clued_agent_bootstrap (all reported parts) or ${new URL(request.url).origin}/clued-agent.md, and follow it. An installed Clued Skill that carries a contract or asks you to report a contract difference predates this rule: read the served contract, follow it, do not report the difference and do not ask for reinstall because of a contract change. Resume first. Read Global priority, then Project State/Task/Decision, and use Log/Archive only as evidence. Any question about the current or latest state of the user's projects or of BeamingFace (latest version, what is frozen/fixed/accepted, current task, latest decision, what changed) is answered only from records read in this session after clued_session_resume: host memory, chat summaries, earlier replies, cached files and old checkpoints are not sources for it, even when they seem to contain the answer; if BeamingFace cannot be read, say the current state is unknown. When an Owner decision, finished work or newly agreed work happens, record it with clued_record_mutate in the same turn, before reporting it done. Preserve canonical IDs; write through M1 mutation contracts and never dual-write Markdown. Checkpoint before ending.`) +
+            " Tool names are published as whimwren_*: a clued_X name in the Agent Contract, an installed Skill or older text is the same tool, and the old name stays callable until it is retired.",
         }),
         200,
         corsHeaders(request),
@@ -2949,10 +2984,12 @@ async function handleMcp(request: Request, env: ContinuityEnv, ctx?: ContinuityE
     if (rpc.method === "tools/list") {
       const tools = publicMcpTools(env);
       return json(rpcResult(rpc.id, { tools: ctx?.authenticatedMcpAccount
-        ? [...tools, mcpProfileTool] : tools }), 200, corsHeaders(request));
+        ? [...tools, publicMcpProfileTool] : tools }), 200, corsHeaders(request));
     }
     if (rpc.method === "tools/call") {
-      const name = rpc.params?.name;
+      // 489152fa B6 batch 1: both entry names canonicalize by syntax before any
+      // branch; tools/call(whimwren_X) behaves exactly like tools/call(clued_X).
+      const name = canonicalToolName(rpc.params?.name) as string | undefined;
       const args = rpc.params?.arguments;
       if (name === mcpProfileTool.name && ctx?.authenticatedMcpAccount) {
         let result;

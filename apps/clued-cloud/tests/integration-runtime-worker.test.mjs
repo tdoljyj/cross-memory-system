@@ -31,7 +31,11 @@ const MODEL_READ_TOOLS = ['clued_model_reference_owner_approval_refs', 'clued_mo
   'clued_model_dataset_split_bootstrap_readiness'];
 const MODEL_BOOTSTRAP = 'clued_model_dataset_split_bootstrap_request';
 const MODEL_BOOTSTRAP_COMMIT = 'clued_model_dataset_split_bootstrap_commit';
-const ordinaryBaseline = baseline.tools.filter((tool) => !MODEL_READ_TOOLS.includes(tool.name));
+// 489152fa B6 batch 1: tools/list publishes whimwren_* names; the clued_*
+// constants above compare through this conversion (tools/call keeps clued_*).
+const publicName = (name) => 'whimwren_' + name.slice('clued_'.length);
+const publicNames = (names) => names.map(publicName);
+const ordinaryBaseline = baseline.tools.filter((tool) => !MODEL_READ_TOOLS.map(publicName).includes(tool.name));
 // §12.2: readOnly / destructive / idempotent / openWorld
 const ANNOTATIONS = {
   clued_integration_install: [false, false, true, true],
@@ -176,7 +180,7 @@ test('T-W-1 integration rollback preserves the 36-tool source-OFF baseline; the 
   }
   // Flag off (the rollback): the baseline without the 7 Integration tools, byte for byte and in order,
   // which is the surface production had before stage C.
-  const flagOff = ordinaryBaseline.filter((tool) => !TOOLS.includes(tool.name));
+  const flagOff = ordinaryBaseline.filter((tool) => !publicNames(TOOLS).includes(tool.name));
   assert.equal(flagOff.length, 29);
   assert.equal(ordinaryBaseline.length - flagOff.length, TOOLS.length);
   for (const value of [undefined, 'false', '0', 'off', '', 'yes']) {
@@ -192,11 +196,11 @@ test('T-W-1 integration rollback preserves the 36-tool source-OFF baseline; the 
       WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1: String(row.WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1) };
     const tools = await listTools(env);
     assert.equal(tools.length, row.expected_tool_count, JSON.stringify(env));
-    assert.equal(tools.filter((tool) => TOOLS.includes(tool.name)).length, row.WHIMWREN_INTEGRATION_RUNTIME_V1 ? 7 : 0);
-    assert.deepEqual(tools.filter((tool) => MODEL_READ_TOOLS.includes(tool.name)).map((tool) => tool.name),
-      row.PROJECT_VIEWS_V2 && row.WHIMWREN_MODEL_DOMAIN_SOURCE_V1 ? MODEL_READ_TOOLS : []);
-    assert.equal(tools.some((tool) => tool.name === MODEL_BOOTSTRAP), false, 'uniform matrix never enables OwnerRequests');
-    assert.equal(tools.some((tool) => tool.name === MODEL_BOOTSTRAP_COMMIT), false, 'uniform matrix never admits a bootstrap write');
+    assert.equal(tools.filter((tool) => publicNames(TOOLS).includes(tool.name)).length, row.WHIMWREN_INTEGRATION_RUNTIME_V1 ? 7 : 0);
+    assert.deepEqual(tools.filter((tool) => publicNames(MODEL_READ_TOOLS).includes(tool.name)).map((tool) => tool.name),
+      row.PROJECT_VIEWS_V2 && row.WHIMWREN_MODEL_DOMAIN_SOURCE_V1 ? publicNames(MODEL_READ_TOOLS) : []);
+    assert.equal(tools.some((tool) => tool.name === publicName(MODEL_BOOTSTRAP)), false, 'uniform matrix never enables OwnerRequests');
+    assert.equal(tools.some((tool) => tool.name === publicName(MODEL_BOOTSTRAP_COMMIT)), false, 'uniform matrix never admits a bootstrap write');
   }
   // §12.6 counts, independent of the metadata file
   const count = (v2, p5, on) => rows.find((row) => row.PROJECT_VIEWS_V2 === v2 && row.P5_TENANT_WRITES === p5
@@ -215,7 +219,7 @@ test('T-W-1 integration rollback preserves the 36-tool source-OFF baseline; the 
 });
 
 test('audit measurement metadata and dispatch preserve the existing gateway and audit authority', async () => {
-  const audit=(await listTools(enabled)).find(tool=>tool.name==='clued_audit_receipts');
+  const audit=(await listTools(enabled)).find(tool=>tool.name==='whimwren_audit_receipts');
   assert.deepEqual(audit._meta['clued/requiredScopes'], ['audit:read']);
   assert.deepEqual(audit.annotations, { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true });
   const branches=audit.inputSchema.properties.measurement.oneOf;
@@ -259,14 +263,14 @@ test('Model bootstrap metadata requires all existing prerequisites; positive req
     WHIMWREN_OWNER_REQUESTS_V1: 'true' };
   const visible = await listTools(requestFixture);
   assert.equal(visible.length, baseline.tools.length + 3, 'fixture adds the generic Owner request and two separately gated Model bootstrap tools');
-  assert.deepEqual(visible.filter((tool) => [...MODEL_READ_TOOLS, MODEL_BOOTSTRAP, MODEL_BOOTSTRAP_COMMIT].includes(tool.name)).map((tool) => tool.name),
-    [...MODEL_READ_TOOLS.slice(0, 6), MODEL_BOOTSTRAP, MODEL_READ_TOOLS[6], MODEL_BOOTSTRAP_COMMIT]);
-  assert.equal(visible.filter((tool) => tool.name === 'clued_owner_request').length, 1);
-  const bootstrap = visible.find((tool) => tool.name === MODEL_BOOTSTRAP);
+  assert.deepEqual(visible.filter((tool) => publicNames([...MODEL_READ_TOOLS, MODEL_BOOTSTRAP, MODEL_BOOTSTRAP_COMMIT]).includes(tool.name)).map((tool) => tool.name),
+    publicNames([...MODEL_READ_TOOLS.slice(0, 6), MODEL_BOOTSTRAP, MODEL_READ_TOOLS[6], MODEL_BOOTSTRAP_COMMIT]));
+  assert.equal(visible.filter((tool) => tool.name === 'whimwren_owner_request').length, 1);
+  const bootstrap = visible.find((tool) => tool.name === publicName(MODEL_BOOTSTRAP));
   assert.deepEqual(bootstrap._meta['clued/requiredScopes'], ['context:read', 'context:write']);
   assert.deepEqual(bootstrap.annotations, { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true });
   assert.equal(bootstrap._meta['clued/scopeEnforcement'], 'server-side');
-  const writer = visible.find((tool) => tool.name === MODEL_BOOTSTRAP_COMMIT);
+  const writer = visible.find((tool) => tool.name === publicName(MODEL_BOOTSTRAP_COMMIT));
   assert.deepEqual(writer._meta['clued/requiredScopes'], ['context:read', 'context:write']);
   assert.deepEqual(writer.annotations, { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true });
   assert.equal(writer._meta['clued/scopeEnforcement'], 'server-side');
@@ -274,8 +278,8 @@ test('Model bootstrap metadata requires all existing prerequisites; positive req
     for (const value of [undefined, 'false']) {
       const env = { ...requestFixture };
       if (value === undefined) delete env[flag]; else env[flag] = value;
-      assert.equal((await listTools(env)).some((tool) => tool.name === MODEL_BOOTSTRAP), false, `${flag}=${String(value)}`);
-      assert.equal((await listTools(env)).some((tool) => tool.name === MODEL_BOOTSTRAP_COMMIT), false, `${flag}=${String(value)}`);
+      assert.equal((await listTools(env)).some((tool) => tool.name === publicName(MODEL_BOOTSTRAP)), false, `${flag}=${String(value)}`);
+      assert.equal((await listTools(env)).some((tool) => tool.name === publicName(MODEL_BOOTSTRAP_COMMIT)), false, `${flag}=${String(value)}`);
     }
   }
 });
@@ -333,10 +337,10 @@ test('T-W-3 flag on: the seven tools match §12.2 and every existing tool defini
   const on = await listTools(enabled);
   const off = await listTools(production);
   assert.equal(on.length, off.length + 7);
-  assert.equal(JSON.stringify(on.filter((tool) => !TOOLS.includes(tool.name))), JSON.stringify(off), 'existing tools unchanged, same order');
-  assert.deepEqual(on.filter((tool) => TOOLS.includes(tool.name)).map((tool) => tool.name), TOOLS);
+  assert.equal(JSON.stringify(on.filter((tool) => !publicNames(TOOLS).includes(tool.name))), JSON.stringify(off), 'existing tools unchanged, same order');
+  assert.deepEqual(on.filter((tool) => publicNames(TOOLS).includes(tool.name)).map((tool) => tool.name), publicNames(TOOLS));
   for (const name of TOOLS) {
-    const tool = on.find((entry) => entry.name === name);
+    const tool = on.find((entry) => entry.name === publicName(name));
     const [readOnlyHint, destructiveHint, idempotentHint, openWorldHint] = ANNOTATIONS[name];
     assert.deepEqual(tool.annotations, { readOnlyHint, destructiveHint, idempotentHint, openWorldHint }, name);
     // OQ-12 interim: context:read, server-enforced, and the description says connection-self
@@ -347,12 +351,12 @@ test('T-W-3 flag on: the seven tools match §12.2 and every existing tool defini
     assert.equal(tool.inputSchema.additionalProperties, false, name);
     assert.ok(tool.outputSchema, name);
   }
-  const verify = on.find((tool) => tool.name === 'clued_integration_verify');
+  const verify = on.find((tool) => tool.name === 'whimwren_integration_verify');
   assert.equal('transport' in verify.inputSchema.properties, false, 'the transport is never a caller input');
   assert.deepEqual(verify.inputSchema.properties.kind.enum, ['canonical_baseline', 'ready_profile']);
-  const identity = on.find((tool) => tool.name === 'clued_integration_identity_update');
+  const identity = on.find((tool) => tool.name === 'whimwren_integration_identity_update');
   assert.ok('active_binding_domain' in identity.inputSchema.properties, '§10.4 optional input');
-  const install = on.find((tool) => tool.name === 'clued_integration_install');
+  const install = on.find((tool) => tool.name === 'whimwren_integration_install');
   assert.deepEqual(install.inputSchema.properties.intent.enum, ['create_or_bind', 'bind_connection', 'rebind', 'reauthorization',
     'reinstall', 'recovery', 'adapter_migration', 'verification_repair']);
   for (const forbidden of ['provider_connection_key', 'binding_id', 'owner_id', 'user_id']) {

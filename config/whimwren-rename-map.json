@@ -260,7 +260,7 @@
    "id": "b6-mcp-tools",
    "action": "rename",
    "batch": "B6",
-   "status": "pending",
+   "status": "coexisting",
    "files": [
     "**"
    ],

@@ -144,9 +144,9 @@ test('W6 clued_script_identity_register：schema 拒收带 d 的 JWK，并映射
   const worker = await loadContinuityWorker();
   const on = (await (await worker.fetch(rpcRequest(bindingToken, 'tools/list'), enabled, ctx)).json()).result.tools;
   const off = (await (await worker.fetch(rpcRequest(bindingToken, 'tools/list'), disabled, ctx)).json()).result.tools;
-  const tool = on.find(t => t.name === 'clued_script_identity_register');
+  const tool = on.find(t => t.name === 'whimwren_script_identity_register');
   assert.ok(tool, 'advertised with work claims on');
-  assert.ok(!off.some(t => t.name === 'clued_script_identity_register'), 'hidden with work claims off');
+  assert.ok(!off.some(t => t.name === 'whimwren_script_identity_register'), 'hidden with work claims off');
   assert.deepEqual(tool._meta['clued/requiredScopes'], ['context:write']);
   assert.deepEqual([tool.annotations.readOnlyHint, tool.annotations.destructiveHint, tool.annotations.idempotentHint], [false, false, true]);
   const Ajv = createRequire(import.meta.url)('ajv');

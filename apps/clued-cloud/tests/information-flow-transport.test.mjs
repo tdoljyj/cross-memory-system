@@ -10,6 +10,9 @@ const bindingToken = `clued_bnd_${'i'.repeat(43)}`;
 const candidateId = '33333333-3333-4333-8333-333333333333';
 const informationFlowTools = ['clued_intake_submit', 'clued_intake_list', 'clued_intake_withdraw',
   'clued_knowledge_propose', 'clued_context_pack'];
+// 489152fa B6 batch 1: tools/list publishes whimwren_* names; tools/call keeps
+// accepting the clued_* names below (old-name regression).
+const informationFlowPublicTools = informationFlowTools.map((name) => 'whimwren_' + name.slice('clued_'.length));
 
 function mcp(token, name, args = {}) {
   return new Request('https://clued.test/mcp', {
@@ -50,23 +53,23 @@ test('the five Information Flow MCP tools are advertised with scopes, and no pro
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
   }), flags, {})).json()).result.tools;
   const tools = await list(env);
-  for (const name of informationFlowTools) assert.ok(tools.find((tool) => tool.name === name), name);
+  for (const name of informationFlowPublicTools) assert.ok(tools.find((tool) => tool.name === name), name);
   assert.ok(!tools.some((tool) => /promot|confirm|reject|polic|withdrawal/.test(tool.name)),
     'confirmation, promotion, policy and Evidence withdrawal stay Native-only');
-  const scopes = Object.fromEntries(tools.filter((tool) => informationFlowTools.includes(tool.name))
+  const scopes = Object.fromEntries(tools.filter((tool) => informationFlowPublicTools.includes(tool.name))
     .map((tool) => [tool.name, tool._meta['clued/requiredScopes']]));
   assert.deepEqual(scopes, {
-    clued_intake_submit: ['context:write'], clued_intake_list: ['context:read'],
-    clued_intake_withdraw: ['context:write'], clued_knowledge_propose: ['context:write'],
-    clued_context_pack: ['context:read'],
+    whimwren_intake_submit: ['context:write'], whimwren_intake_list: ['context:read'],
+    whimwren_intake_withdraw: ['context:write'], whimwren_knowledge_propose: ['context:write'],
+    whimwren_context_pack: ['context:read'],
   });
-  const submit = tools.find((tool) => tool.name === 'clued_intake_submit');
+  const submit = tools.find((tool) => tool.name === 'whimwren_intake_submit');
   assert.equal(submit.inputSchema.additionalProperties, false);
   for (const smuggled of ['tier', 'authority', 'record_type', 'binding_id', 'source_kind']) {
     assert.ok(!(smuggled in submit.inputSchema.properties), smuggled);
   }
   const disabled = await list({ ...env, PROJECT_VIEWS_V2: 'false' });
-  assert.ok(!disabled.some((tool) => informationFlowTools.includes(tool.name)));
+  assert.ok(!disabled.some((tool) => informationFlowPublicTools.includes(tool.name)));
 });
 
 test('Binding and OAuth MCP calls reach the Binding entries; REST reaches the account entries', async () => {
