@@ -1,3 +1,5 @@
+import { P5_SESSION_PATTERN } from "./credential-prefix";
+
 export interface P5FeatureEnv {
   P5_TENANT_WRITES?: string;
   /** Worker-only secret: a JWT whose database role is clued_p5_gateway. */
@@ -48,7 +50,7 @@ export const p5Tools = [
       required: [...identityRequired, "session_token", "target_kind", "target_id", "base_version", "idempotency_key", "mutation"],
       properties: {
         ...identityProperties,
-        session_token: { type: "string", pattern: "^clued_p5s_[0-9a-f]{64}$" },
+        session_token: { type: "string", pattern: P5_SESSION_PATTERN },
         target_kind: { type: "string", enum: ["record", "project"] },
         target_id: { type: "string", format: "uuid" },
         base_version: { type: "integer", minimum: 1 },
@@ -67,7 +69,7 @@ export const p5Tools = [
       required: [...identityRequired, "session_token", "new_workspace_id", "new_context_key"],
       properties: {
         ...identityProperties,
-        session_token: { type: "string", pattern: "^clued_p5s_[0-9a-f]{64}$" },
+        session_token: { type: "string", pattern: P5_SESSION_PATTERN },
         new_workspace_id: { type: "string", format: "uuid" },
         new_context_key: { type: "string", minLength: 1, maxLength: 160 },
       },
@@ -83,7 +85,7 @@ export const p5Tools = [
       required: [...identityRequired, "session_token", "idempotency_key", "encrypted_intent_ref"],
       properties: {
         ...identityProperties,
-        session_token: { type: "string", pattern: "^clued_p5s_[0-9a-f]{64}$" },
+        session_token: { type: "string", pattern: P5_SESSION_PATTERN },
         idempotency_key: { type: "string", minLength: 8, maxLength: 160 },
         encrypted_intent_ref: { type: "string", minLength: 1, maxLength: 1000 },
       },
