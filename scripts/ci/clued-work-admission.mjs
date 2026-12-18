@@ -77,6 +77,9 @@ import fs from "node:fs";
 import { computeMechanicalPathsProven, parseMechanicalPolicy } from './component-version-integration-policy.mjs';
 import {isDeepStrictEqual} from "node:util";
 import {ACTOR_WORKFLOW,registeredActorTransition as actorSourceTransition} from './clued-standard-runner-actor-source.mjs';
+// B4 批二过渡：actor 工作流改名的唯一放行目标名；批三或 B7 删。
+// PR-B 是纯改名（文件字节不变）；PR-B 之后的收尾批要同步改 scripts/ci/clued-standard-runner-actor-source.mjs:6（以及 :39、:53）和本文件 :1414 的旧名。
+const ACTOR_WORKFLOW_SUCCESSOR='.github/workflows/whimwren-standard-runner-actor-qualification.yml';
 import {PUBLISHER_FILES,registeredPublisherTransition} from "./clued-production-publisher-source.mjs";
 import {PUBLISHER_PR_QUALIFICATION_FILES,registeredPublisherPrQualificationTransition} from "./clued-publisher-qualification-source.mjs";
 import {compileRegisteredWorkflow,registeredWorkflowSource,rolesForSource,roleDefinitionDigest,workflowBlob,parseWorkflowProfiles,WORKFLOW_PROFILES_MAX_BYTES} from "./clued-workflow-profile.mjs";
@@ -1583,7 +1586,9 @@ async function collectWorkflowFindings(readAt, repository, files, headSha, baseS
     const actorKnown=file.filename===ACTOR_WORKFLOW||file.previous_filename===ACTOR_WORKFLOW;
     const actorSource=actorKnown&&file.filename===ACTOR_WORKFLOW&&['added','modified'].includes(file.status)&&
       (file.status==='added'||basePath===file.filename)?actorSourceTransition(file.filename,head):null;
-    if(actorKnown&&!actorSource?.passed)gate.push(`workflow_gate:${file.filename}:actor_Source_FullRoles_not_registered`);
+    // B4 批二过渡：只放行旧名到注册后继名的 renamed，且改名后文件的字节内容仍须通过已登记 Source/完整 roles 校验（PR-B 是纯改名）；批三或 B7 删。
+    const actorRenamed=file.status==='renamed'&&file.previous_filename===ACTOR_WORKFLOW&&file.filename===ACTOR_WORKFLOW_SUCCESSOR&&actorSourceTransition(ACTOR_WORKFLOW,head).passed;
+    if(actorKnown&&!actorSource?.passed&&!actorRenamed)gate.push(`workflow_gate:${file.filename}:actor_Source_FullRoles_not_registered`);
     const registeredPublisherTransition = file.filename === PRODUCTION_PUBLISHER_WORKFLOW &&
       registeredPublisherGatedSuccessor(file, head, base, trustedPublisherProfiles());
     const placement=(file.filename===PLACEMENT_WORKFLOW || file.previous_filename===PLACEMENT_WORKFLOW) &&
@@ -1595,7 +1600,8 @@ async function collectWorkflowFindings(readAt, repository, files, headSha, baseS
     const ordinaryRequired=ordinaryKnown&&(workflowIsGated(head)||base!==null&&workflowIsGated(base));
     const ordinarySource=ordinaryRequired?registeredBootstrapOrdinarySuccessor({file,headText:head,baseText:base,...trustedPlacementCatalogues()}):null;
     if(ordinaryRequired&&!ordinarySource.passed)gate.push(`workflow_gate:${file.filename}:bootstrap_ordinary_Source_not_registered`);
-    for (const finding of gateFindings(head, base, { registeredActorTransition:actorSource?.passed===true, registeredPublisherTransition,
+    // 改名通过（actorRenamed）时同样让 gateFindings 走 :1414 的已登记短路：那里 actorSourceTransition(ACTOR_WORKFLOW,headText) 只比内容，对后继名同样成立。
+    for (const finding of gateFindings(head, base, { registeredActorTransition:actorSource?.passed===true||actorRenamed, registeredPublisherTransition,
       registeredPlacementTransition:placementSource?.registeredPlacementTransition===true,
       registeredBootstrapOrdinaryTransition:ordinarySource?.registeredBootstrapOrdinaryTransition===true })) {
       gate.push(`workflow_gate:${file.filename}:${finding}`);

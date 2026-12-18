@@ -1,4 +1,5 @@
 import { connectionIdSchema } from "./storage-connections";
+import { LEASE_KEY_PATTERN, LEASE_KEY_RE } from "./credential-prefix";
 /** Agent transport only: Canonical jobs RPC remains the authorization authority.
  * No credential, admission, grant-management or raw provider tool is exposed. */
 type Data = Record<string, unknown>;
@@ -22,7 +23,7 @@ const restoreFolder = { type: "string", minLength: 1, maxLength: 1000, descripti
 const restoreName = { type: "string", minLength: 1, maxLength: 255, description: "Only after an untrash was refused with restore_name_conflict (or reason RESTORE_NAME_CONFLICT), and only when the user chose this option: the file's new name in its original folder, which is the original name with \" (n)\" before the extension, n from 1 to 99 (for example note (1).md). Never choose it yourself." };
 const workClaim = { type: "object", required: ["claim_id", "fence"], additionalProperties: false, description: "Optional: your own live work claim covering this write, as clued_work_claim returned it. Without it the write is refused only when another live claim covers the same storage path (work_claim_conflict); with it, the claim must be yours, ACTIVE at this fence and cover every path the write touches (storage:<connection_id>/<path under the registered root>, globs allowed).",
   properties: { claim_id: idSchema, fence: { type: "integer", minimum: 1 },
-    lease_key: { type: "string", pattern: "^clued_lk_[0-9a-f]{64}$", description: "Current private claim key, required after Owner handover. Send only in the authenticated call; never put it in a record, Receipt, file or log." } } };
+    lease_key: { type: "string", pattern: LEASE_KEY_PATTERN, description: "Current private claim key, required after Owner handover. Send only in the authenticated call; never put it in a record, Receipt, file or log." } } };
 const targetVersion = { type: "string", pattern: "^[1-9][0-9]{0,39}$", description: "The target file's Drive version as last observed with clued_storage_browse stat; a changed file is refused." };
 const binaryMime = { type: "string", minLength: 3, maxLength: 255, description: "MIME type bound to the destination extension (png, jpg/jpeg, gif, webp, pdf, zip, docx, xlsx, pptx, odt, ods, odp; legacy doc/xls/ppt and macro-carrying packages are refused). ZIP names containing Chinese or other non-ASCII characters must use UTF-8 with bit 11 set in both local and central headers; package correctly before computing content_sha256." };
 const binarySha = { type: "string", pattern: "^[0-9a-f]{64}$", description: "sha256 of the exact file bytes; Clued checks it on staging and against Drive's checksum after the write." };
@@ -206,7 +207,7 @@ const fileIdPattern = /^[A-Za-z0-9_-]{1,160}$/, versionPattern = /^[1-9][0-9]{0,
 /** The optional private proof is checked server-side, before any side effect. */
 const workClaimRef = (v: unknown) => object(v) && Object.keys(v).every(k => ["claim_id","fence","lease_key"].includes(k)) && uuid(v.claim_id) &&
   typeof v.fence === "number" && Number.isSafeInteger(v.fence) && v.fence >= 1 &&
-  (!Object.hasOwn(v,"lease_key") || (typeof v.lease_key === "string" && /^clued_lk_[0-9a-f]{64}$/.test(v.lease_key)));
+  (!Object.hasOwn(v,"lease_key") || (typeof v.lease_key === "string" && LEASE_KEY_RE.test(v.lease_key)));
 
 /** Work Claim refusals of a storage write (GenericWorkClaim §4.1), decided before any job or batch exists. */
 const workClaimMessages: Record<string, string> = {
