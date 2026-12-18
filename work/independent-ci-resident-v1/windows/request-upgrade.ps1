@@ -40,9 +40,6 @@ function Get-NodeBrand([string]$path) {
   if (([string]$path) -match '(?i)\\WhimwrenIndependentCI(?:\\|$)') { return 'whimwren' }
   return 'clued'
 }
-# The brand of this copy: the root it was installed under (a Whimwren root: whimwren; an old node: clued).
-$Brand = Get-NodeBrand $PSCommandPath
-$Root = NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' $Brand
 $RequestContract = 'clued.independent-ci.resident-upgrade-request/1'
 $CancelContract = 'clued.independent-ci.resident-upgrade-cancel/1'
 $MaxRequestBytes = 2048
@@ -115,6 +112,10 @@ function Get-OperatorSid($node) {
 }
 
 Assert-NotUnderTest
+# The brand of this copy: the root it was installed under (a Whimwren root: whimwren; an old node: clued). Derived after the guard:
+# the refusal is the first thing the main flow does, before this script reads or writes anything.
+$Brand = Get-NodeBrand $PSCommandPath
+$Root = NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' $Brand
 $installedNode = Get-InstalledNode
 $inbox = Join-Path $Root 'upgrade\inbox'
 if (-not (Test-Path -LiteralPath $inbox -PathType Container)) { throw 'UPGRADE_CHANNEL_NOT_INSTALLED' }

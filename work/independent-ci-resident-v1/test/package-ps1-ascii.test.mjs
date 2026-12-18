@@ -160,7 +160,7 @@ $U8 = New-Object Text.UTF8Encoding($false)
 $lines = @($U8.GetString([IO.File]::ReadAllBytes($Source)) -split "\`n")
 $from = @(0..($lines.Count - 1) | Where-Object { $lines[$_] -match $StartPattern })
 if ($from.Count -ne 1) { throw ('SEGMENT_START_NOT_FOUND:' + $from.Count) }
-$to = @($from[0]..($lines.Count - 1) | Where-Object { $lines[$_].Contains('foreach ($n in @($asg) + @($defs)) { . ([scriptblock]::Create') })[0]
+$to = @($from[0]..($lines.Count - 1) | Where-Object { $lines[$_].Contains('foreach ($n in @($asg)) { . ([scriptblock]::Create') })[0]
 $segment = ($lines[$from[0]..$to] -join "\`n")
 $files = @{ 'companion-headless.ps1' = $Headless }
 $tk = $null; $er = $null; $codes = @()
@@ -170,7 +170,7 @@ try { . ([scriptblock]::Create($segment)) } catch { $codes += $_.Exception.Messa
 const SEGMENTS = [['reinstall/launcher/template.ps1 (New-FleetRegistrar)', ['reinstall', 'launcher', 'template.ps1'], '^[ ]*[$]tk = [$]null; [$]er = [$]null; [$]ast = .*companion-headless[.]ps1', true],
   ['reinstall/tools/export-role-image.ps1', ['reinstall', 'tools', 'export-role-image.ps1'], '^[ ]*[$]hast = .*companion-headless[.]ps1', false]];   // the export tool checks no parse error: behind a BOM it still finds the functions (the parser recovers)
 for (const [label, parts, start, refusesBom] of SEGMENTS) {
-  test(`E1 audit: ${label} takes the 5 build functions and 4 variables out of the package's companion-headless.ps1 (a BOM is refused where parse errors are checked)`,
+  test(`E1 audit: ${label} takes the build functions (with NodeName / Get-NodeBrand) and the 4 build variables out of the package's companion-headless.ps1 (a BOM is refused where parse errors are checked)`,
     { skip: windows ? false : 'Windows PowerShell 5.1 only' }, async t => {
       const { listing, read } = realTree();
       const headless = `${RESIDENT}/windows/companion-headless.ps1`;

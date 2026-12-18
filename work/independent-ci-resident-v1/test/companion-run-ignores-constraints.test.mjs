@@ -101,15 +101,16 @@ test('T7: every RunEx of a product script ignores the constraints with no sessio
 // Loads the named functions (names) and top-level variable assignments (vars) of scripts by their parse trees (none of a script's body
 // runs), then runs body; the last line of stdout is JSON.
 function psLoad(loads, body) {
+  // B7-4b: the functions are loaded first: a top-level assignment may call NodeName / Get-NodeBrand (the brand rule).
   const load = ({ script, names = [], vars = [] }) => `$ast = [Management.Automation.Language.Parser]::ParseFile(${q(script)}, [ref]$null, [ref]$null)
-foreach ($v in @(${vars.map(q).join(', ')})) {
-  $found = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq ('$' + $v) }, $true))
-  if ($found.Count -ne 1) { [Console]::Out.WriteLine((ConvertTo-Json -Compress ([ordered]@{ missing = ('$' + $v); found = $found.Count; script = ${q(rel(script))} }))); exit 0 }
-  . ([scriptblock]::Create($found[0].Extent.Text))
-}
 foreach ($name in @(${names.map(q).join(', ')})) {
   $found = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name }, $true))
   if ($found.Count -ne 1) { [Console]::Out.WriteLine((ConvertTo-Json -Compress ([ordered]@{ missing = $name; found = $found.Count; script = ${q(rel(script))} }))); exit 0 }
+  . ([scriptblock]::Create($found[0].Extent.Text))
+}
+foreach ($v in @(${vars.map(q).join(', ')})) {
+  $found = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq ('$' + $v) }, $true))
+  if ($found.Count -ne 1) { [Console]::Out.WriteLine((ConvertTo-Json -Compress ([ordered]@{ missing = ('$' + $v); found = $found.Count; script = ${q(rel(script))} }))); exit 0 }
   . ([scriptblock]::Create($found[0].Extent.Text))
 }`;
   const command = `[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); $ProgressPreference='SilentlyContinue'; $ErrorActionPreference = 'Stop'
@@ -241,7 +242,8 @@ test('T9: the uninstall deletes the start task (when there is one) before it sto
 const VERIFY = path.join(RES, 'windows', 'verify-resident.ps1');
 const HEADLESS = path.join(RES, 'windows', 'companion-headless.ps1');
 // The start task's action has one source: companion-headless.ps1 $CompanionStartTaskAction (verify dot-sources that file).
-const ACTION = { script: HEADLESS, vars: ['CompanionStartTaskAction'] };
+const BRAND = { names: ['NodeName', 'Get-NodeBrand'], vars: ['Brand'] };
+const ACTION = { script: HEADLESS, names: BRAND.names, vars: [...BRAND.vars, 'CompanionTaskFolder', 'CompanionTaskName', 'CompanionStartTaskAction'] };
 const GOOD = `[ordered]@{ exists = $true; readable = $true; userSid = 'S-1-5-18'; logonType = 5; runLevel = 1; enabled = $true
   triggers = @([ordered]@{ type = 8; delay = 'PT30S'; interval = ''; duration = ''; enabled = $true }, [ordered]@{ type = 1; delay = ''; interval = 'PT15M'; duration = ''; enabled = $true })
   startWhenAvailable = $true; multipleInstances = 2; disallowOnBatteries = $false; stopOnBatteries = $false; executionTimeLimit = 'PT1M'
@@ -282,7 +284,7 @@ $cases | ConvertTo-Json -Depth 4 -Compress`);
 });
 
 test('T9: the start task is read from \\Clued\\CluedCIResidentCompanionStart; not found is absent, access denied is unreadable', opts, () => {
-  const got = psLoad([ACTION, { script: VERIFY, names: ['Read-CompanionStartTaskFacts', 'Get-CompanionStartTaskProblems'] }], `
+  const got = psLoad([ACTION, { script: VERIFY, names: ['NodeName', 'Get-NodeBrand', 'Read-CompanionStartTaskFacts', 'Get-CompanionStartTaskProblems'], vars: ['Root', 'Brand'] }], `
 function New-Trigger($type, $delay, $interval) { $t = [pscustomobject]@{ Type = $type; Delay = $delay; Enabled = $true; Repetition = [pscustomobject]@{ Interval = $interval; Duration = '' } }; $t }
 $def = [pscustomobject]@{ Principal = [pscustomobject]@{ UserId = 'S-1-5-18'; LogonType = 5; RunLevel = 1 }
   Settings = [pscustomobject]@{ Enabled = $true; StartWhenAvailable = $true; MultipleInstances = 2; DisallowStartIfOnBatteries = $false; StopIfGoingOnBatteries = $false; ExecutionTimeLimit = 'PT1M' }
@@ -355,8 +357,8 @@ $svc | Add-Member -MemberType ScriptMethod -Name GetFolder -Value { param($p) if
 $svc | Add-Member -MemberType ScriptMethod -Name NewTask -Value { param($f) New-FakeDefinition }
 function New-Object { $svc }
 `;
-const START_LOADS = [{ script: HEADLESS, names: ['Register-CompanionStartTask'], vars: ['CompanionStartTaskName', 'CompanionStartTaskSddl', 'CompanionStartTaskAction'] },
-  { script: VERIFY, names: ['Read-CompanionStartTaskFacts', 'Get-CompanionStartTaskProblems', 'Test-CompanionStartTask'] }];
+const START_LOADS = [{ script: HEADLESS, names: ['NodeName', 'Get-NodeBrand', 'Register-CompanionStartTask'], vars: ['Brand', 'CompanionTaskFolder', 'CompanionTaskName', 'CompanionStartTaskName', 'CompanionStartTaskSddl', 'CompanionStartTaskAction'] },
+  { script: VERIFY, names: ['NodeName', 'Get-NodeBrand', 'Read-CompanionStartTaskFacts', 'Get-CompanionStartTaskProblems', 'Test-CompanionStartTask'], vars: ['Root', 'Brand'] }];
 test('T9: what Register-CompanionStartTask registers passes verify\'s start-task check', opts, () => {
   const got = psLoad(START_LOADS, DACL_SCHEDULER + `
 $before = @(Get-CompanionStartTaskProblems (Read-CompanionStartTaskFacts))

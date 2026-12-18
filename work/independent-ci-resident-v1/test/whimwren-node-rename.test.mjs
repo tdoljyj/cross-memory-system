@@ -139,6 +139,10 @@ const OLD_NODE = () => /\bClued(?:IndependentCI|CI[A-Za-z0-9-]*|Resident[A-Za-z0
 // C class (PLAN section 2.2 C and section 2.2 B last row): names this step must NOT rename.
 // CluedFleetDelivery/CluedFleetLifecycle belong to the fleet delivery store (SwapBroker's own roots), not to the resident node.
 const ALLOWED_OLD = [/^CluedIndependentCI$/, /^CluedResident-Linux$/, /^CluedCI-Linux$/, /^CluedWindowsFormalEntryV2$/, /^CluedRunnerHook$/, /^CluedFleetDelivery$/, /^CluedFleetLifecycle$/];
+// PLAN section 2.2 "Windows frozen channel": of the upgrader copy only windows/upgrade-apply.ps1 and upgrader/src/plan.mjs change in
+// this step. machine.mjs stays byte for byte as it was (its receipt key and writtenBy keep the installed node's old names until the
+// root switch's batch), so its two old-name literals are held back here, named one by one.
+const FROZEN_UNCHANGED_OLD = { "upgrader/src/machine.mjs": ["CluedCompanionJobHost.exe", "CluedCIUpgrader"] };
 
 const tmpdir = (t, prefix) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
 const runPs = (file, env = {}) => spawnSync(POWERSHELL, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", file], { encoding: "utf8", windowsHide: true, env: { ...process.env, ...env } });
@@ -297,6 +301,7 @@ test("B7-4b 3.1 (whitelist): outside the C-class exceptions an installed-node ol
     for (const lit of literals) {
       for (const m of lit.matchAll(OLD_NODE())) {
         if (ALLOWED_OLD.some((ok) => ok.test(m[0]))) continue;
+        if ((FROZEN_UNCHANGED_OLD[rel] || []).includes(m[0])) continue;
         bad.push(`${rel}: '${lit}' (${m[0]})`);
       }
     }

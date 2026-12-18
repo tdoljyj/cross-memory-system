@@ -3471,7 +3471,7 @@ $script:GuestReadStatus = {
   $cab = [ordered]@{ boot = $boot; definition = $null; interactiveSessions = $null; interactiveUsers = @(); startTask = $null; companionState = $null
     companionInstances = $null; supervisors = @(); errors = [ordered]@{} }
   $folder = $null
-  try { $svc = New-Object -ComObject Schedule.Service; $svc.Connect(); $folder = $svc.GetFolder('\' + (DrillNodeName 'Whimwren') + '\') } catch { $cab.errors['scheduler'] = [string]$_.Exception.Message }
+  try { $svc = New-Object -ComObject Schedule.Service; $svc.Connect(); $folder = $svc.GetFolder('\' + (DrillNodeName 'Whimwren')) } catch { $cab.errors['scheduler'] = [string]$_.Exception.Message }
   if ($null -ne $folder) {
     try {
       $t = $folder.GetTask((DrillNodeName 'WhimwrenCIResidentCompanion')); $cab.companionState = [int]$t.State; $lt = [int]$t.Definition.Principal.LogonType

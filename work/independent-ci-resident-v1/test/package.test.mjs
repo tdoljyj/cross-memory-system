@@ -436,7 +436,9 @@ test('升级器副本与节点本机升级序号改名后的冻结通道（命�
   // 改这个值等于改冻结通道，节点只能重装，必须走规划。
   // f3333ba4：readBounded 改为按文件实际大小分配（store.mjs 在冻结闭包里），随命名 PR-C 同一次重装上线；上一个值 d894cfc6…（PR-C 的）。
   // 0c51fb42：升级器自行回收升级序号归档（upgrade-ordinals.mjs、machine.mjs 在闭包里），同一次重装；上一个值 736c3e2f…（f3333ba4 合入后）。
-  assert.equal(manifestSha256, 'bced58a122b35bd60742c75ea4447384eb082412caa5d58ca851edab8cabc2be');
+  // B7-4b：冻结通道只按 PLAN 2.2“Windows 冻结通道”改 upgrade-apply.ps1 与 upgrader/src/plan.mjs（generated slots 按根品牌推出），
+  // machine.mjs 等其余闭包文件不动；随重装上线，上一个值 bced58a1…。
+  assert.equal(manifestSha256, 'bcb3eed3779fef4414f55f5cde54d2462b7191d4b338870a2d7f638d93be214b');
 });
 
 // f3333ba4: store.mjs is in the frozen upgrader copy, so this lands with the reinstall of naming PR-C. readBounded allocates the file's own
