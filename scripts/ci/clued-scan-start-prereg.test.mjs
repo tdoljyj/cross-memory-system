@@ -147,6 +147,20 @@ async function findings(row, headText, baseText = source(row.file, row.before), 
 
 test('the integrated candidate uses exactly the two preregistered workflow bytes and preserves the prior catalogue', () => {
   const profileBefore = structuredClone(profiles), rolesBefore = structuredClone(roleSpecs);
+  // Whimwren rename B4-1: node22 is registered under its new file name with one more successor, and G4 with one more
+  // successor. Project both back to the generation this test describes: drop each successor (its bytes pinned on disk first)
+  // and give node22 its old key again, so the retired entries restore as before.
+  const NODE22_OLD = '.github/workflows/clued-cloud-node22-install.yml', NODE22_NEW = '.github/workflows/whimwren-cloud-node22-install.yml';
+  for (const [file, blob] of [[NODE22_NEW, 'aaf6b01ade58d3235a744447350376772057b008'],
+    ['.github/workflows/clued-g4-database.yml', '12f2966fb15c4bd02227447526362d278428e3b0']]) {
+    assert.equal(profileBefore.workflows[file].accepted_sources.filter(x => x.workflow_blob === blob).length, 1, file);
+    if (file !== NODE22_OLD) assert.equal(workflowBlob(fs.readFileSync(new URL(file, ROOT), 'utf8')), blob, file);
+    profileBefore.workflows[file].accepted_sources = profileBefore.workflows[file].accepted_sources.filter(x => x.workflow_blob !== blob);
+    assert.equal(Object.hasOwn(rolesBefore.workflows[file].sources, blob), true, file);
+    delete rolesBefore.workflows[file].sources[blob];
+  }
+  profileBefore.workflows[NODE22_OLD] = profileBefore.workflows[NODE22_NEW]; delete profileBefore.workflows[NODE22_NEW];
+  rolesBefore.workflows[NODE22_OLD] = rolesBefore.workflows[NODE22_NEW]; delete rolesBefore.workflows[NODE22_NEW];
   // The ten workflows deleted after this generation are restored from the last catalogue that registered them, and the two
   // required-tests workflows (deleted by task b89cb5ae with 丁′) from their last PR-era catalogue.
   const RETIRED = restoreRetiredEntries(profileBefore, rolesBefore);
@@ -192,18 +206,18 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
   delete profileBefore.workflows[WINDOWS];
   delete rolesBefore.workflows[WINDOWS];
   // #988: the Node 22 install managed-cache Source is registered after this generation; strip it like the other later successors.
-  const NODE22 = '.github/workflows/clued-cloud-node22-install.yml', NODE22_BLOB = '30e783feb7ab54a578b5ed3b692fa664e00207d1';
+  const NODE22 = NODE22_OLD, NODE22_BLOB = '30e783feb7ab54a578b5ed3b692fa664e00207d1';
   assert.equal(profileBefore.workflows[NODE22].accepted_sources.filter(x => x.workflow_blob === NODE22_BLOB).length, 1);
   profileBefore.workflows[NODE22].accepted_sources = profileBefore.workflows[NODE22].accepted_sources.filter(x => x.workflow_blob !== NODE22_BLOB);
   assert.equal(Object.hasOwn(rolesBefore.workflows[NODE22].sources, NODE22_BLOB), true);
   delete rolesBefore.workflows[NODE22].sources[NODE22_BLOB];
   // #1217 R2b: three gated workflows lost their main push trigger; each new byte form is a later additive Source and is
   // the workflow on disk. Strip it like the other later successors.
-  for (const [file, blob] of [['.github/workflows/clued-cloud-node22-install.yml', 'a07a290c763654a7aaa749a1c2088d484afc4eed'],
+  for (const [file, blob] of [[NODE22_OLD, 'a07a290c763654a7aaa749a1c2088d484afc4eed'],
     ['.github/workflows/design-refs.yml', '0d5575fdabf9f2e811b893d6a09eb4b36d2e7600'],
     ['.github/workflows/model-program-m2-scoped-consumer.yml', 'da6c77d5758f8f3e7a124fc3ab667fceebe235f8']]) {
     assert.equal(profileBefore.workflows[file].accepted_sources.filter(x => x.workflow_blob === blob).length, 1, file);
-    assert.equal(workflowBlob(fs.readFileSync(new URL(file, ROOT), 'utf8')), blob, file);
+    if (file !== NODE22_OLD) assert.equal(workflowBlob(fs.readFileSync(new URL(file, ROOT), 'utf8')), blob, file);
     profileBefore.workflows[file].accepted_sources = profileBefore.workflows[file].accepted_sources.filter(x => x.workflow_blob !== blob);
     assert.equal(Object.hasOwn(rolesBefore.workflows[file].sources, blob), true, file);
     delete rolesBefore.workflows[file].sources[blob];

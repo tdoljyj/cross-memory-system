@@ -2,19 +2,19 @@
   "reason": "Installs in protected workflow files that predate scripts/ci/ci-deps.mjs. Only a protected change can move them to ci-deps.mjs prepare/install; this list may only shrink (check-ci-deps-entry.mjs fails on a line it does not list and on a listed line that is gone).",
   "entries": [
     {
-      "file": ".github/workflows/clued-cloud-node22-install.yml",
+      "file": ".github/workflows/whimwren-cloud-node22-install.yml",
       "line": "npm ci --ignore-scripts --cache \"$HOME/.npm\" --prefer-offline"
     },
     {
-      "file": ".github/workflows/clued-cloud-node22-install.yml",
+      "file": ".github/workflows/whimwren-cloud-node22-install.yml",
       "line": "run: npm ci --ignore-scripts"
     },
     {
-      "file": ".github/workflows/clued-cloud-production-release.yml",
+      "file": ".github/workflows/whimwren-cloud-production-release.yml",
       "line": "run: npm ci --ignore-scripts"
     },
     {
-      "file": ".github/workflows/clued-currentness-post-deploy-attestation.yml",
+      "file": ".github/workflows/whimwren-currentness-post-deploy-attestation.yml",
       "line": "- run: npm ci --ignore-scripts"
     },
     {
@@ -30,7 +30,7 @@
       "line": "npm ci --prefix apps/clued-cloud"
     },
     {
-      "file": ".github/workflows/clued-integration-runtime-nightly.yml",
+      "file": ".github/workflows/whimwren-integration-runtime-nightly.yml",
       "line": "- run: npm ci --ignore-scripts --cache \"$HOME/.npm\" --prefer-offline"
     },
     {

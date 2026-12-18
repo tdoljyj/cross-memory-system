@@ -2,14 +2,14 @@
 """Keep git tags in step with the root VERSION and with production releases.
 
 Task 6dfd7560 (item 6). Two kinds of annotated tag, both created only by the
-clued-release-tags workflow:
+whimwren-release-tags workflow:
 
 * Product version tag. Its name is exactly the content of the root VERSION
   file (for example `Whimwren-v1.6`) and it points at the commit on main that set
   VERSION to that value. This is the convention the older `vNext-1.3` and
   `vNext-2.0` tags already follow.
 * Release tag, `release/<YYYY-MM-DD>-r<run number>`, on the commit a successful
-  production deploy (clued-cloud-production-release.yml, its "Deploy Clued
+  production deploy (whimwren-cloud-production-release.yml, its "Deploy Clued
   production Worker" step) put live. Its message names the VERSION and the
   component versions of config/clued-components.json at that commit, and the
   run.
@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-RELEASE_WORKFLOW = ".github/workflows/clued-cloud-production-release.yml"
+RELEASE_WORKFLOW = ".github/workflows/whimwren-cloud-production-release.yml"
 DEPLOY_STEP = "Deploy Clued production Worker"
 TAG_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$")
 SHA = re.compile(r"^[0-9a-f]{40}$")

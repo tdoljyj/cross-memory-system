@@ -55,7 +55,7 @@ App 名带随机后缀（`clued-ci-runner-jit-<8 位十六进制>`）并记进�
 
 每步幂等：状态文件（默认 `%LOCALAPPDATA%\clued-ci-jit-bootstrap\state.json`）只记哪步已完成与非机密标识，同目录下的 `token.enc` 是令牌的 DPAPI 密文（全流程成功后删除），失败后重跑同一条命令，从失败那步续跑，令牌不必再粘贴一次。
 
-部署工作流 `clued-ci-runner-jit-deploy.yml` 另有 `workflow_dispatch` 入口，且部署后冒烟：对 Worker POST 空体，期望 400 `INPUT_INVALID`，回 503 `NOT_CONFIGURED` 则作业失败（只有首次部署，即 Worker 还没拿到 App secret 时，允许 503）。
+部署工作流 `whimwren-ci-runner-jit-deploy.yml` 另有 `workflow_dispatch` 入口，且部署后冒烟：对 Worker POST 空体，期望 400 `INPUT_INVALID`，回 503 `NOT_CONFIGURED` 则作业失败（只有首次部署，即 Worker 还没拿到 App secret 时，允许 503）。
 
 ## 待定
 

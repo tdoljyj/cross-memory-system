@@ -1,4 +1,4 @@
-name: clued-ci-usage-report
+name: whimwren-ci-usage-report
 
 # Merge Admission v0.1 §12.1 (Task f70546e5): CI usage measurement, version 1.
 # Daily, and by hand, this reads the workflow runs, their jobs and the

@@ -2,7 +2,7 @@
 // clued_merge_train_view_v1 的答复，输出解析好的视图与红、黄两组文字；页面只渲染。同一套判定，不设开关、不分模式：
 // 可见性取列车一拍报来的 .visibility，读不到按公开（与 scripts/ci/allocation.mjs 同一读法）。
 
-// 一拍停摆阈值 = clued-train-hosted.yml 的 cron 间隔 + 作业时限；tests/merge-train-queue-ui.test.mjs 从工作流读这两个数比对。
+// 一拍停摆阈值 = whimwren-train-hosted.yml 的 cron 间隔 + 作业时限；tests/merge-train-queue-ui.test.mjs 从工作流读这两个数比对。
 export const TRAIN_CRON_MINUTES = 10;
 export const TRAIN_TIMEOUT_MINUTES = 10;
 export const BEAT_STALL_MINUTES = TRAIN_CRON_MINUTES + TRAIN_TIMEOUT_MINUTES;

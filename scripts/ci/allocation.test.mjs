@@ -240,11 +240,11 @@ test('F2 暂存批分片矩阵 fail-fast，汇总作业终结红时派发一拍�
       assert.ok(wake.includes('          GH_TOKEN: ${{ github.token }}'), `${file}/${id}-verdict`);
       const run = wake.join('\n');
       assert.match(run, /--request POST/, `${file}/${id}-verdict`);
-      assert.ok(run.includes('"$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/clued-train-hosted.yml/dispatches"'), `${file}/${id}-verdict`);
+      assert.ok(run.includes('"$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/whimwren-train-hosted.yml/dispatches"'), `${file}/${id}-verdict`);
       assert.ok(run.includes(`--data '{"ref":"main"}'`), `${file}/${id}-verdict：拍的代码只从 main 来`);
     }
     assert.doesNotMatch(text, /fail-fast: false/, `${file}：没有写死不 fail-fast 的矩阵`);
-    assert.equal(text.split('clued-train-hosted.yml/dispatches').length - 1, ids.length, `${file}：只有汇总作业派发`);
+    assert.equal(text.split('whimwren-train-hosted.yml/dispatches').length - 1, ids.length, `${file}：只有汇总作业派发`);
   }
 });
 
@@ -581,7 +581,7 @@ test('合格节点 runner：两台未退役主机首段相同时，首段不参�
 
 test('⑤站点标签与心跳工作流同源：真实节点登记里每台在役主机的 Windows runner 在心跳矩阵里配的 site_label 就是 site-<site>', () => {
   const profiles = JSON.parse(readFileSync(path.join(ROOT, 'scripts/ci/self-hosted/node-profiles.json'), 'utf8'));
-  const heartbeat = readFileSync(path.join(ROOT, '.github/workflows/clued-ci-runner-heartbeat.yml'), 'utf8').replace(/\r\n/g, '\n');
+  const heartbeat = readFileSync(path.join(ROOT, '.github/workflows/whimwren-ci-runner-heartbeat.yml'), 'utf8').replace(/\r\n/g, '\n');
   const pairs = new Map([...heartbeat.matchAll(/- runner_name: (\S+)\n\s+site_label: (\S+)/g)].map((match) => [match[1], match[2]]));
   const active = profiles.hosts.filter((each) => each.state === 'active' && each.windows_runner);
   assert.ok(active.length > 0);

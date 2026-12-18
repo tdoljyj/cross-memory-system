@@ -83,13 +83,13 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
                         report["violations"])
 
     def test_new_hosted_is_rejected_including_old_documentation_names(self):
-        for name in ["unapproved.yml", "clued-ci-health.yml"]:
+        for name in ["unapproved.yml", "whimwren-ci-health.yml"]:
             for runner in ["ubuntu-slim", "'ubuntu-slim'", '"ubuntu-latest"',
                            "ubuntu-24.04", "windows-2025", "macos-15"]:
                 with self.subTest(name=name, runner=runner):
                     self.assert_rejected(self.evaluate({name: PREFIX + job(runner=runner)}),
                                          "new GitHub-hosted")
-        self.assertIn("clued-ci-health.yml", policy.HOSTED_ONLY_ALLOWLIST)
+        self.assertIn("whimwren-ci-health.yml", policy.HOSTED_ONLY_ALLOWLIST)
 
     def test_new_hosted_cannot_hide_in_a_mixed_workflow(self):
         text = PREFIX + job("local") + job("paid", "ubuntu-latest")
@@ -229,7 +229,7 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
                 self.assertEqual(self.evaluate({"hidden.yml": text})["status"], "FAIL")
 
     def test_existing_matrix_route_does_not_authorize_a_new_dynamic_job(self):
-        filename = "clued-ci-runner-heartbeat.yml"
+        filename = "whimwren-ci-runner-heartbeat.yml"
         text = (policy.WORKFLOW_DIR / filename).read_text(encoding="utf-8")
         self.assert_pass(self.evaluate({filename: text}))
         changed = text.replace("matrix.site_label", "vars.NEW_ROUTE")
@@ -286,11 +286,11 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
         self.assertEqual(policy.OWNER_DECISION_HOSTED_JOBS["gitleaks.yml"]["jobs"]["gitleaks-trusted-self-hosted"],
                          "b8dac89af1f63b0528c7b2209e071e4f88919f82fb33562591eaf6b50c0186ea")
         # Task 73ec65dd: the admission workflow gains id-token: write; its two jobs are unchanged (exact successor).
-        # 方案甲：clued-cloud-production-release.yml 整体移出本表（发布源注册表运行时供钉）。
+        # 方案甲：whimwren-cloud-production-release.yml 整体移出本表（发布源注册表运行时供钉）。
         self.assertEqual(set(policy.EXACT_SOURCE_CANDIDATE_SUCCESSORS), {
             "gitleaks.yml", "clued-work-admission.yml",
             # Task ae9796a9: currentness gains a pinned-deb step; its job set is unchanged (exact successor).
-            "clued-currentness-post-deploy-attestation.yml",
+            "whimwren-currentness-post-deploy-attestation.yml",
         })
         for filename, successor in policy.EXACT_SOURCE_CANDIDATE_SUCCESSORS.items():
             text = (policy.WORKFLOW_DIR / filename).read_text(encoding="utf-8")
@@ -313,7 +313,7 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
     def test_release_workflow_pins_come_from_the_publisher_registry(self):
         # 方案甲（PLAN-9ed84866-release-pins-20261214）：本工作流的三组硬编码钉值全部删除，校验器运行时读发布源
         # 注册表末位 source（字节一致门 + 由 source_yaml 派生的控制/作业哈希），重钉只经 clued-publisher-source-pins.mjs。
-        filename = "clued-cloud-production-release.yml"
+        filename = "whimwren-cloud-production-release.yml"
         self.assertNotIn(filename, policy.EXACT_SOURCE_CANDIDATE_SUCCESSORS)
         self.assertNotIn(filename, policy.LEGACY_HOSTED_DEBT)
         self.assertNotIn(filename, policy.LONG_TERM_HOSTED_JOBS)
@@ -532,7 +532,7 @@ class HostedScaffoldTests(unittest.TestCase):
         # Task 1a84f92a (PLAN-cicd-endstate-v3-20261130 §4.3): the scaffold workflow and its three light jobs are deleted, two left.
         # Task 57445713 (PLAN-57445713-3c-open §B3): migrate-on-main's release halt job (hosted-release-halt) is the third.
         self.assertEqual(report["hosted_scaffold_jobs"], 3)
-        self.assertEqual(set(policy.HOSTED_SCAFFOLD_JOBS), {"clued-targeted-tests.yml", "clued-migrate-on-main.yml"})
+        self.assertEqual(set(policy.HOSTED_SCAFFOLD_JOBS), {"clued-targeted-tests.yml", "whimwren-migrate-on-main.yml"})
         names = set()
         for filename in policy.HOSTED_SCAFFOLD_JOBS:
             _, jobs, _ = policy.split_workflow(texts[filename])
@@ -548,7 +548,7 @@ class HostedScaffoldTests(unittest.TestCase):
         # Task 0365176c review: the runner hook admits any workflow_dispatch on main, so a self-hosted targeted job would
         # run any commit on a node without admission (framework V7). It comes back with its own admission (plan steps 8, 9).
         self.assertEqual(set(policy.EXISTING_SELF_HOSTED_MATRIX_ROUTES),
-                         {"clued-ci-runner-heartbeat.yml/windows-route", "clued-ci-runner-heartbeat.yml/linux-route"})
+                         {"whimwren-ci-runner-heartbeat.yml/windows-route", "whimwren-ci-runner-heartbeat.yml/linux-route"})
         _, jobs, _ = policy.split_workflow(self.real()["clued-targeted-tests.yml"])
         self.assertEqual(set(jobs), {"hosted"})
 
@@ -599,7 +599,7 @@ class LongTermHostedTests(unittest.TestCase):
     """Owner Decision 3ba39ac0 (PLAN-cicd-endstate-v3 §1.2, §3): the train tick stays on a hosted ubuntu-slim for good; it is
     pinned exactly like the other hosted tables, is not scaffold and is not one of the six 325717a6 executors."""
 
-    FILE = "clued-train-hosted.yml"
+    FILE = "whimwren-train-hosted.yml"
 
     def real(self):
         return {p.name: p.read_text(encoding="utf-8") for p in policy.WORKFLOW_DIR.glob("*.yml")}
@@ -611,32 +611,32 @@ class LongTermHostedTests(unittest.TestCase):
         # 戊′: and the boarding gate's three light checks, on the docker-capable hosted label. E1 (PLAN-pr-to-merge-latency-
         # 20261202 §2): and the daily clued-vuln-scan registration of main's known dependency vulnerabilities. K7b (§2 A1):
         # and the affected tests' four boarding jobs, their Windows group pinned to windows-2025.
-        # 方案甲（PLAN-9ed84866-release-pins-20261214）：clued-cloud-production-release.yml 的两个长期托管作业不再登记在
+        # 方案甲（PLAN-9ed84866-release-pins-20261214）：whimwren-cloud-production-release.yml 的两个长期托管作业不再登记在
         # 本表，改由发布源注册表末位 source 在运行时派生（其 runner 结构仍在 LONG_TERM_HOSTED_JOB_RUNNERS）。
         self.assertEqual({(file, job) for file, entry in policy.LONG_TERM_HOSTED_JOBS.items() for job in entry["jobs"]},
                          {(self.FILE, "tick"), ("clued-boarding.yml", "gitleaks"), ("clued-boarding.yml", "trivy"),
                           ("clued-boarding.yml", "contract-placement"), ("clued-boarding.yml", "affected-plan"),
                           ("clued-boarding.yml", "affected-part"), ("clued-boarding.yml", "affected-part-windows"),
-                          ("clued-boarding.yml", "affected-tests"), ("clued-vuln-scan.yml", "scan"),
+                          ("clued-boarding.yml", "affected-tests"), ("whimwren-vuln-scan.yml", "scan"),
                           # Task 6794b63f: the recovery after a cut-off release, on the release job's hosted image.
-                          ("clued-cloud-release-recover.yml", "decide"), ("clued-cloud-release-recover.yml", "recover"),
-                          ("clued-cloud-release-recover.yml", "halt"),
+                          ("whimwren-cloud-release-recover.yml", "decide"), ("whimwren-cloud-release-recover.yml", "recover"),
+                          ("whimwren-cloud-release-recover.yml", "halt"),
                           # Task 51776de0: the fleet publish called workflow.
-                          ("clued-fleet-publish.yml", "plan"), ("clued-fleet-publish.yml", "previous-interfaces"),
-                          ("clued-fleet-publish.yml", "fleet-publish")})
+                          ("whimwren-fleet-publish.yml", "plan"), ("whimwren-fleet-publish.yml", "previous-interfaces"),
+                          ("whimwren-fleet-publish.yml", "fleet-publish")})
         # 报告计数含发布工作流由注册表派生的两个长期托管作业（表里 15 + 派生 2；任务 f6c8dcd7 删 revoke，22→21；B4-2 删抄值 4 个，21→17；任务 489152fa 加一次性 bootstrap 1 个，17→18；B5 收尾删 bootstrap，18→17）。
         self.assertEqual(report["long_term_hosted_jobs"], 17)
         self.assertEqual(policy.LONG_TERM_HOSTED_RUNNERS,
-                         {"clued-boarding.yml": "ubuntu-24.04", "clued-vuln-scan.yml": "ubuntu-24.04",
-                          "clued-cloud-release-recover.yml": "ubuntu-24.04", "clued-fleet-publish.yml": "ubuntu-24.04"})
+                         {"clued-boarding.yml": "ubuntu-24.04", "whimwren-vuln-scan.yml": "ubuntu-24.04",
+                          "whimwren-cloud-release-recover.yml": "ubuntu-24.04", "whimwren-fleet-publish.yml": "ubuntu-24.04"})
         self.assertEqual(policy.LONG_TERM_HOSTED_JOB_RUNNERS,
                          {("clued-boarding.yml", "affected-part-windows"): "windows-2025",
-                          ("clued-cloud-production-release.yml", "previous-interfaces"): "windows-2025",
-                          ("clued-cloud-production-release.yml", "rollback"): "ubuntu-24.04",
-                          ("clued-fleet-publish.yml", "previous-interfaces"): "windows-2025"})
+                          ("whimwren-cloud-production-release.yml", "previous-interfaces"): "windows-2025",
+                          ("whimwren-cloud-production-release.yml", "rollback"): "ubuntu-24.04",
+                          ("whimwren-fleet-publish.yml", "previous-interfaces"): "windows-2025"})
         self.assertEqual({(row["job"], row["runs_on"], row["legacy_migration_debt"], row["long_term_hosted"])
                           for row in next(w for w in report["workflows"]
-                                          if w["workflow"] == "clued-cloud-production-release.yml")["jobs"]},
+                                          if w["workflow"] == "whimwren-cloud-production-release.yml")["jobs"]},
                          {("previous-interfaces", "windows-2025", False, True), ("release", "ubuntu-24.04", True, False),
                           ("rollback", "ubuntu-24.04", False, True)})
         self.assertEqual({(row["job"], row["runs_on"], row["long_term_hosted"])
@@ -645,7 +645,7 @@ class LongTermHostedTests(unittest.TestCase):
                           ("contract-placement", "ubuntu-24.04", True), ("affected-plan", "ubuntu-24.04", True),
                           ("affected-part", "ubuntu-24.04", True), ("affected-part-windows", "windows-2025", True),
                           ("affected-tests", "ubuntu-24.04", True)})
-        for row in next(w for w in report["workflows"] if w["workflow"] == "clued-vuln-scan.yml")["jobs"]:
+        for row in next(w for w in report["workflows"] if w["workflow"] == "whimwren-vuln-scan.yml")["jobs"]:
             self.assertEqual((row["runs_on"], row["long_term_hosted"]), ("ubuntu-24.04", True), row)
         self.assertNotIn(self.FILE, policy.OWNER_DECISION_HOSTED_JOBS)
         self.assertNotIn(self.FILE, policy.HOSTED_SCAFFOLD_JOBS)
@@ -829,10 +829,10 @@ class SharedConcurrencyGroupTests(unittest.TestCase):
 
     def test_a_new_pair_on_the_real_tree_fails(self):
         texts = self.real()
-        copied = PREFIX.replace("  group: fixture\n", "  group: clued-release-tags\n") + job()
+        copied = PREFIX.replace("  group: fixture\n", "  group: whimwren-release-tags\n") + job()
         report = policy.evaluate_workflows({**texts, "copied.yml": copied})
-        self.assert_shared(report, "'clued-release-tags'")
-        self.assertEqual({row["workflow"] for row in self.shared(report)}, {"clued-release-tags.yml", "copied.yml"})
+        self.assert_shared(report, "'whimwren-release-tags'")
+        self.assertEqual({row["workflow"] for row in self.shared(report)}, {"whimwren-release-tags.yml", "copied.yml"})
 
     def test_the_exemption_is_an_exact_set_one_more_one_fewer_or_another_name_fails(self):
         texts = self.trio()
@@ -942,24 +942,24 @@ class LocalCallJobTests(unittest.TestCase):
                 self.assert_rejected(self.evaluate({"caller.yml": CALLER, "called.yml": CALLED}, invalid), "invalid local call")
 
     def test_the_real_tree_registers_exactly_migrate_on_main(self):
-        self.assertEqual(set(policy.LOCAL_CALL_JOBS), {"clued-migrate-on-main.yml"})
+        self.assertEqual(set(policy.LOCAL_CALL_JOBS), {"whimwren-migrate-on-main.yml"})
         # Task 57445713 (PLAN-57445713-3c-open §B3): the automatic Worker release is the second call, after migrate.
-        self.assertEqual(policy.LOCAL_CALL_JOBS["clued-migrate-on-main.yml"]["calls"],
-                         {"migrate": "./.github/workflows/clued-cloud-production-release.yml",
-                          "release": "./.github/workflows/clued-cloud-production-release.yml",
-                          "fleet": "./.github/workflows/clued-fleet-publish.yml"})
+        self.assertEqual(policy.LOCAL_CALL_JOBS["whimwren-migrate-on-main.yml"]["calls"],
+                         {"migrate": "./.github/workflows/whimwren-cloud-production-release.yml",
+                          "release": "./.github/workflows/whimwren-cloud-production-release.yml",
+                          "fleet": "./.github/workflows/whimwren-fleet-publish.yml"})
         texts = {p.name: p.read_text(encoding="utf-8") for p in policy.WORKFLOW_DIR.glob("*.yml")}
         report = policy.evaluate_workflows(texts)
         self.assertEqual(report["violations"], [])
-        caller = next(row for row in report["workflows"] if row["workflow"] == "clued-migrate-on-main.yml")
+        caller = next(row for row in report["workflows"] if row["workflow"] == "whimwren-migrate-on-main.yml")
         self.assertEqual({row["job"]: (row["kind"], row["hosted_scaffold"], row["local_call"]) for row in caller["jobs"]},
                          {"plan": ("hosted", True, False), "migrate": ("local-call", False, True),
                           "release": ("local-call", False, True), "fleet": ("local-call", False, True),
                           "halt": ("hosted", True, False)})
         # Task 51776de0: the fleet publish called workflow is registered long-term hosted, job by job.
-        self.assertEqual(set(policy.LONG_TERM_HOSTED_JOBS["clued-fleet-publish.yml"]["jobs"]),
+        self.assertEqual(set(policy.LONG_TERM_HOSTED_JOBS["whimwren-fleet-publish.yml"]["jobs"]),
                          {"plan", "previous-interfaces", "fleet-publish"})
-        callee = next(row for row in report["workflows"] if row["workflow"] == "clued-fleet-publish.yml")
+        callee = next(row for row in report["workflows"] if row["workflow"] == "whimwren-fleet-publish.yml")
         self.assertEqual({row["job"]: (row["kind"], row["long_term_hosted"]) for row in callee["jobs"]},
                          {"plan": ("hosted", True), "previous-interfaces": ("hosted", True),
                           "fleet-publish": ("hosted", True)})
@@ -1037,7 +1037,7 @@ class PublisherRegistryPinTests(unittest.TestCase):
     registry (re-pinned by scripts/ci/clued-publisher-source-pins.mjs); the validator reads the registry's final source
     at runtime: a byte-identity gate, then control/job hashes derived from the registered source_yaml."""
 
-    FILE = "clued-cloud-production-release.yml"
+    FILE = "whimwren-cloud-production-release.yml"
 
     def setUp(self):
         self.text = (policy.WORKFLOW_DIR / self.FILE).read_text(encoding="utf-8")

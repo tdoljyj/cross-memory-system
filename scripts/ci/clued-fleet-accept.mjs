@@ -3,7 +3,7 @@
 // PLAN-accept-binding-20261125 section 3; migration
 // 20261125100000_fleet_accept_door_v1.sql).
 //
-// The fleet-accept mode of clued-cloud-production-release.yml opens the
+// The fleet-accept mode of whimwren-cloud-production-release.yml opens the
 // Owner's request to accept one universal node package. It changes nothing
 // in production but that pending request: the Owner's approval on the
 // confirmation page is the acceptance, and nothing here can give it.
