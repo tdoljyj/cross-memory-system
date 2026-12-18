@@ -456,7 +456,6 @@ LONG_TERM_HOSTED_JOBS = {
         }
     },
     "clued-boarding.yml": {
-        # Whimwren rename B4-1: clued-boarding.yml -> clued-boarding.yml; control 06cc53c6… -> 195e6c7a….
         # E1（PLAN-pr-to-merge-latency-20261202 §2）: the trivy job scans the PR's base and head and judges only the new
         # HIGH/CRITICAL findings (was control 9cae55bb…, trivy 8de51f1f…; gitleaks and contract-placement keep their bytes).
         # K7b（PLAN-pr-to-merge-latency-20261202 §2 A1）: the affected tests' four boarding jobs join the pin
@@ -479,7 +478,7 @@ LONG_TERM_HOSTED_JOBS = {
         # affected-part-windows 带 CLUED_SHARD_SECONDS_JSON（原 affected-plan ed8fa1ef…、affected-part bbd7e9f3…、
         # affected-part-windows e28aacea…；control 与其余作业字节不变）。
         # 任务 d23c91c7（块 C）：affected-plan 的 summary 步列组级原因（整跑组、定向组），其余作业不变（原 affected-plan 7a80f194…）。
-        "control_sha256": "195e6c7a4fb6390fa9ee9a3689cea6daa88d4e66e5a39dcb58013ef560f6442b",
+        "control_sha256": "06cc53c62d5c272fcc31e984a0774f9badc8152f5c39c0e664a81940239bace5",
         "jobs": {
             "gitleaks": "5812e3a79b9608de62a195fc5d8f69aaba75a1809fa3e25a4ee598dced24e001",
             "trivy": "8e467e8cc8bd499574916a8c92c2a3a20b0d03efb91da3d0592911abfa299938",
