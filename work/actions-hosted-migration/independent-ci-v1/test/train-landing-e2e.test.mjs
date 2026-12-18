@@ -1111,6 +1111,53 @@ test('three ways, fail closed: kooyumi-train-landed read while the rest is not c
   });
 });
 
+// B7-3 前置（task 6e111142）: main 的规则集日后把封条 kooyumi-train-landed 换名为 whimwren-train-landed；列车新旧双认。
+const SEAL_NAMES = ['kooyumi-train-landed', 'whimwren-train-landed'];
+const seal = (context, integration_id = APP) => ({ context, integration_id });
+const withSeals = (e, seals) => {
+  e.W.rules = e.W.rules.map(r => (r.type !== 'required_status_checks' ? r : { ...r, parameters: { ...r.parameters,
+    required_status_checks: [...r.parameters.required_status_checks.filter(c => !SEAL_NAMES.includes(c.context)), ...seals] } }));
+};
+
+test('B7-3 前置: 规则集里只有新名 whimwren-train-landed（钉本 App）→ 照旧能推', async t => {
+  const e = await world(t, { prs: [910] });
+  withSeals(e, [seal('whimwren-train-landed')]);
+  const r = await stage10(e);
+  assert.equal(r.facts.decision, 'OPEN_FRONT_BATCH', JSON.stringify(r.facts));
+  assert.deepEqual([r.facts.landing?.route, r.facts.landing?.missing], ['push', []], JSON.stringify(r.facts.landing));
+  const b = r.facts.openFrontBatch;
+  const p = await stage8(t, e, b, { trainLanding: PUSH1 });
+  assert.equal(p.status, 'SETTLED', JSON.stringify(p));
+  assert.deepEqual(e.W.pushes, [b.testSha]);
+  assert.equal(e.main(), b.testSha);
+});
+
+test('B7-3 前置: 规则集新旧两个封条都在（钉本 App）→ 能推', async t => {
+  const e = await world(t, { prs: [910] });
+  withSeals(e, [seal('kooyumi-train-landed'), seal('whimwren-train-landed')]);
+  const r = await stage10(e);
+  assert.equal(r.facts.decision, 'OPEN_FRONT_BATCH', JSON.stringify(r.facts));
+  assert.deepEqual([r.facts.landing?.route, r.facts.landing?.missing], ['push', []], JSON.stringify(r.facts.landing));
+  const b = r.facts.openFrontBatch;
+  const p = await stage8(t, e, b, { trainLanding: PUSH1 });
+  assert.equal(p.status, 'SETTLED', JSON.stringify(p));
+  assert.deepEqual(e.W.pushes, [b.testSha]);
+  assert.equal(e.main(), b.testSha);
+});
+
+test('B7-3 前置: 规则集只有新名但钉在别的 App → park（train_landed_check_missing）', async t => {
+  const e = await world(t, { prs: [910] });
+  withSeals(e, [seal('whimwren-train-landed', 1)]);
+  const r = await stage10(e);
+  assert.equal(r.facts.decision, 'OPEN_FRONT_BATCH', JSON.stringify(r.facts));
+  assert.deepEqual([r.facts.landing?.route, r.facts.landing?.missing], ['park', ['train_landed_check_missing']], JSON.stringify(r.facts.landing));
+  const b = r.facts.openFrontBatch, T = e.main();
+  const p = await stage8(t, e, b, { trainLanding: PUSH1 });
+  assert.deepEqual([p.status, p.reason, p.sideEffects, p.missing], ['BLOCKED', 'TRAIN_LANDING_RULES_MISSING', 0, ['train_landed_check_missing']], JSON.stringify(p));
+  untouched(e, T);
+  assert.deepEqual(e.W.pushes, []);
+});
+
 test('three ways, H1: kooyumi-train-landed and a bypass state that cannot be read -> parked, the unreadable ruleset named; no check, no push', async t => {
   const cases = {
     'field absent on both': [e => { for (const r of e.W.rulesets.values()) r.currentUserCanBypass = null; }, [`ruleset_can_bypass_unreadable:${FF_RS}`, `ruleset_can_bypass_unreadable:${MAIN_RS}`]],
