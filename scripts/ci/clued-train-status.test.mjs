@@ -178,7 +178,7 @@ test('块 A 带起结论：merged 无需动作；unconfirmed 写“GitHub 正在
 
 // 块 caa4e357（D:/w/tmp/PLAN-gate-red-train-verdict-20261204.md §3.1 T1–T4）：上车门确定性红写成列车结论 boarding_failed
 // （completed/failure，成员仍留队），runs 由 gate.red 组成（形状同 runsOf 的产物）。修前红：没有这个状态，红照旧写 boarding_wait。
-const BOARDING_WF = '.github/workflows/whimwren-boarding.yml';
+const BOARDING_WF = '.github/workflows/clued-boarding.yml';
 const RUN_ID = 47323013285, RUN_URL_RED = `https://github.com/${REPO}/actions/runs/${RUN_ID}/attempts/1`;
 const redOf = (check, job, url = `https://github.com/${REPO}/runs/71`) =>
   [{ check, workflow: BOARDING_WF, runId: RUN_ID, attempt: 1, conclusion: 'failure', jobs: [{ name: job, url }] }];

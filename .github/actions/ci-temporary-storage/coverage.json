@@ -1776,7 +1776,7 @@
         }
       }
     },
-    "whimwren-boarding.yml": {
+    "clued-boarding.yml": {
       "jobs": {
         "gitleaks": {
           "mode": "job-temp",

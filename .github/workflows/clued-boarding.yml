@@ -1,4 +1,4 @@
-name: whimwren-boarding
+name: clued-boarding
 
 # The boarding gate's light checks (PLAN-cicd-endstate-v3-20261130 §2.2 戊′, §1.3): gitleaks, trivy and contract-placement on every
 # pull request into main, on GitHub-hosted runners. The merge train's tick (scripts/ci/clued-train-hosted.mjs) composes a member

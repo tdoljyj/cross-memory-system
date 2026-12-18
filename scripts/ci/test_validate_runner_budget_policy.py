@@ -614,10 +614,10 @@ class LongTermHostedTests(unittest.TestCase):
         # 方案甲（PLAN-9ed84866-release-pins-20261214）：whimwren-cloud-production-release.yml 的两个长期托管作业不再登记在
         # 本表，改由发布源注册表末位 source 在运行时派生（其 runner 结构仍在 LONG_TERM_HOSTED_JOB_RUNNERS）。
         self.assertEqual({(file, job) for file, entry in policy.LONG_TERM_HOSTED_JOBS.items() for job in entry["jobs"]},
-                         {(self.FILE, "tick"), ("whimwren-boarding.yml", "gitleaks"), ("whimwren-boarding.yml", "trivy"),
-                          ("whimwren-boarding.yml", "contract-placement"), ("whimwren-boarding.yml", "affected-plan"),
-                          ("whimwren-boarding.yml", "affected-part"), ("whimwren-boarding.yml", "affected-part-windows"),
-                          ("whimwren-boarding.yml", "affected-tests"), ("whimwren-vuln-scan.yml", "scan"),
+                         {(self.FILE, "tick"), ("clued-boarding.yml", "gitleaks"), ("clued-boarding.yml", "trivy"),
+                          ("clued-boarding.yml", "contract-placement"), ("clued-boarding.yml", "affected-plan"),
+                          ("clued-boarding.yml", "affected-part"), ("clued-boarding.yml", "affected-part-windows"),
+                          ("clued-boarding.yml", "affected-tests"), ("whimwren-vuln-scan.yml", "scan"),
                           # Task 6794b63f: the recovery after a cut-off release, on the release job's hosted image.
                           ("whimwren-cloud-release-recover.yml", "decide"), ("whimwren-cloud-release-recover.yml", "recover"),
                           ("whimwren-cloud-release-recover.yml", "halt"),
@@ -627,10 +627,10 @@ class LongTermHostedTests(unittest.TestCase):
         # 报告计数含发布工作流由注册表派生的两个长期托管作业（表里 15 + 派生 2；任务 f6c8dcd7 删 revoke，22→21；B4-2 删抄值 4 个，21→17；任务 489152fa 加一次性 bootstrap 1 个，17→18；B5 收尾删 bootstrap，18→17）。
         self.assertEqual(report["long_term_hosted_jobs"], 17)
         self.assertEqual(policy.LONG_TERM_HOSTED_RUNNERS,
-                         {"whimwren-boarding.yml": "ubuntu-24.04", "whimwren-vuln-scan.yml": "ubuntu-24.04",
+                         {"clued-boarding.yml": "ubuntu-24.04", "whimwren-vuln-scan.yml": "ubuntu-24.04",
                           "whimwren-cloud-release-recover.yml": "ubuntu-24.04", "whimwren-fleet-publish.yml": "ubuntu-24.04"})
         self.assertEqual(policy.LONG_TERM_HOSTED_JOB_RUNNERS,
-                         {("whimwren-boarding.yml", "affected-part-windows"): "windows-2025",
+                         {("clued-boarding.yml", "affected-part-windows"): "windows-2025",
                           ("whimwren-cloud-production-release.yml", "previous-interfaces"): "windows-2025",
                           ("whimwren-cloud-production-release.yml", "rollback"): "ubuntu-24.04",
                           ("whimwren-fleet-publish.yml", "previous-interfaces"): "windows-2025"})
@@ -640,7 +640,7 @@ class LongTermHostedTests(unittest.TestCase):
                          {("previous-interfaces", "windows-2025", False, True), ("release", "ubuntu-24.04", True, False),
                           ("rollback", "ubuntu-24.04", False, True)})
         self.assertEqual({(row["job"], row["runs_on"], row["long_term_hosted"])
-                          for row in next(w for w in report["workflows"] if w["workflow"] == "whimwren-boarding.yml")["jobs"]},
+                          for row in next(w for w in report["workflows"] if w["workflow"] == "clued-boarding.yml")["jobs"]},
                          {("gitleaks", "ubuntu-24.04", True), ("trivy", "ubuntu-24.04", True),
                           ("contract-placement", "ubuntu-24.04", True), ("affected-plan", "ubuntu-24.04", True),
                           ("affected-part", "ubuntu-24.04", True), ("affected-part-windows", "windows-2025", True),
@@ -691,10 +691,10 @@ class LongTermHostedTests(unittest.TestCase):
         # (LONG_TERM_HOSTED_JOB_RUNNERS) and every other affected boarding job to the file's hosted label; swapping
         # either label is rejected with the pinned runner named.
         texts = self.real()
-        text = texts["whimwren-boarding.yml"]
+        text = texts["clued-boarding.yml"]
         windows = text.replace("    runs-on: windows-2025\n", "    runs-on: ubuntu-24.04\n", 1)
         self.assertNotEqual(windows, text)
-        report = policy.evaluate_workflows({**texts, "whimwren-boarding.yml": windows})
+        report = policy.evaluate_workflows({**texts, "clued-boarding.yml": windows})
         self.assertEqual(report["status"], "FAIL")
         reasons = [row["reason"] for row in report["violations"] if row.get("job") == "affected-part-windows"]
         self.assertTrue(any("long-term hosted job must run on windows-2025" in reason for reason in reasons), reasons)
@@ -705,7 +705,7 @@ class LongTermHostedTests(unittest.TestCase):
                 changed = (text[:run_at] + "    runs-on: windows-2025\n"
                            + text[run_at + len("    runs-on: ubuntu-24.04\n"):])
                 self.assertNotEqual(changed, text)
-                report = policy.evaluate_workflows({**texts, "whimwren-boarding.yml": changed})
+                report = policy.evaluate_workflows({**texts, "clued-boarding.yml": changed})
                 self.assertEqual(report["status"], "FAIL")
                 reasons = [row["reason"] for row in report["violations"] if row.get("job") == job_id]
                 self.assertTrue(any("long-term hosted job must run on ubuntu-24.04" in reason for reason in reasons), reasons)
@@ -986,7 +986,7 @@ class SinglePoolPlacementTests(unittest.TestCase):
         for file in ["clued-required-tests.yml", "clued-required-tests-windows.yml"]:
             self.assertEqual(kinds[(file, "place")], "place", file)
             self.assertIn(place_route, texts[file], file)
-        # 戊′: gitleaks, trivy and contract-placement left for whimwren-boarding.yml (long-term hosted, on the PR head).
+        # 戊′: gitleaks, trivy and contract-placement left for clued-boarding.yml (long-term hosted, on the PR head).
         self.assertEqual({job for (file, job), kind in kinds.items() if kind == "placed"},
                          {"clued-cloud-tests", "ci-suites", "migration-verify", "ci-suites-windows"})
         # 缺陷 216：四个必需名由 <job>-verdict 汇总作业产出。

@@ -386,7 +386,7 @@ HOSTED_SCAFFOLD_JOBS = {
         # §3.6): one dispatch runs one job, by its target input (was control 937e5b1a…, hosted 7417e9a7…, when both
         # jobs raced; then c9192f01…, with a node job that skipped the targeted-test admission and was removed until
         # plan steps 8 and 9). Dispatch only, no PR, no ruleset names it.
-        # Task 242c07a6: hosted takes whimwren-boarding.yml affected-part-windows' two application-dependency steps for the
+        # Task 242c07a6: hosted takes clued-boarding.yml affected-part-windows' two application-dependency steps for the
         # dispatched suite (fleet-contract needs apps/clued-cloud) (was hosted 43d25ed1…; control keeps its bytes).
         # S8 癸′-1 (task 1a84f92a): the job's comment no longer points at the deleted scaffold test (was hosted 9a43c3ff…).
         # 任务 eb3152a9：hosted 的 setup-node 从 24.19.0 升到 24.21.0，修测试运行器帧后文本反序列化崩 (was hosted f78203d6…).
@@ -402,15 +402,15 @@ HOSTED_SCAFFOLD_JOBS = {
 # ubuntu-slim so the train runs whether or not any node is on duty, and stage S8 keeps it. Pinned exactly like the tables
 # above (workflow controls and job bytes) and on LONG_TERM_HOSTED_RUNNER only; any change, another label, one more job or
 # a removed job fails.
-# 戊′ (§1.3 二甲, §2.2): the boarding gate's light checks (whimwren-boarding.yml: gitleaks, trivy, contract-placement on each
+# 戊′ (§1.3 二甲, §2.2): the boarding gate's light checks (clued-boarding.yml: gitleaks, trivy, contract-placement on each
 # pull request's head) run on hosted machines for a public repository; gitleaks and trivy run Docker, which ubuntu-slim does
 # not have, so that file's jobs run on LONG_TERM_HOSTED_RUNNERS' label.
-# K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): the affected tests' Windows group (whimwren-boarding.yml) runs on windows-2025.
+# K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): the affected tests' Windows group (clued-boarding.yml) runs on windows-2025.
 LONG_TERM_HOSTED_SOURCE = "3ba39ac0"
 LONG_TERM_HOSTED_RUNNER = "ubuntu-slim"
 # Task 6794b63f (PLAN-6794b63f-runner-loss-rollback-20261211 2.2): the release recovery workflow runs on the release job's
 # hosted image, so it runs whether or not any node is on duty.
-LONG_TERM_HOSTED_RUNNERS = {"whimwren-boarding.yml": "ubuntu-24.04", "whimwren-vuln-scan.yml": "ubuntu-24.04",
+LONG_TERM_HOSTED_RUNNERS = {"clued-boarding.yml": "ubuntu-24.04", "whimwren-vuln-scan.yml": "ubuntu-24.04",
                             "whimwren-cloud-release-recover.yml": "ubuntu-24.04",
                             # Task 51776de0 (PLAN-51776de0-prB-20261214 1): the fleet publish called workflow, on the release job's image.
                             "whimwren-fleet-publish.yml": "ubuntu-24.04"}
@@ -418,7 +418,7 @@ LONG_TERM_HOSTED_RUNNERS = {"whimwren-boarding.yml": "ubuntu-24.04", "whimwren-v
 # affected tests' Windows group is windows-2025. A job this table does not name stays on LONG_TERM_HOSTED_RUNNERS.
 # Task 976a131c PR-2 (PLAN-replay-contract-placement-20261204 §2): the production release's preflight replay job runs the
 # previous sealed generation's node contract on windows-2025, the same hosted Windows image as the required Windows tests.
-LONG_TERM_HOSTED_JOB_RUNNERS = {("whimwren-boarding.yml", "affected-part-windows"): "windows-2025",
+LONG_TERM_HOSTED_JOB_RUNNERS = {("clued-boarding.yml", "affected-part-windows"): "windows-2025",
                                 ("whimwren-cloud-production-release.yml", "previous-interfaces"): "windows-2025",
                                 # Task 57445713 (PLAN-57445713-cancel-grace-20261211 甲 2): the Worker rollback job runs on
                                 # the release job's hosted image.
@@ -455,8 +455,8 @@ LONG_TERM_HOSTED_JOBS = {
             "tick": "0274fb53bd75a07bb847d1e8992df1cf3970f7366aa6348c008dd9d91c3331e3"
         }
     },
-    "whimwren-boarding.yml": {
-        # Whimwren rename B4-1: clued-boarding.yml -> whimwren-boarding.yml; control 06cc53c6… -> 195e6c7a….
+    "clued-boarding.yml": {
+        # Whimwren rename B4-1: clued-boarding.yml -> clued-boarding.yml; control 06cc53c6… -> 195e6c7a….
         # E1（PLAN-pr-to-merge-latency-20261202 §2）: the trivy job scans the PR's base and head and judges only the new
         # HIGH/CRITICAL findings (was control 9cae55bb…, trivy 8de51f1f…; gitleaks and contract-placement keep their bytes).
         # K7b（PLAN-pr-to-merge-latency-20261202 §2 A1）: the affected tests' four boarding jobs join the pin

@@ -528,7 +528,7 @@ test('戊′ ① head 上 gitleaks 红、准入绿：不进批（块 C：不写 
   assert.deepEqual([...w.comments.keys()], [], '块 C：上车门不写 PR 评论');
 });
 
-// 癸′（v3 §4.3）：脚手架删净后上车门只认 whimwren-boarding.yml 的作业。轻三项只在别的工作流里以 hosted- 名绿过的 head
+// 癸′（v3 §4.3）：脚手架删净后上车门只认 clued-boarding.yml 的作业。轻三项只在别的工作流里以 hosted- 名绿过的 head
 // （切换期脚手架的形状）不合格：缺的三项一次列全写进 kooyumi-train-status，不进批。清单里不再有脚手架作业名这一条的
 // 修前必红判据在 scripts/ci/merge-admission-policy-file.test.mjs（读仓库现场）。
 test('癸′ 轻三项只在别的工作流里以 hosted- 名绿过：不算数，三项一次列全，不进批', async t => {
@@ -659,9 +659,9 @@ test('托管列车工作流：环境 whimwren-admission、检出默认分支、�
   const names = fs.readdirSync(path.join(ROOT, '.github/workflows')).filter(f => f.endsWith('.yml'))
     .map(f => fs.readFileSync(path.join(ROOT, '.github/workflows', f), 'utf8').match(/^name: (.+)$/m)?.[1]);
   for (const name of listed) assert.ok(names.includes(name), `${name} is no workflow's name`);
-  // 戊′: the boarding gate whimwren-boarding; 癸′: the scaffold is no trigger.
+  // 戊′: the boarding gate clued-boarding; 癸′: the scaffold is no trigger.
   assert.deepEqual([...HOSTED_TRAIN_TRIGGERS].sort(), ['clued-required-tests', 'clued-required-tests-windows',
-    'kooyumi-work-admission', 'whimwren-boarding']);
+    'kooyumi-work-admission', 'clued-boarding']);
   assert.doesNotMatch(text, /pull_request|inputs\./);
   // 派发可以指向任何分支：拍只在 main 上跑，代码只从默认分支来。
   assert.match(text, /^ {2}tick:\n {4}name: clued-train-hosted\n {4}if: github\.ref == 'refs\/heads\/main'$/m);
