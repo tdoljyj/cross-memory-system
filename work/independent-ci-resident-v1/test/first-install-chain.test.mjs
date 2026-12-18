@@ -101,7 +101,7 @@ $tokens = $null; $errors = $null
 $install = [Management.Automation.Language.Parser]::ParseFile(${psLiteral(INSTALL)}, [ref]$tokens, [ref]$errors)
 if ($errors.Count) { throw 'PARSE_ERRORS:install-resident.ps1' }
 foreach ($f in @($install.EndBlock.Statements | Where-Object { $_ -is [Management.Automation.Language.FunctionDefinitionAst] })) { . ([scriptblock]::Create($f.Extent.Text)) }
-${load(INSTALL, [], ['ServiceName', 'CompanionAccountFile', 'CompanionAccountContract', 'CompanionSpoolFolders', 'AccountNode'])}
+${load(INSTALL, ['NodeName', 'Get-NodeBrand'], ['Brand', 'ServiceName', 'CompanionAccountFile', 'CompanionAccountContract', 'CompanionSpoolFolders', 'AccountNode'])}
 $bp = @($install.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Build-Plan' }, $true))
 if ($bp.Count -ne 1) { throw 'BUILD_PLAN_NOT_ONE' }
 $bs = $bp[0].Body.EndBlock.Statements
@@ -171,7 +171,7 @@ $inventory = try { $found = Get-SpoolLeftovers $spool; $rem = Get-SpoolRemainder
 ${formalBoundary}
 ${load(VERIFY, ['Get-ServiceSid', 'Test-ParentAclRule'])}
 ${load(VERIFY, ['Invoke-StateParentEnsure'], [], { optional: true })}
-${load(HEADLESS, ['Read-CompanionAccountRecord', 'Test-CompanionAccountRecord', 'Get-CompanionAccountProblem', 'Get-RelayParentAclPresence', 'Get-CompanionRelayParentPaths', 'Get-CompanionRelayParentsProblem'], ['CompanionAccountFile', 'CompanionAccountContract', 'CompanionSidPattern'])}
+${load(HEADLESS, ['NodeName', 'Get-NodeBrand', 'Read-CompanionAccountRecord', 'Test-CompanionAccountRecord', 'Get-CompanionAccountProblem', 'Get-RelayParentAclPresence', 'Get-CompanionRelayParentPaths', 'Get-CompanionRelayParentsProblem'], ['Brand', 'CompanionCiRoot', 'CompanionAccountFile', 'CompanionAccountContract', 'CompanionSidPattern'])}
 $verify = [ordered]@{}
 $verify['ci-root-resident-read-control'] = try { Test-ParentAclRule (Get-Acl -LiteralPath $fx).Sddl (Get-ServiceSid 'CluedCIResident') } catch { 'THREW:' + $_.Exception.Message }
 # companion-account: the account's own facts (it exists, enabled, not an administrator, hardened, its profile) are seams; the record and

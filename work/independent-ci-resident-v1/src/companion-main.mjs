@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { BUNDLE_PRUNE_EVERY_MS, Companion, UpgradeLane, argv as companionArgv, validateCompanionConfig } from './companion.mjs';
 import { UpgradeMailbox } from './upgrade-mailbox.mjs';
 import { Mailbox } from './mailbox.mjs';
-import { Runner, JOB_HOST_EXE } from './runner.mjs';
+import { Runner, jobHostExeOf } from './runner.mjs';
 import os from 'node:os';
 import { readStatus } from './status.mjs';
 import { acquireInstanceLock, processAlive } from './instance-lock.mjs';
@@ -328,7 +328,7 @@ export async function main(args = process.argv.slice(2), { dispatchTrainEffect, 
   }
   // Every child of both lanes runs under the installed job host (DESIGN §24): a child that outlives its limit is ended with
   // exactly the job it was started in, and the lane goes on. Without the host the companion does not start.
-  const jobHost = path.join(values.root, 'bin', JOB_HOST_EXE);
+  const jobHost = path.join(values.root, 'bin', jobHostExeOf(values.root));
   check(await exists(jobHost), 'COMPANION_JOB_HOST_REQUIRED');
   const runner = new Runner({ env: { ...process.env }, jobHost }); // the Owner's own environment: gh/git credential helpers live here
   const advisory = new Runner({ env: { ...process.env }, jobHost }); // the advisory lane's own (see lane)

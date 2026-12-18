@@ -58,6 +58,13 @@ foreach ($name in @('Root', 'OriginalBinary', 'Sc', 'Csc', 'GenericHelper', 'Com
 }
 foreach ($name in @('Get-UpgraderBinPath', 'Get-UpgradeOrdinalFilesSha256')) { Yes ($functions['install-resident.ps1:' + $name] -ceq $functions['verify-resident.ps1:' + $name]) ('shared-with-verify:' + $name) }
 foreach ($name in @('Sha256Bytes', 'Get-Field')) { Yes ($functions.ContainsKey('request-upgrade.ps1:' + $name)) ('request-has:' + $name) }
+# B7-4b (PLAN-489152fa-B7-4b section 3.1): install and the upgrader write the Whimwren names and derive the old ones from the brand
+# (their inlined NodeName and Get-NodeBrand). The assignments below are taken by their own text and run in this scope, so the same
+# two functions and the brand of where this test sits are inlined here. Nothing pins one brand: a copy under a Whimwren root
+# derives the Whimwren names, the checkout derives the Clued ones.
+foreach ($file in @('install-resident.ps1', 'upgrade-apply.ps1')) { Yes ($functions.ContainsKey($file + ':NodeName') -and $functions.ContainsKey($file + ':Get-NodeBrand')) ('brand-rule-present:' + $file) }
+. (Use 'install-resident.ps1' @('NodeName', 'Get-NodeBrand'))
+$Brand = Get-NodeBrand $PSCommandPath
 
 # 3. upgrade-apply.ps1 takes no path and no command string: every parameter is a fixed set, a fixed pattern, an int range or a switch.
 $params = @($asts['upgrade-apply.ps1'].ParamBlock.Parameters)
@@ -78,8 +85,8 @@ Yes ($apply.Contains("[IO.Path]::GetFullPath(`$PSCommandPath) -match `$Installed
 # M5 (ADR 0022 section 4.0, 4.4; T5): the frozen channel never registers the companion task (it may hold the Owner's password):
 # no Register-Companion* function, no RegisterTaskDefinition naming it, no -Action that does; it writes the launch file, and only the
 # notifier task (no password) is registered again. Upgrade, rollback and Recover go through Invoke-WriteCompanionLaunch.
-Yes (-not $applyCode.Contains("RegisterTaskDefinition('CluedCIResidentCompanion'") -and -not $applyCode.Contains('Register-CompanionTask') -and -not $applyCode.Contains('RegisterCompanionTask')) 'apply-never-registers-the-companion-task'
-Yes (@([regex]::Matches($applyCode, 'RegisterTaskDefinition\(')).Count -eq 1 -and $applyCode.Contains("RegisterTaskDefinition('CluedCIResidentNotifier'")) 'apply-registers-only-the-notifier-task'
+Yes (-not $applyCode.Contains('RegisterTaskDefinition($companionName') -and -not $applyCode.Contains("RegisterTaskDefinition('WhimwrenCIResidentCompanion'") -and -not $applyCode.Contains('RegisterTaskDefinition($TaskName') -and -not $applyCode.Contains('Register-CompanionTask') -and -not $applyCode.Contains('RegisterCompanionTask')) 'apply-never-registers-the-companion-task'
+Yes (@([regex]::Matches($applyCode, 'RegisterTaskDefinition\(')).Count -eq 1 -and $applyCode.Contains('RegisterTaskDefinition($notifierName') -and $applyCode.Contains("`$notifierName = NodeName 'WhimwrenCIResidentNotifier' `$Brand")) 'apply-registers-only-the-notifier-task'
 Yes ($apply.Contains("[ValidateSet('ReadScm', 'Compile', 'StopServices', 'SwitchScm', 'WriteCompanionLaunch', 'RestartCompanion', 'StartServices', 'Verify')]")) 'apply-action-write-companion-launch'
 $recoverText = $functions['upgrade-apply.ps1:Invoke-Recover']
 Yes ($recoverText.Contains("'write-companion-launch'") -and $recoverText.Contains('Invoke-WriteCompanionLaunch $plan $g') -and -not $recoverText.Contains('register-companion-task')) 'recover-writes-the-launch-file-only'
@@ -105,45 +112,45 @@ $ProdRoot = $Root
   'Assert-UpgradeOrdinalInPlace', 'Get-Match', 'Get-FailureCode'))
 $h = { param([string]$c) $c * 64 }
 $rb = Get-ResidentBinPath $ProdRoot (& $h 'a') (& $h 'b') (& $h 'c') (& $h 'd')
-Yes ($rb -ceq ('"C:\ProgramData\CluedIndependentCI\resident\bin\ResidentServiceHost.exe" "C:\ProgramData\CluedIndependentCI\resident" ' + (& $h 'a') + ' "C:\ProgramData\CluedIndependentCI\resident\runtime\node.exe" ' + (& $h 'b') + ' "C:\ProgramData\CluedIndependentCI\resident\resident\' + (& $h 'c') + '\src\service-main.mjs" ' + (& $h 'd'))) 'resident-binpath-formula'
+Yes ($rb -ceq ('"' + $ProdRoot + '\bin\ResidentServiceHost.exe" "' + $ProdRoot + '" ' + (& $h 'a') + ' "' + $ProdRoot + '\runtime\node.exe" ' + (& $h 'b') + ' "' + $ProdRoot + '\resident\' + (& $h 'c') + '\src\service-main.mjs" ' + (& $h 'd')) -and $ProdRoot -ceq (NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' $Brand)) 'resident-binpath-formula'
 $pr = ConvertFrom-ResidentBinPath $ProdRoot $rb
 Yes ($null -ne $pr -and $pr.policySha256 -ceq (& $h 'a') -and $pr.nodeSha256 -ceq (& $h 'b') -and $pr.residentManifestSha256 -ceq (& $h 'c') -and $pr.entrySha256 -ceq (& $h 'd')) 'resident-binpath-round-trip'
-foreach ($bad in @(($rb + ' '), ($rb + ' --x'), $rb.Replace((& $h 'a'), (& $h 'A')), $rb.Replace('\resident" ', '\other" '), $rb.Replace('ResidentServiceHost.exe', 'Other.exe'), $rb.Replace('service-main.mjs', 'companion-main.mjs'), $rb.Replace('" "C:\ProgramData', '"  "C:\ProgramData'), ('"x" ' + $rb), '')) {
+foreach ($bad in @(($rb + ' '), ($rb + ' --x'), $rb.Replace((& $h 'a'), (& $h 'A')), $rb.Replace('\resident" ', '\other" '), $rb.Replace('ResidentServiceHost.exe', 'Other.exe'), $rb.Replace('service-main.mjs', 'companion-main.mjs'), $rb.Replace('" "' + $ProdRoot, '"  "' + $ProdRoot), ('"x" ' + $rb), '')) {
   Yes ($null -eq (ConvertFrom-ResidentBinPath $ProdRoot $bad)) ('resident-binpath-refused:' + $bad.Length)
 }
 $bb = Get-BrokerBinPath $ProdRoot (& $h 'e') (& $h 'f')
-Yes ($bb -ceq ('"C:\ProgramData\CluedIndependentCI\resident\bin\SwapBroker.exe" "C:\ProgramData\CluedIndependentCI\resident" ' + (& $h 'e') + ' ' + (& $h 'f'))) 'broker-binpath-formula'
+Yes ($bb -ceq ('"' + $ProdRoot + '\bin\SwapBroker.exe" "' + $ProdRoot + '" ' + (& $h 'e') + ' ' + (& $h 'f'))) 'broker-binpath-formula'
 $pb = ConvertFrom-BrokerBinPath $ProdRoot $bb
 Yes ($null -ne $pb -and $pb.brokerConfigSha256 -ceq (& $h 'e') -and $pb.nodeProfileSha256 -ceq (& $h 'f')) 'broker-binpath-round-trip'
 foreach ($bad in @(($bb + ' x'), $bb.Replace((& $h 'f'), ''), $bb.Replace('SwapBroker', 'Swap'), ($bb -replace ' [0-9a-f]{64} ', ' '))) { Yes ($null -eq (ConvertFrom-BrokerBinPath $ProdRoot $bad)) 'broker-binpath-refused' }
 $ca = [ordered]@{ path = (Join-Path $ProdRoot 'runtime\node.exe'); arguments = (Get-CompanionLaunchArguments $ProdRoot (& $h 'c') (& $h '9')) }
-Yes ($ca.arguments -ceq ('"C:\ProgramData\CluedIndependentCI\resident\resident\' + (& $h 'c') + '\src\companion-main.mjs" --root "C:\ProgramData\CluedIndependentCI\resident" --config-sha256 ' + (& $h '9'))) 'companion-launch-arguments-formula'
+Yes ($ca.arguments -ceq ('"' + $ProdRoot + '\resident\' + (& $h 'c') + '\src\companion-main.mjs" --root "' + $ProdRoot + '" --config-sha256 ' + (& $h '9'))) 'companion-launch-arguments-formula'
 $pc = ConvertFrom-CompanionArguments $ProdRoot $ca.arguments
 Yes ($null -ne $pc -and $pc.residentManifestSha256 -ceq (& $h 'c') -and $pc.companionConfigSha256 -ceq (& $h '9')) 'companion-arguments-round-trip'
-foreach ($bad in @(($ca.arguments + ' --extra'), ('--headless ' + $ca.arguments), $ca.arguments.Replace('companion-main', 'service-main'), $ca.arguments.Replace('--root "C:\ProgramData\CluedIndependentCI\resident"', '--root "C:\x"'))) {
+foreach ($bad in @(($ca.arguments + ' --extra'), ('--headless ' + $ca.arguments), $ca.arguments.Replace('companion-main', 'service-main'), $ca.arguments.Replace('--root "' + $ProdRoot + '"', '--root "C:\x"'))) {
   Yes ($null -eq (ConvertFrom-CompanionArguments $ProdRoot $bad)) 'companion-arguments-refused'
 }
 # The supervisor's command line (CompanionSupervisor.cs CommandLine): "<node>" + the launch arguments.
-Yes (Test-CompanionCommandLine ('"C:\ProgramData\CluedIndependentCI\resident\runtime\node.exe" ' + $ca.arguments) $ProdRoot) 'companion-process-command-line'
-Yes (-not (Test-CompanionCommandLine ('"C:\ProgramData\CluedIndependentCI\resident\runtime\node.exe" "' + $ProdRoot + '\resident\' + (& $h 'c') + '\src\service-main.mjs" --root "' + $ProdRoot + '" --policy-sha256 ' + (& $h 'a')) $ProdRoot)) 'resident-process-is-not-the-companion'
+Yes (Test-CompanionCommandLine ('"' + $ProdRoot + '\runtime\node.exe" ' + $ca.arguments) $ProdRoot) 'companion-process-command-line'
+Yes (-not (Test-CompanionCommandLine ('"' + $ProdRoot + '\runtime\node.exe" "' + $ProdRoot + '\resident\' + (& $h 'c') + '\src\service-main.mjs" --root "' + $ProdRoot + '" --policy-sha256 ' + (& $h 'a')) $ProdRoot)) 'resident-process-is-not-the-companion'
 # Task 42fe5ae4 (op 8e3b3e1b): the node child conhost --headless really starts has no quotes. This is NODE-B's companion as
 # Win32_Process.CommandLine showed it on 2026-11-01 (PID 29028, parent conhost 44520 running the task's quoted arguments).
-$real = 'C:\ProgramData\CluedIndependentCI\resident\runtime\node.exe C:\ProgramData\CluedIndependentCI\resident\resident\716587c3dfd689e6a6d517b2bbddef1c4033ec2d79f1689b7c5de96f8fdd1142\src\companion-main.mjs --root C:\ProgramData\CluedIndependentCI\resident --config-sha256 d9beb17b0b2dc35fd0695afc4ed5147716d12de9b33802dc94bffc4d08eace28'
+$real = $ProdRoot + '\runtime\node.exe ' + $ProdRoot + '\resident\716587c3dfd689e6a6d517b2bbddef1c4033ec2d79f1689b7c5de96f8fdd1142\src\companion-main.mjs --root ' + $ProdRoot + ' --config-sha256 d9beb17b0b2dc35fd0695afc4ed5147716d12de9b33802dc94bffc4d08eace28'
 Yes (Test-CompanionCommandLine $real $ProdRoot) 'companion-real-conhost-child-command-line'
 # DESK's, as op 8e3b3e1b left them (2026-11-01: PID 18880 of upgrade ordinal 2's resident 7efe27e0, PID 44232 of upgrade ordinal 1's under
 # conhost 45072 running the task's quoted arguments).
-foreach ($desk in @('C:\ProgramData\CluedIndependentCI\resident\runtime\node.exe C:\ProgramData\CluedIndependentCI\resident\resident\7efe27e0eb63aafcf368737a6340a24e9afef3d78047e60920006e405c6de443\src\companion-main.mjs --root C:\ProgramData\CluedIndependentCI\resident --config-sha256 faee4f91cbb6b6cc6d40729f76afda82d42357e9dfd0ff626ee6a79ea25edd76',
-    'C:\ProgramData\CluedIndependentCI\resident\runtime\node.exe C:\ProgramData\CluedIndependentCI\resident\resident\716587c3dfd689e6a6d517b2bbddef1c4033ec2d79f1689b7c5de96f8fdd1142\src\companion-main.mjs --root C:\ProgramData\CluedIndependentCI\resident --config-sha256 b14a0fbe58bd503008a5de08c17a24a31dd899c5fc8fd3ca9f570a44efb69ba2')) {
+foreach ($desk in @(($ProdRoot + '\runtime\node.exe ' + $ProdRoot + '\resident\7efe27e0eb63aafcf368737a6340a24e9afef3d78047e60920006e405c6de443\src\companion-main.mjs --root ' + $ProdRoot + ' --config-sha256 faee4f91cbb6b6cc6d40729f76afda82d42357e9dfd0ff626ee6a79ea25edd76'),
+    ($ProdRoot + '\runtime\node.exe ' + $ProdRoot + '\resident\716587c3dfd689e6a6d517b2bbddef1c4033ec2d79f1689b7c5de96f8fdd1142\src\companion-main.mjs --root ' + $ProdRoot + ' --config-sha256 b14a0fbe58bd503008a5de08c17a24a31dd899c5fc8fd3ca9f570a44efb69ba2'))) {
   Yes (Test-CompanionCommandLine $desk $ProdRoot) 'companion-real-desk-command-line'
 }
-Yes (Test-CompanionCommandLine ('"C:\ProgramData\CluedIndependentCI\resident\runtime\node.exe" ' + $ca.arguments.Replace('"', '')) $ProdRoot) 'companion-mixed-quoting'
-foreach ($bad in @($real.Replace('companion-main', 'service-main'), $real.Replace('--root C:\ProgramData\CluedIndependentCI\resident', '--root C:\ProgramData\CluedIndependentCI'),
+Yes (Test-CompanionCommandLine ('"' + $ProdRoot + '\runtime\node.exe" ' + $ca.arguments.Replace('"', '')) $ProdRoot) 'companion-mixed-quoting'
+foreach ($bad in @($real.Replace('companion-main', 'service-main'), $real.Replace('--root ' + $ProdRoot, '--root ' + (Split-Path -Parent $ProdRoot)),
     ($real + ' --extra'), ('x ' + $real), $real.Replace('runtime\node.exe', 'runtime\other.exe'), $real.Replace(' --config-sha256 ', ' --config-sha256 0'),
-    $real.Replace('C:\ProgramData\CluedIndependentCI\resident\resident\', 'C:\ProgramData\CluedIndependentCI\residentX\resident\'),
+    $real.Replace($ProdRoot + '\resident\', $ProdRoot + 'X\resident\'),
     $real.Replace('C:\ProgramData', 'c:\programdata'))) {
   Yes (-not (Test-CompanionCommandLine $bad $ProdRoot)) 'companion-command-line-refused'
 }
-$qx = "SERVICE_NAME: CluedCIResident`r`n        TYPE               : 10  WIN32_OWN_PROCESS`r`n        STATE              : 4  RUNNING`r`n                                (STOPPABLE, NOT_PAUSABLE, ACCEPTS_SHUTDOWN)`r`n        WIN32_EXIT_CODE    : 0  (0x0)`r`n        PID                : 4242`r`n"
+$qx = ("SERVICE_NAME: " + (NodeName 'WhimwrenCIResident' $Brand) + "`r`n        TYPE               : 10  WIN32_OWN_PROCESS`r`n        STATE              : 4  RUNNING`r`n                                (STOPPABLE, NOT_PAUSABLE, ACCEPTS_SHUTDOWN)`r`n        WIN32_EXIT_CODE    : 0  (0x0)`r`n        PID                : 4242`r`n")
 $st = ConvertFrom-ScState $qx
 Yes ($st.state -ceq 'running' -and $st.processId -eq 4242) 'sc-queryex-parsed'
 Yes ((ConvertFrom-ScState $qx.Replace(': 4  RUNNING', ': 1  STOPPED').Replace('4242', '0')).state -ceq 'stopped') 'sc-queryex-stopped'
@@ -374,7 +381,7 @@ foreach ($call in @("'privs', `$UpgraderName", "'failure', `$UpgraderName", "'fa
 $installRaw = @([regex]::Matches($install, '& \$Sc (?!@scArgs)([a-z]+)') | ForEach-Object { $_.Groups[1].Value })
 Yes ((@($installRaw | Where-Object { @('qc', 'queryex', 'sdshow') -cnotcontains $_ }).Count) -eq 0) 'install-every-mutating-sc-call-is-exit-checked'
 . (UseVar 'install-resident.ps1' @('UpgraderName', 'UpgraderPrivileges', 'UpgradeTokenTarget', 'UpgradeTokenSddl', 'WindowsLayout', 'ServiceSddl', 'TargetShape'))
-Yes ((@($UpgraderPrivileges) -join '/') -ceq 'SeChangeNotifyPrivilege' -and $UpgradeTokenSddl -ceq 'O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)' -and $UpgradeTokenTarget -ceq 'C:\ProgramData\CluedIndependentCI\resident\secrets\resident-upgrade.token') 'install-upgrader-constants'
+Yes ((@($UpgraderPrivileges) -join '/') -ceq 'SeChangeNotifyPrivilege' -and $UpgradeTokenSddl -ceq 'O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)' -and $UpgradeTokenTarget -ceq ($ProdRoot + '\secrets\resident-upgrade.token') -and $UpgraderName -ceq (NodeName 'WhimwrenCIUpgrader' $Brand)) 'install-upgrader-constants'
 Yes ($install.Contains("[string]`$UpgradeTokenFile") -and $functions['install-resident.ps1:Get-UpgradeTokenPlan'].Contains("'UPGRADE_TOKEN_IS_THE_CI_ADMISSION_TOKEN'") -and $functions['install-resident.ps1:Get-UpgradeTokenPlan'].Contains('Get-SecretFingerprint')) 'install-upgrade-token-own-and-fingerprinted'
 Yes ($install.Contains('Write-NewSecret $ut.target $script:SecretBytes[''upgradeToken''] $ut.sddl')) 'install-upgrade-token-placed-create-only-with-its-sddl'
 $ha = & $h 'a'
@@ -549,7 +556,7 @@ $upgStop = $uninstall.IndexOf('& $Sc stop $name | Out-Null', $upgLoop)
 $resStop = $uninstall.IndexOf("foreach (`$name in @(`$ServiceNames | Where-Object { `$_ -like '*Resident' })) { & `$Sc stop `$name | Out-Null }")
 $delSkip = $uninstall.IndexOf("if (`$name -like '*Upgrader' -and -not `$plan.upgraderService) { continue }")
 $delCall = $uninstall.IndexOf('if (Get-Service -Name $name -ErrorAction SilentlyContinue) { & $Sc delete $name | Out-Null }', $delSkip)
-Yes ($null -ne $svcNames -and $svcNames.Contains("'WhimwrenCIUpgrader'") -and $svcNames.Contains("'CluedCIUpgrader'") -and
+Yes ($null -ne $svcNames -and $svcNames.Contains("'WhimwrenCIUpgrader'") -and $svcNames.Contains('NodeName $n $b') -and $uninstall.Contains("`$Brands = @('whimwren', 'clued')") -and
   $upgLoop -gt 0 -and $upgStop -gt $upgLoop -and $resStop -gt $upgStop -and $delSkip -gt $resStop -and $delCall -gt $delSkip) 'uninstall-upgrader-first-and-deleted'
 Yes ($uninstall.Contains("'UNINSTALL_REQUIRES_NO_RUNNING_UPGRADE'") -and $uninstall.Contains("(Join-Path `$Root 'upgrader\runtime\node.exe')")) 'uninstall-no-running-upgrade-and-upgrader-node-waited'
 . (UseVar 'request-upgrade.ps1' @('RequestContract', 'CancelContract', 'MaxRequestBytes'))
@@ -592,7 +599,7 @@ $v2 = [IO.Path]::GetFullPath((Join-Path $here '..\..\actions-hosted-migration\in
 $rbin = Join-Path $Scratch 'recipe\bin'; $rhelpers = Join-Path $Scratch 'recipe\helpers'; [void][IO.Directory]::CreateDirectory($rbin); [void][IO.Directory]::CreateDirectory($rhelpers)
 $hashes = Invoke-CompileRecipe $csc $fw $rbin $rhelpers (Join-Path $here 'ResidentServiceHost.cs') (Join-Path $here 'SwapBroker.cs') $v2 (Join-Path $here 'CompanionJobHost.cs')
 Yes ((@($hashes.Keys) -join ',') -ceq 'ResidentServiceHostSha256,SwapBrokerSha256,genericHelperSha256,companionJobHostSha256' -and @($hashes.Values | Where-Object { $_ -cnotmatch '^[0-9a-f]{64}$' }).Count -eq 0) 'compile-recipe-four-outputs'
-foreach ($f in @('bin\ResidentServiceHost.exe', 'bin\SwapBroker.exe', 'bin\CluedCompanionJobHost.exe', 'helpers\controller-formal-generic-v2.exe')) { Yes (Test-Path -LiteralPath (Join-Path $Scratch ('recipe\' + $f))) ('compile-recipe-output:' + $f) }
+foreach ($f in @('bin\ResidentServiceHost.exe', 'bin\SwapBroker.exe', ('bin\' + $CompanionJobHost), 'helpers\controller-formal-generic-v2.exe')) { Yes (Test-Path -LiteralPath (Join-Path $Scratch ('recipe\' + $f))) ('compile-recipe-output:' + $f) }
 $bc = Get-BrokerConfigJson (& $h 'a') (& $h 'b') (ConvertTo-NodeProfileCanonical $node) $profileSha (& $h 'c')
 $bcv = $bc | ConvertFrom-Json
 Yes ($bcv.contract -ceq 'clued.independent-ci.swap-broker-config/3' -and $bcv.helper.name -ceq 'controller-formal-generic-v2.exe' -and $bcv.originalBinary -ceq '"C:\ProgramData\CluedControl\runner\bin\RunnerService.exe"' -and $bcv.node.nodeName -ceq 'company' -and $bcv.acceptanceSha256 -ceq (& $h 'c')) 'broker-config-json'

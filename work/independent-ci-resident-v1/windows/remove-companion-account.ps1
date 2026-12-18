@@ -23,6 +23,22 @@ param([ValidatePattern('^[a-z][a-z0-9-]{2,19}$')][string]$AccountName = 'clued-c
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 $env:PSModulePath = 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules'
+# B7-4b (PLAN-489152fa-B7-4b section 3.1): the node's machine names are written once, as the Whimwren name; the brand of
+# the object is read from where it lives and the old name is derived. One copy per script, held identical by
+# work/independent-ci-resident-v1/test/whimwren-node-rename.test.mjs.
+function NodeName([string]$name, [string]$brand) {
+  if ($brand -ceq 'whimwren') { return $name }
+  $map = @(('WHIMWREN', 'CLUED'), ('Whimwren', 'Clued'), ('whimwren', 'clued'))
+  foreach ($pair in $map) { $name = $name.Replace($pair[0], $pair[1]) }
+  return $name
+}
+function Get-NodeBrand([string]$path) {
+  if (([string]$path) -match '(?i)\\WhimwrenIndependentCI(?:\\|$)') { return 'whimwren' }
+  return 'clued'
+}
+# The brand of this copy: the root it was installed under (a Whimwren root: whimwren; an old node: clued).
+$Brand = Get-NodeBrand $PSCommandPath
+$CompanionRegistrarExe = NodeName 'WhimwrenCompanionTaskRegistrar.exe' $Brand
 $Framework = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\'
 $Csc = $Framework + 'csc.exe'
 $UserList = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList'
@@ -62,7 +78,7 @@ try {
   if (([BitConverter]::ToString($sha.ComputeHash($src))).Replace('-', '').ToLowerInvariant() -cne $RegistrarSha256) { throw 'REGISTRAR_SOURCE_NOT_THE_PINNED_ONE' }
   $build = Join-Path 'C:\Windows\Temp' ('clued-prep-' + [Guid]::NewGuid().ToString('N'))
   $ds = New-Object Security.AccessControl.DirectorySecurity; $ds.SetSecurityDescriptorSddlForm('O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'); [void][IO.Directory]::CreateDirectory($build, $ds)
-  $cs = Join-Path $build 'CompanionTaskRegistrar.cs'; $exe = Join-Path $build 'CluedCompanionTaskRegistrar.exe'
+  $cs = Join-Path $build 'CompanionTaskRegistrar.cs'; $exe = Join-Path $build $CompanionRegistrarExe
   $f = [IO.File]::Open($cs, 'CreateNew', 'Write', 'None'); try { $f.Write($src, 0, $src.Length); $f.Flush($true) } finally { $f.Dispose() }
   Push-Location $build; try { Invoke-PrepCompile $Csc $Framework $exe $cs } finally { Pop-Location }
   $rm = (Invoke-PrepRegistrar $exe @('remove-account', $AccountName)) | ConvertFrom-Json

@@ -33,21 +33,23 @@ function ps(command) {
   return String(r.stdout).split(/\r?\n/).filter(l => l.trim().startsWith('{')).map(l => JSON.parse(l));
 }
 
+// B7-4b: the functions first, then the top-level assignments, as in the template: a brand-derived assignment
+// ($SvcResident = NodeName 'WhimwrenCIResident' $NodeBrand, ...) calls the template's own NodeName / Get-NodeBrand.
 const load = (fns, vars) => `$ErrorActionPreference = 'Stop'; Set-StrictMode -Version 2.0; $ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
 $null = [Reflection.Assembly]::Load('System.Web.Extensions, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35')
 $tokens = $null; $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile(${psLiteral(TPL)}, [ref]$tokens, [ref]$errors)
 if ($errors.Count) { throw 'PARSE_ERRORS' }
-foreach ($name in @(${vars.map(psLiteral).join(', ')})) {
-  $a = @($ast.FindAll({ param($x) $x -is [Management.Automation.Language.AssignmentStatementAst] -and $x.Parent -is [Management.Automation.Language.NamedBlockAst] -and $x.Left.Extent.Text -ceq ('$' + $name) }, $false))
-  if ($a.Count -ne 1) { throw ('ASSIGNMENT_NOT_ONE:' + $name + ':' + $a.Count) }
-  . ([scriptblock]::Create($a[0].Extent.Text))
-}
-foreach ($name in @(${fns.map(psLiteral).join(', ')})) {
+foreach ($name in @(${fns.map(psLiteral).join(', ') || "''"})) { if (-not $name) { continue }
   $f = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name }, $true))
   if ($f.Count -ne 1) { throw ('FUNCTION_NOT_ONE:' + $name + ':' + $f.Count) }
   . ([scriptblock]::Create($f[0].Extent.Text))
+}
+foreach ($name in @(${vars.map(psLiteral).join(', ') || "''"})) { if (-not $name) { continue }
+  $a = @($ast.FindAll({ param($x) $x -is [Management.Automation.Language.AssignmentStatementAst] -and $x.Parent -is [Management.Automation.Language.NamedBlockAst] -and $x.Left.Extent.Text -ceq ('$' + $name) }, $false))
+  if ($a.Count -ne 1) { throw ('ASSIGNMENT_NOT_ONE:' + $name + ':' + $a.Count) }
+  . ([scriptblock]::Create($a[0].Extent.Text))
 }
 `;
 
@@ -55,8 +57,13 @@ foreach ($name in @(${fns.map(psLiteral).join(', ')})) {
 // The request's DACL is the test account's own (a non-elevated test cannot write the installed one); everything else is the template's.
 // Wait-Until is a clock stand-in: it records the seconds it was given and asks the condition once. Before a pause wait it does what the
 // executor would do with a request it finds: write PAUSED.json naming that request's sha256.
-const pauseScript = (root, verified) => `${load(['Sha256Bytes', 'Get-Key', 'Parse-Json', 'Tail', 'Get-FileSha', 'Find-PauseRequest', 'Step-PauseAfterInstall'], ['U8', 'Js'])}
-$ResidentRoot = ${psLiteral(path.join(root, 'resident'))}; $Stage = ${psLiteral(path.join(root, 'stage'))}
+// B7-4b: Step-PauseAfterInstall stops the resident through $SvcResident, derived from the brand of $ResidentRoot (the test's
+// temp root carries no Whimwren root, so the brand is clued and the name CluedCIResident); $ResidentRoot is set first so that
+// the template's own top-level assignments can be taken as they are.
+const pauseScript = (root, verified) => `$ResidentRoot = ${psLiteral(path.join(root, 'resident'))}
+${load(['Get-NodeBrand', 'NodeName', 'Sha256Bytes', 'Get-Key', 'Parse-Json', 'Tail', 'Get-FileSha', 'Find-PauseRequest', 'Step-PauseAfterInstall'],
+  ['U8', 'Js', 'NodeBrand', 'SvcResident', 'SvcBroker', 'SvcUpgrader'])}
+$Stage = ${psLiteral(path.join(root, 'stage'))}
 foreach ($d in @((Join-Path $ResidentRoot 'requests'), (Join-Path $ResidentRoot 'state'), $Stage)) { [void][IO.Directory]::CreateDirectory($d) }
 $PauseWaitSeconds = 420; $PauseReason = 'drill r9 test'
 $PauseRequestDacl = 'D:P(A;;FA;;;' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value + ')'

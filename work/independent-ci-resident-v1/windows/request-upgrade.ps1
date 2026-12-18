@@ -4,7 +4,7 @@
 
 .DESCRIPTION
   Run in the Owner's own session (no UAC). It writes nothing but ONE request file, created new in the upgrade inbox
-  C:\ProgramData\CluedIndependentCI\resident\upgrade\inbox\<13-digit ms>-<12 hex>.json (create-only for the Owner, A6), and prints where
+  C:\ProgramData\<brand>IndependentCI\resident\upgrade\inbox\<13-digit ms>-<12 hex>.json (create-only for the Owner, A6), and prints where
   the upgrader's status is (upgrade\status.json). The upgrader then asks the Grant door; the Owner approves once on the page whose
   link status.json shows (confirmUrl). Nothing is installed by this script.
 
@@ -27,7 +27,19 @@ param(
 )
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
-$Root = 'C:\ProgramData\CluedIndependentCI\resident'
+# B7-4b (PLAN-489152fa-B7-4b section 3.1): the node's machine names are written once, as the Whimwren name; the brand of
+# the object is read from where it lives and the old name is derived. One copy per script, held identical by
+# work/independent-ci-resident-v1/test/whimwren-node-rename.test.mjs.
+function NodeName([string]$name, [string]$brand) {
+  if ($brand -ceq 'whimwren') { return $name }
+  $map = @(('WHIMWREN', 'CLUED'), ('Whimwren', 'Clued'), ('whimwren', 'clued'))
+  foreach ($pair in $map) { $name = $name.Replace($pair[0], $pair[1]) }
+  return $name
+}
+function Get-NodeBrand([string]$path) {
+  if (([string]$path) -match '(?i)\\WhimwrenIndependentCI(?:\\|$)') { return 'whimwren' }
+  return 'clued'
+}
 $RequestContract = 'clued.independent-ci.resident-upgrade-request/1'
 $CancelContract = 'clued.independent-ci.resident-upgrade-cancel/1'
 $MaxRequestBytes = 2048
@@ -100,6 +112,10 @@ function Get-OperatorSid($node) {
 }
 
 Assert-NotUnderTest
+# The brand of this copy: the root it was installed under (a Whimwren root: whimwren; an old node: clued). Derived after the guard:
+# the refusal is the first thing the main flow does, before this script reads or writes anything.
+$Brand = Get-NodeBrand $PSCommandPath
+$Root = NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' $Brand
 $installedNode = Get-InstalledNode
 $inbox = Join-Path $Root 'upgrade\inbox'
 if (-not (Test-Path -LiteralPath $inbox -PathType Container)) { throw 'UPGRADE_CHANNEL_NOT_INSTALLED' }

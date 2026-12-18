@@ -36,6 +36,13 @@ using System.Web.Script.Serialization;
 
 public sealed class SwapBroker : ServiceBase
 {
+    // B7-4b (PLAN-489152fa-B7-4b section 3.1): machine names are written once, as the Whimwren name; the brand is read from
+    // the root this program runs in and the old name is derived. One copy per file, held identical by whimwren-node-rename.test.mjs.
+    static string NodeName(string name, string brand = null) {
+      if (brand == null) brand = (AppDomain.CurrentDomain.BaseDirectory ?? string.Empty).IndexOf("\\WhimwrenIndependentCI\\", StringComparison.OrdinalIgnoreCase) >= 0 ? "whimwren" : "clued";
+      if (brand == "whimwren") return name;
+      return name.Replace("WHIMWREN", "CLUED").Replace("Whimwren", "Clued").Replace("whimwren", "clued");
+    }
     const string RequestContract = "clued.independent-ci.swap-broker-request/2";
     const string ResponseContract = "clued.independent-ci.swap-broker-response/2";
     // C1 config /3 pins the full public node profile and original acceptance bytes.
@@ -62,7 +69,7 @@ public sealed class SwapBroker : ServiceBase
 
     SwapBroker(string[] a)
     {
-        ServiceName = "CluedCISwapBroker"; CanStop = true;
+        ServiceName = NodeName("WhimwrenCISwapBroker"); CanStop = true;
         if (a.Length != 3 || !NodeProfileV2.Hash(a[1]) || !NodeProfileV2.Hash(a[2])) throw new ArgumentException("ROOT CONFIG_SHA256 NODE_PROFILE_SHA256");
         NodeProfileV2.RequireRoot(a[0]);root = NodeProfileV2.FixedResidentRoot; configSha = a[1];profileSha=a[2];
         // Bootstrap before dispatcher, token record, restore, mutex, identity or SCM access.
@@ -317,7 +324,7 @@ public sealed class SwapBroker : ServiceBase
       string receiptSha = Renewal.Str(current,"installReceiptSha256");
       Renewal.Require(currentBytes==RenewalFiles.ReadProtected(currentPath,16384,false,null,false),"RENEW_GENERATION_NOT_PINNED");
       string resident = Renewal.Str(current,"residentManifestSha256");
-      string exe = Path.Combine(root,@"bin\CluedCompanionSupervisor.exe");
+      string exe = Path.Combine(root, @"bin\" + NodeName("WhimwrenCompanionSupervisor.exe"));
       string lockFile = Path.Combine(root,@"bin\companion-supervisor.lock");
       bool supervisor = false;
       try {

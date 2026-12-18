@@ -45,6 +45,28 @@ param([Parameter(Mandatory,ParameterSetName='Verify')][ValidatePattern('^[0-9a-f
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 $Sc = 'C:\Windows\System32\sc.exe'
+# B7-4b (PLAN-489152fa-B7-4b section 3.1): the node's machine names are written once, as the Whimwren name; the brand of
+# the object is read from where it lives and the old name is derived. One copy per script, held identical by
+# work/independent-ci-resident-v1/test/whimwren-node-rename.test.mjs.
+function NodeName([string]$name, [string]$brand) {
+  if ($brand -ceq 'whimwren') { return $name }
+  $map = @(('WHIMWREN', 'CLUED'), ('Whimwren', 'Clued'), ('whimwren', 'clued'))
+  foreach ($pair in $map) { $name = $name.Replace($pair[0], $pair[1]) }
+  return $name
+}
+function Get-NodeBrand([string]$path) {
+  if (([string]$path) -match '(?i)\\WhimwrenIndependentCI(?:\\|$)') { return 'whimwren' }
+  return 'clued'
+}
+# B class (section 2.2): this copy is installed inside the node's own root; the root it sits in decides the brand, so an old
+# node verifies its old names and a new node its new ones.
+$Root = NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' (Get-NodeBrand $PSCommandPath)
+$Brand = Get-NodeBrand $Root
+$ServiceName = NodeName 'WhimwrenCIResident' $Brand
+$BrokerName = NodeName 'WhimwrenCISwapBroker' $Brand
+$UpgraderName = NodeName 'WhimwrenCIUpgrader' $Brand
+$CompanionJobHost = NodeName 'WhimwrenCompanionJobHost.exe' $Brand
+$FirewallRuleName = NodeName 'WhimwrenCIResident-BlockOutbound' $Brand
 # This node's runner service and host: the installed record's node profile (record\acceptance.json `node`, admin-only,
 # validated by the install; design section 9 C1). The name is still held to its fixed shape before it reaches sc.exe.
 $NodeProfileKeys = @('contract', 'nodeName', 'hostname', 'ownerSid', 'ownerProfileDirectory', 'controllerSid', 'runnerService', 'mutationMutex', 'wslDistribution')
@@ -148,7 +170,7 @@ function Get-EffectiveCiPrincipal($identity, [byte[]]$bytes, [string]$identitySh
 function Sha256Text([string]$t) { $s = [Security.Cryptography.SHA256]::Create(); try { ([BitConverter]::ToString($s.ComputeHash([Text.Encoding]::UTF8.GetBytes($t)))).Replace('-', '').ToLowerInvariant() } finally { $s.Dispose() } }
 function Get-Field($o, [string]$k) { if (($o -is [pscustomobject]) -and (@($o.PSObject.Properties.Name) -ccontains $k)) { $o.$k } else { $null } }
 # Where the runtime reads the two controller secrets (the same literals as install-resident.ps1).
-$SecretTargets = [ordered]@{ appKey = 'C:\ProgramData\CluedControl\trusted\controller-checks-app.pem'; ciToken = 'C:\ProgramData\CluedIndependentCI\secrets\ci-admission.token' }
+$SecretTargets = [ordered]@{ appKey = 'C:\ProgramData\CluedControl\trusted\controller-checks-app.pem'; ciToken = (NodeName 'C:\ProgramData\WhimwrenIndependentCI\secrets\ci-admission.token' $Brand) }
 $SecretAdmins = @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
 # The runtime's rule for a private secret file (runtime/verify-install-acl.ps1, -ReadFile), plus: the pinned controller can read it.
 # The owner is an administrator principal; only an administrator principal holds a write, delete or permission right; nobody but an
@@ -298,7 +320,7 @@ function Assert-CiRenewalIdle([string]$ciRoot, [string]$residentRoot = (Join-Pat
 }
 
 function Assert-CiReinstallBrokerStopped([string]$sc, [switch]$AllowAbsent) {
-  $state = & $sc queryex CluedCISwapBroker | Out-String
+  $state = & $sc queryex $BrokerName | Out-String
   $code = $LASTEXITCODE
   if ($AllowAbsent -and $code -eq 1060) { return }
   if ($code -ne 0 -or $state -notmatch 'STATE\s*:\s*1\b' -or $state -notmatch 'PID\s*:\s*0\b') {
@@ -478,7 +500,7 @@ function Get-UpgradeOrdinalFilesSha256([string]$root) {
   [string[]]$slots = @('config\policy.json', 'config\companion.json', 'config\resident-installed-manifest.json', 'config\source-installed-manifest.json',
     'record\installation.json', 'record\acceptance.json', 'record\source-manifest.json', 'record\signers.json', 'record\record-manifest.json',
     'bin\ResidentServiceHost.cs', 'bin\SwapBroker.cs', 'runtime\node.exe',
-    'bin\ResidentServiceHost.exe', 'bin\SwapBroker.exe', 'bin\CluedCompanionJobHost.exe', 'helpers\controller-formal-generic-v2.exe', 'config\broker.json')
+    'bin\ResidentServiceHost.exe', 'bin\SwapBroker.exe', ('bin\' + $CompanionJobHost), 'helpers\controller-formal-generic-v2.exe', 'config\broker.json')
   [Array]::Sort($slots, [StringComparer]::Ordinal)
   $rows = @(foreach ($s in $slots) {
       $f = Join-Path $root $s
@@ -567,8 +589,8 @@ function Test-UpgradeOrdinalCurrent([string]$root, $receipt, [string]$receiptSha
     if ((Get-Field $gen 'residentBinPath') -cne (Get-Field $receipt 'residentBinaryPath') -or (Get-Field $gen 'brokerBinPath') -cne (Get-Field $receipt 'brokerBinaryPath') -or
       (Get-Field $gen 'companionTaskArguments') -cne (Get-Field (Get-Field $receipt 'companionTaskAction') 'arguments')) { return & $no 'UPGRADE_ORDINAL_RECORD_NOT_THE_RECEIPT' }
     $live = { param([string]$name) $t = & $Sc qc $name 8192 | Out-String; if ($t -match 'BINARY_PATH_NAME\s*:\s*(.+?)\s*(\r?\n|$)') { $Matches[1] } else { $null } }
-    if ((& $live 'CluedCIResident') -cne $gen.residentBinPath) { return & $no 'RESIDENT_BINARY_PATH' }
-    if ((& $live 'CluedCISwapBroker') -cne $gen.brokerBinPath) { return & $no 'BROKER_BINARY_PATH' }
+    if ((& $live $ServiceName) -cne $gen.residentBinPath) { return & $no 'RESIDENT_BINARY_PATH' }
+    if ((& $live $BrokerName) -cne $gen.brokerBinPath) { return & $no 'BROKER_BINARY_PATH' }
     # M5: what the supervisor starts is the launch file's upgrade ordinal (its entry and configuration), not the task's action.
     $launch = Get-Content -LiteralPath (Join-Path $root 'config\companion-launch.json') -Raw | ConvertFrom-Json
     $want = if ([string]$launch.entry -cmatch ('^' + [regex]::Escape($root) + '\\resident\\([0-9a-f]{64})\\src\\companion-main\.mjs\z')) { Get-CompanionLaunchArguments $root $Matches[1] ([string]$launch.configSha256) } else { $null }
@@ -730,7 +752,6 @@ if ($FunctionsOnly) {
   if ($MyInvocation.InvocationName -ne '.') { throw 'DOT_SOURCE_REQUIRED' }
   return
 }
-$Root = 'C:\ProgramData\CluedIndependentCI\resident'
 if (-not ([IO.Path]::GetFullPath($PSCommandPath)).StartsWith((Join-Path $Root 'resident\'), [StringComparison]::OrdinalIgnoreCase)) { throw 'RUN_THE_INSTALLED_COPY' }
 $env:PSModulePath = 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules'   # no user module directory (review M1)
 Import-Module 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules\ScheduledTasks\ScheduledTasks.psd1'
@@ -761,8 +782,8 @@ $script:VerifyInputCheck = 'verify-inputs'
 $ciSourceSha = Sha256File (Join-Path $Root 'record\source-manifest.json')
 $companionScripts = try { $companionSection = (Read-ReviewedPublicJson (Join-Path $Root 'config\companion.json') $receipt.companionConfigSha256).companion; Test-CompanionSourceScripts $companionSection $Root $ciSourceSha } catch { [pscustomobject]@{ ok = $false; detail = 'COMPANION_CONFIG_UNREADABLE' } }
 Record 'companion-source-scripts' $companionScripts.ok $companionScripts.detail
-$ciRootSddl = try { (Get-Acl -LiteralPath 'C:\ProgramData\CluedIndependentCI').Sddl } catch { $null }
-Record 'ci-root-resident-read-control' $(if ([string]::IsNullOrEmpty($ciRootSddl)) { 'unreadable' } else { try { Test-ParentAclRule $ciRootSddl (Get-ServiceSid 'CluedCIResident') } catch { $false } })
+$ciRootSddl = try { (Get-Acl -LiteralPath (Split-Path -Parent $Root)).Sddl } catch { $null }
+Record 'ci-root-resident-read-control' $(if ([string]::IsNullOrEmpty($ciRootSddl)) { 'unreadable' } else { try { Test-ParentAclRule $ciRootSddl (Get-ServiceSid $ServiceName) } catch { $false } })
 # The content-addressed trees of this generation (PR-1 review M2): an upgrade moves them in from upgrade\staged\, and a moved tree must have
 # taken its live parent's ACL (source\ grants .\clued-control read; nothing of upgrade\ may stay).
 $contentAcl = try { $ra = Test-ContentAcl (Join-Path $Root ('resident\' + $receipt.residentManifestSha256)); $sa = Test-ContentAcl (Join-Path $Root ('source\' + $ciSourceSha)); [pscustomobject]@{ ok = ($ra -ceq 'ok' -and $sa -ceq 'ok'); detail = ('resident:' + $ra + ' source:' + $sa) } } catch { [pscustomobject]@{ ok = 'unreadable'; detail = 'UNREADABLE' } }
@@ -884,18 +905,18 @@ function Read-ServiceLogonRight([string]$sid) {
   } catch { $null } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
-$qc = & $Sc qc CluedCIResident | Out-String
-Record 'resident-account' ($qc -match 'SERVICE_START_NAME\s*:\s*NT SERVICE\\CluedCIResident')
+$qc = & $Sc qc $ServiceName | Out-String
+Record 'resident-account' ($qc -match ('SERVICE_START_NAME\s*:\s*NT SERVICE\\' + [regex]::Escape($ServiceName)))
 Record 'resident-start-type' ($qc -match 'START_TYPE\s*:\s*2\s')
-Record 'resident-sid-type' ((Get-ServiceValue 'CluedCIResident' 'ServiceSidType') -eq 1)   # SERVICE_SID_TYPE_UNRESTRICTED
+Record 'resident-sid-type' ((Get-ServiceValue $ServiceName 'ServiceSidType') -eq 1)   # SERVICE_SID_TYPE_UNRESTRICTED
 $logonRight = if (([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { Read-ServiceLogonRight $Node.controllerSid } else { $null }
 Record 'controller-service-logon-right' $(if ($null -eq $logonRight) { 'unreadable' } else { [bool]$logonRight }) 'SeServiceLogonRight of the node profile''s controllerSid'
 Record 'resident-host-pin' ((Sha256File (Join-Path $Root 'bin\ResidentServiceHost.exe')) -ceq $receipt.ResidentServiceHostSha256)
-$bq = & $Sc qc CluedCISwapBroker | Out-String
+$bq = & $Sc qc $BrokerName | Out-String
 Record 'broker-account' ($bq -match 'SERVICE_START_NAME\s*:\s*LocalSystem')
 Record 'broker-host-pin' ((Sha256File (Join-Path $Root 'bin\SwapBroker.exe')) -ceq $receipt.SwapBrokerSha256)
-# DESIGN §24: an install from before the job host has no pin and no exe; that is a false check, never a broken verify.
-$jobHost = Join-Path $Root 'bin\CluedCompanionJobHost.exe'
+# DESIGN section 24: an install from before the job host has no pin and no exe; that is a false check, never a broken verify.
+$jobHost = Join-Path $Root ('bin\' + $CompanionJobHost)
 Record 'companion-job-host-pin' (($receipt.PSObject.Properties.Name -ccontains 'companionJobHostSha256') -and (Test-Path -LiteralPath $jobHost -PathType Leaf) -and ((Sha256File $jobHost) -ceq [string]$receipt.companionJobHostSha256))
 # ---- Privilege boundary (independent review of PR-A: MAJOR-1, MINOR-4, MINOR-5) ----
 $ResidentPrivileges = @('SeChangeNotifyPrivilege')
@@ -921,7 +942,7 @@ function Test-BrokerBinaryPath([string]$qcText, [string]$root, [string]$configSh
 function Get-DaclPart([string]$sd) { $t = ([string]$sd).Trim(); $i = $t.IndexOf('D:'); if ($i -lt 0) { return $t }; $t = $t.Substring($i); $j = $t.IndexOf('S:'); if ($j -ge 0) { $t = $t.Substring(0, $j) }; $t }
 function Test-ScSddl([string]$sdshow, [string]$want) { -not [string]::IsNullOrEmpty($want) -and (Get-DaclPart $sdshow) -ceq $want }
 function Get-ScText([string[]]$scArgs) { $t = & $Sc @scArgs | Out-String; if ($LASTEXITCODE -ne 0) { 'unreadable' } else { $t } }
-foreach ($pair in @(@('CluedCIResident', 'resident', $ResidentPrivileges), @('CluedCISwapBroker', 'broker', $BrokerPrivileges))) {
+foreach ($pair in @(@($ServiceName, 'resident', $ResidentPrivileges), @($BrokerName, 'broker', $BrokerPrivileges))) {
   $p = Get-ScText @('qprivs', $pair[0], '8192')
   Record ($pair[1] + '-required-privileges') $(if ($p -eq 'unreadable') { 'unreadable' } else { Test-ExactPrivileges (ConvertFrom-ScPrivs $p) $pair[2] })
   $d = Get-ScText @('sdshow', $pair[0])
@@ -929,15 +950,15 @@ foreach ($pair in @(@('CluedCIResident', 'resident', $ResidentPrivileges), @('Cl
 }
 Record 'broker-binary-path-and-config-pin' (Test-BrokerBinaryPath $bq $Root $receipt.brokerConfigSha256 $NodeProfileSha256)
 Record 'broker-config-hash' ((Sha256File (Join-Path $Root 'config\broker.json')) -ceq $receipt.brokerConfigSha256)
-Record 'broker-failure-actions' (Test-BrokerFailureActions (Get-ServiceValue 'CluedCISwapBroker' 'FailureActions') (Get-ServiceValue 'CluedCISwapBroker' 'FailureActionsOnNonCrashFailures'))
+Record 'broker-failure-actions' (Test-BrokerFailureActions (Get-ServiceValue $BrokerName 'FailureActions') (Get-ServiceValue $BrokerName 'FailureActionsOnNonCrashFailures'))
 foreach ($pair in @(@('state\service-token.json', $ResidentPrivileges, 'resident'), @('broker\token.json', $BrokerPrivileges, 'broker'))) {
   $f = Join-Path $Root $pair[0]
   Record ($pair[2] + '-effective-token-privileges') $(if (Test-Path -LiteralPath $f) { Test-TokenRecord (Get-Content -LiteralPath $f -Raw) $pair[1] } else { 'unreadable' })
 }
 try {
   Import-Module 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules\NetSecurity\NetSecurity.psd1'
-  $rule = Get-NetFirewallRule -Name 'CluedCIResident-BlockOutbound' -ErrorAction Stop; $filter = $rule | Get-NetFirewallServiceFilter
-  Record 'resident-outbound-blocked' ([string]$rule.Direction -ceq 'Outbound' -and [string]$rule.Action -ceq 'Block' -and [string]$rule.Enabled -ceq 'True' -and $filter.Service -ceq 'CluedCIResident')
+  $rule = Get-NetFirewallRule -Name $FirewallRuleName -ErrorAction Stop; $filter = $rule | Get-NetFirewallServiceFilter
+  Record 'resident-outbound-blocked' ([string]$rule.Direction -ceq 'Outbound' -and [string]$rule.Action -ceq 'Block' -and [string]$rule.Enabled -ceq 'True' -and $filter.Service -ceq $ServiceName)
   Record 'firewall-enabled' (@(Get-NetFirewallProfile | Where-Object { [string]$_.Enabled -cne 'True' }).Count -eq 0)
 } catch { Record 'resident-outbound-blocked' $false }
 
@@ -995,7 +1016,7 @@ Record 'companion-lockout-margin' $(if ($companionTask.mode -ceq 'password') { T
 # The start task's facts (COM; nothing written): exists $false when not found, readable $false when it cannot be read (not elevated).
 function Read-CompanionStartTaskFacts {
   $svc = New-Object -ComObject 'Schedule.Service'; $svc.Connect()
-  $task = try { $svc.GetFolder('\Clued').GetTask('CluedCIResidentCompanionStart') } catch {
+  $task = try { $svc.GetFolder('\' + (NodeName 'Whimwren' $Brand)).GetTask((NodeName 'WhimwrenCIResidentCompanionStart' $Brand)) } catch {
     # file or path not found (0x80070002, 0x80070003) anywhere in the chain (a COM error reaches here wrapped): absent; else unreadable
     for ($e = $_.Exception; $null -ne $e; $e = $e.InnerException) { if (@(0x80070002L, 0x80070003L) -contains ([int64]$e.HResult -band 0xFFFFFFFFL)) { return [ordered]@{ exists = $false; readable = $true } } }
     return [ordered]@{ exists = $null; readable = $false }
@@ -1090,11 +1111,11 @@ $launchProblem = try {
   else { $null }
 } catch { 'LAUNCH_UNREADABLE' }
 Record 'companion-launch' ($null -eq $launchProblem) $launchProblem
-foreach ($pair in @(@('bin\CluedCompanionSupervisor.exe', 'companionSupervisorSha256', 'companion-supervisor-pin'), @('bin\CluedCompanionTaskRegistrar.exe', 'companionRegistrarSha256', 'companion-registrar-pin'))) {
+foreach ($pair in @(@(('bin\' + (NodeName 'WhimwrenCompanionSupervisor.exe' $Brand)), 'companionSupervisorSha256', 'companion-supervisor-pin'), @(('bin\' + (NodeName 'WhimwrenCompanionTaskRegistrar.exe' $Brand)), 'companionRegistrarSha256', 'companion-registrar-pin'))) {
   $f = Join-Path $Root $pair[0]
   Record $pair[2] (($receipt.PSObject.Properties.Name -ccontains $pair[1]) -and (Test-Path -LiteralPath $f -PathType Leaf) -and ((Sha256File $f) -ceq [string]$receipt.($pair[1])))
 }
-$notifierTask = Get-ScheduledTask -TaskPath '\Clued\' -TaskName 'CluedCIResidentNotifier' -ErrorAction SilentlyContinue
+$notifierTask = Get-ScheduledTask -TaskPath ('\' + (NodeName 'Whimwren' $Brand) + '\') -TaskName (NodeName 'WhimwrenCIResidentNotifier' $Brand) -ErrorAction SilentlyContinue
 $notifierAction = Get-NotifierAction $Root $receipt.residentManifestSha256
 Record 'notifier-task' ($null -ne $notifierTask -and [string]$notifierTask.Principal.RunLevel -ceq 'Limited' -and [string]$notifierTask.Principal.LogonType -ceq 'Interactive' -and @($notifierTask.Actions).Count -eq 1 -and
   [string]@($notifierTask.Actions)[0].Execute -ceq $notifierAction.path -and [string]@($notifierTask.Actions)[0].Arguments -ceq $notifierAction.arguments)
@@ -1189,14 +1210,14 @@ Record 'receipt-chain' ($proc.ExitCode -eq 0) ($chain.Trim())
 if ($receipt.contract -ceq 'clued.independent-ci.resident-install-receipt/7') {
   $u = Get-Field $receipt 'upgrader'
   # upgrader-service: the SCM's view and the host's own token record.
-  $uq = Get-ScText @('qc', 'CluedCIUpgrader', '8192')
+  $uq = Get-ScText @('qc', $UpgraderName, '8192')
   if ($uq -eq 'unreadable' -or $null -eq $u) { Record 'upgrader-service' $false 'UPGRADER_SERVICE_MISSING' }
   else {
     $bad = @()
     if ($uq -notmatch 'SERVICE_START_NAME\s*:\s*LocalSystem') { $bad += 'account' }
     if ($uq -notmatch 'START_TYPE\s*:\s*2\s+AUTO_START\s+\(DELAYED\)') { $bad += 'start-type' }
-    if ((Get-ScText @('queryex', 'CluedCIUpgrader')) -notmatch 'STATE\s*:\s*4\s') { $bad += 'not-running' }
-    $up = Get-ScText @('qprivs', 'CluedCIUpgrader', '8192'); $ud = Get-ScText @('sdshow', 'CluedCIUpgrader')
+    if ((Get-ScText @('queryex', $UpgraderName)) -notmatch 'STATE\s*:\s*4\s') { $bad += 'not-running' }
+    $up = Get-ScText @('qprivs', $UpgraderName, '8192'); $ud = Get-ScText @('sdshow', $UpgraderName)
     if ($up -ne 'unreadable' -and -not ((Test-ExactPrivileges (ConvertFrom-ScPrivs $up) @('SeChangeNotifyPrivilege')) -and (Test-ExactPrivileges (ConvertFrom-ScPrivs $up) @(Get-Field $u 'requiredPrivileges')))) { $bad += 'required-privileges' }
     if ($ud -ne 'unreadable' -and -not (Test-ScSddl $ud (Get-Field $u 'sddl'))) { $bad += 'service-dacl' }
     $tokenRecord = Join-Path $Root 'upgrade\upgrader-token.json'

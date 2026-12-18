@@ -32,7 +32,7 @@ foreach ($f in $ast.EndBlock.Statements) {
   }
 }
 foreach ($a in $ast.FindAll({ param($x) $x -is [Management.Automation.Language.AssignmentStatementAst] -and $x.Parent -is [Management.Automation.Language.NamedBlockAst] }, $false)) {
-  if ($a.Left.Extent.Text -cin @('$Distribution', '$ResidentRoot', '$FactsContract', '$Utf8', '$Strict8', '$SecretTargets', '$CiRoot', '$VhdxDirectory', '$FactsSecrets', '$CredentialFilesContract')) { . ([scriptblock]::Create($a.Extent.Text)) }
+  if ($a.Left.Extent.Text -cin @('$Brand', '$Distribution', '$ResidentRoot', '$FactsContract', '$Utf8', '$Strict8', '$SecretTargets', '$CiRoot', '$VhdxDirectory', '$FactsSecrets', '$CredentialFilesContract')) { . ([scriptblock]::Create($a.Extent.Text)) }
 }
 $js = New-Object Web.Script.Serialization.JavaScriptSerializer; $js.MaxJsonLength = [int]::MaxValue   # reads lines longer than the default 2,097,152
 $script:CredentialList = if ($functions.ContainsKey('Read-CredentialFiles')) { try { Read-CredentialFiles (Join-Path $here 'credential-files.json') } catch { $script:failures.Add('credential-files.json: ' + $_.Exception.Message); $null } } else { $null }
