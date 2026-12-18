@@ -13,6 +13,9 @@ HEX64 = re.compile(r"^[0-9a-f]{64}$")
 WIN_NAME = re.compile(r"^clued-ci-(home|company|other)-win-[0-9]{2}$")
 LINUX_NAME = re.compile(r"^clued-ci-(home|company|other)-linux-[0-9]{2}$")
 ROUTE_LABEL = re.compile(r"^runner-(home|company|other)-(win|linux)-[0-9]{2}$")
+# A bootstrap script's labels come from node-profiles.json (task 2300bcd8); a hand-written list is drift.
+# Matches "clued,pool-general", 'clued','pool-general' and the same inside a quoted array or string.
+LITERAL_LABEL_LIST = re.compile(r"""['"]?clued['"]?\s*,\s*['"]?pool-general['"]?""")
 
 def fail(errors: list[str], message: str) -> None:
     errors.append(message)
@@ -181,6 +184,16 @@ def main() -> int:
     for fragment in containment_fragments:
         if fragment not in linux_bootstrap:
             fail(errors, f"Linux bootstrap service containment drift: missing {fragment}")
+    for bootstrap_name, bootstrap_text in (
+        ("bootstrap-windows-runner.ps1", windows_bootstrap),
+        ("bootstrap-linux-runner.sh", linux_bootstrap),
+    ):
+        if LITERAL_LABEL_LIST.search(bootstrap_text):
+            fail(
+                errors,
+                f"BOOTSTRAP_LABELS_NOT_FROM_PROFILE: {bootstrap_name} carries a literal label list; "
+                "registration labels come from node-profiles.json",
+            )
 
     report = {
         "schema": "clued.self-hosted-node-profile-validation/v1",
