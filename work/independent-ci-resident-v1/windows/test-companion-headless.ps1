@@ -379,8 +379,8 @@ $registrarCsharp = [int](($out | ConvertFrom-Json).assertions)
 foreach ($name in @('install-resident.ps1:Invoke-CompileRecipe', 'install-resident.ps1:Invoke-UpgraderHostCompile')) { Yes ($functions.ContainsKey($name)) ('present:' + $name); . ([scriptblock]::Create($functions[$name])) }
 # B7-4b (PLAN-489152fa-B7-4b section 3.1): the job host's name is written once, as the Whimwren name, and derived from the brand
 # (companion-headless.ps1 above inlined NodeName and $Brand in this scope); the generic helper keeps its plain literal.
-Yes ($texts['install-resident.ps1'] -match "(?m)^\$GenericHelper = '([A-Za-z0-9.-]+)'") 'install-name:GenericHelper'; Set-Variable -Name GenericHelper -Value $Matches[1]
-Yes ($texts['install-resident.ps1'] -match "(?m)^\$CompanionJobHost = NodeName '([A-Za-z0-9.-]+)' \`$Brand") 'install-name:CompanionJobHost'; Set-Variable -Name CompanionJobHost -Value (NodeName $Matches[1] $Brand)
+Yes ($texts['install-resident.ps1'] -match "(?m)^\`$GenericHelper = '([A-Za-z0-9.-]+)'") 'install-name:GenericHelper'; Set-Variable -Name GenericHelper -Value $Matches[1]
+Yes ($texts['install-resident.ps1'] -match "(?m)^\`$CompanionJobHost = NodeName '([A-Za-z0-9.-]+)' \`$Brand") 'install-name:CompanionJobHost'; Set-Variable -Name CompanionJobHost -Value (NodeName $Matches[1] $Brand)
 $v2 = [IO.Path]::GetFullPath((Join-Path $here '..\..\actions-hosted-migration\independent-ci-v1\src\resident-v2\windows'))
 $pbin = Join-Path $Scratch 'pinvoke-bin'; $phelpers = Join-Path $Scratch 'pinvoke-helpers'
 foreach ($d in @($pbin, $phelpers)) { [void][IO.Directory]::CreateDirectory($d) }
