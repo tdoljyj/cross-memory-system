@@ -24,7 +24,7 @@ async function applyPublisherMigration(admin, filename, bytes) {
   const text = bytes.toString('utf8');
   assert.equal(/[\r\x00\x01\x02\uFFFD]/.test(text) || text.startsWith('\uFEFF'), false);
   assert.equal(text.split('\n').includes('\\.'), false);
-  const workflow = await fs.readFile(path.resolve(root, '../../.github/workflows/clued-cloud-production-release.yml'), 'utf8');
+  const workflow = await fs.readFile(path.resolve(root, '../../.github/workflows/whimwren-cloud-production-release.yml'), 'utf8');
   assert.ok(workflow.includes("copy migration_lines(line) from stdin with (format csv, delimiter e'\\x01', quote e'\\x02')"));
   assert.ok(workflow.includes("string_agg(coalesce(line, ''), e'\\n' order by n)"));
   assert.ok(workflow.includes('execute s;'));

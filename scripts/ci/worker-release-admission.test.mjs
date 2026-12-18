@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import * as admission from '../../work/independent-ci-resident-v1/rollout/fleet/release-admission.mjs';
 
 const ADMISSION = fileURLToPath(new URL('../../work/independent-ci-resident-v1/rollout/fleet/release-admission.mjs', import.meta.url));
-const workflow = readFileSync(new URL('../../.github/workflows/clued-cloud-production-release.yml', import.meta.url), 'utf8');
+const workflow = readFileSync(new URL('../../.github/workflows/whimwren-cloud-production-release.yml', import.meta.url), 'utf8');
 const repository = 'tdoljyj/cross-memory-system';
 const base = `repos/${repository}`;
 const commit = 'c'.repeat(40), other = '0'.repeat(40), first = 'a'.repeat(40), second = 'b'.repeat(40), tree = 'e'.repeat(40);

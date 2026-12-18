@@ -170,7 +170,7 @@ node R/rollout/fleet/universal.mjs build --repo <git 目录> --commit <40 位 he
 ### 4.1 接受前：prepare（由发布工作流运行，产出 Owner 要看的接受请求）
 
 ```
-# 只在发布工作流里（.github/workflows/clued-fleet-publish.yml）以 --workflow 运行；本机不带 --workflow 即 USAGE
+# 只在发布工作流里（.github/workflows/whimwren-fleet-publish.yml）以 --workflow 运行；本机不带 --workflow 即 USAGE
 node R/rollout/fleet/publish.mjs prepare --commit <main 的 40 位 SHA> --dir <构建输出目录> --out <目录> --workflow [--image <role-image-<id>.tar.gz> ...] [--repo tdoljyj/cross-memory-system]
 ```
 
@@ -206,7 +206,7 @@ node R/rollout/fleet/publish.mjs seal --request <目录>\fleet-node-<version>.ac
 只读接受请求，**不碰节点、不取 kit**。先做它自己能拒的全部核对：请求的合同与文件名、`fleetRefs` 不是演练保留值、请求变成接受文件后的整份合同、`--drill-receipt`、候选 commit 已在 main 上、同一个“请求对 Release”的核对，以及 Release 上的接受请求资产与本地文件同字节（`SEAL_REQUEST_NOT_ON_RELEASE`）。都过了才问门，所以 Owner 不会被请去批一个 `seal` 会拒的东西。门（`rollout/fleet/accept-door.mjs`）两个出口：
 
 - 读：匿名 RPC `clued_fleet_accept_status_v1`，入参 `{ "p_resource": "fleet-node:<owner>/<repo>/<version>/<tar sha256>/<接受请求文件的 sha256>" }`；
-- 开：门答没有开着的请求（`none`、`expired`）时，`seal` 只调一次 `gh workflow run clued-cloud-production-release.yml --ref main -f mode=fleet-accept -f fleet_version=<version> -f fleet_request_sha256=<接受请求文件的 sha256>`，此后只读不再开；工作流从 Release 读接受请求、向门开 `fleet.accept` 请求。
+- 开：门答没有开着的请求（`none`、`expired`）时，`seal` 只调一次 `gh workflow run whimwren-cloud-production-release.yml --ref main -f mode=fleet-accept -f fleet_version=<version> -f fleet_request_sha256=<接受请求文件的 sha256>`，此后只读不再开；工作流从 Release 读接受请求、向门开 `fleet.accept` 请求。
 
 请求文件的 sha256 已经绑住 tar、commit、Source、kit 与 `fleetRefs`。门的回答与 `seal` 的回答：
 

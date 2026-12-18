@@ -1,4 +1,4 @@
-name: clued-release-tags
+name: whimwren-release-tags
 
 # Keeps git tags in step with the root VERSION and with production releases
 # (Task 6dfd7560, development/contracts/components/ComponentVersioning.v0.1.md):
@@ -21,7 +21,7 @@ on:
     branches: [main]
     paths: ['VERSION']
   workflow_run:
-    workflows: ['Clued Cloud production release']
+    workflows: ['Whimwren Cloud production release']
     types: [completed]
   workflow_dispatch:
     inputs:
@@ -38,7 +38,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: clued-release-tags
+  group: whimwren-release-tags
   cancel-in-progress: false
 
 jobs:

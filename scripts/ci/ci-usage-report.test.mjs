@@ -634,7 +634,7 @@ test("collectUsage: a run whose job pages are cut short is neither counted nor c
 });
 
 test("the workflow: main-only read-only measurement App", () => {
-  const text = fs.readFileSync(path.join(ROOT, ".github", "workflows", "clued-ci-usage-report.yml"), "utf8");
+  const text = fs.readFileSync(path.join(ROOT, ".github", "workflows", "whimwren-ci-usage-report.yml"), "utf8");
   assert.ok(!text.includes("\r"), "LF line endings");
   assert.match(text, /^on:\n {2}schedule:\n {4}- cron: "23 3 \* \* \*"\n {2}workflow_dispatch:\n {4}inputs:\n/m);
   const inputs = /^ {2}workflow_dispatch:\n {4}inputs:\n([\s\S]*?)\npermissions:/m.exec(text)?.[1];
@@ -685,7 +685,7 @@ test("the runner budget policy passes, with this workflow hosted-only allowliste
   assert.ok(report, "a Python interpreter ran the validator");
   assert.deepEqual(report.violations, []);
   assert.equal(report.status, "PASS");
-  const record = report.workflows.find((w) => w.workflow === "clued-ci-usage-report.yml");
+  const record = report.workflows.find((w) => w.workflow === "whimwren-ci-usage-report.yml");
   // Owner Decision 9eb313f8: the hosted-only note is documentation; the job runs as exact legacy hosted debt.
   assert.deepEqual([record.hosted, record.self_hosted, record.hosted_only_allowlisted, record.pr_triggered], [true, false, false, false]);
   assert.equal(typeof record.historical_hosted_only_note, "string");

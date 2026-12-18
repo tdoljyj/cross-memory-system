@@ -15,7 +15,9 @@
 // protected workflow files, which only a protected change can move to it. Only
 // workflow lines can be listed, and against the base commit the list only
 // shrinks: a line it does not list, a listed line that is gone, or a listed
-// line the base did not list fails the check.
+// line the base did not list fails the check. A workflow file renamed since the
+// base (git's rename detection) keeps its base entries under the new name, so a
+// rename alone neither grows nor shrinks the list.
 //
 //   node scripts/ci/check-ci-deps-entry.mjs [--root <checkout>] [--base <commit>]
 import { execFileSync } from 'node:child_process';
@@ -106,17 +108,42 @@ export function verdict(found, legacy, base = null) {
   return problems;
 }
 
+// renames: Map old path -> new path. Base entries of a renamed file count under its new name.
+export function followRenames(entries, renames) {
+  return entries.map((entry) => (renames.has(entry.file) ? { ...entry, file: renames.get(entry.file) } : entry));
+}
+
+// Workflow files renamed between the base and the checkout (tracked files, staged or committed).
+export function workflowRenames(root, base) {
+  const out = execFileSync('git', ['diff', '-M', '--name-status', '-z', base, '--', '.github/workflows'], { cwd: root, encoding: 'utf8' });
+  const parts = out.split('\0').filter(Boolean);
+  const renames = new Map();
+  for (let i = 0; i < parts.length; i += 1) {
+    if (parts[i].startsWith('R')) {
+      renames.set(parts[i + 1], parts[i + 2]);
+      i += 2;
+    } else if (parts[i].startsWith('C')) {
+      i += 2;
+    } else {
+      i += 1;
+    }
+  }
+  return renames;
+}
+
 export function baseLegacy(root, base) {
   try {
     execFileSync('git', ['cat-file', '-e', `${base}^{commit}`], { cwd: root, stdio: 'ignore' });
   } catch {
     throw new Error(`--base ${base} is not a commit here: cannot check that ${LEGACY} only shrinks`);
   }
+  let entries;
   try {
-    return readLegacy(execFileSync('git', ['show', `${base}:${LEGACY}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+    entries = readLegacy(execFileSync('git', ['show', `${base}:${LEGACY}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
   } catch {
     return null; // the base predates the list (the change that adds it)
   }
+  return followRenames(entries, workflowRenames(root, base));
 }
 
 export function scan(root) {

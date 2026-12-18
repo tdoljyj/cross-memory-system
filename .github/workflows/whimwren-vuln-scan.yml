@@ -1,4 +1,4 @@
-name: clued-vuln-scan
+name: whimwren-vuln-scan
 
 # main 依赖漏洞的每日登记（PLAN-pr-to-merge-latency-20261202 §2 E1，修订 13）：上车门 clued-boarding 的 trivy 作业只判
 # 一个 PR 新引入的漏洞（scripts/ci/trivy-new-findings.mjs），main 原有的漏洞不再拦住每个 PR。这里每天对 main 全树

@@ -17,7 +17,7 @@ const VOCABULARY_REL = `${RESIDENT_REL}/config/naming-vocabulary.json`;
 // 词表和本文件自己要写出禁词，不扫自己。
 const SELF_EXEMPT = new Set([VOCABULARY_REL, `${RESIDENT_REL}/test/node-version-vocabulary.test.mjs`]);
 // 方案 §5.2：R 之外的单个文件。
-const SINGLE_FILES = ['scripts/ci/clued-fleet-accept.mjs', '.github/workflows/clued-cloud-production-release.yml',
+const SINGLE_FILES = ['scripts/ci/clued-fleet-accept.mjs', '.github/workflows/whimwren-cloud-production-release.yml',
   '.github/actions/ci-temporary-storage/coverage.json'];
 const MERGE_QUEUE_DIR = 'apps/clued-cloud/app/merge-queue';
 const CLOUD_TESTS_DIR = 'apps/clued-cloud/tests';

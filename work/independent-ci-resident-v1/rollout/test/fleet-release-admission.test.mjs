@@ -15,7 +15,7 @@ import { prepWorld } from '../fleet/test/publish-fixtures.mjs';
 const files = JSON.parse(readFileSync(new URL('../fleet/release-migrations.json', import.meta.url), 'utf8')).map(row => row.file);
 const recordMigration = '20261130100000_fleet_previous_interface_record_v1.sql';
 const INTERFACES_LABEL = 'CLUED_FLEET_PREVIOUS_INTERFACES_V1';
-const workflowPath = '.github/workflows/clued-cloud-production-release.yml';
+const workflowPath = '.github/workflows/whimwren-cloud-production-release.yml';
 const root = new URL('../../../../', import.meta.url);
 const planOf = commit => releaseRequirements(commit, file => readFileSync(new URL(file, root)));
 const actionsChecks = ['hosted-ci-suites', 'hosted-ci-suites-windows', 'hosted-clued-cloud-tests', 'hosted-migration-verify',
@@ -421,7 +421,7 @@ test('正式 prepare 一次派发全部迁移缺项，凭同提交回读出包�
 test('派发后运行先返回 404、再返回工作流名，完成绑定后 prepare 成功', async t => {
   const w = await fixture(t, { applied: files, readRun: (run, read, reply) => {
     if (read === 1) return { status: 1, stderr: 'gh: Not Found (HTTP 404)' };
-    if (read === 2) return reply({ ...run, display_title: 'Clued Cloud production release' });
+    if (read === 2) return reply({ ...run, display_title: 'Whimwren Cloud production release' });
     return reply(run);
   } });
   assert.equal((await w.prepare()).status, 'FLEET_ACCEPTANCE_REQUEST_WRITTEN');
