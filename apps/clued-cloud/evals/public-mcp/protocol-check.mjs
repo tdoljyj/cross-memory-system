@@ -12,9 +12,13 @@ assert.ok(typeof mcpServerVersion === "string" && mcpServerVersion.length > 0
   && mcpServerVersion.trim() === mcpServerVersion, "mcp.server version must be a nonempty string");
 
 const url = process.env.MCP_ISOLATED_URL ?? "http://127.0.0.1:8787/mcp";
-async function rpc(id, method, params = {}, authenticated = true) {
+const LEGACY_BINDING_TOKEN = `clued_bnd_${"a".repeat(43)}`;
+// 489152fa B6 PR-3a: every credential check accepts both prefixes, so the same
+// 43-character token under the new prefix must behave exactly like the old one.
+const PUBLIC_BINDING_TOKEN = `whimwren_bnd_${"a".repeat(43)}`;
+async function rpc(id, method, params = {}, authenticated = true, token = LEGACY_BINDING_TOKEN) {
   const headers = { "content-type": "application/json" };
-  if (authenticated) headers.authorization = `Bearer clued_bnd_${"a".repeat(43)}`;
+  if (authenticated) headers.authorization = `Bearer ${token}`;
   return await fetch(url, {
     method: "POST",
     headers,
@@ -73,6 +77,28 @@ assert.equal(publicProtectedCall.status, protectedCall.status, "whimwren_session
 assert.equal(publicProtectedCall.status, 401);
 assert.match(publicProtectedCall.headers.get("www-authenticate") ?? "", /^Bearer realm="Clued", resource_metadata=/);
 
+// 489152fa B6 PR-3a: one whimwren_bnd_ token must give the same answers as the
+// clued_bnd_ token above (old prefix kept as the regression baseline).
+const publicInitialize = await rpc(6, "initialize", {
+  protocolVersion: "2025-06-18",
+  capabilities: {},
+  clientInfo: { name: "clued-public-mcp-acceptance", version: "1.0" },
+}, true, PUBLIC_BINDING_TOKEN);
+assert.equal(publicInitialize.status, initialize.status, "whimwren_bnd_ must be accepted where clued_bnd_ is");
+assert.equal(publicInitialize.status, 200);
+const publicInitialized = await publicInitialize.json();
+assert.equal(publicInitialized.result.protocolVersion, initialized.result.protocolVersion);
+assert.deepEqual(publicInitialized.result.serverInfo, initialized.result.serverInfo);
+
+const publicPing = await rpc(7, "ping", {}, true, PUBLIC_BINDING_TOKEN);
+assert.equal(publicPing.status, ping.status, "whimwren_bnd_ ping must match clued_bnd_ ping");
+assert.deepEqual((await publicPing.json()).result, {});
+
+const publicListed = await rpc(8, "tools/list", {}, true, PUBLIC_BINDING_TOKEN);
+assert.equal(publicListed.status, listed.status);
+assert.deepEqual((await publicListed.json()).result.tools.map(tool => tool.name),
+  listEnvelope.result.tools.map(tool => tool.name), "whimwren_bnd_ must list the same tools as clued_bnd_");
+
 console.log(JSON.stringify({
   status: "PASS",
   protocol_version: initialized.result.protocolVersion,
@@ -81,4 +107,5 @@ console.log(JSON.stringify({
   protected_call_status: protectedCall.status,
   initialization_challenge_status: anonymousInitialize.status,
   challenge_present: true,
+  binding_prefixes_checked: ["clued_bnd_", "whimwren_bnd_"],
 }));

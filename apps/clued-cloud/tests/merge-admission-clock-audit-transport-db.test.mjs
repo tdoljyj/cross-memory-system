@@ -98,7 +98,8 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // Prior pin (before the B6 public tool names): eded37d0b1a52e5059f8ed3907c30b1e4de96530ea66a5db659b57d0b2171715.
   // B6 PR-2 (served paths, dual offer) only routes the Agent contract and discovery paths through worker/served-paths.mjs and makes the bootstrap and MCP instructions report /whimwren-agent.md; the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
   // Prior pin (before the B6 served paths): b13e47267391f50a2ff454f1dd7d9dc6395334afb4748e61fe5dd6624979a910.
-  assert.equal(hash(workerSource),'d8f85f399c87bcfee0ee5a03e8fdbaddc15247d6e08c052f2fa23c523cd7f6e8');
+  // B6 PR-3a only routes the Binding token prefix check through credential-prefix.ts (hasBindingTokenPrefix/isBindingToken); the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  assert.equal(hash(workerSource),'0a60a44598d37d142addcf529f78bd9b9ec6b0a7ba5bc006fd554db8fea49f6d');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.
