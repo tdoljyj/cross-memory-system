@@ -13,8 +13,10 @@ import {canonical} from '../../src/proof.mjs';
 import {hash as profileHash,validateNodeProfile} from '../../src/resident-v2/prepare-record.mjs';
 import {protectedPath} from '../qualification-v2.mjs';
 import {takeAcceptedBridgeContext} from './boundary.mjs';
-export const WINDOWS_ROOT='C:\\ProgramData\\CluedIndependentCI\\formal-spool';
-export const LINUX_ROOT='/var/lib/clued-independent-ci/formal-spool';
+// B7 delta 1s (FABLE revision 41): both mailboxes of the root this Source sits in (legacy root under neither).
+import {WIN_SPOOL,LINUX_SPOOL} from '../../src/resident-v2/layout.mjs';
+export const WINDOWS_ROOT=WIN_SPOOL;
+export const LINUX_ROOT=LINUX_SPOOL;
 const MAX=1048576,actual=new WeakSet(),fixture=new WeakSet(),fail=code=>{throw Object.assign(new Error(code),{code});};
 const check=(v,c)=>{if(!v)fail(c);};
 const hash=b=>createHash('sha256').update(b).digest('hex');

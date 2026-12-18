@@ -4,10 +4,16 @@ import path from 'node:path';
 import {createHash,randomBytes} from 'node:crypto';
 
 export const MAX=1048576;
-export const ROOT='/etc/clued-independent-ci';
-export const SPOOL='/var/lib/clued-independent-ci/verify-spool';
+// B7 delta 1s (FABLE revision 41): the same root rule as resident-v2/layout.mjs#brandOfPath, kept local because this
+// file is deployed on its own. A copy under the Whimwren root uses that root; the legacy root, a development tree and a
+// test keep /etc|/var/lib|/opt/clued-independent-ci exactly as before.
+const NEW_ROOT=/whimwrenindependentci|whimwren-independent-ci/i.test(String(import.meta.url).replace(/\\/g,'/'));
+export const ROOT=(NEW_ROOT?'/etc/whimwren-independent-ci':'/etc/clued-independent-ci');
+const STATE_ROOT=NEW_ROOT?'/var/lib/whimwren-independent-ci':'/var/lib/clued-independent-ci';
+const OPT_ROOT=NEW_ROOT?'/opt/whimwren-independent-ci':'/opt/clued-independent-ci';
+export const SPOOL=STATE_ROOT+'/verify-spool';
 export const NODE='/opt/actions-runner/externals/node24/bin/node';
-export const ENTRY='/opt/clued-independent-ci/verify-worker.mjs';
+export const ENTRY=OPT_ROOT+'/verify-worker.mjs';
 export const KEY_ID='turing-first-run-1f79dd8e6c5099474a0e0962';
 export const PUBLIC_SHA='a8bc91a25b167b2d722184b518d4771a30e28bd47dcc9efaa9e1806a5bc615c1';
 export const RUNTIME={
@@ -15,7 +21,7 @@ export const RUNTIME={
   '/usr/bin/docker':'7ed12b00293d64742419a6601ae97960a367a0ce97c88b06e3278cc0a409557b',
   '/usr/bin/git':'2a8c18fbf43da9f692d75474c72bea9dfd796c260b0f3dfe456376abc3bbd668',
   [ENTRY]:'5563fd2a062e1d13ee1ebe20218676569348dd7a222ff7ccc4bc69860580ebd8',
-  '/opt/clued-independent-ci/worker-source.mjs':'67803ba150f0b22af5459af4b83f7910835221caea845a54a46a70d39ec7608c'
+  [OPT_ROOT+'/worker-source.mjs']:'67803ba150f0b22af5459af4b83f7910835221caea845a54a46a70d39ec7608c'
 };
 export const SHA=/^[a-f0-9]{64}$/;
 export const fail=code=>{throw Object.assign(new Error(code),{code});};
@@ -72,8 +78,8 @@ export async function checkInstalled(){
   for(const [file,pin] of Object.entries(RUNTIME)){
     await protectedPath(file);if(sha(await readBounded(file,134217728))!==pin)fail('ACTUAL_RUNTIME_DRIFT');
   }
-  for(const dir of ['/etc/clued-independent-ci','/var/lib/clued-independent-ci/trusted-source','/var/lib/clued-independent-ci/workspaces',
-    '/var/lib/clued-independent-ci/verify-once-state',SPOOL,path.join(SPOOL,'results')])await protectedPath(dir,{directory:true});
+  for(const dir of [ROOT,STATE_ROOT+'/trusted-source',STATE_ROOT+'/workspaces',
+    STATE_ROOT+'/verify-once-state',SPOOL,path.join(SPOOL,'results')])await protectedPath(dir,{directory:true});
   await protectedPath(ROOT+'/verify-result-key.pem',{privateFile:true,metadataOnly:true});
   await protectedPath(ROOT+'/verify-result-public.pem');
   if(sha(await readBounded(ROOT+'/verify-result-public.pem',16384))!==PUBLIC_SHA)fail('ACTUAL_PUBLIC_KEY_DRIFT');

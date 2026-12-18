@@ -7,6 +7,7 @@ import { canonicalJson, sha256, prepareWorkerJob, prepareContainerWorkerJob } fr
 import { validateJob } from '../src/queue.mjs';
 import { canonical, digest, subjectOf } from '../src/proof.mjs';
 import { loadQualifiedPolicy, protectedPath, requiredInstallInputs, requireCondition as check } from './qualification.mjs';
+import { LINUX_STATE } from '../src/resident-v2/layout.mjs';
 
 function environment() { return { PATH: '/usr/bin:/bin', LANG: 'C', HOME: '/nonexistent', DOCKER_CONFIG: '/nonexistent' }; }
 async function invoke(executable, prefix, args, { timeoutMs = 10000, maxOutputBytes = 65536, digestOnly = false, signal } = {}) {
@@ -216,7 +217,7 @@ export async function linuxReadiness(configPath) {
 export async function cli(argv = process.argv.slice(2), output = process.stdout) {
   check(argv.length === 1 && ['--readiness', '--execute'].includes(argv[0]), 'FIXED_CLI_MODE_REQUIRED');
   if (argv[0] === '--readiness') { const readiness = await linuxReadiness(); output.write(`${JSON.stringify(readiness)}\n`); return 0; }
-  const requestFile = '/var/lib/clued-independent-ci/request.json';
+  const requestFile = `${LINUX_STATE}/request.json`; // B7 delta 1s: the state root of the Source this copy sits in
   await protectedPath(requestFile, { privateFile: true });
   const bytes = await readFile(requestFile); check(bytes.length <= 65536, 'REQUEST_SIZE_LIMIT');
   const controller = new AbortController(), interrupt = () => controller.abort();
