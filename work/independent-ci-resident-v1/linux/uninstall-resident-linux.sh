@@ -25,7 +25,17 @@ CI_OPT=/opt/clued-independent-ci
 OPT=$CI_OPT/resident-v1
 STATE=/var/lib/clued-independent-ci
 UNIT_DIR=/etc/systemd/system
-UNITS="clued-ci-worker@.service clued-ci-wsprep@.service clued-ci-archive@.service"
+# B7 (task 6e111142): the node identities are renamed Clued -> Whimwren (systemd units, binaries, the resident's distro).
+# This uninstall enumerates BOTH name sets, so a host installed before the rename and a host installed after it are both
+# cleaned: the units of either name are moved into the kept directory (never deleted), and so are the directories that hold
+# the resident's own binaries (resident-v1/bin and upgrade-v2/bin, whatever name the binaries inside carry). Nothing is
+# named here for the resident's binaries on their own: linux/bin/clued-ci-install-source-v2 is run once from the package and
+# never installed, and linux/bin/clued-runner-slots is sent to the slot's distribution by the Windows side (not a file here).
+# Only what the resident itself installed is removed. The host's GitHub runner stays untouched (DESIGN.md:927): its hook
+# folder under /opt (scripts/runner/install-hook-loader.mjs), its runner units and its shared WSL distro
+# are never moved, deleted or unregistered here.
+UNITS="whimwren-ci-worker@.service whimwren-ci-wsprep@.service whimwren-ci-archive@.service clued-ci-worker@.service clued-ci-wsprep@.service clued-ci-archive@.service"
+UNIT_PATTERNS="clued-ci-*@*.service whimwren-ci-*@*.service"
 UPG=$CI_OPT/upgrade-v2
 ORDS=$CI_OPT/upgrade-ordinals
 ARCH=$CI_OPT/archive
@@ -61,7 +71,7 @@ keep_upgrade_channel() {
 main() {
   [ "$(id -u)" = 0 ] || { echo '{"status":"REFUSED","code":"ROOT_REQUIRED"}'; exit 1; }
   local active saved plan_text plan_sha keep u
-  active=$(systemctl list-units --plain --no-legend --state=active,activating 'clued-ci-*@*.service' || true)
+  active=$(systemctl list-units --plain --no-legend --state=active,activating $UNIT_PATTERNS || true)
   saved=$(ls -1 /etc/wsl.conf.before-resident-* 2>/dev/null | tail -1 || true)
   plan_text=$(printf 'active=%s\nopt=%s\nunits=%s\nsaved-wsl-conf=%s\n%s\n' "$active" "$([ -e $OPT ] && echo yes)" "$(cd $UNIT_DIR && ls $UNITS 2>/dev/null | tr '\n' ' ')" "$saved" "$(upgrade_channel_text)")
   plan_sha=$(printf '%s' "$plan_text" | sha256sum | cut -d' ' -f1)

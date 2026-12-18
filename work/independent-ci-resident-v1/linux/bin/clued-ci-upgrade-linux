@@ -491,10 +491,19 @@ def cgroup_events(unit):
         return 'populated 0\n' if not os.path.exists(f'/sys/fs/cgroup{cg}') else None
 
 
+# B7-4/B7-5: new containers carry whimwren.verify.nonce only, containers written before the rename carry
+# clued.verify.nonce. Either name counts as a labelled container, so both are read (docker ANDs several label
+# filters of one ps call, hence one read per label) and the lines are merged without repeating one.
+NONCE_LABELS = ('clued.verify.nonce', 'whimwren.verify.nonce')
+
+
 def nonce_containers():
-    code, out = run([DOCKER, 'ps', '--all', '--filter', 'label=clued.verify.nonce', '--format', '{{.ID}} {{.State}}'], timeout=60)
-    need(code == 0, 'DOCKER_READ_UNCONFIRMED')
-    return [line for line in out.splitlines() if line.strip()]
+    rows = []
+    for label in NONCE_LABELS:
+        code, out = run([DOCKER, 'ps', '--all', '--filter', f'label={label}', '--format', '{{.ID}} {{.State}}'], timeout=60)
+        need(code == 0, 'DOCKER_READ_UNCONFIRMED')
+        rows += [line for line in out.splitlines() if line.strip()]
+    return list(dict.fromkeys(rows))
 
 
 def worker_processes():
