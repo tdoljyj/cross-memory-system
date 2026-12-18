@@ -285,7 +285,7 @@ export async function requiredTestsRepairHistory({ read, readLog, repository, ru
       const notes = !setup && gateJob.status === "completed" ? await repairAnnotations(read, repository, gateJob.id) : [];
       if (!setup && !notes.some(note =>
         (note?.title === REPAIR_GATE_JOB && REPAIR_NOT_ADMITTED.test(note.message ?? "")) ||
-        (note?.title === "kooyumi-work-admission" && REPAIR_TRANSIENT_API_ERROR.test(note.message ?? ""))))
+        (INDEPENDENT_ADMISSION_CHECKS.includes(note?.title) && REPAIR_TRANSIENT_API_ERROR.test(note.message ?? ""))))
         return refuse(`the ${REPAIR_GATE_JOB} job of attempt ${earlier} did not end in ADMISSION_PENDING, RERUN_REFUSED or a GitHub API outage`);
       attempts.push({ attempt: earlier, heavy_jobs: heavy.length });
     }
@@ -527,27 +527,38 @@ export const SAME_EVENT_MS = 15_000;
 // and the negative-only execution_current observation never admit a job.
 export const INDEPENDENT_ADMISSION_APP_ID = 5368905;
 export const INDEPENDENT_ADMISSION_CHECK = "kooyumi-work-admission";
+// Whimwren 改名（B7-1a）：检查名读侧新旧都认（expand），写侧仍发旧名、旧名留到 B7-3/B8。新名按
+// config/whimwren-rename-map.json 的行 b4-check-names 与 config/whimwren-brand.json 的 case_rule（全小写 clued → whimwren）。
+export const INDEPENDENT_ADMISSION_CHECKS = Object.freeze([INDEPENDENT_ADMISSION_CHECK, "whimwren-work-admission"]);
 const NATIVE_ADMISSION_ID = /^independent-ci:native-work-admission:(?:[a-f0-9]{64}:f[1-9][0-9]{0,9}:e[1-9][0-9]{0,9}:a[1-9][0-9]{0,9}|v2:[a-f0-9]{64}:a[12]:c[a-f0-9]{8}:f[1-9][0-9]{0,9}:e[1-9][0-9]{0,9})$/;
 
 // A kind of admission check of App 5368905: its name, the shape of its external_id, and whether its summary must name the
 // one pull request it admits. The PR admission is the default; the targeted-test admission (below) is the other.
-const NATIVE_ADMISSION_KIND = { name: INDEPENDENT_ADMISSION_CHECK, externalId: NATIVE_ADMISSION_ID, namesPullRequest: true };
+const NATIVE_ADMISSION_KIND = { name: INDEPENDENT_ADMISSION_CHECK, names: INDEPENDENT_ADMISSION_CHECKS,
+  externalId: NATIVE_ADMISSION_ID, namesPullRequest: true };
 // observedAt: the time the pages were read (a number), or a clock read after the last page (a function; the hook passes its clock,
 // so a check completed while a read was tried again is judged at the time it was seen, not at a time taken before the retries).
 // Besides the verdict: foreign (checks of that name on the head by another App), and for a completed check identified (its
 // external_id has the kind's shape) and timed (it belongs to this run's event), so a caller can say every item that failed.
 export async function nativeAdmissionCheck(fetchImpl, token, repository, headSha, prNumber, since, observedAt = Date.now, kind = NATIVE_ADMISSION_KIND) {
+  // 读侧认名字集合（Whimwren 改名 B7-1a：旧名与新名都收）：check-runs?check_name= 只收单名，所以每个名字各读一遍，
+  // 全部收完后在本地按集合筛、按 id 排序取最新一条——一旧一新一红一绿时按最新那条判，不看先读到哪条。
+  const names = kind.names ?? [kind.name];
   const checks = [];
-  for (let page = 1; page <= 10; page += 1) {
-    const body = await github(fetchImpl, token, `/repos/${repository}/commits/${headSha}/check-runs?check_name=${kind.name}&filter=all&per_page=100&page=${page}`);
-    if (!body || !Array.isArray(body.check_runs) || !Number.isSafeInteger(body.total_count)
-      || body.total_count < 0 || body.total_count > 1000) throw new Error("Native admission checks are incomplete or malformed.");
-    checks.push(...body.check_runs);
-    if (checks.length >= body.total_count) break;
-    if (page === 10 || body.check_runs.length === 0) throw new Error("Native admission checks are incomplete.");
+  for (const name of names) {
+    let read = 0;
+    for (let page = 1; page <= 10; page += 1) {
+      const body = await github(fetchImpl, token, `/repos/${repository}/commits/${headSha}/check-runs?check_name=${name}&filter=all&per_page=100&page=${page}`);
+      if (!body || !Array.isArray(body.check_runs) || !Number.isSafeInteger(body.total_count)
+        || body.total_count < 0 || body.total_count > 1000) throw new Error("Native admission checks are incomplete or malformed.");
+      checks.push(...body.check_runs);
+      read += body.check_runs.length;
+      if (read >= body.total_count) break;
+      if (page === 10 || body.check_runs.length === 0) throw new Error("Native admission checks are incomplete.");
+    }
   }
   const observed = typeof observedAt === "function" ? observedAt() : observedAt;
-  const sameName = checks.filter(check => check?.name === kind.name && check.head_sha === headSha);
+  const sameName = checks.filter(check => names.includes(check?.name) && check.head_sha === headSha);
   const own = sameName.filter(check => Number(check.app?.id) === INDEPENDENT_ADMISSION_APP_ID);
   const foreign = sameName.length - own.length;
   const newest = own.sort((a, b) => Number(b.id) - Number(a.id))[0] ?? null;
@@ -570,21 +581,27 @@ export async function nativeAdmissionCheck(fetchImpl, token, repository, headSha
 // for this PR decides. Keep the bindings identical to scripts/ci/clued-tree-reuse.mjs and .github/workflows/clued-admission.yml.
 export const HOSTED_ADMISSION_APP_ID = 5164952;
 export const HOSTED_ADMISSION_CHECK = "kooyumi-admission-verified";
+// Whimwren 改名（B7-1a）：托管准入检查名读侧新旧都认（映射表 b4-check-names + case_rule）；写侧仍发旧名。
+export const HOSTED_ADMISSION_CHECKS = Object.freeze([HOSTED_ADMISSION_CHECK, "whimwren-admission-verified"]);
 export async function hostedAdmissionCheck(fetchImpl, token, repository, headSha, prNumber, since, observedAt = Date.now) {
   const checks = [];
-  for (let page = 1; page <= 10; page += 1) {
-    const body = await github(fetchImpl, token, `/repos/${repository}/commits/${headSha}/check-runs?check_name=${HOSTED_ADMISSION_CHECK}&filter=all&per_page=100&page=${page}`);
-    if (!body || !Array.isArray(body.check_runs) || !Number.isSafeInteger(body.total_count)
-      || body.total_count < 0 || body.total_count > 1000) throw new Error("Hosted admission checks are incomplete or malformed.");
-    checks.push(...body.check_runs);
-    if (checks.length >= body.total_count) break;
-    if (page === 10 || body.check_runs.length === 0) throw new Error("Hosted admission checks are incomplete.");
+  for (const name of HOSTED_ADMISSION_CHECKS) {
+    let read = 0;
+    for (let page = 1; page <= 10; page += 1) {
+      const body = await github(fetchImpl, token, `/repos/${repository}/commits/${headSha}/check-runs?check_name=${name}&filter=all&per_page=100&page=${page}`);
+      if (!body || !Array.isArray(body.check_runs) || !Number.isSafeInteger(body.total_count)
+        || body.total_count < 0 || body.total_count > 1000) throw new Error("Hosted admission checks are incomplete or malformed.");
+      checks.push(...body.check_runs);
+      read += body.check_runs.length;
+      if (read >= body.total_count) break;
+      if (page === 10 || body.check_runs.length === 0) throw new Error("Hosted admission checks are incomplete.");
+    }
   }
   const observed = typeof observedAt === "function" ? observedAt() : observedAt;
   // 任务 9280bdc2（PLAN-9280bdc2-runner-refuse-20261216 §3）：托管准入检查自 12-16 起带 :publication:<uuid> 后缀；与
   // scripts/ci/clued-work-admission.mjs 的 EXTERNAL_ID 同形。结论仍须 success。
   const boundTo = (check) => /^pr:([1-9][0-9]{0,9}):run:[1-9][0-9]{0,19}(?::publication:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?$/.exec(String(check?.external_id ?? ""))?.[1];
-  const newest = checks.filter(check => check?.name === HOSTED_ADMISSION_CHECK && check.head_sha === headSha
+  const newest = checks.filter(check => HOSTED_ADMISSION_CHECKS.includes(check?.name) && check.head_sha === headSha
     && Number(check.app?.id) === HOSTED_ADMISSION_APP_ID && boundTo(check) === String(prNumber))
     .sort((a, b) => Number(b.id) - Number(a.id))[0] ?? null;
   if (!newest || newest.status !== "completed") return { settled: false, check: newest, admitted: false };
@@ -632,12 +649,23 @@ const STAGING_WORKFLOWS = new Set(['.github/workflows/clued-required-tests.yml',
   '.github/workflows/clued-required-tests-windows.yml']);
 // Who may push the train's S (PLAN-cicd-endstate-v3-20261130 1.2, 丁′): the one list is TRAIN_LOGINS in
 // scripts/ci/clued-tree-reuse.mjs. Installed standalone and loaded from main, so this keeps a copy; a test compares the two.
-export const TRAIN_LOGINS = Object.freeze(['clued-ci-checks-turing-20261018[bot]', 'clued-admission[bot]']);
+// Whimwren 改名（B7-1a）：身份以 App id 为主键（改名不改 id），login 只作兼容别名、新旧都认，旧名留到 B7-3/B8。
+// 新 login 按 config/whimwren-rename-map.json 的行 b7-github-apps 与 config/whimwren-brand.json 的 case_rule
+// （clued-admission → whimwren-admission，clued-ci-checks-turing-20261018 → whimwren-ci-checks-turing-20261018，登录名带 [bot]）。
+export const TRAIN_LOGINS = Object.freeze(['clued-ci-checks-turing-20261018[bot]', 'whimwren-ci-checks-turing-20261018[bot]',
+  'clued-admission[bot]', 'whimwren-admission[bot]']);
+// RUN.actor.id / triggering_actor.id 是 bot 用户 id（App 5164952 的 bot 337003645；App 5368905 的 bot 用户 id 仓内没有，未核实）。
+export const TRAIN_ACTOR_IDS = Object.freeze([337003645]);
+export const isTrainActor = (actor) => TRAIN_ACTOR_IDS.includes(actor?.id) || TRAIN_LOGINS.includes(actor?.login);
 const ADMISSION_STATE_VARIABLE = 'CLUED_MERGE_ADMISSION_STATE';
 const TRAIN_REPAIR_ACTOR_VARIABLE = 'CLUED_TRAIN_REPAIR_ACTOR_ID';
 // Protocol 2 activates this protected Git ref before its first staging push.
 // This installed standalone hook reads it with its existing Contents read scope.
-const TRAIN_GENERATION_REF = 'refs/heads/clued-train/generation';
+// 暂存分支与 generation 引用：新旧名都认（映射表 b4-train-branch 的 whimwren-train/staging(-hosted)，以及协议 2 的 generation
+// 引用，后者不在映射表 token 里）。显式枚举：whimwren-train/staging.tmp、whimwren-train/staging-other 一概不认。
+export const TRAIN_STAGING_BRANCHES = Object.freeze(['clued-train/staging', 'whimwren-train/staging']);
+export const TRAIN_STAGING_REFS = Object.freeze(TRAIN_STAGING_BRANCHES.map(branch => `refs/heads/${branch}`));
+export const TRAIN_GENERATION_REFS = Object.freeze(['refs/heads/clued-train/generation', 'refs/heads/whimwren-train/generation']);
 
 // Use the same environment-over-repository precedence as Native admission.
 // Only complete inventories establish the default normal mode.
@@ -728,18 +756,25 @@ async function stagingAdmission({ env, fetchImpl, readFile, now, sleep, reposito
   const sha = env.GITHUB_SHA ?? '', runId = env.GITHUB_RUN_ID ?? '';
   if (!/^[a-f0-9]{40}$/.test(sha) || !/^[0-9]{1,20}$/.test(runId)) return refuse('invalid S or run id');
   const token = await readToken({ env, fetchImpl, readFile, now, repository, checksRead: true });
-  const generationPath = '/repos/' + repository + '/git/ref/heads/clued-train/generation';
-  const readGeneration = () => github(fetchImpl, token, generationPath, { allowMissing: true });
+  // generation 引用新旧名各一条路径：逐条读，取第一条存在的（两条都在时先旧后新，改名窗口里行为不跳）。
+  const generationPathOf = ref => '/repos/' + repository + '/git/ref/heads/' + ref.slice('refs/heads/'.length);
+  const readGeneration = async () => {
+    for (const ref of TRAIN_GENERATION_REFS) {
+      const body = await github(fetchImpl, token, generationPathOf(ref), { allowMissing: true });
+      if (body !== null && body !== undefined) return body;
+    }
+    return null;
+  };
   // Only the installed hook config selects protocol 2. A leftover ref cannot
   // change the protocol of an installation running the compatibility route.
   const v2 = env.CLUED_MERGE_TRAIN_PROTOCOL_VERSION === '2';
   const generation = v2 ? await readGeneration() : null;
-  if (v2 && (generation?.ref !== TRAIN_GENERATION_REF || generation?.object?.type !== 'commit'
+  if (v2 && (!TRAIN_GENERATION_REFS.includes(generation?.ref) || generation?.object?.type !== 'commit'
     || !/^[a-f0-9]{40}$/.test(generation?.object?.sha ?? ''))) return refuse('train generation is unreadable');
   const run = await github(fetchImpl, token, `/repos/${repository}/actions/runs/${runId}`);
   const attempt = attemptNumber(env.GITHUB_RUN_ATTEMPT ?? '1');
-  if ((v2 && String(run?.id) !== runId) || run?.event !== 'push' || run.head_sha !== sha || run.head_branch !== 'clued-train/staging'
-    || run.path !== workflow || !TRAIN_LOGINS.includes(run.actor?.login)
+  if ((v2 && String(run?.id) !== runId) || run?.event !== 'push' || run.head_sha !== sha || !TRAIN_STAGING_BRANCHES.includes(run.head_branch)
+    || run.path !== workflow || !isTrainActor(run.actor)
     || attempt === null || run.run_attempt !== attempt || !Number.isFinite(Date.parse(run.created_at)))
     return refuse('run does not bind the workflow, App actor, attempt and S');
   const modeToken = v2 ? await readToken({ env, fetchImpl, readFile, now, repository, checksRead: true, modeRead: true }) : null;
@@ -752,7 +787,7 @@ async function stagingAdmission({ env, fetchImpl, readFile, now, sleep, reposito
     if (config.frozen) return refuse('merge admission is frozen');
     const actor = run.triggering_actor;
     if (!Number.isSafeInteger(actor?.id) || actor.id <= 0 || String(actor.id) !== config.recoveryActorId
-      || actor.type !== 'Bot' || !/^[a-z0-9-]+\[bot\]$/.test(actor.login ?? '') || TRAIN_LOGINS.includes(actor.login))
+      || actor.type !== 'Bot' || !/^[a-z0-9-]+\[bot\]$/.test(actor.login ?? '') || isTrainActor(actor))
       return refuse('rerun triggering actor is not the configured recovery App');
     if (attempt > REPAIR_ATTEMPTS_MAX) return refuse('the staging run exceeded its repair budget');
     if (env.GITHUB_JOB === GATE_JOB) {
@@ -818,8 +853,10 @@ async function stagingAdmission({ env, fetchImpl, readFile, now, sleep, reposito
   if (currentMain?.object?.type !== 'commit' || currentMain.object.sha !== base) return refuse('main moved');
   if (v2) {
     const currentGeneration = await readGeneration();
-    if (currentGeneration?.object?.sha !== generation.object.sha) return refuse('train generation changed during admission');
-    const stagingRef = await github(fetchImpl, token, '/repos/' + repository + '/git/ref/heads/clued-train/staging');
+    if (currentGeneration?.ref !== generation.ref || currentGeneration?.object?.sha !== generation.object.sha)
+      return refuse('train generation changed during admission');
+    // 读运行所在暂存分支自己的引用：旧槽位 clued-train/staging 与新槽位 whimwren-train/staging 都认（名字已由 TRAIN_STAGING_BRANCHES 收口）。
+    const stagingRef = await github(fetchImpl, token, '/repos/' + repository + '/git/ref/heads/' + run.head_branch);
     if (stagingRef?.object?.type !== 'commit' || stagingRef.object.sha !== sha) return refuse('staging ref moved');
     const currentConfig = await readConfig();
     if (!currentConfig) return refuse('live merge admission mode is unreadable');
@@ -1084,8 +1121,11 @@ export function forkRefusal(pr, repository) {
 // knows no node and no machine, so a node registered later is served with no change here.
 export const TARGETED_WORKFLOW = ".github/workflows/clued-targeted-tests.yml";
 export const TARGETED_ADMISSION_CHECK = "kooyumi-targeted-admission";
+// Whimwren 改名（B7-1a）：定向准入检查名读侧新旧都认（映射表 b4-check-names 的同类名前缀 kooyumi-work-admission →
+// whimwren-work-admission 与 case_rule，kooyumi-targeted-admission → whimwren-targeted-admission）；写侧仍发旧名，拒绝文案仍用旧名。
+export const TARGETED_ADMISSION_CHECKS = Object.freeze([TARGETED_ADMISSION_CHECK, "whimwren-targeted-admission"]);
 export const TARGETED_REF_PREFIX = "refs/heads/clued-test/";
-const TARGETED_ADMISSION_KIND = { name: TARGETED_ADMISSION_CHECK, namesPullRequest: false,
+const TARGETED_ADMISSION_KIND = { name: TARGETED_ADMISSION_CHECK, names: TARGETED_ADMISSION_CHECKS, namesPullRequest: false,
   externalId: /^independent-ci:targeted-admission:v1:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/ };
 async function targetedAdmission({ env, fetchImpl, readFile, now, repository, defaultBranch, token, run, runId, result }) {
   const why = [];
@@ -1156,7 +1196,7 @@ export async function decide({ env, fetchImpl: rawFetch, readFile = fs.readFileS
   result.workflow = workflow;
   if (!workflow) throw new Error(`GITHUB_WORKFLOW_REF is not a workflow path: ${env.GITHUB_WORKFLOW_REF}`);
   const event = result.event;
-  if (event === 'push' && result.ref === 'refs/heads/clued-train/staging' &&
+  if (event === 'push' && TRAIN_STAGING_REFS.includes(result.ref) &&
     STAGING_WORKFLOWS.has(workflow) &&
     TRAIN_LOGINS.includes(env.GITHUB_ACTOR)) {
     return stagingAdmission({ env, fetchImpl, readFile, now, sleep, repository, defaultBranch, workflow, result });
