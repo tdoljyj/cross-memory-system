@@ -143,27 +143,63 @@ test("N5 every database-issued credential prefix is classified", async () => {
   for (const name of ["ses", "lk", "p5s", "bnd"]) assert.ok(found.has(name), `${name} is issued by the database`);
 });
 
-// N1 and N2 belong to continuity.ts, which is owned by the in-flight work-claims
-// PR and is not edited by PR-3a (see the PR-3a report for the exact lines).
-// They stay here, skipped, so the gap is visible and the assertions are ready.
-test("N1 a whimwren_bnd_ Bearer is served on /mcp like clued_bnd_", {
-  skip: "continuity.ts still reads only clued_bnd_ (:650, :1231, :3290 and the 7 BND regexes); owned by the work-claims PR, listed in the PR-3a report",
-}, async () => {
+// N1 and N2 drive the continuity.ts prefix branches themselves. The upstream
+// (Supabase) is stubbed in-process so the only variable is the Binding prefix:
+// an account-JWT path would be served (200) from the stub, a Binding gate
+// refuses (401/403) before any network call.
+async function withStubUpstream(run) {
+  const previous = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    calls.push(url);
+    const body = url.includes("/auth/v1/user") ? { id: UUID } : url.includes("clued_agent_bindings") ? [] : { status: "ok" };
+    return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try { return await run(calls); } finally { globalThis.fetch = previous; }
+}
+
+test("N1 a whimwren_bnd_ Bearer is served like clued_bnd_ on a Binding-only entry", async () => {
   const worker = await loadContinuityWorker();
-  const legacy = await listTools(worker, allFlags, legacyToken);
-  const modern = await listTools(worker, allFlags, publicToken);
-  assert.deepEqual(modern.map(tool => tool.name), legacy.map(tool => tool.name));
+  const call = bearer => new Request("https://clued.example.invalid/mcp", { method: "POST",
+    headers: { "content-type": "application/json", origin: "https://clued.example.invalid", authorization: `Bearer ${bearer}` },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call",
+      params: { name: "clued_p5_session_open", arguments: {} } }) });
+  const [legacy, modern] = await withStubUpstream(async () => [
+    await worker.fetch(call(legacyToken), allFlags, {}),
+    await worker.fetch(call(publicToken), allFlags, {}),
+  ]);
+  const legacyBody = await legacy.text(), modernBody = await modern.text();
+  // The old-prefix Bearer clears the Binding gate (what the RPC answers after
+  // that, here 503 from the unset P5 gateway, is irrelevant to the prefix).
+  assert.doesNotMatch(legacyBody, /revocable Agent Binding/,
+    `the clued_bnd_ Bearer must clear the Binding gate (got ${legacy.status}: ${legacyBody})`);
+  assert.equal(modern.status, legacy.status, `a new-prefix Binding token must be gated the same way (got ${modern.status}: ${modernBody})`);
+  assert.equal(modernBody, legacyBody, "a whimwren_bnd_ Bearer must not be refused where clued_bnd_ is served");
+  // tools/list must keep answering for both prefixes as well
+  const served = {
+    legacy: (await listTools(worker, allFlags, legacyToken)).map(tool => tool.name),
+    modern: (await listTools(worker, allFlags, publicToken)).map(tool => tool.name),
+  };
+  assert.deepEqual(served.modern, served.legacy, "tools/list must be served for both prefixes");
 });
 
-test("N2 requireSupabaseUser and requireNativeBearer refuse a whimwren_bnd_ Bearer as a Binding (401)", {
-  skip: "continuity.ts:3290 and :1231 test only clued_bnd_; owned by the work-claims PR, listed in the PR-3a report",
-}, async () => {
+test("N2 requireSupabaseUser and requireNativeBearer refuse a whimwren_bnd_ Bearer as a Binding (401)", async () => {
   const worker = await loadContinuityWorker();
-  const request = bearer => new Request("https://clued.example.invalid/mcp", { method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${bearer}` },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) });
-  const legacy = await worker.fetch(request(legacyToken), allFlags, {});
-  const modern = await worker.fetch(request(publicToken), allFlags, {});
-  assert.equal(legacy.status, 200);
-  assert.equal(modern.status, legacy.status, "a new-prefix Binding token must not be read as an account JWT");
+  // GET /api/bindings: requireSupabaseUser -> 401 for a Binding token, no upstream call
+  const bindings = bearer => new Request("https://clued.example.invalid/api/bindings", { method: "GET",
+    headers: { origin: "https://clued.example.invalid", authorization: `Bearer ${bearer}` } });
+  // POST /v1/context/policies/confirmation: requireNativeBearer -> 401 (and a denial log)
+  const native = bearer => new Request("https://clued.example.invalid/v1/context/policies/confirmation", { method: "POST",
+    headers: { "content-type": "application/json", origin: "https://clued.example.invalid", authorization: `Bearer ${bearer}` },
+    body: JSON.stringify({}) });
+  const [[legacyBindings, modernBindings, legacyNative, modernNative], calls] = await withStubUpstream(async calls => [
+    await Promise.all([worker.fetch(bindings(legacyToken), allFlags, {}), worker.fetch(bindings(publicToken), allFlags, {}),
+      worker.fetch(native(legacyToken), allFlags, {}), worker.fetch(native(publicToken), allFlags, {})]), calls]);
+  assert.equal(legacyBindings.status, 401, "a clued_bnd_ Bearer is refused as a Binding, never read as an account JWT");
+  assert.equal(modernBindings.status, 401, "a whimwren_bnd_ Bearer must be refused as a Binding, not read as an account JWT");
+  assert.equal(legacyNative.status, 401, "a clued_bnd_ Bearer is refused on a Native-only route");
+  assert.equal(modernNative.status, 401, "a whimwren_bnd_ Bearer must be refused on a Native-only route");
+  assert.deepEqual(calls.filter(url => url.includes("/auth/v1/user")), [],
+    "no Binding token of either prefix may be forwarded to /auth/v1/user");
 });
