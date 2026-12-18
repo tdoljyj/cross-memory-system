@@ -20,12 +20,12 @@ const submit = (args = { ...ref, mutation }, config = env, ctx, bearer = token) 
 test('discovery and guessed calls require both existing account/jobs flags; no private tools', async () => {
   for (const flags of [{}, { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_STORAGE_ACCOUNT_V1: 'true' }, { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", WHIMWREN_STORAGE_JOBS_V1: 'true' }, env]) {
     const result = await (await worker.fetch(rpc('tools/list', {}), flags)).json();
-    const tools = result.result.tools.filter(x => x.name.startsWith('clued_storage_'));
+    const tools = result.result.tools.filter(x => x.name.startsWith('whimwren_storage_'));
     assert.equal(tools.length, flags === env ? 4 : 0);
     if (flags !== env) assert.equal((await submit(undefined, flags)).status, 404);
     else {
       // clued_storage_connections (Decision 1721045d) says where connection_id comes from.
-      assert.deepEqual(tools.map(x => x.name), ['clued_storage_submit', 'clued_storage_inspect', 'clued_storage_trash_batch', 'clued_storage_connections']);
+      assert.deepEqual(tools.map(x => x.name), ['whimwren_storage_submit', 'whimwren_storage_inspect', 'whimwren_storage_trash_batch', 'whimwren_storage_connections']);
       assert.equal(tools[0].annotations.readOnlyHint, false);
       assert.equal(tools[1].annotations.readOnlyHint, true);
       assert.equal(tools[0].inputSchema.additionalProperties, false);
@@ -515,7 +515,7 @@ test('root-relative and full paths both reach the jobs RPC as given; malformed p
 
 test('tool descriptions say both relative and full paths are accepted', async () => {
   const tools = (await (await worker.fetch(rpc('tools/list', {}), env)).json()).result.tools;
-  const submitTool = tools.find(x => x.name === 'clued_storage_submit');
+  const submitTool = tools.find(x => x.name === 'whimwren_storage_submit');
   assert.match(submitTool.description, /relative to the connection's registered root/);
   for (const variant of submitTool.inputSchema.properties.mutation.oneOf) {
     for (const key of ['destination_path', 'source_path']) {
@@ -531,7 +531,7 @@ test('work_claim passes through to the storage RPCs; a Work Claim refusal is a s
   const batch = { connection_id: ref.connection_id, batch_id: '40000000-0000-4000-8000-000000000004',
     items: [{ operation: 'trash', target_kind: 'file', source_path: '90_待归类/a.md', source_file_version: '3', source_file_id: 'drive-a' }] };
   const tools = (await (await worker.fetch(rpc('tools/list', {}), env)).json()).result.tools;
-  for (const name of ['clued_storage_submit', 'clued_storage_trash_batch']) {
+  for (const name of ['whimwren_storage_submit', 'whimwren_storage_trash_batch']) {
     const schema = tools.find(x => x.name === name).inputSchema.properties.work_claim;
     assert.deepEqual([schema.required, schema.additionalProperties], [['claim_id', 'fence'], false]);
     assert.match(tools.find(x => x.name === name).description, /work_claim_conflict/);

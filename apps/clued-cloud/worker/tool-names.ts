@@ -1,0 +1,57 @@
+// 489152fa B6 batch 1 (MCP tool dual names): the release-boundary rename of
+// MCP tool names. Internal canonical names stay clued_* through B8; only the
+// public boundary (tools/list names, agent-facing text) uses whimwren_*.
+// tools/call accepts both: whimwren_X canonicalizes back to clued_X by syntax
+// alone, never by lookup, so an unknown whimwren_ name stays unknown.
+
+export const LEGACY_TOOL_PREFIX = "clued_";
+export const PUBLIC_TOOL_PREFIX = "whimwren_";
+
+/** whimwren_X -> clued_X by grammar; anything else (including clued_X) passes
+ * through unchanged. No table: tools/call(whimwren_X) behaves exactly like
+ * tools/call(clued_X). */
+export function canonicalToolName(name: unknown): unknown {
+  if (typeof name === "string" && name.startsWith(PUBLIC_TOOL_PREFIX)) {
+    return LEGACY_TOOL_PREFIX + name.slice(PUBLIC_TOOL_PREFIX.length);
+  }
+  return name;
+}
+
+/** clued_X -> whimwren_X at the publish boundary. */
+export function publicToolName(name: string): string {
+  return name.startsWith(LEGACY_TOOL_PREFIX) ? PUBLIC_TOOL_PREFIX + name.slice(LEGACY_TOOL_PREFIX.length) : name;
+}
+
+// Known tool names for publicToolText, registered by the continuity handler at
+// module load (every tool definition, including storage and profile, regardless
+// of feature flags). Empty until registered; callers then pass text through.
+const knownToolNames = new Set<string>();
+let publicToolPattern: RegExp | null = null;
+
+export function registerPublicToolNames(names: Iterable<string>) {
+  for (const name of names) {
+    if (typeof name === "string" && name.startsWith(LEGACY_TOOL_PREFIX)) knownToolNames.add(name);
+  }
+  publicToolPattern = null;
+}
+
+function wholeWordPattern(): RegExp | null {
+  if (!knownToolNames.size) return null;
+  publicToolPattern ??= new RegExp(
+    `(?<![A-Za-z0-9_])${[...knownToolNames]
+      .sort((a, b) => b.length - a.length)
+      .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+      .join("|")}(?![A-Za-z0-9_])`,
+    "g",
+  );
+  return publicToolPattern;
+}
+
+/** Replace only whole-word occurrences of known tool names (longest first,
+ * right boundary (?![A-Za-z0-9_])) with their whimwren_ public names. Credential
+ * prefixes (clued_bnd_, clued_lk_, clued_p5s_), _meta keys, RPC names and URLs
+ * are not tool names, so they are untouched. */
+export function publicToolText(text: string): string {
+  const pattern = wholeWordPattern();
+  return pattern ? text.replace(pattern, (name) => publicToolName(name)) : text;
+}

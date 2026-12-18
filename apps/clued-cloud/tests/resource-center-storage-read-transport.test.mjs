@@ -234,13 +234,13 @@ test('real MCP preflight rejects unpermitted use before exchange; valid use and 
 test("discovery needs account, Google and read flags; the write tools are unaffected", async () => {
   const list = async flags => (await (await worker.fetch(new Request(origin + "/mcp", { method: "POST",
     headers: { "content-type": "application/json", origin, authorization: "Bearer " + token },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) }), flags)).json()).result.tools.map(t => t.name).filter(n => n.startsWith("clued_storage_"));
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) }), flags)).json()).result.tools.map(t => t.name).filter(n => n.startsWith("whimwren_storage_"));
   for (const flags of [{}, { ...env, WHIMWREN_STORAGE_READ_V1: "false" }, { ...env, WHIMWREN_STORAGE_GOOGLE_V1: "false" }, { ...env, WHIMWREN_STORAGE_ACCOUNT_V1: "false" }]) {
     assert.deepEqual(await list(flags), []);
     assert.equal((await browse({ operation: "list" }, {}, flags)).status, 404);
   }
-  assert.deepEqual(await list(env), ["clued_storage_browse", "clued_storage_read", "clued_storage_connections"]);
-  assert.deepEqual(await list({ ...env, WHIMWREN_STORAGE_JOBS_V1: "true" }), ["clued_storage_submit", "clued_storage_inspect", "clued_storage_trash_batch", "clued_storage_browse", "clued_storage_read", "clued_storage_connections"]);
+  assert.deepEqual(await list(env), ["whimwren_storage_browse", "whimwren_storage_read", "whimwren_storage_connections"]);
+  assert.deepEqual(await list({ ...env, WHIMWREN_STORAGE_JOBS_V1: "true" }), ["whimwren_storage_submit", "whimwren_storage_inspect", "whimwren_storage_trash_batch", "whimwren_storage_browse", "whimwren_storage_read", "whimwren_storage_connections"]);
 });
 
 test("invalid input, caller authority and missing Binding fail before any RPC or Google request", async () => {
@@ -979,7 +979,7 @@ test("N1b tool description states the formats honestly", async () => {
   const tools = (await (await worker.fetch(new Request(origin + "/mcp", { method: "POST",
     headers: { "content-type": "application/json", origin, authorization: "Bearer " + token },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) }), env)).json()).result.tools;
-  const description = tools.find(t => t.name === "clued_storage_read").description;
+  const description = tools.find(t => t.name === "whimwren_storage_read").description;
   for (const phrase of [".docx", ".xlsx", ".pptx", "png / jpeg / gif / webp", "5 MiB", "PDFs up to 20 MiB", "page_start", "metadata only", "untrusted"])
     assert.ok(description.includes(phrase), phrase);
   assert.equal(description.includes("Text files (text/*, JSON, XML) and Google Docs (exported as plain text) only"), false);
@@ -1084,7 +1084,7 @@ test("N4 tool description states the 256 MiB budget, the reservation and the rev
   const tools = (await (await worker.fetch(new Request(origin + "/mcp", { method: "POST",
     headers: { "content-type": "application/json", origin, authorization: "Bearer " + token },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) }), env)).json()).result.tools;
-  const description = tools.find(t => t.name === "clued_storage_read").description;
+  const description = tools.find(t => t.name === "whimwren_storage_read").description;
   for (const phrase of ["256 MiB of content per rolling hour by default", "the Owner sets both on the Clued storage page", "reserves its file size", "settled to the bytes actually returned", "head_revision_id", "modified_time"])
     assert.ok(description.includes(phrase), phrase);
   assert.equal(description.includes("8 MiB of content per hour"), false);
@@ -1252,7 +1252,7 @@ test("§4.5 tool description states PDF page ranges, the 20 MiB limit, no OCR an
   const tools = (await (await worker.fetch(new Request(origin + "/mcp", { method: "POST",
     headers: { "content-type": "application/json", origin, authorization: "Bearer " + token },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) }), env)).json()).result.tools;
-  const tool = tools.find(t => t.name === "clued_storage_read");
+  const tool = tools.find(t => t.name === "whimwren_storage_read");
   for (const phrase of ["PDFs up to 20 MiB", "page_start", "page_count", "# Page N", "next_page_start", "no OCR", "text_unreliable", "Password-protected PDFs return document_invalid",
     "a PDF read its file size up to 5 MiB"])
     assert.ok(tool.description.includes(phrase), phrase);

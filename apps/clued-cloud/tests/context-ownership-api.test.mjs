@@ -26,13 +26,13 @@ test('retired Context v1.1 routes and feature flag cannot reach storage or adver
       for (const method of ['GET', 'POST', 'OPTIONS']) assert.equal(await handle(request(route, method), env), null);
     }
     assert.equal(called, false);
-    assert.equal(publicMcpTools(env).some((tool) => tool.name === 'clued_context'), false);
+    assert.equal(publicMcpTools(env).some((tool) => tool.name === 'whimwren_context'), false);
   } finally { globalThis.fetch = old; }
 });
 
 test('only explicit v14 enablement opens the successor transport', async () => {
   const currentEnv = { ...env, WHIMWREN_DEVELOPMENT_CONTEXT_V14: 'true' };
-  assert.equal(publicMcpTools(currentEnv).some((tool) => tool.name === 'clued_context'), true);
+  assert.equal(publicMcpTools(currentEnv).some((tool) => tool.name === 'whimwren_context'), true);
   assert.equal(await handle(request('/v1/contexts'), currentEnv), null);
   const response = await handle(request('/v1/development'), env);
   assert.equal(response.status, 404);

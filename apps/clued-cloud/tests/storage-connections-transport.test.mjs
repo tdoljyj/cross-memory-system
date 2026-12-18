@@ -40,11 +40,11 @@ test("offered with storage reads or jobs, never without", async () => {
     headers: { "content-type": "application/json", origin, authorization: "Bearer " + token },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) }), env)).json()).result.tools.map(t => t.name);
   for (const env of [{}, base, { ...base, WHIMWREN_STORAGE_ACCOUNT_V1: "false", ...reads, ...writes }]) {
-    assert.equal((await names(env)).includes("clued_storage_connections"), false);
+    assert.equal((await names(env)).includes("whimwren_storage_connections"), false);
     assert.equal((await call({}, { env })).status, 404);
   }
   for (const env of [{ ...base, ...reads }, { ...base, ...writes }, { ...base, ...reads, ...writes }]) {
-    assert.equal((await names(env)).includes("clued_storage_connections"), true);
+    assert.equal((await names(env)).includes("whimwren_storage_connections"), true);
   }
 });
 
@@ -53,12 +53,12 @@ test("every storage tool says where its connection_id comes from", async () => {
     headers: { "content-type": "application/json", origin, authorization: "Bearer " + token },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) }),
   { ...base, ...reads, ...writes, WHIMWREN_STORAGE_BINARY_V1: "true" })).json()).result.tools;
-  const storage = tools.filter(t => t.name.startsWith("clued_storage_") && t.name !== "clued_storage_connections");
+  const storage = tools.filter(t => t.name.startsWith("whimwren_storage_") && t.name !== "whimwren_storage_connections");
   assert.ok(storage.length >= 5, storage.map(t => t.name).join(","));
   for (const tool of storage) {
-    assert.match(tool.inputSchema.properties.connection_id.description, /from clued_storage_connections\. Never ask the user for it\./, tool.name);
+    assert.match(tool.inputSchema.properties.connection_id.description, /from whimwren_storage_connections\. Never ask the user for it\./, tool.name);
   }
-  const listing = tools.find(t => t.name === "clued_storage_connections");
+  const listing = tools.find(t => t.name === "whimwren_storage_connections");
   assert.deepEqual(listing.inputSchema, { type: "object", additionalProperties: false, properties: {} });
   assert.equal(listing.annotations.readOnlyHint, true);
   assert.match(listing.description, /never ask the user for one/);

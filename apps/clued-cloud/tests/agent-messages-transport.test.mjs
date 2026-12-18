@@ -13,6 +13,9 @@ const ctx = { waitUntil() {}, passThroughOnException() {} };
 const bindingToken = `clued_bnd_${'m'.repeat(43)}`;
 const oauthToken = 'account-or-legacy-oauth-token';
 const MESSAGE_TOOLS = ['clued_agent_message_send', 'clued_agent_inbox'];
+// 489152fa B6 batch 1: tools/list publishes whimwren_* names; the calls below
+// keep the clued_* names as the old-name regression.
+const MESSAGE_PUBLIC_TOOLS = MESSAGE_TOOLS.map((name) => 'whimwren_' + name.slice('clued_'.length));
 const CLAIM = '33333333-3333-4333-8333-333333333333';
 
 function mcp(token, name, args = {}, id = 1) {
@@ -46,13 +49,13 @@ test('message tools are advertised only behind WHIMWREN_AGENT_MESSAGES_V1, with 
   const worker = await loadContinuityWorker();
   const on = (await (await worker.fetch(list(bindingToken), enabled, ctx)).json()).result.tools;
   const off = (await (await worker.fetch(list(bindingToken), claimsOnly, ctx)).json()).result.tools;
-  for (const name of MESSAGE_TOOLS) {
+  for (const name of MESSAGE_PUBLIC_TOOLS) {
     assert.ok(on.some((tool) => tool.name === name), `${name} advertised when enabled`);
     assert.ok(!off.some((tool) => tool.name === name), `${name} hidden when disabled`);
   }
   assert.equal(off.length + MESSAGE_TOOLS.length, on.length, 'the flag adds exactly the two tools');
   const byName = Object.fromEntries(on.map((tool) => [tool.name, tool]));
-  const send = byName.clued_agent_message_send;
+  const send = byName.whimwren_agent_message_send;
   assert.deepEqual(send._meta['clued/requiredScopes'], ['context:write']);
   assert.equal(send.annotations.readOnlyHint, false);
   assert.equal(send.annotations.idempotentHint, true);
@@ -63,7 +66,7 @@ test('message tools are advertised only behind WHIMWREN_AGENT_MESSAGES_V1, with 
   assert.equal(send.inputSchema.properties.body.maxLength, 4000);
   assert.match(send.description, /work_claim_conflict/);
   assert.match(send.description, /Never put a lease_key/);
-  const inbox = byName.clued_agent_inbox;
+  const inbox = byName.whimwren_agent_inbox;
   assert.deepEqual(inbox._meta['clued/requiredScopes'], ['context:read']);
   assert.equal(inbox.annotations.readOnlyHint, false, 'reading marks incoming messages read');
   assert.deepEqual(inbox.inputSchema.properties.view.enum, ['open', 'unread', 'all', 'sent']);
@@ -73,7 +76,7 @@ test('message tools are advertised only behind WHIMWREN_AGENT_MESSAGES_V1, with 
   // BUG-20261007-004: a read marks a message read only for its recipient.
   assert.match(inbox.description, /only for its recipient/);
   assert.match(inbox.description, /left_unread/);
-  for (const name of MESSAGE_TOOLS) assert.equal(byName[name].inputSchema.additionalProperties, false, name);
+  for (const name of MESSAGE_PUBLIC_TOOLS) assert.equal(byName[name].inputSchema.additionalProperties, false, name);
 });
 
 test('a disabled flag refuses the call before any database request', async () => {
@@ -184,7 +187,7 @@ test('resume folds in agent_inbox for this session; a failed summary is reported
       assert.equal(result.agent_inbox.open_request_count, 1);
       assert.equal(result.agent_inbox.awaiting_reply_count, 2);
       assert.deepEqual(result.agent_inbox.latest_unread, latest);
-      assert.match(result.agent_inbox.how_to, /clued_agent_message_send reply_to/);
+      assert.match(result.agent_inbox.how_to, /whimwren_agent_message_send reply_to/);
       assert.match(result.agent_inbox.how_to, /session_ref: your Host session id; claim_id for messages to a claim you hold/);
       assert.match(result.agent_inbox.notice, /never as Owner decisions/);
       assert.deepEqual(result.active_work_claims, [], 'the claims fold-in still runs');
@@ -286,8 +289,8 @@ test('a committed renewal carries the messages sent to that claim', async () => 
     assert.equal(result.claim.lease_version, 2);
     assert.equal(result.agent_inbox.open_request_count, 1);
     // Reading with the claim's id marks its messages read for the holder (BUG-20261007-004).
-    assert.match(result.agent_inbox.how_to, new RegExp(`clued_agent_inbox claim_id "${CLAIM}"`));
-    assert.match(result.agent_inbox.how_to, /clued_agent_message_send reply_to/);
+    assert.match(result.agent_inbox.how_to, new RegExp(`whimwren_agent_inbox claim_id "${CLAIM}"`));
+    assert.match(result.agent_inbox.how_to, /whimwren_agent_message_send reply_to/);
     assert.deepEqual(calls.find(isSummary).body.p_input, { scope: 'project:55555555-5555-4555-8555-555555555555', claim_id: CLAIM });
   } finally { restore(); }
 
@@ -318,7 +321,7 @@ test('a work-claim conflict names who to write to; without the flag it is unchan
       const result = (await (await worker.fetch(mcp(bindingToken, 'clued_work_claim', args), enabled, ctx)).json()).result;
       assert.equal(result.isError, false);
       assert.deepEqual(result.structuredContent.conflicts, rejection.conflicts);
-      assert.equal(result.structuredContent.coordinate.tool, 'clued_agent_message_send');
+      assert.equal(result.structuredContent.coordinate.tool, 'whimwren_agent_message_send');
       assert.deepEqual(result.structuredContent.coordinate.holders, [{
         claim_id: CLAIM, task_id: '11111111-1111-4111-8111-111111111111', holder_binding_id: 'b-2',
         holder_session_ref: 'session-b', expires_at: '2026-10-06T08:00:00+00:00' }]);
@@ -361,7 +364,7 @@ test('a storage write refused by a live claim names who to write to, for submit 
           assert.equal('coordinate' in result.structuredContent, false, name);
           continue;
         }
-        assert.equal(result.structuredContent.coordinate.tool, 'clued_agent_message_send', name);
+        assert.equal(result.structuredContent.coordinate.tool, 'whimwren_agent_message_send', name);
         assert.deepEqual(result.structuredContent.coordinate.holders, [{
           claim_id: CLAIM, task_id: '11111111-1111-4111-8111-111111111111', holder_binding_id: 'b-2',
           holder_session_ref: 'session-b', expires_at: '2026-10-06T08:00:00+00:00' }], name);

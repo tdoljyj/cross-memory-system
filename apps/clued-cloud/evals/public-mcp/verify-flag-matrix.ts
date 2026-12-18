@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { publicMcpTools } from "../../worker/continuity";
+import { canonicalToolName, publicToolName } from "../../worker/tool-names";
 import { isModelDomainTool, modelDomainTools, MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL,
   MODEL_REFERENCE_OWNER_APPROVAL_REFS_TOOL, MODEL_DOMAIN_OWNER_ANCHOR_REFS_TOOL,
   MODEL_DOMAIN_REFS_TOOL, MODEL_DOMAIN_VERIFY_TOOL, MODEL_DOMAIN_PLAN_PREPARATION_TOOL,
@@ -83,22 +84,24 @@ const results = flags.full_matrix.map((item: Record<(typeof FLAGS)[number], bool
     + (item.WHIMWREN_INTEGRATION_RUNTIME_V1 ? 7 : 0)
     + (item.PROJECT_VIEWS_V2 && item.WHIMWREN_MODEL_DOMAIN_SOURCE_V1 ? 7 : 0);
   assert.equal(tools.length, independentCount, "five-flag count differs from independent legacy plus seven-readonly counts");
-  const modelTools = tools.filter((tool) => isModelDomainTool(tool.name));
-  assert.deepEqual(modelTools.map((tool) => tool.name),
+  // 489152fa B6 batch 1: tools/list publishes whimwren_* names; the clued_*
+  // constants compare through the canonical/public name conversion.
+  const modelTools = tools.filter((tool) => isModelDomainTool(canonicalToolName(tool.name) as string));
+  assert.deepEqual(modelTools.map((tool) => canonicalToolName(tool.name)),
     item.PROJECT_VIEWS_V2 && item.WHIMWREN_MODEL_DOMAIN_SOURCE_V1 ? READ_MODEL_TOOLS : [],
     "Model readonly tools require both existing Records and source flags");
-  assert.equal(tools.some((tool) => tool.name === MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL), false,
+  assert.equal(tools.some((tool) => canonicalToolName(tool.name) === MODEL_DOMAIN_BOOTSTRAP_REQUEST_TOOL), false,
     "all 32 uniform rows leave the existing OwnerRequests prerequisite OFF");
-  assert.equal(tools.some((tool) => tool.name === MODEL_DOMAIN_BOOTSTRAP_COMMIT_TOOL), false, "commit must remain hidden while OwnerRequests is OFF");
+  assert.equal(tools.some((tool) => canonicalToolName(tool.name) === MODEL_DOMAIN_BOOTSTRAP_COMMIT_TOOL), false, "commit must remain hidden while OwnerRequests is OFF");
   for (const tool of modelTools) {
-    const descriptor = modelDomainTools.find((candidate) => candidate.name === tool.name);
+    const descriptor = modelDomainTools.find((candidate) => candidate.name === canonicalToolName(tool.name));
     assert.ok(descriptor, "Model tool must have an existing registered descriptor");
     assert.deepEqual(tool.inputSchema, descriptor.inputSchema, `${tool.name}: exact registered input schema`);
     assert.equal(tool.inputSchema.type, "object");
     assert.equal(tool.inputSchema.additionalProperties, false, `${tool.name}: caller fields remain closed`);
     assert.deepEqual(tool.outputSchema, modelOutputSchema, `${tool.name}: existing public structured result schema`);
     assert.deepEqual(tool.annotations, { readOnlyHint: true, destructiveHint: false,
-      idempotentHint: tool.name !== MODEL_DOMAIN_PLAN_PREPARATION_TOOL, openWorldHint: true });
+      idempotentHint: canonicalToolName(tool.name) !== MODEL_DOMAIN_PLAN_PREPARATION_TOOL, openWorldHint: true });
     assert.ok("_meta" in tool && typeof tool._meta === "object" && tool._meta !== null
       && !Array.isArray(tool._meta), `${tool.name}: public metadata object is required`);
     const meta = tool._meta;
@@ -121,7 +124,7 @@ const productionOff = publicMcpTools({ PROJECT_VIEWS_V2: "true", P5_TENANT_WRITE
   WHIMWREN_INTEGRATION_RUNTIME_V1: "true", WHIMWREN_MODEL_DOMAIN_SOURCE_V1: "false",
   WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1: "false" });
 assert.equal(productionOff.length, 36, "the ordinary source-OFF baseline remains 36 tools");
-assert.equal(JSON.stringify(productionOff), JSON.stringify(baseline.tools.filter((tool: { name: string }) => !isModelDomainTool(tool.name))),
+assert.equal(JSON.stringify(productionOff), JSON.stringify(baseline.tools.filter((tool: { name: string }) => !isModelDomainTool(canonicalToolName(tool.name) as string))),
   "filtering the seven production readonly additions must preserve every ordinary tool byte and order");
 
 console.log(JSON.stringify({ status: "PASS", matrix: results, metadata_bound: true }));
