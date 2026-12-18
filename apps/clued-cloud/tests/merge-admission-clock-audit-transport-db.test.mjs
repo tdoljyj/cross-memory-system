@@ -96,7 +96,9 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // Prior pin (before the Whimwren env rename): 53cd99d019795e61de329078f62bfc8002171e3e631cd07158de307ae57268a0.
   // The Whimwren rename (B6 PR-1) publishes whimwren_* tool names and normalizes them to the internal clued_* names on entry; the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
   // Prior pin (before the B6 public tool names): eded37d0b1a52e5059f8ed3907c30b1e4de96530ea66a5db659b57d0b2171715.
-  assert.equal(hash(workerSource),'b13e47267391f50a2ff454f1dd7d9dc6395334afb4748e61fe5dd6624979a910');
+  // B6 PR-2 (served paths, dual offer) only routes the Agent contract and discovery paths through worker/served-paths.mjs and makes the bootstrap and MCP instructions report /whimwren-agent.md; the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before the B6 served paths): b13e47267391f50a2ff454f1dd7d9dc6395334afb4748e61fe5dd6624979a910.
+  assert.equal(hash(workerSource),'d8f85f399c87bcfee0ee5a03e8fdbaddc15247d6e08c052f2fa23c523cd7f6e8');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.

@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { sha256 } from './build-release.mjs';
 import { PROPAGATION_WINDOW_MS } from '../clued-cloud/scripts/currentness-live-build.mjs';
-import { verifyServedAgentContract } from '../clued-cloud/scripts/verify-served-agent-contract.mjs';
+import { AGENT_CONTRACT_PATH, LEGACY_AGENT_CONTRACT_PATH, verifyServedAgentContract } from '../clued-cloud/scripts/verify-served-agent-contract.mjs';
 
 // Public browser entry and authenticated issuer are deliberately independent.
 export const PUBLIC_ORIGIN = 'https://kooyomi.com';
@@ -10,9 +10,9 @@ export const LEGACY_ORIGIN = 'https://clued.pixelgrav.com';
 const RETRY_DELAY_MS = 5_000;
 const REQUEST_TIMEOUT_MS = 20_000;
 
-export function verifyConnectRelease({ commit, revision, contract, page, smoke, resource, issuer, servedContract, bootstrap, notBefore }) {
+export function verifyConnectRelease({ commit, revision, contract, page, smoke, resource, issuer, servedContract, legacyServedContract, bootstrap, notBefore }) {
   const errors = [];
-  for (const [name, result] of Object.entries({ page, smoke, resource, issuer, servedContract, bootstrap })) {
+  for (const [name, result] of Object.entries({ page, smoke, resource, issuer, servedContract, legacyServedContract, bootstrap })) {
     if (result?.status !== 200) errors.push(`connect_${name}_http_${result?.status ?? 0}`);
   }
   if (!/BeamingFace Connect/.test(page?.body ?? '')) errors.push('connect_brand_mismatch');
@@ -25,9 +25,11 @@ export function verifyConnectRelease({ commit, revision, contract, page, smoke, 
   if (body?.upstream?.origin !== ORIGIN || body?.upstream?.resource !== ORIGIN + '/mcp') errors.push('connect_upstream_origin_mismatch');
   // Bootstrap identifies the repository contract; the served document also has
   // origin-specific service information. Bind each hash to its own byte boundary.
-  errors.push(...verifyServedAgentContract({ contract, served: servedContract?.body, bootstrap: bootstrap?.body })
+  // 489152fa B6 PR-2: connect reads the whimwren_ contract path. The legacy path
+  // must still answer with the same bytes until B8 (legacyServedContract).
+  errors.push(...verifyServedAgentContract({ contract, served: servedContract?.body, legacyServed: legacyServedContract?.body, bootstrap: bootstrap?.body })
     .map(error => `connect_${error}`));
-  if (bootstrap?.body?.lifecycle?.contract?.url !== ORIGIN + '/clued-agent.md') errors.push('connect_contract_origin_mismatch');
+  if (bootstrap?.body?.lifecycle?.contract?.url !== ORIGIN + AGENT_CONTRACT_PATH) errors.push('connect_contract_origin_mismatch');
   if (typeof servedContract?.body !== 'string' || body?.upstream?.official_skill_sha256 !== sha256(servedContract.body)) {
     errors.push('connect_contract_mismatch');
   }
@@ -46,12 +48,13 @@ export async function collectChecks(commit, fetchImpl = fetch, timeoutMs = REQUE
       return { status: response.status, body: accept === 'application/json' ? await response.json() : await response.text() };
     } catch { return { status: 0, body: null }; }
   };
-  const [page, smoke, resource, issuer, servedContract, bootstrap] = await Promise.all([
+  const [page, smoke, resource, issuer, servedContract, legacyServedContract, bootstrap] = await Promise.all([
     get(PUBLIC_ORIGIN + '/connect', 'text/html'), get(PUBLIC_ORIGIN + '/connect/api/smoke'),
     get(ORIGIN + '/.well-known/oauth-protected-resource/mcp'), get(ORIGIN + '/.well-known/oauth-authorization-server'),
-    get(ORIGIN + '/clued-agent.md', 'text/markdown'), get(ORIGIN + '/v1/continuity/bootstrap'),
+    get(ORIGIN + AGENT_CONTRACT_PATH, 'text/markdown'), get(ORIGIN + LEGACY_AGENT_CONTRACT_PATH, 'text/markdown'),
+    get(ORIGIN + '/v1/continuity/bootstrap'),
   ]);
-  return { page, smoke, resource, issuer, servedContract, bootstrap };
+  return { page, smoke, resource, issuer, servedContract, legacyServedContract, bootstrap };
 }
 
 async function main() {

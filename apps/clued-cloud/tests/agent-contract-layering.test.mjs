@@ -25,6 +25,7 @@ const sessionCapOpenBinding = JSON.parse(await readFile(new URL('./fixtures/agen
 const mainMergeDiscovery = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v64-v65-map.json', import.meta.url), 'utf8'));
 const prEndReleaseServedOnly = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v65-v66-map.json', import.meta.url), 'utf8'));
 const releasePrOpen = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v66-v67-map.json', import.meta.url), 'utf8'));
+const whimwrenNames = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v67-v68-map.json', import.meta.url), 'utf8'));
 const sha256 = text => createHash('sha256').update(text).digest('hex');
 
 // Keep the v46→v47 movement proof unchanged. The v48 successor declares its
@@ -42,12 +43,45 @@ const sha256 = text => createHash('sha256').update(text).digest('hex');
 // The v65 successor adds the verified main merge source to PR discovery in A.5.
 // The v66 successor narrows the A.5 release guard to open PRs served by the same claim.
 // The v67 successor uses the same served PR evidence for manual release and exposes it in open_prs.
+// The v68 successor renames every tool name in the contract to whimwren_* and serves the
+// contract at /whimwren-agent.md (489152fa B6 PR-2); its map is generated line by line.
 // Undo only these declared
 // successors before checking all 24 original normative blocks against the unchanged frozen proof.
 // The v63 successor makes the resident CI the only way into a served repository's merge queue (A.6): the holder no
 // longer joins by renewing with the merge ref, and no longer renews hourly to keep a place. The three other places that
 // said a merge ref "joins" or "queues" (§1.7, the refusal table of §4, A.1) now only say that it never conflicts.
+// 489152fa B6 PR-2: v68 renames the contract's tool names to whimwren_* and moves
+// the served path to /whimwren-agent.md, nothing else. Its map is one whole-line
+// replacement per changed line, each successor line unique in the served text.
+function v67Source() {
+  assert.equal(whimwrenNames.schema, 'clued.agent-contract-whimwren-names-and-served-path-successor/1');
+  assert.equal(whimwrenNames.source_version, 67);
+  assert.equal(whimwrenNames.target_version, 68);
+  assert.deepEqual(whimwrenNames.edits[0], { id: 'version', before: 'Contract version: 67', after: 'Contract version: 68' });
+  assert.equal(sha256(source), whimwrenNames.target_document_normalized_sha256);
+  assert.ok(whimwrenNames.edits.length > 10, 'every changed line of the rename is declared');
+  for (const { id, before, after } of whimwrenNames.edits) {
+    assert.equal(source.split(after).length - 1, 1, `${id}: exact successor text occurs once in the served contract`);
+    // Only whimwren_ tool names and the served path move; the legacy credential
+    // prefixes (clued_lk_) and the Clued Skill name are not touched.
+    assert.equal(after.split('\n').length, before.split('\n').length, `${id}: line-for-line`);
+    assert.equal(/\bclued_lk_/.test(after), /\bclued_lk_/.test(before), `${id}: credential prefixes unchanged`);
+  }
+  let restored = source;
+  for (const { id, before, after } of [...whimwrenNames.edits].reverse()) {
+    assert.equal(restored.split(after).length - 1, 1, `${id}: exact whimwren names successor text`);
+    restored = restored.replace(after, before);
+  }
+  assert.equal(sha256(restored), whimwrenNames.source_document_normalized_sha256);
+  // v68 carries no clued_ tool name: only the clued_lk_ credential prefix may remain.
+  assert.deepEqual((source.match(/\bclued_[a-z_]+/g) ?? []).sort(), ['clued_lk_']);
+  assert.match(source, /serves it at `\/whimwren-agent\.md`/);
+  assert.doesNotMatch(source, /\/clued-agent\.md/);
+  return restored;
+}
+
 function v66Source() {
+  const source = v67Source();
   assert.equal(releasePrOpen.schema, 'clued.agent-contract-release-pr-open-successor/1');
   assert.equal(releasePrOpen.source_version, 66);
   assert.equal(releasePrOpen.target_version, 67);
@@ -455,7 +489,7 @@ test('the mandatory work-claim core remains within 500 words', () => {
   assert.ok(words > 0 && words <= 500, `§1.7 has ${words} words`);
 });
 
-test('all 24 v46 blocks remain in the frozen v47 base after only declared v48-v67 successor edits', () => {
+test('all 24 v46 blocks remain in the frozen v47 base after only declared v48-v68 successor edits', () => {
   assert.equal(map.schema, 'clued.agent-contract-claim-move/1');
   assert.equal(map.blocks.length, 24);
   assert.equal(map.blocks.reduce((count, row) => count + row.reference_edits.length, 0), 9);

@@ -31,7 +31,7 @@ function fixture(upstream = canonical) {
     calls.push({ kind: 'fetch', request });
     const url = new URL(request.url);
     assert.equal(url.origin, upstream, 'unexpected external origin');
-    if (url.pathname === '/clued-agent.md') return new Response(contract, { headers: { 'content-type': 'text/markdown' } });
+    if (url.pathname === '/whimwren-agent.md') return new Response(contract, { headers: { 'content-type': 'text/markdown' } });
     throw new Error('unexpected_external_request:' + url.pathname);
   };
   const run = (path, options = {}, origin = publicOrigin) => worker.fetch(new Request(origin + path, options), env);
@@ -153,11 +153,11 @@ test('request-scoped ZIP keeps technical ids and issues the canonical MCP URL wi
     assert.equal(new URL(mcp.mcpServers.clued.url).searchParams.get('request_id'), id);
     assert.ok(new URL(mcp.mcpServers.clued.url).searchParams.get('plugin_nonce'));
     const carrier = JSON.parse(files.get('clued-carrier.json'));
-    assert.equal(carrier.clued_skills_source, canonical + '/clued-agent.md');
+    assert.equal(carrier.clued_skills_source, canonical + '/whimwren-agent.md');
     assert.equal(carrier.clued_skills_source_sha256, createHash('sha256').update(contract).digest('hex'));
     assert.match(files.get('skills/clued/SKILL.md'), /installation_activation/);
     for (const text of files.values()) assert.equal(text.includes(legacy), false);
-    assert.deepEqual(f.calls.map(x => x.request.url), [canonical + '/clued-agent.md']);
+    assert.deepEqual(f.calls.map(x => x.request.url), [canonical + '/whimwren-agent.md']);
   } finally { globalThis.fetch = originalFetch; }
 });
 
@@ -201,7 +201,7 @@ test('explicit legacy upstream compatibility never leaks old public URLs and inv
     const { request_id: id, challenge } = await create(f, legacy);
     const skill = await f.run(`/connect/skill/${id}/${challenge}`);
     assert.equal(skill.status, 200);
-    assert.equal(f.calls[0].request.url, legacy + '/clued-agent.md');
+    assert.equal(f.calls[0].request.url, legacy + '/whimwren-agent.md');
     const manifest = await (await f.run(`/connect/api/manifest/${id}?challenge=${challenge}&host=Codex`)).json();
     noLegacyLinks(manifest);
     f.env.WHIMWREN_UPSTREAM_ORIGIN = 'https://untrusted.example';
@@ -301,8 +301,8 @@ test('request-specific contract, smoke health and service-bound rebind use the s
       const request = input instanceof Request ? input : new Request(input, init);
       seen.push(request.url);
       const url = new URL(request.url);
-      if (url.pathname === '/clued-agent.md') return new Response(contract);
-      if (url.pathname === '/healthz' || url.pathname === '/.well-known/clued-continuity') return Response.json({ ok: true });
+      if (url.pathname === '/whimwren-agent.md') return new Response(contract);
+      if (url.pathname === '/healthz' || url.pathname === '/.well-known/whimwren-continuity') return Response.json({ ok: true });
       throw new Error('unexpected_path:' + url.pathname);
     };
     const activationId = '10000000-0000-4000-8000-000000000001';
@@ -316,7 +316,7 @@ test('request-specific contract, smoke health and service-bound rebind use the s
       assert.equal(archive.status, 200);
       const files = unzipStored(Buffer.from(await archive.arrayBuffer()));
       const carrier = JSON.parse(files.get('clued-carrier.json'));
-      assert.equal(carrier.clued_skills_source, expected + '/clued-agent.md', 'provenance names the actual pinned contract source');
+      assert.equal(carrier.clued_skills_source, expected + '/whimwren-agent.md', 'provenance names the actual pinned contract source');
       assert.equal(new URL(JSON.parse(files.get('.mcp.json')).mcpServers.clued.url).origin, publicOrigin, 'public installation still uses the new proxy URL');
       assert.equal(new URL(seen.at(-1)).origin, expected);
       const key = 'req:' + session.request_id, state = JSON.parse(f.rows.get(key));
@@ -409,7 +409,7 @@ test('tool errors, rejected business results and mismatched RPC responses cannot
     globalThis.fetch = async (input, init) => {
       const request = input instanceof Request ? input : new Request(input, init);
       if (request.url === canonical + '/mcp') return Response.json(outcome);
-      assert.equal(request.url, canonical + '/clued-agent.md');
+      assert.equal(request.url, canonical + '/whimwren-agent.md');
       contractReads++;
       return new Response(contract);
     };
@@ -474,4 +474,26 @@ test('pre-rename state works on every entry domain and the public domain cannot 
       { headers: { Authorization: 'Bearer pre-rename-audience-token' } });
     assert.equal(existing.status, 401, 'a bad new default cannot move or disable a previously pinned audience');
   } finally { globalThis.fetch = originalFetch; }
+});
+
+// 489152fa B6 PR-2: connect is built from its own source and does not import the
+// Cloud Worker, so its two served-path constants are compared here with the
+// single source in apps/clued-cloud/worker/served-paths.mjs.
+test('connect reads the served paths of the Cloud Worker single source', async () => {
+  const [source, served] = await Promise.all([
+    readFile(new URL('../worker.mjs', import.meta.url), 'utf8'),
+    import('../../clued-cloud/worker/served-paths.mjs'),
+  ]);
+  const literal = value => new RegExp(`=([\'"])${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\1`);
+  assert.match(source, literal(served.AGENT_CONTRACT_PATH), 'AGENT_PATH must equal AGENT_CONTRACT_PATH');
+  assert.match(source, literal(served.DISCOVERY_PATH), 'DISCOVERY_PATH must equal DISCOVERY_PATH');
+  assert.match(source, new RegExp(`const AGENT_PATH=[\'"]`), 'connect declares AGENT_PATH');
+  assert.match(source, new RegExp(`DISCOVERY_PATH=[\'"]`), 'connect declares DISCOVERY_PATH');
+  assert.equal(served.AGENT_CONTRACT_PATH, '/whimwren-agent.md');
+  assert.equal(served.DISCOVERY_PATH, '/.well-known/whimwren-continuity');
+  assert.equal(served.LEGACY_AGENT_CONTRACT_PATH, '/clued-agent.md');
+  assert.equal(served.LEGACY_DISCOVERY_PATH, '/.well-known/clued-continuity');
+  // The legacy paths stay served by the Cloud Worker; connect no longer reads them.
+  assert.equal(source.includes(served.LEGACY_AGENT_CONTRACT_PATH), false);
+  assert.equal(source.includes(served.LEGACY_DISCOVERY_PATH), false);
 });
