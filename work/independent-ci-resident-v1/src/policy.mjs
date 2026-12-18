@@ -141,8 +141,11 @@ export function validatePolicy(p) {
   check(p.stageRunMilliseconds[TRAIN_STAGE - 1] === 300_000, 'POLICY_STAGE_TIMES_INVALID');
   exactKeys(p.linux, ['distribution', 'workerUnit', 'wsprepUnit', 'archiveUnit'], 'POLICY_LINUX_KEYS_INVALID');
   check(p.linux.distribution === node.wslDistribution, 'POLICY_DISTRIBUTION_FIXED');
-  check(p.linux.workerUnit === 'clued-ci-worker@.service' && p.linux.wsprepUnit === 'clued-ci-wsprep@.service'
-    && p.linux.archiveUnit === 'clued-ci-archive@.service', 'POLICY_UNIT_NAMES_FIXED');
+  // B7-4b: the installed unit names follow the node's brand; the policy takes either spelling of the prefix, with each
+  // field still pinned to its own kind.
+  const unitNameIs = (v, kind) => new RegExp(`^(?:whimwren|clued)-ci-${kind}@\\.service$`).test(v ?? '');
+  check(unitNameIs(p.linux.workerUnit, 'worker') && unitNameIs(p.linux.wsprepUnit, 'wsprep')
+    && unitNameIs(p.linux.archiveUnit, 'archive'), 'POLICY_UNIT_NAMES_FIXED');
   // No general automatic retry: only the one bounded attempt 2 of attempts.mjs exists.
   exactKeys(p.automaticAttempt2, ['enabled', 'delayMs'], 'POLICY_ATTEMPT2_KEYS_INVALID');
   check(typeof p.automaticAttempt2.enabled === 'boolean' && int(p.automaticAttempt2.delayMs, 60_000, 3_600_000), 'POLICY_ATTEMPT2_INVALID');

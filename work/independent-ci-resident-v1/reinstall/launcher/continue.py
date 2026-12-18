@@ -72,7 +72,18 @@ INSIDE_STEPS = ['output', 'package', 'stage', 'windows-preflight-before-linux', 
 POST_INSTALL = ['runner-quiet', 'verify', 'pause', 'companion', 'rearm', 'companion-headless']
 POST_LINES = {'runner-quiet': '  $quiet = ', 'verify': '  $verify = ', 'pause': '  $pause = ', 'companion': '  $companion = ', 'rearm': '  $rearm = '}
 POST_INSTALL_STATUSES = {'R4_WINDOWS_REINSTALLED_VERIFY_NOT_PASSED_RESIDENT_STOPPED', 'PAUSE_NOT_CONFIRMED', 'R4_WINDOWS_REINSTALLED_VERIFIED_PAUSED'}
-SERVICES = ['CluedCIResident', 'CluedCISwapBroker', 'CluedCIUpgrader']
+# B7-4b: the three resident services of either brand (a continuation reads a node before or after the rename, and an
+# uninstall removes both). The code writes the Whimwren spelling; the old Clued one is derived by node_name.
+WHIMWREN_ROOT_MARKERS = ('whimwrenindependentci', 'whimwren-independent-ci')
+def brand_of_root(root):
+    p = (root or '').replace('\\', '/').lower()
+    return 'whimwren' if any(m in p for m in WHIMWREN_ROOT_MARKERS) else 'clued'
+def node_name(name, brand):
+    if brand == 'whimwren':
+        return name
+    return name.replace('Whimwren', 'Clued').replace('whimwren', 'clued').replace('WHIMWREN', 'CLUED')
+NODE_BRAND = brand_of_root(CI_ROOT)
+SERVICES = [node_name(n, NODE_BRAND) for n in ['WhimwrenCIResident', 'WhimwrenCISwapBroker', 'WhimwrenCIUpgrader']]
 UPTO_LINUX = INSIDE_STEPS[:9]
 # a continuation's own step (the call in #region main -> its mode and the progress record it writes when it completed) and what that record
 # stands for in a later continuation of it: the steps of the original launch it skipped because its prior had done them

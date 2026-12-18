@@ -12,13 +12,15 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { check } from '../src/canonical.mjs';
+import { brandOfRoot, nodeName } from '../src/node-names.mjs';
 import { PauseStore, takePause } from '../src/pause-store.mjs';
 import { RESUME_CONTRACT, pauseKind } from '../src/pause-kind.mjs';
 import { IntakePause, intakePauseRequest, intakeResumeRequest, readIntakePause } from '../src/intake-pause.mjs';
 import { inspect, inspectUpgrade, resumeRequest, writeOwnerRequest } from '../tools/rearm-tool.mjs';
 
 const SID = 'S-1-5-21-1-2-3-1001';
-const UPGRADER = 'CluedCIUpgrader';
+// B7-4b: the upgrader service name of the node's own brand (the offline drill's root is under the old root).
+const UPGRADER = nodeName('WhimwrenCIUpgrader', brandOfRoot('C:\\ProgramData\\CluedIndependentCI\\resident'));
 const now = Date.parse('2026-12-06T00:00:00Z');
 const clock = () => now;
 const hex = c => c.repeat(64);

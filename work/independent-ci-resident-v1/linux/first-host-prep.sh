@@ -28,6 +28,14 @@
 # exit 1 and {"status":"REFUSED","code":...,"tail":...} otherwise (tail: the last lines the failing command wrote, JSON-escaped).
 set -euo pipefail
 umask 022
+# B7-4b: the node's own name. Names written below are in the new spelling (whimwren-*); a node under the old root keeps
+# the old clued spelling, derived here. The brand is read from this script's own location, never from a switch.
+case "${BASH_SOURCE[0]:-}" in /opt/whimwren-independent-ci/*) NODE_BRAND=whimwren ;; *) NODE_BRAND=clued ;; esac
+nodeName() {  # nodeName <name written as whimwren-*> [brand]
+  local n=$1 b=${2:-$NODE_BRAND}
+  if [ "$b" = whimwren ]; then printf '%s' "$n"; return 0; fi
+  printf '%s' "$n" | sed -e 's/Whimwren/Clued/g' -e 's/whimwren/clued/g' -e 's/WHIMWREN/CLUED/g'
+}
 refuse() { echo "{\"status\":\"REFUSED\",\"code\":\"$1\"}"; exit 1; }
 # a refusal with the failing command's output tail (stderr and stdout, 25 lines), escaped for JSON
 refuse_tail() {
@@ -47,7 +55,7 @@ NODE=/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node
 DAEMON=/etc/docker/daemon.json
 # the boot clock step 4 waits on
 UPTIME=/proc/uptime
-LOG=$(mktemp /root/clued-first-host-prep-XXXX.log)
+LOG=$(mktemp "/root/$(nodeName whimwren-first-host-prep)-XXXX.log")
 
 # 1. systemd as PID 1 (the WSL boot setting; a change needs a restart of this distribution only)
 if [ "$(cat /proc/1/comm)" != systemd ]; then
@@ -156,7 +164,7 @@ case "$status" in *io.containerd.snapshotter*) ;; *) refuse "DOCKER_NOT_THE_CONT
 if [ -e "$NODE" ]; then
   [ "$(sha256sum "$NODE" | cut -d' ' -f1)" = "$NODE_SHA" ] || refuse TOOLCHAIN_NODE_PRESENT_NOT_THE_PINNED_ONE
 else
-  T=$(mktemp -d /root/clued-first-host-node-XXXX)
+  T=$(mktemp -d "/root/$(nodeName whimwren-first-host-node)-XXXX")
   tar -xJf "$NODE_TGZ" -C "$T" --wildcards --no-anchored 'bin/node' >"$LOG" 2>&1 || { rm -rf "$T"; refuse_tail TOOLCHAIN_NODE_EXTRACT_FAILED "$LOG"; }
   found=$(find "$T" -path '*/bin/node' -type f)
   [ "$(printf '%s\n' "$found" | grep -c .)" = 1 ] || { rm -rf "$T"; refuse TOOLCHAIN_NODE_NOT_ONE_IN_THE_TARBALL; }

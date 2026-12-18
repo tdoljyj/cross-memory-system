@@ -460,7 +460,11 @@ class Rehearsal(unittest.TestCase):
     def test_a_template_that_would_kill_the_upgrader(self):
         old = os.path.join(self.fx.dir, 'template-noupg.ps1')
         text = open(os.path.join(RE, 'launcher', 'template.ps1'), encoding='utf-8').read()
-        open(old, 'w', encoding='utf-8').write(text.replace('& $Sc stop CluedCIUpgrader', '# removed'))
+        # B7-4b: the template names the upgrader either literally (CluedCIUpgrader under the old root) or through $SvcUpgrader
+        # (= node_name 'WhimwrenCIUpgrader' for its brand). A template that stops it by neither spelling is the one this proves.
+        stripped = text.replace('& $Sc stop CluedCIUpgrader', '# removed').replace('& $Sc stop $SvcUpgrader', '# removed')
+        self.assertNotEqual(stripped, text)   # one of the two spellings was really there to remove
+        open(old, 'w', encoding='utf-8').write(stripped)
         self.assertIn('LAUNCHER_DOES_NOT_STOP_THE_INSTALLED_UPGRADER', codes(self.run_with(FakeHost(self.fx), template_path=old)))
 
     # regression 1: the package kept the installed source-v2 pin while the commit changed the file

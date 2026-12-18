@@ -140,6 +140,10 @@ function New-FakeTask([string]$name, [bool]$enabled) {
   $task
 }
 $prefix = 'CluedCIResidentCompanion'
+# B7-4b: template.ps1 names the node's services and tasks from its brand variables (NodeName of the Whimwren literal);
+# this host is the old (Clued) one, so the harness stands those variables in with the old names.
+$TaskFolder = '\Clued\'; $TaskCompanion = $prefix; $TaskCompanionStart = $prefix + 'Start'; $TaskCompanionFallback = $prefix + 'Fallback'
+$SvcResident = 'CluedCIResident'; $SvcBroker = 'CluedCISwapBroker'; $SvcUpgrader = 'CluedCIUpgrader'
 $script:main = New-FakeTask $prefix $true
 $script:k3 = New-FakeTask ($prefix + 'Start') $true
 $script:fallback = New-FakeTask ($prefix + 'Fallback') $false
@@ -209,6 +213,8 @@ function Stop-ScheduledTask { [void]$global:K3Log.Add('stop-scheduledtask') }
 
 test('T8: the reinstall launcher starts the companion task with RunEx($null, 2, 0, $null), never a plain Run or Start-ScheduledTask', opts, () => {
   const got = ps(path.join(RES, 'reinstall', 'launcher', 'template.ps1'), ['Start-CompanionTask'], `${FAKE_SCHEDULER}
+# B7-4b: the brand-named task folder and task name of an old (Clued) host, as template.ps1 derives them.
+$TaskFolder = '\\Clued\\'; $TaskCompanion = 'CluedCIResidentCompanion'
 Start-CompanionTask
 [ordered]@{ log = @($global:K3Log) } | ConvertTo-Json -Compress`);
   assert.deepEqual(got.log, ['new-object:-ComObject Schedule.Service', 'connect', 'folder:\\Clued', 'task:CluedCIResidentCompanion',
