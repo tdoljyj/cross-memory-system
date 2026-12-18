@@ -367,6 +367,11 @@ else:
 policy = json.load(open(os.path.join(PKG, 'config', 'policy.json'), encoding='utf8'))
 assert policy['residentManifestSha256'] == pkg['residentManifestSha256'] and policy['ciSourceManifestSha256'] == pkg['ciSourceManifestSha256']
 installer = open(os.path.join(PKG, 'resident', 'windows', 'install-resident.ps1'), encoding='utf8').read()
+# B7-4b: the installer writes the Whimwren spelling and derives the installed one from the brand of the root it sits in
+# ($UpgradeTokenTarget = NodeName 'C:\ProgramData\WhimwrenIndependentCI\...' $Brand); both forms are read, in this node's brand.
+def installer_name(name):
+    m = re.search(r"(?m)^\$" + name + r" = (?:NodeName )?'([^']+)'", installer)
+    return node_name(m.group(1), NODE_BRAND) if m else None
 exact_guard = "if ($back -cne $sddl) { throw ('ACL_READBACK_MISMATCH:' + $path) }" in installer
 canonical = "$back -cne $acl.GetSecurityDescriptorSddlForm('All')" in installer
 assert exact_guard != canonical
@@ -389,9 +394,10 @@ assert len(upg_targets) == len(UPG_SECTION['files']) + 3, ('UPGRADER_NOT_PLACED_
 ucfg_entry = [f for f in pkg['files'] if f['target'] == 'upgrader' + BS + 'config' + BS + 'upgrader.json']
 assert len(ucfg_entry) == 1, 'UPGRADER_CONFIG_NOT_IN_PACKAGE'
 ucfg = json.load(open(os.path.join(PKG, *ucfg_entry[0]['path'].split('/')), encoding='utf8'))
-TOKEN_TARGET = re.search(r"(?m)^\$UpgradeTokenTarget = '([^']+)'", installer).group(1)
-SECRET_WORK_PARENT = re.search(r"(?m)^\$SecretWorkParent = '([^']+)'", installer).group(1)
-SECRET_WORK_SDDL = re.search(r"(?m)^\$SecretWorkSddl = '([^']+)'", installer).group(1)
+TOKEN_TARGET = installer_name('UpgradeTokenTarget')
+SECRET_WORK_PARENT = installer_name('SecretWorkParent')
+SECRET_WORK_SDDL = installer_name('SecretWorkSddl')
+assert TOKEN_TARGET and SECRET_WORK_PARENT and SECRET_WORK_SDDL, ('INSTALLER_CONSTANTS_NOT_READ', TOKEN_TARGET, SECRET_WORK_PARENT, SECRET_WORK_SDDL)
 assert TOKEN_TARGET == LIVE_ROOT + BS + 'secrets' + BS + 'resident-upgrade.token', TOKEN_TARGET
 PKG_INST = json.load(open(os.path.join(PKG, 'record', 'installation.json'), encoding='utf8'))
 UCFG_WANT = {'contract': 'clued.independent-ci.resident-upgrader-config/1', 'node': node['nodeName'], 'nodeProfileSha256': pkg['nodeProfileSha256'], 'ownerSid': OWNER,
@@ -408,7 +414,7 @@ assert not FLEET_PLAN or FIRST or PLAN['secrets']['upgradeToken']['target'] == T
 HB = CFG['heartbeat']
 HB_TARGET = None; hb_file_present = None
 if HB:
-    _hd = re.findall(r"(?m)^\$HeartbeatTokenDirectory = '([^']+)'", installer)
+    _hd = [h for h in [installer_name('HeartbeatTokenDirectory')] if h]
     assert len(_hd) == 1 and re.search(r"(?m)^\$HeartbeatTokenTarget = \$HeartbeatTokenDirectory \+ '\\ci-node-heartbeat\.token'$", installer) and '[string]$HeartbeatTokenFile' in installer, 'PACKAGE_INSTALLER_HAS_NO_HEARTBEAT_TOKEN'
     HB_TARGET = _hd[0] + BS + 'ci-node-heartbeat.token'
     assert HB_TARGET == LIVE_ROOT + BS + 'secrets' + BS + 'heartbeat' + BS + 'ci-node-heartbeat.token', HB_TARGET

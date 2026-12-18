@@ -421,8 +421,16 @@ export async function upgraderConfigFor({ recordDir, residentTree }) {
   const manifest = jsonOf(await fs.readFile(path.join(recordDir, 'record-manifest.json')));
   const node = jsonOf(await fs.readFile(path.join(recordDir, 'acceptance.json'))).node;
   const installer = (await fs.readFile(path.join(residentTree, 'windows', 'install-resident.ps1'))).toString('utf8');
-  const target = /^\$UpgradeTokenTarget = '([^']+)'/m.exec(installer)?.[1];
-  const root = /^\$Root = '([^']+)'/m.exec(installer)?.[1];
+  // B7-4b: install-resident.ps1 writes the Whimwren spelling and derives the installed one from the brand of its root
+  // ($Root = NodeName 'C:\\ProgramData\\WhimwrenIndependentCI\\resident' $Brand); the old literal form still reads as it did.
+  // The configuration names the installed node's root, which for this module's root (DEFAULT_ROOT) is the old brand's.
+  const brand = brandOfRoot(DEFAULT_ROOT);
+  const installedName = name => {
+    const m = new RegExp(`^\\$${name} = (?:NodeName )?'([^']+)'`, 'm').exec(installer)?.[1];
+    return typeof m === 'string' ? nodeName(m, brand) : undefined;
+  };
+  const target = installedName('UpgradeTokenTarget');
+  const root = installedName('Root');
   const cfg = { contract: 'clued.independent-ci.resident-upgrader-config/1', node: node.nodeName, nodeProfileSha256: manifest.nodeProfileSha256,
     ownerSid: node.ownerSid, root, supabaseUrl: inst.supabaseUrl, publishableKey: inst.publishableKey, confirmOrigin: CONFIRM_ORIGIN, tokenFile: target,
     timeouts: { drainMaxMinutes: 120, drainRetryMinutes: 60, deferMaxHours: 24, pauseConfirmMs: 600000, verifyMaxMs: 2700000, grantPollMs: [30000, 120000] },

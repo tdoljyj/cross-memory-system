@@ -3649,7 +3649,7 @@ $tokens = $null; $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($template, [ref]$tokens, [ref]$errors)
 Assert-Test ($errors.Count -eq 0) 'LAUNCHER_PARSE'
 foreach ($name in @('Read-DebugLinuxCheckpoint','Read-DebugWindowsInstall','Step-FirstInstallPreflight',
-    'Step-FirstInstallWindowsPreflight','Test-FleetLinuxOutput','Get-FileSha','Write-New','Sha256Bytes')) {
+    'Step-FirstInstallWindowsPreflight','Test-FleetLinuxOutput','Get-FileSha','Write-New','Sha256Bytes','Get-NodeBrand','NodeName')) {
   $body = $ast.Find({ param($entry) $entry -is [Management.Automation.Language.FunctionDefinitionAst] -and $entry.Name -ceq $name }, $true)
   Assert-Test ($null -ne $body) ('MISSING_LAUNCHER_FUNCTION:' + $name)
   . ([scriptblock]::Create($body.Extent.Text))
@@ -3678,6 +3678,14 @@ $facts = @{contract='clued.independent-ci.linux-version-facts/2'; upgradeOrdinal
 $linux = Read-DebugLinuxCheckpoint
 Assert-Test ($linux.resumed -eq $true -and (Sha256File $linux.factsSource) -ceq $linux.factsSha256) 'LINUX_RESUME'
 $ResidentRoot = Join-Path $Work 'resident'
+# B7-4b: the launcher names services, tasks and the firewall rule through top-level variables derived from the brand of its root
+# (template.ps1 lines 83-91); the extracted functions read them from this scope. Over this fixture's root (a temp path) the
+# brand is clued and the names are the old Clued ones.
+foreach ($name in @('NodeBrand','SvcResident','SvcBroker','SvcUpgrader','FirewallRule','TaskFolder','TaskCompanion','TaskCompanionStart','TaskCompanionFallback')) {
+  $assign = $ast.Find({ param($entry) $entry -is [Management.Automation.Language.AssignmentStatementAst] -and $entry.Parent -is [Management.Automation.Language.NamedBlockAst] -and $entry.Left.Extent.Text -ceq ('$' + $name) }, $false)
+  Assert-Test ($null -ne $assign) ('MISSING_LAUNCHER_NAME:' + $name)
+  . ([scriptblock]::Create($assign.Extent.Text))
+}
 foreach ($part in @('install','upgrade')) { [void][IO.Directory]::CreateDirectory((Join-Path $ResidentRoot $part)) }
 $installReceipt = Join-Path $ResidentRoot 'install\install-receipt.json'
 [IO.File]::WriteAllText($installReceipt, '{}')
