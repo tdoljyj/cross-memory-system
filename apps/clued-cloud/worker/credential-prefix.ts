@@ -21,7 +21,7 @@ export function isBindingToken(token: unknown): token is string {
   return typeof token === "string" && BND_TOKEN_RE.test(token);
 }
 /** True when the value starts with either Binding-token prefix (no format check). */
-export function hasBindingTokenPrefix(token: unknown): boolean {
+export function hasBindingTokenPrefix(token: unknown): token is string {
   return typeof token === "string" && BINDING_TOKEN_PREFIXES.some(prefix => token.startsWith(prefix));
 }
 
