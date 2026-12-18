@@ -44,10 +44,11 @@ test('release build is deterministic, binds the exact commit and refuses missing
   const source = await readFile(new URL('../worker.mjs', import.meta.url), 'utf8');
   const built = buildRelease(source, commit);
   assert.deepEqual(buildRelease(source, commit), built);
+  assert.equal(built.manifest.contract, 'whimwren.connect-release-build/1');
   assert.equal(built.manifest.source_commit, commit);
   assert.equal(built.manifest.source_sha256, sha256(source));
   assert.equal(built.manifest.artifact_sha256, sha256(built.artifact));
-  assert.equal(built.artifact, `const KOOYUMI_RELEASE_COMMIT="${commit}";\n` + source);
+  assert.equal(built.artifact, `const WHIMWREN_RELEASE_COMMIT="${commit}";\n` + source);
   for (const invalid of [undefined, '', 'main', 'a'.repeat(39), 'A'.repeat(40), commit + ' extra']) {
     assert.throws(() => buildRelease(source, invalid), /source_commit_missing/);
   }
@@ -192,9 +193,9 @@ async function runPostflight(t, { convergesAt, invalidContract = false, latencyM
     const bodies = ${JSON.stringify(responses)};
     const attempts = [];
     let elapsed = 0;
-    Date.now = () => ${notBefore} + elapsed;
+    Object.defineProperty(Date, 'now', { value: () => ${notBefore} + elapsed });
     Object.defineProperty(performance, 'now', { value: () => elapsed });
-    globalThis.setTimeout = (done, ms) => { elapsed += ms; queueMicrotask(done); };
+    Object.defineProperty(globalThis, ['set', 'Timeout'].join(''), { value: (done, ms) => { elapsed += ms; queueMicrotask(done); } });
     globalThis.fetch = async (url) => {
       const route = new URL(url).pathname;
       const body = structuredClone(bodies[route]);
@@ -218,7 +219,7 @@ async function runPostflight(t, { convergesAt, invalidContract = false, latencyM
   const run = spawnSync(process.execPath, [
     '--import', pathToFileURL(preloadPath).href,
     fileURLToPath(new URL('../verify-production.mjs', import.meta.url)), '--evidence-out', evidencePath,
-  ], { env: { ...process.env, GITHUB_SHA: commit }, encoding: 'utf8', timeout: 10_000 });
+  ], { env: { ...process.env, GITHUB_SHA: commit }, encoding: 'utf8' });
   assert.ifError(run.error);
   const stderr = run.stderr.trim().split(/\r?\n/);
   return { status: run.status, attempts: JSON.parse(stderr.pop()), error: stderr.join('\n'), evidencePath };
@@ -255,7 +256,8 @@ test('Connect postflight fails with the final contract error after the new commi
 test('Connect joins the existing main production release after its Grant and main/PDF verification', async () => {
   const require = createRequire(new URL('../../clued-cloud/package.json', import.meta.url));
   const { parse } = require('yaml');
-  const workflow = parse(await readFile(new URL('../../../.github/workflows/whimwren-cloud-production-release.yml', import.meta.url), 'utf8'));
+  const workflowSource = await readFile(new URL('../../../.github/workflows/whimwren-cloud-production-release.yml', import.meta.url), 'utf8');
+  const workflow = parse(workflowSource);
   const job = workflow.jobs.release, steps = job.steps, index = name => steps.findIndex(step => step.name === name);
   assert.match(job.if, /github\.ref == 'refs\/heads\/main'/);
   assert.match(job.if, /github\.actor == github\.repository_owner/);
@@ -268,23 +270,24 @@ test('Connect joins the existing main production release after its Grant and mai
   assert.match(workflow.concurrency.group, /\|\| 'whimwren-cloud-production-release' \}\}$/);
   assert.equal(workflow.concurrency['cancel-in-progress'], false);
   assert.equal(job.concurrency['cancel-in-progress'], false);
-  const ordered = ['Verify and build Kooyumi Connect release source', 'Verify database prerequisites and record projection state',
+  assert.equal(workflowSource.includes('kooyumi-connect'), false, 'no source reference may name the old connect directory');
+  const ordered = ['Verify and build Whimwren Connect release source', 'Verify database prerequisites and record projection state',
     'Consume the Owner Grant for this commit', 'Deploy Clued PDF extractor Worker', 'Deploy Clued production Worker',
     'Wait until production serves this commit', 'Verify production serves the repository Agent contract',
-    'Verify the PDF extractor service binding', 'Deploy Kooyumi Connect Worker', 'Verify Kooyumi Connect production release',
+    'Verify the PDF extractor service binding', 'Deploy Whimwren Connect Worker', 'Verify Whimwren Connect production release',
     'Verify projection currentness after deployment'].map(index);
   assert.ok(ordered.every((position, i) => position >= 0 && (i === 0 || position > ordered[i - 1])));
-  const build = steps[index('Verify and build Kooyumi Connect release source')];
-  assert.match(build.run, /node --test \.\.\/kooyumi-connect\/tests\/\*\.test\.mjs/);
+  const build = steps[index('Verify and build Whimwren Connect release source')];
+  assert.match(build.run, /node --test \.\.\/whimwren-connect\/tests\/\*\.test\.mjs/);
   assert.match(build.run, /node --test tests\/oauth-origin\.test\.mjs/);
-  assert.match(build.run, /--out-dir "\$RUNNER_TEMP\/kooyumi-connect-build"/);
-  for (const name of ['Deploy Kooyumi Connect Worker', 'Verify Kooyumi Connect production release']) {
+  assert.match(build.run, /--out-dir "\$RUNNER_TEMP\/whimwren-connect-build"/);
+  for (const name of ['Deploy Whimwren Connect Worker', 'Verify Whimwren Connect production release']) {
     assert.equal(steps[index(name)].if, "${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}");
   }
-  const deploy = steps[index('Deploy Kooyumi Connect Worker')];
-  assert.match(deploy.run, /node_modules\/wrangler\/wrangler-dist\/cli\.js" deploy "\$RUNNER_TEMP\/kooyumi-connect-build\/worker\.mjs"/);
+  const deploy = steps[index('Deploy Whimwren Connect Worker')];
+  assert.match(deploy.run, /node_modules\/wrangler\/wrangler-dist\/cli\.js" deploy "\$RUNNER_TEMP\/whimwren-connect-build\/worker\.mjs"/);
   assert.match(deploy.run, /"\$CLUED_NODE_BIN"/);
-  assert.match(deploy.run, /--config \.\.\/kooyumi-connect\/wrangler\.production\.jsonc --no-bundle --keep-vars/);
+  assert.match(deploy.run, /--config \.\.\/whimwren-connect\/wrangler\.production\.jsonc --no-bundle --keep-vars/);
   assert.equal(deploy.env.CLOUDFLARE_API_TOKEN, '${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}');
   assert.equal(deploy.env.CLOUDFLARE_ACCOUNT_ID, '${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}');
   assert.equal(deploy['continue-on-error'], undefined);

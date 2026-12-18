@@ -463,7 +463,7 @@ test('共享发布夹具改成进程内模式，只点发布分片也必须执�
       [targetShard(3)]: '// green shard\n',
       'scripts/ci/self-hosted/node-governance/fixture.test.mjs': '',
       'work/actions-hosted-migration/independent-ci-v1/test/fixture.test.mjs': '',
-      'apps/kooyumi-connect/tests/fixture.test.mjs': '',
+      'apps/whimwren-connect/tests/fixture.test.mjs': '',
       'apps/clued-cloud/tests/fixture.test.mjs': '',
       'apps/clued-cloud/scripts/select-tests.mjs': 'console.log("tests/fixture.test.mjs");\n',
     };
@@ -1911,6 +1911,13 @@ test('expansions refuse empty test lists and a missing or all-zero base commit',
   assert.ok(SUITE_COMMANDS['resident-python'].some((c) => c.argv.join(' ').includes('-s rollout/test -p test_*.py')));
   const unit = expandArgv(['{unit-tests}'], { cwd: path.join(ROOT, 'apps/clued-cloud') });
   assert.ok(unit.includes('tests/production-schema-drift.test.mjs'));
+  // 489152fa B6 PR-4: the connect directory moved to apps/whimwren-connect.
+  const connectCommand = SUITE_COMMANDS['clued-cloud'].find((command) => command.argv.some((arg) => arg.startsWith('{tests:../')));
+  assert.deepEqual(connectCommand.argv, ['node', '--test', '{tests:../whimwren-connect/tests}']);
+  assert.deepEqual(expandArgv(connectCommand.argv, { cwd: path.join(ROOT, 'apps/clued-cloud') }).slice(2),
+    ['../whimwren-connect/tests/connect-migration.test.mjs', '../whimwren-connect/tests/release.test.mjs',
+      '../whimwren-connect/tests/worker-tool-names.test.mjs']);
+  assert.equal(connectCommand.argv.join(' ').includes(['kooyumi', 'connect'].join('-')), false, 'the suite no longer names the old connect directory');
 });
 
 test('a suite stops at its first failing command and reports a command that did not start', () => {

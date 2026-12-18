@@ -252,14 +252,14 @@ test('only a change to a release input is something to release', () => {
   for (const file of ['apps/clued-cloud/worker/storage-read-pdf-common.ts', 'apps/clued-cloud/app/confirm/[id]/page.tsx',
     'apps/clued-cloud/package-lock.json', 'apps/clued-cloud/wrangler.production.jsonc', 'apps/clued-cloud/scripts/build-verified.sh',
     'apps/clued-cloud/scripts/generate-agent-contract.mjs', 'apps/clued-cloud/worker/generated/agent-contract.ts',
-    'apps/kooyumi-connect/worker.mjs', 'kernel/host/resource-center-cloud-executor.mjs', 'protocol/agent/agent-contract.md',
+    'apps/whimwren-connect/worker.mjs', 'kernel/host/resource-center-cloud-executor.mjs', 'protocol/agent/agent-contract.md',
     'development/contracts/storage/StorageDemandRenewal.v0.1.json']) {
     assert.equal(isReleaseInput(file), true, file);
   }
   for (const file of ['apps/clued-cloud/tests/production-release-gate.test.mjs', 'apps/clued-cloud/docs/x.md', 'apps/clued-cloud/AGENTS.md',
     'apps/clued-cloud/worker/generated/components.ts', 'config/clued-components.json', 'apps/clued-cloud/scripts/production-release-gate.mjs',
     'apps/clued-cloud/scripts/release-plan.mjs', 'apps/clued-cloud/supabase/ledger/production-history.json', MIGRATION_FILE,
-    'apps/kooyumi-connect/tests/worker.test.mjs', 'apps/kooyumi-connect/README.md', '.github/workflows/whimwren-cloud-production-release.yml',
+    'apps/whimwren-connect/tests/worker.test.mjs', 'apps/whimwren-connect/README.md', '.github/workflows/whimwren-cloud-production-release.yml',
     '.github/workflows/whimwren-migrate-on-main.yml', 'scripts/ci/affected-plan.mjs', 'development/contracts/storage/StorageNormalUse.v0.1.md']) {
     assert.equal(isReleaseInput(file), false, file);
   }
@@ -275,7 +275,7 @@ test('every file the Worker sources import is a release input', async () => {
   const roots = ['apps/clued-cloud/app', 'apps/clued-cloud/lib', 'apps/clued-cloud/worker', 'apps/clued-cloud/db',
     'apps/clued-cloud/schemas', 'apps/clued-cloud/build', 'apps/clued-cloud/vite.config.ts',
     'apps/clued-cloud/scripts/build-pdf-extractor.mjs', 'apps/clued-cloud/scripts/generate-agent-contract.mjs',
-    'apps/kooyumi-connect/worker.mjs', 'apps/kooyumi-connect/build-release.mjs'];
+    'apps/whimwren-connect/worker.mjs', 'apps/whimwren-connect/build-release.mjs'];
   const exceptions = new Set(['config/clued-components.json', 'apps/clued-cloud/worker/generated/components.ts']);
   const source = /\.(?:[cm]?[jt]sx?)$/;
   const queue = [];
