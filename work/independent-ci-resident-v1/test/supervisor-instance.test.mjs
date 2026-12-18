@@ -24,11 +24,13 @@ async function makeSupervisor(t, instrument) {
   await fs.writeFile(path.join(bin, 'companion-supervisor.lock'), '');
   const original = await fs.readFile(new URL('../windows/CompanionSupervisor.cs', import.meta.url), 'utf8');
   // 只把安装位置、诊断和权限环境换成非提权夹具。争锁仍使用真正的 Windows 文件句柄。
-  const fixture = original.replace(/const string FixedRoot = @"[^"]+";/, () => 'const string FixedRoot = @"' + root + '";')
+  // B7-4b: FixedRoot is written as the Whimwren name and derived by NodeName from the program's directory; the fixture
+  // points it at its own temp root (which carries no Whimwren root, so the brand stays clued, the names Clued*).
+  const fixture = original.replace(/public static readonly string FixedRoot = NodeName\(@"[^"]+"\);/, () => 'public static readonly string FixedRoot = @"' + root + '";')
     .replace('string refusal = TokenRefusal();', 'string refusal = null;')
     .replace('if (why != null) throw new SupervisorRefusal(why);', '')
     .replace('Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)', 'SupervisorCore.FixedRoot');
-  assert.ok(fixture.includes('const string FixedRoot = @"' + root + '";'));
+  assert.ok(fixture.includes('public static readonly string FixedRoot = @"' + root + '";'));
   const cs = path.join(root, 'supervisor.cs'), exe = path.join(root, 'supervisor.exe');
   await fs.writeFile(cs, instrument(fixture));
   compile(root, cs, exe);

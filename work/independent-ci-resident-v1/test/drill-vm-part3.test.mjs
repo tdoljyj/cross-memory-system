@@ -140,8 +140,9 @@ test('A7 (K3): the wait goes on until the companion is up too, and the guest rea
   // the guest's read: the companion's definition, the interactive sessions, the start task, the companion's state, its supervisors
   const src = fs.readFileSync(script, 'utf8');
   const read = src.slice(src.indexOf('$script:GuestReadStatus = {'), src.indexOf('function Test-DrillCompanionAfterBoot'));
-  for (const needle of ["GetTask('CluedCIResidentCompanion')", "GetTask('CluedCIResidentCompanionStart')", 'Definition.Principal.LogonType', 'GetInstances(0)',
-    'WTSEnumerateSessions', "Name='CluedCompanionSupervisor.exe'", 'GetOwner', 'companionAfterBoot = $cab']) assert.ok(read.includes(needle), needle);
+  // B7-4b: the guest read writes the Whimwren name and derives the old one for the guest's install root (DrillNodeName).
+  for (const needle of ["GetTask((DrillNodeName 'WhimwrenCIResidentCompanion'))", "GetTask((DrillNodeName 'WhimwrenCIResidentCompanionStart'))", 'Definition.Principal.LogonType', 'GetInstances(0)',
+    'WTSEnumerateSessions', "DrillNodeName 'WhimwrenCompanionSupervisor.exe'", 'GetOwner', 'companionAfterBoot = $cab']) assert.ok(read.includes(needle), needle);
 });
 
 // First review of K3, item 1: the guest read itself comes over PowerShell Direct as the drill administrator, a type 2 logon session with

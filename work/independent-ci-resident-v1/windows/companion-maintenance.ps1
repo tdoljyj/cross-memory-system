@@ -1,6 +1,19 @@
 # Opt-in one-UAC account maintenance. Dot-sourcing defines functions only.
 # Host authorization/GitHub evidence is explicitly a trusted Owner/Root Host
 # statement, never an independent machine proof. Local facts are read here.
+# B7-4b (PLAN-489152fa-B7-4b section 3.1): the node's machine names are written once, as the Whimwren name; the brand of
+# the object is read from where it lives and the old name is derived. One copy per script, held identical by
+# work/independent-ci-resident-v1/test/whimwren-node-rename.test.mjs.
+function NodeName([string]$name, [string]$brand) {
+  if ($brand -ceq 'whimwren') { return $name }
+  $map = @(('WHIMWREN', 'CLUED'), ('Whimwren', 'Clued'), ('whimwren', 'clued'))
+  foreach ($pair in $map) { $name = $name.Replace($pair[0], $pair[1]) }
+  return $name
+}
+function Get-NodeBrand([string]$path) {
+  if (([string]$path) -match '(?i)\\WhimwrenIndependentCI(?:\\|$)') { return 'whimwren' }
+  return 'clued'
+}
 function ConvertFrom-CompanionMaintenanceJson([byte[]]$Bytes) {
   [void][Reflection.Assembly]::Load('System.Web.Extensions, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35')
   $parser=New-Object Web.Script.Serialization.JavaScriptSerializer;$parser.MaxJsonLength=1048576
@@ -58,7 +71,8 @@ function Assert-CompanionMaintenanceHost($Evidence,$Challenge,[DateTimeOffset]$N
   Assert-CompanionMaintenanceFields $Evidence @{contract='clued.companion-maintenance.host/1';trust='OWNER_ROOT_HOST_ATTESTATION';operationId=$Challenge.operationId;nonce=$Challenge.nonce;pid=$Challenge.pid;processStartedAt=$Challenge.processStartedAt;phase=$Challenge.phase;subject=$Challenge.subject;pausedSha256=$Challenge.pausedSha256;coveredWsl=$Challenge.coveredWsl} 'MAINTENANCE_HOST_SUBJECT_MISMATCH'
   Assert-CompanionMaintenanceFresh $Evidence $Now
   $grant=Get-CompanionMaintenanceField $Evidence 'grant'
-  Assert-CompanionMaintenanceFields $grant @{current=$true;status='granted';subject=$Challenge.subject;coveredWsl=$Challenge.coveredWsl;services=@('CluedCIUpgrader','CluedCIResident','CluedCISwapBroker');actions=@('service.stop','service.start','wsl.shutdown','companion.account-switch')} 'MAINTENANCE_CURRENT_GRANT_REQUIRED'
+  $brand=Get-NodeBrand $PSCommandPath
+  Assert-CompanionMaintenanceFields $grant @{current=$true;status='granted';subject=$Challenge.subject;coveredWsl=$Challenge.coveredWsl;services=@((NodeName 'WhimwrenCIUpgrader' $brand),(NodeName 'WhimwrenCIResident' $brand),(NodeName 'WhimwrenCISwapBroker' $brand));actions=@('service.stop','service.start','wsl.shutdown','companion.account-switch')} 'MAINTENANCE_CURRENT_GRANT_REQUIRED'
   foreach($key in @('id','version','receiptRef')){$v=Get-CompanionMaintenanceField $grant $key;if($v -isnot [string] -or $v.Length -lt 1 -or $v.Length -gt 500){throw 'MAINTENANCE_GRANT_RECEIPT_REQUIRED'}}
   Assert-CompanionMaintenanceFresh $grant $Now
   if($RequireInventory){
@@ -184,7 +198,7 @@ function New-CompanionMaintenanceDirectory([string]$Path,[string]$Sddl) {
   try{[Runtime.InteropServices.Marshal]::Copy($binary,0,$sd,$binary.Length);for($i=0;$i -lt 24;$i++){[Runtime.InteropServices.Marshal]::WriteByte($sa,$i,0)};[Runtime.InteropServices.Marshal]::WriteInt32($sa,0,24);[Runtime.InteropServices.Marshal]::WriteIntPtr($sa,8,$sd);if(-not (Invoke-CompanionMaintenanceNative 'CreateDirectoryW' @($Path,$sa))){throw 'MAINTENANCE_DIRECTORY_ATOMIC_CREATE_REFUSED'}}finally{[Runtime.InteropServices.Marshal]::FreeHGlobal($sa);[Runtime.InteropServices.Marshal]::FreeHGlobal($sd)}
 }
 function Get-CompanionMaintenanceLatchDirectory($Subject) {
-  $path='C:\ProgramData\CluedCompanionMaintenance'
+  $path='C:\ProgramData\'+(NodeName 'WhimwrenCompanionMaintenance' (Get-NodeBrand $PSCommandPath))
   foreach($anchor in @('C:\','C:\ProgramData')){Assert-CompanionMaintenanceAcl (Get-Acl -LiteralPath $anchor).Sddl '' -Anchor}
   if(-not (Test-Path -LiteralPath $path)){
     New-CompanionMaintenanceDirectory $path ('O:BAG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;'+$Subject.operatorSid+')')
@@ -200,7 +214,7 @@ function Assert-CompanionMaintenanceNoPending([string]$Directory) {
 }
 function Start-CompanionMaintenanceLatch([string]$Directory,$Subject,[string]$OperationId,[string]$EvidenceDirectory) {
   $path=Join-Path $Directory 'active.json'
-  Write-CompanionMaintenanceNew $path @{contract='clued.companion-maintenance.active/1';machine=[Environment]::MachineName;root='C:\ProgramData\CluedIndependentCI\resident';operationId=$OperationId;subject=$Subject;evidenceDirectory=$EvidenceDirectory;at=[DateTimeOffset]::UtcNow.ToString('o')}
+  Write-CompanionMaintenanceNew $path @{contract='clued.companion-maintenance.active/1';machine=[Environment]::MachineName;root=(NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' (Get-NodeBrand $PSCommandPath));operationId=$OperationId;subject=$Subject;evidenceDirectory=$EvidenceDirectory;at=[DateTimeOffset]::UtcNow.ToString('o')}
   return @{path=$path;sha256=(Get-CompanionMaintenanceHash (Read-CompanionMaintenanceBytes $path))}
 }
 function Assert-CompanionMaintenanceLatch($Context) {
@@ -236,11 +250,13 @@ function Move-CompanionMaintenanceLatch([string]$Source,[string]$Destination){[I
 function Get-CompanionMaintenanceDirectoryEntries([string]$Directory){return ,@([IO.Directory]::EnumerateFileSystemEntries($Directory))}
 function Test-CompanionMaintenanceRecoveryHold([string]$Root) {
   try{
-    if($Root -cne 'C:\ProgramData\CluedIndependentCI\resident'){return $true}
+    $brand=Get-NodeBrand $Root
+    if($Root -cne (NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' $brand)){return $true}
     foreach($anchor in @('C:\','C:\ProgramData')){Assert-CompanionMaintenanceAcl (Get-Acl -LiteralPath $anchor).Sddl '' -Anchor}
-    $directory='C:\ProgramData\CluedCompanionMaintenance'
+    $latchName=NodeName 'WhimwrenCompanionMaintenance' $brand
+    $directory='C:\ProgramData\'+$latchName
     $entries=Get-CompanionMaintenanceDirectoryEntries 'C:\ProgramData'
-    if(@($entries|Where-Object{[string]::Equals([IO.Path]::GetFileName($_),'CluedCompanionMaintenance',[StringComparison]::OrdinalIgnoreCase)}).Count -eq 0){return $false}
+    if(@($entries|Where-Object{[string]::Equals([IO.Path]::GetFileName($_),$latchName,[StringComparison]::OrdinalIgnoreCase)}).Count -eq 0){return $false}
     $held=Open-CompanionMaintenanceEntry $directory $true
     try{
       Assert-CompanionMaintenanceAcl (Get-Acl -LiteralPath $directory).Sddl '' -AllowReadOnlyOthers
@@ -364,7 +380,7 @@ function Assert-CompanionMaintenanceQuietValue($Status,$Upgrade,$Runner,[string]
   if($Runner.state -cne 'Stopped' -or $Runner.pid -ne 0){throw 'MAINTENANCE_RUNNER_NOT_STOPPED'}
 }
 function Assert-CompanionMaintenanceSource([string]$Root,$Subject) {
-  if($Root -cne 'C:\ProgramData\CluedIndependentCI\resident'){throw 'MAINTENANCE_ROOT_REFUSED'}
+  if($Root -cne (NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' (Get-NodeBrand $Root))){throw 'MAINTENANCE_ROOT_REFUSED'}
   $receiptBytes=Read-CompanionMaintenanceBytes ($Root+'\install\install-receipt.json') -Live
   if((Get-CompanionMaintenanceHash $receiptBytes) -cne $Subject.installReceiptSha256){throw 'MAINTENANCE_RECEIPT_CHANGED'}
   $receipt=ConvertFrom-CompanionMaintenanceJson $receiptBytes
@@ -421,7 +437,8 @@ function Assert-CompanionMaintenanceManifestFiles([string]$Directory,$Manifest) 
 }
 function Get-CompanionMaintenanceFallback([string]$Root,$Subject) {
   $service=New-Object -ComObject 'Schedule.Service';$service.Connect()
-  try{$task=$service.GetFolder('\Clued').GetTask('CluedCIResidentCompanionFallback')}catch{if(($_.Exception.HResult -band 0xffff) -in @(2,3)){return @{present=$false}};throw 'MAINTENANCE_FALLBACK_STATE_UNKNOWN'}
+  $brand=Get-NodeBrand $Root
+  try{$task=$service.GetFolder('\'+(NodeName 'Whimwren' $brand)).GetTask((NodeName 'WhimwrenCIResidentCompanionFallback' $brand))}catch{if(($_.Exception.HResult -band 0xffff) -in @(2,3)){return @{present=$false}};throw 'MAINTENANCE_FALLBACK_STATE_UNKNOWN'}
   $definition=$task.Definition;$expected='-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+$Root+'\resident\'+$Subject.residentManifestSha256+'\windows\companion-headless-fallback.ps1"'
   $principal=[string]$definition.Principal.UserId
   if(-not $principal.StartsWith('S-1-')){try{$principal=(New-Object Security.Principal.NTAccount($principal)).Translate([Security.Principal.SecurityIdentifier]).Value}catch{throw 'MAINTENANCE_FALLBACK_CONFIGURATION_UNKNOWN'}}
@@ -533,7 +550,7 @@ function Assert-CompanionMaintenanceHostCommand([string]$Command,$Registration) 
   if(@($values|Select-Object -Unique).Count -ne 3 -or @($values|Where-Object{$_ -gt [uint32]::MaxValue}).Count){throw 'MAINTENANCE_WSLHOST_HANDLES_UNKNOWN'}
 }
 function Get-CompanionMaintenanceTreeRoles([string]$Root,$Processes,$Client) {
-  $supervisor=@($Processes|Where-Object{$_.image -ceq ($Root+'\bin\CluedCompanionSupervisor.exe')});$child=@($Processes|Where-Object{$_.image -ceq ($Root+'\runtime\node.exe')});$keepalive=@($Processes|Where-Object{$_.image -ceq $Client.path});$hostProcess=@($Processes|Where-Object{$_.image -ceq $Client.host.path});$consoles=@($Processes|Where-Object{[string]::Equals($_.image,$Client.console.path,[StringComparison]::OrdinalIgnoreCase)})
+  $supervisor=@($Processes|Where-Object{$_.image -ceq ($Root+'\bin\'+(NodeName 'WhimwrenCompanionSupervisor.exe' (Get-NodeBrand $Root)))});$child=@($Processes|Where-Object{$_.image -ceq ($Root+'\runtime\node.exe')});$keepalive=@($Processes|Where-Object{$_.image -ceq $Client.path});$hostProcess=@($Processes|Where-Object{$_.image -ceq $Client.host.path});$consoles=@($Processes|Where-Object{[string]::Equals($_.image,$Client.console.path,[StringComparison]::OrdinalIgnoreCase)})
   if($supervisor.Count -ne 1 -or $child.Count -ne 1 -or $keepalive.Count -ne 1 -or $hostProcess.Count -ne 1 -or $consoles.Count -gt 3 -or $Processes.Count -ne (4+$consoles.Count) -or $child[0].parent -ne $supervisor[0].pid -or $keepalive[0].parent -ne $child[0].pid -or $hostProcess[0].parent -ne $keepalive[0].pid -or @($Processes|ForEach-Object{$_.pid}|Select-Object -Unique).Count -ne $Processes.Count){throw 'MAINTENANCE_QUALIFIED_PROCESSES_UNKNOWN'}
   $parents=@($child[0],$keepalive[0],$hostProcess[0]);$seen=@{}
   foreach($console in $consoles){if(@($parents|Where-Object{$_.pid -eq $console.parent}).Count -ne 1 -or $seen.ContainsKey([string]$console.parent)){throw 'MAINTENANCE_CONSOLE_PARENT_UNKNOWN'};$seen[[string]$console.parent]=$true}
@@ -544,7 +561,7 @@ function Start-CompanionMaintenanceTreeClock {return [Diagnostics.Stopwatch]::St
 function Wait-CompanionMaintenanceTreeSample {Start-Sleep -Milliseconds 250}
 function Get-CompanionMaintenanceTokenFacts([string]$Root,[long]$ProcessId,$Receipt) {
   if($ProcessId -le 0){throw 'MAINTENANCE_QUALIFIED_PID_UNKNOWN'}
-  $exe=$Root+'\bin\CluedCompanionTaskRegistrar.exe';$held=Open-CompanionMaintenanceEntry $exe $false
+  $exe=$Root+'\bin\'+(NodeName 'WhimwrenCompanionTaskRegistrar.exe' (Get-NodeBrand $Root));$held=Open-CompanionMaintenanceEntry $exe $false
   try{
     if((Get-CompanionMaintenanceHash (Read-CompanionMaintenanceBytes $exe)) -cne $Receipt.companionRegistrarSha256){throw 'MAINTENANCE_TOKEN_READER_NOT_PINNED'}
     $info=New-Object Diagnostics.ProcessStartInfo;$info.FileName=$exe;$info.Arguments='token-facts '+$ProcessId;$info.UseShellExecute=$false;$info.CreateNoWindow=$true;$info.WorkingDirectory='C:\Windows\System32';$info.RedirectStandardOutput=$true;$info.RedirectStandardError=$true
@@ -557,7 +574,7 @@ function Get-CompanionMaintenanceVerifiedCompanionTree([string]$Root,$Subject,[D
   $receipt=Assert-CompanionMaintenanceSource $Root $Subject;$client=Get-CompanionMaintenanceWslClient;$registration=Get-CompanionMaintenanceTargetRegistration $Subject;$clock=Start-CompanionMaintenanceTreeClock
   while($true){
     $processes=Get-CompanionMaintenanceProcesses $Root
-    if(@($processes|Where-Object{$_.image -ceq ($Root+'\bin\CluedCompanionSupervisor.exe')}).Count -ne 1 -or @($processes|Where-Object{$_.image -ceq ($Root+'\runtime\node.exe')}).Count -ne 1 -or @($processes|Where-Object{$_.image -ceq $client.path}).Count -gt 1 -or @($processes|Where-Object{$_.image -ceq $client.host.path}).Count -gt 1){throw 'MAINTENANCE_QUALIFIED_PROCESSES_UNKNOWN'}
+    if(@($processes|Where-Object{$_.image -ceq ($Root+'\bin\'+(NodeName 'WhimwrenCompanionSupervisor.exe' (Get-NodeBrand $Root)))}).Count -ne 1 -or @($processes|Where-Object{$_.image -ceq ($Root+'\runtime\node.exe')}).Count -ne 1 -or @($processes|Where-Object{$_.image -ceq $client.path}).Count -gt 1 -or @($processes|Where-Object{$_.image -ceq $client.host.path}).Count -gt 1){throw 'MAINTENANCE_QUALIFIED_PROCESSES_UNKNOWN'}
     $consoleCount=@($processes|Where-Object{[string]::Equals($_.image,$client.console.path,[StringComparison]::OrdinalIgnoreCase)}).Count
     if($consoleCount -gt 3){throw 'MAINTENANCE_CONSOLE_PARENT_UNKNOWN'}
     if($processes.Count -eq (4+$consoleCount) -and @($processes|Where-Object{$_.image -ceq $client.path}).Count -eq 1 -and @($processes|Where-Object{$_.image -ceq $client.host.path}).Count -eq 1){break}
@@ -604,7 +621,8 @@ function Get-CompanionMaintenanceRegisteredVhd([string]$Distribution) {
 }
 function Assert-CompanionMaintenanceServices($Services,[switch]$Stopped) {
   if($Services -isnot [Array] -or $Services.Count -ne 3){throw 'MAINTENANCE_SERVICE_BASELINE_UNKNOWN'}
-  $expected=@('CluedCIUpgrader','CluedCIResident','CluedCISwapBroker')
+  $brand=Get-NodeBrand $PSCommandPath
+  $expected=@((NodeName 'WhimwrenCIUpgrader' $brand),(NodeName 'WhimwrenCIResident' $brand),(NodeName 'WhimwrenCISwapBroker' $brand))
   for($i=0;$i -lt 3;$i++){
     $before=$Services[$i];if($before.name -cne $expected[$i] -or $before.originallyRunning -isnot [bool] -or $before.stoppedByOperation -isnot [bool]){throw 'MAINTENANCE_SERVICE_BASELINE_UNKNOWN'}
     $now=Get-CompanionMaintenanceService $before.name
@@ -691,7 +709,7 @@ function Read-CompanionMaintenanceContext([string]$ContextFile,[string]$Expected
     $bytes=Read-CompanionMaintenanceBytes $ContextFile;$context=ConvertFrom-CompanionMaintenanceJson $bytes
     Assert-CompanionMaintenanceIdentity $context.subject
     if((Get-CompanionMaintenanceHash $bytes) -cne $ExpectedContextSha256){throw 'MAINTENANCE_CONTEXT_HASH_CHANGED'}
-    Assert-CompanionMaintenanceFields $context @{contract='clued.companion-maintenance.context/1';root='C:\ProgramData\CluedIndependentCI\resident'} 'MAINTENANCE_CONTEXT_SCHEMA_REFUSED'
+    Assert-CompanionMaintenanceFields $context @{contract='clued.companion-maintenance.context/1';root=(NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' (Get-NodeBrand $PSCommandPath))} 'MAINTENANCE_CONTEXT_SCHEMA_REFUSED'
     if($context.operationId -cnotmatch '^[0-9a-f]{64}\z' -or $context.nonce -cnotmatch '^[0-9a-f]{64}\z' -or $context.evidenceDirectory -cne $parent){throw 'MAINTENANCE_CONTEXT_IDENTITY_REFUSED'}
     $process=Get-Process -Id $context.pid -ErrorAction Stop
     if(([DateTimeOffset]$process.StartTime).ToUniversalTime().ToString('o') -cne $context.processStartedAt){throw 'MAINTENANCE_PARENT_PROCESS_CHANGED'}
@@ -852,7 +870,8 @@ function Invoke-CompanionMaintenanceCore([string]$Root,$ExpectedSubject,[string]
   $paused=Get-CompanionMaintenanceHash (Read-CompanionMaintenanceBytes ($Root+'\state\PAUSED.json') -Live)
   $local=Get-CompanionMaintenanceLocal $Root $ExpectedSubject $paused
   $tracked=$local.processes;$running=Get-CompanionMaintenanceWsl;if($running -cnotcontains $ExpectedSubject.wslDistribution){$running+=,$ExpectedSubject.wslDistribution}
-  $services=@();foreach($name in @('CluedCIUpgrader','CluedCIResident','CluedCISwapBroker')){$services+=,(Get-CompanionMaintenanceService $name)}
+  $brand=Get-NodeBrand $Root
+  $services=@();foreach($name in @((NodeName 'WhimwrenCIUpgrader' $brand),(NodeName 'WhimwrenCIResident' $brand),(NodeName 'WhimwrenCISwapBroker' $brand))){$services+=,(Get-CompanionMaintenanceService $name)}
   $receipt=Read-CompanionMaintenanceJson ($Root+'\install\install-receipt.json') -Live
   if($services[0].config.binary -cne $receipt.upgrader.binaryPath -or $services[1].config.binary -cne $receipt.residentBinaryPath -or $services[2].config.binary -cne $receipt.brokerBinaryPath){throw 'MAINTENANCE_SERVICE_BINARY_NOT_INSTALLED'}
   $dropHeld=Open-CompanionMaintenanceEntry $HostDrop $true

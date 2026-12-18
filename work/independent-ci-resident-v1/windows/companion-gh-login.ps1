@@ -7,10 +7,10 @@
 .DESCRIPTION
   The companion used to share the Owner's gh login (a full-scope token in the Windows credential store, also used by the Agent to
   push, open and merge PRs). Replacing that login would break the Agent; so the companion gets a gh configuration of its own:
-    %LOCALAPPDATA%\CluedIndependentCI\companion-gh\gh     GH_CONFIG_DIR of the companion (hosts.yml holds its token)
-    %LOCALAPPDATA%\CluedIndependentCI\companion-gh\home   HOME of the companion: home\.gitconfig points git's credential helper at that
+    %LOCALAPPDATA%\<brand>IndependentCI\companion-gh\gh     GH_CONFIG_DIR of the companion (hosts.yml holds its token)
+    %LOCALAPPDATA%\<brand>IndependentCI\companion-gh\home   HOME of the companion: home\.gitconfig points git's credential helper at that
                                                           gh configuration (build-bundle.ps1 strips every GIT_* variable, not HOME)
-  The supervisor (bin\CluedCompanionSupervisor.exe) sets exactly these two variables for the companion and drops GH_TOKEN and every
+  The supervisor (bin\<brand>CompanionSupervisor.exe) sets exactly these two variables for the companion and drops GH_TOKEN and every
   other GH_* variable; the companion refuses to start unless both are set, hosts.yml holds a classic token (ghp_...) and
   .gitconfig is exactly the text below (src/companion-session.mjs assertGhIsolation: fail closed).
 
@@ -50,10 +50,25 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 $env:PSModulePath = 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules'
 $Git = 'C:\Program Files\Git\cmd\git.exe'
+# B7-4b (PLAN-489152fa-B7-4b section 3.1): the node's machine names are written once, as the Whimwren name; the brand of
+# the object is read from where it lives and the old name is derived. One copy per script, held identical by
+# work/independent-ci-resident-v1/test/whimwren-node-rename.test.mjs.
+function NodeName([string]$name, [string]$brand) {
+  if ($brand -ceq 'whimwren') { return $name }
+  $map = @(('WHIMWREN', 'CLUED'), ('Whimwren', 'Clued'), ('whimwren', 'clued'))
+  foreach ($pair in $map) { $name = $name.Replace($pair[0], $pair[1]) }
+  return $name
+}
+function Get-NodeBrand([string]$path) {
+  if (([string]$path) -match '(?i)\\WhimwrenIndependentCI(?:\\|$)') { return 'whimwren' }
+  return 'clued'
+}
+# The brand of this copy: the root it was installed under (a Whimwren root: whimwren; an old node: clued).
+$Brand = Get-NodeBrand $PSCommandPath
 
 # Shared with companion-headless.ps1 (test-companion-headless.ps1 holds the copies identical).
 function Get-CompanionGhDirs([string]$profileDir) {
-  $base = Join-Path $profileDir 'AppData\Local\CluedIndependentCI\companion-gh'
+  $base = Join-Path $profileDir ('AppData\Local\' + (NodeName 'WhimwrenIndependentCI' $Brand) + '\companion-gh')
   [ordered]@{ base = $base; gh = (Join-Path $base 'gh'); home = (Join-Path $base 'home') }
 }
 # home\.gitconfig, exactly as src/companion-session.mjs companionGitConfig builds it (test-companion-headless.ps1 compares the two).

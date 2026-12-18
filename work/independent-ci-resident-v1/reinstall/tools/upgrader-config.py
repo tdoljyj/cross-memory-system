@@ -12,8 +12,14 @@ inst = json.load(open(os.path.join(REC, 'installation.json'), encoding='utf-8'))
 manifest = json.load(open(os.path.join(REC, 'record-manifest.json'), encoding='utf-8'))
 node = json.load(open(os.path.join(REC, 'acceptance.json'), encoding='utf-8'))['node']
 installer = open(os.path.join(TREE, 'work', 'independent-ci-resident-v1', 'windows', 'install-resident.ps1'), encoding='utf-8').read()
-target = re.search(r"(?m)^\$UpgradeTokenTarget = '([^']+)'", installer).group(1)
-root = re.search(r"(?m)^\$Root = '([^']+)'", installer).group(1)
+# B7-4b: install-resident.ps1 writes the Whimwren spelling and derives the installed one from the brand of the root it runs
+# in ($Root = NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' $Brand); the old literal form is read as before.
+def installed_name(name):
+    m = re.search(r"(?m)^\$" + name + r" = (?:NodeName )?'([^']+)'", installer)
+    return m and m.group(1).replace('Whimwren', 'Clued').replace('whimwren', 'clued').replace('WHIMWREN', 'CLUED')
+target = installed_name('UpgradeTokenTarget')
+root = installed_name('Root')
+assert target and root, ('INSTALLER_ROOTS_NOT_READABLE', target, root)
 cfg = {'contract': 'clued.independent-ci.resident-upgrader-config/1', 'node': node['nodeName'], 'nodeProfileSha256': manifest['nodeProfileSha256'],
        'ownerSid': node['ownerSid'], 'root': root, 'supabaseUrl': inst['supabaseUrl'],
        'publishableKey': inst['publishableKey'], 'confirmOrigin': 'https://kooyumi.pixelgrav.com', 'tokenFile': target,
