@@ -441,13 +441,13 @@ LONG_TERM_HOSTED_JOBS = {
         }
     },
     "whimwren-train-hosted.yml": {
-        # Whimwren rename B4-1: clued-train-hosted.yml -> whimwren-train-hosted.yml; control dc44e31e… -> 3c08d80e….
+        # Whimwren rename B4-1: clued-train-hosted.yml -> whimwren-train-hosted.yml; control dc44e31e… -> 87f731cd….
         # PR-A（PLAN-ji2-gaps-20261201 §5.1）: actions: write + the tick's own GITHUB_TOKEN (was b62d54bc…/b0c4d631…).
         # C1（PLAN-train-queue-chain-20261202）: schedule every ten minutes, reverify trigger dropped (was f07b150f…).
         # F2（PLAN-train-fail-fast-20261203）: workflow_dispatch so a red verdict dispatches a tick (was 0406e00f…).
         # Task 73ec65dd（PLAN-train-executor-credential-20261205 块 C）: id-token: write for the GitHub identity proof (was 928433db…).
         # 癸′（任务 1a84f92a，PLAN-cicd-endstate-v3-20261130 §4.3）: the deleted scaffold workflow leaves the workflow_run triggers.
-        "control_sha256": "3c08d80eec71b4089a506a8d3f6456feb4ce719e08fb420d505e59982ce579a5",
+        "control_sha256": "87f731cd5fec78534bc316d88ec11344779d7d32f6b34d908d24af45f9b5ae07",
         # f6c8dcd7（PLAN-f6c8dcd7-A2 §3.4b）: revoke 作业已删（交接当场发钥匙，新路不再写撤销待办），长期托管作业只剩 tick。
         # Whimwren rename B4-2: tick 在 whimwren-admission 环境、读 WHIMWREN_ADMISSION_* 密钥（was clued-admission /
         # CLUED_ADMISSION_*；was 3d34b02f…）；控制段不变。
