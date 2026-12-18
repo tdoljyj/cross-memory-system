@@ -1,4 +1,7 @@
 import { projectRpcByTool, projectTools } from "./projects";
+// 489152fa B6 PR-3a: every Binding-token prefix check reads the shared rule
+// (old `clued_bnd_` and new `whimwren_bnd_`) from credential-prefix.ts.
+import { BINDING_TOKEN_PREFIXES, hasBindingTokenPrefix, isBindingToken } from "./credential-prefix";
 import { createNativeReadTrace, type NativeReadTrace } from "./native-read-trace";
 import { withCanonicalMcpError } from "./mcp-error-envelope";
 import { handleMcpProfile, mcpProfileTool, McpProfileError, type McpProfile } from "./mcp-profile";
@@ -317,6 +320,7 @@ function bootstrapContract(origin: string, env?: ContinuityEnv) {
         dynamic_client_registration: true,
       },
       binding_token_prefix: "clued_bnd_",
+      binding_token_prefixes_accepted: [...BINDING_TOKEN_PREFIXES],
       token_storage: "hash-only",
       binding_policy: "one independent, revocable, least-privilege binding per authorization instance",
       scopes: ALL_SCOPES,
@@ -648,7 +652,7 @@ async function supabaseRequest(
 
 export function projectionBuilderToken(env: ContinuityEnv) {
   const token = env.WHIMWREN_PROJECTION_BUILDER_TOKEN?.trim();
-  return token?.startsWith("clued_bnd_") ? token : null;
+  return token && hasBindingTokenPrefix(token) ? token : null;
 }
 
 async function projectionBuilderRpc(
@@ -1229,7 +1233,7 @@ async function storageOnboardRuntime(env: ContinuityEnv, token: string) {
 
 async function requireSupabaseUser(request: Request, env: ContinuityEnv) {
   const token = bearerToken(request);
-  if (!token || token.startsWith("clued_bnd_")) {
+  if (!token || hasBindingTokenPrefix(token)) {
     throw new HttpError(401, "A signed-in BeamingFace account is required.");
   }
   const user = (await supabaseRequest(env, "/auth/v1/user", {
@@ -1903,7 +1907,7 @@ function storageReadEnabled(env: Pick<ContinuityEnv, "WHIMWREN_STORAGE_ACCOUNT_V
 
 async function callStorageRead(request: Request, env: ContinuityEnv, args: unknown, tool: "browse" | "content") {
   const token = bearerToken(request);
-  if (!token || !/^clued_bnd_[A-Za-z0-9_-]{32,}$/.test(token)) throw new StorageReadError("storage_read_unavailable");
+  if (!token || !isBindingToken(token)) throw new StorageReadError("storage_read_unavailable");
   const issuer = env.WHIMWREN_STORAGE_CONNECTOR_ISSUER;
   if (!issuer || issuer.length < 32 || !env.WHIMWREN_STORAGE_VAULT_KEYS || !env.WHIMWREN_STORAGE_READ_RECEIPT_KEYS || !env.WHIMWREN_STORAGE_READ_CURSOR_KEY)
     throw new StorageReadError("storage_read_unavailable");
@@ -1938,7 +1942,7 @@ async function callStorageJob(request: Request, env: ContinuityEnv, input: Recor
   projectResult: (value: unknown, input: Record<string, unknown>) => unknown = value => value) {
   if (!storageJobsEnabled(env)) throw new HttpError(404, "Storage jobs are disabled.");
   const token = bearerToken(request);
-  if (!token || !/^clued_bnd_[A-Za-z0-9_-]{32,}$/.test(token)) throw new HttpError(403, "A valid Clued Binding is required.");
+  if (!token || !isBindingToken(token)) throw new HttpError(403, "A valid Clued Binding is required.");
   const jobsRpc=env.WHIMWREN_STORAGE_JOBS_V2==="true"
     ? "clued_storage_jobs_router_v2" : "clued_storage_jobs_v1";
   let raw: unknown;
@@ -2141,7 +2145,7 @@ async function callRpc(
 
   if (name in contextRpcByTool) {
     if (!contextsEnabled(env)) throw new HttpError(404, "Development context is disabled.");
-    if (!token.startsWith("clued_bnd_")) throw new HttpError(403, "Use an explicitly consented BeamingFace connection for development operations.");
+    if (!hasBindingTokenPrefix(token)) throw new HttpError(403, "Use an explicitly consented BeamingFace connection for development operations.");
     const contextInput = { mode: "ordinary", ...payload };
     return await supabaseRequest(env, "/rest/v1/rpc/clued_development_call_v14", {
       method: "POST",
@@ -2153,7 +2157,7 @@ async function callRpc(
     if (!p5TenantWritesEnabled(env)) {
       throw new HttpError(404, "BeamingFace P5 tenant writes are disabled.");
     }
-    if (!token.startsWith("clued_bnd_")) {
+    if (!hasBindingTokenPrefix(token)) {
       throw new HttpError(403, "P5 tenant operations require an independent revocable Agent Binding.");
     }
     const tokenHash = await sha256(token);
@@ -2176,7 +2180,7 @@ async function callRpc(
       }
     : payload;
 
-  if (!token.startsWith("clued_bnd_")) {
+  if (!hasBindingTokenPrefix(token)) {
     return await supabaseRequest(env, "/rest/v1/rpc/clued_oauth_call", {
       method: "POST",
       userToken: token,
@@ -2303,7 +2307,7 @@ async function permissionRejection(error: unknown, name: string, args: unknown,
     // dead/unknown Binding. Only a live connection can request more access.
     // Delegated OAuth has already replaced its bearer with this Binding.
     const token = bearerToken(request);
-    if (!token?.startsWith("clued_bnd_")) return null;
+    if (!hasBindingTokenPrefix(token)) return null;
     let status: unknown;
     try {
       status = await supabaseRequest(env, "/rest/v1/rpc/clued_authorization_status_v12", {
@@ -2389,7 +2393,7 @@ function requestRuleRejection(error: unknown) {
 async function callOwnerRequest(request: Request, env: ContinuityEnv, args: unknown) {
   const token = bearerToken(request);
   if (!token) throw new HttpError(401, "Authorize with BeamingFace OAuth or a Clued Binding Token.");
-  if (!token.startsWith("clued_bnd_")) throw new HttpError(403, "Owner requests require a Clued Agent Binding.");
+  if (!hasBindingTokenPrefix(token)) throw new HttpError(403, "Owner requests require a Clued Agent Binding.");
   let result: unknown;
   try {
     const call = ownerRequestCall(args);
@@ -2423,7 +2427,7 @@ async function callModelDomainTool(request: Request, env: ContinuityEnv,
   }
   const token = bearerToken(request);
   if (!token) throw new HttpError(401, "Authorize with a Clued Binding Token.");
-  if (!token.startsWith("clued_bnd_")) throw new HttpError(403, "Model domain sources require the existing Clued Binding.");
+  if (!hasBindingTokenPrefix(token)) throw new HttpError(403, "Model domain sources require the existing Clued Binding.");
   const tokenHash = await sha256(token);
   try {
     const result = await dispatchModelDomainTool(env, name, args, {
@@ -2471,13 +2475,13 @@ async function callModelDomainTool(request: Request, env: ContinuityEnv,
   }
 }
 
-// IntegrationRuntime §12.3: Binding channel only (a clued_bnd_ token, else 403). The RPCs authenticate
+// IntegrationRuntime §12.3: Binding channel only (a Binding token under either accepted prefix, else 403). The RPCs authenticate
 // the token hash themselves. A rule rejection, before or inside the Receipt, renders as one
 // request_rule shape; authorization denials stay HTTP 403; a Receipt-level conflict is retryable.
 async function callIntegrationTool(request: Request, env: ContinuityEnv, name: IntegrationToolName, args: unknown) {
   const token = bearerToken(request);
   if (!token) throw new HttpError(401, "Authorize with BeamingFace OAuth or a Clued Binding Token.");
-  if (!token.startsWith("clued_bnd_")) throw new HttpError(403, "Integration operations require a Clued Agent Binding.");
+  if (!hasBindingTokenPrefix(token)) throw new HttpError(403, "Integration operations require a Clued Agent Binding.");
   const tokenHash = await sha256(token);
   // The transport facts the Canonical baseline checks (CRV-3) come from this request, never from the
   // caller: an absent MCP-Protocol-Version header means 2025-03-26 (MCP Streamable HTTP).
@@ -2546,7 +2550,7 @@ async function callTool(
     try {
       storageConnectionsInput(args);
       const token = bearerToken(request);
-      if (!token || !/^clued_bnd_[A-Za-z0-9_-]{32,}$/.test(token)) throw new StorageConnectionsError("storage_connections_unavailable");
+      if (!token || !isBindingToken(token)) throw new StorageConnectionsError("storage_connections_unavailable");
       const result = storageConnectionsResult(await supabaseRequest(env, "/rest/v1/rpc/clued_storage_connections_v1", {
         method: "POST", body: JSON.stringify({ p_token_hash: await sha256(token) }), signal: AbortSignal.timeout(10000), redirect: "manual",
       }), offered);
@@ -2594,7 +2598,7 @@ async function callTool(
     if (!storageBinaryEnabled(env)) throw new HttpError(404, "Storage binary upload is disabled.");
     try {
       const token = bearerToken(request);
-      if (!token || !/^clued_bnd_[A-Za-z0-9_-]{32,}$/.test(token)) throw new StorageUploadError("storage_binary_upload_disabled");
+      if (!token || !isBindingToken(token)) throw new StorageUploadError("storage_binary_upload_disabled");
       const result = await uploadBegin(await stagingRuntime(env), await sha256(token), args, new URL(request.url).origin);
       return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result, isError: false };
     } catch (error) {
@@ -2610,7 +2614,7 @@ async function callTool(
     try {
       const input = storageTrashBatchInput(args);
       const token = bearerToken(request);
-      if (!token || !/^clued_bnd_[A-Za-z0-9_-]{32,}$/.test(token)) throw new HttpError(403, "A valid Clued Binding is required.");
+      if (!token || !isBindingToken(token)) throw new HttpError(403, "A valid Clued Binding is required.");
       let result = storageTrashBatchResult(await supabaseRequest(env, "/rest/v1/rpc/clued_storage_trash_batch_v1", {
         method: "POST", body: JSON.stringify({ p_token_hash: await sha256(token), p_input: input }),
       }), input);
@@ -2648,7 +2652,7 @@ async function callTool(
         if (!storageBinaryEnabled(env)) throw new StorageUploadError("storage_binary_upload_disabled");
         if ("content_base64" in m!) {
           const token = bearerToken(request);
-          if (!token || !/^clued_bnd_[A-Za-z0-9_-]{32,}$/.test(token)) throw new StorageUploadError("storage_binary_upload_disabled");
+          if (!token || !isBindingToken(token)) throw new StorageUploadError("storage_binary_upload_disabled");
           // The inline staging_id is derived from (Binding, connection, job_id) by the database, so a
           // retry of the same job reuses its row (ready / consumed) instead of staging an orphan.
           const staged = await stageInline(await stagingRuntime(env), await sha256(token), {
@@ -2819,7 +2823,7 @@ async function callWorkClaimsActive(request: Request, env: ContinuityEnv, scope:
   const token = bearerToken(request);
   if (!token) throw new HttpError(401, "Authorize with BeamingFace OAuth or a Clued Binding Token.");
   const input = { scope };
-  if (!token.startsWith("clued_bnd_")) {
+  if (!hasBindingTokenPrefix(token)) {
     return await supabaseRequest(env, "/rest/v1/rpc/clued_oauth_call", {
       method: "POST",
       userToken: token,
@@ -2860,7 +2864,7 @@ async function withWorkClaims(request: Request, env: ContinuityEnv, name: string
 async function callAgentInboxSummary(request: Request, env: ContinuityEnv, input: Record<string, unknown>) {
   const token = bearerToken(request);
   if (!token) throw new HttpError(401, "Authorize with BeamingFace OAuth or a Clued Binding Token.");
-  if (!token.startsWith("clued_bnd_")) {
+  if (!hasBindingTokenPrefix(token)) {
     return await supabaseRequest(env, "/rest/v1/rpc/clued_oauth_call", {
       method: "POST",
       userToken: token,
@@ -3288,7 +3292,7 @@ function informationFlowHeaders(request: Request, result: unknown, extra: Record
 // are authoritative.
 async function requireNativeBearer(request: Request, env: ContinuityEnv, denial: Record<string, string>) {
   const bearer = bearerToken(request);
-  if (!bearer || bearer.startsWith("clued_bnd_")) {
+  if (!bearer || hasBindingTokenPrefix(bearer)) {
     console.warn(JSON.stringify({
       event: "information_flow_native_route_denied", ...denial, reason: "binding_or_missing_token",
     }));
@@ -3935,7 +3939,7 @@ async function handleContinuityRequestInner(
       if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(request) });
       if (request.method !== "POST") return json({ error: "Method not allowed." }, 405, { allow: "POST, OPTIONS" });
       const token = bearerToken(request);
-      if (!token || !/^clued_bnd_[A-Za-z0-9_-]{32,}$/.test(token)) return json({ error: "An explicitly granted Clued Binding is required." }, 403);
+      if (!token || !isBindingToken(token)) return json({ error: "An explicitly granted Clued Binding is required." }, 403);
       const input = await parseBody(request);
       try {
         const result = await callStorageJob(request, env, input, ctx);
@@ -4111,7 +4115,7 @@ async function handleContinuityRequestInner(
       const { input } = await parseCanonicalBody(request);
       if (url.pathname.endsWith("/owner")) {
         const token = bearerToken(request);
-        if (!token || token.startsWith("clued_bnd_")) throw new HttpError(403, "Sign in as the context owner to manage access.");
+        if (!token || hasBindingTokenPrefix(token)) throw new HttpError(403, "Sign in as the context owner to manage access.");
         await requireSupabaseUser(request, env);
         const result = await supabaseRequest(env, "/rest/v1/rpc/clued_development_owner_v14", {
           method: "POST", userToken: token, body: JSON.stringify({ p_input: input }),
