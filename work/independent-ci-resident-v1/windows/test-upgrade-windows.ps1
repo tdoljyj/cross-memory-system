@@ -85,7 +85,7 @@ Yes ($apply.Contains("[IO.Path]::GetFullPath(`$PSCommandPath) -match `$Installed
 # M5 (ADR 0022 section 4.0, 4.4; T5): the frozen channel never registers the companion task (it may hold the Owner's password):
 # no Register-Companion* function, no RegisterTaskDefinition naming it, no -Action that does; it writes the launch file, and only the
 # notifier task (no password) is registered again. Upgrade, rollback and Recover go through Invoke-WriteCompanionLaunch.
-Yes (-not $applyCode.Contains("RegisterTaskDefinition(`$companionName") -and -not $applyCode.Contains("'WhimwrenCIResidentCompanion'") -and -not $applyCode.Contains('Register-CompanionTask') -and -not $applyCode.Contains('RegisterCompanionTask')) 'apply-never-registers-the-companion-task'
+Yes (-not $applyCode.Contains('RegisterTaskDefinition($companionName') -and -not $applyCode.Contains("RegisterTaskDefinition('WhimwrenCIResidentCompanion'") -and -not $applyCode.Contains('RegisterTaskDefinition($TaskName') -and -not $applyCode.Contains('Register-CompanionTask') -and -not $applyCode.Contains('RegisterCompanionTask')) 'apply-never-registers-the-companion-task'
 Yes (@([regex]::Matches($applyCode, 'RegisterTaskDefinition\(')).Count -eq 1 -and $applyCode.Contains('RegisterTaskDefinition($notifierName') -and $applyCode.Contains("`$notifierName = NodeName 'WhimwrenCIResidentNotifier' `$Brand")) 'apply-registers-only-the-notifier-task'
 Yes ($apply.Contains("[ValidateSet('ReadScm', 'Compile', 'StopServices', 'SwitchScm', 'WriteCompanionLaunch', 'RestartCompanion', 'StartServices', 'Verify')]")) 'apply-action-write-companion-launch'
 $recoverText = $functions['upgrade-apply.ps1:Invoke-Recover']

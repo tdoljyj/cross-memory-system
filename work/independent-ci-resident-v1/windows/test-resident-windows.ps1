@@ -282,7 +282,9 @@ foreach ($var in @('NodeIdentityRefs', 'NodeIdentityKeys')) {
 foreach ($name in @('Get-NodeIdentity', 'ConvertTo-NodeIdentityCanonical')) { Yes ($functions['install-resident.ps1:' + $name] -ceq $functions['verify-resident.ps1:' + $name]) ('identity-function-identical:' + $name) }
 Yes ($installText -match '(?m)^\$SecretTargets = \[ordered\]@\{[^\r\n]+\}') 'present:SecretTargets'; $targetsLine = $Matches[0]
 Yes ($verifyText.Contains($targetsLine)) 'verify-has-the-same-secret-targets'
-Yes ($targetsLine.Contains("'C:\ProgramData\CluedControl\trusted\controller-checks-app.pem'") -and $targetsLine.Contains("'C:\ProgramData\CluedIndependentCI\secrets\ci-admission.token'")) 'secret-targets-are-the-runtime-paths'
+$secretTargets = & ([scriptblock]::Create(($targetsLine -replace '^\$SecretTargets = ', '')))
+$wantedCiToken = $root.Substring(0, $root.Length - '\resident'.Length) + '\secrets\ci-admission.token'
+Yes ($targetsLine.Contains("ciToken = (NodeName 'C:\ProgramData\WhimwrenIndependentCI\secrets\ci-admission.token' `$Brand)") -and $secretTargets.appKey -ceq 'C:\ProgramData\CluedControl\trusted\controller-checks-app.pem' -and $secretTargets.ciToken -ceq $wantedCiToken) 'secret-targets-are-the-runtime-paths'
 Yes ($NodeIdentityKeys.Count -eq 16 -and $NodeIdentityRefs.Count -eq 7) 'identity-keys'
 
 # 4c-2. The node heartbeat token (merge train step 3c-2b, DESIGN.md section 41.6a): its own folder, SYSTEM and Administrators full
@@ -298,7 +300,7 @@ foreach ($case in @(@((Get-HeartbeatDirectorySddl $hbOwner), 0x1200a9, 'director
   Yes ($by['S-1-5-18'] -eq 0x1F01FF -and $by['S-1-5-32-544'] -eq 0x1F01FF) ('heartbeat-acl-system-admins-full:' + $case[2])
   Yes ($by[$hbOwner] -eq $case[1] -and ($by[$hbOwner] -band 0xD0156) -eq 0) ('heartbeat-acl-owner-read-only:' + $case[2])
 }
-Yes ($installText.Contains('[string]$HeartbeatTokenFile') -and $installText.Contains("`$HeartbeatTokenDirectory = 'C:\ProgramData\CluedIndependentCI\resident\secrets\heartbeat'")) 'heartbeat-parameter-and-folder'
+Yes ($installText.Contains('[string]$HeartbeatTokenFile') -and $installText.Contains("`$HeartbeatTokenDirectory = NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident\secrets\heartbeat' `$Brand") -and (NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident\secrets\heartbeat' $Brand) -ceq ($root + '\secrets\heartbeat')) 'heartbeat-parameter-and-folder'
 Yes ($installText.Contains("`$HeartbeatTokenTarget = `$HeartbeatTokenDirectory + '\ci-node-heartbeat.token'")) 'heartbeat-target-is-the-companion-path'
 $hbPlan = $functions['install-resident.ps1:Get-HeartbeatTokenPlan']
 Yes ($hbPlan.Contains("throw 'HEARTBEAT_TOKEN_IS_THE_CI_ADMISSION_TOKEN'") -and $hbPlan.Contains("throw 'HEARTBEAT_TOKEN_IS_THE_UPGRADE_TOKEN'") -and $hbPlan.Contains("throw 'HEARTBEAT_TOKEN_TARGET_EXISTS_NOT_OVERWRITTEN'")) 'heartbeat-plan-refusals'

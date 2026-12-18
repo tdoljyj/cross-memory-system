@@ -600,7 +600,7 @@ function Test-ExecutorAlive([string]$root) {
 # file that does not parse or does not fit the formula reads as arguments $null (matches neither upgrade ordinal).
 function Get-CompanionLaunchFacts([string]$root) {
   $svc = New-Object -ComObject 'Schedule.Service'; $svc.Connect()
-  $task = try { $svc.GetFolder('\Clued').GetTask($TaskName) } catch { $null }
+  $task = try { $svc.GetFolder('\' + (NodeName 'Whimwren' $Brand)).GetTask($TaskName) } catch { $null }
   $file = Join-Path $root 'config\companion-launch.json'
   $l = if (Test-Path -LiteralPath $file -PathType Leaf) { try { ConvertFrom-StrictJson (Read-SmallFile $file 8192 'COMPANION_LAUNCH') 'COMPANION_LAUNCH' } catch { $null } } else { $null }
   $launchArgs = $null; $gen = $null
@@ -752,7 +752,7 @@ function Invoke-RestartCompanion {
   $parts = if ($null -ne $c.arguments) { ConvertFrom-CompanionArguments $Root $c.arguments } else { $null }
   if ($null -eq $parts) { throw 'COMPANION_LAUNCH_REFUSED' }
   $svc = New-Object -ComObject 'Schedule.Service'; $svc.Connect()
-  $task = try { $svc.GetFolder('\Clued').GetTask($TaskName) } catch { $null }
+  $task = try { $svc.GetFolder('\' + (NodeName 'Whimwren' $Brand)).GetTask($TaskName) } catch { $null }
   if ($null -eq $task) { throw 'COMPANION_TASK_MISSING' }
   $script:Touched = $true
   # Every companion process there is now (the upgrade ordinal being replaced, and one of the new upgrade ordinal the supervisor may already
