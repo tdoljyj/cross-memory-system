@@ -52,6 +52,7 @@
   "apps/clued-cloud/tests/context-v2-terminal-restore-db.test.mjs": 6,
   "apps/clued-cloud/tests/continuity-serial-rpc.test.mjs": 1,
   "apps/clued-cloud/tests/continuity.test.mjs": 1,
+  "apps/clued-cloud/tests/credential-prefix-db.test.mjs": 20,
   "apps/clued-cloud/tests/credential-table-privileges-db.test.mjs": 4,
   "apps/clued-cloud/tests/credential-verifier-db.test.mjs": 2,
   "apps/clued-cloud/tests/credential-verifier-later-migrations.test.mjs": 1,
