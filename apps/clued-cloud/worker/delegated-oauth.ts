@@ -1,7 +1,7 @@
 /** OAuth protocol is delegated to the maintained provider; BeamingFace retains live grants. */
 import { OAuthProvider, OAuthError, GrantType, type AuthRequest, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { handleContinuityRequest, publicToolPolicies, type ContinuityEnv } from './continuity';
-import { databaseGatewayToken } from './database-gateway';
+import { databaseGatewayToken, resolveSupabaseConfig } from './database-gateway';
 import { isStorageAgentTool } from './storage-agent-tools';
 import { storageReadTool, storageContentTool } from './storage-read-agent';
 import { storageConnectionsTool } from './storage-connections';
@@ -70,9 +70,9 @@ async function boundedBody(request: Request, maximum: number) {
   return body;
 }
 async function rpc(env: DelegatedOAuthEnv, token: string, name: string, body: Json): Promise<Json> {
-  if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY) throw new AuthorizationFailure(503, '账户服务尚未配置。');
-  const response = await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/${name}`, {
-    method: 'POST', headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+  const supabase = resolveSupabaseConfig(env);
+  const response = await fetch(`${supabase.url}/rest/v1/rpc/${name}`, {
+    method: 'POST', headers: { apikey: supabase.key, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(body), signal: AbortSignal.timeout(15000),
   });
   if (!response.ok) {
@@ -92,8 +92,9 @@ async function rpc(env: DelegatedOAuthEnv, token: string, name: string, body: Js
 async function bindingRpc(env: DelegatedOAuthEnv, name: string, bindingToken: string): Promise<Json> {
   const gatewayToken = databaseGatewayToken(env);
   if (!gatewayToken) throw new AuthorizationFailure(503, '授权服务暂不可用，请稍后重试。');
-  const response = await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/${name}`, {
-    method: 'POST', headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY!, Authorization: `Bearer ${gatewayToken}`, 'Content-Type': 'application/json' },
+  const supabase = resolveSupabaseConfig(env);
+  const response = await fetch(`${supabase.url}/rest/v1/rpc/${name}`, {
+    method: 'POST', headers: { apikey: supabase.key, Authorization: `Bearer ${gatewayToken}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ p_token_hash: await hash(bindingToken) }), signal: AbortSignal.timeout(15000),
   });
   if (!response.ok) {
@@ -121,7 +122,8 @@ async function checkBinding(env: DelegatedOAuthEnv, props: AuthProps): Promise<r
   return props.narrowed === false ? live as string[] : props.scopes.filter(scope => live.includes(scope));
 }
 async function identity(env: DelegatedOAuthEnv, token: string): Promise<{ id: string; email?: string }> {
-  const response = await fetch(`${env.SUPABASE_URL}/auth/v1/user`, { headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY!, Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15000) });
+  const supabase = resolveSupabaseConfig(env);
+  const response = await fetch(`${supabase.url}/auth/v1/user`, { headers: { apikey: supabase.key, Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15000) });
   if (!response.ok) {
     if (transient(response.status)) throw new AuthorizationFailure(503, '账户服务暂不可用，请稍后重试。');
     throw new AuthorizationFailure(401, '登录已失效，请重新登录。');
@@ -160,8 +162,9 @@ function terminalRedirect(auth: AuthRequest, error: string) {
 async function revokeIssuedBinding(env: DelegatedOAuthEnv, bindingId: string) {
   const gatewayToken = databaseGatewayToken(env);
   if (!gatewayToken) throw new AuthorizationFailure(503, '撤销尚未确认，请稍后重试。');
-  const response = await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/clued_authorization_revoke_issuer_v12`, {
-    method: 'POST', headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY!, Authorization: `Bearer ${gatewayToken}`, 'Content-Type': 'application/json' },
+  const supabase = resolveSupabaseConfig(env);
+  const response = await fetch(`${supabase.url}/rest/v1/rpc/clued_authorization_revoke_issuer_v12`, {
+    method: 'POST', headers: { apikey: supabase.key, Authorization: `Bearer ${gatewayToken}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ p_issuer_hash: await hash(env.WHIMWREN_AUTHORIZATION_ISSUER_TOKEN!), p_binding_id: bindingId }),
     signal: AbortSignal.timeout(15000),
   });

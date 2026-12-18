@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { createHash, randomBytes } from 'node:crypto';
 import { build, stop } from 'esbuild';
 import { selectOAuthOrigin } from '../worker/oauth-origin.mjs';
+import { resolveSupabasePublicConfig } from '../app/supabase-public-config.ts';
 
 // Real pinned OAuth provider and application transport; fake DB is deliberately
 // limited to HTTP wiring. SQL authorization is tested separately on PostgreSQL.
@@ -29,7 +30,9 @@ const origin = 'https://clued.example';
 const newOrigin = 'https://kooyumi.example';
 const resource = `${origin}/mcp`;
 const originalFetch = globalThis.fetch;
-function fixture({ dualOrigin = false } = {}) {
+// Production publishes no SUPABASE_* Worker vars; the shared public defaults apply.
+const defaultSupabase = resolveSupabasePublicConfig({});
+function fixture({ dualOrigin = false, unconfigured = false } = {}) {
   const bindings = new Map(); const prepared = new Map(); const calls = []; const background = [];
   const authorizationRequests = new Map(), bindingIssuers = new Map(), fallbackCalls = [];
   const users = new Map([
@@ -41,6 +44,7 @@ function fixture({ dualOrigin = false } = {}) {
   const grantScopes = ['context:read', 'context:write'];
   const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", OAUTH_KV: new MemoryKV(), WHIMWREN_DELEGATED_OAUTH_V12: 'true', WHIMWREN_OAUTH_ORIGIN: origin,
     WHIMWREN_AUTHORIZATION_ISSUER_TOKEN: 'isolated-issuer-test-value', SUPABASE_URL: 'https://db.invalid', SUPABASE_PUBLISHABLE_KEY: 'test-public-key', PROJECT_VIEWS_V2: 'true' };
+  if (unconfigured) { delete env.SUPABASE_URL; delete env.SUPABASE_PUBLISHABLE_KEY; }
   if (dualOrigin) Object.assign(env, { WHIMWREN_ALT_OAUTH_ORIGIN: newOrigin,
     WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN: 'independent-new-issuer-test-value', WHIMWREN_ALT_OAUTH_KV: new MemoryKV() });
   const hash = value => createHash('sha256').update(value).digest('hex');
@@ -55,10 +59,10 @@ function fixture({ dualOrigin = false } = {}) {
   };
   globalThis.fetch = async (url, options = {}) => {
     const name = new URL(url).pathname.split('/').at(-1); const body = options.body ? JSON.parse(options.body) : {};
-    calls.push({ name, body, headers: options.headers });
+    calls.push({ name, body, headers: options.headers, url: String(url) });
     if (['clued_authorization_status_v12', 'clued_authorization_revoke_issuer_v12'].includes(name)) {
       assert.equal(new Headers(options.headers).get('authorization'), 'Bearer test-worker-gateway');
-      assert.equal(new Headers(options.headers).get('apikey'), env.SUPABASE_PUBLISHABLE_KEY);
+      assert.equal(new Headers(options.headers).get('apikey'), env.SUPABASE_PUBLISHABLE_KEY ?? defaultSupabase.key);
     }
     if (name === 'user') {
       const token = new Headers(options.headers).get('Authorization')?.replace(/^Bearer /, '');
@@ -719,6 +723,19 @@ test('consent requires the matching browser cookie and rejects cross-origin POST
     const before = f.calls.length;
     assert.equal((await f.run(`/oauth/decision?request_id=${flow.id}`, { method: 'POST', headers: { ...flow.headers, Origin: 'https://attacker.example', 'Content-Type': 'application/json' }, body: '{}' })).status, 403);
     assert.equal(f.calls.length, before);
+  } finally { globalThis.fetch = originalFetch; }
+});
+test('consent, token exchange and MCP binding checks use the public Supabase defaults when Worker vars are absent', async () => {
+  const f = fixture({ unconfigured: true }); try {
+    const id = await client(f); const flow = await begin(f, id);
+    const token = await approve(f, id, flow);
+    assert.equal((await f.run('/mcp', call(token.access_token, 'clued_record_list'))).status, 200);
+    const names = new Set(f.calls.map(row => row.name));
+    for (const name of ['user', 'clued_authorization_prepare_v12', 'clued_authorization_approve_v12', 'clued_authorization_status_v12']) assert.ok(names.has(name), name);
+    for (const row of f.calls) {
+      assert.equal(new URL(row.url).origin, defaultSupabase.url, row.name);
+      assert.equal(new Headers(row.headers).get('apikey'), defaultSupabase.key, row.name);
+    }
   } finally { globalThis.fetch = originalFetch; }
 });
 test('two consent instances for the same client issue independent simultaneously usable grants', async () => {
