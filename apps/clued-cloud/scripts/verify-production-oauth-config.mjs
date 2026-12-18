@@ -8,6 +8,10 @@
 //   worker/delegated-oauth.ts:40     WHIMWREN_DELEGATED_OAUTH_V12 === 'true' (exact string, not TRUE/1/yes/boolean)
 //   worker/delegated-oauth.ts:47-48  WHIMWREN_OAUTH_ORIGIN: https: and url.origin === the value as written
 //   worker/oauth-origin.mjs:33-34    WHIMWREN_ALT_OAUTH_ORIGIN: same shape, and not the same origin (else 503)
+// Four more console plain-text vars were lost the same way, and with them whole MCP tool groups (publicMcpTools in
+// worker/continuity.ts filters on them): PROJECT_VIEWS_V2 (clued_record_list/record_mutate),
+// WHIMWREN_DEVELOPMENT_CONTEXT_V14 (clued_context*), WHIMWREN_OWNER_REQUESTS_V1 (clued_owner_request) and
+// WHIMWREN_STORAGE_BINARY_V1 (clued_storage_upload_begin). Each must be the exact string 'true'.
 // Every message is production_release_blocked:<code>:<name> and carries names only, never a value.
 import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
@@ -17,6 +21,8 @@ const configFile = new URL('../wrangler.production.jsonc', import.meta.url);
 const FLAG = 'WHIMWREN_DELEGATED_OAUTH_V12';
 const ORIGIN = 'WHIMWREN_OAUTH_ORIGIN';
 const ALT = 'WHIMWREN_ALT_OAUTH_ORIGIN';
+const TOOL_FLAGS = ['PROJECT_VIEWS_V2', 'WHIMWREN_DEVELOPMENT_CONTEXT_V14', 'WHIMWREN_OWNER_REQUESTS_V1',
+  'WHIMWREN_STORAGE_BINARY_V1'];
 
 const block = (code, name) => new Error(`production_release_blocked:${code}:${name}`);
 const exactHttpsOrigin = (value) => {
@@ -38,6 +44,7 @@ export function verifyProductionOAuthConfig(text) {
   const alt = exactHttpsOrigin(vars[ALT]);
   if (!alt) throw block('alt_oauth_origin_invalid', ALT);
   if (alt === origin) throw block('oauth_origin_not_distinct', ALT);
+  for (const name of TOOL_FLAGS) if (vars[name] !== 'true') throw block('tool_flag_missing', name);
   return config;
 }
 
