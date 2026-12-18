@@ -13,18 +13,27 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { loadPolicy, POLICY_PATH, readPolicy, STATE_VARIABLE } from "./merge-admission-policy.mjs";
+import { BOARDING_DEFAULT, loadPolicy, POLICY_PATH, readPolicy, STATE_VARIABLE } from "./merge-admission-policy.mjs";
 import { RECOMMENDED_POLICY_TEXT } from "./merge-admission-policy.fixtures.mjs";
 import { SUITE_COMMANDS } from "./ci-required-selection.mjs";
 import { ADMISSION_MODES } from "./clued-work-admission.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+// Whimwren rename B4 transition (task 3bae5056): the train reads the boarding list from the default branch, so until the pull request
+// that renames clued-boarding.yml to whimwren-boarding.yml lands, the list names both files; a check passes when either file's run of
+// it is green. The new file is not in the repository before that pull request lands; B4 batch 3 drops the old name.
+const BOARDING_TRANSITION_FILES = Object.freeze([".github/workflows/clued-boarding.yml", ".github/workflows/whimwren-boarding.yml"]);
 
 test("policy file: the repository's file loads, and since step 2 it is the recommended table (version 2)", () => {
   const loaded = readPolicy(ROOT);
   assert.deepEqual(loaded.errors, []);
   assert.equal(loaded.policy.version, 2);
-  assert.deepEqual(JSON.parse(JSON.stringify(loaded.policy)), JSON.parse(JSON.stringify(loadPolicy(RECOMMENDED_POLICY_TEXT).policy)));
+  // Whimwren rename B4 transition (task 3bae5056): the file sets `boarding` (the default list's checks, each from the old and the new
+  // boarding workflow file); every other field is the recommended table's.
+  const { boarding, ...rest } = JSON.parse(JSON.stringify(loaded.policy));
+  const { boarding: _default, ...recommended } = JSON.parse(JSON.stringify(loadPolicy(RECOMMENDED_POLICY_TEXT).policy));
+  assert.deepEqual(rest, recommended);
+  assert.deepEqual(boarding, BOARDING_DEFAULT.flatMap((entry) => BOARDING_TRANSITION_FILES.map((workflow) => ({ ...entry, workflow }))));
   const text = fs.readFileSync(path.join(ROOT, POLICY_PATH), "utf8");
   assert.ok(!text.startsWith("\uFEFF"), "no byte order mark");
 });
@@ -59,14 +68,20 @@ test("癸′: the boarding list, the workflows and the train's triggers name no 
   const { policy, errors } = readPolicy(ROOT);
   assert.deepEqual(errors, []);
   // 上车门清单：每一项都指向仓库里现有的工作流文件，文件里有这个名字的作业；没有 hosted- 脚手架作业名。
+  // B4 transition (task 3bae5056): one of the two boarding files is in the repository (the old one before the rename lands, the new one
+  // after); every check has a source in the file that is, and an entry naming a file that is in the repository names one of its jobs.
+  const present = BOARDING_TRANSITION_FILES.filter((file) => fs.existsSync(path.join(ROOT, file)));
+  assert.equal(present.length, 1, `exactly one of ${BOARDING_TRANSITION_FILES.join(", ")} is in the repository`);
   for (const entry of policy.boarding) {
     assert.ok(!entry.job.startsWith("hosted-"), `boarding lists the scaffold job ${entry.job}`);
-    assert.ok(fs.existsSync(path.join(ROOT, entry.workflow)), `boarding names ${entry.workflow}, which is not in the repository`);
+    if (!present.includes(entry.workflow)) continue;
     const names = [...fs.readFileSync(path.join(ROOT, entry.workflow), "utf8").matchAll(/^ {4}name: (.+)$/gm)].map((m) => m[1]);
     assert.ok(names.includes(entry.job), `${entry.workflow} has no job named ${entry.job}`);
   }
-  assert.deepEqual([...new Set(policy.boarding.map((entry) => entry.workflow))], [".github/workflows/clued-boarding.yml"]);
-  assert.deepEqual(policy.boarding.map((entry) => entry.check), ["gitleaks", "trivy", "contract-placement", "affected-tests"]);
+  for (const check of new Set(policy.boarding.map((entry) => entry.check)))
+    assert.ok(policy.boarding.some((entry) => entry.check === check && present.includes(entry.workflow)), `${check} has no source in ${present[0]}`);
+  assert.deepEqual([...new Set(policy.boarding.map((entry) => entry.workflow))], BOARDING_TRANSITION_FILES);
+  assert.deepEqual([...new Set(policy.boarding.map((entry) => entry.check))], ["gitleaks", "trivy", "contract-placement", "affected-tests"]);
   // 脚手架工作流不在仓库里；作业名以 hosted- 开头的只剩三个，都不是脚手架、不进任何清单：合入后迁移的计划作业与
   // 自动发布的判停作业（clued-migrate-on-main.yml，发布路径；任务 57445713）与定向测试作业（clued-targeted-tests.yml，只派发）。
   assert.ok(!fs.existsSync(path.join(workflows, "hosted-required.yml")), "hosted-required.yml is deleted");
