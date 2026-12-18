@@ -460,8 +460,9 @@ def rehearse(cfg, commit, pkg_dir, host, skip_roles=False, template_path=None, l
             if k in plan and plan[k] != v:
                 find('UNINSTALL_PLAN_' + re.sub(r'(?<!^)(?=[A-Z])', '_', k).upper(), value=plan[k])
 
-    # upgrader: an installed upgrader is stopped through SCM by the quiesce, never killed with the processes under the root
-    checks['upgrader'] = {'servicePresent': upgrader_present, 'templateStopsIt': bool(re.search(r"& \$Sc stop " + re.escape(upgrader_name), template))}
+    # upgrader: an installed upgrader is stopped through SCM by the quiesce, never killed with the processes under the root.
+    # B7-4b: the template may name it literally or through $SvcUpgrader (= NodeName 'WhimwrenCIUpgrader' for its brand).
+    checks['upgrader'] = {'servicePresent': upgrader_present, 'templateStopsIt': bool(re.search(r"& \$Sc stop (?:" + re.escape(upgrader_name) + r"\b|\$SvcUpgrader\b)", template))}
     if upgrader_present and not checks['upgrader']['templateStopsIt']:
         find('LAUNCHER_DOES_NOT_STOP_THE_INSTALLED_UPGRADER')
 
