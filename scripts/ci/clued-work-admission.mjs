@@ -77,6 +77,8 @@ import fs from "node:fs";
 import { computeMechanicalPathsProven, parseMechanicalPolicy } from './component-version-integration-policy.mjs';
 import {isDeepStrictEqual} from "node:util";
 import {ACTOR_WORKFLOW,registeredActorTransition as actorSourceTransition} from './clued-standard-runner-actor-source.mjs';
+// B4 batch two transition: the one designated rename of the actor workflow.
+const ACTOR_WORKFLOW_SUCCESSOR='.github/workflows/whimwren-standard-runner-actor-qualification.yml';
 import {PUBLISHER_FILES,registeredPublisherTransition} from "./clued-production-publisher-source.mjs";
 import {PUBLISHER_PR_QUALIFICATION_FILES,registeredPublisherPrQualificationTransition} from "./clued-publisher-qualification-source.mjs";
 import {compileRegisteredWorkflow,registeredWorkflowSource,rolesForSource,roleDefinitionDigest,workflowBlob,parseWorkflowProfiles,WORKFLOW_PROFILES_MAX_BYTES} from "./clued-workflow-profile.mjs";
@@ -1583,7 +1585,9 @@ async function collectWorkflowFindings(readAt, repository, files, headSha, baseS
     const actorKnown=file.filename===ACTOR_WORKFLOW||file.previous_filename===ACTOR_WORKFLOW;
     const actorSource=actorKnown&&file.filename===ACTOR_WORKFLOW&&['added','modified'].includes(file.status)&&
       (file.status==='added'||basePath===file.filename)?actorSourceTransition(file.filename,head):null;
-    if(actorKnown&&!actorSource?.passed)gate.push(`workflow_gate:${file.filename}:actor_Source_FullRoles_not_registered`);
+    // B4 批二过渡：只放行这一对改名（旧名 → 指定新名，且 GitHub 报 renamed）；批三/B7 删。
+    const actorRenamed=file.status==='renamed'&&file.previous_filename===ACTOR_WORKFLOW&&file.filename===ACTOR_WORKFLOW_SUCCESSOR;
+    if(actorKnown&&!actorSource?.passed&&!actorRenamed)gate.push(`workflow_gate:${file.filename}:actor_Source_FullRoles_not_registered`);
     const registeredPublisherTransition = file.filename === PRODUCTION_PUBLISHER_WORKFLOW &&
       registeredPublisherGatedSuccessor(file, head, base, trustedPublisherProfiles());
     const placement=(file.filename===PLACEMENT_WORKFLOW || file.previous_filename===PLACEMENT_WORKFLOW) &&

@@ -3984,6 +3984,34 @@ test('typed manual actor retains exact full Source/FullRole gate while generic P
 });
 
 
+test('B4 batch two transition: admission allows only the designated actor workflow rename',async()=>{
+ // B4 batch two renames clued-standard-runner-actor-qualification.yml to
+ // whimwren-standard-runner-actor-qualification.yml. Only that exact pair,
+ // with status renamed, is admitted without an actor Source; the renamed file
+ // still goes through every other workflow finding (here admission_gate_changed).
+ const oldName=ACTOR_WORKFLOW,newName='.github/workflows/whimwren-standard-runner-actor-qualification.yml';
+ const text=fs.readFileSync(path.join(ROOT,ACTOR_WORKFLOW),'utf8');
+ const fetchWith=map=>fakeFetch(Object.fromEntries(Object.entries(map).map(([key,t])=>[`GET https://api.test/repos/o/r/contents/${key}`,b64text(t)]))).fetchImpl;
+ // (a) old -> new, renamed, same bytes as the current actor workflow: no actor Source finding.
+ const renamed=await workflowFindings(fetchWith({[`${newName}?ref=${HEAD}`]:text,[`${oldName}?ref=${BASE}`]:text}),env(),'o/r',
+  [{filename:newName,status:'renamed',previous_filename:oldName}],HEAD,BASE);
+ assert.equal(renamed.gate.some(f=>f.endsWith(':actor_Source_FullRoles_not_registered')),false,JSON.stringify(renamed));
+ // (b) old -> any other name, renamed: still refused.
+ const otherName='.github/workflows/other-actor.yml';
+ const other=await workflowFindings(fetchWith({[`${otherName}?ref=${HEAD}`]:text,[`${oldName}?ref=${BASE}`]:text}),env(),'o/r',
+  [{filename:otherName,status:'renamed',previous_filename:oldName}],HEAD,BASE);
+ assert.ok(other.gate.includes(`workflow_gate:${otherName}:actor_Source_FullRoles_not_registered`),JSON.stringify(other));
+ // (c) the new name is not a rename: an added new name never triggers actorKnown, so the rule
+ // does not change its findings; a non-renamed entry that still carries previous_filename=old
+ // is refused because the rule requires status renamed.
+ const added=await workflowFindings(fetchWith({[`${newName}?ref=${HEAD}`]:text}),env(),'o/r',
+  [{filename:newName,status:'added'}],HEAD,BASE);
+ const afterImpl=await workflowFindings(fetchWith({[`${newName}?ref=${HEAD}`]:text,[`${newName}?ref=${BASE}`]:text}),env(),'o/r',
+  [{filename:newName,status:'modified',previous_filename:oldName}],HEAD,BASE);
+ assert.ok(afterImpl.gate.includes(`workflow_gate:${newName}:actor_Source_FullRoles_not_registered`),JSON.stringify(afterImpl));
+ assert.equal(added.gate.some(f=>f.endsWith(':actor_Source_FullRoles_not_registered')),false,JSON.stringify(added));
+});
+
 test('trusted admission catalogue reader permits only the profile through 2 MiB and keeps role bounds',async()=>{
   const file='.github/workflows/gitleaks.yml',profilesUrl=new URL('./clued-gated-proof-profiles.json',import.meta.url),
     rolesUrl=new URL('./clued-gated-proof-role-specs.json',import.meta.url),raw=fs.readFileSync(profilesUrl),
