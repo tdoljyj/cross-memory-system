@@ -252,7 +252,7 @@ test('a missing context or action is a tool error that says what to request (Per
       assert.deepEqual(error.missing, { context: `project:${project}`, action: 'write', scope: 'context:write' });
       assert.deepEqual(error.suggested_request.resources, [`permission:project:${project}/write`]);
       assert.equal(error.suggested_request.action, 'connection.permission');
-      assert.match(error.message, /clued_owner_request/);
+      assert.match(error.message, /whimwren_owner_request/);
       assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
     }
     globalThis.fetch = async () => Response.json({ code: '42501', message: 'resource_action_not_authorized' }, { status: 401 });
@@ -531,7 +531,7 @@ test('record tool discovery explains exact confirmation and the actual database 
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
   }), recordEnv);
-  const tool = (await response.json()).result.tools.find(tool => tool.name === 'clued_record_mutate');
+  const tool = (await response.json()).result.tools.find(tool => tool.name === 'whimwren_record_mutate');
   assert.match(tool.description, /authority=user_explicit \(the record's main claim is the Owner's own words in this conversation\) requires user_confirmed=true/);
   assert.match(tool.description, /do not ask the Owner again before writing/);
   const fields = tool.inputSchema.properties.mutation.properties.type_fields.properties;

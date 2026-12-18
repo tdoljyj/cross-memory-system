@@ -6,6 +6,11 @@
 
 type Json = Record<string, unknown>;
 
+// 489152fa B6 batch 1: the refusal text is agent-facing; whole-word known tool
+// names are published as whimwren_* (the registry is filled by the continuity
+// worker at module load; a bare import leaves the text unchanged).
+import { publicToolText } from "./tool-names";
+
 export const PERMISSION_DENIAL_CODES = ['insufficient_scope', 'binding_not_authorized', 'resource_action_not_authorized'] as const;
 
 const CONTEXT = /^(global|profile|project:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
@@ -70,7 +75,7 @@ export function permissionDenial(code: string, toolName: unknown, rawArgs: unkno
     status: 'rejected',
     error: {
       code, category: 'permission',
-      message: `This connection lacks ${action} on ${context}. Call clued_owner_request with suggested_request as is, give the Owner the confirm_url it returns, and once it reads approved_once retry on this same connection. No reconnect is needed; do not send the Owner to /grants. If clued_owner_request refuses it, ask the Owner to reconnect this Host with the permission ticked.`,
+      message: publicToolText(`This connection lacks ${action} on ${context}. Call clued_owner_request with suggested_request as is, give the Owner the confirm_url it returns, and once it reads approved_once retry on this same connection. No reconnect is needed; do not send the Owner to /grants. If clued_owner_request refuses it, ask the Owner to reconnect this Host with the permission ticked.`),
       missing: { context, action, ...(scope ? { scope } : {}) },
       suggested_request: { action: 'connection.permission', resources: [resource], idempotency_key: `${resource}:${day}` },
       ...(role ? { suggested_role: role } : {}),

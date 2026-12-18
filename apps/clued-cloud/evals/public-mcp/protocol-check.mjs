@@ -63,6 +63,16 @@ assert.equal(protectedCall.status, 401);
 assert.match(protectedCall.headers.get("www-authenticate") ?? "", /^Bearer realm="Clued", resource_metadata=/);
 assert.match((await protectedCall.json()).error.message, /Authorize with BeamingFace OAuth or a Clued Binding Token/);
 
+// 489152fa B6 batch 1: tools/call accepts both names; the unauthenticated pair
+// must behave exactly alike (same status, same challenge).
+const publicProtectedCall = await rpc(5, "tools/call", {
+  name: "whimwren_session_resume",
+  arguments: { context_key: "accept-pos-project" },
+}, false);
+assert.equal(publicProtectedCall.status, protectedCall.status, "whimwren_session_resume and clued_session_resume must behave alike");
+assert.equal(publicProtectedCall.status, 401);
+assert.match(publicProtectedCall.headers.get("www-authenticate") ?? "", /^Bearer realm="Clued", resource_metadata=/);
+
 console.log(JSON.stringify({
   status: "PASS",
   protocol_version: initialized.result.protocolVersion,

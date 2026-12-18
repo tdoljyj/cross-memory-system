@@ -37,6 +37,8 @@ assert.equal(new Set(tools.map((tool) => tool.name)).size, tools.length, "tool n
 const internalPattern = /(admin|maintenance|operator|debug|internal)/i;
 for (const tool of tools) {
   assert.equal(typeof tool.name, "string", "tool name must be a string");
+  // 489152fa B6 batch 1: the public boundary lists whimwren_* names only.
+  assert.match(tool.name, /^whimwren_/, `${tool.name}: published tool names must use the whimwren_ prefix`);
   assert.equal(typeof tool.description, "string", `${tool.name}: description missing`);
   assert.match(tool.description, /Required Clued scope|no authenticated Clued scope/i, `${tool.name}: scope statement missing`);
   assert.equal(tool.inputSchema?.type, "object", `${tool.name}: inputSchema must be an object schema`);
@@ -47,6 +49,15 @@ for (const tool of tools) {
   assert.ok(Array.isArray(tool._meta?.["clued/requiredScopes"]), `${tool.name}: required scopes metadata missing`);
   assert.equal(tool._meta?.["clued/scopeEnforcement"], "server-side", `${tool.name}: scope enforcement metadata missing`);
   assert.equal(internalPattern.test(tool.name), false, `${tool.name}: internal tool name exposed`);
+}
+// No known tool name survives in the old clued_ form as a whole word anywhere in
+// the published list (descriptions included); credential prefixes and _meta keys
+// are not tool names and are untouched.
+const serialized = JSON.stringify(tools);
+for (const tool of tools) {
+  const legacy = "clued_" + tool.name.slice("whimwren_".length);
+  const pattern = new RegExp(`(?<![A-Za-z0-9_])${legacy.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9_])`);
+  assert.doesNotMatch(serialized, pattern, `${legacy}: the old tool name must not survive publication`);
 }
 
 if (baselinePath) {

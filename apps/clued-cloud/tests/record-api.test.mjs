@@ -84,8 +84,8 @@ test("keeps project views v2 off by default in API and MCP discovery", async () 
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
   }), baseEnv, ctx);
   const names = (await tools.json()).result.tools.map((tool) => tool.name);
-  assert.equal(names.includes("clued_record_list"), false);
-  assert.equal(names.includes("clued_record_mutate"), false);
+  assert.equal(names.includes("whimwren_record_list"), false);
+  assert.equal(names.includes("whimwren_record_mutate"), false);
 });
 
 test("one fixture preserves canonical id and conclusion across REST, MCP, UI and Markdown", async () => {
