@@ -438,7 +438,7 @@ async function collectInner({ repo = REPO, since, until, exclude = [], api = ghR
   const landedApps = landedPins.length ? new Set(landedPins.flatMap(apps => [...apps])) : undefined;
   const trainApp = landedApps ? [...landedApps][0] : null;
   if (landedApps && (landedApps.size !== 1 || !positive(trainApp))) {
-    fail('main 规则集未给必需检查钉住唯一列车 App：' + LANDED_CHECK, 'train-app-unverified');
+    fail('main 规则集未给必需检查钉住唯一列车 App：' + LANDED_CHECKS.join(' / '), 'train-app-unverified');
   }
   if (await read('/branches/' + MAIN + '/protection', 'getStatus') !== 404) fail('main 存在经典分支保护，无法只用规则集核实必需检查');
   const stagingRules = await list('/rules/branches/' + encodeURIComponent(STAGING), { id: ruleId });

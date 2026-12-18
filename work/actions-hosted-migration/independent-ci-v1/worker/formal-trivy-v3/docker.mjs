@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { canonical, digest } from '../../src/proof.mjs';
 import { IMAGE, LIMITS } from '../required-trivy-v2/plans.mjs';
-import { createArguments, observeUnsignedContainer } from '../verify-once/verify-worker.mjs';
+import { createArguments, observeUnsignedContainer, sweepNonceContainers, VERIFY_NONCE_LABEL, VERIFY_EXECUTION_LABEL } from '../verify-once/verify-worker.mjs';
 
 const check = (ok, code) => { if (!ok) throw Object.assign(new Error(code), { code }); };
 const actualClients = new WeakSet();
@@ -87,13 +87,13 @@ function inspectCache(container, spec, request, name, imageId) {
     && container.Mounts.length === binds.length + scratch.length && Object.keys(h.Tmpfs ?? {}).length === 1
     && h.Tmpfs['/scratch']?.includes('uid=65532') && h.Tmpfs['/scratch'].includes('noexec'), 'CACHE_ONLY_MOUNT_DRIFT');
   check(canonical(container.Config.Entrypoint) === canonical(['/usr/local/bin/trivy']) && canonical(container.Config.Cmd) === canonical(spec.argv ?? spec.args)
-    && container.Config.WorkingDir === '/scratch' && container.Config.Labels?.['clued.verify.nonce'] === request.nonce
-    && container.Config.Labels?.['clued.verify.execution'] === request.executionId
+    && container.Config.WorkingDir === '/scratch' && container.Config.Labels?.[VERIFY_NONCE_LABEL] === request.nonce
+    && container.Config.Labels?.[VERIFY_EXECUTION_LABEL] === request.executionId
     && (container.Config.Env ?? []).every(value => /^(PATH|NODE_VERSION|YARN_VERSION|LANG|LC_ALL|TZ|NODE_OPTIONS|NODE_PATH|HOME|TMPDIR|GODEBUG)=/.test(value))
     && ['NODE_OPTIONS=', 'NODE_PATH=', 'HOME=/scratch', 'TMPDIR=/scratch', 'GODEBUG=http2client=0'].every(wanted => (container.Config.Env ?? []).filter(value => value.split('=')[0] === wanted.split('=')[0]).join('') === wanted), 'CACHE_COMMAND_ENV_DRIFT');
 }
 export async function runCacheContainer({ spec, docker, dockerRootDirectory, deadline, signal }) {
-  const request = executionRequest(deadline), name = 'clued-verify-' + request.nonce;
+  const request = executionRequest(deadline), name = 'whimwren-verify-' + request.nonce;
   let touched = false, id = null, state = null, attached = null, reason = null, cleanupConfirmed = false, image = null;
   try {
     check(Date.now() < deadline && !signal?.aborted, 'AUTHORITY_EXPIRED'); image = await imageReadiness(docker, dockerRootDirectory);
@@ -111,9 +111,11 @@ export async function runCacheContainer({ spec, docker, dockerRootDirectory, dea
   finally {
     if (touched) try {
       const removed = await docker(['rm', '--force', id ?? name]);
-      const ids = await docker(['container', 'ls', '--all', '--no-trunc', '--filter', `label=clued.verify.nonce=${request.nonce}`, '--format', '{{.ID}}']);
+      // Both labels are inventoried: containers created under the legacy clued.verify.nonce label
+      // (before the rename) must be swept too, or they stay as orphans forever.
+      const sweep = await sweepNonceContainers(docker, request.nonce);
       const named = await docker(['container', 'ls', '--all', '--no-trunc', '--filter', `name=^/${name}$`, '--format', '{{.ID}}']);
-      cleanupConfirmed = [removed, ids, named].every(good) && ids.stdout.trim() === '' && named.stdout.trim() === '';
+      cleanupConfirmed = [removed, named].every(good) && sweep.ok && named.stdout.trim() === '';
     } catch { cleanupConfirmed = false; }
   }
   return { contract: 'clued.independent-ci.trivy-cache-execution/1', requestSha256: digest(request), nonce: request.nonce,
