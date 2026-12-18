@@ -1,10 +1,10 @@
 -- B7-2 (task 489152fa, PLAN 第 2 节): 改名窗口内 DB 新旧名字都认。
--- 迁移 20261219000000_whimwren_b7_dual_names_v1.sql 把两类名字扩成新旧都认（expand）：
+-- 迁移 20261219010000_whimwren_b7_dual_names_v1.sql 把两类名字扩成新旧都认（expand）：
 --   1. 暂存引用 stagingRef 白名单四条：旧两条 refs/heads/clued-train/staging{,-hosted} 与新两条
 --      refs/heads/whimwren-train/staging{,-hosted}；.tmp 不得被接受；缺省仍落旧名。
 --   2. 检查名：CHECK 约束与各处名单校验扩成新旧共 9 名（gitleaks/trivy/contract-placement 三个非 kooyumi 名不变，
 --      kooyumi-{work-admission,admission-verified,merge-slot} 与新 whimwren-{work-admission,admission-verified,merge-slot}）。
--- 修前红：这份文件在 20261219000000 之前跑，新名都不在函数体/约束里，下面含 whimwren- 的断言全红。
+-- 修前红：这份文件在 20261219010000 之前跑，新名都不在函数体/约束里，下面含 whimwren- 的断言全红。
 begin;
 create extension if not exists pgtap with schema extensions;
 select plan(26);
