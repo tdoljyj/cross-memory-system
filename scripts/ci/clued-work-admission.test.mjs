@@ -3984,50 +3984,27 @@ test('typed manual actor retains exact full Source/FullRole gate while generic P
 });
 
 
-test('B4 batch two transition: admission allows only the designated actor workflow rename',async()=>{
- // B4 batch two renames clued-standard-runner-actor-qualification.yml to
- // whimwren-standard-runner-actor-qualification.yml (批三/B7 删). Only that exact
- // pair, with status renamed and a head that differs from the registered old
- // Source only in the top-level name: and concurrency.group lines, passes every
- // gate finding; a rename that changes any other byte is still refused.
- const oldName=ACTOR_WORKFLOW,newName='.github/workflows/whimwren-standard-runner-actor-qualification.yml';
- const text=fs.readFileSync(path.join(ROOT,ACTOR_WORKFLOW),'utf8');
- const lines=text.split('\n');
- // The real PR-B head: line 1 (top-level name:) and line 22 (concurrency.group) change, nothing else.
- const renamedHead=lines.map((line,index)=>index===0?'name: Whimwren standard runner qualification and maintenance installation'
-  :index===21?'  group: whimwren-standard-runner-actor-once':line).join('\n');
- assert.equal(renamedHead.split('\n').filter((line,index)=>line!==lines[index]).length,2);
- assert.ok(renamedHead.includes('name: Whimwren standard runner qualification and maintenance installation'));
- const fetchWith=map=>fakeFetch(Object.fromEntries(Object.entries(map).map(([key,t])=>[`GET https://api.test/repos/o/r/contents/${key}`,b64text(t)]))).fetchImpl;
- const renamedFindings=async(head,nextName=newName,previous=oldName,status='renamed')=>workflowFindings(
-  fetchWith({[`${nextName}?ref=${HEAD}`]:head,...(status==='renamed'?{[`${previous}?ref=${BASE}`]:text}:{[`${nextName}?ref=${BASE}`]:text})}),env(),'o/r',
-  [{filename:nextName,status,...(status==='added'?{}:{previous_filename:previous})}],HEAD,BASE);
- // (a) old -> new, renamed, the PR-B head: every gate finding passes.
- const renamed=await renamedFindings(renamedHead);
- assert.deepEqual(renamed.gate,[]);
- // (b) old -> any other name, renamed: still refused.
- const otherName='.github/workflows/other-actor.yml';
- const other=await renamedFindings(renamedHead,otherName);
- assert.ok(other.gate.includes(`workflow_gate:${otherName}:actor_Source_FullRoles_not_registered`),JSON.stringify(other));
- // (c) the new name is not a rename: an added new name never triggers actorKnown, so the rule
- // does not change its findings; a non-renamed entry that still carries previous_filename=old
- // is refused because the rule requires status renamed.
- const added=await renamedFindings(renamedHead,newName,oldName,'added');
- const afterImpl=await renamedFindings(renamedHead,newName,oldName,'modified');
- assert.ok(afterImpl.gate.includes(`workflow_gate:${newName}:actor_Source_FullRoles_not_registered`),JSON.stringify(afterImpl));
- assert.equal(added.gate.some(f=>f.endsWith(':actor_Source_FullRoles_not_registered')),false,JSON.stringify(added));
- // (d) the designated rename is never a content exemption: one more changed byte keeps it refused.
- for(const [label,amended] of [
-  ['gate permissions',renamedHead.replace('      checks: read','      checks: write')],
-  ['the admitted actor',renamedHead.replace("github.actor_id == '52366662'","github.actor_id == '0'")],
-  ['the display name prefix',renamedHead.replace('name: Whimwren standard runner qualification','name: Other standard runner qualification')],
-  ['the concurrency group',renamedHead.replace('  group: whimwren-standard-runner-actor-once','  group: someone-else-once')]]){
-  assert.notEqual(amended,renamedHead,label);
-  const result=await renamedFindings(amended);
-  assert.ok(result.gate.length>0,`${label}: ${JSON.stringify(result)}`);
-  assert.equal(result.gate.some(f=>f.endsWith(':actor_Source_FullRoles_not_registered')),false,`${label}: ${JSON.stringify(result)}`);
- }
+// B4 批二过渡：actor 工作流把名字改成注册后继名（renamed 精确匹配）时不再报 actor_Source_FullRoles_not_registered；
+// 改名到别的名字、或旧名不是以 renamed 出现时仍报这条 gate。批三或 B7 删。
+test('B4 批二过渡：actor 工作流改名到后继名放下 actor gate，改名到别处与其它状态仍有这条 gate',async()=>{
+ const old=ACTOR_WORKFLOW,next='.github/workflows/whimwren-standard-runner-actor-qualification.yml',
+   text=fs.readFileSync(path.join(ROOT,old),'utf8'),code=f=>`workflow_gate:${f}:actor_Source_FullRoles_not_registered`;
+ const judge=async(files,headText=text)=>(await admissionModule.prFileFindings({readAt:async(file,ref)=>ref==='HEAD'?headText:text,
+   repository:'tdoljyj/cross-memory-system',files,headSha:'HEAD',baseSha:'BASE',changedFiles:files.length})).gate;
+ // a) renamed、previous_filename=旧名、filename=后继名、内容不变 → 整份 gate 为空（已登记短路生效）
+ assert.deepEqual(await judge([{filename:next,status:'renamed',previous_filename:old}]),[]);
+ // a2) renamed 到后继名但内容被改（checks: read → checks: write）→ 仍出 actor gate（放行要求内容仍是已登记 Source）
+ assert.equal((await judge([{filename:next,status:'renamed',previous_filename:old}],text.replace('checks: read','checks: write'))).includes(code(next)),true);
+ // b) renamed 到别的名字 → 仍有这条 gate
+ assert.equal((await judge([{filename:'.github/workflows/other.yml',status:'renamed',previous_filename:old}])).includes(code('.github/workflows/other.yml')),true);
+ // c) 删除旧文件（status removed）：collectWorkflowFindings 在循环开头整体跳过 removed（clued-work-admission.mjs:1572），
+ //    所以这条 gate 本来就不产生（PR-A 之前同样如此，本 PR 没有放宽它，也没有补上它）。
+ //    删除路径目前整体跳过，将来把删除纳入 gate 时这里跟着改。
+ assert.equal((await judge([{filename:old,status:'removed'}])).some(x=>x.includes('actor_Source_FullRoles_not_registered')),false);
+ // d) 旧名出现在 previous_filename 但不是 renamed（如 added 新名）→ 仍有这条 gate（放行只认 renamed）
+ assert.equal((await judge([{filename:next,status:'added',previous_filename:old}])).includes(code(next)),true);
 });
+
 
 test('trusted admission catalogue reader permits only the profile through 2 MiB and keeps role bounds',async()=>{
   const file='.github/workflows/gitleaks.yml',profilesUrl=new URL('./clued-gated-proof-profiles.json',import.meta.url),

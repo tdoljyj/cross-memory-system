@@ -35,7 +35,8 @@ test('P5 Worker surface is feature-gated and Binding-only', () => {
   assert.match(continuity, /database_commit_failure/);
   assert.match(continuity, /transport_failure/);
   assert.match(continuity, /require an independent revocable Agent Binding/);
-  assert.match(continuity, /!token\.startsWith\("clued_bnd_"\)/);
+  assert.match(continuity, /!hasBindingTokenPrefix\(token\)/);
+  assert.doesNotMatch(continuity, /startsWith\("clued_bnd_"\)/);
   assert.match(continuity, /bytes\.byteLength > MAX_JSON_BYTES/);
   assert.doesNotMatch(continuity, /as unknown as/);
 });
