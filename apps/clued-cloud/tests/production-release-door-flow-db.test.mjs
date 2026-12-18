@@ -25,7 +25,7 @@ import pg from 'pg';
 
 const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = path.resolve(appRoot, '../..');
-const workflow = (await fs.readFile(path.join(repoRoot, '.github/workflows/clued-cloud-production-release.yml'), 'utf8'))
+const workflow = (await fs.readFile(path.join(repoRoot, '.github/workflows/whimwren-cloud-production-release.yml'), 'utf8'))
   .replace(/\r\n?/g, '\n');
 const psqlFixture = fileURLToPath(new URL('./release-door-psql-fixture.mjs', import.meta.url)).split(path.sep).join('/');
 const REPOSITORY = 'tdoljyj/cross-memory-system';

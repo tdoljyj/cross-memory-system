@@ -53,7 +53,7 @@ kit 的接受文件给角色钉的每个主机工具（`fleetRefs.formalRoles.<�
 - **开机前**（`Assert-DrillServerReady`，宿主闸门、占用与开机之前）：kit 没有 `server` 即拒（`DRILL_KIT_SERVER_STAND_IN_MISSING`，旧 kit 重做）；演练绑定不在即拒（`DRILL_BINDING_CREDENTIAL_MISSING`），
   形状不对即拒（`DRILL_BINDING_CREDENTIAL_REFUSED`）；然后两步：
   1. **同步**（`Sync-DrillServer`）：测试库密码不在即拒，什么都不问（`DRILL_SERVER_DATABASE_CREDENTIAL_MISSING`）；同步脚本 `apps/clued-cloud/scripts/drill-test-sync.mjs` 不在即拒；
-     `drill-server-check.mjs --production-list` 用 `gh` 取 main 上最近一次成功的发布运行（`clued-cloud-production-release.yml`）导出的制品 `clued-production-applied-<run>`，每次 gh 调用试 3 次，
+     `drill-server-check.mjs --production-list` 用 `gh` 取 main 上最近一次成功的发布运行（`whimwren-cloud-production-release.yml`）导出的制品 `clued-production-applied-<run>`，每次 gh 调用试 3 次，
      同一运行号直接用宿主缓存 `D:\clued-drill\production-applied\<run>\`；再调同步脚本：清单、Release 的首装 kit（它的 `record.scope` 决定夹具的项目）、`drill-server.json` 走参数，
      **密码只走标准输入**（不进命令行、环境变量、文件；脚本输出里出现密码也会被替换后才显示）。已一致时只是一次清单比对。
   2. **角色探测**：`drill-server-check.mjs --ready`（令牌经标准输入交给它）先离线核 kit 与 `-From`（`DRILL_KIT_SERVER_NOT_THIS_RELEASE` 等），再发来宾将要发的那一个请求，无应答试 3 次。

@@ -1,7 +1,7 @@
-name: Clued fleet publish
+name: Whimwren fleet publish
 
 # Task 51776de0 (PLAN-51776de0-prB-20261214, framework revision 38): a push to main that changes the node package publishes the
-# package by itself, in the same run as the migrations and the Worker release. Called by clued-migrate-on-main.yml's `fleet` job
+# package by itself, in the same run as the migrations and the Worker release. Called by whimwren-migrate-on-main.yml's `fleet` job
 # only: the called workflow keeps the caller's GITHUB_WORKFLOW_REF, EVENT_NAME, REF, SHA, RUN_ID and RUN_ATTEMPT, so the push-chain
 # subject (release-admission.mjs fleetSubject) is the one the caller's run has, and the Jobs API names this job
 # `fleet / fleet-publish <fleet_key>` (fleet-plan.mjs JOB_PREFIX).

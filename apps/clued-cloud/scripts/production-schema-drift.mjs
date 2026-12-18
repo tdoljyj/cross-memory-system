@@ -86,7 +86,7 @@ alter default privileges in schema public grant all on functions to postgres;
 // that refuses any privilege on any sequence fails here, however it is written.
 export const PLATFORM_IMAGE_GRANTS_SQL = 'grant select on sequence cron.job_jobid_seq to public';
 
-// How the release workflow's migrate mode runs a file (clued-cloud-production-release.yml):
+// How the release workflow's migrate mode runs a file (whimwren-cloud-production-release.yml):
 // one plpgsql EXECUTE inside its own transaction, so transaction control or a
 // trailing SELECT ... INTO fails here as it would there.
 export const MIGRATE_MODE_SQL = `do $apply$ begin execute current_setting('clued.migration_text'); end $apply$`;

@@ -2,7 +2,7 @@
 // Release door v1 (FABLE-release-identity-autonomous-20261119 §1.2;
 // development/contracts/owner-authorization/OwnerCredential.v0.1.md §6.1).
 //
-// Before the deploy and migrate modes of clued-cloud-production-release.yml
+// Before the deploy and migrate modes of whimwren-cloud-production-release.yml
 // change production, the run consumes one use of an Owner Grant for this exact
 // commit (repo:<owner>/<name>/<40-hex sha>) and action (release.production for
 // deploy, migration.production for migrate). For migrate the resources are the

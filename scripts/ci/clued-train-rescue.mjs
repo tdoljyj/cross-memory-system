@@ -1,5 +1,5 @@
 // The train's self-rescue (PLAN-cicd-endstate-v3-20261130 §2.2 己′, §4.4): when the tick on main has failed in the last
-// RESCUE_AFTER_FAILURES completed runs of clued-train-hosted.yml in a row and fails again, the workflow runs one more tick with the
+// RESCUE_AFTER_FAILURES completed runs of whimwren-train-hosted.yml in a row and fails again, the workflow runs one more tick with the
 // newest train code whose tick passed: the head of the newest successful run of this workflow on main. A run's conclusion is the tick on
 // main's (the rescue never turns it green), so a successful run means that code's tick passed, and a rescue tick's own landings never
 // become the code the next rescue picks: a PR that broke the train cannot keep the PR that repairs it from landing, however many PRs
@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 
 export const RESCUE_AFTER_FAILURES = 2;
-const WORKFLOW = 'clued-train-hosted.yml';
+const WORKFLOW = 'whimwren-train-hosted.yml';
 const SHA = /^[0-9a-f]{40}$/;
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 

@@ -1,4 +1,4 @@
-name: Clued Storage read config
+name: Whimwren Storage read config
 
 # StorageFullCapability.v0.1 P1. Configures the production Worker's read tool:
 # provision_keys creates CLUED_STORAGE_READ_RECEIPT_KEYS and
@@ -43,7 +43,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     concurrency:
-      group: clued-storage-read-config
+      group: whimwren-storage-read-config
       cancel-in-progress: false
     steps:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0

@@ -16,7 +16,7 @@ import { newCluster } from './pg-cluster-fixture.mjs';
 //   CI      — 250,000 fixed-seed random facts, the default of this file, run by the required check
 //             migration-verify (suite production-schema in scripts/ci/ci-required-selection.mjs);
 //   nightly — 2,000,000, run by CLUED_INTEGRATION_RUNTIME_PROPERTY_FULL=1, which
-//             .github/workflows/clued-integration-runtime-nightly.yml sets once a day.
+//             .github/workflows/whimwren-integration-runtime-nightly.yml sets once a day.
 // The seed is mulberry32(20260924) (§13.0) and is printed with every failing sample.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIGRATION = '20260926000000_integration_runtime_registry_derivation.sql';

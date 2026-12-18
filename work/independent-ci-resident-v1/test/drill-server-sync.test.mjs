@@ -63,7 +63,7 @@ test('the production list is the latest successful release run\'s on main, downl
   assert.equal(fs.readFileSync(first.file, 'utf8'), appliedText(9001));
   // which run: the release workflow, on main, successful, the newest one
   const list = g.calls[0];
-  for (const [flag, value] of [['--repo', 'tdoljyj/cross-memory-system'], ['--workflow', 'clued-cloud-production-release.yml'], ['--branch', 'main'], ['--status', 'success'], ['--limit', '1']]) {
+  for (const [flag, value] of [['--repo', 'tdoljyj/cross-memory-system'], ['--workflow', 'whimwren-cloud-production-release.yml'], ['--branch', 'main'], ['--status', 'success'], ['--limit', '1']]) {
     assert.equal(list[list.indexOf(flag) + 1], value, flag);
   }
   assert.ok(g.calls.some(a => a[0] === 'run' && a[1] === 'download' && a.includes('clued-production-applied-9001')), JSON.stringify(g.calls));

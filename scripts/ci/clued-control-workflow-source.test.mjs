@@ -168,7 +168,7 @@ test('fixed retirement snapshot authenticates historical objects while the indep
 });
 
 test('the fleet confirmation release workflow matches its exact registered Source blob',()=>{
-  const file='.github/workflows/clued-cloud-production-release.yml';
+  const file='.github/workflows/whimwren-cloud-production-release.yml';
   const publisher=JSON.parse(fs.readFileSync(new URL('scripts/ci/clued-production-publisher-sources.json',root),'utf8'));
   const registered=publisher.workflows[file].sources.find(source=>source.source_kind==='fleet_replay_successor');
   // 文件现 blob 等于注册表登记 blob（钉值只在注册表里出现（条目与 roles 键），测试代码不再存副本）。

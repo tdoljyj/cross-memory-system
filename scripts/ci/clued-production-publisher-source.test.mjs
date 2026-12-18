@@ -8,7 +8,7 @@ import {roleDefinitionDigest,workflowBlob} from './clued-workflow-profile.mjs';
 import {workflowJobs,gateFindings} from './clued-work-admission.mjs';
 const yaml=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url))('yaml');
 const parseYaml=text=>{const d=yaml.parseDocument(text,{uniqueKeys:true});if(d.errors.length)throw d.errors[0];return d.toJS({maxAliasCount:0});};
-const file='.github/workflows/clued-cloud-production-release.yml';
+const file='.github/workflows/whimwren-cloud-production-release.yml';
 const registry=()=>JSON.parse(fs.readFileSync(new URL('./clued-production-publisher-sources.json',import.meta.url),'utf8'));
 const source=(kind='gated_successor')=>registry().workflows[file].sources.find(s=>s.source_kind===kind);
 const roles=text=>{const value=parseYaml(text);return Object.keys(value.jobs).sort().map(job_id=>({job_id,definition_sha256:roleDefinitionDigest(value.jobs[job_id])}));};
@@ -76,7 +76,7 @@ test('publisher compiler: dispatch-only, exact one-shot route, Owner/main gate a
 });
 
 // Migrate on main (Task 7ed7aa16, PLAN-migrate-on-merge-20261201 §1.4): the fleet release may also be called by
-// clued-migrate-on-main.yml; a push call is admitted for migrate, and (task 57445713, PLAN-57445713-3c-open §B3) for deploy
+// whimwren-migrate-on-main.yml; a push call is admitted for migrate, and (task 57445713, PLAN-57445713-3c-open §B3) for deploy
 // or release on the caller's first attempt only; a dispatch still needs the Owner.
 const MIGRATE_ON_MAIN_CONDITION="github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner) || (github.event_name == 'push' && (inputs.mode == 'migrate' || ((inputs.mode == 'deploy' || inputs.mode == 'release') && github.run_attempt == '1'))))";
 const FLEET_RELEASE_CONDITION='!cancelled() && '+MIGRATE_ON_MAIN_CONDITION;
@@ -145,7 +145,7 @@ test('publisher compiler: a synthetic qualification source cannot acquire an env
 // a read-only token, and hands its evidence to the release job. The release job stays the only one with production credentials.
 const REPLAY_JOB='previous-interfaces';
 const REPLAY_CONDITION="inputs.mode == 'preflight' && inputs.fleet_release_run != '' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner";
-const fleetText=()=>fs.readFileSync(new URL('../../.github/workflows/clued-cloud-production-release.yml',import.meta.url),'utf8');
+const fleetText=()=>fs.readFileSync(new URL('../../.github/workflows/whimwren-cloud-production-release.yml',import.meta.url),'utf8');
 const compileFleet=v=>compilePublisherSource(file,fleetText(),{parseYaml:()=>v,source_kind:'fleet_replay_successor',
   accepted_roles:Object.keys(v.jobs).sort().map(job_id=>({job_id,definition_sha256:roleDefinitionDigest(v.jobs[job_id])}))});
 

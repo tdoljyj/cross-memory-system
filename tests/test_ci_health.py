@@ -52,7 +52,7 @@ class CluedCiHealthTests(unittest.TestCase):
 
     def test_hosted_monitor_and_revocation_schedules_stay_independent(self):
         workflows = ROOT / ".github" / "workflows"
-        monitor = (workflows / "clued-ci-health.yml").read_text(encoding="utf-8")
+        monitor = (workflows / "whimwren-ci-health.yml").read_text(encoding="utf-8")
         self.assertIn('cron: "17 */6 * * *"', monitor)
         self.assertIn("runs-on: ubuntu-slim", monitor)
         self.assertIn("  pull_request:\n", monitor)

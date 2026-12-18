@@ -39,10 +39,24 @@ test('all original sources and complete successors roundtrip without losing byte
   assert.equal(wire.schema,'clued.gated-proof-profiles/3');
   assert.equal(decoded.schema,'clued.gated-proof-profiles/2');
   // Task b89cb5ae deleted the two required-tests entries (one Source each) when 丁′ made them main and S push workflows.
-  assert.equal(sources(decoded).length,57);
+  assert.equal(sources(decoded).length,59);
   // The original catalogue still registered the ten workflows deleted later and the two required-tests workflows (at their
   // PR-era bytes); restore them before comparing it.
   const original=structuredClone(decoded),oldRoles=structuredClone(specs);
+  // Whimwren rename B4-1: node22 is registered under its new file name with one more successor, and G4 with one more
+  // successor. Project both back to the original generation: drop each successor (its bytes pinned on disk first) and give
+  // node22 its old key again, so the retired entries restore as before.
+  const NODE22_OLD='.github/workflows/clued-cloud-node22-install.yml',NODE22_NEW='.github/workflows/whimwren-cloud-node22-install.yml';
+  for(const [file,blob] of [[NODE22_NEW,'aaf6b01ade58d3235a744447350376772057b008'],
+    ['.github/workflows/clued-g4-database.yml','12f2966fb15c4bd02227447526362d278428e3b0']]) {
+    assert.equal(original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===blob).length,1,file);
+    assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8')),blob,file);
+    original.workflows[file].accepted_sources=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob!==blob);
+    assert.equal(oldRoles.workflows[file].sources[blob].length,2,file);
+    delete oldRoles.workflows[file].sources[blob];
+  }
+  original.workflows[NODE22_OLD]=original.workflows[NODE22_NEW];delete original.workflows[NODE22_NEW];
+  oldRoles.workflows[NODE22_OLD]=oldRoles.workflows[NODE22_NEW];delete oldRoles.workflows[NODE22_NEW];
   assert.equal(restoreRetiredEntries(original,oldRoles).length,10);
   assert.equal(sources(original).length,79);
   delete original.workflows[REQUIRED_TESTS_SOURCE.file];
@@ -105,18 +119,18 @@ test('all original sources and complete successors roundtrip without losing byte
   original.workflows['.github/workflows/gitleaks.yml'].accepted_sources=original.workflows['.github/workflows/gitleaks.yml'].accepted_sources
     .filter(source=>source.workflow_blob!=='6441fc32b084002de697415ea8343af07816c929');
   // #988: the Linux managed-cache successor of the Node 22 install workflow is a later accepted source, not an original one.
-  const NODE22='.github/workflows/clued-cloud-node22-install.yml',NODE22_BLOB='30e783feb7ab54a578b5ed3b692fa664e00207d1';
+  const NODE22=NODE22_OLD,NODE22_BLOB='30e783feb7ab54a578b5ed3b692fa664e00207d1';
   assert.equal(original.workflows[NODE22].accepted_sources.filter(source=>source.workflow_blob===NODE22_BLOB).length,1);
   original.workflows[NODE22].accepted_sources=original.workflows[NODE22].accepted_sources.filter(source=>source.workflow_blob!==NODE22_BLOB);
   // #1217 R2b: three gated workflows lost their main push trigger; each new byte form is a later additive Source with the
   // roles of the entry it follows, and is the workflow on disk; strip it like the other later successors.
-  const NO_PUSH=[['.github/workflows/clued-cloud-node22-install.yml','a07a290c763654a7aaa749a1c2088d484afc4eed'],
+  const NO_PUSH=[[NODE22_OLD,'a07a290c763654a7aaa749a1c2088d484afc4eed'],
     ['.github/workflows/design-refs.yml','0d5575fdabf9f2e811b893d6a09eb4b36d2e7600'],
     ['.github/workflows/model-program-m2-scoped-consumer.yml','da6c77d5758f8f3e7a124fc3ab667fceebe235f8']];
   for(const [file,blob] of NO_PUSH) {
     const added=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===blob);
     assert.equal(added.length,1,file);
-    assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8')),blob,file);
+    if(file!==NODE22_OLD)assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8')),blob,file);
     original.workflows[file].accepted_sources=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob!==blob);
   }
   assert.equal(sources(original).length,66);

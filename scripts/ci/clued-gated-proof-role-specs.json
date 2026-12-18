@@ -2,7 +2,7 @@
   "schema": "clued.gated-proof-role-specs/2",
   "audit_source": "d21f15888a8a0656e8f594c0ac619b6f4cda01f9",
   "workflows": {
-    ".github/workflows/clued-cloud-node22-install.yml": {
+    ".github/workflows/whimwren-cloud-node22-install.yml": {
       "sources": {
         "033aeb3af58a3913b53b7580abc3e3fe805dffed": [
           {
@@ -35,6 +35,16 @@
           }
         ],
         "a07a290c763654a7aaa749a1c2088d484afc4eed": [
+          {
+            "job_id": "trusted-self-hosted",
+            "definition_sha256": "6eeb3fdc96a9bb8d585021abcefd59f30ad1c95f2ea2c11413aacb310d3e9925"
+          },
+          {
+            "job_id": "untrusted-hosted",
+            "definition_sha256": "dbebc120b727c1fb8692f5853318a728e8ea8a2d03f5f9ec37c367cde0556831"
+          }
+        ],
+        "aaf6b01ade58d3235a744447350376772057b008": [
           {
             "job_id": "trusted-self-hosted",
             "definition_sha256": "6eeb3fdc96a9bb8d585021abcefd59f30ad1c95f2ea2c11413aacb310d3e9925"
@@ -159,6 +169,16 @@
           }
         ],
         "167d55d8f1881126e4b91b9fd667af0c7c12eb76": [
+          {
+            "job_id": "database-gate-trusted-self-hosted",
+            "definition_sha256": "2c823e2759c7794dd851290439d4e6e8d0ec054fadadf9caa43810995c477ac5"
+          },
+          {
+            "job_id": "database-gate-untrusted-hosted",
+            "definition_sha256": "503ed6a669e30378ac53df1f9342cafdde945573f30dc7e689260a2ed6d1bfe9"
+          }
+        ],
+        "12f2966fb15c4bd02227447526362d278428e3b0": [
           {
             "job_id": "database-gate-trusted-self-hosted",
             "definition_sha256": "2c823e2759c7794dd851290439d4e6e8d0ec054fadadf9caa43810995c477ac5"

@@ -38,7 +38,7 @@ export const ACCEPT_NOTICE_RPC = 'clued_fleet_accept_notice_v1';
 // 返回 { prefix: 'g' | 'v' }，是全局判定；发布端在分配版本串之前读它（见下方 versionPrefixReader）。
 export const VERSION_PREFIX_RPC = 'clued_fleet_version_prefix_v1';
 // the release workflow and its mode that open the request (part A adds the mode); its inputs, written here only
-export const RELEASE_WORKFLOW = 'clued-cloud-production-release.yml';
+export const RELEASE_WORKFLOW = 'whimwren-cloud-production-release.yml';
 export const OPEN_MODE = 'fleet-accept';
 export const PUBLIC_CONFIG_SOURCE = 'apps/clued-cloud/app/supabase-public-config.ts';
 export const CALL_TIMEOUT_MS = 30_000;

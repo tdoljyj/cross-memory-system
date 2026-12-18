@@ -1240,7 +1240,7 @@ test('a bootstrap runner script change selects node-governance', () => {
 // the resident's Node suite, and that suite must list the test (it lists every *.test.mjs of the resident's test directory).
 test('a change to a file the node-version naming test scans selects the resident Node suite on both platforms', () => {
   const resident = 'work/independent-ci-resident-v1';
-  const scanned = ['scripts/ci/clued-fleet-accept.mjs', '.github/workflows/clued-cloud-production-release.yml',
+  const scanned = ['scripts/ci/clued-fleet-accept.mjs', '.github/workflows/whimwren-cloud-production-release.yml',
     '.github/actions/ci-temporary-storage/coverage.json', 'apps/clued-cloud/app/merge-queue/page.tsx',
     'apps/clued-cloud/app/merge-queue/train-view.ts', 'apps/clued-cloud/tests/fleet-node-contract-db.test.mjs',
     'apps/clued-cloud/tests/fleet-sub/helper.mjs', 'apps/clued-cloud/supabase/migrations/20261213000000_fleet_version_v2.sql',
@@ -3069,7 +3069,7 @@ test('a local --run without a base commit runs its suite', async (t) => {
 // The release door flow test runs the release workflow's steps and the grant script against a database, so a change to
 // either runs it (FABLE-release-identity-autonomous-20261119 §3.1 tests 8 to 12).
 test('the release workflow and its grant script select the release door flow database test', () => {
-  for (const file of ['.github/workflows/clued-cloud-production-release.yml', 'scripts/ci/clued-release-door.mjs',
+  for (const file of ['.github/workflows/whimwren-cloud-production-release.yml', 'scripts/ci/clued-release-door.mjs',
     'apps/clued-cloud/tests/production-release-door-flow-db.test.mjs', 'apps/clued-cloud/tests/release-door-psql-fixture.mjs']) {
     assert.deepEqual(selectSuites('migration-verify', [file], 'linux').suites, ['production-schema'], file);
   }
@@ -3831,7 +3831,7 @@ function vocabularyTree(t, { forbidden }) {
   fixtureWrite(root, `${resident}/config/naming-vocabulary.json`, JSON.stringify({ contract: 'clued.independent-ci.naming-vocabulary/1', scan: { migrationsFrom: '20261213120001' },
     forbidden: [{ id: 'word', pattern: word, flags: 'i', meaning: 'fixture' }], unrelated: [], legacy: [], pending: {} }));
   fixtureWrite(root, `${resident}/src/a.mjs`, 'export const a = 1;\n');
-  for (const file of ['scripts/ci/clued-fleet-accept.mjs', '.github/workflows/clued-cloud-production-release.yml', '.github/actions/ci-temporary-storage/coverage.json',
+  for (const file of ['scripts/ci/clued-fleet-accept.mjs', '.github/workflows/whimwren-cloud-production-release.yml', '.github/actions/ci-temporary-storage/coverage.json',
     'apps/clued-cloud/app/merge-queue/a.mjs', 'apps/clued-cloud/supabase/migrations/README.md']) fixtureWrite(root, file, 'ok\n');
   fixtureWrite(root, 'apps/clued-cloud/tests/fleet-x.test.mjs', forbidden ? `const x = '${word}';\n` : 'const x = 1;\n');
   fixtureGit(root, 'init', '--quiet');
@@ -3937,7 +3937,7 @@ test('e4117208: fleet-publish-chain is selected by every TOOLS entry and every f
   assert.ok(TOOLS.length === 3 && files.length > TOOLS.length);
   const missed = files.filter((file) => !selectSuites('ci-suites', [file]).suites.includes('fleet-publish-chain'));
   assert.deepEqual(missed, [], 'files of the package no pattern of fleet-publish-chain selects');
-  for (const input of ['apps/clued-cloud/supabase/migrations/20261002220000_owner_grants_v1.sql', '.github/workflows/clued-fleet-publish.yml']) {
+  for (const input of ['apps/clued-cloud/supabase/migrations/20261002220000_owner_grants_v1.sql', '.github/workflows/whimwren-fleet-publish.yml']) {
     assert.ok(selectSuites('ci-suites', [input]).suites.includes('fleet-publish-chain'), input);
   }
   // Task 00d4a449: the rehearsal and the prereq-cache world are two files, each alone in a shard (soloShard, perFile).

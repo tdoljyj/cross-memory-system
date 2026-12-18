@@ -7,8 +7,8 @@ import { createHash } from "node:crypto";
 // Preserve the seven recurring application consumers as a compatibility subset;
 // repository-wide checks below also cover control and production source.
 export const APPLICATION_WORKFLOWS = [
-  "clued-cloud-node22-install.yml",
-  "clued-integration-runtime-nightly.yml",
+  "whimwren-cloud-node22-install.yml",
+  "whimwren-integration-runtime-nightly.yml",
   "clued-g4-database.yml",
   "information-flow-e2e.yml",
   "public-mcp-protocol.yml",
@@ -288,7 +288,7 @@ export function repositoryTemporaryStorageFindings(document, name, audit, contex
     const workingDirectories = [document.defaults?.run?.["working-directory"], job.defaults?.run?.["working-directory"], ...steps.map(s => s["working-directory"])];
     if (workingDirectories.some(value => SHARED_TEMP_ROOT.test(String(value ?? "")))) findings.push(`${label}: shared temporary working directory`);
     if (classification.mode === "no-temp-writes") {
-      if (name !== "clued-ci-runner-heartbeat.yml" || !["windows-route", "linux-route"].includes(id) ||
+      if (name !== "whimwren-ci-runner-heartbeat.yml" || !["windows-route", "linux-route"].includes(id) ||
           stepFingerprint(steps) !== classification.step_sha256) {
         findings.push(`${label}: read-only route probe changed; its no-write review is invalid`);
       }

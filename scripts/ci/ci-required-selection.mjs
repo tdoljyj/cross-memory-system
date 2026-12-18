@@ -73,7 +73,7 @@ const RESIDENT_AND_SOURCE = ['work/independent-ci-resident-v1/**', 'work/actions
 // resident's tree: a change to one runs the resident's Node suite, which lists every file of the resident's test directory.
 // The test's own scan paths are the list (ci-required-selection.test.mjs checks one file of each); the scripts/ci file and
 // .github/actions/** are selected by their own patterns.
-export const NAMING_SCAN_INPUTS = ['.github/workflows/clued-cloud-production-release.yml', 'apps/clued-cloud/app/merge-queue/**',
+export const NAMING_SCAN_INPUTS = ['.github/workflows/whimwren-cloud-production-release.yml', 'apps/clued-cloud/app/merge-queue/**',
   'apps/clued-cloud/tests/fleet-*', 'apps/clued-cloud/tests/fleet-*/**',
   'apps/clued-cloud/supabase/migrations/*fleet*', 'apps/clued-cloud/supabase/migrations/*merge_train*'];
 
@@ -102,7 +102,7 @@ const GENERATED_OUTPUTS = [...new Set([...PINNED_REGISTRY_PATHS, ...generatedFil
 // tests run in no other required check; a verifier rewrite (20261108161615) once left every scan start refused in
 // production. The scan start (both providers) end to end; one reader of whether a role row has started; the
 // Integration Runtime derivation and its 250,000 fixed-seed random facts, the CI half of IntegrationRuntime v0.1.8
-// §13.2 P2 (c) (the nightly 2,000,000 is clued-integration-runtime-nightly.yml); the database security hygiene,
+// §13.2 P2 (c) (the nightly 2,000,000 is whimwren-integration-runtime-nightly.yml); the database security hygiene,
 // which stops its own embedded PostgreSQL servers and so runs without --test-force-exit.
 const MIGRATION_DB_TESTS = ['apps/clued-cloud/tests/ci-scan-start-native-db.test.mjs', 'apps/clued-cloud/tests/ci-scan-start-batch-key-db.test.mjs',
   'apps/clued-cloud/tests/fleet-delivery-release-db.test.mjs', 'apps/clued-cloud/tests/fleet-delivery-release-db-2.test.mjs',
@@ -272,7 +272,7 @@ export const SUITES = {
     // PostgreSQL with every migration and real child processes; only gh is a shim. It runs on what the chain is made of: the package
     // tree (resident tree, scripts/ci), the three files fleet-plan.mjs TOOLS names (the publish workflow, the migrate workflow, the accept
     // script) and the migrations. ci-required-selection.test.mjs holds that every TOOLS entry and every selectTree file selects it.
-    'fleet-publish-chain': [...RESIDENT_AND_SOURCE, '.github/workflows/clued-fleet-publish.yml', '.github/workflows/clued-migrate-on-main.yml',
+    'fleet-publish-chain': [...RESIDENT_AND_SOURCE, '.github/workflows/whimwren-fleet-publish.yml', '.github/workflows/whimwren-migrate-on-main.yml',
       '.github/workflows/contract-placement.yml', '.github/workflows/gitleaks.yml', '.github/workflows/trivy.yml',
       'apps/clued-cloud/worker/ci-connection-renew.contract.json', 'config/clued-mechanical-files.json',
       'apps/clued-cloud/supabase/migrations/**', 'apps/clued-cloud/package-lock.json', 'apps/clued-cloud/app/supabase-public-config.ts',
@@ -324,7 +324,7 @@ export const SUITES = {
       // sync script imports its generated client, scripts/generated/drill-pg.mjs).
       'apps/clued-cloud/scripts/drill-test-sync.mjs', 'apps/clued-cloud/scripts/generated/drill-pg.mjs', 'apps/clued-cloud/scripts/release-migration-compat.mjs',
       // The release door flow test runs the release workflow steps and the grant script (FABLE-release-identity-autonomous §3.1).
-      '.github/workflows/clued-cloud-production-release.yml', 'scripts/ci/clued-release-door.mjs',
+      '.github/workflows/whimwren-cloud-production-release.yml', 'scripts/ci/clued-release-door.mjs',
       'work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs',
       'apps/clued-cloud/tests/production-schema-drift.test.mjs', ...MIGRATION_DB_TESTS, ...AUTHORIZATION_DB_TESTS, ...MIGRATION_DB_TEST_INPUTS, 'apps/clued-cloud/package.json',
       'apps/clued-cloud/package-lock.json',
