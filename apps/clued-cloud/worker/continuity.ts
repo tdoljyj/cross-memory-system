@@ -1843,7 +1843,7 @@ function publishText(value: unknown): unknown {
 }
 
 function publicForm<T extends { name: string }>(tool: T): T {
-  return { ...publishText(tool), name: publicToolName(tool.name) } as T;
+  return { ...(publishText(tool) as T), name: publicToolName(tool.name) };
 }
 
 // The handler-appended profile tool, in the same public form (computed once).
