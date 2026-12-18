@@ -146,3 +146,19 @@ test('B7-1a 双认：TRAIN_LOGINS 同时列旧 login 与新 login（旧名留到
   for (const login of ['clued-ci-checks-turing-20261018[bot]', NEW_CI_BOT, 'clued-admission[bot]', NEW_BOT])
     assert.ok(TRAIN_LOGINS.includes(login), login);
 });
+
+// B7-1a：evaluatePush 的 main 推送门（clued-tree-reuse.mjs:219）认新旧 login，陌生 login 拒。修前：新 login 得到 push_context_not_eligible。
+test('B7-1a dual name: evaluatePush admits a main push by the new executor login, and refuses a stranger login', async () => {
+  const { evaluatePush } = await import('./clued-tree-reuse.mjs');
+  const calls = [];
+  const down = async (url) => { calls.push(url); return reply(404, {}); };
+  for (const login of ['clued-admission[bot]', NEW_BOT]) {
+    calls.length = 0;
+    const got = await evaluatePush(env({ GITHUB_REF: 'refs/heads/main', GITHUB_ACTOR: login }), down);
+    assert.notEqual(got.reason, 'push_context_not_eligible', `${login}: ${JSON.stringify(got)}`);
+    assert.ok(calls.length > 0, `${login} reached the API reads`);
+  }
+  calls.length = 0;
+  const stranger = await evaluatePush(env({ GITHUB_REF: 'refs/heads/main', GITHUB_ACTOR: 'whimwren-stranger[bot]' }), down);
+  assert.deepEqual([stranger.run_heavy, stranger.reason, calls.length], [true, 'push_context_not_eligible', 0]);
+});

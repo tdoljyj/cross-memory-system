@@ -216,7 +216,7 @@ export async function evaluatePush(env, fetchImpl = fetch, { reportProof = null,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
   if (env.GITHUB_EVENT_NAME !== 'push') return fallback('pr_and_dispatch_always_run');
   if (env.GITHUB_REF !== 'refs/heads/main' ||
-    ![env.GITHUB_REPOSITORY_OWNER, EXECUTOR_LOGIN].includes(env.GITHUB_ACTOR) ||
+    ![env.GITHUB_REPOSITORY_OWNER, ...EXECUTOR_LOGINS].includes(env.GITHUB_ACTOR) ||
     !SHA.test(env.GITHUB_SHA) || !Object.hasOwn(TARGETS, env.REUSE_WORKFLOW ?? '') ||
     !/^[\w.-]+\/[\w.-]+$/.test(env.GITHUB_REPOSITORY ?? '') ||
     env.GITHUB_REPOSITORY.split('/')[0] !== env.GITHUB_REPOSITORY_OWNER || !env.GITHUB_TOKEN) {
