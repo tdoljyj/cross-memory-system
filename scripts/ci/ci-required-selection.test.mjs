@@ -1120,11 +1120,21 @@ test('a change to a file a pinned registry holds runs the pinned-registry check'
     'apps/clued-cloud/app/supabase-public-config.ts', 'config/clued-components.json', 'scripts/clued_components.py',
     'protocol/agent/agent-contract.md', 'apps/clued-cloud/worker/generated/pdf-cmaps.ts', 'apps/clued-cloud/scripts/generate-pdf-cmaps.mjs',
     'apps/clued-cloud/app/imprints/imprint-suggestions.ts', 'apps/clued-cloud/supabase/migrations/20261016124233_imprint_auto_domains_v1.sql',
-    'scripts/build_claude_code_plugin.py', 'skills/whimwren/SKILL.md', 'integrations/claude-code/clued/skills/whimwren/SKILL.md']) {
+    'scripts/build_claude_code_plugin.py', 'skills/whimwren/SKILL.md', 'integrations/claude-code/whimwren/skills/whimwren/SKILL.md']) {
     assert.ok(selectSuites('ci-suites', [file]).suites.includes('pinned-registries'), file);
   }
   assert.equal(selectSuites('ci-suites', ['docs/README.md']).suites.includes('pinned-registries'), false);
   assert.deepEqual(SUITE_COMMANDS['pinned-registries'][0].argv, ['node', 'scripts/ci/check-pinned-registries.mjs', '--base', '{base}']);
+});
+
+// B6 PR-5: the install-side packages moved to whimwren directories; the component and test selection follows the new paths.
+test('the Whimwren plugin bundle and the Codex package validator select the component suite under their new paths', () => {
+  const bundle = selectSuites('ci-suites', ['plugins/whimwren/build_bundle.py']);
+  assert.ok(bundle.suites.includes('components'));
+  assert.ok(SUITE_COMMANDS.components.some(c => c.argv.includes('plugins/whimwren/test_build_bundle.py')));
+  assert.ok(SUITE_COMMANDS.components.every(c => !c.argv.some(a => a.includes('plugins/kooyumi'))));
+  assert.ok(selectSuites('ci-suites', ['integrations/codex/whimwren/validate-package.mjs']).suites.includes('components'));
+  assert.equal(selectSuites('ci-suites', ['plugins/kooyumi/build_bundle.py']).suites.includes('components'), false);
 });
 
 // Task 700f2b68 (PLAN-main-red-real-repo-20261124 §4.3, PR-A): a check that compares with the base gets it from the command

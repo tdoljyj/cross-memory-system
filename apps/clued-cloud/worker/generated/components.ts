@@ -23,7 +23,7 @@ export const CLUED_COMPONENT_VERSIONS: Readonly<Record<string, string>> = {
   "script.handover-external-journal": "1.0.2",
   "script.handover-external-register": "1.0.3",
   "script.workflow-source-profile": "1.0.10",
-  "script.whimwren-plugin-bundle": "1.0.3",
+  "script.whimwren-plugin-bundle": "1.0.4",
   "script.storage-google-redirect-cutover": "1.0.1",
   "script.storage-zip": "1.0.0",
   "script.production-publisher-source": "1.0.0",
