@@ -442,6 +442,8 @@ export const SUITE_COMMANDS = {
     { cwd: '.', argv: [PYTHON, 'scripts/ci/component-version-integration.test.py'] },
     // The Skill publishing entries refuse a changed Skill under its released version (ComponentVersioning v0.4).
     { cwd: '.', argv: [PYTHON, '-m', 'unittest', 'scripts/test_update_clued_skills.py', 'plugins/whimwren/test_build_bundle.py'] },
+    // The Codex local plugin's package validator (it was on the uncovered list; B6 PR-5 moved it to integrations/codex/whimwren).
+    { cwd: '.', argv: ['node', '--test', 'integrations/codex/whimwren/validate-package.test.mjs'] },
     // VERSION and its git tag agree (ComponentVersioning v0.2; the checkout has full history).
     { cwd: '.', argv: [PYTHON, 'scripts/ci/clued_release_tags.py', 'check'] },
     { cwd: '.', argv: [PYTHON, '-m', 'unittest', 'scripts/ci/test_clued_release_tags.py'] },
