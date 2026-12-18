@@ -124,7 +124,16 @@ test("hook loader: the install dir is the Whimwren name, the old Clued dir is st
 // itself (the resident root: under ...\WhimwrenIndependentCI\ it is whimwren, otherwise clued) and the old name is derived.
 const POWERSHELL = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
 const CSC = "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe";
-const BRAND_PS1 = ["install-resident.ps1", "uninstall-resident.ps1", "verify-resident.ps1", "upgrade-apply.ps1"].map((n) => `windows/${n}`);
+// Every Windows script that names a machine object: the four the install, uninstall, verify and the frozen upgrade channel
+// run, and the companion, fleet and Owner tools gamma-a converted (PLAN section 2.2 A "Windows resident" and "fleet tools").
+const BRAND_PS1 = ["install-resident.ps1", "uninstall-resident.ps1", "verify-resident.ps1", "upgrade-apply.ps1",
+  "companion-headless.ps1", "companion-gh-login.ps1", "companion-headless-fallback.ps1", "companion-maintenance.ps1",
+  "probe-companion-headless.ps1", "first-install-host.ps1", "fleet-reinstall-interactive.ps1", "prepare-companion-account.ps1",
+  "remove-companion-account.ps1", "replace-heartbeat-token.ps1", "rearm-resident.ps1", "request-upgrade.ps1"].map((n) => `windows/${n}`);
+// The Windows scripts gamma-a looked at that carry no machine name of their own: parse and ASCII only.
+const PLAIN_PS1 = ["windows/wsl-client.ps1", "windows/read-pool-tags.ps1"];
+// The Windows test scripts whose old-name assertions gamma-a brought to the brand-derived code: parse and ASCII too.
+const TEST_PS1 = ["windows/test-upgrade-windows.ps1", "windows/test-resident-windows.ps1", "windows/test-job-host.ps1", "windows/test-companion-headless.ps1"];
 const BRAND_CS = ["CompanionJobHost.cs", "CompanionSupervisor.cs", "CompanionTaskRegistrar.cs", "ResidentServiceHost.cs", "RunnerSlotSupervisor.cs", "SwapBroker.cs", "UpgraderServiceHost.cs"].map((n) => `windows/${n}`);
 const OLD_NODE = () => /\bClued(?:IndependentCI|CI[A-Za-z0-9-]*|Resident[A-Za-z0-9-]*|Companion[A-Za-z0-9]*|Dev-Linux|Linux|RunnerSlots|RunnerHook|SpoolArchive[A-Za-z0-9]*|RehearsalLocks|MachineWslClient|Session0Scm[A-Za-z0-9]*|WindowsFormalEntry[A-Za-z0-9]*|RootUacControl[0-9]*|NodeAuthority[0-9]*|LocalTransport[0-9]*|Qualification[0-9]+|CacheQualification[0-9]+|FleetDelivery)(?:[./\\-][A-Za-z0-9_.-]*)?/g;
 // C class (PLAN section 2.2 C and section 2.2 B last row): names this step must NOT rename.
@@ -220,6 +229,12 @@ test("B7-4b 3.1: every brand-aware Windows file carries the same inlined NodeNam
     assert.ok(body.includes("whimwren"), `${rel} NodeName returns the name unchanged for brand whimwren`);
     assert.equal(body, psBodies[0][1], `${rel} NodeName differs from ${psBodies[0][0]}`);
   }
+  // The uninstall enumerates both brands and derives no single brand from a root, so it carries no Get-NodeBrand.
+  const brandBodies = BRAND_PS1.filter((rel) => rel !== "windows/uninstall-resident.ps1").map((rel) => [rel, norm(psFunction(read(rel), "Get-NodeBrand"))]);
+  for (const [rel, body] of brandBodies) {
+    assert.ok(body.includes("WhimwrenIndependentCI") && body.includes("'whimwren'") && body.includes("'clued'"), `${rel} Get-NodeBrand reads the root (WhimwrenIndependentCI -> whimwren, anything else clued)`);
+    assert.equal(body, brandBodies[0][1], `${rel} Get-NodeBrand differs from ${brandBodies[0][0]}`);
+  }
   const csBodies = BRAND_CS.map((rel) => [rel, norm(csNodeName(read(rel)))]);
   for (const [rel, body] of csBodies) {
     assert.ok(body.includes("\"Whimwren\", \"Clued\"") && body.includes("\"whimwren\", \"clued\"") && body.includes("\"WHIMWREN\", \"CLUED\""), `${rel} NodeName maps the three case shapes`);
@@ -263,24 +278,17 @@ test("B7-4b 3.1: upgrade-apply and verify-resident read the brand from the root 
 });
 
 test("B7-4b 3.1 (whitelist): outside the C-class exceptions an installed-node old name appears in no Windows or upgrader string literal", () => {
-  // Files of this side that gamma-a has NOT converted yet (reported in the hand-back): listed so the scan is a ratchet
-  // (the list may only shrink). Everything else under windows/ and upgrader/src is scanned.
-  const PENDING = [
-    "windows/first-install-host.ps1", "windows/companion-headless.ps1", "windows/companion-headless-fallback.ps1",
-    "windows/companion-maintenance.ps1", "windows/probe-companion-headless.ps1", "windows/companion-gh-login.ps1",
-    "windows/fleet-reinstall-interactive.ps1", "windows/prepare-companion-account.ps1", "windows/remove-companion-account.ps1",
-    "windows/replace-heartbeat-token.ps1", "windows/read-pool-tags.ps1", "windows/rearm-resident.ps1",
-    "windows/request-upgrade.ps1", "windows/wsl-client.ps1",
-  ];
-  for (const rel of PENDING) assert.ok(fs.existsSync(path.join(WORK, rel)), `${rel} of the pending list is gone: shrink the list`);
+  // gamma-a converted every Windows script and upgrader source: nothing of this side is held back any more, so the scan
+  // covers every non-test file under windows/ and upgrader/src (a new old-name literal fails here at once).
   const files = [];
   for (const dir of ["windows", "upgrader/src"]) {
     for (const name of fs.readdirSync(path.join(WORK, dir))) {
       const rel = `${dir}/${name}`;
-      if (!/\.(ps1|cs|mjs)$/.test(name) || /^test-/.test(name) || /PureTests\.cs$/.test(name) || PENDING.includes(rel)) continue;
+      if (!/\.(ps1|cs|mjs)$/.test(name) || /^test-/.test(name) || /PureTests\.cs$/.test(name)) continue;
       files.push(rel);
     }
   }
+  for (const rel of [...BRAND_PS1, ...PLAIN_PS1]) assert.ok(files.includes(rel), `the scan reaches ${rel}`);
   assert.ok(files.includes("windows/install-resident.ps1") && files.includes("windows/upgrade-apply.ps1") && files.includes("upgrader/src/plan.mjs"), "the scan reaches the files this step changes");
   const bad = [];
   for (const rel of files) {
@@ -319,10 +327,56 @@ test("B7-4b 3.1: every Windows C# source compiles with the in-box compiler (the 
   }
 });
 
+// B7-4b gamma-a item 2: the C# pure tests carry the dual-brand cases (a root under WhimwrenIndependentCI and one under
+// CluedIndependentCI). They are compiled and run here with the in-box compiler, with the same source sets and references
+// the windows test scripts use (test-companion-headless.ps1, test-resident-windows.ps1, test-upgrade-windows.ps1).
+test("B7-4b 3.1: the Windows C# pure tests pass and hold both brands (csc)", (t) => {
+  if (process.platform !== "win32" || !fs.existsSync(CSC)) { t.skip("needs Windows with csc.exe"); return; }
+  const dir = tmpdir(t, "cs-pure-");
+  const fw = "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\";
+  const w = path.join(WORK, "windows");
+  const v2 = path.join(ROOT, "work", "actions-hosted-migration", "independent-ci-v1", "src", "resident-v2", "windows");
+  const compile = (out, main, refs, files, extra = []) => {
+    const args = ["/nologo", "/noconfig", "/target:exe", ...(main ? [`/main:${main}`] : []), ...refs.map((r) => `/reference:${fw}${r}`),
+      `/out:${out}`, ...files.map((f) => (path.isAbsolute(f) ? f : path.join(w, f))), ...extra];
+    const c = spawnSync(CSC, args, { encoding: "utf8", windowsHide: true });
+    assert.equal(c.status, 0, `${main} does not compile:\n${c.stdout}${c.stderr}`);
+  };
+  const runPure = (exe, args, status) => {
+    const r = spawnSync(exe, args, { encoding: "utf8", windowsHide: true });
+    assert.equal(r.status, 0, `${path.basename(exe)} exited ${r.status}:\n${r.stdout}${r.stderr}`);
+    assert.match(r.stdout, new RegExp(`"status":"${status}"`), r.stdout + r.stderr);
+    return r.stdout;
+  };
+  // The registrar's pure test takes the compiled registrar (its vtable self-test and file-sha256 run against it); the
+  // upgrade host's takes a scratch directory of its own.
+  const registrarExe = path.join(dir, "registrar.exe");
+  compile(registrarExe, null, ["System.dll", "System.Core.dll", "System.Web.Extensions.dll"], ["CompanionTaskRegistrar.cs"]);
+  const upgraderScratch = path.join(dir, "upgrader-host"); fs.mkdirSync(upgraderScratch, { recursive: true });
+  // [main, references, sources, extra sources compiled with them (Source v2), arguments of the run, status word]
+  const units = [
+    ["SupervisorPureTests", ["System.dll", "System.Core.dll", "System.Web.Extensions.dll"], ["CompanionSupervisor.cs", "SupervisorPureTests.cs"], [], [], "SUPERVISOR_PURE_PASS"],
+    ["RegistrarPureTests", ["System.dll", "System.Core.dll", "System.Web.Extensions.dll", "System.Xml.dll"], ["CompanionTaskRegistrar.cs", "RegistrarPureTests.cs"], [], [registrarExe], "REGISTRAR_PURE_PASS"],
+    ["BrokerPureTests", ["System.dll", "System.Core.dll", "System.ServiceProcess.dll", "System.Web.Extensions.dll"], ["SwapBroker.cs", "ResidentServiceHost.cs", "BrokerPureTests.cs"],
+      ["ResidentScmV2.cs", "ScmPidHandshakeV2.cs", "NodeProfileV2.cs"].map((f) => path.join(v2, f)), [], "BROKER_PURE_PASS"],
+    ["HostPureTests", ["System.dll", "System.ServiceProcess.dll"], ["ResidentServiceHost.cs", "HostPureTests.cs"], [], [], "HOST_PURE_PASS"],
+    ["UpgraderHostPureTests", ["System.dll", "System.ServiceProcess.dll"], ["UpgraderServiceHost.cs", "UpgraderHostPureTests.cs"], [], [upgraderScratch], "UPGRADER_HOST_PURE_PASS"],
+    ["RunnerSlotPureTests", ["System.dll", "System.Core.dll", "System.ServiceProcess.dll", "System.Web.Extensions.dll"], ["RunnerSlotSupervisor.cs", "CompanionJobHost.cs", "RunnerSlotPureTests.cs"], [], [], "RUNNER_SLOT_PURE_PASS"],
+  ];
+  for (const [main, refs, files, extra, args, status] of units) {
+    const exe = path.join(dir, main + ".exe");
+    compile(exe, main, refs, files, extra);
+    const out = runPure(exe, args, status);
+    const m = /"assertions":(\d+)/.exec(out);
+    assert.ok(m && Number(m[1]) > 40, `${main} reported its assertions: ${out}`);
+  }
+});
+
 test("B7-4b 3.6: the changed Windows PowerShell scripts parse under Windows PowerShell 5.1", (t) => {
   if (process.platform !== "win32") { t.skip("needs Windows PowerShell"); return; }
   const dir = tmpdir(t, "ps-parse-");
-  const files = ["install-resident.ps1", "uninstall-resident.ps1", "verify-resident.ps1", "upgrade-apply.ps1"];
+  // Every Windows script gamma-a changed or confirmed (all 4 core ones and the 14 of its hand-back list), parse and pure ASCII.
+  const files = [...BRAND_PS1, ...PLAIN_PS1, ...TEST_PS1].map((rel) => path.basename(rel));
   for (const f of files) {
     // Section 3.6: every changed ps1 is pure ASCII, comments included.
     const lines = fs.readFileSync(path.join(WORK, "windows", f), "latin1").split("\n");

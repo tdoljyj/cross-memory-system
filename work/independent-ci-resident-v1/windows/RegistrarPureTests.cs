@@ -286,6 +286,29 @@ public static class RegistrarPureTests {
     Ok(RegistrarCore.RootRunRefused("ROOT_RUN_SCRIPT_SHA256_MISMATCH") == "ROOT_RUN_REFUSED ROOT_RUN_SCRIPT_SHA256_MISMATCH" && RegistrarCore.RootRunRefused("my secret\nROOT_RUN_EXITED 0") == "ROOT_RUN_REFUSED REGISTRAR_UNEXPECTED"
       && RegistrarCore.RootRunRefused(null) == "ROOT_RUN_REFUSED REGISTRAR_UNEXPECTED" && RegistrarCore.RootRunRefused("lower") == "ROOT_RUN_REFUSED REGISTRAR_UNEXPECTED", "root-run-refusal-line-is-a-code-only");
 
+    // B7-4b gamma-a (PLAN-489152fa-B7-4b section 3.1): one name rule per brand. The machine names are written once, as the
+    // Whimwren name; NodeName derives the old name for brand "clued" and leaves the name for "whimwren". The brand of the
+    // running program is read from where it sits (this scratch directory: "clued"), so the Whimwren names are the ones a root
+    // under ...\WhimwrenIndependentCI\ carries and the Clued names the ones an old node carries.
+    string[] both = { "WhimwrenCIResidentCompanion", "WhimwrenCIResidentNotifier", "WhimwrenCIResidentCompanionFallback",
+      "WhimwrenCIResidentCompanionWslImport", "WhimwrenCompanionSupervisor.exe", "WhimwrenCompanionTaskRegistrar.exe",
+      "WhimwrenCIResident", "WhimwrenCISwapBroker", "WhimwrenCIUpgrader", "WhimwrenIndependentCI", "Whimwren",
+      @"C:\ProgramData\WhimwrenIndependentCI", @"C:\ProgramData\WhimwrenIndependentCI\resident", "Get-WhimwrenMachineWslClient" };
+    foreach (string nm in both) {
+      Ok(RegistrarCore.NodeName(nm, "whimwren") == nm, "brand-whimwren-keeps:" + nm);
+      Ok(RegistrarCore.NodeName(nm, "clued") == nm.Replace("Whimwren", "Clued"), "brand-clued-derives:" + nm);
+    }
+    string runningName = RegistrarCore.NodeName("WhimwrenCIResidentCompanion", null);
+    Ok(runningName == "WhimwrenCIResidentCompanion" || runningName == "CluedCIResidentCompanion", "running-brand-is-one-of-the-two:" + runningName);
+    string runningBrand = runningName == "WhimwrenCIResidentCompanion" ? "whimwren" : "clued";
+    Ok(RegistrarCore.FixedRoot == RegistrarCore.NodeName(@"C:\ProgramData\WhimwrenIndependentCI\resident", runningBrand), "fixed-root-follows-the-running-brand:" + runningBrand);
+    Ok(RegistrarCore.CiRoot == RegistrarCore.NodeName(@"C:\ProgramData\WhimwrenIndependentCI", runningBrand), "ci-root-follows-the-running-brand:" + runningBrand);
+    Ok(RegistrarCore.TaskFolder == "\\" + RegistrarCore.NodeName("Whimwren", runningBrand), "task-folder-follows-the-running-brand:" + runningBrand);
+    Ok(RegistrarCore.TaskName == RegistrarCore.NodeName("WhimwrenCIResidentCompanion", runningBrand), "task-name-follows-the-running-brand:" + runningBrand);
+    Ok(RegistrarCore.ImportTaskName == RegistrarCore.NodeName("WhimwrenCIResidentCompanionWslImport", runningBrand), "import-task-name-follows-the-running-brand:" + runningBrand);
+    Ok(RegistrarCore.MachineWslClientName == "Get-" + RegistrarCore.NodeName("WhimwrenMachineWslClient", runningBrand), "wsl-client-function-follows-the-running-brand:" + runningBrand);
+    Ok(RegistrarCore.SupervisorPath(@"C:\ProgramData\WhimwrenIndependentCI\resident") == @"C:\ProgramData\WhimwrenIndependentCI\resident\bin\" + RegistrarCore.NodeName("WhimwrenCompanionSupervisor.exe", runningBrand), "supervisor-path-is-the-running-brands-exe:" + runningBrand);
+
     // the compiled program: not elevated it refuses every mode but the read-only vtable self-test, which must pass
     if (args.Length == 1) {
       Func<string, string> run = a => { Process p = Process.Start(new ProcessStartInfo(args[0], a) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true }); string o = p.StandardOutput.ReadToEnd(); p.WaitForExit(); return o.Trim() + "|" + p.ExitCode; };

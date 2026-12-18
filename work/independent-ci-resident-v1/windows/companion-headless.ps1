@@ -38,8 +38,30 @@ function Get-CluedMachineWslClient {
 }
 # end shared machine WSL client
 
-$CompanionTaskName = 'CluedCIResidentCompanion'
-$NotifierTaskName = 'CluedCIResidentNotifier'
+# B7-4b (PLAN-489152fa-B7-4b section 3.1): the node's machine names are written once, as the Whimwren name; the brand of
+# the object is read from where it lives and the old name is derived. One copy per script, held identical by
+# work/independent-ci-resident-v1/test/whimwren-node-rename.test.mjs.
+function NodeName([string]$name, [string]$brand) {
+  if ($brand -ceq 'whimwren') { return $name }
+  $map = @(('WHIMWREN', 'CLUED'), ('Whimwren', 'Clued'), ('whimwren', 'clued'))
+  foreach ($pair in $map) { $name = $name.Replace($pair[0], $pair[1]) }
+  return $name
+}
+function Get-NodeBrand([string]$path) {
+  if (([string]$path) -match '(?i)\\WhimwrenIndependentCI(?:\\|$)') { return 'whimwren' }
+  return 'clued'
+}
+# The brand of this copy: the root it was installed under (a Whimwren root: whimwren; an old node: clued).
+$Brand = Get-NodeBrand $PSCommandPath
+$CompanionTaskFolder = NodeName 'Whimwren' $Brand
+$CompanionSupervisorExe = NodeName 'WhimwrenCompanionSupervisor.exe' $Brand
+$CompanionRegistrarExe = NodeName 'WhimwrenCompanionTaskRegistrar.exe' $Brand
+$CompanionJobHostExe = NodeName 'WhimwrenCompanionJobHost.exe' $Brand
+$CompanionCiRoot = NodeName 'C:\ProgramData\WhimwrenIndependentCI' $Brand
+$CompanionLocalDir = NodeName 'WhimwrenIndependentCI' $Brand
+$CompanionResidentDistro = 'CluedResident-Linux'   # C class (PLAN section 2.2 C): the per-host WSL distribution, not a node name
+$CompanionTaskName = NodeName 'WhimwrenCIResidentCompanion' $Brand
+$NotifierTaskName = NodeName 'WhimwrenCIResidentNotifier' $Brand
 $CompanionLaunchContract = 'clued.independent-ci.companion-launch/1'
 $CompanionPendingContract = 'clued.independent-ci.companion-headless-pending/1'
 $CompanionPendingFile = 'install\companion-headless-pending.json'
@@ -47,10 +69,10 @@ $CompanionPendingStaleMinutes = 15
 $CompanionQualifySeconds = 480
 # LastTaskResult values that mean the password logon was refused (ADR 0022 section 4.3), as unsigned 32-bit numbers.
 $CompanionLogonFailureCodes = @(0x8007052EL, 0x8007052FL, 0x80070530L, 0x80070531L, 0x80070532L, 0x80070533L, 0x80070569L, 0x80070701L, 0x80070773L, 0x80070775L)   # L: int64, positive (a bare 0x8... literal is a negative Int32)
-$CompanionFallbackTaskName = 'CluedCIResidentCompanionFallback'
+$CompanionFallbackTaskName = NodeName 'WhimwrenCIResidentCompanionFallback' $Brand
 # The programs each switch builds for itself from this generation's pinned sources (New-CompanionBuild), with install's recipe:
 # name -> (source in the resident manifest, program). Only the registrar: the supervisor stays the install's (bin\).
-$CompanionBuildPrograms = [ordered]@{ registrar = @('windows/CompanionTaskRegistrar.cs', 'CluedCompanionTaskRegistrar.exe') }
+$CompanionBuildPrograms = [ordered]@{ registrar = @('windows/CompanionTaskRegistrar.cs', (NodeName 'WhimwrenCompanionTaskRegistrar.exe' $Brand)) }
 $CompanionBuildSddl = 'D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
 $CompanionFramework = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\'
 $CompanionCsc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
@@ -59,7 +81,7 @@ $CompanionInjectVariables = '^(COR_ENABLE_PROFILING|COR_PROFILER|COR_PROFILER_PA
 
 # ---- Shared with install-resident.ps1 and upgrade-apply.ps1 (test-companion-headless.ps1 holds the copies identical) ----
 # The companion task's fixed action (ADR 0022 section 4.2): the supervisor, with the root and nothing else.
-function Get-SupervisorAction([string]$root) { [ordered]@{ path = (Join-Path $root 'bin\CluedCompanionSupervisor.exe'); arguments = ('"' + $root + '"') } }
+function Get-SupervisorAction([string]$root) { [ordered]@{ path = (Join-Path $root ('bin\' + (NodeName 'WhimwrenCompanionSupervisor.exe' $Brand))); arguments = ('"' + $root + '"') } }
 # The task's protection: SYSTEM and Administrators full, the Owner read only (ADR 0022 section 4.1).
 function Get-CompanionTaskSddl([string]$ownerSid) { "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;$ownerSid)" }
 # The task's DACL as read back is Get-CompanionTaskSddl's, compared as a security descriptor, not as text: protected (P), and the same
@@ -89,9 +111,9 @@ function Test-CompanionTaskDacl([string]$dacl, [string]$ownerSid) {
 function Get-CompanionLaunchArguments([string]$root, [string]$residentSha, [string]$configSha) {
   '"' + (Join-Path $root ('resident\' + $residentSha + '\src\companion-main.mjs')) + '" --root "' + $root + '" --config-sha256 ' + $configSha
 }
-# The companion's own gh login (Owner decision): <profile>\AppData\Local\CluedIndependentCI\companion-gh\{gh,home}.
+# The companion's own gh login (Owner decision): <profile>\AppData\Local\<brand>IndependentCI\companion-gh\{gh,home}.
 function Get-CompanionGhDirs([string]$profileDir) {
-  $base = Join-Path $profileDir 'AppData\Local\CluedIndependentCI\companion-gh'
+  $base = Join-Path $profileDir ('AppData\Local\' + (NodeName 'WhimwrenIndependentCI' $Brand) + '\companion-gh')
   [ordered]@{ base = $base; gh = (Join-Path $base 'gh'); home = (Join-Path $base 'home') }
 }
 # The directories the child's PATH adds to the system ones: gh's (companion.json ghExe) and Git for Windows' cmd (build-bundle.ps1 $Git).
@@ -122,14 +144,16 @@ function Write-CompanionLaunch([string]$root, [string]$json) {
 function Register-CompanionTaskInteractive([string]$root, [string]$ownerSid) {
   $ca = Get-SupervisorAction $root
   $svc = New-Object -ComObject 'Schedule.Service'; $svc.Connect()
-  $folder = try { $svc.GetFolder('\Clued') } catch { $svc.GetFolder('\').CreateFolder('Clued') }
+  $folderName = NodeName 'Whimwren' $Brand
+  $folder = try { $svc.GetFolder('\' + $folderName) } catch { $svc.GetFolder('\').CreateFolder($folderName) }
   $def = $svc.NewTask(0)
   $def.Principal.UserId = $ownerSid; $def.Principal.LogonType = 3; $def.Principal.RunLevel = 0
   $t = $def.Triggers.Create(9); $t.UserId = $ownerSid
   $def.Settings.MultipleInstances = 2; $def.Settings.ExecutionTimeLimit = 'PT0S'; $def.Settings.DisallowStartIfOnBatteries = $false; $def.Settings.StopIfGoingOnBatteries = $false
   $a = $def.Actions.Create(0); $a.Path = $ca.path; $a.Arguments = $ca.arguments
-  $null = $folder.RegisterTaskDefinition('CluedCIResidentCompanion', $def, 6, $null, $null, 3, (Get-CompanionTaskSddl $ownerSid))
-  $t = $folder.GetTask('CluedCIResidentCompanion')
+  $companionName = NodeName 'WhimwrenCIResidentCompanion' $Brand
+  $null = $folder.RegisterTaskDefinition($companionName, $def, 6, $null, $null, 3, (Get-CompanionTaskSddl $ownerSid))
+  $t = $folder.GetTask($companionName)
   $uid = $t.Definition.Principal.UserId
   $uidSid = if ($uid -match '^S-1-') { $uid } else { (New-Object Security.Principal.NTAccount($uid)).Translate([Security.Principal.SecurityIdentifier]).Value }
   $act = if ($t.Definition.Actions.Count -eq 1) { $t.Definition.Actions.Item(1) } else { $null }
@@ -145,15 +169,17 @@ function Get-NotifierAction([string]$root, [string]$residentSha) {
 function Register-NotifierTask([string]$root, [string]$ownerSid, [string]$residentSha) {
   $ca = Get-NotifierAction $root $residentSha
   $svc = New-Object -ComObject 'Schedule.Service'; $svc.Connect()
-  $folder = try { $svc.GetFolder('\Clued') } catch { $svc.GetFolder('\').CreateFolder('Clued') }
+  $folderName = NodeName 'Whimwren' $Brand
+  $folder = try { $svc.GetFolder('\' + $folderName) } catch { $svc.GetFolder('\').CreateFolder($folderName) }
   $def = $svc.NewTask(0)
   $def.Principal.UserId = $ownerSid; $def.Principal.LogonType = 3; $def.Principal.RunLevel = 0
   $t = $def.Triggers.Create(9); $t.UserId = $ownerSid
   $def.Settings.MultipleInstances = 2; $def.Settings.ExecutionTimeLimit = 'PT0S'; $def.Settings.DisallowStartIfOnBatteries = $false; $def.Settings.StopIfGoingOnBatteries = $false
   $def.Settings.RestartCount = 3; $def.Settings.RestartInterval = 'PT1M'
   $a = $def.Actions.Create(0); $a.Path = $ca.path; $a.Arguments = $ca.arguments
-  $null = $folder.RegisterTaskDefinition('CluedCIResidentNotifier', $def, 6, $null, $null, 3, "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFX;;;$ownerSid)")
-  $t = $folder.GetTask('CluedCIResidentNotifier')
+  $notifierName = NodeName 'WhimwrenCIResidentNotifier' $Brand
+  $null = $folder.RegisterTaskDefinition($notifierName, $def, 6, $null, $null, 3, "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFX;;;$ownerSid)")
+  $t = $folder.GetTask($notifierName)
   $act = if ($t.Definition.Actions.Count -eq 1) { $t.Definition.Actions.Item(1) } else { $null }
   if (($t.Definition.Principal.RunLevel -ne 0) -or $null -eq $act -or $act.Path -cne $ca.path -or $act.Arguments -cne $ca.arguments) { throw 'NOTIFIER_TASK_READBACK_MISMATCH' }
   $s = [Security.Cryptography.SHA256]::Create(); try { ([BitConverter]::ToString($s.ComputeHash([Text.Encoding]::UTF8.GetBytes($t.Xml)))).Replace('-', '').ToLowerInvariant() } finally { $s.Dispose() }
@@ -162,7 +188,7 @@ function Register-NotifierTask([string]$root, [string]$ownerSid, [string]$reside
 # fall-back, exactly), 'other' (anything else: problems names what differs), or absent. Read-only; the Owner can read it (FR).
 function Get-CompanionTaskFacts([string]$root, [string]$ownerSid) {
   $svc = New-Object -ComObject 'Schedule.Service'; $svc.Connect()
-  $task = try { $svc.GetFolder('\Clued').GetTask('CluedCIResidentCompanion') } catch { $null }
+  $task = try { $svc.GetFolder('\' + (NodeName 'Whimwren' $Brand)).GetTask((NodeName 'WhimwrenCIResidentCompanion' $Brand)) } catch { $null }
   if ($null -eq $task) { return [ordered]@{ exists = $false; mode = 'absent'; problems = @('absent'); state = $null; lastTaskResult = $null; logonType = $null; xmlSha256 = $null } }
   $d = $task.Definition; $p = @()
   $uid = [string]$d.Principal.UserId
@@ -292,7 +318,7 @@ function Register-CompanionFallbackTask([string]$root, [string]$residentSha) {
   $script = Join-Path $root ('resident\' + $residentSha + '\windows\companion-headless-fallback.ps1')
   if (-not (Test-Path -LiteralPath $script -PathType Leaf)) { throw 'COMPANION_FALLBACK_SCRIPT_MISSING' }
   $svc = New-Object -ComObject 'Schedule.Service'; $svc.Connect()
-  $folder = $svc.GetFolder('\Clued')
+  $folder = $svc.GetFolder('\' + $CompanionTaskFolder)
   $def = $svc.NewTask(0)
   $def.Principal.UserId = 'S-1-5-18'; $def.Principal.LogonType = 5; $def.Principal.RunLevel = 1
   $t = $def.Triggers.Create(1); $t.StartBoundary = [DateTime]::Now.AddMinutes($CompanionPendingStaleMinutes + 1).ToString('yyyy-MM-ddTHH:mm:ss', [Globalization.CultureInfo]::InvariantCulture)
@@ -315,14 +341,14 @@ function Register-CompanionFallbackTask([string]$root, [string]$residentSha) {
 # so verify read sddl; TASK_DONT_ADD_PRINCIPAL_ACE (0x10) keeps it (read back D:PAI). Updating an existing task ignores the SDDL passed,
 # so it is also set on the task itself with SetSecurityDescriptor(..., 0x10): that corrects a task registered the old way (verify's
 # SYSTEM repair calls this function on it).
-$CompanionStartTaskName = 'CluedCIResidentCompanionStart'
+$CompanionStartTaskName = NodeName 'WhimwrenCIResidentCompanionStart' $Brand
 $CompanionStartTaskSddl = 'D:P(A;;FA;;;SY)(A;;FA;;;BA)'
 $CompanionStartTaskAction = [ordered]@{ path = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
-  arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$s = New-Object -ComObject ''Schedule.Service''; $s.Connect(); $null = $s.GetFolder(''\Clued'').GetTask(''CluedCIResidentCompanion'').RunEx($null, 2, 0, $null)"' }
+  arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$s = New-Object -ComObject ''Schedule.Service''; $s.Connect(); $null = $s.GetFolder(''' + $CompanionTaskFolder + ''').GetTask(''' + $CompanionTaskName + ''').RunEx($null, 2, 0, $null)"' }
 function Register-CompanionStartTask {
   try {
     $svc = New-Object -ComObject 'Schedule.Service'; $svc.Connect()
-    $folder = $svc.GetFolder('\Clued')
+    $folder = $svc.GetFolder('\' + $CompanionTaskFolder)
     $def = $svc.NewTask(0)
     $def.Principal.UserId = 'S-1-5-18'; $def.Principal.LogonType = 5; $def.Principal.RunLevel = 1
     $b = $def.Triggers.Create(8); $b.Delay = 'PT30S'
@@ -335,16 +361,16 @@ function Register-CompanionStartTask {
   } catch { throw 'COMPANION_START_TASK_REGISTER_FAILED' }
 }
 function Remove-CompanionStartTask {
-  try { $svc = New-Object -ComObject 'Schedule.Service'; $svc.Connect(); $svc.GetFolder('\Clued').DeleteTask($CompanionStartTaskName, 0) } catch { }
+  try { $svc = New-Object -ComObject 'Schedule.Service'; $svc.Connect(); $svc.GetFolder('\' + $CompanionTaskFolder).DeleteTask($CompanionStartTaskName, 0) } catch { }
 }
 function Remove-CompanionFallbackTask {
   $svc = New-Object -ComObject 'Schedule.Service'; $svc.Connect()
-  try { $svc.GetFolder('\Clued').DeleteTask($CompanionFallbackTaskName, 0) } catch { }
+  try { $svc.GetFolder('\' + $CompanionTaskFolder).DeleteTask($CompanionFallbackTaskName, 0) } catch { }
 }
 # The fall-back task is there and has not failed: never run (0x41303), running (0x41301) or its last run succeeded (0).
 function Test-CompanionFallbackTask {
   $svc = New-Object -ComObject 'Schedule.Service'; $svc.Connect()
-  try { $t = $svc.GetFolder('\Clued').GetTask($CompanionFallbackTaskName); @(0L, 0x41301L, 0x41303L) -contains ([int64]$t.LastTaskResult -band 0xFFFFFFFFL) } catch { $false }
+  try { $t = $svc.GetFolder('\' + $CompanionTaskFolder).GetTask($CompanionFallbackTaskName); @(0L, 0x41301L, 0x41303L) -contains ([int64]$t.LastTaskResult -band 0xFFFFFFFFL) } catch { $false }
 }
 # Review M2: names of variables that would load foreign code into the registrar (a .NET program), in this process or in the Owner's
 # HKCU\Environment. The registrar is started with a cleared environment anyway (Invoke-CompanionRegistrar).
@@ -354,7 +380,7 @@ function Get-InjectVariables {
   @($names + $hkcu | Sort-Object -Unique)
 }
 # ---- The registrar of this generation (2026-11-08, 30th DESK) ----
-# bin\CluedCompanionTaskRegistrar.exe is compiled once by the install and the upgrade channel never replaces it, so a fix to
+# bin\<brand>CompanionTaskRegistrar.exe is compiled once by the install and the upgrade channel never replaces it, so a fix to
 # CompanionTaskRegistrar.cs never reached an installed node: the 30th DESK's registrar imported CredUnpackAuthenticationBufferW (credui.dll
 # exports CredUnPackAuthenticationBufferW), and every password typed ended in REGISTRAR_UNEXPECTED. A switch therefore builds the
 # registrar for itself from THIS generation's source: install\install-receipt.json names the generation; config\resident-installed-manifest.json
@@ -438,7 +464,7 @@ function New-CompanionBuildFromBytes([string]$root, [string]$gen, $sources, [str
 # The registrar's parent is this process: it checks that the pending marker names this process (pid and start time) right before it
 # hands the password over (review round 3), so the marker must be written by this same process (Write-CompanionPending uses $PID).
 # exe: the switch passes its own build (New-CompanionBuild); bin\'s copy otherwise.
-function Invoke-CompanionRegistrar([string]$root, [string[]]$arguments, [string]$exe = (Join-Path $root 'bin\CluedCompanionTaskRegistrar.exe')) {
+function Invoke-CompanionRegistrar([string]$root, [string[]]$arguments, [string]$exe = (Join-Path $root ('bin\' + $CompanionRegistrarExe))) {
   $psi = New-Object Diagnostics.ProcessStartInfo
   $psi.FileName = $exe
   $psi.Arguments = (($arguments | ForEach-Object { '"' + $_ + '"' }) -join ' ')
@@ -466,7 +492,7 @@ function Get-CompanionHeadlessPreflight([string]$root, $node) {
   $hosts = Join-Path $gh.gh 'hosts.yml'; $gitconfig = Join-Path $gh.home '.gitconfig'
   $ghReady = (Test-Path -LiteralPath $hosts -PathType Leaf) -and (Test-Path -LiteralPath $gitconfig -PathType Leaf)
   if (-not $ghReady) { $refusals += 'COMPANION_GH_CONFIG_MISSING' }
-  foreach ($exe in @('bin\CluedCompanionSupervisor.exe', 'bin\CluedCompanionTaskRegistrar.exe', 'config\companion-launch.json')) { if (-not (Test-Path -LiteralPath (Join-Path $root $exe) -PathType Leaf)) { $refusals += ('COMPANION_HEADLESS_NOT_INSTALLED:' + $exe) } }
+  foreach ($exe in @(('bin\' + $CompanionSupervisorExe), ('bin\' + $CompanionRegistrarExe), 'config\companion-launch.json')) { if (-not (Test-Path -LiteralPath (Join-Path $root $exe) -PathType Leaf)) { $refusals += ('COMPANION_HEADLESS_NOT_INSTALLED:' + $exe) } }
   if (-not (Test-Path -LiteralPath $CompanionCsc -PathType Leaf)) { $refusals += 'COMPANION_HEADLESS_COMPILER_MISSING' }   # the switch builds its registrar
   $inject = @(Get-InjectVariables)
   if ($inject.Count) { $refusals += ('COMPANION_HEADLESS_INJECTION_VARIABLES:' + ($inject -join ',')) }
@@ -478,15 +504,15 @@ function Get-CompanionHeadlessPreflight([string]$root, $node) {
 # ---- Qualification, from the elevated side (ADR 0022 section 4.4 step 5): never the companion's own report alone ----
 function Get-CompanionProcessTree([string]$root) {
   Import-Module 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules\CimCmdlets\CimCmdlets.psd1'
-  $sup = Join-Path $root 'bin\CluedCompanionSupervisor.exe'; $node = Join-Path $root 'runtime\node.exe'
-  $all = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='CluedCompanionSupervisor.exe' OR Name='node.exe'" -ErrorAction Stop)
+  $sup = Join-Path $root ('bin\' + $CompanionSupervisorExe); $node = Join-Path $root 'runtime\node.exe'
+  $all = @(Get-CimInstance -ClassName Win32_Process -Filter ("Name='" + $CompanionSupervisorExe + "' OR Name='node.exe'") -ErrorAction Stop)
   $sups = @($all | Where-Object { [string]::Equals([string]$_.ExecutablePath, $sup, [StringComparison]::OrdinalIgnoreCase) })
   $parents = @($sups | ForEach-Object { [int]$_.ProcessId })
   $candidates = @($all | Where-Object { $_.Name -ieq 'node.exe' -and $parents -contains [int]$_.ParentProcessId })
   $children = @($candidates | Where-Object { [string]::Equals([string]$_.ExecutablePath, $node, [StringComparison]::OrdinalIgnoreCase) })
   [ordered]@{ supervisors = $sups; children = $children; candidates = $candidates }
 }
-function Get-ProcessTokenFacts([string]$root, [int]$processId, [string]$registrar = (Join-Path $root 'bin\CluedCompanionTaskRegistrar.exe')) {
+function Get-ProcessTokenFacts([string]$root, [int]$processId, [string]$registrar = (Join-Path $root ('bin\' + $CompanionRegistrarExe))) {
   $out = Invoke-CompanionRegistrar $root @('token-facts', [string]$processId) $registrar
   try { $out | ConvertFrom-Json } catch { $null }
 }
@@ -515,7 +541,7 @@ function Get-CompanionProcessFacts($processes, $launch = $null, [int[]]$children
 }
 # One look: $null when everything holds, else the first check that does not. since: when the switch began (UTC).
 # look (optional, a dictionary): filled with the supervisors and companion children this look counted (Get-CompanionProcessFacts).
-function Test-CompanionQualifiedOnce([string]$root, [string]$ownerSid, [DateTimeOffset]$since, [string]$registrar = (Join-Path $root 'bin\CluedCompanionTaskRegistrar.exe'), [Collections.IDictionary]$look = $null) {
+function Test-CompanionQualifiedOnce([string]$root, [string]$ownerSid, [DateTimeOffset]$since, [string]$registrar = (Join-Path $root ('bin\' + $CompanionRegistrarExe)), [Collections.IDictionary]$look = $null) {
   $launch = try { ConvertTo-CompanionOrdered (Get-Content -LiteralPath (Join-Path $root 'config\companion-launch.json') -Raw -ErrorAction Stop | ConvertFrom-Json) } catch { return 'launch-file' }
   if (-not $launch -or $launch.configSha256 -cnotmatch '^[0-9a-f]{64}\z' -or -not $launch.entry -or -not $launch.nodeExe) { return 'launch-file' }
   if ($null -ne $look) {
@@ -549,7 +575,7 @@ function Test-CompanionQualifiedOnce([string]$root, [string]$ownerSid, [DateTime
   $childStart = try { [DateTimeOffset]::new([DateTime]$child[0].CreationDate) } catch { return 'companion-process-start-unreadable' }
   if ($childStart -lt $since) { return 'companion-process-older-than-the-switch' }
   $since = $childStart
-  foreach ($p in @(@($tree.supervisors[0], (Join-Path $root 'bin\CluedCompanionSupervisor.exe')), @($child[0], [string]$launch.nodeExe))) {
+  foreach ($p in @(@($tree.supervisors[0], (Join-Path $root ('bin\' + $CompanionSupervisorExe))), @($child[0], [string]$launch.nodeExe))) {
     $f = try { Get-ProcessTokenFacts $root ([int]$p[0].ProcessId) $registrar } catch { return 'token-unreadable' }
     if ($null -eq $f -or $f.code -cne 'TOKEN_FACTS') { return 'token-unreadable' }
     if ($f.userSid -cne $ownerSid) { return 'token-user' }
@@ -571,7 +597,7 @@ function Get-CompanionTaskRunFacts([scriptblock]$Service = { $s = New-Object -Co
   $when = { param($d) try { $t = [DateTime]$d; if ($t.Year -lt 1900) { $null } else { ([DateTimeOffset]$t).ToUniversalTime().ToString('o') } } catch { $null } }
   try {
     $svc = & $Service
-    $task = $svc.GetFolder('\Clued').GetTask($CompanionTaskName)
+    $task = $svc.GetFolder('\' + $CompanionTaskFolder).GetTask($CompanionTaskName)
     $instances = @(foreach ($i in @($task.GetInstances(0))) {
       if ($null -eq $i) { continue }
       [ordered]@{ instanceGuid = [string]$i.InstanceGuid; state = [int]$i.State; enginePid = [int]$i.EnginePID; currentAction = [string]$i.CurrentAction }
@@ -612,7 +638,7 @@ function Get-CompanionSupervisorEvidence([string]$sid, [DateTimeOffset]$since) {
   try {
     $profile = Get-CompanionProfileForEvidence $sid
     if (-not $profile) { return @{status='SUPERVISOR_PROFILE_UNAVAILABLE'} }
-    $file = Join-Path $profile 'AppData\Local\CluedIndependentCI\supervisor.json'
+    $file = Join-Path $profile ('AppData\Local\' + $CompanionLocalDir + '\supervisor.json')
     if (-not [IO.File]::Exists($file)) { return @{status='SUPERVISOR_JOURNAL_UNAVAILABLE'} }
     $handle = Open-CompanionVhdxAclEntry $file $false -ReadOnly
     try {
@@ -654,7 +680,7 @@ function Get-CompanionSupervisorEvidence([string]$sid, [DateTimeOffset]$since) {
 # evidence about the installer plan, not an effective-access calculation.
 function Get-CompanionStartupAccessFacts([string]$root, [string]$sid, $launch) {
   $paths = [ordered]@{root=$root}
-  foreach ($rel in @('bin','bin\companion-supervisor.lock','bin\CluedCompanionJobHost.exe','config','config\companion-launch.json',
+  foreach ($rel in @('bin','bin\companion-supervisor.lock',('bin\' + $CompanionJobHostExe),'config','config\companion-launch.json',
       'config\companion.json','runtime','runtime\node.exe','resident','mailbox','mailbox\requests','mailbox\responses',
       'upgrade','upgrade\mailbox','upgrade\mailbox\requests','upgrade\mailbox\responses')) {
     $paths[$rel] = Join-Path $root $rel
@@ -715,7 +741,7 @@ function New-CompanionQualifyEvidence([string]$why, [Collections.IDictionary]$lo
     startupPaths = @(Get-CompanionStartupAccessFacts $root $sid $launch); memory = (Get-CompanionMemoryFacts) }
 }
 function Get-CompanionQualifyEvidence { if (Test-Path -LiteralPath 'variable:script:CompanionQualifyEvidence') { $script:CompanionQualifyEvidence } else { $null } }
-function Wait-CompanionQualified([string]$root, [string]$ownerSid, [DateTimeOffset]$since, [int]$seconds = $CompanionQualifySeconds, [string]$registrar = (Join-Path $root 'bin\CluedCompanionTaskRegistrar.exe')) {
+function Wait-CompanionQualified([string]$root, [string]$ownerSid, [DateTimeOffset]$since, [int]$seconds = $CompanionQualifySeconds, [string]$registrar = (Join-Path $root ('bin\' + $CompanionRegistrarExe))) {
   $script:CompanionQualifyEvidence = $null
   $until = (Get-CompanionMonotonicMs) + $seconds * 1000; $why = 'not-started'
   $samples = New-Object 'Collections.Generic.List[object]'; $look = [ordered]@{}; $launch = $null
@@ -742,7 +768,7 @@ function Stop-CompanionChildren([string]$root) {
 # Stops the task's running instance (the supervisor, and with its job the companion). Elevated.
 function Stop-CompanionTask {
   $svc = New-Object -ComObject 'Schedule.Service'; $svc.Connect()
-  $task = try { $svc.GetFolder('\Clued').GetTask('CluedCIResidentCompanion') } catch { $null }
+  $task = try { $svc.GetFolder('\' + $CompanionTaskFolder).GetTask($CompanionTaskName) } catch { $null }
   if ($null -ne $task) { try { $task.Stop(0) } catch { } }
 }
 # A queued instance also makes IgnoreNew drop the next run.
@@ -750,7 +776,7 @@ function Wait-CompanionTaskNotRunning([scriptblock]$Sleep = { Start-Sleep -Milli
   $svc = New-Object -ComObject 'Schedule.Service'; $svc.Connect()
   $until = (Get-CompanionMonotonicMs) + 30000
   do {
-    $state = try { [int]$svc.GetFolder('\Clued').GetTask('CluedCIResidentCompanion').State } catch { 0 }
+    $state = try { [int]$svc.GetFolder('\' + $CompanionTaskFolder).GetTask($CompanionTaskName).State } catch { 0 }
     if ($state -notin @(2,4)) { return }
     & $Sleep
   } while ((Get-CompanionMonotonicMs) -lt $until)
@@ -763,7 +789,7 @@ function Wait-CompanionTaskNotRunning([scriptblock]$Sleep = { Start-Sleep -Milli
 $script:CompanionLastRun = $null
 function Start-CompanionTask {
   $svc = New-Object -ComObject 'Schedule.Service'; $svc.Connect()
-  $run = $svc.GetFolder('\Clued').GetTask('CluedCIResidentCompanion').RunEx($null, 2, 0, $null)
+  $run = $svc.GetFolder('\' + $CompanionTaskFolder).GetTask($CompanionTaskName).RunEx($null, 2, 0, $null)
   try { if ($null -ne $run) { $script:CompanionLastRun = [ordered]@{ instanceGuid = [string]$run.InstanceGuid; state = [int]$run.State; enginePid = [int]$run.EnginePID } } } catch { }
 }
 # The qualification's Run, watched (2026-11-24, review of 36a20badc S1): the task's run facts just before and just after it and the
@@ -863,7 +889,7 @@ $CompanionAccountFile = 'install\companion-account.json'
 $CompanionAccountContract = 'clued.independent-ci.companion-account/1'
 $CompanionWslFile = 'install\companion-wsl.json'
 $CompanionWslContract = 'clued.independent-ci.companion-wsl/1'
-$CompanionImportTaskName = 'CluedCIResidentCompanionWslImport'
+$CompanionImportTaskName = NodeName 'WhimwrenCIResidentCompanionWslImport' $Brand
 # The import program's exit code when, and only when, it reached its complete branch: RegistrarCore.ImportDoneExitCode, tests hold the two
 # equal (task 87d330d0). No queued, cancelled or stopped instance and no Task Scheduler status (0x413xx, 0x8004xxxx) gives it; an instance
 # that never ran leaves LastTaskResult 0 (drill r11). How long its instance may stay queued, and run, from Run before it is stopped.
@@ -1167,9 +1193,9 @@ function Get-CompanionWslMovePlan($registration, [bool]$sourceExists, [string]$t
 # Fleet first-install stages Linux A/B under the operator before the switch: that registration, moved without a VM shutdown or a maintenance
 # context, goes through the archive (wsl --export, then the account's import). One rule for the move and for its space check.
 function Test-CompanionFirstInstallArchive([string]$root, [string]$distro, $plan, [string]$source, [bool]$allowVmShutdown, [string]$maintenanceContextFile, [string]$expectedMaintenanceContextSha256) {
-  $firstInstallSource = Join-Path (Split-Path -Parent $root) 'wsl-first-install\CluedResident-Linux\ext4.vhdx'
+  $firstInstallSource = Join-Path (Split-Path -Parent $root) ('wsl-first-install\' + $CompanionResidentDistro + '\ext4.vhdx')
   (-not $allowVmShutdown -and -not $maintenanceContextFile -and -not $expectedMaintenanceContextSha256 -and
-    $distro -ceq 'CluedResident-Linux' -and $plan.action -ceq 'move' -and $source -ieq $firstInstallSource)
+    $distro -ceq $CompanionResidentDistro -and $plan.action -ceq 'move' -and $source -ieq $firstInstallSource)
 }
 # The bytes the target volume has to hold at the move's peak (pure). $length: the source ext4.vhdx (a dynamic disk is never shorter than
 # its data nor than the tar of it). The archive path: the tar and the new vhdx together, the source staying until its registration is
@@ -1429,15 +1455,15 @@ function Remove-CompanionOwnerRegistration([string]$root, $record) {
   $record = ConvertTo-CompanionOrdered $record
   $guid = if ($record.Contains('ownerRegistration') -and $null -ne $record.ownerRegistration) { [string]$record.ownerRegistration.guid } else { $null }
   if ($record.Contains('archiveSha256')) {
-    $expectedSource = Join-Path (Split-Path -Parent $root) 'wsl-first-install\CluedResident-Linux\ext4.vhdx'
-    if ($record.distro -cne 'CluedResident-Linux' -or $record.source -ine $expectedSource -or
+    $expectedSource = Join-Path (Split-Path -Parent $root) ('wsl-first-install\' + $CompanionResidentDistro + '\ext4.vhdx')
+    if ($record.distro -cne $CompanionResidentDistro -or $record.source -ine $expectedSource -or
         $guid -inotmatch '^\{[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\}\z') { throw 'WSL_ARCHIVE_SOURCE_CHANGED' }
     $target = Get-Item -LiteralPath ([string]$record.target) -Force -ErrorAction Stop
     if ($target.PSIsContainer -or $target.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'WSL_ARCHIVE_PATH_REFUSED' }
     $rows = @(Get-WslRegistrations)
     $still = @($rows | Where-Object { $_.guid -ieq $guid -or $_.name -ieq $record.distro })
     if ($still.Count) {
-      if ($still.Count -ne 1 -or $still[0].guid -ine $guid -or $still[0].name -cne 'CluedResident-Linux' -or
+      if ($still.Count -ne 1 -or $still[0].guid -ine $guid -or $still[0].name -cne $CompanionResidentDistro -or
           (Join-Path ([string]$still[0].basePath) 'ext4.vhdx') -ine [string]$record.source) { throw 'WSL_ARCHIVE_SOURCE_CHANGED' }
       if (@($rows | Where-Object { $_.guid -ine $guid -and $_.basePath -ieq $still[0].basePath }).Count) { throw 'WSL_ARCHIVE_SOURCE_CHANGED' }
       $client = Get-CluedMachineWslClient
@@ -1519,7 +1545,7 @@ function Invoke-CompanionWslImportTask([scriptblock]$Service = { $s = New-Object
     [scriptblock]$Sleep = { Start-Sleep -Milliseconds 500 }, [scriptblock]$Now = { Get-CompanionMonotonicMs }, [int]$RunSeconds = $CompanionImportRunSeconds) {
   $script:CompanionImportWatch = $null
   $svc = & $Service
-  $folder = $svc.GetFolder('\Clued')
+  $folder = $svc.GetFolder('\' + $CompanionTaskFolder)
   $task = try { $folder.GetTask($CompanionImportTaskName) } catch { $null }
   if ($null -eq $task) { return 'not-registered' }
   $watch = [ordered]@{ returned = $null; startedAfterMs = $null; endedAfterMs = $null; why = $null; error = $null; instancesUnreadable = 0; transitions = @() }
@@ -1630,7 +1656,7 @@ function Get-CompanionAccountPreflight([string]$root, $node, $facts, [string]$vh
   $gh = Get-CompanionGhDirs ([string]$node.ownerProfileDirectory)
   $ghReady = (Test-Path -LiteralPath (Join-Path $gh.gh 'hosts.yml') -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $gh.home '.gitconfig') -PathType Leaf)
   if (-not $ghReady) { $refusals += 'COMPANION_GH_CONFIG_MISSING' }
-  foreach ($exe in @('bin\CluedCompanionSupervisor.exe', 'config\companion-launch.json')) { if (-not (Test-Path -LiteralPath (Join-Path $root $exe) -PathType Leaf)) { $refusals += ('COMPANION_HEADLESS_NOT_INSTALLED:' + $exe) } }
+  foreach ($exe in @(('bin\' + $CompanionSupervisorExe), 'config\companion-launch.json')) { if (-not (Test-Path -LiteralPath (Join-Path $root $exe) -PathType Leaf)) { $refusals += ('COMPANION_HEADLESS_NOT_INSTALLED:' + $exe) } }
   $inject = @(Get-InjectVariables)
   if ($inject.Count) { $refusals += ('COMPANION_HEADLESS_INJECTION_VARIABLES:' + ($inject -join ',')) }
   if ($vhdxDir -cnotmatch $CompanionVhdxDirPattern) { $refusals += 'WSL_TARGET_REFUSED' }
@@ -1663,7 +1689,7 @@ function Get-RelayParentAclPresence([string]$sddl, [string]$sid) {
   'present'
 }
 # Fixed relay parents are outside resident\ and must also follow the dedicated account.
-function Get-CompanionRelayParentPaths { @('C:\ProgramData\CluedIndependentCI', 'C:\ProgramData\CluedIndependentCI\formal-spool') }
+function Get-CompanionRelayParentPaths { @($CompanionCiRoot, (Join-Path $CompanionCiRoot 'formal-spool')) }
 function Get-CompanionRelayParentsProblem([string]$sid) {
   if ($sid -cnotmatch '^S-1-5-21-[0-9]+-[0-9]+-[0-9]+-[0-9]+$') { return 'COMPANION_RELAY_PARENT_SID_REFUSED' }
   foreach ($path in (Get-CompanionRelayParentPaths)) {
@@ -2083,6 +2109,6 @@ function Get-CompanionAccountVerify([string]$root, $node, $record, [bool]$elevat
   Import-Module 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules\CimCmdlets\CimCmdlets.psd1' -ErrorAction SilentlyContinue
   $user = try { Get-LocalUser -SID ([string]$record.companionSid) -ErrorAction Stop } catch { $null }
   $profilePath = try { [string](Get-CimInstance -ClassName Win32_UserProfile -Filter ("SID='" + [string]$record.companionSid + "'") -ErrorAction Stop).LocalPath } catch { $null }
-  $incoming = try { (Get-Acl -LiteralPath 'C:\ProgramData\CluedIndependentCI\formal-spool\incoming').GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]::Access) } catch { $null }
+  $incoming = try { (Get-Acl -LiteralPath (Join-Path $CompanionCiRoot 'formal-spool\incoming')).GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]::Access) } catch { $null }
   Get-CompanionAccountProblem $node $record $user (Get-AdministratorSids) $profilePath $incoming (Get-CompanionAccountHardening ([string]$record.companionSid) $elevated)
 }
