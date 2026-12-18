@@ -540,8 +540,8 @@ Yes (Test-AdminOnlySddl 'O:BAG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)') 'admin-on
 Yes (-not (Test-AdminOnlySddl ('O:BAG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;FR;;;' + $OwnerSid + ')')) -and -not (Test-AdminOnlySddl ('O:' + $OwnerSid + 'G:SYD:P(A;OICI;FA;;;SY)'))) 'admin-only-sddl-refuses-others'
 
 # 7. uninstall-resident.ps1 stops the upgrader first and deletes it; request-upgrade.ps1's request.
-# B7-4: the upgrader is handled through the loop over the *Upgrader names of $ServiceNames — both WhimwrenCIUpgrader and the old
-# CluedCIUpgrader — stopped (sc.exe stop $name) before the resident services are stopped, then deleted by the sc.exe delete loop
+# B7-4: the upgrader is handled through the loop over the *Upgrader names of $ServiceNames - both WhimwrenCIUpgrader and the old
+# CluedCIUpgrader - stopped (sc.exe stop $name) before the resident services are stopped, then deleted by the sc.exe delete loop
 # that walks $ServiceNames. The names are asserted in $ServiceNames itself and the actions in the lines that run them.
 $svcNames = (@($uninstall -split "`r?`n" | Where-Object { $_.TrimStart().StartsWith('$ServiceNames = @(') }) | Select-Object -First 1)
 $upgLoop = $uninstall.IndexOf("foreach (`$name in @(`$ServiceNames | Where-Object { `$_ -like '*Upgrader' })) {")
