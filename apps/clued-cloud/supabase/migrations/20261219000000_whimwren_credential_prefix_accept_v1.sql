@@ -9,7 +9,7 @@
 --   * work-claim lease / handover keys: '^clued_lk_[0-9a-f]{64}$' becomes
 --     '^(?:clued|whimwren)_lk_[0-9a-f]{64}$'.
 -- Nothing else in a function body changes: no issuance literal, no signature,
--- no owner, no setting, no grant (CREATE OR REPLACE FUNCTION keeps the ACL).
+-- no owner, no setting, no grant (replacing a function in place keeps the ACL).
 -- Binding tokens carry no prefix check in the database and are not touched.
 --
 -- The work is directory driven, not a list of function names: every function
