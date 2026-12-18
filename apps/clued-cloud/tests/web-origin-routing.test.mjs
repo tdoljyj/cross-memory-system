@@ -80,7 +80,7 @@ test("web alias never creates an OAuth issuer or accepts MCP and OAuth protocol 
 });
 
 test("existing consent and Google callback pages navigate to their original origin", async () => {
-  for (const path of ["/bindings", "/oauth/account", "/oauth/projects", "/oauth/connections", "/oauth/consent", "/storage/onboard", "/storage/google/callback", "/.well-known/oauth-authorization-server", "/v1/continuity/bootstrap", "/clued-agent.md"]) {
+  for (const path of ["/bindings", "/oauth/account", "/oauth/projects", "/oauth/connections", "/oauth/consent", "/storage/onboard", "/storage/google/callback", "/.well-known/oauth-authorization-server", "/v1/continuity/bootstrap", "/clued-agent.md", "/whimwren-agent.md", "/.well-known/whimwren-continuity"]) {
     const response = await routeWebOrigin(new Request(web + path + "?state=test"), env, async () => { throw Error("compatibility page changed origin"); });
     assert.equal(response.status, 302);
     assert.equal(response.headers.get("location"), legacy + path + "?state=test");
@@ -89,10 +89,12 @@ test("existing consent and Google callback pages navigate to their original orig
 });
 
 test("compatibility navigations never redirect mutation bodies", async () => {
-  for (const method of ["POST", "PUT", "DELETE"]) {
-    const response = await routeWebOrigin(new Request(web + "/storage/onboard", { method, body: "private-body" }), env, async () => { throw Error("unexpected mutation"); });
-    assert.equal(response.status, 404);
-    assert.equal(response.headers.get("location"), null);
+  // 489152fa B6 PR-2: the whimwren_ contract path and both discovery paths are
+  // compatibility navigations too, so a mutation there is refused like the rest.
+  for (const path of ["/storage/onboard", "/whimwren-agent.md", "/.well-known/whimwren-continuity"]) for (const method of ["POST", "PUT", "DELETE"]) {
+    const response = await routeWebOrigin(new Request(web + path, { method, body: "private-body" }), env, async () => { throw Error("unexpected mutation"); });
+    assert.equal(response.status, 404, `${method} ${path}`);
+    assert.equal(response.headers.get("location"), null, `${method} ${path}`);
   }
 });
 
@@ -183,7 +185,7 @@ test("whimwren.com and dev.whimwren.com enter the existing whimwren-cloud Worker
     const native = await routeWebOrigin(home, production, async received => { assert.equal(received, home); return new Response("native"); });
     assert.equal(await native.text(), "native");
     // Consent, bootstrap and discovery keep their registered origin.
-    for (const path of ["/bindings", "/oauth/consent", "/v1/continuity/bootstrap", "/clued-agent.md", "/.well-known/oauth-authorization-server"]) {
+    for (const path of ["/bindings", "/oauth/consent", "/v1/continuity/bootstrap", "/clued-agent.md", "/whimwren-agent.md", "/.well-known/whimwren-continuity", "/.well-known/oauth-authorization-server"]) {
       const response = await routeWebOrigin(new Request(origin + path + "?x=1"), production, unexpected);
       assert.equal(response.status, 302);
       assert.equal(response.headers.get("location"), legacy + path + "?x=1");

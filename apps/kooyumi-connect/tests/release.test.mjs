@@ -12,7 +12,9 @@ import { contractVersionOf } from '../../clued-cloud/scripts/verify-served-agent
 
 const commit = 'a'.repeat(40), notBefore = Date.parse('2026-10-15T10:00:00Z');
 const contract = '# Clued Agent Contract\n\nContract version: 49\n\nContract fixture.\n';
-// The real /clued-agent.md response appends this service-information boundary.
+// The real served contract response appends this service-information boundary.
+// 489152fa B6 PR-2: connect reads the whimwren_ contract path; the legacy path
+// must still answer with the same bytes until B8.
 const serviceTail = `
 ---
 
@@ -32,7 +34,8 @@ function healthy() {
     resource: { status: 200, body: { resource: ORIGIN + '/mcp', authorization_servers: [ORIGIN] } },
     issuer: { status: 200, body: { issuer: ORIGIN, authorization_endpoint: ORIGIN + '/oauth/authorize', token_endpoint: ORIGIN + '/oauth/token' } },
     servedContract: { status: 200, body: servedContract },
-    bootstrap: { status: 200, body: { lifecycle: { contract: { version: 49, url: ORIGIN + '/clued-agent.md' } },
+    legacyServedContract: { status: 200, body: servedContract },
+    bootstrap: { status: 200, body: { lifecycle: { contract: { version: 49, url: ORIGIN + '/whimwren-agent.md' } },
       agent_contract: { version: 49, sha256: contractSha } } },
   };
 }
@@ -59,7 +62,7 @@ test('the built module reports its compiled commit through read-only smoke witho
   globalThis.fetch = async url => {
     calls.push(String(url));
     assert.equal(new URL(url).origin, ORIGIN);
-    return String(url).endsWith('/clued-agent.md') ? new Response(servedContract) : Response.json({ ok: true });
+    return String(url).endsWith('/whimwren-agent.md') ? new Response(servedContract) : Response.json({ ok: true });
   };
   try {
     const response = await worker.fetch(new Request(PUBLIC_ORIGIN + '/connect/api/smoke'), { WHIMWREN_UPSTREAM_ORIGIN: ORIGIN });
@@ -70,7 +73,7 @@ test('the built module reports its compiled commit through read-only smoke witho
     assert.equal(result.upstream.resource, ORIGIN + '/mcp');
     assert.equal(result.upstream.official_skill_sha256, servedSha);
     assert.notEqual(result.upstream.official_skill_sha256, contractSha);
-    assert.deepEqual(calls, [ORIGIN + '/healthz', ORIGIN + '/.well-known/clued-continuity', ORIGIN + '/clued-agent.md']);
+    assert.deepEqual(calls, [ORIGIN + '/healthz', ORIGIN + '/.well-known/whimwren-continuity', ORIGIN + '/whimwren-agent.md']);
   } finally { globalThis.fetch = previous; }
 });
 
@@ -82,6 +85,7 @@ test('the real repository contract and service tail retain distinct verified has
   value.bootstrap.body.lifecycle.contract.version = version;
   value.bootstrap.body.agent_contract.version = version;
   value.servedContract.body = value.contract + serviceTail;
+  value.legacyServedContract.body = value.servedContract.body;
   value.bootstrap.body.agent_contract.sha256 = sha256(value.contract);
   value.smoke.body.upstream.official_skill_sha256 = sha256(value.servedContract.body);
   assert.notEqual(value.smoke.body.upstream.official_skill_sha256, value.bootstrap.body.agent_contract.sha256);
@@ -108,12 +112,16 @@ test('production verification refuses wrong code, old issuers, failed upstream c
     [value => { value.servedContract.body += 'unexpected changed bytes'; }, 'connect_contract_mismatch'],
     [value => {
       value.servedContract.body = value.servedContract.body.replace('Contract fixture.', 'Tampered canonical instructions.');
+      value.legacyServedContract.body = value.servedContract.body;
       value.smoke.body.upstream.official_skill_sha256 = sha256(value.servedContract.body);
     }, 'connect_served_agent_contract_differs_from_repository'],
+    [value => { value.legacyServedContract.body += 'legacy path drift'; }, 'connect_legacy_agent_contract_path_differs'],
+    [value => { value.legacyServedContract.status = 404; }, 'connect_legacyServedContract_http_404'],
     [value => { value.bootstrap.body.agent_contract.sha256 = servedSha; }, 'connect_bootstrap_agent_contract_sha256_mismatch'],
     [value => { value.bootstrap.body.agent_contract.version = 48; }, 'connect_bootstrap_agent_contract_version_mismatch'],
     [value => { value.bootstrap.body.lifecycle.contract.version = 48; }, 'connect_bootstrap_contract_version_mismatch'],
-    [value => { value.bootstrap.body.lifecycle.contract.url = LEGACY_ORIGIN + '/clued-agent.md'; }, 'connect_contract_origin_mismatch'],
+    [value => { value.bootstrap.body.lifecycle.contract.url = LEGACY_ORIGIN + '/whimwren-agent.md'; }, 'connect_contract_origin_mismatch'],
+    [value => { value.bootstrap.body.lifecycle.contract.url = ORIGIN + '/clued-agent.md'; }, 'connect_bootstrap_contract_url_invalid'],
     [value => { value.servedContract.status = 503; }, 'connect_servedContract_http_503'],
     [value => { value.bootstrap.status = 503; }, 'connect_bootstrap_http_503'],
     [value => { value.resource.body.authorization_servers = [LEGACY_ORIGIN]; }, 'connect_resource_mismatch'],
@@ -134,7 +142,8 @@ test('production observation uses public GET checks only and refuses redirects o
     [PUBLIC_ORIGIN + '/connect', value.page],
     [PUBLIC_ORIGIN + '/connect/api/smoke', value.smoke], [ORIGIN + '/.well-known/oauth-protected-resource/mcp', value.resource],
     [ORIGIN + '/.well-known/oauth-authorization-server', value.issuer],
-    [ORIGIN + '/clued-agent.md', value.servedContract], [ORIGIN + '/v1/continuity/bootstrap', value.bootstrap],
+    [ORIGIN + '/whimwren-agent.md', value.servedContract], [ORIGIN + '/clued-agent.md', value.legacyServedContract],
+    [ORIGIN + '/v1/continuity/bootstrap', value.bootstrap],
   ]);
   const checks = await collectChecks(commit, async (url, options) => {
     const target = new URL(url); requested.push(target.origin + target.pathname);
@@ -146,7 +155,7 @@ test('production observation uses public GET checks only and refuses redirects o
     assert.equal(options.body, undefined);
     const expected = bodies.get(target.origin + target.pathname);
     assert.ok(expected, 'unapproved observation route');
-    assert.equal(options.headers.accept, target.pathname === '/clued-agent.md' ? 'text/markdown'
+    assert.equal(options.headers.accept, ['/whimwren-agent.md', '/clued-agent.md'].includes(target.pathname) ? 'text/markdown'
       : target.pathname === '/connect' ? 'text/html' : 'application/json');
     return typeof expected.body === 'string' ? new Response(expected.body) : Response.json(expected.body);
   });
@@ -165,6 +174,7 @@ async function runPostflight(t, { convergesAt, invalidContract = false, latencyM
   const version = contractVersionOf(contract);
   value.smoke.body.revision = /\bREV='([^']+)'/.exec(source)[1];
   value.servedContract.body = contract + serviceTail;
+  value.legacyServedContract.body = value.servedContract.body;
   value.smoke.body.upstream.official_skill_sha256 = sha256(value.servedContract.body);
   value.bootstrap.body.lifecycle.contract.version = version;
   value.bootstrap.body.agent_contract = { version, sha256: sha256(contract) };
@@ -173,6 +183,7 @@ async function runPostflight(t, { convergesAt, invalidContract = false, latencyM
     '/connect/api/smoke': value.smoke.body,
     '/.well-known/oauth-protected-resource/mcp': value.resource.body,
     '/.well-known/oauth-authorization-server': value.issuer.body,
+    '/whimwren-agent.md': value.servedContract.body,
     '/clued-agent.md': value.servedContract.body,
     '/v1/continuity/bootstrap': value.bootstrap.body,
   };
