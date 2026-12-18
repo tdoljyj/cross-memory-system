@@ -33,8 +33,8 @@
     {
       "id": "agent-contract",
       "kind": "contract",
-      "version": "67",
-      "description": "Whimwren Agent Contract, served at /clued-agent.md.",
+      "version": "68",
+      "description": "Whimwren Agent Contract, served at /whimwren-agent.md.",
       "root": "protocol/agent",
       "files": [
         "agent-contract.md"
@@ -47,7 +47,7 @@
     {
       "id": "mcp.server",
       "kind": "service",
-      "version": "0.9.19",
+      "version": "0.9.20",
       "description": "Whimwren MCP/HTTP service (Cloudflare Worker clued-cloud); serverInfo.version and kernel_version. The deployed build is identified by source_commit.",
       "root": "apps/clued-cloud",
       "files": [

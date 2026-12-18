@@ -1,7 +1,9 @@
+import { AGENT_CONTRACT_PATH, LEGACY_AGENT_CONTRACT_PATH } from "./served-paths.mjs";
+
 const COMPATIBILITY_PAGES = new Set([
   "/bindings", "/oauth/account", "/oauth/projects", "/oauth/consent", "/oauth/connections",
   "/storage", "/storage/admin", "/storage/connections", "/storage/onboard", "/storage/google/callback",
-  "/v1/continuity/bootstrap", "/clued-agent.md",
+  "/v1/continuity/bootstrap", AGENT_CONTRACT_PATH, LEGACY_AGENT_CONTRACT_PATH,
 ]);
 const STORAGE_PAGES = new Set([
   "/storage", "/storage/admin", "/storage/connections", "/storage/onboard", "/storage/google/callback",
