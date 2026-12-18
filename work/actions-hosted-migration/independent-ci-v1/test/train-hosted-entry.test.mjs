@@ -660,8 +660,8 @@ test('托管列车工作流：环境 whimwren-admission、检出默认分支、�
     .map(f => fs.readFileSync(path.join(ROOT, '.github/workflows', f), 'utf8').match(/^name: (.+)$/m)?.[1]);
   for (const name of listed) assert.ok(names.includes(name), `${name} is no workflow's name`);
   // 戊′: the boarding gate clued-boarding; 癸′: the scaffold is no trigger.
-  assert.deepEqual([...HOSTED_TRAIN_TRIGGERS].sort(), ['clued-required-tests', 'clued-required-tests-windows',
-    'kooyumi-work-admission', 'clued-boarding']);
+  assert.deepEqual([...HOSTED_TRAIN_TRIGGERS].sort(), ['clued-boarding', 'clued-required-tests', 'clued-required-tests-windows',
+    'kooyumi-work-admission']);
   assert.doesNotMatch(text, /pull_request|inputs\./);
   // 派发可以指向任何分支：拍只在 main 上跑，代码只从默认分支来。
   assert.match(text, /^ {2}tick:\n {4}name: clued-train-hosted\n {4}if: github\.ref == 'refs\/heads\/main'$/m);

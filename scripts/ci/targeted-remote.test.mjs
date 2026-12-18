@@ -145,7 +145,7 @@ test('用例 2：全仓库只有 clued-targeted-tests.yml 与 clued-boarding.yml
     .map((entry) => path.join(entry.parentPath ?? entry.path, entry.name))
     .filter((file) => readFileSync(file, 'utf8').includes('CLUED_CI_TARGETED_REMOTE'))
     .map((file) => path.relative(root, file).replaceAll('\\', '/')).sort();
-  assert.deepEqual(setters, ['workflows/' + WORKFLOW, 'workflows/clued-boarding.yml']);
+  assert.deepEqual(setters, ['workflows/clued-boarding.yml', 'workflows/' + WORKFLOW]);
   const text = readWorkflow(WORKFLOW);
   const step = stepBlock(jobs(text).get('hosted'), 'Run the named files');
   assert.ok(step, '有运行步骤');
