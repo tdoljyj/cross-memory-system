@@ -42,9 +42,20 @@ set -o noclobber
 umask 022
 export PATH=/usr/bin:/bin LANG=C LC_ALL=C
 
+# B7-4b: the node's own name. Installed names are written in the new spelling (whimwren-*); the old clued spelling is
+# derived by this one rule for a node under the old root. The brand is read from this script's own location, never
+# from a switch: under /opt/whimwren-independent-ci/ it is whimwren, otherwise clued.
+case "${BASH_SOURCE[0]:-}" in /opt/whimwren-independent-ci/*) NODE_BRAND=whimwren ;; *) NODE_BRAND=clued ;; esac
+nodeName() {  # nodeName <name written as whimwren-*> [brand]
+  local n=$1 b=${2:-$NODE_BRAND}
+  if [ "$b" = whimwren ]; then printf '%s' "$n"; return 0; fi
+  printf '%s' "$n" | sed -e 's/Whimwren/Clued/g' -e 's/whimwren/clued/g' -e 's/WHIMWREN/CLUED/g'
+}
+
 OPT=/opt/clued-independent-ci/resident-v1
 STATE=/var/lib/clued-independent-ci
-UNITS="clued-ci-worker@.service clued-ci-wsprep@.service clued-ci-archive@.service"
+# The installed unit names follow the brand; the package's own unit file names (FILES below) never change.
+UNITS="$(nodeName whimwren-ci-worker@.service) $(nodeName whimwren-ci-wsprep@.service) $(nodeName whimwren-ci-archive@.service)"
 FILES="bin/clued-ci-resident-linux manifest.json systemd/clued-ci-worker@.service systemd/clued-ci-wsprep@.service systemd/clued-ci-archive@.service"
 SAVED=$STATE/resident/install-plan.json
 UPG=/opt/clued-independent-ci/upgrade-v2
@@ -121,6 +132,16 @@ stage_copy() {
   echo "$st"
 }
 
+# B7-4b: one package unit file installed under the node's own name: its Description and its install root carry the brand,
+# every other byte is the package file's own (on a clued node the written bytes are the package file's, byte for byte).
+install_unit() {
+  local src=$1 dst=$2
+  sed -e "s#^Description=Clued #Description=$(nodeName Whimwren) #" \
+      -e "s#/opt/clued-independent-ci/#/opt/$(nodeName whimwren-independent-ci)/#g" "$src" > "$dst"
+  chown root:root "$dst"
+  chmod 0644 "$dst"
+}
+
 # A NEW root-owned 0700 directory holding exactly the upgrade tool files, copied once.
 stage_copy_upgrade() {
   local pkg=$1 st f
@@ -188,7 +209,7 @@ main() {
       install -d -o root -g root -m 0755 "$OPT" "$OPT/bin"
       install -o root -g root -m 0755 "$st/bin/clued-ci-resident-linux" "$OPT/bin/clued-ci-resident-linux"
       install -o root -g root -m 0644 "$st/manifest.json" "$OPT/manifest.json"
-      for u in $UNITS; do install -o root -g root -m 0644 "$st/systemd/$u" "/etc/systemd/system/$u"; done
+      for u in $UNITS; do install_unit "$st/systemd/$(nodeName "$u" clued)" "/etc/systemd/system/$u"; done
       if [ "$(boot_state)" != enabled ]; then
         stamp=$(date -u +%Y%m%dT%H%M%SZ)
         new=/etc/wsl.conf.resident-new-$stamp

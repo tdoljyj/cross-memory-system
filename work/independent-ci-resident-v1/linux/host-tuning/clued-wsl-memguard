@@ -19,9 +19,25 @@ import os
 import sys
 import time
 
+def node_brand():
+    """B7-4b: the node's brand, read from the object itself (where this guard is installed), never from a switch: under
+    /opt/whimwren-independent-ci/ it is whimwren, otherwise the old clued root."""
+    return 'whimwren' if str(__file__ or '').replace('\\', '/').startswith('/opt/whimwren-independent-ci/') else 'clued'
+
+
+def node_name(name, brand):
+    """B7-4b: the installed name. `name` is written in the new spelling (Whimwren / whimwren / WHIMWREN); a node under
+    the old root gets the old spelling back (Clued / clued / CLUED), a Whimwren node gets the name unchanged."""
+    if brand == 'whimwren':
+        return name
+    return name.replace('Whimwren', 'Clued').replace('whimwren', 'clued').replace('WHIMWREN', 'CLUED')
+
+
+BRAND = node_brand()
+GUARD = node_name('whimwren-wsl-memguard', BRAND)
 PROC_SYS = '/proc/sys'
 BUDDYINFO = '/proc/buddyinfo'
-STATE = '/run/clued-wsl-memguard'
+STATE = '/run/' + GUARD
 LOW_BLOCKS = 64
 MIN_GAIN = 8
 COMPACT_BACKOFF = 300
@@ -95,8 +111,8 @@ def guard_pass(proc_sys=PROC_SYS, buddyinfo=BUDDYINFO, state=STATE, clock=bootti
         if not due(now, report and report[0], REPORT_INTERVAL):
             return None
         write(f'{state}/last-report', f'{now}\n')
-        return {'guard': 'clued-wsl-memguard', 'status': 'OK', 'order': order, 'low': low, 'blocks': before, 'zones': zones}
-    result = {'guard': 'clued-wsl-memguard', 'status': 'BACKOFF', 'order': order, 'low': low, 'before': before, 'zones': zones,
+        return {'guard': GUARD, 'status': 'OK', 'order': order, 'low': low, 'blocks': before, 'zones': zones}
+    result = {'guard': GUARD, 'status': 'BACKOFF', 'order': order, 'low': low, 'before': before, 'zones': zones,
               'compacted': False, 'dropped': False}
     after = before
     last_compact = load(state, 'last-compact', 3)  # [time, gain, count after]
@@ -123,7 +139,7 @@ if __name__ == '__main__':
     try:
         r = guard_pass()
     except (OSError, ValueError) as e:
-        print(json.dumps({'guard': 'clued-wsl-memguard', 'status': 'FAILED', 'kind': type(e).__name__}))
+        print(json.dumps({'guard': GUARD, 'status': 'FAILED', 'kind': type(e).__name__}))
         sys.exit(1)
     if r is not None:
         print(json.dumps(r, sort_keys=True))
