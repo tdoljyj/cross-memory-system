@@ -27,7 +27,7 @@ are as trustworthy as the Owner/root boundary accepted in constraint 4fedfc84, n
 guarantees is that facts are measured, not assumed, and fail closed when they cannot be measured.
 
 Quiescence (replaces the "kernel booted after the last write" proof that needed wsl --shutdown):
-every clued-ci-*@ unit other than the caller is inactive/failed and its cgroup reports
+every installed unit of this node other than the caller is inactive/failed and its cgroup reports
 "populated 0" in cgroup.events (cgroup v2 only; unreadable = not quiescent); every container carrying
 the bridge nonce label is exited or dead (docker ps -a; created/running/paused/restarting = not
 quiescent); no process command line names the worker or a run directory.
@@ -79,6 +79,21 @@ import subprocess
 import sys
 import time
 
+
+def node_brand():
+    """B7-4b: the node's brand, read from the object itself (this file's location or the install root it names), never
+    from a switch: under /opt/whimwren-independent-ci/ it is whimwren, otherwise the old clued root."""
+    return 'whimwren' if any(str(p or '').replace('\\', '/').startswith('/opt/whimwren-independent-ci/') for p in (__file__, globals().get('OPT'))) else 'clued'
+
+
+def node_name(name, brand):
+    """B7-4b: the installed name. `name` is written in the new spelling (Whimwren / whimwren / WHIMWREN); a node under
+    the old root gets the old spelling back (Clued / clued / CLUED), a Whimwren node gets the name unchanged."""
+    if brand == 'whimwren':
+        return name
+    return name.replace('Whimwren', 'Clued').replace('whimwren', 'clued').replace('WHIMWREN', 'CLUED')
+
+
 STATE = '/var/lib/clued-independent-ci'
 SPOOL = f'{STATE}/formal-spool'
 RESIDENT_STATE = f'{STATE}/resident'
@@ -87,7 +102,9 @@ DESCRIPTORS = '/mnt/c/ProgramData/CluedIndependentCI/resident/outbox'
 BATCH_ID = re.compile(r'^[0-9a-f]{16}-[0-9a-f]{12}$')
 JOB_ID = re.compile(r'^[0-9a-f]{64}$')
 REASON = re.compile(r'^[a-z0-9][a-z0-9-]{0,39}$')
-UNIT = re.compile(r'^(clued-ci-(?:worker|wsprep|archive)@[0-9a-z_-]{1,120}\.service)\s+\S+\s+(\S+)\s+(\S+)')
+# F5 (B7-4b): a node installs its units as <node name>-ci-*@.service; a unit of either name counts (an old node keeps
+# the clued name until it is reinstalled, and a reinstalled node may briefly hold both).
+UNIT = re.compile(r'^((?:whimwren|%s)-ci-(?:worker|wsprep|archive)@[0-9a-z_-]{1,120}\.service)\s+\S+\s+(\S+)\s+(\S+)' % node_name('whimwren', 'clued'))
 SYSTEMCTL = '/usr/bin/systemctl'
 DOCKER = '/usr/bin/docker'
 FSTRIM = '/usr/sbin/fstrim'
@@ -155,7 +172,7 @@ def parse_instance(unit, instance):
 
 
 def other_units_quiet(list_units_output, self_unit):
-    """Names of clued-ci units other than the caller that are not inactive/failed."""
+    """Names of this node's ci units other than the caller that are not inactive/failed (either unit name)."""
     busy = []
     for line in list_units_output.splitlines():
         m = UNIT.match(line.strip())
@@ -749,7 +766,7 @@ SWEEP_CONTRACT = 'clued.independent-ci.resident-linux-container-sweep/1'
 VIEW_CONTRACT = 'clued.independent-ci.worker-view-check/1'
 MAX_DOCKER_OUT = 1 << 20
 TRIVY_CACHE = '/var/lib/clued-independent-ci-trivy-cache'
-WORKER_UNIT_FILE = '/etc/systemd/system/clued-ci-worker@.service'
+WORKER_UNIT_FILE = '/etc/systemd/system/' + node_name('whimwren-ci-worker@.service', node_brand())
 # The [Service] settings that build the worker's file-system view; view-properties hands exactly these to systemd-run.
 # StateDirectory= is one of them: it creates the trivy cache root (TRIVY_CACHE) and is what keeps it writable under ProtectSystem=strict.
 VIEW_KEYS = ('ProtectSystem', 'ProtectHome', 'PrivateTmp', 'PrivateIPC', 'ReadWritePaths', 'ReadOnlyPaths', 'InaccessiblePaths',
@@ -921,7 +938,7 @@ def view_probe(props, run_view):
 
 
 def selfcheck(units, unit_text, run_view, docker, now):
-    """Between batches only: while any clued-ci unit is not inactive/failed (before or after the probes) the answer is BUSY and
+    """Between batches only: while any ci unit of this node is not inactive/failed (before or after the probes) the answer is BUSY and
     nothing is judged. Reads only, with one side effect: the probe runs like a worker, so systemd's StateDirectory= creates the trivy cache root
     (root:root 0700) if it is not there yet; the probe is a transient systemd unit that is gone when it exits. A container read that fails
     says so (count null), it never reports zero."""
@@ -959,11 +976,12 @@ def docker_port(argv, timeout=60):
 # ---------- host commands (Linux, root) ----------
 
 def unit_name(kind, instance):
-    return f'clued-ci-{kind}@{instance}.service'
+    return node_name(f'whimwren-ci-{kind}@{instance}.service', node_brand())
 
 
 def list_units():
-    code, out = run([SYSTEMCTL, 'list-units', '--all', '--plain', '--no-legend', 'clued-ci-*@*.service'])
+    # F5: both unit names are listed, so a unit of either name is seen while nodes move to the Whimwren root.
+    code, out = run([SYSTEMCTL, 'list-units', '--all', '--plain', '--no-legend', node_name('whimwren-ci-*@*.service', 'clued'), 'whimwren-ci-*@*.service'])
     need(code == 0, 'SYSTEMCTL_LIST_UNCONFIRMED')
     return out
 

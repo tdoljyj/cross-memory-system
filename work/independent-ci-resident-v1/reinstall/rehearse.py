@@ -27,6 +27,20 @@ observed value; exit 0 only on REHEARSAL_PASS.
 import base64, binascii, datetime, hashlib, importlib.util, json, os, re, shutil, stat, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+def node_brand():
+    """B7-4b: the node's brand, read from the object itself (this script's own location), never from a switch: under
+    /opt/whimwren-independent-ci/ it is whimwren, otherwise the old clued root."""
+    return 'whimwren' if str(__file__ or '').replace('\\', '/').startswith('/opt/whimwren-independent-ci/') else 'clued'
+
+
+def node_name(name, brand):
+    """B7-4b: the installed name. `name` is written in the new spelling (Whimwren / whimwren / WHIMWREN); a node under
+    the old root gets the old spelling back (Clued / clued / CLUED), a Whimwren node gets the name unchanged."""
+    if brand == 'whimwren':
+        return name
+    return name.replace('Whimwren', 'Clued').replace('whimwren', 'clued').replace('WHIMWREN', 'CLUED')
+
+
 BS = chr(92)
 ROOT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI', 'resident'])
 POWERSHELL = BS.join(['C:', 'Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'])
@@ -421,7 +435,8 @@ def rehearse(cfg, commit, pkg_dir, host, skip_roles=False, template_path=None, l
     code, out, err = host.powershell(uninstall, [])
     u = last_json(out) or {}
     plan = u.get('plan') if isinstance(u, dict) else None
-    upgrader_present = host.service_present('CluedCIUpgrader')
+    upgrader_name = node_name('WhimwrenCIUpgrader', node_brand())
+    upgrader_present = host.service_present(upgrader_name)
     checks['uninstall'] = {'script': uninstall, 'exit': code, 'status': u.get('status') if isinstance(u, dict) else None, 'planSha256': u.get('planSha256') if isinstance(u, dict) else None,
                            'plan': plan, 'templateAcceptsContract': want_contract, 'templateReadsFields': want_fields, 'stderr': err[-400:]}
     if code != 0 or not isinstance(plan, dict) or u.get('status') != 'DRY_RUN_PLAN_ONLY_NOTHING_WRITTEN':
@@ -446,7 +461,7 @@ def rehearse(cfg, commit, pkg_dir, host, skip_roles=False, template_path=None, l
                 find('UNINSTALL_PLAN_' + re.sub(r'(?<!^)(?=[A-Z])', '_', k).upper(), value=plan[k])
 
     # upgrader: an installed upgrader is stopped through SCM by the quiesce, never killed with the processes under the root
-    checks['upgrader'] = {'servicePresent': upgrader_present, 'templateStopsIt': bool(re.search(r"& \$Sc stop CluedCIUpgrader", template))}
+    checks['upgrader'] = {'servicePresent': upgrader_present, 'templateStopsIt': bool(re.search(r"& \$Sc stop " + re.escape(upgrader_name), template))}
     if upgrader_present and not checks['upgrader']['templateStopsIt']:
         find('LAUNCHER_DOES_NOT_STOP_THE_INSTALLED_UPGRADER')
 
