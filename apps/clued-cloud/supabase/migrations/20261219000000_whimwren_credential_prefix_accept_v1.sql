@@ -39,8 +39,8 @@ declare
   v_new_lit text;
   v_hits int;
   v_rebuilt int := 0;
-  v_left int;
-  v_seen int;
+  v_left bigint;
+  v_seen bigint;
 begin
   perform set_config('lock_timeout', '30s', true);
   perform set_config('statement_timeout', '600s', true);
