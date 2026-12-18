@@ -23,6 +23,21 @@ A's manifest hash in between. The Linux tools of the tree are this file's own tr
 """
 import datetime, hashlib, json, os, re, shlex, sys
 
+
+def node_brand():
+    """B7-4b: the node's brand, read from the object itself (this script's own location), never from a switch: under
+    /opt/whimwren-independent-ci/ it is whimwren, otherwise the old clued root."""
+    return 'whimwren' if str(__file__ or '').replace('\\', '/').startswith('/opt/whimwren-independent-ci/') else 'clued'
+
+
+def node_name(name, brand):
+    """B7-4b: the installed name. `name` is written in the new spelling (Whimwren / whimwren / WHIMWREN); a node under
+    the old root gets the old spelling back (Clued / clued / CLUED), a Whimwren node gets the name unchanged."""
+    if brand == 'whimwren':
+        return name
+    return name.replace('Whimwren', 'Clued').replace('whimwren', 'clued').replace('WHIMWREN', 'CLUED')
+
+
 if sys.flags.optimize:   # the gates below are asserts
     sys.exit('RUN_WITHOUT_PYTHON_-O')
 import importlib.util
@@ -174,7 +189,12 @@ RES_FILES = ['bin/clued-ci-resident-linux', 'manifest.json', 'systemd/clued-ci-w
 for f in RES_FILES:
     assert sha(os.path.join(IN, 'linux-res-pkg', *f.split('/'))) == sha(os.path.join(PKG, 'linux', *f.split('/'))), ('RESIDENT_FILE_NOT_THE_PACKAGES', f)
 assert sha(os.path.join(IN, 'linux-res-pkg', 'manifest.json')) == LINUX_RES_MANIFEST
-UNITS = ['clued-ci-worker@.service', 'clued-ci-wsprep@.service', 'clued-ci-archive@.service']
+# B7-4b: the installed unit names follow the node's brand (the package file names in RES_FILES never change).
+UNITS = [node_name(f'whimwren-ci-{u}@.service', node_brand()) for u in ('worker', 'wsprep', 'archive')]
+# the installed unit paths, and the installed path -> package path map the phase A gate checks the resident manifest with
+UNIT_PATHS = ' '.join('/etc/systemd/system/' + u for u in UNITS)
+OWN_STR = '{"/opt/clued-independent-ci/resident-v1/bin/clued-ci-resident-linux":"bin/clued-ci-resident-linux",' + ','.join(
+    '"/etc/systemd/system/' + u + '":"systemd/' + node_name(u, 'clued') + '"' for u in UNITS) + '}'
 res_text = '\n'.join(['install-script.sha256=' + sha(os.path.join(IN, 'tools', 'install-resident-linux.sh'))]
                       + [sha(os.path.join(IN, 'linux-res-pkg', *f.split('/'))) + '  ' + f for f in RES_FILES]
                       + ['wsl.conf.boot=enabled', 'pid1=systemd', 'cgroup2=yes', 'opt.exists=no'] + ['unit.' + u + '.exists=no' for u in UNITS])
@@ -381,7 +401,7 @@ UPG_TOOL_SHA={UPG_TOOL_SHA}
 OLD_LINUX_RES_MANIFEST={OLD_LINUX_RES_MANIFEST}
 OLD_UPGRADE_ORDINAL={OLD_UPGRADE_ORDINAL}
 SUFFIX={SUFFIX}
-BACKUP_PATHS='/var/lib/clued-independent-ci/resident /opt/clued-independent-ci/resident-v1 /etc/systemd/system/clued-ci-worker@.service /etc/systemd/system/clued-ci-wsprep@.service /etc/systemd/system/clued-ci-archive@.service'
+BACKUP_PATHS='/var/lib/clued-independent-ci/resident /opt/clued-independent-ci/resident-v1 {UNIT_PATHS}'
 UPG=/opt/clued-independent-ci/upgrade-v2
 # LEGACY transition entry (naming PR-C, task b886f783; PR-G deletes it): a node installed before the rename has its upgrade tool at upgrade-v1
 OLD_UPG_V1=/opt/clued-independent-ci/upgrade-v1
@@ -396,7 +416,7 @@ CLEAN="/usr/bin/env -i PATH=/usr/bin:/bin HOME=/root LANG=C LC_ALL=C GIT_NO_REPL
 G() {{ git --git-dir="$STG/src.git" -c core.hooksPath=/nonexistent "$@"; }}
 # run-linux-p2.py quiet_and_installed(), failing closed (minor 1)
 quiet_and_installed() {{
-  u=$(systemctl list-units --all --no-legend --plain --state=active,activating,deactivating,reloading 'clued-ci-*') || refuse SYSTEMCTL_FAILED
+  u=$(systemctl list-units --all --no-legend --plain --state=active,activating,deactivating,reloading 'clued-ci-*' 'whimwren-ci-*') || refuse SYSTEMCTL_FAILED
   [ -z "$u" ] || refuse LINUX_UNITS_ACTIVE
   [ ! -e /var/lib/clued-independent-ci/formal-role.lock ] || refuse ROLE_LOCK_PRESENT
   h=$(git -C /opt/clued-independent-ci/source-v2 -c safe.directory=/opt/clued-independent-ci/source-v2 rev-parse HEAD) || refuse INSTALLED_SOURCE_UNREADABLE
@@ -408,7 +428,7 @@ quiet_and_installed() {{
 plan_after_uninstall() {{ head -n -1 "$1" | sed -e 's/^opt\\.exists=yes$/opt.exists=no/' -e 's/^\\(unit\\..*\\.exists=\\)yes$/\\1no/' -e 's/^upgrade-v2\\.exists=yes$/upgrade-v2.exists=no/' -e 's/^upgrade-ordinal\\.current\\.exists=yes$/upgrade-ordinal.current.exists=no/'; }}
 # r7: the same quiet checks after the Source switch: the NEW Source is the installed one
 quiet_and_installed_after_switch() {{
-  u=$(systemctl list-units --all --no-legend --plain --state=active,activating,deactivating,reloading 'clued-ci-*') || refuse SYSTEMCTL_FAILED
+  u=$(systemctl list-units --all --no-legend --plain --state=active,activating,deactivating,reloading 'clued-ci-*' 'whimwren-ci-*') || refuse SYSTEMCTL_FAILED
   [ -z "$u" ] || refuse LINUX_UNITS_ACTIVE
   [ ! -e /var/lib/clued-independent-ci/formal-role.lock ] || refuse ROLE_LOCK_PRESENT
   [ -z "$(ls -A /var/lib/clued-independent-ci/runs 2>/dev/null)" ] || refuse RUNS_NOT_EMPTY
@@ -560,7 +580,7 @@ cat "$STG/host-A.stdout.json"
 # resident, whose continue-after-boot checks every pin), the toolchain node and exactly the staged resident files
 $CLEAN $PY -I -c 'import json,sys,subprocess,hashlib
 m=json.load(open(sys.argv[1])); s="/opt/clued-independent-ci/source-v2/"; e={{"PATH":"/usr/bin:/bin","GIT_NO_REPLACE_OBJECTS":"1","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":"/dev/null"}}; bad=[]
-own={{"/opt/clued-independent-ci/resident-v1/bin/clued-ci-resident-linux":"bin/clued-ci-resident-linux","/etc/systemd/system/clued-ci-worker@.service":"systemd/clued-ci-worker@.service","/etc/systemd/system/clued-ci-wsprep@.service":"systemd/clued-ci-wsprep@.service","/etc/systemd/system/clued-ci-archive@.service":"systemd/clued-ci-archive@.service"}}
+own={OWN_STR}
 for f in m["files"]:
   p=f["installedPath"]
   if p.startswith(s):
