@@ -62,6 +62,7 @@ import { pyCanonical, pyDumps, pyEqual, pyLoads } from './pyjson.mjs';
 import { extractTar, readTar } from './tar.mjs';
 import { BUNDLE_NAME, MANIFEST_NAME, UNIVERSAL_CONTRACT, VERSION, bundleHeads, tagOf } from './universal.mjs';
 import { versionOrderOf } from '../../src/selfcheck.mjs';
+import { brandOfRoot, nodeName } from '../../src/node-names.mjs';
 import { fleetInstallIdentity } from '../../src/fleet-delivery-evidence.mjs';
 import { defaultWslConfigPath, wslCapacityOfArchive } from './wsl-capacity.mjs';
 import { COMPANION_TARGET, COMPANION_WSL_STAGES, USER_SID, companionWslMismatches, judgeCompanionWslRecord } from './companion-wsl-record.mjs';
@@ -477,10 +478,13 @@ export function installedSecretsOf(receipt, renewed) {
 // The Linux resident manifest's external pins (section 8.2: the installed manifest's bytes are not on the Windows side): every entry point
 // the tree's units ExecStart (worker, wsprep, archive, in that order) under source-v2 (the commit's file) or the toolchain node (the
 // node's, from its role policies): the same paths and order on every node.
-const UNITS = Object.freeze(['clued-ci-worker@.service', 'clued-ci-wsprep@.service', 'clued-ci-archive@.service']);
-export function linuxExternalPins({ residentTree, readTreeFile, toolchainNodeSha256 }) {
+// B7-4b: the unit file names of the Linux resident follow the node's brand, read off the node root (never a switch). The
+// Whimwren spelling is the literal; the old root gives the old names byte for byte until the root switch (PR-delta).
+export const linuxUnits = (root = DEFAULT_ROOT) => Object.freeze(['whimwren-ci-worker@.service', 'whimwren-ci-wsprep@.service', 'whimwren-ci-archive@.service']
+  .map(u => nodeName(u, brandOfRoot(root))));
+export function linuxExternalPins({ residentTree, readTreeFile, toolchainNodeSha256, root = DEFAULT_ROOT }) {
   const pins = [];
-  for (const unit of UNITS) {
+  for (const unit of linuxUnits(root)) {
     const text = fsSync.readFileSync(path.join(residentTree, 'linux', 'systemd', unit), 'utf8');
     for (const line of text.split(/\r?\n/).filter(l => l.startsWith('ExecStart='))) {
       for (const tok of line.slice('ExecStart='.length).split(/\s+/)) {
@@ -914,7 +918,7 @@ export const KIT_CONTRACT = 'clued.independent-ci.fleet-node-first-install-kit/1
 export const FIRST_INSTALL_FACTS_CONTRACT = 'clued.independent-ci.first-install-facts/1';
 export const FIRST_INSTALL_DISTRIBUTION = 'CluedResident-Linux';
 export const FIRST_INSTALL_VHDX_DIRECTORY = `${CI_ROOT}\\wsl\\${FIRST_INSTALL_DISTRIBUTION}`;
-export const RESIDENT_SERVICES = Object.freeze(['CluedCIResident', 'CluedCISwapBroker', 'CluedCIUpgrader']);
+export const RESIDENT_SERVICES = Object.freeze(['WhimwrenCIResident', 'WhimwrenCISwapBroker', 'WhimwrenCIUpgrader'].map(n => nodeName(n, brandOfRoot(DEFAULT_ROOT))));
 // The two connection tokens the host preparation leaves for the installer (SYSTEM and Administrators only; the launcher checks each against
 // its fingerprint here and hands it to install-resident.ps1, which places it; the directory is deleted once the install has run). The App
 // key and the ci-admission token the host preparation places itself, where every install finds them (install-resident.ps1 $SecretTargets).
@@ -942,7 +946,7 @@ export function serviceSid(name) {
   const h = createHash('sha1').update(Buffer.from(name.toUpperCase(), 'utf16le')).digest();
   return `S-1-5-80-${[0, 4, 8, 12, 16].map(i => h.readUInt32LE(i)).join('-')}`;
 }
-export const RESIDENT_SERVICE_SID = serviceSid('CluedCIResident');
+export const RESIDENT_SERVICE_SID = serviceSid(nodeName('WhimwrenCIResident', brandOfRoot(DEFAULT_ROOT)));
 // This module runs before the package is unpacked and is copied by the installer (OWN_MODULES), so it cannot import src/powershell-argv.mjs;
 // the four options are written out here and test/ps-execution-policy.test.mjs holds this line to them like every other.
 // The CI root's DACL as Windows PowerShell 5.1 reads it (Get-Acl, read-only); no CI root yet: ''; unreadable: null (residue, not absence).

@@ -74,6 +74,7 @@ import { OPEN_COMMAND_MS, READ_ACCEPTANCE_AGAIN, SEAL_INPUT_ERRORS, SEAL_UNREADA
 import { Refused } from './ports.mjs';
 import { tagOf } from './universal.mjs';
 import { OP_MOVING, main as upgradeMain } from './upgrade.mjs';
+import { brandOfRoot, nodeName } from '../../src/node-names.mjs';
 
 export const ROLLOUT_CONTRACT = 'clued.independent-ci.fleet-rollout/1';
 // seal()'s four answers (plan section 5, the interface pieces B and C share); NOT_OPENED: seal's one workflow run did not open the request
@@ -269,7 +270,7 @@ async function follow(ctx, note, rec) {
       const stale = UPGRADER_STALE_MINUTES * 60_000;
       if (since !== null && ctx.now() - since >= stale && (written === null || ctx.now() - written >= stale) && await exists(rec.requestFile)) {
         return stopped({ code: 'ROLLOUT_UPGRADER_NOT_RUNNING', requestFile: rec.requestFile, writtenAt: st?.writtenAt ?? null,
-          next: `CluedCIUpgrader takes nothing (the request still in upgrade\\inbox, status.json not rewritten since writtenAt): start it (README 0.5); then ${rerun(ctx)} follows the same request` });
+          next: `${nodeName('WhimwrenCIUpgrader', brandOfRoot(ctx.root))} takes nothing (the request still in upgrade\\inbox, status.json not rewritten since writtenAt): start it (README 0.5); then ${rerun(ctx)} follows the same request` });
       }
     }
     if (rec.intent && !moving && ends.length === 0 && (since === null || ctx.now() - since >= INTENT_GRACE_MINUTES * 60_000)) return { again: true };

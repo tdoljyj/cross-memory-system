@@ -9,7 +9,7 @@ elevated Windows PowerShell 5.1 started with no profile loaded. Without -RunAppr
   1-4 identity and host hygiene, W\launch\intent.json, the new package's pins, admin-only staging (as the install)
   5 read-only uninstall preflight: the installed receipt, installed uninstall-resident.ps1, HALT and runner are the
     reviewed ones, no open batch, the installed uninstall's dry run accepts the state, spool and migrate-acl pass
-  6 quiesce: stop CluedCIResident (executor exits between batches) and CluedCISwapBroker, stop the companion task
+  6 quiesce: stop the resident service (executor exits between batches) and the swap broker, stop the companion task
     and every process whose image is inside the resident root; confirm
   7 the INSTALLED uninstall-resident.ps1: dry run, plan fields, -Apply with that plan; the kept evidence (install
     receipt, HALT, ledger) is checked byte for byte, both service deletions and the rename are confirmed
@@ -70,6 +70,25 @@ if ($DebugRetry) {
 $PackageRoot = $PackageRootPin   # P1: pinned package directory
 $Spool = 'C:\ProgramData\CluedIndependentCI\formal-spool'
 $ResidentRoot = 'C:\ProgramData\CluedIndependentCI\resident'
+# B7-4b: the node's brand is read off the resident root, never a switch. The code writes the Whimwren name; the old Clued
+# name is derived by NodeName. Until the root switch the root above is the old one and every name below is today's.
+function Get-NodeBrand([string]$Path) {
+  if ($Path -and ($Path -match 'WhimwrenIndependentCI|whimwren-independent-ci')) { return 'whimwren' }
+  return 'clued'
+}
+function NodeName([string]$Name, [string]$Brand) {
+  if ($Brand -eq 'whimwren') { return $Name }
+  return $Name.Replace('Whimwren', 'Clued').Replace('whimwren', 'clued').Replace('WHIMWREN', 'CLUED')
+}
+$NodeBrand = Get-NodeBrand $ResidentRoot
+$SvcResident = NodeName 'WhimwrenCIResident' $NodeBrand
+$SvcBroker = NodeName 'WhimwrenCISwapBroker' $NodeBrand
+$SvcUpgrader = NodeName 'WhimwrenCIUpgrader' $NodeBrand
+$FirewallRule = NodeName 'WhimwrenCIResident-BlockOutbound' $NodeBrand
+$TaskFolder = '\' + (NodeName 'Whimwren' $NodeBrand) + '\'
+$TaskCompanion = NodeName 'WhimwrenCIResidentCompanion' $NodeBrand
+$TaskCompanionStart = NodeName 'WhimwrenCIResidentCompanionStart' $NodeBrand
+$TaskCompanionFallback = NodeName 'WhimwrenCIResidentCompanionFallback' $NodeBrand
 $StageSddl = 'O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
 $Stage = $null   # the per-run staging directory under $StageParent (Step-Stage)
 $U8 = New-Object Text.UTF8Encoding($false)
@@ -420,10 +439,10 @@ function Assert-FleetCiConnection([string]$ciRoot) {
 }
 function Restore-FleetCiBrokerBeforeLinuxB([bool]$confirmedStopped) {
   try {
-    if (-not $confirmedStopped) { $confirmedStopped = Wait-Until { $b = Get-ScState 'CluedCISwapBroker'; $b.nativeExit -eq 0 -and $b.state -eq 1 -and $b.pid -eq 0 } 120 }
+    if (-not $confirmedStopped) { $confirmedStopped = Wait-Until { $b = Get-ScState $SvcBroker; $b.nativeExit -eq 0 -and $b.state -eq 1 -and $b.pid -eq 0 } 120 }
     if (-not $confirmedStopped) { throw 'CI_CONNECTION_BROKER_NOT_STOPPED' }
-    $null = & $Sc start CluedCISwapBroker
-    if (-not (Wait-Until { $b = Get-ScState 'CluedCISwapBroker'; $b.nativeExit -eq 0 -and $b.state -eq 4 -and $b.pid -gt 0 } 120)) {
+    $null = & $Sc start $SvcBroker
+    if (-not (Wait-Until { $b = Get-ScState $SvcBroker; $b.nativeExit -eq 0 -and $b.state -eq 4 -and $b.pid -gt 0 } 120)) {
       throw 'CI_CONNECTION_BROKER_NOT_RESTORED'
     }
   } catch { Write-Warning 'CI_CONNECTION_BROKER_NOT_RESTORED' }
@@ -443,17 +462,17 @@ function Confirm-FleetCiBeforeLinuxB([switch]$AfterLinuxB) {
   $script:FleetCiStoppedBrokerBeforeB = $false
   if (-not (Get-Variable FleetCiConnectionB64 -ValueOnly -ErrorAction SilentlyContinue)) { return }
   $ciRoot = Split-Path -Parent $ResidentRoot
-  $broker = Get-ScState 'CluedCISwapBroker'
+  $broker = Get-ScState $SvcBroker
   if ($broker.nativeExit -ne 0 -or $broker.state -notin @(1, 4)) { throw 'CI_CONNECTION_BROKER_NOT_CONFIRMED' }
   $stoppedHere = $false
   $confirmedStopped = $false
   try {
     if ($broker.state -eq 4 -and -not $AfterLinuxB) {
-      $null = & $Sc stop CluedCISwapBroker
+      $null = & $Sc stop $SvcBroker
       $stoppedHere = $LASTEXITCODE -eq 0
     }
     if ($AfterLinuxB -and ($broker.state -ne 1 -or $broker.pid -ne 0)) { throw 'CI_CONNECTION_BROKER_NOT_STOPPED' }
-    $confirmedStopped = Wait-Until { $b = Get-ScState 'CluedCISwapBroker'; $b.nativeExit -eq 0 -and $b.state -eq 1 -and $b.pid -eq 0 } 120
+    $confirmedStopped = Wait-Until { $b = Get-ScState $SvcBroker; $b.nativeExit -eq 0 -and $b.state -eq 1 -and $b.pid -eq 0 } 120
     if (-not $confirmedStopped) { throw 'CI_CONNECTION_BROKER_NOT_STOPPED' }
     $proof = Get-FleetCiVerified $ciRoot
     Assert-FleetCiSameProof $script:VerifiedCiCarry $proof
@@ -687,9 +706,9 @@ function Get-Absences {
   Import-Module 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules\ScheduledTasks\ScheduledTasks.psd1'
   [ordered]@{
     residentRoot = -not ([IO.Directory]::Exists($ResidentRoot) -or [IO.File]::Exists($ResidentRoot))
-    services = -not [bool](Get-Service -Name 'CluedCIResident', 'CluedCISwapBroker', 'CluedCIUpgrader' -ErrorAction SilentlyContinue)   # r5c
-    firewallRule = -not [bool](Get-NetFirewallRule -Name 'CluedCIResident-BlockOutbound' -ErrorAction SilentlyContinue)
-    companionTask = -not [bool](Get-ScheduledTask -TaskPath '\Clued\' -TaskName 'CluedCIResidentCompanion' -ErrorAction SilentlyContinue)
+    services = -not [bool](Get-Service -Name $SvcResident, $SvcBroker, $SvcUpgrader -ErrorAction SilentlyContinue)   # r5c
+    firewallRule = -not [bool](Get-NetFirewallRule -Name $FirewallRule -ErrorAction SilentlyContinue)
+    companionTask = -not [bool](Get-ScheduledTask -TaskPath $TaskFolder -TaskName $TaskCompanion -ErrorAction SilentlyContinue)
     firewallOn = (@(Get-NetFirewallProfile | Where-Object { [string]$_.Enabled -cne 'True' }).Count -eq 0)
   }
 }
@@ -1024,10 +1043,10 @@ function Stop-CompanionTask($task) {
 }
 function Disable-CompanionTaskTriggers {
   $svc = New-Object -ComObject 'Schedule.Service'; $svc.Connect()
-  $folder = $svc.GetFolder('\Clued')
+  $folder = $svc.GetFolder($TaskFolder.TrimEnd('\'))
   # Stop the launchers first. In particular, an in-flight fallback can re-register the main task.
-  foreach ($name in @('CluedCIResidentCompanionStart', 'CluedCIResidentCompanionFallback', 'CluedCIResidentCompanion')) {
-    $main = $name -ceq 'CluedCIResidentCompanion'
+  foreach ($name in @($TaskCompanionStart, $TaskCompanionFallback, $TaskCompanion)) {
+    $main = $name -ceq $TaskCompanion
     try { $task = $folder.GetTask($name) }
     catch {
       if (-not $main -and ($_.Exception.GetBaseException().HResult -band 0xffff) -in @(2, 3)) { continue }
@@ -1050,7 +1069,7 @@ function Restore-CompanionTaskTriggers {
     try {
       $task.Enabled = $true
       if (-not $task.Enabled) { throw 'TASK_ENABLE_UNCONFIRMED' }
-      if ($CompanionTaskRestore.restart -and $task.Name -ceq 'CluedCIResidentCompanion' -and -not (Test-CompanionTaskActive $task)) { Start-CompanionTask }
+      if ($CompanionTaskRestore.restart -and $task.Name -ceq $TaskCompanion -and -not (Test-CompanionTaskActive $task)) { Start-CompanionTask }
     } catch { Write-Warning ('COMPANION_TASK_RESTORE_FAILED [' + $task.Name + '] ' + $_.Exception.Message) }
   }
 }
@@ -1059,7 +1078,7 @@ function Restore-CompanionTaskTriggers {
 # starts it. test/companion-run-ignores-constraints.test.mjs holds every start of the companion's tasks to this.
 function Start-CompanionTask {
   $svc = New-Object -ComObject 'Schedule.Service'; $svc.Connect()
-  $null = $svc.GetFolder('\Clued').GetTask('CluedCIResidentCompanion').RunEx($null, 2, 0, $null)
+  $null = $svc.GetFolder($TaskFolder.TrimEnd('\')).GetTask($TaskCompanion).RunEx($null, 2, 0, $null)
 }
 function Get-FileSha([string]$p) { if ([IO.File]::Exists($p)) { Sha256Bytes ([IO.File]::ReadAllBytes($p)) } else { $null } }
 function Test-UninstallPlan($plan) {
@@ -1247,8 +1266,8 @@ function Step-PauseAfterInstall([bool]$verified) {
     if ([IO.File]::Exists($pausedFile)) { $r.paused = [ordered]@{ sha256 = (Get-FileSha $pausedFile); text = (Tail ([IO.File]::ReadAllText($pausedFile))) } }
   } catch { $r.error = $_.Exception.Message } }
   if (-not ($verified -and $r.confirmed)) {
-    $r.residentStop = (& $Sc stop CluedCIResident | Out-String).Trim()
-    $r.residentStopped = Wait-Until { ((Get-ScState 'CluedCIResident').state -eq 1) -and -not (Test-ExecutorAlive).alive } 600
+    $r.residentStop = (& $Sc stop $SvcResident | Out-String).Trim()
+    $r.residentStopped = Wait-Until { ((Get-ScState $SvcResident).state -eq 1) -and -not (Test-ExecutorAlive).alive } 600
   }
   if (-not $r.confirmed) { try { $r.found = Find-PauseRequest ([string]$r.request) } catch { $r.found = [ordered]@{ error = $_.Exception.Message } } }
   Write-Json 'pause-report.json' $r
@@ -1335,7 +1354,7 @@ function Step-UninstallPreflight {
   if ($report['haltSha256'] -cne $InstalledHaltSha256) { $codes.Add('INSTALLED_HALT_NOT_AS_REVIEWED') }
   $runner = Wait-RunnerState; $report['runner'] = $runner
   if (-not $runner.ok) { $codes.Add('RUNNER_SERVICE_NOT_AS_REVIEWED') }
-  $report['services'] = @((Get-ScState 'CluedCIResident'), (Get-ScState 'CluedCISwapBroker'))
+  $report['services'] = @((Get-ScState $SvcResident), (Get-ScState $SvcBroker))
   $report['executor'] = Test-ExecutorAlive
   $report['processesUnderRoot'] = @(Get-ProcessesUnderRoot)
   $ledger = Join-Path $ResidentRoot 'state\ledger'
@@ -1393,15 +1412,15 @@ function Step-Quiesce {
   $report = [ordered]@{}
   # r7 r2: first the upgrader, through SCM (it runs under the root as LocalSystem and SCM restarts it after a failure, so it is never
   # killed): its host ends it at a step boundary, at most 60 s, as the installed uninstall does first; the uninstall deletes it stopped
-  $report['upgraderStop'] = (& $Sc stop CluedCIUpgrader | Out-String).Trim()
-  $report['upgraderStopped'] = Wait-Until { $u = Get-ScState 'CluedCIUpgrader'; $u.gone -or $u.state -eq 1 } 180
-  if (-not $report['upgraderStopped']) { $report['after'] = [ordered]@{ upgrader = (Get-ScState 'CluedCIUpgrader') }; Write-Json 'quiesce-report.json' $report; Stop-Launch 'QUIESCE_NOT_CONFIRMED' $report }
-  $report['residentStop'] = (& $Sc stop CluedCIResident | Out-String).Trim()
-  $report['residentStopped'] = Wait-Until { ((Get-ScState 'CluedCIResident').state -eq 1) -and -not (Test-ExecutorAlive).alive } 600
-  if (-not $report['residentStopped']) { $report['after'] = [ordered]@{ services = @((Get-ScState 'CluedCIResident'), (Get-ScState 'CluedCISwapBroker')); executor = Test-ExecutorAlive }; Write-Json 'quiesce-report.json' $report; Stop-Launch 'QUIESCE_NOT_CONFIRMED' $report }
-  $report['brokerStop'] = (& $Sc stop CluedCISwapBroker | Out-String).Trim()
-  $report['brokerStopped'] = Wait-Until { (Get-ScState 'CluedCISwapBroker').state -eq 1 } 120
-  if (-not $report['brokerStopped']) { $report['after'] = [ordered]@{ services = @((Get-ScState 'CluedCIResident'), (Get-ScState 'CluedCISwapBroker')) }; Write-Json 'quiesce-report.json' $report; Stop-Launch 'QUIESCE_NOT_CONFIRMED' $report }
+  $report['upgraderStop'] = (& $Sc stop $SvcUpgrader | Out-String).Trim()
+  $report['upgraderStopped'] = Wait-Until { $u = Get-ScState $SvcUpgrader; $u.gone -or $u.state -eq 1 } 180
+  if (-not $report['upgraderStopped']) { $report['after'] = [ordered]@{ upgrader = (Get-ScState $SvcUpgrader) }; Write-Json 'quiesce-report.json' $report; Stop-Launch 'QUIESCE_NOT_CONFIRMED' $report }
+  $report['residentStop'] = (& $Sc stop $SvcResident | Out-String).Trim()
+  $report['residentStopped'] = Wait-Until { ((Get-ScState $SvcResident).state -eq 1) -and -not (Test-ExecutorAlive).alive } 600
+  if (-not $report['residentStopped']) { $report['after'] = [ordered]@{ services = @((Get-ScState $SvcResident), (Get-ScState $SvcBroker)); executor = Test-ExecutorAlive }; Write-Json 'quiesce-report.json' $report; Stop-Launch 'QUIESCE_NOT_CONFIRMED' $report }
+  $report['brokerStop'] = (& $Sc stop $SvcBroker | Out-String).Trim()
+  $report['brokerStopped'] = Wait-Until { (Get-ScState $SvcBroker).state -eq 1 } 120
+  if (-not $report['brokerStopped']) { $report['after'] = [ordered]@{ services = @((Get-ScState $SvcResident), (Get-ScState $SvcBroker)) }; Write-Json 'quiesce-report.json' $report; Stop-Launch 'QUIESCE_NOT_CONFIRMED' $report }
   try { $task = Disable-CompanionTaskTriggers }
   catch { $report['companionTaskStop'] = $_.Exception.Message; Write-Json 'quiesce-report.json' $report; Stop-Launch 'QUIESCE_NOT_CONFIRMED' $report }
   # The disabled main task's running instance can still anchor legacy process identity in the final snapshot.
@@ -1425,7 +1444,7 @@ function Step-Quiesce {
     foreach ($p in $report['processesBeforeKill']) { Stop-Process -Id $p.pid -Force -ErrorAction SilentlyContinue }
   }
   $report['noProcessUnderRoot'] = Wait-Until { @(Get-ProcessesUnderRoot).Count -eq 0 } 60
-  $report['after'] = [ordered]@{ services = @((Get-ScState 'CluedCIResident'), (Get-ScState 'CluedCISwapBroker')); executor = Test-ExecutorAlive; processesUnderRoot = @(Get-ProcessesUnderRoot) }
+  $report['after'] = [ordered]@{ services = @((Get-ScState $SvcResident), (Get-ScState $SvcBroker)); executor = Test-ExecutorAlive; processesUnderRoot = @(Get-ProcessesUnderRoot) }
   Write-Json 'quiesce-report.json' $report
   if (-not ($report['residentStopped'] -and $report['brokerStopped'] -and $report['noProcessUnderRoot'])) { Stop-Launch 'QUIESCE_NOT_CONFIRMED' $report }
   $Done.Add('quiesce')
@@ -1451,7 +1470,7 @@ function Step-Uninstall {
   $av = Parse-Json $a.stdout; $kept = [string](Get-Key $av 'keptAt')
   $report['apply'] = [ordered]@{ exit = $a.exit; status = (Get-Key $av 'status'); keptAt = $kept; stdout = (Tail $a.stdout); stderr = (Tail $a.stderr) }
   if ($a.exit -ne 0 -or (Get-Key $av 'status') -cne 'RESIDENT_UNINSTALLED_EVIDENCE_KEPT' -or $kept -cnotmatch '^C:\\ProgramData\\CluedIndependentCI\\resident-uninstalled-\d{8}T\d{6}Z-[0-9a-f]{12}$') {
-    $report['after'] = [ordered]@{ residentRootExists = [IO.Directory]::Exists($ResidentRoot); services = @((Get-ScState 'CluedCIResident'), (Get-ScState 'CluedCISwapBroker')); processesUnderRoot = @(Get-ProcessesUnderRoot) }
+    $report['after'] = [ordered]@{ residentRootExists = [IO.Directory]::Exists($ResidentRoot); services = @((Get-ScState $SvcResident), (Get-ScState $SvcBroker)); processesUnderRoot = @(Get-ProcessesUnderRoot) }
     Stop-Launch 'UNINSTALL_NOT_COMPLETED' $report
   }
   $ledger = Join-Path $kept $LedgerEvidenceRelativeDirectory
@@ -1462,8 +1481,8 @@ function Step-Uninstall {
     uninstallReceiptSha256 = (Get-FileSha (Join-Path $kept 'install\uninstall-receipt.json')) }
   if ($report['evidence'].uninstallReceiptSha256) { Write-New (Join-Path $Out 'uninstall-receipt.json') ([IO.File]::ReadAllBytes((Join-Path $kept 'install\uninstall-receipt.json'))) }
   $report['pausedKeptSha256'] = Get-FileSha (Join-Path $kept 'state\PAUSED.json')   # review m6
-  $report['deletedAndRenamed'] = Wait-Until { (Get-ScState 'CluedCIResident').gone -and (Get-ScState 'CluedCISwapBroker').gone -and (Get-ScState 'CluedCIUpgrader').gone -and -not [IO.Directory]::Exists($ResidentRoot) } 120   # r7 r2: + the upgrader
-  $report['services'] = @((Get-ScState 'CluedCIResident'), (Get-ScState 'CluedCISwapBroker'))
+  $report['deletedAndRenamed'] = Wait-Until { (Get-ScState $SvcResident).gone -and (Get-ScState $SvcBroker).gone -and (Get-ScState $SvcUpgrader).gone -and -not [IO.Directory]::Exists($ResidentRoot) } 120   # r7 r2: + the upgrader
+  $report['services'] = @((Get-ScState $SvcResident), (Get-ScState $SvcBroker))
   Write-Json 'uninstall-report.json' $report
   $e = $report['evidence']
   if ($InstalledPausedSha256 -and $report['pausedKeptSha256'] -cne $InstalledPausedSha256) { Stop-Launch 'UNINSTALL_PAUSE_EVIDENCE_UNCONFIRMED' $report }   # review m6
@@ -1484,7 +1503,7 @@ function Step-StartCompanion {
   $r = [ordered]@{ started = $false; error = $null; state = $null }
   try { Start-CompanionTask; $r.started = $true } catch { $r.error = $_.Exception.Message }
   $null = Wait-Until { @(Get-ProcessesUnderRoot | Where-Object { $_.name -eq 'node.exe' -and $_.commandLine -like '*companion-main.mjs*' }).Count -gt 0 } 30
-  $r.state = [string](Get-ScheduledTask -TaskPath '\Clued\' -TaskName 'CluedCIResidentCompanion' -ErrorAction SilentlyContinue).State
+  $r.state = [string](Get-ScheduledTask -TaskPath $TaskFolder -TaskName $TaskCompanion -ErrorAction SilentlyContinue).State
   $r['companionProcesses'] = @(Get-ProcessesUnderRoot | Where-Object { $_.commandLine -like '*companion-main.mjs*' } | ForEach-Object { [ordered]@{ pid = $_.pid; name = $_.name } })
   $Done.Add('companion')
   $r
@@ -1631,7 +1650,7 @@ function Read-DebugWindowsInstall {
       (Get-Key $current 'ciSourceManifestSha256') -cne $CiSourceManifestSha256) {
     Stop-Launch 'FLEET_DEBUG_WINDOWS_RECEIPT_CHANGED' $null
   }
-  foreach ($service in @('CluedCISwapBroker', 'CluedCIResident', 'CluedCIUpgrader')) {
+  foreach ($service in @($SvcBroker, $SvcResident, $SvcUpgrader)) {
     if ((Get-ScState $service).state -ne 4) { Start-Service -Name $service -ErrorAction Stop }
   }
   [ordered]@{ status = 'RESIDENT_INSTALLED'; receiptSha256 = $sha; resumed = $true }
@@ -2248,7 +2267,7 @@ function Step-FileLocks {
 # creates. Read before anything changes (Step-FirstInstallPreflight) and again right before Linux B (Step-LinuxRoot, r5 X1).
 function Get-FirstInstallResidue {
   $r = [ordered]@{ root = ([IO.Directory]::Exists($ResidentRoot) -or [IO.File]::Exists($ResidentRoot)); services = [ordered]@{} }
-  foreach ($n in @('CluedCIResident', 'CluedCISwapBroker', 'CluedCIUpgrader')) { $r.services[$n] = [bool](Get-Service -Name $n -ErrorAction SilentlyContinue) }
+  foreach ($n in @($SvcResident, $SvcBroker, $SvcUpgrader)) { $r.services[$n] = [bool](Get-Service -Name $n -ErrorAction SilentlyContinue) }
   $r
 }
 function Test-FirstInstallResiduePresent($residue) { [bool]($residue.root -or @($residue.services.Values | Where-Object { $_ }).Count) }

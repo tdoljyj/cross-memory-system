@@ -46,6 +46,7 @@ function operationalIntakePause(pause, protocolVersion = 1) {
 }
 import { fleetEvidencePayload, freshDeliveryTime } from './fleet-delivery-evidence.mjs';
 import { fleetFactsPayload } from './fleet-facts.mjs';
+import { brandOfRoot, nodeName } from './node-names.mjs';
 
 // The CI command door (clued_work_verify_v1 -> work_claim_ci_command_v1) and its heartbeat action.
 export const HEARTBEAT_RPC = 'clued_work_verify_v1';
@@ -299,8 +300,9 @@ export async function readHeartbeatToken(root, fsImpl = fs, { throwOnReadError =
   return TOKEN.test(t) ? t : null;
 }
 
-// SCM: whether CluedCIResident runs (sc.exe query; null when the answer cannot be read).
-export const scQueryArgv = scExe => [scExe, 'query', 'CluedCIResident'];
+// SCM: whether the resident service runs (sc.exe query; null when the answer cannot be read). B7-4b: the service name
+// follows the node's brand, read off the install root; until the root switch the caller's root is the old one.
+export const scQueryArgv = (scExe, root = 'C:\\ProgramData\\CluedIndependentCI\\resident') => [scExe, 'query', nodeName('WhimwrenCIResident', brandOfRoot(root))];
 export function serviceRunningFrom(r) {
   const out = String(r?.stdout ?? '');
   if (/STATE\s*:\s*4\s+RUNNING/.test(out)) return true;

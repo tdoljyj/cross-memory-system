@@ -57,6 +57,16 @@ if '--fleet-continue' in sys.argv[1:]:
     _cspec = importlib.util.spec_from_file_location('fleet_continue', os.path.join(HERE, 'continue.py'))
     _continue = importlib.util.module_from_spec(_cspec); _cspec.loader.exec_module(_continue)
     sys.exit(_continue.main(sys.argv[1:]))
+# B7-4b: the node's brand is read off its root, never a switch; the code writes the Whimwren name and the old Clued name
+# is derived. Until the root switch the root is the old one, so the derived names are today's, byte for byte.
+WHIMWREN_ROOT_MARKERS = ('whimwrenindependentci', 'whimwren-independent-ci')
+def brand_of_root(root):
+    p = (root or '').replace('\\', '/').lower()
+    return 'whimwren' if any(m in p for m in WHIMWREN_ROOT_MARKERS) else 'clued'
+def node_name(name, brand):
+    if brand == 'whimwren':
+        return name
+    return name.replace('Whimwren', 'Clued').replace('whimwren', 'clued').replace('WHIMWREN', 'CLUED')
 FLEET_PLAN = os.path.abspath(sys.argv[sys.argv.index('--fleet-plan') + 1]) if '--fleet-plan' in sys.argv[1:-1] else None
 PLAN = None
 if FLEET_PLAN:
@@ -172,6 +182,7 @@ TEMPLATE_SHA = '5eaf62e2fac077d5c84126cd94e7b678ce948058e74a28d8d734dc99de81055e
 EXPECTED_PLAN = os.path.join(HERE, 'expected-plan.ps1')
 POWERSHELL = BS.join(['C:', 'Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'])
 LIVE_ROOT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI', 'resident'])
+NODE_BRAND = brand_of_root(LIVE_ROOT)   # the install root above decides the brand; old root until PR-delta
 SPOOL = BS.join(['C:', 'ProgramData', 'CluedIndependentCI', 'formal-spool'])
 ARCHIVE_REASON = 'v1-leftover-none-r4'
 ARCHIVE_KEY = hashlib.sha256(b'clued.independent-ci.v1-leftover/r4').hexdigest()
@@ -406,7 +417,7 @@ if HB:
     assert HB['bindingId'] is None or '$HeartbeatBindingId' in installer, 'PACKAGE_INSTALLER_HAS_NO_HEARTBEAT_BINDING_ID'
     assert HB['bindingId'] is None or HB['bindingId'] != PKG_INST.get('ciPrincipalBindingId'), 'HEARTBEAT_BINDING_IS_THE_CI_BINDING'
     hb_file_present = True if FLEET_PLAN else os.path.isfile(HB['tokenFile'])
-upgrader_service_present = subprocess.run([BS.join(['C:', 'Windows', 'System32', 'sc.exe']), 'query', 'CluedCIUpgrader'], capture_output=True).returncode != 1060
+upgrader_service_present = subprocess.run([BS.join(['C:', 'Windows', 'System32', 'sc.exe']), 'query', node_name('WhimwrenCIUpgrader', NODE_BRAND)], capture_output=True).returncode != 1060
 # review m7: never trust --package-sha alone. Every package file must match its manifest, and the package is rebuilt here from the
 # named inputs (build-package.mjs of this commit's tree, into a NEW directory) and must give the same manifest sha.
 for f in pkg['files']:
@@ -505,7 +516,7 @@ assert plan['residentManifestSha256'] == pkg['residentManifestSha256'] and plan[
 # r5c: plan /9, the upgrader, upgrade ordinal 1, and no token in the reviewed (non-elevated) plan
 assert plan['contract'] == 'clued.independent-ci.resident-install-plan/9', plan['contract']
 pu = plan['upgrader']
-assert pu['service'] == 'CluedCIUpgrader' and pu['account'] == 'LocalSystem' and pu['manifestSha256'] == UPG_SECTION['manifestSha256'] and pu['configSha256'] == ucfg_entry[0]['sha256'], pu
+assert pu['service'] == node_name('WhimwrenCIUpgrader', NODE_BRAND) and pu['account'] == 'LocalSystem' and pu['manifestSha256'] == UPG_SECTION['manifestSha256'] and pu['configSha256'] == ucfg_entry[0]['sha256'], pu
 assert pu['token']['target'] == TOKEN_TARGET and pu['token']['supplied'] is False and pu['token']['targetExists'] is False and pu['token']['fingerprint'] is None, pu['token']
 assert plan['secretsFingerprintDirectory'] is None
 if HB:   # the reviewed plan's heartbeat entry: not supplied, nothing there yet, no fingerprint, no binding id
