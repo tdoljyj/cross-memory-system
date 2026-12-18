@@ -15,6 +15,7 @@
       "os": "Windows",
       "arch": "X64",
       "required_custom_labels": [
+        "whimwren",
         "clued",
         "pool-general",
         "trust-internal",
@@ -38,6 +39,7 @@
       "os": "Linux",
       "arch": "X64",
       "required_custom_labels": [
+        "whimwren",
         "clued",
         "pool-general",
         "trust-internal",
@@ -61,6 +63,7 @@
       "os": "Linux",
       "arch": "X64",
       "required_custom_labels": [
+        "whimwren",
         "clued",
         "trust-internal",
         "Linux",
