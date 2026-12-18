@@ -50,10 +50,21 @@ test("Windows uninstall: the resident's own items are enumerated under both name
   // The runner slot helper binary is probed under both names; both paths are in the process list waited for before the rename.
   const slotsProbe = psLine(uninstall, "$slotsExes = @(");
   assert.ok(slotsProbe.includes("(Join-Path $Root 'bin\\WhimwrenRunnerSlots.exe')") && slotsProbe.includes("(Join-Path $Root 'bin\\CluedRunnerSlots.exe')"), "the helper is probed under the new and the old name");
-  assert.match(uninstall, /foreach \(\$slotsExe in \$slotsExes\) \{\n\s+foreach \(\$slotsRoot in @\('C:\\whimwren-ci\\slots', 'C:\\clued-ci\\slots'\)\) \{/);
+  // B6: the slot helper pins its slots root to C:\clued-ci\slots (RunnerSlotCore.SlotsRoot) and refuses any other
+  // with RUNNER_SLOT_USAGE; passing a second root would abort the uninstall on its first call. Only that one root is
+  // passed, to both verbs, and the whimwren root does not appear in the script at all.
+  const slotsLoopLine = psLine(uninstall, "foreach ($slotsExe in $slotsExes) {");
+  assert.ok(slotsLoopLine.length > 0, "the helper is still probed per detected binary");
+  const oldServiceCall = psLine(uninstall, "& $slotsExe --old-service ");
+  assert.ok(/& \$slotsExe --old-service 'C:\\clued-ci\\slots'/.test(oldServiceCall), `--old-service must pass only the root the helper accepts, got: ${oldServiceCall.trim()}`);
+  const oldServiceRestoreCall = psLine(uninstall, "& $slotsExe --old-service-restore ");
+  assert.ok(/& \$slotsExe --old-service-restore 'C:\\clued-ci\\slots'/.test(oldServiceRestoreCall), `--old-service-restore must pass only the root the helper accepts, got: ${oldServiceRestoreCall.trim()}`);
+  assert.ok(!/whimwren-ci\\slots/i.test(uninstall), "the helper's root is C:\\clued-ci\\slots; C:\\whimwren-ci\\slots is not a root it accepts");
   const waited = psLine(uninstall, "$installed = @(");
   assert.ok(waited.includes("(Join-Path $Root 'bin\\WhimwrenRunnerSlots.exe')") && waited.includes("(Join-Path $Root 'bin\\CluedRunnerSlots.exe')"), "$installed must hold both helper paths");
-  assert.match(uninstall, /Name='WhimwrenRunnerSlots\.exe'[^\n]*Name='CluedRunnerSlots\.exe'|Name='CluedRunnerSlots\.exe'/);
+  // N1: both helper exe names must sit in the same Win32_Process filter line; no branch lets one name alone satisfy this.
+  const procFilter = psLine(uninstall, "Get-CimInstance -ClassName Win32_Process");
+  assert.ok(procFilter.includes("Name='WhimwrenRunnerSlots.exe'") && procFilter.includes("Name='CluedRunnerSlots.exe'"), "the process filter names both helper executables on the same line");
   // The resident's own WSL distro under its old and its new name only, with the NULs of wsl.exe --list --quiet removed first.
   assert.match(psLine(uninstall, "$WslDistros = @("), /\$WslDistros = @\('WhimwrenResident-Linux', 'CluedResident-Linux'\)/);
   assert.match(uninstall, /foreach \(\$distro in \$WslDistros\) \{\n\s+\$have = @\(& wsl\.exe --list --quiet 2>\$null \| ForEach-Object \{ \(\(\[string\]\$_\) -replace "`0", ''\)\.Trim\(\) \}\)\n\s+if \(\$have -ccontains \$distro\) \{ & wsl\.exe --unregister \$distro \| Out-Null \}/);

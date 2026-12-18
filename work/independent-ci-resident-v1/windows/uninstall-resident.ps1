@@ -127,7 +127,9 @@ if ($plan.upgraderService) {
 }
 
 # The runner slot supervisor (task cbe653ca), either name: stopped first (its job ends the slot's node child and any job runner),
-# then the slot's old runner service is given back when the supervisor disabled it (both slot roots, old and new), and the three
+# then the slot's old runner service is given back when the supervisor disabled it. Only the one slot root the helper accepts is
+# passed, C:\clued-ci\slots: the helper pins its root there (RunnerSlotCore.SlotsRoot) and refuses any other root with
+# RUNNER_SLOT_USAGE, which would abort the uninstall on the first call. The three
 # deny-write entries for the runner account are removed. The helper binary is probed under both names: a node installed before the
 # rename has only bin\CluedRunnerSlots.exe, a node installed after it only bin\WhimwrenRunnerSlots.exe; with both present both are used.
 $slotsExes = @((Join-Path $Root 'bin\WhimwrenRunnerSlots.exe'), (Join-Path $Root 'bin\CluedRunnerSlots.exe') | Where-Object { Test-Path -LiteralPath $_ })
@@ -137,13 +139,11 @@ foreach ($name in @('WhimwrenRunnerSlots', 'CluedRunnerSlots')) {
   $deadline = (Get-Date).AddSeconds(120)
   while ((& $Sc queryex $name | Out-String) -notmatch 'STATE\s*:\s*1\s') { if ((Get-Date) -gt $deadline) { throw 'RUNNER_SLOTS_STILL_RUNNING_NOTHING_REMOVED' }; Start-Sleep -Seconds 2 }
   foreach ($slotsExe in $slotsExes) {
-    foreach ($slotsRoot in @('C:\whimwren-ci\slots', 'C:\clued-ci\slots')) {
-      $old = (& $slotsExe --old-service $slotsRoot | Out-String) | ConvertFrom-Json
-      if ($LASTEXITCODE -ne 0 -or -not $old.ok) { throw ('RUNNER_SLOT_OLD_SERVICE_UNREAD:' + $old.code) }
-      if ($old.service -and $old.disabledBySupervisor) {
-        $back = (ConvertTo-Json -Compress -InputObject ([ordered]@{ service = [string]$old.service }) | & $slotsExe --old-service-restore $slotsRoot | Out-String) | ConvertFrom-Json
-        if ($LASTEXITCODE -ne 0 -or -not $back.ok) { throw ('RUNNER_SLOT_OLD_SERVICE_NOT_RESTORED:' + $back.code) }
-      }
+    $old = (& $slotsExe --old-service 'C:\clued-ci\slots' | Out-String) | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or -not $old.ok) { throw ('RUNNER_SLOT_OLD_SERVICE_UNREAD:' + $old.code) }
+    if ($old.service -and $old.disabledBySupervisor) {
+      $back = (ConvertTo-Json -Compress -InputObject ([ordered]@{ service = [string]$old.service }) | & $slotsExe --old-service-restore 'C:\clued-ci\slots' | Out-String) | ConvertFrom-Json
+      if ($LASTEXITCODE -ne 0 -or -not $back.ok) { throw ('RUNNER_SLOT_OLD_SERVICE_NOT_RESTORED:' + $back.code) }
     }
     $deny = (& $slotsExe --deny-machine-writes remove | Out-String)
     if ($LASTEXITCODE -ne 0) { throw ('RUNNER_SLOT_DENY_WRITES_NOT_REMOVED:' + $deny.Trim()) }
