@@ -386,7 +386,7 @@ HOSTED_SCAFFOLD_JOBS = {
         # §3.6): one dispatch runs one job, by its target input (was control 937e5b1a…, hosted 7417e9a7…, when both
         # jobs raced; then c9192f01…, with a node job that skipped the targeted-test admission and was removed until
         # plan steps 8 and 9). Dispatch only, no PR, no ruleset names it.
-        # Task 242c07a6: hosted takes whimwren-boarding.yml affected-part-windows' two application-dependency steps for the
+        # Task 242c07a6: hosted takes clued-boarding.yml affected-part-windows' two application-dependency steps for the
         # dispatched suite (fleet-contract needs apps/clued-cloud) (was hosted 43d25ed1…; control keeps its bytes).
         # S8 癸′-1 (task 1a84f92a): the job's comment no longer points at the deleted scaffold test (was hosted 9a43c3ff…).
         # 任务 eb3152a9：hosted 的 setup-node 从 24.19.0 升到 24.21.0，修测试运行器帧后文本反序列化崩 (was hosted f78203d6…).
@@ -402,15 +402,15 @@ HOSTED_SCAFFOLD_JOBS = {
 # ubuntu-slim so the train runs whether or not any node is on duty, and stage S8 keeps it. Pinned exactly like the tables
 # above (workflow controls and job bytes) and on LONG_TERM_HOSTED_RUNNER only; any change, another label, one more job or
 # a removed job fails.
-# 戊′ (§1.3 二甲, §2.2): the boarding gate's light checks (whimwren-boarding.yml: gitleaks, trivy, contract-placement on each
+# 戊′ (§1.3 二甲, §2.2): the boarding gate's light checks (clued-boarding.yml: gitleaks, trivy, contract-placement on each
 # pull request's head) run on hosted machines for a public repository; gitleaks and trivy run Docker, which ubuntu-slim does
 # not have, so that file's jobs run on LONG_TERM_HOSTED_RUNNERS' label.
-# K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): the affected tests' Windows group (whimwren-boarding.yml) runs on windows-2025.
+# K7b (PLAN-pr-to-merge-latency-20261202 §2 A1): the affected tests' Windows group (clued-boarding.yml) runs on windows-2025.
 LONG_TERM_HOSTED_SOURCE = "3ba39ac0"
 LONG_TERM_HOSTED_RUNNER = "ubuntu-slim"
 # Task 6794b63f (PLAN-6794b63f-runner-loss-rollback-20261211 2.2): the release recovery workflow runs on the release job's
 # hosted image, so it runs whether or not any node is on duty.
-LONG_TERM_HOSTED_RUNNERS = {"whimwren-boarding.yml": "ubuntu-24.04", "whimwren-vuln-scan.yml": "ubuntu-24.04",
+LONG_TERM_HOSTED_RUNNERS = {"clued-boarding.yml": "ubuntu-24.04", "whimwren-vuln-scan.yml": "ubuntu-24.04",
                             "whimwren-cloud-release-recover.yml": "ubuntu-24.04",
                             # Task 51776de0 (PLAN-51776de0-prB-20261214 1): the fleet publish called workflow, on the release job's image.
                             "whimwren-fleet-publish.yml": "ubuntu-24.04"}
@@ -418,7 +418,7 @@ LONG_TERM_HOSTED_RUNNERS = {"whimwren-boarding.yml": "ubuntu-24.04", "whimwren-v
 # affected tests' Windows group is windows-2025. A job this table does not name stays on LONG_TERM_HOSTED_RUNNERS.
 # Task 976a131c PR-2 (PLAN-replay-contract-placement-20261204 §2): the production release's preflight replay job runs the
 # previous sealed generation's node contract on windows-2025, the same hosted Windows image as the required Windows tests.
-LONG_TERM_HOSTED_JOB_RUNNERS = {("whimwren-boarding.yml", "affected-part-windows"): "windows-2025",
+LONG_TERM_HOSTED_JOB_RUNNERS = {("clued-boarding.yml", "affected-part-windows"): "windows-2025",
                                 ("whimwren-cloud-production-release.yml", "previous-interfaces"): "windows-2025",
                                 # Task 57445713 (PLAN-57445713-cancel-grace-20261211 甲 2): the Worker rollback job runs on
                                 # the release job's hosted image.
@@ -441,13 +441,13 @@ LONG_TERM_HOSTED_JOBS = {
         }
     },
     "whimwren-train-hosted.yml": {
-        # Whimwren rename B4-1: clued-train-hosted.yml -> whimwren-train-hosted.yml; control dc44e31e… -> 3c08d80e….
+        # Whimwren rename B4-1: clued-train-hosted.yml -> whimwren-train-hosted.yml; control dc44e31e… -> 87f731cd….
         # PR-A（PLAN-ji2-gaps-20261201 §5.1）: actions: write + the tick's own GITHUB_TOKEN (was b62d54bc…/b0c4d631…).
         # C1（PLAN-train-queue-chain-20261202）: schedule every ten minutes, reverify trigger dropped (was f07b150f…).
         # F2（PLAN-train-fail-fast-20261203）: workflow_dispatch so a red verdict dispatches a tick (was 0406e00f…).
         # Task 73ec65dd（PLAN-train-executor-credential-20261205 块 C）: id-token: write for the GitHub identity proof (was 928433db…).
         # 癸′（任务 1a84f92a，PLAN-cicd-endstate-v3-20261130 §4.3）: the deleted scaffold workflow leaves the workflow_run triggers.
-        "control_sha256": "3c08d80eec71b4089a506a8d3f6456feb4ce719e08fb420d505e59982ce579a5",
+        "control_sha256": "87f731cd5fec78534bc316d88ec11344779d7d32f6b34d908d24af45f9b5ae07",
         # f6c8dcd7（PLAN-f6c8dcd7-A2 §3.4b）: revoke 作业已删（交接当场发钥匙，新路不再写撤销待办），长期托管作业只剩 tick。
         # Whimwren rename B4-2: tick 在 whimwren-admission 环境、读 WHIMWREN_ADMISSION_* 密钥（was clued-admission /
         # CLUED_ADMISSION_*；was 3d34b02f…）；控制段不变。
@@ -455,8 +455,7 @@ LONG_TERM_HOSTED_JOBS = {
             "tick": "0274fb53bd75a07bb847d1e8992df1cf3970f7366aa6348c008dd9d91c3331e3"
         }
     },
-    "whimwren-boarding.yml": {
-        # Whimwren rename B4-1: clued-boarding.yml -> whimwren-boarding.yml; control 06cc53c6… -> 195e6c7a….
+    "clued-boarding.yml": {
         # E1（PLAN-pr-to-merge-latency-20261202 §2）: the trivy job scans the PR's base and head and judges only the new
         # HIGH/CRITICAL findings (was control 9cae55bb…, trivy 8de51f1f…; gitleaks and contract-placement keep their bytes).
         # K7b（PLAN-pr-to-merge-latency-20261202 §2 A1）: the affected tests' four boarding jobs join the pin
@@ -479,7 +478,7 @@ LONG_TERM_HOSTED_JOBS = {
         # affected-part-windows 带 CLUED_SHARD_SECONDS_JSON（原 affected-plan ed8fa1ef…、affected-part bbd7e9f3…、
         # affected-part-windows e28aacea…；control 与其余作业字节不变）。
         # 任务 d23c91c7（块 C）：affected-plan 的 summary 步列组级原因（整跑组、定向组），其余作业不变（原 affected-plan 7a80f194…）。
-        "control_sha256": "195e6c7a4fb6390fa9ee9a3689cea6daa88d4e66e5a39dcb58013ef560f6442b",
+        "control_sha256": "06cc53c62d5c272fcc31e984a0774f9badc8152f5c39c0e664a81940239bace5",
         "jobs": {
             "gitleaks": "5812e3a79b9608de62a195fc5d8f69aaba75a1809fa3e25a4ee598dced24e001",
             "trivy": "8e467e8cc8bd499574916a8c92c2a3a20b0d03efb91da3d0592911abfa299938",

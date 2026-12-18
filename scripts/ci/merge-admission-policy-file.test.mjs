@@ -61,14 +61,12 @@ test("癸′: the boarding list, the workflows and the train's triggers name no 
   // 上车门清单：每一项都指向仓库里现有的工作流文件，文件里有这个名字的作业；没有 hosted- 脚手架作业名。
   for (const entry of policy.boarding) {
     assert.ok(!entry.job.startsWith("hosted-"), `boarding lists the scaffold job ${entry.job}`);
-    if (entry.workflow === ".github/workflows/clued-boarding.yml") continue; // B4 batch 1 transition row: the old file is gone by design (delete in batch 3)
     assert.ok(fs.existsSync(path.join(ROOT, entry.workflow)), `boarding names ${entry.workflow}, which is not in the repository`);
     const names = [...fs.readFileSync(path.join(ROOT, entry.workflow), "utf8").matchAll(/^ {4}name: (.+)$/gm)].map((m) => m[1]);
     assert.ok(names.includes(entry.job), `${entry.workflow} has no job named ${entry.job}`);
   }
-  // B4 batch 1: the old-path transition rows stay until batch 3.
-  assert.deepEqual([...new Set(policy.boarding.map((entry) => entry.workflow))], [".github/workflows/whimwren-boarding.yml", ".github/workflows/clued-boarding.yml"]);
-  assert.deepEqual(policy.boarding.map((entry) => entry.check), ["gitleaks", "trivy", "contract-placement", "affected-tests", "gitleaks", "trivy", "contract-placement", "affected-tests"]);
+  assert.deepEqual([...new Set(policy.boarding.map((entry) => entry.workflow))], [".github/workflows/clued-boarding.yml"]);
+  assert.deepEqual(policy.boarding.map((entry) => entry.check), ["gitleaks", "trivy", "contract-placement", "affected-tests"]);
   // 脚手架工作流不在仓库里；作业名以 hosted- 开头的只剩三个，都不是脚手架、不进任何清单：合入后迁移的计划作业与
   // 自动发布的判停作业（whimwren-migrate-on-main.yml，发布路径；任务 57445713）与定向测试作业（clued-targeted-tests.yml，只派发）。
   assert.ok(!fs.existsSync(path.join(workflows, "hosted-required.yml")), "hosted-required.yml is deleted");
@@ -82,7 +80,7 @@ test("癸′: the boarding list, the workflows and the train's triggers name no 
   const listed = /^ {2}workflow_run:\n {4}workflows: \[([^\]]+)\]$/m.exec(train)[1].split(",").map((name) => name.trim());
   const workflowNames = files.map((file) => /^name: (.+)$/m.exec(fs.readFileSync(path.join(workflows, file), "utf8"))?.[1]);
   for (const name of listed) assert.ok(workflowNames.includes(name), `the train waits for ${name}, which is no workflow's name`);
-  assert.deepEqual(listed, ["kooyumi-work-admission", "whimwren-boarding", "clued-required-tests", "clued-required-tests-windows"]);
+  assert.deepEqual(listed, ["kooyumi-work-admission", "clued-boarding", "clued-required-tests", "clued-required-tests-windows"]);
   // 没有工作流文件还提到脚手架。
   const mentions = files.filter((file) => fs.readFileSync(path.join(workflows, file), "utf8").includes("hosted-required"));
   assert.deepEqual(mentions, []);

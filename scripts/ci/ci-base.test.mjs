@@ -14,7 +14,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolveCiBase, writeCiBase } from './ci-base.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const WORKFLOWS = ['clued-required-tests.yml', 'clued-required-tests-windows.yml', 'whimwren-boarding.yml'];
+const WORKFLOWS = ['clued-required-tests.yml', 'clued-required-tests-windows.yml', 'clued-boarding.yml'];
 const workflowText = (file) => readFileSync(path.join(ROOT, '.github', 'workflows', file), 'utf8').replaceAll('\r\n', '\n');
 
 // ---- reading the workflows as text (no YAML dependency: this runs before any install) ----
@@ -274,6 +274,22 @@ test('push to staging-hosted: the same T as the same S pushed to staging', async
   }
   await assert.rejects(resolve(r, 'push', 'refs/heads/clued-train/staging-hosted', r.commit(r.commit(), H1)), /staging-hosted/);
   await assert.rejects(resolve(r, 'push', 'refs/heads/clued-train/other', two), /No CI base is defined/);
+});
+
+// B7-1b rename window: both the old clued-train/* refs and the new whimwren-train/* refs get the chain root as T, by
+// explicit enumeration; any other suffix (staging.tmp, staging-other) and any other whimwren-train ref is refused.
+test('push to whimwren-train/staging and staging-hosted: same T; old names still pass; .tmp and other suffixes refused', async (t) => {
+  const r = ruleRepo(t);
+  const H1 = r.commit(r.T), H2 = r.commit(r.T), one = r.commit(r.T, H1), two = r.commit(one, H2);
+  for (const ref of ['refs/heads/clued-train/staging', 'refs/heads/whimwren-train/staging',
+    'refs/heads/clued-train/staging-hosted', 'refs/heads/whimwren-train/staging-hosted']) {
+    for (const S of [one, two]) assert.deepEqual(await resolve(r, 'push', ref, S), { sha: r.T, ci_base: r.T }, `${ref} ${S}`);
+  }
+  for (const ref of ['refs/heads/whimwren-train/staging.tmp', 'refs/heads/clued-train/staging.tmp',
+    'refs/heads/whimwren-train/staging-hosted.tmp', 'refs/heads/whimwren-train/staging-other',
+    'refs/heads/whimwren-train/other', 'refs/heads/whimwren-train/generation']) {
+    await assert.rejects(resolve(r, 'push', ref, two), /No CI base is defined/, ref);
+  }
 });
 
 test('workflow_dispatch: git merge-base origin/main <head>, never main\'s newest commit', async (t) => {

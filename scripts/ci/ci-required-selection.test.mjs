@@ -892,7 +892,7 @@ const requiredWorkflowJobs = (ids = ['clued-cloud-tests', 'ci-suites', 'migratio
     .replaceAll('\r\n', '\n').matchAll(/^  ([a-z][a-z-]+):\n((?:.*\n)*?)(?=^  [a-z][a-z-]+:\n|(?![\s\S]))/gm)]
     .filter(([, id]) => ids.includes(id)));
 
-// 戊′: gitleaks, trivy and contract-placement moved to whimwren-boarding.yml (hosted, on the PR head), leaving four.
+// 戊′: gitleaks, trivy and contract-placement moved to clued-boarding.yml (hosted, on the PR head), leaving four.
 test('all four trusted exports use the same three directories and cover their runtime files', () => {
   const jobs = requiredWorkflowJobs(['clued-cloud-tests', 'ci-suites', 'migration-verify', 'ci-suites-windows']);
   assert.equal(jobs.length, 4);
@@ -1546,7 +1546,7 @@ function workflowJobs(text) {
   return jobs;
 }
 
-// Clued Task 15a422bb, 242c07a6: a job whose run step takes the suite from a variable (whimwren-boarding.yml's affected parts:
+// Clued Task 15a422bb, 242c07a6: a job whose run step takes the suite from a variable (clued-boarding.yml's affected parts:
 // --run "$suite", --run-files $suite, from the PLAN they read; clued-targeted-tests.yml's hosted job: --run-files $env:SUITE,
 // from the dispatch; or an expression in the command, ${{ matrix.suite }}) can run any suite of its platform, so it is held to
 // the step too, whatever the variable is called. Its checkout is the candidate's alone (no trusted copy), so its step is the
@@ -1712,7 +1712,7 @@ test('every job of any workflow that can run a suite needing application depende
   assert.deepEqual(appDependencyFindings('p.yml', planned('ubuntu-24.04', '--run "$suite" --root .')),
     [`p.yml part: can run pinned-registries, which need apps/clued-cloud, ${plannedStep}`]);
   // Each way to break the boarding form is a finding, on both affected parts.
-  const boarding = readFileSync(path.join(ROOT, '.github/workflows/whimwren-boarding.yml'), 'utf8');
+  const boarding = readFileSync(path.join(ROOT, '.github/workflows/clued-boarding.yml'), 'utf8');
   const parts = (t) => appDependencyFindings('b', t).map((finding) => finding.split(': ').slice(1).join(': '));
   const planStep = `      - name: ${PLAN_APP_DEPS_STEP}\n`;
   assert.equal(boarding.split(planStep).length - 1, 2, 'both affected parts install');
@@ -2817,8 +2817,8 @@ test('bors staging, Windows side: T is resolved on main before the trusted selec
 // change's scripts/ci/ci-base.mjs and runner hook (the step loads both from main).
 const LINUX_WORKFLOW = path.join(ROOT, '.github', 'workflows', 'clued-required-tests.yml');
 
-// 戊′: gitleaks and contract-placement are whimwren-boarding.yml's (on the PR head); its trivy resolves no base.
-const BOARDING_WORKFLOW = path.join(ROOT, '.github', 'workflows', 'whimwren-boarding.yml');
+// 戊′: gitleaks and contract-placement are clued-boarding.yml's (on the PR head); its trivy resolves no base.
+const BOARDING_WORKFLOW = path.join(ROOT, '.github', 'workflows', 'clued-boarding.yml');
 
 const BASELINE_JOBS = [[LINUX_WORKFLOW, 'clued-cloud-tests'], [LINUX_WORKFLOW, 'ci-suites'], [LINUX_WORKFLOW, 'migration-verify'],
   [BOARDING_WORKFLOW, 'gitleaks'], [BOARDING_WORKFLOW, 'contract-placement'],

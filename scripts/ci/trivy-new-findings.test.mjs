@@ -18,7 +18,7 @@ import { newFindings } from './trivy-new-findings.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
 const SCRIPT = path.join(HERE, 'trivy-new-findings.mjs');
-const BOARDING = path.join(ROOT, '.github', 'workflows', 'whimwren-boarding.yml');
+const BOARDING = path.join(ROOT, '.github', 'workflows', 'clued-boarding.yml');
 const VULN_SCAN = path.join(ROOT, '.github', 'workflows', 'whimwren-vuln-scan.yml');
 
 // ---- trivy --format json 的最小形状 ----
@@ -167,7 +167,7 @@ test('工作流形状：whimwren-vuln-scan.yml 每天扫 main 全树，HIGH/CRIT
   // 标题固定的 issue 登记。
   assert.match(text, /main 依赖漏洞（clued-vuln-scan）/);
   assert.match(text, /gh issue /);
-  // runner、超时、并发的写法照 whimwren-boarding.yml。
+  // runner、超时、并发的写法照 clued-boarding.yml。
   assert.match(text, /concurrency:\n  group: \$\{\{ github\.workflow \}\}-/);
   assert.match(text, /cancel-in-progress: true/);
 });

@@ -105,8 +105,17 @@ function fakeFetch(script) {
   const calls = [];
   const fetchImpl = async (url, init) => {
     calls.push({ url: String(url), auth: init.headers.authorization, method: init.method ?? "GET", body: init.body });
-    const key = Object.keys(script).filter((k) => String(url).startsWith(k)).sort((a, b) => b.length - a.length)[0];
-    const r = key ? (typeof script[key] === "function" ? script[key]() : script[key]) : { status: 500, body: null };
+    // Whimwren 改名 B7-1a（读侧新旧都认）：夹具默认只按旧名登记。没登记的新名检查查询按“没有这条”回答，
+    // 新名 git 引用按 404（没有该引用）回答，这样旧断言照旧，新名由各用例自己登记。新名请求只认自己登记的新名键，
+    // 不被更短的通用键（如 `${API}`）接走。
+    const text = String(url);
+    const newNamed = /\/commits\/[a-f0-9]{40}\/check-runs\?check_name=whimwren-/.test(text) || /\/git\/ref\/heads\/whimwren-/.test(text);
+    const key = Object.keys(script).filter((k) => text.startsWith(k) && (!newNamed || k.includes('whimwren-')))
+      .sort((a, b) => b.length - a.length)[0];
+    const r = key ? (typeof script[key] === "function" ? script[key]() : script[key])
+      : /\/commits\/[a-f0-9]{40}\/check-runs\?check_name=whimwren-/.test(text) ? { body: { total_count: 0, check_runs: [] } }
+      : /\/git\/ref\/heads\/whimwren-/.test(text) ? { status: 404, body: { message: "Not Found" } }
+      : { status: 500, body: null };
     // a real Response: the hook reads every body with text() (review of 1.0.2, round 2)
     return new Response(r.text ?? JSON.stringify(r.body ?? null), { status: r.status ?? 200 });
   };
@@ -627,7 +636,9 @@ test("runner hook: a pull request into main runs when it changes no workflow, el
   const change = { [COMPARE]: files(".github/workflows/heavy.yml") };
   ({ result, calls } = await run({}, change));
   assert.deepEqual([result.allow, result.reason], [true, "pull request #9 changes .github/workflows/heavy.yml; Native admission 80: succeeded"]);
-  assert.deepEqual(urls(calls), [RUN, `${COMPARE}${HEAD}`, `${NATIVE}&filter=all&per_page=100&page=1`, `${API}/pulls/9`]);
+  // B7-1a 起读侧新旧检查名都查：旧名之后跟一条新名查询（新名没有记录时照旧按旧名判）。
+  assert.deepEqual(urls(calls), [RUN, `${COMPARE}${HEAD}`, `${NATIVE}&filter=all&per_page=100&page=1`,
+    `${API}/commits/${HEAD}/check-runs?check_name=whimwren-work-admission&filter=all&per_page=100&page=1`, `${API}/pulls/9`]);
   // Not a failed or cancelled check, not one on another head.
   for (const overrides of [{ conclusion: "failure" }, { conclusion: "cancelled" }, { conclusion: "action_required" }, { head_sha: SHA }]) {
     ({ result } = await run({ CLUED_RUNNER_HOOK_WAIT_SECONDS: "0" }, { ...change, [NATIVE]: { body: { total_count: 1, check_runs: [nativeCheck(overrides)] } } }));
@@ -636,7 +647,8 @@ test("runner hook: a pull request into main runs when it changes no workflow, el
   // A renamed workflow counts by its old name too; a truncated list counts as changed.
   ({ result, calls } = await run({}, { [COMPARE]: { body: { files: [{ filename: "x.yml", previous_filename: ".github/workflows/old.yml" }] } } }));
   assert.match(result.reason, /changes \.github\/workflows\/old\.yml; Native admission 80/);
-  assert.equal(calls.length, 4, "the run, the compare, the Native check and the pull request");
+  // B7-1a 起检查名读侧新旧都查：旧名一条、新名一条（新名没有记录时照旧按旧名判）。
+  assert.equal(calls.length, 5, "the run, the compare, the old Native check, the new Native check and the pull request");
   const many = Array.from({ length: 300 }, (_, i) => `apps/f${i}.ts`);
   ({ result } = await run({}, { [COMPARE]: files(...many), [NATIVE]: { body: { total_count: 0, check_runs: [] } } }));
   assert.equal(result.allow, false);
@@ -1885,6 +1897,107 @@ test("targeted admission: off main, re-run, or another workflow's dispatch on ma
   const other = await run({ ...targetedEnv, GITHUB_WORKFLOW_REF: "o/r/.github/workflows/check.yml@refs/heads/main" }, {});
   assert.deepEqual([other.result.allow, other.result.reason, other.calls.length], [true, "workflow_dispatch on main", 0]);
 });
+// ---- Whimwren 改名 B7-1a：列车暂存引用、bot login、准入检查名读侧新旧都认（expand）。旧名照旧放行，新名同样认，
+// 写法以映射表 config/whimwren-rename-map.json 的 b4-train-branch / b4-check-names / b7-github-apps 行为准。----
+const NEW_STAGING = 'whimwren-train/staging';
+const NEW_STAGING_HOSTED = 'whimwren-train/staging-hosted';
+const NEW_STAGING_REF = `refs/heads/${NEW_STAGING}`;
+const NEW_GENERATION_REF = `${API}/git/ref/heads/whimwren-train/generation`;
+const NEW_APP5368905_BOT = 'whimwren-ci-checks-turing-20261018[bot]';
+const NEW_EXECUTOR_BOT = 'whimwren-admission[bot]';
+const NEW_NATIVE = `${API}/commits/${HEAD}/check-runs?check_name=whimwren-work-admission`;
+const NEW_HOSTED = `${API}/commits/${HEAD}/check-runs?check_name=whimwren-admission-verified`;
+const NEW_TARGETED = `${API}/commits/${HEAD}/check-runs?check_name=whimwren-targeted-admission`;
+
+test('B7-1a 暂存引用双认：新分支名 whimwren-train/staging 的 S、新 login 推的、generation 只给新名 → 放行', async () => {
+  const script = stagingScript();
+  script[GENERATION_REF] = { status: 404, body: { message: 'Not Found' } };
+  delete script[API + '/git/ref/heads/clued-train/staging'];
+  script[RUN].body.head_branch = NEW_STAGING;
+  script[RUN].body.actor = { login: NEW_APP5368905_BOT, id: 337003645, type: 'Bot' };
+  script[NEW_GENERATION_REF] = { body: { ref: 'refs/heads/whimwren-train/generation', object: { type: 'commit', sha: 'e'.repeat(40) } } };
+  script[API + '/git/ref/heads/' + NEW_STAGING] = { body: { object: { type: 'commit', sha: SHA } } };
+  const { result, calls } = await stagingRun(script, { GITHUB_REF: NEW_STAGING_REF, GITHUB_ACTOR: NEW_APP5368905_BOT,
+    GITHUB_WORKFLOW_REF: `o/r/.github/workflows/clued-required-tests.yml@${NEW_STAGING_REF}` });
+  assert.equal(result.allow, true, result.reason);
+  assert.ok(calls.some(call => call.url === NEW_GENERATION_REF), 'v2 按新名读 generation 引用');
+  assert.ok(calls.some(call => call.url === `${API}/git/ref/heads/${NEW_STAGING}`), '按运行所在的暂存分支读引用');
+});
+
+test('B7-1a 暂存引用双认不放到相似引用：whimwren-train/staging.tmp 与 whimwren-train/staging-other 拒，旧前缀的相似引用也拒', async () => {
+  for (const ref of [`refs/heads/${NEW_STAGING}.tmp`, 'refs/heads/whimwren-train/staging-other',
+    'refs/heads/clued-train/staging.tmp', 'refs/heads/clued-train/staging-other', `refs/heads/${NEW_STAGING_HOSTED}.tmp`]) {
+    const got = await decide({ env: env({ GITHUB_EVENT_NAME: 'push', GITHUB_REF: ref, GITHUB_ACTOR: NEW_APP5368905_BOT,
+      GITHUB_WORKFLOW_REF: `o/r/.github/workflows/clued-required-tests.yml@${ref}` }),
+      fetchImpl: async () => { throw Error('staging admission must not need a credential or network read'); },
+      readFile: () => { throw Error('staging admission must not read credentials'); } });
+    assert.equal(got.allow, false, ref);
+  }
+});
+
+test('B7-1a bot login 双认：新旧 login 都在 TRAIN_LOGINS 且两处逐字相同；新 login 推旧分支、新分支都放行，名单外仍拒', async () => {
+  const { TRAIN_LOGINS } = await import('../ci/clued-tree-reuse.mjs');
+  const { TRAIN_LOGINS: hookCopy } = await import('./clued-runner-job-started.mjs');
+  assert.deepEqual([...hookCopy], [...TRAIN_LOGINS], '钩子副本与 clued-tree-reuse 的 TRAIN_LOGINS 逐字相同');
+  for (const login of ['clued-ci-checks-turing-20261018[bot]', NEW_APP5368905_BOT, EXECUTOR_BOT, NEW_EXECUTOR_BOT])
+    assert.ok(TRAIN_LOGINS.includes(login), login);
+  // 新 login 推旧分支：放行。
+  const [onOld, oldOverrides] = executorStaging('clued-required-tests.yml', hostedCheck());
+  onOld[RUN].body.actor = { login: NEW_EXECUTOR_BOT, type: 'Bot' };
+  assert.equal((await stagingRun(onOld, { ...oldOverrides, GITHUB_ACTOR: NEW_EXECUTOR_BOT })).result.allow, true);
+  // 新 login 推新分支：放行。
+  const [onNew, newOverrides] = executorStaging('clued-required-tests.yml', hostedCheck());
+  onNew[RUN].body.actor = { login: NEW_EXECUTOR_BOT, type: 'Bot' };
+  onNew[RUN].body.head_branch = NEW_STAGING;
+  onNew[API + '/git/ref/heads/' + NEW_STAGING] = { body: { object: { type: 'commit', sha: SHA } } };
+  const fresh = await stagingRun(onNew, { ...newOverrides, GITHUB_ACTOR: NEW_EXECUTOR_BOT, GITHUB_REF: NEW_STAGING_REF,
+    GITHUB_WORKFLOW_REF: `o/r/.github/workflows/clued-required-tests.yml@${NEW_STAGING_REF}` });
+  assert.equal(fresh.result.allow, true, fresh.result.reason);
+  // 名单外的 login 推新分支：拒。
+  const [foreign, foreignOverrides] = executorStaging('clued-required-tests.yml', hostedCheck());
+  foreign[RUN].body.actor = { login: 'other[bot]', type: 'Bot' };
+  foreign[RUN].body.head_branch = NEW_STAGING;
+  foreign[API + '/git/ref/heads/' + NEW_STAGING] = { body: { object: { type: 'commit', sha: SHA } } };
+  assert.equal((await stagingRun(foreign, { ...foreignOverrides, GITHUB_ACTOR: 'other[bot]', GITHUB_REF: NEW_STAGING_REF,
+    GITHUB_WORKFLOW_REF: `o/r/.github/workflows/clued-required-tests.yml@${NEW_STAGING_REF}` })).result.allow, false);
+});
+
+test('B7-1a 检查名双认（Native）：只有新名成功放行、只有旧名成功放行、一红一绿按最新一条判、新名由别的 App 发拒', async () => {
+  const only = (url, check) => ({ ...nativeScript(), [NATIVE]: { body: { total_count: 0, check_runs: [] } },
+    [url]: { body: { total_count: 1, check_runs: [check] } } });
+  assert.equal((await run({}, only(NEW_NATIVE, nativeCheck({ name: 'whimwren-work-admission' })))).result.allow, true, '只有新名成功');
+  assert.equal((await run({}, only(NATIVE, nativeCheck()))).result.allow, true, '只有旧名成功');
+  const mixed = (oldCheck, newCheck) => ({ ...nativeScript(), [NATIVE]: { body: { total_count: 1, check_runs: [oldCheck] } },
+    [NEW_NATIVE]: { body: { total_count: 1, check_runs: [newCheck] } } });
+  assert.equal((await run({}, mixed(nativeCheck({ id: 80 }), nativeCheck({ id: 81, name: 'whimwren-work-admission', conclusion: 'failure' })))).result.allow, false,
+    '旧绿新红（新的更新）→ 拒');
+  assert.equal((await run({}, mixed(nativeCheck({ id: 80, conclusion: 'failure' }), nativeCheck({ id: 82, name: 'whimwren-work-admission' })))).result.allow, true,
+    '旧红新绿（新的更新）→ 放行');
+  const foreign = only(NEW_NATIVE, nativeCheck({ name: 'whimwren-work-admission', app: { id: 4242 } }));
+  assert.equal((await run({}, foreign)).result.allow, false, '新名由别的 App 发 → 拒');
+});
+
+test('B7-1a 检查名双认（托管 hosted）：新名 whimwren-admission-verified@5164952 放行，别的 App 或别的 PR 拒', async () => {
+  const base = { ...nativeScript(), [NATIVE]: { body: { total_count: 0, check_runs: [] } },
+    [HOSTED_ADMISSION]: { body: { total_count: 0, check_runs: [] } } };
+  const withNew = (check) => ({ ...base, [NEW_HOSTED]: { body: { total_count: 1, check_runs: [check] } } });
+  assert.equal((await run({}, withNew(hostedCheck({ name: 'whimwren-admission-verified' })))).result.allow, true, '新名成功');
+  assert.equal((await run({}, withNew(hostedCheck({ name: 'whimwren-admission-verified', app: { id: 4242 } })))).result.allow, false, '新名别的 App');
+  assert.equal((await run({}, withNew(hostedCheck({ name: 'whimwren-admission-verified', external_id: 'pr:10:run:777' })))).result.allow, false, '新名别的 PR');
+  assert.equal((await run({}, withNew(hostedCheck({ name: 'whimwren-admission-verified', conclusion: 'failure' })))).result.allow, false, '新名红');
+});
+
+test('B7-1a 检查名双认（定向 targeted）：新名 whimwren-targeted-admission 放行，别的 App 拒，新旧一红一绿按最新一条判', async () => {
+  const oldEmpty = { [TARGETED_CHECKS]: { body: { total_count: 0, check_runs: [] } } };
+  const fresh = await targeted({ ...oldEmpty, [NEW_TARGETED]: { body: { total_count: 1, check_runs: [targetedCheck({ name: 'whimwren-targeted-admission' })] } } });
+  assert.equal(fresh.result.allow, true, fresh.result.reason);
+  const foreign = await targeted({ ...oldEmpty, [NEW_TARGETED]: { body: { total_count: 1, check_runs: [targetedCheck({ name: 'whimwren-targeted-admission', app: { id: 4242 } })] } } });
+  assert.equal(foreign.result.allow, false);
+  assert.match(foreign.result.reason, /no kooyumi-targeted-admission check from App 5368905 \(1 by another App\)/);
+  const newerRed = await targeted({ ...oldEmpty, [NEW_TARGETED]: { body: { total_count: 1, check_runs: [targetedCheck({ name: 'whimwren-targeted-admission', id: 95, conclusion: 'failure' })] } } });
+  assert.equal(newerRed.result.allow, false, '只有新名且是红的 → 拒');
+});
+
 test("targeted admission ⑦: the hook's rule and the issuing function name no machine", () => {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const profiles = JSON.parse(fs.readFileSync(path.join(here, "../ci/self-hosted/node-profiles.json"), "utf8"));

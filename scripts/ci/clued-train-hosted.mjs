@@ -51,8 +51,8 @@ export const HOSTED_TRAIN_ACTION = 'hosted_train_command';
 // The hosted admission App: the train's executor (v3 §1.3: the seal is pinned to it and it alone bypasses main's rules).
 export const HOSTED_EXECUTOR_APP_ID = 5164952;
 // The workflow_run triggers of whimwren-train-hosted.yml (by workflow name); main's push and a ten-minute schedule are the other two triggers. The boarding gate's light
-// checks run in whimwren-boarding (戊′, v3 §1.3).
-export const HOSTED_TRAIN_TRIGGERS = Object.freeze(['kooyumi-work-admission', 'whimwren-boarding', 'clued-required-tests',
+// checks run in clued-boarding (戊′, v3 §1.3).
+export const HOSTED_TRAIN_TRIGGERS = Object.freeze(['kooyumi-work-admission', 'clued-boarding', 'clued-required-tests',
   'clued-required-tests-windows']);
 // A node reads this from its stage file train-landing.json; the hosted train has one: push, chained batches up to the limit.
 export const HOSTED_TRAIN_LANDING = Object.freeze({ landing: 'push', batchMax: BATCH_MAX_LIMIT, batchChain: true, unreadable: false });
@@ -167,7 +167,7 @@ export function boardingVerdict({ boarding, runs, checks, pull, executorAppId })
     if (jobs.some(({ job }) => job && job.status === 'completed' && job.conclusion === 'success')) continue;
     if (jobs.some(({ job }) => !job || job.status !== 'completed')) {
       // 9fa79920（框架修订 33）：条目带 parts（分份作业名前缀）、聚合作业还没完成或缺席时，同一运行同一最新尝试里已有分份完成且非 success/skipped
-      // ——聚合规则保证任一分份红聚合必红（测试对照 whimwren-boarding.yml）——就提前判红；其余分份照跑，运行结束时补齐完整红单。
+      // ——聚合规则保证任一分份红聚合必红（测试对照 clued-boarding.yml）——就提前判红；其余分份照跑，运行结束时补齐完整红单。
       // 返修 1：同一检查的多个条目互为替代（merge-admission-policy.mjs:183），只有每个条目都"确定红"才判 failed。
       // 确定红 = 聚合作业已完成且结论不是 success，或聚合未完成/缺席但该条目带 parts 且它自己那次运行里有分份作业已完成且结论不是 success/skipped。
       // 任一条目未完成且没有红分份，仍写"未完成"。red.jobs 汇总所有红条目。

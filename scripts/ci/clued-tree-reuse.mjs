@@ -40,7 +40,7 @@ export const TARGETS = Object.freeze({
     job: 'Information Flow E2E over the local Worker and Supabase stack',
     steps: ['Run the Information Flow E2E harness', 'Recompute normalized evidence digests'],
   },
-  // 戊′ (PLAN-cicd-endstate-v3-20261130 §1.3): the light checks run on the PR head (whimwren-boarding.yml), not on S or main, so
+  // 戊′ (PLAN-cicd-endstate-v3-20261130 §1.3): the light checks run on the PR head (clued-boarding.yml), not on S or main, so
   // jobs (what a run of S has) leaves them out. prRunJobs: the jobs a PR run of this workflow had (the PR-run proofs below); 丁′
   // ended PR runs of it, so only recorded runs have them, and the list goes with those proofs when they are deleted.
   'clued-required-tests.yml': { proof: 'ancestry', jobs: Object.freeze(['whimwren-cloud-tests', 'ci-suites', 'migration-verify']),
@@ -51,11 +51,18 @@ const GATE_JOB = 'admission-gate';
 // Existing repository executor identity, observed on PR #688. This permits
 // proof lookup only; it does not move a bot onto the trusted runner route.
 const EXECUTOR_LOGIN = 'clued-admission[bot]';
+// Whimwren 改名（B7-1a）：身份以 App id 为主键（改名不改 id），login 只作兼容别名、新旧都认，旧名留到 B7-3/B8。
+// 新 login 按 config/whimwren-rename-map.json 的行 b7-github-apps 与 config/whimwren-brand.json 的 case_rule：
+// clued-admission → whimwren-admission，clued-ci-checks-turing-20261018 → whimwren-ci-checks-turing-20261018（登录名带 [bot]）。
+const EXECUTOR_LOGINS = Object.freeze([EXECUTOR_LOGIN, 'whimwren-admission[bot]']);
 // 列车登录名单，唯一出处：谁推到 clued-train/staging 的 S 算列车的。App 5368905 的 bot（节点开的列车，删净时去掉）与执行者
 // App 5164952 的 bot（托管机上的列车一拍，PLAN-cicd-endstate-v3-20261130 1.2）。读它的：重套件工作流的 place 作业
 // （scripts/ci/clued-place.mjs）；runner 钩子单独安装、留副本，测试逐字比对（clued-runner-job-started.test.mjs）。
-export const TRAIN_LOGINS = Object.freeze(['clued-ci-checks-turing-20261018[bot]', EXECUTOR_LOGIN]);
-const executorMerged = (actor) => actor?.login === EXECUTOR_LOGIN && actor.id === 337003645 && actor.type === 'Bot';
+export const TRAIN_LOGINS = Object.freeze(['clued-ci-checks-turing-20261018[bot]', 'whimwren-ci-checks-turing-20261018[bot]', ...EXECUTOR_LOGINS]);
+// bot 用户 id 是主键（App 5164952 的 bot 337003645；App 5368905 的 bot 用户 id 仓内没有，未核实），login 只作兼容别名。
+export const TRAIN_ACTOR_IDS = Object.freeze([337003645]);
+export const isTrainActor = (actor) => TRAIN_ACTOR_IDS.includes(actor?.id) || TRAIN_LOGINS.includes(actor?.login);
+const executorMerged = (actor) => EXECUTOR_LOGINS.includes(actor?.login) && actor.id === 337003645 && actor.type === 'Bot';
 // Who may have triggered the PR run. The caller decides; without a caller's word only the owner counts.
 const ownerTriggered = (owner) => (actor) => actor?.login === owner;
 // The closed vocabulary of refusals, clued-push-reuse.mjs's included (R3c scans both files against it).
@@ -209,7 +216,7 @@ export async function evaluatePush(env, fetchImpl = fetch, { reportProof = null,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
   if (env.GITHUB_EVENT_NAME !== 'push') return fallback('pr_and_dispatch_always_run');
   if (env.GITHUB_REF !== 'refs/heads/main' ||
-    ![env.GITHUB_REPOSITORY_OWNER, EXECUTOR_LOGIN].includes(env.GITHUB_ACTOR) ||
+    ![env.GITHUB_REPOSITORY_OWNER, ...EXECUTOR_LOGINS].includes(env.GITHUB_ACTOR) ||
     !SHA.test(env.GITHUB_SHA) || !Object.hasOwn(TARGETS, env.REUSE_WORKFLOW ?? '') ||
     !/^[\w.-]+\/[\w.-]+$/.test(env.GITHUB_REPOSITORY ?? '') ||
     env.GITHUB_REPOSITORY.split('/')[0] !== env.GITHUB_REPOSITORY_OWNER || !env.GITHUB_TOKEN) {
@@ -311,7 +318,10 @@ export async function evaluatePush(env, fetchImpl = fetch, { reportProof = null,
 // place said no also ends in success, and it tested nothing). Other jobs (place, shards) are not read. A merge commit
 // never ran on a staging ref, so its main push runs. Asked by scripts/ci/clued-place.mjs on a main push only; any read
 // that fails or any record that does not fit answers run_heavy: true with a code of STAGING_REASONS, never an error text.
-const STAGING_BRANCHES = Object.freeze(['clued-train/staging', 'clued-train/staging-hosted']);
+// Whimwren 改名（B7-1a；映射表 b4-train-branch）：暂存分支新旧名都认，显式枚举（whimwren-train/staging.tmp、
+// whimwren-train/staging-other 之类一概不认）；旧名留到 B7-3/B8。
+export const STAGING_BRANCHES = Object.freeze(['clued-train/staging', 'clued-train/staging-hosted',
+  'whimwren-train/staging', 'whimwren-train/staging-hosted']);
 // K9 (PLAN-pr-to-merge-latency-20261202 C): a staging push of S is asked too. S's tree equal to the tree of another
 // staging run of this workflow (a different commit: same members and base re-composed after a source or policy change, a
 // lapsed lease, a rescue) makes that run the tree's one real run (rule 41ab823a, same tree same check one real run); the
@@ -394,7 +404,7 @@ export async function evaluateStagingRun(env, fetchImpl = fetch) {
     requireStaging(run.event === 'push' && (tree === null ? run.head_sha === sha : SHA.test(run.head_sha ?? '')) && run.path === `.github/workflows/${workflow}` &&
       run.repository?.full_name === repository && run.head_repository?.full_name === repository &&
       Number.isSafeInteger(run.id) && Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0, 'staging_run_identity');
-    requireStaging(TRAIN_LOGINS.includes(run.actor?.login) && run.actor.type === 'Bot', 'staging_run_actor');
+    requireStaging(run.actor?.type === 'Bot' && isTrainActor(run.actor), 'staging_run_actor');
     requireStaging(run.status === 'completed', 'staging_run_in_flight');
     requireStaging(run.conclusion === 'success', 'staging_run_not_passed');
     const jobs = await get('staging_jobs', `/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`);

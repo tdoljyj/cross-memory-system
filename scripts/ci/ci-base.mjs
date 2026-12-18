@@ -1,6 +1,6 @@
 // The one rule for CI_BASE_SHA: the main commit the tested tree is built on, always an ancestor of it.
 //
-// Every required job (clued-required-tests.yml, clued-required-tests-windows.yml) and the boarding gate (whimwren-boarding.yml) run this in its
+// Every required job (clued-required-tests.yml, clued-required-tests-windows.yml) and the boarding gate (clued-boarding.yml) run this in its
 // "Resolve push baseline before loading trusted commands" step (id train-base), before the trusted checkout and before any
 // candidate code. The step loads this file from origin/main (git show, then a data: URL import), so it imports nothing
 // but Node's built-ins; the staging walk is the runner hook's, read from main the same way.
@@ -24,8 +24,13 @@ import { appendFileSync, readFileSync } from 'node:fs';
 
 const SHA = /^[0-9a-f]{40}$/;
 // The train pushes S to staging, or to staging-hosted when a private repository has no qualified node runner
-// (PLAN-train-hosted-fallback-20261205 2.3); both get the same chain root as T.
-const STAGING_REFS = new Set(['refs/heads/clued-train/staging', 'refs/heads/clued-train/staging-hosted']);
+// (PLAN-train-hosted-fallback-20261205 2.3); both get the same chain root as T. Rename window (B7-1b): the new
+// whimwren-train/* refs are recognized beside the old clued-train/* ones, by explicit enumeration (no prefix match, so
+// staging.tmp and other suffixes are refused).
+const STAGING_REFS = new Set([
+  'refs/heads/clued-train/staging', 'refs/heads/clued-train/staging-hosted',
+  'refs/heads/whimwren-train/staging', 'refs/heads/whimwren-train/staging-hosted',
+]);
 const MAIN_REF = 'refs/heads/main';
 
 function gitIn(cwd) {

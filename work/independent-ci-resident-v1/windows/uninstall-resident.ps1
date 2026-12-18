@@ -14,13 +14,14 @@
   recorded (it was never modified), then rename the whole resident directory to
   resident-uninstalled-<UTC>-<hex>. Ledger, receipts, archives, inbox history, owner requests and
   install records all stay, byte for byte. The Linux half is linux/uninstall-resident-linux.sh.
-  The upgrade channel (018da927): CluedCIUpgrader is stopped first (its host ends the upgrader at a step boundary, at most 60 s) and
-  deleted with the other two; an upgrade that is RUNNING or ROLLING_BACK (upgrade\status.json) refuses the uninstall. Its journal,
-  upgrade-ordinals, archive and token stay inside the renamed directory.
+  The upgrade channel (018da927): WhimwrenCIUpgrader (and the old CluedCIUpgrader) is stopped first (its host ends the upgrader at a
+  step boundary, at most 60 s) and deleted with the other two; an upgrade that is RUNNING or ROLLING_BACK (upgrade\status.json)
+  refuses the uninstall. Its journal, upgrade-ordinals, archive and token stay inside the renamed directory.
   M5 (ADR 0022 section 4.4): the companion task's running instance is stopped first (the supervisor, and with its job object the
-  companion), then both tasks are deleted (\Clued\CluedCIResidentCompanion and \Clued\CluedCIResidentNotifier); the password the Task
-  Scheduler stored for the companion task is deleted with it. K3: the SYSTEM start task \Clued\CluedCIResidentCompanionStart, when there
-  is one, is deleted before all of them.
+  companion), then both tasks are deleted (\Whimwren\WhimwrenCIResidentCompanion and \Whimwren\WhimwrenCIResidentNotifier; the old
+  \Clued\CluedCIResidentCompanion and \Clued\CluedCIResidentNotifier too); the password the Task Scheduler stored for the companion task
+  is deleted with it. K3: the SYSTEM start task \Whimwren\WhimwrenCIResidentCompanionStart (and the old \Clued\ name), when there is one,
+  is deleted before all of them.
 #>
 [CmdletBinding()]
 param([switch]$Apply, [ValidatePattern('^[0-9a-f]{64}$')][string]$ExpectedPlanSha256)
@@ -38,13 +39,29 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 $env:PSModulePath = 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules'   # no user module directory (review M1)
 Import-Module 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules\ScheduledTasks\ScheduledTasks.psd1'
-$Root = 'C:\ProgramData\CluedIndependentCI\resident'
+# B7 (task 6e111142): the node identities were renamed Clued -> Whimwren (services, scheduled tasks, firewall rule,
+# install directory, runner slot helper, the resident's own WSL distro). A host installed before the
+# rename still carries the Clued names, so this uninstall enumerates BOTH name lists and removes every item of either;
+# a new install writes only the Whimwren names. Evidence stays as it always did.
+# Only what the resident itself installed is removed. The host's GitHub runner stays untouched (DESIGN section 927): its
+# hook folder (C:\ProgramData\Clued/WhimwrenRunnerHook, scripts/runner/install-hook-loader.mjs), its local accounts
+# (clued-runner) and the shared runner distro (CluedCI-Linux) are never deleted, moved or unregistered here.
+$CiRoot = 'C:\ProgramData\WhimwrenIndependentCI'
+$LegacyCiRoot = 'C:\ProgramData\CluedIndependentCI'
+$Root = Join-Path $(if (Test-Path -LiteralPath (Join-Path $CiRoot 'resident') -PathType Container) { $CiRoot } else { $LegacyCiRoot }) 'resident'
+$ServiceNames = @('WhimwrenCIResident', 'WhimwrenCISwapBroker', 'WhimwrenCIUpgrader', 'WhimwrenRunnerSlots', 'CluedCIResident', 'CluedCISwapBroker', 'CluedCIUpgrader', 'CluedRunnerSlots')
+$TaskFolders = @('\Whimwren\', '\Clued\')
+$TaskNames = @('WhimwrenCIResidentCompanionStart', 'WhimwrenCIResidentCompanion', 'WhimwrenCIResidentCompanionFallback', 'WhimwrenCIResidentNotifier', 'WhimwrenCIFleetReinstall', 'CluedCIResidentCompanionStart', 'CluedCIResidentCompanion', 'CluedCIResidentCompanionFallback', 'CluedCIResidentNotifier', 'CluedCIFleetReinstall')
+$FirewallRuleNames = @('WhimwrenCIResident-BlockOutbound', 'CluedCIResident-BlockOutbound')
+# The resident's OWN WSL distro only (scripts/ci/self-hosted/node-profiles.json resident_distro = CluedResident-Linux, plus its
+# new name). The shared Windows-node runner distro CluedCI-Linux belongs to the host's GitHub runner and is never unregistered.
+$WslDistros = @('WhimwrenResident-Linux', 'CluedResident-Linux')
 if (-not ([IO.Path]::GetFullPath($PSCommandPath)).StartsWith((Join-Path $Root 'resident\'), [StringComparison]::OrdinalIgnoreCase)) { throw 'RUN_THE_INSTALLED_COPY' }
 $Sc = 'C:\Windows\System32\sc.exe'
 # This node's runner service: the installed record's node profile (record\acceptance.json `node`, admin-only, validated by
 # the install; design section 9 C1), held to its fixed shape before it reaches sc.exe.
 $Runner = [string](([IO.File]::ReadAllText((Join-Path $Root 'record\acceptance.json'), (New-Object Text.UTF8Encoding($false, $true))) | ConvertFrom-Json).node.runnerService)
-if ($Runner -cnotmatch '^actions\.runner\.tdoljyj-cross-memory-system\.clued-ci-[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?\z') { throw 'INSTALLED_NODE_PROFILE_REFUSED' }
+if ($Runner -cnotmatch '^actions\.runner\.tdoljyj-cross-memory-system\.(?:clued|whimwren)-ci-[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?\z') { throw 'INSTALLED_NODE_PROFILE_REFUSED' }
 function Sha256Text([string]$t) { $s = [Security.Cryptography.SHA256]::Create(); try { ([BitConverter]::ToString($s.ComputeHash([Text.Encoding]::UTF8.GetBytes($t)))).Replace('-', '').ToLowerInvariant() } finally { $s.Dispose() } }
 # The upgrade op the upgrader reports (upgrade\status.json, A5): only RUNNING and ROLLING_BACK have side effects in flight.
 function Get-UpgradeOpState {
@@ -73,12 +90,13 @@ $qc = & $Sc qc $Runner | Out-String
 $plan = [ordered]@{
   contract = 'clued.independent-ci.resident-uninstall-plan/3'   # /3 (018da927): the upgrader
   openBatches = $open.Count
-  upgraderService = [bool](Get-Service -Name 'CluedCIUpgrader' -ErrorAction SilentlyContinue)
+  upgraderService = [bool](@($ServiceNames | Where-Object { $_ -like '*Upgrader' } | ForEach-Object { Get-Service -Name $_ -ErrorAction SilentlyContinue } | Where-Object { $_ }).Count)
   upgradeOpState = (Get-UpgradeOpState)
   executorAlive = (ExecutorAlive)
-  runnerOriginalStopped = ($qc -match 'C:\\ProgramData\\CluedControl\\runner\\bin\\RunnerService.exe') -and ((& $Sc queryex $Runner | Out-String) -match 'STATE\s*:\s*1\s')
+  runnerOriginalStopped = ($qc -match 'C:\\ProgramData\\(?:Clued|Whimwren)Control\\runner\\bin\\RunnerService\.exe') -and ((& $Sc queryex $Runner | Out-String) -match 'STATE\s*:\s*1\s')
   runnerSddlUnchanged = ((Get-DaclPart (& $Sc sdshow $Runner | Out-String)) -ceq $installed.runnerSddlUnchanged)
   renameTo = 'resident-uninstalled-<UTC>-<hex>'
+  wslDistros = $WslDistros
   deletesEvidence = $false
 }
 $sha = Sha256Text ($plan | ConvertTo-Json -Depth 6)
@@ -97,22 +115,30 @@ if (@('RUNNING', 'ROLLING_BACK', 'unreadable') -ccontains $plan.upgradeOpState) 
 $wslUnfinished = Get-CompanionWslUnfinished $Root
 if ($null -ne $wslUnfinished) { throw ('COMPANION_WSL_MOVE_UNFINISHED:' + $wslUnfinished) }
 
-# The upgrader first, so nothing starts an upgrade step while the services go: its host asks it to stop at a step boundary and ends its
-# job after 60 s (UpgraderServiceHost.cs); every step is journaled and is never repeated blindly.
+# The upgrader first (either name), so nothing starts an upgrade step while the services go: its host asks it to stop at a step
+# boundary and ends its job after 60 s (UpgraderServiceHost.cs); every step is journaled and is never repeated blindly.
 if ($plan.upgraderService) {
-  & $Sc stop CluedCIUpgrader | Out-Null
-  $deadline = (Get-Date).AddSeconds(120)
-  while ((& $Sc queryex CluedCIUpgrader | Out-String) -notmatch 'STATE\s*:\s*1\s') { if ((Get-Date) -gt $deadline) { throw 'UPGRADER_STILL_RUNNING_NOTHING_REMOVED' }; Start-Sleep -Seconds 2 }
+  foreach ($name in @($ServiceNames | Where-Object { $_ -like '*Upgrader' })) {
+    if (-not (Get-Service -Name $name -ErrorAction SilentlyContinue)) { continue }
+    & $Sc stop $name | Out-Null
+    $deadline = (Get-Date).AddSeconds(120)
+    while ((& $Sc queryex $name | Out-String) -notmatch 'STATE\s*:\s*1\s') { if ((Get-Date) -gt $deadline) { throw 'UPGRADER_STILL_RUNNING_NOTHING_REMOVED' }; Start-Sleep -Seconds 2 }
+  }
 }
 
-# The runner slot supervisor (task cbe653ca): stopped first (its job ends the slot's node child and any job runner), then the slot's
-# old runner service is given back when the supervisor disabled it, and the three deny-write entries for clued-runner are removed.
-$slotsExe = Join-Path $Root 'bin\CluedRunnerSlots.exe'
-if ((& $Sc query CluedRunnerSlots | Out-String) -match 'SERVICE_NAME') {
-  & $Sc stop CluedRunnerSlots | Out-Null
+# The runner slot supervisor (task cbe653ca), either name: stopped first (its job ends the slot's node child and any job runner),
+# then the slot's old runner service is given back when the supervisor disabled it. Only the one slot root the helper accepts is
+# passed, C:\clued-ci\slots: the helper pins its root there (RunnerSlotCore.SlotsRoot) and refuses any other root with
+# RUNNER_SLOT_USAGE, which would abort the uninstall on the first call. The three
+# deny-write entries for the runner account are removed. The helper binary is probed under both names: a node installed before the
+# rename has only bin\CluedRunnerSlots.exe, a node installed after it only bin\WhimwrenRunnerSlots.exe; with both present both are used.
+$slotsExes = @((Join-Path $Root 'bin\WhimwrenRunnerSlots.exe'), (Join-Path $Root 'bin\CluedRunnerSlots.exe') | Where-Object { Test-Path -LiteralPath $_ })
+foreach ($name in @('WhimwrenRunnerSlots', 'CluedRunnerSlots')) {
+  if ((& $Sc query $name | Out-String) -notmatch 'SERVICE_NAME') { continue }
+  & $Sc stop $name | Out-Null
   $deadline = (Get-Date).AddSeconds(120)
-  while ((& $Sc queryex CluedRunnerSlots | Out-String) -notmatch 'STATE\s*:\s*1\s') { if ((Get-Date) -gt $deadline) { throw 'RUNNER_SLOTS_STILL_RUNNING_NOTHING_REMOVED' }; Start-Sleep -Seconds 2 }
-  if (Test-Path -LiteralPath $slotsExe) {
+  while ((& $Sc queryex $name | Out-String) -notmatch 'STATE\s*:\s*1\s') { if ((Get-Date) -gt $deadline) { throw 'RUNNER_SLOTS_STILL_RUNNING_NOTHING_REMOVED' }; Start-Sleep -Seconds 2 }
+  foreach ($slotsExe in $slotsExes) {
     $old = (& $slotsExe --old-service 'C:\clued-ci\slots' | Out-String) | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0 -or -not $old.ok) { throw ('RUNNER_SLOT_OLD_SERVICE_UNREAD:' + $old.code) }
     if ($old.service -and $old.disabledBySupervisor) {
@@ -122,30 +148,28 @@ if ((& $Sc query CluedRunnerSlots | Out-String) -match 'SERVICE_NAME') {
     $deny = (& $slotsExe --deny-machine-writes remove | Out-String)
     if ($LASTEXITCODE -ne 0) { throw ('RUNNER_SLOT_DENY_WRITES_NOT_REMOVED:' + $deny.Trim()) }
   }
-  & $Sc delete CluedRunnerSlots | Out-Null
+  & $Sc delete $name | Out-Null
 }
-& $Sc stop CluedCIResident | Out-Null   # the host writes STOP-REQUESTED; the executor exits between batches
+foreach ($name in @($ServiceNames | Where-Object { $_ -like '*Resident' })) { & $Sc stop $name | Out-Null }   # the host writes STOP-REQUESTED; the executor exits between batches
 $deadline = (Get-Date).AddMinutes(10)
 while (ExecutorAlive) { if ((Get-Date) -gt $deadline) { throw 'EXECUTOR_STILL_RUNNING_NOTHING_REMOVED' }; Start-Sleep -Seconds 2 }
-& $Sc stop CluedCISwapBroker | Out-Null
-& $Sc delete CluedCIResident | Out-Null
-& $Sc delete CluedCISwapBroker | Out-Null
-if ($plan.upgraderService) { & $Sc delete CluedCIUpgrader | Out-Null }
-# K3 (task 87d330d0): the SYSTEM start task (\Clued\CluedCIResidentCompanionStart, RunEx ignoring constraints every 15 minutes and on boot;
-# only beside the password definition) goes first, so nothing starts the companion again while it is stopped and deleted.
-if (Get-ScheduledTask -TaskPath '\Clued\' -TaskName 'CluedCIResidentCompanionStart' -ErrorAction SilentlyContinue) { Unregister-ScheduledTask -TaskPath '\Clued\' -TaskName 'CluedCIResidentCompanionStart' -Confirm:$false }
-# M5: end the supervisor's instance first (its job object ends the companion), then delete both tasks; the companion task's stored
-# password goes with its definition.
-try { Stop-ScheduledTask -TaskPath '\Clued\' -TaskName 'CluedCIResidentCompanion' -ErrorAction Stop } catch { }
-Unregister-ScheduledTask -TaskPath '\Clued\' -TaskName 'CluedCIResidentCompanion' -Confirm:$false
-if (Get-ScheduledTask -TaskPath '\Clued\' -TaskName 'CluedCIResidentCompanionFallback' -ErrorAction SilentlyContinue) { Unregister-ScheduledTask -TaskPath '\Clued\' -TaskName 'CluedCIResidentCompanionFallback' -Confirm:$false }
-if (Get-ScheduledTask -TaskPath '\Clued\' -TaskName 'CluedCIResidentNotifier' -ErrorAction SilentlyContinue) {
-  try { Stop-ScheduledTask -TaskPath '\Clued\' -TaskName 'CluedCIResidentNotifier' -ErrorAction Stop } catch { }
-  Unregister-ScheduledTask -TaskPath '\Clued\' -TaskName 'CluedCIResidentNotifier' -Confirm:$false
+foreach ($name in @($ServiceNames | Where-Object { $_ -like '*SwapBroker' })) { & $Sc stop $name | Out-Null }
+foreach ($name in $ServiceNames) {
+  if ($name -like '*Upgrader' -and -not $plan.upgraderService) { continue }
+  if (Get-Service -Name $name -ErrorAction SilentlyContinue) { & $Sc delete $name | Out-Null }
 }
-if (Get-ScheduledTask -TaskPath '\Clued\' -TaskName 'CluedCIFleetReinstall' -ErrorAction SilentlyContinue) {
-  Disable-ScheduledTask -TaskPath '\Clued\' -TaskName 'CluedCIFleetReinstall' | Out-Null
-  Unregister-ScheduledTask -TaskPath '\Clued\' -TaskName 'CluedCIFleetReinstall' -Confirm:$false
+# K3 (task 87d330d0): the SYSTEM start task (\Whimwren\WhimwrenCIResidentCompanionStart, and the old \Clued\ name, RunEx ignoring
+# constraints every 15 minutes and on boot; only beside the password definition) goes first, so nothing starts the companion again
+# while it is stopped and deleted.
+# M5: end the supervisor's instance first (its job object ends the companion), then delete both tasks; the companion task's stored
+# password goes with its definition. Both task folders (\Whimwren\ and the old \Clued\) and both name lists are enumerated.
+foreach ($folder in $TaskFolders) {
+  foreach ($task in $TaskNames) {
+    if (-not (Get-ScheduledTask -TaskPath $folder -TaskName $task -ErrorAction SilentlyContinue)) { continue }
+    try { Stop-ScheduledTask -TaskPath $folder -TaskName $task -ErrorAction Stop } catch { }
+    if ($task -like '*FleetReinstall') { Disable-ScheduledTask -TaskPath $folder -TaskName $task | Out-Null }
+    Unregister-ScheduledTask -TaskPath $folder -TaskName $task -Confirm:$false
+  }
 }
 # The uninstall has removed the task definitions. Retire any remaining supervisors of this installation.
 # The marker inherits config's DACL and is archived with the old root.
@@ -159,20 +183,31 @@ $retire = Join-Path $Root 'config\companion-supervisor-retired'
 # the installed node copy, so every such process is stopped before the resident directory is renamed. The companion's
 # job hosts (bin\CluedCompanionJobHost.exe, DESIGN §24) end with node's job, but asynchronously: they are waited for too.
 Import-Module 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules\CimCmdlets\CimCmdlets.psd1'
-$installed = @((Join-Path $Root 'bin\CluedCompanionSupervisor.exe'), (Join-Path $Root 'runtime\node.exe'), (Join-Path $Root 'bin\CluedCompanionJobHost.exe'), (Join-Path $Root 'upgrader\runtime\node.exe'), $slotsExe)
+$installed = @((Join-Path $Root 'bin\WhimwrenCompanionSupervisor.exe'), (Join-Path $Root 'bin\CluedCompanionSupervisor.exe'), (Join-Path $Root 'runtime\node.exe'), (Join-Path $Root 'bin\WhimwrenCompanionJobHost.exe'), (Join-Path $Root 'bin\CluedCompanionJobHost.exe'), (Join-Path $Root 'upgrader\runtime\node.exe'), (Join-Path $Root 'bin\WhimwrenRunnerSlots.exe'), (Join-Path $Root 'bin\CluedRunnerSlots.exe'))
 $until = (Get-Date).AddSeconds(30)
 do {
-  $left = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='node.exe' OR Name='CluedCompanionJobHost.exe' OR Name='CluedCompanionSupervisor.exe' OR Name='CluedRunnerSlots.exe'" | Where-Object { $p = [string]$_.ExecutablePath; @($installed | Where-Object { [string]::Equals($p, $_, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0 })
+  $left = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='node.exe' OR Name='WhimwrenCompanionJobHost.exe' OR Name='WhimwrenCompanionSupervisor.exe' OR Name='WhimwrenRunnerSlots.exe' OR Name='CluedCompanionJobHost.exe' OR Name='CluedCompanionSupervisor.exe' OR Name='CluedRunnerSlots.exe'" | Where-Object { $p = [string]$_.ExecutablePath; @($installed | Where-Object { [string]::Equals($p, $_, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0 })
   foreach ($p in $left) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
   if ($left.Count) { Start-Sleep -Milliseconds 500 }
 } while ($left.Count -and (Get-Date) -lt $until)
 if ($left.Count) { throw 'COMPANION_STILL_RUNNING_RESIDENT_NOT_RENAMED' }
 # The resident's outbound block (review MINOR-5) is configuration of the deleted service, not evidence.
 Import-Module 'C:\Windows\System32\WindowsPowerShell\v1.0\Modules\NetSecurity\NetSecurity.psd1'
-Get-NetFirewallRule -Name 'CluedCIResident-BlockOutbound' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+foreach ($rule in $FirewallRuleNames) { Get-NetFirewallRule -Name $rule -ErrorAction SilentlyContinue | Remove-NetFirewallRule }
+# Only what the resident itself installed goes with it. The host's GitHub runner stays untouched (DESIGN section 927): its hook
+# folder (C:\ProgramData\WhimwrenRunnerHook / C:\ProgramData\CluedRunnerHook, scripts/runner/install-hook-loader.mjs, holds the
+# runner hooks and app.pem), its local accounts (whimwren-runner / clued-runner) and the shared runner distro CluedCI-Linux are
+# never removed, moved or unregistered here; install-resident.ps1 never created any of them.
+# The resident's own WSL distro (node-profiles.json resident_distro, old and new name; its systemd units and binaries go with
+# the distro) is unregistered. wsl.exe prints UTF-16LE through PowerShell 5.1, so the NULs come off every line before the name
+# is compared, or the comparison would never match.
+foreach ($distro in $WslDistros) {
+  $have = @(& wsl.exe --list --quiet 2>$null | ForEach-Object { (([string]$_) -replace "`0", '').Trim() })
+  if ($have -ccontains $distro) { & wsl.exe --unregister $distro | Out-Null }
+}
 $stamp = [DateTimeOffset]::UtcNow.ToString('yyyyMMddTHHmmssZ')
 $hex = -join ((1..6) | ForEach-Object { '{0:x2}' -f (Get-Random -Maximum 256) })
-$target = 'C:\ProgramData\CluedIndependentCI\resident-uninstalled-' + $stamp + '-' + $hex
+$target = (Split-Path -Parent $Root) + '\resident-uninstalled-' + $stamp + '-' + $hex
 [IO.Directory]::Move($Root, $target)
 $r = Join-Path $target 'install\uninstall-receipt.json'
 $f = [IO.File]::Open($r, 'CreateNew', 'Write', 'None'); try { $b = (New-Object Text.UTF8Encoding($false)).GetBytes(([ordered]@{ contract = 'clued.independent-ci.resident-uninstall-receipt/3'; planSha256 = $sha; keptAt = $target; at = [DateTimeOffset]::UtcNow.ToString('o') } | ConvertTo-Json)); $f.Write($b, 0, $b.Length) } finally { $f.Dispose() }
