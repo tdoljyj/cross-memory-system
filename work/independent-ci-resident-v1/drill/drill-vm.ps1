@@ -3617,7 +3617,9 @@ function Read-DrillProbeFiles([string]$File = $script:Drill.ProbeFiles) {
   $paths = @(Get-Prop $doc 'paths' | Where-Object { $null -ne $_ })
   if ($paths.Count -lt 1) { throw (New-DrillError 'DRILL_PROBE_FILES_REFUSED' 'empty') }
   foreach ($p in $paths) { if ($p -isnot [string] -or -not (Test-DrillProbePath $p)) { throw (New-DrillError 'DRILL_PROBE_FILES_REFUSED' 'path') } }
-  return @($paths | Sort-Object -Unique -CaseSensitive)
+  # B7-4b: the inventory writes the Whimwren unit names; the guest's install root gives the brand (DrillNodeName), so the three
+  # unit files it names are the old clued-ci-* ones under today's root, byte for byte, and follow the root when it moves.
+  return @($paths | ForEach-Object { DrillNodeName $_ } | Sort-Object -Unique -CaseSensitive)
 }
 
 # The kit's local image references (sha256:<id>), sorted, once each, from the first-install kit among the release files. Anything that is not
