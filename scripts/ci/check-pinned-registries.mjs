@@ -13,7 +13,7 @@
 //   control-source-pins  pure component-version changes in the initial control Source; all other historical pins stay fixed
 //   components config/clued-components.json                   scripts/clued_components.py (bump; no stored digest)
 //   agent-contract worker/generated/{agent-contract,components}.ts  generate-agent-contract.mjs
-//   plugin     integrations/claude-code/clued/ (copies of skills/hooks)  build_claude_code_plugin.py
+//   plugin     integrations/claude-code/whimwren/ (copies of skills/hooks)  build_claude_code_plugin.py
 //   pdf-cmaps  worker/generated/pdf-cmaps.ts                    generate-pdf-cmaps.mjs (needs npm ci in apps/clued-cloud)
 //   imprint-rules the imprint-rules block of a supabase migration   generate-imprint-domain-rules.mjs (needs npm ci)
 // The last four are generated files, not pinned hashes: each generator has a --check mode and a test in CI that fails
@@ -90,7 +90,7 @@ const CLOUD_DEPS_HINT = '   (needs the dependencies: first run  cd apps/clued-cl
 export const GENERATED = [
   { id: 'agent-contract', registry: 'apps/clued-cloud/worker/generated/agent-contract.ts, components.ts', needs: [],
     cmd: ['node', 'apps/clued-cloud/scripts/generate-agent-contract.mjs', '--check'], fix: 'node apps/clued-cloud/scripts/generate-agent-contract.mjs' },
-  { id: 'plugin', registry: 'integrations/claude-code/clued/', needs: [],
+  { id: 'plugin', registry: 'integrations/claude-code/whimwren/', needs: [],
     cmd: [PYTHON, 'scripts/build_claude_code_plugin.py', '--check'], fix: `${PYTHON} scripts/build_claude_code_plugin.py` },
   { id: 'pdf-cmaps', registry: 'apps/clued-cloud/worker/generated/pdf-cmaps.ts', needs: ['apps/clued-cloud/node_modules/pdfjs-dist/package.json'],
     cmd: ['node', 'apps/clued-cloud/scripts/generate-pdf-cmaps.mjs', '--check'], fix: 'node apps/clued-cloud/scripts/generate-pdf-cmaps.mjs' + CLOUD_DEPS_HINT },

@@ -220,7 +220,7 @@ test('a changed skill makes the plugin copies stale; the printed command fixes i
     fs.appendFileSync(path.join(dir, skill), '\nChanged after the plugin was built.\n');
     let r = cli(dir, '--base', 'HEAD', '--only', 'plugin');
     assert.equal(r.status, 1, r.stdout + r.stderr);
-    assert.match(r.stdout, /STALE\s+plugin\s+\(integrations\/claude-code\/clued\/\)/); assert.match(r.stdout, /regenerate: python3? scripts\/build_claude_code_plugin\.py\n/);
+    assert.match(r.stdout, /STALE\s+plugin\s+\(integrations\/claude-code\/whimwren\/\)/); assert.match(r.stdout, /regenerate: python3? scripts\/build_claude_code_plugin\.py\n/);
     const x = spawnSync(process.platform === 'win32' ? 'python' : 'python3', ['scripts/build_claude_code_plugin.py'], { cwd: dir, encoding: 'utf8' });
     assert.equal(x.status, 0, x.stdout + x.stderr);
     r = cli(dir, '--base', 'HEAD', '--only', 'plugin'); assert.equal(r.status, 0, r.stdout + r.stderr);
