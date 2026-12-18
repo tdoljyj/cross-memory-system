@@ -135,28 +135,33 @@ def write(root, path, text='x'):
 
 
 class FakeDocker:
-    """docker ps / inspect / diff / rm over a dict of labelled containers; records every argv."""
-    def __init__(self, containers=None, rm_fail=(), ps_fail=0, inspect_override=None, diff_fail=()):
+    """docker ps / inspect / diff / rm over a dict of labelled containers; records every argv.
+    `labels` names the one verify label a container carries (default: the legacy clued one)."""
+    def __init__(self, containers=None, rm_fail=(), ps_fail=0, inspect_override=None, diff_fail=(), labels=None):
         self.containers = dict(containers or {})
         self.rm_fail, self.ps_fail, self.diff_fail = set(rm_fail), ps_fail, set(diff_fail)
         self.inspect_override = inspect_override or {}
+        self.labels = dict(labels or {})
         self.calls = []
 
     def __call__(self, argv):
         self.calls.append(list(argv))
         assert argv[0] in tool.DOCKER_VERBS, argv
-        if argv == tool.NONCE_LIST:
+        if argv in tool.NONCE_LISTS:
             if self.ps_fail:
                 self.ps_fail -= 1
                 return 1, ''
-            return 0, ''.join(f'{cid} {state}\n' for cid, state in self.containers.items())
+            wanted = argv[argv.index('--filter') + 1].split('label=', 1)[1]
+            rows = [(cid, state) for cid, state in self.containers.items() if self.labels.get(cid, tool.NONCE_LABELS[0]) == wanted]
+            return 0, ''.join(f'{cid} {state}\n' for cid, state in rows)
         cid = argv[-1]
         if argv[0] == 'inspect':
             if cid in self.inspect_override:
                 return 0, json.dumps(self.inspect_override[cid])
             if cid not in self.containers:
                 return 1, ''
-            return 0, json.dumps([{'Id': cid, 'State': {'Status': self.containers[cid]}, 'Config': {'Labels': {'clued.verify.nonce': 'n' * 64}}}])
+            label = self.labels.get(cid, tool.NONCE_LABELS[0])
+            return 0, json.dumps([{'Id': cid, 'State': {'Status': self.containers[cid]}, 'Config': {'Labels': {label: 'n' * 64}}}])
         if argv[0] == 'diff':
             return (1, '') if cid in self.diff_fail else (0, 'C /scratch\n')
         if argv[0] == 'rm':
@@ -394,10 +399,11 @@ class Sweep(unittest.TestCase):
         with mock.patch.object(tool, '_protected_dir', lambda p: None):
             return tool.sweep_containers(docker, self.dir, completed, now=lambda: '2026-11-07T00:00:00Z')
 
-    def test_nothing_to_sweep_is_one_read(self):
+    def test_nothing_to_sweep_is_one_read_per_verify_label(self):
         docker = FakeDocker()
         self.assertEqual(self.sweep(docker), [])
-        self.assertEqual(docker.calls, [tool.NONCE_LIST])
+        self.assertEqual(docker.calls, tool.NONCE_LISTS)
+        self.assertEqual(len(tool.NONCE_LISTS), 2, 'one read per verify label: the legacy and the Whimwren one')
         self.assertFalse(os.path.exists(self.dir))
 
     def test_each_container_is_recorded_then_removed_and_the_list_proven_empty(self):
@@ -405,7 +411,7 @@ class Sweep(unittest.TestCase):
         swept = self.sweep(docker)
         self.assertEqual([s['id'] for s in swept], [CID[0], CID[1]])
         self.assertEqual(docker.containers, {})
-        self.assertEqual(docker.calls[-1], tool.NONCE_LIST)
+        self.assertEqual(docker.calls[-2:], tool.NONCE_LISTS)
         for s in swept:
             path = os.path.join(self.dir, s['evidence'])
             with open(path, 'rb') as f:
@@ -413,9 +419,27 @@ class Sweep(unittest.TestCase):
             self.assertEqual(hashlib.sha256(raw).hexdigest(), s['evidenceSha256'])
             rec = json.loads(raw)
             self.assertEqual((rec['contract'], rec['id'], rec['inspect']['Id'], rec['diff']), (tool.SWEEP_CONTRACT, s['id'], s['id'], ['C /scratch']))
-        # order per container: inspect, diff, rm (the evidence exists before the removal)
+        # order per container: inspect, diff, rm (the evidence exists before the removal); one read per label around them
         verbs = [c[0] for c in docker.calls]
-        self.assertEqual(verbs, ['ps', 'inspect', 'diff', 'rm', 'inspect', 'diff', 'rm', 'ps'])
+        self.assertEqual(verbs, ['ps', 'ps', 'inspect', 'diff', 'rm', 'inspect', 'diff', 'rm', 'ps', 'ps'])
+
+    def test_an_orphan_that_carries_only_the_whimwren_label_is_swept_too(self):
+        # B7-5: a worker now writes whimwren.verify.nonce only; an orphan left under that label alone must not be missed.
+        docker = FakeDocker({CID[0]: 'exited'}, labels={CID[0]: 'whimwren.verify.nonce'})
+        swept = self.sweep(docker)
+        self.assertEqual([s['id'] for s in swept], [CID[0]])
+        self.assertEqual(docker.containers, {})
+        self.assertEqual(docker.calls[:2], tool.NONCE_LISTS)
+        with open(os.path.join(self.dir, swept[0]['evidence']), 'rb') as f:
+            rec = json.loads(f.read())
+        self.assertEqual(rec['inspect']['Config']['Labels'], {'whimwren.verify.nonce': 'n' * 64})
+
+    def test_a_new_label_container_alone_blocks_the_next_worker_start(self):
+        for label in tool.NONCE_LABELS:
+            docker = FakeDocker({CID[3]: 'exited'}, labels={CID[3]: label})
+            with self.assertRaises(tool.Refused) as e:
+                tool.guard_no_earlier_containers(docker, sleep=lambda s: None)
+            self.assertEqual((e.exception.code, e.exception.details), ('EARLIER_CONTAINER_PRESENT', [f'{CID[3]} exited']))
 
     def test_a_running_or_created_container_refuses_and_nothing_is_removed(self):
         for state in ('running', 'created', 'paused', 'restarting'):
@@ -426,7 +450,8 @@ class Sweep(unittest.TestCase):
             self.assertEqual(len(docker.containers), 2)
 
     def test_an_identity_that_does_not_match_refuses_before_any_removal(self):
-        for wrong in ([{'Id': CID[1], 'Config': {'Labels': {'clued.verify.nonce': 'n'}}}], [{'Id': CID[0], 'Config': {'Labels': {}}}], [], {'Id': CID[0]}):
+        for wrong in ([{'Id': CID[1], 'Config': {'Labels': {'clued.verify.nonce': 'n'}}}], [{'Id': CID[1], 'Config': {'Labels': {'whimwren.verify.nonce': 'n'}}}],
+                      [{'Id': CID[0], 'Config': {'Labels': {}}}], [{'Id': CID[0], 'Config': {'Labels': {'whimwren.verify.execution': 'n'}}}], [], {'Id': CID[0]}):
             docker = FakeDocker({CID[0]: 'exited'}, inspect_override={CID[0]: wrong})
             with self.assertRaises(tool.Refused) as e:
                 self.sweep(docker)
@@ -470,7 +495,8 @@ class Sweep(unittest.TestCase):
         self.assertEqual(tool.DOCKER_VERBS, ('ps', 'inspect', 'diff', 'rm'))
         text = (R / 'linux' / 'bin' / 'clued-ci-resident-linux').read_text(encoding='utf8')
         self.assertNotRegex(text, r"\[DOCKER, '(?!ps')")  # the only direct docker argv left is the quiescence list
-        self.assertEqual(tool.NONCE_LIST[:3], ['ps', '--all', '--no-trunc'])
+        self.assertEqual([argv[:3] for argv in tool.NONCE_LISTS], [['ps', '--all', '--no-trunc']] * 2)
+        self.assertEqual(tool.NONCE_LABELS, ('clued.verify.nonce', 'whimwren.verify.nonce'))
 
     def test_a_malformed_list_is_unreadable(self):
         for out in ('abc exited\n', f'{CID[0]}\n', f'{CID[0]} exited extra\n'):
