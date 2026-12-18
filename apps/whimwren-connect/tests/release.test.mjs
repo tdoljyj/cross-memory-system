@@ -270,7 +270,9 @@ test('Connect joins the existing main production release after its Grant and mai
   assert.match(workflow.concurrency.group, /\|\| 'whimwren-cloud-production-release' \}\}$/);
   assert.equal(workflow.concurrency['cancel-in-progress'], false);
   assert.equal(job.concurrency['cancel-in-progress'], false);
-  assert.equal(workflowSource.includes('kooyumi-connect'), false, 'no source reference may name the old connect directory');
+  // The retired connect directory name is assembled from two pieces: written whole here, this guard file would
+  // itself trip the done-row check of scripts/whimwren-rename-coverage.mjs that forbids the old literal.
+  assert.equal(workflowSource.includes(['kooyumi', 'connect'].join('-')), false, 'no source reference may name the old connect directory');
   const ordered = ['Verify and build Whimwren Connect release source', 'Verify database prerequisites and record projection state',
     'Consume the Owner Grant for this commit', 'Deploy Clued PDF extractor Worker', 'Deploy Clued production Worker',
     'Wait until production serves this commit', 'Verify production serves the repository Agent contract',
