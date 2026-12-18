@@ -11,6 +11,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { check } from './canonical.mjs';
+import { nodeName } from './node-names.mjs';
 
 export const WHOAMI_EXE = 'C:\\Windows\\System32\\whoami.exe';
 export const whoamiGroupsArgv = () => [WHOAMI_EXE, '/groups', '/fo', 'csv', '/nh'];
@@ -33,9 +34,12 @@ export async function assertNotElevated(run) {
 // <profile>\AppData\Local\CluedIndependentCI\companion-gh\{gh,home}: gh's configuration (GH_CONFIG_DIR) and git's home (HOME, so git
 // reads home\.gitconfig as its global file). build-bundle.ps1 removes every GIT_* variable from git's environment, so HOME is the
 // variable that carries the git configuration to it; gh reads GH_CONFIG_DIR.
-export const companionGhRoot = profileDir => path.join(profileDir, 'AppData', 'Local', 'CluedIndependentCI', 'companion-gh');
-export const companionGhConfigDir = profileDir => path.join(companionGhRoot(profileDir), 'gh');
-export const companionHomeDir = profileDir => path.join(companionGhRoot(profileDir), 'home');
+// B7-4b: the companion's own data directory under the Owner's profile follows the node's brand; a caller without a root
+// passes the brand of the install root it belongs to, and the default (old brand) keeps today's path byte for byte.
+export const companionLocalDir = (profileDir, brand = 'clued') => path.join(profileDir, 'AppData', 'Local', nodeName('WhimwrenIndependentCI', brand));
+export const companionGhRoot = (profileDir, brand = 'clued') => path.join(companionLocalDir(profileDir, brand), 'companion-gh');
+export const companionGhConfigDir = (profileDir, brand = 'clued') => path.join(companionGhRoot(profileDir, brand), 'gh');
+export const companionHomeDir = (profileDir, brand = 'clued') => path.join(companionGhRoot(profileDir, brand), 'home');
 const forward = p => p.replace(/\\/g, '/');
 // home\.gitconfig, exactly (windows/companion-gh-login.ps1 writes the same text): the Owner's own global file is included first, so
 // every other setting stays what it is, then every credential helper is reset and the one helper is gh with this configuration.

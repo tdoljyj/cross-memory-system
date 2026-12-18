@@ -182,7 +182,7 @@ $cscLine = { param([string]$f) @($f -split "`r?`n" | Where-Object { $_ -match '^
 $installCsc = @(& $cscLine $functions['install-resident.ps1:Invoke-CompanionSupervisorCompile']); $mineCsc = @(& $cscLine $functions['companion-headless.ps1:Invoke-CompanionBinaryCompile'])
 Yes ($installCsc.Count -eq 1 -and $mineCsc.Count -eq 1 -and $installCsc[0].Replace('$pair[1]', '$cs') -ceq $mineCsc[0] -and $mineCsc[0].Contains('/noconfig /target:winexe /platform:x64 /optimize+')) ('build-recipe-is-install:' + ($mineCsc -join '|'))
 Yes ((@($CompanionBuildPrograms.Keys) -join ',') -ceq 'registrar' -and $CompanionBuildPrograms.registrar[0] -ceq 'windows/CompanionTaskRegistrar.cs' -and $CompanionBuildPrograms.registrar[1] -ceq 'CluedCompanionTaskRegistrar.exe' -and
-  $functions['install-resident.ps1:Invoke-CompanionSupervisorCompile'].Contains("@('CluedCompanionTaskRegistrar.exe', `$registrarCs") -and -not $sw.Contains('CluedCompanionSupervisor.exe')) 'build-only-the-registrar'
+  $functions['install-resident.ps1:Invoke-CompanionSupervisorCompile'].Contains("(NodeName 'WhimwrenCompanionTaskRegistrar.exe' `$Brand), `$registrarCs") -and -not $sw.Contains('CluedCompanionSupervisor.exe')) 'build-only-the-registrar'
 Yes ($CompanionCsc -ceq ($CompanionFramework + 'csc.exe') -and $CompanionFramework -ceq 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\' -and $texts['install-resident.ps1'].Contains("`$Csc = '$CompanionCsc'")) 'build-compiler-is-installs'
 Yes ($CompanionBuildSddl -ceq 'D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' -and $functions['companion-headless.ps1:New-CompanionBuild'].Contains('[string]$dacl = $CompanionBuildSddl')) 'build-directory-system-and-administrators-only'
 Yes ($functions['companion-headless.ps1:Get-CompanionHeadlessPreflight'].Contains("'COMPANION_HEADLESS_COMPILER_MISSING'")) 'preflight-needs-the-compiler'
@@ -377,7 +377,10 @@ $registrarCsharp = [int](($out | ConvertFrom-Json).assertions)
 # (Marshal.Prelink: the DLL is loaded and the entry point found, with the CLR's own W-suffix probing; nothing is called). The count of
 # bound methods must equal the count of [DllImport] attributes in the program's sources, so no import is skipped.
 foreach ($name in @('install-resident.ps1:Invoke-CompileRecipe', 'install-resident.ps1:Invoke-UpgraderHostCompile')) { Yes ($functions.ContainsKey($name)) ('present:' + $name); . ([scriptblock]::Create($functions[$name])) }
-foreach ($v in @('GenericHelper', 'CompanionJobHost')) { Yes ($texts['install-resident.ps1'] -match ('(?m)^\$' + $v + " = '([A-Za-z0-9.-]+)'")) ('install-name:' + $v); Set-Variable -Name $v -Value $Matches[1] }
+# B7-4b (PLAN-489152fa-B7-4b section 3.1): the job host's name is written once, as the Whimwren name, and derived from the brand
+# (companion-headless.ps1 above inlined NodeName and $Brand in this scope); the generic helper keeps its plain literal.
+Yes ($texts['install-resident.ps1'] -match "(?m)^\`$GenericHelper = '([A-Za-z0-9.-]+)'") 'install-name:GenericHelper'; Set-Variable -Name GenericHelper -Value $Matches[1]
+Yes ($texts['install-resident.ps1'] -match "(?m)^\`$CompanionJobHost = NodeName '([A-Za-z0-9.-]+)' \`$Brand") 'install-name:CompanionJobHost'; Set-Variable -Name CompanionJobHost -Value (NodeName $Matches[1] $Brand)
 $v2 = [IO.Path]::GetFullPath((Join-Path $here '..\..\actions-hosted-migration\independent-ci-v1\src\resident-v2\windows'))
 $pbin = Join-Path $Scratch 'pinvoke-bin'; $phelpers = Join-Path $Scratch 'pinvoke-helpers'
 foreach ($d in @($pbin, $phelpers)) { [void][IO.Directory]::CreateDirectory($d) }

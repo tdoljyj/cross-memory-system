@@ -21,7 +21,14 @@ using System.Threading;
 
 public sealed class UpgraderServiceHost : ServiceBase
 {
-    public const string Name = "CluedCIUpgrader";
+    // B7-4b (PLAN-489152fa-B7-4b section 3.1): machine names are written once, as the Whimwren name; the brand is read from
+    // the root this program runs in and the old name is derived. One copy per file, held identical by whimwren-node-rename.test.mjs.
+    static string NodeName(string name, string brand = null) {
+      if (brand == null) brand = (AppDomain.CurrentDomain.BaseDirectory ?? string.Empty).IndexOf("\\WhimwrenIndependentCI\\", StringComparison.OrdinalIgnoreCase) >= 0 ? "whimwren" : "clued";
+      if (brand == "whimwren") return name;
+      return name.Replace("WHIMWREN", "CLUED").Replace("Whimwren", "Clued").Replace("whimwren", "clued");
+    }
+    public static readonly string Name = NodeName("WhimwrenCIUpgrader");
     public static readonly string[] AllowedPrivileges = { "SeChangeNotifyPrivilege" };
     public const int StopWaitMilliseconds = 60000;
     public const int ShutdownWaitMilliseconds = 5000;
@@ -272,6 +279,6 @@ public static class UpgraderTokenPrivileges
     {
         var parts = new string[privileges.Length];
         for (int i = 0; i < privileges.Length; i++) parts[i] = "\"" + privileges[i] + "\"";
-        return "{\"contract\":\"clued.independent-ci.service-token-privileges/1\",\"service\":\"CluedCIUpgrader\",\"pid\":" + pid + ",\"privileges\":[" + string.Join(",", parts) + "]}";
+        return "{\"contract\":\"clued.independent-ci.service-token-privileges/1\",\"service\":\"" + UpgraderServiceHost.Name + "\",\"pid\":" + pid + ",\"privileges\":[" + string.Join(",", parts) + "]}";
     }
 }
