@@ -25,15 +25,17 @@ CI_OPT=/opt/clued-independent-ci
 OPT=$CI_OPT/resident-v1
 STATE=/var/lib/clued-independent-ci
 UNIT_DIR=/etc/systemd/system
-# B7 (task 6e111142): the node identities are renamed Clued -> Whimwren (systemd units, binaries, hook folder, distros).
+# B7 (task 6e111142): the node identities are renamed Clued -> Whimwren (systemd units, binaries, the resident's distro).
 # This uninstall enumerates BOTH name sets, so a host installed before the rename and a host installed after it are both
-# cleaned: the units and the hook folder of either name are moved into the kept directory (never deleted).
+# cleaned: the units of either name are moved into the kept directory (never deleted), and so are the directories that hold
+# the resident's own binaries (resident-v1/bin and upgrade-v2/bin, whatever name the binaries inside carry). Nothing is
+# named here for the resident's binaries on their own: linux/bin/clued-ci-install-source-v2 is run once from the package and
+# never installed, and linux/bin/clued-runner-slots is sent to the slot's distribution by the Windows side (not a file here).
+# Only what the resident itself installed is removed. The host's GitHub runner stays untouched (DESIGN.md:927): its hook
+# folder under /opt (scripts/runner/install-hook-loader.mjs), its runner units and its shared WSL distro
+# are never moved, deleted or unregistered here.
 UNITS="whimwren-ci-worker@.service whimwren-ci-wsprep@.service whimwren-ci-archive@.service clued-ci-worker@.service clued-ci-wsprep@.service clued-ci-archive@.service"
 UNIT_PATTERNS="clued-ci-*@*.service whimwren-ci-*@*.service"
-HOOK_DIRS="/opt/whimwren-runner-hook /opt/clued-runner-hook"
-# Binaries of both name sets (the resident binary and the upgrade tool, the Source v2 installer, the runner slot helper):
-BINARIES="whimwren-ci-resident-linux whimwren-ci-upgrade-linux whimwren-ci-install-source-v2 whimwren-runner-slots clued-ci-resident-linux clued-ci-upgrade-linux clued-ci-install-source-v2 clued-runner-slots"
-# Distros of both name sets (WSL side): WhimwrenCI-Linux / WhimwrenResident-Linux / CluedCI-Linux / CluedResident-Linux.
 UPG=$CI_OPT/upgrade-v2
 ORDS=$CI_OPT/upgrade-ordinals
 ARCH=$CI_OPT/archive
@@ -80,9 +82,6 @@ main() {
   install -d -o root -g root -m 0700 "$keep" "$keep/units"
   for u in $UNITS; do
     if [ -e "$UNIT_DIR/$u" ]; then mv -n "$UNIT_DIR/$u" "$keep/units/$u"; fi
-  done
-  for d in $HOOK_DIRS; do
-    if [ -e "$d" ]; then mv -n "$d" "$keep/${d##*/}"; fi
   done
   if [ -e "$OPT" ]; then mv -n "$OPT" "$keep/resident-v1"; fi
   keep_upgrade_channel "$keep" || { echo '{"status":"REFUSED","code":"UPGRADE_CHANNEL_NOT_KEPT","kept":"'"$keep"'"}'; exit 1; }
