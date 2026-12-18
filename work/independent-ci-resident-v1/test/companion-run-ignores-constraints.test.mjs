@@ -217,13 +217,18 @@ Start-CompanionTask
 
 test('T9: the uninstall deletes the start task (when there is one) before it stops and deletes the companion task', () => {
   const text = fs.readFileSync(path.join(RES, 'windows', 'uninstall-resident.ps1'), 'utf8');
-  const del = text.indexOf("Unregister-ScheduledTask -TaskPath '\\Clued\\' -TaskName 'CluedCIResidentCompanionStart' -Confirm:$false");
-  const guard = text.indexOf("if (Get-ScheduledTask -TaskPath '\\Clued\\' -TaskName 'CluedCIResidentCompanionStart' -ErrorAction SilentlyContinue)");
-  const stop = text.indexOf("Stop-ScheduledTask -TaskPath '\\Clued\\' -TaskName 'CluedCIResidentCompanion' -ErrorAction Stop");
-  const unregister = text.indexOf("Unregister-ScheduledTask -TaskPath '\\Clued\\' -TaskName 'CluedCIResidentCompanion' -Confirm:$false");
-  assert.ok(guard > 0 && del > guard, 'the start task is deleted only when it exists (an interactive-definition node has none)');
-  assert.ok(stop > 0 && del < stop && stop < unregister, 'deleted before the companion is stopped, so nothing starts it again meanwhile');
-  assert.ok(del < text.indexOf('[IO.Directory]::Move($Root'));
+  // B7-4: the tasks are enumerated in $TaskNames over both task folders (\Whimwren\ and the old \Clued\), the start task
+  // first; the loop guards the deletion on the task existing (an interactive-definition node has none), stops it and
+  // removes it, and runs before the resident directory is renamed.
+  const start = text.indexOf("'WhimwrenCIResidentCompanionStart'");
+  const companion = text.indexOf("'WhimwrenCIResidentCompanion'");
+  const guard = text.indexOf('if (-not (Get-ScheduledTask -TaskPath $folder -TaskName $task -ErrorAction SilentlyContinue)) { continue }');
+  const stop = text.indexOf('try { Stop-ScheduledTask -TaskPath $folder -TaskName $task -ErrorAction Stop } catch { }');
+  const unregister = text.indexOf('Unregister-ScheduledTask -TaskPath $folder -TaskName $task -Confirm:$false');
+  assert.ok(start > 0 && companion > start, 'the start task comes before the companion task in the list');
+  assert.ok(guard > 0 && text.indexOf('foreach ($folder in $TaskFolders)') < guard, 'the delete is guarded: only a task that exists is removed');
+  assert.ok(stop > guard && unregister > stop, 'stopped, then unregistered');
+  assert.ok(unregister < text.indexOf('[IO.Directory]::Move($Root'));
 });
 
 // verify-resident.ps1: the shape (pure), the reader (fake Schedule.Service) and the check (reader and Register-CompanionStartTask stood in).
