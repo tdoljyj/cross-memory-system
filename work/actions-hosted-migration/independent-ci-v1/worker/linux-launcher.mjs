@@ -7,7 +7,7 @@ import { canonicalJson, sha256, prepareWorkerJob, prepareContainerWorkerJob } fr
 import { validateJob } from '../src/queue.mjs';
 import { canonical, digest, subjectOf } from '../src/proof.mjs';
 import { loadQualifiedPolicy, protectedPath, requiredInstallInputs, requireCondition as check } from './qualification.mjs';
-import { LINUX_STATE } from '../src/resident-v2/layout.mjs';
+import { LINUX_STATE, LINUX_LAUNCHER_CONFIG } from '../src/resident-v2/layout.mjs';
 
 function environment() { return { PATH: '/usr/bin:/bin', LANG: 'C', HOME: '/nonexistent', DOCKER_CONFIG: '/nonexistent' }; }
 async function invoke(executable, prefix, args, { timeoutMs = 10000, maxOutputBytes = 65536, digestOnly = false, signal } = {}) {
@@ -171,7 +171,7 @@ export function createFixtureLinuxLauncher({ config, dockerExecutable, dockerPre
     execute(request, paths, options = {}) { return execute(config, request, docker, { fixture: true, paths, signal: options.signal }); }
   });
 }
-export async function executeLinuxRequest(input, configPath, { signal } = {}) {
+export async function executeLinuxRequest(input, configPath = LINUX_LAUNCHER_CONFIG, { signal } = {}) {
   const { config, sourceManifestBytes, publicKey, qualification } = await loadQualifiedPolicy(configPath);
   check(input && Object.keys(input).length === 2 && Object.hasOwn(input, 'job') && Object.hasOwn(input, 'request'), 'INVALID_REQUEST_PACKET');
   const { job, request } = structuredClone(input); validateJob(job);
@@ -205,7 +205,7 @@ export async function executeLinuxRequest(input, configPath, { signal } = {}) {
 export function workerTransport(launch) {
   return async request => { const result = await launch(request); if (!result.runtimeAttestation?.signature || result.cleanupConfirmed !== true) throw new Error('RUNTIME_COMPLETION_UNCONFIRMED'); return result.runtimeAttestation; };
 }
-export async function linuxReadiness(configPath) {
+export async function linuxReadiness(configPath = LINUX_LAUNCHER_CONFIG) {
   const { config, sourceManifestBytes } = await loadQualifiedPolicy(configPath);
   await protectedPath(config.signingKeyFile, { privateFile: true });
   const roles = JSON.parse(sourceManifestBytes).roles;

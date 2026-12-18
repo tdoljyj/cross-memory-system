@@ -45,6 +45,7 @@ export function residentLayout(sourcePath) {
     linuxSourceV2: `${root.linuxRoot}/source-v2`,
     linuxNode: `${linuxState}/toolchain-build-legacy-v1/node`,
     linuxPolicyDir: `${root.linuxEtc}/roles-v3`,
+    linuxLauncherConfig: `${root.linuxEtc}/launcher.json`,
     linuxDescriptors: `/mnt/c/ProgramData/${winRoot.slice(winRoot.lastIndexOf('\\') + 1)}/resident/outbox`,
   });
 }
@@ -106,6 +107,7 @@ export const LINUX_SPOOL = OWN_LAYOUT.linuxSpool;
 export const LINUX_SOURCE_V2 = OWN_LAYOUT.linuxSourceV2;
 export const LINUX_NODE = OWN_LAYOUT.linuxNode;
 export const LINUX_POLICY_DIR = OWN_LAYOUT.linuxPolicyDir;
+export const LINUX_LAUNCHER_CONFIG = OWN_LAYOUT.linuxLauncherConfig;
 export const LINUX_DESCRIPTORS = OWN_LAYOUT.linuxDescriptors;
 export const LINUX_WSPREP = id => `${LINUX_STATE}/ws-prep-${id}`;
 

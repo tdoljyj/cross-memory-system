@@ -20,7 +20,7 @@ export const RUNTIME={
   [NODE]:'bc17c508ffeed0ec622934f9b7fa72f8e78da65350e63c3eceb56fa688aa5e12',
   '/usr/bin/docker':'7ed12b00293d64742419a6601ae97960a367a0ce97c88b06e3278cc0a409557b',
   '/usr/bin/git':'2a8c18fbf43da9f692d75474c72bea9dfd796c260b0f3dfe456376abc3bbd668',
-  [ENTRY]:'5563fd2a062e1d13ee1ebe20218676569348dd7a222ff7ccc4bc69860580ebd8',
+  [ENTRY]:'c06abeb5e66b7ec91a3e94c0983f2b1b57e4704df2feb0c8deeef5844c172195',
   [OPT_ROOT+'/worker-source.mjs']:'67803ba150f0b22af5459af4b83f7910835221caea845a54a46a70d39ec7608c'
 };
 export const SHA=/^[a-f0-9]{64}$/;

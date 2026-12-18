@@ -31,6 +31,7 @@ const LEGACY = Object.freeze({
   linuxSourceV2: '/opt/clued-independent-ci/source-v2',
   linuxNode: '/var/lib/clued-independent-ci/toolchain-build-legacy-v1/node',
   linuxPolicyDir: '/etc/clued-independent-ci/roles-v3',
+  linuxLauncherConfig: '/etc/clued-independent-ci/launcher.json',
   linuxDescriptors: '/mnt/c/ProgramData/CluedIndependentCI/resident/outbox',
 });
 
@@ -49,6 +50,7 @@ const WHIMWREN = Object.freeze({
   linuxSourceV2: '/opt/whimwren-independent-ci/source-v2',
   linuxNode: '/var/lib/whimwren-independent-ci/toolchain-build-legacy-v1/node',
   linuxPolicyDir: '/etc/whimwren-independent-ci/roles-v3',
+  linuxLauncherConfig: '/etc/whimwren-independent-ci/launcher.json',
   linuxDescriptors: '/mnt/c/ProgramData/WhimwrenIndependentCI/resident/outbox',
 });
 
@@ -123,6 +125,7 @@ test('the module constants equal the legacy literals when loaded from a developm
   assert.equal(layout.LINUX_SOURCE_V2, LEGACY.linuxSourceV2);
   assert.equal(layout.LINUX_NODE, LEGACY.linuxNode);
   assert.equal(layout.LINUX_POLICY_DIR, LEGACY.linuxPolicyDir);
+  assert.equal(layout.LINUX_LAUNCHER_CONFIG, LEGACY.linuxLauncherConfig);
   assert.equal(layout.LINUX_DESCRIPTORS, LEGACY.linuxDescriptors);
   // derived members keep the same shape
   assert.equal(layout.STATE_V2.receipts, `${OLD_WIN}\\state\\v2\\receipts`);
