@@ -1228,6 +1228,14 @@ test('node governance changes select its suite; the standard also selects the re
   assert.ok(SUITE_COMMANDS['node-governance'].some(c => c.argv.includes('{tests:scripts/ci/self-hosted/node-governance}')));
 });
 
+// Task 2300bcd8 (PLAN B7-4b 3.4 item 3): the bootstrap scripts take their runner labels from node-profiles.json and the
+// validator holds that, so a bootstrap change must run the validator's suite.
+test('a bootstrap runner script change selects node-governance', () => {
+  for (const file of ['scripts/ci/self-hosted/bootstrap-linux-runner.sh', 'scripts/ci/self-hosted/bootstrap-windows-runner.ps1']) {
+    assert.ok(selectSuites('ci-suites', [file]).suites.includes('node-governance'), file);
+  }
+});
+
 // Task b886f783 (PR-0): the node-version naming test reads files outside the resident's tree. A change to any of them must run
 // the resident's Node suite, and that suite must list the test (it lists every *.test.mjs of the resident's test directory).
 test('a change to a file the node-version naming test scans selects the resident Node suite on both platforms', () => {
