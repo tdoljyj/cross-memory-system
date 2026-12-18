@@ -32,7 +32,7 @@ function checksOf(defs, kind) {
   return [...rules];
 }
 
-test('credential prefix acceptance (20261219000000): live ses and lk checks accept both prefixes', { timeout: 300000 }, async () => {
+test('credential prefix acceptance (20261219000000): live ses and lk checks accept both prefixes', async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-credential-prefix-db-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hex(),
