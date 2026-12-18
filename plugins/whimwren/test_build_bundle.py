@@ -13,26 +13,26 @@ from unittest.mock import patch
 import zipfile
 
 
-spec = importlib.util.spec_from_file_location("kooyumi_bundle", Path(__file__).with_name("build_bundle.py"))
+spec = importlib.util.spec_from_file_location("whimwren_bundle", Path(__file__).with_name("build_bundle.py"))
 bundle = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bundle)
 
 
 class BundleTests(unittest.TestCase):
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory(prefix="kooyumi-bundle-test-")
+        self.temporary = tempfile.TemporaryDirectory(prefix="whimwren-bundle-test-")
         self.directory = Path(self.temporary.name)
         self.assertTrue(self.directory.resolve().is_relative_to(Path(tempfile.gettempdir()).resolve()))
         self.addCleanup(self.temporary.cleanup)
         self.repository = self.directory / "repo"
-        self.plugin = self.repository / "plugins/kooyumi"
+        self.plugin = self.repository / "plugins/whimwren"
         self.skill = self.repository / "skills/whimwren"
         self.plugin.mkdir(parents=True)
         shutil.copytree(bundle.REPOSITORY_ROOT / "skills/whimwren", self.skill)
         for name in bundle.METADATA_FILES:
             target = self.plugin / name
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(bundle.REPOSITORY_ROOT / "plugins/kooyumi" / name, target)
+            shutil.copyfile(bundle.REPOSITORY_ROOT / "plugins/whimwren" / name, target)
         self.root_patch = patch.object(bundle, "REPOSITORY_ROOT", self.repository)
         self.root_patch.start()
         self.addCleanup(self.root_patch.stop)
@@ -64,6 +64,19 @@ class BundleTests(unittest.TestCase):
                 self.assertEqual(entry.external_attr, bundle.MODE)
         self.assertEqual(bundle.check_archive(first), result)
         self.assertEqual(len(result["skill_files_sha256"]), 5)
+
+    def test_brand_and_versions_follow_the_rename(self):
+        self.assertEqual(bundle.INTERFACE["displayName"], "Whimwren")
+        self.assertNotIn("BeamingFace", bundle.DESCRIPTION)
+        self.assertEqual(bundle.PACKAGE_VERSION, "1.0.5")
+        self.assertEqual(bundle.__version__, "1.0.4")
+
+    def test_bundle_version_matches_the_component_registry(self):
+        registry = json.loads((Path(__file__).absolute().parents[2] / "config/clued-components.json")
+                              .read_text(encoding="utf-8"))
+        component = next(c for c in registry["components"] if c["id"] == "script.whimwren-plugin-bundle")
+        self.assertEqual(component["root"], "plugins/whimwren")
+        self.assertEqual(component["version"], bundle.__version__)
 
     def test_wrong_or_extra_app_is_rejected(self):
         for apps in [
@@ -210,7 +223,7 @@ class ReleaseGateTests(unittest.TestCase):
     """The build is a Skill publishing entry: it refuses a Skill whose files differ from its released version."""
 
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory(prefix="kooyumi-bundle-gate-")
+        self.temporary = tempfile.TemporaryDirectory(prefix="whimwren-bundle-gate-")
         self.addCleanup(self.temporary.cleanup)
         self.directory = Path(self.temporary.name)
         root = patch.object(bundle, "REPOSITORY_ROOT", self.directory / "repo")

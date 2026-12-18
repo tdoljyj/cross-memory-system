@@ -208,7 +208,7 @@ test('typed C1 audit transport: actual database authorization and transaction bo
     assert.notEqual(one.pins.epoch_id,two.pins.epoch_id);const z1=await seal(actor,one),z2=await seal(actor,one);
     assert.notEqual(z1.measurement.seal_id,z2.measurement.seal_id);const after=await counts(actor);
     assert.equal(after.epochs,before.epochs+2);assert.equal(after.seals,before.seals+2);
-    const published=await mcp(actor,'tools/list'),tool=published.body.result.tools.find(x=>x.name==='clued_audit_receipts');
+    const published=await mcp(actor,'tools/list'),tool=published.body.result.tools.find(x=>x.name==='whimwren_audit_receipts');
     if(counterexample)console.log(JSON.stringify({old_counterexample:'C1',readOnlyHint:tool.annotations.readOnlyHint,
       idempotentHint:tool.annotations.idempotentHint,created_epochs:after.epochs-before.epochs,created_seals:after.seals-before.seals}));
     assert.equal(tool.annotations.readOnlyHint,false);assert.equal(tool.annotations.idempotentHint,false);assert.equal(tool.annotations.destructiveHint,false);
