@@ -298,8 +298,6 @@ apps/clued-cloud/tests/worker-gateway-db.test.mjs
 apps/clued-cloud/tests/worker-gateway-request-context-db.test.mjs
 apps/clued-cloud/tests/worker-runtime-gateway-egress.test.mjs
 apps/clued-cloud/tests/worker-scheduled.test.mjs
-apps/kooyumi-connect/tests/connect-migration.test.mjs
-apps/kooyumi-connect/tests/release.test.mjs
 development/contracts/context-authorization/evidence/final-integration-f8-r1/readable/repo/apps/clued-cloud/tests/task-goal-delivery-db.test.mjs
 development/contracts/context-authorization/evidence/final-integration-f8-r1/readable/ui-acceptance/d01-main9231-task-goal-delivery-db.test.mjs
 legacy/local-memory-engine-vnext2/tests/clued_testkit.py

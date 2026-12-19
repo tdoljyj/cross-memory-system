@@ -22,10 +22,10 @@ import { WRANGLER_CONFIGS, readEdgeCommits } from './release-worker-versions.mjs
  * "!" excludes. The test "every file the Worker sources import is a release input" keeps this list complete.
  */
 export const RELEASE_INPUTS = Object.freeze([
-  'apps/clued-cloud/**', 'apps/kooyumi-connect/**', 'kernel/**', 'protocol/agent/**', 'development/contracts/storage/*.json',
+  'apps/clued-cloud/**', 'apps/whimwren-connect/**', 'kernel/**', 'protocol/agent/**', 'development/contracts/storage/*.json',
   '!apps/clued-cloud/tests/**', '!apps/clued-cloud/docs/**', '!apps/clued-cloud/evals/**', '!apps/clued-cloud/examples/**',
   '!apps/clued-cloud/eslint.config.mjs', '!apps/clued-cloud/scripts/**', '!apps/clued-cloud/supabase/**',
-  '!apps/clued-cloud/worker/generated/components.ts', '!apps/kooyumi-connect/tests/**', '!**/*.md',
+  '!apps/clued-cloud/worker/generated/components.ts', '!apps/whimwren-connect/tests/**', '!**/*.md',
   'apps/clued-cloud/scripts/build-*', 'apps/clued-cloud/scripts/generate-*', 'apps/clued-cloud/scripts/sites-env.sh',
   'protocol/agent/agent-contract.md',
 ]);

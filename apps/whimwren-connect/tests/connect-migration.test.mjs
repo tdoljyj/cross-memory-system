@@ -320,7 +320,7 @@ test('request-specific contract, smoke health and service-bound rebind use the s
       assert.equal(new URL(JSON.parse(files.get('.mcp.json')).mcpServers.clued.url).origin, publicOrigin, 'public installation still uses the new proxy URL');
       assert.equal(new URL(seen.at(-1)).origin, expected);
       const key = 'req:' + session.request_id, state = JSON.parse(f.rows.get(key));
-      Object.assign(state, { host: 'Claude', plugin_package_downloaded_at: new Date().toISOString(),
+      Object.assign(state, { host: 'Claude', plugin_package_downloaded_at: '2026-10-15T10:00:00.000Z',
         plugin_package_sha256: 'a'.repeat(64), plugin_nonce: 'b'.repeat(48) });
       f.rows.set(key, JSON.stringify(state));
       f.env.WHIMWREN_CLOUD_SERVICE.fetch = async request => {
@@ -474,6 +474,57 @@ test('pre-rename state works on every entry domain and the public domain cannot 
       { headers: { Authorization: 'Bearer pre-rename-audience-token' } });
     assert.equal(existing.status, 401, 'a bad new default cannot move or disable a previously pinned audience');
   } finally { globalThis.fetch = originalFetch; }
+});
+
+// 489152fa B6 PR-4: the worker's wire names live in one table. New Whimwren
+// headers and the new receipt prefix work, while the legacy Clued names are
+// still accepted and sent until B8 removes the legacy entries from the table.
+test('PR-4 wire names: Whimwren headers and receipt prefix work while legacy names stay accepted', async () => {
+  for (const variant of ['whimwren', 'clued']) {
+    const f = fixture(), restoreRequest = workersRequestShim();
+    try {
+      const session = await create(f), id = session.request_id, challenge = session.challenge;
+      const manifest = await (await f.run(`/connect/api/manifest/${id}?challenge=${challenge}&host=WorkBuddy`)).json();
+      const temporary = manifest.host_profile.mcp.temporary_headers;
+      assert.equal(temporary['X-Whimwren-Host'], 'WorkBuddy');
+      assert.equal(temporary['X-Whimwren-Activation'], id);
+      assert.equal(temporary['X-Clued-Host'], 'WorkBuddy');
+      assert.equal(temporary['X-Clued-Activation'], id);
+      const key = 'req:' + id, stored = JSON.parse(f.rows.get(key));
+      stored.skill_verified_at = '2026-10-15T10:00:00.000Z';
+      f.rows.set(key, JSON.stringify(stored));
+      const activated = await f.run('/connect/api/activate/' + id, { method: 'POST',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ challenge, host: 'WorkBuddy' }) });
+      assert.equal(activated.status, 200);
+      let upstreamHeaders = null;
+      globalThis.fetch = async (input, init) => {
+        const request = input instanceof Request ? input : new Request(input, init);
+        if (new URL(request.url).pathname === '/mcp') {
+          upstreamHeaders = request.headers;
+          return Response.json({ jsonrpc: '2.0', id: 1, result: { content: [], structuredContent: { status: 'ok' }, isError: false } });
+        }
+        assert.equal(request.url, canonical + '/whimwren-agent.md');
+        return new Response(contract);
+      };
+      const wire = variant === 'whimwren'
+        ? { 'X-Whimwren-Host': 'WorkBuddy', 'X-Whimwren-Activation': id }
+        : { 'X-Clued-Host': 'WorkBuddy', 'X-Clued-Activation': id };
+      const response = await f.run(`/connect/mcp/kooyumi?request_id=${id}&challenge=${challenge}`, { method: 'POST', headers: {
+        Authorization: 'Bearer fixture-only', 'Content-Type': 'application/json', ...wire },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'clued_session_resume', arguments: {} } }) });
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('x-whimwren-connect-proxy'), '1');
+      assert.equal(response.headers.get('x-clued-connect-proxy'), '1');
+      assert.equal(upstreamHeaders.has('X-Whimwren-Host'), false);
+      assert.equal(upstreamHeaders.has('X-Clued-Host'), false);
+      assert.equal(upstreamHeaders.has('X-Whimwren-Activation'), false);
+      assert.equal(upstreamHeaders.has('X-Clued-Activation'), false);
+      const status = await (await f.run(`/connect/api/status/${id}?challenge=${challenge}`)).json();
+      assert.equal(status.ready, true, `${variant} host headers must satisfy the WorkBuddy activation gate`);
+      assert.ok(status.receipt_id.startsWith('whimwren_connect_rcpt_'), 'new receipts use the Whimwren prefix');
+      assert.equal(status.evidence.host_activation, true);
+    } finally { globalThis.fetch = originalFetch; restoreRequest(); }
+  }
 });
 
 // 489152fa B6 PR-2: connect is built from its own source and does not import the
