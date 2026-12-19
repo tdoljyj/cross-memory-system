@@ -26,6 +26,9 @@
 //     git: an entry of ci-uncovered-tests.json the base does not list, once the base's table has SHRINKING_SCHEMA; a
 //     file an archive pattern matches that the base does not have (an archive is sealed: no new test hides under it,
 //     whatever the base's schema); a base it cannot read. The table only shrinks: a file leaves it when a suite runs it.
+//     A file or an entry that came by git rename (git diff -M against the base: renames only, never a copy or a
+//     rewrite past the similarity threshold) is what the base has under its old path, so moving an archive together
+//     with its entry is neither growth nor a new test under a sealed archive.
 // 子进程助手用 --runtime-reader 上报调用者。实际测试操作数由选择器在派发时核对。
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -1079,8 +1082,8 @@ export function resolveBase(root, explicit, env = process.env) {
   }
 }
 
-// The table as the base holds it, parsed (a table the base does not have is null), and the files it tracks. Throws
-// when the base cannot be read.
+// The table as the base holds it, parsed (a table the base does not have is null), the files it tracks and the renames
+// since it (new path -> the path the base has). Throws when the base cannot be read.
 export function readBaseline(root, base) {
   if (!base) throw new Error('no base: pass --base <main commit>, set CI_BASE_SHA or fetch origin/main');
   try {
@@ -1097,18 +1100,36 @@ export function readBaseline(root, base) {
     }
   };
   const files = git(root, ['ls-tree', '-r', '--name-only', '-z', base]).split(' ').filter(Boolean);
-  return { base, table: at(TABLE_PATH), files };
+  // What was renamed since the base, as git -M sees it: renames only, never a copy (the old file is still there) or a
+  // rewrite past the similarity threshold (a delete and an add). The map sends the new path to the one the base has.
+  const renames = new Map();
+  const fields = String(git(root, ['diff', '-M', '--name-status', '-z', '--diff-filter=R', base])).split('\0');
+  for (let i = 0; i + 2 < fields.length; i += 3) if (/^R\d*$/.test(fields[i])) renames.set(fields[i + 2], fields[i + 1]);
+  return { base, table: at(TABLE_PATH), files, renames };
 }
 
-// Entries the base does not have: the uncovered table once its base has the rule.
-function growth(table, baseline) {
+// Entries the base does not have: the uncovered table once its base has the rule. An entry renamed since the base
+// (git diff -M, the same map readBaseline reports) is the entry the base lists, under the path it had: a plain path
+// goes through the map. The map is per file while an entry (an archive one) may be a pattern, so a pattern is
+// followed file by file: it is a base entry when every file it matches that came by rename was renamed from a file
+// one single base entry's path or pattern covers. A file added under the pattern with no rename behind it is no
+// growth of the entry: the archive rule below is the one that reports it (an archive is sealed).
+function growth(table, baseline, matchedBy = () => []) {
   const problems = [];
   const at = `the base (${baseline.base})`;
   if (baseline.table?.schema === SHRINKING_SCHEMA) {
     if (table?.schema !== SHRINKING_SCHEMA) problems.push(`${TABLE_PATH}: schema must stay ${SHRINKING_SCHEMA}, as at ${at}: the list only shrinks`);
     const listed = new Set((Array.isArray(baseline.table.tests) ? baseline.table.tests : []).map((entry) => entry?.path));
+    const renames = baseline.renames instanceof Map ? baseline.renames : new Map();
+    const covers = (old, file) => (old.includes('*') ? globToRegExp(old).test(file) : old === file);
+    const sameEntry = (path) => {
+      if (listed.has(path)) return true;
+      if (!path.includes('*')) return listed.has(renames.get(path) ?? path);
+      const renamed = matchedBy(globToRegExp(path)).filter((file) => renames.has(file)).map((file) => renames.get(file));
+      return renamed.length > 0 && [...listed].some((old) => typeof old === 'string' && renamed.every((file) => covers(old, file)));
+    };
     for (const entry of Array.isArray(table?.tests) ? table.tests : []) {
-      if (typeof entry?.path === 'string' && !listed.has(entry.path)) {
+      if (typeof entry?.path === 'string' && !sameEntry(entry.path)) {
         problems.push(`${entry.path}: ${at} does not list it; ${TABLE_PATH} only shrinks: make a required suite run it`);
       }
     }
@@ -1189,7 +1210,8 @@ function platformGapProblems(gaps, table) {
 const PULL_REQUEST_TRIGGER = /^\s*(?:-\s*)?pull_request\s*:?\s*$|^on:.*\bpull_request\b(?!_)/m;
 
 // The whole verdict; inputs are injectable so the test can add files that do not exist.
-// baseline ({ base, table, files }: the table at the base and the files it tracks) defaults to readBaseline at
+// baseline ({ base, table, files, renames }: the table at the base, the files it tracks and the renames since it)
+// defaults to readBaseline at
 // resolveBase(root, base); a baseline without files has none, so every file an archive pattern matches is new.
 export function coverage({ root = DEFAULT_ROOT, tracked = trackedFiles(root), read = (file) => readOr(root, file),
   table = readTable(root), base, baseline, commands = SUITE_COMMANDS, listUnit, platformsOf = suitePlatforms } = {}) {
@@ -1225,13 +1247,17 @@ export function coverage({ root = DEFAULT_ROOT, tracked = trackedFiles(root), re
       problems.push(`${TABLE_PATH}: cannot read the base${at ? ` ${at}` : ''}: ${error.message}`);
     }
   }
-  if (baseline) problems.push(...growth(table, baseline));
+  const subjects = new Set([...tests, ...misnamed]);
+  // The files a pattern is measured over: every test file, runner file and file a required suite runs.
+  const matchedBy = (pattern) => [...new Set([...subjects, ...runs.keys()])].filter((file) => pattern.test(file));
+  if (baseline) problems.push(...growth(table, baseline, matchedBy));
   const baseFiles = baseline ? new Set(Array.isArray(baseline.files) ? baseline.files : []) : null;
+  // A file renamed since the base (git diff -M) is one the base has under the old path.
+  const moved = baseline?.renames instanceof Map ? baseline.renames : new Map();
   const entries = Array.isArray(table?.tests) ? table.tests : [];
   if (!Array.isArray(table?.tests)) problems.push(`${TABLE_PATH}: "tests" must be a list of entries`);
   const seen = new Set();
   const exempt = new Map();
-  const subjects = new Set([...tests, ...misnamed]);
   const kinds = {};
   for (const entry of entries) {
     const own = entryProblems(entry);
@@ -1240,7 +1266,7 @@ export function coverage({ root = DEFAULT_ROOT, tracked = trackedFiles(root), re
     if (seen.has(entry.path)) problems.push(`${entry.path}: listed twice`);
     seen.add(entry.path);
     const pattern = entry.path.includes('*') ? globToRegExp(entry.path) : null;
-    const matches = pattern ? [...new Set([...subjects, ...runs.keys()])].filter((file) => pattern.test(file)) : [entry.path];
+    const matches = pattern ? matchedBy(pattern) : [entry.path];
     const running = matches.filter((file) => runs.has(file) || bySuite.has(file));
     if (running.length > 0) {
       problems.push(`${entry.path}: ${pattern ? `matches ${running.join(', ')}, which runs` : 'runs'} in a required suite (${[...new Set(running.flatMap((file) => bySuite.get(file) ?? ['imported by a test that runs']))].join(', ')}); ${pattern ? 'narrow' : 'remove'} the entry`);
@@ -1259,7 +1285,7 @@ export function coverage({ root = DEFAULT_ROOT, tracked = trackedFiles(root), re
       }
     }
     if (pattern && baseFiles) {
-      for (const file of matches.filter((match) => !baseFiles.has(match))) {
+      for (const file of matches.filter((match) => !baseFiles.has(moved.get(match) ?? match))) {
         problems.push(`${file}: the base (${baseline.base}) does not have it; the archive ${entry.path} is sealed and takes no new test: make a required suite run it`);
       }
     }
