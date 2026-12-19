@@ -2,10 +2,10 @@
 // resident node's Source v2 entries (stages 1, 8 and 10, run as clued-control) call it with the node's own ci-admission
 // Binding token (`clued_bnd_…`, entry-runtime.mjs#controllerPrincipal); Source B (merge-slot-native.mjs) re-exports it.
 // Existing server functions only, all pinned to the ci-admission role (migration 20261031060000, step 2a):
-//   touch      whimwren_work_merge_slot_touch_v1   {scope, pr_ref, head_sha, ci_state, hard_cap_minutes?, reason?}
-//   adopt      whimwren_work_claim_adopt_v1        {scope, pr_ref, merge_sha}
-//   return     whimwren_work_merge_slot_return_v1  {scope, pr_ref}  (gives back the slot only; it ends no PR binding)
-//   lifecycle  whimwren_work_pr_lifecycle_report_v1 {scope, repository, prs: [{pr_number, state: merged|closed, merge_sha?}]}
+//   touch      clued_work_merge_slot_touch_v1   {scope, pr_ref, head_sha, ci_state, hard_cap_minutes?, reason?}
+//   adopt      clued_work_claim_adopt_v1        {scope, pr_ref, merge_sha}
+//   return     clued_work_merge_slot_return_v1  {scope, pr_ref}  (gives back the slot only; it ends no PR binding)
+//   lifecycle  clued_work_pr_lifecycle_report_v1 {scope, repository, prs: [{pr_number, state: merged|closed, merge_sha?}]}
 //              (migration 20261119140000): GitHub's facts about PRs that ended; answers the bindings still open (tracked)
 //   keepalive  clued_work_verify_v1             {action: merge_queue_keepalive, scope, repository, pr_refs}
 //   watermark  clued_work_verify_v1             {action: train_sweep_watermark, scope, repository, completed_at, updated_cursor, main_sha}
