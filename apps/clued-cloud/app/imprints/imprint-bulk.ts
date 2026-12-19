@@ -75,7 +75,7 @@ export async function previewBulk(rpc: NativeRpc, selection: BulkSelection, opti
   for (let page = 0; page < 10000; page++) {
     if (!options.isCurrent()) throw new ImprintFailure("unknown", "bulk_selection_changed");
     let value: Json;
-    try { value = await call(previewRpc, "clued_imprint_bulk_preview_v1", { p_input: { ...selection, page_size: pageSize, ...(proof ? { proof } : {}) } }); }
+    try { value = await call(previewRpc, "whimwren_imprint_bulk_preview_v1", { p_input: { ...selection, page_size: pageSize, ...(proof ? { proof } : {}) } }); }
     catch (failure) {
       if (failure instanceof ImprintFailure && ["bulk_preview_changed", "bulk_proof_expired"].includes(failure.code))
         throw new ImprintFailure("conflict", failure.code);
@@ -134,7 +134,7 @@ function isStatementTimeout(error: { code?: string; message?: string } | null): 
   return error?.code === "57014" && error.message === "canceling statement due to statement timeout";
 }
 export async function readBulk(rpc: NativeRpc): Promise<BulkBatch> {
-  const value = await call(rpc, "clued_imprint_bulk_status_v1", {});
+  const value = await call(rpc, "whimwren_imprint_bulk_status_v1", {});
   if (value.status !== "ok") throw new ImprintFailure("unknown");
   return validBulkBatch(value);
 }
@@ -143,7 +143,7 @@ export async function writeBulk(rpc: NativeRpc, action: "begin" | "advance" | "c
   isCurrent: () => boolean = () => true): Promise<BulkBatch> {
   const prepared = await prepareWrite({ ...input, action, idempotency_key: key });
   if (!isCurrent()) throw new ImprintFailure("unknown", "bulk_selection_changed");
-  const result = await call(rpc, "clued_imprint_bulk_mutate_v1", { p_input: prepared.input, p_received_payload_hash: prepared.hash });
+  const result = await call(rpc, "whimwren_imprint_bulk_mutate_v1", { p_input: prepared.input, p_received_payload_hash: prepared.hash });
   if (result.status !== "committed" || !uuid(result.receipt_id) || !object(result.supplemental)) throw new ImprintFailure("unknown");
   return validBulkBatch(result.supplemental.batch);
 }

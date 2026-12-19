@@ -1,5 +1,5 @@
 // 合并排队页“列车”“算力”两段的读数与判定（PLAN-merge-queue-endstate-20261204 §二）。纯函数：输入
-// clued_merge_train_view_v1 的答复，输出解析好的视图与红、黄两组文字；页面只渲染。同一套判定，不设开关、不分模式：
+// whimwren_merge_train_view_v1 的答复，输出解析好的视图与红、黄两组文字；页面只渲染。同一套判定，不设开关、不分模式：
 // 可见性取列车一拍报来的 .visibility，读不到按公开（与 scripts/ci/allocation.mjs 同一读法）。
 
 // 一拍停摆阈值 = whimwren-train-hosted.yml 的 cron 间隔 + 作业时限；tests/merge-train-queue-ui.test.mjs 从工作流读这两个数比对。
