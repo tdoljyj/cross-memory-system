@@ -19,7 +19,7 @@ class ModelProgramM1EntryTests(unittest.TestCase):
         self.assertEqual(code,'CLUED_MODEL_M1_PROFILE_PENDING_BINDING_ISSUED')
 
     def test_profile001_closeout_is_consumed(self):
-        c=m.load(m.BASE/'evidence/M1ExperimentProfile001ExecutionCloseout_20260918.json')
+        c=m.load(m.evidence('M1ExperimentProfile001ExecutionCloseout_20260918.json'))
         self.assertEqual(c['attempt_accounting']['attempts_used'],1)
         self.assertFalse(c['attempt_accounting']['retry_under_same_profile_allowed'])
         self.assertEqual(c['effects']['network_model_download_bytes'],0)
@@ -30,7 +30,7 @@ class ModelProgramM1EntryTests(unittest.TestCase):
         self.assertTrue(good,code)
 
     def test_profile002_closeout_is_consumed(self):
-        c=m.load(m.BASE/'evidence/M1ExperimentProfile002ExecutionCloseout_20260918.json')
+        c=m.load(m.evidence('M1ExperimentProfile002ExecutionCloseout_20260918.json'))
         self.assertFalse(c['attempt_accounting']['retry_under_same_profile_allowed'])
         self.assertEqual(c['result'],'FAIL / CLUED_MODEL_M1_PROFILE_002_CONCURRENT_DUPLICATE_WRITE_INVALIDATED_SNAPSHOT')
 
@@ -41,7 +41,7 @@ class ModelProgramM1EntryTests(unittest.TestCase):
         self.assertEqual(p['attempt_control'],'ONE_SHOT_EXCLUSIVE_LOCK / NEW_OUTPUT_DIR / ATOMIC_FILE_REPLACE')
 
     def test_profile003_closeout_is_consumed(self):
-        c=m.load(m.BASE/'evidence/M1ExperimentProfile003ExecutionCloseout_20260918.json')
+        c=m.load(m.evidence('M1ExperimentProfile003ExecutionCloseout_20260918.json'))
         self.assertEqual(c['result'],'PASS / CLUED_MODEL_M1_PROFILE_003_DOWNLOAD_AND_INTEGRITY_ACCEPTED')
         self.assertEqual(c['snapshot']['source_file_count'],13)
         self.assertEqual(c['snapshot']['weight']['sha256'],'04b1c301231dd422b8860db31311ab2721511346a32cb1e079c4c4e5f1fe4696')
