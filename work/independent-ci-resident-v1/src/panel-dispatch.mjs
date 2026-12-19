@@ -1,5 +1,5 @@
 // The compute panel's five-minute trigger (Task b42419de, Decision 7eb98011, Note 9477974e; DESIGN §43). GitHub drops most
-// schedule events for this repository (about 1.5% of the */5 runs of clued-compute-panel.yml fired), so the node that holds
+// schedule events for this repository (about 1.5% of the */5 runs of whimwren-compute-panel.yml fired), so the node that holds
 // ci-admission starts the workflow itself with workflow_dispatch on main every five minutes; the GitHub cron stays as the
 // fallback. Runs in the companion (the Owner's own session and gh login), in a lane of its own; everything here is advisory:
 // a missed or doubled dispatch costs one panel refresh, never a check result (the panel is no PR check).
@@ -42,7 +42,7 @@ export function parseIncluded(text) {
 const MIN = 60_000;
 // The repository the panel workflow lives in. Pinned here, not read from the configuration: the dispatcher only ever starts this workflow of this repository.
 export const PANEL_REPO = 'tdoljyj/cross-memory-system';
-export const PANEL_WORKFLOW = 'clued-compute-panel.yml';
+export const PANEL_WORKFLOW = 'whimwren-compute-panel.yml';
 export const PANEL_REF = 'main';
 // Nominal cadence (the workflow's own cron is */5; Decision 7eb98011).
 export const DISPATCH_EVERY_MS = 5 * MIN;
@@ -341,6 +341,6 @@ export class PanelDispatcher {
     if (this.alarmedAt === null || this.lastRunSeenAt === null || this.lastRunSeenAt < this.alarmedAt) return;
     const key = `panel-dispatch-recovered:${this.alarmedAt}`;
     this.alarmedAt = null; this.stallSpell = null;
-    await this.say(key, '算力面板的 5 分钟触发已恢复', 'main 上又有了新的 clued-compute-panel 运行。');
+    await this.say(key, '算力面板的 5 分钟触发已恢复', 'main 上又有了新的 whimwren-compute-panel 运行。');
   }
 }

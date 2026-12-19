@@ -8,7 +8,7 @@ import path from 'node:path';
 
 export const COMPONENT_VERSION = "1.0.0";
 export const BASELINE='d86854407a1a69ec44cafd721438988e8a9af7e8';
-export const WORKFLOW='.github/workflows/clued-standard-runner-actor-qualification.yml';
+export const WORKFLOW='.github/workflows/whimwren-standard-runner-actor-qualification.yml';
 export const REPOSITORY='tdoljyj/cross-memory-system';
 export const REPOSITORY_ID='1334673495';
 export const PURPOSE='standard_runner_self_s4u_qualification_once';

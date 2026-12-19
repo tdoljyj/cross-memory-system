@@ -3569,7 +3569,7 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
 // environment's branch policy keeps the token from it anyway.
 
 export const DISPATCH_ADMISSION_WORKFLOW = "clued-work-admission-dispatch.yml";
-export const DISPATCH_GATED_WORKFLOWS = ["clued-connection-authorization.yml", "clued-g4-database.yml", "information-flow-e2e.yml", "clued-handover-external-qualification.yml", "clued-handover-disposable-idle.yml", "clued-standard-runner-actor-qualification.yml"];
+export const DISPATCH_GATED_WORKFLOWS = ["clued-connection-authorization.yml", "clued-g4-database.yml", "information-flow-e2e.yml", "clued-handover-external-qualification.yml", "clued-handover-disposable-idle.yml", "whimwren-standard-runner-actor-qualification.yml"];
 export const DISPATCH_ADMISSION_TTL_SECONDS = 1800;
 export const ADMITTED_HEAD_TITLE = "clued-admitted-head";
 export const DISPATCH_NATIVE_VERDICT_TITLE = "clued-dispatch-native-verdict-v1";

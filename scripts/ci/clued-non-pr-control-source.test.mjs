@@ -17,14 +17,14 @@ const refused=result=>{assert.equal(result.passed,false);assert.equal(result.exe
 
 test('three exact non-PR Sources independently parse their entire YAML and all twenty-three FullRoles',()=>{
   const r=load();assert.equal(r.schema,NON_PR_CONTROL_SOURCE_SCHEMA);assert.equal(files.length,3);
-  assert.deepEqual([...files].sort(),['.github/workflows/clued-compute-panel.yml',
-    '.github/workflows/clued-native617-admission-dispatch.yml','.github/workflows/clued-runner-isolation-probe.yml']);
+  assert.deepEqual([...files].sort(),['.github/workflows/whimwren-compute-panel.yml',
+    '.github/workflows/whimwren-native617-admission-dispatch.yml','.github/workflows/whimwren-runner-isolation-probe.yml']);
   for(const file of files){
     const text=source(file),definition=yaml.parse(text),entry=r.workflows[file],roles=r.roles[file],pin=NON_PR_CONTROL_FILES[file];
     assert.equal(workflowBlob(text),pin.workflow_blob);assert.equal(hash(text),pin.source_sha256);
     assert.equal(roleDefinitionDigest(definition),pin.workflow_definition_sha256);
     assert.deepEqual(definition,entry.workflow_definition);
-    assert.equal(roles.length,file.endsWith('clued-compute-panel.yml')?8:file.endsWith('clued-runner-isolation-probe.yml')?13:2);
+    assert.equal(roles.length,file.endsWith('whimwren-compute-panel.yml')?8:file.endsWith('whimwren-runner-isolation-probe.yml')?13:2);
     assert.deepEqual(roles.map(role=>role.job_id).sort(),Object.keys(definition.jobs).sort());
     for(const role of roles){assert.deepEqual(role.definition,definition.jobs[role.job_id]);assert.equal(roleDefinitionDigest(role.definition),pin.roles[role.job_id]);}
     const result=classify(r,file,text);assert.equal(result.passed,true);assert.equal(result.pull_request_ci,false);

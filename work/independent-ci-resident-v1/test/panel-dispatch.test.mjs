@@ -61,9 +61,9 @@ test('companion.json panelDispatch: absent = on, enabled false = off, anything e
 });
 
 test('the argv is fixed: the panel workflow on main, no input, one POST; a bad gh path or repository is refused', () => {
-  assert.deepEqual(dispatchArgv(GH, REPO), [GH, 'api', '--method', 'POST', `repos/${REPO}/actions/workflows/clued-compute-panel.yml/dispatches`, '-f', 'ref=main']);
-  assert.deepEqual(runsArgv(GH, REPO), [GH, 'api', '--include', '--method', 'GET', `repos/${REPO}/actions/workflows/clued-compute-panel.yml/runs?branch=main&per_page=5`]);
-  assert.deepEqual([PANEL_WORKFLOW, PANEL_REF], ['clued-compute-panel.yml', 'main']);
+  assert.deepEqual(dispatchArgv(GH, REPO), [GH, 'api', '--method', 'POST', `repos/${REPO}/actions/workflows/whimwren-compute-panel.yml/dispatches`, '-f', 'ref=main']);
+  assert.deepEqual(runsArgv(GH, REPO), [GH, 'api', '--include', '--method', 'GET', `repos/${REPO}/actions/workflows/whimwren-compute-panel.yml/runs?branch=main&per_page=5`]);
+  assert.deepEqual([PANEL_WORKFLOW, PANEL_REF], ['whimwren-compute-panel.yml', 'main']);
   assert.equal(PANEL_REPO, REPO);
   for (const [gh, repo] of [['gh', REPO], [GH, 'no-slash'], [GH, 'a/b/../c x'], [GH, ''], [GH, 'tdoljyj/other-repo'], [GH, 'someone-else/cross-memory-system'], [GH, `${REPO}x`], [GH, `${REPO}/`], [GH, REPO.toUpperCase()]]) {
     assert.throws(() => dispatchArgv(gh, repo), /PANEL_DISPATCH_ARGS_INVALID/);
@@ -237,7 +237,7 @@ test('on duty and no run for 15 minutes: one notification per spell, whatever th
   for (let i = 0; i < 40; i += 1) { await n.d.step(); g.advance(MIN); }
   const stalled = n.notes.filter(x => x.key.startsWith('panel-dispatch-stalled:'));
   assert.equal(stalled.length, 1);
-  assert.match(stalled[0].body, /\d+ 分钟内 main 上没有 clued-compute-panel\.yml 的运行/);
+  assert.match(stalled[0].body, /\d+ 分钟内 main 上没有 whimwren-compute-panel\.yml 的运行/);
   g.dispatchMakesRun = true;
   for (let i = 0; i < 45; i += 1) { await n.d.step(); g.advance(MIN); } // the 15-minute backoff of the failed spell runs out first
   assert.equal(n.notes.filter(x => x.key.startsWith('panel-dispatch-recovered:')).length, 1);
