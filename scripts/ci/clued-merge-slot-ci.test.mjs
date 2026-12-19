@@ -58,7 +58,7 @@ test('default CI enumeration excludes only exact registered dispatch publisher b
     'an arbitrary gated dispatch is never a basename exclusion');
 });
 test('non-PR enumeration requires fresh complete fixed-family data and exact Source bytes at every observation',()=>{
-  const names=['clued-compute-panel.yml','clued-native617-admission-dispatch.yml'],
+  const names=['whimwren-compute-panel.yml','whimwren-native617-admission-dispatch.yml'],
     raw=fs.readFileSync(path.join(ROOT,NON_PR_CONTROL_SOURCE_PATH)),r=parseNonPrControlCatalogue(raw);
   let reads=0;
   const read=p=>{if(p.endsWith('clued-non-pr-control-sources.json')){reads++;return raw;}return fs.readFileSync(p);};
@@ -370,8 +370,8 @@ test("PR CI enumeration retains registered ordinary Sources and excludes only ex
   assert.deepEqual(ordinary,[],'only registered nongated CI that is still on main is counted');
   // Required-check workflows are counted once, and controllers add no PR test.
   assert.deepEqual([...WORKFLOWS.keys()].sort(), [...new Set([...prGated, ...REQUIRED_CHECK_WORKFLOWS,...ordinary])].map((name) => `.github/workflows/${name}`).sort());
-  assert.equal(WORKFLOWS.has('.github/workflows/clued-compute-panel.yml'),false);
-  assert.equal(WORKFLOWS.has('.github/workflows/clued-native617-admission-dispatch.yml'),false);
+  assert.equal(WORKFLOWS.has('.github/workflows/whimwren-compute-panel.yml'),false);
+  assert.equal(WORKFLOWS.has('.github/workflows/whimwren-native617-admission-dispatch.yml'),false);
 });
 
 test("ciStateOf: failed wins, then running (default-branch workflows only), then green", async () => {
@@ -1063,9 +1063,9 @@ test("A2 v2: the slot reporter counts v2 checks: green, and a v2 final failure r
 test('manual actor exclusion never admits an unknown/mutated Source or creates actor authority',()=>{
  const r=trustedActorCatalogue(),text=r.source.source_yaml;
  const read=p=>p.endsWith('clued-standard-runner-actor-sources.json')?Buffer.from(JSON.stringify(r)):Buffer.from(text);
- assert.equal(ciWorkflows(ROOT,()=>['clued-standard-runner-actor-qualification.yml'],read).size,0);
+ assert.equal(ciWorkflows(ROOT,()=>['whimwren-standard-runner-actor-qualification.yml'],read).size,0);
  for(const changed of [text+'\n',text.replace('--execute','--plan'),text.replace("github.actor_id == '52366662'","true")]){
-  assert.equal(ciWorkflows(ROOT,()=>['clued-standard-runner-actor-qualification.yml'],p=>p.endsWith('clued-standard-runner-actor-sources.json')?read(p):Buffer.from(changed)).size,1);
+  assert.equal(ciWorkflows(ROOT,()=>['whimwren-standard-runner-actor-qualification.yml'],p=>p.endsWith('clued-standard-runner-actor-sources.json')?read(p):Buffer.from(changed)).size,1);
  }
  assert.equal(ciWorkflows(ROOT,()=>['unknown-manual-actor.yml'],read).size,1);
  assert.equal(classifyActorSource(r,ACTOR_WORKFLOW,text).execution_authority,false);

@@ -28,7 +28,7 @@ export const REQUIRED_FILES=Object.freeze([
   '.github/workflows/clued-handover-external-qualification.yml',
   '.github/workflows/clued-handover-disposable-idle.yml',
   '.github/workflows/clued-work-admission.yml',
-  '.github/workflows/clued-native617-admission-dispatch.yml',
+  '.github/workflows/whimwren-native617-admission-dispatch.yml',
   'config/clued-handover-external-profile.json',
   'config/clued-handover-external-catalog.json',
   'scripts/ci/clued-handover-external-source-pins.json',

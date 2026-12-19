@@ -1,4 +1,4 @@
-name: clued-native617-admission-dispatch
+name: whimwren-native617-admission-dispatch
 run-name: admit ${{ inputs.workflow }} ${{ inputs.ref }} ${{ inputs.claim_id }}
 
 # Work Claim Admission v0.1 §4.6, hand dispatch (Owner Decision 75abfe80,

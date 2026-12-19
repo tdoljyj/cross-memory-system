@@ -1119,7 +1119,7 @@ test("gate job digest: every gated workflow's gate job has checks: read; the for
   // Derived from the workflows on this branch, not a pinned count: a pinned count
   // broke main's self-test, and so every pull request, each time a gated
   // workflow was added (#552, #598). Admission itself refuses a removed or changed gate.
-  assert.deepEqual(gated.map(([file]) => file).sort(), [...GATED_FILES,'clued-standard-runner-actor-qualification.yml'].sort());
+  assert.deepEqual(gated.map(([file]) => file).sort(), [...GATED_FILES,'whimwren-standard-runner-actor-qualification.yml'].sort());
   assert.ok(gated.length > 0);
   for (const [file, text] of gated) {
     if(actorSourceTransition('.github/workflows/'+file,text).passed){
@@ -1149,10 +1149,10 @@ test("workflows: only base-branch jobs in the clued-admission environment get th
   }
   // Merge Admission step 3: the hosted train (PR-己) sends its batch commands with the same token.
   // Whimwren rename B4-2: whimwren-train-hosted.yml and clued-work-admission.yml read the token under its
-  // whimwren-admission name; clued-merge-reconcile.yml and clued-native617-admission-dispatch.yml keep the old name
+  // whimwren-admission name; whimwren-merge-reconcile.yml and whimwren-native617-admission-dispatch.yml keep the old name
   // (their current bytes are pinned: the reconcile source and the non-PR control source registry) until B7/B8.
   assert.deepEqual(holders.sort(), ["clued-work-admission.yml", "whimwren-train-hosted.yml"]);
-  assert.deepEqual(oldHolders.sort(), ["clued-merge-reconcile.yml", "clued-native617-admission-dispatch.yml"]);
+  assert.deepEqual(oldHolders.sort(), ["whimwren-merge-reconcile.yml", "whimwren-native617-admission-dispatch.yml"]);
   const admission = fs.readFileSync(path.join(dir, "clued-work-admission.yml"), "utf8");
   assert.doesNotMatch(admission, /^ {2}pull_request:/m, "no pull_request trigger: PR-edited copies never run");
   assert.match(admission, /^ {2}pull_request_target:$/m);
@@ -1604,7 +1604,7 @@ test("gate guard: the exact PR-read version is registered before workflow rollou
   assert.deepEqual(gateFindings(selfHostedIndependent.replace('CLUED_ADMISSION_GATE_WAIT_SECONDS: "600"', 'CLUED_ADMISSION_GATE_WAIT_SECONDS: "60"'), null),
     ["admission_gate_changed"], "another wait is not");
   // Decision b30b1b79: the temporary-storage gate with `Linux` dropped from runs-on, nothing else, is accepted.
-  const panel = fs.readFileSync(new URL("../../.github/workflows/clued-compute-panel.yml", import.meta.url), "utf8");
+  const panel = fs.readFileSync(new URL("../../.github/workflows/whimwren-compute-panel.yml", import.meta.url), "utf8");
   const gateRunsOn = "    name: admission-gate\n    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]\n";
   assert.ok(panel.includes(gateRunsOn), "the panel's gate is the Linux-only temporary-storage gate on this base");
   const anyRunner = panel.replace(gateRunsOn, gateRunsOn.replace("Linux, ", ""));
@@ -2777,7 +2777,7 @@ test("owner review: the workflows on main that hold an environment are exactly t
   // Task 6794b63f: the release recover job rolls production back under the release lock in clued-release.
   // Task 489152fa (PLAN-489152fa-B5a §七 PR-C): the one-off Whimwren bootstrap was here; deleted with its file
   // after PR-B merged (task 489152fa B5 cleanup), and this list shrinks back with it.
-  assert.deepEqual(holders, ["clued-handover-disposable-idle.yml", "clued-handover-external-qualification.yml", "clued-merge-reconcile.yml", "clued-native617-admission-dispatch.yml", "clued-work-admission.yml", "whimwren-ci-runner-jit-deploy.yml", "whimwren-ci-usage-report.yml", "whimwren-cloud-production-release.yml", "whimwren-cloud-release-recover.yml", "whimwren-currentness-post-deploy-attestation.yml", "whimwren-fleet-publish.yml", "whimwren-integration-runtime-config.yml", "whimwren-migrate-on-main.yml", "whimwren-release-tags.yml", "whimwren-storage-executor-window.yml", "whimwren-storage-read-config.yml", "whimwren-train-hosted.yml"]);
+  assert.deepEqual(holders, ["clued-handover-disposable-idle.yml", "clued-handover-external-qualification.yml", "clued-work-admission.yml", "whimwren-ci-runner-jit-deploy.yml", "whimwren-ci-usage-report.yml", "whimwren-cloud-production-release.yml", "whimwren-cloud-release-recover.yml", "whimwren-currentness-post-deploy-attestation.yml", "whimwren-fleet-publish.yml", "whimwren-integration-runtime-config.yml", "whimwren-merge-reconcile.yml", "whimwren-migrate-on-main.yml", "whimwren-native617-admission-dispatch.yml", "whimwren-release-tags.yml", "whimwren-storage-executor-window.yml", "whimwren-storage-read-config.yml", "whimwren-train-hosted.yml"]);
 });
 
 test("evaluate (re-review 7, MAJOR-3): a protected change is admitted only with an Owner Grant on its head", async () => {
@@ -4012,7 +4012,7 @@ test("independent gate: the Source v2 native-work-admission id admits; malformed
 
 test('dispatch closed verdict preserves real Native fields without inventing missing authority',async()=>{
  const {closeNativeDispatchVerdict}=await import('./clued-work-admission.mjs');
- const request={scope:'project:0597aa60-9b98-4da6-a4ab-63d7705b632f',claim_id:'11111111-1111-4111-8111-111111111111',head_sha:'a'.repeat(40),repository:'tdoljyj/cross-memory-system',target_branch:'main',workflow:'clued-standard-runner-actor-qualification.yml'};
+ const request={scope:'project:0597aa60-9b98-4da6-a4ab-63d7705b632f',claim_id:'11111111-1111-4111-8111-111111111111',head_sha:'a'.repeat(40),repository:'tdoljyj/cross-memory-system',target_branch:'main',workflow:'whimwren-standard-runner-actor-qualification.yml'};
  const payload={verdict:'ADMITTED',execution_authorized:true,execution_epoch:7,execution_policy:'staged',head_authorization_id:null,claim:{task_id:'22222222-2222-4222-8222-222222222222',fence:8,status:'ACTIVE',expires_at:'2026-11-03T08:00:00.000Z'},secret:'must not project'};
  const result=closeNativeDispatchVerdict(payload,request);assert.equal(result.complete,true);assert.deepEqual(result.subject,request);
  assert.deepEqual(result.native,{verdict:'ADMITTED',execution_authorized:true,execution_epoch:7,execution_policy:'staged',head_authorization_id:null,task_id:payload.claim.task_id,fence:8,claim_status:'ACTIVE',expires_at:payload.claim.expires_at});
@@ -4037,25 +4037,28 @@ test('typed manual actor retains exact full Source/FullRole gate while generic P
 });
 
 
-// B4 批二过渡：actor 工作流把名字改成注册后继名（renamed 精确匹配）时不再报 actor_Source_FullRoles_not_registered；
-// 改名到别的名字、或旧名不是以 renamed 出现时仍报这条 gate。批三或 B7 删。
-test('B4 批二过渡：actor 工作流改名到后继名放下 actor gate，改名到别处与其它状态仍有这条 gate',async()=>{
- const old=ACTOR_WORKFLOW,next='.github/workflows/whimwren-standard-runner-actor-qualification.yml',
-   text=fs.readFileSync(path.join(ROOT,old),'utf8'),code=f=>`workflow_gate:${f}:actor_Source_FullRoles_not_registered`;
- const judge=async(files,headText=text)=>(await admissionModule.prFileFindings({readAt:async(file,ref)=>ref==='HEAD'?headText:text,
+// B4 批二：actor 工作流已改名到后继名并登记在后继名下（ACTOR_WORKFLOW=后继名）。PR-A 的改名过渡行以旧名为
+// ACTOR_WORKFLOW，PR-B 已把它换成后继名，所以改名路径不再放行；后继名的 modified/added 只有内容仍是已登记
+// Source/完整 roles 才放下 actor_Source_FullRoles_not_registered。过渡行与这段断言在批三或 B7 删。
+test('B4 批二：actor Source 登记在后继名，内容一致才放下 actor gate，改名路径仍有这条 gate',async()=>{
+ const previous='.github/workflows/clued-standard-runner-actor-qualification.yml',file=ACTOR_WORKFLOW,
+   text=fs.readFileSync(path.join(ROOT,file),'utf8'),code=f=>`workflow_gate:${f}:actor_Source_FullRoles_not_registered`;
+ const judge=async(files,headText=text)=>(await admissionModule.prFileFindings({readAt:async(name,ref)=>ref==='HEAD'?headText:text,
    repository:'tdoljyj/cross-memory-system',files,headSha:'HEAD',baseSha:'BASE',changedFiles:files.length})).gate;
- // a) renamed、previous_filename=旧名、filename=后继名、内容不变 → 整份 gate 为空（已登记短路生效）
- assert.deepEqual(await judge([{filename:next,status:'renamed',previous_filename:old}]),[]);
- // a2) renamed 到后继名但内容被改（checks: read → checks: write）→ 仍出 actor gate（放行要求内容仍是已登记 Source）
- assert.equal((await judge([{filename:next,status:'renamed',previous_filename:old}],text.replace('checks: read','checks: write'))).includes(code(next)),true);
+ // a) modified 且内容与已登记 Source 一致 → 整份 gate 为空（已登记短路生效）
+ assert.deepEqual(await judge([{filename:file,status:'modified'}]),[]);
+ // a2) modified 但内容被改（checks: read → checks: write）→ 仍出 actor gate（放行要求内容仍是已登记 Source）
+ assert.equal((await judge([{filename:file,status:'modified'}],text.replace('checks: read','checks: write'))).includes(code(file)),true);
  // b) renamed 到别的名字 → 仍有这条 gate
- assert.equal((await judge([{filename:'.github/workflows/other.yml',status:'renamed',previous_filename:old}])).includes(code('.github/workflows/other.yml')),true);
- // c) 删除旧文件（status removed）：collectWorkflowFindings 在循环开头整体跳过 removed（clued-work-admission.mjs:1572），
+ assert.equal((await judge([{filename:'.github/workflows/other.yml',status:'renamed',previous_filename:file}])).includes(code('.github/workflows/other.yml')),true);
+ // c) 旧名改到后继名的 renamed：改名已落在 main，后继名不再是改名放行目标（过渡行只认旧名为 ACTOR_WORKFLOW），仍有这条 gate
+ assert.equal((await judge([{filename:file,status:'renamed',previous_filename:previous}])).includes(code(file)),true);
+ // d) 新名带旧名的 added 但内容不一致 → 仍有这条 gate
+ assert.equal((await judge([{filename:file,status:'added',previous_filename:previous}],text.replace('checks: read','checks: write'))).includes(code(file)),true);
+ // e) 删除旧名（status removed）：collectWorkflowFindings 在循环开头整体跳过 removed（clued-work-admission.mjs:1575），
  //    所以这条 gate 本来就不产生（PR-A 之前同样如此，本 PR 没有放宽它，也没有补上它）。
  //    删除路径目前整体跳过，将来把删除纳入 gate 时这里跟着改。
- assert.equal((await judge([{filename:old,status:'removed'}])).some(x=>x.includes('actor_Source_FullRoles_not_registered')),false);
- // d) 旧名出现在 previous_filename 但不是 renamed（如 added 新名）→ 仍有这条 gate（放行只认 renamed）
- assert.equal((await judge([{filename:next,status:'added',previous_filename:old}])).includes(code(next)),true);
+ assert.equal((await judge([{filename:previous,status:'removed'}])).some(x=>x.includes('actor_Source_FullRoles_not_registered')),false);
 });
 
 
