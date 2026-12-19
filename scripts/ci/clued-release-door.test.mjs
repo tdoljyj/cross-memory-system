@@ -148,6 +148,10 @@ const RETIRED_EXEMPT_PREFIXES = [
   "artifacts/",
   "docs/execution-plans/",
   "docs/clued-two-level-views/",
+  // B8-A1 过渡：这 3 棵树逐段挪进 archive/，新旧两个位置都按豁免处理（逐目录判断）。
+  "archive/artifacts/",
+  "archive/docs/execution-plans/",
+  "archive/docs/clued-two-level-views/",
   "scripts/ci/fixtures/", // frozen profile snapshots
 ];
 const RETIRED_EXEMPT_FILES = [
@@ -169,8 +173,10 @@ const RETIRED_EXEMPT_FILES = [
 ];
 
 test("release door v1: no tracked file still names the retired token, switch, grant script or release-door role", () => {
+  // B8-A1 过渡：豁免路径的旧位置与 archive/ 同义位置任一存在即可（逐路径判断）。
+  const mirrorOf = (exempt) => (exempt.startsWith("archive/") ? exempt.slice("archive/".length) : "archive/" + exempt);
   for (const exempt of [...RETIRED_EXEMPT_PREFIXES, ...RETIRED_EXEMPT_FILES]) {
-    assert.ok(fs.existsSync(path.join(ROOT, exempt)), `exempt path does not exist: ${exempt}`);
+    assert.ok([exempt, mirrorOf(exempt)].some((place) => fs.existsSync(path.join(ROOT, place))), `exempt path does not exist: ${exempt}`);
   }
   const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 28 }).split("\0").filter(Boolean);
   const hits = [];

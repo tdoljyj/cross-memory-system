@@ -147,6 +147,12 @@
       "reason": "验证证据包里的测试副本，字节随证据封存，不是活代码，不该运行或修改"
     },
     {
+      "path": "archive/artifacts/clued-validation/phase2-entry-preparation-20260908/**",
+      "kind": "archive",
+      "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
+      "reason": "B8-A1 过渡：同上一条，旧路径挪进 archive/ 后的位置；新旧位置任一存在即可，旧条目保留到收尾 PR"
+    },
+    {
       "path": "development/contracts/context-authorization/evidence/**",
       "kind": "archive",
       "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
@@ -157,6 +163,12 @@
       "kind": "archive",
       "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
       "reason": "执行计划文档里随附的执行载荷副本，字节随文档封存，不是活代码"
+    },
+    {
+      "path": "archive/docs/execution-plans/phase2-structure-governance/step12-migration-20260907/execution-payload/**",
+      "kind": "archive",
+      "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
+      "reason": "B8-A1 过渡：同上一条，旧路径挪进 archive/ 后的位置；新旧位置任一存在即可，旧条目保留到收尾 PR"
     },
     {
       "path": "evals/kernel-next/v02-reference-core.test.mjs",
@@ -283,6 +295,12 @@
       "kind": "archive",
       "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
       "reason": "Phase 2 资格验证的脚本与 history/<提交> 快照目录，已封存；其中的测试从没在必需检查里跑，整目录是否删除另议"
+    },
+    {
+      "path": "archive/scripts/phase2-qualification/**",
+      "kind": "archive",
+      "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
+      "reason": "B8-A1 过渡：同上一条，旧路径挪进 archive/ 后的位置；新旧位置任一存在即可，旧条目保留到收尾 PR"
     },
     {
       "path": "tests/information-flow-parent-adapter.test.mjs",

@@ -19,12 +19,12 @@
 
 | 路径 | 内容 | 当前使用方式 |
 |---|---|---|
-| [`clued-two-level-views/`](./clued-two-level-views/) | 两级五视图、单一数据源、Bundle、迁移/回滚与相关验收材料 | 架构/迁移参考；在线 Current Truth 仍来自认证 Whimwren 服务 |
-| [`r5-kernel/`](./r5-kernel/) | R5 Kernel 架构、合同、Debt Closure、Cloud Data Foundation、Gate/Evidence | 历史/阶段性 Kernel 工程资料；不要据此直接判断当前 Kernel 状态 |
-| [`r5.1/`](./r5.1/) | R5.1 Beta Candidate、限制与 Receipt | 历史验收与追溯 |
-| [`r3-gate0/`](./r3-gate0/) · [`r3-gate1/`](./r3-gate1/) · [`r3-gate3/`](./r3-gate3/) | R3 各 Gate 的 ADR、Schema、Baseline 与 Evidence | 封存/追溯，不作为当前运行入口 |
-| [`execution-plans/`](./execution-plans/) | 历史和阶段性执行计划、Phase 2 结构治理验收/失效规则与 Evidence | 仅在核对精确版本/Authority 后使用；计划文件本身不授予当前执行权 |
-| [`history/`](./history/) | 已退出当前入口但仍需保留的旧架构、配置和冲突记录 | 历史只读，不作为当前事实 |
+| `clued-two-level-views/` | 两级五视图、单一数据源、Bundle、迁移/回滚与相关验收材料 | 架构/迁移参考；在线 Current Truth 仍来自认证 Whimwren 服务 |
+| `r5-kernel/` | R5 Kernel 架构、合同、Debt Closure、Cloud Data Foundation、Gate/Evidence | 历史/阶段性 Kernel 工程资料；不要据此直接判断当前 Kernel 状态 |
+| `r5.1/` | R5.1 Beta Candidate、限制与 Receipt | 历史验收与追溯 |
+| `r3-gate0/` · `r3-gate1/` · `r3-gate3/` | R3 各 Gate 的 ADR、Schema、Baseline 与 Evidence | 封存/追溯，不作为当前运行入口 |
+| `execution-plans/` | 历史和阶段性执行计划、Phase 2 结构治理验收/失效规则与 Evidence | 仅在核对精确版本/Authority 后使用；计划文件本身不授予当前执行权 |
+| `history/` | 已退出当前入口但仍需保留的旧架构、配置和冲突记录 | 历史只读，不作为当前事实 |
 | [`maintenance/`](./maintenance/) | 仓库维护、分支清理等工程记录 | 仓库维护证据 |
 | [`EXTERNAL_DOCUMENT_ARCHIVE.md`](./EXTERNAL_DOCUMENT_ARCHIVE.md) | Google Drive 外迁边界、目录与校验说明 | 查找已外迁叙事资料时使用 |
 
@@ -32,11 +32,11 @@
 
 这些文件仍有明确工程用途，但其标题中的阶段/状态词不自动代表当前在线状态：
 
-- [R5 Kernel Architecture and Contract Freeze](./r5-kernel/01-Architecture-and-Contract-Freeze.md)
-- [R5 K0 Debt Closure](./r5-kernel/02-K0-Debt-Closure.md)
-- [两级五视图单一数据源架构方案 v1.6](./clued-two-level-views/Clued_单一数据源与两级五视图架构方案_v1.6.md)
-- [两级五视图 ADR](./clued-two-level-views/01-ADR-两级五视图单一数据源.md)
-- [Phase 2 Acceptance & Invalidation](./execution-plans/phase2-structure-governance/AcceptanceAndInvalidation.md)
+- R5 Kernel Architecture and Contract Freeze：`r5-kernel/01-Architecture-and-Contract-Freeze.md`
+- R5 K0 Debt Closure：`r5-kernel/02-K0-Debt-Closure.md`
+- 两级五视图单一数据源架构方案 v1.6：`clued-two-level-views/Clued_单一数据源与两级五视图架构方案_v1.6.md`
+- 两级五视图 ADR：`clued-two-level-views/01-ADR-两级五视图单一数据源.md`
+- Phase 2 Acceptance & Invalidation：`execution-plans/phase2-structure-governance/AcceptanceAndInvalidation.md`
 
 ## CI 检查的范围
 
