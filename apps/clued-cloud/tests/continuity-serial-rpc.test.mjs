@@ -21,8 +21,8 @@ const mcp = (token, name, args = {}) => new Request('https://clued.test/mcp', {
   headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
   body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
 });
-const isSummary = ({ rpc, body }) => rpc === 'clued_agent_inbox_summary_v1' || body.p_tool === 'clued_agent_inbox_summary';
-const isClaims = ({ rpc, body }) => rpc === 'clued_work_claims_active_v1' || body.p_tool === 'clued_work_claims_active';
+const isSummary = ({ rpc, body }) => rpc === 'whimwren_agent_inbox_summary_v1' || body.p_tool === 'clued_agent_inbox_summary';
+const isClaims = ({ rpc, body }) => rpc === 'whimwren_work_claims_active_v1' || body.p_tool === 'clued_work_claims_active';
 
 // Every database call takes a macrotask to answer; `steps` counts serial steps:
 // a call that starts while none is in flight begins a new step.

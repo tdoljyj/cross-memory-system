@@ -110,7 +110,7 @@ const search = {
   args: { context_key: 'global', session_token: 'fixture-session', query: 'fixture' },
 };
 const canonicalExport = {
-  tool: 'clued_canonical_export', rpc: 'clued_canonical_export_v2', nativeRpc: 'clued_user_canonical_export_v2',
+  tool: 'clued_canonical_export', rpc: 'whimwren_canonical_export_v2', nativeRpc: 'whimwren_user_canonical_export_v2',
   native: true, path: '/v1/export', args: { idempotency_key: 'sanitization-export-fixture' },
 };
 const log = {
@@ -231,7 +231,7 @@ test('MCP: public from_binding_id and to_binding_id remain usable for Agent coor
   const message = { message_id: MESSAGE, thread_id: MESSAGE, kind: 'request', from_binding_id: FROM, from_session_ref: 'from-session',
     to_claim_id: CLAIM, to_binding_id: TO, subject: 'Fixture coordination', body: 'Fixture message', source: 'agent_message' };
   const fixture = { status: 'committed', replayed: false, receipt_id: RECEIPT, message };
-  const spec = { tool: 'clued_agent_message_send', rpc: 'clued_agent_message_send_v1',
+  const spec = { tool: 'clued_agent_message_send', rpc: 'whimwren_agent_message_send_v1',
     flags: { WHIMWREN_WORK_CLAIMS_V1: 'true', WHIMWREN_AGENT_MESSAGES_V1: 'true' },
     args: { to: { claim_id: CLAIM }, subject: 'Fixture coordination', body: 'Fixture message', idempotency_key: 'sanitization-message-fixture' } };
   const { data } = await resultFor(spec, 'MCP', fixture);
@@ -244,7 +244,7 @@ test('MCP: public holder_binding_id remains usable when a work claim conflicts',
   const fixture = { status: 'rejected', error_code: 'work_claim_conflict', conflicts: [{ claim_id: CLAIM, task_id: TASK,
     holder_binding_id: TO, holder_session_ref: 'holder-session', status: 'ACTIVE', fence: 1,
     expires_at: '2026-10-11T01:00:00.000Z', overlap: { same_task: false, paths: ['apps/example/**'], trigger_refs: [] } }] };
-  const spec = { tool: 'clued_work_claim', rpc: 'clued_work_claim_v1', flags: { WHIMWREN_WORK_CLAIMS_V1: 'true' },
+  const spec = { tool: 'clued_work_claim', rpc: 'whimwren_work_claim_v1', flags: { WHIMWREN_WORK_CLAIMS_V1: 'true' },
     args: { task_id: TASK, write_set: ['apps/example/**'], idempotency_key: 'sanitization-claim-fixture',
       holder_label: 'Fixture coordination check' } };
   const { data } = await resultFor(spec, 'MCP', fixture);
@@ -258,7 +258,7 @@ test('MCP: a committed work claim returns the user-declared budget unchanged wit
   const claim = { claim_id: CLAIM, task_id: TASK, context_key: 'global', holder_binding_id: FROM,
     holder_session_ref: 'fixture-session', fence: 1, lease_version: 1, status: 'ACTIVE', budget: storedBudget };
   const fixture = { status: 'committed', replayed: false, receipt_id: RECEIPT, claim };
-  const spec = { tool: 'clued_work_claim', rpc: 'clued_work_claim_v1', flags: { WHIMWREN_WORK_CLAIMS_V1: 'true' },
+  const spec = { tool: 'clued_work_claim', rpc: 'whimwren_work_claim_v1', flags: { WHIMWREN_WORK_CLAIMS_V1: 'true' },
     args: { task_id: TASK, write_set: ['apps/example/**'], idempotency_key: 'sanitization-budget-fixture',
       holder_label: 'Fixture budget roundtrip', budget: declaredBudget } };
   const { data } = await resultFor(spec, 'MCP', fixture);
@@ -279,7 +279,7 @@ for (const transport of ['REST', 'MCP']) {
     const budget = { estimated_model_tokens: 1000, ...userContent('active claim budget'), profile_id: 'work-claim-v1-default' };
     const claim = { claim_id: CLAIM, task_id: TASK, context_key: 'global', holder_binding_id: FROM,
       holder_session_ref: 'fixture-session', fence: 1, lease_version: 1, status: 'ACTIVE', budget };
-    // clued_work_claims_active_v1 returns active_work_claims, as consumed by
+    // whimwren_work_claims_active_v1 returns active_work_claims, as consumed by
     // withWorkClaimContext; it does not return a root claims array.
     const active = { status: 'ok', observed_at: timestamp, scope: 'global', active_work_claims: [claim],
       work_claim_profile: { profile_id: 'work-claim-v1-default', lease_seconds: 7200 } };
@@ -294,7 +294,7 @@ for (const transport of ['REST', 'MCP']) {
         assert.deepEqual(body.p_input, spec.args);
         return Response.json(resume);
       }
-      assert.equal(url, `${env.SUPABASE_URL}/rest/v1/rpc/clued_work_claims_active_v1`);
+      assert.equal(url, `${env.SUPABASE_URL}/rest/v1/rpc/whimwren_work_claims_active_v1`);
       assert.deepEqual(body.p_input, { scope: 'global' });
       return Response.json(active);
     };
@@ -304,7 +304,7 @@ for (const transport of ['REST', 'MCP']) {
       assert.equal(response.status, 200, text);
       assert.deepEqual(calls, [
         `${env.SUPABASE_URL}/rest/v1/rpc/clued_mcp_restore`,
-        `${env.SUPABASE_URL}/rest/v1/rpc/clued_work_claims_active_v1`,
+        `${env.SUPABASE_URL}/rest/v1/rpc/whimwren_work_claims_active_v1`,
       ]);
       assert.equal(hashes[0], hashes[1], 'the fold-in uses the same authenticated binding');
       const body = JSON.parse(text);

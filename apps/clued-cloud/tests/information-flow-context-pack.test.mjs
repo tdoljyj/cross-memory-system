@@ -162,7 +162,7 @@ test('measurePack counts exact pack_text, enforces the budget and fails closed',
 
 test('Context Policy routes are Native-only, bind one RPC each and map results to HTTP status', async () => {
   const worker = await loadContinuityWorker();
-  await withStorage((rpc) => rpc === 'clued_context_policy_confirmation_issue_v1'
+  await withStorage((rpc) => rpc === 'whimwren_context_policy_confirmation_issue_v1'
     ? { status: 'issued', confirmation_token: 'clued_cpt_x', view_digest: 'a'.repeat(64) }
     : { status: 'committed', supplemental: { outcome: 'accepted' } }, async (calls, warnings) => {
     for (const [pathname, route] of [['/v1/context/policies/confirmation', 'policy_confirmation'],
@@ -186,8 +186,8 @@ test('Context Policy routes are Native-only, bind one RPC each and map results t
     const accepted = await worker.fetch(rest('/v1/context/policies', { body: { idempotency_key: 'policy-accept-0001',
       task_class: 'x', base_policy_version: 0, confirmation_token: 'clued_cpt_x', view_digest: 'a'.repeat(64) } }), env, {});
     assert.equal(accepted.status, 200);
-    assert.deepEqual(calls.map(({ rpc }) => rpc), ['clued_context_policy_confirmation_issue_v1',
-      'clued_context_policy_accept_v1']);
+    assert.deepEqual(calls.map(({ rpc }) => rpc), ['whimwren_context_policy_confirmation_issue_v1',
+      'whimwren_context_policy_accept_v1']);
     assert.deepEqual(Object.keys(calls[0].body), ['p_input'], 'issuing carries no payload hash');
     assert.match(calls[1].body.p_received_payload_hash, /^[0-9a-f]{64}$/);
     for (const pathname of ['/v1/context/policies', '/v1/context/policies/confirmation']) {
