@@ -263,7 +263,7 @@ export async function guardedProvider({env,profile,fixture,ciClient,realFetch=fe
     const u=new URL(String(url)), method=init.method??'GET';
     const body=init.body?JSON.parse(init.body):null;
     if(u.origin===syntheticOrigin){
-      assert.equal(u.pathname,'/rest/v1/rpc/clued_work_verify_v1');assert.equal(method,'POST');
+      assert.equal(u.pathname,'/rest/v1/rpc/whimwren_work_verify_v1');assert.equal(method,'POST');
       const projected=body.p_input?.action==='publication_begin'
         ? {...body,p_input:fixturePublicationInput(profile,fixture,body.p_input)} : body;
       return pgRpc(projected);
