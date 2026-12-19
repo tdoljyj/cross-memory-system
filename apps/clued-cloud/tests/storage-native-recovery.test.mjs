@@ -47,17 +47,17 @@ for (const expiredReader of [false, true]) test("Native semantic recovery resolv
     if (u.origin === env.SUPABASE_URL) {
       if (u.pathname === "/auth/v1/user") return Response.json({ id: owner });
       const rpc = u.pathname.split("/").at(-1), input = JSON.parse(init.body).p_input;calls.push({ rpc, input });
-      if (rpc === "clued_storage_native_recovery_v1") {
+      if (rpc === "whimwren_storage_native_recovery_v1") {
         assert.equal(input.action, "recovery_inspect");
         return Response.json({ ...ref, status: "conflict", request_digest: "d".repeat(64), intent_id: intent,
           receipt_id: source, automatic_recovery: "pending", review_available: false, execution_permitted: false });
       }
-      if (rpc === "clued_storage_native_recovery_load_v2") return Response.json(descriptor);
-      if (rpc === "clued_storage_scheduled_recovery_v2") {
+      if (rpc === "whimwren_storage_native_recovery_load_v2") return Response.json(descriptor);
+      if (rpc === "whimwren_storage_scheduled_recovery_v2") {
         assert.equal(input.action, "report");assert.equal(input.diagnostic.reason, "CREDENTIAL_EXPIRING");
         return Response.json({ ...ref, status: "recorded", execution_permitted: false });
       }
-      if (rpc === "clued_storage_refresh_worker_v1") {
+      if (rpc === "whimwren_storage_refresh_worker_v1") {
         assert.equal(expiredReader, true);assert.equal(input.connection_id, context.connection_id);assert.equal(input.recovery_job_id, ref.job_id);
         if (input.action === "claim") return Response.json({ ...context, status: "acquired", attempt_id: input.attempt_id,
           root_folder_id: "root", root_parent_id: "drive", expires_at: new Date(Date.now() + 120000).toISOString(), credential_envelope: descriptor.credential_envelope });
@@ -65,7 +65,7 @@ for (const expiredReader of [false, true]) test("Native semantic recovery resolv
         descriptor.recovery_reader.credential_version++;descriptor.recovery_reader.connection_version++;
         return Response.json({ status: "committed" });
       }
-      assert.equal(rpc, "clued_storage_cloud_worker_router_v2");
+      assert.equal(rpc, "whimwren_storage_cloud_worker_router_v2");
       if (input.action === "verified_inspect") return Response.json({ ...ref, status: "inspection_required", execution_permitted: false });
       assert.equal(input.action, "semantic_settle");assert.equal(input.observation.second.provider_file_version, "99");
       return Response.json({ ...ref, intent_id: intent, status: "resolved", state: "conflict", receipt_id: receipt,
@@ -138,20 +138,20 @@ test(`Native ${targetKind} create absence uses the original job and live read au
       const rpc = u.pathname.split("/").at(-1), input = JSON.parse(init.body).p_input;
       calls.push({ rpc, input });
       assert.equal(input.connection_id, ref.connection_id); assert.equal(input.job_id, ref.job_id);
-      if (rpc === "clued_storage_native_recovery_v1") return Response.json({ ...ref,
+      if (rpc === "whimwren_storage_native_recovery_v1") return Response.json({ ...ref,
         status: outcome === "legacy_cancelled" ? settled ? "cancelled" : "uncertain" : "conflict",
         request_digest: "d".repeat(64), intent_id: intent, receipt_id: settled && outcome === "legacy_cancelled" ? receipt : source,
         ...(outcome === "legacy_cancelled" ? {} : { automatic_recovery: "pending" }),
         review_available: false, execution_permitted: false });
-      if (rpc === "clued_storage_native_recovery_load_v2") return Response.json(descriptor);
-      if (rpc === "clued_storage_cloud_worker_router_v2") {
+      if (rpc === "whimwren_storage_native_recovery_load_v2") return Response.json(descriptor);
+      if (rpc === "whimwren_storage_cloud_worker_router_v2") {
         assert.equal(input.action, "verified_inspect");
         return Response.json({ ...ref, status: "inspection_required", execution_permitted: false });
       }
-      if (rpc === "clued_storage_scheduled_recovery_v2") {
+      if (rpc === "whimwren_storage_scheduled_recovery_v2") {
         assert.equal(input.action, "report"); return Response.json({ ...ref, status: "recorded", execution_permitted: false });
       }
-      assert.equal(rpc, "clued_storage_recovery_absent_v1"); assert.equal(input.action, "settle_absent");
+      assert.equal(rpc, "whimwren_storage_recovery_absent_v1"); assert.equal(input.action, "settle_absent");
       assert.equal(input.intent_id, intent); assert.equal(input.base_version, 3);
       assert.equal(input.proof.provider_file_id, "missing"); assert.equal(input.proof.parent_id, "root");
       if (outcome !== "legacy_cancelled") {
@@ -175,7 +175,7 @@ test(`Native ${targetKind} create absence uses the original job and live read au
     headers: { origin, authorization: "Bearer owner-jwt", "content-type": "application/json" },
     body: JSON.stringify({ ...ref, action: "settle" }) }), env);
   assert.equal(response.status, 200); const value = await response.json();
-  assert.equal(calls.filter(c => c.rpc === "clued_storage_recovery_absent_v1").length, 1, "no replay after any absence result");
+  assert.equal(calls.filter(c => c.rpc === "whimwren_storage_recovery_absent_v1").length, 1, "no replay after any absence result");
   assert.ok(provider.some(c => c.path.endsWith("/missing")));
   assert.ok(provider.some(c => c.q?.startsWith("appProperties has")));
   if (outcome === "resolved") {
@@ -183,7 +183,7 @@ test(`Native ${targetKind} create absence uses the original job and live read au
     assert.equal(accepted.receipt_id, receipt); assert.equal(accepted.source_receipt_id, source); assert.equal(accepted.base_version, 3);
   } else if (outcome === "legacy_cancelled") {
     assert.equal(value.status, "cancelled"); assert.equal(value.receipt_id, receipt);
-    assert.equal(calls.filter(c => c.rpc === "clued_storage_native_recovery_v1").length, 2);
+    assert.equal(calls.filter(c => c.rpc === "whimwren_storage_native_recovery_v1").length, 2);
   } else {
     assert.equal(value.status, "attention_required"); assert.equal(value.outcome, "inspection_required"); assert.equal(value.receipt_id, source);
     assert.ok(value.diagnostic); assert.throws(() => storageRecoveryResolutionResult(value, ref));

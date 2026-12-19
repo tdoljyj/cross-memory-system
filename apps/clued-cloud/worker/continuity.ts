@@ -501,7 +501,7 @@ async function handleResourceCenterAuthority(request: Request, env: ContinuityEn
   }
   let resolved: unknown;
   try {
-    resolved = await supabaseRequest(env, "/rest/v1/rpc/clued_resource_center_authority_v1", {
+    resolved = await supabaseRequest(env, "/rest/v1/rpc/whimwren_resource_center_authority_v1", {
       method: "POST",
       body: JSON.stringify({
         p_token_hash: await sha256(token),
@@ -535,7 +535,7 @@ async function handleResourceCenterRenewal(request: Request, env: ContinuityEnv)
     Object.keys(body).some(key => !["contract", "request"].includes(key)) ||
     !body.request || typeof body.request !== "object" || Array.isArray(body.request)) return json({ status: "denied" }, 403);
   try {
-    const value = await supabaseRequest(env, "/rest/v1/rpc/clued_resource_center_renew_v1", {
+    const value = await supabaseRequest(env, "/rest/v1/rpc/whimwren_resource_center_renew_v1", {
       method: "POST", body: JSON.stringify({ p_token_hash: await sha256(token), p_request: body.request }),
     }) as Record<string, unknown>;
     if (!value || !["active", "rotated", "stopped", "fenced"].includes(String(value.status))) return json({ status: "denied" }, 403);
@@ -562,7 +562,7 @@ async function handleResourceCenterWrite(request: Request, env: ContinuityEnv) {
   }
   let outcome: unknown;
   try {
-    outcome = await supabaseRequest(env, "/rest/v1/rpc/clued_resource_center_write_v1", {
+    outcome = await supabaseRequest(env, "/rest/v1/rpc/whimwren_resource_center_write_v1", {
       method: "POST", body: JSON.stringify({ p_token_hash: await sha256(token), p_request: body.request }),
     });
   } catch {
@@ -764,7 +764,7 @@ async function storageDemandRuntime(env: ContinuityEnv, prepare: (request: Recor
   const issuerHash=await sha256(issuer);
   return createStorageDemandRuntime({client_id:env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID??"",
     client_secret:env.WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET??"",vault:JSON.parse(env.WHIMWREN_STORAGE_VAULT_KEYS),prepare,
-    refresh_rpc:async input => await supabaseRequest(env,"/rest/v1/rpc/clued_storage_refresh_worker_v1",{
+    refresh_rpc:async input => await supabaseRequest(env,"/rest/v1/rpc/whimwren_storage_refresh_worker_v1",{
       method:"POST",body:JSON.stringify({p_issuer_hash:issuerHash,p_input:input}),signal:AbortSignal.timeout(10000),redirect:"manual",
     }) as Record<string,unknown>});
 }
@@ -777,19 +777,19 @@ export async function runStorageCloudJob(env: ContinuityEnv, reference: {connect
     if (!issuer || issuer.length<32 || !env.WHIMWREN_STORAGE_VAULT_KEYS) return {status:"unavailable"};
     const issuerHash=await sha256(issuer);
     const cloudRpc=env.WHIMWREN_STORAGE_JOBS_V2==="true"
-      ? "clued_storage_cloud_worker_router_v2" : "clued_storage_cloud_worker_v1";
+      ? "whimwren_storage_cloud_worker_router_v2" : "whimwren_storage_cloud_worker_v1";
     const rpc=async (input:Record<string,unknown>) => await supabaseRequest(env,`/rest/v1/rpc/${cloudRpc}`,{
       method:"POST",body:JSON.stringify({p_issuer_hash:issuerHash,p_input:input}),
       signal:AbortSignal.timeout(10000),redirect:"manual",
     }) as Record<string,unknown>;
-    const demand=await storageDemandRuntime(env,async request=>await supabaseRequest(env,"/rest/v1/rpc/clued_storage_refresh_worker_v1",{
+    const demand=await storageDemandRuntime(env,async request=>await supabaseRequest(env,"/rest/v1/rpc/whimwren_storage_refresh_worker_v1",{
       method:"POST",body:JSON.stringify({p_issuer_hash:issuerHash,p_input:{action:"prepare_credential",connection_id:request.connection_id,
         caller_kind:"job",request:{connection_id:request.connection_id,job_id:request.job_id}}}),
       signal:AbortSignal.timeout(10000),redirect:"manual",
     }) as Record<string,unknown>);
     const recoveryRefresh=env.WHIMWREN_STORAGE_REFRESH_V1==="true" ? await createStorageGoogleRefresh({
       client_id:env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID??"",client_secret:env.WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET??"",
-      vault:JSON.parse(env.WHIMWREN_STORAGE_VAULT_KEYS),rpc:async input => await supabaseRequest(env,"/rest/v1/rpc/clued_storage_refresh_worker_v1",{
+      vault:JSON.parse(env.WHIMWREN_STORAGE_VAULT_KEYS),rpc:async input => await supabaseRequest(env,"/rest/v1/rpc/whimwren_storage_refresh_worker_v1",{
         method:"POST",body:JSON.stringify({p_issuer_hash:issuerHash,p_input:input}),signal:AbortSignal.timeout(10000),redirect:"manual",
       }) as Record<string,unknown>}) : null;
     let staging: Awaited<ReturnType<typeof createStagingRuntime>> | null = null;
@@ -811,7 +811,7 @@ async function stagingRuntime(env: ContinuityEnv, issuerHash?: string) {
   const hash = issuerHash ?? await sha256(issuer);
   return createStagingRuntime({ bucket: env.WHIMWREN_STORAGE_STAGING, url_key: env.WHIMWREN_STORAGE_STAGING_URL_KEY,
     staging_keys: env.WHIMWREN_STORAGE_STAGING_KEYS,
-    rpc: async (input, tokenHash) => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_staging_v1", {
+    rpc: async (input, tokenHash) => await supabaseRequest(env, "/rest/v1/rpc/whimwren_storage_staging_v1", {
       method: "POST", body: JSON.stringify({ p_issuer_hash: hash, p_token_hash: tokenHash ?? null, p_input: input }),
       signal: AbortSignal.timeout(10000), redirect: "manual",
     }) as Record<string, unknown> });
@@ -834,7 +834,7 @@ export async function runStorageOnboardScheduled(env: ContinuityEnv) {
   try {
     const issuer = env.WHIMWREN_STORAGE_CONNECTOR_ISSUER;
     if (!issuer || issuer.length < 32) return { status: "unavailable" };
-    const result = await supabaseRequest(env, "/rest/v1/rpc/clued_storage_onboard_sweep_v1", {
+    const result = await supabaseRequest(env, "/rest/v1/rpc/whimwren_storage_onboard_sweep_v1", {
       method: "POST", body: JSON.stringify({ p_issuer_hash: await sha256(issuer) }),
       signal: AbortSignal.timeout(10000), redirect: "manual",
     }) as Record<string, unknown>;
@@ -849,7 +849,7 @@ export async function runStorageRefreshScheduled(env: ContinuityEnv) {
     const issuer = env.WHIMWREN_STORAGE_CONNECTOR_ISSUER;
     if (!issuer || issuer.length < 32 || !env.WHIMWREN_STORAGE_VAULT_KEYS) return { status: "unavailable" };
     const issuerHash = await sha256(issuer);
-    const rpc = async (input: Record<string, unknown>) => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_refresh_worker_v1", {
+    const rpc = async (input: Record<string, unknown>) => await supabaseRequest(env, "/rest/v1/rpc/whimwren_storage_refresh_worker_v1", {
       method: "POST", body: JSON.stringify({ p_issuer_hash: issuerHash, p_input: input }),
       signal: AbortSignal.timeout(10000), redirect: "manual",
     }) as Record<string, unknown>;
@@ -917,17 +917,17 @@ export async function runStorageRecoveryScheduled(env: ContinuityEnv) {
     if (!issuer || issuer.length < 32 || !env.WHIMWREN_STORAGE_VAULT_KEYS) return { status: "unavailable" };
     const issuerHash = await sha256(issuer);
     const recoveryRpc = async (input: Record<string, unknown>) => await supabaseRequest(env,
-      "/rest/v1/rpc/clued_storage_scheduled_recovery_v2", {
+      "/rest/v1/rpc/whimwren_storage_scheduled_recovery_v2", {
         method: "POST", body: JSON.stringify({ p_issuer_hash: issuerHash, p_input: input }),
         signal: AbortSignal.timeout(10000), redirect: "manual",
       }) as Record<string, unknown>;
     const verifiedRpc = async (input: Record<string, unknown>) => await supabaseRequest(env,
-      "/rest/v1/rpc/clued_storage_cloud_worker_router_v2", {
+      "/rest/v1/rpc/whimwren_storage_cloud_worker_router_v2", {
         method: "POST", body: JSON.stringify({ p_issuer_hash: issuerHash, p_input: input }),
         signal: AbortSignal.timeout(10000), redirect: "manual",
       }) as Record<string, unknown>;
     const absentRpc = async (input: Record<string, unknown>) => await supabaseRequest(env,
-      "/rest/v1/rpc/clued_storage_recovery_absent_v1", {
+      "/rest/v1/rpc/whimwren_storage_recovery_absent_v1", {
         method: "POST", body: JSON.stringify({ p_issuer_hash: issuerHash, p_input: input }),
         signal: AbortSignal.timeout(10000), redirect: "manual",
       }) as Record<string, unknown>;
@@ -946,7 +946,7 @@ export async function runStorageRecoveryScheduled(env: ContinuityEnv) {
     const refresher = env.WHIMWREN_STORAGE_REFRESH_V1 === "true" && due.jobs.length ? await createStorageGoogleRefresh({
       client_id: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID ?? "", client_secret: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET ?? "",
       vault: JSON.parse(env.WHIMWREN_STORAGE_VAULT_KEYS),
-      rpc: async input => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_refresh_worker_v1", {
+      rpc: async input => await supabaseRequest(env, "/rest/v1/rpc/whimwren_storage_refresh_worker_v1", {
         method: "POST", body: JSON.stringify({ p_issuer_hash: issuerHash, p_input: input }),
         signal: AbortSignal.timeout(10000), redirect: "manual",
       }) as Record<string, unknown> }).catch(() => null) : null;
@@ -1039,7 +1039,7 @@ export async function runStorageUnattemptedReleaseScheduled(env: ContinuityEnv):
   try {
     const issuer = env.WHIMWREN_STORAGE_CONNECTOR_ISSUER;
     if (!issuer || issuer.length < 32) return { status: "unavailable" };
-    const result = await supabaseRequest(env, "/rest/v1/rpc/clued_storage_release_unattempted_v1", {
+    const result = await supabaseRequest(env, "/rest/v1/rpc/whimwren_storage_release_unattempted_v1", {
       method: "POST", body: JSON.stringify({ p_issuer_hash: await sha256(issuer), p_input: { action: "release" } }),
       signal: AbortSignal.timeout(10000), redirect: "manual",
     }) as Record<string, unknown>;
@@ -1053,7 +1053,7 @@ export async function runStorageUnattemptedReleaseScheduled(env: ContinuityEnv):
 export async function fetchWorkerDue(env: ContinuityEnv): Promise<unknown> {
   const token = databaseGatewayToken(env);
   if (!token) throw new Error("worker_due_gateway_unconfigured");
-  return supabaseRequest(env, "/rest/v1/rpc/clued_worker_due_v1", {
+  return supabaseRequest(env, "/rest/v1/rpc/whimwren_worker_due_v1", {
     method: "POST", body: JSON.stringify({ p_token_hash: await sha256(token) }),
     signal: AbortSignal.timeout(10_000), redirect: "manual",
   });
@@ -1220,7 +1220,7 @@ export function storagePickerConfiguration(env: ContinuityEnv) {
 async function storageOnboardRuntime(env: ContinuityEnv, token: string) {
   const issuer = env.WHIMWREN_STORAGE_CONNECTOR_ISSUER;
   if (!issuer || issuer.length < 32 || !env.WHIMWREN_STORAGE_VAULT_KEYS) throw new Error("Unavailable");
-  const rpc = async (value: Record<string, unknown>) => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_onboard_v1", {
+  const rpc = async (value: Record<string, unknown>) => await supabaseRequest(env, "/rest/v1/rpc/whimwren_storage_onboard_v1", {
     method: "POST", userToken: token, redirect: "manual", signal: AbortSignal.timeout(15000),
     body: JSON.stringify({ p_issuer_secret: issuer, p_input: value }),
   }) as Record<string, unknown>;
@@ -1252,12 +1252,12 @@ async function storageOwnerLifecycleRuntime(env: ContinuityEnv, token: string) {
     client_id: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID ?? "",
     client_secret: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET ?? "",
     redirect_uri: env.WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI ?? "", vault,
-    rpc: async value => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_oauth_v1", {
+    rpc: async value => await supabaseRequest(env, "/rest/v1/rpc/whimwren_storage_oauth_v1", {
       method: "POST", userToken: token, redirect: "manual", signal: AbortSignal.timeout(10000),
       body: JSON.stringify({ p_issuer_hash: await sha256(issuer), p_input: value }),
     }) as Record<string, unknown>,
   });
-  const ownerRpc=async (value:Record<string,unknown>) => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_owner_lifecycle_v1", {
+  const ownerRpc=async (value:Record<string,unknown>) => await supabaseRequest(env, "/rest/v1/rpc/whimwren_storage_owner_lifecycle_v1", {
       method: "POST", userToken: token, redirect: "manual", signal: AbortSignal.timeout(10000),
       body: JSON.stringify({ p_issuer_hash: await sha256(issuer), p_input: value }),
     }) as Record<string,unknown>;
@@ -1917,7 +1917,7 @@ async function callStorageRead(request: Request, env: ContinuityEnv, args: unkno
     const demand=await storageDemandRuntime(env,async request=>{
       const {caller_kind,token_hash,owner_id,...input}=request;
       void caller_kind;void owner_id;
-      return await supabaseRequest(env,"/rest/v1/rpc/clued_storage_read_v1",{
+      return await supabaseRequest(env,"/rest/v1/rpc/whimwren_storage_read_v1",{
         method:"POST",body:JSON.stringify({p_issuer_hash:issuerHash,p_token_hash:token_hash,p_input:{...input,action:"prepare_credential"}}),
         signal:AbortSignal.timeout(10000),redirect:"manual",
       }) as Record<string,unknown>;
@@ -1927,7 +1927,7 @@ async function callStorageRead(request: Request, env: ContinuityEnv, args: unkno
       // §4.5: PDFs are parsed only by the extractor Worker behind this service binding.
       pdf_extractor: env.PDF_EXTRACTOR,
       credential_preflight:demand ? input=>demand.agent(input) : undefined,
-      rpc: async ({ token_hash, input }) => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_read_v1", {
+      rpc: async ({ token_hash, input }) => await supabaseRequest(env, "/rest/v1/rpc/whimwren_storage_read_v1", {
         method: "POST", body: JSON.stringify({ p_issuer_hash: issuerHash, p_token_hash: token_hash, p_input: input }),
         signal: AbortSignal.timeout(10000), redirect: "manual",
       }) as Record<string, unknown> });
@@ -1944,7 +1944,7 @@ async function callStorageJob(request: Request, env: ContinuityEnv, input: Recor
   const token = bearerToken(request);
   if (!token || !isBindingToken(token)) throw new HttpError(403, "A valid Clued Binding is required.");
   const jobsRpc=env.WHIMWREN_STORAGE_JOBS_V2==="true"
-    ? "clued_storage_jobs_router_v2" : "clued_storage_jobs_v1";
+    ? "whimwren_storage_jobs_router_v2" : "whimwren_storage_jobs_v1";
   let raw: unknown;
   try {
     raw = await supabaseRequest(env, `/rest/v1/rpc/${jobsRpc}`, {
@@ -2000,7 +2000,7 @@ const rpcByTool = {
   ...informationFlowRpcByTool,
   ...p5RpcByTool,
   ...workClaimRpcByTool,
-  clued_script_identity_register: "clued_script_identity_register_v1",
+  clued_script_identity_register: "whimwren_script_identity_register_v1",
   ...agentMessageRpcByTool,
 } as const;
 
@@ -2147,7 +2147,7 @@ async function callRpc(
     if (!contextsEnabled(env)) throw new HttpError(404, "Development context is disabled.");
     if (!hasBindingTokenPrefix(token)) throw new HttpError(403, "Use an explicitly consented BeamingFace connection for development operations.");
     const contextInput = { mode: "ordinary", ...payload };
-    return await supabaseRequest(env, "/rest/v1/rpc/clued_development_call_v14", {
+    return await supabaseRequest(env, "/rest/v1/rpc/whimwren_development_call_v14", {
       method: "POST",
       body: JSON.stringify({ p_token_hash: await sha256(token), p_input: contextInput }),
     });
@@ -2310,7 +2310,7 @@ async function permissionRejection(error: unknown, name: string, args: unknown,
     if (!hasBindingTokenPrefix(token)) return null;
     let status: unknown;
     try {
-      status = await supabaseRequest(env, "/rest/v1/rpc/clued_authorization_status_v12", {
+      status = await supabaseRequest(env, "/rest/v1/rpc/whimwren_authorization_status_v12", {
         method: "POST", body: JSON.stringify({ p_token_hash: await sha256(token) }),
         signal: AbortSignal.timeout(10000), redirect: "manual",
       });
@@ -2510,7 +2510,7 @@ async function callIntegrationTool(request: Request, env: ContinuityEnv, name: I
 }
 
 // IntegrationRuntime §12.4 Native REST: account JWT only, every route forwards to
-// clued_user_integration_v1; flag off → 404. Path parameters override body fields.
+// whimwren_user_integration_v1; flag off → 404. Path parameters override body fields.
 async function handleIntegrationApi(request: Request, env: ContinuityEnv) {
   // flag off: 404 before anything else, including the origin check (§12.4)
   if (!integrationRuntimeEnabled(env)) return json({ error: "Not found." }, 404);
@@ -2524,7 +2524,7 @@ async function handleIntegrationApi(request: Request, env: ContinuityEnv) {
   const input = { ...body, ...(route.bind ?? {}), op: route.op };
   let result: unknown;
   try {
-    result = await supabaseRequest(env, "/rest/v1/rpc/clued_user_integration_v1", {
+    result = await supabaseRequest(env, "/rest/v1/rpc/whimwren_user_integration_v1", {
       method: "POST", userToken: token, body: JSON.stringify({ p_input: input }),
     });
   } catch (error) {
@@ -2551,7 +2551,7 @@ async function callTool(
       storageConnectionsInput(args);
       const token = bearerToken(request);
       if (!token || !isBindingToken(token)) throw new StorageConnectionsError("storage_connections_unavailable");
-      const result = storageConnectionsResult(await supabaseRequest(env, "/rest/v1/rpc/clued_storage_connections_v1", {
+      const result = storageConnectionsResult(await supabaseRequest(env, "/rest/v1/rpc/whimwren_storage_connections_v1", {
         method: "POST", body: JSON.stringify({ p_token_hash: await sha256(token) }), signal: AbortSignal.timeout(10000), redirect: "manual",
       }), offered);
       return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result, isError: false };
@@ -2615,7 +2615,7 @@ async function callTool(
       const input = storageTrashBatchInput(args);
       const token = bearerToken(request);
       if (!token || !isBindingToken(token)) throw new HttpError(403, "A valid Clued Binding is required.");
-      let result = storageTrashBatchResult(await supabaseRequest(env, "/rest/v1/rpc/clued_storage_trash_batch_v1", {
+      let result = storageTrashBatchResult(await supabaseRequest(env, "/rest/v1/rpc/whimwren_storage_trash_batch_v1", {
         method: "POST", body: JSON.stringify({ p_token_hash: await sha256(token), p_input: input }),
       }), input);
       // A Work Claim refusal (GenericWorkClaim §4.2) is a structured tool error: no batch exists.
@@ -3074,7 +3074,7 @@ async function handleRestContinuity(request: Request, env: ContinuityEnv) {
 async function callUserProjectRpc(
   request: Request,
   env: ContinuityEnv,
-  rpc: "clued_user_project_list_v2" | "clued_user_project_mutate_v2",
+  rpc: "whimwren_user_project_list_v2" | "whimwren_user_project_mutate_v2",
   input: Record<string, unknown>,
   receivedPayloadHash?: string,
   trace?: NativeReadTrace | null,
@@ -3121,12 +3121,12 @@ async function handleProjectApi(request: Request, env: ContinuityEnv, trace?: Na
       if (value !== null) input[key] = key === "limit" ? Number(value) : value;
     }
     if (url.searchParams.get("include_dismissed") === "true") input.include_dismissed = true;
-    return json(await callUserProjectRpc(request, env, "clued_user_project_list_v2", input, undefined, trace), 200, corsHeaders(request));
+    return json(await callUserProjectRpc(request, env, "whimwren_user_project_list_v2", input, undefined, trace), 200, corsHeaders(request));
   }
   if (url.pathname === "/v1/projects" && request.method === "POST") {
     const { input, receivedPayloadHash } = await parseCanonicalBody(request);
     return json(
-      await callUserProjectRpc(request, env, "clued_user_project_mutate_v2", input, receivedPayloadHash),
+      await callUserProjectRpc(request, env, "whimwren_user_project_mutate_v2", input, receivedPayloadHash),
       200,
       corsHeaders(request),
     );
@@ -3135,7 +3135,7 @@ async function handleProjectApi(request: Request, env: ContinuityEnv, trace?: Na
   if (match && request.method === "PATCH") {
     const { input, receivedPayloadHash } = await parseCanonicalBody(request);
     return json(
-      await callUserProjectRpc(request, env, "clued_user_project_mutate_v2", {
+      await callUserProjectRpc(request, env, "whimwren_user_project_mutate_v2", {
         ...input,
         canonical_project_id: match[1],
       }, receivedPayloadHash),
@@ -3236,7 +3236,7 @@ async function handleRecordApi(request: Request, env: ContinuityEnv) {
     "/v1/decisions/supersede": "clued_user_decision_supersede",
     "/v1/evidence": "clued_user_evidence_ingest",
     "/v1/events": "clued_user_event_append",
-    "/v1/export": "clued_user_canonical_export_v2",
+    "/v1/export": "whimwren_user_canonical_export_v2",
   };
   const rpc = mutationRoutes[url.pathname];
   if (rpc && request.method === "POST") {
@@ -3550,7 +3550,7 @@ async function handleContinuityRequestInner(
               : input.action !== "list" && Object.keys(input).length !== 3)) throw new Error("Unavailable");
         if (finalReview) originalReviewInput = structuredClone(input);
         const issuerHash = await sha256(issuer);
-        const rpc = async (value: Record<string, unknown>) => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_native_recovery_v1", {
+        const rpc = async (value: Record<string, unknown>) => await supabaseRequest(env, "/rest/v1/rpc/whimwren_storage_native_recovery_v1", {
           method: "POST", userToken: token, redirect: "manual", signal: AbortSignal.timeout(10000),
           body: JSON.stringify({ p_issuer_hash: issuerHash, p_input: value }),
         }) as Record<string, unknown>;
@@ -3562,7 +3562,7 @@ async function handleContinuityRequestInner(
         const ownerStatus = await inspectOriginalRecovery();
         originalOwnerStatus = ownerStatus;
         reportRecoveryDiagnostic = async (pinned, diagnostic) => {
-          const result = await supabaseRequest(env, "/rest/v1/rpc/clued_storage_scheduled_recovery_v2", {
+          const result = await supabaseRequest(env, "/rest/v1/rpc/whimwren_storage_scheduled_recovery_v2", {
             method: "POST", redirect: "manual", signal: AbortSignal.timeout(10000),
             body: JSON.stringify({ p_issuer_hash: issuerHash, p_input: { ...pinned, action: "report", diagnostic } }),
           }) as Record<string, unknown>;
@@ -3580,7 +3580,7 @@ async function handleContinuityRequestInner(
           try {
             const refresh = await createStorageGoogleRefresh({ client_id: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID ?? "",
               client_secret: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_SECRET ?? "", vault: JSON.parse(env.WHIMWREN_STORAGE_VAULT_KEYS),
-              rpc: async value => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_refresh_worker_v1", {
+              rpc: async value => await supabaseRequest(env, "/rest/v1/rpc/whimwren_storage_refresh_worker_v1", {
                 method: "POST", body: JSON.stringify({ p_issuer_hash: issuerHash, p_input: value }), redirect: "manual", signal: AbortSignal.timeout(10000),
               }) as Record<string, unknown> });
             return (await refresh.run(refreshReference.connection_id, refreshReference.job_id)).status === "committed";
@@ -3595,7 +3595,7 @@ async function handleContinuityRequestInner(
             if (revalidate && (revalidate.base_version !== reviewOwnerStatus.base_version ||
                 revalidate.source_receipt_id !== reviewOwnerStatus.source_receipt_id)) throw new HttpError(409, "Review changed.");
             recoveryStage = "descriptor";
-            const descriptor = await supabaseRequest(env, "/rest/v1/rpc/clued_storage_native_recovery_load_v2", {
+            const descriptor = await supabaseRequest(env, "/rest/v1/rpc/whimwren_storage_native_recovery_load_v2", {
               method: "POST", userToken: token, redirect: "manual", signal: AbortSignal.timeout(10000),
               body: JSON.stringify({ p_issuer_secret: issuer, p_input: { ...reference, action: "recovery_load" } }),
             }) as Record<string, unknown>;
@@ -3605,7 +3605,7 @@ async function handleContinuityRequestInner(
             recoveryStage = "verification";
             const review = await createStorageRecoveryReview({ client_id: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID ?? "",
               vault: JSON.parse(env.WHIMWREN_STORAGE_VAULT_KEYS), descriptor, source_receipt_id: String(reviewOwnerStatus.source_receipt_id),
-              rpc: async value => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_scheduled_recovery_v2", {
+              rpc: async value => await supabaseRequest(env, "/rest/v1/rpc/whimwren_storage_scheduled_recovery_v2", {
                 method: "POST", redirect: "manual", signal: AbortSignal.timeout(10000),
                 body: JSON.stringify({ p_issuer_hash: issuerHash, p_input: value }),
               }) as Record<string, unknown> });
@@ -3657,7 +3657,7 @@ async function handleContinuityRequestInner(
         // Owner lookup above prevents the fixed issuer bridge from becoming a
         // cross-account recovery endpoint. This branch never calls the executor.
         const verifiedRpc = async (value: Record<string, unknown>) => await supabaseRequest(env,
-          "/rest/v1/rpc/clued_storage_cloud_worker_router_v2", {
+          "/rest/v1/rpc/whimwren_storage_cloud_worker_router_v2", {
             method: "POST", redirect: "manual", signal: AbortSignal.timeout(10000),
             body: JSON.stringify({ p_issuer_hash: issuerHash, p_input: value }),
           }) as Record<string, unknown>;
@@ -3691,7 +3691,7 @@ async function handleContinuityRequestInner(
           if (verifiedStatus.status !== "inspection_required" || verifiedStatus.job_id !== reference.job_id ||
               verifiedStatus.connection_id !== reference.connection_id || verifiedStatus.execution_permitted !== false)
             throw new Error("Unavailable");
-          accountDescriptor = await supabaseRequest(env, "/rest/v1/rpc/clued_storage_native_recovery_load_v2", {
+          accountDescriptor = await supabaseRequest(env, "/rest/v1/rpc/whimwren_storage_native_recovery_load_v2", {
             method: "POST", userToken: token, redirect: "manual", signal: AbortSignal.timeout(10000),
             body: JSON.stringify({ p_issuer_secret: issuer, p_input: { ...reference, action: "recovery_load" } }),
           }) as Record<string, unknown>;
@@ -3701,18 +3701,18 @@ async function handleContinuityRequestInner(
         const recovery = await createStorageCloudRecovery({ client_id: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID ?? "",
           vault: JSON.parse(env.WHIMWREN_STORAGE_VAULT_KEYS!),
           rpc: async value => value.action === "reconcile_before" ? await supabaseRequest(env,
-            "/rest/v1/rpc/clued_storage_scheduled_recovery_v2", {
+            "/rest/v1/rpc/whimwren_storage_scheduled_recovery_v2", {
               method: "POST", redirect: "manual", signal: AbortSignal.timeout(10000),
               body: JSON.stringify({ p_issuer_hash: issuerHash, p_input: value }),
             }) as Record<string, unknown> : rpc(value),
           report_expiring:true, report_diagnostic: reportRecoveryDiagnostic,
           ...(accountDescriptor?.status === "recovery_only" ? {
             verified: { descriptor: accountDescriptor, rpc: verifiedRpc },
-            current_registration: { rpc: async value => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_scheduled_recovery_v2", {
+            current_registration: { rpc: async value => await supabaseRequest(env, "/rest/v1/rpc/whimwren_storage_scheduled_recovery_v2", {
               method: "POST", redirect: "manual", signal: AbortSignal.timeout(10000),
               body: JSON.stringify({ p_issuer_hash: issuerHash, p_input: value }),
             }) as Record<string, unknown> },
-            absent: { rpc: async value => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_recovery_absent_v1", {
+            absent: { rpc: async value => await supabaseRequest(env, "/rest/v1/rpc/whimwren_storage_recovery_absent_v1", {
               method: "POST", redirect: "manual", signal: AbortSignal.timeout(10000),
               body: JSON.stringify({ p_issuer_hash: issuerHash, p_input: value }),
             }) as Record<string, unknown> },
@@ -3777,14 +3777,14 @@ async function handleContinuityRequestInner(
       try {
         const input = await parseBody(request), issuer = env.WHIMWREN_STORAGE_CONNECTOR_ISSUER;
         if (!issuer || issuer.length < 32 || !env.WHIMWREN_STORAGE_VAULT_KEYS) throw new Error("Unavailable");
-        const demand=await storageDemandRuntime(env,async prepared=>await supabaseRequest(env,"/rest/v1/rpc/clued_storage_owner_lifecycle_v1",{
+        const demand=await storageDemandRuntime(env,async prepared=>await supabaseRequest(env,"/rest/v1/rpc/whimwren_storage_owner_lifecycle_v1",{
           method:"POST",userToken:token,redirect:"manual",signal:AbortSignal.timeout(10000),
           body:JSON.stringify({p_issuer_hash:await sha256(issuer),p_input:{action:"prepare_credential",connection_id:prepared.connection_id,operation:"probe"}}),
         }) as Record<string,unknown>);
         const probe = await createStorageGoogleProbe({ client_id: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID ?? "",
           vault: JSON.parse(env.WHIMWREN_STORAGE_VAULT_KEYS),
           credential_preflight:demand ? connection=>demand.owner(user.id,connection,"probe") : undefined,
-          rpc: async value => await supabaseRequest(env, "/rest/v1/rpc/clued_storage_directory_probe_v1", {
+          rpc: async value => await supabaseRequest(env, "/rest/v1/rpc/whimwren_storage_directory_probe_v1", {
             method: "POST", userToken: token, redirect: "manual", signal: AbortSignal.timeout(10000),
             body: JSON.stringify({ p_issuer_hash: await sha256(issuer), p_input: value }),
           }) as Record<string, unknown>,
@@ -3823,9 +3823,9 @@ async function handleContinuityRequestInner(
           rpc: async (value: Record<string, unknown>) => {
             const callback = value.action === "claim" || value.action === "complete" || value.action === "inspect";
             return await supabaseRequest(env, recoveryStart
-              ? "/rest/v1/rpc/clued_storage_recovery_oauth_start_v2"
-              : callback ? "/rest/v1/rpc/clued_storage_oauth_callback_v2"
-              : "/rest/v1/rpc/clued_storage_oauth_v1", {
+              ? "/rest/v1/rpc/whimwren_storage_recovery_oauth_start_v2"
+              : callback ? "/rest/v1/rpc/whimwren_storage_oauth_callback_v2"
+              : "/rest/v1/rpc/whimwren_storage_oauth_v1", {
               method: "POST", userToken: token, redirect: "manual", signal: AbortSignal.timeout(10000),
               body: JSON.stringify(callback || recoveryStart
                 ? { p_issuer_secret: issuer, p_input: value }
@@ -3841,7 +3841,7 @@ async function handleContinuityRequestInner(
             const authorization = new URL(result.authorization_url);
             const state = authorization.searchParams.get("state");
             if (!state || !/^[A-Za-z0-9_-]{43}$/.test(state)) throw new Error("Invalid");
-            const marked = await supabaseRequest(env, "/rest/v1/rpc/clued_storage_recovery_auto_target_v1", {
+            const marked = await supabaseRequest(env, "/rest/v1/rpc/whimwren_storage_recovery_auto_target_v1", {
               method: "POST", userToken: token, redirect: "manual", signal: AbortSignal.timeout(10000),
               body: JSON.stringify({ p_issuer_secret: issuer, p_input: { action: "mark", state_hash: await sha256(state),
                 connection_id: input.connection_id, job_id: input.job_id } }),
@@ -3850,7 +3850,7 @@ async function handleContinuityRequestInner(
           }
         } else if (url.pathname.endsWith("/auto-target")) {
           if (Object.keys(input).length !== 1 || typeof input.state !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(input.state)) throw new Error("Invalid");
-          result = await supabaseRequest(env, "/rest/v1/rpc/clued_storage_recovery_auto_target_v1", {
+          result = await supabaseRequest(env, "/rest/v1/rpc/whimwren_storage_recovery_auto_target_v1", {
             method: "POST", userToken: token, redirect: "manual", signal: AbortSignal.timeout(10000),
             body: JSON.stringify({ p_issuer_secret: issuer, p_input: { action: "target", state_hash: await sha256(input.state) } }),
           });
@@ -3961,8 +3961,8 @@ async function handleContinuityRequestInner(
         // confirmation of one's current sharing, are separate RPCs, so the
         // source-pinned management functions stay unchanged.
         const attention = input.action === "digest_attention", accept = input.action === "digest_accept";
-        const result = await supabaseRequest(env, attention ? "/rest/v1/rpc/clued_storage_access_digest_attention_v1"
-          : accept ? "/rest/v1/rpc/clued_storage_access_digest_accept_v1" : "/rest/v1/rpc/clued_storage_owner_manage_v2", {
+        const result = await supabaseRequest(env, attention ? "/rest/v1/rpc/whimwren_storage_access_digest_attention_v1"
+          : accept ? "/rest/v1/rpc/whimwren_storage_access_digest_accept_v1" : "/rest/v1/rpc/whimwren_storage_owner_manage_v2", {
           method: "POST", userToken: token, body: JSON.stringify({ p_input: attention ? { action: "list" }
             : accept ? { action: "accept", artifact_id: input.artifact_id, observed_access: input.observed_access } : input }),
         }) as Record<string, unknown>;
@@ -3983,10 +3983,10 @@ async function handleContinuityRequestInner(
       // and the modify write level (P3); StorageNormalUse.v0.1 §8.2 normal use
       // and §7.3 hourly budgets (N4); the native trash batch confirmation (P5, §3.4 item 4).
       // The RPC checks the live auth session itself; never a Binding or service role.
-      const rpc = url.pathname === "/v1/storage/read-access" ? "clued_storage_read_access_v1"
-        : url.pathname === "/v1/storage/normal-use" ? "clued_storage_normal_use_v1"
-          : url.pathname === "/v1/storage/budget" ? "clued_storage_budget_v1"
-            : url.pathname === "/v1/storage/trash-confirmation" ? "clued_storage_trash_confirmation_v1" : "clued_storage_write_access_v1";
+      const rpc = url.pathname === "/v1/storage/read-access" ? "whimwren_storage_read_access_v1"
+        : url.pathname === "/v1/storage/normal-use" ? "whimwren_storage_normal_use_v1"
+          : url.pathname === "/v1/storage/budget" ? "whimwren_storage_budget_v1"
+            : url.pathname === "/v1/storage/trash-confirmation" ? "whimwren_storage_trash_confirmation_v1" : "whimwren_storage_write_access_v1";
       validateOrigin(request, env);
       const headers = { ...corsHeaders(request), "cache-control": "no-store" };
       if (env.WHIMWREN_STORAGE_ACCOUNT_V1 !== "true") return json({ error: "Not found." }, 404, headers);
@@ -4002,11 +4002,11 @@ async function handleContinuityRequestInner(
       } catch (error) {
         // N4: a stale CAS base or an out-of-bounds value is refused before any
         // receipt, so the page can say "not saved" instead of "unconfirmed".
-        const reason = rpc === "clued_storage_budget_v1" && error instanceof HttpError
+        const reason = rpc === "whimwren_storage_budget_v1" && error instanceof HttpError
           && (error.message === "storage_owner_version_conflict" || error.message === "storage_budget_out_of_bounds")
           ? error.message
           // A level switch is refused while the root has an unresolved job; the page says so.
-          : rpc === "clued_storage_write_access_v1" && error instanceof HttpError
+          : rpc === "whimwren_storage_write_access_v1" && error instanceof HttpError
             && error.message === "storage_root_has_unresolved_mutation" ? "storage_root_busy" : undefined;
         return json({ error: "Storage access operation unavailable.", ...(reason ? { reason } : {}) }, reason ? 409 : 403, headers);
       }
@@ -4049,7 +4049,7 @@ async function handleContinuityRequestInner(
       // The RPC independently checks auth.sessions. Never replace the native
       // user JWT with a service-role credential or a caller-selected owner ID.
       try {
-        const result = await supabaseRequest(env, url.pathname.endsWith("/refresh") ? "/rest/v1/rpc/clued_storage_refresh_manage_v1" : "/rest/v1/rpc/clued_storage_account_v1", {
+        const result = await supabaseRequest(env, url.pathname.endsWith("/refresh") ? "/rest/v1/rpc/whimwren_storage_refresh_manage_v1" : "/rest/v1/rpc/whimwren_storage_account_v1", {
           method: "POST", userToken: token, body: JSON.stringify({ p_input: input }),
         });
         return json(result, 200, { ...corsHeaders(request), "cache-control": "no-store" });
@@ -4089,7 +4089,7 @@ async function handleContinuityRequestInner(
         }
         if (action === "cancel_queued" && (!uuid.test(String(input.job_id)) ||
             !sha.test(String(input.request_digest)) || !uuid.test(String(input.submit_receipt_id)))) throw new Error("Invalid");
-        const result = await supabaseRequest(env, "/rest/v1/rpc/clued_storage_policy_transition_v2", {
+        const result = await supabaseRequest(env, "/rest/v1/rpc/whimwren_storage_policy_transition_v2", {
           method: "POST", userToken: token, redirect: "manual", signal: AbortSignal.timeout(10000),
           body: JSON.stringify({ p_issuer_hash: await sha256(issuer), p_input: input }),
         });
@@ -4117,7 +4117,7 @@ async function handleContinuityRequestInner(
         const token = bearerToken(request);
         if (!token || hasBindingTokenPrefix(token)) throw new HttpError(403, "Sign in as the context owner to manage access.");
         await requireSupabaseUser(request, env);
-        const result = await supabaseRequest(env, "/rest/v1/rpc/clued_development_owner_v14", {
+        const result = await supabaseRequest(env, "/rest/v1/rpc/whimwren_development_owner_v14", {
           method: "POST", userToken: token, body: JSON.stringify({ p_input: input }),
         });
         return json(result, 200, corsHeaders(request));

@@ -38,7 +38,7 @@ if (process.env.CLUED_STORAGE_RUNTIME_CHILD !== '1') {
     config: { name: 'storage-agent-runtime-fixture', compatibilityDate: '2026-08-23', compatibilityFlags: ['nodejs_compat'],
       manifest: { mainModule: 'worker.js', modules: { 'worker.js': { type: 'esm', contents: outputFiles[0].text } } } },
     dev: { outboundService: { type: 'fetcher', handler: async request => {
-      assert.equal(request.url, 'https://db.example.invalid/rest/v1/rpc/clued_storage_jobs_v1');
+      assert.equal(request.url, 'https://db.example.invalid/rest/v1/rpc/whimwren_storage_jobs_v1');
       assert.equal(request.headers.get('authorization'), 'Bearer test-worker-gateway');
       const body = await request.json(); calls.push(body);
       assert.equal(body.p_token_hash, createHash('sha256').update(token).digest('hex'));

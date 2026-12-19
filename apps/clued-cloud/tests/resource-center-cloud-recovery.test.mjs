@@ -157,7 +157,7 @@ test('native recovery HTTP accepts only original IDs, preserves native JWT plus 
   globalThis.fetch=async(url,init)=>{
     if(String(url).endsWith('/auth/v1/user'))return Response.json({id:f.d.owner_id});
     if(String(url).startsWith(env.SUPABASE_URL)) {
-      assert.equal(String(url),env.SUPABASE_URL+'/rest/v1/rpc/clued_storage_native_recovery_v1');
+      assert.equal(String(url),env.SUPABASE_URL+'/rest/v1/rpc/whimwren_storage_native_recovery_v1');
       assert.equal(new Headers(init.headers).get('authorization'),'Bearer native-fixture');
       assert.equal(init.redirect,'manual');assert.ok(init.signal);
       const body=JSON.parse(init.body);assert.match(body.p_issuer_hash,/^[a-f0-9]{64}$/);assert.notEqual(body.p_issuer_hash,issuer);
@@ -208,17 +208,17 @@ test('account-policy recovery uses native Owner preflight, read-only descriptor 
       assert.equal(init.redirect,'manual');assert.ok(init.signal);
       const body=JSON.parse(init.body),rpc=String(url).split('/').pop();calls.push({rpc,action:body.p_input.action});
       assert.equal(new Headers(init.headers).get('authorization'),
-        'Bearer '+(rpc==='clued_storage_cloud_worker_router_v2'?'test-worker-gateway':'native-fixture'));
-      if(rpc==='clued_storage_native_recovery_v1'){
+        'Bearer '+(rpc==='whimwren_storage_cloud_worker_router_v2'?'test-worker-gateway':'native-fixture'));
+      if(rpc==='whimwren_storage_native_recovery_v1'){
         assert.equal(body.p_input.action,'recovery_inspect');
         return Response.json({...ref,status:'started',request_digest:'a'.repeat(64),intent_id:ids.intent,
           receipt_id:ids.receipt,execution_permitted:false});
       }
-      if(rpc==='clued_storage_native_recovery_load_v2'){
+      if(rpc==='whimwren_storage_native_recovery_load_v2'){
         assert.equal(body.p_issuer_secret,issuer);assert.deepEqual(body.p_input,{...ref,action:'recovery_load'});
         return Response.json(f.d);
       }
-      assert.equal(rpc,'clued_storage_cloud_worker_router_v2');
+      assert.equal(rpc,'whimwren_storage_cloud_worker_router_v2');
       assert.match(body.p_issuer_hash,/^[a-f0-9]{64}$/);
       if(body.p_input.action==='verified_inspect')return Response.json({...ref,status:'inspection_required',execution_permitted:false});
       if(body.p_input.action==='verified_record'){
@@ -286,6 +286,6 @@ test('Owner recovery start and callback inspect use the secret-bound account-pol
       body:JSON.stringify({state:'a'.repeat(43)})}),env);
     assert.equal(inspect.status,200);assert.equal((await inspect.json()).execution_permitted,false);
     assert.deepEqual(calls.map(x=>x.rpc),[
-      'clued_storage_recovery_oauth_start_v2','clued_storage_recovery_oauth_start_v2','clued_storage_oauth_callback_v2']);
+      'whimwren_storage_recovery_oauth_start_v2','whimwren_storage_recovery_oauth_start_v2','whimwren_storage_oauth_callback_v2']);
   } finally {globalThis.fetch=before;}
 });
