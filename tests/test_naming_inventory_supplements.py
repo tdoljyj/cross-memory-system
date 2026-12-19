@@ -13,7 +13,17 @@ import unittest
 
 
 REPO = Path(__file__).resolve().parents[1]
-NAMING = REPO / 'artifacts/clued-validation/structure-freeze-prep/naming'
+
+
+def archived_first(relative):
+    """B8-A1 过渡：artifacts/** 可能已挪进 archive/（逐文件判断）；先找 archive/X，不存在再用 X。"""
+    for candidate in (Path('archive') / relative, Path(relative)):
+        if (REPO / candidate).exists():
+            return REPO / candidate
+    return REPO / relative
+
+
+NAMING = archived_first('artifacts/clued-validation/structure-freeze-prep/naming')
 SPEC = importlib.util.spec_from_file_location(
     'supplement_consolidator', REPO / 'scripts/clued-naming-inventory-consolidate.py')
 consolidator = importlib.util.module_from_spec(SPEC)
