@@ -16,8 +16,8 @@ function fixture({running=false,publication=false,markerVisible=true,failCheck=f
     const method=init.method??'GET',body=init.body?JSON.parse(init.body):null;
     calls.push({url:String(url),method,body});
     let data={},status=200;
-    if(String(url).includes('/rest/v1/rpc/clued_work_claims_active_v1'))data={status:'ok',active_work_claims:[]};
-    else if(String(url).includes('/rest/v1/rpc/clued_work_verify_v1')){
+    if(String(url).includes('/rest/v1/rpc/whimwren_work_claims_active_v1'))data={status:'ok',active_work_claims:[]};
+    else if(String(url).includes('/rest/v1/rpc/whimwren_work_verify_v1')){
       const input=body.p_input;
       if(input.action==='revocations_contexts')data={status:'ok',context_keys:['global'],next_cursor:null};
       else if(input.action==='revocations_list')data={status:'ok',revocations:[{outbox_id:'outbox',claim_id:'claim',
@@ -146,7 +146,7 @@ test('durable context and outbox cursors drain every page without relying on liv
         next_outbox_cursor:first?id(100):null,next_publication_cursor:null});
     }
     if(input?.action==='revocation_ack'){acknowledged.push(input.outbox_id);return ok({status:'committed'});}
-    assert.equal(String(url).includes('clued_work_claims_active_v1'),false);
+    assert.equal(String(url).includes('whimwren_work_claims_active_v1'),false);
     return f.fetchImpl(url,init);
   };
   const result=await revokeHandover({env:environment,workspace,fetchImpl});
