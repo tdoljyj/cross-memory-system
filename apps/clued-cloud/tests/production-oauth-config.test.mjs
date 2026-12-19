@@ -110,6 +110,55 @@ test('6 each tool flag lost in the rename must be the exact string true', async 
   }
 });
 
+// 489152fa B6 PR-6a: the whimwren.com slot is inert until configured, then all-or-nothing.
+const COM_ORIGIN = 'WHIMWREN_COM_OAUTH_ORIGIN';
+const COM_KV = 'WHIMWREN_COM_OAUTH_KV';
+const comKv = () => [{ binding: 'OAUTH_KV', id: 'd7e56a5789854d42b191333d8b545a97' },
+  { binding: 'WHIMWREN_ALT_OAUTH_KV', id: '84dba66392314bbf82856574f85122fc' },
+  { binding: COM_KV, id: 'a'.repeat(32) }];
+const withBindings = (vars, kv_namespaces) => JSON.stringify({ name: 'whimwren-cloud', vars, kv_namespaces });
+
+test('7 an unconfigured whimwren.com slot passes and changes nothing', async () => {
+  const verify = await verifier();
+  assert.deepEqual(verify(text(valid().vars)), { name: 'whimwren-cloud', vars: valid().vars });
+  assert.deepEqual(verify(withBindings(valid().vars, comKv().slice(0, 2))),
+    { name: 'whimwren-cloud', vars: valid().vars, kv_namespaces: comKv().slice(0, 2) });
+});
+
+test('8 the whimwren.com slot is all-or-nothing: a partial configuration is refused', async () => {
+  // Its three variables are WHIMWREN_COM_OAUTH_ORIGIN, WHIMWREN_COM_OAUTH_KV and the issuer token,
+  // which is a secret and never appears in this file. Origin without the binding is refused...
+  await blocked(withBindings({ ...valid().vars, [COM_ORIGIN]: 'https://whimwren.com' }, comKv().slice(0, 2)),
+    `production_release_blocked:com_oauth_kv_missing:${COM_KV}`);
+  // ...and the binding without the origin is refused too.
+  await blocked(withBindings(valid().vars, comKv()),
+    `production_release_blocked:com_oauth_origin_missing:${COM_ORIGIN}`);
+  // Both together are accepted.
+  const verify = await verifier();
+  const complete = { ...valid().vars, [COM_ORIGIN]: 'https://whimwren.com' };
+  assert.equal(verify(withBindings(complete, comKv())).vars[COM_ORIGIN], 'https://whimwren.com');
+});
+
+test('9 a whimwren.com origin that is not an exact https origin is refused', async () => {
+  const base = 'https://whimwren.com';
+  for (const value of [base + '/', base + '/mcp', base + '?query=1', base + '#fragment', 'http://whimwren.com',
+    'https://user:password@whimwren.com', 'https://WHIMWREN.com', 'whimwren.com', '', null, 42]) {
+    await blocked(withBindings({ ...valid().vars, [COM_ORIGIN]: value }, comKv()),
+      `production_release_blocked:com_oauth_origin_invalid:${COM_ORIGIN}`);
+  }
+  const missing = { ...valid().vars };
+  delete missing[COM_ORIGIN];
+  await blocked(withBindings(missing, comKv()), `production_release_blocked:com_oauth_origin_missing:${COM_ORIGIN}`);
+});
+
+test('10 a whimwren.com origin equal to the main or alternate issuer is refused', async () => {
+  const base = valid().vars;
+  for (const value of [base.WHIMWREN_OAUTH_ORIGIN, base.WHIMWREN_ALT_OAUTH_ORIGIN]) {
+    await blocked(withBindings({ ...base, [COM_ORIGIN]: value }, comKv()),
+      `production_release_blocked:oauth_origin_not_distinct:${COM_ORIGIN}`);
+  }
+});
+
 test('a config that is not valid JSONC is refused before anything is read from it', async () => {
   const verify = await verifier();
   assert.throws(() => verify('{ "vars": '), { message: 'production_release_blocked:wrangler_config_invalid' });
