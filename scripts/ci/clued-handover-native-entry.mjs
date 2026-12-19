@@ -35,7 +35,7 @@ const CONTEXT_KEYS=['schema','task_id','repository','repository_id','actor_id','
   'event_name','workflow_path','workflow_sha','head_sha','ref','job_key','run_id','run_attempt','phase','input_class'];
 const QUALIFIER='.github/workflows/clued-handover-external-qualification.yml';
 const IDLE='.github/workflows/clued-handover-disposable-idle.yml';
-const CONTROL='.github/workflows/clued-native617-admission-dispatch.yml';
+const CONTROL='.github/workflows/whimwren-native617-admission-dispatch.yml';
 const INPUTS=freeze({
   'source-only':['job-token'],'idle':['job-token'],'control':['job-token','clued-admission-token'],
   'register':['pg-url'],'publish':['job-token','app516','pg-url','fixture-proof'],

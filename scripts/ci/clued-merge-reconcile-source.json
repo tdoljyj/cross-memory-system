@@ -9,8 +9,8 @@
   "runnerHookException": false,
   "hostQualification": "separate_required",
   "workflow": {
-    "path": ".github/workflows/clued-merge-reconcile.yml",
-    "sha256": "11d4b72a9f330801bdb44d3bd8a5b6c411cd328b02a6946ab9ada7485ec7dbf3"
+    "path": ".github/workflows/whimwren-merge-reconcile.yml",
+    "sha256": "1eb99883b757ee1ddd505fbbb768cf86abe53734b5aa2386fe53429e1ffcb5f6"
   },
   "role": {
     "id": "reconcile",

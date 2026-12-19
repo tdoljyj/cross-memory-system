@@ -3,7 +3,7 @@
   "repository": "tdoljyj/cross-memory-system",
   "default_branch": "main",
   "source": {
-    "file": ".github/workflows/clued-standard-runner-actor-qualification.yml",
+    "file": ".github/workflows/whimwren-standard-runner-actor-qualification.yml",
     "source_yaml": "name: Clued standard runner qualification and maintenance installation\n\non:\n  workflow_dispatch:\n    inputs:\n      admission_run_id:\n        description: Exact existing dispatch admission for this Source/ref/claim\n        required: true\n        type: string\n      node_id:\n        description: Closed requested row selector; never execution authority\n        required: true\n        type: choice\n        options:\n          - desk-w-591-windows-runner-caches\n          - turing-windows-runner-caches\n\npermissions:\n  contents: read\n\nconcurrency:\n  group: clued-standard-runner-actor-once\n  cancel-in-progress: false\n\njobs:\n  admission-gate:\n    name: admission-gate\n    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]\n    timeout-minutes: 10\n    permissions:\n      actions: read\n      checks: read\n      contents: read\n      pull-requests: read\n    outputs:\n      admitted: ${{ steps.gate.outputs.admitted }}\n    steps:\n      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683\n        with:\n          persist-credentials: false\n          ref: ${{ github.event.repository.default_branch }}\n      - name: Configure job temporary storage\n        uses: ./.github/actions/ci-temporary-storage\n      - id: gate\n        env:\n          GITHUB_TOKEN: ${{ github.token }}\n        run: node scripts/ci/clued-work-admission.mjs --mode gate\n\n  qualify-company:\n    name: standard-runner-actor-company\n    needs: admission-gate\n    if: needs.admission-gate.outputs.admitted == 'true' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor_id == '52366662' && github.triggering_actor == github.repository_owner && inputs.node_id == 'desk-w-591-windows-runner-caches'\n    runs-on: [self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-node24, cap-python312, site-company]\n    timeout-minutes: 15\n    permissions:\n      contents: read\n      id-token: write\n    steps:\n      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683\n        with:\n          persist-credentials: false\n          ref: ${{ github.sha }}\n      - name: Configure job temporary storage\n        uses: ./.github/actions/ci-temporary-storage\n      - name: Run the exact admitted standard-runner actor adapter\n        shell: powershell\n        run: |\n          $ErrorActionPreference = 'Stop'\n          & node scripts/runner/qualify-standard-runner-actor.mjs --execute\n          exit $LASTEXITCODE\n\n  qualify-home:\n    name: standard-runner-actor-home\n    needs: admission-gate\n    if: needs.admission-gate.outputs.admitted == 'true' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor_id == '52366662' && github.triggering_actor == github.repository_owner && inputs.node_id == 'turing-windows-runner-caches'\n    runs-on: [self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-node24, cap-python312, site-home]\n    timeout-minutes: 15\n    permissions:\n      contents: read\n      id-token: write\n    steps:\n      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683\n        with:\n          persist-credentials: false\n          ref: ${{ github.sha }}\n      - name: Configure job temporary storage\n        uses: ./.github/actions/ci-temporary-storage\n      - name: Run the exact admitted standard-runner actor adapter\n        shell: powershell\n        run: |\n          $ErrorActionPreference = 'Stop'\n          & node scripts/runner/qualify-standard-runner-actor.mjs --execute\n          exit $LASTEXITCODE\n",
     "definition": {
       "name": "Clued standard runner qualification and maintenance installation",
@@ -188,7 +188,7 @@
         "standard_runner_self_s4u_qualification_once",
         "standard_runner_self_s4u_maintenance_install_once"
       ],
-      "file": ".github/workflows/clued-standard-runner-actor-qualification.yml",
+      "file": ".github/workflows/whimwren-standard-runner-actor-qualification.yml",
       "workflow_blob": "d752e91ae501313396163df277883d2d02fa100e",
       "source_sha256": "9414d76960d096e786738c4470bcf32dd3e50ab2999eea59c922473436034b1d",
       "workflow_definition_sha256": "7c358827de892ad23968740464cc4390a7773450be6ec8de17317126c6898609",
@@ -337,7 +337,7 @@
   ],
   "adapter": {
     "path": "scripts/runner/qualify-standard-runner-actor.mjs",
-    "sha256": "c2dd12444ae93439e0009acef45b4e4d436ff71db5c8e21c61ebdb880f6ccb12"
+    "sha256": "0413c97ec6ce0a61bd9146fbefb755c303a4fe838865ad6244ea0485c92a5df7"
   },
   "tool_epoch": {
     "delivery_manifest_sha256": "f52a721bf5b1b6e75f536f26adcec054ee655f8b9c87652671e46f7c554402e0",
