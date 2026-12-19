@@ -1,3 +1,4 @@
+// 任务 80bf3cc0：红且落后 main 自愈实测探针（只加此行注释，不改行为）。
 // 任务 889bc340（PLAN-cebb0699 方案 B）：hostedBeat 每一步之后把 {step, action, reason, batch, members} 追加写进 GITHUB_STEP_SUMMARY，
 // “拍成功但没组批”（#1620 空等 15 分钟）能从摘要直接读到原因。写失败只跳过，不改拍的结论；没设 GITHUB_STEP_SUMMARY 不写。
 // 修前：hostedBeat 不写摘要，第一条用例红；护栏两条修前修后都绿。
