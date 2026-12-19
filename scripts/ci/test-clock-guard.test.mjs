@@ -327,7 +327,7 @@ function repository(files) {
   git('init', '-q');
   git('add', '-A');
   git('commit', '-q', '-m', 'base');
-  return { root, base: git('rev-parse', 'HEAD') };
+  return { root, base: git('rev-parse', 'HEAD'), git };
 }
 const write = (root, name, text) => {
   mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
@@ -359,6 +359,50 @@ test('the debt list only shrinks: a new line, more hits, a gone or clean file ea
   // Unsorted or repeated lines.
   assert.deepEqual(parseDebt('b\na\n').problems, [`${DEBT_FILE}: keep the lines sorted`]);
   assert.deepEqual(parseDebt('a\na\n').problems, [`${DEBT_FILE}: a file is listed twice`]);
+});
+
+// The fixture texts are split the way the file's other fixtures are, so the static scan does not count them here.
+const clockRead = `Date.${'now'}()`;
+const listedFixture = (uses) => `${header}test('x', () => {\n  assert.ok(${Array.from({ length: uses }, () => clockRead).join(' + ')});\n});\n`;
+
+// A repository moved its listed test with git mv: the base commit's list names the old path only. The same line of debt
+// under a new name is not a growth; the base's copy it is compared with is the old path's.
+test('a listed file renamed with git mv and the list moved with it is the same debt, not a growth', () => {
+  const { root, base, git } = repository({ [DEBT_FILE]: 'test/old.test.mjs\n', 'test/old.test.mjs': listedFixture(1) });
+  assert.deepEqual(debtVerdict({ root, base }).problems, []);
+  mkdirSync(path.join(root, 'test/archive'), { recursive: true }); // git mv does not make the directory
+  git('mv', 'test/old.test.mjs', 'test/archive/new.test.mjs');
+  write(root, DEBT_FILE, 'test/archive/new.test.mjs\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'move the listed test under archive/');
+  assert.deepEqual(debtVerdict({ root, base }).problems, []);
+  // The hits are still compared with the base's copy, read under the old path: a use added there is a growth.
+  write(root, 'test/archive/new.test.mjs', listedFixture(2));
+  assert.deepEqual(debtVerdict({ root, base }).problems,
+    ['test/archive/new.test.mjs: real-clock uses grew from 1 to 2; a listed file only sheds them']);
+});
+
+// Only a rename counts: a file the base list does not name and git does not call a rename of a listed file is growth.
+test('a new line that is no rename, a copy or a rewrite past the similarity threshold each still fail as growth', () => {
+  const grew = (file) => `${file}: test-clock debt grew (the base commit's ${DEBT_FILE} does not list it); fix the test instead`;
+  const { root, base } = repository({ [DEBT_FILE]: 'test/a.test.mjs\n', 'test/a.test.mjs': listedFixture(1) });
+  // A new file, nothing in the base to have moved it from.
+  write(root, 'test/added.test.mjs', listedFixture(1));
+  write(root, DEBT_FILE, 'test/a.test.mjs\ntest/added.test.mjs\n');
+  assert.deepEqual(debtVerdict({ root, base }).problems, [grew('test/added.test.mjs')]);
+  // A copy: the base file is still there, so git sees an addition (renames only, not copies).
+  write(root, 'test/copied.test.mjs', listedFixture(1));
+  write(root, DEBT_FILE, 'test/a.test.mjs\ntest/copied.test.mjs\n');
+  assert.deepEqual(debtVerdict({ root, base }).problems, [grew('test/copied.test.mjs')]);
+  // Moved with git mv, then rewritten past the default similarity threshold: a delete and an add, not a rename.
+  const filler = (tag) => Array.from({ length: 60 }, (_, i) => `export const ${tag}${i} = '${tag}-${i}-${'x'.repeat(20)}';\n`).join('');
+  const moved = repository({ [DEBT_FILE]: 'test/rewritten.test.mjs\n', 'test/rewritten.test.mjs': `${listedFixture(1)}${filler('before')}` });
+  moved.git('mv', 'test/rewritten.test.mjs', 'test/moved.test.mjs');
+  write(moved.root, 'test/moved.test.mjs', `${listedFixture(1)}${filler('after')}`);
+  write(moved.root, DEBT_FILE, 'test/moved.test.mjs\n');
+  moved.git('add', '-A');
+  moved.git('commit', '-q', '-m', 'moved and rewritten');
+  assert.deepEqual(debtVerdict({ root: moved.root, base: moved.base }).problems, [grew('test/moved.test.mjs')]);
 });
 
 test('a listed test without a use of its own stays listed while it imports a listed file; once that file is clear, its line goes', () => {

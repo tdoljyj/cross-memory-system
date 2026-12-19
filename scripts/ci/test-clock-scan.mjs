@@ -6,6 +6,8 @@
 //   debtVerdict     the debt list (config/test-clock-debt.txt) and the static rules:
 //                   - the list only shrinks: a line the base commit's list does not have, a listed file with more hits than
 //                     at the base commit, a listed file that is gone or has no hit left (remove the line) are each a problem;
+//                     a listed file renamed since the base (renamesFrom: git diff -M, a rename only, not a copy or a
+//                     rewrite) is looked up under the old path it was moved from: the same line of debt, moved;
 //                     a listed test with no hit of its own that imports a listed file with one keeps its line (it runs
 //                     that file's debt: the guard lets a listed helper through only for a listed test);
 //                     the caller gives the base commit: none given is a problem (the comparison may not quietly stop),
@@ -170,6 +172,24 @@ function commitExists(root, commit, git) {
   return out.status === 0;
 }
 
+// The renames between the base commit and the working tree: Map new path -> old path. Only what git itself calls a
+// rename (git diff -M, status R): a copy keeps its source and is not one, and content changed past the default
+// similarity threshold is a delete and an add, not a rename. A line the list moves with git mv is the same debt.
+export function renamesFrom(root, base, { git = spawnSync } = {}) {
+  const out = git('git', ['-C', root, 'diff', '-M', '--name-status', '-z', '--diff-filter=R', base],
+    { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (out.status !== 0) throw new Error(`git diff in ${root}: ${String(out.stderr || out.error?.message || '').trim()}`);
+  // -z: R<score>\0<old>\0<new>\0 (no quoting, no ambiguity for paths with spaces).
+  const fields = out.stdout.split('\0');
+  const renames = new Map();
+  for (let at = 0; at + 2 < fields.length; at += 3) {
+    if (!fields[at]) continue;
+    if (!/^R\d*$/.test(fields[at])) throw new Error(`git diff --name-status: unexpected status ${fields[at]}`);
+    renames.set(fields[at + 2], fields[at + 1]);
+  }
+  return renames;
+}
+
 // The allowlist: [{ file, kind, count, reason, ruling }]; each entry must match the scan's count of that kind exactly.
 export function allowProblems(entries, scanOf) {
   const problems = [];
@@ -227,6 +247,7 @@ export function debtVerdict({ root, base, git = spawnSync, untracked = true } = 
     return scans.get(file);
   };
   let baseList = null;
+  let renames = new Map();
   if (base === undefined) {
     // A missing base would quietly stop the comparison: the list could grow with every check green.
     problems.push('no base commit: the debt list cannot be compared; give the check the base commit (--base)');
@@ -239,13 +260,18 @@ export function debtVerdict({ root, base, git = spawnSync, untracked = true } = 
       // something git cannot give as a file is a failure, not a pass.
       if (text === null) problems.push(`the base commit's ${DEBT_FILE} is not a file: the debt list cannot be compared`);
       else if (text !== undefined) baseList = parseDebt(text).files;
+      if (baseList) renames = renamesFrom(root, base, { git });
     }
   }
   const listed = new Set(head.files);
-  const baseTexts = baseList ? readAtCommit(root, base, head.files.filter((file) => baseList.includes(file)), { git }) : new Map();
   const baseSet = new Set(baseList ?? []);
+  // The path the base's list and tree know a file by: itself, or (for a file renamed since the base) the old path it was
+  // moved from. A listed file moved with git mv is the same line of debt under a new name, not a new one.
+  const atBase = (file) => (baseSet.has(file) ? file : renames.get(file) ?? file);
+  const baseTexts = baseList ? readAtCommit(root, base, head.files.map(atBase).filter((file) => baseSet.has(file)), { git }) : new Map();
   for (const file of head.files) {
-    if (baseList && !baseSet.has(file)) {
+    const before = atBase(file);
+    if (baseList && !baseSet.has(before)) {
       problems.push(`${file}: test-clock debt grew (the base commit's ${DEBT_FILE} does not list it); fix the test instead`);
       continue;
     }
@@ -263,9 +289,9 @@ export function debtVerdict({ root, base, git = spawnSync, untracked = true } = 
       }
       continue;
     }
-    if (typeof baseTexts.get(file) === 'string') {
-      const before = debtHits(scanSource(baseTexts.get(file), testFileKind(file)));
-      if (hits > before) problems.push(`${file}: real-clock uses grew from ${before} to ${hits}; a listed file only sheds them`);
+    if (typeof baseTexts.get(before) === 'string') {
+      const had = debtHits(scanSource(baseTexts.get(before), testFileKind(file)));
+      if (hits > had) problems.push(`${file}: real-clock uses grew from ${had} to ${hits}; a listed file only sheds them`);
     }
   }
   const allowText = read(ALLOW_FILE);
