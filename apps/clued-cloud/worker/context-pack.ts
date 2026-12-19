@@ -16,7 +16,7 @@ export const TOKENIZER_TARGET = Object.freeze({
 
 // sha256 of JSON.stringify(ranks) for js-tiktoken 1.0.21 ranks/o200k_base
 // (pat_str, special_tokens and bpe_ranks). The installed package files are
-// also pinned by scripts/phase2-qualification/minimum-context-compiler/
+// also pinned by archive/scripts/phase2-qualification/minimum-context-compiler/
 // TokenizerBinding.json and verified in tests.
 export const O200K_RANKS_SHA256 = "de7eb511338b0e23589a3cae2dceb8dd66c2a9fd70dbf7ea778fd9df9f175d45";
 

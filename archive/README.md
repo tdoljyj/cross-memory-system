@@ -1,8 +1,8 @@
 # 历史归档（`archive/`）
 
 这里放的是 Whimwren 改名第 8 批（B8-A1，Task 489152fa）从现行树挪进来的历史文档与证据树，
-原相对路径整体保留（`docs/x` → `archive/docs/x`，`artifacts/x` → `archive/artifacts/x`，
-`scripts/x` → `archive/scripts/x`）。
+原相对路径整体保留（`docs/x` → `archive/docs/x`，`scripts/x` → `archive/scripts/x`）。
+`artifacts/**` 本段仍留原位，由第二段（B8-A1 part 2）再挪到 `archive/artifacts/**`。
 
 ## 冻结规则
 
@@ -26,7 +26,6 @@
 | `docs/clued-two-level-views/**` | `archive/docs/clued-two-level-views/**` | 两级五视图体系设计文档与快照 |
 | `docs/maintenance/beamingface-branding.md` | `archive/docs/maintenance/beamingface-branding.md` | BeamingFace 品牌维护记录 |
 | `docs/maintenance/kooyumi-ci-check-cutover.md` | `archive/docs/maintenance/kooyumi-ci-check-cutover.md` | KooYomi CI 检查切换记录 |
-| `artifacts/**`（除 `artifacts/clued-two-level-snapshots/**`） | `archive/artifacts/**` | 已发布验收证据（`artifacts/README.md`、`artifacts/clued-validation/**`、`artifacts/v17-audit-inputs-20260904/**`） |
 | `scripts/phase2-qualification/**` | `archive/scripts/phase2-qualification/**` | phase2 资格化控制器与运行材料 |
 
 ## 不挪的保留项（B8-B）

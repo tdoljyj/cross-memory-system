@@ -10,7 +10,7 @@ The user-approved design is v1.1; its Canonical decision is
 
 The earlier `context-ownership-publication-v11` publication/acceptance sequence is
 `SUPERSEDED_BEFORE_ACTIVATION` by
-`docs/execution-plans/context-ownership-publication-v11/SupersessionDecision_20260908.json`.
+`archive/docs/execution-plans/context-ownership-publication-v11/SupersessionDecision_20260908.json`（已归档）.
 Do not resume its old dual-consumer publication checklist, old Grant-minting release
 step, or old Worker release sequence as the active plan. A later production action
 applied `20260907172309_retire_context_ownership_publication_v11.sql`; read-only
