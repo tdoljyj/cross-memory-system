@@ -129,7 +129,7 @@ const REGISTERED_PRE_BOOTSTRAP = [
     "bootstrapIndex": 3,
     "guard_step_sha256": "273979e088d94cb400ee370a03d56520df0b6723c4e7f0a2284eb4e3fd77c903",
     "closure": {
-      "scripts/ci/clued-handover-native-entry.mjs": "6f6366e3ac098421ca2b1300fc299c17c5cc4bf439bec83adeae9fec69925b7f",
+      "scripts/ci/clued-handover-native-entry.mjs": "f5cd846e7cbf5cbb003e908590c07b0a63d05bcf3f770003dfaf605bac89313a",
       "config/clued-handover-native-entry-policy.json": "161217046e6df8267fd76ab80b898a62af615213e2d3ecb90292f8667a642dcf"
     },
     "lifecycle_effect": "read_only_qualification_guard_before_candidate_bootstrap",
@@ -145,23 +145,23 @@ const REGISTERED_PRE_BOOTSTRAP = [
     "bootstrapIndex": 3,
     "guard_step_sha256": "273979e088d94cb400ee370a03d56520df0b6723c4e7f0a2284eb4e3fd77c903",
     "closure": {
-      "scripts/ci/clued-handover-native-entry.mjs": "6f6366e3ac098421ca2b1300fc299c17c5cc4bf439bec83adeae9fec69925b7f",
+      "scripts/ci/clued-handover-native-entry.mjs": "f5cd846e7cbf5cbb003e908590c07b0a63d05bcf3f770003dfaf605bac89313a",
       "config/clued-handover-native-entry-policy.json": "161217046e6df8267fd76ab80b898a62af615213e2d3ecb90292f8667a642dcf"
     },
     "lifecycle_effect": "read_only_qualification_guard_before_candidate_bootstrap",
     "conditional_checkout_implied_by_guard": false
   },
   {
-    "file": "clued-native617-admission-dispatch.yml",
+    "file": "whimwren-native617-admission-dispatch.yml",
     "job": "admit",
     "lifecycle": "native617-read-guard-v1",
-    "workflow_sha256": "03528c7c651114476d596e16944643108743681024bc32a54760f8ad93dbe460",
-    "definition_sha256": "6feee13f778e83c15457e15d31c613bdd16d56c1c4d93f03a7b4368a55ca18d4",
+    "workflow_sha256": "72144bda60b3701dfaa3bd66591ff79e9308f94661a127a504b6369af46bee48",
+    "definition_sha256": "a08cb0ce70bcdb0760f1b62aa4b461beed6c2b3e09d8c0515a3e48504facdf0e",
     "guardIndex": 1,
     "bootstrapIndex": 3,
     "guard_step_sha256": "273979e088d94cb400ee370a03d56520df0b6723c4e7f0a2284eb4e3fd77c903",
     "closure": {
-      "scripts/ci/clued-handover-native-entry.mjs": "6f6366e3ac098421ca2b1300fc299c17c5cc4bf439bec83adeae9fec69925b7f",
+      "scripts/ci/clued-handover-native-entry.mjs": "f5cd846e7cbf5cbb003e908590c07b0a63d05bcf3f770003dfaf605bac89313a",
       "config/clued-handover-native-entry-policy.json": "161217046e6df8267fd76ab80b898a62af615213e2d3ecb90292f8667a642dcf"
     },
     "lifecycle_effect": "read_only_qualification_guard_before_candidate_bootstrap",

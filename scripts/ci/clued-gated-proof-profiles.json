@@ -4,14 +4,14 @@
   "future_workflows": [],
   "native617_pending_sources": [
     {
-      "file": ".github/workflows/clued-native617-admission-dispatch.yml",
+      "file": ".github/workflows/whimwren-native617-admission-dispatch.yml",
       "host_qualification": null,
       "purpose": "native617_free_entry_source_preparation",
       "registration_status": "PENDING_INDEPENDENT_SOURCE_REVIEW_HOST_NOT_QUALIFIED",
       "source_acceptance": null,
-      "source_sha256": "03528c7c651114476d596e16944643108743681024bc32a54760f8ad93dbe460",
+      "source_sha256": "72144bda60b3701dfaa3bd66591ff79e9308f94661a127a504b6369af46bee48",
       "source_yaml_lines": [
-"name: clued-native617-admission-dispatch",
+"name: whimwren-native617-admission-dispatch",
 "run-name: admit ${{ inputs.workflow }} ${{ inputs.ref }} ${{ inputs.claim_id }}",
 "",
 "# Work Claim Admission v0.1 §4.6, hand dispatch (Owner Decision 75abfe80,",
@@ -135,7 +135,7 @@
 "          retention-days: 90",
 ""
       ],
-      "workflow_blob": "b3bac281913f30e0a30ad2adba28e1c9e822e5a5",
+      "workflow_blob": "3ee9720e3816841fc595a3d7977125515d383bf2",
       "workflow_definition": {
         "jobs": {
           "admission-gate": {
@@ -255,7 +255,7 @@
             "timeout-minutes": 5
           }
         },
-        "name": "clued-native617-admission-dispatch",
+        "name": "whimwren-native617-admission-dispatch",
         "on": {
           "workflow_dispatch": {
             "inputs": {

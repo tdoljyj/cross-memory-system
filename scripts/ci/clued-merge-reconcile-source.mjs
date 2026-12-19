@@ -6,9 +6,9 @@ import {assertControllerIdentity} from './clued-merge-reconcile-host.mjs';
 import {readReconcileActivation} from './clued-merge-reconcile-gate.mjs';
 
 export const SOURCE_FILE='scripts/ci/clued-merge-reconcile-source.json';
-export const WORKFLOW_FILE='.github/workflows/clued-merge-reconcile.yml';
+export const WORKFLOW_FILE='.github/workflows/whimwren-merge-reconcile.yml';
 export const SOURCE_SCHEMA='clued.merge-reconcile-source/1';
-export const FIXED_WORKFLOW_SHA256='11d4b72a9f330801bdb44d3bd8a5b6c411cd328b02a6946ab9ada7485ec7dbf3';
+export const FIXED_WORKFLOW_SHA256='1eb99883b757ee1ddd505fbbb768cf86abe53734b5aa2386fe53429e1ffcb5f6';
 export const FIXED_ROLE_SHA256='66f0ab7a81fb3e6c6465d19434dde50474f30907a34593f3f0a2ed45121a2a9f';
 export const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const fail=(reason='invalid registration')=>{throw Error('MERGE_RECONCILE_SOURCE_UNQUALIFIED: '+reason);};
