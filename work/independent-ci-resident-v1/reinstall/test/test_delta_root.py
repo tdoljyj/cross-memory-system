@@ -39,6 +39,9 @@ def powershell_exe():
 
 def run_powershell(script):
     """One driver in a temporary file; each stdout line is one JSON answer (the entry bounds the whole command). No PowerShell: skip."""
+    if os.name != 'nt':
+        # The drivers use Windows-only pieces (drive C:, WindowsIdentity, ACLs); pwsh on Linux cannot run them.
+        raise unittest.SkipTest('Windows-only: the PowerShell drivers need drive C:, WindowsIdentity and NTFS ACLs')
     exe = powershell_exe()
     if not exe:
         raise unittest.SkipTest('no PowerShell on this machine (neither Windows PowerShell 5.1 nor pwsh)')
