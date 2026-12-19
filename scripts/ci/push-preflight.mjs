@@ -135,8 +135,11 @@ function git(root, args, spawn) {
   return String(run.stdout ?? '');
 }
 
+// 只看本次带进历史的新内容：新增、改动、类型变化（含内容有改的改名，按新增算）。原样改名（相似度 100%）与删除不算：
+// 内容早已在历史里，挪位置或删掉都不会让它“新进历史”（12-19 B8-A1 把 main 上已有的证据文件挪进 archive/ 被误拒）。
 export function junkFiles(root, range, { spawn = spawnSync } = {}) {
-  const names = git(root, ['log', '--format=', '--name-only', range], spawn).split(/\r?\n/).filter(Boolean);
+  const names = git(root, ['log', '--format=', '--name-only', '--find-renames=100%', '--diff-filter=ACMT', range], spawn)
+    .split(/\r?\n/).filter(Boolean);
   return [...new Set(names.filter((name) => JUNK_PATTERN.test(name)))].sort();
 }
 
