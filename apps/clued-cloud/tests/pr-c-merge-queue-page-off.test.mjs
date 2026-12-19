@@ -1,5 +1,5 @@
 // Task 53326f79 PR-C migration 3 (20261212050000): the merge queue page keeps only the train view
-// (clued_merge_train_view_v1); public.clued_merge_queue_v1 and public.clued_merge_queue_ordering_set_v1
+// (whimwren_merge_train_view_v1); public.clued_merge_queue_v1 and public.clued_merge_queue_ordering_set_v1
 // are dropped. merge_queue_ordering_v1 and the D3-D6 base stay.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -61,7 +61,7 @@ test('the merge queue page only reads the train view', () => {
   const source = readFileSync(new URL('../app/merge-queue/page.tsx', import.meta.url), 'utf8');
   assert.ok(!source.includes('clued_merge_queue_v1'), 'the page must not call clued_merge_queue_v1');
   assert.ok(!source.includes('clued_merge_queue_ordering_set_v1'), 'the page must not call clued_merge_queue_ordering_set_v1');
-  assert.ok(source.includes('clued_merge_train_view_v1'), 'the train view read stays');
+  assert.ok(source.includes('whimwren_merge_train_view_v1'), 'the train view read stays');
 });
 
 test('the two page RPCs are dropped and the ordering base stays', async () => {
