@@ -341,7 +341,7 @@ test('Worker gateway is additive, least privileged, and still requires a live Bi
     await t.test('the reviewed grant list covers live call sites and the retained heartbeat grant only', async () => {
       const workerFiles = (await fs.readdir(path.join(root, 'worker'))).filter(n => /\.(ts|mjs)$/.test(n));
       const sources = (await Promise.all(workerFiles.map(n => fs.readFile(path.join(root, 'worker', n), 'utf8')))).join('\n');
-      const mentioned = new Set(sources.match(/\bclued_[a-z0-9_]+\b/g));
+      const mentioned = new Set((sources.match(/\b(?:clued|whimwren)_[a-z0-9_]+\b/g) || []).map(toLegacy));
       // These names are Native calls or public tool names whose dispatch uses a successor RPC.
       const excluded = new Set(['whimwren_authorization_approve_v12','whimwren_authorization_deny_v12','whimwren_authorization_prepare_v12',
         'whimwren_canonical_export','whimwren_project_list','whimwren_project_mutate','whimwren_storage_directory_probe_v1',
