@@ -368,7 +368,7 @@ test('Windows 安装回执与启动器回读使用同一已校验的包身份 ' 
     '}',
     `Load-Functions ${ps(installer)} @('Write-New','Sha256File','Read-InstalledPackageIdentity','Write-ResidentInstallReceipt') | ForEach-Object { . ([scriptblock]::Create($_)) }`,
     `Load-Functions ${ps(template)} @('Parse-Json','Get-Key','Sha256Bytes','Read-FleetInstalledPackage') | ForEach-Object { . ([scriptblock]::Create($_)) }`,
-    `$ResidentRoot = ${ps(root)}; $PackageManifestSha256 = ${ps(hash('e'))}; $FleetInstalledPackageB64 = ${ps(identityB64)}`,
+    `$ResidentRoot = ${ps(root)}; $TargetRoot = $ResidentRoot; $PackageManifestSha256 = ${ps(hash('e'))}; $FleetInstalledPackageB64 = ${ps(identityB64)}`,
     `$pkg = @{ ciSourceManifestSha256 = ${ps(pkg.ciSourceManifestSha256)}; linux = @{sourceV2 = @{commit = ${ps(source.commit)}}} }`,
     '$identity = Read-InstalledPackageIdentity $FleetInstalledPackageB64 $pkg',
     '$receipt = [ordered]@{ upgradeOrdinal = 1; packageManifestSha256 = $PackageManifestSha256 }',
