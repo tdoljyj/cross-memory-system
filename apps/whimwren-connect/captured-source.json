@@ -14,8 +14,8 @@
     "extracted_module_sha256": "fe2677bd4f9c34ad467aa47e121e78877487126ae97004d04bb0e1f9c2c581c3"
   },
   "candidate": {
-    "revision": "0.2.16",
-    "module_sha256": "88e2c3073a980b671b30e3804059bce736ad52bd4b7a4b2d8d4335eeda8a3af9"
+    "revision": "0.2.17",
+    "module_sha256": "d6367784ffa32b00506ee35abb8f4f998ee4c5b148f9b24494d3e07bd244e2c6"
   },
   "bindings": [
     {
@@ -31,7 +31,7 @@
     }
   ],
   "predecessor_candidate": {
-    "revision": "0.2.15",
-    "module_sha256": "8af324adc8457d8e8fefcd32807d31eeb8e2a77e283eddbd4f9ad8127ff9f3ac"
+    "revision": "0.2.16",
+    "module_sha256": "88e2c3073a980b671b30e3804059bce736ad52bd4b7a4b2d8d4335eeda8a3af9"
   }
 }

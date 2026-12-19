@@ -527,6 +527,137 @@ test('PR-4 wire names: Whimwren headers and receipt prefix work while legacy nam
   }
 });
 
+// cf4aefd5 connect 0.2.17 (B8-C): when both the Whimwren and the Clued header name
+// are sent with different values, the read side refuses the header instead of
+// silently taking the current name's value. Every read site of these two pairs
+// treats an absent header as "no evidence", so a conflicting one must leave the
+// very same state as an absent one.
+async function mcpHeaderCase(wire) {
+  const f = fixture(), restoreRequest = workersRequestShim();
+  try {
+    const session = await create(f), id = session.request_id, challenge = session.challenge;
+    const key = 'req:' + id, stored = JSON.parse(f.rows.get(key));
+    stored.skill_verified_at = '2026-10-15T10:00:00.000Z';
+    f.rows.set(key, JSON.stringify(stored));
+    const activated = await f.run('/connect/api/activate/' + id, { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ challenge, host: 'WorkBuddy' }) });
+    assert.equal(activated.status, 200);
+    // No remembered host_requested: the wire headers are the only host source here.
+    const active = JSON.parse(f.rows.get(key));
+    delete active.host_requested;
+    f.rows.set(key, JSON.stringify(active));
+    globalThis.fetch = async (input, init) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      if (new URL(request.url).pathname === '/mcp') {
+        return Response.json({ jsonrpc: '2.0', id: 1, result: { content: [], structuredContent: { status: 'ok' }, isError: false } });
+      }
+      assert.equal(request.url, canonical + '/whimwren-agent.md');
+      return new Response(contract);
+    };
+    const response = await f.run(`/connect/mcp/kooyumi?request_id=${id}&challenge=${challenge}`, { method: 'POST', headers: {
+      Authorization: 'Bearer fixture-only', 'Content-Type': 'application/json', ...wire(id) },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'clued_session_resume', arguments: {} } }) });
+    const status = await (await f.run(`/connect/api/status/${id}?challenge=${challenge}`)).json();
+    const state = JSON.parse(f.rows.get(key));
+    return { response, status, state, id };
+  } finally { globalThis.fetch = originalFetch; restoreRequest(); }
+}
+
+test('B8-C: a single connect header name or two equal values still work, a conflicting pair is refused like a missing header', async () => {
+  const accepted = [
+    ['new names only', id => ({ 'X-Whimwren-Host': 'WorkBuddy', 'X-Whimwren-Activation': id })],
+    ['legacy names only', id => ({ 'X-Clued-Host': 'WorkBuddy', 'X-Clued-Activation': id })],
+    ['both names with equal values', id => ({ 'X-Whimwren-Host': 'WorkBuddy', 'X-Clued-Host': 'WorkBuddy',
+      'X-Whimwren-Activation': id, 'X-Clued-Activation': id })],
+  ];
+  for (const [label, wire] of accepted) {
+    const r = await mcpHeaderCase(wire);
+    assert.equal(r.response.status, 200, label);
+    assert.equal(r.status.evidence.host_activation, true, `${label}: the WorkBuddy activation gate still opens`);
+    assert.equal(r.status.ready, true, label);
+    assert.notEqual(r.state.host_activation_verified_at, undefined, label);
+  }
+  const missing = await mcpHeaderCase(() => ({}));
+  assert.equal(missing.status.evidence.host_activation, false, 'the header-less control never opens the gate');
+  assert.equal(missing.status.ready, false);
+  const otherId = '99999999-9999-4999-8999-999999999999';
+  const both = { 'X-Whimwren-Host': 'WorkBuddy', 'X-Clued-Host': 'WorkBuddy' };
+  const rejected = [
+    ['host header conflict, new value first', id => ({ 'X-Whimwren-Host': 'WorkBuddy', 'X-Clued-Host': 'Other',
+      'X-Whimwren-Activation': id, 'X-Clued-Activation': id })],
+    ['host header conflict, legacy value would have passed', id => ({ 'X-Whimwren-Host': 'Other', 'X-Clued-Host': 'WorkBuddy',
+      'X-Whimwren-Activation': id, 'X-Clued-Activation': id })],
+    ['activation header conflict, new value first', id => ({ ...both, 'X-Whimwren-Activation': id, 'X-Clued-Activation': otherId })],
+    ['activation header conflict, legacy value would have passed', id => ({ ...both, 'X-Whimwren-Activation': otherId, 'X-Clued-Activation': id })],
+  ];
+  for (const [label, wire] of rejected) {
+    const r = await mcpHeaderCase(wire);
+    assert.equal(r.response.status, 200, `${label}: the upstream tool response itself is unchanged`);
+    assert.equal(r.status.evidence.host_activation, false, `${label}: a conflicting header cannot satisfy the WorkBuddy activation gate`);
+    assert.equal(r.status.ready, false, label);
+    assert.equal(r.state.host, 'WorkBuddy', `${label}: a conflicting host header cannot rewrite the stored host`);
+    assert.equal(r.state.host_activation_verified_at, undefined, `${label}: no one-time activation evidence is written`);
+    assert.equal(r.state.ready_at, undefined, `${label}: no READY is signed`);
+    assert.equal(r.state.receipt_id, undefined, `${label}: no receipt is issued`);
+    assert.deepEqual(Object.keys(r.state).sort(), Object.keys(missing.state).sort(),
+      `${label}: exactly the state the same call leaves with no header at all`);
+  }
+});
+
+test('whimwren.com is a trusted third upstream origin while the default upstream stays the canonical origin', async () => {
+  const whimwren = 'https://whimwren.com';
+  const f = fixture(whimwren);
+  try {
+    const created = await create(f), key = 'req:' + created.request_id;
+    const state = JSON.parse(f.rows.get(key));
+    assert.equal(state.upstream_origin, whimwren);
+    assert.equal(state.upstream_resource, whimwren + '/mcp');
+    const skill = await f.run(`/connect/skill/${created.request_id}/${created.challenge}`);
+    assert.equal(skill.status, 200);
+    assert.equal(f.calls.at(-1).request.url, whimwren + '/whimwren-agent.md');
+    // Any other origin stays rejected before anything is stored or fetched.
+    f.env.WHIMWREN_UPSTREAM_ORIGIN = 'https://untrusted.example';
+    const before = f.calls.length;
+    const rejected = await f.run('/connect/api/request', { method: 'POST' });
+    assert.equal(rejected.status, 500);
+    assert.match(await rejected.text(), /invalid_upstream_origin/);
+    assert.equal(f.calls.length, before);
+    // Without the variable the default upstream is unchanged.
+    delete f.env.WHIMWREN_UPSTREAM_ORIGIN;
+    const fallback = await create(f);
+    assert.equal(JSON.parse(f.rows.get('req:' + fallback.request_id)).upstream_origin, canonical);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('an already stored whimwren.com upstream stays accepted for its MCP and skill audiences', async () => {
+  const whimwren = 'https://whimwren.com';
+  const f = fixture(whimwren);
+  try {
+    const session = await create(f), key = 'req:' + session.request_id;
+    const stored = JSON.parse(f.rows.get(key));
+    stored.upstream_origin = whimwren; stored.upstream_resource = whimwren + '/mcp';
+    f.rows.set(key, JSON.stringify(stored));
+    const seen = [];
+    globalThis.fetch = async (input, init) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      seen.push(request.url);
+      return request.url === whimwren + '/mcp'
+        ? Response.json({ error: 'authorization_required' }, { status: 401, headers: {
+          'www-authenticate': `Bearer resource_metadata="${whimwren}/.well-known/oauth-protected-resource/mcp"` } })
+        : new Response(contract);
+    };
+    const skill = await f.run(`/connect/skill/${session.request_id}/${session.challenge}`);
+    assert.equal(skill.status, 200);
+    const mcp = await f.run(`/connect/mcp?request_id=${session.request_id}&challenge=${session.challenge}`);
+    assert.equal(mcp.status, 401);
+    assert.equal(mcp.headers.get('www-authenticate'),
+      `Bearer resource_metadata="${whimwren}/.well-known/oauth-protected-resource/mcp"`);
+    const status = await f.run(`/connect/api/status/${session.request_id}?challenge=${session.challenge}`);
+    assert.equal(status.status, 200);
+    assert.deepEqual(seen, [whimwren + '/whimwren-agent.md', whimwren + '/mcp']);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 // 489152fa B6 PR-2: connect is built from its own source and does not import the
 // Cloud Worker, so its two served-path constants are compared here with the
 // single source in apps/clued-cloud/worker/served-paths.mjs.
