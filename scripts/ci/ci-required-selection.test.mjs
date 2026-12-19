@@ -878,7 +878,7 @@ for (const file of ['apps/clued-cloud/tests/fixtures/ci-connection-self-v1.json'
 // required jobs run only on main and S pushes, where place routes them (allocation.test.mjs ②).
 test('丁′ required-tests has no lost-run dispatch, no PR trigger and no gate; its heavy jobs follow place', () => {
   const text = readFileSync(path.join(ROOT, '.github/workflows/clued-required-tests.yml'), 'utf8');
-  assert.match(text, /\non:\n  push:\n    branches: \[main, clued-train\/staging, clued-train\/staging-hosted\]\n\n/);
+  assert.match(text, /\non:\n  push:\n    branches: \[main, clued-train\/staging, clued-train\/staging-hosted, whimwren-train\/staging, whimwren-train\/staging-hosted\]\n\n/);
   assert.doesNotMatch(text, /\n  (?:workflow_dispatch|pull_request|pull_request_target):|\n  admission-gate:\n/);
   for (const name of ['clued-cloud-tests', 'ci-suites', 'migration-verify']) {
     const job = text.slice(text.indexOf(`\n  ${name}:\n`) + 1).split(/\n  [a-z][a-z-]+:\n/)[0];
@@ -1823,7 +1823,7 @@ test('the required primaries have no conditional step that a run can skip, excep
     .steps.filter((step) => step.run !== undefined && step.condition !== null).map((step) => [step.name, step.condition]))]));
   assert.deepEqual(actual, expected);
   const workflow = readFileSync(path.join(ROOT, file), 'utf8');
-  const confirmation = /- name: Confirm merge train test failure\n *if: >-\n *\$\{\{ failure\(\) && steps\.test_verdict\.outputs\.terminal == 'true' &&\n *github\.event_name == 'push' && \(github\.ref == 'refs\/heads\/clued-train\/staging' \|\| github\.ref == 'refs\/heads\/clued-train\/staging-hosted'\) \}\}/g;
+  const confirmation = /- name: Confirm merge train test failure\n *if: >-\n *\$\{\{ failure\(\) && steps\.test_verdict\.outputs\.terminal == 'true' &&\n *github\.event_name == 'push' && \(github\.ref == 'refs\/heads\/clued-train\/staging' \|\| github\.ref == 'refs\/heads\/clued-train\/staging-hosted' \|\| github\.ref == 'refs\/heads\/whimwren-train\/staging' \|\| github\.ref == 'refs\/heads\/whimwren-train\/staging-hosted'\) \}\}/g;
   assert.equal([...workflow.matchAll(confirmation)].length, 3);
 });
 
@@ -2754,7 +2754,7 @@ test('the Windows job of the workflow selects and runs with the trusted selectio
       // Task 976a131c: the application dependencies a selected Windows suite needs (fleet-contract), as clued-required-tests.yml.
       'Select suites', APP_DEPS_STEP,
       'Select and run the suites declared for Windows', 'Confirm merge train test failure'], 'only the trusted selection flow runs');
-  assert.match(job, /failure\(\) && steps\.test_verdict\.outputs\.terminal == 'true' &&\n\s+github\.event_name == 'push' && \(github\.ref == 'refs\/heads\/clued-train\/staging' \|\| github\.ref == 'refs\/heads\/clued-train\/staging-hosted'\) \}\}/);
+  assert.match(job, /failure\(\) && steps\.test_verdict\.outputs\.terminal == 'true' &&\n\s+github\.event_name == 'push' && \(github\.ref == 'refs\/heads\/clued-train\/staging' \|\| github\.ref == 'refs\/heads\/clued-train\/staging-hosted' \|\| github\.ref == 'refs\/heads\/whimwren-train\/staging' \|\| github\.ref == 'refs\/heads\/whimwren-train\/staging-hosted'\) \}\}/);
   // Only the auxiliary steps may fail without failing the job: the cache warm-up and keeping the flaky record (庚′ 尾段).
   assert.deepEqual([...job.matchAll(/\n {6}- name: (.+)\n(?:(?! {6}- ).*\n)*? {8}continue-on-error: true\n/g)].map((m) => m[1]),
     ['Warm the default PowerShell module analysis cache', 'Keep the flaky record']);
@@ -2771,8 +2771,8 @@ test('the Windows job of the workflow selects and runs with the trusted selectio
 // own name, exactly as clued-required-tests.yml does (ADR 0018 §8; ADR 0032 "counted the same way").
 test('bors staging, Windows side: the train App push to clued-train/staging publishes ci-suites-windows', async () => {
   const text = readFileSync(WINDOWS_WORKFLOW, 'utf8');
-  assert.match(text, /\non:\n {2}push:\n {4}branches: \[main, clued-train\/staging, clued-train\/staging-hosted\]\n\n/);
-  assert.match(text, /group:.*startsWith\(github\.ref, 'refs\/heads\/clued-train\/'\) && github\.sha/);
+  assert.match(text, /\non:\n {2}push:\n {4}branches: \[main, clued-train\/staging, clued-train\/staging-hosted, whimwren-train\/staging, whimwren-train\/staging-hosted\]\n\n/);
+  assert.match(text, /group:.*startsWith\(github\.ref, 'refs\/heads\/clued-train\/'\) \|\| github\.ref == 'refs\/heads\/whimwren-train\/staging' \|\| github\.ref == 'refs\/heads\/whimwren-train\/staging-hosted'\) && github\.sha/);
   assert.match(text, /\n  cancel-in-progress: false\n/);
   const job = text.slice(text.indexOf('\n  ci-suites-windows-verdict:\n') + 1);
   const field = (name) => job.match(new RegExp(`^    ${name}: (.*)$`, 'm'))[1].replace(/^\$\{\{\s*|\s*\}\}$/g, '');
