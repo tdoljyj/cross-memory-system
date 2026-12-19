@@ -141,16 +141,10 @@
       "reason": "2 处：1 处 work_claim_pr_binding_input_invalid；1 处期望错误码 work_claim_pr_ref_invalid 实得 work_claim_pr_binding_input_invalid（校验次序变了，先查是否有意再改断言）"
     },
     {
-      "path": "artifacts/clued-validation/phase2-entry-preparation-20260908/**",
-      "kind": "archive",
-      "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
-      "reason": "验证证据包里的测试副本，字节随证据封存，不是活代码，不该运行或修改"
-    },
-    {
       "path": "archive/artifacts/clued-validation/phase2-entry-preparation-20260908/**",
       "kind": "archive",
       "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
-      "reason": "B8-A1 过渡：同上一条，旧路径挪进 archive/ 后的位置；新旧位置任一存在即可，旧条目保留到收尾 PR"
+      "reason": "验证证据包里的测试副本，字节随证据封存，不是活代码，不该运行或修改（B8-A1 已挪进 archive/）"
     },
     {
       "path": "development/contracts/context-authorization/evidence/**",
@@ -159,16 +153,10 @@
       "reason": "授权合同证据包里的测试与测试脚本副本（含 *-test.mjs 两个），字节随证据封存，不是活代码"
     },
     {
-      "path": "docs/execution-plans/phase2-structure-governance/step12-migration-20260907/execution-payload/**",
-      "kind": "archive",
-      "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
-      "reason": "执行计划文档里随附的执行载荷副本，字节随文档封存，不是活代码"
-    },
-    {
       "path": "archive/docs/execution-plans/phase2-structure-governance/step12-migration-20260907/execution-payload/**",
       "kind": "archive",
       "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
-      "reason": "B8-A1 过渡：同上一条，旧路径挪进 archive/ 后的位置；新旧位置任一存在即可，旧条目保留到收尾 PR"
+      "reason": "执行计划文档里随附的执行载荷副本，字节随文档封存，不是活代码（B8-A1 已挪进 archive/）"
     },
     {
       "path": "evals/kernel-next/v02-reference-core.test.mjs",
@@ -291,16 +279,10 @@
       "reason": "C2 首跑（--run-files clued-cloud，Windows）9 例 2 例报错：run_main 打开 /dev/null，Windows 上没有；Linux 上未跑过。文件字节被 config/clued-handover-external-acceptance.json（Owner 签名）钉住，不能在本批改；待开 Task 定：在 Linux 上验证后进 clued-cloud 的 Python 命令，或经重签改成 os.devnull"
     },
     {
-      "path": "scripts/phase2-qualification/**",
-      "kind": "archive",
-      "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
-      "reason": "Phase 2 资格验证的脚本与 history/<提交> 快照目录，已封存；其中的测试从没在必需检查里跑，整目录是否删除另议"
-    },
-    {
       "path": "archive/scripts/phase2-qualification/**",
       "kind": "archive",
       "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
-      "reason": "B8-A1 过渡：同上一条，旧路径挪进 archive/ 后的位置；新旧位置任一存在即可，旧条目保留到收尾 PR"
+      "reason": "Phase 2 资格验证的脚本与 history/<提交> 快照目录，已封存（B8-A1 已挪进 archive/）；其中的测试从没在必需检查里跑，整目录是否删除另议"
     },
     {
       "path": "tests/information-flow-parent-adapter.test.mjs",

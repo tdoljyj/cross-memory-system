@@ -15,30 +15,6 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const LEGACY = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'main-entry-legacy.json'), 'utf8')).files;
 const SCRIPT = /\.(?:mjs|cjs|js)$/;
-// B8-A1 过渡：这 14 个位置逐段从旧路径 X 挪到 archive/X（逐文件判断）。清单与钉住的哈希新旧位置都认。
-export const ARCHIVED_LOCATIONS = [
-  'artifacts/README.md',
-  'artifacts/clued-validation/',
-  'artifacts/v17-audit-inputs-20260904/',
-  'docs/clued-two-level-views/',
-  'docs/execution-plans/',
-  'docs/history/',
-  'docs/maintenance/beamingface-branding.md',
-  'docs/maintenance/kooyumi-ci-check-cutover.md',
-  'docs/r3-gate0/',
-  'docs/r3-gate1/',
-  'docs/r3-gate3/',
-  'docs/r5-kernel/',
-  'docs/r5.1/',
-  'scripts/phase2-qualification/',
-];
-export function locationMirror(file) {
-  const archived = file.startsWith('archive/');
-  const bare = archived ? file.slice('archive/'.length) : file;
-  const covered = ARCHIVED_LOCATIONS.some((place) => (place.endsWith('/') ? bare.startsWith(place) : bare === place));
-  return covered ? (archived ? bare : 'archive/' + file) : null;
-}
-const locationsOf = (file) => [file, locationMirror(file)].filter(Boolean);
 
 // A line that compares argv[1] with something (the module's own URL, or a constant made from it) without
 // resolving links on either side. A file that also names import.meta.url is one that decides by itself whether it is the entry point.
@@ -79,13 +55,23 @@ test('no script decides by itself that it is the entry point with a comparison a
       return false; // tracked but not in this work tree
     }
   }).sort();
-  // B8-A1 过渡：清单与检出路径互认同义位置（旧位置或 archive/）。
-  const listed = new Set(LEGACY.flatMap(locationsOf));
+  // B8-A1 收尾：清单只登记 archive/ 位置，检出路径逐字对比。
+  const listed = new Set(LEGACY);
   const foundSet = new Set(found);
   assert.deepEqual(found.filter((file) => !listed.has(file)), [],
     'use `if (import.meta.main)` (Node 22.18 and later) so the script also runs behind a link; a new file may not use the comparison');
-  assert.deepEqual(LEGACY.filter((file) => !locationsOf(file).some((place) => foundSet.has(place))), [],
+  assert.deepEqual(LEGACY.filter((file) => !foundSet.has(file)), [],
     'these listed files no longer use the comparison (or are gone): remove them from scripts/ci/main-entry-legacy.json');
+});
+
+// B8-A1 收尾：14 处冻结位置已全部挪进 archive/，清单只登记 archive/ 位置；旧位置再出现脚本时按未登记报错。
+test('B8-A1 收尾：入口清单只登记 archive/ 位置，旧位置再出现脚本时检查报未登记', () => {
+  const archived = 'archive/docs/execution-plans/phase2-structure-governance/step07-projection-20260907/project-governance.mjs';
+  const old = archived.slice('archive/'.length);
+  assert.ok(LEGACY.includes(archived), '清单登记 archive/ 位置');
+  assert.ok(!LEGACY.includes(old), '清单不得再登记旧位置');
+  const found = ['docs/execution-plans/phase2-structure-governance/step07-projection-20260907/project-governance.mjs'];
+  assert.deepEqual(found.filter((file) => !new Set(LEGACY).has(file)), [old], '旧位置再出现脚本时检查按未登记报错');
 });
 
 // A link to a directory: a junction on Windows (no privilege needed), else a symlink.
@@ -146,7 +132,7 @@ export const buildsFileUrlByHand = (line) => /(['"`])file:\/\/+(?:\1|\$\{)/.test
 // remove the idiom, and no other content of that path is ever excused. An entry whose file has changed excuses nothing.
 export const FILE_URL_BY_HAND_PINNED = {
   // Accepted handover evidence; its bytes are pinned by config/clued-handover-external-acceptance.json.
-  'scripts/phase2-qualification/RuntimeMaterialPreparation/prepare.mjs': '44a756f6d8b44ad1465d8d6209f7d155469efa057035ac5850ab556ccc461539',
+  'archive/scripts/phase2-qualification/RuntimeMaterialPreparation/prepare.mjs': '44a756f6d8b44ad1465d8d6209f7d155469efa057035ac5850ab556ccc461539',
 };
 const SOURCE = /\.(?:mjs|cjs|js|jsx|ts|mts|cts|tsx)$/;
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -177,9 +163,7 @@ test('no source file builds a file: URL by hand; a pinned file is passed over on
       continue; // tracked but not in this work tree
     }
     if (!bytes.toString('utf8').split('\n').some(buildsFileUrlByHand)) continue;
-    // B8-A1 过渡：钉住的条目按旧路径登记，文件挪到 archive/ 后也认（同义位置）。
-    const pinned = locationsOf(file).map((place) => FILE_URL_BY_HAND_PINNED[place]).find((digest) => digest !== undefined);
-    if (pinned === sha256(bytes)) continue;
+    if (FILE_URL_BY_HAND_PINNED[file] === sha256(bytes)) continue;
     found.push(file);
   }
   assert.deepEqual(found, [], 'make the URL with pathToFileURL; ask for the entry point with `if (import.meta.main)`, or, where an older '

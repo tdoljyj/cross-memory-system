@@ -20,8 +20,8 @@ const CTRL = 'scripts/phase2-qualification/control-context-verifier-root6-window
 const OUT = 'artifacts/clued-validation/phase2-entry-preparation-20260908/root6-capacity';
 const V17 = 'artifacts/clued-validation/phase2-entry-preparation-20260908/bootstrap/root6-runtime-v17';
 
-// B8-A1 过渡：artifacts/** 与 scripts/phase2-qualification/** 逐段挪进 archive/（旧路径 X -> archive/X，
-// 逐文件判断）。文档与清单里记的仍是挪移前的路径；读文件时两个位置都认，先找 archive/X，不存在再用 X。
+// B8-A1 已归档：这 14 个位置的材料只在 archive/X 下。文档与清单里记的仍是挪移前的路径 X；
+// 读文件时一律换成 archive/X（walk 时路径键仍是挪移前的写法，只按内容哈希比对）。
 const ARCHIVED_LOCATIONS = [
   'artifacts/README.md',
   'artifacts/clued-validation/',
@@ -38,18 +38,13 @@ const ARCHIVED_LOCATIONS = [
   'docs/r5.1/',
   'scripts/phase2-qualification/',
 ];
-const locationMirror = rel => {
+const archived = rel => {
   const file = String(rel);
-  const bare = file.startsWith('archive/') ? file.slice('archive/'.length) : file;
-  const covered = ARCHIVED_LOCATIONS.some((place) => (place.endsWith('/') ? bare.startsWith(place) : bare === place));
-  return covered ? (file.startsWith('archive/') ? bare : 'archive/' + file) : null;
+  if (file.startsWith('archive/')) return file;
+  const covered = ARCHIVED_LOCATIONS.some((place) => (place.endsWith('/') ? file.startsWith(place) : file === place));
+  return covered ? 'archive/' + file : file;
 };
-const live = rel => [locationMirror(rel), String(rel)].find((candidate) => candidate && fs.existsSync(path.join(repo, candidate))) ?? String(rel);
-const liveDir = rel => {
-  const present = [locationMirror(live(rel)), live(rel)].find((candidate) => candidate && fs.existsSync(path.join(repo, candidate)));
-  return present ?? String(rel);
-};
-const read = rel => fs.readFileSync(path.join(repo, live(rel)));
+const read = rel => fs.readFileSync(path.join(repo, archived(rel)));
 const readJson = rel => JSON.parse(read(rel).toString('utf8'));
 const sha = x => crypto.createHash('sha256').update(x).digest('hex');
 const blobSha = b => crypto.createHash('sha1').update('blob ' + b.length + '\0').update(b).digest('hex');
@@ -271,7 +266,7 @@ test('changed_source_refs is exactly the reviewed root6 introduction, every byte
 test('nothing unreviewed is asserted: every changed_source_ref resolves to a file in this repository', () => {
   const byShaSum = new Map();
   const walk = dir => {
-    for (const e of fs.readdirSync(path.join(repo, liveDir(dir)), { withFileTypes: true })) {
+    for (const e of fs.readdirSync(path.join(repo, archived(dir)), { withFileTypes: true })) {
       const rel = dir + '/' + e.name;
       if (e.isDirectory()) { if (e.name !== '.git' && e.name !== 'node_modules') walk(rel); }
       else byShaSum.set(sha(read(rel)), rel);

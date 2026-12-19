@@ -2,12 +2,7 @@
 *.png binary
 
 # Preserve the exact independently reviewed bytes of these frozen evidence files.
-artifacts/clued-validation/phase2-entry-preparation-20260908/bootstrap/ExistingR05R06SourceMapping.json -text
-artifacts/clued-validation/phase2-entry-preparation-20260908/bootstrap/PrivateRuntimeActualEmptyInstallation.json -text
-artifacts/clued-validation/phase2-entry-preparation-20260908/bootstrap/parent-exit-observation-20260908/Closeout.json -text
-artifacts/clued-validation/phase2-entry-preparation-20260908/bootstrap/parent-exit-observation-20260908/RawScanClassification.json -text
-scripts/phase2-qualification/RuntimeMaterialPreparation/PreparedRuntimeGenerations.json -text
-# B8-A1 过渡：以下每个文件都可能在旧位置或 archive/<旧位置>（逐段挪，逐文件判断），两个位置都保留同样的规则。
+# B8-A1 已归档：以下冻结证据文件现在只位于 archive/ 下，保留原始字节。
 archive/artifacts/clued-validation/phase2-entry-preparation-20260908/bootstrap/ExistingR05R06SourceMapping.json -text
 archive/artifacts/clued-validation/phase2-entry-preparation-20260908/bootstrap/PrivateRuntimeActualEmptyInstallation.json -text
 archive/artifacts/clued-validation/phase2-entry-preparation-20260908/bootstrap/parent-exit-observation-20260908/Closeout.json -text
@@ -39,14 +34,6 @@ work/env-order-repair-external-preparation/prepare-grr.mjs -text
 work/env-order-repair-external-preparation/dependencies.mjs -text
 work/env-order-repair-stop/coordinate-stop.mjs -text
 work/env-order-repair-stop/stop-ready-launcher.mjs -text
-scripts/phase2-qualification/RuntimeMaterialPreparation/env-order-repair-successor/preentry-skill-qualification.json -text
-scripts/phase2-qualification/RuntimeMaterialPreparation/env-order-repair-successor/GateDefinitionCandidate.json -text
-scripts/phase2-qualification/RuntimeMaterialPreparation/env-order-repair-successor/RegistrySuccessorCandidate.json -text
-scripts/phase2-qualification/RuntimeMaterialPreparation/env-order-repair-successor/ScopedRiskManifest.json -text
-scripts/phase2-qualification/RuntimeMaterialPreparation/env-order-repair-successor/HostRuntimeConfig.json -text
-scripts/phase2-qualification/RuntimeMaterialPreparation/env-order-repair-successor/EvidenceSinkDefinition.json -text
-scripts/phase2-qualification/RuntimeMaterialPreparation/env-order-repair-successor/ExecutionScopeDefinition.json -text
-scripts/phase2-qualification/RuntimeMaterialPreparation/env-order-repair-successor/ControlBindingDefinition.json -text
 archive/scripts/phase2-qualification/RuntimeMaterialPreparation/env-order-repair-successor/preentry-skill-qualification.json -text
 archive/scripts/phase2-qualification/RuntimeMaterialPreparation/env-order-repair-successor/GateDefinitionCandidate.json -text
 archive/scripts/phase2-qualification/RuntimeMaterialPreparation/env-order-repair-successor/RegistrySuccessorCandidate.json -text
@@ -57,9 +44,6 @@ archive/scripts/phase2-qualification/RuntimeMaterialPreparation/env-order-repair
 archive/scripts/phase2-qualification/RuntimeMaterialPreparation/env-order-repair-successor/ControlBindingDefinition.json -text
 
 # Preserve exact frozen bytes; these were committed with CRLF and must not be renormalized.
-artifacts/clued-validation/structure-freeze-prep/naming/auth-config-20260907/CurrentAuthDependencyReview.json -text
-artifacts/clued-validation/structure-freeze-prep/naming/auth-config-20260907/NamingRecords.jsonl -text
-artifacts/v17-audit-inputs-20260904/Clued-Kernel-Next-V17-Local-RC-20260903.zip -text
 archive/artifacts/clued-validation/structure-freeze-prep/naming/auth-config-20260907/CurrentAuthDependencyReview.json -text
 archive/artifacts/clued-validation/structure-freeze-prep/naming/auth-config-20260907/NamingRecords.jsonl -text
 archive/artifacts/v17-audit-inputs-20260904/Clued-Kernel-Next-V17-Local-RC-20260903.zip -text

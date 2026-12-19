@@ -9,38 +9,9 @@ import re
 import zipfile
 from pathlib import Path, PurePosixPath
 
-ERRATUM = 'docs/execution-plans/kernel-phase2-closeout-20260908/V17-ReferenceErratum.json'
-# B8-A1 过渡：这 14 个位置的封存材料逐段挪进 archive/（旧路径 X -> archive/X，逐文件判断）。以下位置
-# 新旧两个位置都认：先找 archive/X，不存在再用 X。
-ARCHIVED_LOCATIONS = (
-    'artifacts/README.md',
-    'artifacts/clued-validation/',
-    'artifacts/v17-audit-inputs-20260904/',
-    'docs/clued-two-level-views/',
-    'docs/execution-plans/',
-    'docs/history/',
-    'docs/maintenance/beamingface-branding.md',
-    'docs/maintenance/kooyumi-ci-check-cutover.md',
-    'docs/r3-gate0/',
-    'docs/r3-gate1/',
-    'docs/r3-gate3/',
-    'docs/r5-kernel/',
-    'docs/r5.1/',
-    'scripts/phase2-qualification/',
-)
-
-
-def resolve_archived(repo: Path, raw_path: str) -> Path:
-    """Return the path of `raw_path` or its archive/ mirror, whichever exists (archive first)."""
-    bare = raw_path[len('archive/'):] if raw_path.startswith('archive/') else raw_path
-    covered = any(bare.startswith(place) if place.endswith('/') else bare == place for place in ARCHIVED_LOCATIONS)
-    candidates = [Path('archive') / bare, Path(bare)] if covered else [Path(raw_path)]
-    root = repo.resolve()
-    for candidate in candidates:
-        resolved = (repo / candidate).resolve()
-        if resolved.is_relative_to(root) and resolved.exists():
-            return resolved
-    return (repo / Path(raw_path)).resolve()
+# B8-A1 已归档：封存材料只位于 archive/ 下。erratum 里记的 original_zip 路径是挪移前的，按 archive/ 下解析。
+ERRATUM = 'archive/docs/execution-plans/kernel-phase2-closeout-20260908/V17-ReferenceErratum.json'
+ARCHIVE = Path('archive')
 
 
 def digest(data: bytes) -> str:
@@ -54,8 +25,8 @@ def verify(repo: Path, correction: dict) -> dict:
 
     require(correction['schema_version'] == 'clued.v17.reference-erratum/1', 'wrong erratum schema')
     source = correction['original_zip']
-    archive_path = resolve_archived(repo, source['path'])
-    require(archive_path.is_relative_to(repo.resolve()), 'archive path outside repository')
+    archive_path = (repo / ARCHIVE / source['path']).resolve()
+    require(archive_path.is_relative_to((repo / ARCHIVE).resolve()), 'archive path outside repository')
     raw = archive_path.read_bytes()
     require(len(raw) == source['bytes'] and digest(raw) == source['sha256'], 'original archive changed')
     with zipfile.ZipFile(archive_path) as archive:
@@ -119,7 +90,7 @@ def main() -> int:
     parser.add_argument('--erratum', type=Path)
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
-    path = args.erratum or resolve_archived(args.repo, ERRATUM)
+    path = args.erratum or args.repo / ERRATUM
     try:
         result = verify(args.repo, json.loads(path.read_text(encoding='utf-8')))
         result['erratum_sha256'] = digest(path.read_bytes())

@@ -16,8 +16,8 @@ import unittest
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 MODULE = REPOSITORY / "scripts/naming-governance/post_migration.py"
-# B8-A1 过渡：这 14 个位置的封存材料逐段挪进 archive/（旧路径 X -> archive/X，逐文件判断）。
-# 新旧两个位置都认：先找 archive/X，不存在再用 X。夹具仍按冻结清单里的旧路径写进临时根。
+# B8-A1 已归档：这 14 个位置的封存材料只在 archive/X 下。冻结清单里记的仍是挪移前的路径 X，
+# 读取时一律换成 archive/X；夹具仍按冻结清单里的旧路径写进临时根。
 ARCHIVED_LOCATIONS = (
     "artifacts/README.md",
     "artifacts/clued-validation/",
@@ -36,19 +36,15 @@ ARCHIVED_LOCATIONS = (
 )
 
 
-def resolve_archived(repository, relative):
-    """仓库相对路径：这些位置的 archive/ 同义位置存在就先用它，否则用旧路径本身。"""
+def in_archive(relative):
+    """冻结清单里记的仓库相对路径 X：这 14 个位置已归档，读文件时换成 archive/X；其余原样。"""
     text = Path(relative).as_posix()
     bare = text[len("archive/"):] if text.startswith("archive/") else text
     covered = any(bare.startswith(place) if place.endswith("/") else bare == place for place in ARCHIVED_LOCATIONS)
-    candidates = [Path("archive") / bare, Path(bare)] if covered else [Path(text)]
-    for candidate in candidates:
-        if (Path(repository) / candidate).exists():
-            return candidate
-    return Path(text)
+    return Path("archive") / bare if covered else Path(bare)
 
 
-INPUTS = resolve_archived(REPOSITORY, "docs/execution-plans/phase2-structure-governance/step12-migration-20260907/ExecutionInputs.candidate.json")
+INPUTS = Path("archive/docs/execution-plans/phase2-structure-governance/step12-migration-20260907/ExecutionInputs.candidate.json")
 spec = importlib.util.spec_from_file_location("post_migration_under_test", MODULE)
 post = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(post)
@@ -99,7 +95,7 @@ class PostMigrationTests(unittest.TestCase):
             if item["after_sha256"] is None:
                 continue
             ref = item["payload"]
-            original = resolve_archived(REPOSITORY, (INPUTS.parent / ref["path"]).as_posix())
+            original = INPUTS.parent / ref["path"]
             raw = (REPOSITORY / original).read_bytes()
             if sha(raw) != ref["sha256"] or sha(raw) != item["after_sha256"] or len(raw) != ref["bytes"]:
                 raise AssertionError("actual execution payload mismatch: " + item["path"])
@@ -110,7 +106,7 @@ class PostMigrationTests(unittest.TestCase):
             raise AssertionError("expected the actual 45 retained payloads")
         locks = []
         for lock in cls.inputs["immutable_input_locks"]:
-            raw = (REPOSITORY / resolve_archived(REPOSITORY, lock["path"])).read_bytes()
+            raw = (REPOSITORY / in_archive(lock["path"])).read_bytes()
             if sha(raw) != lock["sha256"]:
                 raise AssertionError("actual locked source changed: " + lock["path"])
             if lock["path"] in cls.files and cls.files[lock["path"]] != raw:
