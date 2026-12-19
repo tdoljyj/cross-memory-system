@@ -38,6 +38,16 @@ ARCHIVED_RECEIPTS = Path("archive") / RECEIPTS
 def receipts_dir(repo_root):
     root = Path(repo_root)
     return ARCHIVED_RECEIPTS if (root / ARCHIVED_RECEIPTS).exists() else RECEIPTS
+
+
+# B8-A3 过渡：development/authority-index/** 可能还在原处，也可能已挪进 archive/（逐文件判断）。
+# 激活文件所在目录先找 archive/ 下的同义位置，不存在再用旧位置；旧位置常量 TARGET 保留。
+ARCHIVED_TARGET = Path("archive") / TARGET
+
+
+def target_file(repo_root):
+    root = Path(repo_root)
+    return ARCHIVED_TARGET if (root / ARCHIVED_TARGET.parent).exists() else TARGET
 SOURCE_INDEX = "development/authority-index/phase2/SourceIndex.json"
 GATES = ("candidate_identity", "manifest_integrity", "provenance", "product_increment_input")
 BASE_CORE = {"public-mcp-protocol", "public-mcp-behavior", "gitleaks", "trivy"}
@@ -555,7 +565,8 @@ def publication_directories(repo_root):
     root = Path(repo_root).resolve(strict=True)
     handles, held = [], set()
     try:
-        for relative_dir in (TARGET.parent, receipts_dir(root)):
+        target_relative = target_file(root)
+        for relative_dir in (target_relative.parent, receipts_dir(root)):
             chain = [root]
             for part in relative_dir.parts:
                 chain.append(chain[-1] / part)
@@ -575,7 +586,7 @@ def publication_directories(repo_root):
                 need(directory.resolve().is_relative_to(root), "publication directory escape")
                 held.add(directory)
         # All ancestors are now stable, including both final output parents.
-        target_path(root)
+        target_path(root, target_relative)
         target_path(root, receipts_dir(root))
         yield root
     finally:
