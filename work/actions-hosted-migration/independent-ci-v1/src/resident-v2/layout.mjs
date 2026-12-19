@@ -40,6 +40,8 @@ export function residentLayout(sourcePath) {
     winSpool: `${winRoot}\\formal-spool`,
     winStateV2: `${winRoot}\\state\\v2`,
     nodeExe: `${winRoot}\\resident\\runtime\\node.exe`,
+    linuxRoot: root.linuxRoot,
+    linuxEtc: root.linuxEtc,
     linuxState,
     linuxSpool: `${linuxState}/formal-spool`,
     linuxSourceV2: `${root.linuxRoot}/source-v2`,
