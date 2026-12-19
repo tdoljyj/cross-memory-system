@@ -34,7 +34,7 @@
 // scope, paths, head, role, Owner approval and all existing CI limits.
 //
 // The required and reverify modes ask Clued whether the PR's work claim admits
-// the PR's head, base and changed files: clued_work_verify_v1, called on
+// the PR's head, base and changed files: whimwren_work_verify_v1, called on
 // the Clued database's PostgREST endpoint with the public publishable key and
 // the SHA-256 of the read-only Binding token in CLUED_CONTEXT_READ_TOKEN. The
 // database resolves the Binding and its scope itself, exactly as it does for
@@ -114,7 +114,7 @@ export { globToRegExp };
 // copy of the key. A publishable key is not a secret; the Binding token is,
 // and only its hash leaves the runner.
 export const PUBLIC_CONFIG_SOURCE = "apps/clued-cloud/app/supabase-public-config.ts";
-export const VERIFY_RPC = "clued_work_verify_v1";
+export const VERIFY_RPC = "whimwren_work_verify_v1";
 
 export function resolvePublicSupabaseConfig(env, workspace, readFile = fs.readFileSync) {
   const url = (env.CLUED_SUPABASE_URL ?? "").trim();
@@ -133,7 +133,7 @@ export function resolvePublicSupabaseConfig(env, workspace, readFile = fs.readFi
 // No CI Binding, lease key, or GitHub App private key is needed on a runner.
 export async function executionEpochCurrent(fetchImpl, env, workspace, input) {
   const config = resolvePublicSupabaseConfig(env, workspace);
-  const response = await fetchImpl(`${config.url}/rest/v1/rpc/clued_work_verify_v1`, {
+  const response = await fetchImpl(`${config.url}/rest/v1/rpc/${VERIFY_RPC}`, {
     method: "POST", signal: AbortSignal.timeout(10000), headers: { apikey: config.key, authorization: `Bearer ${config.key}`, "content-type": "application/json" },
     body: JSON.stringify({ p_token_hash: null, p_input: { action: "execution_current", ...input } }),
   });
@@ -1752,7 +1752,7 @@ export async function prepush(argv) {
 // workflow), and anyone holding the repository's admin rights.
 
 export const OWNER_REVIEW_ACTION = "repo.protected_change";
-export const OWNER_REVIEW_RPC = "clued_owner_grant_admission_door_v1";
+export const OWNER_REVIEW_RPC = "whimwren_owner_grant_admission_door_v1";
 // The protected paths: the merge admission policy's CORE_PROTECTED_PATHS
 // (merge-admission-policy.mjs) and the policy file itself. The policy can add
 // more (effectiveProtectedPaths), never remove any; the name stays for the
@@ -2846,7 +2846,7 @@ export const INDEPENDENT_GATE_WAIT_CEILING_SECONDS = 780;
 export const EITHER_GATE_SOURCE = "either-admission";
 // The admission mode (§4.2): one fact Clued holds, with a generation that grows on every turn. The hosted admission asks for it
 // before it posts, through the verify endpoint (PR-甲, migration 20261130120000_admission_mode_v1, ci_admission_inquiry_v1):
-//   clued_work_verify_v1 { action: "admission_mode", scope: "project:<id>", repository_id, [pr, head_sha, [claim_id, claim_fence,
+//   whimwren_work_verify_v1 { action: "admission_mode", scope: "project:<id>", repository_id, [pr, head_sha, [claim_id, claim_fence,
 //     execution_epoch]], [rejudged: [head_sha]], [visibility] }
 //     -> { status: "ok", admission_mode, mode_generation, node_admission, ask_again_at?, rejudge: [{ pr, head_sha, mode_generation, mode }] }
 //        node_admission "leased" | "issued": a node is admitting this head. ask_again_at: ask again then (Clued counts the lease
@@ -4330,7 +4330,7 @@ export async function resolvePullRequestBinding(fetchImpl, env, pr,
 // may be sent again, each with its evidence. Only these go through withTransientRetry, the same request body each time.
 // Everything else is sent once: the hosted train's calls (its next tick asks again; except role_probe and work_pending, which
 // hostedRpcPort in clued-train-hosted.mjs replays), the admission mode read (the migrations define no admission_mode action of
-// clued_work_verify_v1: no evidence it only reads), publication_abort (an aid).
+// whimwren_work_verify_v1: no evidence it only reads), publication_abort (an aid).
 export const CLUED_RETRY_CALLS = Object.freeze([
   // Takes work_claim_lock before it writes and never writes an existing binding again (20261108161615 :444-511).
   `${VERIFY_RPC}#resolve_pr_claim`,
@@ -4355,9 +4355,9 @@ export const CLUED_RETRY_CALLS = Object.freeze([
 // variables (the resident node, local tools) are unchanged.
 export const HOSTED_IDENTITY_ENDPOINT = "https://kooyumi.pixelgrav.com/v1/ci/hosted/rpc";
 export const HOSTED_IDENTITY_AUDIENCE = "clued-ci-hosted-v1";
-export const HOSTED_IDENTITY_RPCS = Object.freeze(["clued_owner_grant_admission_door_v1", "clued_owner_grant_door_consume_v1",
-  "clued_work_claim_adopt_v1", "clued_work_claims_active_v1", "clued_work_merge_slot_holders_v1", "clued_work_merge_slot_return_v1",
-  "clued_work_merge_slot_touch_v1", "clued_work_verify_v1"]);
+export const HOSTED_IDENTITY_RPCS = Object.freeze(["whimwren_owner_grant_admission_door_v1", "whimwren_owner_grant_door_consume_v1",
+  "whimwren_work_claim_adopt_v1", "whimwren_work_claims_active_v1", "whimwren_work_merge_slot_holders_v1", "whimwren_work_merge_slot_return_v1",
+  "whimwren_work_merge_slot_touch_v1", "whimwren_work_verify_v1"]);
 const HOSTED_IDENTITY_ABSENT_STATUSES = Object.freeze([404, 405]);
 const hostedIdentityProofs = new Map();
 let hostedIdentityNoted = "";

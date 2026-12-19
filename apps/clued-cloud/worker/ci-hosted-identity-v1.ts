@@ -2,7 +2,7 @@
 // A GitHub-hosted job in the clued-admission environment proves who it is with a GitHub Actions OIDC token;
 // no Clued token is sent. The token's RS256 signature, issuer, audience and lifetime are verified here with
 // WebCrypto against GitHub's published keys (PostgreSQL cannot), and exactly one database call then decides
-// and runs the named RPC (public.clued_ci_hosted_rpc_v1, Worker gateway login only). Every answer of this
+// and runs the named RPC (public.whimwren_ci_hosted_rpc_v1, Worker gateway login only). Every answer of this
 // door carries the door header; an answer whose error_code starts with HOSTED_IDENTITY_ means nothing ran.
 import contract from './ci-hosted-identity.contract.json';
 import { databaseGatewayToken, resolveSupabaseConfig, type DatabaseGatewayEnv } from './database-gateway';
@@ -106,7 +106,7 @@ export async function handleCiHostedRpcV1(request: Request, env: DatabaseGateway
   for (const name of CLAIMS) { const value = claims[name]; if (typeof value === 'string') passed[name] = value; }
   let response: Response, text: string;
   try {
-    response = await fetchImpl(db.url + '/rest/v1/rpc/clued_ci_hosted_rpc_v1', { method: 'POST', redirect: 'manual',
+    response = await fetchImpl(db.url + '/rest/v1/rpc/whimwren_ci_hosted_rpc_v1', { method: 'POST', redirect: 'manual',
       headers: { authorization: 'Bearer ' + gateway, apikey: db.key, 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({ p_claims: passed, p_rpc: rpc, p_input: input }) });
     text = await response.text();
