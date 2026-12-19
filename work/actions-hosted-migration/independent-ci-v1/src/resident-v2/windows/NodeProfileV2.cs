@@ -48,7 +48,18 @@ internal static class RenewalKeyAccessV2 {
 }
 public sealed class NodeProfileV2 {
  public const string Contract="clued.independent-ci.node-profile/1";
- public const string FixedResidentRoot="C:\\ProgramData\\CluedIndependentCI\\resident";
+ // B7 delta 1s (FABLE revision 41): the install root is the root this assembly sits under (the Whimwren root, or the
+ // legacy root); a build or test under neither (the pure harness) keeps the legacy root, exactly as before. Both roots
+ // are recognised as protected install roots; a third one is not.
+ public const string LegacyInstallRoot="C:\\ProgramData\\CluedIndependentCI",RenamedInstallRoot="C:\\ProgramData\\WhimwrenIndependentCI";
+ public static readonly string[] InstallRoots={LegacyInstallRoot,RenamedInstallRoot};
+ public static readonly string InstallRoot=OwnInstallRoot();
+ public static readonly string FixedResidentRoot=InstallRoot+"\\resident";
+ static string OwnInstallRoot(){
+  string b="";try{b=AppDomain.CurrentDomain.BaseDirectory??"";}catch{}
+  return NormalizedPath(b).Contains("whimwrenindependentci")?RenamedInstallRoot:LegacyInstallRoot;
+ }
+ static string NormalizedPath(string p){return (p??"").Replace('/','\\').ToLowerInvariant();}
  static readonly string[] ProfileKeys={"contract","nodeName","hostname","ownerSid","ownerProfileDirectory","controllerSid","runnerService","mutationMutex","wslDistribution"};
  public static string[] Keys {get{return(string[])ProfileKeys.Clone();}}
  public readonly string NodeName,Hostname,OwnerSid,OwnerProfileDirectory,ControllerSid,RunnerService,MutationMutex,WslDistribution,CanonicalJson,Sha256;
@@ -94,7 +105,9 @@ public sealed class NodeProfileV2 {
   lock(Gate){if(current!=null&&(current.CanonicalJson!=value.CanonicalJson||currentAcceptance!=acceptanceSha256))Deny("NODE_PROFILE_REBIND_REFUSED");current=value;currentAcceptance=acceptanceSha256;}
  }
  public static void RequireRoot(string root){
-  if(root==null||!String.Equals(Path.GetFullPath(root).TrimEnd('\\'),FixedResidentRoot,StringComparison.OrdinalIgnoreCase))Deny("FIXED_PROFILE_RECORD_ROOT_REQUIRED");
+  if(root==null)Deny("FIXED_PROFILE_RECORD_ROOT_REQUIRED");
+  bool known=false;foreach(string b in InstallRoots)if(String.Equals(Path.GetFullPath(root).TrimEnd('\\'),b+"\\resident",StringComparison.OrdinalIgnoreCase))known=true;
+  if(!known)Deny("FIXED_PROFILE_RECORD_ROOT_REQUIRED");
  }
  public static Dictionary<string,object> Parse(byte[] bytes){
   if(bytes==null||bytes.Length==0||bytes.Length>4*1024*1024)Deny("PROFILE_PUBLIC_BYTES_BOUND");
@@ -150,7 +163,7 @@ public sealed class NodeProfilePublicFileV2:IDisposable {
  public static void ValidateBootstrapAcl(byte[] bytes,string path){
   var sd=new RawSecurityDescriptor(bytes,0);if(sd.Owner==null||Array.IndexOf(Managers,sd.Owner.Value)<0)Deny("PROFILE_MANAGEMENT_OWNER_REQUIRED");if(sd.DiscretionaryAcl==null||sd.DiscretionaryAcl.Count>128)Deny("PROFILE_NULL_DACL_REFUSED");
   var danger=FileSystemRights.Delete|FileSystemRights.DeleteSubdirectoriesAndFiles|FileSystemRights.ChangePermissions|FileSystemRights.TakeOwnership;
-  bool protectedTree=Below(path,"C:\\ProgramData\\CluedIndependentCI");if(protectedTree)danger|=FileSystemRights.Write;
+  bool protectedTree=false;foreach(string b in NodeProfileV2.InstallRoots)if(Below(path,b))protectedTree=true;if(protectedTree)danger|=FileSystemRights.Write;
   foreach(GenericAce item in sd.DiscretionaryAcl){var ace=item as CommonAce;if(ace==null||ace.IsCallback)Deny("PROFILE_ACE_FORM_REFUSED");if(ace.AceQualifier==AceQualifier.AccessDenied)continue;if(ace.AceQualifier!=AceQualifier.AccessAllowed)Deny("PROFILE_ACE_FORM_REFUSED");if((ace.AceFlags&AceFlags.InheritOnly)!=0)continue;
    // Raw generic rights are not expanded by RawSecurityDescriptor. GA always includes delete/DACL
    // mutation; GW includes protected-file writes. Treat them exactly as their mapped rights.

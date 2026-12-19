@@ -9,7 +9,7 @@ import { makeIndependentPublicationIdentity, CHECKS } from './clued-independent-
 import { createIndependentPublicationRuntime, createTrainHeadPublicationRuntime,
   nativeNoPostProof, independentCheckExternalIdMatchesJob } from './clued-independent-publication-runtime.mjs';
 
-export const COMPONENT_VERSION = '1.1.78';
+export const COMPONENT_VERSION = '1.1.79';
 const BRAND = Symbol('qualified-native-publication-facade');
 const brand = Object.freeze({});
 const noPostErrors = new WeakMap();

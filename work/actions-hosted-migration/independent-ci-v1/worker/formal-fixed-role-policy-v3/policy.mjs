@@ -17,6 +17,7 @@ import {loadQualifiedPolicyV2 as loadQualifiedPolicy,protectedPath,LINUX_NODE_V2
 import {IMAGE as GITLEAKS_IMAGE,SCAN_ARGS,REVIEWED_COMMITS,matchesReviewedHistoryProof} from '../formal-gitleaks-v4/required-history/prepare.mjs';
 import {IMAGE as TRIVY_IMAGE} from '../required-trivy-v3/plans.mjs';
 import {TRUSTED_WORKFLOW_PATHS,trustedWorkflowSha256s} from '../trusted-workflows.mjs';
+import {LINUX_POLICY_DIR,LINUX_STATE} from '../../src/resident-v2/layout.mjs';
 const P='work/actions-hosted-migration/independent-ci-v1/worker/formal-fixed-role-policy-v3/policy.mjs';
 const PREFIX='work/actions-hosted-migration/independent-ci-v1/';
 const COMMON_SOURCE=Object.freeze(['worker/trusted-workflows.mjs','src/proof.mjs','src/job-v2.mjs','src/worker-v2.mjs','src/admission-facts-v2.mjs','worker/qualification-v2.mjs','worker/formal-fixed-role-policy-v3/policy.mjs','worker/formal-gitleaks-v4/required-history/prepare.mjs','worker/required-gitleaks/prepare.mjs','worker/required-trivy-v3/plans.mjs','worker/verify-once/verify-worker.mjs'].map(p=>PREFIX+p));
@@ -24,8 +25,9 @@ const ROLE_SOURCE=Object.freeze({gitleaks:Object.freeze(['worker/formal-gitleaks
 // The same exact accepted set as formal-contract-placement-v2/adapter.mjs, from the one table (pure data;
 // the policy never imports a role adapter).
 export const PLACEMENT_WORKFLOW_SHA256S=trustedWorkflowSha256s(TRUSTED_WORKFLOW_PATHS['contract-placement']);
-export const FIXED_ROLE_POLICIES=Object.freeze({gitleaks:'/etc/clued-independent-ci/roles-v3/gitleaks.json',trivy:'/etc/clued-independent-ci/roles-v3/trivy.json','contract-placement':'/etc/clued-independent-ci/roles-v3/contract-placement.json'});
-export const SERIAL_LOCK='/var/lib/clued-independent-ci/formal-role.lock';
+// B7 delta 1s (FABLE revision 41): the fixed policy files and the serial lock of the root this Source sits in.
+export const FIXED_ROLE_POLICIES=Object.freeze({gitleaks:`${LINUX_POLICY_DIR}/gitleaks.json`,trivy:`${LINUX_POLICY_DIR}/trivy.json`,'contract-placement':`${LINUX_POLICY_DIR}/contract-placement.json`});
+export const SERIAL_LOCK=`${LINUX_STATE}/formal-role.lock`;
 const actual=new WeakSet(),sessions=new WeakSet(),HASH=/^[a-f0-9]{64}$/,fail=code=>{throw Object.assign(new Error(code),{code});},check=(v,c)=>{if(!v)fail(c);};
 const freeze=v=>{if(v&&typeof v==='object'&&!Buffer.isBuffer(v)){Object.values(v).forEach(freeze);Object.freeze(v);}return v;};
 const hash=b=>createHash('sha256').update(b).digest('hex');
