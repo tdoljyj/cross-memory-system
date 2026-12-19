@@ -147,7 +147,7 @@ export function resolveVersionAffinity(request: Request) {
   const cookieKey = safeAffinityKey(cookieValue(request, "clued_version_key"));
   if (cookieKey) return { key: cookieKey, source: "clued_cookie", set_cookie: false } as const;
   // 489152fa B8-C: the session id header is read under the Whimwren name first; the Clued name stays accepted.
-  const sessionKey = sessionHeaderValue(request.headers);
+  const sessionKey = safeAffinityKey(sessionHeaderValue(request.headers));
   if (sessionKey) return { key: sessionKey, source: "session_header", set_cookie: false } as const;
   return { key: crypto.randomUUID(), source: "generated_cookie", set_cookie: true } as const;
 }
