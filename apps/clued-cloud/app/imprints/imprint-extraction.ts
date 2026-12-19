@@ -36,13 +36,13 @@ function candidateResult(item: unknown): ExtractionCandidate {
   return item as ExtractionCandidate;
 }
 export async function prepareExtraction(rpc: NativeRpc, pending: PreparedWrite): Promise<ExtractionCandidate> {
-  const result = await call(rpc, "clued_imprint_extraction_prepare_v1", { p_input: pending.input, p_received_payload_hash: pending.hash });
+  const result = await call(rpc, "whimwren_imprint_extraction_prepare_v1", { p_input: pending.input, p_received_payload_hash: pending.hash });
   const item = result.supplemental;
   if (result.status !== "committed" || !uuid(result.receipt_id)) throw new ImprintFailure("unknown");
   return candidateResult(item);
 }
 export async function extractionStatus(rpc: NativeRpc, candidateId: string): Promise<ExtractionCandidate> {
-  const result = await call(rpc, "clued_imprint_extraction_status_v1", { p_input: { candidate_id: candidateId } });
+  const result = await call(rpc, "whimwren_imprint_extraction_status_v1", { p_input: { candidate_id: candidateId } });
   const value = candidateResult(result.extraction);
   if (result.status !== "ok" || value.candidate_id !== candidateId) throw new ImprintFailure("unknown");
   return value;
@@ -50,7 +50,7 @@ export async function extractionStatus(rpc: NativeRpc, candidateId: string): Pro
 export type ExtractionConfirmation = { candidate_id: string; candidate_version: number; record_id: string; confirmation_token: string;
   view_digest: string; expires_at: string; confirmation_view: Json };
 export async function issueExtraction(rpc: NativeRpc, candidate: ExtractionCandidate, fields: Json): Promise<ExtractionConfirmation> {
-  const value = await call(rpc, "clued_candidate_confirmation_issue_v1", { p_input: { tier: "information", candidate_id: candidate.candidate_id,
+  const value = await call(rpc, "whimwren_candidate_confirmation_issue_v1", { p_input: { tier: "information", candidate_id: candidate.candidate_id,
     base_version: candidate.candidate_version, authority: "user_explicit", confidence: null,
     confidence_reason: "The signed-in owner confirmed their own exact source fragment", native_type_fields: fields } });
   if (value.status !== "issued" || value.candidate_id !== candidate.candidate_id || value.candidate_version !== candidate.candidate_version
@@ -65,7 +65,7 @@ export async function promotionInput(confirmation: ExtractionConfirmation, key: 
     confirmation_token: confirmation.confirmation_token, view_digest: confirmation.view_digest, idempotency_key: key });
 }
 export async function promoteExtraction(rpc: NativeRpc, pending: PreparedWrite): Promise<string> {
-  const value = await call(rpc, "clued_candidate_promote_v1", { p_input: pending.input, p_received_payload_hash: pending.hash });
+  const value = await call(rpc, "whimwren_candidate_promote_v1", { p_input: pending.input, p_received_payload_hash: pending.hash });
   if (value.status !== "committed" || !uuid(value.receipt_id)) throw new ImprintFailure("unknown");
   return value.receipt_id;
 }

@@ -33,7 +33,7 @@ test('API: scoped binding hash only, ordinary default, no-store and stable IDs',
   try {
     const response = await handle(request(), env);
     assert.equal(response.status, 200); assert.equal(response.headers.get('cache-control'), 'no-store');
-    assert.equal(calls[0].url, 'https://db.example/rest/v1/rpc/clued_development_call_v14');
+    assert.equal(calls[0].url, 'https://db.example/rest/v1/rpc/whimwren_development_call_v14');
     const body = JSON.parse(calls[0].init.body);
     assert.equal(body.p_token_hash, createHash('sha256').update('clued_bnd_developer-test').digest('hex'));
     assert.equal(body.p_input.mode, 'ordinary'); assert.equal(JSON.stringify(calls).includes('clued_bnd_developer-test'), false);
@@ -70,7 +70,7 @@ test('API: owner management authenticates JWT then invokes separate owner RPC', 
   globalThis.fetch = async (url) => { urls.push(url); return Response.json(url.endsWith('/user') ? { id: 'owner-test' } : { status: 'committed', result: { id: 'context-id' } }); };
   try {
     assert.equal((await handle(request({ op: 'context_create' }, 'owner-jwt-test', '/v1/development/owner'), env)).status, 200);
-    assert.deepEqual(urls, ['https://db.example/auth/v1/user', 'https://db.example/rest/v1/rpc/clued_development_owner_v14']);
+    assert.deepEqual(urls, ['https://db.example/auth/v1/user', 'https://db.example/rest/v1/rpc/whimwren_development_owner_v14']);
   } finally { globalThis.fetch = old; }
 });
 

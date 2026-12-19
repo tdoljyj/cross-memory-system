@@ -700,7 +700,7 @@ test("reportMergeSlots: contradictory prose has no authority; a service without 
     : fetch.fetchImpl(url, init));
   result = await reportMergeSlots({ env: env(), event: null, eventName: "schedule", fetchImpl: missing, workspace: ROOT });
   assert.deepEqual([result.errors, result.notices], [[], [`${HOLDERS_RPC} is not deployed yet (migration 20261009010000); nothing reported`]]);
-  assert.match(renderSummary(result), /- notice: clued_work_merge_slot_holders_v1 is not deployed yet/);
+  assert.match(renderSummary(result), /- notice: whimwren_work_merge_slot_holders_v1 is not deployed yet/);
 });
 
 test("reportMergeSlots: Clued refusals and missing tokens are errors; main exits 1 on them", async () => {

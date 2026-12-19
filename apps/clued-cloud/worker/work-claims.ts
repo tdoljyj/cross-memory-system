@@ -13,15 +13,15 @@ export function workClaimsEnabled(env: WorkClaimFeatureEnv) {
   return /^(1|true|on|enabled)$/i.test(env.WHIMWREN_WORK_CLAIMS_V1?.trim() ?? "");
 }
 
-export const WORK_CLAIMS_ACTIVE_RPC = "clued_work_claims_active_v1";
+export const WORK_CLAIMS_ACTIVE_RPC = "whimwren_work_claims_active_v1";
 export const WORK_CLAIMS_ACTIVE_OAUTH_TOOL = "clued_work_claims_active";
 
 export const workClaimRpcByTool = {
-  clued_work_claim: "clued_work_claim_v1",
-  clued_work_renew: "clued_work_renew_v1",
-  clued_work_release: "clued_work_release_v1",
-  clued_work_verify: "clued_work_verify_v1",
-  clued_work_takeover: "clued_work_takeover_v1",
+  clued_work_claim: "whimwren_work_claim_v1",
+  clued_work_renew: "whimwren_work_renew_v1",
+  clued_work_release: "whimwren_work_release_v1",
+  clued_work_verify: "whimwren_work_verify_v1",
+  clued_work_takeover: "whimwren_work_takeover_v1",
 } as const;
 
 const scope = {

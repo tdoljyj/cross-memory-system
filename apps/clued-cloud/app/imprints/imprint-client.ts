@@ -24,8 +24,8 @@ export async function call(rpc: NativeRpc, name: string, args: Json): Promise<Js
   } catch (failure) { if (failure instanceof ImprintFailure) throw failure; throw new ImprintFailure("unknown"); }
 }
 const READ_OPERATIONS: Record<string, NativeReadOperation> = {
-  clued_imprint_read_v1: "imprints.read", clued_development_imprint_read_v1: "imprints.read", clued_imprint_source_v1: "imprints.source",
-  clued_imprint_revision_read_v1: "imprints.source",
+  whimwren_imprint_read_v1: "imprints.read", whimwren_development_imprint_read_v1: "imprints.read", whimwren_imprint_source_v1: "imprints.source",
+  whimwren_imprint_revision_read_v1: "imprints.source",
 };
 /** Only the named read RPCs recover. Write calls keep their original single attempt. */
 async function callRead<T>(rpc: NativeRpc, name: string, args: Json, options: NativeReadOptions, validate: (value: Json) => T): Promise<T> {
@@ -77,7 +77,7 @@ export async function readImprints(rpc: NativeRpc, input: ReadInput, contextId?:
   options: NativeReadOptions = { isCurrent: () => true }): Promise<ReadPage> {
   const development = contextId !== undefined;
   if (development && !uuid(contextId)) throw new ImprintFailure("unavailable", "invalid_development_context");
-  return await callRead(rpc, development ? "clued_development_imprint_read_v1" : "clued_imprint_read_v1",
+  return await callRead(rpc, development ? "whimwren_development_imprint_read_v1" : "whimwren_imprint_read_v1",
     { p_input: development ? { ...input, context_id: contextId } : input }, options,
     value => parseImprintPage(value, input, contextId));
 }
@@ -117,7 +117,7 @@ export async function readSource(rpc: NativeRpc, recordId: string, evidenceId: s
   options: NativeReadOptions = { isCurrent: () => true }, historicalRecordVersion?: number): Promise<SourceRead> {
   if (historicalRecordVersion !== undefined && (!includeHistory || !Number.isSafeInteger(historicalRecordVersion)
     || historicalRecordVersion < 1 || recordVersion === undefined || historicalRecordVersion >= recordVersion)) throw new ImprintFailure("unknown");
-  return await callRead(rpc, "clued_imprint_source_v1", { p_input: { record_id: recordId, evidence_id: evidenceId,
+  return await callRead(rpc, "whimwren_imprint_source_v1", { p_input: { record_id: recordId, evidence_id: evidenceId,
     include_history: includeHistory, ...(recordVersion !== undefined ? { record_version: recordVersion } : {}),
     ...(historicalRecordVersion !== undefined ? { historical_record_version: historicalRecordVersion } : {}) } }, options, value => {
     const available = value.status === "available" || (value.status === "ok" && value.available === true);
@@ -146,7 +146,7 @@ export async function readRevision(rpc: NativeRpc, record: ImprintRecord, versio
   options: NativeReadOptions = { isCurrent: () => true }): Promise<RevisionRead> {
   if (sourceKind(record) !== "canonical" || !Number.isSafeInteger(version) || version < 1 || version >= record.version
     || (contextId !== undefined && (!uuid(contextId) || record.context_id !== contextId))) throw new ImprintFailure("unknown");
-  return await callRead(rpc, "clued_imprint_revision_read_v1", { p_input: { record_id: record.id, record_version: record.version,
+  return await callRead(rpc, "whimwren_imprint_revision_read_v1", { p_input: { record_id: record.id, record_version: record.version,
     historical_record_version: version, scope: record.scope, ...(contextId !== undefined ? { context_id: contextId } : {}) } }, options, value => {
     if (value.status === "ok" && value.available === false && typeof value.unavailable_reason === "string")
       return { available: false, reason: value.unavailable_reason };
@@ -162,7 +162,7 @@ export async function prepareWrite(input: Json): Promise<PreparedWrite> {
   return { input: JSON.parse(serialized) as Json, serialized, hash: [...new Uint8Array(digest)].map(value => value.toString(16).padStart(2, "0")).join("") };
 }
 export async function mutateRecord(rpc: NativeRpc, pending: PreparedWrite): Promise<{ receipt: string }> {
-  const value = await call(rpc, "clued_user_record_mutate", { p_input: pending.input, p_received_payload_hash: pending.hash });
+  const value = await call(rpc, "whimwren_user_record_mutate", { p_input: pending.input, p_received_payload_hash: pending.hash });
   if (value.status !== "committed" || typeof value.receipt_id !== "string" || !value.receipt_id) throw new ImprintFailure("unknown");
   return { receipt: value.receipt_id };
 }
@@ -187,7 +187,7 @@ export function organizationInput(record: ImprintRecord, domains: Domain[], key:
 export async function setOrganization(rpc: NativeRpc, pending: PreparedWrite, contextId?: string): Promise<{ receipt: string; domains: Domain[]; version: number }> {
   if (contextId !== undefined && (!uuid(contextId) || pending.input.context_id !== contextId)) throw new ImprintFailure("unavailable", "invalid_development_context");
   if (contextId === undefined && pending.input.context_id !== undefined) throw new ImprintFailure("unavailable", "wrong_namespace");
-  const value = await call(rpc, contextId !== undefined ? "clued_development_imprint_organization_set_v1" : "clued_imprint_organization_set_v1", { p_input: pending.input, p_received_payload_hash: pending.hash });
+  const value = await call(rpc, contextId !== undefined ? "whimwren_development_imprint_organization_set_v1" : "whimwren_imprint_organization_set_v1", { p_input: pending.input, p_received_payload_hash: pending.hash });
   const supplemental = object(value.supplemental) ? value.supplemental : null;
   const org = supplemental && object(supplemental.organization) ? supplemental.organization : null;
   if (value.status !== "committed" || typeof value.receipt_id !== "string" || !value.receipt_id || !org
@@ -198,7 +198,7 @@ export async function setOrganization(rpc: NativeRpc, pending: PreparedWrite, co
 }
 
 export async function setAssociation(rpc: NativeRpc, pending: PreparedWrite): Promise<{ receipt: string; changed: boolean }> {
-  const value = await call(rpc, "clued_imprint_association_set_v1", { p_input: pending.input, p_received_payload_hash: pending.hash });
+  const value = await call(rpc, "whimwren_imprint_association_set_v1", { p_input: pending.input, p_received_payload_hash: pending.hash });
   const supplemental = object(value.supplemental) ? value.supplemental : null;
   const saved = supplemental && object(supplemental.association) ? supplemental.association : null;
   if (value.status !== "committed" || !uuid(value.receipt_id) || !saved || saved.record_id !== pending.input.record_id

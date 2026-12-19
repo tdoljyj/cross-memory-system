@@ -9,7 +9,7 @@ import "../confirm/owner.css";
 import { type Beat, type FleetNode, type NodeStatus, type Train, type TrainView, isPublic, parseTrainView, privateRepository,
   trainAlerts, trainWarnings, waitingToBoard } from "./train-view";
 
-// The train and compute sections (clued_merge_train_view_v1) are the page's only source (who is queued,
+// The train and compute sections (whimwren_merge_train_view_v1) are the page's only source (who is queued,
 // who is on the train); their red and yellow lines are the pure functions of ./train-view. Task 53326f79
 // PR-C: the page no longer reads the queue ordering setting; those two page RPCs are dropped by
 // migration 20261212050000, so only the train view read stays.
@@ -174,7 +174,7 @@ export default function MergeQueuePage() {
     if (!current.current || trainRequest.current === generation) return;
     trainRequest.current = generation;
     try {
-      const value = parseTrainView(await rpc("clued_merge_train_view_v1", {}));
+      const value = parseTrainView(await rpc("whimwren_merge_train_view_v1", {}));
       if (epoch.current === generation) setTrain(value);
     } catch {
       if (epoch.current === generation) setTrain("unavailable");

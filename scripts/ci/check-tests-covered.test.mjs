@@ -113,19 +113,21 @@ test('an archive pattern is sealed: a test file the base does not have fails eve
   assert.deepEqual(fixture(t, files, { table, baseline: { ...baseline, files: Object.keys(files) } }).problems, []);
 });
 
-// B8-A1 过渡：15 个封存位置逐段挪进 archive/，同一文件可能在旧位置也可能已在新位置。清单里新旧位置各一条，
-// 条目只要求新旧至少一个位置存在；文件已挪到 archive/ 的按基准里的旧路径算同一个文件（不算新增、不算新封存）。
-test('B8-A1 过渡：新旧位置各一条，文件只在 archive/ 下或只在旧位置都认', (t) => {
+// B8-A1 收尾：14 处冻结位置已全部挪进 archive/，封存条目只认 archive/ 位置；旧位置再出现测试文件时检查报错。
+test('B8-A1 收尾：封存条目只认 archive/ 位置，旧位置再出现文件时检查报错', (t) => {
   const old = 'docs/execution-plans/sub/b.test.mjs';
   const moved = 'archive/' + old;
-  const pair = [entry(old, { kind: 'archive' }), entry(moved, { kind: 'archive' })];
-  const baseline = { base: 'b1', table: { schema: SHRINKS, tests: [entry(old, { kind: 'archive' })] }, files: ['t/a.test.mjs', old] };
-  // 文件只在 archive/ 下（挪过之后）：旧条目不算指向不存在的文件，archive 条目不算清单增长，也不算新封存文件。
+  // 旧位置条目在旧位置已无文件：报“matches no test file”。过渡期会把它当同义位置放行，收尾后不行。
   assert.deepEqual(fixture(t, { 't/a.test.mjs': '', [moved]: '' },
-    { table: { schema: SHRINKS, tests: pair }, baseline }).problems, []);
-  // 文件还在旧位置（未挪）：archive 条目也一样算存在。
-  assert.deepEqual(fixture(t, { 't/a.test.mjs': '', [old]: '' },
-    { table: { schema: SHRINKS, tests: pair }, baseline }).problems, []);
+    { table: { schema: SHRINKS, tests: [entry(moved, { kind: 'archive' }), entry('docs/execution-plans/**', { kind: 'archive' })] },
+      baseline: { base: 'b1', table: { schema: SHRINKS, tests: [entry(moved, { kind: 'archive' }), entry('docs/execution-plans/**', { kind: 'archive' })] },
+        files: ['t/a.test.mjs', moved] } }).problems,
+  ['docs/execution-plans/**: matches no test file; remove the entry']);
+  // 旧位置再出现一个测试文件：archive/ 条目盖不到它，检查报它没有套件跑、也没被列出。
+  assert.deepEqual(fixture(t, { 't/a.test.mjs': '', [moved]: '', [old]: '' },
+    { table: { schema: SHRINKS, tests: [entry(moved, { kind: 'archive' })] },
+      baseline: { base: 'b1', table: { schema: SHRINKS, tests: [entry(moved, { kind: 'archive' })] }, files: ['t/a.test.mjs', moved] } }).problems,
+  [`${old}: no required suite runs it and scripts/ci/ci-uncovered-tests.json does not list it`]);
 });
 
 // B8-A2/A3 过渡：legacy/local-memory-engine-vnext2/**、work/**（除三个仍被 CI 引用的工作目录）、
