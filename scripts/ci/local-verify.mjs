@@ -1,6 +1,6 @@
 // Local verification before a push (defect 66b7bf56, Owner Decision ecef33d5).
 //
-// Runs the suites the required checks (clued-required-tests.yml) would run for
+// Runs the suites the required checks (whimwren-required-tests.yml) would run for
 // this change, the way they run them, on Windows and (--linux) in CluedDev-Linux, and
 // reports only the failures the change brings: a suite that fails is run again
 // on main, and each failing command is compared with the same command there.
@@ -109,7 +109,7 @@ import { localVerifyEnv, TEST_ENV_VERSION, testEnv } from './test-env.mjs';
 export { HOST_KEEPS, RUN_NEEDS };
 export const REPOSITORY = 'tdoljyj/cross-memory-system';
 export const DISTRIBUTION = 'CluedDev-Linux';
-// The Node version clued-required-tests.yml sets up.
+// The Node version whimwren-required-tests.yml sets up.
 export const CI_NODE = '24.19.0';
 const CACHE_VERSION = 5; // 5: tests run with a temporary directory of their own (a failure message may name its drive)
 const SELECTOR = 'scripts/ci/ci-required-selection.mjs';

@@ -151,7 +151,7 @@ export async function latestShardSeconds({ repo, workflow, token, fetchImpl = fe
 }
 
 // The command line, for the place job: GITHUB_REPOSITORY, GITHUB_TOKEN and CLUED_SHARD_WORKFLOW (the workflow file name,
-// clued-required-tests.yml or clued-required-tests-windows.yml) say what to read, the checked-in table is the base. With a
+// whimwren-required-tests.yml or whimwren-required-tests-windows.yml) say what to read, the checked-in table is the base. With a
 // table it appends `shard_seconds=<one line of JSON>` to GITHUB_OUTPUT and prints the run and the key count (with the first
 // 12 hex of its sha256); without one it appends `shard_seconds=` (empty) and prints the reason. Both exit 0: the shards fall
 // back to the checked-in table, and this script must never be why one does not run.

@@ -1,11 +1,11 @@
-name: clued-required-tests-windows
+name: whimwren-required-tests-windows
 
 # Required check ci-suites-windows (resident ADR 0032): the Windows side of
 # ci-suites, on the Windows runner of a resident node's host (self-hosted only,
 # Owner Decision 9eb313f8).
 #
 # The resident and Source v2 code runs on Windows in production, and
-# clued-required-tests.yml tests on Linux alone. This workflow runs the same
+# whimwren-required-tests.yml tests on Linux alone. This workflow runs the same
 # selection for the same change (scripts/ci/ci-required-selection.mjs from the
 # trusted base checkout), kept to the suites the selection declares for Windows
 # (SUITE_PLATFORMS), so a change that breaks only on Windows fails a check
@@ -13,17 +13,17 @@ name: clued-required-tests-windows
 # one platform only is not selected on the other; nothing selected is a pass.
 #
 # It is a workflow of its own so that this side can be disabled alone. Its
-# first job, place, is the same job as in clued-required-tests.yml (丁′,
+# first job, place, is the same job as in whimwren-required-tests.yml (丁′,
 # PLAN-cicd-endstate-v3-20261130 1.4、2.2): main pushes and the train's S only,
 # no PR run; runs-on by repository visibility (and clued-train/staging-hosted).
 #
 # The job carries its required name only when it runs, as in
-# clued-required-tests.yml: a push place did not accept gives
+# whimwren-required-tests.yml: a push place did not accept gives
 # ci-suites-windows-skipped, so the required check stays missing (fail closed).
 # Never rerun failed or single jobs.
 #
 # The train App's push to clued-train/staging runs it too (ADR 0018 §8, D6 N1),
-# exactly as clued-required-tests.yml: ci-suites-windows is required on main, so
+# exactly as whimwren-required-tests.yml: ci-suites-windows is required on main, so
 # a batch lands only when it succeeded on S. The trusted base is T, the root
 # of S's member chain on main (S^1 for one member), resolved before any
 # trusted command loads.
@@ -242,7 +242,7 @@ jobs:
           } catch { Write-Output "::notice title=PowerShell analysis cache not warmed::$($_.Exception.Message)" }
           exit 0
       # Task 976a131c: the fleet node contract (fleet-contract, Windows only) runs on embedded PostgreSQL and needs
-      # apps/clued-cloud's dependencies (SUITE_APP_DEPENDENCIES). The same two steps as clued-required-tests.yml: the trusted
+      # apps/clued-cloud's dependencies (SUITE_APP_DEPENDENCIES). The same two steps as whimwren-required-tests.yml: the trusted
       # selection writes app_deps, and the reviewed script installs them (ci-deps.mjs, offline from this host's package cache;
       # it prepares the cache only when the lockfile's packages are missing) and sets the marker. A selection without
       # app_deps installs nothing. Both run every time (the execution proof requires each registered step to succeed).

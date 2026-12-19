@@ -715,13 +715,13 @@ export function selectRegisteredProfiles(registry,sources,{sourceApproved,direct
 // Fixed External2 successor only. This never widens readonly-seven purpose.
 export const EXTERNAL2_PURPOSE='work_handover_external2_disposable_qualification';
 export const EXTERNAL2_FILES=Object.freeze({
-  '.github/workflows/clued-handover-external-qualification.yml':{
+  '.github/workflows/whimwren-handover-external-qualification.yml':{
     role:'external2_qualify',primary_id:'qualify',
     workflow_blob:'ac90bc2f7e34a94be3c50c4581ba49cc139b3980',
     source_sha256:'73de5152cf31f66cf2086994aac8343dc1b81664774966d0bb8c00430fa3f947',
     definition_sha256:'d95fe3e0a197a5bf7b9448733eafaa32a80be20f47b47b9cf734e60cb8f6e24e',
   },
-  '.github/workflows/clued-handover-disposable-idle.yml':{
+  '.github/workflows/whimwren-handover-disposable-idle.yml':{
     role:'external2_disposable_idle',primary_id:'disposable-idle',
     workflow_blob:'3c94569a38f27ba34ac53ff3bb207d9ccd674f35',
     source_sha256:'f72524c1b5ab32a762aec59007bf85dc0ae1ddb9a9e74f38e768dbf712faaa0e',
@@ -902,8 +902,8 @@ export function verifyExternal2LateIdleSourceByteRelation({sourceBytes,programMa
 // Keep it outside active/accepted workflow maps until an actual registrar successor.
 const NATIVE617_FILES=Object.freeze({
   '.github/workflows/whimwren-native617-admission-dispatch.yml':{job:'admit',route:'handover-native-control-once',jobs:['admission-gate','admit']},
-  '.github/workflows/clued-handover-external-qualification.yml':{job:'qualify',route:'handover-native-task617-once',jobs:['admission-gate','qualify']},
-  '.github/workflows/clued-handover-disposable-idle.yml':{job:'disposable-idle',route:'handover-native-task617-once',jobs:['admission-gate','disposable-idle']}
+  '.github/workflows/whimwren-handover-external-qualification.yml':{job:'qualify',route:'handover-native-task617-once',jobs:['admission-gate','qualify']},
+  '.github/workflows/whimwren-handover-disposable-idle.yml':{job:'disposable-idle',route:'handover-native-task617-once',jobs:['admission-gate','disposable-idle']}
 });
 export function native617PendingWorkflowCatalogue(registry,specs){
   const bad=reason=>({passed:false,structurally_valid:false,state:'unknown',reason,

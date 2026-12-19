@@ -4076,6 +4076,17 @@ test('B4 批二：actor Source 登记在后继名，内容一致才放下 actor 
 });
 
 
+// B4 批三 PR-β：actor 改名过渡（ACTOR_WORKFLOW_SUCCESSOR / actorRenamed）已删。修前红：模块还导出 ACTOR_WORKFLOW_SUCCESSOR，
+// 脚本里也还有 actorRenamed 分支。
+test('B4 批三 PR-β：actor 改名过渡已删（不再导出 ACTOR_WORKFLOW_SUCCESSOR，脚本里没有 actorRenamed 分支）',async()=>{
+ const mod=await import('./clued-work-admission.mjs');
+ assert.equal(Object.hasOwn(mod,'ACTOR_WORKFLOW_SUCCESSOR'),false);
+ const source=fs.readFileSync(new URL('./clued-work-admission.mjs',import.meta.url),'utf8');
+ assert.equal(source.includes('ACTOR_WORKFLOW_SUCCESSOR'),false);
+ assert.equal(source.includes('actorRenamed'),false);
+});
+
+
 test('trusted admission catalogue reader permits only the profile through 2 MiB and keeps role bounds',async()=>{
   const file='.github/workflows/gitleaks.yml',profilesUrl=new URL('./clued-gated-proof-profiles.json',import.meta.url),
     rolesUrl=new URL('./clued-gated-proof-role-specs.json',import.meta.url),raw=fs.readFileSync(profilesUrl),
