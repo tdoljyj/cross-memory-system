@@ -145,11 +145,11 @@ export async function drill(t, { through, activateExecution = true } = {}) {
         const endpoint = new URL(url);
         assert.equal(endpoint.origin, 'https://db.example.test');
         const input = JSON.parse(options.body);
-        if (endpoint.pathname === '/rest/v1/rpc/clued_ci_node_trust_v1') {
+        if (endpoint.pathname === '/rest/v1/rpc/whimwren_ci_node_trust_v1') {
           const { value } = await one(transport, 'select public.whimwren_ci_node_trust_v1($1,$2) value', [input.p_token_hash, input.p_node_id]);
           return Response.json(value);
         }
-        assert.equal(endpoint.pathname, '/rest/v1/rpc/clued_ci_node_command_v1');
+        assert.equal(endpoint.pathname, '/rest/v1/rpc/whimwren_ci_node_command_v1');
         const { value } = await one(transport, 'select public.whimwren_ci_node_command_v1($1,$2,$3,$4) value',
           [input.p_token_hash, input.p_command, input.p_payload, input.p_verified]);
         return Response.json(value);
@@ -174,7 +174,7 @@ export async function drill(t, { through, activateExecution = true } = {}) {
           now: () => now,
           async fetchImpl(rpc, options) {
             const input = JSON.parse(options.body);
-            if (new URL(rpc).pathname.endsWith('/clued_ci_node_trust_v1')) {
+            if (new URL(rpc).pathname.endsWith('/whimwren_ci_node_trust_v1')) {
               const { value } = await one(transport, 'select public.whimwren_ci_node_trust_v1($1,$2) value', [input.p_token_hash, input.p_node_id]);
               return Response.json(value);
             }

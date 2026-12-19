@@ -715,7 +715,7 @@ function tickWorld({ fault = null, hosted = false } = {}) {
     path: TRAIN_STAGING_WORKFLOWS.linux };
   const fetchImpl = async (url, init = {}) => {
     const u = new URL(url);
-    if (u.origin === 'https://clued.example' && u.pathname === '/rest/v1/rpc/clued_work_verify_v1') {
+    if (u.origin === 'https://clued.example' && u.pathname === '/rest/v1/rpc/whimwren_work_verify_v1') {
       const input = JSON.parse(init.body).p_input;
       const action = input.action === HOSTED_TRAIN_ACTION ? input.command.action : input.action;
       order.push(action);
@@ -755,8 +755,8 @@ function tickWorld({ fault = null, hosted = false } = {}) {
     const u = new URL(url);
     if (u.origin === 'https://run.actions.githubusercontent.com')
       return json({ value: `h.${Buffer.from(JSON.stringify({ exp: 9999999999 })).toString('base64url')}.s` });
-    if (u.origin === 'https://kooyumi.pixelgrav.com' && u.pathname === '/v1/ci/hosted/rpc/clued_work_verify_v1')
-      return fetchImpl('https://clued.example/rest/v1/rpc/clued_work_verify_v1', init);
+    if (u.origin === 'https://kooyumi.pixelgrav.com' && u.pathname === '/v1/ci/hosted/rpc/whimwren_work_verify_v1')
+      return fetchImpl('https://clued.example/rest/v1/rpc/whimwren_work_verify_v1', init);
     if (u.origin === 'https://clued.example') order.push('token path');
     return fetchImpl(url, init);
   };
@@ -859,7 +859,7 @@ function hostedMainWorld({ mint422OnActions = false, fleet = undefined, runners 
     permissions: { checks: 'write', contents: 'read', pull_requests: 'read', metadata: 'read' } };
   const fetchImpl = async (url, init = {}) => {
     const u = new URL(url);
-    if (u.origin === 'https://clued.example' && u.pathname === '/rest/v1/rpc/clued_work_verify_v1') {
+    if (u.origin === 'https://clued.example' && u.pathname === '/rest/v1/rpc/whimwren_work_verify_v1') {
       const input = JSON.parse(init.body).p_input;
       const action = input.action === HOSTED_TRAIN_ACTION ? input.command.action : input.action;
       if (action === 'role_probe') return json({ status: 'ok', protocol_version: 2, on_duty: true, stop_scope: 'none', node_id: NODE,

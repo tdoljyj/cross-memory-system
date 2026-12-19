@@ -86,7 +86,7 @@ test('Native binding passes without prose, reads exact metadata and planned head
   assert.match(r.out, /BOUND: 绑定检查通过/); assert.match(r.out, /not execution admission/);
   assert.deepEqual(r.calls[0], { kind: 'github', repo: 'o/r', number: 992 });
   assert.equal(r.calls.length, 2);
-  assert.match(r.calls[1].url, /\/rest\/v1\/rpc\/clued_work_verify_v1$/);
+  assert.match(r.calls[1].url, /\/rest\/v1\/rpc\/whimwren_work_verify_v1$/);
   assert.deepEqual(r.calls[1].input, { action: 'resolve_pr_claim', pr_ref: 'o/r#992', head_sha: HEAD,
     base_sha: BASE, target_branch: 'main', read_only: true });
   assert.notEqual(HEAD, REMOTE_HEAD, 'planned push head intentionally differs from the current remote PR head');
