@@ -10,7 +10,7 @@
     },
     {
       "path": "development/contracts/information-flow/M0DCloseout.v0.1.md",
-      "pinned_by": "artifacts/clued-validation/information-flow-m0d/c101f1ea3299/b09-review.json",
+      "pinned_by": "archive/artifacts/clued-validation/information-flow-m0d/c101f1ea3299/b09-review.json",
       "decision": "825aa822-7cb2-4239-a3a1-0989200ef068",
       "reason": "Frozen M0-D closeout contract (commit 2aa51246, SHA-256 5c6371cf); review evidence binds its bytes."
     },
