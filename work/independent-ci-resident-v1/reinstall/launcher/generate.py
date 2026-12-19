@@ -178,12 +178,23 @@ LAUNCH_DIR = os.path.abspath(opt('--launch-dir', os.path.join(R4, 'launch-' + GE
 assert not os.path.exists(LAUNCH_DIR), ('LAUNCH_DIR_EXISTS_NEVER_REUSED', LAUNCH_DIR)
 
 TEMPLATE = os.path.join(HERE, 'template.ps1')
-TEMPLATE_SHA = '5a5257766d80b7b049252c34ecdc14c2eb613fe21cb1f4531efdb2a16c8d9c20'
+TEMPLATE_SHA = '423bb78791b0ba211996b7bee7d97958d6cd3179d8e83db2b79a354e2357e1e8'   # B7-delta1 r5: target-root baseline refuses only a root it created; ACEs compared in binary form
 EXPECTED_PLAN = os.path.join(HERE, 'expected-plan.ps1')
 POWERSHELL = BS.join(['C:', 'Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'])
 LIVE_ROOT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI', 'resident'])
 NODE_BRAND = brand_of_root(LIVE_ROOT)   # the install root above decides the brand; old root until PR-delta
-SPOOL = BS.join(['C:', 'ProgramData', 'CluedIndependentCI', 'formal-spool'])
+NEW_ROOT = BS.join(['C:', 'ProgramData', 'WhimwrenIndependentCI', 'resident'])
+# B7-delta1 (task 489152fa): the installed root and the target root are two answers. A fleet plan names both (installedRoot, targetRoot);
+# the legacy configuration (no plan) has one root, LIVE_ROOT. Today both are LIVE_ROOT; the target root is not switched yet.
+INSTALLED_ROOT = (PLAN.get('installedRoot') or LIVE_ROOT) if FLEET_PLAN else LIVE_ROOT
+TARGET_ROOT = (PLAN.get('targetRoot') or LIVE_ROOT) if FLEET_PLAN else LIVE_ROOT
+assert INSTALLED_ROOT in (LIVE_ROOT, NEW_ROOT) and TARGET_ROOT in (LIVE_ROOT, NEW_ROOT), ('FLEET_PLAN_ROOTS_REFUSED', INSTALLED_ROOT, TARGET_ROOT)
+assert TARGET_ROOT == LIVE_ROOT, ('TARGET_ROOT_NOT_THE_LIVE_ROOT_YET', TARGET_ROOT)
+INSTALLED_CI = BS.join(INSTALLED_ROOT.split(BS)[:-1])
+TARGET_CI = BS.join(TARGET_ROOT.split(BS)[:-1])
+TEMPLATE_ROOT = LIVE_ROOT
+TEMPLATE_CI = BS.join(['C:', 'ProgramData', 'CluedIndependentCI'])
+SPOOL = BS.join([TEMPLATE_CI, 'formal-spool'])
 ARCHIVE_REASON = 'v1-leftover-none-r4'
 ARCHIVE_KEY = hashlib.sha256(b'clued.independent-ci.v1-leftover/r4').hexdigest()
 REARM_REASON = CFG['launcher']['rearmReason']
@@ -301,7 +312,8 @@ if FLEET_PLAN:
     assert _WIN.fullmatch(_L['inDir']) and _L['inDir'].lower() == _to_win(_wsl_in).lower() and _L['wslInDir'] == _wsl_in, ('FLEET_PLAN_IN_DIR_NOT_THE_SCRIPTS', _wsl_in)
     assert _WIN.fullmatch(_L['outDir']) and _L['outDir'].lower() == _to_win(_wsl_out).lower(), ('FLEET_PLAN_OUT_DIR_NOT_THE_SCRIPTS', _wsl_out)
     # the launcher makes it, elevated, under the CI root: no part of its path is the Owner's
-    assert re.fullmatch(r'C:\\ProgramData\\CluedIndependentCI\\reinstall-linux-out-[0-9a-f]{32}', _to_win(_wsl_out)) and _L['outDir'] == _to_win(_wsl_out) and not os.path.lexists(_L['outDir']), ('FLEET_PLAN_OUT_DIR_NOT_A_NEW_ONE_UNDER_THE_CI_ROOT', _L['outDir'])
+    # B7-delta1: the out directory is under a CI root (new or old: the launcher requires the TARGET CI root, today the old one)
+    assert re.fullmatch(r'C:\\ProgramData\\(?:Clued|Whimwren)IndependentCI\\reinstall-linux-out-[0-9a-f]{32}', _to_win(_wsl_out)) and _L['outDir'] == _to_win(_wsl_out) and not os.path.lexists(_L['outDir']), ('FLEET_PLAN_OUT_DIR_NOT_A_NEW_ONE_UNDER_THE_CI_ROOT', _L['outDir'])
     _T = _L['timeoutSeconds']
     assert all(type(_T[_k]) is int and 1 <= _T[_k] <= 86400 for _k in ('A', 'B')), 'FLEET_PLAN_TIMEOUTS'
     _account_file, _wsl_file = os.path.join(LIVE_ROOT, 'install', 'companion-account.json'), os.path.join(LIVE_ROOT, 'install', 'companion-wsl.json')
@@ -690,7 +702,7 @@ lines = [
     '$PackageRootPin = ' + q(PKG.replace('/', BS)),
     '$ReviewedDryRunPath = ' + q(dry_file.replace('/', BS)),
     '$ReviewedDryRunSha256 = ' + q(sha(dry_file)) + '   # only these bytes are parsed (the file is in the work directory)',
-    '$StageParent = ' + q('C:' + BS + 'ProgramData' + BS + 'CluedIndependentCI' + BS + 'resident-launch-' + COMMIT[:8]),
+    '$StageParent = ' + q(TARGET_CI + BS + 'resident-launch-' + COMMIT[:8]),
     '$NodeHostname = ' + q(node['hostname']) + '   # the node profile: Step-Identity, the child COMPUTERNAME, the runner account',
     '$NodeName = ' + q(node['nodeName']) + '   # exact node identity',
     '$OwnerSid = ' + q(OWNER),
@@ -800,6 +812,17 @@ lines += [
 ]
 assert template.count('#PINS#') == 1
 text = template.replace('#PINS#', '\n'.join(lines))
+# B7-delta1 (task 489152fa): the template's four root literals are the old root. A plan naming another one (the new root, or the installed
+# node found under it) replaces exactly that line; today both are the old root, so the text is the template's own bytes.
+def _root_line(text, name, old, new):
+    if new == old:
+        return text
+    was = '$' + name + ' = ' + q(old)
+    assert text.count(was) == 1, ('TEMPLATE_ROOT_LINE_NOT_ONE', name)
+    return text.replace(was, '$' + name + ' = ' + q(new))
+for _n, _old, _new in (('InstalledRoot', TEMPLATE_ROOT, INSTALLED_ROOT), ('TargetRoot', TEMPLATE_ROOT, TARGET_ROOT),
+                       ('InstalledCiRoot', TEMPLATE_CI, INSTALLED_CI), ('TargetCiRoot', TEMPLATE_CI, TARGET_CI)):
+    text = _root_line(text, _n, _old, _new)
 data = text.encode('utf-8')
 assert not data.startswith(b'\xef\xbb\xbf') and b'\r' not in data
 kind = 'final' if FINAL else 'DRAFT'

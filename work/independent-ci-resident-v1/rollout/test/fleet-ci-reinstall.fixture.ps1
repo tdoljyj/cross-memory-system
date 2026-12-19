@@ -125,6 +125,12 @@ foreach ($fn in Read-Functions $verifier @('Get-EffectiveCiPrincipal','Get-CiAdm
 
 $CarryParent = $CiRoot
 $ResidentRoot = Join-Path $CiRoot 'resident'
+# B7-delta1 (task 489152fa): the template's installed/target root pairs. In this fixture the installed node and the node being installed
+# are the same root and the same CI root; the sweep parent list, the two spools and the carry/progress parent follow from them.
+$InstalledRoot = $ResidentRoot; $TargetRoot = $ResidentRoot
+$InstalledCiRoot = $CiRoot; $TargetCiRoot = $CiRoot
+$CiSweepParents = @($InstalledCiRoot) + @($TargetCiRoot | Where-Object { $_ -cne $InstalledCiRoot })
+$InstalledSpool = Join-Path $InstalledCiRoot 'formal-spool'; $Spool = Join-Path $TargetCiRoot 'formal-spool'
 $PackageRoot = Join-Path $CiRoot 'package'
 $RecordFile = Join-Path $CiRoot 'secrets\ci-admission.connection.json'
 $TokenFile = Join-Path $CiRoot 'secrets\ci-admission.token'

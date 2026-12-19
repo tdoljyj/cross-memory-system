@@ -21,6 +21,8 @@ import sys
 OPT = '/opt/clued-independent-ci'
 STATE = '/var/lib/clued-independent-ci/resident'
 WINDOWS = '/mnt/c/ProgramData/CluedIndependentCI/resident/upgrade'
+# B7-delta1 (task 489152fa): this tool still reads one Windows root only (WINDOWS, the default of --windows). Dual acceptance of the new
+# root (the installed resident under either CI root) is left to delta2; no second root is looked at here yet.
 GROUPS = {'upgrade-v2': (OPT + '/upgrade-v2', 'upgrade-v2'),
           'upgrade-ordinals': (OPT + '/upgrade-ordinals', 'upgrade-ordinals'),
           'upgrade-v1': (OPT + '/upgrade-v1', 'upgrade-v1'),            # permanent: legacy-reinstall-history-reader

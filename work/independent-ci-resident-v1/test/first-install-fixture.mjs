@@ -160,7 +160,7 @@ export const SIX_CHAINS = ['', '\\formal-spool', '\\formal-spool\\incoming', '\\
 // installer's companion spool rule, and Invoke-Migrate.
 export const fixture = (root) => `${PRELUDE}
 ${ciRoot(root)}
-${load(TPL, ['Get-Key', 'Sha256Bytes', 'Parse-Json', 'Parse-LastLine', 'Get-SpoolLeftovers', 'Get-SpoolRemainder', 'Get-SpoolBaseline', 'Test-AclMissingTargetAccepted'], ['ResidentRoot', 'Strict8', 'Js'])}
+${load(TPL, ['Get-Key', 'Sha256Bytes', 'Parse-Json', 'Parse-LastLine', 'Get-SpoolLeftovers', 'Get-SpoolRemainder', 'Get-SpoolBaseline', 'Test-AclMissingTargetAccepted'], ['InstalledRoot', 'TargetRoot', 'InstalledCiRoot', 'TargetCiRoot', 'CiSweepParents', 'InstalledSpool', 'Spool', 'Strict8', 'Js'])}
 ${load(INSTALL, ['Get-CompanionSpoolSddl'])}
 $spool = Join-Path $fx 'formal-spool'
 ${invokeMigrate}`;

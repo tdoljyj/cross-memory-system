@@ -204,7 +204,7 @@ class ExportRoleImage(unittest.TestCase):
         self.assertIn('$FleetCompanionAccount = $true', text)
         self.assertIn('Test-RoleImageArchive $dst $ImageId', text)
         template = (ROOT / 'launcher' / 'template.ps1').read_text(encoding='utf-8')
-        self.assertIn("('root-run ' + $ResidentRoot + ' ' + $run.script", template)
+        self.assertIn("('root-run ' + $InstalledRoot + ' ' + $run.script", template)
 
 
     def test_every_list_that_loads_template_functions_by_name_has_what_they_call(self):
