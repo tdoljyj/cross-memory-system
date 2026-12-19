@@ -176,7 +176,7 @@
         }
       }
     },
-    "clued-compute-panel.yml": {
+    "whimwren-compute-panel.yml": {
       "jobs": {
         "admission-gate": {
           "mode": "job-temp",
@@ -672,7 +672,7 @@
         }
       }
     },
-    "clued-merge-reconcile.yml": {
+    "whimwren-merge-reconcile.yml": {
       "jobs": {
         "reconcile": {
           "mode": "job-temp",
@@ -763,7 +763,7 @@
         }
       }
     },
-    "clued-runner-isolation-probe.yml": {
+    "whimwren-runner-isolation-probe.yml": {
       "jobs": {
         "admission-gate": {
           "mode": "job-temp",
@@ -1966,7 +1966,7 @@
         }
       }
     },
-    "clued-standard-runner-actor-qualification.yml": {
+    "whimwren-standard-runner-actor-qualification.yml": {
       "jobs": {
         "admission-gate": {
           "mode": "job-temp",
@@ -2018,7 +2018,7 @@
         }
       }
     },
-    "clued-native617-admission-dispatch.yml": {
+    "whimwren-native617-admission-dispatch.yml": {
       "jobs": {
         "admission-gate": {
           "mode": "job-temp",
