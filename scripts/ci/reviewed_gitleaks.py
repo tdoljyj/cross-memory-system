@@ -234,7 +234,7 @@ def parse_records(text):
         commit, path, rule, line = parts
         # apps/clued-cloud/tests/ holds synthetic fixtures only (reviewed 2026-09-23).
         # The A03 register is admitted by exact path only (reviewed 2026-09-24, PR #330).
-        if (not (path.startswith(("archive/", "artifacts/", "scripts/", "work/", "apps/clued-cloud/tests/"))
+        if (not (path.startswith(("artifacts/", "scripts/", "work/", "apps/clued-cloud/tests/"))
                  or path == "development/contracts/information-flow/known-limitations.m0d.v0.1.json"
                  or path == REVIEW_DOCUMENT_PATH or path in FINAL_EVIDENCE_DOCUMENTS or path == PATCH_DOCUMENT_PATH
                  or path == HANDOVER_ACCEPTANCE_PATH or path in EXACT_PATH_FINDINGS)
