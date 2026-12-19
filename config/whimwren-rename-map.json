@@ -330,14 +330,14 @@
    "id": "b6-credential-prefixes",
    "action": "rename",
    "batch": "B6",
-   "status": "pending",
+   "status": "coexisting",
    "files": [
     "**"
    ],
-   "token": "clued_(?:bnd|lk|ses|pat|oat|grt|rt|at)_.*",
+   "token": "(?:clued|whimwren)_(?:ses|lk|bnd|p5s|ci|hbt|hbc|brl|brh|rfo|inv|cft|cpt|cwt|wce|ogr|wcm|wch|oaa|srp|apc)_.*",
    "switch": "需单独发布",
-   "cutover": "能不断开：新签发用新前缀，旧前缀的凭据到期或删旧入口前继续认",
-   "reason": "凭据和令牌前缀"
+   "cutover": "能不断开：3a（20261219000000）起全部校验处双认，3b（20261219020000）起 ses、lk、p5s 与委托 bnd 签发 whimwren_，3c 同迁移改一次性令牌 wch/ogr/apc 签发（oaa 的签发函数已被 20261013023000 换掉，活函数里已无该字面量）；旧前缀凭据到期或删旧入口前继续认。headless bnd（数据库签发）与节点侧 ci/hbt/hbc/brl/brh/rfo 归 B7；inv/cft/cpt/cwt/wce/wcm/srp 归 B8 收尾",
+   "reason": "凭据和令牌前缀：数据库实签的就是这 21 个（agent 侧 ses/lk/bnd/p5s，节点侧 ci/hbt/hbc/brl/brh/rfo，一次性 inv/cft/cpt/cwt/wce/ogr/wcm/wch/oaa/srp/apc）；旧表里的 pat、oat、grt、rt、at 五类全仓无签发也无校验，OAuth access/refresh token 由 workers-oauth-provider 生成，不带 clued 前缀，故已删去"
   },
   {
    "id": "b5-db-identifiers",

@@ -23,10 +23,10 @@ type Listing = { nodes: Node[]; pool: Pool; nodeList: NodeList; phases: Phases |
 type Preview = { kind: "node" | "pool" | "phase" | "rebind"; token: string; digest: string; expires: string; view: Json;
   nodeId?: string; baseVersion: number; action?: NodeAction; targetPhase?: number; newBindingId?: string; bindingGeneration?: number };
 type UnknownWrite = { kind: "registration" | "node" | "pool" | "phase" | "preview" | "rebind"; nodeId?: string; baseVersion?: number; action?: NodeAction; newBindingId?: string; bindingGeneration?: number };
-type RpcName = "clued_ci_nodes_v1" | "clued_ci_node_registration_v1" | "clued_ci_node_confirmation_issue_v1"
-  | "clued_ci_node_apply_v1" | "clued_ci_pool_confirmation_issue_v1" | "clued_ci_pool_apply_v1"
-  | "clued_ci_phase_confirmation_issue_v1" | "clued_ci_phase_apply_v1"
-  | "clued_ci_node_binding_rebind_confirmation_issue_v1" | "clued_ci_node_binding_rebind_apply_v1";
+type RpcName = "whimwren_ci_nodes_v1" | "whimwren_ci_node_registration_v1" | "whimwren_ci_node_confirmation_issue_v1"
+  | "whimwren_ci_node_apply_v1" | "whimwren_ci_pool_confirmation_issue_v1" | "whimwren_ci_pool_apply_v1"
+  | "whimwren_ci_phase_confirmation_issue_v1" | "whimwren_ci_phase_apply_v1"
+  | "whimwren_ci_node_binding_rebind_confirmation_issue_v1" | "whimwren_ci_node_binding_rebind_apply_v1";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SHA = /^[0-9a-f]{64}$/i;
 const object = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -351,7 +351,7 @@ export default function CiNodesPage() {
     const valid = () => epoch.current === generation && serial.current === request;
     busy.current = true; setWorking(true); setError(""); setPreview(null);
     try {
-      const next = parseListing(await rpc("clued_ci_nodes_v1", { project_id: project }));
+      const next = parseListing(await rpc("whimwren_ci_nodes_v1", { project_id: project }));
       if (!valid()) return;
       setListing(next);
       const nextLimits: Record<string, string> = {};
@@ -387,7 +387,7 @@ export default function CiNodesPage() {
     catch (failure) { setError(failure instanceof Error ? failure.message : "登记资料不完整。"); return; }
     const nodeId = crypto.randomUUID();
     await mutate(async () => {
-      const result = await rpc("clued_ci_node_registration_v1", { ...document, project_id: project,
+      const result = await rpc("whimwren_ci_node_registration_v1", { ...document, project_id: project,
         node_id: nodeId, idempotency_key: crypto.randomUUID() });
       if (result.status !== "committed" || result.node_id !== nodeId || !integer(result.version)) throw new RequestFailure("登记结果尚未确认，请只读核对状态。", true);
       return result;
@@ -397,7 +397,7 @@ export default function CiNodesPage() {
   async function prepareNode(node: Node, action: NodeAction) {
     if (sensitiveText(acceptedRef)) { setError("接受记录中不能包含密码、令牌或私钥。"); return; }
     if (action === "approve" && !acceptedRef.trim()) { setError("批准登记前，请填写本次接受记录。"); return; }
-    await mutate(async () => parsePreview(await rpc("clued_ci_node_confirmation_issue_v1", {
+    await mutate(async () => parsePreview(await rpc("whimwren_ci_node_confirmation_issue_v1", {
       project_id: project, node_id: node.node_id, base_version: node.version, action,
       ...(acceptedRef.trim() ? { accepted_ref: acceptedRef.trim() } : {}),
     }), { kind: "node", nodeId: node.node_id, baseVersion: node.version, action }), { kind: "preview" }, setPreview);
@@ -426,7 +426,7 @@ export default function CiNodesPage() {
     if ((repositoryId.trim() || next !== null) && !acceptedRef.trim()) {
       setError("修改具体额度或登记仓库前，请填写本次接受记录。"); return;
     }
-    await mutate(async () => parsePreview(await rpc("clued_ci_pool_confirmation_issue_v1", {
+    await mutate(async () => parsePreview(await rpc("whimwren_ci_pool_confirmation_issue_v1", {
       project_id: project, base_version: listing.pool.version, limits: next,
       ...(repositoryId.trim() ? { repository: { id: repositoryId.trim(), name: repositoryName.trim() } } : {}),
       ...(acceptedRef.trim() ? { accepted_ref: acceptedRef.trim() } : {}),
@@ -445,7 +445,7 @@ export default function CiNodesPage() {
         base_version: node.version, binding_generation: node.binding_generation,
         accepted_ref: acceptedRef.trim(), idempotency_key: crypto.randomUUID(),
       };
-      const value = await rpc("clued_ci_node_binding_rebind_confirmation_issue_v1", choices);
+      const value = await rpc("whimwren_ci_node_binding_rebind_confirmation_issue_v1", choices);
       const confirmed = object(value.confirmation_view) ? value.confirmation_view.choices : undefined;
       if (!object(confirmed) || !Object.entries(choices).every(([key, expected]) => confirmed[key] === expected))
         throw new RequestFailure("换绑预览与所选节点不一致，请重新读取状态。", true);
@@ -460,7 +460,7 @@ export default function CiNodesPage() {
     if (!listing) return;
     if (sensitiveText(acceptedRef)) { setError("接受记录中不能包含密码、令牌或私钥。"); return; }
     if (open && !acceptedRef.trim()) { setError("打开签名网关前，请填写本次接受记录。"); return; }
-    await mutate(async () => parsePreview(await rpc("clued_ci_pool_confirmation_issue_v1", {
+    await mutate(async () => parsePreview(await rpc("whimwren_ci_pool_confirmation_issue_v1", {
       project_id: project, base_version: listing.pool.version, signature_gateway_active: open,
       ...(acceptedRef.trim() ? { accepted_ref: acceptedRef.trim() } : {}),
     }), { kind: "pool", baseVersion: listing.pool.version }), { kind: "preview" }, setPreview);
@@ -474,7 +474,7 @@ export default function CiNodesPage() {
     if (!acceptedRef.trim()) { setError("变更调度阶段前，请填写本次接受记录。"); return; }
     if (!move.attestations.every(item => ticks[move.target_phase + ":" + item])) { setError("请逐项勾选这一步需要你确认的事项。"); return; }
     const phase = listing.phases.phase;
-    await mutate(async () => parsePreview(await rpc("clued_ci_phase_confirmation_issue_v1", {
+    await mutate(async () => parsePreview(await rpc("whimwren_ci_phase_confirmation_issue_v1", {
       project_id: project, base_version: listing.pool.version, expected_phase: phase, target_phase: move.target_phase,
       attestations: move.attestations, accepted_ref: acceptedRef.trim(),
     }), { kind: "phase", baseVersion: listing.pool.version, targetPhase: move.target_phase }), { kind: "preview" }, setPreview);
@@ -486,10 +486,10 @@ export default function CiNodesPage() {
     setPreview(null); // This token is never offered for retry, including UNKNOWN.
     await mutate(async () => {
       const result = exact.kind === "node"
-        ? await rpc("clued_ci_node_apply_v1", { confirmation_token: exact.token, view_digest: exact.digest })
-        : exact.kind === "rebind" ? await rpc("clued_ci_node_binding_rebind_apply_v1", { confirmation_token: exact.token, view_digest: exact.digest })
-        : exact.kind === "phase" ? await rpc("clued_ci_phase_apply_v1", { confirmation_token: exact.token, view_digest: exact.digest })
-        : await rpc("clued_ci_pool_apply_v1", { confirmation_token: exact.token, view_digest: exact.digest });
+        ? await rpc("whimwren_ci_node_apply_v1", { confirmation_token: exact.token, view_digest: exact.digest })
+        : exact.kind === "rebind" ? await rpc("whimwren_ci_node_binding_rebind_apply_v1", { confirmation_token: exact.token, view_digest: exact.digest })
+        : exact.kind === "phase" ? await rpc("whimwren_ci_phase_apply_v1", { confirmation_token: exact.token, view_digest: exact.digest })
+        : await rpc("whimwren_ci_pool_apply_v1", { confirmation_token: exact.token, view_digest: exact.digest });
       const nodeChange = exact.kind === "node" || exact.kind === "rebind";
       const version = nodeChange ? result.version : validPool(result.pool) ? result.pool.version : undefined;
       if (result.status !== "committed" || !integer(version) || version <= exact.baseVersion

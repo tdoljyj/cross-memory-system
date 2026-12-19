@@ -143,7 +143,8 @@ test("a committed checkpoint renews the session without a second resume", { time
     const committed = await checkpoint(restored.session_token, first.version, [Number(first.event_id)]);
     assert.equal(committed.status, "committed");
     const renewal = committed.session_renewal;
-    assert.match(renewal.session_token, /^clued_ses_[0-9a-f]{64}$/);
+    // 489152fa B6 PR-3b: the database issues whimwren_ses_ from 20261219020000 on
+    assert.match(renewal.session_token, /^whimwren_ses_[0-9a-f]{64}$/);
     assert.notEqual(renewal.session_token, restored.session_token);
     assert.equal(renewal.version, committed.version);
     assert.equal(renewal.session_expires_in, 3600);
