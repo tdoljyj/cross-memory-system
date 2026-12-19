@@ -2443,7 +2443,7 @@ async function callModelDomainTool(request: Request, env: ContinuityEnv,
           const details = error instanceof HttpError && error.details &&
             typeof error.details === "object" && !Array.isArray(error.details)
             ? error.details as Record<string, unknown> : null;
-          if (rpc === "whimwren_model_dataset_split_bootstrap_commit_candidate" &&
+          if (rpc === "clued_model_dataset_split_bootstrap_commit_candidate" &&
             error instanceof HttpError && error.status >= 400 && error.status < 500 &&
             (details?.code === "42501" || details?.code === "22023")) {
             throw new BootstrapExecutionDenied();
