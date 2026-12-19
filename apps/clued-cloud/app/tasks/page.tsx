@@ -130,7 +130,7 @@ function validDetail(value: unknown, id: string): value is Detail {
 class RequestFailure extends Error {}
 async function request(id: string): Promise<Detail> {
   let result: { data: unknown; error: { message?: string; code?: string } | null };
-  try { result = await supabase.rpc("whimwren_task_owner_detail_v1", { p_input: { id } }); }
+  try { result = await supabase.rpc("clued_task_owner_detail_v1", { p_input: { id } }); }
   catch { throw new RequestFailure("网络请求未完成，读取结果未知。请刷新重试。"); }
   if (result.error) {
     const code = result.error.message ?? "";
@@ -218,7 +218,7 @@ function validWorkflowRead(value: unknown, id: string): value is WorkflowRead {
 }
 async function requestWorkflow(id: string, owner: string): Promise<WorkflowRead> {
   let result: { data: unknown; error: { message?: string; code?: string } | null };
-  try { result = await supabase.rpc("whimwren_task_goal_delivery_owner_v1", { p_input: { action: "read", id, expected_owner_id: owner } }); }
+  try { result = await supabase.rpc("clued_task_goal_delivery_owner_v1", { p_input: { action: "read", id, expected_owner_id: owner } }); }
   catch { throw new RequestFailure("目标与交付读取结果未知，请刷新核对。"); }
   if (result.error || object(result.data) && result.data.status !== "ok") {
     const code = result.error?.message || (object(result.data) ? text(result.data.error_code) : "");
@@ -389,7 +389,7 @@ export default function TaskOwnerDetailPage() {
       && activeSession.current?.user.id === who.user.id && activeSession.current?.access_token === who.access_token;
     try {
       const key = "task-goal-delivery:" + crypto.randomUUID();
-      const result = await supabase.rpc("whimwren_task_goal_delivery_owner_v1", { p_input: { action, id: target,
+      const result = await supabase.rpc("clued_task_goal_delivery_owner_v1", { p_input: { action, id: target,
         expected_owner_id: who.user.id, base_record_version: visible.record.version, idempotency_key: key, ...extra } });
       if (!applies()) return;
       if (result.error) throw new RequestFailure(workflowMessages[result.error.message ?? ""] ?? "提交结果尚未确认，请刷新核对。");

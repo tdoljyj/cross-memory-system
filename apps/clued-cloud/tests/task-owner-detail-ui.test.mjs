@@ -54,7 +54,7 @@ function fixture(compiled = PAGE, initialId = TASK) {
   const supabase = { auth, rpc(name, args) {
     // The independently loaded workflow has separate dedicated tests. Keep
     // this legacy detail fixture focused on its canonical RPC/race ordering.
-    if (name === 'whimwren_task_goal_delivery_owner_v1') return Promise.resolve({ data: {
+    if (name === 'clued_task_goal_delivery_owner_v1') return Promise.resolve({ data: {
       status: 'ok', task_id: args.p_input.id, record_version: 8, task_workflow: null, delivery_candidates: [],
     }, error: null });
     let resolve, reject;
@@ -83,7 +83,7 @@ function fixture(compiled = PAGE, initialId = TASK) {
 }
 async function loaded(f, value = detail()) {
   f.emit('INITIAL_SESSION', session('owner'));
-  assert.deepEqual(plain([f.calls[0].name, f.calls[0].args]), ['whimwren_task_owner_detail_v1', { p_input: { id: TASK } }]);
+  assert.deepEqual(plain([f.calls[0].name, f.calls[0].args]), ['clued_task_owner_detail_v1', { p_input: { id: TASK } }]);
   f.calls[0].resolve({ data: value, error: null }); await f.settle();
 }
 
@@ -220,7 +220,7 @@ test('task detail: completed history preserves the full plan and displays the ou
 
 test('work claims: full canonical Task UUID links to detail, malformed values remain text', async t => {
   const f = fixture(WORK_CLAIMS); t.after(() => f.unmount()); f.emit('INITIAL_SESSION', session('owner'));
-  assert.deepEqual(f.calls.map(call => call.name), ['whimwren_work_claims_owner_list_v1', 'whimwren_work_free_handover_setting_v1']);
+  assert.deepEqual(f.calls.map(call => call.name), ['clued_work_claims_owner_list_v1', 'clued_work_free_handover_setting_v1']);
   f.calls[1].resolve({ data: { status: 'ok', enabled: true, version: 0, available: false }, error: null });
   f.calls[0].resolve({ data: { status: 'ok', claims: [row(), row({ claim_id: ENDED, task_id: 'javascript:alert(1)' })] }, error: null }); await f.settle();
   const links = f.nodes('a').filter(n => String(n.props.href).startsWith('/tasks'));

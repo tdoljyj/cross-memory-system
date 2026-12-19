@@ -14,9 +14,9 @@ export function ownerRequestsEnabled(env: OwnerRequestFeatureEnv) {
 }
 
 export const OWNER_REQUEST_TOOL = "clued_owner_request";
-export const OWNER_REQUEST_CREATE_RPC = "whimwren_owner_request_v1";
-export const OWNER_REQUEST_STATUS_RPC = "whimwren_owner_request_status_v1";
-export const OWNER_REQUEST_BUNDLE_RPC = "whimwren_owner_request_bundle_v1";
+export const OWNER_REQUEST_CREATE_RPC = "clued_owner_request_v1";
+export const OWNER_REQUEST_STATUS_RPC = "clued_owner_request_status_v1";
+export const OWNER_REQUEST_BUNDLE_RPC = "clued_owner_request_bundle_v1";
 
 const uuid = { type: "string", format: "uuid" } as const;
 

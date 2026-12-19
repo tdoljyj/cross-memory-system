@@ -129,7 +129,7 @@ export default function PriorityPage() {
     setWorking(true);
     if (!keepMessages) { setError(""); setNotice(""); }
     try {
-      const value = parseOverview(await rpc("whimwren_priority_overview_v1", {}));
+      const value = parseOverview(await rpc("clued_priority_overview_v1", {}));
       if (epoch.current !== generation) return;
       setItems(value.items); setHistory(value.history); setTotal(value.total);
     } catch (failure) {
@@ -137,7 +137,7 @@ export default function PriorityPage() {
     } finally { if (epoch.current === generation) setWorking(false); }
   }
 
-  async function change(item: Item, name: "whimwren_priority_custom_set_v1" | "whimwren_priority_custom_undo_v1", priority?: number) {
+  async function change(item: Item, name: "clued_priority_custom_set_v1" | "clued_priority_custom_undo_v1", priority?: number) {
     if (!current.current || working) return;
     const generation = epoch.current;
     setWorking(true); setError(""); setNotice("");
@@ -150,7 +150,7 @@ export default function PriorityPage() {
       const custom = parseCustom(value.custom_priority);
       setDrafts(previous => { const next = { ...previous }; delete next[item.recordId]; return next; });
       setNotice(value.changed === false ? "没有变化。"
-        : name === "whimwren_priority_custom_undo_v1" ? "已撤回，「" + item.title + "」现在是 " + custom.priority + "。"
+        : name === "clued_priority_custom_undo_v1" ? "已撤回，「" + item.title + "」现在是 " + custom.priority + "。"
           : "已保存，「" + item.title + "」现在是 " + custom.priority + "。");
       reload = true;
     } catch (failure) {
@@ -164,7 +164,7 @@ export default function PriorityPage() {
   function save(item: Item) {
     const raw = (drafts[item.recordId] ?? "").trim();
     if (!/^(0|[1-9][0-9]?|100)$/.test(raw)) { setNotice(""); setError(MESSAGES.custom_priority_input_invalid); return; }
-    void change(item, "whimwren_priority_custom_set_v1", Number(raw));
+    void change(item, "clued_priority_custom_set_v1", Number(raw));
   }
 
   return <main className="context-page owner-confirm">
@@ -195,7 +195,7 @@ export default function PriorityPage() {
                   value={drafts[item.recordId] ?? ""} disabled={working}
                   onChange={event => { const value = event.target.value; setDrafts(previous => ({ ...previous, [item.recordId]: value })); }} />
                 <button type="button" disabled={working} onClick={() => save(item)}>保存</button>
-                {item.custom.undoAvailable && <button type="button" disabled={working} onClick={() => void change(item, "whimwren_priority_custom_undo_v1")}>
+                {item.custom.undoAvailable && <button type="button" disabled={working} onClick={() => void change(item, "clued_priority_custom_undo_v1")}>
                   {item.custom.source === "owner_undo" ? "撤回刚才的撤回" : "撤回上一次修改"}</button>}
               </td>
             </tr>)}</tbody>

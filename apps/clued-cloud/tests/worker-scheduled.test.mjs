@@ -89,7 +89,7 @@ async function tick(t, respond, flags = env) {
     waitUntil(promise) { if (promise !== undefined) pending.push(promise); },
   });
   await Promise.all(pending);
-  assert.deepEqual(requests.map(({ url }) => String(url)), ["https://db.test/rest/v1/rpc/whimwren_worker_due_v1"]);
+  assert.deepEqual(requests.map(({ url }) => String(url)), ["https://db.test/rest/v1/rpc/clued_worker_due_v1"]);
   const { init } = requests[0];
   assert.equal(new Headers(init.headers).get("authorization"), `Bearer ${flags.WHIMWREN_DB_GATEWAY_TOKEN}`);
   assert.deepEqual(JSON.parse(init.body), {

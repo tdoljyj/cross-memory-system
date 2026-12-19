@@ -1,5 +1,5 @@
 import { ALLOWED, PROHIBITED, exact, same, demand, utc, SCOPE, TASK } from './model-reference-owner-contract.mjs';
-export const SOURCE_RPC = 'whimwren_model_reference_owner_approval_refs_candidate';
+export const SOURCE_RPC = 'clued_model_reference_owner_approval_refs_candidate';
 const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/, hex = /^[0-9a-f]{64}$/;
 const bindingKeys = ['allowed_operations', 'budget', 'candidate_role', 'canonical_scope', 'confirmation_origin', 'host_ref', 'kind',
   'materializer_code_sha256', 'output_target_ref', 'parent_boundary', 'profile_id', 'prohibited_operations', 'purpose_id', 'request_sha256',

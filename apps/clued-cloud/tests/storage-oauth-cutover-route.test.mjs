@@ -50,7 +50,7 @@ function startRpc({ url, input }) {
   if (input.action === 'prepare') return Response.json({ status: 'prepared' });
   if (input.action === 'mark') return Response.json({ status: 'marked' });
   if (input.action === 'reconnect_begin') return Response.json({ status: 'prepared', connection_id: connection, attempt_id: attempt });
-  if (url.endsWith('/whimwren_storage_onboard_v1') && input.action === 'begin') return Response.json({ status: 'begun',
+  if (url.endsWith('/clued_storage_onboard_v1') && input.action === 'begin') return Response.json({ status: 'begun',
     onboard_attempt_id: input.onboard_attempt_id, oauth_client_id: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID,
     redirect_uri: env.WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI, requested_scope_profile: 'legacy' });
   throw Error('unexpected fixture start RPC');
@@ -172,7 +172,7 @@ test('paused onboarding config, status and resume still reach their original run
 
 test('paused other lifecycle operations and refresh retain authentication and original dispatch', async t => {
   const calls = mock(t, ({ url, input }) => {
-    if (url.endsWith('/whimwren_storage_refresh_manage_v1')) return Response.json({ enabled: true });
+    if (url.endsWith('/clued_storage_refresh_manage_v1')) return Response.json({ enabled: true });
     if (input.action === 'list') return Response.json({ contract: 'clued.storage-owner-lifecycle/1', complete: true, connections: [] });
     if (input.action === 'recover') return Response.json({ status: 'uncertain', operation: 'reconnect' });
     throw Error('unexpected fixture lifecycle RPC');

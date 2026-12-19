@@ -79,7 +79,7 @@ async function rpc(env: DelegatedOAuthEnv, token: string, name: string, body: Js
   });
   if (!response.ok) {
     if (transient(response.status)) throw new AuthorizationFailure(503, '服务暂不可用，请稍后重试；现有授权没有因此失效。');
-    if (response.status === 400 && name === 'whimwren_authorization_manage_v12' && (body.p_input as Json | undefined)?.op === 'reduce') {
+    if (response.status === 400 && name === 'clued_authorization_manage_v12' && (body.p_input as Json | undefined)?.op === 'reduce') {
       const problem = await response.json().catch(() => null) as { code?: unknown; message?: unknown } | null;
       if (problem?.code === '22023' && problem.message === 'authorization_empty_projection_requires_binding_revoke') {
         throw new AuthorizationFailure(400, '本次修改未保存。要取消此连接的全部权限，请使用“撤销此连接”。', 'authorization_empty_projection_requires_binding_revoke');
@@ -117,7 +117,7 @@ async function bindingRpc(env: DelegatedOAuthEnv, name: string, bindingToken: st
 async function checkBinding(env: DelegatedOAuthEnv, props: AuthProps): Promise<readonly string[]> {
   const expiry = Date.parse(props?.expiresAt);
   if (!props || !BND_HEX_RE.test(props.bindingToken) || !Array.isArray(props.scopes) || !Number.isFinite(expiry) || expiry <= Date.now()) throw new OAuthError('invalid_grant', { description: 'BeamingFace authorization is expired or revoked.' });
-  const status = await bindingRpc(env, 'whimwren_authorization_status_v12', props.bindingToken);
+  const status = await bindingRpc(env, 'clued_authorization_status_v12', props.bindingToken);
   if (status.active !== true || status.binding_id !== props.bindingId) throw new OAuthError('invalid_grant', { description: 'BeamingFace authorization is expired or revoked.' });
   const live = status.scopes;
   if (!Array.isArray(live) || !live.every(scope => typeof scope === 'string')) return props.scopes;
@@ -146,7 +146,7 @@ async function pendingRequest(request: Request, env: DelegatedOAuthEnv, id: stri
 async function prepare(env: DelegatedOAuthEnv, token: string, id: string, pending: Pending) {
   const issuer = env.WHIMWREN_AUTHORIZATION_ISSUER_TOKEN;
   if (!issuer) throw new AuthorizationFailure(503, '授权签发服务尚未配置。');
-  return rpc(env, token, 'whimwren_authorization_prepare_v12', {
+  return rpc(env, token, 'clued_authorization_prepare_v12', {
     p_issuer_hash: await hash(issuer), p_request: {
       request_digest: await hash(JSON.stringify({ id, auth: pending.auth })), client_id: pending.auth.clientId,
       client_name: pending.clientName, redirect_uri: pending.auth.redirectUri,
@@ -165,7 +165,7 @@ async function revokeIssuedBinding(env: DelegatedOAuthEnv, bindingId: string) {
   const gatewayToken = databaseGatewayToken(env);
   if (!gatewayToken) throw new AuthorizationFailure(503, '撤销尚未确认，请稍后重试。');
   const supabase = resolveSupabaseConfig(env);
-  const response = await fetch(`${supabase.url}/rest/v1/rpc/whimwren_authorization_revoke_issuer_v12`, {
+  const response = await fetch(`${supabase.url}/rest/v1/rpc/clued_authorization_revoke_issuer_v12`, {
     method: 'POST', headers: { apikey: supabase.key, Authorization: `Bearer ${gatewayToken}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ p_issuer_hash: await hash(env.WHIMWREN_AUTHORIZATION_ISSUER_TOKEN!), p_binding_id: bindingId }),
     signal: AbortSignal.timeout(15000),
@@ -215,7 +215,7 @@ async function consentRoute(request: Request, env: DelegatedOAuthEnv): Promise<R
       input = JSON.parse(raw) as Json;
       if (!(projects ? ['invite_inspect', 'invite_create', 'invite_accept', 'invite_revoke', 'member_reduce', 'member_revoke'] : ['revoke', 'reduce', 'limit_confirmation_issue', 'limit_confirm']).includes(String(input.op))) return json({ error: 'operation_not_allowed' }, 400);
     }
-    return json(await rpc(env, token, projects ? 'whimwren_project_access_v13' : 'whimwren_authorization_manage_v12', { p_input: input }));
+    return json(await rpc(env, token, projects ? 'clued_project_access_v13' : 'clued_authorization_manage_v12', { p_input: input }));
   }
   if (url.pathname === '/oauth/authorize') {
     if (request.method !== 'GET') return json({ error: 'method_not_allowed' }, 405);
@@ -249,14 +249,14 @@ async function consentRoute(request: Request, env: DelegatedOAuthEnv): Promise<R
   if (raw.length > 65536) return json({ error: '请求过大。' }, 413);
   const body = JSON.parse(raw) as Json;
   if (body.action === 'deny') {
-    await rpc(env, token, 'whimwren_authorization_deny_v12', { p_issuer_hash: await hash(env.WHIMWREN_AUTHORIZATION_ISSUER_TOKEN!), p_request_id: prepared.request_id, p_base_version: body.version });
+    await rpc(env, token, 'clued_authorization_deny_v12', { p_issuer_hash: await hash(env.WHIMWREN_AUTHORIZATION_ISSUER_TOKEN!), p_request_id: prepared.request_id, p_base_version: body.version });
     await env.OAUTH_KV!.delete(`clued:pending:${id}`);
     return json({ redirect_url: terminalRedirect(pending.auth, 'access_denied') });
   }
   if (body.action !== 'approve' || !Array.isArray(body.selected) || !body.selected.length || !LIFETIME_DAYS.includes(Number(body.days))) return json({ error: '请选择至少一项权限和有效期。' }, 400);
   const bindingToken = `clued_bnd_${randomHex()}`;
   const expiresAt = new Date(Date.now() + Number(body.days) * 86400000).toISOString();
-  const approved = await rpc(env, token, 'whimwren_authorization_approve_v12', {
+  const approved = await rpc(env, token, 'clued_authorization_approve_v12', {
     p_issuer_hash: await hash(env.WHIMWREN_AUTHORIZATION_ISSUER_TOKEN!), p_request_id: prepared.request_id,
     p_base_version: body.version, p_selected: body.selected, p_binding_hash: await hash(bindingToken), p_expires_at: expiresAt,
   });
@@ -277,7 +277,7 @@ async function consentRoute(request: Request, env: DelegatedOAuthEnv): Promise<R
   } catch {
     // Never retry approval or create a second authorization silently. Attempt to
     // close only the exact newly-created grant; its secret has not been disclosed.
-    await rpc(env, token, 'whimwren_authorization_manage_v12', { p_input: { op: 'revoke', binding_id: approved.binding_id, base_version: approved.version } }).catch(() => undefined);
+    await rpc(env, token, 'clued_authorization_manage_v12', { p_input: { op: 'revoke', binding_id: approved.binding_id, base_version: approved.version } }).catch(() => undefined);
     throw new AuthorizationFailure(503, '客户端令牌签发结果尚未确认，请先在连接管理页核对状态，再重新连接。');
   }
 }

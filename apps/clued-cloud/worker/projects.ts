@@ -51,8 +51,8 @@ export const projectTools = [
 ] as const;
 
 export const projectRpcByTool = {
-  clued_project_mutate: "whimwren_project_mutate_v2",
-  clued_project_list: "whimwren_project_list_v2",
+  clued_project_mutate: "clued_project_mutate_v2",
+  clued_project_list: "clued_project_list_v2",
 } as const;
 
 export type ProjectToolName = keyof typeof projectRpcByTool;

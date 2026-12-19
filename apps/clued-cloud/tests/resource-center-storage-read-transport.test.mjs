@@ -80,7 +80,7 @@ function harness(options = {}) {
       const body = JSON.parse(init.body);
       calls.push(body);
       assert.equal(body.p_issuer_hash, sha(env.WHIMWREN_STORAGE_CONNECTOR_ISSUER));
-      if(options.renewal&&u.pathname.endsWith('/whimwren_storage_refresh_worker_v1')){
+      if(options.renewal&&u.pathname.endsWith('/clued_storage_refresh_worker_v1')){
         assert.equal(new Headers(init.headers).get('authorization'),'Bearer test-worker-gateway');
         if(body.p_input.action==='observe_credential')return Response.json({status:'current'});
         if(body.p_input.action==='claim')return Response.json({...context,credential_version:credentialVersion,credential_envelope:await currentEnvelope(),
@@ -88,7 +88,7 @@ function harness(options = {}) {
         if(body.p_input.action==='commit'){credentialVersion++;demandEnvelope=body.p_input.credential_envelope;return Response.json({status:'committed'});}
         throw Error('unexpected demand refresh RPC');
       }
-      assert.equal(u.pathname, "/rest/v1/rpc/whimwren_storage_read_v1");
+      assert.equal(u.pathname, "/rest/v1/rpc/clued_storage_read_v1");
       assert.ok(BINDINGS[body.p_token_hash], "only a real Binding hash reaches the RPC");
       if(options.renewal&&body.p_input.action==='prepare_credential'){
         if(options.preflightDenied)return new Response(JSON.stringify({message:'storage_read_denied'}),{status:403});

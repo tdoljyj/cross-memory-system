@@ -66,7 +66,7 @@ const overview = (records = [
 
 async function open(f, initial = overview()) {
   f.emit('INITIAL_SESSION', session('owner'));
-  assert.deepEqual(plain([f.calls[0].name, f.calls[0].args]), ['whimwren_priority_overview_v1', { p_input: {} }]);
+  assert.deepEqual(plain([f.calls[0].name, f.calls[0].args]), ['clued_priority_overview_v1', { p_input: {} }]);
   f.calls[0].resolve(initial); await f.settle();
 }
 
@@ -103,12 +103,12 @@ test('saving sends the version shown, reloads, and refuses a value outside 0-100
   assert.ok(f.text().includes('请填 0 到 100 之间的整数'));
   f.input('「算力面板」的优先级').props.onChange({ target: { value: '60' } }); f.render();
   f.buttons('保存')[1].props.onClick(); f.render();
-  assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]), ['whimwren_priority_custom_set_v1',
+  assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]), ['clued_priority_custom_set_v1',
     { p_input: { record_id: 'task-b', base_version: 0, priority: 60 } }]);
   assert.ok(f.nodes('button').every(n => n.props.disabled), 'no second change while one is in flight');
   f.calls[1].resolve({ data: { status: 'committed', changed: true, custom_priority: custom(60, 1, { source: 'owner_page' }) }, error: null });
   await f.settle();
-  assert.equal(f.calls[2].name, 'whimwren_priority_overview_v1', 'the list is read again');
+  assert.equal(f.calls[2].name, 'clued_priority_overview_v1', 'the list is read again');
   f.calls[2].resolve(overview()); await f.settle();
   assert.ok(f.text().includes('已保存，「算力面板」现在是 60。'));
   assert.equal(f.fetches.length, 0, 'the page never goes through a Worker route');
@@ -118,7 +118,7 @@ test('undo sends the record and the version shown', async t => {
   const f = fixture(PAGE); t.after(() => f.unmount());
   await open(f);
   f.buttons('撤回上一次修改')[0].props.onClick();
-  assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]), ['whimwren_priority_custom_undo_v1',
+  assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]), ['clued_priority_custom_undo_v1',
     { p_input: { record_id: 'task-a', base_version: 1 } }]);
   f.calls[1].resolve({ data: { status: 'committed', changed: true, custom_priority: custom(0, 2, { source: 'owner_undo' }) }, error: null });
   await f.settle();
@@ -133,7 +133,7 @@ test('a stale page is told so and shows the current values', async t => {
   f.buttons('保存')[1].props.onClick();
   f.calls[1].resolve({ data: { status: 'rejected', error_code: 'custom_priority_version_conflict', current: custom(40, 1) }, error: null });
   await f.settle();
-  assert.equal(f.calls[2].name, 'whimwren_priority_overview_v1');
+  assert.equal(f.calls[2].name, 'clued_priority_overview_v1');
   f.calls[2].resolve(overview()); await f.settle();
   assert.ok(f.text().includes('被改过'), 'the conflict message stays after the reload');
 });
@@ -152,5 +152,5 @@ test('switching accounts drops the previous account’s values', async t => {
   assert.ok(f.text().includes('合并列车排队'));
   f.emit('SIGNED_IN', session('someone-else'));
   assert.ok(!f.text().includes('合并列车排队'));
-  assert.equal(f.calls.at(-1).name, 'whimwren_priority_overview_v1');
+  assert.equal(f.calls.at(-1).name, 'clued_priority_overview_v1');
 });

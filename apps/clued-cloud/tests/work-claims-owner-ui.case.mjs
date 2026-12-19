@@ -31,9 +31,9 @@ function fixture(compiled) {
   };
   const auth = { onAuthStateChange(cb) { authCallback = cb; return { data: { subscription: { unsubscribe() { authCallback = null; } } } }; } };
   const supabase = { auth, rpc(name, args) { let resolve, reject;
-    if (name === 'whimwren_work_free_handover_setting_v1') return Promise.resolve({ data: { status: 'ok', enabled: true, version: 0, available: true }, error: null });
+    if (name === 'clued_work_free_handover_setting_v1') return Promise.resolve({ data: { status: 'ok', enabled: true, version: 0, available: true }, error: null });
     const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
-    (name === 'whimwren_work_free_handover_setting_set_v1' ? settingCalls : calls).push({ name, args, resolve, reject }); return promise; } };
+    (name === 'clued_work_free_handover_setting_set_v1' ? settingCalls : calls).push({ name, args, resolve, reject }); return promise; } };
   const exports = {};
   vm.runInNewContext(compiled, { exports, require(name) {
     if (name === 'react') return React;
@@ -75,7 +75,7 @@ const codexRow = row({ claim_id: OTHER, task_title: 'Runner hardening', holder_l
   bound_pr: null, handover_available: false });
 async function listed(f, claims = [row(), codexRow]) {
   f.emit('INITIAL_SESSION', session('owner'));
-  assert.deepEqual(plain([f.calls[0].name, f.calls[0].args]), ['whimwren_work_claims_owner_list_v1', { p_input: {} }]);
+  assert.deepEqual(plain([f.calls[0].name, f.calls[0].args]), ['clued_work_claims_owner_list_v1', { p_input: {} }]);
   f.calls[0].resolve({ data: { status: 'ok', claims }, error: null }); await f.settle();
 }
 
@@ -139,7 +139,7 @@ test('work claims page: a handover previews, confirms with the exact token, and 
   await listed(f);
   f.button('交给新会话').props.onClick();
   assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]),
-    ['whimwren_work_claim_handover_confirmation_issue_v1', { p_input: { claim_id: CLAIM } }]);
+    ['clued_work_claim_handover_confirmation_issue_v1', { p_input: { claim_id: CLAIM } }]);
   f.calls[1].resolve({ data: { status: 'issued', confirmation_token: 'clued_wch_x', view_digest: 'd'.repeat(64),
     expires_at: '2026-10-05T20:00:00Z', confirmation_view: { claim_id: CLAIM, task_id: TASK, task_title: 'C-3 refreeze',
       holder_name: 'Claude connector', holder_vendor: 'anthropic', holder_label: 'C-3 · Claude Code · 笔记本', fence: 7 } }, error: null });
@@ -148,7 +148,7 @@ test('work claims page: a handover previews, confirms with the exact token, and 
   assert.ok(f.text().includes('现在的持有者：Claude connector（anthropic） · 自报：C-3 · Claude Code · 笔记本'));
   f.button('确认交接').props.onClick();
   assert.deepEqual(plain([f.calls[2].name, f.calls[2].args]),
-    ['whimwren_work_claim_handover_v1', { p_input: { confirmation_token: 'clued_wch_x', view_digest: 'd'.repeat(64) } }]);
+    ['clued_work_claim_handover_v1', { p_input: { confirmation_token: 'clued_wch_x', view_digest: 'd'.repeat(64) } }]);
   f.calls[2].resolve({ data: { status: 'committed', replayed: false, receipt_id: 'r-9', lease_key: KEY,
     claim: row({ fence: 8, lease_version: 3, lease_key_required: true }) }, error: null });
   await f.settle();
@@ -158,7 +158,7 @@ test('work claims page: a handover previews, confirms with the exact token, and 
     assert.ok(shown.includes(expected), expected);
   }
   // The list reloads after the handover.
-  assert.equal(f.calls[3].name, 'whimwren_work_claims_owner_list_v1');
+  assert.equal(f.calls[3].name, 'clued_work_claims_owner_list_v1');
   // While the key is on screen, no other handover can start and replace it.
   assert.equal(f.button('交给新会话').props.disabled, true);
   f.button('复制交接文字').props.onClick(); await f.settle();

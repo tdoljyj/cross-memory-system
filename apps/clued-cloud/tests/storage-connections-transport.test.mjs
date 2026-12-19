@@ -20,7 +20,7 @@ async function call(args, { env = { ...base, ...reads, ...writes }, reply = () =
   const calls = [], before = globalThis.fetch;
   globalThis.fetch = async (url, init = {}) => {
     const u = new URL(String(url));
-    assert.equal(u.origin + u.pathname, base.SUPABASE_URL + "/rest/v1/rpc/whimwren_storage_connections_v1");
+    assert.equal(u.origin + u.pathname, base.SUPABASE_URL + "/rest/v1/rpc/clued_storage_connections_v1");
     const body = JSON.parse(init.body);
     calls.push(body);
     return reply(body);

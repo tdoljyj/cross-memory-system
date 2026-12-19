@@ -108,7 +108,7 @@ const committed = (extra = {}) => ({ status: 'committed', task_id: TASK, record_
   target_refs: [{ kind: 'record', role: 'primary', id: TASK }], committed_versions: { [TASK]: 9 }, event_ids: [42], ...extra });
 async function loaded(f, value = null, view = detail()) {
   f.emit('INITIAL_SESSION', session(OWNER));
-  assert.deepEqual(plain(f.calls.map(call => call.name)), ['whimwren_task_owner_detail_v1', 'whimwren_task_goal_delivery_owner_v1']);
+  assert.deepEqual(plain(f.calls.map(call => call.name)), ['clued_task_owner_detail_v1', 'clued_task_goal_delivery_owner_v1']);
   assert.deepEqual(plain(f.calls[1].args), { p_input: { action: 'read', id: TASK, expected_owner_id: OWNER } });
   f.calls[0].resolve({ data: view, error: null }); f.calls[1].resolve({ data: value, error: null }); await f.settle();
 }
@@ -121,7 +121,7 @@ function change(f, label, value, type) {
 function click(f, label) { const button = f.button(label); assert.equal(button.props.disabled ?? false, false, label); button.props.onClick(); f.render(); }
 function submit(f) { const form = f.nodes('form')[0]; assert.ok(form); form.props.onSubmit({ preventDefault() {} }); f.render(); }
 async function refreshResult(f, start, wf, rec = record({ version: 9 })) {
-  assert.deepEqual(f.calls.slice(start).map(call => call.name), ['whimwren_task_owner_detail_v1', 'whimwren_task_goal_delivery_owner_v1']);
+  assert.deepEqual(f.calls.slice(start).map(call => call.name), ['clued_task_owner_detail_v1', 'clued_task_goal_delivery_owner_v1']);
   f.calls[start].resolve({ data: detail({ record: rec }), error: null });
   f.calls[start + 1].resolve({ data: workflowRead(wf, { record_version: rec.version }), error: null }); await f.settle();
 }

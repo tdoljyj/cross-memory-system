@@ -43,7 +43,7 @@ test('each search input refusal is a tool error with a fixed message', async () 
       assert.equal(result.structuredContent.error.category, 'request_validation');
       assert.ok(result.structuredContent.error.message.length > 10);
       assert.ok(!JSON.stringify(result).includes('raw detail'), 'no raw database detail');
-      assert.match(calls[0].url, /\/rpc\/whimwren_mcp_search_context$/);
+      assert.match(calls[0].url, /\/rpc\/clued_mcp_search_context$/);
     } finally { restore(); }
   }
 });

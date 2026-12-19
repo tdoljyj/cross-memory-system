@@ -55,7 +55,7 @@ function fixture(compiled, { id = REQUEST } = {}) {
 const session = id => ({ user: { id, email: id + '@example.test' }, access_token: 'fixture-' + id });
 const plain = value => JSON.parse(JSON.stringify(value));
 
-// The roles as whimwren_binding_roles_list_v1 returns them since the release-door role was retired (20261211120000).
+// The roles as clued_binding_roles_list_v1 returns them since the release-door role was retired (20261211120000).
 const ROLES = [{ role: 'ci-admission', title: 'GitHub CI 准入（绑定 PR、计入 CI 额度、手动触发准入、合并后采纳）', required_scope: 'context:read',
   marked: false, parking_count: 0 },
   { role: 'resident-upgrade', title: '常驻节点升级门口（消费本节点的原地升级授权）', required_scope: 'context:read', marked: false }];
@@ -75,7 +75,7 @@ const issued = (enabled = true, extra = {}) => ({ data: { status: 'issued', conf
 
 async function open(f, ciRoles, details) {
   f.emit('INITIAL_SESSION', session('owner'));
-  assert.deepEqual(plain([f.calls[0].name, f.calls[0].args]), ['whimwren_binding_roles_list_v1', { p_input: {} }]);
+  assert.deepEqual(plain([f.calls[0].name, f.calls[0].args]), ['clued_binding_roles_list_v1', { p_input: {} }]);
   f.calls[0].resolve(listed(ciRoles, details)); await f.settle();
 }
 const card = (f, label) => f.nodes('div').filter(n => n.props.className === 'owner-grant').find(n => f.text(n).includes(label));
@@ -97,7 +97,7 @@ test('marking ci-admission takes a purpose, is two steps, and starts 5 minutes l
   assert.deepEqual(buttons(f, card(f, 'github-admission')),
     ['设为 CI 准入：常驻节点', '设为 CI 准入：停车位', '设为 CI 准入：其他', '设为：常驻节点升级门口']);
   f.button('设为 CI 准入：常驻节点').props.onClick();
-  assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]), ['whimwren_binding_role_confirmation_issue_v1',
+  assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]), ['clued_binding_role_confirmation_issue_v1',
     { p_input: { binding_id: 'b-ci', role: 'ci-admission', enabled: true, purpose: 'resident-node' } }]);
   f.calls[1].resolve(issued()); await f.settle();
   const panel = f.nodes('section').find(n => n.props['aria-label'] === '确认更改');
@@ -108,12 +108,12 @@ test('marking ci-admission takes a purpose, is two steps, and starts 5 minutes l
   // While a change waits for confirmation, no other change can start.
   assert.ok(f.nodes('button').filter(n => f.text(n).startsWith('设为')).every(n => n.props.disabled));
   f.button('确认').props.onClick();
-  assert.deepEqual(plain([f.calls[2].name, f.calls[2].args]), ['whimwren_binding_role_set_v1',
+  assert.deepEqual(plain([f.calls[2].name, f.calls[2].args]), ['clued_binding_role_set_v1',
     { p_input: { confirmation_token: 'clued_brl_a', view_digest: 'd'.repeat(64) } }]);
   f.calls[2].resolve({ data: { status: 'committed', binding_id: 'b-ci', role: 'ci-admission', enabled: true,
     purpose: 'resident-node', effective_at: '2026-10-23T00:05:00Z' }, error: null });
   await f.settle();
-  assert.equal(f.calls[3].name, 'whimwren_binding_roles_list_v1', 'the list is read again');
+  assert.equal(f.calls[3].name, 'clued_binding_roles_list_v1', 'the list is read again');
   f.calls[3].resolve(listed(['ci-admission'], [{ ...RESIDENT, effective_at: '2026-10-23T00:05:00Z', in_force: false }])); await f.settle();
   assert.ok(f.text().includes('起生效（5 分钟后）。'));
   assert.ok(f.text(card(f, 'github-admission')).includes('常驻节点，'));
@@ -177,7 +177,7 @@ test('handover is two steps: pick a target, Clued renders X → Y, 确认 commit
     'only live Bindings with context:read and no ci-admission row are offered');
   assert.ok(f.nodes('button').filter(n => f.text(n).startsWith('设为')).every(n => n.props.disabled));
   f.button('移交给：company-resident（Headless）').props.onClick();
-  assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]), ['whimwren_binding_role_handover_confirmation_issue_v1',
+  assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]), ['clued_binding_role_handover_confirmation_issue_v1',
     { p_input: { from_binding_id: 'b-turing', to_binding_id: 'b-company' } }]);
   f.calls[1].resolve({ data: { status: 'issued', confirmation_token: 'clued_brh_a', view_digest: 'e'.repeat(64), confirmation_view: {
     kind: 'binding_role_handover', role: 'ci-admission', role_title: ROLES[0].title,
@@ -196,12 +196,12 @@ test('handover is two steps: pick a target, Clued renders X → Y, 确认 commit
   assert.ok(f.text(panel).includes('parking（已失效），停车位'));
   assert.ok(f.text(panel).includes('（不变）'));
   f.button('确认').props.onClick();
-  assert.deepEqual(plain([f.calls[2].name, f.calls[2].args]), ['whimwren_binding_role_handover_v1',
+  assert.deepEqual(plain([f.calls[2].name, f.calls[2].args]), ['clued_binding_role_handover_v1',
     { p_input: { confirmation_token: 'clued_brh_a', view_digest: 'e'.repeat(64) } }]);
   f.calls[2].resolve({ data: { status: 'committed', role: 'ci-admission', from_binding_id: 'b-turing', to_binding_id: 'b-company',
     effective_at: '2026-10-23T00:05:00Z' }, error: null });
   await f.settle();
-  assert.equal(f.calls[3].name, 'whimwren_binding_roles_list_v1');
+  assert.equal(f.calls[3].name, 'clued_binding_roles_list_v1');
   assert.ok(f.text().includes('已移交：turing-resident（Headless） 的 CI 准入已结束；company-resident（Headless） 从'));
   assert.ok(f.text().includes('起生效（5 分钟后），在那之前两者都不能做 CI 准入。'));
 });

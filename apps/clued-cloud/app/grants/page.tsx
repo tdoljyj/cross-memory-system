@@ -125,7 +125,7 @@ export default function OwnerGrantsPage() {
     const generation = epoch.current;
     setWorking(true); setError("");
     try {
-      const value = await rpc("whimwren_owner_grants_list_v1", {});
+      const value = await rpc("clued_owner_grants_list_v1", {});
       if (epoch.current !== generation) return;
       setGrants(Array.isArray(value.grants) ? value.grants.filter(object) : []);
       setPackages(Array.isArray(value.sealed_packages) ? value.sealed_packages.filter(object) : []);
@@ -141,7 +141,7 @@ export default function OwnerGrantsPage() {
     const generation = epoch.current;
     setWorking(true); setError(""); setNotice("");
     try {
-      await rpc("whimwren_owner_grant_revoke_v1", { grant_id: grantId, ...(acceptance ? { acceptance_sha256: acceptance } : {}) }, current.current.access_token);
+      await rpc("clued_owner_grant_revoke_v1", { grant_id: grantId, ...(acceptance ? { acceptance_sha256: acceptance } : {}) }, current.current.access_token);
       if (epoch.current !== generation) return;
       if (acceptance) await load();
       if (epoch.current !== generation) return;
@@ -158,7 +158,7 @@ export default function OwnerGrantsPage() {
     const generation = epoch.current;
     setWorking(true); setError(""); setNotice("");
     try {
-      const value = await rpc("whimwren_owner_auto_approve_set_v1", { enabled, base_version: baseVersion }, clickedSession.access_token);
+      const value = await rpc("clued_owner_auto_approve_set_v1", { enabled, base_version: baseVersion }, clickedSession.access_token);
       if (epoch.current !== generation) return;
       if (value.status !== "committed" || !isAutoApprovalState(value.auto_approve)) throw new RequestFailure("服务返回了无法识别的自动审批状态，请刷新后查看结果。");
       setAuto(value.auto_approve);
@@ -174,7 +174,7 @@ export default function OwnerGrantsPage() {
     if (!pushAvailable()) return;
     const generation = epoch.current;
     try {
-      const value = await rpc("whimwren_owner_notify_status_v1", {});
+      const value = await rpc("clued_owner_notify_status_v1", {});
       const registration = await navigator.serviceWorker.getRegistration(SW_SCOPE);
       const subscription = registration ? await registration.pushManager.getSubscription() : null;
       if (epoch.current !== generation) return;
@@ -199,7 +199,7 @@ export default function OwnerGrantsPage() {
       const registration = await activeRegistration();
       const subscription = await registration.pushManager.getSubscription()
         ?? await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: applicationServerKey(publicKey) });
-      const value = await rpc("whimwren_owner_notify_subscribe_v1", JSON.parse(JSON.stringify(subscription)) as Json, clicked.access_token);
+      const value = await rpc("clued_owner_notify_subscribe_v1", JSON.parse(JSON.stringify(subscription)) as Json, clicked.access_token);
       if (epoch.current !== generation) return;
       if (value.status !== "committed") throw new RequestFailure("服务返回了无法识别的结果，请刷新后查看。");
       setPush({ publicKey, devices: Number(value.devices) || 0, here: subscription.endpoint });
@@ -222,7 +222,7 @@ export default function OwnerGrantsPage() {
       const subscription = registration ? await registration.pushManager.getSubscription() : null;
       if (subscription) {
         // 先从库里删，再在浏览器退订：库里删不掉时两边仍一致。
-        const value = await rpc("whimwren_owner_notify_unsubscribe_v1", { endpoint: subscription.endpoint }, clicked.access_token);
+        const value = await rpc("clued_owner_notify_unsubscribe_v1", { endpoint: subscription.endpoint }, clicked.access_token);
         if (epoch.current !== generation) return;
         if (value.status !== "committed") throw new RequestFailure("服务返回了无法识别的结果，请刷新后查看。");
         await subscription.unsubscribe().catch(() => false);

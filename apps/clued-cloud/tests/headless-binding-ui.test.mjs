@@ -75,7 +75,7 @@ const listed = (rows = ROWS) => ({ data: { status: 'ok', eligible: ELIGIBLE, bin
 
 async function open(f, rows) {
   f.emit('INITIAL_SESSION', session('owner'));
-  assert.deepEqual(plain([f.calls[0].name, f.calls[0].args]), ['whimwren_headless_binding_list_v1', { p_input: {} }]);
+  assert.deepEqual(plain([f.calls[0].name, f.calls[0].args]), ['clued_headless_binding_list_v1', { p_input: {} }]);
   f.calls[0].resolve(listed(rows)); await f.settle();
 }
 const checkbox = (f, resource, action) => {
@@ -109,7 +109,7 @@ test('issuing is two steps and the token is shown once', async t => {
   checkbox(f, 'Alpha', '新增和修改').props.onChange({ target: { checked: true } });
   f.render();
   f.button('预览').props.onClick();
-  assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]), ['whimwren_headless_binding_confirmation_issue_v1', { p_input: {
+  assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]), ['clued_headless_binding_confirmation_issue_v1', { p_input: {
     label: 'Nightly script', days: 90, selected: [
       { resource_kind: 'scope', resource_id: 'global', environment: 'canonical', actions: ['read'] },
       { resource_kind: 'scope', resource_id: 'project:p1', environment: 'canonical', actions: ['write'] }] } }]);
@@ -125,12 +125,12 @@ test('issuing is two steps and the token is shown once', async t => {
   assert.ok(f.nodes('button').filter(n => ['轮换为新令牌', '撤销'].includes(f.text(n))).every(n => n.props.disabled),
     'nothing else starts while a confirmation waits');
   f.button('确认签发', panel).props.onClick();
-  assert.deepEqual(plain([f.calls[2].name, f.calls[2].args]), ['whimwren_headless_binding_issue_v1',
+  assert.deepEqual(plain([f.calls[2].name, f.calls[2].args]), ['clued_headless_binding_issue_v1',
     { p_input: { confirmation_token: 'clued_hbc_a', view_digest: 'd'.repeat(64) } }]);
   f.calls[2].resolve({ data: { status: 'committed', binding_id: 'b-new', token: 'clued_bnd_' + 'x'.repeat(43),
     expires_at: '2099-04-01T00:00:00Z', replaced: null }, error: null });
   await f.settle();
-  assert.equal(f.calls[3].name, 'whimwren_headless_binding_list_v1', 'the list is read again');
+  assert.equal(f.calls[3].name, 'clued_headless_binding_list_v1', 'the list is read again');
   f.calls[3].resolve(listed()); await f.settle();
   const shown = f.nodes('div').find(n => n.props['aria-label'] === '新令牌');
   assert.ok(f.text(shown).includes('只显示这一次'));
@@ -185,11 +185,11 @@ test('rotating a headless Binding starts from its current grants; revoking uses 
   f.button('改为签发新令牌').props.onClick(); f.render();
   assert.equal(checkbox(f, '个人记录', '读取').props.checked, false);
   f.button('撤销', head).props.onClick();
-  assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]), ['whimwren_authorization_manage_v12',
+  assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]), ['clued_authorization_manage_v12',
     { p_input: { op: 'revoke', binding_id: 'b-head', base_version: 2 } }]);
   f.calls[1].resolve({ data: { binding_id: 'b-head', version: 3, revoked_at: '2026-10-04T00:00:00Z' }, error: null });
   await f.settle();
-  assert.equal(f.calls[2].name, 'whimwren_headless_binding_list_v1');
+  assert.equal(f.calls[2].name, 'clued_headless_binding_list_v1');
   f.calls[2].resolve(listed([ROWS[1]])); await f.settle();
   assert.ok(f.text().includes('已撤销「CI reader」'));
 });
@@ -227,11 +227,11 @@ test('revoking a legacy Binding uses its own RPC and warns about its roles', asy
   // Re-review 4, M1: the role stays locked after the revoke.
   assert.ok(f.dialogs[0].includes('仍然锁定'), f.dialogs[0]);
   assert.ok(!f.dialogs[0].includes('一起结束'), f.dialogs[0]);
-  assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]), ['whimwren_headless_binding_revoke_v1',
+  assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]), ['clued_headless_binding_revoke_v1',
     { p_input: { binding_id: 'b-legacy' } }]);
   f.calls[1].resolve({ data: { status: 'committed', binding_id: 'b-legacy', roles_kept: ['ci-admission'] }, error: null });
   await f.settle();
-  assert.equal(f.calls[2].name, 'whimwren_headless_binding_list_v1');
+  assert.equal(f.calls[2].name, 'clued_headless_binding_list_v1');
   f.calls[2].resolve(listed([ROWS[0]])); await f.settle();
   assert.ok(f.text().includes('已撤销「clued-work-admission」'));
   assert.equal(f.nodes('article').length, 1);
@@ -335,7 +335,7 @@ test('source-aware rotation binds real source/override versions, sends no derive
  f.button('预览').props.onClick();await f.settle();
  f.calls[before+1].resolve({data:{status:'issued',confirmation_token:'once-valid',view_digest:'e'.repeat(64),confirmation_view:{label:'CI reader',days:30,selected:ROWS[0].grants,
   source_snapshot:{binding_version:2,sources:[{source_id:'source-actual',version:7,kind:'contexts_policy',actions:['read'],expires_at:null,revoked_at:null}],exceptions:[{override_id:'override-actual',version:4}],grant_limits:[]}}},error:null});await f.settle();
- assert.ok(f.text().includes('保留的来源与限制版本'));f.button('确认签发').props.onClick();assert.equal(f.calls.at(-1).name,'whimwren_headless_binding_issue_v1');
+ assert.ok(f.text().includes('保留的来源与限制版本'));f.button('确认签发').props.onClick();assert.equal(f.calls.at(-1).name,'clued_headless_binding_issue_v1');
 });
 
 

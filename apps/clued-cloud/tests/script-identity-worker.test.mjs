@@ -29,7 +29,7 @@ const jwk = { kty: exported.kty, crv: exported.crv, x: exported.x, y: exported.y
 const thumbprint = createHash('sha256').update(canon(jwk)).digest('hex');
 const input = { scope: 'global', claim_id: '22222222-2222-4222-8222-222222222222', fence: 1, lease_version: 3, progress_ref: 'p' };
 async function signed(changes = {}, key = pair.privateKey) {
-  const body = { v: 1, anchor_binding_id: ANCHOR, thumbprint, rpc: 'whimwren_work_renew_v1', input,
+  const body = { v: 1, anchor_binding_id: ANCHOR, thumbprint, rpc: 'clued_work_renew_v1', input,
     issued_at: new Date(NOW).toISOString(), ...changes };
   const signature = await webcrypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, Buffer.from(canon(body), 'utf8'));
   return { ...body, signature: Buffer.from(signature).toString('base64url') };
@@ -41,7 +41,7 @@ function world({ trust = { script_identity: 'ok', public_jwk: jwk }, trustStatus
   const fetchImpl = async (url, init) => {
     const rpc = /\/rest\/v1\/rpc\/([a-z0-9_]+)$/.exec(url)?.[1];
     calls.push({ rpc, authorization: init.headers.authorization, apikey: init.headers.apikey, body: JSON.parse(init.body) });
-    return rpc === 'whimwren_script_identity_trust_v1' ? Response.json(trust, { status: trustStatus }) : Response.json(reply, { status: replyStatus });
+    return rpc === 'clued_script_identity_trust_v1' ? Response.json(trust, { status: trustStatus }) : Response.json(reply, { status: replyStatus });
   };
   return { calls, rpcs: () => calls.map(c => c.rpc), fetchImpl };
 }
@@ -85,9 +85,9 @@ test('W1 签名合法：先取公钥、再转发，原样返回结果', async ()
   const r = await call(w, body);
   assert.deepEqual([r.status, r.door, r.store], [200, '1', 'no-store']);
   assert.deepEqual(r.body, { status: 'committed', claim: { claim_id: input.claim_id } });
-  assert.deepEqual(w.rpcs(), ['whimwren_script_identity_trust_v1', 'whimwren_script_identity_rpc_v1']);
+  assert.deepEqual(w.rpcs(), ['clued_script_identity_trust_v1', 'clued_script_identity_rpc_v1']);
   assert.deepEqual(w.calls[0].body, { p_anchor: ANCHOR, p_thumbprint: thumbprint });
-  assert.deepEqual(w.calls[1].body, { p_anchor: ANCHOR, p_thumbprint: thumbprint, p_rpc: 'whimwren_work_renew_v1', p_input: input });
+  assert.deepEqual(w.calls[1].body, { p_anchor: ANCHOR, p_thumbprint: thumbprint, p_rpc: 'clued_work_renew_v1', p_input: input });
   for (const c of w.calls) assert.deepEqual([c.authorization, c.apikey], ['Bearer gw', 'pk']);
   // 库拒绝（原因一次列全）：403 原样带回信封。
   const refused = { script_identity: 'refused', error_code: 'SCRIPT_IDENTITY_REFUSED', reasons: ['rpc_not_listed', 'scope_not_registered'] };
@@ -101,11 +101,11 @@ test('W1 签名合法：先取公钥、再转发，原样返回结果', async ()
 test('W2 改动 input 任一字段、换钥签名、换 rpc：验签失败 401，不调 rpc', async () => {
   const body = await signed();
   for (const tampered of [{ ...body, input: { ...input, fence: 2 } }, { ...body, input: { ...input, extra: 'x' } },
-    { ...body, rpc: 'whimwren_work_release_v1' }, await signed({}, other.privateKey), { ...body, signature: 'A'.repeat(86) }]) {
+    { ...body, rpc: 'clued_work_release_v1' }, await signed({}, other.privateKey), { ...body, signature: 'A'.repeat(86) }]) {
     const w = world();
     const r = await call(w, tampered);
     assert.deepEqual([r.status, r.body.error_code, r.door], [401, 'SCRIPT_IDENTITY_SIGNATURE', '1'], JSON.stringify(tampered));
-    assert.deepEqual(w.rpcs(), ['whimwren_script_identity_trust_v1']);
+    assert.deepEqual(w.rpcs(), ['clued_script_identity_trust_v1']);
   }
 });
 
@@ -125,7 +125,7 @@ test('W4 指纹未登记：只调信任查询，不调 rpc，403 带 SCRIPT_IDEN
   const w = world({ trust: refused });
   const r = await call(w, await signed());
   assert.deepEqual([r.status, r.body], [403, refused]);
-  assert.deepEqual(w.rpcs(), ['whimwren_script_identity_trust_v1']);
+  assert.deepEqual(w.rpcs(), ['clued_script_identity_trust_v1']);
 });
 
 test('W5 函数未装：404 SCRIPT_IDENTITY_NOT_INSTALLED；形状、方法、网关令牌也各有其码', async () => {
@@ -188,14 +188,14 @@ test('W6 clued_script_identity_register：schema 拒收带 d 的 JWK，并映射
       { name: 'clued_script_identity_register', arguments: args }), enabled, ctx)).json()).result;
     assert.equal(result.isError, false, JSON.stringify(result));
     assert.equal(result.structuredContent.status, 'registered');
-    const hit = calls.find(c => c.rpc === 'whimwren_script_identity_register_v1');
+    const hit = calls.find(c => c.rpc === 'clued_script_identity_register_v1');
     assert.ok(hit, JSON.stringify(calls.map(c => c.rpc)));
     assert.deepEqual(hit.body.p_input, args);
     assert.match(hit.body.p_token_hash, /^[0-9a-f]{64}$/);
     const oauth = (await (await worker.fetch(rpcRequest('account-or-legacy-oauth-token', 'tools/call',
       { name: 'clued_script_identity_register', arguments: args }), enabled, ctx)).json()).result;
     assert.equal(oauth.isError, false, JSON.stringify(oauth));
-    assert.deepEqual([calls.at(-1).rpc, calls.at(-1).body.p_tool], ['whimwren_oauth_call', 'clued_script_identity_register']);
+    assert.deepEqual([calls.at(-1).rpc, calls.at(-1).body.p_tool], ['clued_oauth_call', 'clued_script_identity_register']);
     const before = calls.length;
     const hidden = await worker.fetch(rpcRequest(bindingToken, 'tools/call',
       { name: 'clued_script_identity_register', arguments: args }), disabled, ctx);

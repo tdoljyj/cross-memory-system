@@ -110,9 +110,9 @@ export const p5Tools = [
 ] as const;
 
 export const p5RpcByTool = {
-  clued_p5_session_open: "whimwren_p5_session_open",
-  clued_p5_mutate: "whimwren_p5_mutate",
-  clued_p5_workspace_switch: "whimwren_p5_workspace_switch",
-  clued_p5_pending_intent: "whimwren_p5_pending_intent",
-  clued_p5_git_divergence: "whimwren_p5_git_divergence",
+  clued_p5_session_open: "clued_p5_session_open",
+  clued_p5_mutate: "clued_p5_mutate",
+  clued_p5_workspace_switch: "clued_p5_workspace_switch",
+  clued_p5_pending_intent: "clued_p5_pending_intent",
+  clued_p5_git_divergence: "clued_p5_git_divergence",
 } as const;

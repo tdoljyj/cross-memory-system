@@ -95,7 +95,7 @@ test('a disabled flag refuses the call before any database request', async () =>
   } finally { restore(); }
 });
 
-test('create goes to whimwren_owner_request_v1 with the Binding hash and returns an absolute confirm_url', async () => {
+test('create goes to clued_owner_request_v1 with the Binding hash and returns an absolute confirm_url', async () => {
   const worker = await loadContinuityWorker();
   const args = {
     action: 'release.production', resources: ['repo:tdoljyj/cross-memory-system/**'],
@@ -110,7 +110,7 @@ test('create goes to whimwren_owner_request_v1 with the Binding hash and returns
     const result = (await response.json()).result;
     assert.equal(result.isError, false);
     assert.equal(calls.length, 1);
-    assert.equal(calls[0].rpc, 'whimwren_owner_request_v1');
+    assert.equal(calls[0].rpc, 'clued_owner_request_v1');
     assert.match(calls[0].body.p_token_hash, /^[0-9a-f]{64}$/);
     assert.deepEqual(calls[0].body.p_input, args);
     assert.equal(result.structuredContent.request.confirm_url, `https://clued.test/confirm/${REQUEST_ID}`);
@@ -129,7 +129,7 @@ test('all-contexts permission requests stay pending on the requesting connection
     const result = (await response.json()).result;
     assert.equal(result.isError, false);
     assert.equal(calls.length, 1, 'the request asks for consent; it does not approve or reconnect');
-    assert.equal(calls[0].rpc, 'whimwren_owner_request_v1');
+    assert.equal(calls[0].rpc, 'clued_owner_request_v1');
     assert.deepEqual(calls[0].body.p_input, args);
     assert.match(calls[0].body.p_token_hash, /^[0-9a-f]{64}$/);
     assert.equal(result.structuredContent.request.status, 'pending');
@@ -154,7 +154,7 @@ test('a request the auto-approval switch approved comes back decided, with its g
   } finally { restore(); }
 });
 
-test('actions creates one bundle through whimwren_owner_request_bundle_v1 (PermissionSimplification §3.3)', async () => {
+test('actions creates one bundle through clued_owner_request_bundle_v1 (PermissionSimplification §3.3)', async () => {
   const worker = await loadContinuityWorker();
   const MEMBER = '44444444-4444-4444-8444-444444444444';
   const args = {
@@ -175,7 +175,7 @@ test('actions creates one bundle through whimwren_owner_request_bundle_v1 (Permi
   try {
     const result = (await (await worker.fetch(mcp(bindingToken, TOOL, args), enabled, ctx)).json()).result;
     assert.equal(result.isError, false);
-    assert.equal(calls[0].rpc, 'whimwren_owner_request_bundle_v1');
+    assert.equal(calls[0].rpc, 'clued_owner_request_bundle_v1');
     assert.deepEqual(calls[0].body.p_input, args);
     assert.equal(result.structuredContent.request.confirm_url, `https://clued.test/confirm/${REQUEST_ID}`);
     assert.deepEqual(result.structuredContent.request.bundle.map((m) => m.request_id), [REQUEST_ID, MEMBER]);
@@ -200,7 +200,7 @@ test('request_id alone reads status; mixing it with create fields is refused bef
   try {
     const status = (await (await worker.fetch(mcp(bindingToken, TOOL, { request_id: REQUEST_ID, scope: 'global' }), enabled, ctx)).json()).result;
     assert.equal(status.isError, false);
-    assert.equal(calls[0].rpc, 'whimwren_owner_request_status_v1');
+    assert.equal(calls[0].rpc, 'clued_owner_request_status_v1');
     assert.deepEqual(calls[0].body.p_input, { request_id: REQUEST_ID, scope: 'global' });
     assert.equal(status.structuredContent.request.status, 'granted');
     assert.equal(status.structuredContent.request.confirm_url, `https://clued.test/confirm/${REQUEST_ID}`);
@@ -215,7 +215,7 @@ test('request_id alone reads status; mixing it with create fields is refused bef
     // session_ref with request_id is a status read; the session is dropped.
     const withSession = (await (await worker.fetch(mcp(bindingToken, TOOL, { request_id: REQUEST_ID, session_ref: 'session-b' }), enabled, ctx)).json()).result;
     assert.equal(withSession.isError, false);
-    assert.equal(calls[1].rpc, 'whimwren_owner_request_status_v1');
+    assert.equal(calls[1].rpc, 'clued_owner_request_status_v1');
     assert.deepEqual(calls[1].body.p_input, { request_id: REQUEST_ID });
   } finally { restore(); }
 });
@@ -230,7 +230,7 @@ test('session_ref on create goes to the database so the answer reaches that sess
   try {
     const result = (await (await worker.fetch(mcp(bindingToken, TOOL, args), enabled, ctx)).json()).result;
     assert.equal(result.isError, false);
-    assert.equal(calls[0].rpc, 'whimwren_owner_request_v1');
+    assert.equal(calls[0].rpc, 'clued_owner_request_v1');
     assert.deepEqual(calls[0].body.p_input, args);
   } finally { restore(); }
 });

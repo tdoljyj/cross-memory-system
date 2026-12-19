@@ -66,14 +66,14 @@ test('real Owner list renews expired credentials and returns fresh safe CAS whil
     }
     if(address.pathname==='/auth/v1/user'){assert.equal(headers.get('authorization'),'Bearer '+nativeToken);return Response.json({id:owner});}
     const input=JSON.parse(init.body).p_input;
-    if(address.pathname.endsWith('/whimwren_storage_refresh_worker_v1')){
+    if(address.pathname.endsWith('/clued_storage_refresh_worker_v1')){
       assert.equal(headers.get('authorization'),'Bearer synthetic-worker-gateway');
       if(input.action==='observe_credential')return Response.json({status:'current'});
       if(input.action==='claim')return Response.json({...context,credential_version:version,credential_envelope:envelope,status:'acquired',
         attempt_id:input.attempt_id,root_folder_id:'synthetic-root',root_parent_id:'synthetic-parent',expires_at:new Date(Date.now()+120000).toISOString()});
       if(input.action==='commit'){version++;connectionVersion++;envelope=input.credential_envelope;return Response.json({status:'committed'});}
     }
-    assert.ok(address.pathname.endsWith('/whimwren_storage_owner_lifecycle_v1'));assert.equal(headers.get('authorization'),'Bearer '+nativeToken);
+    assert.ok(address.pathname.endsWith('/clued_storage_owner_lifecycle_v1'));assert.equal(headers.get('authorization'),'Bearer '+nativeToken);
     if(input.action==='list'){lists++;return Response.json({contract:'clued.storage-owner-lifecycle/1',complete:true,
       connections:[{...row(),version:connectionVersion,state:'active',auth_mode:'account_policy',policy_active:true,root_stopped:false,refresh_enabled:true}]});}
     if(input.action==='prepare_credential')return Response.json({contract:'clued.storage-demand-preflight/1',...context,credential_version:version,
@@ -130,7 +130,7 @@ test('Native list derives Worker availability from actual flags and strips crede
   const pending = { attempt_id: randomUUID(), operation: 'delete', state: 'uncertain', execution_permitted: false,
     admission: 'private-admission', credential_envelope: 'private-pending-credential' };
   const calls = mock(t, call => {
-    assert.equal(call.url, db + '/rest/v1/rpc/whimwren_storage_owner_lifecycle_v1');
+    assert.equal(call.url, db + '/rest/v1/rpc/clued_storage_owner_lifecycle_v1');
     assert.deepEqual(call.value, { p_issuer_hash: createHash('sha256').update(issuer).digest('hex'), p_input: { action: 'list' } });
     return Response.json({ contract: 'clued.storage-owner-lifecycle/1', complete: true, worker_execution_enabled: true,
       admission: 'private-top-admission', connections: [{ ...row(), pending_lifecycle: pending, owner_id: owner,
@@ -160,11 +160,11 @@ test('normal precommitted Google callback remains completed when lifecycle activ
   const state = 'S'.repeat(43), stateHash = createHash('sha256').update(state).digest('hex');
   const legacy = { status: 'completed', receipt_id: receipt, refresh_enabled: false, provider_scope_profile: 'normal', normal_use_enabled: false };
   const calls = mock(t, call => {
-    if (call.url.endsWith('/whimwren_storage_oauth_callback_v2')) {
+    if (call.url.endsWith('/clued_storage_oauth_callback_v2')) {
       assert.deepEqual(call.value, { p_issuer_secret: issuer, p_input: { action: 'claim', state_hash: stateHash } });
       return Response.json({ ...legacy, access_token: 'private-old-provider-token' });
     }
-    assert.equal(call.url, db + '/rest/v1/rpc/whimwren_storage_owner_lifecycle_v1');
+    assert.equal(call.url, db + '/rest/v1/rpc/clued_storage_owner_lifecycle_v1');
     assert.deepEqual(call.value, { p_issuer_hash: createHash('sha256').update(issuer).digest('hex'), p_input: { action: 'reconnect_activate', state_hash: stateHash } });
     return Response.json({ status: 'not_applicable', admission: 'private-activation-proof' });
   });
@@ -183,11 +183,11 @@ test('reconnect callback returns current Native renewal truth instead of the ini
   const state='R'.repeat(43),stateHash=createHash('sha256').update(state).digest('hex');
   let refreshEnabled=true;
   const calls=mock(t,call=>{
-    if(call.url.endsWith('/whimwren_storage_oauth_callback_v2')){
+    if(call.url.endsWith('/clued_storage_oauth_callback_v2')){
       assert.equal(call.value.p_input.action,'claim');assert.equal(call.value.p_input.state_hash,stateHash);
       return Response.json({status:'completed',receipt_id:receipt,refresh_enabled:false,provider_scope_profile:'full'});
     }
-    assert.equal(call.url,db+'/rest/v1/rpc/whimwren_storage_owner_lifecycle_v1');
+    assert.equal(call.url,db+'/rest/v1/rpc/clued_storage_owner_lifecycle_v1');
     assert.equal(call.value.p_input.action,'reconnect_activate');assert.equal(call.value.p_input.state_hash,stateHash);
     return Response.json({status:'completed',receipt_id:receipt,connection_id:connection,
       master_state:'on',provider_scope_profile:'full',refresh_enabled:refreshEnabled,admission:'private-lifecycle-proof'});

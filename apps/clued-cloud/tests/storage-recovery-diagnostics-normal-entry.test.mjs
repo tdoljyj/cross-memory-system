@@ -32,7 +32,7 @@ test("MCP and REST quarantine refusals wake only server-selected recovery, witho
       assert.equal(target.origin, recoveryEnv.SUPABASE_URL, "a refusal and an already-settled recovery never access the provider");
       const body = JSON.parse(init.body), rpc = target.pathname.split("/").at(-1);
       assert.equal(init.method, "POST"); calls.push({ rpc, body });
-      if (rpc === "whimwren_storage_jobs_router_v2") {
+      if (rpc === "clued_storage_jobs_router_v2") {
         assert.deepEqual(body.p_input, { action: "submit", ...ref, mutation });
         return rpcThrows
           ? Response.json({ code: "42501", message: "storage_object_under_review", details: "private target" }, { status: 403 })
@@ -40,11 +40,11 @@ test("MCP and REST quarantine refusals wake only server-selected recovery, witho
       }
       assert.deepEqual(Object.keys(body).sort(), ["p_input", "p_issuer_hash"]);
       assert.equal(body.p_issuer_hash, createHash("sha256").update(recoveryEnv.WHIMWREN_STORAGE_CONNECTOR_ISSUER).digest("hex"));
-      if (rpc === "whimwren_storage_scheduled_recovery_v2") {
+      if (rpc === "clued_storage_scheduled_recovery_v2") {
         assert.deepEqual(body.p_input, { action: "due" }, "the rejected caller cannot select a privileged recovery target");
         return Response.json({ status: "ok", jobs: [recoveryRef] });
       }
-      assert.equal(rpc, "whimwren_storage_cloud_worker_router_v2");
+      assert.equal(rpc, "clued_storage_cloud_worker_router_v2");
       assert.deepEqual(body.p_input, { ...recoveryRef, action: "verified_inspect" });
       return Response.json({ status: "committed", ...recoveryRef, receipt_id: receipt, execution_permitted: false });
     });
@@ -60,10 +60,10 @@ test("MCP and REST quarantine refusals wake only server-selected recovery, witho
     assert.equal(rest.error, "storage_object_under_review"); assert.equal(rest.execution_permitted, false); assert.equal(pending.length, 2);
     assert.equal(providerCalls, 0);
     assert.deepEqual(calls.map(({ rpc, body }) => [rpc, body.p_input.action]), [
-      ["whimwren_storage_jobs_router_v2", "submit"], ["whimwren_storage_scheduled_recovery_v2", "due"],
-      ["whimwren_storage_cloud_worker_router_v2", "verified_inspect"],
-      ["whimwren_storage_jobs_router_v2", "submit"], ["whimwren_storage_scheduled_recovery_v2", "due"],
-      ["whimwren_storage_cloud_worker_router_v2", "verified_inspect"],
+      ["clued_storage_jobs_router_v2", "submit"], ["clued_storage_scheduled_recovery_v2", "due"],
+      ["clued_storage_cloud_worker_router_v2", "verified_inspect"],
+      ["clued_storage_jobs_router_v2", "submit"], ["clued_storage_scheduled_recovery_v2", "due"],
+      ["clued_storage_cloud_worker_router_v2", "verified_inspect"],
     ]);
     t.mock.restoreAll();
   }

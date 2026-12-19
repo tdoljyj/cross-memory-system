@@ -87,7 +87,7 @@ function fixture() {
 
 async function load(f, data = listed()) {
   f.emit(session(), 'INITIAL_SESSION');
-  assert.deepEqual([f.calls[0].name, f.calls[0].args], ['whimwren_ci_nodes_v1', { p_input: { project_id: PROJECT } }]);
+  assert.deepEqual([f.calls[0].name, f.calls[0].args], ['clued_ci_nodes_v1', { p_input: { project_id: PROJECT } }]);
   f.calls[0].resolve(data); await f.settle();
 }
 async function preview(f, extra) {
@@ -105,7 +105,7 @@ async function rebindPreview(f) {
   }));
   f.change('ci-accepted-ref', 'decision:rebind'); f.change('ci-rebind-' + NODE, REBINDING);
   f.click('预览更换节点连接');
-  assert.equal(f.calls.at(-1).name, 'whimwren_ci_node_binding_rebind_confirmation_issue_v1');
+  assert.equal(f.calls.at(-1).name, 'clued_ci_node_binding_rebind_confirmation_issue_v1');
   const choices = f.calls.at(-1).args.p_input;
   assert.deepEqual([choices.node_id, choices.old_binding_id, choices.new_binding_id, choices.base_version, choices.binding_generation], [NODE, BINDING, REBINDING, 1, 1]);
   return issued({ confirmation_view: { choices, heartbeat_links: [], roles: [], failover_members: [], effects: { local_activation: 'required' } } });
@@ -116,7 +116,7 @@ test('node connection replacement previews exact identities, uses a second confi
   f.calls.at(-1).resolve(pending); await f.settle();
   assert.ok(f.text().includes('确认更换节点连接')); assert.ok(!f.text().includes('fixture-token'));
   f.click('确认修改');
-  assert.deepEqual([f.calls.at(-1).name, f.calls.at(-1).args.p_input], ['whimwren_ci_node_binding_rebind_apply_v1', {
+  assert.deepEqual([f.calls.at(-1).name, f.calls.at(-1).args.p_input], ['clued_ci_node_binding_rebind_apply_v1', {
     confirmation_token: pending.confirmation_token, view_digest: pending.view_digest }]);
   f.calls.at(-1).resolve({ status: 'committed', node_id: NODE, project_id: PROJECT, binding_id: REBINDING, binding_generation: 2, version: 2 });
   await f.settle(); assert.ok(f.text().includes('服务器确认不代表本机切换完成')); assert.equal(f.calls.length, 3);
@@ -159,14 +159,14 @@ test('approval shows the complete server view, uses a second request with only t
   const f = fixture(); t.after(() => f.unmount()); await load(f);
   f.change('ci-accepted-ref', 'decision:fixture');
   f.click('批准登记');
-  assert.deepEqual([f.calls[1].name, f.calls[1].args], ['whimwren_ci_node_confirmation_issue_v1', { p_input: {
+  assert.deepEqual([f.calls[1].name, f.calls[1].args], ['clued_ci_node_confirmation_issue_v1', { p_input: {
     project_id: PROJECT, node_id: NODE, base_version: 1, action: 'approve', accepted_ref: 'decision:fixture' } }]);
   assert.ok(f.text().includes('待批准'));
   f.calls[1].resolve(issued()); await f.settle();
   assert.deepEqual(JSON.parse(f.text(f.nodes('pre')[0])), issued().confirmation_view);
   assert.ok(!f.text().includes('fixture-token'));
   f.click('确认修改');
-  assert.deepEqual([f.calls[2].name, f.calls[2].args], ['whimwren_ci_node_apply_v1', { p_input: {
+  assert.deepEqual([f.calls[2].name, f.calls[2].args], ['clued_ci_node_apply_v1', { p_input: {
     confirmation_token: 'fixture-token', view_digest: 'd'.repeat(64) } }]);
   assert.ok(f.text().includes('待批准'));
   f.calls[2].resolve({ status: 'committed', node_id: NODE, version: 2, state: 'active' }); await f.settle();
@@ -180,7 +180,7 @@ test('approval shows the complete server view, uses a second request with only t
 test('a new account discards a late preview and its old node data', async t => {
   const f = fixture(); t.after(() => f.unmount()); await load(f); f.change('ci-accepted-ref', 'decision:fixture'); f.click('批准登记');
   f.emit(session('second-owner', SECOND_SID));
-  assert.equal(f.calls[2].name, 'whimwren_ci_nodes_v1');
+  assert.equal(f.calls[2].name, 'clued_ci_nodes_v1');
   f.calls[1].resolve(issued()); await f.settle();
   assert.equal(f.nodes('pre').length, 0); assert.ok(!f.text().includes('公司测试节点'));
   f.calls[2].resolve(listed([])); await f.settle(); assert.ok(f.text().includes('尚未登记节点'));
@@ -191,7 +191,7 @@ test('same-owner Native session replacement invalidates confirmation; token refr
   f.emit(session('owner', SID, '-refreshed'), 'TOKEN_REFRESHED');
   assert.equal(f.nodes('pre').length, 1); assert.equal(f.calls.length, 2);
   f.emit(session('owner', SECOND_SID));
-  assert.equal(f.nodes('pre').length, 0); assert.equal(f.calls[2].name, 'whimwren_ci_nodes_v1');
+  assert.equal(f.nodes('pre').length, 0); assert.equal(f.calls[2].name, 'clued_ci_nodes_v1');
 });
 
 test('an apply result arriving after sign-out is ignored and cannot report success in another account', async t => {
@@ -220,7 +220,7 @@ test('UNKNOWN apply never replays its token and only clears after a read finds a
   assert.ok(f.text().includes('暂不重复提交')); assert.equal(f.button('批准登记').props.disabled, true);
   f.click('只读核对状态'); f.calls[4].resolve(listed([node({ state: 'active', version: 2 })])); await f.settle();
   assert.equal(f.button('开始排空').props.disabled, false);
-  assert.equal(f.calls.filter(call => call.name === 'whimwren_ci_node_apply_v1').length, 1);
+  assert.equal(f.calls.filter(call => call.name === 'clued_ci_node_apply_v1').length, 1);
 });
 
 test('a CAS rejection consumes the local preview without claiming success; later changes use a fresh view', async t => {
@@ -240,14 +240,14 @@ test('private-key material is rejected locally without any registration request'
 test('registration UNKNOWN keeps the original node identity and never creates a second registration', async t => {
   const f = fixture(); t.after(() => f.unmount()); await load(f);
   f.change('ci-registration', JSON.stringify(publicRegistration())); f.click('提交登记');
-  const request = f.calls[1]; assert.equal(request.name, 'whimwren_ci_node_registration_v1');
+  const request = f.calls[1]; assert.equal(request.name, 'clued_ci_node_registration_v1');
   const createdId = request.args.p_input.node_id;
   assert.equal(request.args.p_input.project_id, PROJECT); assert.ok(request.args.p_input.idempotency_key);
   request.reject(new Error('unknown')); await f.settle();
   f.click('只读核对状态'); f.calls[2].resolve(listed()); await f.settle();
   assert.equal(f.button('提交登记').props.disabled, true);
   f.click('只读核对状态'); f.calls[3].resolve(listed([node(), node({ node_id: createdId, name: '家里测试节点' })])); await f.settle();
-  assert.equal(f.calls.filter(call => call.name === 'whimwren_ci_node_registration_v1').length, 1);
+  assert.equal(f.calls.filter(call => call.name === 'clued_ci_node_registration_v1').length, 1);
   assert.ok(f.text().includes('已读取当前的新记录'));
 });
 
@@ -256,10 +256,10 @@ test('pool limits need an acceptance reference and a distinct confirmation; no a
   fillLimits(f); f.click('预览额度修改');
   assert.equal(f.calls.length, 1); assert.ok(f.text().includes('请填写本次接受记录'));
   f.change('ci-accepted-ref', 'decision:fixture'); f.click('预览额度修改');
-  const request = f.calls[1]; assert.equal(request.name, 'whimwren_ci_pool_confirmation_issue_v1');
+  const request = f.calls[1]; assert.equal(request.name, 'clued_ci_pool_confirmation_issue_v1');
   assert.deepEqual(request.args.p_input, { project_id: PROJECT, base_version: 0, accepted_ref: 'decision:fixture', limits: LIMITS });
   request.resolve(issued({ confirmation_view: { project_id: PROJECT, base_version: 0, mode: 'prepared', limits: request.args.p_input.limits } })); await f.settle();
-  f.click('确认修改'); assert.deepEqual([f.calls[2].name, f.calls[2].args], ['whimwren_ci_pool_apply_v1', {
+  f.click('确认修改'); assert.deepEqual([f.calls[2].name, f.calls[2].args], ['clued_ci_pool_apply_v1', {
     p_input: { confirmation_token: 'fixture-token', view_digest: 'd'.repeat(64) } }]);
   f.calls[2].resolve({ status: 'committed', project_id: PROJECT,
     pool: { version: 1, status: 'CONFIGURED_PREPARED', mode: 'prepared', limits: LIMITS } }); await f.settle();
@@ -273,10 +273,10 @@ test('2B: opening the node signature gateway needs an acceptance reference and a
   assert.ok(f.text().includes('已关闭：节点的签名命令一律被拒绝')); assert.ok(f.text().includes('已批准节点清单 · 版本 3'));
   f.click('预览打开网关'); assert.equal(f.calls.length, 1); assert.ok(f.text().includes('打开签名网关前，请填写本次接受记录'));
   f.change('ci-accepted-ref', 'decision:e6e4c3e8'); f.click('预览打开网关');
-  const request = f.calls[1]; assert.equal(request.name, 'whimwren_ci_pool_confirmation_issue_v1');
+  const request = f.calls[1]; assert.equal(request.name, 'clued_ci_pool_confirmation_issue_v1');
   assert.deepEqual(request.args.p_input, { project_id: PROJECT, base_version: 0, signature_gateway_active: true, accepted_ref: 'decision:e6e4c3e8' });
   request.resolve(issued({ confirmation_view: { project_id: PROJECT, choices: { base_version: 0, signature_gateway_active: true } } })); await f.settle();
-  f.click('确认修改'); assert.equal(f.calls[2].name, 'whimwren_ci_pool_apply_v1');
+  f.click('确认修改'); assert.equal(f.calls[2].name, 'clued_ci_pool_apply_v1');
   f.calls[2].resolve({ status: 'committed', project_id: PROJECT,
     pool: { version: 1, status: 'UNCONFIGURED', mode: 'prepared', limits: null, signature_gateway_active: true } }); await f.settle();
   assert.ok(f.text().includes('签名网关设置已保存'));
@@ -385,7 +385,7 @@ test('registration enforces the bounded public profile and four-field public JWK
     site_id: 'home-1', environment_kinds: ['E1-Linux'], memory_limit_mb: 1048576,
     identity_key_origin: 'software', capabilities: ['linux', 'scan'], exclusions: [] };
   f.change('ci-registration', JSON.stringify(valid)); f.click('提交登记');
-  assert.equal(f.calls[1].name, 'whimwren_ci_node_registration_v1'); assert.deepEqual(f.calls[1].args.p_input.profile, valid.profile);
+  assert.equal(f.calls[1].name, 'clued_ci_node_registration_v1'); assert.deepEqual(f.calls[1].args.p_input.profile, valid.profile);
 });
 
 test('credential-shaped public text is rejected locally and never echoed into feedback', async t => {
@@ -430,13 +430,13 @@ test('T2A-2: moving a phase needs an acceptance reference and every tick, then t
   f.field('ci-attest-2-two_node_assumptions_a1_a5_installed').props.onChange({ target: { checked: true } }); f.render();
   f.click('预览进入阶段 2');
   const request = f.calls[1];
-  assert.equal(request.name, 'whimwren_ci_phase_confirmation_issue_v1');
+  assert.equal(request.name, 'clued_ci_phase_confirmation_issue_v1');
   assert.deepEqual(request.args.p_input, { project_id: PROJECT, base_version: 1, expected_phase: 1, target_phase: 2,
     attestations: ['two_node_assumptions_a1_a5_installed'], accepted_ref: 'decision:phase-2' });
   request.resolve(issued({ confirmation_view: { project_id: PROJECT, choices: { expected_phase: 1, target_phase: 2 } } })); await f.settle();
   assert.ok(f.text().includes('确认调度阶段变更为 2'));
   f.click('确认修改');
-  assert.equal(f.calls[2].name, 'whimwren_ci_phase_apply_v1');
+  assert.equal(f.calls[2].name, 'clued_ci_phase_apply_v1');
   assert.deepEqual(f.calls[2].args.p_input, { confirmation_token: 'fixture-token', view_digest: 'd'.repeat(64) });
   f.calls[2].resolve({ status: 'committed', replayed: false, project_id: PROJECT, from_phase: 1, to_phase: 2, pool: { ...ACTIVE_POOL, version: 2 } }); await f.settle();
   assert.ok(f.text().includes('调度阶段已变更为 2'));
@@ -490,7 +490,7 @@ test('T2A-2: a node shows its preference and availability; registration accepts 
   const valid = publicRegistration(); valid.profile = { slot_count: 1, preference: 'overflow',
     availability: { timezone: 'Asia/Shanghai', windows: [{ days: [5], start: '22:00', end: '06:00' }, { days: [6, 7], start: '00:00', end: '24:00' }] } };
   f.change('ci-registration', JSON.stringify(valid)); f.click('提交登记');
-  assert.equal(f.calls[1].name, 'whimwren_ci_node_registration_v1'); assert.deepEqual(f.calls[1].args.p_input.profile, valid.profile);
+  assert.equal(f.calls[1].name, 'clued_ci_node_registration_v1'); assert.deepEqual(f.calls[1].args.p_input.profile, valid.profile);
 });
 
 // Task 929cc6db: a public key is public by its shape; its coordinates are not scanned as text.
@@ -509,7 +509,7 @@ test('public keys whose coordinates start with credential prefixes register and 
   f.change('ci-registration', JSON.stringify({ ...document, identity_public_jwk: { ...identity, note: 'x' } })); f.click('提交登记');
   assert.equal(f.calls.length, 1);
   f.change('ci-registration', JSON.stringify(document)); f.click('提交登记');
-  assert.equal(f.calls[1].name, 'whimwren_ci_node_registration_v1');
+  assert.equal(f.calls[1].name, 'clued_ci_node_registration_v1');
   assert.deepEqual([f.calls[1].args.p_input.identity_public_jwk, f.calls[1].args.p_input.encryption_public_jwk], [identity, encryption]);
 });
 

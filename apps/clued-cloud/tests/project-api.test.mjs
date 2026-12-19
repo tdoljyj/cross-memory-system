@@ -25,7 +25,7 @@ test("exposes the Project Lifecycle v2 mutation tool and hashes binding credenti
   const worker = await loadWorker();
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init = {}) => {
-    assert.match(String(input), /\/rest\/v1\/rpc\/whimwren_project_mutate_v2$/);
+    assert.match(String(input), /\/rest\/v1\/rpc\/clued_project_mutate_v2$/);
     const body = JSON.parse(init.body);
     assert.match(body.p_token_hash, /^[0-9a-f]{64}$/);
     assert.equal(body.p_input.operation, "create");
@@ -47,7 +47,7 @@ test("exposes the Project Lifecycle v2 mutation tool and hashes binding credenti
 
 test("GET /v1/projects forwards account filters to the list RPC", async () => {
   const worker = await loadWorker();
-  const mock = mockAccountRpc("whimwren_user_project_list_v2", {
+  const mock = mockAccountRpc("clued_user_project_list_v2", {
     progress_status: "active", limit: 25, include_dismissed: true,
   });
   try {
@@ -79,7 +79,7 @@ test("GET /v1/projects rejects the retired certainty filter without widening the
 test("POST /v1/projects creates through the authenticated v2 atomic RPC", async () => {
   const worker = await loadWorker();
   const input = { operation: "create", canonical_project_id: projectId, project_schema_version: 2, base_version: null, idempotency_key: "project-0002", mutation: { name: "Clued", progress_status: "active", aliases: [] } };
-  const mock = mockAccountRpc("whimwren_user_project_mutate_v2", input, { status: "committed", supplemental: { project: { id: projectId } } });
+  const mock = mockAccountRpc("clued_user_project_mutate_v2", input, { status: "committed", supplemental: { project: { id: projectId } } });
   try {
     const response = await worker.fetch(new Request("https://clued.test/v1/projects", {
       method: "POST", headers: { authorization: "Bearer account-jwt", "content-type": "application/json" }, body: JSON.stringify(input),
@@ -92,7 +92,7 @@ test("POST /v1/projects creates through the authenticated v2 atomic RPC", async 
 test("PATCH /v1/projects/:id preserves path identity and optimistic version", async () => {
   const worker = await loadWorker();
   const expected = { operation: "update", project_schema_version: 2, base_version: 3, idempotency_key: "update-0001", mutation: { progress_status: "paused" }, canonical_project_id: projectId };
-  const mock = mockAccountRpc("whimwren_user_project_mutate_v2", expected, { status: "committed", supplemental: { project: { id: projectId, version: 4 } } });
+  const mock = mockAccountRpc("clued_user_project_mutate_v2", expected, { status: "committed", supplemental: { project: { id: projectId, version: 4 } } });
   try {
     const response = await worker.fetch(new Request(`https://clued.test/v1/projects/${projectId}`, {
       method: "PATCH", headers: { authorization: "Bearer account-jwt", "content-type": "application/json" },
@@ -131,7 +131,7 @@ async function captureReadTrace(action) {
 
 test("traced project read preserves payload, filters, auth and CORS without forwarding diagnostics", async () => {
   const worker = await loadWorker();
-  const mock = mockAccountRpc("whimwren_user_project_list_v2", { query: "private-query", limit: 25 }, {
+  const mock = mockAccountRpc("clued_user_project_list_v2", { query: "private-query", limit: 25 }, {
     status: "ok", projects: [{ id: projectId, name: "private-project" }],
   });
   try {
@@ -243,7 +243,7 @@ test("trace captures pre-auth input rejection while preserving original validati
 
 test("project reads and denials retain their original result if trace logging fails", async () => {
   const worker = await loadWorker();
-  const mock = mockAccountRpc("whimwren_user_project_list_v2", {});
+  const mock = mockAccountRpc("clued_user_project_list_v2", {});
   const originalInfo = console.info;
   console.info = () => { throw new Error("private-logger-failure"); };
   try {

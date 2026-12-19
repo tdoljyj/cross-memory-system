@@ -82,7 +82,7 @@ export default function AgentMessagesPage() {
     setWorking(true);
     if (!keepMessages) { setError(""); setNotice(""); }
     try {
-      const value = parse(await rpc("whimwren_agent_messages_setting_v1", {}));
+      const value = parse(await rpc("clued_agent_messages_setting_v1", {}));
       if (epoch.current === generation) setSetting(value);
     } catch (failure) {
       if (epoch.current === generation) setError(failure instanceof RequestFailure ? failure.message : "暂时无法读取开关状态。");
@@ -95,7 +95,7 @@ export default function AgentMessagesPage() {
     setWorking(true); setError(""); setNotice("");
     let reload = false;
     try {
-      const value = await rpc("whimwren_agent_messages_setting_set_v1", { enabled, base_version: setting.version });
+      const value = await rpc("clued_agent_messages_setting_set_v1", { enabled, base_version: setting.version });
       if (epoch.current !== generation) return;
       setSetting(parse(value));
       setNotice(enabled ? "已打开，立即生效。" : "已关闭，立即生效。");

@@ -78,7 +78,7 @@ export default function IndependentReviewPage() {
     setSetting(null); setWorking(true);
     if (!keepMessages) { setError(""); setNotice(""); }
     try {
-      const value = parse(await rpc("whimwren_independent_review_setting_v1", {}), "ok");
+      const value = parse(await rpc("clued_independent_review_setting_v1", {}), "ok");
       if (epoch.current === generation) setSetting(value);
     } catch (failure) {
       if (epoch.current === generation) { setSetting(null); setError(failure instanceof RequestFailure ? failure.message : "暂时无法读取开关状态。"); }
@@ -91,7 +91,7 @@ export default function IndependentReviewPage() {
     setWorking(true); setError(""); setNotice("");
     let reload = false;
     try {
-      const value = await rpc("whimwren_independent_review_setting_set_v1", { enabled, base_version: setting.version });
+      const value = await rpc("clued_independent_review_setting_set_v1", { enabled, base_version: setting.version });
       if (epoch.current !== generation) return;
       setSetting(parse(value, "committed"));
       setNotice(enabled ? "已开启自动授权，后续审核不再逐次询问。" : "已关闭自动授权，后续审核按任务的明确许可进行。");

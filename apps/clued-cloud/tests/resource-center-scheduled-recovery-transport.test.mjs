@@ -35,14 +35,14 @@ test("scheduled recovery uses the fixed issuer, bounded references and the origi
   let verified = false;
   let alreadyCommitted = false;
   globalThis.fetch = async (url, init) => {
-    assert.ok(["/rest/v1/rpc/whimwren_storage_scheduled_recovery_v2",
-      "/rest/v1/rpc/whimwren_storage_cloud_worker_router_v2"].some(path => String(url) === env.SUPABASE_URL + path));
+    assert.ok(["/rest/v1/rpc/clued_storage_scheduled_recovery_v2",
+      "/rest/v1/rpc/clued_storage_cloud_worker_router_v2"].some(path => String(url) === env.SUPABASE_URL + path));
     assert.equal(new Headers(init.headers).get("authorization"), "Bearer test-worker-gateway");
     assert.equal(init.redirect, "manual");
     const input = JSON.parse(init.body);
     calls.push(input.p_input);
     assert.equal(input.p_issuer_hash, createHash("sha256").update(issuer).digest("hex"));
-    if (String(url).endsWith("whimwren_storage_cloud_worker_router_v2")) {
+    if (String(url).endsWith("clued_storage_cloud_worker_router_v2")) {
       if (input.p_input.action === "settle_verified") return Response.json({ status: "committed", state: "committed",
         ...reference, final_result: { status: "committed" }, receipt_id: randomUUID(), execution_permitted: false });
       assert.equal(input.p_input.action, "verified_inspect");
@@ -112,16 +112,16 @@ test("an expiring credential gets one job-bound recovery refresh, then an absent
       assert.equal(hash, createHash("sha256").update(issuer).digest("hex"));
       const rpc = u.pathname.split("/").at(-1);
       rpcs.push([rpc, input.action, input]);
-      if (rpc === "whimwren_storage_scheduled_recovery_v2" && input.action === "report") {
+      if (rpc === "clued_storage_scheduled_recovery_v2" && input.action === "report") {
         assert.equal(input.connection_id, reference.connection_id); assert.equal(input.job_id, reference.job_id);
         assert.equal(input.diagnostic.reason, "CREDENTIAL_EXPIRING");
         return Response.json({ status: "recorded", ...reference, execution_permitted: false });
       }
-      if (rpc === "whimwren_storage_scheduled_recovery_v2")
+      if (rpc === "clued_storage_scheduled_recovery_v2")
         return Response.json(input.action === "due" ? { status: "ok", jobs: [reference] } : descriptor());
-      if (rpc === "whimwren_storage_cloud_worker_router_v2")
+      if (rpc === "clued_storage_cloud_worker_router_v2")
         return Response.json({ status: "inspection_required", ...reference, execution_permitted: false });
-      if (rpc === "whimwren_storage_refresh_worker_v1") {
+      if (rpc === "clued_storage_refresh_worker_v1") {
         assert.equal(input.recovery_job_id, reference.job_id, "the refresh is bound to the job being recovered");
         if (input.action === "claim") return Response.json({ status: "acquired", attempt_id: input.attempt_id, connection_id: reference.connection_id,
           owner_id: owner, provider_subject: subject, oauth_client_id: env.WHIMWREN_STORAGE_GOOGLE_CLIENT_ID, credential_version: credentialVersion,
@@ -131,7 +131,7 @@ test("an expiring credential gets one job-bound recovery refresh, then an absent
         envelope = input.credential_envelope; credentialVersion++;
         return Response.json({ status: "committed", receipt_id: randomUUID() });
       }
-      assert.equal(rpc, "whimwren_storage_recovery_absent_v1");
+      assert.equal(rpc, "clued_storage_recovery_absent_v1");
       assert.equal(input.action, "settle_absent"); assert.equal(input.intent_id, intent);
       assert.deepEqual(input.proof, { contract: "clued.storage-create-absent/1", provider_file_id: fileId,
         parent_id: "trackFolder00001", intent_id: intent });
@@ -151,9 +151,9 @@ test("an expiring credential gets one job-bound recovery refresh, then an absent
   try {
     assert.deepEqual(await worker.runStorageRecoveryScheduled(refreshEnv), { status: "ok", committed: 0, released: 1, attention: 0 });
     assert.deepEqual(rpcs.map(([rpc, action]) => `${rpc}:${action}`), [
-      "whimwren_storage_scheduled_recovery_v2:due", "whimwren_storage_cloud_worker_router_v2:verified_inspect",
-      "whimwren_storage_scheduled_recovery_v2:load", "whimwren_storage_scheduled_recovery_v2:report", "whimwren_storage_refresh_worker_v1:claim", "whimwren_storage_refresh_worker_v1:commit",
-      "whimwren_storage_scheduled_recovery_v2:load", "whimwren_storage_recovery_absent_v1:settle_absent"]);
+      "clued_storage_scheduled_recovery_v2:due", "clued_storage_cloud_worker_router_v2:verified_inspect",
+      "clued_storage_scheduled_recovery_v2:load", "clued_storage_scheduled_recovery_v2:report", "clued_storage_refresh_worker_v1:claim", "clued_storage_refresh_worker_v1:commit",
+      "clued_storage_scheduled_recovery_v2:load", "clued_storage_recovery_absent_v1:settle_absent"]);
     assert.equal(google.filter(request => request.startsWith("POST")).length, 1, "one token request, no Drive write");
     assert.equal(credentialVersion, 5);
   } finally { globalThis.fetch = previous; }

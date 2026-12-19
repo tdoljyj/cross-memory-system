@@ -85,18 +85,18 @@ const view = () => ({status:'issued',candidate_id:context,candidate_version:1,re
 function selectTask(f){f.change(f.nodes('input').find(n=>n.props.type==='checkbox'),{checked:true});f.click('查看可提取片段');f.change(f.nodes('input').find(n=>n.props.type==='radio'),{checked:true});f.change(f.nodes('select')[0],{value:'later'});}
 test('real extraction component: read-only suggestions, explicit final view, stable lost-response retry and one recovered record', async () => {
   const f=fixture();selectTask(f);assert.equal(f.calls.length,0,'local preview has no persistent effect');
-  f.click('准备候选并核对正式条目');await f.until(1);assert.equal(f.calls[0].name,'whimwren_imprint_extraction_prepare_v1');
-  await f.reply(0,prepared(candidate()));await f.until(2);assert.equal(f.calls[1].name,'whimwren_candidate_confirmation_issue_v1');
+  f.click('准备候选并核对正式条目');await f.until(1);assert.equal(f.calls[0].name,'clued_imprint_extraction_prepare_v1');
+  await f.reply(0,prepared(candidate()));await f.until(2);assert.equal(f.calls[1].name,'clued_candidate_confirmation_issue_v1');
   await f.reply(1,view());assert.ok(f.text().includes('服务确认标题'),'actual service view shown');assert.equal(f.calls.length,2,'issue never promotes automatically');
   f.rerender();assert.ok(f.text().includes('服务确认标题'),'unrelated parent rerender does not erase confirmation');
   f.click('确认生成正式条目');await f.until(3);const original=plain(f.calls[2].args);await f.fail(2);
   assert.ok(f.text().includes('结果未能确认'));f.click('确认生成正式条目');await f.until(4);
   assert.deepEqual(plain(f.calls[3].args),original,'same token/key/hash, no new confirmation');
   await f.reply(3,{status:'committed',receipt_id:randomUUID()});await f.until(5);
-  assert.equal(f.calls[4].name,'whimwren_imprint_extraction_status_v1','terminal recovery never revalidates a changed original');
+  assert.equal(f.calls[4].name,'clued_imprint_extraction_status_v1','terminal recovery never revalidates a changed original');
   await f.reply(4,{status:'ok',extraction:candidate({candidate_status:'promoted',candidate_version:2,record_id:targetId,record_version:1,promotion_receipt_id:randomUUID()})});
   assert.ok(f.text().includes('已生成，同一片段不会重复创建'));assert.ok(f.nodes('button').some(n=>f.text(n)==='把生成条目关联到原文'));
-  assert.equal(f.calls.filter(c=>c.name==='whimwren_candidate_confirmation_issue_v1').length,1);
+  assert.equal(f.calls.filter(c=>c.name==='clued_candidate_confirmation_issue_v1').length,1);
 });
 test('late prepare replies cannot issue, promote or announce success after source/session selection changes', async () => {
   const f=fixture();selectTask(f);f.click('准备候选并核对正式条目');await f.until(1);
@@ -109,5 +109,5 @@ test('unknown prepare freezes source/fragment changes and recovers the exact ori
   assert.equal(f.nodes('button').find(n=>f.text(n)==='查看可提取片段').props.disabled,true);
   f.click('准备候选并核对正式条目');await f.until(2);assert.deepEqual(plain(f.calls[1].args),original);
   await f.reply(1,prepared(candidate()));await f.until(3);await f.reply(2,view());assert.ok(f.text().includes('服务确认标题'));
-  assert.equal(f.calls.filter(c=>c.name==='whimwren_imprint_extraction_prepare_v1').length,2);
+  assert.equal(f.calls.filter(c=>c.name==='clued_imprint_extraction_prepare_v1').length,2);
 });

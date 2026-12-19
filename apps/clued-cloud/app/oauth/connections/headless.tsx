@@ -178,7 +178,7 @@ export default function HeadlessBindings() {
     const generation = epoch.current;
     setWorking(true); setError("");
     try {
-      const value = await rpc("whimwren_headless_binding_list_v1", {});
+      const value = await rpc("clued_headless_binding_list_v1", {});
       if (epoch.current !== generation) return;
       const resources = grants(value.eligible);
       setList(rows(value.bindings)); setEligible(resources);
@@ -221,7 +221,7 @@ export default function HeadlessBindings() {
     const generation = epoch.current;
     setWorking(true); setError(""); setNotice(""); setIssued(null);
     try {
-      const value = await rpc("whimwren_headless_binding_confirmation_issue_v1", { label: label.trim(), days,
+      const value = await rpc("clued_headless_binding_confirmation_issue_v1", { label: label.trim(), days,
         selected: selection(), ...(replaces ? { replaces_binding_id: replaces.binding_id } : {}),
         ...(replaces?.selection_format === 'sources_v1' ? { selection_format: 'sources_v1',
           sources: replaces.sources.map(source => ({ source_id: source.source_id, base_version: source.version, action_cap: source.actions })),
@@ -243,7 +243,7 @@ export default function HeadlessBindings() {
     const generation = epoch.current;
     setWorking(true); setError("");
     try {
-      const value = await rpc("whimwren_headless_binding_issue_v1",
+      const value = await rpc("clued_headless_binding_issue_v1",
         { confirmation_token: target.confirmation_token, view_digest: target.view_digest });
       if (epoch.current !== generation) return;
       setPending(null);
@@ -266,7 +266,7 @@ export default function HeadlessBindings() {
     const generation = epoch.current;
     setWorking(true); setError(""); setNotice(""); setIssued(null);
     try {
-      const value = await rpc("whimwren_headless_heartbeat_binding_confirmation_issue_v1", { label: heartbeatLabel.trim(), days: heartbeatDays, node_binding_id: heartbeatNode });
+      const value = await rpc("clued_headless_heartbeat_binding_confirmation_issue_v1", { label: heartbeatLabel.trim(), days: heartbeatDays, node_binding_id: heartbeatNode });
       if (epoch.current !== generation) return;
       if (value.status !== "issued" || typeof value.confirmation_token !== "string" || typeof value.view_digest !== "string"
         || !object(value.confirmation_view)) throw new RequestFailure("服务返回了无法识别的确认内容。");
@@ -282,7 +282,7 @@ export default function HeadlessBindings() {
     const generation = epoch.current;
     setWorking(true); setError("");
     try {
-      const value = await rpc("whimwren_headless_heartbeat_binding_issue_v1",
+      const value = await rpc("clued_headless_heartbeat_binding_issue_v1",
         { confirmation_token: target.confirmation_token, view_digest: target.view_digest });
       if (epoch.current !== generation) return;
       setHeartbeatPending(null);
@@ -308,9 +308,9 @@ export default function HeadlessBindings() {
     setWorking(true); setError(""); setNotice("");
     try {
       if (row.kind === "headless") {
-        await rpc("whimwren_authorization_manage_v12", { op: "revoke", binding_id: row.binding_id, base_version: row.version });
+        await rpc("clued_authorization_manage_v12", { op: "revoke", binding_id: row.binding_id, base_version: row.version });
       } else {
-        await rpc("whimwren_headless_binding_revoke_v1", { binding_id: row.binding_id });
+        await rpc("clued_headless_binding_revoke_v1", { binding_id: row.binding_id });
       }
       if (epoch.current !== generation) return;
       setNotice(`已撤销「${row.agent_name}」。`);

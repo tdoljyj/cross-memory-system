@@ -124,7 +124,7 @@ export default function BindingRolesPage() {
     const generation = epoch.current;
     setWorking(true); setError("");
     try {
-      const value = await rpc("whimwren_binding_roles_list_v1", {});
+      const value = await rpc("clued_binding_roles_list_v1", {});
       if (epoch.current !== generation) return;
       setBindings(Array.isArray(value.bindings) ? value.bindings.filter(object) : []);
       setRoles(Array.isArray(value.roles) ? value.roles.filter(object) : []);
@@ -151,10 +151,10 @@ export default function BindingRolesPage() {
     } finally { if (epoch.current === generation) setWorking(false); }
   }
   const ask = (bindingId: string, role: string, enabled: boolean, purpose?: string) =>
-    issue("role", "whimwren_binding_role_confirmation_issue_v1",
+    issue("role", "clued_binding_role_confirmation_issue_v1",
       purpose ? { binding_id: bindingId, role, enabled, purpose } : { binding_id: bindingId, role, enabled });
   const askHandover = (from: string, to: string) =>
-    issue("handover", "whimwren_binding_role_handover_confirmation_issue_v1", { from_binding_id: from, to_binding_id: to });
+    issue("handover", "clued_binding_role_handover_confirmation_issue_v1", { from_binding_id: from, to_binding_id: to });
 
   // Step 2: commit exactly the view on screen.
   async function confirm() {
@@ -163,7 +163,7 @@ export default function BindingRolesPage() {
     const target = pending;
     setWorking(true); setError("");
     try {
-      const result = await rpc(target.kind === "handover" ? "whimwren_binding_role_handover_v1" : "whimwren_binding_role_set_v1",
+      const result = await rpc(target.kind === "handover" ? "clued_binding_role_handover_v1" : "clued_binding_role_set_v1",
         { confirmation_token: target.confirmation_token, view_digest: target.view_digest });
       if (epoch.current !== generation) return;
       setPending(null);

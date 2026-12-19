@@ -95,7 +95,7 @@ test('same existing jobs RPC hashes Binding, uses anon, whitelists response and 
     const reply = (await response.json()).result;
     assert.equal(reply.isError, false); assert.deepEqual(reply.structuredContent, status());
     assert.equal(JSON.stringify(reply).includes('private'), false);
-    assert.equal(calls[0].url, env.SUPABASE_URL + '/rest/v1/rpc/whimwren_storage_jobs_v1');
+    assert.equal(calls[0].url, env.SUPABASE_URL + '/rest/v1/rpc/clued_storage_jobs_v1');
     assert.deepEqual(calls[0].body, { p_token_hash: createHash('sha256').update(token).digest('hex'), p_input: { ...ref, mutation, action: 'submit' } });
     assert.equal(calls[0].headers.get('authorization'), 'Bearer test-worker-gateway');
   } finally { globalThis.fetch = before; }
@@ -168,8 +168,8 @@ test('only server-returned same-job references schedule fixed executor, inspect 
   let mismatch = false;
   globalThis.fetch = async (url, init) => {
     const body = JSON.parse(init.body); calls.push({ url: String(url), body });
-    if (String(url).endsWith('/whimwren_storage_jobs_v1')) return Response.json({ ...status(), ...(mismatch ? { job_id: ref.connection_id } : {}) });
-    assert.equal(String(url), env.SUPABASE_URL + '/rest/v1/rpc/whimwren_storage_cloud_worker_v1');
+    if (String(url).endsWith('/clued_storage_jobs_v1')) return Response.json({ ...status(), ...(mismatch ? { job_id: ref.connection_id } : {}) });
+    assert.equal(String(url), env.SUPABASE_URL + '/rest/v1/rpc/clued_storage_cloud_worker_v1');
     assert.equal(body.p_issuer_hash, createHash('sha256').update(secret).digest('hex'));
     if (body.p_input.action === 'recovery_load') return Response.json({ error: 'not_recoverable' }, { status: 403 });
     assert.deepEqual(body.p_input, { ...ref, action: 'load' });
@@ -443,7 +443,7 @@ test('clued_storage_trash_batch registers one batch through its own RPC and retu
     reply = view;
     const r = (await (await call('clued_storage_trash_batch', batch)).json()).result;
     assert.equal(r.isError, false);
-    assert.equal(calls[0].url, env.SUPABASE_URL + '/rest/v1/rpc/whimwren_storage_trash_batch_v1');
+    assert.equal(calls[0].url, env.SUPABASE_URL + '/rest/v1/rpc/clued_storage_trash_batch_v1');
     assert.deepEqual(calls[0].body, { p_token_hash: createHash('sha256').update(token).digest('hex'), p_input: { ...batch,
       items: [{ ...batch.items[0], operation: 'delete' }, { ...batch.items[1], operation: 'restore' }] } });
     assert.deepEqual(r.structuredContent, { batch_id: batch.batch_id, connection_id: ref.connection_id, status: 'pending',
@@ -556,7 +556,7 @@ test('work_claim passes through to the storage RPCs; a Work Claim refusal is a s
     assert.deepEqual(calls.at(-1).body.p_input, { ...ref, mutation, work_claim: claim, action: 'submit' });
     reply = { status: 'rejected', error_code: 'work_claim_not_covered', uncovered: ['storage:x/y'], resources: ['storage:x/y'] };
     const batchRefused = (await (await call('clued_storage_trash_batch', { ...batch, work_claim: claim })).json()).result;
-    assert.equal(calls.at(-1).url, env.SUPABASE_URL + '/rest/v1/rpc/whimwren_storage_trash_batch_v1');
+    assert.equal(calls.at(-1).url, env.SUPABASE_URL + '/rest/v1/rpc/clued_storage_trash_batch_v1');
     assert.deepEqual(calls.at(-1).body.p_input.work_claim, claim);
     assert.equal(batchRefused.isError, true);
     assert.deepEqual(batchRefused.structuredContent, { status: 'rejected', error: 'work_claim_not_covered',

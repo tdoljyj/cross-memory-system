@@ -15,7 +15,7 @@ const PAGE = compile('../app/merge-queue/page.tsx');
 const optional = path => { try { return compile(path); } catch { return ''; } };
 const TRAIN_VIEW = optional('../app/merge-queue/train-view.ts');
 const NOW = Date.parse('2026-11-26T02:32:00Z');
-const TRAIN_RPC = 'whimwren_merge_train_view_v1';
+const TRAIN_RPC = 'clued_merge_train_view_v1';
 
 function fixture(compiled) {
   const hooks = [], effects = [], calls = [], trainCalls = [], fetches = [];
@@ -125,7 +125,7 @@ test('a delegated login is refused with a muted line, never a switch', async t =
 });
 
 const minutesAgo = minutes => new Date(NOW - minutes * 60_000).toISOString();
-// 终态视图（PLAN-merge-queue-endstate-20261204 §二、§4.2）：whimwren_merge_train_view_v1 的答复形状。
+// 终态视图（PLAN-merge-queue-endstate-20261204 §二、§4.2）：clued_merge_train_view_v1 的答复形状。
 const trainNode = overrides => ({
   name: 'DESK', status: 'in_shift', heartbeat_at: minutesAgo(1), silent: false, generation: 36, version: 'g000036',
   selfcheck_at: minutesAgo(3), runner_online: true, qualified: true, ...overrides,

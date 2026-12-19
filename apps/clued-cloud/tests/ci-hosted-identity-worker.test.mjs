@@ -105,7 +105,7 @@ test('合法令牌：恰打一次数据库，只带验过的固定声明，原�
   const w = world();
   const reply = await call(w, await token());
   assert.deepEqual([reply.status, reply.door, reply.body], [200, '1', { status: 'ok', node_id: 'n' }]);
-  assert.deepEqual(w.db(), [{ url: 'https://db.example.test/rest/v1/rpc/whimwren_ci_hosted_rpc_v1', authorization: 'Bearer gw', apikey: 'pk',
+  assert.deepEqual(w.db(), [{ url: 'https://db.example.test/rest/v1/rpc/clued_ci_hosted_rpc_v1', authorization: 'Bearer gw', apikey: 'pk',
     body: { p_claims: passedOn, p_rpc: 'clued_work_verify_v1', p_input: input } }]);
   await call(w, await token());
   assert.equal(w.calls.filter(each => each === 'jwks').length, 1);

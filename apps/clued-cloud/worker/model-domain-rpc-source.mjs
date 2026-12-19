@@ -4,7 +4,7 @@
  * p_token_hash. Never serialize that closure/hash or accept it in caller JSON.
  */
 import { POLICY, DomainReadDenied, validateSourceRequest, parseSourceUTC } from './model-domain-readonly.mjs';
-export const SOURCE_RPC = 'whimwren_model_dataset_split_verify_candidate';
+export const SOURCE_RPC = 'clued_model_dataset_split_verify_candidate';
 const allowed = ['status','recognition_record_ref','recognition_receipt_ref','recognition_event_ref',
   'source_scope','evaluated_at','authority_effect','actual_execution','m2_qualification',
   'domain_authority_receipt','data_gate','private_actor_fields_exposed'];

@@ -181,7 +181,7 @@ test("native HTTP probe route preserves JWT plus fixed issuer and never accepts 
   globalThis.fetch=async(url,init)=>{
     if(String(url).endsWith("/auth/v1/user"))return Response.json({id:randomUUID()});
     if(String(url).includes("db.example.invalid")) {
-      assert.equal(String(url),env.SUPABASE_URL+"/rest/v1/rpc/whimwren_storage_directory_probe_v1");
+      assert.equal(String(url),env.SUPABASE_URL+"/rest/v1/rpc/clued_storage_directory_probe_v1");
       assert.equal(new Headers(init.headers).get("authorization"),"Bearer native-fixture");
       const body=JSON.parse(init.body);assert.match(body.p_issuer_hash,/^[a-f0-9]{64}$/);assert.notEqual(body.p_issuer_hash,issuer);
       assert.equal(init.redirect,"manual"); assert.ok(init.signal);

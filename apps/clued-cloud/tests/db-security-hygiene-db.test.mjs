@@ -85,17 +85,14 @@ async function readSources(directory, pattern) {
 
 // RPC names a source tree names: exact string literals, /rest/v1/rpc/<name> paths and the values of
 // the *RpcByTool maps, minus MCP tool names (a tool name is not an RPC; clued_project_list the tool
-// maps to clued_project_list_v2 the RPC). During the Whimwren rename window (B8-R) callers spell the
-// whimwren_* new name; it is the same function as the clued_* name the snapshot below holds, so a
-// whimwren_<X> name is counted as clued_<X>.
+// maps to clued_project_list_v2 the RPC).
 function rpcNames(source) {
   const names = new Set();
-  const legacy = (name) => name.replace(/^whimwren_/, 'clued_');
-  for (const match of source.matchAll(/(["'`])((?:clued|whimwren)_[a-z0-9_]+)\1/g)) names.add(legacy(match[2]));
-  for (const match of source.matchAll(/\bname:\s*["']((?:clued|whimwren)_[a-z0-9_]+)["']/g)) names.delete(legacy(match[1]));
-  for (const match of source.matchAll(/\/rest\/v1\/rpc\/((?:clued|whimwren)_[a-z0-9_]+)/g)) names.add(legacy(match[1]));
+  for (const match of source.matchAll(/(["'`])(clued_[a-z0-9_]+)\1/g)) names.add(match[2]);
+  for (const match of source.matchAll(/\bname:\s*["'](clued_[a-z0-9_]+)["']/g)) names.delete(match[1]);
+  for (const match of source.matchAll(/\/rest\/v1\/rpc\/(clued_[a-z0-9_]+)/g)) names.add(match[1]);
   for (const block of source.matchAll(/[rR]pcByTool = \{([^}]*)\}/g)) {
-    for (const match of block[1].matchAll(/:\s*["']((?:clued|whimwren)_[a-z0-9_]+)["']/g)) names.add(legacy(match[1]));
+    for (const match of block[1].matchAll(/:\s*["'](clued_[a-z0-9_]+)["']/g)) names.add(match[1]);
   }
   return names;
 }

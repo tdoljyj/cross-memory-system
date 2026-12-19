@@ -106,7 +106,7 @@ export async function handleCiHostedRpcV1(request: Request, env: DatabaseGateway
   for (const name of CLAIMS) { const value = claims[name]; if (typeof value === 'string') passed[name] = value; }
   let response: Response, text: string;
   try {
-    response = await fetchImpl(db.url + '/rest/v1/rpc/whimwren_ci_hosted_rpc_v1', { method: 'POST', redirect: 'manual',
+    response = await fetchImpl(db.url + '/rest/v1/rpc/clued_ci_hosted_rpc_v1', { method: 'POST', redirect: 'manual',
       headers: { authorization: 'Bearer ' + gateway, apikey: db.key, 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({ p_claims: passed, p_rpc: rpc, p_input: input }) });
     text = await response.text();

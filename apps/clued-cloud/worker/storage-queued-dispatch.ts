@@ -56,7 +56,7 @@ export async function runStorageQueuedSweepScheduled(env: StorageQueuedSweepEnv,
     const defaults = resolveSupabasePublicConfig({});
     const url = (env.SUPABASE_URL ?? defaults.url).replace(/\/$/, "");
     const key = env.SUPABASE_PUBLISHABLE_KEY ?? defaults.key;
-    const response = await fetch(`${url}/rest/v1/rpc/whimwren_storage_queued_sweep_v1`, {
+    const response = await fetch(`${url}/rest/v1/rpc/clued_storage_queued_sweep_v1`, {
       method: "POST", redirect: "manual", signal: AbortSignal.timeout(10000),
       headers: { apikey: key, authorization: `Bearer ${gatewayToken}`, "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify({ p_issuer_hash: await sha256(issuer), p_input: { action: "due", dispatch } }),

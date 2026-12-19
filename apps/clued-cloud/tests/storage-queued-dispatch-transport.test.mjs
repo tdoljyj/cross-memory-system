@@ -57,7 +57,7 @@ test("a missing gateway dispatches nothing and never falls back to the publishab
 test("the sweep calls only the fixed RPC with the issuer; dispatch is asked for only with the executor switch", async () => {
   const bodies = []; let reply = { status: "ok", settled: 1, jobs: [], root_busy: 2 };
   await withFetch(async (url, init) => {
-    assert.equal(String(url), env.SUPABASE_URL + "/rest/v1/rpc/whimwren_storage_queued_sweep_v1");
+    assert.equal(String(url), env.SUPABASE_URL + "/rest/v1/rpc/clued_storage_queued_sweep_v1");
     const headers = new Headers(init.headers);
     assert.equal(headers.get("authorization"), "Bearer test-worker-gateway"); assert.equal(headers.get("apikey"), "fixture-public-key");
     assert.equal(init.redirect, "manual"); assert.equal(init.method, "POST");
@@ -83,7 +83,7 @@ test("the default public project is used when the Worker has no Supabase variabl
     const bare = { ...env }; delete bare.SUPABASE_URL; delete bare.SUPABASE_PUBLISHABLE_KEY;
     assert.equal((await runStorageQueuedSweepScheduled(bare, { runJob: async () => {} })).status, "ok");
   });
-  assert.match(seen, /^https:\/\/[a-z0-9]+\.supabase\.co\/rest\/v1\/rpc\/whimwren_storage_queued_sweep_v1$/);
+  assert.match(seen, /^https:\/\/[a-z0-9]+\.supabase\.co\/rest\/v1\/rpc\/clued_storage_queued_sweep_v1$/);
 });
 
 test("listed jobs go to the job queue exactly; a failed enqueue runs the job in place; one failure does not stop the rest", async () => {

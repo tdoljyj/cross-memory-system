@@ -31,7 +31,7 @@ test("the unattempted release calls only the fixed RPC with the issuer, with or 
   const calls = [];
   let reply = { status: "ok", released: 1 };
   globalThis.fetch = async (url, init) => {
-    assert.equal(String(url), env.SUPABASE_URL + "/rest/v1/rpc/whimwren_storage_release_unattempted_v1");
+    assert.equal(String(url), env.SUPABASE_URL + "/rest/v1/rpc/clued_storage_release_unattempted_v1");
     assert.equal(new Headers(init.headers).get("authorization"), "Bearer test-worker-gateway");
     assert.equal(init.redirect, "manual");
     const body = JSON.parse(init.body);

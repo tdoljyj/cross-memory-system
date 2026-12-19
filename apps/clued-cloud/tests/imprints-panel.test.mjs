@@ -169,7 +169,7 @@ test('RPC wait observes dispatch after an asynchronous digest exceeds the former
   for (let i = 0; i < 31; i++) await f.settle();
   assert.equal(outcome, 'pending'); assert.equal(f.calls.length, 1);
   resumeDigest(); await waiting;
-  assert.equal(outcome, 'dispatched'); assert.equal(f.calls[1].name, 'whimwren_imprint_organization_set_v1');
+  assert.equal(outcome, 'dispatched'); assert.equal(f.calls[1].name, 'clued_imprint_organization_set_v1');
   assert.equal(f.calls[1].headers.Authorization, 'Bearer fixture-owner');
   await f.respond(1, { status: 'rejected', error_code: 'organization_version_conflict' });
   await saving; assert.ok(f.text().includes('对象已有更新'));
@@ -180,7 +180,7 @@ test('RPC waits resolve for recorded calls and concurrent listeners without inve
   await f.untilCalls(1);
   const first = f.untilCalls(2), second = f.untilCalls(2);
   f.click('工作'); await Promise.all([first, second]);
-  assert.equal(f.calls.length, 2); assert.equal(f.calls[1].name, 'whimwren_imprint_read_v1');
+  assert.equal(f.calls.length, 2); assert.equal(f.calls[1].name, 'clued_imprint_read_v1');
   assert.equal(f.calls[1].args.p_input.view, 'work');
   assert.ok(f.text().includes('正在读取印记'));
   await f.respond(1, page()); assert.ok(f.text().includes('没有匹配'));
@@ -268,7 +268,7 @@ test('ordinary note save preserves ID/payload/hash/key after a lost response and
   assert.equal(f.field('标题').props.value, 'Maybe learn piano'); assert.equal(f.calls.length, 3);
   const final = f.submit('保存普通印记'); await f.untilCalls(4);
   await f.respond(3, { status: 'committed', receipt_id: 'receipt-note' });
-  assert.equal(f.field('标题').props.value, ''); assert.equal(f.calls[4].name, 'whimwren_imprint_read_v1');
+  assert.equal(f.field('标题').props.value, ''); assert.equal(f.calls[4].name, 'clued_imprint_read_v1');
   await f.respond(4, page()); await final;
   f.change('标题', 'Maybe learn piano'); f.change('完整正文', 'A wish, not an accepted task.');
   const another = f.submit('保存普通印记'); await f.untilCalls(6);
@@ -298,7 +298,7 @@ test('domain edit updates only the displayed object, carries independent CAS, an
   await f.fail(1); await submit;
   const retry = f.submit('保存领域'); await f.untilCalls(3); assert.deepEqual(plain(f.calls[2].args.p_input), pending);
   await f.respond(2, { status: 'committed', receipt_id: 'receipt-domains', supplemental: { organization: { record_id: ID, domains: ['creation', 'work'], version: 4 } } });
-  await retry; assert.equal(f.calls[3].name, 'whimwren_imprint_read_v1');
+  await retry; assert.equal(f.calls[3].name, 'clued_imprint_read_v1');
 });
 
 test('domain write conflicts and late writes never mutate current content or claim success', async t => {
@@ -319,7 +319,7 @@ test('task deadline update is CAS-only, Beijing time, and does not copy executio
   assert.deepEqual(input.mutation, { type_fields: { due_at: '2026-10-15T10:30:00.000Z' } });
   for (const key of ['content', 'lifecycle_status', 'source_refs']) assert.ok(!(key in input));
   await f.respond(1, { status: 'committed', receipt_id: 'receipt-due' }); await submit;
-  assert.equal(f.calls[2].name, 'whimwren_imprint_read_v1');
+  assert.equal(f.calls[2].name, 'clued_imprint_read_v1');
 });
 
 test('completed and noncurrent tasks retain full text, outcome and history without an editable deadline', async t => {
@@ -426,7 +426,7 @@ test('retained Canonical history reads exact old version while the latest comple
   assert.ok(f.text().includes('LATEST body stays separate')); assert.ok(f.text().includes('OLD retained body excerpt'));
   assert.ok(!f.text().includes('OLD full retained body')); assert.ok(f.text().includes('历史，非当前'));
   f.click('读取这个版本的完整正文: 1');
-  assert.equal(f.calls[3].name, 'whimwren_imprint_revision_read_v1');
+  assert.equal(f.calls[3].name, 'clued_imprint_revision_read_v1');
   assert.deepEqual(plain(f.calls[3].args.p_input), { record_id: ID, record_version: 3, historical_record_version: 1, scope: 'global' });
   await f.respond(3, revisionResult());
   assert.ok(f.text().includes('OLD full retained body 1')); assert.ok(f.text().includes('LATEST body stays separate'));
@@ -540,7 +540,7 @@ test('source full reads reject wrong identities, incomplete bodies and over-limi
 
 test('development mode shares eight views but isolates Native families, context and candidate identity', async t => {
   const f = fixture(session('owner'), 'zh-CN', OTHER); t.after(() => f.unmount());
-  assert.equal(f.calls[0].name, 'whimwren_development_imprint_read_v1'); assert.equal(f.calls[0].args.p_input.context_id, OTHER);
+  assert.equal(f.calls[0].name, 'clued_development_imprint_read_v1'); assert.equal(f.calls[0].args.p_input.context_id, OTHER);
   await f.respond(0, page([developmentRecord({ history: [{ version: 1, body: { proposal: 'Earlier proposal' } }] })]));
   assert.ok(f.text().includes('候选内容')); assert.ok(f.text().includes('原始种类：annotation')); assert.ok(f.text().includes('Earlier proposal'));
   assert.ok(!f.nodes('form').some(node => node.props['aria-label'] === '保存普通印记'));
@@ -549,12 +549,12 @@ test('development mode shares eight views but isolates Native families, context 
   assert.ok(f.text().includes('来源读取尚未接入'));
   f.check('工作', true); const submit = f.submit('保存领域'); await f.untilCalls(2);
   const input = plain(f.calls[1].args.p_input);
-  assert.equal(f.calls[1].name, 'whimwren_development_imprint_organization_set_v1');
+  assert.equal(f.calls[1].name, 'clued_development_imprint_organization_set_v1');
   assert.equal(input.context_id, OTHER); assert.equal(input.source_kind, 'development'); assert.equal(input.record_version, 2);
   assert.equal(f.calls[1].args.p_received_payload_hash, createHash('sha256').update(JSON.stringify(input)).digest('hex'));
   await f.respond(1, { status: 'committed', receipt_id: 'dev-tags', supplemental: { organization: { record_id: ID, domains: ['work'], version: 1 } } }); await submit;
-  assert.equal(f.calls[2].name, 'whimwren_development_imprint_read_v1');
-  assert.ok(f.calls.every(call => call.name.startsWith('whimwren_development_imprint_')));
+  assert.equal(f.calls[2].name, 'clued_development_imprint_read_v1');
+  assert.ok(f.calls.every(call => call.name.startsWith('clued_development_imprint_')));
 });
 
 test('development union uses source_kind plus ID, and Canonical task is distinct from a same-ID candidate', async t => {
@@ -589,7 +589,7 @@ test('development Canonical source bridge fixes record version and cannot reuse 
   const f = fixture(session('owner'), 'zh-CN', OTHER); t.after(() => f.unmount());
   const canonical = record({ context_id: OTHER, source_kind: 'canonical', source_semantics: 'canonical_record', canonical_scope: 'project:' + PROJECT, source_refs: [EVIDENCE] });
   await f.respond(0, page([canonical])); f.click('读取来源: ' + EVIDENCE);
-  assert.equal(f.calls[1].name, 'whimwren_imprint_source_v1'); assert.equal(f.calls[1].args.p_input.record_version, 2);
+  assert.equal(f.calls[1].name, 'clued_imprint_source_v1'); assert.equal(f.calls[1].args.p_input.record_version, 2);
   await f.respond(1, { status: 'rejected', error_code: 'record_version_conflict' }); assert.ok(f.text().includes('刷新并核对'));
   f.click('读取来源: ' + EVIDENCE); f.setDevelopmentContext(PROJECT);
   await f.respond(2, { status: 'ok', available: true, content: 'OLD PROJECT SOURCE' }); assert.ok(!f.text().includes('OLD PROJECT SOURCE'));
@@ -650,7 +650,7 @@ test('local domain suggestions remain source-bound candidates until explicit app
   assert.equal(f.calls.length, 1, 'apply changes local checkboxes only');
   assert.ok(!f.nodes('button').some(node => /生成任务|创建决策/.test(f.text(node))));
   const save = f.submit('保存领域'); await f.untilCalls(2);
-  assert.equal(f.calls[1].name, 'whimwren_imprint_organization_set_v1'); assert.deepEqual(plain(f.calls[1].args.p_input.domains), ['work', 'interest']);
+  assert.equal(f.calls[1].name, 'clued_imprint_organization_set_v1'); assert.deepEqual(plain(f.calls[1].args.p_input.domains), ['work', 'interest']);
   await f.respond(1, { status: 'committed', receipt_id: 'suggestion-reviewed', supplemental: { organization: { record_id: ID, domains: ['work', 'interest'], version: 1 } } }); await save;
   await f.respond(2, page([record({ domains: ['work', 'interest'], organization_version: 1 })]));
   assert.ok(!f.text().includes('本地候选建议')); assert.ok(!f.calls.some(call => call.name === 'clued_user_record_mutate'));
@@ -738,7 +738,7 @@ test('candidate lookup is bounded and honest about pagination, and only uses the
     return { data: page([associationTask({ id: p_input.view === 'task' ? OTHER : EVIDENCE, record_type: p_input.view })], p_input.cursor + 30, 'strict_current'), error: null }; };
   const found = await m.findExistingAssociations(rpc, source, '', undefined, { isCurrent: () => true });
   assert.equal(found.complete, false); assert.equal(calls.length, 4);
-  assert.ok(calls.every(([name, input]) => name === 'whimwren_imprint_read_v1' && input.scope === source.scope && input.include_history === false));
+  assert.ok(calls.every(([name, input]) => name === 'clued_imprint_read_v1' && input.scope === source.scope && input.include_history === false));
   assert.deepEqual(calls.map(([,input]) => [input.view,input.cursor]), [['task',0],['task',30],['decision',0],['decision',30]]);
   await assert.rejects(m.findExistingAssociations(rpc, source, '', undefined, { isCurrent: () => false }), e => e.reason === 'unknown');
 });
@@ -750,7 +750,7 @@ test('actual picker previews the existing body, persists only a pointer, and reu
   assert.ok(f.text().includes(target.title)); assert.equal(f.calls.filter(x => /mutate|set_v1/.test(x.name)).length, 0);
   f.click('核对这条记录'); assert.ok(f.text().includes(target.content));
   f.click('确认关联'); await f.respond(3, page([target], null, 'strict_current')); await f.untilCalls(5);
-  const pending = plain(f.calls[4].args); assert.equal(f.calls[4].name, 'whimwren_imprint_association_set_v1');
+  const pending = plain(f.calls[4].args); assert.equal(f.calls[4].name, 'clued_imprint_association_set_v1');
   assert.equal(pending.p_input.record_id, ID); assert.equal(pending.p_input.target_id, OTHER);
   assert.equal(pending.p_input.record_version, source.version); assert.equal(pending.p_input.target_version, 1);
   assert.equal('mutation' in pending.p_input, false); assert.equal('content' in pending.p_input, false);
@@ -822,7 +822,7 @@ test('late lookup cannot reveal old-account candidates or initiate a mutation af
   await f.respond(0, page([associationSource()])); f.click('查找已有任务或决策');
   f.setSession(session('other')); await f.respond(1, page([associationTask()], null, 'strict_current'));
   await f.respond(2, page([])); assert.ok(!f.text().includes('周五交Logo第二版'));
-  assert.equal(f.calls.filter(x => x.name === 'whimwren_imprint_association_set_v1').length, 0);
+  assert.equal(f.calls.filter(x => x.name === 'clued_imprint_association_set_v1').length, 0);
   assert.equal(f.calls.length, 3, 'old lookup stops before reading another type');
 });
 
@@ -850,7 +850,7 @@ test('removal is an explicit metadata operation; inaccessible links never render
   await f.respond(0, page([associationSource({ associations: [link], association_version: 2, association_unavailable_count: 1 })]));
   assert.ok(f.text().includes('部分原有关联目前不可读取或已失效'));
   f.click('取消关联'); assert.equal(f.calls.length, 1); f.click('确认取消关联'); await f.untilCalls(2);
-  assert.equal(f.calls[1].name, 'whimwren_imprint_association_set_v1'); assert.equal(f.calls[1].args.p_input.action, 'remove');
+  assert.equal(f.calls[1].name, 'clued_imprint_association_set_v1'); assert.equal(f.calls[1].args.p_input.action, 'remove');
   assert.equal('target_version' in f.calls[1].args.p_input, false); assert.equal(f.calls[1].args.p_input.base_version, 2);
   const model = modules().load('imprint-model.ts');
   assert.equal(model.normalizeRecord(associationSource({ associations: [{ ...link, source_kind: 'development' }] })), null);
@@ -883,7 +883,7 @@ const bulkWrite = batch => ({ status: 'committed', receipt_id: OTHER, supplement
 test('bulk preview remains read-only and explicit plan confirmation does not run label mutations', async t => {
   const f = fixture(); t.after(() => f.unmount()); await f.respond(0, page());
   assert.ok(f.text().includes('全部自有内容（个人资料、个人记录、项目）'));
-  f.click('盘点并预演（不修改内容）'); assert.equal(f.calls[1].name, 'whimwren_imprint_bulk_preview_v1');
+  f.click('盘点并预演（不修改内容）'); assert.equal(f.calls[1].name, 'clued_imprint_bulk_preview_v1');
   await f.respond(1, bulkPlan()); await f.untilCalls(3); await f.respond(2, { status: 'ok', available: false });
   assert.ok(f.text().includes('完整盘点 3 条')); assert.ok(f.text().includes('待逐条核对 0')); assert.equal(f.calls.length, 3);
   f.click('确认这1条，保存首批计划'); await f.untilCalls(4);
@@ -931,7 +931,7 @@ test('bulk preview recovers a later timeout using the unchanged signed page and 
   }, { scope: 'all' }, { owner: 'owner', isCurrent: () => true, onProgress: (...values) => progress.push(values) });
   assert.equal(calls.length, 3); assert.equal(calls[1].args, calls[2].args);
   assert.deepEqual(plain(calls[1].args.p_input.proof), plain(first.proof));
-  assert.ok(calls.every(call => call.name === 'whimwren_imprint_bulk_preview_v1'));
+  assert.ok(calls.every(call => call.name === 'clued_imprint_bulk_preview_v1'));
   assert.deepEqual(plain(progress), [[1, 2, 1], [2, 2, 2]]);
   assert.equal(result.counts.ready, 2); assert.equal(result.counts.ready_characters, 40);
   assert.deepEqual(plain(result.items.map(item => item.record_id)), [ID, OTHER]);
@@ -1026,7 +1026,7 @@ test('bulk unknown write never retries automatically; resume reconciles durable 
   await f.respond(2, bulkBatch()); await f.untilCalls(4);
   assert.equal(f.calls[3].args.p_input.action, 'advance'); await f.fail(3);
   assert.equal(f.calls.length, 4); assert.ok(f.text().includes('结果尚未确认'));
-  f.click('读取已保存进度'); assert.equal(f.calls[4].name, 'whimwren_imprint_bulk_status_v1');
+  f.click('读取已保存进度'); assert.equal(f.calls[4].name, 'clued_imprint_bulk_status_v1');
   await f.respond(4, bulkBatch({ version: 2, state: 'completed', items: [{ ...bulkBatch().items[0], state: 'applied', organization_version: 1, receipt_id: OTHER }] }));
   assert.ok(f.text().includes('已补标签 1')); assert.ok(f.text().includes('撤销本批已补标签')); assert.equal(f.calls.length, 5);
 });
@@ -1038,7 +1038,7 @@ test('bulk scope/context/account changes fence late previews and prevent the nex
   await f.respond(2, page()); f.click('读取已保存进度'); await f.respond(3, bulkBatch());
   f.click('继续处理首批'); f.setSession(session('replacement'));
   await f.respond(4, bulkBatch()); assert.equal(f.calls.length, 6, 'only the replacement list read was added');
-  assert.ok(!f.text().includes('已补标签 1')); assert.equal(f.calls.filter(c => c.name === 'whimwren_imprint_bulk_mutate_v1').length, 0);
+  assert.ok(!f.text().includes('已补标签 1')); assert.equal(f.calls.filter(c => c.name === 'clued_imprint_bulk_mutate_v1').length, 0);
 });
 test('zero and malformed bulk previews cannot fabricate success or expose a write control', async t => {
   const f = fixture(); t.after(() => f.unmount()); await f.respond(0, page());
@@ -1066,7 +1066,7 @@ test('selection replacement during the write digest prevents dispatch from the u
   await f.respond(0, page()); f.click('盘点并预演（不修改内容）'); await f.respond(1, bulkPlan());
   await f.respond(2, { status: 'ok', available: false }); f.click('确认这1条，保存首批计划');
   f.change('查询范围', 'global'); resumeDigest(); await f.settle();
-  assert.equal(f.calls.filter(c => c.name === 'whimwren_imprint_bulk_mutate_v1').length, 0);
+  assert.equal(f.calls.filter(c => c.name === 'clued_imprint_bulk_mutate_v1').length, 0);
 });
 
 function bulkTwoPages() {
@@ -1156,7 +1156,7 @@ test('stopping or changing account during a classification page cannot fetch a f
     f.click('盘点并预演（不修改内容）'); await f.respond(1, first);
     if (stop) f.click('停止预演'); else f.setSession(session('next-owner'));
     await f.respond(2, last);
-    assert.equal(f.calls.filter(c => c.name === 'whimwren_imprint_bulk_status_v1' || c.name === 'whimwren_imprint_bulk_mutate_v1').length, 0);
+    assert.equal(f.calls.filter(c => c.name === 'clued_imprint_bulk_status_v1' || c.name === 'clued_imprint_bulk_mutate_v1').length, 0);
     assert.ok(!f.text().includes('完整盘点'));
     if (stop) assert.ok(f.text().includes('已停止预演，没有修改标签'));
   }

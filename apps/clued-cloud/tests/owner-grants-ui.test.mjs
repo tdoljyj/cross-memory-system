@@ -87,7 +87,7 @@ const committed = { data: { status: 'committed', grant: { grant_id: 'g-1', expir
 
 async function open(f, status = 'pending', seconds = 14400) {
   f.emit('INITIAL_SESSION', session('owner'));
-  assert.deepEqual(plain([f.calls[0].name, f.calls[0].args]), ['whimwren_owner_request_view_v1', { p_input: { request_id: REQUEST } }]);
+  assert.deepEqual(plain([f.calls[0].name, f.calls[0].args]), ['clued_owner_request_view_v1', { p_input: { request_id: REQUEST } }]);
   f.calls[0].resolve(loaded(status, seconds)); await f.settle();
 }
 
@@ -136,7 +136,7 @@ test('a malformed link makes no calls', t => {
 test('opening issues a token over the default view; 批准 commits exactly that token and digest', async t => {
   const f = fixture(CONFIRM); t.after(() => f.unmount());
   await open(f);
-  assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]), ['whimwren_owner_grant_confirmation_issue_v1',
+  assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]), ['clued_owner_grant_confirmation_issue_v1',
     { p_input: { request_id: REQUEST, choice: 'grant', expires_seconds: 14400, grantee: 'requester' } }]);
   f.calls[1].resolve(issued()); await f.settle();
   const shown = f.text();
@@ -153,7 +153,7 @@ test('opening issues a token over the default view; 批准 commits exactly that 
   assert.ok(!f.text(what).includes('just approve'), 'the note is not part of what is approved');
   f.button('批准').props.onClick();
   assert.deepEqual(plain([f.calls[2].name, f.calls[2].args]),
-    ['whimwren_owner_grant_v1', { p_input: { confirmation_token: 'clued_ogr_a', view_digest: 'd'.repeat(64) } }]);
+    ['clued_owner_grant_v1', { p_input: { confirmation_token: 'clued_ogr_a', view_digest: 'd'.repeat(64) } }]);
   f.calls[2].resolve(committed); await f.settle();
   assert.ok(f.text().includes('已批准'));
   assert.equal(f.fetches.length, 0, 'the page never goes through a Worker route or forwards a token');
@@ -185,7 +185,7 @@ test('a connection permission request: names each permission and the connection,
   assert.ok(what.includes('不用重新连接'));
   f.button('批准').props.onClick();
   assert.deepEqual(plain([f.calls[2].name, f.calls[2].args]),
-    ['whimwren_owner_grant_v1', { p_input: { confirmation_token: 'clued_ogr_p', view_digest: 'e'.repeat(64) } }]);
+    ['clued_owner_grant_v1', { p_input: { confirmation_token: 'clued_ogr_p', view_digest: 'e'.repeat(64) } }]);
   f.calls[2].resolve({ data: { status: 'committed', grant: { grant_id: 'g-p', expires_at: '2099-01-02T00:00:00Z', max_uses: 1 } }, error: null });
   await f.settle();
   assert.ok(f.text().includes('权限已加到这个连接上'));
@@ -215,7 +215,7 @@ test('a bundle: every pending member is listed side by side, ticked; 批准 conf
   await f.settle();
   // The other pending member gets its own token with the same choice; a decided one is left alone.
   assert.deepEqual(plain([f.calls[2].name, f.calls[2].args.p_input]),
-    ['whimwren_owner_grant_confirmation_issue_v1', { request_id: MEMBER, choice: 'once', grantee: 'requester' }]);
+    ['clued_owner_grant_confirmation_issue_v1', { request_id: MEMBER, choice: 'once', grantee: 'requester' }]);
   assert.equal(f.calls.length, 3);
   f.calls[2].resolve(view('release.production', '运行生产发布（deploy 模式）', [commit], 'clued_ogr_r', 'r'.repeat(64)));
   await f.settle();
@@ -231,11 +231,11 @@ test('a bundle: every pending member is listed side by side, ticked; 批准 conf
   assert.equal(what.split('只这一次，24 小时内用掉').length, 2);
   f.button('批准').props.onClick();
   assert.deepEqual(plain([f.calls[3].name, f.calls[3].args.p_input]),
-    ['whimwren_owner_grant_v1', { confirmation_token: 'clued_ogr_m', view_digest: 'm'.repeat(64) }]);
+    ['clued_owner_grant_v1', { confirmation_token: 'clued_ogr_m', view_digest: 'm'.repeat(64) }]);
   f.calls[3].resolve({ data: { status: 'committed', grant: { grant_id: 'g-m', expires_at: '2099-01-02T00:00:00Z', max_uses: 1 } }, error: null });
   await f.settle();
   assert.deepEqual(plain([f.calls[4].name, f.calls[4].args.p_input]),
-    ['whimwren_owner_grant_v1', { confirmation_token: 'clued_ogr_r', view_digest: 'r'.repeat(64) }]);
+    ['clued_owner_grant_v1', { confirmation_token: 'clued_ogr_r', view_digest: 'r'.repeat(64) }]);
   f.calls[4].resolve({ data: { status: 'committed', grant: { grant_id: 'g-r', expires_at: '2099-01-02T00:00:00Z', max_uses: 1 } }, error: null });
   await f.settle();
   assert.ok(f.text().includes('同一批 2 项已批准'));
@@ -321,9 +321,9 @@ test('a bundle: a member that fails says which were approved; 拒绝 rejects eve
   const g = fixture(CONFIRM); t.after(() => g.unmount());
   await start(g);
   g.button('拒绝').props.onClick();
-  assert.deepEqual(plain([g.calls[3].name, g.calls[3].args.p_input]), ['whimwren_owner_request_reject_v1', { request_id: REQUEST }]);
+  assert.deepEqual(plain([g.calls[3].name, g.calls[3].args.p_input]), ['clued_owner_request_reject_v1', { request_id: REQUEST }]);
   g.calls[3].resolve({ data: { status: 'ok' }, error: null }); await g.settle();
-  assert.deepEqual(plain([g.calls[4].name, g.calls[4].args.p_input]), ['whimwren_owner_request_reject_v1', { request_id: MEMBER }]);
+  assert.deepEqual(plain([g.calls[4].name, g.calls[4].args.p_input]), ['clued_owner_request_reject_v1', { request_id: MEMBER }]);
   g.calls[4].resolve({ data: { status: 'ok' }, error: null }); await g.settle();
   assert.ok(g.text().includes('已拒绝'));
 });
@@ -474,12 +474,12 @@ test('changed Binding: preview names both sessions and the exact current claim; 
     '会话自报说明（未核实）', '测试接续说明']) assert.ok(shown.includes(value), value);
   assert.ok(!shown.includes('动作、原发起者和范围保持一致'));
   assert.equal(f.calls.length, 2);
-  assert.equal(f.calls.filter(c => c.name === 'whimwren_owner_grant_v1').length, 0);
+  assert.equal(f.calls.filter(c => c.name === 'clued_owner_grant_v1').length, 0);
   assert.equal(f.nodes('select').length, 0);
   assert.equal(f.nodes('input').filter(n => n.props.type === 'checkbox').length, 0);
   f.button('确认授权给当前接续会话').props.onClick();
   assert.deepEqual(plain([f.calls[2].name, f.calls[2].args.p_input]),
-    ['whimwren_owner_grant_v1', { confirmation_token: 'clued_ogr_a', view_digest: 'd'.repeat(64) }]);
+    ['clued_owner_grant_v1', { confirmation_token: 'clued_ogr_a', view_digest: 'd'.repeat(64) }]);
   f.calls[2].resolve(committed); await f.settle();
   assert.match(f.text(), /接续会话授权已确认/);
   assert.match(f.text(), /新授权仅给刚才确认的接续会话/);
@@ -542,13 +542,13 @@ test('changed-Binding confirmation refreshes a short-lived token and unknown com
   const f = fixture(CONFIRM, { id: CORRECTION_REQUEST }); t.after(() => f.unmount());
   await showContinuation(f, continuationIssue({ expires: new Date(Date.now() + 5000).toISOString() }));
   f.button('确认授权给当前接续会话').props.onClick();
-  assert.equal(f.calls[2].name, 'whimwren_dataset_split_grant_correction_issue_v1');
+  assert.equal(f.calls[2].name, 'clued_dataset_split_grant_correction_issue_v1');
   f.calls[2].resolve(continuationIssue({ token: 'clued_ogr_fresh_continuation' })); await f.settle();
-  assert.equal(f.calls[3].name, 'whimwren_owner_grant_v1');
+  assert.equal(f.calls[3].name, 'clued_owner_grant_v1');
   f.calls[3].reject(new TypeError('network')); await f.settle();
   f.button('核对原操作').props.onClick();
   assert.deepEqual(plain(f.calls[4].args), plain(f.calls[3].args));
-  assert.equal(f.calls.filter(c => c.name === 'whimwren_dataset_split_grant_correction_issue_v1').length, 2);
+  assert.equal(f.calls.filter(c => c.name === 'clued_dataset_split_grant_correction_issue_v1').length, 2);
   f.calls[4].resolve({ data: { ...committed.data, replayed: true }, error: null }); await f.settle();
   assert.match(f.text(), /接续会话授权已确认/);
 });
@@ -571,27 +571,27 @@ test('a new auth session discards the changed-Binding preview and an in-flight u
     await showContinuation(f);
     if (pending) f.button('确认授权给当前接续会话').props.onClick();
     f.emit('SIGNED_IN', { ...session('owner'), access_token: 'fixture-replacement-owner-session' });
-    assert.equal(f.calls.at(-1).name, 'whimwren_owner_request_view_v1');
+    assert.equal(f.calls.at(-1).name, 'clued_owner_request_view_v1');
     assert.ok(!f.text().includes('当前接续连接'));
     assert.ok(!f.nodes('button').some(n => ['确认授权给当前接续会话', '核对原操作'].includes(f.text(n))));
     if (pending) {
       f.calls[2].reject(new TypeError('network')); await f.settle();
       assert.ok(!f.nodes('button').some(n => f.text(n) === '核对原操作'));
     }
-    assert.equal(f.calls.filter(c => c.name === 'whimwren_owner_grant_v1').length, pending ? 1 : 0);
+    assert.equal(f.calls.filter(c => c.name === 'clued_owner_grant_v1').length, pending ? 1 : 0);
   }
 });
 test('a pending correction issue cannot attach its old response to a refreshed same-Owner session', async t => {
   const f = fixture(CONFIRM, { id: CORRECTION_REQUEST }); t.after(() => f.unmount());
   await openCorrection(f, {}, { resources: BOOTSTRAP_RESOURCES });
   f.button('查看限时修正').props.onClick();
-  assert.equal(f.calls[1].name, 'whimwren_dataset_split_grant_correction_issue_v1');
+  assert.equal(f.calls[1].name, 'clued_dataset_split_grant_correction_issue_v1');
   f.emit('TOKEN_REFRESHED', { ...session('owner'), access_token: 'fixture-owner-new-session' });
   f.emit('TOKEN_REFRESHED', { ...session('owner'), access_token: 'fixture-owner-newer-session' });
   f.calls[1].resolve(continuationIssue({ token: 'clued_ogr_old_session' })); await f.settle();
   assert.ok(!f.text().includes('当前接续连接'), 'the old response is not displayed in the new session');
   assert.ok(!f.nodes('button').some(n => ['确认限时修正', '确认授权给当前接续会话', '核对原操作'].includes(f.text(n))));
-  assert.equal(f.calls.filter(c => c.name === 'whimwren_owner_grant_v1').length, 0);
+  assert.equal(f.calls.filter(c => c.name === 'clued_owner_grant_v1').length, 0);
 });
 test('a pending correction response after sign-out, another Owner or unmount never shows an approvable view', async t => {
   for (const leave of [f => f.emit('SIGNED_OUT', null), f => f.emit('SIGNED_IN', session('other')), f => f.unmount()]) {
@@ -602,7 +602,7 @@ test('a pending correction response after sign-out, another Owner or unmount nev
     f.calls[1].resolve(continuationIssue({ token: 'clued_ogr_departed_session' })); await f.settle();
     assert.ok(!f.text().includes('当前接续连接'));
     assert.ok(!f.nodes('button').some(n => ['确认限时修正', '确认授权给当前接续会话', '核对原操作'].includes(f.text(n))));
-    assert.equal(f.calls.filter(c => c.name === 'whimwren_owner_grant_v1').length, 0);
+    assert.equal(f.calls.filter(c => c.name === 'clued_owner_grant_v1').length, 0);
   }
 });
 test('the original decided request offers a Native correction view and never mutates a grant before explicit confirmation',async t=>{
@@ -611,14 +611,14 @@ test('the original decided request offers a Native correction view and never mut
   assert.match(f.text(),/原批准已保留/);
   f.button('查看限时修正').props.onClick();
   assert.deepEqual(plain([f.calls[1].name,f.calls[1].args.p_input]),
-    ['whimwren_dataset_split_grant_correction_issue_v1',{request_id:CORRECTION_REQUEST}]);
+    ['clued_dataset_split_grant_correction_issue_v1',{request_id:CORRECTION_REQUEST}]);
   f.calls[1].resolve(correctionIssue());await f.settle();
   assert.equal(f.calls.length,2);assert.match(f.text(),/确认收窄授权期限/);
   assert.match(f.text(),/不超过原期限/);assert.ok(f.text().includes(CORRECTION_GRANT));
   assert.equal(f.nodes('select').length,0);
   f.button('确认限时修正').props.onClick();
   assert.deepEqual(plain([f.calls[2].name,f.calls[2].args.p_input]),
-    ['whimwren_owner_grant_v1',{confirmation_token:'clued_ogr_a',view_digest:'d'.repeat(64)}]);
+    ['clued_owner_grant_v1',{confirmation_token:'clued_ogr_a',view_digest:'d'.repeat(64)}]);
   f.calls[2].resolve(committed);await f.settle();
   assert.match(f.text(),/授权期限已修正/);assert.match(f.text(),/旧授权已撤销，原申请和批准历史保留/);
 });
@@ -637,9 +637,9 @@ test('an expiring correction token refreshes through the same correction door, a
   f.button('查看限时修正').props.onClick();
   f.calls[1].resolve(correctionIssue({expires:new Date(Date.now()+5000).toISOString()}));await f.settle();
   f.button('确认限时修正').props.onClick();
-  assert.equal(f.calls[2].name,'whimwren_dataset_split_grant_correction_issue_v1');
+  assert.equal(f.calls[2].name,'clued_dataset_split_grant_correction_issue_v1');
   f.calls[2].resolve(correctionIssue({token:'clued_ogr_fresh'}));await f.settle();
-  assert.equal(f.calls[3].name,'whimwren_owner_grant_v1');
+  assert.equal(f.calls[3].name,'clued_owner_grant_v1');
   f.calls[3].reject(new TypeError('network'));await f.settle();
   f.button('核对原操作').props.onClick();
   assert.deepEqual(plain(f.calls[4].args),plain(f.calls[3].args));
@@ -720,10 +720,10 @@ test('a token about to expire is reissued and used only when Clued renders the s
   await open(f);
   f.calls[1].resolve(issued({ expires: soon })); await f.settle();
   f.button('批准').props.onClick();
-  assert.equal(f.calls[2].name, 'whimwren_owner_grant_confirmation_issue_v1');
+  assert.equal(f.calls[2].name, 'clued_owner_grant_confirmation_issue_v1');
   f.calls[2].resolve(issued({ token: 'clued_ogr_fresh' })); await f.settle();
   assert.deepEqual(plain([f.calls[3].name, f.calls[3].args.p_input]),
-    ['whimwren_owner_grant_v1', { confirmation_token: 'clued_ogr_fresh', view_digest: 'd'.repeat(64) }]);
+    ['clued_owner_grant_v1', { confirmation_token: 'clued_ogr_fresh', view_digest: 'd'.repeat(64) }]);
 
   const g = fixture(CONFIRM); t.after(() => g.unmount());
   await open(g);
@@ -764,7 +764,7 @@ test('拒绝 calls the reject RPC', async t => {
   const f = fixture(CONFIRM); t.after(() => f.unmount());
   await open(f); f.calls[1].resolve(issued()); await f.settle();
   f.button('拒绝').props.onClick();
-  assert.deepEqual(plain([f.calls[2].name, f.calls[2].args]), ['whimwren_owner_request_reject_v1', { p_input: { request_id: REQUEST } }]);
+  assert.deepEqual(plain([f.calls[2].name, f.calls[2].args]), ['clued_owner_request_reject_v1', { p_input: { request_id: REQUEST } }]);
   f.calls[2].resolve({ data: { status: 'committed' }, error: null }); await f.settle();
   assert.ok(f.text().includes('已拒绝'));
 });
@@ -782,13 +782,13 @@ test('a different signed-in user discards the previous view', async t => {
   await open(f); f.calls[1].resolve(issued()); await f.settle();
   f.emit('SIGNED_IN', session('other'));
   assert.ok(!f.text().includes('运行生产发布'));
-  assert.equal(f.calls.at(-1).name, 'whimwren_owner_request_view_v1');
+  assert.equal(f.calls.at(-1).name, 'clued_owner_request_view_v1');
 });
 
 test('grants page lists live grants and pending requests; 撤销 revokes one', async t => {
   const f = fixture(GRANTS); t.after(() => f.unmount());
   f.emit('INITIAL_SESSION', session('owner'));
-  assert.deepEqual(plain([f.calls[0].name, f.calls[0].args]), ['whimwren_owner_grants_list_v1', { p_input: {} }]);
+  assert.deepEqual(plain([f.calls[0].name, f.calls[0].args]), ['clued_owner_grants_list_v1', { p_input: {} }]);
   const inThreeHours = new Date(Date.now() + 3 * 3600_000 + 30_000).toISOString();
   f.calls[0].resolve({ data: { status: 'ok',
     grants: [{ grant_id: 'g-1', action: 'release.production', action_title: '运行生产发布（deploy 模式）', resources: ['repo:o/n/**'],
@@ -800,7 +800,7 @@ test('grants page lists live grants and pending requests; 撤销 revokes one', a
   const link = f.nodes('a').find(n => n.props.href === '/confirm/' + REQUEST);
   assert.ok(link, 'a pending request links to its confirmation page');
   f.button('撤销').props.onClick();
-  assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]), ['whimwren_owner_grant_revoke_v1', { p_input: { grant_id: 'g-1' } }]);
+  assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]), ['clued_owner_grant_revoke_v1', { p_input: { grant_id: 'g-1' } }]);
   f.calls[1].resolve({ data: { status: 'committed', grant_id: 'g-1' }, error: null }); await f.settle();
   assert.ok(f.text().includes('已撤销'));
   assert.ok(f.text().includes('目前没有有效授权'));
@@ -849,7 +849,7 @@ test('grants page shows default-On and changes to Off in one saved switch operat
   assert.ok(f.text().includes('直到你手动关闭'));
   switchButton(f).props.onClick(); f.render();
   assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]),
-    ['whimwren_owner_auto_approve_set_v1', { p_input: { enabled: false, base_version: 0 } }]);
+    ['clued_owner_auto_approve_set_v1', { p_input: { enabled: false, base_version: 0 } }]);
   assert.equal(switchButton(f).props.disabled, true);
   assert.equal(switchButton(f).props['aria-checked'], true, 'waits for saved response');
   f.calls[1].resolve({ data: { status: 'committed', auto_approve: { ...autoOff, version: 1 } }, error: null });
@@ -868,7 +868,7 @@ test('saved Off remains Off after loading; reopening sends exact CAS version and
   assert.equal(switchButton(f).props['aria-checked'], false);
   switchButton(f).props.onClick();
   assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]),
-    ['whimwren_owner_auto_approve_set_v1', { p_input: { enabled: true, base_version: 3 } }]);
+    ['clued_owner_auto_approve_set_v1', { p_input: { enabled: true, base_version: 3 } }]);
   f.calls[1].resolve({ data: { status: 'committed', auto_approve: { ...autoOn, version: 4 } }, error: null });
   await f.settle();
   assert.equal(switchButton(f).props['aria-checked'], true);
@@ -949,7 +949,7 @@ test('all-context upgrade requires a complete matching server coverage snapshot 
   assert.equal(f.button('批准').props.disabled,mode!=='complete');
   if(mode==='complete'){assert.ok(f.text().includes('验收上下文 · 测试环境'));assert.ok(f.text().includes('原限制保持'));}
   f.button('批准').props.onClick();await f.settle();
-  if(mode==='complete'){assert.equal(f.calls[2].name,'whimwren_owner_grant_v1');
+  if(mode==='complete'){assert.equal(f.calls[2].name,'clued_owner_grant_v1');
    assert.deepEqual(plain(f.calls[2].args.p_input),{confirmation_token:'same-binding-nonce',view_digest:'a'.repeat(64)});}
   else{assert.equal(f.calls.length,2,'missing or stale preview cannot invoke a grant');assert.ok(f.text().includes('预览不完整'));}
  }
@@ -998,7 +998,7 @@ const notifySection = f => {
 };
 async function openNotify(f, status = { status: 'ok', public_key: VAPID_PUBLIC, devices: 1 }) {
   f.emit('INITIAL_SESSION', session('owner'));
-  assert.deepEqual(f.calls.map(call => call.name), ['whimwren_owner_grants_list_v1', 'whimwren_owner_notify_status_v1']);
+  assert.deepEqual(f.calls.map(call => call.name), ['clued_owner_grants_list_v1', 'clued_owner_notify_status_v1']);
   assert.deepEqual(plain(f.calls[1].args), { p_input: {} });
   f.calls[0].resolve({ data: { status: 'ok', auto_approve: autoOn, grants: [], pending_requests: [] }, error: null });
   f.calls[1].resolve({ data: status, error: null });
@@ -1016,7 +1016,7 @@ test('确认通知: one click asks permission first, subscribes with the databas
   assert.deepEqual(browser.log, [['permission']]);
   await drain(f);
   assert.deepEqual(browser.log, [['permission'], ['register', '/owner-notify-sw.js', '/owner-notify/'], ['subscribe', true, 65, 4]]);
-  assert.equal(f.calls[2].name, 'whimwren_owner_notify_subscribe_v1');
+  assert.equal(f.calls[2].name, 'clued_owner_notify_subscribe_v1');
   assert.deepEqual(plain(f.calls[2].args), { p_input: subscriptionJson });
   assert.equal(f.calls[2].headers.Authorization, 'Bearer fixture-owner');
   f.calls[2].resolve({ data: { status: 'committed', devices: 2 }, error: null }); await drain(f);
@@ -1024,7 +1024,7 @@ test('确认通知: one click asks permission first, subscribes with the databas
   assert.ok(f.text(notifySection(f)).includes('已开通知的设备：2 台'));
   assert.ok(f.text().includes('这台设备已开通知'));
   f.button('这台设备不再接收').props.onClick(); await drain(f);
-  assert.equal(f.calls[3].name, 'whimwren_owner_notify_unsubscribe_v1');
+  assert.equal(f.calls[3].name, 'clued_owner_notify_unsubscribe_v1');
   assert.deepEqual(plain(f.calls[3].args), { p_input: { endpoint: PUSH_ENDPOINT } });
   assert.equal(f.calls[3].headers.Authorization, 'Bearer fixture-owner');
   assert.equal(browser.log.some(entry => entry[0] === 'unsubscribe'), false, 'the database is told first');
@@ -1067,7 +1067,7 @@ test('确认通知: refused permission, no key yet, an already-on device, a brow
   // 不支持推送的浏览器：只读授权列表，说明收不到。
   const k = fixture(GRANTS); t.after(() => k.unmount());
   await openGrants(k);
-  assert.deepEqual(k.calls.map(call => call.name), ['whimwren_owner_grants_list_v1']);
+  assert.deepEqual(k.calls.map(call => call.name), ['clued_owner_grants_list_v1']);
   assert.ok(k.text(notifySection(k)).includes('这个浏览器收不到网页通知'));
   assert.equal(k.nodes('button').some(n => k.text(n) === '在这台设备接收确认通知'), false);
 });

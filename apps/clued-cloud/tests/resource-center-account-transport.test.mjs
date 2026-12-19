@@ -27,7 +27,7 @@ test("native account token reaches exact RPC; no service-role or owner substitut
     const result = await worker.fetch(request({ action: "list" }), env);
     assert.equal(result.status, 200); assert.equal(result.headers.get("cache-control"), "no-store");
     assert.deepEqual(await result.json(), { connections: [] });
-    assert.equal(calls[1].url, env.SUPABASE_URL + "/rest/v1/rpc/whimwren_storage_account_v1");
+    assert.equal(calls[1].url, env.SUPABASE_URL + "/rest/v1/rpc/clued_storage_account_v1");
     assert.equal(calls[1].headers.get("authorization"), "Bearer fixture-native-jwt");
     assert.deepEqual(JSON.parse(calls[1].body), { p_input: { action: "list" } });
   } finally { globalThis.fetch = original; }
@@ -59,7 +59,7 @@ test("owner storage management is native-only and routes to its exact RPC",async
     assert.equal(calls.length,0);
     const result=await worker.fetch(ownerRequest({action:"connections"}),{ WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",...env,WHIMWREN_STORAGE_EXECUTOR_V1:"false"});
     assert.equal(result.status,200);assert.deepEqual(await result.json(),{connections:[],worker_execution_enabled:false});
-    assert.equal(calls[1].url,env.SUPABASE_URL+"/rest/v1/rpc/whimwren_storage_owner_manage_v2");
+    assert.equal(calls[1].url,env.SUPABASE_URL+"/rest/v1/rpc/clued_storage_owner_manage_v2");
     assert.equal(calls[1].headers.get("authorization"),"Bearer fixture-native-jwt");
     assert.deepEqual(JSON.parse(calls[1].body),{p_input:{action:"connections"}});
   } finally {globalThis.fetch=original;}
@@ -75,13 +75,13 @@ test("owner digest attention routes to its own RPC with a fixed input",async()=>
   try {
     const result=await worker.fetch(ownerRequest({action:"digest_attention",connection_id:"ignored"}),env);
     assert.equal(result.status,200);assert.deepEqual(await result.json(),{contract:"clued.storage-access-digest-attention/1",connections:[]});
-    assert.equal(calls[1].url,env.SUPABASE_URL+"/rest/v1/rpc/whimwren_storage_access_digest_attention_v1");
+    assert.equal(calls[1].url,env.SUPABASE_URL+"/rest/v1/rpc/clued_storage_access_digest_attention_v1");
     assert.equal(calls[1].headers.get("authorization"),"Bearer fixture-native-jwt");
     assert.deepEqual(JSON.parse(calls[1].body),{p_input:{action:"list"}});
     // The Owner's confirmation passes exactly the directory and the observation it shows.
     const accepted=await worker.fetch(ownerRequest({action:"digest_accept",artifact_id:"a",observed_access:"b",extra:"dropped"}),env);
     assert.equal(accepted.status,200);
-    assert.equal(calls[3].url,env.SUPABASE_URL+"/rest/v1/rpc/whimwren_storage_access_digest_accept_v1");
+    assert.equal(calls[3].url,env.SUPABASE_URL+"/rest/v1/rpc/clued_storage_access_digest_accept_v1");
     assert.deepEqual(JSON.parse(calls[3].body),{p_input:{action:"accept",artifact_id:"a",observed_access:"b"}});
   } finally {globalThis.fetch=original;}
 });
@@ -111,7 +111,7 @@ test("Agent read-level control is native-only and routes to its exact RPC",async
     const input={action:"status",connection_id:"20000000-0000-4000-8000-000000000001"};
     const ok=await worker.fetch(readRequest(input),env);
     assert.equal(ok.status,200);assert.equal(ok.headers.get("cache-control"),"no-store");
-    assert.equal(calls[1].url,env.SUPABASE_URL+"/rest/v1/rpc/whimwren_storage_read_access_v1");
+    assert.equal(calls[1].url,env.SUPABASE_URL+"/rest/v1/rpc/clued_storage_read_access_v1");
     assert.equal(calls[1].headers.get("authorization"),"Bearer fixture-native-jwt");
     assert.deepEqual(JSON.parse(calls[1].body),{p_input:input});
     const denied=await worker.fetch(readRequest(input),env);
@@ -135,7 +135,7 @@ test("Agent write-level control is native-only and routes to its exact RPC",asyn
     const input={action:"status",connection_id:"20000000-0000-4000-8000-000000000001"};
     const ok=await worker.fetch(writeRequest(input),env);
     assert.equal(ok.status,200);assert.equal(ok.headers.get("cache-control"),"no-store");
-    assert.equal(calls[1].url,env.SUPABASE_URL+"/rest/v1/rpc/whimwren_storage_write_access_v1");
+    assert.equal(calls[1].url,env.SUPABASE_URL+"/rest/v1/rpc/clued_storage_write_access_v1");
     assert.equal(calls[1].headers.get("authorization"),"Bearer fixture-native-jwt");
     assert.deepEqual(JSON.parse(calls[1].body),{p_input:input});
     const denied=await worker.fetch(writeRequest(input),env);
@@ -159,7 +159,7 @@ test("trash batch confirmation (StorageFullCapability P5) is native-only and rou
     const input={action:"status",connection_id:"20000000-0000-4000-8000-000000000001"};
     const ok=await worker.fetch(trashRequest(input),env);
     assert.equal(ok.status,200);assert.equal(ok.headers.get("cache-control"),"no-store");
-    assert.equal(calls[1].url,env.SUPABASE_URL+"/rest/v1/rpc/whimwren_storage_trash_confirmation_v1");
+    assert.equal(calls[1].url,env.SUPABASE_URL+"/rest/v1/rpc/clued_storage_trash_confirmation_v1");
     assert.equal(calls[1].headers.get("authorization"),"Bearer fixture-native-jwt");
     assert.deepEqual(JSON.parse(calls[1].body),{p_input:input});
     const denied=await worker.fetch(trashRequest(input),env);
@@ -183,7 +183,7 @@ test("normal-use control (StorageNormalUse §8.2) is native-only and routes to i
     const input={action:"status",connection_id:"20000000-0000-4000-8000-000000000001"};
     const ok=await worker.fetch(normalRequest(input),env);
     assert.equal(ok.status,200);assert.equal(ok.headers.get("cache-control"),"no-store");
-    assert.equal(calls[1].url,env.SUPABASE_URL+"/rest/v1/rpc/whimwren_storage_normal_use_v1");
+    assert.equal(calls[1].url,env.SUPABASE_URL+"/rest/v1/rpc/clued_storage_normal_use_v1");
     assert.equal(calls[1].headers.get("authorization"),"Bearer fixture-native-jwt");
     assert.deepEqual(JSON.parse(calls[1].body),{p_input:input});
     const denied=await worker.fetch(normalRequest(input),env);
@@ -210,7 +210,7 @@ test("budget control (StorageNormalUse §7.3, N4) is native-only and routes to i
       read_bytes_per_hour:67108864,upload_bytes_per_hour:67108864,idempotency_key:"fixture-budget-key"};
     const ok=await worker.fetch(budgetRequest(input),env);
     assert.equal(ok.status,200);assert.equal(ok.headers.get("cache-control"),"no-store");
-    assert.equal(calls[1].url,env.SUPABASE_URL+"/rest/v1/rpc/whimwren_storage_budget_v1");
+    assert.equal(calls[1].url,env.SUPABASE_URL+"/rest/v1/rpc/clued_storage_budget_v1");
     assert.equal(calls[1].headers.get("authorization"),"Bearer fixture-native-jwt");
     assert.deepEqual(JSON.parse(calls[1].body),{p_input:input});
     const denied=await worker.fetch(budgetRequest(input),env);
