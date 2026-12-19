@@ -141,7 +141,7 @@ test('train mode channel: the resident writes one exact record into the stage di
     assert.equal(requests.length, 0, 'constructing a queue return port performs no I/O');
     assert.deepEqual(await port.slotNative.returnSlot({ pr: 888 }), { onDuty: true, returned: true, claims: [returnedClaim] });
     assert.equal(requests.length, 1);
-    assert.match(requests[0].url, /\/clued_work_merge_slot_return_v1$/);
+    assert.match(requests[0].url, /\/whimwren_work_merge_slot_return_v1$/);
     assert.deepEqual(requests[0].input, { scope: 'project:p', pr_ref: `${REPO}#888` });
     assert.deepEqual(Object.keys(port), ['slotNative'], 'ordinary mode does not enable train sweeping');
   }
@@ -421,7 +421,7 @@ test('merge-slot port: holders and the role probe ignore anything optional (revi
   const port = createMergeSlotNative({ config: { supabaseUrl: 'https://x.supabase.co', publishableKey: 'pk', scope: 'project:p', repository: REPO }, nativeToken: 'clued_bnd_secret',
     fetchImpl: async (url, init) => { seen.push({ rpc: url.split('/rpc/')[1], input: JSON.parse(init.body).p_input }); return new Response(JSON.stringify({ status: 'ok', touched: false, reason: 'admission_binding_required' }), { status: 200 }); } });
   assert.deepEqual(await port.touch({ pr: 910, headSha: HEAD, ciState: 'green', hardCapMinutes: 90 }), { onDuty: false, touched: false, until: null, claims: [], returned: null });
-  assert.deepEqual(seen, [{ rpc: 'clued_work_merge_slot_touch_v1', input: { scope: 'project:p', pr_ref: `${REPO}#910`, head_sha: HEAD, ci_state: 'green', hard_cap_minutes: 90 } }]);
+  assert.deepEqual(seen, [{ rpc: 'whimwren_work_merge_slot_touch_v1', input: { scope: 'project:p', pr_ref: `${REPO}#910`, head_sha: HEAD, ci_state: 'green', hard_cap_minutes: 90 } }]);
   assert.deepEqual(['touch', 'adopt', 'returnSlot', 'keepalive', 'reportSweepWatermark', 'nodesStatus', 'holders', 'roleProbe'].map(k => typeof port[k]), Array(8).fill('function'));
   const bad = createMergeSlotNative({ config: { supabaseUrl: 'http://x', publishableKey: 'pk', scope: 's', repository: REPO }, nativeToken: 't', fetchImpl: async () => { throw new Error('unused'); } });
   await assert.rejects(bad.touch({ pr: 1, headSha: HEAD, ciState: 'failed' }), { code: 'MERGE_TRAIN_NATIVE_INPUT_REFUSED' });
