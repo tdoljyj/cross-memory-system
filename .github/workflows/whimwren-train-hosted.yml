@@ -19,7 +19,7 @@ name: whimwren-train-hosted
 
 on:
   workflow_run:
-    workflows: [kooyumi-work-admission, clued-boarding, clued-required-tests, clued-required-tests-windows]
+    workflows: [kooyumi-work-admission, clued-boarding, clued-required-tests, clued-required-tests-windows, whimwren-boarding, whimwren-required-tests, whimwren-required-tests-windows]
     types: [completed]
   push:
     branches: [main]

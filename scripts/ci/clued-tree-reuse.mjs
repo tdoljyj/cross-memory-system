@@ -29,7 +29,7 @@ export const MAX_BYTES = 64 * 1024;
 // proof 'ancestry': the admission gate decides (clued-work-admission.mjs gate()); main's old tip must be an
 //   ancestor of the head, so the PR run's test merge had the head's tree, and every listed job (each a required
 //   check under its job id) plus the gate must have passed exactly once in the head's latest run.
-export const TARGETS = Object.freeze({
+const TARGET_DEFINITIONS = Object.freeze({
   'clued-g4-database.yml': {
     proof: 'tree-report',
     job: 'Supabase migration, RLS, transaction, and pgTAP',
@@ -47,6 +47,19 @@ export const TARGETS = Object.freeze({
     prRunJobs: Object.freeze(['clued-cloud-tests', 'ci-suites', 'migration-verify', 'gitleaks', 'trivy', 'contract-placement']) },
   'clued-required-tests-windows.yml': { proof: 'ancestry', jobs: Object.freeze(['ci-suites-windows']) },
 });
+// Whimwren 改名 B4 批三 PR-α（双认）：按文件做的键新旧双认，同一目标表；规范首选仍是旧名（PR-β 才翻），旧键到 B8 删。
+const g4Aliases = Object.freeze(['clued-g4-database.yml', 'whimwren-g4-database.yml']);
+const linuxAliases = Object.freeze(['clued-required-tests.yml', 'whimwren-required-tests.yml']);
+const windowsAliases = Object.freeze(['clued-required-tests-windows.yml', 'whimwren-required-tests-windows.yml']);
+export const TARGET_ALIASES = Object.freeze({
+  'clued-g4-database.yml': g4Aliases, 'whimwren-g4-database.yml': g4Aliases,
+  'clued-required-tests.yml': linuxAliases, 'whimwren-required-tests.yml': linuxAliases,
+  'clued-required-tests-windows.yml': windowsAliases, 'whimwren-required-tests-windows.yml': windowsAliases,
+});
+const aliasesOf = name => TARGET_ALIASES[name] ?? [name];
+// 别名（新文件名）归一成规范键（仍是旧名，PR-β 才翻）；TARGETS 只保留规范键，下游按文件枚举的目标表不变。
+export const targetOf = name => TARGET_ALIASES[name]?.[0] ?? name;
+export const TARGETS = TARGET_DEFINITIONS;
 const GATE_JOB = 'admission-gate';
 // Existing repository executor identity, observed on PR #688. This permits
 // proof lookup only; it does not move a bot onto the trusted runner route.
@@ -100,7 +113,7 @@ export const requireProof = (condition, reason) => { if (!condition) throw new P
 
 // The merge and its PR: an owner PR into main from this repository, merged as this commit, whose tree is the head's.
 function validateMerge({ repository, owner, sha, workflow, merge, pr, sourceCommit }) {
-  requireProof(TARGETS[workflow] && merge.sha === sha && SHA.test(sha), 'merge_identity');
+  requireProof(TARGETS[targetOf(workflow)] && merge.sha === sha && SHA.test(sha), 'merge_identity');
   requireProof(pr.state === 'closed' && pr.merged === true && pr.merge_commit_sha === sha &&
     Number.isSafeInteger(pr.number) && pr.base?.ref === 'main' &&
     pr.base?.repo?.full_name === repository && pr.head?.repo?.full_name === repository &&
@@ -147,7 +160,7 @@ function validateAncestry({ merge, compare }) {
 // tree was the head's tree. Each listed job and the gate passed exactly once; any other job (a "-skipped"
 // copy, a job the table does not know) means the run is not the evidence this table describes.
 export function validateAncestryEvidence({ repository, owner, sha, workflow, merge, pr, sourceCommit, run, jobs, compare }) {
-  const target = TARGETS[workflow];
+  const target = TARGETS[targetOf(workflow)];
   requireProof(target?.proof === 'ancestry', 'proof_kind');
   // The executor bot's run counts here and only here (#1202: the head was its merge of main). The heavy jobs carry
   // their real names on a bot run only after the gate proved that merge (automation_self_hosted), and the names are
@@ -169,7 +182,7 @@ export function validateAncestryEvidence({ repository, owner, sha, workflow, mer
 // owner PR, the head's tree, the head's pull_request run of this workflow by the owner or the executor bot, main's old
 // tip an ancestor of the head. evaluatePush proves this before it reads any job.
 export function validateInFlightRun({ repository, owner, sha, workflow, merge, pr, sourceCommit, run, compare }) {
-  requireProof(TARGETS[workflow]?.proof === 'ancestry', 'proof_kind');
+  requireProof(TARGETS[targetOf(workflow)]?.proof === 'ancestry', 'proof_kind');
   validateMerge({ repository, owner, sha, workflow, merge, pr, sourceCommit });
   requireProof(run.status !== 'completed', 'pr_run_not_passed');
   validateRun({ repository, workflow, pr, run, runActorAllowed: ancestryActor(owner) });
@@ -190,7 +203,7 @@ export function validateInFlightEvidence({ repository, owner, sha, workflow, mer
   const gates = ofRun(GATE_JOB);
   requireProof(!(jobs.jobs.length === 1 && gates.length === 1 &&
     (gates[0].status !== 'completed' || gates[0].conclusion === 'success')), 'pr_run_gate_undecided');
-  const required = TARGETS[workflow].prRunJobs ?? TARGETS[workflow].jobs;
+  const required = TARGETS[targetOf(workflow)].prRunJobs ?? TARGETS[targetOf(workflow)].jobs;
   requireProof(gates.length === 1 && gates[0].status === 'completed' && gates[0].conclusion === 'success' &&
     jobs.jobs.length === 1 + required.length && required.every((name) => ofRun(name).length === 1 &&
       [null, 'success'].includes(ofRun(name)[0].conclusion)), 'pr_run_not_admitted');
@@ -217,12 +230,12 @@ export async function evaluatePush(env, fetchImpl = fetch, { reportProof = null,
   if (env.GITHUB_EVENT_NAME !== 'push') return fallback('pr_and_dispatch_always_run');
   if (env.GITHUB_REF !== 'refs/heads/main' ||
     ![env.GITHUB_REPOSITORY_OWNER, ...EXECUTOR_LOGINS].includes(env.GITHUB_ACTOR) ||
-    !SHA.test(env.GITHUB_SHA) || !Object.hasOwn(TARGETS, env.REUSE_WORKFLOW ?? '') ||
+    !SHA.test(env.GITHUB_SHA) || !Object.hasOwn(TARGETS, targetOf(env.REUSE_WORKFLOW ?? '')) ||
     !/^[\w.-]+\/[\w.-]+$/.test(env.GITHUB_REPOSITORY ?? '') ||
     env.GITHUB_REPOSITORY.split('/')[0] !== env.GITHUB_REPOSITORY_OWNER || !env.GITHUB_TOKEN) {
     return fallback('push_context_not_eligible');
   }
-  const target = TARGETS[env.REUSE_WORKFLOW];
+  const target = TARGETS[targetOf(env.REUSE_WORKFLOW)];
   if (target.proof === 'tree-report' && typeof reportProof !== 'function') return fallback('tree_report_proof_unavailable');
   const base = `https://api.github.com/repos/${env.GITHUB_REPOSITORY}`;
   let requests = 0;
@@ -348,7 +361,7 @@ const isStagingRef = (ref) => STAGING_BRANCHES.some((branch) => ref === `refs/he
 const stagingContext = (env) => env.GITHUB_EVENT_NAME === 'push' &&
   ((env.GITHUB_REF === 'refs/heads/main' && [env.GITHUB_REPOSITORY_OWNER, ...TRAIN_LOGINS].includes(env.GITHUB_ACTOR)) ||
     (isStagingRef(env.GITHUB_REF) && TRAIN_LOGINS.includes(env.GITHUB_ACTOR))) && SHA.test(env.GITHUB_SHA ?? '') &&
-  Object.hasOwn(TARGETS, env.REUSE_WORKFLOW ?? '') && TARGETS[env.REUSE_WORKFLOW].proof === 'ancestry' &&
+  Object.hasOwn(TARGETS, targetOf(env.REUSE_WORKFLOW ?? '')) && TARGETS[targetOf(env.REUSE_WORKFLOW)].proof === 'ancestry' &&
   /^[\w.-]+\/[\w.-]+$/.test(env.GITHUB_REPOSITORY ?? '') &&
   env.GITHUB_REPOSITORY.split('/')[0] === env.GITHUB_REPOSITORY_OWNER && Boolean(env.GITHUB_TOKEN);
 
@@ -374,8 +387,17 @@ export async function evaluateStagingRun(env, fetchImpl = fetch) {
   };
   try {
     const sha = env.GITHUB_SHA;
-    const workflow = env.REUSE_WORKFLOW;
+    const workflow = targetOf(env.REUSE_WORKFLOW);
     const repository = env.GITHUB_REPOSITORY;
+    // 双认：别名文件此刻可能还不存在（PR-β 才改名），GitHub 答 404：按“没有运行”跳过；别的错误照旧记该步失败。
+    const listRuns = async suffix => {
+      try { return await get('staging_runs', suffix); }
+      catch (error) {
+        if (error instanceof StagingRefusal && error.code === 'github_request_failed@staging_runs:404')
+          return { workflow_runs: [], total_count: 0 };
+        throw error;
+      }
+    };
     let staged;
     let tree = null;
     if (isStagingRef(env.GITHUB_REF)) {
@@ -386,22 +408,30 @@ export async function evaluateStagingRun(env, fetchImpl = fetch) {
       requireStaging(SHA.test(tree ?? ''), 'staging_tree_unreadable');
       const listed = [];
       for (const branch of STAGING_BRANCHES) {
-        const runs = await get('staging_runs', `/actions/workflows/${workflow}/runs?event=push&branch=${encodeURIComponent(branch)}&per_page=100`);
-        requireStaging(Array.isArray(runs.workflow_runs), 'staging_run_listing_incomplete');
-        listed.push(...runs.workflow_runs);
+        // 双认：同一目标的新旧两个文件名各查一次，结果合并（按 run.path 只留属于这对别名的运行）。
+        for (const file of aliasesOf(workflow)) {
+          const runs = await listRuns(`/actions/workflows/${file}/runs?event=push&branch=${encodeURIComponent(branch)}&per_page=100`);
+          requireStaging(Array.isArray(runs.workflow_runs), 'staging_run_listing_incomplete');
+          listed.push(...runs.workflow_runs);
+        }
       }
       staged = listed.filter((run) => STAGING_BRANCHES.includes(run?.head_branch) && run.head_commit?.tree_id === tree &&
         String(run.id) !== String(env.GITHUB_RUN_ID));
     } else {
-      const runs = await get('staging_runs', `/actions/workflows/${workflow}/runs?event=push&head_sha=${sha}&per_page=100`);
-      requireStaging(Number.isSafeInteger(runs.total_count) && runs.total_count < 100 && Array.isArray(runs.workflow_runs) &&
-        runs.workflow_runs.length === runs.total_count, 'staging_run_listing_incomplete');
-      staged = runs.workflow_runs.filter((run) => STAGING_BRANCHES.includes(run?.head_branch));
+      const listed = [];
+      for (const file of aliasesOf(workflow)) {
+        const runs = await listRuns(`/actions/workflows/${file}/runs?event=push&head_sha=${sha}&per_page=100`);
+        requireStaging(Number.isSafeInteger(runs.total_count) && runs.total_count < 100 && Array.isArray(runs.workflow_runs) &&
+          runs.workflow_runs.length === runs.total_count, 'staging_run_listing_incomplete');
+        listed.push(...runs.workflow_runs);
+      }
+      staged = listed.filter((run) => STAGING_BRANCHES.includes(run?.head_branch));
     }
     requireStaging(staged.length > 0, 'staging_run_missing');
     // The latest run, not an earlier green one before a failed or unfinished retry.
     const run = [...staged].sort((a, b) => b.run_number - a.run_number)[0];
-    requireStaging(run.event === 'push' && (tree === null ? run.head_sha === sha : SHA.test(run.head_sha ?? '')) && run.path === `.github/workflows/${workflow}` &&
+    requireStaging(run.event === 'push' && (tree === null ? run.head_sha === sha : SHA.test(run.head_sha ?? ''))
+      && aliasesOf(workflow).some((file) => run.path === `.github/workflows/${file}`) &&
       run.repository?.full_name === repository && run.head_repository?.full_name === repository &&
       Number.isSafeInteger(run.id) && Number.isSafeInteger(run.run_attempt) && run.run_attempt > 0, 'staging_run_identity');
     requireStaging(run.actor?.type === 'Bot' && isTrainActor(run.actor), 'staging_run_actor');
@@ -411,7 +441,7 @@ export async function evaluateStagingRun(env, fetchImpl = fetch) {
     requireStaging(Number.isSafeInteger(jobs.total_count) && jobs.total_count < 100 && Array.isArray(jobs.jobs) &&
       jobs.jobs.length === jobs.total_count, 'staging_job_listing_incomplete');
     const ofRun = jobs.jobs.filter((job) => job?.run_id === run.id && typeof job.name === 'string');
-    const required = TARGETS[workflow].jobs;
+    const required = TARGETS[targetOf(workflow)].jobs;
     // A job place skipped is listed under its unevaluated name expression, which holds "<name>-skipped" (run 46404988656).
     requireStaging(!ofRun.some((job) => required.some((name) => job.name.includes(`${name}-skipped`))), 'staging_required_job_skipped');
     requireStaging(required.every((name) => {

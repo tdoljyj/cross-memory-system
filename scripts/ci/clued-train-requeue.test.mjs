@@ -20,7 +20,9 @@ const ago = minutes => new Date(NOW - minutes * 60_000).toISOString();
 // pr 选项：draft、summary、title、conclusion、noCheck（head 上没有 App 准入检查）、runs（admission 工作流运行列表）、status（重跑回复状态码）、
 // current（execution_current 的回包；不给就不传 rpc，等于旧路上的“读不出”）、base（PR 的 base.ref，默认 'main'，真 /pulls 恒有）、
 // noBase（造 base 整块缺失的 PR 回包，O-a 用）。
-async function run({ draft = false, summary = 'train_not_queued', title = 'REJECTED [normal · code · reruns 1]', conclusion = 'failure', noCheck = false, runs, status = 201, current, base = 'main', noBase = false }) {
+// admissionFile（B4 批三 PR-α 双认）：准入运行挂在哪个工作流文件名下，默认旧名；另一个名字照 GitHub 答 404（文件不存在）。
+// otherStatus：另一个名字改答该状态码（非 404 的错误照旧上抛，由外层记 requeue skipped）。
+async function run({ draft = false, summary = 'train_not_queued', title = 'REJECTED [normal · code · reruns 1]', conclusion = 'failure', noCheck = false, runs, status = 201, current, base = 'main', noBase = false, admissionFile = 'clued-work-admission.yml', otherStatus = 404 }) {
   const posts = [], logs = [], rpcCalls = [];
   const actions = {
     async getJson(route) {
@@ -30,7 +32,8 @@ async function run({ draft = false, summary = 'train_not_queued', title = 'REJEC
         assert.ok(route.includes(`check_name=${APP_CHECK_NAME}`));
         return { check_runs: noCheck ? [] : [{ id: 1, app: { id: HOSTED_EXECUTOR_APP_ID }, conclusion, output: { title, summary, text: '' } }] };
       }
-      if (route.includes('/clued-work-admission.yml/runs?')) return { workflow_runs: runs };
+      if (route.includes(`/${admissionFile}/runs?`)) return { workflow_runs: runs };
+      if (/\/(clued|whimwren)-work-admission\.yml\/runs\?/.test(route)) throw Object.assign(new Error(`HTTP ${otherStatus}`), { status: otherStatus });
       throw new Error(`unexpected route ${route}`);
     },
     async post(route) { posts.push(route); return { status }; },
@@ -62,6 +65,15 @@ test('R4 a rerun answered 403 writes one log line with rerun_403 and does not th
   assert.equal(JSON.parse(logs[0]).pr, 7);
 });
 
+test('R5 B4 双认：准入运行只在新名 whimwren-work-admission.yml 下（PR-β 后，旧名 404）也照样补跑', async () => {
+  assert.deepEqual((await run({ runs: [attempt(3, 11)], admissionFile: 'whimwren-work-admission.yml' })).posts, RERUN);
+});
+test('R6 B4 双认：另一个名字答 500 不当作“没有运行”，不补跑、记一行 skipped、不抛', async () => {
+  const { posts, logs } = await run({ runs: [attempt(3, 11)], otherStatus: 500 });
+  assert.deepEqual(posts, []);
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /"requeue":"skipped"/);
+});
 test('G1 first and second attempts are re-run at once', async () => {
   for (const n of [1, 2]) assert.deepEqual((await run({ runs: [attempt(n, 0)] })).posts, RERUN);
 });
@@ -213,6 +225,9 @@ test('H9 one hostedBeat finally runs hostedRequeue and hostedGateRerun: both re-
       if (route === `/actions/workflows/clued-work-admission.yml/runs?head_sha=${HEAD}&per_page=20`)
         return { workflow_runs: [{ id: 500, status: 'completed', conclusion: 'failure', run_attempt: 1,
           updated_at: new Date(BEAT_NOW - 600_000).toISOString() }] };
+      // B4 批三 PR-α 双认：新名文件还不存在，GitHub 答 404。
+      if (route === `/actions/workflows/whimwren-work-admission.yml/runs?head_sha=${HEAD}&per_page=20`)
+        throw Object.assign(new Error('HTTP 404'), { status: 404 });
       if (route === `/actions/runs?head_sha=${HEAD}&event=pull_request&status=failure&per_page=100`) return { workflow_runs: [gateRun] };
       if (route === '/actions/runs/600/jobs?per_page=100') return { total_count: 1, jobs: [gateJob] };
       return w.flakyActions.getJson(route);

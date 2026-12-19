@@ -2629,6 +2629,11 @@ export function mergeSlotCheck({ admitted, state, ref, until, tip, claimId, bran
 // Transport errors are reported, never turned into a verdict.
 
 export const ADMISSION_WORKFLOW = "clued-work-admission.yml";
+// B4 批三 PR-α（双认）：准入工作流新旧两个文件名都认（ADMISSION_WORKFLOW 仍是规范名，PR-β 才翻；旧名到 B8 删）。
+export const ADMISSION_WORKFLOWS = Object.freeze([ADMISSION_WORKFLOW, "whimwren-work-admission.yml"]);
+const ADMISSION_WORKFLOW_PATHS = Object.freeze(ADMISSION_WORKFLOWS.map((file) => `.github/workflows/${file}`));
+// B4 批三 PR-α（双认）：必需检查工作流的文件名（workflowFileOf 的返回形状，不带目录）。
+const REQUIRED_TESTS_WORKFLOWS = Object.freeze(["clued-required-tests.yml", "whimwren-required-tests.yml"]);
 
 export async function appChecksOnHead(fetchImpl, env, repository, headSha, name = APP_CHECK_NAME) {
   const historical = name === null;
@@ -3208,7 +3213,7 @@ export async function qualifyTrustedAutomationRoute({ env, event, run, currentAd
       requireProof(positive(priorRunId), 'prior_admission_origin');
       const priorRun = await read(`/repos/${repository}/actions/runs/${priorRunId}`);
       requireProof(positive(priorRunId) && priorRun?.id === priorRunId && priorRun.event === 'pull_request_target' &&
-        priorRun.path === '.github/workflows/clued-work-admission.yml' && priorRun.status === 'completed' &&
+        ADMISSION_WORKFLOW_PATHS.includes(priorRun.path) && priorRun.status === 'completed' &&
         priorRun.conclusion === 'success' && priorRun.repository?.full_name === repository &&
         priorRun.head_repository?.full_name === repository && timestamp(priorRun.created_at) !== null &&
         timestamp(priorRun.created_at) <= timestamp(prior.completed_at) &&
@@ -3281,8 +3286,15 @@ export async function eventAdmissionCheck(fetchImpl, env, repository, headSha, s
     if (!prior || Number(check.id) > Number(prior.check.id)) posted.set(match[2], { check, pr: Number(match[1]) });
     if (Number(match[1]) === Number(prNumber) && (!newestForPr || Number(check.id) > Number(newestForPr.id))) newestForPr = check;
   }
-  const runs = (await githubJson(fetchImpl, env,
-    `/repos/${repository}/actions/workflows/${ADMISSION_WORKFLOW}/runs?head_sha=${headSha}&event=pull_request_target&per_page=100`)).workflow_runs ?? [];
+  // B4 批三 PR-α（双认）：准入工作流新旧两个文件名都查，结果合并，再按原来的 head_sha / 事件 / 时间规则取。
+  const runs = [];
+  for (const file of ADMISSION_WORKFLOWS) {
+    // 新文件名此刻可能还不存在（PR-β 才改名），GitHub 对该路径答 404：按“没有运行”跳过。
+    const body = await githubJson(fetchImpl, env,
+      `/repos/${repository}/actions/workflows/${file}/runs?head_sha=${headSha}&event=pull_request_target&per_page=100`, { allowMissing: true });
+    const listed = body?.workflow_runs ?? [];
+    runs.push(...listed.filter((run) => run?.path === undefined || run.path === `.github/workflows/${file}`));
+  }
   const fresh = runs
     .filter((run) => run && run.event === "pull_request_target" && run.conclusion !== "skipped"
       && Date.parse(run.created_at) >= since - SAME_EVENT_MS)
@@ -3330,12 +3342,12 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
   const outcome = emptyOutcome(eventName);
   const retryBudget = { spentMs: 0 };
   fetchImpl = withGithubReadRetry(fetchImpl, env, { sleep, budget: retryBudget });
-  if (eventName === "workflow_dispatch" && workflowFileOf(env) === 'clued-required-tests.yml')
+  if (eventName === "workflow_dispatch" && REQUIRED_TESTS_WORKFLOWS.includes(workflowFileOf(env)))
     return requiredTestsDispatchGate({ env, event, fetchImpl, sleep, now, outcome });
   if (eventName === "workflow_dispatch") return dispatchGate({ env, event, fetchImpl, now, outcome });
   const attempt = rerunAttempt(env);
   if (attempt && eventName === "push" && STAGING_REPAIR_REFS.has(env.GITHUB_REF)
-    && workflowFileOf(env) === "clued-required-tests.yml")
+    && REQUIRED_TESTS_WORKFLOWS.includes(workflowFileOf(env)))
     return stagingRepairGate({ env, fetchImpl, outcome, attempt });
   if (!attempt && eventName === "push" && env.GITHUB_REF === "refs/heads/main") {
     const reused = await mainPushTreeReuse({ env, fetchImpl, sleep });
@@ -3569,7 +3581,8 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
 // environment's branch policy keeps the token from it anyway.
 
 export const DISPATCH_ADMISSION_WORKFLOW = "clued-work-admission-dispatch.yml";
-export const DISPATCH_GATED_WORKFLOWS = ["clued-connection-authorization.yml", "clued-g4-database.yml", "information-flow-e2e.yml", "clued-handover-external-qualification.yml", "clued-handover-disposable-idle.yml", "whimwren-standard-runner-actor-qualification.yml"];
+// B4 批三 PR-α（双认）：g4 与两个 handover 的新文件名也列（旧名照旧，到 B8 删）。
+export const DISPATCH_GATED_WORKFLOWS = ["clued-connection-authorization.yml", "clued-g4-database.yml", "whimwren-g4-database.yml", "information-flow-e2e.yml", "clued-handover-external-qualification.yml", "whimwren-handover-external-qualification.yml", "clued-handover-disposable-idle.yml", "whimwren-handover-disposable-idle.yml", "whimwren-standard-runner-actor-qualification.yml"];
 export const DISPATCH_ADMISSION_TTL_SECONDS = 1800;
 export const ADMITTED_HEAD_TITLE = "clued-admitted-head";
 export const DISPATCH_NATIVE_VERDICT_TITLE = "clued-dispatch-native-verdict-v1";
@@ -3632,7 +3645,9 @@ async function mainPushTreeReuse({ env, fetchImpl, sleep }) {
   } catch (error) {
     return { run_heavy: true, reason: `reuse table unreadable (${error instanceof Error ? error.message : String(error)})` };
   }
-  if (!workflow || !Object.hasOwn(reuse.TARGETS, workflow) || reuse.TARGETS[workflow].proof !== "ancestry") return null;
+  // B4 批三 PR-α（双认）：新文件名经 targetOf 归一到同一目标（TARGETS 只有规范键，规范键 PR-β 才翻）。
+  const target = workflow ? reuse.targetOf(workflow) : null;
+  if (!target || !Object.hasOwn(reuse.TARGETS, target) || reuse.TARGETS[target].proof !== "ancestry") return null;
   return reuse.evaluatePush({ ...env, REUSE_WORKFLOW: workflow }, fetchImpl, { sleep });
 }
 
@@ -3657,7 +3672,7 @@ async function stagingRepairGate({ env, fetchImpl, outcome, attempt }) {
     return refuse(`the staging run could not be read (${error instanceof Error ? error.message : String(error)})`);
   }
   if (String(self?.id) !== runId || self.event !== "push" || !STAGING_REPAIR_BRANCHES.has(self.head_branch)
-    || self.path !== ".github/workflows/clued-required-tests.yml" || self.actor?.login !== env.GITHUB_ACTOR)
+    || !REQUIRED_TESTS_WORKFLOWS.some((file) => self.path === `.github/workflows/${file}`) || self.actor?.login !== env.GITHUB_ACTOR)
     return refuse("the run does not bind the staging ref, workflow and train App");
   const repair = await independentRepairRerun({ fetchImpl, env, head, attempt, self });
   if (!repair.allowed) return refuse(repair.reason);
@@ -3689,15 +3704,23 @@ async function requiredTestsDispatchGate({ env, event, fetchImpl, sleep, now, ou
   const self = await githubJson(fetchImpl, env, `/repos/${repository}/actions/runs/${env.GITHUB_RUN_ID}`);
   if (self?.id !== Number(env.GITHUB_RUN_ID) || self.event !== 'workflow_dispatch' || self.head_sha !== head
     || self.head_branch !== pr.head.ref || self.run_attempt !== 1
-    || self.path?.split('@')[0] !== '.github/workflows/clued-required-tests.yml')
+    || !REQUIRED_TESTS_WORKFLOWS.some((file) => self.path?.split('@')[0] === `.github/workflows/${file}`))
     return refuse('required_tests_dispatch_run_mismatch');
-  const list = await githubJson(fetchImpl, env,
-    `/repos/${repository}/actions/workflows/clued-required-tests.yml/runs?head_sha=${head}&per_page=100`);
+  // B4 批三 PR-α（双认）：必需检查工作流新旧两个文件名都查，结果合并成一份完整的 head 清单。
+  const runs = [];
+  for (const file of REQUIRED_TESTS_WORKFLOWS) {
+    // 新文件名此刻可能还不存在（PR-β 才改名），GitHub 对该路径答 404：按“没有运行”跳过。
+    const list = await githubJson(fetchImpl, env,
+      `/repos/${repository}/actions/workflows/${file}/runs?head_sha=${head}&per_page=100`, { allowMissing: true });
+    if (list === null) continue;
+    if (!Array.isArray(list?.workflow_runs) || list.total_count !== list.workflow_runs.length || list.workflow_runs.length > 100)
+      return refuse('required_tests_dispatch_run_not_missing_or_unknown');
+    runs.push(...list.workflow_runs.filter((run) => run?.path === undefined || run.path === `.github/workflows/${file}`));
+  }
   // The complete head inventory must contain this dispatch exactly once. Older
   // PR runs may exist only if every attempt completed without running a heavy
   // job. A prior dispatch still consumes this recovery, whatever its outcome.
-  const runs = list?.workflow_runs;
-  if (!Array.isArray(runs) || list.total_count !== runs.length || runs.length > 100
+  if (!Array.isArray(runs) || runs.length > 100
     || runs.some(r => !r || typeof r !== 'object')
     || runs.filter(r => r?.id === self.id && r.head_sha === head).length !== 1
     || new Set(runs.map(r => r?.id)).size !== runs.length)

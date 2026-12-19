@@ -195,19 +195,25 @@ test('F5 服务端答没有待记的：不读尝试、不列工件、不下载�
   assert.deepEqual(counts, { pending: 0, recorded: 0, replayed: 0, skipped: 0 });
 });
 
-test('F6 只认两份重套件工作流在 S 分支上 push 触发、已结束的运行', async () => {
+// B4 批三 PR-α（双认）：新旧两份重套件工作流文件名都查、结果合并。修前只查旧名两条。
+const NEW_LINUX = '.github/workflows/whimwren-required-tests.yml';
+const NEW_WINDOWS = '.github/workflows/whimwren-required-tests-windows.yml';
+test('F6 只认新旧两份重套件工作流在 S 分支上 push 触发、已结束的运行', async () => {
   const { recordTrainFlaky } = await load();
   const runs = [run(50, 1), run(51, 1, LINUX, { head_branch: 'main' }), run(52, 1, LINUX, { event: 'workflow_dispatch' }),
     run(53, 1, '.github/workflows/clued-boarding.yml'), run(54, 1, LINUX, { status: 'in_progress' })];
-  const h = harness({ runs: { [LINUX]: runs, [WINDOWS]: [run(60, 1, WINDOWS, { event: 'pull_request' })] }, attempts: { '50:1': at(1) },
-    artifacts: {}, archives: {} });
+  const h = harness({ runs: { [LINUX]: runs, [NEW_LINUX]: [run(55, 1, NEW_LINUX)],
+    [WINDOWS]: [run(60, 1, WINDOWS, { event: 'pull_request' })], [NEW_WINDOWS]: [run(61, 1, NEW_WINDOWS)] },
+  attempts: { '50:1': at(1), '55:1': at(2), '61:1': at(3) }, artifacts: {}, archives: {} });
   await recordTrainFlaky(h.args);
-  assert.deepEqual(h.rpcCalls[0], { action: 'ci_flaky_pending', sources: ['run:50:1'] });
+  assert.deepEqual(h.rpcCalls[0], { action: 'ci_flaky_pending', sources: ['run:50:1', 'run:55:1', 'run:61:1'] });
   const lists = h.requests.filter(request => request.includes('/runs?')).map(request => new URL(request, 'https://x'))
     .map(u => [u.pathname, Object.fromEntries(u.searchParams)]);
   assert.deepEqual(lists, [
     [`/repos/${REPO}/actions/workflows/clued-required-tests.yml/runs`, { branch: S, event: 'push', status: 'completed' }],
+    [`/repos/${REPO}/actions/workflows/whimwren-required-tests.yml/runs`, { branch: S, event: 'push', status: 'completed' }],
     [`/repos/${REPO}/actions/workflows/clued-required-tests-windows.yml/runs`, { branch: S, event: 'push', status: 'completed' }],
+    [`/repos/${REPO}/actions/workflows/whimwren-required-tests-windows.yml/runs`, { branch: S, event: 'push', status: 'completed' }],
   ]);
 });
 

@@ -193,6 +193,12 @@ export const BOARDING_DEFAULT = Object.freeze([
   // the train reads a finished red part as the check's red before the aggregate job ends. A test holds it equal to clued-boarding.yml.
   ["affected-tests", ".github/workflows/clued-boarding.yml", "affected-tests", "affected-part-"],
 ].map(([check, workflow, job, parts]) => Object.freeze({ check, workflow, job, app: ACTIONS_APP_ID, ...(parts ? { parts } : {}) })));
+// Whimwren 改名 B4 批三 PR-α（双认）：上车门条目的工作流文件名新旧都认——运行在 whimwren-boarding.yml 下时按旧条目的同一 job 名认。
+// 工作流文件要到 PR-β 才改名，新名此刻还不存在；旧名的条目与映射到 B8 删。
+export const BOARDING_WORKFLOW_ALIASES = Object.freeze({
+  ".github/workflows/clued-boarding.yml": Object.freeze([".github/workflows/clued-boarding.yml", ".github/workflows/whimwren-boarding.yml"]),
+});
+export const boardingWorkflowsOf = (entry) => BOARDING_WORKFLOW_ALIASES[entry?.workflow] ?? [entry?.workflow];
 const BOARDING_KEYS = Object.freeze(["check", "workflow", "job", "app", "parts"]);
 const BOARDING_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const BOARDING_WORKFLOW = /^\.github\/workflows\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}\.ya?ml$/;

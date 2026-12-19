@@ -75,12 +75,18 @@ test("癸′: the boarding list, the workflows and the train's triggers name no 
     .map((m) => `${file}#${m[1]}`));
   assert.deepEqual(scaffoldJobs, ["clued-targeted-tests.yml#hosted-targeted-tests", "whimwren-migrate-on-main.yml#hosted-migrate-plan",
     "whimwren-migrate-on-main.yml#hosted-release-halt"]);
-  // 列车一拍的触发清单：每个名字都是现有工作流的名字，其中没有 hosted-required。
+  // 列车一拍的触发清单：旧名每个都是现有工作流的名字，其中没有 hosted-required。B4 批三 PR-α 先把三个 whimwren- 新名
+  // 一并列上（GitHub 允许列出暂不存在的工作流名），PR-β 改名后它们才有对应文件，在那之前允许不存在。
   const train = fs.readFileSync(path.join(workflows, "whimwren-train-hosted.yml"), "utf8");
   const listed = /^ {2}workflow_run:\n {4}workflows: \[([^\]]+)\]$/m.exec(train)[1].split(",").map((name) => name.trim());
   const workflowNames = files.map((file) => /^name: (.+)$/m.exec(fs.readFileSync(path.join(workflows, file), "utf8"))?.[1]);
-  for (const name of listed) assert.ok(workflowNames.includes(name), `the train waits for ${name}, which is no workflow's name`);
-  assert.deepEqual(listed, ["kooyumi-work-admission", "clued-boarding", "clued-required-tests", "clued-required-tests-windows"]);
+  const pendingRename = ["whimwren-boarding", "whimwren-required-tests", "whimwren-required-tests-windows"];
+  for (const name of listed) {
+    if (pendingRename.includes(name)) continue;
+    assert.ok(workflowNames.includes(name), `the train waits for ${name}, which is no workflow's name`);
+  }
+  assert.deepEqual(listed, ["kooyumi-work-admission", "clued-boarding", "clued-required-tests", "clued-required-tests-windows",
+    ...pendingRename]);
   // 没有工作流文件还提到脚手架。
   const mentions = files.filter((file) => fs.readFileSync(path.join(workflows, file), "utf8").includes("hosted-required"));
   assert.deepEqual(mentions, []);
