@@ -335,15 +335,22 @@ test("B8-C dual names: the upload token header accepts the new name and the old 
   const byOld = await upload(legacy, bytes, { "x-clued-upload-token": legacy.upload_token });
   assert.equal(byOld.status, 200, await byOld.clone().text());
   assert.equal((await byOld.json()).state, "ready");
-  // Both given, new name good: the new name decides, the old one is not consulted.
+  // Both given with the same value: one token, accepted.
   const both = (await begin(env, bytes)).structuredContent;
-  const bothOk = await upload(both, bytes, { "x-whimwren-upload-token": both.upload_token, "x-clued-upload-token": "A".repeat(20) + "." + "A".repeat(43) });
-  assert.equal(bothOk.status, 200, await bothOk.clone().text());
-  // Both given, new name bad and old name good: still refused, and the refusal does not burn the URL.
+  const bothSame = await upload(both, bytes, { "x-whimwren-upload-token": both.upload_token, "x-clued-upload-token": both.upload_token });
+  assert.equal(bothSame.status, 200, await bothSame.clone().text());
+  // Both given with different values (either name first): refused like any invalid token header, never one
+  // of the two picked silently, and the refusal does not burn the URL.
   const strict = (await begin(env, bytes)).structuredContent;
   const tampered = strict.upload_token.slice(0, -1) + (strict.upload_token.at(-1) === "A" ? "Q" : "A");
-  const refused = await upload(strict, bytes, { "x-whimwren-upload-token": tampered, "x-clued-upload-token": strict.upload_token });
-  assert.equal(refused.status, 403); assert.equal((await refused.json()).error, "upload_url_invalid");
+  for (const headers of [
+    { "x-whimwren-upload-token": strict.upload_token, "x-clued-upload-token": tampered },
+    { "x-whimwren-upload-token": tampered, "x-clued-upload-token": strict.upload_token },
+  ]) {
+    const refused = await upload(strict, bytes, headers);
+    assert.equal(refused.status, 403, JSON.stringify(Object.keys(headers)));
+    assert.equal((await refused.json()).error, "upload_url_invalid");
+  }
   assert.equal(db.rows.get(strict.staging_id).state, "issued", "no claim taken for a refused request");
   const retry = await upload(strict, bytes, { "x-whimwren-upload-token": strict.upload_token });
   assert.equal(retry.status, 200, await retry.clone().text());
