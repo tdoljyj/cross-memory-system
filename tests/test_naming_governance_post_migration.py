@@ -16,7 +16,7 @@ import unittest
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 MODULE = REPOSITORY / "scripts/naming-governance/post_migration.py"
-INPUTS = Path("docs/execution-plans/phase2-structure-governance/step12-migration-20260907/ExecutionInputs.candidate.json")
+INPUTS = Path("archive/docs/execution-plans/phase2-structure-governance/step12-migration-20260907/ExecutionInputs.candidate.json")
 spec = importlib.util.spec_from_file_location("post_migration_under_test", MODULE)
 post = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(post)

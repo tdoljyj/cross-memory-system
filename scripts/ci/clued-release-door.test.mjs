@@ -145,9 +145,10 @@ const RETIRED_EXEMPT_PREFIXES = [
   "apps/clued-cloud/supabase/migrations/", // history, never rewritten
   "apps/clued-cloud/supabase/ledger/",
   "apps/clued-cloud/supabase/production-schema/", // production catalog snapshot (role check constraint, migration-owned)
-  "artifacts/",
-  "docs/execution-plans/",
-  "docs/clued-two-level-views/",
+  "archive/artifacts/", // B8-A1: artifacts/** moved under archive/
+  "archive/docs/execution-plans/", // B8-A1: docs/execution-plans/** moved under archive/
+  "archive/docs/clued-two-level-views/", // B8-A1: docs/clued-two-level-views/** moved under archive/
+  "artifacts/clued-two-level-snapshots/", // stays in place (memory-publication-gate.yml path trigger)
   "scripts/ci/fixtures/", // frozen profile snapshots
 ];
 const RETIRED_EXEMPT_FILES = [

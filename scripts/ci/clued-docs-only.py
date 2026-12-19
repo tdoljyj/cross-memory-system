@@ -6,7 +6,7 @@ import re
 import subprocess
 
 SHA = re.compile(r"[a-f0-9]{40}\Z")
-BLOCKED_DOCS = ("docs/execution-plans/", "docs/clued-", "docs/contracts/")
+BLOCKED_DOCS = ("archive/docs/execution-plans/", "docs/execution-plans/", "docs/clued-", "docs/contracts/")
 BLOCKED_FILES = {"docs/maintenance/database-security.md", "docs/maintenance/migration-ledger.md"}
 EXTRA_DOCS = {"README.md", "scripts/ci/self-hosted/README.md"}
 

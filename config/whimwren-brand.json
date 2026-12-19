@@ -32,9 +32,10 @@
   "immutable": [
     {
       "paths": [
-        "artifacts/**"
+        "archive/**",
+        "artifacts/clued-two-level-snapshots/**"
       ],
-      "reason": "已发布快照与验收证据，字节被清单和收据钉住"
+      "reason": "历史归档树（B8-A1 挪入 archive/）与留在原地的已发布快照，字节被清单和收据钉住"
     },
     {
       "paths": [
@@ -44,9 +45,9 @@
     },
     {
       "paths": [
-        "docs/history/**"
+        "archive/docs/history/**"
       ],
-      "reason": "已退出当前入口的历史文档"
+      "reason": "已退出当前入口的历史文档（B8-A1 挪入 archive/，原 docs/history/**）"
     },
     {
       "paths": [
