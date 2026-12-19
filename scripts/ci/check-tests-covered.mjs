@@ -518,26 +518,10 @@ const GOVERNANCE_TEST = 'scripts/ci/self-hosted/node-governance/governance.test.
 const FLEET = RESIDENT + '/rollout/fleet';
 const APP_TESTS = 'apps/clued-cloud/tests/';
 const SOURCE_V2 = 'work/actions-hosted-migration/independent-ci-v1';
-const QUALIFICATION = 'scripts/phase2-qualification';
-// B8-A1 过渡：下面这 14 个位置逐段从旧路径 X 挪到 archive/X，仓库长时间处于混合状态，每个文件按自己的位置判断。
-// locationsOf 给出一个路径的同义位置（旧位置与新位置），只有这些位置有第二个位置；清单条目、文件存在性和
-// 运行时读写边都按它核对“新旧至少一个位置存在”。全部挪完（收尾 PR）之后再收敛成只认一个位置。
-export const ARCHIVED_LOCATIONS = [
-  'artifacts/README.md',
-  'artifacts/clued-validation/',
-  'artifacts/v17-audit-inputs-20260904/',
-  'docs/clued-two-level-views/',
-  'docs/execution-plans/',
-  'docs/history/',
-  'docs/maintenance/beamingface-branding.md',
-  'docs/maintenance/kooyumi-ci-check-cutover.md',
-  'docs/r3-gate0/',
-  'docs/r3-gate1/',
-  'docs/r3-gate3/',
-  'docs/r5-kernel/',
-  'docs/r5.1/',
-  'scripts/phase2-qualification/',
-];
+// B8-A1 已归档：scripts/phase2-qualification/** 全部挪进 archive/，读取边只认新位置。
+const QUALIFICATION = 'archive/scripts/phase2-qualification';
+// B8-A1 的 14 个位置已收尾，只认 archive/ 一个位置；下列双认（locationsOf）只给 A2/A3 过渡用。
+export const ARCHIVED_LOCATIONS = [];
 // B8-A2 过渡：legacy/local-memory-engine-vnext2/** 逐段挪进 archive/。
 // B8-A3 过渡：work/** 里除三个仍被 CI 引用的工作目录以外的全部子目录、development/authority-index/**、
 // development/projections/**（multitrack 不挪）、development/contracts/**/evidence/** 逐段挪进 archive/。
@@ -644,7 +628,7 @@ for (const [reader, inputs] of [
     .map((name) => RESIDENT + '/windows/' + name + '.ps1')],
   [RESIDENT + '/windows/test-job-host.ps1', [RESIDENT + '/test/job-host.test.mjs']],
 ]) {
-  // B8-A1 过渡：读写两端各自可能在旧位置或 archive/ 下，逐一登记两两组合（不在这些位置的路径只有自己）。
+  // B8-A3 过渡：读写两端各自可能在旧位置或 archive/ 下，逐一登记两两组合（A1 的位置只有 archive/ 一个，locationMirror 给不出第二个）。
   for (const at of locationsOf(reader)) {
     for (const input of inputs) {
       for (const from of locationsOf(input)) RUNTIME_READERS.set(from, [...(RUNTIME_READERS.get(from) ?? []), at]);
@@ -1013,7 +997,7 @@ export function planTargetedFiles(root, suite, named, { env = process.env, platf
     const changed = reverseClosure(changedSeeds, readers, dynamicReaders);
     for (const file of affected.parent.keys()) {
       for (const reader of registeredRuntimeReaders(file)) {
-        // B8-A1 过渡：读取者在旧位置或 archive/ 下出现一个就算在。
+        // B8-A3 过渡：读取者在旧位置或 archive/ 下出现一个就算在（A1 的位置只有 archive/ 一个）。
         if (!locationsOf(reader).some((at) => currentFiles.has(at) && work.read(at))) throw new Error(file + ' 的登记读取者缺失：' + reader);
       }
     }
@@ -1150,7 +1134,7 @@ function growth(table, baseline) {
     if (table?.schema !== SHRINKING_SCHEMA) problems.push(`${TABLE_PATH}: schema must stay ${SHRINKING_SCHEMA}, as at ${at}: the list only shrinks`);
     const listed = new Set((Array.isArray(baseline.table.tests) ? baseline.table.tests : []).map((entry) => entry?.path));
     for (const entry of Array.isArray(table?.tests) ? table.tests : []) {
-      // B8-A1 过渡：同一位置的新旧两条条目互为同义；基准列了其中一条，另一条就不是增长。
+      // B8-A3 过渡：同一位置的新旧两条条目互为同义；基准列了其中一条，另一条就不是增长（A1 的位置没有同义条目）。
       if (typeof entry?.path === 'string' && !locationsOf(entry.path).some((place) => listed.has(place))) {
         problems.push(`${entry.path}: ${at} does not list it; ${TABLE_PATH} only shrinks: make a required suite run it`);
       }
@@ -1289,7 +1273,8 @@ export function coverage({ root = DEFAULT_ROOT, tracked = trackedFiles(root), re
       problems.push(`${entry.path}: ${pattern ? `matches ${running.join(', ')}, which runs` : 'runs'} in a required suite (${[...new Set(running.flatMap((file) => bySuite.get(file) ?? ['imported by a test that runs']))].join(', ')}); ${pattern ? 'narrow' : 'remove'} the entry`);
       continue;
     }
-    // B8-A1 过渡：一条封存条目有旧位置与 archive/ 两个同义位置，只要求至少一个位置有文件（逐个条目判断）。
+    // B8-A3 过渡：一条封存条目有旧位置与 archive/ 两个同义位置，只要求至少一个位置有文件（逐个条目判断）；
+    // A1 的位置已收尾，locationsOf 只给出它自己，仍按 archive/ 一个位置核对。
     const locations = locationsOf(entry.path);
     if (pattern && matches.length === 0 && !locations.filter((place) => place !== entry.path)
       .some((place) => [...new Set([...subjects, ...runs.keys()])].some((file) => globToRegExp(place).test(file)))) {
@@ -1307,7 +1292,7 @@ export function coverage({ root = DEFAULT_ROOT, tracked = trackedFiles(root), re
       }
     }
     if (pattern && baseFiles) {
-      // B8-A1 过渡：基准里位于旧位置的文件挪到 archive/ 后仍是同一个文件，不算封存目录里的新测试。
+      // B8-A3 过渡：基准里位于旧位置的文件挪到 archive/ 后仍是同一个文件，不算封存目录里的新测试。
       for (const file of matches.filter((match) => !locationsOf(match).some((place) => baseFiles.has(place)))) {
         problems.push(`${file}: the base (${baseline.base}) does not have it; the archive ${entry.path} is sealed and takes no new test: make a required suite run it`);
       }

@@ -1290,8 +1290,8 @@ test('the database tests of the retired connection-authorization workflow run in
     assert.deepEqual(selectSuites('migration-verify', [file], 'linux').suites, ['production-schema'], file);
   }
   for (const input of ['apps/clued-cloud/worker/continuity.ts', 'apps/clued-cloud/tests/resource-center-oauth-db.fixture.mjs',
-    'kernel/host/resource-center-online-tool-host.mjs', 'scripts/phase2-qualification/minimum-context-compiler/compiler.mjs',
-    // B8-A1 过渡：minimum-context-compiler/** 挪进 archive/ 之后，文件只在新位置也照样选中 production-schema。
+    'kernel/host/resource-center-online-tool-host.mjs',
+    // B8-A1 已归档：minimum-context-compiler/** 只在 archive/ 位置，照样选中 production-schema。
     'archive/scripts/phase2-qualification/minimum-context-compiler/compiler.mjs',
     'development/contracts/information-flow/vendored/m0a/x.json']) {
     assert.deepEqual(selectSuites('migration-verify', [input], 'linux').suites, ['production-schema'], input);

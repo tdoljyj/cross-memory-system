@@ -9,25 +9,11 @@ import re
 import zipfile
 from pathlib import Path, PurePosixPath
 
-ERRATUM = 'docs/execution-plans/kernel-phase2-closeout-20260908/V17-ReferenceErratum.json'
-# B8-A1 过渡：这 14 个位置的封存材料逐段挪进 archive/（旧路径 X -> archive/X，逐文件判断）。以下位置
-# 新旧两个位置都认：先找 archive/X，不存在再用 X。
-ARCHIVED_LOCATIONS = (
-    'artifacts/README.md',
-    'artifacts/clued-validation/',
-    'artifacts/v17-audit-inputs-20260904/',
-    'docs/clued-two-level-views/',
-    'docs/execution-plans/',
-    'docs/history/',
-    'docs/maintenance/beamingface-branding.md',
-    'docs/maintenance/kooyumi-ci-check-cutover.md',
-    'docs/r3-gate0/',
-    'docs/r3-gate1/',
-    'docs/r3-gate3/',
-    'docs/r5-kernel/',
-    'docs/r5.1/',
-    'scripts/phase2-qualification/',
-)
+# B8-A1 已归档：封存材料只位于 archive/ 下。erratum 里记的 original_zip 路径是挪移前的，按 archive/ 下解析。
+ERRATUM = 'archive/docs/execution-plans/kernel-phase2-closeout-20260908/V17-ReferenceErratum.json'
+ARCHIVE = Path('archive')
+# B8-A1 的 14 个位置已收尾，只认 archive/ 一个位置（下面列表为空）；双认只给 A2/A3 过渡用。
+ARCHIVED_LOCATIONS = ()
 
 
 # B8-A2/A3 过渡：legacy/local-memory-engine-vnext2/**、work/** 里除三个仍被 CI 引用的工作目录以外的全部子目录、
@@ -51,16 +37,19 @@ def archived_location(bare: str) -> bool:
 
 
 def resolve_archived(repo: Path, raw_path: str) -> Path:
-    """Return the path of `raw_path` or its archive/ mirror, whichever exists (archive first)."""
+    """Return the path of `raw_path`: A1 的位置只认 archive/<bare>；A2/A3 过渡位置 archive/ 与旧位置都认（archive first）。"""
     bare = raw_path[len('archive/'):] if raw_path.startswith('archive/') else raw_path
     covered = archived_location(bare)
-    candidates = [Path('archive') / bare, Path(bare)] if covered else [Path(raw_path)]
+    candidates = [ARCHIVE / bare, Path(bare)] if covered else [ARCHIVE / bare]
     root = repo.resolve()
+    # A1 的材料只认 archive/ 下的位置：跑出 archive/ 的路径直接按越界拒绝（A2/A3 的旧位置仍按仓库根判断）。
+    if not covered and not (repo / candidates[0]).resolve().is_relative_to((repo / ARCHIVE).resolve()):
+        raise ValueError('archive path outside repository')
     for candidate in candidates:
         resolved = (repo / candidate).resolve()
         if resolved.is_relative_to(root) and resolved.exists():
             return resolved
-    return (repo / Path(raw_path)).resolve()
+    return (repo / candidates[0]).resolve()
 
 
 def digest(data: bytes) -> str:

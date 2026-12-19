@@ -16,8 +16,8 @@ import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = path.resolve(root, '../..');
-// B8-A1 过渡：scripts/phase2-qualification/** 可能还在原处，也可能已挪进 archive/（逐文件判断，先找 archive/）。
-const qualificationFile = (rel) => [path.join(repoRoot, 'archive', rel), path.join(repoRoot, rel)].find((file) => existsSync(file)) ?? path.join(repoRoot, rel);
+// B8-A1 已归档：scripts/phase2-qualification/** 全部位于 archive/ 下。
+const qualificationFile = (rel) => path.join(repoRoot, 'archive', rel);
 const { serialize } = await import(pathToFileURL(qualificationFile('scripts/phase2-qualification/minimum-context-compiler/compiler.mjs')).href);
 const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex');
 const TOKENIZER = { package: 'js-tiktoken', version: '1.0.21', encoding: 'o200k_base', model_mapping: 'gpt-4.1-2025-04-14' };
