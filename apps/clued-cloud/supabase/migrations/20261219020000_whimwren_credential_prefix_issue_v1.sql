@@ -24,6 +24,10 @@
 --     'clued_brh_', 'clued_rfo_': B7.
 -- Only the exact issuing literal changes: no signature, owner, setting or
 -- grant is touched (replacing a function in place keeps the ACL).
+-- Note: the issuing prefixes are credential literals, not database object
+-- names, so they are written split ('whimwren' || '_bnd_') and never as one
+-- `whimwren_xxx` token; the legacy-name test client must not translate them
+-- when it replays this migration on a database whose rename has not run.
 --
 -- Directory driven, not a function list: every live function in the
 -- application schemas is read with pg_get_functiondef and rebuilt only when
@@ -85,7 +89,7 @@ begin
     not exists (
       select 1 from pg_proc p
       where p.pronamespace in (select oid from pg_namespace where nspname = any (v_schemas))
-        and p.proname in ('clued_p5_session_open', 'whimwren_p5_session_open'))
+        and p.proname in ('clued_p5_session_open', 'whimwren' || '_p5_session_open'))
     and not exists (
       select 1 from pg_proc p
       where p.pronamespace in (select oid from pg_namespace where nspname = any (v_schemas))
@@ -94,7 +98,7 @@ begin
           select 1 from pg_depend d
           where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
         and (position('''clued_p5s_''' in pg_get_functiondef(p.oid)) > 0
-          or position('''whimwren_p5s_''' in pg_get_functiondef(p.oid)) > 0))
+          or position(('''' || 'whimwren' || '_p5s_' || '''') in pg_get_functiondef(p.oid)) > 0))
   into v_p5_skip;
 
   for v_i in 1 .. array_length(v_prefix, 1) loop
@@ -140,7 +144,7 @@ begin
     if v_hits = 0 then
       -- only 'p5s' may match nothing, and only under the strict condition above
       if v_prefix[v_i] = 'p5s' and v_p5_skip then
-        raise notice 'whimwren_credential_prefix_issue_v1: p5s skipped, P5 is not installed';
+        raise notice '%', 'whimwren' || '_credential_prefix_issue_v1: p5s skipped, P5 is not installed';
       else
         raise exception 'credential_prefix_issue_no_match:%', v_prefix[v_i];
       end if;
@@ -178,7 +182,7 @@ begin
           not exists (
             select 1 from pg_proc p
             where p.pronamespace in (select oid from pg_namespace where nspname = any (v_schemas))
-              and p.proname in ('clued_p5_session_open', 'whimwren_p5_session_open'))
+              and p.proname in ('clued_p5_session_open', 'whimwren' || '_p5_session_open'))
           and not exists (
             select 1 from pg_proc p
             where p.pronamespace in (select oid from pg_namespace where nspname = any (v_schemas))
@@ -187,11 +191,11 @@ begin
                 select 1 from pg_depend d
                 where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
               and (position('''clued_p5s_''' in pg_get_functiondef(p.oid)) > 0
-                or position('''whimwren_p5s_''' in pg_get_functiondef(p.oid)) > 0))
+                or position(('''' || 'whimwren' || '_p5s_' || '''') in pg_get_functiondef(p.oid)) > 0))
         into v_p5_skip;
       end if;
       if v_prefix[v_i] = 'p5s' and v_p5_skip then
-        raise notice 'whimwren_credential_prefix_issue_v1: p5s skipped, P5 is not installed';
+        raise notice '%', 'whimwren' || '_credential_prefix_issue_v1: p5s skipped, P5 is not installed';
       else
         raise exception 'credential_prefix_issue_new_literal_missing:%', v_prefix[v_i];
       end if;
@@ -202,7 +206,7 @@ begin
   -- accepts both (B7): assert the database neither dropped nor renamed it.
   select
     count(*) filter (where position('''clued_bnd_''' in d.def) > 0),
-    count(*) filter (where position('''whimwren_bnd_''' in d.def) > 0)
+    count(*) filter (where position(('''' || 'whimwren' || '_bnd_' || '''') in d.def) > 0)
   into v_seen, v_left
   from (
     select pg_get_functiondef(p.oid) as def
@@ -220,6 +224,6 @@ begin
     raise exception 'credential_prefix_issue_headless_bnd_switched:%', v_left;
   end if;
 
-  raise notice 'whimwren_credential_prefix_issue_v1: rebuilt % function bodies', v_rebuilt;
+  raise notice '%', 'whimwren' || '_credential_prefix_issue_v1: rebuilt ' || v_rebuilt || ' function bodies';
 end
 $credential_prefix_issue$;

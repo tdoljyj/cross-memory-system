@@ -20,6 +20,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
+import { EXPAND_MIGRATION } from './legacy-name-fixture.mjs';
 import { catalogSqlPath, readRepository, readSnapshot } from '../scripts/production-schema-chain.mjs';
 import { runCheck } from '../scripts/production-schema-drift.mjs';
 
@@ -355,4 +356,62 @@ test('production chain replay (committed snapshot + pending migrations): the iss
   // the snapshot really has no P5 object: that is why 'p5s' is skipped there
   assert.deepEqual((snapshot.objects ?? []).filter((row) => JSON.stringify(row).includes('p5_')), [],
     'the production snapshot must hold no p5_ object');
+});
+
+// B6 PR-3b rework (CI task-goal-delivery-production-schema): a database whose rename
+// expand never ran has no whimwren_private, so the legacy-name client translates every
+// whimwren_* token to clued_* before the SQL reaches the server. The issuing prefixes
+// are credential literals, not object names: written whole, 'whimwren_bnd_' became
+// 'clued_bnd_' and the headless bnd guard counted the old issuer as switched. This test
+// replays the chain without the expand and runs the issuing migration through that
+// client: the guard must pass and the switched prefixes must still become whimwren_.
+test('credential prefix issuance (20261219020000) through the legacy-name client before the rename expand: no headless bnd false positive, switched literals still issue whimwren_', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-credential-prefix-legacy-db-'));
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: hex(),
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
+    onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
+  });
+  const clients = [];
+  try {
+    await startCluster(server);
+    const admin = server.getPgClient();
+    clients.push(admin);
+    await admin.connect();
+    await admin.query(BOOTSTRAP_SQL);
+
+    const migrations = (await fs.readdir(path.join(root, 'supabase/migrations')))
+      .filter((name) => name.endsWith('.sql')).sort();
+    assert.ok(migrations.includes(ISSUE_MIGRATION), `${ISSUE_MIGRATION} must exist`);
+    assert.ok(migrations.includes(EXPAND_MIGRATION), `${EXPAND_MIGRATION} must exist`);
+    for (const name of migrations) {
+      if (name === ISSUE_MIGRATION || name === EXPAND_MIGRATION) continue;
+      try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
+      catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
+    }
+    // The rename expand was skipped: the client is still translating new names to old ones.
+    await admin.query('select 1');
+    assert.equal(admin.legacyNames?.(), true, 'the database must still be on the old names');
+
+    const issueSql = await fs.readFile(path.join(root, 'supabase/migrations', ISSUE_MIGRATION), 'utf8');
+    // Must not raise credential_prefix_issue_headless_bnd_switched.
+    await admin.query(issueSql);
+
+    const after = await liveFunctionDefs(admin);
+    for (const kind of ['ses', 'lk', 'p5s', 'wch', 'ogr', 'apc']) {
+      assert.deepEqual(after.filter((row) => row.def.includes(`'clued_${kind}_'`)).map((row) => row.proname), [],
+        `no live function may still issue 'clued_${kind}_'`);
+      assert.ok(after.some((row) => new RegExp(`'whimwren_${kind}_'\\s*\\|\\|`).test(row.def)),
+        `the database must issue 'whimwren_${kind}_'||`);
+    }
+    // headless bnd kept its old prefix and the guard did not misread it as switched
+    assert.ok(after.some((row) => row.def.includes(`'clued_bnd_'`)),
+      'headless binding issuance must still issue clued_bnd_ (B7 switches it with the node side)');
+    assert.deepEqual(after.filter((row) => row.def.includes(`'whimwren_bnd_'`)).map((row) => row.proname), [],
+      'the database must not issue whimwren_bnd_ before B7');
+  } finally {
+    for (const client of clients.reverse()) await client.end().catch(() => {});
+    await stopCluster(server);
+    await removeTestDirectory(directory);
+  }
 });
