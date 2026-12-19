@@ -557,7 +557,7 @@ if($git){
    $descriptor=[ordered]@{contract='clued.independent-ci.resident-batch-descriptor/3';batchId=$batch;repo='tdoljyj/cross-memory-system';headSha=$c2;testSha=$c2;baseSha=$c1;sourceCommit=$c1;gitleaksTomlSha256=(Hash-Text $toml)}
    [IO.File]::WriteAllText((Join-Path $ob 'descriptor.json'),($descriptor|ConvertTo-Json -Compress))
    $text=[IO.File]::ReadAllText($tool)
-   foreach($pair in @(@("`$Resident='C:\ProgramData\CluedIndependentCI\resident'","`$Resident='$res'"),@("`$Url='https://github.com/tdoljyj/cross-memory-system.git'","`$Url='$Url'"),
+   foreach($pair in @(@("`$Resident=Join-Path `$CiRoot 'resident'","`$Resident='$res'"),@("`$Url='https://github.com/tdoljyj/cross-memory-system.git'","`$Url='$Url'"),
      @("'-c','protocol.https.allow=always'","'-c','protocol.https.allow=always','-c','protocol.file.allow=always'"),@("`$Git='C:\Program Files\Git\cmd\git.exe'","`$Git='$Git'"))){
     if(-not $text.Contains($pair[0])){throw ('FIXED_PLACE_MISSING:'+$pair[0])};$text=$text.Replace($pair[0],$pair[1])
    }
@@ -643,7 +643,7 @@ if($git){
    $dbatch='0123456789abcdef-dead0000beef';$dob=Join-Path $res ('outbox\'+$dbatch);[void][IO.Directory]::CreateDirectory($dob)
    $dd=[ordered]@{};foreach($k in $descriptor.Keys){$dd[$k]=$descriptor[$k]};$dd['batchId']=$dbatch;[IO.File]::WriteAllText((Join-Path $dob 'descriptor.json'),($dd|ConvertTo-Json -Compress))
    $text=[IO.File]::ReadAllText($tool)
-   foreach($pair in @(@("`$Resident='C:\ProgramData\CluedIndependentCI\resident'","`$Resident='$res'"),@("`$Url='https://github.com/tdoljyj/cross-memory-system.git'","`$Url='https://127.0.0.1:1/unreachable.git'"),
+   foreach($pair in @(@("`$Resident=Join-Path `$CiRoot 'resident'","`$Resident='$res'"),@("`$Url='https://github.com/tdoljyj/cross-memory-system.git'","`$Url='https://127.0.0.1:1/unreachable.git'"),
      @("'-c','protocol.https.allow=always'","'-c','protocol.https.allow=always','-c','http.proxy='"),@("`$Git='C:\Program Files\Git\cmd\git.exe'","`$Git='$Git'"))){
     if(-not $text.Contains($pair[0])){throw ('FIXED_PLACE_MISSING:'+$pair[0])};$text=$text.Replace($pair[0],$pair[1])
    }

@@ -19,8 +19,10 @@ import {dockerInvoke} from '../formal-gitleaks-v2/docker-transport.mjs';
 import {PROFILE,LIMITS,validateTools,fixedCommands} from './container-entry.mjs';
 import {TRUSTED_WORKFLOW_PATHS,trustedWorkflowSha256s} from '../trusted-workflows.mjs';
 import {cacheKey,cacheSettings,createResultCache,cacheHitEvidence,placementCommandTemplateSha256} from '../scan-result-cache-v1/cache.mjs';
+import {LINUX_POLICY_DIR} from '../../src/resident-v2/layout.mjs';
 
-export const POLICY_FILE='/etc/clued-independent-ci/roles-v3/contract-placement.json';
+// B7 delta 1s (FABLE revision 41): the policy directory of the root this Source sits in.
+export const POLICY_FILE=`${LINUX_POLICY_DIR}/contract-placement.json`;
 // .github/workflows/contract-placement.yml is pinned as an exact accepted set, never a pattern, taken from the one
 // table (worker/trusted-workflows.mjs). The role profile and the Source manifest must name the same one; the
 // observation records it.
