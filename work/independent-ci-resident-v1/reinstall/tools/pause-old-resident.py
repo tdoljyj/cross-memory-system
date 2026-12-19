@@ -18,6 +18,8 @@ spec = importlib.util.spec_from_file_location('rconfig', os.path.join(os.path.di
 config = importlib.util.module_from_spec(spec); spec.loader.exec_module(config)
 
 ROOT = r'C:\ProgramData\CluedIndependentCI\resident'
+# B7-delta1 (task 489152fa): the installed root is under either CI root (new, or old). ROOT stays the old one (today's installed root).
+ROOTS = (ROOT, r'C:\ProgramData\WhimwrenIndependentCI\resident')
 PAUSE_CONTRACT = 'clued.independent-ci.resident-pause/1'
 STATUS_CONTRACTS = {'clued.independent-ci.resident-status/' + str(n) for n in (5, 6, 7, 8)}
 EXECUTOR_STATES = {'STARTING', 'IDLE', 'RUNNING', 'WAITING', 'PARKED', 'DEFERRED', 'HALTED', 'PAUSED',

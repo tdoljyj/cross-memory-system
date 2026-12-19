@@ -24,6 +24,8 @@ $ErrorActionPreference = 'Stop'
 # UTF-8, cannot decode (DESK 2026-11-12). UTF-8 without a byte order mark, set before anything is written.
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
 $root = 'C:\ProgramData\CluedIndependentCI\resident'
+# B7-delta1 (task 489152fa): the installed node is under either CI root (new, or old); today both are the old root.
+$roots = @('C:\ProgramData\CluedIndependentCI\resident', 'C:\ProgramData\WhimwrenIndependentCI\resident')
 # B7-4b: the node's brand is read off the resident root, never a switch; the code writes the Whimwren name and the old
 # Clued name is derived by NodeName.
 function Get-NodeBrand([string]$Path) {

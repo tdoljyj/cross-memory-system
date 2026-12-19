@@ -34,9 +34,10 @@ foreach ($name in $names) {
   if (-not $m.Success) { throw ('FUNCTION_MISSING:' + $name) }
   . ([scriptblock]::Create($m.Value))
 }
-$ResidentRoot = $Directory
-[IO.Directory]::CreateDirectory((Join-Path $ResidentRoot 'state')) | Out-Null
-$sf = Join-Path $ResidentRoot 'state\status.json'
+$InstalledRoot = $Directory
+$TargetRoot = $Directory
+[IO.Directory]::CreateDirectory((Join-Path $InstalledRoot 'state')) | Out-Null
+$sf = Join-Path $InstalledRoot 'state\status.json'
 $RunnerQuietWaitSeconds = 900
 $Done = New-Object 'Collections.Generic.List[string]'
 $Progress = @{ detail = $null; rejectCode = $null }   # what the step leaves for its own line (the launcher's progress handler reads it)

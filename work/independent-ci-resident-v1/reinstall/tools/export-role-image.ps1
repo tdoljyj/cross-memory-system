@@ -294,7 +294,10 @@ $U8 = New-Object Text.UTF8Encoding($false); $Strict8 = New-Object Text.UTF8Encod
 $null = [Reflection.Assembly]::Load('System.Web.Extensions, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35')
 $Js = New-Object Web.Script.Serialization.JavaScriptSerializer
 $Tree = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path   # work\independent-ci-resident-v1 of the unpacked universal tree
+# B7-delta1 (task 489152fa): the installed resident is under either CI root (new, or old); today both names are the old root.
+$CiRoots = @('C:\ProgramData\CluedIndependentCI', 'C:\ProgramData\WhimwrenIndependentCI')
 $CarryParent = 'C:\ProgramData\CluedIndependentCI'; $ResidentRoot = Join-Path $CarryParent 'resident'
+$TargetCiRoot = 'C:\ProgramData\WhimwrenIndependentCI'
 function Stop-Launch([string]$code, $detail) { throw ($code + ' ' + ($detail | ConvertTo-Json -Compress -Depth 4)) }
 
 # the launcher's functions, the bytes generate.py pins (one source: the template generate.py would generate a launcher from)

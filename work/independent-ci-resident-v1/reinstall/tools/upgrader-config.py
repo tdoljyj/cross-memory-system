@@ -25,7 +25,9 @@ cfg = {'contract': 'clued.independent-ci.resident-upgrader-config/1', 'node': no
        'publishableKey': inst['publishableKey'], 'confirmOrigin': 'https://kooyumi.pixelgrav.com', 'tokenFile': target,
        'timeouts': {'drainMaxMinutes': 120, 'drainRetryMinutes': 60, 'deferMaxHours': 24, 'pauseConfirmMs': 600000, 'verifyMaxMs': 2700000, 'grantPollMs': [30000, 120000]},
        'keepUpgradeOrdinals': 3}
-assert re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?', cfg['node']) and cfg['root'] == 'C:\\ProgramData\\CluedIndependentCI\\resident', cfg
+# B7-delta1 (task 489152fa): the installed root is one of the two CI roots (new, or old); a third root is refused.
+UPGRADER_ROOTS = ('C:\\ProgramData\\CluedIndependentCI\\resident', 'C:\\ProgramData\\WhimwrenIndependentCI\\resident')
+assert re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?', cfg['node']) and cfg['root'] in UPGRADER_ROOTS, cfg
 open(OUT, 'x', encoding='utf-8', newline='\n').write(json.dumps(cfg, indent=2) + '\n')
 mod = 'file:///' + os.path.join(TREE, 'work', 'independent-ci-resident-v1', 'upgrader', 'src', 'config.mjs').replace('\\', '/')
 check = ("import { validateUpgraderConfig } from " + json.dumps(mod) + "; import fs from 'node:fs';"

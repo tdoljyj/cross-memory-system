@@ -71,6 +71,9 @@ if __name__ == '__main__':
     loader.exec_module(tool)
     tool.need(tool.is_root_linux(), 'ROOT_LINUX_REQUIRED')
     paths = tool.paths()
-    windows = tool.read_json('/mnt/c/ProgramData/CluedIndependentCI/resident/upgrade/current.json',
-                             'FIRST_INSTALL_WINDOWS_UPGRADE_ORDINAL_UNREADABLE')
+    # B7-delta1 (task 489152fa): the installed node's upgrade record is under the new CI root when one is installed there, else the old one.
+    _win_candidates = ['/mnt/c/ProgramData/WhimwrenIndependentCI/resident/upgrade/current.json',
+                       '/mnt/c/ProgramData/CluedIndependentCI/resident/upgrade/current.json']
+    _win = next((_p for _p in _win_candidates if os.path.isfile(_p)), _win_candidates[-1])
+    windows = tool.read_json(_win, 'FIRST_INSTALL_WINDOWS_UPGRADE_ORDINAL_UNREADABLE')
     finish_import(tool, paths, tool.RealHost(paths), windows)

@@ -11,6 +11,9 @@ $FleetProductionRoots = [ordered]@{
   evidenceRoot = 'C:\ProgramData\CluedFleetEvidence'
 }
 $FleetProductionCiRoot = $FleetProductionRoots.ciRoot
+# B7-delta1 (task 489152fa): the two CI roots a resident's kept roots and carry directories may be under (new, or old). ciRoot above
+# stays the old one; keptRootPattern below is a leaf name and so accepts a kept root under either prefix.
+$FleetCiRootCandidates = @('C:\ProgramData\WhimwrenIndependentCI', $FleetProductionRoots.ciRoot)
 $FleetRootDefaults = $FleetProductionRoots
 # B7-4b: the node's brand is read off the CI root, never a switch. The code writes the Whimwren name; the old Clued name
 # is derived by NodeName. Until the root switch the CI root is the old one and every name below is today's, byte for byte.

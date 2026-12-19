@@ -21,6 +21,8 @@ import sys
 OPT = '/opt/clued-independent-ci'
 STATE = '/var/lib/clued-independent-ci/resident'
 WINDOWS = '/mnt/c/ProgramData/CluedIndependentCI/resident/upgrade'
+# B7-delta1 (task 489152fa): the installed resident is under either CI root (new, or old); WINDOWS stays the old one.
+WINDOWS_ROOTS = ('/mnt/c/ProgramData/WhimwrenIndependentCI/resident/upgrade', WINDOWS)
 GROUPS = {'upgrade-v2': (OPT + '/upgrade-v2', 'upgrade-v2'),
           'upgrade-ordinals': (OPT + '/upgrade-ordinals', 'upgrade-ordinals'),
           'upgrade-v1': (OPT + '/upgrade-v1', 'upgrade-v1'),            # permanent: legacy-reinstall-history-reader

@@ -178,3 +178,92 @@ test("scripts/runner: the hook loader keeps the Whimwren install folders and the
   assert.equal(hookDirFor("win32", has()), "C:\\ProgramData\\WhimwrenRunnerHook");
 });
 
+// ---- 6. B7-delta1 (task 489152fa): the installed root and the target root are two answers ----
+// Platform-independent half of rollout/fleet/test/delta-root-switch.test.mjs and reinstall/test/test_delta_root.py: those two run in the
+// Windows fleet suite and the reinstall-python suite; these assertions run everywhere.
+test("delta1: the target root is still the old root and resolveInstalledRoot answers new, old or null", async () => {
+  const { CI_ROOT, DEFAULT_ROOT, INSTALLED_ROOT_CANDIDATES, NEW_ROOT, resolveInstalledRoot, planRootsOf } = await import("../rollout/fleet/install.mjs");
+  const OLD = "C:\\ProgramData\\CluedIndependentCI\\resident";
+  assert.equal(DEFAULT_ROOT, OLD, "DEFAULT_ROOT keeps its value");
+  assert.equal(CI_ROOT, "C:\\ProgramData\\CluedIndependentCI", "CI_ROOT keeps its value");
+  assert.equal(NEW_ROOT, "C:\\ProgramData\\WhimwrenIndependentCI\\resident");
+  assert.deepEqual([...INSTALLED_ROOT_CANDIDATES], [NEW_ROOT, OLD]);
+  const receiptAt = (...rs) => (f) => rs.some((r) => f === path.join(r, "install", "install-receipt.json"));
+  assert.equal(resolveInstalledRoot(receiptAt(NEW_ROOT, OLD)), NEW_ROOT, "new root with a receipt wins");
+  assert.equal(resolveInstalledRoot(receiptAt(OLD)), OLD, "only the old root has one: the old root");
+  assert.equal(resolveInstalledRoot(receiptAt()), null, "neither: first install");
+  assert.equal(resolveInstalledRoot(receiptAt("C:\\ProgramData\\OtherIndependentCI\\resident")), null, "a third root is not a resident");
+  assert.deepEqual(planRootsOf({ installedRoot: OLD, targetRoot: OLD }), { installedRoot: OLD, targetRoot: OLD }, "today both are the same root");
+  assert.deepEqual(planRootsOf({ installedRoot: NEW_ROOT, targetRoot: OLD }), { installedRoot: NEW_ROOT, targetRoot: OLD });
+  assert.throws(() => planRootsOf({ installedRoot: "C:\\ProgramData\\OtherIndependentCI\\resident", targetRoot: OLD }), (e) => e.code === "PLAN_INSTALLED_ROOT_REFUSED");
+  assert.throws(() => planRootsOf({ installedRoot: null, targetRoot: NEW_ROOT }), (e) => e.code === "PLAN_TARGET_ROOT_REFUSED");
+});
+
+test("delta1: the launcher names both root pairs, sweeps both CI parents and takes both evidence prefixes", () => {
+  const T = read("reinstall/launcher/template.ps1");
+  assert.match(T, /^\$InstalledRoot = 'C:\\ProgramData\\CluedIndependentCI\\resident'$/m);
+  assert.match(T, /^\$TargetRoot = 'C:\\ProgramData\\CluedIndependentCI\\resident'$/m);
+  assert.match(T, /^\$InstalledCiRoot = 'C:\\ProgramData\\CluedIndependentCI'$/m);
+  assert.match(T, /^\$TargetCiRoot = 'C:\\ProgramData\\CluedIndependentCI'$/m);
+  assert.equal(/\$ResidentRoot/.test(T), false, "the single root variable is gone");
+  const parents = /\$CiSweepParents = ([^\n]+)/.exec(T);
+  assert.ok(parents && parents[1].includes("$InstalledCiRoot") && parents[1].includes("$TargetCiRoot"), "the sweep parent list names both CI roots");
+  for (const leaf of ["reinstall-carry-*", "reinstall-linux-out-*", "linux-run-*", "reinstall-progress-*"]) {
+    assert.match(T, new RegExp(`GetDirectories\\(\\$sweepParent, '${leaf.replace(/[-*]/g, "\\$&")}'\\)`), `${leaf} is swept under both parents`);
+  }
+  assert.equal(/GetDirectories\(\$(?:CarryParent|InstalledCiRoot|TargetCiRoot|InstalledRoot|TargetRoot)/.test(T), false, "no sweep reads a single parent");
+  // the kept-root evidence pattern: both CI prefixes, nothing else
+  const lines = T.split(/\r?\n/).filter((l) => l.includes("resident-uninstalled-") && l.includes("[0-9a-f]{12}"));
+  const quoted = lines.flatMap((l) => [...l.matchAll(/'([^']*resident-uninstalled-[^']*)'/g)].map((m) => m[1]));
+  const accepts = quoted.map((p) => new RegExp(p)).filter((r) => r.test("C:\\ProgramData\\CluedIndependentCI\\resident-uninstalled-20261219T010203Z-0123456789ab"));
+  assert.ok(accepts.length >= 1, "a pattern takes the old prefix");
+  const rx = accepts[0];
+  assert.equal(rx.test("C:\\ProgramData\\WhimwrenIndependentCI\\resident-uninstalled-20261219T010203Z-0123456789ab"), true);
+  assert.equal(rx.test("C:\\ProgramData\\ThirdIndependentCI\\resident-uninstalled-20261219T010203Z-0123456789ab"), false);
+  assert.equal(rx.test("C:\\ProgramData\\CluedIndependentCI\\resident"), false);
+});
+
+test("delta1: ci-admission is carried only across two different roots, the baseline comes before staging, the out directory is the target CI root's", () => {
+  const T = read("reinstall/launcher/template.ps1");
+  const step = /function Step-CarryCiAdmission[\s\S]*?\n}/.exec(T);
+  assert.ok(step, "Step-CarryCiAdmission exists");
+  assert.match(step[0], /\$InstalledRoot -cne \$TargetRoot -and \$InstalledCiRoot -cne \$TargetCiRoot/, "only when the two roots differ");
+  assert.ok(step[0].includes("'secrets\\ci-admission.token'") && step[0].includes("'secrets\\ci-admission.connection.json'"));
+  assert.match(step[0], /Get-CiAdmissionTokenPin/);
+  assert.ok(T.includes("Step-TargetRootBaseline") && T.includes("Get-CiRootBaselineSddl"), "the target root's baseline step exists");
+  assert.ok(T.indexOf("$null = Step-TargetRootBaseline") > 0 && T.indexOf("$null = Step-TargetRootBaseline") < T.indexOf("$Stage = Step-Stage"), "before staging");
+  assert.ok(T.includes("(Split-Path -Parent $FleetOutDir) -cne $TargetCiRoot"), "the Linux out directory is under the target CI root");
+  assert.ok(!T.includes("(Split-Path -Parent $FleetOutDir) -cne $CarryParent"));
+});
+
+test("delta1: the spool baseline is the target CI root's, the installed spool the installed CI root's", () => {
+  const T = read("reinstall/launcher/template.ps1");
+  assert.match(T, /^\$InstalledSpool = Join-Path \$InstalledCiRoot 'formal-spool'$/m, "the installed node's spool is under the installed CI root");
+  assert.match(T, /^\$Spool = Join-Path \$TargetCiRoot 'formal-spool'$/m, "the new node's spool is under the target CI root");
+  const calls = (T.match(/Get-SpoolBaseline[^\n]*/g) ?? []).filter((l) => !l.startsWith("Get-SpoolBaseline([string]"));
+  assert.equal(calls.length, 1, "Get-SpoolBaseline has one caller");
+  assert.ok(calls[0].startsWith("Get-SpoolBaseline (Join-Path $Stage 'acl-model.json') $TargetCiRoot "), `given the target CI root (the new node's baseline): ${calls[0]}`);
+  const before = T.slice(T.indexOf("function Step-UninstallPreflight"), T.indexOf("function Step-Uninstall {"));
+  assert.ok(before.includes("Get-SpoolLeftovers $InstalledSpool") && before.includes("Get-SpoolRemainder $InstalledSpool $found"), "before the uninstall the installed spool is read");
+  assert.equal(before.includes("Get-SpoolLeftovers $Spool"), false, "the pre-uninstall inventory is not the target root's");
+});
+
+test("delta1: the registration and the equality tools take the new root beside the old one and name no third", async () => {
+  const { WINDOWS_SOURCE_MANIFESTS, WINDOWS_SOURCE_MANIFEST_NEW, WINDOWS_SOURCE_MANIFEST_OLD, resolveWindowsSourceManifest } =
+    await import("../registration/export-node-registration.mjs");
+  assert.deepEqual([...WINDOWS_SOURCE_MANIFESTS], [WINDOWS_SOURCE_MANIFEST_NEW, WINDOWS_SOURCE_MANIFEST_OLD]);
+  assert.equal(WINDOWS_SOURCE_MANIFEST_NEW, "C:\\ProgramData\\WhimwrenIndependentCI\\resident\\record\\source-manifest.json");
+  assert.equal(resolveWindowsSourceManifest((f) => f === WINDOWS_SOURCE_MANIFEST_NEW), WINDOWS_SOURCE_MANIFEST_NEW);
+  assert.equal(resolveWindowsSourceManifest((f) => f === WINDOWS_SOURCE_MANIFEST_OLD), WINDOWS_SOURCE_MANIFEST_OLD);
+  assert.equal(resolveWindowsSourceManifest((f) => f.includes("ThirdIndependentCI")), null);
+  for (const rel of ["reinstall/tools/file-locks.ps1", "reinstall/tools/upgrader-config.py", "reinstall/tools/pause-old-resident.py",
+    "reinstall/tools/export-role-image.ps1", "reinstall/rehearse.py", "reinstall/linux/tools/check-reinstall-history.py",
+    "reinstall/linux/finish-archive-import.py", "reinstall/launcher/expected-plan.ps1", "reinstall/launcher/finish-uninstall.ps1",
+    "registration/export-node-registration.ps1", "registration/export-node-registration.mjs"]) {
+    const text = read(rel);
+    assert.ok(text.includes("WhimwrenIndependentCI"), `${rel} knows the new root`);
+    assert.ok(text.includes("CluedIndependentCI"), `${rel} still knows the old root`);
+    assert.equal(/OtherIndependentCI|ThirdIndependentCI/.test(text), false, `${rel} names no third root`);
+  }
+});
+

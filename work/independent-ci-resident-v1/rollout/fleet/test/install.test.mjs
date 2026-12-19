@@ -616,7 +616,9 @@ test('H1 续期公开记录覆盖安装回执，prepare 将新指纹钉入 launc
       . ([scriptblock]::Create($fn.Extent.Text))
     }
     function Stop-Launch($code,$detail) { throw $code }
-    $CarryParent=$env:CARRY_ROOT; $UpgradeTokenTarget=$env:CARRY_FILE; $FleetUpgradeTokenFingerprint=$env:CARRY_PIN
+    # B7-delta1: the carry parent is the installed CI root; the installed and target roots are the same root here
+    $InstalledCiRoot=$env:CARRY_ROOT; $TargetCiRoot=$InstalledCiRoot; $InstalledRoot=Join-Path $InstalledCiRoot 'resident'; $TargetRoot=$InstalledRoot
+    $UpgradeTokenTarget=$env:CARRY_FILE; $FleetUpgradeTokenFingerprint=$env:CARRY_PIN
     $U8=$Strict8=New-Object Text.UTF8Encoding($false,$true)
     $StageSddl='D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;'+[Security.Principal.WindowsIdentity]::GetCurrent().User.Value+')'
     $Done=New-Object Collections.Generic.List[string]; $CarriedTokens=@{}

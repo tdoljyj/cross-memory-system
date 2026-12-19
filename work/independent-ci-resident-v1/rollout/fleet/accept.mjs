@@ -69,7 +69,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { acceptResourceOf, readFleet } from './accept-door.mjs';
-import { DEFAULT_ROOT } from './install.mjs';
+import { DEFAULT_ROOT, resolveInstalledRoot } from './install.mjs';
 import { OPEN_COMMAND_MS, READ_ACCEPTANCE_AGAIN, SEAL_INPUT_ERRORS, SEAL_UNREADABLE, WAIT_MAX_MINUTES, readRequest, seal } from './publish.mjs';
 import { Refused } from './ports.mjs';
 import { tagOf } from './universal.mjs';
@@ -419,7 +419,7 @@ async function contextOf(values, deps, started, lifeEnd) {
   }
   return { requestFile, request, started, lifeEnd, drillReceipt: values['drill-receipt'] ? path.resolve(values['drill-receipt']) : null,
     seal: deps.seal ?? sealOf(deps.sealOptions), upgrade: deps.upgrade ?? upgradeMain, readFleet: deps.readFleet ?? readFleetOf(deps.readStatus, now),
-    onPending: deps.onPending, sleep: deps.sleep ?? defaultSleep, now, root: deps.root ?? DEFAULT_ROOT, nodeWaitMinutes: deps.nodeWaitMinutes ?? NODE_WAIT_MINUTES };
+    onPending: deps.onPending, sleep: deps.sleep ?? defaultSleep, now, root: deps.root ?? (resolveInstalledRoot() ?? DEFAULT_ROOT), nodeWaitMinutes: deps.nodeWaitMinutes ?? NODE_WAIT_MINUTES };
 }
 
 export async function main(argv, deps = {}) {
