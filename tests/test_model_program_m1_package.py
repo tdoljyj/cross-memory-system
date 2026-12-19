@@ -4,6 +4,14 @@ import pathlib
 import unittest
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
+# B8-A3 transition: development/contracts/**/evidence/** moves to archive/development/contracts/**/evidence/**.
+# Accept either location, preferring the archived one when it exists.
+def located(rel):
+    for prefix in ('archive/',''):
+        candidate=ROOT/(prefix+rel)
+        if candidate.is_file():
+            return candidate
+    return ROOT/rel
 P=ROOT/'scripts/model-program/validate_m1_package_profile.py'
 s=importlib.util.spec_from_file_location('v',P);m=importlib.util.module_from_spec(s);s.loader.exec_module(m)
 
@@ -23,13 +31,13 @@ class M1PackageProfileTests(unittest.TestCase):
         self.assertTrue(p['network_budget_accounting']['fail_closed'])
 
     def test_profile001_closed_without_attempt(self):
-        c=json.loads((ROOT/'development/contracts/model-program/m1/evidence/M1PackageProfile001PreExecutionCloseout_20260918.json').read_text(encoding='utf-8'))
+        c=json.loads((located('development/contracts/model-program/m1/evidence/M1PackageProfile001PreExecutionCloseout_20260918.json')).read_text(encoding='utf-8'))
         self.assertEqual(c['attempt_accounting']['attempts_used'],0)
         self.assertFalse(c['execution_observation']['process_started'])
         self.assertFalse(c['execution_observation']['conversion_performed'])
 
     def test_profile002_pass_closeout_is_consumed(self):
-        c=json.loads((ROOT/'development/contracts/model-program/m1/evidence/M1PackageProfile002ExecutionCloseout_20260918.json').read_text(encoding='utf-8'))
+        c=json.loads((located('development/contracts/model-program/m1/evidence/M1PackageProfile002ExecutionCloseout_20260918.json')).read_text(encoding='utf-8'))
         self.assertEqual(c['result'],'PASS / CLUED_MODEL_M1_PKG_PROFILE_002_VARIANTS_PREPARED_AND_INTEGRITY_VERIFIED')
         self.assertEqual(c['attempt_accounting']['attempts_used'],1)
         self.assertFalse(c['attempt_accounting']['retry_under_same_profile_allowed'])
