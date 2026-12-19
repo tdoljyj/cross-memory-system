@@ -149,7 +149,7 @@ test('actual publication begin/finish evidence survives the recorder and binds N
   for(const revoked of [false,true]){
     const events=[],r=recorder(e=>events.push(e));let posted=null,patches=0;
     const fetchImpl=async(url,init={})=>{let body;
-      if(url.includes('/rpc/whimwren_work_verify_v1')){const input=JSON.parse(init.body).p_input;
+      if(url.includes('/rpc/clued_work_verify_v1')){const input=JSON.parse(init.body).p_input;
         body=input.action==='resolve_pr_claim'?{status:'ok',binding_status:'bound',reason:null,repository:env.GITHUB_REPOSITORY,pr_number:727,
           pr_ref:`${env.GITHUB_REPOSITORY}#727`,head_sha:head,base_sha:base,target_branch:'main',scope:'project:0597aa60-9b98-4da6-a4ab-63d7705b632f',task_id:uid(24),
           claim:{claim_id:claim,task_id:uid(24),context_key:'project:0597aa60-9b98-4da6-a4ab-63d7705b632f',fence:3,execution_epoch:3,lease_version:1,
@@ -203,7 +203,7 @@ const gitBlob=x=>createHash('sha1').update('blob '+Buffer.byteLength(x)+'\0').up
 const subject='891ea2e7a68e0a3201b64a8fd173f4d50a4c18dc';
 const holderEnv={...env,CLUED_CONTEXT_READ_TOKEN:'fixture-native-read'};
 const holderFetch=(fetchImpl,pr)=>async(url,init={})=>{
-  if(String(url).includes('/rest/v1/rpc/whimwren_work_verify_v1')){
+  if(String(url).includes('/rest/v1/rpc/clued_work_verify_v1')){
     const input=JSON.parse(init.body).p_input,id='10000000-0000-4000-8000-000000000001',scope='project:0597aa60-9b98-4da6-a4ab-63d7705b632f';
     assert.equal(input.action,'resolve_pr_claim');assert.equal(input.read_only,true);
     return Response.json({status:'ok',binding_status:'bound',reason:null,repository:env.GITHUB_REPOSITORY,pr_number:pr.number,

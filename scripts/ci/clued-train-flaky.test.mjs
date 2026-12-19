@@ -87,7 +87,7 @@ function harness(world, { pending = null, failRuns = false } = {}) {
   };
   const recorded = new Set();
   const rpc = async (name, input) => {
-    assert.equal(name, 'whimwren_work_verify_v1');
+    assert.equal(name, 'clued_work_verify_v1');
     rpcCalls.push(structuredClone(input));
     if (input.action === 'ci_flaky_pending') return { status: 'ok', pending: pending ?? input.sources.filter(s => !recorded.has(s)) };
     if (input.action === 'ci_flaky_record') {

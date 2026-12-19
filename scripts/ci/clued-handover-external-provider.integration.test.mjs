@@ -182,13 +182,13 @@ test('actual provider cumulative one-commit preflight, canonical-to-synthetic ma
     const pgInit={method:'POST',body:JSON.stringify({p_token_hash:sha(env.CLUED_CONTEXT_READ_TOKEN),p_input:canonicalInput})};
     const checkInit={method:'POST',body:JSON.stringify({name:'clued-admission-verified',head_sha:head,status:'completed',conclusion:'success'})};
     const happy=await construct(false);
-    const projected=await happy.fetchImpl('https://clued-handover-fixture.invalid/rest/v1/rpc/whimwren_work_verify_v1',pgInit);
+    const projected=await happy.fetchImpl('https://clued-handover-fixture.invalid/rest/v1/rpc/clued_work_verify_v1',pgInit);
     assert.equal(projected.status,200);assert.equal(queries.at(-1).values[1].claim_id,synthetic);assert.equal(canonicalInput.claim_id,claim);
     await happy.fetchImpl('https://api.github.com'+root+'/check-runs',checkInit);assert.equal(posts.length,1);
     await happy.fetchImpl('https://api.github.com'+root+'/installation',{method:'GET'});
     const happyReads=budget.count;
     const uncertain=await construct(true);
-    await uncertain.fetchImpl('https://clued-handover-fixture.invalid/rest/v1/rpc/whimwren_work_verify_v1',pgInit);
+    await uncertain.fetchImpl('https://clued-handover-fixture.invalid/rest/v1/rpc/clued_work_verify_v1',pgInit);
     await assert.rejects(uncertain.fetchImpl('https://api.github.com'+root+'/check-runs',checkInit),/controlled reply loss/);
     assert.equal(posts.length,2,'each constructed scenario issued exactly one mock check POST');
     await uncertain.fetchImpl('https://api.github.com'+root+'/commits/'+head+'/check-runs?filter=all&per_page=100&page=1',{method:'GET'});

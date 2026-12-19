@@ -17,7 +17,7 @@ function fixture({running=false,publication=false,markerVisible=true,failCheck=f
     calls.push({url:String(url),method,body});
     let data={},status=200;
     if(String(url).includes('/rest/v1/rpc/whimwren_work_claims_active_v1'))data={status:'ok',active_work_claims:[]};
-    else if(String(url).includes('/rest/v1/rpc/whimwren_work_verify_v1')){
+    else if(String(url).includes('/rest/v1/rpc/clued_work_verify_v1')){
       const input=body.p_input;
       if(input.action==='revocations_contexts')data={status:'ok',context_keys:['global'],next_cursor:null};
       else if(input.action==='revocations_list')data={status:'ok',revocations:[{outbox_id:'outbox',claim_id:'claim',

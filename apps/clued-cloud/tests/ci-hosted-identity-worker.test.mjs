@@ -39,7 +39,7 @@ function world(reply = { hosted_identity: 'ok', result: { status: 'ok', node_id:
   return { calls, db: () => calls.filter(each => each !== 'jwks'), fetchImpl };
 }
 const input = { action: 'hosted_train_command', command: { action: 'role_probe' } };
-async function call(w, bearer, { rpc = 'whimwren_work_verify_v1', method = 'POST' } = {}) {
+async function call(w, bearer, { rpc = 'clued_work_verify_v1', method = 'POST' } = {}) {
   const response = await m.handleCiHostedRpcV1(new Request(contract.endpoint + '/' + rpc, { method,
     headers: bearer ? { authorization: 'Bearer ' + bearer } : {}, body: method === 'POST' ? JSON.stringify({ p_input: input }) : undefined }),
     env, { fetchImpl: w.fetchImpl, now: () => NOW });
@@ -54,7 +54,7 @@ test('B8-C 双认：回执头新旧两个名字都发且值相同；导出名仍
   // 契约 json 的两个字段与代码常量一致（door_header 保持旧名）。
   assert.equal(m.CI_HOSTED_DOOR_HEADER, contract.door_header);
   assert.equal(m.CI_HOSTED_DOOR_HEADER_CURRENT, contract.door_header_current);
-  const post = (reply, status, headers) => m.handleCiHostedRpcV1(new Request(contract.endpoint + '/whimwren_work_verify_v1', { method: 'POST',
+  const post = (reply, status, headers) => m.handleCiHostedRpcV1(new Request(contract.endpoint + '/clued_work_verify_v1', { method: 'POST',
     headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ p_input: input }) }), env,
   { fetchImpl: world(reply, status).fetchImpl, now: () => NOW });
   const good = await token();
@@ -72,10 +72,10 @@ test('B8-C 双认：回执头新旧两个名字都发且值相同；导出名仍
 });
 
 test('路由：契约里的入口前缀归托管身份门，continuity 把它交给这个门', async () => {
-  assert.equal(m.isCiHostedRpcPath('/v1/ci/hosted/rpc/whimwren_work_verify_v1'), true);
+  assert.equal(m.isCiHostedRpcPath('/v1/ci/hosted/rpc/clued_work_verify_v1'), true);
   assert.equal(m.isCiHostedRpcPath('/v1/ci/node'), false);
   assert.deepEqual(contract.rpcs, [...contract.rpcs].sort());
-  assert.ok(contract.rpcs.includes('whimwren_work_verify_v1'));
+  assert.ok(contract.rpcs.includes('clued_work_verify_v1'));
   const continuity = await readFile(path.join(cloud, 'worker/continuity.ts'), 'utf8');
   assert.ok(continuity.includes('  if (isCiHostedRpcPath(pathname)) return handleCiHostedRpcV1(request, env);\n'));
 });
@@ -106,7 +106,7 @@ test('合法令牌：恰打一次数据库，只带验过的固定声明，原�
   const reply = await call(w, await token());
   assert.deepEqual([reply.status, reply.door, reply.body], [200, '1', { status: 'ok', node_id: 'n' }]);
   assert.deepEqual(w.db(), [{ url: 'https://db.example.test/rest/v1/rpc/whimwren_ci_hosted_rpc_v1', authorization: 'Bearer gw', apikey: 'pk',
-    body: { p_claims: passedOn, p_rpc: 'whimwren_work_verify_v1', p_input: input } }]);
+    body: { p_claims: passedOn, p_rpc: 'clued_work_verify_v1', p_input: input } }]);
   await call(w, await token());
   assert.equal(w.calls.filter(each => each === 'jwks').length, 1);
 });

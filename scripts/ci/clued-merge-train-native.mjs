@@ -19,11 +19,11 @@
 // Only one answer means "not on duty": Native's admission_binding_required (no ci-admission role on this Binding).
 import { createHash } from 'node:crypto';
 
-export const TOUCH_RPC = 'whimwren_work_merge_slot_touch_v1';
-export const ADOPT_RPC = 'whimwren_work_claim_adopt_v1';
-export const RETURN_RPC = 'whimwren_work_merge_slot_return_v1';
-export const VERIFY_RPC = 'whimwren_work_verify_v1';
-export const LIFECYCLE_RPC = 'whimwren_work_pr_lifecycle_report_v1';
+export const TOUCH_RPC = 'clued_work_merge_slot_touch_v1';
+export const ADOPT_RPC = 'clued_work_claim_adopt_v1';
+export const RETURN_RPC = 'clued_work_merge_slot_return_v1';
+export const VERIFY_RPC = 'clued_work_verify_v1';
+export const LIFECYCLE_RPC = 'clued_work_pr_lifecycle_report_v1';
 export const KEEPALIVE_ACTION = 'merge_queue_keepalive';
 export const WATERMARK_ACTION = 'train_sweep_watermark';
 export const NODES_STATUS_ACTION = 'ci_nodes_status';

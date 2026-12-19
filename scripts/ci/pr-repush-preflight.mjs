@@ -140,7 +140,7 @@ export async function main(argv = process.argv.slice(2), ports = defaultPorts, o
       try {
         // A binding projection is identity only; obtain the ordinary Native
         // read's full live write_set before making a non-mutating union plan.
-        const response=await cluedRpc(ports.fetchImpl,env,ports.workspace,'whimwren_work_verify_v1',
+        const response=await cluedRpc(ports.fetchImpl,env,ports.workspace,'clued_work_verify_v1',
           {scope:binding.scope,claim_id:binding.claim.claim_id});
         const current=response.body?.claim;
         if(response.status!==200||response.body?.status!=='ok'||response.body?.verdict!=='ADMITTED'

@@ -195,7 +195,7 @@ const CLAIM_BASE = "c".repeat(40);
 const TIP = "7".repeat(39) + "6";
 // The public project values are read from the repository file, never copied here.
 const PUBLIC = resolvePublicSupabaseConfig({}, ROOT);
-const RPC_URL = `${PUBLIC.url}/rest/v1/rpc/whimwren_work_verify_v1`;
+const RPC_URL = `${PUBLIC.url}/rest/v1/rpc/clued_work_verify_v1`;
 const EPOCH_URL = RPC_URL;
 
 test("Kooyumi check contexts keep the trusted App, workflow path and technical job ID", () => {
@@ -378,11 +378,11 @@ test("Native project binding and custom Supabase URL govern despite explanatory 
     [FILES]: files,
     [COMMIT]: { body: { commit: { message: `feat: x\n\nClued-Work-Claim: ${CLAIM.toUpperCase()}\nClued-Work-Scope: ${scope}\n` } } },
     [COMPARE]: { body: { status: "identical" } },
-    [`POST ${custom}/rest/v1/rpc/whimwren_work_verify_v1#resolve_pr_claim`]: call => {
+    [`POST ${custom}/rest/v1/rpc/clued_work_verify_v1#resolve_pr_claim`]: call => {
       const value = bindingPayload(call.body.p_input);
       return { body: { ...value, scope, claim: { ...value.claim, context_key: scope } } };
     },
-    [`POST ${custom}/rest/v1/rpc/whimwren_work_verify_v1`]: { body: { ...admittedPayload,
+    [`POST ${custom}/rest/v1/rpc/clued_work_verify_v1`]: { body: { ...admittedPayload,
       claim: { ...admittedPayload.claim, context_key: scope } } },
   });
   const outcome = await evaluateIn({ env: env({ CLUED_SUPABASE_URL: `${custom}/`, CLUED_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_x" }), event: event(), eventName: "pull_request", fetchImpl });
@@ -511,7 +511,7 @@ test("enforced: fail closed on missing token, missing RPC, refused Binding, reje
   const base = { [FILES]: files };
   const run = (extra, overrides = {}) => evaluateIn({ env: env(overrides), event: withClaim(), eventName: "pull_request", fetchImpl: fakeFetch({ ...base, ...extra }).fetchImpl });
   await assert.rejects(run({}, { CLUED_CONTEXT_READ_TOKEN: "" }), /CLUED_CONTEXT_READ_TOKEN is not set/);
-  await assert.rejects(run({ [VERIFY]: { status: 404, body: { code: "PGRST202", message: "Could not find the function public.whimwren_work_verify_v1" } } }), /is not deployed \(404: code=PGRST202/);
+  await assert.rejects(run({ [VERIFY]: { status: 404, body: { code: "PGRST202", message: "Could not find the function public.clued_work_verify_v1" } } }), /is not deployed \(404: code=PGRST202/);
   await assert.rejects(run({ [VERIFY]: { status: 400, body: { code: "P0001", message: "binding_not_found" } } }), /refused the verification request \(400: code=P0001 message=binding_not_found\)/);
   await assert.rejects(run({ [VERIFY]: { status: 200, body: { status: "rejected", error_code: "work_claim_id_invalid" } } }), /error_code=work_claim_id_invalid/);
   await assert.rejects(run({ [VERIFY]: { status: 502, body: null, headers: { server: "cloudflare", "cf-ray": "abc-SEA" } } }), /returned 502: \[server=cloudflare cf-ray=abc-SEA\]/);
@@ -3871,7 +3871,7 @@ test("github read retry (Task 6c49037d): 408/429/500/502/503/504 and network err
   ({ fetchImpl, calls } = scriptedFetch([502, 200]));
   const wrapped = withGithubReadRetry(fetchImpl, { GITHUB_API_URL: API }, { sleep: async () => {} });
   assert.equal((await wrapped(`${API}/repos/o/r/x`, { method: "POST" })).status, 502);
-  assert.equal((await wrapped(`${PUBLIC.url}/rest/v1/rpc/whimwren_work_verify_v1`, { method: "GET" })).status, 200);
+  assert.equal((await wrapped(`${PUBLIC.url}/rest/v1/rpc/clued_work_verify_v1`, { method: "GET" })).status, 200);
   assert.equal(calls.length, 2);
   // Wrapping twice does not multiply the attempts; the pause scales with CLUED_GITHUB_RETRY_BASE_MS.
   ({ fetchImpl, calls } = scriptedFetch([502]));
@@ -5575,7 +5575,7 @@ test("S9: every read of the admission mode reports the visibility of the reposit
   assert.deepEqual(sent, []);
   await assert.rejects(() => admissionModule.readAdmissionMode({ env: asked, workspace: dir, subject: { scope: MODE_SCOPE, repository_id: 4242 }, fetchImpl }), /admission mode/);
   assert.deepEqual(sent, [{ action: "admission_mode", scope: MODE_SCOPE, repository_id: 4242, visibility: "private" }]);
-  assert.match(urls[0], /\/rest\/v1\/rpc\/whimwren_work_verify_v1$/);
+  assert.match(urls[0], /\/rest\/v1\/rpc\/clued_work_verify_v1$/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -5701,7 +5701,7 @@ test("T1 transient: resolve_pr_claim answers 503 once, then the binding; the sam
   const resolves = verifyCalls(result.calls, "resolve_pr_claim");
   assert.equal(resolves.length, 2);
   assert.deepEqual(resolves[1].body, resolves[0].body, "the body is sent again unchanged");
-  assert.ok(result.errors.includes("::notice title=transient-retry::whimwren_work_verify_v1 resolve_pr_claim HTTP 503 → 第 2 次成功"), result.errors.join("\n"));
+  assert.ok(result.errors.includes("::notice title=transient-retry::clued_work_verify_v1 resolve_pr_claim HTTP 503 → 第 2 次成功"), result.errors.join("\n"));
 });
 
 test("T2 transient: resolve_pr_claim fails on the network once (fetch failed), then the head is ADMITTED", async () => {
@@ -5787,7 +5787,7 @@ test("T7 guard: a 400 with a PostgREST code and a rejected envelope are final at
   }
   // An action without server-side replay evidence is never repeated (the admission mode read: PLAN §6, no server definition found).
   const { fetchImpl, calls } = fakeFetch({ [VERIFY]: { status: 503, body: null } });
-  const reply = await admissionModule.cluedRpc(fetchImpl, env(), ROOT, "whimwren_work_verify_v1", { action: "admission_mode", scope: "global" });
+  const reply = await admissionModule.cluedRpc(fetchImpl, env(), ROOT, "clued_work_verify_v1", { action: "admission_mode", scope: "global" });
   assert.deepEqual([reply.status, calls.length], [503, 1]);
 });
 
@@ -5802,7 +5802,7 @@ test("6c49037d single layer: cluedRpc under the node's withReadRetry asks a head
     { sleep: async (ms) => { outerSleeps.push(ms); }, readPost: nativeReadPost(base) });
   // The controller's commandFetch spreads the options before it calls the wrapper; the marker must survive that.
   const commandFetch = (url, opts) => outer(url, { ...opts });
-  const reply = await admissionModule.cluedRpc(commandFetch, env(), ROOT, "whimwren_work_verify_v1", { scope: "global", claim_id: "c" });
+  const reply = await admissionModule.cluedRpc(commandFetch, env(), ROOT, "clued_work_verify_v1", { scope: "global", claim_id: "c" });
   assert.deepEqual([reply.status, calls, outerSleeps], [503, 3, []]);
 });
 
@@ -5834,10 +5834,10 @@ test("hosted identity: with GitHub's identity variables and no token, cluedRpc s
   assert.deepEqual([admissionModule.HOSTED_IDENTITY_ENDPOINT, admissionModule.HOSTED_IDENTITY_AUDIENCE, [...(admissionModule.HOSTED_IDENTITY_RPCS ?? [])]],
     [contract.endpoint, contract.audience, contract.rpcs]);
   const w = hostedWorld({ hosted: { body: { status: "ok" } } });
-  const reply = await admissionModule.cluedRpc(w.fetchImpl, hostedEnv(1, { CLUED_CONTEXT_READ_TOKEN: undefined }), ROOT, "whimwren_work_verify_v1", modeInput);
+  const reply = await admissionModule.cluedRpc(w.fetchImpl, hostedEnv(1, { CLUED_CONTEXT_READ_TOKEN: undefined }), ROOT, "clued_work_verify_v1", modeInput);
   assert.deepEqual([reply.status, reply.body], [200, { status: "ok" }]);
   assert.deepEqual(w.calls, [{ kind: "proof", audience: contract.audience, authorization: "Bearer request-token" },
-    { kind: "hosted", url: `${contract.endpoint}/whimwren_work_verify_v1`, authorization: `Bearer ${w.proof}`, body: { p_input: modeInput } }]);
+    { kind: "hosted", url: `${contract.endpoint}/clued_work_verify_v1`, authorization: `Bearer ${w.proof}`, body: { p_input: modeInput } }]);
 });
 
 test("hosted identity: the token is sent only when the door answers that nothing ran; every other answer is final", async () => {
@@ -5848,7 +5848,7 @@ test("hosted identity: the token is sent only when the door answers that nothing
     [5, { status: 500, body: null }, 0],
     [6, { status: 200, door: true, body: { status: "rejected", error_code: "admission_binding_required" } }, 0]]) {
     const w = hostedWorld({ hosted, token: { body: { via: "token" } } });
-    const reply = await admissionModule.cluedRpc(w.fetchImpl, hostedEnv(n), ROOT, "whimwren_work_verify_v1", modeInput);
+    const reply = await admissionModule.cluedRpc(w.fetchImpl, hostedEnv(n), ROOT, "clued_work_verify_v1", modeInput);
     assert.equal(w.calls.filter((c) => c.kind === "token").length, tokenCalls, JSON.stringify(hosted));
     assert.equal(w.calls.filter((c) => c.kind === "hosted").length, 1, JSON.stringify(hosted));
     assert.deepEqual(reply.body, tokenCalls ? { via: "token" } : hosted.body, JSON.stringify(hosted));

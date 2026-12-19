@@ -28,7 +28,7 @@ async function pageAll(fetchImpl,env,token,route,key) {
   throw new Error('GitHub listing exceeded its bound');
 }
 async function command(fetchImpl,env,workspace,input) {
-  const reply=await cluedRpc(fetchImpl,env,workspace,'whimwren_work_verify_v1',input);
+  const reply=await cluedRpc(fetchImpl,env,workspace,'clued_work_verify_v1',input);
   if(reply.status!==200||!reply.body||!['ok','committed'].includes(reply.body.status))throw new Error('Clued revocation admission unavailable: '+reply.detail+(reply.body?.error_code?' '+reply.body.error_code:''));
   return reply.body;
 }
