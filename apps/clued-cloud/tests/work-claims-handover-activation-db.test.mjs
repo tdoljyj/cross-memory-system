@@ -130,7 +130,7 @@ test('qualified activation drains legacy execution, preserves private holder and
     // f6c8dcd7（PLAN-f6c8dcd7-A2 §3，方案 A）：网页交接当场出文字并签发钥匙，不再等撤销队列；接手不产生新的待办行。
     const realHandover=await handover(next.claim.claim_id);
     assert.equal(realHandover.result.status,'committed');
-    assert.match(realHandover.result.lease_key,/^clued_lk_[0-9a-f]{64}$/);
+    assert.match(realHandover.result.lease_key,/^whimwren_lk_[0-9a-f]{64}$/);
     assert.equal((await state(next.claim.claim_id)).execution_handover_pending,false,'the handover clears the flag on the spot');
     assert.deepEqual((await admin.query(`select
       (select count(*) from whimwren_private.work_claim_handover_deliveries_v1 where claim_id=$1 and delivered_at is null)::int pending_deliveries,

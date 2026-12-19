@@ -46,11 +46,11 @@ function schemaPatterns(value, found = []) {
 }
 
 // N3: the delegated OAuth grant check and the Worker Binding rules accept both
-// prefixes; a wrong length or wrong alphabet is still refused, and issuance is
-// unchanged in this release (PR-3b switches it).
+// prefixes; a wrong length or wrong alphabet is still refused. From PR-3b the
+// Worker issues the new prefix (see N9).
 test("N3 Binding credential rules accept both prefixes and keep issuance", async () => {
   assert.deepEqual([...prefix.BINDING_TOKEN_PREFIXES], ["whimwren_bnd_", "clued_bnd_"]);
-  assert.equal(prefix.ISSUED_BINDING_TOKEN_PREFIX, "clued_bnd_");
+  assert.equal(prefix.ISSUED_BINDING_TOKEN_PREFIX, "whimwren_bnd_");
   for (const token of [`clued_bnd_${"a".repeat(64)}`, `whimwren_bnd_${"a".repeat(64)}`]) {
     assert.equal(prefix.BND_HEX_RE.test(token), true, `${token.slice(0, 12)}: grant props check must accept it`);
     assert.equal(prefix.BND_TOKEN_RE.test(token), true, `${token.slice(0, 12)}: Bearer check must accept it`);
@@ -71,8 +71,9 @@ test("N3 Binding credential rules accept both prefixes and keep issuance", async
   const oauth = await readFile(path.join(root, "worker/delegated-oauth.ts"), "utf8");
   assert.match(oauth, /BND_HEX_RE\.test\(props\.bindingToken\)/, "checkBinding must use the dual-prefix rule");
   assert.doesNotMatch(oauth, /\^clued_bnd_/, "no bare single-prefix check may remain in delegated-oauth.ts");
-  assert.match(oauth, /const bindingToken = `clued_bnd_\$\{randomHex\(\)\}`;/,
-    "issuance still uses the old prefix in PR-3a (PR-3b switches it)");
+  assert.match(oauth, /const bindingToken = `\$\{ISSUED_BINDING_TOKEN_PREFIX\}\$\{randomHex\(\)\}`;/,
+    "issuance must read the shared issued prefix (whimwren_bnd_ from PR-3b)");
+  assert.doesNotMatch(oauth, /`clued_bnd_\$\{/, "no old-prefix issuance literal may remain in delegated-oauth.ts");
 });
 
 // N4: the published lease_key and p5 session patterns accept both prefixes and
@@ -88,18 +89,14 @@ test("N4 lk and p5s schemas and the storage work_claim check accept both prefixe
     const p5 = patterns.filter(pattern => pattern.includes("_p5s_"));
     assert.ok(lk.length >= 1, "the lease_key pattern must be published");
     assert.ok(p5.length >= 1, "the p5 session pattern must be published");
+    // Every published lease_key pattern accepts both prefixes: the old one that
+    // existing keys carry, and whimwren_lk_ which the database issues after
+    // PR-3b (worker/work-claims.ts publishes the shared dual-prefix rule).
     for (const pattern of lk) {
       const rule = new RegExp(pattern);
       assert.equal(rule.test(`clued_lk_${"a".repeat(64)}`), true, `${pattern} must keep accepting the old prefix`);
+      assert.equal(rule.test(`whimwren_lk_${"b".repeat(64)}`), true, `${pattern} must accept the new prefix`);
       assert.equal(rule.test(`clued_lk_${"a".repeat(63)}`), false, `${pattern} must refuse 63 hex`);
-    }
-    // The storage work_claim schema is the lease_key rule PR-3a widened; the
-    // work-claims tool schemas stay old-prefix only this round (work-claims.ts
-    // is owned by the in-flight PR, see the PR-3a report).
-    assert.ok(lk.some(pattern => new RegExp(pattern).test(`whimwren_lk_${"b".repeat(64)}`)),
-      "a published lease_key pattern must accept the new prefix");
-    for (const pattern of lk.filter(pattern => new RegExp(pattern).test(`whimwren_lk_${"b".repeat(64)}`))) {
-      const rule = new RegExp(pattern);
       assert.equal(rule.test(`whimwren_lk_${"a".repeat(63)}`), false, `${pattern} must refuse 63 hex under the new prefix`);
       assert.equal(rule.test(`whimwren_lk_${"g".repeat(64)}`), false, `${pattern} must refuse non-hex`);
     }
@@ -134,6 +131,9 @@ test("N5 every database-issued credential prefix is classified", async () => {
   const classes = prefix.CREDENTIAL_PREFIX_CLASSES;
   assert.deepEqual([...classes.dualAccepted].sort(), ["bnd", "lk", "p5s", "ses"]);
   assert.deepEqual([...classes.nodeSidePendingB7].sort(), ["brh", "brl", "ci", "hbc", "hbt", "rfo"]);
+  // PR-3c switched these one-time prefixes in the same migration as PR-3b
+  assert.deepEqual([...classes.oneTimeRenamed].sort(), ["apc", "ogr", "wch"]);
+  assert.deepEqual([...classes.oneTimePendingB8].sort(), ["cft", "cpt", "cwt", "inv", "oaa", "srp", "wce", "wcm"]);
   assert.equal(prefix.CREDENTIAL_PREFIXES.length, 21, "the inventory holds every issued credential prefix once");
   assert.equal(new Set(prefix.CREDENTIAL_PREFIXES).size, prefix.CREDENTIAL_PREFIXES.length);
   const classified = new Set(prefix.CREDENTIAL_PREFIXES);
@@ -141,6 +141,18 @@ test("N5 every database-issued credential prefix is classified", async () => {
   assert.deepEqual([...found].filter(name => !classified.has(name)), [],
     "an unclassified credential prefix appeared in the migrations: classify it in credential-prefix.ts");
   for (const name of ["ses", "lk", "p5s", "bnd"]) assert.ok(found.has(name), `${name} is issued by the database`);
+});
+
+// N9 (PR-3b): the published discovery metadata names the new prefix as the one
+// issued from now on and keeps the old prefix in the accepted list.
+test("N9 discovery metadata publishes whimwren_bnd_ as the issued prefix", async () => {
+  const worker = await loadContinuityWorker();
+  const response = await worker.fetch(new Request("https://clued.example.invalid/v1/continuity/bootstrap", { method: "GET" }), allFlags, {});
+  assert.equal(response.status, 200, "the bootstrap discovery document must be served");
+  const auth = (await response.json()).authentication;
+  assert.equal(auth.binding_token_prefix, "whimwren_bnd_", "binding_token_prefix must be the issued prefix");
+  assert.deepEqual([...auth.binding_token_prefixes_accepted], ["whimwren_bnd_", "clued_bnd_"],
+    "both prefixes stay accepted until B8");
 });
 
 // N1 and N2 drive the continuity.ts prefix branches themselves. The upstream
