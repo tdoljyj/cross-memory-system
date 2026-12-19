@@ -8,7 +8,7 @@ import { storageConnectionsTool } from './storage-connections';
 import { OWNER_REQUEST_TOOL } from './owner-requests';
 import { permissionDenial, permissionDenialResult } from './permission-guidance';
 import { canonicalToolName } from './tool-names';
-import { BND_HEX_RE } from './credential-prefix';
+import { BND_HEX_RE, ISSUED_BINDING_TOKEN_PREFIX } from './credential-prefix';
 import { mcpProfileEmailSnapshot, mcpProfileTool, type McpProfile } from './mcp-profile';
 
 const SCOPES = ['context:read', 'context:write', 'audit:read'];
@@ -254,7 +254,7 @@ async function consentRoute(request: Request, env: DelegatedOAuthEnv): Promise<R
     return json({ redirect_url: terminalRedirect(pending.auth, 'access_denied') });
   }
   if (body.action !== 'approve' || !Array.isArray(body.selected) || !body.selected.length || !LIFETIME_DAYS.includes(Number(body.days))) return json({ error: '请选择至少一项权限和有效期。' }, 400);
-  const bindingToken = `clued_bnd_${randomHex()}`;
+  const bindingToken = `${ISSUED_BINDING_TOKEN_PREFIX}${randomHex()}`;
   const expiresAt = new Date(Date.now() + Number(body.days) * 86400000).toISOString();
   const approved = await rpc(env, token, 'clued_authorization_approve_v12', {
     p_issuer_hash: await hash(env.WHIMWREN_AUTHORIZATION_ISSUER_TOKEN!), p_request_id: prepared.request_id,

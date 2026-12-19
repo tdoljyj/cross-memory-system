@@ -1,4 +1,11 @@
-// 489152fa B6 PR-3a (task 738ae4ea): credential prefixes, acceptance only.
+// 489152fa B6 PR-3a (task 738ae4ea) + PR-3b/3c: credential prefixes.
+// PR-3a test: after 20261219000000 no live function keeps a single-prefix ses or
+// lk format check. PR-3b test (N7/N8 below): after 20261219020000 the live
+// issuing literals of ses, lk, p5s and the one-time wch/oaa/ogr/apc are
+// `whimwren_`, while headless bnd is still issued as `clued_bnd_`.
+// Real PostgreSQL cluster fixture (same shape as the other *-db tests): no fake
+// regex evaluator and no fake catalog.
+// (The first line of the original file is kept for the earlier test below.)
 // N6: after the 20261219000000 acceptance migration no live database function
 // keeps a single-prefix ses or lk format check; the check each function now
 // carries accepts a `whimwren_`-prefixed token and still refuses a 63-hex one.
@@ -101,6 +108,92 @@ test('credential prefix acceptance (20261219000000): live ses and lk checks acce
           assert.equal(row.matched, expected, `${rule} must ${expected ? 'accept' : 'refuse'} ${token.slice(0, 16)}...`);
         }
       }
+    }
+  } finally {
+    for (const client of clients.reverse()) await client.end().catch(() => {});
+    await stopCluster(server);
+    await removeTestDirectory(directory);
+  }
+});
+
+// N7 (PR-3b) + N8 (headless bnd guard): the issuing migration switches the
+// literals the database issues. Directory driven: read every live function.
+const ISSUE_MIGRATION = '20261219020000_whimwren_credential_prefix_issue_v1.sql';
+// PR-3b: ses, lk, p5s; PR-3c: one-time wch, ogr, apc (`oaa` has no live issuer).
+const SWITCHED = ['ses', 'lk', 'p5s', 'wch', 'ogr', 'apc'];
+// Deliberately not switched here (see the migration header and the rename map).
+const KEPT_OLD = ['bnd', 'inv', 'cft', 'cpt', 'cwt', 'wce', 'wcm', 'srp', 'ci', 'hbt', 'hbc', 'brl', 'brh', 'rfo'];
+
+test('credential prefix issuance (20261219020000): switched literals issue whimwren_, headless bnd stays clued_', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-credential-prefix-issue-db-'));
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: hex(),
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
+    onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
+  });
+  const clients = [];
+  try {
+    await startCluster(server);
+    const admin = server.getPgClient();
+    clients.push(admin);
+    await admin.connect();
+    await admin.query(`create role anon nologin; create role authenticated nologin;
+      create role service_role nologin bypassrls; create role authenticator nologin noinherit;
+      create schema auth; create schema extensions; create extension pgcrypto with schema extensions;
+      create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,
+        banned_until timestamptz,deleted_at timestamptz);
+      create function auth.uid() returns uuid language sql stable as
+        $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+      create function auth.jwt() returns jsonb language sql stable as
+        $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
+      grant usage on schema auth,extensions to anon,authenticated,service_role;
+      grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
+
+    const migrations = (await fs.readdir(path.join(root, 'supabase/migrations')))
+      .filter((name) => name.endsWith('.sql')).sort();
+    assert.ok(migrations.includes(ISSUE_MIGRATION), `${ISSUE_MIGRATION} must exist`);
+    assert.ok(migrations.indexOf(ISSUE_MIGRATION) > migrations.indexOf(MIGRATION),
+      'the issuing migration must come after the acceptance migration');
+    for (const name of migrations) {
+      try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
+      catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
+    }
+
+    const defs = (await admin.query(`
+      select p.proname, pg_get_functiondef(p.oid) as def
+      from pg_proc p
+      where p.pronamespace in (select oid from pg_namespace where nspname = any ($1))
+        and p.prokind in ('f', 'p')
+        and not exists (select 1 from pg_depend d
+          where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')`,
+    [SCHEMAS])).rows;
+    assert.ok(defs.length > 100, `the fixture applied the whole chain (${defs.length} functions visible)`);
+
+    // N7: every switched prefix is issued as whimwren_ and no live function
+    // keeps the old issuing literal.
+    for (const kind of SWITCHED) {
+      const oldLiteral = `'clued_${kind}_'`;
+      const issue = new RegExp(`'whimwren_${kind}_'\\s*\\|\\|`);
+      assert.deepEqual(defs.filter((row) => row.def.includes(oldLiteral)).map((row) => row.proname), [],
+        `no live function may still issue ${oldLiteral}`);
+      const issuing = defs.filter((row) => issue.test(row.def)).map((row) => row.proname);
+      assert.ok(issuing.length >= 1, `the database must issue 'whimwren_${kind}_'|| from this migration on`);
+      // the issued literal still produces a token the dual check accepts
+      const token = `whimwren_${kind}_${'a'.repeat(64)}`;
+      const matched = (await admin.query(`select ($1::text ~ $2::text) as ok`,
+        [token, kind === 'p5s' ? '^whimwren_p5s_[0-9a-f]{64}$' : `^(?:clued|whimwren)_${kind}_[0-9a-f]{64}$`])).rows[0].ok;
+      assert.equal(matched, true, `the ${kind} issuing shape must match the live format rule`);
+    }
+
+    // N8: headless bnd is not switched in this release, and the other prefixes
+    // outside PR-3b/3c keep their old issuing literal.
+    assert.ok(defs.some((row) => row.def.includes(`'clued_bnd_'`)),
+      'headless binding issuance must still issue clued_bnd_ (B7 switches it with the node side)');
+    assert.deepEqual(defs.filter((row) => row.def.includes(`'whimwren_bnd_'`)).map((row) => row.proname), [],
+      'the database must not issue whimwren_bnd_ before B7');
+    for (const kind of KEPT_OLD) {
+      assert.deepEqual(defs.filter((row) => row.def.includes(`'whimwren_${kind}_'`)).map((row) => row.proname), [],
+        `the database must not issue 'whimwren_${kind}_' yet`);
     }
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});

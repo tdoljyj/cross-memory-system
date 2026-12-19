@@ -21,7 +21,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
 const sha256 = (text) => crypto.createHash('sha256').update(text, 'utf8').digest('hex');
-const KEY = /^clued_lk_[0-9a-f]{64}$/;
+const KEY = /^whimwren_lk_[0-9a-f]{64}$/;
 
 
 test('work claims: a private lease key lets another Binding of the same user renew or release',
