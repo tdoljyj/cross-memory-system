@@ -15,6 +15,25 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const LEGACY = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'main-entry-legacy.json'), 'utf8')).files;
 const SCRIPT = /\.(?:mjs|cjs|js)$/;
+// B8-A1 的 14 个位置已收尾，只认 archive/ 一个位置；下列双认（locationsOf）只给 A2/A3 过渡用。
+export const ARCHIVED_LOCATIONS = [];
+// B8-A2 过渡：legacy/local-memory-engine-vnext2/** 逐段挪进 archive/。
+// B8-A3 过渡：work/** 里除三个仍被 CI 引用的工作目录以外的全部子目录、development/authority-index/**、
+// development/projections/**（multitrack 不挪）、development/contracts/**/evidence/** 逐段挪进 archive/。
+// 同 #1840：逐文件判断，新旧两个位置互为同义位置。
+const STAYING_WORK = ['work/independent-ci-resident-v1/', 'work/actions-hosted-migration/', 'work/ci-required-tests-v1/'];
+const insideArchivedLocation = (bare) => ARCHIVED_LOCATIONS.some((place) => (place.endsWith('/') ? bare.startsWith(place) : bare === place))
+  || bare.startsWith('legacy/local-memory-engine-vnext2/')
+  || (bare.startsWith('work/') && !STAYING_WORK.some((place) => bare.startsWith(place)))
+  || bare.startsWith('development/authority-index/')
+  || (bare.startsWith('development/projections/') && !bare.startsWith('development/projections/multitrack/'))
+  || (bare.startsWith('development/contracts/') && bare.includes('/evidence/'));
+export function locationMirror(file) {
+  const archived = file.startsWith('archive/');
+  const bare = archived ? file.slice('archive/'.length) : file;
+  return insideArchivedLocation(bare) ? (archived ? bare : 'archive/' + file) : null;
+}
+const locationsOf = (file) => [file, locationMirror(file)].filter(Boolean);
 
 // A line that compares argv[1] with something (the module's own URL, or a constant made from it) without
 // resolving links on either side. A file that also names import.meta.url is one that decides by itself whether it is the entry point.
@@ -55,12 +74,13 @@ test('no script decides by itself that it is the entry point with a comparison a
       return false; // tracked but not in this work tree
     }
   }).sort();
-  // B8-A1 收尾：清单只登记 archive/ 位置，检出路径逐字对比。
-  const listed = new Set(LEGACY);
+  // B8-A1 收尾：A1 的 14 个位置只认 archive/（locationsOf 只给出它自己，逐字对比）；
+  // A2/A3 的过渡位置新旧互为同义位置，清单条目与检出路径按 locationsOf 互认。
+  const listed = new Set(LEGACY.flatMap(locationsOf));
   const foundSet = new Set(found);
   assert.deepEqual(found.filter((file) => !listed.has(file)), [],
     'use `if (import.meta.main)` (Node 22.18 and later) so the script also runs behind a link; a new file may not use the comparison');
-  assert.deepEqual(LEGACY.filter((file) => !foundSet.has(file)), [],
+  assert.deepEqual(LEGACY.filter((file) => !locationsOf(file).some((place) => foundSet.has(place))), [],
     'these listed files no longer use the comparison (or are gone): remove them from scripts/ci/main-entry-legacy.json');
 });
 

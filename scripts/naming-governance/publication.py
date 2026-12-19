@@ -29,8 +29,19 @@ POLICY_CONTRACT = "clued.phase2.publication-policy/v1"
 ACTIVATION_CONTRACT = "clued.phase2.activation-reference/v1"
 EXECUTION_CONTRACT = "clued.phase2.ci-execution/v1"
 TARGET = Path("development/authority-index/phase2/Activation.json")
-# B8-A1 已归档：artifacts/clued-validation/** 整体挪进 archive/ 下。
+# B8-A1 已归档：artifacts/clued-validation/** 整体挪进 archive/ 下，回执目录只认 archive/ 这一个位置。
 RECEIPTS = Path("archive/artifacts/clued-validation/phase2-publication-receipts")
+# B8-A1 的 14 个位置已收尾，只认 archive/；下面的双认只给 A2/A3 过渡用。
+# B8-A3 过渡：development/authority-index/** 可能还在原处，也可能已挪进 archive/（逐文件判断）。
+# 激活文件所在目录先找 archive/ 下的同义位置，不存在再用旧位置；旧位置常量 TARGET 保留。
+ARCHIVED_TARGET = Path("archive") / TARGET
+
+
+def target_file(repo_root):
+    root = Path(repo_root)
+    return ARCHIVED_TARGET if (root / ARCHIVED_TARGET.parent).exists() else TARGET
+
+
 SOURCE_INDEX = "development/authority-index/phase2/SourceIndex.json"
 GATES = ("candidate_identity", "manifest_integrity", "provenance", "product_increment_input")
 BASE_CORE = {"public-mcp-protocol", "public-mcp-behavior", "gitleaks", "trivy"}
@@ -502,8 +513,12 @@ def validate(policy, api, selector):
     }
 
 
-def target_path(repo_root, relative_path=TARGET):
+def target_path(repo_root, relative_path=None):
     root = Path(repo_root).resolve(strict=True)
+    # B8-A3 过渡：未显式给出相对路径时按 target_file 解析，与 publication_directories 同一条规则，
+    # 保证读取（read_activation）、持锁目录与落盘目标（_publish_guarded）永远落在同一目录。
+    if relative_path is None:
+        relative_path = target_file(root)
     target = root / relative_path
     for item in (target, *target.parents):
         if item == root:
@@ -548,7 +563,8 @@ def publication_directories(repo_root):
     root = Path(repo_root).resolve(strict=True)
     handles, held = [], set()
     try:
-        for relative_dir in (TARGET.parent, RECEIPTS):
+        target_relative = target_file(root)
+        for relative_dir in (target_relative.parent, RECEIPTS):
             chain = [root]
             for part in relative_dir.parts:
                 chain.append(chain[-1] / part)
@@ -568,7 +584,7 @@ def publication_directories(repo_root):
                 need(directory.resolve().is_relative_to(root), "publication directory escape")
                 held.add(directory)
         # All ancestors are now stable, including both final output parents.
-        target_path(root)
+        target_path(root, target_relative)
         target_path(root, RECEIPTS)
         yield root
     finally:

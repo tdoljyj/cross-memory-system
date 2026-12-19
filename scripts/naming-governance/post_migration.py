@@ -76,16 +76,22 @@ def inspect_installation(repo, freeze_path, expected_freeze):
                            'expected': item['sha256'], 'actual': actual})
     # These three existing TM17-19 namespaces have a frozen initial file set.
     # The sole additional derived activation reference is verified by publication.py.
+    # B8-A3 transition: under archive/ the same namespaces may have been moved,
+    # so each namespace is scanned at both its old and archived location, new first.
     for prefix in ['development/contracts/phase2', 'development/projections/phase2', 'development/authority-index/phase2']:
-        directory = location(root, prefix)
-        if not directory.is_dir():
+        existing = [candidate for candidate in (location(root, 'archive/' + prefix), location(root, prefix))
+                    if candidate.is_dir()]
+        if not existing:
             errors.append({'code': 'MISSING_GOVERNANCE_NAMESPACE', 'path': prefix})
             continue
-        for path in directory.rglob('*'):
-            name = path.relative_to(root).as_posix()
-            location(root, name)
-            if path.is_file() and name not in expected_paths and name != 'development/authority-index/phase2/Activation.json':
-                errors.append({'code': 'UNREGISTERED_GOVERNANCE_WRITE', 'path': name})
+        for directory in existing:
+            for path in directory.rglob('*'):
+                name = path.relative_to(root).as_posix()
+                location(root, name)
+                if (path.is_file() and name not in expected_paths
+                        and name not in ('development/authority-index/phase2/Activation.json',
+                                         'archive/development/authority-index/phase2/Activation.json')):
+                    errors.append({'code': 'UNREGISTERED_GOVERNANCE_WRITE', 'path': name})
     return {'type': 'Phase2PostMigrationFileBoundaryEvidence', 'status': 'FAIL' if errors else 'PASS',
             'exit_code': 1 if errors else 0, 'observed_at': datetime.now(timezone.utc).isoformat(),
             'freeze_sha256': expected_freeze, 'execution_inputs_sha256': ref['sha256'],

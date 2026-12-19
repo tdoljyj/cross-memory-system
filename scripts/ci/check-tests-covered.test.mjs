@@ -130,6 +130,30 @@ test('B8-A1 收尾：封存条目只认 archive/ 位置，旧位置再出现文�
   [`${old}: no required suite runs it and scripts/ci/ci-uncovered-tests.json does not list it`]);
 });
 
+// B8-A2/A3 过渡：legacy/local-memory-engine-vnext2/**、work/**（除三个仍被 CI 引用的工作目录）、
+// development/authority-index/**、development/projections/**（multitrack 不挪）、development/contracts/**/evidence/**
+// 逐段挪进 archive/。同一文件可能在旧位置也可能已在新位置，其余位置的路径（三个 work 目录、multitrack、非 evidence 合同）只有自己。
+test('B8-A2/A3 过渡：新旧位置各一条，只有这些位置有同义位置', (t) => {
+  const moved = ['work/successor-reviewer/x.test.mjs', 'legacy/local-memory-engine-vnext2/tests/y_test.py',
+    'development/authority-index/phase2/z.test.mjs', 'development/projections/phase2/p.test.mjs',
+    'development/contracts/context-authorization/evidence/q.test.mjs'];
+  for (const file of moved) assert.deepEqual(covered.locationsOf(file), [file, 'archive/' + file], file);
+  const staying = ['work/independent-ci-resident-v1/test/a.test.mjs', 'work/actions-hosted-migration/independent-ci-v1/t/b.test.mjs',
+    'work/ci-required-tests-v1/t/c.test.mjs', 'development/projections/multitrack/tests/d.test.mjs',
+    'development/contracts/information-flow/vendored/t/e.test.mjs'];
+  for (const file of staying) assert.deepEqual(covered.locationsOf(file), [file], file);
+  // 旧位置与 archive/ 位置互为同义：archive/ 下的条目也指回旧位置。
+  for (const file of moved) assert.deepEqual(covered.locationsOf('archive/' + file), ['archive/' + file, file], file);
+  // 清单里新旧两条，文件只在其中一个位置（未挪 / 已挪）都认。
+  const old = 'work/successor-reviewer/verify-issued-documents.test.mjs';
+  const pair = [entry(old, { kind: 'archive' }), entry('archive/' + old, { kind: 'archive' })];
+  const baseline = { base: 'b1', table: { schema: SHRINKS, tests: [entry(old, { kind: 'archive' })] }, files: ['t/a.test.mjs', old] };
+  assert.deepEqual(fixture(t, { 't/a.test.mjs': '', ['archive/' + old]: '' },
+    { table: { schema: SHRINKS, tests: pair }, baseline }).problems, []);
+  assert.deepEqual(fixture(t, { 't/a.test.mjs': '', [old]: '' },
+    { table: { schema: SHRINKS, tests: pair }, baseline }).problems, []);
+});
+
 test('the repository as committed: every test file runs in a required suite or is listed with its kind, reason and Task', () => {
   const result = coverage({ root: ROOT });
   assert.deepEqual(result.problems, []);

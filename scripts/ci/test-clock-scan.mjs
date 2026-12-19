@@ -33,6 +33,26 @@ export const DEBT_FILE = 'config/test-clock-debt.txt';
 export const ALLOW_FILE = 'scripts/ci/test-clock-allow.json';
 export const ALLOW_KINDS = Object.freeze(['sleep', 'elapsedMs', 'child-timeout', 'ps', 'py']);
 export const RECORD_SHOWN = 20;
+// B8-A1 的 14 个位置已收尾，清单与基准只认 archive/ 一个位置；下列双认（locationsOf）只给 A2/A3 过渡用。
+export const ARCHIVED_LOCATIONS = [];
+// B8-A2 过渡：legacy/local-memory-engine-vnext2/** 逐段挪进 archive/。
+// B8-A3 过渡：work/** 里除三个仍被 CI 引用的工作目录以外的全部子目录、development/authority-index/**、
+// development/projections/**（multitrack 不挪）、development/contracts/**/evidence/** 逐段挪进 archive/。
+// 同 #1840：逐文件判断，新旧两个位置互为同义位置。
+const STAYING_WORK = ['work/independent-ci-resident-v1/', 'work/actions-hosted-migration/', 'work/ci-required-tests-v1/'];
+const insideArchivedLocation = (bare) => ARCHIVED_LOCATIONS.some((place) => (place.endsWith('/') ? bare.startsWith(place) : bare === place))
+  || bare.startsWith('legacy/local-memory-engine-vnext2/')
+  || (bare.startsWith('work/') && !STAYING_WORK.some((place) => bare.startsWith(place)))
+  || bare.startsWith('development/authority-index/')
+  || (bare.startsWith('development/projections/') && !bare.startsWith('development/projections/multitrack/'))
+  || (bare.startsWith('development/contracts/') && bare.includes('/evidence/'));
+export function locationMirror(file) {
+  const archived = file.startsWith('archive/');
+  const bare = archived ? file.slice('archive/'.length) : file;
+  return insideArchivedLocation(bare) ? (archived ? bare : 'archive/' + file) : null;
+}
+export const locationsOf = (file) => [file, locationMirror(file)].filter(Boolean);
+
 // Test code: what the guard treats as test code (a *.test.* file or a file under a test, tests or fixtures directory), plus
 // Python and PowerShell test files.
 const TEST_DIR = /(^|\/)(tests?|fixtures|evals)\//;
@@ -241,14 +261,19 @@ export function debtVerdict({ root, base, git = spawnSync, untracked = true } = 
     }
   }
   const listed = new Set(head.files);
-  const baseTexts = baseList ? readAtCommit(root, base, head.files.filter((file) => baseList.includes(file)), { git }) : new Map();
   const baseSet = new Set(baseList ?? []);
+  // B8-A3 过渡：基准里的同义位置（旧位置或 archive/）；基准文本按旧路径读。A1 的位置已收尾，locationsOf 只给出它自己。
+  const atBase = (file) => (baseSet.has(file) ? file : locationsOf(file).find((place) => baseSet.has(place)) ?? file);
+  const baseTexts = baseList ? readAtCommit(root, base, [...new Set(head.files.map(atBase).filter((place) => baseSet.has(place)))], { git }) : new Map();
   for (const file of head.files) {
-    if (baseList && !baseSet.has(file)) {
+    const before = atBase(file);
+    if (baseList && !baseSet.has(before)) {
       problems.push(`${file}: test-clock debt grew (the base commit's ${DEBT_FILE} does not list it); fix the test instead`);
       continue;
     }
-    const found = scanOf(file);
+    // 文件可能在同义的另一位置（旧位置或 archive/）。
+    const live = locationsOf(file).find((place) => read(place) !== null) ?? file;
+    const found = scanOf(live);
     if (!found) {
       problems.push(`${file}: listed in ${DEBT_FILE} but not a test file here; remove the line`);
       continue;
@@ -257,14 +282,14 @@ export function debtVerdict({ root, base, git = spawnSync, untracked = true } = 
     if (hits === 0) {
       // A test that runs a listed helper's use carries that debt too (the guard lets the helper through only for a listed
       // test): its line stays while it imports a listed file with a use, and goes once that file is clear.
-      if (!importsDebt(file, { read, listed, hitsOf: (other) => debtHits(scanOf(other) ?? {}) })) {
+      if (!importsDebt(live, { read, listed, hitsOf: (other) => debtHits(scanOf(other) ?? {}) })) {
         problems.push(`${file}: no real-clock use left; remove the line from ${DEBT_FILE}`);
       }
       continue;
     }
-    if (typeof baseTexts.get(file) === 'string') {
-      const before = debtHits(scanSource(baseTexts.get(file), testFileKind(file)));
-      if (hits > before) problems.push(`${file}: real-clock uses grew from ${before} to ${hits}; a listed file only sheds them`);
+    if (typeof baseTexts.get(before) === 'string') {
+      const had = debtHits(scanSource(baseTexts.get(before), testFileKind(file)));
+      if (hits > had) problems.push(`${file}: real-clock uses grew from ${had} to ${hits}; a listed file only sheds them`);
     }
   }
   const allowText = read(ALLOW_FILE);
@@ -308,7 +333,9 @@ export function debtListOf(root, { git = spawnSync } = {}) {
     }
   };
   const hit = new Set(testFiles(root, { git }).filter((file) => debtHits(scanSource(read(file), testFileKind(file))) > 0));
-  const borrowers = parseDebt(read(DEBT_FILE) ?? '').files.filter((file) => !hit.has(file) && testFileKind(file)
+  // B8-A3 过渡：清单行可能指向同义的另一位置；按文件实际所在的位置读（A1 的位置只有 archive/ 一个）。
+  const liveOf = (file) => locationsOf(file).find((place) => read(place) !== null) ?? file;
+  const borrowers = parseDebt(read(DEBT_FILE) ?? '').files.map(liveOf).filter((file) => !hit.has(file) && testFileKind(file)
     && importsDebt(file, { read, listed: hit, hitsOf: () => 1 }));
   return [...hit, ...borrowers].sort();
 }

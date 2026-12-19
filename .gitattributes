@@ -34,6 +34,30 @@ work/env-order-repair-external-preparation/prepare-grr.mjs -text
 work/env-order-repair-external-preparation/dependencies.mjs -text
 work/env-order-repair-stop/coordinate-stop.mjs -text
 work/env-order-repair-stop/stop-ready-launcher.mjs -text
+# B8-A3 过渡：下面 22 个 work/ 下的文件随 work/** 逐段挪进 archive/（三个仍被 CI 引用的 work/ 目录不挪），
+# 两个位置都保留同样的 -text 规则，免得挪动后重新规范行尾改了字节。
+archive/work/original-input-capacity-successor-preparation/PublisherChecks.json -text
+archive/work/env-order-repair-external-preparation/original_input_publisher.candidate.py -text
+archive/work/env-order-repair-external-preparation/publish-original-inputs.candidate.py -text
+archive/work/env-order-repair-pipe/message.mjs -text
+archive/work/env-order-repair-pipe/deliver.mjs -text
+archive/work/env-order-repair-pipe/sha256.mjs -text
+archive/work/env-order-repair-pipe/stderr-archive.mjs -text
+archive/work/env-order-repair-pipe/read-output.mjs -text
+archive/work/env-order-repair-pipe/ready-loader.mjs -text
+archive/work/env-order-repair-pipe/launcher.mjs -text
+archive/work/env-order-repair-pipe/tool-entry.functions.js -text
+archive/work/env-order-repair-external-preparation/coordinate-measurements.mjs -text
+archive/work/env-order-repair-external-preparation/wrap-observations.mjs -text
+archive/work/env-order-repair-external-preparation/publication-observations.mjs -text
+archive/work/env-order-repair-external-preparation/component-readback.mjs -text
+archive/work/env-order-repair-external-preparation/result-materials.mjs -text
+archive/work/env-order-repair-external-preparation/assemble-results.mjs -text
+archive/work/env-order-repair-external-preparation/prepare-reservation.mjs -text
+archive/work/env-order-repair-external-preparation/prepare-grr.mjs -text
+archive/work/env-order-repair-external-preparation/dependencies.mjs -text
+archive/work/env-order-repair-stop/coordinate-stop.mjs -text
+archive/work/env-order-repair-stop/stop-ready-launcher.mjs -text
 archive/scripts/phase2-qualification/RuntimeMaterialPreparation/env-order-repair-successor/preentry-skill-qualification.json -text
 archive/scripts/phase2-qualification/RuntimeMaterialPreparation/env-order-repair-successor/GateDefinitionCandidate.json -text
 archive/scripts/phase2-qualification/RuntimeMaterialPreparation/env-order-repair-successor/RegistrySuccessorCandidate.json -text
@@ -61,6 +85,13 @@ work/recovery-root9/postbudget-cas-p3/reserve_gate.seq102-inheritance.full.templ
 work/recovery-root9/stage2a/runtime-function-patch.UNSEALED.sql -text
 work/recovery-root9/stage2c/root9_apply_once.sealed.sql -text
 work/recovery-root9/stage2c/runtime-series-guard.sealed.fragment.sql -text
+# B8-A3 过渡：上面 6 个 work/recovery-root9/** 文件逐段挪进 archive/ 后同样保留 -text（钉住的 sha256 才对得上）。
+archive/work/recovery-root9/postbudget-cas-p3/postbudget_root9_cas.template.sql -text
+archive/work/recovery-root9/postbudget-cas-p3/reserve_gate.seq102-inheritance.cas-wrapper.template.sql -text
+archive/work/recovery-root9/postbudget-cas-p3/reserve_gate.seq102-inheritance.full.template.sql -text
+archive/work/recovery-root9/stage2a/runtime-function-patch.UNSEALED.sql -text
+archive/work/recovery-root9/stage2c/root9_apply_once.sealed.sql -text
+archive/work/recovery-root9/stage2c/runtime-series-guard.sealed.fragment.sql -text
 scripts/ci/clued-handover-external-source-pins.json -text
 
 # Preserve exact independently reviewed bytes pinned by the formal CI installation.

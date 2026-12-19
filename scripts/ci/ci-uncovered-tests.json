@@ -153,6 +153,12 @@
       "reason": "授权合同证据包里的测试与测试脚本副本（含 *-test.mjs 两个），字节随证据封存，不是活代码"
     },
     {
+      "path": "archive/development/contracts/context-authorization/evidence/**",
+      "kind": "archive",
+      "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
+      "reason": "B8-A3 过渡：同上一条，旧路径挪进 archive/ 后的位置；新旧位置任一存在即可，旧条目保留到收尾 PR"
+    },
+    {
       "path": "archive/docs/execution-plans/phase2-structure-governance/step12-migration-20260907/execution-payload/**",
       "kind": "archive",
       "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
@@ -253,6 +259,12 @@
       "kind": "archive",
       "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
       "reason": "封存的旧代码目录（legacy），不再维护，测试从没在必需检查里跑；整目录是否删除另议"
+    },
+    {
+      "path": "archive/legacy/**",
+      "kind": "archive",
+      "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
+      "reason": "B8-A2 过渡：同上一条，旧路径挪进 archive/ 后的位置；新旧位置任一存在即可，旧条目保留到收尾 PR"
     },
     {
       "path": "scripts/ci/self-hosted/resource-maintenance/test_maintenance.py",
@@ -819,6 +831,12 @@
       "kind": "unsorted",
       "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
       "reason": "从没在必需检查里跑过，红绿未知；C4：逐个定，活的进套件，死的删"
+    },
+    {
+      "path": "archive/work/successor-reviewer/verify-issued-documents.test.mjs",
+      "kind": "unsorted",
+      "task": "700f2b68-b355-4edb-95c1-be97f04ea8de",
+      "reason": "B8-A3 过渡：同上一条，work/successor-reviewer/** 挪进 archive/ 后的位置；新旧位置任一存在即可，旧条目保留到收尾 PR"
     }
   ],
   "platformGaps": []

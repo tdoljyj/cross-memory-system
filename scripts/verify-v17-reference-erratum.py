@@ -12,6 +12,44 @@ from pathlib import Path, PurePosixPath
 # B8-A1 已归档：封存材料只位于 archive/ 下。erratum 里记的 original_zip 路径是挪移前的，按 archive/ 下解析。
 ERRATUM = 'archive/docs/execution-plans/kernel-phase2-closeout-20260908/V17-ReferenceErratum.json'
 ARCHIVE = Path('archive')
+# B8-A1 的 14 个位置已收尾，只认 archive/ 一个位置（下面列表为空）；双认只给 A2/A3 过渡用。
+ARCHIVED_LOCATIONS = ()
+
+
+# B8-A2/A3 过渡：legacy/local-memory-engine-vnext2/**、work/** 里除三个仍被 CI 引用的工作目录以外的全部子目录、
+# development/authority-index/**、development/projections/**（multitrack 不挪）、development/contracts/**/evidence/**
+# 也逐段挪进 archive/（逐文件判断）。下面的 covered 判定照 #1840 同一写法扩到这几棵树。
+STAYING_WORK = ('work/independent-ci-resident-v1/', 'work/actions-hosted-migration/', 'work/ci-required-tests-v1/')
+
+
+def archived_location(bare: str) -> bool:
+    if any(bare.startswith(place) if place.endswith('/') else bare == place for place in ARCHIVED_LOCATIONS):
+        return True
+    if bare.startswith('legacy/local-memory-engine-vnext2/'):
+        return True
+    if bare.startswith('work/') and not any(bare.startswith(place) for place in STAYING_WORK):
+        return True
+    if bare.startswith('development/authority-index/'):
+        return True
+    if bare.startswith('development/projections/') and not bare.startswith('development/projections/multitrack/'):
+        return True
+    return bare.startswith('development/contracts/') and '/evidence/' in bare
+
+
+def resolve_archived(repo: Path, raw_path: str) -> Path:
+    """Return the path of `raw_path`: A1 的位置只认 archive/<bare>；A2/A3 过渡位置 archive/ 与旧位置都认（archive first）。"""
+    bare = raw_path[len('archive/'):] if raw_path.startswith('archive/') else raw_path
+    covered = archived_location(bare)
+    candidates = [ARCHIVE / bare, Path(bare)] if covered else [ARCHIVE / bare]
+    root = repo.resolve()
+    # A1 的材料只认 archive/ 下的位置：跑出 archive/ 的路径直接按越界拒绝（A2/A3 的旧位置仍按仓库根判断）。
+    if not covered and not (repo / candidates[0]).resolve().is_relative_to((repo / ARCHIVE).resolve()):
+        raise ValueError('archive path outside repository')
+    for candidate in candidates:
+        resolved = (repo / candidate).resolve()
+        if resolved.is_relative_to(root) and resolved.exists():
+            return resolved
+    return (repo / candidates[0]).resolve()
 
 
 def digest(data: bytes) -> str:
@@ -25,8 +63,8 @@ def verify(repo: Path, correction: dict) -> dict:
 
     require(correction['schema_version'] == 'clued.v17.reference-erratum/1', 'wrong erratum schema')
     source = correction['original_zip']
-    archive_path = (repo / ARCHIVE / source['path']).resolve()
-    require(archive_path.is_relative_to((repo / ARCHIVE).resolve()), 'archive path outside repository')
+    archive_path = resolve_archived(repo, source['path'])
+    require(archive_path.is_relative_to(repo.resolve()), 'archive path outside repository')
     raw = archive_path.read_bytes()
     require(len(raw) == source['bytes'] and digest(raw) == source['sha256'], 'original archive changed')
     with zipfile.ZipFile(archive_path) as archive:
@@ -90,7 +128,7 @@ def main() -> int:
     parser.add_argument('--erratum', type=Path)
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
-    path = args.erratum or args.repo / ERRATUM
+    path = args.erratum or resolve_archived(args.repo, ERRATUM)
     try:
         result = verify(args.repo, json.loads(path.read_text(encoding='utf-8')))
         result['erratum_sha256'] = digest(path.read_bytes())
