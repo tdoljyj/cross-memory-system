@@ -234,7 +234,7 @@ test("Owner list uses the existing authenticated connection RPC and never a prov
     assert.equal(u.origin, env.SUPABASE_URL);
     assert.equal(new Headers(init.headers).get("authorization"), "Bearer owner-jwt");
     if (u.pathname === "/auth/v1/user") return Response.json({ id: owner });
-    assert.equal(u.pathname, "/rest/v1/rpc/clued_storage_native_recovery_v1");
+    assert.equal(u.pathname, "/rest/v1/rpc/whimwren_storage_native_recovery_v1");
     const input = JSON.parse(init.body).p_input; calls.push(input);
     assert.deepEqual(input, { action: "recovery_list", connection_id: ref.connection_id });
     return Response.json({ status: "ok", connection_id: ref.connection_id, execution_permitted: false,

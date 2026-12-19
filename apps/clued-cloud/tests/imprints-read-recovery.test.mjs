@@ -41,7 +41,7 @@ test("actual SDK server200/body interruption becomes status0 and the actual impr
   const sdk = createClient("https://fixture.invalid", "sb_publishable_fixture", {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { async fetch(url) {
-      assert.equal(String(url), "https://fixture.invalid/rest/v1/rpc/clued_imprint_read_v1", "all real network is refused");
+      assert.equal(String(url), "https://fixture.invalid/rest/v1/rpc/whimwren_imprint_read_v1", "all real network is refused");
       if (++calls === 1) return new Response(new ReadableStream({ start(stream) {
         stream.error(new DOMException("CREDENTIAL_TOKEN_SENTINEL/private body", "AbortError"));
       } }), { status: 200, headers: { "content-type": "application/json" } });

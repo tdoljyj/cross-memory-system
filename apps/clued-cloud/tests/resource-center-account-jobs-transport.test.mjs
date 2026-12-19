@@ -31,7 +31,7 @@ test("submit/status route hashes Binding and never supplies an owner or service 
     assert.equal(result.status, 200); assert.equal(result.headers.get("cache-control"), "no-store");
     assert.equal((await result.json()).execution_permitted, false);
     assert.equal(calls.length, 1);
-    assert.equal(calls[0].url, env.SUPABASE_URL + "/rest/v1/rpc/clued_storage_jobs_v1");
+    assert.equal(calls[0].url, env.SUPABASE_URL + "/rest/v1/rpc/whimwren_storage_jobs_v1");
     assert.deepEqual(calls[0].body, { p_token_hash: createHash("sha256").update(token).digest("hex"), p_input: input });
     assert.equal(calls[0].headers.get("authorization"), "Bearer test-worker-gateway");
   } finally { globalThis.fetch = before; }
@@ -58,7 +58,7 @@ test("V2 job routing is fixed by server configuration and never retries through 
     assert.equal(result.status, 403);
     assert.equal((await result.text()).includes("private-v2-failure"), false);
     assert.equal(calls.length, 1);
-    assert.equal(calls[0].url, env.SUPABASE_URL + "/rest/v1/rpc/clued_storage_jobs_router_v2");
+    assert.equal(calls[0].url, env.SUPABASE_URL + "/rest/v1/rpc/whimwren_storage_jobs_router_v2");
     assert.deepEqual(calls[0].body, { p_token_hash: createHash("sha256").update(token).digest("hex"), p_input: input });
   } finally { globalThis.fetch = before; }
 });
@@ -72,7 +72,7 @@ test("qualified submit schedules only fixed issuer execution; status reads never
   globalThis.fetch=async(url,init)=>{
     const body=JSON.parse(init.body);calls.push({url:String(url),body});
     if(String(url).endsWith('/clued_storage_jobs_v1'))return Response.json({...ref,status:'queued',execution_permitted:false});
-    assert.equal(String(url),env.SUPABASE_URL+'/rest/v1/rpc/clued_storage_cloud_worker_v1');
+    assert.equal(String(url),env.SUPABASE_URL+'/rest/v1/rpc/whimwren_storage_cloud_worker_v1');
     assert.equal(body.p_issuer_hash,createHash('sha256').update(secret).digest('hex'));
     if(body.p_input.action==='recovery_load')return Response.json({error:'not_recoverable'},{status:403});
     assert.deepEqual(body.p_input,{...ref,action:'load'});
@@ -96,7 +96,7 @@ test("V2 cloud dispatch never retries a failed account job through the legacy ex
   globalThis.fetch = async (url, init) => {
     calls.push({ url: String(url), body: JSON.parse(init.body) });
     if (String(url).endsWith("/clued_storage_jobs_router_v2")) return Response.json({ ...ref, status: "queued", execution_permitted: false });
-    assert.equal(String(url), env.SUPABASE_URL + "/rest/v1/rpc/clued_storage_cloud_worker_router_v2");
+    assert.equal(String(url), env.SUPABASE_URL + "/rest/v1/rpc/whimwren_storage_cloud_worker_router_v2");
     return Response.json({ message: "private-v2-denial", code: "42501" }, { status: 403 });
   };
   try {
@@ -121,7 +121,7 @@ test("with a job queue binding, submit enqueues the exact job and the consumer r
   globalThis.fetch = async (url, init) => {
     const body = JSON.parse(init.body); calls.push({ url: String(url), body });
     if (String(url).endsWith("/clued_storage_jobs_v1")) return Response.json({ ...ref, status: "queued", execution_permitted: false });
-    assert.equal(String(url), env.SUPABASE_URL + "/rest/v1/rpc/clued_storage_cloud_worker_v1");
+    assert.equal(String(url), env.SUPABASE_URL + "/rest/v1/rpc/whimwren_storage_cloud_worker_v1");
     if (body.p_input.action === "recovery_load") return Response.json({ error: "not_recoverable" }, { status: 403 });
     assert.deepEqual(body.p_input, { ...ref, action: "load" });
     return Response.json({ ...ref, contract: "clued.storage-job-execution/1", owner_id: "30000000-0000-4000-8000-000000000001",

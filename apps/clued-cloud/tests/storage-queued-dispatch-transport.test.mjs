@@ -57,7 +57,7 @@ test("a missing gateway dispatches nothing and never falls back to the publishab
 test("the sweep calls only the fixed RPC with the issuer; dispatch is asked for only with the executor switch", async () => {
   const bodies = []; let reply = { status: "ok", settled: 1, jobs: [], root_busy: 2 };
   await withFetch(async (url, init) => {
-    assert.equal(String(url), env.SUPABASE_URL + "/rest/v1/rpc/clued_storage_queued_sweep_v1");
+    assert.equal(String(url), env.SUPABASE_URL + "/rest/v1/rpc/whimwren_storage_queued_sweep_v1");
     const headers = new Headers(init.headers);
     assert.equal(headers.get("authorization"), "Bearer test-worker-gateway"); assert.equal(headers.get("apikey"), "fixture-public-key");
     assert.equal(init.redirect, "manual"); assert.equal(init.method, "POST");

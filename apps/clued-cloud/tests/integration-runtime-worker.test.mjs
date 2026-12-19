@@ -154,7 +154,7 @@ test('contract delivery: every successful MCP and HTTP resume reports source ide
   const sha256 = crypto.createHash('sha256').update(source).digest('hex');
   const mocked = mockFetch((rpc) => {
     if (rpc === 'clued_mcp_restore') return Response.json({ status: 'restored', version: 1, session_token: 'fixture-session', snapshot: {} });
-    if (rpc === 'clued_work_claims_active_v1') return Response.json({ status: 'ok', active_work_claims: [] });
+    if (rpc === 'whimwren_work_claims_active_v1') return Response.json({ status: 'ok', active_work_claims: [] });
     throw new Error(`unexpected RPC ${rpc}`);
   });
   try {

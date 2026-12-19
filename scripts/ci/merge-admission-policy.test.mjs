@@ -398,10 +398,10 @@ function scriptFor(layer, scenario, { policyFileAtHead = null } = {}) {
       status: "completed", conclusion: "success", app: { id: s.historicalCheckApp ?? ADMISSION_APP_ID } }] })],
     ["GET", `${API}/repos/o/r/commits/${HEAD}`, () => ({ sha: HEAD, commit: { message: "x" }, parents: commits[HEAD].map((sha) => ({ sha })) })],
     ["GET", `${API}/repos/o/r/commits/${EARLIER}`, () => ({ sha: EARLIER, commit: { message: "x" }, parents: commits[EARLIER].map((sha) => ({ sha })) })],
-    ["POST", `${CLUED}/rest/v1/rpc/clued_work_verify_v1`, (body) => body.p_input.action === "resolve_pr_claim"
+    ["POST", `${CLUED}/rest/v1/rpc/whimwren_work_verify_v1`, (body) => body.p_input.action === "resolve_pr_claim"
       ? bindingReply(body.p_input, claim, s.bindingMissing) : ({ status: "ok", verdict: s.verdict, reasons: s.reasons,
       paths_outside_write_set: s.reasons.includes("paths_outside_write_set") ? [files[0].filename] : [], verified_at: "2026-10-08T02:30:00Z", claim })],
-    ["POST", `${CLUED}/rest/v1/rpc/clued_owner_grant_admission_door_v1`, (body) => {
+    ["POST", `${CLUED}/rest/v1/rpc/whimwren_owner_grant_admission_door_v1`, (body) => {
       const granted = body.p_input.resources[0] === `repo:o/r/${EARLIER}` ? s.carried : s.grant;
       return { status: "ok", admitted: granted, grant: granted ? { grant_id: "g-1" } : null, owner_request: granted ? null : { confirm_path: "/owner/confirm/1" } };
     }],
@@ -539,8 +539,8 @@ test("advise: an unbound PR is advised after Native resolution without a full CI
   const { outcome, calls } = await judge({ table: RECOMMENDED_POLICY_TEXT, state: "efficiency", layer: "code", scenario: "claim_missing" });
   assert.equal(outcome.verdict, "ADMITTED");
   assert.ok(outcome.notices.some((notice) => notice.startsWith("claim_advisory_missing:")));
-  assert.equal(calls.filter((call) => call.url.endsWith("/clued_work_verify_v1")).length, 1);
-  assert.equal(calls.find((call) => call.url.endsWith("/clued_work_verify_v1")).body.p_input.action, "resolve_pr_claim");
+  assert.equal(calls.filter((call) => call.url.endsWith("/whimwren_work_verify_v1")).length, 1);
+  assert.equal(calls.find((call) => call.url.endsWith("/whimwren_work_verify_v1")).body.p_input.action, "resolve_pr_claim");
   assert.deepEqual([outcome.merge_slot.state, outcome.merge_slot.observed], ["not_required", "missing"]);
   assert.match(mergeSlotCheck({ admitted: true, state: "not_required", mode: outcome.admission_mode.label }).title, /^not_required\(code, efficiency\)$/);
   // A claim that does not admit the pull request: its reasons become notices.
@@ -578,7 +578,7 @@ test("display-name migration preserves historical Owner Grant revalidation witho
 
 test("frozen: every head needs its own Owner Grant, never carried over, and auto-merge fails the merge slot", async () => {
   const { outcome, calls } = await judge({ state: "frozen", layer: "code", scenario: "ok" });
-  const door = calls.filter((call) => call.url.endsWith("/clued_owner_grant_admission_door_v1"));
+  const door = calls.filter((call) => call.url.endsWith("/whimwren_owner_grant_admission_door_v1"));
   assert.equal(door.length, 1, "asked once, for the head, with no carry-over lookup");
   assert.deepEqual(door[0].body.p_input.resources, [`repo:o/r/${HEAD}`]);
   assert.match(door[0].body.p_input.note, /merge admission is frozen, so this code-layer change of 1 path\(s\) needs an Owner Grant too/);
@@ -632,7 +632,7 @@ test("policy file: a pull request whose head's policy would not load, or that re
     const { outcome, calls } = await judge({ state: "normal", layer: "protected", scenario, policyFileAtHead: head });
     assert.deepEqual([outcome.admitted, outcome.verdict], [false, "REJECTED"], name);
     assert.match(outcome.reasons.find((reason) => reason.startsWith("policy_file_")), reason, name);
-    const verify = calls.find((call) => call.url.endsWith("/clued_work_verify_v1") && call.body.p_input.action !== "resolve_pr_claim");
+    const verify = calls.find((call) => call.url.endsWith("/whimwren_work_verify_v1") && call.body.p_input.action !== "resolve_pr_claim");
     assert.equal(verify.body.p_input.head_sha, undefined, `${name}: verified read-only, so the claim is not bound`);
   }
 });
@@ -717,7 +717,7 @@ test("visibility: the summary leads with the mode and its rules; the outputs and
     const target = String(url);
     if (init.method === "POST" && target.endsWith("/check-runs") && !/^whimwren-/.test(JSON.parse(init.body).name)) posts.push(JSON.parse(init.body));
     let body, status = 200;
-    if (target.includes("/rest/v1/rpc/clued_work_verify_v1")) {
+    if (target.includes("/rest/v1/rpc/whimwren_work_verify_v1")) {
       const input = JSON.parse(init.body).p_input;
       if (input.action === 'resolve_pr_claim') body = bindingReply(input, {
         claim_id: CLAIM, task_id: '00000000-0000-4000-8000-000000000901', context_key: 'global',

@@ -112,18 +112,18 @@ export const informationFlowTools = [
 ] as const;
 
 export const informationFlowRpcByTool = {
-  clued_intake_submit: "clued_intake_submit",
-  clued_intake_list: "clued_intake_list",
-  clued_intake_withdraw: "clued_intake_withdraw",
-  clued_knowledge_propose: "clued_knowledge_propose",
-  clued_context_pack: "clued_context_pack",
+  clued_intake_submit: "whimwren_intake_submit",
+  clued_intake_list: "whimwren_intake_list",
+  clued_intake_withdraw: "whimwren_intake_withdraw",
+  clued_knowledge_propose: "whimwren_knowledge_propose",
+  clued_context_pack: "whimwren_context_pack",
 } as const;
 
-export type UserInformationFlowRpc = "clued_user_intake_submit" | "clued_user_intake_list" |
-  "clued_user_intake_withdraw" | "clued_user_knowledge_propose" | "clued_user_context_pack" |
-  "clued_candidate_confirmation_issue_v1" | "clued_candidate_promote_v1" | "clued_candidate_reject_v1" |
-  "clued_context_policy_confirmation_issue_v1" | "clued_context_policy_accept_v1" |
-  "clued_evidence_withdrawal_confirmation_issue_v1" | "clued_evidence_withdraw_v1";
+export type UserInformationFlowRpc = "whimwren_user_intake_submit" | "whimwren_user_intake_list" |
+  "whimwren_user_intake_withdraw" | "whimwren_user_knowledge_propose" | "whimwren_user_context_pack" |
+  "whimwren_candidate_confirmation_issue_v1" | "whimwren_candidate_promote_v1" | "whimwren_candidate_reject_v1" |
+  "whimwren_context_policy_confirmation_issue_v1" | "whimwren_context_policy_accept_v1" |
+  "whimwren_evidence_withdrawal_confirmation_issue_v1" | "whimwren_evidence_withdraw_v1";
 
 export const informationFlowListParameters = ["scope", "tier", "status", "submission_id", "limit"] as const;
 
@@ -158,16 +158,16 @@ export function parseCandidateAction(pathname: string): CandidateAction | null {
 // Native-only actions: authenticated as an account session before any body
 // parsing or RPC, and each request runs exactly one RPC.
 export const nativeCandidateRpcByAction = {
-  confirmation: "clued_candidate_confirmation_issue_v1",
-  promote: "clued_candidate_promote_v1",
-  reject: "clued_candidate_reject_v1",
+  confirmation: "whimwren_candidate_confirmation_issue_v1",
+  promote: "whimwren_candidate_promote_v1",
+  reject: "whimwren_candidate_reject_v1",
 } as const;
 
 // Context Policy acceptance (contract 6.1): step 1 issues the confirmation
 // token, step 2 consumes it. Both are Native account-session routes.
 export const nativeContextPolicyRpcByPath = {
-  "/v1/context/policies/confirmation": "clued_context_policy_confirmation_issue_v1",
-  "/v1/context/policies": "clued_context_policy_accept_v1",
+  "/v1/context/policies/confirmation": "whimwren_context_policy_confirmation_issue_v1",
+  "/v1/context/policies": "whimwren_context_policy_accept_v1",
 } as const;
 
 // Evidence withdrawal (contract 5.1, 6.4): step 1 issues the confirmation
@@ -185,6 +185,6 @@ export function parseEvidenceWithdrawal(pathname: string): EvidenceWithdrawal | 
 }
 
 export const nativeEvidenceWithdrawalRpcByStep = {
-  confirmation: "clued_evidence_withdrawal_confirmation_issue_v1",
-  withdraw: "clued_evidence_withdraw_v1",
+  confirmation: "whimwren_evidence_withdrawal_confirmation_issue_v1",
+  withdraw: "whimwren_evidence_withdraw_v1",
 } as const;

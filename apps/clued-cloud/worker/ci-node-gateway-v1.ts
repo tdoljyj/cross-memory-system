@@ -138,7 +138,7 @@ export async function handleCiConnectionRenew(request: Request, limits: RenewLim
     ensure(ip && /^[a-fA-F0-9.:]{2,45}$/.test(ip), 'RENEW_SOURCE_REQUIRED', 403);
     const source = await sha256(ip);
     ensure(await renewRateLimitAllows(limits, 'CI_RENEW_SOURCE_LIMIT', source), 'RENEW_RATE_LIMITED', 429);
-    const trust = object(await deadline(signal => rpc('clued_ci_connection_renew_trust_v1', {
+    const trust = object(await deadline(signal => rpc('whimwren_ci_connection_renew_trust_v1', {
       p_project_id:input.project_id, p_node_id:input.node_id, p_fingerprint:input.identity_fingerprint, p_source:source,
     }, signal)));
     ensure(trust.status === 'ok', 'RENEW_IDENTITY_REFUSED', 403);
@@ -151,7 +151,7 @@ export async function handleCiConnectionRenew(request: Request, limits: RenewLim
     ensure(verified, 'RENEW_IDENTITY_REFUSED', 403);
     ensure(await renewRateLimitAllows(limits, 'CI_RENEW_IDENTITY_LIMIT', String(input.identity_fingerprint)),
       'RENEW_RATE_LIMITED', 429);
-    const reply = object(await deadline(signal => rpc('clued_ci_connection_renew_v1', {p_input:unsigned}, signal)));
+    const reply = object(await deadline(signal => rpc('whimwren_ci_connection_renew_v1', {p_input:unsigned}, signal)));
     if (reply.status === 'rejected') {
       ensure(typeof reply.error_code === 'string' && /^[A-Z_]{3,80}$/.test(reply.error_code), 'RENEW_UNAVAILABLE', 503);
       return result({status:'rejected',error_code:reply.error_code,...(input.new_token_hash !== null && reply.renewed === false ? {renewed:false} : {})},
@@ -193,7 +193,7 @@ export async function handleCiNodeGatewayV1(request: Request, env: DatabaseGatew
     const rawFetch = options.fetchImpl ?? ((u: string, i: RequestInit) => fetch(u, i)), clock = options.now ?? Date.now;
     // Trust read, trust re-read after the signature check, one mutation.
     let fetches = 0;
-    const rpc = (name: 'clued_ci_node_trust_v1' | 'clued_ci_node_command_v1', body: Json) => deadline(async signal => {
+    const rpc = (name: 'whimwren_ci_node_trust_v1' | 'whimwren_ci_node_command_v1', body: Json) => deadline(async signal => {
       ensure(++fetches <= MAX_FETCHES, 'CI_NODE_GATEWAY_BOUND', 503);
       const target = db.origin + '/rest/v1/rpc/' + name;
       const response = await rawFetch(target, { method: 'POST', signal, redirect: 'manual', cache: 'no-store', headers: {
@@ -206,7 +206,7 @@ export async function handleCiNodeGatewayV1(request: Request, env: DatabaseGatew
         'CI_NODE_GATEWAY_UNCONFIRMED', 503), 'CI_NODE_GATEWAY_UNCONFIRMED', 503);
     });
     const trust = async () => {
-      const doc = await rpc('clued_ci_node_trust_v1', { p_token_hash: tokenHash, p_node_id: nodeId });
+      const doc = await rpc('whimwren_ci_node_trust_v1', { p_token_hash: tokenHash, p_node_id: nodeId });
       ensure(doc.status === 'ok', 'CI_NODE_TRUST_REFUSED', 403);
       return doc;
     };
@@ -227,7 +227,7 @@ export async function handleCiNodeGatewayV1(request: Request, env: DatabaseGatew
       // the one above, the second is fresh. A refusal now (Binding revoked
       // meanwhile) is no trusted node, not a lookup outage.
       if (read++ === 0) return first.node;
-      const doc = await rpc('clued_ci_node_trust_v1', { p_token_hash: tokenHash, p_node_id: nodeId });
+      const doc = await rpc('whimwren_ci_node_trust_v1', { p_token_hash: tokenHash, p_node_id: nodeId });
       return doc.status === 'ok' ? snapshot(doc).node : null;
     };
     const verified = await verifyCiNodeCommand(command, input.payload, principal, readTrustedNode, clock);
@@ -241,7 +241,7 @@ export async function handleCiNodeGatewayV1(request: Request, env: DatabaseGatew
     }
     // The command exactly as signed (canonical, so key order and number forms
     // cannot differ from the signed bytes) and the payload as digested.
-    const reply = await rpc('clued_ci_node_command_v1', {
+    const reply = await rpc('whimwren_ci_node_command_v1', {
       p_token_hash: tokenHash,
       p_command: JSON.parse(ciCanonicalJson(command)),
       p_payload: JSON.parse(ciCanonicalJson(input.payload, CI_MAX_PAYLOAD_BYTES)),

@@ -43,7 +43,7 @@ function mockFetch(handler) {
   };
   return { calls, restore: () => { globalThis.fetch = previous; } };
 }
-const isSummary = ({ rpc, body }) => rpc === 'clued_agent_inbox_summary_v1' || body.p_tool === 'clued_agent_inbox_summary';
+const isSummary = ({ rpc, body }) => rpc === 'whimwren_agent_inbox_summary_v1' || body.p_tool === 'clued_agent_inbox_summary';
 
 test('message tools are advertised only behind WHIMWREN_AGENT_MESSAGES_V1, with the right scopes and hints', async () => {
   const worker = await loadContinuityWorker();
@@ -100,13 +100,13 @@ test('Binding and OAuth callers reach the same RPCs with the arguments passed th
       refs: [`claim:${CLAIM}`], session_ref: 'session-a', idempotency_key: 'session-a:ask:1' },
     clued_agent_inbox: { session_ref: 'session-b', view: 'unread', limit: 5, claim_id: CLAIM },
   };
-  const expectedRpc = { clued_agent_message_send: 'clued_agent_message_send_v1', clued_agent_inbox: 'clued_agent_inbox_v1' };
+  const expectedRpc = { clued_agent_message_send: 'whimwren_agent_message_send_v1', clued_agent_inbox: 'whimwren_agent_inbox_v1' };
   const message = { message_id: '66666666-6666-4666-8666-666666666666', thread_id: '66666666-6666-4666-8666-666666666666',
     kind: 'request', from_binding_id: 'b-1', from_session_ref: 'session-a', to_claim_id: CLAIM, to_binding_id: 'b-2',
     subject: 'Need apps/x released', body: 'Blocked on apps/x; can you release?', source: 'agent_message' };
   const { calls, restore } = mockFetch(({ rpc, body }) => {
     const name = body.p_tool ?? rpc;
-    return Response.json(name.startsWith('clued_agent_inbox')
+    return Response.json((name.startsWith('whimwren_agent_inbox') || name.startsWith('clued_agent_inbox'))
       ? { status: 'ok', view: 'unread', messages: [{ ...message, direction: 'incoming' }], returned: 1 }
       : { status: 'committed', replayed: false, receipt_id: 'r-1', message });
   });
@@ -122,7 +122,7 @@ test('Binding and OAuth callers reach the same RPCs with the arguments passed th
           assert.equal(call.rpc, expectedRpc[name]);
           assert.match(call.body.p_token_hash, /^[0-9a-f]{64}$/);
         } else {
-          assert.equal(call.rpc, 'clued_oauth_call');
+          assert.equal(call.rpc, 'whimwren_oauth_call');
           assert.equal(call.body.p_tool, name);
         }
         assert.deepEqual(call.body.p_input, args[name]);
@@ -175,7 +175,7 @@ test('resume folds in agent_inbox for this session; a failed summary is reported
   const latest = [{ message_id: '77777777-7777-4777-8777-777777777777', kind: 'request', subject: 'release?', to_claim_id: CLAIM }];
   const summary = { status: 'ok', unread_count: 1, open_request_count: 1, awaiting_reply_count: 2, latest_unread: latest };
   const handler = (call) => Response.json(isSummary(call) ? summary
-    : call.rpc === 'clued_work_claims_active_v1' || call.body.p_tool === 'clued_work_claims_active' ? claims : resume);
+    : call.rpc === 'whimwren_work_claims_active_v1' || call.body.p_tool === 'clued_work_claims_active' ? claims : resume);
 
   for (const token of [bindingToken, oauthToken]) {
     const { calls, restore } = mockFetch(handler);

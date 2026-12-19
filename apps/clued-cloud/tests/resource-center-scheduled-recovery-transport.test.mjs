@@ -35,8 +35,8 @@ test("scheduled recovery uses the fixed issuer, bounded references and the origi
   let verified = false;
   let alreadyCommitted = false;
   globalThis.fetch = async (url, init) => {
-    assert.ok(["/rest/v1/rpc/clued_storage_scheduled_recovery_v2",
-      "/rest/v1/rpc/clued_storage_cloud_worker_router_v2"].some(path => String(url) === env.SUPABASE_URL + path));
+    assert.ok(["/rest/v1/rpc/whimwren_storage_scheduled_recovery_v2",
+      "/rest/v1/rpc/whimwren_storage_cloud_worker_router_v2"].some(path => String(url) === env.SUPABASE_URL + path));
     assert.equal(new Headers(init.headers).get("authorization"), "Bearer test-worker-gateway");
     assert.equal(init.redirect, "manual");
     const input = JSON.parse(init.body);

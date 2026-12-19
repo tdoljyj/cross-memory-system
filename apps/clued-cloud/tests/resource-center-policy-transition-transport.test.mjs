@@ -41,7 +41,7 @@ test("signed-in Owner reaches exact transition RPC with fixed server issuer", as
     const response = await worker.fetch(request(input), env);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("cache-control"), "no-store");
-    assert.equal(calls[1].url, env.SUPABASE_URL + "/rest/v1/rpc/clued_storage_policy_transition_v2");
+    assert.equal(calls[1].url, env.SUPABASE_URL + "/rest/v1/rpc/whimwren_storage_policy_transition_v2");
     assert.equal(calls[1].headers.get("authorization"), "Bearer fixture-native-jwt");
     assert.deepEqual(JSON.parse(calls[1].body), {
       p_issuer_hash: createHash("sha256").update(issuer).digest("hex"), p_input: input,

@@ -206,7 +206,7 @@ test('pending exchange: database without a standing Decision, Worker, compiled b
           const input = JSON.parse(body);
           events.push('renew:' + (input.new_token_hash === null ? 'probe' : 'replace') + ':' + status + ':' + reply.status);
           if (status === 202) pendings.push(reply);
-        } else if (url.pathname === '/fixture.supabase.co/rest/v1/rpc/clued_ci_connection_self_v1') {
+        } else if (url.pathname === '/fixture.supabase.co/rest/v1/rpc/whimwren_ci_connection_self_v1') {
           assert.equal(req.headers.apikey, publishable);
           const p = JSON.parse(body);
           try {

@@ -57,7 +57,7 @@ async function fixture({ drive = {}, token = {}, load = {}, directories, renewal
       if (drive.status) return new Response("{}", { status: drive.status });
       return Response.json({ id: "folder", version: "7", permissions: PERMISSIONS, ...drive.body });
     }
-    assert.ok(['/rest/v1/rpc/clued_storage_access_digest_backfill_v1','/rest/v1/rpc/clued_storage_refresh_worker_v1'].includes(url.pathname));
+    assert.ok(['/rest/v1/rpc/whimwren_storage_access_digest_backfill_v1','/rest/v1/rpc/whimwren_storage_refresh_worker_v1'].includes(url.pathname));
     assert.equal(new Headers(init.headers).get('authorization'), 'Bearer test-worker-gateway');
     assert.equal(new Headers(init.headers).get('apikey'), FLAGS.SUPABASE_PUBLISHABLE_KEY);
     const body = JSON.parse(init.body);

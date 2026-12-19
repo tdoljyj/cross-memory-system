@@ -72,7 +72,7 @@ const renew = () => ['https://app.example.invalid/v1/ci/node/renew', { method: '
 test('workerd: a signed merged delivery reaches clued_work_pr_merged_event_v1 once', async () => {
   const r = await send(...delivery(true));
   assert.deepEqual({ status: r.status, calls: r.calls.length }, { status: 200, calls: 1 });
-  assert.equal(r.calls[0].url, DB + '/rest/v1/rpc/clued_work_pr_merged_event_v1');
+  assert.equal(r.calls[0].url, DB + '/rest/v1/rpc/whimwren_work_pr_merged_event_v1');
   assert.equal(r.calls[0].authorization, 'Bearer fixture-gateway-token');
   assert.deepEqual(JSON.parse(r.calls[0].body), { p_input: { repository: 'Org/Repo', pr_number: 1179, merge_sha: 'ab'.repeat(20) } });
 });
@@ -80,7 +80,7 @@ test('workerd: a signed merged delivery reaches clued_work_pr_merged_event_v1 on
 test('workerd: a signed closed-unmerged delivery reaches the gateway once with merged:false', async () => {
   const r = await send(...delivery(false));
   assert.deepEqual({ status: r.status, calls: r.calls.length }, { status: 200, calls: 1 });
-  assert.equal(r.calls[0].url, DB + '/rest/v1/rpc/clued_work_pr_merged_event_v1');
+  assert.equal(r.calls[0].url, DB + '/rest/v1/rpc/whimwren_work_pr_merged_event_v1');
   assert.equal(JSON.parse(r.calls[0].body).p_input.merged, false);
 });
 
@@ -88,7 +88,7 @@ test('workerd: /v1/ci/node/status asks clued_ci_node_trust_v1 once and relays it
   const r = await send(...nodeStatus(), refused);
   assert.deepEqual({ status: r.status, calls: r.calls.length, body: r.body },
     { status: 403, calls: 1, body: { status: 'refused', error_code: 'CI_NODE_TRUST_REFUSED' } });
-  assert.equal(r.calls[0].url, DB + '/rest/v1/rpc/clued_ci_node_trust_v1');
+  assert.equal(r.calls[0].url, DB + '/rest/v1/rpc/whimwren_ci_node_trust_v1');
   assert.deepEqual(JSON.parse(r.calls[0].body), { p_token_hash: hex(token), p_node_id: nodeId });
 });
 
@@ -96,7 +96,7 @@ test('workerd: the renewal asks clued_ci_connection_renew_trust_v1 once and retu
   const r = await send(...renew(), refused);
   assert.deepEqual({ status: r.status, calls: r.calls.length, body: r.body },
     { status: 403, calls: 1, body: { status: 'rejected', error_code: 'RENEW_IDENTITY_REFUSED' } });
-  assert.equal(r.calls[0].url, DB + '/rest/v1/rpc/clued_ci_connection_renew_trust_v1');
+  assert.equal(r.calls[0].url, DB + '/rest/v1/rpc/whimwren_ci_connection_renew_trust_v1');
   assert.equal(r.calls[0].authorization, 'Bearer fixture-gateway-token');
   assert.equal(JSON.parse(r.calls[0].body).p_node_id, nodeId);
 });

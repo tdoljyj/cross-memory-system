@@ -82,7 +82,7 @@ function world({ draft = false, checks = [], failRoutes = [], changedFiles = ['.
   const fetchImpl = async (url, init = {}) => {
     const method = init.method ?? 'GET';
     const u = new URL(String(url));
-    if (u.pathname.endsWith('/rest/v1/rpc/clued_work_verify_v1') && method === 'POST') {
+    if (u.pathname.endsWith('/rest/v1/rpc/whimwren_work_verify_v1') && method === 'POST') {
       const input = JSON.parse(String(init.body ?? '{}'))?.p_input ?? null;
       state.epochCalls.push(input);
       return json(typeof executionCurrent === 'function' ? executionCurrent(input) : executionCurrent);

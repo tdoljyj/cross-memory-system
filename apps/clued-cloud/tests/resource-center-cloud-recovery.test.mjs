@@ -157,7 +157,7 @@ test('native recovery HTTP accepts only original IDs, preserves native JWT plus 
   globalThis.fetch=async(url,init)=>{
     if(String(url).endsWith('/auth/v1/user'))return Response.json({id:f.d.owner_id});
     if(String(url).startsWith(env.SUPABASE_URL)) {
-      assert.equal(String(url),env.SUPABASE_URL+'/rest/v1/rpc/clued_storage_native_recovery_v1');
+      assert.equal(String(url),env.SUPABASE_URL+'/rest/v1/rpc/whimwren_storage_native_recovery_v1');
       assert.equal(new Headers(init.headers).get('authorization'),'Bearer native-fixture');
       assert.equal(init.redirect,'manual');assert.ok(init.signal);
       const body=JSON.parse(init.body);assert.match(body.p_issuer_hash,/^[a-f0-9]{64}$/);assert.notEqual(body.p_issuer_hash,issuer);

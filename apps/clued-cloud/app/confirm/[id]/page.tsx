@@ -272,7 +272,7 @@ export default function OwnerConfirmPage() {
     const generation = epoch.current;
     setWorking(true); setError("");
     try {
-      const value = await rpc("clued_owner_request_view_v1", { request_id: id });
+      const value = await rpc("whimwren_owner_request_view_v1", { request_id: id });
       if (epoch.current !== generation) return;
       if (!object(value.request)) throw new RequestFailure("请求内容不完整，请刷新页面。");
       setRequest(value.request);
@@ -307,8 +307,8 @@ export default function OwnerConfirmPage() {
     if (issuer) correctionIssueSession.current = issuer;
     try {
       const value = next.datasetSplitCorrection
-        ? await rpc("clued_dataset_split_grant_correction_issue_v1", { request_id: id })
-        : await rpc("clued_owner_grant_confirmation_issue_v1", issueInput(id, next, offered));
+        ? await rpc("whimwren_dataset_split_grant_correction_issue_v1", { request_id: id })
+        : await rpc("whimwren_owner_grant_confirmation_issue_v1", issueInput(id, next, offered));
       if (epoch.current !== generation || (issuer && (current.current?.user.id !== issuer.owner_id
         || current.current?.access_token !== issuer.access_token))) return null;
       if (value.status !== "issued" || typeof value.confirmation_token !== "string" || typeof value.view_digest !== "string"
@@ -343,7 +343,7 @@ export default function OwnerConfirmPage() {
   async function issueMembers(list: Member[], next: Options, generation: number): Promise<Member[] | null> {
     const result: Member[] = [];
     for (const member of list) {
-      const value = await rpc("clued_owner_grant_confirmation_issue_v1", issueInput(member.id, next, []));
+      const value = await rpc("whimwren_owner_grant_confirmation_issue_v1", issueInput(member.id, next, []));
       if (epoch.current !== generation) return null;
       if (value.status !== "issued" || typeof value.confirmation_token !== "string" || typeof value.view_digest !== "string"
         || typeof value.expires_at !== "string" || !object(value.confirmation_view)) {
@@ -406,7 +406,7 @@ export default function OwnerConfirmPage() {
         }
         if (requiresContextCoverage(target.view, request) && !contextCoverageValid(target.view)) throw new RequestFailure('全部上下文的覆盖、版本或限制预览不完整，请重新读取后再批准。');
         setPending(target); setIssued(null);
-        const value = await rpc("clued_owner_grant_v1", { confirmation_token: target.confirmation_token, view_digest: target.view_digest });
+        const value = await rpc("whimwren_owner_grant_v1", { confirmation_token: target.confirmation_token, view_digest: target.view_digest });
         if (epoch.current !== generation) return;
         if (value.status !== "committed" || !object(value.grant) || typeof value.grant.grant_id !== "string") {
           throw new RequestFailure("批准结果尚未确认，请核对原操作。", true);
@@ -448,7 +448,7 @@ export default function OwnerConfirmPage() {
         target = fresh[0].issued;
       }
       try {
-        const value = await rpc("clued_owner_grant_v1", { confirmation_token: target.confirmation_token, view_digest: target.view_digest });
+        const value = await rpc("whimwren_owner_grant_v1", { confirmation_token: target.confirmation_token, view_digest: target.view_digest });
         if (epoch.current !== generation) return null;
         if (value.status !== "committed") throw new RequestFailure("批准结果尚未确认。");
         grant ??= object(value.grant) ? value.grant : undefined;
@@ -473,8 +473,8 @@ export default function OwnerConfirmPage() {
     const generation = epoch.current;
     setWorking(true); setError("");
     try {
-      await rpc("clued_owner_request_reject_v1", { request_id: requestId });
-      for (const member of members) await rpc("clued_owner_request_reject_v1", { request_id: member.id });
+      await rpc("whimwren_owner_request_reject_v1", { request_id: requestId });
+      for (const member of members) await rpc("whimwren_owner_request_reject_v1", { request_id: member.id });
       if (epoch.current !== generation) return;
       setIssued(null); setDone({ kind: "rejected" });
     } catch (failure) {

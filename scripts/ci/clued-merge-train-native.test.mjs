@@ -32,10 +32,10 @@ test('adopt/return send only the fixed fields and answer no release outcome (ter
 });
 
 test("merge-train port: only the four existing CI-identity functions; the token itself never leaves the process", async () => {
-  assert.deepEqual([...MERGE_TRAIN_NATIVE_RPCS].sort(), ["clued_work_claim_adopt_v1", "clued_work_merge_slot_return_v1", "clued_work_merge_slot_touch_v1", "clued_work_pr_lifecycle_report_v1", "clued_work_verify_v1"]);
+  assert.deepEqual([...MERGE_TRAIN_NATIVE_RPCS].sort(), ["whimwren_work_claim_adopt_v1", "whimwren_work_merge_slot_return_v1", "whimwren_work_merge_slot_touch_v1", "whimwren_work_pr_lifecycle_report_v1", "whimwren_work_verify_v1"]);
   const { calls, writer } = native(() => reply({ status: "ok", ci_state: "running", pr_ref: `${REPO}#910`, head_sha: H, touched: true, claims: [C1], merge_slot_until: "2026-10-31T10:00:00Z" }));
   assert.deepEqual(await writer.touch({ pr: 910, headSha: H, ciState: "running", hardCapMinutes: 120 }), { onDuty: true, touched: true, until: "2026-10-31T10:00:00Z", claims: [C1], returned: null });
-  assert.equal(calls[0].url, "https://fixture.supabase.co/rest/v1/rpc/clued_work_merge_slot_touch_v1");
+  assert.equal(calls[0].url, "https://fixture.supabase.co/rest/v1/rpc/whimwren_work_merge_slot_touch_v1");
   assert.deepEqual([calls[0].method, calls[0].redirect, calls[0].headers.apikey, calls[0].headers.authorization], ["POST", "error", "sb_publishable_fixture", "Bearer sb_publishable_fixture"]);
   assert.equal(calls[0].tokenHash, createHash("sha256").update(TOKEN).digest("hex"));
   assert.deepEqual(calls[0].input, { scope: "project:p", pr_ref: `${REPO}#910`, head_sha: H, ci_state: "running", hard_cap_minutes: 120 });
@@ -82,7 +82,7 @@ test("merge-train port: adopt and return", async () => {
   const { calls, writer } = native(() => next);
   next = reply({ status: "ok", adopted: true, replayed: false, claim_id: C1, pr_ref: `${REPO}#910`, merge_slot_returned: [C1] });
   assert.deepEqual(await writer.adopt({ pr: 910, mergeSha: M }), { onDuty: true, adopted: true, returned: [C1] });
-  assert.deepEqual([calls[0].rpc, calls[0].input], ["clued_work_claim_adopt_v1", { scope: "project:p", pr_ref: `${REPO}#910`, merge_sha: M }]);
+  assert.deepEqual([calls[0].rpc, calls[0].input], ["whimwren_work_claim_adopt_v1", { scope: "project:p", pr_ref: `${REPO}#910`, merge_sha: M }]);
   next = reply({ status: "ok", adopted: false, reason: "no_copy_for_pr", pr_ref: `${REPO}#910` });
   assert.deepEqual(await writer.adopt({ pr: 910, mergeSha: M }), { onDuty: true, adopted: false, returned: [] });
   next = reply({ status: "rejected", error_code: "copy_not_adopted", task_id: C2, adopted_claim_id: C2, pr_ref: `${REPO}#910` });
@@ -98,7 +98,7 @@ test("merge-train port: adopt and return", async () => {
   await assert.rejects(writer.adopt({ pr: 910, mergeSha: "x" }), code("MERGE_TRAIN_NATIVE_INPUT_REFUSED"));
   next = reply({ status: "ok", returned: true, pr_ref: `${REPO}#910`, merge_slot_returned: [C1] });
   assert.deepEqual(await writer.returnSlot({ pr: 910 }), { onDuty: true, returned: true, claims: [C1] });
-  assert.deepEqual([calls.at(-1).rpc, calls.at(-1).input], ["clued_work_merge_slot_return_v1", { scope: "project:p", pr_ref: `${REPO}#910` }]);
+  assert.deepEqual([calls.at(-1).rpc, calls.at(-1).input], ["whimwren_work_merge_slot_return_v1", { scope: "project:p", pr_ref: `${REPO}#910` }]);
   next = reply({ status: "ok", returned: false, reason: NOT_ON_DUTY });
   assert.deepEqual(await writer.returnSlot({ pr: 910 }), { onDuty: false, returned: false, claims: [] });
   next = reply({ status: "ok", returned: true, pr_ref: `${REPO}#910`, merge_slot_returned: [] });
@@ -111,7 +111,7 @@ test("merge-train port: keepalive through the CI command door, at most 50 open P
   next = reply({ status: "ok", repository: REPO, kept_alive: [{ claim_id: C1, bound_pr: `${REPO}#910`, expires_at: "2026-10-31T12:00:00Z", previous_expires_at: "2026-10-31T10:30:00Z", receipt_id: R1 },
     { claim_id: C2, bound_pr: `${REPO}#911`, expires_at: "2026-10-31T12:00:00Z", previous_expires_at: "2026-10-31T11:00:00Z", receipt_id: null }] });
   assert.deepEqual(await writer.keepalive({ prs: [910, 911, 912] }), { onDuty: true, keptAlive: [{ claimId: C1, boundPr: `${REPO}#910`, expiresAt: "2026-10-31T12:00:00Z" }, { claimId: C2, boundPr: `${REPO}#911`, expiresAt: "2026-10-31T12:00:00Z" }] });
-  assert.deepEqual([calls[0].rpc, calls[0].input], ["clued_work_verify_v1", { action: "merge_queue_keepalive", scope: "project:p", repository: REPO, pr_refs: [`${REPO}#910`, `${REPO}#911`, `${REPO}#912`] }]);
+  assert.deepEqual([calls[0].rpc, calls[0].input], ["whimwren_work_verify_v1", { action: "merge_queue_keepalive", scope: "project:p", repository: REPO, pr_refs: [`${REPO}#910`, `${REPO}#911`, `${REPO}#912`] }]);
   next = reply({ status: "rejected", error_code: NOT_ON_DUTY });
   assert.deepEqual(await writer.keepalive({ prs: [910] }), { onDuty: false, keptAlive: [] });
   // a claim of a PR that was not asked for, a lease that did not move, another repository: unreadable

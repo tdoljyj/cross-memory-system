@@ -114,7 +114,7 @@ export { globToRegExp };
 // copy of the key. A publishable key is not a secret; the Binding token is,
 // and only its hash leaves the runner.
 export const PUBLIC_CONFIG_SOURCE = "apps/clued-cloud/app/supabase-public-config.ts";
-export const VERIFY_RPC = "clued_work_verify_v1";
+export const VERIFY_RPC = "whimwren_work_verify_v1";
 
 export function resolvePublicSupabaseConfig(env, workspace, readFile = fs.readFileSync) {
   const url = (env.CLUED_SUPABASE_URL ?? "").trim();
@@ -133,7 +133,7 @@ export function resolvePublicSupabaseConfig(env, workspace, readFile = fs.readFi
 // No CI Binding, lease key, or GitHub App private key is needed on a runner.
 export async function executionEpochCurrent(fetchImpl, env, workspace, input) {
   const config = resolvePublicSupabaseConfig(env, workspace);
-  const response = await fetchImpl(`${config.url}/rest/v1/rpc/clued_work_verify_v1`, {
+  const response = await fetchImpl(`${config.url}/rest/v1/rpc/whimwren_work_verify_v1`, {
     method: "POST", signal: AbortSignal.timeout(10000), headers: { apikey: config.key, authorization: `Bearer ${config.key}`, "content-type": "application/json" },
     body: JSON.stringify({ p_token_hash: null, p_input: { action: "execution_current", ...input } }),
   });
@@ -1752,7 +1752,7 @@ export async function prepush(argv) {
 // workflow), and anyone holding the repository's admin rights.
 
 export const OWNER_REVIEW_ACTION = "repo.protected_change";
-export const OWNER_REVIEW_RPC = "clued_owner_grant_admission_door_v1";
+export const OWNER_REVIEW_RPC = "whimwren_owner_grant_admission_door_v1";
 // The protected paths: the merge admission policy's CORE_PROTECTED_PATHS
 // (merge-admission-policy.mjs) and the policy file itself. The policy can add
 // more (effectiveProtectedPaths), never remove any; the name stays for the
@@ -4355,9 +4355,9 @@ export const CLUED_RETRY_CALLS = Object.freeze([
 // variables (the resident node, local tools) are unchanged.
 export const HOSTED_IDENTITY_ENDPOINT = "https://kooyumi.pixelgrav.com/v1/ci/hosted/rpc";
 export const HOSTED_IDENTITY_AUDIENCE = "clued-ci-hosted-v1";
-export const HOSTED_IDENTITY_RPCS = Object.freeze(["clued_owner_grant_admission_door_v1", "clued_owner_grant_door_consume_v1",
-  "clued_work_claim_adopt_v1", "clued_work_claims_active_v1", "clued_work_merge_slot_holders_v1", "clued_work_merge_slot_return_v1",
-  "clued_work_merge_slot_touch_v1", "clued_work_verify_v1"]);
+export const HOSTED_IDENTITY_RPCS = Object.freeze(["whimwren_owner_grant_admission_door_v1", "whimwren_owner_grant_door_consume_v1",
+  "whimwren_work_claim_adopt_v1", "whimwren_work_claims_active_v1", "whimwren_work_merge_slot_holders_v1", "whimwren_work_merge_slot_return_v1",
+  "whimwren_work_merge_slot_touch_v1", "whimwren_work_verify_v1"]);
 const HOSTED_IDENTITY_ABSENT_STATUSES = Object.freeze([404, 405]);
 const hostedIdentityProofs = new Map();
 let hostedIdentityNoted = "";

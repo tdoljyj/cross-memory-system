@@ -88,7 +88,7 @@ function harness(options = {}) {
         if(body.p_input.action==='commit'){credentialVersion++;demandEnvelope=body.p_input.credential_envelope;return Response.json({status:'committed'});}
         throw Error('unexpected demand refresh RPC');
       }
-      assert.equal(u.pathname, "/rest/v1/rpc/clued_storage_read_v1");
+      assert.equal(u.pathname, "/rest/v1/rpc/whimwren_storage_read_v1");
       assert.ok(BINDINGS[body.p_token_hash], "only a real Binding hash reaches the RPC");
       if(options.renewal&&body.p_input.action==='prepare_credential'){
         if(options.preflightDenied)return new Response(JSON.stringify({message:'storage_read_denied'}),{status:403});

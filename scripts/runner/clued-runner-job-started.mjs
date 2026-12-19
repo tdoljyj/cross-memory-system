@@ -1406,7 +1406,7 @@ export async function decideWithCurrentEpoch(options) {
       workflow: result.workflow.slice(".github/workflows/".length) }];
   }
   for (const target of targets) {
-    const response = await fetchImpl(`${match[1]}/rest/v1/rpc/clued_work_verify_v1`, {
+    const response = await fetchImpl(`${match[1]}/rest/v1/rpc/whimwren_work_verify_v1`, {
       method: "POST", retryRead: true, attemptMs: OBSERVATION_ATTEMPT_MS, headers: { apikey: match[2], authorization: `Bearer ${match[2]}`, "content-type": "application/json" },
       body: JSON.stringify({ p_token_hash: null, p_input: { action: "execution_current", ...target } }),
     });

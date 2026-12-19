@@ -77,8 +77,8 @@ import { githubGraphReader, githubAttemptLogReader, observeCompletedSource, crea
 
 import {cleanupManagedAutoMerge} from "./clued-managed-auto-merge.mjs";
 
-export const TOUCH_RPC = "clued_work_merge_slot_touch_v1";
-export const HOLDERS_RPC = "clued_work_merge_slot_holders_v1";
+export const TOUCH_RPC = "whimwren_work_merge_slot_touch_v1";
+export const HOLDERS_RPC = "whimwren_work_merge_slot_holders_v1";
 const BINDING_UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const BINDING_SHA = /^[0-9a-f]{40}$/;
 function normalizedBinding(value, subject) {

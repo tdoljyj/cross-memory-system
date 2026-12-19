@@ -130,7 +130,7 @@ test('Native list derives Worker availability from actual flags and strips crede
   const pending = { attempt_id: randomUUID(), operation: 'delete', state: 'uncertain', execution_permitted: false,
     admission: 'private-admission', credential_envelope: 'private-pending-credential' };
   const calls = mock(t, call => {
-    assert.equal(call.url, db + '/rest/v1/rpc/clued_storage_owner_lifecycle_v1');
+    assert.equal(call.url, db + '/rest/v1/rpc/whimwren_storage_owner_lifecycle_v1');
     assert.deepEqual(call.value, { p_issuer_hash: createHash('sha256').update(issuer).digest('hex'), p_input: { action: 'list' } });
     return Response.json({ contract: 'clued.storage-owner-lifecycle/1', complete: true, worker_execution_enabled: true,
       admission: 'private-top-admission', connections: [{ ...row(), pending_lifecycle: pending, owner_id: owner,
@@ -164,7 +164,7 @@ test('normal precommitted Google callback remains completed when lifecycle activ
       assert.deepEqual(call.value, { p_issuer_secret: issuer, p_input: { action: 'claim', state_hash: stateHash } });
       return Response.json({ ...legacy, access_token: 'private-old-provider-token' });
     }
-    assert.equal(call.url, db + '/rest/v1/rpc/clued_storage_owner_lifecycle_v1');
+    assert.equal(call.url, db + '/rest/v1/rpc/whimwren_storage_owner_lifecycle_v1');
     assert.deepEqual(call.value, { p_issuer_hash: createHash('sha256').update(issuer).digest('hex'), p_input: { action: 'reconnect_activate', state_hash: stateHash } });
     return Response.json({ status: 'not_applicable', admission: 'private-activation-proof' });
   });
@@ -187,7 +187,7 @@ test('reconnect callback returns current Native renewal truth instead of the ini
       assert.equal(call.value.p_input.action,'claim');assert.equal(call.value.p_input.state_hash,stateHash);
       return Response.json({status:'completed',receipt_id:receipt,refresh_enabled:false,provider_scope_profile:'full'});
     }
-    assert.equal(call.url,db+'/rest/v1/rpc/clued_storage_owner_lifecycle_v1');
+    assert.equal(call.url,db+'/rest/v1/rpc/whimwren_storage_owner_lifecycle_v1');
     assert.equal(call.value.p_input.action,'reconnect_activate');assert.equal(call.value.p_input.state_hash,stateHash);
     return Response.json({status:'completed',receipt_id:receipt,connection_id:connection,
       master_state:'on',provider_scope_profile:'full',refresh_enabled:refreshEnabled,admission:'private-lifecycle-proof'});

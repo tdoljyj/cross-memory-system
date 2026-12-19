@@ -38,8 +38,8 @@ type OwnerNotifyReport = {
 const DEFAULT_SUBJECT = "mailto:owner-notify@clued.invalid";
 const RPC_TIMEOUT_MS = 10_000;
 const TTL_SECONDS = 300;
-const DUE_RPC = "clued_owner_notify_due_v1";
-const REPORT_RPC = "clued_owner_notify_report_v1";
+const DUE_RPC = "whimwren_owner_notify_due_v1";
+const REPORT_RPC = "whimwren_owner_notify_report_v1";
 
 function warn(event: string, fields: Record<string, unknown> = {}) {
   console.warn(JSON.stringify({ event, ...fields }));

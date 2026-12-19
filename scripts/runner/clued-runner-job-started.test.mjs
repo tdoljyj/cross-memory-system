@@ -388,7 +388,7 @@ test('bors staging: an earlier success on the same head cannot authorize a later
 
 test('bors staging: the current epoch is observed for the admitted member PR/head', async () => {
   const { url, key } = resolvePublicSupabaseConfig({}, path.resolve(import.meta.dirname, '../..'));
-  const rpc = `${url}/rest/v1/rpc/clued_work_verify_v1`;
+  const rpc = `${url}/rest/v1/rpc/whimwren_work_verify_v1`;
   for (const current of [true, false]) {
     const fake = fakeFetch({ ...stagingScript(),
       [`${API}/contents/apps/clued-cloud/app/supabase-public-config.ts?ref=main`]: { body: { type: 'file', encoding: 'base64',
@@ -470,7 +470,7 @@ test("Native hook: no fallback on a Checks failure, incomplete pagination, close
 
 test("Native hook: an admitted job still requires the independent current epoch observation", async () => {
   const { url, key } = resolvePublicSupabaseConfig({}, path.resolve(import.meta.dirname, "../.."));
-  const rpc = `${url}/rest/v1/rpc/clued_work_verify_v1`;
+  const rpc = `${url}/rest/v1/rpc/whimwren_work_verify_v1`;
   const config = `${API}/contents/apps/clued-cloud/app/supabase-public-config.ts?ref=main`;
   const fake = fakeFetch({ [RUN]: thisRun(), ...nativeScript(nativeCheck()),
     [config]: { body: { type: "file", encoding: "base64", content: Buffer.from(`return { url: "${url}", key: "${key}" };`).toString("base64") } },
@@ -488,7 +488,7 @@ test("runner current epoch: old successful GitHub admission cannot start a hande
   const root=path.resolve(import.meta.dirname,"../..");
   const configuration=fs.readFileSync(path.join(root,"apps/clued-cloud/app/supabase-public-config.ts"),"utf8");
   const publicConfig=resolvePublicSupabaseConfig({},root);
-  const rpc=`${publicConfig.url}/rest/v1/rpc/clued_work_verify_v1`;
+  const rpc=`${publicConfig.url}/rest/v1/rpc/whimwren_work_verify_v1`;
   const configUrl=`${API}/contents/apps/clued-cloud/app/supabase-public-config.ts?ref=main`;
   const execute=async observation=>{
     const fake=fakeFetch({[RUN]:thisRun(),[COMPARE]:files(),
@@ -514,7 +514,7 @@ test("runner current epoch: new handover branch dispatches still require the exa
   const root = path.resolve(import.meta.dirname, "../..");
   const configuration = fs.readFileSync(path.join(root, "apps/clued-cloud/app/supabase-public-config.ts"), "utf8");
   const publicConfig = resolvePublicSupabaseConfig({}, root);
-  const rpc = `${publicConfig.url}/rest/v1/rpc/clued_work_verify_v1`;
+  const rpc = `${publicConfig.url}/rest/v1/rpc/whimwren_work_verify_v1`;
   const configUrl = `${API}/contents/apps/clued-cloud/app/supabase-public-config.ts?ref=main`;
   for (const file of ["clued-handover-external-qualification.yml", "clued-handover-disposable-idle.yml"]) {
     const same = { [file]: "1".repeat(40) };
@@ -1357,7 +1357,7 @@ test("transient reads: the App token mint and the execution_current observation 
   assert.equal(mint.count(), 3);
   // the execution_current observation
   const { url, key } = resolvePublicSupabaseConfig({}, path.resolve(import.meta.dirname, "../.."));
-  const rpc = `${url}/rest/v1/rpc/clued_work_verify_v1`;
+  const rpc = `${url}/rest/v1/rpc/whimwren_work_verify_v1`;
   const config = `${API}/contents/apps/clued-cloud/app/supabase-public-config.ts?ref=main`;
   const observation = cut(1, { body: { status: "ok", guard_required: true, epoch_current: true } });
   const epoch = fakeFetch({ [RUN]: thisRun(), ...nativeScript(nativeCheck()),
@@ -1526,7 +1526,7 @@ test("clock: a reply cut off while its body is read is a failed attempt, tried a
   assert.equal(fake.calls.filter((c) => c.url.startsWith(NATIVE)).length, 1, "the cut reply came from the intercept; the script answered the second");
   // the execution_current observation: each attempt 10 s, its own
   const { url, key } = resolvePublicSupabaseConfig({}, path.resolve(import.meta.dirname, "../.."));
-  const rpc = `${url}/rest/v1/rpc/clued_work_verify_v1`;
+  const rpc = `${url}/rest/v1/rpc/whimwren_work_verify_v1`;
   const config = `${API}/contents/apps/clued-cloud/app/supabase-public-config.ts?ref=main`;
   const g = clockFor(Date.parse(RUN_CREATED) + 1_000);
   let hangs = 2;

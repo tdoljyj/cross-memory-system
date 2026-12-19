@@ -178,7 +178,7 @@ test('PR 合入事件释放符合条件的认领', { timeout: 300000 }, async t 
       const calls = [];
       t.mock.method(globalThis, 'fetch', async (url, init) => {
         calls.push(url);
-        assert.equal(url, 'https://db.example.test/rest/v1/rpc/clued_work_pr_merged_event_v1');
+        assert.equal(url, 'https://db.example.test/rest/v1/rpc/whimwren_work_pr_merged_event_v1');
         assert.equal(init.method, 'POST');
         assert.equal(new Headers(init.headers).get('authorization'), 'Bearer fixture-gateway');
         const envelope = JSON.parse(init.body);

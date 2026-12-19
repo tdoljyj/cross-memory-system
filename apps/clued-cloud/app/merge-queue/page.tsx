@@ -174,7 +174,7 @@ export default function MergeQueuePage() {
     if (!current.current || trainRequest.current === generation) return;
     trainRequest.current = generation;
     try {
-      const value = parseTrainView(await rpc("clued_merge_train_view_v1", {}));
+      const value = parseTrainView(await rpc("whimwren_merge_train_view_v1", {}));
       if (epoch.current === generation) setTrain(value);
     } catch {
       if (epoch.current === generation) setTrain("unavailable");
