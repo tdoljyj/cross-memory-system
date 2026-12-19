@@ -235,7 +235,7 @@ export async function drill(t, { through, activateExecution = true } = {}) {
   // 已在队里的成员：组批、封批、推暂存、登记必需运行。节点与托管执行者同一段；subjects 可为一个或多个（多成员批按批序串成链）。
   let staging = 0;
   async function stage(node, subjects, { baseSha = sha('base'),
-    // B4 批三 PR-α（双认）：登记时发哪个暂存工作流文件名可换；expectRejected 时要求服务端拒掉登记而不是 committed。
+    // B4 批三 PR-α（双认）：登记时发哪个暂存工作流文件名可换；expectRejected 时不逐条断言 committed，由调用方按平台核对拒/收。
     workflowOf = (platform) => TRAIN_STAGING_WORKFLOWS[platform], expectRejected = false } = {}) {
     const list = [subjects].flat(), k = staging++;
     const testSha = sha(`test of ${list.map(item => item.head_sha).join('+')}${baseSha === sha('base') ? '' : ` on ${baseSha}`}`);
@@ -267,8 +267,8 @@ export async function drill(t, { through, activateExecution = true } = {}) {
     for (const run of runs) {
       const result = await command(node, 'required_run_register', { ...runHandle, run });
       registerResults.push({ platform: run.platform, status: result.status });
-      if (expectRejected) assert.equal(result.status, 'rejected', JSON.stringify(result));
-      else assert.equal(result.status, 'committed', JSON.stringify(result));
+      // expectRejected 时只有发了无关文件名的那条该被拒，另一条照常登记；逐条结果由调用方按平台核对。
+      if (!expectRejected) assert.equal(result.status, 'committed', JSON.stringify(result));
     }
     await command(node, 'batch_release', runHandle);
     const staged = await command(node, 'batch_read', { batchId: batch.batchId });
