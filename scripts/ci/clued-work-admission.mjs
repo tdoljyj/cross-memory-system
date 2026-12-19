@@ -456,7 +456,7 @@ export const GATE_JOB_SHA256 = new Set([
   // Owner Decision b30b1b79 (Task 52157cac): the d6d96a1e… gate on any runner of the self-hosted
   // pool, Linux or Windows, at any site (runs-on without `Linux`), still self-hosted with the
   // pinned Node of Decision f86179b3, so the compute panel keeps alerting while the company's
-  // Linux runners are offline. Registered here (PR-A) before clued-compute-panel.yml changes (PR-B).
+  // Linux runners are offline. Registered here (PR-A) before whimwren-compute-panel.yml changes (PR-B).
   "b000e5a2bc4b0ca76de4beb7dfc3001dca7a428dde79578e457057081e1109ce",
   // Task 2a5fdb66 (Owner Decision 9eb313f8: new execution self-hosted only): the
   // 3f48159e… gate, admitting on the independent CI's own admission, with only
