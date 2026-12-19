@@ -133,8 +133,12 @@ test('fixed retirement snapshot authenticates historical objects while the indep
   assert.ok(pins['scripts/runner/qualify-standard-runner-actor.mjs']);
   assert.equal(pins[CONTROL_WORKFLOW_SOURCE_PATH],undefined);
   assert.equal(pins['scripts/ci/clued-control-workflow-source.mjs'],undefined);
+  // B4 批二：actor 资格工作流已改名到 whimwren-（纯改名、字节不变）。冻结的 implementation_blobs 仍记旧路径（历史不改），
+  // 当前字节改在新路径上核对，所以这里的 blob 仍然相等。
+  const renamedAway={'.github/workflows/clued-standard-runner-actor-qualification.yml':
+    '.github/workflows/whimwren-standard-runner-actor-qualification.yml'};
   for(const [name,blob]of Object.entries(pins)){
-    const current=fs.readFileSync(new URL(name,root),'utf8');
+    const current=fs.readFileSync(new URL(renamedAway[name]??name,root),'utf8');
     const historicalPins={
       'scripts/ci/clued-work-admission.mjs':['b6d65b5987aed5442ddb89087950c2c4369644f2','543c1ca9ea4d56cd4c517e9e45ab054bc2ee75795c1140b30161ead3744d5db5'],
       'scripts/ci/clued-merge-slot-ci.mjs':['b26a73bc6e05c4917d236a15e62b5ff01955f7b0','b0bd6da8c83353e74bd82ac8df471ee1f6ee16a2182888a8e5c702f43f5aa235'],
