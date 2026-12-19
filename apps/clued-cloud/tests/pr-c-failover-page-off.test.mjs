@@ -17,5 +17,5 @@ test('the failover takeover page is deleted', () => {
 test('the bindings page keeps the role handover call and drops the failover entry', () => {
   const source = readFileSync(bindingsPage, 'utf8');
   assert.ok(!/failover/i.test(source), 'no failover entry may remain on /bindings');
-  assert.ok(source.includes('clued_binding_role_handover_v1'), 'the handover RPC call at the bindings page stays');
+  assert.ok(source.includes('whimwren_binding_role_handover_v1'), 'the handover RPC call at the bindings page stays');
 });
