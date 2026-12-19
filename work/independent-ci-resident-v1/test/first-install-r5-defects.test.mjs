@@ -81,8 +81,8 @@ ConvertTo-Json -Depth 6 -Compress -InputObject ([ordered]@{ dry = [ordered]@{ ex
   assert.deepEqual(r.dry, { exit: 2, code: 'ACL_TARGET_MISSING' });
   assert.deepEqual(r.baseline, { code: 'SPOOL_BASELINE_MISSING', missing: ['C:\\ProgramData\\CluedIndependentCI\\formal-spool\\incoming'] });
   assert.equal(r.accepted, false, 'a missing spool target is never taken for the missing broker');
-  assert.deepEqual(r.calls, ["Get-SpoolBaseline (Join-Path $Stage 'acl-model.json') (Split-Path -Parent $ResidentRoot)",
-    'Test-AclMissingTargetAccepted $m.exit $mv ([IO.Directory]::Exists($ResidentRoot)) ([bool]$FleetFirstInstall) $aclBefore $baseline.missing']);
+  assert.deepEqual(r.calls, ["Get-SpoolBaseline (Join-Path $Stage 'acl-model.json') $TargetCiRoot",
+    'Test-AclMissingTargetAccepted $m.exit $mv ([IO.Directory]::Exists($TargetRoot)) ([bool]$FleetFirstInstall) $aclBefore $baseline.missing']);
   assert.equal(r.literal, false, 'the acceptance is the pure function\'s alone');
 });
 

@@ -9,6 +9,8 @@ param([Parameter(Mandatory=$true)][string]$LiteralTarget, [Parameter(Mandatory=$
   [switch]$RelayReadOutgoing, [switch]$ReadFile, [string]$SecretRoot,
   [Parameter(Mandatory=$true)][ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedNodeProfileSha256)
 $ErrorActionPreference = 'Stop'
+# B7 delta 1s (FABLE revision 41): the install root this Source copy sits in (the legacy root under neither).
+$CiRoot=if($PSScriptRoot -match '(?i)WhimwrenIndependentCI'){'C:\ProgramData\WhimwrenIndependentCI'}else{'C:\ProgramData\CluedIndependentCI'}
 $NodeLease=$null
 Add-Type -Path (Join-Path $PSScriptRoot '..\..\src\resident-v2\windows\NodeProfileV2.cs') -ReferencedAssemblies @('System.dll','System.Core.dll','System.Web.Extensions.dll')
 # Source v2 (DESIGN S3): NT SERVICE\CluedCIResident holds exactly the masks resident-v2/acl-model.json adds
@@ -68,7 +70,7 @@ public static class CluedRuntimeRead {
 '@ | Out-Null
 $held = New-Object 'System.Collections.Generic.List[Microsoft.Win32.SafeHandles.SafeFileHandle]'
 try {
-  $NodeLease=[NodeProfileV2]::LoadProtectedProfile('C:\ProgramData\CluedIndependentCI\resident',$ExpectedNodeProfileSha256)
+  $NodeLease=[NodeProfileV2]::LoadProtectedProfile((Join-Path $CiRoot 'resident'),$ExpectedNodeProfileSha256)
   $ControllerSid=$NodeLease.Profile.ControllerSid;$OwnerSid=$NodeLease.Profile.OwnerSid
   $currentSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
   $targets = $LiteralTarget.Split([char]'|')
@@ -81,7 +83,7 @@ try {
   if ($target -ine $protected -and -not $target.StartsWith($protected+'\',[StringComparison]::OrdinalIgnoreCase)) { throw 'PROTECTED_ROOT_REQUIRED' }
   # This helper is exclusively for the fixed, controller-written public spool.
   # Owner-writable results are untrusted signed input and never use this mode.
-  $spool = 'C:\ProgramData\CluedIndependentCI\formal-spool'
+  $spool = Join-Path $CiRoot 'formal-spool'
   $outgoing=Join-Path $spool 'outgoing';$incoming=Join-Path $spool 'incoming'
   $leaves=@('issue.json','issue.ready.json','result.json','result.ready.json','blocked.json','blocked.ready.json','active.lock','observations.jsonl')
   foreach($i in 1..32){$n=$i.ToString('00');$leaves+=@(('challenge-'+$n+'.json'),('challenge-'+$n+'.ready.json'),('response-'+$n+'.json'),('response-'+$n+'.ready.json'))}

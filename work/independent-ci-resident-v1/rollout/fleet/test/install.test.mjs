@@ -183,8 +183,8 @@ test('install: one archive and one acceptance, two nodes: one Source, two packag
       assert.ok(r.runCommand.includes(`'${r.launcher.sha256}'`) && r.runCommand.includes(path.join(work, 'launcher.ps1')) && r.runCommand.endsWith('-RunApprovedInstall'));
       // the plan: every field of sections 3 and 7
       const plan = readJson(r.installPlan);
-      assert.deepEqual(Object.keys(plan).sort(), ['archive_sha256', 'ciSourceManifestSha256', 'commit', 'companionAccount', 'contract', 'expectedInstalledLinux', 'expectedInstalledWindows', 'expectedLinux', 'launcher', 'linux',
-        'linuxManifestSha256', 'node', 'packageDir', 'packageManifestSha256', 'reasons', 'secrets', 'version', 'w1Paused'].sort());
+      assert.deepEqual(Object.keys(plan).sort(), ['archive_sha256', 'ciSourceManifestSha256', 'commit', 'companionAccount', 'contract', 'expectedInstalledLinux', 'expectedInstalledWindows', 'expectedLinux', 'installedRoot', 'launcher', 'linux',
+        'linuxManifestSha256', 'node', 'packageDir', 'packageManifestSha256', 'reasons', 'secrets', 'targetRoot', 'version', 'w1Paused'].sort());
       // W1: the last step before the launcher, with the plan's reason; the PAUSED.json it confirmed is pinned for generate.py
       const pausedRaw = await fs.readFile(path.join(n.root, 'state', 'PAUSED.json'));
       assert.deepEqual(plan.w1Paused, { sha256: sha(pausedRaw), reason: plan.reasons.w1Pause });
@@ -616,7 +616,9 @@ test('H1 续期公开记录覆盖安装回执，prepare 将新指纹钉入 launc
       . ([scriptblock]::Create($fn.Extent.Text))
     }
     function Stop-Launch($code,$detail) { throw $code }
-    $CarryParent=$env:CARRY_ROOT; $UpgradeTokenTarget=$env:CARRY_FILE; $FleetUpgradeTokenFingerprint=$env:CARRY_PIN
+    # B7-delta1: the carry parent is the installed CI root; the installed and target roots are the same root here
+    $InstalledCiRoot=$env:CARRY_ROOT; $TargetCiRoot=$InstalledCiRoot; $InstalledRoot=Join-Path $InstalledCiRoot 'resident'; $TargetRoot=$InstalledRoot
+    $UpgradeTokenTarget=$env:CARRY_FILE; $FleetUpgradeTokenFingerprint=$env:CARRY_PIN
     $U8=$Strict8=New-Object Text.UTF8Encoding($false,$true)
     $StageSddl='D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;'+[Security.Principal.WindowsIdentity]::GetCurrent().User.Value+')'
     $Done=New-Object Collections.Generic.List[string]; $CarriedTokens=@{}

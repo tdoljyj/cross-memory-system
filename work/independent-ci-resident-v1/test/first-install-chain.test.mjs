@@ -36,7 +36,7 @@ exit $LASTEXITCODE
 const launcher = (fx, work) => `${PRELUDE}
 ${ciRoot(fx)}
 $NodeHostname = [Environment]::MachineName   # the launcher's parameter, read by $ChildEnv
-${load(TPL, ['Get-Key', 'Sha256Bytes', 'Parse-Json', 'Parse-LastLine', 'Tail', 'Write-New', 'Write-Json', 'Invoke-Child', 'Get-SpoolLeftovers', 'Get-SpoolRemainder', 'Test-LeftoversAsPinned'], ['Strict8', 'Js', 'U8', 'PS', 'ChildEnv', 'ResidentRoot'])}
+${load(TPL, ['Get-Key', 'Sha256Bytes', 'Parse-Json', 'Parse-LastLine', 'Tail', 'Write-New', 'Write-Json', 'Invoke-Child', 'Get-SpoolLeftovers', 'Get-SpoolRemainder', 'Test-LeftoversAsPinned'], ['InstalledRoot', 'TargetRoot', 'InstalledCiRoot', 'TargetCiRoot', 'CiSweepParents', 'InstalledSpool', 'Spool', 'Strict8', 'Js', 'U8', 'PS', 'ChildEnv'])}
 ${load(TPL, ['Get-SpoolBaseline', 'Test-AclMissingTargetAccepted'], [], { optional: true })}
 $tpl = $ast
 function Stop-Launch([string]$code, $detail) { throw ('STOP_LAUNCH:' + $code) }
@@ -46,14 +46,15 @@ foreach ($d in @($Stage, $Out, (Join-Path $work 'appdata'), (Join-Path $work 'lo
 [IO.File]::WriteAllText((Join-Path $Stage 'migrate-acl.ps1'), ${psLiteral(wrapper(fx))})
 $tmp = [IO.Path]::GetTempPath().TrimEnd('\\')   # migrate-acl.ps1 -OfflineFixtureRoot: under the child's own TEMP
 $ChildEnv['TEMP'] = $tmp; $ChildEnv['TMP'] = $tmp; $ChildEnv['APPDATA'] = Join-Path $work 'appdata'; $ChildEnv['LOCALAPPDATA'] = Join-Path $work 'localappdata'
-# Get-SpoolBaseline reads acl-model.json's production paths against the launcher's $ResidentRoot; the statements around it read the folder
+# Get-SpoolBaseline reads acl-model.json's production paths against the launcher's $TargetCiRoot; the statements around it read the folder
 # itself: the function sees the production value (template.ps1's own), everything else the fixture's
-$realResidentRoot = $ResidentRoot
+$realTargetCiRoot = $TargetCiRoot
 if (Get-Command Get-SpoolBaseline -CommandType Function -ErrorAction SilentlyContinue) {
   $spoolBaseline = ${'$'}{function:Get-SpoolBaseline}
-  function Get-SpoolBaseline([string]$modelFile, [string]$ciRoot) { $ResidentRoot = $realResidentRoot; & $spoolBaseline $modelFile $ciRoot }
+  function Get-SpoolBaseline([string]$modelFile, [string]$ciRoot) { $TargetCiRoot = $realTargetCiRoot; & $spoolBaseline $modelFile $ciRoot }
 }
-$ResidentRoot = Join-Path $fx 'resident'; $Spool = Join-Path $fx 'formal-spool'
+$InstalledCiRoot = $fx; $TargetCiRoot = $fx; $InstalledRoot = Join-Path $fx 'resident'; $TargetRoot = Join-Path $fx 'resident'
+$CiSweepParents = @($fx); $InstalledSpool = Join-Path $fx 'formal-spool'; $Spool = Join-Path $fx 'formal-spool'
 $FleetFirstInstall = $true; $ResidentSid = ${psLiteral(RESIDENT)}; $OperatorSid = ${psLiteral(OPERATOR)}; $ControllerSid = ${psLiteral(CONTROLLER)}
 $fn = @($tpl.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Step-Preflight' }, $true))
 if ($fn.Count -ne 1) { throw ('STEP_PREFLIGHT_NOT_ONE:' + $fn.Count) }

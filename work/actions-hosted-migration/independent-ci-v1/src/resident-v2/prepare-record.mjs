@@ -25,7 +25,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { canonical } from '../proof.mjs';
-import { REPO } from './layout.mjs';
+import { REPO, WIN_SPOOL, LINUX_SPOOL } from './layout.mjs';
 import { revocationQualification } from './revocation-run.mjs';
 import { validTrainInstall } from './train-transport.mjs';
 
@@ -146,7 +146,8 @@ export function assembleRecord(inputs, sourceFiles) {
   const pins = sourceFiles.map(x => ({ path: x.path, sha256: x.sha256 }));
   const pin = p => { const f = pins.find(x => x.path === p); check(f, 'ACCEPTED_SOURCE_CLOSURE_MISSING'); return f.sha256; };
   const relay = { contract: 'clued.independent-ci.protected-os-relay/2', mode: 'resident-companion-file-transfer',
-    windowsRoot: 'C:\\ProgramData\\CluedIndependentCI\\formal-spool', linuxRoot: '/var/lib/clued-independent-ci/formal-spool',
+    // B7 delta 1s (FABLE revision 41): the mailboxes of the root this Source sits in (the twin of mailbox.mjs#WINDOWS_ROOT/LINUX_ROOT).
+    windowsRoot: WIN_SPOOL, linuxRoot: LINUX_SPOOL,
     linuxWriterUid: 0, ownerBoundary: 'owner-wsl-administrator', sourceAcceptanceRef: inputs.references.sourceAcceptanceRef, hostQualificationRef: inputs.references.hostQualificationRef };
   const manifest = { schema: SOURCES_SCHEMA_V2, repo: inputs.repository, sourceSha: inputs.sourceCommit,
     roles: Object.fromEntries(Object.keys(CHECKS_V2).map(role => [role, { ...(inputs.formalRoles[role] ?? {}), sourceFiles: pins, controllerRelay: relay }])) };

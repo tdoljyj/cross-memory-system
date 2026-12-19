@@ -53,6 +53,25 @@ async function call(w, body, { method = 'POST', environment = env } = {}) {
     store: response.headers.get('cache-control'), body: await response.json() };
 }
 
+test('B8-C 双认：脚本身份门的回执头新旧两个名字都发且值相同；导出名仍以旧名为准、新名另给', async () => {
+  assert.equal(m.SCRIPT_IDENTITY_DOOR_HEADER, 'x-clued-script-identity');
+  assert.equal(m.SCRIPT_IDENTITY_DOOR_HEADER_CURRENT, 'x-whimwren-script-identity');
+  assert.deepEqual([...m.SCRIPT_IDENTITY_DOOR_HEADERS], ['x-whimwren-script-identity', 'x-clued-script-identity']);
+  const send = async (body, w) => m.handleScriptIdentityV1(new Request('https://clued.test' + m.SCRIPT_IDENTITY_PATH, { method: 'POST',
+    headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }), env, { fetchImpl: w.fetchImpl, now: () => NOW });
+  const body = await signed();
+  // 三个出口：成功答复、拒绝答复、内层报错原样透传。
+  for (const [label, response] of [
+    ['成功', await send(body, world())],
+    ['拒绝', await send({ ...body, v: 2 }, world())],
+    ['内层报错透传', await send(body, world({ reply: { code: 'P0001', message: 'work_claim_fence_stale' }, replyStatus: 400 }))],
+  ]) {
+    assert.equal(response.headers.get('x-clued-script-identity'), '1', label + '：旧名回执头');
+    assert.equal(response.headers.get('x-whimwren-script-identity'), '1', label + '：新名回执头');
+    assert.equal(response.headers.get('x-whimwren-script-identity'), response.headers.get('x-clued-script-identity'), label + '：两个头值相同');
+  }
+});
+
 test('路由：/script-identity/v1 归脚本身份门，continuity 把它交给这个门', async () => {
   assert.equal(m.SCRIPT_IDENTITY_PATH, '/script-identity/v1');
   assert.equal(m.isScriptIdentityPath('/script-identity/v1'), true);

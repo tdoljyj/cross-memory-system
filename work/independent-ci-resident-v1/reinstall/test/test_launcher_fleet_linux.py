@@ -322,7 +322,7 @@ class FleetPins(unittest.TestCase):
         registrar = (ROOT.parent / 'windows' / 'CompanionTaskRegistrar.cs').read_text(encoding='utf-8')
         fixed = ' --user root --exec /usr/bin/env -i PATH=/usr/bin:/bin LANG=C LC_ALL=C /usr/bin/bash --noprofile --norc '
         self.assertEqual((template.count(fixed), registrar.count('"' + fixed.rstrip() + ' "')), (1, 1))
-        self.assertIn("'root-run ' + $ResidentRoot + ' ' + $run.script + ' ' + $run.sha256 + ' ' + $run.out + ' ' + $run.timeoutSeconds", template)
+        self.assertIn("'root-run ' + $InstalledRoot + ' ' + $run.script + ' ' + $run.sha256 + ' ' + $run.out + ' ' + $run.timeoutSeconds", template)
         # a timeout never kills, on either way
         body = template.split('function Invoke-FleetProcess', 1)[1].split('\nfunction ', 1)[0]
         self.assertNotIn('Kill', body); self.assertNotIn('Stop-Process', body)
@@ -615,7 +615,9 @@ $Done = New-Object Collections.Generic.List[string]
 $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 # not elevated: the test's own account instead of an Administrators owner; protected, nothing inherited
 $StageSddl = 'D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;' + $me + ')'
-$CarryParent = Join-Path $Work 'ci-root'; [void][IO.Directory]::CreateDirectory($CarryParent)
+$InstalledCiRoot = Join-Path $Work 'ci-root'; [void][IO.Directory]::CreateDirectory($InstalledCiRoot)
+# B7-delta1: the installed and target roots and the two CI parents the sweep loops walk
+$TargetCiRoot = $InstalledCiRoot; $CiSweepParents = @($InstalledCiRoot); $InstalledRoot = Join-Path $Work 'resident'; $TargetRoot = $InstalledRoot
 $CarriedTokens = [ordered]@{ directory = $null; tokens = @(); removed = $null }
 $UpgradeTokenTarget = $c.upgradeTarget; $HeartbeatTokenTarget = $c.heartbeatTarget
 $FleetUpgradeTokenFingerprint = $c.upgradeFingerprint; $FleetHeartbeatTokenFingerprint = $c.heartbeatFingerprint
@@ -623,13 +625,13 @@ if (@($c.PSObject.Properties.Name) -contains 'firstInstallDirectory' -and $c.fir
 function Stop-Launch([string]$code, $detail) { $script:stopped = [ordered]@{ code = $code; detail = $detail }; throw $code }
 $script:stopped = $null; $got = $null
 try { $got = Step-CarryTokens } catch { if (-not $script:stopped) { throw } }
-$left = @([IO.Directory]::GetFileSystemEntries($CarryParent) | ForEach-Object { [IO.Path]::GetFileName($_) })
+$left = @([IO.Directory]::GetFileSystemEntries($InstalledCiRoot) | ForEach-Object { [IO.Path]::GetFileName($_) })
 $copies = [ordered]@{}; if ($got) { foreach ($k in @($got.Keys)) { $copies[$k] = [ordered]@{ leaf = [IO.Path]::GetFileName($got[$k]); parent = (Split-Path -Parent $got[$k]); sha256 = (Sha256Bytes ([IO.File]::ReadAllBytes($got[$k]))) } } }
 $acl = $(if ($got) { [IO.Directory]::GetAccessControl($CarriedTokens.directory).GetSecurityDescriptorSddlForm('Access') } else { $null })
 $before = [ordered]@{ directory = $CarriedTokens.directory; tokens = @($CarriedTokens.tokens); removed = $CarriedTokens.removed }
 if ($got -and $c.remove) { Remove-FleetCarry }
 [ordered]@{ stopped = $script:stopped; copies = $copies; carry = $before; acl = $acl; me = $me; left = $left; done = @($Done)
-  removedAfter = $CarriedTokens.removed; leftAfter = @([IO.Directory]::GetFileSystemEntries($CarryParent)).Count
+  removedAfter = $CarriedTokens.removed; leftAfter = @([IO.Directory]::GetFileSystemEntries($InstalledCiRoot)).Count
   credentialsLeft = $(if ($FleetFirstInstall) { [IO.Directory]::Exists($FleetFirstInstallDirectory) } else { $null }) } | ConvertTo-Json -Compress -Depth 6
 """
 
@@ -758,28 +760,30 @@ $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $StageSddl = 'D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;' + $me + ')'
 $DebugDiagnosticsScript = $null   # the launcher's own param (template.ps1:39): the catch spliced in below reads it on every exception
 $Out = Join-Path $Work 'launch'; [void][IO.Directory]::CreateDirectory($Out)
-$CarryParent = Join-Path $Work 'ci-root'; [void][IO.Directory]::CreateDirectory($CarryParent)
+$InstalledCiRoot = Join-Path $Work 'ci-root'; [void][IO.Directory]::CreateDirectory($InstalledCiRoot)
+# B7-delta1: the installed and target roots and the two CI parents the sweep loops walk
+$TargetCiRoot = $InstalledCiRoot; $CiSweepParents = @($InstalledCiRoot); $InstalledRoot = Join-Path $Work 'resident'; $TargetRoot = $InstalledRoot
 $CarriedTokens = [ordered]@{ directory = $null; tokens = @(); removed = $null; removeError = $null }
 $SourceSha = 'a' * 40; $PackageHead = 'b' * 40
 $UpgradeTokenTarget = $c.upgradeTarget; $HeartbeatTokenTarget = $c.heartbeatTarget
 $FleetUpgradeTokenFingerprint = $c.upgradeFingerprint; $FleetHeartbeatTokenFingerprint = $c.heartbeatFingerprint
 if (@($c.PSObject.Properties.Name) -contains 'firstInstallDirectory' -and $c.firstInstallDirectory) { $FleetFirstInstall = $true; $FleetFirstInstallDirectory = $c.firstInstallDirectory }   # a first install's pins
-$W1Restore = [ordered]@{ armed = $false; result = $null }; $FleetOutDir = $(if ($c.ownOut) { Join-Path $CarryParent $c.ownOut } else { $null })
+$W1Restore = [ordered]@{ armed = $false; result = $null }; $FleetOutDir = $(if ($c.ownOut) { Join-Path $InstalledCiRoot $c.ownOut } else { $null })
 $CompanionTaskRestore = [ordered]@{ disabled = [Collections.Generic.List[object]]::new(); restart = $false; uninstallStarted = $false }
 $thrown = $null; $sweep = $null; $during = $null
 if ($c.mode -ceq 'sweep') {
   foreach ($d in $c.leftovers) {
-    $dir = Join-Path $CarryParent $d.name; [void][IO.Directory]::CreateDirectory($dir)
+    $dir = Join-Path $InstalledCiRoot $d.name; [void][IO.Directory]::CreateDirectory($dir)
     foreach ($f in $d.files.PSObject.Properties) { [IO.File]::WriteAllBytes((Join-Path $dir $f.Name), $U8.GetBytes([string]$f.Value)) }
   }
-  if ($c.ownProgress) { $own = Join-Path $CarryParent ('reinstall-progress-' + (Sha256Bytes ($U8.GetBytes($Out.ToLowerInvariant()))).Substring(0, 32)); [void][IO.Directory]::CreateDirectory($own); [IO.File]::WriteAllText((Join-Path $own '001-output.json'), '{}') }
+  if ($c.ownProgress) { $own = Join-Path $InstalledCiRoot ('reinstall-progress-' + (Sha256Bytes ($U8.GetBytes($Out.ToLowerInvariant()))).Substring(0, 32)); [void][IO.Directory]::CreateDirectory($own); [IO.File]::WriteAllText((Join-Path $own '001-output.json'), '{}') }
   $sweep = Step-SweepCarry
 } else {
   $body = 'try { $carried = Step-CarryTokens; $script:during = @([IO.Directory]::GetFiles($CarriedTokens.directory)).Count; if ($c.mode -ceq ''throw'') { throw ''BOOM'' }; if ($c.mode -ceq ''stop'') { Stop-Launch ''FIXTURE_STOP'' ([ordered]@{ why = ''fixture'' }) }; if ($c.mode -ceq ''installed'') { Remove-FleetCarry } ' + $m.Groups[1].Value
   try { $null = . ([scriptblock]::Create($body)) } catch { $thrown = [string]$_.Exception.Message }
 }
 [ordered]@{ thrown = $thrown; during = $script:during; carried = $CarriedTokens; done = @($Done); sweep = $sweep
-  left = @([IO.Directory]::GetFileSystemEntries($CarryParent) | ForEach-Object { [IO.Path]::GetFileName($_) }) } | ConvertTo-Json -Compress -Depth 6
+  left = @([IO.Directory]::GetFileSystemEntries($InstalledCiRoot) | ForEach-Object { [IO.Path]::GetFileName($_) }) } | ConvertTo-Json -Compress -Depth 6
 """
 
 
@@ -963,7 +967,7 @@ class ProgressRecordsAndCheckedReads(unittest.TestCase):
     def test_the_launcher_sets_the_records_up_and_reads_step_output_only_through_the_checked_read(self):
         template, generator = TEMPLATE.read_text(encoding='utf-8'), GENERATE.read_text(encoding='utf-8')
         output = template.split('function Step-Output', 1)[1].split('\nfunction ', 1)[0]
-        self.assertLess(output.index("$elevated = Join-Path $CarryParent ('reinstall-progress-' + $id)"), output.index('$Progress.elevated = $elevated'))
+        self.assertLess(output.index("$elevated = Join-Path $InstalledCiRoot ('reinstall-progress-' + $id)"), output.index('$Progress.elevated = $elevated'))
         self.assertLess(output.index('$Progress.elevated = $elevated'), output.index("Write-Json 'intent.json'"))
         run = template.split('function New-FleetRunDirectory', 1)[1].split('\nfunction ', 1)[0]
         # out\: the account may list it, nothing more; the two redirection targets are made here, the account may only write and append
@@ -1004,14 +1008,14 @@ $null = [Reflection.Assembly]::Load('System.Web.Extensions, Version=4.0.0.0, Cul
 $Js = New-Object System.Web.Script.Serialization.JavaScriptSerializer
 $Done = New-Object Collections.Generic.List[string]
 $Out = Join-Path $Work 'launch'; [void][IO.Directory]::CreateDirectory($Out)
-$ResidentRoot = Join-Path $Work 'resident'; foreach ($d in @('install', 'state', ('resident\' + ('a' * 64) + '\windows'))) { [void][IO.Directory]::CreateDirectory((Join-Path $ResidentRoot $d)) }
-$SourceSha = '1' * 40; $PackageHead = '2' * 40; $CarryParent = $Work
+$InstalledRoot = Join-Path $Work 'resident'; foreach ($d in @('install', 'state', ('resident\' + ('a' * 64) + '\windows'))) { [void][IO.Directory]::CreateDirectory((Join-Path $InstalledRoot $d)) }
+$SourceSha = '1' * 40; $PackageHead = '2' * 40; $InstalledCiRoot = $Work; $TargetCiRoot = $Work; $TargetRoot = $InstalledRoot; $CiSweepParents = @($Work)
 $CarriedTokens = [ordered]@{ directory = $null; tokens = @(); removed = $null; removeError = $null }
 $W1Restore = [ordered]@{ armed = [bool]$fx.armed; result = $null }
 $InstalledResidentManifestSha256 = 'a' * 64; $FleetW1PauseReason = 'fleet-w1'; $FleetW1ResumeWaitSeconds = 3
-$door = Join-Path $ResidentRoot ('resident\' + ('a' * 64) + '\windows\rearm-resident.ps1'); [IO.File]::WriteAllText($door, 'the installed door')
+$door = Join-Path $InstalledRoot ('resident\' + ('a' * 64) + '\windows\rearm-resident.ps1'); [IO.File]::WriteAllText($door, 'the installed door')
 $FleetInstalledRearmSha256 = $(if ($fx.doorChanged) { 'f' * 64 } else { Get-FileSha $door })
-$pausedFile = Join-Path $ResidentRoot 'state\PAUSED.json'
+$pausedFile = Join-Path $InstalledRoot 'state\PAUSED.json'
 if ($fx.paused) { [IO.File]::WriteAllText($pausedFile, ('{"source":{"reason":"' + $fx.pausedReason + '"}}')) }
 $InstalledPausedSha256 = $(if ($fx.pausedIsPinned -and $fx.paused) { Get-FileSha $pausedFile } else { 'e' * 64 })
 $script:children = @()
@@ -1022,7 +1026,7 @@ function Invoke-Child([string]$name, [string]$file, [string[]]$argList) {
 }
 # a run directory as New-FleetRunDirectory lays it out, without the Administrators owner a test cannot set
 function New-FleetRunDirectory([string]$name, [switch]$Probe) {
-  $dir = Join-Path $ResidentRoot ('install\linux-run-' + ('7' * 32) + '-probe'); foreach ($d in @('out', 'captured')) { [void][IO.Directory]::CreateDirectory((Join-Path $dir $d)) }
+  $dir = Join-Path $InstalledRoot ('install\linux-run-' + ('7' * 32) + '-probe'); foreach ($d in @('out', 'captured')) { [void][IO.Directory]::CreateDirectory((Join-Path $dir $d)) }
   foreach ($leaf in @('stdout.txt', 'stderr.txt')) { [IO.File]::WriteAllBytes((Join-Path $dir ('out\' + $leaf)), (New-Object byte[] 0)) }
   $script:probeRequested = [bool]$Probe
   [ordered]@{ directory = $dir; script = $null; out = (Join-Path $dir 'out'); captured = (Join-Path $dir 'captured'); sha256 = $null; timeoutSeconds = $null }
@@ -1040,7 +1044,7 @@ $stopped = $null; $r = $null
 try { $r = Step-LinuxOutAclProbe 'fake-registrar.exe' } catch { $stopped = [string]$_.Exception.Message }
 $terminal = $(if ([IO.File]::Exists((Join-Path $Out 'terminal.json'))) { Get-Content -LiteralPath (Join-Path $Out 'terminal.json') -Raw | ConvertFrom-Json } else { $null })
 [ordered]@{ stopped = $stopped; result = $r; done = @($Done); probeRequested = $script:probeRequested; registrarArguments = $script:registrarArguments; children = $script:children
-  probeDirectoryLeft = [IO.Directory]::Exists((Join-Path $ResidentRoot ('install\linux-run-' + ('7' * 32) + '-probe'))); pausedStill = [IO.File]::Exists($pausedFile); armedAfter = $W1Restore.armed; terminal = $terminal
+  probeDirectoryLeft = [IO.Directory]::Exists((Join-Path $InstalledRoot ('install\linux-run-' + ('7' * 32) + '-probe'))); pausedStill = [IO.File]::Exists($pausedFile); armedAfter = $W1Restore.armed; terminal = $terminal
   report = (Get-Content -LiteralPath (Join-Path $Out 'linux-out-acl-probe-report.json') -Raw | ConvertFrom-Json) } | ConvertTo-Json -Compress -Depth 7
 """
 
@@ -1117,7 +1121,7 @@ class OutAclProbeAndW1Restore(unittest.TestCase):
         template = TEMPLATE.read_text(encoding='utf-8')
         probe = template.split('function Step-LinuxOutAclProbe', 1)[1].split('\nfunction ', 1)[0]
         self.assertIn("$run = New-FleetRunDirectory 'probe' -Probe", probe)   # the same function as a real run: one layout, one set of ACLs
-        self.assertIn("('write-probe ' + $ResidentRoot + ' ' + $run.directory + ' 120')", probe)
+        self.assertIn("('write-probe ' + $InstalledRoot + ' ' + $run.directory + ' 120')", probe)
         self.assertNotIn("Read-FleetFileChecked $run.out", probe); self.assertIn("Read-FleetFileChecked $run.captured 'stdout.txt'", probe)
         run = template.split('function New-FleetRunDirectory', 1)[1].split('\nfunction ', 1)[0]
         self.assertIn("$captured = New-FleetCaptureDirectory $dir 'captured'", run)   # the one function that makes a capture directory

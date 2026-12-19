@@ -237,10 +237,11 @@ foreach ($x in @($ast.EndBlock.Statements)) {
   $top = $x -is [Management.Automation.Language.AssignmentStatementAst] -and $x.Left.Extent.Text -cin @('$U8', '$LaunchClock', '$Progress', '$Done', '$CarriedTokens')
   if ($top -or ($x -is [Management.Automation.Language.PipelineAst] -and $x.Extent.Text.StartsWith('$Done.add_CollectionChanged('))) { . ([scriptblock]::Create($x.Extent.Text)) }
 }
-$CarryParent = ${psLiteral(ci)}; $Out = Join-Path $CarryParent 'launch'
-$OperatorSid = 'S-1-5-21-0-0-0-1'; $NodeHostname = $env:COMPUTERNAME; $FleetFirstInstall = $true; $FleetFirstInstallDirectory = $null; $ResidentRoot = Join-Path $CarryParent 'resident'
+$InstalledCiRoot = ${psLiteral(ci)}; $TargetCiRoot = $InstalledCiRoot; $Out = Join-Path $InstalledCiRoot 'launch'
+$OperatorSid = 'S-1-5-21-0-0-0-1'; $NodeHostname = $env:COMPUTERNAME; $FleetFirstInstall = $true; $FleetFirstInstallDirectory = $null; $InstalledRoot = Join-Path $InstalledCiRoot 'resident'; $TargetRoot = $InstalledRoot
+$CiSweepParents = @($InstalledCiRoot); $InstalledSpool = Join-Path $InstalledCiRoot 'formal-spool'; $Spool = Join-Path $TargetCiRoot 'formal-spool'
 $SourceSha = 'a' * 40; $PackageHead = 'b' * 40; $PackageManifestSha256 = 'c' * 64; $PlanSha256 = 'd' * 64; $FleetPlanSha256 = 'e' * 64; $InstalledReceiptSha256 = $null
-$StageParent = Join-Path $CarryParent 'stage'; $ArchiveReason = 'test'
+$StageParent = Join-Path $InstalledCiRoot 'stage'; $ArchiveReason = 'test'
 Get-ChildItem Env: | Where-Object { $_.Name -match '^(COR_ENABLE_PROFILING|COR_PROFILER|COR_PROFILER_PATH(_32|_64)?|CORECLR_.*|COMPlus_.*|DOTNET_.*|NODE_OPTIONS)$' } | ForEach-Object { Remove-Item -LiteralPath ('Env:' + $_.Name) }
 $ProbeValue = 'script-scope'
 $checks = [ordered]@{}

@@ -9,7 +9,14 @@ import { ciCanonicalJson, verifyCiIdentitySignature } from './ci-scheduling-v1';
 import { databaseGatewayToken, resolveSupabaseConfig, type DatabaseGatewayEnv } from './database-gateway';
 
 export const SCRIPT_IDENTITY_PATH = '/script-identity/v1';
+// 489152fa B8-C: every answer carries the door header under both names. The Whimwren name is current;
+// the Clued name stays exported (SCRIPT_IDENTITY_DOOR_HEADER) and is still sent until B8 removes it.
+export const SCRIPT_IDENTITY_DOOR_HEADER_CURRENT = 'x-whimwren-script-identity';
 export const SCRIPT_IDENTITY_DOOR_HEADER = 'x-clued-script-identity';
+export const SCRIPT_IDENTITY_DOOR_HEADERS = [SCRIPT_IDENTITY_DOOR_HEADER_CURRENT, SCRIPT_IDENTITY_DOOR_HEADER] as const;
+function doorHeaders(): Record<string, string> {
+  return Object.fromEntries(SCRIPT_IDENTITY_DOOR_HEADERS.map(name => [name, '1']));
+}
 const MAX_SKEW_MS = 300000;
 const KEYS = ['anchor_binding_id', 'input', 'issued_at', 'rpc', 'signature', 'thumbprint', 'v'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -22,7 +29,7 @@ export function isScriptIdentityPath(pathname: string): boolean { return pathnam
 
 function answer(body: unknown, status: number): Response {
   return Response.json(body, { status, headers: { 'cache-control': 'no-store', pragma: 'no-cache', 'x-content-type-options': 'nosniff',
-    [SCRIPT_IDENTITY_DOOR_HEADER]: '1' } });
+    ...doorHeaders() } });
 }
 function refuse(code: string, status: number): Response { return answer({ error_code: code }, status); }
 function plain(value: unknown): value is Json {
@@ -86,7 +93,7 @@ export async function handleScriptIdentityV1(request: Request, env: DatabaseGate
   // An error of the inner RPC (a PostgREST error; its transaction rolled back) goes back as it is.
   if (ran.response.status !== 200) return new Response(ran.text, { status: ran.response.status, headers: {
     'content-type': ran.response.headers.get('content-type') ?? 'application/json', 'cache-control': 'no-store',
-    [SCRIPT_IDENTITY_DOOR_HEADER]: '1' } });
+    ...doorHeaders() } });
   const envelope = envelopeOf(ran.text);
   if (envelope && envelope['script_identity'] === 'ok') return answer(envelope['result'] ?? null, 200);
   if (refusedEnvelope(envelope)) return answer(envelope, 403);
