@@ -20,6 +20,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
+import { catalogSqlPath, readRepository, readSnapshot } from '../scripts/production-schema-chain.mjs';
+import { runCheck } from '../scripts/production-schema-drift.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const hex = () => crypto.randomBytes(32).toString('hex');
@@ -200,4 +202,157 @@ test('credential prefix issuance (20261219020000): switched literals issue whimw
     await stopCluster(server);
     await removeTestDirectory(directory);
   }
+});
+
+// 2026-12-19 rework (CI production-schema): production never installed the P5
+// function set (no p5_ object in the schema snapshot), so there the issuing
+// migration matches nothing for 'p5s'. It must skip that one prefix there, and
+// only there. The skip condition reads the catalog: no
+// clued_p5_session_open / whimwren_p5_session_open function in the application
+// schemas, and no live function body carrying a 'clued_p5s_' or 'whimwren_p5s_'
+// literal. This test builds the three catalog shapes on the real chain.
+const BOOTSTRAP_SQL = `create role anon nologin; create role authenticated nologin;
+  create role service_role nologin bypassrls; create role authenticator nologin noinherit;
+  create schema auth; create schema extensions; create extension pgcrypto with schema extensions;
+  create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,
+    banned_until timestamptz,deleted_at timestamptz);
+  create function auth.uid() returns uuid language sql stable as
+    $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+  create function auth.jwt() returns jsonb language sql stable as
+    $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
+  grant usage on schema auth,extensions to anon,authenticated,service_role;
+  grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`;
+
+async function liveFunctionDefs(admin) {
+  return (await admin.query(`
+    select p.proname, pg_get_functiondef(p.oid) as def
+    from pg_proc p
+    where p.pronamespace in (select oid from pg_namespace where nspname = any ($1))
+      and p.prokind in ('f', 'p')
+      and not exists (select 1 from pg_depend d
+        where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')`,
+  [SCHEMAS])).rows;
+}
+
+// the directory shape the skip condition reads
+const p5Names = (defs) => defs
+  .filter((row) => row.proname === 'clued_p5_session_open' || row.proname === 'whimwren_p5_session_open')
+  .map((row) => row.proname).sort();
+const p5Literals = (defs) => defs
+  .filter((row) => row.def.includes(`'clued_p5s_'`) || row.def.includes(`'whimwren_p5s_'`))
+  .map((row) => row.proname);
+
+test('credential prefix issuance (20261219020000): p5s is skipped only when P5 is absent, and the other five prefixes still switch', async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-credential-prefix-p5-db-'));
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: hex(),
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
+    onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
+  });
+  const clients = [];
+  try {
+    await startCluster(server);
+    const admin = server.getPgClient();
+    clients.push(admin);
+    await admin.connect();
+    await admin.query(BOOTSTRAP_SQL);
+
+    const migrations = (await fs.readdir(path.join(root, 'supabase/migrations')))
+      .filter((name) => name.endsWith('.sql')).sort();
+    assert.ok(migrations.includes(ISSUE_MIGRATION), `${ISSUE_MIGRATION} must exist`);
+    for (const name of migrations) {
+      if (name === ISSUE_MIGRATION) break;
+      try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
+      catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
+    }
+    const issueSql = await fs.readFile(path.join(root, 'supabase/migrations', ISSUE_MIGRATION), 'utf8');
+
+    // The repository chain has the P5 issuer: the P5 function is there and it
+    // carries the issuing literal (the switch itself is asserted by the test above).
+    const chain = await liveFunctionDefs(admin);
+    assert.ok(chain.length > 100, `the fixture applied the chain (${chain.length} functions visible)`);
+    // 20261217000000 renamed the issuer to whimwren_p5_session_open (it holds
+    // the p5s literal) and left a clued_p5_session_open shim calling it.
+    assert.deepEqual(p5Names(chain), ['clued_p5_session_open', 'whimwren_p5_session_open'],
+      'the repository chain must hold the P5 session functions before the migration');
+    assert.deepEqual(p5Literals(chain), ['whimwren_p5_session_open'],
+      'the repository chain must hold exactly one p5s issuing literal');
+
+    // Shape 1: the P5 functions exist but issue nothing swappable. The names
+    // alone must refuse the skip, so the migration still raises.
+    await admin.query(`create or replace function public.whimwren_p5_session_open(p_token_hash text,p_input jsonb)
+      returns jsonb language plpgsql security definer set search_path='' as $body$
+      begin
+        return jsonb_build_object('status','rejected',
+          'error',jsonb_build_object('type','P5_TEST_NO_ISSUING_LITERAL'));
+      end $body$;`);
+    const shape1 = await liveFunctionDefs(admin);
+    assert.deepEqual(p5Names(shape1), ['clued_p5_session_open', 'whimwren_p5_session_open']);
+    assert.deepEqual(p5Literals(shape1), [], 'shape 1 must carry no p5s literal at all');
+    await assert.rejects(() => admin.query(issueSql), (error) => {
+      assert.match(error.message, /credential_prefix_issue_no_match:p5s/);
+      return true;
+    }, 'a P5 function without an issuing literal must not be skipped silently');
+
+    // Shape 2: no P5 function, but some other live body still names a p5s
+    // literal. That is not the production shape either, so the skip is refused.
+    // The clued_ shim calls the whimwren_ issuer, so the shim goes first.
+    await admin.query(`drop function public.clued_p5_session_open(text,jsonb)`);
+    await admin.query(`drop function public.whimwren_p5_session_open(text,jsonb)`);
+    await admin.query(`create function public.credential_prefix_p5s_literal_probe() returns text
+      language sql as $body$ select 'whimwren_p5s_'::text $body$;`);
+    const shape2 = await liveFunctionDefs(admin);
+    assert.deepEqual(p5Names(shape2), []);
+    assert.deepEqual(p5Literals(shape2), ['credential_prefix_p5s_literal_probe']);
+    await assert.rejects(() => admin.query(issueSql), (error) => {
+      assert.match(error.message, /credential_prefix_issue_no_match:p5s/);
+      return true;
+    }, 'a live p5s literal without the P5 function must not be skipped silently');
+
+    // Shape 3: the production shape - no P5 function and no p5s literal. Only
+    // here the migration may pass, and the other five prefixes still switch.
+    await admin.query(`drop function public.credential_prefix_p5s_literal_probe()`);
+    const shape3 = await liveFunctionDefs(admin);
+    assert.deepEqual(p5Names(shape3), []);
+    assert.deepEqual(p5Literals(shape3), []);
+
+    await admin.query(issueSql);
+
+    const after = await liveFunctionDefs(admin);
+    for (const kind of ['ses', 'lk', 'wch', 'ogr', 'apc']) {
+      assert.deepEqual(after.filter((row) => row.def.includes(`'clued_${kind}_'`)).map((row) => row.proname), [],
+        `no live function may still issue 'clued_${kind}_' when p5s is skipped`);
+      assert.ok(after.some((row) => new RegExp(`'whimwren_${kind}_'\\s*\\|\\|`).test(row.def)),
+        `the database must still issue 'whimwren_${kind}_'|| when p5s is skipped`);
+    }
+    // the skipped prefix was not invented into existence
+    assert.deepEqual(p5Names(after), []);
+    assert.deepEqual(p5Literals(after), []);
+    // and the headless bnd guard still holds on this chain
+    assert.ok(after.some((row) => row.def.includes(`'clued_bnd_'`)),
+      'headless binding issuance must still issue clued_bnd_');
+  } finally {
+    for (const client of clients.reverse()) await client.end().catch(() => {});
+    await stopCluster(server);
+    await removeTestDirectory(directory);
+  }
+});
+
+// The CI job production-schema replays the committed production snapshot plus
+// every pending migration (the "production chain"). Production never installed
+// the P5 function set, so this is the shape in which the issuing migration has
+// to skip 'p5s' - the failure this rework fixes. Same check the job runs.
+test('production chain replay (committed snapshot + pending migrations): the issuing migration applies although production has no P5', async () => {
+  const catalogSql = await fs.readFile(catalogSqlPath, 'utf8');
+  const snapshot = await readSnapshot();
+  const repository = await readRepository();
+  const report = await runCheck({ repository, snapshot, catalogSql });
+  const detail = report.pending_failure ?? report.production_failure ?? report.errors;
+  assert.deepEqual(report.errors, [], `the production chain must apply: ${JSON.stringify(detail)}`);
+  assert.ok(report.pending.includes(`migrations/${ISSUE_MIGRATION}`),
+    'the issuing migration must be one of the pending migrations on the production snapshot');
+  assert.equal(report.status, 'PASS');
+  // the snapshot really has no P5 object: that is why 'p5s' is skipped there
+  assert.deepEqual((snapshot.objects ?? []).filter((row) => JSON.stringify(row).includes('p5_')), [],
+    'the production snapshot must hold no p5_ object');
 });
