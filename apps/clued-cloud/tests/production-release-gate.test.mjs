@@ -1276,7 +1276,7 @@ const RECORDED_VERSIONS = {
   contract: 'clued.production-worker-versions.v1', mode: 'release', source_commit: 'c'.repeat(40), recorded_at: '2026-12-11T00:00:00.000Z',
   workers: [{ name: 'whimwren-storage-pdf', version_id: '11111111-1111-4111-8111-111111111111' },
     { name: 'whimwren-cloud', version_id: '22222222-2222-4222-8222-222222222222' },
-    { name: 'kooyumi-connect', version_id: '33333333-3333-4333-8333-333333333333' }],
+    { name: 'whimwren-connect', version_id: '33333333-3333-4333-8333-333333333333' }],
   edge: { 'whimwren-cloud': { source_commit: 'e'.repeat(40) }, 'whimwren-connect': { source_commit: 'e'.repeat(40), revision: 'r1' } },
   config_identical: true,
 };
@@ -1432,12 +1432,12 @@ test('回放失败也照读迁移账本：该步骤依赖准入成功而非回�
 
 const RELEASE_ORDER = [
   'Check production database credential', 'Verify projection and MTPE behavior', 'Build exact Worker source',
-  'Verify and build Kooyumi Connect release source', 'Verify database prerequisites and record projection state',
+  'Verify and build Whimwren Connect release source', 'Verify database prerequisites and record projection state',
   'Check Cloudflare deployment credential', 'Record the Worker versions production serves',
   'Consume the Owner Grant for this commit', 'Ensure Storage job queue exists', 'Ensure Storage staging bucket exists', 'Deploy Clued PDF extractor Worker',
   'Deploy Clued production Worker', 'Wait until production serves this commit',
   'Verify production serves the repository Agent contract', 'Verify the PDF extractor service binding',
-  'Deploy Kooyumi Connect Worker', 'Verify Kooyumi Connect production release',
+  'Deploy Whimwren Connect Worker', 'Verify Whimwren Connect production release',
   'Verify projection currentness after deployment', 'Verify exact live commit and currentness transport', 'Preserve release evidence',
 ];
 const ROLLBACK_STEP = 'Roll back the Workers after a failed deploy or verification';
@@ -1456,8 +1456,8 @@ const QUEUE_STEP = 'Ensure Storage job queue exists';
 // Task 489152fa (B5 cleanup): the R2 bucket step follows the queue step with the same read-first, release-only-read shape.
 const BUCKET_STEP = 'Ensure Storage staging bucket exists';
 const VERIFY_STEPS = ['Wait until production serves this commit', 'Verify production serves the repository Agent contract',
-  'Verify the PDF extractor service binding', 'Verify Kooyumi Connect production release', 'Verify projection currentness after deployment'];
-const DEPLOY_STEPS = ['Deploy Clued PDF extractor Worker', 'Deploy Clued production Worker', 'Deploy Kooyumi Connect Worker'];
+  'Verify the PDF extractor service binding', 'Verify Whimwren Connect production release', 'Verify projection currentness after deployment'];
+const DEPLOY_STEPS = ['Deploy Clued PDF extractor Worker', 'Deploy Clued production Worker', 'Deploy Whimwren Connect Worker'];
 // Release door v1: the steps that call clued-release-door.mjs consume a grant
 // (deploy in its own step, migrate inside the apply step's transaction).
 const grantSteps = (run) => run.steps.filter((step) => /\n {10}[^\n#]*node (?:\.\.\/\.\.\/)?scripts\/ci\/clued-release-door\.mjs /.test(step.text));
@@ -1583,7 +1583,7 @@ test('a failed deploy or post-deploy verification rolls the Workers back and the
       assert.ok(run.rolledBack, `${mode}: ${failAt} did not roll back`);
       assert.ok(run.ran.indexOf(HANDOFF_STEP) > run.ran.indexOf(failAt));
       assert.ok(run.ran.indexOf(HANDOFF_STEP) < run.ran.indexOf('Preserve release evidence'));
-      if (failAt.startsWith('Wait until')) assert.ok(!run.ran.includes('Deploy Kooyumi Connect Worker'));
+      if (failAt.startsWith('Wait until')) assert.ok(!run.ran.includes('Deploy Whimwren Connect Worker'));
     }
     // Nothing was recorded: nothing to roll back to, and no grant was used.
     for (const failAt of ['Verify database prerequisites and record projection state', RECORD_STEP]) {
@@ -1676,14 +1676,14 @@ test('B5a-B2 6: the release workflow cuts the predecessor over inside the deploy
   const record = '.sites-runtime/release-evidence/worker-versions.json';
   // The configuration names are assembled here, so this test never writes one as a literal (the release-path guard).
   const mainConfig = ['wrangler', 'production.jsonc'].join('.');
-  const connectConfig = ['../kooyumi-connect/wrangler', 'production.jsonc'].join('.');
+  const connectConfig = ['../whimwren-connect/wrangler', 'production.jsonc'].join('.');
   const main = parsedReleaseStep('Deploy Clued production Worker');
   assert.match(main.run, /^set -euo pipefail\n/);
   assert.ok(main.run.split('\n').includes(`"$CLUED_NODE_BIN" scripts/worker-domain-cutover.mjs stop-predecessor-cron --record ${record}`),
     main.run);
   assert.ok(main.run.indexOf('stop-predecessor-cron') < main.run.indexOf(`cli.js" deploy --config ${mainConfig} --keep-vars`),
     'stop-predecessor-cron runs before the main Worker deploy');
-  const connect = parsedReleaseStep('Deploy Kooyumi Connect Worker');
+  const connect = parsedReleaseStep('Deploy Whimwren Connect Worker');
   assert.match(connect.run, /^set -euo pipefail\n/);
   assert.ok(connect.run.split('\n').includes(`"$CLUED_NODE_BIN" scripts/worker-domain-cutover.mjs take-predecessor-routes --record ${record}`),
     connect.run);
@@ -2723,7 +2723,7 @@ test('the release path reads wrangler configurations only through readWranglerCo
   const relative = files.map((f) => path.relative(repo, f).split(path.sep).join('/'));
   // The scope is the release path: the tests and scripts those steps run.
   for (const expected of ['apps/clued-cloud/tests/production-release-gate.test.mjs', 'apps/clued-cloud/tests/oauth-origin.test.mjs',
-    'apps/kooyumi-connect/tests/connect-migration.test.mjs', 'apps/kooyumi-connect/tests/release.test.mjs',
+    'apps/whimwren-connect/tests/connect-migration.test.mjs', 'apps/whimwren-connect/tests/release.test.mjs',
     'apps/clued-cloud/scripts/projection-postflight.mjs', 'apps/clued-cloud/scripts/release-worker-versions.mjs']) {
     assert.ok(relative.includes(expected), expected);
   }
