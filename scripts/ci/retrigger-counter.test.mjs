@@ -17,6 +17,9 @@ const zero = hex(0), A = hex(1), B = hex(2), H = hex(7), OLD = hex(70), M = hex(
 const owner = { login: 'owner', type: 'User' };
 const bot = { login: 'train[bot]', type: 'Bot' };
 const staging = 'clued-train/staging';
+// Whimwren rename B7-1c-c：合并列车暂存分支改名，改名前后的两套分支名都读，记录合并计数。
+const stagingNew = 'whimwren-train/staging';
+const stags = [staging, stagingNew];
 const page = route => route + (route.includes('?') ? '&' : '?') + 'per_page=100';
 const activity = ref => '/activity?ref=' + encodeURIComponent('refs/heads/' + ref);
 const actions = head => '/actions/runs?head_sha=' + head;
@@ -28,6 +31,8 @@ const trainCheckName = 'kooyumi-train-landed';
 const pushMemberCheckNames = ['kooyumi-work-admission', 'gitleaks', 'trivy', 'contract-placement'];
 const stagingRules = '/rules/branches/clued-train%2Fstaging';
 const stagingRefs = '/git/matching-refs/heads/clued-train/staging';
+const stagingRulesOf = branch => '/rules/branches/' + encodeURIComponent(branch);
+const stagingRefsOf = branch => '/git/matching-refs/heads/' + branch;
 const classicProtection = '/branches/main/protection';
 const workflowBot = { login: 'github-actions[bot]', type: 'Bot' };
 const admissionBot = { login: 'clued-admission[bot]', type: 'Bot' };
@@ -195,12 +200,14 @@ const trainAppCheck = (head, name = pushMemberCheckNames[0], id = 2000) => ({
   ...check(id, run(id, head), name, trainApp), status: 'completed', conclusion: 'success',
 });
 
-function fixture(specs, options) {
+function fixture(specs, options = {}) {
   const f = baseFixture(specs, options);
   const mainRule = requiredRule('ci-suites');
   f.set(rulesRoute, [mainRule]);
   const stagingTypes = ['creation', 'update', 'deletion'];
-  f.set(stagingRules, stagingTypes.map(type => ({ type, ruleset_id: 11 })));
+  // 新旧两个暂存分支名都录一份规则；暂存分支记录记在 branch（默认旧名）下。
+  for (const name of stags) f.set(stagingRulesOf(name), stagingTypes.map(type => ({ type, ruleset_id: 11 })));
+  const branch = options.stagingBranch ?? staging;
   const bypass = [{ actor_type: 'Integration', actor_id: trainApp.id, bypass_mode: 'always' }];
   f.objects.set('/rulesets/10', { id: 10, target: 'branch', enforcement: 'active', bypass_actors: bypass });
   f.objects.set('/rulesets/11', { id: 11, target: 'branch', enforcement: 'active', bypass_actors: bypass });
@@ -212,20 +219,24 @@ function fixture(specs, options) {
   let previous = zero;
   const stagingRows = landings.map((land, index) => {
     const timestamp = new Date(Date.parse(land.timestamp) - 1000).toISOString();
-    const r = run(500 + index, land.after, { event: 'push', head_branch: staging, created_at: timestamp });
+    const r = run(500 + index, land.after, { event: 'push', head_branch: branch, created_at: timestamp });
     f.addRuns(actions(land.after), [r]);
     for (let id = land.after; id !== land.before; id = f.objects.get('/commits/' + id).parents[0].sha) {
       const [, member] = f.objects.get('/commits/' + id).parents;
       f.addCompare(id, land.before, 'behind', []);
       f.setAppChecks(member.sha, ...pushMemberCheckNames.map((name, i) => trainAppCheck(member.sha, name, 2000 + i)));
     }
-    const row = record(160 + index, staging, previous === zero ? 'branch_creation' : 'push', previous, land.after, r.created_at, bot);
+    const row = record(160 + index, branch, previous === zero ? 'branch_creation' : 'push', previous, land.after, r.created_at, bot);
     previous = land.after;
     return row;
   });
   const head = stagingRows.at(-1)?.after;
-  f.set(stagingRefs, head ? [{ ref: 'refs/heads/' + staging, object: { sha: head, type: 'commit' } }] : []);
-  f.set(activity(staging), [...stagingRows].reverse());
+  f.set(stagingRefsOf(branch), head ? [{ ref: 'refs/heads/' + branch, object: { sha: head, type: 'commit' } }] : []);
+  f.set(activity(branch), [...stagingRows].reverse());
+  for (const other of stags.filter(name => name !== branch)) {
+    f.set(stagingRefsOf(other), []);
+    f.set(activity(other), []);
+  }
   // 列车身份的持有作业：一个自动发起的作业覆盖整段窗口。
   // 两个私钥环境都要能读到（分支策略都恰为 main）；持有时间段只录在旧环境，新环境此时没有部署。
   for (const env of environments) {
@@ -826,6 +837,32 @@ test('CLI 排除项回显，一行 JSON；CLI 错误为退出码 1 且不启动 
   assert.equal(JSON.parse(result.stdout).status, 'error');
 });
 
+// Whimwren rename B7-1c-c：暂存分支改名为 whimwren-train/staging，新旧两套分支名都认、记录合并计数。
+test('B7-1c-c 新名 whimwren-train/staging 的规则、端点和活动同样读取，暂存与落地照常按列车证实', async () => {
+  const f = fixture([{ number: 7 }], { stagingBranch: stagingNew });
+  const result = await collectWith(f);
+  assert.equal(result.prs[0].proven, true, JSON.stringify(result.unverified));
+  assert.deepEqual(result.batches, [{ run: 500, head_sha: M, prs: [7] }]);
+  assert.ok(f.calls.includes(page(stagingRulesOf(stagingNew))), '新名的暂存规则也读');
+  assert.ok(f.calls.includes(page(stagingRefsOf(stagingNew))), '新名的分支端点也读');
+});
+
+test('B7-1c-c 暂存记录分在新旧两套分支名上时合并计数，两套批次都出', async () => {
+  const f = fixture([{ number: 7 }, { number: 8 }]);
+  const [creation, push] = f.stagingRows;
+  // 7 的落地（创建）留在旧名 clued-train/staging，8 的落地记到新名 whimwren-train/staging。
+  const renamed = record(260, stagingNew, 'branch_creation', zero, push.after, push.timestamp, bot);
+  f.set(activity(staging), [creation]);
+  f.set(stagingRefs, [{ ref: 'refs/heads/' + staging, object: { sha: creation.after, type: 'commit' } }]);
+  f.set(activity(stagingNew), [renamed]);
+  f.set(stagingRefsOf(stagingNew), [{ ref: 'refs/heads/' + stagingNew, object: { sha: renamed.after, type: 'commit' } }]);
+  f.addRuns(actions(push.after), [run(501, push.after, { event: 'push', head_branch: stagingNew, created_at: push.timestamp })]);
+  const result = await collectWith(f);
+  assert.deepEqual(result.prs.map(pr => [pr.number, pr.proven]), [[7, true], [8, true]], JSON.stringify(result.unverified));
+  assert.deepEqual(result.batches, [{ run: 500, head_sha: hex(107), prs: [7] }, { run: 501, head_sha: hex(108), prs: [8] }]);
+  assert.equal(result.current_streak, 2);
+});
+
 // E1–E8：按 #1620 现场录制的响应回放（responses.json 的 pr1620，窗口内只有 #1620 一次落地）。
 const H1620 = '9d5084181bbf7945aee81210c1b0ed098828cc25';
 const landingRun = 48604243042, landingJob = 149359392205, landingDeployment = 8448667753;
@@ -836,9 +873,13 @@ function live() {
     assert.ok(Object.hasOwn(map, route), '未录制 API 请求：' + route);
     return structuredClone(map[route]);
   };
+  // Whimwren rename B7-1c-c：录制时（2026-12-10）新名暂存分支尚不存在，新名的规则、分支端点与活动一律回空。
+  const renamed = new Map([[page(stagingRulesOf(stagingNew)), { body: [], next: null }],
+    [page(stagingRefsOf(stagingNew)), { body: [], next: null }], [page(activity(stagingNew)), { body: [], next: null }]]);
+  const pageOf = r => renamed.has(r) ? structuredClone(renamed.get(r)) : take(rec.page, r);
   const api = { get: async r => take(rec.get, r), getStatus: async r => take(rec.status, r),
     getPage: async r => r.startsWith(runsCreated) ? runsPage(r, singleRuns(Object.entries(rec.get)))
-      : workflowRuns.test(r) ? workflowRunsPage(r, singleRuns(Object.entries(rec.get))) : take(rec.page, r),
+      : workflowRuns.test(r) ? workflowRunsPage(r, singleRuns(Object.entries(rec.get))) : pageOf(r),
     graphql: deploymentsGraphql(r => Object.hasOwn(rec.page, r) ? structuredClone(rec.page[r]) : undefined) };
   return { rec, api, collect: () => collect({ repo, ...rec.window, api, retryDelayMs: 0 }) };
 }
