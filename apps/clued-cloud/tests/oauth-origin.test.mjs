@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build, stop } from "esbuild";
 import { readWranglerConfig } from "../scripts/projection-postflight.mjs";
-import { OAuthOriginConfigurationError, selectOAuthOrigin } from "../worker/oauth-origin.mjs";
+import { ISSUER_SLOTS, OAuthOriginConfigurationError, selectOAuthOrigin } from "../worker/oauth-origin.mjs";
 
 const old = "https://clued.pixelgrav.com";
 const current = "https://kooyumi.pixelgrav.com";
@@ -169,4 +169,86 @@ test("bad new-origin dependencies are never read by existing or unknown origins"
   }
   assert.equal(selectOAuthOrigin(request(old), env), env);
   assert.equal(selectOAuthOrigin(request("https://other.test"), env), env);
+});
+
+// 489152fa B6 PR-6a: the third issuer slot (whimwren.com) stays inert until its three variables are configured.
+const com = "https://whimwren.com";
+function comEnvironment(changes = {}) {
+  return { ...environment(),
+    WHIMWREN_COM_OAUTH_ORIGIN: com,
+    WHIMWREN_COM_AUTHORIZATION_ISSUER_TOKEN: "com-private-issuer-token",
+    WHIMWREN_COM_OAUTH_KV: storage(), ...changes };
+}
+
+test("ISSUER_SLOTS is the single table of the three issuer slots and their variable names", () => {
+  assert.ok(Array.isArray(ISSUER_SLOTS) && Object.isFrozen(ISSUER_SLOTS));
+  assert.deepEqual(ISSUER_SLOTS.map(slot => [slot.origin, slot.token, slot.kv]), [
+    ["WHIMWREN_OAUTH_ORIGIN", "WHIMWREN_AUTHORIZATION_ISSUER_TOKEN", "OAUTH_KV"],
+    ["WHIMWREN_ALT_OAUTH_ORIGIN", "WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN", "WHIMWREN_ALT_OAUTH_KV"],
+    ["WHIMWREN_COM_OAUTH_ORIGIN", "WHIMWREN_COM_AUTHORIZATION_ISSUER_TOKEN", "WHIMWREN_COM_OAUTH_KV"],
+  ]);
+  for (const slot of ISSUER_SLOTS) assert.ok(Object.isFrozen(slot));
+});
+
+test("the whimwren.com slot gets an independent scoped environment without mutating the original", () => {
+  const env = comEnvironment();
+  const scoped = selectOAuthOrigin(request(com), env);
+  assert.notEqual(scoped, env);
+  assert.deepEqual(Object.keys(scoped), Object.keys(env));
+  assert.equal(scoped.WHIMWREN_OAUTH_ORIGIN, com);
+  assert.equal(scoped.WHIMWREN_AUTHORIZATION_ISSUER_TOKEN, env.WHIMWREN_COM_AUTHORIZATION_ISSUER_TOKEN);
+  assert.equal(scoped.OAUTH_KV, env.WHIMWREN_COM_OAUTH_KV);
+  assert.equal(env.WHIMWREN_OAUTH_ORIGIN, old);
+  assert.notEqual(scoped.OAUTH_KV, env.OAUTH_KV);
+  assert.notEqual(scoped.OAUTH_KV, env.WHIMWREN_ALT_OAUTH_KV);
+  for (const key of Object.keys(env).filter(key => !["WHIMWREN_OAUTH_ORIGIN", "WHIMWREN_AUTHORIZATION_ISSUER_TOKEN", "OAUTH_KV"].includes(key))) {
+    assert.equal(scoped[key], env[key]);
+  }
+  assert.equal(selectOAuthOrigin(request(old), env), env);
+  assert.equal(selectOAuthOrigin(request(current), env).WHIMWREN_OAUTH_ORIGIN, current);
+});
+
+test("a broken whimwren.com token or KV only takes the whimwren.com origin offline", () => {
+  const base = comEnvironment();
+  for (const token of [undefined, "", "   ", 42, base.WHIMWREN_AUTHORIZATION_ISSUER_TOKEN, base.WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN]) {
+    const env = { ...base, WHIMWREN_COM_AUTHORIZATION_ISSUER_TOKEN: token };
+    configurationError(() => selectOAuthOrigin(request(com), env), env);
+    assert.equal(selectOAuthOrigin(request(old), env), env);
+    assert.equal(selectOAuthOrigin(request(current), env).WHIMWREN_OAUTH_ORIGIN, current);
+    assert.equal(selectOAuthOrigin(request("https://other.test"), env), env);
+  }
+  for (const binding of [undefined, null, {}, { get() {}, put() {}, delete() {} }, "not-a-binding", base.OAUTH_KV, base.WHIMWREN_ALT_OAUTH_KV]) {
+    const env = { ...base, WHIMWREN_COM_OAUTH_KV: binding };
+    configurationError(() => selectOAuthOrigin(request(com), env), env);
+    assert.equal(selectOAuthOrigin(request(old), env), env);
+    assert.equal(selectOAuthOrigin(request(current), env).WHIMWREN_OAUTH_ORIGIN, current);
+  }
+});
+
+test("a whimwren.com slot reusing another slot origin or a non-exact origin is never enabled", () => {
+  const envWithPrimaryOrigin = comEnvironment({ WHIMWREN_COM_OAUTH_ORIGIN: old });
+  assert.equal(selectOAuthOrigin(request(old), envWithPrimaryOrigin), envWithPrimaryOrigin);
+  const envWithAltOrigin = comEnvironment({ WHIMWREN_COM_OAUTH_ORIGIN: current });
+  assert.equal(selectOAuthOrigin(request(current), envWithAltOrigin).WHIMWREN_AUTHORIZATION_ISSUER_TOKEN,
+    envWithAltOrigin.WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN);
+  for (const configured of [com + "/", com + "/path", com + "?query=1", com + "#fragment", "http://whimwren.com", "https://WHIMWREN.com"]) {
+    const env = comEnvironment({ WHIMWREN_COM_OAUTH_ORIGIN: configured });
+    configurationError(() => selectOAuthOrigin(request(new URL(configured).origin), env), env);
+    assert.equal(selectOAuthOrigin(request(old), env), env);
+    assert.equal(selectOAuthOrigin(request(current), env).WHIMWREN_OAUTH_ORIGIN, current);
+  }
+});
+
+test("with none of the whimwren.com variables set every selector output is unchanged", () => {
+  for (const changes of [{}, { WHIMWREN_COM_OAUTH_ORIGIN: undefined }, { WHIMWREN_COM_OAUTH_ORIGIN: "" },
+    { WHIMWREN_COM_OAUTH_ORIGIN: undefined, WHIMWREN_COM_AUTHORIZATION_ISSUER_TOKEN: undefined, WHIMWREN_COM_OAUTH_KV: undefined }]) {
+    const env = { ...environment(), ...changes };
+    assert.equal(selectOAuthOrigin(request(old), env), env);
+    const alt = selectOAuthOrigin(request(current), env);
+    assert.deepEqual(Object.keys(alt), Object.keys(env));
+    assert.equal(alt.WHIMWREN_OAUTH_ORIGIN, current);
+    assert.equal(alt.WHIMWREN_AUTHORIZATION_ISSUER_TOKEN, env.WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN);
+    assert.equal(alt.OAUTH_KV, env.WHIMWREN_ALT_OAUTH_KV);
+    assert.equal(selectOAuthOrigin(request(com), env), env);
+  }
 });
