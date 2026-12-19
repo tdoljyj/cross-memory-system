@@ -129,12 +129,25 @@ function safeAffinityKey(value: string | null) {
   return key.length >= 8 && key.length <= 256 && /^[A-Za-z0-9._~:-]+$/.test(key) ? key : null;
 }
 
+// 489152fa B8-C: current name first, the legacy name still accepted. Nothing here writes the header.
+export const SESSION_ID_HEADER_CURRENT = "x-whimwren-session-id";
+export const SESSION_ID_HEADER = "x-clued-session-id";
+export const SESSION_ID_HEADERS = [SESSION_ID_HEADER_CURRENT, SESSION_ID_HEADER] as const;
+function sessionHeaderValue(headers: Headers) {
+  for (const name of SESSION_ID_HEADERS) {
+    const value = headers.get(name);
+    if (value) return value;
+  }
+  return null;
+}
+
 export function resolveVersionAffinity(request: Request) {
   const platformKey = safeAffinityKey(request.headers.get("Cloudflare-Workers-Version-Key"));
   if (platformKey) return { key: platformKey, source: "platform_header", set_cookie: false } as const;
   const cookieKey = safeAffinityKey(cookieValue(request, "clued_version_key"));
   if (cookieKey) return { key: cookieKey, source: "clued_cookie", set_cookie: false } as const;
-  const sessionKey = safeAffinityKey(request.headers.get("x-clued-session-id"));
+  // 489152fa B8-C: the session id header is read under the Whimwren name first; the Clued name stays accepted.
+  const sessionKey = sessionHeaderValue(request.headers);
   if (sessionKey) return { key: sessionKey, source: "session_header", set_cookie: false } as const;
   return { key: crypto.randomUUID(), source: "generated_cookie", set_cookie: true } as const;
 }
