@@ -519,8 +519,12 @@ def validate(policy, api, selector):
     }
 
 
-def target_path(repo_root, relative_path=TARGET):
+def target_path(repo_root, relative_path=None):
     root = Path(repo_root).resolve(strict=True)
+    # B8-A3 过渡：未显式给出相对路径时按 target_file 解析，与 publication_directories 同一条规则，
+    # 保证读取（read_activation）、持锁目录与落盘目标（_publish_guarded）永远落在同一目录。
+    if relative_path is None:
+        relative_path = target_file(root)
     target = root / relative_path
     for item in (target, *target.parents):
         if item == root:
