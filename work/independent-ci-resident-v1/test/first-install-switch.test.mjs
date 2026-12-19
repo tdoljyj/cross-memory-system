@@ -151,7 +151,7 @@ foreach ($f in @($ast.FindAll({ param($n) $n -is [Management.Automation.Language
 }
 $null = [Reflection.Assembly]::Load('System.Web.Extensions, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35')
 $Js = New-Object System.Web.Script.Serialization.JavaScriptSerializer
-$ResidentRoot = ${psLiteral(root)}; $RunnerQuietWaitSeconds = 900; $NodeName = 'node'; $CiSourceManifestSha256 = ('a' * 64)
+$InstalledRoot = ${psLiteral(root)}; $RunnerQuietWaitSeconds = 900; $NodeName = 'node'; $CiSourceManifestSha256 = ('a' * 64)
 function Get-RunnerState { [ordered]@{ flags = [ordered]@{ originalBinary = $true; stoppedPid0 = $true } } }
 function Start-Sleep { param([int]$Seconds) }
 $script:waits = @()
