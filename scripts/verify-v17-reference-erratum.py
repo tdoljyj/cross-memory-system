@@ -30,10 +30,30 @@ ARCHIVED_LOCATIONS = (
 )
 
 
+# B8-A2/A3 过渡：legacy/local-memory-engine-vnext2/**、work/** 里除三个仍被 CI 引用的工作目录以外的全部子目录、
+# development/authority-index/**、development/projections/**（multitrack 不挪）、development/contracts/**/evidence/**
+# 也逐段挪进 archive/（逐文件判断）。下面的 covered 判定照 #1840 同一写法扩到这几棵树。
+STAYING_WORK = ('work/independent-ci-resident-v1/', 'work/actions-hosted-migration/', 'work/ci-required-tests-v1/')
+
+
+def archived_location(bare: str) -> bool:
+    if any(bare.startswith(place) if place.endswith('/') else bare == place for place in ARCHIVED_LOCATIONS):
+        return True
+    if bare.startswith('legacy/local-memory-engine-vnext2/'):
+        return True
+    if bare.startswith('work/') and not any(bare.startswith(place) for place in STAYING_WORK):
+        return True
+    if bare.startswith('development/authority-index/'):
+        return True
+    if bare.startswith('development/projections/') and not bare.startswith('development/projections/multitrack/'):
+        return True
+    return bare.startswith('development/contracts/') and '/evidence/' in bare
+
+
 def resolve_archived(repo: Path, raw_path: str) -> Path:
     """Return the path of `raw_path` or its archive/ mirror, whichever exists (archive first)."""
     bare = raw_path[len('archive/'):] if raw_path.startswith('archive/') else raw_path
-    covered = any(bare.startswith(place) if place.endswith('/') else bare == place for place in ARCHIVED_LOCATIONS)
+    covered = archived_location(bare)
     candidates = [Path('archive') / bare, Path(bare)] if covered else [Path(raw_path)]
     root = repo.resolve()
     for candidate in candidates:
