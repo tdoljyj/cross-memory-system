@@ -16,6 +16,7 @@ import { test } from "node:test";
 import {
   BASELINE,
   BOARDING_DEFAULT,
+  boardingWorkflowsOf,
   CORE_PROTECTED_PATHS,
   effectiveProtectedPaths,
   effectiveRules,
@@ -282,6 +283,23 @@ test("boarding: no check or job of BOARDING_DEFAULT collides with a ruleset requ
   assert.equal(affected.length, 1, "BOARDING_DEFAULT holds exactly one affected-tests entry (K7b)");
   assert.equal(affected[0].workflow, ".github/workflows/clued-boarding.yml",
     "affected-tests boards on clued-boarding.yml, never on a ruleset workflow");
+});
+
+// B4 批三 PR-α（4.2）：whimwren-boarding.yml 的 gitleaks/trivy/contract-placement/affected-part-N 满足 BOARDING_DEFAULT——
+// 上车门条目按别名认新文件名（同一 job 名、App 15368、affected-tests 带 "affected-part-"）；新文件此刻还不存在（PR-β 才改名）。
+// 修前红：没有别名映射，whimwren-boarding.yml 一条都对不上。
+test("boarding: whimwren-boarding.yml matches the BOARDING_DEFAULT light jobs through the file alias (B4 批三双认)", () => {
+  for (const [check, job, parts] of [["gitleaks", "gitleaks"], ["trivy", "trivy"], ["contract-placement", "contract-placement"],
+    ["affected-tests", "affected-tests", "affected-part-"]]) {
+    const entries = BOARDING_DEFAULT.filter((entry) => entry.check === check);
+    assert.equal(entries.length, 1, `${check} entry in BOARDING_DEFAULT`);
+    const entry = entries[0];
+    assert.ok(boardingWorkflowsOf(entry).includes(".github/workflows/whimwren-boarding.yml"), `${check} matches whimwren-boarding.yml`);
+    assert.ok(boardingWorkflowsOf(entry).includes(".github/workflows/clued-boarding.yml"), `${check} still matches clued-boarding.yml`);
+    assert.equal(entry.job, job);
+    assert.equal(entry.app, 15368);
+    assert.equal(entry.parts, parts);
+  }
 });
 
 // 9fa79920 (framework revision 33): the early-red verdict rests on "any part red -> the aggregate is red". The parts prefix of the

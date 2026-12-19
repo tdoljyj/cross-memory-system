@@ -79,13 +79,15 @@ function runsOf({ repository, batch, evidence }) {
   const byRun = new Map();
   for (const row of Array.isArray(batch?.requiredRuns) ? batch.requiredRuns : []) {
     if (!positive(row?.runId) || !positive(row?.attempt)) continue;
-    const run = byRun.get(row.runId) ?? { platform: row.platform, attempt: row.attempt, checks: new Set() };
+    const run = byRun.get(row.runId) ?? { platform: row.platform, attempt: row.attempt, checks: new Set(), workflow: null };
+    // B4 批三 PR-α（双认）：登记行带观测到的 workflow（新名或旧名）就用它，没带回落规范路径。
+    if (!run.workflow && typeof row.workflow === 'string') run.workflow = row.workflow;
     run.attempt = Math.max(run.attempt, row.attempt);
     run.checks.add(row.checkName);
     byRun.set(row.runId, run);
   }
   const job = ({ name, url }) => ({ name, url });
-  const runs = [...byRun].sort(([a], [b]) => a - b).map(([runId, run]) => ({ workflow: TRAIN_STAGING_WORKFLOWS[run.platform] ?? null, runId,
+  const runs = [...byRun].sort(([a], [b]) => a - b).map(([runId, run]) => ({ workflow: run.workflow ?? TRAIN_STAGING_WORKFLOWS[run.platform] ?? null, runId,
     attempt: run.attempt, url: `https://github.com/${repository}/actions/runs/${runId}/attempts/${run.attempt}`,
     failedJobs: failed.filter(j => run.checks.has(j.name)).map(job) }));
   const orphan = failed.filter(j => !runs.some(run => run.failedJobs.some(f => f.name === j.name)));

@@ -30,5 +30,7 @@
   { "file": "20261213210000_fleet_delist_unused_put_back_v1.sql",
     "reason": "摘牌后被拒无人推进的节点由服务端 tick 放回并告警；只补 fleet_maintenance_tick_v1 与 fleet_maintenance_request_v1 的函数体，新建 clued_private 私有函数 fleet_delist_put_back_v1，节点端不调用。探针文本不来自本文件，已登记条目不依赖它（锚点、对象）" },
   { "file": "20261219010000_whimwren_b7_dual_names_v1.sql",
-    "reason": "改名窗口的 DB expand（B7-2）：暂存引用与检查名新旧都认，旧名照常、缺省仍落旧名，不在这一份里删旧名（收缩归 B8）。只补 ci_train_batch_command_v2、ci_train_command_v2、ci_publish_prepare_v1、work_claim_independent_identity_valid_v1、ci_train_wire_v2 的函数体并扩 ci_publish_keys_v1_check_name_check 约束；它认的新暂存引用与新检查名只有 B7-1a/1c 的钩子与工作流会发，节点常驻层不读这些名字，已发布节点在本迁移应用前后都照常工作，所以舰队发布不依赖它。探针文本不来自本文件，已登记条目不依赖它（锚点、对象）" }
+    "reason": "改名窗口的 DB expand（B7-2）：暂存引用与检查名新旧都认，旧名照常、缺省仍落旧名，不在这一份里删旧名（收缩归 B8）。只补 ci_train_batch_command_v2、ci_train_command_v2、ci_publish_prepare_v1、work_claim_independent_identity_valid_v1、ci_train_wire_v2 的函数体并扩 ci_publish_keys_v1_check_name_check 约束；它认的新暂存引用与新检查名只有 B7-1a/1c 的钩子与工作流会发，节点常驻层不读这些名字，已发布节点在本迁移应用前后都照常工作，所以舰队发布不依赖它。探针文本不来自本文件，已登记条目不依赖它（锚点、对象）" },
+  { "file": "20261220100000_whimwren_b4_train_workflow_dual_v1.sql",
+    "reason": "改名窗口的 DB expand（B4 批三 PR-α）：列车两条暂存工作流的新旧文件名都认（required_run_register 的 run_workflow 校验），旧名照常、不在这一份里删旧名（收缩归 B8）。只补 ci_train_required_run_command_v2 的函数体；它认的新文件名校验只有 PR-β 改名后的工作流运行会用到，节点常驻层不读这两个文件名，已发布节点在本迁移应用前后都照常工作，所以舰队发布不依赖它。探针文本不来自本文件，已登记条目不依赖它（锚点、对象）" }
 ]

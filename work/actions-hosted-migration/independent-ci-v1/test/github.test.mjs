@@ -499,23 +499,31 @@ test('a 5xx to a POST that is a read (the installation-token mint) is sent again
 // PR-B (PLAN-ji2-gaps-20261201 §1): the train reads S runs as the executor App the caller passed, supports retried attempts
 // and returns the run's status/attempt/triggering actor for the recovery row. Before the fix these are train_run_unconfirmed.
 const TRAIN_WORKFLOW = '.github/workflows/clued-required-tests.yml';
-function actionsTrainPort({ actorLogin, runAttempt = 2, trainActorLogin, stagingAttempt = 1, headBranch = 'clued-train/staging' } = {}) {
+const NEW_TRAIN_WORKFLOW = '.github/workflows/whimwren-required-tests.yml';
+const WINDOWS_TRAIN_WORKFLOW = '.github/workflows/clued-required-tests-windows.yml';
+function actionsTrainPort({ actorLogin, runAttempt = 2, trainActorLogin, stagingAttempt = 1, headBranch = 'clued-train/staging',
+  runPath = TRAIN_WORKFLOW, stagingCounts = { [TRAIN_WORKFLOW]: 1, [NEW_TRAIN_WORKFLOW]: 0 } } = {}) {
   const calls = [];
   const actionsRequest = async (route) => {
     calls.push(route);
     const parsed = new URL(route, 'https://api.github.com');
     if (parsed.pathname === '/actions/runs/11') {
       return { id: 11, run_attempt: runAttempt, head_sha: HEAD, event: 'push', head_branch: headBranch,
-        path: TRAIN_WORKFLOW, status: 'completed', actor: { login: actorLogin ?? 'clued-ci-checks-turing-20261018[bot]', id: 337003645 },
+        path: runPath, status: 'completed', actor: { login: actorLogin ?? 'clued-ci-checks-turing-20261018[bot]', id: 337003645 },
         triggering_actor: { id: runAttempt >= 2 ? 41898282 : 337003645 } };
     }
     if (parsed.pathname === '/actions/runs/11/attempts/2/jobs') {
       return { total_count: 1, jobs: [{ run_id: 11, run_attempt: 2, head_sha: HEAD, name: 'ci-suites',
         check_run_url: `https://api.github.com/repos/${REPO}/check-runs/71`, status: 'completed', conclusion: 'success', steps: [] }] };
     }
-    if (parsed.pathname === '/actions/workflows/clued-required-tests.yml/runs') {
-      return { total_count: 1, workflow_runs: [{ id: 11, run_attempt: stagingAttempt, head_sha: HEAD, path: TRAIN_WORKFLOW,
-        event: 'push', head_branch: headBranch }] };
+    const runsMatch = /^\/actions\/workflows\/([^/]+)\/runs$/.exec(parsed.pathname);
+    if (runsMatch) {
+      const file = '.github/workflows/' + runsMatch[1];
+      const count = stagingCounts[file] ?? 0;
+      const workflow_runs = [];
+      for (let n = 0; n < count; n++) workflow_runs.push({ id: 11 + n, run_attempt: stagingAttempt, head_sha: HEAD,
+        path: file, event: 'push', head_branch: headBranch });
+      return { total_count: count, workflow_runs };
     }
     throw new Error(`unexpected actions route ${route}`);
   };
@@ -566,6 +574,37 @@ test('readTrainStagingRun reads the branch it is given, only the two train branc
   const staging = actionsTrainPort();
   assert.equal(await staging.port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW }), 11);
   assert.equal(new URL(staging.calls.at(-1), 'https://api.github.com').searchParams.get('branch'), 'clued-train/staging');
+});
+
+// Whimwren 改名 B4 批三 PR-α（双认）：新旧两条暂存工作流都认，查运行两个文件都查、合计恰一条；同一批运行只落在一个文件名下。
+// 修前红：readTrainRun/readTrainStagingRun 只认旧路径，新路径报 invalid_train_run / total_count=0 → train_run_unconfirmed，歧义也查不出来。
+test('双认：readTrainRun 接受 whimwren-required-tests.yml 下的运行，并返回观测到的 path', async () => {
+  const { port } = actionsTrainPort({ runPath: NEW_TRAIN_WORKFLOW });
+  const run = await port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: NEW_TRAIN_WORKFLOW });
+  assert.equal(run.runAttempt, 2);
+  assert.equal(run.path, NEW_TRAIN_WORKFLOW);
+  // 按旧名调用、运行已在新名下：同一平台的允许集合内，照样认，返回的还是观测到的路径。
+  const fallback = await port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: TRAIN_WORKFLOW });
+  assert.equal(fallback.path, NEW_TRAIN_WORKFLOW);
+  // 不是这两个平台的路径仍是 invalid_train_run；别的平台的允许集合里没有它，仍是 train_run_unconfirmed。
+  await assert.rejects(port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: '.github/workflows/other.yml' }),
+    { code: 'invalid_train_run' });
+  await assert.rejects(port.readTrainRun({ runId: 11, attempt: 2, testSha: HEAD, workflow: WINDOWS_TRAIN_WORKFLOW }),
+    { code: 'train_run_unconfirmed' });
+});
+
+test('双认：readTrainStagingRun 在新文件名下恰有 1 条运行时返回它（旧文件 0 条）', async () => {
+  const { port, calls } = actionsTrainPort({ runPath: NEW_TRAIN_WORKFLOW, stagingCounts: { [TRAIN_WORKFLOW]: 0, [NEW_TRAIN_WORKFLOW]: 1 } });
+  assert.equal(await port.readTrainStagingRun({ testSha: HEAD, workflow: NEW_TRAIN_WORKFLOW }), 11);
+  assert.equal(await port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW }), 11);
+  assert.ok(calls.some(route => route.includes('/actions/workflows/whimwren-required-tests.yml/runs')));
+  assert.ok(calls.some(route => route.includes('/actions/workflows/clued-required-tests.yml/runs')));
+});
+
+test('双认：新旧文件各 1 条运行时判歧义（train_run_unconfirmed）', async () => {
+  const { port } = actionsTrainPort({ runPath: NEW_TRAIN_WORKFLOW, stagingCounts: { [TRAIN_WORKFLOW]: 1, [NEW_TRAIN_WORKFLOW]: 1 } });
+  await assert.rejects(port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW }), { code: 'train_run_unconfirmed' });
+  await assert.rejects(port.readTrainStagingRun({ testSha: HEAD, workflow: NEW_TRAIN_WORKFLOW }), { code: 'train_run_unconfirmed' });
 });
 
 // 辛③ 名单隐藏那一支（readRuleBypass）：GitHub 只给能编辑规则集的调用者看 bypass 名单，隐藏时 current_user_can_bypass

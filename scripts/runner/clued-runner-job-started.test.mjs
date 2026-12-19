@@ -1729,6 +1729,17 @@ test('丁′③私有夹具：执行者 bot 推到 clued-train/staging 的 S、�
   assert.equal((await stagingRun(script, { ...overrides, GITHUB_ACTOR: 'other[bot]' })).result.allow, false);
 });
 
+// B4 批三 PR-α（双认）：whimwren-required-tests(-windows).yml 的暂存推送、whimwren-g4-database / 两个 whimwren-handover 的派发都认。
+// 修前红：STAGING_WORKFLOWS / DISPATCH_GATED_WORKFLOWS 只有旧名。
+test('B4 批三双认：whimwren 暂存工作流与 g4/handover 派发门控都认', async () => {
+  for (const file of ['whimwren-g4-database.yml', 'whimwren-handover-external-qualification.yml', 'whimwren-handover-disposable-idle.yml'])
+    assert.ok(DISPATCH_GATED_WORKFLOWS.includes(file), file);
+  for (const workflow of ['whimwren-required-tests.yml', 'whimwren-required-tests-windows.yml']) {
+    const { result } = await stagingRun(...executorStaging(workflow, hostedCheck()));
+    assert.equal(result.allow, true, `${workflow}: ${result.reason}`);
+  }
+});
+
 test('丁′③列车登录名单只有一个出处：钩子单独安装，留的副本与 scripts/ci/clued-tree-reuse.mjs 的 TRAIN_LOGINS 逐字相同', async () => {
   const { TRAIN_LOGINS } = await import('../ci/clued-tree-reuse.mjs');
   const { TRAIN_LOGINS: hookCopy } = await import('./clued-runner-job-started.mjs');

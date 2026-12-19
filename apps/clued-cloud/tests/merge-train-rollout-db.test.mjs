@@ -220,7 +220,7 @@ export async function drill(t, { through, activateExecution = true } = {}) {
     assert.ok(settled.receipt_id);
     return settled.receipt_id;
   }
-  async function joinAndStage(node, subject) {
+  async function joinAndStage(node, subject, options = {}) {
     const { effect, check } = await openCheck(node, subject);
     const observed = await postCheck(node, check);
     await finishCheck(node, effect, observed);
@@ -230,11 +230,13 @@ export async function drill(t, { through, activateExecution = true } = {}) {
     assert.equal(queue.status, 'leased', JSON.stringify(queue));
     assert.equal((await command(node, 'merge_queue_join', { ...leaseOf(queue), check_run_id: observed.checkRunId,
       inventory_digest: digest(JSON.stringify([observed])) })).joined, true);
-    return stage(node, subject);
+    return stage(node, subject, options);
   }
   // 已在队里的成员：组批、封批、推暂存、登记必需运行。节点与托管执行者同一段；subjects 可为一个或多个（多成员批按批序串成链）。
   let staging = 0;
-  async function stage(node, subjects, { baseSha = sha('base') } = {}) {
+  async function stage(node, subjects, { baseSha = sha('base'),
+    // B4 批三 PR-α（双认）：登记时发哪个暂存工作流文件名可换；expectRejected 时要求服务端拒掉登记而不是 committed。
+    workflowOf = (platform) => TRAIN_STAGING_WORKFLOWS[platform], expectRejected = false } = {}) {
     const list = [subjects].flat(), k = staging++;
     const testSha = sha(`test of ${list.map(item => item.head_sha).join('+')}${baseSha === sha('base') ? '' : ` on ${baseSha}`}`);
     const members = list.map(item => ({ pr: item.pr, headSha: item.head_sha, claimId: item.claim_id,
@@ -253,7 +255,7 @@ export async function drill(t, { through, activateExecution = true } = {}) {
     assert.equal((await command(node, 'staging_send', handle)).stagingState, 'sent');
     const runs = ['linux', 'windows'].map((platform, i) => ({ testSha, platform, policyVersion, runId: i + 10 + 100 * k,
       checkName: `fixture-${platform}`, checkRunId: i + 1000 + 100 * k, appId: 15368, actorId: 501, attempt: 1,
-      event: 'push', ref: 'refs/heads/clued-train/staging', workflow: TRAIN_STAGING_WORKFLOWS[platform] }));
+      event: 'push', ref: 'refs/heads/clued-train/staging', workflow: workflowOf(platform) }));
     const observation = await github.write('staging ref', () => {
       for (const run of runs) github.count('requiredRuns', run, node.id);
       return { testSha, generationRefOid, evidence_digest: digest(JSON.stringify(runs)) };
@@ -261,13 +263,16 @@ export async function drill(t, { through, activateExecution = true } = {}) {
     assert.equal((await command(node, 'staging_publish', { ...handle, observation })).state, 'waiting_checks');
     const acquired = await command(node, 'batch_acquire', { batchId: batch.batchId });
     const runHandle = batchOf(acquired);
+    const registerResults = [];
     for (const run of runs) {
       const result = await command(node, 'required_run_register', { ...runHandle, run });
-      assert.equal(result.status, 'committed', JSON.stringify(result));
+      registerResults.push({ platform: run.platform, status: result.status });
+      if (expectRejected) assert.equal(result.status, 'rejected', JSON.stringify(result));
+      else assert.equal(result.status, 'committed', JSON.stringify(result));
     }
     await command(node, 'batch_release', runHandle);
     const staged = await command(node, 'batch_read', { batchId: batch.batchId });
-    return { ...staged, generationRefOid, runs };
+    return { ...staged, generationRefOid, runs, registerResults };
   }
   return { db, scope, keyScope, source, clock, github, digest, sha, uuid, one, head, addNode, enableV2, authorize, command,
     legacy, openCheck, postCheck, finishCheck, checks, joinAndStage, stage, hostedExecutor, hostedConnection, protectedTransport, paths,
@@ -283,6 +288,36 @@ export async function probe(d, node) {
   assert.ok(result.binding_generation > 0);
   return result;
 }
+
+// B4 批三 PR-α（双认，PLAN §3.2 第 11 项）：ci_train_required_run_command_v2 的 required_run_register 认两条暂存工作流的新文件名
+// （linux: whimwren-required-tests.yml，windows: whimwren-required-tests-windows.yml），无关文件名仍被拒。
+// 修前红：run_workflow 只等于旧名，新名登记被拒（ci_effect_unknown）。
+rolloutTest('B4 批三 PR-α：required_run_register 认 whimwren-required-tests(-windows).yml，无关文件名仍被拒', async t => {
+  const d = await drill(t);
+  const NEW_LINUX = '.github/workflows/whimwren-required-tests.yml';
+  const NEW_WINDOWS = '.github/workflows/whimwren-required-tests-windows.yml';
+  const node = await d.addNode('b4-dual-workflow-names');
+  const subject = d.head();
+  await d.authorize(subject);
+  await d.enableV2();
+  const staged = await d.joinAndStage(node, subject, {
+    workflowOf: platform => platform === 'windows' ? NEW_WINDOWS : NEW_LINUX });
+  assert.equal(staged.state, 'waiting_checks', JSON.stringify(staged));
+  assert.deepEqual(staged.runs.map(run => run.workflow).sort(), [NEW_LINUX, NEW_WINDOWS].sort());
+  assert.deepEqual(staged.registerResults.map(row => row.status), ['committed', 'committed']);
+});
+
+rolloutTest('B4 批三 PR-α：required_run_register 仍拒无关的工作流文件名', async t => {
+  const d = await drill(t);
+  const node = await d.addNode('b4-unrelated-workflow-name');
+  const subject = d.head();
+  await d.authorize(subject);
+  await d.enableV2();
+  const rejected = await d.joinAndStage(node, subject, {
+    workflowOf: platform => platform === 'linux' ? '.github/workflows/other.yml' : TRAIN_STAGING_WORKFLOWS.windows,
+    expectRejected: true });
+  assert.deepEqual(rejected.registerResults, [{ platform: 'linux', status: 'rejected' }, { platform: 'windows', status: 'committed' }]);
+});
 
 rolloutTest('片 7：主线合入派生头须使用原 H 已完成的句柄和有效代次', async t => {
   const d = await drill(t);

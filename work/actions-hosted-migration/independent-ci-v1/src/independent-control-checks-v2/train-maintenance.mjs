@@ -588,7 +588,7 @@ async function observeRequiredRuns(batch, github, write, executorAppId = APP_ID)
       if (!['sent', 'unknown'].includes(repair.state)) continue;
       const old = (view.requiredRuns ?? []).filter(row => row.runId === repair.runId && row.attempt === repair.attempt - 1);
       if (!old.length || !Object.hasOwn(TRAIN_STAGING_WORKFLOWS, old[0].platform)) continue;
-      const observed = await github.readTrainRun({ ...repair, testSha, workflow: TRAIN_STAGING_WORKFLOWS[old[0].platform] }).catch(() => null);
+      const observed = await github.readTrainRun({ ...repair, testSha, workflow: old[0].workflow ?? TRAIN_STAGING_WORKFLOWS[old[0].platform] }).catch(() => null);
       if (observed?.triggeringActorId !== repair.actorId) continue;
       const jobs = observed.jobs.filter(job => observedJob(job) && old.some(row => row.checkName === job.name));
       if (jobs.length !== old.length) continue;
@@ -616,7 +616,8 @@ async function observeRequiredRuns(batch, github, write, executorAppId = APP_ID)
     if (!Number.isSafeInteger(observed?.actorId) || observed.actorId < 1) continue;
     for (const job of observed.jobs.filter(observedJob)) {
       if (prior.some(run => run.checkName === job.name)) continue;
-      await write('required_run_register', { ...handle, run: { testSha, policyVersion, platform, workflow, runId, attempt: 1,
+      // B4 批三 PR-α（双认）：登记观测到的 workflow 路径（新名下的运行就写新名），不写平台常量。
+      await write('required_run_register', { ...handle, run: { testSha, policyVersion, platform, workflow: observed.path ?? workflow, runId, attempt: 1,
         actorId: observed.actorId, event: 'push', ref: stagingRef,
         checkName: job.name, checkRunId: job.checkRunId, appId: ACTIONS_APP_ID } });
     }
@@ -790,7 +791,7 @@ async function recoveryRunInFlight({ github, batch }) {
     if (!old || !Object.hasOwn(TRAIN_STAGING_WORKFLOWS, old.platform)) continue;
     try {
       const run = await github.readTrainRun({ runId: repair.runId, attempt: repair.attempt, testSha: batch.testSha,
-        workflow: TRAIN_STAGING_WORKFLOWS[old.platform] });
+        workflow: old.workflow ?? TRAIN_STAGING_WORKFLOWS[old.platform] });
       if (RUN_IN_FLIGHT.includes(run?.status)) return true;
     } catch (error) {
       if (!['train_run_unconfirmed', 'train_jobs_unconfirmed', 'train_job_unconfirmed', 'invalid_train_run'].includes(error?.code)) return true;
@@ -826,7 +827,7 @@ async function adoptLandedRerun({ write, github, handle, batch, run }) {
   const attempt = run.attempt + 1;
   let retried;
   try {
-    retried = await github.readTrainRun({ runId: run.runId, attempt, testSha: batch.testSha, workflow: TRAIN_STAGING_WORKFLOWS[run.platform] });
+    retried = await github.readTrainRun({ runId: run.runId, attempt, testSha: batch.testSha, workflow: run.workflow ?? TRAIN_STAGING_WORKFLOWS[run.platform] });
   } catch { return 'waiting'; }
   if (retried?.runAttempt !== attempt || retried.triggeringActorId !== GITHUB_ACTIONS_BOT_ID) return null;
   const row = { ...handle, runId: run.runId, attempt, actorId: GITHUB_ACTIONS_BOT_ID, testSha: batch.testSha };
@@ -839,7 +840,7 @@ async function adoptLandedRerun({ write, github, handle, batch, run }) {
 // the run on attempt 1 means "no retry this batch": the caller bisects or kicks it out. Anything unclear is thrown and read again next tick.
 export async function recoverRequiredRun({ command, github, handle, batch, run }) {
   const attempt = run.attempt + 1;
-  const workflow = TRAIN_STAGING_WORKFLOWS[run.platform];
+  const workflow = run.workflow ?? TRAIN_STAGING_WORKFLOWS[run.platform];
   const read = target => github.readTrainRun({ runId: run.runId, attempt: target, testSha: batch.testSha, workflow });
   let observed;
   try {

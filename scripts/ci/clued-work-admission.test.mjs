@@ -112,6 +112,7 @@ test("admission CLI honors configured proxy routing and preserves child exit sem
 
 import {
   ADMISSION_APP_ID,
+  ADMISSION_WORKFLOWS,
   ADMISSION_TOKEN_HINT,
   withTokenHint,
   PUBLIC_CONFIG_SOURCE,
@@ -258,6 +259,14 @@ function fakeFetch(script) {
       responder = { body: { status: "ahead", files: [] } };
     }
     if (!responder && /\/branches\/[^/]+$/.test(call.url)) responder = { body: { name: "main", commit: { sha: TIP } } };
+    // B4 批三 PR-α（双认）：准入与必需检查工作流的新文件名也查；用例只给旧名脚本时，新文件按“没有运行”回答，旧断言照旧。
+    if (!responder) {
+      const aliasUrl = call.url.replace("/actions/workflows/whimwren-work-admission.yml/runs", "/actions/workflows/clued-work-admission.yml/runs")
+        .replace("/actions/workflows/whimwren-required-tests-windows.yml/runs", "/actions/workflows/clued-required-tests-windows.yml/runs")
+        .replace("/actions/workflows/whimwren-required-tests.yml/runs", "/actions/workflows/clued-required-tests.yml/runs");
+      if (aliasUrl !== call.url && Object.keys(script).some((k) => k.startsWith(`${method} `) && aliasUrl.startsWith(k.slice(method.length + 1))))
+        responder = { body: { total_count: 0, workflow_runs: [], check_runs: [] } };
+    }
     if (!responder) return { ok: false, status: 599, headers: { get: () => null }, json: async () => ({ error: `unscripted ${call.url}` }), text: async () => "" };
     const result = typeof responder === "function" ? responder(call) : responder;
     const status = result.status ?? 200;
@@ -1087,10 +1096,12 @@ test("gate (re-review 2, N3c): the clued-admission App's check decides, never a 
   };
   let { outcome, calls } = await gateWith([check({})]);
   assert.deepEqual([outcome.admitted, outcome.verdict, outcome.admission_run.id, outcome.admission_run.workflow_run_id], [true, "ADMITTED", 1, 77]);
-  assert.equal(calls.length, 4, "its own run, the checks, the admission run, then current execution epoch");
+  // B4 批三 PR-α（双认）：准入运行新旧两个文件名都查，故多一次读。
+  assert.equal(calls.length, 5, "its own run, the checks, the admission runs (both file names), then current execution epoch");
   assert.match(calls[0].url, /\/actions\/runs\/9001$/);
   assert.match(calls[1].url, /check-runs\?check_name=kooyumi-admission-verified&filter=all/);
   assert.match(calls[2].url, /\/actions\/workflows\/clued-work-admission\.yml\/runs\?head_sha=a{40}&event=pull_request_target/);
+  assert.match(calls[3].url, /\/actions\/workflows\/whimwren-work-admission\.yml\/runs\?head_sha=a{40}&event=pull_request_target/);
   // A successful admission run (for instance one of a pull request into
   // another branch that lists this one) does not admit without the App check.
   ({ outcome, calls } = await gateWith([]));
@@ -1301,7 +1312,10 @@ test("workflows: dispatch-gated workflows take admission_run_id; the admission w
   // dispatch Source until either changes. Exactly this one is missing, nothing else.
   const DELETED = ["clued-connection-authorization.yml"];
   for (const file of DELETED) assert.ok(DISPATCH_GATED_WORKFLOWS.includes(file) && !fs.existsSync(path.join(dir, file)), file);
-  for (const file of DISPATCH_GATED_WORKFLOWS.filter((name) => !DELETED.includes(name))) {
+  // B4 批三 PR-α（双认）：三个新名已进名单，但工作流文件要到 PR-β 才改名，这里断言它们此刻还不存在。
+  const PENDING_RENAME = ["whimwren-g4-database.yml", "whimwren-handover-external-qualification.yml", "whimwren-handover-disposable-idle.yml"];
+  for (const file of PENDING_RENAME) assert.ok(DISPATCH_GATED_WORKFLOWS.includes(file) && !fs.existsSync(path.join(dir, file)), file);
+  for (const file of DISPATCH_GATED_WORKFLOWS.filter((name) => !DELETED.includes(name) && !PENDING_RENAME.includes(name))) {
     const text = fs.readFileSync(path.join(dir, file), "utf8");
 
     assert.match(text, /^ {2}workflow_dispatch:\n {4}inputs:\n {6}admission_run_id:\n/m, file);
@@ -4215,6 +4229,7 @@ function fixture(){
   if(route===`/repos/${repo}/actions/runs/77`)return f.legacyOrigin;
   if(route===`/repos/${repo}/actions/runs/78`)return {...f.legacyOrigin,id:78,created_at:'2026-11-17T06:59:00Z'};
   if(route.includes('/actions/workflows/clued-work-admission.yml/runs'))return {workflow_runs:[]};
+  if(route.includes('/actions/workflows/whimwren-work-admission.yml/runs'))return {workflow_runs:[]};
   throw new Error(`unscripted ${route}`);
  };
  f.fetchImpl=async(url,init={})=>{
@@ -4259,6 +4274,23 @@ function legacyFixture(){
  f.legacyOrigin={id:77,event:'pull_request_target',path:'.github/workflows/clued-work-admission.yml',status:'completed',conclusion:'success',repository:{full_name:repo},head_repository:{full_name:repo},created_at:'2026-11-17T06:59:00Z',actor:owner};
  return f;
 }
+// B4 批三 PR-α（双认）：准入工作流按文件查两个名字；prior admission 运行落在 whimwren-work-admission.yml 下也接受；g4/handover 新名算派发门控。
+// 修前红：ADMISSION_WORKFLOWS 不存在，DISPATCH_GATED_WORKFLOWS 只有旧名，priorRun.path 只认旧名。
+test('B4 批三双认：准入工作流两个文件名都认，g4/handover 新名在派发门控名单里', async () => {
+  assert.ok(ADMISSION_WORKFLOWS.includes('clued-work-admission.yml'));
+  assert.ok(ADMISSION_WORKFLOWS.includes('whimwren-work-admission.yml'));
+  for (const file of ['whimwren-g4-database.yml', 'whimwren-handover-external-qualification.yml', 'whimwren-handover-disposable-idle.yml'])
+    assert.ok(DISPATCH_GATED_WORKFLOWS.includes(file), file);
+  // 旧名仍在（PR-α 不删过渡）。
+  for (const file of ['clued-g4-database.yml', 'clued-handover-external-qualification.yml', 'clued-handover-disposable-idle.yml'])
+    assert.ok(DISPATCH_GATED_WORKFLOWS.includes(file), file);
+});
+test('B4 批三双认：prior admission 运行落在 whimwren-work-admission.yml 下也接受', async () => {
+  const f = legacyFixture();
+  f.legacyOrigin.path = '.github/workflows/whimwren-work-admission.yml';
+  const r = await qualifyTrustedAutomationRoute(f);
+  assert.equal(r.qualified, true, JSON.stringify(r));
+});
 test('Legacy proof remains valid with Native source configured during disaster recovery',async()=>{
  const f=legacyFixture();assert.equal((await qualifyTrustedAutomationRoute(f)).qualified,true);
  delete f.env.CLUED_ADMISSION_GATE_SOURCE;assert.equal((await qualifyTrustedAutomationRoute(f)).qualified,true);
@@ -4313,6 +4345,7 @@ function replay1235(){
   if(route.includes(`/commits/${pr.head.sha}/check-runs`))return x.current_admission;
   if(route===`/repos/${repository}/actions/runs/${run.id}`)return run;
   if(route.includes('/actions/workflows/clued-work-admission.yml/runs'))return {workflow_runs:[]};
+  if(route.includes('/actions/workflows/whimwren-work-admission.yml/runs'))return {workflow_runs:[]};
   throw new Error(`unscripted ${route}`);
  };
  f.fetchImpl=async(url,init={})=>{

@@ -658,10 +658,13 @@ test('托管列车工作流：环境 whimwren-admission、检出默认分支、�
   assert.deepEqual(listed, [...HOSTED_TRAIN_TRIGGERS]);
   const names = fs.readdirSync(path.join(ROOT, '.github/workflows')).filter(f => f.endsWith('.yml'))
     .map(f => fs.readFileSync(path.join(ROOT, '.github/workflows', f), 'utf8').match(/^name: (.+)$/m)?.[1]);
-  for (const name of listed) assert.ok(names.includes(name), `${name} is no workflow's name`);
-  // 戊′: the boarding gate clued-boarding; 癸′: the scaffold is no trigger.
+  // B4 批三 PR-α（双认）：三个新 name 先在触发名单里列出，工作流 name 要到 PR-β 才改，此刻还没有工作流叫它们。
+  const PENDING_RENAME = ['whimwren-boarding', 'whimwren-required-tests', 'whimwren-required-tests-windows'];
+  for (const name of listed.filter(name => !PENDING_RENAME.includes(name))) assert.ok(names.includes(name), `${name} is no workflow's name`);
+  for (const name of PENDING_RENAME) assert.ok(!names.includes(name), `${name} has no workflow yet in PR-alpha`);
+  // 戊′: the boarding gate clued-boarding; 癸′: the scaffold is no trigger；B4 批三 PR-α：新旧 name 都列。
   assert.deepEqual([...HOSTED_TRAIN_TRIGGERS].sort(), ['clued-boarding', 'clued-required-tests', 'clued-required-tests-windows',
-    'kooyumi-work-admission']);
+    'kooyumi-work-admission', ...PENDING_RENAME].sort());
   assert.doesNotMatch(text, /pull_request|inputs\./);
   // 派发可以指向任何分支：拍只在 main 上跑，代码只从默认分支来。
   assert.match(text, /^ {2}tick:\n {4}name: clued-train-hosted\n {4}if: github\.ref == 'refs\/heads\/main'$/m);
@@ -772,14 +775,15 @@ test('G1 一拍入口：服务端拒列车（ci_train_v2_not_configured）之前
   const logs = logLines(t), w = tickWorld();
   await assert.rejects(w.run(), /hosted_train_refused:ci_train_v2_not_configured/);
   // PR-B（PLAN-merge-queue-endstate-20261204 §4.2）：被拒的一拍末尾也报一次 beat_report（本世界的服务端答 500，只记日志）。
-  assert.deepEqual(w.order, ['list runs', 'list runs', 'ci_flaky_pending', 'ci_flaky_record', 'role_probe', 'beat_report']);
+  // B4 批三 PR-α（双认）：重套件工作流新旧两个文件名都查，各平台两条共 4 次列运行。
+  assert.deepEqual(w.order, ['list runs', 'list runs', 'list runs', 'list runs', 'ci_flaky_pending', 'ci_flaky_record', 'role_probe', 'beat_report']);
   assert.deepEqual(logs().filter(line => line?.flaky), [{ flaky: { pending: 1, recorded: 1, replayed: 0, skipped: 0 } }]);
 });
 
 test('托管身份 一拍入口：没有 CLUED_CONTEXT_READ_TOKEN、有 GitHub 身份变量时照样走完一拍，全程不走令牌路', async t => {
   const logs = logLines(t), w = tickWorld({ hosted: true });
   await assert.rejects(w.run(), /hosted_train_refused:ci_train_v2_not_configured/);
-  assert.deepEqual(w.order, ['list runs', 'list runs', 'ci_flaky_pending', 'ci_flaky_record', 'role_probe', 'beat_report']);
+  assert.deepEqual(w.order, ['list runs', 'list runs', 'list runs', 'list runs', 'ci_flaky_pending', 'ci_flaky_record', 'role_probe', 'beat_report']);
   assert.deepEqual(logs().filter(line => line?.flaky), [{ flaky: { pending: 1, recorded: 1, replayed: 0, skipped: 0 } }]);
 });
 
@@ -1151,9 +1155,14 @@ test('辛③b bypass 名单隐藏（guard always）：BLOCKED:TRAIN_LANDING_RULE
 // 修前红：hostedRequeue 不存在（TypeError: hostedEntry.hostedRequeue is not a function）。
 // 准入运行列表按 GitHub 真实行为模拟：最新在前，per_page 截断。
 const requeueRunsPage = (route, head, runs) => {
-  const prefix = `/actions/workflows/clued-work-admission.yml/runs?head_sha=${head}&per_page=`;
-  const perPage = route.startsWith(prefix) ? Number(route.slice(prefix.length)) : NaN;
-  return Number.isSafeInteger(perPage) && perPage > 0 ? { workflow_runs: runs.slice(0, perPage) } : null;
+  // B4 批三 PR-α（双认）：准入工作流新旧两个文件名都查；新文件在用例里返回空（运行都还在旧文件名下）。
+  const prefixes = ['clued-work-admission.yml', 'whimwren-work-admission.yml']
+    .map(file => `/actions/workflows/${file}/runs?head_sha=${head}&per_page=`);
+  const prefix = prefixes.find(candidate => route.startsWith(candidate));
+  if (!prefix) return null;
+  const perPage = Number(route.slice(prefix.length));
+  if (!Number.isSafeInteger(perPage) || perPage <= 0) return null;
+  return { workflow_runs: prefix.includes('clued-work-admission.yml') ? runs.slice(0, perPage) : [] };
 };
 const requeueActions = ({ attempt = 1, summary = 'train_not_queued:executor_missing', conclusion = 'failure', draft = false,
   failGet = false, runs = [{ id: 555, status: 'completed', conclusion: 'failure', run_attempt: attempt }] } = {}) => {
@@ -3277,6 +3286,25 @@ test('托管兜底②d′ 托管被拒、定时拍：batch_cleanup TRAIN_HOSTED_
   assert.ok((w.checks.get(S2) ?? []).length > 0, 'S′ 上起了运行');
   assert.deepEqual(w.queued.map(m => m.pr), [MEMBERS[0].pr], '成员留队');
   assert.deepEqual(w.effects.kicked, []);
+});
+
+// B4 批三 PR-α（双认）：observeRequiredRuns 登记运行写观测到的 workflow 路径（读回来的 run.path），不写平台常量。
+// 修前红：register 写 TRAIN_STAGING_WORKFLOWS[platform]（旧常量），读回来的新路径被丢掉。
+test('双认：required_run_register 写观测到的工作流路径（新路径）', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
+  const NEW_LINUX = '.github/workflows/whimwren-required-tests.yml';
+  const NEW_WINDOWS = '.github/workflows/whimwren-required-tests-windows.yml';
+  const github = { ...w.github, async readTrainRun(input) {
+    const run = await w.github.readTrainRun(input);
+    return { ...run, path: /windows/.test(input.workflow ?? '') ? NEW_WINDOWS : NEW_LINUX };
+  } };
+  await hostedTick(w, [], { github });
+  const runs = w.batch.requiredRuns ?? [];
+  assert.ok(runs.length >= 2, JSON.stringify(runs));
+  assert.ok(runs.filter(r => r.platform === 'linux').length > 0 && runs.filter(r => r.platform === 'windows').length > 0);
+  assert.ok(runs.filter(r => r.platform === 'linux').every(r => r.workflow === NEW_LINUX), JSON.stringify(runs));
+  assert.ok(runs.filter(r => r.platform === 'windows').every(r => r.workflow === NEW_WINDOWS), JSON.stringify(runs));
 });
 
 test('托管兜底②e 托管批的运行跑完、没被拒：按 branch=clued-train/staging-hosted 查运行，登记的 ref 是 staging-hosted，S 绿后落地', async t => {

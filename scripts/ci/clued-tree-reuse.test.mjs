@@ -31,7 +31,7 @@ function github({ runs = [priorRun()], jobs = okJobs(), tree = TREE } = {}) {
     calls.push(url);
     const u = new URL(url);
     if (u.pathname === `/repos/${REPO}/commits/${SHA_NEW}`) return reply(200, { sha: SHA_NEW, commit: { tree: { sha: tree } } });
-    if (u.pathname === `/repos/${REPO}/actions/workflows/${WF}/runs`) {
+    if (u.pathname === `/repos/${REPO}/actions/workflows/${WF}/runs` || u.pathname === `/repos/${REPO}/actions/workflows/whimwren-required-tests.yml/runs`) {
       const list = runs.filter((run) => !u.searchParams.has('branch') || run.head_branch === u.searchParams.get('branch'));
       return reply(200, { total_count: list.length, workflow_runs: list });
     }
@@ -114,6 +114,20 @@ test('K9 place：staging 推送命中 → run=false、reuse=true、reuse_source 
   assert.deepEqual([hit.run, hit.reuse, hit.reuse_source], ['false', 'true', '500/2']);
   const miss = await place(github({ runs: [priorRun({ conclusion: 'failure' })] }));
   assert.deepEqual([miss.run, miss.reuse], ['true', 'false']);
+});
+
+// B4 批三 PR-α（双认）：按文件做的键新旧双认——旧名下发起也认跑在新文件名下的运行，新名发起也认跑在旧名下的运行。
+// 修前红：TARGETS 只有旧键，且只查 REUSE_WORKFLOW 这一个文件。
+test('B4 批三双认：新路径的运行能复用（新旧互为别名）', async () => {
+  const NEW_WF = 'whimwren-required-tests.yml';
+  const newRun = priorRun({ path: `.github/workflows/${NEW_WF}` });
+  const oldSide = await evaluateStagingRun(env(), github({ runs: [newRun] }).fetchImpl);
+  assert.equal(oldSide.run_heavy, false, JSON.stringify(oldSide));
+  const oldRun = priorRun();
+  const newSide = await evaluateStagingRun(env({ REUSE_WORKFLOW: NEW_WF }), github({ runs: [oldRun] }).fetchImpl);
+  assert.equal(newSide.run_heavy, false, JSON.stringify(newSide));
+  const newBoth = await evaluateStagingRun(env({ REUSE_WORKFLOW: NEW_WF }), github({ runs: [newRun] }).fetchImpl);
+  assert.equal(newBoth.run_heavy, false, JSON.stringify(newBoth));
 });
 
 // ---- Whimwren 改名 B7-1a：暂存引用与 bot login 双认（新名 whimwren-train/*，App id 为主键、login 作兼容别名、新旧都认）。----

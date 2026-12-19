@@ -25,6 +25,15 @@ async function waitingBeat(env, log = () => {}) {
   return hostedEntry.hostedBeat({ transport, github: w.github, landing: w.landing, job: trainJob(SOURCE), layerOfPaths: () => 'code',
     clock, executorAppId: EXECUTOR, actions: w.flakyActions, rpc, repository: REPO, log, env });
 }
+// B4 批三 PR-α（双认）：hosted 列车按 name 触发的名单加三个新名（GitHub 允许列出暂不存在的工作流 name）。
+// 修前红：HOSTED_TRAIN_TRIGGERS 只有旧名。
+test('B4 批三双认：HOSTED_TRAIN_TRIGGERS 含 whimwren-boarding 与两条 whimwren-required-tests', () => {
+  for (const name of ['whimwren-boarding', 'whimwren-required-tests', 'whimwren-required-tests-windows'])
+    assert.ok(hostedEntry.HOSTED_TRAIN_TRIGGERS.includes(name), name);
+  for (const name of ['kooyumi-work-admission', 'clued-boarding', 'clued-required-tests', 'clued-required-tests-windows'])
+    assert.ok(hostedEntry.HOSTED_TRAIN_TRIGGERS.includes(name), name);
+});
+
 const tmp = () => fs.mkdtempSync(path.join(process.env.TEMP ?? os.tmpdir(), 'beat-summary-'));
 
 test('一拍 waiting（有候选没组批）：步骤摘要含该步的 step、action、reason、batch、members', async t => {

@@ -7,7 +7,15 @@ const READ_REQUEST_GUARD = Symbol.for('clued-read-request-guard');
 const READ_REQUEST_NO_RETRY = Symbol.for('clued-read-request-no-retry');
 
 const fail = code => { throw Object.assign(new Error(code), { code }); };
-const TRAIN_WORKFLOWS = new Set(['.github/workflows/clued-required-tests.yml', '.github/workflows/clued-required-tests-windows.yml']);
+// Whimwren 改名 B4 批三 PR-α（双认）：列车两条暂存工作流新旧文件名都认，唯一出处在 TRAIN_STAGING_WORKFLOW_ALIASES（按平台，规范路径仍是旧名，
+// 到 PR-β 翻规范路径、B8 删旧名）。TRAIN_WORKFLOWS 是四个允许路径的并集（校验用）。
+export const TRAIN_STAGING_WORKFLOW_ALIASES = Object.freeze({
+  linux: Object.freeze(['.github/workflows/clued-required-tests.yml', '.github/workflows/whimwren-required-tests.yml']),
+  windows: Object.freeze(['.github/workflows/clued-required-tests-windows.yml', '.github/workflows/whimwren-required-tests-windows.yml']),
+});
+const TRAIN_WORKFLOW_PLATFORM = new Map(Object.entries(TRAIN_STAGING_WORKFLOW_ALIASES)
+  .flatMap(([platform, files]) => files.map(file => [file, platform])));
+const TRAIN_WORKFLOWS = new Set(TRAIN_WORKFLOW_PLATFORM.keys());
 // 列车的两条暂存分支（PLAN-train-hosted-fallback-20261205 2.3）：节点那条与托管兜底那条；S 上的必需运行只认这两条上的推送。
 const TRAIN_BRANCHES = new Set(['clued-train/staging', 'clued-train/staging-hosted']);
 const positive = value => Number.isSafeInteger(value) && value > 0;
@@ -506,21 +514,32 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
     // 缺省前者），按它查、按它核；别的分支拒。
     async readTrainStagingRun({ testSha, workflow, branch = 'clued-train/staging' }) {
       if (!sha.test(testSha) || !TRAIN_WORKFLOWS.has(workflow) || !TRAIN_BRANCHES.has(branch)) fail('invalid_train_run');
+      // 双认：同一平台的两个文件名各查一次，合计必须恰好 1 条；0 条是未确认，多于 1 条是歧义。
+      const aliases = TRAIN_STAGING_WORKFLOW_ALIASES[TRAIN_WORKFLOW_PLATFORM.get(workflow)];
       const query = new URLSearchParams({ head_sha: testSha, event: 'push', branch, per_page: '2' });
-      const list = await actionsRead('/actions/workflows/' + workflow.split('/').at(-1) + '/runs?' + query);
-      if (list?.total_count !== 1 || list.workflow_runs?.length !== 1) fail('train_run_unconfirmed');
-      const run = list.workflow_runs[0];
-      if (run.head_sha !== testSha || run.path !== workflow || !positive(run.id) || ![1, 2, 3].includes(run.run_attempt)
+      const runs = [];
+      for (const file of aliases) {
+        let list;
+        // 新文件名此刻可能还不存在（PR-β 才改名），GitHub 对该路径答 404：按“没有运行”跳过。
+        try { list = await actionsRead('/actions/workflows/' + file.split('/').at(-1) + '/runs?' + query); }
+        catch (error) { if (error?.code === 'github_http_404') continue; throw error; }
+        if (!Number.isSafeInteger(list?.total_count) || !Array.isArray(list.workflow_runs)) fail('train_run_unconfirmed');
+        runs.push(...list.workflow_runs.filter(run => run?.path === file));
+      }
+      if (runs.length !== 1) fail('train_run_unconfirmed');
+      const run = runs[0];
+      if (run.head_sha !== testSha || !aliases.includes(run.path) || !positive(run.id) || ![1, 2, 3].includes(run.run_attempt)
         || run.event !== 'push' || run.head_branch !== branch) fail('train_run_unconfirmed');
       return run.id;
     },
     async readTrainRun({ runId, attempt, testSha, workflow }) {
       if (!positive(runId) || !positive(attempt) || attempt > 3 || !sha.test(testSha) || !TRAIN_WORKFLOWS.has(workflow))
         fail('invalid_train_run');
+      const aliases = TRAIN_STAGING_WORKFLOW_ALIASES[TRAIN_WORKFLOW_PLATFORM.get(workflow)];
       const route = '/actions/runs/' + runId;
       const current = await actionsRead(route);
       if (current?.id !== runId || current.run_attempt !== attempt || current.head_sha !== testSha
-        || current.event !== 'push' || !TRAIN_BRANCHES.has(current.head_branch) || current.path !== workflow
+        || current.event !== 'push' || !TRAIN_BRANCHES.has(current.head_branch) || !aliases.includes(current.path)
         || current.actor?.login !== trainActorLogin) fail('train_run_unconfirmed');
       const body = await actionsRead(route + '/attempts/' + attempt + '/jobs?per_page=100');
       if (!Array.isArray(body?.jobs) || body.total_count !== body.jobs.length || body.jobs.length >= 100)
@@ -539,14 +558,23 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
         || latest.actor?.id !== current.actor?.id || latest.triggering_actor?.id !== current.triggering_actor?.id)
         fail('train_run_unconfirmed');
       return { jobs, actorId: current.actor?.id, triggeringActorId: current.triggering_actor?.id,
-        status: current.status, runAttempt: current.run_attempt };
+        status: current.status, runAttempt: current.run_attempt, path: current.path };
     },
     async sameTrainWorkflow({ workflow, baseSha, testSha }) {
       if (!TRAIN_WORKFLOWS.has(workflow) || !sha.test(baseSha) || !sha.test(testSha)) fail('invalid_train_workflow');
-      const read = at => scoped('/contents/' + workflow + '?ref=' + at);
-      const [base, test] = await Promise.all([read(baseSha), read(testSha)]);
-      return base?.path === workflow && test?.path === workflow && base.type === 'file' && test.type === 'file'
-        && sha.test(base.sha ?? '') && test.sha === base.sha;
+      // 双认：base 和 test 各自取允许集合内存在的那个路径的 blob 来比较（改名跨提交时一边旧名一边新名也认）。
+      const aliases = TRAIN_STAGING_WORKFLOW_ALIASES[TRAIN_WORKFLOW_PLATFORM.get(workflow)];
+      const readAt = async at => {
+        for (const file of aliases) {
+          let body = null;
+          try { body = await scoped('/contents/' + file + '?ref=' + at); }
+          catch (error) { if (error?.code !== 'github_http_404') throw error; }
+          if (body?.path === file && body.type === 'file' && sha.test(body.sha ?? '')) return body;
+        }
+        return null;
+      };
+      const [base, test] = await Promise.all([readAt(baseSha), readAt(testSha)]);
+      return base !== null && test !== null && test.sha === base.sha;
     },
     // 己″ (PLAN-cicd-endstate-v3-20261130 §2.2): GitHub's own "re-run failed jobs" of one Actions run, before the train registers the
     // recovery attempt in required_run_recovery_*. The endpoint answers 201/202 without a JSON body.
