@@ -137,6 +137,10 @@ test('fixed retirement snapshot authenticates historical objects while the indep
   // 当前字节改在新路径上核对，所以这里的 blob 仍然相等。
   const renamedAway={'.github/workflows/clued-standard-runner-actor-qualification.yml':
     '.github/workflows/whimwren-standard-runner-actor-qualification.yml'};
+  // B4 批二改了这四个文件的当前字节（改名后的工作流路径、actor 钉住与适配器），冻结快照仍记旧字节（历史不改），
+  // 所以这里只断言当前已不是冻结字节；今天的字节由各自的注册表/测试独立核对。
+  const driftedInB42=new Set(['scripts/ci/clued-handover-native-entry.mjs','scripts/ci/clued-standard-runner-actor-source.mjs',
+    'scripts/ci/clued-standard-runner-actor-sources.json','scripts/runner/qualify-standard-runner-actor.mjs']);
   for(const [name,blob]of Object.entries(pins)){
     const current=fs.readFileSync(new URL(renamedAway[name]??name,root),'utf8');
     const historicalPins={
@@ -165,7 +169,8 @@ test('fixed retirement snapshot authenticates historical objects while the indep
       assert.equal(workflowBlob(historical),blob,name);
       assert.equal(createHash('sha256').update(historical).digest('hex'),frozenSha,name);
       assert.notEqual(workflowBlob(current),blob,name);
-    }else assert.equal(workflowBlob(current),blob,name);
+    }else if(driftedInB42.has(name)) assert.notEqual(workflowBlob(current),blob,name,name);
+    else assert.equal(workflowBlob(current),blob,name);
   }
   const current=verifyReconcileSource(fileURLToPath(root));
   assert.equal(current.executionAuthority,false);assert.equal(current.hostQualification,'separate_required');
