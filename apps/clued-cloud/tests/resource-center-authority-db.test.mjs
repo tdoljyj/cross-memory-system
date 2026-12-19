@@ -308,6 +308,7 @@ for (const bindingSchema of bindingSchemas) test(`Canonical Resource Center regi
     });
 
     if (legacyExpiry) {
+      // legacy-expiry 变体不跑本迁移；未 expand 旧名库上的签发由 credential-prefix-db.test.mjs 的旧名客户端用例覆盖
       // Each registered fixture prepares its own account data from the shared
       // user, project and Decision seeded above.
       for (const run of Object.values(LEGACY_EXPIRY_FIXTURES)) {

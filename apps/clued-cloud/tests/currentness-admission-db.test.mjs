@@ -14,6 +14,10 @@ import { AUTHORIZATION_SUCCESSOR_MIGRATIONS, snapshotAuthorizationCallerBoundary
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
+// B6 PR-3b (20261219020000): rewrites function bodies installed by the authorization successors
+// ('clued_apc_' -> 'whimwren_apc_'), so it cannot run in the main replay loop; it runs once
+// after the authorization successors and the rename expand.
+const CREDENTIAL_PREFIX_ISSUE_MIGRATION = '20261219020000_whimwren_credential_prefix_issue_v1.sql';
 
 
 test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { timeout: 180000 }, async () => {
@@ -45,7 +49,7 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
     // Hold the authorization successors and the rename expand back: they are replayed in
     // production order (successors on the old names, then the expand). Replaying the
     // successors after the expand would add a foreign key to the authorizations_v12 view.
-    for (const name of (await fs.readdir(path.join(root, 'supabase/migrations'))).filter((name) => name.endsWith('.sql') && name !== CLOSEOUT_MIGRATION && name !== EXPAND_MIGRATION && !AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(name)).sort()) {
+    for (const name of (await fs.readdir(path.join(root, 'supabase/migrations'))).filter((name) => name.endsWith('.sql') && name !== CLOSEOUT_MIGRATION && name !== EXPAND_MIGRATION && name !== CREDENTIAL_PREFIX_ISSUE_MIGRATION && !AUTHORIZATION_SUCCESSOR_MIGRATIONS.includes(name)).sort()) {
       try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
     }
@@ -547,6 +551,9 @@ test('T-CUR-16/17/29: session vector, checkpoint guard, and exact reconcile', { 
     await assertAuthorizationSuccessorBoundary(admin, authorizationBefore);
     await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', EXPAND_MIGRATION), 'utf8'));
     await assertGatewayCloseoutBoundary(admin);
+    // B6 PR-3b (20261219020000): the apc issuer is installed by the authorization successors above,
+    // so the credential prefix issue migration runs only here, after them and the expand, and once.
+    await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', CREDENTIAL_PREFIX_ISSUE_MIGRATION), 'utf8'));
 
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
