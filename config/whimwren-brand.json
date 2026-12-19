@@ -52,9 +52,10 @@
     },
     {
       "paths": [
-        "legacy/**"
+        "legacy/**",
+        "archive/legacy/**"
       ],
-      "reason": "旧引擎的封存代码"
+      "reason": "旧引擎的封存代码。B8-A2 过渡期：legacy/local-memory-engine-vnext2/** 逐段挪进 archive/，新旧两个位置都按不可改处理（旧路径保留到收尾 PR）"
     },
     {
       "paths": [
@@ -72,9 +73,12 @@
       "paths": [
         "development/authority-index/**",
         "development/projections/**",
-        "development/contracts/**/evidence/**"
+        "development/contracts/**/evidence/**",
+        "archive/development/authority-index/**",
+        "archive/development/projections/**",
+        "archive/development/contracts/**/evidence/**"
       ],
-      "reason": "派生索引、投影和合同证据，字节被激活记录与哈希清单钉住"
+      "reason": "派生索引、投影和合同证据，字节被激活记录与哈希清单钉住。B8-A3 过渡期：逐段挪进 archive/（development/projections/multitrack/** 不挪），新旧两个位置都按不可改处理（旧路径保留到收尾 PR）"
     }
   ],
   "live_pin_registries": [
