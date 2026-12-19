@@ -1154,18 +1154,22 @@ test('辛③b bypass 名单隐藏（guard always）：BLOCKED:TRAIN_LANDING_RULE
 // 运行（同一 head，最多 3 次）；reverify 已停用，没有别的重试来源。补入队是辅助：任何一步出错只写一行日志，绝不抛。
 // 修前红：hostedRequeue 不存在（TypeError: hostedEntry.hostedRequeue is not a function）。
 // 准入运行列表按 GitHub 真实行为模拟：最新在前，per_page 截断。
-const requeueRunsPage = (route, head, runs) => {
+const requeueRunsPage = (route, head, runs, { runsFile = 'clued-work-admission.yml', missing = [], failing = [] } = {}) => {
   // B4 批三 PR-α（双认）：准入工作流新旧两个文件名都查；新文件在用例里返回空（运行都还在旧文件名下）。
   const prefixes = ['clued-work-admission.yml', 'whimwren-work-admission.yml']
     .map(file => `/actions/workflows/${file}/runs?head_sha=${head}&per_page=`);
   const prefix = prefixes.find(candidate => route.startsWith(candidate));
   if (!prefix) return null;
+  // 托管 Actions 端口的报法：不存在的文件 404、别的失败也只带 status（actionsPort 抛 actions_github_<status>）。
+  const file = prefix.split('/')[3];
+  if (missing.includes(file)) throw Object.assign(new Error('actions_github_404'), { status: 404 });
+  if (failing.includes(file)) throw Object.assign(new Error('actions_github_500'), { status: 500 });
   const perPage = Number(route.slice(prefix.length));
   if (!Number.isSafeInteger(perPage) || perPage <= 0) return null;
-  return { workflow_runs: prefix.includes('clued-work-admission.yml') ? runs.slice(0, perPage) : [] };
+  return { workflow_runs: prefix.includes(runsFile) ? runs.slice(0, perPage) : [] };
 };
 const requeueActions = ({ attempt = 1, summary = 'train_not_queued:executor_missing', conclusion = 'failure', draft = false,
-  failGet = false, runs = [{ id: 555, status: 'completed', conclusion: 'failure', run_attempt: attempt }] } = {}) => {
+  failGet = false, runs = [{ id: 555, status: 'completed', conclusion: 'failure', run_attempt: attempt }], listing = {} } = {}) => {
   const HEAD = sha('requeue head');
   const posts = [];
   const actions = {
@@ -1174,7 +1178,7 @@ const requeueActions = ({ attempt = 1, summary = 'train_not_queued:executor_miss
       if (route === '/pulls?state=open&per_page=100') return [{ number: 7, draft, head: { sha: HEAD } }];
       if (route === `/commits/${HEAD}/check-runs?check_name=kooyumi-admission-verified&per_page=100`)
         return { check_runs: [{ id: 91, app: { id: EXECUTOR }, conclusion, output: { summary } }] };
-      const page = requeueRunsPage(route, HEAD, runs);
+      const page = requeueRunsPage(route, HEAD, runs, listing);
       if (page) return page;
       return assert.fail(`unexpected route ${route}`);
     },
@@ -1182,6 +1186,22 @@ const requeueActions = ({ attempt = 1, summary = 'train_not_queued:executor_miss
   };
   return { actions, posts };
 };
+
+// 审查 M3/M4（B4 批三 PR-α 双认）：两个准入文件里不存在的那个答 404（托管端口只带 status），按没有运行跳过，另一个照常补入队；
+// 非 404 的错误不吞，整条记 requeue skipped。修前红：旧文件 404 整条抛（PR-β 后每个 PR 都补不上），新文件 500 被静默吞掉。
+test('双认：准入文件 404 按没有运行（新旧都一样），非 404 记 requeue skipped 不发 rerun', async () => {
+  const now = requeueActions({ listing: { missing: ['whimwren-work-admission.yml'] } });
+  await hostedEntry.hostedRequeue({ actions: now.actions, log: () => {} });
+  assert.deepEqual(now.posts, ['/actions/runs/555/rerun'], 'PR-β 前：新文件 404，旧文件的运行照常补入队');
+  const renamed = requeueActions({ listing: { runsFile: 'whimwren-work-admission.yml', missing: ['clued-work-admission.yml'] } });
+  await hostedEntry.hostedRequeue({ actions: renamed.actions, log: () => {} });
+  assert.deepEqual(renamed.posts, ['/actions/runs/555/rerun'], 'PR-β 后：旧文件 404，新文件的运行照常补入队');
+  const lines = [];
+  const broken = requeueActions({ listing: { failing: ['whimwren-work-admission.yml'] } });
+  await hostedEntry.hostedRequeue({ actions: broken.actions, log: line => lines.push(line) });
+  assert.deepEqual(broken.posts, [], '新文件读失败（非 404）不当没有运行');
+  assert.ok(lines.some(line => /"requeue":"skipped".*actions_github_500/.test(line)), JSON.stringify(lines));
+});
 
 test('C6 定时拍补入队：run_attempt=1 对该准入运行发一次 rerun；run_attempt=3 或摘要不含 train_not_queued 不发', async () => {
   const one = requeueActions({ attempt: 1 });

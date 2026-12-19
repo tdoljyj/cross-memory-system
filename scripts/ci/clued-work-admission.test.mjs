@@ -4550,6 +4550,25 @@ for (const [label, workflow] of [['T1 Linux', 'clued-required-tests.yml'], ['T1w
   });
 }
 
+// 审查 M5（B4 批三 PR-α 双认）：改名后的必需测试文件（whimwren-required-tests*.yml）的 main 推送同样走树复用，
+// 查的是新文件自己的 PR 运行。修前红：mainPushTreeReuse 拿裸文件名查只有旧键的 TARGETS，新名直接不复用（NOT_APPLICABLE）。
+for (const [label, workflow, renamed] of [['Linux', 'clued-required-tests.yml', 'whimwren-required-tests.yml'],
+  ['Windows', 'clued-required-tests-windows.yml', 'whimwren-required-tests-windows.yml']]) {
+  test(`双认 ${label}: the main push of ${renamed} reuses the head's passing run of the same tree`, async () => {
+    const ctx = treeReuseCase(workflow, (c) => {
+      c.env.GITHUB_WORKFLOW_REF = c.env.GITHUB_WORKFLOW_REF.replace(workflow, renamed);
+      for (const run of [c.w.push_run, ...c.w.runs.workflow_runs]) if (typeof run?.path === 'string') run.path = run.path.replace(workflow, renamed);
+      const runs = c.routes[c.runsRoute];
+      delete c.routes[c.runsRoute];
+      c.runsRoute = c.runsRoute.replace(workflow, renamed);
+      c.routes[c.runsRoute] = runs;
+    });
+    const outcome = await treeReuseGate(ctx);
+    assert.deepEqual([outcome.admitted, outcome.verdict], [false, 'TREE_ALREADY_TESTED'], JSON.stringify(outcome));
+    assert.ok(ctx.calls.some((url) => url.includes(`/actions/workflows/${renamed}/runs`)), JSON.stringify(ctx.calls));
+  });
+}
+
 test('T1 Linux: a head run from before the scans joined the required workflow is not reused; the heavy jobs run', async () => {
   for (const fixture of [TREE_REUSE, TREE_REUSE_1202]) {
     const outcome = await treeReuseGate(treeReuseCase('clued-required-tests.yml', undefined, fixture, { scans: false }));

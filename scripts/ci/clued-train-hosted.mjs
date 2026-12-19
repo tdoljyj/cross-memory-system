@@ -892,12 +892,13 @@ export async function hostedRequeue({ actions, rpc, repository, log = console.lo
         // K4: editing the title/body yields skipped admission runs; re-running one replays the skip, so take the newest non-skipped run
         // (as clued-work-admission.mjs does when it reads its own runs).
         // B4 批三 PR-α（双认）：准入工作流新旧两个文件名都查，结果合并后按原来的最新非 skipped 规则取。
-        // 新文件此刻还不存在（PR-β 才改名），GitHub 对该路径答 404：按“没有运行”跳过；别的错误照旧上抛。
+        // 两个文件里总有一个不存在（PR-β 前是新名，PR-β 后是旧名），GitHub 对该路径答 404：按“没有运行”跳过；
+        // 别的错误（包括非 404 的状态）照旧上抛，由外层记 requeue skipped。
         const admissionRuns = [];
         for (const file of ['clued-work-admission.yml', 'whimwren-work-admission.yml']) {
           let listed;
           try { listed = (await actions.getJson(`/actions/workflows/${file}/runs?head_sha=${sha}&per_page=20`)).workflow_runs ?? []; }
-          catch (error) { if (file === 'clued-work-admission.yml') throw error; continue; }
+          catch (error) { if (error?.status === 404) continue; throw error; }
           admissionRuns.push(...listed.filter(r => r?.path === undefined || r.path === `.github/workflows/${file}`));
         }
         const run = admissionRuns.filter(r => r?.conclusion !== 'skipped').sort((a, b) => b.id - a.id)[0];

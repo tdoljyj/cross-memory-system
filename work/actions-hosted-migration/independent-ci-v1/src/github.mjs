@@ -7,6 +7,10 @@ const READ_REQUEST_GUARD = Symbol.for('clued-read-request-guard');
 const READ_REQUEST_NO_RETRY = Symbol.for('clued-read-request-no-retry');
 
 const fail = code => { throw Object.assign(new Error(code), { code }); };
+// B4 批三 PR-α（双认）：工作流文件不存在时 GitHub 答 404。两种端口报法都认：App 端口抛 code github_http_404，
+// 托管 Actions 端口（clued-train-hosted.mjs actionsPort）抛 Error('actions_github_404') 只带 status 404、没有 code。
+const missingWorkflow = error => error?.status === 404
+  || /^(?:github_http|actions_github)_404$/.test(String(error?.code ?? error?.message ?? ''));
 // Whimwren 改名 B4 批三 PR-α（双认）：列车两条暂存工作流新旧文件名都认，唯一出处在 TRAIN_STAGING_WORKFLOW_ALIASES（按平台，规范路径仍是旧名，
 // 到 PR-β 翻规范路径、B8 删旧名）。TRAIN_WORKFLOWS 是四个允许路径的并集（校验用）。
 export const TRAIN_STAGING_WORKFLOW_ALIASES = Object.freeze({
@@ -522,7 +526,7 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
         let list;
         // 新文件名此刻可能还不存在（PR-β 才改名），GitHub 对该路径答 404：按“没有运行”跳过。
         try { list = await actionsRead('/actions/workflows/' + file.split('/').at(-1) + '/runs?' + query); }
-        catch (error) { if (error?.code === 'github_http_404') continue; throw error; }
+        catch (error) { if (missingWorkflow(error)) continue; throw error; }
         if (!Number.isSafeInteger(list?.total_count) || !Array.isArray(list.workflow_runs)) fail('train_run_unconfirmed');
         runs.push(...list.workflow_runs.filter(run => run?.path === file));
       }
@@ -610,7 +614,10 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
       const runs = {};
       for (const workflow of new Set(workflows)) {
         const query = new URLSearchParams({ head_sha: headSha, event: 'pull_request', per_page: '100' });
-        const list = await actionsRead(`/actions/workflows/${workflow.split('/').at(-1)}/runs?${query}`);
+        // 双认：别名里有一个文件此刻不存在（PR-α 时的新名、PR-β 后的旧名），它的 404 当“该文件没有运行”，别的错误照抛。
+        let list;
+        try { list = await actionsRead(`/actions/workflows/${workflow.split('/').at(-1)}/runs?${query}`); }
+        catch (error) { if (missingWorkflow(error)) { runs[workflow] = null; continue; } throw error; }
         if (!Number.isSafeInteger(list?.total_count) || !Array.isArray(list.workflow_runs)
           || list.workflow_runs.length !== Math.min(list.total_count, 100)) fail('head_workflow_runs_unconfirmed');
         const candidates = list.workflow_runs.filter(run => run?.head_sha === headSha && run.path === workflow && run.event === 'pull_request'

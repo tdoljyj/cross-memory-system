@@ -502,7 +502,7 @@ const TRAIN_WORKFLOW = '.github/workflows/clued-required-tests.yml';
 const NEW_TRAIN_WORKFLOW = '.github/workflows/whimwren-required-tests.yml';
 const WINDOWS_TRAIN_WORKFLOW = '.github/workflows/clued-required-tests-windows.yml';
 function actionsTrainPort({ actorLogin, runAttempt = 2, trainActorLogin, stagingAttempt = 1, headBranch = 'clued-train/staging',
-  runPath = TRAIN_WORKFLOW, stagingCounts = { [TRAIN_WORKFLOW]: 1, [NEW_TRAIN_WORKFLOW]: 0 } } = {}) {
+  runPath = TRAIN_WORKFLOW, stagingCounts = { [TRAIN_WORKFLOW]: 1, [NEW_TRAIN_WORKFLOW]: 0 }, missing = [] } = {}) {
   const calls = [];
   const actionsRequest = async (route) => {
     calls.push(route);
@@ -519,6 +519,8 @@ function actionsTrainPort({ actorLogin, runAttempt = 2, trainActorLogin, staging
     const runsMatch = /^\/actions\/workflows\/([^/]+)\/runs$/.exec(parsed.pathname);
     if (runsMatch) {
       const file = '.github/workflows/' + runsMatch[1];
+      // 托管 Actions 端口对不存在的工作流文件的报法（clued-train-hosted.mjs actionsPort）：只有 status，没有 code。
+      if (missing.includes(file)) throw Object.assign(new Error('actions_github_404'), { status: 404 });
       const count = stagingCounts[file] ?? 0;
       const workflow_runs = [];
       for (let n = 0; n < count; n++) workflow_runs.push({ id: 11 + n, run_attempt: stagingAttempt, head_sha: HEAD,
@@ -601,6 +603,20 @@ test('双认：readTrainStagingRun 在新文件名下恰有 1 条运行时返回
   assert.ok(calls.some(route => route.includes('/actions/workflows/clued-required-tests.yml/runs')));
 });
 
+// 审查 M1：托管端口对不存在的新文件抛 actions_github_404（只带 status）。修前红：只认 code github_http_404，
+// 这个错误逃出去，托管列车登记不上必需运行。非 404 的错误照抛。
+test('双认：托管端口形状的 404（新文件不存在）按没有运行跳过，旧文件的运行照常返回；500 照抛', async () => {
+  const { port } = actionsTrainPort({ missing: [NEW_TRAIN_WORKFLOW] });
+  assert.equal(await port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW }), 11);
+  assert.equal(await port.readTrainStagingRun({ testSha: HEAD, workflow: NEW_TRAIN_WORKFLOW }), 11);
+  const after = actionsTrainPort({ runPath: NEW_TRAIN_WORKFLOW, stagingCounts: { [NEW_TRAIN_WORKFLOW]: 1 }, missing: [TRAIN_WORKFLOW] });
+  assert.equal(await after.port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW }), 11, 'PR-β 后旧文件 404 同样跳过');
+  const broken = createGitHubChecksPort({ repository: REPO, repositoryId: REPO_ID, appId: APP_ID, installationId: INSTALLATION_ID,
+    privateKeyProvider: async () => privateKey, fetchImpl: async () => assert.fail('no App request expected'),
+    actionsRequest: async () => { throw Object.assign(new Error('actions_github_500'), { status: 500 }); } });
+  await assert.rejects(broken.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW }), /actions_github_500/);
+});
+
 test('双认：新旧文件各 1 条运行时判歧义（train_run_unconfirmed）', async () => {
   const { port } = actionsTrainPort({ runPath: NEW_TRAIN_WORKFLOW, stagingCounts: { [TRAIN_WORKFLOW]: 1, [NEW_TRAIN_WORKFLOW]: 1 } });
   await assert.rejects(port.readTrainStagingRun({ testSha: HEAD, workflow: TRAIN_WORKFLOW }), { code: 'train_run_unconfirmed' });
@@ -643,12 +659,15 @@ const runRow = (id, runNumber, extra = {}) => ({ id, run_number: runNumber, run_
   event: 'pull_request', path: BOARDING_WORKFLOW, ...extra });
 const jobRow = (runId, name, conclusion) => ({ run_id: runId, name, status: 'completed', conclusion });
 // 照上面 actionsTrainPort 的构造法：Actions 读全部走 actionsRequest 假实现，App 的请求一个都不该有。
-function headJobsPort({ listRuns = [], runs = {}, jobs = {} } = {}) {
+function headJobsPort({ listRuns = [], runs = {}, jobs = {}, missing = [], failing = [] } = {}) {
   const calls = [];
   const actionsRequest = async (route) => {
     calls.push(route);
     const parsed = new URL(route, 'https://api.github.com');
     if (parsed.pathname === '/actions/workflows/clued-boarding.yml/runs') return { total_count: listRuns.length, workflow_runs: listRuns };
+    const listed = parsed.pathname.match(/^\/actions\/workflows\/([^/]+)\/runs$/)?.[1];
+    if (listed && missing.includes(listed)) throw Object.assign(new Error('actions_github_404'), { status: 404 });
+    if (listed && failing.includes(listed)) throw Object.assign(new Error('actions_github_502'), { status: 502 });
     const one = parsed.pathname.match(/^\/actions\/runs\/(\d+)$/);
     if (one && Object.hasOwn(runs, one[1])) {
       const answer = runs[one[1]];
@@ -703,6 +722,19 @@ test('H-c 单个运行 404 就跳过，结果与只有列表时相同', async ()
   const b = await headJobsPort(gone).port.readHeadWorkflowJobs({ headSha: HEAD, workflows: [BOARDING_WORKFLOW],
     checks: [{ app: { id: 15368 }, head_sha: HEAD, details_url: `https://github.com/${REPO}/actions/runs/9/job/72` }] });
   assert.deepEqual(b, a, '404 的运行被跳过，答案与只有列表时一致');
+});
+
+// 审查 M2（B4 批三 PR-α 双认）：上车门把新旧两个文件名都传进来，此刻新文件不存在，托管端口答 404（只带 status）。
+// 修前红：readHeadWorkflowJobs 不处理 404，整次读抛错，托管上车门对每个成员都判未就绪。别的错误照抛。
+test('双认：上车门读作业时，不存在的别名文件按没有运行（null），旧文件的作业照常读到；502 照抛', async () => {
+  const NEW_BOARDING = '.github/workflows/whimwren-boarding.yml';
+  const world = { listRuns: [runRow(5, 2)], jobs: { 5: { total_count: 1, jobs: [jobRow(5, 'gitleaks', 'success')] } } };
+  const result = await headJobsPort({ ...world, missing: ['whimwren-boarding.yml'] }).port
+    .readHeadWorkflowJobs({ headSha: HEAD, workflows: [BOARDING_WORKFLOW, NEW_BOARDING] });
+  assert.equal(result.runs[NEW_BOARDING], null);
+  assert.equal(result.runs[BOARDING_WORKFLOW].runNumber, 2);
+  await assert.rejects(headJobsPort({ ...world, failing: ['whimwren-boarding.yml'] }).port
+    .readHeadWorkflowJobs({ headSha: HEAD, workflows: [BOARDING_WORKFLOW, NEW_BOARDING] }), /actions_github_502/);
 });
 
 // T6（任务 caa4e357，D:/w/tmp/PLAN-gate-red-train-verdict-20261204.md §2.1 第 1 行）：readHeadWorkflowJobs 带回运行标识

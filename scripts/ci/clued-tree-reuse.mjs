@@ -58,7 +58,7 @@ export const TARGET_ALIASES = Object.freeze({
 });
 const aliasesOf = name => TARGET_ALIASES[name] ?? [name];
 // 别名（新文件名）归一成规范键（仍是旧名，PR-β 才翻）；TARGETS 只保留规范键，下游按文件枚举的目标表不变。
-const targetOf = name => TARGET_ALIASES[name]?.[0] ?? name;
+export const targetOf = name => TARGET_ALIASES[name]?.[0] ?? name;
 export const TARGETS = TARGET_DEFINITIONS;
 const GATE_JOB = 'admission-gate';
 // Existing repository executor identity, observed on PR #688. This permits
@@ -113,7 +113,7 @@ export const requireProof = (condition, reason) => { if (!condition) throw new P
 
 // The merge and its PR: an owner PR into main from this repository, merged as this commit, whose tree is the head's.
 function validateMerge({ repository, owner, sha, workflow, merge, pr, sourceCommit }) {
-  requireProof(TARGETS[workflow] && merge.sha === sha && SHA.test(sha), 'merge_identity');
+  requireProof(TARGETS[targetOf(workflow)] && merge.sha === sha && SHA.test(sha), 'merge_identity');
   requireProof(pr.state === 'closed' && pr.merged === true && pr.merge_commit_sha === sha &&
     Number.isSafeInteger(pr.number) && pr.base?.ref === 'main' &&
     pr.base?.repo?.full_name === repository && pr.head?.repo?.full_name === repository &&
@@ -160,7 +160,7 @@ function validateAncestry({ merge, compare }) {
 // tree was the head's tree. Each listed job and the gate passed exactly once; any other job (a "-skipped"
 // copy, a job the table does not know) means the run is not the evidence this table describes.
 export function validateAncestryEvidence({ repository, owner, sha, workflow, merge, pr, sourceCommit, run, jobs, compare }) {
-  const target = TARGETS[workflow];
+  const target = TARGETS[targetOf(workflow)];
   requireProof(target?.proof === 'ancestry', 'proof_kind');
   // The executor bot's run counts here and only here (#1202: the head was its merge of main). The heavy jobs carry
   // their real names on a bot run only after the gate proved that merge (automation_self_hosted), and the names are
@@ -182,7 +182,7 @@ export function validateAncestryEvidence({ repository, owner, sha, workflow, mer
 // owner PR, the head's tree, the head's pull_request run of this workflow by the owner or the executor bot, main's old
 // tip an ancestor of the head. evaluatePush proves this before it reads any job.
 export function validateInFlightRun({ repository, owner, sha, workflow, merge, pr, sourceCommit, run, compare }) {
-  requireProof(TARGETS[workflow]?.proof === 'ancestry', 'proof_kind');
+  requireProof(TARGETS[targetOf(workflow)]?.proof === 'ancestry', 'proof_kind');
   validateMerge({ repository, owner, sha, workflow, merge, pr, sourceCommit });
   requireProof(run.status !== 'completed', 'pr_run_not_passed');
   validateRun({ repository, workflow, pr, run, runActorAllowed: ancestryActor(owner) });
@@ -203,7 +203,7 @@ export function validateInFlightEvidence({ repository, owner, sha, workflow, mer
   const gates = ofRun(GATE_JOB);
   requireProof(!(jobs.jobs.length === 1 && gates.length === 1 &&
     (gates[0].status !== 'completed' || gates[0].conclusion === 'success')), 'pr_run_gate_undecided');
-  const required = TARGETS[workflow].prRunJobs ?? TARGETS[workflow].jobs;
+  const required = TARGETS[targetOf(workflow)].prRunJobs ?? TARGETS[targetOf(workflow)].jobs;
   requireProof(gates.length === 1 && gates[0].status === 'completed' && gates[0].conclusion === 'success' &&
     jobs.jobs.length === 1 + required.length && required.every((name) => ofRun(name).length === 1 &&
       [null, 'success'].includes(ofRun(name)[0].conclusion)), 'pr_run_not_admitted');
@@ -441,7 +441,7 @@ export async function evaluateStagingRun(env, fetchImpl = fetch) {
     requireStaging(Number.isSafeInteger(jobs.total_count) && jobs.total_count < 100 && Array.isArray(jobs.jobs) &&
       jobs.jobs.length === jobs.total_count, 'staging_job_listing_incomplete');
     const ofRun = jobs.jobs.filter((job) => job?.run_id === run.id && typeof job.name === 'string');
-    const required = TARGETS[workflow].jobs;
+    const required = TARGETS[targetOf(workflow)].jobs;
     // A job place skipped is listed under its unevaluated name expression, which holds "<name>-skipped" (run 46404988656).
     requireStaging(!ofRun.some((job) => required.some((name) => job.name.includes(`${name}-skipped`))), 'staging_required_job_skipped');
     requireStaging(required.every((name) => {

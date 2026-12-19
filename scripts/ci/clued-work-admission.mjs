@@ -3645,7 +3645,9 @@ async function mainPushTreeReuse({ env, fetchImpl, sleep }) {
   } catch (error) {
     return { run_heavy: true, reason: `reuse table unreadable (${error instanceof Error ? error.message : String(error)})` };
   }
-  if (!workflow || !Object.hasOwn(reuse.TARGETS, workflow) || reuse.TARGETS[workflow].proof !== "ancestry") return null;
+  // B4 批三 PR-α（双认）：新文件名经 targetOf 归一到同一目标（TARGETS 只有规范键，规范键 PR-β 才翻）。
+  const target = workflow ? reuse.targetOf(workflow) : null;
+  if (!target || !Object.hasOwn(reuse.TARGETS, target) || reuse.TARGETS[target].proof !== "ancestry") return null;
   return reuse.evaluatePush({ ...env, REUSE_WORKFLOW: workflow }, fetchImpl, { sleep });
 }
 
