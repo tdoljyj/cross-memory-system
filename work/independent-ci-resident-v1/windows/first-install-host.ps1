@@ -102,7 +102,7 @@ param([string]$Tree, [string]$PrereqDirectory, [string]$PrereqManifest, [string]
   [string]$RegistrarSha256, [string]$ExpectedOperatorSid, [string]$CredentialDirectory, [string]$Kit, [switch]$Reset, [string]$StepProgress,
   [string]$PreservedConnectionFile, [string]$PreservedCarrierDirectory, [string]$PreservedNodeExe, [switch]$CheckPreservedConnection,
   [switch]$ResumePreservedConnection, [switch]$DebugDiagnostics,
-  [string]$BootstrapNodeExe, [string]$BootstrapRunnerDirectory)
+  [string]$BootstrapNodeExe, [string]$BootstrapRunnerDirectory, [string]$TargetCiRoot)
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Web.Extensions   # JavaScriptSerializer (Windows PowerShell 5.1 does not load it by itself)
@@ -122,6 +122,15 @@ function Get-NodeBrand([string]$path) {
 }
 # The brand of this copy: the root it runs from (a Whimwren root: whimwren; an old node: clued).
 $Brand = Get-NodeBrand $PSCommandPath
+# B7-delta1 (task 489152fa): -TargetCiRoot names the CI root this run installs into, so the brand comes from that root instead of
+# where this copy happens to sit (a staged copy is not under the root it installs). Not given: the brand above, as before. Only the
+# two CI roots are accepted (the new one and the old one, the old one derived); any other path is refused before anything is done.
+if ($TargetCiRoot) {
+  $TargetCiRoot = $TargetCiRoot.TrimEnd('\')
+  $CiRootNames = @((NodeName 'C:\ProgramData\WhimwrenIndependentCI' 'whimwren'), (NodeName 'C:\ProgramData\WhimwrenIndependentCI' 'clued'))
+  if ($CiRootNames -cnotcontains $TargetCiRoot) { throw ('TARGET_CI_ROOT_REFUSED: ' + $TargetCiRoot) }
+  $Brand = Get-NodeBrand (Join-Path $TargetCiRoot 'resident')
+}
 $CiRoot = NodeName 'C:\ProgramData\WhimwrenIndependentCI' $Brand
 $ResidentRoot = NodeName 'C:\ProgramData\WhimwrenIndependentCI\resident' $Brand
 $FirstDir = NodeName 'C:\ProgramData\WhimwrenIndependentCI\first-install' $Brand

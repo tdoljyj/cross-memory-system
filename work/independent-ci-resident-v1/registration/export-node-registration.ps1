@@ -37,7 +37,10 @@ param(
   [int]$MemoryLimitMb = -1,
   [switch]$PublisherRequested,
   [switch]$ScanSigningRequested,
-  [string]$SourceManifest = 'C:\ProgramData\CluedIndependentCI\resident\record\source-manifest.json',
+  # B7-delta1 (task 489152fa): empty means "the installed resident's record, looked for under the new root first and the old root
+  # second" (Resolve-SourceManifest, beside the export-node-registration.mjs order). An explicit path is used as given, and a path
+  # under any third root is never tried.
+  [string]$SourceManifest = '',
   [string]$SourceCommit,
   [string]$Out = 'clued-node-registration.json',
   [string]$ReportOut,
@@ -291,6 +294,16 @@ foreach ($item in $Exclusion) { $arguments += @('--exclusion', $item) }
 if ($MemoryLimitMb -ge 0) { $arguments += @('--memory-limit-mb', [string]$MemoryLimitMb) }
 if ($PublisherRequested) { $arguments += '--publisher-requested' }
 if ($ScanSigningRequested) { $arguments += '--scan-signing-requested' }
+# B7-delta1 (task 489152fa): the two roots the installed resident's record may be under, new root first. Only these two are tried; the
+# old root is the fallback when neither file exists, so the refusal names the documented path (SOURCE_UNAVAILABLE, nothing guessed).
+$SourceManifestCandidates = @('C:\ProgramData\WhimwrenIndependentCI\resident\record\source-manifest.json',
+  'C:\ProgramData\CluedIndependentCI\resident\record\source-manifest.json')
+function Resolve-SourceManifest([string]$Given, [string[]]$Candidates) {
+  if ($Given) { return $Given }
+  foreach ($candidate in $Candidates) { if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate } }
+  return $Candidates[-1]
+}
+if (-not $SourceManifest) { $SourceManifest = Resolve-SourceManifest $SourceManifest $SourceManifestCandidates }
 if ($SourceCommit) { $arguments += @('--source-commit', $SourceCommit) } else { $arguments += @('--source-manifest', $SourceManifest) }
 # Windows PowerShell 5.1 drops embedded double quotes and mangles a trailing backslash when it builds node's command line.
 foreach ($argument in $arguments) {
