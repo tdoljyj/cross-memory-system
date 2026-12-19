@@ -31,13 +31,19 @@ test('resolveInstalledRoot: new root with a receipt, else old root with one, els
   assert.equal(resolveInstalledRoot(receiptAt(`${OLD_CI}-something\\resident`)), null);
 });
 
-test('resolveInstalledRoot reads the real filesystem by default', async () => {
+test('resolveInstalledRoot reads the real filesystem by default and asks only about the two fixed receipts', () => {
+  // the existence question: exactly the two candidates, in order, nothing else (the order is the rule of section 2 item 1)
+  const asked = [];
+  assert.equal(resolveInstalledRoot(file => { asked.push(file); return false; }), null);
+  assert.deepEqual(asked, INSTALLED_ROOT_CANDIDATES.map(r => path.join(r, RECEIPT)));
+  // no callback at all: the default is the real filesystem, so a receipt standing in a temporary directory counts for neither root
   const dir = fsSync.mkdtempSync(path.join(process.env.TEMP ?? '/tmp', 'delta-root-'));
   try {
-    assert.equal(resolveInstalledRoot(file => file === path.join(dir, RECEIPT) && fsSync.existsSync(file)), null);
     fsSync.mkdirSync(path.join(dir, 'install'));
     fsSync.writeFileSync(path.join(dir, RECEIPT), '{}');
-    assert.equal(resolveInstalledRoot(file => file === path.join(dir, RECEIPT) && fsSync.existsSync(file)), dir);
+    const onDisk = INSTALLED_ROOT_CANDIDATES.find(r => fsSync.existsSync(path.join(r, RECEIPT))) ?? null;
+    assert.equal(resolveInstalledRoot(), onDisk, 'called with no arguments it answers what the two receipts on disk say');
+    assert.notEqual(resolveInstalledRoot(), dir, 'a receipt in any third directory is not a resident of either root');
   } finally { fsSync.rmSync(dir, { recursive: true, force: true }); }
 });
 
