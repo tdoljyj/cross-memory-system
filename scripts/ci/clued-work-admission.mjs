@@ -1820,7 +1820,10 @@ export function workflowTriggers(text) {
   return block.join("\n");
 }
 
-const TRUSTED_PUSH_BRANCHES = new Set(["main", "clued-train/staging", "clued-train/staging-hosted"]);
+// Whimwren 改名 B7-1c-a：暂存分支读侧新旧都认（映射表 b4-train-branch），显式枚举——whimwren-train/staging.tmp、
+// whimwren-train/staging-other 一概不在这里。写侧（列车推到哪个分支）不动，旧名留到 B7-3/B8。
+const TRUSTED_PUSH_BRANCHES = new Set(["main", "clued-train/staging", "clued-train/staging-hosted",
+  "whimwren-train/staging", "whimwren-train/staging-hosted"]);
 // 丁′ (Decision 3ba39ac0): the trigger block is exactly a push to main and/or the train's staging refs (clued-train/staging,
 // and clued-train/staging-hosted, where the train beat pushes S when no node runner is online: PLAN-s6v3-ding-followup-20261130
 // 第 2 条); such a workflow never runs on a pull request. Any other spelling reads as "not only these pushes".
@@ -2820,6 +2823,9 @@ export const GATE_POLL_SECONDS = 10;
 export const INDEPENDENT_GATE_SOURCE = "independent-ci-native-work-admission";
 export const INDEPENDENT_ADMISSION_APP_ID = 5368905;
 export const INDEPENDENT_ADMISSION_CHECK = "kooyumi-work-admission";
+// Whimwren 改名（B7-1c-b）：检查名读侧新旧都认（expand），写侧仍发旧名、旧名留到 B7-3/B8。新名按
+// config/whimwren-rename-map.json 的行 b4-check-names，唯一出处 merge-admission-policy.mjs 的 CHECK_NAME_PAIRS。
+export const INDEPENDENT_ADMISSION_CHECKS = Object.freeze([INDEPENDENT_ADMISSION_CHECK, CHECK_NAME_PAIRS[INDEPENDENT_ADMISSION_CHECK]]);
 export const INDEPENDENT_GATE_WAIT_SECONDS = 600;
 export const INDEPENDENT_GATE_POLL_SECONDS = 30;
 // CLUED_ADMISSION_GATE_WAIT_SECONDS may lower the wait or raise it up to this
@@ -2878,16 +2884,21 @@ export const INDEPENDENT_GATE_JOB_NAME = "admission-gate";
 // Source v2 (src/job-v2.mjs admissionExternalIdV2: v2:<job id>:a<1|2>:c<claim prefix>:f<fence>:e<epoch>).
 const INDEPENDENT_NATIVE_ADMISSION_ID = /^independent-ci:native-work-admission:(?:[a-f0-9]{64}:f[1-9][0-9]{0,9}:e[1-9][0-9]{0,9}:a[1-9][0-9]{0,9}|v2:[a-f0-9]{64}:a[12]:c[a-f0-9]{8}:f[1-9][0-9]{0,9}:e[1-9][0-9]{0,9})$/;
 export async function independentAdmissionCheck(fetchImpl, env, repository, headSha, prNumber) {
-  let checks;
-  try {
-    checks = await githubPaged(fetchImpl, env,
-      `/repos/${repository}/commits/${headSha}/check-runs?check_name=${INDEPENDENT_ADMISSION_CHECK}&filter=all`, "check_runs");
-  } catch (error) {
-    if (/ returned 403$/.test(String(error && error.message))) throw new Error(`${error.message}: the admission-gate job needs \`checks: read\``);
-    throw error;
+  // 读侧认名字集合（B7-1c-b）：check-runs?check_name= 只收单名，所以每个名字各读一遍，全部收完后在本地按集合筛、
+  // 按 id 排序取最新一条——一旧一新一红一绿时按最新那条判，不看先读到哪条。App id 守卫仍在这里。
+  const checks = [];
+  for (const name of INDEPENDENT_ADMISSION_CHECKS) {
+    try {
+      const listed = await githubPaged(fetchImpl, env,
+        `/repos/${repository}/commits/${headSha}/check-runs?check_name=${name}&filter=all`, "check_runs");
+      checks.push(...(Array.isArray(listed) ? listed : []));
+    } catch (error) {
+      if (/ returned 403$/.test(String(error && error.message))) throw new Error(`${error.message}: the admission-gate job needs \`checks: read\``);
+      throw error;
+    }
   }
-  const newest = (Array.isArray(checks) ? checks : [])
-    .filter((check) => check && check.name === INDEPENDENT_ADMISSION_CHECK && check.head_sha === headSha
+  const newest = checks
+    .filter((check) => check && INDEPENDENT_ADMISSION_CHECKS.includes(check.name) && check.head_sha === headSha
       && check.app && Number(check.app.id) === INDEPENDENT_ADMISSION_APP_ID)
     .sort((a, b) => Number(b.id) - Number(a.id))[0] ?? null;
   if (!newest || newest.status !== "completed") return { settled: false, check: newest };
@@ -3037,12 +3048,18 @@ export const ADMISSION_APP_ID = 5164952;
 // A GitHub App login alone never qualifies candidate code for the internal
 // pool. This observer is called only after the ordinary exact-head admission,
 // execution epoch and rerun checks; it adds bounded main-refresh provenance.
+// Whimwren 改名（B7-1c-b）：身份以 App id 为主键（改名不改 id），login 只作兼容别名、新旧都认，旧名留到 B7-3/B8。
+// 新 login 按 config/whimwren-rename-map.json 的行 b7-github-apps 与 config/whimwren-brand.json 的 case_rule
+// （clued-admission → whimwren-admission，登录名带 [bot]）。
 export const AUTOMATION_BOT = Object.freeze({ id: 337003645, login: 'clued-admission[bot]', type: 'Bot' });
+export const AUTOMATION_BOT_LOGINS = Object.freeze([AUTOMATION_BOT.login, 'whimwren-admission[bot]']);
 const WEB_FLOW = Object.freeze({ id: 19864447, login: 'web-flow', type: 'User' });
 const APP_ID = ADMISSION_APP_ID;
 const SHA = /^[a-f0-9]{40}$/;
 const positive = value => Number.isSafeInteger(value) && value > 0;
-const identity = (value, expected) => value?.id === expected.id && value?.login === expected.login && value?.type === expected.type;
+// id 与 type 必须相等，login 只作别名：expected 是 AUTOMATION_BOT 时新旧两个 login 都收，其余（owner、web-flow）仍逐字比。
+const identity = (value, expected) => value?.id === expected.id && value?.type === expected.type
+  && (expected === AUTOMATION_BOT ? AUTOMATION_BOT_LOGINS : [expected.login]).includes(value?.login);
 const timestamp = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? Date.parse(value) : null;
 const denied = reason => ({ qualified: false, reason });
 class RouteRefusal extends Error {}
@@ -3050,7 +3067,7 @@ const requireProof = (condition, reason) => { if (!condition) throw new RouteRef
 
 export function automationRouteRequested({ env, run }) {
   return run?.actor?.type === 'Bot' || run?.actor?.id === AUTOMATION_BOT.id ||
-    run?.actor?.login === AUTOMATION_BOT.login || /\[bot\]$/.test(env.GITHUB_ACTOR ?? '');
+    AUTOMATION_BOT_LOGINS.includes(run?.actor?.login) || /\[bot\]$/.test(env.GITHUB_ACTOR ?? '');
 }
 
 function checkFor(check, head, prNumber) {
@@ -3066,7 +3083,7 @@ function checkFor(check, head, prNumber) {
 function nativeCheckFor(check, head, repository, prNumber) {
   const named = [...String(check?.output?.summary ?? '').matchAll(/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)#([0-9]{1,10})(?![0-9])/g)]
     .filter(match => match[1].toLowerCase() === repository.toLowerCase()).map(match => Number(match[2]));
-  return positive(check?.id) && check.name === INDEPENDENT_ADMISSION_CHECK && check.app?.id === INDEPENDENT_ADMISSION_APP_ID &&
+  return positive(check?.id) && INDEPENDENT_ADMISSION_CHECKS.includes(check.name) && check.app?.id === INDEPENDENT_ADMISSION_APP_ID &&
     check.head_sha === head && INDEPENDENT_NATIVE_ADMISSION_ID.test(String(check.external_id ?? '')) &&
     positive(prNumber) && named.length > 0 && named.every(number => number === prNumber);
 }
@@ -3111,9 +3128,10 @@ export async function qualifyTrustedAutomationRoute({ env, event, run, currentAd
     const repository = env.GITHUB_REPOSITORY;
     requireProof(typeof repository === 'string' && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository) &&
       env.GITHUB_REPOSITORY_OWNER === repository.split('/')[0] && typeof read === 'function', 'repository_identity');
+    // Whimwren 改名（B7-1c-b）：两处名字判等都改集合判断（新旧都认），app.id 守卫不变。
     const native = env.CLUED_ADMISSION_GATE_SOURCE === INDEPENDENT_GATE_SOURCE &&
-      currentAdmission?.name === INDEPENDENT_ADMISSION_CHECK && currentAdmission?.app?.id === INDEPENDENT_ADMISSION_APP_ID;
-    const admissionName = native ? INDEPENDENT_ADMISSION_CHECK : APP_CHECK_NAME;
+      INDEPENDENT_ADMISSION_CHECKS.includes(currentAdmission?.name) && currentAdmission?.app?.id === INDEPENDENT_ADMISSION_APP_ID;
+    const admissionNames = native ? INDEPENDENT_ADMISSION_CHECKS : Object.freeze([APP_CHECK_NAME]);
     const validCheck = (check, head, number) => native ? nativeCheckFor(check, head, repository, number) : checkFor(check, head, number);
     const pr = event?.pull_request;
     requireProof(env.GITHUB_EVENT_NAME === 'pull_request' && event?.action === 'synchronize' &&
@@ -3126,7 +3144,7 @@ export async function qualifyTrustedAutomationRoute({ env, event, run, currentAd
       run.head_repository?.full_name === repository && /^\.github\/workflows\/[A-Za-z0-9_.-]+\.ya?ml$/.test(run.path ?? '') &&
       env.GITHUB_REF === `refs/pull/${pr.number}/merge` && env.GITHUB_HEAD_REF === pr.head.ref &&
       env.GITHUB_BASE_REF === 'main', 'native_run_identity');
-    requireProof(identity(run.actor, AUTOMATION_BOT) && env.GITHUB_ACTOR === AUTOMATION_BOT.login,
+    requireProof(identity(run.actor, AUTOMATION_BOT) && AUTOMATION_BOT_LOGINS.includes(env.GITHUB_ACTOR),
       'automation_actor_identity');
     requireProof(validCheck(currentAdmission, pr.head.sha, pr.number) && successful(currentAdmission), 'current_admission_identity');
     const repo = await read(`/repos/${repository}`);
@@ -3154,14 +3172,21 @@ export async function qualifyTrustedAutomationRoute({ env, event, run, currentAd
         `tree ${commit.commit.tree.sha}\nparent ${parents[0]}\nparent ${parents[1]}\n`), 'refresh_signature');
     const mergedAt = timestamp(commit.commit?.committer?.date), createdAt = timestamp(run.created_at);
     requireProof(mergedAt !== null && createdAt !== null && mergedAt <= createdAt, 'refresh_time');
-    const checksPath = head => `/repos/${repository}/commits/${head}/check-runs?check_name=${admissionName}&filter=all&per_page=100`;
+    // check-runs?check_name= 只收单名：读侧每个名字各读一遍，收完在本地按集合筛、按 id 取最新（B7-1c-b）。
+    const readAdmissionChecks = async head => {
+      const checks = [];
+      for (const name of admissionNames) {
+        checks.push(...boundedChecks(await read(`/repos/${repository}/commits/${head}/check-runs?check_name=${name}&filter=all&per_page=100`)));
+      }
+      return checks;
+    };
     // FABLE-scaffold-shadow-fix-20261122 §2 A: under Native the earlier head's
     // admission is not read. The current head's exact Native admission (claim,
     // authorization, write_set, Grant of this head) and the main-only
     // attestation below decide, as for a head the author refreshed and pushed;
     // a behind protected head is never admitted, so requiring it refused every
     // bot refresh of one. The legacy branch keeps the earlier-head proof.
-    const prior = native ? null : boundedChecks(await read(checksPath(parents[0]))).filter(check => {
+    const prior = native ? null : (await readAdmissionChecks(parents[0])).filter(check => {
       const finished = timestamp(check.completed_at);
       return validCheck(check, parents[0], pr.number) && successful(check) && finished !== null && finished <= mergedAt;
     }).sort((a, b) => b.id - a.id)[0];
@@ -3189,8 +3214,8 @@ export async function qualifyTrustedAutomationRoute({ env, event, run, currentAd
         timestamp(priorRun.created_at) <= timestamp(prior.completed_at) &&
         (identity(priorRun.actor, owner) || identity(priorRun.actor, AUTOMATION_BOT)), 'prior_admission_origin');
     }
-    const latest = boundedChecks(await read(checksPath(pr.head.sha))).filter(check =>
-      (native ? check?.name === admissionName && check?.app?.id === INDEPENDENT_ADMISSION_APP_ID && check?.head_sha === pr.head.sha : validCheck(check, pr.head.sha, pr.number))).sort((a, b) => b.id - a.id)[0];
+    const latest = (await readAdmissionChecks(pr.head.sha)).filter(check =>
+      (native ? INDEPENDENT_ADMISSION_CHECKS.includes(check?.name) && check?.app?.id === INDEPENDENT_ADMISSION_APP_ID && check?.head_sha === pr.head.sha : validCheck(check, pr.head.sha, pr.number))).sort((a, b) => b.id - a.id)[0];
     requireProof(latest?.id === currentAdmission.id && validCheck(latest, pr.head.sha, pr.number) && successful(latest), 'current_admission_changed');
     await livePR(read, repository, context);
     return { qualified: true, reason: 'admitted_owner_pr_signed_main_refresh', run_id: run.id, run_attempt: attempt,
@@ -3309,7 +3334,7 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
     return requiredTestsDispatchGate({ env, event, fetchImpl, sleep, now, outcome });
   if (eventName === "workflow_dispatch") return dispatchGate({ env, event, fetchImpl, now, outcome });
   const attempt = rerunAttempt(env);
-  if (attempt && eventName === "push" && env.GITHUB_REF === "refs/heads/clued-train/staging"
+  if (attempt && eventName === "push" && STAGING_REPAIR_REFS.has(env.GITHUB_REF)
     && workflowFileOf(env) === "clued-required-tests.yml")
     return stagingRepairGate({ env, fetchImpl, outcome, attempt });
   if (!attempt && eventName === "push" && env.GITHUB_REF === "refs/heads/main") {
@@ -3611,13 +3636,19 @@ async function mainPushTreeReuse({ env, fetchImpl, sleep }) {
   return reuse.evaluatePush({ ...env, REUSE_WORKFLOW: workflow }, fetchImpl, { sleep });
 }
 
+// Whimwren 改名（B7-1c-a/b）：暂存分支与列车 App 登录名读侧新旧都认（显式枚举，staging.tmp / staging-other 一概不认）。
+// 这里的 login 没有 id 可钉（App 5368905 的 bot 用户 id 仓内没有，未核实），所以按 login 集合判断；旧名留到 B7-3/B8。
+const STAGING_REPAIR_REFS = new Set(["refs/heads/clued-train/staging", "refs/heads/whimwren-train/staging"]);
+const STAGING_REPAIR_BRANCHES = new Set(["clued-train/staging", "whimwren-train/staging"]);
+const TRAIN_APP_LOGINS = Object.freeze(["clued-ci-checks-turing-20261018[bot]", "whimwren-ci-checks-turing-20261018[bot]"]);
+
 async function stagingRepairGate({ env, fetchImpl, outcome, attempt }) {
   const refuse = reason => Object.assign(outcome, { verdict: "RERUN_REFUSED", reasons: [`staging run attempt ${attempt}: ${reason}`] });
   const repository = env.GITHUB_REPOSITORY;
   const head = env.GITHUB_SHA;
   const runId = env.GITHUB_RUN_ID;
   if (!/^[a-f0-9]{40}$/.test(head ?? "") || !/^[0-9]{1,20}$/.test(runId ?? "")
-    || !env.GITHUB_TOKEN || env.GITHUB_ACTOR !== "clued-ci-checks-turing-20261018[bot]")
+    || !env.GITHUB_TOKEN || !TRAIN_APP_LOGINS.includes(env.GITHUB_ACTOR))
     return refuse("the S, run ID, token or train App actor is missing or invalid");
   let self;
   try {
@@ -3625,7 +3656,7 @@ async function stagingRepairGate({ env, fetchImpl, outcome, attempt }) {
   } catch (error) {
     return refuse(`the staging run could not be read (${error instanceof Error ? error.message : String(error)})`);
   }
-  if (String(self?.id) !== runId || self.event !== "push" || self.head_branch !== "clued-train/staging"
+  if (String(self?.id) !== runId || self.event !== "push" || !STAGING_REPAIR_BRANCHES.has(self.head_branch)
     || self.path !== ".github/workflows/clued-required-tests.yml" || self.actor?.login !== env.GITHUB_ACTOR)
     return refuse("the run does not bind the staging ref, workflow and train App");
   const repair = await independentRepairRerun({ fetchImpl, env, head, attempt, self });
