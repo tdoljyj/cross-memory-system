@@ -10,6 +10,14 @@ export class TestGenerationKeyError extends Error {
 function reject(code) { throw new TestGenerationKeyError(code); }
 function payloadBytes(payload) { return typeof payload === "string" ? payload : JSON.stringify(payload); }
 
+const LEGACY_TEST_AUDIENCE_PREFIX = "urn:clued:test:";
+const RENAMED_TEST_AUDIENCE_PREFIX = "urn:whimwren:test:";
+function dualAudiencePrefix(prefix) {
+  if (prefix === LEGACY_TEST_AUDIENCE_PREFIX) return RENAMED_TEST_AUDIENCE_PREFIX;
+  if (prefix === RENAMED_TEST_AUDIENCE_PREFIX) return LEGACY_TEST_AUDIENCE_PREFIX;
+  return null;
+}
+
 export class InMemoryTestGenerationKeyRing {
   #keys = new Map();
   #currentGeneration = null;
@@ -24,7 +32,8 @@ export class InMemoryTestGenerationKeyRing {
   }
   #live() { if (this.#destroyed) reject("KEY_RING_DESTROYED"); }
   #audience(audience) {
-    if (typeof audience !== "string" || !audience.startsWith(this.audiencePrefix)) {
+    const acceptedPrefixes = [this.audiencePrefix, dualAudiencePrefix(this.audiencePrefix)].filter(Boolean);
+    if (typeof audience !== "string" || !acceptedPrefixes.some((prefix) => audience.startsWith(prefix))) {
       reject("PRODUCTION_AUDIENCE_FORBIDDEN");
     }
   }

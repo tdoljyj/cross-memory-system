@@ -2692,7 +2692,11 @@ function terminalTestReport(status, report, failures) {
 // use it to record a provider-native confirmation for the exact check job.
 const TRAIN_TERMINAL_EXIT = 86;
 // staging-hosted is the hosted fallback for the same S (PLAN-train-hosted-fallback-20261205 2.3): same rule as staging.
-const TRAIN_STAGING_REFS = new Set(['refs/heads/clued-train/staging', 'refs/heads/clued-train/staging-hosted']);
+// Whimwren rename B7-1c-c: the merge train's staging branch is renamed to whimwren-train/staging (its hosted fallback to
+// whimwren-train/staging-hosted); both exact refs are the train staging branch while the two names coexist (B8 drops the old
+// ones). Exact values only: a prefix match would take whimwren-train/staging.tmp in as well.
+const TRAIN_STAGING_REFS = new Set(['refs/heads/clued-train/staging', 'refs/heads/clued-train/staging-hosted',
+  'refs/heads/whimwren-train/staging', 'refs/heads/whimwren-train/staging-hosted']);
 function trainStaging(env) {
   return env.GITHUB_ACTIONS === 'true' && env.GITHUB_EVENT_NAME === 'push'
     && TRAIN_STAGING_REFS.has(env.GITHUB_REF) && /^[a-f0-9]{40}$/.test(env.GITHUB_SHA ?? '');
