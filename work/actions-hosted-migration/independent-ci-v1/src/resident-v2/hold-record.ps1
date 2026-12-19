@@ -5,7 +5,9 @@
 # expires. No secret, caller path, write permission, admission result or qualification is created here.
 $ErrorActionPreference='Stop';Set-StrictMode -Version Latest
 [Console]::OutputEncoding=New-Object Text.UTF8Encoding($false,$true)
-$Root='C:\ProgramData\CluedIndependentCI'
+# B7 delta 1s (FABLE revision 41): the install root this Source copy sits in (the legacy root under neither).
+$CiRoot=if($PSScriptRoot -match '(?i)WhimwrenIndependentCI'){'C:\ProgramData\WhimwrenIndependentCI'}else{'C:\ProgramData\CluedIndependentCI'}
+$Root=$CiRoot
 $Record=Join-Path $Root 'resident\record'
 $Source=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..\..\..')).TrimEnd('\')
 # The controller is the one of the record's pinned node profile (acceptance.json `node`, design §9 C1): the four
@@ -65,7 +67,7 @@ function Hold-Read([string]$File,[string]$ProtectedRoot){
  if(-not $ReadCache.ContainsKey($target)){$ReadCache[$target]=[CluedRecordLease]::Read($Opened[$target])};return ,$ReadCache[$target]
 }
 try{
- if($Source -cnotmatch '^C:\\ProgramData\\CluedIndependentCI\\resident\\source\\[0-9a-f]{64}$'){throw 'INSTALLED_SOURCE_ROOT_REQUIRED'}
+ if($Source -cnotmatch '^C:\\ProgramData\\(?:Clued|Whimwren)IndependentCI\\resident\\source\\[0-9a-f]{64}$'){throw 'INSTALLED_SOURCE_ROOT_REQUIRED'}
  $documents=[ordered]@{};foreach($name in @('installation.json','acceptance.json','source-manifest.json','signers.json')){$documents[$name]=[Convert]::ToBase64String((Hold-Read (Join-Path $Record $name) $Root))}
  $utf8=New-Object Text.UTF8Encoding($false,$true);$config=$utf8.GetString([Convert]::FromBase64String($documents['installation.json']))|ConvertFrom-Json;$acceptanceBytes=[Convert]::FromBase64String($documents['acceptance.json']);$accepted=$utf8.GetString($acceptanceBytes)|ConvertFrom-Json
  if((Hash $acceptanceBytes) -cne $config.acceptanceSha256 -or $accepted.sourceFiles -isnot [Array] -or $accepted.sourceFiles.Count -lt 1 -or $accepted.sourceFiles.Count -gt 10000){throw 'SOURCE_ACCEPTANCE_BYTES_REFUSED'}

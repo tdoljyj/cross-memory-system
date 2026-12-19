@@ -32,11 +32,14 @@ import { randomBytes, verify } from 'node:crypto';
 import { canonical, digest } from '../../src/proof.mjs';
 import { RESULT_CONTRACT_V2, ENVELOPE_CONTRACT_V2 } from '../../src/proof-v2.mjs';
 import { protectedPath } from '../qualification-v2.mjs';
+import { LINUX_STATE } from '../../src/resident-v2/layout.mjs';
 
 export const CACHE_POLICY_FIELD = 'scanResultCache';
 // Generation 28 (resident ADR 0021): the root a trivy role policy without the field uses, DESIGN 68.4's suggested place. Its parent is the
 // state root (root-owned, protected: every role's workspaceRoot lies below it); the root and trivy/ are created 0700 on the first store.
-export const DEFAULT_CACHE_ROOT = '/var/lib/clued-independent-ci/scan-result-cache';
+// B7 delta 1s (FABLE revision 41): the state root of the root this Source sits in (/var/lib/clued-independent-ci in a
+// development tree and under the legacy root, /var/lib/whimwren-independent-ci under the Whimwren root).
+export const DEFAULT_CACHE_ROOT = `${LINUX_STATE}/scan-result-cache`;
 export const CACHE_KEY_CONTRACT = 'clued.independent-ci.scan-result-cache-key/1';
 export const CACHE_RECORD_CONTRACT = 'clued.independent-ci.scan-result-cache-record/2';
 export const CACHE_HIT_CONTRACT = 'clued.independent-ci.scan-result-cache-hit/2';

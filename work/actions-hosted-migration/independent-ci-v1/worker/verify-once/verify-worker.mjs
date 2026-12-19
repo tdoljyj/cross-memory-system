@@ -8,11 +8,17 @@ import childProcess from 'node:child_process';
 import {createHash,createPrivateKey,createPublicKey,sign,verify} from 'node:crypto';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 
-export const ENTRY='/opt/clued-independent-ci/verify-worker.mjs';
-export const CONFIG='/etc/clued-independent-ci/verify-once.json';
-export const KEY='/etc/clued-independent-ci/verify-result-key.pem';
-export const PUBLIC_KEY='/etc/clued-independent-ci/verify-result-public.pem';
 const SELF=fileURLToPath(import.meta.url),REPO='tdoljyj/cross-memory-system',SHA=/^[a-f0-9]{64}$/,SHA40=/^[a-f0-9]{40}$/;
+// B7 delta 1s (FABLE revision 41): this file is installed on its own at /opt/<root>/verify-worker.mjs, so the root rule is
+// kept local (the twin of resident-v2/layout.mjs#brandOfPath): the Whimwren root when this copy sits under it, else the
+// legacy root exactly as before (a development tree, a test).
+const NEW_ROOT=/whimwrenindependentci|whimwren-independent-ci/i.test(SELF.replace(/\\/g,'/'));
+const OPT_ROOT=NEW_ROOT?'/opt/whimwren-independent-ci':'/opt/clued-independent-ci';
+const ETC_ROOT=NEW_ROOT?'/etc/whimwren-independent-ci':'/etc/clued-independent-ci';
+export const ENTRY=OPT_ROOT+'/verify-worker.mjs';
+export const CONFIG=ETC_ROOT+'/verify-once.json';
+export const KEY=ETC_ROOT+'/verify-result-key.pem';
+export const PUBLIC_KEY=ETC_ROOT+'/verify-result-public.pem';
 const UUID=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const IMAGE=/^(?:sha256:[a-f0-9]{64}|[a-z0-9][a-z0-9._/:\-]*@sha256:[a-f0-9]{64})$/;
 const SCANNERS={gitleaks:'/usr/bin/gitleaks',trivy:'/usr/local/bin/trivy'};
