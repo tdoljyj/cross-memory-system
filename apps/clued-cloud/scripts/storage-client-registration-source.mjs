@@ -6,6 +6,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { ISSUER_SLOTS } from '../worker/oauth-origin.mjs';
 
 const appDirectory = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const repositoryDirectory = resolve(appDirectory, '..', '..');
@@ -13,10 +14,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 const SHA1 = /^[0-9a-f]{40}$/;
 const LIMIT = 65536;
-const RESOURCE_BINDINGS = Object.freeze({
-  'https://clued.pixelgrav.com/mcp': 'OAUTH_KV',
-  'https://kooyumi.pixelgrav.com/mcp': 'WHIMWREN_ALT_OAUTH_KV',
-});
+// 489152fa B6 PR-6a: resource -> KV binding mapping comes from the single issuer slot
+// table, so a new issuer slot is collected without editing this collector.
+const RESOURCE_BINDINGS = Object.freeze(Object.fromEntries(
+  ISSUER_SLOTS.map(slot => [slot.reviewedOrigin + '/mcp', slot.kv])));
 const CLIENT_KEYS = ['clientId', 'clientName', 'redirectUris', 'grantTypes', 'responseTypes',
   'tokenEndpointAuthMethod', 'registrationDate', 'logoUri', 'clientUri', 'policyUri',
   'tosUri', 'jwksUri', 'i18n', 'contacts', 'authMethodExplicit'];
@@ -97,19 +98,31 @@ export function buildSourceSnapshot({ rawClient, request, requestId, expectedReq
 export function oauthNamespace(configuration, resource) {
   // The committed production configuration is currently strict JSON. If its
   // syntax changes, fail closed instead of extracting a convenient first ID.
-  // Both issuers must remain isolated, even when collecting a legacy request.
-  if (!object(configuration) || configuration.name !== 'whimwren-cloud'
-      || !object(configuration.vars) || configuration.vars.WHIMWREN_ALT_OAUTH_ORIGIN !== 'https://kooyumi.pixelgrav.com'
+  // Every issuer must remain isolated, even when collecting a legacy request.
+  // 489152fa B6 PR-6a: the slot names, their reviewed origins and their KV bindings
+  // all come from ISSUER_SLOTS. A slot whose KV binding is required in production
+  // (the whimwren.com slot) joins the check only once its origin variable is present,
+  // so the committed configuration need not carry it before activation.
+  if (!object(configuration) || configuration.name !== 'whimwren-cloud' || !object(configuration.vars)
       || !Array.isArray(configuration.kv_namespaces)
       || typeof resource !== 'string' || !Object.hasOwn(RESOURCE_BINDINGS, resource)) fail('source_namespace_invalid');
+  const primary = ISSUER_SLOTS[0];
+  const slots = ISSUER_SLOTS.filter(slot => slot === primary
+    || !slot.productionKvBinding || Object.hasOwn(configuration.vars, slot.origin));
+  // Every optional slot that takes part must name its reviewed origin exactly.
+  if (ISSUER_SLOTS.slice(1).some(slot => slots.includes(slot) && configuration.vars[slot.origin] !== slot.reviewedOrigin)) {
+    fail('source_namespace_invalid');
+  }
+  const bindings = slots.map(slot => slot.kv);
   const namespaces = {};
-  for (const binding of Object.values(RESOURCE_BINDINGS)) {
+  for (const binding of bindings) {
     const matches = configuration.kv_namespaces.filter(item => item?.binding === binding);
     if (matches.length !== 1 || typeof matches[0].id !== 'string'
         || !/^[0-9a-f]{16,64}$/.test(matches[0].id)) fail('source_namespace_invalid');
     namespaces[binding] = matches[0].id;
   }
-  if (new Set(Object.values(namespaces)).size !== Object.values(RESOURCE_BINDINGS).length) fail('source_namespace_invalid');
+  if (new Set(Object.values(namespaces)).size !== bindings.length) fail('source_namespace_invalid');
+  if (!Object.hasOwn(namespaces, RESOURCE_BINDINGS[resource])) fail('source_namespace_invalid');
   return namespaces[RESOURCE_BINDINGS[resource]];
 }
 

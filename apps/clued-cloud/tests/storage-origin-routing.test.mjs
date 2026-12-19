@@ -134,6 +134,32 @@ test('an absent callback configuration falls back only to the exact legacy HTTPS
   }
 });
 
+// 489152fa B6 PR-6a: a whimwren.com callback is the target for the existing issuers too.
+test('a whimwren.com callback origin receives storage navigations from the two existing issuers', () => {
+  const com = 'https://whimwren.com';
+  const env = environment({ WHIMWREN_COM_OAUTH_ORIGIN: com, WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI: com + callback });
+  for (const source of [legacy, current]) {
+    for (const page of pages) {
+      for (const method of ['GET', 'HEAD']) {
+        redirect(new Request(source + page + '?state=opaque&code=private-code', { method }), env, com);
+      }
+    }
+    for (const method of ['POST', 'PUT', 'DELETE']) {
+      const response = routeStorageOrigin(new Request(source + '/storage/admin', { method, body: 'private-body' }), env);
+      assert.equal(response.status, 404, `${method} ${source}`);
+      assert.equal(response.headers.get('location'), null);
+    }
+    const authenticated = routeStorageOrigin(new Request(source + '/storage/admin', { headers: { authorization: 'Bearer private' } }), env);
+    assert.equal(authenticated.status, 404);
+    assert.equal(authenticated.headers.get('location'), null);
+  }
+  // The whimwren.com origin itself is the callback origin, so its own pages pass through.
+  for (const page of pages) assert.equal(routeStorageOrigin(new Request(com + page), env), null);
+  // An unconfigured whimwren.com slot is not a controlled storage origin.
+  const unconfigured = environment({ WHIMWREN_STORAGE_GOOGLE_REDIRECT_URI: com + callback });
+  assert.equal(routeStorageOrigin(new Request(com + '/storage/admin'), unconfigured), null);
+});
+
 test('configured invalid callback addresses fail closed with one safe fixed error', async () => {
   let expectedError;
   for (const value of ['not-a-url', '//clued.pixelgrav.com/storage/google/callback',

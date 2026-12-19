@@ -610,7 +610,7 @@ export const knownKey = ({ file, path: names, fingerprint }) => `${file} :: ${na
 // QUARANTINE_FILE_VARIABLE names. An aid that fails only does nothing: a list that cannot be read is an empty list, said in one
 // plain log line, and a record that cannot be written is left out.
 export const FLAKY_RECORD_DIR = 'clued-flaky-record';
-export const QUARANTINE_RPC = 'clued_ci_flaky_quarantine_v1';
+export const QUARANTINE_RPC = 'whimwren_ci_flaky_quarantine_v1';
 export const QUARANTINE_FILE_VARIABLE = 'CLUED_CI_QUARANTINE_FILE';
 // The repository's public Supabase address and publishable key, from this file's own (trusted base) checkout, the way
 // clued-work-admission.mjs resolvePublicSupabaseConfig reads its default; never the environment or the candidate.

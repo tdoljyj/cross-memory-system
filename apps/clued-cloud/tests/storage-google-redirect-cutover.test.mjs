@@ -12,16 +12,18 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { buildCutoverSql, buildPreflightSql, validateCutover, main,
-  GOOGLE_CLIENT_ID, OLD_CALLBACK, NEW_CALLBACK } from '../scripts/storage-google-redirect-cutover.mjs';
+  CALLBACKS, GOOGLE_CLIENT_ID, OLD_CALLBACK, NEW_CALLBACK, WHIMWREN_CALLBACK } from '../scripts/storage-google-redirect-cutover.mjs';
 
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const issuer = '12345678-1234-4567-89ab-123456789abc';
 const owner = '12345678-1234-4567-89ab-123456789abd';
 const session = '12345678-1234-4567-89ab-123456789abe';
 const key = 'a'.repeat(64);
-const metadata = () => ({ contract: 'kooyumi.storage-google-redirect-cutover/1',
-  storage_issuer_id: issuer, direction: 'forward',
+// 489152fa B6 PR-6a: the input names both callbacks explicitly; direction is gone.
+const metadata = () => ({ contract: 'kooyumi.storage-google-redirect-cutover/2',
+  storage_issuer_id: issuer, from: OLD_CALLBACK, to: NEW_CALLBACK,
   expected_flags: { execution_enabled: false, read_enabled: true, onboard_open: true } });
+const reverse = (input = metadata()) => ({ ...input, from: input.to, to: input.from });
 
 test('all parameterized entry points fail closed for malformed, unknown and injection inputs', () => {
   for (const operation of [validateCutover, buildCutoverSql]) {
@@ -38,8 +40,20 @@ test('all parameterized entry points fail closed for malformed, unknown and inje
       '00000000-0000-0000-0000-000000000000', ' ' + issuer, issuer.slice(1), null, 42]) {
       assert.throws(() => operation({ ...metadata(), storage_issuer_id: value }));
     }
-    for (const value of ['FORWARD', 'rollback', "forward'; COMMIT; --", null, true]) {
+    // The old direction field is refused, and both endpoints must be named and admitted.
+    for (const value of ['forward', 'reverse', 'FORWARD', 'rollback', "forward'; COMMIT; --", null, true]) {
       assert.throws(() => operation({ ...metadata(), direction: value }));
+      const old = metadata(); delete old.from; delete old.to; old.direction = value;
+      assert.throws(() => operation(old));
+    }
+    for (const field of ['from', 'to']) {
+      for (const value of [undefined, null, '', 'forward', 'https://other.example/storage/google/callback',
+        OLD_CALLBACK + '/', OLD_CALLBACK + '?state=x', 'http://clued.pixelgrav.com/storage/google/callback',
+        `https://clued.pixelgrav.com/storage/google/callback'; COMMIT; --`, 42]) {
+        assert.throws(() => operation({ ...metadata(), [field]: value }), `${field}=${value}`);
+      }
+      // from and to must differ: moving a callback onto itself is refused.
+      assert.throws(() => operation({ ...metadata(), [field]: metadata()[field === 'from' ? 'to' : 'from'] }));
     }
     for (const field of ['execution_enabled', 'read_enabled', 'onboard_open']) {
       for (const value of ['true', 'false', 0, 1, null, undefined, 'true; DROP TABLE x']) {
@@ -67,6 +81,27 @@ test('generation is deterministic, read-only by default, and only changes the fi
   assert.doesNotMatch(buildPreflightSql(), /\b(?:UPDATE|DELETE|INSERT|CREATE|FOR UPDATE)\b/i);
   assert.doesNotMatch(buildPreflightSql().split('FROM clued_private.storage_oauth_apps_v1 a')[0],
     /SELECT\s+(?:\*|a\.issuer_hash|i\.legacy_key)/i);
+});
+
+// 489152fa B6 PR-6a: the third callback (whimwren.com) is admitted in both directions,
+// and the SQL only ever names the two endpoints the input declares.
+test('the admitted callbacks are the three reviewed issuers and SQL names exactly from and to', () => {
+  assert.deepEqual([...CALLBACKS], [OLD_CALLBACK, NEW_CALLBACK, WHIMWREN_CALLBACK]);
+  assert.deepEqual(CALLBACKS, ['https://clued.pixelgrav.com/storage/google/callback',
+    'https://kooyumi.pixelgrav.com/storage/google/callback', 'https://whimwren.com/storage/google/callback']);
+  for (let from = 0; from < CALLBACKS.length; from += 1) for (let to = 0; to < CALLBACKS.length; to += 1) {
+    if (from === to) continue;
+    const input = { ...metadata(), from: CALLBACKS[from], to: CALLBACKS[to] };
+    const sql = buildCutoverSql(input);
+    assert.equal(buildCutoverSql(input), sql);
+    assert.equal(sql, buildCutoverSql(validateCutover(input)));
+    assert.ok(sql.includes(`a.redirect_uri='${CALLBACKS[from]}'`), `${CALLBACKS[from]} must be the compare value`);
+    assert.ok(sql.includes(`SET redirect_uri='${CALLBACKS[to]}'`), `${CALLBACKS[to]} must be the new value`);
+    for (const other of CALLBACKS.filter(value => value !== CALLBACKS[from] && value !== CALLBACKS[to])) {
+      assert.ok(!sql.includes(other), `SQL must not name ${other}`);
+    }
+    assert.equal((sql.match(/\bUPDATE clued_private\./g) || []).length, 1);
+  }
 });
 
 function table(source, marker) {
@@ -183,7 +218,19 @@ test('forward/reverse SQL enforce callback drainage, exact CAS, operator and his
         const after = await snapshot(client); const expected = structuredClone(before); expected.apps[0].redirect_uri = NEW_CALLBACK;
         assert.deepEqual(after, expected);
         await refused(client, 'storage_google_redirect_compare_failed');
-        await client.query(buildCutoverSql({ ...metadata(), direction: 'reverse' }));
+        await client.query(buildCutoverSql(reverse()));
+        assert.deepEqual(await snapshot(client), before);
+        // The third callback round trip: clued -> whimwren.com -> clued, and kooyumi -> whimwren.com -> kooyumi.
+        for (const endpoint of [OLD_CALLBACK, NEW_CALLBACK]) {
+          await client.query(buildCutoverSql(metadata()));
+          await client.query(buildCutoverSql({ ...metadata(), from: NEW_CALLBACK, to: WHIMWREN_CALLBACK }));
+          const moved = structuredClone(before); moved.apps[0].redirect_uri = WHIMWREN_CALLBACK;
+          assert.deepEqual(await snapshot(client), moved);
+          await client.query(buildCutoverSql({ ...metadata(), from: WHIMWREN_CALLBACK, to: endpoint }));
+          const back = structuredClone(before); back.apps[0].redirect_uri = endpoint;
+          assert.deepEqual(await snapshot(client), back);
+          if (endpoint !== OLD_CALLBACK) await client.query(buildCutoverSql(reverse()));
+        }
         assert.deepEqual(await snapshot(client), before);
       });
       for (const details of [{}, { status: 'claimed' }, { purpose: 'credential_recovery', status: 'claimed' },
@@ -195,7 +242,10 @@ test('forward/reverse SQL enforce callback drainage, exact CAS, operator and his
       }
       await t.test('reverse also waits for new-domain callbacks to drain', async () => {
         const { client } = await fixture(); await client.query(buildCutoverSql(metadata())); await attempt(client);
-        await refused(client, 'storage_google_redirect_callbacks_live', { ...metadata(), direction: 'reverse' });
+        await refused(client, 'storage_google_redirect_callbacks_live', reverse());
+        // A move that does not start from the registered callback is a CAS mismatch,
+        // so the third callback cannot be reached by guessing.
+        await refused(client, 'storage_google_redirect_compare_failed', { ...metadata(), from: WHIMWREN_CALLBACK, to: OLD_CALLBACK });
       });
       for (const field of ['execution_enabled','read_enabled','onboard_open']) await t.test('flag CAS rejects a changed ' + field, async () => {
         const { client } = await fixture(); await client.query(`UPDATE clued_private.storage_oauth_apps_v1 SET ${field}=NOT ${field}`);
@@ -271,7 +321,9 @@ test('cutover SQL works on the full migration chain after the rename expand', as
     await db.query(buildCutoverSql(metadata()));
     const after = rows(await db.query(buildPreflightSql()));
     assert.equal(after[0].redirect_uri, NEW_CALLBACK);
-    await db.query(buildCutoverSql({ ...metadata(), direction: 'reverse' }));
+    await db.query(buildCutoverSql({ ...metadata(), from: NEW_CALLBACK, to: WHIMWREN_CALLBACK }));
+    assert.equal(rows(await db.query(buildPreflightSql()))[0].redirect_uri, WHIMWREN_CALLBACK);
+    await db.query(buildCutoverSql({ ...metadata(), from: WHIMWREN_CALLBACK, to: OLD_CALLBACK }));
     assert.equal(rows(await db.query(buildPreflightSql()))[0].redirect_uri, OLD_CALLBACK);
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
