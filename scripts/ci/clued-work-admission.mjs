@@ -1752,7 +1752,7 @@ export async function prepush(argv) {
 // workflow), and anyone holding the repository's admin rights.
 
 export const OWNER_REVIEW_ACTION = "repo.protected_change";
-export const OWNER_REVIEW_RPC = "whimwren_owner_grant_admission_door_v1";
+export const OWNER_REVIEW_RPC = "clued_owner_grant_admission_door_v1";
 // The protected paths: the merge admission policy's CORE_PROTECTED_PATHS
 // (merge-admission-policy.mjs) and the policy file itself. The policy can add
 // more (effectiveProtectedPaths), never remove any; the name stays for the

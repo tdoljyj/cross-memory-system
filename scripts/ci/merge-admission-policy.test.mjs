@@ -401,7 +401,7 @@ function scriptFor(layer, scenario, { policyFileAtHead = null } = {}) {
     ["POST", `${CLUED}/rest/v1/rpc/clued_work_verify_v1`, (body) => body.p_input.action === "resolve_pr_claim"
       ? bindingReply(body.p_input, claim, s.bindingMissing) : ({ status: "ok", verdict: s.verdict, reasons: s.reasons,
       paths_outside_write_set: s.reasons.includes("paths_outside_write_set") ? [files[0].filename] : [], verified_at: "2026-10-08T02:30:00Z", claim })],
-    ["POST", `${CLUED}/rest/v1/rpc/whimwren_owner_grant_admission_door_v1`, (body) => {
+    ["POST", `${CLUED}/rest/v1/rpc/clued_owner_grant_admission_door_v1`, (body) => {
       const granted = body.p_input.resources[0] === `repo:o/r/${EARLIER}` ? s.carried : s.grant;
       return { status: "ok", admitted: granted, grant: granted ? { grant_id: "g-1" } : null, owner_request: granted ? null : { confirm_path: "/owner/confirm/1" } };
     }],
@@ -578,7 +578,7 @@ test("display-name migration preserves historical Owner Grant revalidation witho
 
 test("frozen: every head needs its own Owner Grant, never carried over, and auto-merge fails the merge slot", async () => {
   const { outcome, calls } = await judge({ state: "frozen", layer: "code", scenario: "ok" });
-  const door = calls.filter((call) => call.url.endsWith("/whimwren_owner_grant_admission_door_v1"));
+  const door = calls.filter((call) => call.url.endsWith("/clued_owner_grant_admission_door_v1"));
   assert.equal(door.length, 1, "asked once, for the head, with no carry-over lookup");
   assert.deepEqual(door[0].body.p_input.resources, [`repo:o/r/${HEAD}`]);
   assert.match(door[0].body.p_input.note, /merge admission is frozen, so this code-layer change of 1 path\(s\) needs an Owner Grant too/);
