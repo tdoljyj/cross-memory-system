@@ -1,6 +1,9 @@
-const O='https://kooyomi.com',CURRENT_UPSTREAM_ORIGIN='https://kooyumi.pixelgrav.com',TTL=3600,KEEP=2592000,MAX_RECOVERY_AGE=86400000,REV='0.2.16';
+const O='https://kooyomi.com',CURRENT_UPSTREAM_ORIGIN='https://kooyumi.pixelgrav.com',TTL=3600,KEEP=2592000,MAX_RECOVERY_AGE=86400000,REV='0.2.17';
 // Public links use kooyomi.com; existing OAuth origins, MCP paths and audiences stay pinned.
 const LEGACY_ORIGIN='https://clued.pixelgrav.com';
+// cf4aefd5 connect 0.2.17: whimwren.com is a trusted third upstream origin. It is only
+// accepted, never chosen: an unset WHIMWREN_UPSTREAM_ORIGIN still uses CURRENT_UPSTREAM_ORIGIN.
+const WHIMWREN_COM_ORIGIN='https://whimwren.com';
 // 489152fa B6 PR-2: the two served paths connect reads upstream. They must equal
 // AGENT_CONTRACT_PATH / DISCOVERY_PATH in apps/clued-cloud/worker/served-paths.mjs
 // (single source; connect is built from this source alone, so a test compares them).
@@ -15,9 +18,13 @@ const CONNECT_NAMES={
   activation_header:{current:'X-Whimwren-Activation',legacy:['X-Clued-Activation']},
 };
 const nameList=name=>[CONNECT_NAMES[name].current,...CONNECT_NAMES[name].legacy];
-function headerValue(name,headers){for(const key of nameList(name)){const value=headers.get(key);if(value)return value}return null}
+// cf4aefd5 connect 0.2.17 (B8-C): every name of the pair is read. Names that carry
+// different values are a conflict and are refused exactly like an absent header
+// (null), so no read site can silently take the current name's value. Callers on
+// the read side only ever treat these headers as optional evidence.
+function headerValue(name,headers){let found=null;for(const key of nameList(name)){const value=headers.get(key);if(!value)continue;if(found!==null&&found!==value)return null;found=value}return found}
 const wireHeaders=pairs=>Object.fromEntries(pairs.flatMap(([name,value])=>nameList(name).map(key=>[key,value])));
-function trustedOrigin(value){return value===CURRENT_UPSTREAM_ORIGIN||value===LEGACY_ORIGIN}
+function trustedOrigin(value){return value===CURRENT_UPSTREAM_ORIGIN||value===LEGACY_ORIGIN||value===WHIMWREN_COM_ORIGIN}
 function upstreamOrigin(e,s){
   if(s){
     const hasOrigin=Object.hasOwn(s,'upstream_origin'),hasResource=Object.hasOwn(s,'upstream_resource');

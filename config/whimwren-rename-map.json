@@ -53,10 +53,11 @@
    "action": "keep",
    "batch": null,
    "files": [
-    "legacy/**"
+    "legacy/**",
+    "archive/legacy/**"
    ],
    "token": ".*",
-   "reason": "旧引擎封存代码。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明"
+   "reason": "旧引擎封存代码。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明。过渡期（B8-A2）逐段挪，新旧位置都按本行处理"
   },
   {
    "id": "keep-applied-migrations",
@@ -85,10 +86,13 @@
    "files": [
     "development/authority-index/**",
     "development/projections/**",
-    "development/contracts/**/evidence/**"
+    "development/contracts/**/evidence/**",
+    "archive/development/authority-index/**",
+    "archive/development/projections/**",
+    "archive/development/contracts/**/evidence/**"
    ],
    "token": ".*",
-   "reason": "派生索引、投影和合同证据，被哈希钉住。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明；其中 development/projections/multitrack 有 CI 在读，挪不动，已报 Owner"
+   "reason": "派生索引、投影和合同证据，被哈希钉住。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明；其中 development/projections/multitrack 有 CI 在读，挪不动，已报 Owner。过渡期（B8-A3）逐段挪，新旧位置都按本行处理（multitrack 不挪，archive/development/projections/multitrack 不会出现）"
   },
   {
    "id": "keep-stage-docs",
@@ -118,10 +122,11 @@
    "action": "keep",
    "batch": null,
    "files": [
-    "work/**"
+    "work/**",
+    "archive/work/**"
    ],
    "token": ".*",
-   "reason": "已结束的工作目录，只作追溯；仍被 CI 引用的三个工作目录不在此行。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明",
+   "reason": "已结束的工作目录，只作追溯；仍被 CI 引用的三个工作目录不在此行。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明。过渡期（B8-A3）逐段挪，新旧位置都按本行处理；files_exclude 的三个工作目录不挪，archive/work/ 下不会出现它们",
    "files_exclude": [
     "work/independent-ci-resident-v1/**",
     "work/actions-hosted-migration/**",

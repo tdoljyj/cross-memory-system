@@ -1,4 +1,5 @@
 import { AGENT_CONTRACT_PATH, LEGACY_AGENT_CONTRACT_PATH } from "./served-paths.mjs";
+import { ISSUER_SLOTS } from "./oauth-origin.mjs";
 
 const COMPATIBILITY_PAGES = new Set([
   "/bindings", "/oauth/account", "/oauth/projects", "/oauth/consent", "/oauth/connections",
@@ -32,7 +33,10 @@ function storageOrigin(env) {
  * independently of the per-request MCP issuer selected afterwards. */
 export function routeStorageOrigin(request, env) {
   const url = new URL(request.url);
-  const controlled = [env.WHIMWREN_OAUTH_ORIGIN, env.WHIMWREN_ALT_OAUTH_ORIGIN,
+  // 489152fa B6 PR-6a: the controlled issuer origins come from ISSUER_SLOTS, never a copy.
+  // An unconfigured slot (no value) contributes nothing, so behaviour is unchanged until
+  // WHIMWREN_COM_OAUTH_ORIGIN is set.
+  const controlled = [...ISSUER_SLOTS.map(slot => env[slot.origin]),
     ...(env.WHIMWREN_WEB_ORIGINS ?? "").split(",").map(value => value.trim())]
     .map(configuredOrigin).filter(Boolean);
   if (!controlled.includes(url.origin)) return null;

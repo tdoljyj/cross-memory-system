@@ -25,6 +25,12 @@ BASE_REQ_PROHIBITED={
 ISSUED_REQ_PROHIBITED=BASE_REQ_PROHIBITED|{'MODEL_LOAD'}
 
 def load(p): return json.loads(p.read_text(encoding='utf-8'))
+# B8-A2/A3: m1/evidence/** moved to archive/development/contracts/model-program/m1/evidence/**.
+def evidence(name):
+    for base in (ROOT/'archive/development/contracts/model-program/m1',BASE):
+        candidate=base/'evidence'/name
+        if candidate.is_file(): return candidate
+    return ROOT/'archive/development/contracts/model-program/m1'/'evidence'/name
 def fail(msg): print('FAIL: '+msg,file=sys.stderr); raise SystemExit(1)
 def semantic_sha256(v):
     b=json.dumps(v,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode('utf-8')
@@ -146,12 +152,12 @@ def main():
     if stage2.get('authority_effect')!='M1_STAGE_SUCCESSOR_DEPENDENCY_ORDER_ONLY / M1-07_PROFILE_PREPARATION_ALLOWED / EFFECTFUL_MODEL_ACTIONS_STILL_REQUIRE_SEPARATE_EXACT_EXPERIMENT_PROFILE':
         fail('M1 stage successor authority effect drift')
 
-    pc_closeout=load(BASE/'evidence/M1BenchmarkPCProfile003ExecutionCloseout_20260919.json')
+    pc_closeout=load(evidence('M1BenchmarkPCProfile003ExecutionCloseout_20260919.json'))
     if pc_closeout.get('status')!='PASS / M1_06_PC_STRICT_CPU_FOUR_VARIANT_BASELINE_ACCEPTED':
         fail('M1-06A PC closeout not PASS')
     if pc_closeout.get('scope_disposition',{}).get('pc_baseline')!='CLOSED_SUCCESS' or pc_closeout.get('scope_disposition',{}).get('full_m1_06')!='OPEN':
         fail('M1-06A PC closeout scope disposition invalid')
-    pc_evidence=load(BASE/'evidence/DeviceBenchmarkEvidence.PC.DESK-W-591.v1.0.1.json')
+    pc_evidence=load(evidence('DeviceBenchmarkEvidence.PC.DESK-W-591.v1.0.1.json'))
     concl=pc_evidence.get('conclusions') or {}
     if concl.get('pc_strict_cpu_baseline_evidence_complete') is not True or concl.get('full_m1_06_closed') is not False:
         fail('M1-06A PC evidence completion boundary invalid')
@@ -171,7 +177,7 @@ def main():
     if d.get('primary_gpu',{}).get('name')!='NVIDIA GeForce RTX 4070' or d.get('primary_gpu',{}).get('vram_mib')!=12282 or d.get('primary_gpu',{}).get('driver_version')!='610.47':
         fail('device GPU binding drift')
 
-    receipt=load(BASE/'evidence/M1PhysicalDeviceBindingReceipt_20260918.json')
+    receipt=load(evidence('M1PhysicalDeviceBindingReceipt_20260918.json'))
     if receipt.get('result')!='PASS / CLUED_MODEL_M1_PHYSICAL_DEVICE_EXACT_BOUND' or receipt.get('readback',{}).get('c_drive_free_bytes',0)<4294967296:
         fail('device binding receipt invalid')
 
@@ -182,7 +188,7 @@ def main():
     if first.get('model_id')!='Qwen/Qwen3.5-0.8B' or first.get('revision')!=QWEN_REV or first.get('runtime_id')!='llama.cpp':
         fail('first tranche drift')
 
-    lr=load(BASE/'evidence/LicenseTermsCompatibilityReview.v1.0.1.json')
+    lr=load(evidence('LicenseTermsCompatibilityReview.v1.0.1.json'))
     reviewed={x['id']:x for x in lr['model_reviews']}
     if reviewed.get('Qwen/Qwen3.5-0.8B',{}).get('license')!='Apache-2.0':
         fail('first tranche license screen drift')
@@ -194,7 +200,7 @@ def main():
     issued1=load(BASE/'governance/ExperimentAuthorizationProfile.M1-REF-QWEN35-08B-LLAMACPP-001.issued.json')
     good,code=validate_issued_profile(issued1,PROFILE001_CODE_COMMIT,PROFILE001_SCRIPT_BLOB)
     if not good: fail(code)
-    closeout=load(BASE/'evidence/M1ExperimentProfile001ExecutionCloseout_20260918.json')
+    closeout=load(evidence('M1ExperimentProfile001ExecutionCloseout_20260918.json'))
     if closeout.get('profile_id')!='M1-REF-QWEN35-08B-LLAMACPP-001' or closeout.get('result')!='FAIL / CLUED_MODEL_M1_PROFILE_001_EXECUTION_CODE_SYNTAX_ERROR':
         fail('Profile 001 closeout missing')
     if closeout.get('attempt_accounting',{}).get('retry_under_same_profile_allowed') is not False or closeout.get('effects',{}).get('network_model_download_bytes')!=0:
@@ -203,7 +209,7 @@ def main():
     issued2=load(BASE/'governance/ExperimentAuthorizationProfile.M1-REF-QWEN35-08B-LLAMACPP-002.issued.json')
     good,code=validate_issued_profile(issued2,PROFILE002_CODE_COMMIT,PROFILE002_SCRIPT_BLOB)
     if not good: fail(code)
-    closeout2=load(BASE/'evidence/M1ExperimentProfile002ExecutionCloseout_20260918.json')
+    closeout2=load(evidence('M1ExperimentProfile002ExecutionCloseout_20260918.json'))
     if closeout2.get('profile_id')!='M1-REF-QWEN35-08B-LLAMACPP-002' or closeout2.get('result')!='FAIL / CLUED_MODEL_M1_PROFILE_002_CONCURRENT_DUPLICATE_WRITE_INVALIDATED_SNAPSHOT':
         fail('Profile 002 closeout missing')
     if closeout2.get('attempt_accounting',{}).get('retry_under_same_profile_allowed') is not False:
@@ -214,7 +220,7 @@ def main():
     if issued3.get('attempt_control')!='ONE_SHOT_EXCLUSIVE_LOCK / NEW_OUTPUT_DIR / ATOMIC_FILE_REPLACE':
         fail('Profile 003 attempt control invalid')
 
-    closeout3=load(BASE/'evidence/M1ExperimentProfile003ExecutionCloseout_20260918.json')
+    closeout3=load(evidence('M1ExperimentProfile003ExecutionCloseout_20260918.json'))
     if closeout3.get('profile_id')!='M1-REF-QWEN35-08B-LLAMACPP-003' or closeout3.get('result')!='PASS / CLUED_MODEL_M1_PROFILE_003_DOWNLOAD_AND_INTEGRITY_ACCEPTED':
         fail('Profile 003 PASS closeout missing')
     snap3=closeout3.get('snapshot') or {}

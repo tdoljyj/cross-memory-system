@@ -182,7 +182,8 @@ test("release door v1: no tracked file still names the retired token, switch, gr
   const hits = [];
   for (const file of tracked) {
     if (RETIRED_EXEMPT_FILES.includes(file) || RETIRED_EXEMPT_PREFIXES.some((prefix) => file.startsWith(prefix))) continue;
-    if (/\/evidence\//.test(file) && file.startsWith("development/contracts/")) continue;
+    // B8-A3 过渡：development/contracts/**/evidence/** 逐段挪进 archive/，豁免新旧两个位置（逐文件判断）。
+    if (/\/evidence\//.test(file) && (file.startsWith("development/contracts/") || file.startsWith("archive/development/contracts/"))) continue;
     let text;
     try { text = fs.readFileSync(path.join(ROOT, file), "utf8"); } catch { continue; }
     if (text.includes("\0")) continue;

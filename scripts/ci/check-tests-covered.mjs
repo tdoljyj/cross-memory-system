@@ -538,7 +538,17 @@ export const ARCHIVED_LOCATIONS = [
   'docs/r5.1/',
   'scripts/phase2-qualification/',
 ];
-const insideArchivedLocation = (bare) => ARCHIVED_LOCATIONS.some((place) => (place.endsWith('/') ? bare.startsWith(place) : bare === place));
+// B8-A2 过渡：legacy/local-memory-engine-vnext2/** 逐段挪进 archive/。
+// B8-A3 过渡：work/** 里除三个仍被 CI 引用的工作目录以外的全部子目录、development/authority-index/**、
+// development/projections/**（multitrack 不挪）、development/contracts/**/evidence/** 逐段挪进 archive/。
+// 同 #1840：逐文件判断，新旧两个位置互为同义位置。
+const STAYING_WORK = ['work/independent-ci-resident-v1/', 'work/actions-hosted-migration/', 'work/ci-required-tests-v1/'];
+const insideArchivedLocation = (bare) => ARCHIVED_LOCATIONS.some((place) => (place.endsWith('/') ? bare.startsWith(place) : bare === place))
+  || bare.startsWith('legacy/')
+  || (bare.startsWith('work/') && !STAYING_WORK.some((place) => bare.startsWith(place)))
+  || bare.startsWith('development/authority-index/')
+  || (bare.startsWith('development/projections/') && !bare.startsWith('development/projections/multitrack/'))
+  || (bare.startsWith('development/contracts/') && bare.includes('/evidence/'));
 export function locationMirror(file) {
   const archived = file.startsWith('archive/');
   const bare = archived ? file.slice('archive/'.length) : file;

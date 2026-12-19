@@ -236,7 +236,7 @@ async function seedFixture(h,p,ciProof) {
   await db.query('update clued_private.work_claims_v1 set lease_key_required=true where claim_id=$1',[p.fixture_claim_id]);
   const generation=(await db.query('select fence,lease_version from clued_private.work_claims_v1 where claim_id=$1',[p.fixture_claim_id])).rows[0];
   const gw=await h.client();
-  const authorized=await h.sourceFixtures.workerGatewayRpc(gw,'clued_work_renew_v1',holderHash,{
+  const authorized=await h.sourceFixtures.workerGatewayRpc(gw,'whimwren_work_renew_v1',holderHash,{
     action:'authorize_head',scope:'project:'+p.project_id,claim_id:p.fixture_claim_id,
     fence:Number(generation.fence),lease_version:Number(generation.lease_version),lease_key:key,
     repository:p.repository,pr_ref:p.repository+'#'+p.pr_number,head_sha:p.head_sha,

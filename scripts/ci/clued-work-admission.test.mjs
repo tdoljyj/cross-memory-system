@@ -5822,9 +5822,9 @@ function hostedWorld(answers) {
     }
     const kind = u.origin === "https://kooyumi.pixelgrav.com" ? "hosted" : "token";
     calls.push({ kind, url: String(url), authorization: init.headers.authorization, body: JSON.parse(init.body) });
-    const { status = 200, body = null, door = false } = answers[kind] ?? { status: 500 };
+    const { status = 200, body = null, door = false, headers = {} } = answers[kind] ?? { status: 500 };
     return new Response(JSON.stringify(body), { status,
-      headers: { "content-type": "application/json", ...(door ? { "x-clued-hosted-identity": "1" } : {}) } });
+      headers: { "content-type": "application/json", ...(door ? { "x-clued-hosted-identity": "1" } : {}), ...headers } });
   };
   return { calls, proof, fetchImpl };
 }
@@ -5861,6 +5861,27 @@ test("hosted identity: the token is sent only when the door answers that nothing
   const w = hostedWorld({ token: { body: { via: "token" } } });
   await admissionModule.cluedRpc(w.fetchImpl, hostedEnv(7), ROOT, "clued_other_v1", { scope: "global" });
   assert.deepEqual(w.calls.map((c) => c.kind), ["token"]);
+});
+
+// 489152fa B8-C: the door header is read under both names (x-whimwren-hosted-identity and the legacy
+// x-clued-hosted-identity). Only the new name answers exactly like only the old name; both names with
+// different values are treated like an invalid header (no door), never one of the two picked silently.
+test("hosted identity: the door header is read under both names; both names with different values count as no door header", async () => {
+  const seen = {};
+  for (const [n, hosted] of [
+    [11, { status: 404, body: { message: "not found" }, headers: { "x-clued-hosted-identity": "1" } }],
+    [12, { status: 404, body: { message: "not found" }, headers: { "x-whimwren-hosted-identity": "1" } }],
+    [13, { status: 404, body: { message: "not found" }, headers: { "x-whimwren-hosted-identity": "1", "x-clued-hosted-identity": "0" } }],
+    [14, { status: 404, body: { message: "not found" } }]]) {
+    const w = hostedWorld({ hosted, token: { body: { via: "token" } } });
+    const reply = await admissionModule.cluedRpc(w.fetchImpl, hostedEnv(n), ROOT, "clued_work_verify_v1", modeInput);
+    seen[n] = { body: reply.body, status: reply.status, tokenCalls: w.calls.filter((c) => c.kind === "token").length };
+  }
+  assert.deepEqual(seen[12], seen[11], "only the new name answers like only the old name");
+  assert.equal(seen[11].tokenCalls, 0, "a door answer is final");
+  assert.deepEqual(seen[13], seen[14], "different values under both names are treated like an invalid header");
+  assert.equal(seen[13].tokenCalls, 1, "a conflicting door header falls back to the token like a missing header");
+  assert.deepEqual(seen[13].body, { via: "token" });
 });
 
 test("hosted identity: the two hosted workflows may ask GitHub for an identity proof", () => {
