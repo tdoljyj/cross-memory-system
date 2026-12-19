@@ -3475,6 +3475,25 @@ test('hosted fallback 5: on clued-train/staging-hosted the same terminal test fa
   assert.ok(!other.out.split('\n').includes(line), other.out);
 });
 
+// Whimwren rename B7-1c-c: the train's staging branch is renamed to whimwren-train/staging (and its hosted
+// fallback to whimwren-train/staging-hosted). Both exact refs are the train's staging branch, nothing wider.
+test('B7-1c-c: the renamed whimwren-train/staging and whimwren-train/staging-hosted refs are the train staging branch', async (t) => {
+  const fixture = undetFixture(t, { candidate: [{ cwd: '.', argv: ['node', '--test', ...UNDET_FILES] }], present: UNDET_FILES.slice(0, 2) });
+  const line = `::error title=Merge train test failure::${UNDET_ID} ${UNDET_SHA}`;
+  for (const ref of ['refs/heads/whimwren-train/staging', 'refs/heads/whimwren-train/staging-hosted']) {
+    const renamed = { ...UNDET_STAGING, GITHUB_REF: ref };
+    const one = fixture.run(null, renamed);
+    assert.equal(one.status, 86, `${ref}\n${one.out}`);
+    assert.deepEqual(one.started, [], ref);
+    assert.ok(one.out.split('\n').includes(line), `${ref}\n${one.out}`);
+  }
+  for (const ref of ['refs/heads/whimwren-train/staging.tmp', 'refs/heads/whimwren-train/other']) {
+    const other = fixture.run(null, { ...UNDET_STAGING, GITHUB_REF: ref });
+    assert.notEqual(other.status, 86, `${ref}\n${other.out}`);
+    assert.ok(!other.out.split('\n').includes(line), `${ref}\n${other.out}`);
+  }
+});
+
 test('f44b11aa 4: a command whose files the candidate all removed, with the command, does not start; the suite\'s other commands run', (t) => {
   const fixture = undetFixture(t, {
     trusted: [{ cwd: '.', argv: ['node', '--test', UNDET_FILES[0], UNDET_FILES[1]] }, { cwd: '.', argv: ['node', '--test', UNDET_MISSING] }],
