@@ -83,7 +83,7 @@ test("the default public project is used when the Worker has no Supabase variabl
     const bare = { ...env }; delete bare.SUPABASE_URL; delete bare.SUPABASE_PUBLISHABLE_KEY;
     assert.equal((await runStorageQueuedSweepScheduled(bare, { runJob: async () => {} })).status, "ok");
   });
-  assert.match(seen, /^https:\/\/[a-z0-9]+\.supabase\.co\/rest\/v1\/rpc\/clued_storage_queued_sweep_v1$/);
+  assert.match(seen, /^https:\/\/[a-z0-9]+\.supabase\.co\/rest\/v1\/rpc\/whimwren_storage_queued_sweep_v1$/);
 });
 
 test("listed jobs go to the job queue exactly; a failed enqueue runs the job in place; one failure does not stop the rest", async () => {

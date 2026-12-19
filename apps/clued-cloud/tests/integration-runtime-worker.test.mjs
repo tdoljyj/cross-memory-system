@@ -153,7 +153,7 @@ test('contract delivery: every successful MCP and HTTP resume reports source ide
   const version = Number(/^Contract version: (\d+)$/m.exec(source)[1]);
   const sha256 = crypto.createHash('sha256').update(source).digest('hex');
   const mocked = mockFetch((rpc) => {
-    if (rpc === 'clued_mcp_restore') return Response.json({ status: 'restored', version: 1, session_token: 'fixture-session', snapshot: {} });
+    if (rpc === 'whimwren_mcp_restore') return Response.json({ status: 'restored', version: 1, session_token: 'fixture-session', snapshot: {} });
     if (rpc === 'whimwren_work_claims_active_v1') return Response.json({ status: 'ok', active_work_claims: [] });
     throw new Error(`unexpected RPC ${rpc}`);
   });
@@ -250,7 +250,7 @@ test('audit measurement metadata and dispatch preserve the existing gateway and 
   }
   const input={context_key:'global',measurement:{after_sequence:1,end_sequence:3,stream_id:ID,limit:2}};
   const mocked=mockFetch(rpc=>{
-    assert.equal(rpc,'clued_mcp_audit_receipts');
+    assert.equal(rpc,'whimwren_mcp_audit_receipts');
     return Response.json({status:'NOT_MEASURED',reason:'stream_not_started',events:[],official_metric:false});
   });
   try {
@@ -486,7 +486,7 @@ test('T-W-5 verify: the Worker injects the transport facts and overwrites a call
     await callTool(enabled, 'clued_integration_verify', args);
     await callTool(enabled, 'clued_integration_verify', args, { headers: { 'mcp-protocol-version': '2025-06-18' } });
     const [first, second] = rpcCalls();
-    assert.equal(first.rpc, 'clued_integration_verify_v1');
+    assert.equal(first.rpc, 'whimwren_integration_verify_v1');
     assert.equal(first.body.p_token_hash, tokenHash);
     // no header → MCP Streamable HTTP 2025-03-26; a Node test build has no 40-hex build SHA → null
     assert.deepEqual(first.body.p_input, { ...args, transport: { protocol_version: '2025-03-26', build_sha: null } });
@@ -518,7 +518,7 @@ test('install opens the Request and consumes it; identity_update routes request_
   let fail = null;
   const { rpcCalls, restore } = mockFetch((rpc) => {
     if (rpc === fail) return Response.json({ code: '42501', message: 'host_not_registered' }, { status: 401 });
-    if (rpc === 'clued_integration_request_open_v1') return Response.json({ request_id: REQUEST, status: 'OPEN', version: 1 });
+    if (rpc === 'whimwren_integration_request_open_v1') return Response.json({ request_id: REQUEST, status: 'OPEN', version: 1 });
     return committed({ integration_id: ID });
   });
   try {
@@ -530,15 +530,15 @@ test('install opens the Request and consumes it; identity_update routes request_
     assert.deepEqual(result.body.result.structuredContent, { status: 'committed', replayed: false, receipt_id: 'receipt-1',
       supplemental: { integration_id: ID } });
     const [open, bind] = rpcCalls();
-    assert.equal(open.rpc, 'clued_integration_request_open_v1');
+    assert.equal(open.rpc, 'whimwren_integration_request_open_v1');
     const openInput = { ...install };
     delete openInput.idempotency_key;
     assert.deepEqual(open.body, { p_token_hash: tokenHash, p_input: openInput });
-    assert.equal(bind.rpc, 'clued_integration_create_or_bind_v1');
+    assert.equal(bind.rpc, 'whimwren_integration_create_or_bind_v1');
     assert.deepEqual(bind.body, { p_token_hash: tokenHash,
       p_input: { idempotency_key: 'bind-key-1', request_id: REQUEST, binding_intent: 'REAUTHORIZATION' } });
     // a rule rejection on the open stops before the bind and renders as request_rule
-    fail = 'clued_integration_request_open_v1';
+    fail = 'whimwren_integration_request_open_v1';
     const refused = await callTool(enabled, 'clued_integration_install', install);
     assert.equal(refused.body.result.structuredContent.error.code, 'host_not_registered');
     assert.equal(refused.body.result.structuredContent.error.category, 'request_rule');
@@ -548,17 +548,17 @@ test('install opens the Request and consumes it; identity_update routes request_
     const reconcile = { action: 'request_reconcile', idempotency_key: 'reconcile-1', integration_id: ID, base_version: 2,
       tenant: { status: 'UNAVAILABLE' } };
     await callTool(enabled, 'clued_integration_identity_update', reconcile);
-    assert.deepEqual(rpcCalls().at(-1), { rpc: 'clued_integration_reconcile_request_v1', authorization: rpcCalls().at(-1).authorization,
+    assert.deepEqual(rpcCalls().at(-1), { rpc: 'whimwren_integration_reconcile_request_v1', authorization: rpcCalls().at(-1).authorization,
       body: { p_token_hash: tokenHash, p_input: { idempotency_key: 'reconcile-1', integration_id: ID, base_version: 2 } } });
     const update = { idempotency_key: 'update-1', integration_id: ID, base_version: 2, tenant: { status: 'NOT_APPLICABLE' } };
     for (const args of [update, { ...update, action: 'update' }]) {
       await callTool(enabled, 'clued_integration_identity_update', args);
-      assert.equal(rpcCalls().at(-1).rpc, 'clued_integration_identity_update_v1');
+      assert.equal(rpcCalls().at(-1).rpc, 'whimwren_integration_identity_update_v1');
       assert.deepEqual(rpcCalls().at(-1).body.p_input, update, 'action is not forwarded');
     }
-    for (const [name, rpc] of [['clued_integration_status', 'clued_integration_status_v1'],
-      ['clued_integration_declare', 'clued_integration_declare_v1'], ['clued_integration_report', 'clued_integration_report_v1'],
-      ['clued_integration_revoke', 'clued_integration_revoke_self_v1']]) {
+    for (const [name, rpc] of [['clued_integration_status', 'whimwren_integration_status_v1'],
+      ['clued_integration_declare', 'whimwren_integration_declare_v1'], ['clued_integration_report', 'whimwren_integration_report_v1'],
+      ['clued_integration_revoke', 'whimwren_integration_revoke_self_v1']]) {
       const args = { integration_id: ID, idempotency_key: `${name}-key` };
       await callTool(enabled, name, args);
       assert.deepEqual(rpcCalls().at(-1).body, { p_token_hash: tokenHash, p_input: args }, name);
@@ -567,7 +567,7 @@ test('install opens the Request and consumes it; identity_update routes request_
   } finally { restore(); }
 });
 
-test('Native REST: each route forwards to clued_user_integration_v1 with the account JWT; path parameters win', async () => {
+test('Native REST: each route forwards to whimwren_user_integration_v1 with the account JWT; path parameters win', async () => {
   const { calls, rpcCalls, restore } = mockFetch(() => Response.json({ status: 'committed', receipt_id: 'r' }));
   try {
     const cases = [
@@ -587,7 +587,7 @@ test('Native REST: each route forwards to clued_user_integration_v1 with the acc
       const response = await rest(enabled, method, pathname, body ? { body } : {});
       assert.equal(response.status, 200, `${method} ${pathname}`);
       const call = rpcCalls().at(-1);
-      assert.equal(call.rpc, 'clued_user_integration_v1', pathname);
+      assert.equal(call.rpc, 'whimwren_user_integration_v1', pathname);
       assert.equal(call.authorization, 'Bearer account-jwt', pathname);
       assert.deepEqual(call.body, { p_input: input }, pathname);
     }
@@ -603,6 +603,6 @@ test('Native REST: each route forwards to clued_user_integration_v1 with the acc
     assert.equal((await rest(enabled, 'GET', '/v1/integrations', { token: null })).status, 401);
     assert.equal((await rest(enabled, 'GET', '/v1/integrations', { token: 'expired-jwt' })).status, 401);
     assert.equal(rpcCalls().length, forwarded);
-    assert.ok(calls.every((call) => call.auth || call.rpc === 'clued_user_integration_v1'));
+    assert.ok(calls.every((call) => call.auth || call.rpc === 'whimwren_user_integration_v1'));
   } finally { restore(); }
 });

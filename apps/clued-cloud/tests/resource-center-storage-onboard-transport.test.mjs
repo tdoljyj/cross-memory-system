@@ -52,7 +52,7 @@ test("missing Picker configuration: config says picker_unconfigured and a picked
     assert.equal(config.allowed, true); assert.equal(config.refresh_available, true);
     const refused = await worker.fetch(post("/v1/storage/onboard/begin", choice({ mode: "picked", name: "已有", folder_id: "picked-folder" })), base);
     assert.equal(refused.status, 403); assert.equal((await refused.json()).reason, "picker_unconfigured");
-    assert.equal(calls.filter(c => c.url.endsWith("/clued_storage_onboard_v1")).map(c => JSON.parse(c.body).p_input.action).join(), "list");
+    assert.equal(calls.filter(c => c.url.endsWith("/whimwren_storage_onboard_v1")).map(c => JSON.parse(c.body).p_input.action).join(), "list");
   });
   for (const partial of [{ WHIMWREN_STORAGE_GOOGLE_PICKER_API_KEY: picker.WHIMWREN_STORAGE_GOOGLE_PICKER_API_KEY }, { WHIMWREN_STORAGE_GOOGLE_CLOUD_PROJECT_NUMBER: "12" + "3".repeat(8) },
     { ...picker, WHIMWREN_STORAGE_GOOGLE_CLOUD_PROJECT_NUMBER: "not-a-number" }]) {

@@ -17,13 +17,26 @@
 -- A job whose command does not name a whimwren_ object is left alone. A database without pg_cron is
 -- left alone (to_regclass('cron.job') is null).
 --
--- Re-runnable: the named upsert is idempotent, and the unnamed path ends in the same state (one
--- unnamed job with the same schedule and command). The active flag is compared before it is changed,
--- so a second run changes nothing.
+-- Re-runnable: the named upsert rewrites the same row with the same job name, schedule and command
+-- (and makes the launcher reload it, so a second run re-registers it again), and the unnamed path
+-- ends in the same state (one unnamed job with the same schedule and command). The active flag is
+-- read before the upsert and only put back when the upsert changed it.
+--
+-- Nothing is checked or touched when cron.job holds no command naming a whimwren_ object, and each
+-- path checks only the cron API it will use: a named job needs the three-argument by-name upsert, an
+-- unnamed one needs schedule(schedule, command) and unschedule(jobid). A cron.job stub with a partial
+-- cron API is therefore left alone as long as no job has to go through the missing call.
 do $wr_cron_reschedule$
 declare
   r record;
+  v_pending integer;
+  v_named_pending integer;
+  v_unnamed_pending integer;
   v_jobid bigint;
+  v_before boolean;
+  v_after boolean;
+  v_has_active boolean;
+  v_has_username boolean;
   v_named integer := 0;
   v_unnamed integer := 0;
 begin
@@ -31,33 +44,69 @@ begin
     raise notice 'whimwren_cron_reschedule: cron.job is absent, nothing to do';
     return;
   end if;
-  if to_regprocedure('cron.schedule(text,text,text)') is null
-     or to_regprocedure('cron.schedule(text,text)') is null
-     or to_regprocedure('cron.unschedule(bigint)') is null then
-    raise exception 'whimwren_cron_reschedule_cron_api_missing';
-  end if;
-  if not has_function_privilege(current_user, 'cron.schedule(text,text,text)'::regprocedure, 'EXECUTE')
-     or not has_function_privilege(current_user, 'cron.schedule(text,text)'::regprocedure, 'EXECUTE')
-     or not has_function_privilege(current_user, 'cron.unschedule(bigint)'::regprocedure, 'EXECUTE') then
-    raise exception 'whimwren_cron_reschedule_cron_privilege_missing:%', current_user;
+
+  select count(*), count(*) filter (where j.jobname is not null), count(*) filter (where j.jobname is null)
+    into v_pending, v_named_pending, v_unnamed_pending
+    from cron.job j where j.command ~ '\mwhimwren_';
+  if v_pending = 0 then
+    raise notice 'whimwren_cron_reschedule: no job command names a whimwren_ object, nothing to re-register';
+    return;
   end if;
 
-  for r in select j.jobid, j.jobname, j.schedule, j.command, j.active
+  if v_named_pending > 0 then
+    if to_regprocedure('cron.schedule(text,text,text)') is null then
+      raise exception 'whimwren_cron_reschedule_cron_api_missing';
+    end if;
+    if not has_function_privilege(current_user, 'cron.schedule(text,text,text)'::regprocedure, 'EXECUTE') then
+      raise exception 'whimwren_cron_reschedule_cron_privilege_missing:%', current_user;
+    end if;
+  end if;
+  if v_unnamed_pending > 0 then
+    if to_regprocedure('cron.schedule(text,text)') is null or to_regprocedure('cron.unschedule(bigint)') is null then
+      raise exception 'whimwren_cron_reschedule_cron_api_missing';
+    end if;
+    if not has_function_privilege(current_user, 'cron.schedule(text,text)'::regprocedure, 'EXECUTE')
+       or not has_function_privilege(current_user, 'cron.unschedule(bigint)'::regprocedure, 'EXECUTE') then
+      raise exception 'whimwren_cron_reschedule_cron_privilege_missing:%', current_user;
+    end if;
+  end if;
+
+  -- pg_cron keeps one job per (jobname, username); a stub of cron.job may carry neither column.
+  select exists (select 1 from pg_catalog.pg_attribute a
+                  where a.attrelid = 'cron.job'::regclass and a.attname = 'username' and not a.attisdropped)
+    into v_has_username;
+  select exists (select 1 from pg_catalog.pg_attribute a
+                  where a.attrelid = 'cron.job'::regclass and a.attname = 'active' and not a.attisdropped)
+    into v_has_active;
+
+  for r in select j.jobid, j.jobname, j.schedule, j.command
              from cron.job j
             where j.command ~ '\mwhimwren_'
             order by j.jobid
   loop
     if r.jobname is not null then
+      v_before := null;
+      if v_has_active then
+        execute 'select j.active from cron.job j where j.jobid = $1' into v_before using r.jobid;
+      end if;
       -- upsert by name: the job keeps its name, its schedule and its command
       perform cron.schedule(r.jobname, r.schedule, r.command);
-      select j.jobid into v_jobid from cron.job j where j.jobname = r.jobname order by j.jobid desc limit 1;
-      if v_jobid is not null
-         and (select j.active from cron.job j where j.jobid = v_jobid) is distinct from r.active then
-        if not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-                        where n.nspname = 'cron' and p.proname = 'alter_job') then
-          raise exception 'whimwren_cron_reschedule_alter_job_missing:%', r.jobname;
+      if v_has_username then
+        execute 'select j.jobid from cron.job j where j.jobname = $1 and j.username = current_user'
+                ' order by j.jobid desc limit 1'
+          into v_jobid using r.jobname;
+      else
+        select j.jobid into v_jobid from cron.job j where j.jobname = r.jobname order by j.jobid desc limit 1;
+      end if;
+      if v_has_active and v_jobid is not null then
+        execute 'select j.active from cron.job j where j.jobid = $1' into v_after using v_jobid;
+        if v_after is distinct from v_before then
+          if not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                          where n.nspname = 'cron' and p.proname = 'alter_job') then
+            raise exception 'whimwren_cron_reschedule_alter_job_missing:%', r.jobname;
+          end if;
+          perform cron.alter_job(v_jobid, active := v_before);
         end if;
-        perform cron.alter_job(v_jobid, active := r.active);
       end if;
       v_named := v_named + 1;
     else

@@ -28,9 +28,9 @@ const resource = `${origin}/mcp`;
 const OWNER = '10000000-0000-4000-8000-0000000000a1';
 const FULL = ['audit.read', 'context.read', 'context.write', 'development_history.read', 'evidence.write',
   'project.read', 'project.write'];
-const BINDING_RPCS = ['clued_integration_request_open_v1', 'clued_integration_create_or_bind_v1',
-  'clued_integration_identity_update_v1', 'clued_integration_reconcile_request_v1', 'clued_integration_status_v1',
-  'clued_integration_declare_v1', 'clued_integration_report_v1', 'clued_integration_verify_v1', 'clued_integration_revoke_self_v1'];
+const BINDING_RPCS = ['whimwren_integration_request_open_v1', 'whimwren_integration_create_or_bind_v1',
+  'whimwren_integration_identity_update_v1', 'whimwren_integration_reconcile_request_v1', 'whimwren_integration_status_v1',
+  'whimwren_integration_declare_v1', 'whimwren_integration_report_v1', 'whimwren_integration_verify_v1', 'whimwren_integration_revoke_self_v1'];
 const sha = (value) => crypto.createHash('sha256').update(value).digest('hex');
 const key = (label) => `${label}-${crypto.randomUUID()}`;
 
@@ -110,7 +110,7 @@ test('T-A11-4b (a)(d): the Host disconnect through the real OAuth provider and W
         assert.equal(rows[0].ok,role==='clued_worker_gateway',role+': '+rpc);
       }
     }
-    for(const fn of ['clued_user_integration_v1','clued_admin_integration_v1']) {
+    for(const fn of ['whimwren_user_integration_v1','whimwren_admin_integration_v1']) {
       for(const role of ['anon','authenticated','service_role','clued_worker_gateway','clued_p5_gateway']) {
         const {rows}=await admin.query("select has_function_privilege($1,$2::regprocedure,'execute') ok",[role,`public.${fn}(jsonb)`]);
         assert.equal(rows[0].ok,role==='authenticated',role+': '+fn);
@@ -266,7 +266,7 @@ test('T-A11-4b (a)(d): the Host disconnect through the real OAuth provider and W
       rpcLog.length = 0;
       const revoked = await run('/oauth/token', form({ token: tokens.refresh_token, client_id: clientId }));
       assert.equal(revoked.status, 200, await revoked.clone().text());
-      assert.ok(rpcLog.includes('clued_authorization_revoke_issuer_v12'), rpcLog.join());
+      assert.ok(rpcLog.includes('whimwren_authorization_revoke_issuer_v12'), rpcLog.join());
       assert.equal(await issuerAudit(), audit + 1);
       const row = (await admin.query(`select binding_id from clued_private.authorization_audit_v12 where operation = 'revoke_issuer'
         order by recorded_at desc limit 1`)).rows[0];
@@ -339,7 +339,7 @@ test('T-A11-4b (a)(d): the Host disconnect through the real OAuth provider and W
       assert.deepEqual(env.OAUTH_KV.deletes.slice(deletes).filter((name) => name.includes(grantId)), [],
         'the cleanup is eviction, not a delete through the revocation hook');
 
-      assert.equal(rpcLog.includes('clued_authorization_revoke_issuer_v12'), false, rpcLog.join());
+      assert.equal(rpcLog.includes('whimwren_authorization_revoke_issuer_v12'), false, rpcLog.join());
       assert.equal(await issuerAudit(), audit, 'no revoke_issuer audit row');
       assert.equal((await evaluate(id)).integration_state, 'REAUTH_REQUIRED');
       assert.notEqual((await evaluate(id)).facts.revocation_source, 'CONNECTION_USER_REVOKE');

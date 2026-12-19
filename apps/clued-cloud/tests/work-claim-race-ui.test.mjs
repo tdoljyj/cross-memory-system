@@ -79,7 +79,7 @@ test('a link fills the Task; preview then confirm call the two Native RPCs with 
   f.emit('INITIAL_SESSION', session('owner'));
   assert.equal(f.field('任务 ID').props.value, TASK);
   fill(f); submit(f);
-  assert.deepEqual(plain([f.calls[0].name, f.calls[0].args]), ['clued_work_claim_multi_confirmation_issue_v1',
+  assert.deepEqual(plain([f.calls[0].name, f.calls[0].args]), ['whimwren_work_claim_multi_confirmation_issue_v1',
     { p_input: { task_id: TASK, scope: 'global', copies: 3, shared_resources: ['apps/site/**', 'storage:c1/site'] } }]);
   f.calls[0].resolve({ data: issued, error: null }); await f.settle();
   assert.ok(f.text().includes('任务：Landing page'));
@@ -87,7 +87,7 @@ test('a link fills the Task; preview then confirm call the two Native RPCs with 
   assert.ok(f.text().includes('storage:c1/site'));
   f.button('第二步：确认开启').props.onClick();
   assert.deepEqual(plain([f.calls[1].name, f.calls[1].args]),
-    ['clued_work_claim_multi_enable_v1', { p_input: { confirmation_token: 'clued_wcm_x', view_digest: 'd'.repeat(64) } }]);
+    ['whimwren_work_claim_multi_enable_v1', { p_input: { confirmation_token: 'clued_wcm_x', view_digest: 'd'.repeat(64) } }]);
   f.calls[1].resolve(committed()); await f.settle();
   assert.ok(f.text().includes('多份模式已开启'));
   assert.ok(f.text().includes('最多 3 份同时进行'));

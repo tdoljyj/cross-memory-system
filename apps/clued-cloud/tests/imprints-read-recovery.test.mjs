@@ -85,14 +85,14 @@ test("three persistent status0 reads are bounded, while auth/shape/semantic refu
 test("source reads recover but a status0 mutation is never automatically repeated", async () => {
   const m = client(); let sourceCalls = 0, mutationCalls = 0;
   const source = await m.readSource(async (name, _args, signal) => {
-    assert.equal(name, "clued_imprint_source_v1"); assert.ok(signal);
+    assert.equal(name, "whimwren_imprint_source_v1"); assert.ok(signal);
     if (++sourceCalls === 1) return { data: null, error: { message: "AbortError: fixture response interrupted", code: "20" }, status: 0 };
     return { data: { status: "available", complete: true, record_id: record.id, record_version: 1, authoritative: false,
       current_input_eligible: false, content: "Fixture source", evidence: { id: "22222222-2222-4222-8222-222222222222" }, segment: null }, error: null, status: 200 };
   }, record.id, "22222222-2222-4222-8222-222222222222", false, 1, safeOptions());
   assert.equal(source.available, true); assert.equal(sourceCalls, 2);
   await assert.rejects(m.mutateRecord(async (name, _args, signal) => {
-    assert.equal(name, "clued_user_record_mutate"); assert.equal(signal, undefined); mutationCalls++;
+    assert.equal(name, "whimwren_user_record_mutate"); assert.equal(signal, undefined); mutationCalls++;
     return { data: null, error: { message: "TypeError: fixture write response lost", code: "" }, status: 0 };
   }, { input: { operation: "create" }, serialized: "{}", hash: "fixture-digest" }));
   assert.equal(mutationCalls, 1);

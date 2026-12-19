@@ -178,7 +178,7 @@ test("forwards canonical log imports to the production RPC contract", async () =
   const worker = await loadWorker();
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init = {}) => {
-    assert.match(String(input), /\/rest\/v1\/rpc\/clued_mcp_import_log$/);
+    assert.match(String(input), /\/rest\/v1\/rpc\/whimwren_mcp_import_log$/);
     const body = JSON.parse(init.body);
     assert.match(body.p_token_hash, /^[0-9a-f]{64}$/);
     assert.equal(body.p_input.markdown, "# 日志\n\nImported baseline.");
@@ -280,7 +280,7 @@ test("forwards MCP calls as token-hash RPCs", async () => {
   const worker = await loadWorker();
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init = {}) => {
-    assert.match(String(input), /\/rest\/v1\/rpc\/clued_mcp_restore$/);
+    assert.match(String(input), /\/rest\/v1\/rpc\/whimwren_mcp_restore$/);
     const body = JSON.parse(init.body);
     assert.match(body.p_token_hash, /^[0-9a-f]{64}$/);
     assert.deepEqual(body.p_input, { context_key: "clued" });
@@ -320,9 +320,9 @@ test("reports authority capture separately from currentness on resume and reconc
   const worker = await loadWorker();
   const originalFetch = globalThis.fetch;
   const rpcResults = {
-    clued_mcp_restore: { status: "restored", version: 7, session_compliance: { state: "active" } },
-    clued_mcp_session_reconcile: { status: "current", currentness_state: "CURRENT", admission_eligible: true },
-    clued_mcp_search_context: { status: "ok", results: [] },
+    whimwren_mcp_restore: { status: "restored", version: 7, session_compliance: { state: "active" } },
+    whimwren_mcp_session_reconcile: { status: "current", currentness_state: "CURRENT", admission_eligible: true },
+    whimwren_mcp_search_context: { status: "ok", results: [] },
   };
   globalThis.fetch = async (input) => {
     const rpc = String(input).match(/\/rest\/v1\/rpc\/([a-z0-9_]+)$/)?.[1];
@@ -368,7 +368,7 @@ test("forwards Supabase OAuth MCP calls through the authenticated dispatcher", a
   const worker = await loadWorker();
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init = {}) => {
-    assert.match(String(input), /\/rest\/v1\/rpc\/clued_oauth_call$/);
+    assert.match(String(input), /\/rest\/v1\/rpc\/whimwren_oauth_call$/);
     assert.equal(init.headers.get("authorization"), "Bearer oauth-access-jwt");
     assert.deepEqual(JSON.parse(init.body), {
       p_tool: "clued_session_resume",

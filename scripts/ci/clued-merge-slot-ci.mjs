@@ -23,7 +23,7 @@
 //            head's first green report, for the merge.
 // Anything else (checks not posted yet, nothing running, or only runs of
 // workflows the pull request changed) is not reported, and the slot keeps its
-// clocks (clued_work_merge_slot_touch_v1).
+// clocks (whimwren_work_merge_slot_touch_v1).
 //
 // Nothing in the triggering event is trusted (§7.3, re-review 2 N3c): a
 // workflow_run event also fires for workflows a pull request adds or edits,

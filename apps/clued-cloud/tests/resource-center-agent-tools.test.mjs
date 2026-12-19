@@ -168,7 +168,7 @@ test('only server-returned same-job references schedule fixed executor, inspect 
   let mismatch = false;
   globalThis.fetch = async (url, init) => {
     const body = JSON.parse(init.body); calls.push({ url: String(url), body });
-    if (String(url).endsWith('/clued_storage_jobs_v1')) return Response.json({ ...status(), ...(mismatch ? { job_id: ref.connection_id } : {}) });
+    if (String(url).endsWith('/whimwren_storage_jobs_v1')) return Response.json({ ...status(), ...(mismatch ? { job_id: ref.connection_id } : {}) });
     assert.equal(String(url), env.SUPABASE_URL + '/rest/v1/rpc/whimwren_storage_cloud_worker_v1');
     assert.equal(body.p_issuer_hash, createHash('sha256').update(secret).digest('hex'));
     if (body.p_input.action === 'recovery_load') return Response.json({ error: 'not_recoverable' }, { status: 403 });

@@ -81,7 +81,12 @@ export async function packageRpcSurface(root = ROOT) {
 }
 
 // The names of `surface` the bridge never saw (calls: Map name -> count), sorted.
-export const unexercised = (surface, calls) => surface.filter(name => !(calls.get(name) > 0)).sort();
+// Rename window (B8-R): a legacy clued_<X> counts as exercised when whimwren_<X> was called — the two names are the same
+// function, and old names only linger in pinned snapshots that must not change; once they are dropped (B8-M) they are no
+// longer defined, so they leave the surface without touching this list.
+export const unexercised = (surface, calls) => surface
+  .filter(name => !(calls.get(name) > 0 || (name.startsWith('clued_') && (calls.get('whimwren_' + name.slice('clued_'.length)) > 0))))
+  .sort();
 
 // Throws once with every missing name.
 export function assertExercised(surface, calls) {

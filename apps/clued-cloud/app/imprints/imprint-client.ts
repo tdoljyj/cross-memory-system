@@ -24,8 +24,8 @@ export async function call(rpc: NativeRpc, name: string, args: Json): Promise<Js
   } catch (failure) { if (failure instanceof ImprintFailure) throw failure; throw new ImprintFailure("unknown"); }
 }
 const READ_OPERATIONS: Record<string, NativeReadOperation> = {
-  clued_imprint_read_v1: "imprints.read", clued_development_imprint_read_v1: "imprints.read", clued_imprint_source_v1: "imprints.source",
-  clued_imprint_revision_read_v1: "imprints.source",
+  whimwren_imprint_read_v1: "imprints.read", whimwren_development_imprint_read_v1: "imprints.read", whimwren_imprint_source_v1: "imprints.source",
+  whimwren_imprint_revision_read_v1: "imprints.source",
 };
 /** Only the named read RPCs recover. Write calls keep their original single attempt. */
 async function callRead<T>(rpc: NativeRpc, name: string, args: Json, options: NativeReadOptions, validate: (value: Json) => T): Promise<T> {

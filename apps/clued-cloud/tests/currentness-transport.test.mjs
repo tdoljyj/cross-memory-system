@@ -37,7 +37,7 @@ test("M-LIVE-01: resume and log transport preserve omitted constraints and separ
   globalThis.fetch = async (input, init = {}) => {
     const rpc = /\/rpc\/([^/?]+)$/.exec(String(input))?.[1], body = JSON.parse(init.body);
     calls.push({ rpc, body });
-    return Response.json((rpc === "clued_mcp_read_log" || body.p_tool === "clued_read_log") ? log : resume);
+    return Response.json((rpc === "whimwren_mcp_read_log" || body.p_tool === "clued_read_log") ? log : resume);
   };
   try {
     for (const [tool, pathname, expected] of [
@@ -55,7 +55,7 @@ test("M-LIVE-01: resume and log transport preserve omitted constraints and separ
           headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(args) }), env, ctx);
         assert.equal(rest.status, 200); assert.deepEqual(await rest.json(), expected);
         for (const call of calls.slice(-2)) {
-          assert.equal(call.rpc, token === bindingToken ? (tool === "clued_read_log" ? "clued_mcp_read_log" : "clued_mcp_restore") : "clued_oauth_call");
+          assert.equal(call.rpc, token === bindingToken ? (tool === "clued_read_log" ? "whimwren_mcp_read_log" : "whimwren_mcp_restore") : "whimwren_oauth_call");
           assert.deepEqual(call.body.p_input, args);
         }
       }
@@ -158,11 +158,11 @@ test("account HTTP, Binding MCP, and OAuth MCP forward the same history flag to 
       assert.equal(response.headers.get("cache-control"), "no-store");
     }
     assert.deepEqual(calls, [
-      { rpc: "clued_user_record_list", body: { p_input: { record_type: "state" } } },
-      { rpc: "clued_user_record_list", body: { p_input: { record_type: "state", include_history: true } } },
-      { rpc: "clued_record_list", body: { p_token_hash: calls[2].body.p_token_hash, p_input: { record_type: "state" } } },
-      { rpc: "clued_record_list", body: { p_token_hash: calls[3].body.p_token_hash, p_input: { record_type: "state", include_history: true } } },
-      { rpc: "clued_oauth_call", body: { p_tool: "clued_record_list", p_input: { record_type: "state", include_history: true } } },
+      { rpc: "whimwren_user_record_list", body: { p_input: { record_type: "state" } } },
+      { rpc: "whimwren_user_record_list", body: { p_input: { record_type: "state", include_history: true } } },
+      { rpc: "whimwren_record_list", body: { p_token_hash: calls[2].body.p_token_hash, p_input: { record_type: "state" } } },
+      { rpc: "whimwren_record_list", body: { p_token_hash: calls[3].body.p_token_hash, p_input: { record_type: "state", include_history: true } } },
+      { rpc: "whimwren_oauth_call", body: { p_tool: "clued_record_list", p_input: { record_type: "state", include_history: true } } },
     ]);
     assert.match(calls[2].body.p_token_hash, /^[0-9a-f]{64}$/);
     assert.equal(calls[2].body.p_token_hash, calls[3].body.p_token_hash);
@@ -284,8 +284,8 @@ test("Binding and OAuth transition calls select only the protected transition di
     assert.equal(oauth.status, 200);
     assert.equal((await binding.json()).result.structuredContent.transition_version, 2);
     assert.deepEqual(calls, [
-      { rpc: "clued_mcp_event_carrier_transition", body: { p_token_hash: calls[0].body.p_token_hash, p_input: payload } },
-      { rpc: "clued_oauth_call", body: { p_tool: "clued_event_carrier_transition", p_input: payload } },
+      { rpc: "whimwren_mcp_event_carrier_transition", body: { p_token_hash: calls[0].body.p_token_hash, p_input: payload } },
+      { rpc: "whimwren_oauth_call", body: { p_tool: "clued_event_carrier_transition", p_input: payload } },
     ]);
     assert.match(calls[0].body.p_token_hash, /^[0-9a-f]{64}$/);
   } finally {
@@ -358,10 +358,10 @@ test("all currentness MCP tools forward through the exact Binding or OAuth RPC p
   const digest = "a".repeat(64);
   const projectId = "11111111-1111-4111-8111-111111111111";
   const cases = [
-    ["clued_session_reconcile", "clued_mcp_session_reconcile", { session_token: "session-test", context_key: "global" }],
-    ["clued_projection_rebuild", "clued_mcp_projection_rebuild", { projection_key: "global.priority", record_id: projectId, expected_invalidation_revision: 3, expected_source_vector_digest: digest }],
-    ["clued_full_global_reconcile", "clued_mcp_full_global_reconcile", { expected_invalidation_revision: 3, expected_source_vector_digest: digest }],
-    ["clued_currentness_g6_gate", "clued_mcp_currentness_g6_gate", { project_id: projectId }],
+    ["clued_session_reconcile", "whimwren_mcp_session_reconcile", { session_token: "session-test", context_key: "global" }],
+    ["clued_projection_rebuild", "whimwren_mcp_projection_rebuild", { projection_key: "global.priority", record_id: projectId, expected_invalidation_revision: 3, expected_source_vector_digest: digest }],
+    ["clued_full_global_reconcile", "whimwren_mcp_full_global_reconcile", { expected_invalidation_revision: 3, expected_source_vector_digest: digest }],
+    ["clued_currentness_g6_gate", "whimwren_mcp_currentness_g6_gate", { project_id: projectId }],
   ];
   try {
     for (const [name, rpc, input] of cases) {
@@ -376,7 +376,7 @@ test("all currentness MCP tools forward through the exact Binding or OAuth RPC p
       assert.equal(fromBinding.rpc, rpc);
       assert.deepEqual(fromBinding.body.p_input, expectedInput);
       assert.match(fromBinding.body.p_token_hash, /^[0-9a-f]{64}$/);
-      assert.deepEqual(fromOauth, { rpc: "clued_oauth_call", body: { p_tool: name, p_input: expectedInput } });
+      assert.deepEqual(fromOauth, { rpc: "whimwren_oauth_call", body: { p_tool: name, p_input: expectedInput } });
     }
   } finally {
     globalThis.fetch = previousFetch;

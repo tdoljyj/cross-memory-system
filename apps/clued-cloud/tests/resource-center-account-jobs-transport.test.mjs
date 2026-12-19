@@ -71,7 +71,7 @@ test("qualified submit schedules only fixed issuer execution; status reads never
     WHIMWREN_STORAGE_GOOGLE_CLIENT_ID:'fixture-client',WHIMWREN_STORAGE_VAULT_KEYS:JSON.stringify({current_key_id:'v1',keys:{v1:Buffer.alloc(32,7).toString('base64url')}})};
   globalThis.fetch=async(url,init)=>{
     const body=JSON.parse(init.body);calls.push({url:String(url),body});
-    if(String(url).endsWith('/clued_storage_jobs_v1'))return Response.json({...ref,status:'queued',execution_permitted:false});
+    if(String(url).endsWith('/whimwren_storage_jobs_v1'))return Response.json({...ref,status:'queued',execution_permitted:false});
     assert.equal(String(url),env.SUPABASE_URL+'/rest/v1/rpc/whimwren_storage_cloud_worker_v1');
     assert.equal(body.p_issuer_hash,createHash('sha256').update(secret).digest('hex'));
     if(body.p_input.action==='recovery_load')return Response.json({error:'not_recoverable'},{status:403});
@@ -95,7 +95,7 @@ test("V2 cloud dispatch never retries a failed account job through the legacy ex
     WHIMWREN_STORAGE_VAULT_KEYS: JSON.stringify({ current_key_id: "v1", keys: { v1: Buffer.alloc(32, 7).toString("base64url") } }) };
   globalThis.fetch = async (url, init) => {
     calls.push({ url: String(url), body: JSON.parse(init.body) });
-    if (String(url).endsWith("/clued_storage_jobs_router_v2")) return Response.json({ ...ref, status: "queued", execution_permitted: false });
+    if (String(url).endsWith("/whimwren_storage_jobs_router_v2")) return Response.json({ ...ref, status: "queued", execution_permitted: false });
     assert.equal(String(url), env.SUPABASE_URL + "/rest/v1/rpc/whimwren_storage_cloud_worker_router_v2");
     return Response.json({ message: "private-v2-denial", code: "42501" }, { status: 403 });
   };
@@ -104,7 +104,7 @@ test("V2 cloud dispatch never retries a failed account job through the legacy ex
     assert.equal(response.status, 200);
     await Promise.all(pending);
     assert.equal(calls.length, 2);
-    assert.ok(calls.every(call => !call.url.endsWith("/clued_storage_jobs_v1") && !call.url.endsWith("/clued_storage_cloud_worker_v1")));
+    assert.ok(calls.every(call => !call.url.endsWith("/whimwren_storage_jobs_v1") && !call.url.endsWith("/whimwren_storage_cloud_worker_v1")));
     assert.equal(calls[1].body.p_issuer_hash, createHash("sha256").update(issuer).digest("hex"));
     assert.equal(calls[1].body.p_input.action, "verified_inspect");
   } finally { globalThis.fetch = before; }
@@ -120,7 +120,7 @@ test("with a job queue binding, submit enqueues the exact job and the consumer r
     WHIMWREN_STORAGE_JOB_QUEUE: { send: async body => { sent.push(body); } } };
   globalThis.fetch = async (url, init) => {
     const body = JSON.parse(init.body); calls.push({ url: String(url), body });
-    if (String(url).endsWith("/clued_storage_jobs_v1")) return Response.json({ ...ref, status: "queued", execution_permitted: false });
+    if (String(url).endsWith("/whimwren_storage_jobs_v1")) return Response.json({ ...ref, status: "queued", execution_permitted: false });
     assert.equal(String(url), env.SUPABASE_URL + "/rest/v1/rpc/whimwren_storage_cloud_worker_v1");
     if (body.p_input.action === "recovery_load") return Response.json({ error: "not_recoverable" }, { status: 403 });
     assert.deepEqual(body.p_input, { ...ref, action: "load" });
@@ -137,7 +137,7 @@ test("with a job queue binding, submit enqueues the exact job and the consumer r
     await worker.runStorageJobQueue({ messages: [{ body: sent[0], ack: () => acks.push("job") }] }, enabled);
     assert.deepEqual(acks, ["job"]);
     assert.equal(calls.length, 3);
-    assert.ok(calls.slice(1).every(call => call.url.endsWith("/clued_storage_cloud_worker_v1")));
+    assert.ok(calls.slice(1).every(call => call.url.endsWith("/whimwren_storage_cloud_worker_v1")));
   } finally { globalThis.fetch = before; }
 });
 
@@ -151,7 +151,7 @@ test("job queue consumer acks malformed messages without dispatch, and a failed 
     WHIMWREN_STORAGE_JOB_QUEUE: { send: async () => { throw new Error("queue unavailable"); } } };
   globalThis.fetch = async (url, init) => {
     const body = JSON.parse(init.body); calls.push({ url: String(url), body });
-    if (String(url).endsWith("/clued_storage_jobs_v1")) return Response.json({ ...ref, status: "queued", execution_permitted: false });
+    if (String(url).endsWith("/whimwren_storage_jobs_v1")) return Response.json({ ...ref, status: "queued", execution_permitted: false });
     if (body.p_input.action === "recovery_load") return Response.json({ error: "not_recoverable" }, { status: 403 });
     return Response.json({ ...ref, contract: "clued.storage-job-execution/1", owner_id: "30000000-0000-4000-8000-000000000001",
       request_digest: "a".repeat(64), status: "committed" });
@@ -169,7 +169,7 @@ test("job queue consumer acks malformed messages without dispatch, and a failed 
     await worker.fetch(request({ ...ref, action: "submit", mutation: {} }), enabled, { waitUntil: p => pending.push(p) });
     await Promise.all(pending);
     assert.equal(calls.length, 3);
-    assert.ok(calls.some(call => call.url.endsWith("/clued_storage_cloud_worker_v1") &&
+    assert.ok(calls.some(call => call.url.endsWith("/whimwren_storage_cloud_worker_v1") &&
       JSON.stringify(call.body.p_input) === JSON.stringify({ ...ref, action: "load" })));
   } finally { globalThis.fetch = before; console.warn = warn; }
 });
