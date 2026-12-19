@@ -120,7 +120,7 @@ export const buildsFileUrlByHand = (line) => /(['"`])file:\/\/+(?:\1|\$\{)/.test
 // remove the idiom, and no other content of that path is ever excused. An entry whose file has changed excuses nothing.
 export const FILE_URL_BY_HAND_PINNED = {
   // Accepted handover evidence; its bytes are pinned by config/clued-handover-external-acceptance.json.
-  'scripts/phase2-qualification/RuntimeMaterialPreparation/prepare.mjs': '44a756f6d8b44ad1465d8d6209f7d155469efa057035ac5850ab556ccc461539',
+  'archive/scripts/phase2-qualification/RuntimeMaterialPreparation/prepare.mjs': '44a756f6d8b44ad1465d8d6209f7d155469efa057035ac5850ab556ccc461539',
 };
 const SOURCE = /\.(?:mjs|cjs|js|jsx|ts|mts|cts|tsx)$/;
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');

@@ -21,14 +21,15 @@ ALLOWED_EXACT = {
     "apps/clued-cloud/scripts/p6-shadow-canary.mjs",
     "apps/clued-cloud/tests/p6-shadow-canary.test.mjs",
     "tests/test_p6_release.py",
-    "docs/execution-plans/Clued_P6_Shadow_Canary_Publish_Rollback_Runbook_v1.0.md",
-    "docs/execution-plans/Clued_P6_Low_Cost_Shadow_Canary_Contract_v2.0.md",
-    "docs/execution-plans/Clued_P6_Low_Cost_Shadow_Canary_Contract_v3.0.md",
+    "archive/docs/execution-plans/Clued_P6_Shadow_Canary_Publish_Rollback_Runbook_v1.0.md",
+    "archive/docs/execution-plans/Clued_P6_Low_Cost_Shadow_Canary_Contract_v2.0.md",
+    "archive/docs/execution-plans/Clued_P6_Low_Cost_Shadow_Canary_Contract_v3.0.md",
 }
-ALLOWED_PREFIXES = ("artifacts/clued-validation/p6/",)
+ALLOWED_PREFIXES = ("artifacts/clued-validation/p6/", "archive/artifacts/clued-validation/p6/")
 FORBIDDEN_PREFIXES = (
     "memory/",
     "artifacts/clued-validation/p5/",
+    "archive/artifacts/clued-validation/p5/",
     "artifacts/clued-two-level-snapshots/published/",
     "apps/clued-cloud/supabase/migrations/",
 )
@@ -146,7 +147,7 @@ class P6ReleaseGate(unittest.TestCase):
         self.assertEqual([], missing)
 
     def test_p5_sha256sums_still_match_every_frozen_jsonl(self):
-        directory = ROOT / "artifacts" / "clued-validation" / "p5" / "8327b6b0"
+        directory = ROOT / "archive" / "artifacts" / "clued-validation" / "p5" / "8327b6b0"
         rows = (directory / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
         self.assertEqual(11, len(rows))
         for row in rows:
@@ -175,7 +176,7 @@ class P6ReleaseGate(unittest.TestCase):
         self.assertNotIn("apps/clued-cloud/package-lock.json", changed_paths())
 
     def test_p6_evidence_hashes_match_when_evidence_is_present(self):
-        directory = ROOT / "artifacts" / "clued-validation" / "p6" / "59ce5224-r4"
+        directory = ROOT / "archive" / "artifacts" / "clued-validation" / "p6" / "59ce5224-r4"
         if not directory.exists():
             self.skipTest("evidence is generated after implementation tests")
         rows = (directory / "SHA256SUMS").read_text(encoding="utf-8").splitlines()

@@ -9,7 +9,7 @@ import re
 import zipfile
 from pathlib import Path, PurePosixPath
 
-ERRATUM = 'docs/execution-plans/kernel-phase2-closeout-20260908/V17-ReferenceErratum.json'
+ERRATUM = 'archive/docs/execution-plans/kernel-phase2-closeout-20260908/V17-ReferenceErratum.json'
 
 
 def digest(data: bytes) -> str:
@@ -25,6 +25,11 @@ def verify(repo: Path, correction: dict) -> dict:
     source = correction['original_zip']
     archive_path = (repo / source['path']).resolve()
     require(archive_path.is_relative_to(repo.resolve()), 'archive path outside repository')
+    if not archive_path.exists():
+        # B8-A1：artifacts/** 已挪进 archive/；冻结的 erratum 原文仍写旧路径，按归档位置解析。
+        moved = (repo / 'archive' / source['path']).resolve()
+        if moved.is_relative_to(repo.resolve()) and moved.exists():
+            archive_path = moved
     raw = archive_path.read_bytes()
     require(len(raw) == source['bytes'] and digest(raw) == source['sha256'], 'original archive changed')
     with zipfile.ZipFile(archive_path) as archive:

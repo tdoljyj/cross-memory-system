@@ -13,7 +13,7 @@ import unittest
 
 
 REPO = Path(__file__).resolve().parents[1]
-NAMING = REPO / 'artifacts/clued-validation/structure-freeze-prep/naming'
+NAMING = REPO / 'archive/artifacts/clued-validation/structure-freeze-prep/naming'
 SPEC = importlib.util.spec_from_file_location(
     'supplement_consolidator', REPO / 'scripts/clued-naming-inventory-consolidate.py')
 consolidator = importlib.util.module_from_spec(SPEC)

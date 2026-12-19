@@ -18,7 +18,7 @@ consolidator_spec.loader.exec_module(consolidator)
 
 class CompletenessTests(unittest.TestCase):
     def mutate_external_source(self, filename, mutate):
-        source=Path(__file__).resolve().parents[1]/'artifacts/clued-validation/structure-freeze-prep/naming/external-20260907'
+        source=Path(__file__).resolve().parents[1]/'archive/artifacts/clued-validation/structure-freeze-prep/naming/external-20260907'
         temporary=tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root=Path(temporary.name)/'copy'
@@ -100,12 +100,12 @@ class CompletenessTests(unittest.TestCase):
         self.assertEqual(fields[0]['original_value_length'], 1002)
 
     def test_retained_external_pages_are_complete(self):
-        root=Path(__file__).resolve().parents[1]/'artifacts/clued-validation/structure-freeze-prep/naming/external-20260907'
+        root=Path(__file__).resolve().parents[1]/'archive/artifacts/clued-validation/structure-freeze-prep/naming/external-20260907'
         _,rows,_=consolidator.verify_sources(root)
         self.assertGreater(len(rows), 0)
 
     def test_external_digest_mismatch_is_rejected(self):
-        source=Path(__file__).resolve().parents[1]/'artifacts/clued-validation/structure-freeze-prep/naming/external-20260907'
+        source=Path(__file__).resolve().parents[1]/'archive/artifacts/clued-validation/structure-freeze-prep/naming/external-20260907'
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)/'copy'
             shutil.copytree(source, root)
@@ -115,7 +115,7 @@ class CompletenessTests(unittest.TestCase):
                 consolidator.verify_sources(root)
 
     def test_duplicate_page_rejected_even_with_matching_file_hash(self):
-        source=Path(__file__).resolve().parents[1]/'artifacts/clued-validation/structure-freeze-prep/naming/external-20260907'
+        source=Path(__file__).resolve().parents[1]/'archive/artifacts/clued-validation/structure-freeze-prep/naming/external-20260907'
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)/'copy'
             shutil.copytree(source, root)

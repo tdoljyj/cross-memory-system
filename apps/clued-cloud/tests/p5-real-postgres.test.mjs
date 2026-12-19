@@ -1877,8 +1877,8 @@ test('P5 real PostgreSQL tenant isolation, concurrency, idempotency, rollback, a
       production_access: false,
       scenarios: raw.length,
       sources_read: [
-        'docs/clued-two-level-views/Clued_校验不变量与去重矩阵_v1.1.md',
-        'docs/clued-two-level-views/Clued_单一数据源与两级五视图架构方案_v1.6.md',
+        'archive/docs/clued-two-level-views/Clued_校验不变量与去重矩阵_v1.1.md',
+        'archive/docs/clued-two-level-views/Clued_单一数据源与两级五视图架构方案_v1.6.md',
         'apps/clued-cloud/AGENTS.md',
         'apps/clued-cloud/worker/continuity.ts',
         'apps/clued-cloud/worker/records.ts',

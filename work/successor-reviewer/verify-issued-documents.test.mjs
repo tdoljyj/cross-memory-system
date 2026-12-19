@@ -20,7 +20,10 @@ const CTRL = 'scripts/phase2-qualification/control-context-verifier-root6-window
 const OUT = 'artifacts/clued-validation/phase2-entry-preparation-20260908/root6-capacity';
 const V17 = 'artifacts/clued-validation/phase2-entry-preparation-20260908/bootstrap/root6-runtime-v17';
 
-const read = rel => fs.readFileSync(path.join(repo, rel));
+// B8-A1：artifacts/** 和 scripts/phase2-qualification/** 已挪进 archive/。文档与清单里记的仍是
+// 挪移前的路径（历史记录，不改），读文件时按归档位置取。
+const live = rel => (/^(?:artifacts\/|scripts\/phase2-qualification\/)/.test(String(rel)) ? 'archive/' + rel : String(rel));
+const read = rel => fs.readFileSync(path.join(repo, live(rel)));
 const readJson = rel => JSON.parse(read(rel).toString('utf8'));
 const sha = x => crypto.createHash('sha256').update(x).digest('hex');
 const blobSha = b => crypto.createHash('sha1').update('blob ' + b.length + '\0').update(b).digest('hex');
@@ -242,7 +245,7 @@ test('changed_source_refs is exactly the reviewed root6 introduction, every byte
 test('nothing unreviewed is asserted: every changed_source_ref resolves to a file in this repository', () => {
   const byShaSum = new Map();
   const walk = dir => {
-    for (const e of fs.readdirSync(path.join(repo, dir), { withFileTypes: true })) {
+    for (const e of fs.readdirSync(path.join(repo, live(dir)), { withFileTypes: true })) {
       const rel = dir + '/' + e.name;
       if (e.isDirectory()) { if (e.name !== '.git' && e.name !== 'node_modules') walk(rel); }
       else byShaSum.set(sha(read(rel)), rel);

@@ -1290,7 +1290,7 @@ test('the database tests of the retired connection-authorization workflow run in
     assert.deepEqual(selectSuites('migration-verify', [file], 'linux').suites, ['production-schema'], file);
   }
   for (const input of ['apps/clued-cloud/worker/continuity.ts', 'apps/clued-cloud/tests/resource-center-oauth-db.fixture.mjs',
-    'kernel/host/resource-center-online-tool-host.mjs', 'scripts/phase2-qualification/minimum-context-compiler/compiler.mjs',
+    'kernel/host/resource-center-online-tool-host.mjs', 'archive/scripts/phase2-qualification/minimum-context-compiler/compiler.mjs',
     'development/contracts/information-flow/vendored/m0a/x.json']) {
     assert.deepEqual(selectSuites('migration-verify', [input], 'linux').suites, ['production-schema'], input);
   }
