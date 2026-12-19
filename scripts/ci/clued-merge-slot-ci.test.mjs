@@ -43,7 +43,7 @@ const OTHER = "b".repeat(40);
 const CLAIM = "11111111-2222-4333-8444-555555555555";
 const TASK = '33333333-4444-4555-8666-777777777777';
 const HEAD_AUTH = '44444444-5555-4666-8777-888888888888';
-const VERIFY_RPC = 'clued_work_verify_v1';
+const VERIFY_RPC = 'whimwren_work_verify_v1';
 const SCOPE = "project:0597aa60-9b98-4da6-a4ab-63d7705b632f";
 const WORKFLOWS = ciWorkflows(ROOT);
 test('default CI enumeration excludes only exact registered dispatch publisher bytes',()=>{
@@ -700,7 +700,7 @@ test("reportMergeSlots: contradictory prose has no authority; a service without 
     : fetch.fetchImpl(url, init));
   result = await reportMergeSlots({ env: env(), event: null, eventName: "schedule", fetchImpl: missing, workspace: ROOT });
   assert.deepEqual([result.errors, result.notices], [[], [`${HOLDERS_RPC} is not deployed yet (migration 20261009010000); nothing reported`]]);
-  assert.match(renderSummary(result), /- notice: clued_work_merge_slot_holders_v1 is not deployed yet/);
+  assert.match(renderSummary(result), /- notice: whimwren_work_merge_slot_holders_v1 is not deployed yet/);
 });
 
 test("reportMergeSlots: Clued refusals and missing tokens are errors; main exits 1 on them", async () => {

@@ -314,7 +314,7 @@ test('actual disposable seed obeys the Auth v2 owner transaction before opening 
       events.push('open_gateway');assert.equal(state.tx,false);assert.equal(state.project,profile.project_id);
       assert.equal(state.claim,profile.fixture_claim_id);assert.equal(bindings.length,2);return gateway;
     },sourceFixtures:{async workerGatewayRpc(client,name,hash,input){
-      events.push('authorize_head');assert.equal(client,gateway);assert.equal(name,'clued_work_renew_v1');
+      events.push('authorize_head');assert.equal(client,gateway);assert.equal(name,'whimwren_work_renew_v1');
       assert.equal(hash,bindings[0].hash);assert.equal(state.leaseRequired,true);assert.equal(state.tx,false);
       assert.equal(input.claim_id,profile.fixture_claim_id);assert.equal(input.pr_ref,profile.repository+'#'+profile.pr_number);
       assert.equal(input.head_sha,profile.head_sha);return {status:'committed'};

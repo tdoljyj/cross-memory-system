@@ -37,6 +37,7 @@ declare
   v_after boolean;
   v_has_active boolean;
   v_has_username boolean;
+  v_mine boolean;
   v_named integer := 0;
   v_unnamed integer := 0;
 begin
@@ -45,9 +46,25 @@ begin
     return;
   end if;
 
-  select count(*), count(*) filter (where j.jobname is not null), count(*) filter (where j.jobname is null)
-    into v_pending, v_named_pending, v_unnamed_pending
-    from cron.job j where j.command ~ '\mwhimwren_';
+  -- pg_cron keeps one job per (jobname, username); a stub of cron.job may carry neither column.
+  select exists (select 1 from pg_catalog.pg_attribute a
+                  where a.attrelid = 'cron.job'::regclass and a.attname = 'username' and not a.attisdropped)
+    into v_has_username;
+  select exists (select 1 from pg_catalog.pg_attribute a
+                  where a.attrelid = 'cron.job'::regclass and a.attname = 'active' and not a.attisdropped)
+    into v_has_active;
+
+  -- Only this role's jobs are re-registered: cron.schedule upserts by (jobname, current_user), so a job
+  -- owned by another role would be duplicated under this one instead of being replaced.
+  if v_has_username then
+    execute 'select count(*), count(*) filter (where j.jobname is not null), count(*) filter (where j.jobname is null)'
+            ' from cron.job j where j.command ~ ''\mwhimwren_'' and j.username = current_user'
+      into v_pending, v_named_pending, v_unnamed_pending;
+  else
+    select count(*), count(*) filter (where j.jobname is not null), count(*) filter (where j.jobname is null)
+      into v_pending, v_named_pending, v_unnamed_pending
+      from cron.job j where j.command ~ '\mwhimwren_';
+  end if;
   if v_pending = 0 then
     raise notice 'whimwren_cron_reschedule: no job command names a whimwren_ object, nothing to re-register';
     return;
@@ -71,19 +88,18 @@ begin
     end if;
   end if;
 
-  -- pg_cron keeps one job per (jobname, username); a stub of cron.job may carry neither column.
-  select exists (select 1 from pg_catalog.pg_attribute a
-                  where a.attrelid = 'cron.job'::regclass and a.attname = 'username' and not a.attisdropped)
-    into v_has_username;
-  select exists (select 1 from pg_catalog.pg_attribute a
-                  where a.attrelid = 'cron.job'::regclass and a.attname = 'active' and not a.attisdropped)
-    into v_has_active;
-
   for r in select j.jobid, j.jobname, j.schedule, j.command
              from cron.job j
             where j.command ~ '\mwhimwren_'
             order by j.jobid
   loop
+    if v_has_username then
+      execute 'select j.username = current_user from cron.job j where j.jobid = $1' into v_mine using r.jobid;
+      if not coalesce(v_mine, false) then
+        raise notice 'whimwren_cron_reschedule: job % belongs to another role, left alone', r.jobid;
+        continue;
+      end if;
+    end if;
     if r.jobname is not null then
       v_before := null;
       if v_has_active then
