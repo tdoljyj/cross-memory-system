@@ -4384,6 +4384,14 @@ async function hostedIdentityProof(fetchImpl, env) {
     return value;
   } catch { return null; }
 }
+// 489152fa B8-C: the door header is read under both names. Both names with different values count as an
+// invalid header (no door), never one of the two picked silently.
+const HOSTED_IDENTITY_DOOR_HEADERS = Object.freeze(["x-whimwren-hosted-identity", "x-clued-hosted-identity"]);
+function hostedIdentityDoor(headers) {
+  const values = HOSTED_IDENTITY_DOOR_HEADERS.map((name) => headers?.get?.(name)).filter((value) => typeof value === "string" && value !== "");
+  if (values.length > 1 && values.some((value) => value !== values[0])) return false;
+  return values[0] === "1";
+}
 // The door's reply when it is final, or null when the token is to be used.
 async function hostedIdentityCall(fetchImpl, env, rpc, input, listed) {
   if (!env.ACTIONS_ID_TOKEN_REQUEST_URL || !env.ACTIONS_ID_TOKEN_REQUEST_TOKEN || !HOSTED_IDENTITY_RPCS.includes(rpc)) return null;
@@ -4405,7 +4413,7 @@ async function hostedIdentityCall(fetchImpl, env, rpc, input, listed) {
     }
     reply = { status: response.status, body, detail: describe(response.status, body, text, response.headers), headers: response.headers };
     const code = typeof body?.error_code === "string" ? body.error_code : "";
-    const door = response.headers?.get?.("x-clued-hosted-identity") === "1";
+    const door = hostedIdentityDoor(response.headers);
     if (!(door ? code.startsWith("HOSTED_IDENTITY_") : HOSTED_IDENTITY_ABSENT_STATUSES.includes(response.status))) {
       noteCredentialPath("oidc");
       return reply;

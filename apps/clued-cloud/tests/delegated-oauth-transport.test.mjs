@@ -28,11 +28,12 @@ class MemoryKV {
 }
 const origin = 'https://clued.example';
 const newOrigin = 'https://kooyumi.example';
+const comOrigin = 'https://whimwren.com';
 const resource = `${origin}/mcp`;
 const originalFetch = globalThis.fetch;
 // Production publishes no SUPABASE_* Worker vars; the shared public defaults apply.
 const defaultSupabase = resolveSupabasePublicConfig({});
-function fixture({ dualOrigin = false, unconfigured = false } = {}) {
+function fixture({ dualOrigin = false, tripleOrigin = false, unconfigured = false } = {}) {
   const bindings = new Map(); const prepared = new Map(); const calls = []; const background = [];
   const authorizationRequests = new Map(), bindingIssuers = new Map(), fallbackCalls = [];
   const users = new Map([
@@ -45,11 +46,15 @@ function fixture({ dualOrigin = false, unconfigured = false } = {}) {
   const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway", OAUTH_KV: new MemoryKV(), WHIMWREN_DELEGATED_OAUTH_V12: 'true', WHIMWREN_OAUTH_ORIGIN: origin,
     WHIMWREN_AUTHORIZATION_ISSUER_TOKEN: 'isolated-issuer-test-value', SUPABASE_URL: 'https://db.invalid', SUPABASE_PUBLISHABLE_KEY: 'test-public-key', PROJECT_VIEWS_V2: 'true' };
   if (unconfigured) { delete env.SUPABASE_URL; delete env.SUPABASE_PUBLISHABLE_KEY; }
-  if (dualOrigin) Object.assign(env, { WHIMWREN_ALT_OAUTH_ORIGIN: newOrigin,
+  if (dualOrigin || tripleOrigin) Object.assign(env, { WHIMWREN_ALT_OAUTH_ORIGIN: newOrigin,
     WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN: 'independent-new-issuer-test-value', WHIMWREN_ALT_OAUTH_KV: new MemoryKV() });
+  // 489152fa B6 PR-6a repair: the third issuer slot (whimwren.com) gets its own origin, token and KV namespace.
+  if (tripleOrigin) Object.assign(env, { WHIMWREN_COM_OAUTH_ORIGIN: comOrigin,
+    WHIMWREN_COM_AUTHORIZATION_ISSUER_TOKEN: 'independent-com-issuer-test-value', WHIMWREN_COM_OAUTH_KV: new MemoryKV() });
   const hash = value => createHash('sha256').update(value).digest('hex');
   const resourceIssuers = new Map([[resource, hash(env.WHIMWREN_AUTHORIZATION_ISSUER_TOKEN)]]);
-  if (dualOrigin) resourceIssuers.set(newOrigin + '/mcp', hash(env.WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN));
+  if (dualOrigin || tripleOrigin) resourceIssuers.set(newOrigin + '/mcp', hash(env.WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN));
+  if (tripleOrigin) resourceIssuers.set(comOrigin + '/mcp', hash(env.WHIMWREN_COM_AUTHORIZATION_ISSUER_TOKEN));
   const run = (route, options = {}, requestOrigin = origin) => {
     const request = new Request(`${requestOrigin}${route}`, options), selected = selectOAuthOrigin(request, env);
     return handle(request, selected, { waitUntil(promise) { background.push(promise); }, passThroughOnException() {}, props: {} }, async next => {
@@ -318,6 +323,142 @@ test('the fake authorization boundary rejects an issuer secret that does not own
     const request = f.calls.filter(row => row.name === 'clued_authorization_prepare_v12').at(-1);
     assert.equal(request.body.p_request.resource, newOrigin + '/mcp');
     assert.equal(request.body.p_issuer_hash, createHash('sha256').update('unregistered-independent-issuer').digest('hex'));
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+// 489152fa B6 PR-6a repair: the three-issuer transport layer (design §3).
+// An authorization code that was approved at one issuer but not yet exchanged yet.
+async function authorizationCodeAt(f, requestOrigin) {
+  const clientId = await client(f, requestOrigin);
+  const flow = await begin(f, clientId, 'human-session-test', requestOrigin);
+  const response = await f.run(`/oauth/decision?request_id=${flow.id}`, { method: 'POST',
+    headers: { ...flow.headers, Origin: requestOrigin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'approve', version: flow.prepared.version, days: 1,
+      selected: [{ resource_kind: 'scope', resource_id: 'global', environment: 'canonical', actions: ['read', 'write'] }] }) }, requestOrigin);
+  assert.equal(response.status, 200, await response.clone().text());
+  const code = new URL((await response.json()).redirect_url).searchParams.get('code');
+  assert.ok(code);
+  return { clientId, verifier: flow.verifier, code };
+}
+const exchangeCodeAt = (f, issued, requestOrigin, clientId = issued.clientId) => f.run('/oauth/token', { method: 'POST',
+  headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({
+    grant_type: 'authorization_code', code: issued.code, client_id: clientId, redirect_uri: 'https://client.example/callback',
+    code_verifier: issued.verifier, resource: requestOrigin + '/mcp',
+  }) }, requestOrigin);
+const issuerStorages = f => new Map([[origin, f.env.OAUTH_KV], [newOrigin, f.env.WHIMWREN_ALT_OAUTH_KV],
+  [comOrigin, f.env.WHIMWREN_COM_OAUTH_KV]]);
+const issuerTokens = f => new Map([[origin, f.env.WHIMWREN_AUTHORIZATION_ISSUER_TOKEN],
+  [newOrigin, f.env.WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN], [comOrigin, f.env.WHIMWREN_COM_AUTHORIZATION_ISSUER_TOKEN]]);
+
+test('all three configured issuers finish their own authorization and issue tokens under their own issuer', async () => {
+  const f = fixture({ tripleOrigin: true });
+  try {
+    const storages = issuerStorages(f), tokens = issuerTokens(f);
+    assert.equal(new Set(storages.values()).size, 3, 'three issuer slots must use three distinct KV namespaces');
+    assert.equal(new Set(tokens.values()).size, 3, 'three issuer slots must use three distinct issuer tokens');
+    const grants = [];
+    for (const requestOrigin of [origin, newOrigin, comOrigin]) {
+      const clientId = await client(f, requestOrigin);
+      const flow = await begin(f, clientId, 'human-session-test', requestOrigin);
+      const token = await approve(f, clientId, flow, 1, requestOrigin);
+      grants.push({ origin: requestOrigin, clientId, flow, token });
+    }
+    assert.equal(new Set(grants.map(grant => grant.token.access_token)).size, 3);
+    assert.equal(new Set(grants.map(grant => grant.token.refresh_token)).size, 3);
+    assert.equal(f.bindings.size, 3);
+    for (const grant of grants) {
+      const issuer = await (await f.run('/.well-known/oauth-authorization-server', {}, grant.origin)).json();
+      assert.equal(issuer.issuer, grant.origin);
+      assert.equal(new URL(grant.flow.authorizationLocation).origin, grant.origin);
+      assert.equal(new URL(grant.flow.authorizationRedirect).searchParams.get('iss'), grant.origin);
+      // The issued token belongs to its own issuer: its grant record lives only in that slot's KV.
+      const [userId, grantId] = grant.token.refresh_token.split(':');
+      assert.ok(storages.get(grant.origin).rows.has(`grant:${userId}:${grantId}`), grant.origin);
+      for (const [otherOrigin, storage] of storages) if (otherOrigin !== grant.origin) {
+        assert.equal(storage.rows.has(`grant:${userId}:${grantId}`), false, `${grant.origin} grant must not be stored in ${otherOrigin}`);
+      }
+      assert.deepEqual((await profile(f, grant.token.access_token, {}, grant.origin)).structuredContent,
+        { id: profileUserId, email: 'test@example.invalid' });
+    }
+    // Each prepare call paired an issuer's resource with the hash of that issuer's own token.
+    const expected = new Map([origin, newOrigin, comOrigin].map(o => [o + '/mcp', createHash('sha256').update(tokens.get(o)).digest('hex')]));
+    const prepared = f.calls.filter(row => row.name === 'clued_authorization_prepare_v12');
+    assert.equal(prepared.length, 6);
+    assert.deepEqual(new Set(prepared.map(row => row.body.p_request.resource)), new Set(expected.keys()));
+    for (const row of prepared) assert.equal(row.body.p_issuer_hash, expected.get(row.body.p_request.resource), row.body.p_request.resource);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('the three issuer KV namespaces isolate authorization codes and tokens across every origin pair', async () => {
+  const f = fixture({ tripleOrigin: true });
+  try {
+    const origins = [origin, newOrigin, comOrigin];
+    const storages = issuerStorages(f);
+    assert.equal(new Set(storages.values()).size, 3);
+    const grants = new Map(), codes = new Map();
+    for (const requestOrigin of origins) {
+      const clientId = await client(f, requestOrigin);
+      const flow = await begin(f, clientId, 'human-session-test', requestOrigin);
+      const token = await approve(f, clientId, flow, 1, requestOrigin);
+      grants.set(requestOrigin, { origin: requestOrigin, clientId, token });
+    }
+    for (const requestOrigin of origins) codes.set(requestOrigin, await authorizationCodeAt(f, requestOrigin));
+    const snapshot = () => new Map([...storages].map(([issuer, storage]) => [issuer, new Map(storage.rows)]));
+    const bindingCount = f.bindings.size;
+    for (const source of origins) {
+      for (const target of origins) if (source !== target) {
+        const grant = grants.get(source), issued = codes.get(source), targetClientId = grants.get(target).clientId;
+        const before = snapshot(), calls = f.calls.length;
+        const access = await f.run('/mcp', mcpRequest(grant.token.access_token, profileRpc({})), target);
+        assert.ok(access.status >= 400, `${source} access token must not work at ${target}`);
+        assert.equal((await access.text()).includes(profileUserId), false);
+        // Use the target's valid client and resource so an invalid-client check cannot mask KV isolation.
+        const refresh = await refreshOn(f, { origin: target, clientId: targetClientId }, grant.token.refresh_token);
+        assert.ok(refresh.status >= 400, `${source} refresh token must not work at ${target}`);
+        assert.equal((await refresh.text()).includes(profileUserId), false);
+        const exchanged = await exchangeCodeAt(f, issued, target, targetClientId);
+        assert.ok(exchanged.status >= 400, `${source} authorization code must not be redeemable at ${target}`);
+        assert.equal((await exchanged.text()).includes(profileUserId), false);
+        assert.deepEqual(snapshot(), before, 'cross-issuer codes and tokens must not rewrite any issuer KV');
+        assert.equal(f.calls.length, calls, 'cross-issuer codes and tokens never reach Binding or business RPCs');
+        assert.equal(f.bindings.size, bindingCount);
+      }
+    }
+    // Every issuer still redeems its own code, uses the issued token and refreshes its own grant.
+    for (const requestOrigin of origins) {
+      const issued = codes.get(requestOrigin);
+      const exchanged = await exchangeCodeAt(f, issued, requestOrigin);
+      assert.equal(exchanged.status, 200, await exchanged.clone().text());
+      const token = await exchanged.json();
+      assert.deepEqual((await profile(f, token.access_token, {}, requestOrigin)).structuredContent,
+        { id: profileUserId, email: 'test@example.invalid' });
+      const refreshed = await refreshOn(f, grants.get(requestOrigin));
+      assert.equal(refreshed.status, 200, await refreshed.clone().text());
+      assert.deepEqual((await profile(f, (await refreshed.json()).access_token, {}, requestOrigin)).structuredContent,
+        { id: profileUserId, email: 'test@example.invalid' });
+    }
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test('an unregistered whimwren.com issuer token fails exactly like the unregistered alt issuer', async () => {
+  const f = fixture({ tripleOrigin: true });
+  try {
+    const id = await client(f, comOrigin);
+    // The hash sent for https://whimwren.com/mcp is not the one registered for that resource in resourceIssuers.
+    f.env.WHIMWREN_COM_AUTHORIZATION_ISSUER_TOKEN = 'unregistered-whimwren-com-issuer';
+    await assert.rejects(begin(f, id, 'human-session-test', comOrigin), error => error.actual === 403 && error.expected === 200);
+    assert.equal(f.authorizationRequests.size, 0);
+    assert.equal(f.bindings.size, 0);
+    const request = f.calls.filter(row => row.name === 'clued_authorization_prepare_v12').at(-1);
+    assert.equal(request.body.p_request.resource, comOrigin + '/mcp');
+    assert.equal(request.body.p_issuer_hash, createHash('sha256').update('unregistered-whimwren-com-issuer').digest('hex'));
+    // The other two issuers keep working while the whimwren.com issuer token is refused.
+    for (const requestOrigin of [origin, newOrigin]) {
+      const otherClient = await client(f, requestOrigin);
+      const token = await approve(f, otherClient, await begin(f, otherClient, 'human-session-test', requestOrigin), 1, requestOrigin);
+      assert.deepEqual((await profile(f, token.access_token, {}, requestOrigin)).structuredContent,
+        { id: profileUserId, email: 'test@example.invalid' });
+    }
   } finally { globalThis.fetch = originalFetch; }
 });
 
