@@ -390,7 +390,7 @@ export function validateV15AggregateInput(input) {
 
 export const V15_LOCAL_AGGREGATE_RECEIPT_DRAFT_SCHEMA = Object.freeze({
   $schema: "https://json-schema.org/draft/2020-12/schema",
-  $id: "urn:clued:eval-draft:v15-local-aggregate-receipt:1",
+  $id: "urn:whimwren:eval-draft:v15-local-aggregate-receipt:1",
   title: "V15 Local Aggregate Receipt Draft",
   description: "Non-authoritative local-RC receipt; not a v3.3 GateResultReceipt and not production authorization.",
   type: "object",
