@@ -75,7 +75,7 @@ test('on: the marked wrapper enters the original live Native role gate, which ca
       node_id: 'fixture', state: 'open', draft: false, auto_merge: null,
       body: 'Clued-Work-Claim: forged\nClued-Work-Scope: global', head: { sha: 'a'.repeat(40), repo: { full_name: REPO } },
       base: { sha: 'b'.repeat(40), ref: 'main', repo: { default_branch: 'main', full_name: REPO } } }]), { status: 200 });
-    if (String(url).includes('/rest/v1/rpc/clued_work_verify_v1') && input?.action === 'resolve_pr_claim') {
+    if (String(url).includes('/rest/v1/rpc/whimwren_work_verify_v1') && input?.action === 'resolve_pr_claim') {
       assert.equal(input.read_only, true);
       return new Response(JSON.stringify({ status: 'ok', binding_status: 'bound', reason: null,
         repository: REPO, pr_number: 5, pr_ref: `${REPO}#5`, head_sha: 'a'.repeat(40), base_sha: 'b'.repeat(40),
