@@ -9,7 +9,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-SCRIPT = Path(__file__).resolve().parents[1] / "scripts/phase2-qualification/controller.py"
+SCRIPT = Path(__file__).resolve().parents[1] / "archive/scripts/phase2-qualification/controller.py"
 SPEC = importlib.util.spec_from_file_location("controller_candidate", SCRIPT)
 controller = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(controller)

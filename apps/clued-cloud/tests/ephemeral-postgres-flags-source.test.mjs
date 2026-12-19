@@ -13,7 +13,8 @@ const root = path.resolve(here, '../../..');
 const self = path.relative(root, fileURLToPath(import.meta.url)).split(path.sep).join('/');
 const TARGET = path.join(root, 'apps/clued-cloud/tests/cluster-cleanup.mjs');
 // Frozen evidence and historical snapshots are copies of past runs; they are not edited.
-const SKIP_DIRS = new Set(['node_modules', '.git', 'development', 'artifacts', 'history', 'evidence', 'readable']);
+// 'archive' is frozen history moved out of the live tree, no longer run (Whimwren 改名 B8-A1).
+const SKIP_DIRS = new Set(['node_modules', '.git', 'development', 'artifacts', 'archive', 'history', 'evidence', 'readable']);
 const SOURCE_FILE = /\.(mjs|js|ts)$/;
 const TESTS_DIRECTORY = 'apps/clued-cloud/tests/';
 

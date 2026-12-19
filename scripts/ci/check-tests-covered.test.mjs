@@ -450,6 +450,89 @@ test('the command line seals archive patterns against the base: a new test file 
   assert.match(red.stderr, /^TESTS_NOT_COVERED: 1 problem\(s\)\nold\/deeper\/brand-new\.test\.mjs: the base \([0-9a-f]{40}\) does not have it; the archive old\/\*\* is sealed/);
 });
 
+// B8-A1: the table entry and the tests it covers move together with git mv (git diff -M, renames only). The map is per
+// file, so a pattern entry travels file by file: it is the entry the base lists when every file it matches that came
+// by rename was renamed from a file one single base entry covers. A copy, or a rewrite past the similarity threshold,
+// is no rename, and a test added under an archive the base has is still a new test there.
+const archivedTable = (paths) => `${JSON.stringify({ schema: SHRINKS, tests: paths.map((file) => entry(file, { kind: 'archive' })) }, null, 2)}\n`;
+const ARCHIVED = "import test from 'node:test';\n// archived: no required suite runs it\n";
+
+test('a table pattern renamed with the tests it covers is the same entry, not growth', (t) => {
+  const { root, git, put, add, commit, run } = cliCheckout(t);
+  put('old/kept.test.mjs', ARCHIVED);
+  put(TABLE_PATH, archivedTable(['old/**']));
+  commit();
+  const base = git('rev-parse', 'HEAD').stdout.trim();
+  assert.equal(run().status, 0, run().stderr);
+  mkdirSync(path.join(root, 'archive', 'old'), { recursive: true });
+  assert.equal(git('mv', 'old/kept.test.mjs', 'archive/old/kept.test.mjs').status, 0);
+  const { renames } = covered.readBaseline(root, base);
+  assert.equal(renames.get('archive/old/kept.test.mjs'), 'old/kept.test.mjs');
+  assert.equal(renames.size, 1, JSON.stringify([...renames]));
+  put(TABLE_PATH, archivedTable(['archive/old/**']));
+  add();
+  const green = run();
+  assert.equal(green.status, 0, green.stderr);
+  assert.match(green.stdout, /^tests covered: \d+ test files, \d+ run in a required suite, 1 listed in scripts\/ci\/ci-uncovered-tests\.json \(archive 1\)/);
+});
+
+test('a table pattern the base does not list and no rename brought is growth: the table only shrinks', (t) => {
+  const { put, add, commit, run } = cliCheckout(t);
+  put('fresh/x.test.mjs', "import test from 'node:test';\n// no required suite runs it\n");
+  put(TABLE_PATH, archivedTable([]));
+  commit();
+  put(TABLE_PATH, archivedTable(['fresh/**']));
+  add();
+  const red = run();
+  assert.equal(red.status, 1, red.stdout);
+  assert.match(red.stderr, /^TESTS_NOT_COVERED: 1 problem\(s\)\nfresh\/\*\*: the base \([0-9a-f]{40}\) does not list it; scripts\/ci\/ci-uncovered-tests\.json only shrinks: make a required suite run it/);
+});
+
+test('a new test under an archive pattern that came by rename is still sealed', (t) => {
+  const { root, git, put, add, commit, run } = cliCheckout(t);
+  put('old/kept.test.mjs', ARCHIVED);
+  put(TABLE_PATH, archivedTable(['old/**']));
+  commit();
+  mkdirSync(path.join(root, 'archive', 'old'), { recursive: true });
+  assert.equal(git('mv', 'old/kept.test.mjs', 'archive/old/kept.test.mjs').status, 0);
+  put('archive/old/brand-new.test.mjs', "import assert from 'node:assert/strict';\n// added under a sealed archive\n");
+  put(TABLE_PATH, archivedTable(['archive/old/**']));
+  add();
+  const red = run();
+  assert.equal(red.status, 1, red.stdout);
+  assert.match(red.stderr, /^TESTS_NOT_COVERED: 1 problem\(s\)\narchive\/old\/brand-new\.test\.mjs: the base \([0-9a-f]{40}\) does not have it; the archive archive\/old\/\*\* is sealed and takes no new test: make a required suite run it/);
+});
+
+test('a copy of an archived test under a new pattern is no rename: growth and the sealed archive both fail', (t) => {
+  const { put, add, commit, run } = cliCheckout(t);
+  put('old/kept.test.mjs', ARCHIVED);
+  put(TABLE_PATH, archivedTable(['old/**']));
+  commit();
+  put('archive/old/kept.test.mjs', ARCHIVED);
+  put(TABLE_PATH, archivedTable(['old/**', 'archive/old/**']));
+  add();
+  const red = run();
+  assert.equal(red.status, 1, red.stdout);
+  assert.match(red.stderr, /^TESTS_NOT_COVERED: 2 problem\(s\)\narchive\/old\/\*\*: the base \([0-9a-f]{40}\) does not list it; scripts\/ci\/ci-uncovered-tests\.json only shrinks: make a required suite run it\narchive\/old\/kept\.test\.mjs: the base \([0-9a-f]{40}\) does not have it; the archive archive\/old\/\*\* is sealed and takes no new test: make a required suite run it/);
+});
+
+test('a git mv rewritten past the similarity threshold is no rename: growth and the sealed archive both fail', (t) => {
+  const { root, git, put, add, commit, run } = cliCheckout(t);
+  const before = ['import test from \'node:test\';', ...Array.from({ length: 12 }, (_, i) => `// archived case ${i}: before the move`)].join('\n') + '\n';
+  const after = Array.from({ length: 12 }, (_, i) => `// rewritten line ${i}: nothing of the old case is left here`).join('\n') + '\n';
+  put('old/kept.test.mjs', before);
+  put(TABLE_PATH, archivedTable(['old/**']));
+  commit();
+  mkdirSync(path.join(root, 'archive', 'old'), { recursive: true });
+  assert.equal(git('mv', 'old/kept.test.mjs', 'archive/old/kept.test.mjs').status, 0);
+  put('archive/old/kept.test.mjs', after);
+  put(TABLE_PATH, archivedTable(['archive/old/**']));
+  add();
+  const red = run();
+  assert.equal(red.status, 1, red.stdout);
+  assert.match(red.stderr, /^TESTS_NOT_COVERED: 2 problem\(s\)\narchive\/old\/\*\*: the base \([0-9a-f]{40}\) does not list it; scripts\/ci\/ci-uncovered-tests\.json only shrinks: make a required suite run it\narchive\/old\/kept\.test\.mjs: the base \([0-9a-f]{40}\) does not have it; the archive archive\/old\/\*\* is sealed and takes no new test: make a required suite run it/);
+});
+
 // 40a31cc0 B: a line of the real-clock debt list or the allowlist bears only on the file it names (test-clock-guard.mjs lets a
 // listed file through only for a listed test). A change to either list selects the tests of the files its added or removed
 // lines name, by their reverse import closure, not every suite.

@@ -48,7 +48,7 @@ const PACKAGE_ALLOWED = new Map([
     'nonproduction-control-store/runtime-successor/store.test.mjs',
     'nonproduction-control-store/store.test.mjs',
     'predispatch-nonpass-successor/tests/storage.test.mjs',
-  ].map((file) => [`scripts/phase2-qualification/${file}`, 'to clear: never run by a required check, task 700f2b68']),
+  ].map((file) => [`archive/scripts/phase2-qualification/${file}`, 'to clear: never run by a required check, task 700f2b68']),
 ]);
 const INITIALISE_ALLOWED = new Set(['apps/clued-cloud/tests/cluster-cleanup.mjs']);
 const PICK_PORT_ALLOWED = new Set([

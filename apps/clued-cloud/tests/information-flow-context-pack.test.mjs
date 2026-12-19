@@ -9,7 +9,7 @@ import test from 'node:test';
 import { build } from 'esbuild';
 import { Tiktoken, getEncodingNameForModel } from 'js-tiktoken/lite';
 import o200kBase from 'js-tiktoken/ranks/o200k_base';
-import { serialize } from '../../../scripts/phase2-qualification/minimum-context-compiler/compiler.mjs';
+import { serialize } from '../../../archive/scripts/phase2-qualification/minimum-context-compiler/compiler.mjs';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 
 // Information Flow M0-D slice S4 without a database: the tokenizer binding,
@@ -80,7 +80,7 @@ async function withStorage(handler, run) {
 
 test('the installed tokenizer matches TokenizerBinding.json and the pinned ranks digest', async () => {
   const binding = JSON.parse(await fs.readFile(path.join(repoRoot,
-    'scripts/phase2-qualification/minimum-context-compiler/TokenizerBinding.json'), 'utf8'));
+    'archive/scripts/phase2-qualification/minimum-context-compiler/TokenizerBinding.json'), 'utf8'));
   assert.deepEqual([binding.package, binding.version, binding.encoding, binding.actual_library_model_mapping],
     [TOKENIZER.package, TOKENIZER.version, TOKENIZER.encoding, TOKENIZER.model_mapping]);
   const nestedBase64 = path.join(root, 'node_modules/js-tiktoken/node_modules/base64-js');

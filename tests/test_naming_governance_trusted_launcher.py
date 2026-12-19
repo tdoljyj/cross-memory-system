@@ -97,7 +97,7 @@ class TrustedLauncherTests(unittest.TestCase):
             "gh":{"path":str(self.gh), "sha256":self.gh_sha},
             "freeze":{"path":self.freeze_rel, "sha256":sha(self.freeze_raw)},
         }
-        self.authority_path = "docs/execution-plans/phase2-structure-governance/ExecutionDelegation_20260907.json"
+        self.authority_path = "archive/docs/execution-plans/phase2-structure-governance/ExecutionDelegation_20260907.json"
         self.rebind_fixture_bootstrap()
         self.marker = self.root / "fixture-core-executed"
         self.env = os.environ.copy()

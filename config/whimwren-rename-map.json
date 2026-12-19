@@ -11,17 +11,19 @@
     "config/whimwren-rename-map.json",
     "scripts/whimwren-rename-coverage.mjs",
     "scripts/whimwren-rename-coverage.test.mjs",
-    "docs/maintenance/whimwren-rename.md"
+    "docs/maintenance/whimwren-rename.md",
+    "archive/README.md"
    ],
    "token": ".*",
-   "reason": "改名工具本身：词表、映射表、覆盖检查和说明要写出旧名字才能认出它们；改名做完（B8）后删掉或挪进 archive/"
+   "reason": "改名工具本身（含归档说明 archive/README.md：它要写出归档树与被保留路径的旧名）：词表、映射表、覆盖检查和说明要写出旧名字才能认出它们；改名做完（B8）后删掉或挪进 archive/"
   },
   {
    "id": "keep-artifacts",
    "action": "keep",
    "batch": null,
    "files": [
-    "artifacts/**"
+    "artifacts/**",
+    "archive/artifacts/**"
    ],
    "token": ".*",
    "reason": "已发布快照与验收证据，按原字节保存。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明；其中 artifacts/clued-two-level-snapshots 是记忆发布的现行指针，挪不动，已报 Owner"
@@ -41,7 +43,8 @@
    "action": "keep",
    "batch": null,
    "files": [
-    "docs/history/**"
+    "docs/history/**",
+    "archive/docs/history/**"
    ],
    "token": ".*",
    "reason": "历史文档。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明"
@@ -99,7 +102,14 @@
     "docs/r3-gate3/**",
     "docs/r5.1/**",
     "docs/r5-kernel/**",
-    "docs/clued-two-level-views/**"
+    "docs/clued-two-level-views/**",
+    "archive/docs/execution-plans/**",
+    "archive/docs/r3-gate0/**",
+    "archive/docs/r3-gate1/**",
+    "archive/docs/r3-gate3/**",
+    "archive/docs/r5.1/**",
+    "archive/docs/r5-kernel/**",
+    "archive/docs/clued-two-level-views/**"
    ],
    "token": ".*",
    "reason": "阶段性执行计划与 Gate 验收材料，保留原文。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明"
@@ -125,7 +135,9 @@
    "batch": null,
    "files": [
     "docs/maintenance/beamingface-branding.md",
-    "docs/maintenance/kooyumi-ci-check-cutover.md"
+    "docs/maintenance/kooyumi-ci-check-cutover.md",
+    "archive/docs/maintenance/beamingface-branding.md",
+    "archive/docs/maintenance/kooyumi-ci-check-cutover.md"
    ],
    "token": ".*",
    "reason": "记录过去一次改名或切换的原文，改了会把历史写错。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明"
@@ -137,15 +149,16 @@
    "files": [
     "**"
    ],
-   "token": "(?:.*/)?(?:artifacts/clued-[A-Za-z0-9_.-]+|docs/clued-two-level-views)(?:/.*)?",
-   "reason": "指向保留路径（artifacts/clued-*、docs/clued-two-level-views）的引用：那些路径挪进 archive/ 时一起改"
+   "token": "(?:.*/)?(?:(?:archive/)?artifacts/clued-[A-Za-z0-9_.-]+|(?:archive/)?docs/clued-two-level-views)(?:/.*)?",
+   "reason": "指向保留路径（artifacts/clued-*、docs/clued-two-level-views，以及它们 B8 挪进 archive/ 后的 archive/artifacts/clued-*、archive/docs/clued-two-level-views）的现行引用"
   },
   {
    "id": "keep-phase2-qualification",
    "action": "keep",
    "batch": null,
    "files": [
-    "scripts/phase2-qualification/**"
+    "scripts/phase2-qualification/**",
+    "archive/scripts/phase2-qualification/**"
    ],
    "token": ".*",
    "reason": "历史验证材料，含已签名的载荷和钉住字节的主机脚本，CI 不跑。Owner 12-15（c95ead5e）：不改字节，B8 挪进 archive/ 并加说明"

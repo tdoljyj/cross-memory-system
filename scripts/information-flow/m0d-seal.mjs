@@ -66,7 +66,7 @@ if (command === 'closure') {
   const vendoredA = verifySums(path.join(repoRoot, 'development/contracts/information-flow/vendored/m0a/SHA256SUMS.m0a-subset'));
   const vendoredC = verifySums(path.join(repoRoot, 'development/contracts/information-flow/vendored/m0c/SHA256SUMS.m0c-subset'));
   const a01 = fs.existsSync(path.join(dir, 'part-a/a01-parents.json')) ? readJson(path.join(dir, 'part-a/a01-parents.json')) : null;
-  const tokenizerBinding = 'scripts/phase2-qualification/minimum-context-compiler/TokenizerBinding.json';
+  const tokenizerBinding = 'archive/scripts/phase2-qualification/minimum-context-compiler/TokenizerBinding.json';
   const required = ['L01', 'L02', 'L03', 'L04', 'L05', 'L06'];
   const ids = register.entries.map((entry) => entry.id);
   const closure = {
@@ -79,7 +79,7 @@ if (command === 'closure') {
       images: run?.environment?.images ?? null,
       js_tiktoken: JSON.parse(fs.readFileSync(path.join(cloudRoot, 'node_modules/js-tiktoken/package.json'), 'utf8')).version,
       o200k_ranks_sha256: /O200K_RANKS_SHA256 = "([0-9a-f]{64})"/.exec(fs.readFileSync(path.join(cloudRoot, 'worker/context-pack.ts'), 'utf8'))?.[1] ?? null,
-      // scripts/phase2-qualification/minimum-context-compiler/TokenizerBinding.json
+      // archive/scripts/phase2-qualification/minimum-context-compiler/TokenizerBinding.json
       compiler_ranks_binding_file_sha256: fs.existsSync(path.join(repoRoot, tokenizerBinding)) ? fileSha(tokenizerBinding) : null,
       migrations_chain: migrationsChain(),
     },
