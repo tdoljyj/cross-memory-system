@@ -9,7 +9,19 @@ import unittest
 from unittest.mock import patch
 import base64
 
-spec = importlib.util.spec_from_file_location('naming_inventory', Path(__file__).resolve().parents[1] / 'scripts/clued-naming-surface-inventory.py')
+REPO = Path(__file__).resolve().parents[1]
+
+
+def archived_first(relative):
+    """B8-A1 过渡：artifacts/** 可能已挪进 archive/（逐文件判断）；先找 archive/X，不存在再用 X。"""
+    for candidate in (Path('archive') / relative, Path(relative)):
+        if (REPO / candidate).exists():
+            return REPO / candidate
+    return REPO / relative
+
+
+EXTERNAL_NAMING = archived_first('artifacts/clued-validation/structure-freeze-prep/naming/external-20260907')
+spec = importlib.util.spec_from_file_location('naming_inventory', REPO / 'scripts/clued-naming-surface-inventory.py')
 scanner = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(scanner)
 consolidator_spec = importlib.util.spec_from_file_location('consolidator', Path(__file__).resolve().parents[1] / 'scripts/clued-naming-inventory-consolidate.py')
@@ -18,7 +30,7 @@ consolidator_spec.loader.exec_module(consolidator)
 
 class CompletenessTests(unittest.TestCase):
     def mutate_external_source(self, filename, mutate):
-        source=Path(__file__).resolve().parents[1]/'artifacts/clued-validation/structure-freeze-prep/naming/external-20260907'
+        source=EXTERNAL_NAMING
         temporary=tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root=Path(temporary.name)/'copy'
@@ -100,12 +112,12 @@ class CompletenessTests(unittest.TestCase):
         self.assertEqual(fields[0]['original_value_length'], 1002)
 
     def test_retained_external_pages_are_complete(self):
-        root=Path(__file__).resolve().parents[1]/'artifacts/clued-validation/structure-freeze-prep/naming/external-20260907'
+        root=EXTERNAL_NAMING
         _,rows,_=consolidator.verify_sources(root)
         self.assertGreater(len(rows), 0)
 
     def test_external_digest_mismatch_is_rejected(self):
-        source=Path(__file__).resolve().parents[1]/'artifacts/clued-validation/structure-freeze-prep/naming/external-20260907'
+        source=EXTERNAL_NAMING
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)/'copy'
             shutil.copytree(source, root)
@@ -115,7 +127,7 @@ class CompletenessTests(unittest.TestCase):
                 consolidator.verify_sources(root)
 
     def test_duplicate_page_rejected_even_with_matching_file_hash(self):
-        source=Path(__file__).resolve().parents[1]/'artifacts/clued-validation/structure-freeze-prep/naming/external-20260907'
+        source=EXTERNAL_NAMING
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)/'copy'
             shutil.copytree(source, root)
