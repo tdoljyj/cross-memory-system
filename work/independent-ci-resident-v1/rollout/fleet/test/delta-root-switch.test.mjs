@@ -99,9 +99,20 @@ test('ci-admission is carried only when the two roots differ, create-only, SDDL 
   assert.match(body, /Get-CiAdmissionTokenPin|tokenPinSha256/, 'the pin is checked');
 });
 
-test('the new root baseline runs before staging and reuses the host preparation\'s directories', () => {
-  assert.ok(TEMPLATE.includes('Step-TargetRootBaseline'));
-  assert.ok(TEMPLATE.includes('Get-CiRootDirectories'));
+test('the new root baseline runs before staging and builds the host preparation\'s directories', () => {
+  assert.ok(TEMPLATE.includes('function Step-TargetRootBaseline'));
+  // delta1 r5: the SDDLs are the host preparation's (Get-CiRootSddl, Get-SecretDirectorySddl) and the read-back compares the ACEs in
+  // their binary form, never the SDDL text or its D: flag section
+  assert.ok(TEMPLATE.includes('function Get-CiRootBaselineSddl'));
+  assert.ok(TEMPLATE.includes('function Get-CiRootAceKeys'));
+  assert.ok(TEMPLATE.includes('GetBinaryForm'));
+  const step = /function Step-TargetRootBaseline[\s\S]*?\n}/.exec(TEMPLATE);
+  assert.ok(step, 'Step-TargetRootBaseline exists');
+  assert.equal(step[0].includes("Split('('"), false, 'no SDDL text comparison');
+  assert.ok(step[0].includes('$have -notcontains $_.key'), 'the baseline ACEs are compared in their binary form');
+  assert.ok(step[0].includes('$r.codes += @(Get-CiRootBaselineCodes $existed $path $missing)'), 'only a target root this run created is refused');
+  const decide = /function Get-CiRootBaselineCodes[\s\S]*?\n}/.exec(TEMPLATE);
+  assert.ok(decide && decide[0].includes('-not $existed'), 'the refusal decision names the two cases');
   assert.ok(TEMPLATE.indexOf('$null = Step-TargetRootBaseline') > 0);
   assert.ok(TEMPLATE.indexOf('$null = Step-TargetRootBaseline') < TEMPLATE.indexOf('$Stage = Step-Stage $buffers $StageSddl'), 'baseline before staging');
 });
@@ -120,12 +131,7 @@ test('the equality tools take the new root beside the old one and refuse a third
   const tools = {
     'reinstall/tools/file-locks.ps1': fsSync.readFileSync(path.join(R, 'reinstall', 'tools', 'file-locks.ps1'), 'utf8'),
     'reinstall/tools/upgrader-config.py': fsSync.readFileSync(path.join(R, 'reinstall', 'tools', 'upgrader-config.py'), 'utf8'),
-    'reinstall/tools/pause-old-resident.py': fsSync.readFileSync(path.join(R, 'reinstall', 'tools', 'pause-old-resident.py'), 'utf8'),
-    'reinstall/tools/export-role-image.ps1': fsSync.readFileSync(path.join(R, 'reinstall', 'tools', 'export-role-image.ps1'), 'utf8'),
-    'reinstall/rehearse.py': fsSync.readFileSync(path.join(R, 'reinstall', 'rehearse.py'), 'utf8'),
-    'reinstall/linux/tools/check-reinstall-history.py': fsSync.readFileSync(path.join(R, 'reinstall', 'linux', 'tools', 'check-reinstall-history.py'), 'utf8'),
     'reinstall/linux/finish-archive-import.py': fsSync.readFileSync(path.join(R, 'reinstall', 'linux', 'finish-archive-import.py'), 'utf8'),
-    'reinstall/launcher/expected-plan.ps1': fsSync.readFileSync(path.join(R, 'reinstall', 'launcher', 'expected-plan.ps1'), 'utf8'),
     'reinstall/launcher/finish-uninstall.ps1': fsSync.readFileSync(path.join(R, 'reinstall', 'launcher', 'finish-uninstall.ps1'), 'utf8'),
     'registration/export-node-registration.ps1': fsSync.readFileSync(path.join(R, 'registration', 'export-node-registration.ps1'), 'utf8'),
     'registration/export-node-registration.mjs': fsSync.readFileSync(path.join(R, 'registration', 'export-node-registration.mjs'), 'utf8')
@@ -135,4 +141,32 @@ test('the equality tools take the new root beside the old one and refuse a third
     assert.ok(text.includes('CluedIndependentCI'), `${name} still knows the old root`);
     assert.equal(/OtherIndependentCI|ThirdIndependentCI/.test(text), false, `${name} names no third root`);
   }
+});
+
+// delta1 r5 (review finding 3): the tools that name the old CI root only. Their "installed node under either CI root" constants were read
+// by nothing (the comparison stayed the old root alone); the constants are gone and each file says that the new root is left to delta2.
+// The export tool is in this list on purpose: it exports for the node installed under the old CI root and hands the template functions it
+// dot-sources that same root, so the target root it compares is the installed one.
+test('the tools that take the old CI root only say so and carry no second root that nothing reads', () => {
+  const tools = {
+    'reinstall/tools/pause-old-resident.py': { dead: /^ROOTS\s*=/m },
+    'reinstall/rehearse.py': { dead: /^ROOTS\s*=/m },
+    'reinstall/linux/tools/check-reinstall-history.py': { dead: /^WINDOWS_ROOTS\s*=/m },
+    'reinstall/launcher/expected-plan.ps1': { dead: /^\$roots\s*=/m },
+    'rollout/fleet/package-lifecycle.ps1': { dead: /^\$FleetCiRootCandidates\s*=/m },
+    'rollout/fleet/install.mjs': { dead: /\bKEPT_ROOT_PATH\b/ }
+  };
+  for (const [name, { dead }] of Object.entries(tools)) {
+    const text = fsSync.readFileSync(path.join(R, name), 'utf8');
+    assert.ok(text.includes('CluedIndependentCI'), `${name} knows the old root`);
+    assert.match(text, /delta2/, `${name} says that the new root is left to delta2`);
+    assert.equal(dead.test(text), false, `${name} carries no constant of a second root that nothing reads`);
+    assert.equal(/OtherIndependentCI|ThirdIndependentCI/.test(text), false, `${name} names no third root`);
+  }
+  // the export tool's target root is its carry parent: the Linux out directory it makes under there passes Set-FleetLinuxDirectories
+  const tool = fsSync.readFileSync(path.join(R, 'reinstall', 'tools', 'export-role-image.ps1'), 'utf8');
+  assert.equal(/WhimwrenIndependentCI/.test(tool), false, 'the export tool names one root only');
+  assert.equal(/^\$CiRoots\s*=/m.test(tool), false, 'no constant of a second root that nothing reads');
+  assert.ok(tool.includes('$InstalledRoot = $ResidentRoot; $InstalledCiRoot = $CarryParent; $TargetCiRoot = $CarryParent'), 'the template functions\' target root is the installed one');
+  assert.ok(tool.includes('$FleetFirstInstall = $false') && tool.includes('$CiSweepParents = @($InstalledCiRoot)') && tool.includes("$InstalledSpool = Join-Path $InstalledCiRoot 'formal-spool'"));
 });

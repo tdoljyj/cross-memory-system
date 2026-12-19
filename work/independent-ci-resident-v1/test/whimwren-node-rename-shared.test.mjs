@@ -256,14 +256,39 @@ test("delta1: the registration and the equality tools take the new root beside t
   assert.equal(resolveWindowsSourceManifest((f) => f === WINDOWS_SOURCE_MANIFEST_NEW), WINDOWS_SOURCE_MANIFEST_NEW);
   assert.equal(resolveWindowsSourceManifest((f) => f === WINDOWS_SOURCE_MANIFEST_OLD), WINDOWS_SOURCE_MANIFEST_OLD);
   assert.equal(resolveWindowsSourceManifest((f) => f.includes("ThirdIndependentCI")), null);
-  for (const rel of ["reinstall/tools/file-locks.ps1", "reinstall/tools/upgrader-config.py", "reinstall/tools/pause-old-resident.py",
-    "reinstall/tools/export-role-image.ps1", "reinstall/rehearse.py", "reinstall/linux/tools/check-reinstall-history.py",
-    "reinstall/linux/finish-archive-import.py", "reinstall/launcher/expected-plan.ps1", "reinstall/launcher/finish-uninstall.ps1",
+  for (const rel of ["reinstall/tools/file-locks.ps1", "reinstall/tools/upgrader-config.py",
+    "reinstall/linux/finish-archive-import.py", "reinstall/launcher/finish-uninstall.ps1",
     "registration/export-node-registration.ps1", "registration/export-node-registration.mjs"]) {
     const text = read(rel);
     assert.ok(text.includes("WhimwrenIndependentCI"), `${rel} knows the new root`);
     assert.ok(text.includes("CluedIndependentCI"), `${rel} still knows the old root`);
     assert.equal(/OtherIndependentCI|ThirdIndependentCI/.test(text), false, `${rel} names no third root`);
   }
+});
+
+// delta1 r5 (review finding 3): the tools that name the old CI root only. Their "installed node under either CI root" constants were read
+// by nothing; the constants are gone and each file says that dual acceptance of the new root is left to delta2. The export tool is here
+// on purpose: it exports for the node installed under the old CI root and gives the template functions it dot-sources that same root.
+test("delta1 r5: the old-root-only tools say the new root is left to delta2 and carry no constant of it", () => {
+  const tools = {
+    "reinstall/tools/pause-old-resident.py": /^ROOTS\s*=/m,
+    "reinstall/rehearse.py": /^ROOTS\s*=/m,
+    "reinstall/linux/tools/check-reinstall-history.py": /^WINDOWS_ROOTS\s*=/m,
+    "reinstall/launcher/expected-plan.ps1": /^\$roots\s*=/m,
+    "rollout/fleet/package-lifecycle.ps1": /^\$FleetCiRootCandidates\s*=/m,
+    "rollout/fleet/install.mjs": /\bKEPT_ROOT_PATH\b/
+  };
+  for (const [rel, dead] of Object.entries(tools)) {
+    const text = read(rel);
+    assert.ok(text.includes("CluedIndependentCI"), `${rel} knows the old root`);
+    assert.match(text, /delta2/, `${rel} says that the new root is left to delta2`);
+    assert.equal(dead.test(text), false, `${rel} carries no constant of a second root that nothing reads`);
+    assert.equal(/OtherIndependentCI|ThirdIndependentCI/.test(text), false, `${rel} names no third root`);
+  }
+  const tool = read("reinstall/tools/export-role-image.ps1");
+  assert.equal(/WhimwrenIndependentCI/.test(tool), false, "the export tool names one root only");
+  assert.equal(/^\$CiRoots\s*=/m.test(tool), false, "the export tool carries no constant of a second root that nothing reads");
+  assert.ok(tool.includes("$InstalledRoot = $ResidentRoot; $InstalledCiRoot = $CarryParent; $TargetCiRoot = $CarryParent"), "the template functions' target root is the installed one");
+  assert.ok(tool.includes("$FleetFirstInstall = $false") && tool.includes("$CiSweepParents = @($InstalledCiRoot)") && tool.includes("$InstalledSpool = Join-Path $InstalledCiRoot 'formal-spool'"));
 });
 

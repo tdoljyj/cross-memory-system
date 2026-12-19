@@ -43,8 +43,8 @@ def node_name(name, brand):
 
 BS = chr(92)
 ROOT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI', 'resident'])
-# B7-delta1 (task 489152fa): the installed root is under either CI root (new, or old); ROOT stays the old one (today's installed root).
-ROOTS = (ROOT, BS.join(['C:', 'ProgramData', 'WhimwrenIndependentCI', 'resident']))
+# B7-delta1 (task 489152fa): this tool still takes the old CI root only (ROOT, the default of --root). Dual acceptance of the new root (the
+# installed node under either CI root) is left to delta2; no second root is compared here yet.
 POWERSHELL = BS.join(['C:', 'Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'])
 SC = BS.join(['C:', 'Windows', 'System32', 'sc.exe'])
 CONTRACT = 'clued.independent-ci.reinstall-rehearsal/1'

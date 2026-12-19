@@ -596,11 +596,13 @@ function Step-HostHygiene {
   if ($foreign.Count) { throw ('ELEVATED_HOST_LOADED_USER_MODULE:' + ($foreign -join ',')) }
 }
 # B7-delta1 (task 489152fa): the target CI root's baseline. install-resident.ps1's parent-acl step requires the CI root to exist with the
-# reviewed DACL and its state-parent-acl step requires the CI root above state\ to exist; a reinstall runs no first-install-host.ps1. So
-# when the target CI root does not exist yet, this step makes it and its formal-spool (outgoing, incoming) and secrets with the same SDDLs
-# first-install-host.ps1's Get-CiRootDirectories uses (Get-CiRootSddl, Get-SecretDirectorySddl in its text form); when it already exists
-# (today: the installed CI root, since the target root is still the old root) nothing is created and only the DACLs are read back: every
-# baseline ACE must be there (the installed node's own appended ACEs are not refused). Runs before Step-Stage, never writes a node file.
+# reviewed DACL and its state-parent-acl step requires the CI root above state\ to exist; the fleet reinstall does run
+# windows\first-install-host.ps1 itself (bootstrap.ps1:3110, the -ResumePreservedConnection lanes), which makes or confirms these
+# directories. So when the target CI root does NOT exist yet, this step makes it and its formal-spool (outgoing, incoming) and secrets with
+# the same SDDLs first-install-host.ps1's Get-CiRootDirectories uses (Get-CiRootSddl, Get-SecretDirectorySddl), reads every directory back
+# by its binary ACEs and refuses a missing baseline ACE. When it already exists (today: every node, the target root being the installed old
+# root) nothing is created and nothing is refused: a baseline ACE that is not there is written into the report only, so a node of today is
+# never stopped by this step. Runs before Step-Stage, never writes a node file.
 function Get-CiRootBaselineSddl([string]$operatorSid, [string]$controllerSid) {
   $root = 'O:BAG:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x120080;;;' + $operatorSid + ')(A;OICI;0x1200a9;;;' + $controllerSid + ')'
   [ordered]@{
@@ -611,15 +613,40 @@ function Get-CiRootBaselineSddl([string]$operatorSid, [string]$controllerSid) {
     secrets = 'O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;' + $controllerSid + ')'
   }
 }
+# The ACEs of a SDDL in their binary form (type, flags, mask, SID: the whole ACE), what Get-DaclShape of install-resident.ps1 (:1063-1073)
+# and Test-SddlIs of first-install-host.ps1 (:295-305) compare. Never the SDDL text and never its D: flag section: Windows writes a DACL
+# back with the auto-inherited flag (D:P read as D:PAI), its ACEs reordered and its masks spelled its own way (FA or 0x1f01ff), none of
+# which changes what the DACL grants.
+function Get-CiRootAceKeys([string]$sddl) {
+  $raw = New-Object Security.AccessControl.RawSecurityDescriptor($sddl)
+  if ($null -eq $raw.DiscretionaryAcl) { throw 'CI_ROOT_BASELINE_NULL_DACL' }
+  @(foreach ($a in $raw.DiscretionaryAcl) {
+    $b = New-Object byte[] $a.BinaryLength; $a.GetBinaryForm($b, 0)
+    $k = [BitConverter]::ToString($b).Replace('-', '')
+    $t = $(if ($a -is [Security.AccessControl.CommonAce]) { [string]$a.AceQualifier + ';' + [int]$a.AceFlags + ';' + [string]$a.AccessMask + ';;;' + $a.SecurityIdentifier.Value } else { $k })
+    [ordered]@{ key = $k; text = $t }
+  })
+}
+# What a read-back does with baseline ACEs that are not there. Only a target CI root this run CREATED is refused (its directories were made
+# with exactly that SDDL a moment ago); a target CI root that already existed (today: every node) is only reported, never refused.
+function Get-CiRootBaselineCodes([bool]$existed, [string]$path, $missing) {
+  $codes = @()
+  if (-not $existed -and @($missing).Count -gt 0) { $codes += ('TARGET_ROOT_BASELINE_ACL_UNCONFIRMED:' + $path) }
+  $codes
+}
 function Step-TargetRootBaseline {
-  $r = [ordered]@{ targetCiRoot = $TargetCiRoot; existed = [bool]([IO.Directory]::Exists($TargetCiRoot)); created = @(); readback = @(); codes = @() }
+  $existed = [bool]([IO.Directory]::Exists($TargetCiRoot))
+  $r = [ordered]@{ targetCiRoot = $TargetCiRoot; existed = $existed; created = @(); readback = @(); missing = @(); codes = @() }
   $s = Get-CiRootBaselineSddl $OperatorSid $ControllerSid
+  # The operator's own write ACE on formal-spool\outgoing and formal-spool\incoming is the one install-resident.ps1's Get-CompanionSpoolSddl
+  # (:971-991, applied to both folders at :1717) moves to the companion account: on a companion node it is not there any more, so its
+  # absence is not a difference (the 3rd item of each entry lists the ACEs not required).
   $wanted = @(
-    @($TargetCiRoot, [string]$s['root']),
-    @((Join-Path $TargetCiRoot 'formal-spool'), [string]$s['spool']),
-    @((Join-Path $TargetCiRoot 'formal-spool\outgoing'), [string]$s['outgoing']),
-    @((Join-Path $TargetCiRoot 'formal-spool\incoming'), [string]$s['incoming']),
-    @((Join-Path $TargetCiRoot 'secrets'), [string]$s['secrets'])
+    @($TargetCiRoot, [string]$s['root'], @()),
+    @((Join-Path $TargetCiRoot 'formal-spool'), [string]$s['spool'], @()),
+    @((Join-Path $TargetCiRoot 'formal-spool\outgoing'), [string]$s['outgoing'], @('(A;OICI;0x1200a9;;;' + $OperatorSid + ')')),
+    @((Join-Path $TargetCiRoot 'formal-spool\incoming'), [string]$s['incoming'], @('(A;OICI;0x1301bf;;;' + $OperatorSid + ')')),
+    @((Join-Path $TargetCiRoot 'secrets'), [string]$s['secrets'], @())
   )
   foreach ($w in $wanted) {
     $path = [string]$w[0]; $sddl = [string]$w[1]
@@ -632,14 +659,17 @@ function Step-TargetRootBaseline {
     $r.readback += $path
     try {
       if (([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { $r.codes += ('TARGET_ROOT_BASELINE_REPARSE_REFUSED:' + $path); continue }
-      $acl = [IO.Directory]::GetAccessControl($path)
-      $want = New-Object Security.AccessControl.DirectorySecurity; $want.SetSecurityDescriptorSddlForm($sddl)
-      $have = $acl.GetSecurityDescriptorSddlForm('Access')
-      $missing = @([string]$want.GetSecurityDescriptorSddlForm('Access').Split('(') | Where-Object { $_ -and -not $have.Contains($_) })
-      if ($missing.Count) { $r.codes += ('TARGET_ROOT_BASELINE_ACL_UNCONFIRMED:' + $path) }
+      $have = @(Get-CiRootAceKeys ([IO.Directory]::GetAccessControl($path).GetSecurityDescriptorSddlForm('Access')) | ForEach-Object { $_.key })
+      $drop = @(foreach ($d in @($w[2])) { @(Get-CiRootAceKeys ('D:' + [string]$d))[0].key })
+      $missing = @(Get-CiRootAceKeys $sddl | Where-Object { ($drop -notcontains $_.key) -and ($have -notcontains $_.key) })
+      if ($missing.Count) {
+        foreach ($m in $missing) { $r.missing += ($path + ' ' + $m.text) }
+        $r.codes += @(Get-CiRootBaselineCodes $existed $path $missing)
+      }
     } catch { $r.codes += ('TARGET_ROOT_BASELINE_READBACK_FAILED:' + $path) }
   }
-  if ($r.codes.Count) { Write-Json 'target-root-baseline-report.json' $r; Stop-Launch (@($r.codes | Select-Object -Unique) -join ';') $r }
+  if ($r.codes.Count -or $r.missing.Count) { Write-Json 'target-root-baseline-report.json' $r }
+  if ($r.codes.Count) { Stop-Launch (@($r.codes | Select-Object -Unique) -join ';') $r }
   $Done.Add('target-root-baseline')
   $r
 }

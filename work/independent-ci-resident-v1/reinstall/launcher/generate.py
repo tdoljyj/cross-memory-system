@@ -178,7 +178,7 @@ LAUNCH_DIR = os.path.abspath(opt('--launch-dir', os.path.join(R4, 'launch-' + GE
 assert not os.path.exists(LAUNCH_DIR), ('LAUNCH_DIR_EXISTS_NEVER_REUSED', LAUNCH_DIR)
 
 TEMPLATE = os.path.join(HERE, 'template.ps1')
-TEMPLATE_SHA = 'de816d54171b82c2b9348cc7a09e8bca959bc4a56a0e80df4b0930f6acebd5d4'   # B7-delta1: installed/target root split, installed spool under the installed CI root
+TEMPLATE_SHA = '423bb78791b0ba211996b7bee7d97958d6cd3179d8e83db2b79a354e2357e1e8'   # B7-delta1 r5: target-root baseline refuses only a root it created; ACEs compared in binary form
 EXPECTED_PLAN = os.path.join(HERE, 'expected-plan.ps1')
 POWERSHELL = BS.join(['C:', 'Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'])
 LIVE_ROOT = BS.join(['C:', 'ProgramData', 'CluedIndependentCI', 'resident'])

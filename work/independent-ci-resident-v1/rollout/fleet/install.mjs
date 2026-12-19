@@ -957,9 +957,9 @@ export const RESIDENT_SERVICES = Object.freeze(['WhimwrenCIResident', 'WhimwrenC
 // its fingerprint here and hands it to install-resident.ps1, which places it; the directory is deleted once the install has run). The App
 // key and the ci-admission token the host preparation places itself, where every install finds them (install-resident.ps1 $SecretTargets).
 export const CREDENTIAL_FILES = Object.freeze({ upgradeToken: 'resident-upgrade.token', heartbeatToken: 'ci-node-heartbeat.token' });
-// B7-delta1: what an uninstall leaves beside a CI root (its kept root). The name is the same under either CI root; both prefixes are taken.
+// B7-delta1: what an uninstall leaves beside a CI root (its kept root): the leaf name, listed under the one CI root this file uses. A kept
+// root under either CI prefix (a path pattern) is left to delta2; nothing here reads a second prefix yet.
 export const KEPT_ROOT_NAME = /^resident-uninstalled-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$/;
-export const KEPT_ROOT_PATH = /^(?:[A-Za-z]:\\ProgramData\\(?:Clued|Whimwren)IndependentCI)\\resident-uninstalled-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$/;
 export const imageAssetOf = id => `role-image-${id}.tar.gz`;
 const NODE_PROFILE_KEYS = ['contract', 'nodeName', 'hostname', 'ownerSid', 'ownerProfileDirectory', 'controllerSid', 'runnerService', 'mutationMutex', 'wslDistribution'];
 const SIGNER_PEM = /^-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=\n-----END PUBLIC KEY-----\n$/;
