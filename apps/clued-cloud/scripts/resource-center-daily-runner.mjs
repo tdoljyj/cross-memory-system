@@ -162,11 +162,11 @@ export async function main(configPath, expectedHash, mode) {
 // an endpoint from a job. Fixed endpoints override any caller-owned options.
 export function createDailyNativeWriterToolHost(options) {
   return createResourceCenterGoogleDriveNativeWriterToolHost({ ...options,
-    authority_endpoint: "https://kooyumi.pixelgrav.com/v1/resource-center/authority",
-    writer_endpoint: "https://kooyumi.pixelgrav.com/v1/resource-center/write" });
+    authority_endpoint: "https://whimwren.com/v1/resource-center/authority",
+    writer_endpoint: "https://whimwren.com/v1/resource-center/write" });
 }
 export function createDailySettlementInspector(writer, fetchImpl = globalThis.fetch) {
-  return createResourceCenterWriteClient({ endpoint: "https://kooyumi.pixelgrav.com/v1/resource-center/write", binding_token: writer, fetch: fetchImpl,
+  return createResourceCenterWriteClient({ endpoint: "https://whimwren.com/v1/resource-center/write", binding_token: writer, fetch: fetchImpl,
     resolve_provider_identity: () => fail("DAILY_SETTLEMENT_READ_ONLY"), verify_postcondition: () => fail("DAILY_SETTLEMENT_READ_ONLY"), persist_recovery: () => fail("DAILY_SETTLEMENT_READ_ONLY") });
 }
 async function runWithCredentials(c, mode, secrets) {

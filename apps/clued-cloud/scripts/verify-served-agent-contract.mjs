@@ -8,7 +8,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { AGENT_CONTRACT_PATH, LEGACY_AGENT_CONTRACT_PATH } from '../worker/served-paths.mjs';
 
 export { AGENT_CONTRACT_PATH, LEGACY_AGENT_CONTRACT_PATH };
-export const PRODUCTION_ORIGIN = 'https://kooyumi.pixelgrav.com';
+export const PRODUCTION_ORIGIN = 'https://whimwren.com';
 const contractSource = new URL('../../../protocol/agent/agent-contract.md', import.meta.url);
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
 

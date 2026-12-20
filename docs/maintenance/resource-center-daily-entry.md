@@ -41,7 +41,7 @@ tool into the consumer. The only broker manifest is the two official schemas.
 ## Whimwren origin successor
 
 Current candidate bundles fix authority, write and committed-intent inspection
-to `https://kooyumi.pixelgrav.com`; renewal, status and stop use the same origin.
+to `https://whimwren.com`; renewal, status and stop use the same origin.
 There is no job-selected endpoint or fallback to the legacy domain. The dedicated
 `clued_rcb_`, `clued_rcw_` and `clued_rcr_` credentials and their protocols remain
 separate from MCP OAuth. A new MCP connection does not qualify this consumer.
