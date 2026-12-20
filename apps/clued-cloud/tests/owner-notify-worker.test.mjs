@@ -42,6 +42,7 @@ await build({
           "./storage-read-pdf-client":
             "export function createPdfExtractorCheckGate() {} export const PDF_EXTRACTOR_CHECK_PATH = '/check';",
           "./web-origin-routing.mjs": "export function routeStorageOrigin() {} export function routeWebOrigin() {}",
+          "./legacy-usage-count": "export function countLegacyOriginRequest() {}",
           "./oauth-origin.mjs":
             "export function selectOAuthOrigin(request, env) { return env; } export class OAuthOriginConfigurationError extends Error {}",
           "./scheduled-registry":
