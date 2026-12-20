@@ -101,7 +101,7 @@ would refuse (transaction control) is refused locally too, and one it accepts
 `supabase start` applies the chain inside the entry it already runs next, so
 the registered workflow files keep their bytes:
 
-- `clued-g4-database.yml`: `clued-g4-fresh-start.mjs --verify`, after it has
+- `whimwren-g4-database.yml`: `clued-g4-fresh-start.mjs --verify`, after it has
   proven the container is the run's own and before it compares the history.
   The comment above that step in the workflow ("start applies the full
   migration chain…") predates this and stays because the file is registered
@@ -121,7 +121,7 @@ files is a separate decision (P1-5), as is removing the test schema (P0-4).
 
 - **Offline, every pull request**: `npm run ledger:verify`
   (`scripts/migration-ledger.mjs verify`, a step of the `clued-cloud-tests`
-  check in `clued-required-tests.yml`, and `tests/migration-ledger.test.mjs` under `test:unit`). Every row
+  check in `whimwren-required-tests.yml`, and `tests/migration-ledger.test.mjs` under `test:unit`). Every row
   resolves to a file with the recorded md5 and length; every migration file up
   to the release baseline is carried by a row or listed under
   `repository_only`; every pending file is one `migrate` mode can apply; every

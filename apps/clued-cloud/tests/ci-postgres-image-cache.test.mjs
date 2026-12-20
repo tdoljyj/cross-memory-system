@@ -10,7 +10,7 @@ import test from 'node:test';
 const require=createRequire(import.meta.url);
 const YAML=require('yaml');
 const root=fileURLToPath(new URL('../../../',import.meta.url));
-const workflow='.github/workflows/clued-g4-database.yml';
+const workflow='.github/workflows/whimwren-g4-database.yml';
 const registry=JSON.parse(fs.readFileSync(path.join(root,'scripts/ci/clued-gated-proof-profiles.json'),'utf8'));
 const record=registry.workflows[workflow];
 // The registry stores workflow bytes as source_yaml_lines (clued-workflow-profile-codec); older records carry source_yaml.

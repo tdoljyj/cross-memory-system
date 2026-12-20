@@ -13,7 +13,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { loadPolicy, POLICY_PATH, readPolicy, STATE_VARIABLE } from "./merge-admission-policy.mjs";
+import { boardingWorkflowsOf, loadPolicy, POLICY_PATH, readPolicy, STATE_VARIABLE } from "./merge-admission-policy.mjs";
 import { RECOMMENDED_POLICY_TEXT } from "./merge-admission-policy.fixtures.mjs";
 import { SUITE_COMMANDS } from "./ci-required-selection.mjs";
 import { ADMISSION_MODES } from "./clued-work-admission.mjs";
@@ -31,7 +31,7 @@ test("policy file: the repository's file loads, and since step 2 it is the recom
 
 test("workflows: the admission and re-verification jobs read the state variable; the self-tests are split as intended", () => {
   const read = (name) => fs.readFileSync(path.join(ROOT, ".github", "workflows", name), "utf8");
-  const admission = read("clued-work-admission.yml");
+  const admission = read("whimwren-work-admission.yml");
   const admit = admission.slice(admission.indexOf("id: admit"), admission.indexOf("--mode required"));
   assert.ok(admit.includes(`${STATE_VARIABLE}: \${{ vars.WHIMWREN_MERGE_ADMISSION_STATE }}`));
   const post = admission.slice(admission.indexOf("- name: Post the result as the clued-admission App"), admission.indexOf("--mode app-check"));
@@ -44,7 +44,7 @@ test("workflows: the admission and re-verification jobs read the state variable;
   // no more (about 61 s per admission, the same tests twice). The S
   // admission-self-tests suite (each pull request head) carries them all before
   // the code can reach the default branch, the file's own test included.
-  assert.ok(!read("clued-work-admission.yml").includes("node --test"), "no self-test step before admission");
+  assert.ok(!read("whimwren-work-admission.yml").includes("node --test"), "no self-test step before admission");
   const suite = SUITE_COMMANDS["admission-self-tests"][0].argv;
   for (const file of ["scripts/ci/clued-work-admission.test.mjs", "scripts/ci/merge-admission-policy.test.mjs",
     "scripts/ci/clued-release-door.test.mjs", "scripts/runner/clued-runner-job-started.test.mjs"])
@@ -59,34 +59,40 @@ test("癸′: the boarding list, the workflows and the train's triggers name no 
   const { policy, errors } = readPolicy(ROOT);
   assert.deepEqual(errors, []);
   // 上车门清单：每一项都指向仓库里现有的工作流文件，文件里有这个名字的作业；没有 hosted- 脚手架作业名。
+  // B4 批三 PR-β：BOARDING_DEFAULT 的条目到 B8 仍写旧文件名（双认），运行按 BOARDING_WORKFLOW_ALIASES 归到新旧两个文件；
+  // 现役的只有新名那一个，所以按别名集合里存在的文件核对作业名。
+  const presentOf = (entry) => boardingWorkflowsOf(entry).filter((file) => fs.existsSync(path.join(ROOT, file)));
   for (const entry of policy.boarding) {
     assert.ok(!entry.job.startsWith("hosted-"), `boarding lists the scaffold job ${entry.job}`);
-    assert.ok(fs.existsSync(path.join(ROOT, entry.workflow)), `boarding names ${entry.workflow}, which is not in the repository`);
-    const names = [...fs.readFileSync(path.join(ROOT, entry.workflow), "utf8").matchAll(/^ {4}name: (.+)$/gm)].map((m) => m[1]);
-    assert.ok(names.includes(entry.job), `${entry.workflow} has no job named ${entry.job}`);
+    const present = presentOf(entry);
+    assert.ok(present.length > 0, `boarding names ${entry.workflow}, which is not in the repository`);
+    for (const file of present) {
+      const names = [...fs.readFileSync(path.join(ROOT, file), "utf8").matchAll(/^ {4}name: (.+)$/gm)].map((m) => m[1]);
+      assert.ok(names.includes(entry.job), `${file} has no job named ${entry.job}`);
+    }
   }
-  assert.deepEqual([...new Set(policy.boarding.map((entry) => entry.workflow))], [".github/workflows/clued-boarding.yml"]);
+  assert.deepEqual([...new Set(policy.boarding.flatMap(presentOf))], [".github/workflows/whimwren-boarding.yml"]);
   assert.deepEqual(policy.boarding.map((entry) => entry.check), ["gitleaks", "trivy", "contract-placement", "affected-tests"]);
   // 脚手架工作流不在仓库里；作业名以 hosted- 开头的只剩三个，都不是脚手架、不进任何清单：合入后迁移的计划作业与
-  // 自动发布的判停作业（whimwren-migrate-on-main.yml，发布路径；任务 57445713）与定向测试作业（clued-targeted-tests.yml，只派发）。
+  // 自动发布的判停作业（whimwren-migrate-on-main.yml，发布路径；任务 57445713）与定向测试作业（whimwren-targeted-tests.yml，只派发）。
   assert.ok(!fs.existsSync(path.join(workflows, "hosted-required.yml")), "hosted-required.yml is deleted");
   const files = fs.readdirSync(workflows).filter((file) => /\.ya?ml$/.test(file));
   const scaffoldJobs = files.flatMap((file) => [...fs.readFileSync(path.join(workflows, file), "utf8").matchAll(/^ {4}name: (hosted-.+)$/gm)]
     .map((m) => `${file}#${m[1]}`));
-  assert.deepEqual(scaffoldJobs, ["clued-targeted-tests.yml#hosted-targeted-tests", "whimwren-migrate-on-main.yml#hosted-migrate-plan",
-    "whimwren-migrate-on-main.yml#hosted-release-halt"]);
-  // 列车一拍的触发清单：旧名每个都是现有工作流的名字，其中没有 hosted-required。B4 批三 PR-α 先把三个 whimwren- 新名
-  // 一并列上（GitHub 允许列出暂不存在的工作流名），PR-β 改名后它们才有对应文件，在那之前允许不存在。
+  assert.deepEqual(scaffoldJobs, ["whimwren-migrate-on-main.yml#hosted-migrate-plan", "whimwren-migrate-on-main.yml#hosted-release-halt",
+    "whimwren-targeted-tests.yml#hosted-targeted-tests"]);
+  // 列车一拍的触发清单：里面没有 hosted-required。B4 批三 PR-α 先把三个 whimwren- 新名列上（GitHub 允许列出暂不存在的
+  // 工作流名）；PR-β 改名后它们就是现役工作流的 name，三个旧名不再是任何工作流的 name，作为双认并列保留到 B8。
   const train = fs.readFileSync(path.join(workflows, "whimwren-train-hosted.yml"), "utf8");
   const listed = /^ {2}workflow_run:\n {4}workflows: \[([^\]]+)\]$/m.exec(train)[1].split(",").map((name) => name.trim());
   const workflowNames = files.map((file) => /^name: (.+)$/m.exec(fs.readFileSync(path.join(workflows, file), "utf8"))?.[1]);
-  const pendingRename = ["whimwren-boarding", "whimwren-required-tests", "whimwren-required-tests-windows"];
+  const renamedTo = ["whimwren-boarding", "whimwren-required-tests", "whimwren-required-tests-windows"];
+  const oldNames = ["clued-boarding", "clued-required-tests", "clued-required-tests-windows"];
   for (const name of listed) {
-    if (pendingRename.includes(name)) continue;
+    if (oldNames.includes(name)) continue;
     assert.ok(workflowNames.includes(name), `the train waits for ${name}, which is no workflow's name`);
   }
-  assert.deepEqual(listed, ["kooyumi-work-admission", "clued-boarding", "clued-required-tests", "clued-required-tests-windows",
-    ...pendingRename]);
+  assert.deepEqual(listed, ["kooyumi-work-admission", ...oldNames, ...renamedTo]);
   // 没有工作流文件还提到脚手架。
   const mentions = files.filter((file) => fs.readFileSync(path.join(workflows, file), "utf8").includes("hosted-required"));
   assert.deepEqual(mentions, []);

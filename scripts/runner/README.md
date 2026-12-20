@@ -41,7 +41,7 @@ head.repo 为 null），即拒，不读 head、不查准入。其余规则不变
 
 `native-only-admission-v1`：改了工作流的 PR，钩子只认 App `5368905` 在本 head 上的
 Native `kooyumi-work-admission`（绑定、时效、当前 head 与重跑规则不变）。不再读
-`clued-work-admission.yml` 的工作流状态，也不再拿它的 `pull_request_target` 运行顶替：
+`whimwren-work-admission.yml` 的工作流状态，也不再拿它的 `pull_request_target` 运行顶替：
 那个工作流重新启用与否，自托管 runner 凭的都是同一份准入。每个作业少一次 GitHub 读取。
 下面 1.0.1 一节“`active` 保留旧规则”的说法由此作废。合入即发布（loader 从 main 读）。
 
@@ -156,10 +156,10 @@ A job starts only when its run is one of the following:
 - **On `main`:** a push, a schedule, `workflow_run`, `pull_request_target`, or a manual dispatch. A `pull_request_target` run counts only for a pull request into `main` (re-review 7, m1): it runs on `main`'s ref whatever the pull request's base, and a workflow may check out that base, which is the Agent's to edit when it is another branch.
 - **A pull request into `main` that changes no file under `.github/workflows/`.** Each workflow keeps its `admission-gate` job, which waits for the KooYomi admission of the pull request.
 - **A pull request into `main` that changes a workflow,** once the Native admission of the same event as the job's run has succeeded (`native-admission-no-wait-v1`).
-  - That admission is the newest `kooyumi-work-admission` check of App `5368905` on the exact head, with its Native external id, a summary naming this pull request only, started no earlier than 15 seconds before the job's run, and the pull request still open into `main` at that head. The legacy `clued-work-admission.yml` is not read, whether it is enabled or not.
+  - That admission is the newest `kooyumi-work-admission` check of App `5368905` on the exact head, with its Native external id, a summary naming this pull request only, started no earlier than 15 seconds before the job's run, and the pull request still open into `main` at that head. The admission workflow (`whimwren-work-admission.yml`; `clued-work-admission.yml` before the B4 rename) is not read, whether it is enabled or not.
   - The hook reads Native admission once, with pagination and transient retries for each request. A missing or incomplete check immediately refuses the job in "Set up runner" (exit 1 in enforcement mode). After admission succeeds, the resident lane can request "Re-run all jobs" for a gated run that ran nothing. `CLUED_RUNNER_HOOK_WAIT_SECONDS` (default 780) still bounds a re-run's heavy job wait for its own `admission-gate` job (see Re-runs).
   - An older success on the same head does not count: for example after a force-push back to an admitted commit, or a pull request closed and reopened (even within seconds). A newer refusal or pending check cannot be hidden by an older success.
-- **A manual dispatch on another branch of `clued-connection-authorization.yml`, `clued-g4-database.yml`, `information-flow-e2e.yml`, `clued-handover-external-qualification.yml` or `clued-handover-disposable-idle.yml`,** when the branch's `.github/workflows` directory is exactly `main`'s (same files, same object ids).
+- **A manual dispatch on another branch of `clued-connection-authorization.yml`, `whimwren-g4-database.yml`, `information-flow-e2e.yml`, `whimwren-handover-external-qualification.yml` or `whimwren-handover-disposable-idle.yml`,** when the branch's `.github/workflows` directory is exactly `main`'s (same files, same object ids).
   - A branch behind `main` must merge `main` first.
   - These workflows keep their dispatch gate, which needs a KooYomi admission run for the dispatched commit.
   - Other dispatchable workflows have no gate, so they run on `main` only.
@@ -172,7 +172,7 @@ While `CLUED_RUNNER_HOOK_ENFORCE` is not `true`, the check only prints a warning
 
 MergeAdmission v0.1 §8, Owner Decisions `77216370` and `1b93760d`. A re-run is run attempt 2 or later. It replays its run's own event and workflow files.
 
-- **`main`'s own runs** (push, schedule, `workflow_run`, `pull_request_target`, a manual dispatch on `main`) may be re-run, as before. That includes the admission workflow (`clued-work-admission.yml`). It runs `main`'s code and reads the pull request and `main` afresh every time, so it may be re-run without limit.
+- **`main`'s own runs** (push, schedule, `workflow_run`, `pull_request_target`, a manual dispatch on `main`) may be re-run, as before. That includes the admission workflow (`whimwren-work-admission.yml`). It runs `main`'s code and reads the pull request and `main` afresh every time, so it may be re-run without limit.
 - **A manual dispatch on another branch** is never re-run. Dispatch again.
 - **A pull request run** may be re-run only while the pull request is open, still into `main`, and its head is still the run's head (the hook reads the pull request from GitHub; any error refuses). Then:
   - The **`admission-gate` job** starts. The gate decides whether this attempt is within the policy's re-runs per head (the `reruns <n>` in the `clued-admission-verified` check's title).
@@ -244,7 +244,7 @@ The old hook's leftover copies and temporary files in `/opt/clued-runner-hook/` 
 
 With the loader, a hook merged into main is at once every runner's hook, and a broken one would refuse
 every job, the revert's required checks included. So a pull request that changes
-`scripts/runner/clued-runner-job-started*.mjs` gets one more required step in `clued-required-tests.yml`,
+`scripts/runner/clued-runner-job-started*.mjs` gets one more required step in `whimwren-required-tests.yml`,
 on a Linux and on a Windows runner: run the pull request's candidate hook with this job's real
 environment and App (`node <candidate> ` with `CLUED_RUNNER_HOOK_ENFORCE=false`, judging only), and
 require that it exits 0 and prints `clued-runner-hook: ALLOW` for this very job. A hook that crashes,

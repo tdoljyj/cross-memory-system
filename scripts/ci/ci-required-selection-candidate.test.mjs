@@ -53,8 +53,8 @@ const workflowCall = (file, pattern) => {
   assert.ok(match, `${file}: the selector call this test follows is not there`);
   return match[1].trim().split(/\s+/);
 };
-const LINUX_SELECT = () => workflowCall('.github/workflows/clued-required-tests.yml', /\n {10}node "\$selector" (--check ci-suites[^\n]*)\n/);
-const WINDOWS_RUN = () => workflowCall('.github/workflows/clued-required-tests-windows.yml',
+const LINUX_SELECT = () => workflowCall('.github/workflows/whimwren-required-tests.yml', /\n {10}node "\$selector" (--check ci-suites[^\n]*)\n/);
+const WINDOWS_RUN = () => workflowCall('.github/workflows/whimwren-required-tests-windows.yml',
   /\n {10}& node trusted\/scripts\/ci\/ci-required-selection\.mjs (--run-selected ci-suites --root candidate)(?: [^\n]*)?\n/);
 
 test('resident-node gives each allocated file its own command through both workflow entry points', (t) => {
@@ -111,7 +111,7 @@ test('a suite the pull request adds runs whole on both platforms: the Linux sele
     'scripts/ci/brand-new/a.test.mjs': passing('new suite a'), 'scripts/ci/brand-new/b.test.mjs': failing('new suite b') },
   path.join(workspace, 'candidate'));
 
-  // Linux (clued-required-tests.yml, ci-suites): the select step, called as the workflow calls it. PR L: it passes
+  // Linux (whimwren-required-tests.yml, ci-suites): the select step, called as the workflow calls it. PR L: it passes
   // --root candidate, so it reads the candidate's suite table and a suite the pull request adds runs on Linux as well.
   assert.deepEqual(LINUX_SELECT(), ['--check', 'ci-suites', '--root', 'candidate'],
     'the Linux select step must read the candidate suite table: node "$selector" --check ci-suites --root candidate');
@@ -121,7 +121,7 @@ test('a suite the pull request adds runs whole on both platforms: the Linux sele
   const suites = JSON.parse(/^suites=(.*)$/m.exec(readFileSync(output, 'utf8'))[1]);
   assert.equal(suites.at(-1), 'brand-new', `the new suite is selected after the trusted ones: ${suites.join(' ')}`);
 
-  // Windows (clued-required-tests-windows.yml, ci-suites-windows): --run-selected with the workflow's arguments selects as
+  // Windows (whimwren-required-tests-windows.yml, ci-suites-windows): --run-selected with the workflow's arguments selects as
   // selectWithCandidate does (its main calls exactly that), then runs each selected suite as --run does.
   const [mode, check, ...rest] = WINDOWS_RUN();
   assert.deepEqual([mode, check, ...rest], ['--run-selected', 'ci-suites', '--root', 'candidate']);
