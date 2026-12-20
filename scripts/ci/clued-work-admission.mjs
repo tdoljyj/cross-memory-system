@@ -5,7 +5,7 @@
 //   --mode required   the unfiltered `kooyumi-work-admission` check on every PR
 //   --mode gate       the `admission-gate` job that heavy self-hosted workflows
 //                     run first; they `needs:` it and run only on admitted=true.
-//                     It does not call Clued and holds no Clued token: it reads
+//                     It does not call Whimwren and holds no Whimwren token: it reads
 //                     the result of the trusted required check (see gate())
 //   --mode dispatch-admit
 //                     the `clued-work-admission-dispatch` run on the default
@@ -33,9 +33,9 @@
 // The following full verification still checks the current generation,
 // scope, paths, head, role, Owner approval and all existing CI limits.
 //
-// The required and reverify modes ask Clued whether the PR's work claim admits
+// The required and reverify modes ask Whimwren whether the PR's work claim admits
 // the PR's head, base and changed files: whimwren_work_verify_v1, called on
-// the Clued database's PostgREST endpoint with the public publishable key and
+// the Whimwren database's PostgREST endpoint with the public publishable key and
 // the SHA-256 of the read-only Binding token in CLUED_CONTEXT_READ_TOKEN. The
 // database resolves the Binding and its scope itself, exactly as it does for
 // the Worker. The public /mcp route cannot be used here: in production it is
@@ -134,11 +134,11 @@ export async function executionEpochCurrent(fetchImpl, env, workspace, input) {
     method: "POST", signal: AbortSignal.timeout(10000), headers: { apikey: config.key, authorization: `Bearer ${config.key}`, "content-type": "application/json" },
     body: JSON.stringify({ p_token_hash: null, p_input: { action: "execution_current", ...input } }),
   });
-  if (response.status !== 200) throw new Error(`Clued execution epoch unavailable (${response.status})`);
+  if (response.status !== 200) throw new Error(`Whimwren execution epoch unavailable (${response.status})`);
   const result = await response.json();
   if (result?.status !== "ok" || typeof result.guard_required !== "boolean"
     || (result.guard_required && typeof result.epoch_current !== "boolean"))
-    throw new Error("Clued execution epoch observation is invalid");
+    throw new Error("Whimwren execution epoch observation is invalid");
   return !result.guard_required || result.epoch_current === true;
 }
 const CLAIM_TRAILER = /^Clued-Work-Claim:[ \t]*([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})[ \t]*$/m;
@@ -324,7 +324,7 @@ export async function githubPaged(fetchImpl, env, route, key) {
 }
 
 // Task 6c49037d (PLAN-ci-transient-self-recover-20261205 §2, §3): the one bounded retry of a passing fault, shared by the
-// GitHub reads (withGithubReadRetry) and the Clued calls whose server side may be sent again (cluedRpc, CLUED_RETRY_CALLS).
+// GitHub reads (withGithubReadRetry) and the Whimwren calls whose server side may be sent again (cluedRpc, CLUED_RETRY_CALLS).
 // A passing fault is a network failure or timeout (fetch rejected with a TypeError or a TimeoutError; an abort or any
 // refusal of the caller's own is thrown at once) or an answer 408, 429, 500, 502, 503 or 504. Three attempts in all, 1s
 // then 2s apart (the AWS SDK standard mode's default count); a 429 or 503 that names Retry-After (RFC 9110 §10.2.3) waits
@@ -1732,7 +1732,7 @@ export async function prepush(argv) {
 // secrets, point admission at another server or give a self-hosted workflow a
 // schedule. A pull request that changes any PROTECTED_PATHS entry is admitted
 // only with an Owner Grant of repo.protected_change on its exact head commit
-// (OwnerCredential §6.3), asked of Clued's admission door with the admission
+// (OwnerCredential §6.3), asked of Whimwren's admission door with the admission
 // Binding. Always enforced (until Merge Admission step 6 the Owner's switch
 // CLUED_OWNER_REVIEW_ENFORCE could reduce it to a notice).
 // Re-review 8, MAJOR-1/2: the decision is by path only. Reading a workflow's
@@ -1884,7 +1884,7 @@ export async function ownerReviewDoor(fetchImpl, env, repository, headSha, works
 const DEFAULT_CONFIRM_ORIGIN = "https://kooyumi.pixelgrav.com";
 
 // ---------------------------------------------------------------------------
-// Clued database RPC (PostgREST, publishable key, Binding token hash).
+// Whimwren database RPC (PostgREST, publishable key, Binding token hash).
 
 export function sha256Hex(value) {
   return createHash("sha256").update(value, "utf8").digest("hex");
@@ -1919,10 +1919,10 @@ export async function verifyClaim(fetchImpl, env, args, workspace) {
     return { kind: "refused", detail };
   }
   if (response.status !== 200 || !body || typeof body !== "object") {
-    throw new Error(`Clued ${VERIFY_RPC} returned ${detail}`);
+    throw new Error(`Whimwren ${VERIFY_RPC} returned ${detail}`);
   }
   if (body.status === "rejected") return { kind: "refused", detail: `${response.status}: error_code=${body.error_code ?? "unknown"}` };
-  if (body.verdict !== "ADMITTED" && body.verdict !== "REJECTED") throw new Error(`Clued ${VERIFY_RPC} returned no verdict (${detail}).`);
+  if (body.verdict !== "ADMITTED" && body.verdict !== "REJECTED") throw new Error(`Whimwren ${VERIFY_RPC} returned no verdict (${detail}).`);
   return { kind: "verdict", verdict: body.verdict, reasons: Array.isArray(body.reasons) ? body.reasons : [], payload: body };
 }
 
@@ -2396,14 +2396,14 @@ async function evaluateCore({ env, event, eventName, fetchImpl, workspace, withS
     }
     if (result.kind !== "verdict") {
       const what = result.kind === "rpc_unavailable" ? `${VERIFY_RPC} is not deployed (${result.detail})`
-        : result.kind === "refused" ? `Clued refused the verification request (${result.detail})`
+        : result.kind === "refused" ? `Whimwren refused the verification request (${result.detail})`
           : `the verification is unavailable (${result.detail})`;
       if (claimAdvisory) {
         outcome.notices.push(`claim_advisory_unverified: ${what}`);
       } else if (result.kind === "rpc_unavailable") {
-        throw new Error(`Clued ${VERIFY_RPC} is not deployed (${result.detail}); admission cannot be verified.`);
+        throw new Error(`Whimwren ${VERIFY_RPC} is not deployed (${result.detail}); admission cannot be verified.`);
       } else {
-        throw new Error(`Clued refused the verification request (${result.detail}).`);
+        throw new Error(`Whimwren refused the verification request (${result.detail}).`);
       }
     } else {
       verified = result;
@@ -2547,7 +2547,7 @@ export function mergeSlotRef(repository, branch) {
 }
 
 // states: held, not_needed (the head does not contain the tip), not_reported
-// (the Clued service predates merge slots), missing. A pull request admitted
+// (the Whimwren service predates merge slots), missing. A pull request admitted
 // with no verified claim (work_claim: advise) holds no slot (claimless).
 // evaluate() adds not_required (merge_slot: advise) and auto_merge_forbidden
 // (frozen with auto-merge on).
@@ -2591,8 +2591,8 @@ export function mergeSlotCheck({ admitted, state, ref, until, tip, claimId, bran
       return { success: true, title: `Not needed: the branch does not contain ${target}'s tip`,
         summary: `This head does not contain ${tip ? `\`${tip}\`` : `the tip of ${target}`}, so GitHub does not let it merge yet. Take \`${slot}\` before you bring ${target} in for the final run.` };
     case "not_reported":
-      return { success: true, title: "Not checked: Clued does not report merge slots yet",
-        summary: "The Clued service does not report merge_slot_until yet (migration 20261006120000 is not applied), so the merge slot is not checked." };
+      return { success: true, title: "Not checked: Whimwren does not report merge slots yet",
+        summary: "The Whimwren service does not report merge_slot_until yet (migration 20261006120000 is not applied), so the merge slot is not checked." };
     case "missing":
       return { success: false, title: "Merge slot not held",
         summary: `This head contains the tip of ${target}, so it could merge now, and only the session holding the merge slot may merge. `
@@ -2653,7 +2653,7 @@ async function rejudge({ env, fetchImpl, now, pr, outcome, result }) {
   const label = outcome.admission_mode && outcome.admission_mode.label;
   // A transient Owner review door leaves both checks as they are (review MINOR-2).
   if (outcome.owner_review && outcome.owner_review.kind === "transient") {
-    throw new Error(`Clued's Owner review door is unavailable (${outcome.reasons.join("; ")}); the checks stay as they are until the next run`);
+    throw new Error(`Whimwren's Owner review door is unavailable (${outcome.reasons.join("; ")}); the checks stay as they are until the next run`);
   }
   const verdict = outcome.verdict ?? (outcome.admitted ? "ADMITTED" : "NOT ADMITTED");
   const admission = await postAppCheck({
@@ -2719,7 +2719,7 @@ async function reverifyCore({ env, fetchImpl, workspace, now = () => Date.now(),
       // The Owner review runs only on an otherwise admitted pull request, so a
       // transient door error is the only thing standing against it (re-review 10, NIT).
       if (outcome.owner_review && outcome.owner_review.kind === "transient") {
-        throw new Error(`Clued's Owner review door is unavailable (${outcome.reasons.join("; ")}); the check stays as it is until the next run`);
+        throw new Error(`Whimwren's Owner review door is unavailable (${outcome.reasons.join("; ")}); the check stays as it is until the next run`);
       }
       const verdict = `RE-VERIFIED: ${outcome.verdict ?? "NOT ADMITTED"}${label ? ` [${label}]` : ""}`;
       const posted = await postAppCheck({
@@ -2784,8 +2784,8 @@ export function renderReverifySummary(result) {
 
 // ---------------------------------------------------------------------------
 // Gate. The admission-gate jobs run inside `pull_request` workflows, whose
-// workflow file and checkout come from the PR, so they must not hold the Clued
-// token. They do not ask Clued. They read the verdict of the trusted check:
+// workflow file and checkout come from the PR, so they must not hold the Whimwren
+// token. They do not ask Whimwren. They read the verdict of the trusted check:
 // the kooyumi-admission-verified check of the clued-admission App that main's
 // admission run of the same event posts on this head (eventAdmissionCheck
 // below); only main's admission run can post it, so neither a look-alike job in a PR workflow nor an admission run of
@@ -2843,12 +2843,12 @@ export const INDEPENDENT_GATE_WAIT_CEILING_SECONDS = 780;
 // The gate waits for the node admission only when the hosted check says one is coming (its mode line: node-shadow=expected, or the
 // unfinished check), within the wait of the independent source; hosted mode with no node waits for nothing.
 export const EITHER_GATE_SOURCE = "either-admission";
-// The admission mode (§4.2): one fact Clued holds, with a generation that grows on every turn. The hosted admission asks for it
+// The admission mode (§4.2): one fact Whimwren holds, with a generation that grows on every turn. The hosted admission asks for it
 // before it posts, through the verify endpoint (PR-甲, migration 20261130120000_admission_mode_v1, ci_admission_inquiry_v1):
 //   whimwren_work_verify_v1 { action: "admission_mode", scope: "project:<id>", repository_id, [pr, head_sha, [claim_id, claim_fence,
 //     execution_epoch]], [rejudged: [head_sha]], [visibility] }
 //     -> { status: "ok", admission_mode, mode_generation, node_admission, ask_again_at?, rejudge: [{ pr, head_sha, mode_generation, mode }] }
-//        node_admission "leased" | "issued": a node is admitting this head. ask_again_at: ask again then (Clued counts the lease
+//        node_admission "leased" | "issued": a node is admitting this head. ask_again_at: ask again then (Whimwren counts the lease
 //        cycles in which nobody claimed this head's node admission by being asked, and turns the mode back itself).
 //        rejudge: the in-flight heads this generation has not judged yet; rejudged: the heads of it that are done.
 // Fail closed (review of a2040e3ae): only an answer with status ok and a mode is a mode. A refusal, a service that does not know the
@@ -3073,7 +3073,8 @@ function checkFor(check, head, prNumber) {
   const externalId = String(check?.external_id ?? '');
   const match = EXTERNAL_ID.exec(externalId);
   return positive(check?.id) && check.name === APP_CHECK_NAME && check.app?.id === APP_ID &&
-    check.app?.slug === 'clued-admission' && check.head_sha === head &&
+    // Whimwren 改名（B8-Q1）：App id 已是主键，slug 只作别名、新旧都认（clued-admission → whimwren-admission）。
+    ['clued-admission', 'whimwren-admission'].includes(check.app?.slug) && check.head_sha === head &&
     match !== null && match[0] === externalId && positive(prNumber) &&
     Number(match[1]) === prNumber && positive(Number(match[2]));
 }
@@ -3563,7 +3564,7 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
 //
 //   1. Dispatch clued-work-admission-dispatch.yml on the default branch with
 //      inputs workflow (one of DISPATCH_GATED_WORKFLOWS), ref and claim_id.
-//      That run holds the Clued token (clued-admission environment), verifies
+//      That run holds the Whimwren token (clued-admission environment), verifies
 //      the claim and names itself "admit <workflow> <ref> <claim_id>".
 //   2. Dispatch the heavy workflow on that ref with admission_run_id = the
 //      run id of step 1. Its admission-gate (no token) reads that run and
@@ -3842,8 +3843,8 @@ async function dispatchAdmitCore({ env, fetchImpl, workspace }) {
   // admitted, which the heavy workflow's gate compares with its own commit.
   const verified = await verifyClaim(fetchImpl, env, { scope, claim_id: claimId, head_sha: commit.sha,
     ci_dispatch: true, repository: env.GITHUB_REPOSITORY, target_branch: ref, workflow }, workspace);
-  if (verified.kind === "rpc_unavailable") throw new Error(`Clued ${VERIFY_RPC} is not deployed (${verified.detail}).`);
-  if (verified.kind === "refused") throw new Error(`Clued refused the verification request (${verified.detail}).`);
+  if (verified.kind === "rpc_unavailable") throw new Error(`Whimwren ${VERIFY_RPC} is not deployed (${verified.detail}).`);
+  if (verified.kind === "refused") throw new Error(`Whimwren refused the verification request (${verified.detail}).`);
   outcome.verdict = verified.verdict;
   outcome.reasons.push(...verified.reasons);
   outcome.dispatch_admission = closeNativeDispatchVerdict(verified.payload,{scope,claim_id:claimId,head_sha:commit.sha,repository:env.GITHUB_REPOSITORY,target_branch:ref,workflow});
@@ -4124,8 +4125,8 @@ export async function postAppCheck(args) {
 }
 
 // PLAN-cicd-endstate-s6-s8-20261130 §14 (S9): the visibility of the repository as the event of this run has it
-// (github.event.repository.visibility), reported to Clued with every read of the mode: "public" | "private", or null when the
-// event does not say (Clued then keeps hosted).
+// (github.event.repository.visibility), reported to Whimwren with every read of the mode: "public" | "private", or null when the
+// event does not say (Whimwren then keeps hosted).
 export function repositoryVisibility(env) {
   const named = String(env.ADMISSION_REPOSITORY_VISIBILITY ?? "").trim();
   if (named === "public" || named === "private") return named;
@@ -4138,7 +4139,7 @@ export function repositoryVisibility(env) {
   }
 }
 
-// Whom the mode is asked about: the scope of the claim of this pull request (global when it has none; Clued tells the mode by the
+// Whom the mode is asked about: the scope of the claim of this pull request (global when it has none; Whimwren tells the mode by the
 // repository id), the repository, and, for the admission of one head, the head and the claim the node admission would be for.
 // null only when the workflow does not hand a scope to this step at all (ADMISSION_SCOPE undefined: before PR-戊 2 the mode is not
 // part of the run). Throws when the scope is no scope or the repository id is missing: nobody to ask about is unread as well.
@@ -4162,7 +4163,7 @@ export function admissionModeSubject(env, { headSha = null, prNumber = null } = 
   return subject;
 }
 
-// PLAN-cicd-endstate-s6-s8-20261130 §4.2, PR-戊 2: the admission mode as Clued holds it now (see ADMISSION_MODE_ACTION). null only for
+// PLAN-cicd-endstate-s6-s8-20261130 §4.2, PR-戊 2: the admission mode as Whimwren holds it now (see ADMISSION_MODE_ACTION). null only for
 // a null subject (admissionModeSubject). rejudged: the listed heads that are done. Throws whenever the answer is not a mode.
 export async function readAdmissionMode({ env, fetchImpl, workspace = env.GITHUB_WORKSPACE, subject, now = () => Date.now(), rejudged = [] }) {
   if (!subject) return null;
@@ -4222,7 +4223,7 @@ export async function postModeAdmission({ env, fetchImpl, now = () => Date.now()
 // judged now (judge; by default the admission's own evaluation) and gets the completed check. Node mode: the unfinished check
 // over whatever green stood there. Done is read off the head itself: its newest hosted admission naming the pull request carries
 // this mode and generation, so a lost settlement or two runs at once post nothing twice. The heads that are done are then told to
-// Clued in one more inquiry (rejudged; subject: the project and the repository).
+// Whimwren in one more inquiry (rejudged; subject: the project and the repository).
 export async function clearAdmissionRejudge({ env, fetchImpl, now = () => Date.now(), workspace = env.GITHUB_WORKSPACE, readPolicyFile, observation_recorder, mode, judge, subject = null }) {
   const repository = env.GITHUB_REPOSITORY;
   judge ??= ({ pr }) => evaluate({ env, event: { pull_request: pr }, eventName: "pull_request_target", fetchImpl, workspace, withSummary: false,
@@ -4244,7 +4245,7 @@ export async function clearAdmissionRejudge({ env, fetchImpl, now = () => Date.n
         if (!outcome || outcome.verdict === "PR_NOT_OPEN") row.done = "stale";
         else {
           // A transient Owner review door is no verdict: the entry stays for the next run.
-          if (outcome.owner_review && outcome.owner_review.kind === "transient") throw new Error(`Clued's Owner review door is unavailable (${(outcome.reasons ?? []).join("; ")})`);
+          if (outcome.owner_review && outcome.owner_review.kind === "transient") throw new Error(`Whimwren's Owner review door is unavailable (${(outcome.reasons ?? []).join("; ")})`);
           const label = outcome.admission_mode && outcome.admission_mode.label;
           const verdict = outcome.verdict ?? (outcome.admitted ? "ADMITTED" : "NOT ADMITTED");
           const posted = await postModeAdmission({ env, fetchImpl, now, observation_recorder, admissionMode: mode, headSha: entry.head_sha,
@@ -4300,7 +4301,7 @@ export async function appCheck({ env, fetchImpl, now = () => Date.now(), observa
     summary: `kooyumi-work-admission ${success ? "admitted" : "did not admit"} this head (run ${env.GITHUB_RUN_ID ?? "?"})${mode ? ` in mode ${mode}` : ""}.`,
   });
   result.admission_mode = admissionMode ? { mode: admissionMode.mode, generation: admissionMode.generation } : null;
-  // The lease cycles nobody claimed are counted by asking again as long as Clued says so; then the list of the generation that
+  // The lease cycles nobody claimed are counted by asking again as long as Whimwren says so; then the list of the generation that
   // is current by then is cleared. The check of this head is posted already: a failure here is said and left to the next run
   // (every pull request event, the hourly re-verification, every push to main).
   if (admissionMode && result.posted) {
@@ -4343,7 +4344,7 @@ export async function resolvePullRequestBinding(fetchImpl, env, pr,
     } });
 }
 
-// Task 6c49037d (PLAN-ci-transient-self-recover-20261205 §1.3, §3.2): the Clued calls ("<rpc>#<action>") whose server side
+// Task 6c49037d (PLAN-ci-transient-self-recover-20261205 §1.3, §3.2): the Whimwren calls ("<rpc>#<action>") whose server side
 // may be sent again, each with its evidence. Only these go through withTransientRetry, the same request body each time.
 // Everything else is sent once: the hosted train's calls (its next tick asks again; except role_probe and work_pending, which
 // hostedRpcPort in clued-train-hosted.mjs replays), the admission mode read (the migrations define no admission_mode action of
@@ -4378,11 +4379,11 @@ export const HOSTED_IDENTITY_RPCS = Object.freeze(["whimwren_owner_grant_admissi
 const HOSTED_IDENTITY_ABSENT_STATUSES = Object.freeze([404, 405]);
 const hostedIdentityProofs = new Map();
 let hostedIdentityNoted = "";
-// One line per run and path: which credential the Clued calls used.
+// One line per run and path: which credential the Whimwren calls used.
 function noteCredentialPath(text) {
   if (hostedIdentityNoted === text) return;
   hostedIdentityNoted = text;
-  process.stderr.write(`clued credential path: ${text}\n`);
+  process.stderr.write(`whimwren credential path: ${text}\n`);
 }
 async function hostedIdentityProof(fetchImpl, env) {
   let requestUrl;
@@ -4608,7 +4609,7 @@ export async function main(argv = process.argv.slice(2), env = process.env, fetc
 // longer holds the ci-admission role (for example after a rotation moved the
 // role to a new token), names the secret to update instead of only the code.
 export const ADMISSION_TOKEN_HINT = "Fix: set the clued-admission environment secret CLUED_ADMISSION_CLUED_TOKEN "
-  + "to the token of the Binding that holds the ci-admission role (Clued /oauth/connections). "
+  + "to the token of the Binding that holds the ci-admission role (Whimwren /oauth/connections). "
   + "A rotation moves the role to the new token at once; update the secret with the new token.";
 export function withTokenHint(text) {
   return /CLUED_CONTEXT_READ_TOKEN is not set|admission_binding_required/.test(text)

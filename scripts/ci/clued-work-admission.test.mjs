@@ -4277,6 +4277,16 @@ test('independent gate wires the exact event through route and rechecks executio
  const f=fixture();const r=await gate({...f,eventName:'pull_request'});assert.deepEqual([r.admitted,r.automation_self_hosted],[true,true]);assert.equal(f.epochReads,2);
  const stale=fixture();stale.staleSecondEpoch=true;const refused=await gate({...stale,eventName:'pull_request'});assert.equal(refused.admitted,false);assert.equal(refused.automation_self_hosted,false);assert.deepEqual(refused.reasons,['work_claim_execution_epoch_stale']);
 });
+// B8-Q1（Whimwren 改名）：checkFor 的 App slug 只作别名，新旧都认（App id 才是主键）；陌生 slug 仍拒。
+test('B8-Q1：checkFor 认新 slug whimwren-admission，陌生 slug 仍拒', async () => {
+  const renamed = legacyFixture();
+  for (const c of [renamed.current, renamed.prior]) c.app = { id: 5164952, slug: 'whimwren-admission' };
+  const r = await qualifyTrustedAutomationRoute(renamed);
+  assert.equal(r.qualified, true, JSON.stringify(r));
+  const stranger = legacyFixture();
+  for (const c of [stranger.current, stranger.prior]) c.app = { id: 5164952, slug: 'other-app' };
+  assert.equal((await qualifyTrustedAutomationRoute(stranger)).qualified, false);
+});
 test('Native proof cannot qualify through an undeclared source',async()=>{
  const f=fixture();delete f.env.CLUED_ADMISSION_GATE_SOURCE;assert.equal((await qualifyTrustedAutomationRoute(f)).qualified,false);
 });
