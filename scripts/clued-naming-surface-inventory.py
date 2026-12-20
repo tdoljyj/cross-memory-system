@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate a fail-closed inventory of Clued naming surfaces.
+"""Generate a fail-closed inventory of Whimwren (formerly Clued) naming surfaces.
 
 This tool is intentionally read-only. It inventories tracked repository paths,
 machine identifiers, version/stage tokens, path-normalization collisions, and
@@ -54,7 +54,7 @@ MACHINE_PATH_PREFIXES = (
     "apps/", "packages/", "adapters/", "plugins/",
 )
 
-URN_RE = re.compile(r"\burn:clued:[A-Za-z0-9._~:/#?=&%+\-]+")
+URN_RE = re.compile(r"\burn:(?:clued|whimwren):[A-Za-z0-9._~:/#?=&%+\-]+")
 CLUED_TOKEN_RE = re.compile(
     r"\bclued(?:[.@:/_-][A-Za-z0-9][A-Za-z0-9._@:/+\-]*)+", re.IGNORECASE
 )
@@ -939,7 +939,7 @@ class GitHubClient:
                 "Accept": "application/vnd.github+json",
                 "Authorization": f"Bearer {self.token}",
                 "X-GitHub-Api-Version": "2022-11-28",
-                "User-Agent": "clued-naming-surface-inventory/1",
+                "User-Agent": "whimwren-naming-surface-inventory/1",
             },
         )
         try:
