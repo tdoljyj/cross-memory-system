@@ -234,6 +234,9 @@ def expected_manifest_paths():
     for p in BASE.rglob('*'):
         if p.is_file() and p.name!='SHA256SUMS.json':
             paths.add(p.relative_to(ROOT).as_posix())
+    # B8-A2/A3: archived m0 evidence stays bound by the manifest.
+    for p in (ROOT/'archive/development/contracts/model-program/m0').rglob('*'):
+        if p.is_file(): paths.add(p.relative_to(ROOT).as_posix())
     paths.update({
         '.github/workflows/model-program-m0.yml',
         'scripts/model-program/validate_m0_foundation.py',
@@ -297,7 +300,13 @@ def main():
     term=readiness['terminal_phase2']
     if readiness['status']!='PASS' or term['result']!='PASS' or term['receipt_revoked'] or term['current_head_revoked'] or term['active_ga_id'] is not None or term['pending_budget_sequence'] is not None:
         fail('pre-M0 receipt/currentness readback failed')
-    readback=load(BASE/'evidence/ReadinessSourceLockVerification.json')
+    # B8-A2/A3: m0/evidence/** 已挪到 archive/development/contracts/model-program/m0/evidence/**；
+    # 照 validate_m1_package_profile.py:18-22 的兜底读法，先新位置、再 archive。
+    ARCHIVED_M0=ROOT/'archive/development/contracts/model-program/m0'
+    for _base in (ARCHIVED_M0,BASE):
+        _candidate=_base/'evidence/ReadinessSourceLockVerification.json'
+        if _candidate.is_file(): break
+    readback=load(_candidate)
     if readback['mismatch_count']!=0 or readback['result']!='PASS_STATIC_READBACK': fail('M0-13 readiness source-lock verification not PASS')
     observed={x['id']:(x['expected_sha256'],x['observed_sha256'],x['result']) for x in readback['verified_typed_inputs']}
     if set(observed)!=set(x['id'] for x in lock['required_typed_inputs']): fail('M0-13 typed input set mismatch')
