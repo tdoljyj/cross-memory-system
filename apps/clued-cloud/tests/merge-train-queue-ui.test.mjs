@@ -101,7 +101,7 @@ test('signed out: no calls, a link to sign in', async t => {
   f.emit('INITIAL_SESSION', null);
   assert.equal(f.calls.length, 0);
   assert.equal(f.trainCalls.length, 0);
-  assert.ok(f.text().includes('登录 BeamingFace'));
+  assert.ok(f.text().includes('登录 Whimwren'));
 });
 
 test('the page has no ordering switch and no setting text; it never goes through a Worker route', async t => {
