@@ -24,6 +24,29 @@ test('terms page shows the last-updated date and both languages', () => {
   assert.ok(source.includes('最后更新：2026-12-20') && source.includes('Last updated: 2026-12-20'));
 });
 
+test('pages pass data to LegalShell, never functions: sections= and no => inside the tag', () => {
+  const CLOSE = '</LegalShell>';
+  for (const key of ['privacy', 'terms']) {
+    const source = read(files[key]);
+    const start = source.indexOf('<LegalShell');
+    assert.ok(start >= 0, key);
+    const rest = source.slice(start);
+    const closing = rest.indexOf(CLOSE);
+    const selfClosing = rest.indexOf('/>');
+    const end = closing >= 0 ? start + closing + CLOSE.length : start + selfClosing + 2;
+    assert.ok(end > start, key);
+    const tag = source.slice(start, end);
+    assert.ok(!tag.includes('=>'), key);
+    assert.ok(tag.includes('sections='), key);
+  }
+});
+
+test('privacy page states the no-human-reading rule in both languages', () => {
+  const source = read(files.privacy);
+  assert.ok(source.includes('除非你明确同意、为安全调查或排障所必需、或法律要求，我们不会人工查看你通过 Google 授权提供的数据。'));
+  assert.ok(source.includes('We do not let humans read data you provide through Google authorization unless you explicitly consent, it is necessary for security investigation or troubleshooting, or the law requires it.'));
+});
+
 test('pages need no sign-in: no session or network code', () => {
   for (const key of ['privacy', 'terms', 'shell']) {
     const source = read(files[key]);
@@ -53,4 +76,5 @@ test('both pages name the operator and the contact address, and never BeamingFac
     assert.ok(!source.includes('BeamingFace'), key);
     assert.doesNotMatch(source, /Clued/, key);
   }
+  assert.doesNotMatch(read(files.shell), /Clued|BeamingFace/);
 });

@@ -1,14 +1,17 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import "../contexts/contexts.css";
 
 // Shared frame of the public legal pages (/privacy, /terms). No session, no
 // network: the pages are static text, readable without signing in. Language
 // follows the home page: the saved choice, otherwise the browser language.
+// The server pages hand this component data (sections), never functions, so
+// the rendered markup stays identical to a plain server render.
 export type Locale = "zh-CN" | "en";
 export type Bilingual<T> = Record<Locale, T>;
+export type Section = { h: Bilingual<string>; p: Bilingual<string[]> };
 const LANGUAGE_STORAGE_KEY = "clued-language";
 
 // One paragraph of legal text; any e-mail address in it becomes a mailto link.
@@ -22,11 +25,11 @@ export function Para({ text }: { text: string }) {
   );
 }
 
-export default function LegalShell({ title, updated, home, children }: {
+export default function LegalShell({ title, updated, home, sections }: {
   title: Bilingual<string>;
   updated: Bilingual<string>;
   home: Bilingual<string>;
-  children: (locale: Locale) => ReactNode;
+  sections: Section[];
 }) {
   const [locale, setLocale] = useState<Locale>("en");
   useEffect(() => {
@@ -55,7 +58,12 @@ export default function LegalShell({ title, updated, home, children }: {
       </header>
       <h1>{title[locale]}</h1>
       <p className="context-muted">{updated[locale]}</p>
-      {children(locale)}
+      {sections.map(section => (
+        <section key={section.h.en}>
+          <h2>{section.h[locale]}</h2>
+          {section.p[locale].map(text => <Para key={text} text={text} />)}
+        </section>
+      ))}
     </main>
   );
 }

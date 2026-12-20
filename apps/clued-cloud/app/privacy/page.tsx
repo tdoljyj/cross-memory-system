@@ -1,8 +1,9 @@
-import LegalShell, { Para, type Bilingual, type Locale } from "./LegalShell";
+import LegalShell, { type Bilingual, type Section } from "./LegalShell";
 
 // Public page: no sign-in, no network. Every statement below is backed by the
 // code (see the task report); change the text only together with the code.
-type Section = { h: Bilingual<string>; p: Bilingual<string[]> };
+// Data only: LegalShell renders the sections itself (server components cannot
+// pass functions to client components).
 
 const SECTIONS: Section[] = [
   {
@@ -60,8 +61,10 @@ const SECTIONS: Section[] = [
   {
     h: { "zh-CN": "Google 用户数据的使用限制（Limited Use）", en: "Google user data: Limited Use" },
     p: {
-      "zh-CN": ["Whimwren 对从 Google API 获得的信息的使用和向其他应用的转移，将遵守 Google API 服务用户数据政策，包括其中的有限使用（Limited Use）要求。我们从 Google API 获得的数据只用于向你提供你所启用的网盘功能（包括按你的指示，经你授权的 Agent 读取并传给其模型服务）；不转让给第三方（为提供该功能所必需、或法律要求的情况除外），不用于投放广告，不出售，也不用于训练通用人工智能或机器学习模型。"],
-      en: ["Whimwren's use and transfer to any other app of information received from Google APIs will adhere to the Google API Services User Data Policy, including the Limited Use requirements. Data obtained from Google APIs is used only to provide the Drive features you enabled (including reads, on your instruction, by an agent you authorize, with the content passed to that agent's model service). It is not transferred to third parties (except as necessary to provide those features or as required by law), not used for advertising, not sold, and not used to train generalized AI or machine-learning models."],
+      "zh-CN": ["Whimwren 对从 Google API 获得的信息的使用和向其他应用的转移，将遵守 Google API 服务用户数据政策，包括其中的有限使用（Limited Use）要求。我们从 Google API 获得的数据只用于向你提供你所启用的网盘功能（包括按你的指示，经你授权的 Agent 读取并传给其模型服务）；不转让给第三方（为提供该功能所必需、或法律要求的情况除外），不用于投放广告，不出售，也不用于训练通用人工智能或机器学习模型。",
+        "除非你明确同意、为安全调查或排障所必需、或法律要求，我们不会人工查看你通过 Google 授权提供的数据。"],
+      en: ["Whimwren's use and transfer to any other app of information received from Google APIs will adhere to the Google API Services User Data Policy, including the Limited Use requirements. Data obtained from Google APIs is used only to provide the Drive features you enabled (including reads, on your instruction, by an agent you authorize, with the content passed to that agent's model service). It is not transferred to third parties (except as necessary to provide those features or as required by law), not used for advertising, not sold, and not used to train generalized AI or machine-learning models.",
+        "We do not let humans read data you provide through Google authorization unless you explicitly consent, it is necessary for security investigation or troubleshooting, or the law requires it."],
     },
   },
   {
@@ -106,13 +109,6 @@ const HOME: Bilingual<string> = { "zh-CN": "返回首页", en: "Back to home" };
 
 export default function PrivacyPage() {
   return (
-    <LegalShell title={TITLE} updated={UPDATED} home={HOME}>
-      {(locale: Locale) => SECTIONS.map(section => (
-        <section key={section.h.en}>
-          <h2>{section.h[locale]}</h2>
-          {section.p[locale].map(text => <Para key={text} text={text} />)}
-        </section>
-      ))}
-    </LegalShell>
+    <LegalShell title={TITLE} updated={UPDATED} home={HOME} sections={SECTIONS} />
   );
 }

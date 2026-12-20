@@ -1,7 +1,8 @@
-import LegalShell, { Para, type Bilingual, type Locale } from "../privacy/LegalShell";
+import LegalShell, { type Bilingual, type Section } from "../privacy/LegalShell";
 
-// Public page: no sign-in, no network.
-type Section = { h: Bilingual<string>; p: Bilingual<string[]> };
+// Public page: no sign-in, no network. Data only: LegalShell renders the
+// sections itself (server components cannot pass functions to client
+// components).
 
 const SECTIONS: Section[] = [
   {
@@ -54,13 +55,6 @@ const HOME: Bilingual<string> = { "zh-CN": "返回首页", en: "Back to home" };
 
 export default function TermsPage() {
   return (
-    <LegalShell title={TITLE} updated={UPDATED} home={HOME}>
-      {(locale: Locale) => SECTIONS.map(section => (
-        <section key={section.h.en}>
-          <h2>{section.h[locale]}</h2>
-          {section.p[locale].map(text => <Para key={text} text={text} />)}
-        </section>
-      ))}
-    </LegalShell>
+    <LegalShell title={TITLE} updated={UPDATED} home={HOME} sections={SECTIONS} />
   );
 }
