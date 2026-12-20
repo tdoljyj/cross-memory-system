@@ -420,7 +420,7 @@
    ],
    "token": "urn:clued:.*|x-clued-.*",
    "switch": "需 Owner",
-   "cutover": "已写进记录、收据的协议标识不能直接换：要发新协议版本、旧值继续认。改前请 Owner 定",
+   "cutover": "已写进记录、收据的协议标识不能直接换：要发新协议版本、旧值继续认。改前请 Owner 定。B8-N PR-1：测试签名 keyring（kernel/policy/test-generation-keyring.mjs）的写侧默认 audience 前缀已换成 urn:whimwren:test:，旧前缀 urn:clued:test: 在读侧永久双认（dualAudiencePrefix），旧值签出的令牌仍能验过",
    "reason": "协议 URN 和扩展字段名"
   },
   {
