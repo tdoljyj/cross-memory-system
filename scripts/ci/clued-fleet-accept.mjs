@@ -30,7 +30,7 @@
 //     to the run summary and exits 0 when the request is pending or the
 //     package is already accepted.
 //
-// The door is clued_private.fleet_accept_door_v1(jsonb): only the database
+// The door is whimwren_private.fleet_accept_door_v1(jsonb): only the database
 // login of the clued-release environment may execute it. The workflow gives
 // it this script's input as COPY data, never as SQL text.
 
@@ -55,7 +55,7 @@ import { checkDeliveryAssets, checkDeliveryKit, checksAll, checkLinesAll, delive
 
 export { checkDeliveryKit };
 
-export const DOOR_FUNCTION = "clued_private.fleet_accept_door_v1(jsonb)";
+export const DOOR_FUNCTION = "whimwren_private.fleet_accept_door_v1(jsonb)";
 export const ACTION = "fleet.accept";
 export const REQUEST_CONTRACT = "clued.independent-ci.fleet-node-acceptance-request/1";
 const DEFAULT_ORIGIN = "https://kooyumi.pixelgrav.com";
@@ -491,7 +491,7 @@ const DELIVERY_DB_FUNCTIONS = {
   confirm: 'fleet_delivery_seal_v1',
   record: 'fleet_previous_interface_record_v1',
 };
-const RECORD_FUNCTION = 'clued_private.fleet_previous_interface_record_v1(jsonb)';
+const RECORD_FUNCTION = 'whimwren_private.fleet_previous_interface_record_v1(jsonb)';
 const DB_IMAGE = 'postgres:17-alpine';
 // The image is pulled once per run before the first database call: a hosted runner has no cached copy, and the pull used to happen
 // inside a psql call that carried a hard 30-second timeout (task 53326f79). The step's timeout-minutes is the backstop, not this file.
@@ -535,7 +535,7 @@ export function callDeliveryDatabase(env, operation, input, { exec = execFileSyn
         if to_regprocedure('${RECORD_FUNCTION}') is null then
           raise exception 'fleet_previous_interface_migration_required'; end if;
         end $$`] : []),
-      '-c', `select clued_private.${fn}(line::jsonb)::text from door_input`,
+      '-c', `select whimwren_private.${fn}(line::jsonb)::text from door_input`,
       ...(operation === 'project' ? ['-c', 'commit'] : [])], JSON.stringify(input) + '\n', { exec });
     return JSON.parse(answer.trim());
   } catch (error) {
@@ -550,9 +550,10 @@ export function callDeliveryDatabase(env, operation, input, { exec = execFileSyn
 // psql's own words for a failed call, most specific first.
 const REFUSALS = [
   [/fleet_accept_version_already_accepted/, () => "这个版本已经以另一份请求或另一个包被接受过，接受门拒绝再开请求。换版本号重新发布。"],
-  [/function clued_private\.fleet_accept_door_v1\(jsonb\) does not exist/, () =>
-    "接受门 clued_private.fleet_accept_door_v1 不在这个数据库里。先触发一次 mode=migrate，migrations 填 20261125100000_fleet_accept_door_v1.sql，再重跑本次。"],
-  [/release_door_identity_(missing|invalid)/, () => "发布身份没有登记或已失效（clued_private.release_identity_v1），接受门拒绝了这次调用。"],
+  // 7ff8a2d7：psql 报缺函数时带它调用时用的那个 schema 名；只认函数名，新旧 schema 的报错都认得出。
+  [/\bfunction (?:[a-z_][a-z0-9_]*\.)?fleet_accept_door_v1\(jsonb\) does not exist/, () =>
+    "接受门 whimwren_private.fleet_accept_door_v1 不在这个数据库里。先触发一次 mode=migrate，migrations 填 20261125100000_fleet_accept_door_v1.sql，再重跑本次。"],
+  [/release_door_identity_(missing|invalid)/, () => "发布身份没有登记或已失效（whimwren_private.release_identity_v1），接受门拒绝了这次调用。"],
   [/\baccount_not_available\b/, () => "发布身份登记的账号当前不可用，接受门拒绝了这次调用。"],
   [/permission denied for (function|schema)/, () => "CLUED_MIGRATION_DATABASE_URL 的登录角色无权调用接受门。它必须是迁移用的数据库登录角色。"],
   [/psql: error|connection to server|password authentication failed|could not translate host name|Connection refused/i, () =>
@@ -623,7 +624,7 @@ export function renderSummary(result) {
   const lines = [named ? `## 确认通用节点包 ${versionTitleOf(named)}` : "## 接受通用节点包：fleet.accept", ""];
   if (named) lines.push(`- 安装包 SHA-256：\`${candidate[2]}\``, `- 接受请求 SHA-256：\`${candidate[3]}\``);
   lines.push(`- 资源：${result.resources.map((r) => `\`${r}\``).join("，") || "n/a"}`);
-  lines.push("- 调用方：发布环境的数据库登录身份（clued_private.fleet_accept_door_v1）；本运行只开请求，不批准、不改生产。");
+  lines.push("- 调用方：发布环境的数据库登录身份（whimwren_private.fleet_accept_door_v1）；本运行只开请求，不批准、不改生产。");
   if (result.status === "pending") {
     lines.push(`- 确认链接：${result.confirm_url}`, `- 请求 \`${result.request_id ?? "?"}\`，到期 ${result.expires_at ?? "?"}。`);
     if (result.owner_notice) {
