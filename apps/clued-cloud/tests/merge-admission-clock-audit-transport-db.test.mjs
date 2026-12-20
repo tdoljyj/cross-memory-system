@@ -103,7 +103,9 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // Prior pin (before B6 PR-3b): 0a60a44598d37d142addcf529f78bd9b9ec6b0a7ba5bc006fd554db8fea49f6d.
   // B8-R2 W only switches the worker's REST RPC calls from clued_* to the whimwren_* database names; the C1 audit tool, error mapping and REST route are unchanged.
   // Prior pin (before B8-R2 W): 1d99f09281b9ec15592d44f12a3ea785deb511bc40201c5251f81a7ac3009f1e.
-  assert.equal(hash(workerSource),'11ab751cb31f9e7fe1998295d4f573fee86f0bd72114c65ec8775e8943b714a8');
+  // The b6-app-brand change only rewrites BeamingFace user-facing strings to Whimwren; the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before b6-app-brand brand strings): 11ab751cb31f9e7fe1998295d4f573fee86f0bd72114c65ec8775e8943b714a8.
+  assert.equal(hash(workerSource),'5db12147d93d0b01ab99c185d774d8f1359c2596d6f73970025c353a7bc7a785');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.

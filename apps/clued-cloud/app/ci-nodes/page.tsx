@@ -525,7 +525,7 @@ export default function CiNodesPage() {
     <Link href="/">← 首页</Link><h1>执行节点</h1>
     <p className="ci-prepared">{listing?.phases && listing.phases.phase >= 2 ? "调度阶段 " + listing.phases.phase + " · 已启用调度" : "准备阶段 · 尚未启用调度"}</p>
     <p>登记节点、核对公开资料和设置额度。节点被批准登记后，仍需后续的运行资格验收。</p>
-    {!ready ? <p role="status">正在确认登录…</p> : !session ? <p><Link href="/account">登录 BeamingFace</Link> 后管理节点。</p> : <>
+    {!ready ? <p role="status">正在确认登录…</p> : !session ? <p><Link href="/account">登录 Whimwren</Link> 后管理节点。</p> : <>
       <section aria-label="选择项目"><label htmlFor="ci-project">项目编号</label>
         <div className="ci-inline"><input id="ci-project" value={projectInput} disabled={working || unknown !== null}
           onChange={event => setProjectInput(event.target.value)} autoComplete="off" spellCheck={false} />

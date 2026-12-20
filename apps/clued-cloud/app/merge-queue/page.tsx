@@ -184,9 +184,9 @@ export default function MergeQueuePage() {
   }
 
   return <main className="context-page owner-confirm">
-    <header><Link href="/">BeamingFace</Link> <Link href="/work-claims">谁在做哪个任务</Link> <Link href="/agent-messages">Agent 消息</Link></header>
+    <header><Link href="/">Whimwren</Link> <Link href="/work-claims">谁在做哪个任务</Link> <Link href="/agent-messages">Agent 消息</Link></header>
     <h1>合并排队</h1>
-    {!ready ? <p role="status">正在读取登录状态…</p> : !session ? <p><Link href="/">登录 BeamingFace</Link> 后管理合并排队。</p> : <>
+    {!ready ? <p role="status">正在读取登录状态…</p> : !session ? <p><Link href="/">登录 Whimwren</Link> 后管理合并排队。</p> : <>
       <p className="context-muted">已登录 {session.user.email || session.user.id}</p>
       {train === null ? <p role="status">正在读取列车与算力…</p>
         : train === "unavailable" ? <p role="status">暂时读不到列车与算力</p>
