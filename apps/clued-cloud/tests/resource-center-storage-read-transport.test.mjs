@@ -328,7 +328,8 @@ const partFault = (body, status = 429) => {
 };
 async function withWarnings(run) {
   const warnings = [], warn = console.warn;
-  console.warn = w => warnings.push(w);
+  // browse() 走旧名 clued_storage_browse；489152fa B8-G0 的旧名计数行不属于本测试要核的告警。
+  console.warn = w => { if (!(typeof w === "string" && w.includes('"event":"legacy_tool_name_call"'))) warnings.push(w); };
   try { return { result: await run(), warnings }; } finally { console.warn = warn; }
 }
 const fixedWarnings = warnings => {

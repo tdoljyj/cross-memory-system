@@ -100,6 +100,7 @@ import {
 import { measurePack } from "./context-pack";
 import { canonicalToolName, publicToolName, publicToolText, registerPublicToolNames } from "./tool-names";
 import { AGENT_CONTRACT_PATH, isAgentContractPath, isDiscoveryPath } from "./served-paths.mjs";
+import { countLegacyToolNameUse, countLegacyServedPath } from "./legacy-usage-count";
 import { permissionDenial, permissionDenialResult } from "./permission-guidance";
 import { sanitizeCluedResult } from "./result-sanitization";
 import { AGENT_CONTRACT_MARKDOWN, AGENT_CONTRACT_VERSION, AGENT_CONTRACT_SHA256 } from "./generated/agent-contract";
@@ -2995,6 +2996,8 @@ async function handleMcp(request: Request, env: ContinuityEnv, ctx?: ContinuityE
       // 489152fa B6 batch 1: both entry names canonicalize by syntax before any
       // branch; tools/call(whimwren_X) behaves exactly like tools/call(clued_X).
       const name = canonicalToolName(rpc.params?.name) as string | undefined;
+      // 489152fa B8-G0 只计数观察：旧 clued_ 名用量；不改行为。
+      countLegacyToolNameUse(rpc.params?.name, "mcp_tools_call");
       const args = rpc.params?.arguments;
       if (name === mcpProfileTool.name && ctx?.authenticatedMcpAccount) {
         let result;
@@ -3474,6 +3477,8 @@ async function handleContinuityRequestInner(
       });
     }
     if (isDiscoveryPath(url.pathname)) {
+      // 489152fa B8-H0 只计数观察：旧发现路径用量。
+      countLegacyServedPath(url.pathname);
       return json(bootstrapContract(url.origin, env));
     }
     if (url.pathname === "/v1/continuity/bootstrap") {
@@ -3489,6 +3494,8 @@ async function handleContinuityRequestInner(
       return json(bootstrapContract(url.origin, env), 200, corsHeaders(request));
     }
     if (isAgentContractPath(url.pathname)) {
+      // 489152fa B8-H0 只计数观察：旧合同路径用量。
+      countLegacyServedPath(url.pathname);
       if (request.method !== "GET") {
         return json({ error: "Method not allowed." }, 405, { allow: "GET" });
       }

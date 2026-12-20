@@ -14,6 +14,7 @@ import { runScheduledTasks } from "./scheduled-registry";
 import { OWNER_NOTIFY_WAKE_PATH, runOwnerNotifyScheduled, wakeOwnerNotify } from "./owner-notify";
 import { routeStorageOrigin, routeWebOrigin } from "./web-origin-routing.mjs";
 import { selectOAuthOrigin, OAuthOriginConfigurationError } from "./oauth-origin.mjs";
+import { countLegacyOriginRequest } from "./legacy-usage-count";
 
 /** One per isolate: caches the last check result and allows one check in flight (StorageNormalUse §4.5). */
 const pdfExtractorCheck = createPdfExtractorCheckGate();
@@ -85,6 +86,8 @@ const worker = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     // 库里的触发器在请求开出（提交）时向这里发一个空的 POST：当场推，不等下一拍。
     // 入口不鉴权：被刷最多多做几次只读的待通知查询，不会多推、错推（同一次请求只送达一次）。
+    // 489152fa B8-I0 只计数观察：老域名 Host / 老 Origin 流量；不改行为。
+    countLegacyOriginRequest(request);
     const wake = new URL(request.url);
     if (wake.pathname === OWNER_NOTIFY_WAKE_PATH) {
       if (request.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
