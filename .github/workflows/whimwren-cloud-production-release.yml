@@ -1014,6 +1014,27 @@ jobs:
             "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" r2 bucket list 2>/dev/null | grep -qw whimwren-storage-staging \
               || { echo "::error::whimwren-storage-staging missing after create" >&2; exit 1; }
           fi
+      # Framework revision 43 (issuer step): wrangler.production.jsonc declares OAuth issuers (KV namespace, Worker secret,
+      # database verifier); whatever production lacks is added here before deploy, idempotently. Everything is read first
+      # (KV ids, secret names, database rows); only then, for a missing issuer: stage the verifier in the database ->
+      # put the generated secret into Cloudflare through stdin -> activate. The secret value lives in this process only
+      # (masked, never on disk, in GITHUB_OUTPUT or GITHUB_ENV); an existing secret is never overwritten or rotated.
+      # A release only reads: it stops here instead of creating what a rollback cannot undo (use deploy).
+      - name: Ensure OAuth issuers exist
+        if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
+        timeout-minutes: 5
+        env:
+          RELEASE_MODE: ${{ inputs.mode }}
+          BASH_ENV: ''
+          # b9f75f0e: node is the binary captured before the install, not a PATH-resolved one.
+          CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          NODE_OPTIONS: ''
+          CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
+          CLUED_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          "$CLUED_NODE_BIN" scripts/issuer-provision.mjs ensure --mode "$RELEASE_MODE"
       - name: Deploy Clued PDF extractor Worker
         id: first_deploy
         if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
