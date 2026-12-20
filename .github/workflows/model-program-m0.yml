@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - "development/contracts/model-program/**"
+      # B8-A2/A3: m0/evidence/** 已挪到 archive/，原 development/... 过滤项不再覆盖。
+      - "archive/development/contracts/model-program/m0/evidence/**"
       - "scripts/model-program/**"
       - "tests/test_model_program_m0.py"
       - "tests/fixtures/model-program-m0/**"
