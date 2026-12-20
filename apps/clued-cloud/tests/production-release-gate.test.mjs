@@ -2873,6 +2873,17 @@ test('every secret-carrying step after npm ci isolates NODE_OPTIONS and the Clou
     assert.doesNotMatch(step.run, /(^|\n|\s)node\s/, `${where} must not spawn a PATH-resolved node`);
     assert.equal(step.env?.CLUED_NODE_BIN, '${{ steps.capture-node.outputs.path }}', `${where} must take CLUED_NODE_BIN from the capture step`);
   }
+  // ffef528b B6 PR-6b: the step that runs issuer-provision pins the same lockfile-installed
+  // CLI through CLUED_WRANGLER_CLI, so nothing in the issuer path resolves through npx or PATH.
+  {
+    const yaml = createRequire(new URL('../package.json', import.meta.url))('yaml');
+    const workflow = yaml.parse(productionWorkflow);
+    const issuer = (workflow.jobs.release.steps ?? []).find(step => step.name === 'Ensure OAuth issuers exist');
+    assert.ok(issuer, 'the release job runs the issuer-provision step');
+    assert.match(issuer.run, /scripts\/issuer-provision\.mjs ensure --mode/);
+    assert.equal(issuer.env?.CLUED_WRANGLER_CLI, '${{ github.workspace }}/apps/clued-cloud/' + cliPath);
+    assert.equal(issuer.env?.CLUED_NODE_BIN, '${{ steps.capture-node.outputs.path }}');
+  }
   // Each job with a token step captures node before its dependency install,
   // into a step output (later dependency code cannot rewrite step outputs).
   for (const job of new Set(tokenSteps.map((step) => step.job))) {

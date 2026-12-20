@@ -4,7 +4,7 @@
   "compatibility_date": "2026-09-10",
   "compatibility_flags": [],
   "vars": {
-    "WHIMWREN_UPSTREAM_ORIGIN": "https://kooyumi.pixelgrav.com"
+    "WHIMWREN_UPSTREAM_ORIGIN": "https://whimwren.com"
   },
   "kv_namespaces": [
     { "binding": "CONNECT_KV", "id": "8b09d570d5ee4825a986409bc638423b" }
