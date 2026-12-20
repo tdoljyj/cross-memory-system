@@ -288,7 +288,7 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
         # Task 73ec65dd: the admission workflow gains id-token: write; its two jobs are unchanged (exact successor).
         # 方案甲：whimwren-cloud-production-release.yml 整体移出本表（发布源注册表运行时供钉）。
         self.assertEqual(set(policy.EXACT_SOURCE_CANDIDATE_SUCCESSORS), {
-            "gitleaks.yml", "clued-work-admission.yml",
+            "gitleaks.yml", "whimwren-work-admission.yml",
             # Task ae9796a9: currentness gains a pinned-deb step; its job set is unchanged (exact successor).
             "whimwren-currentness-post-deploy-attestation.yml",
         })
@@ -482,7 +482,7 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
         texts = {p.name: p.read_text(encoding="utf-8")
                  for p in policy.WORKFLOW_DIR.glob("*.yml")}
         debt = copy.deepcopy(policy.LEGACY_HOSTED_DEBT)
-        names = ["clued-g4-database.yml", "information-flow-e2e.yml"]
+        names = ["whimwren-g4-database.yml", "information-flow-e2e.yml"]
         for filename in names:
             _, jobs, _ = policy.split_workflow(texts[filename])
             block = jobs["push-reuse"]
@@ -532,7 +532,7 @@ class HostedScaffoldTests(unittest.TestCase):
         # Task 1a84f92a (PLAN-cicd-endstate-v3-20261130 §4.3): the scaffold workflow and its three light jobs are deleted, two left.
         # Task 57445713 (PLAN-57445713-3c-open §B3): migrate-on-main's release halt job (hosted-release-halt) is the third.
         self.assertEqual(report["hosted_scaffold_jobs"], 3)
-        self.assertEqual(set(policy.HOSTED_SCAFFOLD_JOBS), {"clued-targeted-tests.yml", "whimwren-migrate-on-main.yml"})
+        self.assertEqual(set(policy.HOSTED_SCAFFOLD_JOBS), {"whimwren-targeted-tests.yml", "whimwren-migrate-on-main.yml"})
         names = set()
         for filename in policy.HOSTED_SCAFFOLD_JOBS:
             _, jobs, _ = policy.split_workflow(texts[filename])
@@ -549,12 +549,12 @@ class HostedScaffoldTests(unittest.TestCase):
         # run any commit on a node without admission (framework V7). It comes back with its own admission (plan steps 8, 9).
         self.assertEqual(set(policy.EXISTING_SELF_HOSTED_MATRIX_ROUTES),
                          {"whimwren-ci-runner-heartbeat.yml/windows-route", "whimwren-ci-runner-heartbeat.yml/linux-route"})
-        _, jobs, _ = policy.split_workflow(self.real()["clued-targeted-tests.yml"])
+        _, jobs, _ = policy.split_workflow(self.real()["whimwren-targeted-tests.yml"])
         self.assertEqual(set(jobs), {"hosted"})
 
     def test_changed_renamed_moved_or_removed_scaffold_fails(self):
         texts = self.real()
-        text = texts["clued-targeted-tests.yml"]
+        text = texts["whimwren-targeted-tests.yml"]
         cases = {
             "hosted scaffold job changed": text.replace("    timeout-minutes: 90\n", "    timeout-minutes: 91\n", 1),
             "hosted scaffold workflow controls changed": text.replace("  contents: read\n\njobs:", "  contents: write\n\njobs:", 1),
@@ -565,10 +565,10 @@ class HostedScaffoldTests(unittest.TestCase):
         for reason, changed in cases.items():
             with self.subTest(reason=reason):
                 self.assertNotEqual(changed, text)
-                report = policy.evaluate_workflows({**texts, "clued-targeted-tests.yml": changed})
+                report = policy.evaluate_workflows({**texts, "whimwren-targeted-tests.yml": changed})
                 self.assertEqual(report["status"], "FAIL")
                 self.assertTrue(any(reason in row["reason"] for row in report["violations"]), report["violations"])
-        removed = {name: body for name, body in texts.items() if name != "clued-targeted-tests.yml"}
+        removed = {name: body for name, body in texts.items() if name != "whimwren-targeted-tests.yml"}
         report = policy.evaluate_workflows(removed)
         self.assertTrue(any("removed hosted scaffold job must be deleted" in row["reason"] for row in report["violations"]))
 
@@ -614,10 +614,10 @@ class LongTermHostedTests(unittest.TestCase):
         # 方案甲（PLAN-9ed84866-release-pins-20261214）：whimwren-cloud-production-release.yml 的两个长期托管作业不再登记在
         # 本表，改由发布源注册表末位 source 在运行时派生（其 runner 结构仍在 LONG_TERM_HOSTED_JOB_RUNNERS）。
         self.assertEqual({(file, job) for file, entry in policy.LONG_TERM_HOSTED_JOBS.items() for job in entry["jobs"]},
-                         {(self.FILE, "tick"), ("clued-boarding.yml", "gitleaks"), ("clued-boarding.yml", "trivy"),
-                          ("clued-boarding.yml", "contract-placement"), ("clued-boarding.yml", "affected-plan"),
-                          ("clued-boarding.yml", "affected-part"), ("clued-boarding.yml", "affected-part-windows"),
-                          ("clued-boarding.yml", "affected-tests"), ("whimwren-vuln-scan.yml", "scan"),
+                         {(self.FILE, "tick"), ("whimwren-boarding.yml", "gitleaks"), ("whimwren-boarding.yml", "trivy"),
+                          ("whimwren-boarding.yml", "contract-placement"), ("whimwren-boarding.yml", "affected-plan"),
+                          ("whimwren-boarding.yml", "affected-part"), ("whimwren-boarding.yml", "affected-part-windows"),
+                          ("whimwren-boarding.yml", "affected-tests"), ("whimwren-vuln-scan.yml", "scan"),
                           # Task 6794b63f: the recovery after a cut-off release, on the release job's hosted image.
                           ("whimwren-cloud-release-recover.yml", "decide"), ("whimwren-cloud-release-recover.yml", "recover"),
                           ("whimwren-cloud-release-recover.yml", "halt"),
@@ -627,10 +627,10 @@ class LongTermHostedTests(unittest.TestCase):
         # 报告计数含发布工作流由注册表派生的两个长期托管作业（表里 15 + 派生 2；任务 f6c8dcd7 删 revoke，22→21；B4-2 删抄值 4 个，21→17；任务 489152fa 加一次性 bootstrap 1 个，17→18；B5 收尾删 bootstrap，18→17）。
         self.assertEqual(report["long_term_hosted_jobs"], 17)
         self.assertEqual(policy.LONG_TERM_HOSTED_RUNNERS,
-                         {"clued-boarding.yml": "ubuntu-24.04", "whimwren-vuln-scan.yml": "ubuntu-24.04",
+                         {"whimwren-boarding.yml": "ubuntu-24.04", "whimwren-vuln-scan.yml": "ubuntu-24.04",
                           "whimwren-cloud-release-recover.yml": "ubuntu-24.04", "whimwren-fleet-publish.yml": "ubuntu-24.04"})
         self.assertEqual(policy.LONG_TERM_HOSTED_JOB_RUNNERS,
-                         {("clued-boarding.yml", "affected-part-windows"): "windows-2025",
+                         {("whimwren-boarding.yml", "affected-part-windows"): "windows-2025",
                           ("whimwren-cloud-production-release.yml", "previous-interfaces"): "windows-2025",
                           ("whimwren-cloud-production-release.yml", "rollback"): "ubuntu-24.04",
                           ("whimwren-fleet-publish.yml", "previous-interfaces"): "windows-2025"})
@@ -640,7 +640,7 @@ class LongTermHostedTests(unittest.TestCase):
                          {("previous-interfaces", "windows-2025", False, True), ("release", "ubuntu-24.04", True, False),
                           ("rollback", "ubuntu-24.04", False, True)})
         self.assertEqual({(row["job"], row["runs_on"], row["long_term_hosted"])
-                          for row in next(w for w in report["workflows"] if w["workflow"] == "clued-boarding.yml")["jobs"]},
+                          for row in next(w for w in report["workflows"] if w["workflow"] == "whimwren-boarding.yml")["jobs"]},
                          {("gitleaks", "ubuntu-24.04", True), ("trivy", "ubuntu-24.04", True),
                           ("contract-placement", "ubuntu-24.04", True), ("affected-plan", "ubuntu-24.04", True),
                           ("affected-part", "ubuntu-24.04", True), ("affected-part-windows", "windows-2025", True),
@@ -691,10 +691,10 @@ class LongTermHostedTests(unittest.TestCase):
         # (LONG_TERM_HOSTED_JOB_RUNNERS) and every other affected boarding job to the file's hosted label; swapping
         # either label is rejected with the pinned runner named.
         texts = self.real()
-        text = texts["clued-boarding.yml"]
+        text = texts["whimwren-boarding.yml"]
         windows = text.replace("    runs-on: windows-2025\n", "    runs-on: ubuntu-24.04\n", 1)
         self.assertNotEqual(windows, text)
-        report = policy.evaluate_workflows({**texts, "clued-boarding.yml": windows})
+        report = policy.evaluate_workflows({**texts, "whimwren-boarding.yml": windows})
         self.assertEqual(report["status"], "FAIL")
         reasons = [row["reason"] for row in report["violations"] if row.get("job") == "affected-part-windows"]
         self.assertTrue(any("long-term hosted job must run on windows-2025" in reason for reason in reasons), reasons)
@@ -705,7 +705,7 @@ class LongTermHostedTests(unittest.TestCase):
                 changed = (text[:run_at] + "    runs-on: windows-2025\n"
                            + text[run_at + len("    runs-on: ubuntu-24.04\n"):])
                 self.assertNotEqual(changed, text)
-                report = policy.evaluate_workflows({**texts, "clued-boarding.yml": changed})
+                report = policy.evaluate_workflows({**texts, "whimwren-boarding.yml": changed})
                 self.assertEqual(report["status"], "FAIL")
                 reasons = [row["reason"] for row in report["violations"] if row.get("job") == job_id]
                 self.assertTrue(any("long-term hosted job must run on ubuntu-24.04" in reason for reason in reasons), reasons)
@@ -743,8 +743,8 @@ class Native617MigrationTests(unittest.TestCase):
     def test_three_primary_routes_leave_no_hosted_debt_permit(self):
         workflows = {
             "whimwren-native617-admission-dispatch.yml": "admit",
-            "clued-handover-external-qualification.yml": "qualify",
-            "clued-handover-disposable-idle.yml": "disposable-idle",
+            "whimwren-handover-external-qualification.yml": "qualify",
+            "whimwren-handover-disposable-idle.yml": "disposable-idle",
         }
         for filename, primary in workflows.items():
             self.assertNotIn(filename, policy.LEGACY_HOSTED_DEBT)
@@ -985,7 +985,7 @@ class SinglePoolPlacementTests(unittest.TestCase):
                        "'refs/heads/clued-train/staging-hosted' || github.ref == "
                        "'refs/heads/whimwren-train/staging-hosted') && 'ubuntu-slim' || "
                        "fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"clued\",\"pool-general\",\"trust-internal\"]') }}\n")
-        for file in ["clued-required-tests.yml", "clued-required-tests-windows.yml"]:
+        for file in ["whimwren-required-tests.yml", "whimwren-required-tests-windows.yml"]:
             self.assertEqual(kinds[(file, "place")], "place", file)
             self.assertIn(place_route, texts[file], file)
         # 戊′: gitleaks, trivy and contract-placement left for clued-boarding.yml (long-term hosted, on the PR head).
@@ -995,7 +995,7 @@ class SinglePoolPlacementTests(unittest.TestCase):
         self.assertEqual({job for (file, job), kind in kinds.items() if kind == "placed-verdict"},
                          {"clued-cloud-tests-verdict", "ci-suites-verdict",
                           "migration-verify-verdict", "ci-suites-windows-verdict"})
-        linux = texts["clued-required-tests.yml"]
+        linux = texts["whimwren-required-tests.yml"]
         route = "    runs-on: ${{ fromJSON(needs.place.outputs.linux) }}\n"
         self.assertIn(route, linux)
         by_visibility = "place job must route by repository visibility"
@@ -1009,7 +1009,7 @@ class SinglePoolPlacementTests(unittest.TestCase):
         ]:
             self.assertNotEqual(changed, linux, reason)
             with self.subTest(reason=reason, at=changed.index("  place") if "  place:" in changed else -1):
-                self.assert_rejected(policy.evaluate_workflows({**texts, "clued-required-tests.yml": changed}), reason)
+                self.assert_rejected(policy.evaluate_workflows({**texts, "whimwren-required-tests.yml": changed}), reason)
         # 缺陷 216：汇总作业形状不对（等错作业、去掉 always()、改名）就是动态路由，被拒。
         verdict_needs = "    needs: [place, ci-suites]\n"
         verdict_if = "    if: always() && (needs.place.outputs.run == 'true' || needs.place.outputs.reuse == 'true')\n"
@@ -1018,13 +1018,13 @@ class SinglePoolPlacementTests(unittest.TestCase):
                          ("  ci-suites-verdict:\n", "  ci-suites-summary:\n")]:
             self.assertIn(old, linux, old)
             with self.subTest(verdict=old):
-                self.assert_rejected(policy.evaluate_workflows({**texts, "clued-required-tests.yml": linux.replace(old, new, 1)}),
+                self.assert_rejected(policy.evaluate_workflows({**texts, "whimwren-required-tests.yml": linux.replace(old, new, 1)}),
                                      "unknown, dynamic")
         # A placed route without needs: place, or without place's run condition, is a dynamic route.
         for old, new in [("    needs: place\n", "    needs: [place]\n"),
                          ("    if: needs.place.outputs.run == 'true'\n", "    if: always()\n")]:
             with self.subTest(old=old):
-                self.assert_rejected(policy.evaluate_workflows({**texts, "clued-required-tests.yml": linux.replace(old, new, 1)}),
+                self.assert_rejected(policy.evaluate_workflows({**texts, "whimwren-required-tests.yml": linux.replace(old, new, 1)}),
                                      "unknown, dynamic")
         # Another workflow cannot borrow the placed route.
         borrowed = PREFIX + "  place:\n    runs-on: ubuntu-slim\n    steps:\n      - run: echo\n" + \

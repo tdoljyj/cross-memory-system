@@ -272,7 +272,7 @@ test('candidate future Sources retain exact full-byte profiles and frozen gate h
 
 
 test('historical G4 consumer cutover retains its exact registered YAML and unchanged independent roles',()=>{
-  const file='.github/workflows/clued-g4-database.yml',beforeBlob='a09cfc44e506a9672e5221a7fa6737747ddcb787',afterBlob='d7876890a4df616fddae675c4d66737a70eb7045',
+  const file='.github/workflows/whimwren-g4-database.yml',beforeBlob='a09cfc44e506a9672e5221a7fa6737747ddcb787',afterBlob='d7876890a4df616fddae675c4d66737a70eb7045',
     profiles=parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url))),
     roles=JSON.parse(fs.readFileSync(new URL('./clued-gated-proof-role-specs.json',import.meta.url))),
     before=registeredWorkflowSource(profiles,file,beforeBlob).profile,after=registeredWorkflowSource(profiles,file,afterBlob).profile,
@@ -339,7 +339,7 @@ test('large profile transport uses immutable tree and blob facts only, with ever
 test('preregistered complete G4 YAML keeps Owner, proven bot, unknown bot, fork and admission routes exclusive',()=>{
  const bot=AUTOMATION_BOT;
  const yaml=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url))('yaml');
- const workflow=yaml.parse(parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url))).workflows['.github/workflows/clued-g4-database.yml'].accepted_sources.find(source=>source.workflow_blob==='9d81933776a2646bdf0ff77f6ee2621cda551ec2').source_yaml);
+ const workflow=yaml.parse(parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url))).workflows['.github/workflows/whimwren-g4-database.yml'].accepted_sources.find(source=>source.workflow_blob==='9d81933776a2646bdf0ff77f6ee2621cda551ec2').source_yaml);
  const trusted=workflow.jobs['database-gate-trusted-self-hosted'];
  const hosted=workflow.jobs['database-gate-untrusted-hosted'];
  const evaluate=(job,github,needs)=>Function('github','needs','cancelled',`return (${job.if.replaceAll('needs.admission-gate',"needs['admission-gate']").replaceAll('needs.push-reuse',"needs['push-reuse']")});`)(github,needs,()=>false);
@@ -366,7 +366,7 @@ test('preregistered complete G4 YAML keeps Owner, proven bot, unknown bot, fork 
 
 
 test('live G4 consumes the exact registered one-shot-slot DOCKER_HOST successor of the report-skip gate',()=>{
-  const file='.github/workflows/clued-g4-database.yml',afterBlob='167d55d8f1881126e4b91b9fd667af0c7c12eb76',beforeBlob='31bfb891fef5b407b8914b8d12f844d9541a3ac4',
+  const file='.github/workflows/whimwren-g4-database.yml',afterBlob='167d55d8f1881126e4b91b9fd667af0c7c12eb76',beforeBlob='31bfb891fef5b407b8914b8d12f844d9541a3ac4',
     profiles=parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url))),
     roles=JSON.parse(fs.readFileSync(new URL('./clued-gated-proof-role-specs.json',import.meta.url))),
     after=registeredWorkflowSource(profiles,file,afterBlob).profile,
@@ -387,7 +387,7 @@ test('live G4 consumes the exact registered one-shot-slot DOCKER_HOST successor 
 });
 
 test('registered report-skip G4 successor of the Node 24.21.0 gate',()=>{
-  const file='.github/workflows/clued-g4-database.yml',afterBlob='31bfb891fef5b407b8914b8d12f844d9541a3ac4',beforeBlob='0d6d85aee624a113074f1cc37e1af12ba6f22361',
+  const file='.github/workflows/whimwren-g4-database.yml',afterBlob='31bfb891fef5b407b8914b8d12f844d9541a3ac4',beforeBlob='0d6d85aee624a113074f1cc37e1af12ba6f22361',
     profiles=parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url))),
     roles=JSON.parse(fs.readFileSync(new URL('./clued-gated-proof-role-specs.json',import.meta.url))),
     after=registeredWorkflowSource(profiles,file,afterBlob).profile,
@@ -406,7 +406,7 @@ test('registered report-skip G4 successor of the Node 24.21.0 gate',()=>{
 });
 
 test('live G4 consumes the exact registered Node 24.21.0 successor',()=>{
-  const file='.github/workflows/clued-g4-database.yml',afterBlob='0d6d85aee624a113074f1cc37e1af12ba6f22361',beforeBlob='9d81933776a2646bdf0ff77f6ee2621cda551ec2',
+  const file='.github/workflows/whimwren-g4-database.yml',afterBlob='0d6d85aee624a113074f1cc37e1af12ba6f22361',beforeBlob='9d81933776a2646bdf0ff77f6ee2621cda551ec2',
     profiles=parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url))),
     roles=JSON.parse(fs.readFileSync(new URL('./clued-gated-proof-role-specs.json',import.meta.url))),
     after=registeredWorkflowSource(profiles,file,afterBlob).profile,
