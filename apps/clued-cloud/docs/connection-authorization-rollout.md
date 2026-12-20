@@ -280,7 +280,7 @@ approve production changes or declare the complete A01–A24 suite passed.
 | Hosted test database | Supabase `uscrdifznmlvczcekqpw`; 19 reviewed migrations installed |
 | Hosted Worker | `clued-auth-test`; tested Worker version `dd233d1b-a02f-403a-ae3c-aaa105049639` |
 | Human identity and recovery | Both approved QQ and Gmail test identities completed real email confirmation; the QQ identity completed password recovery and subsequent login |
-| Real ChatGPT Web | Actual Clued login and consent, MCP tool discovery, and development-record reading completed; the read result has screenshot evidence and a precise database cross-check |
+| Real ChatGPT Web | Actual Whimwren login and consent, MCP tool discovery, and development-record reading completed; the read result has screenshot evidence and a precise database cross-check |
 | Exact record readback | Development record `b2f82377-d38c-41f2-8840-7ea3fa1193d2`, version `1`, matching record count `1` |
 | ChatGPT connection | Binding `cdc80ac1-b107-4b8c-8bac-313777d1e404`; development-operation rows attributed to this Binding: `0`, consistent with the observed read-only run |
 | Remote HTTP contracts | Read/write isolation, receipt-backed idempotent replay, invitation acceptance and wrong-recipient rejection, membership revocation, connection reduction/revocation, and rejection of refresh after revocation passed |

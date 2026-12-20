@@ -17,7 +17,7 @@ The Host also combines the Canonical workspace version with the pinned Drive
 IDs/versions in its in-process admission binding. If provider identity changes
 between the two online checks, admission is consumed and the side effect is
 denied even when the Canonical authority response itself is unchanged.
-The repository now contains a candidate Clued Worker endpoint and private
+The repository now contains a candidate Whimwren Worker endpoint and private
 Supabase migration for this contract. They are **not deployed**; the migration
 seeds no profile, Artifact or Binding. No live credential is included.
 `createResourceCenterGoogleDriveOnlineToolHost` composes both Host-held read
@@ -25,7 +25,7 @@ channels; its positive temporary-directory test uses simulated metadata and
 authority responses, not production credentials or real Drive files.
 
 The Host must supply `resolve_artifact_online` from a separately authenticated,
-revocable, least-privilege Clued Binding. For each exact mutation it must obtain
+revocable, least-privilege Whimwren Binding. For each exact mutation it must obtain
 the registered Artifact identity, role, governance/deletion authority,
 authority version, Currentness identity and workspace version from the online
 Canonical source. The bridge calls it before preflight and again immediately
@@ -36,7 +36,7 @@ from the mutation caller and never exports admission over MCP.
 Before connecting this bridge to a real writer, all of the following are
 required and independently evidenced:
 
-1. Review and qualify the new Clued service contract against a Canonical
+1. Review and qualify the new Whimwren service contract against a Canonical
    Artifact registration. Its private profile/Artifact/Binding tables are
    initially empty. Administrative registration requires a same-Project
    Owner-authored Decision and makes an Event plus immutable Receipt in one

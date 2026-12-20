@@ -43,7 +43,7 @@ Raw result: `evidence/runner_budget_policy.raw.json`
 
 On prior head `8e6467a96c458851fee128cc8b1ad28c45dba452`, Trivy first stalled while downloading the vulnerability database; a failed-job retry completed that scan and the secrets scan, but the misconfiguration scan exhausted its default deadline while its default `mirror.gcr.io` checks bundle source timed out. The scoped CI follow-up selects Trivy's official GHCR checks bundle source for both runner lanes. Scanner types, HIGH/CRITICAL threshold, pinned image, and `--exit-code 1` remain unchanged. This local note does not claim the follow-up CI result; the exact-head GitHub run must be checked separately.
 
-## Existing affected Clued authorization regression
+## Existing affected Whimwren authorization regression
 Commands:
 - `npm.cmd run typecheck` — PASS
 - `npm.cmd run test:authorization:transport` — 25/25 PASS
@@ -53,7 +53,7 @@ Commands:
 - `npm.cmd run test:authorization:integration` — 1/1 PASS
 - `npm.cmd run test:authorization:pages` — 55/55 PASS
 
-Successful regression total on the previous PR implementation head: 153/153 PASS, 0 skipped. The scoped follow-up changes are confined to MPS-03 Python entry/bridge/test/evidence paths; those existing Clued authorization suites have not been rerun for this follow-up.
+Successful regression total on the previous PR implementation head: 153/153 PASS, 0 skipped. The scoped follow-up changes are confined to MPS-03 Python entry/bridge/test/evidence paths; those existing Whimwren authorization suites have not been rerun for this follow-up.
 The initial database teardown EBUSY raw log is preserved and not hidden; retry raw log is preserved separately.
 
 ## Live target and local DB gate

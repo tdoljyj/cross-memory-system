@@ -46,7 +46,7 @@ node --test integrations/codex/whimwren/validate-package.test.mjs
 Install the updated package through Codex's normal local plugin flow. Verify
 version 1.0.8 has one registered app under its existing Kooyumi registration
 name, with the exact app ID above, and no separately bundled direct MCP server
-or duplicate Clued app dependency.
+or duplicate Whimwren app dependency.
 Use the registered app's normal OAuth flow with the intended account, then
 verify its tools and an authorized protected call. Installation, package checks
 and discovery alone do not establish a working authenticated connection.
