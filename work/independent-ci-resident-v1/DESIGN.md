@@ -5451,7 +5451,7 @@ gitleaks 扫的是提交历史（`gitleaks git /repo`：仓库里可达的每个
 - **in-toto Statement v1**（`_type = https://in-toto.io/Statement/v1`），**predicateType = `https://slsa.dev/provenance/v1`**，放进 **DSSE 信封**（`payloadType = application/vnd.in-toto+json`，签名对象是 DSSE 的 PAE，Ed25519，`keyid` = 结果签名钥的 keyId）。
 - **subject**：被测提交 S（`job.testSha`，非车头批次时等于头提交）`{name: git+https://github.com/<repo>, digest: {gitCommit}}`；观察里带 `candidateTreeSha`（trivy、contract-placement）时再加一项树 `{name: ...#tree, digest: {gitTree}}`。gitleaks 的观察不含树，只有提交。
 - **predicate.buildDefinition**：`buildType`（本仓库 scanner-check/v1 的 URI）；`externalParameters` = 作业身份（jobId、合同号、repo、pr、role、attempt、headSha、baseSha、testSha、createdAt）；`internalParameters` = 结果合同、签名 keyId、profile、日志摘要模式；`resolvedDependencies` = 基线提交、**Source 清单哈希**、扫描镜像摘要、workflow 与工具钉的哈希（有则写）。
-- **predicate.runDetails**：`builder.id = urn:clued:independent-ci:node:<运行时身份>:source:<Source 清单哈希>`（节点身份取签名结果的 `runtimeId`，对 URN 做百分号转义）；`metadata`（invocationId = 作业 id，startedOn、finishedOn）；`byproducts` 全部按哈希绑定：`signed-result`（= 信封的 `digest()`，即 `verifyResultV2` 返回、发布段写进日志的 `evidenceSha256`，这就是回执哈希链接到证明的那一环）、`check-result`（结论与退出码，内联）、stdout、stderr、artifacts、request、execution-observation、cleanup。
+- **predicate.runDetails**：`builder.id = urn:whimwren:independent-ci:node:<运行时身份>:source:<Source 清单哈希>`（节点身份取签名结果的 `runtimeId`，对 URN 做百分号转义；读侧同时接受旧前缀 `urn:clued:independent-ci:node:…`，历史证明永久可验）；`metadata`（invocationId = 作业 id，startedOn、finishedOn）；`byproducts` 全部按哈希绑定：`signed-result`（= 信封的 `digest()`，即 `verifyResultV2` 返回、发布段写进日志的 `evidenceSha256`，这就是回执哈希链接到证明的那一环）、`check-result`（结论与退出码，内联）、stdout、stderr、artifacts、request、execution-observation、cleanup。
 - 文本用现有 `canonical()`（键排序）序列化，同一输入字节一致。
 
 ### 69.2 生成点、签钥、存放
