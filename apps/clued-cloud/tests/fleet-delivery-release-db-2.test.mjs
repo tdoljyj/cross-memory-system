@@ -17,6 +17,7 @@ import { fixtureId as id } from '../../../work/independent-ci-resident-v1/rollou
 import { FLEET_FACTS_CONTRACT, FLEET_FACTS_COLLECTOR_VERSION } from '../../../work/independent-ci-resident-v1/src/fleet-facts.mjs';
 import { removeTestDirectory } from './cluster-cleanup.mjs';
 import { drill as sharedTrainFixture, landReadyBatch } from './merge-train-rollout-db.test.mjs';
+import { TRAIN_STAGING_WORKFLOWS } from '../../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-landing.mjs';
 import { dbValue, fixtureInterfaceEvidence, installedSource, migrations, owner, primary, project, repo, seedPreviousSchema, seedSealedPackage, standby, testDelivery } from './fleet-delivery-db-fixture.mjs';
 import { installReleaseDoor, withRewrittenProbesReady } from './fleet-delivery-release-db-fixtures.mjs';
 
@@ -353,7 +354,10 @@ test('历史封存迁移与第 26 代列车', async t => {
   await t.test('1a 无 Source 的旧行仍按同源开批', async () => {
     const status = await d.legacy(holder, { action: 'ci_nodes_status' });
     assert.equal(status.nodes?.length, 2);
-    staged = await d.joinAndStage(holder, subject);
+    // 这一历史库截到 20261127120100，早于双认迁移（20261220100000_whimwren_b4_train_workflow_dual_v1），
+    // 只认旧暂存工作流文件名；按当时的名字登记必需运行。
+    staged = await d.joinAndStage(holder, subject, { workflowOf: platform => platform === 'linux'
+      ? '.github/workflows/clued-required-tests.yml' : '.github/workflows/clued-required-tests-windows.yml' });
     assert.ok(staged.batchId);
   });
   await t.test('1b 同一次正式封存为上一包补证，第 26 代继续落地', async () => {
@@ -385,7 +389,10 @@ test('历史封存迁移与第 26 代列车', async t => {
     assert.equal(status.holder_package?.classification, 'previous');
     assert.equal(status.nodes.length, 1);
     const acquired = await d.command(holder, 'batch_acquire', { batchId: staged.batchId });
-    await landReadyBatch(d, holder, acquired, staged);
+    // batch_read 的 requiredRuns 不带工作流名，落地端按规范新名去读；真实 readTrainRun 同平台新旧名都认（github.mjs），
+    // 测试替身按名字全等匹配，所以这里把替身侧的运行名换成落地端会用的规范新名。
+    await landReadyBatch(d, holder, acquired, { ...staged,
+      runs: staged.runs.map(run => ({ ...run, workflow: TRAIN_STAGING_WORKFLOWS[run.platform] })) });
   });
 });
 

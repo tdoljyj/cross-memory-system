@@ -140,7 +140,10 @@ test('fixed retirement snapshot authenticates historical objects while the indep
   // B4 批二改了这四个文件的当前字节（改名后的工作流路径、actor 钉住与适配器），冻结快照仍记旧字节（历史不改），
   // 所以这里只断言当前已不是冻结字节；今天的字节由各自的注册表/测试独立核对。
   const driftedInB42=new Set(['scripts/ci/clued-handover-native-entry.mjs','scripts/ci/clued-standard-runner-actor-source.mjs',
-    'scripts/ci/clued-standard-runner-actor-sources.json','scripts/runner/qualify-standard-runner-actor.mjs']);
+    'scripts/ci/clued-standard-runner-actor-sources.json','scripts/runner/qualify-standard-runner-actor.mjs',
+    // B4 批三 PR-β 返修 r6：这三份测试改成读改名后的现役工作流路径，冻结快照仍记历史字节，同 B4-2 先例放行。
+    'scripts/ci/clued-g4-fresh-start.test.mjs','scripts/ci/clued-push-reuse.test.mjs',
+    'scripts/ci/clued-handover-external-provider.integration.test.mjs']);
   for(const [name,blob]of Object.entries(pins)){
     const current=fs.readFileSync(new URL(renamedAway[name]??name,root),'utf8');
     const historicalPins={

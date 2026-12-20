@@ -106,7 +106,7 @@ test('the migration and select-all paths of the selector deny no-op qualificatio
     'apps/clued-cloud/tests/production-schema-drift.test.mjs','apps/clued-cloud/package.json','apps/clued-cloud/package-lock.json',
     'scripts/ci/ci-required-selection.mjs','scripts/ci/ci-test-failures-reporter.mjs',
     'scripts/ci/safe-change.mjs','scripts/ci/clued-push-reuse.mjs',
-    '.github/workflows/clued-required-tests.yml','.github/actions/something/action.yml'];
+    '.github/workflows/whimwren-required-tests.yml','.github/actions/something/action.yml'];
   for(const path of examples){
     assert.deepEqual(selectSuites('migration-verify',[path]).suites,['production-schema']);
     assert.equal(await readRequiredApplicability(fixture([{filename:path,status:'modified'}]).options()),null);

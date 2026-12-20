@@ -14,7 +14,7 @@ import { crc32, deflateRawSync } from 'node:zlib';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const WORKFLOWS = path.join(ROOT, '.github', 'workflows');
-const WORKFLOW = 'clued-targeted-tests.yml';
+const WORKFLOW = 'whimwren-targeted-tests.yml';
 const readWorkflow = (name) => readFileSync(path.join(WORKFLOWS, name), 'utf8').replace(/\r\n/g, '\n');
 // 模块在用例里加载：修前它不存在，各条用例各自红，不是整份文件加载失败。
 const remote = () => import('./targeted-remote.mjs');
@@ -114,7 +114,7 @@ test('用例 3：工作流只有 workflow_dispatch，只有托管作业（target
 test('用例 3：push 触发都有分支过滤且不匹配 clued-test/**；workflow_run 名单不含新工作流；作业名不与必需 context 重名', () => {
   const text = readWorkflow(WORKFLOW);
   const name = /^name: (.+)$/m.exec(text)?.[1].trim();
-  assert.equal(name, 'clued-targeted-tests');
+  assert.equal(name, 'whimwren-targeted-tests');
   const ref = `clued-test/${'a'.repeat(40)}`;
   const findings = [];
   for (const file of readdirSync(WORKFLOWS).filter((entry) => /\.ya?ml$/.test(entry))) {
@@ -139,23 +139,23 @@ test('用例 3：push 触发都有分支过滤且不匹配 clued-test/**；workf
   }
 });
 
-test('用例 2：全仓库只有 clued-targeted-tests.yml 与 clued-boarding.yml 的运行步骤设 CLUED_CI_TARGETED_REMOTE，值是 hosted；clued-targeted-tests.yml 不拿令牌，clued-boarding.yml 只有 affected-plan 的两步实测秒数拿只读令牌', () => {
+test('用例 2：全仓库只有 whimwren-targeted-tests.yml 与 whimwren-boarding.yml 的运行步骤设 CLUED_CI_TARGETED_REMOTE，值是 hosted；whimwren-targeted-tests.yml 不拿令牌，whimwren-boarding.yml 只有 affected-plan 的两步实测秒数拿只读令牌', () => {
   const root = path.join(ROOT, '.github');
   const setters = readdirSync(root, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
     .map((entry) => path.join(entry.parentPath ?? entry.path, entry.name))
     .filter((file) => readFileSync(file, 'utf8').includes('CLUED_CI_TARGETED_REMOTE'))
     .map((file) => path.relative(root, file).replaceAll('\\', '/')).sort();
-  assert.deepEqual(setters, ['workflows/clued-boarding.yml', 'workflows/' + WORKFLOW]);
+  assert.deepEqual(setters, ['workflows/whimwren-boarding.yml', 'workflows/' + WORKFLOW]);
   const text = readWorkflow(WORKFLOW);
   const step = stepBlock(jobs(text).get('hosted'), 'Run the named files');
   assert.ok(step, '有运行步骤');
   assert.ok(step.includes('\n          CLUED_CI_TARGETED_REMOTE: hosted\n'), '变量设在运行步骤的 env 里，值 hosted');
-  assert.equal(text.split('CLUED_CI_TARGETED_REMOTE').length, 2, 'clued-targeted-tests.yml 整份只设一处');
+  assert.equal(text.split('CLUED_CI_TARGETED_REMOTE').length, 2, 'whimwren-targeted-tests.yml 整份只设一处');
   assert.doesNotMatch(text, /github\.token|GH_TOKEN/, '托管作业不拿令牌');
-  // K7b（PLAN-pr-to-merge-latency-20261202 §2 A1）：clued-boarding.yml 的 affected-part 与 affected-part-windows
+  // K7b（PLAN-pr-to-merge-latency-20261202 §2 A1）：whimwren-boarding.yml 的 affected-part 与 affected-part-windows
   // 两个运行步骤各设一处，值都是 hosted；设置方就这两个文件。
-  const boarding = readWorkflow('clued-boarding.yml');
-  assert.equal(boarding.split('CLUED_CI_TARGETED_REMOTE').length, 3, 'clued-boarding.yml 整份只设两处');
+  const boarding = readWorkflow('whimwren-boarding.yml');
+  assert.equal(boarding.split('CLUED_CI_TARGETED_REMOTE').length, 3, 'whimwren-boarding.yml 整份只设两处');
   for (const id of ['affected-part', 'affected-part-windows']) {
     const run = stepBlock(jobs(boarding).get(id), 'Run the affected files');
     assert.ok(run, `${id} 有运行步骤`);
@@ -188,7 +188,7 @@ test('用例 2：全仓库只有 clued-targeted-tests.yml 与 clued-boarding.yml
     assert.ok(rest.includes(step), `${name}：步骤原文可定位`);
     rest = rest.replace(step, '');
   }
-  assert.doesNotMatch(rest, TOKEN, 'clued-boarding.yml 别处不引用令牌');
+  assert.doesNotMatch(rest, TOKEN, 'whimwren-boarding.yml 别处不引用令牌');
 });
 
 test('用例 2：GITHUB_ACTIONS 下 --run-files 只在 CLUED_CI_TARGETED_REMOTE 是 hosted 或 node 且 --only-named 时放行，且只跑点名文件', (t) => {
@@ -564,7 +564,7 @@ test('用例 5（真 gitleaks，缓存里有钉死版本时跑）：被扫的提
 const SNAP = 'd'.repeat(40);
 const BASE = 'e'.repeat(40);
 const REPO = 'tdoljyj/cross-memory-system';
-const OTHER_WORKFLOW = '.github/workflows/clued-required-tests-windows.yml';
+const OTHER_WORKFLOW = '.github/workflows/whimwren-required-tests-windows.yml';
 // 节点作业那一组标签：与工作流、生产 ci-suites-windows 一致（用例 3 守着）。夹具里的节点一律是假名。
 const NODE_LABELS = ['self-hosted', 'Windows', 'X64', 'clued', 'pool-general', 'trust-internal', 'cap-node24', 'cap-python312'];
 const runner = (name, site, extra = {}) => ({ name, status: 'online', busy: false,
@@ -807,7 +807,7 @@ test('用例 6：点名文件含 [needs: 不溢出；托管有作业排队不派
   const beforeMerge = await start(t, absent);
   assert.equal(beforeMerge.handle, null);
   assert.deepEqual(pushes(absent.calls), []);
-  assert.match(beforeMerge.lines.join('\n'), /未溢出：clued-targeted-tests\.yml 不在默认分支上/);
+  assert.match(beforeMerge.lines.join('\n'), /未溢出：whimwren-targeted-tests\.yml 不在默认分支上/);
   const missing = fakeGitHub({ dispatch: 1 });
   const notDispatched = await start(t, missing);
   assert.equal(notDispatched.handle, null);

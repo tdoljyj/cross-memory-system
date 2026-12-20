@@ -165,7 +165,7 @@ async function beat(w) {
 }
 
 // ---- E1：G4 链路 ----
-const G4 = '.github/workflows/clued-g4-database.yml';
+const G4 = '.github/workflows/whimwren-g4-database.yml';
 const g4Text = fs.readFileSync(path.join(ROOT, G4), 'utf8');
 const g4Jobs = workflowJobs(g4Text);
 const g4Gate = g4Jobs.find(job => job.name === GATE_JOB);

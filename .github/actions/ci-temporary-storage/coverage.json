@@ -547,7 +547,7 @@
         }
       }
     },
-    "clued-g4-database.yml": {
+    "whimwren-g4-database.yml": {
       "jobs": {
         "admission-gate": {
           "mode": "job-temp",
@@ -914,7 +914,7 @@
         }
       }
     },
-    "clued-work-admission.yml": {
+    "whimwren-work-admission.yml": {
       "jobs": {
         "clued-work-admission": {
           "mode": "job-temp",
@@ -1608,7 +1608,7 @@
         }
       }
     },
-    "clued-handover-external-qualification.yml": {
+    "whimwren-handover-external-qualification.yml": {
       "jobs": {
         "admission-gate": {
           "mode": "job-temp",
@@ -1647,7 +1647,7 @@
         }
       }
     },
-    "clued-handover-disposable-idle.yml": {
+    "whimwren-handover-disposable-idle.yml": {
       "jobs": {
         "admission-gate": {
           "mode": "job-temp",
@@ -1684,7 +1684,7 @@
         }
       }
     },
-    "clued-required-tests.yml": {
+    "whimwren-required-tests.yml": {
       "jobs": {
         "place": {
           "mode": "job-temp",
@@ -1776,7 +1776,7 @@
         }
       }
     },
-    "clued-boarding.yml": {
+    "whimwren-boarding.yml": {
       "jobs": {
         "gitleaks": {
           "mode": "job-temp",
@@ -1920,7 +1920,7 @@
         }
       }
     },
-    "clued-required-tests-windows.yml": {
+    "whimwren-required-tests-windows.yml": {
       "jobs": {
         "place": {
           "mode": "job-temp",
@@ -2057,7 +2057,7 @@
         }
       }
     },
-    "clued-targeted-tests.yml": {
+    "whimwren-targeted-tests.yml": {
       "jobs": {
         "hosted": {
           "mode": "job-temp",

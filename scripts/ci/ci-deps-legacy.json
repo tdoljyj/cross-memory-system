@@ -18,15 +18,15 @@
       "line": "- run: npm ci --ignore-scripts"
     },
     {
-      "file": ".github/workflows/clued-g4-database.yml",
+      "file": ".github/workflows/whimwren-g4-database.yml",
       "line": "run: npm ci --cache \"$HOME/.npm\" --prefer-offline"
     },
     {
-      "file": ".github/workflows/clued-g4-database.yml",
+      "file": ".github/workflows/whimwren-g4-database.yml",
       "line": "run: npm ci"
     },
     {
-      "file": ".github/workflows/clued-handover-external-qualification.yml",
+      "file": ".github/workflows/whimwren-handover-external-qualification.yml",
       "line": "npm ci --prefix apps/clued-cloud"
     },
     {

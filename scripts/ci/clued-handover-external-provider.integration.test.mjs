@@ -52,7 +52,9 @@ test('actual provider cumulative one-commit preflight, canonical-to-synthetic ma
     // The actual journal's original immutable idle YAML identity is exercised,
     // while the full-A acceptance dependency remains explicitly substituted.
     const sourceRoot=path.resolve(sourceDir,'../..');
-    let idlePath=path.join(sourceRoot,'.github','workflows',workflow);
+    // Whimwren 改名 B4 批三 PR-β：idle 工作流文件已改名（纯改名、字节不变）。journal.mjs 的 assertIdleSelectionPolicy 仍按旧名
+    // 断言 policy.workflow（D 类遗留，不在本 PR 改单），所以逻辑名 workflow 不动，这里只从现役文件读那份不变的字节。
+    let idlePath=path.join(sourceRoot,'.github','workflows','whimwren-handover-disposable-idle.yml');
     if(!fs.existsSync(idlePath)){
       assert.equal(path.basename(sourceRoot),'fixture-locator-successor-candidate','formal repository must use its own Source tree');
       idlePath=path.resolve(sourceRoot,'../source-registration-repo/.github/workflows/'+workflow);

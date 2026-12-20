@@ -1,6 +1,7 @@
 # 测试、构建与迁移验证成为必需检查 · 设计说明 v5
 
 - 日期：2026-11-01（UTC）
+- 改名注（Whimwren B4 批三，2026-12）；本文按当时的文件名记录，正文不改。文中的工作流文件现名如下：`.github/workflows/clued-required-tests.yml` → `whimwren-required-tests.yml`；`clued-g4-database.yml` → `whimwren-g4-database.yml`；`clued-work-admission.yml` → `whimwren-work-admission.yml`（check 名 `clued-work-admission` 与 job 名 `clued-cloud-tests`、`ci-suites`、`migration-verify` 未变）。
 - Whimwren：项目 0597aa60；Task `2a5fdb66`（本工作），拆出的漂移检查 Task `16b795e6`；认领 `1b3d6e2f`。
 - 依据：Owner 目标 Decision `afec9be8`（全部算力可调度、完整 CI/CD），顺序 Decision `02e4374a`（本项第 3 项）；费用规则 Decision `9eb313f8`（新作业只用自建算力，[Runbook §2.4](../../docs/maintenance/runner-configuration-and-operations.md#24-现有与未来任务的费用原则迁移与防回流)）；不稳定测试隔离 Task `679a0c2b`；配置改动先独立审核 `01d4ba7d`。
 - 修订：v1 经独立审核 FAIL（1 BLOCKER、3 MAJOR），v2 逐项修正；v2 第二轮 FAIL（3 MAJOR），v3 再修；v3 第三轮 FAIL（1 MAJOR），v4 再修；第四轮 PASS，v5 收掉其中的 MINOR，见 §10。

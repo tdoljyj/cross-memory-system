@@ -305,7 +305,7 @@ test("boarding: whimwren-boarding.yml matches the BOARDING_DEFAULT light jobs th
 // 9fa79920 (framework revision 33): the early-red verdict rests on "any part red -> the aggregate is red". The parts prefix of the
 // affected-tests entry is the single source; this keeps it equal to what clued-boarding.yml's affected-tests actually aggregates.
 test("boarding: the affected-tests parts prefix matches clued-boarding.yml's matrix jobs and the aggregate's needs and rule", () => {
-  const text = fs.readFileSync(new URL("../../.github/workflows/clued-boarding.yml", import.meta.url), "utf8");
+  const text = fs.readFileSync(new URL("../../.github/workflows/whimwren-boarding.yml", import.meta.url), "utf8");
   const prefix = BOARDING_DEFAULT.find((entry) => entry.check === "affected-tests").parts;
   assert.ok(prefix, "affected-tests entry carries parts");
   const jobsBlock = text.slice(text.search(/^jobs:/m));

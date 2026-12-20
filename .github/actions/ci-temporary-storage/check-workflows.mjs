@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 export const APPLICATION_WORKFLOWS = [
   "whimwren-cloud-node22-install.yml",
   "whimwren-integration-runtime-nightly.yml",
-  "clued-g4-database.yml",
+  "whimwren-g4-database.yml",
   "information-flow-e2e.yml",
   "public-mcp-protocol.yml",
   "public-mcp-behavior.yml",
@@ -89,7 +89,7 @@ export function stepFingerprint(steps) {
 // into the workspace. They run only after the job's full candidate checkout.
 const REQUIRED_TESTS_EXPORT = "7dda24823a69cd63043ef0a380c609fde16fb992930ee101096db5412f876faf";
 const TRUSTED_ARCHIVES = {
-  "clued-required-tests.yml": {
+  "whimwren-required-tests.yml": {
     "clued-cloud-tests": REQUIRED_TESTS_EXPORT,
     "ci-suites": REQUIRED_TESTS_EXPORT,
     "migration-verify": REQUIRED_TESTS_EXPORT,
@@ -97,7 +97,7 @@ const TRUSTED_ARCHIVES = {
     trivy: "1d272c7e2327fa6b3406e28421c63b8433cfe3f1b48bfcd8cbeaf154fbcf8726",
     "contract-placement": "6008bbce98a79d4e55cde4265071e227575deafb8bb2e1d50197c0e43ab75ed8",
   },
-  "clued-required-tests-windows.yml": {
+  "whimwren-required-tests-windows.yml": {
     "ci-suites-windows": "5f14d714189fc60ba4e359881ddeeff3c7d6c1e15858557d20d5ee1a8759f64b",
   },
 };
@@ -120,7 +120,7 @@ function trustedArchiveIndex(name, id, steps) {
 // still requires the ordinary bootstrap. Source acceptance is a separate gate.
 const REGISTERED_PRE_BOOTSTRAP = [
   {
-    "file": "clued-handover-disposable-idle.yml",
+    "file": "whimwren-handover-disposable-idle.yml",
     "job": "disposable-idle",
     "lifecycle": "native617-read-guard-v1",
     "workflow_sha256": "5029ad99f0bcdd6ae06c76bd6b6c61149a765b2d445408a93f50a9a98c5659e5",
@@ -129,14 +129,14 @@ const REGISTERED_PRE_BOOTSTRAP = [
     "bootstrapIndex": 3,
     "guard_step_sha256": "273979e088d94cb400ee370a03d56520df0b6723c4e7f0a2284eb4e3fd77c903",
     "closure": {
-      "scripts/ci/clued-handover-native-entry.mjs": "f5cd846e7cbf5cbb003e908590c07b0a63d05bcf3f770003dfaf605bac89313a",
+      "scripts/ci/clued-handover-native-entry.mjs": "4dba74405f698c69e44b36908e3cbb501039418d841f578b82c2892c5934e9df",
       "config/clued-handover-native-entry-policy.json": "161217046e6df8267fd76ab80b898a62af615213e2d3ecb90292f8667a642dcf"
     },
     "lifecycle_effect": "read_only_qualification_guard_before_candidate_bootstrap",
     "conditional_checkout_implied_by_guard": false
   },
   {
-    "file": "clued-handover-external-qualification.yml",
+    "file": "whimwren-handover-external-qualification.yml",
     "job": "qualify",
     "lifecycle": "native617-read-guard-v1",
     "workflow_sha256": "c42ab88ddb6e8f0774ec55cecf3507578870f8233d6ec11c09162212f3442d5f",
@@ -145,7 +145,7 @@ const REGISTERED_PRE_BOOTSTRAP = [
     "bootstrapIndex": 3,
     "guard_step_sha256": "273979e088d94cb400ee370a03d56520df0b6723c4e7f0a2284eb4e3fd77c903",
     "closure": {
-      "scripts/ci/clued-handover-native-entry.mjs": "f5cd846e7cbf5cbb003e908590c07b0a63d05bcf3f770003dfaf605bac89313a",
+      "scripts/ci/clued-handover-native-entry.mjs": "4dba74405f698c69e44b36908e3cbb501039418d841f578b82c2892c5934e9df",
       "config/clued-handover-native-entry-policy.json": "161217046e6df8267fd76ab80b898a62af615213e2d3ecb90292f8667a642dcf"
     },
     "lifecycle_effect": "read_only_qualification_guard_before_candidate_bootstrap",
@@ -155,13 +155,13 @@ const REGISTERED_PRE_BOOTSTRAP = [
     "file": "whimwren-native617-admission-dispatch.yml",
     "job": "admit",
     "lifecycle": "native617-read-guard-v1",
-    "workflow_sha256": "72144bda60b3701dfaa3bd66591ff79e9308f94661a127a504b6369af46bee48",
-    "definition_sha256": "a08cb0ce70bcdb0760f1b62aa4b461beed6c2b3e09d8c0515a3e48504facdf0e",
+    "workflow_sha256": "643a79e1658f03eaaada364a98012b9acabecf86aeb0e0d4e1f7281f63098a5e",
+    "definition_sha256": "5bc9127a3a20cb90cbfd39e7e6bdacb23bc0d0125503e0f3aa21447ea31552f9",
     "guardIndex": 1,
     "bootstrapIndex": 3,
     "guard_step_sha256": "273979e088d94cb400ee370a03d56520df0b6723c4e7f0a2284eb4e3fd77c903",
     "closure": {
-      "scripts/ci/clued-handover-native-entry.mjs": "f5cd846e7cbf5cbb003e908590c07b0a63d05bcf3f770003dfaf605bac89313a",
+      "scripts/ci/clued-handover-native-entry.mjs": "4dba74405f698c69e44b36908e3cbb501039418d841f578b82c2892c5934e9df",
       "config/clued-handover-native-entry-policy.json": "161217046e6df8267fd76ab80b898a62af615213e2d3ecb90292f8667a642dcf"
     },
     "lifecycle_effect": "read_only_qualification_guard_before_candidate_bootstrap",

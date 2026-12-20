@@ -877,7 +877,7 @@ for (const file of ['apps/clued-cloud/tests/fixtures/ci-connection-self-v1.json'
 // 丁′ (PLAN-cicd-endstate-v3-20261130 2.2): the G3 lost-run dispatch and the admission gate are gone with the PR run; the
 // required jobs run only on main and S pushes, where place routes them (allocation.test.mjs ②).
 test('丁′ required-tests has no lost-run dispatch, no PR trigger and no gate; its heavy jobs follow place', () => {
-  const text = readFileSync(path.join(ROOT, '.github/workflows/clued-required-tests.yml'), 'utf8');
+  const text = readFileSync(path.join(ROOT, '.github/workflows/whimwren-required-tests.yml'), 'utf8');
   assert.match(text, /\non:\n  push:\n    branches: \[main, clued-train\/staging, clued-train\/staging-hosted, whimwren-train\/staging, whimwren-train\/staging-hosted\]\n\n/);
   assert.doesNotMatch(text, /\n  (?:workflow_dispatch|pull_request|pull_request_target):|\n  admission-gate:\n/);
   for (const name of ['clued-cloud-tests', 'ci-suites', 'migration-verify']) {
@@ -887,12 +887,12 @@ test('丁′ required-tests has no lost-run dispatch, no PR trigger and no gate;
 });
 
 const requiredWorkflowJobs = (ids = ['clued-cloud-tests', 'ci-suites', 'migration-verify', 'ci-suites-windows']) =>
-  ['clued-required-tests.yml', 'clued-required-tests-windows.yml']
+  ['whimwren-required-tests.yml', 'whimwren-required-tests-windows.yml']
   .flatMap((file) => [...readFileSync(path.join(ROOT, '.github/workflows', file), 'utf8')
     .replaceAll('\r\n', '\n').matchAll(/^  ([a-z][a-z-]+):\n((?:.*\n)*?)(?=^  [a-z][a-z-]+:\n|(?![\s\S]))/gm)]
     .filter(([, id]) => ids.includes(id)));
 
-// 戊′: gitleaks, trivy and contract-placement moved to clued-boarding.yml (hosted, on the PR head), leaving four.
+// 戊′: gitleaks, trivy and contract-placement moved to whimwren-boarding.yml (hosted, on the PR head), leaving four.
 test('all four trusted exports use the same three directories and cover their runtime files', () => {
   const jobs = requiredWorkflowJobs(['clued-cloud-tests', 'ci-suites', 'migration-verify', 'ci-suites-windows']);
   assert.equal(jobs.length, 4);
@@ -940,7 +940,7 @@ test('the migration candidate checkout fetches full history', () => {
 // train-base, so the candidate checkout must hold it; a depth-2 clone has no origin/main and the step fails. Only the
 // other events may stay shallow. The expression is evaluated, not matched, so any job that adds train-base is covered.
 test('every Linux required job with train-base checks the candidate out with full history for a dispatch and a staging push', () => {
-  const text = readFileSync(path.join(ROOT, '.github/workflows/clued-required-tests.yml'), 'utf8').replaceAll('\r\n', '\n');
+  const text = readFileSync(path.join(ROOT, '.github/workflows/whimwren-required-tests.yml'), 'utf8').replaceAll('\r\n', '\n');
   const jobs = [...text.matchAll(/^  ([a-z][a-z-]+):\n((?:.*\n)*?)(?=^  [a-z][a-z-]+:\n|(?![\s\S]))/gm)]
     .filter(([, , job]) => job.includes('        id: train-base\n'));
   assert.deepEqual(jobs.map(([, id]) => id), ['clued-cloud-tests', 'ci-suites', 'migration-verify']);
@@ -966,7 +966,7 @@ test('every Linux required job with train-base checks the candidate out with ful
 // Task b2ef1d21: npm ci does not retry a download reset mid-transfer (ECONNRESET), so the two jobs that installed with a bare
 // npm ci failed on a network blip. Both install through the one entry, scripts/ci/ci-deps.mjs, as ci-suites does.
 test('clued-cloud-tests and migration-verify install from the lockfile through ci-deps.mjs, not a bare npm ci', () => {
-  const text = readFileSync(path.join(ROOT, '.github/workflows/clued-required-tests.yml'), 'utf8').replaceAll('\r\n', '\n');
+  const text = readFileSync(path.join(ROOT, '.github/workflows/whimwren-required-tests.yml'), 'utf8').replaceAll('\r\n', '\n');
   for (const id of ['clued-cloud-tests', 'migration-verify']) {
     const start = text.indexOf('\n  ' + id + ':\n');
     assert.ok(start >= 0, id + ': job found');
@@ -1012,7 +1012,7 @@ test('unknown changed files select every suite', () => {
 
 test('a change to the selection or the required-check workflow selects every suite', () => {
   for (const file of ['scripts/ci/ci-required-selection.mjs',
-    '.github/workflows/clued-required-tests.yml', '.github/actions/ci-temporary-storage/action.yml']) {
+    '.github/workflows/whimwren-required-tests.yml', '.github/actions/ci-temporary-storage/action.yml']) {
     assert.ok(SELECT_ALL.some((pattern) => globToRegExp(pattern).test(file)), file);
     assert.deepEqual(selectSuites('ci-suites', ['README.md', file]).suites, Object.keys(SUITES['ci-suites']), file);
     assert.deepEqual(selectSuites('migration-verify', [file]).suites, ['production-schema'], file);
@@ -1321,7 +1321,7 @@ test('every file a moved database test imports selects production-schema', () =>
   assert.ok(roots.length > 60 && seen.size > roots.length);
 });
 
-// PLAN-g4-red-merged-20261125 §2.2 (Task 4432ee9b): the checks only clued-g4-database.yml ran (plpgsql_check lint, pgTAP,
+// PLAN-g4-red-merged-20261125 §2.2 (Task 4432ee9b): the checks only whimwren-g4-database.yml ran (plpgsql_check lint, pgTAP,
 // PostgreSQL 17 backup coverage) run in production-schema, the suite of the required migration-verify, as one command on a
 // real Supabase database, last; first with --observe. The files it runs and starts from select it.
 const REAL_DATABASE = { cwd: 'apps/clued-cloud',
@@ -1556,8 +1556,8 @@ function workflowJobs(text) {
   return jobs;
 }
 
-// Clued Task 15a422bb, 242c07a6: a job whose run step takes the suite from a variable (clued-boarding.yml's affected parts:
-// --run "$suite", --run-files $suite, from the PLAN they read; clued-targeted-tests.yml's hosted job: --run-files $env:SUITE,
+// Clued Task 15a422bb, 242c07a6: a job whose run step takes the suite from a variable (whimwren-boarding.yml's affected parts:
+// --run "$suite", --run-files $suite, from the PLAN they read; whimwren-targeted-tests.yml's hosted job: --run-files $env:SUITE,
 // from the dispatch; or an expression in the command, ${{ matrix.suite }}) can run any suite of its platform, so it is held to
 // the step too, whatever the variable is called. Its checkout is the candidate's alone (no trusted copy), so its step is the
 // boarding form below; the step that selects reads what the run reads. Missing on affected-part-windows, fleet-contract failed
@@ -1676,7 +1676,7 @@ test('every job of any workflow that can run a suite needing application depende
   const findings = workflowFiles().flatMap((file) => appDependencyFindings(file, readFileSync(path.join(ROOT, file), 'utf8')));
   assert.deepEqual(findings, []);
   // The guard sees the jobs, and each way to break the step is a finding.
-  const file = '.github/workflows/clued-required-tests.yml';
+  const file = '.github/workflows/whimwren-required-tests.yml';
   const text = readFileSync(path.join(ROOT, file), 'utf8');
   const step = `      - name: ${APP_DEPS_STEP}\n`;
   assert.ok(text.includes(step));
@@ -1722,7 +1722,7 @@ test('every job of any workflow that can run a suite needing application depende
   assert.deepEqual(appDependencyFindings('p.yml', planned('ubuntu-24.04', '--run "$suite" --root .')),
     [`p.yml part: can run pinned-registries, which need apps/clued-cloud, ${plannedStep}`]);
   // Each way to break the boarding form is a finding, on both affected parts.
-  const boarding = readFileSync(path.join(ROOT, '.github/workflows/clued-boarding.yml'), 'utf8');
+  const boarding = readFileSync(path.join(ROOT, '.github/workflows/whimwren-boarding.yml'), 'utf8');
   const parts = (t) => appDependencyFindings('b', t).map((finding) => finding.split(': ').slice(1).join(': '));
   const planStep = `      - name: ${PLAN_APP_DEPS_STEP}\n`;
   assert.equal(boarding.split(planStep).length - 1, 2, 'both affected parts install');
@@ -1744,7 +1744,7 @@ test('every job of any workflow that can run a suite needing application depende
 // is held to the one rule above whatever the variable is called or where it comes from; the rule also fails a step that can
 // fail silently (continue-on-error) or be skipped (a condition on the step that selects), and reads the suite the run reads.
 test('a job that takes its suite from a variable is held to the same application dependency rule as one that names it', () => {
-  const targeted = readFileSync(path.join(ROOT, '.github/workflows/clued-targeted-tests.yml'), 'utf8');
+  const targeted = readFileSync(path.join(ROOT, '.github/workflows/whimwren-targeted-tests.yml'), 'utf8');
   const msgs = (t) => appDependencyFindings('t.yml', t).map((finding) => finding.split(': ').slice(1).join(': '));
   assert.deepEqual(msgs(targeted), []);
   const planStep = `      - name: ${PLAN_APP_DEPS_STEP}\n`;
@@ -1800,7 +1800,7 @@ test('--run=$s and two spaces before the suite are variables', () => {
 // migration-verify's steps have an independent applicability branch there. A conditional step anywhere else must have a
 // condition that holds in every run, or a run that legitimately skips it is never qualified (Codex review of 10399304, high 2).
 test('the required primaries have no conditional step that a run can skip, except where the execution proof expects it', () => {
-  const file = '.github/workflows/clued-required-tests.yml';
+  const file = '.github/workflows/whimwren-required-tests.yml';
   const jobs = workflowJobs(readFileSync(path.join(ROOT, file), 'utf8'));
   // clued-cloud-tests selects clued-cloud for every change, so its run_clued_cloud condition always holds.
   // These two jobs name their one suite in the workflow (its dependencies, timeout and the execution proof's conditional
@@ -1844,8 +1844,8 @@ test('H every job that runs the selection keeps its flaky record as its last ste
     '          if-no-files-found: ignore',
     '          retention-days: 7',
   ].join('\n');
-  const expected = { 'clued-required-tests.yml': ['clued-cloud-tests', 'ci-suites', 'migration-verify'],
-    'clued-required-tests-windows.yml': ['ci-suites-windows'] };
+  const expected = { 'whimwren-required-tests.yml': ['clued-cloud-tests', 'ci-suites', 'migration-verify'],
+    'whimwren-required-tests-windows.yml': ['ci-suites-windows'] };
   for (const [file, names] of Object.entries(expected)) {
     const text = readFileSync(path.join(ROOT, '.github', 'workflows', file), 'utf8');
     for (const name of names) {
@@ -2660,7 +2660,7 @@ test('a platform step runs every selected suite, names each result, fails when a
 // file's, as in the job. The tool splits its own path on "/" to find its name, which a Windows path never contains.
 // The job is read from the workflow GitHub runs (.github/workflows): before step 2 of ADR 0032 there was no such
 // workflow, so nothing published ci-suites-windows and this test could not find the job.
-const WINDOWS_WORKFLOW = path.join(ROOT, '.github', 'workflows', 'clued-required-tests-windows.yml');
+const WINDOWS_WORKFLOW = path.join(ROOT, '.github', 'workflows', 'whimwren-required-tests-windows.yml');
 
 function windowsJob() {
   const text = readFileSync(WINDOWS_WORKFLOW, 'utf8');
@@ -2737,15 +2737,15 @@ test('a change that breaks only on Windows fails ci-suites-windows and passes th
 });
 
 // The Windows job is the selection's own entry point and nothing else, behind the same place job as
-// clued-required-tests.yml (丁′), and its name is the check's name only when it runs. On a node runner nothing is
+// whimwren-required-tests.yml (丁′), and its name is the check's name only when it runs. On a node runner nothing is
 // downloaded; on a hosted machine (place chose it) Node 24 and Python 3.12 are set up first, and only there.
 test('the Windows job of the workflow selects and runs with the trusted selection where place routes it', () => {
-  const live = readFileSync(path.join(ROOT, '.github', 'workflows', 'clued-required-tests.yml'), 'utf8');
+  const live = readFileSync(path.join(ROOT, '.github', 'workflows', 'whimwren-required-tests.yml'), 'utf8');
   assert.ok(!existsSync(path.join(ROOT, 'work', 'ci-required-tests-v1', 'clued-required-tests-windows.candidate.yml')), 'one copy: the workflow');
   const text = readFileSync(WINDOWS_WORKFLOW, 'utf8');
   const between = (source, from, to) => source.slice(source.indexOf(from), source.indexOf(to));
   assert.equal(between(text, '  place:\n', '\n\n  # One step selects'), between(live, '  place:\n', '\n\n  clued-cloud-tests:\n'),
-    'the place job is that of clued-required-tests.yml, byte for byte');
+    'the place job is that of whimwren-required-tests.yml, byte for byte');
   const job = text.slice(text.indexOf('  ci-suites-windows:\n'), text.indexOf('\n  # The required check ci-suites-windows'));
   assert.match(job, /\n {4}name: \$\{\{ format\('ci-suites-windows-shard-\{0\}', matrix\.shard\) \}\}\n {4}needs: place\n/);
   const labels = [...REQUIRED_RUNS_ON.windows.node];
@@ -2760,7 +2760,7 @@ test('the Windows job of the workflow selects and runs with the trusted selectio
   assert.deepEqual([...job.matchAll(/\n {6}- name: (.+)\n(?:(?! {6}- ).*\n)*? {8}run: /g)].map((m) => m[1]),
     ['Resolve push baseline before loading trusted commands', 'Export the trusted base (selection and commands)',
       'Prepare declared Git', 'Warm the default PowerShell module analysis cache',
-      // Task 976a131c: the application dependencies a selected Windows suite needs (fleet-contract), as clued-required-tests.yml.
+      // Task 976a131c: the application dependencies a selected Windows suite needs (fleet-contract), as whimwren-required-tests.yml.
       'Select suites', APP_DEPS_STEP,
       'Select and run the suites declared for Windows', 'Confirm merge train test failure'], 'only the trusted selection flow runs');
   assert.match(job, /failure\(\) && steps\.test_verdict\.outputs\.terminal == 'true' &&\n\s+github\.event_name == 'push' && \(github\.ref == 'refs\/heads\/clued-train\/staging' \|\| github\.ref == 'refs\/heads\/clued-train\/staging-hosted' \|\| github\.ref == 'refs\/heads\/whimwren-train\/staging' \|\| github\.ref == 'refs\/heads\/whimwren-train\/staging-hosted'\) \}\}/);
@@ -2777,7 +2777,7 @@ test('the Windows job of the workflow selects and runs with the trusted selectio
 
 // D6 N1: ci-suites-windows is a required check on main, and the train lands only when every required check
 // succeeded on S. The Windows workflow therefore runs on the train App's push to clued-train/staging under its
-// own name, exactly as clued-required-tests.yml does (ADR 0018 §8; ADR 0032 "counted the same way").
+// own name, exactly as whimwren-required-tests.yml does (ADR 0018 §8; ADR 0032 "counted the same way").
 test('bors staging, Windows side: the train App push to clued-train/staging publishes ci-suites-windows', async () => {
   const text = readFileSync(WINDOWS_WORKFLOW, 'utf8');
   assert.match(text, /\non:\n {2}push:\n {4}branches: \[main, clued-train\/staging, clued-train\/staging-hosted, whimwren-train\/staging, whimwren-train\/staging-hosted\]\n\n/);
@@ -2825,10 +2825,10 @@ test('bors staging, Windows side: T is resolved on main before the trusted selec
 // main, and only T, the root of the member chain, is a trusted base. Each required job's push-baseline step runs here as
 // it does on the runner: its own script, its own shell, a real Git checkout whose origin/main is T and holds this
 // change's scripts/ci/ci-base.mjs and runner hook (the step loads both from main).
-const LINUX_WORKFLOW = path.join(ROOT, '.github', 'workflows', 'clued-required-tests.yml');
+const LINUX_WORKFLOW = path.join(ROOT, '.github', 'workflows', 'whimwren-required-tests.yml');
 
-// 戊′: gitleaks and contract-placement are clued-boarding.yml's (on the PR head); its trivy resolves no base.
-const BOARDING_WORKFLOW = path.join(ROOT, '.github', 'workflows', 'clued-boarding.yml');
+// 戊′: gitleaks and contract-placement are whimwren-boarding.yml's (on the PR head); its trivy resolves no base.
+const BOARDING_WORKFLOW = path.join(ROOT, '.github', 'workflows', 'whimwren-boarding.yml');
 
 const BASELINE_JOBS = [[LINUX_WORKFLOW, 'clued-cloud-tests'], [LINUX_WORKFLOW, 'ci-suites'], [LINUX_WORKFLOW, 'migration-verify'],
   [BOARDING_WORKFLOW, 'gitleaks'], [BOARDING_WORKFLOW, 'contract-placement'],

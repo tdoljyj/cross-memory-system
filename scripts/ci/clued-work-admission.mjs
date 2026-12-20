@@ -77,9 +77,6 @@ import fs from "node:fs";
 import { computeMechanicalPathsProven, parseMechanicalPolicy } from './component-version-integration-policy.mjs';
 import {isDeepStrictEqual} from "node:util";
 import {ACTOR_WORKFLOW,registeredActorTransition as actorSourceTransition} from './clued-standard-runner-actor-source.mjs';
-// B4 批二过渡：actor 工作流改名的唯一放行目标名；批三或 B7 删。
-// PR-B 是纯改名（文件字节不变）；PR-B 之后的收尾批要同步改 scripts/ci/clued-standard-runner-actor-source.mjs:6（以及 :39、:53）和本文件 :1414 的旧名。
-const ACTOR_WORKFLOW_SUCCESSOR='.github/workflows/whimwren-standard-runner-actor-qualification.yml';
 import {PUBLISHER_FILES,registeredPublisherTransition} from "./clued-production-publisher-source.mjs";
 import {PUBLISHER_PR_QUALIFICATION_FILES,registeredPublisherPrQualificationTransition} from "./clued-publisher-qualification-source.mjs";
 import {compileRegisteredWorkflow,registeredWorkflowSource,rolesForSource,roleDefinitionDigest,workflowBlob,parseWorkflowProfiles,WORKFLOW_PROFILES_MAX_BYTES} from "./clued-workflow-profile.mjs";
@@ -1586,9 +1583,7 @@ async function collectWorkflowFindings(readAt, repository, files, headSha, baseS
     const actorKnown=file.filename===ACTOR_WORKFLOW||file.previous_filename===ACTOR_WORKFLOW;
     const actorSource=actorKnown&&file.filename===ACTOR_WORKFLOW&&['added','modified'].includes(file.status)&&
       (file.status==='added'||basePath===file.filename)?actorSourceTransition(file.filename,head):null;
-    // B4 批二过渡：只放行旧名到注册后继名的 renamed，且改名后文件的字节内容仍须通过已登记 Source/完整 roles 校验（PR-B 是纯改名）；批三或 B7 删。
-    const actorRenamed=file.status==='renamed'&&file.previous_filename===ACTOR_WORKFLOW&&file.filename===ACTOR_WORKFLOW_SUCCESSOR&&actorSourceTransition(ACTOR_WORKFLOW,head).passed;
-    if(actorKnown&&!actorSource?.passed&&!actorRenamed)gate.push(`workflow_gate:${file.filename}:actor_Source_FullRoles_not_registered`);
+    if(actorKnown&&!actorSource?.passed)gate.push(`workflow_gate:${file.filename}:actor_Source_FullRoles_not_registered`);
     const registeredPublisherTransition = file.filename === PRODUCTION_PUBLISHER_WORKFLOW &&
       registeredPublisherGatedSuccessor(file, head, base, trustedPublisherProfiles());
     const placement=(file.filename===PLACEMENT_WORKFLOW || file.previous_filename===PLACEMENT_WORKFLOW) &&
@@ -1600,8 +1595,7 @@ async function collectWorkflowFindings(readAt, repository, files, headSha, baseS
     const ordinaryRequired=ordinaryKnown&&(workflowIsGated(head)||base!==null&&workflowIsGated(base));
     const ordinarySource=ordinaryRequired?registeredBootstrapOrdinarySuccessor({file,headText:head,baseText:base,...trustedPlacementCatalogues()}):null;
     if(ordinaryRequired&&!ordinarySource.passed)gate.push(`workflow_gate:${file.filename}:bootstrap_ordinary_Source_not_registered`);
-    // 改名通过（actorRenamed）时同样让 gateFindings 走 :1414 的已登记短路：那里 actorSourceTransition(ACTOR_WORKFLOW,headText) 只比内容，对后继名同样成立。
-    for (const finding of gateFindings(head, base, { registeredActorTransition:actorSource?.passed===true||actorRenamed, registeredPublisherTransition,
+    for (const finding of gateFindings(head, base, { registeredActorTransition:actorSource?.passed===true, registeredPublisherTransition,
       registeredPlacementTransition:placementSource?.registeredPlacementTransition===true,
       registeredBootstrapOrdinaryTransition:ordinarySource?.registeredBootstrapOrdinaryTransition===true })) {
       gate.push(`workflow_gate:${file.filename}:${finding}`);
@@ -2628,12 +2622,12 @@ export function mergeSlotCheck({ admitted, state, ref, until, tip, claimId, bran
 // named by an App check could pick the re-verification's own run).
 // Transport errors are reported, never turned into a verdict.
 
-export const ADMISSION_WORKFLOW = "clued-work-admission.yml";
-// B4 批三 PR-α（双认）：准入工作流新旧两个文件名都认（ADMISSION_WORKFLOW 仍是规范名，PR-β 才翻；旧名到 B8 删）。
-export const ADMISSION_WORKFLOWS = Object.freeze([ADMISSION_WORKFLOW, "whimwren-work-admission.yml"]);
+export const ADMISSION_WORKFLOW = "whimwren-work-admission.yml";
+// B4 批三 PR-β（双认不变，规范名翻到新名）：准入工作流新旧两个文件名都认；旧名到 B8 删。
+export const ADMISSION_WORKFLOWS = Object.freeze([ADMISSION_WORKFLOW, "clued-work-admission.yml"]);
 const ADMISSION_WORKFLOW_PATHS = Object.freeze(ADMISSION_WORKFLOWS.map((file) => `.github/workflows/${file}`));
-// B4 批三 PR-α（双认）：必需检查工作流的文件名（workflowFileOf 的返回形状，不带目录）。
-const REQUIRED_TESTS_WORKFLOWS = Object.freeze(["clued-required-tests.yml", "whimwren-required-tests.yml"]);
+// B4 批三 PR-β（双认不变，规范名翻到新名）：必需检查工作流的文件名（workflowFileOf 的返回形状，不带目录）；旧名到 B8 删。
+const REQUIRED_TESTS_WORKFLOWS = Object.freeze(["whimwren-required-tests.yml", "clued-required-tests.yml"]);
 
 export async function appChecksOnHead(fetchImpl, env, repository, headSha, name = APP_CHECK_NAME) {
   const historical = name === null;
@@ -3582,7 +3576,7 @@ export async function gate({ env, event, eventName, fetchImpl, sleep = (ms) => n
 
 export const DISPATCH_ADMISSION_WORKFLOW = "clued-work-admission-dispatch.yml";
 // B4 批三 PR-α（双认）：g4 与两个 handover 的新文件名也列（旧名照旧，到 B8 删）。
-export const DISPATCH_GATED_WORKFLOWS = ["clued-connection-authorization.yml", "clued-g4-database.yml", "whimwren-g4-database.yml", "information-flow-e2e.yml", "clued-handover-external-qualification.yml", "whimwren-handover-external-qualification.yml", "clued-handover-disposable-idle.yml", "whimwren-handover-disposable-idle.yml", "whimwren-standard-runner-actor-qualification.yml"];
+export const DISPATCH_GATED_WORKFLOWS = ["clued-connection-authorization.yml", "whimwren-g4-database.yml", "clued-g4-database.yml", "information-flow-e2e.yml", "whimwren-handover-external-qualification.yml", "clued-handover-external-qualification.yml", "whimwren-handover-disposable-idle.yml", "clued-handover-disposable-idle.yml", "whimwren-standard-runner-actor-qualification.yml"];
 export const DISPATCH_ADMISSION_TTL_SECONDS = 1800;
 export const ADMITTED_HEAD_TITLE = "clued-admitted-head";
 export const DISPATCH_NATIVE_VERDICT_TITLE = "clued-dispatch-native-verdict-v1";
