@@ -1451,6 +1451,7 @@
     "supersede_decision": "evidence",
     "task_goal_delivery_owner": "evidence",
     "update": "evidence",
+    "work_claim_epoch_rebind_train_rows": "evidence",
     "work_claim_exemption_grant": "evidence",
     "work_claim_free_handover_setting": "evidence",
     "work_claim_multi_enable": "evidence",
