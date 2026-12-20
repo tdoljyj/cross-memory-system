@@ -105,7 +105,7 @@ fault is read. On 2026-11-05 a single cut read of the `kooyumi-work-admission`
 check refused a job although the head was admitted. Now a read that fails with
 a network error, is cut off while its reply is read, runs past its own time
 bound (30 seconds; 10 seconds for the `execution_current` observation), or gets
-a 500/502/503/504 answer (from GitHub or the Clued RPC) is tried again, up to
+a 500/502/503/504 answer (from GitHub or the Whimwren RPC) is tried again, up to
 three attempts per call with 2 and 5 seconds between them. Only reads are tried
 again: GET requests, and the two POSTs their callers mark as reads (the hook
 App's installation-token mint and the read-only `execution_current`
