@@ -1026,14 +1026,17 @@ jobs:
         env:
           RELEASE_MODE: ${{ inputs.mode }}
           BASH_ENV: ''
-          # b9f75f0e: node is the binary captured before the install, not a PATH-resolved one.
+          # b9f75f0e: node and wrangler are pinned to the captured binary and the
+          # lockfile-installed CLI; nothing resolves through PATH or npx.
           CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
+          CLUED_WRANGLER_CLI: ${{ github.workspace }}/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js
           NODE_OPTIONS: ''
           CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
           CLUED_MIGRATION_DATABASE_URL: ${{ secrets.WHIMWREN_MIGRATION_DATABASE_URL }}
         run: |
           set -euo pipefail
+          # The script spawns the lockfile-installed CLI named in CLUED_WRANGLER_CLI and points it at the production Worker itself.
           "$CLUED_NODE_BIN" scripts/issuer-provision.mjs ensure --mode "$RELEASE_MODE"
       - name: Deploy Clued PDF extractor Worker
         id: first_deploy

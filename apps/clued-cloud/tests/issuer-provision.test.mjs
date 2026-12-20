@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { readWranglerConfig } from '../scripts/projection-postflight.mjs';
 import {
   declaredIssuers, ensureIssuers, buildStageSql, buildActivateSql, buildStateSql, proofOf, verifierOf, databaseUrl,
 } from '../scripts/issuer-provision.mjs';
@@ -12,7 +14,9 @@ const ALT = ISSUERS.find(row => row.slot === 'alt');
 const KV_ID = '84dba66392314bbf82856574f85122fc';
 const OLD_KV_ID = 'd7e56a5789854d42b191333d8b545a97';
 const COM_KV_ID = 'c'.repeat(32);
-const config = ({ com = false, altKv = KV_ID } = {}) => JSON.stringify({
+// The parsed configuration, as readWranglerConfig answers it (the release path reads the file only through it).
+const config = ({ com = false, altKv = KV_ID } = {}) => ({
+  name: 'whimwren-cloud',
   vars: { WHIMWREN_OAUTH_ORIGIN: 'https://clued.pixelgrav.com', WHIMWREN_ALT_OAUTH_ORIGIN: 'https://kooyumi.pixelgrav.com',
     ...(com ? { WHIMWREN_COM_OAUTH_ORIGIN: 'https://whimwren.com' } : {}) },
   kv_namespaces: [{ binding: 'OAUTH_KV', id: OLD_KV_ID }, { binding: 'WHIMWREN_ALT_OAUTH_KV', id: altKv },
@@ -21,10 +25,14 @@ const config = ({ com = false, altKv = KV_ID } = {}) => JSON.stringify({
 
 // Fake world: Cloudflare KV ids and secret names, plus one database row per resource.
 function world({ kv = [OLD_KV_ID, KV_ID], secrets = [], db = {}, failActivate = 0 } = {}) {
-  const w = { kv, secrets: [...secrets], db, calls: [], logs: [], masks: [], puts: [], failActivate, stages: [] };
+  const w = { kv, secrets: [...secrets], db, calls: [], logs: [], masks: [], puts: [], failActivate, stages: [], secretNames: [] };
   w.exec = async (command, args, { input } = {}) => {
     w.calls.push(command + ' ' + args.slice(0, 2).join(' '));
     if (command === 'wrangler') {
+      if (args[0] === 'secret') {
+        const at = args.indexOf('--name');
+        w.secretNames.push(at < 0 ? null : args[at + 1]);
+      }
       if (args[0] === 'kv') return { code: 0, stdout: JSON.stringify(w.kv.map(id => ({ id, title: 't' + id }))), stderr: '' };
       if (args[1] === 'list') return { code: 0, stdout: JSON.stringify(w.secrets.map(name => ({ name, type: 'secret_text' }))), stderr: '' };
       if (args[1] === 'put') { w.puts.push({ name: args[2], input, args }); w.secrets.push(args[2]); return { code: 0, stdout: '', stderr: '' }; }
@@ -51,7 +59,7 @@ function world({ kv = [OLD_KV_ID, KV_ID], secrets = [], db = {}, failActivate = 
   return w;
 }
 const complete = () => world({ secrets: [ALT.secret_name], db: { [ALT.resource]: { registrations: 1, identity_key: 'a'.repeat(64), active: 1, revoked: false } } });
-const run = (w, mode = 'deploy', cfg = config()) => ensureIssuers({ configText: cfg, mode, deps: w.deps });
+const run = (w, mode = 'deploy', cfg = config()) => ensureIssuers({ config: cfg, mode, deps: w.deps });
 const writes = w => w.calls.filter(call => call.startsWith('wrangler secret put') || w.stages.length);
 
 test('the issuer table is looked up by resource; the whimwren.com slot is reserved and inert', () => {
@@ -97,9 +105,20 @@ test('a declared KV id missing in Cloudflare fails before any write and never ed
 });
 
 test('a KV binding without an id fails and names the binding', () => {
-  const text = JSON.stringify({ vars: { WHIMWREN_ALT_OAUTH_ORIGIN: 'https://kooyumi.pixelgrav.com' }, kv_namespaces: [{ binding: 'WHIMWREN_ALT_OAUTH_KV' }] });
+  const text = { name: 'whimwren-cloud', vars: { WHIMWREN_ALT_OAUTH_ORIGIN: 'https://kooyumi.pixelgrav.com' }, kv_namespaces: [{ binding: 'WHIMWREN_ALT_OAUTH_KV' }] };
   assert.throws(() => declaredIssuers(text), error => error.code === 'kv_id_not_declared');
-  assert.throws(() => declaredIssuers(JSON.stringify({ vars: { WHIMWREN_ALT_OAUTH_ORIGIN: 'x' }, kv_namespaces: [] })), error => error.code === 'kv_binding_not_declared');
+  assert.throws(() => declaredIssuers({ name: 'whimwren-cloud', vars: { WHIMWREN_ALT_OAUTH_ORIGIN: 'x' }, kv_namespaces: [] }), error => error.code === 'kv_binding_not_declared');
+});
+
+test('the production configuration is read only through readWranglerConfig', async () => {
+  // The guard's intent: the parsed configuration (vars, kv_namespaces) comes from Wrangler's own JSONC reader.
+  const parsed = await readWranglerConfig(fileURLToPath(new URL('../wrangler.production.jsonc', import.meta.url)));
+  const declared = declaredIssuers(parsed);
+  assert.ok(declared.length >= 1);
+  for (const { row, kvId } of declared) {
+    assert.ok(/^[0-9a-f]{32}$/.test(kvId));
+    assert.ok(parsed.kv_namespaces.some(item => item?.binding === row.kv_binding && item.id === kvId));
+  }
 });
 
 test('secret and database record both missing: stage, then put, then activate; secret never leaks', async () => {
@@ -109,6 +128,7 @@ test('secret and database record both missing: stage, then put, then activate; s
   const order = w.calls.filter(call => /psql|secret put/.test(call));
   assert.deepEqual(order, ['psql ', 'psql ', 'wrangler secret put', 'psql ']); // state, stage, put, activate
   assert.equal(w.puts.length, 1);
+  assert.deepEqual(w.secretNames, ['whimwren-cloud', 'whimwren-cloud']); // list and put both name the production Worker
   assert.equal(w.puts[0].name, ALT.secret_name);
   const secret = w.puts[0].input;
   assert.match(secret, /^[0-9a-f]{64}$/);
@@ -199,4 +219,13 @@ test('SQL builders take only exact hex, a known resource and a positive generati
 test('the database URL is normalised the way the migrate steps do', () => {
   assert.equal(databaseUrl('postgresql://u:p@h:5432/postgres?uselibpqcompat=true&sslmode=no-verify'), 'postgresql://u:p@h:5432/postgres?sslmode=require');
   assert.throws(() => databaseUrl('not a url'));
+});
+
+test('a configuration without a Worker name is rejected before any wrangler call', async () => {
+  for (const bad of [{ ...config(), name: undefined }, { ...config(), name: '' }, { ...config(), name: 5 }]) {
+    const w = world();
+    await assert.rejects(run(w, 'deploy', bad), error => error.code === 'wrangler_config_invalid');
+    assert.deepEqual(w.calls, []);
+  }
+  assert.throws(() => declaredIssuers({ ...config(), name: undefined }), error => error.code === 'wrangler_config_invalid');
 });

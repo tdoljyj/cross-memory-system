@@ -17,11 +17,12 @@
 // reverse), stops the release with instructions and never rotates anything.
 import { createHash, randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import ts from 'typescript';
+import { readWranglerConfig } from './projection-postflight.mjs';
 import { ISSUERS, PREFLIGHT, verifierOf } from './kooyumi-issuer-provision.mjs';
 
+// The release path reads wrangler configurations only through readWranglerConfig (production-release-gate guard):
+// the constant is a path definition and reaches readWranglerConfig as its argument.
 const CONFIG = 'wrangler.production.jsonc';
 const HEX64 = /^[0-9a-f]{64}$/;
 
@@ -31,16 +32,15 @@ export class IssuerStepError extends Error {
 
 // ---- configuration -------------------------------------------------------------------------------------------
 
-export function declaredIssuers(configText) {
-  const { config, error } = ts.parseConfigFileTextToJson(CONFIG, configText);
-  if (error || !config || typeof config !== 'object') throw new IssuerStepError('wrangler_config_invalid');
+export function declaredIssuers(config) {
+  if (!config || typeof config !== 'object' || typeof config.name !== 'string' || !config.name) throw new IssuerStepError('wrangler_config_invalid');
   const vars = config.vars && typeof config.vars === 'object' ? config.vars : {};
   const kv = Array.isArray(config.kv_namespaces) ? config.kv_namespaces : [];
   return ISSUERS.filter(row => Object.hasOwn(vars, row.origin_var)).map(row => {
     const binding = kv.find(item => item && item.binding === row.kv_binding);
     if (!binding) throw new IssuerStepError('kv_binding_not_declared', row.kv_binding);
     if (typeof binding.id !== 'string' || !/^[0-9a-f]{32}$/.test(binding.id)) {
-      throw new IssuerStepError('kv_id_not_declared', `${row.kv_binding} has no namespace id in ${CONFIG}; the id is written in the file, this step never edits it`);
+      throw new IssuerStepError('kv_id_not_declared', `${row.kv_binding} has no namespace id in the production configuration; the id is written in the file, this step never edits it`);
     }
     return { row, kvId: binding.id };
   });
@@ -165,10 +165,11 @@ COMMIT;
 
 // deps: { exec(command, args, {input}) -> {code, stdout, stderr}   (command: 'wrangler' | 'psql'),
 //         log(line), mask(value), random(bytes) -> Buffer }
-export async function ensureIssuers({ configText, mode, deps }) {
+// config: the parsed production configuration, read through readWranglerConfig by the caller.
+export async function ensureIssuers({ config, mode, deps }) {
   const { exec, log, mask, random = randomBytes } = deps;
   if (!['deploy', 'release'].includes(mode)) throw new IssuerStepError('mode_invalid');
-  const declared = declaredIssuers(configText);
+  const declared = declaredIssuers(config);
   if (!declared.length) { log('签发步骤：无缺项（配置未声明需签发的 issuer）'); return { changed: [] }; }
 
   const redactions = new Set();
@@ -195,11 +196,11 @@ export async function ensureIssuers({ configText, mode, deps }) {
   const kvMissing = declared.filter(({ kvId }) => !namespaces.some(item => item?.id === kvId));
   if (kvMissing.length) {
     throw new IssuerStepError('kv_missing', kvMissing.map(({ row, kvId }) => `${row.kv_binding} ${kvId}`).join('; ') +
-      ` - the id is written in ${CONFIG}; create the namespace or correct the id there, this step does not edit the repository`);
+      ' - the id is written in the production configuration; create the namespace or correct the id there, this step does not edit the repository');
   }
 
   // 2. Secrets and database, read only, for every declared issuer before anything is written.
-  const secrets = json(await wrangler(['secret', 'list', '--format', 'json', '--config', CONFIG]), 'secret list');
+  const secrets = json(await wrangler(['secret', 'list', '--format', 'json', '--name', config.name]), 'secret list');
   if (!Array.isArray(secrets)) throw new IssuerStepError('unreadable_output', 'secret list');
   const plans = [];
   for (const { row } of declared) {
@@ -245,7 +246,7 @@ export async function ensureIssuers({ configText, mode, deps }) {
     if (!Number.isSafeInteger(generation) || generation < 1) throw new IssuerStepError('unreadable_output', 'stage generation');
     log(`issuer step: ${row.slot} staged (generation ${generation})`);
 
-    await wrangler(['secret', 'put', row.secret_name, '--config', CONFIG], secret);
+    await wrangler(['secret', 'put', row.secret_name, '--name', config.name], secret);
     log(`issuer step: ${row.secret_name} written to Cloudflare`);
 
     let lastError;
@@ -288,7 +289,9 @@ export function databaseUrl(raw) {
 
 export function realExecutor(env = process.env) {
   const node = env.CLUED_NODE_BIN || process.execPath;
-  const cli = resolve('node_modules/wrangler/wrangler-dist/cli.js');
+  // The workflow pins wrangler to the lockfile-installed CLI and hands it here (CLUED_WRANGLER_CLI); the default is the
+  // same file resolved from this script, so nothing resolves through npx or PATH.
+  const cli = env.CLUED_WRANGLER_CLI || resolve('node_modules/wrangler/wrangler-dist/cli.js');
   const url = databaseUrl(env.CLUED_MIGRATION_DATABASE_URL ?? '');
   const uid = process.getuid?.(); const gid = process.getgid?.();
   return (command, args, options = {}) => {
@@ -306,9 +309,10 @@ async function main(args) {
   if (args.length !== 3 || args[0] !== 'ensure' || args[1] !== '--mode') {
     throw new IssuerStepError('usage', 'issuer-provision.mjs ensure --mode deploy|release');
   }
-  const configText = await readFile(resolve(CONFIG), 'utf8');
+  // The release path reads wrangler configurations only through readWranglerConfig (the production-release-gate guard).
+  const config = await readWranglerConfig(resolve(CONFIG));
   await ensureIssuers({
-    configText, mode: args[2],
+    config, mode: args[2],
     deps: {
       exec: realExecutor(), log: line => process.stdout.write(line + '\n'),
       mask: value => process.stdout.write(`::add-mask::${value}\n`),
