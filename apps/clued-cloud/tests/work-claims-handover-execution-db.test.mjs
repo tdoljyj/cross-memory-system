@@ -10,6 +10,7 @@ import { newCluster } from './pg-cluster-fixture.mjs';
 import {allowRawTestBindings} from './raw-binding-grants-fixture.mjs';
 import {setWorkerGatewayCaller,workerGatewayRpc,assertGatewayCloseoutBoundary} from './worker-gateway-caller-fixture.mjs';
 import {testAccountCloud} from './resource-center-account-cloud-db.fixture.mjs';
+import {membersOf,hostedVerify,leaseKeys,claimed,setup} from './train-executor-db-fixtures.mjs';
 const JWT_AUTH_TIME=Math.floor(Date.now()/1000);
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
@@ -879,9 +880,12 @@ test('instant handover: the new-epoch queue row for the same head passes head_cl
     assert.equal(await headClaim(),null,'the old-epoch queue row cannot claim the head once the epoch advanced');
     assert.equal((await authorizeHead(moved.lease_key,moved.claim.fence,moved.claim.lease_version)).status,'committed');
     assert.equal((await admit()).verdict,'ADMITTED');
-    // 同一 work_key 的入队行随认领前移到新 fence/epoch（与生产 on conflict 更新的列相同）。
-    await admin.query(`update whimwren_private.ci_train_work_v2 set claim_fence=$2,execution_epoch=$3,generation=generation+1,queued_at=clock_timestamp()
-      where work_key=$1`,[workKey,moved.claim.fence,moved.execution_epoch]);
+    // bc46013d 修法 A：转绑升 execution_epoch 的同一事务已把入队行前移到新 fence/epoch（不再手工 update）。
+    // 新代数 authorizeHead + admit 之后 head_claim 直接非空，work_key 与队列位置不变。
+    const movedRow=(await admin.query('select work_key,claim_fence,execution_epoch,queued_at from whimwren_private.ci_train_work_v2 where work_key=$1',[workKey])).rows[0];
+    assert.equal(Number(movedRow.execution_epoch),moved.execution_epoch,'the queue row was advanced to the new epoch in the rebind transaction');
+    assert.equal(Number(movedRow.claim_fence),moved.claim.fence,'the queue row carries the new claim fence');
+    assert.equal(movedRow.work_key,workKey,'the work_key is unchanged by the rebind migration');
     assert.ok(await headClaim(),'the new-epoch queue row claims the same head after re-authorization and admission');
     const batchId=crypto.createHash('sha256').update('batch:'+claimId).digest('hex');
     await admin.query(`insert into whimwren_private.ci_train_batches_v2(batch_id,user_id,project_id,repository_id,target_branch,base_sha,
@@ -892,6 +896,192 @@ test('instant handover: the new-epoch queue row for the same head passes head_cl
     const members=(await admin.query('select whimwren_private.ci_train_batch_members_v2(b,$1,false) v from whimwren_private.ci_train_batches_v2 b where batch_id=$2',
       [repository,batchId])).rows[0].v;
     assert.ok(members,'batch_members accepts the re-authorized, re-admitted member of the new epoch');
+    await assertGatewayCloseoutBoundary(admin);
+  }finally{
+    for(const client of clients)await client.end().catch(()=>{});
+    await stopCluster(server);await removeTestDirectory(dir);
+  }
+});
+
+// bc46013d r2（PLAN-bc46013d-rebind-epoch-20261220 §3，按审查 REVIEW-bc46013d-r1 第 3 条改写）：转绑升 execution_epoch 的同一事务里，
+// 该认领托管入队的 merge_queue_join 待办行前移到新代数（generation+1，work_key 与队列位置不变）；在途批次成员不动
+// （批号把成员 fence/epoch 算在内，节点端会重算比对），旧批照现有路径（PR_NOT_OPEN_OR_CHANGED 清理）作废；
+// 新持有者重新 authorize_head + 准入之前新代数组不了批，之后下一次 batch_reserve 以新代数成批。
+test('rebind: the hosted queue row advances in the rebind transaction, the in-flight batch keeps its members and is cleaned up, a new-epoch batch_reserve succeeds',
+  async t=>{
+  const {d}=await setup(t);
+  const hx=await d.hostedExecutor();
+  const item=await claimed(d,1791);
+  const oldLeaseKey=leaseKeys.get(item.claim_id);
+  const workRow=()=>d.one(d.admin,`select work_key,claim_fence,execution_epoch,generation,queued_at,queue_settlement
+    from whimwren_private.ci_train_work_v2 where claim_id=$1 and action='merge_queue_join' and state='completed'`,[item.claim_id]);
+  const before=await workRow();
+  assert.equal(before.queue_settlement.admitted_by,'hosted',JSON.stringify(before));
+  assert.deepEqual([Number(before.claim_fence),Number(before.execution_epoch)],[item.claim_fence,item.execution_epoch]);
+  const old=await d.command(hx,'batch_reserve',{baseSha:d.sha('base'),members:membersOf(item)});
+  assert.equal(old.state,'forming',JSON.stringify(old));
+  const oldBatch=await d.one(d.admin,'select members from whimwren_private.ci_train_batches_v2 where batch_id=$1',[old.batchId]);
+  // 网页交接：一次交接只升一次 epoch。
+  const preview=await d.db.native('whimwren_work_claim_handover_confirmation_issue_v1',{claim_id:item.claim_id});
+  assert.ok(preview.confirmation_token,JSON.stringify(preview));
+  const moved=await d.db.native('whimwren_work_claim_handover_v1',
+    {confirmation_token:preview.confirmation_token,view_digest:preview.view_digest});
+  assert.equal(moved.status,'committed',JSON.stringify(moved));
+  assert.equal(moved.execution_epoch,item.execution_epoch+1,'one handover advances the execution epoch exactly once');
+  const fresh={...item,claim_fence:Number(moved.claim.fence),execution_epoch:moved.execution_epoch};
+  // a) 待办行在转绑事务里前移：新 fence/epoch，generation+1（同托管入队 on-conflict），work_key 与队列位置不变。
+  const row=await workRow();
+  assert.equal(row.work_key,before.work_key,'the work_key is unchanged');
+  assert.equal(Number(row.execution_epoch),fresh.execution_epoch,'the queue row advanced to the new epoch in the rebind transaction');
+  assert.equal(Number(row.claim_fence),fresh.claim_fence,'the queue row carries the new claim fence');
+  assert.equal(Number(row.generation),Number(before.generation)+1,'the generation bumps like the hosted on-conflict path');
+  assert.equal(row.queued_at.toISOString(),before.queued_at.toISOString(),'the queue position is unchanged');
+  // b) 在途批次成员原样不动，批号仍与重算值一致；成员 fence/epoch 与认领不符，组批核成员不过，
+  //    已落地时收尾也只会走 claim_changed（ci_train_batch_adopt_v2 的同一比较），旧持有者认领不了。
+  const kept=await d.one(d.admin,`select b.members,b.batch_id=whimwren_private.ci_train_batch_key_v2(b) key_matches,
+      whimwren_private.ci_train_batch_members_v2(b,$2,false) member_expiry,
+      (c.fence,c.execution_epoch) is distinct from ((b.members->0->>'fence')::bigint,(b.members->0->>'epoch')::bigint) claim_changed
+    from whimwren_private.ci_train_batches_v2 b join whimwren_private.work_claims_v1 c on c.claim_id=$3
+    where b.batch_id=$1`,[old.batchId,d.repository,item.claim_id]);
+  assert.deepEqual(kept.members,oldBatch.members,'the in-flight batch members are unchanged');
+  assert.deepEqual(kept.members,membersOf(item),'the in-flight batch still names the old fence/epoch');
+  assert.equal(kept.key_matches,true,'the batch id still matches the recomputed batch key');
+  assert.equal(kept.member_expiry,null,'the old-epoch member no longer passes the batch member check');
+  assert.equal(kept.claim_changed,true,'adoption of the old batch would see a changed claim');
+  // c) 旧持有者的钥匙不能再授权（围栏不削弱）。
+  const renew=(key)=>workerGatewayRpc(d.db.gateway,'whimwren_work_renew_v1',d.db.token,{scope:d.scope,action:'authorize_head',
+    claim_id:item.claim_id,fence:fresh.claim_fence,lease_version:moved.claim.lease_version,lease_key:key,repository:d.repository,
+    head_sha:item.head_sha,target_branch:'main',pr_number:item.pr,idempotency_key:uuid()});
+  assert.equal((await renew(oldLeaseKey)).error_code,'work_claim_lease_key_invalid');
+  // d) 旧批照现有路径作废（节点读到成员失配时发的同一条清理）。
+  const cleaned=await d.command(hx,'batch_cleanup',{batchId:old.batchId,generation:old.generation,reason:'PR_NOT_OPEN_OR_CHANGED',
+    observedBaseSha:d.sha('base')});
+  assert.equal(cleaned.state,'invalidated',JSON.stringify(cleaned));
+  // e) 新代数授权与准入之前，新代数成员组不了批：不自动补发授权。
+  const early=await d.command(hx,'batch_reserve',{baseSha:d.sha('base'),members:membersOf(fresh)});
+  assert.deepEqual([early.status,early.error_code],['rejected','ci_work_lease_stale'],JSON.stringify(early));
+  // f) 新持有者重新 authorize_head + 准入：待办行已在新代数，托管入队直接答 queued，不再升 generation；新批以新代数成批。
+  const authorized=await renew(moved.lease_key);
+  assert.equal(authorized.status,'committed',JSON.stringify(authorized));
+  const admitted=await hostedVerify(d,fresh);
+  assert.deepEqual([admitted.verdict,admitted.train_queue],['ADMITTED','queued'],JSON.stringify(admitted));
+  const settled=await workRow();
+  assert.equal(settled.work_key,before.work_key);
+  assert.equal(Number(settled.generation),Number(before.generation)+1,'re-admission of the already advanced row does not bump again');
+  const again=await d.command(hx,'batch_reserve',{baseSha:d.sha('base'),members:membersOf(fresh)});
+  assert.equal(again.state,'forming',JSON.stringify(again));
+  assert.notEqual(again.batchId,old.batchId,'the new batch has a new batch id computed from the new epoch');
+  const fresher=await d.one(d.admin,`select members,batch_id=whimwren_private.ci_train_batch_key_v2(b) key_matches
+    from whimwren_private.ci_train_batches_v2 b where batch_id=$1`,[again.batchId]);
+  assert.deepEqual(fresher.members,membersOf(fresh));
+  assert.equal(fresher.key_matches,true);
+  // g) 一次换代一条回执：新旧值同为 jsonb 数字。
+  const receipts=(await d.admin.query(`select binding_id,context_key,version,metadata from public.whimwren_audit_receipts
+    where operation='work_claim_epoch_rebind_train_rows' and metadata->>'claim_id'=$1::text`,[item.claim_id])).rows;
+  assert.equal(receipts.length,1,'one rebind receipt per epoch change');
+  const [{metadata}]=receipts;
+  assert.equal(Number(receipts[0].version),fresh.execution_epoch);
+  assert.equal(receipts[0].context_key,d.scope);
+  assert.equal(metadata.new_epoch,fresh.execution_epoch);
+  assert.equal(metadata.new_fence,fresh.claim_fence);
+  assert.deepEqual(metadata.moved_work,[{work_key:before.work_key,old_fence:item.claim_fence,old_epoch:item.execution_epoch,
+    new_fence:fresh.claim_fence,new_epoch:fresh.execution_epoch,old_generation:Number(before.generation),
+    new_generation:Number(before.generation)+1}]);
+  assert.deepEqual(metadata.skipped,[]);
+  assert.equal('moved_members' in metadata,false,'batch members are never rewritten');
+});
+
+// bc46013d 边界（规划 §3 第 4 条）：非 hosted 准入的已完成入队行，其 settled verify_head 效果行钉在旧代数、无 hosted 豁免
+// （20261130150000:244-248），迁移不得改写已结清证据——保持原状并在回执 skipped 里说明；批次成员一律不动。
+test('rebind: a non-hosted completed queue row keeps its settled old-epoch evidence and gets a receipt note, batch members untouched',
+  async()=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'clued-rebind-native-'));
+  const server=newCluster({databaseDir:dir,user:'postgres',password:hash(),persistent:false,
+    initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags:[...EPHEMERAL_POSTGRES_FLAGS],onLog(){},onError(m){process.stderr.write(m+'\n');}});
+  const clients=[];
+  try{
+    await startCluster(server);
+    const admin=server.getPgClient();clients.push(admin);await admin.connect();
+    await admin.query(`create role anon nologin;create role authenticated nologin;
+      create role service_role nologin bypassrls;create role authenticator nologin noinherit;
+      create schema auth;create schema extensions;create extension pgcrypto with schema extensions;
+      create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,banned_until timestamptz,deleted_at timestamptz);
+      create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+      create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
+      grant usage on schema auth,extensions to anon,authenticated,service_role;
+      grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
+    for(const name of (await fs.readdir(path.join(root,'supabase/migrations'))).filter(n=>n.endsWith('.sql')).sort())
+      await admin.query(await fs.readFile(path.join(root,'supabase/migrations',name),'utf8'));
+    await allowRawTestBindings(admin);
+    const user=uuid(),token=hash(),ciToken=hash(),project=uuid();
+    const repository='owner/repository',head='a'.repeat(40),scope='project:'+project;
+    await admin.query("insert into auth.users(id,email,email_confirmed_at) values($1,'rebind-native@example.invalid',now())",[user]);
+    await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,certainty_status,confirmed_at)
+      values($1,$2,'Rebind native fixture','rebind native fixture',$3,'confirmed',now())`,[project,user,scope]);
+    const holder=(await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+      values($1,'synthetic','holder',$2,array['context:read','context:write'],array['*']) returning id`,[user,token])).rows[0].id;
+    const ciBinding=(await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+      values($1,'synthetic','CI',$2,array['context:read'],array['*']) returning id`,[user,ciToken])).rows[0].id;
+    const grant=(await admin.query(`insert into public.whimwren_audit_receipts(user_id,context_key,operation,object_type,object_id,version,metadata,status)
+      values($1,$2,'fixture_role','binding',$3,1,'{}','committed') returning id`,[user,scope,ciBinding])).rows[0].id;
+    await admin.query(`insert into whimwren_private.binding_roles_v1(user_id,binding_id,role,granted_at,granted_receipt_id)
+      values($1,$2,'ci-admission',clock_timestamp(),$3)`,[user,ciBinding,grant]);
+    const gateway=server.getPgClient();clients.push(gateway);await gateway.connect();await setWorkerGatewayCaller(gateway);
+    const call=(name,input)=>workerGatewayRpc(gateway,name,token,input);
+    const made=await call('whimwren_record_mutate',{operation:'create',record_type:'task',record_schema_version:1,lifecycle_status:'active',
+      scope,idempotency_key:uuid(),authority:'observed',confidence_reason:'isolated rebind native fixture',source_refs:[],
+      source_unavailable_reason:'fixture',mutation:{title:'rebind native fixture',content:'fixture',type_fields:{execution_bucket:'next'}}});
+    assert.equal(made.status,'committed',JSON.stringify(made));
+    const started=await call('whimwren_work_claim_v1',{scope,task_id:made.target_refs[0].id,idempotency_key:uuid(),
+      holder_label:'holder',holder_session_ref:'fixture',write_set:['fixture/**']});
+    assert.equal(started.status,'committed',JSON.stringify(started));
+    const claimId=started.claim.claim_id;
+    await admin.query("update whimwren_private.work_claim_execution_policy_v1 set activated_at=clock_timestamp(),qualification_commit=$1",['f'.repeat(40)]);
+    const nodeId=(await admin.query(`insert into whimwren_private.ci_nodes_v1(user_id,project_id,binding_id,name,profile,profile_sha256,
+      identity_public_jwk,encryption_public_jwk,identity_fingerprint,encryption_fingerprint,registration_digest,idempotency_key)
+      values($1,$2,$3,'hosted train node','{}'::jsonb,$4,'{"kty":"EC"}'::jsonb,'{"kty":"EC"}'::jsonb,$4,$4,$4,$5) returning node_id`,
+      [user,project,holder,hash(),'node-'+uuid()])).rows[0].node_id;
+    const receiptId=(await admin.query(`insert into public.whimwren_audit_receipts(user_id,context_key,operation,object_type,object_id,version,metadata,status)
+      values($1,$2,'fixture_train_row','task',$3,1,'{}','committed') returning id`,[user,scope,made.target_refs[0].id])).rows[0].id;
+    const workKey=crypto.createHash('sha256').update('rebind-native:'+claimId).digest('hex');
+    // 非 hosted 准入的已完成入队行：admitted_by 不是 'hosted'，迁移不得改写。
+    await admin.query(`insert into whimwren_private.ci_train_work_v2(work_key,user_id,project_id,repository_id,target_branch,action,pr,head_sha,
+      claim_id,claim_fence,execution_epoch,source_manifest_sha256,policy_version,node_id,binding_id,binding_generation,key_version,
+      expires_at,deadline_at,state,queue_settlement,receipt_id,queued_at)
+      values($1,$2,$3,1,'main','merge_queue_join',7,$4,$5,$6,1,$7,'v1',$8,$9,1,1,clock_timestamp()+interval '1 hour',
+      clock_timestamp()+interval '1 hour','completed',jsonb_build_object('disposition','join','admitted_by','native'),$10,clock_timestamp())`,
+      [workKey,user,project,head,claimId,started.claim.fence,'1'.repeat(64),nodeId,holder,receiptId]);
+    const batchId=crypto.createHash('sha256').update('rebind-native-batch:'+claimId).digest('hex');
+    await admin.query(`insert into whimwren_private.ci_train_batches_v2(batch_id,user_id,project_id,repository_id,target_branch,base_sha,
+      source_manifest_sha256,policy_version,members,state,node_id,binding_id,binding_generation,key_version,expires_at,receipt_id)
+      values($1,$2,$3,1,'main',$4,$5,'v1',$6::jsonb,'waiting_checks',$7,$8,1,1,clock_timestamp()+interval '1 hour',$9)`,
+      [batchId,user,project,'b'.repeat(40),'1'.repeat(64),
+        JSON.stringify([{pr:7,headSha:head,claimId,fence:started.claim.fence,epoch:1}]),nodeId,holder,receiptId]);
+    // 网页交接升 epoch；非 hosted 成员与工作行保持原状。
+    const native=server.getPgClient();clients.push(native);await native.connect();await native.query('set role authenticated');
+    const jwt={sub:user,role:'authenticated',session_id:'rebind-native-owner',aal:'aal1',amr:[{method:'password',timestamp:JWT_AUTH_TIME}]};
+    await native.query("select set_config('request.jwt.claim.sub',$1,false),set_config('request.jwt.claims',$2,false)",[user,JSON.stringify(jwt)]);
+    const preview=(await native.query('select public.whimwren_work_claim_handover_confirmation_issue_v1($1::jsonb) v',[{claim_id:claimId}])).rows[0].v;
+    const moved=(await native.query('select public.whimwren_work_claim_handover_v1($1::jsonb) v',
+      [{confirmation_token:preview.confirmation_token,view_digest:preview.view_digest}])).rows[0].v;
+    assert.equal(moved.status,'committed',JSON.stringify(moved));assert.equal(moved.execution_epoch,2);
+    const row=(await admin.query('select claim_fence,execution_epoch from whimwren_private.ci_train_work_v2 where work_key=$1',[workKey])).rows[0];
+    assert.equal(Number(row.execution_epoch),1,'the non-hosted completed row keeps its settled old epoch');
+    assert.equal(Number(row.claim_fence),started.claim.fence,'the non-hosted completed row keeps its settled old fence');
+    const member=(await admin.query(`select m from whimwren_private.ci_train_batches_v2 b,
+      jsonb_array_elements(b.members) m where b.batch_id=$1`,[batchId])).rows[0].m;
+    assert.equal(member.epoch,1,'the in-flight batch member keeps its old epoch');
+    assert.equal(member.fence,Number(started.claim.fence),'the in-flight batch member keeps its old fence');
+    // 不改写，但要留痕：回执说明为何跳过。
+    const receipts=(await admin.query(`select metadata from public.whimwren_audit_receipts
+      where operation='work_claim_epoch_rebind_train_rows' and metadata->>'claim_id'=$1::text`,[claimId])).rows;
+    assert.equal(receipts.length,1,'one rebind receipt per epoch change');
+    assert.deepEqual(receipts[0].metadata.moved_work,[],'nothing was moved');
+    assert.deepEqual(receipts[0].metadata.skipped,[{work_key:workKey,old_fence:Number(started.claim.fence),old_epoch:1,
+      admitted_by:'native',reason:'not_hosted_completed_row_settled_effects_pin_old_epoch'}],
+      'the skipped non-hosted work row is explained in the receipt, with the same number types as the claim');
+    assert.equal(receipts[0].metadata.new_epoch,moved.execution_epoch);
+    assert.equal('moved_members' in receipts[0].metadata,false,'batch members are never rewritten');
     await assertGatewayCloseoutBoundary(admin);
   }finally{
     for(const client of clients)await client.end().catch(()=>{});
