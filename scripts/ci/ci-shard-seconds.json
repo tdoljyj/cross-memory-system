@@ -131,6 +131,7 @@
   "apps/clued-cloud/tests/legacy-audit-binding-revoke-db.test.mjs": 4,
   "apps/clued-cloud/tests/legacy-create-carrier-reconcile-db.test.mjs": 4,
   "apps/clued-cloud/tests/legacy-existing-retraction-reconcile-db.test.mjs": 4,
+  "apps/clued-cloud/tests/legal-pages.test.mjs": 1,
   "apps/clued-cloud/tests/local-dev-tools.test.mjs": 30,
   "apps/clued-cloud/tests/local-worker-gateway-token.test.mjs": 1,
   "apps/clued-cloud/tests/m1-runtime-contracts.test.mjs": 1,
