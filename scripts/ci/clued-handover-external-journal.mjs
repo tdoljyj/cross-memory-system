@@ -181,7 +181,9 @@ export function assertIdleSelectionPolicy(profile){
   assert.ok(policy&&typeof policy==='object'&&!Array.isArray(policy),'IDLE_SELECTION_POLICY_MISSING');
   assert.deepEqual(Object.keys(policy).sort(),[...POLICY_KEYS].sort(),'IDLE_SELECTION_POLICY_FIELDS');
   assert.equal(policy.mode,'late-bound-single-original-journal');
-  assert.equal(policy.workflow,'clued-handover-disposable-idle.yml');
+  // Whimwren 改名 B4 批三：现役文件是 whimwren-*，过渡期新旧两名都认。
+  assert.ok(['clued-handover-disposable-idle.yml','whimwren-handover-disposable-idle.yml'].includes(policy.workflow),
+    'IDLE_SELECTION_WORKFLOW_NAME');
   assert.equal(profile.fixture_idle_workflow,policy.workflow);
   // Keep the original exact Source triplet for historical accepted records;
   // the disabled Native successor is a second indivisible triplet, not a mix.
@@ -190,7 +192,9 @@ export function assertIdleSelectionPolicy(profile){
     'IDLE_SOURCE_TRIPLET_NOT_ACCEPTED');
   for(const field of POLICY_KEYS.filter(k=>k.endsWith('_actor_id')))assert.ok(numericId(policy[field]),'ACTUAL_ACTOR_ACCEPTANCE_REQUIRED:'+field);
   assert.equal(profile.repository,'tdoljyj/cross-memory-system');
-  assert.equal(profile.qualifier_workflow,'clued-handover-external-qualification.yml');
+  // Whimwren 改名 B4 批三：现役文件是 whimwren-*，过渡期新旧两名都认。
+  assert.ok(['clued-handover-external-qualification.yml','whimwren-handover-external-qualification.yml'].includes(profile.qualifier_workflow),
+    'QUALIFIER_WORKFLOW_NAME');
   assert.ok(dateMs(profile.valid_until)>Date.now(),'IDLE_SELECTION_EXPIRED');
   return policy;
 }
