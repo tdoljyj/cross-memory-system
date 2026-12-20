@@ -1,4 +1,4 @@
-import LegalShell, { type Bilingual, type Locale } from "./LegalShell";
+import LegalShell, { Para, type Bilingual, type Locale } from "./LegalShell";
 
 // Public page: no sign-in, no network. Every statement below is backed by the
 // code (see the task report); change the text only together with the code.
@@ -8,8 +8,8 @@ const SECTIONS: Section[] = [
   {
     h: { "zh-CN": "我们是谁", en: "Who we are" },
     p: {
-      "zh-CN": ["Whimwren（网址 whimwren.com）是一个让你和你使用的 AI 助手（Agent）共用一份记录与文件资料的服务。本页说明我们处理哪些数据、为什么处理，以及你能怎么控制。"],
-      en: ["Whimwren (whimwren.com) lets you and the AI assistants (agents) you use share one set of records and files. This page explains what data we handle, why, and how you stay in control."],
+      "zh-CN": ["Whimwren（网址 whimwren.com）是一个让你和你使用的 AI 助手（Agent）共用一份记录与文件资料的服务，由 Chase Chan 运营。本页说明我们处理哪些数据、为什么处理，以及你能怎么控制。"],
+      en: ["Whimwren (whimwren.com) lets you and the AI assistants (agents) you use share one set of records and files, and is operated by Chase Chan. This page explains what data we handle, why, and how you stay in control."],
     },
   },
   {
@@ -76,12 +76,19 @@ const SECTIONS: Section[] = [
     p: {
       "zh-CN": [
         "你可以随时在连接管理页撤销 Agent 授权、断开 Google Drive 连接，并停止使用本服务。",
-        "我们没有在页面里承诺固定的保留期限。",
+        "我们没有在页面里承诺固定的保留期限。如需删除你的账号或数据、撤销授权，或有任何隐私问题，请发邮件至 support@whimwren.com。",
       ],
       en: [
         "You can revoke agent authorizations, disconnect Google Drive and stop using the service at any time on the connections page.",
-        "We do not state a fixed retention period on this page.",
+        "We do not state a fixed retention period on this page. To have your account or data deleted, to withdraw an authorization, or for any privacy question, email support@whimwren.com.",
       ],
+    },
+  },
+  {
+    h: { "zh-CN": "联系我们", en: "Contact" },
+    p: {
+      "zh-CN": ["本服务由 Chase Chan 运营。数据删除、撤销授权和问题反馈，请联系 support@whimwren.com。"],
+      en: ["Whimwren is operated by Chase Chan. For data deletion, withdrawing authorization or any question, contact support@whimwren.com."],
     },
   },
   {
@@ -103,7 +110,7 @@ export default function PrivacyPage() {
       {(locale: Locale) => SECTIONS.map(section => (
         <section key={section.h.en}>
           <h2>{section.h[locale]}</h2>
-          {section.p[locale].map(text => <p key={text}>{text}</p>)}
+          {section.p[locale].map(text => <Para key={text} text={text} />)}
         </section>
       ))}
     </LegalShell>

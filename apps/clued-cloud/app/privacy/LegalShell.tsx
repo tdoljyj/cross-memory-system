@@ -11,6 +11,17 @@ export type Locale = "zh-CN" | "en";
 export type Bilingual<T> = Record<Locale, T>;
 const LANGUAGE_STORAGE_KEY = "clued-language";
 
+// One paragraph of legal text; any e-mail address in it becomes a mailto link.
+export function Para({ text }: { text: string }) {
+  return (
+    <p>
+      {text.split(/([\w.+-]+@[\w-]+\.[\w.-]*\w)/).map((part, index) => index % 2
+        ? <a key={index} href={`mailto:${part}`}>{part}</a>
+        : part)}
+    </p>
+  );
+}
+
 export default function LegalShell({ title, updated, home, children }: {
   title: Bilingual<string>;
   updated: Bilingual<string>;

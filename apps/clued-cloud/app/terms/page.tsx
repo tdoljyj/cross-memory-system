@@ -1,4 +1,4 @@
-import LegalShell, { type Bilingual, type Locale } from "../privacy/LegalShell";
+import LegalShell, { Para, type Bilingual, type Locale } from "../privacy/LegalShell";
 
 // Public page: no sign-in, no network.
 type Section = { h: Bilingual<string>; p: Bilingual<string[]> };
@@ -7,8 +7,8 @@ const SECTIONS: Section[] = [
   {
     h: { "zh-CN": "使用本服务", en: "Using the service" },
     p: {
-      "zh-CN": ["使用 Whimwren（whimwren.com）即表示你同意本条款。如果不同意，请不要使用本服务。"],
-      en: ["By using Whimwren (whimwren.com) you agree to these terms. If you do not agree, please do not use the service."],
+      "zh-CN": ["使用 Whimwren（whimwren.com）即表示你同意本条款；本服务由 Chase Chan 运营。如果不同意，请不要使用本服务。"],
+      en: ["By using Whimwren (whimwren.com) you agree to these terms; Whimwren is operated by Chase Chan. If you do not agree, please do not use the service."],
     },
   },
   {
@@ -33,6 +33,13 @@ const SECTIONS: Section[] = [
     },
   },
   {
+    h: { "zh-CN": "联系我们", en: "Contact" },
+    p: {
+      "zh-CN": ["本服务由 Chase Chan 运营。对本条款或服务有任何问题，请联系 support@whimwren.com。"],
+      en: ["Whimwren is operated by Chase Chan. For any question about these terms or the service, contact support@whimwren.com."],
+    },
+  },
+  {
     h: { "zh-CN": "条款更新", en: "Changes to these terms" },
     p: {
       "zh-CN": ["本条款可能更新，更新后的版本会发布在本页并修改“最后更新”日期；更新后继续使用即视为接受。"],
@@ -51,7 +58,7 @@ export default function TermsPage() {
       {(locale: Locale) => SECTIONS.map(section => (
         <section key={section.h.en}>
           <h2>{section.h[locale]}</h2>
-          {section.p[locale].map(text => <p key={text}>{text}</p>)}
+          {section.p[locale].map(text => <Para key={text} text={text} />)}
         </section>
       ))}
     </LegalShell>

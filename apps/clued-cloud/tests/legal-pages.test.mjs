@@ -37,6 +37,20 @@ test('home page footer links to /privacy and /terms', () => {
   assert.match(home, /<Link href="\/terms">/);
 });
 
-test('no email address is written in the legal pages', () => {
-  for (const key of ['privacy', 'terms', 'shell']) assert.doesNotMatch(read(files[key]), /[\w.+-]+@[\w-]+\.[\w.-]+/, key);
+test('the only e-mail address in the legal pages is support@whimwren.com', () => {
+  for (const key of ['privacy', 'terms', 'shell']) {
+    const found = read(files[key]).match(/[\w.+-]+@[\w-]+\.[\w.-]*\w/g) ?? [];
+    for (const address of found) assert.equal(address, 'support@whimwren.com', `${key}: ${address}`);
+  }
+});
+
+test('both pages name the operator and the contact address, and never BeamingFace or Clued', () => {
+  for (const key of ['privacy', 'terms']) {
+    const source = read(files[key]);
+    assert.ok(source.includes('Chase Chan'), key);
+    assert.ok(source.includes('support@whimwren.com'), key);
+    assert.ok(source.includes('本服务由 Chase Chan 运营') && source.includes('Whimwren is operated by Chase Chan'), key);
+    assert.ok(!source.includes('BeamingFace'), key);
+    assert.doesNotMatch(source, /Clued/, key);
+  }
 });
