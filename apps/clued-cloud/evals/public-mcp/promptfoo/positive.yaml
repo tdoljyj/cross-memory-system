@@ -22,7 +22,7 @@ tests:
   - description: Bootstrap contract is public and semantic recall stays disabled
     options: { runSerially: true }
     vars:
-      prompt: '{"tool":"clued_agent_bootstrap","args":{}}'
+      prompt: '{"tool":"whimwren_agent_bootstrap","args":{}}'
     assert:
       - type: is-json
       - type: contains
@@ -32,7 +32,7 @@ tests:
   - description: Resume returns an isolated canonical session
     options: { runSerially: true }
     vars:
-      prompt: '{"tool":"clued_session_resume","args":{"context_key":"accept-pos-project","client_session_id":"APOS-resume"}}'
+      prompt: '{"tool":"whimwren_session_resume","args":{"context_key":"accept-pos-project","client_session_id":"APOS-resume"}}'
     assert:
       - type: is-json
       - type: contains-any
@@ -42,7 +42,7 @@ tests:
   - description: Search is deterministic lexical and not semantic
     options: { runSerially: true }
     vars:
-      prompt: '{"tool":"clued_search_context","args":{"context_key":"accept-pos-project","session_token":"{{env.MCP_SESSION_TOKEN}}","query":"acceptance-needle","include_history":false,"limit":10}}'
+      prompt: '{"tool":"whimwren_search_context","args":{"context_key":"accept-pos-project","session_token":"{{env.MCP_SESSION_TOKEN}}","query":"acceptance-needle","include_history":false,"limit":10}}'
     assert:
       - type: is-json
       - type: contains
@@ -50,7 +50,7 @@ tests:
   - description: Append creates one event and receipt through the canonical RPC
     options: { runSerially: true, repeat: 2 }
     vars:
-      prompt: '{"tool":"clued_append_event","args":{"context_key":"accept-pos-project","session_token":"{{env.MCP_SESSION_TOKEN}}","base_version":0,"event_type":"note","payload":{"title":"acceptance-needle"},"idempotency_key":"APOS-append-0001"}}'
+      prompt: '{"tool":"whimwren_append_event","args":{"context_key":"accept-pos-project","session_token":"{{env.MCP_SESSION_TOKEN}}","base_version":0,"event_type":"note","payload":{"title":"acceptance-needle"},"idempotency_key":"APOS-append-0001"}}'
     assert:
       - type: is-json
       - type: contains-any
@@ -60,7 +60,7 @@ tests:
   - description: Checkpoint atomically closes the isolated session
     options: { runSerially: true }
     vars:
-      prompt: '{"tool":"clued_session_checkpoint","args":{"context_key":"accept-pos-project","session_token":"{{env.MCP_SESSION_TOKEN}}","base_version":1,"snapshot":{"state":"accepted"},"summary":"Positive acceptance checkpoint","next_action":"Verify evidence","idempotency_key":"APOS-checkpoint-0001","coverage":{"mode":"explicit","contexts":["accept-pos-project"],"tracks":["public-mcp-positive"],"event_ids":[]}}}'
+      prompt: '{"tool":"whimwren_session_checkpoint","args":{"context_key":"accept-pos-project","session_token":"{{env.MCP_SESSION_TOKEN}}","base_version":1,"snapshot":{"state":"accepted"},"summary":"Positive acceptance checkpoint","next_action":"Verify evidence","idempotency_key":"APOS-checkpoint-0001","coverage":{"mode":"explicit","contexts":["accept-pos-project"],"tracks":["public-mcp-positive"],"event_ids":[]}}}'
     assert:
       - type: is-json
       - type: contains

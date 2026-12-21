@@ -3,9 +3,9 @@
 export const CLUED_COMPONENTS_SCHEMA = "whimwren.components/1";
 export const CLUED_COMPONENT_VERSIONS: Readonly<Record<string, string>> = {
   "product": "1.6",
-  "skill.whimwren": "1.0.26",
+  "skill.whimwren": "1.0.27",
   "agent-contract": "68",
-  "mcp.server": "0.9.20",
+  "mcp.server": "0.9.21",
   "hook.runner-job-started": "1.0.11",
   "hook.runner-loader": "1.0.0",
   "hook.capture-guard": "1.0.4",
@@ -23,7 +23,7 @@ export const CLUED_COMPONENT_VERSIONS: Readonly<Record<string, string>> = {
   "script.handover-external-journal": "1.0.2",
   "script.handover-external-register": "1.0.3",
   "script.workflow-source-profile": "1.0.10",
-  "script.whimwren-plugin-bundle": "1.0.4",
+  "script.whimwren-plugin-bundle": "1.0.5",
   "script.storage-google-redirect-cutover": "1.0.1",
   "script.storage-zip": "1.0.0",
   "script.production-publisher-source": "1.0.0",
@@ -40,4 +40,4 @@ export const CLUED_COMPONENT_VERSIONS: Readonly<Record<string, string>> = {
   "script.archive-retention": "1.0.11",
   "script.merge-reconciliation": "1.0.39"
 };
-export const MCP_SERVER_VERSION = "0.9.20";
+export const MCP_SERVER_VERSION = "0.9.21";

@@ -23,7 +23,7 @@ const env = { SUPABASE_URL: 'https://storage.example.test', SUPABASE_PUBLISHABLE
 const bootstrap = () => new Request(origin + '/mcp', {
   method: 'POST', headers: { 'content-type': 'application/json' },
   body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
-    params: { name: 'clued_agent_bootstrap', arguments: {} } }),
+    params: { name: 'whimwren_agent_bootstrap', arguments: {} } }),
 });
 
 for (const scenario of [

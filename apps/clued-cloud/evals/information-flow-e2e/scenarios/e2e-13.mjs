@@ -19,7 +19,7 @@ export async function run(ctx, r) {
       sha256(`maintenance:${maintenance}`)));
   r.check('13.a.written', '(a) the maintenance write committed', 'committed', maint?.status);
   const doomed = r.alias('DOOMED', uuid());
-  const agentWrite = await r.tool(D, 'clued_record_mutate', noteInput(doomed, 'Agent write, Binding later deleted', { scope }),
+  const agentWrite = await r.tool(D, 'whimwren_record_mutate', noteInput(doomed, 'Agent write, Binding later deleted', { scope }),
     { extract: (b) => ({ status: b?.status }) });
   r.check('13.b.written', '(b) the B_del Binding write committed', 'committed', agentWrite.structured?.status);
   const deleted = await r.fixture('delete the B_del Binding row', (f) => f.deleteBinding(D.bindingId));
@@ -37,10 +37,10 @@ export async function run(ctx, r) {
     [false, null], [byId[doomed]?.human_confirmed, byId[doomed]?.binding]);
   await acceptPolicy(r, U, policyDoc('e13.default', [scope]));
   await acceptPolicy(r, U, policyDoc('e13.optin', [scope], { allow_agent_authored: true }));
-  const def = (await r.tool(B, 'clued_context_pack', { scope, task_class: 'e13.default' }, { extract: packExtract })).structured;
+  const def = (await r.tool(B, 'whimwren_context_pack', { scope, task_class: 'e13.default' }, { extract: packExtract })).structured;
   checkPack(r, '13.default', def);
   r.checkSet('13.default_items', 'both are excluded from the default pack', [native], ids(def));
-  const opt = (await r.tool(B, 'clued_context_pack', { scope, task_class: 'e13.optin' }, { extract: packExtract })).structured;
+  const opt = (await r.tool(B, 'whimwren_context_pack', { scope, task_class: 'e13.optin' }, { extract: packExtract })).structured;
   checkPack(r, '13.optin', opt);
   // Opt-in admits Agent-authored Records, but neither case has a known writer
   // principal (null binding), so both stay excluded (same behaviour as S4).

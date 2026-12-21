@@ -477,11 +477,11 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       assert.equal((await admin.query('select count(*)::int n from whimwren_private.event_truth_carriers where event_id=$1',
         [promoteEvent.id])).rows[0].n, 0);
       // The Agent reads the Record at its exact version.
-      const listed = findById(await call('clued_record_list', { record_type: 'note' }), view.record_id);
+      const listed = findById(await call('whimwren_record_list', { record_type: 'note' }), view.record_id);
       assert.ok(listed, 'the promoted Record is visible to the Agent');
       assert.equal(Number(listed.version), 1);
       // No Context Policy is accepted in this test, so the pack fails closed.
-      assert.equal((await call('clued_context_pack', { scope: 'global' })).error_code, 'CONTEXT_POLICY_REQUIRED');
+      assert.equal((await call('whimwren_context_pack', { scope: 'global' })).error_code, 'CONTEXT_POLICY_REQUIRED');
       // Idempotent replay of the same key and body.
       const e01Replay = await post(`/v1/intake/${e01Id}/promote`, { idempotency_key: 'if-s3-promo-0101',
         base_version: 1, confirmation_token: view.confirmation_token, view_digest: view.view_digest });
@@ -490,7 +490,7 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
 
       // ---- E2E-02: an Agent candidate cannot be promoted by the Binding.
       const e02Segment = segment('seg_s3_e02');
-      const e02Submit = await call('clued_intake_submit', { idempotency_key: 'if-s3-e02-submit', scope: 'global',
+      const e02Submit = await call('whimwren_intake_submit', { idempotency_key: 'if-s3-e02-submit', scope: 'global',
         segment: e02Segment, candidates: documentOf('seg_s3_e02', [item('e02', 'fact')]) });
       assert.equal(e02Submit.status, 'committed', JSON.stringify(e02Submit));
       const e02Id = e02Submit.supplemental.candidates[0].id;
@@ -876,7 +876,7 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
         assert.equal(await confirmed(id, 1), true);
       }
       const knowledgeSources = [{ id: sourceK1, version: 1 }, { id: sourceK2, version: 1 }];
-      const proposed = await call('clued_knowledge_propose', { idempotency_key: 'if-s3-e03-kp', scope: 'global',
+      const proposed = await call('whimwren_knowledge_propose', { idempotency_key: 'if-s3-e03-kp', scope: 'global',
         rule_id: 'knowledge.consolidate.v1', assertion: 'The risk list is confirmed and has an owner.',
         sources: knowledgeSources });
       assert.equal(proposed.status, 'committed', JSON.stringify(proposed));
@@ -907,7 +907,7 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       assert.equal((await admin.query('select candidate_tier,origin_principal from whimwren_private.candidate_promotions where candidate_id=$1',
         [kId])).rows[0].candidate_tier, 'knowledge');
       // Conflict: a lineage source moves after issue.
-      const k2 = await call('clued_knowledge_propose', { idempotency_key: 'if-s3-e03-kp2', scope: 'global',
+      const k2 = await call('whimwren_knowledge_propose', { idempotency_key: 'if-s3-e03-kp2', scope: 'global',
         rule_id: 'knowledge.cross_record_fact.v1', assertion: 'The risk owner confirmed the list.', sources: knowledgeSources });
       assert.equal(k2.status, 'committed', JSON.stringify(k2));
       const k2Id = k2.supplemental.candidate_id;
@@ -968,12 +968,12 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       assert.deepEqual([resubmit.status, resubmit.body.status, resubmit.body.error_code],
         [409, 'rejected', 'candidate_previously_rejected']);
       // Knowledge reject feeds the S2 re-proposal guard.
-      const k3 = await call('clued_knowledge_propose', { idempotency_key: 'if-s3-e03-kp3', scope: 'global',
+      const k3 = await call('whimwren_knowledge_propose', { idempotency_key: 'if-s3-e03-kp3', scope: 'global',
         rule_id: 'knowledge.dedup.v1', assertion: 'Duplicate risk notes.', sources: [{ id: sourceK2, version: 1 }] });
       const k3Reject = await post(`/v1/knowledge/candidates/${k3.supplemental.candidate_id}/reject`,
         { idempotency_key: 'if-s3-promo-0102', base_version: 1 });
       assert.equal(k3Reject.status, 200, JSON.stringify(k3Reject.body));
-      const k3Again = await call('clued_knowledge_propose', { idempotency_key: 'if-s3-e03-kp4', scope: 'global',
+      const k3Again = await call('whimwren_knowledge_propose', { idempotency_key: 'if-s3-e03-kp4', scope: 'global',
         rule_id: 'knowledge.dedup.v1', assertion: 'Duplicate risk notes.', sources: [{ id: sourceK2, version: 1 }] });
       assert.match(k3Again.error_code, /knowledge_previously_rejected/);
 

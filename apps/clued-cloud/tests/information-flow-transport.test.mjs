@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 
+// 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
+// internal clued_X name as their key and send its public name on the wire.
+const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
+
 const env = { WHIMWREN_DB_GATEWAY_TOKEN: "test-worker-gateway",
   PROJECT_VIEWS_V2: 'true',
   ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) },
@@ -10,14 +14,14 @@ const bindingToken = `clued_bnd_${'i'.repeat(43)}`;
 const candidateId = '33333333-3333-4333-8333-333333333333';
 const informationFlowTools = ['clued_intake_submit', 'clued_intake_list', 'clued_intake_withdraw',
   'clued_knowledge_propose', 'clued_context_pack'];
-// 489152fa B6 batch 1: tools/list publishes whimwren_* names; tools/call keeps
-// accepting the clued_* names below (old-name regression).
+// 489152fa B6 batch 1: tools/list publishes whimwren_* names; B8-G: tools/call
+// takes them too (mcp() sends the public name of the internal clued_* names below).
 const informationFlowPublicTools = informationFlowTools.map((name) => 'whimwren_' + name.slice('clued_'.length));
 
 function mcp(token, name, args = {}) {
   return new Request('https://clued.test/mcp', {
     method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: publicName(name), arguments: args } }),
   });
 }
 

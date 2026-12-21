@@ -101,7 +101,7 @@ test('OAuth consent, MCP record receipt, replay and revoke use the real database
     const read = await connect(['read']), write = await connect(['write']);
     assert.equal(read.scope, 'context:read'); assert.equal(write.scope, 'context:write');
     assert.equal((await db.query('select count(*)::int n from clued_private.authorizations_v12')).rows[0].n, 2);
-    const call = (token, input) => run('/mcp', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'clued_context', arguments: { context_id: context, mode: 'development_history', ...input } } }) });
+    const call = (token, input) => run('/mcp', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whimwren_context', arguments: { context_id: context, mode: 'development_history', ...input } } }) });
     const input = { op: 'record_put', record_type: 'note', body: { content: 'Integration record' }, idempotency_key: crypto.randomUUID() };
     // The gateway's scope refusal is a tool error (PermissionSimplification §3.2); a
     // Development Context write is not a connection.permission resource, so no request is suggested.
@@ -131,7 +131,7 @@ test('OAuth consent, MCP record receipt, replay and revoke use the real database
     assert.equal((await call(developer.access_token, { op: 'record_list' })).status, 200);
     const developerRefused = await call(developer.access_token, input); assert.equal(developerRefused.status, 200);
     assert.equal((await developerRefused.json()).result.structuredContent.error.code, 'insufficient_scope');
-    const resumed = await run('/mcp', { method: 'POST', headers: { Authorization: 'Bearer ' + developer.access_token, 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'clued_session_resume', arguments: { context_key: 'global', client_session_id: 'integration-developer' } } }) });
+    const resumed = await run('/mcp', { method: 'POST', headers: { Authorization: 'Bearer ' + developer.access_token, 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'whimwren_session_resume', arguments: { context_key: 'global', client_session_id: 'integration-developer' } } }) });
     assert.equal(resumed.status, 200, await resumed.clone().text());
     const envelope = await resumed.json();
     const projection = envelope.result.structuredContent || JSON.parse(envelope.result.content[0].text);

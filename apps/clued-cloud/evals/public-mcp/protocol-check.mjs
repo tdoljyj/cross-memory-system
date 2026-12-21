@@ -60,22 +60,29 @@ const baseline = JSON.parse(fs.readFileSync(new URL("./tools-list.baseline.json"
 assert.deepEqual(listEnvelope.result.tools, baseline.tools);
 
 const protectedCall = await rpc(4, "tools/call", {
-  name: "clued_session_resume",
+  name: "whimwren_session_resume",
   arguments: { context_key: "accept-pos-project" },
 }, false);
 assert.equal(protectedCall.status, 401);
 assert.match(protectedCall.headers.get("www-authenticate") ?? "", /^Bearer realm="Clued", resource_metadata=/);
 assert.match((await protectedCall.json()).error.message, /Authorize with Whimwren OAuth or a Clued Binding Token/);
 
-// 489152fa B6 batch 1: tools/call accepts both names; the unauthenticated pair
-// must behave exactly alike (same status, same challenge).
-const publicProtectedCall = await rpc(5, "tools/call", {
-  name: "whimwren_session_resume",
+// 489152fa B8-G: the old public clued_ tool names are retired. With a Binding,
+// clued_session_resume must be refused exactly like an arbitrary unknown name
+// (same status, same error), not served as whimwren_session_resume.
+const retiredCall = await rpc(5, "tools/call", {
+  name: "clued_session_resume",
   arguments: { context_key: "accept-pos-project" },
-}, false);
-assert.equal(publicProtectedCall.status, protectedCall.status, "whimwren_session_resume and clued_session_resume must behave alike");
-assert.equal(publicProtectedCall.status, 401);
-assert.match(publicProtectedCall.headers.get("www-authenticate") ?? "", /^Bearer realm="Clued", resource_metadata=/);
+});
+const unknownCall = await rpc(5, "tools/call", {
+  name: "nonexistent_tool",
+  arguments: { context_key: "accept-pos-project" },
+});
+assert.equal(retiredCall.status, 404, "clued_session_resume must be refused as an unknown tool");
+assert.equal(retiredCall.status, unknownCall.status, "a retired name must be refused like any unknown name");
+const retiredEnvelope = await retiredCall.json();
+assert.match(retiredEnvelope.error?.message ?? "", /Unknown Whimwren continuity tool/);
+assert.deepEqual(retiredEnvelope, await unknownCall.json(), "a retired name must get the same error as any unknown name");
 
 // 489152fa B6 PR-3a: one whimwren_bnd_ token must give the same answers as the
 // clued_bnd_ token above (old prefix kept as the regression baseline).
@@ -105,6 +112,7 @@ console.log(JSON.stringify({
   server_info: initialized.result.serverInfo,
   tool_count: listEnvelope.result.tools.length,
   protected_call_status: protectedCall.status,
+  retired_tool_name_status: retiredCall.status,
   initialization_challenge_status: anonymousInitialize.status,
   challenge_present: true,
   binding_prefixes_checked: ["clued_bnd_", "whimwren_bnd_"],

@@ -14,7 +14,7 @@ export async function run(ctx, r) {
   const na = r.alias('NA', await nativeNote(r, U, 'Scope A note', { scope: pa }));
   const nb = r.alias('NB', await nativeNote(r, U, 'Scope B note', { scope: pb }));
   await acceptPolicy(r, U, policyDoc('e05.check', [pa, pb], { allowed_record_types: ['note'] }));
-  const first = (await r.tool(B, 'clued_context_pack', { scope: pa, task_class: 'e05.check' }, { extract: packExtract }))
+  const first = (await r.tool(B, 'whimwren_context_pack', { scope: pa, task_class: 'e05.check' }, { extract: packExtract }))
     .structured;
   checkPack(r, '05.before', first);
   r.check('05.effective_scopes', 'the first compile covers both granted scopes', [pa, pb].sort(),
@@ -51,7 +51,7 @@ export async function run(ctx, r) {
   r.check('05.revoked_source', 'the submitted B source is no longer live', false,
     reduced.body?.sources?.some((source) => source.source_id === sourceB.source_id));
 
-  const next = (await r.tool(B, 'clued_context_pack', { scope: pa, task_class: 'e05.check' }, { extract: packExtract }))
+  const next = (await r.tool(B, 'whimwren_context_pack', { scope: pa, task_class: 'e05.check' }, { extract: packExtract }))
     .structured;
   checkPack(r, '05.after', next);
   r.check('05.next_scopes', 'the next compile covers only scope A', [pa], next?.pack?.scopes);

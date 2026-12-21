@@ -121,7 +121,7 @@ test("one fixture preserves canonical id and conclusion across REST, MCP, UI and
         id: 3,
         method: "tools/call",
         params: {
-          name: "clued_record_list",
+          name: "whimwren_record_list",
           arguments: { level: "global", record_type: "state", limit: 10 },
         },
       }),
@@ -246,7 +246,7 @@ test("REST and MCP writes delegate to the same canonical database core wrappers"
       method: "POST",
       headers: { authorization: `Bearer clued_bnd_${"x".repeat(43)}`, "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: {
-        name: "clued_record_mutate", arguments: input,
+        name: "whimwren_record_mutate", arguments: input,
       } }),
     }), { ...baseEnv, PROJECT_VIEWS_V2: "true" }, ctx);
     assert.equal(mcp.status, 200);

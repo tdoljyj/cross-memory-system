@@ -26,13 +26,13 @@ export async function phaseA(ctx, r) {
   r.alias('R8', (await promote(r, U, 'information', native.ids.item_e08p)).recordId);
   r.alias('N8', await nativeNote(r, U, 'E2E-08 continuity note', { scope }));
   await acceptPolicy(r, U, policyDoc('e2e.08', [scope], { allowed_record_types: ['note'] }));
-  const compiled = (await r.tool(B, 'clued_context_pack', { scope, task_class: 'e2e.08' }, { extract: packExtract }))
+  const compiled = (await r.tool(B, 'whimwren_context_pack', { scope, task_class: 'e2e.08' }, { extract: packExtract }))
     .structured;
   checkPack(r, '08.phaseA', compiled);
   r.alias('M8', compiled?.manifest?.id);
   const nativeList = await r.rest(U, 'GET', `/v1/intake?status=pending&scope=${encodeURIComponent(scope)}&limit=200`,
     undefined, { extract: (b) => ({ count: b?.candidates?.length }) });
-  const agentList = await r.tool(B, 'clued_intake_list', { scope, status: 'pending', limit: 200 },
+  const agentList = await r.tool(B, 'whimwren_intake_list', { scope, status: 'pending', limit: 200 },
     { extract: (b) => ({ count: b?.candidates?.length }) });
   const nativePending = sortRows((nativeList.body?.candidates ?? []).map(pendingRow));
   const agentPending = sortRows((agentList.structured?.candidates ?? []).map(pendingRow));

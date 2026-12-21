@@ -8,7 +8,7 @@ This repository follows `Clued_单一数据源与两级五视图架构方案_v1.
 
 Every Agent working in this repository follows [protocol/agent/agent-contract.md](protocol/agent/agent-contract.md), the single normative contract for using Whimwren: start, read order, capture of material outcomes, write discipline, error handling and checkpoint. The Whimwren service serves the same text at `/whimwren-agent.md`. This file adds repository rules only; do not restate the contract here.
 
-In Claude Code, `.claude/settings.json` runs `scripts/hooks/clued_capture_guard.py` as a Stop hook that enforces the contract's §3 and §5 (BUG-20260924-001 L3). It blocks a stop once per finding and state: a material outcome (merged PR, including through `gh api`, push to main, applied migration, deployed edge function), also inside a subagent, with no committed Whimwren write about it after it, committed Whimwren writes with no checkpoint after them, a human message since the last committed write that looks like an Owner decision, or an Owner answer to a question (AskUserQuestion, the channel for Owner decisions) with no committed Whimwren write after it. A rejected, failed or unanswered write settles nothing, an Event (`clued_append_event`, `clued_event_append`) never settles an Owner decision or answer, and a write about an outcome names its PR number or merge commit, migration or function. `CLUED_CAPTURE_GUARD=off` disables it.
+In Claude Code, `.claude/settings.json` runs `scripts/hooks/clued_capture_guard.py` as a Stop hook that enforces the contract's §3 and §5 (BUG-20260924-001 L3). It blocks a stop once per finding and state: a material outcome (merged PR, including through `gh api`, push to main, applied migration, deployed edge function), also inside a subagent, with no committed Whimwren write about it after it, committed Whimwren writes with no checkpoint after them, a human message since the last committed write that looks like an Owner decision, or an Owner answer to a question (AskUserQuestion, the channel for Owner decisions) with no committed Whimwren write after it. A rejected, failed or unanswered write settles nothing, an Event (`whimwren_append_event`, `whimwren_event_append`) never settles an Owner decision or answer, and a write about an outcome names its PR number or merge commit, migration or function. `CLUED_CAPTURE_GUARD=off` disables it.
 
 ## Authority and storage
 
@@ -77,13 +77,13 @@ Version truth is the remote commit plus root `VERSION`, git tags, `memory/manife
 
 ## Canonical writes
 
-- Record create/update/close/restore/reclassification: `clued_record_mutate`.
-- Decision replacement: `clued_decision_supersede`.
-- Project lifecycle: `clued_project_mutate`.
-- Evidence: `clued_evidence_ingest`; extension Events: `clued_event_append`.
+- Record create/update/close/restore/reclassification: `whimwren_record_mutate`.
+- Decision replacement: `whimwren_decision_supersede`.
+- Project lifecycle: `whimwren_project_mutate`.
+- Evidence: `whimwren_evidence_ingest`; extension Events: `whimwren_event_append`.
 - Use stable idempotency keys, CAS base versions for mutation, authenticated scope, exact canonical IDs, and the authority the contract's Capture section assigns to the record's main claim.
 - Successful Canonical writes already emit Event and immutable Receipt in the same contract. Never perform a second Markdown or Git business write.
-- Refresh a repository snapshot only through Receipt-backed `clued_canonical_export`, deterministic build/validate, expected-current CAS publish, then the root cutover pipeline.
+- Refresh a repository snapshot only through Receipt-backed `whimwren_canonical_export`, deterministic build/validate, expected-current CAS publish, then the root cutover pipeline.
 - Information Flow write surfaces (candidates, S3 promotion, S4 Context Policy, S5 Evidence withdrawal and invalidation) follow [development/contracts/information-flow/NativeWriteSurfaces.v0.1.md](development/contracts/information-flow/NativeWriteSurfaces.v0.1.md). A candidate is never a Canonical Record or current truth; the confirmation-gated promotion, Context Policy and withdrawal steps are Native account-session RPCs only, never MCP tools, OAuth cases or Bindings.
 
 Superseded and archived facts remain in Canonical history. Do not delete them to express a correction. Failed business mutations must not be represented as successful state.

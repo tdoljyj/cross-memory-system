@@ -129,7 +129,7 @@ test('manifest and installation contract migrate public links while retaining pr
     const response = await f.run(`/connect/install/${id}/${challenge}`, {}, legacy);
     const text = await response.text();
     assert.match(text, /# Whimwren Installation Contract/);
-    assert.match(text, /clued_session_resume/);
+    assert.match(text, /whimwren_session_resume/);
     assert.equal(text.includes(legacy), false);
     assert.equal(f.calls.length, 0);
   } finally { globalThis.fetch = originalFetch; }
@@ -384,7 +384,7 @@ for (const expected of [canonical, legacy]) {
           } });
       };
       const options = { method: 'POST', headers: { Authorization: 'Bearer existing-audience-token', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'clued_session_resume', arguments: {} } }) };
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whimwren_session_resume', arguments: {} } }) };
       const challenge = await f.run(issued.pathname + issued.search, options);
       assert.equal(challenge.status, 401);
       assert.equal(challenge.headers.get('www-authenticate'), `Bearer resource_metadata="${expected}/.well-known/oauth-protected-resource/mcp"`);
@@ -418,7 +418,7 @@ test('tool errors, rejected business results and mismatched RPC responses cannot
     };
     const call = () => f.run(`/connect/mcp/whimwren?request_id=${id}&challenge=${challenge}`, { method: 'POST',
       headers: { Authorization: 'Bearer fixture-only', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'clued_session_resume', arguments: {} } }) });
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whimwren_session_resume', arguments: {} } }) });
     const failures = [
       { ...success, result: { ...success.result, isError: true } },
       { ...success, result: { ...success.result, structuredContent: { error: { code: 'insufficient_scope' } } } },
@@ -514,7 +514,7 @@ test('PR-4 wire names: Whimwren headers and receipt prefix work while legacy nam
         : { 'X-Clued-Host': 'WorkBuddy', 'X-Clued-Activation': id };
       const response = await f.run(`/connect/mcp/whimwren?request_id=${id}&challenge=${challenge}`, { method: 'POST', headers: {
         Authorization: 'Bearer fixture-only', 'Content-Type': 'application/json', ...wire },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'clued_session_resume', arguments: {} } }) });
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whimwren_session_resume', arguments: {} } }) });
       assert.equal(response.status, 200);
       assert.equal(response.headers.get('x-whimwren-connect-proxy'), '1');
       assert.equal(response.headers.get('x-clued-connect-proxy'), '1');
@@ -559,7 +559,7 @@ async function mcpHeaderCase(wire) {
     };
     const response = await f.run(`/connect/mcp/whimwren?request_id=${id}&challenge=${challenge}`, { method: 'POST', headers: {
       Authorization: 'Bearer fixture-only', 'Content-Type': 'application/json', ...wire(id) },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'clued_session_resume', arguments: {} } }) });
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whimwren_session_resume', arguments: {} } }) });
     const status = await (await f.run(`/connect/api/status/${id}?challenge=${challenge}`)).json();
     const state = JSON.parse(f.rows.get(key));
     return { response, status, state, id };

@@ -4,7 +4,7 @@
 // under the same key is rejected with a Receipt. Repeated for the Native
 // route and for the MCP intake and knowledge-proposal tools. "One row per
 // key" is observed through the transport list routes (GET /v1/intake with
-// submission_id, MCP clued_intake_list); the read-only observer counts by
+// submission_id, MCP whimwren_intake_list); the read-only observer counts by
 // idempotency key as corroboration. The rejected Receipt's stored status has
 // no transport read route (the audit route needs audit:read and returns no
 // status), so it stays an observer read beside the transport response.
@@ -79,18 +79,18 @@ export async function run(ctx, r) {
   r.check('07.native.rejected_receipt', 'the conflict is recorded as a rejected Receipt', ['rejected'],
     rejectedReceipt.map((row) => row.status));
 
-  // MCP clued_intake_submit.
+  // MCP whimwren_intake_submit.
   const agentKey = key('e07a');
   const agentBody = { idempotency_key: agentKey, scope, segment: segment('seg_s6_e07a'),
     candidates: documentOf('seg_s6_e07a', [item('e07a', 'fact')]) };
   const a1 = await killDuring(ctx, r, 'rpc:clued_intake_submit',
-    () => r.tool(B, 'clued_intake_submit', agentBody, { extract: (b) => ({ status: b?.status }) }));
+    () => r.tool(B, 'whimwren_intake_submit', agentBody, { extract: (b) => ({ status: b?.status }) }));
   r.check('07.agent.lost', 'the MCP client saw no response', true, a1.lost.networkError !== null);
-  const agentRetry = await r.tool(B, 'clued_intake_submit', agentBody, { extract: (b) => ({ status: b?.status,
+  const agentRetry = await r.tool(B, 'whimwren_intake_submit', agentBody, { extract: (b) => ({ status: b?.status,
     replayed: b?.replayed }) });
   r.check('07.agent.replayed', 'the MCP retry replays the committed Receipt', [true, a1.committed.receipt_id],
     [agentRetry.structured?.replayed, agentRetry.structured?.receipt_id]);
-  const agentListed = await r.tool(B, 'clued_intake_list', { scope, limit: 200 }, {
+  const agentListed = await r.tool(B, 'whimwren_intake_list', { scope, limit: 200 }, {
     extract: (b) => ({ status: b?.status, local: b?.candidates?.filter((c) => c.candidate_local_id === 'item_e07a').length }) });
   r.check('07.agent.one_candidate_transport', 'transport: the MCP list holds one candidate for the item',
     [1, a1.committed.supplemental?.submission_id ?? null],
@@ -99,26 +99,26 @@ export async function run(ctx, r) {
   r.check('07.agent.one_submission', 'one submission row for the MCP key', 1, await count(r,
     'select count(*)::int n from clued_private.information_intake_submissions where user_id=$1 and idempotency_key=$2',
     [U.userId, agentKey]));
-  const agentConflict = await r.tool(B, 'clued_intake_submit', { ...agentBody, client_label: 'different digest' },
+  const agentConflict = await r.tool(B, 'whimwren_intake_submit', { ...agentBody, client_label: 'different digest' },
     { extract: (b) => ({ status: b?.status, error_code: b?.error_code }) });
   r.check('07.agent.digest_conflict', 'the MCP digest conflict is rejected with a Receipt',
     ['rejected', 'IDEMPOTENCY_KEY_CONFLICT', true], [agentConflict.structured?.status, agentConflict.structured?.error_code,
       typeof agentConflict.structured?.receipt_id === 'string']);
 
-  // MCP clued_knowledge_propose.
+  // MCP whimwren_knowledge_propose.
   const source = await nativeNote(r, U, 'E2E-07 knowledge source', { scope });
   r.alias('SRC7', source);
   const kpKey = key('e07k');
   const kpBody = { idempotency_key: kpKey, scope, rule_id: 'knowledge.dedup.v1', assertion: 'Retry after a lost response.',
     sources: [{ id: source, version: 1 }] };
   const k1 = await killDuring(ctx, r, 'rpc:clued_knowledge_propose',
-    () => r.tool(B, 'clued_knowledge_propose', kpBody, { extract: (b) => ({ status: b?.status }) }));
+    () => r.tool(B, 'whimwren_knowledge_propose', kpBody, { extract: (b) => ({ status: b?.status }) }));
   r.check('07.kp.lost', 'the MCP client saw no response', true, k1.lost.networkError !== null);
-  const kpRetry = await r.tool(B, 'clued_knowledge_propose', kpBody, { extract: (b) => ({ status: b?.status,
+  const kpRetry = await r.tool(B, 'whimwren_knowledge_propose', kpBody, { extract: (b) => ({ status: b?.status,
     replayed: b?.replayed }) });
   r.check('07.kp.replayed', 'the proposal retry replays the committed Receipt', [true, k1.committed.receipt_id],
     [kpRetry.structured?.replayed, kpRetry.structured?.receipt_id]);
-  const kpListed = await r.tool(B, 'clued_intake_list', { scope, tier: 'knowledge', limit: 200 }, {
+  const kpListed = await r.tool(B, 'whimwren_intake_list', { scope, tier: 'knowledge', limit: 200 }, {
     extract: (b) => ({ status: b?.status, count: b?.candidates?.length ?? null }) });
   r.check('07.kp.one_candidate_transport', 'transport: the MCP knowledge list holds one candidate for the assertion',
     [k1.committed.supplemental?.candidate_id ?? null],
@@ -126,7 +126,7 @@ export async function run(ctx, r) {
   r.check('07.kp.one_candidate', 'one knowledge candidate for the key', 1, await count(r,
     'select count(*)::int n from clued_private.knowledge_candidates where user_id=$1 and idempotency_key=$2',
     [U.userId, kpKey]));
-  const kpConflict = await r.tool(B, 'clued_knowledge_propose', { ...kpBody, assertion: 'changed' },
+  const kpConflict = await r.tool(B, 'whimwren_knowledge_propose', { ...kpBody, assertion: 'changed' },
     { extract: (b) => ({ status: b?.status, error_code: b?.error_code }) });
   r.check('07.kp.digest_conflict', 'the proposal digest conflict is rejected with a Receipt',
     ['rejected', 'IDEMPOTENCY_KEY_CONFLICT', true], [kpConflict.structured?.status, kpConflict.structured?.error_code,

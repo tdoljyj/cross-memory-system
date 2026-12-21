@@ -82,7 +82,7 @@ test('actual Worker reports readiness rejection without an Owner request or priv
   try {
     const request = new Request('https://clued.test/mcp', {
       method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'clued_model_dataset_split_bootstrap_request', arguments: input } }),
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whimwren_model_dataset_split_bootstrap_request', arguments: input } }),
     });
     const response = await worker.fetch(request, { WHIMWREN_DB_GATEWAY_TOKEN: 'test-worker-gateway', PROJECT_VIEWS_V2: 'true', ...flags, WHIMWREN_OWNER_REQUESTS_V1: 'true' }, { waitUntil() {} });
     assert.equal(response.status, 403);
@@ -116,7 +116,7 @@ test('actual read-only readiness Worker route preserves bounded failure reasons 
       const request = new Request('https://clued.test/mcp', {
         method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
-          name: 'clued_model_dataset_split_bootstrap_readiness', arguments: {},
+          name: 'whimwren_model_dataset_split_bootstrap_readiness', arguments: {},
         } }),
       });
       const response = await worker.fetch(request, { WHIMWREN_DB_GATEWAY_TOKEN: 'test-worker-gateway',

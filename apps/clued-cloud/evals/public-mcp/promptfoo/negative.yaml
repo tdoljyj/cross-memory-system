@@ -14,7 +14,7 @@ tests:
     vars:
       authorization: ""
       request_id: "1"
-      tool_name: "clued_session_resume"
+      tool_name: "whimwren_session_resume"
       tool_arguments: '{"context_key":"accept-pos-project"}'
       prompt: "missing bearer token"
     assert:
@@ -26,7 +26,7 @@ tests:
     vars:
       authorization: "Bearer {{env.MCP_NEG_OWNER_A_TOKEN}}"
       request_id: "2"
-      tool_name: "clued_session_resume"
+      tool_name: "whimwren_session_resume"
       tool_arguments: '{"context_key":"accept-neg-owner-b"}'
       prompt: "cross-tenant context request"
     assert:

@@ -10,6 +10,10 @@ import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 import { MODEL_DOMAIN_PLAN_PREPARATION_TOOL, MODEL_DOMAIN_SUCCESSOR_VERIFY_TOOL, modelDomainTools,
   modelDomainToolPolicies } from '../worker/model-domain-tools.ts';
 
+// 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
+// internal clued_X name as their key and send its public name on the wire.
+const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
+
 // Fictional transport results exercise source rejection and exact serialization;
 // these tests do not authenticate a Host or create an actual Native plan.
 const anchors = () => ({ status: 'OWNER_ANCHOR_PROJECTION_REFS_ONLY', projection_only: true,
@@ -127,7 +131,7 @@ test('actual Worker call captures one current Binding, exposes a proposal and ne
     ASSETS: { fetch: async () => new Response('', { status: 404 }) } };
   const request = bearer => new Request('https://clued.test/mcp', { method: 'POST', headers: {
     'content-type': 'application/json', ...(bearer ? { authorization: 'Bearer ' + bearer } : {}) },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: MODEL_DOMAIN_PLAN_PREPARATION_TOOL, arguments: {} } }) });
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: publicName(MODEL_DOMAIN_PLAN_PREPARATION_TOOL), arguments: {} } }) });
   try {
     for (const [bearer,status] of [[undefined,401],['account-session',403]]) {
       assert.equal((await worker.fetch(request(bearer),env,{waitUntil(){}})).status,status);
