@@ -60,7 +60,7 @@
 - **代码/文档上传触发**：仅当本轮实际改动了仓库源代码 / 文档才走 git 收尾（个人数据写入不触发 git 同步）：
   1. 在克隆目录内以 DSH 端身份提交：只 add 实际改动文件 → `git -c user.name="DSH@TURING" -c user.email="tdoljyj@users.noreply.github.com" commit -m "[DSH@TURING] <变更文件清单>"`；
   2. `git push` 后立即用 `git ls-remote origin main` 对比远端真实 commit 确认已推送（勿依赖本地 git status 的 ahead 显示——沙盒 overlay 拦截 tracking ref 写入时本地引用可能失真）。
-  3. `sync-memory.py push` 已退役：memory/ 与本地镜像是只读派生视图，写入唯一通道是认证后的 Clued 接口（脚本会对 push 直接拒绝）；代码/文档推送走上面的 git 路径。
+  3. `sync-memory.py push` 已退役：memory/ 与本地镜像是只读派生视图，写入唯一通道是认证后的 Whimwren 接口（脚本会对 push 直接拒绝）；代码/文档推送走上面的 git 路径。
 - **NO_CHANGE → NO_WRITE → NO_SYNC**：通用问答或记忆未变化时不 commit、不 push，静默结束。
 - **事实与推测分离**（基线第十节）：用户明确表达 → 直接写入；AI 推测 → 标注「（推测）」或不写，禁止把推测写成事实。
 - **superseded 语义**（基线 P0-6）：旧结论被推翻时不删除，在 Whimwren 记录标注 superseded（记 supersedes / superseded_by 与 valid_until），不要 delete+insert。
