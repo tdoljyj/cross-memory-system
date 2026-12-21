@@ -10,7 +10,7 @@ export const CLUED_COMPONENT_VERSIONS: Readonly<Record<string, string>> = {
   "hook.runner-loader": "1.0.0",
   "hook.capture-guard": "1.0.4",
   "hook.work-claim-guard": "1.1.14",
-  "hook.version-check": "1.0.5",
+  "hook.version-check": "1.0.6",
   "hook.run-python": "1.0.3",
   "hook.settings": "1.1.2",
   "script.runner-handover-qualifier": "1.0.0",

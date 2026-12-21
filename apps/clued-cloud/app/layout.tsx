@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  // Keep share assets on the serving origin until the new domains are bound.
-  metadataBase: new URL("https://kooyomi.com"),
+  metadataBase: new URL("https://whimwren.com"),
   title: "Whimwren — 好的发现，会写在脸上。",
   description:
     "有趣的内容，好用的应用，还有让人眼前一亮的新玩法。",

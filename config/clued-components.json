@@ -115,7 +115,7 @@
     {
       "id": "hook.version-check",
       "kind": "hook",
-      "version": "1.0.5",
+      "version": "1.0.6",
       "description": "Claude Code hook comparing component versions with the service.",
       "root": "scripts/hooks",
       "files": [
