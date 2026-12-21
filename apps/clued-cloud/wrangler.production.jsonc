@@ -20,7 +20,7 @@
     "WHIMWREN_WEB_ORIGINS": "https://kooyumi.pixelgrav.com,https://kooyomi.com,https://beamingface.com,https://dev.beamingface.com,https://dev.whimwren.com",
     "WHIMWREN_MODEL_DOMAIN_SOURCE_V1": "true",
     "WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1": "true",
-    "WHIMWREN_OWNER_NOTIFY_WAKE_URL": "https://clued.pixelgrav.com/api/owner-notify/wake",
+    "WHIMWREN_OWNER_NOTIFY_WAKE_URL": "https://whimwren.com/api/owner-notify/wake",
     "PROJECT_VIEWS_V2": "true",
     "WHIMWREN_DEVELOPMENT_CONTEXT_V14": "true",
     "WHIMWREN_OWNER_REQUESTS_V1": "true",

@@ -9,13 +9,13 @@ import { loadContinuityWorker } from "./worker-continuity-loader.mjs";
 
 const hash = v => createHash("sha256").update(v).digest("hex");
 
-test("renewal status, rotation and stop retain their dedicated transport on the fixed Kooyumi origin", async t => {
+test("renewal status, rotation and stop retain their dedicated transport on the fixed Whimwren origin", async t => {
   const token = "clued_rcr_" + "a".repeat(64), calls = [], timeouts = new WeakMap(), originalTimeout = AbortSignal.timeout;
   t.mock.method(AbortSignal, "timeout", ms => { const signal = originalTimeout.call(AbortSignal, ms);timeouts.set(signal, ms);return signal; });
   for (const action of ["status", "rotate", "stop"]) {
     const request = { action, request_id: randomUUID() };
     const result = await callRenewal(token, request, async (url, options) => {
-      calls.push(url);assert.equal(url, "https://kooyumi.pixelgrav.com/v1/resource-center/renew");
+      calls.push(url);assert.equal(url, "https://whimwren.com/v1/resource-center/renew");
       assert.equal(options.method, "POST");assert.equal(options.redirect, "error");assert.equal(timeouts.get(options.signal), 15000);
       assert.equal(options.headers.authorization, "Bearer " + token);
       assert.equal(options.headers["content-type"], "application/json");
@@ -26,7 +26,7 @@ test("renewal status, rotation and stop retain their dedicated transport on the 
   }
   const failed = [];
   await assert.rejects(callRenewal(token, { action: "status", request_id: randomUUID() }, async url => { failed.push(url);throw Error("offline"); }), /offline/);
-  assert.deepEqual(failed, ["https://kooyumi.pixelgrav.com/v1/resource-center/renew"]);
+  assert.deepEqual(failed, ["https://whimwren.com/v1/resource-center/renew"]);
   assert.equal(calls.length, 3);
 });
 
