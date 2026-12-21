@@ -58,7 +58,7 @@ export { checkDeliveryKit };
 export const DOOR_FUNCTION = "whimwren_private.fleet_accept_door_v1(jsonb)";
 export const ACTION = "fleet.accept";
 export const REQUEST_CONTRACT = "clued.independent-ci.fleet-node-acceptance-request/1";
-const DEFAULT_ORIGIN = "https://kooyumi.pixelgrav.com";
+const DEFAULT_ORIGIN = "https://whimwren.com";
 const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 // 25282558：逐环演算用候选提交里的判定代码；本作业检出的是工作流的 ref，不是 candidate.commit，故按提交从 git 取。

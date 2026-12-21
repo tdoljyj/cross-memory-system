@@ -6,7 +6,7 @@
   "root": "C:\\ProgramData\\CluedIndependentCI\\resident",
   "supabaseUrl": "https://example-project.supabase.co",
   "publishableKey": "sb_publishable_EXAMPLE_ONLY_NOT_A_KEY",
-  "confirmOrigin": "https://kooyumi.pixelgrav.com",
+  "confirmOrigin": "https://whimwren.com",
   "tokenFile": "C:\\ProgramData\\CluedIndependentCI\\resident\\secrets\\resident-upgrade.token",
   "timeouts": {
     "drainMaxMinutes": 120,

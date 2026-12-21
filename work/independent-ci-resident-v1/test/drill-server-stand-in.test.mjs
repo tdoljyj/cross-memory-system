@@ -73,7 +73,7 @@ test('no kit when the drill server is production, has no publishable key yet, or
   const committed = kitModule.readDrillServer({ allowUnset: true, keyFile: path.join(tmp, 'no-such-server-key.json') });
   assert.equal(committed.project, 'clued-auth-test'); assert.equal(committed.supabaseUrl, 'https://uscrdifznmlvczcekqpw.supabase.co');
   // the production gateway SwapBroker's renew probe is sent to (SwapBroker.cs Route, not read from the record) is cut off; no host is both
-  assert.ok(committed.blackholeHosts.includes('kooyumi.pixelgrav.com'), JSON.stringify(committed.blackholeHosts));
+  assert.ok(committed.blackholeHosts.includes('whimwren.com'), JSON.stringify(committed.blackholeHosts));
   assert.deepEqual(committed.blackholeHosts.filter(h => committed.allowedHosts.includes(h)), []);
 });
 

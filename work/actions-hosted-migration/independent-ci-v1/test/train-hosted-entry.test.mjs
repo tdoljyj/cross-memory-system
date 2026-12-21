@@ -758,7 +758,7 @@ function tickWorld({ fault = null, hosted = false } = {}) {
     const u = new URL(url);
     if (u.origin === 'https://run.actions.githubusercontent.com')
       return json({ value: `h.${Buffer.from(JSON.stringify({ exp: 9999999999 })).toString('base64url')}.s` });
-    if (u.origin === 'https://kooyumi.pixelgrav.com' && u.pathname === '/v1/ci/hosted/rpc/whimwren_work_verify_v1')
+    if (u.origin === 'https://whimwren.com' && u.pathname === '/v1/ci/hosted/rpc/whimwren_work_verify_v1')
       return fetchImpl('https://clued.example/rest/v1/rpc/whimwren_work_verify_v1', init);
     if (u.origin === 'https://clued.example') order.push('token path');
     return fetchImpl(url, init);

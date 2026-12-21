@@ -94,7 +94,7 @@ export function planRootsOf({ installedRoot = null, targetRoot = DEFAULT_ROOT } 
   return { installedRoot, targetRoot };
 }
 // the Owner's confirm page: the upgrader's config (confirmOrigin) and the acceptance door's link (accept-door.mjs) are made from it
-export const CONFIRM_ORIGIN = 'https://kooyumi.pixelgrav.com';
+export const CONFIRM_ORIGIN = 'https://whimwren.com';
 // fleetRefs (BATCH1-INTERFACES.md section 6): every acceptance reference of the record, the same on every node. sourceAcceptanceRef,
 // hostQualificationRef and formalRoles enter source-manifest.json (ciSourceManifestSha256); the others enter acceptance.json / policy.
 export const FLEET_REF_KEYS = Object.freeze(['sourceAcceptanceRef', 'hostQualificationRef', 'ownerAuthorizationRef', 'publisherQualificationRef',

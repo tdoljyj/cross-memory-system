@@ -976,9 +976,9 @@ test('the fleet-accept script lets only a checked request of this repository on 
     expires_at: '2026-11-26T04:00:00+00:00' };
   const told = fleet.explain({ answerText: `${JSON.stringify(pending)}\n`, errorText: '', env: {} });
   assert.equal(told.ok, true);
-  assert.equal(told.confirm_url, 'https://kooyumi.pixelgrav.com/confirm/11111111-2222-4333-8444-555555555555');
+  assert.equal(told.confirm_url, 'https://whimwren.com/confirm/11111111-2222-4333-8444-555555555555');
   assert.equal(told.request_sha256, requestSha256);
-  assert.match(fleet.renderSummary(told), /确认链接：https:\/\/kooyumi\.pixelgrav\.com\/confirm\/11111111-2222-4333-8444-555555555555/);
+  assert.match(fleet.renderSummary(told), /确认链接：https:\/\/whimwren\.com\/confirm\/11111111-2222-4333-8444-555555555555/);
   // The link is built only from a path of the door's fixed shape.
   for (const confirm_path of ['https://evil.example/confirm/x', '/confirm/../x', '//evil.example', undefined]) {
     assert.equal(fleet.explain({ answerText: JSON.stringify({ ...pending, confirm_path }), errorText: '', env: {} }).ok, false, String(confirm_path));

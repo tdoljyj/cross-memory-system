@@ -2421,7 +2421,7 @@ internal sealed class RenewalPolicy
 
 internal sealed class RenewalGateway
 {
-    const string Route="https://kooyumi.pixelgrav.com/v1/ci/node/renew";
+    const string Route="https://whimwren.com/v1/ci/node/renew";
     readonly string rpc, publicKey, scope;
     readonly Func<string,string> sign;
     readonly Func<string,string,string,Dictionary<string,object>> post;

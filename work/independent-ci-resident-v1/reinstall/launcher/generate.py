@@ -414,7 +414,7 @@ assert TOKEN_TARGET == LIVE_ROOT + BS + 'secrets' + BS + 'resident-upgrade.token
 PKG_INST = json.load(open(os.path.join(PKG, 'record', 'installation.json'), encoding='utf8'))
 UCFG_WANT = {'contract': 'clued.independent-ci.resident-upgrader-config/1', 'node': node['nodeName'], 'nodeProfileSha256': pkg['nodeProfileSha256'], 'ownerSid': OWNER,
              'root': LIVE_ROOT, 'supabaseUrl': PKG_INST['supabaseUrl'], 'publishableKey': PKG_INST['publishableKey'],   # the package record's public values
-             'confirmOrigin': 'https://kooyumi.pixelgrav.com', 'tokenFile': TOKEN_TARGET,
+             'confirmOrigin': 'https://whimwren.com', 'tokenFile': TOKEN_TARGET,
              'timeouts': {'drainMaxMinutes': 120, 'drainRetryMinutes': 60, 'deferMaxHours': 24, 'pauseConfirmMs': 600000, 'verifyMaxMs': 2700000, 'grantPollMs': [30000, 120000]},
              'keepUpgradeOrdinals': 3}
 assert ucfg == UCFG_WANT, ('UPGRADER_CONFIG_NOT_AS_GENERATED', ucfg)
