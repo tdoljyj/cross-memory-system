@@ -40,7 +40,7 @@ test('all original sources and complete successors roundtrip without losing byte
   assert.equal(decoded.schema,'clued.gated-proof-profiles/2');
   // Task b89cb5ae deleted the two required-tests entries (one Source each) when 丁′ made them main and S push workflows.
   // Whimwren rename B4-3 registered one more G4 Source (5ad17c4b, the renamed file's bytes).
-  assert.equal(sources(decoded).length,60);
+  assert.equal(sources(decoded).length,61);
   // The original catalogue still registered the ten workflows deleted later and the two required-tests workflows (at their
   // PR-era bytes); restore them before comparing it.
   const original=structuredClone(decoded),oldRoles=structuredClone(specs);
@@ -66,7 +66,7 @@ test('all original sources and complete successors roundtrip without losing byte
     oldRoles.workflows[oldFile]=oldRoles.workflows[newFile];delete oldRoles.workflows[newFile];
   }
   assert.equal(restoreRetiredEntries(original,oldRoles).length,10);
-  assert.equal(sources(original).length,79);
+  assert.equal(sources(original).length,80);
   delete original.workflows[REQUIRED_TESTS_SOURCE.file];
   // Resident ADR 0032 step 2: the Windows side of the required tests is a later, additive Source with one primary.
   // The current Source exports the trusted base from the local candidate object store (Task 04f9b91b).
@@ -108,6 +108,12 @@ test('all original sources and complete successors roundtrip without losing byte
   original.workflows[IFE2E].accepted_sources=original.workflows[IFE2E].accepted_sources.filter(source=>source.workflow_blob!==IFE2E_REPORT_SKIP);
   assert.equal(oldRoles.workflows[IFE2E].sources[IFE2E_REPORT_SKIP].length,2);
   delete oldRoles.workflows[IFE2E].sources[IFE2E_REPORT_SKIP];
+  // 489152fa B8-H: the public-mcp-protocol readiness probe on the renamed continuity path is one more complete Source, removed the same way.
+  const PMP='.github/workflows/public-mcp-protocol.yml',PMP_WHIMWREN_PROBE='4bd82cc6a3862ef6def637b9210cd4759fd8846b';
+  assert.equal(original.workflows[PMP].accepted_sources.filter(source=>source.workflow_blob===PMP_WHIMWREN_PROBE).length,1);
+  original.workflows[PMP].accepted_sources=original.workflows[PMP].accepted_sources.filter(source=>source.workflow_blob!==PMP_WHIMWREN_PROBE);
+  assert.equal(oldRoles.workflows[PMP].sources[PMP_WHIMWREN_PROBE].length,2);
+  delete oldRoles.workflows[PMP].sources[PMP_WHIMWREN_PROBE];
   // The Node 24.21.0 successor of the G4 gate is one more later, additive Source with the roles of its predecessor's jobs.
   const G4_NODE_24_21='0d6d85aee624a113074f1cc37e1af12ba6f22361';
   const node24=original.workflows[G4].accepted_sources.filter(source=>source.workflow_blob===G4_NODE_24_21);
