@@ -191,7 +191,7 @@ async function browse(args, options = {}, config = env, bearer = token) {
   try {
     const response = await worker.fetch(new Request(origin + "/mcp", { method: "POST",
       headers: { "content-type": "application/json", origin, ...(bearer ? { authorization: "Bearer " + bearer } : {}) },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "clued_storage_browse", arguments: { connection_id: CONNECTION, ...args } } }) }), config);
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "whimwren_storage_browse", arguments: { connection_id: CONNECTION, ...args } } }) }), config);
     if (response.status !== 200) return { status: response.status, h };
     const reply = await response.json();
     return { h, isError: reply.result.isError, value: reply.result.structuredContent, cache: response.headers.get("cache-control") };
@@ -203,7 +203,7 @@ async function readBody(args, options = {}, config = env, bearer = token) {
   try {
     const response = await worker.fetch(new Request(origin + "/mcp", { method: "POST",
       headers: { "content-type": "application/json", origin, ...(bearer ? { authorization: "Bearer " + bearer } : {}) },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "clued_storage_read", arguments: { connection_id: CONNECTION, ...args } } }) }), config);
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "whimwren_storage_read", arguments: { connection_id: CONNECTION, ...args } } }) }), config);
     if (response.status !== 200) return { status: response.status, h };
     const reply = await response.json();
     return { h, isError: reply.result.isError, value: reply.result.structuredContent, cache: response.headers.get("cache-control") };
@@ -328,7 +328,7 @@ const partFault = (body, status = 429) => {
 };
 async function withWarnings(run) {
   const warnings = [], warn = console.warn;
-  // browse() 走旧名 clued_storage_browse；489152fa B8-G0 的旧名计数行不属于本测试要核的告警。
+  // 489152fa B8-G0 的旧名计数行不属于本测试要核的告警（B8-G 后 browse() 已走公开名 whimwren_storage_browse）。
   console.warn = w => { if (!(typeof w === "string" && w.includes('"event":"legacy_tool_name_call"'))) warnings.push(w); };
   try { return { result: await run(), warnings }; } finally { console.warn = warn; }
 }
@@ -815,7 +815,7 @@ async function readRaw(args, options) {
   try {
     const response = await worker.fetch(new Request(origin + "/mcp", { method: "POST",
       headers: { "content-type": "application/json", origin, authorization: "Bearer " + token },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "clued_storage_read", arguments: { connection_id: CONNECTION, ...args } } }) }), env);
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "whimwren_storage_read", arguments: { connection_id: CONNECTION, ...args } } }) }), env);
     const reply = await response.json();
     return { h, result: reply.result, value: reply.result.structuredContent };
   } finally { globalThis.fetch = before; }

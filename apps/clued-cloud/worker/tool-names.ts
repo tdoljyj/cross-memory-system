@@ -1,19 +1,26 @@
-// 489152fa B6 batch 1 (MCP tool dual names): the release-boundary rename of
-// MCP tool names. Internal canonical names stay clued_* through B8; only the
-// public boundary (tools/list names, agent-facing text) uses whimwren_*.
-// tools/call accepts both: whimwren_X canonicalizes back to clued_X by syntax
-// alone, never by lookup, so an unknown whimwren_ name stays unknown.
+// 489152fa B6 batch 1 (MCP tool dual names) renamed the public MCP tool names
+// at the release boundary; B8-G retired the old public clued_* names. Internal
+// canonical names (the handler registry keys) stay clued_*; only the public
+// boundary (tools/list names, tools/call names, agent-facing text) uses
+// whimwren_*. tools/call accepts only whimwren_X, which canonicalizes to the
+// internal clued_X by syntax alone, never by lookup, so an unknown whimwren_
+// name stays unknown. A public clued_X name is refused like any unknown name.
 
 export const LEGACY_TOOL_PREFIX = "clued_";
 export const PUBLIC_TOOL_PREFIX = "whimwren_";
 
-/** whimwren_X -> clued_X by grammar; anything else (including clued_X) passes
- * through unchanged. No table: tools/call(whimwren_X) behaves exactly like
- * tools/call(clued_X). */
+/** What a retired public clued_X name canonicalizes to. No tool is registered
+ * under it and it carries no clued_ prefix, so every dispatcher and scope check
+ * treats it as an unknown tool. */
+export const RETIRED_TOOL_NAME = "retired_public_tool_name";
+
+/** whimwren_X -> internal clued_X by grammar. A public clued_X name is retired
+ * (B8-G) and maps to RETIRED_TOOL_NAME, never to the internal clued_X tool;
+ * anything else passes through unchanged and stays unknown. No table. */
 export function canonicalToolName(name: unknown): unknown {
-  if (typeof name === "string" && name.startsWith(PUBLIC_TOOL_PREFIX)) {
-    return LEGACY_TOOL_PREFIX + name.slice(PUBLIC_TOOL_PREFIX.length);
-  }
+  if (typeof name !== "string") return name;
+  if (name.startsWith(PUBLIC_TOOL_PREFIX)) return LEGACY_TOOL_PREFIX + name.slice(PUBLIC_TOOL_PREFIX.length);
+  if (name.startsWith(LEGACY_TOOL_PREFIX)) return RETIRED_TOOL_NAME;
   return name;
 }
 

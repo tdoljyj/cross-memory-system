@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 
+// 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
+// internal clued_X name as their key and send its public name on the wire.
+const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
+
 // Agent Messaging v0.1 (Owner Decision 24077bba, Task 3f6fb219): the two
 // message tools and the three fold-ins over the Worker transport. The database
 // side is covered by agent-messages-db.test.mjs; here every RPC is mocked.
@@ -22,7 +26,7 @@ function mcp(token, name, args = {}, id = 1) {
   return new Request('https://clued.test/mcp', {
     method: 'POST',
     headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }),
+    body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: publicName(name), arguments: args } }),
   });
 }
 function list(token) {

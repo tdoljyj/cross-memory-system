@@ -1,5 +1,6 @@
 import { connectionIdSchema } from "./storage-connections";
 import { LEASE_KEY_PATTERN, LEASE_KEY_RE } from "./credential-prefix";
+import { publicToolText } from "./tool-names";
 /** Agent transport only: Canonical jobs RPC remains the authorization authority.
  * No credential, admission, grant-management or raw provider tool is exposed. */
 type Data = Record<string, unknown>;
@@ -413,5 +414,6 @@ export function storageAgentResult(value: unknown, input: Data): Data {
   }
   // A fixed Worker-side hint for reasons the Agent must act on (never database text).
   const hint = typeof value.reason_code === "string" ? reasonHints[value.reason_code] : undefined;
-  return hint ? { ...projected, hint } : projected;
+  // 489152fa B8-G: the hint names the public whimwren_* tool, never a retired clued_ name.
+  return hint ? { ...projected, hint: publicToolText(hint) } : projected;
 }

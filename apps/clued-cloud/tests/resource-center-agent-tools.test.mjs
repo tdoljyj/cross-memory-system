@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
+
+// 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
+// internal clued_X name as their key and send its public name on the wire.
+const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
 const worker = await loadContinuityWorker();
 const origin = 'https://clued.example.invalid';
 const token = 'clued_bnd_' + 'a'.repeat(40);
@@ -14,7 +18,7 @@ const status = (state = 'queued') => ({ ...ref, status: state, request_digest: '
 const rpc = (method, params, bearer = token) => new Request(origin + '/mcp', { method: 'POST',
   headers: { 'content-type': 'application/json', origin, ...(bearer ? { authorization: 'Bearer ' + bearer } : {}) },
   body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
-const call = (name, args, config = env, ctx, bearer = token) => worker.fetch(rpc('tools/call', { name, arguments: args }, bearer), config, ctx);
+const call = (name, args, config = env, ctx, bearer = token) => worker.fetch(rpc('tools/call', { name: publicName(name), arguments: args }, bearer), config, ctx);
 const submit = (args = { ...ref, mutation }, config = env, ctx, bearer = token) => call('clued_storage_submit', args, config, ctx, bearer);
 
 test('discovery and guessed calls require both existing account/jobs flags; no private tools', async () => {
@@ -348,7 +352,7 @@ test('the trash limit and an untrash name conflict are fixed refusals with guida
     code = 'owner_batch_confirmation_required';
     let reply = (await (await submit({ ...ref, mutation: mutationOf('trash') }, env, { waitUntil: p => pending.push(p) })).json()).result;
     assert.equal(reply.isError, true); assert.equal(reply.structuredContent.error, 'owner_batch_confirmation_required');
-    assert.match(reply.structuredContent.message, /clued_storage_trash_batch/); assert.match(reply.structuredContent.message, /全部确认/);
+    assert.match(reply.structuredContent.message, /whimwren_storage_trash_batch/); assert.doesNotMatch(reply.structuredContent.message, /(?<![A-Za-z0-9_])clued_storage_/); assert.match(reply.structuredContent.message, /全部确认/);
     code = 'restore_name_conflict';
     reply = (await (await submit({ ...ref, mutation: mutationOf('untrash') }, env, { waitUntil: p => pending.push(p) })).json()).result;
     assert.equal(reply.structuredContent.error, 'restore_name_conflict');

@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadContinuityWorker } from './worker-continuity-loader.mjs';
 
+// 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
+// internal clued_X name as their key and send its public name on the wire.
+const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
+
 // Task 8ba4ef85 items 4 and 6: resume used to make three serial database round
 // trips (the tool, then the live-claims read, then the inbox summary), renew
 // two. The two fold-in reads are independent, so they now run concurrently:
@@ -19,7 +23,7 @@ const SCOPE = 'project:55555555-5555-4555-8555-555555555555';
 const mcp = (token, name, args = {}) => new Request('https://clued.test/mcp', {
   method: 'POST',
   headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-  body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+  body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: publicName(name), arguments: args } }),
 });
 const isSummary = ({ rpc, body }) => rpc === 'whimwren_agent_inbox_summary_v1' || body.p_tool === 'clued_agent_inbox_summary';
 const isClaims = ({ rpc, body }) => rpc === 'whimwren_work_claims_active_v1' || body.p_tool === 'clued_work_claims_active';

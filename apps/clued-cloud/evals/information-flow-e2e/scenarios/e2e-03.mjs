@@ -13,7 +13,7 @@ export async function run(ctx, r) {
   r.alias('P03', scope.slice(8));
   const r1 = r.alias('R1', await nativeNote(r, U, 'Lineage source one', { scope }));
   const r2 = r.alias('R2', await nativeNote(r, U, 'Lineage source two', { scope }));
-  const proposed = await r.tool(B, 'clued_knowledge_propose', { idempotency_key: key('kp'), scope,
+  const proposed = await r.tool(B, 'whimwren_knowledge_propose', { idempotency_key: key('kp'), scope,
     rule_id: 'knowledge.consolidate.v1', assertion: 'Sources one and two describe the same confirmed risk list.',
     sources: [{ id: r1, version: 1 }, { id: r2, version: 1 }] },
   { extract: (b) => ({ status: b?.status, tier: b?.supplemental?.tier, authority: b?.supplemental?.authority }) });
@@ -26,11 +26,11 @@ export async function run(ctx, r) {
   await acceptPolicy(r, U, policyDoc('e03.know', [scope], { allowed_tiers: ['authority_knowledge'],
     allowed_record_types: ['note'] }));
   await acceptPolicy(r, U, policyDoc('e03.mixed', [scope], { allowed_record_types: ['note'] }));
-  const m3 = (await r.tool(B, 'clued_context_pack', { scope, task_class: 'e03.mixed' }, { extract: packExtract })).structured;
+  const m3 = (await r.tool(B, 'whimwren_context_pack', { scope, task_class: 'e03.mixed' }, { extract: packExtract })).structured;
   checkPack(r, '03.before', m3);
   r.checkSet('03.before_items', 'the compile contains R1, R2 and K', [r1, r2, k], ids(m3));
   const m3Id = r.alias('M3', m3?.manifest?.id);
-  const mk = (await r.tool(B, 'clued_context_pack', { scope, task_class: 'e03.know' }, { extract: packExtract })).structured;
+  const mk = (await r.tool(B, 'whimwren_context_pack', { scope, task_class: 'e03.know' }, { extract: packExtract })).structured;
   r.checkSet('03.know_items', 'the knowledge-only compile contains K with lineage OK', [k], ids(mk));
   const mkId = r.alias('MK', mk?.manifest?.id);
 
@@ -67,7 +67,7 @@ export async function run(ctx, r) {
   const mkRevalidated = await packRest(r, U, { manifest_id: mkId });
   r.check('03.know_revalidate', 'the knowledge-only manifest is STALE with lineage_stale', [409, 'STALE', 'lineage_stale'],
     [mkRevalidated.status, mkRevalidated.body?.revalidation, mkRevalidated.body?.reason]);
-  const recompiled = (await r.tool(B, 'clued_context_pack', { scope, task_class: 'e03.mixed' }, { extract: packExtract }))
+  const recompiled = (await r.tool(B, 'whimwren_context_pack', { scope, task_class: 'e03.mixed' }, { extract: packExtract }))
     .structured;
   checkPack(r, '03.after', recompiled);
   r.checkSet('03.recompile_excludes_k', 'the recompile excludes K', [r1, r2], ids(recompiled));

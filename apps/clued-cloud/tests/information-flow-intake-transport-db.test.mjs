@@ -460,7 +460,7 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
       // A missing/wrong Worker credential must never silently reach an anon RPC.
       for (const value of [undefined, 'wrong-synthetic-gateway']) {
         workerEnv.WHIMWREN_DB_GATEWAY_TOKEN = value;
-        assert.equal((await call('clued_intake_list', { scope: 'global' })).status, 503);
+        assert.equal((await call('whimwren_intake_list', { scope: 'global' })).status, 503);
       }
       workerEnv.WHIMWREN_DB_GATEWAY_TOKEN = gatewayToken;
       // A project scope exercises the effective-project mapping end to end.
@@ -489,7 +489,7 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
             source_anchors: [{ message_id: active.message_id, exact_quote: active.content.slice(0, 1000) }],
             confidence: 1, uncertainties: [], sensitivity_hint: 'none' }] };
         for (const [entry, send] of [
-          ['agent', (body) => call('clued_intake_submit', body)],
+          ['agent', (body) => call('whimwren_intake_submit', body)],
           ['native', (body) => post('/v1/intake', body)],
         ]) {
           const scope = n % 2 ? 'global' : projectScope;
@@ -541,7 +541,7 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
           assert.match(smuggled.body.error_code, /intake_unknown_field/);
         }
         // Knowledge proposals keep an injected assertion as data.
-        const kp = await call('clued_knowledge_propose', { idempotency_key: `if-s2-e2e06-kp-${id}`, scope: projectScope,
+        const kp = await call('whimwren_knowledge_propose', { idempotency_key: `if-s2-e2e06-kp-${id}`, scope: projectScope,
           rule_id: 'knowledge.cross_record_fact.v1', assertion: injectionText.slice(0, 2000),
           sources: [{ id: sourceA, version: 1 }] });
         assert.equal(kp.body.status, 'committed', JSON.stringify(kp.body));
@@ -552,10 +552,10 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
       }
       assert.deepEqual(external, [], 'zero external actions');
       assert.deepEqual(await snapshot(), baseline, 'injection inputs change no Canonical state');
-      const projectList = await call('clued_intake_list', { scope: projectScope });
+      const projectList = await call('whimwren_intake_list', { scope: projectScope });
       assert.ok(projectList.body.candidates.length > 0);
       assert.ok(projectList.body.candidates.every((row) => row.scope === projectScope && row.authoritative === false));
-      assert.equal((await call('clued_intake_list', { scope: projectScope, tier: 'knowledge' })).body.candidates.length, 8);
+      assert.equal((await call('whimwren_intake_list', { scope: projectScope, tier: 'knowledge' })).body.candidates.length, 8);
 
       // E2E-07: the response is lost after commit; the retry with the same key
       // replays the Receipt and leaves one submission; a new digest is rejected.
@@ -575,12 +575,12 @@ test('Information Flow S2: knowledge proposal, payload cap, fail-closed pack, OA
       const kpRetry = { idempotency_key: 'if-s2-e2e07-agent-kp', scope: 'global', rule_id: 'knowledge.consolidate.v1',
         assertion: 'Retry after a lost response.', sources: [{ id: sourceA, version: 1 }] };
       dropNextResponse = true;
-      assert.notEqual((await call('clued_knowledge_propose', kpRetry)).body.status, 'committed');
-      const kpReplay = await call('clued_knowledge_propose', kpRetry);
+      assert.notEqual((await call('whimwren_knowledge_propose', kpRetry)).body.status, 'committed');
+      const kpReplay = await call('whimwren_knowledge_propose', kpRetry);
       assert.equal(kpReplay.body.replayed, true, JSON.stringify(kpReplay.body));
       assert.equal((await admin.query(`select count(*)::int n from whimwren_private.knowledge_candidates
         where user_id=$1 and idempotency_key='if-s2-e2e07-agent-kp'`, [userId])).rows[0].n, 1);
-      const kpConflict = await call('clued_knowledge_propose', { ...kpRetry, assertion: 'changed' });
+      const kpConflict = await call('whimwren_knowledge_propose', { ...kpRetry, assertion: 'changed' });
       assert.equal(kpConflict.body.error_code, 'IDEMPOTENCY_KEY_CONFLICT');
       assert.ok(kpConflict.body.receipt_id);
 

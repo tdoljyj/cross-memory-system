@@ -80,7 +80,7 @@ export async function submitNative(r, U, scope, segmentId, items, extra = {}) {
 }
 
 export async function submitAgent(r, B, scope, segmentId, items) {
-  const res = await r.tool(B, 'clued_intake_submit', { idempotency_key: key('asub'), scope, segment: segment(segmentId),
+  const res = await r.tool(B, 'whimwren_intake_submit', { idempotency_key: key('asub'), scope, segment: segment(segmentId),
     candidates: documentOf(segmentId, items) }, { extract: submitExtract });
   if (res.structured?.status !== 'committed') throw new Error(`submitAgent failed: ${JSON.stringify(res.structured)}`);
   return submitted({ ...res, body: res.structured });
@@ -144,7 +144,7 @@ export const packExtract = (b) => ({ status: b?.status, error_code: b?.error_cod
   measurement_status: b?.measurement?.status ?? null });
 
 export async function packMcp(r, B, args) {
-  const res = await r.tool(B, 'clued_context_pack', args, { extract: packExtract });
+  const res = await r.tool(B, 'whimwren_context_pack', args, { extract: packExtract });
   return res.structured;
 }
 

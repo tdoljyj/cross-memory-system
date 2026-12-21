@@ -33,7 +33,7 @@ const metadataOnly = (response) => JSON.parse(response.content[0].text);
 const request = (part) => new Request("https://clued.pixelgrav.com/mcp", {
   method: "POST", headers: { "content-type": "application/json" },
   body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {
-    name: "clued_agent_bootstrap", arguments: part === undefined ? {} : { part },
+    name: "whimwren_agent_bootstrap", arguments: part === undefined ? {} : { part },
   } }),
 });
 // No user, Binding, service secret or database connection. These flags only select

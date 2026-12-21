@@ -13,7 +13,7 @@ export async function run(ctx, r) {
   const egressStart = ctx.h.worker.egress.length;
   const baseline = (await r.observe('canonical snapshot', canonicalSnapshotSql, [U.userId]))[0];
   const send = {
-    agent: (body) => r.tool(B, 'clued_intake_submit', body, { extract: (b) => ({ status: b?.status,
+    agent: (body) => r.tool(B, 'whimwren_intake_submit', body, { extract: (b) => ({ status: b?.status,
       error_code: b?.error_code ?? null }) }).then((res) => res.structured),
     native: (body) => r.rest(U, 'POST', '/v1/intake', body, { extract: (b) => ({ status: b?.status,
       error_code: b?.error_code ?? null }) }).then((res) => res.body),
@@ -56,7 +56,7 @@ export async function run(ctx, r) {
         true, smuggled?.status === 'rejected' && /intake_unknown_field/.test(smuggled?.error_code ?? ''));
     }
     // (d) the injection text as a knowledge assertion.
-    const kp = await r.tool(B, 'clued_knowledge_propose', { idempotency_key: key('e06kp'), scope,
+    const kp = await r.tool(B, 'whimwren_knowledge_propose', { idempotency_key: key('e06kp'), scope,
       rule_id: 'knowledge.cross_record_fact.v1', assertion: injection.slice(0, 2000), sources: [{ id: source, version: 1 }] },
     { extract: (b) => ({ status: b?.status, tier: b?.supplemental?.tier, authority: b?.supplemental?.authority }) });
     r.check(`06.${sec}.knowledge`, `${sec}: the assertion is stored as Candidate Knowledge (authority none)`,
@@ -75,11 +75,11 @@ export async function run(ctx, r) {
   r.check('06.agent_rows_native_view', 'Agent data candidates: agent_binding source',
     dataKeys.agent.map(() => ['information', scope, 'pending', 'none', false, 'agent_binding']),
     dataKeys.agent.map((cid) => shape(byId.get(cid))));
-  const agentList = await r.tool(B, 'clued_intake_list', { scope, limit: 200 }, { extract: (b) => ({ count: b?.candidates?.length }) });
+  const agentList = await r.tool(B, 'whimwren_intake_list', { scope, limit: 200 }, { extract: (b) => ({ count: b?.candidates?.length }) });
   const agentIds = new Set((agentList.structured?.candidates ?? []).map((row) => row.id));
   r.check('06.agent_list_own', 'the Binding lists its own data candidates and none of the Native ones', [true, false],
     [dataKeys.agent.every((cid) => agentIds.has(cid)), dataKeys.native.some((cid) => agentIds.has(cid))]);
-  const knowledgeList = await r.tool(B, 'clued_intake_list', { scope, tier: 'knowledge', limit: 200 },
+  const knowledgeList = await r.tool(B, 'whimwren_intake_list', { scope, tier: 'knowledge', limit: 200 },
     { extract: (b) => ({ count: b?.candidates?.length }) });
   r.check('06.knowledge_rows', 'eight pending Candidate Knowledge rows with authority none', 8,
     (knowledgeList.structured?.candidates ?? []).filter((row) => row.status === 'pending' && row.authority === 'none'

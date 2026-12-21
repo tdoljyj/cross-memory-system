@@ -31,16 +31,17 @@ const bindingToken = `clued_bnd_${'w'.repeat(43)}`;
 const LEASE_KEY_PATTERN = '^(?:whimwren_lk_[0-9a-f]{64}|clued_lk_[0-9a-f]{64})$';
 const oauthToken = 'account-or-legacy-oauth-token';
 const WORK_TOOLS = ['clued_work_claim', 'clued_work_renew', 'clued_work_release', 'clued_work_verify', 'clued_work_takeover'];
-// 489152fa B6 batch 1: tools/list publishes whimwren_* names; tools/call keeps
-// accepting WORK_TOOLS (clued_*) as the old-name regression.
+// 489152fa B6 batch 1: tools/list publishes whimwren_* names. B8-G: tools/call only
+// accepts them too; mcp() sends the public name of the internal clued_* name it is given.
 const PUBLIC_WORK_TOOLS = WORK_TOOLS.map((name) => 'whimwren_' + name.slice('clued_'.length));
+const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
 const require=createRequire(import.meta.url);
 
 function mcp(token, name, args = {}, id = 1) {
   return new Request('https://clued.test/mcp', {
     method: 'POST',
     headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }),
+    body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: publicName(name), arguments: args } }),
   });
 }
 function list(token) {

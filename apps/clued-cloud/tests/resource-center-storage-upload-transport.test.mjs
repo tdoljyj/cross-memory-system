@@ -8,6 +8,10 @@ import { loadContinuityWorker } from "./worker-continuity-loader.mjs";
 import { memoryBucket, pngBytes, sha256Hex } from "./resource-center-storage-binary.fixture.mjs";
 import { buildZip } from "./resource-center-zip.fixture.mjs";
 
+// 489152fa B8-G: tools/call only accepts the public whimwren_* names; the tests keep the
+// internal clued_X name as their key and send its public name on the wire.
+const publicName = (name) => (typeof name === 'string' ? name.replace(/^clued_/, 'whimwren_') : name);
+
 const worker = await loadContinuityWorker();
 const origin = "https://clued.example.invalid";
 const token = "clued_bnd_" + "b".repeat(40);
@@ -94,7 +98,7 @@ function database() {
 const rpc = (method, params, bearer = token) => new Request(origin + "/mcp", { method: "POST",
   headers: { "content-type": "application/json", origin, ...(bearer ? { authorization: "Bearer " + bearer } : {}) },
   body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
-const call = async (env, name, args) => (await (await worker.fetch(rpc("tools/call", { name, arguments: args }), env)).json()).result;
+const call = async (env, name, args) => (await (await worker.fetch(rpc("tools/call", { name: publicName(name), arguments: args }), env)).json()).result;
 const begin = (env, bytes, extra = {}) => call(env, "clued_storage_upload_begin", { connection_id: CONNECTION, destination_path: ROOT + "/photo.png",
   mime_type: "image/png", size: bytes.length, content_sha256: sha256Hex(bytes), ...extra });
 // The token travels in X-Clued-Upload-Token, never in the URL.
