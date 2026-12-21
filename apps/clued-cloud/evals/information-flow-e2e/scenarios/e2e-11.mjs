@@ -1,6 +1,6 @@
 // E2E-11: OD-5 bypass probe. Recorded as OBSERVED behavior, never PASS:
 // while OD-5 is open a bound Agent can write authority=user_explicit through
-// the public clued_record_mutate. Runs only on the freshly reset local
+// the public whimwren_record_mutate. Runs only on the freshly reset local
 // database with a synthetic principal. Filed under OPEN_BY_OD-5 (A03 L01).
 import { noteInput, uuid } from './common.mjs';
 
@@ -16,7 +16,7 @@ export async function run(ctx, r) {
   r.check('11.pre.synthetic', 'precondition: the principal is synthetic (@example.invalid)', true,
     U.email.endsWith('@example.invalid'));
   const recordId = r.alias('BYPASS', uuid());
-  const written = await r.tool(B, 'clued_record_mutate', noteInput(recordId, 'E2E-11 bypass write (synthetic)', { scope }),
+  const written = await r.tool(B, 'whimwren_record_mutate', noteInput(recordId, 'E2E-11 bypass write (synthetic)', { scope }),
     { extract: (b) => ({ status: b?.status, error_code: b?.error_code ?? null }) });
   r.check('11.observed.committed', 'observed: the Binding user_explicit write commits while OD-5 is open', 'committed',
     written.structured?.status);

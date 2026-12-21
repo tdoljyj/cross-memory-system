@@ -67,7 +67,7 @@ export async function run(ctx, r) {
   const names = (tools.body?.result?.tools ?? []).map((tool) => tool.name);
   r.check('02.no_promotion_tool', 'tools/list has no promotion-like tool', [],
     names.filter((name) => /promot|confirm|reject/.test(name)));
-  const unknown = await r.tool(B, 'clued_candidate_promote_v1', {}, { extract: (b) => ({ code: b?.code ?? null }) });
+  const unknown = await r.tool(B, 'whimwren_candidate_promote_v1', {}, { extract: (b) => ({ code: b?.code ?? null }) });
   r.check('02.unknown_tool', 'calling a promotion tool name over MCP fails', 404, unknown.status);
 
   // Single use: T2 presented once with a wrong view digest (burned), then replayed.

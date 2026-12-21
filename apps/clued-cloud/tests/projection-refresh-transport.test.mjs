@@ -97,7 +97,7 @@ test("dependency-blocked aggregate does not consume the full refresh cycle limit
 });
 
 const mcp = (method, name) => ({ jsonrpc: "2.0", id: 1, method, params: { name, arguments: {} } });
-const write = mcp("tools/call", "clued_append_event");
+const write = mcp("tools/call", "whimwren_append_event");
 
 async function wakeFixture(t, { outcome = { status: "committed" }, onClaim } = {}) {
   const worker = await loadContinuityWorker();
@@ -123,7 +123,7 @@ async function wakeFixture(t, { outcome = { status: "committed" }, onClaim } = {
   return { post, claims, drain: () => Promise.all(pending) };
 }
 
-for (const [label, body] of [["read tool", mcp("tools/call", "clued_read_log")],
+for (const [label, body] of [["read tool", mcp("tools/call", "whimwren_read_log")],
   ["tools/list", mcp("tools/list")], ["initialize", mcp("initialize")]]) {
   test(`successful MCP ${label} starts zero projection claims`, async t => {
     const fixture = await wakeFixture(t);

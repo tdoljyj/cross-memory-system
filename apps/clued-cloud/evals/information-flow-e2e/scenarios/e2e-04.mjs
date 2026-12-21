@@ -17,7 +17,7 @@ export async function run(ctx, r) {
   const evidence = r.alias('E', submitted.evidenceId);
   const r4 = r.alias('R4', (await promote(r, U, 'information', c4a)).recordId);
   const s4 = r.alias('S4', await nativeNote(r, U, 'Independent source S', { scope }));
-  const proposed = await r.tool(B, 'clued_knowledge_propose', { idempotency_key: key('kp4'), scope,
+  const proposed = await r.tool(B, 'whimwren_knowledge_propose', { idempotency_key: key('kp4'), scope,
     rule_id: 'knowledge.consolidate.v1', assertion: 'R4 and S4 agree.', sources: [{ id: r4, version: 1 },
       { id: s4, version: 1 }] }, { extract: (b) => ({ status: b?.status }) });
   const k4 = r.alias('K4', (await promote(r, U, 'knowledge', proposed.structured?.supplemental?.candidate_id)).recordId);

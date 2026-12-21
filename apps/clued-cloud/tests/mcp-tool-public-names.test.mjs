@@ -1,6 +1,8 @@
-// 489152fa B6 batch 1 (MCP tool dual names), PLAN-489152fa-B6-PR1 §3 T1–T7.
-// The public boundary (tools/list, agent-facing text) lists whimwren_* only;
-// tools/call accepts whimwren_X by syntax as clued_X (old-name regression kept).
+// 489152fa B6 batch 1 (MCP tool dual names), PLAN-489152fa-B6-PR1 §3 T1–T7;
+// B8-G retired the old public names.
+// The public boundary (tools/list, tools/call, agent-facing text) uses
+// whimwren_* only; tools/call maps whimwren_X by syntax to the internal clued_X,
+// and a public clued_X name is refused exactly like any unknown name.
 // Synthetic RPC only: no database.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -95,9 +97,11 @@ test("T2 published text keeps credential prefixes and _meta keys, drops clued_ t
   assert.match(serialized, /clued\/scopeEnforcement/);
 });
 
-// T3: tools/call accepts both names identically; the RPC sent upstream keeps
-// the canonical clued_* name (p_tool and RPC path).
-test("T3 tools/call accepts whimwren_ and clued_ names identically", async () => {
+// T3: tools/call serves the public whimwren_ names, and the RPC sent upstream
+// keeps the internal clued_* name (p_tool and RPC path). The retired clued_
+// names (B8-G) are refused exactly like an arbitrary unknown name and never
+// reach the database.
+test("T3 tools/call serves whimwren_ names and refuses the retired clued_ names as unknown", async () => {
   const samples = [
     { name: "clued_session_resume", args: { context_key: "global" }, env: production, bearer: oauthToken },
     { name: "clued_record_list", args: {}, env: production, bearer: oauthToken },
@@ -107,31 +111,41 @@ test("T3 tools/call accepts whimwren_ and clued_ names identically", async () =>
   ];
   for (const sample of samples) {
     const legacy = await callRaw(sample.name, sample);
+    const unknown = await callRaw("nonexistent_tool", sample);
     const modern = await callRaw(`whimwren_${sample.name.slice("clued_".length)}`, sample);
-    assert.equal(legacy.status, 200, `${sample.name}: legacy call must be served`);
     assert.equal(modern.status, 200, `${sample.name}: public call must be served, not 404 Unknown`);
     const text = JSON.stringify(modern.envelope);
     assert.doesNotMatch(text, /Unknown Whimwren continuity tool/, sample.name);
-    assert.ok(legacy.calls.length > 0, `${sample.name}: the legacy call must reach the database`);
-    assert.deepEqual(modern.calls, legacy.calls, `${sample.name}: both names must send the same upstream RPC`);
+    assert.ok(modern.calls.length > 0, `${sample.name}: the public call must reach the database`);
     for (const call of modern.calls) {
       if (call.body && call.body.includes("p_tool")) {
-        assert.match(call.body, new RegExp(`"p_tool":"${sample.name}"`), "p_tool must stay the canonical clued_ name");
+        assert.match(call.body, new RegExp(`"p_tool":"${sample.name}"`), "p_tool must stay the internal clued_ name");
       }
     }
+    assert.equal(legacy.status, 404, `${sample.name}: the retired name must be refused`);
+    assert.match(JSON.stringify(legacy.envelope), /Unknown Whimwren continuity tool\./, sample.name);
+    assert.deepEqual([legacy.status, legacy.envelope], [unknown.status, unknown.envelope],
+      `${sample.name}: the retired name must be refused exactly like any unknown name`);
+    assert.deepEqual(legacy.calls, [], `${sample.name}: the retired name must not reach the database`);
   }
   // Public metadata tools: agent_bootstrap and the profile need no RPC.
   const bootstrapLegacy = await callRaw("clued_agent_bootstrap", { bearer: null });
+  const bootstrapUnknown = await callRaw("nonexistent_tool", { bearer: null });
   const bootstrapModern = await callRaw("whimwren_agent_bootstrap", { bearer: null });
-  assert.equal(bootstrapLegacy.status, 200);
   assert.equal(bootstrapModern.status, 200, "whimwren_agent_bootstrap must be served");
+  assert.deepEqual([bootstrapLegacy.status, bootstrapLegacy.envelope], [bootstrapUnknown.status, bootstrapUnknown.envelope],
+    "clued_agent_bootstrap must be refused like any unknown name");
   const profileModern = await callRaw("whimwren_account_profile", { ctx: authCtx() });
   assert.equal(profileModern.status, 200, "whimwren_account_profile must be served when authenticated");
   assert.doesNotMatch(JSON.stringify(profileModern.envelope), /Unknown Whimwren continuity tool/);
+  const profileLegacy = await callRaw("clued_account_profile", { ctx: authCtx() });
+  assert.equal(profileLegacy.status, 404, "clued_account_profile must be refused even when authenticated");
+  assert.match(JSON.stringify(profileLegacy.envelope), /Unknown Whimwren continuity tool\./);
 });
 
 // T5: a whimwren_ write tool that succeeds wakes the projection refresh;
-// isProjectionWriteTool canonicalizes too (observed through the wake).
+// isProjectionWriteTool sees the canonical internal name (observed through the
+// wake: B8-G must not re-canonicalize that internal clued_ name into no tool).
 test("T5 a public write tool triggers the projection wake", async () => {
   const env = { ...production, WHIMWREN_PROJECTION_BUILDER_TOKEN: "clued_bnd_" + "p".repeat(40) };
   const pending = [];
@@ -143,7 +157,7 @@ test("T5 a public write tool triggers the projection wake", async () => {
   assert.ok(result && result.isError === false, "the write must succeed before a wake is owed");
   assert.equal(pending.length, 1, "a successful public write must wake the projection refresh");
   await Promise.all(pending);
-  const read = await callRaw("clued_session_resume", { env, ctx, bearer: oauthToken });
+  const read = await callRaw("whimwren_session_resume", { env, ctx, bearer: oauthToken });
   assert.equal(read.status, 200);
   assert.equal(pending.length, 1, "a read must not wake the projection refresh");
 });
@@ -155,7 +169,7 @@ test("T6 whimwren_storage_ answers are no-store", async () => {
   assert.equal(response.headers.get("cache-control"), "no-store");
 });
 
-// T7 (guard): unknown whimwren_ names stay unknown, exactly like their clued_ twins.
+// T7 (guard): unknown whimwren_ names stay unknown, exactly like their (retired) clued_ twins.
 test("T7 unknown public names are still unknown", async () => {
   for (const name of ["whimwren_nonexistent", "whimwren_agent_inbox_summary"]) {
     const legacy = name.replace(/^whimwren_/, "clued_");
@@ -164,5 +178,29 @@ test("T7 unknown public names are still unknown", async () => {
     assert.equal(modern.status, before.status);
     assert.equal(modern.status, 404);
     assert.match(JSON.stringify(modern.envelope), /Unknown Whimwren continuity tool\./);
+  }
+});
+// T8 (B8-G): every agent-facing surface that names a tool to call names its
+// public whimwren_ form; a retired clued_<tool> whole word would send an Agent
+// to a name that is now refused.
+test("T8 bootstrap, discovery and initialize name only public tool names", async () => {
+  const legacyNames = baselineNames.map(name => "clued_" + name.slice("whimwren_".length)).concat("clued_account_profile");
+  const surfaces = {
+    rest_bootstrap: await (await worker.fetch(new Request(origin + "/v1/continuity/bootstrap"), allFlags, {})).text(),
+    discovery: await (await worker.fetch(new Request(origin + "/.well-known/whimwren-continuity"), allFlags, {})).text(),
+    legacy_discovery: await (await worker.fetch(new Request(origin + "/.well-known/clued-continuity"), allFlags, {})).text(),
+    mcp_bootstrap: JSON.stringify((await callRaw("whimwren_agent_bootstrap", { env: allFlags, bearer: null })).envelope),
+    initialize: await (await worker.fetch(mcpRequest({ jsonrpc: "2.0", id: 1, method: "initialize",
+      params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t8", version: "0" } } }), allFlags, {})).text(),
+  };
+  const bootstrap = JSON.parse(surfaces.rest_bootstrap);
+  assert.equal(bootstrap.lifecycle.start, "whimwren_session_resume");
+  assert.equal(bootstrap.lifecycle.end, "whimwren_session_checkpoint");
+  assert.equal(bootstrap.lifecycle.durable_changes.records, "whimwren_record_mutate");
+  for (const [surface, text] of Object.entries(surfaces)) {
+    for (const name of legacyNames) {
+      const pattern = new RegExp(`(?<![A-Za-z0-9_])${name}(?![A-Za-z0-9_])`);
+      assert.doesNotMatch(text, pattern, `${surface}: ${name} is retired and must not be named`);
+    }
   }
 });

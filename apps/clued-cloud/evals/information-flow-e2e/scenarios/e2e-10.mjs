@@ -30,7 +30,7 @@ export async function run(ctx, r) {
   const scope = projects.p10;
   r.alias('P10', scope.slice(8));
   const snap = async (tag) => {
-    const frontier = await r.tool(B, 'clued_mtpe_snapshot', {}, { extract: (b) => ({ status: b?.status ?? null,
+    const frontier = await r.tool(B, 'whimwren_mtpe_snapshot', {}, { extract: (b) => ({ status: b?.status ?? null,
       keys: b && typeof b === 'object' ? Object.keys(b).sort() : null }) });
     const counts = (await r.observe(`canonical snapshot ${tag}`, canonicalSnapshotSql, [U.userId]))[0];
     return { frontier: frontierDigest(frontier.structured), frontierOk: !frontier.structured?.error
@@ -42,7 +42,7 @@ export async function run(ctx, r) {
   // Candidate submit / withdraw / reject.
   const nat = await submitNative(r, U, scope, 'seg_s6_e10n', [item('rej', 'fact'), item('keep', 'fact')]);
   const agent = await submitAgent(r, B, scope, 'seg_s6_e10a', [item('wd', 'fact')]);
-  const withdrawn = await r.tool(B, 'clued_intake_withdraw', { idempotency_key: key('e10wd'), scope,
+  const withdrawn = await r.tool(B, 'whimwren_intake_withdraw', { idempotency_key: key('e10wd'), scope,
     candidate_id: agent.ids.item_wd, base_version: 1 }, { extract: (b) => ({ status: b?.status }) });
   r.check('10.withdraw', 'the Binding withdraws its own candidate', 'committed', withdrawn.structured?.status);
   const rejected = await r.rest(U, 'POST', `/v1/intake/${nat.ids.item_rej}/reject`, { idempotency_key: key('e10rej'),

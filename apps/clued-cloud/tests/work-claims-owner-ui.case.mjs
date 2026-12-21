@@ -154,7 +154,7 @@ test('work claims page: a handover previews, confirms with the exact token, and 
   await f.settle();
   const shown = f.text(f.nodes('pre')[0]);
   for (const expected of ['claim_id: ' + CLAIM, 'fence: 8', 'lease_version: 3', 'lease_key: ' + KEY,
-    'scope: project:0597aa60-9b98-4da6-a4ab-63d7705b632f', 'handover:r-9', 'clued_work_renew']) {
+    'scope: project:0597aa60-9b98-4da6-a4ab-63d7705b632f', 'handover:r-9', 'whimwren_work_renew']) {
     assert.ok(shown.includes(expected), expected);
   }
   // The list reloads after the handover.
