@@ -1,0 +1,13 @@
+{
+  "_comment": "模板：复制到克隆根 hook-projection.json（gitignored）。source 为仓库内投影源（hooks/consumer/<端>.md）；targets 为端侧投影目标（支持 %VAR% 与 ~ 展开）；local=true 表示本克隆负责该端投影的发射与体检。",
+  "endpoints": {
+    "dsh": {
+      "source": "hooks/consumer/dsh.md",
+      "local": true,
+      "targets": [
+        "%USERPROFILE%/.dsh/AGENTS.md",
+        "%USERPROFILE%/.dsh/MEMORY.md"
+      ]
+    }
+  }
+}
