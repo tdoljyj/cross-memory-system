@@ -138,7 +138,7 @@ test('typed C1 audit transport: actual database authorization and transaction bo
       values($1,'scope',$2,'canonical',$3)`,[actor.binding,resource,actions]);
     await db.query('delete from whimwren_private.raw_binding_grants_v1 where binding_id=$1',[actor.binding]);return actor;
   };
-  const mcp=async(actor,method,name='clued_audit_receipts',args={},statusFault=null)=>{
+  const mcp=async(actor,method,name='whimwren_audit_receipts',args={},statusFault=null)=>{
     const originalFetch=globalThis.fetch,calls=[];
     try{globalThis.fetch=async(url,init)=>{
       // the Worker still calls the published old RPC names; the database test serves them under the new names
@@ -231,7 +231,7 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   await t.test('C2 actual v12 Global audit + hidden same-queue project produces clean target refusal without guessed Global grant or persistent seal',async()=>{
     const actor=await makeV12(),e=await open(actor),hidden='project:'+uuid(),key=uuid();
     await append(actor,key,hidden,'claim',{claim_id:key,merge_refs:[queue],status:'ACTIVE'});const before=await counts(actor);
-    const out=await mcp(actor,'tools/call','clued_audit_receipts',{context_key:'global',measurement:{operation:'clock_seal',queue_ref:queue,epoch_id:e.pins.epoch_id,pins:e.pins}});
+    const out=await mcp(actor,'tools/call','whimwren_audit_receipts',{context_key:'global',measurement:{operation:'clock_seal',queue_ref:queue,epoch_id:e.pins.epoch_id,pins:e.pins}});
     assert.deepEqual(await counts(actor),before);const denial=out.body.result?.structuredContent;
     if(counterexample)console.log(JSON.stringify({old_counterexample:'C2',error_code:denial.error.code,
       suggestion_resources:denial.error.suggested_request?.resources??[],global_audit_already_succeeded:true,unauthorized_observation_persisted:false}));
@@ -239,21 +239,21 @@ test('typed C1 audit transport: actual database authorization and transaction bo
     assert.equal(denial.error.suggested_role,undefined);assert.equal(denial.error.missing,undefined);assert.equal(out.body.result.isError,true);
     assert.equal(out.http_status,200);assert.equal(denial.error.category,'permission');assert.ok(!JSON.stringify(out).includes(hidden));
     assert.ok(!JSON.stringify(out).includes(key));assert.ok(!JSON.stringify(out).includes('permission:global/audit'));
-    if(!counterexample){const rest=await mcp(actor,'rest','clued_audit_receipts',{context_key:'global',measurement:{operation:'clock_seal',queue_ref:queue,epoch_id:e.pins.epoch_id,pins:e.pins}});
+    if(!counterexample){const rest=await mcp(actor,'rest','whimwren_audit_receipts',{context_key:'global',measurement:{operation:'clock_seal',queue_ref:queue,epoch_id:e.pins.epoch_id,pins:e.pins}});
       assert.equal(rest.http_status,403);assert.equal(rest.body.error.code,'clock_target_permission_denied');
       assert.equal(rest.body.error.suggested_request,undefined);assert.ok(!JSON.stringify(rest).includes(hidden));
       assert.ok(!JSON.stringify(rest).includes(key));assert.deepEqual(await counts(actor),before);}
   });
   if(!counterexample)await t.test('new target carrier preserves a6d inactive/unknown signals and genuine requested-context suggestion',async()=>{
     const noGlobal=await makeV12([['global',['read']]]);
-    const denied=await mcp(noGlobal,'tools/call','clued_audit_receipts',{context_key:'global'});
+    const denied=await mcp(noGlobal,'tools/call','whimwren_audit_receipts',{context_key:'global'});
     assert.equal(denied.body.result.structuredContent.error.suggested_request.resources[0],'permission:global/audit');
     const actor=await makeV12();await db.query('update public.whimwren_agent_bindings set revoked_at=now() where id=$1',[actor.binding]);
-    const gone=await mcp(actor,'tools/call','clued_audit_receipts',{context_key:'global'});
+    const gone=await mcp(actor,'tools/call','whimwren_audit_receipts',{context_key:'global'});
     assert.equal(gone.http_status,403);assert.ok(JSON.stringify(gone.body).includes('authorization_revoked_or_expired'));
-    const unknown=await mcp(actor,'tools/call','clued_audit_receipts',{context_key:'global'},{});
+    const unknown=await mcp(actor,'tools/call','whimwren_audit_receipts',{context_key:'global'},{});
     assert.equal(unknown.http_status,503);assert.ok(!JSON.stringify(unknown.body).includes('suggested_request'));
-    const missing=await mcp({rawToken:'clued_bnd_'+crypto.randomBytes(32).toString('hex')},'tools/call','clued_audit_receipts',{context_key:'global'});
+    const missing=await mcp({rawToken:'clued_bnd_'+crypto.randomBytes(32).toString('hex')},'tools/call','whimwren_audit_receipts',{context_key:'global'});
     assert.equal(missing.http_status,403);assert.ok(!JSON.stringify(missing.body).includes('suggested_request'));
   });
   if(!counterexample)await t.test('C2 actual contributor permission disappearing during sealing retains v12/Global validity and atomically rolls the seal back',async()=>{
@@ -270,7 +270,7 @@ test('typed C1 audit transport: actual database authorization and transaction bo
     try{
       const e=await open(actor);await append(actor,key,context,'claim',{claim_id:key,merge_refs:[queue],status:'ACTIVE'});
       const before=await counts(actor);await db.query("select set_config('clock_audit_fixture.drop_project','yes',false)");
-      const out=await mcp(actor,'tools/call','clued_audit_receipts',{context_key:'global',measurement:{operation:'clock_seal',queue_ref:queue,epoch_id:e.pins.epoch_id,pins:e.pins}});
+      const out=await mcp(actor,'tools/call','whimwren_audit_receipts',{context_key:'global',measurement:{operation:'clock_seal',queue_ref:queue,epoch_id:e.pins.epoch_id,pins:e.pins}});
       assert.equal(out.body.result.structuredContent.error.code,'clock_target_permission_denied');
       assert.equal(out.body.result.structuredContent.error.suggested_request,undefined);assert.deepEqual(await counts(actor),before);
       assert.equal((await db.query(`select count(*)::int n from whimwren_private.authorization_entries_v12 where binding_id=$1 and resource_id=$2`,[actor.binding,context])).rows[0].n,1);
