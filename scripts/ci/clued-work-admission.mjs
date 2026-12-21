@@ -787,6 +787,23 @@ const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze([
         "definition_sha256": "9953c379eaf83bb1ca9d5b194c04b2f095b2ac8b3883ab7455cd39af0c02d8c2"
       }
     ]
+  },
+  {
+    "file": ".github/workflows/public-mcp-protocol.yml",
+    "predecessor_blob": "cdd4a4a1e55c3e59b933b8617fdd9c44310f2078",
+    "candidate_blob": "4bd82cc6a3862ef6def637b9210cd4759fd8846b",
+    "candidate_sha256": "974f04c2718189f7cef884e3ba514435b249b167602eadeb8af610aa971c44e2",
+    "gate_sha256": "d6d96a1eef2f756770304c25b1bf0aab3b8ec72408553ceb141edc0230a995c9",
+    "roles": [
+      {
+        "job_id": "trusted-self-hosted",
+        "definition_sha256": "65f4276b32728fc42226d3a4ff3dfb672407443c7fd2c892522d9b7870896fc5"
+      },
+      {
+        "job_id": "untrusted-hosted",
+        "definition_sha256": "37fae787eccda268563ffccef8c8b46ecf1cf722780836365304be21ebc3d195"
+      }
+    ]
   }
 ]);
 const bootstrapOrdinarySame=(a,b)=>roleDefinitionDigest(a)===roleDefinitionDigest(b);
