@@ -31,7 +31,7 @@ import fs from "node:fs";
 
 export const DOOR_FUNCTION = "clued_private.release_door_v1(jsonb)";
 export const ACTIONS = { deploy: "release.production", migrate: "migration.production" };
-const DEFAULT_ORIGIN = "https://kooyumi.pixelgrav.com";
+const DEFAULT_ORIGIN = "https://whimwren.com";
 const WHAT = { deploy: "发布", migrate: "迁移" };
 
 export const MIGRATIONS_DIR = "apps/clued-cloud/supabase/migrations";

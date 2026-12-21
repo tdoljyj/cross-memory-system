@@ -5,7 +5,8 @@
   "poolerHost": "aws-0-ap-northeast-2.pooler.supabase.com",
   "blackholeHosts": [
     "clued.pixelgrav.com",
-    "kooyumi.pixelgrav.com"
+    "kooyumi.pixelgrav.com",
+    "whimwren.com"
   ],
   "allowedHosts": [
     "api.github.com",

@@ -80,7 +80,7 @@ test("release door v1: a consumed grant admits, a pending request prints its lin
 
   r = explain({ mode: "migrate", answerText: JSON.stringify(pending), errorText: "", env: env({ MIGRATIONS: "20261003170000_a.sql" }) });
   assert.deepEqual([r.consumed, r.request_id], [false, REQUEST]);
-  assert.equal(r.confirm_url, `https://kooyumi.pixelgrav.com/confirm/${REQUEST}`);
+  assert.equal(r.confirm_url, `https://whimwren.com/confirm/${REQUEST}`);
   assert.match(r.reason, /没有授权放行这次迁移/);
   assert.match(renderSummary(r), /同时覆盖 `migration.production` 和 `release.production`/);
   r = explain({ mode: "deploy", answerText: JSON.stringify(pending), errorText: "", env: env({ CLUED_CONFIRM_ORIGIN: "https://example.test/" }) });
@@ -128,7 +128,7 @@ test("release door v1: main prints the input, reports the answer and exits 0 onl
     assert.equal(await main(["report", "--mode", "deploy"], base, io(JSON.stringify(consumed))), 0);
     assert.match(fs.readFileSync(summary, "utf8"), /已消费授权 `g-1`/);
     assert.equal(await main(["report", "--mode", "migrate"], base, io(JSON.stringify(pending))), 1);
-    assert.match(fs.readFileSync(summary, "utf8"), new RegExp(`请 Owner 打开 https://kooyumi.pixelgrav.com/confirm/${REQUEST}`));
+    assert.match(fs.readFileSync(summary, "utf8"), new RegExp(`请 Owner 打开 https://whimwren.com/confirm/${REQUEST}`));
     fs.writeFileSync(errorFile, "ERROR:  function clued_private.release_door_v1(jsonb) does not exist\n");
     assert.equal(await main(["report", "--mode", "deploy", "--error-file", errorFile], base, io("")), 1);
     assert.match(fs.readFileSync(summary, "utf8"), DOOR_MISSING);

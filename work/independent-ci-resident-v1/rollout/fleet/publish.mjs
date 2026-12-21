@@ -2111,7 +2111,7 @@ export async function prepareCommit({ commit, dir, out, repo = DEFAULT_REPO, ghC
 // dispatched workflow ran (open, project, confirm) runs here as the same two commands the workflow ran (clued-fleet-accept.mjs input,
 // then delivery), its reply sealed to a key of this process. The checkout is the job's (GITHUB_WORKSPACE); scripts/ci is read there at
 // run time, never imported (this file ships in the package, scripts/ci does not).
-const FLEET_CONFIRM_ORIGIN = 'https://kooyumi.pixelgrav.com';
+const FLEET_CONFIRM_ORIGIN = 'https://whimwren.com';
 const runNode = ({ args, env, input, cwd }) => new Promise((resolve, reject) => {
   const child = spawn(process.execPath, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   const out = [], err = [];

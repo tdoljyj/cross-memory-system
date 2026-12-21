@@ -7,7 +7,7 @@ import { readCiCredential } from './ci-principal.mjs';
 import { WIN_ROOT } from './layout.mjs';
 import path from 'node:path';
 
-const NODE_GATEWAY = 'https://kooyumi.pixelgrav.com/v1/ci/node';
+const NODE_GATEWAY = 'https://whimwren.com/v1/ci/node';
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const HASH = /^[0-9a-f]{64}$/;
 const positive = n => Number.isSafeInteger(n) && n > 0;
