@@ -1,13 +1,12 @@
 // Run after the exact source commit has been deployed and attested. Checks that
-// production serves the repository's Agent contract at /whimwren-agent.md (and
-// that the legacy /clued-agent.md path serves the same bytes, until B8) and
+// production serves the repository's Agent contract at /whimwren-agent.md and
 // that the bootstrap names the same contract version, so a release proves the
 // contract is live without a manual readback.
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
-import { AGENT_CONTRACT_PATH, LEGACY_AGENT_CONTRACT_PATH } from '../worker/served-paths.mjs';
+import { AGENT_CONTRACT_PATH } from '../worker/served-paths.mjs';
 
-export { AGENT_CONTRACT_PATH, LEGACY_AGENT_CONTRACT_PATH };
+export { AGENT_CONTRACT_PATH };
 export const PRODUCTION_ORIGIN = 'https://whimwren.com';
 const contractSource = new URL('../../../protocol/agent/agent-contract.md', import.meta.url);
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
@@ -17,19 +16,13 @@ export function contractVersionOf(markdown) {
   return match ? Number(match[1]) : null;
 }
 
-export function verifyServedAgentContract({ contract, served, bootstrap, legacyServed }) {
+export function verifyServedAgentContract({ contract, served, bootstrap }) {
   const errors = [];
   contract = typeof contract === 'string' ? contract.replace(/\r\n/g, '\n') : contract;
   const version = contractVersionOf(contract);
   if (version === null) errors.push('repository_contract_version_missing');
   if (typeof served !== 'string' || !served.startsWith(contract)) {
     errors.push('served_agent_contract_differs_from_repository');
-  }
-  // 489152fa B6 PR-2: the bootstrap advertises the whimwren_ path only; the
-  // legacy path is still served by the same branch. A caller that read it
-  // passes the text here, and the release proves the two are byte-identical.
-  if (legacyServed !== undefined && legacyServed !== served) {
-    errors.push('legacy_agent_contract_path_differs');
   }
   const live = bootstrap?.lifecycle?.contract;
   if (live?.version !== version) errors.push('bootstrap_contract_version_mismatch');
@@ -60,20 +53,15 @@ async function main() {
   // Worker routes on the path alone.
   const served = await (await fetchLive(
     `${PRODUCTION_ORIGIN}${AGENT_CONTRACT_PATH}?release=${commit}`, 'text/markdown')).text();
-  // The legacy path must serve the same bytes until B8; when B8 removes it,
-  // delete this fetch and the legacyServed argument.
-  const legacyServed = await (await fetchLive(
-    `${PRODUCTION_ORIGIN}${LEGACY_AGENT_CONTRACT_PATH}?release=${commit}`, 'text/markdown')).text();
   const bootstrap = await (await fetchLive(
     `${PRODUCTION_ORIGIN}/v1/continuity/bootstrap?release=${commit}`, 'application/json')).json();
-  const errors = verifyServedAgentContract({ contract, served, bootstrap, legacyServed });
+  const errors = verifyServedAgentContract({ contract, served, bootstrap });
   if (errors.length) throw new Error(`served_agent_contract_blocked:${errors.join(',')}`);
   const result = {
     status: 'passed', source_commit: commit,
     contract_version: contractVersionOf(contract),
     repository_contract_sha256: sha256(contract),
     served_sha256: sha256(served),
-    legacy_served_sha256: sha256(legacyServed),
     checked_at: new Date().toISOString(),
   };
   const evidenceIndex = process.argv.indexOf('--evidence-out');

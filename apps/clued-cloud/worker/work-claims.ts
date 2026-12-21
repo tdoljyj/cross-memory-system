@@ -251,7 +251,7 @@ export const workClaimToolPolicies = {
 } as const;
 
 // Resume fold-in. The Worker adds contract_version (what it serves at
-// /clued-agent.md, so a Skill can compare its local copy) and the live claims
+// /whimwren-agent.md, so a Skill can compare its local copy) and the live claims
 // of this user. A failed claims read never fails the resume: the fields say so.
 export function withWorkClaimContext(
   resume: unknown,

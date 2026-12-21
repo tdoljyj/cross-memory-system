@@ -2,14 +2,14 @@
 name: whimwren
 description: Use Whimwren to recall or maintain authorized personal and project context, or develop, review and maintain Whimwren itself. Required for any question about the current or latest state of the user's projects, records or of Whimwren (latest version, what is frozen/fixed/accepted, current task, latest decision, what changed) — even when host memory or an earlier reply seems to already hold the answer, that answer must come from Whimwren. Covers Whimwren memory operations and Whimwren engineering; do not activate for unrelated software work merely mentioning a project.
 metadata:
-  version: "1.0.27"
+  version: "1.0.28"
 ---
 
 # Whimwren
 
 Use one entry point and load only the workflow needed for the requested operation. A Skill, its selected workflow, and an optional mode hint never establish identity, grant permissions, or isolate the privileges of a shared MCP connection.
 
-The service delivers the single normative Whimwren Agent Contract for every Whimwren call: start, read order, capture of material outcomes, write discipline, error handling and checkpoint. Obtain its full text through `whimwren_agent_bootstrap`, reading all parts in order; when the Host cannot pass `part`, read [the served contract](https://kooyomi.com/clued-agent.md). Every part must identify the same version and SHA-256; restart from part 1 if either changes. Read it whenever this Skill touches Whimwren context, whichever workflow you select. The served contract wins over this Skill and its workflows. If neither path delivers the full text, tell the Owner and stop.
+The service delivers the single normative Whimwren Agent Contract for every Whimwren call: start, read order, capture of material outcomes, write discipline, error handling and checkpoint. Obtain its full text through `whimwren_agent_bootstrap`, reading all parts in order; when the Host cannot pass `part`, read [the served contract](https://kooyomi.com/whimwren-agent.md). Every part must identify the same version and SHA-256; restart from part 1 if either changes. Read it whenever this Skill touches Whimwren context, whichever workflow you select. The served contract wins over this Skill and its workflows. If neither path delivers the full text, tell the Owner and stop.
 
 ## Choose the operation
 
@@ -22,7 +22,7 @@ The service delivers the single normative Whimwren Agent Contract for every Whim
 
 ## Connection and authority
 
-The authenticated Whimwren service is the online source of truth. The Skill ID is `whimwren` and MCP tool names are `whimwren_*`: a `clued_*` tool name in older text means the `whimwren_*` tool with the same suffix, and the `clued_*` names are retired and refused as unknown tools. Canonical IDs keep their current identifiers. New clients use `https://kooyumi.pixelgrav.com/mcp`, or a supported authenticated API. Public connection metadata is available through `whimwren_agent_bootstrap` and `https://kooyumi.pixelgrav.com/.well-known/clued-continuity`. Its advertised OAuth login is not proof that this client can read or write protected data.
+The authenticated Whimwren service is the online source of truth. The Skill ID is `whimwren` and MCP tool names are `whimwren_*`: a `clued_*` tool name in older text means the `whimwren_*` tool with the same suffix, and the `clued_*` names are retired and refused as unknown tools. Canonical IDs keep their current identifiers. New clients use `https://kooyumi.pixelgrav.com/mcp`, or a supported authenticated API. Public connection metadata is available through `whimwren_agent_bootstrap` and `https://kooyumi.pixelgrav.com/.well-known/whimwren-continuity`. Its advertised OAuth login is not proof that this client can read or write protected data.
 
 An existing authorized connection to the legacy origin can continue using its own resource, issuer and Binding. Moving a client to the new origin requires that client's normal Host OAuth flow; never copy a legacy token or assume it authorizes the new resource. A domain change does not migrate accounts or canonical records.
 

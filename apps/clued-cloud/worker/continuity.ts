@@ -100,7 +100,7 @@ import {
 import { measurePack } from "./context-pack";
 import { canonicalToolName, PUBLIC_TOOL_PREFIX, publicToolName, publicToolText, registerPublicToolNames } from "./tool-names";
 import { AGENT_CONTRACT_PATH, isAgentContractPath, isDiscoveryPath } from "./served-paths.mjs";
-import { countLegacyToolNameUse, countLegacyServedPath } from "./legacy-usage-count";
+import { countLegacyToolNameUse } from "./legacy-usage-count";
 import { permissionDenial, permissionDenialResult } from "./permission-guidance";
 import { sanitizeCluedResult } from "./result-sanitization";
 import { AGENT_CONTRACT_MARKDOWN, AGENT_CONTRACT_VERSION, AGENT_CONTRACT_SHA256 } from "./generated/agent-contract";
@@ -3486,8 +3486,6 @@ async function handleContinuityRequestInner(
       });
     }
     if (isDiscoveryPath(url.pathname)) {
-      // 489152fa B8-H0 只计数观察：旧发现路径用量。
-      countLegacyServedPath(url.pathname);
       return json(bootstrapContract(url.origin, env));
     }
     if (url.pathname === "/v1/continuity/bootstrap") {
@@ -3503,8 +3501,6 @@ async function handleContinuityRequestInner(
       return json(bootstrapContract(url.origin, env), 200, corsHeaders(request));
     }
     if (isAgentContractPath(url.pathname)) {
-      // 489152fa B8-H0 只计数观察：旧合同路径用量。
-      countLegacyServedPath(url.pathname);
       if (request.method !== "GET") {
         return json({ error: "Method not allowed." }, 405, { allow: "GET" });
       }

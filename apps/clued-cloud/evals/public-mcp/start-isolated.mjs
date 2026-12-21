@@ -91,7 +91,7 @@ export async function boundedLocalCommand(command,args,{timeoutMs=3500,signal,..
   });}finally{clearTimeout(timer);signal?.removeEventListener('abort',cancelled);await stopOwnedCommand(child);}
 }
 export async function waitForIsolatedReady({url,pid,sourceCommit,child,readinessFile,expectedIdentity,timeoutMs=60000,requestTimeoutMs=1000}){
-  const target=new URL('/.well-known/clued-continuity',url);assertLocalGatewayUrl(target.origin);
+  const target=new URL('/.well-known/whimwren-continuity',url);assertLocalGatewayUrl(target.origin);
   if(!Number.isSafeInteger(pid)||pid<1||!/^[a-f0-9]{40}$/.test(sourceCommit)||!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>120000||
     !Number.isSafeInteger(requestTimeoutMs)||requestTimeoutMs<1||requestTimeoutMs>2000||
     (!child&&!readinessFile)||(child&&(!owned.has(child)||child.pid!==pid)))throw Error('isolated readiness configuration invalid');
