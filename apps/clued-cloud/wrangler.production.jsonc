@@ -6,7 +6,6 @@
     { "name": "CI_RENEW_IDENTITY_LIMIT", "namespace_id": "26111902", "simple": { "limit": 20, "period": 60 } }
   ],
   "routes": [
-    { "pattern": "kooyumi.pixelgrav.com", "custom_domain": true },
     { "pattern": "whimwren.com", "custom_domain": true },
     { "pattern": "dev.whimwren.com", "custom_domain": true }
   ],
@@ -15,7 +14,7 @@
     "WHIMWREN_OAUTH_ORIGIN": "https://clued.pixelgrav.com",
     "WHIMWREN_ALT_OAUTH_ORIGIN": "https://kooyumi.pixelgrav.com",
     "WHIMWREN_COM_OAUTH_ORIGIN": "https://whimwren.com",
-    "WHIMWREN_WEB_ORIGINS": "https://kooyumi.pixelgrav.com,https://dev.whimwren.com",
+    "WHIMWREN_WEB_ORIGINS": "https://dev.whimwren.com",
     "WHIMWREN_MODEL_DOMAIN_SOURCE_V1": "true",
     "WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1": "true",
     "WHIMWREN_OWNER_NOTIFY_WAKE_URL": "https://whimwren.com/api/owner-notify/wake",

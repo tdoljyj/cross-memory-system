@@ -7,7 +7,11 @@ const CONFIGURATION_ERROR = "kooyumi_oauth_configuration_invalid";
  * 489152fa B8-I step 1: the primary slot's domain (clued.pixelgrav.com) is no longer routed, so
  * no request reaches it; its variables, token and KV stay as they are (nothing moves between
  * slots, and step 2 retires the slot structure). `canonical` marks the slot whose configured
- * origin the web aliases and the storage fallback point to (web-origin-routing.mjs). */
+ * origin the web aliases and the storage fallback point to (web-origin-routing.mjs).
+ * 489152fa B8-I step 2: the alt slot's domain (kooyumi.pixelgrav.com) is no longer routed either
+ * and is parked the same way: its variables, token and KV stay as they are and nothing moves to
+ * the com slot. Only the canonical com slot (whimwren.com) is reachable; removing the two parked
+ * slots from this table is a later cleanup. */
 export const ISSUER_SLOTS = Object.freeze([
   Object.freeze({ key: "primary", origin: "WHIMWREN_OAUTH_ORIGIN",
     token: "WHIMWREN_AUTHORIZATION_ISSUER_TOKEN", kv: "OAUTH_KV",
