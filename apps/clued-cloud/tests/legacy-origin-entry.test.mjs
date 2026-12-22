@@ -63,23 +63,23 @@ async function fetchWithLogs(request) {
 }
 
 test("worker.fetch counts one legacy_origin_request for a legacy host and keeps the response", async () => {
-  const result = await fetchWithLogs(new Request("https://clued.pixelgrav.com/healthz"));
+  const result = await fetchWithLogs(new Request("https://kooyumi.pixelgrav.com/healthz"));
   assert.equal(result.body, "continuity-stub", "the response must be untouched by the count");
   assert.equal(result.status, 200);
   const counted = result.logs.filter(log => log.event === "legacy_origin_request");
   assert.equal(counted.length, 1);
-  assert.equal(counted[0].host, "clued.pixelgrav.com");
+  assert.equal(counted[0].host, "kooyumi.pixelgrav.com");
   assert.equal("origin" in counted[0], false);
   assert.deepEqual(Object.keys(counted[0]).sort(), ["at", "event", "host", "route"]);
 });
 
 test("worker.fetch counts a legacy Origin header without a host field", async () => {
   const result = await fetchWithLogs(new Request("https://whimwren.com/healthz",
-    { headers: { origin: "https://dev.beamingface.com" } }));
+    { headers: { origin: "https://kooyumi.pixelgrav.com" } }));
   assert.equal(result.body, "continuity-stub");
   const counted = result.logs.filter(log => log.event === "legacy_origin_request");
   assert.equal(counted.length, 1);
-  assert.equal(counted[0].origin, "https://dev.beamingface.com");
+  assert.equal(counted[0].origin, "https://kooyumi.pixelgrav.com");
   assert.equal("host" in counted[0], false);
   assert.deepEqual(Object.keys(counted[0]).sort(), ["at", "event", "origin", "route"]);
 });

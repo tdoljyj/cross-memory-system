@@ -79,10 +79,12 @@ test('candidate records captured provenance and preserves the reviewed source an
   assert.equal(config.name, 'whimwren-connect');
   assert.equal(config.kv_namespaces[0].id, captured.bindings.find(b => b.type === 'kv_namespace').namespace_id);
   assert.deepEqual(config.services, [{ binding: 'WHIMWREN_CLOUD_SERVICE', service: 'whimwren-cloud', environment: 'production' }]);
-  // B5a-1 (PR-A) routes stay on the renamed whimwren-connect Worker: the two whimwren.com zone routes plus every legacy route.
-  assert.deepEqual(config.routes.map(r => r.pattern), ['kooyomi.com/connect*', 'kooyumi.pixelgrav.com/connect*', 'clued.pixelgrav.com/connect*', 'clued.pixelgrav.com/connect/*', 'whimwren.com/connect*', 'dev.whimwren.com/connect*']);
+  // B5a-1 (PR-A) routes stay on the renamed whimwren-connect Worker: the two whimwren.com zone routes plus the legacy
+  // route that is still served. 489152fa B8-I step 1: the kooyomi.com and clued.pixelgrav.com routes are retired.
+  assert.deepEqual(config.routes.map(r => r.pattern), ['kooyumi.pixelgrav.com/connect*', 'whimwren.com/connect*', 'dev.whimwren.com/connect*']);
   assert.deepEqual(config.routes.slice(-2), [{ pattern: 'whimwren.com/connect*', zone_name: 'whimwren.com' }, { pattern: 'dev.whimwren.com/connect*', zone_name: 'whimwren.com' }]);
-  assert.ok(config.routes.slice(0, 4).every(r => typeof r.zone_id === 'string' && r.zone_name === undefined));
+  assert.ok(config.routes.slice(0, 1).every(r => typeof r.zone_id === 'string' && r.zone_name === undefined));
+  for (const retired of ['kooyomi.com', 'clued.pixelgrav.com']) assert.ok(!config.routes.some(r => r.pattern.startsWith(retired + '/')), retired);
 });
 
 test('new and existing entry origins render Whimwren and generate only public installation links', async () => {
