@@ -1825,6 +1825,165 @@
               ]
             }
           }
+        ],
+        "4bd82cc6a3862ef6def637b9210cd4759fd8846b": [
+          {
+            "job_id": "trusted-self-hosted",
+            "definition_sha256": "65f4276b32728fc42226d3a4ff3dfb672407443c7fd2c892522d9b7870896fc5",
+            "definition": {
+              "name": "${{ (((github.event_name == 'push' && github.actor == github.repository_owner) ||\n       (github.event_name == 'pull_request' &&\n        github.event.pull_request.head.repo.full_name == github.repository &&\n        github.actor == github.repository_owner)))\n    && 'public-mcp-protocol' || 'public-mcp-protocol-self-hosted-skipped' }}",
+              "needs": "admission-gate",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && ( (github.event_name == 'push' &&\n github.actor == github.repository_owner) ||\n(github.event_name == 'pull_request' &&\n github.event.pull_request.head.repo.full_name == github.repository &&\n github.actor == github.repository_owner))",
+              "runs-on": [
+                "self-hosted",
+                "Linux",
+                "X64",
+                "clued",
+                "pool-general",
+                "trust-internal"
+              ],
+              "timeout-minutes": 25,
+              "defaults": {
+                "run": {
+                  "working-directory": "apps/clued-cloud"
+                }
+              },
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false
+                  }
+                },
+                {
+                  "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+                  "with": {
+                    "node-version": "24.19.0"
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Verify gate terminal-state and timeout regressions",
+                  "run": "npm run mcp:gate-receipt:test"
+                },
+                {
+                  "name": "Install dependencies from runner cache",
+                  "env": {
+                    "ONNXRUNTIME_NODE_INSTALL": "skip"
+                  },
+                  "run": "timeout --signal=TERM --kill-after=15s 8m npm ci --cache \"$HOME/.npm\" --prefer-offline --fetch-retries=2 --fetch-timeout=30000"
+                },
+                {
+                  "name": "Verify governed Resource Center mutation contract",
+                  "run": "node --test tests/resource-center-mutation-policy.test.mjs tests/resource-center-host-qualification.test.mjs tests/resource-center-online-tool-host.test.mjs tests/resource-center-authority-client.test.mjs tests/resource-center-google-drive-identity.test.mjs tests/resource-center-google-drive-metadata.test.mjs tests/resource-center-storage-read-transport.test.mjs tests/resource-center-storage-read-formats.test.mjs tests/resource-center-zip-reader.test.mjs tests/resource-center-ooxml-text.test.mjs tests/stage6-contract.test.mjs tests/k-cont-contract.test.mjs"
+                },
+                {
+                  "name": "Allocate a protocol-only loopback port",
+                  "run": "rm -f \"$RUNNER_TEMP/public-mcp.pid\"\nnode --input-type=module <<'NODE'\nimport net from 'node:net';\nimport fs from 'node:fs';\nconst server = net.createServer();\nawait new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });\nconst port = server.address().port;\nawait new Promise((resolve) => server.close(resolve));\nfs.appendFileSync(process.env.GITHUB_ENV, `MCP_ISOLATED_PORT=${port}\\nMCP_ISOLATED_URL=http://127.0.0.1:${port}/mcp\\n`);\nNODE\n"
+                },
+                {
+                  "name": "Start isolated MCP",
+                  "run": "printf 'SUPABASE_PUBLISHABLE_KEY=ci-public-placeholder\\n' > evals/public-mcp/.dev.vars.public-mcp\nsetsid node node_modules/wrangler/bin/wrangler.js dev --config evals/public-mcp/wrangler.jsonc --env public-mcp --ip 127.0.0.1 --port \"$MCP_ISOLATED_PORT\" --inspector-port 0 --define \"__CLUED_BUILD_SHA__:\\\"$GITHUB_SHA\\\"\" --local --show-interactive-dev-session false --log-level error &\necho $! > \"$RUNNER_TEMP/public-mcp.pid\"\nfor attempt in $(seq 1 30); do\n  kill -0 \"$(cat \"$RUNNER_TEMP/public-mcp.pid\")\" 2>/dev/null || exit 1\n  if node --input-type=module <<'NODE'\nimport assert from 'node:assert/strict';\nconst response = await fetch(new URL('/.well-known/whimwren-continuity', process.env.MCP_ISOLATED_URL), { signal: AbortSignal.timeout(1000) });\nassert.equal(response.status, 200);\nassert.equal((await response.json()).components.source_commit, process.env.GITHUB_SHA);\nNODE\n  then exit 0; fi\n  sleep 1\ndone\nexit 1\n"
+                },
+                {
+                  "name": "Inspector strict schema validation",
+                  "run": "npx mcp-inspector --cli --server-url \"$MCP_ISOLATED_URL\" --transport http --header \"Authorization: Bearer clued_bnd_$(printf 'a%.0s' {1..43})\" --method tools/list --format json --strict"
+                },
+                {
+                  "run": "npm run mcp:protocol:verify"
+                },
+                {
+                  "run": "npm run mcp:tools:verify"
+                },
+                {
+                  "run": "npm run mcp:flags:verify"
+                },
+                {
+                  "name": "Stop isolated MCP",
+                  "if": "always()",
+                  "run": "if [ -f \"$RUNNER_TEMP/public-mcp.pid\" ]; then\n  mcp_pid=\"$(cat \"$RUNNER_TEMP/public-mcp.pid\")\"\n  kill -- \"-$mcp_pid\" 2>/dev/null || true\nfi\nrm -f evals/public-mcp/.dev.vars.public-mcp\n"
+                }
+              ]
+            }
+          },
+          {
+            "job_id": "untrusted-hosted",
+            "definition_sha256": "37fae787eccda268563ffccef8c8b46ecf1cf722780836365304be21ebc3d195",
+            "definition": {
+              "name": "${{ (((github.event_name == 'push' && github.actor != github.repository_owner) ||\n       (github.event_name == 'pull_request' &&\n        (github.event.pull_request.head.repo.full_name != github.repository ||\n         github.actor != github.repository_owner))))\n    && 'public-mcp-protocol' || 'public-mcp-protocol-hosted-skipped' }}",
+              "needs": "admission-gate",
+              "if": "needs.admission-gate.outputs.admitted == 'true' && ( (github.event_name == 'push' &&\n github.actor != github.repository_owner) ||\n(github.event_name == 'pull_request' &&\n (github.event.pull_request.head.repo.full_name != github.repository ||\n  github.actor != github.repository_owner)))",
+              "runs-on": "ubuntu-latest",
+              "defaults": {
+                "run": {
+                  "working-directory": "apps/clued-cloud"
+                }
+              },
+              "steps": [
+                {
+                  "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
+                  "with": {
+                    "persist-credentials": false
+                  }
+                },
+                {
+                  "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+                  "with": {
+                    "node-version": "24.19.0",
+                    "cache": "npm",
+                    "cache-dependency-path": "apps/clued-cloud/package-lock.json"
+                  }
+                },
+                {
+                  "name": "Configure job temporary storage",
+                  "uses": "./.github/actions/ci-temporary-storage"
+                },
+                {
+                  "name": "Verify gate terminal-state and timeout regressions",
+                  "run": "npm run mcp:gate-receipt:test"
+                },
+                {
+                  "run": "npm ci",
+                  "env": {
+                    "ONNXRUNTIME_NODE_INSTALL": "skip"
+                  }
+                },
+                {
+                  "name": "Verify governed Resource Center mutation contract",
+                  "run": "node --test tests/resource-center-mutation-policy.test.mjs tests/resource-center-host-qualification.test.mjs tests/resource-center-online-tool-host.test.mjs tests/resource-center-authority-client.test.mjs tests/resource-center-google-drive-identity.test.mjs tests/resource-center-google-drive-metadata.test.mjs tests/resource-center-storage-read-transport.test.mjs tests/resource-center-storage-read-formats.test.mjs tests/resource-center-zip-reader.test.mjs tests/resource-center-ooxml-text.test.mjs tests/stage6-contract.test.mjs tests/k-cont-contract.test.mjs"
+                },
+                {
+                  "name": "Allocate a protocol-only loopback port",
+                  "run": "rm -f \"$RUNNER_TEMP/public-mcp.pid\"\nnode --input-type=module <<'NODE'\nimport net from 'node:net';\nimport fs from 'node:fs';\nconst server = net.createServer();\nawait new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });\nconst port = server.address().port;\nawait new Promise((resolve) => server.close(resolve));\nfs.appendFileSync(process.env.GITHUB_ENV, `MCP_ISOLATED_PORT=${port}\\nMCP_ISOLATED_URL=http://127.0.0.1:${port}/mcp\\n`);\nNODE\n"
+                },
+                {
+                  "name": "Start the allocated protocol instance",
+                  "run": "printf 'SUPABASE_PUBLISHABLE_KEY=ci-public-placeholder\\n' > evals/public-mcp/.dev.vars.public-mcp\nsetsid node node_modules/wrangler/bin/wrangler.js dev --config evals/public-mcp/wrangler.jsonc --env public-mcp --ip 127.0.0.1 --port \"$MCP_ISOLATED_PORT\" --inspector-port 0 --define \"__CLUED_BUILD_SHA__:\\\"$GITHUB_SHA\\\"\" --local --show-interactive-dev-session false --log-level error &\necho $! > \"$RUNNER_TEMP/public-mcp.pid\"\nfor attempt in $(seq 1 30); do\n  kill -0 \"$(cat \"$RUNNER_TEMP/public-mcp.pid\")\" 2>/dev/null || exit 1\n  if node --input-type=module <<'NODE'\nimport assert from 'node:assert/strict';\nconst response = await fetch(new URL('/.well-known/whimwren-continuity', process.env.MCP_ISOLATED_URL), { signal: AbortSignal.timeout(1000) });\nassert.equal(response.status, 200);\nassert.equal((await response.json()).components.source_commit, process.env.GITHUB_SHA);\nNODE\n  then exit 0; fi\n  sleep 1\ndone\nexit 1\n"
+                },
+                {
+                  "name": "Inspector strict schema validation",
+                  "run": "npx mcp-inspector --cli --server-url \"$MCP_ISOLATED_URL\" --transport http --header \"Authorization: Bearer clued_bnd_$(printf 'a%.0s' {1..43})\" --method tools/list --format json --strict"
+                },
+                {
+                  "run": "npm run mcp:protocol:verify"
+                },
+                {
+                  "run": "npm run mcp:tools:verify"
+                },
+                {
+                  "run": "npm run mcp:flags:verify"
+                },
+                {
+                  "name": "Stop isolated MCP",
+                  "if": "always()",
+                  "run": "if [ -f \"$RUNNER_TEMP/public-mcp.pid\" ]; then\n  mcp_pid=\"$(cat \"$RUNNER_TEMP/public-mcp.pid\")\"\n  kill -- \"-$mcp_pid\" 2>/dev/null || true\nfi\nrm -f evals/public-mcp/.dev.vars.public-mcp\n"
+                }
+              ]
+            }
+          }
         ]
       }
     },
