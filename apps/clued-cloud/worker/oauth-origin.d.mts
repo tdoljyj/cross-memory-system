@@ -18,6 +18,8 @@ export interface IssuerSlot {
   readonly kv: keyof OAuthOriginEnv & string;
   readonly reviewedOrigin: string;
   readonly productionKvBinding: boolean;
+  // 489152fa B8-I step 1: the slot whose origin the web aliases and the storage fallback use.
+  readonly canonical: boolean;
 }
 
 export const ISSUER_SLOTS: readonly IssuerSlot[];

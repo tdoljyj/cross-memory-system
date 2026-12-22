@@ -3,17 +3,21 @@ const CONFIGURATION_ERROR = "kooyumi_oauth_configuration_invalid";
 /** 489152fa B6 PR-6a: the single table of issuer slots. Every reader (this selector,
  * web-origin-routing, verify-production-oauth-config, storage-client-registration-source
  * and the Env types) derives its variable names from here instead of copying them.
- * The whimwren.com slot is inert until its three variables are configured. */
+ * The whimwren.com slot is inert until its three variables are configured.
+ * 489152fa B8-I step 1: the primary slot's domain (clued.pixelgrav.com) is no longer routed, so
+ * no request reaches it; its variables, token and KV stay as they are (nothing moves between
+ * slots, and step 2 retires the slot structure). `canonical` marks the slot whose configured
+ * origin the web aliases and the storage fallback point to (web-origin-routing.mjs). */
 export const ISSUER_SLOTS = Object.freeze([
   Object.freeze({ key: "primary", origin: "WHIMWREN_OAUTH_ORIGIN",
     token: "WHIMWREN_AUTHORIZATION_ISSUER_TOKEN", kv: "OAUTH_KV",
-    reviewedOrigin: "https://clued.pixelgrav.com", productionKvBinding: false }),
+    reviewedOrigin: "https://clued.pixelgrav.com", productionKvBinding: false, canonical: false }),
   Object.freeze({ key: "alt", origin: "WHIMWREN_ALT_OAUTH_ORIGIN",
     token: "WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN", kv: "WHIMWREN_ALT_OAUTH_KV",
-    reviewedOrigin: "https://kooyumi.pixelgrav.com", productionKvBinding: false }),
+    reviewedOrigin: "https://kooyumi.pixelgrav.com", productionKvBinding: false, canonical: false }),
   Object.freeze({ key: "com", origin: "WHIMWREN_COM_OAUTH_ORIGIN",
     token: "WHIMWREN_COM_AUTHORIZATION_ISSUER_TOKEN", kv: "WHIMWREN_COM_OAUTH_KV",
-    reviewedOrigin: "https://whimwren.com", productionKvBinding: true }),
+    reviewedOrigin: "https://whimwren.com", productionKvBinding: true, canonical: true }),
 ]);
 
 export class OAuthOriginConfigurationError extends Error {
