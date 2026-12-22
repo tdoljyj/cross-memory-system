@@ -7,8 +7,10 @@ enabled independently under its Skill ID `whimwren`.
 The package retains its existing technical name
 `dev-6a9f92f8ec908191a9ef87838c60177f` so it updates the personal installation.
 Its sole app dependency is `asdk_app_6ad0cb1db0c48191a97bd2bd158836e3`, registered
-under the compatible registration name Kooyumi for
-`https://kooyumi.pixelgrav.com/mcp`. The package display brand is Whimwren; that
+under the compatible registration name Kooyumi. The Whimwren MCP entry is
+`https://whimwren.com/mcp`; the registration's legacy `kooyumi.pixelgrav.com`
+origin is no longer an entry point and is being retired in rename batch B8-I.
+The package display brand is Whimwren; that
 label does not rename the external registration, and the alias key in `.app.json`
 stays `kooyumi` until the new app is registered in Codex (the alias, registration name and
 domain change together with the new app id). MCP tool names are `whimwren_*`;
