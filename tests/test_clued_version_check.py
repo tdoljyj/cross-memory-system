@@ -28,14 +28,14 @@ def bump(version: str) -> str:
 
 
 class Service:
-    """A local stand-in for /.well-known/clued-continuity."""
+    """A local stand-in for /.well-known/whimwren-continuity."""
 
     def __init__(self, body: dict) -> None:
         payload = json.dumps(body).encode()
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):  # noqa: N802
-                self.send_response(200 if self.path == "/.well-known/clued-continuity" else 404)
+                self.send_response(200 if self.path == "/.well-known/whimwren-continuity" else 404)
                 self.send_header("content-type", "application/json")
                 self.end_headers()
                 self.wfile.write(payload)
@@ -149,7 +149,7 @@ class HookTest(unittest.TestCase):
     def test_resume_with_newer_contract_tells_the_agent_to_follow_it(self):
         text = self.context(self.resume({"status": "restored",
                                          "contract_version": int(LOCAL["agent-contract"]) + 1}))
-        self.assertIn("clued_agent_bootstrap (all parts) or /clued-agent.md", text)
+        self.assertIn("clued_agent_bootstrap (all parts) or /whimwren-agent.md", text)
         self.assertIn("needs no Skill reinstall", text)
 
     def test_bundled_contract_is_an_old_package_even_with_a_current_version(self):
@@ -178,7 +178,7 @@ class HookTest(unittest.TestCase):
                             "contract_version": int(served_contract),
                             "clued_components": {"versions": dict(LOCAL, **{
                                 "agent-contract": served_contract})}}))
-        self.assertIn("clued_agent_bootstrap (all parts) or /clued-agent.md", text)
+        self.assertIn("clued_agent_bootstrap (all parts) or /whimwren-agent.md", text)
         self.assertIn(f"the service behaves per {served_contract}", text)
         self.assertIn("needs no Skill reinstall", text)
 

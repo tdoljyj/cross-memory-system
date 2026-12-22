@@ -110,7 +110,10 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // B8-G retires the public clued_* tool names (refused as unknown tools) and names the public whimwren_* tools in the
   // bootstrap lifecycle; the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
   // Prior pin (before B8-G): 13fa696e88ef410efc29dd3a0863629997375f797b14cacde6857386f4986e6d.
-  assert.equal(hash(workerSource),'8f99fc9356f8542add96442c6252d93d16f41ed48be0e20e1f0cdf4ec82047be');
+  // Whimwren rename B8-H removes the legacy served paths and drops their count-only logs (countLegacyServedPath) from the
+  // discovery and Agent contract branches; the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before B8-H): 8f99fc9356f8542add96442c6252d93d16f41ed48be0e20e1f0cdf4ec82047be.
+  assert.equal(hash(workerSource),'0bedbc4bbeb5b12f33a7b3af42d45af696cdb33b399f43ac5bf1e1dd8fd0b668');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.

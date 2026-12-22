@@ -33,7 +33,7 @@ test("the Worker passes the release's served-contract check against the reposito
   const worker = await loadWorker();
   const contract = await readFile(new URL("../../../protocol/agent/agent-contract.md", import.meta.url), "utf8");
   const [served, bootstrap] = await Promise.all([
-    worker.fetch(new Request("https://clued.test/clued-agent.md"), baseEnv, ctx).then((r) => r.text()),
+    worker.fetch(new Request("https://clued.test/whimwren-agent.md"), baseEnv, ctx).then((r) => r.text()),
     worker.fetch(new Request("https://clued.test/v1/continuity/bootstrap"), baseEnv, ctx).then((r) => r.json()),
   ]);
   assert.deepEqual(verifyServedAgentContract({ contract, served, bootstrap }), []);
@@ -41,7 +41,7 @@ test("the Worker passes the release's served-contract check against the reposito
 
 test("agent contract makes stable ids and one transactional write explicit", async () => {
   const worker = await loadWorker();
-  const response = await worker.fetch(new Request("https://clued.test/clued-agent.md"), baseEnv, ctx);
+  const response = await worker.fetch(new Request("https://clued.test/whimwren-agent.md"), baseEnv, ctx);
   const contract = await response.text();
   assert.match(contract, /Global registry and priority first, then Project State, Task and Decision/);
   assert.match(contract, /Preserve the returned canonical `id`/);
@@ -69,7 +69,7 @@ test("current-state answers are sourced from BeamingFace on every injected surfa
   // The guard must live on BeamingFace's own surfaces that every Host receives, not in any Host's memory.
   const worker = await loadWorker();
   const [contract, skill, init] = await Promise.all([
-    worker.fetch(new Request("https://clued.test/clued-agent.md"), baseEnv, ctx).then((r) => r.text()),
+    worker.fetch(new Request("https://clued.test/whimwren-agent.md"), baseEnv, ctx).then((r) => r.text()),
     readFile(new URL("../../../skills/whimwren/SKILL.md", import.meta.url), "utf8"),
     worker
       .fetch(
@@ -260,7 +260,7 @@ test("the Worker serves the single agent contract and advertises capture", async
   const worker = await loadWorker();
   const [source, response, bootstrap] = await Promise.all([
     readFile(new URL("../../../protocol/agent/agent-contract.md", import.meta.url), "utf8"),
-    worker.fetch(new Request("https://clued.test/clued-agent.md"), baseEnv, ctx),
+    worker.fetch(new Request("https://clued.test/whimwren-agent.md"), baseEnv, ctx),
     worker.fetch(new Request("https://clued.test/v1/continuity/bootstrap"), baseEnv, ctx),
   ]);
   const served = await response.text();
@@ -275,38 +275,31 @@ test("the Worker serves the single agent contract and advertises capture", async
   assert.equal(lifecycle.durable_changes.capture, "material_outcomes_in_same_turn_before_reporting");
 });
 
-// 489152fa B6 PR-2 (R1): the contract and the discovery document are served at
-// the whimwren_ path and at the legacy clued_ path by the same handler branch
-// with the same bytes (no redirect), and the bootstrap and the MCP instructions
-// advertise the whimwren_ path.
-test("the Worker serves the contract and discovery at both the whimwren_ and legacy paths", async () => {
+// 489152fa B6 PR-2 (R1) / B8-H: the contract and the discovery document are
+// served at the whimwren_ paths only; the continuity handler no longer claims
+// the legacy clued_ paths (ordinary unknown paths), and the bootstrap advertises the whimwren_ path.
+test("the Worker serves the contract and discovery at the whimwren_ paths and no longer claims the legacy paths", async () => {
   const worker = await loadWorker();
   const [modern, legacy] = await Promise.all([
     worker.fetch(new Request("https://clued.test/whimwren-agent.md"), baseEnv, ctx),
-    worker.fetch(new Request("https://clued.test/clued-agent.md"), baseEnv, ctx),
+    worker.fetch(new Request("https://clued.test/clued-agent.md", { method: "GET" }), baseEnv, ctx),
   ]);
   assert.equal(modern.status, 200);
-  assert.equal(legacy.status, 200);
+  assert.equal(legacy, null, "continuity no longer handles the legacy path; the Worker entry falls through to ordinary unknown-path handling");
   assert.match(modern.headers.get("content-type"), /^text\/markdown/);
-  assert.match(legacy.headers.get("content-type"), /^text\/markdown/);
   const modernText = await modern.text();
-  const legacyText = await legacy.text();
   assert.ok(modernText.length > 0);
-  assert.equal(legacyText, modernText, "the legacy path must serve the same bytes");
-  for (const path of ["/whimwren-agent.md", "/clued-agent.md"]) {
-    const post = await worker.fetch(new Request(`https://clued.test${path}`, { method: "POST" }), baseEnv, ctx);
-    assert.equal(post.status, 405, `${path} allows GET only`);
-    assert.equal(post.headers.get("allow"), "GET", path);
-  }
+  const post = await worker.fetch(new Request("https://clued.test/whimwren-agent.md", { method: "POST" }), baseEnv, ctx);
+  assert.equal(post.status, 405, "/whimwren-agent.md allows GET only");
+  assert.equal(post.headers.get("allow"), "GET");
   const [discovery, legacyDiscovery, bootstrap] = await Promise.all([
     worker.fetch(new Request("https://clued.test/.well-known/whimwren-continuity"), baseEnv, ctx),
     worker.fetch(new Request("https://clued.test/.well-known/clued-continuity"), baseEnv, ctx),
     worker.fetch(new Request("https://clued.test/v1/continuity/bootstrap"), baseEnv, ctx),
   ]);
   assert.equal(discovery.status, 200);
-  assert.equal(legacyDiscovery.status, 200);
-  const [discoveryBody, legacyBody, bootstrapBody] = await Promise.all([discovery.json(), legacyDiscovery.json(), bootstrap.json()]);
-  assert.deepEqual(discoveryBody, legacyBody);
+  assert.equal(legacyDiscovery, null);
+  const [discoveryBody, bootstrapBody] = await Promise.all([discovery.json(), bootstrap.json()]);
   assert.deepEqual(discoveryBody, bootstrapBody);
   assert.equal(bootstrapBody.endpoints.agent_instructions, "https://clued.test/whimwren-agent.md");
   assert.equal(bootstrapBody.lifecycle.contract.url, "https://clued.test/whimwren-agent.md");
@@ -351,7 +344,7 @@ test("the Worker reports the component versions of config/clued-components.json"
   const committed = await readFile(new URL("../worker/generated/components.ts", import.meta.url), "utf8");
   assert.equal(committed, await renderComponentsModule(), "run node scripts/generate-agent-contract.mjs");
   const worker = await loadWorker();
-  for (const path of ["/v1/continuity/bootstrap", "/.well-known/clued-continuity", "/.well-known/whimwren-continuity"]) {
+  for (const path of ["/v1/continuity/bootstrap", "/.well-known/whimwren-continuity"]) {
     const body = await (await worker.fetch(new Request(`https://clued.test${path}`), baseEnv, ctx)).json();
     assert.deepEqual(body.components, { schema: "whimwren.components/1", versions, source_commit: null }, path);
     assert.equal(body.kernel_version, versions["mcp.server"], `${path} kernel_version comes from the manifest`);

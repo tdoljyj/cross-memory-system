@@ -80,7 +80,7 @@ test("web alias never creates an OAuth issuer or accepts MCP and OAuth protocol 
 });
 
 test("existing consent and Google callback pages navigate to their original origin", async () => {
-  for (const path of ["/bindings", "/oauth/account", "/oauth/projects", "/oauth/connections", "/oauth/consent", "/storage/onboard", "/storage/google/callback", "/.well-known/oauth-authorization-server", "/v1/continuity/bootstrap", "/clued-agent.md", "/whimwren-agent.md", "/.well-known/whimwren-continuity"]) {
+  for (const path of ["/bindings", "/oauth/account", "/oauth/projects", "/oauth/connections", "/oauth/consent", "/storage/onboard", "/storage/google/callback", "/.well-known/oauth-authorization-server", "/v1/continuity/bootstrap", "/whimwren-agent.md", "/.well-known/whimwren-continuity"]) {
     const response = await routeWebOrigin(new Request(web + path + "?state=test"), env, async () => { throw Error("compatibility page changed origin"); });
     assert.equal(response.status, 302);
     assert.equal(response.headers.get("location"), legacy + path + "?state=test");
@@ -240,7 +240,7 @@ test("dev.whimwren.com enters the existing whimwren-cloud Worker as a web alias 
     const native = await routeWebOrigin(home, production, async received => { assert.equal(received, home); return new Response("native"); });
     assert.equal(await native.text(), "native");
     // Consent, bootstrap and discovery keep their registered origin.
-    for (const path of ["/bindings", "/oauth/consent", "/v1/continuity/bootstrap", "/clued-agent.md", "/whimwren-agent.md", "/.well-known/whimwren-continuity", "/.well-known/oauth-authorization-server"]) {
+    for (const path of ["/bindings", "/oauth/consent", "/v1/continuity/bootstrap", "/whimwren-agent.md", "/.well-known/whimwren-continuity", "/.well-known/oauth-authorization-server"]) {
       const response = await routeWebOrigin(new Request(origin + path + "?x=1"), production, unexpected);
       assert.equal(response.status, 302);
       assert.equal(response.headers.get("location"), legacy + path + "?x=1");

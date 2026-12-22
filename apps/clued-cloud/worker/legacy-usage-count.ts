@@ -2,7 +2,6 @@
 // Workers Logs 结构化日志。不落库、不改响应、不记令牌/用户 id/请求体/IP；
 // 日志失败绝不影响行为（native-read-trace.ts:41 模式）。随 B8-G/H/I 删除一起删掉。
 import { LEGACY_TOOL_PREFIX, isKnownLegacyToolName } from "./tool-names";
-import { LEGACY_AGENT_CONTRACT_PATH, LEGACY_DISCOVERY_PATH } from "./served-paths.mjs";
 
 // 旧域名=wrangler.production.jsonc:9-11 路由；旧 OAuth 来源=同文件 :17-18（oauth-origin.mjs:10,13 reviewedOrigin）；
 // 旧 web 来源=同文件 :20 WHIMWREN_WEB_ORIGINS 里的两条 beamingface。
@@ -23,10 +22,7 @@ export function countLegacyToolNameUse(rawName: unknown, entry: "mcp_tools_call"
   emit({ event: "legacy_tool_name_call", entry, tool: isKnownLegacyToolName(rawName) ? rawName : "clued_<invalid>" });
 }
 
-export function countLegacyServedPath(pathname: string): void {
-  if (pathname !== LEGACY_AGENT_CONTRACT_PATH && pathname !== LEGACY_DISCOVERY_PATH) return;
-  emit({ event: "legacy_served_path", path: pathname });
-}
+// B8-H 删了两个旧服务路径，legacy_served_path 计数随之删除（旧路径现按未知路径 404）。
 
 // 老域名流量里混着自家调用（库触发器唤醒 WHIMWREN_OWNER_NOTIFY_WAKE_URL 指向 clued.pixelgrav.com、OAuth 签发方也在老域名），
 // 删 B8-I 前要先把它们迁走。记一个固定的分类，不记原路径：唤醒路径同 owner-notify.ts 的 OWNER_NOTIFY_WAKE_PATH。

@@ -13,5 +13,5 @@ COPY --chown=node:node package.json package-lock.json tsconfig.json ./
 USER node
 EXPOSE 8787
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:8787/.well-known/clued-continuity').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:8787/.well-known/whimwren-continuity').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
 CMD ["./node_modules/.bin/wrangler", "dev", "--config", "evals/public-mcp/wrangler.jsonc", "--env", "public-mcp", "--ip", "0.0.0.0", "--port", "8787", "--local", "--show-interactive-dev-session", "false"]
