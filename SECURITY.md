@@ -6,7 +6,7 @@ This repository is private, so GitHub's private vulnerability reporting form is 
 
 ## Scope
 
-- the production Worker serving the public site at `kooyomi.com` and the compatible MCP/OAuth origins at `kooyumi.pixelgrav.com` and `clued.pixelgrav.com` (source: [apps/clued-cloud/app](./apps/clued-cloud/app) and [apps/clued-cloud/worker](./apps/clued-cloud/worker), built into `dist/server/index.js`);
+- the production Worker serving the public site, Connect and MCP/OAuth at `whimwren.com`, including the legacy domains `kooyomi.com`, `kooyumi.pixelgrav.com` and `clued.pixelgrav.com` while they are being retired (source: [apps/clued-cloud/app](./apps/clued-cloud/app) and [apps/clued-cloud/worker](./apps/clued-cloud/worker), built into `dist/server/index.js`);
 - the Supabase schema and RPCs ([apps/clued-cloud/supabase](./apps/clued-cloud/supabase));
 - the CI admission and release scripts ([scripts/ci](./scripts/ci), [scripts/runner](./scripts/runner), [.github/workflows](./.github/workflows)).
 

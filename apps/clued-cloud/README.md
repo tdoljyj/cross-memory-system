@@ -111,11 +111,11 @@ Bundle/import compatibility contracts remain versioned. Bundle v2 and Snapshot v
 
 ## Production Worker vs Sites
 
-The production service target is the Cloudflare Worker `clued-cloud` at:
+The production service target is the Cloudflare Worker `whimwren-cloud` at:
 
-<https://kooyomi.com>
+<https://whimwren.com>
 
-The public site and Connect links use `kooyomi.com`. The existing `https://kooyumi.pixelgrav.com/mcp` issuer/resource and legacy `clued.pixelgrav.com` connections remain separate technical identities; changing the public brand does not migrate their credentials or Bindings.
+The public site, Connect links and MCP (`https://whimwren.com/mcp`) use `whimwren.com`. The legacy domains `kooyomi.com`, `kooyumi.pixelgrav.com` and `clued.pixelgrav.com` are no longer entry points and are being retired in rename batch B8-I; until then their issuers/resources remain separate technical identities, and moving a client to `whimwren.com` does not migrate their credentials or Bindings.
 
 ChatGPT/Sites publishing surfaces are separate targets. A successful Sites build or preview must not be used as evidence that the production Worker, Supabase migrations, secrets or bindings were changed.
 
