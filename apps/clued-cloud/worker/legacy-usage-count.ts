@@ -3,10 +3,11 @@
 // 日志失败绝不影响行为（native-read-trace.ts:41 模式）。随 B8-G/H/I 删除一起删掉。
 import { LEGACY_TOOL_PREFIX, isKnownLegacyToolName } from "./tool-names";
 
-// B8-I 第一步停用了 clued.pixelgrav.com、kooyomi.com 两个域名和 beamingface、dev.beamingface 两个 web 来源，
-// 它们不再计数。只剩第二步才删的 kooyumi.pixelgrav.com（wrangler.production.jsonc 路由、备用 OAuth 来源、web 来源）。
-const LEGACY_HOSTS = new Set(["kooyumi.pixelgrav.com"]);
-const LEGACY_ORIGINS = new Set(["https://kooyumi.pixelgrav.com"]);
+// B8-I 第一步停用了 clued.pixelgrav.com、kooyomi.com 两个域名和 beamingface、dev.beamingface 两个 web 来源；
+// 第二步停用了 kooyumi.pixelgrav.com（路由和 web 来源删除，备用 OAuth 槽位停放）。停用的都不再计数，两个集合因此为空，
+// 旧域名流量计数不再产生日志。函数和调用点先留着（最小改动），随 B8-I 收尾整体删掉。
+const LEGACY_HOSTS = new Set<string>();
+const LEGACY_ORIGINS = new Set<string>();
 
 function emit(fields: Record<string, string>) {
   try { console.warn(JSON.stringify({ ...fields, at: new Date().toISOString() })); }
@@ -23,8 +24,8 @@ export function countLegacyToolNameUse(rawName: unknown, entry: "mcp_tools_call"
 
 // B8-H 删了两个旧服务路径，legacy_served_path 计数随之删除（旧路径现按未知路径 404）。
 
-// 老域名流量里混着自家调用（CI 节点续期、确认页、OAuth 签发方都可能还在 kooyumi），
-// 删 B8-I 第二步前要先把它们迁走。记一个固定的分类，不记原路径：唤醒路径同 owner-notify.ts 的 OWNER_NOTIFY_WAKE_PATH。
+// 老域名流量里混着自家调用（CI 节点续期、确认页、OAuth 签发方），B8-I 第二步删路由前要先把它们迁走。
+// 记一个固定的分类，不记原路径：唤醒路径同 owner-notify.ts 的 OWNER_NOTIFY_WAKE_PATH。
 const OWNER_NOTIFY_WAKE_PATH = "/api/owner-notify/wake";
 
 function routeClass(pathname: string):

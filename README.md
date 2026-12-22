@@ -21,7 +21,7 @@ Whimwren 是一个让人发现有趣内容、好用应用和新玩法的数字�
 - 网站与 Connect 入口：<https://whimwren.com> · <https://whimwren.com/connect>；开发域名：<https://dev.whimwren.com>。kooyomi.com、beamingface.com、dev.beamingface.com 已不再作为入口。
 - Whimwren Skill：[Skill 入口](./skills/whimwren/SKILL.md) · [安装与更新说明](./skills/README.md)。供支持 Skill 的 Agent 读取和维护经授权的个人与项目上下文，也用于 Whimwren 的开发与维护；技术兼容名称仍为 `clued`。
 - 使用 Skill 前，先在客户端连接 Whimwren MCP 并完成授权，再启用 Skill。Skill 提供操作指引；安装 Skill 本身不会建立 MCP 连接、创建账户或增加访问权限。
-- MCP/OAuth 入口：`https://whimwren.com/mcp`。旧域名 `kooyomi.com`、`clued.pixelgrav.com` 已停用；`kooyumi.pixelgrav.com` 不再作为入口，在改名 B8-I 第二步撤下前继续可用；旧域上的既有连接改连新入口要走客户端正常 OAuth，不迁移旧 resource、issuer 和 Binding，不复制旧 token。
+- MCP/OAuth 入口：`https://whimwren.com/mcp`。旧域名 `kooyomi.com`、`clued.pixelgrav.com`、`kooyumi.pixelgrav.com` 均已停用（改名 B8-I）；旧域上的既有连接改连新入口要走客户端正常 OAuth，不迁移旧 resource、issuer 和 Binding，不复制旧 token。
 - 产品运行时通过正式的 App / Web / Agent / MCP 入口访问 Whimwren 服务。
 - Git/GitHub 仅参与开发、验证、构建、发布与治理，不作为普通用户请求中转层或产品可用性的前提。
 
