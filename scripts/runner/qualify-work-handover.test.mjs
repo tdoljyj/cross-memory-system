@@ -10,7 +10,7 @@ import {COMPONENT_VERSION as QUALIFIER_COMPONENT_VERSION,ACCEPTED_HOOK_SOURCES,a
 const directory=path.dirname(fileURLToPath(import.meta.url));
 const repository=path.resolve(directory,'../..');
 const probe=path.join(directory,'qualify-work-handover.mjs');
-const configuration=path.join(repository,'apps/clued-cloud/app/supabase-public-config.ts');
+const configuration=path.join(repository,'apps/whimwren-cloud/app/supabase-public-config.ts');
 const execute=args=>spawnSync(process.execPath,[probe,...args,'--public-config',configuration],
   {encoding:'utf8',timeout:20000});
 

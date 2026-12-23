@@ -86,14 +86,14 @@ test("namespace visibility scopes are shared, and none of drive or drive.metadat
 
 test("CI drift: scope URL literals appear only in the scope modules, the pilot credential, tests and prose", () => {
   const root = fileURLToPath(new URL("../../../", import.meta.url));
-  const allowed = new Set(["apps/clued-cloud/worker/storage-google-scopes.ts", "kernel/host/resource-center-google-scopes.mjs",
+  const allowed = new Set(["apps/whimwren-cloud/worker/storage-google-scopes.ts", "kernel/host/resource-center-google-scopes.mjs",
     // Local pilot Host credential (StorageNormalUse §2.2 item 5 "本机试点凭据文件").
     "kernel/host/resource-center-google-drive-credential.mjs"]);
-  const permitted = file => allowed.has(file) || file.startsWith("apps/clued-cloud/tests/") ||
+  const permitted = file => allowed.has(file) || file.startsWith("apps/whimwren-cloud/tests/") ||
     (/^(development|docs)\//.test(file) && file.endsWith(".md"));
   const files = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 })
     .split("\0").filter(file => file && /\.(?:[cm]?[jt]sx?|json|sql|py|ps1|sh|toml|ya?ml|html)$/.test(file));
-  assert.ok(files.includes("apps/clued-cloud/worker/storage-google-oauth.ts"), "the scan sees Worker sources");
+  assert.ok(files.includes("apps/whimwren-cloud/worker/storage-google-oauth.ts"), "the scan sees Worker sources");
   const offenders = [];
   for (const file of files) {
     let text;

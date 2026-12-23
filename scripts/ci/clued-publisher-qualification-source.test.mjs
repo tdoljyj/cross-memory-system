@@ -9,7 +9,7 @@ import {roleDefinitionDigest,workflowBlob,compileRegisteredWorkflow} from './clu
 import {gateFindings} from './clued-work-admission.mjs';
 import {ciWorkflows} from './clued-merge-slot-ci.mjs';
 import {boundWorkflowCatalog} from './clued-gated-proof-runtime.mjs';
-const yaml=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url))('yaml');
+const yaml=createRequire(new URL('../../apps/whimwren-cloud/package.json',import.meta.url))('yaml');
 const parseYaml=text=>{const d=yaml.parseDocument(text,{uniqueKeys:true});if(d.errors.length)throw d.errors[0];return d.toJS({maxAliasCount:0});};
 const actual=JSON.parse(fs.readFileSync(new URL('./clued-publisher-qualification-sources.json',import.meta.url),'utf8'));
 const roles=value=>Object.keys(value.jobs).sort().map(job_id=>({job_id,definition_sha256:roleDefinitionDigest(value.jobs[job_id])}));

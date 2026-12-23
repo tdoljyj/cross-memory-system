@@ -95,7 +95,7 @@ test('a name missing on the new Worker fails the read-back and the error carries
 });
 
 test('wrangler runs under $CLUED_NODE_BIN and the lockfile cli.js, never through npx', () => {
-  const cli = path.join('apps', 'clued-cloud', 'node_modules', 'wrangler', 'wrangler-dist', 'cli.js');
+  const cli = path.join('apps', 'whimwren-cloud', 'node_modules', 'wrangler', 'wrangler-dist', 'cli.js');
   const calls = [];
   const spawn = (bin, argv, options) => { calls.push({ bin, argv, options }); return { status: 0, stdout: '', stderr: '' }; };
   wrangler(['secret', 'list', '--name', 'whimwren-cloud'], { env: { CLUED_NODE_BIN: '/opt/node/bin/node' }, input: 'v', spawn });
