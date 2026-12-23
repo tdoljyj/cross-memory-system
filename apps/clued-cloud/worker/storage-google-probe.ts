@@ -7,6 +7,7 @@ import { createStorageCredentialVault, type StorageCredentialContext, type Stora
 import type { StorageDemandResult } from "./storage-demand-refresh";
 import { createStorageFetch } from "./storage-fetch";
 import { scopeProfile } from "./storage-google-scopes";
+import { contractIs } from "./contract-id";
 
 type Data = Record<string, unknown>;
 const object = (v: unknown): v is Data => !!v && typeof v === "object" && !Array.isArray(v);
@@ -36,7 +37,7 @@ const objectReasons = new Set(["DIRECTORY_NOT_APP_AUTHORIZED", "DIRECTORY_APP_AU
 function safeDirectoryDiagnostic(error: unknown, layout: unknown): Data | null {
   const report: unknown = googleDriveDirectoryDiagnostic(error);
   if (!object(report) || !object(layout) || !Array.isArray(layout.directories) ||
-    report.contract !== "clued.storage-directory-diagnostic/1" ||
+    !contractIs(report.contract, "clued.storage-directory-diagnostic/1") ||
     report.total_directories !== layout.directories.length || report.checked_directories !== report.total_directories ||
     !Number.isSafeInteger(report.total_directories) || Number(report.total_directories)<1 || Number(report.total_directories)>1024 ||
     !Number.isSafeInteger(report.failed_directories) || Number(report.failed_directories)<1 || Number(report.failed_directories)>Number(report.total_directories) ||

@@ -337,6 +337,19 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      # Whimwren 改名 B5-T2 过渡：云端应用目录 apps/whimwren-cloud 在就用它，否则用 apps/clued-cloud（挪动前后都能跑）。
+      - name: Resolve cloud app directory
+        timeout-minutes: 1
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        shell: bash
+        run: |
+          if [ -d apps/whimwren-cloud ]; then cloud_app=apps/whimwren-cloud; else cloud_app=apps/clued-cloud; fi
+          echo "CLOUD_APP=$cloud_app" >> "$GITHUB_ENV"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.21.0
@@ -362,19 +375,19 @@ jobs:
       - name: Placement and renderer fixtures
         run: |
           python3 -I -B -m unittest discover -s scripts/ci -p test_check_contract_placement.py -v
-          node --test apps/clued-cloud/tests/agent-contract-bootstrap.test.mjs
+          node --test "$CLOUD_APP/tests/agent-contract-bootstrap.test.mjs"
       # contract-placement.yml installs esbuild alone with npm install; here the one install entry (ci-deps.mjs) installs
       # the application's lockfile, which pins the same esbuild 0.28.1, and the bundle is built with it.
       - name: Build actual public bootstrap
         env:
           CANDIDATE: ${{ github.sha }}
         run: |
-          node scripts/ci/ci-deps.mjs install apps/clued-cloud
-          node apps/clued-cloud/node_modules/esbuild/bin/esbuild apps/clued-cloud/worker/continuity.ts \
+          node scripts/ci/ci-deps.mjs install "$CLOUD_APP"
+          node "$CLOUD_APP/node_modules/esbuild/bin/esbuild" "$CLOUD_APP/worker/continuity.ts" \
             --bundle --platform=node --format=esm --external:js-tiktoken/* \
             --define:__CLUED_BUILD_SHA__="\"$CANDIDATE\"" --outfile="$RUNNER_TEMP/contract-bootstrap.mjs"
       - name: Render all actual and synthetic contract parts
-        run: node apps/clued-cloud/scripts/render-agent-contract-budget.mjs --worker-module "$RUNNER_TEMP/contract-bootstrap.mjs" --output "$RUNNER_TEMP/contract-responses.json"
+        run: node "$CLOUD_APP/scripts/render-agent-contract-budget.mjs" --worker-module "$RUNNER_TEMP/contract-bootstrap.mjs" --output "$RUNNER_TEMP/contract-responses.json"
       - name: Enforce placement and one-time production gate
         env:
           CANDIDATE: ${{ github.sha }}
@@ -535,7 +548,21 @@ jobs:
         with:
           node-version: 24.21.0
           cache: npm
-          cache-dependency-path: candidate/apps/clued-cloud/package-lock.json
+          cache-dependency-path: candidate/apps/*-cloud/package-lock.json
+      # Whimwren 改名 B5-T2 过渡：云端应用目录 apps/whimwren-cloud 在就用它，否则用 apps/clued-cloud（挪动前后都能跑）。
+      - name: Resolve cloud app directory
+        timeout-minutes: 1
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        working-directory: candidate
+        shell: bash
+        run: |
+          if [ -d apps/whimwren-cloud ]; then cloud_app=apps/whimwren-cloud; else cloud_app=apps/clued-cloud; fi
+          echo "CLOUD_APP=$cloud_app" >> "$GITHUB_ENV"
       # REVIEW-k7b-20261203 4: the base is resolved by the one ci-base.mjs rule (this file's gitleaks job's step), never
       # set by a step's env; later steps read CI_BASE_SHA from GITHUB_ENV.
       - name: Resolve push baseline before loading trusted commands
@@ -647,8 +674,8 @@ jobs:
           npm_config_logs_dir: ${{ runner.temp }}/clued-npm-debug-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
         # The one install entry (ci-deps.mjs) installs the lockfile; the embedded PostgreSQL binary is then rebuilt in place.
         run: |
-          node scripts/ci/ci-deps.mjs install apps/clued-cloud
-          cd apps/clued-cloud
+          node scripts/ci/ci-deps.mjs install "$CLOUD_APP"
+          cd "$CLOUD_APP"
           timeout --signal=TERM --kill-after=15s 2m npm rebuild @embedded-postgres/linux-x64
       - name: Run the affected files
         shell: bash

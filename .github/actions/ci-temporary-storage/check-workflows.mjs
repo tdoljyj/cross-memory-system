@@ -15,7 +15,12 @@ export const APPLICATION_WORKFLOWS = [
   "public-mcp-behavior.yml",
 ];
 
-const require = createRequire(new URL("../../../apps/clued-cloud/package.json", import.meta.url));
+// Whimwren 改名 B5-T2 过渡：云端应用目录挪动前后都能找到 yaml 依赖。
+const cloudPackage = ["whimwren-cloud", "clued-cloud"]
+  .map((dir) => new URL(`../../../apps/${dir}/package.json`, import.meta.url))
+  .find((url) => { try { return lstatSync(url).isFile(); } catch { return false; } }) ??
+  new URL("../../../apps/clued-cloud/package.json", import.meta.url);
+const require = createRequire(cloudPackage);
 const { parse } = require("yaml");
 const TEMP_COMMAND = /(?:\bnpm\s+(?:ci|install|run)\b|\bnpx(?:\s|$)|\bnode\s+--test\b)/;
 

@@ -35,6 +35,29 @@ spec = importlib.util.spec_from_file_location('reviewed_gitleaks', ROOT / 'scrip
 reviewed = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(reviewed)
 
+# B8 rename: .gitleaks.toml now carries the Whimwren markers and title. reviewed.PREFIX and
+# reviewed.COUNT_PREFIX stay the canonical (old) names that record_lines()/count_lines() map
+# every accepted marker to, so pinned record-line digests and comparisons with older configs
+# from history use canonical lines; edits of the raw config keep the marker the edited line has.
+
+
+def marker(line):
+    """The accepted finding or count marker that a raw config line starts with."""
+    return next(p for p in (*reviewed.PREFIXES, *reviewed.COUNT_PREFIXES) if line.startswith(p))
+
+
+def count_line(text):
+    """The one raw reviewed-count line of a config, under whichever accepted marker it has."""
+    return next(line for line in text.splitlines() if line.startswith(reviewed.COUNT_PREFIXES))
+
+
+def detection_policy(text):
+    """The parsed config with its accepted title read as the base title (the rename changed only the title)."""
+    parsed = reviewed.tomllib.loads(text)
+    if parsed.get('title') not in reviewed.CONFIG_TITLES:
+        raise AssertionError('unaccepted config title')
+    return dict(parsed, title=reviewed.BASE_CONFIG['title'])
+
 
 class ReviewedArtifactDigestTests(unittest.TestCase):
     @classmethod
@@ -157,7 +180,7 @@ class FinalEvidenceArtifactDigestTests(unittest.TestCase):
             reviewed.parse_records(changed)
 
     def test_different_final_reason_is_rejected(self):
-        row = next(line for line in self.config.splitlines() if line.startswith(reviewed.PREFIX)
+        row = next(line for line in self.config.splitlines() if line.startswith(reviewed.PREFIXES)
                    and reviewed.FINAL_EVIDENCE_COMMIT in line)
         for substitute in [row.replace('ARTIFACT_DIGEST', 'API_BUNDLE_DIGEST'),
                            row.replace('generic-api-key', 'sourcegraph-access-token').replace('ARTIFACT_DIGEST', 'GIT_OBJECT_METADATA')]:
@@ -166,9 +189,10 @@ class FinalEvidenceArtifactDigestTests(unittest.TestCase):
                     reviewed.parse_records(self.config.replace(row, substitute, 1))
 
     def test_changed_registry_count_is_rejected(self):
-        row = next(line for line in self.config.splitlines() if line.startswith(reviewed.PREFIX)
+        row = next(line for line in self.config.splitlines() if line.startswith(reviewed.PREFIXES)
                    and reviewed.FINAL_EVIDENCE_COMMIT in line)
-        for changed in [self.config.replace('# clued-reviewed-count: 737', '# clued-reviewed-count: 736'),
+        count = count_line(self.config)
+        for changed in [self.config.replace(count, marker(count) + '736'),
                         self.config.replace(row + '\n', '', 1), self.config + row + '\n']:
             with self.subTest():
                 with self.assertRaisesRegex(ValueError, 'Reviewed finding count changed'):
@@ -264,7 +288,7 @@ class ExactPathFindingTests(unittest.TestCase):
     def setUpClass(cls):
         cls.config = (ROOT / '.gitleaks.toml').read_text(encoding='utf-8')
         cls.rows = {path: next(line for line in cls.config.splitlines()
-                               if line.startswith(reviewed.PREFIX) and f':{path}:' in line)
+                               if line.startswith(reviewed.PREFIXES) and f':{path}:' in line)
                     for path in reviewed.EXACT_PATH_FINDINGS}
 
     def test_exact_paths_are_admitted_only_at_their_pinned_identity(self):
@@ -349,7 +373,7 @@ class PatchGitObjectMetadataTests(unittest.TestCase):
 
     def test_patch_registry_identity_is_exact(self):
         fingerprint = f'{reviewed.PATCH_DOCUMENT_COMMIT}:{reviewed.PATCH_DOCUMENT_PATH}:sourcegraph-access-token:46'
-        row = next(line for line in self.config.splitlines() if line.startswith(reviewed.PREFIX) and fingerprint in line)
+        row = next(line for line in self.config.splitlines() if line.startswith(reviewed.PREFIXES) and fingerprint in line)
         changes = [row.replace(reviewed.PATCH_DOCUMENT_COMMIT, '0' * 40),
                    row.replace(reviewed.PATCH_DOCUMENT_PATH, reviewed.PATCH_DOCUMENT_PATH + '.other'),
                    row.replace(reviewed.PATCH_DOCUMENT_PATH, 'work/other.patch'),
@@ -440,16 +464,16 @@ class SchedulingExactFixtureTests(unittest.TestCase):
 
     def rows(self, text=None):
         return [line for line in (self.config if text is None else text).splitlines()
-                if line.startswith(reviewed.PREFIX)]
+                if line.startswith(reviewed.PREFIXES)]
 
     def test_only_three_exact_additions_preserve_every_legacy_record_byte(self):
         records = reviewed.parse_records(self.config)
         self.assertEqual(len(records), reviewed.EXPECTED_COUNT)
-        self.assertEqual(self.rows()[:726], self.rows(self.old_config))
-        self.assertEqual(hashlib.sha256(('\n'.join(self.rows()[:726]) + '\n').encode()).hexdigest(),
+        self.assertEqual(reviewed.record_lines(self.config)[:726], reviewed.record_lines(self.old_config))
+        self.assertEqual(hashlib.sha256(('\n'.join(reviewed.record_lines(self.config)[:726]) + '\n').encode()).hexdigest(),
                          reviewed.LEGACY_RECORD_LINES_SHA256)
-        self.assertEqual(reviewed.tomllib.loads(self.config), reviewed.BASE_CONFIG)
-        self.assertEqual(reviewed.tomllib.loads(self.config), reviewed.tomllib.loads(self.old_config))
+        self.assertEqual(detection_policy(self.config), reviewed.BASE_CONFIG)
+        self.assertEqual(detection_policy(self.config), detection_policy(self.old_config))
         self.assertEqual({r['fingerprint'] for r in records[726:729]}, set(reviewed.SCHEDULING_FINDINGS))
         self.assertEqual(sum(':private-key:' in r['fingerprint'] for r in records), 1)
         self.assertTrue(all(re.fullmatch(r'[a-f0-9]{40}:[^:]+:[^:]+:[1-9][0-9]*', r['fingerprint'])
@@ -457,7 +481,7 @@ class SchedulingExactFixtureTests(unittest.TestCase):
 
     def test_commit_path_rule_line_and_classification_are_not_transferable(self):
         for row in self.rows()[726:729]:
-            value = json.loads(row[len(reviewed.PREFIX):])
+            value = json.loads(row[len(marker(row)):])
             commit, path, rule, line = value['fingerprint'].split(':')
             mutations = [dict(value, fingerprint=':'.join(['0' * 40, path, rule, line])),
                          dict(value, fingerprint=':'.join([commit, 'apps/clued-cloud/tests/other.mjs', rule, line])),
@@ -465,19 +489,19 @@ class SchedulingExactFixtureTests(unittest.TestCase):
                          dict(value, fingerprint=':'.join([commit, path, 'unreviewed-rule', line])),
                          dict(value, kinds=['ARTIFACT_DIGEST']), dict(value, kinds=['FAKE_MARKER_KIND'])]
             for changed in mutations:
-                replacement = reviewed.PREFIX + json.dumps(changed, separators=(',', ':'))
+                replacement = marker(row) + json.dumps(changed, separators=(',', ':'))
                 with self.subTest(fingerprint=value['fingerprint'], changed=changed), self.assertRaises(ValueError):
                     reviewed.parse_records(self.config.replace(row, replacement, 1))
 
     def test_duplicate_deleted_legacy_fourth_or_rewritten_legacy_record_is_rejected(self):
         rows = self.rows()
-        fourth = reviewed.PREFIX + json.dumps({'fingerprint': '0' * 40 + ':work/other.txt:generic-api-key:1',
+        fourth = marker(rows[0]) + json.dumps({'fingerprint': '0' * 40 + ':work/other.txt:generic-api-key:1',
                                                'kinds': ['ARTIFACT_DIGEST']}, separators=(',', ':'))
         changes = [self.config.replace(rows[-1], rows[-2], 1),
                    self.config.replace(rows[0] + '\n', '', 1),
                    self.config.replace(rows[0], fourth, 1),
                    self.config.replace(rows[0], rows[0].replace(':', ': ', 1), 1),
-                   self.config.replace('# clued-reviewed-count: 737', '# clued-reviewed-count: 738') + fourth + '\n']
+                   self.config.replace(count_line(self.config), marker(count_line(self.config)) + '738') + fourth + '\n']
         for changed in changes:
             with self.subTest(), self.assertRaises(ValueError):
                 reviewed.parse_records(changed)
@@ -556,21 +580,21 @@ class RoleProbeExactTokenTests(unittest.TestCase):
 
     def rows(self, text=None):
         return [line for line in (self.config if text is None else text).splitlines()
-                if line.startswith(reviewed.PREFIX)]
+                if line.startswith(reviewed.PREFIXES)]
 
     def test_only_one_exact_addition_preserves_every_prior_record_byte(self):
         records = reviewed.parse_records(self.config)
         self.assertEqual(len(records), reviewed.EXPECTED_COUNT)
-        self.assertEqual(self.rows()[:729], self.rows(self.old_config))
-        self.assertEqual(hashlib.sha256(('\n'.join(self.rows()[:729]) + '\n').encode()).hexdigest(),
+        self.assertEqual(reviewed.record_lines(self.config)[:729], reviewed.record_lines(self.old_config))
+        self.assertEqual(hashlib.sha256(('\n'.join(reviewed.record_lines(self.config)[:729]) + '\n').encode()).hexdigest(),
                          reviewed.PRIOR_RECORD_LINES_SHA256)
-        self.assertEqual(reviewed.tomllib.loads(self.config), reviewed.tomllib.loads(self.old_config))
+        self.assertEqual(detection_policy(self.config), detection_policy(self.old_config))
         self.assertEqual([r['fingerprint'] for r in records[729:730]], [self.FINGERPRINT])
         self.assertEqual(records[729]['kinds'], ['SYNTHETIC_ROLE_PROBE_TOKEN'])
 
     def test_commit_path_rule_line_and_classification_are_not_transferable(self):
         row = self.rows()[729]
-        value = json.loads(row[len(reviewed.PREFIX):])
+        value = json.loads(row[len(marker(row)):])
         commit, path, rule, line = value['fingerprint'].split(':')
         mutations = [dict(value, fingerprint=':'.join(['0' * 40, path, rule, line])),
                      dict(value, fingerprint=':'.join([commit, 'work/independent-ci-resident-v1/test/other.test.mjs', rule, line])),
@@ -578,7 +602,7 @@ class RoleProbeExactTokenTests(unittest.TestCase):
                      dict(value, fingerprint=':'.join([commit, path, 'private-key', line])),
                      dict(value, kinds=['SYNTHETIC_TEST_TOKEN']), dict(value, kinds=['ARTIFACT_DIGEST'])]
         for changed in mutations:
-            replacement = reviewed.PREFIX + json.dumps(changed, separators=(',', ':'))
+            replacement = marker(row) + json.dumps(changed, separators=(',', ':'))
             with self.subTest(changed=changed), self.assertRaises(ValueError):
                 reviewed.parse_records(self.config.replace(row, replacement, 1))
         borrowed = self.rows()[0].replace('"kinds":["', '"kinds":["SYNTHETIC_ROLE_PROBE_TOKEN","', 1)
@@ -857,20 +881,20 @@ class HistoricalD94ExactTwinTests(unittest.TestCase):
         cls.data = cls.policy.load(ROOT)
 
     def rows(self, text=None):
-        return [line for line in (self.config if text is None else text).splitlines() if line.startswith(reviewed.PREFIX)]
+        return [line for line in (self.config if text is None else text).splitlines() if line.startswith(reviewed.PREFIXES)]
 
     def test_exactly_one_record_is_appended_and_the_732_bytes_are_preserved(self):
         records = reviewed.parse_records(self.config)
         self.assertEqual(len(records), reviewed.EXPECTED_COUNT)
-        self.assertEqual(self.rows()[:732], self.rows(self.old_config))
-        self.assertEqual(len(self.rows(self.old_config)), 732)
-        self.assertEqual(hashlib.sha256(('\n'.join(self.rows()[:732]) + '\n').encode()).hexdigest(),
+        self.assertEqual(reviewed.record_lines(self.config)[:732], reviewed.record_lines(self.old_config))
+        self.assertEqual(len(reviewed.record_lines(self.old_config)), 732)
+        self.assertEqual(hashlib.sha256(('\n'.join(reviewed.record_lines(self.config)[:732]) + '\n').encode()).hexdigest(),
                          reviewed.PRIOR_732_RECORD_LINES_SHA256)
         self.assertEqual([r['fingerprint'] for r in records[732:733]], [self.FINGERPRINT])
         self.assertEqual(records[732]['kinds'], [self.policy.KIND])
         self.assertEqual(set(self.policy.FINDINGS), set(self.policy.FINDINGS_CC353) | {self.FINGERPRINT})
-        self.assertEqual(reviewed.tomllib.loads(self.config), reviewed.tomllib.loads(self.old_config))
-        self.assertEqual(reviewed.tomllib.loads(self.config), reviewed.BASE_CONFIG)
+        self.assertEqual(detection_policy(self.config), detection_policy(self.old_config))
+        self.assertEqual(detection_policy(self.config), reviewed.BASE_CONFIG)
 
     def test_the_twin_line_is_byte_identical_and_the_pinned_history_proof_passes(self):
         for fingerprint in self.policy.FINDINGS:
@@ -881,7 +905,7 @@ class HistoricalD94ExactTwinTests(unittest.TestCase):
 
     def test_commit_path_rule_line_and_kind_are_not_transferable(self):
         row = self.rows()[732]
-        value = json.loads(row[len(reviewed.PREFIX):])
+        value = json.loads(row[len(marker(row)):])
         commit, path, rule, line = value['fingerprint'].split(':')
         mutations = [dict(value, fingerprint=':'.join(['0' * 40, path, rule, line])),
                      dict(value, fingerprint=':'.join([commit, 'other/' + path, rule, line])),
@@ -889,7 +913,7 @@ class HistoricalD94ExactTwinTests(unittest.TestCase):
                      dict(value, fingerprint=':'.join([commit, path, 'generic-api-key', line])),
                      dict(value, kinds=['SYNTHETIC_TEST_TOKEN']), dict(value, kinds=['ARTIFACT_DIGEST'])]
         for changed in mutations:
-            replacement = reviewed.PREFIX + json.dumps(changed, separators=(',', ':'))
+            replacement = marker(row) + json.dumps(changed, separators=(',', ':'))
             with self.subTest(changed=changed), self.assertRaises(ValueError):
                 reviewed.parse_records(self.config.replace(row, replacement, 1))
 
@@ -899,7 +923,7 @@ class HistoricalD94ExactTwinTests(unittest.TestCase):
                             '8ea4da401cf09bbb4b98244e9a69f57ab2db32e3:scripts/ci/clued-gated-proof-profiles.json:curl-auth-user:3829',
                             'e14db5764a67a927b27371fa3b568287671de4a3:scripts/ci/clued-gated-proof-profiles.json:curl-auth-user:3829',
                             '59fff5419bcfe83be00a091e96d49e4186cb4bad:scripts/ci/clued-gated-proof-profiles.json:curl-auth-user:3829']:
-            replacement = reviewed.PREFIX + json.dumps({'fingerprint': fingerprint, 'kinds': [self.policy.KIND]}, separators=(',', ':'))
+            replacement = marker(row) + json.dumps({'fingerprint': fingerprint, 'kinds': [self.policy.KIND]}, separators=(',', ':'))
             with self.subTest(fingerprint=fingerprint), self.assertRaises(ValueError):
                 reviewed.parse_records(self.config.replace(row, replacement, 1))
             with self.subTest(extra=fingerprint), self.assertRaises(ValueError):
@@ -921,8 +945,8 @@ class HistoricalD94ExactTwinTests(unittest.TestCase):
     def test_the_prior_732_bytes_are_enforced_even_when_the_record_set_is_unchanged(self):
         rows = self.rows()
         swapped = self.config.replace(rows[730] + chr(10) + rows[731], rows[731] + chr(10) + rows[730], 1)
-        keys = json.loads(rows[731][len(reviewed.PREFIX):])
-        reordered = self.config.replace(rows[731], reviewed.PREFIX + json.dumps({'kinds': keys['kinds'], 'fingerprint': keys['fingerprint']}, separators=(',', ':')), 1)
+        keys = json.loads(rows[731][len(marker(rows[731])):])
+        reordered = self.config.replace(rows[731], marker(rows[731]) + json.dumps({'kinds': keys['kinds'], 'fingerprint': keys['fingerprint']}, separators=(',', ':')), 1)
         for changed in (swapped, reordered):
             self.assertNotEqual(changed, self.config)
             with self.subTest(), self.assertRaises(ValueError):
@@ -946,35 +970,35 @@ class PublicRecoveryBatchKeyTests(unittest.TestCase):
                                 reviewed.PUBLIC_BATCH_COMMIT + ':' + reviewed.PUBLIC_BATCH_PATH], cwd=ROOT).decode()
 
     def test_one_exact_addition_preserves_original733_record_bytes_and_default_rules(self):
-        rows = [line for line in self.config.splitlines() if line.startswith(reviewed.PREFIX)]
+        rows = reviewed.record_lines(self.config)  # canonical lines: the pinned digest names the records, not the marker
         records = reviewed.parse_records(self.config)
         self.assertEqual(len(records), reviewed.EXPECTED_COUNT)
         self.assertEqual(hashlib.sha256(('\n'.join(rows[:733]) + '\n').encode()).hexdigest(),
                          reviewed.ORIGINAL_733_RECORD_LINES_SHA256)
         self.assertEqual(records[733:734], [{'fingerprint': reviewed.PUBLIC_BATCH_FINGERPRINT,
                                           'kinds': [reviewed.PUBLIC_BATCH_KIND]}])
-        self.assertEqual(reviewed.tomllib.loads(self.config), reviewed.BASE_CONFIG)
+        self.assertEqual(detection_policy(self.config), reviewed.BASE_CONFIG)
 
     def test_commit_path_rule_line_kind_and_borrowed_kind_are_not_transferable(self):
-        row = [line for line in self.config.splitlines() if line.startswith(reviewed.PREFIX)][733]
-        record = json.loads(row[len(reviewed.PREFIX):])
+        row = [line for line in self.config.splitlines() if line.startswith(reviewed.PREFIXES)][733]
+        record = json.loads(row[len(marker(row)):])
         commit, path, rule, line = reviewed.PUBLIC_BATCH_FINGERPRINT.split(':')
         for fp in [':'.join(['0' * 40, path, rule, line]), ':'.join([commit, path + '.other', rule, line]),
                    ':'.join([commit, path, rule, '41']), ':'.join([commit, path, 'private-key', line])]:
             with self.subTest(), self.assertRaises(ValueError):
-                reviewed.parse_records(self.config.replace(row, reviewed.PREFIX + json.dumps(dict(record, fingerprint=fp))))
+                reviewed.parse_records(self.config.replace(row, marker(row) + json.dumps(dict(record, fingerprint=fp))))
             with self.subTest(), self.assertRaises(ValueError):
                 reviewed.verify_public_batch_key(ROOT, fp, self.blob)
         changed = dict(record, kinds=['ARTIFACT_DIGEST'])
         with self.assertRaises(ValueError):
-            reviewed.parse_records(self.config.replace(row, reviewed.PREFIX + json.dumps(changed)))
-        old = [line for line in self.config.splitlines() if line.startswith(reviewed.PREFIX)][0]
-        value = json.loads(old[len(reviewed.PREFIX):]); value['kinds'] = [reviewed.PUBLIC_BATCH_KIND]
+            reviewed.parse_records(self.config.replace(row, marker(row) + json.dumps(changed)))
+        old = [line for line in self.config.splitlines() if line.startswith(reviewed.PREFIXES)][0]
+        value = json.loads(old[len(marker(old)):]); value['kinds'] = [reviewed.PUBLIC_BATCH_KIND]
         with self.assertRaises(ValueError):
-            reviewed.parse_records(self.config.replace(old, reviewed.PREFIX + json.dumps(value)))
+            reviewed.parse_records(self.config.replace(old, marker(old) + json.dumps(value)))
 
     def test_deleted_duplicate_extra_reordered_or_rewritten_record_is_rejected(self):
-        rows = [line for line in self.config.splitlines() if line.startswith(reviewed.PREFIX)]
+        rows = [line for line in self.config.splitlines() if line.startswith(reviewed.PREFIXES)]
         for text in [self.config.replace(rows[733] + '\n', '').replace('count: 737', 'count: 736'),
                      self.config.replace(rows[733], rows[732]),
                      self.config.replace('count: 737', 'count: 738') + rows[733] + '\n',
@@ -1025,12 +1049,12 @@ class ExactIntegrityMetadataTests(unittest.TestCase):
 
     def test_only_three_exact_additions_preserve_all734_record_lines_and_detection(self):
         records = reviewed.parse_records(self.config)
-        rows = [line for line in self.config.splitlines() if line.startswith(reviewed.PREFIX)]
+        rows = reviewed.record_lines(self.config)  # canonical lines: the pinned digest names the records, not the marker
         self.assertEqual(len(records), 737)
         self.assertEqual(hashlib.sha256(('\n'.join(rows[:734]) + '\n').encode()).hexdigest(),
                          reviewed.ORIGINAL_734_RECORD_LINES_SHA256)
         self.assertEqual([record['fingerprint'] for record in records[734:]], list(reviewed.INTEGRITY_FINDINGS))
-        self.assertEqual(reviewed.tomllib.loads(self.config), reviewed.BASE_CONFIG)
+        self.assertEqual(detection_policy(self.config), reviewed.BASE_CONFIG)
 
     def test_current_metadata_names_do_not_mislabel_digests_as_credentials(self):
         tree = ast.parse((ROOT / 'scripts/ci/reviewed_gitleaks.py').read_text(encoding='utf-8'))
@@ -1044,9 +1068,9 @@ class ExactIntegrityMetadataTests(unittest.TestCase):
             reviewed.verify_integrity_metadata(ROOT, fingerprint, self.text)
 
     def test_exact_identity_and_kind_cannot_transfer_or_be_borrowed(self):
-        rows = [line for line in self.config.splitlines() if line.startswith(reviewed.PREFIX)]
+        rows = [line for line in self.config.splitlines() if line.startswith(reviewed.PREFIXES)]
         for row in rows[734:]:
-            original = json.loads(row[len(reviewed.PREFIX):]); commit, path, rule, line = original['fingerprint'].split(':')
+            original = json.loads(row[len(marker(row)):]); commit, path, rule, line = original['fingerprint'].split(':')
             alternatives = [dict(original, fingerprint=':'.join(['0' * 40, path, rule, line])),
                             dict(original, fingerprint=':'.join([commit, 'other/' + path, rule, line])),
                             dict(original, fingerprint=':'.join([commit, path, rule, str(int(line)+1)])),
@@ -1054,15 +1078,15 @@ class ExactIntegrityMetadataTests(unittest.TestCase):
                             dict(original, kinds=['ARTIFACT_DIGEST'])]
             for value in alternatives:
                 with self.subTest(), self.assertRaises(ValueError):
-                    reviewed.parse_records(self.config.replace(row, reviewed.PREFIX + json.dumps(value)))
+                    reviewed.parse_records(self.config.replace(row, marker(row) + json.dumps(value)))
             changed = original['fingerprint'].replace(commit, '0' * 40)
             with self.assertRaises(ValueError): reviewed.verify_integrity_metadata(ROOT, changed, self.text)
-        first = json.loads(rows[0][len(reviewed.PREFIX):]); first['kinds'] = [reviewed.INTEGRITY_KIND]
+        first = json.loads(rows[0][len(marker(rows[0])):]); first['kinds'] = [reviewed.INTEGRITY_KIND]
         with self.assertRaises(ValueError):
-            reviewed.parse_records(self.config.replace(rows[0], reviewed.PREFIX + json.dumps(first)))
+            reviewed.parse_records(self.config.replace(rows[0], marker(rows[0]) + json.dumps(first)))
 
     def test_removed_duplicate_extra_or_reordered_records_are_rejected(self):
-        rows = [line for line in self.config.splitlines() if line.startswith(reviewed.PREFIX)]
+        rows = [line for line in self.config.splitlines() if line.startswith(reviewed.PREFIXES)]
         for text in [self.config.replace(rows[734] + '\n', '').replace('count: 737','count: 736'),
                      self.config.replace(rows[734], rows[735]),
                      self.config.replace('count: 737','count: 738') + rows[734] + '\n',
