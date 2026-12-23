@@ -182,7 +182,7 @@ test('actual provider cumulative one-commit preflight, canonical-to-synthetic ma
     assert.equal(budget.count,untouchedGetCount,'unprojected initial state rejects before API calls');
     const canonicalInput={action:'publication_begin',claim_id:claim,scope,pr_ref:repository+'#999',head_sha:head,target_branch:'main',run_id:'3'};
     const pgInit={method:'POST',body:JSON.stringify({p_token_hash:sha(env.CLUED_CONTEXT_READ_TOKEN),p_input:canonicalInput})};
-    const checkInit={method:'POST',body:JSON.stringify({name:'clued-admission-verified',head_sha:head,status:'completed',conclusion:'success'})};
+    const checkInit={method:'POST',body:JSON.stringify({name:'whimwren-admission-verified',head_sha:head,status:'completed',conclusion:'success'})};
     const happy=await construct(false);
     const projected=await happy.fetchImpl('https://clued-handover-fixture.invalid/rest/v1/rpc/whimwren_work_verify_v1',pgInit);
     assert.equal(projected.status,200);assert.equal(queries.at(-1).values[1].claim_id,synthetic);assert.equal(canonicalInput.claim_id,claim);
