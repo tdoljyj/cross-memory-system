@@ -150,7 +150,17 @@ test('fixed retirement snapshot authenticates historical objects while the indep
     'scripts/ci/clued-standard-runner-actor-sources.json','scripts/runner/qualify-standard-runner-actor.mjs']);
   // B8-Q：放行名单只能列冻结快照 implementation_blobs 里真实存在的键；不在 pins 里的条目不会进入下面的循环，是死条目。
   for(const name of driftedInB42)assert.ok(Object.hasOwn(pins,name),'DRIFTED_IN_B42_NOT_PINNED:'+name);
+  // B7：actor 资格工作流从未运行、无人调度，已删除（whimwren 改名 B7）。冻结快照仍记它的旧 blob（历史不改），
+  // 这里只核对：新旧两个路径都已不存在，历史 blob 仍可从 git 取出且字节相符。
+  const retiredInB7=new Set(['.github/workflows/clued-standard-runner-actor-qualification.yml']);
+  for(const name of retiredInB7)assert.ok(Object.hasOwn(pins,name),'RETIRED_IN_B7_NOT_PINNED:'+name);
   for(const [name,blob]of Object.entries(pins)){
+    if(retiredInB7.has(name)){
+      for(const gone of [name,renamedAway[name]])assert.equal(fs.existsSync(new URL(gone,root)),false,gone);
+      const historical=execFileSync('git',['cat-file','blob',blob],{cwd:fileURLToPath(root),maxBuffer:4*1024*1024});
+      assert.equal(workflowBlob(historical),blob,name);
+      continue;
+    }
     const current=fs.readFileSync(new URL(renamedAway[name]??name,root),'utf8');
     const historicalPins={
       'scripts/ci/clued-work-admission.mjs':['b6d65b5987aed5442ddb89087950c2c4369644f2','543c1ca9ea4d56cd4c517e9e45ab054bc2ee75795c1140b30161ead3744d5db5'],

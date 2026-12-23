@@ -5,7 +5,9 @@ import {parseWorkflowProfiles,registeredWorkflowSource,rolesForSource,roleDefini
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import {ACTOR_WORKFLOW,registeredActorTransition as actorSourceTransition} from './clued-standard-runner-actor-source.mjs';
+import {ACTOR_WORKFLOW,registeredActorTransition as actorSourceTransition,trustedActorCatalogue} from './clued-standard-runner-actor-source.mjs';
+// B7：actor 资格工作流文件已删（从未运行、无人调度）；它登记过的 Source 字节仍在 actor sources 注册表里，测试用它代替磁盘文件。
+const ACTOR_SOURCE_TEXT=trustedActorCatalogue().source.source_yaml;
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as admissionModule from './clued-work-admission.mjs';
@@ -1133,7 +1135,8 @@ test("gate job digest: every gated workflow's gate job has checks: read; the for
   // Derived from the workflows on this branch, not a pinned count: a pinned count
   // broke main's self-test, and so every pull request, each time a gated
   // workflow was added (#552, #598). Admission itself refuses a removed or changed gate.
-  assert.deepEqual(gated.map(([file]) => file).sort(), [...GATED_FILES,'whimwren-standard-runner-actor-qualification.yml'].sort());
+  // B7：actor 资格工作流已删，不再在分支上。
+  assert.deepEqual(gated.map(([file]) => file).sort(), [...GATED_FILES].sort());
   assert.ok(gated.length > 0);
   for (const [file, text] of gated) {
     if(actorSourceTransition('.github/workflows/'+file,text).passed){
@@ -1317,7 +1320,8 @@ test("workflows: dispatch-gated workflows take admission_run_id; the admission w
   const dir = path.join(ROOT, ".github", "workflows");
   // Deleted with its checks moved to migration-verify; its name stays in this frozen list and in the disabled
   // dispatch Source until either changes. Exactly this one is missing, nothing else.
-  const DELETED = ["clued-connection-authorization.yml"];
+  // B7：actor 资格工作流（从未运行、无人调度）同样已删，名字留在冻结名单里。
+  const DELETED = ["clued-connection-authorization.yml", "whimwren-standard-runner-actor-qualification.yml"];
   for (const file of DELETED) assert.ok(DISPATCH_GATED_WORKFLOWS.includes(file) && !fs.existsSync(path.join(dir, file)), file);
   // B4 批三 PR-β：三个工作流已改成新名；旧名仍留在名单里双认（B8 删），旧文件已不存在。
   const RENAMED_AWAY = ["clued-g4-database.yml", "clued-handover-external-qualification.yml", "clued-handover-disposable-idle.yml"];
@@ -4171,7 +4175,7 @@ test('dispatch closed verdict preserves real Native fields without inventing mis
 
 
 test('typed manual actor retains exact full Source/FullRole gate while generic PR gate versions stay frozen',async()=>{
- const text=fs.readFileSync(path.join(ROOT,ACTOR_WORKFLOW),'utf8');
+ const text=ACTOR_SOURCE_TEXT;
  assert.equal(workflowIsGated(text),true);
  assert.equal(actorSourceTransition(ACTOR_WORKFLOW,text).passed,true);
  assert.deepEqual(gateFindings(text,text,{registeredActorTransition:true}),[]);
@@ -4188,7 +4192,7 @@ test('typed manual actor retains exact full Source/FullRole gate while generic P
 // Source/完整 roles 才放下 actor_Source_FullRoles_not_registered。过渡行与这段断言在批三或 B7 删。
 test('B4 批二：actor Source 登记在后继名，内容一致才放下 actor gate，改名路径仍有这条 gate',async()=>{
  const previous='.github/workflows/clued-standard-runner-actor-qualification.yml',file=ACTOR_WORKFLOW,
-   text=fs.readFileSync(path.join(ROOT,file),'utf8'),code=f=>`workflow_gate:${f}:actor_Source_FullRoles_not_registered`;
+   text=ACTOR_SOURCE_TEXT,code=f=>`workflow_gate:${f}:actor_Source_FullRoles_not_registered`;
  const judge=async(files,headText=text)=>(await admissionModule.prFileFindings({readAt:async(name,ref)=>ref==='HEAD'?headText:text,
    repository:'tdoljyj/cross-memory-system',files,headSha:'HEAD',baseSha:'BASE',changedFiles:files.length})).gate;
  // a) modified 且内容与已登记 Source 一致 → 整份 gate 为空（已登记短路生效）
