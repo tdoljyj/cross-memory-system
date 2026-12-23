@@ -1147,7 +1147,7 @@ test("gate job digest: every gated workflow's gate job has checks: read; the for
   }
 });
 
-test("workflows: only base-branch jobs in the clued-admission environment get the Clued token", () => {
+test("workflows: only base-branch jobs in the whimwren-admission environment get the Clued token", () => {
   const dir = path.join(ROOT, ".github", "workflows");
   const holders = [];
   const oldHolders = [];
@@ -1160,11 +1160,15 @@ test("workflows: only base-branch jobs in the clued-admission environment get th
     assert.doesNotMatch(text, /secrets\.(CLUED_CONTEXT_READ_TOKEN|CLUED_ADMISSION_APP_PRIVATE_KEY)\b/, file);
   }
   // Merge Admission step 3: the hosted train (PR-己) sends its batch commands with the same token.
-  // Whimwren rename B4-2: whimwren-train-hosted.yml and whimwren-work-admission.yml read the token under its
-  // whimwren-admission name; whimwren-merge-reconcile.yml and whimwren-native617-admission-dispatch.yml keep the old name
-  // (their current bytes are pinned: the reconcile source and the non-PR control source registry) until B7/B8.
-  assert.deepEqual(holders.sort(), ["whimwren-train-hosted.yml", "whimwren-work-admission.yml"]);
-  assert.deepEqual(oldHolders.sort(), ["whimwren-merge-reconcile.yml", "whimwren-native617-admission-dispatch.yml"]);
+  // Whimwren rename B4-2/B4-3: every holder reads the token under its whimwren-admission name; the
+  // reconcile source and the non-PR control source registry are re-pinned to the switched bytes.
+  assert.deepEqual(holders.sort(), [
+    "whimwren-merge-reconcile.yml",
+    "whimwren-native617-admission-dispatch.yml",
+    "whimwren-train-hosted.yml",
+    "whimwren-work-admission.yml",
+  ]);
+  assert.deepEqual(oldHolders, []);
   const admission = fs.readFileSync(path.join(dir, "whimwren-work-admission.yml"), "utf8");
   assert.doesNotMatch(admission, /^ {2}pull_request:/m, "no pull_request trigger: PR-edited copies never run");
   assert.match(admission, /^ {2}pull_request_target:$/m);
