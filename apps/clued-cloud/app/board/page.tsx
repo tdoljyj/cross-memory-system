@@ -126,7 +126,7 @@ export default function BoardPage() {
     return <section key={column.key} className="board-column" aria-label={NAMES[column.key] ?? column.key}>
       <h2>{NAMES[column.key] ?? column.key} <span className="context-muted">{column.total}</span></h2>
       {column.key === "completed" && column.total > 0 &&
-        <button type="button" onClick={() => toggle(column)}>{expanded ? "收起" : "展开"}</button>}
+        <button type="button" disabled={working} onClick={() => toggle(column)}>{expanded ? "收起" : "展开"}</button>}
       {column.total === 0 && <p className="context-muted">暂无</p>}
       {!collapsed && <>
         <ul>{column.tasks.map(task => <li key={task.id}>

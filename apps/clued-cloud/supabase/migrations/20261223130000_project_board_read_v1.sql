@@ -146,10 +146,13 @@ begin
   ), waiting as (
     select distinct q.task_id from whimwren_private.project_board_requests_v1(v_owner) q where q.task_id is not null
   ), live as (
-    select c.task_id,coalesce(c.holder_label,c.holder_client,a.agent_name) as label
+    -- One row per task: a task worked in copies has several live claims.
+    select c.task_id,string_agg(distinct coalesce(c.holder_label,c.holder_client,a.agent_name) collate "C",'、'
+      order by coalesce(c.holder_label,c.holder_client,a.agent_name) collate "C") as label
     from whimwren_private.work_claims_v1 c
     left join public.whimwren_agent_bindings a on a.id=c.holder_binding_id and a.user_id=c.user_id
     where c.user_id=v_owner and c.status in ('ACTIVE','DRAINING') and c.expires_at>pg_catalog.clock_timestamp()
+    group by c.task_id
   ), keys as (
     select k.key,k.position,(select count(*) from tasks t where t.column_key=k.key) as total
     from unnest(array['in_progress','blocked','next','later','unsorted','completed']) with ordinality k(key,position)
@@ -201,11 +204,23 @@ begin
   return jsonb_build_object('status','ok','project_id',v_project,'listing',v_listing,'version',v_version);
 end $$;
 
+-- Callers that still send the old brand's names, as the rename expand left them for every earlier function
+-- (20261217000000, step 5): a thin wrapper with the same grants as the function it calls.
+create function public.clued_project_overview_v1(p_input jsonb default '{}'::jsonb)
+returns jsonb language sql volatile as 'select public.whimwren_project_overview_v1($1)';
+create function public.clued_project_board_v1(p_input jsonb)
+returns jsonb language sql volatile as 'select public.whimwren_project_board_v1($1)';
+create function public.clued_project_listing_set_v1(p_input jsonb)
+returns jsonb language sql volatile as 'select public.whimwren_project_listing_set_v1($1)';
+
 revoke all on function whimwren_private.project_board_tasks_v1(uuid,uuid[]) from public,anon,authenticated,service_role;
 revoke all on function whimwren_private.project_board_requests_v1(uuid) from public,anon,authenticated,service_role;
 revoke all on function public.whimwren_project_overview_v1(jsonb) from public,anon,authenticated,service_role;
 revoke all on function public.whimwren_project_board_v1(jsonb) from public,anon,authenticated,service_role;
 revoke all on function public.whimwren_project_listing_set_v1(jsonb) from public,anon,authenticated,service_role;
+revoke all on function public.clued_project_overview_v1(jsonb) from public,anon,authenticated,service_role;
+revoke all on function public.clued_project_board_v1(jsonb) from public,anon,authenticated,service_role;
+revoke all on function public.clued_project_listing_set_v1(jsonb) from public,anon,authenticated,service_role;
 do $gateway_acl$ begin
   if exists(select 1 from pg_catalog.pg_roles where rolname='clued_worker_gateway') then
     revoke all on table whimwren_private.project_boards_v1 from clued_worker_gateway;
@@ -214,11 +229,17 @@ do $gateway_acl$ begin
     revoke all on function public.whimwren_project_overview_v1(jsonb) from clued_worker_gateway;
     revoke all on function public.whimwren_project_board_v1(jsonb) from clued_worker_gateway;
     revoke all on function public.whimwren_project_listing_set_v1(jsonb) from clued_worker_gateway;
+    revoke all on function public.clued_project_overview_v1(jsonb) from clued_worker_gateway;
+    revoke all on function public.clued_project_board_v1(jsonb) from clued_worker_gateway;
+    revoke all on function public.clued_project_listing_set_v1(jsonb) from clued_worker_gateway;
   end if;
 end $gateway_acl$;
 grant execute on function public.whimwren_project_overview_v1(jsonb) to authenticated;
 grant execute on function public.whimwren_project_board_v1(jsonb) to authenticated;
 grant execute on function public.whimwren_project_listing_set_v1(jsonb) to authenticated;
+grant execute on function public.clued_project_overview_v1(jsonb) to authenticated;
+grant execute on function public.clued_project_board_v1(jsonb) to authenticated;
+grant execute on function public.clued_project_listing_set_v1(jsonb) to authenticated;
 
 -- The three known test projects. A database without them gets no row.
 insert into whimwren_private.project_boards_v1(project_id,user_id,listing)

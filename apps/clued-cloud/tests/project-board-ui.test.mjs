@@ -108,6 +108,15 @@ test('load more appends one column only', async () => {
   assert.equal(f.nodes('button').filter(n => f.text(n) === '加载更多').length, 0);
 });
 
+test('completed column cannot be expanded while another column loads', async () => {
+  const f = await loaded();
+  const expand = () => f.button('展开', section(f, '已完成'));
+  f.button('加载更多', section(f, '接下来')).props.onClick(); f.render();
+  assert.equal(expand().props.disabled, true);
+  f.calls[1].resolve(boardValue([column('next', [item(3)], 3)])); await f.settle();
+  assert.equal(expand().props.disabled, false);
+});
+
 test('not found, moved and error states', async () => {
   const missing = await loaded({ data: { status: 'rejected', error_code: 'project_not_found' }, error: null });
   assert.match(missing.text(), /找不到这个项目。/);

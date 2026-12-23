@@ -206,6 +206,24 @@ test('other user, anon and delegated OAuth are refused', async () => {
   }
 });
 
+test('old names answer like the new names, for the same roles only', async () => {
+  const inputs = [{}, { project_id: ids.main }, { project_id: ids.foreign, listing: 'test' }];
+  const anon = await connect();
+  await anon.query('set role anon');
+  for (const [index, name] of PUBLIC.entries()) {
+    const old = name.replace('whimwren_', 'clued_');
+    assert.deepEqual(await call(me, old, inputs[index]), await call(me, name, inputs[index]), old);
+    await assert.rejects(() => call(anon, old, inputs[index]), /permission denied/, old);
+    const acl = (await admin.query(`select has_function_privilege('anon',$1,'EXECUTE') anon,
+      has_function_privilege('service_role',$1,'EXECUTE') service,
+      has_function_privilege('clued_worker_gateway',$1,'EXECUTE') gateway,
+      has_function_privilege('authenticated',$1,'EXECUTE') authenticated`, [`public.${old}(jsonb)`])).rows[0];
+    assert.deepEqual(acl, { anon: false, service: false, gateway: false, authenticated: true }, old);
+  }
+  // The overview keeps its default argument under the old name.
+  assert.equal((await me.query('select public.clued_project_overview_v1() result')).rows[0].result.status, 'ok');
+});
+
 test('foreign project id is indistinguishable from a random id', async () => {
   const random = uuid();
   const refused = { status: 'rejected', error_code: 'project_not_found' };
@@ -256,6 +274,27 @@ test('live claim names the owner and expired claim does not', async () => {
   const byTitle = new Map(column(await board(ids.main), 'in_progress').tasks.map(entry => [entry.title, entry]));
   assert.deepEqual(byTitle.get('Task claimed').owner, { label: '看板页 · 台式机' });
   assert.equal(byTitle.get('Task expired').owner, null);
+});
+
+test('copy claims of one task make one row that names every holder once', async () => {
+  const binding = (await admin.query('select id from public.whimwren_agent_bindings where user_id=$1 limit 1', [owner])).rows[0].id;
+  const claims = [];
+  for (const [index, label] of ['乙 · 副本', '甲 · 副本', '乙 · 副本'].entries()) {
+    claims.push(uuid());
+    await admin.query(`insert into whimwren_private.work_claims_v1(claim_id,user_id,task_id,context_key,holder_binding_id,write_set,
+      fence,issued_at,expires_at,hard_deadline_at,status,idempotency_key,holder_label,copy_index)
+      values($1,$2,$3,'global',$4,array['work/fixture/**'],1,clock_timestamp(),clock_timestamp()+interval '1 hour',
+        clock_timestamp()+interval '1 day','ACTIVE',$5,$6,$7)`,
+    [claims[index], owner, task.next, binding, `fixture-copy-${uuid()}`, label, index + 1]);
+  }
+  try {
+    const next = column(await board(ids.main), 'next');
+    assert.deepEqual([next.total, next.tasks.map(entry => entry.title)], [1, ['Task next']]);
+    // Distinct names in code point order (U+4E59 before U+7532).
+    assert.deepEqual(next.tasks[0].owner, { label: '乙 · 副本、甲 · 副本' });
+  } finally {
+    await admin.query('delete from whimwren_private.work_claims_v1 where claim_id=any($1)', [claims]);
+  }
 });
 
 test('owner requests count pending only, by bundle, with unassigned remainder', async () => {
