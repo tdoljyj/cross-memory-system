@@ -7,8 +7,9 @@ import {NON_PR_CONTROL_FILES,NON_PR_CONTROL_SOURCE_PATH,NON_PR_CONTROL_SOURCE_SC
   parseNonPrControlCatalogue,classifyNonPrControlWorkflowSource} from './clued-non-pr-control-source.mjs';
 import {roleDefinitionDigest,workflowBlob} from './clued-workflow-profile.mjs';
 import {CONTROL_WORKFLOW_FILES,CONTROL_WORKFLOW_SOURCE_PATH,registeredControlWorkflowSource} from './clued-control-workflow-source.mjs';
+import { cloudPackageJson } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡：yaml 从实际存在的云端应用目录取
 
-const yaml=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url))('yaml');
+const yaml=createRequire(cloudPackageJson())('yaml');
 const root=new URL('../../',import.meta.url),raw=fs.readFileSync(new URL('../../'+NON_PR_CONTROL_SOURCE_PATH,import.meta.url));
 const load=()=>parseNonPrControlCatalogue(raw),hash=x=>createHash('sha256').update(x).digest('hex');
 const files=Object.keys(NON_PR_CONTROL_FILES),source=file=>fs.readFileSync(new URL(file,root),'utf8');

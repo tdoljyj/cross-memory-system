@@ -25,6 +25,10 @@ BASE_REQ_PROHIBITED={
 ISSUED_REQ_PROHIBITED=BASE_REQ_PROHIBITED|{'MODEL_LOAD'}
 
 def load(p): return json.loads(p.read_text(encoding='utf-8'))
+
+# B8 新旧并存（Whimwren 改名）：已存的记录写旧名 CLUED_MODEL_M1_*，以后的新记录可能写 WHIMWREN_MODEL_M1_*，读侧两个都认，名字其余部分一字不差。
+def same_result(actual, expected):
+    return actual in (expected, expected.replace('CLUED_MODEL_M1_', 'WHIMWREN_MODEL_M1_', 1))
 # B8-A2/A3: m1/evidence/** moved to archive/development/contracts/model-program/m1/evidence/**.
 def evidence(name):
     for base in (ROOT/'archive/development/contracts/model-program/m1',BASE):
@@ -44,45 +48,45 @@ def has_tbb(v):
 
 def common_profile_checks(p,required_prohibited):
     if p.get('model_binding',{}).get('model_id')!='Qwen/Qwen3.5-0.8B' or p.get('model_binding',{}).get('revision')!=QWEN_REV:
-        return False,'CLUED_MODEL_M1_PROFILE_MODEL_BINDING'
+        return False,'WHIMWREN_MODEL_M1_PROFILE_MODEL_BINDING'
     if p.get('runtime_binding',{}).get('revision')!=LLAMA_REV:
-        return False,'CLUED_MODEL_M1_PROFILE_RUNTIME_BINDING'
+        return False,'WHIMWREN_MODEL_M1_PROFILE_RUNTIME_BINDING'
     forbidden=set(p.get('prohibited_operations') or [])
     if not required_prohibited.issubset(forbidden):
-        return False,'CLUED_MODEL_M1_PROFILE_AUTHORITY_EXPANSION'
+        return False,'WHIMWREN_MODEL_M1_PROFILE_AUTHORITY_EXPANSION'
     return True,'PASS'
 
 def validate_candidate_profile(p):
     good,code=common_profile_checks(p,BASE_REQ_PROHIBITED)
     if not good: return good,code
     if has_tbb(p) and (p.get('status')=='ISSUED' or p.get('effectful_authority_issued') is True):
-        return False,'CLUED_MODEL_M1_PROFILE_PENDING_BINDING_ISSUED'
+        return False,'WHIMWREN_MODEL_M1_PROFILE_PENDING_BINDING_ISSUED'
     if p.get('status')!='BLOCKED_PENDING_EXACT_PHYSICAL_DEVICE_READBACK_AND_FINAL_ISSUANCE':
-        return False,'CLUED_MODEL_M1_PROFILE_STATUS'
+        return False,'WHIMWREN_MODEL_M1_PROFILE_STATUS'
     if p.get('effectful_authority_issued') is not False or p.get('authority_effect')!='NONE':
-        return False,'CLUED_MODEL_M1_PROFILE_AUTHORITY_EXPANSION'
+        return False,'WHIMWREN_MODEL_M1_PROFILE_AUTHORITY_EXPANSION'
     return True,'PASS'
 
 def validate_issued_profile(p,expected_code_commit,expected_script_blob):
     good,code=common_profile_checks(p,ISSUED_REQ_PROHIBITED)
     if not good: return good,code
     if has_tbb(p):
-        return False,'CLUED_MODEL_M1_ISSUED_PROFILE_UNRESOLVED_BINDING'
+        return False,'WHIMWREN_MODEL_M1_ISSUED_PROFILE_UNRESOLVED_BINDING'
     if p.get('status')!='ISSUED' or p.get('effectful_authority_issued') is not True:
-        return False,'CLUED_MODEL_M1_ISSUED_PROFILE_STATUS'
+        return False,'WHIMWREN_MODEL_M1_ISSUED_PROFILE_STATUS'
     if p.get('authority_effect')!='M1-03_CONTROLLED_DOWNLOAD_AND_INTEGRITY_ONLY':
-        return False,'CLUED_MODEL_M1_PROFILE_AUTHORITY_EXPANSION'
+        return False,'WHIMWREN_MODEL_M1_PROFILE_AUTHORITY_EXPANSION'
     if p.get('runtime_binding',{}).get('runtime_execution_allowed_in_this_profile') is not False:
-        return False,'CLUED_MODEL_M1_PROFILE_AUTHORITY_EXPANSION'
+        return False,'WHIMWREN_MODEL_M1_PROFILE_AUTHORITY_EXPANSION'
     d=p.get('device_binding') or {}
     if d.get('binding_state')!='EXACT_BOUND' or d.get('device_name')!='DESK-W-591' or 'v1.0.2' not in d.get('device_profile_ref',''):
-        return False,'CLUED_MODEL_M1_PROFILE_DEVICE_BINDING'
+        return False,'WHIMWREN_MODEL_M1_PROFILE_DEVICE_BINDING'
     codeb=p.get('execution_code') or {}
     if codeb.get('commit')!=expected_code_commit or codeb.get('script_git_blob_sha1')!=expected_script_blob:
-        return False,'CLUED_MODEL_M1_PROFILE_EXECUTION_CODE_BINDING'
+        return False,'WHIMWREN_MODEL_M1_PROFILE_EXECUTION_CODE_BINDING'
     b=p.get('budget_ceiling') or {}
     if b.get('max_network_bytes')!=3221225472 or b.get('max_storage_bytes')!=4294967296 or b.get('max_cost_microunits')!=0 or b.get('max_attempts')!=1:
-        return False,'CLUED_MODEL_M1_PROFILE_BUDGET'
+        return False,'WHIMWREN_MODEL_M1_PROFILE_BUDGET'
     return True,'PASS'
 
 def main():
@@ -178,7 +182,7 @@ def main():
         fail('device GPU binding drift')
 
     receipt=load(evidence('M1PhysicalDeviceBindingReceipt_20260918.json'))
-    if receipt.get('result')!='PASS / CLUED_MODEL_M1_PHYSICAL_DEVICE_EXACT_BOUND' or receipt.get('readback',{}).get('c_drive_free_bytes',0)<4294967296:
+    if not same_result(receipt.get('result'),'PASS / CLUED_MODEL_M1_PHYSICAL_DEVICE_EXACT_BOUND') or receipt.get('readback',{}).get('c_drive_free_bytes',0)<4294967296:
         fail('device binding receipt invalid')
 
     shortlist=load(BASE/'registries/ReferenceModelShortlist.v1.0.1.json')
@@ -201,7 +205,7 @@ def main():
     good,code=validate_issued_profile(issued1,PROFILE001_CODE_COMMIT,PROFILE001_SCRIPT_BLOB)
     if not good: fail(code)
     closeout=load(evidence('M1ExperimentProfile001ExecutionCloseout_20260918.json'))
-    if closeout.get('profile_id')!='M1-REF-QWEN35-08B-LLAMACPP-001' or closeout.get('result')!='FAIL / CLUED_MODEL_M1_PROFILE_001_EXECUTION_CODE_SYNTAX_ERROR':
+    if closeout.get('profile_id')!='M1-REF-QWEN35-08B-LLAMACPP-001' or not same_result(closeout.get('result'),'FAIL / CLUED_MODEL_M1_PROFILE_001_EXECUTION_CODE_SYNTAX_ERROR'):
         fail('Profile 001 closeout missing')
     if closeout.get('attempt_accounting',{}).get('retry_under_same_profile_allowed') is not False or closeout.get('effects',{}).get('network_model_download_bytes')!=0:
         fail('Profile 001 fail-closed closeout invalid')
@@ -210,7 +214,7 @@ def main():
     good,code=validate_issued_profile(issued2,PROFILE002_CODE_COMMIT,PROFILE002_SCRIPT_BLOB)
     if not good: fail(code)
     closeout2=load(evidence('M1ExperimentProfile002ExecutionCloseout_20260918.json'))
-    if closeout2.get('profile_id')!='M1-REF-QWEN35-08B-LLAMACPP-002' or closeout2.get('result')!='FAIL / CLUED_MODEL_M1_PROFILE_002_CONCURRENT_DUPLICATE_WRITE_INVALIDATED_SNAPSHOT':
+    if closeout2.get('profile_id')!='M1-REF-QWEN35-08B-LLAMACPP-002' or not same_result(closeout2.get('result'),'FAIL / CLUED_MODEL_M1_PROFILE_002_CONCURRENT_DUPLICATE_WRITE_INVALIDATED_SNAPSHOT'):
         fail('Profile 002 closeout missing')
     if closeout2.get('attempt_accounting',{}).get('retry_under_same_profile_allowed') is not False:
         fail('Profile 002 retry ceiling invalid')
@@ -221,7 +225,7 @@ def main():
         fail('Profile 003 attempt control invalid')
 
     closeout3=load(evidence('M1ExperimentProfile003ExecutionCloseout_20260918.json'))
-    if closeout3.get('profile_id')!='M1-REF-QWEN35-08B-LLAMACPP-003' or closeout3.get('result')!='PASS / CLUED_MODEL_M1_PROFILE_003_DOWNLOAD_AND_INTEGRITY_ACCEPTED':
+    if closeout3.get('profile_id')!='M1-REF-QWEN35-08B-LLAMACPP-003' or not same_result(closeout3.get('result'),'PASS / CLUED_MODEL_M1_PROFILE_003_DOWNLOAD_AND_INTEGRITY_ACCEPTED'):
         fail('Profile 003 PASS closeout missing')
     snap3=closeout3.get('snapshot') or {}
     if snap3.get('source_file_count')!=13 or snap3.get('snapshot_bytes')!=1769980465 or snap3.get('network_bytes')!=1769980465 or snap3.get('mismatched_files')!=[] or snap3.get('partial_files_remaining')!=[]:

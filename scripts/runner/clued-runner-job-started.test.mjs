@@ -10,6 +10,7 @@ import { workflowIsGated } from "../ci/clued-work-admission.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { cloudAppPath } from "../ci/cloud-app.mjs"; // Whimwren 改名 B5-T1 过渡：读本检出里实际存在的云端应用目录
 
 const SHA = "a".repeat(40);
 const HEAD = "b".repeat(40);
@@ -480,13 +481,35 @@ test("Native hook: an admitted job still requires the independent current epoch 
   assert.equal(result.allow, false);
   assert.match(result.reason, /epoch is stale/);
 });
+// Whimwren 改名 B5-T1 过渡：默认分支上云端应用挪到 apps/whimwren-cloud 后，旧位置 404，钩子改读新位置；两处都没有照旧拒绝。
+test("Native hook: the public configuration is read from the new app directory once the old one is gone", async () => {
+  const { url, key } = resolvePublicSupabaseConfig({}, path.resolve(import.meta.dirname, "../.."));
+  const rpc = `${url}/rest/v1/rpc/clued_work_verify_v1`;
+  const oldConfig = `${API}/contents/apps/clued-cloud/app/supabase-public-config.ts?ref=main`;
+  const newConfig = `${API}/contents/apps/whimwren-cloud/app/supabase-public-config.ts?ref=main`;
+  const file = { body: { type: "file", encoding: "base64", content: Buffer.from(`return { url: "${url}", key: "${key}" };`).toString("base64") } };
+  const execute = (script) => {
+    const fake = fakeFetch({ [RUN]: thisRun(), ...nativeScript(nativeCheck()),
+      [rpc]: { body: { status: "ok", guard_required: true, epoch_current: true } }, ...script });
+    return decideWithCurrentEpoch({ env: env(), fetchImpl: fake.fetchImpl, sleep: async () => {},
+      readFile: p => p === "/token" ? "ghp_read" : prEvent() }).then(result => ({ result, calls: fake.calls }));
+  };
+  const moved = await execute({ [oldConfig]: { status: 404, body: { message: "Not Found" } }, [newConfig]: file });
+  assert.equal(moved.result.allow, true);
+  assert.deepEqual(moved.calls.filter(c => c.url.includes("supabase-public-config.ts")).map(c => c.url), [oldConfig, newConfig]);
+  const before = await execute({ [oldConfig]: file });
+  assert.equal(before.result.allow, true);
+  assert.equal(before.calls.some(c => c.url === newConfig), false, "before the move only the old location is read");
+  await assert.rejects(execute({ [oldConfig]: { status: 404, body: { message: "Not Found" } },
+    [newConfig]: { status: 404, body: { message: "Not Found" } } }), /public configuration is unavailable/);
+});
 const COMPARE = `${API}/compare/main...`;
 const LIST = `${API}/contents/.github/workflows?ref=`;
 const listing = (entries) => ({ body: Object.entries(entries).map(([name, sha]) => ({ path: `.github/workflows/${name}`, type: "file", sha })) });
 
 test("runner current epoch: old successful GitHub admission cannot start a handed-over job", async () => {
   const root=path.resolve(import.meta.dirname,"../..");
-  const configuration=fs.readFileSync(path.join(root,"apps/clued-cloud/app/supabase-public-config.ts"),"utf8");
+  const configuration=fs.readFileSync(cloudAppPath(root,"app/supabase-public-config.ts"),"utf8");
   const publicConfig=resolvePublicSupabaseConfig({},root);
   const rpc=`${publicConfig.url}/rest/v1/rpc/clued_work_verify_v1`;
   const configUrl=`${API}/contents/apps/clued-cloud/app/supabase-public-config.ts?ref=main`;
@@ -512,7 +535,7 @@ test("runner current epoch: old successful GitHub admission cannot start a hande
 
 test("runner current epoch: new handover branch dispatches still require the exact current execution target", async () => {
   const root = path.resolve(import.meta.dirname, "../..");
-  const configuration = fs.readFileSync(path.join(root, "apps/clued-cloud/app/supabase-public-config.ts"), "utf8");
+  const configuration = fs.readFileSync(cloudAppPath(root, "app/supabase-public-config.ts"), "utf8");
   const publicConfig = resolvePublicSupabaseConfig({}, root);
   const rpc = `${publicConfig.url}/rest/v1/rpc/clued_work_verify_v1`;
   const configUrl = `${API}/contents/apps/clued-cloud/app/supabase-public-config.ts?ref=main`;
@@ -2023,7 +2046,7 @@ test("targeted admission ⑦: the hook's rule and the issuing function name no m
   const hook = fs.readFileSync(path.join(here, "clued-runner-job-started.mjs"), "utf8");
   const section = /\/\/ targeted-admission:begin\r?\n([\s\S]+?)\/\/ targeted-admission:end/.exec(hook);
   assert.ok(section, "the targeted admission rule is one marked section of the hook");
-  const migrations = path.join(here, "../../apps/clued-cloud/supabase/migrations");
+  const migrations = cloudAppPath(path.join(here, "../.."), "supabase/migrations");
   const sql = fs.readdirSync(migrations).filter((name) => name.endsWith("_ci_targeted_admission_v1.sql"));
   assert.equal(sql.length, 1, "one migration issues targeted admissions");
   for (const [label, text] of [["hook", section[1]], ["migration", fs.readFileSync(path.join(migrations, sql[0]), "utf8")]])

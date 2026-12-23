@@ -100,7 +100,8 @@ def main():
         shard = load(path)
         if canonical_sha(shard) != meta["canonical_sha256"]:
             fail(f"{tid}: canonical SHA mismatch")
-        if shard.get("schema_version") != "clued.multitrack-repository-track/1":
+        if shard.get("schema_version") not in ("clued.multitrack-repository-track/1", "whimwren.multitrack-repository-track/1"):
+            # B8 新旧并存：已冻结的分片写旧名，读侧也认新名。
             fail(f"{tid}: track schema mismatch")
         if shard.get("authority_effect") != "NONE":
             fail(f"{tid}: authority_effect must remain NONE")

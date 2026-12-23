@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { isContractId } from "../policy/resource-center-contract-ids.mjs";
 
 /** Pre-existing, durably provisioned Host journal outside Agent-writable roots.
  * Runtime never creates directory entries. Bootstrap must qualify ownership,
@@ -24,7 +25,7 @@ export function createResourceCenterRecoveryStore(journalPath) {
     const keys = new Set();
     return text.split("\n").filter(Boolean).map((line) => {
       const value = JSON.parse(line);
-      if (value.contract !== "clued.resource-center-recovery/1" || !validKey(value.request_key) || keys.has(value.request_key)) {
+      if (!isContractId(value.contract, "clued.resource-center-recovery/1") || !validKey(value.request_key) || keys.has(value.request_key)) {
         throw new Error("RESOURCE_CENTER_RECOVERY_TICKET_INVALID");
       }
       keys.add(value.request_key);
@@ -36,7 +37,7 @@ export function createResourceCenterRecoveryStore(journalPath) {
     persist_recovery(ticket) {
       const copy = structuredClone(ticket);
       const save = pending.then(async () => {
-        if (copy?.contract !== "clued.resource-center-recovery/1" || !validKey(copy.request_key)) {
+        if (!isContractId(copy?.contract, "clued.resource-center-recovery/1") || !validKey(copy.request_key)) {
           throw new TypeError("Invalid recovery ticket.");
         }
         const file = await openJournal();
@@ -73,7 +74,7 @@ export function createResourceCenterRecoveryStore(journalPath) {
 export function createResourceCenterProviderAttemptStore(journalPath) {
   const journal = createResourceCenterRecoveryStore(journalPath);
   function validate(attempt) {
-    if (attempt?.contract !== "clued.resource-center-provider-attempt/1" ||
+    if (!isContractId(attempt?.contract, "clued.resource-center-provider-attempt/1") ||
       !/^[0-9a-f-]{36}$/i.test(attempt.intent_id ?? "") ||
       !/^[0-9a-f]{64}$/.test(attempt.request_sha256 ?? "") ||
       !/^[A-Za-z0-9_-]{1,160}$/.test(attempt.provider_file_id ?? "") ||

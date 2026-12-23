@@ -60,6 +60,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ownIdentityDir, testEnv } from './test-env.mjs';
 import { clockGuardEnv, recordVerdict } from './test-clock-scan.mjs';
+import { canonicalCloudPath, cloudAppPath, cloudPathAliases, cloudPathIn, withCloudAliases } from './cloud-app.mjs';
 
 // The resident layer imports Source v2, Source v2 imports scripts/ci (and
 // through it scripts/runner) and the resident's node profile, the admission
@@ -73,25 +74,27 @@ const RESIDENT_AND_SOURCE = ['work/independent-ci-resident-v1/**', 'work/actions
 // resident's tree: a change to one runs the resident's Node suite, which lists every file of the resident's test directory.
 // The test's own scan paths are the list (ci-required-selection.test.mjs checks one file of each); the scripts/ci file and
 // .github/actions/** are selected by their own patterns.
-export const NAMING_SCAN_INPUTS = ['.github/workflows/whimwren-cloud-production-release.yml', 'apps/clued-cloud/app/merge-queue/**',
+// B5-T1 过渡：应用目录下的条目新旧两个位置都列（withCloudAliases），挪动前后同样选中。
+export const NAMING_SCAN_INPUTS = withCloudAliases(['.github/workflows/whimwren-cloud-production-release.yml', 'apps/clued-cloud/app/merge-queue/**',
   'apps/clued-cloud/tests/fleet-*', 'apps/clued-cloud/tests/fleet-*/**',
-  'apps/clued-cloud/supabase/migrations/*fleet*', 'apps/clued-cloud/supabase/migrations/*merge_train*'];
+  'apps/clued-cloud/supabase/migrations/*fleet*', 'apps/clued-cloud/supabase/migrations/*merge_train*']);
 
 // Select the registry checks for the reconcile source closure and
 // the component manifest. Generated outputs also select on their generators and inputs.
 // check-pinned-registries.test.mjs checks that every pinned file matches.
-export const PINNED_REGISTRY_PATHS = ['scripts/ci/**', 'scripts/runner/**', '.github/workflows/**', '.github/actions/ci-temporary-storage/**',
+export const PINNED_REGISTRY_PATHS = withCloudAliases(['scripts/ci/**', 'scripts/runner/**', '.github/workflows/**', '.github/actions/ci-temporary-storage/**',
   'config/merge-admission-policy.json', 'apps/clued-cloud/app/supabase-public-config.ts', 'apps/clued-cloud/package.json',
   'apps/clued-cloud/package-lock.json', 'config/clued-components.json', 'scripts/clued_components.py', 'scripts/hooks/**', 'skills/**', 'integrations/**',
   'protocol/agent/agent-contract.md', 'apps/clued-cloud/worker/generated/**', 'apps/clued-cloud/scripts/generate-*.mjs',
-  'apps/clued-cloud/app/imprints/imprint-suggestions.ts', 'apps/clued-cloud/supabase/migrations/*_imprint_auto_domains_v1.sql', 'scripts/build_claude_code_plugin.py', 'config/clued-mechanical-files.json'];
+  'apps/clued-cloud/app/imprints/imprint-suggestions.ts', 'apps/clued-cloud/supabase/migrations/*_imprint_auto_domains_v1.sql', 'scripts/build_claude_code_plugin.py', 'config/clued-mechanical-files.json']);
 
 // Every file the one generated-file list names, read at run time from the
 // checkout this selector belongs to (no copy of the list here).
 export function generatedFilePatterns(file = fileURLToPath(new URL('../../config/clued-mechanical-files.json', import.meta.url))) {
   try {
     const policy = JSON.parse(readFileSync(file, 'utf8'));
-    return [...policy.mechanical_paths, ...(policy.marker_paths ?? [])].filter((p) => typeof p === 'string');
+    // B5-T1 过渡：云端应用下的条目在新旧两个位置都算。
+    return withCloudAliases([...policy.mechanical_paths, ...(policy.marker_paths ?? [])].filter((p) => typeof p === 'string'));
   } catch { return []; }
 }
 // A generator, the list or a generated file changed: integrate a throwaway
@@ -341,9 +344,13 @@ export const SUITES = {
       'apps/clued-cloud/tests/production-backup-scope-db.test.mjs'],
   },
 };
+// Whimwren 改名 B5-T1 过渡：apps/clued-cloud 将整体挪到 apps/whimwren-cloud（纯挪 PR）。每个套件的路径表里，应用目录下的条目
+// 紧跟它在另一个位置的写法，所以改动的文件在旧位置或新位置都选中同一些套件；可信选择器（main）对着挪动前后的候选都这样选。
+for (const suites of Object.values(SUITES)) for (const id of Object.keys(suites)) suites[id] = withCloudAliases(suites[id]);
 
 // The entry's relative import closure, including the guard preloaded by the clock scanner.
-export const SELECTOR_IMPORTS = ['test-env.mjs', 'test-clock-scan.mjs', 'test-clock-guard.mjs', 'test-clock-imports.mjs', 'local-suite-slot-job.ps1'];
+export const SELECTOR_IMPORTS = ['test-env.mjs', 'test-clock-scan.mjs', 'test-clock-guard.mjs', 'test-clock-imports.mjs', 'local-suite-slot-job.ps1',
+  'cloud-app.mjs'];
 
 // A change to selection, the required-check workflow or the clock guard's code selects every suite. The guard's two lists
 // (config/test-clock-debt.txt, scripts/ci/test-clock-allow.json) are not here: a line bears only on the file it names, so
@@ -400,7 +407,8 @@ export const appDependencies = (suites) => [...new Set(suites.map((id) => SUITE_
 // marker the job said it installed them, so that is a failure; without it this run did not provide them, and the command
 // says so and checks nothing. null when nothing is missing.
 export function appDependencyGap(root, needs, env = process.env) {
-  const missing = needs.find((file) => !existsSync(path.join(root, file)));
+  // Whimwren 改名 B5-T1 过渡：云端应用下的依赖文件按本检出里实际存在的应用目录找。
+  const missing = needs.map((file) => cloudPathIn(root, file)).find((file) => !existsSync(path.join(root, file)));
   if (!missing) return null;
   return env[APP_DEPS_MARKER] === '1'
     ? { fail: true, reason: `${missing} is missing although this job provided the application dependencies (${APP_DEPS_MARKER}=1)` }
@@ -620,7 +628,8 @@ export const QUARANTINE_RPC = 'whimwren_ci_flaky_quarantine_v1';
 export const QUARANTINE_FILE_VARIABLE = 'CLUED_CI_QUARANTINE_FILE';
 // The repository's public Supabase address and publishable key, from this file's own (trusted base) checkout, the way
 // clued-work-admission.mjs resolvePublicSupabaseConfig reads its default; never the environment or the candidate.
-export const QUARANTINE_CONFIG_PATH = path.join(HERE, '..', '..', 'apps', 'clued-cloud', 'app', 'supabase-public-config.ts');
+// B5-T1 过渡：应用目录在旧位置 apps/clued-cloud 或新位置 apps/whimwren-cloud，哪个在读哪个（cloud-app.mjs）。
+export const QUARANTINE_CONFIG_PATH = cloudAppPath(path.join(HERE, '..', '..'), 'app', 'supabase-public-config.ts');
 // The time this file gives a read of GitHub at a job's start.
 const QUARANTINE_READ_TIMEOUT_MS = 20_000;
 // Three tries (the usual default), a second apart, before the list is read as empty.
@@ -710,7 +719,9 @@ function recordTests(id, kind, events, warningOf, { env, log }) {
   try {
     const dir = path.join(env.RUNNER_TEMP, FLAKY_RECORD_DIR);
     mkdirSync(dir, { recursive: true });
-    appendFileSync(path.join(dir, RECORD_FILE), events.map((event) => `${JSON.stringify({ v: 1, kind, suite: id, file: event.file,
+    appendFileSync(path.join(dir, RECORD_FILE), events.map((event) => `${JSON.stringify({ v: 1, kind, suite: id,
+      // B5-T1 过渡：记录给服务器的文件按规范形（旧位置），和隔离名单的键一致。
+      file: typeof event.file === 'string' ? canonicalCloudPath(event.file) : event.file,
       path: event.path, fingerprint: event.fingerprint, sha: env.GITHUB_SHA ?? null, run_id: env.GITHUB_RUN_ID ?? null,
       run_attempt: env.GITHUB_RUN_ATTEMPT ?? null, warning: warningOf(event) })}\n`).join(''));
   } catch (error) {
@@ -911,7 +922,7 @@ export function expandArgv(argv, { cwd, root, base, report, listUnit = () => uni
   if (listed.length === 0) return expanded;
   const table = seconds ?? readShardSeconds(shardSecondsFile).table;
   const directory = posixPath(path.relative(root ?? cwd, cwd));
-  const weight = (file) => table.get(path.posix.join(directory, file)) ?? Infinity;
+  const weight = (file) => table.get(tableKey(table, path.posix.join(directory, file))) ?? Infinity;
   listed.sort((a, b) => weight(b) - weight(a) || (a < b ? -1 : a > b ? 1 : 0));
   let at = 0;
   return expanded.map((arg) => arg ?? listed[at++]);
@@ -1058,6 +1069,16 @@ export const TEST_IDENTITY_EXIT = 71;
 // A command that cannot take a named file is skipped (lint, build, validators,
 // drills); a named file no command takes is refused before anything starts.
 const posixPath = (file) => file.replaceAll('\\', '/');
+// B5-T1 过渡：命令表的 cwd 按旧位置写（apps/clued-cloud）；对着一个检出跑时换成那里实际的应用目录（cloud-app.mjs，先新后旧），
+// 之后的路径（展开、--run-files、分片、缺文件判断）都是这个检出里的真实路径。不在应用目录下的命令原样。
+export function commandIn(root, command) {
+  if (!root || typeof command?.cwd !== 'string') return command;
+  const cwd = cloudPathIn(root, command.cwd);
+  return cwd === posixPath(command.cwd) ? command : { ...command, cwd };
+}
+// B5-T1 过渡：秒数表的键按旧位置写；挪动后的文件键和命令键（其中的 cwd）按规范形（旧位置）查表。
+const canonicalShardKey = (key) => key.replace(/(^|\()apps\/whimwren-cloud(?=[/)]|$)/g, '$1apps/clued-cloud');
+const tableKey = (table, key) => (table.has(key) ? key : canonicalShardKey(key));
 const operandsAfter = (argv, index) => argv.slice(index + 1).filter((arg) => !arg.startsWith('-'));
 const optionValue = (argv, flag) => argv[argv.indexOf(flag) + 1];
 // Switches the lists use after the anchor (--test, -m unittest) that take no value. After it, an element that follows any other switch
@@ -1240,8 +1261,8 @@ export function packShards(steps, { total, seconds = new Map(), monoSeconds = nu
     const accepts = command.every ? [] : shardFiles(command, argv);
     const keys = command.every ? [] : accepts.length > 0 ? accepts : [wholeShardKey(step)];
     const units = keys.map((key) => {
-      const value = seconds.get(key);
-      return { key, weight: Number.isSafeInteger(value) && value > 0 ? value : 1, timed: seconds.has(key),
+      const value = seconds.get(tableKey(seconds, key));
+      return { key, weight: Number.isSafeInteger(value) && value > 0 ? value : 1, timed: seconds.has(tableKey(seconds, key)),
         ...(command.soloShard ? { solo: true } : {}) };
     });
     return { ...step, accepts, units };
@@ -1353,6 +1374,15 @@ function logFileSeconds(id, report, command, argv, log) {
 const CANDIDATE_EXPORT = `const [url, mode, name, root, base, report, hosted, cores] = process.argv.slice(1);
 const path = await import('node:path');
 const m = await import(url);
+const fs = await import('node:fs');
+// B5-T1 过渡：候选的命令表 cwd 按旧位置写；换成这个检出里实际的应用目录（先新后旧），和可信一侧（commandIn）一致。
+const APPS = ['apps/whimwren-cloud', 'apps/clued-cloud'];
+const at = (cwd) => {
+  const text = String(cwd).split(String.fromCharCode(92)).join('/');
+  const name = APPS.find((app) => text === app || text.startsWith(app + '/'));
+  if (!name) return cwd;
+  return (APPS.find((app) => fs.existsSync(path.join(root, app))) ?? APPS[1]) + text.slice(name.length);
+};
 const plain = (c) => typeof c?.cwd === 'string' && Array.isArray(c.argv) && c.argv.every((a) => typeof a === 'string');
 let out = null;
 if (mode === 'commands') {
@@ -1364,9 +1394,9 @@ if (mode === 'commands') {
     out = !Array.isArray(list) ? list : list.map((c) => {
       if (!plain(c) || typeof m.expandArgv !== 'function') return c;
       try {
-        return { cwd: c.cwd, argv: m.expandArgv(c.argv, { cwd: path.join(root, c.cwd), root, base: base || undefined, report, hosted: hosted === 'true', cores: Number(cores) }), declared: c.argv };
+        return { cwd: at(c.cwd), argv: m.expandArgv(c.argv, { cwd: path.join(root, at(c.cwd)), root, base: base || undefined, report, hosted: hosted === 'true', cores: Number(cores) }), declared: c.argv };
       } catch (error) {
-        return { cwd: c.cwd, argv: c.argv, declared: c.argv, expandError: String(error?.message ?? error) };
+        return { cwd: at(c.cwd), argv: c.argv, declared: c.argv, expandError: String(error?.message ?? error) };
       }
     });
   }
@@ -1488,7 +1518,7 @@ export function* requiredCommands(id, root, { baseline = SUITE_COMMANDS[id], tru
     list = { candidate, commands: candidate ? readCandidate(candidate, root, 'commands', id, { base, report, env }, what) : null };
     return list;
   };
-  const own = trustedCommands(id, root, baseline ?? [], candidateList, log);
+  const own = trustedCommands(id, root, (baseline ?? []).map((command) => commandIn(root, command)), candidateList, log);
   yield* own;
   const { candidate, commands } = candidateList();
   if (!candidate) {
@@ -1634,7 +1664,8 @@ export function planFiles(id, { root, files, env = process.env, shardSecondsFile
       throw new RunFilesError(`name test files by repository path, relative to the checkout: ${file}`);
     }
   }
-  const named = new Set(list.map((file) => path.posix.normalize(file)));
+  // 点名的应用文件按检出里实际的目录认（apps/clued-cloud ↔ apps/whimwren-cloud），与命令 cwd 的解析一致。
+  const named = new Set(list.map((file) => cloudPathIn(root, path.posix.normalize(file))));
   const missing = [...named].filter((file) => !existsSync(path.join(root, file)));
   if (missing.length > 0) throw new RunFilesError(`not found under ${root}: ${missing.join(', ')}`);
   const steps = [];
@@ -1669,14 +1700,15 @@ async function whereFilesRun(files, root) {
   try {
     const { TABLE_PATH, readTable, whereTestsRun } = await import('./check-tests-covered.mjs');
     const where = whereTestsRun(root, files);
-    const listed = new Map((readTable(root).tests ?? []).map((entry) => [entry.path, entry]));
+    // 清单按旧前缀（规范形）记；查时也按规范形查，挪到 apps/whimwren-cloud 后一样找得到。
+    const listed = new Map((readTable(root).tests ?? []).map((entry) => [canonicalCloudPath(entry.path), entry]));
     return files.map((file) => {
       const runs = where.get(file);
       if (runs) {
         const itself = runs.through.length === 1 && runs.through[0] === file;
         return `${file} runs in ${runs.suites.join(', ')}${itself ? '' : ` imported by ${runs.through.join(', ')}`}: --run-files ${runs.suites[0]} ${runs.through.join(' ')}`;
       }
-      const entry = listed.get(file);
+      const entry = listed.get(canonicalCloudPath(file));
       return `${file}: no required suite runs it${entry ? ` (${TABLE_PATH}: ${entry.kind}, ${entry.reason})` : ''}`;
     });
   } catch (error) {
@@ -1728,7 +1760,8 @@ export function runPrepush(root, { base, env = process.env, spawn = spawnSync, l
   // not run is PREPUSH_ERROR_EXIT, never 1, so a check that could not run never stops a push.
   const red = [];
   const notRun = [];
-  for (const command of commands) {
+  for (const listed of commands) {
+    const command = commandIn(root, listed);
     const cwd = path.join(root, command.cwd);
     const named = `(${command.cwd}) ${command.argv.join(' ')}`;
     try {
@@ -1832,7 +1865,7 @@ export async function runSuite(id, { root, env = process.env, log = console.log,
   // The application's dependencies the CI job installs: a local run in a checkout without them (a fresh worktree) links
   // local-verify's store first, outside the slot (R2 review 11-21: a targeted database test failed on its first import).
   // Loaded only for a checkout that has the application and lacks its dependencies: every other run keeps its startup.
-  const app = path.join(root, 'apps', 'clued-cloud');
+  const app = cloudAppPath(root);
   if (!onTargetNode && existsSync(path.join(app, 'package.json')) && !existsSync(path.join(app, 'node_modules'))) {
     const { linkSuiteDependencies } = await import('./local-verify.mjs');
     linkSuiteDependencies(id, root, { env, log });
@@ -2074,7 +2107,9 @@ export function scansWholeRepository(text) {
 export function findUnregisteredRepoScans(root) {
   const listed = spawnSync('git', ['ls-files', '-z', '--', '*.test.mjs'], { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   if (listed.status !== 0) throw new Error(`git ls-files failed: ${listed.stderr}`);
-  return listed.stdout.split('\0').filter(Boolean).filter((file) => !REPO_GUARD_TESTS.includes(file) && !Object.hasOwn(NOT_REPO_GUARD, file)
+  // B5-T1 过渡：两张表按旧前缀写，apps/whimwren-cloud 下的同一文件按规范形查。
+  return listed.stdout.split('\0').filter(Boolean).filter((file) => !REPO_GUARD_TESTS.includes(canonicalCloudPath(file))
+    && !Object.hasOwn(NOT_REPO_GUARD, canonicalCloudPath(file))
     && existsSync(path.join(root, file)) && scansWholeRepository(readFileSync(path.join(root, file), 'utf8'))).sort();
 }
 // The guards themselves must run in --run-prepush's environment: each exists and imports only node: modules or relative paths.
@@ -2833,7 +2868,10 @@ function executeSuiteCommands(id, { root, env = process.env, spawn = spawnSuiteC
   files = null, readReportFile = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : ''),
   rerunMaxElapsedMs = RERUN_MAX_ELAPSED_MS, rerunMinTimeoutMs = RERUN_MIN_TIMEOUT_MS, shard = null, shardSecondsFile = SHARD_SECONDS_PATH,
   commandTimeoutMs = COMMAND_TIMEOUT_MS, quarantine = null, worktree = worktreeStatusPaths } = {}) {
-  const heldEntries = quarantine ?? readQuarantineFile(env);
+  // B5-T1 过渡：服务器的隔离名单按旧位置记文件（apps/clued-cloud/tests/...）；对着这个检出跑时换成实际位置再比，报告里的文件
+  // 是检出里的真实路径。
+  const heldEntries = (quarantine ?? readQuarantineFile(env)).map((entry) => (root && typeof entry?.file === 'string'
+    ? { ...entry, file: cloudPathIn(root, entry.file) } : entry));
   const held = new Set(heldEntries.filter((entry) => entry.suite === id).map(knownKey));
   const quarantined = (event) => held.has(knownKey(event));
   if (trainStaging(env)) {

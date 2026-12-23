@@ -3,11 +3,12 @@ import {retiredCatalogue} from './fixtures/retired-gated-proof-catalogue.mjs';
 import fs from 'node:fs';
 import {createRequire} from 'node:module';
 import test from 'node:test';
+import { cloudPackageJson } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡：yaml 从实际存在的云端应用目录取
 import {parseWorkflowProfiles,registeredWorkflowSource,roleDefinitionDigest,workflowBlob,
   native617PendingWorkflowCatalogue,compileRegisteredWorkflow} from './clued-workflow-profile.mjs';
 import {COMPONENT_VERSION,recognizeCatalogueWorkflow,createCatalogueSourceReader,REGISTERED_SOURCE,SOURCE_METADATA_ONLY_DISABLED,
   SOURCE_ONLY_METADATA_PINS} from './clued-source-only-workflow.mjs';
-const require=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url));
+const require=createRequire(cloudPackageJson());
 const YAML=require('yaml');
 const load=()=>({registry:parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url))),
   roleSpecs:JSON.parse(fs.readFileSync(new URL('./clued-gated-proof-role-specs.json',import.meta.url)))});

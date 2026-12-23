@@ -62,7 +62,10 @@ import {
 // constant is a change to this test too.
 const CONTRACT_CORE = [".github/**", "scripts/ci/**", "scripts/runner/**", "apps/clued-cloud/scripts/**",
   "apps/clued-cloud/package.json", "apps/clued-cloud/package-lock.json", "apps/clued-cloud/wrangler*.jsonc",
-  "apps/clued-cloud/app/supabase-public-config.ts", ".gitattributes", "**/.gitattributes", ".gitmodules", ".npmrc", "**/.npmrc"];
+  "apps/clued-cloud/app/supabase-public-config.ts",
+  // B5-T1 过渡：新位置的同一批（apps/whimwren-cloud）。
+  "apps/whimwren-cloud/scripts/**", "apps/whimwren-cloud/package.json", "apps/whimwren-cloud/package-lock.json",
+  "apps/whimwren-cloud/wrangler*.jsonc", "apps/whimwren-cloud/app/supabase-public-config.ts", ".gitattributes", "**/.gitattributes", ".gitmodules", ".npmrc", "**/.npmrc"];
 
 const TABLES = { compat: COMPATIBILITY_POLICY_TEXT, recommended: RECOMMENDED_POLICY_TEXT, loosest: LOOSEST_POLICY_TEXT };
 

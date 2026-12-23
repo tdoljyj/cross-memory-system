@@ -1,4 +1,5 @@
 import { googleDriveAccessDigest, googleDriveSharingDigest } from "./resource-center-google-drive-sharing.mjs";
+import { isContractId } from "../policy/resource-center-contract-ids.mjs";
 
 const folder = "application/vnd.google-apps.folder";
 const providerId = /^[A-Za-z0-9_-]{1,160}$/;
@@ -25,7 +26,7 @@ function registeredNode(node) {
 
 function validatePlan(plan) {
   if (!exactKeys(plan, ["contract", "mode", "managed_root", "root_folder_id", "root_parent_id", "intent_id", "request_sha256", "parents", "target"]) ||
-      plan.contract !== "clued.storage-registration-plan/1" || !["refresh_directory", "adopt_create"].includes(plan.mode) ||
+      !isContractId(plan.contract, "clued.storage-registration-plan/1") || !["refresh_directory", "adopt_create"].includes(plan.mode) ||
       typeof plan.managed_root !== "string" || plan.managed_root.length > 2000 || plan.managed_root.includes("\\") ||
       !safeName(nameOf(plan.managed_root)) || !validId(plan.root_folder_id) || !validId(plan.root_parent_id) ||
       !uuid.test(plan.intent_id) || !digest.test(plan.request_sha256) || !Array.isArray(plan.parents) ||

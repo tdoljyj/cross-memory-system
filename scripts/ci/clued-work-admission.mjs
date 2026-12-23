@@ -113,15 +113,25 @@ export { globToRegExp };
 export const PUBLIC_CONFIG_SOURCE = "apps/clued-cloud/app/supabase-public-config.ts";
 export const VERIFY_RPC = "whimwren_work_verify_v1";
 
+// B5-T1 过渡：与 cloud-app.mjs 的 cloudPathIn 同义，在此内联而不 import，免得 Source v2 钉住的源码闭包多一个文件。
+function publicConfigFileIn(workspace) {
+  const rest = PUBLIC_CONFIG_SOURCE.slice("apps/clued-cloud".length);
+  const moved = "apps/whimwren-cloud" + rest;
+  return fs.existsSync(path.join(workspace, "apps/whimwren-cloud")) ? moved : PUBLIC_CONFIG_SOURCE;
+}
+
 export function resolvePublicSupabaseConfig(env, workspace, readFile = fs.readFileSync) {
   const url = (env.CLUED_SUPABASE_URL ?? "").trim();
   const key = (env.CLUED_SUPABASE_PUBLISHABLE_KEY ?? "").trim();
   if (url && key) return { url: url.replace(/\/$/, ""), key, source: "env" };
   if (url || key) throw new Error("CLUED_SUPABASE_URL and CLUED_SUPABASE_PUBLISHABLE_KEY must be set together.");
   if (!workspace) throw new Error(`GITHUB_WORKSPACE is not set; cannot read ${PUBLIC_CONFIG_SOURCE}.`);
-  const text = readFile(path.join(workspace, PUBLIC_CONFIG_SOURCE), "utf8");
+  // B5-T1 过渡：应用目录在 apps/clued-cloud 或 apps/whimwren-cloud（cloud-app.mjs，先新后旧）；读工作区里实际在的那个，
+  // 返回的 source 仍是逻辑名 PUBLIC_CONFIG_SOURCE（规范形）。
+  const file = publicConfigFileIn(workspace);
+  const text = readFile(path.join(workspace, file), "utf8");
   const match = /return \{ url: "(https:\/\/[^"]+)", key: "(sb_publishable_[A-Za-z0-9_-]+)" \};/.exec(text);
-  if (!match) throw new Error(`${PUBLIC_CONFIG_SOURCE} has no recognizable public default; set CLUED_SUPABASE_URL and CLUED_SUPABASE_PUBLISHABLE_KEY.`);
+  if (!match) throw new Error(`${file} has no recognizable public default; set CLUED_SUPABASE_URL and CLUED_SUPABASE_PUBLISHABLE_KEY.`);
   return { url: match[1].replace(/\/$/, ""), key: match[2], source: PUBLIC_CONFIG_SOURCE };
 }
 
@@ -802,6 +812,57 @@ const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze([
       {
         "job_id": "untrusted-hosted",
         "definition_sha256": "37fae787eccda268563ffccef8c8b46ecf1cf722780836365304be21ebc3d195"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/information-flow-e2e.yml",
+    "predecessor_blob": "36d6741c86cf7f1e1658a201d900ed747bf1af94",
+    "candidate_blob": "e92668850d704659d94974bd1a09f8de532648f7",
+    "candidate_sha256": "94bf4db03fda0c3840dfc17db12ac088f330d78194dde9d6bc6c8e21bad2afd1",
+    "gate_sha256": "d6d96a1eef2f756770304c25b1bf0aab3b8ec72408553ceb141edc0230a995c9",
+    "roles": [
+      {
+        "job_id": "e2e-trusted-self-hosted",
+        "definition_sha256": "bd856ba34a1a61ba0facec03714e7cf5634c70eac1c1dfc9568f2db2f3dd88cd"
+      },
+      {
+        "job_id": "e2e-untrusted-hosted",
+        "definition_sha256": "c5c19dcff6273c63d32fb6f3f06f1dd3ca49ffc0ac7727fce1184923815942be"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/public-mcp-behavior.yml",
+    "predecessor_blob": "05aaf31c642cee6be608b4aa1f635f6f1f9df5ec",
+    "candidate_blob": "5a195fab7a261032b0d0db6b23000a8f83da2315",
+    "candidate_sha256": "7546eba6f4ce983a3f6c57d9d4fe8772cbbaf05062d0ec27b5bae3d4cef264bd",
+    "gate_sha256": "d6d96a1eef2f756770304c25b1bf0aab3b8ec72408553ceb141edc0230a995c9",
+    "roles": [
+      {
+        "job_id": "trusted-self-hosted",
+        "definition_sha256": "2b874cf3f3661b18bbc905106bb35639d74f31f217f5d0c5e7f82c8546513e11"
+      },
+      {
+        "job_id": "untrusted-hosted",
+        "definition_sha256": "3ab59bf3f6e283edced790b12e9319f6849bf0164d6335197b7e9b9379728325"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/public-mcp-protocol.yml",
+    "predecessor_blob": "4bd82cc6a3862ef6def637b9210cd4759fd8846b",
+    "candidate_blob": "eafe179711b488aa38b5087b1b0f78df295134b3",
+    "candidate_sha256": "6e413dc02a661608f7a7835ea1019120dbb54cfe706989a4e08764368d29f42f",
+    "gate_sha256": "d6d96a1eef2f756770304c25b1bf0aab3b8ec72408553ceb141edc0230a995c9",
+    "roles": [
+      {
+        "job_id": "trusted-self-hosted",
+        "definition_sha256": "ec1e453b6de6bd3ac427247a81fce365f2f13585a1de865ab3a19a0dd9c07668"
+      },
+      {
+        "job_id": "untrusted-hosted",
+        "definition_sha256": "8c956fe1951f6171c904392fcc0dd706c21a23782fdaa3d709ed31ea36033fcf"
       }
     ]
   }

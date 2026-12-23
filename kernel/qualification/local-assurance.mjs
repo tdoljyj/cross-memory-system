@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
+import { isContractId } from "../policy/resource-center-contract-ids.mjs";
 
 const SHA256 = /^sha256:[0-9a-f]{64}$/;
 
@@ -58,7 +59,7 @@ function requireDigest(value, code) {
 }
 
 export function validateLocalQualificationProfile(profile) {
-  invariant(profile && profile.schema_version === "clued.local-v14-qualification-profile/1", "V14_PROFILE_SCHEMA");
+  invariant(profile && isContractId(profile.schema_version, "clued.local-v14-qualification-profile/1"), "V14_PROFILE_SCHEMA");
   invariant(profile.frozen === true, "V14_PROFILE_NOT_FROZEN");
   invariant(profile.release_scope === "V15_LOCAL_RC_ONLY", "V14_SCOPE_NOT_LOCAL_RC");
   invariant(profile.environment === "isolated_local", "V14_ENVIRONMENT_NOT_ISOLATED_LOCAL");
@@ -214,7 +215,7 @@ export function buildA30AssuranceManifest(profileInput, runs, elapsedSeconds) {
 
   invariant(aggregateWindows.every((window) => window.executions === aggregateWindows[0].executions), "V14_A30_AGGREGATE_WINDOWS_NOT_EQUAL");
   return Object.freeze({
-    schema_version: "clued.fuzz-assurance-manifest/1",
+    schema_version: "whimwren.fuzz-assurance-manifest/1",
     frozen: true,
     execution_profile: "A30",
     release_scope: "V15_LOCAL_RC_ONLY",
@@ -342,7 +343,7 @@ function validateAggregateG7A(input) {
 }
 
 export function validateV15AggregateInput(input) {
-  invariant(input?.schema_version === "clued.v15.aggregate-input/1", "V15_AGGREGATE_INPUT_SCHEMA");
+  invariant(isContractId(input?.schema_version, "clued.v15.aggregate-input/1"), "V15_AGGREGATE_INPUT_SCHEMA");
   invariant(input.claim === "LOCAL_RC_ONLY", "V15_PRODUCTION_CLAIM_FORBIDDEN");
   invariant(input.production_authorized === false && input.authoritative_gate_result === false, "V15_AUTHORITY_CLAIM_FORBIDDEN");
   requireDigest(input.candidate_digest, "V15_CANDIDATE_DIGEST_REQUIRED");

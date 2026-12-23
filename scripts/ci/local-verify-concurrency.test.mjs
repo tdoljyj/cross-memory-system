@@ -9,9 +9,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL as cloudFileURL } from 'node:url';
+import { cloudAppPath as cloudAppPathForImport, REPO_ROOT as CLOUD_REPO_ROOT } from './cloud-app.mjs';
+// Whimwren 改名 B5-T1 过渡：从实际存在的云端应用目录（apps/whimwren-cloud 或 apps/clued-cloud）加载。
+const { importSpecifiers } = await import(cloudFileURL(cloudAppPathForImport(CLOUD_REPO_ROOT, 'scripts', 'select-tests.mjs')).href);
 import { HOST_KEEPS, VM_KEEPS, acquireNamedLock, admitRun, beginRun, dataRoot, ensureAppDependencies, missingDependencies, killCommand, leaveUmbrella, linuxScript, listRuns, pruneDependencyStores, pruneWorktrees,
   refreshUmbrella, roomForOneMore, sampleResources, sweepRunRefs, withLock, withVerificationHeartbeat, worktree, worktreeLock } from './local-verify.mjs';
-import { importSpecifiers } from '../../apps/clued-cloud/scripts/select-tests.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TOOL = path.join(ROOT, 'scripts', 'ci', 'local-verify.mjs');
@@ -271,7 +274,7 @@ test('a file that names EmbeddedPostgres only in strings or comments starts no s
 });
 
 test('embedded PostgreSQL tests take their cluster from the fixture and make a fresh temporary directory themselves, so runs side by side do not share them', () => {
-  const tests = path.join(ROOT, 'apps', 'clued-cloud', 'tests');
+  const tests = path.join(cloudAppPathForImport(ROOT), 'tests');
   const files = fs.readdirSync(tests).filter((name) => /\.(mjs|js)$/.test(name)).map((name) => path.join(tests, name));
   let servers = 0;
   const problems = [];

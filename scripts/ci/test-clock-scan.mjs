@@ -47,7 +47,16 @@ const insideArchivedLocation = (bare) => ARCHIVED_LOCATIONS.some((place) => (pla
   || bare.startsWith('development/authority-index/')
   || (bare.startsWith('development/projections/') && !bare.startsWith('development/projections/multitrack/'))
   || (bare.startsWith('development/contracts/') && bare.includes('/evidence/'));
+// B5-T1 过渡：apps/clued-cloud 将整体挪到 apps/whimwren-cloud；清单按旧位置写，两个写法互为同义位置（逐文件判断，同 #1840）。
+// 这里不导入 cloud-app.mjs：本文件和守卫一起被单独拷走（local-verify、测试夹具）。
+const CLOUD_APPS = ['apps/clued-cloud/', 'apps/whimwren-cloud/'];
+export function cloudMirror(file) {
+  const at = CLOUD_APPS.findIndex((prefix) => file.startsWith(prefix));
+  return at < 0 ? null : CLOUD_APPS[1 - at] + file.slice(CLOUD_APPS[at].length);
+}
 export function locationMirror(file) {
+  const cloud = cloudMirror(file);
+  if (cloud !== null) return cloud;
   const archived = file.startsWith('archive/');
   const bare = archived ? file.slice('archive/'.length) : file;
   return insideArchivedLocation(bare) ? (archived ? bare : 'archive/' + file) : null;
@@ -280,7 +289,8 @@ export function debtVerdict({ root, base, git = spawnSync, untracked = true } = 
       else if (text !== undefined) baseList = parseDebt(text).files;
     }
   }
-  const listed = new Set(head.files);
+  // B5-T1 过渡：清单行在同义的另一位置（apps/clued-cloud ↔ apps/whimwren-cloud）也算列着。
+  const listed = new Set(head.files.flatMap(locationsOf));
   const baseSet = new Set(baseList ?? []);
   // B8 改名：基准列着的文件改名过来，就是基准里那一行（命中数按旧路径的基准内容比）。
   const renames = baseList ? renamesSince(root, base, { git }) : new Map();

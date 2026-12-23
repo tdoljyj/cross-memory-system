@@ -13,8 +13,10 @@ import {fileURLToPath} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
 import {PUBLISHER_SOURCE_PATH,compilePublisherSource,registeredPublisherSource} from './clued-production-publisher-source.mjs';
 import {roleDefinitionDigest} from './clued-workflow-profile.mjs';
+import {cloudAppPath} from './cloud-app.mjs';
 
-const require=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url));
+// Whimwren 改名 B5-T1 过渡：yaml 从实际存在的云端应用目录（apps/whimwren-cloud 或 apps/clued-cloud）的依赖里取。
+const require=createRequire(cloudAppPath(fileURLToPath(new URL('../..',import.meta.url)),'package.json'));
 const YAML=require('yaml');
 // Locked parser shape, identical to clued-production-publisher-source.test.mjs.
 const parseYaml=text=>{const d=YAML.parseDocument(text,{uniqueKeys:true});if(d.errors.length)throw d.errors[0];return d.toJS({maxAliasCount:0});};

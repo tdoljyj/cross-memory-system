@@ -23,10 +23,14 @@
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { MIGRATE_MODE_SQL } from '../../apps/clued-cloud/scripts/production-schema-drift.mjs';
-import { MIGRATION_FILENAME, appDirectory, fileVersion, migrationsDirectory, readHistoricalThrough, readSqlDirectory,
-} from '../../apps/clued-cloud/scripts/migration-ledger.mjs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { cloudAppPath } from './cloud-app.mjs';
+
+// Whimwren 改名 B5-T1 过渡：云端应用的两个模块从实际存在的应用目录（apps/whimwren-cloud 或 apps/clued-cloud）加载。
+const cloudScript = (name) => import(pathToFileURL(cloudAppPath(fileURLToPath(new URL('../..', import.meta.url)), 'scripts', name)).href);
+const { MIGRATE_MODE_SQL } = await cloudScript('production-schema-drift.mjs');
+const { MIGRATION_FILENAME, appDirectory, fileVersion, migrationsDirectory, readHistoricalThrough, readSqlDirectory,
+} = await cloudScript('migration-ledger.mjs');
 
 export const CONFIG_PATH = path.join(appDirectory, 'supabase', 'config.toml');
 

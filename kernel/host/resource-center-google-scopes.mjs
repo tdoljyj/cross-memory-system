@@ -6,7 +6,7 @@
  *
  * legacy: drive.file + drive.metadata.readonly.
  * normal: legacy + drive.readonly.
- * full:   normal + drive (StorageFullCapability P7: modify existing files Clued adopted).
+ * full:   normal + drive (StorageFullCapability P7: modify existing files Whimwren adopted).
  * Any other set, including one with `drive.metadata`, has no profile. */
 
 export const GOOGLE_DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file";

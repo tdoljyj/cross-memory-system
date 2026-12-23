@@ -71,7 +71,7 @@ const tools = deepFreeze([
   },
   {
     name: RESOURCE_CENTER_BOUNDARY_SCAN_TOOL,
-    description: "Deterministically scan registered Resource Center boundary roots for unauthorized Clued material.",
+    description: "Deterministically scan registered Resource Center boundary roots for unauthorized Whimwren material.",
     inputSchema: scanInputSchema,
   },
 ]);

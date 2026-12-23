@@ -52,7 +52,7 @@ function v14Profile() {
     "PERF-10": "PUBLIC_OAUTH_DCR_PROFILE_OMITTED_FROM_LOCAL_RC_PROFILE",
   };
   return {
-    schema_version: "clued.local-v14-qualification-profile/1",
+    schema_version: "whimwren.local-v14-qualification-profile/1",
     frozen: true,
     release_scope: "V15_LOCAL_RC_ONLY",
     environment: "isolated_local",
@@ -221,7 +221,7 @@ function resultRows(ids, na = new Set()) {
 function v15Input() {
   const candidate = D("1");
   return {
-    schema_version: "clued.v15.aggregate-input/1",
+    schema_version: "whimwren.v15.aggregate-input/1",
     claim: "LOCAL_RC_ONLY",
     production_authorized: false,
     authoritative_gate_result: false,
@@ -278,6 +278,9 @@ function v15Input() {
 
 test("V14 exact PERF instances execute locally with machine N/A proofs and zero effect", () => {
   const profile = validateLocalQualificationProfile(v14Profile());
+  // B8 新旧并存：写侧已换新名 whimwren.*，旧名 clued.* 仍然认，别的前缀不认。
+  validateLocalQualificationProfile({ ...v14Profile(), schema_version: "clued.local-v14-qualification-profile/1" });
+  assert.throws(() => validateLocalQualificationProfile({ ...v14Profile(), schema_version: "other.local-v14-qualification-profile/1" }), /V14_PROFILE_SCHEMA/);
   const executors = performanceExecutors();
   const observations = profile.performance.filter((entry) => entry.disposition === "REQUIRED")
     .map((entry) => measurePerformanceScenario(entry, executors[entry.test_id]));
@@ -310,6 +313,9 @@ test("A30 unexpected crash and production-suite false credit fail closed", () =>
 
 test("V15 aggregate closes exact predecessors and coverage only on one final candidate", () => {
   const receipt = validateV15AggregateInput(v15Input());
+  // B8 新旧并存：写侧已换新名 whimwren.*，旧名 clued.* 仍然认，别的前缀不认。
+  assert.equal(validateV15AggregateInput({ ...v15Input(), schema_version: "clued.v15.aggregate-input/1" }).status, "PASS");
+  assert.throws(() => validateV15AggregateInput({ ...v15Input(), schema_version: "other.v15.aggregate-input/1" }), /V15_AGGREGATE_INPUT_SCHEMA/);
   assert.equal(receipt.status, "PASS");
   assert.equal(receipt.stage_receipt_count, 20);
   assert.deepEqual(receipt.coverage.ci, { total: 102, pass: 102, not_applicable: 0 });

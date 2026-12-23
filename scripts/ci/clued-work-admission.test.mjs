@@ -177,6 +177,7 @@ import {
 import { fixedPolicy, RECOMMENDED_POLICY_TEXT } from "./merge-admission-policy.fixtures.mjs";
 import { parseModeLabel } from "./merge-admission-policy.mjs";
 import {registeredPublisherSource} from './clued-production-publisher-source.mjs';
+import { cloudAppPath } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡
 
 // Merge Admission v0.1 (review MAJOR-1): these self-tests run on the default
 // branch before every admission, so every evaluation here judges against the
@@ -2779,6 +2780,11 @@ test("owner review (re-review 7, MAJOR-3): environments, new secrets, self-hoste
     "apps/clued-cloud/app/supabase-public-config.ts"];
   assert.deepEqual(protectedPathFindings([...paths, "docs/x.md", "apps/clued-cloud/worker/index.ts", "scripts/hooks/x.py", "memory/x.md"]),
     paths.map((p) => `protected_path:${p}`));
+  // Whimwren 改名 B5-T1 过渡：应用目录挪到 apps/whimwren-cloud 之后，同一批文件在新位置同样受保护，应用的其余文件同样不受保护。
+  const moved = paths.filter((p) => p.startsWith("apps/clued-cloud/")).map((p) => p.replace("apps/clued-cloud/", "apps/whimwren-cloud/"));
+  assert.equal(moved.length, 5);
+  assert.deepEqual(protectedPathFindings([...moved, "apps/whimwren-cloud/worker/index.ts", "apps/whimwren-cloud/tests/x.test.mjs"]),
+    moved.map((p) => `protected_path:${p}`));
 });
 
 test("owner review: the workflows on main that hold an environment are exactly the release, storage, attestation, admission and handover qualification ones", () => {
@@ -5912,7 +5918,7 @@ const hostedEnv = (n, overrides = {}) => env({ ACTIONS_ID_TOKEN_REQUEST_URL: `ht
 const modeInput = { action: "admission_mode", scope: "global" };
 
 test("hosted identity: with GitHub's identity variables and no token, cluedRpc sends the proof to the contract door and no token hash", async () => {
-  const contract = JSON.parse(fs.readFileSync(path.join(ROOT, "apps/clued-cloud/worker/ci-hosted-identity.contract.json"), "utf8"));
+  const contract = JSON.parse(fs.readFileSync(cloudAppPath(ROOT, "worker/ci-hosted-identity.contract.json"), "utf8"));
   assert.deepEqual([admissionModule.HOSTED_IDENTITY_ENDPOINT, admissionModule.HOSTED_IDENTITY_AUDIENCE, [...(admissionModule.HOSTED_IDENTITY_RPCS ?? [])]],
     [contract.endpoint, contract.audience, contract.rpcs]);
   const w = hostedWorld({ hosted: { body: { status: "ok" } } });
@@ -6308,4 +6314,35 @@ test("489152fa B8-H public-mcp-protocol: the installed cdd4a4a1 to the whimwren-
   assert.deepEqual(await judge(text.predecessor, `${text.probe}# unregistered\n`), [code]);
   assert.deepEqual(await judge(text.predecessor, text.probe, { filename: file, status: "added" }), [code]);
   assert.deepEqual(await judge(text.predecessor, text.probe, { filename: file, status: "modified", previous_filename: ".github/workflows/other.yml" }), [code]);
+});
+
+// Whimwren 改名 B5-T2 (pre-registration): three ordinary-CI workflows will resolve the cloud app directory (apps/whimwren-cloud
+// when it exists, else apps/clued-cloud) into CLOUD_APP. Each new byte form is a registered Source whose only predecessor is
+// the installed one. Without its catalogue row the workflow PR is refused.
+for (const [file, before, after] of [
+  [".github/workflows/information-flow-e2e.yml", "36d6741c86cf7f1e1658a201d900ed747bf1af94", "e92668850d704659d94974bd1a09f8de532648f7"],
+  [".github/workflows/public-mcp-behavior.yml", "05aaf31c642cee6be608b4aa1f635f6f1f9df5ec", "5a195fab7a261032b0d0db6b23000a8f83da2315"],
+  [".github/workflows/public-mcp-protocol.yml", "4bd82cc6a3862ef6def637b9210cd4759fd8846b", "eafe179711b488aa38b5087b1b0f78df295134b3"],
+]) test(`whimwren B5-T2 ${file}: the installed ${before.slice(0, 8)} to the cloud-app-directory bytes ${after.slice(0, 8)} passes the gate; every other transition stays refused`, async () => {
+  const code = `workflow_gate:${file}:bootstrap_ordinary_Source_not_registered`;
+  const profiles = parseWorkflowProfiles(fs.readFileSync(path.join(ROOT, "scripts/ci/clued-gated-proof-profiles.json")));
+  const registered = (blob) => {
+    const picked = registeredWorkflowSource(profiles, file, blob);
+    assert.equal(picked.passed, true, blob);
+    return picked.profile.source_yaml;
+  };
+  // The candidate text comes from the registry, not from the repository file: this holds before and after the workflow itself changes.
+  const next = registered(after), predecessor = registered(before);
+  assert.equal(workflowBlob(next), after);
+  assert.ok(next.includes('echo "CLOUD_APP=$cloud_app" >> "$GITHUB_ENV"'));
+  assert.ok(/- '?apps\/whimwren-cloud\//.test(next) && /- '?apps\/clued-cloud\//.test(next), "paths list both prefixes");
+  const judge = async (base, head, entry = { filename: file, status: "modified" }) => (await admissionModule.prFileFindings({
+    readAt: async (name, ref) => name === file ? (ref === "BASE" ? base : ref === "HEAD" ? head : null) : null,
+    repository: "tdoljyj/cross-memory-system", files: [entry], headSha: "HEAD", baseSha: "BASE", changedFiles: 1 })).gate;
+  assert.deepEqual(await judge(predecessor, next), []);
+  assert.deepEqual(await judge(next, next), []);
+  assert.deepEqual(await judge(next, predecessor), [code]);
+  assert.deepEqual(await judge(predecessor, `${next}# unregistered\n`), [code]);
+  assert.deepEqual(await judge(predecessor, next, { filename: file, status: "added" }), [code]);
+  assert.deepEqual(await judge(predecessor, next, { filename: file, status: "modified", previous_filename: ".github/workflows/other.yml" }), [code]);
 });

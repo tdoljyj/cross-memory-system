@@ -9,13 +9,14 @@ import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import test from 'node:test';
 import {scannerMatches,assertRegistryScannerClean,REGISTRY_FILES,MAX_LINE_CHARS} from './clued-registry-scan-guard.mjs';
+import { cloudPackageJson } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡：yaml 从实际存在的云端应用目录取
 import {decodeWorkflowProfiles,encodeWorkflowProfiles,parseWorkflowProfiles,serializeWorkflowProfiles,
   registeredWorkflowSource,rolesForSource,roleDefinitionDigest,workflowBlob,
   REQUIRED_TESTS_SOURCE,
   WORKFLOW_PROFILES_MAX_BYTES,WORKFLOW_SOURCE_MAX_BYTES,WORKFLOW_SOURCE_MAX_LINES,
   WORKFLOW_SOURCE_MAX_LINE_BYTES} from './clued-workflow-profile.mjs';
 
-const require=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url));
+const require=createRequire(cloudPackageJson());
 const yaml=require('yaml');
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const read=()=>parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url)));
@@ -40,10 +41,23 @@ test('all original sources and complete successors roundtrip without losing byte
   assert.equal(decoded.schema,'clued.gated-proof-profiles/2');
   // Task b89cb5ae deleted the two required-tests entries (one Source each) when 丁′ made them main and S push workflows.
   // Whimwren rename B4-3 registered one more G4 Source (5ad17c4b, the renamed file's bytes).
-  assert.equal(sources(decoded).length,61);
+  // Whimwren 改名 B5-T2 registered five more (the gated workflows that resolve the cloud app directory).
+  assert.equal(sources(decoded).length,66);
   // The original catalogue still registered the ten workflows deleted later and the two required-tests workflows (at their
   // PR-era bytes); restore them before comparing it.
   const original=structuredClone(decoded),oldRoles=structuredClone(specs);
+  // Whimwren 改名 B5-T2 (pre-registration): five later Sources, registered before the workflows change; strip each before the
+  // older projections below. The workflow PR that installs them makes each the file on disk.
+  for(const [file,blob] of [['.github/workflows/information-flow-e2e.yml','e92668850d704659d94974bd1a09f8de532648f7'],
+    ['.github/workflows/public-mcp-behavior.yml','5a195fab7a261032b0d0db6b23000a8f83da2315'],
+    ['.github/workflows/public-mcp-protocol.yml','eafe179711b488aa38b5087b1b0f78df295134b3'],
+    ['.github/workflows/whimwren-cloud-node22-install.yml','a80815dab8ff6a154ed69b653bf71cee633a85fd'],
+    ['.github/workflows/whimwren-g4-database.yml','19a39f9b6c96324aab975c31b3b238fc742e5ebe']]) {
+    assert.equal(original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===blob).length,1,file);
+    original.workflows[file].accepted_sources=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob!==blob);
+    assert.equal(oldRoles.workflows[file].sources[blob].length,2,file);
+    delete oldRoles.workflows[file].sources[blob];
+  }
   // Whimwren rename B4-1: node22 is registered under its new file name with one more successor, and G4 with one more
   // successor. Whimwren rename B4 batch 3 (PR-β): G4 is registered under its new file name with one more successor too.
   // Project both back to the original generation: drop each successor (the live bytes pinned on disk first) and give
@@ -66,7 +80,7 @@ test('all original sources and complete successors roundtrip without losing byte
     oldRoles.workflows[oldFile]=oldRoles.workflows[newFile];delete oldRoles.workflows[newFile];
   }
   assert.equal(restoreRetiredEntries(original,oldRoles).length,10);
-  assert.equal(sources(original).length,80);
+  assert.equal(sources(original).length,80); // unchanged: the five B5-T2 Sources were stripped above
   delete original.workflows[REQUIRED_TESTS_SOURCE.file];
   // Resident ADR 0032 step 2: the Windows side of the required tests is a later, additive Source with one primary.
   // The current Source exports the trusted base from the local candidate object store (Task 04f9b91b).
@@ -425,7 +439,7 @@ test('a line too long to scan in bounded time is refused outright',()=>{
 
 test('no reviewed fingerprint or ignore entry covers a registry file except the three historical /2 findings',()=>{
   const toml=fs.readFileSync(new URL('../../.gitleaks.toml',import.meta.url),'utf8');
-  const entries=[...toml.matchAll(/^# clued-reviewed-finding: (\{.*\})$/gm)].map(m=>JSON.parse(m[1]).fingerprint)
+  const entries=[...toml.matchAll(/^# (?:clued|whimwren)-reviewed-finding: (\{.*\})$/gm)].map(m=>JSON.parse(m[1]).fingerprint)
     .filter(fp=>/clued-gated-proof-(profiles|role-specs)\.json/.test(fp)).sort();
   const registry='scripts/ci/clued-gated-proof-profiles.json';
   assert.deepEqual(entries,[
