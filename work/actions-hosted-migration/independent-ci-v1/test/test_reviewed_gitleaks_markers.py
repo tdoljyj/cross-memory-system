@@ -4,7 +4,7 @@ import importlib.util
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[4]
 spec = importlib.util.spec_from_file_location('reviewed_gitleaks_markers', ROOT / 'scripts/ci/reviewed_gitleaks.py')
 reviewed = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(reviewed)
