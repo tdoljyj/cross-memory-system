@@ -40,7 +40,7 @@ on:
         default: ''
       migrations:
         description: >-
-          migrate mode only: migration file names under apps/clued-cloud/supabase/migrations,
+          migrate mode only: migration file names under apps/whimwren-cloud/supabase/migrations,
           comma-separated, in the order to apply
         type: string
         default: ''
@@ -170,7 +170,7 @@ jobs:
       - name: Install isolated replay dependencies
         timeout-minutes: 20
         shell: bash
-        run: node scripts/ci/ci-deps.mjs install apps/clued-cloud
+        run: node scripts/ci/ci-deps.mjs install apps/whimwren-cloud
       - name: Replay the previous sealed package interfaces
         id: replay
         timeout-minutes: 30
@@ -218,7 +218,7 @@ jobs:
     environment: whimwren-release
     defaults:
       run:
-        working-directory: apps/clued-cloud
+        working-directory: apps/whimwren-cloud
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         timeout-minutes: 3
@@ -230,7 +230,7 @@ jobs:
         with:
           node-version: 24.19.0
           cache: ${{ inputs.mode != 'fleet-accept' && inputs.fleet_release_run == '' && 'npm' || '' }}
-          cache-dependency-path: apps/clued-cloud/package-lock.json
+          cache-dependency-path: apps/whimwren-cloud/package-lock.json
       - name: Configure job temporary storage
         timeout-minutes: 2
         uses: ./.github/actions/ci-temporary-storage
@@ -926,7 +926,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: clued-cloud-worker-versions
-          path: apps/clued-cloud/.sites-runtime/release-evidence/worker-versions.json
+          path: apps/whimwren-cloud/.sites-runtime/release-evidence/worker-versions.json
           overwrite: true
           if-no-files-found: error
           retention-days: 30
@@ -977,13 +977,13 @@ jobs:
         run: |
           set -euo pipefail
           # The Worker's producer and consumer bindings need the queue before deploy.
-          if ! "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" queues info whimwren-storage-jobs >/dev/null; then
+          if ! "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/whimwren-cloud/node_modules/wrangler/wrangler-dist/cli.js" queues info whimwren-storage-jobs >/dev/null; then
             # A Worker rollback would not remove a queue: release only reads.
             if [ "$RELEASE_MODE" = "release" ]; then
               echo "::error::whimwren-storage-jobs is missing or unreadable; release creates nothing a rollback cannot undo (use deploy)" >&2
               exit 1
             fi
-            "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" queues create whimwren-storage-jobs
+            "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/whimwren-cloud/node_modules/wrangler/wrangler-dist/cli.js" queues create whimwren-storage-jobs
           fi
       # Task 489152fa (B5 cleanup): the Worker's r2_buckets binding names whimwren-storage-staging, so the bucket
       # must exist before deploy; the one-off bootstrap workflow that created it is deleted, and this step replaces
@@ -1003,15 +1003,15 @@ jobs:
         run: |
           set -euo pipefail
           # Read first: the bucket list decides, exactly like the queue step's queues info.
-          if ! "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" r2 bucket list 2>/dev/null | grep -qw whimwren-storage-staging; then
+          if ! "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/whimwren-cloud/node_modules/wrangler/wrangler-dist/cli.js" r2 bucket list 2>/dev/null | grep -qw whimwren-storage-staging; then
             # A Worker rollback would not remove a bucket: release only reads.
             if [ "$RELEASE_MODE" = "release" ]; then
               echo "::error::whimwren-storage-staging is missing or unreadable; release creates nothing a rollback cannot undo (use deploy)" >&2
               exit 1
             fi
-            "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" r2 bucket create whimwren-storage-staging
+            "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/whimwren-cloud/node_modules/wrangler/wrangler-dist/cli.js" r2 bucket create whimwren-storage-staging
             # Read back at once: the bucket must be present right after the create.
-            "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" r2 bucket list 2>/dev/null | grep -qw whimwren-storage-staging \
+            "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/whimwren-cloud/node_modules/wrangler/wrangler-dist/cli.js" r2 bucket list 2>/dev/null | grep -qw whimwren-storage-staging \
               || { echo "::error::whimwren-storage-staging missing after create" >&2; exit 1; }
           fi
       # Framework revision 43 (issuer step): wrangler.production.jsonc declares OAuth issuers (KV namespace, Worker secret,
@@ -1029,7 +1029,7 @@ jobs:
           # b9f75f0e: node and wrangler are pinned to the captured binary and the
           # lockfile-installed CLI; nothing resolves through PATH or npx.
           CLUED_NODE_BIN: ${{ steps.capture-node.outputs.path }}
-          CLUED_WRANGLER_CLI: ${{ github.workspace }}/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js
+          CLUED_WRANGLER_CLI: ${{ github.workspace }}/apps/whimwren-cloud/node_modules/wrangler/wrangler-dist/cli.js
           NODE_OPTIONS: ''
           CLOUDFLARE_API_TOKEN: ${{ secrets.WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID }}
@@ -1054,7 +1054,7 @@ jobs:
         # PDFs in its own isolate. It has no bindings, vars or secrets and no public
         # route, and is deployed first because the main Worker's PDF_EXTRACTOR
         # service binding names it.
-        run: '"$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" deploy --config wrangler.pdf-extractor.jsonc'
+        run: '"$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/whimwren-cloud/node_modules/wrangler/wrangler-dist/cli.js" deploy --config wrangler.pdf-extractor.jsonc'
       - name: Deploy Clued production Worker
         if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 8
@@ -1072,7 +1072,7 @@ jobs:
         run: |
           set -euo pipefail
           "$CLUED_NODE_BIN" scripts/worker-domain-cutover.mjs stop-predecessor-cron --record .sites-runtime/release-evidence/worker-versions.json
-          "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" deploy --config wrangler.production.jsonc --keep-vars
+          "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/whimwren-cloud/node_modules/wrangler/wrangler-dist/cli.js" deploy --config wrangler.production.jsonc --keep-vars
       - name: Wait until production serves this commit
         if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 4
@@ -1106,7 +1106,7 @@ jobs:
         run: |
           set -euo pipefail
           "$CLUED_NODE_BIN" scripts/worker-domain-cutover.mjs take-predecessor-routes --record .sites-runtime/release-evidence/worker-versions.json
-          "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/node_modules/wrangler/wrangler-dist/cli.js" deploy "$RUNNER_TEMP/whimwren-connect-build/worker.mjs" --config ../whimwren-connect/wrangler.production.jsonc --no-bundle --keep-vars
+          "$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/whimwren-cloud/node_modules/wrangler/wrangler-dist/cli.js" deploy "$RUNNER_TEMP/whimwren-connect-build/worker.mjs" --config ../whimwren-connect/wrangler.production.jsonc --no-bundle --keep-vars
       - name: Verify Whimwren Connect production release
         if: ${{ inputs.mode == 'deploy' || inputs.mode == 'release' }}
         timeout-minutes: 4
@@ -1191,20 +1191,20 @@ jobs:
         with:
           name: clued-cloud-production-release-${{ github.run_id }}
           path: |
-            apps/clued-cloud/.sites-runtime/release-evidence/production-preflight.json
-            apps/clued-cloud/.sites-runtime/release-evidence/currentness-attestation.json
-            apps/clued-cloud/.sites-runtime/release-evidence/served-agent-contract.json
-            apps/clued-cloud/.sites-runtime/release-evidence/pdf-extractor.json
-            apps/clued-cloud/.sites-runtime/release-evidence/connect-build.json
-            apps/clued-cloud/.sites-runtime/release-evidence/connect-postflight.json
-            apps/clued-cloud/.sites-runtime/release-evidence/production-postflight.json
-            apps/clued-cloud/.sites-runtime/release-evidence/worker-versions.json
-            apps/clued-cloud/.sites-runtime/release-evidence/worker-rollback.json
-            apps/clued-cloud/.sites-runtime/release-evidence/worker-recover.json
-            apps/clued-cloud/.sites-runtime/release-evidence/clued-production-pre-migration.dump.enc
-            apps/clued-cloud/.sites-runtime/release-evidence/production-backup-manifest.json
-            apps/clued-cloud/.sites-runtime/release-evidence/production-migrations.json
-            apps/clued-cloud/.sites-runtime/storage-client-source/registration.json
+            apps/whimwren-cloud/.sites-runtime/release-evidence/production-preflight.json
+            apps/whimwren-cloud/.sites-runtime/release-evidence/currentness-attestation.json
+            apps/whimwren-cloud/.sites-runtime/release-evidence/served-agent-contract.json
+            apps/whimwren-cloud/.sites-runtime/release-evidence/pdf-extractor.json
+            apps/whimwren-cloud/.sites-runtime/release-evidence/connect-build.json
+            apps/whimwren-cloud/.sites-runtime/release-evidence/connect-postflight.json
+            apps/whimwren-cloud/.sites-runtime/release-evidence/production-postflight.json
+            apps/whimwren-cloud/.sites-runtime/release-evidence/worker-versions.json
+            apps/whimwren-cloud/.sites-runtime/release-evidence/worker-rollback.json
+            apps/whimwren-cloud/.sites-runtime/release-evidence/worker-recover.json
+            apps/whimwren-cloud/.sites-runtime/release-evidence/clued-production-pre-migration.dump.enc
+            apps/whimwren-cloud/.sites-runtime/release-evidence/production-backup-manifest.json
+            apps/whimwren-cloud/.sites-runtime/release-evidence/production-migrations.json
+            apps/whimwren-cloud/.sites-runtime/storage-client-source/registration.json
           if-no-files-found: ignore
           retention-days: ${{ inputs.mode == 'source-capture' && 1 || 30 }}
       # Drill test project sync (Task 87d330d0; FABLE-drill-test-project-sync-20261124 §2.1 and its ruling).
@@ -1223,7 +1223,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: clued-migrate-halt
-          path: apps/clued-cloud/.sites-runtime/release-evidence/migrate-halt.json
+          path: apps/whimwren-cloud/.sites-runtime/release-evidence/migrate-halt.json
           if-no-files-found: ignore
           retention-days: 30
           overwrite: true
@@ -1259,7 +1259,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: clued-production-applied-${{ github.run_id }}
-          path: apps/clued-cloud/.sites-runtime/production-applied/production-applied.json
+          path: apps/whimwren-cloud/.sites-runtime/production-applied/production-applied.json
           if-no-files-found: ignore
           retention-days: 30
   # Task 57445713 (PLAN-57445713-cancel-grace-20261211 甲 2): rolls each changed Worker back to its recorded version, then
@@ -1280,7 +1280,7 @@ jobs:
       contents: read
     defaults:
       run:
-        working-directory: apps/clued-cloud
+        working-directory: apps/whimwren-cloud
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         timeout-minutes: 3
@@ -1291,7 +1291,7 @@ jobs:
         with:
           node-version: 24.19.0
           cache: npm
-          cache-dependency-path: apps/clued-cloud/package-lock.json
+          cache-dependency-path: apps/whimwren-cloud/package-lock.json
       - name: Configure job temporary storage
         timeout-minutes: 2
         uses: ./.github/actions/ci-temporary-storage
@@ -1306,7 +1306,7 @@ jobs:
         timeout-minutes: 20
         # The one install entry, run from the checkout's root as in the previous-interfaces job above.
         working-directory: .
-        run: node scripts/ci/ci-deps.mjs install apps/clued-cloud
+        run: node scripts/ci/ci-deps.mjs install apps/whimwren-cloud
       - name: Write the recorded Worker versions
         timeout-minutes: 1
         env:
@@ -1331,7 +1331,7 @@ jobs:
         with:
           name: clued-cloud-production-rollback-${{ github.run_id }}
           path: |
-            apps/clued-cloud/.sites-runtime/release-evidence/worker-versions.json
-            apps/clued-cloud/.sites-runtime/release-evidence/worker-rollback.json
+            apps/whimwren-cloud/.sites-runtime/release-evidence/worker-versions.json
+            apps/whimwren-cloud/.sites-runtime/release-evidence/worker-rollback.json
           if-no-files-found: ignore
           retention-days: 30
