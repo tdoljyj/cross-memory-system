@@ -433,6 +433,31 @@ export async function changedPathsOfPullRequest(fetchImpl, env, repository, numb
 // two-step change: first add the new job's digest here, then the workflows.
 
 const GATE_JOB = "admission-gate";
+// Whimwren rename B7 (formerly Clued): the self-hosted runners' brand label
+// becomes `whimwren` instead of `clued`. A named, narrow allowance, not a new
+// gate version: an admission-gate job counts as registered when its bytes are
+// one of GATE_JOB_SHA256, or when its single `runs-on:` flow list holds the
+// label `whimwren` exactly once (and no `clued`), and the same job with that one
+// list item spelled `clued` again is one of GATE_JOB_SHA256 byte for byte. So
+// every other line, every other label, their order, spacing and comments stay
+// the registered gate's; the block-list form, quoted labels, a second runs-on,
+// any other label and the reverse direction are not covered.
+const GATE_LABEL_FROM = "clued";
+const GATE_LABEL_TO = "whimwren";
+const GATE_RUNS_ON_FLOW = /^( {4}runs-on: *\[)([^\]\n#]*)(\] *)$/;
+export function gateJobRegistered(lines) {
+  if (GATE_JOB_SHA256.has(sha256Hex(lines.join("\n")))) return true;
+  const runsOn = lines.map((line, i) => [i, GATE_RUNS_ON_FLOW.exec(line)]).filter(([, match]) => match);
+  if (runsOn.length !== 1 || lines.filter((line) => /^ {4}runs-on:/.test(line)).length !== 1) return false;
+  const [index, [, open, body, close]] = runsOn[0];
+  const items = body.split(",");
+  const swapped = items.map((item) => item.trim() === GATE_LABEL_TO ? item.replace(GATE_LABEL_TO, GATE_LABEL_FROM) : item);
+  if (items.filter((item) => item.trim() === GATE_LABEL_TO).length !== 1 ||
+    items.some((item) => item.trim() === GATE_LABEL_FROM)) return false;
+  const registered = [...lines];
+  registered[index] = `${open}${swapped.join(",")}${close}`;
+  return GATE_JOB_SHA256.has(sha256Hex(registered.join("\n")));
+}
 const GATE_CONDITION = "needs.admission-gate.outputs.admitted == 'true'";
 export const GATE_JOB_SHA256 = new Set([
   // Owner Decision f86179b3: the gate (with `checks: read`, re-review 2 N3c)
@@ -859,6 +884,57 @@ const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze([
       {
         "job_id": "trusted-self-hosted",
         "definition_sha256": "ec1e453b6de6bd3ac427247a81fce365f2f13585a1de865ab3a19a0dd9c07668"
+      },
+      {
+        "job_id": "untrusted-hosted",
+        "definition_sha256": "8c956fe1951f6171c904392fcc0dd706c21a23782fdaa3d709ed31ea36033fcf"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/information-flow-e2e.yml",
+    "predecessor_blob": "e92668850d704659d94974bd1a09f8de532648f7",
+    "candidate_blob": "5d46d256ee9a63594b1c7e624bfb4049ef6ad230",
+    "candidate_sha256": "0f89704d62a4706f80687f3b6846607bf645c96bf693941d0a3639a6b0265175",
+    "gate_sha256": "a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15",
+    "roles": [
+      {
+        "job_id": "e2e-trusted-self-hosted",
+        "definition_sha256": "269972f0a958ed2bfec1b9198cf1959198a4229eff9fb48ace395fc9cf8a3b94"
+      },
+      {
+        "job_id": "e2e-untrusted-hosted",
+        "definition_sha256": "c5c19dcff6273c63d32fb6f3f06f1dd3ca49ffc0ac7727fce1184923815942be"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/public-mcp-behavior.yml",
+    "predecessor_blob": "5a195fab7a261032b0d0db6b23000a8f83da2315",
+    "candidate_blob": "491cd992ff9af50b9719f3223c9c1dc766fdf79c",
+    "candidate_sha256": "063bf1e4becc2c262f56b878e6f07dea52f408a11c6fb5157bb379c9cf9849f1",
+    "gate_sha256": "a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15",
+    "roles": [
+      {
+        "job_id": "trusted-self-hosted",
+        "definition_sha256": "1955d3eb0046f9d4a01a1593458937e1af421603c54155f0aa720e83b1817405"
+      },
+      {
+        "job_id": "untrusted-hosted",
+        "definition_sha256": "3ab59bf3f6e283edced790b12e9319f6849bf0164d6335197b7e9b9379728325"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/public-mcp-protocol.yml",
+    "predecessor_blob": "eafe179711b488aa38b5087b1b0f78df295134b3",
+    "candidate_blob": "22ad7cb87dc883511795767dc150734f282e3581",
+    "candidate_sha256": "b58b17a892e9772e143d33a716f4a932ad0ff220aa73cc615142463bd95c13ce",
+    "gate_sha256": "a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15",
+    "roles": [
+      {
+        "job_id": "trusted-self-hosted",
+        "definition_sha256": "bf4ce1e742b2a8a3eac070c1775b4ce38775608c9ce46494dc99a5d40bad5c73"
       },
       {
         "job_id": "untrusted-hosted",
@@ -1481,6 +1557,58 @@ function strategyShrinks(job, old) {
   return removed > 0;
 }
 
+// Whimwren rename B7 (formerly Clued): the self-hosted runners are renamed
+// clued-ci-<slot> -> whimwren-ci-<slot>, and the ungated runner-heartbeat
+// workflow names each runner in its matrix (runner_name, read by the job name
+// and EXPECTED_RUNNER_NAME). A named, narrow allowance, not a relaxation of
+// Owner Decision 586181ec: the head strategy counts as the base's when the only
+// difference is that matrix.include entries' runner_name values change from
+// `clued-ci-<rest>` to `whimwren-ci-<rest>` (same <rest>). Line for line, the
+// strategy text is the base's except those runner_name lines (plain values, no
+// quotes or comments); read as a tree, the base with those values renamed is
+// the head exactly (same keys, entries, order and every other field), and at
+// least one value was renamed. Entries added or removed alongside, other
+// fields, other prefixes, the reverse direction and any other change stay a
+// strategy change; a removal alone is still strategyShrinks.
+const RUNNER_RENAME_FROM = "clued-ci-";
+const RUNNER_RENAME_TO = "whimwren-ci-";
+const RUNNER_RENAME_LINE = /^( +(?:- +)?runner_name: +)clued-ci-([a-z0-9][a-z0-9-]*)$/;
+function strategyRenamesRunners(job, old) {
+  const head = strategyTree(job);
+  const base = strategyTree(old);
+  if (!head || !base) return false;
+  const headLines = strategyRegions(job).split("\n");
+  const baseLines = strategyRegions(old).split("\n");
+  if (headLines.length !== baseLines.length) return false;
+  let renamedLines = 0;
+  for (const [i, was] of baseLines.entries()) {
+    if (headLines[i] === was) continue;
+    const match = RUNNER_RENAME_LINE.exec(was);
+    if (!match || headLines[i] !== `${match[1]}${RUNNER_RENAME_TO}${match[2]}`) return false;
+    renamedLines += 1;
+  }
+  if (renamedLines === 0) return false;
+  // The base tree with each matrix.include runner_name that the head renames
+  // (and only those) renamed must be the head tree exactly.
+  const includeOf = (tree) => tree.map.find(([key]) => key === "matrix")?.[1]?.map
+    ?.find(([key]) => key === "include")?.[1]?.seq ?? [];
+  const renamed = JSON.parse(JSON.stringify(base));
+  const headInclude = includeOf(head);
+  let renamedValues = 0;
+  for (const [i, entry] of includeOf(renamed).entries()) {
+    for (const [j, field] of (entry.map ?? []).entries()) {
+      const was = field[1].scalar;
+      if (field[0] !== "runner_name" || typeof was !== "string" || !was.startsWith(RUNNER_RENAME_FROM)) continue;
+      const now = { scalar: RUNNER_RENAME_TO + was.slice(RUNNER_RENAME_FROM.length) };
+      const counterpart = headInclude[i]?.map?.[j];
+      if (!counterpart || counterpart[0] !== "runner_name" || JSON.stringify(counterpart[1]) !== JSON.stringify(now)) continue;
+      field[1] = now;
+      renamedValues += 1;
+    }
+  }
+  return renamedValues === renamedLines && JSON.stringify(renamed) === JSON.stringify(head);
+}
+
 // Findings for one workflow at the PR head; baseText is its base-branch
 // version, or null when the PR adds it. Existing ungated workflows (the
 // short checks of Owner Decision 75abfe80) stay ungated.
@@ -1530,9 +1658,12 @@ export function gateFindings(headText, baseText, { registeredPublisherTransition
         const regions = strategyRegions(job);
         // Review of b5234943 (M1): a base not read with certainty, or a strategy naming an alias, is never
         // excused as a shrink: the line reader may have seen a matrix the base never had.
+        // Whimwren rename B7: a strategy whose only change is runner_name
+        // clued-ci-<slot> -> whimwren-ci-<slot> counts as unchanged (strategyRenamesRunners).
         if (baseUnread || strategyHasAlias(regions) ||
           (((jobField(job, "strategy") ?? "").trim() !== (jobField(old, "strategy") ?? "").trim() ||
-          strategyRegion(job) !== strategyRegion(old) || regions !== strategyRegions(old)) && !strategyShrinks(job, old))) {
+          strategyRegion(job) !== strategyRegion(old) || regions !== strategyRegions(old)) &&
+          !strategyShrinks(job, old) && !strategyRenamesRunners(job, old))) {
           findings.push(`self_hosted_strategy_changed_ungated:${job.name}`);
         }
       }
@@ -1542,7 +1673,7 @@ export function gateFindings(headText, baseText, { registeredPublisherTransition
   const gate = jobs.find((job) => job.name === GATE_JOB);
   if (!gate) return ["admission_gate_missing"];
   const findings = [];
-  if (!GATE_JOB_SHA256.has(sha256Hex(gate.lines.join("\n")))) findings.push("admission_gate_changed");
+  if (!gateJobRegistered(gate.lines)) findings.push("admission_gate_changed");
   for (const job of jobs) {
     if (job.name === GATE_JOB) continue;
     if (!jobNeeds(job).includes(GATE_JOB)) findings.push(`job_not_gated:${job.name}`);

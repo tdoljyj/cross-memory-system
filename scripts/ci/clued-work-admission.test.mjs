@@ -140,6 +140,7 @@ import {
   postAppCheckCore,
   appJwt,
   GATE_JOB_SHA256,
+  gateJobRegistered,
   GATE_WAIT_SECONDS,
   INDEPENDENT_GATE_SOURCE,
   INDEPENDENT_GATE_WAIT_SECONDS,
@@ -1668,6 +1669,66 @@ test("gate guard: the exact PR-read version is registered before workflow rollou
   }
 });
 
+// Whimwren rename B7: the runners' brand label becomes whimwren. A gate whose runs-on list only spells the label
+// `clued` as `whimwren` counts as the registered gate (gateJobRegistered); every other change is still a changed gate.
+test("gate guard: a runs-on label clued -> whimwren swap alone keeps the registered gate (Whimwren B7)", () => {
+  const dir = path.join(ROOT, ".github", "workflows");
+  // Each self-hosted gate on this branch, whichever of the two labels it spells today, in both spellings.
+  const LABEL = (label) => new RegExp(`^(    runs-on: \\[[^\\]\\n]*?)\\b${label}\\b(?!-)`, "m");
+  let swappedGates = 0;
+  for (const name of fs.readdirSync(dir).filter((f) => /\.ya?ml$/.test(f))) {
+    const text = fs.readFileSync(path.join(dir, name), "utf8");
+    const gateJob = workflowJobs(text).find((job) => job.name === "admission-gate");
+    if (!gateJob || !workflowIsGated(text)) continue;
+    const gateText = gateJob.lines.join("\n");
+    const spelled = ["clued", "whimwren"].filter((label) => LABEL(label).test(gateText));
+    if (spelled.length !== 1) continue;
+    const base = text.replace(gateText, gateText.replace(LABEL(spelled[0]), "$1clued"));
+    const head = text.replace(gateText, gateText.replace(LABEL(spelled[0]), "$1whimwren"));
+    if (gateFindings(base, base).length) continue; // a gate admitted only through another registered transition
+    assert.notEqual(head, base, name);
+    assert.deepEqual(gateFindings(head, base), [], `${name}: the label swap alone is the registered gate`);
+    assert.deepEqual(gateFindings(head, null), [], `${name}: also as a new workflow`);
+    swappedGates += 1;
+  }
+  assert.ok(swappedGates >= 5, `the registered self-hosted gates on this branch carry one of the labels (${swappedGates})`);
+
+  const runsOn = "    name: admission-gate\n    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]\n";
+  const current = fs.readFileSync(path.join(dir, "whimwren-compute-panel.yml"), "utf8");
+  const panel = current.replace(runsOn.replace(" clued,", " whimwren,"), runsOn);
+  assert.ok(panel.includes(runsOn), "the panel's gate, spelled with the clued label");
+  const gateOf = (text) => workflowJobs(text).find((job) => job.name === "admission-gate").lines;
+  const swap = (to) => panel.replace(runsOn, runsOn.replace(" clued,", to));
+  const swapped = swap(" whimwren,");
+  assert.equal(gateJobRegistered(gateOf(panel)), true, "the registered gate itself");
+  assert.equal(gateJobRegistered(gateOf(swapped)), true, "the swapped gate");
+  assert.equal(GATE_JOB_SHA256.has(sha256Hex(gateOf(swapped).join("\n"))), false, "no new digest is registered");
+  assert.deepEqual(gateFindings(swapped, panel), []);
+  for (const [why, changed] of [
+    ["another label", swap(" kooyumi,")],
+    ["both labels", swap(" whimwren, clued,")],
+    ["the label twice", swap(" whimwren, whimwren,")],
+    ["the label added", panel.replace(runsOn, runsOn.replace(" clued,", " clued, whimwren,"))],
+    ["the label dropped", swap("")],
+    ["a quoted label", swap(" 'whimwren',")],
+    ["another position", panel.replace(runsOn, runsOn.replace(" clued,", "").replace("[self-hosted,", "[self-hosted, whimwren,"))],
+    ["other spacing", swap("  whimwren,")],
+    ["a trailing comment", panel.replace(runsOn, runsOn.replace(" clued,", " whimwren,").replace("]\n", "] # whimwren\n"))],
+    ["the block-list form", panel.replace(runsOn, "    name: admission-gate\n    runs-on:\n      - self-hosted\n      - Linux\n      - X64\n      - whimwren\n      - pool-general\n      - trust-internal\n")],
+    ["the swap plus another change", swapped.replace("    timeout-minutes: 10\n", "    timeout-minutes: 11\n")],
+    ["the swap plus another label", swapped.replace(" pool-general,", " pool-special,")],
+    ["the word elsewhere in the gate", panel.replace("run: node scripts/ci/clued-work-admission.mjs --mode gate", "run: node scripts/ci/whimwren-work-admission.mjs --mode gate")],
+  ]) {
+    assert.notEqual(changed, panel, why);
+    assert.deepEqual(gateFindings(changed, panel), ["admission_gate_changed"], why);
+  }
+  // The other gated workflows' gates are checked the same way: a gate this rule does not cover stays refused.
+  const hostedGate = fs.readFileSync(path.join(dir, "contract-placement.yml"), "utf8");
+  assert.ok(/    runs-on: ubuntu-latest\n/.test(hostedGate));
+  assert.deepEqual(gateFindings(hostedGate.replace("    runs-on: ubuntu-latest\n", "    runs-on: [ubuntu-latest, whimwren]\n"), hostedGate),
+    ["admission_gate_changed"], "the label is not added to a hosted gate");
+});
+
 test("gate guard: only the exact temporary bootstrap template is registered before rollout", () => {
   for (const name of LEGACY_TEMPLATE_FILES) {
     const legacy = withoutTemporaryGateBootstrap(fs.readFileSync(path.join(ROOT, ".github", "workflows", name), "utf8"));
@@ -2705,6 +2766,62 @@ test("gate guard (Owner Decision 586181ec): PR #890's heartbeat matrix removal p
   const windowsToo = head.replace("          - runner_name: clued-ci-home-win-01\n            site_label: site-home\n", "");
   assert.notEqual(windowsToo, head);
   assert.deepEqual(gateFindings(windowsToo, base), []);
+});
+
+test("gate guard (Whimwren rename B7): a heartbeat matrix whose runner_name only goes clued-ci- -> whimwren-ci- is unchanged", () => {
+  const fixture = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts", "ci", "fixtures", "heartbeat-pr890-strategy-shrink.v1.json"), "utf8"));
+  const base = fixture.head.text;
+  const renameAll = (text) => text.replace(/^( +- runner_name: )clued-ci-/gm, "$1whimwren-ci-");
+  const head = renameAll(base);
+  assert.equal((head.match(/runner_name: whimwren-ci-/g) ?? []).length, 4);
+  const BOTH = ["self_hosted_strategy_changed_ungated:windows-route", "self_hosted_strategy_changed_ungated:linux-route"];
+  const LINUX = ["self_hosted_strategy_changed_ungated:linux-route"];
+  const WINDOWS = ["self_hosted_strategy_changed_ungated:windows-route"];
+  // The rename alone, of every runner or of some, is no strategy change.
+  assert.deepEqual(gateFindings(head, base), []);
+  const oneRenamed = base.replace("runner_name: clued-ci-company-linux-02", "runner_name: whimwren-ci-company-linux-02");
+  assert.deepEqual(gateFindings(oneRenamed, base), []);
+  // Rename plus any other field change is still a change.
+  const relabelled = head.replace("route_label: runner-company-linux-02", "route_label: site-company");
+  assert.notEqual(relabelled, head);
+  assert.deepEqual(gateFindings(relabelled, base), LINUX);
+  const resited = head.replace("site_label: site-home", "site_label: site-company");
+  assert.deepEqual(gateFindings(resited, base), WINDOWS);
+  const failFast = head.replace(/(  linux-route:\n(?:.*\n)*?)      fail-fast: false\n/, "$1      fail-fast: true\n");
+  assert.notEqual(failFast, head);
+  assert.deepEqual(gateFindings(failFast, base), LINUX);
+  const recommented = head.replace("# site-company matches both", "# site-company matched both");
+  assert.notEqual(recommented, head);
+  assert.deepEqual(gateFindings(recommented, base), LINUX, "a comment change is a change");
+  // An entry added, with or without the rename, is a change.
+  const added = (text) => text.replace("            route_label: runner-company-linux-02\n",
+    "            route_label: runner-company-linux-02\n          - runner_name: whimwren-ci-company-linux-03\n            route_label: runner-company-linux-03\n");
+  assert.deepEqual(gateFindings(added(head), base), LINUX);
+  assert.deepEqual(gateFindings(added(base), base), LINUX);
+  // Any other prefix, another slot, a quoted value or the reverse direction is a change.
+  for (const to of ["wren-ci-", "whimwren-cd-", "Whimwren-ci-", "whimwren-ci-x-", "clued-ci-x-", ""]) {
+    const other = base.replace(/^( +- runner_name: )clued-ci-/gm, `$1${to}`);
+    assert.notEqual(other, base, to);
+    assert.deepEqual(gateFindings(other, base), BOTH, to);
+  }
+  const otherSlot = head.replace("runner_name: whimwren-ci-company-linux-02", "runner_name: whimwren-ci-company-linux-04");
+  assert.deepEqual(gateFindings(otherSlot, base), LINUX);
+  const quoted = head.replace("runner_name: whimwren-ci-company-linux-02", "runner_name: \"whimwren-ci-company-linux-02\"");
+  assert.deepEqual(gateFindings(quoted, base), LINUX);
+  assert.deepEqual(gateFindings(base, head), BOTH, "whimwren-ci- back to clued-ci- is not the allowance");
+  // Only runner_name: the same rename on another field is a change.
+  const otherField = base.replace("route_label: runner-company-linux-01", "route_label: clued-ci-x")
+    .replace(/^( +- runner_name: )clued-ci-/gm, "$1whimwren-ci-");
+  const otherFieldBase = base.replace("route_label: runner-company-linux-01", "route_label: clued-ci-x");
+  assert.deepEqual(gateFindings(otherField.replace("route_label: clued-ci-x", "route_label: whimwren-ci-x"), otherFieldBase), LINUX);
+  // A deletion alone still passes (Owner Decision 586181ec); a deletion with the rename is neither.
+  const dropHome = (text, name) => text.replace(`          - runner_name: ${name}-home-win-01\n            site_label: site-home\n`, "");
+  assert.deepEqual(gateFindings(dropHome(base, "clued-ci"), base), []);
+  assert.deepEqual(gateFindings(dropHome(head, "whimwren-ci"), head), []);
+  assert.deepEqual(gateFindings(dropHome(head, "whimwren-ci"), base), WINDOWS);
+  // The rest of the workflow is still judged: a raised timeout is a finding.
+  assert.deepEqual(gateFindings(head.replace(/timeout-minutes: 10/g, "timeout-minutes: 30"), base),
+    ["self_hosted_timeout_raised_ungated:windows-route", "self_hosted_timeout_raised_ungated:linux-route"]);
 });
 
 test("workflows (re-review 4, M2 and m6): renamed deploy secrets; admission side jobs check out the default branch", () => {
@@ -6339,6 +6456,47 @@ for (const [file, before, after] of [
   const judge = async (base, head, entry = { filename: file, status: "modified" }) => (await admissionModule.prFileFindings({
     readAt: async (name, ref) => name === file ? (ref === "BASE" ? base : ref === "HEAD" ? head : null) : null,
     repository: "tdoljyj/cross-memory-system", files: [entry], headSha: "HEAD", baseSha: "BASE", changedFiles: 1 })).gate;
+  assert.deepEqual(await judge(predecessor, next), []);
+  assert.deepEqual(await judge(next, next), []);
+  assert.deepEqual(await judge(next, predecessor), [code]);
+  assert.deepEqual(await judge(predecessor, `${next}# unregistered\n`), [code]);
+  assert.deepEqual(await judge(predecessor, next, { filename: file, status: "added" }), [code]);
+  assert.deepEqual(await judge(predecessor, next, { filename: file, status: "modified", previous_filename: ".github/workflows/other.yml" }), [code]);
+});
+
+// Whimwren 改名 B7 (pre-registration): three ordinary-CI workflows will route to the self-hosted runner label `whimwren`
+// instead of `clued`, nothing else changed. Each new byte form is a registered Source whose only predecessor is the
+// installed one, with its own frozen gate (the registered gate with the same label swap). Without its catalogue row the
+// workflow PR is refused. Only the bootstrap_ordinary finding is judged here: whether the label-swapped gate job itself
+// passes is the admission label-swap rule's business, not this catalogue's.
+for (const [file, before, after] of [
+  [".github/workflows/information-flow-e2e.yml", "e92668850d704659d94974bd1a09f8de532648f7", "5d46d256ee9a63594b1c7e624bfb4049ef6ad230"],
+  [".github/workflows/public-mcp-behavior.yml", "5a195fab7a261032b0d0db6b23000a8f83da2315", "491cd992ff9af50b9719f3223c9c1dc766fdf79c"],
+  [".github/workflows/public-mcp-protocol.yml", "eafe179711b488aa38b5087b1b0f78df295134b3", "22ad7cb87dc883511795767dc150734f282e3581"],
+]) test(`whimwren B7 ${file}: the installed ${before.slice(0, 8)} to the whimwren-label bytes ${after.slice(0, 8)} passes the ordinary-CI catalogue; every other transition stays refused`, async () => {
+  const code = `workflow_gate:${file}:bootstrap_ordinary_Source_not_registered`;
+  const profiles = parseWorkflowProfiles(fs.readFileSync(path.join(ROOT, "scripts/ci/clued-gated-proof-profiles.json")));
+  const roleSpecs = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/ci/clued-gated-proof-role-specs.json"), "utf8"));
+  const registered = (blob) => {
+    const picked = registeredWorkflowSource(profiles, file, blob);
+    assert.equal(picked.passed, true, blob);
+    return picked.profile.source_yaml;
+  };
+  // The candidate text comes from the registry, not from the repository file: this holds before and after the workflow itself changes.
+  const next = registered(after), predecessor = registered(before);
+  assert.equal(workflowBlob(next), after);
+  assert.equal(next, predecessor.replace(/^(\s*runs-on: \[[^\]\n]*?, )clued(, [^\]\n]*\])$/gm, "$1whimwren$2"), "only the runs-on label differs");
+  assert.notEqual(next, predecessor);
+  assert.doesNotMatch(next, /^\s*runs-on: .*\bclued\b/m);
+  const successor = (base, head, entry = { filename: file, status: "modified" }) =>
+    registeredBootstrapOrdinarySuccessor({ file: entry, headText: head, baseText: base, profiles, roleSpecs });
+  assert.equal(successor(predecessor, next).passed, true);
+  assert.equal(successor(next, next).passed, true);
+  assert.equal(successor(next, predecessor).passed, false);
+  const judge = async (base, head, entry = { filename: file, status: "modified" }) => (await admissionModule.prFileFindings({
+    readAt: async (name, ref) => name === file ? (ref === "BASE" ? base : ref === "HEAD" ? head : null) : null,
+    repository: "tdoljyj/cross-memory-system", files: [entry], headSha: "HEAD", baseSha: "BASE", changedFiles: 1 }))
+    .gate.filter(finding => finding === code);
   assert.deepEqual(await judge(predecessor, next), []);
   assert.deepEqual(await judge(next, next), []);
   assert.deepEqual(await judge(next, predecessor), [code]);

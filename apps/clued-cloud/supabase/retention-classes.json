@@ -635,6 +635,10 @@
       "class": "ledger",
       "reason": "业务事件或决定（授权、交接、发布、结果）：每件事一行，只增，作为账本保留"
     },
+    "whimwren_private.project_boards_v1": {
+      "class": "state",
+      "reason": "每个项目至多一行（project_id 为主键），改看板显示设置时原地更新"
+    },
     "whimwren_private.project_invitations_v13": {
       "class": "ledger",
       "reason": "业务事件或决定（授权、交接、发布、结果）：每件事一行，只增，作为账本保留"
