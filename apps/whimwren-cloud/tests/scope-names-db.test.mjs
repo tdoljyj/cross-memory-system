@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
 import { SCOPE_NAMES_MODULE as names } from './scope-names-fixture.mjs';
 
 // ScopeModel v0.1 §8 step 2, §9 rows 6, 9 and 13: the database and the pages show the same scope names,
@@ -50,6 +51,7 @@ test('scope names in the database', async (t) => {
     };
     await apply(migrations.filter((name) => name < MIGRATION));
     await allowRawTestBindings(admin);
+    await allowTestIssuerCredentials(admin);
 
     // An existing connection that holds only the everyday scope.
     const owner = uuid(), issuer = hash(), resource = 'https://mcp.example.invalid/mcp';
