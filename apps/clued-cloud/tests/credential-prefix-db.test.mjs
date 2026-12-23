@@ -895,6 +895,7 @@ set session_replication_role = origin;`);
 const PURGE_MIGRATION = '20261223181000_whimwren_b8_cloud_purge_legacy_ciphertext_v1.sql';
 const purgeEnvelope = (contract) => JSON.stringify({ contract, key_id: 'k1', nonce: 'AAAAAAAAAAAAAAAA', ciphertext: 'B'.repeat(40) });
 const purgeSeedSql = `set session_replication_role = replica;
+insert into auth.users(id) values('00000001-0000-4000-8000-000000000000') on conflict do nothing;
 insert into whimwren_private.storage_connections_v1(id,owner_id,profile_id,profile_version,source_decision_id,decision_version,provider,receipt_id,provider_subject,oauth_client_id,state,revoked_at,auth_mode,version,credential_version,credential_envelope)
 values('22222222-2222-4222-8222-222222220001','00000001-0000-4000-8000-000000000000','11111111-1111-4111-8111-111111111111',1,'00000005-0000-4000-8000-000000000000',1,'google-drive','00000006-0000-4000-8000-000000000000','subj','client','reauthorization_required',null,'legacy',3,1,'${purgeEnvelope('clued.storage-credential/1')}'),
 ('22222222-2222-4222-8222-222222220002','00000001-0000-4000-8000-000000000000','11111111-1111-4111-8111-111111111112',1,'00000005-0000-4000-8000-000000000000',1,'google-drive','00000006-0000-4000-8000-000000000000','subj2','client','revoked',now(),'revoked',5,2,'${purgeEnvelope('clued.storage-credential/1')}'),
@@ -972,7 +973,17 @@ delete from whimwren_private.storage_account_policies_v2 where id = '89731ab3-00
 set session_replication_role = origin;`);
     });
     await t.test('only clued ciphertext on revoked connections and finished attempts is cleared', async () => {
+      await admin.query(`set session_replication_role = replica;
+update whimwren_private.storage_oauth_attempts_v1 set disclosure_version = 'clued.storage-read-disclosure/1'
+  where id in ('33333333-3333-4333-8333-333333333303', '33333333-3333-4333-8333-333333333304');
+set session_replication_role = origin;`);
       await admin.query(sql);
+      // the consent id a finished attempt recorded is respelled
+      assert.deepEqual((await admin.query(`select id::text, disclosure_version from whimwren_private.storage_oauth_attempts_v1
+        where disclosure_version is not null order by 1`)).rows, [
+        { id: '33333333-3333-4333-8333-333333333303', disclosure_version: 'whimwren.storage-read-disclosure/1' },
+        { id: '33333333-3333-4333-8333-333333333304', disclosure_version: 'whimwren.storage-read-disclosure/1' },
+      ]);
       const after = Object.fromEntries((await snapshot()).map((r) => [r.k, [r.s, r.e]]));
       assert.deepEqual(after, {
         // the live connection keeps its envelope; the revoked one loses it with no other change

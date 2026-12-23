@@ -23,8 +23,8 @@
 -- connection that is not revoked keeps its envelope (it is re-encrypted under whimwren when the Owner reconnects),
 -- and an attempt that is still open makes this file refuse instead of being skipped.
 --
--- Not touched: storage_oauth_attempts_v1.disclosure_version (a plain consent version, not ciphertext) and the
--- audit and history logs, by the Owner's earlier decision.
+-- * disclosure_version (a plain consent id) of every finished OAuth and onboard attempt is respelled to whimwren.*.
+-- Not touched: the audit and history logs, by the Owner's earlier decision.
 set local lock_timeout = '5s';
 set local search_path = public, extensions;
 
@@ -68,6 +68,12 @@ begin
   if n > 0 then
     raise exception 'whimwren_b8p_open_attempt: % OAuth attempts with a clued verifier are still open', n;
   end if;
+  select count(*) into n
+  from whimwren_private.storage_onboard_attempts_v1 o
+  where o.disclosure_version ~ '^clued\.' and o.state in ('begun', 'credential_staged') and o.expires_at > clock_timestamp();
+  if n > 0 then
+    raise exception 'whimwren_b8p_open_onboard: % onboard attempts with a clued consent version are still open', n;
+  end if;
 end $live$;
 
 update whimwren_private.storage_connections_v1 c
@@ -75,10 +81,23 @@ update whimwren_private.storage_connections_v1 c
   where c.state = 'revoked' and c.revoked_at is not null
     and c.credential_envelope->>'contract' ~ '^clued\.';
 
+-- One update for both columns: the consent version an attempt recorded is a plain id (not ciphertext). On a finished
+-- attempt nothing reads it (completion copied it into the consent and receipt rows, which keep their own copy), so
+-- it is respelled to the whimwren form in the same update. Both forms pass every CHECK (20261223150000).
 update whimwren_private.storage_oauth_attempts_v1 x
-  set verifier_envelope = '{"purged":true}'::jsonb
-  where x.verifier_envelope->>'contract' ~ '^clued\.'
+  set verifier_envelope = case when x.verifier_envelope->>'contract' ~ '^clued\.'
+        then '{"purged":true}'::jsonb else x.verifier_envelope end,
+      disclosure_version = case when x.disclosure_version ~ '^clued\.storage-[a-z0-9.-]+/[0-9]+$'
+        then 'whimwren.' || substr(x.disclosure_version, 7) else x.disclosure_version end
+  where (x.verifier_envelope->>'contract' ~ '^clued\.' or x.disclosure_version ~ '^clued\.storage-[a-z0-9.-]+/[0-9]+$')
     and (x.status = 'completed' or x.expires_at <= clock_timestamp());
+
+-- The same respelling for finished onboard attempts. Open ones were refused above.
+
+update whimwren_private.storage_onboard_attempts_v1 o
+  set disclosure_version = 'whimwren.' || substr(o.disclosure_version, 7)
+  where o.disclosure_version ~ '^clued\.storage-[a-z0-9.-]+/[0-9]+$'
+    and (o.state in ('completed', 'failed', 'expired') or o.expires_at <= clock_timestamp());
 
 do $check$
 declare n integer;
@@ -89,4 +108,7 @@ begin
   select count(*) into n from whimwren_private.storage_oauth_attempts_v1 x
   where x.verifier_envelope->>'contract' ~ '^clued\.' and (x.status = 'completed' or x.expires_at <= clock_timestamp());
   if n > 0 then raise exception 'whimwren_b8p_left: % finished OAuth attempts', n; end if;
+  select count(*) into n from whimwren_private.storage_oauth_attempts_v1 x
+  where x.disclosure_version ~ '^clued\.' and (x.status = 'completed' or x.expires_at <= clock_timestamp());
+  if n > 0 then raise exception 'whimwren_b8p_left: % finished OAuth attempts with a clued consent version', n; end if;
 end $check$;
