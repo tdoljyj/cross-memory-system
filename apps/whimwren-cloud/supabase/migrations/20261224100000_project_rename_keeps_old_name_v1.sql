@@ -26,15 +26,14 @@ begin
   if tg_op='UPDATE' and new.name is distinct from old.name then
     select coalesce(array_agg(a order by ord),'{}') into new.aliases
       from unnest(new.aliases) with ordinality t(a,ord)
-      where coalesce(nullif(whimwren_private.normalize_project_name(a),''),lower(btrim(a)))
-        <>whimwren_private.normalize_project_name(new.name);
-    if coalesce(nullif(whimwren_private.normalize_project_name(old.name),''),lower(btrim(old.name)))
-        <>whimwren_private.normalize_project_name(new.name) then
+      where lower(btrim(a))<>lower(btrim(new.name));
+    -- Text lookups ignore case only, so every other spelling of the old name stays findable.
+    if lower(btrim(old.name))<>lower(btrim(new.name)) then
       if not exists(select 1 from unnest(new.aliases) a where lower(a)=lower(old.name)) then
         new.aliases:=new.aliases||old.name;
       end if;
       -- Text such as project:<name> may carry the old name without its spaces or punctuation.
-      if old.normalized_name<>lower(old.name)
+      if old.normalized_name<>lower(old.name) and old.normalized_name<>lower(btrim(new.name))
           and not exists(select 1 from unnest(new.aliases) a where lower(a)=old.normalized_name) then
         new.aliases:=new.aliases||old.normalized_name;
       end if;
@@ -80,5 +79,13 @@ select pg_temp.project_rename_patch(sig,
           where alias_name ilike '%'||replace(p_input->>'query','%','\%')||'%' escape '\'))$r$)
 from unnest(array['whimwren_private.project_list_v2_for_owner(uuid,jsonb)',
   'public.whimwren_project_list_v2(text,jsonb)']) sig;
+
+-- A merge must not collapse the spellings a rename keeps: it drops only names equal when case is ignored.
+select pg_temp.project_rename_patch('whimwren_private.project_merge_apply_v1(uuid,uuid,jsonb,public.whimwren_audit_receipts,public.whimwren_projects)',
+  $a$v_key:=coalesce(nullif(whimwren_private.normalize_project_name(v_target.name),''),lower(btrim(v_target.name)));$a$,
+  $r$v_key:=lower(btrim(v_target.name));$r$);
+select pg_temp.project_rename_patch('whimwren_private.project_merge_apply_v1(uuid,uuid,jsonb,public.whimwren_audit_receipts,public.whimwren_projects)',
+  $a$coalesce(nullif(whimwren_private.normalize_project_name(alias),''),lower(alias)) k$a$,
+  $r$lower(alias) k$r$);
 
 notify pgrst,'reload schema';

@@ -18,6 +18,7 @@ const MESSAGES: Record<string, string> = {
   dismissed_project_read_only: "项目已删除，不能改名。",
   project_not_found: "找不到这个项目。",
   project_not_active: "项目当前不能修改。",
+  direct_human_session_required: "需要你本人直接登录 Whimwren，授权给应用的登录不能改名。",
 };
 const failed = (code?: string) => code ? `改名未成功（${code}）。` : "改名未成功，请重试。";
 
@@ -29,6 +30,8 @@ export default function RenameProject({ projectId, disabled, token, onRenamed }:
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
+  // Set by 取消 so that the button takes focus back when it mounts again.
+  const refocus = useRef(false);
   const pending = useRef<Pending | null>(null);
   const entry = projects?.find(project => project.id === projectId);
 
@@ -92,20 +95,24 @@ export default function RenameProject({ projectId, disabled, token, onRenamed }:
     finally { saving.current = false; setBusy(false); }
   }
 
-  if (!open) return <p><button type="button" disabled={disabled} onClick={() => void start()}>重命名</button></p>;
+  const cancel = () => { refocus.current = true; setOpen(false); };
+  const takeFocus = (button: HTMLButtonElement | null) => {
+    if (button && refocus.current) { refocus.current = false; button.focus(); }
+  };
+  if (!open) return <p><button type="button" ref={takeFocus} disabled={disabled} onClick={() => void start()}>重命名</button></p>;
   const name = value.trim();
   return <div className="project-rename">
     {entry ? <form onSubmit={event => { event.preventDefault(); void save(); }}>
-      <label>新名称 <input value={value} maxLength={120} disabled={busy} onChange={event => setValue(event.target.value)} /></label>
+      <label>新名称 <input autoFocus value={value} maxLength={120} disabled={busy} onChange={event => setValue(event.target.value)} /></label>
       <p className="context-muted">现名：{entry.name}</p>
       {entry.aliases.length > 0 && <p className="context-muted">旧名：{entry.aliases.join("、")}</p>}
       <p className="project-rename-buttons">
         <button type="submit" disabled={busy || !name || name === entry.name}>保存</button>
-        <button type="button" disabled={busy} onClick={() => setOpen(false)}>取消</button>
+        <button type="button" disabled={busy} onClick={cancel}>取消</button>
       </p>
     </form> : <p>
       {!error && <span role="status">正在读取… </span>}
-      <button type="button" onClick={() => setOpen(false)}>取消</button>
+      <button type="button" onClick={cancel}>取消</button>
     </p>}
     {error && <p role="alert">{error}</p>}
   </div>;

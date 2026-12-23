@@ -139,6 +139,33 @@ test('an old name with spaces keeps its normalized text key too', async () => {
   assert.equal(await scope('old spaced name'), `project:${id}`);
 });
 
+test('a rename that only drops spaces keeps the old spelling findable', async () => {
+  const id = await project('Probe Cloud');
+  committed(await rename(id, 'ProbeCloud'));
+  assert.deepEqual((await row(id)).aliases, ['Probe Cloud']);
+  assert.equal(await scope('Probe Cloud'), `project:${id}`);
+  assert.deepEqual(await listed('Probe Cloud'), [id]);
+  assert.deepEqual(await tokenListed('Probe Cloud'), [id]);
+});
+
+test('an old spelling survives a later rename to the same letters', async () => {
+  const id = await project('Zed Core');
+  committed(await rename(id, 'Interim'));
+  committed(await rename(id, 'zed-core'));
+  assert.deepEqual((await row(id)).aliases, ['Zed Core', 'zedcore', 'Interim']);
+  assert.equal(await scope('Zed Core'), `project:${id}`);
+});
+
+test('a merge into a renamed Project keeps every old spelling of the target', async () => {
+  const source = await project('Small Source');
+  const target = await project('Big Target');
+  committed(await rename(target, 'New Target'));
+  committed(await mutate(source, 'merge', {}, { target_project_id: target, target_base_version: (await row(target)).version }));
+  assert.deepEqual((await row(target)).aliases, ['Big Target', 'bigtarget', 'Small Source']);
+  assert.equal(await scope('Big Target'), `project:${target}`);
+  assert.equal(await scope('bigtarget'), `project:${target}`);
+});
+
 test('a new name may not be another Project name or alias, dismissed ones included', async () => {
   const holder = await project('Holder', { aliases: ['Kept Alias'] });
   const gone = await project('Gone', { aliases: ['Gone Alias'] });

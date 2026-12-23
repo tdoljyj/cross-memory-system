@@ -917,6 +917,9 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
           await rejects(input, /merged_project_read_only/i, source, target);
         const third = await make();
         await rejects(merge(third, 1, source, 2), /merged_project_read_only/i, source, third);
+        // Once the target gives the name up, the merged source row itself does not hold it.
+        await committed(command('update', target, 2, { mutation: { aliases: ['shared-alias', 'source only'] } }));
+        await make({ name: sourceName });
       });
 
       await s.test('a chain of merges resolves to the final Project', async () => {

@@ -175,13 +175,23 @@ test('a version conflict loads the current name and waits for another save', asy
 test('other refusals are explained', async () => {
   for (const [code, message] of [['rename_alias_limit_exceeded', /旧名已有 20 个/], ['invalid_project_name', /名称无效/],
     ['terminal_project_read_only', /已完成或归档/], ['merged_project_read_only', /已合并/], ['dismissed_project_read_only', /已删除/],
-    ['project_not_found', /找不到这个项目/], ['project_not_active', /不能修改/], ['surprise_code', /改名未成功（surprise_code）/]]) {
+    ['project_not_found', /找不到这个项目/], ['direct_human_session_required', /需要你本人直接登录 Whimwren/], ['project_not_active', /不能修改/], ['surprise_code', /改名未成功（surprise_code）/]]) {
     const f = fixture();
     await f.openPanel();
     f.type('Whimwren'); await f.save();
     patches(f)[0].reply(rejection(code)); await f.settle();
     assert.match(f.text(), message, code);
   }
+});
+
+test('focus moves into the input and back to the button on cancel', async () => {
+  const f = fixture();
+  await f.openPanel();
+  assert.equal(f.nodes('input')[0].props.autoFocus, true);
+  await f.click('取消');
+  let focused = 0;
+  f.button('重命名').props.ref?.({ focus() { focused++; } });
+  assert.equal(focused, 1);
 });
 
 test('cancel closes the panel without writing', async () => {
