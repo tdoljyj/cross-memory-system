@@ -489,7 +489,7 @@
             }
           ],
           "retained_artifacts": [
-            "apps/clued-cloud/currentness-attestation.json"
+            "${{ env.CLOUD_APP }}/currentness-attestation.json"
           ],
           "persistent_action_caches": []
         }
@@ -636,7 +636,7 @@
             }
           ],
           "retained_artifacts": [
-            "apps/clued-cloud/prod-e2e-evidence.json"
+            "${{ env.CLOUD_APP }}/prod-e2e-evidence.json"
           ],
           "persistent_action_caches": []
         }
