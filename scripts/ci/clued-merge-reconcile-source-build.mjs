@@ -2,8 +2,11 @@
 // the workflow, not a signing/acceptance/Host qualification operation.
 import fs from 'node:fs';
 import {createRequire} from 'node:module';
+import {fileURLToPath} from 'node:url';
 import {hash,canonical,SOURCE_FILE,WORKFLOW_FILE,SOURCE_SCHEMA} from './clued-merge-reconcile-source.mjs';
-const yaml=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url))('yaml');
+import {cloudAppPath} from './cloud-app.mjs';
+// Whimwren 改名 B5-T1 过渡：yaml 从实际存在的云端应用目录（apps/whimwren-cloud 或 apps/clued-cloud）的依赖里取。
+const yaml=createRequire(cloudAppPath(fileURLToPath(new URL('../..',import.meta.url)),'package.json'))('yaml');
 const workflow=fs.readFileSync(WORKFLOW_FILE),pin=hash(workflow);
 const definition=yaml.parse(workflow.toString()).jobs.reconcile;
 const source={schema:SOURCE_SCHEMA,repository:'tdoljyj/cross-memory-system',defaultBranch:'main',

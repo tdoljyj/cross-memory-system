@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { cloudAppPath, cloudPathMirror } from './cloud-app.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const LEGACY = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'main-entry-legacy.json'), 'utf8')).files;
@@ -28,7 +29,10 @@ const insideArchivedLocation = (bare) => ARCHIVED_LOCATIONS.some((place) => (pla
   || bare.startsWith('development/authority-index/')
   || (bare.startsWith('development/projections/') && !bare.startsWith('development/projections/multitrack/'))
   || (bare.startsWith('development/contracts/') && bare.includes('/evidence/'));
+// Whimwren 改名 B5-T1 过渡：apps/clued-cloud/** 与 apps/whimwren-cloud/** 互为同义位置（scripts/ci/cloud-app.mjs）。
 export function locationMirror(file) {
+  const cloud = cloudPathMirror(file);
+  if (cloud !== null) return cloud;
   const archived = file.startsWith('archive/');
   const bare = archived ? file.slice('archive/'.length) : file;
   return insideArchivedLocation(bare) ? (archived ? bare : 'archive/' + file) : null;
@@ -103,7 +107,7 @@ test('run-tests.mjs behind a link runs the tests and reports their result, as it
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'main-entry-')));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const link = path.join(dir, 'scripts-link');
-  linkTo(path.join(ROOT, 'apps', 'clued-cloud', 'scripts'), link);
+  linkTo(path.join(cloudAppPath(ROOT), 'scripts'), link);
   const marker = path.join(dir, 'ran.txt');
   const sample = (name, body) => {
     const file = path.join(dir, name);
@@ -115,7 +119,7 @@ test('run-tests.mjs behind a link runs the tests and reports their result, as it
   const run = (script, file) => spawnSync(process.execPath, [script, '--test', file], { cwd: dir, env, encoding: 'utf8', windowsHide: true });
   const passing = sample('passing.test.mjs', '');
   const failing = sample('failing.test.mjs', "throw new Error('fails on purpose');");
-  for (const [label, script] of [['real path', path.join(ROOT, 'apps', 'clued-cloud', 'scripts', 'run-tests.mjs')], ['through a link', path.join(link, 'run-tests.mjs')]]) {
+  for (const [label, script] of [['real path', path.join(cloudAppPath(ROOT), 'scripts', 'run-tests.mjs')], ['through a link', path.join(link, 'run-tests.mjs')]]) {
     fs.rmSync(marker, { force: true });
     const ok = run(script, passing);
     assert.equal(ok.status, 0, `${label}: ${ok.stdout}${ok.stderr}`);

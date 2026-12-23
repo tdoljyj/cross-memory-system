@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { CHECK_IDS, GENERATED, COMPONENTS_FIX, checkAll, exitCode, render, resolveBase } from './check-pinned-registries.mjs';
 import { APP_DEPS_MARKER, PINNED_REGISTRY_PATHS, globToRegExp } from './ci-required-selection.mjs';
 import { SOURCE_FILE, sourceClosure } from './clued-merge-reconcile-source.mjs';
+import { cloudAppPath, cloudPathIn } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡
 
 const here = path.dirname(fileURLToPath(import.meta.url)), repo = path.resolve(here, '../..');
 const CLI = path.join(here, 'check-pinned-registries.mjs');
@@ -195,7 +196,7 @@ test('every generated file is listed with a --check command, a fix and an id --o
   assert.deepEqual(GENERATED.map((g) => g.id), ['agent-contract', 'plugin', 'pdf-cmaps', 'imprint-rules']);
   for (const g of GENERATED) {
     assert.ok(CHECK_IDS.includes(g.id)); assert.ok(g.cmd.includes('--check')); assert.ok(g.fix && g.registry);
-    const script = g.cmd.find((a) => /\.(mjs|py)$/.test(a)); assert.ok(fs.existsSync(path.join(repo, script)), script);
+    const script = g.cmd.find((a) => /\.(mjs|py)$/.test(a)); assert.ok(fs.existsSync(path.join(repo, cloudPathIn(repo, script))), script);
   }
 });
 
@@ -206,8 +207,9 @@ test('a changed agent contract makes the generated worker modules stale; the pri
     let r = cli(dir, '--base', 'HEAD', '--only', 'agent-contract');
     assert.equal(r.status, 1, r.stdout + r.stderr);
     assert.match(r.stdout, /STALE\s+agent-contract/); assert.match(r.stdout, /agent-contract\.ts is out of date/);
-    assert.match(r.stdout, /regenerate: node apps\/clued-cloud\/scripts\/generate-agent-contract\.mjs\n/);
-    const fix = spawnSync(process.execPath, ['apps/clued-cloud/scripts/generate-agent-contract.mjs'], { cwd: dir, encoding: 'utf8' });
+    // B5-T1 过渡：打印的修复命令写本检出里实际的应用目录。
+    assert.match(r.stdout, new RegExp(`regenerate: node ${cloudPathIn(dir, 'apps/clued-cloud')}/scripts/generate-agent-contract\\.mjs\n`));
+    const fix = spawnSync(process.execPath, [cloudPathIn(dir, 'apps/clued-cloud/scripts/generate-agent-contract.mjs')], { cwd: dir, encoding: 'utf8' });
     assert.equal(fix.status, 0, fix.stdout + fix.stderr);
     r = cli(dir, '--base', 'HEAD', '--only', 'agent-contract'); assert.equal(r.status, 0, r.stdout + r.stderr);
   } finally { /* the shared copy is reset by the next test */ }
@@ -236,15 +238,15 @@ test('generators that need npm ci are "could not check" without it, and stale wh
     // With the dependency present, the generator's own verdict counts. The generators are replaced by stubs
     // here (the real ones need the whole dependency tree); the exit status is what the check reads.
     for (const [pkg, script, status] of [['pdfjs-dist', 'generate-pdf-cmaps', 1], ['typescript', 'generate-imprint-domain-rules', 0]]) {
-      fs.mkdirSync(path.join(dir, 'apps/clued-cloud/node_modules', pkg), { recursive: true });
-      fs.writeFileSync(path.join(dir, 'apps/clued-cloud/node_modules', pkg, 'package.json'), '{}');
-      fs.writeFileSync(path.join(dir, `apps/clued-cloud/scripts/${script}.mjs`), `console.error('stub says out of date'); process.exit(process.argv.includes('--check') ? ${status} : 0);\n`);
+      fs.mkdirSync(cloudAppPath(dir, 'node_modules', pkg), { recursive: true });
+      fs.writeFileSync(cloudAppPath(dir, 'node_modules', pkg, 'package.json'), '{}');
+      fs.writeFileSync(cloudAppPath(dir, 'scripts', `${script}.mjs`), `console.error('stub says out of date'); process.exit(process.argv.includes('--check') ? ${status} : 0);\n`);
     }
     r = cli(dir, '--base', 'HEAD', '--only', 'pdf-cmaps', '--only', 'imprint-rules');
     assert.equal(r.status, 1, r.stdout + r.stderr);
     assert.match(r.stdout, /STALE\s+pdf-cmaps/); assert.match(r.stdout, /stub says out of date/); assert.match(r.stdout, /ok\s+imprint-rules/);
     assert.match(r.stdout, /fix sequence[\s\S]*generate-pdf-cmaps\.mjs\n/);
-  } finally { fs.rmSync(path.join(dir, 'apps/clued-cloud/node_modules'), { recursive: true, force: true }); }
+  } finally { fs.rmSync(cloudAppPath(dir, 'node_modules'), { recursive: true, force: true }); }
 });
 
 // Regression (main 4b1cc800): a pins change passed against the old main but

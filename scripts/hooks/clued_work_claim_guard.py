@@ -76,6 +76,8 @@ __version__ = "1.1.14"
 
 CLAIM_FILE = Path(".clued") / "work-claim.json"
 PUBLIC_CONFIG_SOURCE = Path("apps/clued-cloud/app/supabase-public-config.ts")
+# Whimwren 改名 B5-T1 过渡：云端应用目录将从 apps/clued-cloud 挪到 apps/whimwren-cloud；公开配置先找新位置，没有再用旧位置。
+PUBLIC_CONFIG_SOURCES = (Path("apps/whimwren-cloud/app/supabase-public-config.ts"), PUBLIC_CONFIG_SOURCE)
 ACTIVE_RPC = "clued_work_claims_active_v1"
 LIVE_STATUSES = {"ACTIVE", "DRAINING"}
 CLAIM_TOOLS = {"clued_work_claim", "clued_work_renew", "clued_work_takeover", "clued_work_release"}
@@ -1524,7 +1526,8 @@ def public_config(root: Path) -> tuple[str, str] | None:
     url, key = os.environ.get("CLUED_SUPABASE_URL"), os.environ.get("CLUED_SUPABASE_PUBLISHABLE_KEY")
     if not (url and key):
         try:
-            match = PUBLIC_CONFIG.search((root / PUBLIC_CONFIG_SOURCE).read_text(encoding="utf-8"))
+            source = next((name for name in PUBLIC_CONFIG_SOURCES if (root / name).is_file()), PUBLIC_CONFIG_SOURCE)
+            match = PUBLIC_CONFIG.search((root / source).read_text(encoding="utf-8"))
         except OSError:
             return None
         if not match:

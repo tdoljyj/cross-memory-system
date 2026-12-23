@@ -5,10 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { SPECIFIER_PATTERNS } from '../../apps/clued-cloud/scripts/select-tests.mjs';
 import * as covered from './check-tests-covered.mjs';
 import { coverage, isTestFile, OPAQUE_SCOPES, planTargetedFiles, suiteFiles, TABLE_PATH, trackedFiles, whereTestsRun } from './check-tests-covered.mjs';
 import { CI_SCRIPT_TEST_DIRS, IMPORT_PATTERNS, SUITES, SUITE_COMMANDS, ciScriptTests, commandArgv, planFiles, requiredCommands, unitTestFiles } from './ci-required-selection.mjs';
+import { pathToFileURL as cloudFileURL } from 'node:url';
+import { cloudAppPath, cloudPathIn, REPO_ROOT as CLOUD_REPO_ROOT } from './cloud-app.mjs';
+// Whimwren 改名 B5-T1 过渡：从实际存在的云端应用目录（apps/whimwren-cloud 或 apps/clued-cloud）加载。
+const { SPECIFIER_PATTERNS } = await import(cloudFileURL(cloudAppPath(CLOUD_REPO_ROOT, 'scripts', 'select-tests.mjs')).href);
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TASK = '700f2b68-b355-4edb-95c1-be97f04ea8de';
@@ -467,7 +470,7 @@ function cliCheckout(t) {
         if (dir) put(path.posix.join(command.cwd, dir, 'a.test.mjs'));
         if (arg === '{unit-tests}') {
           for (const script of ['select-tests.mjs', 'run-tests.mjs']) {
-            put(path.posix.join(command.cwd, 'scripts', script), readFileSync(path.join(ROOT, 'apps/clued-cloud/scripts', script), 'utf8'));
+            put(path.posix.join(command.cwd, 'scripts', script), readFileSync(cloudAppPath(ROOT, 'scripts', script), 'utf8'));
           }
           put(path.posix.join(command.cwd, 'tests/u.test.mjs'));
         }
@@ -681,7 +684,8 @@ test('T4b a registered prefix bounds the unbounded load to that prefix: a change
 
 // What a registered bundle reader loads at run time is the bundle of clued-cloud sources (d23c91c7 A3). OPAQUE_SCOPES says
 // those sources import only apps/clued-cloud/ and kernel/; this is the check that says it stays true.
-const BUNDLE_PREFIXES = ['apps/clued-cloud/', 'kernel/'];
+// Whimwren 改名 B5-T1 过渡：应用目录挪到 apps/whimwren-cloud 前后两个位置都登记。
+const BUNDLE_PREFIXES = ['apps/clued-cloud/', 'apps/whimwren-cloud/', 'kernel/'];
 const SOURCE_FILE = /\.(?:mjs|js|cjs|mts|cts|jsx|ts|tsx)$/;
 export function importsOutside(files, read, prefixes = BUNDLE_PREFIXES) {
   const known = new Set(files);
@@ -690,7 +694,7 @@ export function importsOutside(files, read, prefixes = BUNDLE_PREFIXES) {
     const text = read(file).replace(/\/\*[\s\S]*?\*\/|(^|[^:'"`])\/\/[^\r\n]*/g, '$1');
     for (const match of text.matchAll(/\b(?:import|export)\b[^;'"]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\s*\(?\s*['"]([^'"]+)['"]/g)) {
       const spec = match[1] ?? match[2];
-      const base = spec.startsWith('@/') ? 'apps/clued-cloud/' + spec.slice(2) : spec.startsWith('.') ? path.posix.join(path.posix.dirname(file), spec) : null;
+      const base = spec.startsWith('@/') ? (prefixes.find((prefix) => file.startsWith(prefix) && prefix.startsWith('apps/')) ?? 'apps/clued-cloud/') + spec.slice(2) : spec.startsWith('.') ? path.posix.join(path.posix.dirname(file), spec) : null;
       if (base === null) continue;
       const target = [base, ...['.ts', '.tsx', '.mjs', '.js', '.mts'].map((ext) => base + ext), ...['index.ts', 'index.mjs', 'index.js'].map((name) => base + '/' + name)]
         .find((candidate) => known.has(candidate) && SOURCE_FILE.test(candidate));
@@ -707,7 +711,7 @@ test('T9 the sources a registered bundle reader builds import no JavaScript outs
   const prefixes = new Set([...OPAQUE_SCOPES.values()].flat());
   assert.deepEqual([...prefixes].sort(), [...BUNDLE_PREFIXES].sort());
   const files = trackedFiles(ROOT);
-  const sources = files.filter((file) => ['apps/clued-cloud/worker/', 'apps/clued-cloud/app/', 'kernel/'].some((prefix) => file.startsWith(prefix)));
+  const sources = files.filter((file) => ['apps/clued-cloud/worker/', 'apps/clued-cloud/app/', 'apps/whimwren-cloud/worker/', 'apps/whimwren-cloud/app/', 'kernel/'].some((prefix) => file.startsWith(prefix)));
   assert.ok(sources.length > 100, String(sources.length));
   assert.deepEqual(importsOutside(sources, (file) => readFileSync(path.join(ROOT, file), 'utf8'), [...prefixes]).slice(0, 20), []);
 });
@@ -861,7 +865,7 @@ const RES_DIR = 'work/independent-ci-resident-v1';
 const FLEET_TEST_DIR = RES_DIR + '/rollout/fleet/test/';
 const WRAPPERS = [1, 2, 3].map((part) => `${RES_DIR}/test/fleet-node-children-${part}.test.mjs`);
 const RELAY_PS1 = ['test-companion-relay-parent-acl', 'test-verify-relay-parents-ensure'].map((name) => `${RES_DIR}/windows/${name}.ps1`);
-const CLOUD_ZIP = 'apps/clued-cloud/tests/storage-zip-packaging.test.mjs';
+const CLOUD_ZIP = cloudPathIn(ROOT, 'apps/clued-cloud/tests/storage-zip-packaging.test.mjs');
 
 test('0c6f1017: a test a running test starts as a child process runs where its executor runs', () => {
   const fleet = ['entry-docs', 'first-install', 'install', 'ports', 'publish', 'tar'].map((name) => `${FLEET_TEST_DIR}${name}.test.mjs`);

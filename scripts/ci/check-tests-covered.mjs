@@ -34,8 +34,9 @@ import { readFileSync, realpathSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CI_SCRIPT_TEST_DIRS, SUITE_COMMANDS, SUITES, commandArgv, expandArgv, filterCommand, globToRegExp, hostPlatform,
+import { CI_SCRIPT_TEST_DIRS, SUITE_COMMANDS, SUITES, commandArgv, commandIn, expandArgv, filterCommand, globToRegExp, hostPlatform,
   requiredCommands, selectSuites, selectWithCandidate, suitePlatforms, unitTestFiles } from './ci-required-selection.mjs';
+import { CLOUD_APP_DIRS, cloudAppDir, cloudPathMirror } from './cloud-app.mjs';
 import { renamesSince } from './test-clock-scan.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -92,7 +93,8 @@ export function suiteFiles(root, { commands = SUITE_COMMANDS, tracked, listUnit,
   const runs = new Map();
   const collects = [];
   for (const [id, list] of Object.entries(commands)) {
-    for (const command of list) {
+    // B5-T1 过渡：命令表按旧位置写的应用目录换成这个检出里的实际位置（requiredCommands 给出的已经是）。
+    for (const command of list.map((listed) => commandIn(root, listed))) {
       const cwd = path.join(root, command.cwd);
       const argv = argvFor ? argvFor(command, cwd, id)
         : expandArgv(command.argv, { cwd, root, base: 'base', report: 'report', ...(listUnit ? { listUnit: () => listUnit(cwd) } : {}) });
@@ -118,7 +120,8 @@ export function suiteFiles(root, { commands = SUITE_COMMANDS, tracked, listUnit,
 // The files a test executes as subprocesses, from the execution edges whose call its source (and the file the call goes
 // through) still makes: an edge whose call is gone is not an edge.
 function executedBy(file, files, source) {
-  return EXECUTION_EDGES.filter((edge) => edge.caller === file && edge.call.test(source(file)) &&
+  // B5-T1 过渡：边按本检出的位置登记，调用者在另一个位置（locationsOf）也算同一条边。
+  return EXECUTION_EDGES.filter((edge) => locationsOf(edge.caller).includes(file) && edge.call.test(source(file)) &&
     (!edge.via || edge.via.call.test(source(edge.via.file)))).flatMap((edge) => edgeScripts(edge, files));
 }
 
@@ -518,7 +521,8 @@ function dependencySyntax(file, source) {
 const RESIDENT = 'work/independent-ci-resident-v1';
 const GOVERNANCE_TEST = 'scripts/ci/self-hosted/node-governance/governance.test.mjs';
 const FLEET = RESIDENT + '/rollout/fleet';
-const APP_TESTS = 'apps/clued-cloud/tests/';
+// B5-T1 过渡：应用目录按本检出里实际的位置（apps/whimwren-cloud 或 apps/clued-cloud，cloud-app.mjs）；另一个位置由 locationsOf 补上。
+const APP_TESTS = cloudAppDir(DEFAULT_ROOT) + '/tests/';
 const SOURCE_V2 = 'work/actions-hosted-migration/independent-ci-v1';
 // B8-A1 已归档：scripts/phase2-qualification/** 全部挪进 archive/，读取边只认新位置。
 const QUALIFICATION = 'archive/scripts/phase2-qualification';
@@ -536,6 +540,9 @@ const insideArchivedLocation = (bare) => ARCHIVED_LOCATIONS.some((place) => (pla
   || (bare.startsWith('development/projections/') && !bare.startsWith('development/projections/multitrack/'))
   || (bare.startsWith('development/contracts/') && bare.includes('/evidence/'));
 export function locationMirror(file) {
+  // B5-T1 过渡：apps/clued-cloud 与 apps/whimwren-cloud 互为同义位置（逐文件判断，同 #1840）。
+  const cloud = cloudPathMirror(file);
+  if (cloud !== null) return cloud;
   const archived = file.startsWith('archive/');
   const bare = archived ? file.slice('archive/'.length) : file;
   return insideArchivedLocation(bare) ? (archived ? bare : 'archive/' + file) : null;
@@ -661,7 +668,8 @@ const CLOUD_BUNDLE_READERS = `
 export const OPAQUE_SCOPES = new Map([
   // 393: helper.mjs written into a mkdtemp fixture directory (the dynamic import stays in this file; rework 09841669).
   ['scripts/ci/ci-required-selection.test.mjs', []],
-  ...CLOUD_BUNDLE_READERS.map((reader) => [reader, ['apps/clued-cloud/', 'kernel/']]),
+  // B5-T1 过渡：读取者与它加载的前缀在新旧两个应用位置各登记一次。
+  ...CLOUD_BUNDLE_READERS.flatMap((reader) => locationsOf(reader).map((at) => [at, [...CLOUD_APP_DIRS.map((dir) => dir + '/'), 'kernel/']])),
 ]);
 
 export const registeredRuntimeReaders = (file) => [
@@ -1270,7 +1278,10 @@ export function coverage({ root = DEFAULT_ROOT, tracked = trackedFiles(root), re
     if (seen.has(entry.path)) problems.push(`${entry.path}: listed twice`);
     seen.add(entry.path);
     const pattern = entry.path.includes('*') ? globToRegExp(entry.path) : null;
-    const matches = pattern ? [...new Set([...subjects, ...runs.keys()])].filter((file) => pattern.test(file)) : [entry.path];
+    // B5-T1 过渡：条目按旧位置写，文件可能在 apps/clued-cloud 或 apps/whimwren-cloud（locationsOf 给出两个写法），两个都认。
+    const places = locationsOf(entry.path).map((place) => (pattern ? globToRegExp(place) : place));
+    const matches = pattern ? [...new Set([...subjects, ...runs.keys()])].filter((file) => places.some((one) => one.test(file)))
+      : places;
     const running = matches.filter((file) => runs.has(file) || bySuite.has(file));
     if (running.length > 0) {
       problems.push(`${entry.path}: ${pattern ? `matches ${running.join(', ')}, which runs` : 'runs'} in a required suite (${[...new Set(running.flatMap((file) => bySuite.get(file) ?? ['imported by a test that runs']))].join(', ')}); ${pattern ? 'narrow' : 'remove'} the entry`);
