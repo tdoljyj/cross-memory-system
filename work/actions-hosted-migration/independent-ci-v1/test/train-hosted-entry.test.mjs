@@ -659,17 +659,16 @@ test('托管列车工作流：环境 whimwren-admission、检出默认分支、�
   const names = fs.readdirSync(path.join(ROOT, '.github/workflows')).filter(f => f.endsWith('.yml'))
     .map(f => fs.readFileSync(path.join(ROOT, '.github/workflows', f), 'utf8').match(/^name: (.+)$/m)?.[1]);
   // B4 批三 PR-β：三个工作流的 name 已改为新名；旧名仍留在触发名单里（GitHub 允许列出不存在的 name），到 B8 删，此刻已没有工作流叫它们。
-  const LEGACY_NAMES = ['clued-boarding', 'clued-required-tests', 'clued-required-tests-windows'];
-  // 改名 B7（读侧新旧都认）：准入工作流的新 name 先列上，工作流本身仍叫 kooyumi-work-admission（写侧以后再换）。
-  const COMING_NAMES = ['whimwren-work-admission'];
-  for (const name of listed.filter(name => !LEGACY_NAMES.includes(name) && !COMING_NAMES.includes(name))) assert.ok(names.includes(name), `${name} is no workflow's name`);
+  // 改名 B7 第 2 步（写侧只用新名）：准入工作流已叫 whimwren-work-admission，旧名 kooyumi-work-admission 同样只留在名单里到第 3 步。
+  const LEGACY_NAMES = ['clued-boarding', 'clued-required-tests', 'clued-required-tests-windows', 'kooyumi-work-admission'];
+  for (const name of listed.filter(name => !LEGACY_NAMES.includes(name))) assert.ok(names.includes(name), `${name} is no workflow's name`);
   for (const name of LEGACY_NAMES) assert.ok(!names.includes(name), `${name} is still a workflow's name after PR-beta`);
   // 戊′: the boarding gate whimwren-boarding; 癸′: the scaffold is no trigger；B4 批三：新旧 name 都列，旧名到 B8 删。
   assert.deepEqual([...HOSTED_TRAIN_TRIGGERS].sort(), ['whimwren-boarding', 'whimwren-required-tests', 'whimwren-required-tests-windows',
-    'kooyumi-work-admission', ...COMING_NAMES, ...LEGACY_NAMES].sort());
+    'whimwren-work-admission', ...LEGACY_NAMES].sort());
   assert.doesNotMatch(text, /pull_request|inputs\./);
   // 派发可以指向任何分支：拍只在 main 上跑，代码只从默认分支来。
-  assert.match(text, /^ {2}tick:\n {4}name: clued-train-hosted\n {4}if: github\.ref == 'refs\/heads\/main'$/m);
+  assert.match(text, /^ {2}tick:\n {4}name: whimwren-train-hosted\n {4}if: github\.ref == 'refs\/heads\/main'$/m);
   // One tick at a time; a running one is never cancelled.
   assert.match(text, /^concurrency:\n {2}group: whimwren-train-hosted\n {2}cancel-in-progress: false$/m);
   // actions: write for the tick's own GITHUB_TOKEN; the rescue step also reads this workflow's own runs with it.

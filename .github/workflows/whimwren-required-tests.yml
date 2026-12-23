@@ -92,7 +92,7 @@ jobs:
           if [ -f scripts/ci/shard-seconds-latest.mjs ]; then node scripts/ci/shard-seconds-latest.mjs; else echo "shard_seconds=" >> "$GITHUB_OUTPUT"; fi
 
   clued-cloud-tests:
-    name: ${{ format('clued-cloud-tests-shard-{0}', matrix.shard) }}
+    name: ${{ format('whimwren-cloud-tests-shard-{0}', matrix.shard) }}
     needs: place
     if: needs.place.outputs.run == 'true'
     runs-on: ${{ fromJSON(needs.place.outputs.linux) }}

@@ -424,9 +424,9 @@ export const CHECK_NAME_PAIRS = Object.freeze({
   "kooyumi-train-status": "whimwren-train-status",
 });
 // Whimwren rename B7 (readers accept both names): the GitHub Actions job names, which are check names too. Readers accept
-// both from now on; the workflows still post the old names until a later switch. Kept apart from CHECK_NAME_PAIRS, whose
-// rows the admission App also posts under the new name (clued-work-admission.mjs postNewNameMirror): a job name is never
-// App-posted, so adding it there would change no writer today, but this table keeps that true by construction.
+// both until B7 step 3; since step 2 the workflows post the new names, except jobs in sha-pinned (gated) workflows. Kept
+// apart from CHECK_NAME_PAIRS, whose rows the admission App posts (clued-work-admission.mjs postedCheckName): a job name
+// is never App-posted.
 export const JOB_NAME_PAIRS = Object.freeze({
   "clued-capture-guard": "whimwren-capture-guard",
   "clued-capture-guard-self-hosted-skipped": "whimwren-capture-guard-self-hosted-skipped",
