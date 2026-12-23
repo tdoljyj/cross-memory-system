@@ -74,7 +74,6 @@
 import { createHash, createSign, randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import { cloudPathIn } from './cloud-app.mjs';
 import { computeMechanicalPathsProven, parseMechanicalPolicy } from './component-version-integration-policy.mjs';
 import {isDeepStrictEqual} from "node:util";
 import {ACTOR_WORKFLOW,registeredActorTransition as actorSourceTransition} from './clued-standard-runner-actor-source.mjs';
@@ -114,6 +113,13 @@ export { globToRegExp };
 export const PUBLIC_CONFIG_SOURCE = "apps/clued-cloud/app/supabase-public-config.ts";
 export const VERIFY_RPC = "whimwren_work_verify_v1";
 
+// B5-T1 过渡：与 cloud-app.mjs 的 cloudPathIn 同义，在此内联而不 import，免得 Source v2 钉住的源码闭包多一个文件。
+function publicConfigFileIn(workspace) {
+  const rest = PUBLIC_CONFIG_SOURCE.slice("apps/clued-cloud".length);
+  const moved = "apps/whimwren-cloud" + rest;
+  return fs.existsSync(path.join(workspace, "apps/whimwren-cloud")) ? moved : PUBLIC_CONFIG_SOURCE;
+}
+
 export function resolvePublicSupabaseConfig(env, workspace, readFile = fs.readFileSync) {
   const url = (env.CLUED_SUPABASE_URL ?? "").trim();
   const key = (env.CLUED_SUPABASE_PUBLISHABLE_KEY ?? "").trim();
@@ -122,7 +128,7 @@ export function resolvePublicSupabaseConfig(env, workspace, readFile = fs.readFi
   if (!workspace) throw new Error(`GITHUB_WORKSPACE is not set; cannot read ${PUBLIC_CONFIG_SOURCE}.`);
   // B5-T1 过渡：应用目录在 apps/clued-cloud 或 apps/whimwren-cloud（cloud-app.mjs，先新后旧）；读工作区里实际在的那个，
   // 返回的 source 仍是逻辑名 PUBLIC_CONFIG_SOURCE（规范形）。
-  const file = cloudPathIn(workspace, PUBLIC_CONFIG_SOURCE);
+  const file = publicConfigFileIn(workspace);
   const text = readFile(path.join(workspace, file), "utf8");
   const match = /return \{ url: "(https:\/\/[^"]+)", key: "(sb_publishable_[A-Za-z0-9_-]+)" \};/.exec(text);
   if (!match) throw new Error(`${file} has no recognizable public default; set CLUED_SUPABASE_URL and CLUED_SUPABASE_PUBLISHABLE_KEY.`);

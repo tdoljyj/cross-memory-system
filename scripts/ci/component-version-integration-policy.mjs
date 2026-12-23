@@ -6,7 +6,12 @@
 // Native reads the same bytes, published by CI admission; nothing here deploys SQL.
 import fs from 'node:fs';
 import path from 'node:path';
-import { canonicalCloudPath } from './cloud-app.mjs';
+// B5-T1 过渡：与 cloud-app.mjs 的 canonicalCloudPath 同义（新前缀改写成旧前缀），在此内联而不 import，
+// 免得 Source v2 钉住的源码闭包（clued-work-admission.mjs 引入本文件）多一个文件。
+const canonicalCloudPath = (file) => {
+  const text = String(file).replaceAll('\\', '/');
+  return text === 'apps/whimwren-cloud' || text.startsWith('apps/whimwren-cloud/') ? 'apps/clued-cloud' + text.slice('apps/whimwren-cloud'.length) : text;
+};
 
 export const POLICY = 'config/clued-mechanical-files.json';
 const fail = message => { throw new Error(message); };
