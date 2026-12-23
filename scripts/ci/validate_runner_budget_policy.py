@@ -105,7 +105,8 @@ LEGACY_HOSTED_DEBT_SOURCE = "062543d943b65be1a88baed653f7999f25649668"
 LEGACY_HOSTED_DEBT = {
     "active-doc-links.yml": {
         # Whimwren 改名 B5-T2 过渡（云端应用目录挪动前后都能跑）：paths 也列 apps/whimwren-cloud/**（was control 7634659b…；作业不变）。
-        "control_sha256": "5f5cf7ff4170dcc0e5d8dc3c21d36faa46a68aea0f2f004bbdca85a551688759",
+        # Whimwren 改名 B7：paths 去掉 apps/clued-cloud 两行和重复的新名行（was control 5f5cf7ff…；作业不变）。
+        "control_sha256": "73e62e6633fa8f2529ff2bda034e938721523bc806c7655fdb67554d77a3602a",
         "jobs": {
             "links-untrusted-hosted": "9243db8b4e05e66f46d25626efc278147b8fcaa78b3e268d4ea72f2f05dbd70d"
         }

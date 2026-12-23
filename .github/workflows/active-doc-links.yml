@@ -8,8 +8,6 @@ on:
       - 'docs/README.md'
       - 'skills/README.md'
       - 'apps/whimwren-cloud/README.md'
-      - 'apps/whimwren-cloud/README.md'
-      - 'apps/whimwren-cloud/AGENTS.md'
       - 'apps/whimwren-cloud/AGENTS.md'
       - 'protocol/continuity/v1/README.md'
       - 'scripts/ci/self-hosted/README.md'
