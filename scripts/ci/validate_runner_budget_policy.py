@@ -141,11 +141,12 @@ LEGACY_HOSTED_DEBT = {
         }
     },
     "whimwren-cloud-node22-install.yml": {
+        # Whimwren 改名 B7：作业发出的检查名 clued-cloud-node22-install* 改 whimwren-cloud-node22-install*（was untrusted-hosted 66588db0…；control 不变）。
         # Whimwren 改名 B5-T2 过渡（云端应用目录挪动前后都能跑）：paths 也列 apps/whimwren-cloud/**，作业先定 CLOUD_APP 再按它进应用目录（was control aceb3a75…、untrusted-hosted f9c084c8…）。
         # Whimwren rename B4-1: clued-cloud-node22-install.yml -> whimwren-cloud-node22-install.yml; control 020729ae… -> aceb3a75….
         "control_sha256": "638cf26ebf37493e1aed28a5533d711517461ba226eeaffbe1b292e84f9f6c8a",
         "jobs": {
-            "untrusted-hosted": "66588db01815f3d243931f013989d488d646898a89ed9be9b2e4cbade243c76e"
+            "untrusted-hosted": "3440b73b1b49c862193e353c4761ccbeb00038cf602adf4621be9f12c314cc4e"
         }
     },
     "whimwren-currentness-post-deploy-attestation.yml": {

@@ -140,8 +140,13 @@ const B7_STEP3_NODE22 = { file: '.github/workflows/whimwren-cloud-node22-install
     ['untrusted-hosted', 'b1b320f1ace563fc87f779da0a318b865f6658c8a39b21ab5d569d1cb0488ee8']] };
 const node22Rename = text => text.replaceAll("&& 'clued-cloud-node22-install' || 'clued-cloud-node22-install-",
   "&& 'whimwren-cloud-node22-install' || 'whimwren-cloud-node22-install-");
+// 工作流 PR 已装上 node22 改名版；往前比对的各段先把盘上文件还原成它的前一版。
+const node22Unrename = text => text.replaceAll("&& 'whimwren-cloud-node22-install' || 'whimwren-cloud-node22-install-",
+  "&& 'clued-cloud-node22-install' || 'clued-cloud-node22-install-");
+const readDisk = file => { const text = fs.readFileSync(new URL(file, ROOT), 'utf8');
+  return file === B7_STEP3_NODE22.file ? node22Unrename(text) : text; };
 const step3Unrename = text => B7_STEP3_JOB_NAMES.reduce((t, row) => t.replace(`\n    name: ${row.newName}\n`, `\n    name: ${row.oldName}\n`), text);
-const readPreStep3 = file => step3Unrename(fs.readFileSync(new URL(file, ROOT), 'utf8'));
+const readPreStep3 = file => step3Unrename(readDisk(file));
 // The workflow on disk as it was before B7 moved it to the whimwren label (the history blocks below bind to these bytes).
 const preB7 = file => b7LabelUnswap(readPreStep3(file));
 function parseYaml(text) {
@@ -296,8 +301,9 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
   // predecessor with only the runs-on label swapped; strip it first.
   // Whimwren 改名 B7 第 3 步（预登记）：node22 的检查名改名版从登记文本重编译，等于盘上文件只改两处作业名；先剥掉。
   {
-    const row = B7_STEP3_NODE22, installed = fs.readFileSync(new URL(row.file, ROOT), 'utf8');
-    assert.equal(workflowBlob(installed), row.before, `${row.file} is still its installed predecessor`);
+    const row = B7_STEP3_NODE22, disk = fs.readFileSync(new URL(row.file, ROOT), 'utf8'), installed = node22Unrename(disk);
+    assert.equal(workflowBlob(disk), row.after, `${row.file} is the preregistered rename`);
+    assert.equal(workflowBlob(installed), row.before, `${row.file} restores to its predecessor`);
     const text = source(row.file, row.after);
     assert.equal(workflowBlob(text), row.after, row.file); assert.equal(sha256Hex(text), row.sha256, row.file);
     assert.equal(text, node22Rename(installed), `${row.file} differs from its predecessor only in the two job names`);
@@ -313,7 +319,7 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
     delete rolesBefore.workflows[row.file].sources[row.after];
   }
   for (const row of B7_LABEL_SOURCES) {
-    const text = fs.readFileSync(new URL(row.file, ROOT), 'utf8'), predecessor = source(row.file, row.before);
+    const text = readDisk(row.file), predecessor = source(row.file, row.before);
     assert.equal(workflowBlob(text), row.after, row.file); assert.equal(sha256Hex(text), row.sha256, row.file);
     assert.equal(source(row.file, row.after), text, row.file);
     assert.equal(text, b7LabelSwap(predecessor), `${row.file} differs from its predecessor only in the runs-on label`);

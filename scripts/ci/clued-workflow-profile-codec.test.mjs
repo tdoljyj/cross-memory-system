@@ -20,6 +20,10 @@ const require=createRequire(cloudPackageJson());
 const yaml=require('yaml');
 const hash=s=>createHash('sha256').update(s).digest('hex');
 const read=()=>parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url)));
+const NODE22_FILE='.github/workflows/whimwren-cloud-node22-install.yml';
+// 工作流 PR 已装上 node22 改名版；往前比对的各段先把盘上文件还原成它的前一版。
+const node22Unrename=text=>text.replaceAll("&& 'whimwren-cloud-node22-install' || 'whimwren-cloud-node22-install-","&& 'clued-cloud-node22-install' || 'clued-cloud-node22-install-");
+const readDisk=file=>{const text=fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8');return file===NODE22_FILE?node22Unrename(text):text;};
 const specs=JSON.parse(fs.readFileSync(new URL('./clued-gated-proof-role-specs.json',import.meta.url)));
 const fixture=(text='name: codec-fixture\n')=>({schema:'clued.gated-proof-profiles/2',workflows:{
   '.github/workflows/fixture.yml':{source_yaml:text,workflow_blob:workflowBlob(text),source_sha256:hash(text)}}});
@@ -48,10 +52,11 @@ test('all original sources and complete successors roundtrip without losing byte
   // The original catalogue still registered the ten workflows deleted later and the two required-tests workflows (at their
   // PR-era bytes); restore them before comparing it.
   const original=structuredClone(decoded),oldRoles=structuredClone(specs);
-  // Whimwren 改名 B7 第 3 步（预登记）：node22 检查名改名版，盘上文件仍是它的前一版；先剥掉。
+  // Whimwren 改名 B7 第 3 步：node22 检查名改名版已在盘上，还原后是它的前一版；先剥掉。
   {
     const file='.github/workflows/whimwren-cloud-node22-install.yml',blob='3c36e3128fa5e7acd44224195f3c8330906edb7b';
-    assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8')),'a5760f281438c4fce2e56f12485926a633b0aea9',file);
+    assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8')),blob,file);
+    assert.equal(workflowBlob(readDisk(file)),'a5760f281438c4fce2e56f12485926a633b0aea9',file);
     assert.equal(original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===blob).length,1,file);
     original.workflows[file].accepted_sources=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob!==blob);
     assert.equal(oldRoles.workflows[file].sources[blob].length,2,file);
@@ -65,7 +70,7 @@ test('all original sources and complete successors roundtrip without losing byte
     ['.github/workflows/public-mcp-protocol.yml','eafe179711b488aa38b5087b1b0f78df295134b3','22ad7cb87dc883511795767dc150734f282e3581'],
     ['.github/workflows/whimwren-cloud-node22-install.yml','a80815dab8ff6a154ed69b653bf71cee633a85fd','a5760f281438c4fce2e56f12485926a633b0aea9'],
     ['.github/workflows/whimwren-g4-database.yml','19a39f9b6c96324aab975c31b3b238fc742e5ebe','1fc30c08cb6aedb3ad2bb4f3a1fde16d7c61b247']]) {
-    assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8')),blob,file);
+    assert.equal(workflowBlob(readDisk(file)),blob,file);
     assert.equal(original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===before).length,1,file);
     assert.equal(original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===blob).length,1,file);
     original.workflows[file].accepted_sources=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob!==blob);
@@ -94,7 +99,7 @@ test('all original sources and complete successors roundtrip without losing byte
   for(const [file,blob,onDisk] of [[NODE22_NEW,'aaf6b01ade58d3235a744447350376772057b008',false],
     [G4_NEW,'5ad17c4bb093d9b1e2431af73e2dbcb0ee874401',false],[G4_NEW,'12f2966fb15c4bd02227447526362d278428e3b0',false]]) {
     assert.equal(original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===blob).length,1,file);
-    if(onDisk)assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8')),blob,file);
+    if(onDisk)assert.equal(workflowBlob(readDisk(file)),blob,file);
     original.workflows[file].accepted_sources=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob!==blob);
     assert.equal(oldRoles.workflows[file].sources[blob].length,2,file);
     delete oldRoles.workflows[file].sources[blob];
