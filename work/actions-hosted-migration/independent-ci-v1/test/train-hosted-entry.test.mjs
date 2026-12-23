@@ -2742,7 +2742,7 @@ test('项 A 一次 runSharedTrain 内前批结清后，同一次调用发出 bat
 });
 
 // 块 A（任务 3f4ec419，D:/w/tmp/PLAN-train-drift-automerge-20261203.md §2；框架修订 17）：受保护文件漂移退回（FRONT_NEEDS_MAIN_MERGE）
-// 后，列车在同一拍用执行者 App 对该 PR 调 update-branch，核对合并提交，发 kooyumi-main-merge 证明；之后准入、授权沿用、入队走
+// 后，列车在同一拍用执行者 App 对该 PR 调 update-branch，核对合并提交，发 whimwren-main-merge 证明；之后准入、授权沿用、入队走
 // 现有链路，全程没有 agent 的动作。带起模块是真实的（scripts/ci/clued-train-bring-up.mjs），跑在 train-world 的假 GitHub 上。
 //   A① 漂移退回后同一拍发 update-branch（expected_head_sha = 旧 head），新 head 上发证明（external_id main-merge:1:<pr>:<旧 head>:<main>）；
 //   A② 新 head 的父不是 [旧 head, main]，或不是 GitHub 签名：不发证明，写明原因；
@@ -2764,7 +2764,7 @@ const releaseNote = (w, pr, headSha = MEMBERS.find(m => m.pr === pr).headSha) =>
   return check.output.summary;
 };
 
-test('A① 漂移退回后同一拍：update-branch（expected_head_sha = 旧 head），新 head 上发 kooyumi-main-merge 证明', async t => {
+test('A① 漂移退回后同一拍：update-branch（expected_head_sha = 旧 head），新 head 上发 whimwren-main-merge 证明', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const [m] = MEMBERS;
   const w = driftWorld();
@@ -2775,7 +2775,7 @@ test('A① 漂移退回后同一拍：update-branch（expected_head_sha = 旧 he
   assert.notEqual(merged, m.headSha);
   assert.deepEqual(w.commits.get(merged).parents, [m.headSha, T]);
   assert.deepEqual(w.bringUps.checks.map(c => [c.name, c.head_sha, c.status, c.conclusion, c.external_id, c.app.id]),
-    [['kooyumi-main-merge', merged, 'completed', 'success', `main-merge:1:${m.pr}:${m.headSha}:${T}`, EXECUTOR]]);
+    [['whimwren-main-merge', merged, 'completed', 'success', `main-merge:1:${m.pr}:${m.headSha}:${T}`, EXECUTOR]]);
   assert.deepEqual(result.bringUps, [{ pr: m.pr, headSha: m.headSha, result: 'merged', mergedHeadSha: merged }], JSON.stringify(result.bringUps));
   assert.equal(hostedEntry.hostedTickFailure(result), null, JSON.stringify(result));
   assert.match(releaseNote(w, m.pr), new RegExp(`已自动把 main 合入本 PR：新 head ${merged.slice(0, 12)}`));
@@ -2837,6 +2837,8 @@ const proofRequeue = ({ attempt = 1, finishedAgo = 0, proofs = [{ id: 71, app: {
       if (route === `/commits/${HEAD}/check-runs?check_name=whimwren-admission-verified&per_page=100`) return { check_runs: [] };
       if (route === `/commits/${HEAD}/check-runs?check_name=kooyumi-admission-verified&per_page=100`)
         return { check_runs: [{ id: 91, app: { id: EXECUTOR }, conclusion: admission.conclusion, output: { summary: admission.summary } }] };
+      // 改名 B7 第 3 步：带起证明新名 whimwren-main-merge 先读；改名前带起的 head 上只有旧名，也认。
+      if (route === `/commits/${HEAD}/check-runs?check_name=whimwren-main-merge&per_page=100`) return { check_runs: [] };
       if (route === `/commits/${HEAD}/check-runs?check_name=kooyumi-main-merge&per_page=100`)
         return { check_runs: proofs.map(proof => ({ name: 'kooyumi-main-merge', head_sha: HEAD, ...proof })) };
       const page = requeueRunsPage(route, HEAD, [{ id: 555, status: 'completed', conclusion: 'failure', run_attempt: attempt,
@@ -2955,7 +2957,7 @@ test('A⑦ 漂移退回被接受后 runTrain 抛错：仍带起一次、发证�
   const merged = w.headOf(m.pr);
   assert.notEqual(merged, m.headSha);
   assert.deepEqual(w.bringUps.checks.map(c => [c.name, c.head_sha, c.external_id]),
-    [['kooyumi-main-merge', merged, `main-merge:1:${m.pr}:${m.headSha}:${T}`]]);
+    [['whimwren-main-merge', merged, `main-merge:1:${m.pr}:${m.headSha}:${T}`]]);
   assert.deepEqual(thrown.bringUps, [{ pr: m.pr, headSha: m.headSha, result: 'merged', mergedHeadSha: merged }], JSON.stringify(thrown.bringUps));
 });
 
@@ -2982,7 +2984,7 @@ test('A⑧ 有批在跑时块 1 预判退回（受保护文件漂移）：同一
   assert.notEqual(merged, b.headSha);
   assert.deepEqual(w.commits.get(merged).parents, [b.headSha, T]);
   assert.deepEqual(w.bringUps.checks.map(c => [c.name, c.head_sha, c.status, c.conclusion, c.external_id, c.app.id]),
-    [['kooyumi-main-merge', merged, 'completed', 'success', `main-merge:1:${b.pr}:${b.headSha}:${T}`, EXECUTOR]]);
+    [['whimwren-main-merge', merged, 'completed', 'success', `main-merge:1:${b.pr}:${b.headSha}:${T}`, EXECUTOR]]);
   assert.deepEqual(result.bringUps, [{ pr: b.pr, headSha: b.headSha, result: 'merged', mergedHeadSha: merged }], JSON.stringify(result.bringUps));
   assert.equal(hostedEntry.hostedTickFailure(result), null, JSON.stringify(result));
   const note = releaseNote(w, b.pr);

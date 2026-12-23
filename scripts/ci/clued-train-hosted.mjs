@@ -28,7 +28,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { APP_CHECK_NAME, MAIN_MERGE_CHECK, appJwt, cluedRpc, executionEpochCurrent, VERIFY_RPC, withTransientRetry, retryBaseMs } from './clued-work-admission.mjs';
+import { APP_CHECK_NAME, MAIN_MERGE_CHECK_NAMES, appJwt, cluedRpc, executionEpochCurrent, VERIFY_RPC, withTransientRetry, retryBaseMs } from './clued-work-admission.mjs';
 import { GATE_JOB, hostedAdmissionCheck, ranNothing } from '../runner/clued-runner-job-started.mjs';
 import { trainBringUp } from './clued-train-bring-up.mjs';
 import { hostedFallback, neverPickedUp, nodeRunnersReady, placement, qualifiedNodeRunners, unservedNodeJobs } from './allocation.mjs';
@@ -305,7 +305,7 @@ const HOSTED_ADMISSION = Object.freeze({ async evaluatePr() { fail('hosted_admis
 // gate（块 V1）：每判完一个成员的上车门回调一次 { pr, headSha, lines }（lines 空即已过），拍末写列车状态检查用；缺省不回调。
 // bringUp（块 A，PLAN-train-drift-automerge-20261203 §2；框架修订 17）：({ pr, headSha }) -> clued-train-bring-up.mjs#trainBringUp 的结论。
 // 合成后受保护文件漂移退回（batch_cleanup FRONT_NEEDS_MAIN_MERGE 带被挡成员与漂移文件 changedFiles，服务端接受）的同一步，runTrain
-// 之后对该成员调一次：用执行者 App 把 main 合进 PR 并发 kooyumi-main-merge 证明，之后准入、授权沿用、入队走现有链路。叠批块 1 的
+// 之后对该成员调一次：用执行者 App 把 main 合进 PR 并发 whimwren-main-merge 证明，之后准入、授权沿用、入队走现有链路。叠批块 1 的
 // 合成前漂移预判退回（noteReturn 带非空受保护文件清单，随后 merge_slot_return 被服务端接受；用 queue_action_acquire purpose
 // merge_slot_return 回的 work_key 对回成员）前提相同（测试合并提交的父恰为 [当前 main, head]），同样带起（块 A 独审返修 1）。
 // 合成冲突退回（不带 changedFiles）与其他合成前退回不带起。带起不成（422、403、合并提交核不过）
@@ -770,7 +770,7 @@ export async function reconcileTrainStatus({ transport, github, status, reposito
       } catch (e) { current[key] = undefined; failed(pr, e); }
     }
     const stale = settled.filter(row => current[keyOf(row)] !== undefined && previous[keyOf(row)]?.state !== row.state);
-    // 块 A 独审返修 2：补写 FRONT_NEEDS_MAIN_MERGE 退队时读一次 PR。head 已换、新 head 上有执行者 App 的 kooyumi-main-merge 成功
+    // 块 A 独审返修 2：补写 FRONT_NEEDS_MAIN_MERGE 退队时读一次 PR。head 已换、新 head 上有执行者 App 的 main-merge 证明成功
     // （external_id 的 from 是这个旧 head）即当拍已带起，补写带起结论；head 已换而没有证明的不往旧 head 补写（同返修 R1），
     // 免得写出相反的“合入 main 后推新提交”。读不出也不写，只记一条，下一拍再补。
     const healing = [], healEvents = [];
@@ -822,12 +822,12 @@ export async function reconcileTrainStatus({ transport, github, status, reposito
   return { failures, members };
 }
 
-// 块 A 独审返修 2：head 上有执行者 App 发的、从 from 带起出来的 kooyumi-main-merge 成功（clued-train-bring-up.mjs 的证明）。
+// 块 A 独审返修 2：head 上有执行者 App 发的、从 from 带起出来的 main-merge 证明成功（新名 whimwren-main-merge，改名窗口内也认旧名）（clued-train-bring-up.mjs 的证明）。
 async function mainMergeProven({ github, pr, from, head }) {
   const read = await github.readChecks(head);
   if (read?.complete !== true || !Array.isArray(read.checks)) return false;
   const id = new RegExp(`^main-merge:1:${pr}:${from}:[0-9a-f]{40}$`);
-  return read.checks.some(c => c?.name === MAIN_MERGE_CHECK && c.head_sha === head && c.app?.id === HOSTED_EXECUTOR_APP_ID
+  return read.checks.some(c => MAIN_MERGE_CHECK_NAMES.includes(c?.name) && c.head_sha === head && c.app?.id === HOSTED_EXECUTOR_APP_ID
     && c.status === 'completed' && c.conclusion === 'success' && id.test(c.external_id ?? ''));
 }
 
@@ -856,7 +856,7 @@ export function requeueDue(run, now) {
   return now - finished >= wait;
 }
 // 块 A（PLAN-train-drift-automerge-20261203 §2）：带起出的新 head 一出现准入就跑（synchronize），那时证明还没发，授权带不过去，准入
-// 失败；之后没有别的事件会再跑它。所以 head 上最新一条准入失败、且 head 上有执行者 App 的 kooyumi-main-merge 成功时也重跑，退避同
+// 失败；之后没有别的事件会再跑它。所以 head 上最新一条准入失败、且 head 上有执行者 App 的 main-merge 证明成功时也重跑，退避同
 // #1493（requeueDue：前 2 次即刻，第 3 次起 10→60 分钟指数退避，之后每小时一次，直到 PR 关掉或 head 换了）。
 // f6c8dcd7（PLAN-f6c8dcd7-A2 §3.4b）：交接换 epoch 后旧 epoch 的准入检查仍是 success，同一 head 不推送就没有事件再触发准入，
 // PR 会一直停住。新 epoch 已对该 head 有未撤销授权、认领不是 pending、且当前 epoch 还没有准入时，服务端的 execution_current
@@ -904,8 +904,10 @@ export async function hostedRequeue({ actions, rpc, repository, log = console.lo
         if (latest && latest.conclusion !== 'failure' && !reauthorized) continue;
         const errored = /^ERROR\b/.test(latest?.output?.title ?? '');
         if (!reauthorized && latest && !errored && !`${latest.output?.summary ?? ''}${latest.output?.text ?? ''}`.includes('train_not_queued')) {
-          const proofs = (await actions.getJson(`/commits/${sha}/check-runs?check_name=${MAIN_MERGE_CHECK}&per_page=100`)).check_runs ?? [];
-          if (!proofs.some(c => c?.name === MAIN_MERGE_CHECK && c.head_sha === sha && c.app?.id === HOSTED_EXECUTOR_APP_ID
+          const proofs = [];
+          for (const name of MAIN_MERGE_CHECK_NAMES)
+            proofs.push(...((await actions.getJson(`/commits/${sha}/check-runs?check_name=${name}&per_page=100`)).check_runs ?? []));
+          if (!proofs.some(c => MAIN_MERGE_CHECK_NAMES.includes(c?.name) && c.head_sha === sha && c.app?.id === HOSTED_EXECUTOR_APP_ID
             && c.status === 'completed' && c.conclusion === 'success')) continue;
         }
         // K4: editing the title/body yields skipped admission runs; re-running one replays the skip, so take the newest non-skipped run
