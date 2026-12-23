@@ -15,7 +15,15 @@ const SCOPES = "https://www.googleapis.com/auth/drive.file https://www.googleapi
 // Synthetic, disposable PostgreSQL only. These trusted setup facts model the
 // already-tested registration/transition contracts, not a production backfill.
 // All provider operations below use an in-memory fake, never Google or a disk.
+// Whimwren rename B8 cloud step 2: the writers emit whimwren.* ids once 20261223170000 is in the chain. Suites
+// that build only an older chain (for example issuer-credentials) still see clued.* ids.
+async function writerIdPrefix(admin) {
+  return (await admin.query(`select exists(select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'whimwren_private' and p.proname = 'storage_policy_scope_digest_v3'
+      and p.prosrc like '%whimwren.storage-account-scope/3%') v`)).rows[0].v ? "whimwren" : "clued";
+}
 export async function testAccountCloud(t, admin, server, user, decision, {handoverOnly=false,demandRenewal=false}={}) {
+  const WRITER_IDS = await writerIdPrefix(admin);
   await allowTestIssuerCredentials(admin);
   const issuerSecret = randomUUID() + randomUUID();
   const clients = [], session = randomUUID(), issuer = sha(issuerSecret), clientIssuer = sha(randomUUID());
@@ -605,7 +613,7 @@ export async function testAccountCloud(t, admin, server, user, decision, {handov
         const beforeDemandRecovery = await journal(job);
         const preparedRecovery = (await admin.query("select whimwren_private.storage_demand_prepare_v1($1,$2,'recovery',null,null,$3::jsonb) value",
           [issuer,target.connection,JSON.stringify(job.reference)])).rows[0].value;
-        assert.equal(preparedRecovery.contract,"whimwren.storage-demand-preflight/1");
+        assert.equal(preparedRecovery.contract,WRITER_IDS+".storage-demand-preflight/1");
         assert.equal(preparedRecovery.connection_id,target.connection);
         assert.match(preparedRecovery.proof,/^clued_srp_[0-9a-f]{64}$/);
         assert.deepEqual(await journal(job),beforeDemandRecovery,"preflight cannot replace or settle the original provider effect");
