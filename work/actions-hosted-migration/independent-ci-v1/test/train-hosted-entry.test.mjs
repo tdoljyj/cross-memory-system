@@ -660,11 +660,13 @@ test('托管列车工作流：环境 whimwren-admission、检出默认分支、�
     .map(f => fs.readFileSync(path.join(ROOT, '.github/workflows', f), 'utf8').match(/^name: (.+)$/m)?.[1]);
   // B4 批三 PR-β：三个工作流的 name 已改为新名；旧名仍留在触发名单里（GitHub 允许列出不存在的 name），到 B8 删，此刻已没有工作流叫它们。
   const LEGACY_NAMES = ['clued-boarding', 'clued-required-tests', 'clued-required-tests-windows'];
-  for (const name of listed.filter(name => !LEGACY_NAMES.includes(name))) assert.ok(names.includes(name), `${name} is no workflow's name`);
+  // 改名 B7（读侧新旧都认）：准入工作流的新 name 先列上，工作流本身仍叫 kooyumi-work-admission（写侧以后再换）。
+  const COMING_NAMES = ['whimwren-work-admission'];
+  for (const name of listed.filter(name => !LEGACY_NAMES.includes(name) && !COMING_NAMES.includes(name))) assert.ok(names.includes(name), `${name} is no workflow's name`);
   for (const name of LEGACY_NAMES) assert.ok(!names.includes(name), `${name} is still a workflow's name after PR-beta`);
   // 戊′: the boarding gate whimwren-boarding; 癸′: the scaffold is no trigger；B4 批三：新旧 name 都列，旧名到 B8 删。
   assert.deepEqual([...HOSTED_TRAIN_TRIGGERS].sort(), ['whimwren-boarding', 'whimwren-required-tests', 'whimwren-required-tests-windows',
-    'kooyumi-work-admission', ...LEGACY_NAMES].sort());
+    'kooyumi-work-admission', ...COMING_NAMES, ...LEGACY_NAMES].sort());
   assert.doesNotMatch(text, /pull_request|inputs\./);
   // 派发可以指向任何分支：拍只在 main 上跑，代码只从默认分支来。
   assert.match(text, /^ {2}tick:\n {4}name: clued-train-hosted\n {4}if: github\.ref == 'refs\/heads\/main'$/m);
@@ -1176,6 +1178,8 @@ const requeueActions = ({ attempt = 1, summary = 'train_not_queued:executor_miss
     async getJson(route) {
       if (failGet) throw new Error('boom');
       if (route === '/pulls?state=open&per_page=100') return [{ number: 7, draft, head: { sha: HEAD } }];
+      // 改名 B7：准入检查新名也读一遍；没有这个名字的检查时 GitHub 答空列表。
+      if (route === `/commits/${HEAD}/check-runs?check_name=whimwren-admission-verified&per_page=100`) return { check_runs: [] };
       if (route === `/commits/${HEAD}/check-runs?check_name=kooyumi-admission-verified&per_page=100`)
         return { check_runs: [{ id: 91, app: { id: EXECUTOR }, conclusion, output: { summary } }] };
       const page = requeueRunsPage(route, HEAD, runs, listing);
@@ -2303,6 +2307,8 @@ test('T1 workflow_run 触发的一拍（非定时）也对 train_not_queued 发�
   const actions = {
     async getJson(route) {
       if (route === '/pulls?state=open&per_page=100') return [{ number: 7, draft: false, head: { sha: HEAD } }];
+      // 改名 B7：准入检查新名也读一遍；没有这个名字的检查时 GitHub 答空列表。
+      if (route === `/commits/${HEAD}/check-runs?check_name=whimwren-admission-verified&per_page=100`) return { check_runs: [] };
       if (route === `/commits/${HEAD}/check-runs?check_name=kooyumi-admission-verified&per_page=100`)
         return { check_runs: [{ id: 91, app: { id: EXECUTOR }, conclusion: 'failure', output: { summary: 'train_not_queued:executor_missing' } }] };
       const page = requeueRunsPage(route, HEAD, [{ id: 555, status: 'completed', conclusion: 'failure', run_attempt: 1 }]);
@@ -2828,6 +2834,8 @@ const proofRequeue = ({ attempt = 1, finishedAgo = 0, proofs = [{ id: 71, app: {
   const actions = {
     async getJson(route) {
       if (route === '/pulls?state=open&per_page=100') return [{ number: 7, draft: false, head: { sha: HEAD } }];
+      // 改名 B7：准入检查新名也读一遍；没有这个名字的检查时 GitHub 答空列表。
+      if (route === `/commits/${HEAD}/check-runs?check_name=whimwren-admission-verified&per_page=100`) return { check_runs: [] };
       if (route === `/commits/${HEAD}/check-runs?check_name=kooyumi-admission-verified&per_page=100`)
         return { check_runs: [{ id: 91, app: { id: EXECUTOR }, conclusion: admission.conclusion, output: { summary: admission.summary } }] };
       if (route === `/commits/${HEAD}/check-runs?check_name=kooyumi-main-merge&per_page=100`)
