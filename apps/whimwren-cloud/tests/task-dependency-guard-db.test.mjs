@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { newCluster } from "./pg-cluster-fixture.mjs";
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
 import { setWorkerGatewayCaller, findGatewayCloseoutMigration, assertGatewayCloseoutBoundary } from './worker-gateway-caller-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -176,6 +177,7 @@ test("task depends_on accepts only readable tasks of the same user", { timeout: 
       (user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'OAuth','Granted',$2,array['context:read'],array['global']) returning id`, [userId, hash()])).rows[0].id;
     const issuerHash = hash();
+    await allowTestIssuerCredentials(admin);
     await admin.query(`insert into whimwren_private.authorization_issuers_v12(token_hash,resource,name)
       values($1,'https://mcp.example.invalid/mcp','Dependency issuer')`, [issuerHash]);
     const requestId = (await admin.query(`insert into whimwren_private.authorization_requests_v12
