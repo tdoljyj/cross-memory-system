@@ -119,7 +119,7 @@ export default function ProjectsPage() {
         <button type="button" disabled={working} onClick={() => void setListing(project)}>
           {project.listing === "test" ? "取消测试标记" : "标为测试项目"}</button>
       </p>
-      {["not_started", "active", "paused"].includes(project.progressStatus) && <RenameProject projectId={project.id}
+      {["not_started", "active", "paused"].includes(project.progressStatus) && <RenameProject projectId={project.id} projectName={project.name}
         disabled={working} token={() => current.current?.access_token ?? null} onRenamed={() => void load()} />}
     </article>;
   }

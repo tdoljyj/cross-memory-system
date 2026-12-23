@@ -106,7 +106,10 @@ test('only unfinished projects offer rename', async () => {
 
 test('rename reads the version, submits it and reloads the overview', async () => {
   const f = fixture();
-  await f.openPanel();
+  await f.start();
+  assert.equal(f.button('重命名').props['aria-label'], '重命名项目“clued”');
+  await f.click('重命名');
+  f.requests[0].reply({ status: 'ok', projects: [listedProject(), taken] }); await f.settle();
   assert.equal(f.requests[0].url, '/v1/projects?limit=200&include_dismissed=true');
   assert.equal(f.requests[0].headers.authorization, 'Bearer fixture-token');
   assert.equal(f.nodes('input')[0].props.value, 'clued');

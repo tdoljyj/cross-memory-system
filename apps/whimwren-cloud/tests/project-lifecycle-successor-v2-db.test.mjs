@@ -874,7 +874,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
         await admin.query('begin');
         try {
           await admin.query('set local session_replication_role=replica');
-          await admin.query('update public.whimwren_projects set aliases=$2 where id=$1', [source, ['Shared Alias', 'source only', targetName]]);
+          await admin.query('update public.whimwren_projects set aliases=$2 where id=$1', [source, ['Shared Alias', 'source only', 'SOURCE ONLY', targetName]]);
           await admin.query('update public.whimwren_projects set aliases=$2 where id=$1', [target, ['shared-alias']]);
           await admin.query('commit');
         } catch (error) {
@@ -894,7 +894,8 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
         assert.equal(Number(t1.merge_generation), 1);
         assert.equal(t1.progress_status, 'active');
         assert.equal(t1.dismissed_at, null);
-        assert.deepEqual(t1.aliases, ['shared-alias', sourceName, 'source only']);
+        // Spellings that differ in spaces or punctuation are all kept; ones that differ only in case are one.
+        assert.deepEqual(t1.aliases, ['shared-alias', sourceName, 'Shared Alias', 'source only']);
         assert.equal(s1.receipt_id, result.receipt_id);
         assert.equal(t1.receipt_id, result.receipt_id);
         assert.equal(result.supplemental.project.id, target);

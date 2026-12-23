@@ -22,8 +22,8 @@ const MESSAGES: Record<string, string> = {
 };
 const failed = (code?: string) => code ? `改名未成功（${code}）。` : "改名未成功，请重试。";
 
-export default function RenameProject({ projectId, disabled, token, onRenamed }:
-  { projectId: string; disabled: boolean; token: () => string | null; onRenamed: () => void }) {
+export default function RenameProject({ projectId, projectName, disabled, token, onRenamed }:
+  { projectId: string; projectName: string; disabled: boolean; token: () => string | null; onRenamed: () => void }) {
   const [open, setOpen] = useState(false);
   const [projects, setProjects] = useState<Entry[] | null>(null);
   const [value, setValue] = useState("");
@@ -99,7 +99,7 @@ export default function RenameProject({ projectId, disabled, token, onRenamed }:
   const takeFocus = (button: HTMLButtonElement | null) => {
     if (button && refocus.current) { refocus.current = false; button.focus(); }
   };
-  if (!open) return <p><button type="button" ref={takeFocus} disabled={disabled} onClick={() => void start()}>重命名</button></p>;
+  if (!open) return <p><button type="button" ref={takeFocus} aria-label={`重命名项目“${projectName}”`} disabled={disabled} onClick={() => void start()}>重命名</button></p>;
   const name = value.trim();
   return <div className="project-rename">
     {entry ? <form onSubmit={event => { event.preventDefault(); void save(); }}>
