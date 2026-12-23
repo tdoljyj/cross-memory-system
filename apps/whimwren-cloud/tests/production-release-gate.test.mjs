@@ -454,8 +454,8 @@ test('production release deploys the PDF extractor Worker first and verifies the
   assert.match(steps[extractor], /CLOUDFLARE_ACCOUNT_ID: \$\{\{ vars\.WHIMWREN_CLOUDFLARE_ACCOUNT_ID \}\}/);
   // b9f75f0e: the deploys spawn wrangler through the captured node and the
   // lockfile-installed CLI, never through npx or PATH.
-  assert.match(steps[extractor], /\n        run: '"\$CLUED_NODE_BIN" "\$GITHUB_WORKSPACE\/apps\/clued-cloud\/node_modules\/wrangler\/wrangler-dist\/cli\.js" deploy --config wrangler\.pdf-extractor\.jsonc'\n?$/);
-  assert.match(steps[main], /"\$CLUED_NODE_BIN" "\$GITHUB_WORKSPACE\/apps\/clued-cloud\/node_modules\/wrangler\/wrangler-dist\/cli\.js" deploy --config wrangler\.production\.jsonc --keep-vars/);
+  assert.match(steps[extractor], /\n        run: '"\$CLUED_NODE_BIN" "\$GITHUB_WORKSPACE\/apps\/whimwren-cloud\/node_modules\/wrangler\/wrangler-dist\/cli\.js" deploy --config wrangler\.pdf-extractor\.jsonc'\n?$/);
+  assert.match(steps[main], /"\$CLUED_NODE_BIN" "\$GITHUB_WORKSPACE\/apps\/whimwren-cloud\/node_modules\/wrangler\/wrangler-dist\/cli\.js" deploy --config wrangler\.production\.jsonc --keep-vars/);
   assert.match(steps[verify], /\n        if: \$\{\{ inputs\.mode == 'deploy' \|\| inputs\.mode == 'release' \}\}\n/);
   assert.match(steps[verify], /node scripts\/verify-pdf-extractor\.mjs --evidence-out \.sites-runtime\/release-evidence\/pdf-extractor\.json/);
   assert.match(productionWorkflow, /release-evidence\/pdf-extractor\.json\n/);
@@ -2724,7 +2724,7 @@ test('the applied production history export is read-only, skips delivery project
   // Its own artifact: the encrypted backup and the release evidence stay where they are.
   assert.doesNotMatch(publishStep.text, /secrets\./);
   assert.match(publishStep.text, /\n {10}name: clued-production-applied-\$\{\{ github\.run_id \}\}\n/);
-  assert.match(publishStep.text, /\n {10}path: apps\/clued-cloud\/\.sites-runtime\/production-applied\/production-applied\.json\n/);
+  assert.match(publishStep.text, /\n {10}path: apps\/whimwren-cloud\/\.sites-runtime\/production-applied\/production-applied\.json\n/);
   assert.match(publishStep.text, /\n {10}if-no-files-found: ignore\n/);
   assert.doesNotMatch(releaseSteps.find((s) => s.name === 'Preserve release evidence').text, /production-applied/);
 });
@@ -2882,8 +2882,8 @@ test('every secret-carrying step after npm ci isolates NODE_OPTIONS and the Clou
   const cliPath = /new URL\('\.\.\/(node_modules\/wrangler\/wrangler-dist\/cli\.js)'/.exec(wranglerSource)?.[1];
   assert.ok(cliPath, 'npxWrangler must spawn the lockfile-installed cli.js');
   const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
-  assert.ok(pkg.devDependencies?.wrangler ?? pkg.dependencies?.wrangler, 'wrangler is a pinned dependency of apps/clued-cloud');
-  const cliNeedle = `"$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/clued-cloud/${cliPath}"`;
+  assert.ok(pkg.devDependencies?.wrangler ?? pkg.dependencies?.wrangler, 'wrangler is a pinned dependency of apps/whimwren-cloud');
+  const cliNeedle = `"$CLUED_NODE_BIN" "$GITHUB_WORKSPACE/apps/whimwren-cloud/${cliPath}"`;
   for (const step of tokenSteps) {
     const where = `${step.job}: ${step.name}`;
     assert.equal(typeof step.run, 'string', `${where} is a bash run step`);
@@ -2903,7 +2903,7 @@ test('every secret-carrying step after npm ci isolates NODE_OPTIONS and the Clou
     const issuer = (workflow.jobs.release.steps ?? []).find(step => step.name === 'Ensure OAuth issuers exist');
     assert.ok(issuer, 'the release job runs the issuer-provision step');
     assert.match(issuer.run, /scripts\/issuer-provision\.mjs ensure --mode/);
-    assert.equal(issuer.env?.CLUED_WRANGLER_CLI, '${{ github.workspace }}/apps/clued-cloud/' + cliPath);
+    assert.equal(issuer.env?.CLUED_WRANGLER_CLI, '${{ github.workspace }}/apps/whimwren-cloud/' + cliPath);
     assert.equal(issuer.env?.CLUED_NODE_BIN, '${{ steps.capture-node.outputs.path }}');
   }
   // Each job with a token step captures node before its dependency install,
@@ -3427,7 +3427,7 @@ test('a migration whose SQL fails leaves the halt record as clued-migrate-halt f
   assert.ok(upload, 'the halt upload step');
   assert.equal(upload.condition, "always() && inputs.mode == 'migrate' && steps.apply_migrations.outcome == 'failure'");
   assert.match(upload.text, /\n {10}name: clued-migrate-halt\r?\n/);
-  assert.match(upload.text, /\n {10}path: apps\/clued-cloud\/\.sites-runtime\/release-evidence\/migrate-halt\.json\r?\n/);
+  assert.match(upload.text, /\n {10}path: apps\/whimwren-cloud\/\.sites-runtime\/release-evidence\/migrate-halt\.json\r?\n/);
   assert.match(upload.text, /\n {10}if-no-files-found: ignore\r?\n/);
   const failed = simulateRelease({ mode: 'migrate', migrations: MIGRATION }, 'Apply the named migrations');
   assert.equal(failed.conclusion, 'failure');
@@ -3536,7 +3536,7 @@ test('6794b63f T1: the record leaves the runner under one fixed artifact name be
   const upload = parsedReleaseStep(UPLOAD_RECORD_STEP);
   assert.ok(upload, 'no step uploads worker-versions.json before the grant; the only upload is the always() evidence at the end');
   assert.equal(upload.uses, UPLOAD_ARTIFACT, 'the same locked upload-artifact v4.6.2');
-  assert.deepEqual(upload.with, { name: RECORD_ARTIFACT, path: 'apps/clued-cloud/.sites-runtime/release-evidence/worker-versions.json',
+  assert.deepEqual(upload.with, { name: RECORD_ARTIFACT, path: 'apps/whimwren-cloud/.sites-runtime/release-evidence/worker-versions.json',
     overwrite: true, 'if-no-files-found': 'error', 'retention-days': 30 },
     'fixed name, overwrite on a re-run; no file is an error (the default only warns), so no record off the runner, no deploy');
   assert.equal(upload['continue-on-error'], undefined);
@@ -3618,7 +3618,7 @@ test('6794b63f T2: the recovery workflow follows every unsuccessful release run,
   const evidence = recover.steps.at(-1);
   assert.equal(evidence.if, '${{ always() }}');
   assert.equal(evidence.uses, UPLOAD_ARTIFACT);
-  const install = recover.steps.findIndex((s) => /ci-deps\.mjs install apps\/clued-cloud/.test(s.run ?? ''));
+  const install = recover.steps.findIndex((s) => /ci-deps\.mjs install apps\/whimwren-cloud/.test(s.run ?? ''));
   assert.ok(install >= 0 && install < recover.steps.indexOf(step), 'wrangler is installed before the recovery');
   // A workflow_run runs on the default branch: github.ref is main there.
   const runsAfter = (needed, ref = MAIN) => evaluateCondition(expressionOf(recover.if), { inputs: {}, failed: false, outcomes: {},
