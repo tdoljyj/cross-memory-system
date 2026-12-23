@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only CLI for the Clued v1.6 two-level, five-view snapshot.
+"""Read-only CLI for the Whimwren v1.6 two-level, five-view snapshot.
 
 Supabase is the only online Canonical Store.  ``memory/`` is a verified,
 immutable-at-commit export and must never be used as a write target.
@@ -186,7 +186,7 @@ def cmd_status(args) -> int:
     payload = {
         "status": "ready",
         "read_only": True,
-        "canonical_store": "Supabase via authenticated Clued API/MCP",
+        "canonical_store": "Supabase via authenticated Whimwren API/MCP",
         "snapshot_version": manifest["snapshot_version"],
         "canonical_version": manifest["canonical_version"],
         "baseline_claim": manifest["baseline_claim"],
@@ -326,13 +326,13 @@ def cmd_retired(args) -> int:
         "status": "rejected",
         "reason": "local_snapshot_is_read_only",
         "command": args.command,
-        "write_path": "Use authenticated Clued M1 tools (record_mutate / decision_supersede / project_mutate); then publish a new live-rechecked snapshot.",
+        "write_path": "Use authenticated Whimwren M1 tools (record_mutate / decision_supersede / project_mutate); then publish a new live-rechecked snapshot.",
     }, ensure_ascii=False, indent=2), file=sys.stderr)
     return 2
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Clued v1.6 read-only snapshot CLI")
+    parser = argparse.ArgumentParser(description="Whimwren v1.6 read-only snapshot CLI")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("doctor").set_defaults(func=cmd_doctor)
     sub.add_parser("status").set_defaults(func=cmd_status)

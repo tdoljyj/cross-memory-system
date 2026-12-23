@@ -33,5 +33,5 @@ for candidate in $candidates; do
   fi
 done
 
-echo "BeamingFace hook: no working Python 3.8+ interpreter (tried: $candidates); $1 did not run." >&2
+echo "Whimwren hook: no working Python 3.8+ interpreter (tried: $candidates); $1 did not run." >&2
 exit 1
