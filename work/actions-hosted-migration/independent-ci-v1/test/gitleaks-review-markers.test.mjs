@@ -103,6 +103,8 @@ test('gitleaks v4 prepare: either accepted config version passes its pin checks;
   const base = git(['--git-dir=' + store, 'commit-tree', tree, '-m', 'synthetic base']);
   const head = git(['--git-dir=' + store, 'commit-tree', tree, '-p', base, '-m', 'synthetic head']);
   const gitSha = sha256(fs.readFileSync(GIT)), workflow = successorWorkflowBytes();
+  // A fixed moment: the job, the remote snapshot and the freshness check all read this one clock.
+  const FIXED_ISO = '2026-12-23T00:00:00.000Z', FIXED_NOW = Date.parse(FIXED_ISO);
   async function attempt(label, config, declaredConfigSha256) {
     const run = await fsp.mkdtemp(path.join(directory, `${label}-`)), source = path.join(run, 'source');
     for (const relative of Object.keys(gitleaksV4.SOURCE_PINS)) {
@@ -115,11 +117,11 @@ test('gitleaks v4 prepare: either accepted config version passes its pin checks;
     const bytes = Buffer.from(JSON.stringify({ schema: 'independent-ci.sources.v2', repo: REPO, sourceSha: 'c'.repeat(40),
       roles: { gitleaks: { containerCommand: { image: gitleaksV4.IMAGE, scanner: 'gitleaks', executable: '/usr/bin/gitleaks', cwd: '/input', args: [...gitleaksV4.SCAN_ARGS] },
         sourceFiles: [...sourceFiles, { path: GITLEAKS, sha256: sha256(workflow) }] } } }));
-    const job = makeJobV2({ repo: REPO, pr: 884, headSha: head, baseSha: base, testSha: head, role: 'gitleaks', sourceManifestSha256: sha256(bytes), createdAt: new Date().toISOString(), attempt: 1 });
-    const snapshot = { contract: 'clued.independent-ci.remote-heads-tags/1', repository: REPO, complete: true, observedAt: new Date().toISOString(), refs: [{ name: 'refs/heads/main', objectSha: base }] };
+    const job = makeJobV2({ repo: REPO, pr: 884, headSha: head, baseSha: base, testSha: head, role: 'gitleaks', sourceManifestSha256: sha256(bytes), createdAt: FIXED_ISO, attempt: 1 });
+    const snapshot = { contract: 'clued.independent-ci.remote-heads-tags/1', repository: REPO, complete: true, observedAt: FIXED_ISO, refs: [{ name: 'refs/heads/main', objectSha: base }] };
     try {
       await gitleaksV4.prepareRequiredHistory({ job, sourceManifestBytes: bytes, expectedSourceManifestSha256: sha256(bytes), trustedSourceDirectory: source,
-        gitDirectory: store, remoteSnapshot: snapshot, outputDirectory: path.join(run, 'history'), gitExecutable: GIT, expectedGitSha256: gitSha });
+        gitDirectory: store, remoteSnapshot: snapshot, outputDirectory: path.join(run, 'history'), gitExecutable: GIT, expectedGitSha256: gitSha, now: FIXED_NOW });
       return { code: null, outputs: fs.readdirSync(run) };
     } catch (error) { return { code: error.code, outputs: fs.readdirSync(run) }; }
   }
