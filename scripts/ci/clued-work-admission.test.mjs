@@ -1584,7 +1584,7 @@ test("gate guard: every gated workflow on this branch passes and uses a listed g
     const text = fs.readFileSync(path.join(ROOT, ".github", "workflows", name), "utf8");
     assert.deepEqual(gateFindings(text, text), [], name);
     const gateJob = workflowJobs(text).find((job) => job.name === "admission-gate");
-    assert.ok(GATE_JOB_SHA256.has(sha256Hex(gateJob.lines.join("\n"))), name);
+    assert.ok(GATE_JOB_SHA256.has(sha256Hex(asRegisteredGateLabel(gateJob.lines.join("\n")))), name);
     // The gate runs the base branch's script, not the PR's.
     assert.match(gateJob.lines.join("\n"), /ref: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.event\.repository\.default_branch \}\}/);
   }
@@ -1598,6 +1598,9 @@ const TEMPORARY_GATE_DIGEST = "d6d96a1eef2f756770304c25b1bf0aab3b8ec72408553ceb1
 const ANY_RUNNER_GATE_DIGEST = "b000e5a2bc4b0ca76de4beb7dfc3001dca7a428dde79578e457057081e1109ce";
 const SELF_HOSTED_INDEPENDENT_GATE_DIGEST = "9c582144f424d1bc9ef7d3b048d3b7771c7b639ef5544bc04a8a80515c52b2f2";
 const withoutTemporaryGateBootstrap = (text) => text.replace(TEMPORARY_GATE_BOOTSTRAP + "      - id: gate\n", "      - id: gate\n");
+// Whimwren rename B7: self-hosted gates run on the whimwren label; their registered bytes spell it clued
+// (gateJobRegistered in clued-work-admission.mjs). The exact-digest checks below compare that registered spelling.
+const asRegisteredGateLabel = (text) => text.replace(/^(    runs-on: \[[^\]\n]*?)\bwhimwren\b(?=[,\]])/gm, "$1clued");
 
 test("gate guard: the exact PR-read version is registered before workflow rollout; other changes are refused", () => {
   const legacyDigest = "41e789754b90dcb27c8297bf83169194b7aaab2659d909859ddd8618d0fa07c4";
@@ -1625,7 +1628,7 @@ test("gate guard: the exact PR-read version is registered before workflow rollou
   assert.deepEqual(gateFindings(selfHostedIndependent.replace('CLUED_ADMISSION_GATE_WAIT_SECONDS: "600"', 'CLUED_ADMISSION_GATE_WAIT_SECONDS: "60"'), null),
     ["admission_gate_changed"], "another wait is not");
   // Decision b30b1b79: the temporary-storage gate with `Linux` dropped from runs-on, nothing else, is accepted.
-  const panel = fs.readFileSync(new URL("../../.github/workflows/whimwren-compute-panel.yml", import.meta.url), "utf8");
+  const panel = asRegisteredGateLabel(fs.readFileSync(new URL("../../.github/workflows/whimwren-compute-panel.yml", import.meta.url), "utf8"));
   const gateRunsOn = "    name: admission-gate\n    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]\n";
   assert.ok(panel.includes(gateRunsOn), "the panel's gate is the Linux-only temporary-storage gate on this base");
   const anyRunner = panel.replace(gateRunsOn, gateRunsOn.replace("Linux, ", ""));
@@ -1637,7 +1640,7 @@ test("gate guard: the exact PR-read version is registered before workflow rollou
   const token = "          GITHUB_TOKEN: ${{ github.token }}\n";
   const enforceLine = "          CLUED_WORK_ADMISSION_ENFORCE: ${{ vars.CLUED_WORK_ADMISSION_ENFORCE }}\n";
   for (const name of LEGACY_TEMPLATE_FILES) {
-    const current = withoutTemporaryGateBootstrap(fs.readFileSync(path.join(ROOT, ".github", "workflows", name), "utf8"));
+    const current = withoutTemporaryGateBootstrap(asRegisteredGateLabel(fs.readFileSync(path.join(ROOT, ".github", "workflows", name), "utf8")));
     assert.equal(sha256Hex(workflowJobs(current).find((job) => job.name === "admission-gate").lines.join("\n")), noEnforceDigest, name);
     const withEnforce = current.replace(token, `${enforceLine}${token}`);
     assert.notEqual(withEnforce, current, `${name}: fixture adds the retired variable line back`);
@@ -1731,7 +1734,7 @@ test("gate guard: a runs-on label clued -> whimwren swap alone keeps the registe
 
 test("gate guard: only the exact temporary bootstrap template is registered before rollout", () => {
   for (const name of LEGACY_TEMPLATE_FILES) {
-    const legacy = withoutTemporaryGateBootstrap(fs.readFileSync(path.join(ROOT, ".github", "workflows", name), "utf8"));
+    const legacy = withoutTemporaryGateBootstrap(asRegisteredGateLabel(fs.readFileSync(path.join(ROOT, ".github", "workflows", name), "utf8")));
     const candidate = legacy.replace("      - id: gate\n", TEMPORARY_GATE_BOOTSTRAP + "      - id: gate\n");
     assert.notEqual(candidate, legacy, name);
     assert.equal(sha256Hex(workflowJobs(candidate).find(job => job.name === "admission-gate").lines.join("\n")), TEMPORARY_GATE_DIGEST, name);
@@ -1755,7 +1758,7 @@ test("gate guard: only the exact temporary bootstrap template is registered befo
 test("gate guard (Merge Admission step 6): every gated workflow's gate no longer passes CLUED_WORK_ADMISSION_ENFORCE", () => {
   const token = "          GITHUB_TOKEN: ${{ github.token }}\n";
   for (const name of GATED_FILES) {
-    const current = fs.readFileSync(path.join(ROOT, ".github", "workflows", name), "utf8");
+    const current = asRegisteredGateLabel(fs.readFileSync(path.join(ROOT, ".github", "workflows", name), "utf8"));
     const gateJob = workflowJobs(current).find((job) => job.name === "admission-gate");
     assert.ok(!gateJob.lines.some((line) => /_ENFORCE\b/.test(line)), `${name}: the gate reads no retired switch`);
     if (INDEPENDENT_LINUX_GATE_FILES.includes(name)) {

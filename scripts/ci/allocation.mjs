@@ -38,11 +38,11 @@ export function placement({ visibility, nodeRunnersOnline = true, hostedQueued =
 // S 上重套件的 runs-on，各组一份：托管机标签与节点 runner 标签组。
 export const REQUIRED_RUNS_ON = Object.freeze({
   linux: Object.freeze({ [HOSTED]: 'ubuntu-24.04',
-    [NODE]: Object.freeze(['self-hosted', 'Linux', 'X64', 'clued', 'pool-general', 'trust-internal']) }),
+    [NODE]: Object.freeze(['self-hosted', 'Linux', 'X64', 'whimwren', 'pool-general', 'trust-internal']) }),
   linux_docker: Object.freeze({ [HOSTED]: 'ubuntu-24.04',
-    [NODE]: Object.freeze(['self-hosted', 'Linux', 'X64', 'clued', 'pool-general', 'trust-internal', 'cap-docker-linux']) }),
+    [NODE]: Object.freeze(['self-hosted', 'Linux', 'X64', 'whimwren', 'pool-general', 'trust-internal', 'cap-docker-linux']) }),
   windows: Object.freeze({ [HOSTED]: 'windows-2025',
-    [NODE]: Object.freeze(['self-hosted', 'Windows', 'X64', 'clued', 'pool-general', 'trust-internal', 'cap-node24', 'cap-python312']) }),
+    [NODE]: Object.freeze(['self-hosted', 'Windows', 'X64', 'whimwren', 'pool-general', 'trust-internal', 'cap-node24', 'cap-python312']) }),
 });
 
 // 三组标签按同一个判定落点。hosted 是“这次走托管兜底”：私有且没有在线合格节点 runner，由列车一拍在推 S 之前判（读 runner

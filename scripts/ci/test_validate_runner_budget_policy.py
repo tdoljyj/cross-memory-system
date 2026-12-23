@@ -984,7 +984,7 @@ class SinglePoolPlacementTests(unittest.TestCase):
         place_route = ("    runs-on: ${{ (github.event.repository.visibility == 'public' || github.ref == "
                        "'refs/heads/clued-train/staging-hosted' || github.ref == "
                        "'refs/heads/whimwren-train/staging-hosted') && 'ubuntu-slim' || "
-                       "fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"clued\",\"pool-general\",\"trust-internal\"]') }}\n")
+                       "fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"whimwren\",\"pool-general\",\"trust-internal\"]') }}\n")
         for file in ["whimwren-required-tests.yml", "whimwren-required-tests-windows.yml"]:
             self.assertEqual(kinds[(file, "place")], "place", file)
             self.assertIn(place_route, texts[file], file)

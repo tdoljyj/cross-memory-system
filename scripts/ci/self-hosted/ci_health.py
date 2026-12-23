@@ -662,9 +662,9 @@ def previous_delay_jobs(report: dict[str, Any]) -> list[dict[str, Any]]:
     )
     for pool, entries in delays.items():
         if pool == "windows-general-v1":
-            labels = ["self-hosted", "Windows", "X64", "clued", "pool-general", "trust-internal", "cap-python312"]
+            labels = ["self-hosted", "Windows", "X64", "whimwren", "pool-general", "trust-internal", "cap-python312"]
         elif pool == "linux-docker-wsl2-v1":
-            labels = ["self-hosted", "Linux", "X64", "clued", "pool-general", "trust-internal", "cap-docker-linux"]
+            labels = ["self-hosted", "Linux", "X64", "whimwren", "pool-general", "trust-internal", "cap-docker-linux"]
         else:
             continue
         for entry in entries:
