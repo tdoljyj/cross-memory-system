@@ -19,6 +19,8 @@ assert spec.loader is not None
 spec.loader.exec_module(policy)
 
 SELF_HOSTED = "[self-hosted, Linux, X64, clued, pool-general, trust-internal]"
+# Whimwren 改名 B7: the gated workflows below route their self-hosted jobs to the whimwren label.
+WHIMWREN_SELF_HOSTED = "[self-hosted, Linux, X64, whimwren, pool-general, trust-internal]"
 PREFIX = """name: fixture
 on:
   pull_request:
@@ -490,7 +492,7 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
             kind, _ = policy.classify_route(filename, "push-reuse", fields)
             if kind == "hosted":
                 migrated = block.replace("    runs-on: ubuntu-slim",
-                                         "    runs-on: " + SELF_HOSTED)
+                                         "    runs-on: " + WHIMWREN_SELF_HOSTED)
                 texts[filename] = texts[filename].replace(block, migrated)
                 del debt[filename]["jobs"]["push-reuse"]
                 if not debt[filename]["jobs"]:
@@ -502,7 +504,7 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
         for filename in names:
             _, jobs, _ = policy.split_workflow(texts[filename])
             block = jobs["push-reuse"]
-            restored = block.replace("    runs-on: " + SELF_HOSTED,
+            restored = block.replace("    runs-on: " + WHIMWREN_SELF_HOSTED,
                                      "    runs-on: ubuntu-slim")
             reverted = {**texts, filename: texts[filename].replace(block, restored)}
             self.assert_rejected(policy.evaluate_workflows(reverted, debt),

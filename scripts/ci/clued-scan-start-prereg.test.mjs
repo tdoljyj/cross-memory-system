@@ -71,9 +71,9 @@ const B5_T2_SOURCES = [
     roles: [['database-gate-trusted-self-hosted', '75db62b7b931d08e83f689a9a5023b52b9fcfa6f126e7779bb279855e00c6a80'],
       ['database-gate-untrusted-hosted', 'e1be6e2f3a5815adc1521e547ef191b7183ac06378fb8e44bb61ec1558b8b132']], ordinary: false },
 ];
-// Whimwren 改名 B7 (pre-registration): seven gated workflows will route to the self-hosted runner label `whimwren` instead
-// of `clued`; nothing else in them changes. Each is one more later, additive Source, registered before the workflow PR
-// installs it; the three ordinary-CI ones also carry one more catalogue row each (its frozen gate is the label-swapped one).
+// Whimwren 改名 B7: seven gated workflows route to the self-hosted runner label `whimwren` instead of `clued`; nothing else in
+// them changed. Each is one more later, additive Source and is the workflow on disk; the three ordinary-CI ones also carry
+// one more catalogue row each (its frozen gate is the label-swapped one).
 const B7_LABEL_SOURCES = [
   { file: '.github/workflows/design-refs.yml', before: '0d5575fdabf9f2e811b893d6a09eb4b36d2e7600',
     after: '4b352f2e22f71942f8e6fe3786f4ecba6006eefe', sha256: '277c589b58f29c467d8203e21e6e4344e12a44364e9404095350b759a77b27b6',
@@ -209,15 +209,14 @@ async function findings(row, headText, baseText = source(row.file, row.before), 
 
 test('the integrated candidate uses exactly the two preregistered workflow bytes and preserves the prior catalogue', () => {
   const profileBefore = structuredClone(profiles), rolesBefore = structuredClone(roleSpecs);
-  // Whimwren 改名 B7 (pre-registration): each later Source recompiles from its registered text with the locked parser and is
-  // the installed predecessor on disk with only its runs-on label swapped; strip it first.
+  // Whimwren 改名 B7: each later Source is the workflow on disk, recompiles with the locked parser and is its registered
+  // predecessor with only the runs-on label swapped; strip it first.
   for (const row of B7_LABEL_SOURCES) {
-    const installed = fs.readFileSync(new URL(row.file, ROOT), 'utf8');
-    assert.equal(workflowBlob(installed), row.before, `${row.file} is still its installed predecessor`);
-    const text = source(row.file, row.after);
+    const text = fs.readFileSync(new URL(row.file, ROOT), 'utf8'), predecessor = source(row.file, row.before);
     assert.equal(workflowBlob(text), row.after, row.file); assert.equal(sha256Hex(text), row.sha256, row.file);
-    assert.equal(text, b7LabelSwap(installed), `${row.file} differs from its predecessor only in the runs-on label`);
-    assert.notEqual(text, installed, row.file); assert.doesNotMatch(text, /^\s*runs-on: .*\bclued\b/m, row.file);
+    assert.equal(source(row.file, row.after), text, row.file);
+    assert.equal(text, b7LabelSwap(predecessor), `${row.file} differs from its predecessor only in the runs-on label`);
+    assert.notEqual(text, predecessor, row.file); assert.doesNotMatch(text, /^\s*runs-on: .*\bclued\b/m, row.file);
     const picked = profileBefore.workflows[row.file].accepted_sources.filter(x => x.workflow_blob === row.after);
     assert.equal(picked.length, 1, row.file);
     const roles = rolesBefore.workflows[row.file].sources[row.after];
@@ -227,9 +226,10 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
     profileBefore.workflows[row.file].accepted_sources = profileBefore.workflows[row.file].accepted_sources.filter(x => x.workflow_blob !== row.after);
     delete rolesBefore.workflows[row.file].sources[row.after];
   }
-  // Whimwren 改名 B5-T2: each later Source is the workflow on disk and recompiles with the locked parser; strip it first.
+  // Whimwren 改名 B5-T2: each later Source recompiles with the locked parser; strip it first. B7 moved each on disk to its
+  // whimwren-label Source (stripped above), so this one is read from the registry.
   for (const row of B5_T2_SOURCES) {
-    const text = fs.readFileSync(new URL(row.file, ROOT), 'utf8');
+    const text = source(row.file, row.after);
     assert.equal(workflowBlob(text), row.after, row.file); assert.equal(sha256Hex(text), row.sha256, row.file);
     const picked = profileBefore.workflows[row.file].accepted_sources.filter(x => x.workflow_blob === row.after);
     assert.equal(picked.length, 1, row.file);
@@ -411,7 +411,8 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
     ['.github/workflows/design-refs.yml', '0d5575fdabf9f2e811b893d6a09eb4b36d2e7600'],
     ['.github/workflows/model-program-m2-scoped-consumer.yml', 'da6c77d5758f8f3e7a124fc3ab667fceebe235f8']]) {
     assert.equal(profileBefore.workflows[file].accepted_sources.filter(x => x.workflow_blob === blob).length, 1, file);
-    if (file !== NODE22_OLD) assert.equal(workflowBlob(fs.readFileSync(new URL(file, ROOT), 'utf8')), blob, file);
+    // B7 moved design-refs and the m2 scoped consumer on disk to their whimwren-label Sources (stripped above).
+    if (file !== NODE22_OLD) assert.equal(workflowBlob(source(file, blob)), blob, file);
     profileBefore.workflows[file].accepted_sources = profileBefore.workflows[file].accepted_sources.filter(x => x.workflow_blob !== blob);
     assert.equal(Object.hasOwn(rolesBefore.workflows[file].sources, blob), true, file);
     delete rolesBefore.workflows[file].sources[blob];
@@ -517,7 +518,7 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
     gate_sha256: "d6d96a1eef2f756770304c25b1bf0aab3b8ec72408553ceb141edc0230a995c9",
     roles: row.roles.map(([job_id, definition_sha256]) => ({ job_id, definition_sha256 })),
   })));
-  // Whimwren 改名 B7 (pre-registration): the three ordinary-CI workflows follow their installed bytes with the whimwren label;
+  // Whimwren 改名 B7: the three ordinary-CI workflows follow their installed bytes with the whimwren label;
   // the frozen gate is the registered one with the same label swap.
   assert.deepEqual(descriptors.slice(21), B7_LABEL_SOURCES.filter(row => row.ordinary).map(row => ({
     file: row.file, predecessor_blob: row.before, candidate_blob: row.after, candidate_sha256: row.sha256,

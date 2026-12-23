@@ -4272,7 +4272,8 @@ test('live G4 actor-routing successor keeps every heavy job behind the unchanged
   assert.deepEqual(gateFindings(text, text), []);
   // B4 批三 PR-β：改名后新文件的 blob（与旧 12f2966f 只差名字、paths 与 REUSE_WORKFLOW）。
   // Whimwren 改名 B5-T2：作业先定 CLOUD_APP 再按它进应用目录，paths 列新旧两个前缀（was 5ad17c4b…）。
-  assert.equal(workflowBlob(text), '19a39f9b6c96324aab975c31b3b238fc742e5ebe');
+  // Whimwren 改名 B7：runs-on 标签 clued → whimwren，别的不变（was 19a39f9b…，预登记见 scan-start-prereg）。
+  assert.equal(workflowBlob(text), '1fc30c08cb6aedb3ad2bb4f3a1fde16d7c61b247');
   for (const [changed, expected] of [
     [region.replace('needs: [admission-gate, push-reuse]', 'needs: [push-reuse]'), `job_not_gated:${job}`],
     [region.replace("needs.admission-gate.outputs.admitted == 'true' &&", 'always() ||'), `job_condition_not_gated:${job}`],
@@ -6453,7 +6454,9 @@ for (const [file, before, after] of [
   };
   const next = registered(after), predecessor = registered(before);
   assert.equal(workflowBlob(next), after);
-  assert.equal(fs.readFileSync(path.join(ROOT, file), "utf8"), next, "the repository file is the registered Source");
+  // Whimwren 改名 B7 moved the repository file on to its whimwren-label successor; this Source is its registered predecessor.
+  assert.equal(fs.readFileSync(path.join(ROOT, file), "utf8"), next.replace(/^(\s*runs-on: \[[^\]\n]*?, )clued(, [^\]\n]*\])$/gm, "$1whimwren$2"),
+    "the repository file is this Source with only the runs-on label swapped");
   assert.ok(next.includes('echo "CLOUD_APP=$cloud_app" >> "$GITHUB_ENV"'));
   assert.ok(/- '?apps\/whimwren-cloud\//.test(next) && /- '?apps\/clued-cloud\//.test(next), "paths list both prefixes");
   const judge = async (base, head, entry = { filename: file, status: "modified" }) => (await admissionModule.prFileFindings({
@@ -6467,8 +6470,8 @@ for (const [file, before, after] of [
   assert.deepEqual(await judge(predecessor, next, { filename: file, status: "modified", previous_filename: ".github/workflows/other.yml" }), [code]);
 });
 
-// Whimwren 改名 B7 (pre-registration): three ordinary-CI workflows will route to the self-hosted runner label `whimwren`
-// instead of `clued`, nothing else changed. Each new byte form is a registered Source whose only predecessor is the
+// Whimwren 改名 B7: three ordinary-CI workflows route to the self-hosted runner label `whimwren` instead of `clued`,
+// nothing else changed; the repository file is that Source. Each new byte form is a registered Source whose only predecessor is the
 // installed one, with its own frozen gate (the registered gate with the same label swap). Without its catalogue row the
 // workflow PR is refused. Only the bootstrap_ordinary finding is judged here: whether the label-swapped gate job itself
 // passes is the admission label-swap rule's business, not this catalogue's.
@@ -6491,6 +6494,7 @@ for (const [file, before, after] of [
   assert.equal(next, predecessor.replace(/^(\s*runs-on: \[[^\]\n]*?, )clued(, [^\]\n]*\])$/gm, "$1whimwren$2"), "only the runs-on label differs");
   assert.notEqual(next, predecessor);
   assert.doesNotMatch(next, /^\s*runs-on: .*\bclued\b/m);
+  assert.equal(fs.readFileSync(path.join(ROOT, file), "utf8"), next, "the repository file is the registered Source");
   const successor = (base, head, entry = { filename: file, status: "modified" }) =>
     registeredBootstrapOrdinarySuccessor({ file: entry, headText: head, baseText: base, profiles, roleSpecs });
   assert.equal(successor(predecessor, next).passed, true);
