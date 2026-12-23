@@ -788,3 +788,101 @@ test('whimwren contract ids (20261223170000): writers emit whimwren.*, digests k
     await removeTestDirectory(directory);
   }
 });
+
+
+// B8 cloud storage step 3 (task 489152fa): 20261223180000 moves the policy_version of every profile still in use to
+// whimwren.*, leaves revoked connections' profiles as history, keeps every active policy's scope digest, and refuses
+// to run before 20261223170000.
+const MOVE_MIGRATION = '20261223180000_whimwren_b8_cloud_contract_ids_migrate_v1.sql';
+
+test('whimwren contract ids (20261223180000): stored profile ids move, active policy digests stay valid', async (t) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-whimwren-contract-move-db-'));
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: hex(),
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
+    onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
+  });
+  const clients = [];
+  try {
+    await startCluster(server);
+    const admin = server.getPgClient();
+    clients.push(admin);
+    await admin.connect();
+    await admin.query(`create role anon nologin; create role authenticated nologin;
+      create role service_role nologin bypassrls; create role authenticator nologin noinherit;
+      create schema auth; create schema extensions; create extension pgcrypto with schema extensions;
+      create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,
+        banned_until timestamptz,deleted_at timestamptz);
+      create function auth.uid() returns uuid language sql stable as
+        $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+      create function auth.jwt() returns jsonb language sql stable as
+        $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
+      grant usage on schema auth,extensions to anon,authenticated,service_role;
+      grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
+    const migrations = (await fs.readdir(path.join(root, 'supabase/migrations')))
+      .filter((name) => name.endsWith('.sql')).sort();
+    assert.ok(migrations.includes(MOVE_MIGRATION), `${MOVE_MIGRATION} must exist`);
+    const sql = await fs.readFile(path.join(root, 'supabase/migrations', MOVE_MIGRATION), 'utf8');
+    for (const name of migrations) {
+      if (name === WRITERS_MIGRATION) {
+        // the guard refuses the move while the readers still compare a single form
+        await admin.query('begin');
+        await assert.rejects(admin.query(sql), /whimwren_b8m_requires_20261223170000/);
+        await admin.query('rollback');
+      }
+      if (name === MOVE_MIGRATION) break;
+      try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
+      catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
+    }
+    // live connection (reauthorization_required) + revoked connection + a profile without a connection, and one
+    // active clued scope/3 policy signed before the move
+    await admin.query(`set session_replication_role = replica;
+insert into whimwren_private.resource_center_profiles_v1(id,user_id,project_id,profile_version,policy_version,managed_root,root_folder_id,root_parent_id,source_decision_id,receipt_id,cloud_runtime)
+values('11111111-1111-4111-8111-111111111111','00000001-0000-4000-8000-000000000000','00000002-0000-4000-8000-000000000000','daily/1','clued.resource-center-mutation-policy/1','RR','rootid','parentid','00000003-0000-4000-8000-000000000000','00000004-0000-4000-8000-000000000000','{"contract":"clued.storage-cloud-runtime/1","allowed_root_children":["A"]}'),
+('11111111-1111-4111-8111-111111111112','00000001-0000-4000-8000-000000000000','00000002-0000-4000-8000-000000000000','daily/1','clued.resource-center-mutation-policy/1','RS','rootid2','parentid','00000003-0000-4000-8000-000000000000','00000004-0000-4000-8000-000000000000','{"contract":"clued.storage-cloud-runtime/1","allowed_root_children":["A"]}'),
+('11111111-1111-4111-8111-111111111113','00000001-0000-4000-8000-000000000000','00000002-0000-4000-8000-000000000000','g6/1','clued.resource-center-mutation-policy/1','RT','rootid3','parentid','00000003-0000-4000-8000-000000000000','00000004-0000-4000-8000-000000000000',null);
+insert into whimwren_private.storage_connections_v1(id,owner_id,profile_id,profile_version,source_decision_id,decision_version,provider,receipt_id,provider_subject,state,revoked_at)
+values('22222222-2222-4222-8222-222222222222','00000001-0000-4000-8000-000000000000','11111111-1111-4111-8111-111111111111',1,'00000005-0000-4000-8000-000000000000',1,'google-drive','00000006-0000-4000-8000-000000000000','subj','reauthorization_required',null),
+('22222222-2222-4222-8222-222222222223','00000001-0000-4000-8000-000000000000','11111111-1111-4111-8111-111111111112',1,'00000005-0000-4000-8000-000000000000',1,'google-drive','00000006-0000-4000-8000-000000000000','subj2','revoked',now());
+insert into whimwren_private.resource_center_artifacts_v1(user_id,profile_id,path,provider_file_id,provider_file_version,target_kind,governance_class,source_decision_id,receipt_id,state)
+values('00000001-0000-4000-8000-000000000000','11111111-1111-4111-8111-111111111111','RR/A','fidA','1','directory','ordinary','00000007-0000-4000-8000-000000000000','00000008-0000-4000-8000-000000000000','active');
+set session_replication_role = origin;
+set session_replication_role = replica;
+insert into whimwren_private.storage_account_policies_v2(id,owner_id,connection_id,provider,provider_subject,root_folder_id,profile_id,actions,scope_digest,policy_generation,source_decision_id,decision_version,consent_source,disclosure_version,consent_receipt_id,activation_receipt_id,state,scope_contract)
+select '89731ab3-0000-4000-8000-000000000001','00000001-0000-4000-8000-000000000000','22222222-2222-4222-8222-222222222222','google-drive','subj','rootid','11111111-1111-4111-8111-111111111111',
+ array['inspect','create_file','create_topic','modify'],
+ whimwren_private.storage_policy_scope_digest_v3('22222222-2222-4222-8222-222222222222','clued.storage-account-scope/3',array['inspect','create_file','create_topic','modify']),
+ 2,'00000005-0000-4000-8000-000000000000',1,'native_connection','clued.storage-master-disclosure/1','00000009-0000-4000-8000-000000000000','0000000a-0000-4000-8000-000000000000','active','clued.storage-account-scope/3';
+set session_replication_role = origin;`);
+    const versions = async () => Object.fromEntries((await admin.query(`select id::text, policy_version
+      from whimwren_private.resource_center_profiles_v1 where id::text like '11111111-%'`)).rows.map((r) => [r.id, r.policy_version]));
+    const valid = async () => (await admin.query(`select bool_and(scope_digest = whimwren_private.storage_policy_scope_digest_v3(
+      connection_id, scope_contract, actions)) ok from whimwren_private.storage_account_policies_v2 where state = 'active'`)).rows[0].ok;
+    assert.equal(await valid(), true);
+    await admin.query(sql);
+
+    await t.test('profiles in use move; a revoked connection keeps its profile as history', async () => {
+      assert.deepEqual(await versions(), {
+        '11111111-1111-4111-8111-111111111111': 'whimwren.resource-center-mutation-policy/1',
+        '11111111-1111-4111-8111-111111111112': 'clued.resource-center-mutation-policy/1',
+        '11111111-1111-4111-8111-111111111113': 'whimwren.resource-center-mutation-policy/1',
+      });
+    });
+    await t.test('the active clued policy keeps its scope id, disclosure and digest', async () => {
+      assert.equal(await valid(), true);
+      const policy = (await admin.query(`select scope_contract, disclosure_version
+        from whimwren_private.storage_account_policies_v2 where state = 'active'`)).rows[0];
+      assert.deepEqual(policy, { scope_contract: 'clued.storage-account-scope/3', disclosure_version: 'clued.storage-master-disclosure/1' });
+    });
+    await t.test('a second run changes nothing', async () => {
+      const before = await versions();
+      await admin.query(sql);
+      assert.deepEqual(await versions(), before);
+      assert.equal(await valid(), true);
+    });
+  } finally {
+    for (const client of clients.reverse()) await client.end().catch(() => {});
+    await stopCluster(server);
+    await removeTestDirectory(directory);
+  }
+});
