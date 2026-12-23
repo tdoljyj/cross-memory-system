@@ -533,6 +533,14 @@ function Invoke-FleetMaintenanceSelf($connection) {
   }
 }
 
+# A file of the cloud app in this tree: apps\whimwren-cloud when the tree has it, else apps\clued-cloud (B5, the app's move).
+function Get-FleetCloudAppFile([string]$Relative) {
+  $root = Join-Path $PSScriptRoot '..\..\..\..\apps'
+  $new = Join-Path (Join-Path $root 'whimwren-cloud') $Relative
+  if (Test-Path -LiteralPath $new) { return $new }
+  Join-Path (Join-Path $root 'clued-cloud') $Relative
+}
+
 # What the one-time exchange compiles and runs, all from this package: the broker source and its three Source v2 files, the
 # renewal contract, and the installer that defines the one-shot LocalSystem runner.
 function Get-FleetConnectionExchangeInputs {
@@ -542,7 +550,7 @@ function Get-FleetConnectionExchangeInputs {
     scm = Join-Path $v2 'ResidentScmV2.cs'
     handshake = Join-Path $v2 'ScmPidHandshakeV2.cs'
     profile = Join-Path $v2 'NodeProfileV2.cs'
-    contract = Join-Path $PSScriptRoot '..\..\..\..\apps\clued-cloud\worker\ci-connection-renew.contract.json'
+    contract = Get-FleetCloudAppFile 'worker\ci-connection-renew.contract.json'
     installer = Join-Path $PSScriptRoot '..\..\windows\install-resident.ps1'
   }
 }

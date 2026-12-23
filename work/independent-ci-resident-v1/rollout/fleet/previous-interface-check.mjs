@@ -5,10 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { CLOUD_APP_DIRS, CLOUD_APP_OLD, canonicalCloudPath } from '../../src/cloud-app-dir.mjs';
 
 const exec = promisify(execFile);
 const checkout = fileURLToPath(new URL('../../../../', import.meta.url));
-const app = 'apps/clued-cloud';
+// The app's paths below are in their old (canonical) form; each commit's own spelling comes from appDirAt (B5: the app moves to
+// apps/whimwren-cloud, and the previous commit and the candidate may lie on either side of the move).
+const app = CLOUD_APP_OLD;
 const migrations = `${app}/supabase/migrations`;
 // 节点调用契约（任务 976a131c）：每代一个契约文件，只调用包内节点客户端入口、只断言客户端返回；回放取上一代的那份。
 export const CONTRACT_FILE = `${app}/tests/fleet-node-contract-db.test.mjs`;
@@ -17,11 +20,35 @@ export const CONTRACT_FIXTURE = `${app}/tests/fleet-node-contract-fixture.mjs`;
 export const CONTRACT_SUITE = 'fleet-contract';
 const sha = /^[0-9a-f]{40}$/;
 
+// The app directory a commit's tree has, the new one first; the old one when the tree has neither (the reader then fails as before).
+const appDirOf = listed => CLOUD_APP_DIRS.find(dir => listed(dir)) ?? CLOUD_APP_OLD;
+const listsDir = output => dir => String(output(dir)).split('\n').includes(dir);
+export function appDirAt(commit, root = checkout) {
+  return appDirOf(listsDir(dir => {
+    try { return execFileSync('git', ['ls-tree', '-d', '--name-only', commit, '--', dir], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); }
+    catch { return ''; }
+  }));
+}
+async function appDirAtAsync(commit, options) {
+  const outputs = new Map();
+  for (const dir of CLOUD_APP_DIRS) {
+    try { outputs.set(dir, (await exec('git', ['ls-tree', '-d', '--name-only', commit, '--', dir], options)).stdout); } catch { outputs.set(dir, ''); }
+  }
+  return appDirOf(listsDir(dir => outputs.get(dir)));
+}
+// A canonical app path written under the app directory `dir`.
+const inDir = (dir, file) => dir + canonicalCloudPath(file).slice(CLOUD_APP_OLD.length);
+
 // 同时散列路径、模式与实际 blob 字节，Windows 和 Linux 对同一提交得出同一摘要。
+// The paths are hashed in their canonical form (B5): the same migrations give the same digest on either side of the app's move.
 export function migrationTreeDigest(commit, root = checkout) {
   if (!sha.test(commit)) throw new Error('FLEET_PREVIOUS_TEST_SUBJECT_REFUSED');
-  const raw = execFileSync('git', ['ls-tree', '-rz', commit, '--', migrations], { cwd: root, maxBuffer: 4 << 20 });
-  if (!raw.length) throw new Error('FLEET_PREVIOUS_MIGRATIONS_MISSING');
+  const listed = execFileSync('git', ['ls-tree', '-rz', commit, '--', inDir(appDirAt(commit, root), migrations)], { cwd: root, maxBuffer: 4 << 20 });
+  if (!listed.length) throw new Error('FLEET_PREVIOUS_MIGRATIONS_MISSING');
+  const raw = Buffer.from(listed.toString('utf8').slice(0, -1).split('\0').map(record => {
+    const tab = record.indexOf('\t');
+    return tab < 0 ? record : record.slice(0, tab + 1) + canonicalCloudPath(record.slice(tab + 1));
+  }).join('\0') + '\0', 'utf8');
   const objects = raw.toString('utf8').slice(0, -1).split('\0').map(record => {
     const match = /^\d{6} blob ([0-9a-f]{40})\t/.exec(record);
     if (!match) throw new Error('FLEET_PREVIOUS_MIGRATIONS_INVALID');
@@ -109,7 +136,7 @@ export function assertContractShape(source, { file = CONTRACT_FILE, packageFiles
     const spec = m[2];
     if (spec.startsWith('node:')) continue;
     const target = /^\.\.?\//.test(spec) ? path.posix.normalize(path.posix.join(path.posix.dirname(file), spec)) : null;
-    if (target !== null && (target === CONTRACT_FIXTURE || packageFiles.has(target))) continue;
+    if (target !== null && (canonicalCloudPath(target) === CONTRACT_FIXTURE || packageFiles.has(target))) continue;
     findings.push(`${file}:${lineOf(m.index)}: an import from outside the package and the contract fixture: ${spec}`);
   }
   if (findings.length) throw new Error(`FLEET_PREVIOUS_CONTRACT_SHAPE_REFUSED\n${findings.sort((a, b) => lineOf0(a) - lineOf0(b) || (a < b ? -1 : 1)).join('\n')}`);
@@ -126,10 +153,12 @@ function importedNames(source, file, from) {
   return names;
 }
 
-// The contract fixture and the files of the tests directory it imports, transitively, as the candidate has them.
-async function contractFixtureClosure(commit, options) {
-  const dir = `${app}/tests/`;
-  const seen = new Set(), todo = [CONTRACT_FIXTURE];
+// The contract fixture and the files of the tests directory it imports, transitively, as the candidate has them (paths in the
+// candidate's own app directory, `appDir`).
+async function contractFixtureClosure(commit, appDir, options) {
+  const dir = `${appDir}/tests/`;
+  const start = inDir(appDir, CONTRACT_FIXTURE);
+  const seen = new Set(), todo = [start];
   const sources = new Map();
   while (todo.length) {
     const file = todo.pop();
@@ -145,14 +174,47 @@ async function contractFixtureClosure(commit, options) {
       if (target.startsWith(dir)) todo.push(target);
     }
   }
-  return { files: [...seen].sort(), fixture: sources.get(CONTRACT_FIXTURE) };
+  return { files: [...seen].sort(), fixture: sources.get(start) };
 }
 
 // 上一代提交自己的契约；没有即 FLEET_PREVIOUS_CONTRACT_MISSING，不静默放行。
-async function previousContract(previousCommit, options) {
-  const listed = (await exec('git', ['ls-tree', '--name-only', previousCommit, '--', CONTRACT_FILE], options)).stdout.trim();
+// file: the contract's path in the previous commit's own app directory.
+async function previousContract(previousCommit, file, options) {
+  const listed = (await exec('git', ['ls-tree', '--name-only', previousCommit, '--', file], options)).stdout.trim();
   if (!listed) throw new Error('FLEET_PREVIOUS_CONTRACT_MISSING');
-  return { source: (await exec('git', ['show', `${previousCommit}:${CONTRACT_FILE}`], options)).stdout };
+  return { source: (await exec('git', ['show', `${previousCommit}:${file}`], options)).stdout };
+}
+
+// The candidate's migrations and fixture files, written into the replay tree under the previous commit's app directory when the two
+// commits lie on either side of the app's move (B5). As `git restore --source=<commit> --worktree` does for one layout: the previous
+// migrations directory holds exactly the candidate's files afterwards; the index is not touched.
+async function restoreAcrossMove({ commit, candidateDir, previousDir, files, root, tree, options }) {
+  const sourceMigrations = inDir(candidateDir, migrations);
+  const raw = (await exec('git', ['ls-tree', '-rz', commit, '--', sourceMigrations], options)).stdout;
+  const entries = raw.split('\0').filter(Boolean).map(record => {
+    const tab = record.indexOf('\t');
+    const [mode, type, oid] = record.slice(0, tab).split(' ');
+    return { mode, type, oid, path: record.slice(tab + 1) };
+  });
+  for (const file of files) {
+    const out = (await exec('git', ['ls-tree', '-z', commit, '--', file], options)).stdout.split('\0').filter(Boolean);
+    if (out.length !== 1) throw new Error(`FLEET_PREVIOUS_CONTRACT_FIXTURE_MISSING ${file}`);
+    const tab = out[0].indexOf('\t');
+    const [mode, type, oid] = out[0].slice(0, tab).split(' ');
+    entries.push({ mode, type, oid, path: file });
+  }
+  for (const entry of entries) if (entry.type !== 'blob' || !['100644', '100755'].includes(entry.mode)) throw new Error(`FLEET_PREVIOUS_RESTORE_REFUSED ${entry.path}`);
+  const blobs = execFileSync('git', ['cat-file', '--batch'], { cwd: root, env: options.env, input: entries.map(e => e.oid).join('\n') + '\n', maxBuffer: 1 << 30, windowsHide: true });
+  await fs.rm(path.join(tree, ...inDir(previousDir, migrations).split('/')), { recursive: true, force: true, maxRetries: 3 });
+  let at = 0;
+  for (const entry of entries) {
+    const eol = blobs.indexOf(10, at);
+    const size = Number(blobs.subarray(at, eol).toString('latin1').split(' ')[2]);
+    const target = path.join(tree, ...inDir(previousDir, entry.path).split('/'));
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.writeFile(target, blobs.subarray(eol + 1, eol + 1 + size), { mode: entry.mode === '100755' ? 0o755 : 0o644 });
+    at = eol + 1 + size + 1;
+  }
 }
 
 // The new path (task 976a131c): the previous generation's node contract (its clients, its assertions), run in a tree of the
@@ -181,8 +243,11 @@ export async function previousContractCheck({ commit, previous, timeoutMs, root 
     progress('ancestor check');
     await exec('git', ['merge-base', '--is-ancestor', previous.commit, commit], options);
     progress('contract extraction');
-    const contract = await previousContract(previous.commit, options);
-    const fixture = await contractFixtureClosure(commit, options);
+    const previousDir = await appDirAtAsync(previous.commit, options), candidateDir = await appDirAtAsync(commit, options);
+    // The contract and fixture as the replay tree (the previous commit's layout) names them.
+    const contractFile = inDir(previousDir, CONTRACT_FILE), fixtureFile = inDir(previousDir, CONTRACT_FIXTURE);
+    const contract = await previousContract(previous.commit, contractFile, options);
+    const fixture = await contractFixtureClosure(commit, candidateDir, options);
     progress('clone');
     await exec('git', ['clone', '--shared', '--no-checkout', '--no-tags', '--template=',
       '--config', 'core.longpaths=true', '--', root, tree], options);
@@ -191,18 +256,19 @@ export async function previousContractCheck({ commit, previous, timeoutMs, root 
     await exec('git', ['checkout', '--detach', previous.commit], stagedOptions);
     await exec('git', ['update-ref', 'refs/remotes/origin/main', commit], stagedOptions);
     // The contract's shape, by the previous package's file list; the names it imports from the fixture, by the candidate's.
-    assertContractShape(contract.source, { file: CONTRACT_FILE, packageFiles: await packageFilesOf(tree, previous.commit) });
+    assertContractShape(contract.source, { file: contractFile, packageFiles: await packageFilesOf(tree, previous.commit) });
     const have = exportNames(fixture.fixture);
-    const missing = [...importedNames(contract.source, CONTRACT_FILE, CONTRACT_FIXTURE)].filter(name => !have.has(name)).sort();
+    const missing = [...importedNames(contract.source, contractFile, fixtureFile)].filter(name => !have.has(name)).sort();
     if (missing.length) throw new Error(`FLEET_PREVIOUS_SHARED_FIXTURE_EXPORT_MISSING ${missing.map(name => `${CONTRACT_FIXTURE}:${name}`).join(', ')}`);
     // Only the worktree changes; the index stays the previous commit's (the fixture's coverage gate reads the package from it).
     progress('restore');
-    await exec('git', ['restore', `--source=${commit}`, '--worktree', '--', migrations, ...fixture.files], stagedOptions);
+    if (previousDir === candidateDir) await exec('git', ['restore', `--source=${commit}`, '--worktree', '--', inDir(candidateDir, migrations), ...fixture.files], stagedOptions);
+    else await restoreAcrossMove({ commit, candidateDir, previousDir, files: fixture.files, root, tree, options });
     let stdout;
     try {
       progress('selector start');
       const run = exec(process.execPath, [path.join(root, 'scripts/ci/ci-required-selection.mjs'),
-        '--root', tree, '--run-files', CONTRACT_SUITE, CONTRACT_FILE, '--only-named',
+        '--root', tree, '--run-files', CONTRACT_SUITE, contractFile, '--only-named',
         ...(testReader === undefined ? [] : ['--runtime-reader', testReader])], options);
       // The selector's output goes to stderr as it comes; the verdict is still read from the buffered stdout.
       run.child.stdout.on('data', (chunk) => process.stderr.write(chunk));

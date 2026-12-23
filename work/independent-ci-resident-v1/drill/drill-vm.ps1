@@ -855,7 +855,11 @@ function Sync-DrillServer([string]$From, [string]$Version, [switch]$Rebuild) {
 }
 function Get-DrillSyncTool {
   if ($script:Drill.SyncTool) { return [string]$script:Drill.SyncTool }
-  [IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $script:DrillScriptPath) '..\..\..\apps\clued-cloud\scripts\drill-test-sync.mjs'))
+  # the app's directory in this checkout: apps\whimwren-cloud when it is there, else apps\clued-cloud (B5, the app's move)
+  $apps = Join-Path (Split-Path -Parent $script:DrillScriptPath) '..\..\..\apps'
+  $tool = Join-Path $apps 'whimwren-cloud\scripts\drill-test-sync.mjs'
+  if (-not (Test-Path -LiteralPath $tool)) { $tool = Join-Path $apps 'clued-cloud\scripts\drill-test-sync.mjs' }
+  [IO.Path]::GetFullPath($tool)
 }
 # The two calls Sync-DrillServer makes, each its own function (a test answers in their place): production's list (gh, three tries a
 # call, the host's copy for the same run), and the sync script with the password on its standard input (in no argument, no environment
