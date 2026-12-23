@@ -100,20 +100,15 @@ export function oauthNamespace(configuration, resource) {
   // syntax changes, fail closed instead of extracting a convenient first ID.
   // Every issuer must remain isolated, even when collecting a legacy request.
   // 489152fa B6 PR-6a: the slot names, their reviewed origins and their KV bindings
-  // all come from ISSUER_SLOTS. A slot whose KV binding is required in production
-  // (the whimwren.com slot) joins the check only once its origin variable is present,
-  // so the committed configuration need not carry it before activation.
+  // all come from ISSUER_SLOTS. 489152fa B8-I: whimwren.com is the only slot, and every
+  // slot must name its reviewed origin exactly.
   if (!object(configuration) || configuration.name !== 'whimwren-cloud' || !object(configuration.vars)
       || !Array.isArray(configuration.kv_namespaces)
       || typeof resource !== 'string' || !Object.hasOwn(RESOURCE_BINDINGS, resource)) fail('source_namespace_invalid');
-  const primary = ISSUER_SLOTS[0];
-  const slots = ISSUER_SLOTS.filter(slot => slot === primary
-    || !slot.productionKvBinding || Object.hasOwn(configuration.vars, slot.origin));
-  // Every optional slot that takes part must name its reviewed origin exactly.
-  if (ISSUER_SLOTS.slice(1).some(slot => slots.includes(slot) && configuration.vars[slot.origin] !== slot.reviewedOrigin)) {
+  if (ISSUER_SLOTS.some(slot => configuration.vars[slot.origin] !== slot.reviewedOrigin)) {
     fail('source_namespace_invalid');
   }
-  const bindings = slots.map(slot => slot.kv);
+  const bindings = ISSUER_SLOTS.map(slot => slot.kv);
   const namespaces = {};
   for (const binding of bindings) {
     const matches = configuration.kv_namespaces.filter(item => item?.binding === binding);

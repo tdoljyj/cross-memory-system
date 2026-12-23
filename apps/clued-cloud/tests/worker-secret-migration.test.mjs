@@ -178,11 +178,12 @@ test('text vars are skipped whether the config carries their old or their new na
 // now live in the config: seven names, not five. The four tool flags lost the same way (PROJECT_VIEWS_V2,
 // WHIMWREN_DEVELOPMENT_CONTEXT_V14, WHIMWREN_OWNER_REQUESTS_V1, WHIMWREN_STORAGE_BINARY_V1) make it eleven.
 // B6 PR-6b adds WHIMWREN_COM_OAUTH_ORIGIN (the whimwren.com issuer origin), making it twelve.
-test('readVarNames reads exactly the real wrangler.production.jsonc twelve text vars', () => {
+// B8-I (489152fa) retires WHIMWREN_OAUTH_ORIGIN and WHIMWREN_ALT_OAUTH_ORIGIN (the parked pixelgrav.com issuers): ten.
+test('readVarNames reads exactly the real wrangler.production.jsonc ten text vars', () => {
   const names = readVarNames(fileURLToPath(new URL('../wrangler.production.jsonc', import.meta.url)));
-  assert.deepEqual(names.slice().sort(), ['PROJECT_VIEWS_V2', 'WHIMWREN_ALT_OAUTH_ORIGIN',
+  assert.deepEqual(names.slice().sort(), ['PROJECT_VIEWS_V2',
     'WHIMWREN_COM_OAUTH_ORIGIN', 'WHIMWREN_DELEGATED_OAUTH_V12', 'WHIMWREN_DEVELOPMENT_CONTEXT_V14', 'WHIMWREN_MODEL_DOMAIN_BOOTSTRAP_REQUEST_V1',
-    'WHIMWREN_MODEL_DOMAIN_SOURCE_V1', 'WHIMWREN_OAUTH_ORIGIN', 'WHIMWREN_OWNER_NOTIFY_WAKE_URL',
+    'WHIMWREN_MODEL_DOMAIN_SOURCE_V1', 'WHIMWREN_OWNER_NOTIFY_WAKE_URL',
     'WHIMWREN_OWNER_REQUESTS_V1', 'WHIMWREN_STORAGE_BINARY_V1', 'WHIMWREN_WEB_ORIGINS']);
 });
 

@@ -8,8 +8,13 @@ export const VERSION = '1.0.1';
 // (whimwren.com) is expressible and a rollback can return to any admitted callback.
 const CONTRACT = 'kooyumi.storage-google-redirect-cutover/2';
 export const GOOGLE_CLIENT_ID = '980987540427-hu235tq06q94cak7hsm9a6ds88kvpdig.apps.googleusercontent.com';
-// The admitted callbacks come from the single issuer slot table.
-export const CALLBACKS = Object.freeze(ISSUER_SLOTS.map(slot => slot.reviewedOrigin + '/storage/google/callback'));
+// 489152fa B8-I: the two retired issuer domains are no longer issuer slots, but the stored Google
+// callback may still name one of them, so they stay admitted here, unchanged and in the same
+// order, next to the callbacks of the issuer slot table.
+const RETIRED_CALLBACKS = ['https://clued.pixelgrav.com/storage/google/callback',
+  'https://kooyumi.pixelgrav.com/storage/google/callback'];
+export const CALLBACKS = Object.freeze([...RETIRED_CALLBACKS,
+  ...ISSUER_SLOTS.map(slot => slot.reviewedOrigin + '/storage/google/callback')]);
 export const OLD_CALLBACK = CALLBACKS[0];
 export const NEW_CALLBACK = CALLBACKS[1];
 export const WHIMWREN_CALLBACK = CALLBACKS[2];

@@ -11,15 +11,17 @@ import { buildSourceSnapshot, collectSource, fetchExactClient, oauthNamespace, p
 const requestId = '12345678-1234-4000-8000-123456789abc';
 const expectedRequestDigest = 'a'.repeat(64);
 const releaseSha = 'b'.repeat(40);
+// 489152fa B8-I: whimwren.com is the only issuer resource; the two retired ones are kept only to prove they
+// are no longer accepted.
+const comResource = 'https://whimwren.com/mcp';
 const legacyResource = 'https://clued.pixelgrav.com/mcp';
 const kooyumiResource = 'https://kooyumi.pixelgrav.com/mcp';
-const legacyNamespace = 'd'.repeat(32);
-const kooyumiNamespace = 'e'.repeat(32);
-const oauthConfiguration = () => ({ name: 'whimwren-cloud', vars: { WHIMWREN_ALT_OAUTH_ORIGIN: 'https://kooyumi.pixelgrav.com' },
-  kv_namespaces: [{ binding: 'OAUTH_KV', id: legacyNamespace }, { binding: 'WHIMWREN_ALT_OAUTH_KV', id: kooyumiNamespace }] });
+const comNamespace = 'd'.repeat(32);
+const oauthConfiguration = () => ({ name: 'whimwren-cloud', vars: { WHIMWREN_COM_OAUTH_ORIGIN: 'https://whimwren.com' },
+  kv_namespaces: [{ binding: 'WHIMWREN_COM_OAUTH_KV', id: comNamespace }] });
 const request = { id: requestId, request_digest: expectedRequestDigest, client_id: 'reviewed-client',
   client_name: '受审客户端', redirect_uri: 'http://127.0.0.1:3210/callback',
-  resource: legacyResource, status: 'approved', requested_scopes: ['context:read', 'context:write'] };
+  resource: comResource, status: 'approved', requested_scopes: ['context:read', 'context:write'] };
 const rawClient = { clientId: request.client_id, clientName: request.client_name,
   redirectUris: [request.redirect_uri], grantTypes: ['authorization_code', 'refresh_token'], responseTypes: ['code'],
   tokenEndpointAuthMethod: 'none', registrationDate: 1790550000, authMethodExplicit: true,
@@ -77,73 +79,39 @@ test('source binds exact request, client, resource, redirect and name without is
   assert.equal(JSON.parse(buildSourceSnapshot(nameless).text).client.clientName, undefined);
 });
 
-test('namespace is derived from the exact resource and distinct committed issuer bindings', () => {
+test('namespace is derived from the exact resource and the committed whimwren.com binding', () => {
   const config = oauthConfiguration();
-  assert.equal(oauthNamespace(config, legacyResource), legacyNamespace);
-  assert.equal(oauthNamespace(config, kooyumiResource), kooyumiNamespace);
-  for (const resource of [undefined, null, '__proto__', 'https://other.example/mcp',
-    'http://kooyumi.pixelgrav.com/mcp', kooyumiResource + '/', kooyumiResource + '?issuer=legacy',
-    'https://user@kooyumi.pixelgrav.com/mcp']) {
+  assert.equal(oauthNamespace(config, comResource), comNamespace);
+  for (const resource of [undefined, null, '__proto__', 'https://other.example/mcp', legacyResource, kooyumiResource,
+    'http://whimwren.com/mcp', comResource + '/', comResource + '?issuer=legacy', 'https://user@whimwren.com/mcp']) {
     assert.throws(() => oauthNamespace(config, resource), /source_namespace_invalid/);
   }
+  // The retired slots' configuration left behind in a file selects nothing.
+  const retired = oauthConfiguration();
+  retired.vars = { ...retired.vars, WHIMWREN_OAUTH_ORIGIN: 'https://clued.pixelgrav.com', WHIMWREN_ALT_OAUTH_ORIGIN: 'https://kooyumi.pixelgrav.com' };
+  retired.kv_namespaces.push({ binding: 'OAUTH_KV', id: 'e'.repeat(32) }, { binding: 'WHIMWREN_ALT_OAUTH_KV', id: 'f'.repeat(32) });
+  assert.equal(oauthNamespace(retired, comResource), comNamespace);
+  for (const resource of [legacyResource, kooyumiResource]) assert.throws(() => oauthNamespace(retired, resource), /source_namespace_invalid/);
 });
 
-test('either issuer mapping missing, duplicated, malformed or shared rejects both resources', () => {
+test('the whimwren.com mapping missing, duplicated, malformed or with an inexact origin is refused', () => {
   const invalid = [{}, { ...oauthConfiguration(), name: 'attacker' }, { ...oauthConfiguration(), kv_namespaces: [] }];
-  for (const origin of [undefined, 'https://clued.pixelgrav.com', 'http://kooyumi.pixelgrav.com',
-    'https://kooyumi.pixelgrav.com/', 'https://kooyumi.pixelgrav.com?issuer=legacy']) {
-    invalid.push({ ...oauthConfiguration(), vars: { WHIMWREN_ALT_OAUTH_ORIGIN: origin } });
+  for (const origin of [undefined, '', 'https://clued.pixelgrav.com', 'http://whimwren.com', 'https://whimwren.com/',
+    'https://whimwren.com/mcp', 'https://whimwren.com?issuer=legacy', 'https://other.pixelgrav.com']) {
+    invalid.push({ ...oauthConfiguration(), vars: { WHIMWREN_COM_OAUTH_ORIGIN: origin } });
   }
-  for (const binding of ['OAUTH_KV', 'WHIMWREN_ALT_OAUTH_KV']) {
-    const missing = oauthConfiguration();
-    missing.kv_namespaces = missing.kv_namespaces.filter(item => item.binding !== binding);
-    invalid.push(missing);
-    const duplicate = oauthConfiguration();
-    duplicate.kv_namespaces.push({ ...duplicate.kv_namespaces.find(item => item.binding === binding) });
-    invalid.push(duplicate);
-    for (const id of ['../other', '', undefined, 1111111111111111]) {
-      const malformed = oauthConfiguration();
-      malformed.kv_namespaces.find(item => item.binding === binding).id = id;
-      invalid.push(malformed);
-    }
+  const missing = oauthConfiguration();
+  missing.kv_namespaces = [];
+  invalid.push(missing);
+  const duplicate = oauthConfiguration();
+  duplicate.kv_namespaces.push({ ...duplicate.kv_namespaces[0] });
+  invalid.push(duplicate);
+  for (const id of ['../other', '', undefined, 1111111111111111]) {
+    const malformed = oauthConfiguration();
+    malformed.kv_namespaces[0].id = id;
+    invalid.push(malformed);
   }
-  const shared = oauthConfiguration(); shared.kv_namespaces[1].id = legacyNamespace; invalid.push(shared);
-  for (const config of invalid) {
-    for (const resource of [legacyResource, kooyumiResource]) {
-      assert.throws(() => oauthNamespace(config, resource), /source_namespace_invalid/);
-    }
-  }
-});
-
-// 489152fa B6 PR-6a: the whimwren.com slot is read from the same ISSUER_SLOTS table.
-const comResource = 'https://whimwren.com/mcp';
-const comNamespace = 'f'.repeat(32);
-const comConfiguration = () => ({ name: 'whimwren-cloud',
-  vars: { WHIMWREN_ALT_OAUTH_ORIGIN: 'https://kooyumi.pixelgrav.com', WHIMWREN_COM_OAUTH_ORIGIN: 'https://whimwren.com' },
-  kv_namespaces: [...oauthConfiguration().kv_namespaces, { binding: 'WHIMWREN_COM_OAUTH_KV', id: comNamespace }] });
-
-test('the whimwren.com resource selects the whimwren.com slot KV beside the two existing issuers', () => {
-  const config = comConfiguration();
-  assert.equal(oauthNamespace(config, comResource), comNamespace);
-  assert.equal(oauthNamespace(config, legacyResource), legacyNamespace);
-  assert.equal(oauthNamespace(config, kooyumiResource), kooyumiNamespace);
-});
-
-test('a whimwren.com resource without its binding or exact origin is refused', () => {
-  const missing = comConfiguration();
-  missing.kv_namespaces = missing.kv_namespaces.filter(item => item.binding !== 'WHIMWREN_COM_OAUTH_KV');
-  assert.throws(() => oauthNamespace(missing, comResource), /source_namespace_invalid/);
-  assert.throws(() => oauthNamespace(missing, legacyResource), /source_namespace_invalid/);
-  for (const origin of [undefined, '', 'http://whimwren.com', 'https://whimwren.com/', 'https://whimwren.com/mcp', 'https://other.pixelgrav.com']) {
-    const wrong = comConfiguration();
-    wrong.vars = { WHIMWREN_ALT_OAUTH_ORIGIN: 'https://kooyumi.pixelgrav.com', WHIMWREN_COM_OAUTH_ORIGIN: origin };
-    assert.throws(() => oauthNamespace(wrong, comResource), /source_namespace_invalid/);
-  }
-  // An unconfigured slot: the resource is known to the table but not bound in this
-  // configuration, so it fails while the two existing issuers keep working.
-  assert.throws(() => oauthNamespace(oauthConfiguration(), comResource), /source_namespace_invalid/);
-  assert.equal(oauthNamespace(oauthConfiguration(), legacyResource), legacyNamespace);
-  assert.equal(oauthNamespace(oauthConfiguration(), kooyumiResource), kooyumiNamespace);
+  for (const config of invalid) assert.throws(() => oauthNamespace(config, comResource), /source_namespace_invalid/);
 });
 
 test('provider collector performs one exact GET without redirects and removes secret before return', async () => {
@@ -211,10 +179,9 @@ test('source collection verifies DB both before and after HTTP with no grant or 
 
 test('approved resource selects only its exact KV for the same client ID and filters provider secrets', async () => {
   const clients = {
-    [legacyNamespace]: { ...rawClient, logoUri: 'https://example.com/legacy.svg' },
-    [kooyumiNamespace]: { ...rawClient, logoUri: 'https://example.com/kooyumi.svg' },
+    [comNamespace]: { ...rawClient, logoUri: 'https://example.com/whimwren.svg' },
   };
-  for (const [resource, namespaceId] of [[legacyResource, legacyNamespace], [kooyumiResource, kooyumiNamespace]]) {
+  for (const [resource, namespaceId] of [[comResource, comNamespace]]) {
     const calls = [];
     const approved = { ...request, resource };
     const evidence = await collectSource({ requestId, expectedRequestDigest, releaseSha, now: () => now,
@@ -238,7 +205,8 @@ test('approved resource selects only its exact KV for the same client ID and fil
 });
 
 test('unknown or missing request resource fails before provider lookup', async () => {
-  for (const resource of [undefined, null, 'https://other.example/mcp', kooyumiResource + '/', kooyumiResource + '?issuer=legacy']) {
+  for (const resource of [undefined, null, 'https://other.example/mcp', legacyResource, kooyumiResource,
+    comResource + '/', comResource + '?issuer=legacy']) {
     let providerCalls = 0;
     await assert.rejects(collectSource({ requestId, expectedRequestDigest, releaseSha,
       loadRequest: async () => ({ ...request, resource }),
@@ -247,20 +215,21 @@ test('unknown or missing request resource fails before provider lookup', async (
   }
 });
 
-test('a request changing between the two accepted resources cannot publish source evidence', async () => {
-  for (const [before, after] of [[legacyResource, kooyumiResource], [kooyumiResource, legacyResource]]) {
+test('a request whose resource changes after the provider read cannot publish source evidence', async () => {
+  // 489152fa B8-I: whimwren.com is the only accepted resource, so any change leaves it.
+  for (const after of [legacyResource, kooyumiResource]) {
     let reads = 0; let providerCalls = 0;
     await assert.rejects(collectSource({ requestId, expectedRequestDigest, releaseSha,
-      loadRequest: async () => ({ ...request, resource: ++reads === 1 ? before : after }),
+      loadRequest: async () => ({ ...request, resource: ++reads === 1 ? comResource : after }),
       loadClient: async (clientId, resource) => {
-        providerCalls += 1; assert.equal(clientId, request.client_id); assert.equal(resource, before); return rawClient;
-      } }), /source_request_changed/);
+        providerCalls += 1; assert.equal(clientId, request.client_id); assert.equal(resource, comResource); return rawClient;
+      } }), /source_request_mismatch/);
     assert.equal(reads, 2); assert.equal(providerCalls, 1);
   }
 });
 
-test('provider failure or mismatched client never falls back to the other issuer KV', async () => {
-  for (const [resource, namespaceId] of [[legacyResource, legacyNamespace], [kooyumiResource, kooyumiNamespace]]) {
+test('provider failure or mismatched client never falls back to another KV', async () => {
+  for (const [resource, namespaceId] of [[comResource, comNamespace]]) {
     for (const mismatch of [false, true]) {
       const urls = [];
       await assert.rejects(collectSource({ requestId, expectedRequestDigest, releaseSha,

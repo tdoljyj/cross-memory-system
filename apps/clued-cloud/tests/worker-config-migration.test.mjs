@@ -52,28 +52,37 @@ test('8 a predecessor binding name with no mapped name on whimwren-cloud stops t
   await assert.rejects(
     assertConfigMoved({ fetchImpl: cloud.fetchImpl, env: ENV, configVars: ['WHIMWREN_WEB_ORIGINS'] }),
     (error) => {
-      assert.equal(error.message, 'whimwren-cloud lacks 2 mapped configuration name(s) of clued-cloud: ' +
-        'WHIMWREN_DELEGATED_OAUTH_V12, WHIMWREN_OAUTH_ORIGIN; nothing was deployed');
+      assert.equal(error.message, 'whimwren-cloud lacks 1 mapped configuration name(s) of clued-cloud: ' +
+        'WHIMWREN_DELEGATED_OAUTH_V12; nothing was deployed');
       return true;
     });
   assert.ok(cloud.calls.includes('GET /accounts/acc/workers/scripts/clued-cloud/settings'));
   assert.ok(cloud.calls.includes('GET /accounts/acc/workers/scripts/whimwren-cloud/secrets'));
 });
 
-test('9 the same bindings pass once whimwren-cloud carries both names as config vars or as secrets', async () => {
+test('9 the same bindings pass once whimwren-cloud carries the live name as a config var or as a secret', async () => {
   const viaVars = fakeCloudflare();
   const result = await assertConfigMoved({ fetchImpl: viaVars.fetchImpl, env: ENV,
-    configVars: ['WHIMWREN_DELEGATED_OAUTH_V12', 'WHIMWREN_OAUTH_ORIGIN'] });
+    configVars: ['WHIMWREN_DELEGATED_OAUTH_V12'] });
   // Only the three text bindings count: the two kv bindings are carried by the wrangler configuration, not by a var.
-  assert.deepEqual(result, { checked: 3, mapped: 3 });
-  const viaSecrets = fakeCloudflare({ secrets: ['WHIMWREN_AUTHORIZATION_ISSUER_TOKEN',
-    'WHIMWREN_DELEGATED_OAUTH_V12', 'WHIMWREN_OAUTH_ORIGIN'] });
+  // CLUED_OAUTH_ORIGIN maps to the retired WHIMWREN_OAUTH_ORIGIN (B8-I) and is checked but never required.
+  assert.deepEqual(result, { checked: 3, mapped: 2 });
+  const viaSecrets = fakeCloudflare({ secrets: ['WHIMWREN_AUTHORIZATION_ISSUER_TOKEN', 'WHIMWREN_DELEGATED_OAUTH_V12'] });
   assert.deepEqual(await assertConfigMoved({ fetchImpl: viaSecrets.fetchImpl, env: ENV, configVars: [] }),
-    { checked: 3, mapped: 3 });
+    { checked: 3, mapped: 2 });
   // One present, one missing: still stops, and only the missing name is listed.
-  await assert.rejects(assertConfigMoved({ fetchImpl: fakeCloudflare().fetchImpl, env: ENV,
-    configVars: ['WHIMWREN_DELEGATED_OAUTH_V12'] }),
-  { message: 'whimwren-cloud lacks 1 mapped configuration name(s) of clued-cloud: WHIMWREN_OAUTH_ORIGIN; nothing was deployed' });
+  await assert.rejects(assertConfigMoved({ fetchImpl: fakeCloudflare().fetchImpl, env: ENV, configVars: [] }),
+    { message: 'whimwren-cloud lacks 1 mapped configuration name(s) of clued-cloud: WHIMWREN_DELEGATED_OAUTH_V12; nothing was deployed' });
+});
+
+test('B8-I: the retired issuer origins of the predecessor never stop the release', async () => {
+  const cloud = fakeCloudflare({ settings: [
+    { name: 'CLUED_OAUTH_ORIGIN', type: 'plain_text', text: 'https://clued.pixelgrav.com' },
+    { name: 'WHIMWREN_OAUTH_ORIGIN', type: 'plain_text', text: 'https://clued.pixelgrav.com' },
+    { name: 'WHIMWREN_ALT_OAUTH_ORIGIN', type: 'plain_text', text: 'https://kooyumi.pixelgrav.com' },
+  ], secrets: [] });
+  assert.deepEqual(await assertConfigMoved({ fetchImpl: cloud.fetchImpl, env: ENV, configVars: ['WHIMWREN_COM_OAUTH_ORIGIN'] }),
+    { checked: 3, mapped: 0 });
 });
 
 test('10 the failure carries names only: no plain value of the predecessor ever enters the message or the result', async () => {
@@ -87,14 +96,14 @@ test('10 the failure carries names only: no plain value of the predecessor ever 
     message = error.message;
     return true;
   });
-  assert.match(message, /WHIMWREN_DELEGATED_OAUTH_V12, WHIMWREN_OAUTH_ORIGIN, WHIMWREN_ALLOWED_ORIGINS/);
+  assert.match(message, /WHIMWREN_DELEGATED_OAUTH_V12, WHIMWREN_ALLOWED_ORIGINS/);
   for (const value of ['https://', 'clued.pixelgrav.com', 'beamingface.com', 'true']) {
     assert.ok(!message.includes(value), `the error carries a value (${value}): ${message}`);
   }
   // The settings payload is read for names only: a binder named `text` is never copied into the result either.
   const passed = fakeCloudflare();
   const result = await assertConfigMoved({ fetchImpl: passed.fetchImpl, env: ENV,
-    configVars: ['WHIMWREN_DELEGATED_OAUTH_V12', 'WHIMWREN_OAUTH_ORIGIN'] });
+    configVars: ['WHIMWREN_DELEGATED_OAUTH_V12'] });
   for (const value of ['https://', 'clued.pixelgrav.com', 'true']) {
     assert.ok(!JSON.stringify(result).includes(value), `the result carries a value (${value}): ${JSON.stringify(result)}`);
   }
@@ -114,12 +123,13 @@ test('11 only names the predecessor has are checked: names that only whimwren-cl
 });
 
 // The real configuration is what the release will deploy, so the check reads its var names through the same reader
-// the secret migration uses. Before Task 99015598 both names were absent from it and this case failed.
-test('the real wrangler.production.jsonc carries both mapped names for whimwren-cloud', async () => {
+// the secret migration uses. Before Task 99015598 both names were absent from it and this case failed; since B8-I the
+// retired WHIMWREN_OAUTH_ORIGIN is gone from it on purpose and the release still passes.
+test('the real wrangler.production.jsonc carries the live mapped name for whimwren-cloud', async () => {
   const names = readVarNames(configFile);
   assert.ok(names.includes('WHIMWREN_DELEGATED_OAUTH_V12'), names.join(', '));
-  assert.ok(names.includes('WHIMWREN_OAUTH_ORIGIN'), names.join(', '));
+  assert.ok(!names.includes('WHIMWREN_OAUTH_ORIGIN'), names.join(', '));
   const cloud = fakeCloudflare();
   const result = await assertConfigMoved({ fetchImpl: cloud.fetchImpl, env: ENV });
-  assert.deepEqual(result, { checked: 3, mapped: 3 });
+  assert.deepEqual(result, { checked: 3, mapped: 2 });
 });

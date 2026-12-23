@@ -18,15 +18,13 @@ const PENDING_TTL = 600;
 const LIFETIME_DAYS = [1, 7, 30, 90, 365];
 export interface DelegatedOAuthEnv extends ContinuityEnv {
   WHIMWREN_DELEGATED_OAUTH_V12?: string;
+  // The selected issuer. 489152fa B8-I: selectOAuthOrigin fills these three from the
+  // whimwren.com slot only, and drops them for any other origin.
   WHIMWREN_OAUTH_ORIGIN?: string;
   WHIMWREN_AUTHORIZATION_ISSUER_TOKEN?: string;
   OAUTH_KV?: KVNamespace;
-  WHIMWREN_ALT_OAUTH_ORIGIN?: string;
-  WHIMWREN_ALT_AUTHORIZATION_ISSUER_TOKEN?: string;
-  WHIMWREN_ALT_OAUTH_KV?: KVNamespace;
-  // 489152fa B6 PR-6a: types only. selectOAuthOrigin maps the chosen slot onto
-  // WHIMWREN_OAUTH_ORIGIN, WHIMWREN_AUTHORIZATION_ISSUER_TOKEN and OAUTH_KV, so
-  // nothing below reads these three directly.
+  // 489152fa B6 PR-6a: types only. selectOAuthOrigin maps this slot onto the three
+  // fields above, so nothing below reads these three directly.
   WHIMWREN_COM_OAUTH_ORIGIN?: string;
   WHIMWREN_COM_AUTHORIZATION_ISSUER_TOKEN?: string;
   WHIMWREN_COM_OAUTH_KV?: KVNamespace;
