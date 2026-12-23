@@ -1,7 +1,7 @@
 name: Whimwren Integration Runtime config
 
 # IntegrationRuntime v0.1.8 §12.1, enablement stage C (Owner Decision 85616c43).
-# enable / disable set the production Worker's CLUED_INTEGRATION_RUNTIME_V1
+# enable / disable set the production Worker's WHIMWREN_INTEGRATION_RUNTIME_V1
 # secret (unset or false = off). The flag is global: it applies to every account
 # at once. enable first checks, read-only, that production carries the stage C
 # grant migration and the database security hygiene migration, and that the
@@ -31,7 +31,7 @@ permissions:
   contents: read
 
 env:
-  WORKER_NAME: clued-cloud
+  WORKER_NAME: whimwren-cloud
   WRANGLER: wrangler@4.125.0
 
 jobs:
@@ -147,12 +147,12 @@ jobs:
         run: |
           set -euo pipefail
           value=false; [[ "$MODE" == enable ]] && value=true
-          printf '%s' "$value" | npx --yes "$WRANGLER" secret put CLUED_INTEGRATION_RUNTIME_V1 --name "$WORKER_NAME"
+          printf '%s' "$value" | npx --yes "$WRANGLER" secret put WHIMWREN_INTEGRATION_RUNTIME_V1 --name "$WORKER_NAME"
           set_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           # The secret's value cannot be read back; its presence can.
           npx --yes "$WRANGLER" secret list --name "$WORKER_NAME" --format json \
-            | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{if(!JSON.parse(s).some(x=>x.name==="CLUED_INTEGRATION_RUNTIME_V1")){console.error("::error::CLUED_INTEGRATION_RUNTIME_V1 is not listed after the put");process.exit(1)}})'
-          echo "CLUED_INTEGRATION_RUNTIME_V1=$value set_at=$set_at"
+            | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{if(!JSON.parse(s).some(x=>x.name==="WHIMWREN_INTEGRATION_RUNTIME_V1")){console.error("::error::WHIMWREN_INTEGRATION_RUNTIME_V1 is not listed after the put");process.exit(1)}})'
+          echo "WHIMWREN_INTEGRATION_RUNTIME_V1=$value set_at=$set_at"
           # The run's record of which Decision changed the flag, and when.
           printf '| mode | value | decision_id | set_at | workflow commit |\n|---|---|---|---|---|\n| %s | %s | %s | %s | %s |\n' \
             "$MODE" "$value" "$DECISION_ID" "$set_at" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

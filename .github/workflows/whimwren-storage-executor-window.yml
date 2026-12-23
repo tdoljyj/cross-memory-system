@@ -1,6 +1,6 @@
 name: Whimwren Storage executor window
 
-# Sets the production Worker's CLUED_STORAGE_EXECUTOR_V1 gate. open keeps it on
+# Sets the production Worker's WHIMWREN_STORAGE_EXECUTOR_V1 gate. open keeps it on
 # until a close run (Owner Decision 4a1f8617: the gate stays on and the Owner's
 # storage page levels decide what agents may write); open_window opens it for
 # at most five minutes and always sets it back to false; close sets it to false
@@ -32,8 +32,8 @@ permissions:
   contents: read
 
 env:
-  WORKER_NAME: clued-cloud
-  SECRET_NAME: CLUED_STORAGE_EXECUTOR_V1
+  WORKER_NAME: whimwren-cloud
+  SECRET_NAME: WHIMWREN_STORAGE_EXECUTOR_V1
   WRANGLER: wrangler@4.125.0
 
 jobs:
