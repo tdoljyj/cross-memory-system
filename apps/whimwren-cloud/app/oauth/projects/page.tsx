@@ -170,7 +170,7 @@ export default function OAuthProjectsPage() {
         : await supabase.auth.signInWithPassword({ email: email.trim(), password });
       if (epoch.current !== generation) return;
       if (result.error) setError(register ? "暂时无法注册，请检查邮箱和密码后重试。" : "登录失败，请检查邮箱和密码。");
-      else if (register) setNotice("请按邮件提示验证邮箱，然后重新打开原来的项目邀请链接。注册不会自动创建个人记忆。");
+      else if (register) setNotice("请按邮件提示验证邮箱，然后重新打开原来的项目邀请链接。注册不会自动创建任何记录。");
     } catch { if (epoch.current === generation) setError("账户服务暂不可用，请稍后重试。"); }
     finally { if (epoch.current === generation) { setPassword(""); setAuthBusy(false); } }
   }

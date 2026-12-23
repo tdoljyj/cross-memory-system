@@ -6,13 +6,15 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import ts from 'typescript';
+import { isScopeNames, requireScopeNames } from './scope-names-fixture.mjs';
 const AUTH_SOURCE = ts.transpileModule(readFileSync(new URL('../lib/context-authorization.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
 const CONTROLS_SOURCE = ts.transpileModule(readFileSync(new URL('../lib/context-authorization-controls.tsx', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020, esModuleInterop: true } }).outputText;
-const authExports = {}; vm.runInNewContext(AUTH_SOURCE, { exports: authExports });
+const authExports = {}; vm.runInNewContext(AUTH_SOURCE, { exports: authExports, require: requireScopeNames });
 function authorizationImport(name) {
+  if (isScopeNames(name)) return requireScopeNames(name);
   if (name.endsWith('/context-authorization')) return authExports;
   if (name.endsWith('/context-authorization-controls')) { const exports = {};
-    vm.runInNewContext(CONTROLS_SOURCE, { exports, require(id) { if (id === './context-authorization') return authExports;
+    vm.runInNewContext(CONTROLS_SOURCE, { exports, require(id) { if (isScopeNames(id)) return requireScopeNames(id); if (id === './context-authorization') return authExports;
       if (id === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) }; throw Error(id); } }); return exports;
   }
   return null;
@@ -88,7 +90,7 @@ test('legacy project grants retain their operations while range no longer claims
   assert.ok(shown.includes('尚不包含项目上下文'));
   assert.ok(shown.includes('自有项目正式记录（含未来项目）'));
   const legends = f.nodes('legend', card).map(n => f.text(n));
-  assert.deepEqual(legends, ['个人记录', '自有项目正式记录（含未来项目）'], 'covered projects are not listed');
+  assert.deepEqual(legends, ['日常', '自有项目正式记录（含未来项目）'], 'covered projects are not listed');
   // Untick write on project:*: the reduction sends project:* narrowed and no covered project row.
   const all = f.nodes('fieldset', card)[1];
   const write = f.nodes('input', all).find((n, i) => i === 1);
@@ -176,8 +178,8 @@ test('connection display puts profile before personal records while precise sour
   const f = fixture(url => url === '/v1/storage/owner' ? { clients: [] } : { bindings: [connection(rows)] });
   await f.open();
   const card = f.nodes('article')[0];
-  assert.deepEqual(f.nodes('legend', card).map(n => f.text(n)), ['个人资料', '个人记录', '项目正式记录']);
-  assert.ok(f.text(card).includes('个人资料、个人记录、项目正式记录'));
+  assert.deepEqual(f.nodes('legend', card).map(n => f.text(n)), ['个人资料', '日常', '项目正式记录']);
+  assert.ok(f.text(card).includes('个人资料、日常、项目正式记录'));
   assert.deepEqual(rows.map(row => row.resource_id), [A, 'global', 'profile']);
 });
 
@@ -220,7 +222,7 @@ test('future policies expose source reduction without becoming precise business 
     return { bindings: [binding] };
   });
   await f.open();
-  assert.deepEqual(f.nodes('legend').map(n => f.text(n)), ['独立明确授权', '未来项目记录', '未来项目上下文', '个人记录']);
+  assert.deepEqual(f.nodes('legend').map(n => f.text(n)), ['独立明确授权', '未来项目记录', '未来项目上下文', '日常']);
   const field = f.nodes('fieldset').find(n => f.text(f.nodes('legend', n)[0]) === '未来项目记录');
   assert.equal(f.nodes('input', field).length, 2, 'only the future source action cap is editable');
   assert.ok(!f.nodes('button').some(n => /单独调整此范围/.test(f.text(n))), 'policy markers never open precise business-scope controls');
@@ -232,7 +234,7 @@ test('future policies expose source reduction without becoming precise business 
   assert.deepEqual(sent.exceptions, [], 'a source marker is never converted to a hard resource denial');
   assert.equal(sent.selected, undefined);
   assert.ok(f.text().includes('权限已减少'));
-  assert.ok(f.text().includes('个人记录'));
+  assert.ok(f.text().includes('日常'));
 });
 
 
@@ -352,4 +354,15 @@ test('account change discards a late precise preview and no old-account grant co
  resolvePreview({status:'issued',token_id:'old-token',confirmation_token:'old-nonce',view_digest:'e'.repeat(64),expires_at:'2099-01-01T00:00:00Z',confirmation_view:{kind:'authorization_precise_limits',binding_id:'b-1',authorization_version:3,resource_kind:'context',resource_id:'owned-context',environment:'test',grant_id:'actual-grant',grant_version:7,override_id:'actual-override',override_version:5,old:{grant:grant.limits,override,binding_scopes:['context:read']},new:savedInput.new,source_snapshot:{sources:[]}}});await f.settle();
  assert.ok(!f.nodes('button').some(n=>f.text(n)==='确认此上下文的精确限制变更'));assert.ok(!f.text().includes('Owner test'));
  assert.equal(f.requests.filter(r=>r.url==='/oauth/connections/api'&&r.options.method==='POST').length,1);
+});
+
+test('a connection without the profile scope says so and how to add it; one that has it does not', async () => {
+  const without = [scope(A, ['read']), scope('global', ['read'])];
+  for (const [rows, missing] of [[without, true], [[...without, scope('profile', ['read'])], false]]) {
+    const f = fixture(url => url === '/v1/storage/owner' ? { clients: [] } : { bindings: [connection(rows)] });
+    await f.open();
+    const text = f.text(f.nodes('article')[0]);
+    assert.equal(text.includes('未授权个人资料'), missing);
+    assert.equal(text.includes('重新申请授权，并在 Whimwren 确认页勾选个人资料'), missing);
+  }
 });

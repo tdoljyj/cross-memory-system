@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import ts from 'typescript';
+import { isScopeNames, requireScopeNames } from './scope-names-fixture.mjs';
 const compiled = ts.transpileModule(readFileSync(new URL('../app/policies/page.tsx', import.meta.url), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
 }).outputText;
@@ -21,6 +22,7 @@ function fixture({ hash = "", storage = new Map(), extraAuth = {} } = {}) {
  vm.runInNewContext(compiled,{exports,require(name){
   if(name==='react')return React;
   if(name==='react/jsx-runtime')return {jsx:(type,props)=>({type,props}),jsxs:(type,props)=>({type,props}),Fragment:'fragment'};
+  if(isScopeNames(name))return requireScopeNames(name);
   if(name.endsWith('/supabase-browser'))return {supabase:{auth},restoreBrowserSession:async()=>({session:null,error:null,authType:null})};
   if(name==='../contexts/contexts.css')return {};
   if(name==='next/link')return {__esModule:true,default:'a'};throw Error(name);
