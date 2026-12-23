@@ -20,6 +20,10 @@ import { setWorkerGatewayCaller, findGatewayCloseoutMigration, assertGatewayClos
 //
 // Text first (Task 804b6c51): the stored texts are scanned once and records,
 // events and carriers are fetched by key for the hits only.
+//
+// Keep warm (Task 804b6c51): a job reads every stored text a search scans, so
+// an idle database does not page them out. That they stay warm is measured in
+// production only.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
@@ -291,6 +295,76 @@ test('search re-review: inputs, sessions, merged projects and paging limit', { t
       for (const n of Object.values(seen.reads)) assert.ok(n <= 200, `rows read grow with the tables: ${report}`);
       assert.equal(seen.resolved, resolvedBefore[i], `contexts resolved grow with the events: ${report}`);
     }
+
+    // Keep warm. The whole chain above was applied without pg_cron.
+    const keepWarm = 'whimwren_private.search_text_keep_warm_v1()';
+    assert.equal((await admin.query('select to_regprocedure($1) is not null ok', [keepWarm])).rows[0].ok, true,
+      `${keepWarm} is missing`);
+    for (const role of ['anon', 'authenticated', 'service_role']) {
+      assert.equal((await admin.query('select has_function_privilege($1,$2,\'execute\') ok',
+        [role, keepWarm])).rows[0].ok, false, `${role} ${keepWarm}`);
+    }
+
+    // With pg_cron (stubbed as production-schema-drift.mjs does), replaying the
+    // migration twice leaves one job.
+    await admin.query(`create schema cron;
+      create table cron.job(jobid bigserial primary key, jobname text unique, schedule text, command text);
+      create function cron.schedule(text,text,text) returns bigint language sql as
+        $$insert into cron.job(jobname,schedule,command) values($1,$2,$3)
+          on conflict(jobname) do update set schedule=excluded.schedule, command=excluded.command returning jobid$$;`);
+    const migration = await fs.readFile(
+      path.join(root, 'supabase/migrations/20261224070000_search_text_keep_warm_v1.sql'), 'utf8');
+    await admin.query(migration);
+    await admin.query(migration);
+    const jobs = (await admin.query('select jobname,schedule,command from cron.job')).rows;
+    assert.deepEqual(jobs, [{ jobname: 'whimwren-search-text-keep-warm', schedule: '*/2 * * * *',
+      command: `set local statement_timeout='3s'; select ${keepWarm}` }]);
+
+    // Every stored text but the checkpoints is read, long ones included: random
+    // event text stays above 8KB after compression and is stored out of line.
+    // A record's content is at most 8000 characters.
+    const longText = () => crypto.randomBytes(12000).toString('base64');
+    for (let i = 0; i < 4; i += 1) {
+      await create('global', `Long note ${i}`, crypto.randomBytes(5600).toString('base64'));
+    }
+    await admin.query(`insert into public.whimwren_context_events(user_id,context_key,event_type,payload)
+      select $1::uuid,'global','note',jsonb_build_object('marker','keepwarmlong','body',body)
+      from unnest($2::text[]) body`, [userId, Array.from({ length: 8 }, longText)]);
+    await admin.query(`insert into whimwren_private.search_text_v1(user_id,source,source_id,text_lc)
+      values($1,'checkpoint',$2,'keepwarm checkpoint text')`, [userId, uuid()]);
+    const longRows = `source<>'checkpoint' and pg_column_size(text_lc)>8192`;
+    assert.equal((await admin.query(`select count(*)::int n from whimwren_private.search_text_v1 where ${longRows}`)).rows[0].n, 8);
+    const expected = (await admin.query(`select sum(octet_length(text_lc)) filter(where source<>'checkpoint') warm,
+      sum(octet_length(text_lc)) total from whimwren_private.search_text_v1`)).rows[0];
+    const warmed = async () => (await admin.query(`select ${keepWarm} v`)).rows[0].v;
+    assert.equal(await warmed(), expected.warm);
+    assert.ok(BigInt(expected.total) > BigInt(expected.warm), 'a checkpoint text is left out');
+    const blocks = async () => {
+      const plan = (await admin.query(`explain (analyze, buffers, format json) select ${keepWarm}`))
+        .rows[0]['QUERY PLAN'][0].Plan;
+      return plan['Shared Hit Blocks'] + plan['Shared Read Blocks'];
+    };
+    const withLong = await blocks();
+    // The same heap without the long rows: the difference is their stored parts.
+    await admin.query('begin');
+    let withoutLong;
+    try {
+      await admin.query(`delete from whimwren_private.search_text_v1 where ${longRows}`);
+      withoutLong = await blocks();
+    } finally { await admin.query('rollback'); }
+    assert.ok(withLong - withoutLong >= 16, `long texts are not read: ${withLong} blocks, ${withoutLong} without them`);
+
+    // The job command changes no stored text and no search answer.
+    const stored = async () => (await admin.query(`select count(*)::int n,
+      md5(string_agg(md5(t::text),'' order by user_id,source,source_id)) h
+      from whimwren_private.search_text_v1 t`)).rows[0];
+    const storedBefore = await stored();
+    const question = { query: 'rereviewmarker', context_key: 'global' };
+    const answerBefore = await search(question);
+    assert.deepEqual(recordIds(answerBefore), [note]);
+    await admin.query(jobs[0].command);
+    assert.deepEqual(await stored(), storedBefore);
+    assert.deepEqual(await search(question), answerBefore);
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
     await stopCluster(server);
