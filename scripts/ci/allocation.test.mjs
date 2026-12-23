@@ -600,7 +600,10 @@ test('⑤站点标签与心跳工作流同源：真实节点登记里每台在�
   const pairs = new Map([...heartbeat.matchAll(/- runner_name: (\S+)\n\s+site_label: (\S+)/g)].map((match) => [match[1], match[2]]));
   const active = profiles.hosts.filter((each) => each.state === 'active' && each.windows_runner);
   assert.ok(active.length > 0);
-  for (const each of active) assert.equal(pairs.get(each.windows_runner.name), `site-${each.site}`, each.windows_runner.name);
+  // Whimwren rename (B7): the inventory names the runners whimwren-ci-<slot> before the heartbeat workflow's own change;
+  // until then its matrix may still name the same slot clued-ci-<slot>. Either name of the slot must carry site-<site>.
+  const pairOf = (name) => pairs.get(name) ?? pairs.get(name.replace(/^whimwren-ci-/, 'clued-ci-'));
+  for (const each of active) assert.equal(pairOf(each.windows_runner.name), `site-${each.site}`, each.windows_runner.name);
 });
 
 test('⑤源码里没有机器名：分配、派发、工作流都不出现任何登记节点的主机名、站点标签、runner 名', () => {

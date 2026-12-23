@@ -1,6 +1,6 @@
 #requires -Version 5.1
 
-# Node Resource Governance v1: the one renderer of the one governance task per node (Clued-Node-Governance). It evolved
+# Node Resource Governance v1: the one renderer of the one governance task per node (Whimwren-Node-Governance). It evolved
 # from the host watchdog (Task 5282d4ae, #1066) and is put together from two declarations only:
 # - config/node-governance-standard.json: every number of the standard, one file for every node;
 # - the host's entry in node-profiles.json: its governance block {drives, resident_distro, worktrees, overrides}, its
@@ -354,7 +354,7 @@ if ($null -ne $windowsRunner -and (Get-EffectiveState $windowsRunner) -eq 'activ
 }
 
 $template = @'
-# Clued-Node-Governance of __HOST_ID__, rendered by scripts/ci/self-hosted/node-governance/render.ps1 from
+# Whimwren-Node-Governance of __HOST_ID__, rendered by scripts/ci/self-hosted/node-governance/render.ps1 from
 # config/node-governance-standard.json and node-profiles.json. Do not edit here: change the declarations and render again.
 param(
   [int]$MaxIterations=0,   # 0: run forever
@@ -633,7 +633,7 @@ $replacements['__HOST_ID__'] = $HostId
 $replacements['__GOV_ROOT__'] = (Escape-SingleQuoted (Split-Path -Parent $standard.status_file))
 $replacements['__STATUS_FILE_DRYRUN__'] = (Escape-SingleQuoted ($standard.status_file -replace '\.json$', '.dryrun.json'))
 $replacements['__STATUS_FILE__'] = (Escape-SingleQuoted $standard.status_file)
-$replacements['__PROTECTED_EXTRA__'] = $(if ($null -ne $windowsRunner -and (Get-Field $windowsRunner 'root')) { Quote-List @($windowsRunner.root) } else { "'C:\clued-ci\runner'" })
+$replacements['__PROTECTED_EXTRA__'] = $(if ($null -ne $windowsRunner -and (Get-Field $windowsRunner 'root')) { Quote-List @($windowsRunner.root) } else { "'C:\whimwren-ci\runner'" })
 $replacements['__INTERVAL__'] = [string]$standard.schedule.probe_seconds
 $replacements['__DEFAULT_LEVELS__'] = (& $levelLiteral $defaultLevels)
 $replacements['__DRIVE_LEVELS__'] = ($driveLevelLiterals -join ';')
