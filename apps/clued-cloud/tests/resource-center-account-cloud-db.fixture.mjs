@@ -605,7 +605,7 @@ export async function testAccountCloud(t, admin, server, user, decision, {handov
         const beforeDemandRecovery = await journal(job);
         const preparedRecovery = (await admin.query("select whimwren_private.storage_demand_prepare_v1($1,$2,'recovery',null,null,$3::jsonb) value",
           [issuer,target.connection,JSON.stringify(job.reference)])).rows[0].value;
-        assert.equal(preparedRecovery.contract,"clued.storage-demand-preflight/1");
+        assert.equal(preparedRecovery.contract,"whimwren.storage-demand-preflight/1");
         assert.equal(preparedRecovery.connection_id,target.connection);
         assert.match(preparedRecovery.proof,/^clued_srp_[0-9a-f]{64}$/);
         assert.deepEqual(await journal(job),beforeDemandRecovery,"preflight cannot replace or settle the original provider effect");

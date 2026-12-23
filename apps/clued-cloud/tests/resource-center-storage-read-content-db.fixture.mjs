@@ -5,8 +5,8 @@ import { createHash, randomUUID } from "node:crypto";
 const sha = value => createHash("sha256").update(value).digest("hex");
 const READ = "public.whimwren_storage_read_v1";
 const ACCESS = "public.whimwren_storage_read_access_v1";
-const DISCLOSURE = "clued.storage-read-disclosure/1";
-const CONTENT_DISCLOSURE = "clued.storage-read-content-disclosure/1";
+const DISCLOSURE = "whimwren.storage-read-disclosure/1";
+const CONTENT_DISCLOSURE = "whimwren.storage-read-content-disclosure/1";
 const CHUNK = 262144, MIB = 1024 * 1024, IMAGE = 5 * MIB, BUDGET = 256 * MIB;
 
 // StorageFullCapability.v0.1 P2 read_content at the database layer: its own

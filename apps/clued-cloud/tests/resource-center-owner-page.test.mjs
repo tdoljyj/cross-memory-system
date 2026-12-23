@@ -215,7 +215,7 @@ test("master ON with insufficient Google scope starts only disclosed reconsent a
   const initial=masterStatus("partial",{provider_scope_profile:"normal",reconsent_required:true}),f=await readyMaster(initial);
   f.labelled("Agent 文件操作总开关").props.onChange({target:{checked:true,indeterminate:false}});await f.settle();
   const request=f.request("/v1/storage/google/start",null);assert.deepEqual(JSON.parse(request.init.body),{connection_id:active.id,
-    full_scope:{disclosure_version:"clued.storage-master-disclosure/1"}});
+    full_scope:{disclosure_version:"whimwren.storage-master-disclosure/1"}});
   assert.equal(f.calls.filter(c=>JSON.parse(c.init.body).action==="master_set").length,0);assert.equal(f.labelled("Agent 文件操作总开关").props.checked,false);
   f.respond(f.pending("/v1/storage/google/start",null),{authorization_url:"https://accounts.google.com/o/oauth2/v2/auth?fixture=master"});await f.settle();
   assert.equal(f.assigned.length,1);assert.equal(f.labelled("Agent 文件操作总开关").props["aria-checked"],"mixed");

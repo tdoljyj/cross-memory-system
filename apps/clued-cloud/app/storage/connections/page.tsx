@@ -5,6 +5,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../../supabase-browser";
 import { MASTER_DISCLOSURE_VERSION, MASTER_OFF_DISCLOSURE, REFRESH_RECONNECT_CONFIRMATION, RECONNECT_REFRESH_DISCLOSURE_VERSION, RECONNECT_REFRESH_DISCLOSURE, renderMasterDisclosure } from "../../../worker/storage-master-disclosure";
 
+// Whimwren rename B8: storage contract ids are read in their clued.<x> and whimwren.<x> forms and written in the
+// whimwren.<x> form. Kept local (no worker import) so the page tests can load this file on its own.
+const contractIs = (value: unknown, legacy: string): boolean =>
+  typeof value === "string" && (value === legacy || value === "whimwren." + legacy.slice("clued.".length));
+const renamedContract = (legacy: string): string => "whimwren." + legacy.slice("clued.".length);
+
 type Connection = {
   id: string; version: number; provider: string; state: string; auth_mode: string;
   root_name: string; policy_active: boolean; actions: string[];
@@ -118,14 +124,14 @@ function isNormalUse(value: unknown): value is NormalUse {
     && (value.full_scope === undefined) === (value.full_scope_disclosure_version === undefined);
 }
 type MasterState = "on" | "off" | "partial" | "unknown";
-type MasterAccess = { contract: "clued.storage-master-control/1"; connection_id: string; state: Exclude<MasterState, "unknown">;
+type MasterAccess = { contract: "clued.storage-master-control/1" | "whimwren.storage-master-control/1"; connection_id: string; state: Exclude<MasterState, "unknown">;
   master_generation: number; status_digest: string; disclosure_version: string; provider_scope_profile: "legacy" | "normal" | "full";
   reconsent_required: boolean; read_classes: string[]; read_content: boolean; normal_use: boolean; write_classes: string[];
   agent_enabled: boolean; create_enabled: boolean; read_enabled: boolean; write_enabled: boolean };
 function isMasterAccess(value: unknown): value is MasterAccess {
   if (!isObject(value)) return false;
   const readClasses = value.read_classes, writeClasses = value.write_classes;
-  return value.contract === "clued.storage-master-control/1"
+  return contractIs(value.contract, "clued.storage-master-control/1")
     && typeof value.connection_id === "string" && /^[0-9a-f-]{36}$/.test(value.connection_id)
     && ["on", "off", "partial"].includes(String(value.state)) && Number.isSafeInteger(value.master_generation) && Number(value.master_generation) >= 0
     && typeof value.status_digest === "string" && /^[0-9a-f]{64}$/.test(value.status_digest) && typeof value.disclosure_version === "string"
@@ -209,7 +215,7 @@ function isBounds(value: unknown): value is { min_bytes: number; max_bytes: numb
   return isObject(value) && Number.isSafeInteger(value.min_bytes) && Number.isSafeInteger(value.max_bytes);
 }
 function isBudget(value: unknown): value is Budget {
-  return isObject(value) && value.contract === "clued.storage-budget/1" && isBudgetValues(value.connection) && isBudgetValues(value.account)
+  return isObject(value) && contractIs(value.contract, "clued.storage-budget/1") && isBudgetValues(value.connection) && isBudgetValues(value.account)
     && isObject(value.bounds) && value.bounds.step_bytes === MIB && isBounds(value.bounds.connection) && isBounds(value.bounds.account);
 }
 // §8.2 item 4: three presets and a custom value in whole MiB within the scope's bounds.
@@ -260,8 +266,8 @@ const trashItemText = (item: TrashItem) => `${item.operation === "delete" ? "移
   + `${item.path}（ID ${item.provider_file_id}，版本 ${item.provider_file_version}）`;
 type DeletePreview = { trash_available: true; root_folder_id: string; root_name: string; root_version: string;
   metadata_digest: string; item_count: number; connection_version: number; profile_version: number;
-  confirmation_contract?: "clued.storage-owner-confirmation/2"; confirmation_mode?: "whole_created_root_v2" };
-const wholeRootPreview = (v: DeletePreview) => v.confirmation_contract === "clued.storage-owner-confirmation/2"
+  confirmation_contract?: "clued.storage-owner-confirmation/2" | "whimwren.storage-owner-confirmation/2"; confirmation_mode?: "whole_created_root_v2" };
+const wholeRootPreview = (v: DeletePreview) => contractIs(v.confirmation_contract, "clued.storage-owner-confirmation/2")
   && v.confirmation_mode === "whole_created_root_v2";
 function isDeletePreview(v: unknown, c: Connection): v is DeletePreview {
   return isObject(v) && v.trash_available === true && v.root_folder_id === c.root_folder_id
@@ -270,7 +276,7 @@ function isDeletePreview(v: unknown, c: Connection): v is DeletePreview {
     && Number.isSafeInteger(v.item_count) && Number(v.item_count) >= 0
     && v.connection_version === c.version && v.profile_version === c.profile_version
     && ((v.confirmation_contract === undefined && v.confirmation_mode === undefined)
-      || (v.confirmation_contract === "clued.storage-owner-confirmation/2" && v.confirmation_mode === "whole_created_root_v2"));
+      || (contractIs(v.confirmation_contract, "clued.storage-owner-confirmation/2") && v.confirmation_mode === "whole_created_root_v2"));
 }
 const deletePreviewReasons = {
   picked_or_legacy_root: "这是已有或自行选择的文件夹，此次只删除连接，保留文件夹及全部内容。",
@@ -385,7 +391,7 @@ export default function StorageConnections() {
       ownerId.current = owner.data.session?.user.id ?? null;
       const result = await accountRequest({ action: "list" }, "/v1/storage/lifecycle");
       if (epoch !== revision.current) return;
-      if (result.contract !== "clued.storage-owner-lifecycle/1" || result.complete !== true
+      if (!contractIs(result.contract, "clued.storage-owner-lifecycle/1") || result.complete !== true
         || !Array.isArray(result.connections) || !result.connections.every(isConnection)
         || typeof result.worker_execution_enabled !== "boolean") throw new Error("连接摘要未确认。");
       setConnections(result.connections);
@@ -396,7 +402,7 @@ export default function StorageConnections() {
       // is among them); an unanswered or refused read only leaves this notice out.
       if ((result.connections as Connection[]).some(c => (c.access_digest_missing?.count ?? 0) > 0))
         void accountRequest({ action: "digest_attention" }).then(answer => {
-        if (epoch !== revision.current || answer.contract !== "clued.storage-access-digest-attention/1"
+        if (epoch !== revision.current || !contractIs(answer.contract, "clued.storage-access-digest-attention/1")
           || !Array.isArray(answer.connections)) return;
         const found = new Map<string, DigestAttention>();
         for (const item of answer.connections as unknown[]) {
@@ -488,7 +494,7 @@ export default function StorageConnections() {
   async function changeMasterAccess(c: Connection, enabled: boolean) {
     const current = masterAccess[c.id];
     if (operation.current || busy || !current || (enabled && current.state === "on") || (!enabled && current.state === "off")) return;
-    if (current.disclosure_version !== MASTER_DISCLOSURE_VERSION) { setMessage("总开关说明已更新，请重新读取状态后确认。"); return; }
+    if (!contractIs(current.disclosure_version, MASTER_DISCLOSURE_VERSION)) { setMessage("总开关说明已更新，请重新读取状态后确认。"); return; }
     if (!window.confirm(enabled ? renderMasterDisclosure(folderName(c)) : MASTER_OFF_DISCLOSURE)) return;
     operation.current = true; setBusy(true);
     const epoch = revision.current;
@@ -496,7 +502,7 @@ export default function StorageConnections() {
     let settled = epoch;
     try {
       if (enabled && current.reconsent_required) {
-        const result = await accountRequest({ connection_id: c.id, full_scope: { disclosure_version: MASTER_DISCLOSURE_VERSION } }, "/v1/storage/google/start", context);
+        const result = await accountRequest({ connection_id: c.id, full_scope: { disclosure_version: renamedContract(MASTER_DISCLOSURE_VERSION) } }, "/v1/storage/google/start", context);
         if (epoch !== revision.current) return;
         if (typeof result.authorization_url !== "string") throw new Error("授权地址未确认。");
         const url = new URL(result.authorization_url);
@@ -932,14 +938,14 @@ export default function StorageConnections() {
     try {
       const common = { connection_id: c.id, base_version: c.version, profile_version: c.profile_version,
         request_id: crypto.randomUUID() };
-      const confirmation = { contract: "clued.storage-owner-confirmation/1", root_folder_id: c.root_folder_id, confirmed: true };
+      const confirmation = { contract: renamedContract("clued.storage-owner-confirmation/1"), root_folder_id: c.root_folder_id, confirmed: true };
       const result = await accountRequest(choice.kind === "reconnect"
         ? { action: "reconnect", ...common, root_stop_generation: c.root_stop_generation,
-          confirmation: { ...confirmation, contract: REFRESH_RECONNECT_CONFIRMATION,
-            master_enabled: choice.masterEnabled, disclosure_version: MASTER_DISCLOSURE_VERSION,
-            default_refresh: choice.defaultRefresh, refresh_disclosure_version: RECONNECT_REFRESH_DISCLOSURE_VERSION } }
+          confirmation: { ...confirmation, contract: renamedContract(REFRESH_RECONNECT_CONFIRMATION),
+            master_enabled: choice.masterEnabled, disclosure_version: renamedContract(MASTER_DISCLOSURE_VERSION),
+            default_refresh: choice.defaultRefresh, refresh_disclosure_version: renamedContract(RECONNECT_REFRESH_DISCLOSURE_VERSION) } }
         : { action: "delete", ...common, confirmation: choice.trashRoot && wholeRootPreview(choice.preview!)
-          ? { contract: "clued.storage-owner-confirmation/2", root_folder_id: c.root_folder_id, confirmed: true,
+          ? { contract: renamedContract("clued.storage-owner-confirmation/2"), root_folder_id: c.root_folder_id, confirmed: true,
             trash_created_root: true, confirmation_mode: "whole_created_root_v2" }
           : { ...confirmation, trash_created_root: choice.trashRoot,
             ...(choice.trashRoot ? { metadata_digest: choice.preview!.metadata_digest, root_version: choice.preview!.root_version } : {}) } },

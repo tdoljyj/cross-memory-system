@@ -4,8 +4,8 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 const sha = value => createHash("sha256").update(value).digest("hex");
 const ONBOARD_DISCLOSURE = "clued.storage-onboard-disclosure/1";
-const NORMAL_DISCLOSURE = "clued.storage-normal-use-disclosure/1";
-const READ_DISCLOSURE = "clued.storage-read-disclosure/1";
+const NORMAL_DISCLOSURE = "whimwren.storage-normal-use-disclosure/1";
+const READ_DISCLOSURE = "whimwren.storage-read-disclosure/1";
 
 // StorageNormalUse.v0.1 N0 at the database layer: the onboard attempt, the
 // onboard dispatch of the outermost OAuth wrapper, idempotent directory
@@ -336,10 +336,10 @@ export async function testStorageOnboard(t, admin, server, user, decision) {
       assert.equal((await admin.query("select whimwren_private.resource_center_decision_current_v1($1,$2,$3) v", [user, done.project_id, done.decision_id])).rows[0].v, true);
       assert.equal((await admin.query("select name from public.whimwren_projects where id=$1", [done.project_id])).rows[0].name, "Clued 资料中心：" + main.name);
       const profile = (await admin.query("select * from whimwren_private.resource_center_profiles_v1 where id=$1", [done.profile_id])).rows[0];
-      assert.equal(profile.managed_root, "/clued-cloud/google-drive/" + main.ids.root); assert.equal(profile.profile_version, "clued.storage-onboard/1");
+      assert.equal(profile.managed_root, "/clued-cloud/google-drive/" + main.ids.root); assert.equal(profile.profile_version, "whimwren.storage-onboard/1");
       assert.equal(profile.root_folder_id, main.ids.root); assert.equal(profile.root_parent_id, "my-drive-root");
       assert.equal(profile.project_id, done.project_id); assert.equal(profile.source_decision_id, done.decision_id); assert.equal(profile.display_name, main.name);
-      assert.equal(profile.cloud_runtime.contract, "clued.storage-cloud-runtime/1"); assert.deepEqual(profile.cloud_runtime.allowed_root_children, main.tracks);
+      assert.equal(profile.cloud_runtime.contract, "whimwren.storage-cloud-runtime/1"); assert.deepEqual(profile.cloud_runtime.allowed_root_children, main.tracks);
       assert.equal(String(profile.cloud_runtime.profile_version), String(profile.version)); assert.equal(profile.cloud_runtime.source_decision_id, done.decision_id);
       const artifacts = (await admin.query("select path,provider_file_id,provider_file_version,governance_class,target_kind,delete_authority from whimwren_private.resource_center_artifacts_v1 where profile_id=$1 order by path", [done.profile_id])).rows;
       assert.deepEqual(artifacts[0], { path: profile.managed_root, provider_file_id: main.ids.root, provider_file_version: "3", governance_class: "governance", target_kind: "directory", delete_authority: false });
