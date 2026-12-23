@@ -36,12 +36,12 @@ test("M1 keeps Event sequencing disabled and writes entity + Event + Receipt tra
   assert.match(records, /event_stream_ordering_enabled: false/);
 });
 
-test("archive_snapshot and merge writes are absent from the new public contracts", () => {
+test("archive_snapshot writes are absent and Project delete/merge are public in the contracts", () => {
   const mutateStart = records.indexOf('name: "clued_record_mutate"');
   const mutateEnd = records.indexOf('name: "clued_decision_supersede"');
   assert.ok(mutateStart >= 0 && mutateEnd > mutateStart);
   assert.doesNotMatch(records.slice(mutateStart, mutateEnd), /archive_snapshot/);
-  assert.doesNotMatch(projects, /"merge"/);
+  for (const published of [/"delete"/, /"merge"/, /target_project_id/, /target_base_version/]) assert.match(projects, published);
   assert.match(sql, /record_schema_version is null and record_type in \('note','state','task','decision','archive_snapshot'\)/);
 });
 
