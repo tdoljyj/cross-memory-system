@@ -212,6 +212,8 @@ const MIGRATION_DB_TEST_INPUTS = ['apps/clued-cloud/tests/cluster-cleanup.mjs', 
   // imports (projection-postflight.mjs) select production-schema too.
   'apps/clued-cloud/scripts/issuer-provision.mjs', 'apps/clued-cloud/scripts/projection-postflight.mjs',
   'apps/clued-cloud/scripts/release-migration-compat.mjs',
+  // storage-compact-db.test.mjs runs the capacity gate, which reads SQL through sql-tokens.mjs.
+  'apps/clued-cloud/scripts/migration-size-gate.mjs', 'scripts/ci/sql-tokens.mjs',
   'scripts/ci/clued-independent-publication-identity.mjs', 'scripts/ci/merge-admission-clock-source.mjs',
   'scripts/ci/merge-admission-measurement-history.mjs', 'work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs',
   'work/actions-hosted-migration/independent-ci-v1/src/proof.mjs', 'work/actions-hosted-migration/independent-ci-v1/src/queue.mjs',
