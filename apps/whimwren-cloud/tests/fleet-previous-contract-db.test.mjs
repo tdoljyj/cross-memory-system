@@ -15,7 +15,7 @@ const CONTRACT_FILE = 'apps/whimwren-cloud/tests/fleet-node-contract-db.test.mjs
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const git = (args, options = {}) => execFileSync('git', args, { cwd: root, encoding: 'utf8', ...options }).trim();
 const head = () => git(['rev-parse', '--verify', 'HEAD^{commit}']);
-// The replay reports the contract file where the sealed generation's tree has it: a generation sealed before the
+// The replay reports the contract file where the sealed tag's tree has it: a tag sealed before the
 // B5 move (apps/clued-cloud to apps/whimwren-cloud) still names the old directory.
 function contractFileAt(commit) {
   for (const file of [CONTRACT_FILE, CONTRACT_FILE.replace(/^apps\/whimwren-cloud\//, 'apps/clued-cloud/')]) {
