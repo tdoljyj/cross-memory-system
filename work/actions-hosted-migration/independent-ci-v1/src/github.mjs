@@ -517,7 +517,8 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
     },
     async readChangedPaths(job) {
       if (job?.repo !== repository || !positive(job.pr) || !sha.test(job.headSha) || !sha.test(job.baseSha)) fail('invalid_pr_subject');
-      const packet = await collectPRPaths({ repository, prNumber: job.pr, maxPages: Math.min(maxPages, 30),
+      // 任务 54bf0ccd：改动清单翻满 GitHub 的 3000 文件上限（30 页 × 100），不随端口默认的 maxPages。
+      const packet = await collectPRPaths({ repository, prNumber: job.pr, maxPages: 30,
         readPR: () => scoped(`/pulls/${job.pr}`),
         readPage: page => scoped(`/pulls/${job.pr}/files?per_page=100&page=${page}`),
         subjectCheck: pr => exactPr(pr, job) });
