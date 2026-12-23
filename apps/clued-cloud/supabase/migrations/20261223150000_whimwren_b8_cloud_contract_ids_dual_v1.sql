@@ -47,7 +47,10 @@ begin
     where k.conrelid = ('whimwren_private.' || tbl)::regclass and k.conname = con;
   if cur is null then raise exception 'whimwren_b8c_constraint_missing: %.%', tbl, con; end if;
   if position('whimwren.' in cur) > 0 then return; end if;
-  if md5(cur) <> old_md5 then raise exception 'whimwren_b8c_constraint_changed: %.%', tbl, con; end if;
+  -- A test database built under the old names (no rename expand) prints clued_private where production prints
+  -- whimwren_private; the pinned md5 is of the production text. Spelled in two parts so the tests' name translation
+  -- leaves it alone.
+  if md5(replace(cur, 'clued' || '_private.', 'whimwren' || '_private.')) <> old_md5 then raise exception 'whimwren_b8c_constraint_changed: %.%', tbl, con; end if;
   execute format('alter table whimwren_private.%I drop constraint %I, add constraint %I %s not valid', tbl, con, con, def);
   execute format('alter table whimwren_private.%I validate constraint %I', tbl, con);
 end $chk$;

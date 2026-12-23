@@ -2,7 +2,9 @@
  * The keyring is deployment configuration, never a request field. Database rows
  * contain ciphertext only; no route may return the result of open().
  */
-import { contractIs } from "./contract-id";
+// Kept free of local imports: tests load this file straight from Node. Same rule as contractIs in ./contract-id.
+const contractIs = (value: unknown, legacy: string): boolean =>
+  typeof value === "string" && (value === legacy || value === `whimwren.${legacy.slice("clued.".length)}`);
 
 export type StorageCredentialContext = Readonly<{
   owner_id: string;
