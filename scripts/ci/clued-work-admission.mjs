@@ -3041,10 +3041,9 @@ export const GATE_POLL_SECONDS = 10;
 export const INDEPENDENT_GATE_SOURCE = "independent-ci-native-work-admission";
 export const INDEPENDENT_ADMISSION_APP_ID = 5368905;
 export const INDEPENDENT_ADMISSION_CHECK = "whimwren-work-admission";
-// Whimwren 改名 B7 第 3 步：规范名是新名。App 5368905 的写侧（work/actions-hosted-migration/independent-ci-v1 的
-// formal-work-admission-check-v2/publisher.mjs、scripts/ci/clued-independent-publication-identity.mjs）仍发旧名
-// kooyumi-work-admission，所以这一个 App 的这一条检查暂时新旧都认，等写侧换成新名后删旧名。
-export const INDEPENDENT_ADMISSION_CHECKS = Object.freeze([INDEPENDENT_ADMISSION_CHECK, "kooyumi-work-admission"]);
+// Whimwren 改名 B7 第 3 步：App 5368905 的写侧（formal-work-admission-check-v2/publisher.mjs、
+// scripts/ci/clued-independent-publication-identity.mjs）已改发新名，这里只认新名，旧名 kooyumi-work-admission 不再认。
+export const INDEPENDENT_ADMISSION_CHECKS = Object.freeze([INDEPENDENT_ADMISSION_CHECK]);
 export const INDEPENDENT_GATE_WAIT_SECONDS = 600;
 export const INDEPENDENT_GATE_POLL_SECONDS = 30;
 // CLUED_ADMISSION_GATE_WAIT_SECONDS may lower the wait or raise it up to this
