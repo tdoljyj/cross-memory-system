@@ -153,11 +153,12 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
     head_sha: m.headSha, app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }] }]));
   const drafts = new Set(), comments = new Map(), threads = new Map(), queued = [...members];
   // 辛① fresh：真实起点——main = T，暂存与代次引用都不存在（全零 = 引用不存在）。
-  // Whimwren 改名 B7-1d：新名两条暂存引用（stagingWhimwren / stagingHostedWhimwren）起点都不存在。
-  const refs = fresh ? { main: T, staging: ABSENT_OID, generation: ABSENT_OID, stagingHosted: ABSENT_OID, stagingWhimwren: ABSENT_OID,
-    stagingHostedWhimwren: ABSENT_OID }
-    : { main: T, staging: sha('old staging'), generation: G0, stagingHosted: ABSENT_OID, stagingWhimwren: ABSENT_OID,
-      stagingHostedWhimwren: ABSENT_OID };
+  // Whimwren 改名 B7-1e：staging / stagingHosted 是列车这一版写的两条暂存引用（新名 whimwren-train/staging(-hosted)）；
+  // stagingLegacy / stagingHostedLegacy 是旧名 clued-train/staging(-hosted)，起点都不存在（改名前开的批才在上面）。
+  const refs = fresh ? { main: T, staging: ABSENT_OID, generation: ABSENT_OID, stagingHosted: ABSENT_OID, stagingLegacy: ABSENT_OID,
+    stagingHostedLegacy: ABSENT_OID }
+    : { main: T, staging: sha('old staging'), generation: G0, stagingHosted: ABSENT_OID, stagingLegacy: ABSENT_OID,
+      stagingHostedLegacy: ABSENT_OID };
   const commits = new Map([[T, { sha: T, tree: sha('tree T'), parents: [sha('root')] }]]);
   const merge = (base, head, salt = '') => {
     const s = sha('merge ' + base + ' ' + head + salt);
@@ -184,10 +185,10 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
   const branchOf = new Map();
   // Whimwren 改名 B7-1d：新旧两套暂存引用各记各的引用值；推送按角色记（节点那条进 effects.staging，托管那条进 hostedPushes），
   // stagingPushes 按完整引用名单记。
-  const STAGING_KEYS = { 'refs/heads/clued-train/staging': 'staging', 'refs/heads/clued-train/staging-hosted': 'stagingHosted',
-    'refs/heads/whimwren-train/staging': 'stagingWhimwren', 'refs/heads/whimwren-train/staging-hosted': 'stagingHostedWhimwren' };
+  const STAGING_KEYS = { 'refs/heads/whimwren-train/staging': 'staging', 'refs/heads/whimwren-train/staging-hosted': 'stagingHosted',
+    'refs/heads/clued-train/staging': 'stagingLegacy', 'refs/heads/clued-train/staging-hosted': 'stagingHostedLegacy' };
   const BRANCH_OF_KEY = Object.fromEntries(Object.entries(STAGING_KEYS).map(([ref, key]) => [key, ref.slice('refs/heads/'.length)]));
-  const HOSTED_KEYS = new Set(['stagingHosted', 'stagingHostedWhimwren']);
+  const HOSTED_KEYS = new Set(['stagingHosted', 'stagingHostedLegacy']);
   const stagingPushes = [];
   const pushStaging = (key, testSha) => {
     refs[key] = testSha;
@@ -307,7 +308,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
     },
   };
   const landing = {
-    readTrainRefs: async () => ({ mainSha: refs.main, stagingSha: refs.staging, generationRefOid: refs.generation, stagingHostedSha: refs.stagingHosted,
+    readTrainRefs: async () => ({ mainSha: refs.main, stagingSha: refs.stagingLegacy, generationRefOid: refs.generation, stagingHostedSha: refs.stagingHostedLegacy,
       stagingShas: Object.fromEntries(Object.entries(STAGING_KEYS).map(([ref, key]) => [ref, refs[key]])) }),
     async createGenerationMarker({ parentOid, treeOid, effectId, transition }) {
       const s = sha(`marker ${++markers} ${effectId} ${transition}`);
@@ -341,10 +342,7 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
   const NODE_ID = 'R_test_repo_node';
   const landingKey = fresh ? generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey : null;
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-  const refOf = name => name === 'refs/heads/main' ? 'main' : name === 'refs/heads/clued-train/staging' ? 'staging'
-    : name === 'refs/heads/clued-train/staging-hosted' ? 'stagingHosted'
-    : name === 'refs/heads/whimwren-train/staging' ? 'stagingWhimwren'
-    : name === 'refs/heads/whimwren-train/staging-hosted' ? 'stagingHostedWhimwren'
+  const refOf = name => name === 'refs/heads/main' ? 'main' : STAGING_KEYS[name] ? STAGING_KEYS[name]
     : name === 'refs/heads/clued-train/generation' ? 'generation' : null;
   const landingFetch = async (url, init = {}) => {
     const u = new URL(url);
@@ -356,10 +354,10 @@ function world({ app = APP, members: initialMembers = MEMBERS, serverSource = SO
     if (u.pathname === '/graphql' && String(body?.query).startsWith('query')) return json({ data: { repository: { id: NODE_ID,
       main: { target: { oid: refs.main } },
       generation: refs.generation === ABSENT_OID ? null : { target: { oid: refs.generation } },
-      staging: refs.staging === ABSENT_OID ? null : { target: { oid: refs.staging } },
-      stagingHosted: refs.stagingHosted === ABSENT_OID ? null : { target: { oid: refs.stagingHosted } },
-      stagingWhimwren: refs.stagingWhimwren === ABSENT_OID ? null : { target: { oid: refs.stagingWhimwren } },
-      stagingHostedWhimwren: refs.stagingHostedWhimwren === ABSENT_OID ? null : { target: { oid: refs.stagingHostedWhimwren } } } } });
+      staging: refs.stagingLegacy === ABSENT_OID ? null : { target: { oid: refs.stagingLegacy } },
+      stagingHosted: refs.stagingHostedLegacy === ABSENT_OID ? null : { target: { oid: refs.stagingHostedLegacy } },
+      stagingWhimwren: refs.staging === ABSENT_OID ? null : { target: { oid: refs.staging } },
+      stagingHostedWhimwren: refs.stagingHosted === ABSENT_OID ? null : { target: { oid: refs.stagingHosted } } } } });
     if (u.pathname === '/graphql' && String(body?.query).startsWith('mutation')) {
       const { input } = body.variables;
       const updates = input.refUpdates.map(r => ({ ...r }));
