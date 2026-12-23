@@ -13,6 +13,10 @@ import { setWorkerGatewayCaller, findGatewayCloseoutMigration, assertGatewayClos
 // Search re-review (Owner Decisions 07f80a00 and 5d61f655, Task f46591b2):
 // input checks after authorization, admitted-only resume hints, the session's
 // context, merged projects, paging limit and byte budget.
+//
+// Lazy search (Task 804b6c51): the record fence stops at the page, the scope
+// predicate is written into the query and only rows that hold the query or a
+// term are scored.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
@@ -21,7 +25,8 @@ test('search re-review: inputs, sessions, merged projects and paging limit', { t
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-search-rereview-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
-    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
+    // track_functions lets the test count the calls one search makes.
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS, '-c', 'track_functions=all'],
     onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
   });
   const clients = [];
@@ -170,6 +175,67 @@ test('search re-review: inputs, sessions, merged projects and paging limit', { t
     assert.equal(result.page.truncated, true);
     assert.equal(result.page.next_cursor, null);
     assert.equal(result.page.cursor_limit_reached, true);
+
+    // Lazy search. 1500 current records match; a page of ten fences eleven of
+    // them, never calls the scope function and scores only the matching rows.
+    const copyNotes = (source, count, title, content, extra = {}, daysNewer = 0) => admin.query(`insert into public.whimwren_memories
+      select (jsonb_populate_record(null::public.whimwren_memories, to_jsonb(m) || jsonb_build_object(
+        'id', gen_random_uuid(), 'title', $3::text || ' ' || g, 'content', $4::text,
+        'idempotency_key', null, 'record_key', null, 'updated_at', m.updated_at + make_interval(days => $6::int)) || $5::jsonb)).*
+      from public.whimwren_memories m, generate_series(1,$2::int) g where m.id=$1 returning id`,
+      [source, count, title, content, JSON.stringify(extra), daysNewer]);
+    // The view also holds this connection's not yet flushed calls of earlier
+    // transactions, so the search is measured as a difference within one.
+    const callsSoFar = async () => Object.fromEntries((await gateway.query(`select funcname, sum(calls)::int calls
+      from pg_stat_xact_user_functions where schemaname='whimwren_private' and funcname in
+        ('record_currentness_fence','search_scope_allowed_v2','search_score_lc_v1') group by funcname`))
+      .rows.map((r) => [r.funcname, r.calls]));
+    const counted = async (input) => {
+      await gateway.query('begin');
+      try {
+        const start = await callsSoFar();
+        const value = await search(input);
+        const end = await callsSoFar();
+        const made = (name) => (end[name] ?? 0) - (start[name] ?? 0);
+        return { result: value, fence: made('record_currentness_fence'),
+          scope: made('search_scope_allowed_v2'), score: made('search_score_lc_v1') };
+      } finally { await gateway.query('rollback'); }
+    };
+    await copyNotes(note, 1500, 'Lazy note', 'lazyfencemarker');
+    await admin.query('analyze');
+    for (const input of [{}, { context_key: 'global' }]) {
+      const seen = await counted({ query: 'lazyfencemarker', limit: 10, ...input });
+      assert.equal(seen.result.page.returned, 10, JSON.stringify(seen.result.page));
+      assert.equal(seen.result.page.next_cursor, 10);
+      assert.equal(seen.result.record_candidates_capped, false);
+      assert.ok(seen.fence >= 10 && seen.fence <= 11, `calls: fence ${seen.fence}, scope ${seen.scope}, score ${seen.score}`);
+      assert.equal(seen.scope, 0, 'scope function calls');
+      assert.equal(seen.score, 1500, 'only the matching rows are scored');
+    }
+
+    // Stale records ranked ahead (newer than every current one): 30 done tasks
+    // and 30 superseded notes. The fence keeps going until the page is full.
+    const staleTask = (await rpc(allToken, 'whimwren_record_mutate', { operation: 'create', record_type: 'task',
+      record_schema_version: 1, lifecycle_status: 'active', scope: 'global', idempotency_key: uuid(),
+      authority: 'observed', confidence_reason: 'fixture', source_refs: [], source_unavailable_reason: 'fixture',
+      mutation: { title: 'Stale source', content: 'unrelated', type_fields: { execution_bucket: 'later' } } })).target_refs[0].id;
+    const done = (await copyNotes(staleTask, 30, 'Lazy done', 'lazyfencemarker', { status: 'done' }, 1)).rows.map((r) => r.id);
+    const replaced = (await copyNotes(note, 30, 'Lazy replaced', 'lazyfencemarker', {}, 2)).rows.map((r) => r.id);
+    for (const id of replaced) await copyNotes(note, 1, 'Successor', 'unrelated successor', { supersedes_id: id });
+    await admin.query('analyze');
+    for (const cursor of [0, 5]) {
+      const seen = await counted({ query: 'lazyfencemarker', context_key: 'global', limit: 10, cursor });
+      assert.equal(seen.result.page.returned, 10, JSON.stringify(seen.result.page));
+      assert.equal(seen.result.page.next_cursor, cursor + 10);
+      assert.ok(seen.result.results.every((r) => r.authoritative && !done.includes(r.id) && !replaced.includes(r.id)),
+        'only current records are returned');
+      assert.equal(seen.fence, 60 + cursor + 11, 'the stale rows and then one page');
+    }
+
+    // More candidates than the cap: the fence still counts to cap+1.
+    const capped = await counted({ query: 'bulkcapmarker', context_key: 'global', limit: 10 });
+    assert.equal(capped.result.record_candidates_capped, true);
+    assert.equal(capped.fence, 2001);
   } finally {
     for (const client of clients.reverse()) await client.end().catch(() => {});
     await stopCluster(server);
