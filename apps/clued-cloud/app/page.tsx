@@ -905,6 +905,7 @@ export default function Home() {
           <span>Whimwren</span>
         </Link>
         <div className="header-actions">
+          <Link href="/projects">{locale === "zh-CN" ? "项目" : "Projects"}</Link>
           <Link href="/contexts">{locale === "zh-CN" ? "上下文" : "Contexts"}</Link>
           <Link href="/grants">{locale === "zh-CN" ? "我的授权" : "Grants"}</Link>
           <Link href="/agent-messages">{locale === "zh-CN" ? "Agent 消息" : "Agent messages"}</Link>
