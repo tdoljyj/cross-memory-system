@@ -23,7 +23,7 @@ functions={node.name:node for node in tree.body if isinstance(node,ast.FunctionD
 def returned(name):
  return next(node.value for node in reversed(functions[name].body) if isinstance(node,ast.Return))
 artifact=ast.literal_eval(returned('_self_test_handover_acceptance'))
-records=[json.loads(line[len('# clued-reviewed-finding: '):]) for line in pathlib.Path(sys.argv[2]).read_text(encoding='utf-8').splitlines() if line.startswith('# clued-reviewed-finding: ')]
+records=[json.loads(line[len(p):]) for line in pathlib.Path(sys.argv[2]).read_text(encoding='utf-8').splitlines() for p in ('# clued-reviewed-finding: ','# whimwren-reviewed-finding: ') if line.startswith(p)]
 content=''.join(record['fingerprint']+'\n' for record in records)
 proof={'commits':len({r['fingerprint'].split(':')[0] for r in records}),'files_at_commits':len({':'.join(r['fingerprint'].split(':')[:2]) for r in records}),'verified_git_objects':int(sys.argv[3])}
 scope={'str':str,'len':len,'hashlib':hashlib,'records':records,'proof':proof,'content':content,'test_repo':pathlib.PurePosixPath('/controlled-helper-return/repo'),'root':pathlib.PurePosixPath('/controlled-helper-return'),'_self_test_handover_acceptance':lambda root:artifact}

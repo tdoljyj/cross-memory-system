@@ -3,7 +3,7 @@ import { createHash, createPublicKey, verify as verifySignature } from "node:cry
 const SHA256_REF = /^sha256:[0-9a-f]{64}$/;
 const MODES = new Set(["0644", "0755"]);
 const MEDIA_TYPES = new Set([
-  "application/vnd.clued.local-rc.artifact.v1+json",
+  "application/vnd.whimwren.local-rc.artifact.v1+json",
   "application/vnd.oci.image.manifest.v1+json",
 ]);
 

@@ -14,7 +14,7 @@ import {canonical,digest} from '../../src/proof.mjs';
 import {validateFormalAdmissionV2,remoteRefsReferenceTime} from '../../src/admission-facts-v2.mjs';
 import {NATIVE_SCAN_START_REQUIRED,scanStartPermission} from '../../src/scan-start-v1/grant.mjs';
 import {loadQualifiedPolicyV2 as loadQualifiedPolicy,protectedPath,qualificationDeadline} from '../qualification-v2.mjs';
-import {IMAGE,SCAN_ARGS,SOURCE_PINS,WORKFLOW_PATH,REVIEWED_COMMITS,REVIEWED_HISTORY_PROOF,acceptedWorkflowSha256,prepareRequiredHistory,refsInStore,reviewedSelfTestPlan,runReviewedSelfTest,requiredScannerPlan,validateRemoteSnapshot} from './required-history/prepare.mjs';
+import {IMAGE,SCAN_ARGS,SOURCE_PINS,sourcePinAccepts,WORKFLOW_PATH,REVIEWED_COMMITS,REVIEWED_HISTORY_PROOF,acceptedWorkflowSha256,prepareRequiredHistory,refsInStore,reviewedSelfTestPlan,runReviewedSelfTest,requiredScannerPlan,validateRemoteSnapshot} from './required-history/prepare.mjs';
 import {observeUnsignedContainer} from '../verify-once/verify-worker.mjs';
 import {dockerInvoke} from '../formal-gitleaks-v3/docker-transport.mjs';
 
@@ -57,8 +57,9 @@ async function sourceBoundary(config,manifest){
   for(const [relative,url]of SOURCE_FILES){const file=fileURLToPath(url),pin=role.sourceFiles.filter(p=>p.path===PREFIX+relative);
     check(pin.length===1&&HASH.test(pin[0].sha256),'FORMAL_ADAPTER_SOURCE_NOT_ACCEPTED');await protectedPath(file);
     check(await fileHash(file)===pin[0].sha256&&file===path.join(config.trustedSourceDirectory,PREFIX,relative),'FORMAL_ADAPTER_SOURCE_DRIFT');}
-  for(const [relative,pin]of Object.entries(SOURCE_PINS)){const file=path.join(config.trustedSourceDirectory,relative);await protectedPath(file);
-    check(await fileHash(file)===pin,'TRUSTED_REVIEW_SOURCE_DRIFT');}
+  // B7-1g: a pin may be a list of accepted versions ('.gitleaks.toml', old and renamed markers).
+  for(const relative of Object.keys(SOURCE_PINS)){const file=path.join(config.trustedSourceDirectory,relative);await protectedPath(file);
+    check(sourcePinAccepts(relative,await fileHash(file)),'TRUSTED_REVIEW_SOURCE_DRIFT');}
   const workflowPin=acceptedWorkflowSha256(role),workflowFile=path.join(config.trustedSourceDirectory,WORKFLOW_PATH);await protectedPath(workflowFile);
   check(await fileHash(workflowFile)===workflowPin,'TRUSTED_REVIEW_SOURCE_DRIFT');
   const python=role.hostTools?.python;

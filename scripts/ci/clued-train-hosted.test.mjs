@@ -530,3 +530,11 @@ test('T6 拍级：首个 work_pending 失败一次后恢复，这一拍正常结
   assert.ok(failed && pendingCalls >= 2);
   assert.equal(hostedEntry.hostedTickFailure(result), null);
 });
+
+// Whimwren 改名 B7（App 登录名双认）：托管列车确认 S 运行时按 App 5164952 的新旧两个 bot 登录名认（github.mjs 的
+// HOSTED_TRAIN_ACTOR_LOGINS），不再写死 clued-admission[bot]；否则 Owner 改 App 名后托管列车报 train_run_unconfirmed。
+test('B7 双登录名：托管入口把 HOSTED_TRAIN_ACTOR_LOGINS 交给列车端口，不写死单个登录名', () => {
+  const source = fs.readFileSync(new URL('./clued-train-hosted.mjs', import.meta.url), 'utf8');
+  assert.match(source, /trainActorLogin: HOSTED_TRAIN_ACTOR_LOGINS \}\);/);
+  assert.doesNotMatch(source, /trainActorLogin: '[^']*'/);
+});

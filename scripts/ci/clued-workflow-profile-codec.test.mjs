@@ -439,7 +439,7 @@ test('a line too long to scan in bounded time is refused outright',()=>{
 
 test('no reviewed fingerprint or ignore entry covers a registry file except the three historical /2 findings',()=>{
   const toml=fs.readFileSync(new URL('../../.gitleaks.toml',import.meta.url),'utf8');
-  const entries=[...toml.matchAll(/^# clued-reviewed-finding: (\{.*\})$/gm)].map(m=>JSON.parse(m[1]).fingerprint)
+  const entries=[...toml.matchAll(/^# (?:clued|whimwren)-reviewed-finding: (\{.*\})$/gm)].map(m=>JSON.parse(m[1]).fingerprint)
     .filter(fp=>/clued-gated-proof-(profiles|role-specs)\.json/.test(fp)).sort();
   const registry='scripts/ci/clued-gated-proof-profiles.json';
   assert.deepEqual(entries,[

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
-import { IMAGE, noLinks, SOURCE_PINS } from './prepare.mjs';
+import { IMAGE, noLinks, sourcePinAccepts } from './prepare.mjs';
 import { canonical } from '../../../src/proof.mjs';
 import { observeUnsignedContainer } from '../../verify-once/verify-worker.mjs';
 import { dockerInvoke } from '../../formal-gitleaks-v3/docker-transport.mjs';
@@ -110,7 +110,9 @@ export async function main(argv = process.argv.slice(2)) {
   const plan = selfTestContainerPlan(args, c);
   for (const [source] of plan.mounts) await noLinks(source, (await fs.lstat(source)).isDirectory());
   await makeSyntheticReadable(plan, c);
-  check(createHash('sha256').update(await fs.readFile(path.join(c.prepared.repository, '.gitleaks.toml'))).digest('hex') === SOURCE_PINS['.gitleaks.toml'], 'SELF_TEST_CONFIG_SOURCE_CHANGED');
+  // B7-1g: exactly the prepared config bytes, themselves one accepted '.gitleaks.toml' version.
+  const configSha256 = createHash('sha256').update(await fs.readFile(path.join(c.prepared.repository, '.gitleaks.toml'))).digest('hex');
+  check(configSha256 === c.prepared.configSha256 && sourcePinAccepts('.gitleaks.toml', configSha256), 'SELF_TEST_CONFIG_SOURCE_CHANGED');
   const limits = { timeoutMs: 60000, maxOutputBytes: 4 * 1024 * 1024, memoryBytes: 1073741824, cpus: 2, pids: 128 };
   const config = { imageDigest: IMAGE.slice(0, IMAGE.lastIndexOf(':', IMAGE.indexOf('@'))) + '@' + IMAGE.slice(IMAGE.lastIndexOf('@') + 1), dockerRootDirectory: c.dockerRootDirectory, limits };
   const request = { nonce: randomBytes(32).toString('hex'), executionId: randomUUID(), deadline: new Date(Math.min(Date.parse(c.deadline), Date.now() + limits.timeoutMs)).toISOString() };

@@ -1,3 +1,4 @@
+import { isContractId } from "./resource-center-contract-ids.mjs";
 function invariant(condition, code) {
   if (!condition) {
     const error = new Error(code);
@@ -38,7 +39,7 @@ export function assertTenantBoundary(request, resource) {
 }
 
 export function validatePackIsolationManifest(manifest) {
-  invariant(manifest && manifest.schema_version === 'clued.pack-isolation-manifest/1', 'PACK_MANIFEST_SCHEMA');
+  invariant(manifest && isContractId(manifest.schema_version, 'clued.pack-isolation-manifest/1'), 'PACK_MANIFEST_SCHEMA');
   invariant(/^sha256:[0-9a-f]{64}$/.test(manifest.artifact_digest || ''), 'PACK_ARTIFACT_DIGEST_REQUIRED');
   invariant(manifest.process_boundary === 'independent', 'PACK_PROCESS_BOUNDARY_REQUIRED');
   invariant(manifest.profile_isolated_from_core === true, 'PACK_PROFILE_ISOLATION_REQUIRED');
