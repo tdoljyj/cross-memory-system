@@ -392,10 +392,11 @@ HOSTED_SCAFFOLD_JOBS = {
         # 任务 51776de0：加 fleet 调用（LOCAL_CALL_JOBS），控制段变（was control 30c1de07…）。
         # Whimwren rename B4-2: plan reads WHIMWREN_ATTESTATION_DATABASE_URL_V2 in whimwren-release (was
         # CLUED_ATTESTATION_DATABASE_URL_V2 in clued-release; was plan 1f92fab3…); controls and halt keep their bytes.
+        # 任务 c7f69a04：应用目录 apps/clued-cloud 改成 apps/whimwren-cloud（was plan a8037c57…, halt f379a694…；control 段字节不变）。
         "control_sha256": "80f12fe36b737ce883d2f14dadf5d451803c0b5f0bbcc628cf72df33a346bada",
         "jobs": {
-            "plan": "a8037c574a6a0ff0676452176deda47958b7fd4e2046870248b8364e0e5cf414",
-            "halt": "f379a6944dad161da4a3593e6a46c5edfeea45a785906ce0817a070a04bc9452"
+            "plan": "f1b27465799c17dd9f09071cfaaf584a7c4211b9f5341af4cbf3a3b9f531b7c3",
+            "halt": "fa9699f9e6378765883a1ded1625816027ac5630c16479ee8f43fd28c308c84c"
         }
     },
     "whimwren-targeted-tests.yml": {
@@ -451,10 +452,11 @@ LONG_TERM_HOSTED_JOBS = {
         # Whimwren rename B4-1: clued-fleet-publish.yml -> whimwren-fleet-publish.yml; control deac1b68… -> e59fcaef….
         # Whimwren rename B4-2: the called workflow declares the WHIMWREN_* secret keys and its jobs run in
         # whimwren-release (was control 4c06011d…, plan 10633820…, fleet-publish 1bcae28c…; previous-interfaces keeps its bytes).
+        # 任务 c7f69a04：应用目录 apps/clued-cloud 改成 apps/whimwren-cloud（was previous-interfaces 4cd59b6e…；control 与其余作业字节不变）。
         "control_sha256": "e59fcaeffce8cc1bfc4743b6a4a2c61bfa49f1959b82760696aa8adedd24fd9a",
         "jobs": {
             "plan": "38bad9abdbcd9c00ce6384b22a85e36e619aa754813a0e123c324ca65681857c",
-            "previous-interfaces": "4cd59b6e8167ae7581a4f4f2b510741496eba3defc73faa23b105ba65acbd827",
+            "previous-interfaces": "c587fab8ca098fcde107814184f244c3c0f30f7056efb215dfd51127df4122ab",
             "fleet-publish": "83b660a5eaa8dc6eb5bef908e584382d00234aaf541a26230b2379dadb727fb4"
         }
     },
@@ -518,14 +520,15 @@ LONG_TERM_HOSTED_JOBS = {
     # 与发布同一并发组，把生产 Worker 恢复到最新记录；recover 失败时 halt 停自动发布并告知 Owner。
     "whimwren-cloud-release-recover.yml": {
         # Whimwren rename B4-1: clued-cloud-release-recover.yml -> whimwren-cloud-release-recover.yml; control d6e79bbf… -> 090744bb…, recover 5ac67118… -> 7f78e33c…, halt a27d1865… -> d13efb6e….
+        # 任务 c7f69a04：应用目录 apps/clued-cloud 改成 apps/whimwren-cloud（was decide 55f16337…, recover 7f78e33c…, halt d13efb6e…；control 段字节不变）。
         "control_sha256": "090744bb2cc7d1d258b7250232b4afb979558adf72eb2e50c4442bf0ae475585",
         "jobs": {
             # Whimwren rename B4-2: recover runs in whimwren-release with secrets WHIMWREN_CLOUDFLARE_DEPLOY_TOKEN_V2 and
             # vars.WHIMWREN_CLOUDFLARE_ACCOUNT_ID (was clued-release / CLUED_*; was ef039510…); controls, decide and halt
             # keep their bytes.
-            "decide": "55f16337c61faac5bd18ea3511724f87fec39296ce994083cec92a086e5cc722",
-            "recover": "7f78e33cddd801a3a74655f3675a4b3845fdc1ce4427e4527795b30a46482edb",
-            "halt": "d13efb6e912cfab51624478c150ad912d477b695464647d470b03b9bafeb210d"
+            "decide": "e86f6e457c2049c683eebcd8a6ebba6692df8601462d81bcdbe924a6b8c2597a",
+            "recover": "8c32fa428ff5fb0f457fc267abff9b0e2b5c9982ae0237a402e7f87cc0c3d387",
+            "halt": "c969a97547379b0a381753f84719c8dca69eae398af51e22b7a9c4fab6f9ad53"
         }
     },
     # E1（PLAN-pr-to-merge-latency-20261202 §2）: the daily whole-tree registration of main's known dependency
