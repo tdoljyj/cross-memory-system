@@ -19,8 +19,9 @@ begin
     execute format('alter table public.whimwren_memories enable trigger %I',t.tgname);
   end loop;
 end $do$;
-alter table public.whimwren_memories alter column content_changed_at set default now(),
-  alter column content_changed_at set not null;
+alter table public.whimwren_memories alter column content_changed_at set default now();
+-- The old-name view carries every column of its table; a new column goes at the end, grants stay as they are.
+create or replace view public.clued_memories with (security_invoker=true) as select * from public.whimwren_memories;
 
 create function whimwren_private.record_content_changed_at_v1() returns trigger
 language plpgsql set search_path='' as $$
