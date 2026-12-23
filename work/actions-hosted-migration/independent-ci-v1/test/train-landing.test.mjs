@@ -1341,6 +1341,80 @@ test('landing port: a contents-write token of exactly this repository; main only
   for (const appId of [5164952, 5365273]) assert.throws(() => createLandingPort({ repository: REPO, repositoryId: 11, appId, installationId: 22, privateKeyProvider: async () => pem, fetchImpl }), /invalid_landing_configuration/);
 });
 
+// Task 0e4be0ff: run 51337592010 lost a whole round to one unexpected answer of POST /merges, and the status was not recorded.
+// answers: what each POST /merges answers, in order; `lands: true` moves the branch tip even though the answer is a fault.
+async function mergePort({ answers, reads = [], tip = T }) {
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+  const calls = [], waits = [], commits = { [T]: [sha(90)] };
+  const reply = (status, body) => ({ status, text: async () => typeof body === 'string' ? body : JSON.stringify(body) });
+  const fetchImpl = async (url, o) => {
+    const at = url.replace(`https://api.github.com/repos/${REPO}`, '');
+    if (url.endsWith('/app')) return reply(200, { id: APP });
+    if (url.includes('/access_tokens')) return reply(201, { token: 't', expires_at: new Date(TRAIN_NOW + 3_000_000).toISOString(),
+      permissions: { ...LANDING_PERMISSIONS, metadata: 'read' }, repositories: [{ id: 11, full_name: REPO }] });
+    calls.push(`${o.method} ${at}`);
+    if (at === '/merges') {
+      const a = answers.shift();
+      if (a.lands) { commits[S1] = [tip, H1]; tip = S1; }
+      if (a.error) throw a.error;
+      return reply(a.status, a.body ?? { message: 'x' });
+    }
+    if (reads.length) return reply(reads.shift(), { message: 'x' });
+    if (at === '/git/ref/heads/clued-train/staging.tmp') return reply(200, { object: { sha: tip } });
+    if (at === `/git/commits/${tip}`) return reply(200, { sha: tip, parents: commits[tip].map(p => ({ sha: p })) });
+    throw Error(`unexpected request: ${url}`);
+  };
+  const port = createLandingPort({ repository: REPO, repositoryId: 11, appId: APP, installationId: 22, privateKeyProvider: async () => pem,
+    fetchImpl, clock: () => TRAIN_NOW, sleep: async ms => { waits.push(ms); } });
+  return { merge: () => port.mergeIntoTmp(H1, 'm'), waits, posts: () => calls.filter(c => c === 'POST /merges').length, calls };
+}
+const cut = () => Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } });
+
+test('landing port merge: a passing fault that merged nothing is sent again after a wait', async () => {
+  for (const fault of [{ status: 502 }, { status: 500 }, { status: 503 }, { status: 504 }, { status: 404 }, { error: cut() }]) {
+    const w = await mergePort({ answers: [fault, { status: 201, body: { sha: S2 } }] });
+    assert.deepEqual(await w.merge(), { status: 201, sha: S2 });
+    assert.deepEqual([w.posts(), w.waits], [2, [1000]]);
+  }
+});
+
+test('landing port merge: a lost answer whose merge landed is read back from the branch, never merged twice', async () => {
+  for (const fault of [{ status: 502, lands: true }, { error: cut(), lands: true }, { status: 201, body: '<html>', lands: true }]) {
+    const w = await mergePort({ answers: [fault] });
+    assert.deepEqual(await w.merge(), { status: 201, sha: S1 });
+    assert.deepEqual([w.posts(), w.waits], [1, []]);
+  }
+});
+
+test('landing port merge: when the read back failed too, the 204 of the repeat is not taken for "nothing to merge"', async () => {
+  const landed = await mergePort({ answers: [{ status: 502, lands: true }, { status: 204, body: '' }], reads: [502] });
+  assert.deepEqual(await landed.merge(), { status: 201, sha: S1 });
+  const contained = await mergePort({ answers: [{ status: 502 }, { status: 204, body: '' }] });
+  assert.deepEqual(await contained.merge(), { status: 204, sha: null }, 'the head was in the base all along');
+});
+
+test('landing port merge: a lasting fault ends after three repeats and names the status; other refusals are not repeated', async () => {
+  const lasting = await mergePort({ answers: Array.from({ length: 4 }, () => ({ status: 503 })) });
+  await assert.rejects(lasting.merge(), e => e.code === 'LANDING_MERGE_UNCONFIRMED:503' && e.message === e.code);
+  assert.deepEqual([lasting.posts(), lasting.waits], [4, [1000, 2000, 4000]]);
+  const offline = await mergePort({ answers: Array.from({ length: 4 }, () => ({ error: cut() })) });
+  await assert.rejects(offline.merge(), { code: 'LANDING_MERGE_UNCONFIRMED:network' });
+  for (const status of [401, 403, 422, 429]) {
+    const w = await mergePort({ answers: [{ status }] });
+    await assert.rejects(w.merge(), { code: `LANDING_MERGE_UNCONFIRMED:${status}` });
+    assert.deepEqual(w.calls, ['POST /merges']);
+  }
+});
+
+test('landing port merge: a conflict and "nothing to merge" are answered at once, as before', async () => {
+  for (const status of [204, 409]) {
+    const w = await mergePort({ answers: [{ status, body: '' }] });
+    assert.deepEqual(await w.merge(), { status, sha: null });
+    assert.deepEqual([w.calls, w.waits], [['POST /merges'], []]);
+  }
+});
+
 const HOSTED_EXECUTOR = 5164952;
 const TRAIN_NOW = Date.parse('2026-12-01T00:00:00.000Z');
 const TRAIN_UPDATE_REFS = 'mutation TrainUpdateRefs($input: UpdateRefsInput!) { updateRefs(input: $input) { clientMutationId } }';
