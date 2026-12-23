@@ -36,7 +36,7 @@ def digest_row(path, relative):
 
 class SupplementTests(unittest.TestCase):
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory(prefix='clued-supplement-test-')
+        self.temporary = tempfile.TemporaryDirectory(prefix='whimwren-supplement-test-')
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name) / 'supplement'
         shutil.copytree(NAMING / 'supplement-20260907', self.root)
