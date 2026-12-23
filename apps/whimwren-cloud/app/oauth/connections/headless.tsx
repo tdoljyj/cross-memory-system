@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { type Session } from "@supabase/supabase-js";
 import { supabase } from "../../supabase-browser";
 import ContextAuthorizationControls from '../../../lib/context-authorization-controls';
+import { scopeName } from '../../../lib/scope-names';
 import { ACTION_LABELS as ACTIONS, applyPreset, authorizationDisplayOrder, changeRange, initialSelection, isAllContexts, operationSummary, presetActions,
   resourceKey as grantKey, resourceTitle as resourceName, selectedResources, type Resource, type OperationPreset } from '../../../lib/context-authorization';
 
@@ -454,6 +455,9 @@ export default function HeadlessBindings() {
             {row.node_use && <div><dt>更换方式</dt><dd>节点正在使用的连接，由节点自续期或 Owner 换绑更换，不能在此轮换。</dd></div>}
             <div><dt>连接编号</dt><dd>{row.binding_id}</dd></div>
           </dl>
+          {row.grants && !unavailable(row) && !row.node_use && !heartbeatOnly(row)
+            && !row.grants.some(grant => isAllContexts(grant) || (grant.resource_kind === 'scope' && grant.resource_id === 'profile'))
+            && <p className="oauth-copy">{`未授权${scopeName('profile')}。需要补充时，请轮换为新令牌，并勾选${scopeName('profile')}。`}</p>}
           <div className="oauth-actions">
             {!row.replaced_by && !row.node_use && !heartbeatOnly(row) && replaces?.binding_id !== row.binding_id && <button className="oauth-secondary" type="button"
               disabled={working || pending !== null || unavailable(row)} onClick={() => rotate(row)}>轮换为新令牌</button>}

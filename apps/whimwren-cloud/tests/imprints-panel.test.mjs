@@ -204,7 +204,7 @@ test('unmount cancels RPC waits and settling cannot remount the fixture', async 
 
 test('eight views default to All; unclassified saved content and full inert text are readable', async t => {
   const f = fixture(); t.after(() => f.unmount());
-  assert.deepEqual(f.nodes('button').filter(n => n.props.role === 'tab').map(f.text), ['全部', '任务', '决策', '日常', '工作', '学习', '创作', '兴趣']);
+  assert.deepEqual(f.nodes('button').filter(n => n.props.role === 'tab').map(f.text), ['全部', '任务', '决策', '生活', '工作', '学习', '创作', '兴趣']);
   assert.deepEqual(plain(f.calls[0].args.p_input), { view: 'all', scope: 'all', query: '', include_history: false, limit: 30, cursor: 0 });
   assert.equal(f.calls[0].headers.Authorization, 'Bearer fixture-owner');
   await f.respond(0, page([record(), record()]));
@@ -377,7 +377,7 @@ test('withdrawn source requires explicit history and stays identified as ineligi
 
 test('English controls and scope/full-text limitations are actually rendered in English', async t => {
   const f = fixture(session('owner'), 'en'); t.after(() => f.unmount()); await f.respond(0, page());
-  assert.deepEqual(f.nodes('button').filter(n => n.props.role === 'tab').map(f.text), ['All', 'Tasks', 'Decisions', 'Daily life', 'Work', 'Learning', 'Creation', 'Interests']);
+  assert.deepEqual(f.nodes('button').filter(n => n.props.role === 'tab').map(f.text), ['All', 'Tasks', 'Decisions', 'Life', 'Work', 'Learning', 'Creation', 'Interests']);
   assert.ok(f.text().includes('saved titles, bodies and readable source text'));
   assert.ok(f.text().includes('previously unsaved bodies cannot be recovered'));
   assert.ok(f.text().includes('Unclassified content'));
@@ -882,7 +882,7 @@ const bulkWrite = batch => ({ status: 'committed', receipt_id: OTHER, supplement
 
 test('bulk preview remains read-only and explicit plan confirmation does not run label mutations', async t => {
   const f = fixture(); t.after(() => f.unmount()); await f.respond(0, page());
-  assert.ok(f.text().includes('全部自有内容（个人资料、个人记录、项目）'));
+  assert.ok(f.text().includes('全部自有内容（个人资料、日常、项目）'));
   f.click('盘点并预演（不修改内容）'); assert.equal(f.calls[1].name, 'whimwren_imprint_bulk_preview_v1');
   await f.respond(1, bulkPlan()); await f.untilCalls(3); await f.respond(2, { status: 'ok', available: false });
   assert.ok(f.text().includes('完整盘点 3 条')); assert.ok(f.text().includes('待逐条核对 0')); assert.equal(f.calls.length, 3);
@@ -1165,5 +1165,21 @@ test('restoring the shared batch displays its original scope rather than the cur
   const f = fixture(); t.after(() => f.unmount()); await f.respond(0, page());
   f.change('查询范围', 'global'); await f.respond(1, page()); f.click('读取已保存进度');
   await f.respond(2, bulkBatch({ selection: { scope: 'project:' + PROJECT } }));
-  assert.ok(f.text().includes('预演范围：个人记录')); assert.ok(f.text().includes('原批次范围：Design project'));
+  assert.ok(f.text().includes('预演范围：日常')); assert.ok(f.text().includes('原批次范围：Design project'));
+});
+
+test('the query menu offers Profile, Everyday, then projects; the save form never offers Profile and says why', async t => {
+  for (const [locale, scopeField, saveField, profile, everyday, hint] of [
+    ['zh-CN', '查询范围', '保存到', '个人资料', '日常', '身份和偏好不在这里保存'],
+    ['en', 'Search scope', 'Save in', 'Profile', 'Everyday', 'Identity and preferences are not saved here']]) {
+    const f = fixture(session('owner'), locale); t.after(() => f.unmount()); await f.respond(0, page());
+    const options = label => f.nodes('option', f.field(label)).map(n => [n.props.value, f.text(n)]);
+    assert.deepEqual(options(scopeField).slice(1), [['profile', profile], ['global', everyday], [`project:${PROJECT}`, 'Design project']]);
+    assert.deepEqual(options(saveField), [['global', everyday], [`project:${PROJECT}`, 'Design project']]);
+    assert.ok(f.text().includes(hint), hint);
+    f.change(scopeField, 'profile');
+    assert.equal(f.calls.at(-1).args.p_input.scope, 'profile');
+    await f.respond(f.calls.length - 1, page());
+    assert.ok(f.nodes('p').some(n => f.text(n).endsWith(` · ${profile}`)), 'the status line names the scope');
+  }
 });

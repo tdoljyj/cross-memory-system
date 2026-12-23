@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import ts from 'typescript';
+import { isScopeNames, requireScopeNames } from './scope-names-fixture.mjs';
 
 function compile(relative) {
   return ts.transpileModule(readFileSync(new URL(relative, import.meta.url), 'utf8'), {
@@ -44,6 +45,7 @@ function fixture(source = 'consent', extraAuth = {}) {
     vm.runInNewContext(sources[key], { ...environment, exports, require(name) {
       if (name === 'react') return React;
       if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx, Fragment: 'fragment' };
+      if (isScopeNames(name)) return requireScopeNames(name);
       if (name.endsWith('/context-authorization')) return load('authorization');
       if (name === './consent-selection') return load('selection');
       if (name === './consent-permissions') return load('permissions');
@@ -118,13 +120,13 @@ test('accepted hierarchy has peer personal/project cards, concrete descriptions 
   const f = await ready(t), total = find(f, 'div', '全部权限设置');
   const top = f.nodes('div', total).find(n => n.props.className === 'selected-top-level');
   const direct = [top.props.children].flat(3).filter(n => n && typeof n === 'object');
-  assert.deepEqual(direct.map(n => n.props['aria-label']), ['个人资料权限组', '个人记录权限组', '项目权限组']);
+  assert.deepEqual(direct.map(n => n.props['aria-label']), ['个人资料权限组', '日常权限组', '项目权限组']);
   assert.ok(f.nodes('details').every(n => n.props.open !== true), 'JSX defaults closed; browser behavior is separately qualified');
   assert.equal(f.nodes('input').some(n => n.props.type === 'radio'), false);
   for (const [card, description] of [
-    ['个人资料', '你的身份、偏好和长期背景。'],
-    ['个人记录', '不属于具体项目的待办、笔记和想法，例如购物清单、随手灵感。'],
-    ['项目', '围绕具体项目保存的目标、任务、决策和进展，例如一个产品的开发记录。'],
+    ['个人资料', '你的身份、偏好、长期背景，以及你对 AI 的要求。'],
+    ['日常', '不属于任何项目的待办、想法和决定，以及各项目的先后安排。'],
+    ['项目', '该项目的目标、任务、决定和进展。'],
   ]) {
     assert.ok(f.text(f.nodes('summary', find(f, 'div', card + '权限组'))[0]).includes(description));
   }
@@ -139,7 +141,7 @@ test('accepted hierarchy has peer personal/project cards, concrete descriptions 
 
 test('shortcuts and manual actions derive native mixed state and preserve unrelated groups', async t => {
   const f = await ready(t); shortcut(f, '个人资料', '只读');
-  assert.deepEqual(picked(f, '个人资料'), ['读取']); assert.equal(actions(f, '个人记录').every(n => n.props.checked), true);
+  assert.deepEqual(picked(f, '个人资料'), ['读取']); assert.equal(actions(f, '日常').every(n => n.props.checked), true);
   triState(f, '个人资料的全部权限', 'mixed'); triState(f, '全部权限', 'mixed');
   shortcut(f, 'alpha', '读写'); toggle(f, 'alpha 项目记录 · 恢复', true);
   assert.deepEqual(picked(f, 'alpha 项目记录'), ['读取', '新增和修改', '恢复']);

@@ -1,3 +1,5 @@
+import { PERSONAL_SCOPE_IDS, isNamedScope, scopeName } from "./scope-names";
+
 export type Resource = {
   resource_kind: "scope" | "context"; resource_id: string; environment: string; actions: string[];
   name?: string; project_id?: string | null; project_name?: string | null; context_name?: string | null;
@@ -18,8 +20,7 @@ export const isFuturePolicy = (row: Resource) => row.resource_kind === "scope" &
 export const isMacro = (row: Resource) => row.resource_kind === "scope" && [ALL_CONTEXTS, ALL_PROJECTS, FUTURE_PROJECT_RECORDS, FUTURE_PROJECT_CONTEXTS].includes(row.resource_id);
 export function resourceTitle(row: Resource): string {
   if (row.resource_kind === "context") return `${row.context_name || row.name || "未命名上下文"} · ${ENVIRONMENT_LABELS[row.environment] || row.environment}`;
-  if (row.resource_id === "global") return "个人记录";
-  if (row.resource_id === "profile") return "个人资料";
+  if (isNamedScope(row.resource_id)) return scopeName(row.resource_id);
   if (row.resource_id === ALL_CONTEXTS) return "全部权限（含以后新建的自有内容）";
   if (row.resource_id === ALL_PROJECTS) return "自有项目正式记录（含未来项目）";
   if (row.resource_id === FUTURE_PROJECT_RECORDS) return "未来项目记录";
@@ -75,7 +76,7 @@ export function resourceGroups(rows: Resource[]): { key: string; name: string; r
     const project = row.project_id || (row.resource_kind === "scope" && row.resource_id.startsWith("project:") ? row.resource_id.slice(8) : null);
     const key = project || (row.resource_kind === "context" ? "unresolved-contexts" : "personal");
     const name = project ? row.project_name || (row.resource_kind === "scope" ? row.name : undefined) || "项目（名称暂不可用）"
-      : row.resource_kind === "context" ? "上下文（所属项目尚未提供）" : "个人资料与个人记录";
+      : row.resource_kind === "context" ? "上下文（所属项目尚未提供）" : PERSONAL_SCOPE_IDS.map(id => scopeName(id)).join("与");
     if (!groups.has(key)) groups.set(key, { key, name, rows: [] });
     else if (row.project_name) groups.get(key)!.name = row.project_name;
     groups.get(key)!.rows.push(row);
