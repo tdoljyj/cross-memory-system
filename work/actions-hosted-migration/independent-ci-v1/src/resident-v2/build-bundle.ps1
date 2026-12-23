@@ -228,14 +228,18 @@ function Ref-List-Sha($M){
 }
 function Reviewed-Map([string[]]$Commits){$m=New-RefMap;foreach($c in $Commits){$m[$ReviewedPrefix+$c]=$c};return ,$m}
 # Deterministic extraction (prepare.mjs reviewedCommitsFromConfig). The toml itself is hash-pinned by the
-# install record, so the derived count/digest need no separate constant here.
+# install record, so the derived count/digest need no separate constant here. Whimwren rename (B7-1g): the old
+# and the renamed markers are both read, alone or mixed; each line is read in its canonical (old-prefix) form.
 function Reviewed-Commits([string]$Text){
  if(-not $Text.EndsWith("`n") -or $Text -cmatch '[^\n\x20-\x7e]'){throw 'REVIEWED_RECORDS_AMBIGUOUS'}
  $lines=$Text.Substring(0,$Text.Length-1).Split([char]10)
- $counts=@($lines|Where-Object{$_.StartsWith('# clued-reviewed-count: ',[StringComparison]::Ordinal)})
+ $findingPrefixes=@('# clued-reviewed-finding: ','# whimwren-reviewed-finding: ');$countPrefixes=@('# clued-reviewed-count: ','# whimwren-reviewed-count: ')
+ $counts=New-Object 'Collections.Generic.List[string]'
+ foreach($raw in $lines){foreach($p in $countPrefixes){if($raw.StartsWith($p,[StringComparison]::Ordinal)){$counts.Add($countPrefixes[0]+$raw.Substring($p.Length));break}}}
  $fingerprints=New-Object 'Collections.Generic.List[string]'
- foreach($line in $lines){
-  if(-not $line.StartsWith('# clued-reviewed-finding: ',[StringComparison]::Ordinal)){continue}
+ foreach($raw in $lines){
+  $line=$null;foreach($p in $findingPrefixes){if($raw.StartsWith($p,[StringComparison]::Ordinal)){$line=$findingPrefixes[0]+$raw.Substring($p.Length);break}}
+  if($null -eq $line){continue}
   try{$record=$line.Substring(26)|ConvertFrom-Json}catch{throw 'REVIEWED_RECORDS_AMBIGUOUS'}
   if($null -eq $record -or $record -isnot [pscustomobject]){throw 'REVIEWED_RECORDS_AMBIGUOUS'}
   $names=[string[]]@($record.PSObject.Properties|ForEach-Object{$_.Name});[Array]::Sort($names,[StringComparer]::Ordinal)
