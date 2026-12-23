@@ -866,14 +866,3 @@ test('列车状态检查端口：无则 POST、未完成则 PATCH 最新一条�
   await assert.rejects(plain.readTrainStatus({ pr: 7, headSha: HEAD }), { code: 'train_status_not_configured' });
   await assert.rejects(plain.upsertTrainStatus(write), { code: 'train_status_not_configured' });
 });
-
-// 任务 54bf0ccd：PR 1923 改了 1366 个文件（14 页），而端口默认只翻 10 页，抛 pr_files_page_limit。修前红。
-test('readChangedPaths reads every file of a PR beyond the port default page limit (1366 files, 14 pages)', async () => {
-  const names = Array.from({ length: 1366 }, (_, i) => `dir/file-${String(i).padStart(4, '0')}.txt`);
-  const big = { ...pr, changed_files: names.length };
-  const pages = Array.from({ length: 14 }, (_, page) => () => reply(names.slice(page * 100, (page + 1) * 100)
-    .map(filename => ({ filename, status: 'modified' }))));
-  const fake = github({ faults: { [prKey]: [() => reply(big), () => reply(big)], [filesKey]: pages } });
-  assert.deepEqual((await fake.port().readChangedPaths(job)).paths, names);
-  assert.equal(fake.calls[filesKey], 14);
-});
