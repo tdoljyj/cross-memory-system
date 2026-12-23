@@ -468,7 +468,8 @@ LONG_TERM_HOSTED_JOBS = {
         # Task 73ec65dd（PLAN-train-executor-credential-20261205 块 C）: id-token: write for the GitHub identity proof (was 928433db…).
         # 癸′（任务 1a84f92a，PLAN-cicd-endstate-v3-20261130 §4.3）: the deleted scaffold workflow leaves the workflow_run triggers.
         # B4 批三 PR-α（task f8f08b9f）: workflow_run.workflows lists the three whimwren-* names next to the old ones (was 87f731cd…).
-        "control_sha256": "565648b338a104c17d1ed680f883839910f28abec9ba3db6cfa70c6dd03cd892",
+        # Whimwren rename B7 (readers accept both names): workflow_run.workflows lists whimwren-work-admission too (was 565648b3…).
+        "control_sha256": "1ec02d2c44c19b1a4fbe585d64379a2aa5e937df6265f67f602aad082cd43344",
         # f6c8dcd7（PLAN-f6c8dcd7-A2 §3.4b）: revoke 作业已删（交接当场发钥匙，新路不再写撤销待办），长期托管作业只剩 tick。
         # Whimwren rename B4-2: tick 在 whimwren-admission 环境、读 WHIMWREN_ADMISSION_* 密钥（was clued-admission /
         # CLUED_ADMISSION_*；was 3d34b02f…）；控制段不变。
@@ -647,9 +648,11 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
 # failing hosted run blocks the merge although the ruleset pins App 5368905. No
 # Owner-decision hosted executor may carry one of these names, in any branch of
 # a dynamic name expression; a job without a name is checked by its job ID.
+# Whimwren rename B7 (readers accept both names): the new names of the three renamed checks count as required names too.
 REQUIRED_CHECK_NAMES = frozenset({
     "gitleaks", "trivy", "kooyumi-work-admission", "kooyumi-admission-verified",
     "kooyumi-merge-slot", "contract-placement",
+    "whimwren-work-admission", "whimwren-admission-verified", "whimwren-merge-slot",
 })
 
 # These existing heartbeat arrays contain literal self-hosted/trust-internal

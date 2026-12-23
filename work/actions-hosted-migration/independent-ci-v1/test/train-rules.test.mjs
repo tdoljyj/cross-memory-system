@@ -279,3 +279,32 @@ test('bd07449b must-red 5: readBranchRules( is called from the one entry only (t
   }
   assert.deepEqual(found.sort(), ['independent-control-checks-v2/train-rules.mjs:1', 'src/github.mjs:1']);
 });
+
+// Whimwren rename B7 (readers accept both names): a ruleset entry of one of the six counts under its old or its new name, for the pin
+// rule (rulesetFacts, sixPinned), for the final main ruleset (finalMainPinned) and for the doubt of requiredCheckFailure; another name
+// pinned to this App is still a doubt. REQUIRED_CHECK_NAMES stays the names this package publishes.
+test('B7 rename: the six are pinned under their old or new names; a new name pinned to this App is no doubt; a third name still is', () => {
+  const NEW = { 'kooyumi-work-admission': 'whimwren-work-admission', 'kooyumi-admission-verified': 'whimwren-admission-verified', 'kooyumi-merge-slot': 'whimwren-merge-slot' };
+  assert.deepEqual({ ...TrainRules.REQUIRED_CHECK_NEW_NAMES }, NEW);
+  assert.deepEqual(REQUIRED_CHECK_NAMES, ['kooyumi-work-admission', 'gitleaks', 'trivy', 'contract-placement', 'kooyumi-admission-verified', 'kooyumi-merge-slot']);
+  const renamed = REQUIRED_CHECK_NAMES.map(n => NEW[n] ?? n);
+  const facts = { requiredPinned: true, strict: true, mergeOnly: false, appScans: ['gitleaks', 'trivy', 'contract-placement'] };
+  assert.deepEqual(rulesetFacts([required({ names: renamed })], APP), facts, 'only the new names');
+  assert.deepEqual(rulesetFacts([required({ names: [...REQUIRED_CHECK_NAMES, ...Object.values(NEW)] })], APP), facts, 'both names side by side');
+  fails(() => rulesetFacts([required({ names: renamed.filter(n => n !== 'whimwren-merge-slot') })], APP));
+  fails(() => rulesetFacts([required({ names: renamed, extra: [{ context: 'whimwren-work-admission' }] })], APP));
+  const pins = names => names.map(context => ({ context, integration_id: APP }));
+  assert.equal(TrainRules.sixPinned(pins(renamed), APP), true);
+  assert.equal(TrainRules.sixPinned(pins(renamed.filter(n => n !== 'whimwren-work-admission')), APP), false);
+  assert.equal(TrainRules.finalMainPinned([{ context: 'kooyumi-train-landed', integration_id: APP }, ...pins(['whimwren-merge-slot'])], APP), false);
+  assert.equal(TrainRules.finalMainPinned([{ context: 'whimwren-train-landed', integration_id: APP }, { context: 'other', integration_id: 1 }], APP), true);
+  // requiredCheckFailure: every one green under the new name is no failure and no doubt; a red new-name check is a failure; a third name parks.
+  let id = 0;
+  const green = renamed.map(name => checkRun(++id, name, APP, H));
+  assert.deepEqual(requiredCheckFailure([required({ names: [...REQUIRED_CHECK_NAMES, ...Object.values(NEW)] })], { complete: true, checks: [
+    ...REQUIRED_CHECK_NAMES.map(name => checkRun(++id, name, APP, H)), ...green] }, H, APP), []);
+  assert.deepEqual(requiredCheckFailure([required({ names: renamed })], { complete: true, checks: [...green, checkRun(++id, 'whimwren-merge-slot', APP, H, 'failure')] }, H, APP),
+    ['whimwren-merge-slot']);
+  fails(() => requiredCheckFailure([required({ names: renamed, extra: [{ context: 'whimwren-gitleaks', integration_id: APP }] })], { complete: true, checks: green }, H, APP),
+    'REQUIRED_CHECKS_UNREADABLE');
+});

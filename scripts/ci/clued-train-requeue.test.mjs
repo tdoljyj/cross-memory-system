@@ -29,7 +29,8 @@ async function run({ draft = false, summary = 'train_not_queued', title = 'REJEC
       if (route.startsWith('/pulls?')) return [{ number: 7, draft, head: { sha: 'a'.repeat(40) }, ...(noBase ? {} : { base: { ref: base } }) }];
       if (route.includes(`/check-runs?check_name=${MAIN_MERGE_CHECK}`)) return { check_runs: [] };
       if (route.includes('/check-runs?')) {
-        assert.ok(route.includes(`check_name=${APP_CHECK_NAME}`));
+        // 改名 B7：准入检查新旧名各读一遍（同一条只算一次）。
+        assert.ok([APP_CHECK_NAME, 'whimwren-admission-verified'].some(name => route.includes(`check_name=${name}&`)));
         return { check_runs: noCheck ? [] : [{ id: 1, app: { id: HOSTED_EXECUTOR_APP_ID }, conclusion, output: { title, summary, text: '' } }] };
       }
       if (route.includes(`/${admissionFile}/runs?`)) return { workflow_runs: runs };

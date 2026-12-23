@@ -1040,10 +1040,11 @@ test("gate: deadlines, errors and fork pull requests, without private Clued cred
   assert.ok(!calls.some((c) => c.method === "POST" && c.url !== EPOCH_URL), "only the bounded public epoch observation is allowed");
 
   // It waits for a check that has not been posted yet.
-  let polls = 0;
+  // Rename B7: each poll reads the App check under its old and its new name (two requests a poll).
+  let requests = 0;
   const sleeps = [];
-  let { outcome } = await gateWith(() => { polls += 1; return polls < 3 ? [] : [appCheckRun()]; }, {}, sleeps);
-  assert.deepEqual([outcome.admitted, polls, sleeps.length], [true, 3, 2]);
+  let { outcome } = await gateWith(() => { requests += 1; return requests <= 4 ? [] : [appCheckRun()]; }, {}, sleeps);
+  assert.deepEqual([outcome.admitted, requests / 2, sleeps.length], [true, 3, 2]);
 
   // Enforced: no check, or a check still pending, at the deadline fails closed.
   ({ outcome } = await gateWith([], { CLUED_ADMISSION_GATE_WAIT_SECONDS: "20" }));
@@ -1100,13 +1101,14 @@ test("gate (re-review 2, N3c): the clued-admission App's check decides, never a 
   };
   let { outcome, calls } = await gateWith([check({})]);
   assert.deepEqual([outcome.admitted, outcome.verdict, outcome.admission_run.id, outcome.admission_run.workflow_run_id], [true, "ADMITTED", 1, 77]);
-  // B4 批三 PR-α（双认）：准入运行新旧两个文件名都查，故多一次读。
-  assert.equal(calls.length, 5, "its own run, the checks, the admission runs (both file names), then current execution epoch");
+  // B4 批三 PR-α（双认）：准入运行新旧两个文件名都查，故多一次读。改名 B7：App 检查新旧两个名字都查，再多一次读。
+  assert.equal(calls.length, 6, "its own run, the checks (both names), the admission runs (both file names), then current execution epoch");
   assert.match(calls[0].url, /\/actions\/runs\/9001$/);
   assert.match(calls[1].url, /check-runs\?check_name=kooyumi-admission-verified&filter=all/);
+  assert.match(calls[2].url, /check-runs\?check_name=whimwren-admission-verified&filter=all/);
   // B4 批三 PR-β：规范名换成新名，先查新名、再查旧名。
-  assert.match(calls[2].url, /\/actions\/workflows\/whimwren-work-admission\.yml\/runs\?head_sha=a{40}&event=pull_request_target/);
-  assert.match(calls[3].url, /\/actions\/workflows\/clued-work-admission\.yml\/runs\?head_sha=a{40}&event=pull_request_target/);
+  assert.match(calls[3].url, /\/actions\/workflows\/whimwren-work-admission\.yml\/runs\?head_sha=a{40}&event=pull_request_target/);
+  assert.match(calls[4].url, /\/actions\/workflows\/clued-work-admission\.yml\/runs\?head_sha=a{40}&event=pull_request_target/);
   // A successful admission run (for instance one of a pull request into
   // another branch that lists this one) does not admit without the App check.
   ({ outcome, calls } = await gateWith([]));
@@ -1120,12 +1122,17 @@ test("gate (re-review 2, N3c): the clued-admission App's check decides, never a 
   }
   ({ outcome } = await gateWith([check({ id: 2, conclusion: "failure" }), check({ id: 3 })]));
   assert.equal(outcome.admitted, true, "a later success after a re-run admits");
-  // It waits for a check that is still running.
-  let polls = 0;
+  // Rename B7 (readers accept both names): the App's check under the new name admits too, and the newest of the two decides.
+  ({ outcome } = await gateWith([check({ name: "whimwren-admission-verified" })]));
+  assert.deepEqual([outcome.admitted, outcome.verdict], [true, "ADMITTED"]);
+  ({ outcome } = await gateWith([check({ id: 1 }), check({ id: 2, name: "whimwren-admission-verified", conclusion: "failure" })]));
+  assert.equal(outcome.admitted, false, "a newer failing check under the new name is not hidden by an older old-name success");
+  // It waits for a check that is still running (two requests a poll: the old and the new name).
+  let requests = 0;
   const sleeps = [];
-  ({ outcome } = await gateWith(() => { polls += 1; return polls < 3 ? [check({ status: "in_progress", conclusion: null })] : [check({})]; },
+  ({ outcome } = await gateWith(() => { requests += 1; return requests <= 4 ? [check({ status: "in_progress", conclusion: null })] : [check({})]; },
     { CLUED_ADMISSION_GATE_WAIT_SECONDS: "60" }, sleeps));
-  assert.deepEqual([outcome.admitted, polls, sleeps.length], [true, 3, 2]);
+  assert.deepEqual([outcome.admitted, requests / 2, sleeps.length], [true, 3, 2]);
 });
 
 test("gate job digest: every gated workflow's gate job has checks: read; the form without it is refused", () => {

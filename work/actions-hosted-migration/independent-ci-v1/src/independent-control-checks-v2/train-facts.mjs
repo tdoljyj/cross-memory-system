@@ -32,7 +32,7 @@
 // only: stage 10 sets front.protectedLayer from the PR's changed paths and the admission policy (train-maintenance.mjs);
 // shadow mode reports FRONT_NEEDS_MAIN_MERGE only from GitHub's own facts, as before.
 import { BATCH_MAX_LIMIT, BYPASS_STATES, validLandingMissing } from './train-landing.mjs';
-import { RULE_SCAN_NAMES } from './train-rules.mjs';
+import { RULE_SCAN_NAMES, requiredCheckNames } from './train-rules.mjs';
 import { validStrictReadiness, validStrictFrontReadiness, validTrainProviderBudget, validSweepProgress } from './train-strict.mjs';
 export const TRAIN_FACTS_CONTRACT = 'clued.independent-ci.train-facts/2';
 export const WOULD_DO = Object.freeze(['NOT_ON_DUTY', 'NO_FRONT', 'FRONT_AMBIGUOUS', 'FRONT_NOT_BOUND', 'FRONT_NOT_RUNNABLE', 'FRONT_NEEDS_MAIN_MERGE',
@@ -99,6 +99,8 @@ export const REQUIRED_YIELD_REASONS = Object.freeze(['REQUIRED_RERUNS_EXHAUSTED'
 // the gate's check run of a re-run is created at once. The deadline and the attempt budget above stay the limits.
 export const REQUIRED_RERUN_WINDOW_MS = 10 * 60_000;
 const ADMISSION_CHECK = 'kooyumi-work-admission';
+// Rename B7 (readers accept both names): the admission check under its old or its new name.
+const ADMISSION_CHECKS = requiredCheckNames(ADMISSION_CHECK);
 export const ACTIONS_APP_ID = 15368;
 const GATE_JOB = 'admission-gate';
 const MAX_REQUIRED_LISTED = 20;
@@ -156,7 +158,7 @@ export function requiredOnHead({ rules, checks, headSha, appId }) {
     m.gateRerun = m.actions && m.state !== 'pending' && live.some(g => m.runs.includes(runOf(g)) && g.id > m.lastId);
     m.rerunning = m.state === 'pending' || m.gateRerun;
   }
-  const admitted = own.filter(c => c.app?.id === appId && c.name === ADMISSION_CHECK && c.status === 'completed' && c.conclusion === 'success')
+  const admitted = own.filter(c => c.app?.id === appId && ADMISSION_CHECKS.includes(c.name) && c.status === 'completed' && c.conclusion === 'success')
     .map(c => timeOf(c.completed_at)).filter(t => t !== null);
   // The re-runs shown are those of what runs now (review 3 medium 2): one workflow's first run is never shown with another's re-runs.
   const running = missing.filter(m => m.rerunning);
