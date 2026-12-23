@@ -107,7 +107,8 @@ revoke all on function whimwren_private.record_content_changed_at_v1(),whimwren_
 
 create function pg_temp.scope_read_patch(sig text,anchor text,replacement text,expected integer default 1) returns void
 language plpgsql as $$
-declare body text:=pg_get_functiondef(sig::regprocedure);
+-- Some production bodies carry CRLF line breaks; the anchors are LF.
+declare body text:=replace(pg_get_functiondef(sig::regprocedure),E'\r\n',E'\n');
 begin
   if length(body)-length(replace(body,anchor,''))<>length(anchor)*expected then
     raise exception 'scope_read_anchor_mismatch: % / %',sig,left(anchor,80); end if;
