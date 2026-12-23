@@ -145,7 +145,7 @@ class WhimwrenCiHealthTests(unittest.TestCase):
         self.assertEqual(report["observations"]["runners"]["mode"], "exact-label-heartbeat")
 
     def test_one_job_runner_name_routes_to_its_slot(self):
-        name = "clued-ci-company-linux-02"
+        name = "whimwren-ci-company-linux-02"
         job = self.heartbeat_job(1, name, queued=False)
         job["runner_name"] = name + "-j1765000000"
         jobs = [self.heartbeat_job(i, n, queued=False) for i, n in enumerate(self.expected, start=2) if n != name] + [job]
@@ -156,7 +156,7 @@ class WhimwrenCiHealthTests(unittest.TestCase):
         self.assertEqual(report["status"], "HEALTHY")
 
     def test_a_longer_slot_name_is_still_route_drift(self):
-        name = "clued-ci-company-linux-02"
+        name = "whimwren-ci-company-linux-02"
         for other in (name + "0-j17", name + "-0", name + "-j", name + "-jx1"):
             job = self.heartbeat_job(1, name, queued=False)
             job["runner_name"] = other
@@ -165,7 +165,7 @@ class WhimwrenCiHealthTests(unittest.TestCase):
             self.assertIn("RUNNER_ROUTE_DRIFT", [item["code"] for item in report["anomalies"]], other)
 
     def test_two_slow_exact_route_probes_notify(self):
-        name = "clued-ci-company-linux-02"
+        name = "whimwren-ci-company-linux-02"
         jobs = [self.heartbeat_job(1, name), self.heartbeat_job(2, name)]
         report = health.build_report(
             "tdoljyj/cross-memory-system",
@@ -241,7 +241,7 @@ class WhimwrenCiHealthTests(unittest.TestCase):
         return {entry["job_id"]: entry for entries in pools.values() for entry in entries}
 
     def test_wait_behind_another_job_is_runner_occupied(self):
-        name = "clued-ci-company-win-01"
+        name = "whimwren-ci-company-win-01"
         t0 = datetime(2026, 9, 23, 3, 0, tzinfo=timezone.utc)
         gate = self.routed_job(
             1, name, t0 - timedelta(minutes=2), t0 - timedelta(minutes=2), t0 + timedelta(minutes=12),
@@ -258,8 +258,8 @@ class WhimwrenCiHealthTests(unittest.TestCase):
         self.assertEqual([item["name"] for item in entry["occupied_by"]], ["clued-g4-database"])
 
     def test_idle_runner_while_eligible_work_queued_notifies(self):
-        idle = "clued-ci-company-linux-03"
-        busy = "clued-ci-company-linux-01"
+        idle = "whimwren-ci-company-linux-03"
+        busy = "whimwren-ci-company-linux-01"
         t0 = datetime(2026, 9, 23, 3, 0, tzinfo=timezone.utc)
         generic = ["self-hosted", "Linux", "X64", "clued", "pool-general", "trust-internal", "cap-docker-linux"]
         jobs = [
@@ -282,17 +282,17 @@ class WhimwrenCiHealthTests(unittest.TestCase):
         self.assertEqual(self.slow_entries(restored)["1"]["wait_cause"], "runner_idle_while_work_queued")
 
     def test_single_queued_eligible_job_does_not_flag_idle_runner(self):
-        idle = "clued-ci-company-linux-03"
+        idle = "whimwren-ci-company-linux-03"
         t0 = datetime(2026, 9, 23, 3, 0, tzinfo=timezone.utc)
         generic = ["self-hosted", "Linux", "X64", "clued", "pool-general", "trust-internal", "cap-docker-linux"]
         jobs = [
             self.routed_job(1, idle, t0, t0 + timedelta(minutes=40), t0 + timedelta(minutes=41),
                             name=f"{health.HEARTBEAT_PREFIX}{idle}"),
-            self.routed_job(2, "clued-ci-company-linux-01", t0 + timedelta(minutes=5),
+            self.routed_job(2, "whimwren-ci-company-linux-01", t0 + timedelta(minutes=5),
                             t0 + timedelta(minutes=13), t0 + timedelta(minutes=14), labels=generic),
             # Another runner's exact route is not work the idle runner could serve.
-            self.routed_job(3, "clued-ci-company-linux-02", t0, t0 + timedelta(minutes=20),
-                            t0 + timedelta(minutes=21), name=f"{health.HEARTBEAT_PREFIX}clued-ci-company-linux-02"),
+            self.routed_job(3, "whimwren-ci-company-linux-02", t0, t0 + timedelta(minutes=20),
+                            t0 + timedelta(minutes=21), name=f"{health.HEARTBEAT_PREFIX}whimwren-ci-company-linux-02"),
         ]
         report = self.secretless_report(jobs)
         self.assertNotIn("RUNNER_IDLE_WHILE_WORK_QUEUED", [item["code"] for item in report["anomalies"]])
@@ -305,7 +305,7 @@ class WhimwrenCiHealthTests(unittest.TestCase):
         self.assertEqual(report["status"], "HEALTHY")
 
     def test_old_unexplained_wait_is_corrected_by_recovered_occupation(self):
-        name = "clued-ci-company-linux-02"
+        name = "whimwren-ci-company-linux-02"
         t0 = datetime(2026, 9, 23, 3, 0, tzinfo=timezone.utc)
         probe = self.routed_job(2, name, t0, t0 + timedelta(seconds=385), t0 + timedelta(seconds=395))
         probe.update(wait_cause="unexplained", idle_seconds=385)
@@ -315,7 +315,7 @@ class WhimwrenCiHealthTests(unittest.TestCase):
         self.assertEqual(entry["idle_seconds"], 4)
 
     def test_partial_occupation_does_not_explain_a_five_minute_wait(self):
-        name = "clued-ci-company-linux-02"
+        name = "whimwren-ci-company-linux-02"
         t0 = datetime(2026, 9, 23, 3, 0, tzinfo=timezone.utc)
         probe = self.routed_job(2, name, t0, t0 + timedelta(seconds=304), t0 + timedelta(seconds=310))
         occupier = self.routed_job(1, name, t0, t0, t0 + timedelta(seconds=5))
@@ -362,11 +362,11 @@ class WhimwrenCiHealthTests(unittest.TestCase):
                 calls.append((path, params))
                 if path.endswith("/actions/runs"):
                     return {"workflow_runs": [{"id": 200}, {"id": 201}, {"id": 202}]}
-                return {"jobs": [{"id": old["id"], "runner_name": "clued-ci-company-linux-02"}]}
+                return {"jobs": [{"id": old["id"], "runner_name": "whimwren-ci-company-linux-02"}]}
         recovered = health.collect_delay_context_jobs(Client(), "tdoljyj/cross-memory-system", [old], [],
                                                      datetime(2026, 9, 23, tzinfo=timezone.utc), 2)
         self.assertEqual(sum(path.endswith("/jobs") for path, _ in calls), 2)
-        self.assertEqual(recovered[0]["runner_name"], "clued-ci-company-linux-02")
+        self.assertEqual(recovered[0]["runner_name"], "whimwren-ci-company-linux-02")
         self.assertIn("..", next(params["created"] for path, params in calls if path.endswith("/actions/runs")))
 
     def test_capacity_only_history_does_not_trigger_extra_collection(self):
@@ -414,7 +414,7 @@ class WhimwrenCiHealthTests(unittest.TestCase):
         if not extra:
             extra.append({
                 "profile": "linux-docker-wsl2-v1",
-                "name": "clued-ci-company-linux-02",
+                "name": "whimwren-ci-company-linux-02",
                 "route_label": "runner-company-linux-02",
                 "capabilities": ["cap-docker-linux", "runtime-wsl2"],
             })
@@ -458,7 +458,7 @@ class WhimwrenCiHealthTests(unittest.TestCase):
         for brand in ("clued", "whimwren"):
             registered = self.runners() + [{
                 "id": 99,
-                "name": "clued-ci-other-linux-99",
+                "name": "whimwren-ci-other-linux-99",
                 "os": "Linux",
                 "status": "online",
                 "busy": False,
@@ -467,7 +467,7 @@ class WhimwrenCiHealthTests(unittest.TestCase):
             report = self.report(runners=registered)
             unexpected = [(item["code"], item["details"].get("runner")) for item in report["anomalies"]]
             self.assertIn(
-                ("UNEXPECTED_MANAGED_RUNNER", "clued-ci-other-linux-99"),
+                ("UNEXPECTED_MANAGED_RUNNER", "whimwren-ci-other-linux-99"),
                 unexpected,
                 f"a runner labelled {brand} is a managed runner absent from node-profiles.json",
             )
@@ -483,7 +483,7 @@ class WhimwrenCiHealthTests(unittest.TestCase):
         self.assertNotIn("some-other-runner", [item["details"].get("runner") for item in report["anomalies"]])
 
     def test_retired_primary_linux_runner_is_known_but_not_expected(self):
-        retired = "clued-ci-home-linux-01"
+        retired = "whimwren-ci-home-linux-01"
         self.assertNotIn(retired, self.expected)
         self.assertIn(retired, health.declared_runner_names(self.inventory))
         # Its registration is kept but stays offline; that is not an anomaly.

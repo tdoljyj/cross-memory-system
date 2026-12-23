@@ -66,7 +66,7 @@ jobs:
   # One probe per runner, each on its own literal route. The job name is what
   # compute_panel.py reads; it prints one COMPUTE_PANEL_PROBE line.
   probe-company-linux-01:
-    name: compute-probe / clued-ci-company-linux-01
+    name: compute-probe / whimwren-ci-company-linux-01
     needs: admission-gate
     if: needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, runner-company-linux-01]
@@ -80,7 +80,7 @@ jobs:
       - name: Probe the runner
         shell: bash
         env:
-          EXPECTED_RUNNER_NAME: clued-ci-company-linux-01
+          EXPECTED_RUNNER_NAME: whimwren-ci-company-linux-01
         run: |
           set -euo pipefail
           if [[ "$RUNNER_NAME" != "$EXPECTED_RUNNER_NAME" ]]; then
@@ -109,7 +109,7 @@ jobs:
             printf 'COMPUTE_PANEL_GOVERNANCE {"level":"unknown","writtenAt":null}\n'
 
   probe-company-linux-02:
-    name: compute-probe / clued-ci-company-linux-02
+    name: compute-probe / whimwren-ci-company-linux-02
     needs: admission-gate
     if: needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, runner-company-linux-02]
@@ -123,7 +123,7 @@ jobs:
       - name: Probe the runner
         shell: bash
         env:
-          EXPECTED_RUNNER_NAME: clued-ci-company-linux-02
+          EXPECTED_RUNNER_NAME: whimwren-ci-company-linux-02
         run: |
           set -euo pipefail
           if [[ "$RUNNER_NAME" != "$EXPECTED_RUNNER_NAME" ]]; then
@@ -152,7 +152,7 @@ jobs:
             printf 'COMPUTE_PANEL_GOVERNANCE {"level":"unknown","writtenAt":null}\n'
 
   probe-company-linux-03:
-    name: compute-probe / clued-ci-company-linux-03
+    name: compute-probe / whimwren-ci-company-linux-03
     needs: admission-gate
     if: needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, runner-company-linux-03]
@@ -166,7 +166,7 @@ jobs:
       - name: Probe the runner
         shell: bash
         env:
-          EXPECTED_RUNNER_NAME: clued-ci-company-linux-03
+          EXPECTED_RUNNER_NAME: whimwren-ci-company-linux-03
         run: |
           set -euo pipefail
           if [[ "$RUNNER_NAME" != "$EXPECTED_RUNNER_NAME" ]]; then
@@ -195,7 +195,7 @@ jobs:
             printf 'COMPUTE_PANEL_GOVERNANCE {"level":"unknown","writtenAt":null}\n'
 
   probe-company-linux-04:
-    name: compute-probe / clued-ci-company-linux-04
+    name: compute-probe / whimwren-ci-company-linux-04
     needs: admission-gate
     if: needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, runner-company-linux-04]
@@ -209,7 +209,7 @@ jobs:
       - name: Probe the runner
         shell: bash
         env:
-          EXPECTED_RUNNER_NAME: clued-ci-company-linux-04
+          EXPECTED_RUNNER_NAME: whimwren-ci-company-linux-04
         run: |
           set -euo pipefail
           if [[ "$RUNNER_NAME" != "$EXPECTED_RUNNER_NAME" ]]; then
@@ -239,7 +239,7 @@ jobs:
 
   # The two general Windows runners are told apart by their site label.
   probe-company-win-01:
-    name: compute-probe / clued-ci-company-win-01
+    name: compute-probe / whimwren-ci-company-win-01
     needs: admission-gate
     if: needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: [self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-python312, site-company]
@@ -253,7 +253,7 @@ jobs:
       - name: Probe the runner
         shell: powershell
         env:
-          EXPECTED_RUNNER_NAME: clued-ci-company-win-01
+          EXPECTED_RUNNER_NAME: whimwren-ci-company-win-01
         run: |
           if ($env:RUNNER_NAME -ne $env:EXPECTED_RUNNER_NAME) {
             throw "Expected $env:EXPECTED_RUNNER_NAME but routed to $env:RUNNER_NAME"
@@ -275,7 +275,7 @@ jobs:
           Write-Output "COMPUTE_PANEL_GOVERNANCE $governance"
 
   probe-home-win-01:
-    name: compute-probe / clued-ci-home-win-01
+    name: compute-probe / whimwren-ci-home-win-01
     needs: admission-gate
     if: needs.admission-gate.outputs.admitted == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: [self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-python312, site-home]
@@ -289,7 +289,7 @@ jobs:
       - name: Probe the runner
         shell: powershell
         env:
-          EXPECTED_RUNNER_NAME: clued-ci-home-win-01
+          EXPECTED_RUNNER_NAME: whimwren-ci-home-win-01
         run: |
           if ($env:RUNNER_NAME -ne $env:EXPECTED_RUNNER_NAME) {
             throw "Expected $env:EXPECTED_RUNNER_NAME but routed to $env:RUNNER_NAME"
