@@ -47,13 +47,13 @@
     {
       "name": "actions-runner",
       "use": "the carrier runner binaries at C:\\ProgramData\\CluedControl\\runner (never registered with GitHub by the first install)",
-      "url": "https://github.com/actions/runner/releases/download/v2.337.0/actions-runner-win-x64-2.337.0.zip",
+      "url": "https://github.com/actions/runner/releases/download/v2.339.1/actions-runner-win-x64-2.339.1.zip",
       "fileName": "actions-runner-win-x64.zip",
       "kind": "zip",
       "maxEntryPathLength": 61,
-      "sha256": "1150692afa94e71f872017e254ea55b6eece1eece3fe7e3a6d4c93d0a1b85cfc",
-      "bytes": 103528051,
-      "pinSource": "actions/runner release v2.337.0 notes (SHA-256 of actions-runner-win-x64-2.337.0.zip); equals the installed nodes runner-package.zip sha256 (host-baseline.ps1)"
+      "sha256": "f9db00513c1fd98332b2a58c3a4ddc9598074e90f729f465c71a3057048ec54d",
+      "bytes": 74973562,
+      "pinSource": "actions/runner release v2.339.1 notes (SHA-256 of actions-runner-win-x64-2.339.1.zip)"
     },
     {
       "name": "linux-node",
