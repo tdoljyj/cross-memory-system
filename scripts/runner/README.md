@@ -303,14 +303,14 @@ The corrected permission path and `GITHUB_JOB` being present in the hook environ
 
    ```
    ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/clued-runner-hook/clued-runner-job-started.sh
-   CLUED_RUNNER_HOOK_NODE=<runner directory>/externals/node20/bin/node
+   CLUED_RUNNER_HOOK_NODE=<runner directory>/externals/node24/bin/node
    CLUED_RUNNER_HOOK_REPOSITORY=tdoljyj/cross-memory-system
    CLUED_RUNNER_HOOK_APP_ID=<the App ID>
    CLUED_RUNNER_HOOK_APP_KEY_FILE=/opt/clued-runner-hook/app.pem
    CLUED_RUNNER_HOOK_ENFORCE=false
    ```
 
-   On Windows, the hook line points to `C:\ProgramData\CluedRunnerHook\clued-runner-job-started.ps1`, the node line points to `externals\node20\bin\node.exe`, and the key line to `C:\ProgramData\CluedRunnerHook\app.pem`.
+   On Windows, the hook line points to `C:\ProgramData\CluedRunnerHook\clued-runner-job-started.ps1`, the node line points to `externals\node24\bin\node.exe`, and the key line to `C:\ProgramData\CluedRunnerHook\app.pem`.
 
    A runner installed before the App reads a token file instead (`CLUED_RUNNER_HOOK_TOKEN_FILE`). The hook uses it only when no App is configured. When moving a runner to the App, replace that line with the two App lines, then delete the token file and revoke the token.
 4. **Check the output.** Watch one pull request run and one push to `main`. Each job log starts with a "Set up runner" section that shows `clued-runner-hook: ALLOW ...` or `WOULD REFUSE ...`, ending with the hook's version (`[hook merge-admission-step2-pr-read]`).

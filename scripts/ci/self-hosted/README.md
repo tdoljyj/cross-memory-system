@@ -172,12 +172,12 @@ Capacity suspension attempts to detect idle Linux runners, but its sampling is n
 New onboarding currently uses:
 
 ```text
-GitHub Actions Runner: 2.337.0
+GitHub Actions Runner: 2.339.1
 Windows x64 SHA-256:
-1150692afa94e71f872017e254ea55b6eece1eece3fe7e3a6d4c93d0a1b85cfc
+f9db00513c1fd98332b2a58c3a4ddc9598074e90f729f465c71a3057048ec54d
 
 Linux x64 SHA-256:
-70920811a4f8ad4328818682bca5c6469c1c942fab52448868071d0063816613
+54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f
 ```
 
 Both bootstrap paths verify the package hash before extraction. The historical inventory and base bootstrap permit automatic updates, while the protected persistent-runner standard requires administrator-managed updates with `--disableupdate`. This is an implementation gap, not an accepted hardened configuration; see runbook sections 2.3 and 12.
