@@ -103,6 +103,33 @@ test('work claims: typed resources, registered kinds and per-kind overlap',
       assert.deepEqual(await overlap(a, b), expected, `${a} ∩ ${b}`);
       assert.deepEqual(await overlap(b, a), expected, `${b} ∩ ${a}`);
     }
+    // With a registered repository (20261223160000_work_claim_bare_path_repository_v1), a bare
+    // path is a path in that repository: a repo: resource of another repository is apart.
+    // The foreign keys of the registration row are not under test, so they are skipped here.
+    await admin.query(`set session_replication_role = replica;
+      insert into whimwren_private.release_identity_v1(user_id,repository,anchor_binding_id,receipt_id)
+      values(gen_random_uuid(),'Tdoljyj/Cross-Memory-System',gen_random_uuid(),gen_random_uuid());
+      set session_replication_role = origin;`);
+    for (const [a, b, expected] of [
+      [['apps/**'], ['repo:tdoljyj/cross-memory-system/apps/x.ts'], ['apps/**', 'repo:tdoljyj/cross-memory-system/apps/x.ts']],
+      [['apps/**'], ['repo:tdoljyj/cross-memory-system/docs/x.md'], []],
+      [['apps/x.ts', 'docs/y.md'], ['repo:tdoljyj/visual-pipeline-system/**'], []],
+      [['**'], ['repo:other/n/apps/x.ts'], []],
+      // Wildcards in owner or name, or the registered repository with no path: the conservative rule.
+      [['docs/y.md'], ['repo:*/n/x'], ['docs/y.md', 'repo:*/n/x']],
+      [['docs/y.md'], ['repo:tdoljyj/*/x'], ['docs/y.md', 'repo:tdoljyj/*/x']],
+      [['docs/y.md'], ['repo:tdoljyj/visual-pipeline-system'], []],
+      [['docs/y.md'], ['repo:tdoljyj/cross-memory-system'], ['docs/y.md', 'repo:tdoljyj/cross-memory-system']],
+      // repo: against repo: is unchanged.
+      [['repo:o/a/x'], ['repo:o/b/x'], []],
+    ]) {
+      assert.deepEqual(await overlap(a, b), expected, `registered: ${a} ∩ ${b}`);
+      assert.deepEqual(await overlap(b, a), expected, `registered: ${b} ∩ ${a}`);
+    }
+    assert.equal((await admin.query(`select provolatile v from pg_proc
+      where oid='whimwren_private.work_claim_paths_overlap(text[],text[])'::regprocedure`)).rows[0].v, 's');
+    await admin.query('delete from whimwren_private.release_identity_v1');
+
     // Bare-only sets: identical to the v1 result (covered entries win over intersecting ones).
     for (const [a, b] of [
       [['apps/clued-cloud/**'], ['**/package-lock.json']],
