@@ -611,7 +611,7 @@ test("reportMergeSlots: reports the holder's CI state with the policy's hard cap
   assert.deepEqual([result.reports[0].ci_state, result.reports[0].returned, result.reports[0].merge_slot_check_run_id], ["failed", true, 5005]);
   const posted = fetch.calls.find((call) => call.method === "POST" && call.route === `/repos/${REPO}/check-runs`).body;
   assert.deepEqual([posted.name, posted.head_sha, posted.conclusion, posted.external_id, posted.output.title],
-    ["kooyumi-merge-slot", HEAD, "failure", "pr:5:run:9001", "Merge slot returned: CI failed"]);
+    ["whimwren-merge-slot", HEAD, "failure", "pr:5:run:9001", "Merge slot returned: CI failed"]);
   assert.match(posted.output.summary, /^gitleaks concluded failure on this head.*Turn auto-merge off/);
   assert.match(renderSummary(result), /slot returned/);
   assert.match(renderSummary(result), /notified 0 claim\(s\)/);
@@ -1093,10 +1093,10 @@ test('ordinary catalogue reader accepts only the profile through 2 MiB and keeps
 });
 
 // Whimwren rename B4-1a (task 489152fa): a ruleset that already requires the new names is counted the same way, and the slot
-// check the reporter posts goes out under both names.
+// check the reporter posts goes out under the new name only (B7 step 2; it was both names under B4-1a).
 const NEW_NAME = { "kooyumi-work-admission": "whimwren-work-admission", "kooyumi-admission-verified": "whimwren-admission-verified", "kooyumi-merge-slot": "whimwren-merge-slot" };
 const renamed = (name) => NEW_NAME[name] ?? name;
-test("whimwren B4-1a: the new check names count as the old ones do, and the returned slot fails both names", async () => {
+test("whimwren B4-1a: the new check names count as the old ones do, and the returned slot fails the new name", async () => {
   const NEW_RULES = INDEPENDENT_RULES.map((row) => ({ ...row, name: renamed(row.name) }));
   assert.deepEqual(ciRequiredChecks(NEW_RULES).map((row) => row.name), REQUIRED_NAMES.filter((name) => name !== "kooyumi-merge-slot").map(renamed));
   const ok = { headSha: HEAD, prNumber: 5, repository: REPO };
@@ -1110,9 +1110,9 @@ test("whimwren B4-1a: the new check names count as the old ones do, and the retu
   const state = await actualCiStateOf(fakeFetch({ ...green, ...runsRoute(HEAD, []) }).fetchImpl, env(), REPO, HEAD, WORKFLOWS, null,
     { pr: pull(5), qualifyExecution: fixtureQualification, required: NEW_RULES });
   assert.equal(state.state, "green", state.reason);
-  // Failed CI: the slot reporter fails the head's slot check under the old name and the new one.
+  // Failed CI: the slot reporter fails the head's slot check under the new name only (B7 step 2).
   const fetch = slotWorld({ extra: { ...allGreen(), ...checksRoute(HEAD, { gitleaks: [check("gitleaks", { conclusion: "failure" })] }) } });
   await report(fetch);
   const names = fetch.calls.filter((call) => call.method === "POST" && call.route === `/repos/${REPO}/check-runs`).map((call) => [call.body.name, call.body.conclusion, call.body.external_id]);
-  assert.deepEqual(names, [["kooyumi-merge-slot", "failure", "pr:5:run:9001"], ["whimwren-merge-slot", "failure", "pr:5:run:9001"]]);
+  assert.deepEqual(names, [["whimwren-merge-slot", "failure", "pr:5:run:9001"]]);
 });

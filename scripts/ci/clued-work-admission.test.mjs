@@ -137,6 +137,7 @@ import {
   APP_CHECK_NAME,
   APP_CHECK_NAME_NEW,
   MERGE_SLOT_CHECK_NAME_NEW,
+  postedCheckName,
   repositoryVisibility,
   appCheck,
   postAppCheckCore,
@@ -203,13 +204,14 @@ const PUBLIC = resolvePublicSupabaseConfig({}, ROOT);
 const RPC_URL = `${PUBLIC.url}/rest/v1/rpc/whimwren_work_verify_v1`;
 const EPOCH_URL = RPC_URL;
 
-test("Kooyumi check contexts keep the trusted App, workflow path and technical job ID", () => {
+// Whimwren rename B7 step 2: the reader keys stay the old names (checkNames gives both); the workflow and its job carry the new name.
+test("Whimwren check contexts keep the trusted App, workflow path and technical job ID", () => {
   assert.equal(ADMISSION_APP_ID, 5164952);
   assert.equal(APP_CHECK_NAME, "kooyumi-admission-verified");
   assert.equal(MERGE_SLOT_CHECK_NAME, "kooyumi-merge-slot");
   const workflow = fs.readFileSync(path.join(ROOT, ".github/workflows/whimwren-work-admission.yml"), "utf8");
-  assert.match(workflow, /^name: kooyumi-work-admission$/m);
-  assert.match(workflow, /^  clued-work-admission:\r?\n    name: kooyumi-work-admission$/m);
+  assert.match(workflow, /^name: whimwren-work-admission$/m);
+  assert.match(workflow, /^  clued-work-admission:\r?\n    name: whimwren-work-admission$/m);
   assert.match(workflow, /environment: whimwren-admission/);
 });
 
@@ -818,13 +820,13 @@ test("reverify: a pull request whose green App check outlived its claim gets a f
   assert.deepEqual(result.checked.map((c) => [c.pr, c.verdict]), [[452, "REJECTED"], [453, "ADMITTED"], [458, "REJECTED"]]);
   assert.deepEqual(result.blocked.map((b) => [b.pr, b.check_run_id]), [[452, 5005], [458, 5005]]);
   assert.deepEqual(result.errors.map((e) => e.pr), [456]);
-  const posts = calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs") && !/^whimwren-/.test(c.body?.name));
+  const posts = calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs"));
   assert.deepEqual(posts.map((c) => [c.body.head_sha, c.body.conclusion, c.body.external_id]),
     [[sha("d"), "failure", "pr:452:run:9001"], [sha("7"), "failure", "pr:458:run:9001"]]);
   // Merge Admission v0.1 §10: the title names the mode the head was judged in.
   assert.equal(posts[0].body.output.title, "RE-VERIFIED: REJECTED [normal · code · reruns 0]");
   assert.deepEqual(result.checked.map((c) => c.mode), ["normal · code · reruns 0", "normal · code · reruns 0", "normal · code · reruns 0"]);
-  assert.match(renderReverifySummary(result), /^## kooyumi-work-admission re-verification\n\n\*\*Mode:\*\* `normal` · source `default`\n/);
+  assert.match(renderReverifySummary(result), /^## whimwren-work-admission re-verification\n\n\*\*Mode:\*\* `normal` · source `default`\n/);
   assert.ok(!calls.some((c) => c.url.includes("/pulls/455")), "drafts are skipped");
   assert.ok(!calls.some((c) => c.url.includes("/pulls/457")), "pull requests into other branches are skipped");
   assert.ok(!calls.some((c) => c.url.includes("/pulls/454")), "a head whose newest check failed is not evaluated");
@@ -856,11 +858,11 @@ test("reverify reason=state_change (Merge Admission step 3): every open pull req
   assert.deepEqual(result.errors, []);
   assert.equal(result.reason, "state_change");
   assert.deepEqual(result.rejudged.map((r) => [r.pr, r.verdict, r.admitted]), [[452, "REJECTED", false], [453, "ADMITTED", true]]);
-  const posts = calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs") && !/^whimwren-/.test(c.body?.name));
+  const posts = calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs"));
   // 块 C（PLAN-train-f-leftovers-20261203 项 C）：准入不再发 kooyumi-merge-slot，只发准入检查。
   assert.deepEqual(posts.map((c) => [c.body.name, c.body.head_sha, c.body.conclusion, c.body.external_id]), [
-    [APP_CHECK_NAME, sha("d"), "failure", "pr:452:run:9001"],
-    [APP_CHECK_NAME, sha("e"), "success", "pr:453:run:9001"]]);
+    [APP_CHECK_NAME_NEW, sha("d"), "failure", "pr:452:run:9001"],
+    [APP_CHECK_NAME_NEW, sha("e"), "success", "pr:453:run:9001"]]);
   assert.match(posts[0].body.output.title, /^RE-VERIFIED \(state change\): REJECTED \[normal · code · reruns \d\]$/);
   assert.match(posts[1].body.output.title, /^RE-VERIFIED \(state change\): ADMITTED \[normal · code · reruns \d\]$/);
   // The gate reads the mode back from a state-change title.
@@ -873,7 +875,7 @@ test("reverify reason=state_change (Merge Admission step 3): every open pull req
   const green = reverifyScript([freshPull({ number: 453, head: { sha: sha("e") }, body: `x\n\nClued-Work-Claim: ${other}` })], () => [], {}, { 'o/r#453': other });
   const again = await reverify({ env: env({ ...appEnv, CLUED_WORK_ADMISSION_ENFORCE: "" }), fetchImpl: green.fetchImpl, workspace: ROOT, now: () => 1_800_000_000_000 });
   assert.deepEqual(again.rejudged.map((r) => [r.pr, r.admitted]), [[453, true]]);
-  assert.deepEqual(green.calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs") && !/^whimwren-/.test(c.body?.name)).map((c) => c.body.conclusion), ["success"]);
+  assert.deepEqual(green.calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs")).map((c) => c.body.conclusion), ["success"]);
   // Any other reason is the hourly run (here without the App key: an error).
   const hourly = await reverify({ env: env({ CLUED_REVERIFY_REASON: "scheduled" }), fetchImpl: fakeFetch({}).fetchImpl, workspace: ROOT });
   assert.deepEqual([hourly.reason, hourly.rejudged, hourly.errors.length], ["scheduled", [], 1]);
@@ -2089,7 +2091,7 @@ test("app check: posts the admission result as the App on the evaluated head", a
     assert.deepEqual(calls.find(c=>c.url.endsWith('/access_tokens')).body, { repositories: ["r"], permissions: { checks: "write" } });
     const post = calls.find(c=>c.method==='POST'&&c.url.endsWith('/check-runs'));
     assert.equal(post.headers.authorization, "Bearer ghs_app");
-    assert.deepEqual([post.body.name, post.body.head_sha, post.body.status, post.body.conclusion], [APP_CHECK_NAME, HEAD, "completed", conclusion]);
+    assert.deepEqual([post.body.name, post.body.head_sha, post.body.status, post.body.conclusion], [APP_CHECK_NAME_NEW, HEAD, "completed", conclusion]);
     assert.equal(post.body.external_id, "pr:452:run:77");
   }
   // Re-review 4, m1: the check names its pull request and admission run.
@@ -3120,7 +3122,7 @@ test("reverify (re-review 9, MINOR-4): an unavailable Owner review door leaves t
   assert.deepEqual(result.blocked, [], JSON.stringify(result));
   assert.deepEqual(result.errors.map((e) => e.pr), [452], JSON.stringify(result));
   assert.match(result.errors[0].error, /Owner review door is unavailable/);
-  assert.ok(!calls.some((c) => c.method === "POST" && c.url.endsWith("/check-runs") && !/^whimwren-/.test(c.body?.name)));
+  assert.ok(!calls.some((c) => c.method === "POST" && c.url.endsWith("/check-runs")));
 });
 
 test("evaluate (re-review 11, NIT): refusal reasons carry only plain path characters", async () => {
@@ -3206,16 +3208,16 @@ test("merge slot: the app-check step posts the admission check only, never kooyu
     [FILES]:files,[PULL]:{body:freshPull({head:{sha:HEAD}})},[VERIFY]:{body:{...admittedPayload,publication_required:false}},
     "GET https://api.test/repos/o/r/installation": { body: { id: 99 } },
     "POST https://api.test/app/installations/99/access_tokens": { status: 201, body: { token: "ghs_app" } },
-    "POST https://api.test/repos/o/r/check-runs": (call) => ({ status: 201, body: { id: call.body.name === APP_CHECK_NAME ? 5 : 6 } }),
+    "POST https://api.test/repos/o/r/check-runs": (call) => ({ status: 201, body: { id: call.body.name === APP_CHECK_NAME_NEW ? 5 : 6 } }),
   });
   for (const [outcome, slot, admission] of [["success", "held", "success"], ["success", "missing", "success"],
     ["success", "not_needed", "success"], ["failure", "held", "failure"], ["success", "", "success"]]) {
     const { fetchImpl, calls } = script();
     const result = await appCheck({ env: appEnv({ ADMISSION_OUTCOME: outcome, ADMISSION_MERGE_SLOT: slot, ADMISSION_MERGE_SLOT_UNTIL: "2026-10-06T10:45:00Z" }),
       fetchImpl, now: () => 1_800_000_000_000 });
-    const posts = calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs") && !/^whimwren-/.test(c.body?.name));
+    const posts = calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs"));
     assert.deepEqual(posts.map((c) => [c.body.name, c.body.head_sha, c.body.conclusion, c.body.external_id]),
-      [[APP_CHECK_NAME, HEAD, admission, "pr:452:run:77"]], `${outcome}/${slot}`);
+      [[APP_CHECK_NAME_NEW, HEAD, admission, "pr:452:run:77"]], `${outcome}/${slot}`);
     assert.deepEqual([result.posted, result.check_run_id, Object.hasOwn(result, "merge_slot")], [true, 5, false]);
   }
 });
@@ -3272,7 +3274,7 @@ test("merge slot: re-verification posts no kooyumi-merge-slot check, whatever th
   assert.deepEqual(result.errors, []);
   assert.deepEqual(result.checked.map((c) => [c.pr, c.verdict]), [[460, "ADMITTED"], [461, "ADMITTED"], [462, "ADMITTED"]]);
   assert.deepEqual(result.blocked, []);
-  assert.deepEqual(calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs") && !/^whimwren-/.test(c.body?.name)), []);
+  assert.deepEqual(calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs")), []);
   assert.ok(!calls.some((c) => c.url.includes(`check_name=${MERGE_SLOT_CHECK_NAME}`)), "the slot check is not even read");
 });
 
@@ -3297,8 +3299,8 @@ test("merge slot (review MINOR-2/3/4): the retired switch does not skip it; a tr
     fetchImpl: f1, workspace: ROOT, now: () => 1_800_000_000_000 });
   assert.deepEqual(result.errors, [], JSON.stringify(result));
   assert.deepEqual(result.blocked.map((b) => [b.pr, b.check ?? APP_CHECK_NAME]), [[470, APP_CHECK_NAME]]);
-  assert.deepEqual(calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs") && !/^whimwren-/.test(c.body?.name)).map((c) => [c.body.name, c.body.conclusion]),
-    [[APP_CHECK_NAME, "failure"]]);
+  assert.deepEqual(calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs")).map((c) => [c.body.name, c.body.conclusion]),
+    [[APP_CHECK_NAME_NEW, "failure"]]);
 
   // #471: a protected change whose Owner review door is down: neither check is touched.
   const other = "1f3d9c6a-1b2e-4c5d-8e7f-9a0b1c2d3e4f";
@@ -3311,7 +3313,7 @@ test("merge slot (review MINOR-2/3/4): the retired switch does not skip it; a tr
     fetchImpl: protectedFiles, workspace: ROOT, now: () => 1_800_000_000_000 });
   assert.deepEqual(result.errors.map((e) => e.pr), [471], JSON.stringify(result));
   assert.match(result.errors[0].error, /Owner review door is unavailable/);
-  assert.equal(calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs") && !/^whimwren-/.test(c.body?.name)).length, 0);
+  assert.equal(calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs")).length, 0);
 });
 
 // --- Owner Decision a0d93cd0: merging main into an approved head keeps its approval.
@@ -4090,7 +4092,7 @@ test("independent gate repair re-run: an attempt that ended in a GitHub API outa
   assert.equal(code, 1);
   assert.match(fs.readFileSync(path.join(dir, "out"), "utf8"), /^verdict=ERROR$/m);
   const annotation = /^::error title=([^:]+)::(.*)$/.exec(errors[0]);
-  assert.deepEqual([annotation[1], annotation[2].endsWith("returned 502")], ["kooyumi-work-admission", true]);
+  assert.deepEqual([annotation[1], annotation[2].endsWith("returned 502")], ["whimwren-work-admission", true]);
   const outageNote = { title: annotation[1], message: annotation[2] };
   const repaired = await repairGate([earlierAttempt(1, { notes: [outageNote] })]);
   assert.deepEqual([repaired.outcome.admitted, repaired.outcome.verdict], [true, "ADMITTED"]);
@@ -5759,7 +5761,7 @@ function modeWorld({ mode, heads = { 452: HEAD }, checks = [] }) {
   world.judge = async ({ pr }) => ({ admitted: pr.number !== 462, verdict: pr.number !== 462 ? "ADMITTED" : "REJECTED", reasons: [] });
   world.run = (extra) => appCheck({ env: world.env(extra), fetchImpl: fake.fetchImpl, now: () => 1_800_000_000_000,
     sleep: async (ms) => { world.slept.push(ms); }, judge: world.judge });
-  world.admissions = () => world.posted.filter((check) => check.name === APP_CHECK_NAME);
+  world.admissions = () => world.posted.filter((check) => check.name === APP_CHECK_NAME_NEW);
   return world;
 }
 // The answer of ci_admission_inquiry_v1, from the words of these tests: node_expected -> node_admission leased; recheck_after_seconds
@@ -5988,7 +5990,7 @@ test("T5 transient: publication_begin answers 503 once; the check is posted and 
   assert.equal(begins.length, 2);
   assert.equal(begins[1].body.p_input.publication_key, begins[0].body.p_input.publication_key);
   assert.equal(verifyCalls(calls, "publication_finish").length, 1);
-  assert.equal(calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs") && !/^whimwren-/.test(c.body?.name)).length, 1);
+  assert.equal(calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs")).length, 1);
 });
 
 test("T6 transient: 503 three times is an ERROR that names HTTP 503; resolve_pr_claim is asked exactly three times", async () => {
@@ -5996,7 +5998,7 @@ test("T6 transient: 503 three times is an ERROR that names HTTP 503; resolve_pr_
   assert.equal(result.code, 1);
   assert.match(result.out, /^verdict=ERROR$/m);
   assert.equal(verifyCalls(result.calls, "resolve_pr_claim").length, 3);
-  const annotation = result.errors.find((line) => line.startsWith("::error title=kooyumi-work-admission::"));
+  const annotation = result.errors.find((line) => line.startsWith("::error title=whimwren-work-admission::"));
   assert.match(annotation ?? "", /pr_binding_transport_refused \(HTTP 503/);
 });
 
@@ -6363,9 +6365,12 @@ test("9f140413 IFE2E: the registered report-skip workflow 36d6741c8 replaces its
   assert.deepEqual(gate, []);
 });
 
-// Whimwren rename B4-1a (task 489152fa): every check the App posts under an old name is posted again, the same verdict, under the
-// new name, until the Owner has moved the ruleset (then B4-2 stops the old one).
-test("whimwren B4-1a: the App posts the admission and merge slot checks under the old and the new name", async () => {
+// Whimwren rename B7 step 2 (was B4-1a's dual posting): the App posts the admission and merge slot checks once, under the new
+// name only; readers keep accepting the old name until step 3.
+test("whimwren B7-2: the App posts the admission and merge slot checks under the new name only", async () => {
+  assert.equal(postedCheckName(APP_CHECK_NAME), APP_CHECK_NAME_NEW);
+  assert.equal(postedCheckName(MERGE_SLOT_CHECK_NAME), MERGE_SLOT_CHECK_NAME_NEW);
+  assert.equal(postedCheckName("gitleaks"), "gitleaks");
   assert.equal(APP_CHECK_NAME_NEW, "whimwren-admission-verified");
   assert.equal(MERGE_SLOT_CHECK_NAME_NEW, "whimwren-merge-slot");
   const { privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -6383,9 +6388,9 @@ test("whimwren B4-1a: the App posts the admission and merge slot checks under th
     const result = await appCheck({ env: appEnv({ ADMISSION_OUTCOME: outcome }), fetchImpl, now: () => 1_800_000_000_000 });
     assert.equal(result.posted, true, outcome);
     const posts = calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs")).map((c) => c.body);
-    assert.deepEqual(posts.map((b) => b.name), [APP_CHECK_NAME, APP_CHECK_NAME_NEW], outcome);
-    assert.deepEqual(posts.map((b) => [b.head_sha, b.status, b.conclusion, b.external_id, b.output.title]),
-      [[HEAD, "completed", conclusion, "pr:452:run:77", posts[0].output.title], [HEAD, "completed", conclusion, "pr:452:run:77", posts[0].output.title]]);
+    assert.deepEqual(posts.map((b) => b.name), [APP_CHECK_NAME_NEW], outcome);
+    assert.deepEqual(posts.map((b) => [b.head_sha, b.status, b.conclusion, b.external_id]),
+      [[HEAD, "completed", conclusion, "pr:452:run:77"]]);
   }
   // The merge slot check the slot reporter posts through the same function.
   const slot = script();
@@ -6393,16 +6398,7 @@ test("whimwren B4-1a: the App posts the admission and merge slot checks under th
     title: "Merge slot returned: CI failed", summary: "x", prNumber: 452, name: MERGE_SLOT_CHECK_NAME });
   assert.equal(posted.posted, true, posted.error);
   assert.deepEqual(slot.calls.filter((c) => c.method === "POST" && c.url.endsWith("/check-runs")).map((c) => [c.body.name, c.body.conclusion]),
-    [[MERGE_SLOT_CHECK_NAME, "failure"], [MERGE_SLOT_CHECK_NAME_NEW, "failure"]]);
-  // The new name is best effort beside the old one: its failure is reported and does not undo the old check.
-  const flaky = script();
-  let posts = 0;
-  const inner = flaky.fetchImpl;
-  const fetchImpl = async (url, init) => (String(url).endsWith("/check-runs") && init?.method === "POST" && ++posts === 2
-    ? { ok: false, status: 502, headers: new Headers(), text: async () => "{}", json: async () => ({}) } : inner(url, init));
-  const partial = await appCheck({ env: appEnv({ ADMISSION_OUTCOME: "success" }), fetchImpl, now: () => 1_800_000_000_000 });
-  assert.equal(partial.posted, true);
-  assert.match(partial.new_name_error, /502/);
+    [[MERGE_SLOT_CHECK_NAME_NEW, "failure"]]);
 });
 
 test("whimwren B4-2: the B4 new-name mirrors are gone and the cloud-tests verdict carries the new name", () => {
