@@ -433,6 +433,31 @@ export async function changedPathsOfPullRequest(fetchImpl, env, repository, numb
 // two-step change: first add the new job's digest here, then the workflows.
 
 const GATE_JOB = "admission-gate";
+// Whimwren rename B7 (formerly Clued): the self-hosted runners' brand label
+// becomes `whimwren` instead of `clued`. A named, narrow allowance, not a new
+// gate version: an admission-gate job counts as registered when its bytes are
+// one of GATE_JOB_SHA256, or when its single `runs-on:` flow list holds the
+// label `whimwren` exactly once (and no `clued`), and the same job with that one
+// list item spelled `clued` again is one of GATE_JOB_SHA256 byte for byte. So
+// every other line, every other label, their order, spacing and comments stay
+// the registered gate's; the block-list form, quoted labels, a second runs-on,
+// any other label and the reverse direction are not covered.
+const GATE_LABEL_FROM = "clued";
+const GATE_LABEL_TO = "whimwren";
+const GATE_RUNS_ON_FLOW = /^( {4}runs-on: *\[)([^\]\n#]*)(\] *)$/;
+export function gateJobRegistered(lines) {
+  if (GATE_JOB_SHA256.has(sha256Hex(lines.join("\n")))) return true;
+  const runsOn = lines.map((line, i) => [i, GATE_RUNS_ON_FLOW.exec(line)]).filter(([, match]) => match);
+  if (runsOn.length !== 1 || lines.filter((line) => /^ {4}runs-on:/.test(line)).length !== 1) return false;
+  const [index, [, open, body, close]] = runsOn[0];
+  const items = body.split(",");
+  const swapped = items.map((item) => item.trim() === GATE_LABEL_TO ? item.replace(GATE_LABEL_TO, GATE_LABEL_FROM) : item);
+  if (items.filter((item) => item.trim() === GATE_LABEL_TO).length !== 1 ||
+    items.some((item) => item.trim() === GATE_LABEL_FROM)) return false;
+  const registered = [...lines];
+  registered[index] = `${open}${swapped.join(",")}${close}`;
+  return GATE_JOB_SHA256.has(sha256Hex(registered.join("\n")));
+}
 const GATE_CONDITION = "needs.admission-gate.outputs.admitted == 'true'";
 export const GATE_JOB_SHA256 = new Set([
   // Owner Decision f86179b3: the gate (with `checks: read`, re-review 2 N3c)
@@ -1597,7 +1622,7 @@ export function gateFindings(headText, baseText, { registeredPublisherTransition
   const gate = jobs.find((job) => job.name === GATE_JOB);
   if (!gate) return ["admission_gate_missing"];
   const findings = [];
-  if (!GATE_JOB_SHA256.has(sha256Hex(gate.lines.join("\n")))) findings.push("admission_gate_changed");
+  if (!gateJobRegistered(gate.lines)) findings.push("admission_gate_changed");
   for (const job of jobs) {
     if (job.name === GATE_JOB) continue;
     if (!jobNeeds(job).includes(GATE_JOB)) findings.push(`job_not_gated:${job.name}`);
