@@ -33,9 +33,9 @@ from collections import defaultdict
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-SCHEMA = "clued.naming-surface-inventory-manifest/v1"
-FINDINGS_SCHEMA = "clued.naming-surface-inventory-findings/v1"
-SUMMARY_SCHEMA = "clued.naming-surface-inventory-summary/v1"
+SCHEMA = "whimwren.naming-surface-inventory-manifest/v1"
+FINDINGS_SCHEMA = "whimwren.naming-surface-inventory-findings/v1"
+SUMMARY_SCHEMA = "whimwren.naming-surface-inventory-summary/v1"
 
 TEXT_EXTENSIONS = {
     ".c", ".cc", ".cfg", ".conf", ".cpp", ".css", ".csv", ".env", ".go",
@@ -119,7 +119,7 @@ SOURCE_STRING_RE = re.compile(r'''(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.
 
 def new_typed_surface_inventory() -> dict[str, Any]:
     return {
-        'schema': 'clued.naming-typed-surface-observations/v1',
+        'schema': 'whimwren.naming-typed-surface-observations/v1',
         'authority_effect': 'NONE',
         'semantic_completeness': 'NOT_PROVEN',
         'status': 'OBSERVED_REQUIRES_RULESET_REVIEW',

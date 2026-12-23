@@ -123,7 +123,7 @@ test('CI-60 erased external copy cannot silently become current', () => {
 
 test('CI-38 Pack isolation manifest denies Core secrets and undeclared permissions', () => {
   const valid = {
-    schema_version: 'clued.pack-isolation-manifest/1',
+    schema_version: 'whimwren.pack-isolation-manifest/1',
     artifact_digest: D('a'),
     process_boundary: 'independent',
     profile_isolated_from_core: true,
@@ -134,8 +134,8 @@ test('CI-38 Pack isolation manifest denies Core secrets and undeclared permissio
     undeclared_permission_behavior: 'FAIL_CLOSED'
   };
   assert.equal(validatePackIsolationManifest(valid).valid, true);
-  // B8 新旧并存：新名 whimwren.* 同样认，别的前缀不认。
-  assert.equal(validatePackIsolationManifest({ ...valid, schema_version: 'whimwren.pack-isolation-manifest/1' }).valid, true);
+  // B8 新旧并存：写侧已换新名 whimwren.*，旧名 clued.* 仍然认，别的前缀不认。
+  assert.equal(validatePackIsolationManifest({ ...valid, schema_version: 'clued.pack-isolation-manifest/1' }).valid, true);
   assert.throws(() => validatePackIsolationManifest({ ...valid, schema_version: 'other.pack-isolation-manifest/1' }), /PACK_MANIFEST_SCHEMA/);
   assert.throws(() => validatePackIsolationManifest({ ...valid, core_secret_access: true }), /PACK_CORE_SECRET_ACCESS_FORBIDDEN/);
 });

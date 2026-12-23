@@ -24,7 +24,7 @@ class ModelProgramM1EntryTests(unittest.TestCase):
         p=copy.deepcopy(p); p['status']='ISSUED'; p['effectful_authority_issued']=True
         good,code=m.validate_candidate_profile(p)
         self.assertFalse(good)
-        self.assertEqual(code,'CLUED_MODEL_M1_PROFILE_PENDING_BINDING_ISSUED')
+        self.assertEqual(code,'WHIMWREN_MODEL_M1_PROFILE_PENDING_BINDING_ISSUED')
 
     def test_profile001_closeout_is_consumed(self):
         c=m.load(m.evidence('M1ExperimentProfile001ExecutionCloseout_20260918.json'))
@@ -63,28 +63,28 @@ class ModelProgramM1EntryTests(unittest.TestCase):
         p=copy.deepcopy(p); p['model_binding']['revision']='deadbeef'
         good,code=m.validate_issued_profile(p,m.PROFILE003_CODE_COMMIT,m.PROFILE003_SCRIPT_BLOB)
         self.assertFalse(good)
-        self.assertEqual(code,'CLUED_MODEL_M1_PROFILE_MODEL_BINDING')
+        self.assertEqual(code,'WHIMWREN_MODEL_M1_PROFILE_MODEL_BINDING')
 
     def test_authority_expansion_fails(self):
         p=m.load(m.BASE/'governance/ExperimentAuthorizationProfile.M1-REF-QWEN35-08B-LLAMACPP-003.issued.json')
         p=copy.deepcopy(p); p['prohibited_operations'].remove('TRAINING')
         good,code=m.validate_issued_profile(p,m.PROFILE003_CODE_COMMIT,m.PROFILE003_SCRIPT_BLOB)
         self.assertFalse(good)
-        self.assertEqual(code,'CLUED_MODEL_M1_PROFILE_AUTHORITY_EXPANSION')
+        self.assertEqual(code,'WHIMWREN_MODEL_M1_PROFILE_AUTHORITY_EXPANSION')
 
     def test_execution_code_drift_fails(self):
         p=m.load(m.BASE/'governance/ExperimentAuthorizationProfile.M1-REF-QWEN35-08B-LLAMACPP-003.issued.json')
         p=copy.deepcopy(p); p['execution_code']['commit']='deadbeef'
         good,code=m.validate_issued_profile(p,m.PROFILE003_CODE_COMMIT,m.PROFILE003_SCRIPT_BLOB)
         self.assertFalse(good)
-        self.assertEqual(code,'CLUED_MODEL_M1_PROFILE_EXECUTION_CODE_BINDING')
+        self.assertEqual(code,'WHIMWREN_MODEL_M1_PROFILE_EXECUTION_CODE_BINDING')
 
     def test_device_binding_drift_fails(self):
         p=m.load(m.BASE/'governance/ExperimentAuthorizationProfile.M1-REF-QWEN35-08B-LLAMACPP-003.issued.json')
         p=copy.deepcopy(p); p['device_binding']['device_name']='OTHER'
         good,code=m.validate_issued_profile(p,m.PROFILE003_CODE_COMMIT,m.PROFILE003_SCRIPT_BLOB)
         self.assertFalse(good)
-        self.assertEqual(code,'CLUED_MODEL_M1_PROFILE_DEVICE_BINDING')
+        self.assertEqual(code,'WHIMWREN_MODEL_M1_PROFILE_DEVICE_BINDING')
 
     def test_stage_successor_allows_only_m1_07_profile_preparation(self):
         s=m.load(m.BASE/'governance/M1StageEntryAuthorization.v1.0.2.json')
