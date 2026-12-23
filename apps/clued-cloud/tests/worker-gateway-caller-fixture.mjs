@@ -11,6 +11,9 @@ export const AUTHORIZATION_SUCCESSOR_MIGRATIONS = [
   '20261014045157_all_contexts_serialization_v2.sql',
   '20261015172722_consent_future_owned_policies.sql',
 ];
+// Scope redesign step 1 reads authorization_effective_no_lock_v2 and patches bodies the successors above install,
+// so a fixture that holds the successors back installs this one after them and the rename expand, as production does.
+export const SCOPE_READ_MIGRATION = '20261223170000_scope_read_profile_v1.sql';
 export const CI_SIGNATURES = [
   'whimwren_owner_grant_admission_door_v1(text,jsonb)', 'whimwren_owner_grant_door_consume_v1(text,jsonb)',
   'whimwren_work_verify_v1(text,jsonb)', 'whimwren_work_claim_adopt_v1(text,jsonb)',
