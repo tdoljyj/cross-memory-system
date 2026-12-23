@@ -76,7 +76,7 @@ test('D01 optional Binding expiry matches the production schema and retains actu
     assert.equal(fixNames.length, 1, 'the one actual forward migration must exist');
     const fixName = fixNames[0];
     // The fix migration replays at its historical position, before the rename expand.
-    for (const name of names.filter(name => name !== fixName && name !== EXPAND_MIGRATION)) {
+    for (const name of names.filter(name => name !== fixName && name < EXPAND_MIGRATION)) {
       try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error('Migration ' + name + ': ' + error.message, { cause: error }); }
     }
