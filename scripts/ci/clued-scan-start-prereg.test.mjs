@@ -46,6 +46,31 @@ const SOURCES = [
     name: 'trivy-hosted-executor',
   },
 ];
+// Whimwren 改名 B5-T2 (pre-registration): five gated workflows will resolve the cloud app directory (apps/whimwren-cloud when
+// it exists, else apps/clued-cloud) into CLOUD_APP and list both prefixes in their paths. Each is one more later, additive
+// Source, registered before the workflow PR installs it; the three ordinary-CI ones also carry one more catalogue row each.
+const B5_T2_SOURCES = [
+  { file: '.github/workflows/information-flow-e2e.yml', before: '36d6741c86cf7f1e1658a201d900ed747bf1af94',
+    after: 'e92668850d704659d94974bd1a09f8de532648f7', sha256: '94bf4db03fda0c3840dfc17db12ac088f330d78194dde9d6bc6c8e21bad2afd1',
+    roles: [['e2e-trusted-self-hosted', 'bd856ba34a1a61ba0facec03714e7cf5634c70eac1c1dfc9568f2db2f3dd88cd'],
+      ['e2e-untrusted-hosted', 'c5c19dcff6273c63d32fb6f3f06f1dd3ca49ffc0ac7727fce1184923815942be']], ordinary: true },
+  { file: '.github/workflows/public-mcp-behavior.yml', before: '05aaf31c642cee6be608b4aa1f635f6f1f9df5ec',
+    after: '5a195fab7a261032b0d0db6b23000a8f83da2315', sha256: '7546eba6f4ce983a3f6c57d9d4fe8772cbbaf05062d0ec27b5bae3d4cef264bd',
+    roles: [['trusted-self-hosted', '2b874cf3f3661b18bbc905106bb35639d74f31f217f5d0c5e7f82c8546513e11'],
+      ['untrusted-hosted', '3ab59bf3f6e283edced790b12e9319f6849bf0164d6335197b7e9b9379728325']], ordinary: true },
+  { file: '.github/workflows/public-mcp-protocol.yml', before: '4bd82cc6a3862ef6def637b9210cd4759fd8846b',
+    after: 'eafe179711b488aa38b5087b1b0f78df295134b3', sha256: '6e413dc02a661608f7a7835ea1019120dbb54cfe706989a4e08764368d29f42f',
+    roles: [['trusted-self-hosted', 'ec1e453b6de6bd3ac427247a81fce365f2f13585a1de865ab3a19a0dd9c07668'],
+      ['untrusted-hosted', '8c956fe1951f6171c904392fcc0dd706c21a23782fdaa3d709ed31ea36033fcf']], ordinary: true },
+  { file: '.github/workflows/whimwren-cloud-node22-install.yml', before: 'aaf6b01ade58d3235a744447350376772057b008',
+    after: 'a80815dab8ff6a154ed69b653bf71cee633a85fd', sha256: '15cf073e1b1aea94ec6f53f58e2849232331f0618659a7b1fc8c66cacebfb297',
+    roles: [['trusted-self-hosted', 'fb6f8b170d264b224134c0d234463d02be55de534ef0b5bf7e94f77b12e00dd3'],
+      ['untrusted-hosted', '0b4b7f4642e45a54752c012d0794610c64b99612891d6af79e1b2b279176094b']], ordinary: false },
+  { file: '.github/workflows/whimwren-g4-database.yml', before: '5ad17c4bb093d9b1e2431af73e2dbcb0ee874401',
+    after: '19a39f9b6c96324aab975c31b3b238fc742e5ebe', sha256: '3588c4d5eb798fa3d3cb954622d4df2b31f80aac168d904b8eddaaed309c2153',
+    roles: [['database-gate-trusted-self-hosted', '75db62b7b931d08e83f689a9a5023b52b9fcfa6f126e7779bb279855e00c6a80'],
+      ['database-gate-untrusted-hosted', 'e1be6e2f3a5815adc1521e547ef191b7183ac06378fb8e44bb61ec1558b8b132']], ordinary: false },
+];
 function parseYaml(text) {
   assert.equal(require('yaml/package.json').version, '2.9.0', 'the registration parser is lockfile-pinned');
   const doc = yaml.parseDocument(text, { version: '1.2', uniqueKeys: true, strict: true, merge: false });
@@ -148,6 +173,20 @@ async function findings(row, headText, baseText = source(row.file, row.before), 
 
 test('the integrated candidate uses exactly the two preregistered workflow bytes and preserves the prior catalogue', () => {
   const profileBefore = structuredClone(profiles), rolesBefore = structuredClone(roleSpecs);
+  // Whimwren 改名 B5-T2 (pre-registration): each later Source recompiles from its registered text with the locked parser,
+  // while the workflow on disk is still its installed predecessor; strip it first.
+  for (const row of B5_T2_SOURCES) {
+    assert.equal(workflowBlob(fs.readFileSync(new URL(row.file, ROOT), 'utf8')), row.before, `${row.file} is still its installed predecessor`);
+    const text = source(row.file, row.after);
+    assert.equal(workflowBlob(text), row.after, row.file); assert.equal(sha256Hex(text), row.sha256, row.file);
+    const picked = profileBefore.workflows[row.file].accepted_sources.filter(x => x.workflow_blob === row.after);
+    assert.equal(picked.length, 1, row.file);
+    const roles = rolesBefore.workflows[row.file].sources[row.after];
+    assert.deepEqual(roles.map(role => [role.job_id, role.definition_sha256]), row.roles, row.file);
+    assert.deepEqual(compileRegisteredWorkflow(text, { primary_ids: row.roles.map(([job]) => job), parseYaml, accepted_roles: roles }), picked[0], row.file);
+    profileBefore.workflows[row.file].accepted_sources = profileBefore.workflows[row.file].accepted_sources.filter(x => x.workflow_blob !== row.after);
+    delete rolesBefore.workflows[row.file].sources[row.after];
+  }
   // Whimwren rename B4-3: G4 and the two handover workflows are registered under their new file names (G4 with one more
   // successor), and the native617 dispatch pending Source lists the new handover names. Pin each to disk, then project the
   // catalogue back to the B4-2 generation the blocks below describe.
@@ -387,7 +426,7 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
   const anchor = 'const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze(';
   const start = admission.indexOf(anchor) + anchor.length, end = admission.indexOf(']);', start);
   const descriptors = JSON.parse(admission.slice(start, end + 1));
-  assert.equal(descriptors.length, 18);
+  assert.equal(descriptors.length, 21);
   assert.equal(roleDefinitionDigest(descriptors.slice(0, 13)), 'fd91deb730baa43753ecd06acf169f030ea8be747de65613f3da8d774012b95b');
   assert.deepEqual(descriptors.slice(13,15), SOURCES.map(row => ({
     file: row.file, predecessor_blob: row.before, candidate_blob: row.after, candidate_sha256: row.sha256,
@@ -418,6 +457,12 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
       { job_id: "untrusted-hosted", definition_sha256: "37fae787eccda268563ffccef8c8b46ecf1cf722780836365304be21ebc3d195" },
     ],
   });
+  // Whimwren 改名 B5-T2 (pre-registration): the three ordinary-CI workflows that resolve the cloud app directory follow their installed bytes.
+  assert.deepEqual(descriptors.slice(18), B5_T2_SOURCES.filter(row => row.ordinary).map(row => ({
+    file: row.file, predecessor_blob: row.before, candidate_blob: row.after, candidate_sha256: row.sha256,
+    gate_sha256: "d6d96a1eef2f756770304c25b1bf0aab3b8ec72408553ceb141edc0230a995c9",
+    roles: row.roles.map(([job_id, definition_sha256]) => ({ job_id, definition_sha256 })),
+  })));
 });
 
 test('the G4 automation projection refuses missing, duplicate, altered Source or FullRole', () => {
