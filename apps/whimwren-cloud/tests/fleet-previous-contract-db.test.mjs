@@ -15,6 +15,17 @@ const CONTRACT_FILE = 'apps/whimwren-cloud/tests/fleet-node-contract-db.test.mjs
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const git = (args, options = {}) => execFileSync('git', args, { cwd: root, encoding: 'utf8', ...options }).trim();
 const head = () => git(['rev-parse', '--verify', 'HEAD^{commit}']);
+// The replay reports the contract file where the sealed generation's tree has it: a generation sealed before the
+// B5 move (apps/clued-cloud to apps/whimwren-cloud) still names the old directory.
+function contractFileAt(commit) {
+  for (const file of [CONTRACT_FILE, CONTRACT_FILE.replace(/^apps\/whimwren-cloud\//, 'apps/clued-cloud/')]) {
+    try {
+      git(['cat-file', '-e', `${commit}:${file}`], { stdio: ['ignore', 'pipe', 'ignore'] });
+      return file;
+    } catch { /* not at this path in that commit */ }
+  }
+  throw new Error(`no fleet-node-contract-db.test.mjs at ${commit}`);
+}
 function latestSealed() {
   const tag = git(['describe', '--tags', '--abbrev=0', '--match', 'fleet-node-g*', '--match', 'fleet-node-v*', 'HEAD']);
   return { tag, commit: git(['rev-parse', '--verify', `${tag}^{commit}`]) };
@@ -43,7 +54,7 @@ test('the latest sealed generation\'s node contract replays against this tree, z
   const previous = latestSealed();
   const result = await previousContractCheck({ root, commit, previous: { commit: previous.commit } });
   assert.deepEqual(result, { status: 'PASS', commit, previousCommit: previous.commit, migrationsSha256: migrationTreeDigest(commit, root),
-    files: [CONTRACT_FILE] }, previous.tag);
+    files: [contractFileAt(previous.commit)] }, previous.tag);
 });
 
 // Refused because the contract's call is refused, not because the replay could not set up its database or its own fixture
