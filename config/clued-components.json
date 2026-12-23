@@ -669,7 +669,6 @@
       "description": "Exact manual Actor Source and complete Role classification; no physical execution authority.",
       "root": ".",
       "files": [
-        ".github/workflows/whimwren-standard-runner-actor-qualification.yml",
         "scripts/ci/clued-standard-runner-actor-source.mjs",
         "scripts/ci/clued-standard-runner-actor-source.test.mjs",
         "scripts/ci/clued-standard-runner-actor-sources.json",

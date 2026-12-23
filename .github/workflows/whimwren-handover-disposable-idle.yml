@@ -21,7 +21,7 @@ concurrency:
 jobs:
   admission-gate:
     name: admission-gate
-    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]
+    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal]
     timeout-minutes: 10
     permissions:
       actions: read
@@ -57,7 +57,7 @@ jobs:
         github.actor_id == '52366662' && github.triggering_actor == github.repository_owner) ||
        (github.event_name == 'workflow_dispatch' &&
         startsWith(github.ref, 'refs/heads/clued-handover-disposable-')))
-    runs-on: [self-hosted, Linux, X64, clued, trust-internal, handover-native-task617-once]
+    runs-on: [self-hosted, Linux, X64, whimwren, trust-internal, handover-native-task617-once]
     timeout-minutes: 45
     environment: clued-handover-source-only
     permissions:

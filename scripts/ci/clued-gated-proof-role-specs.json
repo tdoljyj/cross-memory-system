@@ -3922,11 +3922,11 @@
   "native617_pending_sources": [
     {
       "file": ".github/workflows/whimwren-native617-admission-dispatch.yml",
-      "workflow_blob": "e680fa39e49324f6ba3b3a66347e596ff9f786b6",
+      "workflow_blob": "ea80846707900a19c30fd8a30aee26ba41b63ea8",
       "roles": [
         {
           "job_id": "admit",
-          "definition_sha256": "537f1d9eeda8e9f0dc969054df504ad97bf98eba9019e616bab129d9e52f9a9c",
+          "definition_sha256": "78f119b6619fe4dc84627dc223012f009b2a0c4016c16dd4580fa92b686a6e92",
           "definition": {
             "name": "clued-native617-admission-dispatch",
             "needs": "admission-gate",
@@ -3935,7 +3935,7 @@
               "self-hosted",
               "Linux",
               "X64",
-              "clued",
+              "whimwren",
               "trust-internal",
               "handover-native-control-once"
             ],
@@ -3999,11 +3999,11 @@
     },
     {
       "file": ".github/workflows/whimwren-handover-external-qualification.yml",
-      "workflow_blob": "689a1c5fcdbefa5353715f55e39c0fc08a9f5230",
+      "workflow_blob": "9ae1bd9ed4b84e1f119ef679c41ad6b58360718f",
       "roles": [
         {
           "job_id": "qualify",
-          "definition_sha256": "a77530f06f94f08370d3fe759d31042687f4f34430d60849f520a2b0526d2ef9",
+          "definition_sha256": "6ba7aa09db5d3dd7789596ea5f2b59834397eac3f1f1be3d8438fca4ae948101",
           "definition": {
             "name": "clued-handover-external2",
             "needs": "admission-gate",
@@ -4012,7 +4012,7 @@
               "self-hosted",
               "Linux",
               "X64",
-              "clued",
+              "whimwren",
               "trust-internal",
               "handover-native-task617-once"
             ],
@@ -4098,11 +4098,11 @@
     },
     {
       "file": ".github/workflows/whimwren-handover-disposable-idle.yml",
-      "workflow_blob": "ade9f16435b6426bad9d9752d5c92ef5bc3fc930",
+      "workflow_blob": "6a6dc0957dbadc3c3ce7fba9c38982eb6e575ac1",
       "roles": [
         {
           "job_id": "disposable-idle",
-          "definition_sha256": "d6dce50d38f3a75a290776243f8065ad69cbfd4fa68327f75a8ce3055965fd3d",
+          "definition_sha256": "e31cc0b8c2372d6f9775db17c8f7309d848d02bd56b35ec8319ce945083a45ec",
           "definition": {
             "name": "disposable-idle",
             "needs": "admission-gate",
@@ -4111,7 +4111,7 @@
               "self-hosted",
               "Linux",
               "X64",
-              "clued",
+              "whimwren",
               "trust-internal",
               "handover-native-task617-once"
             ],
