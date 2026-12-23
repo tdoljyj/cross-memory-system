@@ -622,6 +622,99 @@ class BuildClient(FakeGitHub):
         return super().get(path, params)
 
 
+WARNING = "Runner Version 2.337.0 will no longer be able to run jobs on December 25, 2026, please update your runner version."
+EOL_KEY = f"runner-eol:{NAME}"
+
+
+class ProbeClient(BuildClient):
+    """BuildClient with probe runs of one runner and the annotations of its probe job."""
+
+    def __init__(self, messages: list[str] | Exception = (), conclusion: str | None = "success",
+                 runner: str = NAME, low: bool = False) -> None:
+        super().__init__([], {})
+        self.messages, self.conclusion, self.runner, self.is_low = messages, conclusion, runner, low
+        self.annotation_reads = 0
+
+    def low(self) -> bool:
+        return self.is_low
+
+    def job_log(self, job_id: int) -> str:
+        return ""
+
+    def get(self, path: str, params: dict | None = None):
+        if path == f"/actions/workflows/{panel.WORKFLOW}/runs":
+            return {"workflow_runs": [{"id": 1}, {"id": 2}]}
+        if path in ("/actions/runs/1/jobs", "/actions/runs/2/jobs"):
+            run = int(path.split("/")[3])
+            status = "queued" if self.conclusion is None else "completed"
+            return {"jobs": [
+                {"id": 100 + run, "name": "admission-gate", "conclusion": "success", "completed_at": at(20)},
+                {"id": 200 + run, "name": panel.PROBE_PREFIX + self.runner, "status": status,
+                 "conclusion": self.conclusion, "runner_name": self.runner if self.conclusion else None,
+                 "completed_at": at(run * 5) if self.conclusion else None}]}
+        if path.startswith("/check-runs/"):
+            assert path == "/check-runs/201/annotations", path  # the newest finished probe only
+            self.annotation_reads += 1
+            if isinstance(self.messages, Exception):
+                raise self.messages
+            return [{"annotation_level": "warning", "message": message} for message in self.messages]
+        return super().get(path, params)
+
+
+class RunnerEndOfLifeTests(unittest.TestCase):
+    def warned_state(self) -> dict:
+        state: dict = {}
+        panel.build(ProbeClient([WARNING]), NOW, state)
+        return state
+
+    def later(self, state: dict, client: ProbeClient, minutes: float = 31) -> dict:
+        return panel.build(client, NOW + timedelta(minutes=minutes), state)
+
+    def test_the_warning_of_the_newest_probe_is_an_alert_that_mentions_the_owner(self) -> None:
+        report = panel.build(ProbeClient(["Node.js 20 is deprecated.", WARNING]), NOW, {})
+        text = report["alerts"][EOL_KEY]
+        for part in (NAME, "2.337.0", "December 25, 2026"):
+            self.assertIn(part, text)
+        self.assertTrue(panel.alert_comment({EOL_KEY: text}, {}, "owner").startswith("@owner "))
+
+    def test_a_failed_probe_with_the_warning_alerts_too(self) -> None:
+        self.assertIn(EOL_KEY, panel.build(ProbeClient([WARNING], "failure"), NOW, {})["alerts"])
+
+    def test_an_offline_runner_keeps_its_alert(self) -> None:
+        report = self.later(self.warned_state(), ProbeClient(conclusion=None))
+        self.assertEqual(report["pool"][NAME]["status"], "offline")
+        self.assertIn(EOL_KEY, report["alerts"])
+
+    def test_a_successful_probe_without_the_warning_clears_it(self) -> None:
+        state = self.warned_state()
+        self.assertNotIn(EOL_KEY, self.later(state, ProbeClient())["alerts"])
+        self.assertNotIn(EOL_KEY, self.later(state, ProbeClient(conclusion=None), 62)["alerts"])
+
+    def test_a_failed_probe_or_a_failed_read_keeps_the_alert_and_the_panel(self) -> None:
+        for client in (ProbeClient(conclusion="failure"), ProbeClient(RuntimeError("GET failed (500)")),
+                       ProbeClient(ValueError("unreadable body"))):
+            report = self.later(self.warned_state(), client)
+            self.assertIn(EOL_KEY, report["alerts"])
+            self.assertEqual(report["schema"], panel.SCHEMA)
+            self.assertEqual(any("runner version warning" in line for line in report["errors"]),
+                             isinstance(client.messages, Exception))
+
+    def test_a_failed_read_with_nothing_known_raises_no_alert(self) -> None:
+        report = panel.build(ProbeClient(RuntimeError("GET failed (403)")), NOW, {})
+        self.assertNotIn(EOL_KEY, report["alerts"])
+        self.assertIn("runner version warning", "".join(report["errors"]))
+
+    def test_read_at_most_every_half_hour_and_not_on_a_low_budget(self) -> None:
+        state = self.warned_state()
+        for client, minutes in ((ProbeClient(), 29), (ProbeClient(low=True), 31)):
+            self.assertIn(EOL_KEY, self.later(state, client, minutes)["alerts"])
+            self.assertEqual(client.annotation_reads, 0)
+
+    def test_a_runner_outside_the_pool_is_not_alerted(self) -> None:
+        report = panel.build(ProbeClient([WARNING], runner="some-other-runner"), NOW, {})
+        self.assertEqual([key for key in report["alerts"] if key.startswith("runner-eol:")], [])
+
+
 def pull(number: int, sha: str, state: str = "open", updated_min_ago: float = 10,
          merged_min_ago: float | None = None) -> dict:
     return {"number": number, "title": f"pr {number}", "state": state, "head": {"sha": sha}, "updated_at": at(updated_min_ago),
