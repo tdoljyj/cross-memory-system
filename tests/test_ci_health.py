@@ -23,7 +23,7 @@ transport = load_module("clued_ci_health_transport", "scripts/ci/self-hosted/ci_
 analyzer = load_module("clued_ci_health_analyzer", "scripts/ci/self-hosted/ci_health_analyze.py")
 
 
-class CluedCiHealthTests(unittest.TestCase):
+class WhimwrenCiHealthTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.inventory = json.loads(

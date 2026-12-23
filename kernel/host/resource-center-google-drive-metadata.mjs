@@ -321,7 +321,7 @@ export function createGoogleDriveMetadataApi({
   }
 
   // The boundary scanner's listings also request isAppAuthorized: its island
-  // rule (StorageNormalUse §3.1) counts only app-authorized Clued-named
+  // rule (StorageNormalUse §3.1) counts only app-authorized Whimwren-named
   // entries. The listing itself is never filtered; every entry is returned.
   const scanFields = authorizationDetails ? fields : FIELDS + ",isAppAuthorized";
 

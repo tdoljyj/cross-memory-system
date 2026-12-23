@@ -16,7 +16,7 @@ spec.loader.exec_module(updater)
 
 class UnifiedSkillInstallationTests(unittest.TestCase):
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory(prefix='clued-skill-test-')
+        self.temporary = tempfile.TemporaryDirectory(prefix='whimwren-skill-test-')
         self.root = Path(self.temporary.name)
         self.target = self.root / 'skills'
         self.wanted = updater.hashes(updater.SOURCE / updater.NAME)
@@ -123,7 +123,7 @@ class ReleasedVersionTests(unittest.TestCase):
         "version_marker": {"file": "SKILL.md", "pattern": '  version: "{version}"'}}]}
 
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory(prefix='clued-skill-release-')
+        self.temporary = tempfile.TemporaryDirectory(prefix='whimwren-skill-release-')
         self.addCleanup(self.temporary.cleanup)
         self.repository = Path(self.temporary.name) / 'repo'
         scripts = self.repository / 'scripts'

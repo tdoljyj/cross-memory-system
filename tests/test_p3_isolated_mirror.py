@@ -266,7 +266,7 @@ def make_writable(root: Path):
 
 class TempFixture(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="clued-p3-", ignore_cleanup_errors=True)
+        self.temp = tempfile.TemporaryDirectory(prefix="whimwren-p3-", ignore_cleanup_errors=True)
         self.root = Path(self.temp.name)
         self.policy = self.root / "policy.json"
         write_policy(self.policy)

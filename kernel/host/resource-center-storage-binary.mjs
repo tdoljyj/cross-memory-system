@@ -1,4 +1,4 @@
-/** Binary upload type policy for Clued Storage `create` (StorageNormalUse.v0.1 §6.3, N-T6).
+/** Binary upload type policy for Whimwren Storage `create` (StorageNormalUse.v0.1 §6.3, N-T6).
  *
  * Pure checks shared by the Worker (upload_begin, the signed PUT endpoint, inline submit)
  * and tests. No provider access, no storage, no secrets.

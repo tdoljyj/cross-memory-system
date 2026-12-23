@@ -67,7 +67,7 @@ export function destructiveShape(mutation) {
 
 /** §3.4 item 6: only the file's owner trashes it in My Drive, and Drive must
  * report the matching capability. Anything else is refused before any write
- * (PROVIDER_OWNER_REQUIRED); Clued never tries another way around it. */
+ * (PROVIDER_OWNER_REQUIRED); Whimwren never tries another way around it. */
 export function destructiveOwnershipAllowed(operation, ownership) {
   return ownership?.owned_by_me === true &&
     (operation === "delete" ? ownership.can_trash === true : ownership.can_untrash === true);
