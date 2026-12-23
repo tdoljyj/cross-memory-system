@@ -67,7 +67,7 @@ function fixture(bytes = artifact()) {
   }];
   const descriptor = {
     schema_version: "clued.v15.oci-descriptor/1", digest, size: bytes.length,
-    media_type: "application/vnd.clued.local-rc.artifact.v1+json",
+    media_type: "application/vnd.whimwren.local-rc.artifact.v1+json",
     repository: "local/clued/kernel-next", reference: "local/clued/kernel-next@" + digest,
     retention_policy_id: "local-append-only", access_policy_id: "local-read-only", consumer_verified: true,
   };
