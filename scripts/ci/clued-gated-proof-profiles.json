@@ -9,7 +9,7 @@
       "purpose": "native617_free_entry_source_preparation",
       "registration_status": "PENDING_INDEPENDENT_SOURCE_REVIEW_HOST_NOT_QUALIFIED",
       "source_acceptance": null,
-      "source_sha256": "be79147d0e97840313cf68c0802c24eb19d3d1b312968004838df4b5dd3cc40a",
+      "source_sha256": "80cf1086e5423b1caec7ba7911643fbb18872bfeb490338a320a7a9639e95654",
       "source_yaml_lines": [
 "name: whimwren-native617-admission-dispatch",
 "run-name: admit ${{ inputs.workflow }} ${{ inputs.ref }} ${{ inputs.claim_id }}",
@@ -63,7 +63,7 @@
 "jobs:",
 "  admission-gate:",
 "    name: admission-gate",
-"    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]",
+"    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal]",
 "    timeout-minutes: 10",
 "    permissions:",
 "      actions: read",
@@ -95,7 +95,7 @@
 "    if: >-",
 "      needs.admission-gate.outputs.admitted == 'true' &&",
 "      (github.ref == 'refs/heads/main')",
-"    runs-on: [self-hosted, Linux, X64, clued, trust-internal, handover-native-control-once]",
+"    runs-on: [self-hosted, Linux, X64, whimwren, trust-internal, handover-native-control-once]",
 "    timeout-minutes: 5",
 "    environment: whimwren-admission",
 "    steps:",
@@ -135,7 +135,7 @@
 "          retention-days: 90",
 ""
       ],
-      "workflow_blob": "e680fa39e49324f6ba3b3a66347e596ff9f786b6",
+      "workflow_blob": "ea80846707900a19c30fd8a30aee26ba41b63ea8",
       "workflow_definition": {
         "jobs": {
           "admission-gate": {
@@ -155,7 +155,7 @@
               "self-hosted",
               "Linux",
               "X64",
-              "clued",
+              "whimwren",
               "pool-general",
               "trust-internal"
             ],
@@ -196,7 +196,7 @@
               "self-hosted",
               "Linux",
               "X64",
-              "clued",
+              "whimwren",
               "trust-internal",
               "handover-native-control-once"
             ],
@@ -304,7 +304,7 @@
       "purpose": "native617_free_entry_source_preparation",
       "registration_status": "PENDING_INDEPENDENT_SOURCE_REVIEW_HOST_NOT_QUALIFIED",
       "source_acceptance": null,
-      "source_sha256": "c42ab88ddb6e8f0774ec55cecf3507578870f8233d6ec11c09162212f3442d5f",
+      "source_sha256": "61c2d02f53372d5574923c76529e7f4982db55a2af480aa854f4f73512245968",
       "source_yaml_lines": [
 "# Candidate External2 Source: separate exact Source/Role acceptance required.",
 "# PR source-only success never qualifies actual publication/revocation.",
@@ -344,7 +344,7 @@
 "jobs:",
 "  admission-gate:",
 "    name: admission-gate",
-"    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]",
+"    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal]",
 "    timeout-minutes: 10",
 "    permissions:",
 "      actions: read",
@@ -380,7 +380,7 @@
 "        github.actor_id == '52366662' && github.triggering_actor == github.repository_owner) ||",
 "       (github.event_name == 'workflow_dispatch' &&",
 "        github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))",
-"    runs-on: [self-hosted, Linux, X64, clued, trust-internal, handover-native-task617-once]",
+"    runs-on: [self-hosted, Linux, X64, whimwren, trust-internal, handover-native-task617-once]",
 "    timeout-minutes: 25",
 "    environment: ${{ github.event_name == 'workflow_dispatch' && 'clued-admission' || 'clued-handover-source-only' }}",
 "    env:",
@@ -457,7 +457,7 @@
 "          retention-days: 30",
 ""
       ],
-      "workflow_blob": "689a1c5fcdbefa5353715f55e39c0fc08a9f5230",
+      "workflow_blob": "9ae1bd9ed4b84e1f119ef679c41ad6b58360718f",
       "workflow_definition": {
         "concurrency": {
           "cancel-in-progress": false,
@@ -481,7 +481,7 @@
               "self-hosted",
               "Linux",
               "X64",
-              "clued",
+              "whimwren",
               "pool-general",
               "trust-internal"
             ],
@@ -535,7 +535,7 @@
               "self-hosted",
               "Linux",
               "X64",
-              "clued",
+              "whimwren",
               "trust-internal",
               "handover-native-task617-once"
             ],
@@ -655,7 +655,7 @@
       "purpose": "native617_free_entry_source_preparation",
       "registration_status": "PENDING_INDEPENDENT_SOURCE_REVIEW_HOST_NOT_QUALIFIED",
       "source_acceptance": null,
-      "source_sha256": "5029ad99f0bcdd6ae06c76bd6b6c61149a765b2d445408a93f50a9a98c5659e5",
+      "source_sha256": "6e7fd9e211d4b6074f3d4c26e18f3f0b7aceef37294c48853f48a696d9ffc90b",
       "source_yaml_lines": [
 "# Candidate External2 idle Source; no App/PG/Clued secret, no readonly-purpose inheritance.",
 "# A PR that edits this file has its first attempt refused by the runner hook (hosted admission",
@@ -680,7 +680,7 @@
 "jobs:",
 "  admission-gate:",
 "    name: admission-gate",
-"    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]",
+"    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal]",
 "    timeout-minutes: 10",
 "    permissions:",
 "      actions: read",
@@ -716,7 +716,7 @@
 "        github.actor_id == '52366662' && github.triggering_actor == github.repository_owner) ||",
 "       (github.event_name == 'workflow_dispatch' &&",
 "        startsWith(github.ref, 'refs/heads/clued-handover-disposable-')))",
-"    runs-on: [self-hosted, Linux, X64, clued, trust-internal, handover-native-task617-once]",
+"    runs-on: [self-hosted, Linux, X64, whimwren, trust-internal, handover-native-task617-once]",
 "    timeout-minutes: 45",
 "    environment: clued-handover-source-only",
 "    permissions:",
@@ -742,7 +742,7 @@
 "          fi",
 ""
       ],
-      "workflow_blob": "ade9f16435b6426bad9d9752d5c92ef5bc3fc930",
+      "workflow_blob": "6a6dc0957dbadc3c3ce7fba9c38982eb6e575ac1",
       "workflow_definition": {
         "concurrency": {
           "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
@@ -766,7 +766,7 @@
               "self-hosted",
               "Linux",
               "X64",
-              "clued",
+              "whimwren",
               "pool-general",
               "trust-internal"
             ],
@@ -810,7 +810,7 @@
               "self-hosted",
               "Linux",
               "X64",
-              "clued",
+              "whimwren",
               "trust-internal",
               "handover-native-task617-once"
             ],

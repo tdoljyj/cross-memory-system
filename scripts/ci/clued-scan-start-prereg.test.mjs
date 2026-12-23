@@ -107,6 +107,23 @@ const B7_LABEL_SOURCES = [
 const B7_LABEL_GATE_SHA = 'a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15';
 // The only difference between each installed predecessor and its B7 Source: `clued` -> `whimwren` in a runs-on flow list.
 const b7LabelSwap = text => text.replace(/^(\s*runs-on: \[[^\]\n]*?, )clued(, [^\]\n]*\])$/gm, '$1whimwren$2');
+const b7LabelUnswap = text => text.replace(/^(\s*runs-on: \[[^\]\n]*?, )whimwren(, [^\]\n]*\])$/gm, '$1clued$2');
+// Whimwren 改名 B7: the three native617 pending Sources (both handover qualification workflows and the native617 dispatch)
+// moved to the whimwren runs-on label in place. Each is the workflow on disk; its prior generation is the same bytes with the
+// label spelled clued again.
+const B7_NATIVE617 = [
+  { file: '.github/workflows/whimwren-native617-admission-dispatch.yml', job: 'admit',
+    now: ['ea80846707900a19c30fd8a30aee26ba41b63ea8', '80cf1086e5423b1caec7ba7911643fbb18872bfeb490338a320a7a9639e95654', '78f119b6619fe4dc84627dc223012f009b2a0c4016c16dd4580fa92b686a6e92'],
+    prior: ['e680fa39e49324f6ba3b3a66347e596ff9f786b6', 'be79147d0e97840313cf68c0802c24eb19d3d1b312968004838df4b5dd3cc40a', '537f1d9eeda8e9f0dc969054df504ad97bf98eba9019e616bab129d9e52f9a9c'] },
+  { file: '.github/workflows/whimwren-handover-external-qualification.yml', job: 'qualify',
+    now: ['9ae1bd9ed4b84e1f119ef679c41ad6b58360718f', '61c2d02f53372d5574923c76529e7f4982db55a2af480aa854f4f73512245968', '6ba7aa09db5d3dd7789596ea5f2b59834397eac3f1f1be3d8438fca4ae948101'],
+    prior: ['689a1c5fcdbefa5353715f55e39c0fc08a9f5230', 'c42ab88ddb6e8f0774ec55cecf3507578870f8233d6ec11c09162212f3442d5f', 'a77530f06f94f08370d3fe759d31042687f4f34430d60849f520a2b0526d2ef9'] },
+  { file: '.github/workflows/whimwren-handover-disposable-idle.yml', job: 'disposable-idle',
+    now: ['6a6dc0957dbadc3c3ce7fba9c38982eb6e575ac1', '6e7fd9e211d4b6074f3d4c26e18f3f0b7aceef37294c48853f48a696d9ffc90b', 'e31cc0b8c2372d6f9775db17c8f7309d848d02bd56b35ec8319ce945083a45ec'],
+    prior: ['ade9f16435b6426bad9d9752d5c92ef5bc3fc930', '5029ad99f0bcdd6ae06c76bd6b6c61149a765b2d445408a93f50a9a98c5659e5', 'd6dce50d38f3a75a290776243f8065ad69cbfd4fa68327f75a8ce3055965fd3d'] },
+];
+// The workflow on disk as it was before B7 moved it to the whimwren label (the history blocks below bind to these bytes).
+const preB7 = file => b7LabelUnswap(fs.readFileSync(new URL(file, ROOT), 'utf8'));
 function parseYaml(text) {
   assert.equal(require('yaml/package.json').version, '2.9.0', 'the registration parser is lockfile-pinned');
   const doc = yaml.parseDocument(text, { version: '1.2', uniqueKeys: true, strict: true, merge: false });
@@ -209,6 +226,31 @@ async function findings(row, headText, baseText = source(row.file, row.before), 
 
 test('the integrated candidate uses exactly the two preregistered workflow bytes and preserves the prior catalogue', () => {
   const profileBefore = structuredClone(profiles), rolesBefore = structuredClone(roleSpecs);
+  // Whimwren 改名 B7: bind each native617 pending Source to the workflow on disk, then project it back to its clued-label
+  // generation (whole Source, parsed definition and the one FullRole) for the history blocks below.
+  for (const row of B7_NATIVE617) {
+    const disk = fs.readFileSync(new URL(row.file, ROOT), 'utf8'), prior = b7LabelUnswap(disk);
+    assert.notEqual(prior, disk, row.file); assert.equal(b7LabelSwap(prior), disk, row.file);
+    assert.doesNotMatch(disk, /^\s*runs-on: .*\bclued\b/m, row.file);
+    const [entry, ...extraEntry] = profileBefore.native617_pending_sources.filter(x => x.file === row.file);
+    const [roleEntry, ...extraRole] = rolesBefore.native617_pending_sources.filter(x => x.file === row.file);
+    assert.deepEqual([extraEntry.length, extraRole.length], [0, 0], row.file);
+    assert.equal(entry.source_yaml, disk, row.file);
+    assert.deepEqual([entry.workflow_blob, entry.source_sha256], row.now.slice(0, 2), row.file);
+    assert.deepEqual([workflowBlob(disk), sha256Hex(disk)], row.now.slice(0, 2), row.file);
+    assert.equal(roleEntry.workflow_blob, row.now[0], row.file);
+    const [role, ...extraRoles] = roleEntry.roles;
+    assert.deepEqual([extraRoles.length, role.job_id, role.definition_sha256], [0, row.job, row.now[2]], row.file);
+    assert.deepEqual(entry.workflow_definition, parseYaml(disk), row.file);
+    const unswap = def => { def['runs-on'] = def['runs-on'].map(label => label === 'whimwren' ? 'clued' : label); };
+    for (const job of Object.values(entry.workflow_definition.jobs)) unswap(job);
+    unswap(role.definition);
+    assert.deepEqual(entry.workflow_definition, parseYaml(prior), row.file);
+    assert.deepEqual(role.definition, entry.workflow_definition.jobs[row.job], row.file);
+    assert.deepEqual([workflowBlob(prior), sha256Hex(prior), roleDefinitionDigest(role.definition)], row.prior, row.file);
+    Object.assign(entry, { workflow_blob: row.prior[0], source_sha256: row.prior[1], source_yaml: prior });
+    roleEntry.workflow_blob = row.prior[0]; role.definition_sha256 = row.prior[2];
+  }
   // Whimwren 改名 B7: each later Source is the workflow on disk, recompiles with the locked parser and is its registered
   // predecessor with only the runs-on label swapped; strip it first.
   for (const row of B7_LABEL_SOURCES) {
@@ -270,7 +312,7 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
       const B43_BLOB = '31402660be7284870384fa1ee95999b51c6d8219';
       const B43_SHA = '643a79e1658f03eaaada364a98012b9acabecf86aeb0e0d4e1f7281f63098a5e';
       const B43_ADMIT = '9cfb9fb59855803c42ba4f554be031265e86425eadc1d2ecdbda74fb1e5c2467';
-      assert.equal(workflowBlob(fs.readFileSync(new URL(DISPATCH, ROOT), 'utf8')), SWITCH_BLOB);
+      assert.equal(workflowBlob(preB7(DISPATCH)), SWITCH_BLOB);
       assert.equal(entry.workflow_blob, SWITCH_BLOB); assert.equal(roleEntry.workflow_blob, SWITCH_BLOB);
       assert.equal(workflowBlob(entry.source_yaml), SWITCH_BLOB); assert.equal(sha256Hex(entry.source_yaml), SWITCH_SHA);
       assert.equal(entry.source_sha256, SWITCH_SHA);
@@ -431,7 +473,7 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
     const roles = rolesBefore.native617_pending_sources.filter(x => x.file === file);
     assert.equal(pending.length, 1); assert.equal(roles.length, 1);
     // B4-3 renamed the file on disk; its bytes are unchanged (the B4-3 block above re-keyed this entry back).
-    const [entry] = pending, active = fs.readFileSync(new URL('.github/workflows/whimwren-handover-disposable-idle.yml', ROOT), 'utf8');
+    const [entry] = pending, active = preB7('.github/workflows/whimwren-handover-disposable-idle.yml');
     assert.equal(entry.workflow_blob, NOW.blob); assert.equal(roles[0].workflow_blob, NOW.blob);
     assert.equal(workflowBlob(active), NOW.blob); assert.equal(sha256Hex(active), NOW.sha256);
     assert.equal(entry.source_sha256, NOW.sha256); assert.equal(entry.source_yaml, active);

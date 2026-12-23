@@ -757,7 +757,7 @@ class Native617MigrationTests(unittest.TestCase):
             self.assertIn("handover-native-", text)
             self.assertIn("node scripts/ci/clued-handover-native-entry.mjs --check", text)
             # Restoring the original hosted primary is prohibited after migration.
-            route = ("[self-hosted, Linux, X64, clued, trust-internal, "
+            route = ("[self-hosted, Linux, X64, whimwren, trust-internal, "
                      + ("handover-native-control-once" if primary == "admit"
                         else "handover-native-task617-once") + "]")
             restored = text.replace("runs-on: " + route, "runs-on: ubuntu-24.04")

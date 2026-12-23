@@ -1584,6 +1584,7 @@ test("gate guard: every gated workflow on this branch passes and uses a listed g
     const text = fs.readFileSync(path.join(ROOT, ".github", "workflows", name), "utf8");
     assert.deepEqual(gateFindings(text, text), [], name);
     const gateJob = workflowJobs(text).find((job) => job.name === "admission-gate");
+    assert.ok(gateJobRegistered(gateJob.lines), name);
     assert.ok(GATE_JOB_SHA256.has(sha256Hex(asRegisteredGateLabel(gateJob.lines.join("\n")))), name);
     // The gate runs the base branch's script, not the PR's.
     assert.match(gateJob.lines.join("\n"), /ref: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.event\.repository\.default_branch \}\}/);

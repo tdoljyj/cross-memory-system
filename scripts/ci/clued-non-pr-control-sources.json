@@ -363,7 +363,7 @@
             "self-hosted",
             "Linux",
             "X64",
-            "clued",
+            "whimwren",
             "pool-general",
             "trust-internal"
           ],
@@ -395,7 +395,7 @@
           ],
           "timeout-minutes": 10
         },
-        "definition_sha256": "a38d818cac3e095f0747700e9d206a65a395c3af97728f3230743748b548a1bd",
+        "definition_sha256": "0cc0168ec0b27c6343dc08fd1d1ba67d9beac34ae68b6898f2f7b0592c1824a9",
         "job_id": "admission-gate"
       },
       {
@@ -408,7 +408,7 @@
             "self-hosted",
             "Linux",
             "X64",
-            "clued",
+            "whimwren",
             "trust-internal",
             "handover-native-control-once"
           ],
@@ -466,7 +466,7 @@
           ],
           "timeout-minutes": 5
         },
-        "definition_sha256": "537f1d9eeda8e9f0dc969054df504ad97bf98eba9019e616bab129d9e52f9a9c",
+        "definition_sha256": "78f119b6619fe4dc84627dc223012f009b2a0c4016c16dd4580fa92b686a6e92",
         "job_id": "admit"
       }
     ],
@@ -1804,7 +1804,7 @@
     },
     ".github/workflows/whimwren-native617-admission-dispatch.yml": {
       "family": "disabled_native617_dispatch",
-      "source_sha256": "be79147d0e97840313cf68c0802c24eb19d3d1b312968004838df4b5dd3cc40a",
+      "source_sha256": "80cf1086e5423b1caec7ba7911643fbb18872bfeb490338a320a7a9639e95654",
       "source_yaml_lines": [
         "name: whimwren-native617-admission-dispatch",
         "run-name: admit ${{ inputs.workflow }} ${{ inputs.ref }} ${{ inputs.claim_id }}",
@@ -1858,7 +1858,7 @@
         "jobs:",
         "  admission-gate:",
         "    name: admission-gate",
-        "    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]",
+        "    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal]",
         "    timeout-minutes: 10",
         "    permissions:",
         "      actions: read",
@@ -1890,7 +1890,7 @@
         "    if: >-",
         "      needs.admission-gate.outputs.admitted == 'true' &&",
         "      (github.ref == 'refs/heads/main')",
-        "    runs-on: [self-hosted, Linux, X64, clued, trust-internal, handover-native-control-once]",
+        "    runs-on: [self-hosted, Linux, X64, whimwren, trust-internal, handover-native-control-once]",
         "    timeout-minutes: 5",
         "    environment: whimwren-admission",
         "    steps:",
@@ -1930,7 +1930,7 @@
         "          retention-days: 90",
         ""
       ],
-      "workflow_blob": "e680fa39e49324f6ba3b3a66347e596ff9f786b6",
+      "workflow_blob": "ea80846707900a19c30fd8a30aee26ba41b63ea8",
       "workflow_definition": {
         "jobs": {
           "admission-gate": {
@@ -1950,7 +1950,7 @@
               "self-hosted",
               "Linux",
               "X64",
-              "clued",
+              "whimwren",
               "pool-general",
               "trust-internal"
             ],
@@ -1991,7 +1991,7 @@
               "self-hosted",
               "Linux",
               "X64",
-              "clued",
+              "whimwren",
               "trust-internal",
               "handover-native-control-once"
             ],
@@ -2092,7 +2092,7 @@
         },
         "run-name": "admit ${{ inputs.workflow }} ${{ inputs.ref }} ${{ inputs.claim_id }}"
       },
-      "workflow_definition_sha256": "342b8141e2afc133ce321cb06b77744f2c52d738560ccd6ea54e16e49dd12218"
+      "workflow_definition_sha256": "bc1f00ffc96caec49140f06026a83f588ab5f0c8ad154ec58f8536ddf2f64675"
     },
     ".github/workflows/whimwren-runner-isolation-probe.yml": {
       "family": "runner_isolation_probe",
