@@ -890,6 +890,57 @@ const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze([
         "definition_sha256": "8c956fe1951f6171c904392fcc0dd706c21a23782fdaa3d709ed31ea36033fcf"
       }
     ]
+  },
+  {
+    "file": ".github/workflows/information-flow-e2e.yml",
+    "predecessor_blob": "e92668850d704659d94974bd1a09f8de532648f7",
+    "candidate_blob": "5d46d256ee9a63594b1c7e624bfb4049ef6ad230",
+    "candidate_sha256": "0f89704d62a4706f80687f3b6846607bf645c96bf693941d0a3639a6b0265175",
+    "gate_sha256": "a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15",
+    "roles": [
+      {
+        "job_id": "e2e-trusted-self-hosted",
+        "definition_sha256": "269972f0a958ed2bfec1b9198cf1959198a4229eff9fb48ace395fc9cf8a3b94"
+      },
+      {
+        "job_id": "e2e-untrusted-hosted",
+        "definition_sha256": "c5c19dcff6273c63d32fb6f3f06f1dd3ca49ffc0ac7727fce1184923815942be"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/public-mcp-behavior.yml",
+    "predecessor_blob": "5a195fab7a261032b0d0db6b23000a8f83da2315",
+    "candidate_blob": "491cd992ff9af50b9719f3223c9c1dc766fdf79c",
+    "candidate_sha256": "063bf1e4becc2c262f56b878e6f07dea52f408a11c6fb5157bb379c9cf9849f1",
+    "gate_sha256": "a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15",
+    "roles": [
+      {
+        "job_id": "trusted-self-hosted",
+        "definition_sha256": "1955d3eb0046f9d4a01a1593458937e1af421603c54155f0aa720e83b1817405"
+      },
+      {
+        "job_id": "untrusted-hosted",
+        "definition_sha256": "3ab59bf3f6e283edced790b12e9319f6849bf0164d6335197b7e9b9379728325"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/public-mcp-protocol.yml",
+    "predecessor_blob": "eafe179711b488aa38b5087b1b0f78df295134b3",
+    "candidate_blob": "22ad7cb87dc883511795767dc150734f282e3581",
+    "candidate_sha256": "b58b17a892e9772e143d33a716f4a932ad0ff220aa73cc615142463bd95c13ce",
+    "gate_sha256": "a998b5fbc442f3dbec9455afdd0b2a79792aedce62ef7f4d07387686fe91ed15",
+    "roles": [
+      {
+        "job_id": "trusted-self-hosted",
+        "definition_sha256": "bf4ce1e742b2a8a3eac070c1775b4ce38775608c9ce46494dc99a5d40bad5c73"
+      },
+      {
+        "job_id": "untrusted-hosted",
+        "definition_sha256": "8c956fe1951f6171c904392fcc0dd706c21a23782fdaa3d709ed31ea36033fcf"
+      }
+    ]
   }
 ]);
 const bootstrapOrdinarySame=(a,b)=>roleDefinitionDigest(a)===roleDefinitionDigest(b);
