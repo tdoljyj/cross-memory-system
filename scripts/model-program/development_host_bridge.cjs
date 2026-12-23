@@ -4,6 +4,8 @@
 // A fixed child composition is available only with separately admitted pins.
 // No Profile issuance, permission or generic command is exposed.
 const SCHEMA = 'clued.development-currentness-channel/1';
+// B8 新旧并存（Whimwren 改名）：写侧照旧写 SCHEMA 旧名，读侧也认 whimwren. 新名。
+const SCHEMAS = Object.freeze([SCHEMA, 'whimwren.development-currentness-channel/1']);
 const MAX_FRAME_BYTES = 32768;
 const PHASES = new Set(['preflight','before_observation_open','observation_opened','consume',
   'before_start','before_resume','running','before_result']);
@@ -31,11 +33,11 @@ function makeDevelopmentHostBridge({reader,bound}) {
     busy=true;
     try {
       need(request && Object.keys(request).sort().join(',')==='binding,id,phase,schema,sequence', 'FRAME_FIELDS');
-      need(request.schema===SCHEMA && typeof request.id==='string' && /^[0-9a-f]{32}$/.test(request.id)
+      need(SCHEMAS.includes(request.schema) && typeof request.id==='string' && /^[0-9a-f]{32}$/.test(request.id)
         && request.sequence===sequence+1 && request.sequence<=4096 && PHASES.has(request.phase), 'FRAME_IDENTITY_OR_REPLAY');
       need(stable(request.binding)===seal, 'CAPTURED_BINDING_DRIFT');
       sequence=request.sequence;
-      const base={schema:SCHEMA,id:request.id,sequence,phase:request.phase};
+      const base={schema:request.schema,id:request.id,sequence,phase:request.phase};
       try {
         // The real reader revalidates its own exact issued pins. Child-supplied
         // content never changes the captured binding passed to that reader.
@@ -136,7 +138,7 @@ async function runFixedDevelopmentChild({tools,ownerCapture,issued,sessionRef,bo
   const policy=budgetPolicy(bootstrap?.plan || {});
   need(bootstrap?.plan?.development_budget_class===issued?.budget?.development_budget_class,
     'ISSUED_BUDGET_CLASS');
-  need(bootstrap?.schema==='clued.fixed-development-child-bootstrap/1'
+  need(['clued.fixed-development-child-bootstrap/1','whimwren.fixed-development-child-bootstrap/1'].includes(bootstrap?.schema)
     && typeof bootstrap.remaining_seconds==='number' && Number.isFinite(bootstrap.remaining_seconds)
     && bootstrap.remaining_seconds>0 && bootstrap.remaining_seconds<=policy.control, 'BOOTSTRAP');
   const frozen=JSON.parse(stable(bootstrap));
