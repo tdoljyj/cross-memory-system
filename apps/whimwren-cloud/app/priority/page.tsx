@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { type Session } from "@supabase/supabase-js";
 import { supabase } from "../supabase-browser";
+import { PROFILE_FACT_LABEL } from "../../lib/scope-names";
 import "../contexts/contexts.css";
 import "../confirm/owner.css";
 
@@ -33,7 +34,7 @@ const MESSAGES: Record<string, string> = {
   custom_priority_record_not_found: "找不到这一条，可能已被删除，请刷新。",
   custom_priority_input_invalid: "请填 0 到 100 之间的整数（0 表示不设）。",
 };
-const TYPES: Record<string, string> = { task: "任务", decision: "决定", state: "状态", note: "笔记", profile_fact: "个人信息" };
+const TYPES: Record<string, string> = { task: "任务", decision: "决定", state: "状态", note: "笔记", profile_fact: PROFILE_FACT_LABEL.zh };
 class RequestFailure extends Error { constructor(message: string, readonly code = "") { super(message); } }
 
 async function rpc(name: string, input: Json): Promise<Json> {

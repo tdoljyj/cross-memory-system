@@ -1,6 +1,7 @@
 "use client";
 import { ACTION_LABELS, ALL_PROJECTS, OPERATION_LABELS, authorizationDisplayOrder, availablePresets, isAllContexts, isMacro, resourceGroups, resourceKey, resourceTitle,
   type OperationPreset, type Resource, type Selection } from "./context-authorization";
+import { isNamedScope, scopeDescription, scopeName } from "./scope-names";
 
 export default function ContextAuthorizationControls({ rows, selected, preset, range, custom, busy, notice, allowLegacyProjectPolicy = false, onRange, onPreset, onResource, onAction }: {
   rows: Resource[]; selected: Selection; preset: OperationPreset; range: "all" | "specified"; custom: boolean; busy: boolean; notice?: string;
@@ -15,12 +16,12 @@ export default function ContextAuthorizationControls({ rows, selected, preset, r
     <fieldset className="oauth-range" disabled={busy}><legend>范围</legend>
       {macro && <label><input type="radio" name="context-range" checked={range === "all"} onChange={() => onRange("all")} />全部上下文（含以后新建的）</label>}
       <label><input type="radio" name="context-range" checked={range === "specified"} onChange={() => onRange("specified")} />指定范围</label>
-      {range === "all" && <p>包含个人资料、个人记录及全部自有项目的正式记录和上下文，以后新建的自有项目与上下文也自动包含；共享或受邀资源需单独选择。</p>}
+      {range === "all" && <p>包含{scopeName("profile")}、{scopeName("global")}及全部自有项目的正式记录和上下文，以后新建的自有项目与上下文也自动包含；共享或受邀资源需单独选择。</p>}
       {range === "specified" && <><p>{rows.some(row => row.resource_id === ALL_PROJECTS && (selected[resourceKey(row)] || []).length) ? "原自有项目正式记录策略仍包含未来项目；它不包含项目用途上下文，属于自定义范围。" : "只授权勾选的具体资源和环境，不包含未来新建资源。"}</p>{resourceGroups(rows).map(group => <section key={group.key}>
-        <h3>{group.name}</h3>{group.rows.map(row => <label key={resourceKey(row)} className="oauth-project-choice">
+        <h3>{group.name}</h3>{group.rows.map(row => <div key={resourceKey(row)}><label className="oauth-project-choice">
           <input type="checkbox" checked={(selected[resourceKey(row)] || []).length > 0} onChange={event => onResource(row, event.target.checked)} />
           {row.resource_kind === "scope" && row.resource_id.startsWith("project:") ? "项目正式记录" : resourceTitle(row)}
-        </label>)}
+        </label>{row.resource_kind === "scope" && <p className="oauth-copy">{scopeDescription(isNamedScope(row.resource_id) ? row.resource_id : "project")}</p>}</div>)}
       </section>)}</>}
     </fieldset>
     <h2 style={{ fontSize: 18 }}>操作权限</h2><div className="oauth-role-list">{options.map(value => <button key={value} type="button" disabled={busy}
