@@ -92,14 +92,15 @@ if v_operation='merge' then
   if p_input ? 'merge_reason'
     and char_length(btrim(coalesce(p_input->>'merge_reason',''))) not between 1 and 500 then
     raise exception 'invalid_merge_reason' using errcode='22023'; end if;
-  if lower(p_input->>'target_project_id')=lower(coalesce(p_input->>'canonical_project_id','')) then
-    raise exception 'merge_same_project' using errcode='22023'; end if;
 end if;$r$);
 
 select pg_temp.project_delmerge_patch('whimwren_private.project_mutation_core_v2(uuid,uuid,jsonb,text)',
   $a$v_base:=(p_input->>'base_version')::bigint;$a$,
   $r$v_base:=(p_input->>'base_version')::bigint;
 if v_operation='merge' then
+  -- Compared as uuid, after v_id is parsed: any accepted spelling of the source id is the same Project.
+  if (p_input->>'target_project_id')::uuid=v_id then
+    raise exception 'merge_same_project' using errcode='22023'; end if;
   perform 1 from public.whimwren_projects where user_id=p_user_id
     and id in (v_id,(p_input->>'target_project_id')::uuid) order by id for update;
 end if;$r$);
@@ -113,6 +114,12 @@ if v_operation in ('delete','merge') and exists(
   select 1 from whimwren_private.ci_nodes_v1 n where n.user_id=p_user_id
     and n.project_id=v_project.id and n.state not in ('retired','revoked')) then
   raise exception 'project_has_active_ci' using errcode='55000'; end if;
+-- A repository registration is permanent, one per repository, and only an unmerged Project can use it:
+-- merging the registering Project away would leave that repository unable to be bound again.
+if v_operation='merge' and exists(
+  select 1 from whimwren_private.ci_quota_counters_v1 q where q.user_id=p_user_id
+    and q.project_id=v_project.id and q.row_kind='repo_registration') then
+  raise exception 'project_has_ci_repository' using errcode='55000'; end if;
 if v_operation='merge' then
   return whimwren_private.project_merge_apply_v1(p_user_id,p_binding_id,p_input,v_receipt,v_project);
 end if;$r$);

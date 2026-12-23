@@ -985,6 +985,62 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
         await committed(command('delete', source, 1));
       });
 
+      const registerRepository = (projectId, repositoryId) => admin.query(`insert into whimwren_private.ci_quota_counters_v1(
+          user_id,project_id,row_kind,metric,subject_key,unit_key,amount,repository_id,repository_name,accepted_ref)
+          values($1,$2,'repo_registration','repository',$3,'registration',0,$4,'fixture/repository','refs/heads/main')`,
+      [owner, projectId, 'repo:' + repositoryId, repositoryId]);
+
+      await s.test('a Project with a CI repository registration cannot be merged away', async () => {
+        const source = await make(), target = await make();
+        await registerRepository(source, 7001);
+        await rejects(merge(source, 1, target, 1), /^project_has_ci_repository$/, source, target);
+      });
+
+      await s.test('a Project with a CI repository registration can still be deleted, or receive a merge', async () => {
+        const registered = await make(), source = await make();
+        await registerRepository(registered, 7002);
+        await committed(merge(source, 1, registered, 1));
+        await committed(command('delete', registered, 2));
+        await committed(command('restore', registered, 3));
+      });
+
+      await s.test('a self merge is refused however the source id is written', async () => {
+        const id = await make();
+        const self = { target_project_id: id, target_base_version: 1 };
+        for (const written of [id.replaceAll('-', ''), id.replaceAll('-', '').toUpperCase(), '{' + id + '}'])
+          await rejects(command('merge', written, 1, self), /^merge_same_project$/, id);
+        const malformed = await mutate(command('merge', 'not-a-uuid', 1, self)).catch((error) => ({ message: error.message }));
+        assert.notEqual(malformed.status, 'committed');
+        assert.match(JSON.stringify(malformed), /invalid input syntax for type uuid/);
+      });
+
+      await s.test('another user Project is not found as the source of delete or merge', async () => {
+        const foreign = await make({ user: stranger }), target = await make();
+        await rejects(command('delete', foreign, 1), /^project_not_found$/, foreign);
+        await rejects(merge(foreign, 1, target, 1), /^project_not_found$/, foreign, target);
+      });
+
+      await s.test('a connection authorized only for the target does not see the source records', async () => {
+        const source = await make(), target = await make();
+        const written = async (projectId) => {
+          const result = await note(projectId);
+          assert.equal(result.status, 'committed', JSON.stringify(result));
+          return result.target_refs[0].id;
+        };
+        const sourceNote = await written(source), targetNote = await written(target);
+        await committed(merge(source, 1, target, 1));
+        const token = hash();
+        await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+          values($1,'synthetic','target only fixture',$2,array['context:read'],$3)`, [owner, token, [`project:${target}`]]);
+        const gateway = server.getPgClient(); clients.push(gateway); await gateway.connect();
+        const list = (projectId) => workerGatewayRpc(gateway, 'whimwren_record_list', token,
+          { level: 'project', project_id: projectId, record_type: 'note', limit: 200 });
+        const seen = JSON.stringify(await list(target));
+        assert.ok(seen.includes(targetNote), seen);
+        assert.equal(seen.includes(sourceNote), false, seen);
+        await assert.rejects(list(source), /binding_not_authorized/);
+      });
+
       await s.test('crossed concurrent merges commit exactly once without deadlock', async () => {
         const a = await make(), b = await make();
         const connect = async () => {
