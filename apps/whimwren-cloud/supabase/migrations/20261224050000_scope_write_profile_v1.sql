@@ -87,6 +87,12 @@ $a$,
   $r$declare v_input jsonb; v_result jsonb; v_error text; v_scope text:=whimwren_private.ci_notice_scope_v1(p_owner);
 begin
   if v_scope is null then
+    -- Most callers drop the outcome, so the receipt keeps the code. A receipt that refuses changes must not stop them.
+    begin
+      update public.whimwren_audit_receipts set metadata=metadata||jsonb_build_object('notice_error_code','ci_notice_project_missing')
+        where id=p_receipt and user_id=p_owner;
+    exception when others then null;
+    end;
     return jsonb_build_object('status','failed','error_code','ci_notice_project_missing'); end if;
 $r$);
 select pg_temp.scope_write_patch('whimwren_private.ci_failover_note_v1(uuid,uuid,text,text,text)',

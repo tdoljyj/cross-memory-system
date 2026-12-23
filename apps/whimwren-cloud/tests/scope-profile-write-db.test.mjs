@@ -174,13 +174,16 @@ test('profile scope writes', async (t) => {
     });
 
     await t.test('a move needs write on the source scope for old and new connections', async () => {
-      const id = await create(both, project, 'note', { note_kind: 'log' });
       const itemized = await connection('Target only', { global: rw });
       const old = await connection('Old, target only', null);
       await admin.query(`update public.whimwren_agent_bindings set context_keys=array['global'] where id=$1`, [old.id]);
-      for (const who of [itemized, old]) await refused(move(who, id, 'global'), 'source scope write is missing');
-      assert.equal((await row(id)).canonical_scope, project);
-      assert.equal((await move(both, id, 'global')).status, 'committed');
+      const after = {};
+      for (const [name, who] of Object.entries({ itemized, old, both })) {
+        const id = await create(both, project, 'note', { note_kind: 'log' });
+        const code = await move(who, id, 'global').then((result) => result.status, (error) => error.code);
+        after[name] = [code, (await row(id)).canonical_scope];
+      }
+      assert.deepEqual(after, { itemized: ['42501', project], old: ['42501', project], both: ['committed', 'global'] });
     });
 
     await t.test('MTPE refuses a connection that may not read profile once profile has records', async () => {
@@ -260,19 +263,26 @@ test('profile scope writes', async (t) => {
     });
 
     await t.test('a CI notice goes to the configured project, or reports the missing setting', async () => {
-      const notice = async () => (await admin.query(`select whimwren_private.ci_failover_note_v1($1,$2,'fixture','Notice','Text') v`,
-        [userId, uuid()])).rows[0].v;
+      const alert = async (reason) => (await admin.query(`select whimwren_private.ci_failover_alert_v1($1,'fixture',$2,'{}') id`,
+        [userId, reason])).rows[0].id;
+      const notice = async (receipt) => (await admin.query(`select whimwren_private.ci_failover_note_v1($1,$2,'fixture','Notice','Text') v`,
+        [userId, receipt])).rows[0].v;
+      const noticeError = async (receipt) => (await admin.query(`select metadata->>'notice_error_code' v
+        from public.whimwren_audit_receipts where id=$1`, [receipt])).rows[0].v;
+      const [missing, configured] = [await alert('missing'), await alert('configured')];
       const before = await recordCount();
-      assert.deepEqual(await notice(), { status: 'failed', error_code: 'ci_notice_project_missing' });
+      assert.deepEqual(await notice(missing), { status: 'failed', error_code: 'ci_notice_project_missing' });
+      assert.equal(await noticeError(missing), 'ci_notice_project_missing', 'the receipt keeps the code');
       assert.equal(await recordCount(), before);
       const daily0 = await recordCount('global');
       const noticeProject = '0597aa60-9b98-4da6-a4ab-63d7705b632f'; // the one ci_notice_scope_v1 names
       await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,
       certainty_status,confirmed_at,lifecycle_status) values($1,$2,'CI notices','ci notices',$3,'confirmed',now(),'active')`,
       [noticeProject, userId, `project:${noticeProject}`]);
-      const written = await notice();
+      const written = await notice(configured);
       assert.equal(written.status, 'committed', JSON.stringify(written));
       assert.equal((await row(written.note_id)).canonical_scope, `project:${noticeProject}`);
+      assert.equal(await noticeError(configured), null);
       assert.equal(await recordCount('global'), daily0, 'nothing new in the daily scope');
     });
   } finally {
