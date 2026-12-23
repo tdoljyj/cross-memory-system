@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { type Session } from "@supabase/supabase-js";
@@ -50,7 +50,7 @@ async function read(input: Json): Promise<Board> {
   return { kind: "ok", name: String(value.project.name ?? ""), columns: parseColumns(value.columns) };
 }
 
-export default function BoardPage() {
+function ProjectBoard() {
   const project = useSearchParams().get("project");
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
@@ -162,4 +162,12 @@ export default function BoardPage() {
       {body()}
     </>}
   </main>;
+}
+
+export default function BoardPage() {
+  return (
+    <Suspense fallback={<main className="context-page owner-confirm board-page"><header><Link href="/">Whimwren</Link> <Link href="/projects">&lt; 全部项目</Link></header><p role="status">正在读取…</p></main>}>
+      <ProjectBoard />
+    </Suspense>
+  );
 }
