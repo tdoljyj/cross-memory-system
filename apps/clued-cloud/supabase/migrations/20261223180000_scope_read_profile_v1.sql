@@ -2,6 +2,8 @@
 -- The profile scope becomes readable where the design says so, and only by an explicit authorization entry:
 -- context_keys='*' or a null read-scope list never grants it. No authorization entry is changed here.
 -- Current bodies are patched at exact anchors, so a drifted body stops the migration.
+-- Give up rather than queue behind a long statement and block every reader.
+set local lock_timeout='5s';
 alter table public.whimwren_memories add column content_changed_at timestamptz;
 -- The backfill must not create history, receipts or version changes, so row triggers are off for it.
 do $do$
@@ -46,15 +48,46 @@ language sql stable security definer set search_path='' as $$
     and coalesce('read'=any(whimwren_private.authorization_effective_no_lock_v2(p_binding,'scope','profile','canonical')),false)
 $$;
 
+-- Standing profile facts joined the decision-only lookup, which the decision-only partial index cannot serve.
+create index whimwren_memories_active_standing_scope_idx
+  on public.whimwren_memories(user_id,canonical_scope,updated_at desc)
+  where record_schema_version is not null and record_type in ('decision','profile_fact') and lifecycle_status='active';
+
+-- The record ids found in a text that are in the profile scope now; looked up by primary key.
+create function whimwren_private.profile_record_ids_v1(p_user_id uuid,p_text text) returns uuid[]
+language sql stable security definer set search_path='' as $$
+  select coalesce(array_agg(m.id),'{}') from public.whimwren_memories m
+   where m.user_id=p_user_id and coalesce(m.canonical_scope,m.scope)='profile'
+     and m.id=any(array(select distinct x[1]::uuid from regexp_matches(coalesce(p_text,''),
+       '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})','g') x))
+$$;
+
 -- True when the record named by the id, or any record named in the target refs, is in the profile scope now.
 create function whimwren_private.references_profile_record_v1(p_user_id uuid,p_record_id text,p_target_refs jsonb)
 returns boolean language sql stable security definer set search_path='' as $$
-  select exists(select 1 from public.whimwren_memories m
-    where m.user_id=p_user_id and coalesce(m.canonical_scope,m.scope)='profile'
-      and (m.id::text=lower(p_record_id) or m.id::text in (
-        select lower(t->>'id') from jsonb_array_elements(case when jsonb_typeof(p_target_refs)='array'
-          then p_target_refs else '[]'::jsonb end) t where t->>'kind'='record')))
+  select case when p_record_id is null and coalesce(p_target_refs,'[]'::jsonb)='[]'::jsonb then false
+    else cardinality(whimwren_private.profile_record_ids_v1(p_user_id,concat_ws(' ',p_record_id,
+      (select string_agg(t->>'id',' ') from jsonb_array_elements(case when jsonb_typeof(p_target_refs)='array'
+        then p_target_refs else '[]'::jsonb end) t where t->>'kind'='record'))))>0 end
 $$;
+
+-- Replaces every object, list item or keyed value that names one of the ids.
+create function whimwren_private.withhold_named_records_v1(p_value jsonb,p_ids uuid[]) returns jsonb
+language plpgsql immutable set search_path='' as $$
+declare v_mark constant jsonb:='{"withheld":"profile_not_authorized"}'; v_names text:=array_to_string(p_ids,'|');
+begin
+  if v_names='' or p_value::text !~* v_names then return p_value; end if;
+  if jsonb_typeof(p_value)='array' then
+    return (select jsonb_agg(whimwren_private.withhold_named_records_v1(x,p_ids) order by n)
+      from jsonb_array_elements(p_value) with ordinality a(x,n));
+  elsif jsonb_typeof(p_value)='object' then
+    if exists(select 1 from jsonb_each(p_value) e where jsonb_typeof(e.value)='string' and e.value::text ~* v_names) then
+      return v_mark; end if;
+    return (select jsonb_object_agg(e.key,case when e.key ~* v_names then v_mark
+      else whimwren_private.withhold_named_records_v1(e.value,p_ids) end) from jsonb_each(p_value) e);
+  end if;
+  return v_mark;
+end $$;
 
 create function whimwren_private.withhold_profile_log_rows_v1(p_user_id uuid,p_result jsonb) returns jsonb
 language sql stable security definer set search_path='' as $$
@@ -67,7 +100,8 @@ language sql stable security definer set search_path='' as $$
 $$;
 
 revoke all on function whimwren_private.record_content_changed_at_v1(),whimwren_private.profile_read_allowed_v1(uuid),
-  whimwren_private.references_profile_record_v1(uuid,text,jsonb),
+  whimwren_private.profile_record_ids_v1(uuid,text),whimwren_private.references_profile_record_v1(uuid,text,jsonb),
+  whimwren_private.withhold_named_records_v1(jsonb,uuid[]),
   whimwren_private.withhold_profile_log_rows_v1(uuid,jsonb) from public,anon,authenticated,service_role;
 
 create function pg_temp.scope_read_patch(sig text,anchor text,replacement text,expected integer default 1) returns void
@@ -202,6 +236,11 @@ select pg_temp.scope_read_patch('public.whimwren_mcp_restore_before_project_acce
   $r$'active_constraints',v_constraints,'authority_conflicts',v_conflicts,
     'unread_scopes',case when v_can_read_profile then '[]'::jsonb else '["profile"]'::jsonb end,$r$);
 
+select pg_temp.scope_read_patch('public.whimwren_mcp_restore_before_project_access_v13(text,jsonb)',
+  $a$'snapshot',coalesce(v_checkpoint.snapshot,'{}'::jsonb),$a$,
+  $r$'snapshot',case when v_can_read_profile then coalesce(v_checkpoint.snapshot,'{}'::jsonb) else whimwren_private.withhold_named_records_v1(coalesce(v_checkpoint.snapshot,'{}'::jsonb),
+        whimwren_private.profile_record_ids_v1(v_binding.user_id,(coalesce(v_checkpoint.snapshot,'{}'::jsonb))::text)) end,$r$);
+
 -- Renewal of a session.
 
 select pg_temp.scope_read_patch('whimwren_private.renew_checkpoint_session(public.whimwren_agent_bindings,public.whimwren_continuity_sessions,bigint,uuid)',
@@ -235,7 +274,7 @@ select pg_temp.scope_read_patch('whimwren_private.renew_checkpoint_session(publi
 select pg_temp.scope_read_patch('whimwren_private.render_log(uuid,text,uuid)',
   $a$'payload',e.payload,$a$,
   $r$'payload',case when p_binding_id is not null
-        and not whimwren_private.profile_read_allowed_v1(p_binding_id)
+        and not (select whimwren_private.profile_read_allowed_v1(p_binding_id))
         and whimwren_private.references_profile_record_v1(e.user_id,e.record_id::text,e.target_refs)
         then jsonb_build_object('withheld','profile_not_authorized') else e.payload end,$r$);
 
@@ -260,6 +299,10 @@ select pg_temp.scope_read_patch('whimwren_private.currentness_vector(uuid,text,u
   $a$elsif p_context_key<>'global' then$a$,
   $r$elsif p_context_key not in ('global','profile') then$r$);
 
+select pg_temp.scope_read_patch('public.whimwren_mcp_import_log(text,jsonb)',
+  $a$whimwren_private.render_log(v_binding.user_id,v_context_key)$a$,
+  $r$whimwren_private.render_log(v_binding.user_id,v_context_key,v_binding.id)$r$);
+
 -- Search.
 
 select pg_temp.scope_read_patch('public.whimwren_mcp_search_context(text,jsonb)',
@@ -276,30 +319,49 @@ select pg_temp.scope_read_patch('public.whimwren_mcp_search_context(text,jsonb)'
   v_query_lc:=$r$);
 
 select pg_temp.scope_read_patch('public.whimwren_mcp_search_context(text,jsonb)',
-  $a$and whimwren_private.search_scope_allowed_v2(
-        coalesce(m.canonical_scope,case when m.project_id is not null then 'project:'||m.project_id::text else m.scope end),
-        v_scope_mode,v_canonical_scope,v_read_scopes)$a$,
-  $r$and (whimwren_private.search_scope_allowed_v2(
-        coalesce(m.canonical_scope,case when m.project_id is not null then 'project:'||m.project_id::text else m.scope end),
-        v_scope_mode,v_canonical_scope,v_read_scopes)
+  $a$case when coalesce(m.canonical_scope,case when m.project_id is not null then 'project:'||m.project_id::text else m.scope end) is null then false
+        when v_scope_mode='context' then coalesce(m.canonical_scope,case when m.project_id is not null then 'project:'||m.project_id::text else m.scope end)=v_canonical_scope
+          and (v_read_scopes is null or coalesce(m.canonical_scope,case when m.project_id is not null then 'project:'||m.project_id::text else m.scope end)=any(v_read_scopes))
+        else coalesce(m.canonical_scope,case when m.project_id is not null then 'project:'||m.project_id::text else m.scope end)<>'profile'
+          and (v_read_scopes is null or coalesce(m.canonical_scope,case when m.project_id is not null then 'project:'||m.project_id::text else m.scope end)=any(v_read_scopes)) end$a$,
+  $r$(case when coalesce(m.canonical_scope,case when m.project_id is not null then 'project:'||m.project_id::text else m.scope end) is null then false
+        when v_scope_mode='context' then coalesce(m.canonical_scope,case when m.project_id is not null then 'project:'||m.project_id::text else m.scope end)=v_canonical_scope
+          and (v_read_scopes is null or coalesce(m.canonical_scope,case when m.project_id is not null then 'project:'||m.project_id::text else m.scope end)=any(v_read_scopes))
+        else coalesce(m.canonical_scope,case when m.project_id is not null then 'project:'||m.project_id::text else m.scope end)<>'profile'
+          and (v_read_scopes is null or coalesce(m.canonical_scope,case when m.project_id is not null then 'project:'||m.project_id::text else m.scope end)=any(v_read_scopes)) end
         or (v_scope_mode='all' and v_can_read_profile and coalesce(m.canonical_scope,case when m.project_id is not null then 'project:'||m.project_id::text else m.scope end)='profile'))$r$);
 
 select pg_temp.scope_read_patch('public.whimwren_mcp_search_context(text,jsonb)',
-  $a$whimwren_private.search_scope_allowed_v2(cs.scope,'all',null,v_read_scopes)$a$,
-  $r$(whimwren_private.search_scope_allowed_v2(cs.scope,'all',null,v_read_scopes)
-          or (v_can_read_profile and cs.scope='profile'))$r$);
+  $a$case when cs.scope is null then false
+          when 'all'='context' then cs.scope=null and (v_read_scopes is null or cs.scope=any(v_read_scopes))
+          else cs.scope<>'profile' and (v_read_scopes is null or cs.scope=any(v_read_scopes)) end$a$,
+  $r$(case when cs.scope is null then false
+          when 'all'='context' then cs.scope=null and (v_read_scopes is null or cs.scope=any(v_read_scopes))
+          else cs.scope<>'profile' and (v_read_scopes is null or cs.scope=any(v_read_scopes)) end
+        or (v_can_read_profile and cs.scope='profile'))$r$);
 
 select pg_temp.scope_read_patch('public.whimwren_mcp_search_context(text,jsonb)',
-  $a$whimwren_private.search_scope_allowed_v2(
-          coalesce(tc.canonical_scope,cs.scope),'all',null,v_read_scopes)$a$,
-  $r$(whimwren_private.search_scope_allowed_v2(
-          coalesce(tc.canonical_scope,cs.scope),'all',null,v_read_scopes)
-          or (v_can_read_profile and coalesce(tc.canonical_scope,cs.scope)='profile'))$r$);
+  $a$case when coalesce(tc.canonical_scope,cs.scope) is null then false
+          when 'all'='context' then coalesce(tc.canonical_scope,cs.scope)=null
+            and (v_read_scopes is null or coalesce(tc.canonical_scope,cs.scope)=any(v_read_scopes))
+          else coalesce(tc.canonical_scope,cs.scope)<>'profile'
+            and (v_read_scopes is null or coalesce(tc.canonical_scope,cs.scope)=any(v_read_scopes)) end$a$,
+  $r$(case when coalesce(tc.canonical_scope,cs.scope) is null then false
+          when 'all'='context' then coalesce(tc.canonical_scope,cs.scope)=null
+            and (v_read_scopes is null or coalesce(tc.canonical_scope,cs.scope)=any(v_read_scopes))
+          else coalesce(tc.canonical_scope,cs.scope)<>'profile'
+            and (v_read_scopes is null or coalesce(tc.canonical_scope,cs.scope)=any(v_read_scopes)) end
+        or (v_can_read_profile and coalesce(tc.canonical_scope,cs.scope)='profile'))$r$);
 
 select pg_temp.scope_read_patch('public.whimwren_mcp_search_context(text,jsonb)',
   $a$select jsonb_build_object('kind','checkpoint','id',c.id,$a$,
   $r$select jsonb_build_object('kind','checkpoint','id',c.id,'scope',case when v_scope_mode='all'
         then (select cs.scope from context_scopes cs where cs.context_key=c.context_key limit 1) else v_canonical_scope end,$r$);
+
+select pg_temp.scope_read_patch('public.whimwren_mcp_search_context(text,jsonb)',
+  $a$'next_action',c.next_action,'snapshot',c.snapshot,$a$,
+  $r$'next_action',c.next_action,'snapshot',case when v_can_read_profile then c.snapshot else whimwren_private.withhold_named_records_v1(c.snapshot,
+        whimwren_private.profile_record_ids_v1(v_binding.user_id,(c.snapshot)::text)) end,$r$);
 
 select pg_temp.scope_read_patch('public.whimwren_mcp_search_context(text,jsonb)',
   $a$select jsonb_build_object('kind','event','id',e.id,$a$,
@@ -326,32 +388,32 @@ select pg_temp.scope_read_patch('public.whimwren_mcp_search_context(text,jsonb)'
 select pg_temp.scope_read_patch('public.whimwren_mcp_audit_receipts(text,jsonb)',
   $a$'metadata',r.metadata,$a$,
   $r$'metadata',case when r.object_type='record'
-        and not whimwren_private.profile_read_allowed_v1(v_binding.id)
+        and not (select whimwren_private.profile_read_allowed_v1(v_binding.id))
         and whimwren_private.references_profile_record_v1(r.user_id,r.object_id::text,null)
         then r.metadata-'result' else r.metadata end,$r$);
 
 select pg_temp.scope_read_patch('whimwren_private.intake_list_core_v1(uuid,uuid,jsonb)',
   $a$'candidate_local_id',c.candidate_local_id,'payload',c.payload,$a$,
   $r$'candidate_local_id',c.candidate_local_id,'payload',case when p_binding_id is not null and c.promoted_record_id is not null
-          and not whimwren_private.profile_read_allowed_v1(p_binding_id)
+          and not (select whimwren_private.profile_read_allowed_v1(p_binding_id))
           and whimwren_private.references_profile_record_v1(p_user_id,c.promoted_record_id::text,null)
           then jsonb_build_object('withheld','profile_not_authorized') else c.payload end,$r$);
 
 select pg_temp.scope_read_patch('whimwren_private.intake_list_core_v1(uuid,uuid,jsonb)',
   $a$'assertion',k.assertion,'sources',k.sources,$a$,
   $r$'assertion',case when p_binding_id is not null and k.promoted_record_id is not null
-          and not whimwren_private.profile_read_allowed_v1(p_binding_id)
+          and not (select whimwren_private.profile_read_allowed_v1(p_binding_id))
           and whimwren_private.references_profile_record_v1(p_user_id,k.promoted_record_id::text,null)
           then jsonb_build_object('withheld','profile_not_authorized') else to_jsonb(k.assertion) end,
         'sources',case when p_binding_id is not null and k.promoted_record_id is not null
-          and not whimwren_private.profile_read_allowed_v1(p_binding_id)
+          and not (select whimwren_private.profile_read_allowed_v1(p_binding_id))
           and whimwren_private.references_profile_record_v1(p_user_id,k.promoted_record_id::text,null)
           then '[]'::jsonb else k.sources end,$r$);
 
 select pg_temp.scope_read_patch('whimwren_private.context_pack_compile_v1(uuid,uuid,uuid,jsonb,text[])',
   $a$where p_read_scopes is null or s=any(p_read_scopes);$a$,
   $r$where (p_read_scopes is null or s=any(p_read_scopes))
-      and (s<>'profile' or p_binding_id is null or whimwren_private.profile_read_allowed_v1(p_binding_id));$r$);
+      and (s<>'profile' or p_binding_id is null or (select whimwren_private.profile_read_allowed_v1(p_binding_id)));$r$);
 
 -- Full export for a connection; the owner export (null binding) stays complete.
 

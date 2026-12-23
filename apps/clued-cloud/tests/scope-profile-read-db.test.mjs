@@ -214,6 +214,11 @@ test('profile scope reads', async (t) => {
     });
 
     await t.test('logs, receipts, packs and exports judge records by their present scope', async () => {
+      // An old daily event that quotes a record which is profile now.
+      await admin.query(`insert into public.whimwren_context_events(user_id,binding_id,context_key,event_type,payload,record_id,idempotency_key)
+        values($1,$2,'global','note',$3,$4,$5)`, [userId, both.id, { quoted: `${SECRET} original text` }, movedNote, uuid()]);
+      const owner = await start(both);
+      assert.ok(text(await rpc(both, 'mcp_read_log', { context_key: 'global', session_token: owner.session_token })).includes(`${SECRET} original`));
       for (const [name, who] of Object.entries(outsiders)) {
         const session = await start(who);
         const input = { context_key: 'global', session_token: session.session_token };
@@ -222,6 +227,8 @@ test('profile scope reads', async (t) => {
           list_log: rpc(who, 'record_list', { level: 'global', record_type: 'log', limit: 100 }),
           audit: rpc(who, 'mcp_audit_receipts', { ...input, limit: 100 }),
           export: rpc(who, 'canonical_export_v2', { idempotency_key: uuid() }),
+          start_log: start(who, 'global', { response_view: 'work_log' }),
+          search: rpc(who, 'mcp_search_context', { ...input, query: SECRET, scope: 'all' }).then((found) => found.results),
         };
         for (const [entry, promise] of Object.entries(reads)) {
           const value = await promise;
@@ -229,6 +236,13 @@ test('profile scope reads', async (t) => {
         }
       }
       assert.ok(text(await rpc(both, 'canonical_export_v2', { idempotency_key: uuid() })).includes(SECRET), 'granted export keeps profile');
+      for (const [name, who] of Object.entries(outsiders)) {
+        const session = await start(who);
+        const imported = await rpc(who, 'mcp_import_log', { context_key: 'global', session_token: session.session_token,
+          base_version: session.version, markdown: '# 日志\n\nImported.', source: 'fixture', idempotency_key: uuid() });
+        assert.equal(imported.status, 'imported', text(imported));
+        assert.ok(!text(imported).includes(SECRET), `${name} import_log`);
+      }
     });
 
     await t.test('checkpoints stay daily or project only', async () => {
@@ -267,6 +281,32 @@ test('profile scope reads', async (t) => {
           const result = await commit(who, await start(who, context), context);
           assert.deepEqual(result.session_renewal.unread_scopes, ['profile'], `${name} ${context}`);
           for (const id of [residentFact, movedRule, SECRET]) assert.ok(!text(result).includes(id), `${name} ${context} ${id}`);
+        }
+      }
+    });
+
+    await t.test('checkpoint snapshots withhold the parts that name a profile record', async () => {
+      const session = await start(both);
+      const snapshot = { stage: 'checkpointstage', items: [{ id: movedNote, title: SECRET }, { id: dailyNote, title: 'Daily note' }],
+        lines: [`${movedRule.toUpperCase()} ${SECRET}`, 'kept line'], byId: { [fact]: SECRET } };
+      const saved = await rpc(both, 'mcp_commit_checkpoint', { context_key: 'global', session_token: session.session_token,
+        base_version: session.version, snapshot, summary: 'Snapshot fixture.', next_action: 'Continue.', idempotency_key: uuid(),
+        coverage: { mode: 'explicit', contexts: ['global'], tracks: ['profile'], event_ids: [] } });
+      assert.equal(saved.status, 'committed', text(saved));
+      // The outer layers blank an unreconciled checkpoint, so read the layer that returns the stored one.
+      const stored = async (who) => (await admin.query('select public.whimwren_mcp_restore_before_project_access_v13($1,$2) v',
+        [who.token, { context_key: 'global', response_view: 'structured' }])).rows[0].v.snapshot;
+      assert.deepEqual(await stored(both), snapshot);
+      for (const [name, who] of Object.entries(outsiders)) {
+        const opened = await start(who);
+        const found = await rpc(who, 'mcp_search_context', { context_key: 'global', session_token: opened.session_token, query: 'checkpointstage', scope: 'all', include_history: true });
+        const hit = found.results.find((row) => row.kind === 'checkpoint');
+        assert.ok(hit, text(found));
+        for (const seen of [await stored(who), hit.snapshot]) {
+          assert.ok(!text(seen).includes(SECRET), `${name}: ${text(seen)}`);
+          assert.equal(seen.stage, 'checkpointstage');
+          assert.deepEqual(seen.items[1], snapshot.items[1]);
+          assert.equal(seen.lines[1], 'kept line');
         }
       }
     });
@@ -331,6 +371,18 @@ test('profile scope reads', async (t) => {
           assert.ok(value.includes(dailyNote), `${name}: ${value}`);
           assert.ok(!value.includes(fact) && !value.includes(SECRET), name);
         }
+      } finally { await admin.query('rollback'); }
+    });
+
+    await t.test('the standing rule lookup is served by its partial index', async () => {
+      await admin.query('begin');
+      try {
+        await admin.query('set local enable_seqscan=off');
+        const plan = text((await admin.query(`explain (format json) select m.id from public.whimwren_memories m
+          where m.user_id='${userId}' and m.record_schema_version is not null and (m.record_type='decision'
+            or (m.canonical_scope='profile' and m.record_type='profile_fact' and coalesce(m.type_fields->>'constraint','false')='true'))
+            and m.lifecycle_status='active' and m.canonical_scope='global' order by m.updated_at desc`)).rows);
+        assert.ok(plan.includes('whimwren_memories_active_standing_scope_idx'), plan);
       } finally { await admin.query('rollback'); }
     });
 
