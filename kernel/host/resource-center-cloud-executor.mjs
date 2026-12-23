@@ -51,7 +51,7 @@ export function cloudDispatchOutcome(result) {
     .slice(0,10).map(f=>({path:Array.from(f.path).slice(0,1000).join(""),reason:f.reason})) : [];
   return {status,reason:findings.length ? {code,findings} : {code}};
 }
-// Only Clued's own fixed labels (never an exception or provider text) name an
+// Only Whimwren's own fixed labels (never an exception or provider text) name an
 // unavailable run: descriptor/shape checks, DRIVE_BOUNDARY_* scan refusals,
 // Drive transport categories, credential closure labels and provider identity codes.
 const unavailableCode = error => {
@@ -172,7 +172,7 @@ export function createResourceCenterCloudExecutor({load_job:loadJob,rpc,get_cred
       // registered descendants to re-read after the move.
       const subtree=mutation?.operation==="move" && mutation.target_kind==="directory";
       const modify=!subtree && (mutation?.operation==="rename" || mutation?.operation==="move");
-      // Replace and revert (P4) likewise; the server names the Clued-pinned
+      // Replace and revert (P4) likewise; the server names the Whimwren-pinned
       // revisions to release and, for a revert, the pinned revision to restore.
       const replace=mutation?.operation==="replace";
       // Trash ("delete") and untrash ("restore", P5) likewise; for an untrash
@@ -187,7 +187,7 @@ export function createResourceCenterCloudExecutor({load_job:loadJob,rpc,get_cred
           Object.keys(mutation).sort().join(",")!==DIRECTORY_MOVE_KEYS.join(",")) fail("CLOUD_MUTATION_SHAPE_INVALID");
       }else if(replace){
         // The database names no revisions to release only when the target is
-        // not a file Clued registered: the Agent adopts it first.
+        // not a file Whimwren registered: the Agent adopts it first.
         if(descriptor.revision_releases===null) fail("CLOUD_REPLACE_TARGET_UNREGISTERED");
         if(!verifiedResultMode || !replaceShape(mutation) || mutation.target_kind!=="file" ||
           Object.keys(mutation).some(k=>!["operation","destination_path","target_kind","destination_file_version","content","restore_job_id","content_ref"].includes(k)) ||
@@ -280,8 +280,8 @@ export function createResourceCenterCloudExecutor({load_job:loadJob,rpc,get_cred
         provider_identity:await resolveProvider({profile,mutation:input})});
       const invoke=async input=>rpc(Object.freeze({...ref,...input}));
       let authorityLookupCount=0;
-      // A destination folder Clued has not registered (for example one made
-      // in Drive before registration, or outside Clued) is refused with its
+      // A destination folder Whimwren has not registered (for example one made
+      // in Drive before registration, or outside Whimwren) is refused with its
       // own fixed reason, so the Agent can adopt it first (PARENT_UNREGISTERED).
       let authorityRefusal=null;
       const resolveAuthority=async({mutation:input})=>{

@@ -36,11 +36,11 @@ class ControllerCandidateTest(unittest.TestCase):
         return controller.run(self.config, self.root)
 
     def test_credentials_not_inherited_and_exact_fixture_persisted(self):
-        with patch.dict(os.environ, {"CLUED_TEST_SECRET": "synthetic-secret-canary",
+        with patch.dict(os.environ, {"WHIMWREN_TEST_SECRET": "synthetic-secret-canary",
                                      "HTTP_PROXY": "synthetic-proxy-canary"}):
             result = self.run_probe()
         self.assertEqual(result["status"], "COMPLETED", result)
-        self.assertNotIn("CLUED_TEST_SECRET", result["worker"]["environment_keys"])
+        self.assertNotIn("WHIMWREN_TEST_SECRET", result["worker"]["environment_keys"])
         self.assertNotIn("HTTP_PROXY", result["worker"]["environment_keys"])
         folder = self.root / "runs/probe-1"
         self.assertEqual((folder / "fixture.json").read_bytes(), controller.FIXTURE)
