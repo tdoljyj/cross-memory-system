@@ -839,7 +839,7 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
         assert.match(String(denied.error_code), /project_not_active/i);
         const duplicate = await mutate(command('create', uuid(), null, { mutation: { name, progress_status: 'active', aliases: [] } }));
         assert.equal(duplicate.status, 'rejected', 'a deleted Project still owns its name');
-        assert.match(String(duplicate.error_code), /duplicate|unique/i);
+        assert.equal(duplicate.error_code, `project_name_taken:${id}`);
         await committed(command('restore', id, 2));
         assert.equal((await note(id)).status, 'committed');
       });
@@ -868,8 +868,19 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
 
       await s.test('merge moves identity to the target in one receipt', async () => {
         const sourceName = 'merge-source-' + uuid(), targetName = 'merge-target-' + uuid();
-        const source = await make({ name: sourceName, status: 'not_started', aliases: ['Shared Alias', 'source only', targetName] });
-        const target = await make({ name: targetName, aliases: ['shared-alias'] });
+        const source = await make({ name: sourceName, status: 'not_started', aliases: ['source only'] });
+        const target = await make({ name: targetName });
+        // Overlapping names can only be data from before the name guard; write them past it, versions unchanged.
+        await admin.query('begin');
+        try {
+          await admin.query('set local session_replication_role=replica');
+          await admin.query('update public.whimwren_projects set aliases=$2 where id=$1', [source, ['Shared Alias', 'source only', targetName]]);
+          await admin.query('update public.whimwren_projects set aliases=$2 where id=$1', [target, ['shared-alias']]);
+          await admin.query('commit');
+        } catch (error) {
+          await admin.query('rollback');
+          throw error;
+        }
         const result = await committed(merge(source, 1, target, 1, { merge_reason: ' duplicate project ' }));
         const s1 = await row(source), t1 = await row(target);
         assert.equal(s1.lifecycle_status, 'merged');
@@ -898,7 +909,9 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
         assert.equal(logged.event_scope, `project:${target}`);
         assert.equal(logged.origin_scope, `project:${source}`);
         assert.equal((await listed({ include_dismissed: true })).includes(source), false);
-        await make({ name: sourceName });
+        const reuse = await mutate(command('create', uuid(), null, { mutation: { name: sourceName, progress_status: 'active', aliases: [] } }));
+        assert.equal(reuse.status, 'rejected', JSON.stringify(reuse));
+        assert.equal(reuse.error_code, `project_name_taken:${target}`);
         for (const input of [command('restore', source, 2), command('delete', source, 2),
           command('update', source, 2, { mutation: { summary: 'no' } }), merge(source, 2, target, 2)])
           await rejects(input, /merged_project_read_only/i, source, target);
