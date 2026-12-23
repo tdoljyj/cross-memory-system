@@ -29,7 +29,7 @@ Skill、Agent 合同、Claude Code hooks、本地脚本和 MCP 服务的版本�
 
 ```sh
 python3 scripts/clued_components.py bump skill.whimwren 1.1.0   # 升版本并改写 SKILL.md 里的版本号
-node apps/clued-cloud/scripts/generate-agent-contract.mjs    # 让服务端报告的新版本号跟上
+node apps/whimwren-cloud/scripts/generate-agent-contract.mjs    # 让服务端报告的新版本号跟上
 python3 scripts/clued_components.py check --base origin/main
 ```
 

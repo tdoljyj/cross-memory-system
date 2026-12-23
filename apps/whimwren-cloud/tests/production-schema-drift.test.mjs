@@ -508,7 +508,8 @@ test('the base migrations are read from the base commit tree, relative to the ap
 
 // S1b: migration-verify checks the trusted base out with only scripts/ci, config and .github (sparse, cone mode, as
 // actions/checkout does), so its migrations directory is not on disk; the names still come from its HEAD tree.
-test('a sparse trusted checkout gives the same base migration names as a full one', async (t) => {
+// B5-M：可信基线可能在应用目录挪动之前（apps/clued-cloud）或之后（apps/whimwren-cloud），两种布局都要读得到。
+for (const app of ['clued-cloud', 'whimwren-cloud']) test(`a sparse trusted checkout gives the same base migration names as a full one (apps/${app})`, async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'drift-sparse-trusted-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const trusted = path.join(root, 'trusted');
@@ -516,7 +517,7 @@ test('a sparse trusted checkout gives the same base migration names as a full on
     const run = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'core.autocrlf=false', '-c', 'commit.gpgsign=false', '-C', trusted, ...args], { encoding: 'utf8' });
     assert.equal(run.status, 0, `git ${args.join(' ')}: ${run.stderr}`);
   };
-  const migrations = path.join(trusted, 'apps', 'clued-cloud', 'supabase', 'migrations');
+  const migrations = path.join(trusted, 'apps', app, 'supabase', 'migrations');
   await mkdir(migrations, { recursive: true });
   await mkdir(path.join(trusted, 'scripts', 'ci'), { recursive: true });
   for (const name of ['20260901120000_one.sql', '20260902120000_two.sql', '20261101000000_three.sql']) await writeFile(path.join(migrations, name), `-- ${name}` + String.fromCharCode(10));
