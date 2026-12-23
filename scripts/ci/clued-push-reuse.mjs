@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { freshConfig, portCandidates, verifyPreparedConfiguration } from './clued-g4-fresh-start.mjs';
 import { MAX_BYTES, SHA, TARGETS, targetOf, requireProof, validateMergedRun, evaluatePush as evaluateTreeReuse } from './clued-tree-reuse.mjs';
+import { CLOUD_APP_DIRS } from './cloud-app.mjs';
 
 // The reuse table and the ancestry proof live in clued-tree-reuse.mjs (no repository imports: the admission gate
 // loads it); this file adds the tested-tree artifact proof of the workflows that upload one (G4, IFE2E).
@@ -12,7 +13,8 @@ export { TARGETS, validateAncestryEvidence } from './clued-tree-reuse.mjs';
 export const REPORT_NAME = 'clued-tested-tree.json';
 const artifactName = (file, attempt) => `clued-tested-tree-${file}-${attempt}`;
 const digest = (bytes) => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
-const CONFIG = 'apps/clued-cloud/supabase/config.toml';
+// Whimwren 改名 B5-T1 过渡：配置在 apps/whimwren-cloud 或 apps/clued-cloud 下，认工作树里改动的那一个。
+const CONFIGS = CLOUD_APP_DIRS.map((app) => `${app}/supabase/config.toml`);
 const ISOLATED_PROJECTS = { 'whimwren-g4-database.yml': 'clued-g4', 'information-flow-e2e.yml': 'clued-ife2e' };
 
 export function isolatedConfig(source, actualWorkflow, run, attempt, portBase) {
@@ -142,8 +144,9 @@ export function testedTreeReport(env, event, git = (...args) => {
   const status = git('status', '--porcelain', '--untracked-files=no');
   let isolation = null;
   if (ISOLATED_PROJECTS[targetOf(env.REUSE_WORKFLOW)]) {
-    requireProof(status === `M ${CONFIG}` || status === ` M ${CONFIG}`, 'report_dirty_paths');
-    const source = git('show', `HEAD:${CONFIG}`);
+    const config = CONFIGS.find((file) => status === `M ${file}` || status === ` M ${file}`);
+    requireProof(config !== undefined, 'report_dirty_paths');
+    const source = git('show', `HEAD:${config}`);
     const actual = readConfig();
     const g4 = targetOf(env.REUSE_WORKFLOW) === 'whimwren-g4-database.yml';
     // G4's default marker comes from this attempt's actual prepare file, bound

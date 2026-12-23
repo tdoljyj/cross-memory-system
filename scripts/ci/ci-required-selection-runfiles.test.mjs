@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { SUITES, SUITE_COMMANDS, readReport, executeSuite, unitTestFiles } from './ci-required-selection.mjs';
 import * as selection from './ci-required-selection.mjs';
 import { ROOT, copyToolchain, TARGET_ACCEPTANCE, TARGET_EXPANSIONS, TARGET_FLEET, TARGET_PUBLISH_FIXTURE, TARGET_RESIDENT, TARGET_RETRIGGER, asQuarantine, candidateSelector, fixtureBase, fixtureGit, fixtureWrite, log, targetShard } from './ci-required-selection-fixtures.mjs';
+import { cloudAppPath, cloudPathIn } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡
 
 const TARGET_SELECTOR = 'scripts/ci/ci-required-selection.mjs';
 
@@ -354,7 +355,7 @@ test('run-files 5: validators, lint, typecheck and build are skipped; the test r
   assert.equal(node.calls.length, 1);
   assert.ok(!node.calls.some((call) => call.args.some((arg) => /validate_node_profiles/.test(arg))));
 
-  const unit = unitTestFiles(path.join(ROOT, 'apps/clued-cloud'))[0];
+  const unit = unitTestFiles(cloudAppPath(ROOT))[0];
   const cloud = spawnRecorder();
   assert.equal(executeSuite('clued-cloud', { root: ROOT, env: {}, spawn: cloud.spawn, log, platform: 'linux',
     readReportFile: () => JSON.stringify({ type: 'summary', counts: {}, success: true }), files: [`apps/clued-cloud/${unit}`] }), 0);
@@ -413,8 +414,8 @@ test('run-files 7: command line refuses GitHub Actions and a missing file list a
 // migration-verify was refused as an unknown suite; production-schema runs them, and nothing said so.
 test('run-files 12: a refused file names the suite that runs it or why none does; a check name names its suites', async () => {
   const lines = [];
-  const db = 'apps/clued-cloud/tests/storage-semantic-recovery-db.test.mjs';
-  const uncovered = 'apps/clued-cloud/tests/work-claims-ci-queue-assist-db.test.mjs';
+  const db = cloudPathIn(ROOT, 'apps/clued-cloud/tests/storage-semantic-recovery-db.test.mjs');
+  const uncovered = cloudPathIn(ROOT, 'apps/clued-cloud/tests/work-claims-ci-queue-assist-db.test.mjs');
   assert.equal(await selection.runSuite('clued-cloud', { root: ROOT, env: {}, log: (line) => lines.push(line), files: [db, uncovered] }), 2);
   const text = lines.join('\n');
   assert.match(text, new RegExp(`--run-files production-schema ${db}`));

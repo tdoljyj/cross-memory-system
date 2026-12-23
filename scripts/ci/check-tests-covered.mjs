@@ -25,7 +25,8 @@
 //   - growth against the base (--base, else CI_BASE_SHA, else the newest origin/main commit HEAD contains), read from
 //     git: an entry of ci-uncovered-tests.json the base does not list, once the base's table has SHRINKING_SCHEMA; a
 //     file an archive pattern matches that the base does not have (an archive is sealed: no new test hides under it,
-//     whatever the base's schema); a base it cannot read. The table only shrinks: a file leaves it when a suite runs it.
+//     whatever the base's schema); a base it cannot read. An entry or file git sees as renamed from one of the base
+//     (git diff -M <base>, the old path gone) is that one, not growth. The table only shrinks: a file leaves it when a suite runs it.
 // 子进程助手用 --runtime-reader 上报调用者。实际测试操作数由选择器在派发时核对。
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -33,8 +34,10 @@ import { readFileSync, realpathSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CI_SCRIPT_TEST_DIRS, SUITE_COMMANDS, SUITES, commandArgv, expandArgv, filterCommand, globToRegExp, hostPlatform,
+import { CI_SCRIPT_TEST_DIRS, SUITE_COMMANDS, SUITES, commandArgv, commandIn, expandArgv, filterCommand, globToRegExp, hostPlatform,
   requiredCommands, selectSuites, selectWithCandidate, suitePlatforms, unitTestFiles } from './ci-required-selection.mjs';
+import { CLOUD_APP_DIRS, cloudAppDir, cloudPathMirror } from './cloud-app.mjs';
+import { renamesSince } from './test-clock-scan.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_ROOT = path.resolve(HERE, '../..');
@@ -90,7 +93,8 @@ export function suiteFiles(root, { commands = SUITE_COMMANDS, tracked, listUnit,
   const runs = new Map();
   const collects = [];
   for (const [id, list] of Object.entries(commands)) {
-    for (const command of list) {
+    // B5-T1 过渡：命令表按旧位置写的应用目录换成这个检出里的实际位置（requiredCommands 给出的已经是）。
+    for (const command of list.map((listed) => commandIn(root, listed))) {
       const cwd = path.join(root, command.cwd);
       const argv = argvFor ? argvFor(command, cwd, id)
         : expandArgv(command.argv, { cwd, root, base: 'base', report: 'report', ...(listUnit ? { listUnit: () => listUnit(cwd) } : {}) });
@@ -116,7 +120,8 @@ export function suiteFiles(root, { commands = SUITE_COMMANDS, tracked, listUnit,
 // The files a test executes as subprocesses, from the execution edges whose call its source (and the file the call goes
 // through) still makes: an edge whose call is gone is not an edge.
 function executedBy(file, files, source) {
-  return EXECUTION_EDGES.filter((edge) => edge.caller === file && edge.call.test(source(file)) &&
+  // B5-T1 过渡：边按本检出的位置登记，调用者在另一个位置（locationsOf）也算同一条边。
+  return EXECUTION_EDGES.filter((edge) => locationsOf(edge.caller).includes(file) && edge.call.test(source(file)) &&
     (!edge.via || edge.via.call.test(source(edge.via.file)))).flatMap((edge) => edgeScripts(edge, files));
 }
 
@@ -516,7 +521,8 @@ function dependencySyntax(file, source) {
 const RESIDENT = 'work/independent-ci-resident-v1';
 const GOVERNANCE_TEST = 'scripts/ci/self-hosted/node-governance/governance.test.mjs';
 const FLEET = RESIDENT + '/rollout/fleet';
-const APP_TESTS = 'apps/clued-cloud/tests/';
+// B5-T1 过渡：应用目录按本检出里实际的位置（apps/whimwren-cloud 或 apps/clued-cloud，cloud-app.mjs）；另一个位置由 locationsOf 补上。
+const APP_TESTS = cloudAppDir(DEFAULT_ROOT) + '/tests/';
 const SOURCE_V2 = 'work/actions-hosted-migration/independent-ci-v1';
 // B8-A1 已归档：scripts/phase2-qualification/** 全部挪进 archive/，读取边只认新位置。
 const QUALIFICATION = 'archive/scripts/phase2-qualification';
@@ -534,6 +540,9 @@ const insideArchivedLocation = (bare) => ARCHIVED_LOCATIONS.some((place) => (pla
   || (bare.startsWith('development/projections/') && !bare.startsWith('development/projections/multitrack/'))
   || (bare.startsWith('development/contracts/') && bare.includes('/evidence/'));
 export function locationMirror(file) {
+  // B5-T1 过渡：apps/clued-cloud 与 apps/whimwren-cloud 互为同义位置（逐文件判断，同 #1840）。
+  const cloud = cloudPathMirror(file);
+  if (cloud !== null) return cloud;
   const archived = file.startsWith('archive/');
   const bare = archived ? file.slice('archive/'.length) : file;
   return insideArchivedLocation(bare) ? (archived ? bare : 'archive/' + file) : null;
@@ -659,7 +668,8 @@ const CLOUD_BUNDLE_READERS = `
 export const OPAQUE_SCOPES = new Map([
   // 393: helper.mjs written into a mkdtemp fixture directory (the dynamic import stays in this file; rework 09841669).
   ['scripts/ci/ci-required-selection.test.mjs', []],
-  ...CLOUD_BUNDLE_READERS.map((reader) => [reader, ['apps/clued-cloud/', 'kernel/']]),
+  // B5-T1 过渡：读取者与它加载的前缀在新旧两个应用位置各登记一次。
+  ...CLOUD_BUNDLE_READERS.flatMap((reader) => locationsOf(reader).map((at) => [at, [...CLOUD_APP_DIRS.map((dir) => dir + '/'), 'kernel/']])),
 ]);
 
 export const registeredRuntimeReaders = (file) => [
@@ -1123,7 +1133,8 @@ export function readBaseline(root, base) {
     }
   };
   const files = git(root, ['ls-tree', '-r', '--name-only', '-z', base]).split(' ').filter(Boolean);
-  return { base, table: at(TABLE_PATH), files };
+  // B8 改名：基准到这个检出的改名（新路径 -> 旧路径），旧路径已不在检出里；改名后的条目或文件就是基准里的那一个。
+  return { base, table: at(TABLE_PATH), files, renames: renamesSince(root, base) };
 }
 
 // Entries the base does not have: the uncovered table once its base has the rule.
@@ -1135,7 +1146,7 @@ function growth(table, baseline) {
     const listed = new Set((Array.isArray(baseline.table.tests) ? baseline.table.tests : []).map((entry) => entry?.path));
     for (const entry of Array.isArray(table?.tests) ? table.tests : []) {
       // B8-A3 过渡：同一位置的新旧两条条目互为同义；基准列了其中一条，另一条就不是增长（A1 的位置没有同义条目）。
-      if (typeof entry?.path === 'string' && !locationsOf(entry.path).some((place) => listed.has(place))) {
+      if (typeof entry?.path === 'string' && ![...locationsOf(entry.path), baseline.renames?.get(entry.path)].filter(Boolean).some((place) => listed.has(place))) {
         problems.push(`${entry.path}: ${at} does not list it; ${TABLE_PATH} only shrinks: make a required suite run it`);
       }
     }
@@ -1267,7 +1278,10 @@ export function coverage({ root = DEFAULT_ROOT, tracked = trackedFiles(root), re
     if (seen.has(entry.path)) problems.push(`${entry.path}: listed twice`);
     seen.add(entry.path);
     const pattern = entry.path.includes('*') ? globToRegExp(entry.path) : null;
-    const matches = pattern ? [...new Set([...subjects, ...runs.keys()])].filter((file) => pattern.test(file)) : [entry.path];
+    // B5-T1 过渡：条目按旧位置写，文件可能在 apps/clued-cloud 或 apps/whimwren-cloud（locationsOf 给出两个写法），两个都认。
+    const places = locationsOf(entry.path).map((place) => (pattern ? globToRegExp(place) : place));
+    const matches = pattern ? [...new Set([...subjects, ...runs.keys()])].filter((file) => places.some((one) => one.test(file)))
+      : places;
     const running = matches.filter((file) => runs.has(file) || bySuite.has(file));
     if (running.length > 0) {
       problems.push(`${entry.path}: ${pattern ? `matches ${running.join(', ')}, which runs` : 'runs'} in a required suite (${[...new Set(running.flatMap((file) => bySuite.get(file) ?? ['imported by a test that runs']))].join(', ')}); ${pattern ? 'narrow' : 'remove'} the entry`);
@@ -1293,7 +1307,8 @@ export function coverage({ root = DEFAULT_ROOT, tracked = trackedFiles(root), re
     }
     if (pattern && baseFiles) {
       // B8-A3 过渡：基准里位于旧位置的文件挪到 archive/ 后仍是同一个文件，不算封存目录里的新测试。
-      for (const file of matches.filter((match) => !locationsOf(match).some((place) => baseFiles.has(place)))) {
+      // B8 改名：基准里的文件改名过来（git diff -M），也不是新测试。
+      for (const file of matches.filter((match) => ![...locationsOf(match), baseline.renames?.get(match)].filter(Boolean).some((place) => baseFiles.has(place)))) {
         problems.push(`${file}: the base (${baseline.base}) does not have it; the archive ${entry.path} is sealed and takes no new test: make a required suite run it`);
       }
     }

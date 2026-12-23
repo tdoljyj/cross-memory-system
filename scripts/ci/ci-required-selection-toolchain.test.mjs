@@ -15,7 +15,7 @@ function fixture(t, policy = {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const scripts = path.join(root, 'scripts/ci');
   mkdirSync(scripts, { recursive: true });
-  for (const file of ['ci-required-selection.mjs', 'test-env.mjs', 'test-clock-scan.mjs', 'test-clock-guard.mjs', 'test-clock-imports.mjs']) {
+  for (const file of ['ci-required-selection.mjs', 'test-env.mjs', 'test-clock-scan.mjs', 'test-clock-guard.mjs', 'test-clock-imports.mjs', 'cloud-app.mjs']) {
     cpSync(new URL(file, import.meta.url), path.join(scripts, file));
   }
   const selector = path.join(scripts, 'ci-required-selection.mjs');

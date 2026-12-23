@@ -19,9 +19,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { cloudAppDir, cloudAppDirAt, cloudPathIn } from '../ci/cloud-app.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const cloudRoot = path.join(repoRoot, 'apps/clued-cloud');
+// Whimwren 改名 B5-T1 过渡：云端应用按检出（或提交）里实际存在的目录读；证据里的键仍按旧前缀 apps/clued-cloud 写。
+const cloudRoot = path.join(repoRoot, cloudAppDir(repoRoot));
+const cloudTreeAt = (commit) => git('rev-parse', `${commit}:${cloudAppDirAt(repoRoot, commit) ?? 'apps/clued-cloud'}`);
 const CONTRACT = 'development/contracts/information-flow/M0DCloseout.v0.1.md';
 const REGISTER = 'development/contracts/information-flow/known-limitations.m0d.v0.1.json';
 const [command] = process.argv.slice(2);
@@ -31,7 +34,7 @@ if (!args.dir) throw new Error('--dir <evidence dir> is required');
 const dir = path.resolve(args.dir);
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const git = (...a) => execFileSync('git', a, { cwd: repoRoot, encoding: 'utf8' }).trim();
-const fileSha = (rel) => sha(fs.readFileSync(path.join(repoRoot, rel)));
+const fileSha = (rel) => sha(fs.readFileSync(path.join(repoRoot, cloudPathIn(repoRoot, rel))));
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`); };
@@ -125,8 +128,8 @@ if (command === 'closure') {
     status: 'PREPARED_NOT_REVIEWED',
     note: 'Input package for the Fresh-Context read-only review. The reviewer runs in a session distinct from the implementer, sees no earlier review rounds, re-runs npm run information-flow:e2e:verify and m0d-seal.mjs verify, and returns clued.information-flow.m0d.review/1 JSON (plan section 11).',
     code_parent_commit: commit,
-    code_tree: git('rev-parse', `${commit}:apps/clued-cloud`),
-    scope_file_digests: Object.fromEntries(scope.filter((f) => fs.existsSync(path.join(repoRoot, f))).map((f) => [f, fileSha(f)])),
+    code_tree: cloudTreeAt(commit),
+    scope_file_digests: Object.fromEntries(scope.filter((f) => fs.existsSync(path.join(repoRoot, cloudPathIn(repoRoot, f)))).map((f) => [f, fileSha(f)])),
     evidence_file_digests: Object.fromEntries(evidence.map((f) => [`${rel}/${f}`, sha(fs.readFileSync(path.join(dir, f)))])),
     severity_rubric: ['BLOCKER', 'MAJOR', 'MINOR'],
     pass_rule: '0 BLOCKER and 0 MAJOR (M0D-B09)',
@@ -188,7 +191,7 @@ if (command === 'closure') {
     schema: 'clued.information-flow.m0d.closeout-manifest/1',
     not_mvp0_closure: true,
     input_commit: commit,
-    code_tree: commit ? git('rev-parse', `${commit}:apps/clued-cloud`) : null,
+    code_tree: commit ? cloudTreeAt(commit) : null,
     contract: { path: CONTRACT, sha256: fileSha(CONTRACT), freeze_decision: '825aa822', od_decision: 'ef229e68-bff5-4dca-9b7f-159a08096748' },
     parents: a01 ? { transport_zip_sha256: a01.source.transport_zip_sha256, result: a01.result } : null,
     part_a: partA,

@@ -13,6 +13,7 @@ import * as affectedPlanModule from './affected-plan.mjs';
 import { captureOutput } from './test-output-capture.mjs';
 import { latestShardSeconds } from './shard-seconds-latest.mjs';
 import { selectSuites as realSelectSuites, requiredCommands, commandArgv, filterCommand, readShardSeconds, SUITE_COMMANDS, SUITES } from './ci-required-selection.mjs';
+import { cloudAppPath } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡
 
 const SRC = 'apps/clued-cloud/src/a.mjs';
 const TEST_FILE = 'apps/clued-cloud/test/a.test.mjs';
@@ -349,7 +350,7 @@ function clockCheckout(t, files) {
       if (dir) put(path.posix.join(command.cwd, dir, 'a.test.mjs'));
       if (arg === '{unit-tests}') {
         for (const script of ['select-tests.mjs', 'run-tests.mjs']) {
-          put(path.posix.join(command.cwd, 'scripts', script), readFileSync(path.join(ROOT, 'apps/clued-cloud/scripts', script), 'utf8'));
+          put(path.posix.join(command.cwd, 'scripts', script), readFileSync(cloudAppPath(ROOT, 'scripts', script), 'utf8'));
         }
         put(path.posix.join(command.cwd, 'tests/u.test.mjs'));
       }

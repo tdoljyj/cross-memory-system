@@ -361,6 +361,34 @@ test('the debt list only shrinks: a new line, more hits, a gone or clean file ea
   assert.deepEqual(parseDebt('a\na\n').problems, [`${DEBT_FILE}: a file is listed twice`]);
 });
 
+// B8 renames (clued -> whimwren): a listed file git sees as renamed from a listed file of the base is that line, not growth;
+// the count is still compared with the base's text at the old path, and anything beyond the rename still fails.
+test('the debt list only shrinks across a rename: a pure rename passes, an extra line or more hits still fail', () => {
+  const listed = `${header}test('x', () => {\n  assert.ok(Date.now());\n});\n`;
+  const { root, base } = repository({
+    [DEBT_FILE]: 'test/clued-a.test.mjs\ntest/clued-b.test.mjs\n',
+    'test/clued-a.test.mjs': listed, 'test/clued-b.test.mjs': listed, 'test/d.test.mjs': `${header}test('x', () => {});\n`,
+  });
+  const git = (...args) => assert.equal(spawnSync('git', ['-C', root, ...args], { encoding: 'utf8' }).status, 0, args.join(' '));
+  git('mv', 'test/clued-a.test.mjs', 'test/whimwren-a.test.mjs');
+  write(root, DEBT_FILE, 'test/clued-b.test.mjs\ntest/whimwren-a.test.mjs\n');
+  assert.deepEqual(debtVerdict({ root, base }).problems, []);
+  // The rename and a new line: the new line is growth.
+  write(root, DEBT_FILE, 'test/clued-b.test.mjs\ntest/d.test.mjs\ntest/whimwren-a.test.mjs\n');
+  assert.deepEqual(debtVerdict({ root, base }).problems, [`test/d.test.mjs: test-clock debt grew (the base commit's ${DEBT_FILE} does not list it); fix the test instead`]);
+  // The renamed file with more hits than the base's text at the old path (git still pairs them as a rename).
+  write(root, DEBT_FILE, 'test/clued-b.test.mjs\ntest/whimwren-a.test.mjs\n');
+  write(root, 'test/whimwren-a.test.mjs', `${listed}test('y', () => {\n  assert.ok(Date.now());\n});\n`);
+  git('add', '-A');
+  assert.deepEqual(debtVerdict({ root, base }).problems, ['test/whimwren-a.test.mjs: real-clock uses grew from 1 to 2; a listed file only sheds them']);
+  write(root, 'test/whimwren-a.test.mjs', listed);
+  // A copy is no rename: the old path is still there, so the new line is growth.
+  write(root, 'test/whimwren-b.test.mjs', listed);
+  write(root, DEBT_FILE, 'test/clued-b.test.mjs\ntest/whimwren-a.test.mjs\ntest/whimwren-b.test.mjs\n');
+  git('add', '-A');
+  assert.deepEqual(debtVerdict({ root, base }).problems, [`test/whimwren-b.test.mjs: test-clock debt grew (the base commit's ${DEBT_FILE} does not list it); fix the test instead`]);
+});
+
 test('a listed test without a use of its own stays listed while it imports a listed file; once that file is clear, its line goes', () => {
   const stamps = (from) => `${header}import { stamp } from '${from}';\ntest('x', () => {\n  assert.ok(stamp());\n});\n`;
   const { root, base } = repository({

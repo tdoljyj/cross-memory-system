@@ -8,6 +8,7 @@
 //                     at the base commit, a listed file that is gone or has no hit left (remove the line) are each a problem;
 //                     a listed test with no hit of its own that imports a listed file with one keeps its line (it runs
 //                     that file's debt: the guard lets a listed helper through only for a listed test);
+//                     a listed file that git sees as renamed from a listed file of the base (git diff -M) is that line;
 //                     the caller gives the base commit: none given is a problem (the comparison may not quietly stop),
 //                     base: null says in so many words not to compare, and a base without the list (the change that
 //                     brings it) is the only base not compared; the environment (CI_BASE_SHA, CI) is never read;
@@ -46,7 +47,16 @@ const insideArchivedLocation = (bare) => ARCHIVED_LOCATIONS.some((place) => (pla
   || bare.startsWith('development/authority-index/')
   || (bare.startsWith('development/projections/') && !bare.startsWith('development/projections/multitrack/'))
   || (bare.startsWith('development/contracts/') && bare.includes('/evidence/'));
+// B5-T1 过渡：apps/clued-cloud 将整体挪到 apps/whimwren-cloud；清单按旧位置写，两个写法互为同义位置（逐文件判断，同 #1840）。
+// 这里不导入 cloud-app.mjs：本文件和守卫一起被单独拷走（local-verify、测试夹具）。
+const CLOUD_APPS = ['apps/clued-cloud/', 'apps/whimwren-cloud/'];
+export function cloudMirror(file) {
+  const at = CLOUD_APPS.findIndex((prefix) => file.startsWith(prefix));
+  return at < 0 ? null : CLOUD_APPS[1 - at] + file.slice(CLOUD_APPS[at].length);
+}
 export function locationMirror(file) {
+  const cloud = cloudMirror(file);
+  if (cloud !== null) return cloud;
   const archived = file.startsWith('archive/');
   const bare = archived ? file.slice('archive/'.length) : file;
   return insideArchivedLocation(bare) ? (archived ? bare : 'archive/' + file) : null;
@@ -184,6 +194,25 @@ export function readAtCommit(root, commit, files, { git = spawnSync } = {}) {
   }
   return result;
 }
+// B8 改名：基准提交到这个检出的改名（git diff -M 的 R 行：旧路径在检出里已没有，git 按内容认作同一个文件），
+// Map 新路径 -> 旧路径。两张只缩不增的清单（本文件的 debt 清单、check-tests-covered.mjs 的 ci-uncovered-tests.json）
+// 把改名后的条目当作基准里的同一条：条目没有增加；其余比较（命中数等）照旧按旧路径的基准内容做。
+export function renamesSince(root, base, { git = spawnSync } = {}) {
+  const out = git('git', ['-C', root, 'diff', '--no-ext-diff', '--no-textconv', '-M', '--name-status', '-z', base, '--'],
+    { encoding: 'utf8', maxBuffer: 1 << 28 });
+  if (out.status !== 0) throw new Error(`git diff -M in ${root}: ${String(out.stderr || out.error?.message || '').trim()}`);
+  const fields = String(out.stdout).split('\0');
+  const renames = new Map();
+  for (let at = 0; at < fields.length && fields[at];) {
+    const status = fields[at];
+    if (status[0] === 'R' || status[0] === 'C') {
+      const [from, to] = [fields[at + 1], fields[at + 2]];
+      if (status[0] === 'R' && !existsSync(path.join(root, from))) renames.set(to, from);
+      at += 3;
+    } else at += 2;
+  }
+  return renames;
+}
 function commitExists(root, commit, git) {
   const out = git('git', ['-C', root, 'cat-file', '-e', `${commit}^{commit}`], { encoding: 'utf8' });
   return out.status === 0;
@@ -260,10 +289,14 @@ export function debtVerdict({ root, base, git = spawnSync, untracked = true } = 
       else if (text !== undefined) baseList = parseDebt(text).files;
     }
   }
-  const listed = new Set(head.files);
+  // B5-T1 过渡：清单行在同义的另一位置（apps/clued-cloud ↔ apps/whimwren-cloud）也算列着。
+  const listed = new Set(head.files.flatMap(locationsOf));
   const baseSet = new Set(baseList ?? []);
+  // B8 改名：基准列着的文件改名过来，就是基准里那一行（命中数按旧路径的基准内容比）。
+  const renames = baseList ? renamesSince(root, base, { git }) : new Map();
   // B8-A3 过渡：基准里的同义位置（旧位置或 archive/）；基准文本按旧路径读。A1 的位置已收尾，locationsOf 只给出它自己。
-  const atBase = (file) => (baseSet.has(file) ? file : locationsOf(file).find((place) => baseSet.has(place)) ?? file);
+  const atBase = (file) => (baseSet.has(file) ? file : locationsOf(file).find((place) => baseSet.has(place))
+    ?? (renames.has(file) && baseSet.has(renames.get(file)) ? renames.get(file) : file));
   const baseTexts = baseList ? readAtCommit(root, base, [...new Set(head.files.map(atBase).filter((place) => baseSet.has(place)))], { git }) : new Map();
   for (const file of head.files) {
     const before = atBase(file);

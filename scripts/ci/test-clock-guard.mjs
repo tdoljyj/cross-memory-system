@@ -29,6 +29,14 @@ import { promisify } from 'node:util';
 // Not from test-clock-scan.mjs: the guard is preloaded into the scan's own run (--check), which must stay its entry point.
 import { importsDebt } from './test-clock-imports.mjs';
 
+// B5-T1 过渡：清单按旧位置 apps/clued-cloud 写；应用挪到 apps/whimwren-cloud 后，同一个文件的新写法也算在清单上（另一个方向同理）。
+// 不导入 cloud-app.mjs：守卫被预加载进每个测试进程，也被单独拷走。
+const CLOUD_APPS = ['apps/clued-cloud/', 'apps/whimwren-cloud/'];
+const withCloudMirrors = (lines) => lines.flatMap((line) => {
+  const at = CLOUD_APPS.findIndex((prefix) => line.startsWith(prefix));
+  return at < 0 ? [line] : [line, CLOUD_APPS[1 - at] + line.slice(CLOUD_APPS[at].length)];
+});
+
 const require = createRequire(import.meta.url);
 const INSTALLED = Symbol.for('clued.test-clock-guard');
 export const UNTIL_LIMIT_MS = 120_000;
@@ -88,7 +96,7 @@ function install() {
   let allow = null;
   const s = {
     real, root, record: env.CLUED_CLOCK_RECORD || null,
-    debt: () => (debt ??= new Set(root ? readLines(path.join(root, 'config', 'test-clock-debt.txt')) : [])),
+    debt: () => (debt ??= new Set(root ? withCloudMirrors(readLines(path.join(root, 'config', 'test-clock-debt.txt'))) : [])),
     allow: () => (allow ??= root ? readAllow(path.join(root, 'scripts', 'ci', 'test-clock-allow.json')) : []),
   };
   globalThis[INSTALLED] = s;

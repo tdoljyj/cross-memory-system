@@ -48,6 +48,7 @@ import fs from 'node:fs';
 import {createRequire} from 'node:module';
 import {createHash} from 'node:crypto';
 import {workflowJobs,AUTOMATION_BOT} from './clued-work-admission.mjs';
+import { cloudPackageJson } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡：yaml 从实际存在的云端应用目录取
 // 丁′ (Decision 3ba39ac0): the committed required-tests workflow runs on main and S pushes only, is no PR CI and is no longer
 // registered (task b89cb5ae); the compound Source REQUIRED_TESTS_SOURCE pins is its last PR-era entry, read from that catalogue.
 const requiredTestsSourceText=()=>prEraRequiredTestsEntry(REQUIRED_TESTS_SOURCE.file).source_yaml;
@@ -72,7 +73,7 @@ test('unsupported triggers, routes, reuse, matrix and empty execution never regi
 });
 
 test('only the exact required-tests Source and its six complete independent roles compile compound mode',()=>{
-  const require=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url)),yaml=require('yaml');
+  const require=createRequire(cloudPackageJson()),yaml=require('yaml');
   const raw=requiredTestsSourceText(),value=yaml.parse(raw);
   const primary_ids=[...REQUIRED_TESTS_SOURCE.primary_ids],roles=primary_ids.map(job_id=>({job_id,
     definition_sha256:roleDefinitionDigest(value.jobs[job_id]),definition:value.jobs[job_id]}));
@@ -99,7 +100,7 @@ test('only the exact required-tests Source and its six complete independent role
 // so replaced bytes are not kept as accepted_sources (the compiler would no longer compile them in compound mode).
 // Since 丁′ these are the last PR-era entry and roles (PR_ERA_CATALOGUE_COMMIT), not the live catalogue.
 test('the compound pin, its registered entry and its three roles are the PR-era required-tests bytes',()=>{
-  const require=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url)),yaml=require('yaml');
+  const require=createRequire(cloudPackageJson()),yaml=require('yaml');
   const file=REQUIRED_TESTS_SOURCE.file,ids=[...REQUIRED_TESTS_SOURCE.primary_ids];
   const raw=requiredTestsSourceText(),value=yaml.parse(raw);
   const blob=workflowBlob(raw),sha=createHash('sha256').update(raw).digest('hex');
@@ -122,7 +123,7 @@ test('the compound pin, its registered entry and its three roles are the PR-era 
 // Each must decode and compile only as its own exact bytes and roles, never as a second current Source.
 test('the earlier exact compound Source still decodes from its catalogue and compiles only as its own bytes',async()=>{
   const {REQUIRED_TESTS_PREVIOUS_SOURCES:previous}=await import('./clued-workflow-profile.mjs');
-  const require=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url)),yaml=require('yaml');
+  const require=createRequire(cloudPackageJson()),yaml=require('yaml');
   const generations=[
     {commit:'4a3e048579e766d66285246b7fa93cd545514fb3',blob:'8a22de3a97425d9f85bc9f605dbdbf748b8e0946'},
     {commit:'20edb51c585beb6c31f97798983b2a5065899fca',blob:'2570781ab5a29d2fa9d09ac72f0ed6118f9e5686'},
@@ -276,7 +277,7 @@ test('historical G4 consumer cutover retains its exact registered YAML and uncha
     profiles=parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url))),
     roles=JSON.parse(fs.readFileSync(new URL('./clued-gated-proof-role-specs.json',import.meta.url))),
     before=registeredWorkflowSource(profiles,file,beforeBlob).profile,after=registeredWorkflowSource(profiles,file,afterBlob).profile,
-    accepted=rolesForSource(roles,file,afterBlob),yaml=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url))('yaml');
+    accepted=rolesForSource(roles,file,afterBlob),yaml=createRequire(cloudPackageJson())('yaml');
   // Retain the prior cutover as immutable history; check the live successor separately.
   const actual=after.source_yaml,picked=registeredWorkflowSource(profiles,file,workflowBlob(actual));
   assert.equal(workflowBlob(actual),afterBlob,'PR-B consumes exactly the preregistered successor');
@@ -338,7 +339,7 @@ test('large profile transport uses immutable tree and blob facts only, with ever
 
 test('preregistered complete G4 YAML keeps Owner, proven bot, unknown bot, fork and admission routes exclusive',()=>{
  const bot=AUTOMATION_BOT;
- const yaml=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url))('yaml');
+ const yaml=createRequire(cloudPackageJson())('yaml');
  const workflow=yaml.parse(parseWorkflowProfiles(fs.readFileSync(new URL('./clued-gated-proof-profiles.json',import.meta.url))).workflows['.github/workflows/whimwren-g4-database.yml'].accepted_sources.find(source=>source.workflow_blob==='9d81933776a2646bdf0ff77f6ee2621cda551ec2').source_yaml);
  const trusted=workflow.jobs['database-gate-trusted-self-hosted'];
  const hosted=workflow.jobs['database-gate-untrusted-hosted'];
@@ -373,7 +374,7 @@ test('live G4 consumes the exact registered one-shot-slot DOCKER_HOST successor 
     actual=after.source_yaml,
     picked=registeredWorkflowSource(profiles,file,workflowBlob(actual)),
     accepted=rolesForSource(roles,file,afterBlob),
-    yaml=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url))('yaml');
+    yaml=createRequire(cloudPackageJson())('yaml');
   assert.equal(workflowBlob(actual),afterBlob);
   assert.equal(picked.passed,true);assert.deepEqual(picked.profile,after);
   assert.equal(actual,after.source_yaml);
@@ -394,7 +395,7 @@ test('registered report-skip G4 successor of the Node 24.21.0 gate',()=>{
     actual=after.source_yaml,
     picked=registeredWorkflowSource(profiles,file,workflowBlob(actual)),
     accepted=rolesForSource(roles,file,afterBlob),
-    yaml=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url))('yaml');
+    yaml=createRequire(cloudPackageJson())('yaml');
   assert.equal(workflowBlob(actual),afterBlob);
   assert.equal(picked.passed,true);assert.deepEqual(picked.profile,after);
   assert.equal(actual,after.source_yaml);
@@ -412,7 +413,7 @@ test('live G4 consumes the exact registered Node 24.21.0 successor',()=>{
     after=registeredWorkflowSource(profiles,file,afterBlob).profile,
     actual=after.source_yaml,
     accepted=rolesForSource(roles,file,afterBlob),
-    yaml=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url))('yaml');
+    yaml=createRequire(cloudPackageJson())('yaml');
   assert.equal(workflowBlob(actual),afterBlob);
   const strip=({workflow_blob,source_sha256,source_yaml,...rest})=>rest,before=registeredWorkflowSource(profiles,file,beforeBlob).profile;
   assert.deepEqual(strip(after),strip(before),'only the Node version differs from the predecessor');

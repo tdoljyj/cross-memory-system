@@ -18,7 +18,7 @@ def load_module(name: str, relative: str):
     return module
 
 
-panel = load_module("clued_compute_panel", "scripts/ci/self-hosted/compute_panel.py")
+panel = load_module("whimwren_compute_panel", "scripts/ci/self-hosted/compute_panel.py")
 NOW = datetime(2026, 10, 29, 12, 0, tzinfo=timezone.utc)
 NAME = "clued-ci-company-linux-03"
 

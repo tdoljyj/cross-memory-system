@@ -4,10 +4,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createServer } from 'node:net';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { cloudPathIn } from './cloud-app.mjs';
 const { identity, freshConfig, requireUnused, verifyHistory, migrationSources, verifySourceState, verifyContainer,
   prepare, verify, verifyConfiguration, cleanup, freshPortMap, parsePortPolicy, publishedPorts,
   startupLockPath, verifyStartupLock, portCandidates, probePorts, PORT_BLOCK_LIMIT, dockerArgv } = await import(process.env.CLUED_G4_TEST_MODULE_PATH ?
@@ -68,7 +69,8 @@ test('unknown identity, project template, port set or enabled seed never qualifi
 });
 
 test('the real committed configuration retains its commented seed section and all unrelated settings', () => {
-  const source = fs.readFileSync(fixtureFile('apps/clued-cloud/supabase/config.toml'), 'utf8');
+  // Whimwren 改名 B5-T1 过渡：已提交的配置在检出里实际的应用目录下（apps/whimwren-cloud 在则用它）。
+  const source = fs.readFileSync(fixtureFile(cloudPathIn(process.env.CLUED_G4_TEST_REPO_ROOT || fileURLToPath(new URL('../../', import.meta.url)), 'apps/clued-cloud/supabase/config.toml')), 'utf8');
   const actual = freshConfig(source, env);
   assert.match(actual, /project_id = "clued-g4-100-1"/);
   assert.match(actual, /major_version = 17/);
