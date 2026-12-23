@@ -368,7 +368,10 @@ export async function testStorageOnboard(t, admin, server, user, decision) {
       assert.equal(policy.consent_source, "native_connection"); assert.equal(policy.state, "active"); assert.equal(policy.policy_generation, "1");
       assert.deepEqual(policy.actions, ["inspect", "create_file", "create_topic"]); assert.equal(policy.disclosure_version, ONBOARD_DISCLOSURE);
       assert.match(policy.scope_digest, /^[0-9a-f]{64}$/, "scope_digest is non-empty");
-      assert.equal(policy.scope_digest, (await admin.query("select whimwren_private.storage_policy_scope_digest_v2($1) d", [done.connection_id])).rows[0].d);
+      assert.equal(policy.scope_digest, (WRITER_IDS === "whimwren"
+        // B8 cloud step 2: onboarding writes whimwren.storage-account-scope/2 and hashes it with the v3 digest
+        ? await admin.query("select whimwren_private.storage_policy_scope_digest_v3($1,$2,$3::text[]) d", [done.connection_id, policy.scope_contract, policy.actions])
+        : await admin.query("select whimwren_private.storage_policy_scope_digest_v2($1) d", [done.connection_id])).rows[0].d);
       assert.notEqual(policy.consent_receipt_id, policy.activation_receipt_id);
       const read = (await admin.query("select classes,content_profile,disclosure_version,read_generation,account_policy_id from whimwren_private.storage_read_access_v1 where connection_id=$1 and state='active'", [done.connection_id])).rows[0];
       assert.deepEqual(read, { classes: ["read", "read_content"], content_profile: "normal/1", disclosure_version: NORMAL_DISCLOSURE, read_generation: "1", account_policy_id: done.policy_id });
