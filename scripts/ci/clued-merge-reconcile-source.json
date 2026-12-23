@@ -10,7 +10,7 @@
   "hostQualification": "separate_required",
   "workflow": {
     "path": ".github/workflows/whimwren-merge-reconcile.yml",
-    "sha256": "b45ee6a0ebf62cc7ea716b9ab58c037db7eb41b159fa2ab62a6969874640f2d9"
+    "sha256": "4c8f699d20bb67c7d200504e25e43e2f4e200e8613aa3eb586b3f3ebb3d42f1c"
   },
   "role": {
     "id": "reconcile",
@@ -21,7 +21,7 @@
         "self-hosted",
         "Windows",
         "X64",
-        "clued-controller-windows-v1",
+        "whimwren-controller-windows-v1",
         "trust-internal"
       ],
       "timeout-minutes": 10,
@@ -65,6 +65,6 @@
         }
       ]
     },
-    "sha256": "721c838295a4fe775b0671d2e2616b4ca0c8f084c766ade0cddc04f2f976e4e0"
+    "sha256": "ff620047a4d2093c3e05abe34904ef6ab280db01923d972db7a1ca1a746fd617"
   }
 }

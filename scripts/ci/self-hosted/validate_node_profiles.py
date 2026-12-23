@@ -14,8 +14,9 @@ WIN_NAME = re.compile(r"^whimwren-ci-(home|company|other)-win-[0-9]{2}$")
 LINUX_NAME = re.compile(r"^whimwren-ci-(home|company|other)-linux-[0-9]{2}$")
 ROUTE_LABEL = re.compile(r"^runner-(home|company|other)-(win|linux)-[0-9]{2}$")
 # A bootstrap script's labels come from node-profiles.json (task 2300bcd8); a hand-written list is drift.
-# Matches "clued,pool-general", 'clued','pool-general' and the same inside a quoted array or string.
-LITERAL_LABEL_LIST = re.compile(r"""['"]?clued['"]?\s*,\s*['"]?pool-general['"]?""")
+# Matches "whimwren,pool-general", 'clued','pool-general' and the same inside a quoted array or string
+# (the brand label is whimwren; the retired clued label is still caught).
+LITERAL_LABEL_LIST = re.compile(r"""['"]?(?:whimwren|clued)['"]?\s*,\s*['"]?pool-general['"]?""")
 
 def fail(errors: list[str], message: str) -> None:
     errors.append(message)

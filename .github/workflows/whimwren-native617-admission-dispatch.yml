@@ -50,7 +50,7 @@ permissions:
 jobs:
   admission-gate:
     name: admission-gate
-    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]
+    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal]
     timeout-minutes: 10
     permissions:
       actions: read
@@ -82,7 +82,7 @@ jobs:
     if: >-
       needs.admission-gate.outputs.admitted == 'true' &&
       (github.ref == 'refs/heads/main')
-    runs-on: [self-hosted, Linux, X64, clued, trust-internal, handover-native-control-once]
+    runs-on: [self-hosted, Linux, X64, whimwren, trust-internal, handover-native-control-once]
     timeout-minutes: 5
     environment: whimwren-admission
     steps:
