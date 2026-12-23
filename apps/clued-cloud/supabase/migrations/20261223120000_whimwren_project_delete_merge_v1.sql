@@ -23,7 +23,7 @@ create function whimwren_private.project_merge_apply_v1(
 declare v_target public.whimwren_projects%rowtype; v_source public.whimwren_projects%rowtype;
   v_target_id uuid:=(p_input->>'target_project_id')::uuid; v_target_base bigint:=(p_input->>'target_base_version')::bigint;
   v_open text[]:=array['not_started','active','paused'];
-  v_key text; v_aliases text[]; v_now integer; v_refs jsonb; v_event text; v_result jsonb;
+  v_key text; v_aliases text[]; v_refs jsonb; v_event text; v_result jsonb;
 begin
   select * into v_target from public.whimwren_projects where id=v_target_id and user_id=p_user_id for update;
   if not found then raise exception 'project_not_found' using errcode='P0002'; end if;
@@ -39,13 +39,6 @@ begin
       raise exception 'merge_target_terminal' using errcode='55000'; end if;
   elsif p_source.progress_status<>v_target.progress_status then
     raise exception 'merge_terminal_status_mismatch' using errcode='55000'; end if;
-
-  select count(*) into v_now from public.whimwren_memories m
-   where m.user_id=p_user_id and m.record_schema_version is not null and m.record_type='task'
-     and m.lifecycle_status='active' and m.type_fields->>'execution_bucket'='now'
-     and case when m.project_id is null then false
-       else whimwren_private.m1_effective_project(p_user_id,m.project_id) in (p_source.id,v_target.id) end;
-  if v_now>=2 then raise exception 'NOW_CONFLICT' using errcode='23505'; end if;
 
   v_key:=coalesce(nullif(whimwren_private.normalize_project_name(v_target.name),''),lower(btrim(v_target.name)));
   with cand(alias,ord) as (

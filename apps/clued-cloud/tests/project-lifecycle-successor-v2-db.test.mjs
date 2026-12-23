@@ -935,12 +935,29 @@ test('Project Lifecycle v2 deterministically disposes legacy rows and preserves 
         await rejects(merge(source, 1, uuid(), 1), /project_not_found/i, source);
         const full = await make({ aliases: Array.from({ length: 20 }, (_, i) => 'alias ' + i) });
         await rejects(merge(source, 1, full, 1), /merge_alias_limit_exceeded/i, source, full);
-        for (const id of [source, target]) {
-          await admin.query('insert into public.whimwren_memories(id,user_id,title,content,scope,project_id,record_type,status,record_schema_version,lifecycle_status,canonical_scope,type_fields,relations,source_refs,authority,confidence_reason,content_hash) ' +
-            "values($1,$2,'Now','Now','project',$3,'task','active',1,'active',$4,$5,'{}','{}','user_explicit','isolated fixture',$6)",
-          [uuid(), owner, id, `project:${id}`, { execution_bucket: 'now' }, hash()]);
+      });
+
+      await s.test('two active Now tasks do not block a merge', async () => {
+        const source = await make(), target = await make();
+        const nowTask = (projectId) => guarded(admin, owner,
+          'select whimwren_private.record_mutation_core($1,null,$2,whimwren_private.m1_sha256($2)) v',
+          [owner, { operation: 'create', record_type: 'task', record_schema_version: 1, lifecycle_status: 'active',
+            scope: `project:${projectId}`, idempotency_key: uuid(), authority: 'observed', confidence_reason: 'delete/merge fixture',
+            source_refs: [], source_unavailable_reason: 'Synthetic fixture',
+            mutation: { title: 'Now task', content: 'fixture', type_fields: { execution_bucket: 'now' }, relations: {} } }]);
+        const ids = [];
+        for (const projectId of [source, target]) {
+          const result = await nowTask(projectId);
+          assert.equal(result.status, 'committed', JSON.stringify(result));
+          ids.push(result.target_refs[0].id);
         }
-        await rejects(merge(source, 1, target, 1), /NOW_CONFLICT/i, source, target);
+        await committed(merge(source, 1, target, 1));
+        const action = (await admin.query('select whimwren_private.authoritative_current_action_v1($1,$2) v', [owner, `project:${target}`])).rows[0].v;
+        // The current action reader matches canonical_scope exactly, so the merged source's Task keeps its own
+        // scope and is not counted into the target: the target shows its own Task and raises no multiple_now.
+        assert.equal(action.status, 'RESOLVED', JSON.stringify(action));
+        assert.deepEqual(action.source_refs.map((ref) => ref.id), [ids[1]]);
+        assert.equal(action.notices, undefined, JSON.stringify(action));
       });
 
       await s.test('parameters are validated per operation', async () => {
