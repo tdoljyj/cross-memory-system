@@ -68,7 +68,9 @@ async function stageOne(t, github) {
 
 test('the published names are every required check but kooyumi-work-admission, of App 5368905', () => {
   assert.equal(PUBLISHER_APP_ID, APP);
-  assert.deepEqual([...PUBLISHED_ROLE_CHECK_NAMES].sort(), Object.entries(CHECKS_V2).filter(([role]) => role !== 'work-admission').map(([, d]) => d.name).sort());
+  // Whimwren rename B7 (readers accept both names): the control pair is read under its new names too.
+  assert.deepEqual([...PUBLISHED_ROLE_CHECK_NAMES].sort(), [...Object.entries(CHECKS_V2).filter(([role]) => role !== 'work-admission').map(([, d]) => d.name),
+    'whimwren-admission-verified', 'whimwren-merge-slot'].sort());
   assert.ok(Object.values(CHECKS_V2).every(d => d.appId === APP));
   assert.equal(HEAD_PUBLISHED_ON_GITHUB, 'HEAD_PUBLISHED_ON_GITHUB');
   assert.equal(ROLE_ALREADY_ON_GITHUB, 'ROLE_ALREADY_ON_GITHUB');

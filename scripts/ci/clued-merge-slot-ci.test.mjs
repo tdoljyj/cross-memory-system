@@ -294,6 +294,10 @@ function fakeFetch(routes) {
     // Branch rules not given by a test are the legacy mapping (design A2).
     if (route.startsWith(`/repos/${REPO}/rules/branches/`) && !Object.keys(routes).some((key) => route.startsWith(key)))
       return new Response(JSON.stringify(branchRules(LEGACY_RULES)), { status: 200, headers: { "content-type": "application/json" } });
+    // Whimwren rename B7 (readers accept both names): a reader also asks for the new name of a check; a new name no test
+    // scripted carries no run, and GitHub answers an empty list for it (not 404).
+    if (/\/check-runs\?check_name=whimwren-/.test(route) && !Object.keys(routes).some((key) => route.startsWith(key)))
+      return new Response(JSON.stringify({ total_count: 0, check_runs: [] }), { status: 200, headers: { "content-type": "application/json" } });
     // Existing per-name fixtures also serve the new complete, unfiltered API.
     // Keep individual routes for admissionOf, which is outside this change.
     const snapshot = /^(.*\/check-runs)\?filter=all&/.exec(route);

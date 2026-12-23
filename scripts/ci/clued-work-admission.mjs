@@ -99,6 +99,9 @@ import {
   parseModeLabel,
   POLICY_PATH,
   CHECK_NAME_PAIRS,
+  checkNames,
+  isCheckName,
+  oldCheckName,
   resolveMode,
 } from "./merge-admission-policy.mjs";
 
@@ -2838,14 +2841,20 @@ const ADMISSION_WORKFLOW_PATHS = Object.freeze(ADMISSION_WORKFLOWS.map((file) =>
 // B4 批三 PR-β（双认不变，规范名翻到新名）：必需检查工作流的文件名（workflowFileOf 的返回形状，不带目录）；旧名到 B8 删。
 const REQUIRED_TESTS_WORKFLOWS = Object.freeze(["whimwren-required-tests.yml", "clued-required-tests.yml"]);
 
+// Whimwren rename B7 (readers accept both names): a named read takes the check under its old and its new name
+// (merge-admission-policy.mjs#checkNames), one check_name query per name (the API takes one name), merged by check id;
+// the historical read (name null) takes the new name too.
 export async function appChecksOnHead(fetchImpl, env, repository, headSha, name = APP_CHECK_NAME) {
   const historical = name === null;
-  const names = new Set(historical ? [APP_CHECK_NAME, "clued-admission-verified"] : [name]);
-  const checks = await githubPaged(fetchImpl, env,
-    `/repos/${repository}/commits/${headSha}/check-runs?${historical ? "" : `check_name=${name}&`}filter=all`, "check_runs");
+  const names = new Set(historical ? [APP_CHECK_NAME, APP_CHECK_NAME_NEW, "clued-admission-verified"] : checkNames(oldCheckName(name)));
+  const checks = [];
+  for (const query of historical ? [""] : [...names].map((one) => `check_name=${one}&`)) {
+    checks.push(...await githubPaged(fetchImpl, env, `/repos/${repository}/commits/${headSha}/check-runs?${query}filter=all`, "check_runs"));
+  }
+  const seen = new Set();
   return checks
     .filter((check) => check && names.has(check.name) && check.head_sha === headSha
-      && check.app && Number(check.app.id) === ADMISSION_APP_ID)
+      && check.app && Number(check.app.id) === ADMISSION_APP_ID && !seen.has(check.id) && seen.add(check.id))
     .sort((a, b) => Number(b.id) - Number(a.id));
 }
 
@@ -3281,7 +3290,7 @@ export function automationRouteRequested({ env, run }) {
 function checkFor(check, head, prNumber) {
   const externalId = String(check?.external_id ?? '');
   const match = EXTERNAL_ID.exec(externalId);
-  return positive(check?.id) && check.name === APP_CHECK_NAME && check.app?.id === APP_ID &&
+  return positive(check?.id) && isCheckName(check.name, APP_CHECK_NAME) && check.app?.id === APP_ID &&
     // Whimwren 改名（B8-Q1）：App id 已是主键，slug 只作别名、新旧都认（clued-admission → whimwren-admission）。
     ['clued-admission', 'whimwren-admission'].includes(check.app?.slug) && check.head_sha === head &&
     match !== null && match[0] === externalId && positive(prNumber) &&
@@ -3340,7 +3349,7 @@ export async function qualifyTrustedAutomationRoute({ env, event, run, currentAd
     // Whimwren 改名（B7-1c-b）：两处名字判等都改集合判断（新旧都认），app.id 守卫不变。
     const native = env.CLUED_ADMISSION_GATE_SOURCE === INDEPENDENT_GATE_SOURCE &&
       INDEPENDENT_ADMISSION_CHECKS.includes(currentAdmission?.name) && currentAdmission?.app?.id === INDEPENDENT_ADMISSION_APP_ID;
-    const admissionNames = native ? INDEPENDENT_ADMISSION_CHECKS : Object.freeze([APP_CHECK_NAME]);
+    const admissionNames = native ? INDEPENDENT_ADMISSION_CHECKS : checkNames(APP_CHECK_NAME);
     const validCheck = (check, head, number) => native ? nativeCheckFor(check, head, repository, number) : checkFor(check, head, number);
     const pr = event?.pull_request;
     requireProof(env.GITHUB_EVENT_NAME === 'pull_request' && event?.action === 'synchronize' &&
@@ -3462,27 +3471,36 @@ export function checkNamesPullRequest(check, prNumber) {
 
 export async function eventAdmissionCheck(fetchImpl, env, repository, headSha, since, prNumber) {
   const base = (env.GITHUB_API_URL ?? "https://api.github.com").replace(/\/$/, "");
-  const route = `/repos/${repository}/commits/${headSha}/check-runs?check_name=${APP_CHECK_NAME}&filter=all&per_page=100`;
-  const response = await fetchImpl(`${base}${route}`, {
-    headers: {
-      accept: "application/vnd.github+json",
-      authorization: `Bearer ${env.GITHUB_TOKEN}`,
-      "x-github-api-version": "2022-11-28",
-      "user-agent": "clued-work-admission",
-    },
-  });
-  if (response.status === 403) {
-    throw new Error(`GitHub API ${route} returned 403: the admission-gate job needs \`checks: read\``);
+  // Whimwren rename B7 (readers accept both names): the App check under its old and its new name, one check_name query per
+  // name (the API takes one name); the same check run read twice counts once.
+  const listedChecks = [];
+  for (const name of checkNames(APP_CHECK_NAME)) {
+    const route = `/repos/${repository}/commits/${headSha}/check-runs?check_name=${name}&filter=all&per_page=100`;
+    const response = await fetchImpl(`${base}${route}`, {
+      headers: {
+        accept: "application/vnd.github+json",
+        authorization: `Bearer ${env.GITHUB_TOKEN}`,
+        "x-github-api-version": "2022-11-28",
+        "user-agent": "clued-work-admission",
+      },
+    });
+    if (response.status === 403) {
+      throw new Error(`GitHub API ${route} returned 403: the admission-gate job needs \`checks: read\``);
+    }
+    if (!response.ok) throw new Error(`GitHub API ${route} returned ${response.status}`);
+    const body = await response.json();
+    listedChecks.push(...((body && body.check_runs) || []));
   }
-  if (!response.ok) throw new Error(`GitHub API ${route} returned ${response.status}`);
-  const body = await response.json();
   // The newest App check of each admission run, with the pull request it names,
   // and the newest naming this pull request from any run (re-verification
   // included), which a re-run also has to pass (Merge Admission step 2).
   const posted = new Map();
   let newestForPr = null;
-  for (const check of (body && body.check_runs) || []) {
-    if (check.name !== APP_CHECK_NAME || check.head_sha !== headSha) continue;
+  const seenChecks = new Set();
+  for (const check of listedChecks) {
+    if (!check || seenChecks.has(check.id)) continue;
+    seenChecks.add(check.id);
+    if (!isCheckName(check.name, APP_CHECK_NAME) || check.head_sha !== headSha) continue;
     if (!check.app || Number(check.app.id) !== ADMISSION_APP_ID) continue;
     const match = EXTERNAL_ID.exec(String(check.external_id ?? ""));
     if (!match) continue;
