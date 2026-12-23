@@ -141,7 +141,8 @@ test('fixed retirement snapshot authenticates historical objects while the indep
   // B4 批二：actor 资格工作流已改名到 whimwren-（纯改名、字节不变）。冻结的 implementation_blobs 仍记旧路径（历史不改），
   // 当前字节改在新路径上核对，所以这里的 blob 仍然相等。
   const renamedAway={'.github/workflows/clued-standard-runner-actor-qualification.yml':
-    '.github/workflows/whimwren-standard-runner-actor-qualification.yml'};
+    '.github/workflows/whimwren-standard-runner-actor-qualification.yml',
+    'apps/clued-cloud/app/supabase-public-config.ts':'apps/whimwren-cloud/app/supabase-public-config.ts'};
   // B4 批二改了这四个文件的当前字节（改名后的工作流路径、actor 钉住与适配器），冻结快照仍记旧字节（历史不改），
   // 所以这里只断言当前已不是冻结字节；今天的字节由各自的注册表/测试独立核对。
   // B8-Q：批三那三份测试文件不在本冻结快照的 pins 里，列在这里也不会进入下面的循环（死条目），已删掉；

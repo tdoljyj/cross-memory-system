@@ -22,7 +22,8 @@ export const CONTRACT_URL = 'https://contractfixture.supabase.co';
 export const CONTRACT_KEY = 'sb_publishable_contract_fixture';
 export const CONTRACT_REPOSITORY = 'fixture/repository-12345';
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
-const MIGRATIONS = 'apps/clued-cloud/supabase/migrations/';
+// B5-M：树可能是应用目录挪动前（apps/clued-cloud）或之后（apps/whimwren-cloud）的提交，两个前缀都认。
+const MIGRATIONS = Object.freeze(['apps/whimwren-cloud/supabase/migrations/', 'apps/clued-cloud/supabase/migrations/']);
 const UNIVERSAL = 'work/independent-ci-resident-v1/rollout/fleet/universal.mjs';
 const POWERSHELL = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 const sha256 = value => createHash('sha256').update(value).digest('hex');
@@ -68,7 +69,7 @@ export async function packageRpcSurface(root = ROOT) {
   const { selectTree } = await import(pathToFileURL(path.join(root, UNIVERSAL)).href);
   const read = async paths => gitBlobs(root, listing, paths);
   const files = (await selectTree(listing, read)).filter(p => !isTestPath(p));
-  const migrations = [...listing.keys()].filter(p => p.startsWith(MIGRATIONS) && p.endsWith('.sql'));
+  const migrations = [...listing.keys()].filter(p => MIGRATIONS.some(prefix => p.startsWith(prefix)) && p.endsWith('.sql'));
   const defined = new Set();
   for (const text of gitBlobs(root, listing, migrations).values()) {
     for (const m of text.toString('utf8').matchAll(/function\s+public\.([a-z0-9_]+)\s*\(/gi)) defined.add(m[1].toLowerCase());

@@ -786,7 +786,7 @@ function startEntryProblems(text, entry, use) {
 
 const repository = path.join(appDirectory, '..', '..');
 const read = (...parts) => readFileSync(path.join(repository, ...parts), 'utf8');
-const packageScripts = () => JSON.parse(read('apps', 'clued-cloud', 'package.json')).scripts;
+const packageScripts = () => JSON.parse(read('apps', 'whimwren-cloud', 'package.json')).scripts;
 
 // Who applies the migration chain for each file that runs `supabase start`. A new caller is added here with its
 // entry; a caller without one starts an empty database.
@@ -817,11 +817,11 @@ const START_CALLERS = {
       problems.push('the harness is run with --skip-reset, which leaves the database empty');
     }
     const reset = /export function resetDatabase\(\) \{([\s\S]*?)\n\}/.exec(
-      read('apps', 'clued-cloud', 'evals', 'information-flow-e2e', 'stack.mjs'))?.[1] ?? '';
+      read('apps', 'whimwren-cloud', 'evals', 'information-flow-e2e', 'stack.mjs'))?.[1] ?? '';
     if (!(reset.indexOf("'db', 'reset'") >= 0 && reset.indexOf("'db', 'reset'") < reset.indexOf('clued-local-migrate.mjs'))) {
       problems.push(`stack.mjs resetDatabase() does not run ${LOCAL_MIGRATE} after the CLI reset`);
     }
-    const run = read('apps', 'clued-cloud', 'evals', 'information-flow-e2e', 'run.mjs');
+    const run = read('apps', 'whimwren-cloud', 'evals', 'information-flow-e2e', 'run.mjs');
     if (!/if \(!args\['skip-reset'\]\) \{[^}]*stack\.resetDatabase\(\);/.test(run)) {
       problems.push('run.mjs does not call stack.resetDatabase() unless --skip-reset is given');
     }
@@ -885,7 +885,7 @@ test('the rules find a start without its entry and a CLI command that applies mi
 });
 
 test('the Supabase CLI applies no migration, and every caller of supabase start has its entry that does', () => {
-  const config = read('apps', 'clued-cloud', 'supabase', 'config.toml');
+  const config = read('apps', 'whimwren-cloud', 'supabase', 'config.toml');
   const section = /^\[db\.migrations\][ \t]*\r?\n([\s\S]*?)(?=^\[|$(?![\s\S]))/m.exec(config)?.[1] ?? '';
   assert.deepEqual(section.match(/^[ \t]*enabled[ \t]*=.*$/gm), ['enabled = false'],
     'supabase/config.toml [db.migrations] enabled must be false: supabase start and db reset apply no migration');
