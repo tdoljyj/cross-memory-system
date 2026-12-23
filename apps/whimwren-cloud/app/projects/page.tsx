@@ -4,14 +4,15 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { type Session } from "@supabase/supabase-js";
 import { supabase } from "../supabase-browser";
+import RenameProject from "./rename-project";
 import "../contexts/contexts.css";
 import "../confirm/owner.css";
 import "./projects.css";
 
 // Project overview (migration 20261223130000, Task 3f060b53): one card per
 // project of the signed-in account, read with one RPC. Test and archived
-// projects start collapsed. The only change offered here is the test mark,
-// which affects display and nothing else.
+// projects start collapsed. Changes offered here: the test mark, which affects
+// display and nothing else, and renaming an unfinished project.
 type Json = Record<string, unknown>;
 type Project = { id: string; name: string; progressStatus: string; listing: string; updatedAt: string | null;
   inProgress: number; blocked: number; ownerWaiting: number };
@@ -118,6 +119,8 @@ export default function ProjectsPage() {
         <button type="button" disabled={working} onClick={() => void setListing(project)}>
           {project.listing === "test" ? "取消测试标记" : "标为测试项目"}</button>
       </p>
+      {["not_started", "active", "paused"].includes(project.progressStatus) && <RenameProject projectId={project.id}
+        disabled={working} token={() => current.current?.access_token ?? null} onRenamed={() => void load()} />}
     </article>;
   }
 
