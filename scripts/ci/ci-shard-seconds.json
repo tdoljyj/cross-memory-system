@@ -306,6 +306,7 @@
   "apps/clued-cloud/tests/scope-names-db.test.mjs": 14,
   "apps/clued-cloud/tests/scope-names-ui.test.mjs": 1,
   "apps/clued-cloud/tests/scope-profile-read-db.test.mjs": 14,
+  "apps/clued-cloud/tests/scope-profile-write-db.test.mjs": 14,
   "apps/clued-cloud/tests/script-identity-db.test.mjs": 12,
   "apps/clued-cloud/tests/search-context-cross-scope-db.test.mjs": 14,
   "apps/clued-cloud/tests/search-context-rereview-db.test.mjs": 43,

@@ -186,6 +186,7 @@ const AUTHORIZATION_DB_TESTS = [
   'ci-admission-handover-db', 'owner-auto-approve-db',
   // 个人资料的读取：列表、搜索、开始会话、续期，日志与历史按当前范围判断（7d3fccaf）。
   'scope-profile-read-db',
+  'scope-profile-write-db',
   // 范围显示名：数据库与页面同名，印记查询认个人资料，改名不改授权条目（7d3fccaf）。
   'scope-names-db',
 ].map((name) => `apps/clued-cloud/tests/${name}.test.mjs`);
