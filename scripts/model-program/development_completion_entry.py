@@ -138,7 +138,7 @@ class FixedDevelopmentEntry:
                         deadline_monotonic=None):
         """Compose the private Host channel with actual Windows namespace checks.
 
-        The fixed Host owns both pipe endpoints and its authenticated Clued
+        The fixed Host owns both pipe endpoints and its authenticated Whimwren
         reader. This factory cannot turn serialized observations into permission.
         """
         from development_currentness_channel import PrivateCurrentnessChannel

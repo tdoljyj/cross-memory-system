@@ -1,6 +1,6 @@
 """Private stdio currentness client for the already admitted fixed Host.
 
-The Host owns both pipe endpoints and the authenticated Clued reader. No token,
+The Host owns both pipe endpoints and the authenticated Whimwren reader. No token,
 Profile issuer, network client, model launcher or offline admission exists here.
 A matching observation is not permission; the Host must have separately admitted
 the exact experiment before constructing the fixed development entry.
