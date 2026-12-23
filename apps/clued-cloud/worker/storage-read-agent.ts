@@ -13,6 +13,7 @@ import { pdfOffsetPastText, pdfTimeBudget, readExactBody, withPdfSlot, PdfBusyEr
   type PdfExtraction } from "./storage-read-pdf-common";
 import { connectPdfExtractor, PdfExtractorError } from "./storage-read-pdf-client";
 import { connectionIdSchema } from "./storage-connections";
+import { contractIs } from "./contract-id";
 
 /** StorageFullCapability.v0.1 P1 read level (list / stat / search / resolve)
  * and P2 read_content (read: one text file body, by byte range), with
@@ -355,7 +356,7 @@ export async function createStorageReadAgent(config: {
     let count = 0, bytes = 0, complete = false;
     try {
       // Validated inside try so that any admitted intent is still finalized.
-      if (admitted.contract !== "clued.storage-read-admission/1" || !uuid.test(String(admitted.receipt_id)) || admitted.class !== expectedClass ||
+      if (!contractIs(admitted.contract, "clued.storage-read-admission/1") || !uuid.test(String(admitted.receipt_id)) || admitted.class !== expectedClass ||
         admitted.connection_id !== input.connection_id || admitted.oauth_client_id !== config.client_id || !uuid.test(String(admitted.owner_id)) ||
         !uuid.test(String(admitted.binding_id)) || typeof admitted.root_folder_id !== "string" || !fileId.test(admitted.root_folder_id) ||
         typeof admitted.provider_subject !== "string" || !Number.isSafeInteger(admitted.credential_version) ||
@@ -582,7 +583,7 @@ export async function createStorageReadAgent(config: {
             if (error instanceof Error && error.message === "storage_read_budget_exhausted") fail("budget_exhausted");
             return fail("storage_read_unavailable");
           }
-          if (!object(reserved) || reserved.contract !== "clued.storage-read-reservation/1" || reserved.receipt_id !== admitted.receipt_id ||
+          if (!object(reserved) || !contractIs(reserved.contract, "clued.storage-read-reservation/1") || reserved.receipt_id !== admitted.receipt_id ||
             !Number.isSafeInteger(reserved.reserved_bytes) || Number(reserved.reserved_bytes) < maxDelivered) fail("storage_read_unavailable");
         }
         // Reads at most cap+1 bytes, so an oversized or range-ignoring reply is bounded.

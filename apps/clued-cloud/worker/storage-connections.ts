@@ -2,6 +2,7 @@
  * Binding may use, so an Agent never has to ask the Owner for a connection_id. Read-only;
  * the database lists a connection only when the same evaluators the storage tools use admit
  * this Binding, and every storage call still checks its own grant when it runs. */
+import { contractIs } from "./contract-id";
 type Data = Record<string, unknown>;
 const object = (v: unknown): v is Data => !!v && typeof v === "object" && !Array.isArray(v);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -47,7 +48,7 @@ const strings = (value: unknown, allowed?: string[]) => Array.isArray(value) &&
 /** Exact projection of the database answer. reads/writes false blank the classes whose tools this
  * deployment does not offer, so the list never names a tool the client cannot call. */
 export function storageConnectionsResult(value: unknown, offered: { reads: boolean; writes: boolean }) {
-  if (!object(value) || value.contract !== "clued.storage-connections/1" || typeof value.complete !== "boolean" ||
+  if (!object(value) || !contractIs(value.contract, "clued.storage-connections/1") || typeof value.complete !== "boolean" ||
     !Array.isArray(value.connections) || value.connections.length > 50) throw new StorageConnectionsError("storage_connections_unavailable");
   const connections = value.connections.map(item => {
     if (!object(item) || Object.keys(item).sort().join(",") !== ENTRY_KEYS || typeof item.connection_id !== "string" || !uuid.test(item.connection_id) ||
