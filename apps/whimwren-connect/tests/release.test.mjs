@@ -256,7 +256,7 @@ test('Connect joins the existing main production release after its Grant and mai
   assert.match(job.if, /github\.actor == github\.repository_owner/);
   assert.match(job.if, /github\.triggering_actor == github\.repository_owner/);
   assert.equal(job.environment, 'whimwren-release');
-  assert.equal(job.defaults.run['working-directory'], 'apps/clued-cloud');
+  assert.equal(job.defaults.run['working-directory'], 'apps/whimwren-cloud');
   // Task 57445713 (PLAN-57445713-cancel-grace-20261211 甲 3): a dispatched or pushed release holds the workflow's group, so
   // the rollback job after the release job is inside the lock too; a called migrate keeps the release job's own group (a
   // called workflow's top-level group is not known to hold for a call). Neither cancels a release in progress.
