@@ -32,6 +32,7 @@ import { binaryUploadTarget, firstChunkCheck, validateStagedContent, BINARY_UPLO
   BINARY_INLINE_MAX_BYTES } from "../../../kernel/host/resource-center-storage-binary.mjs";
 import { storagePathMessages, storagePathSyntaxValid, type StoragePathCode } from "./storage-agent-tools";
 import { publicToolText } from "./tool-names";
+import { contractIs } from "./contract-id";
 
 type Data = Record<string, unknown>;
 export const STAGING_CHUNK = 64 * 1024;
@@ -501,7 +502,7 @@ async function begin(runtime: StagingRuntime, tokenHash: string, input: ReturnTy
       mime_type: input.mime_type, size: input.size, content_sha256: input.content_sha256, transport,
       ...(transport === "inline" ? { job_id: jobId } : {}) }, tokenHash);
   } catch (error) { return refuse(stagingErrorCode(error)); }
-  if (row.contract !== "clued.storage-staging/1" || typeof row.staging_id !== "string" || !uuid.test(row.staging_id) ||
+  if (!contractIs(row.contract, "clued.storage-staging/1") || typeof row.staging_id !== "string" || !uuid.test(row.staging_id) ||
     typeof row.owner_id !== "string" || row.connection_id !== input.connection_id || typeof row.binding_id !== "string" ||
     row.size !== input.size || row.sha256 !== input.content_sha256 || row.mime_type !== input.mime_type ||
     !stagedPathMatches(row.destination_path, input.destination_path) || !Number.isSafeInteger(row.expires_at) ||

@@ -129,6 +129,7 @@ import { createStagingRuntime, handleStagingPut, loadStagedContent, stageInline,
 import { createStorageReadAgent, storageReadTool, storageContentTool, StorageReadError, STORAGE_IMAGE } from "./storage-read-agent";
 import { storageConnectionsInput, storageConnectionsMessages, storageConnectionsResult, storageConnectionsTool,
   StorageConnectionsError } from "./storage-connections";
+import { contractIs } from "./contract-id";
 
 declare const __CLUED_BUILD_SHA__: string | null;
 
@@ -496,7 +497,7 @@ async function handleResourceCenterAuthority(request: Request, env: ContinuityEn
   const requestHash = body.request_sha256;
   if (!exactRequest || Array.isArray(exactRequest) || typeof exactRequest !== "object" ||
     typeof requestHash !== "string" || !/^[0-9a-f]{64}$/.test(requestHash) ||
-    (exactRequest as Record<string, unknown>).contract !== RESOURCE_CENTER_AUTHORITY_CONTRACT ||
+    !contractIs((exactRequest as Record<string, unknown>).contract, RESOURCE_CENTER_AUTHORITY_CONTRACT) ||
     typeof (exactRequest as Record<string, unknown>).nonce !== "string" ||
     !/^[0-9a-f-]{36}$/.test((exactRequest as Record<string, unknown>).nonce as string) ||
     await sha256(JSON.stringify(exactRequest)) !== requestHash) {
@@ -534,7 +535,7 @@ async function handleResourceCenterRenewal(request: Request, env: ContinuityEnv)
   const token = bearerToken(request);
   if (!token || !/^clued_rcr_[a-f0-9]{64}$/.test(token)) return json({ status: "denied" }, 403);
   const body = await parseBody(request);
-  if (body.contract !== "clued.resource-center-renewal/1" ||
+  if (!contractIs(body.contract, "clued.resource-center-renewal/1") ||
     Object.keys(body).some(key => !["contract", "request"].includes(key)) ||
     !body.request || typeof body.request !== "object" || Array.isArray(body.request)) return json({ status: "denied" }, 403);
   try {
@@ -556,7 +557,7 @@ async function handleResourceCenterWrite(request: Request, env: ContinuityEnv) {
     return json({ error: "Resource Center writer denied." }, 403);
   }
   const body = await parseBody(request);
-  if (body.contract !== "clued.resource-center-write/1" ||
+  if (!contractIs(body.contract, "clued.resource-center-write/1") ||
     typeof body.nonce !== "string" || !/^[0-9a-f-]{36}$/.test(body.nonce) ||
     !body.request || typeof body.request !== "object" || Array.isArray(body.request) ||
     typeof body.request_sha256 !== "string" ||
