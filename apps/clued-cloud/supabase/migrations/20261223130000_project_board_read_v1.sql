@@ -206,12 +206,21 @@ end $$;
 
 -- Callers that still send the old brand's names, as the rename expand left them for every earlier function
 -- (20261217000000, step 5): a thin wrapper with the same grants as the function it calls.
-create function public.clued_project_overview_v1(p_input jsonb default '{}'::jsonb)
-returns jsonb language sql volatile as 'select public.whimwren_project_overview_v1($1)';
-create function public.clued_project_board_v1(p_input jsonb)
-returns jsonb language sql volatile as 'select public.whimwren_project_board_v1($1)';
-create function public.clued_project_listing_set_v1(p_input jsonb)
-returns jsonb language sql volatile as 'select public.whimwren_project_listing_set_v1($1)';
+-- Only where the old name is free: a database still on the old names already has the function above under it.
+do $old_names$ begin
+  if pg_catalog.to_regprocedure('public.clued_project_overview_v1(jsonb)') is null then
+    create function public.clued_project_overview_v1(p_input jsonb default '{}'::jsonb)
+    returns jsonb language sql volatile as $$select public.whimwren_project_overview_v1($1)$$;
+  end if;
+  if pg_catalog.to_regprocedure('public.clued_project_board_v1(jsonb)') is null then
+    create function public.clued_project_board_v1(p_input jsonb)
+    returns jsonb language sql volatile as $$select public.whimwren_project_board_v1($1)$$;
+  end if;
+  if pg_catalog.to_regprocedure('public.clued_project_listing_set_v1(jsonb)') is null then
+    create function public.clued_project_listing_set_v1(p_input jsonb)
+    returns jsonb language sql volatile as $$select public.whimwren_project_listing_set_v1($1)$$;
+  end if;
+end $old_names$;
 
 revoke all on function whimwren_private.project_board_tasks_v1(uuid,uuid[]) from public,anon,authenticated,service_role;
 revoke all on function whimwren_private.project_board_requests_v1(uuid) from public,anon,authenticated,service_role;
