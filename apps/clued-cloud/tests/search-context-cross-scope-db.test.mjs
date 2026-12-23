@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { newCluster } from './pg-cluster-fixture.mjs';
 import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
-import { setWorkerGatewayCaller, findGatewayCloseoutMigration, assertGatewayCloseoutBoundary } from './worker-gateway-caller-fixture.mjs';
+import { setWorkerGatewayCaller, findGatewayCloseoutMigration, assertGatewayCloseoutBoundary, SCOPE_READ_MIGRATION } from './worker-gateway-caller-fixture.mjs';
 
 // S2a-2 (Cross-Host v0.2.6 §21.1 CC-1, CC-3): a default search covers every
 // readable scope and matches reworded (including Chinese) queries.
@@ -16,12 +16,17 @@ import { setWorkerGatewayCaller, findGatewayCloseoutMigration, assertGatewayClos
 // Task 804b6c51: migration 20261223170000 only skips work. The function as it
 // was just before that migration is kept under another name and both answer
 // the same requests with the same JSON.
+//
+// Task 7d3fccaf: the scope read migration changes what a search covers, so
+// old and new are compared on the chain that stops before it. Every other
+// assertion runs on that chain and on the complete one.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LAZY_MIGRATION = '20261223170000_search_context_lazy_fence_v1.sql';
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
 
-test('context search covers readable scopes and non-literal queries', { timeout: 600000 }, async () => {
+for (const [chain, comparesOld] of [['complete chain', false], ['before the scope read migration', true]])
+test(`context search covers readable scopes and non-literal queries (${chain})`, { timeout: 600000 }, async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-search-scope-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hash(), 
@@ -52,6 +57,7 @@ test('context search covers readable scopes and non-literal queries', { timeout:
       `select pg_get_functiondef('public.whimwren_mcp_search_context(text,jsonb)'::regprocedure) d`)).rows[0].d;
     for (const name of (await fs.readdir(path.join(root, 'supabase/migrations')))
       .filter((name) => name.endsWith('.sql')).sort()) {
+      if (comparesOld && name === SCOPE_READ_MIGRATION) break;
       if (name === LAZY_MIGRATION) before = await definition();
       try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
       catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
@@ -241,7 +247,7 @@ test('context search covers readable scopes and non-literal queries', { timeout:
     // An unknown scope mode is rejected.
     await assert.rejects(() => search({ query: 'x', scope: 'everything' }), /invalid_search_scope/);
 
-    // ---- Old and new answer alike.
+    // ---- Old and new answer alike (compared before the scope read migration only).
     await admin.query('set statement_timeout = 0');
     await gateway.query('set statement_timeout = 0');
     // Events with a carrier (global and project), legacy events without one,
@@ -294,9 +300,8 @@ test('context search covers readable scopes and non-literal queries', { timeout:
         try { return { value: await rpc(token, name, { session_token: sess, ...input }) }; }
         catch (error) { return { error: error.message, code: error.code }; }
       };
-      const old = await ask('whimwren_search_context_before_lazy');
       const now = await ask('whimwren_mcp_search_context');
-      assert.deepEqual(now, old, JSON.stringify(input));
+      if (comparesOld) assert.deepEqual(now, await ask('whimwren_search_context_before_lazy'), JSON.stringify(input));
       if (now.error) seen.errors += 1;
       else {
         if (now.value.results.length) seen.nonEmpty += 1;
@@ -311,9 +316,11 @@ test('context search covers readable scopes and non-literal queries', { timeout:
       [globalToken, await session(globalToken), 'global'],
       [projectToken, await session(projectToken, projectScope), projectScope],
       [profileToken, await session(profileToken), 'global'],
-      [profileToken, await session(profileToken, 'profile'), 'profile'],
+      ...(comparesOld ? [[profileToken, await session(profileToken, 'profile'), 'profile']] : []),
       [otherToken, await session(otherToken), 'global'],
     ];
+    // A Binding without an authorization never reads profile, whatever its context keys say.
+    if (!comparesOld) await assert.rejects(() => session(profileToken, 'profile'), /resource_action_not_authorized/);
     // The coarse filter's edges: whole query only (no term survives splitting),
     // one term of two, no term, letter case and CJK.
     const queries = ['eqmarker', 'EQMARKER mixed', 'zebracrossing', 'ZebraCrossing nothingelse', 'zebracrossing 不存在',
