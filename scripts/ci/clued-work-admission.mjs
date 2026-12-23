@@ -2290,13 +2290,16 @@ export async function baseTipCompare(fetchImpl, env, repository, pr) {
 
 // The train front brought up to date with main (Owner Decisions 9e2511fe item 3
 // and 78a3052f item 2; resident DESIGN §80; migration 20261116090000). One fact
-// links the two halves: the clued-admission App's check kooyumi-main-merge on
+// links the two halves: the clued-admission App's check whimwren-main-merge on
 // the new head, which scripts/ci/clued-train-bring-up.mjs posts only after
 // its own update-branch of the PR (expected head = the authorized head) made a
 // GitHub merge commit whose parents are exactly [authorized head, main]. Nobody
 // else holds that App's key (clued-admission environment, main only). Kept in
 // this file: a new imported file would widen the pinned Source closure.
-export const MAIN_MERGE_CHECK = "kooyumi-main-merge";
+export const MAIN_MERGE_CHECK = "whimwren-main-merge";
+// B7 第 3 步：新证明只发 whimwren-main-merge；改名前带起过的 PR head 上只有旧名 kooyumi-main-merge，
+// 读的地方新旧都认，等在飞 PR 的 head 都换过后删旧名。
+export const MAIN_MERGE_CHECK_NAMES = Object.freeze([MAIN_MERGE_CHECK, "kooyumi-main-merge"]);
 export function mainMergeExternalId({ pr, from, main }) {
   if (!Number.isSafeInteger(pr) || pr < 1 || !/^[0-9a-f]{40}$/.test(from ?? "") || !/^[0-9a-f]{40}$/.test(main ?? ""))
     throw new Error("main merge attestation subject invalid");
@@ -2309,14 +2312,18 @@ export function parseMainMergeExternalId(value) {
 
 // The authorized head this head only merged main into, { from, main }, or null
 // whenever anything is missing or different (the holder's own authorize_head is
-// then needed, as before): the newest successful kooyumi-main-merge check of
+// then needed, as before): the newest successful main-merge check of
 // the clued-admission App on this head names this PR, the head's parents are
 // exactly [from, main], and main (tip) still contains main.
 export async function mainMergeSource(fetchImpl, env, repository, prNumber, headSha, tip, { proof = false } = {}) {
   if (!/^[0-9a-f]{40}$/.test(headSha ?? "") || !/^[0-9a-f]{40}$/.test(tip ?? "")) return null;
-  const listed = await githubJson(fetchImpl, env, `/repos/${repository}/commits/${headSha}/check-runs?check_name=${MAIN_MERGE_CHECK}&filter=all`);
-  const attested = (Array.isArray(listed?.check_runs) ? listed.check_runs : [])
-    .filter((c) => c?.name === MAIN_MERGE_CHECK && c.head_sha === headSha && Number(c.app?.id) === ADMISSION_APP_ID
+  const runs = [];
+  for (const name of MAIN_MERGE_CHECK_NAMES) {
+    const listed = await githubJson(fetchImpl, env, `/repos/${repository}/commits/${headSha}/check-runs?check_name=${name}&filter=all`);
+    if (Array.isArray(listed?.check_runs)) runs.push(...listed.check_runs);
+  }
+  const attested = runs
+    .filter((c) => MAIN_MERGE_CHECK_NAMES.includes(c?.name) && c.head_sha === headSha && Number(c.app?.id) === ADMISSION_APP_ID
       && c.status === "completed" && c.conclusion === "success")
     .sort((a, b) => Number(b.id) - Number(a.id))
     .map((c) => ({ ...parseMainMergeExternalId(c.external_id), checkRunId: Number(c.id) }))
@@ -3416,8 +3423,10 @@ export async function qualifyTrustedAutomationRoute({ env, event, run, currentAd
     if (native) {
       // The existing main-only App attests the exact two-parent refresh. A
       // Native check is not an Actions run and must never be parsed as one.
-      const attestations = boundedChecks(await read(`/repos/${repository}/commits/${pr.head.sha}/check-runs?check_name=${MAIN_MERGE_CHECK}&filter=all&per_page=100`));
-      const attestation = attestations.filter(check => check.name === MAIN_MERGE_CHECK &&
+      const attestations = [];
+      for (const name of MAIN_MERGE_CHECK_NAMES)
+        attestations.push(...boundedChecks(await read(`/repos/${repository}/commits/${pr.head.sha}/check-runs?check_name=${name}&filter=all&per_page=100`)));
+      const attestation = attestations.filter(check => MAIN_MERGE_CHECK_NAMES.includes(check.name) &&
         check.app?.id === APP_ID && check.head_sha === pr.head.sha).sort((a, b) => b.id - a.id)[0];
       const subject = parseMainMergeExternalId(attestation?.external_id);
       requireProof(successful(attestation ?? {}) && subject?.pr === pr.number && subject.from === parents[0] && subject.main === parents[1],
