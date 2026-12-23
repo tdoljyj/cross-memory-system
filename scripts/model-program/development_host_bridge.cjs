@@ -1,6 +1,6 @@
 'use strict';
 // Called only by the fixed Host that owns the local child's private stdio pipes.
-// Captures the already issued Profile binding and real protected Whimwren reader.
+// Captures the already issued Profile binding and real protected Clued reader.
 // A fixed child composition is available only with separately admitted pins.
 // No Profile issuance, permission or generic command is exposed.
 const SCHEMA = 'clued.development-currentness-channel/1';
