@@ -30,7 +30,7 @@ jobs:
       - self-hosted
       - Windows
       - X64
-      - clued
+      - whimwren
       - pool-general
       - trust-internal
       - cap-python312

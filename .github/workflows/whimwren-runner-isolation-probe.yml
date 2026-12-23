@@ -41,7 +41,7 @@ jobs:
   # Self-hosted Linux pool, pinned Node (Decision f86179b3).
   admission-gate:
     name: admission-gate
-    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]
+    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal]
     timeout-minutes: 10
     permissions:
       actions: read
@@ -71,7 +71,7 @@ jobs:
     name: leave / whimwren-ci-company-win-01
     if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-win-01')
     needs: admission-gate
-    runs-on: [self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-python312, site-company]
+    runs-on: [self-hosted, Windows, X64, whimwren, pool-general, trust-internal, cap-python312, site-company]
     timeout-minutes: 10
     steps:
       - name: Leave markers (Windows)
@@ -119,7 +119,7 @@ jobs:
     name: check / whimwren-ci-company-win-01
     if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-win-01')
     needs: [admission-gate, leave-company-win-01]
-    runs-on: [self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-python312, site-company]
+    runs-on: [self-hosted, Windows, X64, whimwren, pool-general, trust-internal, cap-python312, site-company]
     timeout-minutes: 10
     steps:
       - name: Nothing of job 1 is left (Windows)
@@ -173,7 +173,7 @@ jobs:
     name: leave / whimwren-ci-home-win-01
     if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-home-win-01')
     needs: admission-gate
-    runs-on: [self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-python312, site-home]
+    runs-on: [self-hosted, Windows, X64, whimwren, pool-general, trust-internal, cap-python312, site-home]
     timeout-minutes: 10
     steps:
       - name: Leave markers (Windows)
@@ -221,7 +221,7 @@ jobs:
     name: check / whimwren-ci-home-win-01
     if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-home-win-01')
     needs: [admission-gate, leave-home-win-01]
-    runs-on: [self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-python312, site-home]
+    runs-on: [self-hosted, Windows, X64, whimwren, pool-general, trust-internal, cap-python312, site-home]
     timeout-minutes: 10
     steps:
       - name: Nothing of job 1 is left (Windows)
@@ -275,7 +275,7 @@ jobs:
     name: leave / whimwren-ci-company-linux-01
     if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-01')
     needs: admission-gate
-    runs-on: [self-hosted, Linux, X64, clued, trust-internal, runtime-wsl2, cap-probe-oneshot, runner-company-linux-01]
+    runs-on: [self-hosted, Linux, X64, whimwren, trust-internal, runtime-wsl2, cap-probe-oneshot, runner-company-linux-01]
     timeout-minutes: 10
     steps:
       - name: Leave markers (Linux)
@@ -320,7 +320,7 @@ jobs:
     name: check / whimwren-ci-company-linux-01
     if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-01')
     needs: [admission-gate, leave-company-linux-01]
-    runs-on: [self-hosted, Linux, X64, clued, trust-internal, runtime-wsl2, cap-probe-oneshot, runner-company-linux-01]
+    runs-on: [self-hosted, Linux, X64, whimwren, trust-internal, runtime-wsl2, cap-probe-oneshot, runner-company-linux-01]
     timeout-minutes: 10
     steps:
       - name: Probe B acceptance observations (Linux)
@@ -400,7 +400,7 @@ jobs:
     name: leave / whimwren-ci-company-linux-02
     if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-02')
     needs: admission-gate
-    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-02]
+    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-02]
     timeout-minutes: 10
     steps:
       - name: Leave markers (Linux)
@@ -445,7 +445,7 @@ jobs:
     name: check / whimwren-ci-company-linux-02
     if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-02')
     needs: [admission-gate, leave-company-linux-02]
-    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-02]
+    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-02]
     timeout-minutes: 10
     steps:
       - name: Nothing of job 1 is left (Linux)
@@ -494,7 +494,7 @@ jobs:
     name: leave / whimwren-ci-company-linux-03
     if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-03')
     needs: admission-gate
-    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-03]
+    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-03]
     timeout-minutes: 10
     steps:
       - name: Leave markers (Linux)
@@ -539,7 +539,7 @@ jobs:
     name: check / whimwren-ci-company-linux-03
     if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-03')
     needs: [admission-gate, leave-company-linux-03]
-    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-03]
+    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-03]
     timeout-minutes: 10
     steps:
       - name: Nothing of job 1 is left (Linux)
@@ -588,7 +588,7 @@ jobs:
     name: leave / whimwren-ci-company-linux-04
     if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-04')
     needs: admission-gate
-    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-04]
+    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-04]
     timeout-minutes: 10
     steps:
       - name: Leave markers (Linux)
@@ -633,7 +633,7 @@ jobs:
     name: check / whimwren-ci-company-linux-04
     if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-04')
     needs: [admission-gate, leave-company-linux-04]
-    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-04]
+    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-04]
     timeout-minutes: 10
     steps:
       - name: Nothing of job 1 is left (Linux)

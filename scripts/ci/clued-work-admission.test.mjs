@@ -5,7 +5,9 @@ import {parseWorkflowProfiles,registeredWorkflowSource,rolesForSource,roleDefini
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import {ACTOR_WORKFLOW,registeredActorTransition as actorSourceTransition} from './clued-standard-runner-actor-source.mjs';
+import {ACTOR_WORKFLOW,registeredActorTransition as actorSourceTransition,trustedActorCatalogue} from './clued-standard-runner-actor-source.mjs';
+// B7：actor 资格工作流文件已删（从未运行、无人调度）；它登记过的 Source 字节仍在 actor sources 注册表里，测试用它代替磁盘文件。
+const ACTOR_SOURCE_TEXT=trustedActorCatalogue().source.source_yaml;
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as admissionModule from './clued-work-admission.mjs';
@@ -1133,7 +1135,8 @@ test("gate job digest: every gated workflow's gate job has checks: read; the for
   // Derived from the workflows on this branch, not a pinned count: a pinned count
   // broke main's self-test, and so every pull request, each time a gated
   // workflow was added (#552, #598). Admission itself refuses a removed or changed gate.
-  assert.deepEqual(gated.map(([file]) => file).sort(), [...GATED_FILES,'whimwren-standard-runner-actor-qualification.yml'].sort());
+  // B7：actor 资格工作流已删，不再在分支上。
+  assert.deepEqual(gated.map(([file]) => file).sort(), [...GATED_FILES].sort());
   assert.ok(gated.length > 0);
   for (const [file, text] of gated) {
     if(actorSourceTransition('.github/workflows/'+file,text).passed){
@@ -1317,7 +1320,8 @@ test("workflows: dispatch-gated workflows take admission_run_id; the admission w
   const dir = path.join(ROOT, ".github", "workflows");
   // Deleted with its checks moved to migration-verify; its name stays in this frozen list and in the disabled
   // dispatch Source until either changes. Exactly this one is missing, nothing else.
-  const DELETED = ["clued-connection-authorization.yml"];
+  // B7：actor 资格工作流（从未运行、无人调度）同样已删，名字留在冻结名单里。
+  const DELETED = ["clued-connection-authorization.yml", "whimwren-standard-runner-actor-qualification.yml"];
   for (const file of DELETED) assert.ok(DISPATCH_GATED_WORKFLOWS.includes(file) && !fs.existsSync(path.join(dir, file)), file);
   // B4 批三 PR-β：三个工作流已改成新名；旧名仍留在名单里双认（B8 删），旧文件已不存在。
   const RENAMED_AWAY = ["clued-g4-database.yml", "clued-handover-external-qualification.yml", "clued-handover-disposable-idle.yml"];
@@ -1584,7 +1588,8 @@ test("gate guard: every gated workflow on this branch passes and uses a listed g
     const text = fs.readFileSync(path.join(ROOT, ".github", "workflows", name), "utf8");
     assert.deepEqual(gateFindings(text, text), [], name);
     const gateJob = workflowJobs(text).find((job) => job.name === "admission-gate");
-    assert.ok(GATE_JOB_SHA256.has(sha256Hex(gateJob.lines.join("\n"))), name);
+    assert.ok(gateJobRegistered(gateJob.lines), name);
+    assert.ok(GATE_JOB_SHA256.has(sha256Hex(asRegisteredGateLabel(gateJob.lines.join("\n")))), name);
     // The gate runs the base branch's script, not the PR's.
     assert.match(gateJob.lines.join("\n"), /ref: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.event\.repository\.default_branch \}\}/);
   }
@@ -1598,6 +1603,9 @@ const TEMPORARY_GATE_DIGEST = "d6d96a1eef2f756770304c25b1bf0aab3b8ec72408553ceb1
 const ANY_RUNNER_GATE_DIGEST = "b000e5a2bc4b0ca76de4beb7dfc3001dca7a428dde79578e457057081e1109ce";
 const SELF_HOSTED_INDEPENDENT_GATE_DIGEST = "9c582144f424d1bc9ef7d3b048d3b7771c7b639ef5544bc04a8a80515c52b2f2";
 const withoutTemporaryGateBootstrap = (text) => text.replace(TEMPORARY_GATE_BOOTSTRAP + "      - id: gate\n", "      - id: gate\n");
+// Whimwren rename B7: self-hosted gates run on the whimwren label; their registered bytes spell it clued
+// (gateJobRegistered in clued-work-admission.mjs). The exact-digest checks below compare that registered spelling.
+const asRegisteredGateLabel = (text) => text.replace(/^(    runs-on: \[[^\]\n]*?)\bwhimwren\b(?=[,\]])/gm, "$1clued");
 
 test("gate guard: the exact PR-read version is registered before workflow rollout; other changes are refused", () => {
   const legacyDigest = "41e789754b90dcb27c8297bf83169194b7aaab2659d909859ddd8618d0fa07c4";
@@ -1625,7 +1633,7 @@ test("gate guard: the exact PR-read version is registered before workflow rollou
   assert.deepEqual(gateFindings(selfHostedIndependent.replace('CLUED_ADMISSION_GATE_WAIT_SECONDS: "600"', 'CLUED_ADMISSION_GATE_WAIT_SECONDS: "60"'), null),
     ["admission_gate_changed"], "another wait is not");
   // Decision b30b1b79: the temporary-storage gate with `Linux` dropped from runs-on, nothing else, is accepted.
-  const panel = fs.readFileSync(new URL("../../.github/workflows/whimwren-compute-panel.yml", import.meta.url), "utf8");
+  const panel = asRegisteredGateLabel(fs.readFileSync(new URL("../../.github/workflows/whimwren-compute-panel.yml", import.meta.url), "utf8"));
   const gateRunsOn = "    name: admission-gate\n    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]\n";
   assert.ok(panel.includes(gateRunsOn), "the panel's gate is the Linux-only temporary-storage gate on this base");
   const anyRunner = panel.replace(gateRunsOn, gateRunsOn.replace("Linux, ", ""));
@@ -1637,7 +1645,7 @@ test("gate guard: the exact PR-read version is registered before workflow rollou
   const token = "          GITHUB_TOKEN: ${{ github.token }}\n";
   const enforceLine = "          CLUED_WORK_ADMISSION_ENFORCE: ${{ vars.CLUED_WORK_ADMISSION_ENFORCE }}\n";
   for (const name of LEGACY_TEMPLATE_FILES) {
-    const current = withoutTemporaryGateBootstrap(fs.readFileSync(path.join(ROOT, ".github", "workflows", name), "utf8"));
+    const current = withoutTemporaryGateBootstrap(asRegisteredGateLabel(fs.readFileSync(path.join(ROOT, ".github", "workflows", name), "utf8")));
     assert.equal(sha256Hex(workflowJobs(current).find((job) => job.name === "admission-gate").lines.join("\n")), noEnforceDigest, name);
     const withEnforce = current.replace(token, `${enforceLine}${token}`);
     assert.notEqual(withEnforce, current, `${name}: fixture adds the retired variable line back`);
@@ -1731,7 +1739,7 @@ test("gate guard: a runs-on label clued -> whimwren swap alone keeps the registe
 
 test("gate guard: only the exact temporary bootstrap template is registered before rollout", () => {
   for (const name of LEGACY_TEMPLATE_FILES) {
-    const legacy = withoutTemporaryGateBootstrap(fs.readFileSync(path.join(ROOT, ".github", "workflows", name), "utf8"));
+    const legacy = withoutTemporaryGateBootstrap(asRegisteredGateLabel(fs.readFileSync(path.join(ROOT, ".github", "workflows", name), "utf8")));
     const candidate = legacy.replace("      - id: gate\n", TEMPORARY_GATE_BOOTSTRAP + "      - id: gate\n");
     assert.notEqual(candidate, legacy, name);
     assert.equal(sha256Hex(workflowJobs(candidate).find(job => job.name === "admission-gate").lines.join("\n")), TEMPORARY_GATE_DIGEST, name);
@@ -1755,7 +1763,7 @@ test("gate guard: only the exact temporary bootstrap template is registered befo
 test("gate guard (Merge Admission step 6): every gated workflow's gate no longer passes CLUED_WORK_ADMISSION_ENFORCE", () => {
   const token = "          GITHUB_TOKEN: ${{ github.token }}\n";
   for (const name of GATED_FILES) {
-    const current = fs.readFileSync(path.join(ROOT, ".github", "workflows", name), "utf8");
+    const current = asRegisteredGateLabel(fs.readFileSync(path.join(ROOT, ".github", "workflows", name), "utf8"));
     const gateJob = workflowJobs(current).find((job) => job.name === "admission-gate");
     assert.ok(!gateJob.lines.some((line) => /_ENFORCE\b/.test(line)), `${name}: the gate reads no retired switch`);
     if (INDEPENDENT_LINUX_GATE_FILES.includes(name)) {
@@ -4167,7 +4175,7 @@ test('dispatch closed verdict preserves real Native fields without inventing mis
 
 
 test('typed manual actor retains exact full Source/FullRole gate while generic PR gate versions stay frozen',async()=>{
- const text=fs.readFileSync(path.join(ROOT,ACTOR_WORKFLOW),'utf8');
+ const text=ACTOR_SOURCE_TEXT;
  assert.equal(workflowIsGated(text),true);
  assert.equal(actorSourceTransition(ACTOR_WORKFLOW,text).passed,true);
  assert.deepEqual(gateFindings(text,text,{registeredActorTransition:true}),[]);
@@ -4184,7 +4192,7 @@ test('typed manual actor retains exact full Source/FullRole gate while generic P
 // Source/完整 roles 才放下 actor_Source_FullRoles_not_registered。过渡行与这段断言在批三或 B7 删。
 test('B4 批二：actor Source 登记在后继名，内容一致才放下 actor gate，改名路径仍有这条 gate',async()=>{
  const previous='.github/workflows/clued-standard-runner-actor-qualification.yml',file=ACTOR_WORKFLOW,
-   text=fs.readFileSync(path.join(ROOT,file),'utf8'),code=f=>`workflow_gate:${f}:actor_Source_FullRoles_not_registered`;
+   text=ACTOR_SOURCE_TEXT,code=f=>`workflow_gate:${f}:actor_Source_FullRoles_not_registered`;
  const judge=async(files,headText=text)=>(await admissionModule.prFileFindings({readAt:async(name,ref)=>ref==='HEAD'?headText:text,
    repository:'tdoljyj/cross-memory-system',files,headSha:'HEAD',baseSha:'BASE',changedFiles:files.length})).gate;
  // a) modified 且内容与已登记 Source 一致 → 整份 gate 为空（已登记短路生效）
@@ -4269,7 +4277,8 @@ test('live G4 actor-routing successor keeps every heavy job behind the unchanged
   assert.deepEqual(gateFindings(text, text), []);
   // B4 批三 PR-β：改名后新文件的 blob（与旧 12f2966f 只差名字、paths 与 REUSE_WORKFLOW）。
   // Whimwren 改名 B5-T2：作业先定 CLOUD_APP 再按它进应用目录，paths 列新旧两个前缀（was 5ad17c4b…）。
-  assert.equal(workflowBlob(text), '19a39f9b6c96324aab975c31b3b238fc742e5ebe');
+  // Whimwren 改名 B7：runs-on 标签 clued → whimwren，别的不变（was 19a39f9b…，预登记见 scan-start-prereg）。
+  assert.equal(workflowBlob(text), '1fc30c08cb6aedb3ad2bb4f3a1fde16d7c61b247');
   for (const [changed, expected] of [
     [region.replace('needs: [admission-gate, push-reuse]', 'needs: [push-reuse]'), `job_not_gated:${job}`],
     [region.replace("needs.admission-gate.outputs.admitted == 'true' &&", 'always() ||'), `job_condition_not_gated:${job}`],
@@ -6450,7 +6459,9 @@ for (const [file, before, after] of [
   };
   const next = registered(after), predecessor = registered(before);
   assert.equal(workflowBlob(next), after);
-  assert.equal(fs.readFileSync(path.join(ROOT, file), "utf8"), next, "the repository file is the registered Source");
+  // Whimwren 改名 B7 moved the repository file on to its whimwren-label successor; this Source is its registered predecessor.
+  assert.equal(fs.readFileSync(path.join(ROOT, file), "utf8"), next.replace(/^(\s*runs-on: \[[^\]\n]*?, )clued(, [^\]\n]*\])$/gm, "$1whimwren$2"),
+    "the repository file is this Source with only the runs-on label swapped");
   assert.ok(next.includes('echo "CLOUD_APP=$cloud_app" >> "$GITHUB_ENV"'));
   assert.ok(/- '?apps\/whimwren-cloud\//.test(next) && /- '?apps\/clued-cloud\//.test(next), "paths list both prefixes");
   const judge = async (base, head, entry = { filename: file, status: "modified" }) => (await admissionModule.prFileFindings({
@@ -6464,8 +6475,8 @@ for (const [file, before, after] of [
   assert.deepEqual(await judge(predecessor, next, { filename: file, status: "modified", previous_filename: ".github/workflows/other.yml" }), [code]);
 });
 
-// Whimwren 改名 B7 (pre-registration): three ordinary-CI workflows will route to the self-hosted runner label `whimwren`
-// instead of `clued`, nothing else changed. Each new byte form is a registered Source whose only predecessor is the
+// Whimwren 改名 B7: three ordinary-CI workflows route to the self-hosted runner label `whimwren` instead of `clued`,
+// nothing else changed; the repository file is that Source. Each new byte form is a registered Source whose only predecessor is the
 // installed one, with its own frozen gate (the registered gate with the same label swap). Without its catalogue row the
 // workflow PR is refused. Only the bootstrap_ordinary finding is judged here: whether the label-swapped gate job itself
 // passes is the admission label-swap rule's business, not this catalogue's.
@@ -6488,6 +6499,7 @@ for (const [file, before, after] of [
   assert.equal(next, predecessor.replace(/^(\s*runs-on: \[[^\]\n]*?, )clued(, [^\]\n]*\])$/gm, "$1whimwren$2"), "only the runs-on label differs");
   assert.notEqual(next, predecessor);
   assert.doesNotMatch(next, /^\s*runs-on: .*\bclued\b/m);
+  assert.equal(fs.readFileSync(path.join(ROOT, file), "utf8"), next, "the repository file is the registered Source");
   const successor = (base, head, entry = { filename: file, status: "modified" }) =>
     registeredBootstrapOrdinarySuccessor({ file: entry, headText: head, baseText: base, profiles, roleSpecs });
   assert.equal(successor(predecessor, next).passed, true);

@@ -37,7 +37,7 @@ jobs:
     if: >-
       github.repository == 'tdoljyj/cross-memory-system' &&
       (github.event_name == 'schedule' || github.actor == github.repository_owner)
-    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]
+    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal]
     # The binding cap is the test file's own { timeout: 3_600_000 } (60 min), which is ~5x the
     # measured 11.9-minute 2,000,000-sample run; this job timeout sits just above it (60 + 15 for
     # checkout, npm ci and hydration) so that it is a reachable backstop for a hang outside the
