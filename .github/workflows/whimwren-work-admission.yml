@@ -1,4 +1,4 @@
-name: kooyumi-work-admission
+name: whimwren-work-admission
 
 # Work Claim Admission v0.1 §4.6 L0a (development/contracts/execution-admission/
 # WorkClaimAdmission.v0.1.md). An unfiltered check on every pull request, a
@@ -39,7 +39,7 @@ name: kooyumi-work-admission
 # edits this file included, is judged by the base-branch copy.
 #
 # Not covered here: a PR can add another workflow whose job is also named
-# kooyumi-work-admission; both are GitHub Actions check runs. Closing that needs
+# whimwren-work-admission; both are GitHub Actions check runs. Closing that needs
 # a check identity a PR workflow cannot use (a GitHub App, or required
 # workflows), which is an Owner setting outside the repository.
 #
@@ -63,7 +63,7 @@ permissions:
 
 jobs:
   clued-work-admission:
-    name: kooyumi-work-admission
+    name: whimwren-work-admission
     # K4 (PLAN-pr-to-merge-latency-20261202 §2 D): concurrency is per job, not
     # per workflow. A workflow-level group cancels the in-flight run the moment
     # a new run is enqueued, before this job's `if` can skip it (a rename-only

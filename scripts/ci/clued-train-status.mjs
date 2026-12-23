@@ -1,10 +1,11 @@
-// 块 V1（任务 ab7ceb75，D:/w/tmp/PLAN-train-verdict-on-pr-20261203.md §2）：列车状态检查 kooyumi-train-status 的内容。
+// 块 V1（任务 ab7ceb75，D:/w/tmp/PLAN-train-verdict-on-pr-20261203.md §2）：列车状态检查 whimwren-train-status（原 kooyumi-train-status）的内容。
 // 纯函数：服务端状态（本拍末读到的队列与未结批）＋本拍里看到的结清事件（落地、退队、回队、对分）＋S 上检查的证据 → 每个成员
 // 该挂在其 PR head 上的那一条检查（status / conclusion / title / summary / text）。读写都在入口（clued-train-hosted.mjs
 // #reconcileTrainStatus），这里不碰网络。它是结论的显示，不是门：不进规则集，不进上车门（§2.5）。
 import { TRAIN_STAGING_WORKFLOWS } from '../../work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2/train-landing.mjs';
 
-export const TRAIN_STATUS_CHECK = 'kooyumi-train-status';
+// Whimwren rename B7 step 2: the name the train posts (github.mjs#TRAIN_STATUS_CHECK_NAME), formerly kooyumi-train-status.
+export const TRAIN_STATUS_CHECK = 'whimwren-train-status';
 // 十个状态（§2.2）：状态 → [GitHub 检查的 status, conclusion]。
 export const TRAIN_STATUS_STATES = Object.freeze({
   queued: Object.freeze(['queued', null]),

@@ -168,7 +168,8 @@ test('缺陷 216 暂存上每个必需名只由 clued-required-tests* 的汇总�
       // B4-2：clued-cloud-tests 的检查名换成 whimwren-cloud-tests，作业 id 仍是 clued-cloud-tests（分片名与汇总作业 id 按 id 走）。
       // 临时豁免：Whimwren B8 删旧名后撤。
       const checkName = file === 'whimwren-required-tests.yml' && id === 'clued-cloud-tests' ? 'whimwren-cloud-tests' : id;
-      assert.ok(job.includes(`    name: \${{ format('${id}-shard-{0}', matrix.shard) }}\n`), id);
+      // B7 第 2 步：分片名也随检查名换成 whimwren-cloud-tests-shard-{N}（作业 id 不变）。
+      assert.ok(job.includes(`    name: \${{ format('${checkName}-shard-{0}', matrix.shard) }}\n`), id);
       assert.ok(job.includes(`        shard: \${{ fromJSON(startsWith(needs.place.outputs.${route}, '[') && '[1]' || '${shards}') }}\n`), id);
       assert.ok(job.includes("    needs: place\n    if: needs.place.outputs.run == 'true'\n"), id);
       for (const n of JSON.parse(shards)) assert.ok(job.includes(`      terminal_${n}: \${{ steps.test_verdict.outputs.terminal_${n} }}\n`), `${id} ${n}`);

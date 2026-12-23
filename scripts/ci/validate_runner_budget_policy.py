@@ -105,7 +105,8 @@ LEGACY_HOSTED_DEBT_SOURCE = "062543d943b65be1a88baed653f7999f25649668"
 LEGACY_HOSTED_DEBT = {
     "active-doc-links.yml": {
         # Whimwren 改名 B5-T2 过渡（云端应用目录挪动前后都能跑）：paths 也列 apps/whimwren-cloud/**（was control 7634659b…；作业不变）。
-        "control_sha256": "5f5cf7ff4170dcc0e5d8dc3c21d36faa46a68aea0f2f004bbdca85a551688759",
+        # Whimwren 改名 B7：paths 去掉 apps/clued-cloud 两行和重复的新名行（was control 5f5cf7ff…；作业不变）。
+        "control_sha256": "73e62e6633fa8f2529ff2bda034e938721523bc806c7655fdb67554d77a3602a",
         "jobs": {
             "links-untrusted-hosted": "9243db8b4e05e66f46d25626efc278147b8fcaa78b3e268d4ea72f2f05dbd70d"
         }
@@ -114,7 +115,8 @@ LEGACY_HOSTED_DEBT = {
         # Whimwren rename B4-1: clued-capture-guard.yml -> whimwren-capture-guard.yml; control 4e843871… -> 1c52c572….
         "control_sha256": "1c52c57288c5c98b84732735bcaa4159dc2efb9180240284cb394a6c6301cf97",
         "jobs": {
-            "untrusted-hosted": "657a38474657ab293f1eacc160473fa97351453690c422d60585fda6ce0d9ed6"
+            # Whimwren rename B7 step 2: job names clued-capture-guard* -> whimwren-capture-guard* (was 657a3847…).
+            "untrusted-hosted": "f5bf88ef77df4d8dacaf31688ad8442354e82931224a52df084abe9a65d862bb"
         }
     },
     "whimwren-ci-health.yml": {
@@ -134,7 +136,8 @@ LEGACY_HOSTED_DEBT = {
         # CLUED_MEASURE_APP_ID / _KEY; was 65fbc398…). Controls unchanged.
         "control_sha256": "23656855dce1d4f36787ace5d0eef52df874479d601c370e94e58272194c42ee",
         "jobs": {
-            "report": "b145a12b45f410cc5773d2eb350597988dde6d82d256d40c30b835f279c9c2a5"
+            # Whimwren rename B7 step 2: job name clued-ci-usage-report -> whimwren-ci-usage-report (was b145a12b…).
+            "report": "276cac9fcd55b36271495bab1aaa0c167c554d768586c53a7df6f2ad586e2af4"
         }
     },
     "whimwren-cloud-node22-install.yml": {
@@ -417,7 +420,7 @@ HOSTED_SCAFFOLD_JOBS = {
 }
 
 # Owner Decision 3ba39ac0 (PLAN-cicd-endstate-v3-20261130 §1.2, §3): long-term hosted, not scaffold. The merge train's one
-# tick (whimwren-train-hosted.yml, check name clued-train-hosted) is the end state's hosted job: it runs on a hosted
+# tick (whimwren-train-hosted.yml, check name whimwren-train-hosted) is the end state's hosted job: it runs on a hosted
 # ubuntu-slim so the train runs whether or not any node is on duty, and stage S8 keeps it. Pinned exactly like the tables
 # above (workflow controls and job bytes) and on LONG_TERM_HOSTED_RUNNER only; any change, another label, one more job or
 # a removed job fails.
@@ -474,7 +477,8 @@ LONG_TERM_HOSTED_JOBS = {
         # Whimwren rename B4-2: tick 在 whimwren-admission 环境、读 WHIMWREN_ADMISSION_* 密钥（was clued-admission /
         # CLUED_ADMISSION_*；was 3d34b02f…）；控制段不变。
         "jobs": {
-            "tick": "0274fb53bd75a07bb847d1e8992df1cf3970f7366aa6348c008dd9d91c3331e3"
+            # Whimwren rename B7 step 2: job name clued-train-hosted -> whimwren-train-hosted (was 0274fb53…).
+            "tick": "682a027752aeef53009abda41e9ee051fa11c1f6625542796b00c1e5359222f5"
         }
     },
     "whimwren-boarding.yml": {
@@ -635,13 +639,15 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
  # Whimwren rename B4-2：clued-work-admission 在 whimwren-admission 环境、读 WHIMWREN_ADMISSION_CLUED_TOKEN 与
  # WHIMWREN_ADMISSION_APP_ID / APP_KEY、vars.WHIMWREN_MERGE_ADMISSION_STATE（was clued-admission / CLUED_*；
  # was workflow 74f8256c…、job ec1bdfaf…）。predecessor 逐字不动。
+ # Whimwren rename B7 step 2 (writers post the new names): workflow and job name kooyumi-work-admission ->
+ # whimwren-work-admission (was workflow 01afe77c…, control bd993abb…, job c36a41c9…). predecessor verbatim.
  'whimwren-work-admission.yml': {'kind': 'legacy',
                               'predecessor_commit': '5ceac496f6455c653a28f6fb391aa5c8cb4a7d42',
-                              'workflow_sha256': '01afe77c38a8a39a81823968c15a1af1198ec119e54b11299d5534a45649c5bf',
+                              'workflow_sha256': 'e2d78518228d865cc3a0666c11b23693e29a3f58cb56ec448fbada10021afd82',
                               'predecessor': {'control_sha256': '73dc199492758640c3acbd617248ab849e25c352c34ff2398ecf3f85208ce60f',
                                               'jobs': {'clued-work-admission': '250ee13be77005bc712a753f380ba8a1a58394b39dfdb368e6fa971341e6b392'}},
-                              'successor': {'control_sha256': 'bd993abb9e0acc5e8ec1bd874f096c7ea3f0e4ba5c5c4b3c8275ea0159b57bff',
-                                            'jobs': {'clued-work-admission': 'c36a41c94bcc3d4b30db53ba658e85ab17e7f75d2a17b1ec9277c15471f37fb7'}}}}
+                              'successor': {'control_sha256': '5c0533002f60d4f849b3dc86cff73c2bd00d0911da6e5018f7844dd8296f1da8',
+                                            'jobs': {'clued-work-admission': '4823c5eb4071eab6b80d89c6bb4b0a1c5cc750c164b8873fffbcd57bc3dce10c'}}}}
 
 # Owner Decision bc6fdad1: GitHub treats every check run that carries a
 # required check's name as that required check, whatever its integration, so a

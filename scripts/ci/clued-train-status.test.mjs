@@ -18,7 +18,7 @@ const KEYS = ['v', 'pr', 'head', 'state', 'reason', 'position', 'batchId', 'pare
   'failures', 'next', 'at'];
 
 test('检查名与十个状态', () => {
-  assert.equal(TRAIN_STATUS_CHECK, 'kooyumi-train-status');
+  assert.equal(TRAIN_STATUS_CHECK, 'whimwren-train-status');
   assert.deepEqual(Object.keys(TRAIN_STATUS_STATES), ['queued', 'boarding_wait', 'boarding_failed', 'in_batch', 'retrying', 'bisecting',
     'unjudged', 'requeued', 'landed', 'released']);
   assert.deepEqual([...TRAIN_STATUS_STATES.boarding_failed], ['completed', 'failure']);
