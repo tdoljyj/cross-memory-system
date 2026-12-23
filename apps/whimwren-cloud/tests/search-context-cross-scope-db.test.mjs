@@ -518,6 +518,42 @@ test(`context search covers readable scopes and non-literal queries (${chain})`,
       select id from public.whimwren_memories where user_id=$2 and title='eqmarker punctuation')`, [cap, userId]);
     const dropped = await same(allCaller[0], allCaller[1], { query: 'eqcapmarker' });
     assert.equal(dropped.value.record_candidates_capped, false);
+    // Only work-log events are searchable. Legacy events without a carrier are
+    // history, so the work_log one shows with include_history only.
+    await admin.query(`insert into public.whimwren_context_events(user_id,context_key,event_type,payload,audit_visibility)
+      select $1,'global','note',jsonb_build_object('marker','eqaudit '||v),v
+      from unnest(array['audit_only','hidden','work_log']) v`, [userId]);
+    for (const includeHistory of [false, true]) {
+      const answer = await same(allCaller[0], allCaller[1], { query: 'eqaudit', include_history: includeHistory });
+      const text = JSON.stringify(answer.value.results);
+      assert.ok(!text.includes('eqaudit audit_only') && !text.includes('eqaudit hidden'), text);
+      assert.equal(text.includes('eqaudit work_log'), includeHistory, text);
+    }
+
+    // More events and checkpoints than the cap: 100 full-query hits, then partial
+    // ones of which 1950 are tied in score and time, so the cap cuts inside a tie.
+    const capTime = `case when g<=200 and g%2=0 then timestamptz '2026-01-03' else timestamptz '2026-01-02' end`;
+    await admin.query(`insert into public.whimwren_context_events(user_id,context_key,event_type,payload,occurred_at)
+      select $1,'global','note',jsonb_build_object('marker',
+        case when g<=100 then 'eqcapev omega sigma ' else 'eqcapev omega ' end||g),${capTime}
+      from generate_series(1,2100) g`, [userId]);
+    await admin.query('set session_replication_role = replica');
+    await admin.query(`insert into public.whimwren_context_checkpoints(id,user_id,context_key,version,snapshot,summary,next_action,created_at)
+      select gen_random_uuid(),$1,'global',v.n+g,'{}',
+        case when g<=100 then 'eqcapcp kappa lambda ' else 'eqcapcp kappa ' end||g,'next',${capTime}
+      from generate_series(1,2100) g,(select coalesce(max(version),0) n from public.whimwren_context_checkpoints
+        where user_id=$1 and context_key='global') v`, [userId]);
+    await admin.query('set session_replication_role = origin');
+    await admin.query(backfill[0]);
+    for (const [kind, query] of [['event', 'eqcapev omega sigma'], ['checkpoint', 'eqcapcp kappa lambda']]) {
+      // From cursor 1990 the cap is cursor+limit+1; up to 1989 it is 2000.
+      for (const cursor of [0, 1989, 1990, 1995, 2095]) {
+        const answer = await same(allCaller[0], allCaller[1], { query, include_history: true, limit: 10, cursor });
+        const { results } = answer.value;
+        assert.ok(results.length && results.every((r) => r.kind === kind), `${kind} ${cursor} ${JSON.stringify(answer)}`);
+      }
+    }
+
     assert.ok(seen.compared > 500, String(seen.compared));
     t.diagnostic(`old and new compared: ${seen.compared}`);
   } finally {
