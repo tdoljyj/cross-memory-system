@@ -1128,7 +1128,7 @@
     },
     {
       "name": "whimwren_project_mutate",
-      "description": "Create, update, complete, archive, or restore one Project Lifecycle v2 Canonical Project with CAS, Event, and immutable Receipt. Recognition metadata is evidence, not a lifecycle state. Project merge writes are not enabled. Required Clued scope: context:write.",
+      "description": "Create, update, complete, archive, restore, delete, or merge one Project Lifecycle v2 Canonical Project with CAS, Event, and immutable Receipt. Recognition metadata is evidence, not a lifecycle state. delete hides the Project, can be undone with restore, and keeps its name reserved. merge folds canonical_project_id into target_project_id, needs both base_version and target_base_version, and cannot be undone. Required Clued scope: context:write.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -1144,7 +1144,9 @@
               "update",
               "complete",
               "archive",
-              "restore"
+              "restore",
+              "delete",
+              "merge"
             ]
           },
           "canonical_project_id": {
@@ -1208,6 +1210,19 @@
               }
             },
             "additionalProperties": false
+          },
+          "target_project_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target_base_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "merge_reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
           }
         },
         "additionalProperties": false

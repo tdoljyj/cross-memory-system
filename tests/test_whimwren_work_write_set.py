@@ -8,7 +8,7 @@ import os
 import subprocess
 
 MODULE = Path(__file__).resolve().parents[1] / 'scripts/hooks/clued_work_write_set.py'
-spec = importlib.util.spec_from_file_location('clued_work_write_set', MODULE)
+spec = importlib.util.spec_from_file_location('whimwren_work_write_set', MODULE)
 ws = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ws)
 

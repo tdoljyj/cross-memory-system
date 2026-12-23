@@ -509,7 +509,7 @@
     "scripts/clued_components.py",
     "scripts/update_clued_skills.py",
     "tests/test_clued_components.py",
-    "scripts/test_update_clued_skills.py",
+    "scripts/test_update_whimwren_skills.py",
     "plugins/kooyumi/**",
     "scripts/ci/**"
    ],
