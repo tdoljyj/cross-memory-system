@@ -30,7 +30,7 @@ const semanticContract = {
   current_truth: ["state", "task", "decision"],
   context_architecture: "clued-context-v2",
   standard_work_projection: ["state", "task", "decision", "archive", "log"],
-  projection_levels: ["global", "project"],
+  projection_levels: ["global", "profile", "project"],
   online_authority: "authenticated_canonical_service",
   current_sources: ["canonical_records", "active_event_truth_carriers"],
   task_execution_body: "canonical_task_only",
