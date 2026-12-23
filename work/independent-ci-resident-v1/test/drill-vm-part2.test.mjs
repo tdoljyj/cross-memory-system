@@ -473,7 +473,7 @@ test('the runner distribution by host name: an unknown host, an unregistered run
     $script:registered = @('Other-CI')
     $unregistered = Get-DrillWslRunnerState 'FIXTURE-HOST'
     @{ real = $real; known = $known; knownCalls = $knownCalls; windowsOnly = $windowsOnly; unknown = $unknown; unregistered = $unregistered; laterCalls = @($script:calls) }`);
-  assert.deepEqual(r.real, ['CluedCI-Linux']);
+  assert.deepEqual(r.real, ['WhimwrenCI-Linux']);
   assert.equal(r.known.ok, true);
   assert.deepEqual(r.known.running, ['Fixture-CI']);
   assert.deepEqual(r.known.jobs, []);
