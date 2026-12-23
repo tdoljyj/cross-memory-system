@@ -2,6 +2,10 @@
  * The keyring is deployment configuration, never a request field. Database rows
  * contain ciphertext only; no route may return the result of open().
  */
+// Kept free of local imports: tests load this file straight from Node. Same rule as contractIs in ./contract-id.
+const contractIs = (value: unknown, legacy: string): boolean =>
+  typeof value === "string" && (value === legacy || value === `whimwren.${legacy.slice("clued.".length)}`);
+
 export type StorageCredentialContext = Readonly<{
   owner_id: string;
   connection_id: string;
@@ -11,7 +15,8 @@ export type StorageCredentialContext = Readonly<{
   credential_version: number;
 }>;
 export type StorageCredentialEnvelope = Readonly<{
-  contract: "clued.storage-credential/1";
+  // open() also accepts the renamed contract id (Whimwren rename B8 step 1); seal() still writes the clued.* id.
+  contract: "clued.storage-credential/1" | "whimwren.storage-credential/1";
   key_id: string;
   nonce: string;
   ciphertext: string;
@@ -36,14 +41,15 @@ function decode(value: unknown, min: number, max: number): Uint8Array<ArrayBuffe
   if (bytes.length < min || bytes.length > max || encode(bytes) !== value) throw denied();
   return bytes;
 }
-function aad(context: StorageCredentialContext, key: string): Uint8Array<ArrayBuffer> {
+function aad(context: StorageCredentialContext, key: string, contract: string): Uint8Array<ArrayBuffer> {
   if (!exact(context, ["owner_id", "connection_id", "provider", "provider_subject", "oauth_client_id", "credential_version"]) ||
       !uuid.test(context.owner_id) || !uuid.test(context.connection_id) || context.provider !== "google-drive" ||
       !/^[A-Za-z0-9_-]{1,255}$/.test(context.provider_subject) ||
       !/^[A-Za-z0-9._-]{1,255}$/.test(context.oauth_client_id) ||
       !Number.isSafeInteger(context.credential_version) || context.credential_version < 1 || !keyId.test(key)) throw denied();
   // Ordered tuple: no ambiguous delimiters, caller JSON order or unbound fields.
-  return encoder.encode(JSON.stringify([CONTRACT, key, context.owner_id, context.connection_id,
+  // The envelope's own contract id is authenticated, so an envelope cannot be relabelled without its key.
+  return encoder.encode(JSON.stringify([contract, key, context.owner_id, context.connection_id,
     context.provider, context.provider_subject, context.oauth_client_id, context.credential_version]));
 }
 
@@ -70,7 +76,7 @@ export async function createStorageCredentialVault(configuration: {
           if (typeof secret !== "string") throw denied();
           plaintext = encoder.encode(secret);
           if (plaintext.length < 1 || plaintext.length > 16384) throw denied();
-          const additionalData = aad(context, current);
+          const additionalData = aad(context, current, CONTRACT);
           const iv = crypto.getRandomValues(new Uint8Array(12));
           const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData, tagLength: 128 }, keys.get(current)!, plaintext);
           return Object.freeze({ contract: CONTRACT, key_id: current, nonce: encode(iv), ciphertext: encode(new Uint8Array(encrypted)) });
@@ -80,9 +86,9 @@ export async function createStorageCredentialVault(configuration: {
       async open(envelope: StorageCredentialEnvelope, expected: StorageCredentialContext): Promise<string> {
         let plaintext: Uint8Array<ArrayBuffer> | undefined;
         try {
-          if (!exact(envelope, ["contract", "key_id", "nonce", "ciphertext"]) || envelope.contract !== CONTRACT ||
+          if (!exact(envelope, ["contract", "key_id", "nonce", "ciphertext"]) || !contractIs(envelope.contract, CONTRACT) ||
               !keyId.test(envelope.key_id) || !keys.has(envelope.key_id)) throw denied();
-          const additionalData = aad(expected, envelope.key_id);
+          const additionalData = aad(expected, envelope.key_id, envelope.contract);
           const iv = decode(envelope.nonce, 12, 12);
           const ciphertext = decode(envelope.ciphertext, 17, 16400);
           plaintext = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv, additionalData, tagLength: 128 }, keys.get(envelope.key_id)!, ciphertext));

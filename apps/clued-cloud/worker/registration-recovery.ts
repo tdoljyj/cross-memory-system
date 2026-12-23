@@ -1,3 +1,4 @@
+import { contractIs } from "./contract-id";
 type Data = Record<string, unknown>;
 const object = (v: unknown): v is Data => !!v && typeof v === "object" && !Array.isArray(v);
 const uuid = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v);
@@ -46,7 +47,7 @@ export function createRegistrationRecoveryRpc(config: {
     let registration: Data, lease: string;
     try {
       const loaded = await config.rpc({...reference, action: "registration_load"});
-      if (loaded.contract !== CONTRACT || loaded.connection_id !== input.connection_id || loaded.job_id !== input.job_id ||
+      if (!contractIs(loaded.contract, CONTRACT) || loaded.connection_id !== input.connection_id || loaded.job_id !== input.job_id ||
           loaded.execution_permitted !== false) return failure(original, "REGISTRATION_DESCRIPTOR_INVALID");
       // A concurrent qualified job may have completed this exact refresh.
       // Its result is no admission: authority is always resolved again.
@@ -70,7 +71,7 @@ export function createRegistrationRecoveryRpc(config: {
         return failure(original, "REGISTRATION_DESCRIPTOR_INVALID");
       if (loaded.status === "inspect_required") {
         const inspected = await config.rpc({...reference, action: "registration_inspect", registration, lease_id: lease});
-        if (inspected.contract === CONTRACT && inspected.status === "committed" && inspected.connection_id === input.connection_id &&
+        if (contractIs(inspected.contract, CONTRACT) && inspected.status === "committed" && inspected.connection_id === input.connection_id &&
             inspected.job_id === input.job_id && inspected.artifact_id === registration.artifact_id &&
             inspected.provider_file_version === registration.expected_version && uuid(inspected.receipt_id) &&
             uuid(inspected.registration_receipt_id) && inspected.execution_permitted === false) return await config.rpc(input);
@@ -81,7 +82,7 @@ export function createRegistrationRecoveryRpc(config: {
     const defer = async (code: string): Promise<Data> => {
       try {
         const result = await config.rpc({...reference, action: "registration_defer", registration, lease_id: lease, reason_code: code});
-        if (result.contract === CONTRACT && result.connection_id === input.connection_id && result.job_id === input.job_id &&
+        if (contractIs(result.contract, CONTRACT) && result.connection_id === input.connection_id && result.job_id === input.job_id &&
             result.execution_permitted === false && ["retry_wait", "commit_unknown", "inspect_required", "failed"].includes(String(result.status)))
           return failure(original, typeof result.reason_code === "string" ? result.reason_code : code, String(result.status));
       } catch { /* A database outage leaves this zero-effect job queued. */ }
@@ -120,14 +121,14 @@ export function createRegistrationRecoveryRpc(config: {
       try { committed = await config.rpc({...reference, action: "registration_inspect", registration, lease_id: lease}); }
       catch { return await defer("REGISTRATION_COMMIT_UNKNOWN"); }
     }
-    if (committed.contract === CONTRACT && committed.status === "retry_wait" && committed.execution_permitted === false)
+    if (contractIs(committed.contract, CONTRACT) && committed.status === "retry_wait" && committed.execution_permitted === false)
       return failure(original, "REGISTRATION_COMMIT_NOT_APPLIED", "retry_wait");
-    if (committed.contract === CONTRACT && committed.status === "failed" && committed.execution_permitted === false &&
+    if (contractIs(committed.contract, CONTRACT) && committed.status === "failed" && committed.execution_permitted === false &&
         committed.connection_id === input.connection_id && committed.job_id === input.job_id && typeof committed.reason_code === "string")
       return failure(original, committed.reason_code, "failed");
-    if (committed.contract === CONTRACT && committed.status === "already_current" && committed.connection_id === input.connection_id &&
+    if (contractIs(committed.contract, CONTRACT) && committed.status === "already_current" && committed.connection_id === input.connection_id &&
         committed.job_id === input.job_id && committed.execution_permitted === false) return await config.rpc(input);
-    if (committed.contract !== CONTRACT || committed.status !== "committed" || committed.connection_id !== input.connection_id ||
+    if (!contractIs(committed.contract, CONTRACT) || committed.status !== "committed" || committed.connection_id !== input.connection_id ||
         committed.job_id !== input.job_id || committed.artifact_id !== registration.artifact_id ||
         committed.provider_file_version !== registration.expected_version || committed.execution_permitted !== false ||
         !uuid(committed.receipt_id) || !uuid(committed.registration_receipt_id)) return await defer("REGISTRATION_COMMIT_UNCONFIRMED");

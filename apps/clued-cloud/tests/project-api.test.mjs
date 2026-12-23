@@ -103,13 +103,59 @@ test("PATCH /v1/projects/:id preserves path identity and optimistic version", as
   } finally { mock.restore(); }
 });
 
-test("Project merge writes remain disabled", async () => {
+test("there is no separate merge route; merge goes through PATCH", async () => {
   const worker = await loadWorker();
   const response = await worker.fetch(new Request(`https://clued.test/v1/projects/${projectId}/merge`, {
     method: "POST", headers: { authorization: "Bearer account-jwt", "content-type": "application/json" },
     body: JSON.stringify({ target_project_id: targetId, idempotency_key: "merge-00001" }),
   }), env, ctx);
   assert.equal(response.status, 405);
+});
+
+const deleteCommand = { operation: "delete", project_schema_version: 2, base_version: 2, idempotency_key: "delete-0001", canonical_project_id: projectId };
+const mergeCommand = { operation: "merge", project_schema_version: 2, base_version: 2, idempotency_key: "merge-00002", canonical_project_id: projectId,
+  target_project_id: targetId, target_base_version: 5, merge_reason: "duplicate" };
+
+test("MCP publishes delete and merge and forwards their parameters to the v2 RPC", async () => {
+  const worker = await loadWorker();
+  const originalFetch = globalThis.fetch;
+  const inputs = [];
+  globalThis.fetch = async (input, init = {}) => {
+    assert.match(String(input), /\/rest\/v1\/rpc\/whimwren_project_mutate_v2$/);
+    inputs.push(JSON.parse(init.body).p_input);
+    return Response.json({ status: "committed" });
+  };
+  const call = async (body) => (await (await worker.fetch(new Request("https://clued.test/mcp", {
+    method: "POST",
+    headers: { authorization: `Bearer clued_bnd_${"x".repeat(43)}`, "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, ...body }),
+  }), env, ctx)).json()).result;
+  try {
+    const tool = (await call({ method: "tools/list" })).tools.find((entry) => entry.name === "whimwren_project_mutate");
+    assert.deepEqual(tool.inputSchema.properties.operation.enum, ["create", "update", "complete", "archive", "restore", "delete", "merge"]);
+    for (const name of ["target_project_id", "target_base_version", "merge_reason"]) assert.ok(tool.inputSchema.properties[name], name);
+    assert.doesNotMatch(tool.description, /not enabled/);
+    for (const command of [deleteCommand, mergeCommand]) {
+      const result = await call({ method: "tools/call", params: { name: "whimwren_project_mutate", arguments: command } });
+      assert.equal(result.structuredContent.status, "committed", JSON.stringify(result));
+    }
+    assert.deepEqual(inputs, [deleteCommand, mergeCommand]);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("PATCH /v1/projects/:id forwards delete and merge unchanged", async () => {
+  const worker = await loadWorker();
+  for (const command of [deleteCommand, mergeCommand]) {
+    const mock = mockAccountRpc("whimwren_user_project_mutate_v2", command, { status: "committed" });
+    try {
+      const { canonical_project_id: _id, ...body } = command;
+      const response = await worker.fetch(new Request(`https://clued.test/v1/projects/${projectId}`, {
+        method: "PATCH", headers: { authorization: "Bearer account-jwt", "content-type": "application/json" }, body: JSON.stringify(body),
+      }), env, ctx);
+      assert.equal(response.status, 200);
+      assert.equal(mock.calls.length, 2);
+    } finally { mock.restore(); }
+  }
 });
 
 test("project APIs reject missing account authentication", async () => {

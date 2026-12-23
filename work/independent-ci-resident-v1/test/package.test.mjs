@@ -14,6 +14,7 @@ import { canonicalJson, sha256 } from '../src/canonical.mjs';
 import { readBounded } from '../src/store.mjs';
 import { nodeProfileSha256 } from '../src/node-profile.mjs';
 import { tempRoot } from './helpers.mjs';
+import { CLOUD_APP_DIRS, CLOUD_APP_OLD, cloudPathOnDisk } from '../src/cloud-app-dir.mjs';
 // Test-only use of the Source v2 record assembler and bridge manifest (the resident never imports them).
 import { fixtureRecord } from '../../actions-hosted-migration/independent-ci-v1/test/resident-v2-fixtures.mjs';
 import { writeRecord } from '../../actions-hosted-migration/independent-ci-v1/src/resident-v2/prepare-record.mjs';
@@ -26,6 +27,7 @@ const CI = path.resolve(HERE, '..', 'actions-hosted-migration', 'independent-ci-
 const REPO_ROOT = path.resolve(HERE, '..', '..');
 const BRIDGE = 'work/actions-hosted-migration/independent-ci-v1/worker/protected-job-bridge-v4';
 // 续期合同只有服务端这一份（D2c 裁定 B1）：包构建时取它，常驻树里没有副本。
+// In its old (canonical) form, as RESIDENT_EXTERNAL writes it; read from whichever app directory the checkout has (B5).
 const SERVER_CONTRACT = 'apps/clued-cloud/worker/ci-connection-renew.contract.json';
 const BRIDGE_FILES = ['boundary.mjs', 'formal-spool-acl.ps1', 'issue-job.mjs', 'linux-worker.mjs', 'mailbox.mjs', 'protocol.mjs', 'relay-public.ps1', 'relay-record.mjs', 'signed-result.mjs', 'windows-issuer.mjs'];
 
@@ -77,7 +79,7 @@ test('the install package is assembled create-only, pins every file and binds po
   assert.equal(installedPolicy.length, 1, '续期合同在 Broker 所属代次的清单里有且只有一行');
   const copy=await fs.readFile(path.join(out,'resident',policyFilePath));
   assert.equal(sha256(copy),installedPolicy[0].sha256);
-  assert.deepEqual(copy,await fs.readFile(path.join(REPO_ROOT,...SERVER_CONTRACT.split('/'))), '包内合同字节等于服务端文件');
+  assert.deepEqual(copy,await fs.readFile(path.join(REPO_ROOT,...cloudPathOnDisk(REPO_ROOT, SERVER_CONTRACT).split('/'))), '包内合同字节等于服务端文件');
   assert.equal(pkg.files.filter(f=>f.target===['resident',r.residentManifestSha256,'windows','ci-connection-renew.contract.json'].join('\\')).length, 1);
   await assert.rejects(fs.access(path.join(HERE,...policyFilePath.split('/'))), '常驻树里不存第二份续期合同');
   const compiledSource = installedManifest.files.find(f => f.path === 'windows/SwapBroker.cs');
@@ -395,40 +397,44 @@ test('常驻包按顺序追加外部条目，变更来源即选中节点套件�
   assert.deepEqual(packageTool.RESIDENT_EXTERNAL, external);
   for (const e of packageTool.RESIDENT_EXTERNAL) assert.ok(selectSuites('ci-suites', [e.source]).suites.includes('resident-node'), e.source);
   const i = await inputs(t);
-  // 与通用包冻结树相同的布局：仓库相对路径，节点上用树里的 build-package.mjs 组包。
-  const tree = path.join(i.root, 'tree');
-  const res = path.join(tree, 'work', 'independent-ci-resident-v1');
-  for (const d of ['src', 'tools', 'windows', 'linux', 'upgrader']) await fs.cp(path.join(HERE, d), path.join(res, d), { recursive: true });
-  const server = path.join(tree, ...SERVER_CONTRACT.split('/'));
-  const externalRows = [];
-  for (const e of external) {
-    const source = e.source.split('/');
-    const dest = path.join(tree, ...source);
-    await fs.mkdir(path.dirname(dest), { recursive: true });
-    await fs.copyFile(path.join(REPO_ROOT, ...source), dest);
-    const bytes = await fs.readFile(dest);
-    externalRows.push({ path: e.path, sha256: sha256(bytes), bytes: bytes.length });
-  }
-  const copied = await import(pathToFileURL(path.join(res, 'tools', 'build-package.mjs')).href);
-  const build = name => copied.buildPackage({ out: path.join(i.root, name), policyFile: i.policyFile, companionFile: i.companionFile, nodeExe: i.node, recordDir: i.record });
-  const built = await build('pkg-tree');
-  const manifest = JSON.parse(await fs.readFile(path.join(i.root, 'pkg-tree', 'config', 'resident-installed-manifest.json'), 'utf8'));
-  const rows = manifest.files.filter(f => f.path === 'windows/ci-connection-renew.contract.json');
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].sha256, sha256(await fs.readFile(server)), '树里的服务端文件就是包内合同');
-  assert.deepEqual(manifest.files.slice(-external.length), externalRows, '外部条目按表中顺序追加');
-  // runner-slot.mjs 读的两个相对路径（工具、槽档案）在打出的包里都有，且就是本代的源文件
-  const entry = await fs.readFile(path.join(HERE, 'src', 'runner-slot.mjs'), 'utf8');
-  const wanted = [...entry.matchAll(/own\('\.\.\/([^']+)'/g)].map(m => m[1]);
-  assert.deepEqual(wanted, ['linux/bin/clued-runner-slots', 'scripts/ci/self-hosted/node-profiles.json']);
-  for (const p of wanted) {
-    const row = manifest.files.find(f => f.path === p);
-    assert.ok(row, `包内有 ${p}`);
-    assert.equal(row.sha256, sha256(await fs.readFile(path.join(REPO_ROOT, ...external.find(e => e.path === p).source.split('/')))), p);
-  }
-  assert.match(built.residentManifestSha256, /^[0-9a-f]{64}$/);
-  await fs.copyFile(server, path.join(res, 'windows', 'ci-connection-renew.contract.json'));
-  await assert.rejects(build('pkg-duplicate'), { code: 'PACKAGE_RESIDENT_DUPLICATE' });
+  // B5: the tree holds the cloud app under either directory (a commit before or after the move); the tree's own build-package.mjs
+  // takes the contract from the one it has. Each layout once, in its own tree.
+  for (const appDir of CLOUD_APP_DIRS) await t.test(`应用目录 ${appDir}`, async () => {
+    const at = file => file.startsWith(CLOUD_APP_OLD + '/') ? appDir + file.slice(CLOUD_APP_OLD.length) : file;
+    // 与通用包冻结树相同的布局：仓库相对路径，节点上用树里的 build-package.mjs 组包。
+    const tree = path.join(i.root, `tree-${path.basename(appDir)}`);
+    const res = path.join(tree, 'work', 'independent-ci-resident-v1');
+    for (const d of ['src', 'tools', 'windows', 'linux', 'upgrader']) await fs.cp(path.join(HERE, d), path.join(res, d), { recursive: true });
+    const server = path.join(tree, ...at(SERVER_CONTRACT).split('/'));
+    const externalRows = [];
+    for (const e of external) {
+      const dest = path.join(tree, ...at(e.source).split('/'));
+      await fs.mkdir(path.dirname(dest), { recursive: true });
+      await fs.copyFile(path.join(REPO_ROOT, ...cloudPathOnDisk(REPO_ROOT, e.source).split('/')), dest);
+      const bytes = await fs.readFile(dest);
+      externalRows.push({ path: e.path, sha256: sha256(bytes), bytes: bytes.length });
+    }
+    const copied = await import(pathToFileURL(path.join(res, 'tools', 'build-package.mjs')).href);
+    const build = name => copied.buildPackage({ out: path.join(i.root, `${name}-${path.basename(appDir)}`), policyFile: i.policyFile, companionFile: i.companionFile, nodeExe: i.node, recordDir: i.record });
+    const built = await build('pkg-tree');
+    const manifest = JSON.parse(await fs.readFile(path.join(i.root, `pkg-tree-${path.basename(appDir)}`, 'config', 'resident-installed-manifest.json'), 'utf8'));
+    const rows = manifest.files.filter(f => f.path === 'windows/ci-connection-renew.contract.json');
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].sha256, sha256(await fs.readFile(server)), '树里的服务端文件就是包内合同');
+    assert.deepEqual(manifest.files.slice(-external.length), externalRows, '外部条目按表中顺序追加');
+    // runner-slot.mjs 读的两个相对路径（工具、槽档案）在打出的包里都有，且就是本代的源文件
+    const entry = await fs.readFile(path.join(HERE, 'src', 'runner-slot.mjs'), 'utf8');
+    const wanted = [...entry.matchAll(/own\('\.\.\/([^']+)'/g)].map(m => m[1]);
+    assert.deepEqual(wanted, ['linux/bin/clued-runner-slots', 'scripts/ci/self-hosted/node-profiles.json']);
+    for (const p of wanted) {
+      const row = manifest.files.find(f => f.path === p);
+      assert.ok(row, `包内有 ${p}`);
+      assert.equal(row.sha256, sha256(await fs.readFile(path.join(tree, ...at(external.find(e => e.path === p).source).split('/')))), p);
+    }
+    assert.match(built.residentManifestSha256, /^[0-9a-f]{64}$/);
+    await fs.copyFile(server, path.join(res, 'windows', 'ci-connection-renew.contract.json'));
+    await assert.rejects(build('pkg-duplicate'), { code: 'PACKAGE_RESIDENT_DUPLICATE' });
+  });
 });
 
 test('升级器副本与节点本机升级序号改名后的冻结通道（命名 PR-C，task b886f783；旧值 5e3589e4…是第 19、20 代节点现装的；归档回收 task 0c51fb42，上一值 d894cfc6…）一致', async () => {

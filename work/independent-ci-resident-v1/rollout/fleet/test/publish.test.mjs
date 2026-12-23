@@ -1271,6 +1271,24 @@ test('accept-door: the Supabase address and key are the repository\'s one source
   assert.deepEqual(hits, []);
 });
 
+// B5 (the app's move): the public address and key come from the checkout's own app directory, apps/whimwren-cloud when it is there.
+test('accept-door: the public config is read from apps/whimwren-cloud or apps/clued-cloud, whichever the checkout has (new first)', async t => {
+  const door = await import('../accept-door.mjs');
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'accept-door-b5-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const config = (url, key) => `export function x() {\n  return { url: "${url}", key: "${key}" };\n}\n`;
+  const put = async (dir, url, key) => {
+    await fs.mkdir(path.join(root, dir, 'app'), { recursive: true });
+    await fs.writeFile(path.join(root, dir, 'app', 'supabase-public-config.ts'), config(url, key));
+  };
+  await put('apps/clued-cloud', 'https://old.supabase.co', 'sb_publishable_old');
+  assert.deepEqual(door.publicConfigOf({ root }), { url: 'https://old.supabase.co', key: 'sb_publishable_old' });
+  await put('apps/whimwren-cloud', 'https://new.supabase.co', 'sb_publishable_new');
+  assert.deepEqual(door.publicConfigOf({ root }), { url: 'https://new.supabase.co', key: 'sb_publishable_new' });
+  await fs.rm(path.join(root, 'apps/clued-cloud'), { recursive: true });
+  assert.deepEqual(door.publicConfigOf({ root }), { url: 'https://new.supabase.co', key: 'sb_publishable_new' });
+});
+
 test('seal runs to SEALED with no token variable in its environment: the request opened by gh, the answer read anonymously', async t => {
   const w = await prepWorld(t);
   await w.prep();
