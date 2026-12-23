@@ -21,6 +21,9 @@
 -- scope id each caller passes to storage_policy_scope_digest_v3), and every writer (jsonb_build_object('contract',
 -- ...), constants, insert values, column defaults).
 set local lock_timeout = '5s';
+-- Migrate mode can inherit search_path = '' from an earlier file in the same session; the bodies re-created below
+-- name public objects unqualified, as they did when first created, so this transaction uses the platform default.
+set local search_path = public, extensions;
 
 create or replace function whimwren_private.storage_contract_ids_fold_v1(v jsonb) returns jsonb
 language sql immutable strict parallel safe set search_path to '' as $fold$
@@ -72,77 +75,77 @@ begin
 end $fn$;
 
 -- whimwren_resource_center_authority_v1
-select pg_temp.b8c_patch($p$whimwren_resource_center_authority_v1(text,jsonb)$p$,
+select pg_temp.b8c_patch($p$public.whimwren_resource_center_authority_v1(text,jsonb)$p$,
   $p$   coalesce(p_request->>'policy_version','')<>'clued.resource-center-mutation-policy/1'$p$,
   $p$   regexp_replace(coalesce(p_request->>'policy_version',''),'^whimwren\.(storage-|resource-center-)','clued.\1')<>'clued.resource-center-mutation-policy/1'$p$, 1);
 -- whimwren_storage_normal_use_v1
-select pg_temp.b8c_patch($p$whimwren_storage_normal_use_v1(jsonb)$p$,
+select pg_temp.b8c_patch($p$public.whimwren_storage_normal_use_v1(jsonb)$p$,
   $p$if p_input->>'disclosure_version' is distinct from disclosure then$p$,
   $p$if regexp_replace(p_input->>'disclosure_version','^whimwren\.(storage-|resource-center-)','clued.\1') is distinct from disclosure then$p$, 1);
 -- whimwren_storage_onboard_v1
-select pg_temp.b8c_patch($p$whimwren_storage_onboard_v1(text,jsonb)$p$,
+select pg_temp.b8c_patch($p$public.whimwren_storage_onboard_v1(text,jsonb)$p$,
   $p$if coalesce(p_input->>'disclosure_version','') not in ('clued.storage-onboard-disclosure/1'$p$,
   $p$if regexp_replace(coalesce(p_input->>'disclosure_version',''),'^whimwren\.(storage-|resource-center-)','clued.\1') not in ('clued.storage-onboard-disclosure/1'$p$, 1);
-select pg_temp.b8c_patch($p$whimwren_storage_onboard_v1(text,jsonb)$p$,
+select pg_temp.b8c_patch($p$public.whimwren_storage_onboard_v1(text,jsonb)$p$,
   $p$if p_input->>'disclosure_version'='clued.storage-onboard-disclosure/2'$p$,
   $p$if regexp_replace(p_input->>'disclosure_version','^whimwren\.(storage-|resource-center-)','clued.\1')='clued.storage-onboard-disclosure/2'$p$, 1);
 -- whimwren_storage_owner_lifecycle_v1
-select pg_temp.b8c_patch($p$whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
+select pg_temp.b8c_patch($p$public.whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
   $p$en l.confirmation->>'contract'='clued.storage-owner-confirmation/4'$p$,
   $p$en regexp_replace(l.confirmation->>'contract','^whimwren\.(storage-|resource-center-)','clued.\1')='clued.storage-owner-confirmation/4'$p$, 2);
-select pg_temp.b8c_patch($p$whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
+select pg_temp.b8c_patch($p$public.whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
   $p$   l.confirmation->>'contract'='clued.storage-owner-confirmation/2'$p$,
   $p$   regexp_replace(l.confirmation->>'contract','^whimwren\.(storage-|resource-center-)','clued.\1')='clued.storage-owner-confirmation/2'$p$, 1);
-select pg_temp.b8c_patch($p$whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
+select pg_temp.b8c_patch($p$public.whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
   $p$nd m.authority_request->>'contract'='clued.storage-owner-root-lifecycle/2'$p$,
   $p$nd regexp_replace(m.authority_request->>'contract','^whimwren\.(storage-|resource-center-)','clued.\1')='clued.storage-owner-root-lifecycle/2'$p$, 1);
-select pg_temp.b8c_patch($p$whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
+select pg_temp.b8c_patch($p$public.whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
   $p$if l.confirmation-'snapshot' is distinct from jsonb_build_object($p$,
   $p$if whimwren_private.storage_contract_ids_fold_v1(l.confirmation-'snapshot') is distinct from jsonb_build_object($p$, 1);
-select pg_temp.b8c_patch($p$whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
+select pg_temp.b8c_patch($p$public.whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
   $p$nd m.authority_request=jsonb_build_object('contract'$p$,
   $p$nd whimwren_private.storage_contract_ids_fold_v1(m.authority_request)=jsonb_build_object('contract'$p$, 1);
-select pg_temp.b8c_patch($p$whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
+select pg_temp.b8c_patch($p$public.whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
   $p$ce(confirmation->>'contract'='clued.storage-owner-confirmation/2'$p$,
   $p$ce(regexp_replace(confirmation->>'contract','^whimwren\.(storage-|resource-center-)','clued.\1')='clued.storage-owner-confirmation/2'$p$, 1);
-select pg_temp.b8c_patch($p$whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
+select pg_temp.b8c_patch($p$public.whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
   $p$or confirmation is distinct from jsonb_build_object($p$,
   $p$or whimwren_private.storage_contract_ids_fold_v1(confirmation) is distinct from jsonb_build_object($p$, 3);
-select pg_temp.b8c_patch($p$whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
+select pg_temp.b8c_patch($p$public.whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
   $p$if confirmation->>'contract'='clued.storage-owner-confirmation/4'$p$,
   $p$if regexp_replace(confirmation->>'contract','^whimwren\.(storage-|resource-center-)','clued.\1')='clued.storage-owner-confirmation/4'$p$, 1);
-select pg_temp.b8c_patch($p$whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
+select pg_temp.b8c_patch($p$public.whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
   $p$if confirmation->>'contract'='clued.storage-owner-confirmation/3'$p$,
   $p$if regexp_replace(confirmation->>'contract','^whimwren\.(storage-|resource-center-)','clued.\1')='clued.storage-owner-confirmation/3'$p$, 1);
-select pg_temp.b8c_patch($p$whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
+select pg_temp.b8c_patch($p$public.whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
   $p$if confirmation->>'contract' is distinct from 'clued.storage-owner-confirmation/1'$p$,
   $p$if regexp_replace(confirmation->>'contract','^whimwren\.(storage-|resource-center-)','clued.\1') is distinct from 'clued.storage-owner-confirmation/1'$p$, 1);
-select pg_temp.b8c_patch($p$whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
+select pg_temp.b8c_patch($p$public.whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
   $p$r (confirmation->>'contract' not in ('clued.storage-owner-confirmation/3'$p$,
   $p$r (regexp_replace(confirmation->>'contract','^whimwren\.(storage-|resource-center-)','clued.\1') not in ('clued.storage-owner-confirmation/3'$p$, 1);
-select pg_temp.b8c_patch($p$whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
+select pg_temp.b8c_patch($p$public.whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
   $p$en confirmation->>'contract' in ('clued.storage-owner-confirmation/3'$p$,
   $p$en regexp_replace(confirmation->>'contract','^whimwren\.(storage-|resource-center-)','clued.\1') in ('clued.storage-owner-confirmation/3'$p$, 2);
-select pg_temp.b8c_patch($p$whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
+select pg_temp.b8c_patch($p$public.whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
   $p$en confirmation->>'contract'='clued.storage-owner-confirmation/4'$p$,
   $p$en regexp_replace(confirmation->>'contract','^whimwren\.(storage-|resource-center-)','clued.\1')='clued.storage-owner-confirmation/4'$p$, 1);
-select pg_temp.b8c_patch($p$whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
+select pg_temp.b8c_patch($p$public.whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
   $p$if l.confirmation->>'contract' in ('clued.storage-owner-confirmation/3'$p$,
   $p$if regexp_replace(l.confirmation->>'contract','^whimwren\.(storage-|resource-center-)','clued.\1') in ('clued.storage-owner-confirmation/3'$p$, 1);
-select pg_temp.b8c_patch($p$whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
+select pg_temp.b8c_patch($p$public.whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
   $p$if l.confirmation->>'contract'='clued.storage-owner-confirmation/4'$p$,
   $p$if regexp_replace(l.confirmation->>'contract','^whimwren\.(storage-|resource-center-)','clued.\1')='clued.storage-owner-confirmation/4'$p$, 1);
-select pg_temp.b8c_patch($p$whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
+select pg_temp.b8c_patch($p$public.whimwren_storage_owner_lifecycle_v1(text,jsonb)$p$,
   $p$en l.confirmation->>'contract'='clued.storage-owner-confirmation/2'$p$,
   $p$en regexp_replace(l.confirmation->>'contract','^whimwren\.(storage-|resource-center-)','clued.\1')='clued.storage-owner-confirmation/2'$p$, 2);
 -- whimwren_storage_read_access_v1
-select pg_temp.b8c_patch($p$whimwren_storage_read_access_v1(jsonb)$p$,
+select pg_temp.b8c_patch($p$public.whimwren_storage_read_access_v1(jsonb)$p$,
   $p$nd p_input->>'disclosure_version' is distinct from
       (case when 'read_content'=any(wanted) then content_disclosure$p$,
   $p$nd regexp_replace(p_input->>'disclosure_version','^whimwren\.(storage-|resource-center-)','clued.\1') is distinct from
       (case when 'read_content'=any(wanted) then content_disclosure$p$, 1);
 -- whimwren_storage_write_access_v1
-select pg_temp.b8c_patch($p$whimwren_storage_write_access_v1(jsonb)$p$,
+select pg_temp.b8c_patch($p$public.whimwren_storage_write_access_v1(jsonb)$p$,
   $p$if p_input->>'disclosure_version' is distinct from (case toggled when$p$,
   $p$if regexp_replace(p_input->>'disclosure_version','^whimwren\.(storage-|resource-center-)','clued.\1') is distinct from (case toggled when$p$, 1);
 -- whimwren_private.ii_priv_storage_onboard_oauth_v1
