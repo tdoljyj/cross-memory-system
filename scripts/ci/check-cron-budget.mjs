@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { sqlTokens } from './sql-tokens.mjs';
+import { canonicalCloudPath } from './cloud-app.mjs';
 
 const MIN_INTERVAL = 10;
 const MINUTES_PER_DAY = 24 * 60;
@@ -149,7 +150,8 @@ function readAllowlist() {
             || Number.isNaN(+date) || date.toISOString().slice(0, 10) !== row.expiresOn))) {
         throw new Error(`${ALLOWLIST}: invalid ${type} entry ${JSON.stringify(row)}`);
       }
-      const key = JSON.stringify([row.file, target, row.schedule]);
+      // Whimwren 改名 B5-T1 过渡：清单与被查文件都按规范形（apps/whimwren-cloud 记作 apps/clued-cloud）对上。
+      const key = JSON.stringify([canonicalCloudPath(row.file), target, row.schedule]);
       if (entries.has(key)) throw new Error(`${ALLOWLIST}: duplicate exception ${key}`);
       entries.set(key, { ...row, collisionPeer: type === 'collisionPeers' });
     }
@@ -162,7 +164,7 @@ function checkBudget(files, allowlist, today) {
   const exceptions = new Set();
   const activeJobs = new Map();
   const legacyRegistrations = new Set();
-  const exemption = (file, target, schedule) => allowlist.get(JSON.stringify([file, target, schedule]));
+  const exemption = (file, target, schedule) => allowlist.get(JSON.stringify([canonicalCloudPath(file), target, schedule]));
   function exempt(item) {
     if (!item.exception) return false;
     const { owner, expiresOn } = item.exception;

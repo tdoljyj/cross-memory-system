@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { isolateConfig, prepare, reservePorts, verify } from './public-mcp-supabase-isolation.mjs';
+import { cloudAppPath } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const script = fileURLToPath(new URL('./public-mcp-supabase-isolation.mjs', import.meta.url));
@@ -16,7 +17,7 @@ async function fixture(t) {
   await fs.mkdir(path.join(root, 'supabase'));
   await fs.mkdir(path.join(root, 'evals/public-mcp'), { recursive: true });
   for (const file of ['supabase/config.toml', 'evals/public-mcp/wrangler.jsonc']) {
-    await fs.copyFile(path.join(repo, 'apps/clued-cloud', file), path.join(root, file));
+    await fs.copyFile(cloudAppPath(repo, file), path.join(root, file));
   }
   const env = { ...process.env, GITHUB_RUN_ID: '38213425486', GITHUB_RUN_ATTEMPT: '2', GITHUB_JOB: 'trusted-self-hosted',
     RUNNER_TEMP: root, GITHUB_ENV: path.join(root, 'github.env') };

@@ -679,6 +679,15 @@ class WorkClaimGuardTest(unittest.TestCase):
         env = {**self.env, "CLUED_CONTEXT_READ_TOKEN": "clued_bnd_test"}
         self.assertIn("reading live claims failed", self.session_start(env))
 
+    def test_public_config_is_read_from_the_new_app_directory(self):
+        # Whimwren 改名 B5-T1 过渡：应用目录挪到 apps/whimwren-cloud 后，公开配置从新位置读。
+        source = self.project / "apps" / "whimwren-cloud" / "app"
+        source.mkdir(parents=True)
+        (source / "supabase-public-config.ts").write_text(
+            'x\n    return { url: "https://127.0.0.1:9", key: "sb_publishable_test" };\n', encoding="utf-8")
+        env = {**self.env, "CLUED_CONTEXT_READ_TOKEN": "clued_bnd_test"}
+        self.assertIn("reading live claims failed", self.session_start(env))
+
     def test_bad_payloads_are_ignored(self):
         for raw in ("", "not json", "[]"):
             result = subprocess.run([sys.executable, str(HOOK)], input=raw, text=True,

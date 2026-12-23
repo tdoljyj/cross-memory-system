@@ -9,6 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {PUBLISHER_SOURCE_PIN_FIX} from '../ci/clued-production-publisher-source.mjs';
 import {roleDefinitionDigest} from '../ci/clued-workflow-profile.mjs';
 import {publisherSourcePins} from '../ci/clued-publisher-source-pins.mjs';
+import { cloudPackageJson } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡：yaml 从实际存在的云端应用目录取
 
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const SCRIPT=path.join(ROOT,'scripts/ci/clued-publisher-source-pins.mjs');
@@ -33,7 +34,7 @@ const run=(root,...extra)=>spawnSync(process.execPath,[SCRIPT,'--root',root,...e
 const appendComment=root=>fs.appendFileSync(path.join(root,WORKFLOW),'# stale pin fixture comment\n');
 const registryOf=root=>JSON.parse(read(root,REGISTRY));
 const lastSources=registry=>Object.fromEntries(Object.entries(registry.workflows).map(([file,entry])=>[file,entry.sources.slice(-1)[0]]));
-const YAML=createRequire(new URL('../../apps/clued-cloud/package.json',import.meta.url))('yaml');
+const YAML=createRequire(cloudPackageJson())('yaml');
 // Accepted roles recomputed from the fixture workflow's present bytes.
 const acceptedRoles=(root,file)=>{
   const doc=YAML.parseDocument(fs.readFileSync(path.join(root,file),'utf8'),{uniqueKeys:true});

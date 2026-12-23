@@ -61,7 +61,8 @@ class RepositoryManifestTest(unittest.TestCase):
         for component in cc.load_manifest(ROOT)["components"]:
             marker = component.get("version_marker")
             if marker:
-                self.assertTrue((ROOT / component["root"] / marker["file"]).is_file(), component["id"])
+                # Whimwren 改名 B5-T1 过渡：组件根按检出里实际的应用目录读（cc.component_base）。
+                self.assertTrue((cc.component_base(ROOT, component) / marker["file"]).is_file(), component["id"])
 
     def test_skill_and_contract_are_listed(self):
         ids = {c["id"] for c in cc.load_manifest(ROOT)["components"]}

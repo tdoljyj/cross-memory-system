@@ -105,6 +105,7 @@ import { cacheRoot as depsLibrary, install as installDeps, npmCommand, runNpm } 
 import { CPU_SAMPLE_MS, HOST_KEEPS, QUEUE_REPORT_MS, RESIDENT_STALE_MS, RESIDENT_STATUS_WINDOWS, RUN_NEEDS, YIELD_TIMEOUT_MS,
   cpuTimeDeltas } from './local-suite-capacity.mjs';
 import { localVerifyEnv, TEST_ENV_VERSION, testEnv } from './test-env.mjs';
+import { CLOUD_APP_DIRS, cloudAppPath, cloudPathIn } from './cloud-app.mjs';
 
 export { HOST_KEEPS, RUN_NEEDS };
 export const REPOSITORY = 'tdoljyj/cross-memory-system';
@@ -116,8 +117,10 @@ const SELECTOR = 'scripts/ci/ci-required-selection.mjs';
 // test-env.mjs: what the selector imports since Task 2ee162c2; test-clock-scan.mjs, the guard it preloads and what both
 // import since Task 11092b8b; a main before them has none (OPTIONAL_SELECTOR_FILES).
 const CLOCK_FILES = ['scripts/ci/test-clock-scan.mjs', 'scripts/ci/test-clock-guard.mjs', 'scripts/ci/test-clock-imports.mjs'];
-const OPTIONAL_SELECTOR_FILES = new Set(['scripts/ci/test-env.mjs', ...CLOCK_FILES, 'scripts/ci/ci-shard-seconds.json']);
+// cloud-app.mjs：B5-T1 起选择器导入它（应用目录新旧都认）；之前的 main 没有。
+const OPTIONAL_SELECTOR_FILES = new Set(['scripts/ci/test-env.mjs', ...CLOCK_FILES, 'scripts/ci/ci-shard-seconds.json', 'scripts/ci/cloud-app.mjs']);
 const SELECTOR_FILES = [SELECTOR, ...OPTIONAL_SELECTOR_FILES, 'scripts/ci/ci-test-failures-reporter.mjs'];
+// B5-T1 过渡：应用目录按检出里实际的位置（cloud-app.mjs，先 apps/whimwren-cloud 后 apps/clued-cloud）；APP 只用在说明文字里。
 const APP = 'apps/clued-cloud';
 // mechanical-outputs links the store into its throwaway worktree (component-version-integration.py): it never installs here.
 export const NEEDS_APP_DEPENDENCIES = new Set(['clued-cloud', 'production-schema', 'mechanical-outputs', 'fleet-contract']);
@@ -1035,7 +1038,7 @@ export function linkDependencies(link, target, platform = process.platform) {
 // A worktree of commit with nothing but its files (and the dependency link):
 // reused for the same commit, made again when it is broken.
 function cleanWorktree(dir) {
-  git(['clean', '-ffdqx', '-e', `/${APP}/node_modules`], { cwd: dir });
+  git(['clean', '-ffdqx', ...CLOUD_APP_DIRS.flatMap((app) => ['-e', `/${app}/node_modules`])], { cwd: dir });
 }
 const commonDir = (dir) => {
   const found = git(['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: dir, allowFail: true });
@@ -1062,10 +1065,11 @@ export function worktree(root, commit, home, { owner = null } = {}) {
   if (valid) {
     git(['checkout', '--quiet', '--detach', '--force', commit], { cwd: dir });
   } else {
-    const link = path.join(dir, APP, 'node_modules');
-    try {
-      removeLink(link);
-    } catch { /* none */ }
+    for (const app of CLOUD_APP_DIRS) {
+      try {
+        removeLink(path.join(dir, app, 'node_modules'));
+      } catch { /* none */ }
+    }
     fs.rmSync(dir, { recursive: true, force: true });
     fs.mkdirSync(path.dirname(dir), { recursive: true });
     // --force also takes over this path when git still lists it but it is gone;
@@ -1080,9 +1084,11 @@ export function worktree(root, commit, home, { owner = null } = {}) {
 
 // A run's own worktree is removed when the run is done.
 export function dropWorktree(root, dir, home) {
-  try {
-    removeLink(path.join(dir, APP, 'node_modules'));
-  } catch { /* none */ }
+  for (const app of CLOUD_APP_DIRS) {
+    try {
+      removeLink(path.join(dir, app, 'node_modules'));
+    } catch { /* none */ }
+  }
   withLock(home, `git-${repositoryKey(root)}`, () => git(['worktree', 'remove', '--force', dir], { cwd: root, allowFail: true }),
     { what: 'the repository (removing a worktree)' });
   fs.rmSync(dir, { recursive: true, force: true });
@@ -1186,7 +1192,7 @@ function dependencyLibrary(env, home) {
 // A store a live run uses is never removed (the run's record names it, written
 // while the key's lock is still held).
 export function ensureAppDependencies(dir, home, { rebuild, log = console.log, run = null, npm = runNpm, env = process.env }) {
-  const app = path.join(dir, APP);
+  const app = cloudAppPath(dir);
   const read = (file) => (fs.existsSync(path.join(app, file)) ? fs.readFileSync(path.join(app, file)) : null);
   if (!read('package.json') || !read('package-lock.json')) throw new Error(`${APP} has no package.json or package-lock.json`);
   const key = dependencyKey({ lock: read('package-lock.json'), packageJson: read('package.json'), npmrc: read('.npmrc') ?? '' });
@@ -1246,7 +1252,7 @@ export function ensureAppDependencies(dir, home, { rebuild, log = console.log, r
 // in a checkout without them, such as a fresh worktree: the store and link a local verification uses. CI installs them in
 // the job instead. A checkout with its own node_modules keeps it; one without the application's manifest has nothing to link.
 export function linkSuiteDependencies(id, root, { env = process.env, log = console.log } = {}) {
-  const app = path.join(root, APP);
+  const app = cloudAppPath(root);
   if (!NEEDS_APP_DEPENDENCIES.has(id) || fs.existsSync(path.join(app, 'node_modules'))) return null;
   if (!fs.existsSync(path.join(app, 'package.json')) || !fs.existsSync(path.join(app, 'package-lock.json'))) return null;
   return ensureAppDependencies(root, cacheHome(env), { rebuild: id === 'production-schema', log, env });
@@ -1283,9 +1289,13 @@ export function pruneDependencyStores(home, { keep = null, alive = processAlive,
 
 // The dependency key of the application at a commit, read without a worktree.
 function dependencyKeyAt(root, commit) {
+  // B5-T1 过渡：那个提交里的应用在新位置或旧位置（先新后旧）。
   const show = (file) => {
-    const result = spawnSync('git', ['show', `${commit}:${APP}/${file}`], { cwd: root, maxBuffer: 256 * 1024 * 1024, windowsHide: true });
-    return result.status === 0 ? result.stdout : null;
+    for (const app of CLOUD_APP_DIRS) {
+      const result = spawnSync('git', ['show', `${commit}:${app}/${file}`], { cwd: root, maxBuffer: 256 * 1024 * 1024, windowsHide: true });
+      if (result.status === 0) return result.stdout;
+    }
+    return null;
   };
   const packageJson = show('package.json');
   const lock = show('package-lock.json');
@@ -1320,7 +1330,9 @@ export function runCommands(selector, id, root, main, logFile, { spawn = spawnSy
     const commands = additions && selector.requiredCommands
       ? selector.requiredCommands(id, root, { baseline: selector.SUITE_COMMANDS[id], ...trusted, env, base: main,
         report: path.join(temporary, `${id}-report.json`) }) : selector.SUITE_COMMANDS[id];
-    for (const command of commands) {
+    for (const listed of commands) {
+      // B5-T1 过渡：main 的命令表按旧位置写应用目录；换成这个检出里的实际位置（requiredCommands 给出的已经是）。
+      const command = typeof listed?.cwd === 'string' ? { ...listed, cwd: cloudPathIn(root, listed.cwd) } : listed;
       const index = results.length;
       const cwd = path.join(root, command.cwd);
       const known = command.known ?? null;
@@ -1648,7 +1660,7 @@ export function linuxScript({ bundle, refs, tool, run, candidate, main, suites, 
 }
 
 // The tool the Linux side runs: this file and the modules it imports (local-verify.test.mjs checks the list is whole).
-export const TOOL_MODULES = ['local-verify.mjs', 'ci-deps.mjs', 'local-suite-capacity.mjs', 'test-env.mjs'];
+export const TOOL_MODULES = ['local-verify.mjs', 'ci-deps.mjs', 'local-suite-capacity.mjs', 'test-env.mjs', 'cloud-app.mjs'];
 export function copyTool(dir) {
   fs.mkdirSync(dir, { recursive: true });
   const here = path.dirname(fileURLToPath(import.meta.url));

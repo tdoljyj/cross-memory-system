@@ -177,6 +177,7 @@ import {
 import { fixedPolicy, RECOMMENDED_POLICY_TEXT } from "./merge-admission-policy.fixtures.mjs";
 import { parseModeLabel } from "./merge-admission-policy.mjs";
 import {registeredPublisherSource} from './clued-production-publisher-source.mjs';
+import { cloudAppPath } from './cloud-app.mjs'; // Whimwren 改名 B5-T1 过渡
 
 // Merge Admission v0.1 (review MAJOR-1): these self-tests run on the default
 // branch before every admission, so every evaluation here judges against the
@@ -2779,6 +2780,11 @@ test("owner review (re-review 7, MAJOR-3): environments, new secrets, self-hoste
     "apps/clued-cloud/app/supabase-public-config.ts"];
   assert.deepEqual(protectedPathFindings([...paths, "docs/x.md", "apps/clued-cloud/worker/index.ts", "scripts/hooks/x.py", "memory/x.md"]),
     paths.map((p) => `protected_path:${p}`));
+  // Whimwren 改名 B5-T1 过渡：应用目录挪到 apps/whimwren-cloud 之后，同一批文件在新位置同样受保护，应用的其余文件同样不受保护。
+  const moved = paths.filter((p) => p.startsWith("apps/clued-cloud/")).map((p) => p.replace("apps/clued-cloud/", "apps/whimwren-cloud/"));
+  assert.equal(moved.length, 5);
+  assert.deepEqual(protectedPathFindings([...moved, "apps/whimwren-cloud/worker/index.ts", "apps/whimwren-cloud/tests/x.test.mjs"]),
+    moved.map((p) => `protected_path:${p}`));
 });
 
 test("owner review: the workflows on main that hold an environment are exactly the release, storage, attestation, admission and handover qualification ones", () => {
@@ -5912,7 +5918,7 @@ const hostedEnv = (n, overrides = {}) => env({ ACTIONS_ID_TOKEN_REQUEST_URL: `ht
 const modeInput = { action: "admission_mode", scope: "global" };
 
 test("hosted identity: with GitHub's identity variables and no token, cluedRpc sends the proof to the contract door and no token hash", async () => {
-  const contract = JSON.parse(fs.readFileSync(path.join(ROOT, "apps/clued-cloud/worker/ci-hosted-identity.contract.json"), "utf8"));
+  const contract = JSON.parse(fs.readFileSync(cloudAppPath(ROOT, "worker/ci-hosted-identity.contract.json"), "utf8"));
   assert.deepEqual([admissionModule.HOSTED_IDENTITY_ENDPOINT, admissionModule.HOSTED_IDENTITY_AUDIENCE, [...(admissionModule.HOSTED_IDENTITY_RPCS ?? [])]],
     [contract.endpoint, contract.audience, contract.rpcs]);
   const w = hostedWorld({ hosted: { body: { status: "ok" } } });
