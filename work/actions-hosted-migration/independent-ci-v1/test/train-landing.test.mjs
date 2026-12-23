@@ -1346,7 +1346,8 @@ test('landing port: a contents-write token of exactly this repository; main only
 async function mergePort({ answers, reads = [], tip = T }) {
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
-  const calls = [], waits = [], commits = { [T]: [sha(90)] };
+  // The initial tip is another member's merge commit, as for every batch member after the first.
+  const calls = [], waits = [], commits = { [T]: [sha(90), sha(91)] };
   const reply = (status, body) => ({ status, text: async () => typeof body === 'string' ? body : JSON.stringify(body) });
   const fetchImpl = async (url, o) => {
     const at = url.replace(`https://api.github.com/repos/${REPO}`, '');
@@ -1392,6 +1393,9 @@ test('landing port merge: when the read back failed too, the 204 of the repeat i
   assert.deepEqual(await landed.merge(), { status: 201, sha: S1 });
   const contained = await mergePort({ answers: [{ status: 502 }, { status: 204, body: '' }] });
   assert.deepEqual(await contained.merge(), { status: 204, sha: null }, 'the head was in the base all along');
+  const unread = await mergePort({ answers: [{ status: 502, lands: true }, { status: 204, body: '' }, { status: 204, body: '' }], reads: [502, 502] });
+  assert.deepEqual(await unread.merge(), { status: 201, sha: S1 }, 'a tip that could not be read is not "contained"');
+  assert.equal(unread.posts(), 3);
 });
 
 test('landing port merge: a lasting fault ends after three repeats and names the status; other refusals are not repeated', async () => {
