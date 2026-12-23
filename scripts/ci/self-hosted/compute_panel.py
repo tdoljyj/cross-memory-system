@@ -112,17 +112,17 @@ HOSTED_SUFFIX = re.compile(r"(-hosted-executor| \(hosted\))$")
 GATE_JOB_NAMES = frozenset({GATE_JOB})
 
 POOL = [
-    {"name": "clued-ci-company-linux-01", "os": "Linux", "site": "company",
+    {"name": "whimwren-ci-company-linux-01", "os": "Linux", "site": "company",
      "can_run": ["Linux 作业", "Docker", "WSL2"]},
-    {"name": "clued-ci-company-linux-02", "os": "Linux", "site": "company",
+    {"name": "whimwren-ci-company-linux-02", "os": "Linux", "site": "company",
      "can_run": ["Linux 作业", "Docker", "WSL2"]},
-    {"name": "clued-ci-company-linux-03", "os": "Linux", "site": "company",
+    {"name": "whimwren-ci-company-linux-03", "os": "Linux", "site": "company",
      "can_run": ["Linux 作业", "Docker", "WSL2"]},
-    {"name": "clued-ci-company-linux-04", "os": "Linux", "site": "company",
+    {"name": "whimwren-ci-company-linux-04", "os": "Linux", "site": "company",
      "can_run": ["Linux 作业", "Docker", "WSL2"]},
-    {"name": "clued-ci-company-win-01", "os": "Windows", "site": "company",
+    {"name": "whimwren-ci-company-win-01", "os": "Windows", "site": "company",
      "can_run": ["Windows 作业", "Python 3.12", "Node 24"]},
-    {"name": "clued-ci-home-win-01", "os": "Windows", "site": "home",
+    {"name": "whimwren-ci-home-win-01", "os": "Windows", "site": "home",
      "can_run": ["Windows 作业", "Python 3.12", "Node 24"]},
 ]
 # Current machines outside the general pool; retired machines stay in historical records.
