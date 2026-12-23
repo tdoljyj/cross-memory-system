@@ -19,16 +19,25 @@ const SELF_EXEMPT = new Set([VOCABULARY_REL, `${RESIDENT_REL}/test/node-version-
 // 方案 §5.2：R 之外的单个文件。
 const SINGLE_FILES = ['scripts/ci/clued-fleet-accept.mjs', '.github/workflows/whimwren-cloud-production-release.yml',
   '.github/actions/ci-temporary-storage/coverage.json'];
+// The app's directories in their old (canonical) form: the vocabulary's file keys stay in that form, and the scan reads whichever
+// app directory this checkout has, apps/whimwren-cloud first (B5, the app's move; onDisk maps a key to the file read). Written out
+// here rather than imported from src/cloud-app-dir.mjs: the selector's prepush test runs this file alone in a tree of its own.
 const MERGE_QUEUE_DIR = 'apps/clued-cloud/app/merge-queue';
 const CLOUD_TESTS_DIR = 'apps/clued-cloud/tests';
 const MIGRATIONS_DIR = 'apps/clued-cloud/supabase/migrations';
+const CLOUD_APP_OLD = 'apps/clued-cloud', CLOUD_APP_NEW = 'apps/whimwren-cloud';
+const onDisk = (file) => {
+  if (file !== CLOUD_APP_OLD && !file.startsWith(`${CLOUD_APP_OLD}/`)) return file;
+  const moved = CLOUD_APP_NEW + file.slice(CLOUD_APP_OLD.length);
+  return fs.existsSync(path.join(REPO_ROOT, moved)) ? moved : file;
+};
 const SKIPPED_DIRS = new Set(['node_modules', '.git']);
 const WORD = '[A-Za-z0-9_]';
 
 const posix = (file) => file.split(path.sep).join('/');
 
 function walk(relDir, out = []) {
-  for (const entry of fs.readdirSync(path.join(REPO_ROOT, relDir), { withFileTypes: true })) {
+  for (const entry of fs.readdirSync(path.join(REPO_ROOT, onDisk(relDir)), { withFileTypes: true })) {
     if (SKIPPED_DIRS.has(entry.name)) continue;
     const rel = `${relDir}/${entry.name}`;
     if (entry.isDirectory()) walk(rel, out);
@@ -83,12 +92,12 @@ function scanPaths(vocabulary) {
     files.push(file);
   }
   files.push(...walk(MERGE_QUEUE_DIR));
-  for (const entry of fs.readdirSync(path.join(REPO_ROOT, CLOUD_TESTS_DIR), { withFileTypes: true })) {
+  for (const entry of fs.readdirSync(path.join(REPO_ROOT, onDisk(CLOUD_TESTS_DIR)), { withFileTypes: true })) {
     if (!entry.name.startsWith('fleet-')) continue;
     if (entry.isDirectory()) files.push(...walk(`${CLOUD_TESTS_DIR}/${entry.name}`));
     else if (entry.isFile()) files.push(`${CLOUD_TESTS_DIR}/${entry.name}`);
   }
-  for (const name of fs.readdirSync(path.join(REPO_ROOT, MIGRATIONS_DIR))) {
+  for (const name of fs.readdirSync(path.join(REPO_ROOT, onDisk(MIGRATIONS_DIR)))) {
     const stamp = /^(\d{14})_/.exec(name)?.[1];
     if (stamp && stamp >= vocabulary.scan.migrationsFrom && /fleet|merge_train/.test(name)) files.push(`${MIGRATIONS_DIR}/${name}`);
   }
@@ -125,7 +134,7 @@ function scanRepository(vocabulary) {
   const files = scanPaths(vocabulary);
   const hitsByFile = new Map();
   for (const file of files) {
-    const bytes = fs.readFileSync(path.join(REPO_ROOT, file));
+    const bytes = fs.readFileSync(path.join(REPO_ROOT, onDisk(file)));
     if (bytes.subarray(0, 8192).includes(0)) continue; // 二进制文件不扫
     const lines = bytes.toString('utf8').replace(/^\uFEFF/, '').split(/\r?\n/);
     const hits = [];
@@ -229,7 +238,7 @@ test('naming: 未启用的 legacy 条目在自己的 files 里不得有命中', 
         if (inScan) problems.push(`${entry.id}：outsideScan 条目的文件 ${file} 在扫描路径里；它不该被扫，或该条目要改成正常条目`);
         continue;
       }
-      if (fs.existsSync(path.join(REPO_ROOT, file)) && !inScan) problems.push(`${entry.id}：files 里的 ${file} 不在扫描路径内，这条永远不会有命中；改成扫描路径内的文件`);
+      if (fs.existsSync(path.join(REPO_ROOT, onDisk(file))) && !inScan) problems.push(`${entry.id}：files 里的 ${file} 不在扫描路径内，这条永远不会有命中；改成扫描路径内的文件`);
       for (const hit of scan.hitsByFile.get(file) ?? []) {
         if (entry.regex.test(hit.text)) problems.push(`${file}:${hit.line}:${hit.word}  属于未启用条目 ${entry.id}（${entry.what}）；改为 active:true`);
       }
