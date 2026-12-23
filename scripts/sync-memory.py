@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Git transport and read-only local mirror for Clued v1.6 snapshots."""
+"""Git transport and read-only local mirror for Whimwren v1.6 snapshots."""
 
 from __future__ import annotations
 
@@ -466,7 +466,7 @@ def cmd_pull(access: str) -> int:
 
 
 def cmd_push() -> int:
-    print("push rejected: memory/ and the local mirror are read-only derived views; write once through authenticated Clued M1 APIs.", file=sys.stderr)
+    print("push rejected: memory/ and the local mirror are read-only derived views; write once through authenticated Whimwren M1 APIs.", file=sys.stderr)
     return 2
 
 

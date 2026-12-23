@@ -144,7 +144,7 @@ class F01SingleRemoteHeadQuery(unittest.TestCase):
 class GitAlignmentNegativeRegression(unittest.TestCase):
     def setUp(self):
         self.sync = load_sync_module()
-        self.temp = tempfile.TemporaryDirectory(prefix="clued-p1-git-")
+        self.temp = tempfile.TemporaryDirectory(prefix="whimwren-p1-git-")
         self.root = Path(self.temp.name)
         self.seed = self.root / "seed"
         self.origin = self.root / "origin.git"
@@ -231,7 +231,7 @@ class ManifestBoundaryRegression(unittest.TestCase):
 
     def setUp(self):
         self.sync = load_sync_module()
-        self.temp = tempfile.TemporaryDirectory(prefix="clued-p1-integrity-")
+        self.temp = tempfile.TemporaryDirectory(prefix="whimwren-p1-integrity-")
         self.root = Path(self.temp.name)
         self.fixture_repo = self.root / "repo"
         self.fixture_repo.mkdir()
