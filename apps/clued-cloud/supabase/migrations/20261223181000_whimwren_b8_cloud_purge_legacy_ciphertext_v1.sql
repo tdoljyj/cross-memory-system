@@ -21,7 +21,8 @@
 --
 -- Rows are chosen by state and by the clued contract id, never by id, so a rerun finds nothing left to do. A
 -- connection that is not revoked keeps its envelope (it is re-encrypted under whimwren when the Owner reconnects),
--- and an attempt that is still open makes this file refuse instead of being skipped.
+-- and an attempt that is still open is left alone, so a sign-in under way at deploy time still finishes; it is
+-- reported with a notice, and the step that drops the old names clears whatever is left once it has expired.
 --
 -- * disclosure_version (a plain consent id) of every finished OAuth and onboard attempt is respelled to whimwren.*.
 -- Not touched: the audit and history logs, by the Owner's earlier decision.
@@ -60,19 +61,20 @@ begin
   if n > 0 then
     raise exception 'whimwren_b8p_live_connection: % revoked connections still look live', n;
   end if;
-  -- An open attempt (prepared or claimed, not yet expired) may still be claimed or completed with its verifier.
+  -- An open attempt (prepared or claimed, not yet expired) may still be claimed or completed with its verifier,
+  -- so it is skipped, not refused.
   select count(*) into n
   from whimwren_private.storage_oauth_attempts_v1 x
   where x.verifier_envelope->>'contract' ~ '^clued\.'
     and x.status <> 'completed' and x.expires_at > clock_timestamp();
   if n > 0 then
-    raise exception 'whimwren_b8p_open_attempt: % OAuth attempts with a clued verifier are still open', n;
+    raise notice 'whimwren_b8p_open_attempt: % open OAuth attempts with a clued verifier are left until they end', n;
   end if;
   select count(*) into n
   from whimwren_private.storage_onboard_attempts_v1 o
   where o.disclosure_version ~ '^clued\.' and o.state in ('begun', 'credential_staged') and o.expires_at > clock_timestamp();
   if n > 0 then
-    raise exception 'whimwren_b8p_open_onboard: % onboard attempts with a clued consent version are still open', n;
+    raise notice 'whimwren_b8p_open_onboard: % open onboard attempts with a clued consent version are left until they end', n;
   end if;
 end $live$;
 
@@ -92,7 +94,7 @@ update whimwren_private.storage_oauth_attempts_v1 x
   where (x.verifier_envelope->>'contract' ~ '^clued\.' or x.disclosure_version ~ '^clued\.storage-[a-z0-9.-]+/[0-9]+$')
     and (x.status = 'completed' or x.expires_at <= clock_timestamp());
 
--- The same respelling for finished onboard attempts. Open ones were refused above.
+-- The same respelling for finished onboard attempts. Open ones are left, as above.
 
 update whimwren_private.storage_onboard_attempts_v1 o
   set disclosure_version = 'whimwren.' || substr(o.disclosure_version, 7)

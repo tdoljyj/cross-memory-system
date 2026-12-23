@@ -955,8 +955,13 @@ test('whimwren contract ids (20261223181000): old-name ciphertext of revoked con
         from whimwren_private.storage_oauth_attempts_v1 order by 1`)).rows;
     const before = await snapshot();
 
-    await t.test('an open attempt with a clued verifier makes it refuse, and nothing changes', async () => {
-      await assert.rejects(admin.query(sql), /whimwren_b8p_open_attempt: 1 /);
+    await t.test('an open attempt with a clued verifier is left alone, so a sign-in under way still finishes', async () => {
+      await admin.query('begin');
+      try {
+        await admin.query(sql);
+        assert.equal((await admin.query(`select verifier_envelope->>'contract' c from whimwren_private.storage_oauth_attempts_v1
+          where id = '33333333-3333-4333-8333-333333333305'`)).rows[0].c, 'clued.storage-credential/1');
+      } finally { await admin.query('rollback'); }
       assert.deepEqual(await snapshot(), before);
     });
     await t.test('a revoked connection that still has an active policy makes it refuse', async () => {
