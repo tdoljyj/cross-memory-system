@@ -1,7 +1,9 @@
 // Whimwren rename B7-1g: the reviewed-finding markers of .gitleaks.toml are read under the
 // old name (# clued-reviewed-*), the renamed one (# whimwren-reviewed-*) or both mixed, and
-// the formal gitleaks v4 Source accepts exactly two config versions: the current bytes and
+// the formal gitleaks v4 Source accepts exactly two config versions: the old-name bytes and
 // the renamed ones (title and both marker prefixes renamed, nothing else).
+// B8: the file on disk is now the renamed version; the old-name bytes are rebuilt from it by
+// renaming the title and both marker prefixes back, and must hash to the first accepted pin.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -17,26 +19,34 @@ import { GITLEAKS, sha256, GITLEAKS_SUCCESSOR, successorWorkflowBytes } from './
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../../..');
 const REPO = 'tdoljyj/cross-memory-system';
-const CURRENT_SHA256 = 'f8f822256f746bb621e99038b616e2b00b4f59c7bb2eb636fb66eeb6b9394d82';
+const OLD_NAME_SHA256 = 'f8f822256f746bb621e99038b616e2b00b4f59c7bb2eb636fb66eeb6b9394d82';
 const RENAMED_SHA256 = '7848f42cfb1520c2258a6188bf88f002ad322e0c969c6e9b6962127ec2fce108';
 const OLD_TITLE = 'title = "Clued Gitleaks configuration"', NEW_TITLE = 'title = "Whimwren Gitleaks configuration"';
 const OLD = ['# clued-reviewed-finding: ', '# clued-reviewed-count: '], NEW = ['# whimwren-reviewed-finding: ', '# whimwren-reviewed-count: '];
-const current = () => fs.readFileSync(path.join(ROOT, '.gitleaks.toml'), 'utf8');
-// Rename the title and the markers of every line (mode 'all'), of every other line ('mixed'), or none.
-function renamed(text, mode = 'all') {
+const onDisk = () => fs.readFileSync(path.join(ROOT, '.gitleaks.toml'), 'utf8');
+// Swap the title and the markers from one name to the other on every line (mode 'all') or on
+// every other line ('mixed'; the title then keeps its name).
+function swapped(text, [fromTitle, from], [toTitle, to], mode) {
   return text.split('\n').map((line, i) => {
     if (mode === 'mixed' && i % 2) return line;
-    if (line === OLD_TITLE) return mode === 'all' ? NEW_TITLE : line;
-    for (const [index, prefix] of OLD.entries()) if (line.startsWith(prefix)) return NEW[index] + line.slice(prefix.length);
+    if (line === fromTitle) return mode === 'all' ? toTitle : line;
+    for (const [index, prefix] of from.entries()) if (line.startsWith(prefix)) return to[index] + line.slice(prefix.length);
     return line;
   }).join('\n');
 }
+const renamed = (text, mode = 'all') => swapped(text, [OLD_TITLE, OLD], [NEW_TITLE, NEW], mode);
+const oldNamed = (text, mode = 'all') => swapped(text, [NEW_TITLE, NEW], [OLD_TITLE, OLD], mode);
+// The old-name version of the config, rebuilt from the renamed file on disk.
+const current = () => oldNamed(onDisk());
 
-test('the current config is the first accepted version and the renamed one (title and markers only) the second', () => {
-  const text = current();
-  assert.equal(sha256(Buffer.from(text)), CURRENT_SHA256);
+test('the old-name config is the first accepted version and the renamed one on disk (title and markers only) the second', () => {
+  const disk = onDisk(), text = current();
+  assert.equal(sha256(Buffer.from(disk)), RENAMED_SHA256);
+  assert.ok(!disk.includes(OLD_TITLE) && !OLD.some(prefix => disk.includes(prefix)), 'the file on disk carries no old-name title or marker');
+  assert.equal(sha256(Buffer.from(text)), OLD_NAME_SHA256);
+  assert.equal(renamed(text), disk);
   assert.equal(sha256(Buffer.from(renamed(text))), RENAMED_SHA256);
-  assert.deepEqual([...gitleaksV4.acceptedSourcePins('.gitleaks.toml')], [CURRENT_SHA256, RENAMED_SHA256]);
+  assert.deepEqual([...gitleaksV4.acceptedSourcePins('.gitleaks.toml')], [OLD_NAME_SHA256, RENAMED_SHA256]);
   assert.ok(Object.isFrozen(gitleaksV4.SOURCE_PINS['.gitleaks.toml']));
   const lines = renamed(text).split('\n'), before = text.split('\n');
   assert.equal(lines.length, before.length);
@@ -47,6 +57,7 @@ test('the current config is the first accepted version and the renamed one (titl
 test('old, renamed and mixed markers derive the same pinned reviewed commit set', () => {
   const text = current(), commits = gitleaksV4.reviewedCommitsFromConfig(Buffer.from(text));
   assert.equal(commits.length, gitleaksV4.REVIEWED_COMMITS.commits);
+  assert.deepEqual(gitleaksV4.reviewedCommitsFromConfig(Buffer.from(onDisk())), commits, 'the renamed file on disk');
   for (const mode of ['all', 'mixed']) {
     const variant = renamed(text, mode);
     assert.notEqual(variant, text);
@@ -56,28 +67,33 @@ test('old, renamed and mixed markers derive the same pinned reviewed commit set'
 });
 
 test('a third marker name, a second count line or a count under the wrong total is refused', () => {
-  const text = current();
-  for (const bad of [
-    text.replace(OLD[1] + '737', '# other-reviewed-count: 737'),
-    text.replace(OLD[1] + '737', OLD[1] + '737\n' + NEW[1] + '737'),
-    text.replace(OLD[1] + '737', NEW[1] + '736'),
-    text.replace(OLD[0], '# Whimwren-reviewed-finding: '),
-    text.replace(OLD[0], '# other-reviewed-finding: '),
-  ]) assert.throws(() => gitleaksV4.reviewedCommitsFromConfig(Buffer.from(bad)), { code: /^REVIEWED_(RECORDS_AMBIGUOUS|COMMIT_SET_CHANGED)$/ });
-  const first = text.split('\n').find(line => line.startsWith(OLD[0]));
-  assert.throws(() => gitleaksV4.reviewedCommitsFromConfig(Buffer.from(text.replace(OLD[1] + '737', OLD[1] + '738') + NEW[0] + first.slice(OLD[0].length) + '\n')),
-    { code: 'REVIEWED_RECORDS_AMBIGUOUS' }, 'the same record under the renamed marker is a duplicate');
+  // Under either name: the old-name bytes (marker set `own`, the other name `other`) and the renamed file on disk.
+  for (const [label, text, own, other] of [['old name', current(), OLD, NEW], ['renamed', onDisk(), NEW, OLD]]) {
+    for (const bad of [
+      text.replace(own[1] + '737', '# other-reviewed-count: 737'),
+      text.replace(own[1] + '737', own[1] + '737\n' + other[1] + '737'),
+      text.replace(own[1] + '737', other[1] + '736'),
+      text.replace(own[0], '# Whimwren-reviewed-finding: '),
+      text.replace(own[0], '# other-reviewed-finding: '),
+    ]) {
+      assert.notEqual(bad, text, label);
+      assert.throws(() => gitleaksV4.reviewedCommitsFromConfig(Buffer.from(bad)), { code: /^REVIEWED_(RECORDS_AMBIGUOUS|COMMIT_SET_CHANGED)$/ }, label);
+    }
+    const first = text.split('\n').find(line => line.startsWith(own[0]));
+    assert.throws(() => gitleaksV4.reviewedCommitsFromConfig(Buffer.from(text.replace(own[1] + '737', own[1] + '738') + other[0] + first.slice(own[0].length) + '\n')),
+      { code: 'REVIEWED_RECORDS_AMBIGUOUS' }, `${label}: the same record under the other marker is a duplicate`);
+  }
 });
 
 test('a pin set accepts its listed versions only; single pins stay exact; an unpinned path accepts nothing', () => {
-  assert.equal(gitleaksV4.sourcePinAccepts('.gitleaks.toml', CURRENT_SHA256), true);
+  assert.equal(gitleaksV4.sourcePinAccepts('.gitleaks.toml', OLD_NAME_SHA256), true);
   assert.equal(gitleaksV4.sourcePinAccepts('.gitleaks.toml', RENAMED_SHA256), true);
-  for (const bad of ['0'.repeat(64), CURRENT_SHA256.toUpperCase(), undefined, null, [CURRENT_SHA256]])
+  for (const bad of ['0'.repeat(64), OLD_NAME_SHA256.toUpperCase(), undefined, null, [OLD_NAME_SHA256]])
     assert.equal(gitleaksV4.sourcePinAccepts('.gitleaks.toml', bad), false);
   const helper = sha256(fs.readFileSync(path.join(ROOT, 'scripts/ci/reviewed_gitleaks.py')));
   assert.equal(gitleaksV4.SOURCE_PINS['scripts/ci/reviewed_gitleaks.py'], helper);
   assert.deepEqual([...gitleaksV4.acceptedSourcePins('scripts/ci/reviewed_gitleaks.py')], [helper]);
-  assert.equal(gitleaksV4.sourcePinAccepts('scripts/ci/reviewed_gitleaks.py', CURRENT_SHA256), false);
+  assert.equal(gitleaksV4.sourcePinAccepts('scripts/ci/reviewed_gitleaks.py', OLD_NAME_SHA256), false);
   assert.deepEqual([...gitleaksV4.acceptedSourcePins('.github/workflows/gitleaks.yml')], []);
   assert.deepEqual([...gitleaksV4.acceptedSourcePins('toString')], []);
 });
@@ -125,14 +141,14 @@ test('gitleaks v4 prepare: either accepted config version passes its pin checks;
       return { code: null, outputs: fs.readdirSync(run) };
     } catch (error) { return { code: error.code, outputs: fs.readdirSync(run) }; }
   }
-  const oldConfig = Buffer.from(current()), newConfig = Buffer.from(renamed(current())), mixed = Buffer.from(renamed(current(), 'mixed'));
+  const oldConfig = Buffer.from(current()), newConfig = Buffer.from(onDisk()), mixed = Buffer.from(renamed(current(), 'mixed'));
   // Both accepted versions pass every pin and the reviewed-set derivation; the synthetic store then lacks the reviewed commits.
-  assert.deepEqual(await attempt('current', oldConfig, CURRENT_SHA256), { code: 'REVIEWED_COMMIT_NOT_IN_STORE', outputs: ['history', 'source'] });
+  assert.deepEqual(await attempt('old-name', oldConfig, OLD_NAME_SHA256), { code: 'REVIEWED_COMMIT_NOT_IN_STORE', outputs: ['history', 'source'] });
   assert.deepEqual(await attempt('renamed', newConfig, RENAMED_SHA256), { code: 'REVIEWED_COMMIT_NOT_IN_STORE', outputs: ['history', 'source'] });
   // Mixed markers parse, but those bytes are not an accepted version.
   assert.deepEqual(await attempt('mixed', mixed, sha256(mixed)), { code: 'TRUSTED_REVIEW_SOURCE_PIN_REQUIRED', outputs: ['source'] });
   assert.deepEqual(await attempt('swapped', oldConfig, RENAMED_SHA256), { code: 'TRUSTED_REVIEW_SOURCE_CHANGED', outputs: ['source'] });
-  assert.deepEqual(await attempt('swapped-back', newConfig, CURRENT_SHA256), { code: 'TRUSTED_REVIEW_SOURCE_CHANGED', outputs: ['source'] });
+  assert.deepEqual(await attempt('swapped-back', newConfig, OLD_NAME_SHA256), { code: 'TRUSTED_REVIEW_SOURCE_CHANGED', outputs: ['source'] });
   const tampered = Buffer.concat([newConfig, Buffer.from('# tampered\n')]);
   assert.deepEqual(await attempt('tampered', tampered, sha256(tampered)), { code: 'TRUSTED_REVIEW_SOURCE_PIN_REQUIRED', outputs: ['source'] });
 });
