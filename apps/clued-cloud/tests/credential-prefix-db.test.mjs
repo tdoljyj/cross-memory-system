@@ -886,3 +886,119 @@ set session_replication_role = origin;`);
     await removeTestDirectory(directory);
   }
 });
+
+// B8 cloud storage step 3b (task 489152fa): 20261223181000 clears, by the Owner's decision, the clued-sealed ciphertext
+// that can never be used again: the credential envelope of a revoked connection (to null) and the verifier envelope
+// of an expired or completed OAuth attempt (to a fixed marker, the column is NOT NULL). It leaves a connection that is
+// not revoked, whimwren-sealed envelopes and every row's other columns alone, refuses while a targeted row is still
+// live or open, refuses to run before 20261223170000, and a rerun changes nothing.
+const PURGE_MIGRATION = '20261223181000_whimwren_b8_cloud_purge_legacy_ciphertext_v1.sql';
+const purgeEnvelope = (contract) => JSON.stringify({ contract, key_id: 'k1', nonce: 'AAAAAAAAAAAAAAAA', ciphertext: 'B'.repeat(40) });
+const purgeSeedSql = `set session_replication_role = replica;
+insert into whimwren_private.storage_connections_v1(id,owner_id,profile_id,profile_version,source_decision_id,decision_version,provider,receipt_id,provider_subject,oauth_client_id,state,revoked_at,auth_mode,version,credential_version,credential_envelope)
+values('22222222-2222-4222-8222-222222220001','00000001-0000-4000-8000-000000000000','11111111-1111-4111-8111-111111111111',1,'00000005-0000-4000-8000-000000000000',1,'google-drive','00000006-0000-4000-8000-000000000000','subj','client','reauthorization_required',null,'legacy',3,1,'${purgeEnvelope('clued.storage-credential/1')}'),
+('22222222-2222-4222-8222-222222220002','00000001-0000-4000-8000-000000000000','11111111-1111-4111-8111-111111111112',1,'00000005-0000-4000-8000-000000000000',1,'google-drive','00000006-0000-4000-8000-000000000000','subj2','client','revoked',now(),'revoked',5,2,'${purgeEnvelope('clued.storage-credential/1')}'),
+('22222222-2222-4222-8222-222222220003','00000001-0000-4000-8000-000000000000','11111111-1111-4111-8111-111111111113',1,'00000005-0000-4000-8000-000000000000',1,'google-drive','00000006-0000-4000-8000-000000000000','subj3','client','revoked',now(),'revoked',2,1,'${purgeEnvelope('whimwren.storage-credential/1')}'),
+('22222222-2222-4222-8222-222222220004','00000001-0000-4000-8000-000000000000','11111111-1111-4111-8111-111111111114',1,'00000005-0000-4000-8000-000000000000',1,'google-drive','00000006-0000-4000-8000-000000000000',null,null,'revoked',now(),'revoked',1,0,null);
+insert into whimwren_private.storage_oauth_attempts_v1(id,connection_id,owner_id,session_id,issuer_hash,connection_version,state_hash,verifier_envelope,expires_at,status)
+values('33333333-3333-4333-8333-333333333301','22222222-2222-4222-8222-222222220002','00000001-0000-4000-8000-000000000000','00000010-0000-4000-8000-000000000000',repeat('a',64),1,repeat('1',64),'${purgeEnvelope('clued.storage-credential/1')}',now()-interval '1 day','prepared'),
+('33333333-3333-4333-8333-333333333302','22222222-2222-4222-8222-222222220002','00000001-0000-4000-8000-000000000000','00000010-0000-4000-8000-000000000000',repeat('a',64),1,repeat('2',64),'${purgeEnvelope('clued.storage-credential/1')}',now()-interval '1 day','claimed'),
+('33333333-3333-4333-8333-333333333303','22222222-2222-4222-8222-222222220001','00000001-0000-4000-8000-000000000000','00000010-0000-4000-8000-000000000000',repeat('a',64),1,repeat('3',64),'${purgeEnvelope('clued.storage-credential/1')}',now()+interval '5 minutes','completed'),
+('33333333-3333-4333-8333-333333333304','22222222-2222-4222-8222-222222220001','00000001-0000-4000-8000-000000000000','00000010-0000-4000-8000-000000000000',repeat('a',64),1,repeat('4',64),'${purgeEnvelope('whimwren.storage-credential/1')}',now()-interval '1 day','prepared'),
+('33333333-3333-4333-8333-333333333305','22222222-2222-4222-8222-222222220001','00000001-0000-4000-8000-000000000000','00000010-0000-4000-8000-000000000000',repeat('a',64),1,repeat('5',64),'${purgeEnvelope('clued.storage-credential/1')}',now()+interval '10 minutes','prepared');
+set session_replication_role = origin;`;
+
+test('whimwren contract ids (20261223181000): old-name ciphertext of revoked connections and finished attempts is cleared', async (t) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-whimwren-ciphertext-purge-db-'));
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: hex(),
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
+    onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
+  });
+  const clients = [];
+  try {
+    await startCluster(server);
+    const admin = server.getPgClient();
+    clients.push(admin);
+    await admin.connect();
+    await admin.query(`create role anon nologin; create role authenticated nologin;
+      create role service_role nologin bypassrls; create role authenticator nologin noinherit;
+      create schema auth; create schema extensions; create extension pgcrypto with schema extensions;
+      create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,
+        banned_until timestamptz,deleted_at timestamptz);
+      create function auth.uid() returns uuid language sql stable as
+        $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+      create function auth.jwt() returns jsonb language sql stable as
+        $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
+      grant usage on schema auth,extensions to anon,authenticated,service_role;
+      grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
+    const migrations = (await fs.readdir(path.join(root, 'supabase/migrations')))
+      .filter((name) => name.endsWith('.sql')).sort();
+    assert.ok(migrations.includes(PURGE_MIGRATION), `${PURGE_MIGRATION} must exist`);
+    const sql = await fs.readFile(path.join(root, 'supabase/migrations', PURGE_MIGRATION), 'utf8');
+    for (const name of migrations) {
+      if (name === WRITERS_MIGRATION) {
+        // the guard refuses the purge while the writers still seal under clued ids
+        await admin.query('begin');
+        await assert.rejects(admin.query(sql), /whimwren_b8p_requires_20261223170000/);
+        await admin.query('rollback');
+      }
+      if (name === PURGE_MIGRATION) break;
+      try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
+      catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
+    }
+    await admin.query(purgeSeedSql);
+    const snapshot = async () => (await admin.query(`select 'c:'||id::text k, state||'/'||auth_mode||'/'||version s,
+        coalesce(credential_envelope->>'contract', credential_envelope::text) e from whimwren_private.storage_connections_v1
+      union all select 'x:'||id::text, status||'/'||connection_id::text, coalesce(verifier_envelope->>'contract', verifier_envelope::text)
+        from whimwren_private.storage_oauth_attempts_v1 order by 1`)).rows;
+    const before = await snapshot();
+
+    await t.test('an open attempt with a clued verifier makes it refuse, and nothing changes', async () => {
+      await assert.rejects(admin.query(sql), /whimwren_b8p_open_attempt: 1 /);
+      assert.deepEqual(await snapshot(), before);
+    });
+    await t.test('a revoked connection that still has an active policy makes it refuse', async () => {
+      await admin.query(`update whimwren_private.storage_oauth_attempts_v1 set expires_at = now() - interval '1 minute'
+        where id = '33333333-3333-4333-8333-333333333305'`);
+      await admin.query(`set session_replication_role = replica;
+insert into whimwren_private.storage_account_policies_v2(id,owner_id,connection_id,provider,provider_subject,root_folder_id,profile_id,actions,scope_digest,policy_generation,source_decision_id,decision_version,consent_source,disclosure_version,consent_receipt_id,activation_receipt_id,state,scope_contract)
+values('89731ab3-0000-4000-8000-000000000002','00000001-0000-4000-8000-000000000000','22222222-2222-4222-8222-222222220002','google-drive','subj2','rootid2','11111111-1111-4111-8111-111111111112',
+ array['inspect','create_file','create_topic','modify'],repeat('0',64),1,'00000005-0000-4000-8000-000000000000',1,'native_connection','clued.storage-master-disclosure/1','00000009-0000-4000-8000-000000000000','0000000a-0000-4000-8000-000000000000','active','clued.storage-account-scope/3');
+set session_replication_role = origin;`);
+      await assert.rejects(admin.query(sql), /whimwren_b8p_live_connection: 1 /);
+      await admin.query(`set session_replication_role = replica;
+delete from whimwren_private.storage_account_policies_v2 where id = '89731ab3-0000-4000-8000-000000000002';
+set session_replication_role = origin;`);
+    });
+    await t.test('only clued ciphertext on revoked connections and finished attempts is cleared', async () => {
+      await admin.query(sql);
+      const after = Object.fromEntries((await snapshot()).map((r) => [r.k, [r.s, r.e]]));
+      assert.deepEqual(after, {
+        // the live connection keeps its envelope; the revoked one loses it with no other change
+        'c:22222222-2222-4222-8222-222222220001': ['reauthorization_required/legacy/3', 'clued.storage-credential/1'],
+        'c:22222222-2222-4222-8222-222222220002': ['revoked/revoked/5', null],
+        'c:22222222-2222-4222-8222-222222220003': ['revoked/revoked/2', 'whimwren.storage-credential/1'],
+        'c:22222222-2222-4222-8222-222222220004': ['revoked/revoked/1', null],
+        // expired (prepared, claimed, and the one that just ran out) and completed attempts carry the marker; the
+        // rows stay, so the refresh token count keeps them
+        'x:33333333-3333-4333-8333-333333333301': ['prepared/22222222-2222-4222-8222-222222220002', '{"purged": true}'],
+        'x:33333333-3333-4333-8333-333333333302': ['claimed/22222222-2222-4222-8222-222222220002', '{"purged": true}'],
+        'x:33333333-3333-4333-8333-333333333303': ['completed/22222222-2222-4222-8222-222222220001', '{"purged": true}'],
+        'x:33333333-3333-4333-8333-333333333304': ['prepared/22222222-2222-4222-8222-222222220001', 'whimwren.storage-credential/1'],
+        'x:33333333-3333-4333-8333-333333333305': ['prepared/22222222-2222-4222-8222-222222220001', '{"purged": true}'],
+      });
+      const marker = (await admin.query(`select whimwren_private.storage_envelope_valid_v1('{"purged":true}'::jsonb) ok`)).rows[0].ok;
+      assert.equal(marker, false);
+    });
+    await t.test('a second run changes nothing', async () => {
+      const first = await snapshot();
+      await admin.query(sql);
+      assert.deepEqual(await snapshot(), first);
+    });
+  } finally {
+    for (const client of clients.reverse()) await client.end().catch(() => {});
+    await stopCluster(server);
+    await removeTestDirectory(directory);
+  }
+});
