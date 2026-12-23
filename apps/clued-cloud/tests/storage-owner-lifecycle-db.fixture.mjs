@@ -541,7 +541,7 @@ test('Native owner lifecycle, real migrations and synthetic Google observations'
       const stored=(await db.query(`select l.confirmation,l.request_digest,m.exact_request,m.authority_request
         from whimwren_private.storage_owner_lifecycle_v1 l join whimwren_private.resource_center_mutations_v1 m on m.id=l.intent_id where l.id=$1`,[prepared.attempt_id])).rows[0];
       assert.deepEqual(stored.exact_request,wholeConfirm(r));assert.equal(stored.confirmation.snapshot.etag,'W/"synthetic-weak"');
-      assert.equal(stored.authority_request.contract,'whimwren.storage-owner-root-lifecycle/2');assert.equal(stored.authority_request.confirmation_mode,'whole_created_root_v2');
+      assert.equal(stored.authority_request.contract,'clued.storage-owner-root-lifecycle/2');assert.equal(stored.authority_request.confirmation_mode,'whole_created_root_v2');
       assert.equal((await call(request)).execution_permitted,false);assert.ok(!Object.hasOwn(await call(request),'admission'));
       await assert.rejects(call({...request,snapshot:{...request.snapshot,metadata_digest:sha('different inventory')}}),e=>e.code==='40001');
       const v1=await deletion(r);await assert.rejects(call({...v1,request_id:request.request_id}),e=>e.code==='40001');
@@ -573,7 +573,7 @@ test('Native owner lifecycle, real migrations and synthetic Google observations'
       await call({action:'delete_observe',attempt_id:prepared.attempt_id,root_folder_id:r.rootId,outcome:'uncertain'});
       const newerSession=id();await db.query('insert into auth.sessions(id,user_id) values($1,$2)',[newerSession,owner]);await login(native,owner,newerSession);
       const recovered=await call({action:'recover',attempt_id:prepared.attempt_id});assert.equal(recovered.execution_permitted,false);
-      assert.equal(recovered.confirmation_contract,'whimwren.storage-owner-confirmation/2');assert.equal(recovered.confirmation_mode,'whole_created_root_v2');
+      assert.equal(recovered.confirmation_contract,'clued.storage-owner-confirmation/2');assert.equal(recovered.confirmation_mode,'whole_created_root_v2');
       assert.equal(recovered.descriptor.root_trash_confirmation_mode,'whole_created_root_v2');
       assert.ok(!Object.hasOwn(recovered,'admission'));
       await assert.rejects(call(start),e=>e.code==='42501');
@@ -600,7 +600,7 @@ test('Native owner lifecycle, real migrations and synthetic Google observations'
       const prepare=async(s=session)=>(await db.query('select whimwren_private.storage_demand_prepare_v1($1,$2,$3,null,$4,$5::jsonb) v',
         [proof,r.connection,'owner',s,JSON.stringify({operation:'probe'})])).rows[0].v;
       const current=await prepare();
-      assert.equal(current.contract,'whimwren.storage-demand-preflight/1');
+      assert.equal(current.contract,'clued.storage-demand-preflight/1');
       assert.equal(current.connection_id,r.connection);assert.equal(current.owner_id,owner);
       assert.match(current.proof,/^clued_srp_[0-9a-f]{64}$/);assert.equal(current.renewal_enabled,false);
       assert.equal((await db.query('select count(*)::int n from whimwren_private.storage_read_receipts_v1')).rows[0].n,before);

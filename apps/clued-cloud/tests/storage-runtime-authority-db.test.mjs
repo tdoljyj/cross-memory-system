@@ -37,6 +37,7 @@ const ref=process.env.D01D02_SOURCE_REF;
 const candidate='20261117050000_storage_runtime_authority_v1.sql';
 const migration=await fs.readFile(standalone?path.join(here,candidate):path.join(cloud,'supabase/migrations',candidate),'utf8');
 const helper=migration.split('-- Apply the exact registered profile;')[0];
+const onNewIds=text=>fromLegacy(text).replaceAll("'clued.storage-cloud-runtime/1'","'whimwren.storage-cloud-runtime/1'");
 const sig='whimwren_private.storage_runtime_authority_repair_v1(uuid,uuid,text,uuid,bigint,text)';
 
 test('runtime reference repair preserves frozen layout and creates independently verifiable qualification',{timeout:300000},async t=>{
@@ -64,7 +65,9 @@ test('runtime reference repair preserves frozen layout and creates independently
   }
   if(standalone)await db.query(migration);
   assert.equal((await db.query('select to_regprocedure($1) v',[sig])).rows[0].v,null,'no repair API remains installed');
-  await db.query(fromLegacy(helper)); // the sealed old text, read as the new names on the expanded chain
+  // Whimwren rename B8 cloud step 2: whimwren_storage_cloud_qualify_v1 now writes the runtime as whimwren.storage-cloud-runtime/1,
+  // so the sealed repair text is also read with that id in place of clued.storage-cloud-runtime/1.
+  await db.query(onNewIds(helper)); // the sealed old text, read as the new names on the expanded chain
   const owner=id(),other=id(),project=id(),profileDecision=id(),old=id(),successor=id();
   await db.query("insert into auth.users(id,email) values($1,'runtime-owner@synthetic.invalid'),($2,'other@synthetic.invalid')",[owner,other]);
   await db.query('begin');
@@ -127,7 +130,7 @@ test('runtime reference repair preserves frozen layout and creates independently
   // Only immutable production selectors are rebound to this synthetic fixture.
   // Execute the original entire migration, including its DO guard and DROP,
   // through the same nested dynamic EXECUTE used by the production workflow.
-  const mappedMigration=fromLegacy(migration)
+  const mappedMigration=onNewIds(migration)
    .replaceAll('b5267eb8-7dda-408b-81ce-06112a18221a',profile)
    .replaceAll('2ddd1804-b1e5-4916-89fb-3b87fae11ee6',owner)
    .replaceAll('40eaae1b-8fd5-41e6-9806-c88ce6e9d7f2',successor)

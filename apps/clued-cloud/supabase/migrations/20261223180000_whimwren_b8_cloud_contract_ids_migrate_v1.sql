@@ -40,7 +40,7 @@ begin
     raise exception 'whimwren_b8m_requires_20261223170000: mutation journal';
   end if;
   if not exists (select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
-      where n.nspname = 'whimwren' || '_private' and p.proname = 'storage_policy_scope_digest_v3'
+      where n.nspname = 'whimwren_private' and p.proname = 'storage_policy_scope_digest_v3'
         and p.prosrc like '%whimwren.storage-account-scope/3%') then
     raise exception 'whimwren_b8m_requires_20261223170000: scope digest';
   end if;

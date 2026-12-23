@@ -116,7 +116,10 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // Whimwren rename B8 cloud step 1 lets the resource-center authority, renewal and write request checks accept the
   // whimwren.* contract id next to clued.*; the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
   // Prior pin (before B8 cloud step 1): 0bedbc4bbeb5b12f33a7b3af42d45af696cdb33b399f43ac5bf1e1dd8fd0b668.
-  assert.equal(hash(workerSource),'a9bd4fed116b15d3bdac5423f7e535450801ebf91d22c8321219652efedfa93b');
+  // Whimwren rename B8 cloud step 2 only reports the onboard disclosure version under its whimwren.* name;
+  // the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before B8 cloud step 2): a9bd4fed116b15d3bdac5423f7e535450801ebf91d22c8321219652efedfa93b.
+  assert.equal(hash(workerSource),'06f3d4452690b015031d80339f8135541aaf2462ec6092d40e993fb703a2510e');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.

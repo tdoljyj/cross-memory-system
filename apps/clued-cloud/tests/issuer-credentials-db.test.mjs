@@ -423,7 +423,7 @@ test('issuer identity, versioned digests and independently retired credentials',
       const before=(await admin.query(`select coalesce(max(created_at),'-infinity'::timestamptz) at from public.whimwren_audit_receipts`)).rows[0].at;
       await testAccountCloud(sub,admin,server,user,decision);
       const saved=(await admin.query(`select verified_result_v2 from whimwren_private.resource_center_mutations_v1
-        where verified_result_v2->>'contract'='whimwren.storage-persisted-verification/3'`)).rows;
+        where verified_result_v2->>'contract'='clued.storage-persisted-verification/3'`)).rows;
       assert.ok(saved.length>0);
       for(const row of saved){const proof=row.verified_result_v2;
         assert.match(proof.issuer_id,/^[0-9a-f-]{36}$/);assert.equal(proof.issuer_kind,'storage');
