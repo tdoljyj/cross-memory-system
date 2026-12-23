@@ -269,7 +269,7 @@ export async function rehearse({ arrivals = DEFAULT_ARRIVALS, ticks = 'cron', se
         }
         members.push(m);
         w.queued.push(m);
-        w.boarding.set(headSha, { runs: [boardingRun()], checks: [{ id: 90000 + pr, name: 'kooyumi-admission-verified', head_sha: headSha,
+        w.boarding.set(headSha, { runs: [boardingRun()], checks: [{ id: 90000 + pr, name: 'whimwren-admission-verified', head_sha: headSha,
           app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }] });
         wantTick(vnow + 5000, 'workflow_run:admission');
         wantTick(vnow + 13 * MIN, 'workflow_run:clued-boarding(PR)');

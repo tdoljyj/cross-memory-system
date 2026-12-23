@@ -25,7 +25,7 @@
 //     waits for the Clued admission of the pull request.
 //   - a pull request into main that changes a workflow, once the Native
 //     admission has admitted this head and event: the exact App 5368905/PR/
-//     head kooyumi-work-admission check and the current epoch guard.
+//     head whimwren-work-admission check and the current epoch guard.
 //     (Re-review 3, N-R1, and re-review 5, n1: an older success on the same
 //     head cannot stand in.) The legacy whimwren-work-admission.yml is not read,
 //     whether it is enabled or not (FABLE-scaffold-open-qs 问题 1 改法 1).
@@ -285,7 +285,7 @@ export async function requiredTestsRepairHistory({ read, readLog, repository, ru
       const notes = !setup && gateJob.status === "completed" ? await repairAnnotations(read, repository, gateJob.id) : [];
       if (!setup && !notes.some(note =>
         (note?.title === REPAIR_GATE_JOB && REPAIR_NOT_ADMITTED.test(note.message ?? "")) ||
-        (["kooyumi-work-admission", "whimwren-work-admission"].includes(note?.title) && REPAIR_TRANSIENT_API_ERROR.test(note.message ?? ""))))
+        (note?.title === "whimwren-work-admission" && REPAIR_TRANSIENT_API_ERROR.test(note.message ?? ""))))
         return refuse(`the ${REPAIR_GATE_JOB} job of attempt ${earlier} did not end in ADMISSION_PENDING, RERUN_REFUSED or a GitHub API outage`);
       attempts.push({ attempt: earlier, heavy_jobs: heavy.length });
     }
@@ -527,10 +527,10 @@ export const SAME_EVENT_MS = 15_000;
 // independent gate in scripts/ci/clued-work-admission.mjs. A status/name alone
 // and the negative-only execution_current observation never admit a job.
 export const INDEPENDENT_ADMISSION_APP_ID = 5368905;
-export const INDEPENDENT_ADMISSION_CHECK = "kooyumi-work-admission";
-// Whimwren 改名（B7-1a）：检查名读侧新旧都认（expand），写侧仍发旧名、旧名留到 B7-3/B8。新名按
-// config/whimwren-rename-map.json 的行 b4-check-names 与 config/whimwren-brand.json 的 case_rule（全小写 clued → whimwren）。
-export const INDEPENDENT_ADMISSION_CHECKS = Object.freeze([INDEPENDENT_ADMISSION_CHECK, "whimwren-work-admission"]);
+export const INDEPENDENT_ADMISSION_CHECK = "whimwren-work-admission";
+// Whimwren 改名 B7 第 3 步：规范名是新名；App 5368905 的写侧仍发旧名 kooyumi-work-admission，这一条暂时新旧都认
+// （与 scripts/ci/clued-work-admission.mjs 的 INDEPENDENT_ADMISSION_CHECKS 相同），等写侧换成新名后删旧名。
+export const INDEPENDENT_ADMISSION_CHECKS = Object.freeze([INDEPENDENT_ADMISSION_CHECK, "kooyumi-work-admission"]);
 const NATIVE_ADMISSION_ID = /^independent-ci:native-work-admission:(?:[a-f0-9]{64}:f[1-9][0-9]{0,9}:e[1-9][0-9]{0,9}:a[1-9][0-9]{0,9}|v2:[a-f0-9]{64}:a[12]:c[a-f0-9]{8}:f[1-9][0-9]{0,9}:e[1-9][0-9]{0,9})$/;
 
 // A kind of admission check of App 5368905: its name, the shape of its external_id, and whether its summary must name the
@@ -577,13 +577,13 @@ export async function nativeAdmissionCheck(fetchImpl, token, repository, headSha
   return { settled: true, check: newest, admitted: bound && newest.conclusion === "success", foreign, identified, timed };
 }
 
-// 丁′ (PLAN-cicd-endstate-v3-20261130 1.2, 2.2): the hosted admission, kooyumi-admission-verified by the executor App 5164952,
+// 丁′ (PLAN-cicd-endstate-v3-20261130 1.2, 2.2): the hosted admission, whimwren-admission-verified by the executor App 5164952,
 // is the PR head's admission too. Its external_id binds the PR (pr:<n>:run:<id>); the newest such check of this App on this head
 // for this PR decides. Keep the bindings identical to scripts/ci/clued-tree-reuse.mjs and .github/workflows/clued-admission.yml.
 export const HOSTED_ADMISSION_APP_ID = 5164952;
-export const HOSTED_ADMISSION_CHECK = "kooyumi-admission-verified";
-// Whimwren 改名（B7-1a）：托管准入检查名读侧新旧都认（映射表 b4-check-names + case_rule）；写侧仍发旧名。
-export const HOSTED_ADMISSION_CHECKS = Object.freeze([HOSTED_ADMISSION_CHECK, "whimwren-admission-verified"]);
+export const HOSTED_ADMISSION_CHECK = "whimwren-admission-verified";
+// Whimwren 改名 B7 第 3 步：托管准入检查名读侧只认新名，旧名 kooyumi-admission-verified 不再认。
+export const HOSTED_ADMISSION_CHECKS = Object.freeze([HOSTED_ADMISSION_CHECK]);
 export async function hostedAdmissionCheck(fetchImpl, token, repository, headSha, prNumber, since, observedAt = Date.now) {
   const checks = [];
   for (const name of HOSTED_ADMISSION_CHECKS) {

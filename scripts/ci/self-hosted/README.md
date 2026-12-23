@@ -116,7 +116,7 @@ Required:
 - Windows x64
 - Git for Windows
 - Python 3.12
-- custom labels: `whimwren,clued,pool-general,trust-internal,site-<site>,cap-python312` (`clued` is the retired brand label: no workflow in the general pool routes by it any more, and it is dropped from registration once the remaining gated and sealed workflows move to `whimwren`)
+- custom labels: `whimwren,pool-general,trust-internal,site-<site>,cap-python312` (the retired `clued` label is no longer registered; `validate_node_profiles.py` refuses it)
 - Node.js 24 is optional; advertise `cap-node24` only after verification
 - dedicated standard `whimwren-runner` account (named `clued-runner` before the Whimwren rename; same account, renamed) and automatic Windows service; the host watchdog reports that service and never starts a personal-account listener
 
@@ -131,7 +131,7 @@ Required:
 - Git
 - native Linux Docker Engine
 - runner user belongs to the `docker` group
-- custom labels: `whimwren,clued,pool-general,trust-internal,site-<site>,Linux,cap-docker-linux,runtime-wsl2` (`clued` as above)
+- custom labels: `whimwren,pool-general,trust-internal,site-<site>,Linux,cap-docker-linux,runtime-wsl2`
 - GitHub Runner installed as a systemd service
 - Windows-side WSL keepalive/watchdog
 

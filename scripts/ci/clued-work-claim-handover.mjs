@@ -4,15 +4,9 @@
 import {fileURLToPath} from 'node:url';
 import {appJwt,cluedRpc,ADMISSION_APP_ID} from './clued-work-admission.mjs';
 
-// Retained checks can outlive the display-name migration. Revoke both names
-// from the same trusted App; only the Kooyumi and Whimwren names grant current admission.
-// The old names a publication was recorded under before the Whimwren rename.
-const publishedNames=new Set(['kooyumi-admission-verified','kooyumi-merge-slot','clued-admission-verified','clued-merge-slot']);
-// Whimwren rename B7 step 2: the App now posts only the new names (whimwren-*), so the exact publication is found under any of
-// these names. A publication of the B4 window carries an old-name check and its new-name mirror with the same external_id; there
-// the old-name one is the exact publication (exactPublication). Every name is revoked and read back the same way.
-const names=new Set([...publishedNames,'whimwren-admission-verified','whimwren-merge-slot']);
-const exactPublication=(matches)=>matches.length>1?matches.filter(c=>publishedNames.has(c.name)):matches;
+// Whimwren rename B7 step 3: a publication is found, revoked and read back under the new names only (whimwren-*); the old
+// names (kooyumi-*, clued-*) are refused.
+const names=new Set(['whimwren-admission-verified','whimwren-merge-slot']);
 const repositoryPattern=/^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 async function api(fetchImpl,env,token,method,route,body) {
   const response=await fetchImpl((env.GITHUB_API_URL??'https://api.github.com').replace(/\/$/,'')+route,{
@@ -110,7 +104,7 @@ export async function revokeHandover({env,fetchImpl=fetch,workspace=env.GITHUB_W
       // open until GitHub confirms completion, even across another sweep.
       if(run.status!=='completed'){result.pending++;continue;}
       const checks=await pageAll(fetchImpl,env,appToken,`/repos/${repository}/commits/${publication.head_sha}/check-runs?filter=all`,'check_runs');
-      const exact=exactPublication(checks.filter(c=>names.has(c.name)&&Number(c.app?.id)===ADMISSION_APP_ID&&
+      const exact=(checks.filter(c=>names.has(c.name)&&Number(c.app?.id)===ADMISSION_APP_ID&&
         (publication.check_run_id ? String(c.id)===publication.check_run_id :
           c.external_id?.endsWith(`:publication:${publication.publication_id}`))));
       // A stopped process is not proof that an uncertain POST had no effect.
