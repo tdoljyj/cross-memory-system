@@ -13,11 +13,12 @@ import { setWorkerGatewayCaller, findGatewayCloseoutMigration, assertGatewayClos
 // S2a-2 (Cross-Host v0.2.6 §21.1 CC-1, CC-3): a default search covers every
 // readable scope and matches reworded (including Chinese) queries.
 //
-// Task 804b6c51: migration 20261223170000 only skips work. The function as it
-// was just before that migration is kept under another name and both answer
-// the same requests with the same JSON.
+// Task 804b6c51: migrations 20261223170000 and 20261223180000 only skip work.
+// The function as it was just before the first of them is kept under another
+// name and both answer the same requests with the same JSON.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LAZY_MIGRATION = '20261223170000_search_context_lazy_fence_v1.sql';
+const TEXT_FIRST_MIGRATION = '20261223180000_search_context_text_first_v1.sql';
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
 
@@ -262,6 +263,17 @@ test('context search covers readable scopes and non-literal queries', { timeout:
         [uuid(), userId, contextKey, { note: 'eqmarker snapshot 字段合并' }, `eqmarker checkpoint ${contextKey}`]);
     }
     await admin.query('set session_replication_role = origin');
+    // Text first reads stored texts only; the migration's own backfill adds the
+    // ones the replica-role checkpoints above do not have.
+    const textFirst = await fs.readFile(path.join(root, 'supabase/migrations', TEXT_FIRST_MIGRATION), 'utf8');
+    const backfill = textFirst.match(/^insert into whimwren_private\.search_text_v1[\s\S]*?do nothing;/m);
+    assert.ok(backfill, 'the migration backfills the stored texts');
+    const missingTexts = async () => (await admin.query(`select count(*)::int n from public.whimwren_context_checkpoints c
+      where not exists(select 1 from whimwren_private.search_text_v1 s
+        where s.user_id=c.user_id and s.source='checkpoint' and s.source_id=c.id::text)`)).rows[0].n;
+    assert.ok(await missingTexts() > 0, 'the fixture has rows without a stored text');
+    await admin.query(backfill[0]);
+    assert.equal(await missingTexts(), 0);
     await create(projectScope, 'note', 'EqMarker MiXeD Case', 'ZebraCrossing only 一二三', { note_kind: 'log' });
     await create('global', 'note', 'eqmarker punctuation', 'loud ！！！ and lone q and のは', { note_kind: 'log' });
     const predecessor = await create('global', 'note', 'eqmarker superseded', 'eqmarker old text', { note_kind: 'log' });
@@ -340,6 +352,97 @@ test('context search covers readable scopes and non-literal queries', { timeout:
     assert.equal((await same(allCaller[0], allCaller[1], { query: 'eqoversize', max_bytes: 4096 })).value.results[0].id, big);
     // Stale rows ahead of the page (the 20 done bulk tasks) and paging past the cap.
     for (const cursor of [0, 1975, 1985, 1995]) await same(allCaller[0], allCaller[1], { query: 'pagingbulk', context_key: 'global', cursor });
+
+    // The coarse filter probes n-k+1 terms. A row with exactly k of n terms is
+    // kept even when those are the shortest ones; one with k-1 is not.
+    for (const n of [3, 5, 24, 30]) {
+      // Distinct words; a later one in the query is longer.
+      const words = Array.from({ length: n }, (_, i) => `w${n}q${String(i).padStart(2, '0')}${'z'.repeat(Math.floor(i / 3))}`);
+      const counted = words.slice(0, 24);
+      const k = Math.ceil(counted.length * 0.6);
+      const edge = (label, part) => create('global', 'note', `edge ${n} ${label}`, part.join(' | '), { note_kind: 'log' });
+      const exact = await edge('shortest k', counted.slice(0, k));
+      const spread = await edge('longest k', counted.slice(-k));
+      const short = await edge('shortest below k', counted.slice(0, k - 1));
+      const shortLong = await edge('longest below k', counted.slice(-(k - 1)));
+      const answer = await same(allCaller[0], allCaller[1], { query: words.join(' '), limit: 50 });
+      const ids = answer.value.results.filter((r) => r.kind === 'record').map((r) => r.id);
+      assert.ok(ids.includes(exact) && ids.includes(spread), `${n} terms: rows with k=${k} hits`);
+      assert.ok(!ids.includes(short) && !ids.includes(shortLong), `${n} terms: rows with k-1 hits`);
+    }
+    // LIKE characters and a backslash are plain text; a long low-compression
+    // text (near the 8000 limit, stored out of line) is matched at its end.
+    await create('global', 'note', 'eqspecial percent', 'eqspecial 100%_x\\y end', { note_kind: 'log' });
+    const longNote = await create('global', 'note', 'eqlong', 'short', { note_kind: 'log' });
+    await admin.query(`update public.whimwren_memories set content=(select string_agg(md5(i::text),' ') from generate_series(1,230) i)||' eqlongtailmarker 尾部字段' where id=$1`, [longNote]);
+    // Hits only in events, only in checkpoints, and ties in score and time.
+    const addEvent = (contextKey, marker, at) => admin.query(`insert into public.whimwren_context_events(user_id,context_key,event_type,payload,occurred_at)
+      values($1,$2,'note',$3,coalesce($4::timestamptz,now()))`, [userId, contextKey, { marker }, at ?? null]);
+    const addCheckpoint = (contextKey, summary, at) => admin.query(`insert into public.whimwren_context_checkpoints(id,user_id,context_key,version,snapshot,summary,next_action,created_at)
+      values($1,$2,$3,(select coalesce(max(version),0)+1 from public.whimwren_context_checkpoints where user_id=$2 and context_key=$3),'{}',$4,'next',coalesce($5::timestamptz,now()))`,
+      [uuid(), userId, contextKey, summary, at ?? null]);
+    // A merged project's context and one whose project does not exist.
+    const mergedId = uuid();
+    const mergedScope = `project:${mergedId}`;
+    const goneScope = `project:${uuid()}`;
+    await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,
+      certainty_status,confirmed_at,lifecycle_status) values($1,$2,'Merged','merged',$3,'confirmed',now(),'active')`,
+      [mergedId, userId, mergedScope]);
+    await addEvent('global', 'eqonlyevent here');
+    for (let i = 0; i < 4; i += 1) await addEvent('global', `eqtie event ${i}`, '2026-01-02T03:04:05Z');
+    for (const contextKey of [mergedScope, goneScope]) await addEvent(contextKey, `eqmergedgone ${contextKey}`);
+    await admin.query('set session_replication_role = replica');
+    await addCheckpoint('global', 'eqonlycheckpoint here');
+    for (let i = 0; i < 4; i += 1) await addCheckpoint('global', `eqtie checkpoint ${i}`, '2026-01-02T03:04:05Z');
+    for (const contextKey of [mergedScope, goneScope]) await addCheckpoint(contextKey, `eqmergedgone ${contextKey}`);
+    await admin.query('set session_replication_role = origin');
+    await admin.query(backfill[0]);
+    await admin.query('update public.whimwren_projects set merged_into_project_id=$1 where id=$2', [projectId, mergedId]);
+    const found = {};
+    for (const [token, sess, contextKey] of callers) {
+      for (const query of ['100%_x\\y', '%', '_', '\\', 'x\\y end', 'eqlongtailmarker', '尾部字段', 'eqonlyevent', 'eqonlycheckpoint',
+        'eqtie', 'eqmergedgone']) {
+        for (const includeHistory of [false, true]) {
+          for (const extra of [{}, { context_key: contextKey }, { limit: 3, cursor: 2 }]) {
+            const answer = await same(token, sess, { query, include_history: includeHistory, ...extra });
+            for (const r of answer.value?.results ?? []) (found[query] ??= new Set()).add(r.kind);
+          }
+        }
+      }
+    }
+    assert.deepEqual([...found.eqonlyevent], ['event']);
+    assert.deepEqual([...found.eqonlycheckpoint], ['checkpoint']);
+    assert.deepEqual([...found.eqtie].sort(), ['checkpoint', 'event']);
+    assert.ok(found.eqmergedgone?.size && found['100%_x\\y']?.has('record') && found.eqlongtailmarker?.has('record'),
+      JSON.stringify(Object.keys(found)));
+
+    // Random texts and queries: no row the scorer keeps is missed by the
+    // coarse filter, which is taken from the migration itself.
+    const probes = textFirst.match(/v_probes:=(case[\s\S]*?end);/);
+    assert.ok(probes, 'the migration computes the probe terms');
+    let seed = 804651;
+    const random = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+    const vocabulary = ['ab', 'cd', 'abcd', 'merge', 'merger', 'v1.6', 'a-b', '字段', '合并', '缺陷', '执行器', '的', '%', '_', '\\', 'Q', 'ß', '7'];
+    const phrase = (max) => Array.from({ length: 1 + random(max) }, () => vocabulary[random(vocabulary.length)])
+      .join(random(3) ? ' ' : '');
+    const samples = Array.from({ length: 4000 }, (_, i) => {
+      const query = phrase(i % 2 ? 6 : 30).slice(0, 500).trim() || 'ab';
+      // Half of the texts are built from the query's own pieces.
+      const hay = i % 4 < 2 ? phrase(20) : query.split(' ').filter(() => random(3)).join(' ') || query;
+      return { query, hay: hay.toLowerCase() };
+    });
+    const filtered = (await admin.query(`with s as (
+        select x.hay,lower(btrim(x.query)) v_query_lc,whimwren_private.search_terms_v1(x.query) v_terms
+        from jsonb_to_recordset($1::jsonb) x(query text,hay text)),
+      p as (select s.*,whimwren_private.search_min_score_v1(s.v_terms) v_min_score from s),
+      q as (select p.hay,p.v_query_lc,p.v_terms,p.v_min_score,c.v_probes from p
+        cross join lateral (select ${probes[1]} v_probes) c)
+      select count(*) filter (where whimwren_private.search_score_lc_v1(hay,v_query_lc,v_terms)>=v_min_score)::int kept,
+        count(*) filter (where whimwren_private.search_score_lc_v1(hay,v_query_lc,v_terms)>=v_min_score
+          and not exists(select 1 from unnest(v_probes) t(term) where strpos(hay,t.term)>0))::int missed
+      from q`, [JSON.stringify(samples)])).rows[0];
+    assert.ok(filtered.kept > 500, JSON.stringify(filtered));
+    assert.equal(filtered.missed, 0, JSON.stringify(filtered));
 
     // Exactly 2000 and then 2001 candidates.
     const cap = await create('global', 'note', 'eqcapmarker 1', 'eqcapmarker', { note_kind: 'log' });
