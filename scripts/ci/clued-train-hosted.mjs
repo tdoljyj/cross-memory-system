@@ -527,7 +527,7 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
   };
   const hostedRefused = async batch => {
     if (!SHA.test(batch?.testSha ?? '')) return { refused: false };
-    const stagingRef = batch.stagingIntent?.stagingRef ?? NODE_STAGING_REF;
+    const stagingRef = batch.stagingIntent?.stagingRef ?? LEGACY_NODE_STAGING_REF;
     if (HOSTED_STAGING_REFS.includes(stagingRef)) {
       const runs = await stagingRuns(actions, batch.testSha, HOSTED_STAGING_BRANCHES);
       hostedJudged = true;
@@ -1029,13 +1029,15 @@ export function actionsPort({ token, repository, fetchImpl = globalThis.fetch })
 // 照实报 null 与原因，整份报告送不出只记一行日志，这一拍的结论不变。
 const BEAT_STAGING_HOSTED = 'clued-train/staging-hosted';
 // Whimwren 改名（B7-1c-a）：暂存分支读侧新旧都认，显式枚举——whimwren-train/staging.tmp、whimwren-train/staging-other
-// 一概不认。写侧不动：列车一拍推的仍是旧名（两个 *Ref 常量 = 两对里的旧名，B7-1e 才翻）。
+// 一概不认。B7-1e：写侧翻到新名（两个 *Ref 常量 = 两对里的新名）；暂存意图没有 stagingRef 的旧批仍按旧名
+// clued-train/staging 判（LEGACY_NODE_STAGING_REF，与服务端 coalesce 缺省一致）。
 const HOSTED_STAGING_BRANCHES = Object.freeze([BEAT_STAGING_HOSTED, 'whimwren-train/staging-hosted']);
 const NODE_STAGING_BRANCHES = Object.freeze(['clued-train/staging', 'whimwren-train/staging']);
 const HOSTED_STAGING_REFS = Object.freeze(HOSTED_STAGING_BRANCHES.map(branch => `refs/heads/${branch}`));
 const NODE_STAGING_REFS = Object.freeze(NODE_STAGING_BRANCHES.map(branch => `refs/heads/${branch}`));
-const HOSTED_STAGING_REF = HOSTED_STAGING_REFS[0];
-const NODE_STAGING_REF = NODE_STAGING_REFS[0];
+const HOSTED_STAGING_REF = HOSTED_STAGING_REFS[1];
+const NODE_STAGING_REF = NODE_STAGING_REFS[1];
+const LEGACY_NODE_STAGING_REF = NODE_STAGING_REFS[0];
 const githubHeaders = token => ({ authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28',
   'user-agent': 'clued-train-hosted' });
 const clip = value => String(value).slice(0, 200);
