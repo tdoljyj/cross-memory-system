@@ -9,7 +9,7 @@
       "purpose": "native617_free_entry_source_preparation",
       "registration_status": "PENDING_INDEPENDENT_SOURCE_REVIEW_HOST_NOT_QUALIFIED",
       "source_acceptance": null,
-      "source_sha256": "80cf1086e5423b1caec7ba7911643fbb18872bfeb490338a320a7a9639e95654",
+      "source_sha256": "55c86845ec1260feefdf82eaae869f99fafd72b1917e5099fe9bf6c58a8e7b9b",
       "source_yaml_lines": [
 "name: whimwren-native617-admission-dispatch",
 "run-name: admit ${{ inputs.workflow }} ${{ inputs.ref }} ${{ inputs.claim_id }}",
@@ -90,7 +90,7 @@
 "        run: node scripts/ci/clued-work-admission.mjs --mode gate",
 "",
 "  admit:",
-"    name: clued-native617-admission-dispatch",
+"    name: whimwren-native617-admission-dispatch",
 "    needs: admission-gate",
 "    if: >-",
 "      needs.admission-gate.outputs.admitted == 'true' &&",
@@ -135,7 +135,7 @@
 "          retention-days: 90",
 ""
       ],
-      "workflow_blob": "ea80846707900a19c30fd8a30aee26ba41b63ea8",
+      "workflow_blob": "b0c3a06ac83318d4c43f7cfd3fceb7388dc9da70",
       "workflow_definition": {
         "jobs": {
           "admission-gate": {
@@ -190,7 +190,7 @@
           "admit": {
             "environment": "whimwren-admission",
             "if": "needs.admission-gate.outputs.admitted == 'true' && (github.ref == 'refs/heads/main')",
-            "name": "clued-native617-admission-dispatch",
+            "name": "whimwren-native617-admission-dispatch",
             "needs": "admission-gate",
             "runs-on": [
               "self-hosted",
@@ -304,7 +304,7 @@
       "purpose": "native617_free_entry_source_preparation",
       "registration_status": "PENDING_INDEPENDENT_SOURCE_REVIEW_HOST_NOT_QUALIFIED",
       "source_acceptance": null,
-      "source_sha256": "61c2d02f53372d5574923c76529e7f4982db55a2af480aa854f4f73512245968",
+      "source_sha256": "7acc88fbcefc520d7ad75021b9c0a460afc357bf83773e5ffe8b4debc8a1d78e",
       "source_yaml_lines": [
 "# Candidate External2 Source: separate exact Source/Role acceptance required.",
 "# PR source-only success never qualifies actual publication/revocation.",
@@ -371,7 +371,7 @@
 "        run: node scripts/ci/clued-work-admission.mjs --mode gate",
 "",
 "  qualify:",
-"    name: clued-handover-external2",
+"    name: whimwren-handover-external2",
 "    needs: admission-gate",
 "    if: >-",
 "      needs.admission-gate.outputs.admitted == 'true' &&",
@@ -457,7 +457,7 @@
 "          retention-days: 30",
 ""
       ],
-      "workflow_blob": "9ae1bd9ed4b84e1f119ef679c41ad6b58360718f",
+      "workflow_blob": "68085ff902c1fd662c21372348fd03b62036393b",
       "workflow_definition": {
         "concurrency": {
           "cancel-in-progress": false,
@@ -523,7 +523,7 @@
             },
             "environment": "${{ github.event_name == 'workflow_dispatch' && 'clued-admission' || 'clued-handover-source-only' }}",
             "if": "needs.admission-gate.outputs.admitted == 'true' && ((github.event_name == 'pull_request' &&\n  github.event.pull_request.head.repo.full_name == github.repository &&\n  github.actor_id == '52366662' && github.triggering_actor == github.repository_owner) ||\n (github.event_name == 'workflow_dispatch' &&\n  github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))",
-            "name": "clued-handover-external2",
+            "name": "whimwren-handover-external2",
             "needs": "admission-gate",
             "permissions": {
               "actions": "write",
@@ -14684,6 +14684,229 @@
 ""
           ],
           "workflow_blob": "a5760f281438c4fce2e56f12485926a633b0aea9"
+        },
+        {
+          "gated": true,
+          "primary_ids": [
+            "trusted-self-hosted",
+            "untrusted-hosted"
+          ],
+          "pull_request": {
+            "paths": [
+              ".github/workflows/whimwren-cloud-node22-install.yml",
+              "apps/clued-cloud/package.json",
+              "apps/whimwren-cloud/package.json",
+              "apps/clued-cloud/package-lock.json",
+              "apps/whimwren-cloud/package-lock.json",
+              "apps/clued-cloud/.npmrc",
+              "apps/whimwren-cloud/.npmrc"
+            ]
+          },
+          "registration_status": "registered",
+          "routes": [
+            {
+              "command_digests": {
+                "Install from lockfile on the engines floor": [
+                  "00748c6c6e2381b82667ece10aa5756aa65b2caf29f2523f59de8802847cd55a"
+                ],
+                "Resolve cloud app directory": [
+                  "07026ddbc94b10f3d80662625310f80e10468a869d5f4cd46887dca844ac2bd6"
+                ],
+                "Run node --version && npm --version": [
+                  "6a1140e189a0a6785c303e03e71eb24f2489f622dd0e0bbbafb1165b0c1113f7"
+                ]
+              },
+              "job_id": "trusted-self-hosted",
+              "name": "whimwren-cloud-node22-install",
+              "required_steps": {
+                "Install from lockfile on the engines floor": 1,
+                "Resolve cloud app directory": 1,
+                "Run node --version && npm --version": 1
+              },
+              "self_hosted": true
+            },
+            {
+              "command_digests": {
+                "Install from lockfile on the engines floor": [
+                  "e568f48e4564d1ada4a272f93f6e94a1db7c70212a765c414a6ec92d2a889e21"
+                ],
+                "Resolve cloud app directory": [
+                  "07026ddbc94b10f3d80662625310f80e10468a869d5f4cd46887dca844ac2bd6"
+                ],
+                "Run node --version && npm --version": [
+                  "6a1140e189a0a6785c303e03e71eb24f2489f622dd0e0bbbafb1165b0c1113f7"
+                ]
+              },
+              "job_id": "untrusted-hosted",
+              "name": "whimwren-cloud-node22-install",
+              "required_steps": {
+                "Install from lockfile on the engines floor": 1,
+                "Resolve cloud app directory": 1,
+                "Run node --version && npm --version": 1
+              },
+              "self_hosted": false
+            }
+          ],
+          "source_sha256": "3d7d927fcb38e9bd13e69915be7aa65fca77e2c1f58417bb9e322c84435c8268",
+          "source_yaml_lines": [
+"name: whimwren-cloud-node22-install",
+"",
+"# apps/clued-cloud declares engines node >=22.22.0, but every other workflow",
+"# installs on Node 24 (npm 11). npm 10 validates the lockfile more strictly,",
+"# so a lockfile that npm 11 accepts can still fail `npm ci` on Node 22.",
+"# This job installs on the declared engines floor to catch that drift.",
+"",
+"on:",
+"  pull_request:",
+"    paths:",
+"      - '.github/workflows/whimwren-cloud-node22-install.yml'",
+"      - 'apps/clued-cloud/package.json'",
+"      - 'apps/whimwren-cloud/package.json'",
+"      - 'apps/clued-cloud/package-lock.json'",
+"      - 'apps/whimwren-cloud/package-lock.json'",
+"      - 'apps/clued-cloud/.npmrc'",
+"      - 'apps/whimwren-cloud/.npmrc'",
+"",
+"permissions:",
+"  contents: read",
+"",
+"concurrency:",
+"  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}",
+"  cancel-in-progress: true",
+"",
+"jobs:",
+"  # Work Claim Admission v0.1 §4.6 L0b: the heavy jobs below run only when",
+"  # Clued admits this pull request. The gate does not call Clued and gets no",
+"  # Clued token (this job runs PR code): it waits for the trusted",
+"  # pull_request_target run of clued-work-admission.yml on this head and reads",
+"  # its result, always enforced (Merge Admission step 6 retired the advisory",
+"  # switch CLUED_WORK_ADMISSION_ENFORCE); non-PR events are admitted.",
+"  # Self-hosted Linux pool, pinned Node (Decision f86179b3).",
+"  admission-gate:",
+"    name: admission-gate",
+"    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal]",
+"    timeout-minutes: 10",
+"    permissions:",
+"      actions: read",
+"      checks: read",
+"      contents: read",
+"      pull-requests: read",
+"    outputs:",
+"      admitted: ${{ steps.gate.outputs.admitted }}",
+"      enforced: ${{ steps.gate.outputs.enforced }}",
+"      verdict: ${{ steps.gate.outputs.verdict }}",
+"    steps:",
+"      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2",
+"        with:",
+"          persist-credentials: false",
+"          ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}",
+"      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0",
+"        with:",
+"          node-version: 24.19.0",
+"      - name: Configure job temporary storage",
+"        uses: ./.github/actions/ci-temporary-storage",
+"      - id: gate",
+"        env:",
+"          GITHUB_TOKEN: ${{ github.token }}",
+"        run: node scripts/ci/clued-work-admission.mjs --mode gate",
+"",
+"  trusted-self-hosted:",
+"    name: >-",
+"      ${{ (((github.event_name == 'push' && github.actor == github.repository_owner) ||",
+"             (github.event_name == 'pull_request' &&",
+"              github.event.pull_request.head.repo.full_name == github.repository &&",
+"              github.actor == github.repository_owner)))",
+"          && 'whimwren-cloud-node22-install' || 'whimwren-cloud-node22-install-self-hosted-skipped' }}",
+"    needs: admission-gate",
+"    if: >-",
+"      needs.admission-gate.outputs.admitted == 'true' &&",
+"      ((github.event_name == 'push' &&",
+"       github.actor == github.repository_owner) ||",
+"      (github.event_name == 'pull_request' &&",
+"       github.event.pull_request.head.repo.full_name == github.repository &&",
+"       github.actor == github.repository_owner))",
+"    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal]",
+"    timeout-minutes: 15",
+"    steps:",
+"      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2",
+"        with:",
+"          persist-credentials: false",
+"      # Whimwren 改名 B5-T2 过渡：云端应用目录 apps/whimwren-cloud 在就用它，否则用 apps/clued-cloud（挪动前后都能跑）。",
+"      - name: Resolve cloud app directory",
+"        timeout-minutes: 1",
+"        env:",
+"          TMPDIR: ${{ runner.temp }}",
+"          TMP: ${{ runner.temp }}",
+"          TEMP: ${{ runner.temp }}",
+"          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
+"          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
+"        shell: bash",
+"        run: |",
+"          if [ -d apps/whimwren-cloud ]; then cloud_app=apps/whimwren-cloud; else cloud_app=apps/clued-cloud; fi",
+"          echo \"CLOUD_APP=$cloud_app\" >> \"$GITHUB_ENV\"",
+"      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0",
+"        with:",
+"          node-version: 22.22.0",
+"      - name: Configure job temporary storage",
+"        uses: ./.github/actions/ci-temporary-storage",
+"      - run: node --version && npm --version",
+"        working-directory: ${{ env.CLOUD_APP }}",
+"      - name: Install from lockfile on the engines floor",
+"        run: >-",
+"          timeout --signal=TERM --kill-after=15s 8m",
+"          npm ci --ignore-scripts --cache \"$HOME/.npm\" --prefer-offline",
+"          --fetch-retries=2 --fetch-timeout=30000",
+"        working-directory: ${{ env.CLOUD_APP }}",
+"",
+"  untrusted-hosted:",
+"    name: >-",
+"      ${{ (((github.event_name == 'push' && github.actor != github.repository_owner) ||",
+"             (github.event_name == 'pull_request' &&",
+"              (github.event.pull_request.head.repo.full_name != github.repository ||",
+"               github.actor != github.repository_owner))))",
+"          && 'whimwren-cloud-node22-install' || 'whimwren-cloud-node22-install-hosted-skipped' }}",
+"    needs: admission-gate",
+"    if: >-",
+"      needs.admission-gate.outputs.admitted == 'true' &&",
+"      ((github.event_name == 'push' &&",
+"       github.actor != github.repository_owner) ||",
+"      (github.event_name == 'pull_request' &&",
+"       (github.event.pull_request.head.repo.full_name != github.repository ||",
+"        github.actor != github.repository_owner)))",
+"    runs-on: ubuntu-latest",
+"    timeout-minutes: 15",
+"    steps:",
+"      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2",
+"        with:",
+"          persist-credentials: false",
+"      # Whimwren 改名 B5-T2 过渡：云端应用目录 apps/whimwren-cloud 在就用它，否则用 apps/clued-cloud（挪动前后都能跑）。",
+"      - name: Resolve cloud app directory",
+"        timeout-minutes: 1",
+"        env:",
+"          TMPDIR: ${{ runner.temp }}",
+"          TMP: ${{ runner.temp }}",
+"          TEMP: ${{ runner.temp }}",
+"          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache",
+"          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs",
+"        shell: bash",
+"        run: |",
+"          if [ -d apps/whimwren-cloud ]; then cloud_app=apps/whimwren-cloud; else cloud_app=apps/clued-cloud; fi",
+"          echo \"CLOUD_APP=$cloud_app\" >> \"$GITHUB_ENV\"",
+"      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0",
+"        with:",
+"          node-version: 22.22.0",
+"          cache: npm",
+"          cache-dependency-path: apps/*-cloud/package-lock.json",
+"      - name: Configure job temporary storage",
+"        uses: ./.github/actions/ci-temporary-storage",
+"      - run: node --version && npm --version",
+"        working-directory: ${{ env.CLOUD_APP }}",
+"      - name: Install from lockfile on the engines floor",
+"        run: npm ci --ignore-scripts",
+"        working-directory: ${{ env.CLOUD_APP }}",
+""
+          ],
+          "workflow_blob": "3c36e3128fa5e7acd44224195f3c8330906edb7b"
         }
       ],
       "gated": true,

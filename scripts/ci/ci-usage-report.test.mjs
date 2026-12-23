@@ -219,7 +219,7 @@ test("budget: a rate-limited answer stops without retry; other client errors rem
     assert.equal(code, 1);
     assert.equal(report, null);
     assert.equal(github.calls.length, 2);
-    assert.match(errors.join("\n"), new RegExp(`::error title=clued-ci-usage-report::GitHub API .* returned ${status}`));
+    assert.match(errors.join("\n"), new RegExp(`::error title=whimwren-ci-usage-report::GitHub API .* returned ${status}`));
   }
   // No token, or an invalid window: exit 1 before any request.
   const github = fakeGitHub({ runs });
@@ -368,7 +368,7 @@ test("measurement App: not configured, not installed or refused falls back to th
     assert.ok(github.calls.filter((call) => !call.route.includes("installation")).every((call) => call.headers.authorization === "Bearer t"), name);
     assert.deepEqual([report.metrics.api_requests.token_source, report.metrics.api_requests.cap], ["github_token", REQUEST_CAP], name);
     assert.equal(Object.hasOwn(report.metrics.api_requests, "app_quota_preflight"), false, `${name}: fallback keeps its existing report contract`);
-    assert.ok(notices.some((line) => /^::notice title=clued-ci-usage-report::reading with the GITHUB_TOKEN \(cap 200\)/.test(line) && reason.test(line)), name);
+    assert.ok(notices.some((line) => /^::notice title=whimwren-ci-usage-report::reading with the GITHUB_TOKEN \(cap 200\)/.test(line) && reason.test(line)), name);
     assert.ok(notices.every((line) => !line.includes("PRIVATE KEY") && !line.includes(APP_KEY.slice(40, 80))), `${name}: no key material`);
   }
   const github = fakeGitHub({ runs: [run(1)], jobs: { 1: [job(1)] }, pulls: [pr(1)] });

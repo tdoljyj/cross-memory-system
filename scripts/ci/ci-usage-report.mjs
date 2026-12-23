@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Merge Admission v0.1 §12.1 (Task f70546e5): CI usage measurement, version 1.
-// The clued-ci-usage-report workflow runs this daily and by hand on a hosted
+// The whimwren-ci-usage-report workflow runs this daily and by hand on a hosted
 // runner, from the default branch. It reads GitHub with an installation token
 // of the measurement-only read-only GitHub App when the clued-admission
 // environment holds its ID and key (§12.1, Owner Decision 00b71629), and with
@@ -226,7 +226,7 @@ export function budgetedFetch(fetchImpl, env, budget, token = env.GITHUB_TOKEN) 
           accept: "application/vnd.github+json",
           authorization: `Bearer ${token}`,
           "x-github-api-version": "2022-11-28",
-          "user-agent": "clued-ci-usage-report",
+          "user-agent": "whimwren-ci-usage-report",
         },
       });
       const remaining = headerNumber(response.headers, "x-ratelimit-remaining");
@@ -312,7 +312,7 @@ async function mintMeasureToken({ env, fetchImpl, now, appId, key, fallback }) {
         accept: "application/vnd.github+json",
         authorization: `Bearer ${jwt}`,
         "x-github-api-version": "2022-11-28",
-        "user-agent": "clued-ci-usage-report",
+        "user-agent": "whimwren-ci-usage-report",
         ...(body ? { "content-type": "application/json" } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
@@ -628,7 +628,7 @@ const show = (value, unit = "") => (value === null || value === undefined ? "–
 
 export function renderSummary(report) {
   const { window, coverage, metrics } = report;
-  const lines = ["## clued-ci-usage-report", "",
+  const lines = ["## whimwren-ci-usage-report", "",
     `Window ${window.start_date} to ${window.end.slice(0, 10)} (${window.days} days) · ${report.repository}`, ""];
   lines.push(`Coverage: job details for ${coverage.runs_with_jobs} of ${coverage.runs_completed} completed runs `
     + `(${coverage.runs_from_cache} from cache, ${coverage.runs_fetched_now} fetched now) out of ${coverage.runs_listed} runs listed; `
@@ -682,7 +682,7 @@ export async function main(env = process.env, fetchImpl = globalThis.fetch, {
     const access = await measureToken({ env, fetchImpl, now: () => now.getTime() });
     if (!access.token) throw new Error(`GITHUB_TOKEN is not set, and ${access.reason}.`);
     if (access.source === "app") log(`::add-mask::${access.token}`);
-    if (access.reason) logError(`::notice title=clued-ci-usage-report::reading with the GITHUB_TOKEN (cap ${REQUEST_CAP}): ${access.reason}`);
+    if (access.reason) logError(`::notice title=whimwren-ci-usage-report::reading with the GITHUB_TOKEN (cap ${REQUEST_CAP}): ${access.reason}`);
     cache = pruneCache(loadCache(cacheDir, repository, readFile), now);
     const deadline = clock() + TIME_BUDGET_MS;
     const budget = access.source === "app"
@@ -708,12 +708,12 @@ export async function main(env = process.env, fetchImpl = globalThis.fetch, {
     log(JSON.stringify({ window: report.window, coverage: report.coverage, api_requests: report.metrics.api_requests }, null, 2));
     if (env.GITHUB_STEP_SUMMARY) appendFile(env.GITHUB_STEP_SUMMARY, renderSummary(report));
     if (report.coverage.partial) {
-      logError(`::notice title=clued-ci-usage-report::partial coverage: job details for ${report.coverage.runs_with_jobs} `
+      logError(`::notice title=whimwren-ci-usage-report::partial coverage: job details for ${report.coverage.runs_with_jobs} `
         + `of ${report.coverage.runs_completed} completed runs${budget.stopped ? ` (stopped: ${budget.stopped})` : ""}`);
     }
     return 0;
   } catch (error) {
-    logError(`::error title=clued-ci-usage-report::${error instanceof Error ? error.message : String(error)}`);
+    logError(`::error title=whimwren-ci-usage-report::${error instanceof Error ? error.message : String(error)}`);
     return 1;
   } finally {
     // What was fetched is kept, also when the run stopped early or failed.
