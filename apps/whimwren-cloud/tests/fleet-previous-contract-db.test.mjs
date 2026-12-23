@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import * as previousCheck from '../../../work/independent-ci-resident-v1/rollout/fleet/previous-interface-check.mjs';
 
 const { migrationTreeDigest, previousContractCheck } = previousCheck;
-const CONTRACT_FILE = 'apps/clued-cloud/tests/fleet-node-contract-db.test.mjs';
+const CONTRACT_FILE = 'apps/whimwren-cloud/tests/fleet-node-contract-db.test.mjs';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const git = (args, options = {}) => execFileSync('git', args, { cwd: root, encoding: 'utf8', ...options }).trim();
 const head = () => git(['rev-parse', '--verify', 'HEAD^{commit}']);
@@ -52,11 +52,11 @@ test('the latest sealed generation\'s node contract replays against this tree, z
 // rejects it at set-up, before any contract call), so this candidate does both.
 test('a candidate whose migration takes a node RPC away from anon is refused at the contract call', async () => {
   const previous = latestSealed();
-  const fixtureFile = 'apps/clued-cloud/tests/worker-gateway-caller-fixture.mjs';
+  const fixtureFile = 'apps/whimwren-cloud/tests/worker-gateway-caller-fixture.mjs';
   const fixture = git(['show', `${head()}:${fixtureFile}`]);
   assert.ok(fixture.includes("'whimwren_work_verify_v1(text,jsonb)', "), 'the signature to drop is still in CI_SIGNATURES');
   const breaking = commitWriting(head(), {
-    'apps/clued-cloud/supabase/migrations/29991231000000_fleet_contract_break_fixture.sql':
+    'apps/whimwren-cloud/supabase/migrations/29991231000000_fleet_contract_break_fixture.sql':
       'revoke execute on function public.whimwren_work_verify_v1(text, jsonb) from public, anon;\n',
     [fixtureFile]: fixture.replace("'whimwren_work_verify_v1(text,jsonb)', ", ''),
   });
