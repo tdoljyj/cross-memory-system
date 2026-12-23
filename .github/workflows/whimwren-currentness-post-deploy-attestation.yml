@@ -20,21 +20,32 @@ jobs:
     environment: whimwren-release
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: apps/clued-cloud
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      # Whimwren 改名 B5-T2 过渡：云端应用目录 apps/whimwren-cloud 在就用它，否则用 apps/clued-cloud（挪动前后都能跑）。
+      - name: Resolve cloud app directory
+        timeout-minutes: 1
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          PYTHONPYCACHEPREFIX: ${{ runner.temp }}/clued-pycache
+          WRANGLER_LOG_PATH: ${{ runner.temp }}/clued-wrangler-logs
+        shell: bash
+        run: |
+          if [ -d apps/whimwren-cloud ]; then cloud_app=apps/whimwren-cloud; else cloud_app=apps/clued-cloud; fi
+          echo "CLOUD_APP=$cloud_app" >> "$GITHUB_ENV"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24.19.0
           cache: npm
-          cache-dependency-path: apps/clued-cloud/package-lock.json
+          cache-dependency-path: apps/*-cloud/package-lock.json
       - name: Configure job temporary storage
         uses: ./.github/actions/ci-temporary-storage
       - run: npm ci --ignore-scripts
+        working-directory: ${{ env.CLOUD_APP }}
       - name: Install embedded PostgreSQL ICU compatibility runtime
         run: |
           set -euo pipefail
@@ -43,15 +54,17 @@ jobs:
           node ../../scripts/ci/pinned-deb.mjs libicu60 "$icu_deb"
           sudo dpkg -i "$icu_deb"
           ldconfig -p | grep 'libicuuc.so.60'
+        working-directory: ${{ env.CLOUD_APP }}
       - name: Verify exact deployed source and install G6 transport attestation
         env:
           CLUED_ATTESTATION_DATABASE_URL: ${{ secrets.WHIMWREN_ATTESTATION_DATABASE_URL_V2 }}
         run: node scripts/verify-currentness-transport.mjs --production --evidence-out currentness-attestation.json
+        working-directory: ${{ env.CLOUD_APP }}
       - name: Preserve verification evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: clued-currentness-attestation-${{ github.run_id }}
-          path: apps/clued-cloud/currentness-attestation.json
+          path: ${{ env.CLOUD_APP }}/currentness-attestation.json
           if-no-files-found: ignore
           retention-days: 30
