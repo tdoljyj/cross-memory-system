@@ -58,7 +58,7 @@ import { admissionExternalIdV2, claimGeneration, makeJobV2, MAX_ATTEMPT_V2 } fro
 import { GreenLedger } from './green-ledger.mjs';
 import { closeGreenLedgerGroups } from './green-ledger-closed.mjs';
 import { APP_ID, evaluateFirstTrainQueue, factsValid } from './publisher.mjs';
-import { RULESET_UNREADABLE, RULESET_READ_FAILED, REQUIRED_CHECKS_UNREADABLE, appScansPinned, readMainRules, requiredCheckFailure } from './train-rules.mjs';
+import { RULESET_UNREADABLE, RULESET_READ_FAILED, REQUIRED_CHECKS_UNREADABLE, appScansPinned, readMainRules, requiredCheckFailure, requiredCheckNames } from './train-rules.mjs';
 import { decideShadow, frontPullFacts, requiredFailureExcused, requiredYieldReason, trainFacts, validateTrainFacts, NO_ACTIONS } from './train-facts.mjs';
 import { TrainShadowStore } from './train-shadow-store.mjs';
 import { TrainSweepStore } from './train-sweep-store.mjs';
@@ -2240,7 +2240,7 @@ async function findRiders({ github, native, fx, job, rows, claimScope, holder, w
       if (binding.binding_status === 'conflict') fail('TRAIN_PR_BINDING_CONFLICT');
       if (binding.binding_status !== 'bound' || binding.claim.claim_id === holder.claimId) continue;
       const listed = await github.readChecks(pull.head.sha);
-      const admitted = (listed?.checks ?? []).filter(c => c?.app?.id === APP_ID && c.name === 'kooyumi-work-admission' && c.head_sha === pull.head.sha)
+      const admitted = (listed?.checks ?? []).filter(c => c?.app?.id === APP_ID && requiredCheckNames('kooyumi-work-admission').includes(c.name) && c.head_sha === pull.head.sha)
         .sort((a, b) => b.id - a.id)[0];
       if (admitted?.status !== 'completed' || admitted.conclusion !== 'success') continue;
       if (!(await landable(github, pull, listed, landability ?? {}))) continue;

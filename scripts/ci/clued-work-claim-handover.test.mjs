@@ -10,8 +10,8 @@ const privateKey=crypto.generateKeyPairSync('rsa',{modulusLength:2048}).privateK
 const head='a'.repeat(40);
 const environment={GITHUB_REPOSITORY:'o/r',GITHUB_API_URL:'https://api.test',GITHUB_TOKEN:'synthetic-gh',
   CLUED_CONTEXT_READ_TOKEN:'synthetic-clued',CLUED_ADMISSION_APP_ID:String(ADMISSION_APP_ID),CLUED_ADMISSION_APP_PRIVATE_KEY:privateKey};
-function fixture({running=false,publication=false,markerVisible=true,failCheck=false,prRunning=false,stopsOnCancel=false,historicHead=null,historyUnavailable=false,historyTruncated=false,headMoves=false,checkName='kooyumi-admission-verified',checkApp=ADMISSION_APP_ID}={}) {
-  const calls=[];let patched=false,cancelled=false,reconciled=false,prReads=0;
+function fixture({running=false,publication=false,markerVisible=true,failCheck=false,prRunning=false,stopsOnCancel=false,historicHead=null,historyUnavailable=false,historyTruncated=false,headMoves=false,checkName='kooyumi-admission-verified',checkApp=ADMISSION_APP_ID,mirror=false}={}) {
+  const calls=[];let patched=false,mirrorPatched=false,cancelled=false,reconciled=false,prReads=0;
   const fetchImpl=async(url,init={})=>{
     const method=init.method??'GET',body=init.body?JSON.parse(init.body):null;
     calls.push({url:String(url),method,body});
@@ -42,8 +42,12 @@ function fixture({running=false,publication=false,markerVisible=true,failCheck=f
       if(historyUnavailable)status=503;
       data=[{sha:head},...(historicHead?[{sha:historicHead}]:[])];
     }
-    else if(String(url).includes('/check-runs?'))data={total_count:1,check_runs:[{id:42,name:checkName,
-      app:{id:checkApp},external_id:markerVisible?'pr:7/run:88:publication:pub':null,conclusion:patched?'failure':'success'}]};
+    else if(String(url).includes('/check-runs?'))data={total_count:mirror?2:1,check_runs:[{id:42,name:checkName,
+      app:{id:checkApp},external_id:markerVisible?'pr:7/run:88:publication:pub':null,conclusion:patched?'failure':'success'},
+      // Rename B7: the App's new-name mirror of the same publication (same external_id).
+      ...(mirror?[{id:43,name:'whimwren-admission-verified',app:{id:checkApp},external_id:markerVisible?'pr:7/run:88:publication:pub':null,
+        conclusion:mirrorPatched?'failure':'success'}]:[])]};
+    else if(String(url).endsWith('/check-runs/43')&&method==='PATCH')mirrorPatched=true;
     else if(String(url).endsWith('/check-runs/42')&&method==='PATCH'){
       if(failCheck)status=503;else patched=true;
     }else if(String(url).endsWith('/check-runs/42')&&method==='GET')data={id:42,status:'completed',conclusion:patched?'failure':'success'};
@@ -59,7 +63,9 @@ test('revoker confirms old App checks failed before acknowledging an epoch',asyn
   assert.ok(patch>=0&&ack>patch);assert.equal(f.calls[patch].body.conclusion,'failure');
 });
 test('name migration revokes both generations of the trusted App and ignores foreign or unrelated checks',async()=>{
-  for(const checkName of ['kooyumi-admission-verified','kooyumi-merge-slot','clued-admission-verified','clued-merge-slot']){
+  // Whimwren rename B7: the App's new-name mirrors (whimwren-*) are revoked the same way.
+  for(const checkName of ['kooyumi-admission-verified','kooyumi-merge-slot','clued-admission-verified','clued-merge-slot',
+    'whimwren-admission-verified','whimwren-merge-slot']){
     const f=fixture({checkName}),result=await revokeHandover({env:environment,workspace,fetchImpl:f.fetchImpl});
     assert.equal(result.acknowledged,1,checkName);
     assert.ok(f.calls.some(c=>c.method==='PATCH'&&c.body.conclusion==='failure'),checkName);
@@ -123,6 +129,14 @@ test('an uncertain POST is reconciled only through its exact publication marker 
   const read=f.calls.findIndex(c=>c.method==='GET'&&c.url.endsWith('/check-runs/42'));
   const reconcile=f.calls.findIndex(c=>c.body?.p_input?.action==='publication_reconcile');
   assert.ok(read>=0&&reconcile>read);assert.equal(f.calls[reconcile].body.p_input.check_run_id,'42');
+});
+
+test('B7 rename: the exact publication is the old-name check, and its new-name mirror is revoked with it',async()=>{
+  const f=fixture({publication:true,mirror:true});const result=await revokeHandover({env:environment,workspace,fetchImpl:f.fetchImpl});
+  assert.equal(result.acknowledged,1);
+  const reconcile=f.calls.find(c=>c.body?.p_input?.action==='publication_reconcile');
+  assert.equal(reconcile.body.p_input.check_run_id,'42');
+  assert.ok(f.calls.some(c=>c.method==='PATCH'&&c.url.endsWith('/check-runs/43')&&c.body.conclusion==='failure'));
 });
 
 test('a stopped publisher with no exact check identity leaves its uncertain publication open',async()=>{

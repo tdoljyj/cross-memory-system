@@ -37,6 +37,12 @@ import {
   STATES,
   STRICTNESS,
   atLeastAsStrict,
+  CHECK_NAME_PAIRS,
+  checkNames,
+  isCheckName,
+  JOB_NAME_PAIRS,
+  newCheckName,
+  oldCheckName,
 } from "./merge-admission-policy.mjs";
 import {
   COMPATIBILITY_POLICY_TEXT,
@@ -775,4 +781,30 @@ test("visibility: the summary leads with the mode and its rules; the outputs and
   await appCheck({ env: { ...appEnv, ADMISSION_OUTCOME: "failure", ADMISSION_VERDICT: "ERROR" }, fetchImpl: appFetch, now: () => 1_800_000_000_000 });
   assert.equal(posts[0].output.title, "ERROR");
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// Whimwren rename B7 (readers accept both names): every reader compares through isCheckName, so a check posted under the old
+// or the new name is the same check; a third name, or a name of another check, is not.
+test("B7 rename: isCheckName accepts the old and the new name of each check and job, and nothing else", () => {
+  for (const [old, next] of [...Object.entries(CHECK_NAME_PAIRS), ...Object.entries(JOB_NAME_PAIRS)]) {
+    assert.equal(isCheckName(old, old), true, old);
+    assert.equal(isCheckName(next, old), true, next);
+    assert.equal(oldCheckName(next), old, next);
+    assert.equal(newCheckName(old), next, old);
+    assert.deepEqual([...checkNames(old)], [old, next]);
+  }
+  assert.equal(CHECK_NAME_PAIRS["kooyumi-train-status"], "whimwren-train-status");
+  assert.equal(JOB_NAME_PAIRS["clued-capture-guard-self-hosted-skipped"], "whimwren-capture-guard-self-hosted-skipped");
+  assert.equal(isCheckName("whimwren-cloud-tests-shard-2-of-3", "clued-cloud-tests-shard-2-of-3"), true);
+  assert.equal(isCheckName("whimwren-cloud-tests-shard-2-of-3", "clued-cloud-tests-shard-1-of-3"), false);
+  assert.deepEqual([...checkNames("clued-cloud-tests-shard-1")], ["clued-cloud-tests-shard-1", "whimwren-cloud-tests-shard-1"]);
+  // No pair: the name stands alone; another check's new name never matches; Object.prototype keys are not names.
+  assert.deepEqual([...checkNames("gitleaks")], ["gitleaks"]);
+  assert.equal(newCheckName("gitleaks"), null);
+  assert.equal(isCheckName("whimwren-merge-slot", "kooyumi-admission-verified"), false);
+  assert.equal(isCheckName("kooyumi-train-status-x", "kooyumi-train-status"), false);
+  assert.equal(oldCheckName("constructor"), "constructor");
+  assert.equal(oldCheckName(undefined), undefined);
+  // The admission App mirrors only CHECK_NAME_PAIRS (postNewNameMirror); the job names stay out of that table.
+  for (const old of Object.keys(JOB_NAME_PAIRS)) assert.equal(Object.hasOwn(CHECK_NAME_PAIRS, old), false, old);
 });

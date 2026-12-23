@@ -26,7 +26,7 @@ jobs:
             site_label: site-company
           - runner_name: whimwren-ci-home-win-01
             site_label: site-home
-    runs-on: [self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-python312, "${{ matrix.site_label }}"]
+    runs-on: [self-hosted, Windows, X64, whimwren, pool-general, trust-internal, cap-python312, "${{ matrix.site_label }}"]
     timeout-minutes: 10
     steps:
       - name: Verify exact runner route
@@ -52,7 +52,7 @@ jobs:
             route_label: runner-company-linux-01
           - runner_name: whimwren-ci-company-linux-02
             route_label: runner-company-linux-02
-    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, "${{ matrix.route_label }}"]
+    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, "${{ matrix.route_label }}"]
     timeout-minutes: 10
     steps:
       - name: Verify exact runner route

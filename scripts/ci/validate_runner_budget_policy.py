@@ -466,7 +466,8 @@ LONG_TERM_HOSTED_JOBS = {
         # Task 73ec65dd（PLAN-train-executor-credential-20261205 块 C）: id-token: write for the GitHub identity proof (was 928433db…).
         # 癸′（任务 1a84f92a，PLAN-cicd-endstate-v3-20261130 §4.3）: the deleted scaffold workflow leaves the workflow_run triggers.
         # B4 批三 PR-α（task f8f08b9f）: workflow_run.workflows lists the three whimwren-* names next to the old ones (was 87f731cd…).
-        "control_sha256": "565648b338a104c17d1ed680f883839910f28abec9ba3db6cfa70c6dd03cd892",
+        # Whimwren rename B7 (readers accept both names): workflow_run.workflows lists whimwren-work-admission too (was 565648b3…).
+        "control_sha256": "1ec02d2c44c19b1a4fbe585d64379a2aa5e937df6265f67f602aad082cd43344",
         # f6c8dcd7（PLAN-f6c8dcd7-A2 §3.4b）: revoke 作业已删（交接当场发钥匙，新路不再写撤销待办），长期托管作业只剩 tick。
         # Whimwren rename B4-2: tick 在 whimwren-admission 环境、读 WHIMWREN_ADMISSION_* 密钥（was clued-admission /
         # CLUED_ADMISSION_*；was 3d34b02f…）；控制段不变。
@@ -587,11 +588,12 @@ SINGLE_POOL_VERDICT_NEEDS = re.compile(r"^\[place, ([a-z0-9-]+)\]$")
 SINGLE_POOL_PLACE_RUNS_ON = ("${{ (github.event.repository.visibility == 'public' || github.ref == "
                              "'refs/heads/clued-train/staging-hosted' || github.ref == "
                              "'refs/heads/whimwren-train/staging-hosted') && 'ubuntu-slim' || "
-                             "fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"clued\",\"pool-general\",\"trust-internal\"]') }}")
+                             "fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"whimwren\",\"pool-general\",\"trust-internal\"]') }}")
 SINGLE_POOL_PLACEMENT = {
     # Whimwren rename B7-1c-a: place runs-on 加 whimwren-train/staging-hosted，字节重钉（原 397b1b83… / 7fa2728c…）。
-    "whimwren-required-tests.yml": "5c4e761f22894761160208fd74ec761ac07748915f12d7171de594976372e69b",
-    "whimwren-required-tests-windows.yml": "5a760defea4a84afe2915ef6319ba4e28a9e63c88ea93a50ff109690fc76686f",
+    # Whimwren rename B7 runner labels: place 的节点路由标签 clued → whimwren，字节重钉（原 5c4e761f… / 5a760def…）。
+    "whimwren-required-tests.yml": "7b5f32aa8b1293dafac76573af9c59e285fef014d6ece2b7ce8e190bf957cda1",
+    "whimwren-required-tests-windows.yml": "ed8cd7be8055e3cde622f61d5d9ee26e14ab3c3fd1e05814f264e4cfaff1421f",
 }
 
 # Exact local Source-candidate successors only. The original 42 debt rows,
@@ -643,17 +645,19 @@ EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
 # failing hosted run blocks the merge although the ruleset pins App 5368905. No
 # Owner-decision hosted executor may carry one of these names, in any branch of
 # a dynamic name expression; a job without a name is checked by its job ID.
+# Whimwren rename B7 (readers accept both names): the new names of the three renamed checks count as required names too.
 REQUIRED_CHECK_NAMES = frozenset({
     "gitleaks", "trivy", "kooyumi-work-admission", "kooyumi-admission-verified",
     "kooyumi-merge-slot", "contract-placement",
+    "whimwren-work-admission", "whimwren-admission-verified", "whimwren-merge-slot",
 })
 
 # These existing heartbeat arrays contain literal self-hosted/trust-internal
 # labels, plus one matrix selector. They cannot fall back to a hosted runner.
 # No new dynamic selector or entire expression-based route is admitted.
 EXISTING_SELF_HOSTED_MATRIX_ROUTES = {
-    "whimwren-ci-runner-heartbeat.yml/windows-route": "[self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-python312, \"${{ matrix.site_label }}\"]",
-    "whimwren-ci-runner-heartbeat.yml/linux-route": "[self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, \"${{ matrix.route_label }}\"]"
+    "whimwren-ci-runner-heartbeat.yml/windows-route": "[self-hosted, Windows, X64, whimwren, pool-general, trust-internal, cap-python312, \"${{ matrix.site_label }}\"]",
+    "whimwren-ci-runner-heartbeat.yml/linux-route": "[self-hosted, Linux, X64, whimwren, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, \"${{ matrix.route_label }}\"]"
 }
 STATE_CHANGE_RUNNER = (
     "$" + "{{ inputs.reason == 'state_change' && 'ubuntu-latest' || 'ubuntu-slim' }}"

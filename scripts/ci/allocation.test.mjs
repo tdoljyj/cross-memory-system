@@ -107,7 +107,7 @@ test('丁′②重套件两份工作流：没有 pull_request、workflow_dispatc
     + ` && 'ubuntu-slim' || fromJSON('${JSON.stringify(REQUIRED_RUNS_ON.linux.node)}') }}`;
   assert.equal(placeRoute, "    runs-on: ${{ (github.event.repository.visibility == 'public' || github.ref == 'refs/heads/clued-train/staging-hosted'"
     + " || github.ref == 'refs/heads/whimwren-train/staging-hosted')"
-    + " && 'ubuntu-slim' || fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"clued\",\"pool-general\",\"trust-internal\"]') }}");
+    + " && 'ubuntu-slim' || fromJSON('[\"self-hosted\",\"Linux\",\"X64\",\"whimwren\",\"pool-general\",\"trust-internal\"]') }}");
   for (const file of ['whimwren-required-tests.yml', 'whimwren-required-tests-windows.yml']) {
     const text = readFileSync(path.join(ROOT, '.github/workflows', file), 'utf8').replace(/\r\n/g, '\n');
     const triggers = workflowTriggers(text);
@@ -414,7 +414,7 @@ test('C2 原因码封闭：暂存判定里写出的每个码都在 STAGING_REASO
   for (const code of STAGING_REASONS) assert.match(testText, new RegExp(`['\`]${code}[@']`), `${code} 有用例断言`);
 });
 
-const LABELS = ['self-hosted', 'Windows', 'X64', 'clued', 'pool-general', 'trust-internal', 'cap-node24', 'cap-python312'];
+const LABELS = ['self-hosted', 'Windows', 'X64', 'whimwren', 'pool-general', 'trust-internal', 'cap-node24', 'cap-python312'];
 const runner = (name, site, extra = {}) => ({ name, status: 'online', busy: false,
   labels: [...LABELS, `site-${site}`].map((label) => ({ name: label })), ...extra });
 const queued = (labels, extra = {}) => ({ status: 'queued', runner_name: '', labels, ...extra });
@@ -460,7 +460,7 @@ test('⑤选机：只选别的节点上空闲的 runner，标签只认它所在�
   for (const [why, other] of [['忙', { busy: true }], ['离线', { status: 'offline' }]]) {
     assert.equal(spill([alpha, runner('rn-beta-win', 'beta', other)]).runner, null, why);
   }
-  const linux = { name: 'rn-beta-linux', status: 'online', busy: false, labels: ['self-hosted', 'Linux', 'X64', 'clued', 'site-beta'].map((name) => ({ name })) };
+  const linux = { name: 'rn-beta-linux', status: 'online', busy: false, labels: ['self-hosted', 'Linux', 'X64', 'whimwren', 'site-beta'].map((name) => ({ name })) };
   assert.equal(spill([alpha, linux]).runner, null, '标签不含作业那一组的不是目标');
 
   const waiting = pick({ ownRunnerNames: ['rn-alpha-win'], queuedJobs: [queued(LABELS)] });
