@@ -265,7 +265,7 @@ test('budget encoded overhead and exact model/plan drift reject before effects',
   }
 });
 async function saveFixture(t,{large=false}={}) {
-  const root=await fs.mkdtemp(path.join(os.tmpdir(),'clued-dev-source-save-'));
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'whimwren-dev-source-save-'));
   t.after(()=>fs.rm(root,{recursive:true,force:true}));
   await fs.mkdir(path.join(root,'ledger'));await fs.mkdir(path.join(root,'outputs'));await fs.mkdir(path.join(root,'tmp'));
   const f=large?fourBFixture(root):fixture(root), profile=Buffer.from('SOURCE FIXTURE NOT AN ISSUED PROFILE');

@@ -1,4 +1,4 @@
-"""Request-local verification evidence for Clued read-only snapshot operations.
+"""Request-local verification evidence for Whimwren read-only snapshot operations.
 
 The context is deliberately process-memory-only.  It reuses a successful
 validator result only after independently re-checking every bound identity,
