@@ -2,9 +2,9 @@
   "schema": "clued.self-hosted-node-profiles/v1",
   "repository": "tdoljyj/cross-memory-system",
   "runner_package": {
-    "version": "2.337.0",
-    "windows_x64_sha256": "1150692afa94e71f872017e254ea55b6eece1eece3fe7e3a6d4c93d0a1b85cfc",
-    "linux_x64_sha256": "70920811a4f8ad4328818682bca5c6469c1c942fab52448868071d0063816613",
+    "version": "2.339.1",
+    "windows_x64_sha256": "f9db00513c1fd98332b2a58c3a4ddc9598074e90f729f465c71a3057048ec54d",
+    "linux_x64_sha256": "54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f",
     "auto_update_after_registration": false
   },
   "runner_jit": {

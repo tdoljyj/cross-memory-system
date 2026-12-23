@@ -3,12 +3,13 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { test } from 'node:test';
 import ts from 'typescript';
+import { requireScopeNames } from './scope-names-fixture.mjs';
 
 function moduleAt(path) {
   const exports = {};
   vm.runInNewContext(ts.transpileModule(readFileSync(new URL(path, import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText, { exports });
+  }).outputText, { exports, require: requireScopeNames });
   return exports;
 }
 const auth = moduleAt('../lib/context-authorization.ts');
@@ -50,7 +51,7 @@ test('specified-scope display orders profile, personal records and projects with
   const groups = auth.resourceGroups(rows);
   assert.deepEqual(plain(groups.map(group => group.key)), ['personal', P.slice(8)]);
   assert.deepEqual(plain(groups[0].rows.map(row => row.resource_id)), ['profile', 'global']);
-  assert.equal(groups[0].name, '个人资料与个人记录');
+  assert.equal(groups[0].name, '个人资料与日常');
   assert.deepEqual(plain(groups[1].rows), [before[0], before[2], before[4]]);
   assert.deepEqual(plain(rows), before);
   assert.deepEqual(plain(auth.selectedResources(rows, selected)), payload);

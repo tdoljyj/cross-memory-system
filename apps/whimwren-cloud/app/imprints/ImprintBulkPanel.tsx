@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { ImprintFailure, type NativeRpc } from "./imprint-client";
 import { VIEW_LABELS, type Locale } from "./imprint-model";
 import type { Json } from "./imprint-model";
+import { scopeName } from "../../lib/scope-names";
 import { bulkCounts, previewBulk, readBulk, writeBulk, type BulkBatch, type BulkPreview, type BulkSelection } from "./imprint-bulk";
 
 export default function ImprintBulkPanel({ rpc, locale, selection, scopeLabel, onChanged, onOpenRecord, owner, describeSavedScope }: {
@@ -84,10 +85,11 @@ export default function ImprintBulkPanel({ rpc, locale, selection, scopeLabel, o
   const counts = batch ? bulkCounts(batch) : null;
   const labels = VIEW_LABELS[locale];
   const stateLabel: Record<string, string> = zh ? { pending: "待处理", applied: "已补标签", conflict: "冲突未改", undone: "已撤销", undo_conflict: "撤销冲突" } : {};
+  const profileName = scopeName("profile", zh ? "zh" : "en"), everydayName = scopeName("global", zh ? "zh" : "en");
   return <details className="imprints-card" data-imprint-bulk="first-batch">
     <summary>{zh ? "整理旧印记 · 首批最多100条" : "Organize old imprints · first batch up to 100"}</summary>
-    <p>{zh ? `预演范围：${selection.scope === "all" && !selection.context_id ? "全部自有内容（个人资料、个人记录、项目）" : scopeLabel}。按保存的正文给出领域建议，不受搜索词或当前视图筛选影响。两处入口处理的是同一批记录。` : `Preview scope: ${selection.scope === "all" && !selection.context_id ? "all owned content (Profile, personal records and projects)" : scopeLabel}. Suggestions use saved bodies, independently of search or view filters. Both entrances share one batch.`}</p>
-    <p>{zh ? "保留已有标签及手动清空的选择；历史、待核对和个人资料不会批量修改。不确定的留待逐条确认。关联和任务／决策提取仍在每条印记内确认。" : "Existing labels and manual empty choices are protected. History, unqualified records and Profile stay unchanged. Uncertain suggestions, associations and extraction require individual review."}</p>
+    <p>{zh ? `预演范围：${selection.scope === "all" && !selection.context_id ? `全部自有内容（${profileName}、${everydayName}、项目）` : scopeLabel}。按保存的正文给出领域建议，不受搜索词或当前视图筛选影响。两处入口处理的是同一批记录。` : `Preview scope: ${selection.scope === "all" && !selection.context_id ? `all owned content (${profileName}, ${everydayName} and projects)` : scopeLabel}. Suggestions use saved bodies, independently of search or view filters. Both entrances share one batch.`}</p>
+    <p>{zh ? `保留已有标签及手动清空的选择；历史、待核对和${profileName}不会批量修改。不确定的留待逐条确认。关联和任务／决策提取仍在每条印记内确认。` : `Existing labels and manual empty choices are protected. History, unqualified records and ${profileName} stay unchanged. Uncertain suggestions, associations and extraction require individual review.`}</p>
     <p>{zh ? "此批只盘点和整理正式保存的记录，上下文候选不在本批修改范围。" : "This batch inventories accepted saved records. Context candidates are outside its write scope."}</p>
     <button type="button" disabled={busy} onClick={() => void rehearse()}>{zh ? "盘点并预演（不修改内容）" : "Inventory and preview (read only)"}</button>{" "}
     <button type="button" disabled={busy} onClick={() => void status()}>{zh ? "读取已保存进度" : "Read saved progress"}</button>
@@ -95,7 +97,7 @@ export default function ImprintBulkPanel({ rpc, locale, selection, scopeLabel, o
     {busy && previewing && <button type="button" onClick={() => { paused.current = true; }}>{zh ? "停止预演" : "Stop preview"}</button>}
     {preview && <div data-bulk-preview={preview.digest}>
       <p>{zh ? `完整盘点 ${preview.counts.total} 条，${preview.counts.characters} 字符：不符合批次条件 ${preview.counts.ineligible}，已有标记受保护 ${preview.counts.protected}，待逐条核对 ${preview.counts.needs_review}，可补标签 ${preview.counts.ready}。本批计划 ${preview.items.length} 条。` : `Complete inventory: ${preview.counts.total} records, ${preview.counts.characters} characters. Ineligible ${preview.counts.ineligible}; protected ${preview.counts.protected}; review needed ${preview.counts.needs_review}; ready ${preview.counts.ready}. Planned ${preview.items.length}.`}</p>
-      <p>{zh ? `个人记录 ${preview.counts.personal}，个人资料 ${preview.counts.profile}，项目记录 ${preview.counts.project}；当前有效 ${preview.counts.current}，历史 ${preview.counts.history}，其他待核对 ${preview.counts.other_currentness}。` : `Personal ${preview.counts.personal}; Profile ${preview.counts.profile}; project ${preview.counts.project}. Current ${preview.counts.current}; history ${preview.counts.history}; other qualifications ${preview.counts.other_currentness}.`}</p>
+      <p>{zh ? `${profileName} ${preview.counts.profile}，${everydayName} ${preview.counts.personal}，项目记录 ${preview.counts.project}；当前有效 ${preview.counts.current}，历史 ${preview.counts.history}，其他待核对 ${preview.counts.other_currentness}。` : `${profileName} ${preview.counts.profile}; ${everydayName} ${preview.counts.personal}; project ${preview.counts.project}. Current ${preview.counts.current}; history ${preview.counts.history}; other qualifications ${preview.counts.other_currentness}.`}</p>
       <p>{zh ? `已有自动标记 ${preview.counts.automatic_marked}，人工或来源未注明的标记 ${preview.counts.manual_or_unspecified_marked}，无标记 ${preview.counts.unmarked}。可补标签正文 ${preview.counts.ready_characters} 字符，待逐条核对正文 ${preview.counts.review_characters} 字符。` : `Automatic marks ${preview.counts.automatic_marked}; manual or unspecified marks ${preview.counts.manual_or_unspecified_marked}; unmarked ${preview.counts.unmarked}. Ready bodies ${preview.counts.ready_characters} characters; review bodies ${preview.counts.review_characters}.`}</p>
       {!preview.items.length && <p>{zh ? "没有可可靠自动归类的条目。本次预演不会执行写入；待核对内容仍保留原样。" : "No confident automatic candidates. No writes will run; review-needed records stay unchanged."}</p>}
       {preview.items.length > 0 && <ol>{preview.items.map(item => <li key={item.record_id} data-bulk-record-id={item.record_id}>{item.title || item.record_id} · {item.domains.map(domain => labels[domain]).join("、")} <button type="button" onClick={() => onOpenRecord(item.record_id)}>{zh ? "阅读全文" : "Read full body"}</button></li>)}</ol>}

@@ -149,7 +149,7 @@ owner_requests_v1
 后续登记的动作：
 - `connection.permission`：给发起请求的连接加权限（Decision 43ba00e2，Task `e86eb58d`，迁移 `20261004150000_connection_permission_requests.sql`）。
   - 资源写成 `permission:<global|profile|project:<id>>/<read|write|close|restore|audit>`，每个上下文加动作一条。
-  - 只能申请 Owner 连接时就能勾选的范围：个人记忆、个人资料和 Owner 自己的项目。
+  - 只能申请 Owner 连接时就能勾选的范围：个人资料、日常和 Owner 自己的项目。
   - 只能由请求发起，只能"只批这一次"，只给发起请求的连接。
   - 批准时在同一事务里把这些权限加到该连接上（authorization entries、scopes、context_keys），并用掉这次授权。
   - 连接的到期时间不变，Owner 仍可在 `/oauth/connections` 收窄或撤销。
