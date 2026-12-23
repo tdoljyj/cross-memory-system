@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cachedGitleaks } from './push-preflight.mjs';
+import { cloudPackageJson } from './cloud-app.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SCRIPT = path.join(ROOT, 'scripts', 'ci', 'gitleaks-range.sh');
@@ -215,7 +216,8 @@ test('a scanner that exits non-zero for any reason fails the range', { skip: noB
 });
 
 // ---- the workflow ----
-const yaml = createRequire(path.join(ROOT, 'apps', 'clued-cloud', 'package.json'))('yaml');
+// Whimwren 改名 B5-M：yaml 从检出里实际存在的云端应用目录取。
+const yaml = createRequire(cloudPackageJson(ROOT))('yaml');
 const workflow = () => yaml.parse(readFileSync(WORKFLOW, 'utf8'));
 const SCANS = ['gitleaks', 'trivy', 'contract-placement'];
 const TESTS = ['clued-cloud-tests', 'ci-suites', 'migration-verify'];
