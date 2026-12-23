@@ -1,7 +1,8 @@
 // Task 99015598: the static gate that runs in wrangler's build.command before any deploy uploads.
-// Cases 1-5 of PLAN 99015598 §4 (layer one): the two console plain-text vars that were lost in the rename
-// (WHIMWREN_DELEGATED_OAUTH_V12, WHIMWREN_OAUTH_ORIGIN) are now required by the production config, in exactly the
-// shape the Worker code reads them. Every message carries names only, never a value.
+// Cases 1-5 of PLAN 99015598 §4 (layer one): the console plain-text vars that were lost in the rename are now
+// required by the production config, in exactly the shape the Worker code reads them. 489152fa B8-I: the issuer
+// address is the whimwren.com slot's (WHIMWREN_COM_OAUTH_ORIGIN with its KV binding); the retired slot's names may
+// no longer be declared. Every message carries names only, never a value.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -19,20 +20,22 @@ async function verifier() {
   return oauthConfigModule.verifyProductionOAuthConfig;
 }
 
+const COM_ORIGIN = 'WHIMWREN_COM_OAUTH_ORIGIN';
+const COM_KV = 'WHIMWREN_COM_OAUTH_KV';
 const valid = () => ({ vars: {
   WHIMWREN_DELEGATED_OAUTH_V12: 'true',
-  WHIMWREN_OAUTH_ORIGIN: 'https://clued.pixelgrav.com',
-  WHIMWREN_ALT_OAUTH_ORIGIN: 'https://kooyumi.pixelgrav.com',
+  [COM_ORIGIN]: 'https://whimwren.com',
   PROJECT_VIEWS_V2: 'true',
   WHIMWREN_DEVELOPMENT_CONTEXT_V14: 'true',
   WHIMWREN_OWNER_REQUESTS_V1: 'true',
   WHIMWREN_STORAGE_BINARY_V1: 'true',
 } });
+const comKv = () => [{ binding: COM_KV, id: 'a'.repeat(32) }];
 // The four tool flags that were console plain-text vars of the predecessor Worker and were lost in the rename, so
 // clued_record_list/record_mutate, clued_context*, clued_owner_request and clued_storage_upload_begin vanished.
 const TOOL_FLAGS = ['PROJECT_VIEWS_V2', 'WHIMWREN_DEVELOPMENT_CONTEXT_V14', 'WHIMWREN_OWNER_REQUESTS_V1',
   'WHIMWREN_STORAGE_BINARY_V1'];
-const text = (vars) => JSON.stringify({ name: 'whimwren-cloud', vars });
+const withBindings = (vars, kv_namespaces = comKv()) => JSON.stringify({ name: 'whimwren-cloud', vars, kv_namespaces });
 
 async function blocked(input, message) {
   const verify = await verifier();
@@ -49,8 +52,9 @@ test('1 the real wrangler.production.jsonc passes the static gate and the build 
   const body = await readFile(configFile, 'utf8');
   const config = verify(body);
   assert.equal(config.vars.WHIMWREN_DELEGATED_OAUTH_V12, 'true');
-  assert.equal(config.vars.WHIMWREN_OAUTH_ORIGIN, 'https://clued.pixelgrav.com');
-  assert.equal(config.vars.WHIMWREN_ALT_OAUTH_ORIGIN, 'https://kooyumi.pixelgrav.com');
+  assert.equal(config.vars[COM_ORIGIN], 'https://whimwren.com');
+  for (const name of ['WHIMWREN_OAUTH_ORIGIN', 'WHIMWREN_ALT_OAUTH_ORIGIN']) assert.ok(!Object.hasOwn(config.vars, name), name);
+  assert.deepEqual(config.kv_namespaces.map(item => item.binding), [COM_KV]);
   for (const name of TOOL_FLAGS) assert.equal(config.vars[name], 'true', `${name} must be on in production`);
   assert.ok(config.build.command.startsWith('node scripts/verify-production-oauth-config.mjs && '),
     `build.command must run the gate first: ${config.build.command}`);
@@ -62,42 +66,46 @@ test('1 the real wrangler.production.jsonc passes the static gate and the build 
 
 test('1b the fixture the other cases mutate is accepted', async () => {
   const verify = await verifier();
-  assert.deepEqual(verify(text(valid().vars)), { name: 'whimwren-cloud', vars: valid().vars });
+  assert.deepEqual(verify(withBindings(valid().vars)), { name: 'whimwren-cloud', vars: valid().vars, kv_namespaces: comKv() });
 });
 
 test('2 the delegated OAuth flag must be the exact string true', async () => {
   for (const value of ['TRUE', '1', 'yes', 'on', ' true', 'true ', '', undefined, null, true, 1]) {
     const vars = { ...valid().vars, WHIMWREN_DELEGATED_OAUTH_V12: value };
     if (value === undefined) delete vars.WHIMWREN_DELEGATED_OAUTH_V12;
-    await blocked(text(vars), 'production_release_blocked:delegated_oauth_flag_missing:WHIMWREN_DELEGATED_OAUTH_V12');
+    await blocked(withBindings(vars), 'production_release_blocked:delegated_oauth_flag_missing:WHIMWREN_DELEGATED_OAUTH_V12');
   }
 });
 
-test('3 the main issuer address must be an exact https origin without a trailing slash, path or query', async () => {
-  const base = 'https://clued.pixelgrav.com';
+test('3 the whimwren.com issuer address must be an exact https origin without a trailing slash, path or query', async () => {
+  const base = 'https://whimwren.com';
   for (const value of [base + '/', base + '/mcp', base + '/path', base + '?query=1', base + '#fragment',
-    'http://clued.pixelgrav.com', 'https://user:password@clued.pixelgrav.com', 'https://CLUED.pixelgrav.com',
-    'clued.pixelgrav.com', '', undefined, null, 42]) {
-    const vars = { ...valid().vars, WHIMWREN_OAUTH_ORIGIN: value };
-    if (value === undefined) delete vars.WHIMWREN_OAUTH_ORIGIN;
-    await blocked(text(vars), 'production_release_blocked:oauth_origin_invalid:WHIMWREN_OAUTH_ORIGIN');
+    'http://whimwren.com', 'https://user:password@whimwren.com', 'https://WHIMWREN.com',
+    'whimwren.com', '', null, 42]) {
+    await blocked(withBindings({ ...valid().vars, [COM_ORIGIN]: value }),
+      `production_release_blocked:com_oauth_origin_invalid:${COM_ORIGIN}`);
   }
 });
 
-test('4 the main and alternate issuer addresses must be different origins', async () => {
-  const base = valid().vars;
-  await blocked(text({ ...base, WHIMWREN_OAUTH_ORIGIN: base.WHIMWREN_ALT_OAUTH_ORIGIN }),
-    'production_release_blocked:oauth_origin_not_distinct:WHIMWREN_ALT_OAUTH_ORIGIN');
+test('4 the whimwren.com issuer is required: its origin and its KV binding must both be declared', async () => {
+  const missing = { ...valid().vars };
+  delete missing[COM_ORIGIN];
+  await blocked(withBindings(missing), `production_release_blocked:com_oauth_origin_missing:${COM_ORIGIN}`);
+  await blocked(withBindings(missing, []), `production_release_blocked:com_oauth_origin_missing:${COM_ORIGIN}`);
+  await blocked(JSON.stringify({ name: 'whimwren-cloud', vars: valid().vars }), `production_release_blocked:com_oauth_kv_missing:${COM_KV}`);
+  await blocked(withBindings(valid().vars, [{ binding: 'OTHER_KV', id: 'b'.repeat(32) }]),
+    `production_release_blocked:com_oauth_kv_missing:${COM_KV}`);
 });
 
-test('5 the alternate issuer address is required too and must be an exact https origin', async () => {
-  const missing = valid().vars;
-  delete missing.WHIMWREN_ALT_OAUTH_ORIGIN;
-  await blocked(text(missing), 'production_release_blocked:alt_oauth_origin_missing:WHIMWREN_ALT_OAUTH_ORIGIN');
-  for (const value of ['https://kooyumi.pixelgrav.com/', 'https://kooyumi.pixelgrav.com/mcp', 'http://kooyumi.pixelgrav.com', '', 42]) {
-    await blocked(text({ ...valid().vars, WHIMWREN_ALT_OAUTH_ORIGIN: value }),
-      'production_release_blocked:alt_oauth_origin_invalid:WHIMWREN_ALT_OAUTH_ORIGIN');
+// 489152fa B8-I: the retired clued.pixelgrav.com slot used the selected-issuer names themselves; the Worker fills
+// them from the whimwren.com slot only, so declaring them again is refused.
+test('5 the retired slot names WHIMWREN_OAUTH_ORIGIN and OAUTH_KV may not be declared', async () => {
+  for (const value of ['https://clued.pixelgrav.com', 'https://whimwren.com', '']) {
+    await blocked(withBindings({ ...valid().vars, WHIMWREN_OAUTH_ORIGIN: value }),
+      'production_release_blocked:retired_oauth_origin_present:WHIMWREN_OAUTH_ORIGIN');
   }
+  await blocked(withBindings(valid().vars, [{ binding: 'OAUTH_KV', id: 'd7e56a5789854d42b191333d8b545a97' }, ...comKv()]),
+    'production_release_blocked:retired_oauth_kv_present:OAUTH_KV');
 });
 
 test('6 each tool flag lost in the rename must be the exact string true', async () => {
@@ -105,57 +113,8 @@ test('6 each tool flag lost in the rename must be the exact string true', async 
     for (const value of ['TRUE', '1', 'on', 'false', ' true', '', undefined, null, true, 1]) {
       const vars = { ...valid().vars, [name]: value };
       if (value === undefined) delete vars[name];
-      await blocked(text(vars), `production_release_blocked:tool_flag_missing:${name}`);
+      await blocked(withBindings(vars), `production_release_blocked:tool_flag_missing:${name}`);
     }
-  }
-});
-
-// 489152fa B6 PR-6a: the whimwren.com slot is inert until configured, then all-or-nothing.
-const COM_ORIGIN = 'WHIMWREN_COM_OAUTH_ORIGIN';
-const COM_KV = 'WHIMWREN_COM_OAUTH_KV';
-const comKv = () => [{ binding: 'OAUTH_KV', id: 'd7e56a5789854d42b191333d8b545a97' },
-  { binding: 'WHIMWREN_ALT_OAUTH_KV', id: '84dba66392314bbf82856574f85122fc' },
-  { binding: COM_KV, id: 'a'.repeat(32) }];
-const withBindings = (vars, kv_namespaces) => JSON.stringify({ name: 'whimwren-cloud', vars, kv_namespaces });
-
-test('7 an unconfigured whimwren.com slot passes and changes nothing', async () => {
-  const verify = await verifier();
-  assert.deepEqual(verify(text(valid().vars)), { name: 'whimwren-cloud', vars: valid().vars });
-  assert.deepEqual(verify(withBindings(valid().vars, comKv().slice(0, 2))),
-    { name: 'whimwren-cloud', vars: valid().vars, kv_namespaces: comKv().slice(0, 2) });
-});
-
-test('8 the whimwren.com slot is all-or-nothing: a partial configuration is refused', async () => {
-  // Its three variables are WHIMWREN_COM_OAUTH_ORIGIN, WHIMWREN_COM_OAUTH_KV and the issuer token,
-  // which is a secret and never appears in this file. Origin without the binding is refused...
-  await blocked(withBindings({ ...valid().vars, [COM_ORIGIN]: 'https://whimwren.com' }, comKv().slice(0, 2)),
-    `production_release_blocked:com_oauth_kv_missing:${COM_KV}`);
-  // ...and the binding without the origin is refused too.
-  await blocked(withBindings(valid().vars, comKv()),
-    `production_release_blocked:com_oauth_origin_missing:${COM_ORIGIN}`);
-  // Both together are accepted.
-  const verify = await verifier();
-  const complete = { ...valid().vars, [COM_ORIGIN]: 'https://whimwren.com' };
-  assert.equal(verify(withBindings(complete, comKv())).vars[COM_ORIGIN], 'https://whimwren.com');
-});
-
-test('9 a whimwren.com origin that is not an exact https origin is refused', async () => {
-  const base = 'https://whimwren.com';
-  for (const value of [base + '/', base + '/mcp', base + '?query=1', base + '#fragment', 'http://whimwren.com',
-    'https://user:password@whimwren.com', 'https://WHIMWREN.com', 'whimwren.com', '', null, 42]) {
-    await blocked(withBindings({ ...valid().vars, [COM_ORIGIN]: value }, comKv()),
-      `production_release_blocked:com_oauth_origin_invalid:${COM_ORIGIN}`);
-  }
-  const missing = { ...valid().vars };
-  delete missing[COM_ORIGIN];
-  await blocked(withBindings(missing, comKv()), `production_release_blocked:com_oauth_origin_missing:${COM_ORIGIN}`);
-});
-
-test('10 a whimwren.com origin equal to the main or alternate issuer is refused', async () => {
-  const base = valid().vars;
-  for (const value of [base.WHIMWREN_OAUTH_ORIGIN, base.WHIMWREN_ALT_OAUTH_ORIGIN]) {
-    await blocked(withBindings({ ...base, [COM_ORIGIN]: value }, comKv()),
-      `production_release_blocked:oauth_origin_not_distinct:${COM_ORIGIN}`);
   }
 });
 

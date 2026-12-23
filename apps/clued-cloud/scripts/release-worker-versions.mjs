@@ -256,13 +256,18 @@ async function readProductionConfigVarNames() {
 // the secrets nor the config and were silently lost in the rename; this check stops that class before any deploy.
 // Only "the predecessor has it and whimwren-cloud lacks it" fails: a name only whimwren-cloud has is never reported.
 // The message carries names only, never a value.
+// B8-I (489152fa): the clued.pixelgrav.com and kooyumi.pixelgrav.com issuer slots are retired, so their origin vars are
+// deliberately gone from the configuration; a predecessor still holding CLUED_OAUTH_ORIGIN must not stop the release.
+const RETIRED_CONFIG_NAMES = new Set(['WHIMWREN_OAUTH_ORIGIN', 'WHIMWREN_ALT_OAUTH_ORIGIN']);
+
 export async function assertConfigMoved({ fetchImpl = globalThis.fetch, env = process.env, configVars } = {}) {
   const from = predecessorOf('whimwren-cloud');
   const to = 'whimwren-cloud';
   const had = await readBindingNames(fetchImpl, env, from);
   const has = new Set([...(await readSecretNames(fetchImpl, env, to)),
     ...(configVars ?? await readProductionConfigVarNames())]);
-  const mapped = had.map((binding) => newSecretName(binding.name)).filter((name) => typeof name === 'string');
+  const mapped = had.map((binding) => newSecretName(binding.name))
+    .filter((name) => typeof name === 'string' && !RETIRED_CONFIG_NAMES.has(name));
   const missing = [...new Set(mapped.filter((name) => !has.has(name)))];
   if (missing.length) {
     throw new Error(`${to} lacks ${missing.length} mapped configuration name(s) of ${from}: ${missing.join(', ')}; nothing was deployed`);

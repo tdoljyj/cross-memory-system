@@ -122,27 +122,27 @@ test('the production configuration is read only through readWranglerConfig', asy
 });
 
 // ffef528b B6 PR-6b: the committed production configuration now declares the whimwren.com
-// issuer slot, so the real file is what the step provisions against.
-test('PR-6b: the real production configuration declares the whimwren.com slot with its own KV id', async () => {
+// issuer slot, so the real file is what the step provisions against. 489152fa B8-I: the retired
+// kooyumi.pixelgrav.com (alt) origin is no longer declared, so the step consults only whimwren.com.
+test('PR-6b: the real production configuration declares only the whimwren.com slot with its own KV id', async () => {
   const parsed = await readWranglerConfig(fileURLToPath(new URL('../wrangler.production.jsonc', import.meta.url)));
   const declared = declaredIssuers(parsed);
-  assert.deepEqual(declared.map(({ row }) => row.slot), ['alt', 'com']);
+  assert.deepEqual(declared.map(({ row }) => row.slot), ['com']);
   const com = declared.find(({ row }) => row.slot === 'com');
   assert.equal(com.row.origin_var, 'WHIMWREN_COM_OAUTH_ORIGIN');
   assert.equal(com.kvId, 'eecfdc365fd54653baa77e6b33c3c7cc');
   assert.equal(parsed.vars.WHIMWREN_COM_OAUTH_ORIGIN, 'https://whimwren.com');
   // The token stays out of the repository: only the origin and the KV id are declared.
   assert.ok(!Object.hasOwn(parsed.vars, com.row.secret_name));
-  // A complete production (both secrets and both active verifiers) is a no-op.
-  const w = world({ kv: [OLD_KV_ID, KV_ID, com.kvId],
-    secrets: [ALT.secret_name, com.row.secret_name],
-    db: { [ALT.resource]: { registrations: 1, identity_key: 'a'.repeat(64), active: 1, revoked: false },
-      [com.row.resource]: { registrations: 1, identity_key: 'b'.repeat(64), active: 1, revoked: false } } });
+  // A complete production (its secret and its active verifier) is a no-op; the retired alt slot's
+  // namespace, secret and database row are not consulted.
+  const w = world({ kv: [com.kvId], secrets: [com.row.secret_name],
+    db: { [com.row.resource]: { registrations: 1, identity_key: 'b'.repeat(64), active: 1, revoked: false } } });
   assert.deepEqual(await run(w, 'deploy', parsed), { changed: [] });
   assert.equal(w.puts.length + w.stages.length, 0);
-  // A missing slot on the whimwren.com side is created before anything is written, in deploy mode.
-  const half = world({ kv: [OLD_KV_ID, KV_ID, com.kvId], secrets: [ALT.secret_name],
-    db: { [ALT.resource]: { registrations: 1, identity_key: 'a'.repeat(64), active: 1, revoked: false } } });
+  assert.deepEqual(Object.keys(w.db), [com.row.resource]);
+  // A missing whimwren.com secret and verifier are created before anything else is written, in deploy mode.
+  const half = world({ kv: [com.kvId], secrets: [], db: {} });
   assert.deepEqual(await run(half, 'deploy', parsed), { changed: ['com'] });
   assert.equal(half.puts[0].name, com.row.secret_name);
 });
