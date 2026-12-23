@@ -46,13 +46,13 @@ test('all original sources and complete successors roundtrip without losing byte
   // The original catalogue still registered the ten workflows deleted later and the two required-tests workflows (at their
   // PR-era bytes); restore them before comparing it.
   const original=structuredClone(decoded),oldRoles=structuredClone(specs);
-  // Whimwren 改名 B5-T2 (pre-registration): five later Sources, registered before the workflows change; strip each before the
-  // older projections below. The workflow PR that installs them makes each the file on disk.
+  // Whimwren 改名 B5-T2: each of the five later Sources is the workflow on disk; strip it before the older projections below.
   for(const [file,blob] of [['.github/workflows/information-flow-e2e.yml','e92668850d704659d94974bd1a09f8de532648f7'],
     ['.github/workflows/public-mcp-behavior.yml','5a195fab7a261032b0d0db6b23000a8f83da2315'],
     ['.github/workflows/public-mcp-protocol.yml','eafe179711b488aa38b5087b1b0f78df295134b3'],
     ['.github/workflows/whimwren-cloud-node22-install.yml','a80815dab8ff6a154ed69b653bf71cee633a85fd'],
     ['.github/workflows/whimwren-g4-database.yml','19a39f9b6c96324aab975c31b3b238fc742e5ebe']]) {
+    assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8')),blob,file);
     assert.equal(original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===blob).length,1,file);
     original.workflows[file].accepted_sources=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob!==blob);
     assert.equal(oldRoles.workflows[file].sources[blob].length,2,file);
@@ -64,8 +64,9 @@ test('all original sources and complete successors roundtrip without losing byte
   // each its old key again, so the retired entries restore as before.
   const NODE22_OLD='.github/workflows/clued-cloud-node22-install.yml',NODE22_NEW='.github/workflows/whimwren-cloud-node22-install.yml';
   const G4_OLD='.github/workflows/clued-g4-database.yml',G4_NEW='.github/workflows/whimwren-g4-database.yml';
-  for(const [file,blob,onDisk] of [[NODE22_NEW,'aaf6b01ade58d3235a744447350376772057b008',true],
-    [G4_NEW,'5ad17c4bb093d9b1e2431af73e2dbcb0ee874401',true],[G4_NEW,'12f2966fb15c4bd02227447526362d278428e3b0',false]]) {
+  // B5-T2 moved node22 and G4 on disk to the later Sources stripped above, so these two are no longer the disk bytes.
+  for(const [file,blob,onDisk] of [[NODE22_NEW,'aaf6b01ade58d3235a744447350376772057b008',false],
+    [G4_NEW,'5ad17c4bb093d9b1e2431af73e2dbcb0ee874401',false],[G4_NEW,'12f2966fb15c4bd02227447526362d278428e3b0',false]]) {
     assert.equal(original.workflows[file].accepted_sources.filter(source=>source.workflow_blob===blob).length,1,file);
     if(onDisk)assert.equal(workflowBlob(fs.readFileSync(new URL(`../../${file}`,import.meta.url),'utf8')),blob,file);
     original.workflows[file].accepted_sources=original.workflows[file].accepted_sources.filter(source=>source.workflow_blob!==blob);

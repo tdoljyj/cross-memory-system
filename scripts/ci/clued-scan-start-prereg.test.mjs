@@ -46,9 +46,9 @@ const SOURCES = [
     name: 'trivy-hosted-executor',
   },
 ];
-// Whimwren 改名 B5-T2 (pre-registration): five gated workflows will resolve the cloud app directory (apps/whimwren-cloud when
-// it exists, else apps/clued-cloud) into CLOUD_APP and list both prefixes in their paths. Each is one more later, additive
-// Source, registered before the workflow PR installs it; the three ordinary-CI ones also carry one more catalogue row each.
+// Whimwren 改名 B5-T2: five gated workflows resolve the cloud app directory (apps/whimwren-cloud when it exists, else
+// apps/clued-cloud) into CLOUD_APP and list both prefixes in their paths. Each is one more later, additive Source and is
+// the workflow on disk; the three ordinary-CI ones also carry one more catalogue row each.
 const B5_T2_SOURCES = [
   { file: '.github/workflows/information-flow-e2e.yml', before: '36d6741c86cf7f1e1658a201d900ed747bf1af94',
     after: 'e92668850d704659d94974bd1a09f8de532648f7', sha256: '94bf4db03fda0c3840dfc17db12ac088f330d78194dde9d6bc6c8e21bad2afd1',
@@ -173,11 +173,9 @@ async function findings(row, headText, baseText = source(row.file, row.before), 
 
 test('the integrated candidate uses exactly the two preregistered workflow bytes and preserves the prior catalogue', () => {
   const profileBefore = structuredClone(profiles), rolesBefore = structuredClone(roleSpecs);
-  // Whimwren 改名 B5-T2 (pre-registration): each later Source recompiles from its registered text with the locked parser,
-  // while the workflow on disk is still its installed predecessor; strip it first.
+  // Whimwren 改名 B5-T2: each later Source is the workflow on disk and recompiles with the locked parser; strip it first.
   for (const row of B5_T2_SOURCES) {
-    assert.equal(workflowBlob(fs.readFileSync(new URL(row.file, ROOT), 'utf8')), row.before, `${row.file} is still its installed predecessor`);
-    const text = source(row.file, row.after);
+    const text = fs.readFileSync(new URL(row.file, ROOT), 'utf8');
     assert.equal(workflowBlob(text), row.after, row.file); assert.equal(sha256Hex(text), row.sha256, row.file);
     const picked = profileBefore.workflows[row.file].accepted_sources.filter(x => x.workflow_blob === row.after);
     assert.equal(picked.length, 1, row.file);
@@ -195,7 +193,8 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
     const MAP = [['clued-g4-database.yml', 'whimwren-g4-database.yml'], ['clued-handover-disposable-idle.yml', 'whimwren-handover-disposable-idle.yml'],
       ['clued-handover-external-qualification.yml', 'whimwren-handover-external-qualification.yml']];
     const G4_NEW = W + 'whimwren-g4-database.yml', G4_SUCCESSOR = '5ad17c4bb093d9b1e2431af73e2dbcb0ee874401';
-    assert.equal(workflowBlob(fs.readFileSync(new URL(G4_NEW, ROOT), 'utf8')), G4_SUCCESSOR);
+    // B5-T2 moved the file on disk to a later Source (stripped above); its predecessor is this registered Source.
+    assert.equal(workflowBlob(source(G4_NEW, G4_SUCCESSOR)), G4_SUCCESSOR);
     assert.equal(profileBefore.workflows[G4_NEW].accepted_sources.filter(x => x.workflow_blob === G4_SUCCESSOR).length, 1);
     profileBefore.workflows[G4_NEW].accepted_sources = profileBefore.workflows[G4_NEW].accepted_sources.filter(x => x.workflow_blob !== G4_SUCCESSOR);
     assert.equal(Object.hasOwn(rolesBefore.workflows[G4_NEW].sources, G4_SUCCESSOR), true);
@@ -269,7 +268,8 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
   for (const [file, blob] of [[NODE22_NEW, 'aaf6b01ade58d3235a744447350376772057b008'],
     ['.github/workflows/clued-g4-database.yml', '12f2966fb15c4bd02227447526362d278428e3b0']]) {
     assert.equal(profileBefore.workflows[file].accepted_sources.filter(x => x.workflow_blob === blob).length, 1, file);
-    if (file === NODE22_NEW) assert.equal(workflowBlob(fs.readFileSync(new URL(file, ROOT), 'utf8')), blob, file);
+    // B5-T2 moved node22 on disk to a later Source (stripped above); this one is its registered predecessor.
+    if (file === NODE22_NEW) assert.equal(workflowBlob(source(file, blob)), blob, file);
     profileBefore.workflows[file].accepted_sources = profileBefore.workflows[file].accepted_sources.filter(x => x.workflow_blob !== blob);
     assert.equal(Object.hasOwn(rolesBefore.workflows[file].sources, blob), true, file);
     delete rolesBefore.workflows[file].sources[blob];
@@ -457,7 +457,7 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
       { job_id: "untrusted-hosted", definition_sha256: "37fae787eccda268563ffccef8c8b46ecf1cf722780836365304be21ebc3d195" },
     ],
   });
-  // Whimwren 改名 B5-T2 (pre-registration): the three ordinary-CI workflows that resolve the cloud app directory follow their installed bytes.
+  // Whimwren 改名 B5-T2: the three ordinary-CI workflows that resolve the cloud app directory follow their installed bytes.
   assert.deepEqual(descriptors.slice(18), B5_T2_SOURCES.filter(row => row.ordinary).map(row => ({
     file: row.file, predecessor_blob: row.before, candidate_blob: row.after, candidate_sha256: row.sha256,
     gate_sha256: "d6d96a1eef2f756770304c25b1bf0aab3b8ec72408553ceb141edc0230a995c9",
