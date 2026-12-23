@@ -3,9 +3,9 @@
 // Captures the already issued Profile binding and real protected Whimwren reader.
 // A fixed child composition is available only with separately admitted pins.
 // No Profile issuance, permission or generic command is exposed.
-const SCHEMA = 'clued.development-currentness-channel/1';
-// B8 新旧并存（Whimwren 改名）：写侧照旧写 SCHEMA 旧名，读侧也认 whimwren. 新名。
-const SCHEMAS = Object.freeze([SCHEMA, 'whimwren.development-currentness-channel/1']);
+const SCHEMA = 'whimwren.development-currentness-channel/1';
+// B8 新旧并存（Whimwren 改名）：写侧写 SCHEMA 新名 whimwren.，读侧也认 clued. 旧名。
+const SCHEMAS = Object.freeze(['clued.development-currentness-channel/1', SCHEMA]);
 const MAX_FRAME_BYTES = 32768;
 const PHASES = new Set(['preflight','before_observation_open','observation_opened','consume',
   'before_start','before_resume','running','before_result']);

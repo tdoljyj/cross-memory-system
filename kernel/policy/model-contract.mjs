@@ -1,6 +1,6 @@
 import { isContractId } from "./resource-center-contract-ids.mjs";
 export const LOCAL_PROVIDER_NONE_PROFILE = Object.freeze({
-  schema_version: "clued.v15.model-provider-none-profile/1",
+  schema_version: "whimwren.v15.model-provider-none-profile/1",
   provider_kind: "none",
   network_access: false,
   provider_sdk_access: false,

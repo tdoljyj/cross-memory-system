@@ -113,7 +113,7 @@ export function minimalEnvelope(raw, profile) {
   return {
     status: 'SCRUBBED',
     envelope: Object.freeze({
-      schema_version: 'clued.observability-envelope/1',
+      schema_version: 'whimwren.observability-envelope/1',
       event_kind: raw.event_kind,
       timestamp: raw.timestamp,
       service: profile.resource.service_name,
