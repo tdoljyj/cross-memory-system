@@ -204,6 +204,17 @@ test('a replaced Binding shows when it retires, cannot be rotated again, and can
   assert.deepEqual(f.nodes('button', legacy).map(n => f.text(n)), ['撤销']);
 });
 
+test('a headless token without the profile scope says so and how to add it; one that has it, or cannot be rotated, does not', async t => {
+  const f = fixture(); t.after(() => f.unmount());
+  const grant = resource_id => ({ resource_kind: 'scope', resource_id, environment: 'canonical', actions: ['read'] });
+  await open(f, [ROWS[0], { ...ROWS[0], binding_id: 'b-profile', grants: [grant('global'), grant('profile')] },
+    { ...ROWS[0], binding_id: 'b-all', grants: [grant('contexts:*')] }, { ...ROWS[0], binding_id: 'b-node', node_use: 'ci' },
+    { ...ROWS[1], binding_id: 'b-unknown' }]);
+  const says = id => f.text(f.nodes('article').find(a => f.text(a).includes(id))).includes('未授权个人资料');
+  assert.deepEqual(['b-head', 'b-profile', 'b-all', 'b-node', 'b-unknown'].map(says), [true, false, false, false, false]);
+  assert.ok(f.text(f.nodes('article')[0]).includes('轮换为新令牌，并勾选个人资料'));
+});
+
 test('a node connection has no rotate button and says how it is replaced', async t => {
   const f = fixture(); t.after(() => f.unmount());
   await open(f, [{ ...ROWS[0], node_use: 'ci' }, { ...ROWS[0], binding_id: 'b-plain', node_use: null }]);
