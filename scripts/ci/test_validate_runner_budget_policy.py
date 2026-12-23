@@ -340,7 +340,9 @@ class RunnerBudgetPolicyTests(unittest.TestCase):
         # required check even though the ruleset pins App 5368905.
         self.assertEqual(policy.REQUIRED_CHECK_NAMES, {
             "gitleaks", "trivy", "kooyumi-work-admission", "kooyumi-admission-verified",
-            "kooyumi-merge-slot", "contract-placement"})
+            "kooyumi-merge-slot", "contract-placement",
+            # Whimwren rename B7: a hosted job may not carry the coming names either.
+            "whimwren-work-admission", "whimwren-admission-verified", "whimwren-merge-slot"})
         expected = {
             ("gitleaks.yml", "gitleaks-trusted-self-hosted"): {"gitleaks-hosted-executor", "gitleaks-hosted-executor-skipped"},
             ("trivy.yml", "trivy-trusted-self-hosted"): {"trivy-hosted-executor", "trivy-hosted-executor-skipped"},

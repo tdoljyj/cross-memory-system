@@ -214,7 +214,8 @@ export function assertQualifierRun(profile,run,{id,completed=false}={}){
 export function registrationCompletion(profile,{run,jobs}){
   assertQualifierRun(profile,run,{id:profile.registration_run_id,completed:true});
   assert.ok(Array.isArray(jobs.jobs)&&jobs.total_count===jobs.jobs.length&&jobs.jobs.length===2,'INCOMPLETE_REGISTER_JOBS');
-  const primary=jobs.jobs.filter(j=>j.name==='clued-handover-external2');
+  // Whimwren rename B7 (readers accept both names): the primary job under its old or its new name.
+  const primary=jobs.jobs.filter(j=>['clued-handover-external2','whimwren-handover-external2'].includes(j.name));
   const gate=jobs.jobs.filter(j=>j.name==='admission-gate');
   assert.equal(primary.length,1);assert.equal(gate.length,1);
   assert.notEqual(publicId(primary[0].id),publicId(gate[0].id));
