@@ -278,7 +278,7 @@ export async function main(argv = process.argv.slice(2)) {
   fs.rmSync(scratch, { recursive: true, force: true });
   const evidence = buildEvidence({ criteria, events, seedsByFile, exitStatus: run.status ?? 1, unparsedEvents });
   const head = git(['rev-parse', 'HEAD']);
-  const status = git(['status', '--porcelain', '--', 'apps/clued-cloud', 'development/contracts/integration-runtime']);
+  const status = git(['status', '--porcelain', '--', 'apps/whimwren-cloud', 'development/contracts/integration-runtime']);
   // On a pull_request run HEAD is GitHub's merge commit, whose second parent is the PR head.
   const prHead = process.env.CLUED_EVIDENCE_PR_HEAD_SHA || null;
   const prHeadMatches = !prHead || prHead === head || commitParents(git(['cat-file', '-p', 'HEAD']))[1] === prHead;

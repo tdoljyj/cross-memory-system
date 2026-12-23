@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildRelease, sha256 } from '../build-release.mjs';
 import { collectChecks, verifyConnectRelease, PUBLIC_ORIGIN, ORIGIN, LEGACY_ORIGIN } from '../verify-production.mjs';
-import { contractVersionOf } from '../../clued-cloud/scripts/verify-served-agent-contract.mjs';
+import { contractVersionOf } from '../../whimwren-cloud/scripts/verify-served-agent-contract.mjs';
 
 const commit = 'a'.repeat(40), notBefore = Date.parse('2026-10-15T10:00:00Z');
 const contract = '# Clued Agent Contract\n\nContract version: 49\n\nContract fixture.\n';
@@ -247,7 +247,7 @@ test('Connect postflight fails with the final contract error after the new commi
 });
 
 test('Connect joins the existing main production release after its Grant and main/PDF verification', async () => {
-  const require = createRequire(new URL('../../clued-cloud/package.json', import.meta.url));
+  const require = createRequire(new URL('../../whimwren-cloud/package.json', import.meta.url));
   const { parse } = require('yaml');
   const workflowSource = await readFile(new URL('../../../.github/workflows/whimwren-cloud-production-release.yml', import.meta.url), 'utf8');
   const workflow = parse(workflowSource);

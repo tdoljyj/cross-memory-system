@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { readWranglerConfig } from '../../clued-cloud/scripts/projection-postflight.mjs';
+import { readWranglerConfig } from '../../whimwren-cloud/scripts/projection-postflight.mjs';
 import worker from '../worker.mjs';
 
 // Every storage operation uses this in-memory map. Every external request is intercepted.
@@ -671,11 +671,11 @@ test('an already stored whimwren.com upstream stays accepted for its MCP and ski
 
 // 489152fa B6 PR-2: connect is built from its own source and does not import the
 // Cloud Worker, so its two served-path constants are compared here with the
-// single source in apps/clued-cloud/worker/served-paths.mjs.
+// single source in apps/whimwren-cloud/worker/served-paths.mjs.
 test('connect reads the served paths of the Cloud Worker single source', async () => {
   const [source, served] = await Promise.all([
     readFile(new URL('../worker.mjs', import.meta.url), 'utf8'),
-    import('../../clued-cloud/worker/served-paths.mjs'),
+    import('../../whimwren-cloud/worker/served-paths.mjs'),
   ]);
   const literal = value => new RegExp(`=([\'"])${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\1`);
   assert.match(source, literal(served.AGENT_CONTRACT_PATH), 'AGENT_PATH must equal AGENT_CONTRACT_PATH');
