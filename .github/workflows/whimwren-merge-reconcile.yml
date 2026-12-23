@@ -25,7 +25,7 @@ jobs:
     name: clued-merge-reconcile
     runs-on: [self-hosted, Windows, X64, clued-controller-windows-v1, trust-internal]
     timeout-minutes: 10
-    environment: clued-admission
+    environment: whimwren-admission
     concurrency:
       group: clued-merge-executor
       cancel-in-progress: false
@@ -43,10 +43,10 @@ jobs:
         run: node scripts/ci/clued-merge-reconcile-source.mjs
       - name: Re-observe the queue and use the original guarded operations
         env:
-          CLUED_CONTEXT_READ_TOKEN: ${{ secrets.CLUED_ADMISSION_CLUED_TOKEN }}
-          CLUED_ADMISSION_APP_ID: ${{ secrets.CLUED_ADMISSION_APP_ID }}
-          CLUED_ADMISSION_APP_PRIVATE_KEY: ${{ secrets.CLUED_ADMISSION_APP_KEY }}
-          CLUED_MERGE_ADMISSION_STATE: ${{ vars.CLUED_MERGE_ADMISSION_STATE }}
+          CLUED_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}
+          CLUED_ADMISSION_APP_ID: ${{ secrets.WHIMWREN_ADMISSION_APP_ID }}
+          CLUED_ADMISSION_APP_PRIVATE_KEY: ${{ secrets.WHIMWREN_ADMISSION_APP_KEY }}
+          CLUED_MERGE_ADMISSION_STATE: ${{ vars.WHIMWREN_MERGE_ADMISSION_STATE }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/ci/clued-merge-reconcile.mjs
       # Evidence stays in the qualified controller's protected local spool.
