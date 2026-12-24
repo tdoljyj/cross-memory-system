@@ -19,7 +19,10 @@ the stop once, with a reason, when it finds:
   write after it (every such message, not only the last one);
 * an answered question (AskUserQuestion) with no committed Whimwren write after
   it: Owner decisions are asked as such questions, so every answer counts as
-  a decision, whatever its wording.
+  a decision, whatever its wording;
+* an unsettled standing rule kept by whimwren_rules.py, or fetched rules that
+  never reached the context (docs/engineering/shared-rules-memory/README.md
+  §4.1, §4.2); each one blocks once.
 
 An Owner decision (a decision-looking message or an answer) is settled only by
 a committed record write (clued_record_mutate, clued_decision_supersede or
@@ -599,9 +602,22 @@ def main() -> int:
         return 0
 
 
+def rules_module():
+    """whimwren_rules.py beside this file (standing rules, §4.1); None when it cannot load."""
+    try:
+        here = str(Path(__file__).resolve().parent)
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        sys.dont_write_bytecode = True  # no __pycache__ inside the plugin or the worktree
+        import whimwren_rules
+        return whimwren_rules
+    except Exception:
+        return None
+
+
 def run() -> int:
     try:
-        payload = json.load(sys.stdin)
+        payload = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
     except ValueError:
         return 0
     if not isinstance(payload, dict):
@@ -613,12 +629,27 @@ def run() -> int:
     path = state_path(str(payload.get("session_id", "")))
     reported = load_reported(path)
     new = [finding for finding in findings if finding.key not in reported]
-    if not new:
+    # Unsettled standing rules: the rules module remembers what it has already blocked for.
+    rules, owed = rules_module(), []
+    if rules:
+        try:
+            owed = [Finding(key, message) for key, message in rules.stop_findings(payload)]
+        except Exception:
+            owed = []
+    if not new and not owed:
         return 0
-    save_reported(path, reported | {finding.key for finding in new})
+    if new:
+        save_reported(path, reported | {finding.key for finding in new})
+    if owed:
+        try:
+            rules.mark_reported(payload, [finding.key for finding in owed])
+        except Exception:
+            pass
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8")
     print(
         "Whimwren capture guard (protocol/agent/agent-contract.md §3 and §5):\n"
-        + "\n".join(finding.message for finding in new)
+        + "\n".join(finding.message for finding in new + owed)
         + "\nHandle these now, or say in your reply why they need no record or that Whimwren is "
         "unavailable. Each item is reported once in each state.",
         file=sys.stderr,

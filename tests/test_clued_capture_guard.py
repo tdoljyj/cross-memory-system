@@ -72,7 +72,7 @@ class GuardHarness(unittest.TestCase):
                 "".join(json.dumps(e) + "\n" for e in lines), encoding="utf-8")
         payload = {"session_id": session, "transcript_path": str(transcript),
                    "hook_event_name": "Stop", "stop_hook_active": False}
-        return subprocess.run([sys.executable, str(HOOK)], input=json.dumps(payload), text=True,
+        return subprocess.run([sys.executable, str(HOOK)], input=json.dumps(payload), encoding="utf-8",
                               capture_output=True, env=env or self.env, timeout=30)
 
 
@@ -622,7 +622,7 @@ class CaptureGuardTest(GuardHarness):
 
     def test_missing_transcript_or_bad_input_passes(self):
         for stdin in ("not json", "[]", json.dumps({"session_id": "x", "transcript_path": "/nonexistent"})):
-            proc = subprocess.run([sys.executable, str(HOOK)], input=stdin, text=True,
+            proc = subprocess.run([sys.executable, str(HOOK)], input=stdin, encoding="utf-8",
                                   capture_output=True, env=self.env, timeout=30)
             self.assertEqual(proc.returncode, 0)
             self.assertNotIn("Traceback", proc.stderr)

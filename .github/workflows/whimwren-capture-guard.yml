@@ -14,6 +14,8 @@ on:
       - 'protocol/agent/**'
       - 'tests/test_clued_capture_guard.py'
       - 'tests/test_clued_work_claim_guard.py'
+      - 'tests/test_whimwren_rules.py'
+      - 'tests/fixtures/whimwren_rules/**'
 
 permissions:
   contents: read
@@ -45,7 +47,7 @@ jobs:
       - name: Configure job temporary storage
         uses: ./.github/actions/ci-temporary-storage
       - run: python3 --version
-      - run: python3 -m unittest tests.test_clued_capture_guard tests.test_clued_work_claim_guard -v
+      - run: python3 -m unittest tests.test_clued_capture_guard tests.test_clued_work_claim_guard tests.test_whimwren_rules -v
 
   untrusted-hosted:
     name: >-
@@ -69,4 +71,4 @@ jobs:
       - name: Configure job temporary storage
         uses: ./.github/actions/ci-temporary-storage
       - run: python3 --version
-      - run: python3 -m unittest tests.test_clued_capture_guard tests.test_clued_work_claim_guard -v
+      - run: python3 -m unittest tests.test_clued_capture_guard tests.test_clued_work_claim_guard tests.test_whimwren_rules -v
