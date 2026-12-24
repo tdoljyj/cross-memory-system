@@ -517,7 +517,7 @@ test("storage step 2: each folder's access digest comes from the same read as it
   assert.match(picked.google.calls.find(c => c.url.pathname === "/drive/v3/files/picked").url.searchParams.get("fields"), /,version,permissions\(/);
 });
 
-// Whimwren rename (20261224232000): /3 is /2 in the Whimwren wording; /2 keeps the exact text its attempts were
+// Whimwren rename (20261224234000): /3 is /2 in the Whimwren wording; /2 keeps the exact text its attempts were
 // confirmed with (the database verifies a /2 attempt against storage_onboard_master_disclosure_v1, unchanged), and a
 // /2 begin from a page not yet reloaded is refused as a changed disclosure, so the Owner confirms the new wording.
 test("onboarding disclosure /3 says Whimwren; /2 is kept byte-for-byte and no longer begins an attempt", async () => {

@@ -1,6 +1,6 @@
 /** Versioned onboarding disclosures. The original /1 read-only consent is
  * retained byte-for-byte; /2 adds the Owner-approved master default; /3 is /2
- * in the Whimwren wording (20261224232000), and /2 is retained byte-for-byte
+ * in the Whimwren wording (20261224234000), and /2 is retained byte-for-byte
  * for the attempts confirmed with it. The page
  * shows exactly this text and
  * the Worker renders it again from the same inputs to compute the SHA-256 the

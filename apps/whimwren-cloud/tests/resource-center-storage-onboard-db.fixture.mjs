@@ -343,7 +343,7 @@ export async function testStorageOnboard(t, admin, server, user, decision) {
       assert.equal(decisionRow.type_fields.disclosure_version, ONBOARD_DISCLOSURE); assert.equal(decisionRow.type_fields.disclosure_sha256, main.disclosure_sha256);
       assert.deepEqual(decisionRow.type_fields.tracks, main.tracks);
       assert.equal((await admin.query("select whimwren_private.resource_center_decision_current_v1($1,$2,$3) v", [user, done.project_id, done.decision_id])).rows[0].v, true);
-      // 20261224231000 (B8-T) names the Project of a new onboarding "Whimwren 资料中心："; a test database that stops
+      // 20261224233000 (B8-T) names the Project of a new onboarding "Whimwren 资料中心："; a test database that stops
       // before it (issuer-credentials-db) still creates it with the earlier name. Existing Projects are never renamed.
       const brandMigrated = (await admin.query(`select bool_or(strpos(p.prosrc, 'Whimwren 资料中心：') > 0) b from pg_proc p
         where p.proname = 'storage_onboard_activate_v1'`)).rows[0].b === true;

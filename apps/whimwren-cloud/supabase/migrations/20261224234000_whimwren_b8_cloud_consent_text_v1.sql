@@ -128,7 +128,7 @@ select pg_temp.b8u_patch($p$whimwren_private.storage_onboard_view_v1(whimwren_pr
   '862cb99277b11060df281cea26542a25', '33e0ecc841e36218e02743e706e61037', array[
   $p$whimwren_private.storage_contract_id_v1(o.disclosure_version)='whimwren.storage-onboard-disclosure/2'$p$,
   $p$whimwren_private.storage_contract_id_v1(o.disclosure_version) in ('whimwren.storage-onboard-disclosure/2','whimwren.storage-onboard-disclosure/3')$p$, '1']);
--- (from the body 20261224231000 leaves)
+-- (from the body 20261224233000 leaves)
 select pg_temp.b8u_patch($p$whimwren_private.storage_onboard_activate_v1(uuid,whimwren_private.storage_onboard_attempts_v1,whimwren_private.storage_oauth_apps_v1,jsonb)$p$,
   '987cfa8f6810caa43595966cb019e017', 'f82b8b306adedfd23cd56e12ae32ce7a', array[
   $p$whimwren_private.storage_contract_id_v1(o.disclosure_version)='whimwren.storage-onboard-disclosure/2'$p$,

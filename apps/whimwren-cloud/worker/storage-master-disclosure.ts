@@ -5,7 +5,7 @@
  * This text and RECONNECT_REFRESH_DISCLOSURE are bound to consent by their
  * version id only (sent, compared and stored with the policy or read access;
  * no hash of the text is kept), so the Whimwren rename changed the brand in
- * them under the same ids (20261224232000). Where the text is hashed, in the
+ * them under the same ids (20261224234000). Where the text is hashed, in the
  * onboarding disclosure, the rename is a new version instead. */
 export const MASTER_DISCLOSURE_VERSION = "whimwren.storage-master-disclosure/1";
 export const MASTER_RECONNECT_CONFIRMATION = "whimwren.storage-owner-confirmation/3";

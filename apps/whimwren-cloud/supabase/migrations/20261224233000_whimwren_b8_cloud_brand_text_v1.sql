@@ -1,7 +1,7 @@
 -- Whimwren rename B8, cloud brand text (task 489152fa). Draft.
 --
 -- One function body still wrote the old brand into the records a new self-service onboarding creates; this file says
--- Whimwren there (B8-T). No consent text is changed here (the disclosures the Owner confirms are in 20261224232000), and
+-- Whimwren there (B8-T). No consent text is changed here (the disclosures the Owner confirms are in 20261224234000), and
 -- no stored row is rewritten: Projects, Decisions and resource centers already created keep the names they were created
 -- with, and an existing root folder is found by its root_folder_id, never by name. The default root folder name of a new
 -- onboarding (Whimwren_资料中心) is set by the Worker (worker/storage-onboard-disclosure.ts), not here.

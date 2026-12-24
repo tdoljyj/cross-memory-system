@@ -177,7 +177,7 @@ function MasterAccessSwitch({ state, statusId, disabled, onToggle }: { state: Ma
 // whimwren.storage-normal-use-disclosure/1 (StorageNormalUse §8.2). Any change to
 // this text needs a new disclosure version in the database first. (The Whimwren
 // rename only respelled the service's name in it, as it respelled the id; these
-// switch disclosures are bound to consent by id alone, 20261224232000.)
+// switch disclosures are bound to consent by id alone, 20261224234000.)
 const normalUseDisclosure = (root: string) =>
   `开启后，你授权的 Agent 可以读取「${root}」内的全部文件，包括你手动上传的文件：文本、文档、表格、PDF 的文字，图片内容，压缩包的目录和其中单个文件；其他文件可通过几分钟内有效的下载链接取回原始内容。视频和音频只读取时长、分辨率、大小等信息。Agent 还可以按内容搜索文件，并在该目录中新建图片、PDF、压缩包等文件（每个最多 20 MB），不会覆盖或删除已有文件；你手动上传的文件 Agent 不能改名、移动或删除。\n` +
   "读取到的内容会发送给该 Agent 所用的模型服务，已经返回的内容无法收回。\n" +

@@ -1161,13 +1161,13 @@ set session_replication_role = origin;`);
   }
 });
 
-// B8 cloud brand and consent text (task 489152fa): 20261224231000 says Whimwren in the onboarding Project/Decision
-// names (the integration revoke hint is left as it is); 20261224232000 adds the Whimwren onboarding disclosure /3 next to /2 (whose
+// B8 cloud brand and consent text (task 489152fa): 20261224233000 says Whimwren in the onboarding Project/Decision
+// names (the integration revoke hint is left as it is); 20261224234000 adds the Whimwren onboarding disclosure /3 next to /2 (whose
 // renderers are unchanged, so a /2 attempt still verifies) and has the fresh-reconnect Decision record the Whimwren
 // master and refresh wording. Both run again without a change, in either order.
-const BRAND_TEXT_MIGRATION = '20261224231000_whimwren_b8_cloud_brand_text_v1.sql';
-const CONSENT_TEXT_MIGRATION = '20261224232000_whimwren_b8_cloud_consent_text_v1.sql';
-test('whimwren brand and consent text (20261224231000, 20261224232000): /3 says Whimwren, /2 still verifies', async (t) => {
+const BRAND_TEXT_MIGRATION = '20261224233000_whimwren_b8_cloud_brand_text_v1.sql';
+const CONSENT_TEXT_MIGRATION = '20261224234000_whimwren_b8_cloud_consent_text_v1.sql';
+test('whimwren brand and consent text (20261224233000, 20261224234000): /3 says Whimwren, /2 still verifies', async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-consent-text-db-'));
   const server = newCluster({
     databaseDir: directory, user: 'postgres', password: hex(),
