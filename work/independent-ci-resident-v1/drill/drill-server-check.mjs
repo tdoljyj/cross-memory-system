@@ -140,7 +140,7 @@ export async function productionList({ cacheDir, gh = runGh, pause = pauseFor })
 //   the guest would turn ACTIVE)
 // No answer after three tries: DRILL_SERVER_UNREACHABLE. Returns what verifyKitServer returns.
 export async function serverReady({ kit, from, version, token, fetch, pause }) {
-  check(typeof token === 'string' && /^clued_bnd_[A-Za-z0-9_-]{8,480}$/.test(token), 'DRILL_BINDING_CREDENTIAL_REFUSED');
+  check(typeof token === 'string' && /^(?:clued|whimwren)_bnd_[A-Za-z0-9_-]{8,480}$/.test(token), 'DRILL_BINDING_CREDENTIAL_REFUSED');
   const verified = verifyKitServer({ kit, from, version });
   let record = null;
   try { record = JSON.parse(fs.readFileSync(path.join(kit, `fleet-node-${version}.first-install-kit.json`), 'utf8')).record; } catch { record = null; }
