@@ -608,15 +608,26 @@ SINGLE_POOL_PLACEMENT = {
 # six Owner jobs and their historical hashes above remain byte-for-byte intact.
 # Matching both the entire workflow and exact predecessor map never activates
 # execution; unknown changes still use and fail the original pinned map.
+# Whimwren 改名 B7 第 3 步：gitleaks.yml / trivy.yml 的 scan-start 钉住值换成读取方改名那一版（clued-scan-start.mjs 只认
+# whimwren-work-admission），工作流其余字节不变。gitleaks 的后继条目整份重钉（原 workflow 116e6b20…、作业 ae8cea67…）；
+# trivy 新加一条 owner 后继，前驱就是上面 Owner 表里的原字节（历史不改）。
 EXACT_SOURCE_CANDIDATE_SUCCESSORS = {'gitleaks.yml': {'kind': 'owner',
                   'source_commit': 'c8c146b4067a32a0ed3a1a6be04dda52a59dd4db',
-                  'workflow_sha256': '116e6b201e30251b0f702ff4416dcfd015d2b311cbd2f000cdcd3e81e6d29966',
+                  'workflow_sha256': '8f26f68167abfc8310180d63ce5e50dab1a373550ca91b60ccd7b5d00813e740',
                   'predecessor': {'control_sha256': 'f5b93595feb30ef1f9bf436fce82a08e07e0559ea706bc6af60f26c01483f301',
                                   'jobs': {'admission-gate': '52b78b693b432e996505e18a415bb66bc937f0cd04ae69abf336c868d38591d2',
                                            'gitleaks-trusted-self-hosted': 'b8dac89af1f63b0528c7b2209e071e4f88919f82fb33562591eaf6b50c0186ea'}},
                   'successor': {'control_sha256': 'f5b93595feb30ef1f9bf436fce82a08e07e0559ea706bc6af60f26c01483f301',
                                 'jobs': {'admission-gate': '52b78b693b432e996505e18a415bb66bc937f0cd04ae69abf336c868d38591d2',
-                                         'gitleaks-trusted-self-hosted': 'ae8cea670f38536ff6f5ef5b5be17cd990b49702a0e18f00fae36b9d3598285a'}}},
+                                         'gitleaks-trusted-self-hosted': '0773c6a36298b49a4f2f2582253785752a20cd44020950cdc3f8bda868f93b75'}}},
+ 'trivy.yml': {'kind': 'owner',
+               'workflow_sha256': '56ae1b34169c34bad38eb8014fdc040cc73f6614c19c66ffa91de7399eda011c',
+               'predecessor': {'control_sha256': '7458d438680dcf24af04e6b0843c6e5efcde6dbdc404ca993df40a1c162704da',
+                               'jobs': {'admission-gate': '52b78b693b432e996505e18a415bb66bc937f0cd04ae69abf336c868d38591d2',
+                                        'trivy-trusted-self-hosted': '67c881212b4932617134a79cf3e8153de4bf5024b30bbbfa2dd129863b05c9bd'}},
+               'successor': {'control_sha256': '7458d438680dcf24af04e6b0843c6e5efcde6dbdc404ca993df40a1c162704da',
+                             'jobs': {'admission-gate': '52b78b693b432e996505e18a415bb66bc937f0cd04ae69abf336c868d38591d2',
+                                      'trivy-trusted-self-hosted': '213562eb7406a928a01ddeec4cd1ffab07608c00809dada85cbf81328f27fa72'}}},
  # 方案甲（PLAN-9ed84866-release-pins-20261214）：whimwren-cloud-production-release.yml 的精确前驱条目（含前驱字节容忍）
  # 已删除。该工作流由发布源注册表（PUBLISHER_SOURCE_REGISTRY）登记，校验器在运行时读末位 source：字节一致门 +
  # 由 source_yaml 派生的控制/作业哈希；重钉只经 `node scripts/ci/clued-publisher-source-pins.mjs --write`。

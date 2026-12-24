@@ -136,7 +136,8 @@ test('fixed retirement snapshot authenticates historical objects while the indep
   assert.equal(pins['scripts/ci/clued-control-workflow-source.mjs'],undefined);
   // B7：native617 入口策略的两条 runs-on 路由从 clued 标签改成 whimwren（三个 native617 工作流同一 PR 改标签），
   // 冻结快照仍记旧字节（历史不改）；今天的字节由 native-entry 的 NATIVE617_POLICY 与 check-workflows 的 closure 独立核对。
-  const driftedInB7=new Set(['config/clued-handover-native-entry-policy.json']);
+  // B7 第 3 步：clued-scan-start.mjs 读 App 5368905 的准入检查改成只认新名 whimwren-work-admission，冻结快照仍记旧字节（历史不改）。
+  const driftedInB7=new Set(['config/clued-handover-native-entry-policy.json','scripts/ci/clued-scan-start.mjs']);
   for(const name of driftedInB7)assert.ok(Object.hasOwn(pins,name),'DRIFTED_IN_B7_NOT_PINNED:'+name);
   // B4 批二：actor 资格工作流已改名到 whimwren-（纯改名、字节不变）。冻结的 implementation_blobs 仍记旧路径（历史不改），
   // 当前字节改在新路径上核对，所以这里的 blob 仍然相等。
