@@ -193,6 +193,8 @@ const AUTHORIZATION_DB_TESTS = [
   'project-merge-read-scope-db', 'project-rename-db',
   // 合并遗留修复：候选、交付元数据、旧名解析、删除标记（96b52978）。
   'project-merge-leftovers-db',
+  // Owner 明确要求时的项目操作与一次确认的合并（96b52978）。
+  'project-owner-ops-db',
 ].map((name) => `apps/clued-cloud/tests/${name}.test.mjs`);
 // What those tests read besides the migrations: their shared test helpers, the worker code some of them bundle, the
 // Resource Center host and policy modules, the context compiler and the vendored Information Flow and DatasetSplit
