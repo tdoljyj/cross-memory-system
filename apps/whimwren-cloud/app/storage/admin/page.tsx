@@ -3,6 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase } from "../../supabase-browser";
+
+// Whimwren rename B8: storage contract ids are read in their clued.<x> and whimwren.<x> forms and written in the
+// whimwren.<x> form. Kept local (no worker import) so the page tests can load this file on its own.
+const contractIs = (value: unknown, legacy: string): boolean =>
+  typeof value === "string" && (value === legacy || value === "whimwren." + legacy.slice("clued.".length));
 type Connection = { id: string; provider: string; state: string; version: number; root_name: string };
 type RecoveryDiagnostic = { stage: string; reason: string; observed_at: string; automatic_next_action: string };
 type RecoveryView = { job_id: string; connection_id?: string; read_connection_id?: string; status: string; receipt_id: string; diagnostic?: RecoveryDiagnostic;
@@ -132,7 +137,7 @@ const directoryIssueLabels: Record<string,string> = {
   DIRECTORY_WRITE_CAPABILITY_UNCONFIRMED:"Google 未返回完整的新建能力信息",
 };
 function directoryIssueSummary(value: unknown): string {
-  if (!isObject(value) || value.contract!=="clued.storage-directory-diagnostic/1" ||
+  if (!isObject(value) || !contractIs(value.contract, "clued.storage-directory-diagnostic/1") ||
     !Number.isSafeInteger(value.total_directories) || Number(value.total_directories)<1 || Number(value.total_directories)>1024 ||
     value.checked_directories!==value.total_directories || !Number.isSafeInteger(value.failed_directories) ||
     Number(value.failed_directories)<1 || Number(value.failed_directories)>Number(value.total_directories) ||
@@ -452,9 +457,9 @@ export default function StorageConnections() {
         typeof result.receipt_id !== "string" || !/^[0-9a-f-]{36}$/.test(result.receipt_id)) throw new Error("目录检查回执未确认；文件写入保持关闭。");
       report(`已登记目录的访问与元数据检查已记录。回执：${result.receipt_id}。这不是完整存储资格验收，不会开启文件写入。`);
       const b = result.boundary_observation;
-      if (isObject(b) && b.contract === "clued.storage-boundary-observation/1" && b.status === "clean" &&
+      if (isObject(b) && contractIs(b.contract, "clued.storage-boundary-observation/1") && b.status === "clean" &&
         b.digest_format === "sorted-json/1" && Number.isSafeInteger(b.observed_at_ms) && Number(b.observed_at_ms) >= 0 &&
-        b.policy_version === "clued.resource-center-mutation-policy/1" && b.scanner_contract === "clued.google-drive-boundary/1" &&
+        contractIs(b.policy_version, "clued.resource-center-mutation-policy/1") && b.scanner_contract === "clued.google-drive-boundary/1" &&
         typeof b.descriptor_sha256 === "string" && /^[a-f0-9]{64}$/.test(b.descriptor_sha256) &&
         typeof b.scan_config_sha256 === "string" && /^[a-f0-9]{64}$/.test(b.scan_config_sha256)) {
         // Only validated, explicit fields may enter the owner-visible evidence summary.

@@ -341,7 +341,7 @@ export async function createStorageCloudRecovery(config: {
           : modify ? `clued.storage-${operation}-verified/1`
           : object(d.mutation.content_ref) ? "clued.storage-create-verified/3" : "clued.storage-create-verified/2";
         if (!object(verifiedPost) || !object(verifiedPost.verified_proof) ||
-            verifiedPost.verified_proof.contract !== contract) throw denied();
+            !contractIs(verifiedPost.verified_proof.contract, contract as `clued.${string}`)) throw denied();
         const { verified_proof: proof, ...post } = verifiedPost;
         if (semanticObservation && (!object(semanticObservation.second) ||
           semanticObservation.second.provider_file_version !== proof.provider_file_version)) throw denied();

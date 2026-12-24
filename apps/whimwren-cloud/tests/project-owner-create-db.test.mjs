@@ -25,7 +25,7 @@ const sha = (value) => crypto.createHash('sha256').update(value).digest('hex');
 const REFUSED = /binding_not_authorized|resource_action_not_authorized/;
 const OWNER_WORDS = 'Owner: please create the Project Sample Harbor.';
 const OWNER_REQUEST_CODE = 'project_create_requires_owner_request';
-const RULE_MIGRATION = '20261224180000_project_owner_create_v1.sql';
+const RULE_MIGRATION = '20261224223000_project_owner_create_v1.sql';
 
 test('owner-declared project creation by an authorized connection', async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-project-owner-create-'));

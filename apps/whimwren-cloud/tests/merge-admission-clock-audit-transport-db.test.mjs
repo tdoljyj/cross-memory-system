@@ -119,10 +119,13 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // Scope redesign step 1 (7d3fccaf) only lists the profile level, describes profile reads in the resume and search tools and
   // explains the refused profile checkpoint; the C1 audit tool, RPC mapping and REST route are unchanged.
   // Prior pin (before the profile reads): a9bd4fed116b15d3bdac5423f7e535450801ebf91d22c8321219652efedfa93b.
+  // Whimwren rename B8 cloud step 2 only reports the onboard disclosure version under its whimwren.* name;
+  // the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
+  // Prior pin (before B8 cloud step 2): d4b520237af160f206441c8ac17d7a899eb2af9a6d46e1082d480228988a2f8c.
   // Owner-requested Project creation (0b47b996) only rewords two bootstrap project-creation values; the C1 audit tool, RPC
   // mapping, error mapping and REST route are unchanged.
-  // Prior pin (before owner-requested creation): d4b520237af160f206441c8ac17d7a899eb2af9a6d46e1082d480228988a2f8c.
-  assert.equal(hash(workerSource),'b5464bdec43a015f01b7121e3471c265f14a6f406e3b246ffda3efd1686d89f2');
+  // Prior pin (before owner-requested creation): 0c6cef71418601962c2a52b9ef07b312063bc3d20bca3d76aed6dc14d7151a3c.
+  assert.equal(hash(workerSource),'1d8dc679ce5c5e4f310a9290b5ab08058858b7c83bd11de67353c9d56ba2b063');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.

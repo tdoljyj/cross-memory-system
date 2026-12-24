@@ -15,7 +15,11 @@ const check=(baseText=before,headText=text,extra={})=>registeredBootstrapOrdinar
 test('732 successor is full-byte registered with complete role and unchanged physical gate',()=>{
   assert.equal(info.ownerSourceAccepted,false);
   assert.equal(workflowBlob(text),row.candidate_blob);assert.equal(sha256Hex(text),row.candidate_sha256);
-  assert.equal(text,fs.readFileSync(new URL(row.file,root),'utf8'));
+  // Whimwren 改名 B7 第 3 步：盘上 gitleaks.yml 的 scan-start 钉住值已换成读取方改名那一版；还原那一个 sha256 就是 732 这一版。
+  const disk=fs.readFileSync(new URL(row.file,root),'utf8');
+  assert.equal(text,disk.replace('echo "4e613040bf432bbf15606ecae89faf2d36020786d201c14710362e527f57b118  $RUNNER_TEMP/clued-scan-start.mjs"',
+    'echo "02eea1acaecc39ec179ac4201246509152dbf7bb7119687fb7cf640fb86146e1  $RUNNER_TEMP/clued-scan-start.mjs"'));
+  assert.notEqual(text,disk);
   const definition=yaml.parse(text),roles=roleSpecs.workflows[row.file].sources[row.candidate_blob];
   assert.deepEqual(roles.map(({job_id,definition_sha256})=>({job_id,definition_sha256})),row.roles);
   assert.equal(roleDefinitionDigest(definition.jobs[roles[0].job_id]),row.roles[0].definition_sha256);
