@@ -7,7 +7,7 @@ export const CLUED_COMPONENT_VERSIONS: Readonly<Record<string, string>> = {
   "agent-contract": "71",
   "mcp.server": "0.9.22",
   "hook.runner-job-started": "1.0.11",
-  "hook.runner-loader": "1.1.0",
+  "hook.runner-loader": "1.2.0",
   "hook.capture-guard": "1.0.4",
   "hook.work-claim-guard": "1.1.14",
   "hook.version-check": "1.0.7",
