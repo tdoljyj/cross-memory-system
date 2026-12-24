@@ -1,4 +1,4 @@
-// Whimwren rename B7 (task 489152fa): 20261225000000 renames the constraints, indexes and triggers of the public
+// Whimwren rename B7 (task 489152fa): 20261225010000 renames the constraints, indexes and triggers of the public
 // whimwren_* tables that still start with clued_. A real PostgreSQL replays every migration before it; the file is
 // applied the way the release workflow's migrate mode does (one plpgsql EXECUTE in one transaction).
 import { stopCluster, startCluster } from './cluster-cleanup.mjs';
@@ -14,7 +14,7 @@ import { MIGRATE_MODE_SQL, PLATFORM_SQL } from '../scripts/production-schema-dri
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const migrations = path.join(root, 'supabase/migrations');
-const MIGRATION = '20261225000000_whimwren_b7_rename_constraint_index_trigger_names_v1.sql';
+const MIGRATION = '20261225010000_whimwren_b7_rename_constraint_index_trigger_names_v1.sql';
 // Repository-only objects (never-applied P5 tables, PostgreSQL 18 NOT NULL names) whose whimwren_ name would be
 // over 63 bytes: the file leaves them as they are.
 const OVER_LONG = [

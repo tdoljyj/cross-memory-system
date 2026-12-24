@@ -16,6 +16,10 @@
 -- A new name longer than 63 bytes would be cut by PostgreSQL and is left as it is, with a notice (none in
 -- production; three repository-only names). A new name that is already taken stops the file.
 --
+-- Ordered after 20261225003000: 20261225002000 drops and adds clued_agent_bindings_context_keys_check by that name,
+-- so this file runs after it and renames the constraint it leaves. A later migration names these objects by their
+-- whimwren_ names.
+--
 -- Nothing reads these names: no function body, view, policy, pg_cron command, Worker or script code matches a
 -- constraint, index or trigger name from this set (three function bodies name an index in a comment only, and stay
 -- as they are). So the previous Worker is not affected and the file is not declared breaking.
