@@ -370,10 +370,10 @@ function bootstrapContract(origin: string, env?: ContinuityEnv) {
       },
       project_lifecycle: {
         contract_version: 2,
-        recognition: "decision_then_create",
+        recognition: "owner_explicit_request_only",
         recognition_metadata: ["confidence", "reason", "source", "source_refs"],
         progress: ["not_started", "active", "paused", "completed", "archived"],
-        low_confidence_mentions: "evidence_only_until_recognized",
+        low_confidence_mentions: "evidence_only_until_owner_requests",
         stable_project_identity: true,
       },
       project_views_v2: {
@@ -662,7 +662,7 @@ export function projectionBuilderToken(env: ContinuityEnv) {
 
 async function projectionBuilderRpc(
   env: ContinuityEnv,
-  rpc: "clued_mcp_projection_refresh_claim" | "clued_mcp_projection_refresh_apply",
+  rpc: "whimwren_mcp_projection_refresh_claim" | "whimwren_mcp_projection_refresh_apply",
   input: Record<string, unknown>,
 ) {
   const token = projectionBuilderToken(env);
@@ -694,7 +694,7 @@ export async function runProjectionRefreshPipeline(
   for (let cycle = 0; cycle < maxCycles; cycle += 1) {
     let claim: Record<string, unknown>;
     try {
-      claim = await projectionBuilderRpc(env, "clued_mcp_projection_refresh_claim", {});
+      claim = await projectionBuilderRpc(env, "whimwren_mcp_projection_refresh_claim", {});
     } catch (error) {
       transportFailures += 1;
       if (transportFailures > maxTransportRetries) {
@@ -722,7 +722,7 @@ export async function runProjectionRefreshPipeline(
     }
     let applied: Record<string, unknown>;
     try {
-      applied = await projectionBuilderRpc(env, "clued_mcp_projection_refresh_apply", {
+      applied = await projectionBuilderRpc(env, "whimwren_mcp_projection_refresh_apply", {
         projection_key: claim.projection_key,
         lease_id: claim.lease_id,
         expected_invalidation_revision: claim.expected_invalidation_revision,
@@ -1276,7 +1276,7 @@ async function listBindings(request: Request, env: ContinuityEnv) {
   const { token } = await requireSupabaseUser(request, env);
   const rows = (await supabaseRequest(
     env,
-    "/rest/v1/clued_agent_bindings?select=id,vendor,agent_name,scopes,context_keys,created_at,last_used_at,revoked_at&order=created_at.desc",
+    "/rest/v1/whimwren_agent_bindings?select=id,vendor,agent_name,scopes,context_keys,created_at,last_used_at,revoked_at&order=created_at.desc",
     { method: "GET", userToken: token },
   )) as BindingRecord[];
   return json({ bindings: rows }, 200, corsHeaders(request));
@@ -1288,7 +1288,7 @@ async function revokeBinding(request: Request, env: ContinuityEnv) {
   if (!id) throw new HttpError(400, "Binding id is required.");
   await supabaseRequest(
     env,
-    `/rest/v1/clued_agent_bindings?id=eq.${encodeURIComponent(id)}`,
+    `/rest/v1/whimwren_agent_bindings?id=eq.${encodeURIComponent(id)}`,
     {
       method: "PATCH",
       userToken: token,
@@ -1990,21 +1990,21 @@ async function callStorageJob(request: Request, env: ContinuityEnv, input: Recor
 
 const rpcByTool = {
   ...contextRpcByTool,
-  clued_session_resume: "clued_mcp_restore",
-  clued_append_event: "clued_mcp_append_event",
-  clued_event_carrier_transition: "clued_mcp_event_carrier_transition",
-  clued_session_reconcile: "clued_mcp_session_reconcile",
-  clued_projection_rebuild: "clued_mcp_projection_rebuild",
-  clued_full_global_reconcile: "clued_mcp_full_global_reconcile",
-  clued_currentness_g6_gate: "clued_mcp_currentness_g6_gate",
-  clued_mtpe_snapshot: "clued_mcp_mtpe_snapshot",
-  clued_mtpe_validate: "clued_mcp_mtpe_validate",
-  clued_mtpe_owner_pin: "clued_mcp_mtpe_owner_pin",
-  clued_session_checkpoint: "clued_mcp_commit_checkpoint",
-  clued_search_context: "clued_mcp_search_context",
-  clued_read_log: "clued_mcp_read_log",
-  clued_import_log: "clued_mcp_import_log",
-  clued_audit_receipts: "clued_mcp_audit_receipts",
+  clued_session_resume: "whimwren_mcp_restore",
+  clued_append_event: "whimwren_mcp_append_event",
+  clued_event_carrier_transition: "whimwren_mcp_event_carrier_transition",
+  clued_session_reconcile: "whimwren_mcp_session_reconcile",
+  clued_projection_rebuild: "whimwren_mcp_projection_rebuild",
+  clued_full_global_reconcile: "whimwren_mcp_full_global_reconcile",
+  clued_currentness_g6_gate: "whimwren_mcp_currentness_g6_gate",
+  clued_mtpe_snapshot: "whimwren_mcp_mtpe_snapshot",
+  clued_mtpe_validate: "whimwren_mcp_mtpe_validate",
+  clued_mtpe_owner_pin: "whimwren_mcp_mtpe_owner_pin",
+  clued_session_checkpoint: "whimwren_mcp_commit_checkpoint",
+  clued_search_context: "whimwren_mcp_search_context",
+  clued_read_log: "whimwren_mcp_read_log",
+  clued_import_log: "whimwren_mcp_import_log",
+  clued_audit_receipts: "whimwren_mcp_audit_receipts",
   ...projectRpcByTool,
   ...recordRpcByTool,
   ...informationFlowRpcByTool,
@@ -2191,7 +2191,7 @@ async function callRpc(
     : payload;
 
   if (!hasBindingTokenPrefix(token)) {
-    return await supabaseRequest(env, "/rest/v1/rpc/clued_oauth_call", {
+    return await supabaseRequest(env, "/rest/v1/rpc/whimwren_oauth_call", {
       method: "POST",
       userToken: token,
       body: JSON.stringify({ p_tool: name, p_input: transportPayload }),
@@ -2458,7 +2458,7 @@ async function callModelDomainTool(request: Request, env: ContinuityEnv,
           const details = error instanceof HttpError && error.details &&
             typeof error.details === "object" && !Array.isArray(error.details)
             ? error.details as Record<string, unknown> : null;
-          if (rpc === "clued_model_dataset_split_bootstrap_commit_candidate" &&
+          if (rpc === "whimwren_model_dataset_split_bootstrap_commit_candidate" &&
             error instanceof HttpError && error.status >= 400 && error.status < 500 &&
             (details?.code === "42501" || details?.code === "22023")) {
             throw new BootstrapExecutionDenied();
@@ -2844,7 +2844,7 @@ async function callWorkClaimsActive(request: Request, env: ContinuityEnv, scope:
   if (!token) throw new HttpError(401, "Authorize with Whimwren OAuth or a Whimwren Binding Token.");
   const input = { scope };
   if (!hasBindingTokenPrefix(token)) {
-    return await supabaseRequest(env, "/rest/v1/rpc/clued_oauth_call", {
+    return await supabaseRequest(env, "/rest/v1/rpc/whimwren_oauth_call", {
       method: "POST",
       userToken: token,
       body: JSON.stringify({ p_tool: WORK_CLAIMS_ACTIVE_OAUTH_TOOL, p_input: input }),
@@ -2885,7 +2885,7 @@ async function callAgentInboxSummary(request: Request, env: ContinuityEnv, input
   const token = bearerToken(request);
   if (!token) throw new HttpError(401, "Authorize with Whimwren OAuth or a Whimwren Binding Token.");
   if (!hasBindingTokenPrefix(token)) {
-    return await supabaseRequest(env, "/rest/v1/rpc/clued_oauth_call", {
+    return await supabaseRequest(env, "/rest/v1/rpc/whimwren_oauth_call", {
       method: "POST",
       userToken: token,
       body: JSON.stringify({ p_tool: AGENT_INBOX_SUMMARY_OAUTH_TOOL, p_input: input }),
@@ -3245,20 +3245,20 @@ async function handleRecordApi(request: Request, env: ContinuityEnv) {
     }
     validateRecordListInput(input);
     return json(
-      sanitizeCluedResult(await callUserRecordRpc(request, env, "clued_user_record_list", input), "clued_record_list"),
+      sanitizeCluedResult(await callUserRecordRpc(request, env, "whimwren_user_record_list", input), "clued_record_list"),
       200,
       corsHeaders(request),
     );
   }
   if (url.pathname === "/v1/records" && request.method === "POST") {
     const { input, receivedPayloadHash } = await parseCanonicalBody(request);
-    const result = await callUserRecordRpc(request, env, "clued_user_record_mutate", input, receivedPayloadHash);
+    const result = await callUserRecordRpc(request, env, "whimwren_user_record_mutate", input, receivedPayloadHash);
     return json(sanitizeCluedResult(result, "clued_record_mutate"), m1HttpStatus(result), corsHeaders(request));
   }
   const mutationRoutes: Record<string, UserRecordRpc> = {
-    "/v1/decisions/supersede": "clued_user_decision_supersede",
-    "/v1/evidence": "clued_user_evidence_ingest",
-    "/v1/events": "clued_user_event_append",
+    "/v1/decisions/supersede": "whimwren_user_decision_supersede",
+    "/v1/evidence": "whimwren_user_evidence_ingest",
+    "/v1/events": "whimwren_user_event_append",
     "/v1/export": "whimwren_user_canonical_export_v2",
   };
   const rpc = mutationRoutes[url.pathname];
@@ -3383,12 +3383,12 @@ async function handleInformationFlowApi(request: Request, env: ContinuityEnv) {
         input[key] = value;
       }
     }
-    const result = await callUserRecordRpc(request, env, "clued_user_intake_list", input);
+    const result = await callUserRecordRpc(request, env, "whimwren_user_intake_list", input);
     return json(result, 200, corsHeaders(request));
   }
   const routes: Record<string, UserInformationFlowRpc> = {
-    "/v1/intake": "clued_user_intake_submit",
-    "/v1/knowledge/candidates": "clued_user_knowledge_propose",
+    "/v1/intake": "whimwren_user_intake_submit",
+    "/v1/knowledge/candidates": "whimwren_user_knowledge_propose",
   };
   const rpc = routes[url.pathname];
   if (rpc && request.method === "POST") {
@@ -3403,7 +3403,7 @@ async function handleInformationFlowApi(request: Request, env: ContinuityEnv) {
       throw new HttpError(422, "candidate_id does not match the request path.");
     }
     // The path binds the candidate; the idempotency hash covers it server-side.
-    const result = await callUserRecordRpc(request, env, "clued_user_intake_withdraw",
+    const result = await callUserRecordRpc(request, env, "whimwren_user_intake_withdraw",
       { ...input, candidate_id: candidateAction.candidateId }, receivedPayloadHash);
     return json(result, informationFlowHttpStatus(result), corsHeaders(request));
   }
@@ -3416,7 +3416,7 @@ async function handleInformationFlowApi(request: Request, env: ContinuityEnv) {
     // Compile, or (Native only) revalidate a stored manifest with
     // {manifest_id}. The Worker only measures a compiled pack.
     const { input } = await parseCanonicalBody(request);
-    const measured = await measurePack(await callUserRecordRpc(request, env, "clued_user_context_pack", input));
+    const measured = await measurePack(await callUserRecordRpc(request, env, "whimwren_user_context_pack", input));
     return json(measured.result, measured.httpStatus ?? informationFlowHttpStatus(measured.result),
       corsHeaders(request));
   }

@@ -47,7 +47,7 @@ function fixture(options={}){
 const connection={id:"11111111-1111-4111-8111-111111111111",version:1,provider:"google-drive",state:"active",
  auth_mode:"account_policy",root_name:"Clued_資料中心",policy_active:true,actions:["inspect"],
  refresh_enabled:true,database_execution_enabled:true,profile_current:true,
- profile_version:1,root_folder_id:"synthetic-root",managed_root:"/clued-cloud/google-drive/synthetic-root",
+ profile_version:1,root_folder_id:"synthetic-root",managed_root:"/whimwren-cloud/google-drive/synthetic-root",
  created_by_clued:true,root_stopped:false,root_stop_generation:1,normal_use_enabled:true,
  physical_location:{status:"verified",source:"google_drive_metadata",root_name:"Physical folder (1)",path:"我的云端硬盘/Physical folder (1)"}};
 const normal={read_generation:1,disclosure_version:"synthetic-normal/1",provider_scope_profile:"normal",
@@ -146,7 +146,7 @@ async function ready(rows=[revoked]){const f=fixture();await f.settle();f.respon
 test("same-name roots show physical paths and exact Drive links; internal namespaces never become paths",async()=>{
  const f=await ready([revoked,{...revoked,id:"second",root_folder_id:"other-root",physical_location:{status:"unavailable",source:"google_drive_metadata"}}]);
  assert.match(f.text(),/Drive 位置：我的云端硬盘\/Physical folder \(1\)/);
- assert.match(f.text(),/Drive 当前名称与路径暂未核实/);assert.ok(!f.text().includes("/clued-cloud/"));
+ assert.match(f.text(),/Drive 当前名称与路径暂未核实/);assert.ok(!f.text().includes("/whimwren-cloud/"));
  assert.deepEqual(f.nodes().filter(n=>n.type==="a"&&n.props.href?.startsWith("https://drive.google.com/")).map(n=>n.props.href),[
  "https://drive.google.com/drive/folders/synthetic-root","https://drive.google.com/drive/folders/other-root"]);
 });

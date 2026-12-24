@@ -850,7 +850,8 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
       const projectId = uuid();
       const mergeTarget = uuid();
       for (const id of [projectId, mergeTarget]) {
-        assert.equal((await agent(tokenA, 'whimwren_project_mutate_v2', { operation: 'create', canonical_project_id: id,
+        assert.equal((await agent(tokenA, 'whimwren_project_mutate_v2', { operation: 'create', user_confirmed: true,
+        recognition: { confidence: 1, reason: 'Synthetic Owner-requested Project fixture', source: 'v2_explicit_create', source_refs: [] }, canonical_project_id: id,
           project_schema_version: 2, base_version: null, idempotency_key: uuid(), mutation: { name: `S3 project ${id}`,
             progress_status: 'active', aliases: [] } })).status, 'committed');
       }
@@ -1030,7 +1031,8 @@ test('Information Flow S3: promotion, markers and the two-step Native confirmati
     const cycleA = uuid();
     const cycleB = uuid();
     for (const id of [cycleA, cycleB]) {
-      assert.equal((await agent(tokenA, 'whimwren_project_mutate_v2', { operation: 'create', canonical_project_id: id,
+      assert.equal((await agent(tokenA, 'whimwren_project_mutate_v2', { operation: 'create', user_confirmed: true,
+        recognition: { confidence: 1, reason: 'Synthetic Owner-requested Project fixture', source: 'v2_explicit_create', source_refs: [] }, canonical_project_id: id,
         project_schema_version: 2, base_version: null, idempotency_key: uuid(), mutation: { name: `Cycle ${id}`,
           progress_status: 'active', aliases: [] } })).status, 'committed');
     }

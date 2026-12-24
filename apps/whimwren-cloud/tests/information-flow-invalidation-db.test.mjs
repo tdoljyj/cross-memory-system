@@ -382,7 +382,8 @@ test('Information Flow S5: lineage, Evidence withdrawal and invalidation fan-out
     };
     const project = async (name) => {
       const id = uuid();
-      const created = await agent(tokenA, 'whimwren_project_mutate_v2', { operation: 'create', canonical_project_id: id,
+      const created = await agent(tokenA, 'whimwren_project_mutate_v2', { operation: 'create', user_confirmed: true,
+        recognition: { confidence: 1, reason: 'Synthetic Owner-requested Project fixture', source: 'v2_explicit_create', source_refs: [] }, canonical_project_id: id,
         project_schema_version: 2, base_version: null, idempotency_key: key('proj'), mutation: { name: `S5 ${name}`,
           progress_status: 'active', aliases: [] } });
       assert.equal(created.status, 'committed', JSON.stringify(created));

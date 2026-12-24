@@ -1,6 +1,7 @@
 import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
+import { storageRootPrefix } from "./resource-center-storage-onboard-db.fixture.mjs";
 
 const sha = value => createHash("sha256").update(value).digest("hex");
 const LIST = "public.whimwren_storage_connections_v1";
@@ -169,14 +170,14 @@ export async function testStorageConnections(t, admin, server) {
     });
 
     await t.test("a root registered by Drive ID is named by its display name and has no managed_root (Decision 8d05e50a)", async () => {
-      // Only storage-page onboarding registers /clued-cloud/google-drive/<ID> (the admin path reserves it),
+      // Only storage-page onboarding registers <managed prefix>/google-drive/<ID> (the admin path reserves it),
       // so the fixture moves an ordinary root there with triggers bypassed.
       // Moved before the policy is activated, since the policy's scope digest covers the registered paths.
       const bypass = async (sql, values) => {
         await admin.query("set session_replication_role=replica");
         try { await admin.query(sql, values); } finally { await admin.query("set session_replication_role=origin"); }
       };
-      const created = await createRoot(), drivePath = `/clued-cloud/google-drive/${created.rootId}`;
+      const created = await createRoot(), drivePath = `${await storageRootPrefix(admin)}/google-drive/${created.rootId}`;
       await bypass("update whimwren_private.resource_center_profiles_v1 set managed_root=$2 where id=$1", [created.profile, drivePath]);
       await bypass("update whimwren_private.resource_center_artifacts_v1 set path=$2||substr(path,length($3)+1) where profile_id=$1 and path like $3||'%'",
         [created.profile, drivePath, created.root]);
