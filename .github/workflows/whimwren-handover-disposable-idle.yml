@@ -5,7 +5,7 @@ name: Whimwren disposable cancellation fixture
 on:
   pull_request:
     paths:
-      - '.github/workflows/clued-handover-disposable-idle.yml'
+      - '.github/workflows/whimwren-handover-disposable-idle.yml'
       - 'scripts/ci/clued-handover-external-*'
   workflow_dispatch:
     inputs:
@@ -52,11 +52,12 @@ jobs:
     needs: admission-gate
     if: >-
       needs.admission-gate.outputs.admitted == 'true' &&
-      ((github.event_name == 'pull_request' &&
-        github.event.pull_request.head.repo.full_name == github.repository &&
-        github.actor_id == '52366662' && github.triggering_actor == github.repository_owner) ||
-       (github.event_name == 'workflow_dispatch' &&
-        startsWith(github.ref, 'refs/heads/clued-handover-disposable-')))
+      (vars.WHIMWREN_HANDOVER_NATIVE617_ENABLED == 'true' &&
+       ((github.event_name == 'pull_request' &&
+         github.event.pull_request.head.repo.full_name == github.repository &&
+         github.actor_id == '52366662' && github.triggering_actor == github.repository_owner) ||
+        (github.event_name == 'workflow_dispatch' &&
+         startsWith(github.ref, 'refs/heads/clued-handover-disposable-'))))
     runs-on: [self-hosted, Linux, X64, whimwren, trust-internal, handover-native-task617-once]
     timeout-minutes: 45
     environment: whimwren-handover-source-only

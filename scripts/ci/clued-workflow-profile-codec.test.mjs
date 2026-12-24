@@ -209,7 +209,8 @@ test('all original sources and complete successors roundtrip without losing byte
   // B7：三个 native617 待审 Source（两个交接资格工作流与 native617 派发）改用 whimwren 标签，下面两个目录摘要随之重钉。
   // B7 第 3 步：native617 派发与交接资格工作流的主作业名改成 whimwren-*，下面两个目录摘要再重钉一次。
   // B7 第 3 步：两个交接工作流的显示名改成 Whimwren …、source-only 环境改成 whimwren-handover-source-only，两个目录摘要又重钉一次。
-  assert.equal(roleDefinitionDigest(original),'3e6252cdf6cfbfeedef03ed50ae656f80fd99f0af4a5eff2f370dd6beb950f16');
+  // B7 第 3 步：两个交接工作流的 PR 路径作业加 native617 开关（vars.WHIMWREN_HANDOVER_NATIVE617_ENABLED）、paths 改成现名，两个目录摘要再重钉一次。
+  assert.equal(roleDefinitionDigest(original),'ac59b3562046e909f6f74dea6683c0886941417979cddf33d1d3cf3b95996cd3');
   delete oldRoles.workflows[REQUIRED_TESTS_SOURCE.file];
   assert.deepEqual(oldRoles.workflows[WINDOWS].sources[WINDOWS_BLOB].map(role=>[role.job_id,role.definition_sha256]),
     [['ci-suites-windows','33451d0e5e3cc561d4b33ac2530087efe60b3e4f8f2c2db7382ce42d2a46b195']]);
@@ -225,7 +226,7 @@ test('all original sources and complete successors roundtrip without losing byte
     assert.ok(Array.isArray(oldRoles.workflows[file].sources[blob])&&oldRoles.workflows[file].sources[blob].length>0,file);
     delete oldRoles.workflows[file].sources[blob];
   }
-  assert.equal(roleDefinitionDigest(oldRoles),'6c084bb8d1e4ab7774944780fbc3cf9deed2fdf64eb675a9c66d4c592456bf2e');
+  assert.equal(roleDefinitionDigest(oldRoles),'add074618f13889a1e3c661e080687c6750ac29d221230d63b9c02d2b44c100b');
   assert.ok(Buffer.byteLength(text)<=WORKFLOW_PROFILES_MAX_BYTES);
   assert.notEqual(hash(text),hash(JSON.stringify(semantic,null,2)+'\n'),'disk Source identity changes');
   for(const {path,row,text:source} of sources(decoded)) {
