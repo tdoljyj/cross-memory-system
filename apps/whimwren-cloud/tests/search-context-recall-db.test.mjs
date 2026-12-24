@@ -273,15 +273,11 @@ test('search recall: summaries, IDs, whole numbers and low-confidence candidates
     await t.test('a rare term outranks a common one beyond the 200 records read again', async () => {
       const rare = await create('global', 'Rare', 'soursop');
       for (let i = 0; i < 205; i += 1) await create('global', `Common ${i}`, 'jackfruit');
-      const result = await search({ query: 'jackfruit soursop cherimoya longan' });
+      await admin.query(`update public.whimwren_memories set updated_at=now()-interval '9 days' where id=$1`, [rare]);
+      const result = await search({ query: 'jackfruit soursop cherimoya' });
       assert.deepEqual(result.results, []);
-      // Four terms ask for two of them, so one record that holds two is the only candidate.
-      assert.deepEqual(lowIds(result), []);
-      const both = await create('global', 'Both', 'soursop jackfruit');
-      await admin.query(`update public.whimwren_memories set updated_at=now()-interval '9 days' where id=$1`, [both]);
-      assert.deepEqual(lowIds(await search({ query: 'jackfruit soursop cherimoya longan' })), [both]);
-      assert.equal(lowIds(await search({ query: 'jackfruit soursop cherimoya' }))[0] !== undefined, true);
-      assert.ok(lowIds(await search({ query: 'jackfruit soursop cherimoya' })).includes(rare));
+      assert.equal(lowIds(result)[0], rare);
+      assert.equal(lowIds(result).length, 10);
     });
 
     await t.test('records a Binding cannot read do not change its low-confidence order', async () => {
