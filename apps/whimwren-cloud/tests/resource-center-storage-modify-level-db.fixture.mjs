@@ -5,9 +5,9 @@ import { createHash, randomUUID } from "node:crypto";
 const sha = value => createHash("sha256").update(value).digest("hex");
 const READ = "public.whimwren_storage_read_v1";
 const ACCESS = "public.whimwren_storage_read_access_v1";
-const DISCLOSURE = "clued.storage-read-disclosure/1";
+const DISCLOSURE = "whimwren.storage-read-disclosure/1";
 const CONTENT_DISCLOSURE = "clued.storage-modify-level-disclosure/1";
-const WRITE = "public.whimwren_storage_write_access_v1", MODIFY_DISCLOSURE = "clued.storage-modify-disclosure/1";
+const WRITE = "public.whimwren_storage_write_access_v1", MODIFY_DISCLOSURE = "whimwren.storage-modify-disclosure/1";
 
 // StorageFullCapability.v0.1 P3 part A at the database layer: the modify write
 // level, the policy replacement it performs, and the read access migration.
@@ -135,7 +135,7 @@ export async function testStorageModifyLevel(t, admin, server, user, decision) {
       assert.equal(done.status, "committed", JSON.stringify(done));
       const after = await active();
       assert.notEqual(after.id, before.id);
-      assert.equal(after.scope_contract, "clued.storage-account-scope/3");
+      assert.equal(after.scope_contract, "whimwren.storage-account-scope/3");
       assert.deepEqual(after.actions, ["inspect", "create_file", "create_topic", "modify"]);
       assert.equal(after.policy_generation, before.policy_generation + 1);
       assert.equal(after.auth_generation, before.auth_generation + 1);
@@ -174,7 +174,7 @@ export async function testStorageModifyLevel(t, admin, server, user, decision) {
       assert.equal(off.status, "committed");
       const after = await active();
       assert.deepEqual(after.actions, ["inspect", "create_file", "create_topic"]);
-      assert.equal(after.scope_contract, "clued.storage-account-scope/3", "a /3 policy without modify is still /3");
+      assert.equal(after.scope_contract, "whimwren.storage-account-scope/3", "a /3 policy without modify is still /3");
       assert.equal(after.policy_generation, before.policy_generation + 1);
       assert.equal((await evaluate(client, "create_topic")).policy_id, after.id);
       await assert.rejects(evaluate(client, "modify"), /storage_policy_denied/);

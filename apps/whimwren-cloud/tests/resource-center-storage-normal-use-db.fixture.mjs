@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 const sha = value => createHash("sha256").update(value).digest("hex");
-const NORMAL_DISCLOSURE = "clued.storage-normal-use-disclosure/1";
-const READ_DISCLOSURE = "clued.storage-read-disclosure/1";
+const NORMAL_DISCLOSURE = "whimwren.storage-normal-use-disclosure/1";
+const READ_DISCLOSURE = "whimwren.storage-read-disclosure/1";
 
 // StorageNormalUse.v0.1 N1a at the database layer: re-consent of an EXISTING
 // account-policy connection to the normal scope set, the outermost OAuth
@@ -331,7 +331,7 @@ export async function testStorageNormalUse(t, admin, server, user, decision) {
 
     // StorageFullCapability P7 (Decisions 746fd078, 6dc1cf20).
     await t.test("full scope: an upgrade binds the full-scope disclosure, records what Google granted, and full counts as normal", async () => {
-      const FULL = "clued.storage-full-scope-disclosure/1";
+      const FULL = "whimwren.storage-full-scope-disclosure/1";
       const described = await oauth({ action: "describe", connection_id: connection });
       const base = { action: "prepare", connection_id: connection, connection_version: described.connection_version, verifier_envelope: envelope("V") };
       for (const bad of [{ requested_scope_profile: "full" }, { full_scope: { disclosure_version: FULL } },
