@@ -189,13 +189,13 @@ const REGISTERED_PRE_BOOTSTRAP = [
     "file": "gitleaks.yml",
     "job": "gitleaks-trusted-self-hosted",
     "lifecycle": "native-scan-permission-runner-temp-v1",
-    "workflow_sha256": "116e6b201e30251b0f702ff4416dcfd015d2b311cbd2f000cdcd3e81e6d29966",
-    "definition_sha256": "e96e5406c618bd6ac0a719f999c96cb02b85545c75cd62b9001a901f3486d491",
+    "workflow_sha256": "8f26f68167abfc8310180d63ce5e50dab1a373550ca91b60ccd7b5d00813e740",
+    "definition_sha256": "3fe6c6fc2147f36b7abb327c0aebeaa3f9539a59ce90476306e8f7787d63259d",
     "guardIndex": 1,
     "bootstrapIndex": 2,
-    "guard_step_sha256": "2b75bae673d4a9d1d06f785c3fdc527686b68241f65a6873d80acd0330ff2232",
+    "guard_step_sha256": "b0077e02ed3891f020e69c880d2dcfdc1f593ee354ec4303350ca23157f4aa95",
     "closure": {
-      "scripts/ci/clued-scan-start.mjs": "02eea1acaecc39ec179ac4201246509152dbf7bb7119687fb7cf640fb86146e1"
+      "scripts/ci/clued-scan-start.mjs": "4e613040bf432bbf15606ecae89faf2d36020786d201c14710362e527f57b118"
     },
     "lifecycle_effect": "fixed_RUNNER_TEMP_clued_scan_start_source_CreateNew_plus_original_Native_once_HTTP_burn",
     "conditional_checkout_implied_by_guard": false
@@ -204,13 +204,13 @@ const REGISTERED_PRE_BOOTSTRAP = [
     "file": "trivy.yml",
     "job": "trivy-trusted-self-hosted",
     "lifecycle": "native-scan-permission-runner-temp-v1",
-    "workflow_sha256": "ef85f4ad53e75d2105c1892600b83b8b70b198dc1518ff856ba53fb6c4053ccb",
-    "definition_sha256": "9648c3561d8c5bc0835190f5dbb201f9dcc69d6dc6f6e2f04ab77b003fe17192",
+    "workflow_sha256": "56ae1b34169c34bad38eb8014fdc040cc73f6614c19c66ffa91de7399eda011c",
+    "definition_sha256": "14669a552d28a47dee3bdc6da8bed8092bc28af843576393d142c7eed63a60fb",
     "guardIndex": 1,
     "bootstrapIndex": 2,
-    "guard_step_sha256": "2b75bae673d4a9d1d06f785c3fdc527686b68241f65a6873d80acd0330ff2232",
+    "guard_step_sha256": "b0077e02ed3891f020e69c880d2dcfdc1f593ee354ec4303350ca23157f4aa95",
     "closure": {
-      "scripts/ci/clued-scan-start.mjs": "02eea1acaecc39ec179ac4201246509152dbf7bb7119687fb7cf640fb86146e1"
+      "scripts/ci/clued-scan-start.mjs": "4e613040bf432bbf15606ecae89faf2d36020786d201c14710362e527f57b118"
     },
     "lifecycle_effect": "fixed_RUNNER_TEMP_clued_scan_start_source_CreateNew_plus_original_Native_once_HTTP_burn",
     "conditional_checkout_implied_by_guard": false

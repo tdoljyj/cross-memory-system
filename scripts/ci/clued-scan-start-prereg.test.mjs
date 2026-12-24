@@ -163,7 +163,8 @@ const node22Rename = text => text.replaceAll("&& 'clued-cloud-node22-install' ||
 const node22Unrename = text => text.replaceAll("&& 'whimwren-cloud-node22-install' || 'whimwren-cloud-node22-install-",
   "&& 'clued-cloud-node22-install' || 'clued-cloud-node22-install-");
 // Whimwren 改名 B7 第 3 步（预登记）：gitleaks / trivy 扫描许可步骤里 clued-scan-start.mjs 的 sha256 钉住值换成读取方改名
-// （只认 App 5368905 的 whimwren-work-admission）那一版的字节，别的字节不变。先登记这一版，读取方 PR 再装上它；盘上文件此时仍是前一版。
+// （只认 App 5368905 的 whimwren-work-admission）那一版的字节，别的字节不变。先登记这一版，读取方 PR 再装上它。
+// 读取方 PR 已装上：盘上文件就是这一版；往前比对的各段先把钉住值还原成它的前一版。
 const B7_STEP3_SCAN_START = { old: '02eea1acaecc39ec179ac4201246509152dbf7bb7119687fb7cf640fb86146e1',
   new: '4e613040bf432bbf15606ecae89faf2d36020786d201c14710362e527f57b118', rows: [
     { file: '.github/workflows/gitleaks.yml', before: '6441fc32b084002de697415ea8343af07816c929',
@@ -174,8 +175,11 @@ const B7_STEP3_SCAN_START = { old: '02eea1acaecc39ec179ac4201246509152dbf7bb7119
       roles: [['trivy-trusted-self-hosted', '26234638a1899a84b554e69665d78d4c3b878802837cfa8782419fde1b535f0b']] }] };
 const scanStartRepin = text => text.replace(`echo "${B7_STEP3_SCAN_START.old}  $RUNNER_TEMP/clued-scan-start.mjs"`,
   `echo "${B7_STEP3_SCAN_START.new}  $RUNNER_TEMP/clued-scan-start.mjs"`);
+const scanStartUnpin = text => text.replace(`echo "${B7_STEP3_SCAN_START.new}  $RUNNER_TEMP/clued-scan-start.mjs"`,
+  `echo "${B7_STEP3_SCAN_START.old}  $RUNNER_TEMP/clued-scan-start.mjs"`);
+const scanStartRepinned = file => B7_STEP3_SCAN_START.rows.some(row => row.file === file);
 const readDisk = file => { const text = fs.readFileSync(new URL(file, ROOT), 'utf8');
-  return file === B7_STEP3_NODE22.file ? node22Unrename(text) : text; };
+  return file === B7_STEP3_NODE22.file ? node22Unrename(text) : scanStartRepinned(file) ? scanStartUnpin(text) : text; };
 const step3Unrename = text => B7_STEP3_JOB_NAMES.reduce((t, row) => t.replace(`\n    name: ${row.newName}\n`, `\n    name: ${row.oldName}\n`), text);
 const readPreStep3 = file => step3Unrename(envUnrename(file, readDisk(file)));
 // The workflow on disk as it was before B7 moved it to the whimwren label (the history blocks below bind to these bytes).
@@ -372,12 +376,14 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
     profileBefore.workflows[row.file].accepted_sources = profileBefore.workflows[row.file].accepted_sources.filter(x => x.workflow_blob !== row.after);
     delete rolesBefore.workflows[row.file].sources[row.after];
   }
-  // Whimwren 改名 B7 第 3 步（预登记）：gitleaks / trivy 的 scan-start 钉住值换新版，从登记文本重编译，等于盘上文件只换那一个
+  // Whimwren 改名 B7 第 3 步：gitleaks / trivy 的 scan-start 钉住值换新版，已在盘上；从登记文本重编译，等于前一版只换那一个
   // sha256；FullRole 带完整定义（普通 CI 后继），先剥掉。
   for (const row of B7_STEP3_SCAN_START.rows) {
-    const installed = fs.readFileSync(new URL(row.file, ROOT), 'utf8');
-    assert.equal(workflowBlob(installed), row.before, `${row.file} is still its installed predecessor`);
+    const disk = fs.readFileSync(new URL(row.file, ROOT), 'utf8'), installed = scanStartUnpin(disk);
+    assert.equal(workflowBlob(disk), row.after, `${row.file} is the preregistered repin`);
+    assert.equal(workflowBlob(installed), row.before, `${row.file} restores to its predecessor`);
     const text = source(row.file, row.after);
+    assert.equal(text, disk, row.file);
     assert.equal(workflowBlob(text), row.after, row.file); assert.equal(sha256Hex(text), row.sha256, row.file);
     assert.equal(text, scanStartRepin(installed), `${row.file} differs from its predecessor only in the scan-start pin`);
     assert.notEqual(text, installed, row.file); assert.equal(text.includes(B7_STEP3_SCAN_START.old), false, row.file);
@@ -555,7 +561,7 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
     profileBefore.workflows[row.file].accepted_sources = records.filter(x => x.workflow_blob !== row.after);
     assert.equal(Object.hasOwn(rolesBefore.workflows[row.file].sources, row.after), true);
     delete rolesBefore.workflows[row.file].sources[row.after];
-    const active = fs.readFileSync(new URL(row.file, ROOT), 'utf8');
+    const active = readDisk(row.file);
     const current=row.file===HISTORY_732.file?{after:HISTORY_732.candidate_blob,sha256:HISTORY_732.candidate_sha256}:row;
     assert.equal(workflowBlob(active), current.after, 'the candidate switches only to an exact preregistered Source');
     assert.equal(sha256Hex(active), current.sha256);
