@@ -185,8 +185,8 @@ test('global-scope record and Event changes invalidate and rebuild both Global p
     // Project-scoped changes keep their existing invalidation of both projections.
     const projectId = uuid();
     assert.equal((await rpc(hostToken, 'whimwren_project_mutate_v2', {
-      operation: 'create', canonical_project_id: projectId, project_schema_version: 2,
-      recognition: { confidence: 1, reason: 'Explicit synthetic Project fixture', source: 'v2_agent_recognition', source_refs: [] },
+      operation: 'create', user_confirmed: true, canonical_project_id: projectId, project_schema_version: 2,
+      recognition: { confidence: 1, reason: 'Explicit synthetic Project fixture', source: 'v2_explicit_create', source_refs: [] },
       idempotency_key: uuid(),
       mutation: { name: 'Scoped', progress_status: 'active' },
     })).status, 'committed');
