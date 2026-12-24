@@ -117,7 +117,9 @@ export async function planControlSourcePins(root=DEFAULT_ROOT,{base}={}){
   const old=descriptor(before);
   let policy;try{policy=JSON.parse(git(root,['show',`${base}:${MECHANICAL_POLICY}`]));}catch{refuse('trusted mechanical policy invalid');}
   const mechanical=controlSourceMechanicalFiles(policy,old.value.implementation_blobs);
-  for(const name of [CONTROL_SOURCE_MODULE,CONTROL_SOURCE_REGISTRY,PROFILE,...mechanical])assertBaseMode(root,base,name);
+  // A pinned module the candidate deleted (External2 retirement) has no file to track: its pin stays historical.
+  const present=name=>git(root,['ls-files','-z','--',name])!=='';
+  for(const name of [CONTROL_SOURCE_MODULE,CONTROL_SOURCE_REGISTRY,PROFILE,...mechanical.filter(present)])assertBaseMode(root,base,name);
   const source=readPlain(root,CONTROL_SOURCE_MODULE),registered=readPlain(root,CONTROL_SOURCE_REGISTRY);
   const d=descriptor(source),registry=JSON.parse(registered);
   if(!isDeepStrictEqual(projectedDescriptor(d.value,mechanical),projectedDescriptor(old.value,mechanical)))refuse('frozen descriptor changed beyond mechanical pins');
@@ -131,9 +133,13 @@ export async function planControlSourcePins(root=DEFAULT_ROOT,{base}={}){
   ensureVersionManifest(manifest,CONTROL_SOURCE_MODULE,source);
   const next=structuredClone(d.value),changes=[];
   for(const name of mechanical){
-    const expected=old.value.implementation_blobs[name],current=readPlain(root,name),actual=blob(current);
-    const candidate=d.value.implementation_blobs[name];
+    const expected=old.value.implementation_blobs[name],candidate=d.value.implementation_blobs[name];
     let derived=expected;
+    if(!present(name)){
+      if(candidate!==expected)refuse(`candidate pin is neither trusted nor derived: ${name}`);
+      next.implementation_blobs[name]=expected;continue;
+    }
+    const current=readPlain(root,name),actual=blob(current);
     // A pin equal to the file's blob at the trusted base tracks that file; any
     // other pin is a historical snapshot and never moves. A tracking pin moves
     // only with a version-marker change; any other edit leaves it as it was, so
