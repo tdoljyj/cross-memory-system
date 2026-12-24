@@ -26,7 +26,7 @@ const appRequire = createRequire(new URL('package.json', cloud));
 const repositoryId = 12345;
 const appId = 5368905;
 const policyVersion = 'slice-7-drill';
-const checkName = 'kooyumi-work-admission';
+const checkName = 'whimwren-work-admission';
 const paths = ['work/ci-scheduling-fixture/s7.mjs'];
 const leaseOf = ({ work_key, generation, lease_version }) => ({ work_key, generation, lease_version });
 export const batchOf = ({ batchId, generation }) => ({ batchId, generation });
