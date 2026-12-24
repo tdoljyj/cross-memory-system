@@ -304,6 +304,24 @@ test('search recall: summaries, IDs, whole numbers and low-confidence candidates
       assert.deepEqual(recordIds(await search({ query: 'fig' })), [short]);
     });
 
+    await t.test('a search without a match reads a bounded number of records (Task 2b8ee046)', async () => {
+      const best = await create('global', 'Two terms', 'breadfruit sapodilla');
+      for (let i = 0; i < 900; i += 1) await create('global', `Near ${i}`, 'breadfruit');
+      await gateway.query('begin');
+      // Without sequential scans every record read by id is one index lookup.
+      await gateway.query('discard plans');
+      await gateway.query('set local enable_seqscan=off');
+      const fetched = async () => Number((await gateway.query(`select sum(pg_stat_get_xact_numscans(indexrelid)) n
+        from pg_index where indrelid='public.whimwren_memories'::regclass`)).rows[0].n);
+      const start = await fetched();
+      const result = await search({ query: 'breadfruit sapodilla feijoa cupuacu ackee' });
+      const read = await fetched() - start;
+      await gateway.query('commit');
+      assert.deepEqual(result.results, []);
+      assert.deepEqual(lowIds(result).slice(0, 1), [best]);
+      assert.ok(read > 0 && read < 600, `${read} record reads for 901 near texts`);
+    });
+
     await t.test('records a Binding cannot read do not change its low-confidence order', async () => {
       const query = 'kumquat persimmon durian';
       const older = await create(scope, 'Older', 'kumquat');

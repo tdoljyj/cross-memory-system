@@ -21,7 +21,8 @@ export const SCOPE_MIGRATIONS = [SCOPE_READ_MIGRATION, '20261223210000_scope_nam
 // Task 804b6c51 rewrites the search body step 1 installs, so it is held back with it and applied right after.
 // The merge read scope and the recall migration edit the function it leaves, so all three wait together, in this order.
 export const SEARCH_MIGRATIONS = ['20261223200000_search_context_text_first_v1.sql',
-  '20261224221000_project_merge_read_scope_v1.sql', '20261224224000_search_context_recall_v1.sql'];
+  '20261224221000_project_merge_read_scope_v1.sql', '20261224224000_search_context_recall_v1.sql',
+  '20261224233000_search_near_bound_v1.sql'];
 export const CI_SIGNATURES = [
   'whimwren_owner_grant_admission_door_v1(text,jsonb)', 'whimwren_owner_grant_door_consume_v1(text,jsonb)',
   'whimwren_work_verify_v1(text,jsonb)', 'whimwren_work_claim_adopt_v1(text,jsonb)',
