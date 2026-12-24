@@ -338,7 +338,7 @@ test("reading bodies is a separate toggle with its own disclosure, and stopping 
     content_disclosure_version:"whimwren.storage-read-content-disclosure/1",classes});
   assert.match(f.text(),/Agent 读正文：未配置允许/);
   f.button("允许 Agent 读正文").props.onClick();await f.settle();
-  assert.match(f.prompts.at(-1),/由 Clued 创建的文本文件正文/);assert.match(f.prompts.at(-1),/发送给该 Agent 所用的模型服务/);
+  assert.match(f.prompts.at(-1),/由 Whimwren 创建的文本文件正文/);assert.match(f.prompts.at(-1),/发送给该 Agent 所用的模型服务/);
   assert.deepEqual(JSON.parse(f.request("/v1/storage/read-access","set_classes").init.body),{action:"set_classes",connection_id:active.id,classes:["read","read_content"],
     base_generation:2,disclosure_version:"whimwren.storage-read-content-disclosure/1",idempotency_key:"fixture-id"});
   f.respond(f.pending("/v1/storage/read-access","set_classes"),{status:"committed",receipt_id:"fixture-content-receipt"});await f.settle();
@@ -356,7 +356,7 @@ test("rename and move is its own write-level toggle; it replaces the policy and 
   assert.match(f.text(),/Agent 改名和移动文件：未配置允许/);
   const allow=f.button("允许 Agent 改名和移动文件");allow.props.onClick();allow.props.onClick();await f.settle();
   assert.equal(f.featureCalls().length,5);
-  assert.match(f.prompts.at(-1),/由 Clued 创建的文件/);assert.match(f.prompts.at(-1),/尚未开始的排队任务会被取消/);
+  assert.match(f.prompts.at(-1),/由 Whimwren 创建的文件/);assert.match(f.prompts.at(-1),/尚未开始的排队任务会被取消/);
   assert.equal(f.request("/v1/storage/write-access","set_classes").url,"/v1/storage/write-access");
   assert.deepEqual(JSON.parse(f.request("/v1/storage/write-access","set_classes").init.body),{action:"set_classes",connection_id:active.id,classes:["modify"],
     base_generation:1,disclosure_version:"whimwren.storage-modify-disclosure/1",idempotency_key:"fixture-id"});
@@ -509,7 +509,7 @@ test("normal use with a normal credential is one native CAS mutation under the v
   const on=f.button("开启读取与搜索");on.props.onClick();on.props.onClick();await f.settle();
   assert.equal(f.featureCalls().length,5);
   assert.match(f.prompts.at(-1),/读取「Clued_资料中心」内的全部文件，包括你手动上传的文件/);
-  assert.match(f.prompts.at(-1),/查看你 Google 云端硬盘中的所有文件/);assert.match(f.prompts.at(-1),/这个限制由 Clued 保证，不由 Google 保证/);
+  assert.match(f.prompts.at(-1),/查看你 Google 云端硬盘中的所有文件/);assert.match(f.prompts.at(-1),/这个限制由 Whimwren 保证，不由 Google 保证/);
   assert.equal(f.prompts.at(-1).includes("前往 Google 授权页面"),false);
   assert.deepEqual(JSON.parse(f.request("/v1/storage/normal-use","enable").init.body),{action:"enable",connection_id:active.id,base_generation:1,
     disclosure_version:"whimwren.storage-normal-use-disclosure/1",idempotency_key:"fixture-id"});
@@ -569,7 +569,7 @@ test("managing existing files: one button starts Google re-consent with the full
   f.button("允许纳管已有文件").props.onClick();await f.settle();
   const prompt=f.prompts.at(-1);
   assert.match(prompt,/“纳管”「Clued_资料中心」里你自己拥有的已有文件和文件夹：一次一个，只登记、不改动/);
-  assert.match(prompt,/查看、修改、创建和删除你 Google 云端硬盘中的所有文件/);assert.match(prompt,/这个限制由 Clued 保证，不由 Google 保证/);
+  assert.match(prompt,/查看、修改、创建和删除你 Google 云端硬盘中的所有文件/);assert.match(prompt,/这个限制由 Whimwren 保证，不由 Google 保证/);
   assert.match(prompt,/整个云端硬盘都可能被读取或改写/);assert.match(prompt,/第三方应用和服务/);assert.match(prompt,/前往 Google 授权页面/);
   assert.equal(prompt.includes("撤回全部文件读取授权"),false,"never points to a control that does not exist");
   assert.equal(f.request("/v1/storage/google/start",null).url,"/v1/storage/google/start");
