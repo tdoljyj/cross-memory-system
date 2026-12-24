@@ -1,5 +1,6 @@
-// B8 新旧并存（Whimwren 改名）：资源中心读侧对 clued.<名> 和 whimwren.<名> 两种协议标识都认，写侧仍写旧名。
-// 这里测共用的判断函数和两个不经网络就能测的读侧（每日任务账本、恢复日志）。
+// B8 新旧并存（Whimwren 改名）：资源中心读侧对 clued.<名> 和 whimwren.<名> 两种协议标识都认；发给云端的请求写新名，
+// 本机日志仍写旧名。这里测共用的判断函数、两个不经网络就能测的读侧（每日任务账本、恢复日志），以及用假网络测的
+// 写入客户端和续签请求。
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -9,6 +10,8 @@ import { test } from 'node:test';
 import { contractIdVariants, isContractId } from '../kernel/policy/resource-center-contract-ids.mjs';
 import { parseDailyLedger } from '../kernel/host/resource-center-daily-job.mjs';
 import { createResourceCenterProviderAttemptStore, createResourceCenterRecoveryStore } from '../kernel/host/resource-center-recovery-store.mjs';
+import { createResourceCenterWriteClient } from '../kernel/host/resource-center-write-client.mjs';
+import { callRenewal } from '../kernel/host/resource-center-renewal.mjs';
 
 const UUID_ONE = ['0f8fad5b', 'd9cb', '469f', 'a165', '70867728950e'].join('-');
 const UUID_TWO = UUID_ONE.replace(/^0/, '2');
@@ -60,4 +63,47 @@ test('recovery journal keeps and reads tickets under either brand prefix', async
   assert.equal(written.provider_attempt.contract, 'whimwren.resource-center-provider-attempt/1');
   await assert.rejects(attemptStore.persist_provider_attempt({ ...attempt, intent_id: other, contract: 'other.resource-center-provider-attempt/1' }),
     /RESOURCE_CENTER_PROVIDER_ATTEMPT_INVALID/);
+});
+
+test('writer client sends whimwren ids and reads its reply under either spelling', async () => {
+  let replyContract;
+  const sent = [];
+  const client = createResourceCenterWriteClient({
+    endpoint: 'https://whimwren.example/v1/resource-center/write', binding_token: `clued_rcw_${'b'.repeat(40)}`,
+    resolve_provider_identity: async () => ({ destination_parent_id: 'parent' }), verify_postcondition: async () => ({}),
+    persist_recovery: async () => {},
+    fetch: async (_url, options) => {
+      const body = JSON.parse(options.body);
+      sent.push(body);
+      return Response.json({ ...body, contract: replyContract, outcome: { status: 'committed', receipt_id: 'r' } });
+    },
+  });
+  const ticket = { contract: 'whimwren.resource-center-recovery/1', request_key: UUID_ONE, request_sha256: SHA };
+  for (const contract of ['clued.resource-center-write/1', 'whimwren.resource-center-write/1']) {
+    replyContract = contract;
+    assert.equal((await client.inspect_recovery(ticket)).status, 'committed');
+  }
+  for (const contract of ['other.resource-center-write/1', 'whimwren.resource-center-write/2', undefined]) {
+    replyContract = contract;
+    await assert.rejects(client.inspect_recovery(ticket), /RESOURCE_CENTER_WRITER_RESPONSE_MISMATCH/);
+  }
+  assert.ok(sent.length === 5 && sent.every(body => body.contract === 'whimwren.resource-center-write/1'));
+
+  // prepare names the authority request it is bound to in the new spelling too.
+  replyContract = 'whimwren.resource-center-write/1';
+  sent.length = 0;
+  await assert.rejects(client.prepare_write({ profile: { profile_id: 'p', profile_version: '1' },
+    mutation: { operation: 'create', destination_path: 'a/b' }, binding: { request_sha256: SHA } }), /RESOURCE_CENTER_RESERVATION_DENIED/);
+  assert.equal(sent[0].request.action, 'prepare');
+  assert.equal(sent[0].request.authority_request.contract, 'whimwren.resource-center-authority/1');
+});
+
+test('renewal request is sent as whimwren.resource-center-renewal/1', async () => {
+  const request = { action: 'status', request_id: UUID_ONE };
+  let body;
+  await callRenewal(`clued_rcr_${'a'.repeat(64)}`, request, async (_url, options) => {
+    body = JSON.parse(options.body);
+    return Response.json({ status: 'active' });
+  });
+  assert.deepEqual(body, { contract: 'whimwren.resource-center-renewal/1', request });
 });
