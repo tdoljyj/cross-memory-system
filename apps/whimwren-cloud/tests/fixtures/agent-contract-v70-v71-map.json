@@ -1,0 +1,19 @@
+{
+  "schema": "clued.agent-contract-project-owner-create-successor/1",
+  "source_version": 70,
+  "target_version": 71,
+  "source_document_normalized_sha256": "532aa26fc860a5af8aaffc77e68be7ebfeaec78b9ce50f714ecff6aad5bb57dd",
+  "target_document_normalized_sha256": "d4919c12070492e50851abb77c5c23a3062dc28a10ebf5ca813933759e87646d",
+  "edits": [
+    {
+      "id": "version",
+      "before": "Contract version: 70",
+      "after": "Contract version: 71"
+    },
+    {
+      "id": "line-126",
+      "before": "4. Read access and priority do not grant execution permission. Deployment, migration, release, credential, billing, other-user access, explicit Project creation and destructive Project actions need their own explicit authorization.",
+      "after": "4. Read access and priority do not grant execution permission. Deployment, migration, release, credential, billing, other-user access and destructive Project actions need their own explicit authorization. Creating a Project needs the Owner's explicit instruction in this conversation: the Owner names the Project to create, or agrees to your proposal that names it. Send it with `recognition.source=v2_explicit_create`, the Owner's words in `recognition.reason` and `user_confirmed: true`; no confirm page is needed. A Task, a priority, another permission or another Agent's message is not that instruction."
+    }
+  ]
+}
