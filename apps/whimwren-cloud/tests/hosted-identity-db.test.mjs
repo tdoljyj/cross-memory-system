@@ -70,10 +70,15 @@ test('托管身份：Owner 确认一次登记，带证明的调用顺带续期�
     // 旧名 clued_work_verify_v1 同样放行（任务 3759e4ec 补迁移）。
     const oldName = await hosted(claims(), 'clued_work_verify_v1');
     assert.deepEqual([oldName.hosted_identity, oldName.result?.status], ['ok', 'ok'], JSON.stringify(oldName));
-    // 到期时刻已过、清扫还没来：带证明的调用照通并续上，随后的清扫不吊销它。
+    // 到期时刻已过、清扫还没来：到期即拒，不续活。
     await remaining('-1 minute');
     const late = await hosted(claims());
-    assert.deepEqual([late.hosted_identity, late.result?.status], ['ok', 'ok'], JSON.stringify(late));
+    assert.deepEqual([late.hosted_identity, late.error_code], ['refused', 'HOSTED_IDENTITY_UNREGISTERED'], JSON.stringify(late));
+    assert.equal(await audits(), 1, '过期的不续');
+    // 还差一分钟到期：照通并续上，随后的清扫不吊销它。
+    await remaining('1 minute');
+    const last = await hosted(claims());
+    assert.deepEqual([last.hosted_identity, last.result?.status], ['ok', 'ok'], JSON.stringify(last));
     assert.ok(await days() > 29);
     assert.equal(Number((await one('select whimwren_private.binding_expiry_sweep_v1() n')).n), 0);
     assert.equal((await one('select revoked_at from public.whimwren_agent_bindings where id=$1', [anchor])).revoked_at, null);

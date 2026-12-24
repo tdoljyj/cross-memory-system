@@ -1,7 +1,7 @@
 # Candidate External2 idle Source; no App/PG/Clued secret, no readonly-purpose inheritance.
 # A PR that edits this file has its first attempt refused by the runner hook (hosted admission
 # lands after the hook reads); the hosted train's hostedGateRerun re-runs it once admitted.
-name: Clued disposable cancellation fixture
+name: Whimwren disposable cancellation fixture
 on:
   pull_request:
     paths:
@@ -59,7 +59,7 @@ jobs:
         startsWith(github.ref, 'refs/heads/clued-handover-disposable-')))
     runs-on: [self-hosted, Linux, X64, whimwren, trust-internal, handover-native-task617-once]
     timeout-minutes: 45
-    environment: clued-handover-source-only
+    environment: whimwren-handover-source-only
     permissions:
       contents: read
     steps:

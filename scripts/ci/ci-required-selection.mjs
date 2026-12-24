@@ -149,7 +149,7 @@ const AUTHORIZATION_DB_TESTS = [
   'owner-grants-resident-upgrade-door-db', 'owner-grants-fleet-accept-door-db', 'owner-confirm-auto-approve-db', 'owner-grants-scope-db', 'owner-notify-db', 'owner-request-bundles-db', 'priority-projection-db', 'production-release-door-flow-db',
   'project-board-db', 'project-invitations-db', 'project-owner-create-db',
   'project-list-authorization-db', 'projection-refresh-pipeline-db', 'record-update-field-merge-db', 'resource-center-authority-db',
-  'migration-size-gate-db', 'resume-constraint-index-db', 'retention-ci-trace-db', 'retention-classes-db', 'retention-receipts-db', 'retention-sweep-db', 'search-context-cross-scope-db', 'search-context-rereview-db', 'session-context-from-token-db',
+  'migration-size-gate-db', 'resume-constraint-index-db', 'retention-ci-trace-db', 'retention-classes-db', 'retention-receipts-db', 'retention-sweep-db', 'storage-compact-db', 'search-context-cross-scope-db', 'search-context-rereview-db', 'session-context-from-token-db',
   'task-dependency-guard-db', 'work-claim-exemptions-db', 'work-claims-acceptance-db', 'work-claims-binding-roles-db', 'work-claims-ci-metering-db',
   'work-claims-continuation-db', 'work-claims-hardening-db', 'work-claims-main-merge-db', 'work-claims-multi-copy-db', 'work-claims-reject-receipts-db', 'work-claims-owner-grants-db', 'work-claims-rate-buckets-db',
   'work-claims-resource-kinds-db', 'worker-gateway-db', 'worker-gateway-request-context-db',
@@ -186,6 +186,7 @@ const AUTHORIZATION_DB_TESTS = [
   'ci-admission-handover-db', 'owner-auto-approve-db',
   // 个人资料的读取：列表、搜索、开始会话、续期，日志与历史按当前范围判断（7d3fccaf）。
   'scope-profile-read-db',
+  'scope-profile-write-db',
   // 范围显示名：数据库与页面同名，印记查询认个人资料，改名不改授权条目（7d3fccaf）。
   'scope-names-db',
 ].map((name) => `apps/clued-cloud/tests/${name}.test.mjs`);
@@ -212,6 +213,8 @@ const MIGRATION_DB_TEST_INPUTS = ['apps/clued-cloud/tests/cluster-cleanup.mjs', 
   // imports (projection-postflight.mjs) select production-schema too.
   'apps/clued-cloud/scripts/issuer-provision.mjs', 'apps/clued-cloud/scripts/projection-postflight.mjs',
   'apps/clued-cloud/scripts/release-migration-compat.mjs',
+  // storage-compact-db.test.mjs runs the capacity gate, which reads SQL through sql-tokens.mjs.
+  'apps/clued-cloud/scripts/migration-size-gate.mjs', 'scripts/ci/sql-tokens.mjs',
   'scripts/ci/clued-independent-publication-identity.mjs', 'scripts/ci/merge-admission-clock-source.mjs',
   'scripts/ci/merge-admission-measurement-history.mjs', 'work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs',
   'work/actions-hosted-migration/independent-ci-v1/src/proof.mjs', 'work/actions-hosted-migration/independent-ci-v1/src/queue.mjs',

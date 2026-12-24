@@ -220,7 +220,14 @@ test('A4 I9 conflict isolation: actual PostgreSQL migration and scoped receipts'
   });
   await t.test('all API roles are denied direct sweep, guards and isolation data',async()=>{
    await assertGatewayCloseoutBoundary(db);
-   assert.equal((await db.query("select count(*)::int n from cron.job where jobname='clued-storage-i9-conflict' and active and schedule='* * * * *' and command='select whimwren_private.storage_conflict_sweep_v1()'")).rows[0].n,1,'DB scheduler registration is mandatory and exact');
+   // 任务 a1710ee1：四条旧作业都是每 10 分钟、分钟错开，每个作业名恰好一行。
+   const jobs=(await db.query("select jobname,schedule,command from cron.job where jobname in ('clued-ci-lease-sweep','clued-ci-admission-failover','clued-binding-expiry-sweep','clued-storage-i9-conflict') and active order by schedule")).rows;
+   assert.deepEqual(jobs.map(j=>[j.jobname,j.schedule,j.command]),[
+    ['clued-ci-lease-sweep','1-59/10 * * * *','select whimwren_private.ci_job_lease_sweep_v1()'],
+    ['clued-ci-admission-failover','2-59/10 * * * *','select whimwren_private.ci_admission_failover_tick_v1()'],
+    ['clued-binding-expiry-sweep','3-59/10 * * * *','select whimwren_private.binding_expiry_sweep_v1()'],
+    ['clued-storage-i9-conflict','4-59/10 * * * *','select whimwren_private.storage_conflict_sweep_v1()'],
+   ],'DB scheduler registration is mandatory and exact');
    for(const role of ['anon','authenticated','service_role','clued_worker_gateway']){
     for(const signature of ['storage_conflict_sweep_v1()','storage_conflict_close_v1(uuid)','storage_conflict_close_candidate_v1(uuid)','storage_conflict_supported_v1(uuid)','storage_conflict_assert_v1(uuid,uuid,jsonb,jsonb)','storage_automatic_reconcile_v1(text,jsonb)','storage_automatic_reconcile_candidate_v1(whimwren_private.storage_jobs_v1)','storage_conflict_load_before_automatic_v1(text,jsonb)'])
      assert.equal((await db.query('select has_function_privilege($1,$2,\'execute\') v',[role,'whimwren_private.'+signature])).rows[0].v,false);
