@@ -74,7 +74,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\ci\self-hosted
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\ci\self-hosted\node-governance\install.ps1 -HostId home-primary
 ```
 
-安装脚本：建 `C:\ProgramData\Clued\node-governance`（SYSTEM/Administrators 完全、Owner 修改、Users 只读）→ 生成脚本 → 注册任务（Owner、Interactive/Limited、登录触发每分钟重复＋每日 04:00、IgnoreNew、无限时长、失败一分钟重启三次、`conhost --headless` 无窗口）→ 以 Owner 身份跑一轮只读（`-DryRun -MaxIterations 1`）→ 用已安装常驻自带的维护工具删除最近 3 代＋当前之外的升级代际归档（`archive\` 只有管理员可写，升级服务属冻结通道，治理任务不提权，所以放在这次提权里）→ 只读轮写出状态后才删除旧看门狗与缓存 worker 的任务、进程（按命令行，不按进程名）、启动项、脚本与目录，并沿用旧看门狗的暂停意图 → 启用并启动。只读轮失败则旧机制原样保留。结果写到 `%TEMP%\clued-node-governance-install.json`。
+安装脚本：建 `C:\ProgramData\Whimwren\node-governance`（改名前装的节点在 `C:\ProgramData\Clued\node-governance`，重装后任务换到新目录；旧目录留着另行删除，读状态的地方新目录没有状态文件时才读旧的）（SYSTEM/Administrators 完全、Owner 修改、Users 只读）→ 生成脚本 → 注册任务（Owner、Interactive/Limited、登录触发每分钟重复＋每日 04:00、IgnoreNew、无限时长、失败一分钟重启三次、`conhost --headless` 无窗口）→ 以 Owner 身份跑一轮只读（`-DryRun -MaxIterations 1`）→ 用已安装常驻自带的维护工具删除最近 3 代＋当前之外的升级代际归档（`archive\` 只有管理员可写，升级服务属冻结通道，治理任务不提权，所以放在这次提权里）→ 只读轮写出状态后才删除旧看门狗与缓存 worker 的任务、进程（按命令行，不按进程名）、启动项、脚本与目录，并沿用旧看门狗的暂停意图 → 启用并启动。只读轮失败则旧机制原样保留。结果写到 `%TEMP%\clued-node-governance-install.json`。
 
 验收：任务 Running、唯一进程、`logs\governance-<host>.log` 有 started、`status.json` 每分钟更新、阈值与单元列表正确、Windows runner 服务账号未变；受控结束治理进程后 90 秒内由每分钟重复触发拉起。维护停机时先 Disable 任务并结束其进程。
 
