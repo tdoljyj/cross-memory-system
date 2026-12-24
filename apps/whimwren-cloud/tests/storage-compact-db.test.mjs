@@ -1,5 +1,5 @@
 // Storage compaction (Task 204962b1): the migrations give back the space of the memory table and the two large receipt
-// indexes (batch 1) and of five smaller tables (batch 2) without removing a row. A real PostgreSQL replays every
+// indexes (batch 1) and of four smaller tables (batch 2) without removing a row. A real PostgreSQL replays every
 // migration before them, and each one is applied the way the release workflow's migrate mode does (one plpgsql EXECUTE
 // in one transaction).
 import { stopCluster, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
@@ -29,31 +29,25 @@ const MTPE_SCHEMA = path.join(root, 'supabase/ledger/history-only/20260917050022
 // with the large column written again, and leaves the old ones as holes.
 const LARGE = `(select string_agg(md5(g::text || '-' || i), '') from generate_series(1, 80) i)`;
 const BATCH_2 = [
-  { file: '20261224225000_sessions_compact_v1.sql', table: 'public.whimwren_continuity_sessions', rows: 1000,
+  { file: '20261225007000_sessions_compact_v1.sql', table: 'public.whimwren_continuity_sessions', rows: 1000,
     seed: `insert into public.whimwren_continuity_sessions(user_id,binding_id,context_key,token_hash,restored_version,
         restored_currentness_vector)
       select $2::uuid, gen_random_uuid(), 'compact', md5(g::text) || md5('t' || g), 1, jsonb_build_object('v', ${LARGE})
       from generate_series(1, $1::int) g`,
     rewrite: "set restored_currentness_vector = restored_currentness_vector || '{}'::jsonb" },
-  { file: '20261224225100_claim_admissions_compact_v1.sql', table: 'whimwren_private.work_claim_execution_admissions_v1',
+  { file: '20261225007100_claim_admissions_compact_v1.sql', table: 'whimwren_private.work_claim_execution_admissions_v1',
     rows: 3000,
     seed: `insert into whimwren_private.work_claim_execution_admissions_v1(user_id,claim_id,execution_epoch,ci_binding_id,
         repository,head_sha,target_branch,resources_digest)
       select $2::uuid, gen_random_uuid(), 1, gen_random_uuid(), 'fixture/compact', md5(g::text) || '00000000', 'main',
         md5(g::text) from generate_series(1, $1::int) g`,
     rewrite: 'set execution_epoch = execution_epoch + 1' },
-  { file: '20261224225200_verdict_table_compact_v1.sql', table: 'mtpe_m0.verdict_table', rows: 1000,
+  { file: '20261225007200_verdict_table_compact_v1.sql', table: 'mtpe_m0.verdict_table', rows: 1000,
     seed: `insert into mtpe_m0.verdict_table(snapshot_id,object_key,object_source_kind,object_source_id,classification,
         evidence_note)
       select $2::uuid, 'compact:' || g, 'receipt', g::text, 'NON_GOVERNANCE', ${LARGE} from generate_series(1, $1::int) g`,
     rewrite: "set evidence_note = evidence_note || ''" },
-  { file: '20261224225300_imprint_history_compact_v1.sql', table: 'whimwren_private.imprint_record_history_v1', rows: 1000,
-    seed: `insert into whimwren_private.imprint_record_history_v1(user_id,record_id,version,scope,envelope,envelope_sha256)
-      select $2::uuid, r.id, 1, 'global', jsonb_build_object('id', r.id, 'version', 1, 'content', ${LARGE}),
-        md5(g::text) || md5('e' || g) from generate_series(1, $1::int) g,
-        lateral (select md5('record' || g)::uuid id) r`,
-    rewrite: "set envelope = envelope || '{}'::jsonb" },
-  { file: '20261224225400_work_claims_compact_v1.sql', table: 'whimwren_private.work_claims_v1', rows: 3000,
+  { file: '20261225007300_work_claims_compact_v1.sql', table: 'whimwren_private.work_claims_v1', rows: 3000,
     seed: `insert into whimwren_private.work_claims_v1(user_id,task_id,context_key,holder_binding_id,write_set,fence,
         expires_at,hard_deadline_at,status,idempotency_key)
       select $2::uuid, gen_random_uuid(), 'compact', gen_random_uuid(), array[md5(g::text)], 1, now() + interval '1 hour',
@@ -253,7 +247,7 @@ test('storage compaction: memory table and receipt indexes are rewritten without
     const total = async table => Number((await one('select pg_total_relation_size($1::regclass) n', [table])).n);
 
     await t.test('batch 2: a lock held throughout ends each file in 55P03 after five attempts and nothing changed', async () => {
-      // The five files wait at the same time, each on its own connections.
+      // The files wait at the same time, each on its own connections.
       await Promise.all(BATCH_2.map(async ({ file, table }) => {
         const runner = await connect(), blocker = await connect(), observer = await connect();
         await runner.query(`set statement_timeout = '${STATEMENT_LIMIT}'`);

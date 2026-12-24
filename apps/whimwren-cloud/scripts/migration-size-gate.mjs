@@ -234,17 +234,22 @@ export function judgeMigration(text) {
   }
 }
 
+// One part of a name. `%I`, `%s` and `%1$I` of a format literal read as `%`: the name is not in the file.
+function namePart(tokens, at) {
+  const token = tokens[at];
+  if (isCode(token, '%')) return { name: '%', next: at + (isCode(tokens[at + 2], '$') ? 4 : 2) };
+  const word = token?.kind === 'identifier' || (isCode(token) && /^[a-z_]/i.test(token.value));
+  return word ? { name: token.value, next: at + 1 } : null;
+}
+
 // A table name at `index`: [only] [schema.]table. Unquoted words are already lower case.
 function tableAt(tokens, index) {
-  const at = isCode(tokens[index], 'only') ? index + 1 : index;
-  // `%I` of a format literal: the name is not in the file.
-  if (isCode(tokens[at], '%')) return { table: { name: '%' }, next: at + 2 };
-  const word = (token) => token?.kind === 'identifier' || (isCode(token) && /^[a-z_]/i.test(token.value));
-  if (!word(tokens[at])) return null;
-  if (isCode(tokens[at + 1], '.') && word(tokens[at + 2])) {
-    return { table: { schema: tokens[at].value, name: tokens[at + 2].value }, next: at + 3 };
-  }
-  return { table: { name: tokens[at].value }, next: at + 1 };
+  const first = namePart(tokens, isCode(tokens[index], 'only') ? index + 1 : index);
+  if (!first) return null;
+  const second = isCode(tokens[first.next], '.') ? namePart(tokens, first.next + 1) : null;
+  return second
+    ? { table: { schema: first.name, name: second.name }, next: second.next }
+    : { table: { name: first.name }, next: first.next };
 }
 
 // Where a name has no schema on one side, the table names alone are compared.

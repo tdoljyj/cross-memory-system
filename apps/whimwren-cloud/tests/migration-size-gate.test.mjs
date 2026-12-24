@@ -353,6 +353,10 @@ test('unfiltered updates of permanent tables are found at the top level, in DO b
     'do $$ begin if true then update public.t set a = 1; end if; end $$;',
     "do $$ begin execute 'update public.t set a = 1'; end $$;",
     "do $$ begin execute format('update public.t set a = %L', 'x'); end $$;",
+    "do $$ begin execute format('update %I set a = 1', 't'); end $$;",
+    "do $$ begin execute format('update %I.%I set a = 1', 'public', 't'); end $$;",
+    "do $$ begin execute format('update public.%I x set a = 1', 't'); end $$;",
+    "do $$ begin execute format('update only %1$I.%2$I as x set a = 1', 'public', 't'); end $$;",
     'create temp table t(a int);\nupdate public.t set a = 1;',
   ]) assert.equal((await rewrites(sql)).length, 1, sql);
   for (const sql of [
@@ -368,6 +372,8 @@ test('unfiltered updates of permanent tables are found at the top level, in DO b
     'create trigger x before update on public.t for each row execute function public.f();',
     'grant update on public.t to service_role;',
     'merge into public.t using public.u on u.id = t.id when matched then update set a = 1;',
+    "do $$ begin execute format('update %I.%I set a = 1 where a is null', 'public', 't'); end $$;",
+    "do $$ begin execute format('update %I.%I set a = 1', s, t); execute format('cluster %I.%I using %I', s, t, pk); end $$;",
     '-- update public.t set a = 1;\nselect \'update public.t set a = 1\';',
     'update public.t set a = 1;\ncluster public.t using t_pkey;',
     'update t set a = 1;\ncluster verbose public.t;',
