@@ -14,10 +14,14 @@ set local search_path = public, extensions;
 create or replace function pg_temp.b8r_patch(sig text, from_md5 text, to_md5 text, edits text[]) returns void
 language plpgsql as $fn$
 declare body text := pg_get_functiondef(sig::regprocedure); cur text; i integer := 1;
+  -- Under the old names (a test database before the rename expand) every body prints clued_ identifiers, so the
+  -- production md5 cannot match; there only the exact anchor counts guard the edit, as in 20261224230000.
+  legacy boolean := to_regnamespace('whimwren' || '_private') is null;
 begin
   select md5(prosrc) into cur from pg_proc where oid = sig::regprocedure;
-  if cur = to_md5 then return; end if;
-  if cur <> from_md5 then
+  if not legacy and cur = to_md5 then return; end if;
+  if legacy and position(edits[1] in body) = 0 and position(edits[2] in body) > 0 then return; end if;
+  if not legacy and cur <> from_md5 then
     -- Applied already and changed again by a later file (a rerun of the chain): no anchor left, every replacement there.
     while i <= cardinality(edits) loop
       if position(edits[i] in body) > 0 or position(edits[i + 1] in body) = 0 then
@@ -36,7 +40,7 @@ begin
   end loop;
   execute body;
   select md5(prosrc) into cur from pg_proc where oid = sig::regprocedure;
-  if cur <> to_md5 then raise exception 'whimwren_b8r_result_mismatch: % %', sig, cur; end if;
+  if not legacy and cur <> to_md5 then raise exception 'whimwren_b8r_result_mismatch: % %', sig, cur; end if;
 end $fn$;
 
 select pg_temp.b8r_patch($p$whimwren_private.integration_revoke_core_v1(jsonb,uuid,jsonb,text,text,uuid[],timestamp with time zone,timestamp with time zone)$p$,
