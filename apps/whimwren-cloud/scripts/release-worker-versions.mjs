@@ -16,7 +16,7 @@
 //   never touched here. The run still fails: a rollback restores service, it
 //   does not make the release a success.
 // recover (Task 6794b63f): a release cut off after its first deploy (runner lost, force-cancelled) runs neither its
-//   rollback step nor its rollback job. Its record left the runner as the artifact clued-cloud-worker-versions before
+//   rollback step nor its rollback job. Its record left the runner as the artifact whimwren-cloud-worker-versions before
 //   the grant. recover takes the newest such record of a main release run of this repository, judges that run from the
 //   Actions API alone (needsRecovery), and when it is unsettled and production no longer serves the record, rolls back
 //   to it as rollback does. It runs first in every deploy or release and in whimwren-cloud-release-recover.yml.
@@ -55,13 +55,19 @@ const CONNECT_SERVICES = Object.freeze(['whimwren-connect', predecessorOf('whimw
 export const WRANGLER_CONFIGS = Object.freeze(['apps/whimwren-cloud/wrangler.pdf-extractor.jsonc',
   'apps/whimwren-cloud/wrangler.production.jsonc', 'apps/whimwren-connect/wrangler.production.jsonc']);
 /** Step names of whimwren-cloud-production-release.yml's release and rollback jobs; release-halt.mjs re-exports them. */
-export const FIRST_DEPLOY_STEP = 'Deploy Clued PDF extractor Worker';
+export const FIRST_DEPLOY_STEP = 'Deploy Whimwren PDF extractor Worker';
+/** The first deploy step's name in runs from before the rename: a run read from history may carry either. */
+export const PREDECESSOR_FIRST_DEPLOY_STEP = 'Deploy Clued PDF extractor Worker';
+export const FIRST_DEPLOY_STEPS = Object.freeze([FIRST_DEPLOY_STEP, PREDECESSOR_FIRST_DEPLOY_STEP]);
 export const HANDOFF_STEP = 'Hand the Worker rollback to the rollback job';
 export const ROLLBACK_STEP = 'Roll back the Workers after a failed deploy or verification';
 export const G6_STEP = 'Verify exact live commit and currentness transport';
 export const RECOVER_STEP = 'Recover production from an unfinished earlier release';
 /** The artifact the release job uploads its record as, before the grant (Task 6794b63f). */
-export const RECORD_ARTIFACT = 'clued-cloud-worker-versions';
+export const RECORD_ARTIFACT = 'whimwren-cloud-worker-versions';
+/** The name the record had before the rename; recover reads both, so a record an earlier run left still counts. */
+export const PREDECESSOR_RECORD_ARTIFACT = 'clued-cloud-worker-versions';
+export const RECORD_ARTIFACTS = Object.freeze([RECORD_ARTIFACT, PREDECESSOR_RECORD_ARTIFACT]);
 /** The two entries a release runs under: dispatched directly, or called by whimwren-migrate-on-main on a main push. */
 export const RELEASE_ENTRIES = Object.freeze({
   '.github/workflows/whimwren-cloud-production-release.yml': 'workflow_dispatch',
@@ -445,7 +451,7 @@ export function needsRecovery(jobs) {
   const conclusion = (name) => steps.find((entry) => entry?.name === name)?.conclusion ?? null;
   // A job with no step listed may still have been cut off on its runner before it reported one; a job that never got a
   // runner (cancelled in the queue, a startup failure: run 46972378866) ran nothing (REVIEW-6794b63f §3).
-  const attempted = reached(FIRST_DEPLOY_STEP) || (reached(RECOVER_STEP) && conclusion(RECOVER_STEP) !== 'success') ||
+  const attempted = FIRST_DEPLOY_STEPS.some(reached) || (reached(RECOVER_STEP) && conclusion(RECOVER_STEP) !== 'success') ||
     (!steps.length && !!release.runner_name && (release.conclusion === 'failure' || release.conclusion === 'cancelled'));
   const rolledBack = (jobs ?? []).some((job) => isRollbackJob(job?.name) &&
     job.steps?.some((step) => step?.name === ROLLBACK_STEP && step.conclusion === 'success'));
@@ -546,8 +552,12 @@ export async function recover({ env = process.env, fetchImpl = globalThis.fetch,
   const base = { contract: 'clued.production-worker-recover.v1', run_id: env.GITHUB_RUN_ID ?? null };
   const none = (reason, record = null) => ({ ...base, ok: true, status: 'none', reason, record });
   const api = actionsApi(env, fetchImpl, wait);
-  const { artifacts = [] } = await api.json(`/actions/artifacts?name=${RECORD_ARTIFACT}&per_page=100`);
-  const candidates = artifacts.filter((artifact) => artifact?.name === RECORD_ARTIFACT && !artifact.expired &&
+  const artifacts = [];
+  for (const name of RECORD_ARTIFACTS) {
+    const listing = await api.json(`/actions/artifacts?name=${name}&per_page=100`);
+    artifacts.push(...(listing?.artifacts ?? []).filter((artifact) => artifact?.name === name));
+  }
+  const candidates = artifacts.filter((artifact) => !artifact.expired &&
     artifact.workflow_run?.head_branch === 'main' && Number.isSafeInteger(artifact.workflow_run?.id) &&
     artifact.workflow_run.repository_id === artifact.workflow_run.head_repository_id)
     .sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')) || b.id - a.id);

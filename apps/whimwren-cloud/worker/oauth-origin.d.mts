@@ -29,7 +29,7 @@ export const SELECTED_ISSUER: {
 };
 
 export class OAuthOriginConfigurationError extends Error {
-  readonly code: "kooyumi_oauth_configuration_invalid";
+  readonly code: "whimwren_oauth_configuration_invalid";
   constructor();
 }
 

@@ -26,8 +26,9 @@ const mainMergeDiscovery = JSON.parse(await readFile(new URL('./fixtures/agent-c
 const prEndReleaseServedOnly = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v65-v66-map.json', import.meta.url), 'utf8'));
 const releasePrOpen = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v66-v67-map.json', import.meta.url), 'utf8'));
 const whimwrenNames = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v67-v68-map.json', import.meta.url), 'utf8'));
-const projectOwnerCreate = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v70-v71-map.json', import.meta.url), 'utf8'));
+const projectOwnerCreate = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v71-v72-map.json', import.meta.url), 'utf8'));
 const profileScope = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v69-v70-map.json', import.meta.url), 'utf8'));
+const brandName = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v70-v71-map.json', import.meta.url), 'utf8'));
 const projectDeleteMerge = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v68-v69-map.json', import.meta.url), 'utf8'));
 const sha256 = text => createHash('sha256').update(text).digest('hex');
 
@@ -57,13 +58,12 @@ const sha256 = text => createHash('sha256').update(text).digest('hex');
 // the served path to /whimwren-agent.md, nothing else. Its map is one whole-line
 // replacement per changed line, each successor line unique in the served text.
 // ad79a32e: v69 makes Project delete and merge public writes; only the version line and the §4 write list move.
-// 7d3fccaf: v70 sends identity, preferences and rules for every AI to the profile scope.
-// 0b47b996: v71 creates a Project only on the Owner's explicit instruction; only the version line and §6.4 move.
-function v70Source() {
-  assert.equal(projectOwnerCreate.schema, 'clued.agent-contract-project-owner-create-successor/1');
-  assert.equal(projectOwnerCreate.source_version, 70);
-  assert.equal(projectOwnerCreate.target_version, 71);
-  assert.deepEqual(projectOwnerCreate.edits[0], { id: 'version', before: 'Contract version: 70', after: 'Contract version: 71' });
+// 0b47b996: v72 creates a Project only on the Owner's explicit instruction; only the version line and §6.4 move.
+function v71Source() {
+  assert.equal(projectOwnerCreate.schema, 'whimwren.agent-contract-project-owner-create-successor/1');
+  assert.equal(projectOwnerCreate.source_version, 71);
+  assert.equal(projectOwnerCreate.target_version, 72);
+  assert.deepEqual(projectOwnerCreate.edits[0], { id: 'version', before: 'Contract version: 71', after: 'Contract version: 72' });
   assert.equal(projectOwnerCreate.edits.length, 2);
   assert.equal(sha256(source), projectOwnerCreate.target_document_normalized_sha256);
   let restored = source;
@@ -75,6 +75,40 @@ function v70Source() {
   return restored;
 }
 
+// B8-W: v71 names the service Whimwren instead of BeamingFace/Clued (title, prose, the Skill
+// name, check names and protected paths the repository already uses); its map is generated
+// line by line. Identifiers the database or clients still check keep their old form.
+function v70Source() {
+  const served = v71Source();
+  assert.equal(brandName.schema, 'whimwren.agent-contract-brand-name-successor/1');
+  assert.equal(brandName.source_version, 70);
+  assert.equal(brandName.target_version, 71);
+  assert.deepEqual(brandName.edits.find(edit => edit.before.startsWith('Contract version: ')),
+    { id: 'line-3', before: 'Contract version: 70', after: 'Contract version: 71' });
+  assert.deepEqual(brandName.edits[0], { id: 'line-1', before: '# BeamingFace Agent Contract', after: '# Whimwren Agent Contract' });
+  assert.equal(sha256(served), brandName.target_document_normalized_sha256);
+  for (const { id, before, after } of brandName.edits) {
+    assert.equal(served.split(after).length - 1, 1, `${id}: exact successor text occurs once in the served contract`);
+    assert.equal(after.split('\n').length, before.split('\n').length, `${id}: line-for-line`);
+  }
+  let restored = served;
+  for (const { id, before, after } of [...brandName.edits].reverse()) {
+    assert.equal(restored.split(after).length - 1, 1, `${id}: exact brand-name successor text`);
+    restored = restored.replace(after, () => before);
+  }
+  assert.equal(sha256(restored), brandName.source_document_normalized_sha256);
+  // v71 never calls the service BeamingFace; "clued" survives only as the old Skill name,
+  // the old lease-key prefix and identifiers that a database or client check still pins.
+  assert.doesNotMatch(served, /BeamingFace/);
+  assert.equal((restored.match(/BeamingFace/g) ?? []).length, 55);
+  assert.deepEqual((served.match(/\bclued_[a-z_]+/g) ?? []).sort(), ['clued_lk_']);
+  assert.deepEqual([...new Set(served.match(/[A-Za-z0-9_./-]*\b[Cc]lued\b[A-Za-z0-9_./:-]*/g) ?? [])].sort(),
+    ['/apps/clued-cloud/supabase/migrations/', 'Clued-Auto-Merge:', 'clued', 'clued-merge-executor', 'clued-merge-slot-ci',
+      'clued-work-admission-dispatch.yml'].sort());
+  return restored;
+}
+
+// 7d3fccaf: v70 sends identity, preferences and rules for every AI to the profile scope.
 function v69Source() {
   const served = v70Source();
   assert.equal(profileScope.schema, 'clued.agent-contract-profile-scope-successor/1');
@@ -548,7 +582,7 @@ test('the mandatory work-claim core remains within 500 words', () => {
   assert.ok(words > 0 && words <= 500, `§1.7 has ${words} words`);
 });
 
-test('all 24 v46 blocks remain in the frozen v47 base after only declared v48-v70 successor edits', () => {
+test('all 24 v46 blocks remain in the frozen v47 base after only declared v48-v72 successor edits', () => {
   assert.equal(map.schema, 'clued.agent-contract-claim-move/1');
   assert.equal(map.blocks.length, 24);
   assert.equal(map.blocks.reduce((count, row) => count + row.reference_edits.length, 0), 9);

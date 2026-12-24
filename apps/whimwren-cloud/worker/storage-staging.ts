@@ -3,13 +3,13 @@
  * - `clued_storage_upload_begin` (MCP, create_file level) reserves the upload budget and returns a
  *   single-use, 10-minute signed PUT URL plus its token. The token is HMAC-SHA256 under its own key
  *   (WHIMWREN_STORAGE_STAGING_URL_KEY) over owner, connection, Binding, staging_id, sha256, size, MIME
- *   and expiry. It travels in the `X-Clued-Upload-Token` request header (489152fa B8-C: the PUT
- *   endpoint also accepts `X-Whimwren-Upload-Token`; both names with different values are refused like
- *   any invalid token header, and required_headers still names the legacy header for un-upgraded clients), never in the URL, so
+ *   and expiry. It travels in the `X-Whimwren-Upload-Token` request header (489152fa B8-C: the PUT
+ *   endpoint also still accepts the legacy `X-Clued-Upload-Token`; both names with different values are refused like
+ *   any invalid token header, and required_headers names the new header), never in the URL, so
  *   request-URL logging cannot record it. The PUT endpoint accepts only that signature, never a
  *   Binding bearer, and nothing here logs a header.
  * - The staged object is AES-256-GCM in 64 KiB chunks under a per-object key
- *   K = HKDF-SHA256(master, salt = staging_id ‖ ":" ‖ key_salt, info = "clued.storage-staging/1"),
+ *   K = HKDF-SHA256(master, salt = staging_id ‖ ":" ‖ key_salt, info = legacyContractId("whimwren.storage-staging/1"), the pre-rename bytes),
  *   where key_salt is 128 random bits the database draws for each staging row (so an inline
  *   staging_id that recurs after the row's 7-day purge never recurs with the same key), a 96-bit
  *   big-endian chunk counter as nonce, and AAD = owner_id ‖ connection_id ‖ staging_id ‖
@@ -32,7 +32,7 @@ import { binaryUploadTarget, firstChunkCheck, validateStagedContent, BINARY_UPLO
   BINARY_INLINE_MAX_BYTES } from "../../../kernel/host/resource-center-storage-binary.mjs";
 import { storagePathMessages, storagePathSyntaxValid, type StoragePathCode } from "./storage-agent-tools";
 import { publicToolText } from "./tool-names";
-import { contractIs } from "./contract-id";
+import { contractIs, legacyContractId } from "./contract-id";
 
 type Data = Record<string, unknown>;
 export const STAGING_CHUNK = 64 * 1024;
@@ -41,8 +41,8 @@ export const STAGING_WINDOW_CHUNKS = 4;
 /** Decrypted windows kept by `readRange` (LRU): at most 1 MiB of plaintext per staged object. */
 export const STAGING_RANGE_CACHE_WINDOWS = 4;
 // 489152fa B8-C: the token header is read under both names; both with different values are refused.
-// UPLOAD_TOKEN_HEADER stays exported with the legacy value, and required_headers (below) still tells
-// clients to send that legacy name until clients are upgraded.
+// UPLOAD_TOKEN_HEADER stays exported with the legacy value, still accepted from un-upgraded clients;
+// required_headers (below) tells clients to send the new name.
 export const UPLOAD_TOKEN_HEADER_CURRENT = "x-whimwren-upload-token";
 export const UPLOAD_TOKEN_HEADER = "x-clued-upload-token";
 export const UPLOAD_TOKEN_HEADERS = [UPLOAD_TOKEN_HEADER_CURRENT, UPLOAD_TOKEN_HEADER] as const;
@@ -54,8 +54,9 @@ function uploadTokenHeader(headers: Headers): string | null {
   return values[0] ?? null;
 }
 const TAG = 16;
-const URL_CONTRACT = "clued.storage-staging-url/1";
-const KEY_INFO = "clued.storage-staging/1";
+// HMAC and HKDF inputs: upload URLs signed and staged bytes sealed before the rename keep verifying and opening.
+const URL_CONTRACT = legacyContractId("whimwren.storage-staging-url/1");
+const KEY_INFO = legacyContractId("whimwren.storage-staging/1");
 const encoder = new TextEncoder();
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const keyIdPattern = /^[A-Za-z0-9_-]{1,64}$/;
@@ -502,7 +503,7 @@ async function begin(runtime: StagingRuntime, tokenHash: string, input: ReturnTy
       mime_type: input.mime_type, size: input.size, content_sha256: input.content_sha256, transport,
       ...(transport === "inline" ? { job_id: jobId } : {}) }, tokenHash);
   } catch (error) { return refuse(stagingErrorCode(error)); }
-  if (!contractIs(row.contract, "clued.storage-staging/1") || typeof row.staging_id !== "string" || !uuid.test(row.staging_id) ||
+  if (!contractIs(row.contract, "whimwren.storage-staging/1") || typeof row.staging_id !== "string" || !uuid.test(row.staging_id) ||
     typeof row.owner_id !== "string" || row.connection_id !== input.connection_id || typeof row.binding_id !== "string" ||
     row.size !== input.size || row.sha256 !== input.content_sha256 || row.mime_type !== input.mime_type ||
     !stagedPathMatches(row.destination_path, input.destination_path) || !Number.isSafeInteger(row.expires_at) ||
@@ -517,7 +518,7 @@ export async function uploadBegin(runtime: StagingRuntime, tokenHash: string, ar
   const { claims, destination_path } = await begin(runtime, tokenHash, input, "url");
   const token = await signUploadToken(runtime.url_key, claims);
   return { staging_id: claims.staging_id, destination_path, upload_url: `${origin}/storage/staging/${claims.staging_id}`, method: "PUT", upload_token: token,
-    required_headers: { "Content-Type": claims.mime_type, "Content-Length": String(claims.size), "X-Clued-Upload-Token": token },
+    required_headers: { "Content-Type": claims.mime_type, "Content-Length": String(claims.size), "X-Whimwren-Upload-Token": token },
     expires_at: new Date(claims.exp * 1000).toISOString() };
 }
 

@@ -64,7 +64,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: clued-currentness-attestation-${{ github.run_id }}
+          name: whimwren-currentness-attestation-${{ github.run_id }}
           path: ${{ env.CLOUD_APP }}/currentness-attestation.json
           if-no-files-found: ignore
           retention-days: 30

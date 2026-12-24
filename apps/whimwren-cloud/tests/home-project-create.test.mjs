@@ -72,7 +72,7 @@ function fixture({ response = { status: 'committed', supplemental: { project } }
       if (network.fail) throw new TypeError('fixture connection failure');
       const value = url.includes('?limit=') || (url === '/v1/projects' && !options.method) ? network.listing : network.response;
       return { ok: network.status >= 200 && network.status < 300, status: network.status,
-        headers: { get() { if (network.echoFailure) throw Error('PRIVATE_ECHO_FAILURE'); return network.echoMismatch ? 'PRIVATE_UNTRUSTED_ECHO' : options.headers['x-kooyumi-read-trace'] ?? null; } },
+        headers: { get() { if (network.echoFailure) throw Error('PRIVATE_ECHO_FAILURE'); return network.echoMismatch ? 'PRIVATE_UNTRUSTED_ECHO' : options.headers['x-whimwren-read-trace'] ?? null; } },
         json: async () => { if (network.bodyFailure) throw new TypeError('PRIVATE_BODY_INTERRUPTED'); return value; } };
     },
   };
@@ -304,7 +304,7 @@ test('actual project effect recovers only transport with original JWT and no-sto
   assert.equal(f.calls.length, 2); assert.equal(f.visible()[0].id, project.id); assert.equal(f.state.readError, false);
   assert.ok(f.calls.every(call => call.options.cache === 'no-store'
     && call.options.headers.authorization === 'Bearer fixture-human' && call.options.signal instanceof AbortSignal));
-  const traces = f.calls.map(call => call.options.headers['x-kooyumi-read-trace']);
+  const traces = f.calls.map(call => call.options.headers['x-whimwren-read-trace']);
   assert.ok(traces.every(trace => /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(trace)));
   assert.equal(new Set(traces).size, 2, 'each actual retry has its own anonymous trace');
   for (const event of f.readEvents) assert.equal(event.traceId, traces[event.attempt - 1], 'header and diagnostic match exactly');
@@ -337,11 +337,11 @@ test('actual project echo inspection and unavailable crypto never affect the rea
   }
   const f = fixture({ traceCrypto: { randomUUID() { throw Error('PRIVATE_CRYPTO_FAILURE'); } } });
   f.setNetwork({ listing: { projects: [project] } }); f.readProjects(); await settle();
-  assert.equal(f.visible()[0].id, project.id); assert.equal(f.calls[0].options.headers['x-kooyumi-read-trace'], undefined);
+  assert.equal(f.visible()[0].id, project.id); assert.equal(f.calls[0].options.headers['x-whimwren-read-trace'], undefined);
   assert.ok(f.readEvents.every(event => event.traceId === null));
   await f.submit(); await f.update(project, 'set_progress', { progress_status: 'active' });
   assert.deepEqual(f.calls.map(call => call.options.method ?? 'GET'), ['GET', 'POST', 'PATCH']);
-  assert.ok(f.calls.every(call => call.options.headers['x-kooyumi-read-trace'] === undefined));
+  assert.ok(f.calls.every(call => call.options.headers['x-whimwren-read-trace'] === undefined));
   assert.equal(JSON.parse(f.calls[1].options.body).idempotency_key, '33333333-3333-4333-8333-333333333333');
 });
 test('actual project effect cleanup aborts a pending transport and prevents retry', async () => {

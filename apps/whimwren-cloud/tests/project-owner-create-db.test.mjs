@@ -11,7 +11,7 @@ import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { allowTestIssuerCredentials } from './issuer-credentials-fixture.mjs';
 import { setWorkerGatewayCaller, workerGatewayRpc } from './worker-gateway-caller-fixture.mjs';
 
-// Owner-declared Project creation (migration 20261224224500; Decision 37b727d8,
+// Owner-declared Project creation (migration 20261225002000; Decision 37b727d8,
 // Task 0b47b996): a connection with a real write permission creates a Project
 // when the Owner asked for it in the conversation, and can write it at once.
 // A connection creates a Project no other way: its own recognition, an unnamed
@@ -25,7 +25,7 @@ const sha = (value) => crypto.createHash('sha256').update(value).digest('hex');
 const REFUSED = /binding_not_authorized|resource_action_not_authorized/;
 const OWNER_WORDS = 'Owner: please create the Project Sample Harbor.';
 const OWNER_REQUEST_CODE = 'project_create_requires_owner_request';
-const RULE_MIGRATION = '20261224224500_project_owner_create_v1.sql';
+const RULE_MIGRATION = '20261225002000_project_owner_create_v1.sql';
 
 test('owner-declared project creation by an authorized connection', async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'clued-project-owner-create-'));

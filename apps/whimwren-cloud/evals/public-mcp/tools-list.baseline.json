@@ -2,7 +2,7 @@
   "tools": [
     {
       "name": "whimwren_agent_bootstrap",
-      "description": "Read public Clued connection metadata and the full BeamingFace Agent Contract in content[1]. When agent_contract.parts is above 1, read every part in order before work. This call never returns user context or credentials. Public metadata call; no authenticated Clued scope is required.",
+      "description": "Read public Whimwren connection metadata and the full Whimwren Agent Contract in content[1]. When agent_contract.parts is above 1, read every part in order before work. This call never returns user context or credentials. Public metadata call; no authenticated Whimwren scope is required.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -16,7 +16,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -32,7 +32,7 @@
     },
     {
       "name": "whimwren_session_resume",
-      "description": "Call at the start of every authorized session. Restores the latest canonical Clued checkpoint plus subsequent events, provenance, version and the next expected action. Resident constraints come as an index by default (id, title, scope, version, updated_at and a one-line summary; summary_is_full_text marks a summary that is the whole text). Before acting in an area a constraint covers, read its full text by resuming with constraint_ids. unread_scopes names scopes this connection may not read (profile): say they were not read instead of answering from other scopes. Required Clued scope: context:read.",
+      "description": "Call at the start of every authorized session. Restores the latest canonical Whimwren checkpoint plus subsequent events, provenance, version and the next expected action. Resident constraints come as an index by default (id, title, scope, version, updated_at and a one-line summary; summary_is_full_text marks a summary that is the whole text). Before acting in an area a constraint covers, read its full text by resuming with constraint_ids. unread_scopes names scopes this connection may not read (profile): say they were not read instead of answering from other scopes. Required Whimwren scope: context:read.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -103,7 +103,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -121,7 +121,7 @@
     },
     {
       "name": "whimwren_append_event",
-      "description": "Legacy continuity adapter for action, failure, blocker and note events. It rejects decision, correction and retraction events with decision_event_requires_record: record an Owner decision with whimwren_record_mutate (or whimwren_decision_supersede), correct a record with whimwren_record_mutate update, and clear an active event with whimwren_event_carrier_transition. Use whimwren_event_append for extension events. Required Clued scope: context:write.",
+      "description": "Legacy continuity adapter for action, failure, blocker and note events. It rejects decision, correction and retraction events with decision_event_requires_record: record an Owner decision with whimwren_record_mutate (or whimwren_decision_supersede), correct a record with whimwren_record_mutate update, and clear an active event with whimwren_event_carrier_transition. Use whimwren_event_append for extension events. Required Whimwren scope: context:write.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -167,7 +167,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -185,7 +185,7 @@
     },
     {
       "name": "whimwren_event_carrier_transition",
-      "description": "Atomically supersede, retract, or resolve one authorized active continuity Event carrier using its transition version. Supersede and retract append a separate successor Event in the same transaction; resolve requires a verified continuity-only proof receipt. The original Event remains history and never becomes a Record. Required Clued scope: context:write.",
+      "description": "Atomically supersede, retract, or resolve one authorized active continuity Event carrier using its transition version. Supersede and retract append a separate successor Event in the same transaction; resolve requires a verified continuity-only proof receipt. The original Event remains history and never becomes a Record. Required Whimwren scope: context:write.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -292,7 +292,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -310,7 +310,7 @@
     },
     {
       "name": "whimwren_session_reconcile",
-      "description": "Compare this authorized session with the server currentness vector and create a typed admission or observation receipt. Only an eligible result updates the session admission state; an observation does not unlock checkpointing. Required Clued scope: context:read.",
+      "description": "Compare this authorized session with the server currentness vector and create a typed admission or observation receipt. Only an eligible result updates the session admission state; an observation does not unlock checkpointing. Required Whimwren scope: context:read.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -331,7 +331,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -349,7 +349,7 @@
     },
     {
       "name": "whimwren_projection_rebuild",
-      "description": "Bind an already written active Global Record to one authorized projection generation. Requires a separate projection builder grant, exact invalidation revision and source vector digest; all checks and fence release occur in the database transaction. Required Clued scope: context:write.",
+      "description": "Bind an already written active Global Record to one authorized projection generation. Requires a separate projection builder grant, exact invalidation revision and source vector digest; all checks and fence release occur in the database transaction. Required Whimwren scope: context:write.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -381,7 +381,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -399,7 +399,7 @@
     },
     {
       "name": "whimwren_full_global_reconcile",
-      "description": "Resolve the Global unknown-impact aggregate fence only after an authorized complete source scan and all specific projections are current. Requires a separate aggregate builder grant and exact revision/source digest CAS. Required Clued scope: context:write.",
+      "description": "Resolve the Global unknown-impact aggregate fence only after an authorized complete source scan and all specific projections are current. Requires a separate aggregate builder grant and exact revision/source digest CAS. Required Whimwren scope: context:write.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -420,7 +420,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -438,7 +438,7 @@
     },
     {
       "name": "whimwren_currentness_g6_gate",
-      "description": "Read the server G6 currentness gate for one Project. Requires authorized Global and Project reads; returns a generic not_ready result while any required source remains unresolved. Required Clued scope: context:read.",
+      "description": "Read the server G6 currentness gate for one Project. Requires authorized Global and Project reads; returns a generic not_ready result while any required source remains unresolved. Required Whimwren scope: context:read.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -454,7 +454,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -472,7 +472,7 @@
     },
     {
       "name": "whimwren_mtpe_snapshot",
-      "description": "Read the deterministic Universal Intake candidate universe, system recommendations, Owner-selected focus, executability, and selected Frontier. Requires complete authorized source coverage. Required Clued scope: context:read.",
+      "description": "Read the deterministic Universal Intake candidate universe, system recommendations, Owner-selected focus, executability, and selected Frontier. Requires complete authorized source coverage. Required Whimwren scope: context:read.",
       "inputSchema": {
         "type": "object",
         "properties": {},
@@ -480,7 +480,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -498,7 +498,7 @@
     },
     {
       "name": "whimwren_mtpe_validate",
-      "description": "Validate Universal Intake coverage, priority/executability completeness, and successor bindings without mutating Canonical work. Required Clued scope: context:read.",
+      "description": "Validate Universal Intake coverage, priority/executability completeness, and successor bindings without mutating Canonical work. Required Whimwren scope: context:read.",
       "inputSchema": {
         "type": "object",
         "properties": {},
@@ -506,7 +506,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -524,7 +524,7 @@
     },
     {
       "name": "whimwren_mtpe_owner_pin",
-      "description": "Set or cancel the Owner-selected current focus for one eligible Universal Intake Task using explicit user confirmation, exact Task-version CAS, Event, Receipt, and projection invalidation. There is one focus per user: a set must name the focus it replaces in expected_current_focus_id (null when no focus is expected) and is rejected with owner_pin_focus_conflict, which returns the current focus, when that is not the current focus. Use it only when the Owner chooses a new focus; parallel work is claimed with whimwren_work_claim, never pinned. Operation custom_priority_set sets the Owner's custom priority of one active record (priority 0-100, 0 clears it); record writes cannot set priority. Use it only when the Owner explicitly asks for that priority, never on your own judgement, and send the Owner's own words in owner_instruction. base_version is then the record's custom priority version, 0 when it has none; custom_priority_version_conflict returns the current value and version. The value adds 0.3 x priority to the automatic MTPE score and puts the record first in record lists; the Owner sees it came from you and can undo it. Required Clued scope: context:write.",
+      "description": "Set or cancel the Owner-selected current focus for one eligible Universal Intake Task using explicit user confirmation, exact Task-version CAS, Event, Receipt, and projection invalidation. There is one focus per user: a set must name the focus it replaces in expected_current_focus_id (null when no focus is expected) and is rejected with owner_pin_focus_conflict, which returns the current focus, when that is not the current focus. Use it only when the Owner chooses a new focus; parallel work is claimed with whimwren_work_claim, never pinned. Operation custom_priority_set sets the Owner's custom priority of one active record (priority 0-100, 0 clears it); record writes cannot set priority. Use it only when the Owner explicitly asks for that priority, never on your own judgement, and send the Owner's own words in owner_instruction. base_version is then the record's custom priority version, 0 when it has none; custom_priority_version_conflict returns the current value and version. The value adds 0.3 x priority to the automatic MTPE score and puts the record first in record lists; the Owner sees it came from you and can undo it. Required Whimwren scope: context:write.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -599,7 +599,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -617,7 +617,7 @@
     },
     {
       "name": "whimwren_session_checkpoint",
-      "description": "Call before ending or handing off an authorized session. Atomically commits a canonical checkpoint using optimistic concurrency and returns an audit receipt or explicit conflict. A checkpoint covers only events of its own context_key: checkpoint project-scope writes in a session resumed with that project's context_key, and global writes in a global session. Required Clued scope: context:write.",
+      "description": "Call before ending or handing off an authorized session. Atomically commits a canonical checkpoint using optimistic concurrency and returns an audit receipt or explicit conflict. A checkpoint covers only events of its own context_key: checkpoint project-scope writes in a session resumed with that project's context_key, and global writes in a global session. Required Whimwren scope: context:write.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -713,7 +713,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -731,7 +731,7 @@
     },
     {
       "name": "whimwren_search_context",
-      "description": "Search authorized current context and events with deterministic term matching (whole query first, then at least 60% of its terms, or every term of a one-term query; Chinese is split into two-character terms). Without context_key, or with scope=all, every readable project, Global and, with its own read grant, the personal profile are searched (unread_scopes names profile when it was not); a context_key alone searches that scope only, and scope=context without context_key searches the session's own context. No match is not evidence that a record does not exist. Superseded history is excluded unless explicitly requested. Page with cursor set to page.next_cursor; paging stops at 10000 results (page.cursor_limit_reached), so narrow the query instead. A context_key other than the session's own context is refused with session_context_mismatch. Required Clued scope: context:read.",
+      "description": "Search authorized current context and events with deterministic term matching (whole query first, then at least 60% of its terms, or every term of a one-term query; Chinese is split into two-character terms; a number of up to six digits matches whole numbers only). A record or checkpoint ID, or at least its first 8 characters, finds that row first (checkpoints and superseded or archived records need include_history=true). Rows are summaries (excerpt, snippets, text_chars); for the full text pass the row's id as query with view=full and limit=1, or, for an event, repeat the query with view=full. When nothing matches, low_confidence lists the nearest current records, which may be unrelated. Without context_key, or with scope=all, every readable project, Global and, with its own read grant, the personal profile are searched (unread_scopes names profile when it was not); a context_key alone searches that scope only, and scope=context without context_key searches the session's own context. No match is not evidence that a record does not exist. Superseded history is excluded unless explicitly requested. Page with cursor set to page.next_cursor; paging stops at 10000 results (page.cursor_limit_reached), so narrow the query instead. A context_key other than the session's own context is refused with session_context_mismatch. Required Whimwren scope: context:read.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -761,6 +761,14 @@
             "type": "boolean",
             "default": false
           },
+          "view": {
+            "type": "string",
+            "enum": [
+              "summary",
+              "full"
+            ],
+            "default": "summary"
+          },
           "limit": {
             "type": "integer",
             "minimum": 1,
@@ -784,7 +792,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -802,7 +810,7 @@
     },
     {
       "name": "whimwren_read_log",
-      "description": "Read the canonical human-readable 日志.md projection for this authorized context. The projection is generated from the same checkpoints and events used by every vendor. Required Clued scope: context:read.",
+      "description": "Read the canonical human-readable 日志.md projection for this authorized context. The projection is generated from the same checkpoints and events used by every vendor. Required Whimwren scope: context:read.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -820,7 +828,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -838,7 +846,7 @@
     },
     {
       "name": "whimwren_import_log",
-      "description": "Import an authorized # 日志 Markdown baseline into the canonical context. Resume first and supply the exact current base version plus an idempotency key. Required Clued scope: context:write.",
+      "description": "Import an authorized # 日志 Markdown baseline into the canonical context. Resume first and supply the exact current base version plus an idempotency key. Required Whimwren scope: context:write.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -878,7 +886,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -896,7 +904,7 @@
     },
     {
       "name": "whimwren_audit_receipts",
-      "description": "Read recent receipts, compliance and fixed-watermark journal pages. Typed clock_open and clock_seal persist bounded private queue observations and create a new epoch or seal on each call. Clock pages read a fixed seal. These observations do not establish source acceptance or official metrics. Required Clued scope: audit:read.",
+      "description": "Read recent receipts, compliance and fixed-watermark journal pages. Typed clock_open and clock_seal persist bounded private queue observations and create a new epoch or seal on each call. Clock pages read a fixed seal. These observations do not establish source acceptance or official metrics. Required Whimwren scope: audit:read.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1110,7 +1118,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -1128,7 +1136,7 @@
     },
     {
       "name": "whimwren_project_mutate",
-      "description": "Create, update, complete, archive, restore, delete, or merge one Project Lifecycle v2 Canonical Project with CAS, Event, and immutable Receipt. Recognition metadata is evidence, not a lifecycle state. delete hides the Project, can be undone with restore, and keeps its name reserved. merge folds canonical_project_id into target_project_id, needs both base_version and target_base_version, and cannot be undone. A Project is created only when the Owner explicitly asked for it in this conversation: recognition.source=v2_explicit_create, the Owner's words in recognition.reason, user_confirmed=true. Never create one on your own recognition. Creating is normally the only operation a connection can run; ask the Owner for the others. Required Clued scope: context:write.",
+      "description": "Create, update, complete, archive, restore, delete, or merge one Project Lifecycle v2 Canonical Project with CAS, Event, and immutable Receipt. Recognition metadata is evidence, not a lifecycle state. delete hides the Project, can be undone with restore, and keeps its name reserved. merge folds canonical_project_id into target_project_id, needs both base_version and target_base_version, and cannot be undone. A Project is created only when the Owner explicitly asked for it in this conversation: recognition.source=v2_explicit_create, the Owner's words in recognition.reason, user_confirmed=true. Never create one on your own recognition. Creating is normally the only operation a connection can run; ask the Owner for the others. Required Whimwren scope: context:write.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -1231,7 +1239,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -1249,7 +1257,7 @@
     },
     {
       "name": "whimwren_project_list",
-      "description": "List the user's recognized canonical Projects, optionally filtering work progress. Recognition metadata and legacy certainty compatibility fields are not exposed. Dismissed and merged records are hidden by default. Required Clued scope: context:read.",
+      "description": "List the user's recognized canonical Projects, optionally filtering work progress. Recognition metadata and legacy certainty compatibility fields are not exposed. Dismissed and merged records are hidden by default. Required Whimwren scope: context:read.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1282,7 +1290,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -1300,7 +1308,7 @@
     },
     {
       "name": "whimwren_record_list",
-      "description": "Read canonical records at the overall planning level (compatible level=global), in the personal profile (level=profile, which needs its own read grant and is never part of level=global), or for one effective project. By default, only records proven current by the shared server Currentness Core are returned; an active Event remains a separate search_context current source. Set include_history=true explicitly for historical or diagnostic records, which are not authoritative current rows. Read overall planning priority first, then project State, Task and Decision; use Log or Archive only for history. Every view returns the same canonical id. Opted-in Tasks additionally return task_workflow metadata (the server goal_version, definition, delivery_refs and authorized file locators/Receipts). Each linked source is permission-checked again; an inaccessible source stays unknown. This projection grants no additional read or execution authority. A record list also returns page: total_count is the number of records readable under these arguments, and next_cursor is null on the last page; to read a whole list, call again with cursor=next_cursor until it is null. The list is complete when the number of distinct ids equals total_count and every page reported the same total_count; otherwise records changed meanwhile, so read again from the first page. Required Clued scope: context:read.",
+      "description": "Read canonical records at the overall planning level (compatible level=global), in the personal profile (level=profile, which needs its own read grant and is never part of level=global), or for one effective project. By default, only records proven current by the shared server Currentness Core are returned; an active Event remains a separate search_context current source. Set include_history=true explicitly for historical or diagnostic records, which are not authoritative current rows. Read overall planning priority first, then project State, Task and Decision; use Log or Archive only for history. Every view returns the same canonical id. Opted-in Tasks additionally return task_workflow metadata (the server goal_version, definition, delivery_refs and authorized file locators/Receipts). Each linked source is permission-checked again; an inaccessible source stays unknown. This projection grants no additional read or execution authority. A record list also returns page: total_count is the number of records readable under these arguments, and next_cursor is null on the last page; to read a whole list, call again with cursor=next_cursor until it is null. The list is complete when the number of distinct ids equals total_count and every page reported the same total_count; otherwise records changed meanwhile, so read again from the first page. Required Whimwren scope: context:read.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -1370,7 +1378,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -1388,7 +1396,7 @@
     },
     {
       "name": "whimwren_record_mutate",
-      "description": "Create, update, close, restore, or explicitly reclassify one v1.6 Canonical Record with CAS, Evidence authorization, Event, and immutable Receipt. authority=user_explicit (the record's main claim is the Owner's own words in this conversation) requires user_confirmed=true; those words are the confirmation, so do not ask the Owner again before writing. Otherwise use the actual observed/inferred authority. Create requires mutation, source_refs, and source_unavailable_reason; mutation.type_fields requires rationale (decision), state_kind (state), execution_bucket (task), fact_kind (profile_fact), or note_kind (note). execution_bucket accepts only now, next, blocked, later. The database requires the other four keys but imposes no value enum: use a rationale explaining the decision, state_kind=manual for a manual State, fact_kind=preference for a preference, or note_kind=log for a follow-up note. On an existing record, mutation.type_fields and mutation.relations merge into the stored top-level keys: omitted keys are kept and a key sent as null is removed; field_mode=replace replaces each object sent whole. Restore requires explicit user confirmation, a reason, and the current terminal Receipt ID. The profile scope accepts only profile_fact, and a new profile_fact must use scope=profile: the Owner's identity, preferences and requirements for every AI. For a resident constraint set type_fields.constraint=true: on a profile_fact when it applies to every AI, on a project decision when it applies to that project only. source_refs accepts Evidence IDs only ([] when there are none), never Record IDs; relations.supersedes changes only through whimwren_decision_supersede. Required Clued scope: context:write.",
+      "description": "Create, update, close, restore, or explicitly reclassify one v1.6 Canonical Record with CAS, Evidence authorization, Event, and immutable Receipt. authority=user_explicit (the record's main claim is the Owner's own words in this conversation) requires user_confirmed=true; those words are the confirmation, so do not ask the Owner again before writing. Otherwise use the actual observed/inferred authority. Create requires mutation, source_refs, and source_unavailable_reason; mutation.type_fields requires rationale (decision), state_kind (state), execution_bucket (task), fact_kind (profile_fact), or note_kind (note). execution_bucket accepts only now, next, blocked, later. The database requires the other four keys but imposes no value enum: use a rationale explaining the decision, state_kind=manual for a manual State, fact_kind=preference for a preference, or note_kind=log for a follow-up note. On an existing record, mutation.type_fields and mutation.relations merge into the stored top-level keys: omitted keys are kept and a key sent as null is removed; field_mode=replace replaces each object sent whole. Restore requires explicit user confirmation, a reason, and the current terminal Receipt ID. The profile scope accepts only profile_fact, and a new profile_fact must use scope=profile: the Owner's identity, preferences and requirements for every AI. For a resident constraint set type_fields.constraint=true: on a profile_fact when it applies to every AI, on a project decision when it applies to that project only. source_refs accepts Evidence IDs only ([] when there are none), never Record IDs; relations.supersedes changes only through whimwren_decision_supersede. Required Whimwren scope: context:write.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -1860,7 +1868,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -1878,7 +1886,7 @@
     },
     {
       "name": "whimwren_decision_supersede",
-      "description": "Atomically replace one or more active Decisions using multi-target CAS. source_decisions names each active Decision to retire with its current version as base_version; all must share one scope. replacement is the new Decision created in the same transaction and needs the same fields as a whimwren_record_mutate create: record_schema_version 1, the sources' scope, title, content, type_fields.rationale, relations.supersedes equal to the set of source_decisions ids, source_refs (Evidence IDs only, [] when there are none; a Record ID is rejected as evidence_not_authorized), source_unavailable_reason (string or null) and authority; authority=user_explicit requires top-level user_confirmed=true. A replacement that omits record_schema_version, scope or authority is rejected (replacement_record_schema_version_required, replacement_scope_required, invalid_authority) and no source Decision is closed. Required Clued scope: context:write.",
+      "description": "Atomically replace one or more active Decisions using multi-target CAS. source_decisions names each active Decision to retire with its current version as base_version; all must share one scope. replacement is the new Decision created in the same transaction and needs the same fields as a whimwren_record_mutate create: record_schema_version 1, the sources' scope, title, content, type_fields.rationale, relations.supersedes equal to the set of source_decisions ids, source_refs (Evidence IDs only, [] when there are none; a Record ID is rejected as evidence_not_authorized), source_unavailable_reason (string or null) and authority; authority=user_explicit requires top-level user_confirmed=true. A replacement that omits record_schema_version, scope or authority is rejected (replacement_record_schema_version_required, replacement_scope_required, invalid_authority) and no source Decision is closed. Required Whimwren scope: context:write.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -2057,7 +2065,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -2075,7 +2083,7 @@
     },
     {
       "name": "whimwren_evidence_ingest",
-      "description": "Ingest private Evidence and its committed Receipt atomically; standalone ingest emits no work Event. Required Clued scope: context:write.",
+      "description": "Ingest private Evidence and its committed Receipt atomically; standalone ingest emits no work Event. Required Whimwren scope: context:write.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -2160,7 +2168,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -2178,7 +2186,7 @@
     },
     {
       "name": "whimwren_event_append",
-      "description": "Append an authorized extension Event without mutating a business entity; built-in business Event types are server-only. Required Clued scope: context:write.",
+      "description": "Append an authorized extension Event without mutating a business entity; built-in business Event types are server-only. Required Whimwren scope: context:write.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -2244,7 +2252,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -2262,7 +2270,7 @@
     },
     {
       "name": "whimwren_canonical_export",
-      "description": "Create a Receipt-backed Canonical Export for live recheck; legacy rows remain explicit compatibility envelopes. Required Clued scopes: context:read, audit:read.",
+      "description": "Create a Receipt-backed Canonical Export for live recheck; legacy rows remain explicit compatibility envelopes. Required Whimwren scopes: context:read, audit:read.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -2283,7 +2291,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -2302,7 +2310,7 @@
     },
     {
       "name": "whimwren_intake_submit",
-      "description": "Submit Candidate Information by deterministic capture: an M0-A segment plus an explicit candidate document. The server validates both, computes the Evidence hash over the submitted segment, and stores pending candidates with authority=none. Candidates are never current truth and cannot be promoted by an Agent; promotion needs the Owner's Native two-step confirmation. The route fixes tier, source and Binding; payload fields cannot choose them. Required Clued scope: context:write.",
+      "description": "Submit Candidate Information by deterministic capture: an M0-A segment plus an explicit candidate document. The server validates both, computes the Evidence hash over the submitted segment, and stores pending candidates with authority=none. Candidates are never current truth and cannot be promoted by an Agent; promotion needs the Owner's Native two-step confirmation. The route fixes tier, source and Binding; payload fields cannot choose them. Required Whimwren scope: context:write.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -2343,7 +2351,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -2361,7 +2369,7 @@
     },
     {
       "name": "whimwren_intake_list",
-      "description": "List this Binding's own candidates in one scope (tier=information by default, or tier=knowledge). Every row is returned with authority=none and authoritative=false. Required Clued scope: context:read.",
+      "description": "List this Binding's own candidates in one scope (tier=information by default, or tier=knowledge). Every row is returned with authority=none and authoritative=false. Required Whimwren scope: context:read.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2403,7 +2411,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -2421,7 +2429,7 @@
     },
     {
       "name": "whimwren_intake_withdraw",
-      "description": "Withdraw one of this Binding's own pending Candidate Information rows (pending -> withdrawn) with row-version CAS and a Receipt. Required Clued scope: context:write.",
+      "description": "Withdraw one of this Binding's own pending Candidate Information rows (pending -> withdrawn) with row-version CAS and a Receipt. Required Whimwren scope: context:write.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -2456,7 +2464,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -2474,7 +2482,7 @@
     },
     {
       "name": "whimwren_knowledge_propose",
-      "description": "Propose Candidate Knowledge over explicit source Record versions with a closed rule id. Every source must be human-confirmed Authority Information the caller can read, at exactly the cited version, CURRENT or active; otherwise the proposal is rejected with a Receipt. No rule engine or model runs. The candidate has authority=none until the Owner promotes it natively. Required Clued scope: context:write.",
+      "description": "Propose Candidate Knowledge over explicit source Record versions with a closed rule id. Every source must be human-confirmed Authority Information the caller can read, at exactly the cited version, CURRENT or active; otherwise the proposal is rejected with a Receipt. No rule engine or model runs. The candidate has authority=none until the Owner promotes it natively. Required Whimwren scope: context:write.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -2548,7 +2556,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -2566,7 +2574,7 @@
     },
     {
       "name": "whimwren_context_pack",
-      "description": "Compile or read a Minimum Sufficient Context Pack under an accepted Context Policy. Compiling without an accepted policy fails closed with CONTEXT_POLICY_REQUIRED. A pack never grants execution authorization. Required Clued scope: context:read.",
+      "description": "Compile or read a Minimum Sufficient Context Pack under an accepted Context Policy. Compiling without an accepted policy fails closed with CONTEXT_POLICY_REQUIRED. A pack never grants execution authorization. Required Whimwren scope: context:read.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2588,7 +2596,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -2606,7 +2614,7 @@
     },
     {
       "name": "whimwren_integration_install",
-      "description": "Install or bind this connection as a Whimwren Integration: opens an Installation Request and consumes it in one call (both steps are idempotent; repeat with the same request_key and idempotency_key). intent create_or_bind creates or binds by the full identity; rebind, reauthorization, reinstall, recovery, adapter_migration, verification_repair and bind_connection target one existing Integration. The provider connection identity is always derived by the server. Connection-self operation: it acts on the Integration this Whimwren connection belongs to and never reads or writes your Whimwren context. Required Clued scope: context:read.",
+      "description": "Install or bind this connection as a Whimwren Integration: opens an Installation Request and consumes it in one call (both steps are idempotent; repeat with the same request_key and idempotency_key). intent create_or_bind creates or binds by the full identity; rebind, reauthorization, reinstall, recovery, adapter_migration, verification_repair and bind_connection target one existing Integration. The provider connection identity is always derived by the server. Connection-self operation: it acts on the Integration this Whimwren connection belongs to and never reads or writes your Whimwren context. Required Whimwren scope: context:read.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -2741,7 +2749,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -2759,7 +2767,7 @@
     },
     {
       "name": "whimwren_integration_status",
-      "description": "Read the Integration this connection belongs to: identity, claim state, lifecycle, revocation, the Canonical evaluation and effective capabilities. Optional profiles project READY(profile); emit_ready_receipt (with idempotency_key) binds the projection to a Receipt. Without integration_id it reports the Integration whose current connection this is, or NOT_ADOPTED. Connection-self operation: it acts on the Integration this Whimwren connection belongs to and never reads or writes your Whimwren context. Required Clued scope: context:read.",
+      "description": "Read the Integration this connection belongs to: identity, claim state, lifecycle, revocation, the Canonical evaluation and effective capabilities. Optional profiles project READY(profile); emit_ready_receipt (with idempotency_key) binds the projection to a Receipt. Without integration_id it reports the Integration whose current connection this is, or NOT_ADOPTED. Connection-self operation: it acts on the Integration this Whimwren connection belongs to and never reads or writes your Whimwren context. Required Whimwren scope: context:read.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2804,7 +2812,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -2822,7 +2830,7 @@
     },
     {
       "name": "whimwren_integration_declare",
-      "description": "Declare this Integration's Host surface, capabilities (within the surface ceiling; a declaration can only narrow) and Host features, and record an adapter or package upgrade. Requires the Integration's base_version. Connection-self operation: it acts on the Integration this Whimwren connection belongs to and never reads or writes your Whimwren context. Required Clued scope: context:read.",
+      "description": "Declare this Integration's Host surface, capabilities (within the surface ceiling; a declaration can only narrow) and Host features, and record an adapter or package upgrade. Requires the Integration's base_version. Connection-self operation: it acts on the Integration this Whimwren connection belongs to and never reads or writes your Whimwren context. Required Whimwren scope: context:read.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -2888,7 +2896,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -2906,7 +2914,7 @@
     },
     {
       "name": "whimwren_integration_report",
-      "description": "Report a narrowing Host or adapter fact (host_state DEGRADED / HARD_UNAVAILABLE, adapter_state DEGRADED / BLOCKED), or clear your own earlier report. An adapter can never widen or override an operator or policy fact. Connection-self operation: it acts on the Integration this Whimwren connection belongs to and never reads or writes your Whimwren context. Required Clued scope: context:read.",
+      "description": "Report a narrowing Host or adapter fact (host_state DEGRADED / HARD_UNAVAILABLE, adapter_state DEGRADED / BLOCKED), or clear your own earlier report. An adapter can never widen or override an operator or policy fact. Connection-self operation: it acts on the Integration this Whimwren connection belongs to and never reads or writes your Whimwren context. Required Whimwren scope: context:read.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -2976,7 +2984,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -2994,7 +3002,7 @@
     },
     {
       "name": "whimwren_integration_identity_update",
-      "description": "Strengthen this Integration's tenant or account identity with verified evidence and re-claim it, or (action request_reconcile) move a CLAIM_CONFLICT Integration to PENDING_RECONCILE for the Owner to resolve in Whimwren. Verified dimensions cannot be withdrawn here. Connection-self operation: it acts on the Integration this Whimwren connection belongs to and never reads or writes your Whimwren context. Required Clued scope: context:read.",
+      "description": "Strengthen this Integration's tenant or account identity with verified evidence and re-claim it, or (action request_reconcile) move a CLAIM_CONFLICT Integration to PENDING_RECONCILE for the Owner to resolve in Whimwren. Verified dimensions cannot be withdrawn here. Connection-self operation: it acts on the Integration this Whimwren connection belongs to and never reads or writes your Whimwren context. Required Whimwren scope: context:read.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -3084,7 +3092,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -3102,7 +3110,7 @@
     },
     {
       "name": "whimwren_integration_verify",
-      "description": "Record a verification of this Integration: kind canonical_baseline checks the Canonical runtime baseline from server-observed evidence (the Worker supplies the MCP transport facts; a caller-supplied transport is ignored); kind ready_profile checks one READY profile and requires the Integration to be operable. Failures are recorded as FAIL results with a Receipt. A canonical_baseline retry with the same idempotency_key replays only under the same MCP protocol version and Whimwren build; after either changes, verify again with a new idempotency_key. Connection-self operation: it acts on the Integration this Whimwren connection belongs to and never reads or writes your Whimwren context. Required Clued scope: context:read.",
+      "description": "Record a verification of this Integration: kind canonical_baseline checks the Canonical runtime baseline from server-observed evidence (the Worker supplies the MCP transport facts; a caller-supplied transport is ignored); kind ready_profile checks one READY profile and requires the Integration to be operable. Failures are recorded as FAIL results with a Receipt. A canonical_baseline retry with the same idempotency_key replays only under the same MCP protocol version and Whimwren build; after either changes, verify again with a new idempotency_key. Connection-self operation: it acts on the Integration this Whimwren connection belongs to and never reads or writes your Whimwren context. Required Whimwren scope: context:read.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -3146,7 +3154,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -3164,7 +3172,7 @@
     },
     {
       "name": "whimwren_integration_revoke",
-      "description": "Revoke this Integration from the Host side. It always revokes every credential of this connection's own provider-connection identity; when the Integration also holds Bindings of another identity, the result is PARTIAL_CONNECTION_REVOKE and the Owner should revoke the whole Integration in Whimwren. A revoked Integration is only recovered by the Owner's explicit restore in Whimwren; reconnecting never restores it. Connection-self operation: it acts on the Integration this Whimwren connection belongs to and never reads or writes your Whimwren context. Required Clued scope: context:read.",
+      "description": "Revoke this Integration from the Host side. It always revokes every credential of this connection's own provider-connection identity; when the Integration also holds Bindings of another identity, the result is PARTIAL_CONNECTION_REVOKE and the Owner should revoke the whole Integration in Whimwren. A revoked Integration is only recovered by the Owner's explicit restore in Whimwren; reconnecting never restores it. Connection-self operation: it acts on the Integration this Whimwren connection belongs to and never reads or writes your Whimwren context. Required Whimwren scope: context:read.",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -3192,7 +3200,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -3210,7 +3218,7 @@
     },
     {
       "name": "whimwren_model_reference_owner_approval_refs",
-      "description": "Read only a new exact Owner experiment-approval Decision/Receipt/Event chain in fixed Project0597 and Task1502 for PC M1_FIXED_REFERENCE QUALIFICATION. This same authorized Binding is admitted with context:read before Canonical rows. Recomputes the full M1 server hash, Currentness, private Actor and exact request/operation/window/budget semantics. Returns exactly 16 actor-free/body-free verified reference/status fields; no opaque Host source_ref, Actor DTO, record body or token. This read never issues an ExperimentProfile, grants model permission, consumes an attempt, invokes Native or writes Canonical data. Host integration uses a distinct actor-free bridge and is not compatible with the old raw-Actor reader protocol. Required Clued scope: context:read.",
+      "description": "Read only a new exact Owner experiment-approval Decision/Receipt/Event chain in fixed Project0597 and Task1502 for PC M1_FIXED_REFERENCE QUALIFICATION. This same authorized Binding is admitted with context:read before Canonical rows. Recomputes the full M1 server hash, Currentness, private Actor and exact request/operation/window/budget semantics. Returns exactly 16 actor-free/body-free verified reference/status fields; no opaque Host source_ref, Actor DTO, record body or token. This read never issues an ExperimentProfile, grants model permission, consumes an attempt, invokes Native or writes Canonical data. Host integration uses a distinct actor-free bridge and is not compatible with the old raw-Actor reader protocol. Required Whimwren scope: context:read.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3509,7 +3517,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -3527,7 +3535,7 @@
     },
     {
       "name": "whimwren_model_dataset_split_owner_anchor_refs",
-      "description": "Read only the two fixed Owner Decision anchor references in the fixed Model Program Project through this same authorized Binding. Returns exact id/version/full Record server content hash and projection-only markers. No caller selector, actor, raw Record or authority proof is accepted. This call never submits an Owner request, grants permission or invokes a Canonical/M1 writer; it does not resolve historical hash semantics or issue M2 qualification. Required Clued scope: context:read.",
+      "description": "Read only the two fixed Owner Decision anchor references in the fixed Model Program Project through this same authorized Binding. Returns exact id/version/full Record server content hash and projection-only markers. No caller selector, actor, raw Record or authority proof is accepted. This call never submits an Owner request, grants permission or invokes a Canonical/M1 writer; it does not resolve historical hash semantics or issue M2 qualification. Required Whimwren scope: context:read.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3540,7 +3548,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -3558,7 +3566,7 @@
     },
     {
       "name": "whimwren_model_dataset_split_resolve_refs",
-      "description": "Resolve only three existing DatasetSplit projection references in the fixed Model Program Project. Returns id/version/server content hash, with no domain permission, actor, record body or M2 verdict. The same authorized Binding is verified by the server. Required Clued scope: context:read.",
+      "description": "Resolve only three existing DatasetSplit projection references in the fixed Model Program Project. Returns id/version/server content hash, with no domain permission, actor, record body or M2 verdict. The same authorized Binding is verified by the server. Required Whimwren scope: context:read.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3584,7 +3592,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -3602,7 +3610,7 @@
     },
     {
       "name": "whimwren_model_dataset_split_verify",
-      "description": "Verify existing DatasetSplit source references in the fixed Model Program Project. Requires separately registered Native verify/recognize/producer grants for this same Binding and Task before Canonical reads. Returns only minimal recognition references; it does not issue domain authority, M2 acceptance or training permission. This legacy projection reader does not validate the successor actor-free M1 templates. Required Clued scope: context:read.",
+      "description": "Verify existing DatasetSplit source references in the fixed Model Program Project. Requires separately registered Native verify/recognize/producer grants for this same Binding and Task before Canonical reads. Returns only minimal recognition references; it does not issue domain authority, M2 acceptance or training permission. This legacy projection reader does not validate the successor actor-free M1 templates. Required Whimwren scope: context:read.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3690,7 +3698,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -3708,7 +3716,7 @@
     },
     {
       "name": "whimwren_model_dataset_split_prepare_plan",
-      "description": "Prepare one uncommitted, unauthorized DatasetSplit bootstrap plan proposal inside this same authenticated Request/Binding. Reads only the two fixed Owner anchors through the protected source RPC, then generates three proposed target IDs and exact plan bytes/hash. Accepts no caller refs, actor, transport, scope, grant or clock. Each call generates a distinct proposal; save and reuse its returned bytes rather than call again for a retry. No Native request, permission, Canonical/M1 write, SQL installation, DomainAuthority or M2 verdict is issued. An immutable reviewed Git binding and a separate exact Native approval remain required before any write. Required Clued scope: context:read.",
+      "description": "Prepare one uncommitted, unauthorized DatasetSplit bootstrap plan proposal inside this same authenticated Request/Binding. Reads only the two fixed Owner anchors through the protected source RPC, then generates three proposed target IDs and exact plan bytes/hash. Accepts no caller refs, actor, transport, scope, grant or clock. Each call generates a distinct proposal; save and reuse its returned bytes rather than call again for a retry. No Native request, permission, Canonical/M1 write, SQL installation, DomainAuthority or M2 verdict is issued. An immutable reviewed Git binding and a separate exact Native approval remain required before any write. Required Whimwren scope: context:read.",
       "inputSchema": {
         "type": "object",
         "properties": {},
@@ -3716,7 +3724,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -3734,7 +3742,7 @@
     },
     {
       "name": "whimwren_model_dataset_split_verify_successor",
-      "description": "Verify existing actor-free DatasetSplit M1 projection references using this same Binding and Task through a separate successor source RPC. Requires the separately registered Native verify/recognize/producer grants before Canonical reads. Verifies private real M1 Actor/Receipt/Event chains and fixed Owner anchors server-side; returns only minimal recognition references. No legacy fallback, private Actor, record body, domain authority, DataGate, M2 acceptance or training permission is returned. Required Clued scope: context:read.",
+      "description": "Verify existing actor-free DatasetSplit M1 projection references using this same Binding and Task through a separate successor source RPC. Requires the separately registered Native verify/recognize/producer grants before Canonical reads. Verifies private real M1 Actor/Receipt/Event chains and fixed Owner anchors server-side; returns only minimal recognition references. No legacy fallback, private Actor, record body, domain authority, DataGate, M2 acceptance or training permission is returned. Required Whimwren scope: context:read.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3822,7 +3830,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
@@ -3840,7 +3848,7 @@
     },
     {
       "name": "whimwren_model_dataset_split_bootstrap_readiness",
-      "description": "Read only the installed immutable DatasetSplit plan and two fixed Owner source chains through this same Binding. Recomputes complete server Record hashes and verifies private M1 Receipt/Event chains; returns minimal references and readiness only. Accepts no selector, Actor, scope, grant, proof or clock. It grants no bootstrap, DomainAuthority, DataGate, M2 or training permission. Required Clued scope: context:read.",
+      "description": "Read only the installed immutable DatasetSplit plan and two fixed Owner source chains through this same Binding. Recomputes complete server Record hashes and verifies private M1 Receipt/Event chains; returns minimal references and readiness only. Accepts no selector, Actor, scope, grant, proof or clock. It grants no bootstrap, DomainAuthority, DataGate, M2 or training permission. Required Whimwren scope: context:read.",
       "inputSchema": {
         "type": "object",
         "properties": {},
@@ -3848,7 +3856,7 @@
       },
       "outputSchema": {
         "type": "object",
-        "description": "Structured Clued result. Tool-specific fields are versioned by the Canonical Store contract.",
+        "description": "Structured Whimwren result. Tool-specific fields are versioned by the Canonical Store contract.",
         "additionalProperties": true
       },
       "annotations": {
