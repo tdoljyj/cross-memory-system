@@ -8,7 +8,8 @@
 --
 -- The upper bound of 20 context_keys is removed: each Project a connection creates adds its key, so a connection
 -- holding 20 could no longer create one (the whole creation rolled back, and every retry with it). At least one
--- key and no null key are still required.
+-- key and no null key are still required. The lock wait is bounded: every request reads this table.
+set local lock_timeout = '5s';
 alter table public.whimwren_agent_bindings drop constraint clued_agent_bindings_context_keys_check;
 alter table public.whimwren_agent_bindings add constraint clued_agent_bindings_context_keys_check
   check (cardinality(context_keys)>=1 and array_position(context_keys,null) is null);
