@@ -37,9 +37,6 @@ export const HALT_JOB = 'hosted-release-halt';
 export const HALT_AFTER_ROLLBACKS = 2;
 export const WORKFLOW_FILE = 'whimwren-migrate-on-main.yml';
 export const STATUS_ISSUE_TITLE = 'Whimwren 生产自动发布已停用（whimwren-migrate-on-main）';
-// B7 rename: an issue still open under the pre-rename title gets the comment instead of a second issue.
-export const LEGACY_STATUS_ISSUE_TITLES = Object.freeze(['Clued 生产自动发布已停用（clued-migrate-on-main）']);
-const STATUS_ISSUE_TITLES = new Set([STATUS_ISSUE_TITLE, ...LEGACY_STATUS_ISSUE_TITLES]);
 
 const conclusionOf = (job, step) => job?.steps?.find((entry) => entry.name === step)?.conclusion ?? null;
 const ATTEMPTED = new Set(['success', 'failure', 'cancelled']);
@@ -155,7 +152,7 @@ export async function halt({ env = process.env, fetchImpl = globalThis.fetch, re
     `核清生产状态后，在 ${page} 点 Enable workflow 重新启用 whimwren-migrate-on-main 即复位；自动迁移和自动发布一起恢复。`,
   ].join('\n');
   const issues = await call('GET', '/issues?state=open&per_page=100');
-  const issue = issues.find((entry) => STATUS_ISSUE_TITLES.has(entry.title) && !entry.pull_request);
+  const issue = issues.find((entry) => entry.title === STATUS_ISSUE_TITLE && !entry.pull_request);
   if (issue) await call('POST', `/issues/${issue.number}/comments`, { body });
   else await call('POST', '/issues', { title: STATUS_ISSUE_TITLE, body });
   console.log(body);

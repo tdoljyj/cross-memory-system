@@ -13,7 +13,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { RELEASE_INPUTS, isReleaseInput, main as planMain, planRelease } from '../scripts/release-plan.mjs';
-import { HALT_AFTER_ROLLBACKS, HALT_JOB, HALT_STEP, RELEASE_JOB, ROLLBACK_JOB, HANDOFF_STEP, ROLLBACK_STEP, FIRST_DEPLOY_STEP, STATUS_ISSUE_TITLE, LEGACY_STATUS_ISSUE_TITLES,
+import { HALT_AFTER_ROLLBACKS, HALT_JOB, HALT_STEP, RELEASE_JOB, ROLLBACK_JOB, HANDOFF_STEP, ROLLBACK_STEP, FIRST_DEPLOY_STEP, STATUS_ISSUE_TITLE,
   WORKFLOW_FILE, classifyRun, decide, decideHalt, halt as haltRun } from '../scripts/release-halt.mjs';
 import { WRANGLER_CONFIGS } from '../scripts/release-worker-versions.mjs';
 import { JOB_PREFIX as FLEET_JOB_PREFIX } from '../../../work/independent-ci-resident-v1/rollout/fleet/fleet-plan.mjs';
@@ -956,7 +956,7 @@ test('c7f69a04: every app directory the four release workflows run in exists and
   }
 });
 
-test('B7: the halt status issue carries the Whimwren title, and an issue still open under the old title is reused', async () => {
+test('B7: the halt status issue carries the Whimwren title, and an issue still open under it is reused', async () => {
   assert.equal(STATUS_ISSUE_TITLE, 'Whimwren 生产自动发布已停用（whimwren-migrate-on-main）');
   assert.doesNotMatch(STATUS_ISSUE_TITLE, /clued/i);
   const directory = mkdtempSync(path.join(os.tmpdir(), 'release-halt-title-'));
@@ -974,9 +974,9 @@ test('B7: the halt status issue carries the Whimwren title, and an issue still o
       }
       return fakeGitHub({ 30: rolledBackRun }, calls)(url, init);
     };
-    for (const title of LEGACY_STATUS_ISSUE_TITLES) {
+    {
       const calls = [], bodies = [];
-      await haltRun({ env, fetchImpl: withIssues([{ number: 1802, title }], calls, bodies), readEdges: edges(A) });
+      await haltRun({ env, fetchImpl: withIssues([{ number: 1802, title: STATUS_ISSUE_TITLE }], calls, bodies), readEdges: edges(A) });
       assert.ok(calls.includes('POST /issues/1802/comments'), calls.join('\n'));
       assert.ok(!calls.includes('POST /issues'), calls.join('\n'));
     }
