@@ -20,7 +20,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIGRATION = '20261010030000_search_context_text_cache_reapply.sql';
 // Adds fields to the answer (its own test: search-context-recall-db), so it follows the comparison.
 const RECALL_MIGRATIONS = ['20261224224000_search_context_recall_v1.sql',
-  '20261224233000_search_near_bound_v1.sql'];
+  '20261225003000_search_near_bound_v1.sql'];
 const TEXT_FIRST_MIGRATION = '20261223200000_search_context_text_first_v1.sql';
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
