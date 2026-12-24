@@ -27,7 +27,7 @@ test('列车 v2：两个节点同时看到新 PR，A 停止推进后 B 通过签
   let green = false;
   const rules = [
     { type: 'required_status_checks', rulesetId: MAIN_RS, parameters: { strict_required_status_checks_policy: true,
-      required_status_checks: [{ context: 'kooyumi-train-landed', integration_id: APP },
+      required_status_checks: [{ context: 'whimwren-train-landed', integration_id: APP },
         ...staged.runs.map(run => ({ context: run.checkName, integration_id: run.appId }))] } },
     { type: 'non_fast_forward', rulesetId: FF_RS }, { type: 'deletion', rulesetId: FF_RS },
   ];
