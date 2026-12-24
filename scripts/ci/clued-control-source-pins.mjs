@@ -30,8 +30,16 @@ function readPlain(root,name){
   }
   return lf(new TextDecoder('utf-8',{fatal:true}).decode(fs.readFileSync(full)));
 }
+// Whimwren 改名过渡：scripts/ci 改名 PR 自己的 trusted base 上，改名后的文件还在旧名（whimwren- 前缀换成旧前缀）；
+// 只在新名在 base 上不存在时才退回旧名，新名一旦在 base 上就只读新名。
+export function basePath(root,base,name){
+  try{git(root,['cat-file','-e',`${base}:${name}`]);return name;}catch{}
+  const prior=name.replace(/(^|\/)whimwren-/,'$1'+'clued'+'-');
+  if(prior!==name){try{git(root,['cat-file','-e',`${base}:${prior}`]);return prior;}catch{}}
+  return name;
+}
 function assertBaseMode(root,base,name){
-  const old=git(root,['ls-tree','-z',base,'--',name]).match(/^([0-9]{6}) blob [a-f0-9]{40}\t[^\0]+\0$/);
+  const old=git(root,['ls-tree','-z',base,'--',basePath(root,base,name)]).match(/^([0-9]{6}) blob [a-f0-9]{40}\t[^\0]+\0$/);
   const current=git(root,['ls-files','--stage','-z','--',name]).match(/^([0-9]{6}) [a-f0-9]{40} 0\t[^\0]+\0$/);
   if(!old||!current||!['100644','100755'].includes(old[1])||current[1]!==old[1])refuse(`file mode differs from trusted base: ${name}`);
   if(process.platform!=='win32'&&Boolean(fs.statSync(path.join(root,name)).mode&0o111)!==(old[1]==='100755'))refuse(`working file mode differs from trusted base: ${name}`);
@@ -112,7 +120,7 @@ export async function planControlSourcePins(root=DEFAULT_ROOT,{base}={}){
   root=path.resolve(root);
   if(!/^[a-f0-9]{40}$/.test(base??''))refuse('exact trusted base commit required');
   git(root,['rev-parse','--verify',`${base}^{commit}`]);
-  const before=lf(git(root,['show',`${base}:${CONTROL_SOURCE_MODULE}`]));
+  const before=lf(git(root,['show',`${base}:${basePath(root,base,CONTROL_SOURCE_MODULE)}`]));
   const beforeRegistry=JSON.parse(git(root,['show',`${base}:${CONTROL_SOURCE_REGISTRY}`]));
   const old=descriptor(before);
   let policy;try{policy=JSON.parse(git(root,['show',`${base}:${MECHANICAL_POLICY}`]));}catch{refuse('trusted mechanical policy invalid');}
@@ -155,12 +163,14 @@ export async function planControlSourcePins(root=DEFAULT_ROOT,{base}={}){
   // the candidate contains a compiler successor. Keep the candidate path
   // checks, but never execute its bytes to authenticate historical metadata.
   readPlain(root,PROFILE);
-  const profile=lf(git(root,['show',`${base}:${PROFILE}`]));
+  const profile=lf(git(root,['show',`${base}:${basePath(root,base,PROFILE)}`]));
   const profileImport="'./clued-workflow-profile.mjs'";
   if(source.split(profileImport).length!==2)refuse('one known profile import required');
+  // The trusted base may still import the profile module by its prior name (see basePath).
+  const baseProfileImport=[profileImport,profileImport.replace('whimwren-','clued'+'-')].find(x=>before.split(x).length===2)??profileImport;
   const profileUrl='data:text/javascript;base64,'+Buffer.from(profile).toString('base64');
   const trustedCompiler=before.slice(0,old.a)+source.slice(d.a,d.b)+before.slice(old.b);
-  const verified=trustedCompiler.replace(profileImport,JSON.stringify(profileUrl));
+  const verified=trustedCompiler.replace(baseProfileImport,JSON.stringify(profileUrl));
   const mod=await import('data:text/javascript;base64,'+Buffer.from(verified).toString('base64'));
   const roles=registry.roles?.[d.value.file]?.[entry.workflow_blob];
   const compiled=mod.compileControlWorkflowSource(d.value.file,entry.source_yaml,{parseYaml:()=>entry.workflow_definition,accepted_roles:roles,source_kind:'merge_reconcile_initial'});

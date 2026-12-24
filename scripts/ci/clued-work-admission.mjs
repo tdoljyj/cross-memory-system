@@ -503,6 +503,15 @@ export const GATE_JOB_SHA256 = new Set([
   // the two outputs that say where the heavy jobs run (runner, node_shadow). Registered here first; the workflows change in the
   // pull request after this one.
   "d32a62b46e757409b06f6b855eb98023570db537629764741fc65a01cc2f27e6",
+  // Whimwren 改名（B4 scripts/ci 改名 PR-A 预登记）：门作业改调 scripts/ci/whimwren-work-admission.mjs、
+  // 门环境变量改 WHIMWREN_ 前缀后的字节（contract-placement.yml, gitleaks.yml, trivy.yml）。
+  "5b602122ca65c23380f1d3fa8c3bb7fbafd6fe6fddd04108a35f3b3b8e6c3d04",
+  // Whimwren 改名（B4 scripts/ci 改名 PR-A 预登记）：门作业改调 scripts/ci/whimwren-work-admission.mjs、
+  // 门环境变量改 WHIMWREN_ 前缀后的字节（design-refs.yml, information-flow-e2e.yml, model-program-m2-scoped-consumer.yml, public-mcp-behavior.yml, public-mcp-protocol.yml, whimwren-cloud-node22-install.yml, whimwren-compute-panel.yml, whimwren-handover-disposable-idle.yml, whimwren-handover-external-qualification.yml, whimwren-native617-admission-dispatch.yml, whimwren-runner-isolation-probe.yml）。
+  "9284194747a0bb9594a41a6bd1d45d4c3d7cd6ef3cec44ed384d10f015217608",
+  // Whimwren 改名（B4 scripts/ci 改名 PR-A 预登记）：门作业改调 scripts/ci/whimwren-work-admission.mjs、
+  // 门环境变量改 WHIMWREN_ 前缀后的字节（whimwren-g4-database.yml）。
+  "69d93e3c1040c0e620c10e56911fe81a05553e32aa5c9727461fb06973ad8a95",
 ]);
 const WORKFLOW_FILE = /^\.github\/workflows\/[^/]+\.ya?ml$/;
 export const PRODUCTION_PUBLISHER_WORKFLOW = ".github/workflows/whimwren-cloud-production-release.yml";
@@ -521,6 +530,11 @@ const PLACEMENT_SUCCESSOR_BLOB = "3640f0895cc72caffb8b2bc0c1df21b76b4b5340";
 const PLACEMENT_SUCCESSOR_SHA256 = "4898299bee3e804a19acfef51d15b582e5a52526a655a290cf09bb56c39de84b";
 const PLACEMENT_ROLE_SHA256 = "01d8c96aed0a55154156254899bd2e08dffaf7ec7ea8041acfaf6b2be5307e78";
 const PLACEMENT_GATE_SHA256 = "3f48159e97624c9dd17f6d3e3ae626bc145c69124e4f7e3fbe4de20474d0dfe9";
+// Whimwren 改名（B4 scripts/ci 改名 PR-A 预登记）：同一 Role 字节不变，只有门作业改调 whimwren-work-admission.mjs、
+// 门环境变量改 WHIMWREN_ 前缀。前驱只能是上面已装的后继（或这个后继自己），其余前驱、回滚和跳代仍拒。
+const PLACEMENT_RENAME_SUCCESSOR = Object.freeze({blob:"262d02a9a5f180c1092857805f5eb9cc73995f4c",
+  sha256:"63d6c0a9aa3a68fb68105083f04186ccaf7e6c4578f50b17eed9624ff698e3ea",
+  gate_sha256:"5b602122ca65c23380f1d3fa8c3bb7fbafd6fe6fddd04108a35f3b3b8e6c3d04"});
 
 // Only this independently reviewed Source/FullRole can cross the old ungated
 // boundary. Keep checking later gated edits: a retained gate cannot authorize
@@ -532,7 +546,9 @@ export function registeredPlacementSuccessor({file,headText,baseText,profiles,ro
       file.previous_filename && file.previous_filename!==PLACEMENT_WORKFLOW ||
       typeof baseText!=="string" || typeof headText!=="string")return no("placement exact modified path/base required");
     const baseBlob=workflowBlob(baseText),headBlob=workflowBlob(headText);
-    if(![PLACEMENT_PREDECESSOR_BLOB,PLACEMENT_DRAFT_V1_BLOB,PLACEMENT_SELF_HOSTED_SUCCESSOR_BLOB,PLACEMENT_SUCCESSOR_BLOB].includes(baseBlob) ||
+    const renameSuccessor=headBlob===PLACEMENT_RENAME_SUCCESSOR.blob;
+    if(renameSuccessor?![PLACEMENT_SUCCESSOR_BLOB,PLACEMENT_RENAME_SUCCESSOR.blob].includes(baseBlob)||sha256Hex(headText)!==PLACEMENT_RENAME_SUCCESSOR.sha256:
+      ![PLACEMENT_PREDECESSOR_BLOB,PLACEMENT_DRAFT_V1_BLOB,PLACEMENT_SELF_HOSTED_SUCCESSOR_BLOB,PLACEMENT_SUCCESSOR_BLOB].includes(baseBlob) ||
       headBlob!==PLACEMENT_SUCCESSOR_BLOB || sha256Hex(headText)!==PLACEMENT_SUCCESSOR_SHA256)
       return no("placement exact predecessor/successor bytes required");
     const before=registeredWorkflowSource(profiles,PLACEMENT_WORKFLOW,baseBlob),
@@ -549,7 +565,7 @@ export function registeredPlacementSuccessor({file,headText,baseText,profiles,ro
     const compiled=compileRegisteredWorkflow(headText,{primary_ids:["contract-placement"],accepted_roles:roles,
       parseYaml:()=>({name:"contract-placement",on:{pull_request:null},jobs:{"admission-gate":{},"contract-placement":role.definition}})});
     if(!isDeepStrictEqual(compiled,profile) ||
-      sha256Hex(workflowJobs(headText).find(job=>job.name===GATE_JOB)?.lines.join("\n")??"")!==PLACEMENT_GATE_SHA256)
+      sha256Hex(workflowJobs(headText).find(job=>job.name===GATE_JOB)?.lines.join("\n")??"")!==(renameSuccessor?PLACEMENT_RENAME_SUCCESSOR.gate_sha256:PLACEMENT_GATE_SHA256))
       return no("placement compiled Source/FrozenGate differs");
     return {passed:true,registeredPlacementTransition:before.profile.gated===false,profile,role};
   }catch{return no("placement Source/Role invalid");}
@@ -965,6 +981,83 @@ const BOOTSTRAP_ORDINARY_SOURCES=Object.freeze([
       {
         "job_id": "trivy-trusted-self-hosted",
         "definition_sha256": "26234638a1899a84b554e69665d78d4c3b878802837cfa8782419fde1b535f0b"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/gitleaks.yml",
+    "predecessor_blob": "c7e58a7a1e9bc383aac38105fd14639498bffdc2",
+    "candidate_blob": "bdaec93fc6ae98770f39e4e744b999411e7c651a",
+    "candidate_sha256": "b3429d1cb01aeba305f7a5ec036e2e445c3b104468c3bcc753851e262da28073",
+    "gate_sha256": "5b602122ca65c23380f1d3fa8c3bb7fbafd6fe6fddd04108a35f3b3b8e6c3d04",
+    "roles": [
+      {
+        "job_id": "gitleaks-trusted-self-hosted",
+        "definition_sha256": "816f88356aeffaa162046a72101407655e2ea43ccb7bf7235d69aac3babcfa06"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/information-flow-e2e.yml",
+    "predecessor_blob": "5d46d256ee9a63594b1c7e624bfb4049ef6ad230",
+    "candidate_blob": "b7868d93b34c13b6e36459a813e03acea65111b1",
+    "candidate_sha256": "49e16c441afd3b9da95155b45fc7c1c98bcb3b6e7cf9a25a8eac2dd0c5dd05f8",
+    "gate_sha256": "9284194747a0bb9594a41a6bd1d45d4c3d7cd6ef3cec44ed384d10f015217608",
+    "roles": [
+      {
+        "job_id": "e2e-trusted-self-hosted",
+        "definition_sha256": "cb06a8864b195c8c89c0d7ee34293c2eefbaa05d66f0a6774004666a54426665"
+      },
+      {
+        "job_id": "e2e-untrusted-hosted",
+        "definition_sha256": "c5c19dcff6273c63d32fb6f3f06f1dd3ca49ffc0ac7727fce1184923815942be"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/public-mcp-behavior.yml",
+    "predecessor_blob": "491cd992ff9af50b9719f3223c9c1dc766fdf79c",
+    "candidate_blob": "f1433ac03c5ef17ca894df2843ba9188ae677e73",
+    "candidate_sha256": "ff98fd1f5d4d2159d2abcd084e1a4caa2d09b6568131c4f9762d8f05e53ffa22",
+    "gate_sha256": "9284194747a0bb9594a41a6bd1d45d4c3d7cd6ef3cec44ed384d10f015217608",
+    "roles": [
+      {
+        "job_id": "trusted-self-hosted",
+        "definition_sha256": "1955d3eb0046f9d4a01a1593458937e1af421603c54155f0aa720e83b1817405"
+      },
+      {
+        "job_id": "untrusted-hosted",
+        "definition_sha256": "3ab59bf3f6e283edced790b12e9319f6849bf0164d6335197b7e9b9379728325"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/public-mcp-protocol.yml",
+    "predecessor_blob": "22ad7cb87dc883511795767dc150734f282e3581",
+    "candidate_blob": "91ff8d2567b9bbc4ff144436f79c787133b4ebbe",
+    "candidate_sha256": "df228e14584a25e8da0663cc3c3b17029a660b2859bb14931061e1b8cf2994f5",
+    "gate_sha256": "9284194747a0bb9594a41a6bd1d45d4c3d7cd6ef3cec44ed384d10f015217608",
+    "roles": [
+      {
+        "job_id": "trusted-self-hosted",
+        "definition_sha256": "bf4ce1e742b2a8a3eac070c1775b4ce38775608c9ce46494dc99a5d40bad5c73"
+      },
+      {
+        "job_id": "untrusted-hosted",
+        "definition_sha256": "8c956fe1951f6171c904392fcc0dd706c21a23782fdaa3d709ed31ea36033fcf"
+      }
+    ]
+  },
+  {
+    "file": ".github/workflows/trivy.yml",
+    "predecessor_blob": "c4b2a0b5d26c77c42dd4dcceb7393f467a608921",
+    "candidate_blob": "bef13670cd13196c9319ba640d6cb8a0e1c87145",
+    "candidate_sha256": "2691e24749acf162bceea154f230f15d9fe6802c64cf0e0beae5993d25f49ad9",
+    "gate_sha256": "5b602122ca65c23380f1d3fa8c3bb7fbafd6fe6fddd04108a35f3b3b8e6c3d04",
+    "roles": [
+      {
+        "job_id": "trivy-trusted-self-hosted",
+        "definition_sha256": "c7d579cba9df0b2807e8b9ab96ab78bb172f5221e0ccec24971596b43e0f3ffe"
       }
     ]
   }

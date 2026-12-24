@@ -24,6 +24,7 @@
     "scripts/ci/clued-merge-slot-ci.mjs",
     "scripts/ci/clued-push-reuse.mjs",
     "scripts/ci/clued-scan-start.mjs",
+    "scripts/ci/whimwren-scan-start.mjs",
     "scripts/ci/clued-work-admission.mjs",
     "scripts/ci/clued-work-claim-handover.mjs",
     "scripts/ci/merge-admission-source-producer.mjs",
