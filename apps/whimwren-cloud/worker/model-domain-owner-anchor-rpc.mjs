@@ -2,7 +2,7 @@
  * from its existing authenticated Request/Binding and never from caller JSON.
  * No Owner-request submission, domain grant, Canonical write or body-hash fallback.
  */
-export const OWNER_ANCHOR_RPC = 'clued_model_dataset_split_owner_anchor_refs_candidate';
+export const OWNER_ANCHOR_RPC = 'whimwren_model_dataset_split_owner_anchor_refs_candidate';
 export const OWNER_ANCHOR_IDS = Object.freeze(['b8c1d482-9eb4-4bc5-8dd1-372b0d55174e', '46b0ff1c-f608-4ff9-89b9-dc90a61ce70f']);
 const scope = 'project:0597aa60-9b98-4da6-a4ab-63d7705b632f';
 const schema = 'clued.model-owner-anchor-refs/1';

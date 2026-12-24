@@ -101,16 +101,16 @@ async function resultFor(spec, transport, fixture, emptyBody = false) {
 }
 
 const recordList = {
-  tool: 'clued_record_list', rpc: 'clued_record_list', nativeRpc: 'clued_user_record_list', native: true,
+  tool: 'clued_record_list', rpc: 'whimwren_record_list', nativeRpc: 'whimwren_user_record_list', native: true,
   method: 'GET', path: '/v1/records?level=global&record_type=state&limit=10',
   args: { level: 'global', record_type: 'state', limit: 10 },
 };
 const audit = {
-  tool: 'clued_audit_receipts', rpc: 'clued_mcp_audit_receipts', path: '/v1/continuity/audit',
+  tool: 'clued_audit_receipts', rpc: 'whimwren_mcp_audit_receipts', path: '/v1/continuity/audit',
   args: { context_key: 'global', limit: 10 },
 };
 const search = {
-  tool: 'clued_search_context', rpc: 'clued_mcp_search_context', path: '/v1/continuity/search',
+  tool: 'clued_search_context', rpc: 'whimwren_mcp_search_context', path: '/v1/continuity/search',
   args: { context_key: 'global', session_token: 'fixture-session', query: 'fixture' },
   mcpDefaults: { view: 'summary' },
 };
@@ -119,7 +119,7 @@ const canonicalExport = {
   native: true, path: '/v1/export', args: { idempotency_key: 'sanitization-export-fixture' },
 };
 const log = {
-  tool: 'clued_read_log', rpc: 'clued_mcp_read_log', path: '/v1/continuity/log', args: { context_key: 'global' },
+  tool: 'clued_read_log', rpc: 'whimwren_mcp_read_log', path: '/v1/continuity/log', args: { context_key: 'global' },
 };
 
 for (const transport of ['REST', 'MCP']) {
@@ -295,7 +295,7 @@ for (const transport of ['REST', 'MCP']) {
       calls.push(url);
       hashes.push(body.p_token_hash);
       assert.match(body.p_token_hash, /^[0-9a-f]{64}$/);
-      if (url === `${env.SUPABASE_URL}/rest/v1/rpc/clued_mcp_restore`) {
+      if (url === `${env.SUPABASE_URL}/rest/v1/rpc/whimwren_mcp_restore`) {
         assert.deepEqual(body.p_input, spec.args);
         return Response.json(resume);
       }
@@ -308,7 +308,7 @@ for (const transport of ['REST', 'MCP']) {
       const text = await response.text();
       assert.equal(response.status, 200, text);
       assert.deepEqual(calls, [
-        `${env.SUPABASE_URL}/rest/v1/rpc/clued_mcp_restore`,
+        `${env.SUPABASE_URL}/rest/v1/rpc/whimwren_mcp_restore`,
         `${env.SUPABASE_URL}/rest/v1/rpc/whimwren_work_claims_active_v1`,
       ]);
       assert.equal(hashes[0], hashes[1], 'the fold-in uses the same authenticated binding');
