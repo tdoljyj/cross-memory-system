@@ -111,7 +111,7 @@ test('H7：成员准入在 batch_reserve 与 landing_prepare 时由服务端复�
 
 // C11（任务 8cc0bb57，PLAN-8cc0bb57-c11-20261212）：成员在 waiting_checks 期间被撤回准入时的服务端事实。
 // 现代码应当绿：固定“除豁免命令外一律 ci_work_lease_stale、batch_cleanup 放行、被撤回的成员出队列视图、其余成员可重新成团”，
-// 客户端据此在 waiting_checks 清批（scripts/ci/clued-train-hosted.test.mjs 的 C11）。
+// 客户端据此在 waiting_checks 清批（scripts/ci/whimwren-train-hosted.test.mjs 的 C11）。
 test('H7b：waiting_checks 里一个成员被撤回准入：非豁免命令拒 ci_work_lease_stale，batch_cleanup 放行，被撤回的出队列、另一个可重新成团', async t => {
   const { d } = await setup(t);
   const hx = await d.hostedExecutor();

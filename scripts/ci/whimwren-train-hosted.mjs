@@ -6,7 +6,7 @@
 // workflow runs one at a time, and the server keeps one open batch per target and refuses a second (ci_head_lease_held).
 // The tick fails (exit 1) whenever its conclusion is not one of a working train (hostedTickFailure), K/'s caught errors included,
 // so the run is red. When the tick on main has failed twice in a row and fails again, the workflow runs the newest code whose tick
-// passed (scripts/ci/clued-train-rescue.mjs): a PR that broke the train cannot keep the PR that repairs it from landing. Any code takes
+// passed (scripts/ci/whimwren-train-rescue.mjs): a PR that broke the train cannot keep the PR that repairs it from landing. Any code takes
 // over any open batch: the server keys batches by its own configured source, not by the code the tick runs (sharedBatchSource).
 //
 // It runs the node train's own code (K/ = work/actions-hosted-migration/independent-ci-v1/src/independent-control-checks-v2):
@@ -30,11 +30,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP_CHECK_NAME, MAIN_MERGE_CHECK_NAMES, appJwt, cluedRpc, executionEpochCurrent, VERIFY_RPC, withTransientRetry, retryBaseMs } from './clued-work-admission.mjs';
 import { GATE_JOB, hostedAdmissionCheck, ranNothing } from '../runner/clued-runner-job-started.mjs';
-import { trainBringUp } from './clued-train-bring-up.mjs';
+import { trainBringUp } from './whimwren-train-bring-up.mjs';
 import { hostedFallback, neverPickedUp, nodeRunnersReady, placement, qualifiedNodeRunners, unservedNodeJobs } from './allocation.mjs';
-import { affectedEscape, failedCasesAt, logAffectedEscape, recordTrainFlaky } from './clued-train-flaky.mjs';
+import { affectedEscape, failedCasesAt, logAffectedEscape, recordTrainFlaky } from './whimwren-train-flaky.mjs';
 import { ACTIONS_APP_ID, BOARDING_DEFAULT, boardingWorkflowsOf, isCheckName, layerOf, parseModeLabel, readPolicy } from './merge-admission-policy.mjs';
-import { sameTrainStatus, trainStatusPlan } from './clued-train-status.mjs';
+import { sameTrainStatus, trainStatusPlan } from './whimwren-train-status.mjs';
 import { createGitHubChecksPort, HOSTED_TRAIN_ACTOR_LOGINS } from '../../work/actions-hosted-migration/independent-ci-v1/src/github.mjs';
 import { batchJobsV2 } from '../../work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs';
 import { protectedTrainPort } from '../../work/actions-hosted-migration/independent-ci-v1/src/resident-v2/entry-runtime.mjs';
@@ -63,7 +63,7 @@ const STAGE8_WINDOW_MS = 90_000;
 const TRAIN_PROTOCOL_VERSION = 2;
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const K_SOURCE = 'work/actions-hosted-migration/independent-ci-v1/src';
-const ENTRY = 'scripts/ci/clued-train-hosted.mjs';
+const ENTRY = 'scripts/ci/whimwren-train-hosted.mjs';
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const SHA = /^[0-9a-f]{40}$/;
@@ -303,7 +303,7 @@ const HOSTED_ADMISSION = Object.freeze({ async evaluatePr() { fail('hosted_admis
 // One tick: stage 10, then, for a front batch whose S is green, stage 8 (land main), as a node runs them.
 // boarding: the policy's boarding list (merge-admission-policy.mjs, BOARDING_DEFAULT until the policy file names one).
 // gate（块 V1）：每判完一个成员的上车门回调一次 { pr, headSha, lines }（lines 空即已过），拍末写列车状态检查用；缺省不回调。
-// bringUp（块 A，PLAN-train-drift-automerge-20261203 §2；框架修订 17）：({ pr, headSha }) -> clued-train-bring-up.mjs#trainBringUp 的结论。
+// bringUp（块 A，PLAN-train-drift-automerge-20261203 §2；框架修订 17）：({ pr, headSha }) -> whimwren-train-bring-up.mjs#trainBringUp 的结论。
 // 合成后受保护文件漂移退回（batch_cleanup FRONT_NEEDS_MAIN_MERGE 带被挡成员与漂移文件 changedFiles，服务端接受）的同一步，runTrain
 // 之后对该成员调一次：用执行者 App 把 main 合进 PR 并发 whimwren-main-merge 证明，之后准入、授权沿用、入队走现有链路。叠批块 1 的
 // 合成前漂移预判退回（noteReturn 带非空受保护文件清单，随后 merge_slot_return 被服务端接受；用 queue_action_acquire purpose
@@ -707,7 +707,7 @@ async function trainEvidence({ github, repository, batch }) {
 }
 
 // 块 V1（规划 §2）：拍末对账。读服务端此刻的队列与未结批，加上本拍看到的结清事件和上车门结论，算出每个成员该有的那条
-// whimwren-train-status（clued-train-status.mjs#trainStatusPlan），与 head 上现有的最新一条不同才写。从不抛：每个读写失败记一条
+// whimwren-train-status（whimwren-train-status.mjs#trainStatusPlan），与 head 上现有的最新一条不同才写。从不抛：每个读写失败记一条
 // { pr, reason } 返回（pr 为 null 表示整拍读不出服务端状态）。
 // 块 V2（规划 §2.7，任务 bd07572d）：结清（退队、落地）那一拍写失败时成员已离队离批，下一拍的队列与未结批里都没有它。服务端
 // work_pending 的 settled 带回近 24 小时结清的成员（M/20261203150000）；本拍没见到、head 上最新一条也还不是该终态的，按它重放
@@ -822,7 +822,7 @@ export async function reconcileTrainStatus({ transport, github, status, reposito
   return { failures, members };
 }
 
-// 块 A 独审返修 2：head 上有执行者 App 发的、从 from 带起出来的 main-merge 证明成功（只认新名 whimwren-main-merge，改名 B7 第 3 步起旧名不认）（clued-train-bring-up.mjs 的证明）。
+// 块 A 独审返修 2：head 上有执行者 App 发的、从 from 带起出来的 main-merge 证明成功（只认新名 whimwren-main-merge，改名 B7 第 3 步起旧名不认）（whimwren-train-bring-up.mjs 的证明）。
 async function mainMergeProven({ github, pr, from, head }) {
   const read = await github.readChecks(head);
   if (read?.complete !== true || !Array.isArray(read.checks)) return false;
@@ -1016,7 +1016,7 @@ export function hostedRunId(env) {
 
 async function installationOf(fetchImpl, repository, jwt) {
   const response = await fetchImpl(`https://api.github.com/repos/${repository}/installation`, { headers: { accept: 'application/vnd.github+json',
-    authorization: `Bearer ${jwt}`, 'x-github-api-version': '2022-11-28', 'user-agent': 'clued-train-hosted' } });
+    authorization: `Bearer ${jwt}`, 'x-github-api-version': '2022-11-28', 'user-agent': 'whimwren-train-hosted' } });
   const body = response.status === 200 ? await response.json() : null;
   if (!(Number.isSafeInteger(body?.id) && body.id > 0)) fail(`hosted_train_installation_unavailable:${response.status}`);
   return body.id;
@@ -1028,7 +1028,7 @@ export function actionsPort({ token, repository, fetchImpl = globalThis.fetch })
     fail('actions_port_configuration_refused');
   const root = `https://api.github.com/repos/${repository}`;
   const headers = { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json',
-    'x-github-api-version': '2022-11-28', 'user-agent': 'clued-train-hosted' };
+    'x-github-api-version': '2022-11-28', 'user-agent': 'whimwren-train-hosted' };
   const request = async (route, options = {}) => {
     if (!route.startsWith('/') || route.includes('..')) fail('invalid_actions_route');
     const response = await fetchImpl(`${root}${route}`, { ...options, headers });
@@ -1060,7 +1060,7 @@ const HOSTED_STAGING_REF = HOSTED_STAGING_REFS[1];
 const NODE_STAGING_REF = NODE_STAGING_REFS[1];
 const LEGACY_NODE_STAGING_REF = NODE_STAGING_REFS[0];
 const githubHeaders = token => ({ authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28',
-  'user-agent': 'clued-train-hosted' });
+  'user-agent': 'whimwren-train-hosted' });
 const clip = value => String(value).slice(0, 200);
 
 // 可见性：先读本拍事件的 repository.visibility，没有再用工作流令牌读仓库对象；都读不到报 null（落点按公开）。
@@ -1260,13 +1260,13 @@ if (import.meta.main) {
   main().then(result => {
     const failure = hostedTickFailure(result);
     if (failure) {
-      console.error(`clued-train-hosted: ${failure}`);
+      console.error(`whimwren-train-hosted: ${failure}`);
       process.exitCode = 1;
-    } else if (result.stage10 === 'TRAIN_SOURCE_UNREADABLE') console.log('clued-train-hosted: train_standby:main_ruleset_unidentified');
+    } else if (result.stage10 === 'TRAIN_SOURCE_UNREADABLE') console.log('whimwren-train-hosted: train_standby:main_ruleset_unidentified');
   }, error => {
     // 块 A 独审返修 2：抛错那一拍已做的带起（结论挂在错误上）也进本拍日志。
     if (Array.isArray(error?.bringUps) && error.bringUps.length) console.log(JSON.stringify({ bringUps: error.bringUps }));
-    console.error(`clued-train-hosted: ${String(error?.code ?? error?.message ?? error)}`);
+    console.error(`whimwren-train-hosted: ${String(error?.code ?? error?.message ?? error)}`);
     process.exitCode = 1;
   });
 }

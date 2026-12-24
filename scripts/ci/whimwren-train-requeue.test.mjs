@@ -10,7 +10,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { APP_CHECK_NAME, MAIN_MERGE_CHECK } from './clued-work-admission.mjs';
 import { GATE_JOB } from '../runner/clued-runner-job-started.mjs';
-import { HOSTED_EXECUTOR_APP_ID, hostedBeat, hostedRequeue, openHostedTransport } from './clued-train-hosted.mjs';
+import { HOSTED_EXECUTOR_APP_ID, hostedBeat, hostedRequeue, openHostedTransport } from './whimwren-train-hosted.mjs';
 import { EXECUTOR, MEMBERS, NOW as BEAT_NOW, REPO, REPOSITORY_ID, SOURCE, boardingRun, clock, trainJob, world }
   from '../../work/actions-hosted-migration/independent-ci-v1/test/train-world.mjs';
 

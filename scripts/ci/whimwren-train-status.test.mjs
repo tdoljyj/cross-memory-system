@@ -2,7 +2,7 @@
 // 修前红：模块不存在，导入即失败。入口级的六条（①–⑥）在 train-hosted-entry.test.mjs 的“V1”用例里。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TRAIN_STATUS_CHECK, TRAIN_STATUS_STATES, sameTrainStatus, trainStatusPlan } from './clued-train-status.mjs';
+import { TRAIN_STATUS_CHECK, TRAIN_STATUS_STATES, sameTrainStatus, trainStatusPlan } from './whimwren-train-status.mjs';
 
 const REPO = 'owner/repo', AT = '2026-12-03T04:00:00.000Z', RUN_URL = `https://github.com/${REPO}/actions/runs/9/attempts/1`;
 const h = n => String(n).repeat(40).slice(0, 40);

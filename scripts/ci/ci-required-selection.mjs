@@ -721,7 +721,7 @@ export function readQuarantineFile(env = process.env) {
 
 // One line per test to the record (the artifact); kind 'flaky' (failed, then passed when its command ran again) or
 // 'quarantined' (failed while on the list).
-// A line of no run (no GITHUB_RUN_ID) is not written: the reader (clued-train-flaky.mjs) drops it (task f44b11aa).
+// A line of no run (no GITHUB_RUN_ID) is not written: the reader (whimwren-train-flaky.mjs) drops it (task f44b11aa).
 function recordTests(id, kind, events, warningOf, { env, log }) {
   if (!env.RUNNER_TEMP || !env.GITHUB_RUN_ID || events.length === 0) return;
   try {

@@ -1,4 +1,4 @@
-// H7 (PLAN-public-train-parallel-20261130 §8): the hosted train entry (scripts/ci/clued-train-hosted.mjs, one tick on a GitHub-hosted
+// H7 (PLAN-public-train-parallel-20261130 §8): the hosted train entry (scripts/ci/whimwren-train-hosted.mjs, one tick on a GitHub-hosted
 // machine) and the node entry (stage 10: runTrain over sharedTrainRuntime, as train-maintenance.mjs#main assembles it; stage 8: the
 // production control publisher over createSharedTrainPorts, as startup.mjs assembles it) run the same K/ batch, compose and landing
 // code against one offline world: a server that answers the batch protocol, a GitHub with commits, refs, check runs and Actions
@@ -16,7 +16,7 @@
 //     fast-forwards main (before: K/ read the rules as the node App, the main ruleset was not identified, nobody composed);
 //   ② two ticks at once: one acts; the other, finding the batch held with a write intent not yet settled, only reads and exits;
 //   ③ the tick on the current main throws twice: the third tick runs the train code of main as it was at the last landing
-//     (scripts/ci/clued-train-rescue.mjs; before: no such step).
+//     (scripts/ci/whimwren-train-rescue.mjs; before: no such step).
 // Review fixes (REVIEW-s6v3-ji-yi-20261201), each red before its fix:
 //   B2 the rescue tick lands an unrelated PR first: the next rescue still runs the newest code whose tick passed (the head of the
 //     last successful run), so the PR that repairs the train lands (before: the executor's newest push to main, its own landing);
@@ -56,9 +56,9 @@ import { createGitHubChecksPort } from '../src/github.mjs';
 import { runTrain, sharedBatchEffects, sharedTrainRuntime } from '../src/independent-control-checks-v2/train-maintenance.mjs';
 import { createSharedTrainPorts } from '../src/independent-control-checks-v2/train-shared-ports.mjs';
 import { createProductionControlPublisherV2 } from '../src/independent-control-checks-v2/publisher.mjs';
-import * as hostedEntry from '../../../../scripts/ci/clued-train-hosted.mjs';
+import * as hostedEntry from '../../../../scripts/ci/whimwren-train-hosted.mjs';
 import { HOSTED_EXECUTOR_APP_ID, HOSTED_TRAIN_ACTION, HOSTED_TRAIN_RPC, HOSTED_TRAIN_LANDING, HOSTED_TRAIN_TRIGGERS, hostedBoardMember,
-  hostedTrainSource, hostedTrainTick, openHostedTransport } from '../../../../scripts/ci/clued-train-hosted.mjs';
+  hostedTrainSource, hostedTrainTick, openHostedTransport } from '../../../../scripts/ci/whimwren-train-hosted.mjs';
 
 import { ROOT, REPO, REPOSITORY_ID, APP, ACTIONS, MAIN_RS, FF_RS, EXECUTOR, NOW, SOURCE, POLICY, TENANT, PROJECT, NODE, QUALIFICATION, SCOPE, iso, sha, flakyZip, T, G0, MEMBERS, ACTIONS_CHECKS, rulesFor, BOARDING_WF, lightJobs, boardingRun, world, trainJob, clock, nodeTick, hostedTick, nodeBeat } from './train-world.mjs';
 
@@ -371,7 +371,7 @@ function runsApi(history) {
 
 test('己′ ③ 列车自救：main 上的一拍入口抛错两次，第三拍用上次落地时 main 提交上的列车代码跑通', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
-  const { rescueRef, RESCUE_AFTER_FAILURES } = await import('../../../../scripts/ci/clued-train-rescue.mjs');
+  const { rescueRef, RESCUE_AFTER_FAILURES } = await import('../../../../scripts/ci/whimwren-train-rescue.mjs');
   assert.equal(RESCUE_AFTER_FAILURES, 2);
   const w = world({ app: EXECUTOR });
   const LANDED = sha('main when the train last ran'), BROKEN = sha('main with a broken train');
@@ -407,7 +407,7 @@ test('己′ ③ 列车自救：main 上的一拍入口抛错两次，第三拍�
 });
 
 test('返修 B2 自救拍先落地无关 PR A：下一拍仍选最近一次跑绿的代码，修复列车的 PR F 随后落地', async () => {
-  const { rescueRef } = await import('../../../../scripts/ci/clued-train-rescue.mjs');
+  const { rescueRef } = await import('../../../../scripts/ci/whimwren-train-rescue.mjs');
   const GOOD = sha('main G: the train runs');
   // main's commits and whether the train code on each runs; the executor lands each PR by pushing main (Activity API: a push).
   const runs = new Map([[GOOD, true]]);
@@ -454,7 +454,7 @@ test('返修 B2 自救拍先落地无关 PR A：下一拍仍选最近一次跑�
 
 test('返修 M1 K/ 内部端口抛 TypeError：这一拍判失败（运行红、入口非零），自救选出最近跑绿的代码并跑通', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
-  const { rescueRef } = await import('../../../../scripts/ci/clued-train-rescue.mjs');
+  const { rescueRef } = await import('../../../../scripts/ci/whimwren-train-rescue.mjs');
   assert.equal(typeof hostedEntry.hostedTickFailure, 'function', 'the entry judges a tick by its conclusion');
   const failure = hostedEntry.hostedTickFailure;
   // Conclusions of a working train: nothing to do, a batch running, a batch landed, the landing waiting for S's checks.
@@ -697,12 +697,13 @@ test('托管列车工作流：环境 whimwren-admission、检出默认分支、�
   assert.deepEqual(steps.slice(3), ['name: Run one tick of the hosted train', 'name: Find the train code of the last landing',
     'name: Check out the train code of the last landing', 'name: Run one tick with the train code of the last landing', 'name: The tick on main failed']);
   assert.match(tick, /- name: Run one tick of the hosted train\n {8}id: tick\n {8}continue-on-error: true\n/);
-  assert.match(tick, /^ {8}run: node scripts\/ci\/clued-train-hosted\.mjs$/m);
+  assert.match(tick, /^ {8}run: node scripts\/ci\/whimwren-train-hosted\.mjs$/m);
   assert.match(tick, /- name: Find the train code of the last landing\n {8}id: rescue\n {8}if: steps\.tick\.outcome == 'failure'\n/);
-  assert.match(tick, /^ {8}run: node scripts\/ci\/clued-train-rescue\.mjs$/m);
+  assert.match(tick, /^ {8}run: node scripts\/ci\/whimwren-train-rescue\.mjs$/m);
   assert.match(tick, /- name: Check out the train code of the last landing\n {8}if: steps\.rescue\.outputs\.ref != ''\n/);
   assert.match(tick, /- name: Run one tick with the train code of the last landing\n {8}if: steps\.rescue\.outputs\.ref != ''\n {8}working-directory: train-rescue\n/);
-  assert.match(tick, /^ {8}run: GITHUB_WORKSPACE="\$PWD" node scripts\/ci\/clued-train-hosted\.mjs$/m);
+  // Whimwren 改名：自救检出的是上次落地时的 main，改名前的提交里入口还叫 clued-train-hosted.mjs，所以新名不在就退回旧名（B8 删）。
+  assert.match(tick, /^ {8}run: GITHUB_WORKSPACE="\$PWD" node "\$\(test -f scripts\/ci\/whimwren-train-hosted\.mjs && echo scripts\/ci\/whimwren-train-hosted\.mjs \|\| echo scripts\/ci\/clued-train-hosted\.mjs\)"$/m);
   assert.match(tick, /- name: The tick on main failed\n {8}if: steps\.tick\.outcome == 'failure'\n {8}run: exit 1\n/);
   // Both ticks hold the same three secrets; no other step does.
   assert.equal((tick.match(/secrets\.WHIMWREN_ADMISSION_APP_KEY/g) ?? []).length, 2);
@@ -831,8 +832,8 @@ test('T4 脚手架规则集下的一拍：park 且恰缺 main_ruleset_unidentifi
   assert.deepEqual(scaffold.effects, { batches: [], staging: [], main: [], bisects: 0, returned: [], cleanups: [], flaky: 0, reruns: 0, kicked: [] });
   assert.equal(failure(standby), null, '脚手架规则集下的待命被判成失败，每一拍都红');
   // The entry's closing block says so in one line (the same structure check the workflow test above uses: the file's text).
-  const entry = fs.readFileSync(path.join(ROOT, 'scripts/ci/clued-train-hosted.mjs'), 'utf8');
-  assert.match(entry.slice(entry.indexOf('if (import.meta.main)')), /console\.log\(['`]clued-train-hosted: train_standby:main_ruleset_unidentified['`]\)/);
+  const entry = fs.readFileSync(path.join(ROOT, 'scripts/ci/whimwren-train-hosted.mjs'), 'utf8');
+  assert.match(entry.slice(entry.indexOf('if (import.meta.main)')), /console\.log\(['`]whimwren-train-hosted: train_standby:main_ruleset_unidentified['`]\)/);
 
   // The final rules, the executor App not bypassing the main ruleset: parked for another reason, a failure before and after.
   const final = world({ app: EXECUTOR });
@@ -1234,7 +1235,7 @@ test('K4 补入队跳过 skipped 的准入运行：最新一条 skipped、前一
 });
 
 test('C6/T1 补入队每一拍都执行：入口不再用 GITHUB_EVENT_NAME 判断（修前：只在 schedule 的定时拍上调用）', () => {
-  const entry = fs.readFileSync(path.join(ROOT, 'scripts/ci/clued-train-hosted.mjs'), 'utf8');
+  const entry = fs.readFileSync(path.join(ROOT, 'scripts/ci/whimwren-train-hosted.mjs'), 'utf8');
   assert.doesNotMatch(entry, /GITHUB_EVENT_NAME === 'schedule'[^;]*hostedRequeue/);
   assert.match(entry, /await hostedRequeue\(\{ actions, rpc, repository, log \}\)/);
 });
@@ -2739,7 +2740,7 @@ test('项 A 一次 runSharedTrain 内前批结清后，同一次调用发出 bat
 
 // 块 A（任务 3f4ec419，D:/w/tmp/PLAN-train-drift-automerge-20261203.md §2；框架修订 17）：受保护文件漂移退回（FRONT_NEEDS_MAIN_MERGE）
 // 后，列车在同一拍用执行者 App 对该 PR 调 update-branch，核对合并提交，发 whimwren-main-merge 证明；之后准入、授权沿用、入队走
-// 现有链路，全程没有 agent 的动作。带起模块是真实的（scripts/ci/clued-train-bring-up.mjs），跑在 train-world 的假 GitHub 上。
+// 现有链路，全程没有 agent 的动作。带起模块是真实的（scripts/ci/whimwren-train-bring-up.mjs），跑在 train-world 的假 GitHub 上。
 //   A① 漂移退回后同一拍发 update-branch（expected_head_sha = 旧 head），新 head 上发证明（external_id main-merge:1:<pr>:<旧 head>:<main>）；
 //   A② 新 head 的父不是 [旧 head, main]，或不是 GitHub 签名：不发证明，写明原因；
 //   A③ update-branch 返回 422 或 403：拍不红，成员仍是 released，写明原因，不重试；

@@ -63,13 +63,13 @@ jobs:
           CLUED_ADMISSION_APP_ID: ${{ secrets.WHIMWREN_ADMISSION_APP_ID }}
           CLUED_ADMISSION_APP_PRIVATE_KEY: ${{ secrets.WHIMWREN_ADMISSION_APP_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/ci/clued-train-hosted.mjs
+        run: node scripts/ci/whimwren-train-hosted.mjs
       - name: Find the train code of the last landing
         id: rescue
         if: steps.tick.outcome == 'failure'
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/ci/clued-train-rescue.mjs
+        run: node scripts/ci/whimwren-train-rescue.mjs
       - name: Check out the train code of the last landing
         if: steps.rescue.outputs.ref != ''
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -84,7 +84,7 @@ jobs:
           CLUED_CONTEXT_READ_TOKEN: ${{ secrets.WHIMWREN_ADMISSION_CLUED_TOKEN }}
           CLUED_ADMISSION_APP_ID: ${{ secrets.WHIMWREN_ADMISSION_APP_ID }}
           CLUED_ADMISSION_APP_PRIVATE_KEY: ${{ secrets.WHIMWREN_ADMISSION_APP_KEY }}
-        run: GITHUB_WORKSPACE="$PWD" node scripts/ci/clued-train-hosted.mjs
+        run: GITHUB_WORKSPACE="$PWD" node "$(test -f scripts/ci/whimwren-train-hosted.mjs && echo scripts/ci/whimwren-train-hosted.mjs || echo scripts/ci/clued-train-hosted.mjs)"
       - name: The tick on main failed
         if: steps.tick.outcome == 'failure'
         run: exit 1

@@ -4,7 +4,7 @@
 // work_claim_carry_main_merge_v1），Grant 对新 head 重新问门，通过即入队。这里不做任何授权动作，也不持有 Whimwren 凭据。
 //
 // 核心取自旧的车头带起（已删，任务 f44b11aa），不带它的 phaseGate、不选车头、不读
-// 列车：调用方（clued-train-hosted.mjs）只对“本拍刚因受保护文件漂移退回成功”的成员调用一次。三步：
+// 列车：调用方（whimwren-train-hosted.mjs）只对“本拍刚因受保护文件漂移退回成功”的成员调用一次。三步：
 //   1. PUT update-branch，expected_head_sha = 退回时的 head（GitHub 自己合 main；冲突或 head 已变即拒）；
 //   2. 读新 head：必须是 GitHub 做的合并提交（web-flow、签名已验证），父恰为 [旧 head, main]；
 //   3. 以执行者 App 在新 head 上发 whimwren-main-merge（external_id 为 main-merge:1:<pr>:<旧 head>:<main>）。

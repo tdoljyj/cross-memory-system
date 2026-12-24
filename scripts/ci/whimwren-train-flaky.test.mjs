@@ -19,7 +19,7 @@ import { deflateRawSync } from 'node:zlib';
 import { gateFindings } from './clued-work-admission.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const load = () => import('./clued-train-flaky.mjs');
+const load = () => import('./whimwren-train-flaky.mjs');
 const REPO = 'owner/repo';
 const LINUX = '.github/workflows/clued-required-tests.yml', WINDOWS = '.github/workflows/clued-required-tests-windows.yml';
 const S = 'clued-train/staging';

@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
-import { BRING_UP_PERMISSIONS, HEAD_READS, HEAD_READ_EVERY_MS, trainBringUp } from './clued-train-bring-up.mjs';
+import { BRING_UP_PERMISSIONS, HEAD_READS, HEAD_READ_EVERY_MS, trainBringUp } from './whimwren-train-bring-up.mjs';
 
 const REPO = 'owner/repo', APP = 5164952, PR = 7;
 const h = c => c.repeat(40);

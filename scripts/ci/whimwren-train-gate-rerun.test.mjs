@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as hosted from './clued-train-hosted.mjs';
+import * as hosted from './whimwren-train-hosted.mjs';
 import { APP_CHECK_NAME, executionEpochCurrent, gate, workflowJobs, workflowTriggers } from './clued-work-admission.mjs';
 import { GATE_JOB, decide, decideWithCurrentEpoch } from '../runner/clued-runner-job-started.mjs';
 
@@ -83,7 +83,7 @@ function world({ draft = false, checks = [], failRoutes = [], changedFiles = ['.
     const method = init.method ?? 'GET';
     const u = new URL(String(url));
     // 两个真实调用方打同一个假服务端：scripts/runner/clued-runner-job-started.mjs（decideWithCurrentEpoch）仍发旧名
-    // clued_work_verify_v1（B8-R2 的 S1 未改 scripts/runner），clued-work-admission.mjs 与 clued-train-hosted.mjs 已发新名
+    // clued_work_verify_v1（B8-R2 的 S1 未改 scripts/runner），clued-work-admission.mjs 与 whimwren-train-hosted.mjs 已发新名
     // whimwren_work_verify_v1（VERIFY_RPC / HOSTED_TRAIN_RPC）。两条都按同一桩应答。
     if ((u.pathname.endsWith('/rest/v1/rpc/whimwren_work_verify_v1') || u.pathname.endsWith('/rest/v1/rpc/clued_work_verify_v1')) && method === 'POST') {
       const input = JSON.parse(String(init.body ?? '{}'))?.p_input ?? null;
@@ -481,6 +481,6 @@ test('a failed read or rerun is one log line and never throws', async () => {
 });
 
 test('hostedBeat calls hostedGateRerun right after hostedRequeue in its finally', () => {
-  const source = fs.readFileSync(path.join(ROOT, 'scripts/ci/clued-train-hosted.mjs'), 'utf8');
+  const source = fs.readFileSync(path.join(ROOT, 'scripts/ci/whimwren-train-hosted.mjs'), 'utf8');
   assert.match(source, /await hostedRequeue\(\{ actions, rpc, repository, log \}\);\s*\n\s*await hostedGateRerun\(\{ actions, log, clock \}\);/);
 });

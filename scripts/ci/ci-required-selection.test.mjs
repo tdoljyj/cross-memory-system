@@ -1833,7 +1833,7 @@ test('the required primaries have no conditional step that a run can skip, excep
 });
 
 // 庚′ 尾段 H (PLAN-s6v3-geng-tail-20261201 §3): each job that runs the selection keeps the job's flaky record (FLAKY_RECORD_DIR)
-// as its last step, for the train tick to record (scripts/ci/clued-train-flaky.mjs): kept after a red run, never failing the job,
+// as its last step, for the train tick to record (scripts/ci/whimwren-train-flaky.mjs): kept after a red run, never failing the job,
 // nothing uploaded when nothing was written, named per job and attempt, 7 days.
 test('H every job that runs the selection keeps its flaky record as its last step', () => {
   const step = [
@@ -3507,7 +3507,7 @@ test('f44b11aa 4: a command whose files the candidate all removed, with the comm
   assert.match(serial.out, new RegExp(`::notice title=${UNDET_ID}::.*${UNDET_MISSING.replaceAll('.', '\\.')}`));
 });
 
-// The flaky record is the run's: without GITHUB_RUN_ID the reader (clued-train-flaky.mjs) drops every line, so none is written.
+// The flaky record is the run's: without GITHUB_RUN_ID the reader (whimwren-train-flaky.mjs) drops every line, so none is written.
 test('f44b11aa 5: a failed test is recorded only with GITHUB_RUN_ID', (t) => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'undet-a-flaky-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

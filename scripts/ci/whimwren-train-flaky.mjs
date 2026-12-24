@@ -3,7 +3,7 @@
 // clued-flaky-record-<job>-<attempt>；这里按运行尝试（source run:<id>:<n>）问服务端哪些还没记，逐个读工件、交 ci_flaky_record。
 // 服务端只在同一 source 上记一次（replayed），所以一拍重来、两拍交叠都不会重复计数。
 // 某个尝试的工件读不全（过期、下载失败、摘要不符、包读不了）就不记它、留给下一拍：不能把丢掉的事件当“无事件”记下。
-// 列运行失败、服务端答复不对就抛：调用方（clued-train-hosted.mjs main）只记一行 {flaky:'skipped'}，一拍照常往下走。
+// 列运行失败、服务端答复不对就抛：调用方（whimwren-train-hosted.mjs main）只记一行 {flaky:'skipped'}，一拍照常往下走。
 import { createHash } from 'node:crypto';
 import { inflateRawSync } from 'node:zlib';
 import { VERIFY_RPC } from './clued-work-admission.mjs';

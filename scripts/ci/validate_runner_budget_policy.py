@@ -487,7 +487,9 @@ LONG_TERM_HOSTED_JOBS = {
         # CLUED_ADMISSION_*；was 3d34b02f…）；控制段不变。
         "jobs": {
             # Whimwren rename B7 step 2: job name clued-train-hosted -> whimwren-train-hosted (was 0274fb53…).
-            "tick": "682a027752aeef53009abda41e9ee051fa11c1f6625542796b00c1e5359222f5"
+            # Whimwren 改名（列车脚本一批）：两步 run 改跑 scripts/ci/whimwren-train-hosted.mjs / whimwren-train-rescue.mjs；
+            # 自救那一步检出的旧提交里没有新名时退回 clued-train-hosted.mjs（was 682a0277…）。
+            "tick": "d653952a89dd8bff4800aba76b8d3ab46221ee9c6169e131252ee4b15f393aac"
         }
     },
     "whimwren-boarding.yml": {

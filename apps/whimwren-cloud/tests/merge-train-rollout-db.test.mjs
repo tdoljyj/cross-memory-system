@@ -123,7 +123,7 @@ export async function drill(t, { through, activateExecution = true } = {}) {
   }
   async function command(node, action, fields = {}) {
     if (node.hosted) {
-      // 与托管入口（scripts/ci/clued-train-hosted.mjs）发的同形：外层不带 scope，批命令原样放在 command 里。
+      // 与托管入口（scripts/ci/whimwren-train-hosted.mjs）发的同形：外层不带 scope，批命令原样放在 command 里。
       return legacy(node, { scope: undefined, action: 'hosted_train_command', repository_id: repositoryId, repository,
         command: { protocol_version: TRAIN_PROTOCOL_VERSION, action, scope, repository, repository_id: repositoryId,
           target_branch: 'main', source_manifest_sha256: node.source, ...fields } });
