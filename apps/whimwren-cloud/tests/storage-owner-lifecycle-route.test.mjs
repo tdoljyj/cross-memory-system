@@ -74,9 +74,9 @@ test('real Owner list renews expired credentials and returns fresh safe CAS whil
       if(input.action==='commit'){version++;connectionVersion++;envelope=input.credential_envelope;return Response.json({status:'committed'});}
     }
     assert.ok(address.pathname.endsWith('/whimwren_storage_owner_lifecycle_v1'));assert.equal(headers.get('authorization'),'Bearer '+nativeToken);
-    if(input.action==='list'){lists++;return Response.json({contract:'clued.storage-owner-lifecycle/1',complete:true,
+    if(input.action==='list'){lists++;return Response.json({contract:'whimwren.storage-owner-lifecycle/1',complete:true,
       connections:[{...row(),version:connectionVersion,state:'active',auth_mode:'account_policy',policy_active:true,root_stopped:false,refresh_enabled:true}]});}
-    if(input.action==='prepare_credential')return Response.json({contract:'clued.storage-demand-preflight/1',...context,credential_version:version,
+    if(input.action==='prepare_credential')return Response.json({contract:'whimwren.storage-demand-preflight/1',...context,credential_version:version,
       credential_envelope:envelope,provider_scope_profile:'legacy',delegation_version:1,renewal_enabled:true,refresh_state:'idle',proof:'clued_srp_'+'a'.repeat(64)});
     if(input.action==='describe')return Response.json({...context,connection_version:connectionVersion,profile_id:profile,profile_version:1,
       credential_version:version,credential_envelope:envelope,root_folder_id:'synthetic-root',root_parent_id:'synthetic-parent',created_by_clued:false});
@@ -118,7 +118,7 @@ test('browser owner IDs, internal actions and extra admission fields cannot reac
     { action: 'recover', attempt_id: randomUUID(), admission: null }])
     assert.equal((await worker.fetch(request(body), env)).status, 400);
   const base = { connection_id: connection, base_version: 9, profile_version: 1, request_id: randomUUID(),
-    confirmation: { contract: 'clued.storage-owner-confirmation/1', root_folder_id: 'synthetic-root', confirmed: true } };
+    confirmation: { contract: 'whimwren.storage-owner-confirmation/1', root_folder_id: 'synthetic-root', confirmed: true } };
   for (const body of [{ action: 'reconnect', ...base, root_stop_generation: 2, confirmation: { ...base.confirmation, normal_use: false }, owner_id: owner },
     { action: 'delete', ...base, confirmation: { ...base.confirmation, trash_created_root: false }, admission: randomUUID() }]) {
     const response = await worker.fetch(request(body), env);
@@ -132,7 +132,7 @@ test('Native list derives Worker availability from actual flags and strips crede
   const calls = mock(t, call => {
     assert.equal(call.url, db + '/rest/v1/rpc/whimwren_storage_owner_lifecycle_v1');
     assert.deepEqual(call.value, { p_issuer_hash: createHash('sha256').update(issuer).digest('hex'), p_input: { action: 'list' } });
-    return Response.json({ contract: 'clued.storage-owner-lifecycle/1', complete: true, worker_execution_enabled: true,
+    return Response.json({ contract: 'whimwren.storage-owner-lifecycle/1', complete: true, worker_execution_enabled: true,
       admission: 'private-top-admission', connections: [{ ...row(), pending_lifecycle: pending, owner_id: owner,
         credential_envelope: 'private-credential', issuer_secret: issuer, access_token: 'private-provider-token' }] });
   });
@@ -149,10 +149,10 @@ test('Native list derives Worker availability from actual flags and strips crede
   assert.equal(calls.length, 4);
 });
 test('incomplete or malformed lifecycle lists fail closed rather than appearing empty or safe', async t => {
-  let result = { contract: 'clued.storage-owner-lifecycle/1', complete: false, connections: [] };
+  let result = { contract: 'whimwren.storage-owner-lifecycle/1', complete: false, connections: [] };
   const calls = mock(t, () => Response.json(result));
   assert.equal((await worker.fetch(request({ action: 'list' }), env)).status, 409);
-  result = { contract: 'clued.storage-owner-lifecycle/1', complete: true, connections: [{ ...row(), profile_id: 'foreign-invalid-id' }] };
+  result = { contract: 'whimwren.storage-owner-lifecycle/1', complete: true, connections: [{ ...row(), profile_id: 'foreign-invalid-id' }] };
   assert.equal((await worker.fetch(request({ action: 'list' }), env)).status, 409);
   assert.equal(rpcCalls(calls).length, 2);
 });

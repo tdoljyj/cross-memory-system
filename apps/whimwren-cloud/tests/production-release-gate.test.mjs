@@ -466,9 +466,9 @@ test('production release deploys the PDF extractor Worker first and verifies the
   // The attempts (10 s apart) outlast the check route's 60 s per-isolate cache of an OK result.
   assert.ok((ATTEMPTS - 1) * 10 > 60);
   const expected = expectedExtractorOf(await readFile(new URL('../worker/storage-read-pdf-common.ts', import.meta.url), 'utf8'));
-  assert.deepEqual(expected, { contract: 'clued.storage-pdf-extractor/1', version: 1 });
+  assert.deepEqual(expected, { contract: 'whimwren.storage-pdf-extractor/1', version: 1 });
   assert.equal(CHECK_PATH, '/v1/storage/pdf-extractor/check');
-  const ok = { contract: 'clued.storage-pdf-extractor-check/1', status: 'ok', extractor: expected };
+  const ok = { contract: 'whimwren.storage-pdf-extractor-check/1', status: 'ok', extractor: expected };
   assert.deepEqual(verifyPdfExtractorCheck({ expected, status: 200, body: ok }), []);
   assert.deepEqual(verifyPdfExtractorCheck({ expected, status: 503, body: { ...ok, status: 'unavailable', code: 'storage_read_unavailable' } }),
     ['pdf_extractor_check_http_503', 'pdf_extractor_check_storage_read_unavailable']);

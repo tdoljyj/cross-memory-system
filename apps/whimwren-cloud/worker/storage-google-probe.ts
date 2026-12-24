@@ -7,7 +7,7 @@ import { createStorageCredentialVault, type StorageCredentialContext, type Stora
 import type { StorageDemandResult } from "./storage-demand-refresh";
 import { createStorageFetch } from "./storage-fetch";
 import { scopeProfile } from "./storage-google-scopes";
-import { contractIs, renamedContract } from "./contract-id";
+import { contractIs } from "./contract-id";
 
 type Data = Record<string, unknown>;
 const object = (v: unknown): v is Data => !!v && typeof v === "object" && !Array.isArray(v);
@@ -37,7 +37,7 @@ const objectReasons = new Set(["DIRECTORY_NOT_APP_AUTHORIZED", "DIRECTORY_APP_AU
 function safeDirectoryDiagnostic(error: unknown, layout: unknown): Data | null {
   const report: unknown = googleDriveDirectoryDiagnostic(error);
   if (!object(report) || !object(layout) || !Array.isArray(layout.directories) ||
-    !contractIs(report.contract, "clued.storage-directory-diagnostic/1") ||
+    !contractIs(report.contract, "whimwren.storage-directory-diagnostic/1") ||
     report.total_directories !== layout.directories.length || report.checked_directories !== report.total_directories ||
     !Number.isSafeInteger(report.total_directories) || Number(report.total_directories)<1 || Number(report.total_directories)>1024 ||
     !Number.isSafeInteger(report.failed_directories) || Number(report.failed_directories)<1 || Number(report.failed_directories)>Number(report.total_directories) ||
@@ -185,7 +185,7 @@ export async function createStorageGoogleProbe(config: {
       // Folders outside the root left undescended at the depth or entry
       // bound (Decision 24422a98) are counted, not hidden behind "clean".
       const unscanned = (findings as { partial?: readonly unknown[] }).partial?.length ?? 0;
-      const boundaryObservation = { contract: renamedContract("clued.storage-boundary-observation/1"), status: "clean",
+      const boundaryObservation = { contract: "whimwren.storage-boundary-observation/1", status: "clean",
         observed_at_ms: checkTime(), policy_version: RESOURCE_CENTER_POLICY_VERSION,
         scanner_contract: "clued.google-drive-boundary/1", digest_format: "sorted-json/1",
         descriptor_sha256: digest(d), scan_config_sha256: digest(scanConfig), unscanned_branches: unscanned };
