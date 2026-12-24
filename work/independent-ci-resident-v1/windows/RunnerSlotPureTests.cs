@@ -94,7 +94,7 @@ public static class RunnerSlotPureTests {
     Same("\"" + Slots + "\\" + Slot + "\\4\\bin\\Runner.Listener.exe\" run", RunnerSlotCore.CommandLine(Slots + "\\" + Slot + @"\4"), "command line");
     Hashtable account = new Hashtable();
     account["Path"] = @"C:\Windows"; account["USERPROFILE"] = @"C:\Users\clued-runner"; account["=C:"] = @"C:\"; account["RUNNER_ALLOW_RUNASROOT"] = "1";
-    account["Actions_Runner_Input_Url"] = "x"; account["npm_config_prefix"] = @"C:\x"; account["NPM_CONFIG_CACHE"] = @"C:\y"; account["CLUED_RUNNER_HOOK_OLD"] = "o";
+    account["Actions_Runner_Input_Url"] = "x"; account["npm_config_prefix"] = @"C:\x"; account["NPM_CONFIG_CACHE"] = @"C:\y"; account["CLUED_RUNNER_HOOK_OLD"] = "o"; account["WHIMWREN_RUNNER_HOOK_OLD"] = "o";
     account["TEMP"] = @"C:\Users\clued-runner\AppData\Local\Temp";
     RunnerSlotLaunch s = RunnerSlotCore.ParseLaunch(Spec(d => { }), Slots);
     SortedDictionary<string, string> env = RunnerSlotCore.RunnerEnvironment(account, s.Environment);

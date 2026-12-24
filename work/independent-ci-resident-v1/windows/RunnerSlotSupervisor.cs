@@ -62,13 +62,14 @@ public static class RunnerSlotCore {
   public const string JitVariable = "ACTIONS_RUNNER_INPUT_JITCONFIG";
   public const string EntryPath = "src/runner-slot.mjs";
   public static readonly Regex SlotName = new Regex(@"\Aclued-ci-[a-z0-9]+(?:-[a-z0-9]+)*-win-[0-9]{2}\z");
-  public static readonly Regex Hook = new Regex(@"\A(?:ACTIONS_RUNNER_HOOK_|CLUED_RUNNER_HOOK_)[A-Z0-9_]+\z");
+  // Whimwren rename B4: the hook settings under their new WHIMWREN_RUNNER_HOOK_ names too (runner-slot.mjs HOOK).
+  public static readonly Regex Hook = new Regex(@"\A(?:ACTIONS_RUNNER_HOOK_|CLUED_RUNNER_HOOK_|WHIMWREN_RUNNER_HOOK_)[A-Z0-9_]+\z");
   public static readonly Regex Hex64 = new Regex(@"\A[0-9a-f]{64}\z");
   static readonly Regex JitConfig = new Regex(@"\A[A-Za-z0-9+/=_-]+\z");
   static readonly string[] LaunchKeys = { "body", "contract", "environment", "sequence", "slot" };
   // What the account's own environment may not carry into the runner: every runner input and setting, the hook variables (only the
   // launch spec's) and npm's settings (only the launch spec's cache).
-  static readonly string[] Stripped = { "ACTIONS_RUNNER_", "CLUED_RUNNER_HOOK_", "RUNNER_", "NPM_CONFIG_" };
+  static readonly string[] Stripped = { "ACTIONS_RUNNER_", "CLUED_RUNNER_HOOK_", "WHIMWREN_RUNNER_HOOK_", "RUNNER_", "NPM_CONFIG_" };
 
   // Back-off after the n-th failure in a row (CompanionSupervisor's): 5, 10, 20, 40, then 60 s.
   public static int BackoffSeconds(int n) { return n <= 0 ? 0 : n >= 5 ? 60 : 5 << (n - 1); }
