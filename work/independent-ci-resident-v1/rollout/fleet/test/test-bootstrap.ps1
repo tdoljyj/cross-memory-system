@@ -1228,30 +1228,30 @@ Case 'lifecycle:one RunAs after protected reselect or preview' {
 
   foreach ($scenario in @('408','429','503','body-code','timeout')) {
     $wire.scenario = $scenario; $wire.attempts = 0
-    $self = Invoke-FleetNodeRpc $node 'clued_ci_connection_self_v1' @{scope=$node.scope}
+    $self = Invoke-FleetNodeRpc $node 'whimwren_ci_connection_self_v1' @{scope=$node.scope}
     Yes ($wire.attempts -eq 2 -and (Get-Key $self 'status') -ceq 'ok') ('lifecycle:connection-self-retries-' + $scenario)
   }
   $wire.scenario = 'denied'; $wire.attempts = 0
-  Throws { Invoke-FleetNodeRpc $node 'clued_ci_connection_self_v1' @{scope=$node.scope} } 'FLEET_MAINTENANCE_REQUEST_FAILED_HTTP_401_POSTGREST_PGRST301' 'lifecycle:permanent-rpc-error-reports-codes'
+  Throws { Invoke-FleetNodeRpc $node 'whimwren_ci_connection_self_v1' @{scope=$node.scope} } 'FLEET_MAINTENANCE_REQUEST_FAILED_HTTP_401_POSTGREST_PGRST301' 'lifecycle:permanent-rpc-error-reports-codes'
   Yes ($wire.attempts -eq 1) 'lifecycle:permanent-rpc-error-sends-once'
 
   $write = @{action='fleet_maintenance';command='verify_started';operation_id='63f65562-5419-4ca8-bff0-8783ebb1b0d2'
     node_id=$node.nodeId;binding_generation=$node.generation;grant_id=$protectedContext.grantId;scope=$node.scope}
   $wire.scenario = 'recover'; $wire.attempts = 0; $wire.bodies = @()
-  $verified = Invoke-FleetNodeRpc $node 'clued_work_verify_v1' $write
+  $verified = Invoke-FleetNodeRpc $node 'whimwren_work_verify_v1' $write
   Yes ($wire.attempts -eq 2 -and (Get-Key $verified 'status') -ceq 'ok' -and $wire.bodies[0] -ceq $wire.bodies[1]) 'lifecycle:verify-started-retries-same-operation'
   $write.command = 'delist'; $write.method = 'reinstall'
   $wire.scenario = 'persistent'; $wire.attempts = 0
-  Throws { Invoke-FleetNodeRpc $node 'clued_work_verify_v1' $write } 'FLEET_MAINTENANCE_REQUEST_FAILED_HTTP_500_POSTGREST_57014' 'lifecycle:delist-rpc-error-reports-codes'
+  Throws { Invoke-FleetNodeRpc $node 'whimwren_work_verify_v1' $write } 'FLEET_MAINTENANCE_REQUEST_FAILED_HTTP_500_POSTGREST_57014' 'lifecycle:delist-rpc-error-reports-codes'
   Yes ($wire.attempts -eq 1) 'lifecycle:delist-sends-once'
   # Replies past the former 32768-character caps (task 61927c56): a grown fleet target is read, a long error keeps its code.
   $statusRead = @{action='fleet_maintenance';command='status';scope=$node.scope;node_id=$node.nodeId;binding_generation=$node.generation}
   $wire.scenario = 'large'; $wire.attempts = 0
-  $large = Invoke-FleetNodeRpc $node 'clued_work_verify_v1' $statusRead
+  $large = Invoke-FleetNodeRpc $node 'whimwren_work_verify_v1' $statusRead
   Yes ($wire.attempts -eq 1 -and (Get-Key $large 'status') -ceq 'ok' -and
     @(Get-Key (Get-Key $large 'fleet_target') 'assets').Count -eq 400) 'lifecycle:rpc-reply-over-32k-accepted'
   $wire.scenario = 'large-error'; $wire.attempts = 0
-  Throws { Invoke-FleetNodeRpc $node 'clued_ci_connection_self_v1' @{scope=$node.scope} } 'FLEET_MAINTENANCE_REQUEST_FAILED_HTTP_401_POSTGREST_42501' 'lifecycle:rpc-error-body-over-32k-keeps-code'
+  Throws { Invoke-FleetNodeRpc $node 'whimwren_ci_connection_self_v1' @{scope=$node.scope} } 'FLEET_MAINTENANCE_REQUEST_FAILED_HTTP_401_POSTGREST_42501' 'lifecycle:rpc-error-body-over-32k-keeps-code'
 
   # A dead installed connection (task 98440358): one exchange through the node's own renewal, one more self read, never a loop.
   Case 'lifecycle:dead-connection-exchange' {

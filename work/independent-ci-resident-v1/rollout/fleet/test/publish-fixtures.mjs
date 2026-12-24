@@ -202,7 +202,7 @@ const prepWorld = async (t, { templateSource = 'a'.repeat(64), packageSource = '
       config: { ciSourceManifestSha256: templateSource }, images: { pull: [], local: [{ id: IMAGE, asset: `role-image-${IMAGE}.tar.gz` }] } };
   };
   // the fake acceptance door (PLAN-accept-binding-20261125 section 3, the contract with part A): the anonymous read of one resource
-  // (public.clued_fleet_accept_status_v1) as the door would answer it now, every answer echoing the request's sha256; `status` is flipped
+  // (public.whimwren_fleet_accept_status_v1) as the door would answer it now, every answer echoing the request's sha256; `status` is flipped
   // by a test (none, pending, accepted, rejected, expired). A `gh workflow run` (the release workflow's fleet-accept mode) the door has not
   // seen yet opens a request: none or expired become `openTo` (pending) on the next read; rejected stays rejected (part A: final, never
   // opened again; PLAN-accept-align-open-20261125 1.2). accepted replays the same row on every read.

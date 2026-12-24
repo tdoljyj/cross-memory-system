@@ -281,7 +281,7 @@ test('the drill server\'s public key is the host\'s checked copy, never a field 
   calls.length = 0;
   const stored = await checkModule.storeServerKey({ key: KEY, file, keyFile, fetch: answering(401) });
   assert.equal(stored.status, 'DRILL_SERVER_KEY_STORED'); assert.equal(stored.file, keyFile);
-  assert.equal(calls.length, 1); assert.equal(calls[0].url, `${DRILL_SERVER.supabaseUrl}/rest/v1/rpc/clued_work_merge_slot_holders_v1`);
+  assert.equal(calls.length, 1); assert.equal(calls[0].url, `${DRILL_SERVER.supabaseUrl}/rest/v1/rpc/whimwren_work_merge_slot_holders_v1`);
   assert.equal(calls[0].init.method, 'POST'); assert.equal(calls[0].init.headers.apikey, KEY);
   const asked = JSON.parse(calls[0].init.body);
   assert.match(asked.p_token_hash, /^[0-9a-f]{64}$/); assert.deepEqual(asked.p_input, {});
@@ -308,7 +308,7 @@ test('before any boot the host asks the drill server itself: the role probe the 
   const { f, kit } = await built('server-ready');
   const ready = answers => { const s = server(answers); return { s, run: () => checkModule.serverReady({ kit: f.out, from: f.from, version: f.version, token: BINDING_TOKEN, fetch: s.fetch, pause: async () => {} }) }; };
   const codeOf = async answers => { try { await ready(answers).run(); return null; } catch (e) { return e.message; } };
-  const holders = 'clued_work_merge_slot_holders_v1';
+  const holders = 'whimwren_work_merge_slot_holders_v1';
   // the binding holds no role: ready
   const ok = ready({ [holders]: [200, NOT_ON_DUTY] });
   const r = await ok.run();
