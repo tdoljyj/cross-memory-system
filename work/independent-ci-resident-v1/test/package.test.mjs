@@ -330,8 +330,8 @@ test('package /4: layout, state compatibility, acceptance, the Linux section wit
   const tool = JSON.parse(await fs.readFile(path.join(out, 'linux', 'upgrade-v2', 'manifest.json'), 'utf8'));
   assert.equal(tool.contract, 'clued.independent-ci.linux-upgrade-tool-manifest/1');
   assert.deepEqual(tool.files.map(f => f.installedPath).sort(), ['/opt/clued-independent-ci/upgrade-v2/bin/clued-ci-sign-qualification-v2.mjs', '/opt/clued-independent-ci/upgrade-v2/bin/clued-ci-upgrade-linux']);
-  assert.equal(r.linuxSignerSha256, sha256(await fs.readFile(path.join(HERE, 'linux', 'bin', 'clued-ci-sign-qualification-v2.mjs'))));
-  assert.equal(r.linuxUpgradeToolSha256, sha256(await fs.readFile(path.join(HERE, 'linux', 'bin', 'clued-ci-upgrade-linux'))));
+  assert.equal(r.linuxSignerSha256, sha256(await fs.readFile(path.join(HERE, 'linux', 'bin', 'whimwren-ci-sign-qualification-v2.mjs'))));
+  assert.equal(r.linuxUpgradeToolSha256, sha256(await fs.readFile(path.join(HERE, 'linux', 'bin', 'whimwren-ci-upgrade-linux'))));
   // the upgrader section: its manifest over the copy, the same as computed from this tree, its own code and the resident modules it imports only
   const copy = await upgraderCopy(HERE);
   assert.equal(pkg.upgrader.manifestSha256, copy.manifestSha256);
@@ -391,7 +391,7 @@ test('常驻包按顺序追加外部条目，变更来源即选中节点套件�
     { path: 'rollout/fleet/tar.mjs', source: 'work/independent-ci-resident-v1/rollout/fleet/tar.mjs' },
     { path: 'rollout/fleet/package-lifecycle.ps1', source: 'work/independent-ci-resident-v1/rollout/fleet/package-lifecycle.ps1' },
     // cbe653ca 第 4 步卡点 A、B：Linux 槽的工具与槽档案随本代走（runner-slot.mjs 按相对路径读，CluedRunnerSlots --operator-wsl 读档案）
-    { path: 'linux/bin/clued-runner-slots', source: 'work/independent-ci-resident-v1/linux/bin/clued-runner-slots' },
+    { path: 'linux/bin/clued-runner-slots', source: 'work/independent-ci-resident-v1/linux/bin/whimwren-runner-slots' },
     { path: 'scripts/ci/self-hosted/node-profiles.json', source: 'scripts/ci/self-hosted/node-profiles.json' },
   ];
   assert.deepEqual(packageTool.RESIDENT_EXTERNAL, external);
