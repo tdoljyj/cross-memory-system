@@ -175,19 +175,21 @@ function MasterAccessSwitch({ state, statusId, disabled, onToggle }: { state: Ma
   </label>;
 }
 // whimwren.storage-normal-use-disclosure/1 (StorageNormalUse §8.2). Any change to
-// this text needs a new disclosure version in the database first.
+// this text needs a new disclosure version in the database first. (The Whimwren
+// rename only respelled the service's name in it, as it respelled the id; these
+// switch disclosures are bound to consent by id alone, 20261224234000.)
 const normalUseDisclosure = (root: string) =>
   `开启后，你授权的 Agent 可以读取「${root}」内的全部文件，包括你手动上传的文件：文本、文档、表格、PDF 的文字，图片内容，压缩包的目录和其中单个文件；其他文件可通过几分钟内有效的下载链接取回原始内容。视频和音频只读取时长、分辨率、大小等信息。Agent 还可以按内容搜索文件，并在该目录中新建图片、PDF、压缩包等文件（每个最多 20 MB），不会覆盖或删除已有文件；你手动上传的文件 Agent 不能改名、移动或删除。\n` +
   "读取到的内容会发送给该 Agent 所用的模型服务，已经返回的内容无法收回。\n" +
-  "Google 页面会显示“查看你 Google 云端硬盘中的所有文件”。Clued 服务端只允许访问所选目录，这个限制由 Clued 保证，不由 Google 保证。\n" +
-  "默认每小时额度：读取 256 MB、上传 256 MB。关闭“正常使用”会立即停止读正文、按内容搜索和上传，但不会收回 Google 授权；“撤回全部文件读取授权”会断开该 Google 账号在 Clued 中的所有连接。";
+  "Google 页面会显示“查看你 Google 云端硬盘中的所有文件”。Whimwren 服务端只允许访问所选目录，这个限制由 Whimwren 保证，不由 Google 保证。\n" +
+  "默认每小时额度：读取 256 MB、上传 256 MB。关闭“正常使用”会立即停止读正文、按内容搜索和上传，但不会收回 Google 授权；“撤回全部文件读取授权”会断开该 Google 账号在 Whimwren 中的所有连接。";
 // whimwren.storage-full-scope-disclosure/1 (StorageFullCapability P7, Decision
 // 6dc1cf20). Any change to this text needs a new disclosure version in the
-// database first.
+// database first (the brand respelling aside, as above).
 const fullScopeDisclosure = (root: string) =>
-  `允许管理已有文件后，Clued 可以“纳管”「${root}」里你自己拥有的已有文件和文件夹：一次一个，只登记、不改动。纳管后，它们和 Clued 自己创建的文件一样，受你打开的写入等级约束：文件可以改名和移动，1 MB 以内的文本文件可以覆盖，文件夹可以整体移动，空文件夹和文件可以移入回收站。纳管属于“改名和移动文件”等级；这一步只升级 Google 授权，不会打开任何写入等级。\n` +
-  "Google 页面会显示“查看、修改、创建和删除你 Google 云端硬盘中的所有文件”。Clued 服务端只允许访问所选目录，这个限制由 Clued 保证，不由 Google 保证；授权凭据一旦泄露，整个云端硬盘都可能被读取或改写。\n" +
-  "关闭对应的写入等级会立即停止纳管和修改，但不会收回 Google 授权。要收回授权，请在 Google 账号的“第三方应用和服务”中移除 Clued；这会断开该 Google 账号在 Clued 中的所有连接，之后需要重新连接。";
+  `允许管理已有文件后，Whimwren 可以“纳管”「${root}」里你自己拥有的已有文件和文件夹：一次一个，只登记、不改动。纳管后，它们和 Whimwren 自己创建的文件一样，受你打开的写入等级约束：文件可以改名和移动，1 MB 以内的文本文件可以覆盖，文件夹可以整体移动，空文件夹和文件可以移入回收站。纳管属于“改名和移动文件”等级；这一步只升级 Google 授权，不会打开任何写入等级。\n` +
+  "Google 页面会显示“查看、修改、创建和删除你 Google 云端硬盘中的所有文件”。Whimwren 服务端只允许访问所选目录，这个限制由 Whimwren 保证，不由 Google 保证；授权凭据一旦泄露，整个云端硬盘都可能被读取或改写。\n" +
+  "关闭对应的写入等级会立即停止纳管和修改，但不会收回 Google 授权。要收回授权，请在 Google 账号的“第三方应用和服务”中移除 Whimwren；这会断开该 Google 账号在 Whimwren 中的所有连接，之后需要重新连接。";
 const normalUseOff = "关闭“正常使用”？会立即停止读正文、按内容搜索和上传，仍可查看文件名和目录结构。这不会收回 Google 授权（Google 页面上的授权范围不变）；已经返回给 Agent 的内容无法收回。";
 const startReasons: Record<string, string> = {
   storage_root_busy: "该目录还有尚未完成的文件操作，稍后再试。",
@@ -314,22 +316,22 @@ const registeredLocation = (c: Connection) => c.managed_root.startsWith("/clued-
 const writeText = {
   modify: {
     name: "改名和移动文件",
-    on: "允许已授权的 Agent 在此目录内改名和移动由 Clued 创建的文件？每次操作都会留下回执，可以再改回原名或原位置；不会删除或覆盖文件内容。尚未开始的排队任务会被取消，已开始但未完成的任务需先结束；可随时停止。",
+    on: "允许已授权的 Agent 在此目录内改名和移动由 Whimwren 创建的文件？每次操作都会留下回执，可以再改回原名或原位置；不会删除或覆盖文件内容。尚未开始的排队任务会被取消，已开始但未完成的任务需先结束；可随时停止。",
     off: "停止 Agent 改名和移动文件？尚未开始的排队任务会被取消，已开始但未完成的任务需先结束。新建文件和查看设置不受影响。",
   },
   overwrite: {
     name: "覆盖文件内容",
-    on: "允许已授权的 Agent 覆盖此目录内由 Clued 创建的文本文件的内容（每次最多 1 MB）？覆盖前的内容会保存为永久保留的 Google Drive 版本，可以撤回；每个文件保留最近 10 个。不会删除文件。尚未开始的排队任务会被取消，已开始但未完成的任务需先结束；可随时停止。",
+    on: "允许已授权的 Agent 覆盖此目录内由 Whimwren 创建的文本文件的内容（每次最多 1 MB）？覆盖前的内容会保存为永久保留的 Google Drive 版本，可以撤回；每个文件保留最近 10 个。不会删除文件。尚未开始的排队任务会被取消，已开始但未完成的任务需先结束；可随时停止。",
     off: "停止 Agent 覆盖文件内容？已保存的旧版本不受影响。尚未开始的排队任务会被取消，已开始但未完成的任务需先结束。",
   },
   destructive: {
     name: "把文件移入回收站",
-    on: "允许已授权的 Agent 把此目录内由 Clued 创建的文件和空目录移入 Google Drive 回收站，并可从回收站恢复 Clued 移入的项目？不会永久删除；但 Google 会在移入回收站 30 天后自动永久删除，之后无法恢复。每个任务只处理一个文件或一个空目录，不处理非空目录；同一客户端登记在 24 小时内超过 5 项时，需要您在本页对 Agent 列出的整批项目一次确认。您手动上传的文件不受影响。尚未开始的排队任务会被取消，已开始但未完成的任务需先结束；可随时停止。",
+    on: "允许已授权的 Agent 把此目录内由 Whimwren 创建的文件和空目录移入 Google Drive 回收站，并可从回收站恢复 Whimwren 移入的项目？不会永久删除；但 Google 会在移入回收站 30 天后自动永久删除，之后无法恢复。每个任务只处理一个文件或一个空目录，不处理非空目录；同一客户端登记在 24 小时内超过 5 项时，需要您在本页对 Agent 列出的整批项目一次确认。您手动上传的文件不受影响。尚未开始的排队任务会被取消，已开始但未完成的任务需先结束；可随时停止。",
     off: "停止 Agent 把文件移入回收站和从回收站恢复？已在回收站中的文件不受影响，仍会在 30 天后被 Google 永久删除。尚未开始的排队任务会被取消，已开始但未完成的任务需先结束。",
   },
   modify_subtree: {
     name: "移动整个文件夹",
-    on: "允许已授权的 Agent 把此目录内由 Clued 创建的文件夹，连同里面的全部内容，移动到另一个已登记的文件夹？文件夹名称不变，内容不会被删除或覆盖；只在共享设置完全相同的两个文件夹之间移动，不会改变谁能访问这些内容。每次操作都会留下回执，可以再移回原位置。不能移动一级目录（轨道），也不能移进文件夹自身。尚未开始的排队任务会被取消，已开始但未完成的任务需先结束；可随时停止。",
+    on: "允许已授权的 Agent 把此目录内由 Whimwren 创建的文件夹，连同里面的全部内容，移动到另一个已登记的文件夹？文件夹名称不变，内容不会被删除或覆盖；只在共享设置完全相同的两个文件夹之间移动，不会改变谁能访问这些内容。每次操作都会留下回执，可以再移回原位置。不能移动一级目录（轨道），也不能移进文件夹自身。尚未开始的排队任务会被取消，已开始但未完成的任务需先结束；可随时停止。",
     off: "停止 Agent 移动整个文件夹？已移动的文件夹保持现状。尚未开始的排队任务会被取消，已开始但未完成的任务需先结束。",
   },
 } as const;
@@ -557,7 +559,7 @@ export default function StorageConnections() {
     if (!window.confirm(level === "read"
       ? (enable ? "允许已授权的 Agent 查看此目录内的文件名、类型和目录结构？不读取文件内容，不修改任何文件；可随时停止。"
         : "停止 Agent 查看此目录的文件名和目录结构？读正文也会一并停止。已经返回给 Agent 的结果无法收回。")
-      : (enable ? "允许已授权的 Agent 读取此目录内由 Clued 创建的文本文件正文（每次最多 256 KB，每个已授权 Agent 连接每小时最多 8 MB）？正文会发送给该 Agent 所用的模型服务；不修改任何文件；可随时停止。"
+      : (enable ? "允许已授权的 Agent 读取此目录内由 Whimwren 创建的文本文件正文（每次最多 256 KB，每个已授权 Agent 连接每小时最多 8 MB）？正文会发送给该 Agent 所用的模型服务；不修改任何文件；可随时停止。"
         : "停止 Agent 读取文件正文？仍可查看文件名和目录结构。已经返回给 Agent 的内容无法收回。"))) return;
     const classes = level === "read" ? (enable ? ["read"] : []) : (enable ? ["read", "read_content"] : ["read"]);
     operation.current = true; setBusy(true);
