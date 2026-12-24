@@ -304,11 +304,11 @@
       "purpose": "native617_free_entry_source_preparation",
       "registration_status": "PENDING_INDEPENDENT_SOURCE_REVIEW_HOST_NOT_QUALIFIED",
       "source_acceptance": null,
-      "source_sha256": "7acc88fbcefc520d7ad75021b9c0a460afc357bf83773e5ffe8b4debc8a1d78e",
+      "source_sha256": "c963f2979b8e653dbacf69daeb5bc6edec99890bc65e777faf0725f920da7478",
       "source_yaml_lines": [
 "# Candidate External2 Source: separate exact Source/Role acceptance required.",
 "# PR source-only success never qualifies actual publication/revocation.",
-"name: Clued disposable external handover qualification",
+"name: Whimwren disposable external handover qualification",
 "on:",
 "  pull_request:",
 "    paths:",
@@ -382,7 +382,7 @@
 "        github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))",
 "    runs-on: [self-hosted, Linux, X64, whimwren, trust-internal, handover-native-task617-once]",
 "    timeout-minutes: 25",
-"    environment: ${{ github.event_name == 'workflow_dispatch' && 'clued-admission' || 'clued-handover-source-only' }}",
+"    environment: ${{ github.event_name == 'workflow_dispatch' && 'clued-admission' || 'whimwren-handover-source-only' }}",
 "    env:",
 "      QUALIFICATION_PHASE: ${{ inputs.phase }}",
 "      QUALIFICATION_IDLE_RUN_ID: ${{ inputs.idle_run_id }}",
@@ -457,7 +457,7 @@
 "          retention-days: 30",
 ""
       ],
-      "workflow_blob": "68085ff902c1fd662c21372348fd03b62036393b",
+      "workflow_blob": "a19132d0d7fef084aeae7da9bfea2b8c9706669f",
       "workflow_definition": {
         "concurrency": {
           "cancel-in-progress": false,
@@ -521,7 +521,7 @@
               "QUALIFICATION_PHASE": "${{ inputs.phase }}",
               "QUALIFICATION_PUBLISHER_RUN_ID": "${{ inputs.publisher_run_id }}"
             },
-            "environment": "${{ github.event_name == 'workflow_dispatch' && 'clued-admission' || 'clued-handover-source-only' }}",
+            "environment": "${{ github.event_name == 'workflow_dispatch' && 'clued-admission' || 'whimwren-handover-source-only' }}",
             "if": "needs.admission-gate.outputs.admitted == 'true' && ((github.event_name == 'pull_request' &&\n  github.event.pull_request.head.repo.full_name == github.repository &&\n  github.actor_id == '52366662' && github.triggering_actor == github.repository_owner) ||\n (github.event_name == 'workflow_dispatch' &&\n  github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))",
             "name": "whimwren-handover-external2",
             "needs": "admission-gate",
@@ -603,7 +603,7 @@
             "timeout-minutes": 25
           }
         },
-        "name": "Clued disposable external handover qualification",
+        "name": "Whimwren disposable external handover qualification",
         "on": {
           "pull_request": {
             "paths": [
@@ -655,12 +655,12 @@
       "purpose": "native617_free_entry_source_preparation",
       "registration_status": "PENDING_INDEPENDENT_SOURCE_REVIEW_HOST_NOT_QUALIFIED",
       "source_acceptance": null,
-      "source_sha256": "6e7fd9e211d4b6074f3d4c26e18f3f0b7aceef37294c48853f48a696d9ffc90b",
+      "source_sha256": "07472a0345a22fed74cc913e75bd1fbd6ce8fc87455639db423e3a99157c2478",
       "source_yaml_lines": [
 "# Candidate External2 idle Source; no App/PG/Clued secret, no readonly-purpose inheritance.",
 "# A PR that edits this file has its first attempt refused by the runner hook (hosted admission",
 "# lands after the hook reads); the hosted train's hostedGateRerun re-runs it once admitted.",
-"name: Clued disposable cancellation fixture",
+"name: Whimwren disposable cancellation fixture",
 "on:",
 "  pull_request:",
 "    paths:",
@@ -718,7 +718,7 @@
 "        startsWith(github.ref, 'refs/heads/clued-handover-disposable-')))",
 "    runs-on: [self-hosted, Linux, X64, whimwren, trust-internal, handover-native-task617-once]",
 "    timeout-minutes: 45",
-"    environment: clued-handover-source-only",
+"    environment: whimwren-handover-source-only",
 "    permissions:",
 "      contents: read",
 "    steps:",
@@ -742,7 +742,7 @@
 "          fi",
 ""
       ],
-      "workflow_blob": "6a6dc0957dbadc3c3ce7fba9c38982eb6e575ac1",
+      "workflow_blob": "10cd4508a0c75a2e5c29f834f9eb23d69732f899",
       "workflow_definition": {
         "concurrency": {
           "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
@@ -799,7 +799,7 @@
             "timeout-minutes": 10
           },
           "disposable-idle": {
-            "environment": "clued-handover-source-only",
+            "environment": "whimwren-handover-source-only",
             "if": "needs.admission-gate.outputs.admitted == 'true' && ((github.event_name == 'pull_request' &&\n  github.event.pull_request.head.repo.full_name == github.repository &&\n  github.actor_id == '52366662' && github.triggering_actor == github.repository_owner) ||\n (github.event_name == 'workflow_dispatch' &&\n  startsWith(github.ref, 'refs/heads/clued-handover-disposable-')))",
             "name": "disposable-idle",
             "needs": "admission-gate",
@@ -844,7 +844,7 @@
             "timeout-minutes": 45
           }
         },
-        "name": "Clued disposable cancellation fixture",
+        "name": "Whimwren disposable cancellation fixture",
         "on": {
           "pull_request": {
             "paths": [

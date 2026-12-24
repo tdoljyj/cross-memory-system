@@ -4147,11 +4147,11 @@
     },
     {
       "file": ".github/workflows/whimwren-handover-external-qualification.yml",
-      "workflow_blob": "68085ff902c1fd662c21372348fd03b62036393b",
+      "workflow_blob": "a19132d0d7fef084aeae7da9bfea2b8c9706669f",
       "roles": [
         {
           "job_id": "qualify",
-          "definition_sha256": "f12c05d1be3f71c20af5589087cb90e03c293da6303ca53c629730fb7d800cc1",
+          "definition_sha256": "b895516193c1404a8694efcfc413eed97e86693e43a14916b465b211768811cf",
           "definition": {
             "name": "whimwren-handover-external2",
             "needs": "admission-gate",
@@ -4165,7 +4165,7 @@
               "handover-native-task617-once"
             ],
             "timeout-minutes": 25,
-            "environment": "${{ github.event_name == 'workflow_dispatch' && 'clued-admission' || 'clued-handover-source-only' }}",
+            "environment": "${{ github.event_name == 'workflow_dispatch' && 'clued-admission' || 'whimwren-handover-source-only' }}",
             "env": {
               "QUALIFICATION_PHASE": "${{ inputs.phase }}",
               "QUALIFICATION_IDLE_RUN_ID": "${{ inputs.idle_run_id }}",
@@ -4246,11 +4246,11 @@
     },
     {
       "file": ".github/workflows/whimwren-handover-disposable-idle.yml",
-      "workflow_blob": "6a6dc0957dbadc3c3ce7fba9c38982eb6e575ac1",
+      "workflow_blob": "10cd4508a0c75a2e5c29f834f9eb23d69732f899",
       "roles": [
         {
           "job_id": "disposable-idle",
-          "definition_sha256": "e31cc0b8c2372d6f9775db17c8f7309d848d02bd56b35ec8319ce945083a45ec",
+          "definition_sha256": "bd01a2277a4ac7b698be71be2bb229ad3fa589dae06da42b74e426c5d04e7a7c",
           "definition": {
             "name": "disposable-idle",
             "needs": "admission-gate",
@@ -4264,7 +4264,7 @@
               "handover-native-task617-once"
             ],
             "timeout-minutes": 45,
-            "environment": "clued-handover-source-only",
+            "environment": "whimwren-handover-source-only",
             "permissions": {
               "contents": "read"
             },
