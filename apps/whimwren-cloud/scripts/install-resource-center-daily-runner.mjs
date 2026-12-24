@@ -69,7 +69,7 @@ export async function installDailyHost({ destination, consumer_runtime_directory
   if (previous && !isDeepStrictEqual(journalIdentity, previous.journal_identity)) fail("INSTALL_JOURNAL_CHANGED");
   const c = { ...structuredClone(input), state_directory: state,
     recovery_path: path.join(state, "recovery.jsonl"), attempt_path: path.join(state, "attempts.jsonl"), journal_identity: journalIdentity };
-  const activation = JSON.stringify({ contract: "clued.resource-center-daily-activation/1", profile_id: c.profile.profile_id, destination });
+  const activation = JSON.stringify({ contract: "whimwren.resource-center-daily-activation/1", profile_id: c.profile.profile_id, destination });
   c.activation_path = path.join(destination, "activation.json");c.activation_sha256 = hash(activation);
   await freshFile(path.join(destination, "activation.pending.json"), activation);
   for (const key of ["consumer", "probe", "bwrap"]) {
@@ -97,7 +97,7 @@ export async function installDailyHost({ destination, consumer_runtime_directory
     await freshFile(path.join(destination, "Stop-CluedResourceCenter.disabled.cmd"),
       `@echo off\r\nif not "%~1"=="" exit /b 2\r\npwsh -NoProfile -NonInteractive -File "${path.join(destination, "Stop-CluedResourceCenter.ps1")}"\r\nexit /b %errorlevel%\r\n`);
   }
-  const manifest = { contract: "clued.resource-center-daily-install/1", state: "staged-not-enabled",
+  const manifest = { contract: "whimwren.resource-center-daily-install/1", state: "staged-not-enabled",
     destination, node_path: nodePath, node_sha256: nodeHash, config_sha256: hash(configBytes),
     bundle_sha256: artifacts.bundle.sha256, launcher_sha256: hash(launcher), settlement_launcher_sha256: hash(settlementLauncher),
     runtime: Object.fromEntries(["consumer", "probe", "bwrap"].map(key => [key, artifacts[key].sha256])),

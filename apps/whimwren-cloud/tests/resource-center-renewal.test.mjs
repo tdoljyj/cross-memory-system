@@ -19,7 +19,7 @@ test("renewal status, rotation and stop retain their dedicated transport on the 
       assert.equal(options.method, "POST");assert.equal(options.redirect, "error");assert.equal(timeouts.get(options.signal), 15000);
       assert.equal(options.headers.authorization, "Bearer " + token);
       assert.equal(options.headers["content-type"], "application/json");
-      assert.deepEqual(JSON.parse(options.body), { contract: "clued.resource-center-renewal/1", request });
+      assert.deepEqual(JSON.parse(options.body), { contract: "whimwren.resource-center-renewal/1", request });
       return Response.json({ status: action === "rotate" ? "rotated" : action === "stop" ? "stopped" : "active", receipt_id: randomUUID() });
     });
     assert.equal(result.status, action === "rotate" ? "rotated" : action === "stop" ? "stopped" : "active");
