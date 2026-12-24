@@ -1872,7 +1872,7 @@ internal static class Renewal
     internal static string Stamp(DateTime t) { return t.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'",System.Globalization.CultureInfo.InvariantCulture); }
     static string NewToken() {
         var bytes = new byte[32];
-        try { using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(bytes); return "clued_bnd_" + Base64Url(bytes); }
+        try { using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(bytes); return "whimwren_bnd_" + Base64Url(bytes); }
         finally { Array.Clear(bytes,0,bytes.Length); }
     }
     internal static string MatchKind(byte[] raw) {

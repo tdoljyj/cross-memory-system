@@ -724,6 +724,7 @@ public static class RenewalTests {
             try { Run(committed,"ci",2,true); } catch(Exception e) { if(e.Message!="lost reply") throw; }
             Run(committed,"ci",2,false,false);
             Check(committed.Pending==null && committed.Token!="clued_bnd_fixture_old","committed intent failed to recover");
+            Check(committed.Token.Trim().StartsWith("whimwren_bnd_",StringComparison.Ordinal),"a renewed token carries the whimwren_bnd_ prefix");
             var body=RenewalGateway.Unsigned(Node,Node,"ci",new string('a',64),Binding,1,new string('b',64),null,"2026-11-19T00:00:00.000Z");
             Check(string.Join(",",body.Keys)=="contract,generation,identity_fingerprint,issued_at,kind,new_token_hash,node_id,old_binding_id,old_token_hash,project_id","signed fields");
             Check(Renewal.Json(body).StartsWith("{\"contract\":\"clued.ci-connection-renew/1\",\"generation\":1,") &&
@@ -732,7 +733,7 @@ public static class RenewalTests {
             Check(discovery.Count==10 && discovery["node_id"]==null && discovery["generation"]==null &&
                 discovery["new_token_hash"]==null && discovery["old_binding_id"]==null,"signed cold-start lookup");
             body["signature"]="test-signature";
-            Check(body.Count==11 && !Renewal.Json(body).Contains("clued_bnd_"),"wire shape");
+            Check(body.Count==11 && !Renewal.Json(body).Contains("clued_bnd_") && !Renewal.Json(body).Contains("whimwren_bnd_"),"wire shape");
             Denies(()=>Renewal.Object("{\"a\":1,\"\\u0061\":2}"),"RENEW_DOCUMENT_REFUSED");
             bool swapped=false;
             Func<Dictionary<string,object>> swap=delegate {swapped=true;return new Dictionary<string,object>{{"ok",true}};};
