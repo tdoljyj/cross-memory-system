@@ -343,7 +343,12 @@ export async function testStorageOnboard(t, admin, server, user, decision) {
       assert.equal(decisionRow.type_fields.disclosure_version, ONBOARD_DISCLOSURE); assert.equal(decisionRow.type_fields.disclosure_sha256, main.disclosure_sha256);
       assert.deepEqual(decisionRow.type_fields.tracks, main.tracks);
       assert.equal((await admin.query("select whimwren_private.resource_center_decision_current_v1($1,$2,$3) v", [user, done.project_id, done.decision_id])).rows[0].v, true);
-      assert.equal((await admin.query("select name from public.whimwren_projects where id=$1", [done.project_id])).rows[0].name, "Clued 资料中心：" + main.name);
+      // 20261224231000 (B8-T) names the Project of a new onboarding "Whimwren 资料中心："; a test database that stops
+      // before it (issuer-credentials-db) still creates it with the earlier name. Existing Projects are never renamed.
+      const brandMigrated = (await admin.query(`select bool_or(strpos(p.prosrc, 'Whimwren 资料中心：') > 0) b from pg_proc p
+        where p.proname = 'storage_onboard_activate_v1'`)).rows[0].b === true;
+      assert.equal((await admin.query("select name from public.whimwren_projects where id=$1", [done.project_id])).rows[0].name,
+        (brandMigrated ? "Whimwren 资料中心：" : "Clued 资料中心：") + main.name);
       const profile = (await admin.query("select * from whimwren_private.resource_center_profiles_v1 where id=$1", [done.profile_id])).rows[0];
       assert.equal(profile.managed_root, "/clued-cloud/google-drive/" + main.ids.root); assert.equal(profile.profile_version, WRITER_IDS + ".storage-onboard/1");
       assert.equal(profile.root_folder_id, main.ids.root); assert.equal(profile.root_parent_id, "my-drive-root");

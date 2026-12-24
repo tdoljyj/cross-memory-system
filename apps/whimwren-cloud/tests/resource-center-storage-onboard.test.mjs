@@ -23,7 +23,7 @@ await build({ stdin: { contents: 'export * from "./storage-google-onboard.ts"; e
 const { createStorageGoogleOnboard, ONBOARD_PAGE_REASONS, createStorageGoogleOAuth } = await import(pathToFileURL(onboardOut));
 const { createStorageCredentialVault } = await bundle("vault", "../worker/storage-credential-vault.ts");
 const { renderOnboardDisclosure: renderVersionedOnboardDisclosure,
-  ONBOARD_DISCLOSURE_VERSION: ONBOARD_MASTER_DISCLOSURE_VERSION,
+  ONBOARD_DISCLOSURE_VERSION: ONBOARD_MASTER_DISCLOSURE_VERSION, ONBOARD_PREVIOUS_DISCLOSURE_VERSION,
   ONBOARD_LEGACY_DISCLOSURE_VERSION: ONBOARD_DISCLOSURE_VERSION } = await bundle("disclosure", "../worker/storage-onboard-disclosure.ts");
 // Keep the original consent regressions separate from the new master default.
 const renderOnboardDisclosure = choice => renderVersionedOnboardDisclosure(choice, ONBOARD_DISCLOSURE_VERSION);
@@ -181,8 +181,12 @@ test("master onboarding requests the full scope under its own disclosure and ret
   assert.equal(f.google.calls.length, 0);
   assert.equal(new URL(flow.begun.authorization_url).searchParams.get("scope"), FULL.split(" ").sort().join(" "));
   const { disclosure_version, ...choice } = flow.input;
-  assert.equal(disclosure_version, "whimwren.storage-onboard-disclosure/2");
+  assert.equal(disclosure_version, "whimwren.storage-onboard-disclosure/3");
   assert.equal(flow.stored.disclosure_text, renderVersionedOnboardDisclosure(choice));
+  // The fixture's root keeps an old-style name; apart from the name the Owner chose, the text never says Clued.
+  assert.doesNotMatch(flow.stored.disclosure_text.replaceAll("Clued_资料中心", ""), /Clued/);
+  assert.match(flow.stored.disclosure_text, /^点击“确认并连接 Google Drive”即表示你确认：Whimwren 使用你/);
+  assert.match(flow.stored.disclosure_text, /Whimwren 服务端将操作限制在这个目录内/);
   assert.equal(flow.stored.disclosure_sha256, sha(flow.stored.disclosure_text));
   assert.match(flow.stored.disclosure_text, /总开关默认全开/);
   assert.match(flow.stored.disclosure_text, /纳管/);
@@ -511,4 +515,20 @@ test("storage step 2: each folder's access digest comes from the same read as it
   const root = picked.db.calls.find(c => c.action === "effect_result" && c.role === "root");
   assert.equal(root.access_digest, googleDriveAccessDigest({ permissions }));
   assert.match(picked.google.calls.find(c => c.url.pathname === "/drive/v3/files/picked").url.searchParams.get("fields"), /,version,permissions\(/);
+});
+
+// Whimwren rename (20261224232000): /3 is /2 in the Whimwren wording; /2 keeps the exact text its attempts were
+// confirmed with (the database verifies a /2 attempt against storage_onboard_master_disclosure_v1, unchanged), and a
+// /2 begin from a page not yet reloaded is refused as a changed disclosure, so the Owner confirms the new wording.
+test("onboarding disclosure /3 says Whimwren; /2 is kept byte-for-byte and no longer begins an attempt", async () => {
+  const choice = { root: { mode: "new", name: "Whimwren_资料中心" }, tracks: ["资料", "项目", "归档"], normal_use: true, default_refresh: true };
+  const current = renderVersionedOnboardDisclosure(choice), previous = renderVersionedOnboardDisclosure(choice, ONBOARD_PREVIOUS_DISCLOSURE_VERSION);
+  assert.equal(ONBOARD_PREVIOUS_DISCLOSURE_VERSION, "whimwren.storage-onboard-disclosure/2");
+  assert.doesNotMatch(current, /Clued/);
+  assert.equal(current.replaceAll("Whimwren 使用你", "Clued 使用你").replaceAll("Whimwren 服务端", "Clued 服务端")
+    .replaceAll("Whimwren 会在后台", "Clued 会在后台"), previous);
+  assert.equal(sha(previous), "4399c1d2ba7f7e2ef61d278b01f4b2cafeb20faa84743f4e69ca79e8b1b2a6f8");
+  const f = await fixture();
+  assert.equal(await reasonOf(f.run({ disclosure_version: ONBOARD_PREVIOUS_DISCLOSURE_VERSION })), "onboard_disclosure_changed");
+  assert.equal(f.db.calls.length, 0);
 });
