@@ -1,5 +1,7 @@
 /** Versioned onboarding disclosures. The original /1 read-only consent is
- * retained byte-for-byte; /2 adds the Owner-approved master default. The page
+ * retained byte-for-byte; /2 adds the Owner-approved master default; /3 is /2
+ * in the Whimwren wording (20261224232000), and /2 is retained byte-for-byte
+ * for the attempts confirmed with it. The page
  * shows exactly this text and
  * the Worker renders it again from the same inputs to compute the SHA-256 the
  * database stores with the attempt and in the Owner's Decision. Any change to
@@ -11,7 +13,8 @@ import { renderMasterDisclosure } from "./storage-master-disclosure";
 import { contractIs } from "./contract-id";
 
 export const ONBOARD_LEGACY_DISCLOSURE_VERSION = "whimwren.storage-onboard-disclosure/1";
-export const ONBOARD_DISCLOSURE_VERSION = "whimwren.storage-onboard-disclosure/2";
+export const ONBOARD_PREVIOUS_DISCLOSURE_VERSION = "whimwren.storage-onboard-disclosure/2";
+export const ONBOARD_DISCLOSURE_VERSION = "whimwren.storage-onboard-disclosure/3";
 export const ONBOARD_DEFAULT_ROOT_NAME = "Whimwren_资料中心";
 export const ONBOARD_DEFAULT_TRACKS: readonly string[] = Object.freeze(["资料", "项目", "归档"]);
 
@@ -54,16 +57,24 @@ export const normalUseDisclosureText = (root: string) =>
   "Google 页面会显示“查看你 Google 云端硬盘中的所有文件”。Clued 服务端只允许访问所选目录，这个限制由 Clued 保证，不由 Google 保证。\n" +
   "默认每小时额度：读取 256 MB、上传 256 MB。关闭“正常使用”会立即停止读正文、按内容搜索和上传，但不会收回 Google 授权；“撤回全部文件读取授权”会断开该 Google 账号在 Clued 中的所有连接。";
 
+/** The master disclosure as /2 embedded it, before the Whimwren rename; only /2 uses it. */
+const previousMasterDisclosure = (root: string) =>
+  renderMasterDisclosure(root).replace("Whimwren 服务端将操作限制在这个目录内", "Clued 服务端将操作限制在这个目录内");
+
 /** The full text the Owner confirms with “确认并连接 Google Drive” (§8.1 step 1). */
 export function renderOnboardDisclosure(choice: OnboardChoice, version = ONBOARD_DISCLOSURE_VERSION): string {
   const name = choice.root.name, tracks = choice.tracks.map(track => `「${track}」`).join("");
-  if (contractIs(version, ONBOARD_DISCLOSURE_VERSION)) return `点击“确认并连接 Google Drive”即表示你确认：Clued 使用你 Google 云端硬盘中的「${name}」作为资料根目录` +
-    (choice.root.mode === "new" ? `，在“我的云端硬盘”下新建该目录及子目录${tracks}` : `，并在该目录下新建子目录${tracks}`) +
-    "，并以你的名义记录这一决定。" +
-    (choice.normal_use ? "\n" + renderMasterDisclosure(name) + "\n连接完成并取得完整授权后，总开关默认全开。\n"
-      : "\n连接完成后，总开关关闭，全部 Agent 文件操作停止。\n") +
-    (choice.default_refresh ? "Clued 会在后台自动续期 Google 授权，直到你关闭或断开连接。" : "") +
-    "你可以随时在连接页关闭总开关或断开连接。";
+  const current = contractIs(version, ONBOARD_DISCLOSURE_VERSION);
+  if (current || contractIs(version, ONBOARD_PREVIOUS_DISCLOSURE_VERSION)) {
+    const brand = current ? "Whimwren" : "Clued";
+    return `点击“确认并连接 Google Drive”即表示你确认：${brand} 使用你 Google 云端硬盘中的「${name}」作为资料根目录` +
+      (choice.root.mode === "new" ? `，在“我的云端硬盘”下新建该目录及子目录${tracks}` : `，并在该目录下新建子目录${tracks}`) +
+      "，并以你的名义记录这一决定。" +
+      (choice.normal_use ? "\n" + (current ? renderMasterDisclosure(name) : previousMasterDisclosure(name)) + "\n连接完成并取得完整授权后，总开关默认全开。\n"
+        : "\n连接完成后，总开关关闭，全部 Agent 文件操作停止。\n") +
+      (choice.default_refresh ? `${brand} 会在后台自动续期 Google 授权，直到你关闭或断开连接。` : "") +
+      "你可以随时在连接页关闭总开关或断开连接。";
+  }
   if (!contractIs(version, ONBOARD_LEGACY_DISCLOSURE_VERSION)) throw new TypeError("unknown onboard disclosure");
   return `点击“确认并连接 Google Drive”即表示你确认：Clued 使用你 Google 云端硬盘中的「${name}」作为资料根目录` +
     (choice.root.mode === "new" ? `，在“我的云端硬盘”下新建该目录及子目录${tracks}` : `，并在该目录下新建子目录${tracks}`) +
