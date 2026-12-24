@@ -133,7 +133,7 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // Prior pin (before the profile reads): 89c589f73779b3b61fafedb0a1adcf2a7ff84f9c5725fc6646e9595f6c3b4853.
   // Owner-requested Project creation (0b47b996) only adds the refusal text of the project tool.
   // Prior pin (before owner-requested creation): 2455766bede6ef7ad7d498a3feaa188179667c1d689ba2f95b21959c5a4613a9.
-  assert.equal(hash(await fs.readFile(path.join(cloud,'worker/permission-guidance.ts'),'utf8')),'07eb2d602d5f96e44caa7af8be1ce72b712134d09368a5cd228dae88752c7ea6');
+  assert.equal(hash(await fs.readFile(path.join(cloud,'worker/permission-guidance.ts'),'utf8')),'d351434cd482f8dafb720ec54a176d816efd4dce01d9e29d806f545869282d7b');
   assert.equal(hash(await fs.readFile(path.join(cloud,'worker/result-sanitization.ts'),'utf8')),'0e34c15fcb327f65a6195dec9ded24fae7c96f6d2cb38f36e6a2694db0cf70ff');
   const workerContents=workerSource;
   const workerOutput=path.join(workerDirectory,'continuity.mjs');

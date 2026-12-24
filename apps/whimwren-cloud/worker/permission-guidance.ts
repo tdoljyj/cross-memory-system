@@ -66,7 +66,7 @@ function projectDenialMessage(args: Json) {
     return 'A connection cannot do this, and the Projects page has no button for it yet; tell the Owner truthfully.';
   }
   if (args.operation !== 'create') return 'A connection cannot do this; ask the Owner to do it on the Projects page.';
-  return publicToolText('This connection has no write permission anywhere. Ask the Owner where to allow it to write, then request write there with clued_owner_request and retry after approval; or the Owner creates the Project on the Projects page.');
+  return publicToolText('This connection has no write permission anywhere outside development contexts. Ask the Owner where to allow it to write, then request write there with clued_owner_request and retry after approval; or the Owner creates the Project on the Projects page.');
 }
 
 /** The tool error for a permission refusal; missingScopes are the scopes the call needs that the connection lacks (or all it needs, for a database refusal). */
