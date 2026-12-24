@@ -360,6 +360,7 @@ test("upload token is never logged: header name is redacted by Workers Logs and 
   // Workers invocation logs record request headers but redact values whose name contains
   // auth / key / secret / token / jwt; the token header must keep such a name.
   assert.match(staging.UPLOAD_TOKEN_HEADER, /token/i);
+  assert.match(staging.UPLOAD_TOKEN_HEADER_CURRENT, /token/i);
   const { readFile } = await import("node:fs/promises");
   const source = await readFile(new URL("../worker/storage-staging.ts", import.meta.url), "utf8");
   assert.equal(/\bconsole\s*\./.test(source), false, "storage-staging.ts never logs");
