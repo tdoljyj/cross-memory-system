@@ -35,23 +35,25 @@ P1b 的内核兼容核对不可省略：已知内核上的成功不外推到公�
 
 在 Owner 会话里用 `wsl -d <发行版> -u root` 运行，发行版取该节点档案的 `wslDistribution`（TURING 是 `Ubuntu-24.04`）。时间窗口由协调会话排。
 
+B7 改名：本目录的文件名已是 whimwren-*；装到节点上的名字（`/etc/sysctl.d/`、`/usr/local/lib/`、`/var/lib/` 下和单元名）随节点品牌（`node_name`），旧根 `/opt/clued-independent-ci` 下仍是 clued-*，所以下文命令里的安装路径照旧。已装好的节点不用重装。
+
 | 文件 | sha256 |
 |---|---|
-| `clued-wsl-host-tuning` | `43159ae5062ca01c2915c48eb27792a8369d91918b2080406c65d5b542922a6b` |
-| `60-clued-ci-hvsock-memory.conf` | `7ef616b66f216de6ea6a9da1d151477db18f66a924cfe02bfecc9015667b0a06` |
+| `whimwren-wsl-host-tuning` | `bb3a66ee1c9e05d8cc708cdb3ae0074ffc83baab85203cf113e83df2e5bf3cd1` |
+| `60-whimwren-ci-hvsock-memory.conf` | `7ef616b66f216de6ea6a9da1d151477db18f66a924cfe02bfecc9015667b0a06` |
 
 1. 复制到 root 目录，核对上表哈希。`PKG` 是本目录在 WSL 里的路径；哈希不一致就停下。
    ```
    S=/var/lib/clued-wsl-host-tuning/staging-$(date -u +%Y%m%dT%H%M%SZ)
    install -d -o root -g root -m 0700 /var/lib/clued-wsl-host-tuning "$S"
-   install -o root -g root -m 0700 "$PKG/clued-wsl-host-tuning" "$S/"
-   install -o root -g root -m 0600 "$PKG/60-clued-ci-hvsock-memory.conf" "$S/"
+   install -o root -g root -m 0700 "$PKG/whimwren-wsl-host-tuning" "$S/"
+   install -o root -g root -m 0600 "$PKG/60-whimwren-ci-hvsock-memory.conf" "$S/"
    sha256sum "$S"/*
    ```
-2. 只读看计划：`python3.12 -I -B "$S/clued-wsl-host-tuning" plan --conf "$S/60-clued-ci-hvsock-memory.conf"`。
+2. 只读看计划：`python3.12 -I -B "$S/whimwren-wsl-host-tuning" plan --conf "$S/60-whimwren-ci-hvsock-memory.conf"`。
    - 输出的 `planSha256` 必须等于 Whimwren 里 Owner 批准时记下的值，`bootOverrides` 必须为空。
    - 不一致就不要 apply：说明计划绑定的现值、文件状态或开机覆盖情况已经变了，要重新审批。
-3. 生效：`... apply --conf "$S/60-clued-ci-hvsock-memory.conf" --plan <已批准的 planSha256>`。以下情况会拒绝：
+3. 生效：`... apply --conf "$S/60-whimwren-ci-hvsock-memory.conf" --plan <已批准的 planSha256>`。以下情况会拒绝：
    - `CI_UNIT_ACTIVE`：此刻有 `clued-ci-*` 或 `whimwren-ci-*` 单元在运行。它只看这一瞬间的 Linux 单元，看不到批次里 Windows 侧的阶段，也看不到检查之后才启动的单元，所以窗口仍要由协调会话排。
    - `DROP_IN_DIFFERS_OWNER_DECIDES`：目标位置已有内容不同的文件。
    - `KEY_OVERRIDDEN_AT_BOOT`：排在后面的 sysctl 文件显式设了同一键，或者有键名完全相同的 `-key` 行，开机时会覆盖或取消这里的设置。通配项不会覆盖显式键，不算。
@@ -82,9 +84,9 @@ P1b 的内核兼容核对不可省略：已知内核上的成功不外推到公�
 
 | 文件 | 安装位置 | sha256 |
 |---|---|---|
-| `clued-wsl-memguard` | `/usr/local/lib/clued-wsl-host-tuning/`（0755） | `1d7f2c1420f938986a14794934f4533aeab7192f1175fb5e0e6492b4e61c9a2b` |
-| `clued-wsl-memguard.service` | `/etc/systemd/system/`（0644） | `df73066d7cdb6d0e5c1254462359797fc963406827213f6fe2857264fe644592` |
-| `clued-wsl-memguard.timer` | `/etc/systemd/system/`（0644） | `f43a942ac473938b8f3d10d5b2fa79b96bcdb16d32286c9a9cd4638ce6cc4321` |
+| `whimwren-wsl-memguard` | `/usr/local/lib/clued-wsl-host-tuning/`（0755） | `1d7f2c1420f938986a14794934f4533aeab7192f1175fb5e0e6492b4e61c9a2b` |
+| `whimwren-wsl-memguard.service` | `/etc/systemd/system/`（0644） | `df73066d7cdb6d0e5c1254462359797fc963406827213f6fe2857264fe644592` |
+| `whimwren-wsl-memguard.timer` | `/etc/systemd/system/`（0644） | `f43a942ac473938b8f3d10d5b2fa79b96bcdb16d32286c9a9cd4638ce6cc4321` |
 
 步骤与上面相同：
 1. 把三个文件也复制进 `$S` 并核对哈希。

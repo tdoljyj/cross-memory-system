@@ -2,8 +2,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
 import { RESOURCE_CENTER_POLICY_VERSION, bindResourceCenterMutation } from "../policy/resource-center-mutation-policy.mjs";
+import { isContractId } from "../policy/resource-center-contract-ids.mjs";
 
-const CONTRACT = "clued.resource-center-authority/1";
+// The Worker accepts this request id in both spellings; its reply may carry either spelling (B8 rename).
+const CONTRACT = "whimwren.resource-center-authority/1";
 
 function sha256(value) {
   return createHash("sha256").update(value).digest("hex");
@@ -114,7 +116,7 @@ export function createResourceCenterAuthorityClient({
     });
     if (!response.ok) throw new Error("ARTIFACT_AUTHORITY_SERVICE_DENIED");
     const result = await response.json();
-    if (result?.contract !== CONTRACT || result?.status !== "resolved" ||
+    if (!isContractId(result?.contract, CONTRACT) || result?.status !== "resolved" ||
       result?.request_sha256 !== requestSha256 ||
       !isDeepStrictEqual(result?.request, request) ||
       !result?.authority || typeof result.authority !== "object" || Array.isArray(result.authority) ||
