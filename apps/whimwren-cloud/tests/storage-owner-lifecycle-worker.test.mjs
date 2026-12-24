@@ -25,7 +25,7 @@ async function fixture(options={}){
     ...(options.whole?{root_trash_confirmation_mode:STORAGE_OWNER_WHOLE_ROOT_MODE}:{})};
   const row={id:connection,version:2,provider:'google-drive',state:'active',auth_mode:'account_policy',profile_id:profile,profile_version:1,project_id:project,
     policy_active:true,actions:['inspect','create_file','create_topic'],database_execution_enabled:true,profile_current:true,access_digest_missing:{count:0,directories:[]},
-    managed_root:'/clued-cloud/google-drive/synthetic-root',root_folder_id:'synthetic-root',root_parent_id:'my-drive',root_name:'Stale registered label',tracks:['资料'],
+    managed_root:'/whimwren-cloud/google-drive/synthetic-root',root_folder_id:'synthetic-root',root_parent_id:'my-drive',root_name:'Stale registered label',tracks:['资料'],
     created_by_clued:descriptor.created_by_clued,root_stop_generation:1,root_stopped:false,normal_use_enabled:false,refresh_enabled:false};
   const calls=[],provider=[],oauthCalls=[];let state,rootVersion='3',trashed=false,patches=0,prepared=false,savedConfirmation;
   const metadata=()=>({id:'synthetic-root',name:'Actual Drive folder',mimeType:'application/vnd.google-apps.folder',parents:['my-drive'],version:rootVersion,
@@ -73,7 +73,7 @@ async function fixture(options={}){
 }
 test('real metadata location is separate from virtual registration path; closed DTO has no credential fields',async()=>{
   const f=await fixture(),r=await f.lifecycle.list(f.owner),entry=r.connections[0];
-  assert.equal(entry.physical_location.path,'我的云端硬盘 / Actual Drive folder');assert.equal(entry.managed_root,'/clued-cloud/google-drive/synthetic-root');
+  assert.equal(entry.physical_location.path,'我的云端硬盘 / Actual Drive folder');assert.equal(entry.managed_root,'/whimwren-cloud/google-drive/synthetic-root');
   assert.equal(entry.root_name,'Stale registered label');assert.doesNotMatch(JSON.stringify(r),/synthetic-access-token|credential_envelope|provider_subject|admission/);
 });
 
