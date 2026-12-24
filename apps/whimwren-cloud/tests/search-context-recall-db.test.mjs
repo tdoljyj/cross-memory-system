@@ -1,0 +1,210 @@
+import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+import { newCluster } from './pg-cluster-fixture.mjs';
+import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
+import { setWorkerGatewayCaller, findGatewayCloseoutMigration, assertGatewayCloseoutBoundary } from './worker-gateway-caller-fixture.mjs';
+
+// Search recall (Task f8e2fc28): summary rows, lookup by ID, short numbers as
+// whole numbers, and low-confidence candidates when nothing matched. None of
+// them shows a Binding more than a full match would.
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const uuid = () => crypto.randomUUID();
+const hash = () => crypto.randomBytes(32).toString('hex');
+
+test('search recall: summaries, IDs, whole numbers and low-confidence candidates', { timeout: 600000 }, async (t) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'whimwren-search-recall-'));
+  const server = newCluster({
+    databaseDir: directory, user: 'postgres', password: hash(), 
+    persistent: false, initdbFlags: [...EPHEMERAL_INITDB_FLAGS], postgresFlags: [...EPHEMERAL_POSTGRES_FLAGS],
+    onLog() {}, onError(message) { process.stderr.write(`${message}\n`); },
+  });
+  const clients = [];
+  try {
+    await startCluster(server);
+    const admin = server.getPgClient();
+    clients.push(admin);
+    await admin.connect();
+    await admin.query(`create role anon nologin; create role authenticated nologin;
+      create role service_role nologin bypassrls; create role authenticator nologin noinherit;
+      create schema auth; create schema extensions; create extension pgcrypto with schema extensions;
+      create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,
+        banned_until timestamptz,deleted_at timestamptz);
+      create function auth.uid() returns uuid language sql stable as
+        $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+      create function auth.jwt() returns jsonb language sql stable as
+        $$select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb$$;
+      grant usage on schema auth,extensions to anon,authenticated,service_role;
+      grant execute on function auth.uid(),auth.jwt() to anon,authenticated,service_role;`);
+    for (const name of (await fs.readdir(path.join(root, 'supabase/migrations')))
+      .filter((name) => name.endsWith('.sql')).sort()) {
+      try { await admin.query(await fs.readFile(path.join(root, 'supabase/migrations', name), 'utf8')); }
+      catch (error) { throw new Error(`Migration ${name}: ${error.message}`, { cause: error }); }
+    }
+    // The complete migration chain must include the formal G6 closeout.
+    await findGatewayCloseoutMigration(root);
+    await assertGatewayCloseoutBoundary(admin);
+    await allowRawTestBindings(admin);
+    for (const fn of ['search_number_pattern_v1(text)', 'search_term_hit_v1(text,text)',
+      'search_phrase_hit_v1(text,text)', 'search_snippets_v1(text,text,text[],integer)', 'search_row_summary_v1(jsonb,text,text[])']) {
+      for (const role of ['anon', 'authenticated', 'service_role']) {
+        assert.equal((await admin.query('select has_function_privilege($1,$2,\'execute\') ok',
+          [role, `whimwren_private.${fn}`])).rows[0].ok, false, `${role} ${fn}`);
+      }
+    }
+
+    const userId = uuid();
+    const allToken = hash();
+    const projectToken = hash();
+    const project = uuid();
+    const scope = `project:${project}`;
+    await admin.query(`insert into auth.users(id,email,email_confirmed_at) values($1,'owner@example.invalid',now())`, [userId]);
+    await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,
+      certainty_status,confirmed_at,lifecycle_status) values($1,$2,'Alpha','alpha',$3,'confirmed',now(),'active')`,
+      [project, userId, scope]);
+    await admin.query(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
+      values($1,'synthetic','All scopes',$2,array['context:read','context:write'],array['*']),
+            ($1,'synthetic','Project only',$3,array['context:read','context:write'],array[$4])`,
+      [userId, allToken, projectToken, scope]);
+    const gateway = server.getPgClient();
+    clients.push(gateway);
+    await gateway.connect();
+    await setWorkerGatewayCaller(gateway);
+    const rpc = async (token, name, input) => (await gateway.query(`select public.${name}($1,$2) v`, [token, input])).rows[0].v;
+    const create = async (where, title, content, extra = {}) => {
+      const r = await rpc(allToken, 'whimwren_record_mutate', { operation: 'create', record_type: 'note',
+        record_schema_version: 1, lifecycle_status: 'active', scope: where, idempotency_key: uuid(),
+        authority: 'observed', confidence_reason: 'fixture', source_refs: [], source_unavailable_reason: 'fixture',
+        mutation: { title, content, type_fields: { note_kind: 'log', ...extra } } });
+      assert.equal(r.status, 'committed', JSON.stringify(r));
+      return r.target_refs[0].id;
+    };
+    const session = async (token, contextKey) => (await rpc(token, 'whimwren_mcp_restore', { context_key: contextKey })).session_token;
+    const allSession = await session(allToken, 'global');
+    const projectSession = await session(projectToken, scope);
+    const search = (input, token = allToken, sess = allSession) =>
+      rpc(token, 'whimwren_mcp_search_context', { session_token: sess, ...input });
+    const asProject = (input) => search(input, projectToken, projectSession);
+    const recordIds = (result) => result.results.filter((r) => r.kind === 'record').map((r) => r.id);
+    const lowIds = (result) => (result.low_confidence ?? []).map((r) => r.id);
+
+    await t.test('a record is found by its ID, whole or shortened, and comes first', async () => {
+      const id = await create('global', 'Target of the lookup', 'plain body');
+      const mention = await create('global', 'Mentions it', `see ${id} for details`);
+      for (const query of [id, id.slice(0, 8), id.slice(0, 13), id.toUpperCase()]) {
+        const result = await search({ query });
+        assert.deepEqual(recordIds(result), [id, mention], query);
+        assert.equal(result.results[0].matched_by, 'id');
+        assert.equal(result.results[0].match_score, 1);
+        assert.equal(result.results[1].matched_by, undefined);
+      }
+      assert.deepEqual(recordIds(await search({ query: id.slice(0, 7) })), [mention], 'seven characters are not an ID');
+      // An ID opens nothing the Binding cannot read, and no archived record.
+      const hidden = await asProject({ query: id });
+      assert.deepEqual([hidden.results, lowIds(hidden)], [[], []]);
+      await admin.query(`update public.whimwren_memories set archived_at=now(),status='archived' where id=$1`, [id]);
+      assert.deepEqual(recordIds(await search({ query: id })), [mention]);
+      assert.deepEqual(recordIds(await search({ query: id, include_history: true })), [id, mention]);
+    });
+
+    await t.test('a short number matches whole numbers only', async () => {
+      const yes = [
+        await create('global', 'PR #584 merged', 'the pull request'),
+        await create('global', 'Joined', 'pr584 is the pr'),
+        await create('global', 'Own line', 'pr list\n584\nend'),
+        await create('global', 'In a field', 'pr', { ref: 'line\n584' }),
+      ];
+      const no = [
+        await create('global', 'In a hash', 'pr a1b2584c9d0e'),
+        await create('global', 'Longer number', 'PR #5841 and 15840'),
+      ];
+      for (const query of ['PR #584', 'pr 584']) {
+        const found = recordIds(await search({ query, limit: 50 }));
+        for (const id of yes) assert.ok(found.includes(id), `${query} finds ${id}`);
+        for (const id of no) assert.ok(!found.includes(id), `${query} skips ${id}`);
+      }
+      const alone = recordIds(await search({ query: '584', limit: 50 }));
+      assert.deepEqual([...alone].sort(), [...yes].sort());
+      const size = await create('global', 'Size', 'the page was 243KB');
+      assert.deepEqual(recordIds(await search({ query: '243 KB' })), [size]);
+      // Longer runs keep matching inside a run: a date in a timestamp, a short SHA in a full one.
+      const stamp = await create('global', 'Stamp', '20261224130000_cron.sql 5293b378c0ffee0011');
+      assert.deepEqual(recordIds(await search({ query: '20261224' })), [stamp]);
+      assert.deepEqual(recordIds(await search({ query: '5293b378c' })), [stamp]);
+      // Regular-expression characters in the query are plain text.
+      const odd = await create('global', 'Odd', 'cost (a+b)*[c]\\{d}|^$.? 77 end');
+      assert.deepEqual(recordIds(await search({ query: '(a+b)*[c]\\{d}|^$.? 77' })), [odd]);
+      assert.deepEqual(recordIds(await search({ query: '(a+b)*[c]\\{d}|^$.? 7' })), []);
+    });
+
+    await t.test('a summary carries no full text and says where the match is', async () => {
+      const filler = 'lorem ipsum '.repeat(300);
+      const id = await create('global', 'Long record', `Opening line. ${filler} SummaryNeedle sits here. ${filler}`, { tail: 'TAILFIELD' });
+      const full = await search({ query: 'summaryneedle' });
+      assert.equal(full.view, 'full');
+      assert.ok(full.results[0].content.length > 7000, 'without view the full text stays');
+      const result = await search({ query: 'summaryneedle', view: 'summary' });
+      const [row] = result.results.filter((r) => r.kind === 'record');
+      assert.equal(result.view, 'summary');
+      assert.equal(row.id, id);
+      assert.equal('content' in row || 'type_fields' in row, false);
+      assert.match(row.excerpt, /^Opening line\./);
+      assert.match(row.snippets[0], /SummaryNeedle sits here/);
+      assert.ok(row.text_chars > 7000);
+      assert.equal(row.authoritative, true);
+      assert.equal(row.record_currentness, 'CURRENT');
+      assert.ok(JSON.stringify(result).length < 4000, `${JSON.stringify(result).length} characters`);
+      const field = (await search({ query: 'tailfield', view: 'summary' })).results.find((r) => r.id === id);
+      assert.match(field.snippets[0], /TAILFIELD/);
+      // The same rows in the same order in both views, for every kind.
+      await admin.query(`insert into public.whimwren_context_events(user_id,context_key,event_type,payload)
+        values($1,'global','note',$2)`, [userId, { marker: `summaryneedle ${filler}` }]);
+      const both = await Promise.all(['summary', 'full'].map((view) => search({ query: 'summaryneedle', include_history: true, max_bytes: 262144, view })));
+      assert.deepEqual(both[0].results.map((r) => [r.kind, r.id]), both[1].results.map((r) => [r.kind, r.id]));
+      const event = both[0].results.find((r) => r.kind === 'event');
+      assert.equal('payload' in event, false);
+      assert.ok(Array.isArray(event.target_refs));
+      await assert.rejects(() => search({ query: 'x', view: 'short' }), /invalid_search_view/);
+      await assert.rejects(() => search({ query: 'x', view: 'short' }, hash()), /binding_not_authorized/);
+    });
+
+    await t.test('without a match the nearest records come back as low confidence', async () => {
+      const query = '机器坏掉以后谁来接手排队的活';
+      const near = await create('global', '节点故障接管', '机器坏掉时由备用节点接手');
+      const project1 = await create(scope, '项目内的接手', '排队任务的接手规则');
+      const old = await create('global', '旧的接手规则', '机器坏掉以后接手');
+      await admin.query(`update public.whimwren_memories set archived_at=now(),status='archived' where id=$1`, [old]);
+      const result = await search({ query });
+      assert.deepEqual(result.results, []);
+      assert.equal(result.page.returned, 0);
+      assert.equal(result.absence_claim, false);
+      assert.equal(lowIds(result)[0], near);
+      assert.ok(lowIds(result).includes(project1));
+      assert.ok(!lowIds(result).includes(old), 'an archived record is not a candidate');
+      assert.match(result.empty_result_hint, /low_confidence/);
+      for (const row of result.low_confidence) {
+        assert.equal(row.confidence, 'low');
+        assert.ok(row.terms_matched < row.terms_total);
+        assert.equal('content' in row || 'authoritative' in row, false);
+      }
+      // The scope rules of a match hold.
+      assert.deepEqual(lowIds(await asProject({ query })), [project1]);
+      assert.deepEqual(lowIds(await search({ query, scope: 'context' })).includes(project1), false);
+      assert.equal(lowIds(await search({ query, limit: 1 })).length, 1);
+      assert.ok(Buffer.byteLength(JSON.stringify((await search({ query, max_bytes: 4096 })).low_confidence)) <= 4096 + 100);
+      // Only on a first page without a match.
+      assert.deepEqual(lowIds(await search({ query, cursor: 1 })), []);
+      assert.deepEqual(lowIds(await search({ query: '接手' })), []);
+      assert.deepEqual(lowIds(await search({ query: 'zzqqxx yyvvww' })), []);
+    });
+  } finally {
+    for (const client of clients.reverse()) await client.end().catch(() => {});
+    await stopCluster(server);
+    await removeTestDirectory(directory);
+  }
+});
