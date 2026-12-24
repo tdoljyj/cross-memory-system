@@ -128,7 +128,8 @@ test('actor-free successor: real M1 normalization and Native denial boundaries o
     }
     const rpc = async (name,input,tk=token) =>
       (await roleCall(GATEWAY_ROLE,'select public.'+name+'($1,$2) value',[tk,input])).rows[0].value;
-    const project = await rpc('whimwren_project_mutate_v2',{operation:'create',canonical_project_id:projectId,
+    const project = await rpc('whimwren_project_mutate_v2',{operation:'create',user_confirmed:true,
+        recognition:{confidence:1,reason:'Synthetic Owner-requested Project fixture',source:'v2_explicit_create',source_refs:[]},canonical_project_id:projectId,
       project_schema_version:2,base_version:null,idempotency_key:uuid(),
       mutation:{name:'Synthetic model fixture',progress_status:'active',aliases:[]}});
     assert.equal(project.status,'committed',JSON.stringify(project));

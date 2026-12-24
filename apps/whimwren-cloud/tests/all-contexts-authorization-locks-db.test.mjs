@@ -364,7 +364,8 @@ test('all-contexts real early writer barriers and preserved caller catalog', { t
       const newPid = uuid();
       const input = { operation: 'create', canonical_project_id: newPid, project_schema_version: 2, base_version: null,
         idempotency_key: uuid(), mutation: { name: 'Joint policy fanout', progress_status: 'not_started', aliases: [] },
-        recognition: { confidence: 1, reason: 'Synthetic actual creator lock qualification', source: 'v2_agent_recognition', source_refs: [] } };
+        user_confirmed: true,
+        recognition: { confidence: 1, reason: 'Synthetic actual creator lock qualification', source: 'v2_explicit_create', source_refs: [] } };
       const result = await barrier(gateway, () => workerGatewayRpc(gateway, 'whimwren_project_mutate_v2', creator.token, input), second,
         async () => {
           const created = await own(second, { op: 'context_create', project_id: newPid, name: 'Joint policy Context', environment: 'preview' });
@@ -378,6 +379,31 @@ test('all-contexts real early writer barriers and preserved caller catalog', { t
       }
       assert.equal(await grant(legacy, result.waited), undefined, 'old project policy does not acquire Context meaning');
       assert.ok(await grant(base, result.waited), 'new contexts policy acquires the future precise Context');
+    });
+    await t.test('owner-declared project creation and macro approval serialize in both orderings', async () => {
+      const narrow = await approve(first, await prepare(), [{ resource_kind: 'scope', resource_id: `project:${project}`,
+        environment: 'canonical', actions: ['read', 'write'] }]);
+      const declared = (name) => ({ operation: 'create', canonical_project_id: uuid(), project_schema_version: 2, base_version: null,
+        idempotency_key: uuid(), user_confirmed: true, mutation: { name, progress_status: 'not_started', aliases: [] },
+        recognition: { confidence: 1, reason: 'Synthetic Owner words asking for this project', source: 'v2_explicit_create', source_refs: [] } });
+      const mutate = (input) => workerGatewayRpc(gateway, 'whimwren_project_mutate_v2', narrow.token, input);
+      const has = async (binding, projectId, action) => (await admin.query(`select 1 from whimwren_private.authorization_entries_v12
+        where binding_id=$1 and resource_kind='scope' and resource_id=$2 and $3=any(actions)`,
+      [binding.binding_id, `project:${projectId}`, action])).rowCount;
+
+      const one = declared('Declared creation first');
+      const request = await prepare();
+      const a = await barrier(gateway, () => mutate(one), second, () => approve(second, request));
+      assert.equal(a.held.status, 'committed', JSON.stringify(a.held));
+      assert.ok(await has(narrow, one.canonical_project_id, 'write'), 'creator may write the new Project');
+      assert.ok(await has(a.waited, one.canonical_project_id, 'read'), 'approval sees the Project committed while it waited');
+
+      const two = declared('Declared creation second');
+      const nextRequest = await prepare();
+      const b = await barrier(first, () => approve(first, nextRequest), gateway, () => mutate(two));
+      assert.equal(b.waited.status, 'committed', JSON.stringify(b.waited));
+      assert.ok(await has(narrow, two.canonical_project_id, 'write'));
+      assert.ok(await has(b.held, two.canonical_project_id, 'read'), 'creation sees the policy committed while it waited');
     });
     await t.test('Native permission approval waits before Binding/GrantLock while an actual request producer holds them', async () => {
       const narrow = await approve(first, await prepare(), macro(['read']));

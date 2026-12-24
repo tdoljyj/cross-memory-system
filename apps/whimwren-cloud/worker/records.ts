@@ -48,7 +48,7 @@ export const currentWorkContract = {
     entry_mode: "query_conclusion_or_stable_id_reference",
     entry_template: "- `{id}` — {title}: {conclusion} [status={status}; version={version}]",
   },
-  project_creation: "recognition_decision_then_create",
+  project_creation: "owner_explicit_instruction_then_create",
   idempotency_boundary: "verified_user_and_operation_family",
   event_stream_ordering_enabled: false,
   record_merge_write_enabled: false,

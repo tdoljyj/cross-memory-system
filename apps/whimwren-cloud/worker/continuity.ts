@@ -370,10 +370,10 @@ function bootstrapContract(origin: string, env?: ContinuityEnv) {
       },
       project_lifecycle: {
         contract_version: 2,
-        recognition: "decision_then_create",
+        recognition: "owner_explicit_request_only",
         recognition_metadata: ["confidence", "reason", "source", "source_refs"],
         progress: ["not_started", "active", "paused", "completed", "archived"],
-        low_confidence_mentions: "evidence_only_until_recognized",
+        low_confidence_mentions: "evidence_only_until_owner_requests",
         stable_project_identity: true,
       },
       project_views_v2: {
