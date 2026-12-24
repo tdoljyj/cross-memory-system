@@ -31,7 +31,7 @@ const hookSource = (version, body = "return 0;") => `// ${unique++}
 export const HOOK_VERSION = ${JSON.stringify(version)};
 export async function main(env, fetchImpl, options) {
   (globalThis.__hookRuns ??= []).push({ version: HOOK_VERSION, sourceSha256: options?.sourceSha256 ?? null, repo: env.CLUED_RUNNER_HOOK_REPOSITORY });
-  console.log("clued-runner-hook: ALLOW test [hook " + HOOK_VERSION + "]");
+  console.log("whimwren-runner-hook: ALLOW test [hook " + HOOK_VERSION + "]");
   ${body}
 }`;
 function fakeGitHub(replies) {
@@ -74,7 +74,7 @@ test("target: the same installed loader runs whatever hook main holds at each jo
   assert.ok(first.lines.some((l) => l.endsWith("[hook X]")), first.lines.join("\n"));
   assert.ok(second.lines.some((l) => l.endsWith("[hook Y]")), second.lines.join("\n"));
   const sha = createHash("sha256").update(x).digest("hex");
-  assert.equal(first.lines[0], `clued-runner-hook-loader: main blob ${gitBlobSha(Buffer.from(x))} sha256 ${sha} [loader ${LOADER_VERSION}]`);
+  assert.equal(first.lines[0], `whimwren-runner-hook-loader: main blob ${gitBlobSha(Buffer.from(x))} sha256 ${sha} [loader ${LOADER_VERSION}]`);
   // The hook reports the bytes it was loaded from (its clued-r9-pre-job source_sha256), not a file on disk.
   assert.deepEqual(first.runs, [{ version: "X", sourceSha256: sha, repo: "o/r" }]);
   // The default branch only, by name: never a pull request's ref.
@@ -94,7 +94,7 @@ test("integrity: bytes that are not the blob GitHub names, or a reply that is no
     const r = await run({ [CONTENTS]: reply });
     assert.equal(r.code, 1, label);
     assert.deepEqual(r.runs, [], label);
-    assert.match(r.lines.at(-1), /^::error title=Clued runner check::clued-runner-hook-loader: REFUSE .* \[loader 1\.2\.0\]$/, label);
+    assert.match(r.lines.at(-1), /^::error title=Whimwren runner check::whimwren-runner-hook-loader: REFUSE .* \[loader 1\.3\.0\]$/, label);
   }
 });
 
@@ -115,7 +115,7 @@ test("reads: network faults and 500-504 are tried again (3 attempts, 2 s and 5 s
   // Not enforced: the same failure only warns.
   const advisory = await run({ [CONTENTS]: { status: 404 }, [OLD_CONTENTS]: { status: 404 } }, { CLUED_RUNNER_HOOK_ENFORCE: "" });
   assert.equal(advisory.code, 0);
-  assert.match(advisory.lines.at(-1), /^::warning title=Clued runner check \(not enforced\)::clued-runner-hook-loader: WOULD REFUSE/);
+  assert.match(advisory.lines.at(-1), /^::warning title=Whimwren runner check \(not enforced\)::whimwren-runner-hook-loader: WOULD REFUSE/);
 });
 
 test("the hook: one that throws on import or has no main refuses; its own verdict passes through; a rejected main refuses", async () => {
@@ -221,9 +221,11 @@ test("process: the installed loader runs this checkout's hook; its clued-r9-pre-
     const reply = JSON.stringify(contents(hook).body);
     fs.writeFileSync(path.join(dir, "stub.mjs"), `const reply = ${JSON.stringify(reply)};
 globalThis.fetch = async (url) => String(url) === ${JSON.stringify(CONTENTS)} ? new Response(reply, { status: 200 }) : new Response("null", { status: 500 });`);
+    // B4 (loader 1.3.0): a host installed before the rename sets only CLUED_ names; a host installed with 1.3.0 only WHIMWREN_ names.
+    const prefix = name.startsWith("clued-") ? "CLUED_RUNNER_HOOK_" : "WHIMWREN_RUNNER_HOOK_";
     const childEnv = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, NODE_OPTIONS: `--import=${pathToFileURL(path.join(dir, "stub.mjs")).href}`,
-      CLUED_RUNNER_HOOK_REPOSITORY: "o/r", CLUED_RUNNER_HOOK_TOKEN_FILE: path.join(dir, "token"), CLUED_RUNNER_HOOK_ENFORCE: "true",
-      CLUED_RUNNER_HOOK_NODE: process.execPath, GITHUB_REPOSITORY: "o/r", GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main",
+      [`${prefix}REPOSITORY`]: "o/r", [`${prefix}TOKEN_FILE`]: path.join(dir, "token"), [`${prefix}ENFORCE`]: "true",
+      [`${prefix}NODE`]: process.execPath, GITHUB_REPOSITORY: "o/r", GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main",
       GITHUB_WORKFLOW_REF: "o/r/.github/workflows/heartbeat.yml@refs/heads/main", GITHUB_RUN_ID: "555", GITHUB_RUN_ATTEMPT: "1", GITHUB_JOB: "beat" };
     const starts = [[process.execPath, [path.join(dir, `${name}.mjs`)]]];
     if (process.platform !== "win32") starts.push(["sh", [path.join(dir, `${name}.sh`)]]);
@@ -233,10 +235,10 @@ globalThis.fetch = async (url) => String(url) === ${JSON.stringify(CONTENTS)} ? 
       const child = spawnSync(command, args, { env: childEnv, encoding: "utf8", timeout: 30_000 });
       assert.equal(child.error, undefined);
       assert.equal(child.status, 0, `${command}: ${child.stdout}\n${child.stderr}`);
-      assert.match(child.stdout, new RegExp(`clued-runner-hook-loader: main blob ${gitBlobSha(hook)} sha256 ${sha} \\[loader ${LOADER_VERSION.replace(/\./g, "\\.")}\\]`));
-      const observation = JSON.parse(/clued-r9-pre-job: (.*)/.exec(child.stdout)[1]);
+      assert.match(child.stdout, new RegExp(`whimwren-runner-hook-loader: main blob ${gitBlobSha(hook)} sha256 ${sha} \\[loader ${LOADER_VERSION.replace(/\./g, "\\.")}\\]`));
+      const observation = JSON.parse(/whimwren-r9-pre-job: (.*)/.exec(child.stdout)[1]);
       assert.deepEqual([observation.source_sha256, observation.hook_version, observation.allow], [sha, version, true]);
-      assert.match(child.stdout, new RegExp(`clued-runner-hook: ALLOW push on main \\[hook ${version}\\]`));
+      assert.match(child.stdout, new RegExp(`whimwren-runner-hook: ALLOW push on main \\[hook ${version}\\]`));
     }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }
@@ -265,7 +267,7 @@ test("hook name: whimwren-runner-job-started.mjs first, clued-runner-job-started
 
 // The loader is the one file that is still installed on runners: changing its bytes is a deliberate decision (a new version and a
 // new pin here), never a side effect.
-const LOADER_SHA256 = "ea6e97c06e1ff070227edbe89b3f0cb96207739a9e1f42b60fcd6c62f6e9957c";
+const LOADER_SHA256 = "d8ad7a2d4c60e33099914e2176a9cd973f2422f584851fbc0193f2f1a9bbb2eb";
 test("the loader's bytes are pinned, and its component version is the one it prints", () => {
   const bytes = fs.readFileSync(path.join(HERE, "whimwren-runner-hook-loader.mjs"));
   assert.equal(createHash("sha256").update(bytes).digest("hex"), LOADER_SHA256);
@@ -273,4 +275,94 @@ test("the loader's bytes are pinned, and its component version is the one it pri
   const component = manifest.components.find((c) => c.id === "hook.runner-loader");
   assert.deepEqual([component?.version, component?.files], [LOADER_VERSION, ["whimwren-runner-hook-loader.mjs"]]);
   assert.ok(bytes.length < 12_000, "the loader stays small");
+});
+
+// B4 (loader 1.3.0): every loader setting under its WHIMWREN_RUNNER_HOOK_ name first, its CLUED_RUNNER_HOOK_ name as the fallback.
+test("loader settings (B4): only CLUED_ names, only WHIMWREN_ names, or both: the new name first, the old one as the fallback", async () => {
+  const renamed = (e) => Object.fromEntries(Object.entries(e).map(([k, v]) => [k.replace(/^CLUED_RUNNER_HOOK_/, "WHIMWREN_RUNNER_HOOK_"), v]));
+  const x = hookSource("X");
+  const branch = (b) => `${API}/contents/scripts/runner/whimwren-runner-job-started.mjs?ref=${b}`;
+  const runAs = async (names, replies = { [CONTENTS]: contents(x) }) => {
+    const gh = fakeGitHub(replies);
+    const lines = [];
+    const log = console.log;
+    console.log = (...a) => lines.push(a.join(" "));
+    globalThis.__hookRuns = [];
+    let code;
+    try {
+      code = await load({ env: { GITHUB_REPOSITORY: "o/r", ...names }, fetchImpl: gh.fetchImpl,
+        readFile: (p) => (p === "/token" ? "ghs_read\n" : p === "/new-token" ? "ghs_new\n" : fs.readFileSync(p, "utf8")), sleep: async () => {} });
+    } finally { console.log = log; }
+    return { code, lines, calls: gh.calls.filter((c) => c.url.includes("/contents/")) };
+  };
+  const old = { CLUED_RUNNER_HOOK_REPOSITORY: "o/r", CLUED_RUNNER_HOOK_TOKEN_FILE: "/token", CLUED_RUNNER_HOOK_ENFORCE: "true" };
+  for (const names of [old, renamed(old)]) {
+    const r = await runAs(names);
+    assert.equal(r.code, 0, r.lines.join("\n"));
+    assert.deepEqual(r.calls.map((c) => [c.url, c.auth]), [[CONTENTS, "Bearer ghs_read"]]);
+    const dev = await runAs({ ...names, [Object.keys(names)[0].replace("REPOSITORY", "DEFAULT_BRANCH")]: "dev" }, { [branch("dev")]: contents(x) });
+    assert.deepEqual([dev.code, dev.calls.map((c) => c.url)], [0, [branch("dev")]], dev.lines.join("\n"));
+    const unset = await runAs({ ...names, [Object.keys(names)[0]]: "" });
+    assert.equal(unset.code, 1);
+    assert.match(unset.lines.at(-1), /WHIMWREN_RUNNER_HOOK_REPOSITORY \(or the old CLUED_RUNNER_HOOK_REPOSITORY\) is not set/);
+    const advisory = await runAs({ ...names, [Object.keys(names)[0]]: "", [Object.keys(names)[2]]: "" });
+    assert.equal(advisory.code, 0, "advisory until enforced");
+    assert.match(advisory.lines.at(-1), /^::warning /);
+  }
+  // Both set: the new name wins; a blank new name falls back to the old one.
+  const both = await runAs({ ...old, WHIMWREN_RUNNER_HOOK_REPOSITORY: "n/r", WHIMWREN_RUNNER_HOOK_TOKEN_FILE: "/new-token",
+    WHIMWREN_RUNNER_HOOK_DEFAULT_BRANCH: "dev", CLUED_RUNNER_HOOK_DEFAULT_BRANCH: "main" },
+    { [`https://api.github.com/repos/n/r/contents/scripts/runner/whimwren-runner-job-started.mjs?ref=dev`]: contents(x) });
+  assert.equal(both.code, 0, both.lines.join("\n"));
+  assert.deepEqual(both.calls.map((c) => [c.url, c.auth]),
+    [["https://api.github.com/repos/n/r/contents/scripts/runner/whimwren-runner-job-started.mjs?ref=dev", "Bearer ghs_new"]]);
+  const blank = await runAs({ ...old, WHIMWREN_RUNNER_HOOK_REPOSITORY: " ", WHIMWREN_RUNNER_HOOK_TOKEN_FILE: "" });
+  assert.deepEqual([blank.code, blank.calls.map((c) => c.auth)], [0, ["Bearer ghs_read"]]);
+  assert.equal((await runAs({ ...old, WHIMWREN_RUNNER_HOOK_REPOSITORY: "", WHIMWREN_RUNNER_HOOK_ENFORCE: "false", CLUED_RUNNER_HOOK_REPOSITORY: "" })).code, 0);
+  assert.equal((await runAs({ ...old, WHIMWREN_RUNNER_HOOK_ENFORCE: "true", CLUED_RUNNER_HOOK_ENFORCE: "false", CLUED_RUNNER_HOOK_REPOSITORY: "" })).code, 1);
+  // The loader names no CLUED_RUNNER_HOOK_ setting without its new name beside it.
+  const source = fs.readFileSync(path.join(HERE, "whimwren-runner-hook-loader.mjs"), "utf8");
+  assert.doesNotMatch(source.replace(/hookSetting\(env, "WHIMWREN_RUNNER_HOOK_[A-Z_]+", "CLUED_RUNNER_HOOK_[A-Z_]+"\)/g, "").replace(/\/\/.*$/gm, ""),
+    /env(?:\.|\[")CLUED_RUNNER_HOOK_/);
+  assert.equal(hookSetting({ WHIMWREN_RUNNER_HOOK_X: " a ", CLUED_RUNNER_HOOK_X: "b" }, "WHIMWREN_RUNNER_HOOK_X", "CLUED_RUNNER_HOOK_X"), "a");
+});
+
+// #2013 made main's hook body run on every runner at once, under whatever loader each one holds. Runners installed before the
+// rename hold loader 1.0.0 (kept here byte for byte, as installed): it sets nothing but CLUED_ names, reads the hook under its old
+// name (main keeps clued-runner-job-started.mjs as an exact copy) and runs it in memory. This checkout's body must still allow a
+// job there and report its own bytes, through that loader's own wrapper start and directly.
+const LOADER_1_0_0_SHA256 = "de10d6bc74f8d965ab86190c87949248295896f9bb6fbab0dc774333f0d1c978";
+test("old loader 1.0.0 with only CLUED_ variables runs this checkout's hook body unchanged", { timeout: 60_000 }, () => {
+  const oldLoader = fs.readFileSync(path.join(HERE, "whimwren-runner-hook-loader.1.0.0.mjs"));
+  assert.equal(createHash("sha256").update(oldLoader).digest("hex"), LOADER_1_0_0_SHA256);
+  assert.match(oldLoader.toString("utf8"), /export const LOADER_VERSION = "1\.0\.0";/);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "whimwren-hook-loader-1.0.0-"));
+  try {
+    const hook = fs.readFileSync(path.join(HERE, "clued-runner-job-started.mjs"));
+    assert.deepEqual(hook, fs.readFileSync(path.join(HERE, "whimwren-runner-job-started.mjs")), "main keeps the old name as an exact copy");
+    fs.writeFileSync(path.join(dir, "clued-runner-job-started.mjs"), oldLoader);
+    fs.writeFileSync(path.join(dir, "token"), "ghs_read\n");
+    const reply = JSON.stringify({ ...contents(hook).body, path: "scripts/runner/clued-runner-job-started.mjs" });
+    fs.writeFileSync(path.join(dir, "stub.mjs"), `const reply = ${JSON.stringify(reply)};
+globalThis.fetch = async (url) => String(url) === ${JSON.stringify(OLD_CONTENTS)} ? new Response(reply, { status: 200 }) : new Response("null", { status: 500 });`);
+    const base = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, NODE_OPTIONS: `--import=${pathToFileURL(path.join(dir, "stub.mjs")).href}`,
+      CLUED_RUNNER_HOOK_REPOSITORY: "o/r", CLUED_RUNNER_HOOK_TOKEN_FILE: path.join(dir, "token"), CLUED_RUNNER_HOOK_ENFORCE: "true",
+      GITHUB_REPOSITORY: "o/r", GITHUB_WORKFLOW_REF: "o/r/.github/workflows/heartbeat.yml@refs/heads/main", GITHUB_RUN_ID: "555",
+      GITHUB_RUN_ATTEMPT: "1", GITHUB_JOB: "beat" };
+    const sha = createHash("sha256").update(hook).digest("hex");
+    const version = /export const HOOK_VERSION = "([^"]+)";/.exec(hook.toString("utf8"))[1];
+    const allowed = spawnSync(process.execPath, [path.join(dir, "clued-runner-job-started.mjs")],
+      { env: { ...base, GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main" }, encoding: "utf8", timeout: 30_000 });
+    assert.equal(allowed.error, undefined);
+    assert.equal(allowed.status, 0, `${allowed.stdout}\n${allowed.stderr}`);
+    assert.match(allowed.stdout, new RegExp(`clued-runner-hook-loader: main blob ${gitBlobSha(hook)} sha256 ${sha} \\[loader 1\\.0\\.0\\]`));
+    const observation = JSON.parse(/whimwren-r9-pre-job: (.*)/.exec(allowed.stdout)[1]);
+    assert.deepEqual([observation.source_sha256, observation.hook_version, observation.allow], [sha, version, true]);
+    assert.match(allowed.stdout, new RegExp(`whimwren-runner-hook: ALLOW push on main \\[hook ${version}\\]`));
+    // Enforcement still comes from the old name: a push elsewhere is refused.
+    const refused = spawnSync(process.execPath, [path.join(dir, "clued-runner-job-started.mjs")],
+      { env: { ...base, GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/x" }, encoding: "utf8", timeout: 30_000 });
+    assert.equal(refused.status, 1, `${refused.stdout}\n${refused.stderr}`);
+    assert.match(refused.stdout, /::error title=Whimwren runner check::whimwren-runner-hook: REFUSE push on refs\/heads\/x/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

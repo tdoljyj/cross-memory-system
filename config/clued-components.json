@@ -58,7 +58,7 @@
     {
       "id": "hook.runner-job-started",
       "kind": "hook",
-      "version": "1.0.11",
+      "version": "1.0.12",
       "description": "Runner job-started hook, run from the protected default branch by the installed loader at every job start; merging it is its rollout.",
       "root": "scripts/runner",
       "files": [
@@ -73,7 +73,7 @@
     {
       "id": "hook.runner-loader",
       "kind": "hook",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "description": "The one file installed on runners (under the hook's name): reads the hook from the protected default branch, checks its blob id, runs it in memory; fail closed.",
       "root": "scripts/runner",
       "files": [

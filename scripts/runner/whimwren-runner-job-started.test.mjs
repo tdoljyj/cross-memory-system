@@ -705,14 +705,14 @@ test("runner hook: exit codes, enforcement and failures", async () => {
   try {
     const bad = { ...env({ GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/x" }) };
     assert.equal(await main({ ...bad, CLUED_RUNNER_HOOK_ENFORCE: "true" }, fakeFetch({}).fetchImpl), 1);
-    assert.match(lines.at(-1), /::error title=Clued runner check::clued-runner-hook: REFUSE push on refs\/heads\/x/);
+    assert.match(lines.at(-1), /::error title=Whimwren runner check::whimwren-runner-hook: REFUSE push on refs\/heads\/x/);
     assert.equal(await main(bad, fakeFetch({}).fetchImpl), 0, "advisory until enforced");
     assert.match(lines.at(-1), /::warning .*WOULD REFUSE/);
     // A missing configuration or an API failure refuses when enforced.
     assert.equal(await main({ ...bad, CLUED_RUNNER_HOOK_REPOSITORY: "", CLUED_RUNNER_HOOK_ENFORCE: "true" }, fakeFetch({}).fetchImpl), 1);
-    assert.match(lines.at(-1), /check failed: CLUED_RUNNER_HOOK_REPOSITORY is not set/);
+    assert.match(lines.at(-1), /check failed: WHIMWREN_RUNNER_HOOK_REPOSITORY \(or the old CLUED_RUNNER_HOOK_REPOSITORY\) is not set/);
     assert.equal(await main({ ...env({ CLUED_RUNNER_HOOK_TOKEN_FILE: "" }), CLUED_RUNNER_HOOK_ENFORCE: "true" }, fakeFetch({}).fetchImpl), 1);
-    assert.match(lines.at(-1), /WHIMWREN_RUNNER_HOOK_APP_ID and WHIMWREN_RUNNER_HOOK_APP_KEY_FILE \(or the old CLUED_RUNNER_HOOK_APP_ID and CLUED_RUNNER_HOOK_APP_KEY_FILE, or the older CLUED_RUNNER_HOOK_TOKEN_FILE\) are not set/);
+    assert.match(lines.at(-1), /WHIMWREN_RUNNER_HOOK_APP_ID and WHIMWREN_RUNNER_HOOK_APP_KEY_FILE \(or the old CLUED_RUNNER_HOOK_APP_ID and CLUED_RUNNER_HOOK_APP_KEY_FILE, or the older WHIMWREN_RUNNER_HOOK_TOKEN_FILE \/ CLUED_RUNNER_HOOK_TOKEN_FILE\) are not set/);
     assert.equal(await main({ ...env({ GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main" }), CLUED_RUNNER_HOOK_ENFORCE: "true" },
       fakeFetch({}).fetchImpl), 0);
     assert.match(lines.at(-1), /ALLOW push on main/);
@@ -720,13 +720,13 @@ test("runner hook: exit codes, enforcement and failures", async () => {
   // Each line names the hook's version, so the Owner can check every runner's copy.
   assert.equal(HOOK_VERSION, "native-admission-no-wait-v1");
   assert.ok(lines.length >= 5);
-  const observations = lines.filter((line) => line.startsWith("clued-r9-pre-job: "));
-  const diagnostics = lines.filter((line) => !line.startsWith("clued-r9-pre-job: "));
+  const observations = lines.filter((line) => line.startsWith("whimwren-r9-pre-job: "));
+  const diagnostics = lines.filter((line) => !line.startsWith("whimwren-r9-pre-job: "));
   assert.ok(diagnostics.length >= 5);
   for (const line of diagnostics) assert.ok(line.endsWith(` [hook ${HOOK_VERSION}]`), line);
   assert.equal(observations.length, diagnostics.length);
   for (const line of observations) {
-    const observation = JSON.parse(line.slice("clued-r9-pre-job: ".length));
+    const observation = JSON.parse(line.slice("whimwren-r9-pre-job: ".length));
     assert.equal(observation.hook_version, HOOK_VERSION);
     assert.equal(observation.phase, "pre_job_permission");
     assert.equal(observation.native_job_started_at, null);
@@ -1286,7 +1286,7 @@ test("runner hook (Decision d8bc893c): with its read-only App configured, the ho
 
   // The admission App's key would let any job post the admission checks.
   const admission = await decideWith({ CLUED_RUNNER_HOOK_APP_ID: String(ADMISSION_APP_ID) }, {});
-  assert.match(admission.error, /is the clued-admission App; its key must not be on a runner/);
+  assert.match(admission.error, /is the admission App \(whimwren-admission, formerly clued-admission\); its key must not be on a runner/);
   assert.equal(admission.calls.length, 0);
   const nativeProducer = await decideWith({ CLUED_RUNNER_HOOK_APP_ID: "5368905" }, {});
   assert.equal(nativeProducer.calls.length, 0, "the Native publisher's key must never be read on a runner");
@@ -1397,7 +1397,7 @@ test("runner hook App settings: new WHIMWREN_ names first, old CLUED_ names stil
 
 // The loader runs the component source from main. Versioned copies are source candidates with their own pins.
 test("the hook component is the file runners load from main; the earlier immutable sources stay for their pins", () => {
-  assert.equal(COMPONENT_VERSION, "1.0.11");
+  assert.equal(COMPONENT_VERSION, "1.0.12");
   const manifest = JSON.parse(fs.readFileSync(new URL("../../config/clued-components.json", import.meta.url), "utf8"));
   const component = manifest.components.find((c) => c.id === "hook.runner-job-started");
   assert.deepEqual([component.version, component.files, component.version_marker.file], [COMPONENT_VERSION, ["whimwren-runner-job-started.mjs", "clued-runner-job-started.mjs"], "whimwren-runner-job-started.mjs"]);
@@ -2165,4 +2165,82 @@ test("targeted admission ⑦: the hook's rule and the issuing function name no m
   assert.equal(sql.length, 1, "one migration issues targeted admissions");
   for (const [label, text] of [["hook", section[1]], ["migration", fs.readFileSync(path.join(migrations, sql[0]), "utf8")]])
     for (const name of names) assert.equal(text.toLowerCase().includes(name), false, `${label} names ${name}`);
+});
+
+// Whimwren 改名 B4 (loader 1.3.0): every hook setting is read under its WHIMWREN_RUNNER_HOOK_ name first and under its
+// CLUED_RUNNER_HOOK_ name only when the new one is unset or blank. This body runs under every installed loader, 1.0.0 included,
+// and those runners set only CLUED_ names: either form alone decides alike, and a set new name wins over the old one.
+const SETTINGS = ["REPOSITORY", "DEFAULT_BRANCH", "ENFORCE", "WAIT_SECONDS", "TOKEN_FILE", "APP_ID", "APP_KEY_FILE"];
+const renamed = (e) => Object.fromEntries(Object.entries(e).map(([k, v]) => [k.replace(/^CLUED_RUNNER_HOOK_/, "WHIMWREN_RUNNER_HOOK_"), v]));
+test("hook settings (B4): only CLUED_ names, only WHIMWREN_ names, or both: the new name first, the old one as the fallback", async () => {
+  const log = console.log;
+  const lines = [];
+  console.log = (line) => lines.push(line);
+  try {
+    const bad = env({ GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/x" });
+    const good = env({ GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main" });
+    for (const form of [(e) => e, renamed]) {
+      const name = form === renamed ? "WHIMWREN_" : "CLUED_";
+      assert.equal(await main(form({ ...bad, CLUED_RUNNER_HOOK_ENFORCE: "true" }), fakeFetch({}).fetchImpl), 1, name);
+      assert.match(lines.at(-1), /::error .*REFUSE push on refs\/heads\/x/, name);
+      assert.equal(await main(form(bad), fakeFetch({}).fetchImpl), 0, `${name}: advisory until enforced`);
+      assert.equal(await main(form({ ...good, CLUED_RUNNER_HOOK_ENFORCE: "true" }), fakeFetch({}).fetchImpl), 0, name);
+      assert.match(lines.at(-1), /ALLOW push on main/, name);
+      // The repository and the default branch.
+      const trunk = form({ ...env({ GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/trunk" }), CLUED_RUNNER_HOOK_DEFAULT_BRANCH: "trunk",
+        CLUED_RUNNER_HOOK_ENFORCE: "true" });
+      assert.equal(await main(trunk, fakeFetch({}).fetchImpl), 0, `${name}: ${lines.at(-1)}`);
+      assert.equal(await main(form({ ...good, CLUED_RUNNER_HOOK_REPOSITORY: "", CLUED_RUNNER_HOOK_ENFORCE: "true" }), fakeFetch({}).fetchImpl), 1);
+      assert.match(lines.at(-1), /WHIMWREN_RUNNER_HOOK_REPOSITORY \(or the old CLUED_RUNNER_HOOK_REPOSITORY\) is not set/, name);
+      // The re-run wait.
+      assert.equal(waitLimitSeconds(form({ CLUED_RUNNER_HOOK_WAIT_SECONDS: "7" })), 7, name);
+    }
+    // Both set: the new name wins; a blank new name falls back to the old one.
+    const both = (setting, newValue, oldValue) => ({ [`WHIMWREN_RUNNER_HOOK_${setting}`]: newValue, [`CLUED_RUNNER_HOOK_${setting}`]: oldValue });
+    const stray = env({ GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/x" });
+    assert.equal(await main({ ...stray, ...both("ENFORCE", "false", "true") }, fakeFetch({}).fetchImpl), 0);
+    assert.equal(await main({ ...stray, ...both("ENFORCE", "true", "false") }, fakeFetch({}).fetchImpl), 1);
+    assert.equal(await main({ ...stray, ...both("ENFORCE", " ", "true") }, fakeFetch({}).fetchImpl), 1);
+    const onMain = env({ GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/main", CLUED_RUNNER_HOOK_ENFORCE: "true" });
+    assert.equal(await main({ ...onMain, ...both("REPOSITORY", "o/r", "someone/else") }, fakeFetch({}).fetchImpl), 0, lines.at(-1));
+    assert.equal(await main({ ...onMain, ...both("REPOSITORY", "someone/else", "o/r") }, fakeFetch({}).fetchImpl), 1);
+    assert.match(lines.at(-1), /not someone\/else/);
+    const onTrunk = env({ GITHUB_EVENT_NAME: "push", GITHUB_REF: "refs/heads/trunk", CLUED_RUNNER_HOOK_ENFORCE: "true" });
+    assert.equal(await main({ ...onTrunk, ...both("DEFAULT_BRANCH", "trunk", "main") }, fakeFetch({}).fetchImpl), 0, lines.at(-1));
+    assert.equal(await main({ ...onTrunk, ...both("DEFAULT_BRANCH", "main", "trunk") }, fakeFetch({}).fetchImpl), 1);
+    assert.equal(waitLimitSeconds(both("WAIT_SECONDS", "3", "9")), 3);
+    assert.equal(waitLimitSeconds(both("WAIT_SECONDS", "", "9")), 9);
+  } finally { console.log = log; }
+  // The token file, read for a pull request's compare: under either name, and the new name's file when both are set.
+  const decideWith = async (names) => {
+    const fake = fakeFetch({ [RUN]: thisRun(), [NATIVE]: { body: { total_count: 1, check_runs: [nativeCheck()] } }, [COMPARE]: files("apps/x.ts"),
+      [`${API}/pulls/9`]: { body: { state: "open", base: { ref: "main", repo: { full_name: "o/r" } }, head: { sha: HEAD } } } });
+    const base = env();
+    delete base.CLUED_RUNNER_HOOK_TOKEN_FILE;
+    delete base.CLUED_RUNNER_HOOK_REPOSITORY;
+    const result = await decide({ env: { ...base, ...names }, fetchImpl: fake.fetchImpl, sleep: async () => {},
+      readFile: (p) => (p === "/new-token" ? "ghp_new\n" : p === "/token" ? "ghp_read\n" : prEvent()) });
+    return { result, auth: fake.calls.find((c) => c.url.startsWith(COMPARE))?.auth };
+  };
+  for (const [names, auth] of [
+    [{ CLUED_RUNNER_HOOK_REPOSITORY: "o/r", CLUED_RUNNER_HOOK_TOKEN_FILE: "/token" }, "Bearer ghp_read"],
+    [{ WHIMWREN_RUNNER_HOOK_REPOSITORY: "o/r", WHIMWREN_RUNNER_HOOK_TOKEN_FILE: "/new-token" }, "Bearer ghp_new"],
+    [{ WHIMWREN_RUNNER_HOOK_REPOSITORY: "o/r", CLUED_RUNNER_HOOK_TOKEN_FILE: "/token", WHIMWREN_RUNNER_HOOK_TOKEN_FILE: "/new-token" }, "Bearer ghp_new"],
+  ]) {
+    const { result, auth: used } = await decideWith(names);
+    assert.deepEqual([result.allow, used], [true, auth], JSON.stringify(names));
+  }
+  assert.deepEqual(SETTINGS.length, 7);
+});
+
+// The body reads no other runner setting: every process.env / env read of a runner variable goes through hookSetting with both names.
+test("hook settings (B4): the body names no CLUED_RUNNER_HOOK_ setting without its WHIMWREN_RUNNER_HOOK_ name beside it", () => {
+  const source = fs.readFileSync(new URL("./whimwren-runner-job-started.mjs", import.meta.url), "utf8");
+  const old = new Set([...source.matchAll(/CLUED_RUNNER_HOOK_([A-Z_]+)/g)].map((m) => m[1]));
+  for (const setting of old) {
+    assert.ok(SETTINGS.includes(setting), `unexpected setting ${setting}`);
+    assert.ok(source.includes(`hookSetting(env, "WHIMWREN_RUNNER_HOOK_${setting}", "CLUED_RUNNER_HOOK_${setting}")`), setting);
+  }
+  assert.doesNotMatch(source.replace(/hookSetting\(env, "WHIMWREN_RUNNER_HOOK_[A-Z_]+", "CLUED_RUNNER_HOOK_[A-Z_]+"\)/g, "")
+    .replace(/\/\/.*$/gm, ""), /env(?:\.|\[")CLUED_RUNNER_HOOK_/);
 });
