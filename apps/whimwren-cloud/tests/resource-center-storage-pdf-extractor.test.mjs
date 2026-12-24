@@ -154,9 +154,12 @@ test("release check: the extractor's fixed check PDF passes through a working bi
     code: "extractor_marker_invalid" });
   const wrong = await checkPdfExtractor({ check: async () => ({ ...good, result: { ...good.result, extraction: { ...good.result.extraction, text: "# Page 1\nother" } } }) });
   assert.deepEqual([wrong.status, wrong.code], ["unavailable", "check_text_mismatch"]);
+  // An extractor not yet redeployed with the rename still reports the previous check text; it passes.
+  const previous = await checkPdfExtractor({ check: async () => ({ ...good, result: { ...good.result, extraction: { ...good.result.extraction, text: "# Page 1\nClued PDF extractor check" } } }) });
+  assert.equal(previous.status, "ok");
   const busy = await checkPdfExtractor({ check: async () => ({ ...good, result: { contract: good.result.contract, ok: false, code: "storage_read_unavailable", busy: true } }) });
   assert.deepEqual([busy.status, busy.code], ["unavailable", "check_busy"]);
-  assert.equal(PDF_EXTRACTOR_CHECK_TEXT, "# Page 1\nClued PDF extractor check");
+  assert.equal(PDF_EXTRACTOR_CHECK_TEXT, "# Page 1\nWhimwren PDF extractor check");
 });
 
 test("release check: a check flood never takes the user PDF slot, so real extractions keep working", async () => {
