@@ -112,15 +112,15 @@ export const informationFlowTools = [
 ] as const;
 
 export const informationFlowRpcByTool = {
-  clued_intake_submit: "clued_intake_submit",
-  clued_intake_list: "clued_intake_list",
-  clued_intake_withdraw: "clued_intake_withdraw",
-  clued_knowledge_propose: "clued_knowledge_propose",
-  clued_context_pack: "clued_context_pack",
+  clued_intake_submit: "whimwren_intake_submit",
+  clued_intake_list: "whimwren_intake_list",
+  clued_intake_withdraw: "whimwren_intake_withdraw",
+  clued_knowledge_propose: "whimwren_knowledge_propose",
+  clued_context_pack: "whimwren_context_pack",
 } as const;
 
-export type UserInformationFlowRpc = "clued_user_intake_submit" | "clued_user_intake_list" |
-  "clued_user_intake_withdraw" | "clued_user_knowledge_propose" | "clued_user_context_pack" |
+export type UserInformationFlowRpc = "whimwren_user_intake_submit" | "whimwren_user_intake_list" |
+  "whimwren_user_intake_withdraw" | "whimwren_user_knowledge_propose" | "whimwren_user_context_pack" |
   "whimwren_candidate_confirmation_issue_v1" | "whimwren_candidate_promote_v1" | "whimwren_candidate_reject_v1" |
   "whimwren_context_policy_confirmation_issue_v1" | "whimwren_context_policy_accept_v1" |
   "whimwren_evidence_withdrawal_confirmation_issue_v1" | "whimwren_evidence_withdraw_v1";

@@ -39,7 +39,7 @@ test('an ambiguous binding refusal requests permissions only for a live connecti
         calls.push(endpoint);
         assert.match(input.p_token_hash, /^[a-f0-9]{64}$/);
         if (endpoint === '/rest/v1/rpc/whimwren_authorization_status_v12') return Response.json({ active });
-        assert.equal(endpoint, '/rest/v1/rpc/clued_record_mutate');
+        assert.equal(endpoint, '/rest/v1/rpc/whimwren_record_mutate');
         return Response.json({ code: '42501', message: 'binding_not_authorized' }, { status: 401 });
       };
       const response = await handle(mutateRequest(), recordsEnv);
@@ -55,7 +55,7 @@ test('an ambiguous binding refusal requests permissions only for a live connecti
         assert.equal(JSON.stringify(body).includes('clued_owner_request'), false);
       }
       assert.deepEqual(calls, [
-        '/rest/v1/rpc/clued_record_mutate', '/rest/v1/rpc/whimwren_authorization_status_v12',
+        '/rest/v1/rpc/whimwren_record_mutate', '/rest/v1/rpc/whimwren_authorization_status_v12',
       ]);
     }
   } finally { globalThis.fetch = original; }
@@ -69,7 +69,7 @@ test('an unavailable live-connection check never guesses a permission request', 
       const endpoint = new URL(url).pathname;
       calls.push(endpoint);
       if (endpoint === '/rest/v1/rpc/whimwren_authorization_status_v12') return Response.json({}, { status: 503 });
-      assert.equal(endpoint, '/rest/v1/rpc/clued_record_mutate');
+      assert.equal(endpoint, '/rest/v1/rpc/whimwren_record_mutate');
       return Response.json({ code: '42501', message: 'binding_not_authorized' }, { status: 401 });
     };
     const response = await handle(mutateRequest(), { ...env, PROJECT_VIEWS_V2: 'true' });
@@ -78,7 +78,7 @@ test('an unavailable live-connection check never guesses a permission request', 
     assert.equal(JSON.stringify(body).includes('suggested_request'), false);
     assert.equal(JSON.stringify(body).includes('clued_owner_request'), false);
     assert.deepEqual(calls, [
-      '/rest/v1/rpc/clued_record_mutate', '/rest/v1/rpc/whimwren_authorization_status_v12',
+      '/rest/v1/rpc/whimwren_record_mutate', '/rest/v1/rpc/whimwren_authorization_status_v12',
     ]);
   } finally { globalThis.fetch = original; }
 });
@@ -113,7 +113,7 @@ test('invalid connection-status responses fail closed without raw RPC details or
         const endpoint = new URL(url).pathname;
         calls.push(endpoint);
         if (endpoint === '/rest/v1/rpc/whimwren_authorization_status_v12') return fixture.response();
-        assert.equal(endpoint, '/rest/v1/rpc/clued_record_mutate');
+        assert.equal(endpoint, '/rest/v1/rpc/whimwren_record_mutate');
         return Response.json({ code: '42501', message: 'binding_not_authorized' }, { status: 401 });
       };
       const response = await handle(mutateRequest(), { ...env, PROJECT_VIEWS_V2: 'true' });
@@ -129,7 +129,7 @@ test('invalid connection-status responses fail closed without raw RPC details or
       assert.equal(serialized.includes('suggested_request'), false);
       assert.equal(serialized.includes('clued_owner_request'), false);
       assert.deepEqual(calls, [
-        '/rest/v1/rpc/clued_record_mutate', '/rest/v1/rpc/whimwren_authorization_status_v12',
+        '/rest/v1/rpc/whimwren_record_mutate', '/rest/v1/rpc/whimwren_authorization_status_v12',
       ]);
     });
   } finally { globalThis.fetch = original; }
@@ -147,7 +147,7 @@ test('expired and unknown connection-status refusals never become permission req
         if (endpoint === '/rest/v1/rpc/whimwren_authorization_status_v12') {
           return Response.json({ active: false, reason, diagnostic: privateStatus });
         }
-        assert.equal(endpoint, '/rest/v1/rpc/clued_record_mutate');
+        assert.equal(endpoint, '/rest/v1/rpc/whimwren_record_mutate');
         return Response.json({ code: '42501', message: 'binding_not_authorized' }, { status: 401 });
       };
       const response = await handle(mutateRequest(), { ...env, PROJECT_VIEWS_V2: 'true' });
@@ -162,7 +162,7 @@ test('expired and unknown connection-status refusals never become permission req
       assert.equal(serialized.includes('suggested_request'), false);
       assert.equal(serialized.includes('clued_owner_request'), false);
       assert.deepEqual(calls, [
-        '/rest/v1/rpc/clued_record_mutate', '/rest/v1/rpc/whimwren_authorization_status_v12',
+        '/rest/v1/rpc/whimwren_record_mutate', '/rest/v1/rpc/whimwren_authorization_status_v12',
       ]);
     });
   } finally { globalThis.fetch = original; }
@@ -185,7 +185,7 @@ test('legacy JWT binding refusals do not impersonate a Binding for a status look
       globalThis.fetch = async (url, init) => {
         const endpoint = new URL(url).pathname;
         calls.push(endpoint);
-        assert.equal(endpoint, '/rest/v1/rpc/clued_oauth_call', 'legacy JWTs must not query Binding status');
+        assert.equal(endpoint, '/rest/v1/rpc/whimwren_oauth_call', 'legacy JWTs must not query Binding status');
         assert.equal(new Headers(init.headers).get('authorization'), `Bearer ${legacyJwt}`);
         const input = JSON.parse(init.body);
         assert.equal(input.p_tool, fixture.tool);
@@ -202,7 +202,7 @@ test('legacy JWT binding refusals do not impersonate a Binding for a status look
       const serialized = JSON.stringify(body);
       assert.equal(serialized.includes('suggested_request'), false);
       assert.equal(serialized.includes('clued_owner_request'), false);
-      assert.deepEqual(calls, ['/rest/v1/rpc/clued_oauth_call']);
+      assert.deepEqual(calls, ['/rest/v1/rpc/whimwren_oauth_call']);
     });
   } finally { globalThis.fetch = original; }
 });
@@ -330,7 +330,7 @@ test('a checkpoint covering another context\'s events is a tool error, not a fir
   const original = globalThis.fetch;
   try {
     globalThis.fetch = async url => {
-      assert.equal(new URL(url).pathname, '/rest/v1/rpc/clued_mcp_commit_checkpoint');
+      assert.equal(new URL(url).pathname, '/rest/v1/rpc/whimwren_mcp_commit_checkpoint');
       return Response.json({ code: '42501', message: 'checkpoint_event_not_authorized' }, { status: 401 });
     };
     const response = await handle(new Request('https://clued.example/mcp', {
@@ -357,7 +357,7 @@ test('a malformed resume context_key is a tool error naming the key format', asy
   const original = globalThis.fetch;
   try {
     globalThis.fetch = async url => {
-      assert.equal(new URL(url).pathname, '/rest/v1/rpc/clued_mcp_restore');
+      assert.equal(new URL(url).pathname, '/rest/v1/rpc/whimwren_mcp_restore');
       return Response.json({ code: '42501', message: 'requested_context_not_authorized' }, { status: 401 });
     };
     const response = await handle(new Request('https://clued.example/mcp', {
@@ -514,7 +514,7 @@ test('explicitly confirmed record create still commits through the canonical RPC
   const input = { ...recordInput, user_confirmed: true };
   globalThis.fetch = async (url, init) => {
     calls++;
-    assert.equal(new URL(url).pathname, '/rest/v1/rpc/clued_record_mutate');
+    assert.equal(new URL(url).pathname, '/rest/v1/rpc/whimwren_record_mutate');
     assert.deepEqual(JSON.parse(init.body).p_input, input);
     return Response.json({ status: 'committed', receipt_id: '22222222-2222-4222-8222-222222222222' });
   };

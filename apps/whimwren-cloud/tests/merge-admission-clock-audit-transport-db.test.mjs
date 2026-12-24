@@ -131,7 +131,10 @@ test('typed C1 audit transport: actual database authorization and transaction bo
   // Search recall (f8e2fc28) only describes and passes the search view (summary by default for Agents) and its refusal;
   // the C1 audit tool, RPC mapping, error mapping and REST route are unchanged.
   // Prior pin (before the search view): 89f85a9d988408daac31674cc1d6ff2ea9e91a67d31da1f0ce5267cf32af3ce5.
-  assert.equal(hash(workerSource),'fb09c43d48387865230f8f690401db426bf52bebfbaf0dcaedb1acd758f9acb0');
+  // B8-M only switches the worker's remaining REST RPC calls (clued_mcp_*, clued_user_*, clued_oauth_call, record/intake, model candidates)
+  // and the agent bindings table read to the whimwren_* database names; the C1 audit tool, error mapping and REST route are unchanged.
+  // Prior pin (before B8-M): fb09c43d48387865230f8f690401db426bf52bebfbaf0dcaedb1acd758f9acb0.
+  assert.equal(hash(workerSource),'2a5cdac6111a0a14c3c1b78b303adcfce3db1a42b269f63fbf9c5b8c9a02647f');
   // The historical 8afae4cb pin predates the comment-only Global -> personal records (global) clarification.
   // B6 PR-1 only changes the tool names shown in permission guidance to their public whimwren_* form.
   // Prior pin (before the B6 public tool names): 7615083917d9cd19460caa1ca23fd531eec804a6a15acea4a821a6eabb03c40c.

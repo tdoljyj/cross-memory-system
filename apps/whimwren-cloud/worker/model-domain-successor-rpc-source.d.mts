@@ -13,5 +13,5 @@ export interface ActorFreeReadonlySource {
   readonly data_gate: 'NOT_ISSUED';
   readonly private_actor_fields_exposed: false;
 }
-export const SUCCESSOR_SOURCE_RPC: 'clued_model_dataset_split_verify_successor_candidate';
+export const SUCCESSOR_SOURCE_RPC: 'whimwren_model_dataset_split_verify_successor_candidate';
 export function verifySuccessorWithExistingBindingRpc(rpc: ExistingBindingRpc, input: unknown, clock?: () => number): Promise<Readonly<ActorFreeReadonlySource>>;
