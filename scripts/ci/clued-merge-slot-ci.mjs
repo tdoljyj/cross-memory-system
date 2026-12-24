@@ -204,11 +204,10 @@ const INDEPENDENT_EXTERNAL_ID = new RegExp("^independent-ci:(?:" + [
   "native-work-admission:v2:[a-f0-9]{64}:a[12]:c[a-f0-9]{8}:f[1-9][0-9]{0,9}:e[1-9][0-9]{0,9}",
   "control:(control-admission|control-merge-slot):v2:[a-f0-9]{64}:a[12]:c[a-f0-9]{8}:f[1-9][0-9]{0,9}:e[1-9][0-9]{0,9}",
 ].join("|") + ")$");
-// App 5368905's writers (work/actions-hosted-migration/independent-ci-v1 publishers, clued-independent-publication-identity.mjs)
-// still post the old names, so for that App's checks alone the old names are read too until those writers move (B7 step 3).
-const INDEPENDENT_CONTROL_ROLE = Object.freeze({ "whimwren-admission-verified": "control-admission", "whimwren-merge-slot": "control-merge-slot",
-  "kooyumi-admission-verified": "control-admission", "kooyumi-merge-slot": "control-merge-slot" });
-const INDEPENDENT_WORK_ADMISSION = Object.freeze(["whimwren-work-admission", "kooyumi-work-admission"]);
+// Whimwren rename B7 step 3: App 5368905's writers post the new names, so its checks are read under the new names only
+// (the old names kooyumi-admission-verified, kooyumi-merge-slot and kooyumi-work-admission are refused).
+const INDEPENDENT_CONTROL_ROLE = Object.freeze({ "whimwren-admission-verified": "control-admission", "whimwren-merge-slot": "control-merge-slot" });
+const INDEPENDENT_WORK_ADMISSION = Object.freeze(["whimwren-work-admission"]);
 export function independentCheckBindsPullRequest(check, { headSha, prNumber, repository } = {}) {
   if (!check || check.head_sha !== headSha || !check.app || Number(check.app.id) !== INDEPENDENT_CI_APP_ID) return false;
   const match = INDEPENDENT_EXTERNAL_ID.exec(String(check.external_id ?? ""));

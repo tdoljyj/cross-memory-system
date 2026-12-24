@@ -77,7 +77,7 @@ export const STATE_V2 = Object.freeze({
   batchClaims: `${WIN_STATE_V2}\\batch-claims`,
   receipts: `${WIN_STATE_V2}\\receipts`,
   temp: `${WIN_STATE_V2}\\temp`,
-  // Quota phase 2, step 3a: every kooyumi-merge-slot green stage 8 writes (green-ledger.mjs; clued-control only).
+  // Quota phase 2, step 3a: every whimwren-merge-slot green stage 8 writes (green-ledger.mjs; clued-control only).
   greenLedger: `${WIN_STATE_V2}\\green-ledger`,
   // Quota phase 2, step 3c-1: one shadow record per stage-10 run (train-shadow-store.mjs; clued-control only).
   trainShadow: `${WIN_STATE_V2}\\train-shadow`,

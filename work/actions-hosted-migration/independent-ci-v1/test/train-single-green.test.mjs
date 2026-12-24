@@ -25,7 +25,7 @@ import { HEAD, BASE, tempDir, admittedFacts } from './resident-v2-fixtures.mjs';
 
 const REPO = 'tdoljyj/cross-memory-system', PR = 888;
 const S = 'd'.repeat(40), S_TREE = '5'.repeat(40), OTHER = '9'.repeat(40);
-const SIX = ['kooyumi-work-admission', 'gitleaks', 'trivy', 'contract-placement', 'kooyumi-admission-verified', 'kooyumi-merge-slot'];
+const SIX = ['whimwren-work-admission', 'gitleaks', 'trivy', 'contract-placement', 'whimwren-admission-verified', 'whimwren-merge-slot'];
 const iso = ms => new Date(ms).toISOString();
 const jobsFor = (testSha = S) => batchJobsV2({ repo: REPO, pr: PR, headSha: HEAD, baseSha: BASE, testSha, sourceManifestSha256: 'd'.repeat(64), createdAt: iso(Date.now() - 60_000), attempt: 1 });
 // main's rules once the Owner turned strict off and allowed merge commits only (§41.9 step 6)
@@ -200,7 +200,7 @@ test('trainHeadReady (§41.2): every condition, one at a time; each unmet one is
 test('stage 8, train on: one green on S, the summary names front, T and S, then one touch green with the policy cap', async t => {
   const x = await stage8(t);
   assert.equal(x.r.status, 'SETTLED', JSON.stringify(x.r));
-  assert.deepEqual(x.github.checks.map(c => [c.name, c.conclusion]), [['kooyumi-admission-verified', 'success'], ['kooyumi-merge-slot', 'success']]);
+  assert.deepEqual(x.github.checks.map(c => [c.name, c.conclusion]), [['whimwren-admission-verified', 'success'], ['whimwren-merge-slot', 'success']]);
   const slot = x.github.checks[1], admissionCheck = x.github.checks[0];
   assert.ok(slot.output.summary.startsWith(`front PR #${PR}, head ${HEAD}, main@${BASE}, tested ${S} (tree ${S_TREE}). Independent Native control check for ${REPO}#${PR} (attempt 1);`), slot.output.summary);
   assert.ok(admissionCheck.output.summary.startsWith('Independent Native control check'), 'only the merge-slot green names the train');
@@ -266,7 +266,7 @@ test('R3 problem A, stage 8: no green while a scan main\'s rules require from th
   for (const [name, github] of [['no scan on H', none], ['the newest gitleaks failed', failed]]) {
     const x = await stage8(t, { github });
     assert.deepEqual([x.r.status, x.r.reason, x.r.sideEffects, x.greenLedger.records.length, x.touches.length], ['BLOCKED', 'TRAIN_BATCH_CHANGED', 0, 0, 0], `${name}: ${JSON.stringify(x.r)}`);
-    assert.equal(x.github.checks.filter(c => c.name === 'kooyumi-merge-slot' || c.name === 'kooyumi-admission-verified').length, 0, name);
+    assert.equal(x.github.checks.filter(c => c.name === 'whimwren-merge-slot' || c.name === 'whimwren-admission-verified').length, 0, name);
     assert.ok(x.logs.some(([k, d]) => k === 'native_train_app_scans_missing' && d.missing.includes('gitleaks')), name);
     assert.equal(code8(x.r), 'TRAIN_BATCH_CHANGED', name);
   }
@@ -464,8 +464,8 @@ const otherClaim = { claimId: randomUUID(), fence: 2, epoch: 1 };
 const nonFrontChecks = () => {
   const j = jobsFor(HEAD);
   return [checkRun(1, 'gitleaks', scanExternalIdV2(j.gitleaks)), checkRun(2, 'trivy', scanExternalIdV2(j.trivy)), checkRun(3, 'contract-placement', scanExternalIdV2(j['contract-placement'])),
-    checkRun(4, 'kooyumi-admission-verified', admissionExternalIdV2('independent-ci:control:control-admission', j['control-admission'], otherClaim)),
-    checkRun(5, 'kooyumi-merge-slot', admissionExternalIdV2('independent-ci:control:control-merge-slot', j['control-merge-slot'], otherClaim), { conclusion: 'failure' })];
+    checkRun(4, 'whimwren-admission-verified', admissionExternalIdV2('independent-ci:control:control-admission', j['control-admission'], otherClaim)),
+    checkRun(5, 'whimwren-merge-slot', admissionExternalIdV2('independent-ci:control:control-merge-slot', j['control-merge-slot'], otherClaim), { conclusion: 'failure' })];
 };
 
 test('front identity: the front subject\'s job ids, the external ids that name them, its own K(head, S, role); S = H keeps every key', () => {
@@ -490,7 +490,7 @@ test('front identity: the front subject\'s job ids, the external ids that name t
 
 test('front identity: ROLE_ALREADY_ON_GITHUB of the scanner and control publishers counts only the front batch\'s own checks', async () => {
   const front = jobsFor(), port = checks => ({ async readAppChecks() { return { complete: true, checks: structuredClone(checks) }; } });
-  const names = ['gitleaks', 'kooyumi-merge-slot'];
+  const names = ['gitleaks', 'whimwren-merge-slot'];
   assert.deepEqual(await publishedNames(port(nonFrontChecks()), HEAD, names), names, 'without job ids: everything on H, as before');
   assert.deepEqual(await publishedNames(port(nonFrontChecks()), HEAD, names, 5368905, frontJobIdsV2(front.gitleaks)), []);
   const own = [...nonFrontChecks(), checkRun(9, 'gitleaks', scanExternalIdV2(front.gitleaks))];
@@ -567,7 +567,7 @@ test('rule 41ab823a, stage 1 guards: only the newest successful scanner check of
   // the shape the outcome accepts
   const ids = role => scanExternalIdV2(j[role]);
   assert.deepEqual(validHeadScans([{ externalId: ids('trivy'), role: 'trivy' }, { role: 'gitleaks', externalId: ids('gitleaks') }]).map(x => x.role), ['gitleaks', 'trivy']);
-  for (const bad of [null, {}, [{ role: 'gitleaks' }], [{ role: 'kooyumi-merge-slot', externalId: ids('gitleaks') }], [{ role: 'gitleaks', externalId: ids('gitleaks'), x: 1 }],
+  for (const bad of [null, {}, [{ role: 'gitleaks' }], [{ role: 'whimwren-merge-slot', externalId: ids('gitleaks') }], [{ role: 'gitleaks', externalId: ids('gitleaks'), x: 1 }],
     [{ role: 'gitleaks', externalId: ids('gitleaks') }, { role: 'gitleaks', externalId: ids('gitleaks') }]]) assert.equal(validHeadScans(bad), null, JSON.stringify(bad));
 });
 
@@ -586,8 +586,8 @@ test('front identity, stage 8: the non-front control pair on H does not stop the
   const g = fakeGithub(); g.checks.push(...nonFrontChecks());
   const x = await stage8(t, { github: g });
   assert.equal(x.r.status, 'SETTLED', JSON.stringify(x.r));
-  assert.equal(x.github.checks.filter(c => c.name === 'kooyumi-merge-slot' && c.conclusion === 'success').length, 1);
-  const o = fakeGithub(); o.checks.push(...nonFrontChecks(), checkRun(9, 'kooyumi-merge-slot', admissionExternalIdV2('independent-ci:control:control-merge-slot', jobsFor()['control-merge-slot'], otherClaim)));
+  assert.equal(x.github.checks.filter(c => c.name === 'whimwren-merge-slot' && c.conclusion === 'success').length, 1);
+  const o = fakeGithub(); o.checks.push(...nonFrontChecks(), checkRun(9, 'whimwren-merge-slot', admissionExternalIdV2('independent-ci:control:control-merge-slot', jobsFor()['control-merge-slot'], otherClaim)));
   const y = await stage8(t, { github: o });
   assert.deepEqual([y.r.status, y.r.reason, y.r.sideEffects, y.github.checks.length], ['BLOCKED', 'ROLE_ALREADY_ON_GITHUB', 0, 6]);
 });

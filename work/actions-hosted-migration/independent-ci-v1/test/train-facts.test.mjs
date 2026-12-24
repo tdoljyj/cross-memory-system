@@ -18,7 +18,7 @@ const T = '1'.repeat(40), H = '2'.repeat(40), S = '3'.repeat(40), TREE = 'c'.rep
 const CLAIM = '11111111-2222-4333-8444-555555555555';
 const holderRow = (o = {}) => ({ claim_id: CLAIM, task_id: CLAIM, bound_pr: `${REPO}#910`, bound_prs: [`${REPO}#910`], progress_ref: 'x', merge_refs: [`merge:${REPO}:main`], merge_slot_until: '2026-10-23T06:00:00Z',
   merge_slot_ci: { taken_at: '2026-10-23T05:00:00Z', ci_state: null, ci_head_sha: null, hard_cap_until: null }, ...o });
-const SIX = ['kooyumi-work-admission', 'gitleaks', 'trivy', 'contract-placement', 'kooyumi-admission-verified', 'kooyumi-merge-slot'];
+const SIX = ['whimwren-work-admission', 'gitleaks', 'trivy', 'contract-placement', 'whimwren-admission-verified', 'whimwren-merge-slot'];
 const rules = (strict = true) => [{ type: 'pull_request', parameters: { allowed_merge_methods: ['merge', 'squash', 'rebase'] } },
   { type: 'required_status_checks', parameters: { strict_required_status_checks_policy: strict, required_status_checks: SIX.map(context => ({ context, integration_id: APP })) } }];
 const job = makeTrainRun({ repo: REPO, runId: `${trainRunKey({ repo: REPO, seed: 'b'.repeat(64) }).slice(0, 16)}-0123456789ab`, mode: 'shadow', sourceManifestSha256: 'e'.repeat(64), createdAt: '2026-10-23T05:00:00.000Z',
@@ -68,7 +68,7 @@ test('holders: one read-only POST with the token hash, the scope and the reposit
 const openPull = (o = {}) => ({ state: 'open', draft: false, merged: false, mergeable: true, merge_commit_sha: S, head: { sha: H }, base: { ref: 'main', sha: T }, ...o });
 // The current path (route github-merge) with main's rules requiring only the merge slot: green is the merge slot's success on the head.
 const SLOT_ONLY = [{ type: 'required_status_checks', parameters: { strict_required_status_checks_policy: true,
-  required_status_checks: [{ context: 'kooyumi-merge-slot', integration_id: APP }] } }];
+  required_status_checks: [{ context: 'whimwren-merge-slot', integration_id: APP }] } }];
 const facts = (o = {}) => frontPullFacts({ pull: openPull(o.pull), mergeCommit: o.mergeCommit === undefined ? { sha: S, tree: TREE, parents: [T, H] } : o.mergeCommit,
   compare: o.compare ?? { status: 'ahead', aheadBy: 1, behindBy: 0 }, checks: o.checks ?? [], mainSha: T, appId: APP,
   rules: o.rules === undefined ? SLOT_ONLY : o.rules, route: o.route ?? 'github-merge' });
@@ -92,7 +92,7 @@ test('what the train would do (design §5.2, §5.6)', () => {
   assert.equal(d({ mergeCommit: null }), 'FRONT_TEST_MERGE_NOT_READY');
   assert.equal(d({ mergeCommit: { sha: S, tree: TREE, parents: [OLD, H] } }), 'FRONT_TEST_MERGE_NOT_READY');
   // the head already carries the App's merge-slot success
-  const green = [{ id: 7, app: { id: APP }, name: 'kooyumi-merge-slot', head_sha: H, status: 'completed', conclusion: 'success' }];
+  const green = [{ id: 7, app: { id: APP }, name: 'whimwren-merge-slot', head_sha: H, status: 'completed', conclusion: 'success' }];
   assert.equal(d({ checks: green }), 'FRONT_GREEN_WAIT_MERGE');
   assert.equal(d({ checks: [{ ...green[0], app: { id: 1 } }] }), 'OPEN_FRONT_BATCH', 'only App 5368905 counts');
   assert.equal(d({ checks: [...green, { ...green[0], id: 8, conclusion: 'failure' }] }), 'OPEN_FRONT_BATCH', 'the newest judgement counts');
@@ -101,10 +101,10 @@ test('what the train would do (design §5.2, §5.6)', () => {
 
 // Fable 11-21 应修 1 (T2): a merge-slot green counts only on the current path. Push lands S itself and park lands nothing: a green left on H
 // by the current path (before the Owner saved C) is never "green, wait for merge" there, and "green with no judged required checks" is no
-// state at all. Before the fix both pure functions said FRONT_GREEN_WAIT_MERGE, a wait GitHub can never end once main needs kooyumi-train-landed.
+// state at all. Before the fix both pure functions said FRONT_GREEN_WAIT_MERGE, a wait GitHub can never end once main needs whimwren-train-landed.
 test('应修 1: a merge-slot green on H counts only on the current path; push and park never call it green', () => {
   const one = [{ claimId: CLAIM, pr: 910 }];
-  const green = [{ id: 7, app: { id: APP }, name: 'kooyumi-merge-slot', head_sha: H, status: 'completed', conclusion: 'success', completed_at: '2026-10-23T02:00:00Z' }];
+  const green = [{ id: 7, app: { id: APP }, name: 'whimwren-merge-slot', head_sha: H, status: 'completed', conclusion: 'success', completed_at: '2026-10-23T02:00:00Z' }];
   const d = front => decideShadow({ onDuty: true, holders: one, front, rules: { strict: true, mergeOnly: false }, mainSha: T });
   assert.equal(d(facts({ checks: green, route: 'github-merge' })), 'FRONT_GREEN_WAIT_MERGE', 'the current path: GitHub merges a green head');
   for (const route of ['push', 'park']) {
@@ -152,7 +152,7 @@ const noPublications = { async heads() { return { complete: true, heads: [] }; }
 test('the shadow run reads only and says what it would do', async t => {
   const { TrainSweepStore } = await import('../src/independent-control-checks-v2/train-sweep-store.mjs');
   const sweepStore = await TrainSweepStore.open(path.join(await tempDir(t), 'sweep'));
-  const old = { id: 5, app: { id: APP }, name: 'kooyumi-merge-slot', head_sha: OLD, status: 'completed', conclusion: 'success', output: { summary: 'x' } };
+  const old = { id: 5, app: { id: APP }, name: 'whimwren-merge-slot', head_sha: OLD, status: 'completed', conclusion: 'success', output: { summary: 'x' } };
   const github = fakeGithub({ compare: { [OLD]: { status: 'diverged', aheadBy: 1, behindBy: 1 } }, checks: [old] });
   const ledger = ledgerOf([{ entry: { headSha: OLD, checkRunId: 5, phase: 'settled', pr: 900 } }]);
   const f = await readTrainFacts({ job, github, native: native({ onDuty: true, holders: [parseHolders(200, { status: 'ok', repository: REPO, holders: [holderRow()] }, REPO).holders[0]] }), ledger,
