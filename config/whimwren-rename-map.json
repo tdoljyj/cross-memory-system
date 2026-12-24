@@ -362,14 +362,12 @@
     "scripts/ci/clued-gated-proof-profiles.json",
     "scripts/ci/clued-gated-proof-role-specs.json",
     "scripts/ci/clued-merge-reconcile-source.json",
-    "scripts/ci/clued-handover-external-source-pins.json",
     "scripts/ci/clued-non-pr-control-sources.json",
     "scripts/ci/clued-publisher-qualification-sources.json",
-    "scripts/ci/clued-standard-runner-actor-sources.json",
-    "scripts/ci/clued-reader-budget-cache.test.mjs"
+    "scripts/ci/clued-standard-runner-actor-sources.json"
    ],
    "token": ".*",
-   "reason": "钉住的历史工作流原文（source_yaml 与旧 blob 的哈希）：字节按原样保留，里面的旧变量名、旧环境名是历史事实，改了会让门禁对不上。B8 归档时一起处理"
+   "reason": "钉住的历史工作流原文（source_yaml 与旧 blob 的哈希）：字节按原样保留，里面的旧变量名、旧环境名是历史事实，改了会让门禁对不上。B8 归档时一起处理。External2 交接演习退役（2026-12-24）：clued-handover-external-source-pins.json 随它删除，clued-reader-budget-cache.test.mjs 已改名 whimwren-reader-budget-cache.test.mjs，两行从本保留行去掉"
   },
   {
    "id": "b5-cloud-dir",
