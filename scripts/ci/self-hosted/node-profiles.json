@@ -2,9 +2,9 @@
   "schema": "clued.self-hosted-node-profiles/v1",
   "repository": "tdoljyj/cross-memory-system",
   "runner_package": {
-    "version": "2.337.0",
-    "windows_x64_sha256": "1150692afa94e71f872017e254ea55b6eece1eece3fe7e3a6d4c93d0a1b85cfc",
-    "linux_x64_sha256": "70920811a4f8ad4328818682bca5c6469c1c942fab52448868071d0063816613",
+    "version": "2.339.1",
+    "windows_x64_sha256": "f9db00513c1fd98332b2a58c3a4ddc9598074e90f729f465c71a3057048ec54d",
+    "linux_x64_sha256": "54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f",
     "auto_update_after_registration": false
   },
   "runner_jit": {
@@ -16,7 +16,6 @@
       "arch": "X64",
       "required_custom_labels": [
         "whimwren",
-        "clued",
         "pool-general",
         "trust-internal",
         "cap-python312"
@@ -31,7 +30,7 @@
       },
       "execution": {
         "startup": "windows-service",
-        "service_account": "clued-runner",
+        "service_account": "whimwren-runner",
         "watchdog": "supervises WSL and the Linux runners only; never starts the Windows runner"
       }
     },
@@ -40,7 +39,6 @@
       "arch": "X64",
       "required_custom_labels": [
         "whimwren",
-        "clued",
         "pool-general",
         "trust-internal",
         "Linux",
@@ -64,7 +62,6 @@
       "arch": "X64",
       "required_custom_labels": [
         "whimwren",
-        "clued",
         "trust-internal",
         "Linux",
         "runtime-wsl2",
@@ -120,13 +117,13 @@
       "state": "active",
       "capacity_profile": "workstation-v1",
       "identity_fingerprint": "3e991dccef3ec67ca99400d2c3d2ddd6003437105629dab2baf1b56d56cdc64b",
-      "governance": {"drives": ["C", "D"], "resident_distro": "CluedResident-Linux", "worktrees": ["C:\\w\\tmp", "D:\\w\\tmp"], "overrides": {}},
+      "governance": {"drives": ["C", "D"], "resident_distro": "WhimwrenResident-Linux", "worktrees": ["C:\\w\\tmp", "D:\\w\\tmp"], "overrides": {}},
       "windows_runner": {
         "profile": "windows-general-v1",
-        "name": "clued-ci-company-win-01",
+        "name": "whimwren-ci-company-win-01",
         "jit_enabled": false,
-        "root": "C:\\clued-ci\\runner-company-win-01",
-        "service_name": "actions.runner.tdoljyj-cross-memory-system.clued-ci-company-win-01",
+        "root": "C:\\whimwren-ci\\runner-company-win-01",
+        "service_name": "actions.runner.tdoljyj-cross-memory-system.whimwren-ci-company-win-01",
         "capabilities": [
           "cap-python312",
           "cap-node24"
@@ -134,13 +131,13 @@
       },
       "linux_runner": {
         "profile": "linux-docker-wsl2-probe-v1",
-        "name": "clued-ci-company-linux-01",
+        "name": "whimwren-ci-company-linux-01",
         "jit_enabled": true,
         "route_label": "runner-company-linux-01",
-        "distro": "CluedCI-Linux",
+        "distro": "WhimwrenCI-Linux",
         "user": "runner",
         "root": "/home/runner/actions-runner",
-        "service_unit": "actions.runner.tdoljyj-cross-memory-system.clued-ci-company-linux-01.service",
+        "service_unit": "actions.runner.tdoljyj-cross-memory-system.whimwren-ci-company-linux-01.service",
         "manage_native_docker": true,
         "capabilities": [
           "runtime-wsl2",
@@ -150,14 +147,14 @@
       "additional_linux_runners": [
         {
           "profile": "linux-docker-wsl2-v1",
-          "name": "clued-ci-company-linux-02",
+          "name": "whimwren-ci-company-linux-02",
           "jit_enabled": false,
           "state": "active",
           "route_label": "runner-company-linux-02",
-          "distro": "CluedCI-Linux",
+          "distro": "WhimwrenCI-Linux",
           "user": "runner",
           "root": "/home/runner/actions-runner-02",
-          "service_unit": "actions.runner.tdoljyj-cross-memory-system.clued-ci-company-linux-02.service",
+          "service_unit": "actions.runner.tdoljyj-cross-memory-system.whimwren-ci-company-linux-02.service",
           "capabilities": [
             "cap-docker-linux",
             "runtime-wsl2"
@@ -165,14 +162,14 @@
         },
         {
           "profile": "linux-docker-wsl2-v1",
-          "name": "clued-ci-company-linux-03",
+          "name": "whimwren-ci-company-linux-03",
           "jit_enabled": false,
           "state": "active",
           "route_label": "runner-company-linux-03",
-          "distro": "CluedCI-Linux",
+          "distro": "WhimwrenCI-Linux",
           "user": "runner",
           "root": "/home/runner/actions-runner-03",
-          "service_unit": "actions.runner.tdoljyj-cross-memory-system.clued-ci-company-linux-03.service",
+          "service_unit": "actions.runner.tdoljyj-cross-memory-system.whimwren-ci-company-linux-03.service",
           "capabilities": [
             "cap-docker-linux",
             "runtime-wsl2"
@@ -180,14 +177,14 @@
         },
         {
           "profile": "linux-docker-wsl2-v1",
-          "name": "clued-ci-company-linux-04",
+          "name": "whimwren-ci-company-linux-04",
           "jit_enabled": false,
           "state": "active",
           "route_label": "runner-company-linux-04",
-          "distro": "CluedCI-Linux",
+          "distro": "WhimwrenCI-Linux",
           "user": "runner",
           "root": "/home/runner/actions-runner-04",
-          "service_unit": "actions.runner.tdoljyj-cross-memory-system.clued-ci-company-linux-04.service",
+          "service_unit": "actions.runner.tdoljyj-cross-memory-system.whimwren-ci-company-linux-04.service",
           "capabilities": [
             "cap-docker-linux",
             "runtime-wsl2"
@@ -205,10 +202,10 @@
       "governance": {"drives": ["C", "D"], "resident_distro": "Ubuntu-24.04", "worktrees": [], "overrides": {}},
       "windows_runner": {
         "profile": "windows-general-v1",
-        "name": "clued-ci-home-win-01",
+        "name": "whimwren-ci-home-win-01",
         "jit_enabled": false,
-        "root": "C:\\clued-ci\\runner-home-win-01",
-        "service_name": "actions.runner.tdoljyj-cross-memory-system.clued-ci-home-win-01",
+        "root": "C:\\whimwren-ci\\runner-home-win-01",
+        "service_name": "actions.runner.tdoljyj-cross-memory-system.whimwren-ci-home-win-01",
         "capabilities": [
           "cap-python312",
           "cap-node24"
@@ -216,12 +213,12 @@
       },
       "linux_runner": {
         "profile": "linux-docker-wsl2-v1",
-        "name": "clued-ci-home-linux-01",
+        "name": "whimwren-ci-home-linux-01",
         "state": "retired",
         "distro": "Ubuntu-24.04",
         "user": "runner",
         "root": "/opt/actions-runner",
-        "service_unit": "actions.runner.tdoljyj-cross-memory-system.clued-ci-home-linux-01.service",
+        "service_unit": "actions.runner.tdoljyj-cross-memory-system.whimwren-ci-home-linux-01.service",
         "manage_native_docker": true,
         "capabilities": [
           "cap-docker-linux",

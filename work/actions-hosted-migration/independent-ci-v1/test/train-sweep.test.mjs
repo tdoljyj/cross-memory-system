@@ -19,7 +19,7 @@ import { TRAIN_RUN_SHADOW_DEFAULTS, makeTrainRun } from '../src/resident-v2/trai
 import { tempDir } from './resident-v2-fixtures.mjs';
 import { s7Rules, scaffoldRules, mainRules, ACTIONS } from './s7-rules-fixture.mjs';
 
-const REPO = 'tdoljyj/cross-memory-system', APP = 5368905, SLOT = 'kooyumi-merge-slot';
+const REPO = 'tdoljyj/cross-memory-system', APP = 5368905, SLOT = 'whimwren-merge-slot';
 const sha = n => n.toString(16).padStart(40, '0');
 const T = sha(0x7001), H = sha(0x7002), S = sha(0x7003), TREE = sha(0x7004), OLD_T = sha(0x7005);
 const CLAIM = '11111111-2222-4333-8444-555555555555', RUN = '0123456789abcdef-0123456789ab', SOURCE = 'e'.repeat(64);
@@ -59,8 +59,8 @@ function fakeGithub(e, w) {
     world,
     async readBranchHead(name) { call('branch'); return { name, sha: world.main }; },
     async readBranchRules() { call('rules'); return { complete: true, branch: 'main', rules: [{ type: 'pull_request', parameters: { allowed_merge_methods: ['merge'] } },
-      { type: 'required_status_checks', parameters: { strict_required_status_checks_policy: false, required_status_checks: ['kooyumi-work-admission', 'gitleaks', 'trivy',
-        'contract-placement', 'kooyumi-admission-verified', SLOT].map(context => ({ context, integration_id: APP })) } }] }; },
+      { type: 'required_status_checks', parameters: { strict_required_status_checks_policy: false, required_status_checks: ['whimwren-work-admission', 'gitleaks', 'trivy',
+        'contract-placement', 'whimwren-admission-verified', SLOT].map(context => ({ context, integration_id: APP })) } }] }; },
     async readPullRequest(n) { call('pull'); const p = world.pulls.get(n); return { number: n, state: p.state, draft: false, merged: !!p.merged, mergeable: true,
       merge_commit_sha: p.mergeCommitSha ?? null, head: { sha: p.head }, base: { ref: p.base ?? 'main', sha: world.main } }; },
     async readCompare(base, head) {
@@ -742,7 +742,7 @@ test('incremental sweep: a backlog advances run by run; the head bound counts on
 });
 
 // Task 04f9b91b (must-red 5): in S7 #292 (strict on) is enabled again next to the scaffold ruleset, which pins
-// kooyumi-admission-verified to App 5164952 as well. Stage 10 reads those rules, so a code-layer front behind main needs main
+// whimwren-admission-verified to App 5164952 as well. Stage 10 reads those rules, so a code-layer front behind main needs main
 // merged in under strict (the companion's front-merge dispatch acts on exactly this decision).
 test('stage 10: S7 rules read; a code-layer front behind main under strict needs main merged in', async t => {
   const e = await setup(t);
@@ -755,7 +755,7 @@ test('stage 10: S7 rules read; a code-layer front behind main under strict needs
 });
 
 // Task 04f9b91b (admission p90, 修复前必红): in the scaffold phase main's only rules are the scaffold ruleset (27843120, as read back
-// live: kooyumi-work-admission pinned to this App, the three hosted-* scans pinned to GitHub Actions). The six are not all there, so the
+// live: whimwren-work-admission pinned to this App, the three hosted-* scans pinned to GitHub Actions). The six are not all there, so the
 // rules stay unreadable (stage 8 publishes nothing), but no scan is pinned to this App: stage 10 says appScans [] and the resident runs none.
 // Rules that cannot be read (an incomplete reply, a failed read, a scan required from no App) carry no appScans: every scan runs.
 test('stage 10: the scaffold ruleset alone pins no scan to this App -> facts.appScans [] while the rules stay unreadable', async t => {
@@ -950,7 +950,7 @@ test('gen 28: an idle front is not renewed (green, needs main, closed, unbound, 
   const green = await setup(t, { native: soon });
   green.gh.green(31, H);
   // Fable 11-20 (#1192): green, wait for merge needs every check main's rules require on the head, not the merge slot alone.
-  for (const [i, name] of ['kooyumi-work-admission', 'gitleaks', 'trivy', 'contract-placement', 'kooyumi-admission-verified'].entries()) green.gh.green(32 + i, H, { name });
+  for (const [i, name] of ['whimwren-work-admission', 'gitleaks', 'trivy', 'contract-placement', 'whimwren-admission-verified'].entries()) green.gh.green(32 + i, H, { name });
   assert.deepEqual([(await green.run()).facts.decision, touchesOf(green)], ['FRONT_GREEN_WAIT_MERGE', []]);
   const greenClock = await setup(t, { native: { holder: { ...soon.holder, ciState: 'green', ciHeadSha: H } } });
   greenClock.streamDown = true;

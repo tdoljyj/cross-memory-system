@@ -147,7 +147,7 @@ const AUTHORIZATION_DB_TESTS = [
   'issuer-credentials-db', 'k-cont-db', 'model-domain-bootstrap-db', 'mtpe-frontier-eligibility-v2-1-db', 'mtpe-frontier-eligibility-v2-db',
   'mtpe-owner-pin-consistency-db', 'mtpe-universal-intake-db', 'now-conflict-null-project-db', 'owner-grants-db', 'owner-grants-release-door-db',
   'owner-grants-resident-upgrade-door-db', 'owner-grants-fleet-accept-door-db', 'owner-confirm-auto-approve-db', 'owner-grants-scope-db', 'owner-notify-db', 'owner-request-bundles-db', 'priority-projection-db', 'production-release-door-flow-db',
-  'project-invitations-db',
+  'project-board-db', 'project-invitations-db',
   'project-list-authorization-db', 'projection-refresh-pipeline-db', 'record-update-field-merge-db', 'resource-center-authority-db',
   'migration-size-gate-db', 'resume-constraint-index-db', 'retention-ci-trace-db', 'retention-classes-db', 'retention-receipts-db', 'retention-sweep-db', 'search-context-cross-scope-db', 'search-context-rereview-db', 'session-context-from-token-db',
   'task-dependency-guard-db', 'work-claim-exemptions-db', 'work-claims-acceptance-db', 'work-claims-binding-roles-db', 'work-claims-ci-metering-db',
@@ -184,6 +184,10 @@ const AUTHORIZATION_DB_TESTS = [
   // f7d96f7b：入口拒跑，纳入必需套件。这两个数据库套件不在任何必需套件清单里，--run-files 一直抛 suite does not run，
   // 豁免表（ci-uncovered-tests.json）里记着它们的过时期望；它们测的函数仍在用，纳入 production-schema 执行，期望随本批改。
   'ci-admission-handover-db', 'owner-auto-approve-db',
+  // 个人资料的读取：列表、搜索、开始会话、续期，日志与历史按当前范围判断（7d3fccaf）。
+  'scope-profile-read-db',
+  // 范围显示名：数据库与页面同名，印记查询认个人资料，改名不改授权条目（7d3fccaf）。
+  'scope-names-db',
 ].map((name) => `apps/clued-cloud/tests/${name}.test.mjs`);
 // What those tests read besides the migrations: their shared test helpers, the worker code some of them bundle, the
 // Resource Center host and policy modules, the context compiler and the vendored Information Flow and DatasetSplit

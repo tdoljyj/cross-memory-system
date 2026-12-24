@@ -18,7 +18,7 @@
 //   FRONT_NOT_RUNNABLE       the front PR is closed, a draft, or not based on main
 //   FRONT_NEEDS_MAIN_MERGE   GitHub reports a conflict, or strict is on and the head does not contain main's tip
 //   FRONT_TEST_MERGE_NOT_READY  no test merge yet, still computing, or not exactly [main, head]
-//   FRONT_GREEN_WAIT_MERGE   on the current path (route github-merge) only: the front head already carries App 5368905's kooyumi-merge-slot
+//   FRONT_GREEN_WAIT_MERGE   on the current path (route github-merge) only: the front head already carries App 5368905's whimwren-merge-slot
 //                            success, and every check main's live rules require is passed on the head
 //   FRONT_CHECKS_WAIT        the merge slot is green, a required check is not yet passed and it is queued or running, a re-run's gate is
 //                            in flight, or the rules could not be read
@@ -98,7 +98,8 @@ export const REQUIRED_YIELD_REASONS = Object.freeze(['REQUIRED_RERUNS_EXHAUSTED'
 // first, takes a step a minute and looks at a head again every 2 minutes: 2 x 2 = 4 minutes, plus a step for its five heads a step), and
 // the gate's check run of a re-run is created at once. The deadline and the attempt budget above stay the limits.
 export const REQUIRED_RERUN_WINDOW_MS = 10 * 60_000;
-const ADMISSION_CHECK = 'kooyumi-work-admission';
+// Whimwren rename B7 step 3: the admission check under its new name only (the old name kooyumi-work-admission is refused).
+const ADMISSION_CHECK = 'whimwren-work-admission';
 export const ACTIONS_APP_ID = 15368;
 const GATE_JOB = 'admission-gate';
 const MAX_REQUIRED_LISTED = 20;
@@ -220,7 +221,7 @@ export function requiredYieldReason(front, now, fallbackStart = null) {
 // on park nothing lands: a merge-slot green on H is what the current path left before the rules changed, never green, and no `required`.
 // "Green with no judged required checks" is no state this function can produce.
 const FRONT_ROUTES = Object.freeze(['github-merge', 'push', 'park']);
-export function frontPullFacts({ pull, mergeCommit, compare, checks, mainSha, appId, slotCheckName = 'kooyumi-merge-slot', rules, route }) {
+export function frontPullFacts({ pull, mergeCommit, compare, checks, mainSha, appId, slotCheckName = 'whimwren-merge-slot', rules, route }) {
   if (rules === undefined || !FRONT_ROUTES.includes(route)) fail('FRONT_FACTS_ROUTE_REQUIRED');
   const currentPath = route === 'github-merge';
   const headSha = SHA.test(pull?.head?.sha ?? '') ? pull.head.sha : null;

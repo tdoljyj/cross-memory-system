@@ -19,7 +19,7 @@ name: whimwren-train-hosted
 
 on:
   workflow_run:
-    workflows: [kooyumi-work-admission, clued-boarding, clued-required-tests, clued-required-tests-windows, whimwren-boarding, whimwren-required-tests, whimwren-required-tests-windows]
+    workflows: [kooyumi-work-admission, whimwren-work-admission, clued-boarding, clued-required-tests, clued-required-tests-windows, whimwren-boarding, whimwren-required-tests, whimwren-required-tests-windows]
     types: [completed]
   push:
     branches: [main]
@@ -40,7 +40,7 @@ concurrency:
 
 jobs:
   tick:
-    name: clued-train-hosted
+    name: whimwren-train-hosted
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-slim
     timeout-minutes: 10

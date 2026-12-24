@@ -1,5 +1,6 @@
 // Whimwren 改名覆盖检查的测试（Task 489152fa，B1）。最后一个测试读整个仓库：任何一处旧名没有对应的映射行就失败。
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -116,4 +117,23 @@ test('批三 PR-β：.github/workflows 下不再有这 8 个 clued-*.yml，映�
   const row = rows.find((r) => r.id === 'b4-workflow-filenames');
   assert.equal(row.action, 'rename');
   assert.equal(row.status, 'coexisting');
+});
+
+// Whimwren 改名 B5-M：apps/clued-cloud 整个 git mv 成 apps/whimwren-cloud，npm 包名同步改。
+// 目录行 b5-cloud-dir 是 coexisting（旧路径还在双认回退和冻结文件里），包名行 b5-cloud-package 是 done。
+test('B5-M：apps/clued-cloud 不在了，apps/whimwren-cloud 在，包名是 whimwren-cloud，映射行状态对', () => {
+  const tracked = new Set(execFileSync('git', ['-C', ROOT, 'ls-files', '-z', 'apps/'], { maxBuffer: 1 << 28 }).toString('utf8').split('\0').filter(Boolean));
+  assert.equal([...tracked].some((file) => file.startsWith('apps/clued-cloud/')), false, '旧目录 apps/clued-cloud 还有跟踪的文件');
+  assert.equal(tracked.has('apps/whimwren-cloud/package.json'), true, '新目录 apps/whimwren-cloud 不在');
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'apps', 'whimwren-cloud', 'package.json'), 'utf8'));
+  const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'apps', 'whimwren-cloud', 'package-lock.json'), 'utf8'));
+  assert.equal(pkg.name, 'whimwren-cloud');
+  assert.equal(lock.name, 'whimwren-cloud');
+  assert.equal(lock.packages[''].name, 'whimwren-cloud');
+  const rows = JSON.parse(fs.readFileSync(path.join(ROOT, 'config', 'whimwren-rename-map.json'), 'utf8')).rows;
+  assert.equal(rows.find((r) => r.id === 'b5-cloud-dir').status, 'coexisting');
+  assert.equal(rows.find((r) => r.id === 'b5-cloud-package').status, 'done');
+  const dir = new RegExp(`^(?:${rows.find((r) => r.id === 'b5-cloud-dir').token})$`);
+  for (const yes of ['apps/clued-cloud', 'apps/clued-cloud/tests/x.test.mjs', 'candidate/apps/clued-cloud', '../clued-cloud/scripts/a.mjs', 'HEAD:apps/clued-cloud/x']) assert.ok(dir.test(yes), yes);
+  for (const no of ['clued-cloud', 'clued-cloud-tests', 'clued-cloud-worker-versions', 'apps/clued-cloud-x']) assert.ok(!dir.test(no), no);
 });

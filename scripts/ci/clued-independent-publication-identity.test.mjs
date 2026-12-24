@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeJobV2 } from '../../work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs';
-import { APP_ID, CHECKS, makeIndependentPublicationIdentity as make, validateIndependentPublicationIdentity as validate,
+import { createHash } from 'node:crypto';
+import { APP_ID, CHECKS, STORED_OLD_CHECK_NAMES, makeIndependentPublicationIdentity as make, validateIndependentPublicationIdentity as validate,
   assertIndependentPublicationTarget as bind, independentPublicationExternalId as externalId } from './clued-independent-publication-identity.mjs';
 const claim = { claim_id: '11111111-2222-4333-8444-555555555555', fence: 4, execution_epoch: 3 };
 const controller_id = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
@@ -49,4 +50,30 @@ test('identity validation consumes data only and refuses hidden fields or execut
   Object.defineProperty(value, 'job', { enumerable: true, get() { calls++; throw Error('must not execute'); } });
   assert.throws(() => validate(value), /identity_invalid/); assert.equal(calls, 0);
   const hidden = identity('trivy'); hidden[Symbol('extra')] = true; assert.throws(() => validate(hidden));
+});
+// Whimwren rename B7 step 3: a new identity carries the new name. An identity Native already stored under the old name (its effect key
+// made from that name; migration 20261219010000 keeps both) still validates, so it can be read back, revoked or drained; nothing else does.
+test('B7 rename step 3: new identities carry the new names; a stored old-name identity keeps its own effect key; no other name passes', () => {
+  assert.deepEqual({ ...CHECKS }, { 'work-admission': 'whimwren-work-admission', gitleaks: 'gitleaks', trivy: 'trivy',
+    'contract-placement': 'contract-placement', 'control-admission': 'whimwren-admission-verified', 'control-merge-slot': 'whimwren-merge-slot' });
+  const canonical = v => Array.isArray(v) ? v.map(canonical) : v && typeof v === 'object'
+    ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canonical(v[k])])) : v;
+  const digest = v => createHash('sha256').update(JSON.stringify(canonical(v))).digest('hex');
+  const stored = (role, name) => {
+    const value = identity(role), scanner = ['gitleaks', 'trivy', 'contract-placement'].includes(role);
+    const effect = digest({ action: 'native-independent-publication/1', job_id: value.job.id, app_id: APP_ID, check_name: name, ...(scanner ? {} : { claim }) });
+    const hex = digest({ action: 'native-independent-publication-key/1', effect_key: effect }).slice(0, 32);
+    return { ...value, check_name: name, effect_key: effect,
+      publication_key: `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}` };
+  };
+  for (const [role, old] of Object.entries(STORED_OLD_CHECK_NAMES)) {
+    const now = identity(role), before = stored(role, old);
+    assert.deepEqual(validate(stored(role, CHECKS[role])), now, 'the new name hashes the same way');
+    assert.deepEqual(validate(before), before, `${old} stored for ${role}`);
+    assert.notEqual(before.effect_key, now.effect_key);
+    assert.throws(() => validate({ ...before, effect_key: now.effect_key, publication_key: now.publication_key }), /independent_publication_effect_invalid/);
+  }
+  for (const [role, name] of [['work-admission', 'kooyumi-merge-slot'], ['control-merge-slot', 'kooyumi-admission-verified'],
+    ['gitleaks', 'kooyumi-work-admission'], ['work-admission', 'clued-work-admission'], ['control-admission', 'whimwren-merge-slot']])
+    assert.throws(() => validate(stored(role, name)), /independent_publication_identity_invalid/, `${name} for ${role}`);
 });

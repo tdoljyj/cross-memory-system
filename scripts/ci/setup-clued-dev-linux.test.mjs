@@ -1,4 +1,4 @@
-// setup-clued-dev-linux.ps1 puts CluedDev-Linux on a data drive and checks the free
+// setup-clued-dev-linux.ps1 puts WhimwrenDev-Linux on a data drive and checks the free
 // space first (defect 2102f7e1: its virtual disk and local-verify's cache took
 // 22 GB of C:, below the level at which the CI host's watchdog stops the
 // runners). Run through its -Plan switch, which touches nothing: Windows, with
@@ -31,7 +31,7 @@ test('the distribution and the downloads go under the data root, and the system 
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const allowed = plan(['-DataRoot', dir, '-AllowSystemDrive', '-RequiredFreeGB', '0.001']);
   assert.equal(allowed.status, 0, allowed.stderr);
-  assert.equal(allowed.plan.InstallDir, path.join(dir, 'wsl', 'CluedDev-Linux'));
+  assert.equal(allowed.plan.InstallDir, path.join(dir, 'wsl', 'WhimwrenDev-Linux'));
   assert.equal(allowed.plan.DownloadDir, path.join(dir, 'download'));
   assert.equal(allowed.plan.InstallDirOnSystemDrive, onSystemDrive(dir));
   const viaVariable = plan(['-Name', 'CluedDevTest-NotInstalled'], { CLUED_DEV_ROOT: dir });
@@ -51,7 +51,7 @@ test('without a data root the default is a drive other than the system drive, or
   const result = plan([]);
   if (result.status === 0) {
     assert.match(result.plan.DataRoot, /^[D-Z]:\\clued-dev$/);
-    assert.equal(result.plan.InstallDir, `${result.plan.DataRoot}\\wsl\\CluedDev-Linux`);
+    assert.equal(result.plan.InstallDir, `${result.plan.DataRoot}\\wsl\\WhimwrenDev-Linux`);
     assert.equal(result.plan.InstallDirOnSystemDrive, false);
   } else {
     assert.match(`${result.stdout}${result.stderr}`, /no fixed drive besides the system drive: pass -DataRoot/i);

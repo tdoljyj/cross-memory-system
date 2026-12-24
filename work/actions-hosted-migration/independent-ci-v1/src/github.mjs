@@ -27,8 +27,8 @@ const positive = value => Number.isSafeInteger(value) && value > 0;
 const sha = /^[a-f0-9]{40}$/;
 const repoPattern = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const stagedScanNames = ['gitleaks', 'trivy', 'contract-placement'];
-// Whimwren rename B7-3 (task 6e111142): the never-published train-landed seal under the old or the new name.
-const TRAIN_LANDED_CHECKS = Object.freeze(['kooyumi-train-landed', 'whimwren-train-landed']);
+// Whimwren rename B7 step 3: the never-published train-landed seal, under its new name (train-rules.mjs#TRAIN_ONLY_CHECK).
+const TRAIN_LANDED_CHECKS = Object.freeze(['whimwren-train-landed']);
 const stagedScanExternalId = /^independent-ci:staged:v2:[a-f0-9]{64}:a[12]$/;
 const STAGED_SCAN_REQUEST_MS = 2_000;
 const ACTIONS_APP_ID = 15368; // GitHub Actions: the App every job of a workflow file's own runs belongs to
@@ -88,11 +88,14 @@ const actorLogins = value => (typeof value === 'string' ? [value] : value);
 const validActorLogins = value => Array.isArray(value) && value.length > 0 && value.every(login => typeof login === 'string' && login);
 // 块 V1（任务 ab7ceb75 规划 §2.1）：列车执行者在每个成员 PR head 上维护的一条检查；external_id 带 PR 号与 head（同一提交挂在两个 PR
 // 上时各认各的）。
-export const TRAIN_STATUS_CHECK_NAME = 'kooyumi-train-status';
+// Whimwren rename B7 step 3: TRAIN_STATUS_CHECK_NAME is the name this port posts and the only one it reads back; a status
+// check under the old name kooyumi-train-status is not the train's.
+export const TRAIN_STATUS_CHECK_NAME = 'whimwren-train-status';
+export const TRAIN_STATUS_CHECK_NAMES = Object.freeze([TRAIN_STATUS_CHECK_NAME]);
 export const trainStatusExternalId = (pr, headSha) => `clued-train:v1:pr:${pr}:head:${headSha}`;
 
 // This port cannot merge, write contents, change rules, dispatch a workflow or write a pull request comment (块 C: the hosted
-// executor's comment port is gone; the train's word to the author is the head's kooyumi-train-status).
+// executor's comment port is gone; the train's word to the author is the head's whimwren-train-status).
 // The private-key provider belongs to the protected control-service principal;
 // it is never passed to worker processes, manifests, PRs or loggers.
 export function createGitHubChecksPort({ repository, repositoryId, appId, installationId,
@@ -264,12 +267,14 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
     if (!route.startsWith('/') || route.includes('..')) fail('invalid_github_route');
     return request(`${root}${route}`, method, await credential(options?.until ?? null), body, options);
   }
-  // 块 V1（规划 §2.1、§2.4）：本 App 在 head 上、名为 kooyumi-train-status、external_id 属于这个 PR 的检查里 id 最大的一条，或 null。
+  // 块 V1（规划 §2.1、§2.4）：本 App 在 head 上、名为 whimwren-train-status、external_id 属于这个 PR 的检查里 id 最大的一条，或 null。
+  // 改名 B7 第 3 步：只认新名（TRAIN_STATUS_CHECK_NAME），旧名 kooyumi-train-status 的检查不算。
   async function readTrainStatus({ pr, headSha }) {
     if (!hosted) fail('train_status_not_configured');
     if (!positive(pr) || !sha.test(headSha ?? '')) fail('invalid_train_status');
     const externalId = trainStatusExternalId(pr, headSha);
-    const mine = (await inventory(headSha, null, TRAIN_STATUS_CHECK_NAME, true)).checks.filter(check => check.external_id === externalId)
+    const mine = (await inventory(headSha, null, null, true)).checks
+      .filter(check => TRAIN_STATUS_CHECK_NAMES.includes(check.name) && check.external_id === externalId)
       .sort((a, b) => b.id - a.id)[0];
     return mine ? { id: mine.id, status: mine.status, conclusion: mine.conclusion ?? null, title: mine.output?.title ?? null,
       summary: mine.output?.summary ?? null, text: mine.output?.text ?? null, detailsUrl: mine.details_url ?? null } : null;
@@ -517,7 +522,9 @@ export function createGitHubChecksPort({ repository, repositoryId, appId, instal
     },
     async readChangedPaths(job) {
       if (job?.repo !== repository || !positive(job.pr) || !sha.test(job.headSha) || !sha.test(job.baseSha)) fail('invalid_pr_subject');
-      const packet = await collectPRPaths({ repository, prNumber: job.pr, maxPages: Math.min(maxPages, 30),
+      // 列车卡死修复（12-23）：路径页数按准入同一上限（30 页 = 3000 个文件，GitHub 这个接口自己的上限），不跟端口的 maxPages（默认
+      // 10 页 = 1000 个文件）。修前改动过千个文件的 PR 准入能过，到车头却读不全路径、永远“未就绪”，排在它后面的整列车都停住。
+      const packet = await collectPRPaths({ repository, prNumber: job.pr, maxPages: 30,
         readPR: () => scoped(`/pulls/${job.pr}`),
         readPage: page => scoped(`/pulls/${job.pr}/files?per_page=100&page=${page}`),
         subjectCheck: pr => exactPr(pr, job) });

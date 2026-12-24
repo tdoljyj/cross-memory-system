@@ -17,11 +17,13 @@ import { headScansOf, ofJobIds } from '../published-on-github-v2.mjs';
 
 export const TRAIN_MODES = Object.freeze(['off', 'shadow', 'on']);
 // resident ADR 0018 §8 item 3 (train-landing.mjs#TRAIN_ONLY_CHECK, inlined: this module stays free of the landing module).
-export const TRAIN_ONLY_CHECK = 'kooyumi-train-landed';
-// Whimwren rename B7-3 (task 6e111142): the seal is pinned under the old or the new name; both count. Inlined on purpose (same bytes as train-landing.mjs).
-export const TRAIN_ONLY_CHECKS = Object.freeze(['kooyumi-train-landed', 'whimwren-train-landed']);
+// Whimwren rename B7 step 3: the seal is pinned under the new name only; the old name kooyumi-train-landed is refused.
+export const TRAIN_ONLY_CHECK = 'whimwren-train-landed';
+export const TRAIN_ONLY_CHECKS = Object.freeze([TRAIN_ONLY_CHECK]);
 export const TRAIN_MODE_DEFAULT = 'off';
-export const REQUIRED_CHECK_NAMES = Object.freeze(['kooyumi-work-admission', 'gitleaks', 'trivy', 'contract-placement', 'kooyumi-admission-verified', 'kooyumi-merge-slot']);
+// Whimwren rename B7 step 3: this package publishes the new names, and a reader of a check run or of a ruleset entry accepts
+// only them (the old names kooyumi-work-admission, kooyumi-admission-verified and kooyumi-merge-slot are refused).
+export const REQUIRED_CHECK_NAMES = Object.freeze(['whimwren-work-admission', 'gitleaks', 'trivy', 'contract-placement', 'whimwren-admission-verified', 'whimwren-merge-slot']);
 // R3 lean (FABLE-keep-train-replan-20261122 §1.1; resident DESIGN §82 item 1): the three scans may be required from GitHub Actions
 // (integration 15368) instead of this App; the resident then runs no scan of its own for them (executor.mjs#localPlan reads appScans).
 export const ACTIONS_INTEGRATION_ID = 15368;
@@ -103,7 +105,7 @@ export function requiredCheckFailure(rules, inventory, headSha, appId, { include
     // as well (the hosted scaffold ruleset next to #292, task 04f9b91b) is one more requirement, never a doubt about this App's.
     // Two kinds cannot be qualified from a check-run inventory: a check pinned to no App (any App's run or a commit status would
     // do), and one pinned to this App that it does not publish. Park on those instead of assuming green.
-    // resident ADR 0018 §8 item 3: kooyumi-train-landed (pinned to this App) is known and never published: absent is not a failure.
+    // resident ADR 0018 §8 item 3: whimwren-train-landed (pinned to this App) is known and never published: absent is not a failure.
     if (required.integration_id === appId && TRAIN_ONLY_CHECKS.includes(required.context)) continue;
     if (!(required.integration_id > 0) || (required.integration_id === appId && !REQUIRED_CHECK_NAMES.includes(required.context))) uncertain = true;
     const matches = inventory.checks.filter(c => c.name === required.context
@@ -128,7 +130,7 @@ export const sixPinned = (checks, appId) => Array.isArray(checks) && REQUIRED_CH
   const of = checks.filter(c => plain(c) && c.context === n);
   return of.some(c => pinAllowed(n, c.integration_id, appId)) && of.every(c => Number.isSafeInteger(c.integration_id) && c.integration_id > 0);
 });
-// 己′＋乙′ (PLAN-cicd-endstate-v3-20261130 §1.3): the final main ruleset carries the seal kooyumi-train-landed pinned to the executor App
+// 己′＋乙′ (PLAN-cicd-endstate-v3-20261130 §1.3): the final main ruleset carries the seal whimwren-train-landed pinned to the executor App
 // (appId: the App the train acts as, passed in by its caller) next to the project checks, and none of the six of the node era; every
 // entry is pinned to an App. Nobody publishes the seal, so no PR can be merged on GitHub; only the executor App, which bypasses, lands S.
 export const finalMainPinned = (checks, appId) => Array.isArray(checks) && checks.length > 0
@@ -151,10 +153,11 @@ export function rulesetFacts(rules, appId) {
   for (const r of required) for (const c of r.parameters.required_status_checks) {
     check(plain(c) && typeof c.context === 'string', RULESET_UNREADABLE);
     if (!REQUIRED_CHECK_NAMES.includes(c.context)) continue;
+    const role = c.context;
     // A required check without an integration accepts any App: never this check's pin, and never read as one.
     check(Number.isSafeInteger(c.integration_id) && c.integration_id > 0, RULESET_UNREADABLE);
     // Pinned to another App: one more requirement on the same name (requiredCheckFailure reads that App's runs), not a pin of the six.
-    if (pinAllowed(c.context, c.integration_id, appId)) pins.set(c.context, new Set([...(pins.get(c.context) ?? []), c.integration_id]));
+    if (pinAllowed(role, c.integration_id, appId)) pins.set(role, new Set([...(pins.get(role) ?? []), c.integration_id]));
   }
   check(REQUIRED_CHECK_NAMES.every(n => pins.has(n)), RULESET_UNREADABLE);
   const appScans = appScansPinned(rules, appId);

@@ -110,11 +110,13 @@ function fakeFetch(script) {
     // 新名 git 引用按 404（没有该引用）回答，这样旧断言照旧，新名由各用例自己登记。新名请求只认自己登记的新名键，
     // 不被更短的通用键（如 `${API}`）接走。
     const text = String(url);
+    // 旧名（kooyumi-）的检查查询：钩子已不再发；万一有，没登记的同样按“没有这条”回答。
+    const oldNamed = /\/commits\/[a-f0-9]{40}\/check-runs\?check_name=kooyumi-/.test(text);
     const newNamed = /\/commits\/[a-f0-9]{40}\/check-runs\?check_name=whimwren-/.test(text) || /\/git\/ref\/heads\/whimwren-/.test(text);
-    const key = Object.keys(script).filter((k) => text.startsWith(k) && (!newNamed || k.includes('whimwren-')))
+    const key = Object.keys(script).filter((k) => text.startsWith(k) && (!newNamed || k.includes('whimwren-')) && (!oldNamed || k.includes('kooyumi-')))
       .sort((a, b) => b.length - a.length)[0];
     const r = key ? (typeof script[key] === "function" ? script[key]() : script[key])
-      : /\/commits\/[a-f0-9]{40}\/check-runs\?check_name=whimwren-/.test(text) ? { body: { total_count: 0, check_runs: [] } }
+      : /\/commits\/[a-f0-9]{40}\/check-runs\?check_name=(?:whimwren|kooyumi)-/.test(text) ? { body: { total_count: 0, check_runs: [] } }
       : /\/git\/ref\/heads\/whimwren-/.test(text) ? { status: 404, body: { message: "Not Found" } }
       : { status: 500, body: null };
     // a real Response: the hook reads every body with text() (review of 1.0.2, round 2)
@@ -143,8 +145,8 @@ const run = async (overrides, script, event = prEvent()) => {
 };
 
 const PRODUCER = `${API}/actions/workflows/clued-work-admission.yml`;
-const NATIVE = `${API}/commits/${HEAD}/check-runs?check_name=kooyumi-work-admission`;
-const nativeCheck = (overrides = {}) => ({ id: 80, name: "kooyumi-work-admission", app: { id: 5368905 }, head_sha: HEAD,
+const NATIVE = `${API}/commits/${HEAD}/check-runs?check_name=whimwren-work-admission`;
+const nativeCheck = (overrides = {}) => ({ id: 80, name: "whimwren-work-admission", app: { id: 5368905 }, head_sha: HEAD,
   status: "completed", conclusion: "success", started_at: RUN_CREATED, completed_at: RUN_CREATED,
   external_id: `independent-ci:native-work-admission:v2:${"c".repeat(64)}:a1:c1234abcd:f1:e1`,
   output: { summary: "Native work admission o/r#9" }, ...overrides });
@@ -313,7 +315,7 @@ test('bors staging: malformed ancestry and a run not bound to this S are refused
 test('bors staging: every member of a multi-PR chain must have its own admission', async () => {
   const riderHead = 'e'.repeat(40), step = 'f'.repeat(40);
   const rider = { ...MEMBER, number: 10, head: { ...MEMBER.head, sha: riderHead } };
-  const riderChecks = `${API}/commits/${riderHead}/check-runs?check_name=kooyumi-work-admission`;
+  const riderChecks = `${API}/commits/${riderHead}/check-runs?check_name=whimwren-work-admission`;
   const script = {
     [`${API}/git/commits/${SHA}`]: { body: { sha: SHA, parents: [{ sha: step }, { sha: riderHead }] } },
     [`${API}/git/commits/${step}`]: { body: { sha: step, parents: [{ sha: MAIN }, { sha: HEAD }] } },
@@ -659,9 +661,8 @@ test("runner hook: a pull request into main runs when it changes no workflow, el
   const change = { [COMPARE]: files(".github/workflows/heavy.yml") };
   ({ result, calls } = await run({}, change));
   assert.deepEqual([result.allow, result.reason], [true, "pull request #9 changes .github/workflows/heavy.yml; Native admission 80: succeeded"]);
-  // B7-1a 起读侧新旧检查名都查：旧名之后跟一条新名查询（新名没有记录时照旧按旧名判）。
-  assert.deepEqual(urls(calls), [RUN, `${COMPARE}${HEAD}`, `${NATIVE}&filter=all&per_page=100&page=1`,
-    `${API}/commits/${HEAD}/check-runs?check_name=whimwren-work-admission&filter=all&per_page=100&page=1`, `${API}/pulls/9`]);
+  // B7 第 3 步：只按新名查一次，旧名 kooyumi-work-admission 不再查。
+  assert.deepEqual(urls(calls), [RUN, `${COMPARE}${HEAD}`, `${NATIVE}&filter=all&per_page=100&page=1`, `${API}/pulls/9`]);
   // Not a failed or cancelled check, not one on another head.
   for (const overrides of [{ conclusion: "failure" }, { conclusion: "cancelled" }, { conclusion: "action_required" }, { head_sha: SHA }]) {
     ({ result } = await run({ CLUED_RUNNER_HOOK_WAIT_SECONDS: "0" }, { ...change, [NATIVE]: { body: { total_count: 1, check_runs: [nativeCheck(overrides)] } } }));
@@ -670,8 +671,8 @@ test("runner hook: a pull request into main runs when it changes no workflow, el
   // A renamed workflow counts by its old name too; a truncated list counts as changed.
   ({ result, calls } = await run({}, { [COMPARE]: { body: { files: [{ filename: "x.yml", previous_filename: ".github/workflows/old.yml" }] } } }));
   assert.match(result.reason, /changes \.github\/workflows\/old\.yml; Native admission 80/);
-  // B7-1a 起检查名读侧新旧都查：旧名一条、新名一条（新名没有记录时照旧按旧名判）。
-  assert.equal(calls.length, 5, "the run, the compare, the old Native check, the new Native check and the pull request");
+  // B7 第 3 步：Native 检查只按新名查一条。
+  assert.equal(calls.length, 4, "the run, the compare, the Native check and the pull request");
   const many = Array.from({ length: 300 }, (_, i) => `apps/f${i}.ts`);
   ({ result } = await run({}, { [COMPARE]: files(...many), [NATIVE]: { body: { total_count: 0, check_runs: [] } } }));
   assert.equal(result.allow, false);
@@ -1712,11 +1713,11 @@ test("提交 D: the hook and the gate word the resident's text alike (two copies
 });
 
 // 丁′③（PLAN-cicd-endstate-v3-20261130 2.2）：列车执行者只剩托管机上的“列车一拍”，身份是执行者 App 5164952；重套件工作流不再有
-// PR 运行，成员的准入就是托管准入 kooyumi-admission-verified@5164952。私有时 S 上的重套件落节点 runner，钩子要认这两样。
-// 修前：钩子只认 App 5368905 的 bot 推的 S，成员只认它的 kooyumi-work-admission 加本工作流的 PR 运行。
+// PR 运行，成员的准入就是托管准入 whimwren-admission-verified@5164952。私有时 S 上的重套件落节点 runner，钩子要认这两样。
+// 修前：钩子只认 App 5368905 的 bot 推的 S，成员只认它的 whimwren-work-admission 加本工作流的 PR 运行。
 const EXECUTOR_BOT = 'clued-admission[bot]';
-const HOSTED_ADMISSION = `${API}/commits/${HEAD}/check-runs?check_name=kooyumi-admission-verified`;
-const hostedCheck = (overrides = {}) => ({ id: 90, name: 'kooyumi-admission-verified', app: { id: 5164952, slug: 'clued-admission' },
+const HOSTED_ADMISSION = `${API}/commits/${HEAD}/check-runs?check_name=whimwren-admission-verified`;
+const hostedCheck = (overrides = {}) => ({ id: 90, name: 'whimwren-admission-verified', app: { id: 5164952, slug: 'clued-admission' },
   head_sha: HEAD, status: 'completed', conclusion: 'success', started_at: RUN_CREATED, completed_at: RUN_CREATED,
   external_id: 'pr:9:run:777', ...overrides });
 const executorStaging = (workflow = 'clued-required-tests.yml', ...checks) => {
@@ -1731,7 +1732,7 @@ const executorStaging = (workflow = 'clued-required-tests.yml', ...checks) => {
     GITHUB_WORKFLOW_REF: `o/r/.github/workflows/${workflow}@refs/heads/clued-train/staging` }];
 };
 
-test('丁′③私有夹具：执行者 bot 推到 clued-train/staging 的 S、成员凭 kooyumi-admission-verified@5164952 → 钩子放行', async () => {
+test('丁′③私有夹具：执行者 bot 推到 clued-train/staging 的 S、成员凭 whimwren-admission-verified@5164952 → 钩子放行', async () => {
   for (const workflow of ['clued-required-tests.yml', 'clued-required-tests-windows.yml']) {
     const { result } = await stagingRun(...executorStaging(workflow, hostedCheck()));
     assert.equal(result.allow, true, `${workflow}: ${result.reason}`);
@@ -1740,7 +1741,7 @@ test('丁′③私有夹具：执行者 bot 推到 clued-train/staging 的 S、�
   // 同名检查换了 App、绑到别的 PR、别的 head、红了、没结束、比 PR 早，或更新的一条是红的：都不算准入。
   for (const change of [{ app: { id: 5368905, slug: 'kooyumi' } }, { app: { id: 15368 } }, { external_id: 'pr:10:run:777' },
     { external_id: 'unbound' }, { head_sha: SHA }, { conclusion: 'failure' }, { status: 'in_progress', conclusion: null },
-    { name: 'kooyumi-work-admission' }, { started_at: '2020-01-01T00:00:00Z', completed_at: '2020-01-01T00:00:00Z' }]) {
+    { name: 'whimwren-work-admission' }, { started_at: '2020-01-01T00:00:00Z', completed_at: '2020-01-01T00:00:00Z' }]) {
     const { result } = await stagingRun(...executorStaging('clued-required-tests.yml', hostedCheck(change)));
     assert.equal(result.allow, false, JSON.stringify(change));
   }
@@ -1772,7 +1773,7 @@ test('丁′③列车登录名单只有一个出处：钩子单独安装，留�
   assert.doesNotMatch(source, /STAGING_ACTOR/, '钩子里不再另写一个暂存推送者');
 });
 
-test('丁′③PR 路由：改了工作流的 PR head 凭 kooyumi-admission-verified@5164952 也算准入', async () => {
+test('丁′③PR 路由：改了工作流的 PR head 凭 whimwren-admission-verified@5164952 也算准入', async () => {
   const script = { ...nativeScript(), [HOSTED_ADMISSION]: { body: { total_count: 1, check_runs: [hostedCheck()] } } };
   const { result } = await run({}, script);
   assert.equal(result.allow, true, result.reason);
@@ -1813,10 +1814,10 @@ test('任务 9280bdc2：带 :publication:<uuid> 后缀的托管准入 success �
 // admission). clued-targeted-tests.yml dispatched on main runs inputs.sha, a commit nobody reviewed: it starts on this
 // runner only for a clued-test/<sha> snapshot that holds a targeted admission, in a private repository, never a fork's head.
 const TARGETED_REF = `${API}/git/ref/heads/clued-test/${HEAD}`;
-const TARGETED_CHECKS = `${API}/commits/${HEAD}/check-runs?check_name=kooyumi-targeted-admission`;
+const TARGETED_CHECKS = `${API}/commits/${HEAD}/check-runs?check_name=whimwren-targeted-admission`;
 const TARGETED_PULLS = `${API}/commits/${HEAD}/pulls`;
 const TARGETED_ADMISSION_ID = `independent-ci:targeted-admission:v1:${"1".repeat(8)}-${"2".repeat(4)}-${"3".repeat(4)}-${"4".repeat(4)}-${"5".repeat(12)}`;
-const targetedCheck = (overrides = {}) => ({ id: 90, name: "kooyumi-targeted-admission", app: { id: 5368905 }, head_sha: HEAD,
+const targetedCheck = (overrides = {}) => ({ id: 90, name: "whimwren-targeted-admission", app: { id: 5368905 }, head_sha: HEAD,
   status: "completed", conclusion: "success", started_at: RUN_CREATED, completed_at: RUN_CREATED,
   external_id: TARGETED_ADMISSION_ID, output: { summary: "Targeted test admission" }, ...overrides });
 const targetedEnv = { GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/heads/main", GITHUB_REF_NAME: "main", GITHUB_SHA: SHA,
@@ -1839,7 +1840,7 @@ test("targeted admission ⑥: a clued-test snapshot with its targeted admission,
 test("targeted admission ①: a dispatch on main without a targeted admission is refused (it used to start as any dispatch on main)", async () => {
   const { result } = await targeted(targetedChecks());
   assert.equal(result.allow, false, result.reason);
-  assert.match(result.reason, /no kooyumi-targeted-admission check from App 5368905/);
+  assert.match(result.reason, /no whimwren-targeted-admission check from App 5368905/);
 });
 test("targeted admission ②: only the commit refs/heads/clued-test/<sha> points at", async () => {
   // No such ref (the commit is on another branch only), the ref at another commit, a ref that is not a commit, a malformed input.
@@ -1858,17 +1859,17 @@ test("targeted admission ②: only the commit refs/heads/clued-test/<sha> points
     assert.match(result.reason, wording);
   }
 });
-test("targeted admission ③: the check is App 5368905's kooyumi-targeted-admission, successful, of this run's event; every failing item is named at once", async () => {
+test("targeted admission ③: the check is App 5368905's whimwren-targeted-admission, successful, of this run's event; every failing item is named at once", async () => {
   const late = "2026-10-04T05:10:00Z", early = "2026-10-04T04:00:00Z";
   for (const [checks, wording] of [
-    [[targetedCheck({ app: { id: 4242 } })], /no kooyumi-targeted-admission check from App 5368905 \(1 by another App\)/],
+    [[targetedCheck({ app: { id: 4242 } })], /no whimwren-targeted-admission check from App 5368905 \(1 by another App\)/],
     // The PR admission on the same commit is another kind: it admits a pull request head, not a snapshot.
-    [[nativeCheck({ id: 91 })], /no kooyumi-targeted-admission check from App 5368905/],
+    [[nativeCheck({ id: 91 })], /no whimwren-targeted-admission check from App 5368905/],
     [[targetedCheck({ external_id: nativeCheck().external_id })], /external_id is not a targeted admission id/],
     [[targetedCheck({ conclusion: "failure" })], /conclusion is failure/],
     [[targetedCheck({ status: "in_progress", conclusion: null })], /is not completed/],
     [[targetedCheck({ started_at: early, completed_at: early })], /is not of this run's event/],
-    [[targetedCheck({ head_sha: SHA })], /no kooyumi-targeted-admission check from App 5368905/],
+    [[targetedCheck({ head_sha: SHA })], /no whimwren-targeted-admission check from App 5368905/],
   ]) {
     const { result } = await targeted(targetedChecks(...checks));
     assert.equal(result.allow, false, wording.source);
@@ -1996,17 +1997,22 @@ test('B7-1a bot login 双认：新旧 login 都在 TRAIN_LOGINS 且两处逐字�
     GITHUB_WORKFLOW_REF: `o/r/.github/workflows/clued-required-tests.yml@${NEW_STAGING_REF}` })).result.allow, false);
 });
 
-test('B7-1a 检查名双认（Native）：只有新名成功放行、只有旧名成功放行、一红一绿按最新一条判、新名由别的 App 发拒', async () => {
+// B7 第 3 步：App 5368905 的写侧（work/actions-hosted-migration/independent-ci-v1 的发布器）已改发新名，这一条检查只认新名，
+// 旧名 kooyumi-work-admission 拒（托管准入见下一条用例）。
+test('B7 第 3 步 检查名（Native，App 5368905）：新名成功放行、旧名成功拒、一红一绿按最新一条判、新名由别的 App 发拒', async () => {
+  const OLD_NATIVE = `${API}/commits/${HEAD}/check-runs?check_name=kooyumi-work-admission`;
   const only = (url, check) => ({ ...nativeScript(), [NATIVE]: { body: { total_count: 0, check_runs: [] } },
     [url]: { body: { total_count: 1, check_runs: [check] } } });
   assert.equal((await run({}, only(NEW_NATIVE, nativeCheck({ name: 'whimwren-work-admission' })))).result.allow, true, '只有新名成功');
-  assert.equal((await run({}, only(NATIVE, nativeCheck()))).result.allow, true, '只有旧名成功');
-  const mixed = (oldCheck, newCheck) => ({ ...nativeScript(), [NATIVE]: { body: { total_count: 1, check_runs: [oldCheck] } },
-    [NEW_NATIVE]: { body: { total_count: 1, check_runs: [newCheck] } } });
-  assert.equal((await run({}, mixed(nativeCheck({ id: 80 }), nativeCheck({ id: 81, name: 'whimwren-work-admission', conclusion: 'failure' })))).result.allow, false,
-    '旧绿新红（新的更新）→ 拒');
-  assert.equal((await run({}, mixed(nativeCheck({ id: 80, conclusion: 'failure' }), nativeCheck({ id: 82, name: 'whimwren-work-admission' })))).result.allow, true,
-    '旧红新绿（新的更新）→ 放行');
+  assert.equal((await run({ CLUED_RUNNER_HOOK_WAIT_SECONDS: '0' }, only(OLD_NATIVE, nativeCheck({ name: 'kooyumi-work-admission' })))).result.allow, false,
+    '只有旧名成功 → 拒');
+  assert.equal((await run({ CLUED_RUNNER_HOOK_WAIT_SECONDS: '0' }, only(NEW_NATIVE, nativeCheck({ name: 'kooyumi-work-admission' })))).result.allow, false,
+    '新名查询里混进旧名成功 → 拒');
+  const two = (older, newer) => ({ ...nativeScript(), [NEW_NATIVE]: { body: { total_count: 2, check_runs: [older, newer] } } });
+  assert.equal((await run({}, two(nativeCheck({ id: 80 }), nativeCheck({ id: 81, conclusion: 'failure' })))).result.allow, false,
+    '绿后红（红的更新）→ 拒');
+  assert.equal((await run({}, two(nativeCheck({ id: 80, conclusion: 'failure' }), nativeCheck({ id: 82 })))).result.allow, true,
+    '红后绿（绿的更新）→ 放行');
   const foreign = only(NEW_NATIVE, nativeCheck({ name: 'whimwren-work-admission', app: { id: 4242 } }));
   assert.equal((await run({}, foreign)).result.allow, false, '新名由别的 App 发 → 拒');
 });
@@ -2019,17 +2025,21 @@ test('B7-1a 检查名双认（托管 hosted）：新名 whimwren-admission-verif
   assert.equal((await run({}, withNew(hostedCheck({ name: 'whimwren-admission-verified', app: { id: 4242 } })))).result.allow, false, '新名别的 App');
   assert.equal((await run({}, withNew(hostedCheck({ name: 'whimwren-admission-verified', external_id: 'pr:10:run:777' })))).result.allow, false, '新名别的 PR');
   assert.equal((await run({}, withNew(hostedCheck({ name: 'whimwren-admission-verified', conclusion: 'failure' })))).result.allow, false, '新名红');
+  assert.equal((await run({ CLUED_RUNNER_HOOK_WAIT_SECONDS: '0' }, withNew(hostedCheck({ name: 'kooyumi-admission-verified' })))).result.allow, false, '旧名成功 → 拒');
 });
 
-test('B7-1a 检查名双认（定向 targeted）：新名 whimwren-targeted-admission 放行，别的 App 拒，新旧一红一绿按最新一条判', async () => {
-  const oldEmpty = { [TARGETED_CHECKS]: { body: { total_count: 0, check_runs: [] } } };
-  const fresh = await targeted({ ...oldEmpty, [NEW_TARGETED]: { body: { total_count: 1, check_runs: [targetedCheck({ name: 'whimwren-targeted-admission' })] } } });
+test('B7 第 3 步 检查名（定向 targeted）：新名 whimwren-targeted-admission 放行，别的 App 拒，旧名 kooyumi-targeted-admission 拒', async () => {
+  const fresh = await targeted({ [NEW_TARGETED]: { body: { total_count: 1, check_runs: [targetedCheck({ name: 'whimwren-targeted-admission' })] } } });
   assert.equal(fresh.result.allow, true, fresh.result.reason);
-  const foreign = await targeted({ ...oldEmpty, [NEW_TARGETED]: { body: { total_count: 1, check_runs: [targetedCheck({ name: 'whimwren-targeted-admission', app: { id: 4242 } })] } } });
+  const foreign = await targeted({ [NEW_TARGETED]: { body: { total_count: 1, check_runs: [targetedCheck({ name: 'whimwren-targeted-admission', app: { id: 4242 } })] } } });
   assert.equal(foreign.result.allow, false);
-  assert.match(foreign.result.reason, /no kooyumi-targeted-admission check from App 5368905 \(1 by another App\)/);
-  const newerRed = await targeted({ ...oldEmpty, [NEW_TARGETED]: { body: { total_count: 1, check_runs: [targetedCheck({ name: 'whimwren-targeted-admission', id: 95, conclusion: 'failure' })] } } });
+  assert.match(foreign.result.reason, /no whimwren-targeted-admission check from App 5368905 \(1 by another App\)/);
+  const newerRed = await targeted({ [NEW_TARGETED]: { body: { total_count: 1, check_runs: [targetedCheck({ name: 'whimwren-targeted-admission', id: 95, conclusion: 'failure' })] } } });
   assert.equal(newerRed.result.allow, false, '只有新名且是红的 → 拒');
+  const old = await targeted({ [NEW_TARGETED]: { body: { total_count: 0, check_runs: [] } },
+    [`${API}/commits/${HEAD}/check-runs?check_name=kooyumi-targeted-admission`]: { body: { total_count: 1, check_runs: [targetedCheck({ name: 'kooyumi-targeted-admission' })] } } });
+  assert.equal(old.result.allow, false, '只有旧名成功 → 拒');
+  assert.match(old.result.reason, /no whimwren-targeted-admission check from App 5368905/);
 });
 
 test("targeted admission ⑦: the hook's rule and the issuing function name no machine", () => {

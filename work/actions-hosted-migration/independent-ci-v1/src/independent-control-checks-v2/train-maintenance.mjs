@@ -33,7 +33,7 @@
 // a member whose PR moved to another head is not adopted), (b) turns the executor's frontOutcome of a batch of several members into
 // bisection instead of touch failed (a frontOutcome names its batch by PR, head and S: train-maintenance.mjs#liveFrontBatch), and (c)
 // opens the front batch on the batch it composes: the front, then riders (open PRs into
-// main with this install's Native Task binding and App 5368905's kooyumi-work-admission success on their head, by PR number, up to the
+// main with this install's Native Task binding and App 5368905's whimwren-work-admission success on their head, by PR number, up to the
 // effective batch size), S = GitHub's test merge for one member or the cumulative merge on clued-train/staging.tmp for several,
 // clued-train/staging pointed at S (the CI trigger) and a landing-batch record. A strict head that does not contain main's tip is no
 // longer FRONT_NEEDS_MAIN_MERGE there (the train lands merge(T, H) itself); a protected-layer one still is on a node. On the hosted
@@ -319,6 +319,11 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
   };
   // 返修 2（889bc340）：退回原因只认固定码格式（与 train-facts.mjs#validWait 的 CODE），自由文本不进 wait。
   const WAIT_REASON_CODE = /^[A-Z][A-Z0-9_]{1,79}$/;
+  // 任务 54bf0ccd：读不出的成员带的内部错误码（可能是小写）归一化成固定码格式；不合格式就不带。
+  const waitCode = value => {
+    const code = typeof value === 'string' ? value.toUpperCase().replace(/[^A-Z0-9_]/g, '_') : '';
+    return WAIT_REASON_CODE.test(code) ? code : null;
+  };
   const waiting = async (code, { prs, red, view, notReady, reason } = {}) => {
     const running = lastActive || code === 'ACTIVE_BATCH';
     wait = { code, ...(prs ? { prs: prs.slice(0, 10), ...(red ? { red: red.filter(n => prs.slice(0, 10).includes(n)) } : {}) } : {}),
@@ -477,7 +482,9 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
     let earliestReady = null;
     // 让拍规则（PLAN-fad5fe9b-train-batching-20261213 §3）：已跑 ≥3 分钟的（非红）在跑门持有者——见循环后的让拍判定。
     const holding = [];
-    let notReady = null;
+    // 任务 54bf0ccd：读不出的成员（留在队里、本批跳过）。halted：全局冻结，整队停。
+    const unready = [];
+    let halted = null;
     // 叠批块 2（PLAN-train-overlap-batch-20261203 §3，丙）：本批已收成员改的受保护文件。
     const takenProtected = new Set();
     // 任务 30cd4cbe：不先截前 max 个再过门——没过门的成员（门红、门在等）不收，却会占掉窗口名额，窗口之外已过门的成员就看不到。
@@ -505,7 +512,14 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
         // 托管上车门只回 lines 不回 reason），waiting() 只认固定码格式，其余不填。
         return await waiting('QUEUE_RETURNED', { prs: [member.pr], reason: observation.reason });
       }
-      if (!observation.ready) { notReady = member.pr; break; }
+      // 任务 54bf0ccd：只属于这一个 PR 的读不出只跳过它（照样计入 BOARDING_SCAN_LIMIT），不退回；只有全局冻结（halt）才停。
+      if (!observation.ready) {
+        const code = waitCode(observation.code);
+        if (observation.halt) { halted = { pr: member.pr, code }; break; }
+        unready.push({ pr: member.pr, code });
+        notice(`::notice::TRAIN_MEMBER_UNREADY pr=${member.pr} code=${code ?? 'UNKNOWN'}`);
+        continue;
+      }
       // PLAN-fad5fe9b-train-batching-20261213 §3：过门成员的（最早就绪者）就绪时刻透传给让拍判定——读不出即照常，不让拍。
       if (typeof observation.readyAt === 'string' && !Number.isNaN(Date.parse(observation.readyAt)))
         earliestReady = earliestReady === null ? Date.parse(observation.readyAt) : Math.min(earliestReady, Date.parse(observation.readyAt));
@@ -520,10 +534,12 @@ async function runSharedTrain({ job, trainV2: train, github, native, landing, tr
     }
     if (!ready.length) {
       // 返修 1（889bc340）：报码仍按被跳过的成员；后面还有未就绪成员时 notReady 带那个 PR 的号，
-      // 读的人不会以为队里只剩门红的成员。
+      // 读的人不会以为队里只剩门红的成员。任务 54bf0ccd：reason 带它的码（冻结时带冻结的）。
+      const stuck = halted ? [...unready, halted] : unready;
+      const first = halted ?? unready[0];
       if (skipped.length) return await waiting(skippedRed.length === skipped.length ? 'QUEUE_GATE_RED' : 'QUEUE_BOARDING',
-        { prs: skipped, red: skippedRed, notReady });
-      return await waiting('QUEUE_NOT_READY', notReady === null ? {} : { prs: [notReady] });
+        { prs: skipped, red: skippedRed, notReady: first?.pr, reason: first?.code });
+      return await waiting('QUEUE_NOT_READY', first ? { prs: stuck.map(m => m.pr), reason: first.code } : {});
     }
     // 让拍规则（PLAN-fad5fe9b-train-batching-20261213 §3，修订 18 第 4 条）：holding 里有已跑 ≥3 分钟的门，且已就绪成员里
     // 最早的就绪时刻距今不足 5 分钟，本拍不组批（让最早就绪者等在跑的门跑完；clued-boarding 的 workflow_run 事件会触发新拍）。
@@ -651,16 +667,20 @@ export function sharedTrainRuntime({ transport, batchEffects, admission, github,
       const candidate = makeJobV2({ repo: job.repo, pr: member.pr, headSha: member.headSha,
         baseSha: pull.base.sha, testSha: member.headSha, role: 'work-admission',
         sourceManifestSha256: job.sourceManifestSha256, createdAt: isoOf(Date.now()), attempt: 1 });
-      const packet = await github.readChangedPaths(candidate);
+      // 任务 54bf0ccd：读不出只是这个成员未就绪（带码），不让整拍失败。
+      let packet;
+      try { packet = await github.readChangedPaths(candidate); }
+      catch (error) { return { ready: false, code: error?.code ?? 'CHANGED_PATHS_UNREADABLE' }; }
       const claim = claimGeneration(member);
       const reply = await admission.evaluatePr(candidate, packet, { batchClaim: claim });
       let facts;
       try { facts = factsValid(candidate, packet, reply, 'production', Date.now(), claim); }
       catch (error) {
         return ['full_admission_rejected', 'full_admission_claim_changed', 'full_admission_subject_changed'].includes(error?.code)
-          ? { reason: 'PR_NOT_OPEN_OR_CHANGED' } : { ready: false };
+          ? { reason: 'PR_NOT_OPEN_OR_CHANGED' } : { ready: false, code: error?.code };
       }
-      if (facts.mode.state === 'frozen') return { ready: false };
+      // 冻结是仓库级状态，后面的成员必然同样结果：halt 让组批整队停。
+      if (facts.mode.state === 'frozen') return { ready: false, halt: true, code: 'TRAIN_FROZEN' };
       if (facts.mode.layer === 'protected') {
         if (!facts.ownerReview?.grantId) return { reason: 'OWNER_REVIEW_REQUIRED' };
         if (baseSha !== member.headSha) {
@@ -696,7 +716,7 @@ export function sharedTrainRuntime({ transport, batchEffects, admission, github,
 async function observeSharedMember({ member, job, github, train, baseSha, boarding = false }) {
   let readyAt;
   const pull = await github.readPullRequest(member.pr);
-  if (pull?.number !== member.pr) return { ready: false };
+  if (pull?.number !== member.pr) return { ready: false, code: 'PULL_UNCONFIRMED' };
   if (pull.state === 'closed' || pull.state === 'open' && SHA.test(pull.head?.sha ?? '') && pull.head.sha !== member.headSha)
     return { reason: 'PR_NOT_OPEN_OR_CHANGED' };
   if (boarding && typeof train.boardMember === 'function' && pull.state === 'open') {
@@ -712,12 +732,12 @@ async function observeSharedMember({ member, job, github, train, baseSha, boardi
   // 草稿在上车门被跳过）。修前它只得 ready:false，批永远停在 waiting_checks。读不全的形状仍按未就绪等下一拍。
   if (!boarding && pull.state === 'open' && (pull.draft === true || typeof pull.base?.ref === 'string' && pull.base.ref !== 'main'))
     return { reason: 'PR_NOT_OPEN_OR_CHANGED' };
-  if (!eligibleBindingPull(pull, job.repo) || pull.base?.repo?.full_name !== job.repo || pull.merged !== false) return { ready: false };
+  if (!eligibleBindingPull(pull, job.repo) || pull.base?.repo?.full_name !== job.repo || pull.merged !== false) return { ready: false, code: 'PULL_NOT_ELIGIBLE' };
   if (pull.mergeable === false) return { reason: 'FRONT_NEEDS_MAIN_MERGE' };
   const decision = await train.verifyMember?.({ member, pull, baseSha });
   return decision?.ready === true ? { ready: true, protectedLayer: decision.protectedLayer, testMergeSha: pull.merge_commit_sha,
     ...(Array.isArray(decision.protectedPaths) ? { protectedPaths: decision.protectedPaths } : {}), ...(readyAt ? { readyAt } : {}) }
-    : { ready: false, reason: decision?.reason };
+    : { ready: false, reason: decision?.reason, ...(decision?.code ? { code: decision.code } : {}), ...(decision?.halt ? { halt: true } : {}) };
 }
 
 // 戊′ (§6 卡点一): a protected member need not contain main's tip; the train composes it and then checks that every protected file it
@@ -733,10 +753,10 @@ async function protectedFilesChanged({ github, member, paths, testSha }) {
 
 // 叠批块 1（乙′）：有批在跑时，对队里不在任何未结批里的成员做与组批时同一套核对（observeSharedMember，上车门在内），
 // 但不调 batch_reserve：
-//   - 上车门不过：缺哪项由入口写进 head 上的 kooyumi-train-status，成员留队（同 E2）；
+//   - 上车门不过：缺哪项由入口写进 head 上的 whimwren-train-status，成员留队（同 E2）；
 //   - PR 已关闭、换了 head、与 main 冲突：当拍退回（同组批时）；
 //   - 受保护文件漂移预判：PR 的测试合并提交（merge_commit_sha）正是 merge(当前 main, head) 时——先核它的第一父等于当前 main、
-//     第二父等于成员 head，不等就不预判——其中某个受保护文件与 head 不同，等到合成也必然退回，当拍就退回（作者从 kooyumi-train-status 的 released 看到）。
+//     第二父等于成员 head，不等就不预判——其中某个受保护文件与 head 不同，等到合成也必然退回，当拍就退回（作者从 whimwren-train-status 的 released 看到）。
 // 未结批的成员从 batch_read 取；任何一个批读不出成员就整段不做（分不清谁在批里时不动任何人）。
 async function checkQueueBehindBatch({ pending, command, job, github, train, mainSha, fx }) {
   if (typeof train.returnMember !== 'function') return;
@@ -765,7 +785,7 @@ async function checkQueueBehindBatch({ pending, command, job, github, train, mai
     }
     if (!reason) continue;
     // merge_slot_return 的请求只带摘要（服务端入参白名单不收文件名），文件清单走运行时自己的本地端口（托管入口的 noteReturn，
-    // 拍末对账写进 kooyumi-train-status 的 released）；没有这个端口或它出错都只是不带文件名，不挡退回。
+    // 拍末对账写进 whimwren-train-status 的 released）；没有这个端口或它出错都只是不带文件名，不挡退回。
     if (changedFiles.length && typeof train.noteReturn === 'function')
       try { train.noteReturn({ member, reason, changedFiles: changedFiles.slice(0, 50) }); } catch { /* 只是显示 */ }
     fx.n++;
@@ -2202,7 +2222,7 @@ async function protectedPull({ github, job, layerOfPaths, pr, headSha, baseSha }
 
 // ADR 0018 §3 riders: open PRs into main (not the front), not drafts, from this repository, with GitHub auto-merge on (the author's will to
 // merge; D6 2026-11-19 §1 item 7), whose Native binding names a current claim of this install and whose current head carries App 5368905's
-// newest kooyumi-work-admission success (stage 1 admitted it, Native bound the claim), and whose changes are not protected-layer (D6 §1
+// newest whimwren-work-admission success (stage 1 admitted it, Native bound the claim), and whose changes are not protected-layer (D6 §1
 // item 8: a protected change lands only alone, under its own Grant for its exact head); in PR-number order, at most `want`. A read that
 // fails ends the search (fewer riders, never a guess); a layer that cannot be read only leaves that PR out. bc982192: a head with a
 // failed required check of main's rules is left out too (the front's own test, landable: one rider that cannot pass never sinks a batch).
@@ -2220,7 +2240,7 @@ async function findRiders({ github, native, fx, job, rows, claimScope, holder, w
       if (binding.binding_status === 'conflict') fail('TRAIN_PR_BINDING_CONFLICT');
       if (binding.binding_status !== 'bound' || binding.claim.claim_id === holder.claimId) continue;
       const listed = await github.readChecks(pull.head.sha);
-      const admitted = (listed?.checks ?? []).filter(c => c?.app?.id === APP_ID && c.name === 'kooyumi-work-admission' && c.head_sha === pull.head.sha)
+      const admitted = (listed?.checks ?? []).filter(c => c?.app?.id === APP_ID && c.name === 'whimwren-work-admission' && c.head_sha === pull.head.sha)
         .sort((a, b) => b.id - a.id)[0];
       if (admitted?.status !== 'completed' || admitted.conclusion !== 'success') continue;
       if (!(await landable(github, pull, listed, landability ?? {}))) continue;

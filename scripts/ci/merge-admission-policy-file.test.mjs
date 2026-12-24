@@ -88,11 +88,15 @@ test("癸′: the boarding list, the workflows and the train's triggers name no 
   const workflowNames = files.map((file) => /^name: (.+)$/m.exec(fs.readFileSync(path.join(workflows, file), "utf8"))?.[1]);
   const renamedTo = ["whimwren-boarding", "whimwren-required-tests", "whimwren-required-tests-windows"];
   const oldNames = ["clued-boarding", "clued-required-tests", "clued-required-tests-windows"];
+  // 改名 B7 第 2 步（写侧只用新名）：准入工作流的 name 已换成 whimwren-work-admission；旧名 kooyumi-work-admission 作为双认
+  // 并列保留到第 3 步，它不再是任何工作流的 name。
+  const admissionOld = "kooyumi-work-admission";
   for (const name of listed) {
-    if (oldNames.includes(name)) continue;
+    if (oldNames.includes(name) || name === admissionOld) continue;
     assert.ok(workflowNames.includes(name), `the train waits for ${name}, which is no workflow's name`);
   }
-  assert.deepEqual(listed, ["kooyumi-work-admission", ...oldNames, ...renamedTo]);
+  assert.ok(!workflowNames.includes(admissionOld), `${admissionOld} is still a workflow's name`);
+  assert.deepEqual(listed, [admissionOld, "whimwren-work-admission", ...oldNames, ...renamedTo]);
   // 没有工作流文件还提到脚手架。
   const mentions = files.filter((file) => fs.readFileSync(path.join(workflows, file), "utf8").includes("hosted-required"));
   assert.deepEqual(mentions, []);

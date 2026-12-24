@@ -267,11 +267,11 @@ const fixtureQualification=async pr=>({passed:true,state:'qualified',head:pr.hea
 // Design A2: the branch rules decide what counts. The earlier fixtures keep the
 // pre-2026-10-20 mapping; the A2 tests below use the live one (App 5368905)
 // and the Owner's disaster-recovery mapping with the hosted executor names.
-const LEGACY_RULES = Object.freeze([...CI_REQUIRED_CHECKS, Object.freeze({ name: "kooyumi-merge-slot", app_id: ADMISSION_APP_ID })]);
-const REQUIRED_NAMES = ["gitleaks", "trivy", "kooyumi-work-admission", "kooyumi-admission-verified", "kooyumi-merge-slot", "contract-placement"];
+const LEGACY_RULES = Object.freeze([...CI_REQUIRED_CHECKS, Object.freeze({ name: "whimwren-merge-slot", app_id: ADMISSION_APP_ID })]);
+const REQUIRED_NAMES = ["gitleaks", "trivy", "whimwren-work-admission", "whimwren-admission-verified", "whimwren-merge-slot", "contract-placement"];
 const INDEPENDENT_RULES = Object.freeze(REQUIRED_NAMES.map((name) => Object.freeze({ name, app_id: 5368905 })));
 const DR_RULES = Object.freeze([["gitleaks-hosted-executor", 15368], ["trivy-hosted-executor", 15368], ["contract-placement-hosted-executor", 15368],
-  ["kooyumi-work-admission", 15368], ["kooyumi-admission-verified", ADMISSION_APP_ID], ["kooyumi-merge-slot", ADMISSION_APP_ID]]
+  ["whimwren-work-admission", 15368], ["whimwren-admission-verified", ADMISSION_APP_ID], ["whimwren-merge-slot", ADMISSION_APP_ID]]
   .map(([name, app_id]) => Object.freeze({ name, app_id })));
 const branchRules = (list) => [{ type: "pull_request", parameters: {} }, { type: "required_status_checks", ruleset_id: 24182890,
   parameters: { strict_required_status_checks_policy: true, required_status_checks: list.map(({ name, app_id }) => ({ context: name, integration_id: app_id })) } }];
@@ -279,8 +279,8 @@ const rulesRoute = (list) => ({ [`/repos/${REPO}/rules/branches/main`]: branchRu
 const ciStateOf=(fetch,env,repo,head,workflows,since=null)=>actualCiStateOf(fetch,env,repo,head,workflows,since,
   {pr:pull(5),qualifyExecution:fixtureQualification,required:LEGACY_RULES});
 const check = (name, extra = {}) => ({ id: CI_REQUIRED_CHECKS.findIndex(row=>row.name===name)+1, name, head_sha: HEAD, status: "completed", conclusion: "success",
-  external_id: name==='kooyumi-admission-verified'?'pr:5:run:9001':undefined,
-  app: { id: name === "kooyumi-admission-verified" ? ADMISSION_APP_ID : 15368 }, ...extra });
+  external_id: name==='whimwren-admission-verified'?'pr:5:run:9001':undefined,
+  app: { id: name === "whimwren-admission-verified" ? ADMISSION_APP_ID : 15368 }, ...extra });
 const run = (pathName, status = "in_progress", extra = {}) => ({ id: 7, path: pathName, status, event: "pull_request", head_sha: HEAD, ...extra });
 
 // Routes are matched by prefix; an RPC route answers with a function of its input.
@@ -294,6 +294,10 @@ function fakeFetch(routes) {
     // Branch rules not given by a test are the legacy mapping (design A2).
     if (route.startsWith(`/repos/${REPO}/rules/branches/`) && !Object.keys(routes).some((key) => route.startsWith(key)))
       return new Response(JSON.stringify(branchRules(LEGACY_RULES)), { status: 200, headers: { "content-type": "application/json" } });
+    // Whimwren rename B7 (readers accept both names): a reader also asks for the new name of a check; a new name no test
+    // scripted carries no run, and GitHub answers an empty list for it (not 404).
+    if (/\/check-runs\?check_name=whimwren-/.test(route) && !Object.keys(routes).some((key) => route.startsWith(key)))
+      return new Response(JSON.stringify({ total_count: 0, check_runs: [] }), { status: 200, headers: { "content-type": "application/json" } });
     // Existing per-name fixtures also serve the new complete, unfiltered API.
     // Keep individual routes for admissionOf, which is outside this change.
     const snapshot = /^(.*\/check-runs)\?filter=all&/.exec(route);
@@ -389,15 +393,15 @@ test("ciStateOf: failed wins, then running (default-branch workflows only), then
     assert.equal((await ciStateOf(fetch.fetchImpl, env(), REPO, HEAD, WORKFLOWS)).state, "failed", conclusion);
   }
   // cancelled is not final: an edit cancels the admission run on the same head before the next one posts (review NIT).
-  fetch = fakeFetch({ ...allGreen(), ...checksRoute(HEAD, { "kooyumi-work-admission": [check("kooyumi-work-admission", { conclusion: "cancelled" })] }),
+  fetch = fakeFetch({ ...allGreen(), ...checksRoute(HEAD, { "whimwren-work-admission": [check("whimwren-work-admission", { conclusion: "cancelled" })] }),
     ...runsRoute(HEAD, []) });
   assert.equal((await ciStateOf(fetch.fetchImpl, env(), REPO, HEAD, WORKFLOWS)).state, "idle");
   fetch = fakeFetch({ ...allGreen(), ...checksRoute(HEAD, { gitleaks: [check("gitleaks", { conclusion: "skipped" })], trivy: [check("trivy", { conclusion: "neutral" })] }),
     ...runsRoute(HEAD, []) });
   assert.equal((await ciStateOf(fetch.fetchImpl, env(), REPO, HEAD, WORKFLOWS)).state, "idle");
   // A same-named check from another app is not the required check.
-  fetch = fakeFetch({ ...allGreen(), ...checksRoute(HEAD, { "kooyumi-admission-verified": [check("kooyumi-admission-verified", { app: { id: 15368 }, conclusion: "failure", id: 99 }),
-    check("kooyumi-admission-verified")] }), ...runsRoute(HEAD, []) });
+  fetch = fakeFetch({ ...allGreen(), ...checksRoute(HEAD, { "whimwren-admission-verified": [check("whimwren-admission-verified", { app: { id: 15368 }, conclusion: "failure", id: 99 }),
+    check("whimwren-admission-verified")] }), ...runsRoute(HEAD, []) });
   assert.equal((await ciStateOf(fetch.fetchImpl, env(), REPO, HEAD, WORKFLOWS)).state, "green");
   // Running needs the head's workflow file to be the default branch's: a pull request's edited copy does not count.
   fetch = fakeFetch({ ...allGreen(), ...runsRoute(HEAD, [run(QUALITY)]),
@@ -417,11 +421,11 @@ test("ciStateOf: failed wins, then running (default-branch workflows only), then
     run(QUALITY, "in_progress", { head_sha: OTHER }), run(QUALITY, "completed")]) });
   await assert.rejects(()=>ciStateOf(fetch.fetchImpl, env(), REPO, HEAD, WORKFLOWS), /invalid workflow_runs snapshot row/);
   // A required check not posted yet, with nothing running: not reported.
-  fetch = fakeFetch({ ...allGreen(), ...checksRoute(HEAD, { gitleaks: [check("gitleaks")], trivy: [check("trivy")], "kooyumi-work-admission": [check("kooyumi-work-admission")],
-    "kooyumi-admission-verified": [] }),
+  fetch = fakeFetch({ ...allGreen(), ...checksRoute(HEAD, { gitleaks: [check("gitleaks")], trivy: [check("trivy")], "whimwren-work-admission": [check("whimwren-work-admission")],
+    "whimwren-admission-verified": [] }),
     ...runsRoute(HEAD, []) });
   state = await ciStateOf(fetch.fetchImpl, env(), REPO, HEAD, WORKFLOWS);
-  assert.deepEqual([state.state, state.checks.find((c) => c.name === "kooyumi-admission-verified").status], ["idle", "missing"]);
+  assert.deepEqual([state.state, state.checks.find((c) => c.name === "whimwren-admission-verified").status], ["idle", "missing"]);
 });
 
 test("contract-placement is an always-run hosted required check, and failures return the merge slot", async () => {
@@ -448,25 +452,25 @@ test("contract-placement is an always-run hosted required check, and failures re
 
 test("ciStateOf: a failure from before the slot was taken is not reported and holds green back (step 4)", async () => {
   const SINCE = Date.parse("2026-10-09T05:00:00Z");
-  const old = check("kooyumi-admission-verified", { conclusion: "failure", completed_at: "2026-10-09T04:59:00Z" });
-  let fetch = fakeFetch({ ...allGreen(), ...checksRoute(HEAD, { "kooyumi-admission-verified": [old] }), ...runsRoute(HEAD, []) });
+  const old = check("whimwren-admission-verified", { conclusion: "failure", completed_at: "2026-10-09T04:59:00Z" });
+  let fetch = fakeFetch({ ...allGreen(), ...checksRoute(HEAD, { "whimwren-admission-verified": [old] }), ...runsRoute(HEAD, []) });
   let state = await ciStateOf(fetch.fetchImpl, env(), REPO, HEAD, WORKFLOWS, SINCE);
-  assert.deepEqual([state.state, state.reason], ["idle", "kooyumi-admission-verified concluded failure before the slot was taken"]);
+  assert.deepEqual([state.state, state.reason], ["idle", "whimwren-admission-verified concluded failure before the slot was taken"]);
   // Without the time the slot was taken, or a failure after it, it is failed as before.
   assert.equal((await ciStateOf(fetch.fetchImpl, env(), REPO, HEAD, WORKFLOWS)).state, "failed");
-  fetch = fakeFetch({ ...allGreen(), ...checksRoute(HEAD, { "kooyumi-admission-verified": [{ ...old, completed_at: "2026-10-09T05:01:00Z" }] }) });
+  fetch = fakeFetch({ ...allGreen(), ...checksRoute(HEAD, { "whimwren-admission-verified": [{ ...old, completed_at: "2026-10-09T05:01:00Z" }] }) });
   assert.equal((await ciStateOf(fetch.fetchImpl, env(), REPO, HEAD, WORKFLOWS, SINCE)).state, "failed");
   // Only the admission checks: a gitleaks failure from before the slot is the head's own.
   fetch = fakeFetch({ ...allGreen(), ...checksRoute(HEAD, { gitleaks: [check("gitleaks", { conclusion: "failure", completed_at: "2026-10-09T04:59:00Z" })] }) });
   assert.equal((await ciStateOf(fetch.fetchImpl, env(), REPO, HEAD, WORKFLOWS, SINCE)).state, "failed");
   // A counted run still reports running, so the holder keeps the slot while CI runs on its new head.
-  fetch = fakeFetch({ ...allGreen(), ...checksRoute(HEAD, { "kooyumi-admission-verified": [old] }),
+  fetch = fakeFetch({ ...allGreen(), ...checksRoute(HEAD, { "whimwren-admission-verified": [old] }),
     ...runsRoute(HEAD, [run(GITLEAKS)]), ...sameAsMain() });
   assert.equal((await ciStateOf(fetch.fetchImpl, env(), REPO, HEAD, WORKFLOWS, SINCE)).state, "running");
   // reportMergeSlots passes the slot's taken_at from Clued.
   fetch = slotWorld({ holders: [rawHolder([`${REPO}#5`], { merge_slot_until: "2026-10-09T05:45:00Z",
     merge_slot_ci: { taken_at: "2026-10-09T05:00:00Z" } })],
-  extra: { ...allGreen(), ...checksRoute(HEAD, { "kooyumi-admission-verified": [old] }), ...runsRoute(HEAD, []) } });
+  extra: { ...allGreen(), ...checksRoute(HEAD, { "whimwren-admission-verified": [old] }), ...runsRoute(HEAD, []) } });
   const result = await report(fetch);
   assert.deepEqual([result.errors, result.reports[0].ci_state, fetch.calls.some((call) => call.route === `rpc:${TOUCH_RPC}`)],
     [[], "idle", false]);
@@ -575,7 +579,7 @@ test('required green cannot extend a slot with gate-only, unknown, wrong-identit
     assert.equal(result.reports[0].ci_state,'idle');
     assert.equal(fetch.calls.some(call=>call.route===`rpc:${TOUCH_RPC}`),false);
   }
-  const wrong=slotWorld({extra:{...allGreen(),...checksRoute(HEAD,{'kooyumi-admission-verified':[check('kooyumi-admission-verified',{external_id:'pr:6:run:9'})]}),...runsRoute(HEAD,[])}});
+  const wrong=slotWorld({extra:{...allGreen(),...checksRoute(HEAD,{'whimwren-admission-verified':[check('whimwren-admission-verified',{external_id:'pr:6:run:9'})]}),...runsRoute(HEAD,[])}});
   assert.equal((await report(wrong)).reports[0].ci_state,'idle');
   const moved=slotWorld({extra:{...allGreen(),...runsRoute(HEAD,[]),[`/repos/${REPO}/pulls/5`]:{...pull(5),head:{sha:OTHER}}}});
   assert.equal((await report(moved)).reports[0].ci_state,'idle');
@@ -599,7 +603,7 @@ test("reportMergeSlots: reports the holder's CI state with the policy's hard cap
   fetch = slotWorld({ extra: { ...allGreen(), ...runsRoute(HEAD, []) } });
   result = await report(fetch);
   assert.equal(fetch.calls.find((call) => call.route === `rpc:${TOUCH_RPC}`).input.ci_state, "green");
-  // failed: no hard cap is sent; a returned slot fails the head's kooyumi-merge-slot check (review MAJOR-2).
+  // failed: no hard cap is sent; a returned slot fails the head's whimwren-merge-slot check (review MAJOR-2).
   fetch = slotWorld({ extra: { ...allGreen(), ...checksRoute(HEAD, { gitleaks: [check("gitleaks", { conclusion: "failure" })] }) } });
   result = await report(fetch);
   assert.deepEqual(fetch.calls.find((call) => call.route === `rpc:${TOUCH_RPC}`).input,
@@ -607,7 +611,7 @@ test("reportMergeSlots: reports the holder's CI state with the policy's hard cap
   assert.deepEqual([result.reports[0].ci_state, result.reports[0].returned, result.reports[0].merge_slot_check_run_id], ["failed", true, 5005]);
   const posted = fetch.calls.find((call) => call.method === "POST" && call.route === `/repos/${REPO}/check-runs`).body;
   assert.deepEqual([posted.name, posted.head_sha, posted.conclusion, posted.external_id, posted.output.title],
-    ["kooyumi-merge-slot", HEAD, "failure", "pr:5:run:9001", "Merge slot returned: CI failed"]);
+    ["whimwren-merge-slot", HEAD, "failure", "pr:5:run:9001", "Merge slot returned: CI failed"]);
   assert.match(posted.output.summary, /^gitleaks concluded failure on this head.*Turn auto-merge off/);
   assert.match(renderSummary(result), /slot returned/);
   assert.match(renderSummary(result), /notified 0 claim\(s\)/);
@@ -617,14 +621,14 @@ test("reportMergeSlots: reports the holder's CI state with the policy's hard cap
   assert.deepEqual(noticeResult.reports[0].notified, [CLAIM]);
   assert.match(renderSummary(noticeResult), /notified 1 claim\(s\)/);
   // Nothing returned (already given back) and the newest slot check already failed: no check is posted.
-  const slotCheck = (conclusion) => ({ id: 30, name: "kooyumi-merge-slot", head_sha: HEAD, status: "completed", conclusion, app: { id: ADMISSION_APP_ID } });
+  const slotCheck = (conclusion) => ({ id: 30, name: "whimwren-merge-slot", head_sha: HEAD, status: "completed", conclusion, app: { id: ADMISSION_APP_ID } });
   const failedCi = { ...allGreen(), ...checksRoute(HEAD, { gitleaks: [check("gitleaks", { conclusion: "failure" })] }) };
   const notReturned = () => ({ status: "ok", returned: false, merge_slot_returned: [] });
-  fetch = slotWorld({ extra: { ...failedCi, ...checksRoute(HEAD, { "kooyumi-merge-slot": [slotCheck("failure")] }) }, touch: notReturned });
+  fetch = slotWorld({ extra: { ...failedCi, ...checksRoute(HEAD, { "whimwren-merge-slot": [slotCheck("failure")] }) }, touch: notReturned });
   result = await report(fetch);
   assert.deepEqual([result.errors, fetch.calls.some((call) => call.method === "POST" && call.route.endsWith("/check-runs"))], [[], false]);
   // ...but a green one left by a run that could not post is failed now (confirmation review NIT-2).
-  fetch = slotWorld({ extra: { ...failedCi, ...checksRoute(HEAD, { "kooyumi-merge-slot": [slotCheck("success")] }) }, touch: notReturned });
+  fetch = slotWorld({ extra: { ...failedCi, ...checksRoute(HEAD, { "whimwren-merge-slot": [slotCheck("success")] }) }, touch: notReturned });
   result = await report(fetch);
   assert.deepEqual([result.errors, result.reports[0].merge_slot_check_run_id], [[], 5005]);
   // Where the policy does not require the slot (efficiency), the check is not failed (confirmation review MINOR-B).
@@ -641,7 +645,7 @@ test("reportMergeSlots: reports the holder's CI state with the policy's hard cap
   // Without the App key a returned slot is an error: its green check would outlive it.
   fetch = slotWorld({ extra: { ...allGreen(), ...checksRoute(HEAD, { gitleaks: [check("gitleaks", { conclusion: "failure" })] }) } });
   result = await report(fetch, { env: { CLUED_ADMISSION_APP_ID: "", CLUED_ADMISSION_APP_PRIVATE_KEY: "" } });
-  assert.match(result.errors[0], /^#5: the slot was returned but no failing kooyumi-merge-slot check could be posted/);
+  assert.match(result.errors[0], /^#5: the slot was returned but no failing whimwren-merge-slot check could be posted/);
   // idle: nothing reported.
   fetch = slotWorld({ extra: { ...checksRoute(HEAD, Object.fromEntries(CI_REQUIRED_CHECKS.map(({ name }) => [name, []]))), ...runsRoute(HEAD, []) } });
   result = await report(fetch);
@@ -743,7 +747,7 @@ test("qualification cannot retain old required success or miss a newly queued un
   for(const change of ["required","queued"]){
     let changed=false;
     const fetch=slotWorld({extra:{...allGreen(),
-      [`/repos/${REPO}/commits/${HEAD}/check-runs?check_name=kooyumi-admission-verified&`]:()=>({check_runs:[check("kooyumi-admission-verified",{conclusion:changed&&change==="required"?"failure":"success"})]}),
+      [`/repos/${REPO}/commits/${HEAD}/check-runs?check_name=whimwren-admission-verified&`]:()=>({check_runs:[check("whimwren-admission-verified",{conclusion:changed&&change==="required"?"failure":"success"})]}),
       [`/repos/${REPO}/actions/runs?head_sha=${HEAD}`]:()=>({total_count:changed&&change==="queued"?1:0,
         workflow_runs:changed&&change==="queued"?[run(".github/workflows/other.yml","queued")]:[]})}});
     const result=await report(fetch,{qualifyExecution:async pr=>{changed=true;return fixtureQualification(pr)}});
@@ -774,7 +778,7 @@ test('one fresh complete check snapshot per observation preserves newest name/Ap
   assert.equal(seen.state,'failed');assert.match(seen.reason,/trivy/);
   assert.equal(fetch.calls.filter(c=>c.route.includes('/check-runs?')).length,1);
   const wrong=fakeFetch({[snapshotRoute()]:{total_count:5,check_runs:snapshotRows().map(row=>
-    row.name==='kooyumi-admission-verified'?{...row,external_id:'pr:6:run:1'}:row)}});
+    row.name==='whimwren-admission-verified'?{...row,external_id:'pr:6:run:1'}:row)}});
   assert.equal((await ciStateOf(wrong.fetchImpl,env(),REPO,HEAD,WORKFLOWS)).state,'idle');
 });
 test('complete pagination includes a required failure and an uncounted active run after page one',async()=>{
@@ -859,15 +863,15 @@ test('IDs repeated across pages and malformed PR run metadata stay unknown',asyn
 
 const JOB64 = (digit) => digit.repeat(64);
 const INDEPENDENT_IDS = {
-  "kooyumi-work-admission": `independent-ci:native-work-admission:${JOB64("3")}:f9:e1:a1`,
-  "kooyumi-admission-verified": `independent-ci:control:control-admission:${JOB64("1")}:f9:e1:a1`,
-  "kooyumi-merge-slot": `independent-ci:control:control-merge-slot:${JOB64("2")}:f9:e1:a1`,
+  "whimwren-work-admission": `independent-ci:native-work-admission:${JOB64("3")}:f9:e1:a1`,
+  "whimwren-admission-verified": `independent-ci:control:control-admission:${JOB64("1")}:f9:e1:a1`,
+  "whimwren-merge-slot": `independent-ci:control:control-merge-slot:${JOB64("2")}:f9:e1:a1`,
 };
 const independent = (name, extra = {}) => ({ id: 500 + REQUIRED_NAMES.indexOf(name), name, head_sha: HEAD, status: "completed", conclusion: "success",
   external_id: INDEPENDENT_IDS[name] ?? `independent-ci:staged:${JOB64("4")}:f9:e1:a1`, app: { id: 5368905 },
-  output: { title: "Independent check", summary: name === "kooyumi-admission-verified"
+  output: { title: "Independent check", summary: name === "whimwren-admission-verified"
     ? `Independent Native control check for ${REPO}#5; observation sha256 ${JOB64("5")}.` : `Independent CI job ${JOB64("4")}.` }, ...extra });
-const independentGreen = () => checksRoute(HEAD, Object.fromEntries(REQUIRED_NAMES.filter((name) => name !== "kooyumi-merge-slot")
+const independentGreen = () => checksRoute(HEAD, Object.fromEntries(REQUIRED_NAMES.filter((name) => name !== "whimwren-merge-slot")
   .map((name) => [name, [independent(name)]])));
 const hosted = (name, extra = {}) => ({ id: 800 + name.length, name, head_sha: HEAD, status: "completed", conclusion: "success", app: { id: 15368 }, ...extra });
 const independentState = (fetch, { qualifyExecution = fixtureQualification, since = null } = {}) =>
@@ -878,7 +882,7 @@ test("A2: required checks come from every required_status_checks rule of the bra
   let fetch = fakeFetch(rulesRoute(INDEPENDENT_RULES));
   const live = await requiredChecksOf(fetch.fetchImpl, env(), REPO, "main");
   assert.deepEqual(live, INDEPENDENT_RULES);
-  assert.deepEqual(ciRequiredChecks(live).map((row) => row.name), REQUIRED_NAMES.filter((name) => name !== "kooyumi-merge-slot"));
+  assert.deepEqual(ciRequiredChecks(live).map((row) => row.name), REQUIRED_NAMES.filter((name) => name !== "whimwren-merge-slot"));
   assert.ok(fetch.calls.some((call) => call.route.startsWith(`/repos/${REPO}/rules/branches/main?per_page=100&page=1`)));
   // The disaster-recovery mapping is read as it is, with the hosted executor names.
   fetch = fakeFetch(rulesRoute(DR_RULES));
@@ -903,13 +907,13 @@ test("A2: independent CI checks bind to the pull request by head and the indepen
     ["another head", independent("gitleaks", { head_sha: OTHER })],
     ["another App", independent("gitleaks", { app: { id: 15368 } })],
     ["no external id", independent("gitleaks", { external_id: undefined })],
-    ["an admission-run id", independent("kooyumi-admission-verified", { external_id: "pr:5:run:9001" })],
+    ["an admission-run id", independent("whimwren-admission-verified", { external_id: "pr:5:run:9001" })],
     ["a truncated job id", independent("trivy", { external_id: `independent-ci:staged:${JOB64("4").slice(1)}:f9:e1:a1` })],
     ["no fence", independent("trivy", { external_id: `independent-ci:staged:${JOB64("4")}:f0:e1:a1` })],
-    ["a control id on a scanner", independent("gitleaks", { external_id: INDEPENDENT_IDS["kooyumi-admission-verified"] })],
-    ["a staged id on the admission check", independent("kooyumi-admission-verified", { external_id: `independent-ci:staged:${JOB64("4")}:f9:e1:a1` })],
-    ["the merge-slot role on the admission check", independent("kooyumi-admission-verified", { external_id: INDEPENDENT_IDS["kooyumi-merge-slot"] })],
-    ["a summary naming another pull request", independent("kooyumi-admission-verified", { output: { summary: `Independent Native control check for ${REPO}#6; x` } })],
+    ["a control id on a scanner", independent("gitleaks", { external_id: INDEPENDENT_IDS["whimwren-admission-verified"] })],
+    ["a staged id on the admission check", independent("whimwren-admission-verified", { external_id: `independent-ci:staged:${JOB64("4")}:f9:e1:a1` })],
+    ["the merge-slot role on the admission check", independent("whimwren-admission-verified", { external_id: INDEPENDENT_IDS["whimwren-merge-slot"] })],
+    ["a summary naming another pull request", independent("whimwren-admission-verified", { output: { summary: `Independent Native control check for ${REPO}#6; x` } })],
   ]) assert.equal(independentCheckBindsPullRequest(check, ok), false, label);
 });
 
@@ -921,7 +925,7 @@ test("A2: with the rules on App 5368905, hosted executor results never return th
     ...runsRoute(HEAD, []) });
   let state = await independentState(fetch);
   assert.deepEqual([state.state, state.checks.map((check) => [check.name, check.app_id, check.conclusion])],
-    ["green", REQUIRED_NAMES.filter((name) => name !== "kooyumi-merge-slot").map((name) => [name, 5368905, "success"])]);
+    ["green", REQUIRED_NAMES.filter((name) => name !== "whimwren-merge-slot").map((name) => [name, 5368905, "success"])]);
   // The execution proof fails on a hosted executor workflow (billing refusal): idle, not failed.
   for (const file of REQUIRED_CHECK_WORKFLOWS) {
     state = await independentState(fakeFetch({ ...independentGreen(), ...runsRoute(HEAD, []) }),
@@ -945,7 +949,7 @@ test("A2: with the rules on App 5368905, hosted executor results never return th
   // A missing or unbound 5368905 check is never green.
   fetch = fakeFetch({ ...independentGreen(), ...checksRoute(HEAD, { "contract-placement": [] }), ...runsRoute(HEAD, []) });
   assert.equal((await independentState(fetch)).state, "idle");
-  fetch = fakeFetch({ ...independentGreen(), ...checksRoute(HEAD, { "kooyumi-admission-verified": [independent("kooyumi-admission-verified", { external_id: "pr:5:run:9001" })] }),
+  fetch = fakeFetch({ ...independentGreen(), ...checksRoute(HEAD, { "whimwren-admission-verified": [independent("whimwren-admission-verified", { external_id: "pr:5:run:9001" })] }),
     ...runsRoute(HEAD, []) });
   assert.deepEqual([(await independentState(fetch)).state, (await independentState(fetch)).reason], ["idle", "the newest admission check does not bind this pull request"]);
   // The legacy sources do not stand in for the ruleset's.
@@ -955,7 +959,7 @@ test("A2: with the rules on App 5368905, hosted executor results never return th
   fetch = fakeFetch({ ...independentGreen(), ...rulesRoute(INDEPENDENT_RULES), ...runsRoute(HEAD, []) });
   assert.equal(await requiredBarrier(fetch.fetchImpl, env(), REPO, HEAD, 5, { native_runs: [], default_branch: "main" }), true);
   fetch = fakeFetch({ ...independentGreen(), ...rulesRoute(INDEPENDENT_RULES), ...runsRoute(HEAD, []),
-    ...checksRoute(HEAD, { gitleaks: [independent("gitleaks", { external_id: INDEPENDENT_IDS["kooyumi-merge-slot"] })] }) });
+    ...checksRoute(HEAD, { gitleaks: [independent("gitleaks", { external_id: INDEPENDENT_IDS["whimwren-merge-slot"] })] }) });
   assert.equal(await requiredBarrier(fetch.fetchImpl, env(), REPO, HEAD, 5, { native_runs: [], default_branch: "main" }), false);
   fetch = fakeFetch({ ...independentGreen(), ...runsRoute(HEAD, []) });
   assert.equal(await requiredBarrier(fetch.fetchImpl, env(), REPO, HEAD, 5, { native_runs: [], default_branch: "main" }), false, "legacy rules need legacy checks");
@@ -974,7 +978,7 @@ test("A2: reportMergeSlots follows the live rules: no slot return for hosted exe
   fetch = slotWorld({ extra: { ...rulesRoute(INDEPENDENT_RULES), ...independentGreen(), ...runsRoute(HEAD, []) } });
   result = await report(fetch);
   assert.deepEqual([result.errors, result.reports[0].ci_state, touches(fetch)], [[], "green", ["green"]]);
-  // A 5368905 final failure returns the slot; the clued-admission App posts no foreign kooyumi-merge-slot check.
+  // A 5368905 final failure returns the slot; the clued-admission App posts no foreign whimwren-merge-slot check.
   fetch = slotWorld({ extra: { ...rulesRoute(INDEPENDENT_RULES), ...independentGreen(), ...runsRoute(HEAD, []),
     ...checksRoute(HEAD, { gitleaks: [independent("gitleaks", { conclusion: "failure" })] }) } });
   result = await report(fetch);
@@ -988,8 +992,8 @@ test("A2: reportMergeSlots follows the live rules: no slot return for hosted exe
 });
 
 test("A2: the Owner's disaster-recovery mapping counts the hosted executor names from App 15368", async () => {
-  const drGreen = checksRoute(HEAD, Object.fromEntries(DR_RULES.filter((row) => row.name !== "kooyumi-merge-slot").map(({ name, app_id }) =>
-    [name, [{ ...hosted(name), app: { id: app_id }, ...(name === "kooyumi-admission-verified" ? { external_id: "pr:5:run:9001" } : {}) }]])));
+  const drGreen = checksRoute(HEAD, Object.fromEntries(DR_RULES.filter((row) => row.name !== "whimwren-merge-slot").map(({ name, app_id }) =>
+    [name, [{ ...hosted(name), app: { id: app_id }, ...(name === "whimwren-admission-verified" ? { external_id: "pr:5:run:9001" } : {}) }]])));
   const drState = (fetch, qualifyExecution = fixtureQualification) =>
     actualCiStateOf(fetch.fetchImpl, env(), REPO, HEAD, WORKFLOWS, null, { pr: pull(5), qualifyExecution, required: DR_RULES });
   assert.equal((await drState(fakeFetch({ ...drGreen, ...runsRoute(HEAD, []) }))).state, "green");
@@ -1010,9 +1014,9 @@ const V2_IDS = {
   gitleaks: `independent-ci:staged:v2:${V2_JOB}:a1`,
   trivy: `independent-ci:staged:v2:${V2_JOB}:a2`,
   "contract-placement": `independent-ci:staged:v2:${V2_JOB}:a1`,
-  "kooyumi-work-admission": `independent-ci:native-work-admission:v2:${V2_JOB}:a1:c0123abcd:f9:e1`,
-  "kooyumi-admission-verified": `independent-ci:control:control-admission:v2:${V2_JOB}:a2:cd1dd735d:f3:e2`,
-  "kooyumi-merge-slot": `independent-ci:control:control-merge-slot:v2:${V2_JOB}:a1:cd1dd735d:f3:e2`,
+  "whimwren-work-admission": `independent-ci:native-work-admission:v2:${V2_JOB}:a1:c0123abcd:f9:e1`,
+  "whimwren-admission-verified": `independent-ci:control:control-admission:v2:${V2_JOB}:a2:cd1dd735d:f3:e2`,
+  "whimwren-merge-slot": `independent-ci:control:control-merge-slot:v2:${V2_JOB}:a1:cd1dd735d:f3:e2`,
 };
 const v2 = (name, extra = {}) => independent(name, { external_id: V2_IDS[name], ...extra });
 
@@ -1024,18 +1028,18 @@ test("A2 v2: the Source v2 staged, native admission and control ids bind by head
     ["attempt 3", "gitleaks", `independent-ci:staged:v2:${V2_JOB}:a3`],
     ["attempt 0", "trivy", `independent-ci:staged:v2:${V2_JOB}:a0`],
     ["a staged id with a claim suffix", "gitleaks", `independent-ci:staged:v2:${V2_JOB}:a1:cd1dd735d:f3:e2`],
-    ["a native id without its claim generation", "kooyumi-work-admission", `independent-ci:native-work-admission:v2:${V2_JOB}:a1`],
-    ["a short claim prefix", "kooyumi-work-admission", `independent-ci:native-work-admission:v2:${V2_JOB}:a1:cd1dd73:f3:e2`],
-    ["an upper-case job id", "kooyumi-work-admission", `independent-ci:native-work-admission:v2:${"A".repeat(64)}:a1:cd1dd735d:f3:e2`],
-    ["fence 0", "kooyumi-admission-verified", `independent-ci:control:control-admission:v2:${V2_JOB}:a1:cd1dd735d:f0:e2`],
-    ["a trailing field", "kooyumi-admission-verified", `${V2_IDS["kooyumi-admission-verified"]}:x`],
-    ["v1 field order inside v2", "kooyumi-admission-verified", `independent-ci:control:control-admission:v2:${V2_JOB}:f3:e2:a1`],
-    ["the merge-slot role on the admission check", "kooyumi-admission-verified", V2_IDS["kooyumi-merge-slot"]],
-    ["a v2 control id on a scanner", "gitleaks", V2_IDS["kooyumi-admission-verified"]],
-    ["a v2 native id on a scanner", "trivy", V2_IDS["kooyumi-work-admission"]],
-    ["a v2 staged id on the admission check", "kooyumi-admission-verified", V2_IDS.gitleaks],
-    ["an unknown control role", "kooyumi-admission-verified", `independent-ci:control:control-other:v2:${V2_JOB}:a1:cd1dd735d:f3:e2`],
-    ["an unknown v1 control role", "kooyumi-admission-verified", `independent-ci:control:control-other:${V2_JOB}:f3:e2:a1`],
+    ["a native id without its claim generation", "whimwren-work-admission", `independent-ci:native-work-admission:v2:${V2_JOB}:a1`],
+    ["a short claim prefix", "whimwren-work-admission", `independent-ci:native-work-admission:v2:${V2_JOB}:a1:cd1dd73:f3:e2`],
+    ["an upper-case job id", "whimwren-work-admission", `independent-ci:native-work-admission:v2:${"A".repeat(64)}:a1:cd1dd735d:f3:e2`],
+    ["fence 0", "whimwren-admission-verified", `independent-ci:control:control-admission:v2:${V2_JOB}:a1:cd1dd735d:f0:e2`],
+    ["a trailing field", "whimwren-admission-verified", `${V2_IDS["whimwren-admission-verified"]}:x`],
+    ["v1 field order inside v2", "whimwren-admission-verified", `independent-ci:control:control-admission:v2:${V2_JOB}:f3:e2:a1`],
+    ["the merge-slot role on the admission check", "whimwren-admission-verified", V2_IDS["whimwren-merge-slot"]],
+    ["a v2 control id on a scanner", "gitleaks", V2_IDS["whimwren-admission-verified"]],
+    ["a v2 native id on a scanner", "trivy", V2_IDS["whimwren-work-admission"]],
+    ["a v2 staged id on the admission check", "whimwren-admission-verified", V2_IDS.gitleaks],
+    ["an unknown control role", "whimwren-admission-verified", `independent-ci:control:control-other:v2:${V2_JOB}:a1:cd1dd735d:f3:e2`],
+    ["an unknown v1 control role", "whimwren-admission-verified", `independent-ci:control:control-other:${V2_JOB}:f3:e2:a1`],
     ["a v3 id", "gitleaks", `independent-ci:staged:v3:${V2_JOB}:a1`],
     ["a relay id (the hosted relay is removed)", "gitleaks", "independent-ci:relay:gitleaks:aaaaaaaaaaaa:run123:a1"],
     ["a foreign prefix", "gitleaks", `other-ci:staged:v2:${V2_JOB}:a1`],
@@ -1043,13 +1047,13 @@ test("A2 v2: the Source v2 staged, native admission and control ids bind by head
 });
 
 test("A2 v2: the slot reporter counts v2 checks: green, and a v2 final failure returns the slot", async () => {
-  const v2Green = () => checksRoute(HEAD, Object.fromEntries(REQUIRED_NAMES.filter((name) => name !== "kooyumi-merge-slot").map((name) => [name, [v2(name)]])));
+  const v2Green = () => checksRoute(HEAD, Object.fromEntries(REQUIRED_NAMES.filter((name) => name !== "whimwren-merge-slot").map((name) => [name, [v2(name)]])));
   let state = await independentState(fakeFetch({ ...v2Green(), ...runsRoute(HEAD, []) }));
   assert.equal(state.state, "green");
   state = await independentState(fakeFetch({ ...v2Green(), ...checksRoute(HEAD, { trivy: [v2("trivy", { conclusion: "failure" })] }) }));
   assert.deepEqual([state.state, state.reason], ["failed", "trivy concluded failure"]);
   state = await independentState(fakeFetch({ ...v2Green(), ...runsRoute(HEAD, []),
-    ...checksRoute(HEAD, { "kooyumi-admission-verified": [v2("kooyumi-admission-verified", { external_id: V2_IDS["kooyumi-admission-verified"].replace(":cd1dd735d:", ":cD1DD735D:") })] }) }));
+    ...checksRoute(HEAD, { "whimwren-admission-verified": [v2("whimwren-admission-verified", { external_id: V2_IDS["whimwren-admission-verified"].replace(":cd1dd735d:", ":cD1DD735D:") })] }) }));
   assert.deepEqual([state.state, state.reason], ["idle", "the newest admission check does not bind this pull request"]);
   const fetch = slotWorld({ extra: { ...rulesRoute(INDEPENDENT_RULES), ...v2Green(), ...runsRoute(HEAD, []),
     ...checksRoute(HEAD, { gitleaks: [v2("gitleaks", { conclusion: "failure" })] }) } });
@@ -1089,26 +1093,26 @@ test('ordinary catalogue reader accepts only the profile through 2 MiB and keeps
 });
 
 // Whimwren rename B4-1a (task 489152fa): a ruleset that already requires the new names is counted the same way, and the slot
-// check the reporter posts goes out under both names.
-const NEW_NAME = { "kooyumi-work-admission": "whimwren-work-admission", "kooyumi-admission-verified": "whimwren-admission-verified", "kooyumi-merge-slot": "whimwren-merge-slot" };
+// check the reporter posts goes out under the new name only (B7 step 2; it was both names under B4-1a).
+const NEW_NAME = { "whimwren-work-admission": "whimwren-work-admission", "whimwren-admission-verified": "whimwren-admission-verified", "whimwren-merge-slot": "whimwren-merge-slot" };
 const renamed = (name) => NEW_NAME[name] ?? name;
-test("whimwren B4-1a: the new check names count as the old ones do, and the returned slot fails both names", async () => {
+test("whimwren B4-1a: the new check names count as the old ones do, and the returned slot fails the new name", async () => {
   const NEW_RULES = INDEPENDENT_RULES.map((row) => ({ ...row, name: renamed(row.name) }));
-  assert.deepEqual(ciRequiredChecks(NEW_RULES).map((row) => row.name), REQUIRED_NAMES.filter((name) => name !== "kooyumi-merge-slot").map(renamed));
+  assert.deepEqual(ciRequiredChecks(NEW_RULES).map((row) => row.name), REQUIRED_NAMES.filter((name) => name !== "whimwren-merge-slot").map(renamed));
   const ok = { headSha: HEAD, prNumber: 5, repository: REPO };
   for (const name of REQUIRED_NAMES) {
     const check = { ...independent(name), name: renamed(name) };
     assert.equal(independentCheckBindsPullRequest(check, ok), true, renamed(name));
   }
-  assert.equal(independentCheckBindsPullRequest({ ...independent("kooyumi-admission-verified", { external_id: INDEPENDENT_IDS["kooyumi-merge-slot"] }), name: "whimwren-admission-verified" }, ok), false);
-  const green = checksRoute(HEAD, Object.fromEntries(REQUIRED_NAMES.filter((name) => name !== "kooyumi-merge-slot")
+  assert.equal(independentCheckBindsPullRequest({ ...independent("whimwren-admission-verified", { external_id: INDEPENDENT_IDS["whimwren-merge-slot"] }), name: "whimwren-admission-verified" }, ok), false);
+  const green = checksRoute(HEAD, Object.fromEntries(REQUIRED_NAMES.filter((name) => name !== "whimwren-merge-slot")
     .map((name) => [renamed(name), [{ ...independent(name), name: renamed(name) }]])));
   const state = await actualCiStateOf(fakeFetch({ ...green, ...runsRoute(HEAD, []) }).fetchImpl, env(), REPO, HEAD, WORKFLOWS, null,
     { pr: pull(5), qualifyExecution: fixtureQualification, required: NEW_RULES });
   assert.equal(state.state, "green", state.reason);
-  // Failed CI: the slot reporter fails the head's slot check under the old name and the new one.
+  // Failed CI: the slot reporter fails the head's slot check under the new name only (B7 step 2).
   const fetch = slotWorld({ extra: { ...allGreen(), ...checksRoute(HEAD, { gitleaks: [check("gitleaks", { conclusion: "failure" })] }) } });
   await report(fetch);
   const names = fetch.calls.filter((call) => call.method === "POST" && call.route === `/repos/${REPO}/check-runs`).map((call) => [call.body.name, call.body.conclusion, call.body.external_id]);
-  assert.deepEqual(names, [["kooyumi-merge-slot", "failure", "pr:5:run:9001"], ["whimwren-merge-slot", "failure", "pr:5:run:9001"]]);
+  assert.deepEqual(names, [["whimwren-merge-slot", "failure", "pr:5:run:9001"]]);
 });

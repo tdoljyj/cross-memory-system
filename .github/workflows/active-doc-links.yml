@@ -7,9 +7,7 @@ on:
       - 'AGENTS.md'
       - 'docs/README.md'
       - 'skills/README.md'
-      - 'apps/clued-cloud/README.md'
       - 'apps/whimwren-cloud/README.md'
-      - 'apps/clued-cloud/AGENTS.md'
       - 'apps/whimwren-cloud/AGENTS.md'
       - 'protocol/continuity/v1/README.md'
       - 'scripts/ci/self-hosted/README.md'
@@ -38,7 +36,7 @@ jobs:
       (github.event_name == 'pull_request' &&
        github.event.pull_request.head.repo.full_name == github.repository &&
        github.actor == github.repository_owner)
-    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]
+    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal]
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683

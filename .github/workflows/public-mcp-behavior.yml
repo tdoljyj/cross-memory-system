@@ -32,7 +32,7 @@ jobs:
   # Self-hosted Linux pool, pinned Node (Decision f86179b3).
   admission-gate:
     name: admission-gate
-    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]
+    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal]
     timeout-minutes: 10
     permissions:
       actions: read
@@ -73,7 +73,7 @@ jobs:
       (github.event_name == 'pull_request' &&
        github.event.pull_request.head.repo.full_name == github.repository &&
        github.actor == github.repository_owner))
-    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, site-company]
+    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal, cap-docker-linux, site-company]
     timeout-minutes: 25
     env:
       PROMPTFOO_DISABLE_TELEMETRY: "true"

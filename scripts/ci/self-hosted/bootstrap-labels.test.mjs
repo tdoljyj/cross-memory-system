@@ -83,8 +83,8 @@ test('linux bootstrap prints node-profiles labels for every resident linux runne
     const expected = expectedLabels(host, runner, profile);
     const labels = printedLabels(bashLabels(SH, runner.name));
     assert.deepEqual(labels, expected, `labels for ${runner.name}`);
-    assert.ok(labels.includes('whimwren') || labels.includes('clued'),
-      `${runner.name} carries a brand label: ${labels.join(',')}`);
+    assert.ok(labels.includes('whimwren') && !labels.includes('clued'),
+      `${runner.name} carries the whimwren label and not the retired clued one: ${labels.join(',')}`);
   }
 });
 
@@ -99,13 +99,13 @@ test('windows bootstrap prints node-profiles labels for every resident windows r
     const expected = expectedLabels(host, runner, profile);
     const labels = printedLabels(powershellLabels(PS1, runner.name));
     assert.deepEqual(labels, expected, `labels for ${runner.name}`);
-    assert.ok(labels.includes('whimwren') || labels.includes('clued'),
-      `${runner.name} carries a brand label: ${labels.join(',')}`);
+    assert.ok(labels.includes('whimwren') && !labels.includes('clued'),
+      `${runner.name} carries the whimwren label and not the retired clued one: ${labels.join(',')}`);
   }
 });
 
 test('a runner name absent from node-profiles is refused without side effects', () => {
-  const missing = 'clued-ci-other-linux-99';
+  const missing = 'whimwren-ci-other-linux-99';
   const linux = bashLabels(SH, missing);
   assert.notEqual(linux.status, 0, 'bash bootstrap must refuse an unknown runner name');
   if (process.platform === 'win32') {
@@ -165,6 +165,8 @@ test('validate_node_profiles.py refuses a bootstrap carrying a literal label lis
     const cases = [
       [linuxScript, '\nlabels="clued,pool-general,site-home"\n'],
       [windowsScript, "\n$customLabels = @('clued', 'pool-general', 'site-home')\n"],
+      [linuxScript, '\nlabels="whimwren,pool-general,site-home"\n'],
+      [windowsScript, "\n$customLabels = @('whimwren', 'pool-general', 'site-home')\n"],
     ];
     for (const [file, injected] of cases) {
       const original = readFileSync(file, 'utf8');
@@ -176,6 +178,37 @@ test('validate_node_profiles.py refuses a bootstrap carrying a literal label lis
           `${path.basename(file)}: ${result.stdout}${result.stderr}`);
       } finally {
         writeFileSync(file, original, 'utf8');
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('validate_node_profiles.py requires the whimwren label and refuses the retired clued label (B7)', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'whimwren-bootstrap-brand-'));
+  try {
+    const base = path.join(dir, 'scripts', 'ci', 'self-hosted');
+    mkdirSync(base, { recursive: true });
+    copyFileSync(VALIDATOR, path.join(base, 'validate_node_profiles.py'));
+    copyFileSync(SH, path.join(base, 'bootstrap-linux-runner.sh'));
+    copyFileSync(PS1, path.join(base, 'bootstrap-windows-runner.ps1'));
+    const python = pythonCommand();
+    const validate = () => run(python, ['-I', '-B', path.join(base, 'validate_node_profiles.py')]);
+    copyProfiles(base, () => {});
+    const clean = validate();
+    assert.equal(clean.status, 0, `the current profiles validate clean: ${clean.stdout}${clean.stderr}`);
+    const cases = [
+      ['clued added back', (profile) => profile.required_custom_labels.splice(1, 0, 'clued'), /still carries the retired clued label/],
+      ['clued as optional', (profile) => profile.optional_custom_labels.push('clued'), /still carries the retired clued label/],
+      ['whimwren dropped', (profile) => profile.required_custom_labels.splice(profile.required_custom_labels.indexOf('whimwren'), 1), /must require the whimwren label/],
+    ];
+    for (const [why, mutate, message] of cases) {
+      for (const name of Object.keys(inventory.runner_profiles)) {
+        copyProfiles(base, (data) => mutate(data.runner_profiles[name]));
+        const result = validate();
+        assert.notEqual(result.status, 0, `${why} in ${name} must fail`);
+        assert.match(result.stdout, message, `${why} in ${name}: ${result.stdout}`);
       }
     }
   } finally {

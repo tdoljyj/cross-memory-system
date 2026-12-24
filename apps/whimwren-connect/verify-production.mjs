@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { sha256 } from './build-release.mjs';
-import { PROPAGATION_WINDOW_MS } from '../clued-cloud/scripts/currentness-live-build.mjs';
-import { AGENT_CONTRACT_PATH, verifyServedAgentContract } from '../clued-cloud/scripts/verify-served-agent-contract.mjs';
+import { PROPAGATION_WINDOW_MS } from '../whimwren-cloud/scripts/currentness-live-build.mjs';
+import { AGENT_CONTRACT_PATH, verifyServedAgentContract } from '../whimwren-cloud/scripts/verify-served-agent-contract.mjs';
 
 // Public browser entry and authenticated issuer are deliberately independent.
 export const PUBLIC_ORIGIN = 'https://whimwren.com';

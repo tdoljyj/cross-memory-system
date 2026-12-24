@@ -225,9 +225,9 @@ writes it, for an elevated run whose window closes).
 `clued-runner-hook-loader.test.mjs`). One round, in this order (stop at the first failure; a
 production failure is not retried, `--rollback` restores the old hook with no restart):
 
-1. DESK, WSL distribution `CluedCI-Linux` (root by default there, no UAC; its four Linux runners
+1. DESK, WSL distribution `WhimwrenCI-Linux` (root by default there, no UAC; its four Linux runners
    share the one folder):
-   `wsl.exe -d CluedCI-Linux -u root -- <node> <repo>/scripts/runner/install-hook-loader.mjs --loader <L> --sha256 <H>`
+   `wsl.exe -d WhimwrenCI-Linux -u root -- <node> <repo>/scripts/runner/install-hook-loader.mjs --loader <L> --sha256 <H>`
    (`<node>`: the runners' own node, as in the drop-in's `CLUED_RUNNER_HOOK_NODE`; `<repo>` and
    `<L>` as `/mnt/...` paths). Then wait for the next job on those runners (the 15-minute heartbeat)
    and find `[loader 1.0.0]` and the merged `[hook <version>]` in its "Set up runner" log before
@@ -303,14 +303,14 @@ The corrected permission path and `GITHUB_JOB` being present in the hook environ
 
    ```
    ACTIONS_RUNNER_HOOK_JOB_STARTED=/opt/clued-runner-hook/clued-runner-job-started.sh
-   CLUED_RUNNER_HOOK_NODE=<runner directory>/externals/node20/bin/node
+   CLUED_RUNNER_HOOK_NODE=<runner directory>/externals/node24/bin/node
    CLUED_RUNNER_HOOK_REPOSITORY=tdoljyj/cross-memory-system
    CLUED_RUNNER_HOOK_APP_ID=<the App ID>
    CLUED_RUNNER_HOOK_APP_KEY_FILE=/opt/clued-runner-hook/app.pem
    CLUED_RUNNER_HOOK_ENFORCE=false
    ```
 
-   On Windows, the hook line points to `C:\ProgramData\CluedRunnerHook\clued-runner-job-started.ps1`, the node line points to `externals\node20\bin\node.exe`, and the key line to `C:\ProgramData\CluedRunnerHook\app.pem`.
+   On Windows, the hook line points to `C:\ProgramData\CluedRunnerHook\clued-runner-job-started.ps1`, the node line points to `externals\node24\bin\node.exe`, and the key line to `C:\ProgramData\CluedRunnerHook\app.pem`.
 
    A runner installed before the App reads a token file instead (`CLUED_RUNNER_HOOK_TOKEN_FILE`). The hook uses it only when no App is configured. When moving a runner to the App, replace that line with the two App lines, then delete the token file and revoke the token.
 4. **Check the output.** Watch one pull request run and one push to `main`. Each job log starts with a "Set up runner" section that shows `clued-runner-hook: ALLOW ...` or `WOULD REFUSE ...`, ending with the hook's version (`[hook merge-admission-step2-pr-read]`).

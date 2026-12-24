@@ -819,7 +819,7 @@ test('T6b readHeadWorkflowJobs 的作业带出 startedAt；原始作业没有 st
 // 认本 PR 的那几条、读 id 最大的一条；最新一条未完成就 PATCH 它，已完成或没有就 POST 新的一条（带 head_sha）。只有托管执行者有这个端口。
 // 修前红：端口没有 readTrainStatus / upsertTrainStatus。
 test('列车状态检查端口：无则 POST、未完成则 PATCH 最新一条、已完成则 POST 新的；别的 PR 的不认；非托管拒', async () => {
-  const HOSTED = 5164952, STATUS = 'kooyumi-train-status';
+  const HOSTED = 5164952, STATUS = 'whimwren-train-status';
   assert.equal(githubSrc.TRAIN_STATUS_CHECK_NAME, STATUS);
   const ext = n => githubSrc.trainStatusExternalId(n, HEAD);
   assert.equal(ext(7), `clued-train:v1:pr:7:head:${HEAD}`);
@@ -865,4 +865,42 @@ test('列车状态检查端口：无则 POST、未完成则 PATCH 最新一条�
   const plain = github().port();
   await assert.rejects(plain.readTrainStatus({ pr: 7, headSha: HEAD }), { code: 'train_status_not_configured' });
   await assert.rejects(plain.upsertTrainStatus(write), { code: 'train_status_not_configured' });
+});
+
+// Whimwren rename B7 step 3 (readers accept only the new name): the train's own previous status check is found under the new name
+// only; the newest of the PR's decides, a check under the old name kooyumi-train-status or another name of this App is not one,
+// and the port posts under TRAIN_STATUS_CHECK_NAME.
+test('列车状态检查端口：上一条只认新名（最新一条定），旧名和别的名字不认，写用新名', async () => {
+  const HOSTED = 5164952, ext = n => githubSrc.trainStatusExternalId(n, HEAD);
+  assert.deepEqual([...githubSrc.TRAIN_STATUS_CHECK_NAMES], ['whimwren-train-status']);
+  const row = (id, name, status) => ({ id, name, head_sha: HEAD, status, conclusion: status === 'completed' ? 'failure' : null,
+    app: { id: HOSTED }, external_id: ext(7), output: { title: `t${id}`, summary: `s${id}`, text: `{"id":${id}}` } });
+  const hosted = checks => {
+    const f = github({ checks, faults: { 'GET /app': [reply({ id: HOSTED })] } });
+    return { f, port: f.port({ appId: HOSTED, hostedExecutor: true }) };
+  };
+  const renamed = hosted([row(600, 'whimwren-train-status', 'completed'), row(601, 'whimwren-train-status', 'queued'), row(700, 'whimwren-merge-slot', 'queued')]);
+  assert.equal((await renamed.port.readTrainStatus({ pr: 7, headSha: HEAD })).id, 601);
+  assert.deepEqual(await renamed.port.upsertTrainStatus({ pr: 7, headSha: HEAD, status: 'in_progress', title: 't', summary: 's', text: '{}' }),
+    { changed: true, id: 601, method: 'PATCH' });
+  const legacy = hosted([row(602, 'kooyumi-train-status', 'queued')]);
+  assert.equal(await legacy.port.readTrainStatus({ pr: 7, headSha: HEAD }), null, 'the old name is refused');
+  await legacy.port.upsertTrainStatus({ pr: 7, headSha: HEAD, status: 'in_progress', title: 't', summary: 's', text: '{}' });
+  assert.equal(legacy.f.state.checks.find(check => check.id === 602).name, 'kooyumi-train-status', 'the old-name check is left alone');
+  assert.equal(legacy.f.state.checks.at(-1).name, githubSrc.TRAIN_STATUS_CHECK_NAME);
+  const other = hosted([row(700, 'whimwren-merge-slot', 'queued')]);
+  assert.equal(await other.port.readTrainStatus({ pr: 7, headSha: HEAD }), null);
+  await other.port.upsertTrainStatus({ pr: 7, headSha: HEAD, status: 'queued', title: 't', summary: 's', text: '{}' });
+  assert.equal(other.f.state.checks.at(-1).name, githubSrc.TRAIN_STATUS_CHECK_NAME);
+});
+
+test('readChangedPaths reads a PR of more than 1000 files (the admission cap of 30 pages), not the port maxPages', async () => {
+  const many = Array.from({ length: 1366 }, (_, i) => ({ filename: `d/f${String(i).padStart(4, '0')}.txt`, status: 'modified' }));
+  const big = { ...pr, changed_files: many.length };
+  const pages = Array.from({ length: Math.ceil(many.length / 100) }, (_, i) => reply(many.slice(i * 100, i * 100 + 100)));
+  const fake = github({ faults: { [prKey]: [reply(big), reply(big)], [filesKey]: pages } });
+  const packet = await fake.port().readChangedPaths(job);
+  assert.equal(packet.complete, true);
+  assert.equal(packet.paths.length, 1366);
+  assert.equal(fake.calls[filesKey], 14);
 });

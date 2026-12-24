@@ -18,8 +18,9 @@ const PUBLISHER_APP_ID = 5368905;
 export const REPOSITORY = 'tdoljyj/cross-memory-system';
 export const REPOSITORY_ID = 1334673495;
 // The six required checks of ruleset 24182890, all pinned to integration 5368905.
-export const REQUIRED_CHECK_NAMES = Object.freeze(['gitleaks', 'trivy', 'kooyumi-work-admission',
-  'kooyumi-admission-verified', 'kooyumi-merge-slot', 'contract-placement']);
+// Whimwren rename B7 step 3: under their new names (train-rules.mjs#REQUIRED_CHECK_NAMES). A hosted job may not carry one of them.
+export const REQUIRED_CHECK_NAMES = Object.freeze(['gitleaks', 'trivy', 'whimwren-work-admission',
+  'whimwren-admission-verified', 'whimwren-merge-slot', 'contract-placement']);
 // The roles the frozen registry names, each with its own required check name.
 const RELAYABLE_ROLES = Object.freeze({ gitleaks: 'gitleaks', trivy: 'trivy' });
 // An optional per-role input pin field of the document (trivy's checks bundle digest).

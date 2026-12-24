@@ -29,7 +29,8 @@ async function run({ draft = false, summary = 'train_not_queued', title = 'REJEC
       if (route.startsWith('/pulls?')) return [{ number: 7, draft, head: { sha: 'a'.repeat(40) }, ...(noBase ? {} : { base: { ref: base } }) }];
       if (route.includes(`/check-runs?check_name=${MAIN_MERGE_CHECK}`)) return { check_runs: [] };
       if (route.includes('/check-runs?')) {
-        assert.ok(route.includes(`check_name=${APP_CHECK_NAME}`));
+        // 改名 B7：准入检查新旧名各读一遍（同一条只算一次）。
+        assert.ok([APP_CHECK_NAME, 'whimwren-admission-verified'].some(name => route.includes(`check_name=${name}&`)));
         return { check_runs: noCheck ? [] : [{ id: 1, app: { id: HOSTED_EXECUTOR_APP_ID }, conclusion, output: { title, summary, text: '' } }] };
       }
       if (route.includes(`/${admissionFile}/runs?`)) return { workflow_runs: runs };
@@ -102,7 +103,7 @@ test('G6 a run still in progress or with no updated_at is not re-run and does no
 
 // Task 6c49037d（PLAN-ci-transient-self-recover-20261205 §3.4）：准入出错（瞬时错误用尽）也由列车按同一退避重跑；
 // REJECTED、RERUN_REFUSED 是确定性判定，照旧不重跑。修前 T8、T9 红；G7 修前修后都绿。
-const FIXED = 'kooyumi-work-admission did not admit this head (run 47420839392).';
+const FIXED = 'whimwren-work-admission did not admit this head (run 47420839392).';
 test('T8 newest admission check failed with title ERROR (fixed summary, no train_not_queued) and attempt 1 has ended: re-run', async () => {
   assert.deepEqual((await run({ title: 'ERROR [normal · code · reruns 1]', summary: FIXED, runs: [attempt(1, 0)] })).posts, RERUN);
   assert.deepEqual((await run({ title: 'ERROR', summary: FIXED, runs: [attempt(3, 11)] })).posts, RERUN);

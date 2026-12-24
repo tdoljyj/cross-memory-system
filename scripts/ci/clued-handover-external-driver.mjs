@@ -96,7 +96,7 @@ async function observeHostRun(p,id,{completed=false,successful=true}={}) {
 async function openFixture(p,phase) {
   assert.equal(p.fixture_mode,'continuous','RECOVERY_UNSUPPORTED');
   const transport=preparePgTransport(p);
-  const req=createRequire(path.join(workspace,'apps/clued-cloud/package.json'));
+  const req=createRequire(path.join(workspace,'apps/whimwren-cloud/package.json'));
   const Pg=(await import(pathToFileURL(req.resolve('pg')).href)).default;
   const raw=process.env.QUALIFICATION_DISPOSABLE_PG_URL??'';
   const clients=[];
@@ -124,8 +124,8 @@ async function openFixture(p,phase) {
   const empty=(await admin.query("select to_regclass('public.clued_memories') is null as empty")).rows[0].empty;
   if(phase==='publish')assert.equal(empty,true,'fixture is not fresh');
   else assert.equal(empty,false,'continuous state lost; reconstruction unsupported');
-  const rawFixtures=await import(pathToFileURL(path.join(workspace,'apps/clued-cloud/tests/raw-binding-grants-fixture.mjs')).href);
-  const sourceFixtures=await import(pathToFileURL(path.join(workspace,'apps/clued-cloud/tests/worker-gateway-caller-fixture.mjs')).href);
+  const rawFixtures=await import(pathToFileURL(path.join(workspace,'apps/whimwren-cloud/tests/raw-binding-grants-fixture.mjs')).href);
+  const sourceFixtures=await import(pathToFileURL(path.join(workspace,'apps/whimwren-cloud/tests/worker-gateway-caller-fixture.mjs')).href);
   let prepared=false;
   async function prepare(){
     assert.equal(prepared,false,'DUPLICATE_FIXTURE_PREPARATION');
@@ -134,7 +134,7 @@ async function openFixture(p,phase) {
     // Their exact preexisting definitions/counts were independently accepted;
     // never create, replace or synthesize that platform inside this path.
     await verifySupabasePlatform(admin,p);
-    const dir=path.join(workspace,'apps/clued-cloud/supabase/migrations');
+    const dir=path.join(workspace,'apps/whimwren-cloud/supabase/migrations');
     for(const file of (await fs.readdir(dir)).filter(n=>n.endsWith('.sql')).sort())await admin.query(await fs.readFile(path.join(dir,file),'utf8'));
   }
     if(empty)await rawFixtures.allowRawTestBindings(admin);

@@ -4,7 +4,7 @@ import {admissionObservation,observationAt,collectAttribution,attributionMetrics
 import {computeMetrics,createBudget,isSelfHosted,durationMinutes,round} from './ci-usage-report.mjs';
 import {ADMISSION_APP_ID as APP} from './clued-work-admission.mjs';
 const sha=n=>String(n).padStart(40,'0');
-const check=(extra={})=>({id:1,name:'clued-admission-verified',app:{id:APP},head_sha:sha(1),status:'completed',
+const check=(extra={})=>({id:1,name:'whimwren-admission-verified',app:{id:APP},head_sha:sha(1),status:'completed',
   external_id:'pr:1:run:123',
   conclusion:'success',completed_at:'2026-10-05T10:00:00Z',output:{title:'ADMITTED [normal · protected · reruns 1]'},...extra});
 const own=()=>[{id:1,head_sha:sha(1),event:'pull_request',pull_requests:[1],head_branch:'feature',created_at:'2026-10-05T10:00:00Z'}];
@@ -15,14 +15,14 @@ test('bind observation to exact App, head, completed verdict and fixed title gra
   for(const delta of [{output:{title:'ADMITTED [normal · anything · reruns 1]'}},
     {output:{title:'REJECTED: invented private failure reason'}}]) assert.equal(admissionObservation(check(delta),APP,sha(1)).state,null);
 });
-test('read-only history accepts both check-name generations with the same App/head boundary',async()=>{
-  for(const name of ['clued-admission-verified','kooyumi-admission-verified']){
-    assert.equal(admissionObservation(check({name}),APP,sha(1)).state,'normal');
-    assert.equal(admissionObservation(check({name,app:{id:15368}}),APP,sha(1)),null);
-  }
-  assert.equal(admissionObservation(check({name:'kooyumi-merge-slot'}),APP,sha(1)),null);
+test('B7 step 3: only the new check name counts, with the same App/head boundary; the old names are refused',async()=>{
+  assert.equal(admissionObservation(check({name:'whimwren-admission-verified'}),APP,sha(1)).state,'normal');
+  assert.equal(admissionObservation(check({name:'whimwren-admission-verified',app:{id:15368}}),APP,sha(1)),null);
+  for(const name of ['clued-admission-verified','kooyumi-admission-verified','whimwren-merge-slot'])
+    assert.equal(admissionObservation(check({name}),APP,sha(1)),null,name);
   const g=github(),request=g.request;
-  g.request=route=>route.includes('/check-runs?')?{ok:true,body:{total_count:2,check_runs:[check(),check({id:2,name:'kooyumi-admission-verified'})]}}:request(route);
+  g.request=route=>route.includes('/check-runs?')?{ok:true,body:{total_count:3,check_runs:[check(),check({id:2,name:'whimwren-admission-verified'}),
+    check({id:3,name:'kooyumi-admission-verified'})]}}:request(route);
   const data=await collect(g);assert.equal(data.heads.get(sha(1)).length,2);
   assert.equal(g.calls.some(route=>route.includes('check_name=')),false);
 });

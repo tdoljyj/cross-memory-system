@@ -128,14 +128,14 @@ const REGISTERED_PRE_BOOTSTRAP = [
     "file": "whimwren-handover-disposable-idle.yml",
     "job": "disposable-idle",
     "lifecycle": "native617-read-guard-v1",
-    "workflow_sha256": "5029ad99f0bcdd6ae06c76bd6b6c61149a765b2d445408a93f50a9a98c5659e5",
-    "definition_sha256": "ed7a2f81f6c43de8b473a60f30a7a155c7c3197fec6c2a3a09c71d49c1b8ba66",
+    "workflow_sha256": "6e7fd9e211d4b6074f3d4c26e18f3f0b7aceef37294c48853f48a696d9ffc90b",
+    "definition_sha256": "4a38efd653773c82cef09b1b61dd4e0208e9ee19763f53dc281e1e77423724d8",
     "guardIndex": 1,
     "bootstrapIndex": 3,
     "guard_step_sha256": "273979e088d94cb400ee370a03d56520df0b6723c4e7f0a2284eb4e3fd77c903",
     "closure": {
-      "scripts/ci/clued-handover-native-entry.mjs": "4dba74405f698c69e44b36908e3cbb501039418d841f578b82c2892c5934e9df",
-      "config/clued-handover-native-entry-policy.json": "161217046e6df8267fd76ab80b898a62af615213e2d3ecb90292f8667a642dcf"
+      "scripts/ci/clued-handover-native-entry.mjs": "6aa5b445e51c295e9310910024af6533deb37507ea6ac7010094993381f56f23",
+      "config/clued-handover-native-entry-policy.json": "1cf0a0ec0b36e98e2b51c86e7091f505d52f07ba176dbf2fc2bf574ffbaa95e4"
     },
     "lifecycle_effect": "read_only_qualification_guard_before_candidate_bootstrap",
     "conditional_checkout_implied_by_guard": false
@@ -144,14 +144,14 @@ const REGISTERED_PRE_BOOTSTRAP = [
     "file": "whimwren-handover-external-qualification.yml",
     "job": "qualify",
     "lifecycle": "native617-read-guard-v1",
-    "workflow_sha256": "c42ab88ddb6e8f0774ec55cecf3507578870f8233d6ec11c09162212f3442d5f",
-    "definition_sha256": "6167e3acdc666d97021e8dd068c9b1b02a14b87ad7a7ee4116f81a832af7ed30",
+    "workflow_sha256": "7acc88fbcefc520d7ad75021b9c0a460afc357bf83773e5ffe8b4debc8a1d78e",
+    "definition_sha256": "1b60232c1b1c06f449318c8e402d56dde43fcfcd7d395cb87a0233e244e69993",
     "guardIndex": 1,
     "bootstrapIndex": 3,
     "guard_step_sha256": "273979e088d94cb400ee370a03d56520df0b6723c4e7f0a2284eb4e3fd77c903",
     "closure": {
-      "scripts/ci/clued-handover-native-entry.mjs": "4dba74405f698c69e44b36908e3cbb501039418d841f578b82c2892c5934e9df",
-      "config/clued-handover-native-entry-policy.json": "161217046e6df8267fd76ab80b898a62af615213e2d3ecb90292f8667a642dcf"
+      "scripts/ci/clued-handover-native-entry.mjs": "6aa5b445e51c295e9310910024af6533deb37507ea6ac7010094993381f56f23",
+      "config/clued-handover-native-entry-policy.json": "1cf0a0ec0b36e98e2b51c86e7091f505d52f07ba176dbf2fc2bf574ffbaa95e4"
     },
     "lifecycle_effect": "read_only_qualification_guard_before_candidate_bootstrap",
     "conditional_checkout_implied_by_guard": false
@@ -160,14 +160,14 @@ const REGISTERED_PRE_BOOTSTRAP = [
     "file": "whimwren-native617-admission-dispatch.yml",
     "job": "admit",
     "lifecycle": "native617-read-guard-v1",
-    "workflow_sha256": "be79147d0e97840313cf68c0802c24eb19d3d1b312968004838df4b5dd3cc40a",
-    "definition_sha256": "342b8141e2afc133ce321cb06b77744f2c52d738560ccd6ea54e16e49dd12218",
+    "workflow_sha256": "55c86845ec1260feefdf82eaae869f99fafd72b1917e5099fe9bf6c58a8e7b9b",
+    "definition_sha256": "9e3c85d980460f5f9e23ba894eed37f9e9b6eeb4214823d1b45e445225f8aa54",
     "guardIndex": 1,
     "bootstrapIndex": 3,
     "guard_step_sha256": "273979e088d94cb400ee370a03d56520df0b6723c4e7f0a2284eb4e3fd77c903",
     "closure": {
-      "scripts/ci/clued-handover-native-entry.mjs": "4dba74405f698c69e44b36908e3cbb501039418d841f578b82c2892c5934e9df",
-      "config/clued-handover-native-entry-policy.json": "161217046e6df8267fd76ab80b898a62af615213e2d3ecb90292f8667a642dcf"
+      "scripts/ci/clued-handover-native-entry.mjs": "6aa5b445e51c295e9310910024af6533deb37507ea6ac7010094993381f56f23",
+      "config/clued-handover-native-entry-policy.json": "1cf0a0ec0b36e98e2b51c86e7091f505d52f07ba176dbf2fc2bf574ffbaa95e4"
     },
     "lifecycle_effect": "read_only_qualification_guard_before_candidate_bootstrap",
     "conditional_checkout_implied_by_guard": false

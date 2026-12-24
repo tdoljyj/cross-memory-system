@@ -52,6 +52,9 @@ RESIDENT_CONTEXT = re.compile(r"^resident-queue/([A-Za-z0-9._-]{1,40}) \(info on
 # The code in a resident's error row (pr-status.mjs#describe: 执行器已停机（码）; node-duty.mjs#stalledText: 停摆（码）).
 HALT_CODE = re.compile(r"（([A-Z][A-Z0-9_]{1,79})）")
 GATE_JOB = "admission-gate"
+# GitHub's own warning on a job that ran on a runner version with an end date (the only advance notice read here;
+# seen about 7 to 9 days ahead). The wording is not a published contract.
+RUNNER_EOL = re.compile(r"Runner Version (\S+) will no longer be able to run jobs on ([A-Z][a-z]+ \d{1,2}, \d{4})")
 
 ONLINE_WINDOW = timedelta(minutes=12)
 UNPICKED_AFTER = timedelta(minutes=4)
@@ -112,17 +115,17 @@ HOSTED_SUFFIX = re.compile(r"(-hosted-executor| \(hosted\))$")
 GATE_JOB_NAMES = frozenset({GATE_JOB})
 
 POOL = [
-    {"name": "clued-ci-company-linux-01", "os": "Linux", "site": "company",
+    {"name": "whimwren-ci-company-linux-01", "os": "Linux", "site": "company",
      "can_run": ["Linux 作业", "Docker", "WSL2"]},
-    {"name": "clued-ci-company-linux-02", "os": "Linux", "site": "company",
+    {"name": "whimwren-ci-company-linux-02", "os": "Linux", "site": "company",
      "can_run": ["Linux 作业", "Docker", "WSL2"]},
-    {"name": "clued-ci-company-linux-03", "os": "Linux", "site": "company",
+    {"name": "whimwren-ci-company-linux-03", "os": "Linux", "site": "company",
      "can_run": ["Linux 作业", "Docker", "WSL2"]},
-    {"name": "clued-ci-company-linux-04", "os": "Linux", "site": "company",
+    {"name": "whimwren-ci-company-linux-04", "os": "Linux", "site": "company",
      "can_run": ["Linux 作业", "Docker", "WSL2"]},
-    {"name": "clued-ci-company-win-01", "os": "Windows", "site": "company",
+    {"name": "whimwren-ci-company-win-01", "os": "Windows", "site": "company",
      "can_run": ["Windows 作业", "Python 3.12", "Node 24"]},
-    {"name": "clued-ci-home-win-01", "os": "Windows", "site": "home",
+    {"name": "whimwren-ci-home-win-01", "os": "Windows", "site": "home",
      "can_run": ["Windows 作业", "Python 3.12", "Node 24"]},
 ]
 # Current machines outside the general pool; retired machines stay in historical records.
@@ -396,6 +399,46 @@ def latest_health(client: GitHub, jobs: list[dict], cache: dict, now: datetime) 
     for row in result.values():
         row["governance"] = dict(row.get("governance") or {"level": "unknown", "writtenAt": None})
     return result
+
+
+def runner_eol(client: GitHub, jobs: list[dict], cache: dict, now: datetime, errors: list[str]) -> dict[str, str]:
+    """Alerts for pool runners whose version GitHub says will stop getting jobs, from the annotations of each
+    runner's newest finished probe, read at most every HEALTH_EVERY.
+
+    A warning is remembered until a successful probe comes without one; a failed probe without it, or a read
+    that fails, keeps what is known. Offline runners keep their alert, so this does not go through the node flags.
+    """
+    newest: dict[str, dict] = {}
+    for job in jobs:
+        if job.get("conclusion") not in ("success", "failure"):
+            continue
+        name = str(job["name"])[len(PROBE_PREFIX):]
+        if name not in newest or (job.get("completed_at") or "") > (newest[name].get("completed_at") or ""):
+            newest[name] = job
+    alerts = {}
+    for node in POOL:
+        name = node["name"]
+        job = newest.get(name)
+        row = cache.get(name) or {}
+        fetched = parse_time(row.get("fetched_at"))
+        if job and not client.low() and not (fetched and now - fetched < HEALTH_EVERY):
+            row = cache[name] = {**row, "fetched_at": iso(now)}
+            try:
+                found = client.get(f"/check-runs/{job['id']}/annotations", {"per_page": 100})
+                if not isinstance(found, list):
+                    raise ValueError("unexpected reply")
+                match = next(filter(None, (RUNNER_EOL.search(str(item.get("message"))) for item in found)), None)
+                if match:
+                    row["version"], row["date"] = match.groups()
+                elif job["conclusion"] == "success":
+                    row.pop("version", None)
+                    row.pop("date", None)
+            except (RuntimeError, OSError, http.client.HTTPException, ValueError) as error:
+                errors.append(f"runner version warning of {name}: {error}")
+        if "version" in row:
+            alerts[f"runner-eol:{name}"] = (f"{name} 执行机版本 {cell(row['version'])} 将于 {cell(row['date'])} "
+                                            "停止接活，需升级")
+    return alerts
 
 
 def health_flags(health: dict, held: set[str] | frozenset[str] = frozenset()) -> list[str]:
@@ -1181,6 +1224,7 @@ def build(client: GitHub, now: datetime, state: dict) -> dict:
         held = {flag for flag in ("disk", "memory") if f"{flag}:{node['name']}" in (state.get("alerts") or {})}
         row["flags"] = health_flags(row["health"], held) if row["status"] == "online" else []
         pool[node["name"]] = row
+    eol = runner_eol(client, jobs, state.setdefault("runner_eol", {}), now, errors)
     utilization = record_utilization(state.setdefault("samples", {}), pool, now)
     metrics = state.get("metrics") or {}
     if not client.low() and (not metrics.get("as_of") or now - parse_time(metrics["as_of"]) >= METRICS_EVERY):
@@ -1268,7 +1312,7 @@ def build(client: GitHub, now: datetime, state: dict) -> dict:
         "metrics": metrics,
         "duplicates": {**{key: duplicates[key] for key in ("as_of", "window_days", "heads_read", "skipped", "total", "totals", "omitted") if key in duplicates},
                        "found": (duplicates.get("found") or [])[:DUP_ROWS]},
-        "alerts": alerts_for(pool, residents),
+        "alerts": {**alerts_for(pool, residents), **eol},
         "events": events,
         "errors": errors,
     }

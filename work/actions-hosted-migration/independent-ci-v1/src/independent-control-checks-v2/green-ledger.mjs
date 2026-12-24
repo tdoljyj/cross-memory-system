@@ -1,5 +1,5 @@
 // Resident quota redesign phase 2, step 3a (design v0.5 §5.4 item 4; Owner decision 0bb98194): the green ledger. Every
-// kooyumi-merge-slot success stage 8 writes is recorded here by (commit, check run id, phase), in create-only files
+// whimwren-merge-slot success stage 8 writes is recorded here by (commit, check run id, phase), in create-only files
 // under state\v2\green-ledger (clued-control only, migrate-acl.ps1). The intent is recorded before the check is written,
 // so a write whose outcome is uncertain is in the ledger too; the later phases (posted, settled, merged, revoked) are
 // recorded after the fact and may be missing after a crash (the intent and the journal still name the check).

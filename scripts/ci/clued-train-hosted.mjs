@@ -21,19 +21,19 @@
 //     reads the member's paths for its layer; the server re-checks every member at batch_reserve and landing_prepare;
 //   - the boarding gate (戊′, v3 §2.2): a member boards a new batch only when its head carries the hosted admission's success, every
 //     light check of the policy's boarding list (by workflow, job and App) is green on it, and the PR is open and not a draft; the
-//     unmet conditions, all of them, go into the head's kooyumi-train-status (boarding_wait; 块 C: no comment on the PR).
+//     unmet conditions, all of them, go into the head's whimwren-train-status (boarding_wait; 块 C: no comment on the PR).
 // No installation record, stage file or local state directory: everything a node keeps there is either fixed below
 // (HOSTED_TRAIN_LANDING) or kept by the server (the batch, its intents, the queue).
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { APP_CHECK_NAME, MAIN_MERGE_CHECK, appJwt, cluedRpc, executionEpochCurrent, VERIFY_RPC, withTransientRetry, retryBaseMs } from './clued-work-admission.mjs';
+import { APP_CHECK_NAME, MAIN_MERGE_CHECK_NAMES, appJwt, cluedRpc, executionEpochCurrent, VERIFY_RPC, withTransientRetry, retryBaseMs } from './clued-work-admission.mjs';
 import { GATE_JOB, hostedAdmissionCheck, ranNothing } from '../runner/clued-runner-job-started.mjs';
 import { trainBringUp } from './clued-train-bring-up.mjs';
 import { hostedFallback, neverPickedUp, nodeRunnersReady, placement, qualifiedNodeRunners, unservedNodeJobs } from './allocation.mjs';
 import { affectedEscape, failedCasesAt, logAffectedEscape, recordTrainFlaky } from './clued-train-flaky.mjs';
-import { ACTIONS_APP_ID, BOARDING_DEFAULT, boardingWorkflowsOf, layerOf, parseModeLabel, readPolicy } from './merge-admission-policy.mjs';
+import { ACTIONS_APP_ID, BOARDING_DEFAULT, boardingWorkflowsOf, isCheckName, layerOf, parseModeLabel, readPolicy } from './merge-admission-policy.mjs';
 import { sameTrainStatus, trainStatusPlan } from './clued-train-status.mjs';
 import { createGitHubChecksPort, HOSTED_TRAIN_ACTOR_LOGINS } from '../../work/actions-hosted-migration/independent-ci-v1/src/github.mjs';
 import { batchJobsV2 } from '../../work/actions-hosted-migration/independent-ci-v1/src/job-v2.mjs';
@@ -53,7 +53,8 @@ export const HOSTED_EXECUTOR_APP_ID = 5164952;
 // The workflow_run triggers of whimwren-train-hosted.yml (by workflow name); main's push and a ten-minute schedule are the other two triggers. The boarding gate's light
 // checks run in clued-boarding (戊′, v3 §1.3).
 // B4 批三 PR-α（双认）：按工作流 name 触发的新旧名字都列（GitHub 允许列出暂不存在的 name）；旧名到 B8 删。
-export const HOSTED_TRAIN_TRIGGERS = Object.freeze(['kooyumi-work-admission', 'clued-boarding', 'clued-required-tests',
+// 改名 B7（读侧新旧都认）：准入工作流的新 name whimwren-work-admission 也列上（工作流的 name 仍是旧名，写侧以后再换）。
+export const HOSTED_TRAIN_TRIGGERS = Object.freeze(['kooyumi-work-admission', 'whimwren-work-admission', 'clued-boarding', 'clued-required-tests',
   'clued-required-tests-windows', 'whimwren-boarding', 'whimwren-required-tests', 'whimwren-required-tests-windows']);
 // A node reads this from its stage file train-landing.json; the hosted train has one: push, chained batches up to the limit.
 export const HOSTED_TRAIN_LANDING = Object.freeze({ landing: 'push', batchMax: BATCH_MAX_LIMIT, batchChain: true, unreadable: false });
@@ -122,11 +123,13 @@ export async function openHostedTransport({ rpc, repository, repositoryId, sourc
 // is in S otherwise than in its head (main changed the same file). Admission itself (claim, Grant) was decided by the server when it
 // queued the member.
 export async function hostedVerifyMember({ github, layerOfPaths, repository, member, pull }) {
-  if (!SHA.test(pull?.base?.sha ?? '')) return { ready: false };
+  // 任务 54bf0ccd：每条失败都带码，组批循环据此跳过这一个成员并写明原因（不用 reason：那会被当成退回）。
+  if (!SHA.test(pull?.base?.sha ?? '')) return { ready: false, code: 'BASE_SHA_INVALID' };
   let packet;
   try { packet = await github.readChangedPaths({ repo: repository, pr: member.pr, headSha: member.headSha, baseSha: pull.base.sha }); }
-  catch { return { ready: false }; }
-  if (packet?.complete !== true || packet.headSha !== member.headSha || !Array.isArray(packet.paths)) return { ready: false };
+  catch (error) { return { ready: false, code: error?.code ?? 'CHANGED_PATHS_UNREADABLE' }; }
+  if (packet?.complete !== true || packet.headSha !== member.headSha || !Array.isArray(packet.paths))
+    return { ready: false, code: 'PACKET_INCOMPLETE' };
   const protectedLayer = layerOfPaths(packet.paths) === 'protected';
   return { ready: true, protectedLayer, protectedPaths: protectedLayer ? packet.paths.filter(file => layerOfPaths([file]) === 'protected') : [] };
 }
@@ -136,7 +139,7 @@ export async function hostedVerifyMember({ github, layerOfPaths, repository, mem
 // waiting for a check, or a draft, stays queued). red（caa4e357）records the finished red checks of that kind —
 // [{ check, workflow, runId, attempt, conclusion, jobs: [{ name, url }] }] — for the train-status check (boarding_failed); the admission
 // line never enters it.
-//   - admission: the newest kooyumi-admission-verified check run on the head by the executor App, success;
+//   - admission: the newest whimwren-admission-verified check run on the head by the executor App, success;
 //   - each light check of the boarding list (entries grouped by check: one green source suffices): in the newest pull_request run of the entry's workflow on the head, the job of the entry's name, success. A job of a
 //     workflow run is GitHub Actions' (App 15368): an entry naming another App is never met here. A same-named check of another
 //     workflow or another App is not read at all; an entry with parts (matrix part-name prefix, 9fa79920) whose aggregate job is not yet
@@ -152,7 +155,8 @@ export function boardingVerdict({ boarding, runs, checks, pull, executorAppId })
   const lines = [];
   const red = [];
   let failed = false;
-  const admission = (checks ?? []).filter(c => c?.name === APP_CHECK_NAME && c.app?.id === executorAppId && c.head_sha === pull?.head?.sha)
+  // 改名 B7 第 3 步：准入检查只认新名（merge-admission-policy.mjs#isCheckName）。
+  const admission = (checks ?? []).filter(c => isCheckName(c?.name, APP_CHECK_NAME) && c.app?.id === executorAppId && c.head_sha === pull?.head?.sha)
     .sort((a, b) => b.id - a.id)[0];
   if (!admission) lines.push(`准入（${APP_CHECK_NAME}）缺失`);
   else if (admission.status !== 'completed') lines.push(`准入（${APP_CHECK_NAME}）未完成`);
@@ -301,11 +305,11 @@ const HOSTED_ADMISSION = Object.freeze({ async evaluatePr() { fail('hosted_admis
 // gate（块 V1）：每判完一个成员的上车门回调一次 { pr, headSha, lines }（lines 空即已过），拍末写列车状态检查用；缺省不回调。
 // bringUp（块 A，PLAN-train-drift-automerge-20261203 §2；框架修订 17）：({ pr, headSha }) -> clued-train-bring-up.mjs#trainBringUp 的结论。
 // 合成后受保护文件漂移退回（batch_cleanup FRONT_NEEDS_MAIN_MERGE 带被挡成员与漂移文件 changedFiles，服务端接受）的同一步，runTrain
-// 之后对该成员调一次：用执行者 App 把 main 合进 PR 并发 kooyumi-main-merge 证明，之后准入、授权沿用、入队走现有链路。叠批块 1 的
+// 之后对该成员调一次：用执行者 App 把 main 合进 PR 并发 whimwren-main-merge 证明，之后准入、授权沿用、入队走现有链路。叠批块 1 的
 // 合成前漂移预判退回（noteReturn 带非空受保护文件清单，随后 merge_slot_return 被服务端接受；用 queue_action_acquire purpose
 // merge_slot_return 回的 work_key 对回成员）前提相同（测试合并提交的父恰为 [当前 main, head]），同样带起（块 A 独审返修 1）。
 // 合成冲突退回（不带 changedFiles）与其他合成前退回不带起。带起不成（422、403、合并提交核不过）
-// 只把原因随本步结论带出（bringUps），拍末写进退回成员 head 上的 kooyumi-train-status（块 C 后不写 PR 评论），这一拍不红、不重试，
+// 只把原因随本步结论带出（bringUps），拍末写进退回成员 head 上的 whimwren-train-status（块 C 后不写 PR 评论），这一拍不红、不重试，
 // 成员保持退回。缺省（null）不带起。
 // stagingRoute、hostedRefused（托管兜底，PLAN-train-hosted-fallback-20261205 2.2、2.4）：一拍入口给的落点判定与被拒判定，缺省不判（照旧推 staging）。
 // releaseStranded（PLAN-train-node-offline-park-20261205 2.3）：被拒作废后撤掉旧 S 上排着的运行，辅助，缺省不撤。
@@ -363,11 +367,19 @@ export async function hostedTrainTick({ transport: given, github, landing, job, 
     } catch { /* 只是记录 */ }
   };
   // 块 C（PLAN-train-f-leftovers-20261203 项 C）：上车门、退回（受保护文件漂移、合成冲突）、认领到期都不再写 PR 评论，只由拍末对账
-  // 写进 head 上的 kooyumi-train-status（boarding_wait / released）。
+  // 写进 head 上的 whimwren-train-status（boarding_wait / released）。
   const batchEffects = { ...sharedBatchEffects({ flat, landing, github, executorAppId }), sharedBatchSource: config.sharedBatchSource === true,
     ...(typeof hostedRefused === 'function' ? { hostedRefused } : {}),
     ...(typeof releaseStranded === 'function' ? { releaseStranded } : {}),
-    verifyMember: input => hostedVerifyMember({ github, layerOfPaths, repository: config.repository, ...input }),
+    // 读不出的成员：原因写进它 head 上的 whimwren-train-status（覆盖上车门刚记的“已过门”）。
+    verifyMember: async input => {
+      const decision = await hostedVerifyMember({ github, layerOfPaths, repository: config.repository, ...input });
+      if (typeof gate === 'function' && decision.ready !== true && decision.code) {
+        try { gate({ pr: input.member.pr, headSha: input.member.headSha,
+          lines: [`成员改动清单读不全（${String(decision.code).toUpperCase()}）`], red: [] }); } catch { /* 只是显示 */ }
+      }
+      return decision;
+    },
     boardMember: async input => {
       const verdict = await hostedBoardMember({ github, boarding, executorAppId, ...input });
       if (typeof gate === 'function' && Array.isArray(verdict?.lines)) {
@@ -393,7 +405,7 @@ export async function hostedTrainTick({ transport: given, github, landing, job, 
       if (typeof noteReturn === 'function') noteReturn(input);
     } };
   const trainV2 = sharedTrainRuntime({ transport, batchEffects, admission: HOSTED_ADMISSION, github, job, live, executorAppId });
-  // 块 A：本步漂移退回成功的成员，各带起一次；结论随本步结论带出（bringUps），拍末写进该成员 head 上的 kooyumi-train-status。
+  // 块 A：本步漂移退回成功的成员，各带起一次；结论随本步结论带出（bringUps），拍末写进该成员 head 上的 whimwren-train-status。
   // 放在 finally：退回已被服务端接受，runTrain 之后再抛错（这一拍照旧抛出、照旧红）也先带起，结论挂在抛出的错误上（bringUps），不留给人手。
   const bringUps = [];
   let stage10, thrown = null;
@@ -569,7 +581,7 @@ export async function hostedBeat({ actions, rpc, repository, log = console.log, 
       const front = result.facts?.openFrontBatch;
       if (result.stage8 === 'SETTLED' && front) observed.landed.push({ kind: 'landed', mainSha: front.testSha,
         members: Array.isArray(front.members) ? front.members : [{ pr: front.pr, headSha: front.headSha }] });
-      // 块 A：带起结论跨步合并，并挂到本拍记下的同一成员的退回事件上，拍末写进它 head 上的 kooyumi-train-status（下一步）。
+      // 块 A：带起结论跨步合并，并挂到本拍记下的同一成员的退回事件上，拍末写进它 head 上的 whimwren-train-status（下一步）。
       for (const b of Array.isArray(result.bringUps) ? result.bringUps : []) {
         bringUps.push(b);
         observed.bringUps.set(`${b.pr}@${b.headSha}`, b);
@@ -616,7 +628,8 @@ function beatSummary(env, step, entry, result, lines) {
     const members = front ? (Array.isArray(front.members) ? front.members.map(m => m?.pr) : [front.pr]) : (wait?.batch?.members ?? []);
     const held = Array.isArray(result.facts?.held) ? result.facts.held : [];
     const line = JSON.stringify({ step: step + 1, action: entry.actions, reason: entry.reason,
-      wait: wait ? { code: wait.code, prs: wait.prs ?? [], red: wait.red ?? [] } : null,
+      wait: wait ? { code: wait.code, prs: wait.prs ?? [], red: wait.red ?? [],
+        ...(wait.reason ? { reason: wait.reason } : {}), ...(wait.notReady ? { notReady: wait.notReady } : {}) } : null,
       batch: front?.batchId ?? front?.testSha ?? wait?.batch?.batchId ?? null, members, stage10: entry.stage10, stage8: entry.stage8, ...(held.length ? { held } : {}) });
     lines.push(line);
     const file = env?.GITHUB_STEP_SUMMARY;
@@ -694,7 +707,7 @@ async function trainEvidence({ github, repository, batch }) {
 }
 
 // 块 V1（规划 §2）：拍末对账。读服务端此刻的队列与未结批，加上本拍看到的结清事件和上车门结论，算出每个成员该有的那条
-// kooyumi-train-status（clued-train-status.mjs#trainStatusPlan），与 head 上现有的最新一条不同才写。从不抛：每个读写失败记一条
+// whimwren-train-status（clued-train-status.mjs#trainStatusPlan），与 head 上现有的最新一条不同才写。从不抛：每个读写失败记一条
 // { pr, reason } 返回（pr 为 null 表示整拍读不出服务端状态）。
 // 块 V2（规划 §2.7，任务 bd07572d）：结清（退队、落地）那一拍写失败时成员已离队离批，下一拍的队列与未结批里都没有它。服务端
 // work_pending 的 settled 带回近 24 小时结清的成员（M/20261203150000）；本拍没见到、head 上最新一条也还不是该终态的，按它重放
@@ -757,7 +770,7 @@ export async function reconcileTrainStatus({ transport, github, status, reposito
       } catch (e) { current[key] = undefined; failed(pr, e); }
     }
     const stale = settled.filter(row => current[keyOf(row)] !== undefined && previous[keyOf(row)]?.state !== row.state);
-    // 块 A 独审返修 2：补写 FRONT_NEEDS_MAIN_MERGE 退队时读一次 PR。head 已换、新 head 上有执行者 App 的 kooyumi-main-merge 成功
+    // 块 A 独审返修 2：补写 FRONT_NEEDS_MAIN_MERGE 退队时读一次 PR。head 已换、新 head 上有执行者 App 的 main-merge 证明成功
     // （external_id 的 from 是这个旧 head）即当拍已带起，补写带起结论；head 已换而没有证明的不往旧 head 补写（同返修 R1），
     // 免得写出相反的“合入 main 后推新提交”。读不出也不写，只记一条，下一拍再补。
     const healing = [], healEvents = [];
@@ -809,12 +822,12 @@ export async function reconcileTrainStatus({ transport, github, status, reposito
   return { failures, members };
 }
 
-// 块 A 独审返修 2：head 上有执行者 App 发的、从 from 带起出来的 kooyumi-main-merge 成功（clued-train-bring-up.mjs 的证明）。
+// 块 A 独审返修 2：head 上有执行者 App 发的、从 from 带起出来的 main-merge 证明成功（只认新名 whimwren-main-merge，改名 B7 第 3 步起旧名不认）（clued-train-bring-up.mjs 的证明）。
 async function mainMergeProven({ github, pr, from, head }) {
   const read = await github.readChecks(head);
   if (read?.complete !== true || !Array.isArray(read.checks)) return false;
   const id = new RegExp(`^main-merge:1:${pr}:${from}:[0-9a-f]{40}$`);
-  return read.checks.some(c => c?.name === MAIN_MERGE_CHECK && c.head_sha === head && c.app?.id === HOSTED_EXECUTOR_APP_ID
+  return read.checks.some(c => MAIN_MERGE_CHECK_NAMES.includes(c?.name) && c.head_sha === head && c.app?.id === HOSTED_EXECUTOR_APP_ID
     && c.status === 'completed' && c.conclusion === 'success' && id.test(c.external_id ?? ''));
 }
 
@@ -843,7 +856,7 @@ export function requeueDue(run, now) {
   return now - finished >= wait;
 }
 // 块 A（PLAN-train-drift-automerge-20261203 §2）：带起出的新 head 一出现准入就跑（synchronize），那时证明还没发，授权带不过去，准入
-// 失败；之后没有别的事件会再跑它。所以 head 上最新一条准入失败、且 head 上有执行者 App 的 kooyumi-main-merge 成功时也重跑，退避同
+// 失败；之后没有别的事件会再跑它。所以 head 上最新一条准入失败、且 head 上有执行者 App 的 main-merge 证明成功时也重跑，退避同
 // #1493（requeueDue：前 2 次即刻，第 3 次起 10→60 分钟指数退避，之后每小时一次，直到 PR 关掉或 head 换了）。
 // f6c8dcd7（PLAN-f6c8dcd7-A2 §3.4b）：交接换 epoch 后旧 epoch 的准入检查仍是 success，同一 head 不推送就没有事件再触发准入，
 // PR 会一直停住。新 epoch 已对该 head 有未撤销授权、认领不是 pending、且当前 epoch 还没有准入时，服务端的 execution_current
@@ -873,7 +886,13 @@ export async function hostedRequeue({ actions, rpc, repository, log = console.lo
       const pr = p.number;
       try {
         const sha = p.head.sha;
-        const runs = (await actions.getJson(`/commits/${sha}/check-runs?check_name=${APP_CHECK_NAME}&per_page=100`)).check_runs ?? [];
+        // 改名 B7 第 3 步：只读新名；同一条检查（同 id）只算一次。
+        const runs = [];
+        for (const name of [APP_CHECK_NAME]) {
+          for (const row of (await actions.getJson(`/commits/${sha}/check-runs?check_name=${name}&per_page=100`)).check_runs ?? []) {
+            if (!runs.some(seen => seen?.id === row?.id)) runs.push(row);
+          }
+        }
         const latest = runs.filter(r => r.app?.id === HOSTED_EXECUTOR_APP_ID).sort((a, b) => b.id - a.id)[0];
         // f6c8dcd7：head 上有 App 准入检查（success 也算），且服务端说新 epoch 已授权、尚无准入（authorized_current）时同样重跑，
         // 退避沿用下面的 requeueDue。其它情形一律照旧。
@@ -885,8 +904,10 @@ export async function hostedRequeue({ actions, rpc, repository, log = console.lo
         if (latest && latest.conclusion !== 'failure' && !reauthorized) continue;
         const errored = /^ERROR\b/.test(latest?.output?.title ?? '');
         if (!reauthorized && latest && !errored && !`${latest.output?.summary ?? ''}${latest.output?.text ?? ''}`.includes('train_not_queued')) {
-          const proofs = (await actions.getJson(`/commits/${sha}/check-runs?check_name=${MAIN_MERGE_CHECK}&per_page=100`)).check_runs ?? [];
-          if (!proofs.some(c => c?.name === MAIN_MERGE_CHECK && c.head_sha === sha && c.app?.id === HOSTED_EXECUTOR_APP_ID
+          const proofs = [];
+          for (const name of MAIN_MERGE_CHECK_NAMES)
+            proofs.push(...((await actions.getJson(`/commits/${sha}/check-runs?check_name=${name}&per_page=100`)).check_runs ?? []));
+          if (!proofs.some(c => MAIN_MERGE_CHECK_NAMES.includes(c?.name) && c.head_sha === sha && c.app?.id === HOSTED_EXECUTOR_APP_ID
             && c.status === 'completed' && c.conclusion === 'success')) continue;
         }
         // K4: editing the title/body yields skipped admission runs; re-running one replays the skip, so take the newest non-skipped run
@@ -913,7 +934,7 @@ export async function hostedRequeue({ actions, rpc, repository, log = console.lo
 
 // 任务 f79929d9（PLAN-f79929d9-20261210 §A）：受保护工作流的准入晚到时，带门的 PR 运行第 1 次尝试被钩子拒（门死在 "Set up runner"，
 // 重型 skipped，运行 failure），之后没有事件会再跑它。每一拍对开着的 PR 当前 head 补跑一次：本 PR 本事件的托管准入
-// （kooyumi-admission-verified@执行者 App，判定见下）success，运行是 pull_request 事件、已完成 failure、run_attempt 1、head 等于当前 head，作业里有门作业（钩子的 GATE_JOB）且每个
+// （whimwren-admission-verified@执行者 App，判定见下）success，运行是 pull_request 事件、已完成 failure、run_attempt 1、head 等于当前 head，作业里有门作业（钩子的 GATE_JOB）且每个
 // 作业都没跑过（钩子的 ranNothing，与钩子放行第 2 次尝试同源）。靠 run_attempt 1 防循环，每条只补一次。不补的带门运行一行日志列全原因；
 // 任务 9280bdc2 起无门运行同样在范围内（每个作业都 ranNothing 且至少一个 failure），补跑前核 executionEpochCurrent。
 // 辅助性质：整个函数不抛，不改本拍结论。

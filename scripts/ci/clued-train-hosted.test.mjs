@@ -420,7 +420,7 @@ test('C11 waiting_checks 里一个成员被撤回准入：S 全绿后落地被�
 });
 
 // 任务 5fb01d08（PLAN-5fb01d08-queue-page-20261213）：拍末报告带 members:[{pr,state,title}]，取自 trainStatusPlan 同一产物（也就是写到 PR 上
-// kooyumi-train-status 检查里的那条 title），页面“待上车”一行一行读它，不另算。修前 beatReport 没有 members，三例红。
+// whimwren-train-status 检查里的那条 title），页面“待上车”一行一行读它，不另算。修前 beatReport 没有 members，三例红。
 const statusReader = { profiles: () => ({}), visibility: async () => 'private', runners: async () => ({ runners: null, reason: 'runners_unread' }) };
 const reportOf = result => hostedEntry.beatReport({ env: {}, fetchImpl: null, actions: null, repository: REPO, repositoryId: REPOSITORY_ID,
   appId: EXECUTOR, key: null, installationId: 1, clock, fleet: [], result, error: null, reader: statusReader });
@@ -537,4 +537,68 @@ test('B7 双登录名：托管入口把 HOSTED_TRAIN_ACTOR_LOGINS 交给列车�
   const source = fs.readFileSync(new URL('./clued-train-hosted.mjs', import.meta.url), 'utf8');
   assert.match(source, /trainActorLogin: HOSTED_TRAIN_ACTOR_LOGINS \}\);/);
   assert.doesNotMatch(source, /trainActorLogin: '[^']*'/);
+});
+
+// 任务 54bf0ccd：单个 PR 读不出改动清单（PR 1923：pr_files_page_limit），只跳过它、留在队里并写明原因，后面的照常上车。
+// 修前红：组批循环遇到它就停，整队不组批，错误码丢掉。
+const unreadablePaths = (w, ...prs) => {
+  const read = w.github.readChangedPaths;
+  w.github.readChangedPaths = async job => {
+    if (prs.includes(job.pr)) throw Object.assign(new Error('pr_files_page_limit'), { code: 'pr_files_page_limit' });
+    return read(job);
+  };
+};
+
+test('队首读改动清单抛 pr_files_page_limit：第二名照常进批，队首留在队里', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [front, second] = MEMBERS;
+  const w = world({ app: EXECUTOR });
+  unreadablePaths(w, front.pr);
+  const result = await beatOf(w);
+  assert.deepEqual(w.effects.batches, [[second.pr]], JSON.stringify(result.facts.wait));
+  assert.deepEqual(w.effects.returned, []);
+  assert.ok(w.queued.some(m => m.pr === front.pr));
+  assert.equal(hostedEntry.hostedTickFailure(result), null);
+});
+
+test('全队读不出：wait.reason = PR_FILES_PAGE_LIMIT，成员不退回，拍末 notice 带该码', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const prs = MEMBERS.map(m => m.pr);
+  const w = world({ app: EXECUTOR });
+  unreadablePaths(w, ...prs);
+  const lines = [];
+  const result = await beatOf(w, { log: line => lines.push(String(line)) });
+  assert.equal(result.facts.wait?.code, 'QUEUE_NOT_READY', JSON.stringify(result.facts.wait));
+  assert.equal(result.facts.wait.reason, 'PR_FILES_PAGE_LIMIT', JSON.stringify(result.facts.wait));
+  assert.deepEqual(result.facts.wait.prs, prs);
+  assert.equal(lastStepLine(lines).wait?.reason, 'PR_FILES_PAGE_LIMIT', lines.join('\n'));
+  assert.deepEqual(w.effects.batches, []);
+  assert.deepEqual(w.effects.returned, []);
+  assert.equal(hostedEntry.hostedTickFailure(result), null);
+});
+
+test('被跳过的队首：它的列车状态检查写出错误码', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const [front] = MEMBERS;
+  const w = world({ app: EXECUTOR });
+  unreadablePaths(w, front.pr);
+  await statusBeat(w);
+  const written = w.statusOf(front.pr, front.headSha);
+  assert.ok(written, '本拍应给队首写状态检查');
+  assert.match(written.output.title, /成员改动清单读不全（PR_FILES_PAGE_LIMIT）/, JSON.stringify(written));
+});
+
+// Whimwren rename B7 step 3 (readers accept only the new names): the boarding gate reads the head's admission check under its new
+// name only; an old-name success is refused, and another check's name never stands in. The train also wakes on the new admission
+// workflow name.
+test('B7 第 3 步：上车门的准入检查只认新名，旧名拒；触发名单含 whimwren-work-admission', () => {
+  const sha = 'a'.repeat(40), pull = { head: { sha }, state: 'open', draft: false };
+  const admission = (id, name, conclusion = 'success') => ({ id, name, app: { id: 77 }, head_sha: sha, status: 'completed', conclusion });
+  const verdict = checks => hostedEntry.boardingVerdict({ boarding: [], runs: {}, checks, pull, executorAppId: 77 });
+  assert.deepEqual(verdict([admission(1, 'whimwren-admission-verified')]), { lines: [], failed: false, red: [] });
+  assert.equal(verdict([admission(1, 'whimwren-admission-verified'), admission(2, 'whimwren-admission-verified', 'failure')]).failed, true);
+  assert.match(verdict([admission(1, 'whimwren-merge-slot')]).lines[0], /缺失/);
+  assert.match(verdict([admission(1, 'kooyumi-admission-verified')]).lines[0], /缺失/);
+  assert.match(verdict([admission(1, 'clued-admission-verified')]).lines[0], /缺失/);
+  assert.ok(hostedEntry.HOSTED_TRAIN_TRIGGERS.includes('whimwren-work-admission'));
 });

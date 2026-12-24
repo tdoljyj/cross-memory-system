@@ -14,7 +14,8 @@ import {postAppCheckCore} from './clued-work-admission.mjs';
 import {revokeHandover} from './clued-work-claim-handover.mjs';
 
 const sha = value => crypto.createHash('sha256').update(value).digest('hex');
-const appNames = new Set(['kooyumi-admission-verified', 'kooyumi-merge-slot', 'clued-admission-verified', 'clued-merge-slot']);
+// Whimwren rename B7 step 3: the App's checks count under their new names only.
+const appNames = new Set(['whimwren-admission-verified', 'whimwren-merge-slot']);
 const syntheticOrigin = 'https://clued-handover-fixture.invalid';
 const numeric = value => /^[0-9]{1,20}$/.test(String(value));
 const same = (a,b) => String(a).toLowerCase() === String(b).toLowerCase();

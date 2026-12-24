@@ -392,10 +392,10 @@
             }
           ],
           "retained_artifacts": [
-            "apps/clued-cloud/.sites-runtime/release-evidence/worker-versions.json",
-            "apps/clued-cloud/.sites-runtime/release-evidence/production-preflight.json\napps/clued-cloud/.sites-runtime/release-evidence/currentness-attestation.json\napps/clued-cloud/.sites-runtime/release-evidence/served-agent-contract.json\napps/clued-cloud/.sites-runtime/release-evidence/pdf-extractor.json\napps/clued-cloud/.sites-runtime/release-evidence/connect-build.json\napps/clued-cloud/.sites-runtime/release-evidence/connect-postflight.json\napps/clued-cloud/.sites-runtime/release-evidence/production-postflight.json\napps/clued-cloud/.sites-runtime/release-evidence/worker-versions.json\napps/clued-cloud/.sites-runtime/release-evidence/worker-rollback.json\napps/clued-cloud/.sites-runtime/release-evidence/worker-recover.json\napps/clued-cloud/.sites-runtime/release-evidence/clued-production-pre-migration.dump.enc\napps/clued-cloud/.sites-runtime/release-evidence/production-backup-manifest.json\napps/clued-cloud/.sites-runtime/release-evidence/production-migrations.json\napps/clued-cloud/.sites-runtime/storage-client-source/registration.json\n",
-            "apps/clued-cloud/.sites-runtime/release-evidence/migrate-halt.json",
-            "apps/clued-cloud/.sites-runtime/production-applied/production-applied.json"
+            "apps/whimwren-cloud/.sites-runtime/release-evidence/worker-versions.json",
+            "apps/whimwren-cloud/.sites-runtime/release-evidence/production-preflight.json\napps/whimwren-cloud/.sites-runtime/release-evidence/currentness-attestation.json\napps/whimwren-cloud/.sites-runtime/release-evidence/served-agent-contract.json\napps/whimwren-cloud/.sites-runtime/release-evidence/pdf-extractor.json\napps/whimwren-cloud/.sites-runtime/release-evidence/connect-build.json\napps/whimwren-cloud/.sites-runtime/release-evidence/connect-postflight.json\napps/whimwren-cloud/.sites-runtime/release-evidence/production-postflight.json\napps/whimwren-cloud/.sites-runtime/release-evidence/worker-versions.json\napps/whimwren-cloud/.sites-runtime/release-evidence/worker-rollback.json\napps/whimwren-cloud/.sites-runtime/release-evidence/worker-recover.json\napps/whimwren-cloud/.sites-runtime/release-evidence/clued-production-pre-migration.dump.enc\napps/whimwren-cloud/.sites-runtime/release-evidence/production-backup-manifest.json\napps/whimwren-cloud/.sites-runtime/release-evidence/production-migrations.json\napps/whimwren-cloud/.sites-runtime/storage-client-source/registration.json\n",
+            "apps/whimwren-cloud/.sites-runtime/release-evidence/migrate-halt.json",
+            "apps/whimwren-cloud/.sites-runtime/production-applied/production-applied.json"
           ],
           "persistent_action_caches": []
         },
@@ -413,7 +413,7 @@
             }
           ],
           "retained_artifacts": [
-            "apps/clued-cloud/.sites-runtime/release-evidence/worker-versions.json\napps/clued-cloud/.sites-runtime/release-evidence/worker-rollback.json\n"
+            "apps/whimwren-cloud/.sites-runtime/release-evidence/worker-versions.json\napps/whimwren-cloud/.sites-runtime/release-evidence/worker-rollback.json\n"
           ],
           "persistent_action_caches": []
         }
@@ -451,7 +451,7 @@
             }
           ],
           "retained_artifacts": [
-            "apps/clued-cloud/.sites-runtime/release-evidence/worker-recover.json"
+            "apps/whimwren-cloud/.sites-runtime/release-evidence/worker-recover.json"
           ],
           "persistent_action_caches": []
         },
@@ -1961,58 +1961,6 @@
         "ci-suites-windows-verdict": {
           "mode": "step-env",
           "purpose": "summary of the Windows suite shards (one result comparison; no checkout, no repository code)",
-          "retained_artifacts": [],
-          "persistent_action_caches": []
-        }
-      }
-    },
-    "whimwren-standard-runner-actor-qualification.yml": {
-      "jobs": {
-        "admission-gate": {
-          "mode": "job-temp",
-          "purpose": "standard-runner actor qualification; separately admitted/Owner qualified",
-          "action": "./.github/actions/ci-temporary-storage",
-          "checkout_sources": [
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "",
-              "ref": "${{ github.event.repository.default_branch }}",
-              "repository": null
-            }
-          ],
-          "retained_artifacts": [],
-          "persistent_action_caches": []
-        },
-        "qualify-company": {
-          "mode": "job-temp",
-          "purpose": "standard-runner actor qualification; separately admitted/Owner qualified",
-          "action": "./.github/actions/ci-temporary-storage",
-          "checkout_sources": [
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "",
-              "ref": "${{ github.sha }}",
-              "repository": null
-            }
-          ],
-          "retained_artifacts": [],
-          "persistent_action_caches": []
-        },
-        "qualify-home": {
-          "mode": "job-temp",
-          "purpose": "standard-runner actor qualification; separately admitted/Owner qualified",
-          "action": "./.github/actions/ci-temporary-storage",
-          "checkout_sources": [
-            {
-              "uses": "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683",
-              "if": "true",
-              "path": "",
-              "ref": "${{ github.sha }}",
-              "repository": null
-            }
-          ],
           "retained_artifacts": [],
           "persistent_action_caches": []
         }

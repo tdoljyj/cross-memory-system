@@ -50,7 +50,7 @@ permissions:
 jobs:
   admission-gate:
     name: admission-gate
-    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]
+    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal]
     timeout-minutes: 10
     permissions:
       actions: read
@@ -77,12 +77,12 @@ jobs:
         run: node scripts/ci/clued-work-admission.mjs --mode gate
 
   admit:
-    name: clued-native617-admission-dispatch
+    name: whimwren-native617-admission-dispatch
     needs: admission-gate
     if: >-
       needs.admission-gate.outputs.admitted == 'true' &&
       (github.ref == 'refs/heads/main')
-    runs-on: [self-hosted, Linux, X64, clued, trust-internal, handover-native-control-once]
+    runs-on: [self-hosted, Linux, X64, whimwren, trust-internal, handover-native-control-once]
     timeout-minutes: 5
     environment: whimwren-admission
     steps:

@@ -45,7 +45,7 @@ jobs:
       release_mode: ${{ steps.release_plan.outputs.mode }}
     defaults:
       run:
-        working-directory: apps/clued-cloud
+        working-directory: apps/whimwren-cloud
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         timeout-minutes: 3
@@ -164,7 +164,7 @@ jobs:
       issues: write
     defaults:
       run:
-        working-directory: apps/clued-cloud
+        working-directory: apps/whimwren-cloud
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         timeout-minutes: 3

@@ -13,59 +13,59 @@ const freeze=value=>{if(value&&typeof value==='object'){Object.values(value).for
 export const NON_PR_CONTROL_FILES=freeze({
   ".github/workflows/whimwren-compute-panel.yml": {
     "family": "compute_panel",
-    "workflow_blob": "55301b7a00dcd3160cd786bf517a85cdb73729fd",
-    "source_sha256": "b3817726a4ed2fbf420190fe73f5b2a2ddcca84521fb55ac0c97be255c38a496",
-    "workflow_definition_sha256": "eb5649d13cf75daa8afc5ec9da4cf4b3a69d89a228dd2ee2315929bdb498fa95",
+    "workflow_blob": "7dc5232e779cac36485c25de0d53042589eee726",
+    "source_sha256": "ed35ef99e252fe65ada7121e7975f225dc10cb5cbc6cdd22d05beba5e9700f2c",
+    "workflow_definition_sha256": "88c96a2fe1938ee7f9121468c482a6b6edd813a85179caa6d07e4b680564f71e",
     "triggers": [
       "schedule",
       "workflow_dispatch"
     ],
     "roles": {
-      "admission-gate": "a38d818cac3e095f0747700e9d206a65a395c3af97728f3230743748b548a1bd",
-      "probe-company-linux-01": "96794dc2c7b6e48f7fa7d7f62ff84b2c6f74dd3a8bed39c412f8ef2600de4c09",
-      "probe-company-linux-02": "561b704bbd0b8066d54d0fa13d089ec105e45f320157289fea31d8a8c88b9769",
-      "probe-company-linux-03": "52f75abb45e4a2cee0364ead371ec8955beb43278341c5fabdf4da8177ece149",
-      "probe-company-linux-04": "50f64197a6c55061e23063a21f2f0f4d92ad7d3af8beecda76bd76167cc5db7c",
-      "probe-company-win-01": "e9d3a88481e33b2fa7ab26fb4ccce67c87a95e70e47d4520eee3aab870e4c190",
-      "probe-home-win-01": "1c8e63c417f3c139435bbbdc9eff3007d74b162c745f5cd0c6d88a00f50c6f8c",
-      "panel": "f6dab50b88823d3dc0e6a7901024d73956582a7a422525084348f52d258b1150"
+      "admission-gate": "0cc0168ec0b27c6343dc08fd1d1ba67d9beac34ae68b6898f2f7b0592c1824a9",
+      "probe-company-linux-01": "328b1f8318a6bbce9143e9d3bb566e4be66b9bb2749651eaab653f2b756b8275",
+      "probe-company-linux-02": "5380cef3e268a08b0bd513275d51aa2433915e149025879bd8a7370ef2839237",
+      "probe-company-linux-03": "a875b9f2ce92b3aaae9f6f9ba2a69c88538c282aa343ba4d88796eb92e0e7cf1",
+      "probe-company-linux-04": "6af95d7a88608a43c9a693e0b24cc7f2260e736d523fdfd2c7a91149e6b68b79",
+      "probe-company-win-01": "1efa0178e8f4d2aa8a8a76ccf385a217deb643829a9a152696640aabc5277902",
+      "probe-home-win-01": "8c1694f6d590fe0e422050402d0a3a84643ca547a2e49811564a787c731c594f",
+      "panel": "c8e29fa2b60eb2faf30d61843174da3380653173d4d0b9aa152f77ca3f2d5e39"
     }
   },
   ".github/workflows/whimwren-native617-admission-dispatch.yml": {
     "family": "disabled_native617_dispatch",
-    "workflow_blob": "e680fa39e49324f6ba3b3a66347e596ff9f786b6",
-    "source_sha256": "be79147d0e97840313cf68c0802c24eb19d3d1b312968004838df4b5dd3cc40a",
-    "workflow_definition_sha256": "342b8141e2afc133ce321cb06b77744f2c52d738560ccd6ea54e16e49dd12218",
+    "workflow_blob": "b0c3a06ac83318d4c43f7cfd3fceb7388dc9da70",
+    "source_sha256": "55c86845ec1260feefdf82eaae869f99fafd72b1917e5099fe9bf6c58a8e7b9b",
+    "workflow_definition_sha256": "9e3c85d980460f5f9e23ba894eed37f9e9b6eeb4214823d1b45e445225f8aa54",
     "triggers": [
       "workflow_dispatch"
     ],
     "roles": {
-      "admission-gate": "a38d818cac3e095f0747700e9d206a65a395c3af97728f3230743748b548a1bd",
-      "admit": "537f1d9eeda8e9f0dc969054df504ad97bf98eba9019e616bab129d9e52f9a9c"
+      "admission-gate": "0cc0168ec0b27c6343dc08fd1d1ba67d9beac34ae68b6898f2f7b0592c1824a9",
+      "admit": "94bc87bb48d731b8180e9f5fe9b3c76e37c6170efb3d9c9ee15a6d9680320120"
     }
   },
   ".github/workflows/whimwren-runner-isolation-probe.yml": {
     "family": "runner_isolation_probe",
-    "workflow_blob": "8fd68cebdb785eab691eb2ef6b27f7afad064529",
-    "source_sha256": "0897afe4a472908668c9f8996bee32333c47db9e0d835e84f61209688faa4053",
-    "workflow_definition_sha256": "042e512fe2e778c9d166f3b6c3a016131f566a0469a5f0b9fe134d30217b2253",
+    "workflow_blob": "84747a60f69012f633141f03b14e69708f265afb",
+    "source_sha256": "ca0cd22f0824d9bcacd04f731b860b09199f5081489767767adbd99975a32cc3",
+    "workflow_definition_sha256": "19eb1cbaca31afc3ac6b04ea6711442ab25324357966bc363a237dee790247aa",
     "triggers": [
       "workflow_dispatch"
     ],
     "roles": {
-      "admission-gate": "a38d818cac3e095f0747700e9d206a65a395c3af97728f3230743748b548a1bd",
-      "leave-company-win-01": "c6324ba94180f4ce10e1e8792d3d10fd6b859cdefe76863640f24212d49e65b8",
-      "check-company-win-01": "340a36705cdb1d6b12c85367c28f7bf7367ec58ee7d592cb8ea03d4ee0311ecd",
-      "leave-home-win-01": "f70708caec0144e8ba3873d7b66b75fa03bcf9458769a921f97c4e53210660bb",
-      "check-home-win-01": "3d0e35032996d6226a4c94c1ab1a82fb8c875dac30205c0ecd6af9b1a7ff3f65",
-      "leave-company-linux-01": "e788b050f8011c46d3a1ab125e6dd3a6afcc5c6355360c285142f27f424e6768",
-      "check-company-linux-01": "190026f030fd9e496604c4e0c596c067a39d1d3b988126ee4079d35ec1749e7b",
-      "leave-company-linux-02": "beef1cb97ccf03fa38aaa40963ae0ab6a2844420c01b11ed60671e6cd25715c6",
-      "check-company-linux-02": "1bea3f3f57d43ecb18fd6231591c6bf575e816c2f0c80b448787b433e966ac59",
-      "leave-company-linux-03": "08ab7ce5c0face40989dd047c5ea453352466e38f482ba2abde599a1589f6280",
-      "check-company-linux-03": "3451a440744cad8ba57073242cbdb212a1d5c752eaf41d4063d99d5b5474c672",
-      "leave-company-linux-04": "42b0c9bd567759713130fb4effc5c56eab6651ab08deb97da3e21f8ee99a48bf",
-      "check-company-linux-04": "d2d045a9ce70da0fb308a49fcaa1d65c807975ac91c792a42dfd612a7c10b8d7"
+      "admission-gate": "0cc0168ec0b27c6343dc08fd1d1ba67d9beac34ae68b6898f2f7b0592c1824a9",
+      "leave-company-win-01": "93081b7b88147544df83e3081287de990028305f6dfa167ed423ea9f9253a57f",
+      "check-company-win-01": "cb1d2d4ccfe97abe1c7a6a66c51f5aca3e67f1ab8db8c83cf3b99213ccbbd391",
+      "leave-home-win-01": "9fc14b44d51a5e3a8119d9a3d63bf7ca55b980fa4d3343296e6114f7bd4b73bf",
+      "check-home-win-01": "258e0793fc1d07f8b4b09a1749300e1e0fd871b9113ab3779f304e5e59a27d7a",
+      "leave-company-linux-01": "ca9eb91d2af4b74f16007a8d7cfccd4b8e574afcd07e09241e95d5fdc538512a",
+      "check-company-linux-01": "dcb73bafe0ec3cf339f3efcba17c943e62335475a30342d20023d2c2fb8d306b",
+      "leave-company-linux-02": "fe14db4d77d5019053929cc35d163f039c852aa07a87037d7820fcc3e0b7f69b",
+      "check-company-linux-02": "df46245a37ed30aed20db7939939968a83d78aae15d2b207c15a26780856bec9",
+      "leave-company-linux-03": "f2c7769337c47a73c71f3fbbc8ee642f154c83711bfc270b2b015485add9bd9a",
+      "check-company-linux-03": "7d61cef0c7520d31ca6e88c8872b3aff207ac52ef30d94b88c889c2180cc1724",
+      "leave-company-linux-04": "8e5696417fb52d27c6c8015f0e648fce7c252c6d8acad9a0ea14a8100f796376",
+      "check-company-linux-04": "b5bb511d26b811086bfcacf6e5adddfa7ccd993d12311b5c0c6066f13fdc36e5"
     }
   }
 });

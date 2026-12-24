@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildRelease, sha256 } from '../build-release.mjs';
 import { collectChecks, verifyConnectRelease, PUBLIC_ORIGIN, ORIGIN, LEGACY_ORIGIN } from '../verify-production.mjs';
-import { contractVersionOf } from '../../clued-cloud/scripts/verify-served-agent-contract.mjs';
+import { contractVersionOf } from '../../whimwren-cloud/scripts/verify-served-agent-contract.mjs';
 
 const commit = 'a'.repeat(40), notBefore = Date.parse('2026-10-15T10:00:00Z');
 const contract = '# Clued Agent Contract\n\nContract version: 49\n\nContract fixture.\n';
@@ -247,7 +247,7 @@ test('Connect postflight fails with the final contract error after the new commi
 });
 
 test('Connect joins the existing main production release after its Grant and main/PDF verification', async () => {
-  const require = createRequire(new URL('../../clued-cloud/package.json', import.meta.url));
+  const require = createRequire(new URL('../../whimwren-cloud/package.json', import.meta.url));
   const { parse } = require('yaml');
   const workflowSource = await readFile(new URL('../../../.github/workflows/whimwren-cloud-production-release.yml', import.meta.url), 'utf8');
   const workflow = parse(workflowSource);
@@ -256,7 +256,7 @@ test('Connect joins the existing main production release after its Grant and mai
   assert.match(job.if, /github\.actor == github\.repository_owner/);
   assert.match(job.if, /github\.triggering_actor == github\.repository_owner/);
   assert.equal(job.environment, 'whimwren-release');
-  assert.equal(job.defaults.run['working-directory'], 'apps/clued-cloud');
+  assert.equal(job.defaults.run['working-directory'], 'apps/whimwren-cloud');
   // Task 57445713 (PLAN-57445713-cancel-grace-20261211 甲 3): a dispatched or pushed release holds the workflow's group, so
   // the rollback job after the release job is inside the lock too; a called migrate keeps the release job's own group (a
   // called workflow's top-level group is not known to hold for a call). Neither cancels a release in progress.

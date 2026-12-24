@@ -26,7 +26,7 @@ const run = (id, name, { app = APP, head = HEAD, conclusion = 'success' } = {}) 
 
 // Stage 8 also reads main's live branch rules and GitHub's test merge (phase 2, step 3a): the six checks pinned to
 // 5368905, strict on, the test merge exactly [BASE, HEAD] with HEAD's own tree.
-const SIX = ['kooyumi-work-admission', 'gitleaks', 'trivy', 'contract-placement', 'kooyumi-admission-verified', 'kooyumi-merge-slot'];
+const SIX = ['whimwren-work-admission', 'gitleaks', 'trivy', 'contract-placement', 'whimwren-admission-verified', 'whimwren-merge-slot'];
 const TREE = 'c'.repeat(40), TEST_MERGE = 'e'.repeat(40);
 const RULES = [{ type: 'pull_request', rulesetId: 24182890, parameters: { allowed_merge_methods: ['merge', 'squash', 'rebase'], required_approving_review_count: 0 } },
   { type: 'required_status_checks', rulesetId: 24182890, parameters: { strict_required_status_checks_policy: true, required_status_checks: SIX.map(context => ({ context, integration_id: APP })) } }];
@@ -66,16 +66,20 @@ async function stageOne(t, github) {
 
 // ---- the read-back (published-on-github-v2.mjs) ----
 
-test('the published names are every required check but kooyumi-work-admission, of App 5368905', () => {
+test('the published names are every required check but whimwren-work-admission, of App 5368905', () => {
   assert.equal(PUBLISHER_APP_ID, APP);
-  assert.deepEqual([...PUBLISHED_ROLE_CHECK_NAMES].sort(), Object.entries(CHECKS_V2).filter(([role]) => role !== 'work-admission').map(([, d]) => d.name).sort());
+  // Whimwren rename B7 step 3: the control pair is read under its new names only. CHECKS_V2 is the install record's mapping (still the
+  // old names, pinned by the C# boundary), so only its roles are compared; the names are the publishers' own.
+  assert.deepEqual([...PUBLISHED_ROLE_CHECK_NAMES].sort(), ['gitleaks', 'trivy', 'contract-placement', 'whimwren-admission-verified', 'whimwren-merge-slot'].sort());
+  assert.deepEqual(Object.keys(CHECKS_V2).filter(role => role !== 'work-admission').sort(),
+    ['contract-placement', 'control-admission', 'control-merge-slot', 'gitleaks', 'trivy']);
   assert.ok(Object.values(CHECKS_V2).every(d => d.appId === APP));
   assert.equal(HEAD_PUBLISHED_ON_GITHUB, 'HEAD_PUBLISHED_ON_GITHUB');
   assert.equal(ROLE_ALREADY_ON_GITHUB, 'ROLE_ALREADY_ON_GITHUB');
 });
 
 test('read-back: this App only, every run of a name (filter=all), from the narrowed read or the complete inventory', async () => {
-  const seed = [run(1, 'gitleaks', { conclusion: 'failure' }), run(2, 'gitleaks'), run(3, 'trivy', { app: OTHER_APP }), run(4, 'kooyumi-work-admission'), run(5, 'trivy', { head: 'c'.repeat(40) })];
+  const seed = [run(1, 'gitleaks', { conclusion: 'failure' }), run(2, 'gitleaks'), run(3, 'trivy', { app: OTHER_APP }), run(4, 'whimwren-work-admission'), run(5, 'trivy', { head: 'c'.repeat(40) })];
   for (const narrowed of [true, false]) {
     const github = fakeGithub(seed, { narrowed });
     assert.deepEqual((await readPublishedChecks(github, HEAD)).map(c => c.id), [1, 2, 4]);
@@ -123,8 +127,8 @@ test('stage 1: a head carrying any role or control check of this App ends before
   }
 });
 
-test('stage 1: kooyumi-work-admission of an earlier attempt and checks of other Apps do not count', async t => {
-  const github = fakeGithub([run(7, 'kooyumi-work-admission'), run(8, 'gitleaks', { app: OTHER_APP }), run(9, 'kooyumi-merge-slot', { app: OTHER_APP })], { narrowed: false });
+test('stage 1: whimwren-work-admission of an earlier attempt and checks of other Apps do not count', async t => {
+  const github = fakeGithub([run(7, 'whimwren-work-admission'), run(8, 'gitleaks', { app: OTHER_APP }), run(9, 'whimwren-merge-slot', { app: OTHER_APP })], { narrowed: false });
   const { pub, admission } = await stageOne(t, github);
   const r = await pub.publish(jobsFor(2)['work-admission']);
   assert.deepEqual([r.status, r.sideEffects], ['SETTLED', 1]);
@@ -133,13 +137,13 @@ test('stage 1: kooyumi-work-admission of an earlier attempt and checks of other 
 
 test('stage 1: the work admission of this very job (same job id and attempt) from another node stops it; that of another attempt does not', async t => {
   const job = jobsFor()['work-admission'];
-  const own = { ...run(7, 'kooyumi-work-admission'), external_id: `independent-ci:native-work-admission:v2:${job.id}:a1:c12345678:f3:e1` };
+  const own = { ...run(7, 'whimwren-work-admission'), external_id: `independent-ci:native-work-admission:v2:${job.id}:a1:c12345678:f3:e1` };
   const github = fakeGithub([own]);
   const { pub, admission } = await stageOne(t, github);
   const r = await pub.publish(job);
   // Alone (no role or control check): the run that wrote it was interrupted before any check ran (resident DESIGN §78): the
   // transient HEAD_INTERRUPTED_ON_GITHUB, so the resident's attempt 2 runs the head; this attempt's identity is never posted again.
-  assert.deepEqual([r.status, r.reason, r.publishedChecks, r.sideEffects, r.safeToRerun], ['BLOCKED', HEAD_INTERRUPTED_ON_GITHUB, ['kooyumi-work-admission'], 0, false]);
+  assert.deepEqual([r.status, r.reason, r.publishedChecks, r.sideEffects, r.safeToRerun], ['BLOCKED', HEAD_INTERRUPTED_ON_GITHUB, ['whimwren-work-admission'], 0, false]);
   assert.equal(outcomeFailureCode({ ...r, mayHavePublished: false }, 1), HEAD_INTERRUPTED_ON_GITHUB);
   assert.ok(TRANSIENT_CODES.includes(HEAD_INTERRUPTED_ON_GITHUB));
   assert.equal(admission.calls, 0);
@@ -147,7 +151,7 @@ test('stage 1: the work admission of this very job (same job id and attempt) fro
   // Beside a role check it is a head that ran: HEAD_PUBLISHED_ON_GITHUB, final, as before.
   const ran = await stageOne(t, fakeGithub([own, { ...run(8, 'gitleaks'), external_id: `independent-ci:staged:v2:${jobsFor().gitleaks.id}:a1` }]));
   const r2 = await ran.pub.publish(job);
-  assert.deepEqual([r2.status, r2.reason, r2.publishedChecks], ['BLOCKED', HEAD_PUBLISHED_ON_GITHUB, ['gitleaks', 'kooyumi-work-admission']]);
+  assert.deepEqual([r2.status, r2.reason, r2.publishedChecks], ['BLOCKED', HEAD_PUBLISHED_ON_GITHUB, ['gitleaks', 'whimwren-work-admission']]);
   assert.equal(outcomeFailureCode({ ...r2, mayHavePublished: false }, 1), HEAD_PUBLISHED_ON_GITHUB);
   // attempt 2 is another job id: attempt 1's work admission does not stop it
   const second = await stageOne(t, fakeGithub([own]));
@@ -232,17 +236,17 @@ async function controlPair(t, github) {
 }
 
 test('stage 8: a control check already on GitHub from another node ends the pair before either half is published', async t => {
-  for (const name of ['kooyumi-admission-verified', 'kooyumi-merge-slot']) {
+  for (const name of ['whimwren-admission-verified', 'whimwren-merge-slot']) {
     const github = fakeGithub([run(7, name)]);
     const { pub, pair, greenLedger } = await controlPair(t, github);
     const r = await pub.publishPair(pair, { waitUntil: Date.now() + 2 * QUEUE_POLL_MS });
     assert.deepEqual([r.status, r.reason, r.sideEffects], ['BLOCKED', ROLE_ALREADY_ON_GITHUB, 0], name);
     assert.deepEqual(greenLedger.records, [], 'refused before the green-ledger intent: nothing recorded');
-    assert.equal(r.role, name === 'kooyumi-merge-slot' ? 'control-merge-slot' : 'control-admission');
+    assert.equal(r.role, name === 'whimwren-merge-slot' ? 'control-merge-slot' : 'control-admission');
     assert.equal(github.calls.createCheck, 0);
   }
   // publishOne on its own refuses the same way.
-  const github = fakeGithub([run(7, 'kooyumi-merge-slot')]);
+  const github = fakeGithub([run(7, 'whimwren-merge-slot')]);
   const { pub, pair } = await controlPair(t, github);
   const one = await pub.publishOne(pair[1]);
   assert.deepEqual([one.status, one.reason, one.sideEffects], ['BLOCKED', ROLE_ALREADY_ON_GITHUB, 0]);
@@ -252,11 +256,11 @@ test('stage 8: one half this node published, the other already on GitHub: a clea
   const github = fakeGithub();
   const { pub, pair, journal, batchClaim } = await controlPair(t, github);
   assert.equal((await pub.publishOne(pair[0])).status, 'SETTLED');
-  github.checks.push(run(70, 'kooyumi-merge-slot'));
+  github.checks.push(run(70, 'whimwren-merge-slot'));
   const r = await pub.publishPair(pair, { waitUntil: Date.now() + 2 * QUEUE_POLL_MS });
   assert.deepEqual([r.status, r.reason, r.role, r.sideEffects, github.calls.createCheck], ['BLOCKED', ROLE_ALREADY_ON_GITHUB, 'control-merge-slot', 0, 1]);
   // A half whose write may have happened (journal sent) is never hidden behind a clean code: the existing reconciliation.
-  const g = fakeGithub([run(71, 'kooyumi-merge-slot')]);
+  const g = fakeGithub([run(71, 'whimwren-merge-slot')]);
   const u = await controlPair(t, g);
   const key = admissionEffectKeyV2('independent-control-check/2', u.pair[0], u.batchClaim, CONTROL_CHECKS_V2['control-admission']);
   await u.journal.begin(key, { note: 'a write that may have happened' });

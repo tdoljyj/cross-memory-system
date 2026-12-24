@@ -17,12 +17,12 @@ on:
         required: true
         type: choice
         options:
-          - clued-ci-company-win-01
-          - clued-ci-home-win-01
-          - clued-ci-company-linux-01
-          - clued-ci-company-linux-02
-          - clued-ci-company-linux-03
-          - clued-ci-company-linux-04
+          - whimwren-ci-company-win-01
+          - whimwren-ci-home-win-01
+          - whimwren-ci-company-linux-01
+          - whimwren-ci-company-linux-02
+          - whimwren-ci-company-linux-03
+          - whimwren-ci-company-linux-04
 
 permissions:
   contents: read
@@ -41,7 +41,7 @@ jobs:
   # Self-hosted Linux pool, pinned Node (Decision f86179b3).
   admission-gate:
     name: admission-gate
-    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal]
+    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal]
     timeout-minutes: 10
     permissions:
       actions: read
@@ -68,10 +68,10 @@ jobs:
         run: node scripts/ci/clued-work-admission.mjs --mode gate
 
   leave-company-win-01:
-    name: leave / clued-ci-company-win-01
-    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'clued-ci-company-win-01')
+    name: leave / whimwren-ci-company-win-01
+    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-win-01')
     needs: admission-gate
-    runs-on: [self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-python312, site-company]
+    runs-on: [self-hosted, Windows, X64, whimwren, pool-general, trust-internal, cap-python312, site-company]
     timeout-minutes: 10
     steps:
       - name: Leave markers (Windows)
@@ -116,10 +116,10 @@ jobs:
           Write-Output "removed what run $run left on $env:RUNNER_NAME"
 
   check-company-win-01:
-    name: check / clued-ci-company-win-01
-    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'clued-ci-company-win-01')
+    name: check / whimwren-ci-company-win-01
+    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-win-01')
     needs: [admission-gate, leave-company-win-01]
-    runs-on: [self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-python312, site-company]
+    runs-on: [self-hosted, Windows, X64, whimwren, pool-general, trust-internal, cap-python312, site-company]
     timeout-minutes: 10
     steps:
       - name: Nothing of job 1 is left (Windows)
@@ -170,10 +170,10 @@ jobs:
           Write-Output "removed what run $run left on $env:RUNNER_NAME"
 
   leave-home-win-01:
-    name: leave / clued-ci-home-win-01
-    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'clued-ci-home-win-01')
+    name: leave / whimwren-ci-home-win-01
+    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-home-win-01')
     needs: admission-gate
-    runs-on: [self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-python312, site-home]
+    runs-on: [self-hosted, Windows, X64, whimwren, pool-general, trust-internal, cap-python312, site-home]
     timeout-minutes: 10
     steps:
       - name: Leave markers (Windows)
@@ -218,10 +218,10 @@ jobs:
           Write-Output "removed what run $run left on $env:RUNNER_NAME"
 
   check-home-win-01:
-    name: check / clued-ci-home-win-01
-    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'clued-ci-home-win-01')
+    name: check / whimwren-ci-home-win-01
+    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-home-win-01')
     needs: [admission-gate, leave-home-win-01]
-    runs-on: [self-hosted, Windows, X64, clued, pool-general, trust-internal, cap-python312, site-home]
+    runs-on: [self-hosted, Windows, X64, whimwren, pool-general, trust-internal, cap-python312, site-home]
     timeout-minutes: 10
     steps:
       - name: Nothing of job 1 is left (Windows)
@@ -272,10 +272,10 @@ jobs:
           Write-Output "removed what run $run left on $env:RUNNER_NAME"
 
   leave-company-linux-01:
-    name: leave / clued-ci-company-linux-01
-    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'clued-ci-company-linux-01')
+    name: leave / whimwren-ci-company-linux-01
+    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-01')
     needs: admission-gate
-    runs-on: [self-hosted, Linux, X64, clued, trust-internal, runtime-wsl2, cap-probe-oneshot, runner-company-linux-01]
+    runs-on: [self-hosted, Linux, X64, whimwren, trust-internal, runtime-wsl2, cap-probe-oneshot, runner-company-linux-01]
     timeout-minutes: 10
     steps:
       - name: Leave markers (Linux)
@@ -317,10 +317,10 @@ jobs:
           echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
 
   check-company-linux-01:
-    name: check / clued-ci-company-linux-01
-    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'clued-ci-company-linux-01')
+    name: check / whimwren-ci-company-linux-01
+    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-01')
     needs: [admission-gate, leave-company-linux-01]
-    runs-on: [self-hosted, Linux, X64, clued, trust-internal, runtime-wsl2, cap-probe-oneshot, runner-company-linux-01]
+    runs-on: [self-hosted, Linux, X64, whimwren, trust-internal, runtime-wsl2, cap-probe-oneshot, runner-company-linux-01]
     timeout-minutes: 10
     steps:
       - name: Probe B acceptance observations (Linux)
@@ -397,10 +397,10 @@ jobs:
           echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
 
   leave-company-linux-02:
-    name: leave / clued-ci-company-linux-02
-    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'clued-ci-company-linux-02')
+    name: leave / whimwren-ci-company-linux-02
+    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-02')
     needs: admission-gate
-    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-02]
+    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-02]
     timeout-minutes: 10
     steps:
       - name: Leave markers (Linux)
@@ -442,10 +442,10 @@ jobs:
           echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
 
   check-company-linux-02:
-    name: check / clued-ci-company-linux-02
-    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'clued-ci-company-linux-02')
+    name: check / whimwren-ci-company-linux-02
+    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-02')
     needs: [admission-gate, leave-company-linux-02]
-    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-02]
+    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-02]
     timeout-minutes: 10
     steps:
       - name: Nothing of job 1 is left (Linux)
@@ -491,10 +491,10 @@ jobs:
           echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
 
   leave-company-linux-03:
-    name: leave / clued-ci-company-linux-03
-    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'clued-ci-company-linux-03')
+    name: leave / whimwren-ci-company-linux-03
+    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-03')
     needs: admission-gate
-    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-03]
+    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-03]
     timeout-minutes: 10
     steps:
       - name: Leave markers (Linux)
@@ -536,10 +536,10 @@ jobs:
           echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
 
   check-company-linux-03:
-    name: check / clued-ci-company-linux-03
-    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'clued-ci-company-linux-03')
+    name: check / whimwren-ci-company-linux-03
+    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-03')
     needs: [admission-gate, leave-company-linux-03]
-    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-03]
+    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-03]
     timeout-minutes: 10
     steps:
       - name: Nothing of job 1 is left (Linux)
@@ -585,10 +585,10 @@ jobs:
           echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
 
   leave-company-linux-04:
-    name: leave / clued-ci-company-linux-04
-    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'clued-ci-company-linux-04')
+    name: leave / whimwren-ci-company-linux-04
+    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-04')
     needs: admission-gate
-    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-04]
+    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-04]
     timeout-minutes: 10
     steps:
       - name: Leave markers (Linux)
@@ -630,10 +630,10 @@ jobs:
           echo "removed what run $GITHUB_RUN_ID left on $RUNNER_NAME"
 
   check-company-linux-04:
-    name: check / clued-ci-company-linux-04
-    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'clued-ci-company-linux-04')
+    name: check / whimwren-ci-company-linux-04
+    if: needs.admission-gate.outputs.admitted == 'true' && (inputs.slot == 'whimwren-ci-company-linux-04')
     needs: [admission-gate, leave-company-linux-04]
-    runs-on: [self-hosted, Linux, X64, clued, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-04]
+    runs-on: [self-hosted, Linux, X64, whimwren, pool-general, trust-internal, cap-docker-linux, runtime-wsl2, runner-company-linux-04]
     timeout-minutes: 10
     steps:
       - name: Nothing of job 1 is left (Linux)

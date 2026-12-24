@@ -10,12 +10,13 @@ ROOT = Path(__file__).resolve().parents[3]
 BASE = ROOT / "scripts" / "ci" / "self-hosted"
 PROFILE_PATH = BASE / "node-profiles.json"
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
-WIN_NAME = re.compile(r"^clued-ci-(home|company|other)-win-[0-9]{2}$")
-LINUX_NAME = re.compile(r"^clued-ci-(home|company|other)-linux-[0-9]{2}$")
+WIN_NAME = re.compile(r"^whimwren-ci-(home|company|other)-win-[0-9]{2}$")
+LINUX_NAME = re.compile(r"^whimwren-ci-(home|company|other)-linux-[0-9]{2}$")
 ROUTE_LABEL = re.compile(r"^runner-(home|company|other)-(win|linux)-[0-9]{2}$")
 # A bootstrap script's labels come from node-profiles.json (task 2300bcd8); a hand-written list is drift.
-# Matches "clued,pool-general", 'clued','pool-general' and the same inside a quoted array or string.
-LITERAL_LABEL_LIST = re.compile(r"""['"]?clued['"]?\s*,\s*['"]?pool-general['"]?""")
+# Matches "whimwren,pool-general", 'clued','pool-general' and the same inside a quoted array or string
+# (the brand label is whimwren; the retired clued label is still caught).
+LITERAL_LABEL_LIST = re.compile(r"""['"]?(?:whimwren|clued)['"]?\s*,\s*['"]?pool-general['"]?""")
 
 def fail(errors: list[str], message: str) -> None:
     errors.append(message)
@@ -58,6 +59,14 @@ def main() -> int:
             fail(errors, f"{name} has disk or watchdog keys the governance standard now holds: {', '.join(stale)}")
         if profile["wsl_processors"] <= 0:
             fail(errors, f"{name} processor values are invalid")
+
+    # Whimwren rename B7: every runner registers with the whimwren brand label; the retired clued label is gone.
+    for name, profile in runner_profiles.items():
+        custom = profile.get("required_custom_labels", [])
+        if "whimwren" not in custom:
+            fail(errors, f"{name} must require the whimwren label")
+        if "clued" in custom or "clued" in profile.get("optional_custom_labels", []):
+            fail(errors, f"{name} still carries the retired clued label")
 
     host_ids: set[str] = set()
     hostnames: set[str] = set()
@@ -132,7 +141,7 @@ def main() -> int:
                     fail(errors, f"{host_id}/{kind}: non-canonical route_label {route_label}")
                 elif route_label in route_labels:
                     fail(errors, f"duplicate route_label: {route_label}")
-                elif route_label.removeprefix("runner-") != runner.get("name", "").removeprefix("clued-ci-"):
+                elif route_label.removeprefix("runner-") != runner.get("name", "").removeprefix("whimwren-ci-"):
                     fail(errors, f"{host_id}/{kind}: route_label must name its own runner")
                 route_labels.add(route_label)
             name = runner.get("name", "")

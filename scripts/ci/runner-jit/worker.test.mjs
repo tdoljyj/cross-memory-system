@@ -202,7 +202,7 @@ test('⑤安装令牌只要 administration:write、范围只含本仓库；App J
 
   // 只读的 fleet：令牌只要 administration:read，回包不含任何凭据。
   const { handle, slotTable } = await worker();
-  const fleetGh = github([{ id: 1, name: LINUX, status: 'online', busy: true, ephemeral: false, labels: [{ name: 'clued' }] }]);
+  const fleetGh = github([{ id: 1, name: LINUX, status: 'online', busy: true, ephemeral: false, labels: [{ name: 'whimwren' }] }]);
   const res = await handle(new Request('https://jit.example/v1/runner/fleet'), { fetch: fleetGh.fetch, now: () => NOW, appId: APP_ID, privateKey: APP_PEM, table: slotTable(REAL) });
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { runners: [{ name: LINUX, status: 'online', busy: true, ephemeral: false }] });
@@ -213,9 +213,9 @@ test('⑥enabled=false → 404；仓库登记里只有 linux-01 启用，其余�
   const { slotTable } = await worker();
   const slots = slotTable(REAL).slots;
   assert.deepEqual([...slots.keys()].sort(), active.map(({ runner }) => runner.name).sort(), 'one slot per active runner; retired ones are not slots');
-  // 探针一次性槽：只有 clued-ci-company-linux-01 开了 JIT，其余槽逐一必须仍是未启用。
-  for (const slot of slots.values()) assert.equal(slot.enabled, slot.name === 'clued-ci-company-linux-01', slot.name);
-  assert.deepEqual([...slots.values()].filter((slot) => slot.enabled).map((slot) => slot.name), ['clued-ci-company-linux-01']);
+  // 探针一次性槽：只有 whimwren-ci-company-linux-01 开了 JIT，其余槽逐一必须仍是未启用。
+  for (const slot of slots.values()) assert.equal(slot.enabled, slot.name === 'whimwren-ci-company-linux-01', slot.name);
+  assert.deepEqual([...slots.values()].filter((slot) => slot.enabled).map((slot) => slot.name), ['whimwren-ci-company-linux-01']);
   assert.equal(REAL.runner_package.auto_update_after_registration, false);
 
   const disabled = await call(request(LINUX), { table: profiles() });
@@ -223,7 +223,7 @@ test('⑥enabled=false → 404；仓库登记里只有 linux-01 启用，其余�
   assert.deepEqual(disabled.body.codes, ['SLOT_DISABLED']);
   assert.equal(disabled.gh.calls.length, 0);
   // 真实登记里未启用的 linux-02 依旧 404，且一个 GitHub 调用都不发。
-  const real = await call(request('clued-ci-company-linux-02'), { table: REAL });
+  const real = await call(request('whimwren-ci-company-linux-02'), { table: REAL });
   assert.equal(real.status, 404);
   assert.ok(real.body.codes.includes('SLOT_DISABLED'));
   assert.equal(real.gh.calls.length, 0);

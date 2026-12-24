@@ -9,7 +9,7 @@
 //   3. one required check on S red -> one bisect, main does not move.
 // Before PR-己 the hosted entry does not exist and every case fails on its import.
 // 己′＋乙′ (PLAN-cicd-endstate-v3-20261130 §2.2): the tick is the train's only executor, acting as the executor App the caller passes
-// in, under the final rules (§1.3: the four project checks pinned to GitHub Actions and the seal kooyumi-train-landed pinned to the
+// in, under the final rules (§1.3: the four project checks pinned to GitHub Actions and the seal whimwren-train-landed pinned to the
 // executor App, which alone bypasses; the fast-forward-only guard next to it). Each entry runs under rules that name its own App. Three
 // cases fail before 己′:
 //   ① no node on duty, every heartbeat stopped: a PR past the boarding gate is still composed, and once S is green the executor App
@@ -529,7 +529,7 @@ test('戊′ ① head 上 gitleaks 红、准入绿：不进批（块 C：不写 
 });
 
 // 癸′（v3 §4.3）：脚手架删净后上车门只认 clued-boarding.yml 的作业。轻三项只在别的工作流里以 hosted- 名绿过的 head
-// （切换期脚手架的形状）不合格：缺的三项一次列全写进 kooyumi-train-status，不进批。清单里不再有脚手架作业名这一条的
+// （切换期脚手架的形状）不合格：缺的三项一次列全写进 whimwren-train-status，不进批。清单里不再有脚手架作业名这一条的
 // 修前必红判据在 scripts/ci/merge-admission-policy-file.test.mjs（读仓库现场）。
 test('癸′ 轻三项只在别的工作流里以 hosted- 名绿过：不算数，三项一次列全，不进批', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
@@ -544,9 +544,9 @@ test('癸′ 轻三项只在别的工作流里以 hosted- 名绿过：不算数�
   assert.doesNotMatch(gate.output.title, /affected-tests/);
 });
 
-// 块 C（修前必红）：上车门缺项只写进 head 上的 kooyumi-train-status，不写 PR 评论。caa4e357：确定性红（两项都未通过）写
+// 块 C（修前必红）：上车门缺项只写进 head 上的 whimwren-train-status，不写 PR 评论。caa4e357：确定性红（两项都未通过）写
 // boarding_failed（completed/failure，仍在队），不再写 boarding_wait。
-test('戊′ ② 同时缺两项：两项一次列全在 kooyumi-train-status 里、不写评论，队首留在队里（E2：不退队）', async t => {
+test('戊′ ② 同时缺两项：两项一次列全在 whimwren-train-status 里、不写评论，队首留在队里（E2：不退队）', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
   w.boarding.get(MEMBERS[0].headSha).runs = [boardingRun({ gitleaks: 'failure', trivy: 'failure' })];
@@ -601,8 +601,8 @@ test('戊′ ⑤ 受保护路径 PR、head 不含 main 尖端：进批（合成�
   assert.equal(w.effects.staging.length, 1);
 });
 
-// 块 C（修前必红）：退回只写 head 上的 kooyumi-train-status（released，写明文件），不写 PR 评论。
-test('戊′ ⑥ 同一 PR、main 上同一个受保护文件已被别人改过：合成时退回、kooyumi-train-status 写明是哪个文件、不写评论，同批其他成员同一拍内即进批', async t => {
+// 块 C（修前必红）：退回只写 head 上的 whimwren-train-status（released，写明文件），不写 PR 评论。
+test('戊′ ⑥ 同一 PR、main 上同一个受保护文件已被别人改过：合成时退回、whimwren-train-status 写明是哪个文件、不写评论，同批其他成员同一拍内即进批', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR, members: [MEMBERS[1], MEMBERS[0]], paths: { 41: [PROTECTED_FILE] }, behind: [41],
     headFiles: { 41: { [PROTECTED_FILE]: 'blob h41' } }, mainFiles: { [PROTECTED_FILE]: 'blob changed on main' } });
@@ -659,15 +659,16 @@ test('托管列车工作流：环境 whimwren-admission、检出默认分支、�
   const names = fs.readdirSync(path.join(ROOT, '.github/workflows')).filter(f => f.endsWith('.yml'))
     .map(f => fs.readFileSync(path.join(ROOT, '.github/workflows', f), 'utf8').match(/^name: (.+)$/m)?.[1]);
   // B4 批三 PR-β：三个工作流的 name 已改为新名；旧名仍留在触发名单里（GitHub 允许列出不存在的 name），到 B8 删，此刻已没有工作流叫它们。
-  const LEGACY_NAMES = ['clued-boarding', 'clued-required-tests', 'clued-required-tests-windows'];
+  // 改名 B7 第 2 步（写侧只用新名）：准入工作流已叫 whimwren-work-admission，旧名 kooyumi-work-admission 同样只留在名单里到第 3 步。
+  const LEGACY_NAMES = ['clued-boarding', 'clued-required-tests', 'clued-required-tests-windows', 'kooyumi-work-admission'];
   for (const name of listed.filter(name => !LEGACY_NAMES.includes(name))) assert.ok(names.includes(name), `${name} is no workflow's name`);
   for (const name of LEGACY_NAMES) assert.ok(!names.includes(name), `${name} is still a workflow's name after PR-beta`);
   // 戊′: the boarding gate whimwren-boarding; 癸′: the scaffold is no trigger；B4 批三：新旧 name 都列，旧名到 B8 删。
   assert.deepEqual([...HOSTED_TRAIN_TRIGGERS].sort(), ['whimwren-boarding', 'whimwren-required-tests', 'whimwren-required-tests-windows',
-    'kooyumi-work-admission', ...LEGACY_NAMES].sort());
+    'whimwren-work-admission', ...LEGACY_NAMES].sort());
   assert.doesNotMatch(text, /pull_request|inputs\./);
   // 派发可以指向任何分支：拍只在 main 上跑，代码只从默认分支来。
-  assert.match(text, /^ {2}tick:\n {4}name: clued-train-hosted\n {4}if: github\.ref == 'refs\/heads\/main'$/m);
+  assert.match(text, /^ {2}tick:\n {4}name: whimwren-train-hosted\n {4}if: github\.ref == 'refs\/heads\/main'$/m);
   // One tick at a time; a running one is never cancelled.
   assert.match(text, /^concurrency:\n {2}group: whimwren-train-hosted\n {2}cancel-in-progress: false$/m);
   // actions: write for the tick's own GITHUB_TOKEN; the rescue step also reads this workflow's own runs with it.
@@ -801,7 +802,7 @@ test('G2 一拍入口：记账的 RPC 500 或 GitHub 列运行失败，只多一
 });
 
 // PLAN-train-not-configured-20261201 §2.2, T4: in the scaffold phase main's only rules are the scaffold ruleset (27843120 as it is on
-// 2026-12-01: strict, seven hosted-* pinned to GitHub Actions and kooyumi-admission-verified pinned to the executor App, nobody
+// 2026-12-01: strict, seven hosted-* pinned to GitHub Actions and whimwren-admission-verified pinned to the executor App, nobody
 // bypassing). No ruleset carries the seal, so K/ parks before it forms anything (landing.route park, missing exactly
 // main_ruleset_unidentified). That is the train standing by until the Owner enables the final rules, not a broken train: the tick does
 // not fail and says so in one line. Any other park (the final rules without the executor App's bypass) and a
@@ -812,7 +813,7 @@ const SCAFFOLD_RULES = Object.freeze([
   { type: 'required_status_checks', rulesetId: SCAFFOLD_RS, parameters: { strict_required_status_checks_policy: true, required_status_checks: [
     ...['hosted-clued-cloud-tests', 'hosted-ci-suites', 'hosted-migration-verify', 'hosted-ci-suites-windows', 'hosted-gitleaks', 'hosted-trivy',
       'hosted-contract-placement'].map(context => ({ context, integration_id: ACTIONS })),
-    { context: 'kooyumi-admission-verified', integration_id: EXECUTOR }] } },
+    { context: 'whimwren-admission-verified', integration_id: EXECUTOR }] } },
 ]);
 
 test('T4 脚手架规则集下的一拍：park 且恰缺 main_ruleset_unidentified 判待命、不失败、有待命日志；其他 park 与无 landing 的不可读照样失败', async t => {
@@ -1176,7 +1177,7 @@ const requeueActions = ({ attempt = 1, summary = 'train_not_queued:executor_miss
     async getJson(route) {
       if (failGet) throw new Error('boom');
       if (route === '/pulls?state=open&per_page=100') return [{ number: 7, draft, head: { sha: HEAD } }];
-      if (route === `/commits/${HEAD}/check-runs?check_name=kooyumi-admission-verified&per_page=100`)
+      if (route === `/commits/${HEAD}/check-runs?check_name=whimwren-admission-verified&per_page=100`)
         return { check_runs: [{ id: 91, app: { id: EXECUTOR }, conclusion, output: { summary } }] };
       const page = requeueRunsPage(route, HEAD, runs, listing);
       if (page) return page;
@@ -1239,8 +1240,8 @@ test('C6/T1 补入队每一拍都执行：入口不再用 GITHUB_EVENT_NAME 判�
 });
 
 // S8 第 3 条（PLAN-train-queue-chain-20261202 §5 S8#3）：work_pending 的 held 放进 facts。块 C（修前必红）：认领到期不在 PR 上
-// 留言，只写 head 上的 kooyumi-train-status（boarding_wait，写明“认领将在 <北京时间> 到硬期限”）。
-test('S8 held 写进 facts；认领到期只写 kooyumi-train-status（北京时间硬期限），不在 PR 上留言', async t => {
+// 留言，只写 head 上的 whimwren-train-status（boarding_wait，写明“认领将在 <北京时间> 到硬期限”）。
+test('S8 held 写进 facts；认领到期只写 whimwren-train-status（北京时间硬期限），不在 PR 上留言', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const head = sha('held head');
   const w = world({ held: [{ pr: 7, headSha: head, hardDeadlineAt: '2026-12-02T15:06:44Z' }] });
@@ -2016,7 +2017,7 @@ test('名次 ② batch_reserve 被拒：本拍只走 1 步，带 TRAIN_BATCH_RES
 
 // 修前红（§3.3）：过了门却没进批的成员（这里 batch_reserve 被拒），上一条 boarding_wait 一直不刷新——入口只传 lines 非空的门结论，
 // 状态计划对“只在队、上一条 boarding_wait”的成员一律跳过。
-test('名次 ③ 上一拍等上车门、本拍过门但没进批：kooyumi-train-status 从 boarding_wait 刷成 queued；仍在等的不改', async t => {
+test('名次 ③ 上一拍等上车门、本拍过门但没进批：whimwren-train-status 从 boarding_wait 刷成 queued；仍在等的不改', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR });
   for (const m of MEMBERS) w.boarding.get(m.headSha).runs = [boardingRun({ gitleaks: 'pending' })];
@@ -2039,7 +2040,7 @@ test('E2 ③ hostedBoardMember 遇红返回 ready:false 不退队，缺项随 li
   const boardingList = [{ check: 'gitleaks', workflow: BOARDING_WF, job: 'gitleaks', app: ACTIONS }];
   const github = {
     readHeadWorkflowJobs: async () => ({ complete: true, runs: { [BOARDING_WF]: boardingRun({ gitleaks: 'failure' }) } }),
-    readChecks: async () => ({ complete: true, checks: [{ id: 91, name: 'kooyumi-admission-verified', head_sha: head,
+    readChecks: async () => ({ complete: true, checks: [{ id: 91, name: 'whimwren-admission-verified', head_sha: head,
       app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }] }),
   };
   const gate = await hostedBoardMember({ github, boarding: boardingList, executorAppId: EXECUTOR,
@@ -2061,7 +2062,7 @@ const t7Run = (verdicts, runId = 47323013285, attempt = 1) => ({ event: 'pull_re
 const t7Verdict = ({ runs, checks = [], pull = {}, admission = 'success' } = {}) => hostedEntry.boardingVerdict({ boarding: t7Boarding, runs,
   executorAppId: EXECUTOR,
   checks: admission === null ? checks
-    : [{ id: 91, name: 'kooyumi-admission-verified', head_sha: T7_HEAD, app: { id: EXECUTOR }, status: 'completed', conclusion: admission }, ...checks],
+    : [{ id: 91, name: 'whimwren-admission-verified', head_sha: T7_HEAD, app: { id: EXECUTOR }, status: 'completed', conclusion: admission }, ...checks],
   pull: { state: 'open', draft: false, head: { sha: T7_HEAD }, ...pull } });
 
 test('T7 ① failure、cancelled、timed_out 三种都进 red，lines 文案带结论', () => {
@@ -2076,7 +2077,7 @@ test('T7 ① failure、cancelled、timed_out 三种都进 red，lines 文案带�
 
 test('T7 ② 准入未通过只进 lines 不进 red', () => {
   const verdict = t7Verdict({ runs: { [BOARDING_WF]: t7Run({}) }, admission: 'failure' });
-  assert.deepEqual(verdict.lines, ['准入（kooyumi-admission-verified）未通过']);
+  assert.deepEqual(verdict.lines, ['准入（whimwren-admission-verified）未通过']);
   assert.equal(verdict.failed, true);
   assert.deepEqual(verdict.red, []);
 });
@@ -2110,7 +2111,7 @@ const pRun = (states, attempt = 1) => ({ event: 'pull_request', runNumber: 1, ru
   jobs: [['gitleaks', 'success'], ...Object.entries(states)].map(([name, st], i) => ({ name, id: 500 + i,
     url: `https://github.com/${REPO}/actions/runs/${P_RUN}/attempts/${attempt}/job/${500 + i}`,
     status: st === 'pending' ? 'in_progress' : 'completed', conclusion: st === 'pending' ? null : st })) });
-const pChecks = [{ id: 91, name: 'kooyumi-admission-verified', head_sha: T7_HEAD, app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }];
+const pChecks = [{ id: 91, name: 'whimwren-admission-verified', head_sha: T7_HEAD, app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }];
 const pVerdict = (run, boarding = pEntries) => hostedEntry.boardingVerdict({ boarding, runs: { [BOARDING_WF]: run }, executorAppId: EXECUTOR,
   checks: pChecks, pull: { state: 'open', draft: false, head: { sha: T7_HEAD } } });
 
@@ -2219,7 +2220,7 @@ test('9fa79920 ⑪ 聚合作业缺席且条目不带 parts（gitleaks 缺作业�
   assert.ok(v.lines.some(line => /gitleaks 缺失/.test(line)), JSON.stringify(v.lines));
 });
 
-// T5（任务 caa4e357，设计 §3.1 T5）端到端：上车门判红时 head 上的 kooyumi-train-status 写 completed/failure（boarding_failed，
+// T5（任务 caa4e357，设计 §3.1 T5）端到端：上车门判红时 head 上的 whimwren-train-status 写 completed/failure（boarding_failed，
 // 成员留队），重跑未完成写新的 queued“未完成”，转绿照常组批，读不全不写。运行取 clued-boarding 的第 1 / 2 次尝试
 // （runId 47323013285，#1514 现场的形状：affected-part-6 与 affected-tests 失败）。
 const T5_RUN = 47323013285;
@@ -2234,7 +2235,7 @@ const t5World = () => {
   return w;
 };
 
-test('T5 ① 上车门红：head 上 kooyumi-train-status 写 completed/failure，成员仍在队，无 merge_slot_return / batch_cleanup', async t => {
+test('T5 ① 上车门红：head 上 whimwren-train-status 写 completed/failure，成员仍在队，无 merge_slot_return / batch_cleanup', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = t5World();
   const before = w.log.length;
@@ -2303,7 +2304,7 @@ test('T1 workflow_run 触发的一拍（非定时）也对 train_not_queued 发�
   const actions = {
     async getJson(route) {
       if (route === '/pulls?state=open&per_page=100') return [{ number: 7, draft: false, head: { sha: HEAD } }];
-      if (route === `/commits/${HEAD}/check-runs?check_name=kooyumi-admission-verified&per_page=100`)
+      if (route === `/commits/${HEAD}/check-runs?check_name=whimwren-admission-verified&per_page=100`)
         return { check_runs: [{ id: 91, app: { id: EXECUTOR }, conclusion: 'failure', output: { summary: 'train_not_queued:executor_missing' } }] };
       const page = requeueRunsPage(route, HEAD, [{ id: 555, status: 'completed', conclusion: 'failure', run_attempt: 1 }]);
       if (page) return page;
@@ -2358,8 +2359,8 @@ test('C1-b 一拍内循环：队里没有 PR 时只走 1 步', async t => {
 });
 
 // 块 C（PLAN-train-f-leftovers-20261203 项 C，修前必红）：两条退回路（受保护文件漂移、合成冲突）不再写退回评论，只写 head 上的
-// kooyumi-train-status（released / FRONT_NEEDS_MAIN_MERGE）；拍输出不再有 commentFailures。
-test('块 C 受保护文件漂移退回：只写 kooyumi-train-status（released），不写评论', async t => {
+// whimwren-train-status（released / FRONT_NEEDS_MAIN_MERGE）；拍输出不再有 commentFailures。
+test('块 C 受保护文件漂移退回：只写 whimwren-train-status（released），不写评论', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR, members: [MEMBERS[0]], paths: { 41: [PROTECTED_FILE] },
     headFiles: { 41: { [PROTECTED_FILE]: 'blob h41' } }, mainFiles: { [PROTECTED_FILE]: 'blob changed on main' } });
@@ -2371,7 +2372,7 @@ test('块 C 受保护文件漂移退回：只写 kooyumi-train-status（released
   assert.equal(result.commentFailures, undefined, JSON.stringify(result.commentFailures));
 });
 
-test('块 C 合成冲突退回：只写 kooyumi-train-status（released），不写评论', async t => {
+test('块 C 合成冲突退回：只写 whimwren-train-status（released），不写评论', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const w = world({ app: EXECUTOR, members: [MEMBERS[0]] });
   w.landing.mergeIntoBatchTmp = async () => ({ status: 409 });
@@ -2398,7 +2399,7 @@ test('C2-c 受保护文件漂移退回：batch_cleanup 入参带 changedFiles（
 
 
 // 块 V1（任务 ab7ceb75，D:/w/tmp/PLAN-train-verdict-on-pr-20261203.md §2、§4 V1 行）：列车执行者每拍末按服务端状态对账，在每个成员
-// 的 PR head 上维护一条检查 kooyumi-train-status（App 5164952）。六条修前必红：
+// 的 PR head 上维护一条检查 whimwren-train-status（App 5164952）。六条修前必红：
 //   ① 单成员批重跑后仍红：head 上 completed/failure，带失败作业链接和作者下一步；
 //   ② 两成员批红：两个 head 都是 bisecting（带父批的失败作业）；之后好的 landed、坏的 released；
 //   ③ 未定作废：requeued；
@@ -2428,7 +2429,7 @@ test('V1 ① 单成员批重跑后仍红：head 上 completed/failure，带失�
   await hostedTick(w, [], V1(w));
   assert.deepEqual(w.effects.kicked, [m.pr]);
   const check = w.statusOf(m.pr, m.headSha);
-  assert.equal(check?.name, 'kooyumi-train-status');
+  assert.equal(check?.name, 'whimwren-train-status');
   assert.equal(check.external_id, `clued-train:v1:pr:${m.pr}:head:${m.headSha}`);
   assert.deepEqual([check.status, check.conclusion], ['completed', 'failure'], JSON.stringify(check));
   assert.equal(check.json.state, 'released');
@@ -2737,7 +2738,7 @@ test('项 A 一次 runSharedTrain 内前批结清后，同一次调用发出 bat
 });
 
 // 块 A（任务 3f4ec419，D:/w/tmp/PLAN-train-drift-automerge-20261203.md §2；框架修订 17）：受保护文件漂移退回（FRONT_NEEDS_MAIN_MERGE）
-// 后，列车在同一拍用执行者 App 对该 PR 调 update-branch，核对合并提交，发 kooyumi-main-merge 证明；之后准入、授权沿用、入队走
+// 后，列车在同一拍用执行者 App 对该 PR 调 update-branch，核对合并提交，发 whimwren-main-merge 证明；之后准入、授权沿用、入队走
 // 现有链路，全程没有 agent 的动作。带起模块是真实的（scripts/ci/clued-train-bring-up.mjs），跑在 train-world 的假 GitHub 上。
 //   A① 漂移退回后同一拍发 update-branch（expected_head_sha = 旧 head），新 head 上发证明（external_id main-merge:1:<pr>:<旧 head>:<main>）；
 //   A② 新 head 的父不是 [旧 head, main]，或不是 GitHub 签名：不发证明，写明原因；
@@ -2746,20 +2747,20 @@ test('项 A 一次 runSharedTrain 内前批结清后，同一次调用发出 bat
 //   A⑤ 端到端：两个 PR 改同一受保护文件，先者落地、后者漂移，自动出新 head、沿用授权入队、下一批落地；
 //   A⑥ 防误伤（修前修后都绿）：合成冲突退回不调 update-branch；带起失败不影响同拍其他成员和下一批组批。
 // 修前：入口不认 bringUp 端口，漂移退回后没有任何 update-branch 调用，下一步仍是“合入 main 后推新提交”，后者停在 released。
-// 并入块 C（不写 PR 评论）之后：带起结论不写评论，写在退回成员旧 head 上的 kooyumi-train-status（下一步，releaseNote 读它的 summary）；
+// 并入块 C（不写 PR 评论）之后：带起结论不写评论，写在退回成员旧 head 上的 whimwren-train-status（下一步，releaseNote 读它的 summary）；
 // 原来对退回评论的断言逐条改成对这条检查的同等断言，另加“不写 PR 评论”。带起的触发点改挂在合成后漂移退回的 batch_cleanup
 // （FRONT_NEEDS_MAIN_MERGE 带被挡成员与 changedFiles）上，叠批块 1 的合成前漂移预判退回同样带起（A⑧）；合成冲突退回不带起。
 const driftWorld = (extra = {}) => world({ app: EXECUTOR, members: [MEMBERS[0]], paths: { 41: [PROTECTED_FILE] },
   headFiles: { 41: { [PROTECTED_FILE]: 'blob h41' } }, mainFiles: { [PROTECTED_FILE]: 'blob changed on main' }, ...extra });
 const driftTick = (w, extra = {}) => hostedTick(w, [], { layerOfPaths: layerByPath, bringUp: w.bringUp, full: true, ...V1(w), ...extra });
-// 退回成员旧 head 上 kooyumi-train-status 的 summary（现在、受保护文件、下一步）；块 C 之后带起结论只写在这里。
+// 退回成员旧 head 上 whimwren-train-status 的 summary（现在、受保护文件、下一步）；块 C 之后带起结论只写在这里。
 const releaseNote = (w, pr, headSha = MEMBERS.find(m => m.pr === pr).headSha) => {
   const check = w.statusOf(pr, headSha);
   assert.deepEqual([check?.json.state, check?.json.reason], ['released', 'FRONT_NEEDS_MAIN_MERGE'], JSON.stringify(check));
   return check.output.summary;
 };
 
-test('A① 漂移退回后同一拍：update-branch（expected_head_sha = 旧 head），新 head 上发 kooyumi-main-merge 证明', async t => {
+test('A① 漂移退回后同一拍：update-branch（expected_head_sha = 旧 head），新 head 上发 whimwren-main-merge 证明', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const [m] = MEMBERS;
   const w = driftWorld();
@@ -2770,7 +2771,7 @@ test('A① 漂移退回后同一拍：update-branch（expected_head_sha = 旧 he
   assert.notEqual(merged, m.headSha);
   assert.deepEqual(w.commits.get(merged).parents, [m.headSha, T]);
   assert.deepEqual(w.bringUps.checks.map(c => [c.name, c.head_sha, c.status, c.conclusion, c.external_id, c.app.id]),
-    [['kooyumi-main-merge', merged, 'completed', 'success', `main-merge:1:${m.pr}:${m.headSha}:${T}`, EXECUTOR]]);
+    [['whimwren-main-merge', merged, 'completed', 'success', `main-merge:1:${m.pr}:${m.headSha}:${T}`, EXECUTOR]]);
   assert.deepEqual(result.bringUps, [{ pr: m.pr, headSha: m.headSha, result: 'merged', mergedHeadSha: merged }], JSON.stringify(result.bringUps));
   assert.equal(hostedEntry.hostedTickFailure(result), null, JSON.stringify(result));
   assert.match(releaseNote(w, m.pr), new RegExp(`已自动把 main 合入本 PR：新 head ${merged.slice(0, 12)}`));
@@ -2819,7 +2820,7 @@ test('A③ update-branch 返回 422 或 403：拍不红，成员仍是 released�
   }
 });
 
-// 准入重跑的假 Actions 端口：一个开着的 PR，head 上最新一条准入检查失败（不是 train_not_queued），以及 head 上的 kooyumi-main-merge。
+// 准入重跑的假 Actions 端口：一个开着的 PR，head 上最新一条准入检查失败（不是 train_not_queued），以及 head 上的 whimwren-main-merge。
 // finishedAgo：那次准入运行结束到现在的分钟数（updated_at；时钟是 NOW）。
 const proofRequeue = ({ attempt = 1, finishedAgo = 0, proofs = [{ id: 71, app: { id: EXECUTOR }, status: 'completed', conclusion: 'success' }],
   admission = { conclusion: 'failure', summary: 'head_authorization_required' } } = {}) => {
@@ -2828,10 +2829,11 @@ const proofRequeue = ({ attempt = 1, finishedAgo = 0, proofs = [{ id: 71, app: {
   const actions = {
     async getJson(route) {
       if (route === '/pulls?state=open&per_page=100') return [{ number: 7, draft: false, head: { sha: HEAD } }];
-      if (route === `/commits/${HEAD}/check-runs?check_name=kooyumi-admission-verified&per_page=100`)
+      if (route === `/commits/${HEAD}/check-runs?check_name=whimwren-admission-verified&per_page=100`)
         return { check_runs: [{ id: 91, app: { id: EXECUTOR }, conclusion: admission.conclusion, output: { summary: admission.summary } }] };
-      if (route === `/commits/${HEAD}/check-runs?check_name=kooyumi-main-merge&per_page=100`)
-        return { check_runs: proofs.map(proof => ({ name: 'kooyumi-main-merge', head_sha: HEAD, ...proof })) };
+      // 改名 B7 第 3 步：带起证明只读新名 whimwren-main-merge。
+      if (route === `/commits/${HEAD}/check-runs?check_name=whimwren-main-merge&per_page=100`)
+        return { check_runs: proofs.map(proof => ({ name: 'whimwren-main-merge', head_sha: HEAD, ...proof })) };
       const page = requeueRunsPage(route, HEAD, [{ id: 555, status: 'completed', conclusion: 'failure', run_attempt: attempt,
         updated_at: iso(NOW - finishedAgo * 60_000) }]);
       if (page) return page;
@@ -2844,7 +2846,7 @@ const proofRequeue = ({ attempt = 1, finishedAgo = 0, proofs = [{ id: 71, app: {
 
 // 节奏与 train_not_queued 相同（#1493 requeueDue）：前 2 次即刻；第 3 次起按 10→60 分钟指数退避，之后每小时一次，直到 PR 关掉或
 // head 换了（有证明而准入一直失败的 head，如 Grant 被拒、认领已失效，每小时重跑一次准入）。
-test('A④ 准入先于证明失败：head 上有执行者 App 的 kooyumi-main-merge 成功时，hostedRequeue 重跑该 head 的准入，退避同 #1493', async () => {
+test('A④ 准入先于证明失败：head 上有执行者 App 的 whimwren-main-merge 成功时，hostedRequeue 重跑该 head 的准入，退避同 #1493', async () => {
   const at = { clock: () => NOW, log: () => {} };
   const one = proofRequeue();
   await hostedEntry.hostedRequeue({ actions: one.actions, ...at });
@@ -2925,7 +2927,7 @@ test('A⑥ 防误伤：合成冲突退回不调 update-branch；带起失败不�
 // 块 A 返修（独审）：漂移退回的 batch_cleanup 被服务端接受之后，runTrain 后面再抛错（下一条服务端命令、读 GitHub），带起也必须跑到：
 // 成员此时已是 released，下一拍不会再检测到漂移。修前红：带起写在 runTrain 正常返回之后，一抛就跳过（没有 update-branch、没有证明）。
 // 修后：先带起，再照常抛出，这一拍照旧红；带起结论挂在抛出的错误上（bringUps），入口的拒绝分支把它打进本拍日志；旧 head 上的
-// kooyumi-train-status 由下一拍按 settled 补写，补写时读证明还原带起结论（A⑨；块 C 之后没有退回评论可改）。
+// whimwren-train-status 由下一拍按 settled 补写，补写时读证明还原带起结论（A⑨；块 C 之后没有退回评论可改）。
 test('A⑦ 漂移退回被接受后 runTrain 抛错：仍带起一次、发证明、结论随抛出的错误带出，这一拍照常抛出', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const [m] = MEMBERS;
@@ -2948,7 +2950,7 @@ test('A⑦ 漂移退回被接受后 runTrain 抛错：仍带起一次、发证�
   const merged = w.headOf(m.pr);
   assert.notEqual(merged, m.headSha);
   assert.deepEqual(w.bringUps.checks.map(c => [c.name, c.head_sha, c.external_id]),
-    [['kooyumi-main-merge', merged, `main-merge:1:${m.pr}:${m.headSha}:${T}`]]);
+    [['whimwren-main-merge', merged, `main-merge:1:${m.pr}:${m.headSha}:${T}`]]);
   assert.deepEqual(thrown.bringUps, [{ pr: m.pr, headSha: m.headSha, result: 'merged', mergedHeadSha: merged }], JSON.stringify(thrown.bringUps));
 });
 
@@ -2975,7 +2977,7 @@ test('A⑧ 有批在跑时块 1 预判退回（受保护文件漂移）：同一
   assert.notEqual(merged, b.headSha);
   assert.deepEqual(w.commits.get(merged).parents, [b.headSha, T]);
   assert.deepEqual(w.bringUps.checks.map(c => [c.name, c.head_sha, c.status, c.conclusion, c.external_id, c.app.id]),
-    [['kooyumi-main-merge', merged, 'completed', 'success', `main-merge:1:${b.pr}:${b.headSha}:${T}`, EXECUTOR]]);
+    [['whimwren-main-merge', merged, 'completed', 'success', `main-merge:1:${b.pr}:${b.headSha}:${T}`, EXECUTOR]]);
   assert.deepEqual(result.bringUps, [{ pr: b.pr, headSha: b.headSha, result: 'merged', mergedHeadSha: merged }], JSON.stringify(result.bringUps));
   assert.equal(hostedEntry.hostedTickFailure(result), null, JSON.stringify(result));
   const note = releaseNote(w, b.pr);
@@ -2986,7 +2988,7 @@ test('A⑧ 有批在跑时块 1 预判退回（受保护文件漂移）：同一
 });
 
 // 块 A 独审返修 2：漂移退回并带起的那一拍写检查失败（或 runTrain 抛错、对账整段跳过），下一拍按 settled 补写（块 V2）。补写的退回事件
-// 要还原带起结论：读一次 PR，head 已换、新 head 上有执行者 App 的 kooyumi-main-merge 成功（external_id 的 from 等于旧 head），就是
+// 要还原带起结论：读一次 PR，head 已换、新 head 上有执行者 App 的 whimwren-main-merge 成功（external_id 的 from 等于旧 head），就是
 // 已带起。修前红：settledEvent 不带带起结论，补写出来的下一步是相反的“合入 main 后推新提交”，且之后不再改。
 test('A⑨ 漂移退回并带起那一拍写检查失败：下一拍补写的下一步是“已自动把 main 合入”，内容与当拍应写的一致', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });

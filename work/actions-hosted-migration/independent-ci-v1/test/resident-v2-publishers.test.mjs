@@ -136,7 +136,7 @@ const blocked = reason => ({ contract: 'clued.independent-ci.full-admission/2', 
 
 // Phase 2, step 3a: main's live branch rules and GitHub's test merge of the PR. By default the six checks are pinned to
 // 5368905, strict is on, and the test merge is exactly [BASE, HEAD] with HEAD's own tree (HEAD contains BASE).
-const SIX = ['kooyumi-work-admission', 'gitleaks', 'trivy', 'contract-placement', 'kooyumi-admission-verified', 'kooyumi-merge-slot'];
+const SIX = ['whimwren-work-admission', 'gitleaks', 'trivy', 'contract-placement', 'whimwren-admission-verified', 'whimwren-merge-slot'];
 const TREE = 'c'.repeat(40), TEST_MERGE = 'd'.repeat(40), LANDED = 'e'.repeat(40);
 const branchRules = ({ strict = true, pinned = 5368905, methods = ['merge', 'squash', 'rebase'], names = SIX } = {}) => [
   { type: 'deletion', rulesetId: 24182890, parameters: null },
@@ -160,7 +160,7 @@ function fakeGithub(o = {}) {
 }
 // GitHub's auto-merge, a moment after the merge-slot green: the PR is merged as `landed` (parents and tree).
 const autoMergeOnGreen = (github, landed = { sha: LANDED, tree: TREE, parents: [BASE, HEAD] }) => {
-  github.state.onCreate = c => { if (c.name === 'kooyumi-merge-slot') { github.state.pull = { state: 'closed', merged: true, mergeable: null, merge_commit_sha: landed.sha }; github.state.commits[landed.sha] = landed; } };
+  github.state.onCreate = c => { if (c.name === 'whimwren-merge-slot') { github.state.pull = { state: 'closed', merged: true, mergeable: null, merge_commit_sha: landed.sha }; github.state.commits[landed.sha] = landed; } };
 };
 // A green ledger in memory (green-ledger.mjs has its own test); `fail` makes the intent unrecordable.
 const memoryLedger = ({ fail = false } = {}) => ({ records: [], async append(r) { if (fail) throw Object.assign(new Error('EACCES'), { code: 'EACCES' }); this.records.push(structuredClone({ phase: r.phase, headSha: r.job.headSha, checkRunId: r.checkRunId, testTree: r.testTree, detail: r.detail })); } });
@@ -228,7 +228,7 @@ const mergeOnAdmission = (github, { landed = { sha: LANDED, tree: TREE, parents:
   github.revokes = 0;
   const revoke = github.revokeCheck.bind(github);
   github.revokeCheck = async (...a) => { github.revokes++; return revoke(...a); };
-  github.state.onCreate = c => { if (c.name !== 'kooyumi-work-admission') return; github.state.pull = pull; if (landed) github.state.commits[landed.sha] = landed; if (prHead) github.state.prHead = prHead; };
+  github.state.onCreate = c => { if (c.name !== 'whimwren-work-admission') return; github.state.pull = pull; if (landed) github.state.commits[landed.sha] = landed; if (prHead) github.state.prHead = prHead; };
   return github;
 };
 // One stage-1 publication with that GitHub; Native admits the open PR and rejects it once it is not open any more (the field's
@@ -251,7 +251,7 @@ test('work admission v2 (#1239 replay): a PR GitHub merged at this head right af
   for (const nativeSeesClose of [true, false]) {
     const m = await admissionRun(t, mergeOnAdmission(fakeGithub()), { nativeSeesClose });
     assert.deepEqual([m.r.status, m.r.settledMerged, m.r.sideEffects, m.r.reason], ['SETTLED', true, 1, undefined], JSON.stringify(m.r));
-    assert.deepEqual(m.github.checks.map(x => [x.name, x.conclusion]), [['kooyumi-work-admission', 'success']]);
+    assert.deepEqual(m.github.checks.map(x => [x.name, x.conclusion]), [['whimwren-work-admission', 'success']]);
     assert.equal(m.github.revokes, 0, 'no withdrawal is ever sent');
     assert.deepEqual([m.effect.state, m.effect.details.settledMerged, m.effect.details.checkRunId], ['settled', LANDED, m.github.checks[0].id]);
   }
@@ -275,7 +275,7 @@ test('work admission v2: a PR that is not merged at this head on this base still
   // on an unconfirmed check
   const unread = mergeOnAdmission(fakeGithub());
   const merge = unread.state.onCreate;
-  unread.state.onCreate = c => { merge(c); if (c.name === 'kooyumi-work-admission') unread.checks.push({ ...structuredClone(c), id: c.id + 50 }); };
+  unread.state.onCreate = c => { merge(c); if (c.name === 'whimwren-work-admission') unread.checks.push({ ...structuredClone(c), id: c.id + 50 }); };
   const z = await admissionRun(t, unread);
   assert.notEqual(z.r.status, 'SETTLED', JSON.stringify(z.r));
   assert.equal(z.r.settledMerged, undefined);
@@ -395,7 +395,7 @@ test('control pair v2 (S8): read-only queue wait, then exactly two publications'
   const r = await pub.publishPair([jobs['control-admission'], jobs['control-merge-slot']], { waitUntil: time + 10 * QUEUE_POLL_MS });
   assert.equal(r.status, 'SETTLED');
   assert.equal(sleeps, 2);
-  assert.deepEqual(github.checks.map(x => x.name), ['kooyumi-admission-verified', 'kooyumi-merge-slot']);
+  assert.deepEqual(github.checks.map(x => x.name), ['whimwren-admission-verified', 'whimwren-merge-slot']);
 });
 
 test('control pair v2 (S8): real full admission recognizes a multi-PR Native head and refuses nonmembers before publication', async t => {
@@ -445,7 +445,7 @@ test('control pair v2 (S8): real full admission recognizes a multi-PR Native hea
     assert.ok(evaluations > 0, 'the actual full-admission evaluator path ran: ' + JSON.stringify(result));
     if (ready) {
       assert.equal(result.status, 'SETTLED', label + ': ' + JSON.stringify(result));
-      assert.deepEqual(github.checks.map(check => check.name), ['kooyumi-admission-verified', 'kooyumi-merge-slot']);
+      assert.deepEqual(github.checks.map(check => check.name), ['whimwren-admission-verified', 'whimwren-merge-slot']);
     } else {
       assert.deepEqual([result.status, result.reason, result.sideEffects, github.checks.length], ['BLOCKED', 'RESIDENT_QUEUE_HEAD_NOT_REACHED', 0, 0], label);
     }
@@ -712,16 +712,16 @@ test('control pair v2 (step 3a): live branch rules decide before anything is wri
   // the rules as they are today (strict on, all six pinned): the pair is written
   const ok = await pairRun(t);
   assert.equal(ok.r.status, 'SETTLED');
-  assert.deepEqual(ok.github.checks.map(x => [x.name, x.conclusion]), [['kooyumi-admission-verified', 'success'], ['kooyumi-merge-slot', 'success']]);
+  assert.deepEqual(ok.github.checks.map(x => [x.name, x.conclusion]), [['whimwren-admission-verified', 'success'], ['whimwren-merge-slot', 'success']]);
 });
 
-// Task 04f9b91b: in S7 #292 is enabled again next to the scaffold ruleset, which pins kooyumi-admission-verified to App 5164952 as
+// Task 04f9b91b: in S7 #292 is enabled again next to the scaffold ruleset, which pins whimwren-admission-verified to App 5164952 as
 // well. One more requirement, not another pin of this App's check: stage 8 writes the pair (must-red 4). The scaffold alone still
 // parks (S5, S6: no green, as designed).
 test('control pair v2: S7 rules (#292 and the scaffold ruleset) write the pair; the scaffold alone parks', async t => {
   const s7 = await pairRun(t, { github: fakeGithub({ rules: s7Rules() }) });
   assert.equal(s7.r.status, 'SETTLED', s7.r.reason);
-  assert.deepEqual(s7.github.checks.map(x => [x.name, x.conclusion]), [['kooyumi-admission-verified', 'success'], ['kooyumi-merge-slot', 'success']]);
+  assert.deepEqual(s7.github.checks.map(x => [x.name, x.conclusion]), [['whimwren-admission-verified', 'success'], ['whimwren-merge-slot', 'success']]);
   const s5 = await pairRun(t, { github: fakeGithub({ rules: scaffoldRules() }) });
   assert.deepEqual([s5.r.status, s5.r.reason, s5.r.sideEffects, s5.github.checks.length], ['BLOCKED', 'RULESET_UNREADABLE', 0, 0]);
 });
@@ -768,7 +768,7 @@ test('control pair v2 (step 3a): the test merge must be exactly [T, H] with the 
 test('control pair v2 (step 3a): the merge-slot green is ledgered before the pair; no ledger, no green', async t => {
   const ok = await pairRun(t);
   assert.deepEqual(ok.greenLedger.records.map(r => [r.phase, r.headSha, r.testTree]), [['intent', HEAD, TREE], ['posted', HEAD, TREE], ['settled', HEAD, TREE]]);
-  const slot = ok.github.checks.find(x => x.name === 'kooyumi-merge-slot');
+  const slot = ok.github.checks.find(x => x.name === 'whimwren-merge-slot');
   assert.deepEqual(ok.greenLedger.records.slice(1).map(r => r.checkRunId), [slot.id, slot.id]);
   assert.equal(ok.greenLedger.records[0].checkRunId, null);
   const none = await pairRun(t, { greenLedger: memoryLedger({ fail: true }) });
@@ -793,7 +793,7 @@ test('control pair v2 (step 3a): a PR GitHub merged as tested right after the gr
   const github = fakeGithub(); autoMergeOnGreen(github);
   const m = await pairRun(t, { github });
   assert.deepEqual([m.r.status, m.r.results[1].settledMerged, m.r.sideEffects], ['SETTLED', true, 2]);
-  assert.deepEqual(m.github.checks.map(x => [x.name, x.conclusion]), [['kooyumi-admission-verified', 'success'], ['kooyumi-merge-slot', 'success']]);
+  assert.deepEqual(m.github.checks.map(x => [x.name, x.conclusion]), [['whimwren-admission-verified', 'success'], ['whimwren-merge-slot', 'success']]);
   assert.deepEqual(m.greenLedger.records.map(r => r.phase), ['intent', 'posted', 'merged']);
   assert.equal(m.greenLedger.records[2].detail, LANDED);
   const settled = await m.journal.read(m.r.results[1].effectKey);
@@ -804,7 +804,7 @@ test('control pair v2 (step 3a): a PR GitHub merged as tested right after the gr
     const g = fakeGithub(); autoMergeOnGreen(g, landed);
     const x = await pairRun(t, { github: g });
     assert.equal(x.r.status, 'REVOKED');
-    assert.equal(x.github.checks.find(c => c.name === 'kooyumi-merge-slot').conclusion, 'failure');
+    assert.equal(x.github.checks.find(c => c.name === 'whimwren-merge-slot').conclusion, 'failure');
     assert.deepEqual(x.greenLedger.records.map(r => r.phase), ['intent', 'posted', 'revoked']);
   }
   // the same when the after-write boundary still answered (it read before the merge) and only GitHub's own answer
@@ -814,12 +814,12 @@ test('control pair v2 (step 3a): a PR GitHub merged as tested right after the gr
   raced.readChangedPaths = async job => { const now = raced.state.pull; raced.state.pull = { ...now, state: 'open' }; try { return await answer(job); } finally { raced.state.pull = now; } };
   const y = await pairRun(t, { github: raced });
   assert.equal(y.r.status, 'REVOKED');
-  assert.equal(y.github.checks.find(c => c.name === 'kooyumi-merge-slot').conclusion, 'failure');
+  assert.equal(y.github.checks.find(c => c.name === 'whimwren-merge-slot').conclusion, 'failure');
   // merged as tested, but the readback of the green fails (here a newer judgement of the same check): never settled on
   // an unconfirmed check, nothing ledgered as merged (review M4)
   const unread = fakeGithub(); autoMergeOnGreen(unread);
   const create = unread.state.onCreate;
-  unread.state.onCreate = c => { create(c); if (c.name === 'kooyumi-merge-slot') unread.checks.push({ ...structuredClone(c), id: c.id + 50 }); };
+  unread.state.onCreate = c => { create(c); if (c.name === 'whimwren-merge-slot') unread.checks.push({ ...structuredClone(c), id: c.id + 50 }); };
   const z = await pairRun(t, { github: unread });
   assert.notEqual(z.r.status, 'SETTLED');
   assert.ok(!z.greenLedger.records.some(r => r.phase === 'merged'));
@@ -827,17 +827,17 @@ test('control pair v2 (step 3a): a PR GitHub merged as tested right after the gr
 
 test('control pair v2 (step 3a): an open PR whose test merge definitely changed right after the green loses it', async t => {
   const github = fakeGithub();
-  github.state.onCreate = c => { if (c.name === 'kooyumi-merge-slot') github.state.commits[TEST_MERGE] = { sha: TEST_MERGE, tree: '7'.repeat(40), parents: [BASE, HEAD] }; };
+  github.state.onCreate = c => { if (c.name === 'whimwren-merge-slot') github.state.commits[TEST_MERGE] = { sha: TEST_MERGE, tree: '7'.repeat(40), parents: [BASE, HEAD] }; };
   const x = await pairRun(t, { github });
   assert.equal(x.r.status, 'REVOKED');
-  assert.equal(x.github.checks.find(c => c.name === 'kooyumi-merge-slot').conclusion, 'failure');
+  assert.equal(x.github.checks.find(c => c.name === 'whimwren-merge-slot').conclusion, 'failure');
   // an after-write read that fails proves nothing: the green stands (the Native boundary decided, as before 3a)
   const flaky = fakeGithub();
-  flaky.state.onCreate = c => { if (c.name === 'kooyumi-merge-slot') flaky.readPullRequest = async () => { throw Object.assign(new Error('github_http_502'), { code: 'github_http_502' }); }; };
+  flaky.state.onCreate = c => { if (c.name === 'whimwren-merge-slot') flaky.readPullRequest = async () => { throw Object.assign(new Error('github_http_502'), { code: 'github_http_502' }); }; };
   assert.equal((await pairRun(t, { github: flaky })).r.status, 'SETTLED');
   // GitHub still computing (mergeable null) on other parents proves nothing either: the green stands (review M4)
   const computing = fakeGithub();
-  computing.state.onCreate = c => { if (c.name === 'kooyumi-merge-slot') { computing.state.pull = { ...computing.state.pull, mergeable: null }; computing.state.commits[TEST_MERGE] = { sha: TEST_MERGE, tree: TREE, parents: ['9'.repeat(40), HEAD] }; } };
+  computing.state.onCreate = c => { if (c.name === 'whimwren-merge-slot') { computing.state.pull = { ...computing.state.pull, mergeable: null }; computing.state.commits[TEST_MERGE] = { sha: TEST_MERGE, tree: TREE, parents: ['9'.repeat(40), HEAD] }; } };
   assert.equal((await pairRun(t, { github: computing })).r.status, 'SETTLED');
 });
 
@@ -1011,7 +1011,7 @@ test('control pair v2 (generation 12, review round 12): a head that holds the sl
   const r = await pub.publishPair([jobs['control-admission'], jobs['control-merge-slot']], { waitUntil: start + QUEUE_POLL_MS - 1 });
   assert.equal(r.status, 'SETTLED');
   assert.ok(time > start + QUEUE_POLL_MS - 1, 'published after the window');
-  assert.deepEqual(github.checks.map(x => x.name), ['kooyumi-admission-verified', 'kooyumi-merge-slot']);
+  assert.deepEqual(github.checks.map(x => x.name), ['whimwren-admission-verified', 'whimwren-merge-slot']);
 });
 
 test('control pair v2 (generation 12, review round 19): a claim already at the queue head still gets its short lease extended once, and publishes', async t => {
@@ -1032,7 +1032,7 @@ test('control pair v2 (generation 12, review round 19): a claim already at the q
   const r = await pub.publishPair([jobs['control-admission'], jobs['control-merge-slot']], { waitUntil: time + STAGE8_CHECK_MS });
   assert.equal(r.status, 'SETTLED');
   assert.deepEqual(calls, [['extend', 180]], 'extended once on the ready path; no join for a claim already in the queue');
-  assert.deepEqual(github.checks.map(x => x.name), ['kooyumi-admission-verified', 'kooyumi-merge-slot']);
+  assert.deepEqual(github.checks.map(x => x.name), ['whimwren-admission-verified', 'whimwren-merge-slot']);
 });
 
 test('control pair v2 (generation 12, review round 20): a ready try that meets a transient fault after the extension reports the new lease end, without a queue place', async t => {

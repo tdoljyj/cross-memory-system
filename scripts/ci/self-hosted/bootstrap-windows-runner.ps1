@@ -12,14 +12,24 @@ param(
     [string]$RepositoryUrl = 'https://github.com/tdoljyj/cross-memory-system',
 
     [Parameter(Mandatory = $false)]
-    [string]$Root = 'C:\clued-ci',
+    [string]$Root = 'C:\whimwren-ci',
+
+    # Where a runner registered before the Whimwren rename lives (runner-<suffix> below it). With -ReplaceExisting the
+    # old-named runner of the same slot (clued-ci-<suffix>) is retired there before the new name is registered.
+    [Parameter(Mandatory = $false)]
+    [string]$LegacyRoot = 'C:\clued-ci',
+
+    # Service mode only: the dedicated local account the service runs as (for example .\whimwren-runner). Its password
+    # is read once from a masked prompt and handed to config.cmd; it is never printed or stored by this script.
+    [Parameter(Mandatory = $false)]
+    [string]$WindowsLogonAccount,
 
     [Parameter(Mandatory = $false)]
-    [string]$RunnerVersion = '2.337.0',
+    [string]$RunnerVersion = '2.339.1',
 
     [Parameter(Mandatory = $false)]
     [ValidatePattern('^[a-fA-F0-9]{64}$')]
-    [string]$RunnerSha256 = '1150692afa94e71f872017e254ea55b6eece1eece3fe7e3a6d4c93d0a1b85cfc',
+    [string]$RunnerSha256 = 'f9db00513c1fd98332b2a58c3a4ddc9598074e90f729f465c71a3057048ec54d',
 
     [switch]$RunAsService,
     [switch]$ReplaceExisting,
@@ -115,7 +125,16 @@ function Assert-Admin {
 }
 
 if (-not $RunnerName) {
-    $RunnerName = "clued-ci-$Site-win-01"
+    $RunnerName = "whimwren-ci-$Site-win-01"
+}
+
+# The slot suffix (company-win-01) of a runner name, under the Whimwren prefix or the one it had before the rename.
+function Get-RunnerSuffix {
+    param([string]$Name)
+    foreach ($prefix in 'whimwren-ci-', 'clued-ci-') {
+        if ($Name.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) { return $Name.Substring($prefix.Length) }
+    }
+    return $Name
 }
 
 $profilesPath = Join-Path $PSScriptRoot 'node-profiles.json'
@@ -129,8 +148,11 @@ if ($PrintLabels) {
 if ($RunAsService -and -not (Assert-Admin)) {
     throw 'RunAsService requires an elevated PowerShell session. Re-run as Administrator or omit -RunAsService.'
 }
+if ($WindowsLogonAccount -and -not $RunAsService) {
+    throw 'WindowsLogonAccount applies to -RunAsService only.'
+}
 
-Write-Host 'Clued self-hosted runner bootstrap'
+Write-Host 'Whimwren self-hosted runner bootstrap'
 Write-Host "Runner: $RunnerName"
 Write-Host "Site:   $Site"
 Write-Host "Repo:   $RepositoryUrl"
@@ -205,10 +227,7 @@ $assetName = "actions-runner-win-x64-$RunnerVersion.zip"
 $downloadUrl = "https://github.com/actions/runner/releases/download/v$RunnerVersion/$assetName"
 
 $downloads = Join-Path $Root 'downloads'
-$runnerSuffix = $RunnerName
-if ($runnerSuffix.StartsWith('clued-ci-', [System.StringComparison]::OrdinalIgnoreCase)) {
-    $runnerSuffix = $runnerSuffix.Substring(9)
-}
+$runnerSuffix = Get-RunnerSuffix -Name $RunnerName
 $runnerDir = Join-Path $Root ("runner-" + $runnerSuffix)
 New-Item -ItemType Directory -Force -Path $downloads | Out-Null
 
@@ -232,6 +251,75 @@ Expand-Archive -Path $zip -DestinationPath $runnerDir -Force
 $config = Join-Path $runnerDir 'config.cmd'
 if (-not (Test-Path $config)) {
     throw "Runner configuration command missing after extraction: $config"
+}
+
+# Re-registration under the Whimwren name: retire the same slot's runner registered before the rename (clued-ci-<suffix>
+# under -LegacyRoot), so the machine does not keep a second, old-named listener or service. Its .env (the job-started
+# hook settings, scripts/runner/README.md) is carried into the new runner directory first unless one is already there.
+$legacyName = 'clued-ci-' + $runnerSuffix
+$repositorySlug = (($RepositoryUrl -replace '^https?://[^/]+/', '').TrimEnd('/')) -replace '/', '-'
+if ($ReplaceExisting -and $legacyName -cne $RunnerName) {
+    $legacyDir = Join-Path $LegacyRoot ("runner-" + $runnerSuffix)
+    $legacyEnv = Join-Path $legacyDir '.env'
+    $newEnv = Join-Path $runnerDir '.env'
+    if ((Test-Path -LiteralPath $legacyEnv -PathType Leaf) -and -not (Test-Path -LiteralPath $newEnv)) {
+        Copy-Item -LiteralPath $legacyEnv -Destination $newEnv
+        Write-Host "Carried runner settings (.env) from $legacyDir."
+    }
+    $legacyService = "actions.runner.$repositorySlug.$legacyName"
+    $legacyServiceFile = Join-Path $legacyDir '.service'
+    if (Test-Path -LiteralPath $legacyServiceFile -PathType Leaf) {
+        $recorded = (Get-Content -LiteralPath $legacyServiceFile -Raw).Trim()
+        if ($recorded) { $legacyService = $recorded }
+    }
+    if (Test-Path -LiteralPath (Join-Path $legacyDir '.runner') -PathType Leaf) {
+        Write-Host "Old-named runner $legacyName is configured at $legacyDir."
+        $secureRemoval = Read-Host "Paste a one-time removal token for $legacyName to unregister it from GitHub (Enter to skip)" -AsSecureString
+        $removalBstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureRemoval)
+        try {
+            $removalToken = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($removalBstr)
+        } finally {
+            [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($removalBstr)
+        }
+        if (-not [string]::IsNullOrWhiteSpace($removalToken)) {
+            # config.cmd remove also stops and uninstalls a runner service it installed (elevated session).
+            Push-Location $legacyDir
+            try {
+                & (Join-Path $legacyDir 'config.cmd') remove --token $removalToken
+                if ($LASTEXITCODE -ne 0) {
+                    throw "Removing the old-named runner $legacyName failed with exit code $LASTEXITCODE"
+                }
+            } finally {
+                Pop-Location
+                $removalToken = $null
+                $secureRemoval = $null
+            }
+            Write-Host "Old-named runner $legacyName unregistered from GitHub."
+        } else {
+            Write-Host "No removal token: the GitHub registration $legacyName stays (offline) until it is removed in Settings > Actions > Runners."
+        }
+    }
+    $oldService = Get-Service -Name $legacyService -ErrorAction SilentlyContinue
+    if ($oldService) {
+        if (-not (Assert-Admin)) {
+            throw "Service $legacyService of the old-named runner exists; removing it needs an elevated PowerShell session."
+        }
+        if ($oldService.Status -ne 'Stopped') { Stop-Service -Name $legacyService -Force }
+        & sc.exe delete $legacyService | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            throw "Deleting service $legacyService failed with exit code $LASTEXITCODE"
+        }
+        Write-Host "Old-named runner service $legacyService stopped and deleted."
+    }
+    $oldStartup = Join-Path ([Environment]::GetFolderPath('Startup')) ("Clued-" + $legacyName + '.cmd')
+    $oldLauncher = Join-Path $LegacyRoot ("start-" + $legacyName + '.cmd')
+    foreach ($leftover in $oldStartup, $oldLauncher) {
+        if (Test-Path -LiteralPath $leftover -PathType Leaf) {
+            Remove-Item -LiteralPath $leftover -Force
+            Write-Host "Removed old-named launcher $leftover."
+        }
+    }
+    Write-Host "The old directory $legacyDir is left in place; delete it once the new runner $RunnerName is verified."
 }
 
 $secureToken = Read-Host 'Paste the one-time GitHub runner registration token' -AsSecureString
@@ -259,6 +347,21 @@ if ($ReplaceExisting) {
 if ($RunAsService) {
     $args += '--runasservice'
 }
+$logonPassword = $null
+if ($WindowsLogonAccount) {
+    $secureLogon = Read-Host "Password of the service account $WindowsLogonAccount" -AsSecureString
+    $logonBstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureLogon)
+    try {
+        $logonPassword = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($logonBstr)
+    } finally {
+        [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($logonBstr)
+        $secureLogon = $null
+    }
+    if ([string]::IsNullOrEmpty($logonPassword)) {
+        throw 'Service account password was empty.'
+    }
+    $args += @('--windowslogonaccount', $WindowsLogonAccount, '--windowslogonpassword', $logonPassword)
+}
 
 Push-Location $runnerDir
 try {
@@ -270,6 +373,7 @@ try {
     Pop-Location
     $token = $null
     $secureToken = $null
+    $logonPassword = $null
 }
 
 if (-not $RunAsService) {
@@ -280,11 +384,11 @@ if (-not $RunAsService) {
         'set "PSExecutionPolicyPreference=Bypass"',
         "cd /d $runnerDir",
         'if not exist .runner exit /b 0',
-        'start "Clued CI Runner" /min run.cmd'
+        'start "Whimwren CI Runner" /min run.cmd'
     ) | Set-Content -Path $launcher -Encoding ASCII
 
     $startup = [Environment]::GetFolderPath('Startup')
-    $startupLauncher = Join-Path $startup ("Clued-" + $RunnerName + '.cmd')
+    $startupLauncher = Join-Path $startup ("Whimwren-" + $RunnerName + '.cmd')
     @(
         '@echo off',
         "call $launcher"

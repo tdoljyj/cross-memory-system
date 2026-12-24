@@ -1,4 +1,4 @@
-// Stage 8 of Source v2: the Native control pair kooyumi-admission-verified + kooyumi-merge-slot.
+// Stage 8 of Source v2: the Native control pair whimwren-admission-verified + whimwren-merge-slot.
 // Port of independent-control-checks-v1/publisher.mjs with these changes only (DESIGN S6, S8, S13):
 //   - job contract /2; the batch claim recorded by stage 1 must be observed again (A-strict stickiness);
 //   - effect key / external_id carry the batch claim generation (a renewal is the same generation);
@@ -58,7 +58,7 @@
 //     merge-slot green in 'github-merge'.
 //   - Three ways (ADR 0018 §2 L2 item 7, Fable 2026-11-20): 'push' installed means "can push". Which way a front job lands is read from
 //     main's live rules and each ruleset's bypass after the queue head (train-landing.mjs#landingRoute): push lands as above; exactly
-//     the state before the Owner's two steps (no kooyumi-train-landed, an empty main bypass) takes the current path (the control pair,
+//     the state before the Owner's two steps (no whimwren-train-landed, an empty main bypass) takes the current path (the control pair,
 //     GitHub merges; never a batch with riders), and after the pair settled S, what push lacks and this App's own bypass state of both
 //     rulesets are recorded as the rehearsal of push (the outcome's rehearsal, resident-v2/stage-inputs.mjs; S's checks are read by the
 //     precheck before the Owner saves C, never here: Fable 11-21 应修 2);
@@ -85,8 +85,8 @@ import { sealedHolderStop, strictFrontSourceHealthy, recordFollows } from './tra
 
 export const APP_ID = 5368905, REPO = 'tdoljyj/cross-memory-system';
 export const CONTROL_CHECKS_V2 = Object.freeze({
-  'control-admission': Object.freeze({ name: 'kooyumi-admission-verified', appId: APP_ID }),
-  'control-merge-slot': Object.freeze({ name: 'kooyumi-merge-slot', appId: APP_ID }),
+  'control-admission': Object.freeze({ name: 'whimwren-admission-verified', appId: APP_ID }),
+  'control-merge-slot': Object.freeze({ name: 'whimwren-merge-slot', appId: APP_ID }),
 });
 export const QUEUE_POLL_MS = 30_000;
 export const MERGE_SLOT_WINDOW_MS = 45 * 60_000;

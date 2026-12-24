@@ -142,7 +142,7 @@
 | 导出脚本 | `scripts/two-level-snapshot.mjs`：`profile.md` 现在只收 `profile_fact`，改为收个人资料中全部类型的现行记录，否则搬入的旧类型记录在视图文件里看不到 |
 | Agent 规则 | `protocol/agent/agent-contract.md` 及其生成物、Skill 的 `memory-operations.md` 及副本、`AGENTS.md`、`hooks/consumer/dsh.md`、《个人资料同步政策补编》 |
 
-除“Agent 规则”一行外，路径都相对 `apps/clued-cloud/`。
+除“Agent 规则”一行外，路径都相对 `apps/whimwren-cloud/`。
 
 ### 7.1 规则文件逐条修订
 
