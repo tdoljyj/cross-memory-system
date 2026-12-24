@@ -160,8 +160,12 @@ test('到位规则 5：撤销在跑的当班包，后备取回当班并可开批
   await report(holder, source27, 27, 'ACTIVE');
   await reserveStandby(current);
   assert.equal((await revoke(current)).status, 'committed');
-  const handover = await tick();
   const { admin, user } = d.db;
+  const noticeProject = '0597aa60-9b98-4da6-a4ab-63d7705b632f'; // the one ci_notice_scope_v1 names
+  await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,
+    certainty_status,confirmed_at,lifecycle_status) values($1,$2,'CI notices','ci notices',$3,'confirmed',now(),'active')`,
+    [noticeProject, user, `project:${noticeProject}`]);
+  const handover = await tick();
   await admin.query('update whimwren_private.binding_roles_v1 set effective_at=granted_at where binding_id=$1 and revoked_at is null', [standby.binding]);
   assert.equal(await dbValue(admin, 'select binding_id v from whimwren_private.ci_duty_holder_v1($1,$2)', [user,d.db.project]), standby.binding);
   assert.equal((await pkg(standby)).maintenance, 'available');
