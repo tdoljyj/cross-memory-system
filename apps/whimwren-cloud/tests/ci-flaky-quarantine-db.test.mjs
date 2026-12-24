@@ -116,6 +116,15 @@ test('ci flaky quarantine: three days in, three quiet days out, a defect each wa
       values($1,'synthetic','old-release',$2,array['context:write'],array['*']) returning id`, [owner, hash()])).rows[0].id;
     await installReleaseIdentityFixture(admin, release, REPO);
 
+    // No project configured for CI notices: the entry says so and nothing is written (ScopeModel §2.3).
+    await admin.query("select whimwren_private.ci_flaky_defect_v1($1,'open')", [(await entry(lone)).entry_id]);
+    assert.equal((await entry(lone)).defect_problem, 'ci_notice_project_missing');
+    assert.equal((await entry(lone)).defect_record_id, null);
+    const noticeProject = '0597aa60-9b98-4da6-a4ab-63d7705b632f'; // the one ci_notice_scope_v1 names
+    await admin.query(`insert into public.whimwren_projects(id,user_id,name,normalized_name,context_key,
+      certainty_status,confirmed_at,lifecycle_status) values($1,$2,'CI notices','ci notices',$3,'confirmed',now(),'active')`,
+      [noticeProject, owner, `project:${noticeProject}`]);
+
     // --- ① Red then green on 3 different days, the last within 3 days: in the list, a defect opened. ---
     const k = key('flaky-one');
     let result = await record('run-1', 0, [flaky(k)]);
@@ -138,7 +147,7 @@ test('ci flaky quarantine: three days in, three quiet days out, a defect each wa
     assert.equal(entered.defect_problem, null);
     const opened = await defect(entered.defect_record_id);
     assert.deepEqual([opened.user_id, opened.canonical_scope, opened.record_type, opened.lifecycle_status, opened.kind],
-      [owner, 'global', 'note', 'active', 'DEFECT']);
+      [owner, `project:${noticeProject}`, 'note', 'active', 'DEFECT']);
     assert.match(opened.title, /flaky-one/);
     assert.match(opened.content, new RegExp(k.fingerprint));
     // Another suite, file, path or fingerprint is another key: none of them entered.
