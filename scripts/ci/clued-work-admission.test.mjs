@@ -1172,9 +1172,9 @@ test("workflows: only base-branch jobs in the whimwren-admission environment get
   // Merge Admission step 3: the hosted train (PR-己) sends its batch commands with the same token.
   // Whimwren rename B4-2/B4-3: every holder reads the token under its whimwren-admission name; the
   // reconcile source and the non-PR control source registry are re-pinned to the switched bytes.
+  // External2 退役：native617 派发工作流已删，不再持有这个令牌。
   assert.deepEqual(holders.sort(), [
     "whimwren-merge-reconcile.yml",
-    "whimwren-native617-admission-dispatch.yml",
     "whimwren-train-hosted.yml",
     "whimwren-work-admission.yml",
   ]);
@@ -1328,8 +1328,11 @@ test("workflows: dispatch-gated workflows take admission_run_id; the admission w
   // B7：actor 资格工作流（从未运行、无人调度）同样已删，名字留在冻结名单里。
   const DELETED = ["clued-connection-authorization.yml", "whimwren-standard-runner-actor-qualification.yml"];
   for (const file of DELETED) assert.ok(DISPATCH_GATED_WORKFLOWS.includes(file) && !fs.existsSync(path.join(dir, file)), file);
-  // B4 批三 PR-β：三个工作流已改成新名；旧名仍留在名单里双认（B8 删），旧文件已不存在。
-  const RENAMED_AWAY = ["clued-g4-database.yml", "clued-handover-external-qualification.yml", "clued-handover-disposable-idle.yml"];
+  // B4 批三 PR-β：g4 已改成新名；旧名仍留在名单里双认（B8 删），旧文件已不存在。
+  // External2 退役：两个 handover 工作流（新旧名）连同文件一起从名单去掉。
+  const RENAMED_AWAY = ["clued-g4-database.yml"];
+  for (const file of ["whimwren-handover-external-qualification.yml", "clued-handover-external-qualification.yml", "whimwren-handover-disposable-idle.yml", "clued-handover-disposable-idle.yml"])
+    assert.ok(!DISPATCH_GATED_WORKFLOWS.includes(file) && !fs.existsSync(path.join(dir, file)), file);
   for (const file of RENAMED_AWAY) assert.ok(DISPATCH_GATED_WORKFLOWS.includes(file) && !fs.existsSync(path.join(dir, file)), file);
   for (const file of DISPATCH_GATED_WORKFLOWS.filter((name) => !DELETED.includes(name) && !RENAMED_AWAY.includes(name))) {
     const text = fs.readFileSync(path.join(dir, file), "utf8");
@@ -2917,7 +2920,7 @@ test("owner review (re-review 7, MAJOR-3): environments, new secrets, self-hoste
     moved.map((p) => `protected_path:${p}`));
 });
 
-test("owner review: the workflows on main that hold an environment are exactly the release, storage, attestation, admission and handover qualification ones", () => {
+test("owner review: the workflows on main that hold an environment are exactly the release, storage, attestation and admission ones", () => {
   const dir = path.join(ROOT, ".github", "workflows");
   const holders = [];
   for (const file of fs.readdirSync(dir).filter((name) => /\.ya?ml$/.test(name)).sort()) {
@@ -2932,7 +2935,8 @@ test("owner review: the workflows on main that hold an environment are exactly t
   // Task 6794b63f: the release recover job rolls production back under the release lock in clued-release.
   // Task 489152fa (PLAN-489152fa-B5a §七 PR-C): the one-off Whimwren bootstrap was here; deleted with its file
   // after PR-B merged (task 489152fa B5 cleanup), and this list shrinks back with it.
-  assert.deepEqual(holders, ["whimwren-ci-runner-jit-deploy.yml", "whimwren-ci-usage-report.yml", "whimwren-cloud-production-release.yml", "whimwren-cloud-release-recover.yml", "whimwren-currentness-post-deploy-attestation.yml", "whimwren-fleet-publish.yml", "whimwren-handover-disposable-idle.yml", "whimwren-handover-external-qualification.yml", "whimwren-integration-runtime-config.yml", "whimwren-merge-reconcile.yml", "whimwren-migrate-on-main.yml", "whimwren-native617-admission-dispatch.yml", "whimwren-release-tags.yml", "whimwren-storage-executor-window.yml", "whimwren-storage-read-config.yml", "whimwren-train-hosted.yml", "whimwren-work-admission.yml"]);
+  // External2 交接演习退役（2026-12-24）：两个交接资格工作流和 native617 派发连同文件删除，名单随之去掉它们。
+  assert.deepEqual(holders, ["whimwren-ci-runner-jit-deploy.yml", "whimwren-ci-usage-report.yml", "whimwren-cloud-production-release.yml", "whimwren-cloud-release-recover.yml", "whimwren-currentness-post-deploy-attestation.yml", "whimwren-fleet-publish.yml", "whimwren-integration-runtime-config.yml", "whimwren-merge-reconcile.yml", "whimwren-migrate-on-main.yml", "whimwren-release-tags.yml", "whimwren-storage-executor-window.yml", "whimwren-storage-read-config.yml", "whimwren-train-hosted.yml", "whimwren-work-admission.yml"]);
 });
 
 test("evaluate (re-review 7, MAJOR-3): a protected change is admitted only with an Owner Grant on its head", async () => {
@@ -4450,11 +4454,12 @@ function legacyFixture(){
 test('B4 批三双认：准入工作流两个文件名都认，g4/handover 新名在派发门控名单里', async () => {
   assert.ok(ADMISSION_WORKFLOWS.includes('clued-work-admission.yml'));
   assert.ok(ADMISSION_WORKFLOWS.includes('whimwren-work-admission.yml'));
-  for (const file of ['whimwren-g4-database.yml', 'whimwren-handover-external-qualification.yml', 'whimwren-handover-disposable-idle.yml'])
-    assert.ok(DISPATCH_GATED_WORKFLOWS.includes(file), file);
+  assert.ok(DISPATCH_GATED_WORKFLOWS.includes('whimwren-g4-database.yml'));
   // 旧名仍在（PR-α 不删过渡）。
-  for (const file of ['clued-g4-database.yml', 'clued-handover-external-qualification.yml', 'clued-handover-disposable-idle.yml'])
-    assert.ok(DISPATCH_GATED_WORKFLOWS.includes(file), file);
+  assert.ok(DISPATCH_GATED_WORKFLOWS.includes('clued-g4-database.yml'));
+  // External2 退役：两个 handover 工作流新旧名都已从派发门控名单去掉。
+  for (const file of ['whimwren-handover-external-qualification.yml', 'whimwren-handover-disposable-idle.yml', 'clued-handover-external-qualification.yml', 'clued-handover-disposable-idle.yml'])
+    assert.ok(!DISPATCH_GATED_WORKFLOWS.includes(file), file);
 });
 test('B4 批三双认：prior admission 运行落在 whimwren-work-admission.yml 下也接受', async () => {
   const f = legacyFixture();

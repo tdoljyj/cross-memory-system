@@ -745,30 +745,13 @@ class LongTermHostedTests(unittest.TestCase):
             self.assertTrue(any("never both" in row["reason"] for row in report["violations"]), report)
 
 
-class Native617MigrationTests(unittest.TestCase):
-    def test_three_primary_routes_leave_no_hosted_debt_permit(self):
-        workflows = {
-            "whimwren-native617-admission-dispatch.yml": "admit",
-            "whimwren-handover-external-qualification.yml": "qualify",
-            "whimwren-handover-disposable-idle.yml": "disposable-idle",
-        }
-        for filename, primary in workflows.items():
+class Native617RetirementTests(unittest.TestCase):
+    # External2 退役：三个 native617 工作流已删除，不在磁盘上，也不留 hosted 债务许可。
+    def test_retired_routes_are_gone_and_hold_no_hosted_debt_permit(self):
+        for filename in ("whimwren-native617-admission-dispatch.yml", "whimwren-handover-external-qualification.yml",
+                         "whimwren-handover-disposable-idle.yml"):
             self.assertNotIn(filename, policy.LEGACY_HOSTED_DEBT)
-            text = (policy.WORKFLOW_DIR / filename).read_text(encoding="utf-8")
-            report = policy.evaluate_workflows({filename: text}, baseline={}, owner_hosted={}, scaffold={},
-                                                shared_groups={}, long_term={}, local_calls={})
-            self.assertEqual(report["status"], "PASS", report)
-            self.assertIn("handover-native-", text)
-            self.assertIn("node scripts/ci/clued-handover-native-entry.mjs --check", text)
-            # Restoring the original hosted primary is prohibited after migration.
-            route = ("[self-hosted, Linux, X64, whimwren, trust-internal, "
-                     + ("handover-native-control-once" if primary == "admit"
-                        else "handover-native-task617-once") + "]")
-            restored = text.replace("runs-on: " + route, "runs-on: ubuntu-24.04")
-            self.assertNotEqual(restored, text)
-            self.assertEqual(policy.evaluate_workflows({filename: restored}, baseline={},
-                                                      owner_hosted={}, scaffold={}, shared_groups={}, long_term={},
-                                                      local_calls={})["status"], "FAIL")
+            self.assertFalse((policy.WORKFLOW_DIR / filename).exists(), filename)
 
 
 class SharedConcurrencyGroupTests(unittest.TestCase):
