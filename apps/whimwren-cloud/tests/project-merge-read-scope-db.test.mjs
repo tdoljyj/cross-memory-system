@@ -214,6 +214,19 @@ test('a target without a now task offers the now task of the merged source', asy
   assert.deepEqual(value.source_refs.map(ref => [ref.id, ref.scope]), [[task, from.scope]], JSON.stringify(value));
 });
 
+test('of several merged sources the most recently updated now task is offered', async () => {
+  const [first, second, into] = [await project('First Source'), await project('Second Source'), await project('Pick Target')];
+  // The newer Task belongs to the source merged first, so neither merge order nor creation order decides.
+  const older = await nowTask(second.scope, 'older task');
+  const newer = await nowTask(first.scope, 'newer task');
+  await admin.query(`update public.whimwren_memories set updated_at=case when id=$1
+    then timestamptz '2026-01-01' else timestamptz '2026-01-02' end where id in ($1,$2)`, [older, newer]);
+  await merge(first, into);
+  await merge(second, into);
+  const value = await action(into.scope);
+  assert.deepEqual(value.source_refs?.map(ref => [ref.id, ref.scope]), [[newer, first.scope]], JSON.stringify(value));
+});
+
 test('a target with its own now task keeps it, whatever the source holds', async () => {
   const [from, into] = [await project('Own Source'), await project('Own Target')];
   await nowTask(from.scope, 'source task');

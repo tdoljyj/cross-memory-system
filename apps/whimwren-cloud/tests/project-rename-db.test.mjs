@@ -1,4 +1,4 @@
-// Project rename (migration 20261224100000, Task c713fafc): the old name stays an alias, names and aliases are
+// Project rename (migration 20261224150000, Task c713fafc): the old name stays an alias, names and aliases are
 // unique across the account's recognized unmerged Projects, and both project lists find a Project by alias.
 import { stopCluster, removeTestDirectory, EPHEMERAL_POSTGRES_FLAGS, EPHEMERAL_INITDB_FLAGS, startCluster } from './cluster-cleanup.mjs';
 import assert from 'node:assert/strict';
@@ -14,7 +14,7 @@ import { allowRawTestBindings } from './raw-binding-grants-fixture.mjs';
 import { setWorkerGatewayCaller, workerGatewayRpc } from './worker-gateway-caller-fixture.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const migrationName = '20261224100000_project_rename_keeps_old_name_v1.sql';
+const migrationName = '20261224150000_project_rename_keeps_old_name_v1.sql';
 const LISTS = ['whimwren_private.project_list_v2_for_owner(uuid,jsonb)', 'public.whimwren_project_list_v2(text,jsonb)'];
 const uuid = () => crypto.randomUUID();
 const hash = () => crypto.randomBytes(32).toString('hex');
@@ -262,6 +262,65 @@ test('an existing name collision does not block unrelated updates', async () => 
   committed(await mutate(one, 'update', { progress_status: 'paused' }));
   committed(await mutate(two, 'update', { progress_status: 'paused' }));
   committed(await mutate(one, 'update', { aliases: ['Historic Two', 'Historic Extra'] }));
+});
+
+// A name that was already shared before the guard existed cannot be written through it.
+async function collide(id, alias) {
+  await admin.query('set session_replication_role=replica');
+  await admin.query('update public.whimwren_projects set aliases=array[$2] where id=$1', [id, alias]);
+  await admin.query('set session_replication_role=origin');
+}
+const mergeInto = async (source, target, client = me) => mutate(source, 'merge', {},
+  { target_project_id: target, target_base_version: (await row(target)).version }, client);
+
+test('two sources that share a historical name are merged one after the other', async () => {
+  const [one, two, target] = [await project('Twin One'), await project('Twin Two'), await project('Twin Target')];
+  await collide(one, 'Twin Shared');
+  await collide(two, 'Twin Shared');
+  committed(await mergeInto(one, target));
+  committed(await mergeInto(two, target));
+  assert.deepEqual([...(await row(target)).aliases].sort(), ['Twin One', 'Twin Shared', 'Twin Two']);
+});
+
+test('after a merge a third Project still cannot take a merged name by rename or alias', async () => {
+  const [source, target, third] = [await project('Lift Source'), await project('Lift Target'), await project('Lift Third')];
+  committed(await mergeInto(source, target));
+  rejected(await rename(third, 'Lift Source'), `project_name_taken:${target}`);
+  rejected(await rename(third, 'lift-source'), `project_name_taken:${target}`);
+  rejected(await mutate(third, 'update', { aliases: ['Lift Source'] }), `project_name_taken:${target}`);
+  assert.deepEqual([(await row(third)).name, (await row(third)).aliases], ['Lift Third', []]);
+});
+
+test('ten Projects merged into one and renamed leave one Project that answers to every name', async () => {
+  const account = uuid();
+  await admin.query(`insert into auth.users(id,email,email_confirmed_at) values($1,'rename-ten@example.invalid',now())`,
+    [account]);
+  const mine = await signIn(account);
+  const target = await project('clued', {}, mine);
+  const sources = [];
+  for (let i = 0; i < 10; i += 1) sources.push(await project(`Ten Source ${i}`, {}, mine));
+  for (const source of sources) committed(await mergeInto(source, target, mine));
+  committed(await rename(target, 'Whimwren', mine));
+  const left = (await admin.query(`select id,name,aliases from public.whimwren_projects
+    where user_id=$1 and merged_into_project_id is null`, [account])).rows;
+  assert.deepEqual(left.map(entry => [entry.id, entry.name]), [[target, 'Whimwren']]);
+  const names = ['clued', 'Whimwren', ...sources.map((_, i) => `Ten Source ${i}`)];
+  for (const name of names) {
+    assert.equal((await admin.query('select whimwren_private.event_canonical_scope($1,$2) scope',
+      [account, `project:${name}`])).rows[0].scope, `project:${target}`, name);
+  }
+});
+
+test('a source already called by the new name does not block the rename', async () => {
+  const [source, target] = [await project('Coming Name'), await project('Present Name')];
+  committed(await mergeInto(source, target));
+  committed(await rename(target, 'Coming Name'));
+  const value = await row(target);
+  assert.equal(value.name, 'Coming Name');
+  assert.ok(value.aliases.includes('Present Name') && !value.aliases.includes('Coming Name'),
+    JSON.stringify(value.aliases));
+  assert.equal(await scope('Coming Name'), `project:${target}`);
+  assert.equal(await scope('Present Name'), `project:${target}`);
 });
 
 test('patched list functions carry no CRLF', async () => {
