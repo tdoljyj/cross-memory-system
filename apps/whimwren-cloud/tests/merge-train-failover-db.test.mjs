@@ -372,6 +372,7 @@ test('心跳触发租约清扫：有过期租约才写；没活时看门狗零�
   t.after(f.close);
   const { admin, user, project } = f;
   const one = async (text, args = [], c = admin) => (await c.query(text, args)).rows[0];
+  // raw-binding-grants: schedulingFixture 已通过 allowRawTestBindings 配置了隔离库。
   const node = async binding => {
     const id = binding ?? (await one(`insert into public.whimwren_agent_bindings(user_id,vendor,agent_name,token_hash,scopes,context_keys)
       values($1,'synthetic','cron-lease-node',$2,array['context:read','context:write'],array['*']) returning id`,
