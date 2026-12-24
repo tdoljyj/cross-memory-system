@@ -90,6 +90,8 @@ test('search recall: summaries, IDs, whole numbers and low-confidence candidates
     const search = (input, token = allToken, sess = allSession) =>
       rpc(token, 'whimwren_mcp_search_context', { session_token: sess, ...input });
     const asProject = (input) => search(input, projectToken, projectSession);
+    // A random ID in a record's text can hold a short number of a later query (`b7ad` holds 7), so such a record goes when its test ends.
+    const archive = (id) => admin.query(`update public.whimwren_memories set archived_at=now(),status='archived' where id=$1`, [id]);
     const recordIds = (result) => result.results.filter((r) => r.kind === 'record').map((r) => r.id);
     const lowIds = (result) => (result.low_confidence ?? []).map((r) => r.id);
 
@@ -110,6 +112,7 @@ test('search recall: summaries, IDs, whole numbers and low-confidence candidates
       await admin.query(`update public.whimwren_memories set archived_at=now(),status='archived' where id=$1`, [id]);
       assert.deepEqual(recordIds(await search({ query: id })), [mention]);
       assert.deepEqual(recordIds(await search({ query: id, include_history: true })), [id, mention]);
+      await archive(mention);
     });
 
     await t.test('a checkpoint is found by its ID and comes before the records that mention it', async () => {
@@ -132,6 +135,7 @@ test('search recall: summaries, IDs, whole numbers and low-confidence candidates
       }
       assert.deepEqual((await search({ query: id })).results.map((r) => r.id), [mention], 'checkpoints are history');
       assert.deepEqual((await asProject({ query: id, include_history: true })).results, []);
+      await archive(mention);
     });
 
     await t.test('a short number matches whole numbers only', async () => {
