@@ -13,8 +13,8 @@ test("production build includes the Whimwren account entry", async () => {
     ...(await Promise.all((await readdir(chunks)).filter((name) => /^page-.*\.js$/.test(name))
       .map((name) => readFile(new URL(name, chunks), "utf8")))),
   ].join("\n");
-  assert.ok(/Good finds\./i.test(built));
-  assert.ok(/Happy faces\./i.test(built));
+  assert.ok(/All in one place\./i.test(built));
+  assert.ok(/Free to flow\./i.test(built));
   assert.ok(/Whimwren/.test(built));
   assert.doesNotMatch(built, /Clued by Pixel Gravity/i);
 });
@@ -31,11 +31,11 @@ test("ships bilingual copy and an eight-character password rule", async () => {
     source,
     /normalized\.includes\("password"\).*normalized\.includes\("at least"\)/s,
   );
-  assert.match(source, /headlineOne: "好的发现，"/);
-  assert.match(source, /headlineTwo: "会写在脸上。"/);
-  assert.match(source, /headlineOne: "Good finds\."/);
-  assert.match(source, /headlineTwo: "Happy faces\."/);
-  assert.match(source, /lede: "有趣的内容，好用的应用，还有让人眼前一亮的新玩法。"/);
+  assert.match(source, /headlineOne: "信息互联，"/);
+  assert.match(source, /headlineTwo: "汇聚共享。"/);
+  assert.match(source, /headlineOne: "All in one place\."/);
+  assert.match(source, /headlineTwo: "Free to flow\."/);
+  assert.match(source, /lede: "你定下的决定、进度和资料，都汇到一处。换个工具也能接着用，每一条都查得到出处。"/);
   assert.match(source, /byline: "Discover × Continue"/);
   assert.doesNotMatch(source, /Clued by Pixel Gravity/);
   assert.match(source, /workViewsTitle: "Current work"/);
