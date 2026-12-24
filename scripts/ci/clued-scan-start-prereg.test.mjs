@@ -25,6 +25,25 @@ const load = name => JSON.parse(fs.readFileSync(new URL(`scripts/ci/${name}`, RO
 const profiles = parseWorkflowProfiles(fs.readFileSync(new URL('scripts/ci/clued-gated-proof-profiles.json', ROOT)));
 const roleSpecs = load('clued-gated-proof-role-specs.json');
 const GATE_SHA = '3f48159e97624c9dd17f6d3e3ae626bc145c69124e4f7e3fbe4de20474d0dfe9';
+// External2 交接演习退役（2026-12-24）：两个交接工作流和 native617 派发工作流已删，profiles / role-specs 里它们的条目也去掉了。
+// 往前投历史的各段仍要从退役前那一版出发：fixture 是被删条目的逐字拷贝，删掉的工作流字节就是其中待审 Source 的 source_yaml。
+const RETIRED_EXTERNAL2 = load('fixtures/external2-retired-catalogue-entries.json');
+const readRaw = file => {
+  const retired = RETIRED_EXTERNAL2.profiles.native617_pending_sources.filter(x => x.file === file);
+  if (retired.length && !fs.existsSync(new URL(file, ROOT))) { assert.equal(retired.length, 1, file); return retired[0].source_yaml; }
+  return fs.readFileSync(new URL(file, ROOT), 'utf8');
+};
+function restoreRetiredExternal2(profileBefore, rolesBefore) {
+  for (const [catalogue, saved] of [[profileBefore, RETIRED_EXTERNAL2.profiles], [rolesBefore, RETIRED_EXTERNAL2.role_specs]]) {
+    assert.deepEqual(catalogue.native617_pending_sources, [], 'retired pending Sources are absent before restoring');
+    for (const [file, row] of Object.entries(saved.workflows)) {
+      assert.equal(Object.hasOwn(catalogue.workflows, file), false, file);
+      assert.equal(fs.existsSync(new URL(file, ROOT)), false, file);
+      catalogue.workflows[file] = structuredClone(row);
+    }
+    catalogue.native617_pending_sources = structuredClone(saved.native617_pending_sources);
+  }
+}
 const HISTORY_732=JSON.parse(fs.readFileSync(new URL('work/actions-hosted-migration/independent-ci-v1/test/fixtures/scan-start-prereg/gitleaks-732-source.json',ROOT),'utf8')).row;
 const SOURCES = [
   {
@@ -236,7 +255,7 @@ const tokenUnswap = (file, text) => {
   assert.equal(text.split(B4_TOKEN.swap[0]).length, 2, file);
   return text.replace(B4_TOKEN.swap[0], B4_TOKEN.swap[1]);
 };
-const readDiskB4 = file => tokenUnswap(file, fs.readFileSync(new URL(file, ROOT), 'utf8'));
+const readDiskB4 = file => tokenUnswap(file, readRaw(file));
 // Whimwren 改名 B7（收尾）：G4 的 tested-tree 临时文件 ${{ runner.temp }}/clued-tested-tree.json 改成 whimwren-tested-tree.json
 // （REUSE_REPORT_PATH 与上传 path 两处），别的字节不变，同一 PR 登记。盘上文件就是这一版；改回旧值就是 B7_ART_G4 的 after。
 const B7_TMP_G4 = { file: '.github/workflows/whimwren-g4-database.yml',
@@ -402,6 +421,8 @@ async function findings(row, headText, baseText = source(row.file, row.before), 
 
 test('the integrated candidate uses exactly the two preregistered workflow bytes and preserves the prior catalogue', () => {
   const profileBefore = structuredClone(profiles), rolesBefore = structuredClone(roleSpecs);
+  // External2 退役：先把这个 PR 删掉的条目原样放回，回到退役前那一版，下面各段照旧往前投。
+  restoreRetiredExternal2(profileBefore, rolesBefore);
   // Whimwren 改名 B7: bind each native617 pending Source to the workflow on disk, then project it back to its clued-label
   // generation (whole Source, parsed definition and the one FullRole) for the history blocks below.
   // Whimwren 改名 B7 第 3 步：先把两个主作业名改名后的 Source 绑到盘上文件，再投回作业名还是 clued-* 的那一版。
@@ -411,7 +432,7 @@ test('the integrated candidate uses exactly the two preregistered workflow bytes
   // Whimwren 改名 B7（工件名与步骤名）：两个待审 Source 先绑到盘上文件，再投回改名前那一版。
   // Whimwren 改名 B4（准入令牌）：先把 native617 待审 Source 绑到盘上文件，再投回只读旧名的那一版（B7_ART 的 now）。
   {
-    const disk = fs.readFileSync(new URL(B4_TOKEN.file, ROOT), 'utf8'), prior = tokenUnswap(B4_TOKEN.file, disk);
+    const disk = readRaw(B4_TOKEN.file), prior = tokenUnswap(B4_TOKEN.file, disk);
     const [entry, ...extraEntry] = profileBefore.native617_pending_sources.filter(x => x.file === B4_TOKEN.file);
     const [roleEntry, ...extraRole] = rolesBefore.native617_pending_sources.filter(x => x.file === B4_TOKEN.file);
     assert.deepEqual([extraEntry.length, extraRole.length], [0, 0]);
