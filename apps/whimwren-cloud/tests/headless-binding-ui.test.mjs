@@ -136,9 +136,11 @@ test('issuing is two steps and the token is shown once', async t => {
   f.calls[3].resolve(listed()); await f.settle();
   const shown = f.nodes('div').find(n => n.props['aria-label'] === '新令牌');
   assert.ok(f.text(shown).includes('只显示这一次'));
-  assert.ok(f.text(shown).includes('whimwren_bnd_' + 'x'.repeat(43)));
+  assert.ok(!f.text().includes('whimwren_bnd_'), 'the new token is covered until asked for');
   f.button('复制令牌', shown).props.onClick(); await f.settle();
   assert.deepEqual(f.copied, ['whimwren_bnd_' + 'x'.repeat(43)]);
+  f.button('显示令牌', shown).props.onClick(); f.render();
+  assert.ok(f.text().includes('whimwren_bnd_' + 'x'.repeat(43)));
   f.button('我已保存，关闭', shown).props.onClick(); f.render();
   assert.ok(!f.text().includes('whimwren_bnd_'), 'the token is gone once closed');
   assert.equal(f.fetches.length, 0, 'the section never goes through a Worker route');
