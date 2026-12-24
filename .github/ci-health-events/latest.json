@@ -1,10 +1,10 @@
 {
   "schema": "clued.ci-health-report/v1",
   "repository": "tdoljyj/cross-memory-system",
-  "observed_at": "2026-12-13T00:47:51.732153Z",
+  "observed_at": "2026-12-24T06:28:16.938032Z",
   "status": "ANOMALY",
   "notify_model": true,
-  "fingerprint": "d360ff676f29633320a5caeb07c0f7a3abcb43703f367673a4f2ce2807a77936",
+  "fingerprint": "d92f454db5f4ab51c7b5935c02cecffe7fe37992ca6c78fc715d0dedbe5e00f7",
   "thresholds": {
     "startup_delay_seconds": 300,
     "minimum_repeats": 2,
@@ -24,34 +24,54 @@
         "minimum_repeats": 2,
         "occurrences": 2,
         "wait_causes": {
-          "unexplained": 2
+          "unassigned": 1,
+          "unexplained": 1
         },
         "jobs": [
           {
-            "job_id": "150767053182",
-            "run_id": 49016277452,
-            "name": "runner-heartbeat / clued-ci-company-linux-02",
-            "runner_name": "clued-ci-company-linux-02",
-            "created_at": "2026-12-12T19:28:04Z",
-            "started_at": "2026-12-12T20:04:39Z",
-            "delay_seconds": 2195,
-            "kind": "started",
-            "wait_cause": "unexplained",
-            "idle_seconds": 2195
+            "job_id": "158662707328",
+            "run_id": 51355750824,
+            "name": "runner-heartbeat / whimwren-ci-company-linux-01",
+            "runner_name": null,
+            "created_at": "2026-12-23T14:26:21Z",
+            "started_at": "2026-12-23T14:26:21Z",
+            "delay_seconds": 57715,
+            "kind": "queued",
+            "wait_cause": "unassigned"
           },
           {
-            "job_id": "150767053539",
-            "run_id": 49016277452,
-            "name": "runner-heartbeat / clued-ci-company-linux-01",
-            "runner_name": "clued-ci-company-linux-01",
-            "created_at": "2026-12-12T19:28:04Z",
-            "started_at": "2026-12-12T20:04:39Z",
-            "delay_seconds": 2195,
+            "job_id": "158662707956",
+            "run_id": 51355750824,
+            "name": "runner-heartbeat / whimwren-ci-company-linux-02",
+            "runner_name": "whimwren-ci-company-linux-02",
+            "created_at": "2026-12-23T14:26:21Z",
+            "started_at": "2026-12-23T14:31:52Z",
+            "delay_seconds": 331,
             "kind": "started",
             "wait_cause": "unexplained",
-            "idle_seconds": 2195
+            "idle_seconds": 331
           }
         ]
+      }
+    },
+    {
+      "code": "RUNNER_ROUTE_DRIFT",
+      "key": "runner:whimwren-ci-company-linux-01:routed-to:clued-ci-company-linux-01",
+      "message": "Heartbeat for whimwren-ci-company-linux-01 was routed to a different runner.",
+      "details": {
+        "expected_runner": "whimwren-ci-company-linux-01",
+        "actual_runner": "clued-ci-company-linux-01",
+        "job_id": 158620035471
+      }
+    },
+    {
+      "code": "RUNNER_ROUTE_DRIFT",
+      "key": "runner:whimwren-ci-company-linux-02:routed-to:clued-ci-company-linux-02",
+      "message": "Heartbeat for whimwren-ci-company-linux-02 was routed to a different runner.",
+      "details": {
+        "expected_runner": "whimwren-ci-company-linux-02",
+        "actual_runner": "clued-ci-company-linux-02",
+        "job_id": 158620035651
       }
     }
   ],
@@ -61,109 +81,115 @@
       "expected_runner_count": 6,
       "registered_runner_count": null,
       "routes": {
-        "clued-ci-company-linux-01": {
-          "pool": "linux-docker-wsl2-v1",
+        "whimwren-ci-company-linux-01": {
+          "pool": "linux-docker-wsl2-probe-v1",
           "required_labels": [
             "Linux",
             "X64",
-            "cap-docker-linux",
-            "clued",
-            "pool-general",
+            "cap-probe-oneshot",
             "runner-company-linux-01",
             "runtime-wsl2",
             "self-hosted",
             "site-company",
-            "trust-internal"
+            "trust-internal",
+            "whimwren"
           ],
-          "last_verified_at": "2026-12-12T23:28:02Z",
-          "slow_queued_probes": [],
-          "state": "routable"
+          "last_verified_at": null,
+          "slow_queued_probes": [
+            {
+              "job_id": 158662707328,
+              "run_id": 51355750824,
+              "created_at": "2026-12-23T14:26:21Z",
+              "delay_seconds": 57715
+            }
+          ],
+          "state": "delayed"
         },
-        "clued-ci-company-linux-02": {
+        "whimwren-ci-company-linux-02": {
           "pool": "linux-docker-wsl2-v1",
           "required_labels": [
             "Linux",
             "X64",
             "cap-docker-linux",
-            "clued",
             "pool-general",
             "runner-company-linux-02",
             "runtime-wsl2",
             "self-hosted",
             "site-company",
-            "trust-internal"
+            "trust-internal",
+            "whimwren"
           ],
-          "last_verified_at": "2026-12-12T23:28:02Z",
+          "last_verified_at": "2026-12-23T14:26:21Z",
           "slow_queued_probes": [],
           "state": "routable"
         },
-        "clued-ci-company-linux-03": {
+        "whimwren-ci-company-linux-03": {
           "pool": "linux-docker-wsl2-v1",
           "required_labels": [
             "Linux",
             "X64",
             "cap-docker-linux",
-            "clued",
             "pool-general",
             "runner-company-linux-03",
             "runtime-wsl2",
             "self-hosted",
             "site-company",
-            "trust-internal"
+            "trust-internal",
+            "whimwren"
           ],
           "last_verified_at": null,
           "slow_queued_probes": [],
           "state": "awaiting-probe"
         },
-        "clued-ci-company-linux-04": {
+        "whimwren-ci-company-linux-04": {
           "pool": "linux-docker-wsl2-v1",
           "required_labels": [
             "Linux",
             "X64",
             "cap-docker-linux",
-            "clued",
             "pool-general",
             "runner-company-linux-04",
             "runtime-wsl2",
             "self-hosted",
             "site-company",
-            "trust-internal"
+            "trust-internal",
+            "whimwren"
           ],
           "last_verified_at": null,
           "slow_queued_probes": [],
           "state": "awaiting-probe"
         },
-        "clued-ci-company-win-01": {
+        "whimwren-ci-company-win-01": {
           "pool": "windows-general-v1",
           "required_labels": [
             "Windows",
             "X64",
             "cap-node24",
             "cap-python312",
-            "clued",
             "pool-general",
             "self-hosted",
             "site-company",
-            "trust-internal"
+            "trust-internal",
+            "whimwren"
           ],
-          "last_verified_at": "2026-12-12T23:28:02Z",
+          "last_verified_at": "2026-12-23T14:26:21Z",
           "slow_queued_probes": [],
           "state": "routable"
         },
-        "clued-ci-home-win-01": {
+        "whimwren-ci-home-win-01": {
           "pool": "windows-general-v1",
           "required_labels": [
             "Windows",
             "X64",
             "cap-node24",
             "cap-python312",
-            "clued",
             "pool-general",
             "self-hosted",
             "site-home",
-            "trust-internal"
+            "trust-internal",
+            "whimwren"
           ],
-          "last_verified_at": "2026-12-12T23:28:02Z",
+          "last_verified_at": "2026-12-23T14:26:21Z",
           "slow_queued_probes": [],
           "state": "routable"
         }
@@ -177,28 +203,27 @@
       "slow_occurrences_by_pool": {
         "linux-docker-wsl2-v1": [
           {
-            "job_id": "150767053182",
-            "run_id": 49016277452,
-            "name": "runner-heartbeat / clued-ci-company-linux-02",
-            "runner_name": "clued-ci-company-linux-02",
-            "created_at": "2026-12-12T19:28:04Z",
-            "started_at": "2026-12-12T20:04:39Z",
-            "delay_seconds": 2195,
-            "kind": "started",
-            "wait_cause": "unexplained",
-            "idle_seconds": 2195
+            "job_id": "158662707328",
+            "run_id": 51355750824,
+            "name": "runner-heartbeat / whimwren-ci-company-linux-01",
+            "runner_name": null,
+            "created_at": "2026-12-23T14:26:21Z",
+            "started_at": "2026-12-23T14:26:21Z",
+            "delay_seconds": 57715,
+            "kind": "queued",
+            "wait_cause": "unassigned"
           },
           {
-            "job_id": "150767053539",
-            "run_id": 49016277452,
-            "name": "runner-heartbeat / clued-ci-company-linux-01",
-            "runner_name": "clued-ci-company-linux-01",
-            "created_at": "2026-12-12T19:28:04Z",
-            "started_at": "2026-12-12T20:04:39Z",
-            "delay_seconds": 2195,
+            "job_id": "158662707956",
+            "run_id": 51355750824,
+            "name": "runner-heartbeat / whimwren-ci-company-linux-02",
+            "runner_name": "whimwren-ci-company-linux-02",
+            "created_at": "2026-12-23T14:26:21Z",
+            "started_at": "2026-12-23T14:31:52Z",
+            "delay_seconds": 331,
             "kind": "started",
             "wait_cause": "unexplained",
-            "idle_seconds": 2195
+            "idle_seconds": 331
           }
         ]
       }
