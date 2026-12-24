@@ -66,10 +66,11 @@ revoke all on function whimwren_private.project_owner_op_binding_v1(text) from p
 
 -- False alike for a Project that does not exist, is another Owner's or is not writable.
 create function whimwren_private.project_owner_op_write_v1(p_binding uuid,p_project text) returns boolean
-language sql security definer set search_path='' as $$
-  select coalesce('write'=any(whimwren_private.authorization_effective_no_lock_v2(
-    p_binding,'scope','project:'||lower(p_project),'canonical')),false)
-$$;
+language plpgsql security definer set search_path='' as $$
+begin
+  return coalesce('write'=any(whimwren_private.authorization_effective_no_lock_v2(
+    p_binding,'scope','project:'||lower(p_project),'canonical')),false);
+end $$;
 revoke all on function whimwren_private.project_owner_op_write_v1(uuid,text) from public,anon,authenticated,service_role;
 
 -- What the door answers instead of running the operation; null lets it run. Refusals write nothing, so the same
@@ -156,12 +157,13 @@ revoke all on function whimwren_private.project_owner_change_summary_v1(uuid,jso
 -- The approval a merge runs under is named only by the confirmation transaction (a transaction-local setting);
 -- nothing in an operation's input reaches it.
 create function whimwren_private.project_merge_change_summary_v1(p_user_id uuid) returns jsonb
-language sql stable security definer set search_path='' as $$
-  select coalesce((select jsonb_build_array(jsonb_build_object('field','owner_approval','grant_id',g.id,'request_id',g.request_id))
+language plpgsql stable security definer set search_path='' as $$
+begin
+  return coalesce((select jsonb_build_array(jsonb_build_object('field','owner_approval','grant_id',g.id,'request_id',g.request_id))
     from whimwren_private.owner_grants_v1 g
     where g.id=nullif(current_setting('whimwren.project_merge_approval',true),'')::uuid
-      and g.user_id=p_user_id and g.action='project.merge'),'[]'::jsonb)
-$$;
+      and g.user_id=p_user_id and g.action='project.merge'),'[]'::jsonb);
+end $$;
 revoke all on function whimwren_private.project_merge_change_summary_v1(uuid) from public,anon,authenticated,service_role;
 
 -- Merge -------------------------------------------------------------------------------------------------------
@@ -190,12 +192,13 @@ revoke all on function whimwren_private.project_merge_run_v1(uuid,text[],text) f
 
 -- True when the connection may write both sides of every merge.
 create function whimwren_private.project_merge_writable_v1(p_binding uuid,p_resources text[]) returns boolean
-language sql security definer set search_path='' as $$
-  select not exists(select 1 from unnest(p_resources) r,
+language plpgsql security definer set search_path='' as $$
+begin
+  return not exists(select 1 from unnest(p_resources) r,
       lateral (select string_to_array(substr(r,length('project-merge:')+1),'/') part) p
     where not whimwren_private.project_owner_op_write_v1(p_binding,p.part[1])
-      or not whimwren_private.project_owner_op_write_v1(p_binding,p.part[3]))
-$$;
+      or not whimwren_private.project_owner_op_write_v1(p_binding,p.part[3]));
+end $$;
 revoke all on function whimwren_private.project_merge_writable_v1(uuid,text[]) from public,anon,authenticated,service_role;
 
 -- A project.merge request is opened only when the whole batch would merge now: the trial runs the core in a

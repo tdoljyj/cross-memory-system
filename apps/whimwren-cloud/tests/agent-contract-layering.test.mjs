@@ -26,6 +26,7 @@ const mainMergeDiscovery = JSON.parse(await readFile(new URL('./fixtures/agent-c
 const prEndReleaseServedOnly = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v65-v66-map.json', import.meta.url), 'utf8'));
 const releasePrOpen = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v66-v67-map.json', import.meta.url), 'utf8'));
 const whimwrenNames = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v67-v68-map.json', import.meta.url), 'utf8'));
+const projectOwnerOps = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v71-v72-map.json', import.meta.url), 'utf8'));
 const projectOwnerCreate = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v70-v71-map.json', import.meta.url), 'utf8'));
 const profileScope = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v69-v70-map.json', import.meta.url), 'utf8'));
 const projectDeleteMerge = JSON.parse(await readFile(new URL('./fixtures/agent-contract-v68-v69-map.json', import.meta.url), 'utf8'));
@@ -59,14 +60,32 @@ const sha256 = text => createHash('sha256').update(text).digest('hex');
 // ad79a32e: v69 makes Project delete and merge public writes; only the version line and the §4 write list move.
 // 7d3fccaf: v70 sends identity, preferences and rules for every AI to the profile scope.
 // 0b47b996: v71 creates a Project only on the Owner's explicit instruction; only the version line and §6.4 move.
+// 96b52978: v72 runs Project operations on the Owner's explicit instruction and merge through the confirm page.
+function v71Source() {
+  assert.equal(projectOwnerOps.schema, 'clued.agent-contract-project-owner-ops-successor/1');
+  assert.equal(projectOwnerOps.source_version, 71);
+  assert.equal(projectOwnerOps.target_version, 72);
+  assert.deepEqual(projectOwnerOps.edits[0], { id: 'version', before: 'Contract version: 71', after: 'Contract version: 72' });
+  assert.equal(projectOwnerOps.edits.length, 4);
+  assert.equal(sha256(source), projectOwnerOps.target_document_normalized_sha256);
+  let restored = source;
+  for (const { id, before, after } of [...projectOwnerOps.edits].reverse()) {
+    assert.equal(restored.split(after).length - 1, 1, `${id}: exact Project owner-ops successor text`);
+    restored = restored.replace(after, () => before);
+  }
+  assert.equal(sha256(restored), projectOwnerOps.source_document_normalized_sha256);
+  return restored;
+}
+
 function v70Source() {
+  const served = v71Source();
   assert.equal(projectOwnerCreate.schema, 'clued.agent-contract-project-owner-create-successor/1');
   assert.equal(projectOwnerCreate.source_version, 70);
   assert.equal(projectOwnerCreate.target_version, 71);
   assert.deepEqual(projectOwnerCreate.edits[0], { id: 'version', before: 'Contract version: 70', after: 'Contract version: 71' });
   assert.equal(projectOwnerCreate.edits.length, 2);
-  assert.equal(sha256(source), projectOwnerCreate.target_document_normalized_sha256);
-  let restored = source;
+  assert.equal(sha256(served), projectOwnerCreate.target_document_normalized_sha256);
+  let restored = served;
   for (const { id, before, after } of [...projectOwnerCreate.edits].reverse()) {
     assert.equal(restored.split(after).length - 1, 1, `${id}: exact Project owner-create successor text`);
     restored = restored.replace(after, () => before);

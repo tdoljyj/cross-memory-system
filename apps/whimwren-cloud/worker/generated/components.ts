@@ -3,8 +3,8 @@
 export const CLUED_COMPONENTS_SCHEMA = "whimwren.components/1";
 export const CLUED_COMPONENT_VERSIONS: Readonly<Record<string, string>> = {
   "product": "1.6",
-  "skill.whimwren": "1.0.31",
-  "agent-contract": "71",
+  "skill.whimwren": "1.0.32",
+  "agent-contract": "72",
   "mcp.server": "0.9.22",
   "hook.runner-job-started": "1.0.11",
   "hook.runner-loader": "1.0.0",
@@ -23,7 +23,7 @@ export const CLUED_COMPONENT_VERSIONS: Readonly<Record<string, string>> = {
   "script.handover-external-journal": "1.0.2",
   "script.handover-external-register": "1.0.3",
   "script.workflow-source-profile": "1.0.10",
-  "script.whimwren-plugin-bundle": "1.0.9",
+  "script.whimwren-plugin-bundle": "1.0.10",
   "script.storage-google-redirect-cutover": "1.0.1",
   "script.storage-zip": "1.0.0",
   "script.production-publisher-source": "1.0.0",

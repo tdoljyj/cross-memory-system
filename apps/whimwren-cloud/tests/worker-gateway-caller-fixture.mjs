@@ -18,7 +18,9 @@ export const SCOPE_READ_MIGRATION = '20261223190000_scope_read_profile_v1.sql';
 // Task 804b6c51 rewrites the search body step 1 installs, so it is held back with it and applied right after.
 // Step 3 (20261224222000) patches no function that text-first or b6882898 patches, so its place among them is free.
 export const SCOPE_MIGRATIONS = [SCOPE_READ_MIGRATION, '20261223210000_scope_names_v1.sql',
-  '20261224222000_scope_write_profile_v1.sql', '20261223200000_search_context_text_first_v1.sql'];
+  '20261224222000_scope_write_profile_v1.sql', '20261223200000_search_context_text_first_v1.sql',
+  // 96b52978 patches the Owner request door and calls the writer-lock helpers, both installed by the successors.
+  '20261224235500_project_owner_ops_v1.sql'];
 // The fixtures apply this one last, after SCOPE_MIGRATIONS. Task b6882898 patches the search body the text-first
 // migration leaves, so it takes that place and text-first is the last entry above.
 export const TEXT_FIRST_MIGRATION = '20261224221000_project_merge_read_scope_v1.sql';
