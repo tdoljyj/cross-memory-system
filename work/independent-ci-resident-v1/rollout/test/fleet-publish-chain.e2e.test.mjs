@@ -43,7 +43,7 @@ test('fleet publish chain rehearsal', { skip: SKIP }, async t => {
     world.pushTag();
     assert.equal(world.remoteHasTag(world.candidate.tag), true);
     try { assert.deepEqual(await executor.open({ version: world.candidate.version, requestSha256 }), {}); } catch (e) { assert.fail(`open refused: ${detail(e)}`); }
-    const door = await world.db.admin.query("select status from clued_private.owner_requests_v1 where action='fleet.accept' order by created_at desc limit 1");
+    const door = await world.db.admin.query("select status from whimwren_private.owner_requests_v1 where action='fleet.accept' order by created_at desc limit 1");
     assert.equal(door.rows[0]?.status, 'pending', 'the door holds the open request');
   });
 
