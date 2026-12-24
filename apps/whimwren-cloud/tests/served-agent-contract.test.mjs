@@ -57,7 +57,7 @@ test('source hash is LF-normalized and absent, stale or mismatched delivery meta
 });
 
 test('the production release checks the served contract after deploy and keeps its evidence', () => {
-  const deploy = productionWorkflow.indexOf('name: Deploy Clued production Worker');
+  const deploy = productionWorkflow.indexOf('name: Deploy Whimwren production Worker');
   const check = productionWorkflow.indexOf('node scripts/verify-served-agent-contract.mjs');
   assert.ok(deploy > 0 && check > deploy);
   assert.match(productionWorkflow, /release-evidence\/served-agent-contract\.json\n/);

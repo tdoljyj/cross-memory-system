@@ -144,7 +144,7 @@ jobs:
         if: ${{ always() && github.event_name == 'workflow_dispatch' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: clued-disposable-handover-${{ github.run_id }}-${{ github.run_attempt }}
+          name: whimwren-disposable-handover-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/clued-handover-evidence/*.json
           if-no-files-found: error
           retention-days: 30
