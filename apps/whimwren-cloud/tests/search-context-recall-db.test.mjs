@@ -256,6 +256,34 @@ test('search recall: summaries, IDs, whole numbers and low-confidence candidates
       assert.ok(tight.low_confidence.reduce((n, row) => n + Buffer.byteLength(JSON.stringify(row)), 0) <= 4096);
     });
 
+    await t.test('digits inside a hash count as missing terms in a mixed query', async () => {
+      const query = '611 mangosteen 622 633 644';
+      const real = await create('global', 'Whole numbers', 'mangosteen 611 622, a1b633c2');
+      const hashed = await create('global', 'Mostly hashes', 'mangosteen 611 a1b622c2 a1b633c2 a1b644c2');
+      const result = await search({ query });
+      assert.deepEqual(recordIds(result), [real]);
+      assert.equal(result.results[0].match_score, 0.6);
+      // The number rule also counts the terms of a low-confidence row.
+      const low = await search({ query: '622 mangosteen 655 666 677' });
+      assert.deepEqual(low.results, []);
+      assert.deepEqual(low.low_confidence.map((r) => [r.id, r.terms_matched]), [[real, 2]]);
+      assert.ok(!lowIds(low).includes(hashed));
+    });
+
+    await t.test('a rare term outranks a common one beyond the 200 records read again', async () => {
+      const rare = await create('global', 'Rare', 'soursop');
+      for (let i = 0; i < 205; i += 1) await create('global', `Common ${i}`, 'jackfruit');
+      const result = await search({ query: 'jackfruit soursop cherimoya longan' });
+      assert.deepEqual(result.results, []);
+      // Four terms ask for two of them, so one record that holds two is the only candidate.
+      assert.deepEqual(lowIds(result), []);
+      const both = await create('global', 'Both', 'soursop jackfruit');
+      await admin.query(`update public.whimwren_memories set updated_at=now()-interval '9 days' where id=$1`, [both]);
+      assert.deepEqual(lowIds(await search({ query: 'jackfruit soursop cherimoya longan' })), [both]);
+      assert.equal(lowIds(await search({ query: 'jackfruit soursop cherimoya' }))[0] !== undefined, true);
+      assert.ok(lowIds(await search({ query: 'jackfruit soursop cherimoya' })).includes(rare));
+    });
+
     await t.test('records a Binding cannot read do not change its low-confidence order', async () => {
       const query = 'kumquat persimmon durian';
       const older = await create(scope, 'Older', 'kumquat');
