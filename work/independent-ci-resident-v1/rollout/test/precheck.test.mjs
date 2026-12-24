@@ -179,7 +179,7 @@ test('precheck: Linux facts that say the live tree is not the current upgrade or
 
 test('调试首装的归档交接完成后，伴随账户发布的 Linux 事实可直接通过正式包预检', { skip: process.platform !== 'win32' }, async t => {
   const dir = await tempDir(t, 'clued-handoff-');
-  const linux = { [TOOL]: await fs.readFile(path.join(RESIDENT, 'linux', 'bin', 'clued-ci-upgrade-linux')) };
+  const linux = { [TOOL]: await fs.readFile(path.join(RESIDENT, 'linux', 'bin', 'whimwren-ci-upgrade-linux')) };
   const base = await pkgWithCopy(path.join(dir, 'n1'), 'n1', { linux });
   const next = await pkgWithCopy(path.join(dir, 'n2'), 'n2', { linux });
   const root = await node(t, base);
